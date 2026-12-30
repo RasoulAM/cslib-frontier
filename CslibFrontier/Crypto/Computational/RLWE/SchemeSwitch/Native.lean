@@ -72,7 +72,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWEResidues_eq`,
+* `Cslib.Crypto.RLWE.SchemeSwitch.sampleExtractAtResidues_eq_schemeSwitch`,
+  `Cslib.Crypto.RLWE.SchemeSwitch.ckksToLWEResidues_eq`,
   `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKSHalfResidues_eq`,
   `Cslib.Crypto.RLWE.SchemeSwitch.lweToCKKSResidues_eq`,
   `Cslib.Crypto.RLWE.SchemeSwitch.lweEvalLUTResidues_eq`,
@@ -170,6 +171,44 @@ on test polynomial `tv`, and `TFHE.sampleExtractResidues`. -/
 
 /-! ### 2. Exact Semantic Equivalences -/
 
+/-- `sampleExtractAtResidues` agrees with `SchemeSwitch.sampleExtractAt` on canonical residue
+representations whenever `r.val + 1 < d → 0 < q` (at `r.val = d - 1`, in particular at `d = 1`, it
+holds unconditionally including `q = 0`). -/
+theorem sampleExtractAtResidues_eq_schemeSwitch {d q : ℕ} [NeZero d] (r : Fin d)
+    (hr : r.val + 1 < d → 0 < q) (ct : Ciphertext d q) :
+    sampleExtractAtResidues d q r.val (ctResidues ct) = lweCtResidues (sampleExtractAt r ct) := by
+  rw [sampleExtractAtResidues_eq r hr ct]
+  congr 1
+  apply LWECiphertext.ext
+  · funext j
+    by_cases h0 : r.val = 0
+    · simp only [sampleExtractAt, h0, ↓reduceIte, sampleExtract_mask, Cslib.rotMatrix,
+        Matrix.of_apply]
+      by_cases hj : j.val = 0
+      · simp [hj]
+      · simp [hj, show ¬ j.val ≤ 0 by omega]
+    · simp only [sampleExtractAt, h0, ↓reduceIte, sampleExtract_mask, Ciphertext.mulConst,
+        Negacyclic.coeffs_negacyclicMonomial_two_mul_sub_mul r.isLt.le, Cslib.rotMatrix,
+        Matrix.of_apply]
+      by_cases hj : j.val = 0
+      · simp [hj, r.isLt]
+      · simp only [hj]
+        have hjlt := j.isLt
+        have hrlt := r.isLt
+        by_cases hle : j.val ≤ r.val
+        · simp only [hle,
+            show ¬ (d - j.val + r.val < d) by omega, ↓reduceDIte, neg_neg,
+            show d - j.val + r.val - d = r.val - j.val by omega]
+        · have hlt : d - j.val + r.val < d := by omega
+          have heq : d + r.val - j.val = d - j.val + r.val := by omega
+          simp only [hle, ↓reduceDIte]
+          rw [dite_eq_left hlt]
+          exact congrArg (fun x => -ct.mask.coeffs x) (Fin.ext heq)
+  · by_cases h0 : r.val = 0
+    · simp [sampleExtractAt, h0, sampleExtract_body, show (0 : Fin d) = r from Fin.ext h0.symm]
+    · simp [sampleExtractAt, h0, sampleExtract_body, Ciphertext.mulConst,
+        Negacyclic.coeffs_negacyclicMonomial_two_mul_sub_mul r.isLt.le, r.isLt]
+
 /-- `ckksToLWEResidues` computes `List.ofFn fun r => lweCtResidues (ckksToLWE ... r)` for all
 `m, q, b, ℓ` with `m ≠ 0 → 0 < q` (holding unconditionally at `m = 0`, including `q = 0`). -/
 theorem ckksToLWEResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → 0 < q) (b : ℕ)
@@ -184,52 +223,16 @@ theorem ckksToLWEResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → 0 < q) (b : ℕ)
       List.ofFn fun r : Fin (2 ^ m) =>
         lweCtResidues (ckksToLWE b rotPow diagLo diagHi ctLo ctHi r) := by
   have hq0 : m ≠ 0 → q ≠ 0 := fun hm => (hq hm).ne'
-  have hse (r : Fin (2 ^ m)) (ct : Ciphertext (2 ^ m) q) :
-      sampleExtractAtResidues (2 ^ m) q r.val (ctResidues ct) =
-        lweCtResidues (sampleExtractAt r ct) := by
-    have hr : r.val + 1 < 2 ^ m → 0 < q := fun hlt =>
-      hq fun hm => by
-        subst hm
-        omega
-    rw [sampleExtractAtResidues_eq r hr ct]
-    congr 1
-    apply LWECiphertext.ext
-    · funext j
-      by_cases h0 : r.val = 0
-      · simp only [sampleExtractAt, h0, ↓reduceIte, sampleExtract_mask, Cslib.rotMatrix,
-          Matrix.of_apply]
-        by_cases hj : j.val = 0
-        · simp [hj]
-        · simp [hj, show ¬ j.val ≤ 0 by omega]
-      · simp only [sampleExtractAt, h0, ↓reduceIte, sampleExtract_mask, Ciphertext.mulConst,
-          Negacyclic.coeffs_negacyclicMonomial_two_mul_sub_mul r.isLt.le, Cslib.rotMatrix,
-          Matrix.of_apply]
-        by_cases hj : j.val = 0
-        · simp [hj, r.isLt]
-        · simp only [hj]
-          have hjlt := j.isLt
-          have hrlt := r.isLt
-          by_cases hle : j.val ≤ r.val
-          · simp only [hle,
-              show ¬ (2 ^ m - j.val + r.val < 2 ^ m) by omega, ↓reduceDIte, neg_neg,
-              show 2 ^ m - j.val + r.val - 2 ^ m = r.val - j.val by omega]
-          · have hlt : 2 ^ m - j.val + r.val < 2 ^ m := by omega
-            have heq : 2 ^ m + r.val - j.val = 2 ^ m - j.val + r.val := by omega
-            simp only [hle, ↓reduceDIte]
-            rw [dite_eq_left hlt]
-            exact congrArg (fun x => -ct.mask.coeffs x) (Fin.ext heq)
-    · by_cases h0 : r.val = 0
-      · simp [sampleExtractAt, h0, sampleExtract_body,
-          show (0 : Fin (2 ^ m)) = r from Fin.ext h0.symm]
-      · simp [sampleExtractAt, h0, sampleExtract_body, Ciphertext.mulConst,
-          Negacyclic.coeffs_negacyclicMonomial_two_mul_sub_mul r.isLt.le, r.isLt]
   rw [ckksToLWEResidues]
   dsimp only
   rw [slotToCoeffResidues_eq hq0 b rotPow diagLo diagHi ctLo ctHi]
   refine List.ext_getElem (by simp) fun r hr _ => ?_
   have hrd : r < 2 ^ m := by simpa using hr
   simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, ckksToLWE]
-  exact hse ⟨r, hrd⟩ _
+  exact sampleExtractAtResidues_eq_schemeSwitch ⟨r, hrd⟩
+    (fun hlt => hq fun hm => by
+      subst hm
+      omega) _
 
 /-- `lweToCKKSHalfResidues` computes `ctResidues (lweToCKKSHalf ...)` for all
 `m, q, b_pk, b_c2s, ℓ_pk, ℓ_c2s` with `m ≠ 0 → Odd q` (holding unconditionally at `m = 0`,
@@ -855,6 +858,19 @@ private example :
     simp [ctResidues, hmask, polyResidues]
   have h0 := congrArg (fun x => x.1.1.getD 2 0) h
   rw [hL, hR] at h0
+  omega
+
+-- Concrete `≠` separation backing `r.val + 1 < 2 ^ m → 0 < q` in
+-- `sampleExtractAtResidues_eq_schemeSwitch` (`m = 1, r = 0, q = 0`).
+private example :
+    let ct : Ciphertext (2 ^ 1) 0 := ⟨Negacyclic.ofCoeffs ![0, 1], 0⟩
+    sampleExtractAtResidues 2 0 0 (ctResidues ct) ≠ lweCtResidues (sampleExtractAt 0 ct) := by
+  intro ct h
+  have h1 := congrArg (fun x => x.1.getD 1 0) h
+  have hL : (sampleExtractAtResidues 2 0 0 (ctResidues ct)).1.getD 1 0 = 0 := by decide +kernel
+  have hR : (lweCtResidues (sampleExtractAt 0 ct)).1.getD 1 0 = 1 := by
+    simp [lweCtResidues, polyResidues, sampleExtractAt, sampleExtract_mask, ct]
+  rw [hL, hR] at h1
   omega
 
 end Cslib.Crypto.RLWE.SchemeSwitch

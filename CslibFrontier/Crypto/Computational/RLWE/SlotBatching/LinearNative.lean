@@ -57,6 +57,8 @@ No `CslibFrontierResults/` entry is claimed.
   `totalSumsCtResidues` with `rowSum` under `1 < m → 0 < q`.
 * `Cslib.Crypto.RLWE.SlotBatching.totalSumResidues_eq`: agreement of `totalSumResidues` with
   `totalSum` under `0 < q`.
+* `Cslib.Crypto.RLWE.SlotBatching.fullLinearResidues_zero`: zero-collapse lemma for
+  `fullLinearResidues` for arbitrary `d, q, b, ℓ : ℕ` whenever `babyKeys = [] ∨ giantKeys = []`.
 * `Cslib.Crypto.RLWE.SlotBatching.fullLinearResidues_eq`: agreement of `fullLinearResidues` with
   `fullLinear` under `n₁ ≠ 0 → n₂ ≠ 0 → 0 < q`.
 * `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_totalSumResidues`,
@@ -134,6 +136,43 @@ theorem totalSumResidues_eq {m q ℓ : ℕ} (b : ℕ) (hq : 0 < q)
     automorphKeySwitchResidues_eq b _ (odd_two_mul_two_pow_sub_one m) swapKey,
     ctAddResidues_eq]
 
+/-- `fullLinearResidues` outputs the canonical all-zero residue pair for any `d, q, b, ℓ : ℕ`
+(including `d = 0` and `q = 0`) whenever `babyKeys = [] ∨ giantKeys = []`. -/
+theorem fullLinearResidues_zero {d q b ℓ : ℕ}
+    {babyKeys giantKeys : List (List (List ℕ × List ℕ))}
+    (h0 : babyKeys = [] ∨ giantKeys = [])
+    (swapKey : List (List ℕ × List ℕ))
+    (diagSame diagCross : List (List (List ℤ)))
+    (ct : List ℕ × List ℕ) :
+    fullLinearResidues d q b ℓ babyKeys giantKeys swapKey diagSame diagCross ct =
+      (List.replicate d 0, List.replicate d 0) := by
+  have hstep : addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
+    List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
+  have hrep (l : List (List ℕ)) (hl : ∀ x ∈ l, x = List.replicate d 0) :
+      l.foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 := by
+    induction l with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.foldl_cons, hl x (by simp), hstep]
+      exact ih fun y hy => hl y (by simp [hy])
+  have hzero (diag : List (List (List ℤ))) (c : List ℕ × List ℕ) :
+      bsgsDiagResidues d q b ℓ babyKeys giantKeys diag c =
+        (List.replicate d 0, List.replicate d 0) := by
+    rcases h0 with rfl | rfl
+    · simp only [bsgsDiagResidues, List.length_nil, List.range_zero, List.map_nil, List.foldl_nil,
+        List.map_map]
+      exact Prod.ext
+        (hrep _ fun x hx => by
+          rcases List.mem_map.mp hx with ⟨_, _, rfl⟩
+          simp [rotStepResidues])
+        (hrep _ fun x hx => by
+          rcases List.mem_map.mp hx with ⟨_, _, rfl⟩
+          simp [rotStepResidues])
+    · simp [bsgsDiagResidues]
+  rw [fullLinearResidues]
+  dsimp only
+  rw [hzero diagSame ct, hzero diagCross, ctAddResidues, hstep]
+
 /-- `fullLinearResidues` agrees with `fullLinear` on canonical residue projections whenever
 `n₁ ≠ 0 → n₂ ≠ 0 → 0 < q` (when `n₁ = 0` or `n₂ = 0`, both sides equal the zero ciphertext
 residue pair even at `q = 0`). -/
@@ -152,24 +191,11 @@ theorem fullLinearResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠
         (ctResidues ct) =
       ctResidues (fullLinear b ℓ n₁ n₂ babyKeys giantKeys swapKey diagSame diagCross ct) := by
   by_cases h0 : n₁ = 0 ∨ n₂ = 0
-  · have hstep : addResidues q (List.replicate (2 ^ m) 0) (List.replicate (2 ^ m) 0) =
-        List.replicate (2 ^ m) 0 :=
-      List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
-    have hrep (k : ℕ) :
-        (List.replicate k (List.replicate (2 ^ m) 0)).foldl (addResidues q)
-          (List.replicate (2 ^ m) 0) = List.replicate (2 ^ m) 0 := by
-      induction k with
-      | zero => rfl
-      | succ _ ih => simpa only [List.replicate_succ, List.foldl_cons, hstep] using ih
-    have h0ct : ctAddResidues q (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0)
-        (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0) =
-        ctResidues ((⟨0, 0⟩ : Ciphertext (2 ^ m) q) + ⟨0, 0⟩) := by
-      have h00 : (⟨0, 0⟩ : Ciphertext (2 ^ m) q) + ⟨0, 0⟩ = ⟨0, 0⟩ := by ext <;> simp
-      rw [h00, ctAddResidues, hstep, ctResidues]
-      exact Prod.ext polyResidues_zero.symm polyResidues_zero.symm
-    rcases h0 with rfl | rfl <;>
-      simp [fullLinearResidues, fullLinear, bsgsDiagResidues, bsgsDiag, rotStepResidues, rotStep,
-        hrep, h0ct]
+  · have hlin : fullLinear b ℓ n₁ n₂ babyKeys giantKeys swapKey diagSame diagCross ct =
+        (⟨0, 0⟩ : Ciphertext (2 ^ m) q) := by
+      rcases h0 with rfl | rfl <;> apply Ciphertext.ext <;> simp [fullLinear, bsgsDiag]
+    rw [fullLinearResidues_zero (by rcases h0 with rfl | rfl <;> simp), hlin, ctResidues]
+    exact Prod.ext polyResidues_zero.symm polyResidues_zero.symm
   · obtain ⟨hn₁, hn₂⟩ := not_or.mp h0
     let : NeZero q := ⟨(hq hn₁ hn₂).ne'⟩
     rw [fullLinearResidues, fullLinear]
