@@ -508,15 +508,17 @@ register_result "sh-gap-lin" where
   ]
   theorems := [
     Cslib.Complexity.gapLin_widthThree_power_lower_bounds,
-    Cslib.Complexity.gapLin_power_lower_bounds
+    Cslib.Complexity.gapLin_power_lower_bounds,
+    Cslib.Complexity.gapLin_widthThree_numVars_power_lower_bounds
   ]
   scope := "On binary-encoded systems of Boolean linear equations, the promise separates \
     optimum fractions at least 4/7 from optimum fractions strictly below s, for any \
     (4/7) · (1 − 1/(3 · 2^77)) < s ≤ 4/7. Under SH and randomized SH, respectively, \
     deterministic and bounded-error multitape solvers cannot run in time 2^O((m + 1)^p) \
     times a polynomial in the encoded input length for 0 < p < 1, where m counts equations. \
-    The seeded clock includes seed preparation and holds on every seed. The bound already \
-    holds on systems with at most three variable occurrences per equation, counting repeats."
+    The seeded clock includes seed preparation and holds on every seed. On systems with at most \
+    three variable occurrences per equation, counting repeats, the bound holds for both the \
+    equation count and the number of distinct occurring variables."
 
 register_result "sh-max-lin-search-approximation" where
   title := "MaxLin assignment-search lower bounds under SH and randomized SH"
@@ -529,15 +531,17 @@ register_result "sh-max-lin-search-approximation" where
   ]
   theorems := [
     Cslib.Complexity.maxLin_widthThree_approximation_power_lower_bounds,
-    Cslib.Complexity.maxLin_approximation_power_lower_bounds
+    Cslib.Complexity.maxLin_approximation_power_lower_bounds,
+    Cslib.Complexity.maxLin_widthThree_approximation_numVars_power_lower_bounds
   ]
   scope := "For any retained fraction ρ > 1 − 1/(3 · 2^77) and power 0 < p < 1, SH rules out \
     an algorithm returning an assignment satisfying at least ρ times the optimum number of \
     equations in time 2^O((m + 1)^p) times a polynomial in the binary input length. Randomized \
     SH gives the same bound with failure probability at most one third. The output bits follow \
     the distinct occurring labels, m counts equations with repetitions, and the worst-case \
-    seeded clock includes seed preparation. The same bound holds when the approximation \
-    guarantee is required only for systems with at most three occurrences per equation."
+    seeded clock includes seed preparation. When the approximation guarantee is required only \
+    for systems with at most three variable occurrences per equation, the bound holds for both \
+    the equation count and the number of distinct occurring variables."
 
 register_result "sh-max-lin-half-approximation" where
   title := "Width-three MaxLin approximation lower bounds above one half"
