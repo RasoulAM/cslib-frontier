@@ -69,6 +69,11 @@ Material deviations from [LiLiangYuZhou2024, Section 5.5, Algorithm 4]:
 * `TreeSchedule.domPartial_execInitSeeds`,
   `TreeSchedule.domPartial_execRehashSubtreeSeeds_stepIdealTrunc`: pointwise `some`-probability and
   factor-`2` level-weighted expected-cost domination by the idealized envelopes.
+* `TreeSchedule.stepIdealTrunc_of_good`: `stepIdealTrunc` returns `ts` unchanged with an
+  all-`false` mask when every seed at levels `j < ℓ` is already good on `S'`.
+* `TreeSchedule.initIdealTrunc_succ_map_restrict`,
+  `TreeSchedule.stepIdealTrunc_succ_map_restrict`: restricting `initIdealTrunc (ℓ + 1)` or the
+  `seeds` marginal of `stepIdealTrunc (ℓ + 1)` under any oracle law drops the top row.
 
 ## References
 
@@ -887,6 +892,38 @@ theorem domPartial_execRehashSubtreeSeeds_stepIdealTrunc {P : TreeSchedule}
     exact congrArg (· <$> _) (funext fun o => by cases o <;> rfl)
   exact heq ▸ h
 
+/-- When every seed of `ts` at levels `j < ℓ` is already good on `S'` (no root-cardinality bound on
+`S'` is required), `stepIdealTrunc` returns `ts` unchanged with an all-`false` resampling mask. -/
+theorem stepIdealTrunc_of_good {P : TreeSchedule} {S' : Finset (Fin P.paddedUniv)} :
+    ∀ (ℓ : ℕ) (hℓ : ℓ ≤ P.depth + 1) (ts : P.TruncSeeds ℓ),
+      (∀ (j : ℕ) (hj : j < ℓ) (hjd : j ≤ P.depth) (v : Fin (P.numNodes j)),
+        P.IsGoodNodeSeed j (ts.seed j hj hjd v) (ts.toFull.primSetAt S' j hjd v)) →
+      P.stepIdealTrunc ℓ hℓ S' ts = pure ⟨ts, fun _ _ => false⟩
+  | 0, _, _, _ =>
+    congrArg pure (StepTruncResult.ext
+      (TruncSeeds.ext (funext fun _ => funext fun hj => absurd hj (Nat.not_lt_zero _)))
+      (funext fun h => absurd h (Nat.not_lt_zero _)))
+  | ℓ + 1, hℓ1, ts, hgood => by
+    classical
+    have hℓ : ℓ ≤ P.depth := Nat.le_of_succ_le_succ hℓ1
+    have hprev := stepIdealTrunc_of_good ℓ (Nat.le_of_succ_le hℓ1) ts.restrict
+      fun j hj hjd v => by
+        rw [ts.primSetAt_restrict_eq S' hj.le hjd v]
+        exact hgood j (Nat.lt_succ_of_lt hj) hjd v
+    dsimp only [stepIdealTrunc]
+    rw [hprev, pure_bind]
+    have hneed (v : Fin (P.numNodes ℓ)) :
+        ((⟨ts.restrict, fun _ _ => false⟩ : P.StepTruncResult ℓ).parentRehashed v ||
+          !decide (P.IsGoodNodeSeed ℓ (ts.lastRow hℓ v)
+            (ts.restrict.toFull.primSetAt S' ℓ hℓ v))) = false := by
+      rw [show (⟨ts.restrict, fun _ _ => false⟩ : P.StepTruncResult ℓ).parentRehashed v = false
+            by cases ℓ <;> rfl,
+        Bool.false_or, ts.primSetAt_restrict_eq S' le_rfl hℓ v,
+        show ts.lastRow hℓ v = ts.seed ℓ (Nat.lt_succ_self ℓ) hℓ v from rfl,
+        decide_eq_true (hgood ℓ (Nat.lt_succ_self ℓ) hℓ v), Bool.not_true]
+    simp only [hneed, Bool.false_eq_true, ↓reduceIte, pi_pure, map_pure]
+    exact congrArg pure (StepTruncResult.ext (ts.extend_restrict_lastRow hℓ) rfl)
+
 /-- When every node seed of `seeds` is already good on `S'` (no root-cardinality bound on `S'` is
 required), `stepIdealTrunc` returns the truncated seed table unchanged with an all-`false`
 resampling mask. -/
@@ -896,33 +933,47 @@ theorem stepIdealTrunc_of_allGoodSeeds {P : TreeSchedule} {seeds : P.SeedAssignm
       P.IsGoodNodeSeed j (seeds.seed j hj v) (seeds.primSetAt S' j hj v)) :
     ∀ (ℓ : ℕ) (hℓ : ℓ ≤ P.depth + 1),
       P.stepIdealTrunc ℓ hℓ S' (P.truncOfSeeds ℓ seeds) =
-        pure ⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩
-  | 0, _ =>
-    congrArg pure (StepTruncResult.ext
-      (TruncSeeds.ext (funext fun _ => funext fun hj => absurd hj (Nat.not_lt_zero _)))
-      (funext fun h => absurd h (Nat.not_lt_zero _)))
-  | ℓ + 1, hℓ1 => by
-    classical
-    have hℓ : ℓ ≤ P.depth := Nat.le_of_succ_le_succ hℓ1
-    dsimp only [stepIdealTrunc]
-    change (P.stepIdealTrunc ℓ (Nat.le_of_succ_le hℓ1) S' (P.truncOfSeeds ℓ seeds) >>= _) = _
-    rw [stepIdealTrunc_of_allGoodSeeds hgood ℓ (Nat.le_of_succ_le hℓ1), pure_bind]
-    have hneed (v : Fin (P.numNodes ℓ)) :
-        ((⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩ : P.StepTruncResult ℓ).parentRehashed v ||
-          !decide (P.IsGoodNodeSeed ℓ ((P.truncOfSeeds (ℓ + 1) seeds).lastRow hℓ v)
-            ((P.truncOfSeeds ℓ seeds).toFull.primSetAt S' ℓ hℓ v))) = false := by
-      rw [show (⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩ :
-            P.StepTruncResult ℓ).parentRehashed v = false by cases ℓ <;> rfl,
-        Bool.false_or, SeedAssignment.primSetAt_congr_ancestors S' hℓ v fun i hi =>
-          (P.truncOfSeeds ℓ seeds).toFull_seed hi (hi.le.trans hℓ) _,
-        show (P.truncOfSeeds (ℓ + 1) seeds).lastRow hℓ v = seeds.seed ℓ hℓ v from rfl,
-        decide_eq_true (hgood ℓ hℓ v), Bool.not_true]
-    simp only [hneed, Bool.false_eq_true, ↓reduceIte, pi_pure, map_pure]
-    refine congrArg pure (StepTruncResult.ext ?_ rfl)
-    ext j hj hjd u
-    rcases lt_or_eq_of_le (Nat.lt_succ_iff.mp hj) with hjℓ | rfl
-    · exact (P.truncOfSeeds ℓ seeds).extend_seed_lt _ hjℓ hjd u
-    · exact (P.truncOfSeeds j seeds).extend_seed_eq hjd _ u
+        pure ⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩ := fun ℓ hℓ =>
+  stepIdealTrunc_of_good ℓ hℓ (P.truncOfSeeds ℓ seeds) fun j hj hjd v => by
+    rw [SeedAssignment.primSetAt_congr_ancestors S' hjd v fun i hi =>
+      (P.truncOfSeeds ℓ seeds).toFull_seed (hi.trans hj) (hi.le.trans hjd) _]
+    exact hgood j hjd v
+
+/-- Restricting `P.initIdealTrunc (ℓ + 1)` to its first `ℓ` levels under any oracle law `hl` yields
+`P.initIdealTrunc ℓ`. -/
+theorem initIdealTrunc_succ_map_restrict {P : TreeSchedule}
+    (hl : (q : P.GoodSeedQuery) → PMF (P.goodSeedSpec q))
+    {ℓ : ℕ} (hℓ1 : ℓ + 1 ≤ P.depth + 1) (S : Finset (Fin P.paddedUniv)) :
+    (evalWith hl (P.initIdealTrunc (ℓ + 1) hℓ1 S)).map TruncSeeds.restrict =
+      evalWith hl (P.initIdealTrunc ℓ (Nat.le_of_succ_le hℓ1) S) := by
+  rw [initIdealTrunc, evalWith_bind, PMF.map_bind]
+  have hconst (anc : P.TruncSeeds ℓ) :
+      ((evalWith hl
+          (anc.extend <$> OracleComp.pi fun v : Fin (P.numNodes ℓ) =>
+            P.queryGoodOrArb ℓ (Nat.le_of_succ_le_succ hℓ1)
+              (anc.toFull.primSetAt S ℓ (Nat.le_of_succ_le_succ hℓ1) v))).map
+        TruncSeeds.restrict) = PMF.pure anc := by
+    rw [evalWith_map, PMF.map_comp]
+    exact (congrArg (PMF.map · _) (funext fun _ => anc.restrict_extend _)).trans
+      (PMF.map_const _ anc)
+  simp only [hconst, PMF.bind_pure]
+
+/-- Restricting the `seeds` marginal of `P.stepIdealTrunc (ℓ + 1)` to its first `ℓ` levels under
+any oracle law `hl` yields the `seeds` marginal of `P.stepIdealTrunc ℓ` on `ts.restrict`. -/
+theorem stepIdealTrunc_succ_map_restrict {P : TreeSchedule}
+    (hl : (q : P.GoodSeedQuery) → PMF (P.goodSeedSpec q))
+    {ℓ : ℕ} (hℓ1 : ℓ + 1 ≤ P.depth + 1) (S' : Finset (Fin P.paddedUniv))
+    (ts : P.TruncSeeds (ℓ + 1)) :
+    (evalWith hl (StepTruncResult.seeds <$> P.stepIdealTrunc (ℓ + 1) hℓ1 S' ts)).map
+        TruncSeeds.restrict =
+      evalWith hl (StepTruncResult.seeds <$>
+        P.stepIdealTrunc ℓ (Nat.le_of_succ_le hℓ1) S' ts.restrict) := by
+  classical
+  rw [stepIdealTrunc, evalWith_map, evalWith_bind, PMF.map_bind, PMF.map_bind, evalWith_map]
+  refine congrArg _ (funext fun res => ?_)
+  rw [evalWith_map, PMF.map_comp, PMF.map_comp]
+  exact (congrArg (PMF.map · _) (funext fun _ => res.seeds.restrict_extend _)).trans
+    (PMF.map_const _ res.seeds)
 
 end TreeSchedule
 
