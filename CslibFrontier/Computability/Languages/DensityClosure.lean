@@ -221,6 +221,15 @@ theorem density_mono [Finite α] {A B : _root_.Language α} (h : A ≤ B) (n : �
     density A n ≤ density B n :=
   Set.ncard_le_ncard (fun _ hw => ⟨h hw.1, hw.2⟩) (finite_setOf_mem_length_eq B n)
 
+/-- Over a finite alphabet, a letter map does not increase the density. -/
+theorem density_map_le {β : Type*} [Finite α] (f : α → β) (L : _root_.Language α) (n : ℕ) :
+    density (_root_.Language.map f L) n ≤ density L n := by
+  refine (Set.ncard_le_ncard (t := List.map f '' {w | w ∈ L ∧ w.length = n}) ?_
+    ((finite_setOf_mem_length_eq L n).image _)).trans
+    (Set.ncard_image_le (finite_setOf_mem_length_eq L n))
+  rintro _ ⟨⟨u, hu, rfl⟩, hn⟩
+  exact ⟨u, ⟨hu, by simpa using hn⟩, rfl⟩
+
 /-- **Theorem 3.8 (a)** [Yu1997, §3.5, p. 81]: the prefixes of a regular language of density
 `O(nᵏ)` have density `O(nᵏ)`, and at least the density of the language at every length. -/
 theorem density_prefixes_of_isRegular [Finite α] {k C : ℕ} {L : _root_.Language α}
