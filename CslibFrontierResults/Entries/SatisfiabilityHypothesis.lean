@@ -1134,13 +1134,17 @@ register_result "sh-gap-hitting-set" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.gapHittingSet_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.gapHittingSet_twoUniform_power_lower_bounds,
+    Cslib.Complexity.gapHittingSet_power_lower_bounds
+  ]
   scope := "The promise separates existence of a hitting set within the input budget from a \
     lower bound of (1 + 1/(3 · 2^78)) times the budget on every feasible hitting set, with \
     strict threshold separation. Under SH and randomized SH respectively, deterministic and \
     bounded-error seeded multitape solvers cannot run in time 2^O((n + 1)^p) times a polynomial \
     in the full encoding length for 0 < p < 1, where n counts ground-list entries. The clock \
-    includes seed preparation and holds on every seed."
+    includes seed preparation and holds on every seed. The bound already holds when every \
+    listed subset consists of two distinct declared ground elements."
 
 register_result "sh-hitting-set-search-approximation" where
   title := "Hitting Set search approximation lower bounds under SH and randomized SH"
@@ -1154,13 +1158,17 @@ register_result "sh-hitting-set-search-approximation" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.hittingSet_approximation_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.hittingSet_twoUniform_approximation_power_lower_bounds,
+    Cslib.Complexity.hittingSet_approximation_power_lower_bounds
+  ]
   scope := "For any ratio ρ < 1 + 1/(3 · 2^78) and power 0 < p < 1, SH rules out a \
     deterministic algorithm returning a list of declared ground elements meeting every subset \
     with length at most ρ times optimum, in time 2^O((n + 1)^p) times a polynomial in the encoding \
     length. Randomized SH gives the same bound with failure probability at most one third. The \
     input is a feasible set system without a budget, n counts ground-list entries, and the clock \
-    includes seed preparation and holds on every seed."
+    includes seed preparation and holds on every seed. The guarantee may be restricted to \
+    systems in which every listed subset consists of two distinct declared ground elements."
 
 register_result "sh-gap-set-cover" where
   title := "Gap Set Cover candidate-count lower bounds under SH and randomized SH"
