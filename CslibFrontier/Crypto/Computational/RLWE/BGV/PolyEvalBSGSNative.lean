@@ -497,10 +497,9 @@ theorem bgvPolyEvalBSGSResidues_eq {d q ℓ : ℕ} (b k r : ℕ) (hq : d ≠ 0 �
     simp only [List.getElem_reverse, List.length_map, hlen_gs, List.getElem_map, List.getElem_range,
       zero_add, List.getD_eq_getElem?_getD,
       List.getElem?_eq_getElem (show r - 1 - u < gs.length by omega), Option.getD_some]
-    exact congrArg ctResidues <| by
-      change gs[_] = gs[_]
+    exact congrArg ctResidues (by
       congr 1
-      exact congrArg (· - 1 - u) hlen_gs
+      exact congrArg (· - 1 - u) hlen_gs)
   have hleaves : ((bsgsCoeffBlocks k r cs).take (2 ^ r)).map
       (fun row => bgvChunkResidues d q k row (baby.map ctResidues)) =
       List.ofFn fun i : Fin (2 ^ r) => ctResidues (polyEvalBSGSWith.treeOf
@@ -525,16 +524,6 @@ theorem bgvPolyEvalBSGSResidues_eq {d q ℓ : ℕ} (b k r : ℕ) (hq : d ≠ 0 �
 
 private def CtBounded (d q : ℕ) (ct : List ℕ × List ℕ) : Prop :=
   ct.1.length ≤ d ∧ ct.2.length ≤ d ∧ (∀ v ∈ ct.1, v < q) ∧ (∀ v ∈ ct.2, v < q)
-
-private theorem ctBounded_zero (d q : ℕ) (hq : 0 < q) :
-    CtBounded d q (List.replicate d 0, List.replicate d 0) :=
-  ⟨by simp, by simp,
-    fun _ hv => by
-      rw [List.eq_of_mem_replicate hv]
-      exact hq,
-    fun _ hv => by
-      rw [List.eq_of_mem_replicate hv]
-      exact hq⟩
 
 private theorem ctBounded_one (d q : ℕ) (hd : d ≠ 0) (hq : 0 < q) :
     CtBounded d q (List.replicate d 0, (1 % q) :: List.replicate (d - 1) 0) :=
@@ -856,20 +845,19 @@ theorem computableInPolyTime_bgvChunkResidues {α : Type} {enc : α ↪ List Boo
       have hdn : PolyBounded (fun x => (enc x).length) d := by
         simpa [encUnary_apply] using hd.polyBounded_length
       growth_poly [hdn, hq.polyBounded_length])
-    (fun x acc hacc => by
-      rcases hacc with rfl | ⟨_, hbd⟩
-      · have hz := length_encList_le_mul encNat (show (List.replicate (d x) 0).length ≤ d x by simp)
-          fun _ hr => List.eq_of_mem_replicate hr ▸ length_encNat_mono (Nat.zero_le (q x))
-        have hdel := length_delimit (encList encNat (List.replicate (d x) 0))
-        simp only [encCtResidues, zeroOf, encProd_apply, List.length_append]
-        linarith
-      · exact encCtResidues_length_le_of_bounds (d x) (q x) acc hbd)
+    (fun x acc hacc => hacc.elim (fun h => by
+      subst h
+      have hz := length_encList_le_mul encNat (show (List.replicate (d x) 0).length ≤ d x by simp)
+        fun _ hr => List.eq_of_mem_replicate hr ▸ length_encNat_mono (Nat.zero_le (q x))
+      have hdel := length_delimit (encList encNat (List.replicate (d x) 0))
+      simp only [encCtResidues, zeroOf, encProd_apply, List.length_append]
+      linarith) fun ⟨_, hbd⟩ => encCtResidues_length_le_of_bounds (d x) (q x) acc hbd)
   refine ((computableInPolyTime_dOrQGuard hd hq).ite' hzero hfold).of_enc_eq fun x =>
-    congrArg encCtResidues ?_
-  by_cases hg : d x = 0 ∨ q x = 0
-  · rcases hg with h | h <;> simp [bgvChunkResidues, h]
-  · push Not at hg
-    simp [bgvChunkResidues, hg.1, hg.2, stepG, stepFn, zeroOf]
+    congrArg encCtResidues <| by
+      by_cases hg : d x = 0 ∨ q x = 0
+      · rcases hg with h | h <;> simp [bgvChunkResidues, h]
+      · push Not at hg
+        simp [bgvChunkResidues, hg.1, hg.2, stepG, stepFn, zeroOf]
 
 /-- `bgvGiantPowersRevResidues` is computable in uniform polynomial time with unary `d`, `r` and
 binary `q`, `b`, `ℓ`, `rlk`, and `xk`. -/
@@ -954,20 +942,16 @@ private theorem computableInPolyTime_pairAdjacentCt {π : Type} {encP : π ↪ L
         (fun p => (encStreamInput encP encCtResidues p).length +
           ((encStreamInput encP encCtResidues p).length + 1) *
           (2 * (encStreamInput encP encCtResidues p).length + 1) ^ deg)) fun p => ?_
-    have h1 : (encP p.1).length ≤ (encStreamInput encP encCtResidues p).length := by
-      dsimp only [encStreamInput]
-      enc_len
-    have h2 : (encList encCtResidues p.2).length ≤
+    have hsum : (encP p.1).length + (encList encCtResidues p.2).length ≤
         (encStreamInput encP encCtResidues p).length := by
       dsimp only [encStreamInput]
       enc_len
-    have h3 := (Cslib.Encoding.length_le_length_encList encCtResidues p.2).trans h2
-    have h4 : listMax (fun c => (encCtResidues c).length) p.2 ≤
-        (encStreamInput encP encCtResidues p).length :=
-      (listMax_le fun _ hc => by
+    have hlen := Cslib.Encoding.length_le_length_encList encCtResidues p.2
+    have hmax := listMax_le (f := fun c => (encCtResidues c).length) (l := p.2)
+      (b := (encList encCtResidues p.2).length) fun _ hc => by
         have := length_two_encElem_le_encList encCtResidues hc
-        omega).trans h2
-    exact Nat.add_le_add_left (Nat.mul_le_mul (Nat.add_le_add_right h3 1)
+        omega
+    exact Nat.add_le_add_left (Nat.mul_le_mul (by omega)
       (Nat.pow_le_pow_left (by omega) deg)) _
   exact hstream.computableInPolyTime hbound hbound
 
@@ -1000,7 +984,9 @@ theorem computableInPolyTime_bgvTreeEvalResidues {α : Type} {enc : α ↪ List 
         pairAdjacent (f (p.1.1, p.2)) p.1.2)
       (encProd (encProd enc (encList encCtResidues)) encCtResidues) (encList encCtResidues) :=
     (computableInPolyTime_pairAdjacentCt (encP := encProd enc encCtResidues) (f := f)
-      (by dsimp only [f]; realize_ppt)).comp
+      (by
+        dsimp only [f]
+        realize_ppt)).comp
       (g := fun p : (α × List (List ℕ × List ℕ)) × (List ℕ × List ℕ) =>
         ((p.1.1, p.2), p.1.2)) (by fun_prop)
   have hfoldT := computableInPolyTime_ctListFold hd hq
