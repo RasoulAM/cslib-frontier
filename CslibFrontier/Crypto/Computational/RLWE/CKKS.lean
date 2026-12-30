@@ -15,6 +15,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 public import CslibFrontier.Crypto.Computational.RLWE.Tensor
 public import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Vec
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 
 /-!
@@ -53,12 +54,14 @@ encryption scheme [CheonKimKimSong2017] over `Negacyclic (ZMod q) (2 ^ m)` (`1 �
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.CKKS.encrypt`, `Cslib.Crypto.RLWE.CKKS.decrypt`,
-  `Cslib.Crypto.RLWE.CKKS.rescale`, `Cslib.Crypto.RLWE.CKKS.rotate`.
+  `Cslib.Crypto.RLWE.CKKS.rescale`, `Cslib.Crypto.RLWE.CKKS.rescaleImpl`,
+  `Cslib.Crypto.RLWE.CKKS.rotate`, `Cslib.Crypto.RLWE.CKKS.rotateImpl`.
 * `Cslib.Crypto.RLWE.CKKS.LeveledParams`, `Cslib.Crypto.RLWE.CKKS.LeveledParams.ValidRelinKeys`,
   `Cslib.Crypto.RLWE.CKKS.LeveledParams.ValidKeys`, `Cslib.Crypto.RLWE.CKKS.mulRescaleWith`,
-  `Cslib.Crypto.RLWE.CKKS.mulRescale`, `Cslib.Crypto.RLWE.CKKS.rescaleNoiseOfBound`,
-  `Cslib.Crypto.RLWE.CKKS.rescaleNoise`, `Cslib.Crypto.RLWE.CKKS.mulRescaleErr`,
-  `Cslib.Crypto.RLWE.CKKS.Circuit`.
+  `Cslib.Crypto.RLWE.CKKS.mulRescale`, `Cslib.Crypto.RLWE.CKKS.mulRescaleImpl`,
+  `Cslib.Crypto.RLWE.CKKS.rescaleNoiseOfBound`, `Cslib.Crypto.RLWE.CKKS.rescaleNoise`,
+  `Cslib.Crypto.RLWE.CKKS.mulRescaleErr`, `Cslib.Crypto.RLWE.CKKS.Circuit`,
+  `Cslib.Crypto.RLWE.CKKS.Circuit.evalCtImpl`.
 * `Cslib.Crypto.RLWE.CKKS.diagMatVec`, `Cslib.Crypto.RLWE.CKKS.sparseDiagLinear`,
   `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearErr`, `Cslib.Crypto.RLWE.CKKS.diagLinear`,
   `Cslib.Crypto.RLWE.CKKS.scaledSin`, `Cslib.Crypto.RLWE.CKKS.doubleAngleStep`.
@@ -67,6 +70,11 @@ encryption scheme [CheonKimKimSong2017] over `Negacyclic (ZMod q) (2 ^ m)` (`1 �
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.rescale_eq_rescaleImpl`, `Cslib.Crypto.RLWE.CKKS.rotate_eq_rotateImpl`,
+  `Cslib.Crypto.RLWE.CKKS.mulRescale_eq_mulRescaleImpl`,
+  `Cslib.Crypto.RLWE.CKKS.Circuit.evalCt_eq_evalCtImpl`: `@[csimp]` compiler-replacement equalities
+  for `Vector`-materialized rescaling, rotation, multiplication-rescaling, and leveled circuit
+  evaluation.
 * `Cslib.Crypto.RLWE.CKKS.add_phase_and_error_le`, `Cslib.Crypto.RLWE.CKKS.mulRelin_error_le`,
   `Cslib.Crypto.RLWE.CKKS.rescale_phase_error_le`,
   `Cslib.Crypto.RLWE.CKKS.rotate_phase_and_error_le`,
@@ -225,10 +233,50 @@ theorem mulRelin_error_le {d q : ℕ} [NeZero q] (hd : d ≠ 0) (b ℓ B_ksk : �
     simp only [tensorMul, map_add, map_mul, Pi.add_apply, Pi.mul_apply]
     ring
 
+private def rescalePolyVec {d : ℕ} (q q' : ℕ) (v : Vector (ZMod q) d) : Vector (ZMod q') d :=
+  if q = 0 ∨ q' = 0 then Vector.replicate d 0
+  else Vector.ofFn fun i : Fin d => (ZMod.modulusSwitchResidue q q' (v[i.val].val : ℤ) : ZMod q')
+
+private theorem vecToPoly_rescalePolyVec {d : ℕ} (q q' : ℕ) (v : Vector (ZMod q) d) :
+    vecToPoly (rescalePolyVec q q' v) = polyModSwitch q' (vecToPoly v) := by
+  ext i
+  unfold rescalePolyVec
+  split_ifs with h
+  · rcases h with rfl | rfl
+    · simp only [vecToPoly, polyModSwitch_coeffs, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+        Vector.getElem_replicate, ZMod.modulusSwitch, Nat.cast_zero, div_zero, zero_mul,
+        round_zero, Int.cast_zero]
+    · simp only [vecToPoly, polyModSwitch_coeffs, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+        Vector.getElem_replicate, ZMod.modulusSwitch, Nat.cast_zero, zero_div, zero_mul,
+        round_zero, Int.cast_zero]
+  · have : NeZero q' := ⟨fun h0 => h (Or.inr h0)⟩
+    simp only [vecToPoly, polyModSwitch_coeffs, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+      Vector.getElem_ofFn, Cslib.ForMathlib.ZMod.modulusSwitchResidue_val_eq,
+      ZMod.natCast_zmod_val]
+
+private def rescaleVec {d : ℕ} (q q' : ℕ) (ct : CtVec d q) : CtVec d q' :=
+  (rescalePolyVec q q' ct.1, rescalePolyVec q q' ct.2)
+
+private theorem vecToCt_rescaleVec {d : ℕ} (q q' : ℕ) (ct : CtVec d q) :
+    vecToCt (rescaleVec q q' ct) = ciphertextModSwitch q' (vecToCt ct) :=
+  Ciphertext.ext (vecToPoly_rescalePolyVec q q' ct.1) (vecToPoly_rescalePolyVec q q' ct.2)
+
 /-- CKKS rescaling from modulus `q` to modulus `q'`: coefficientwise nearest-integer scaling via
 `ciphertextModSwitch` (`ZMod.modulusSwitch`). -/
 def rescale {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) : Ciphertext d q' :=
   ciphertextModSwitch q' ct
+
+/-- Materialized `Vector`-backed compiler implementation of `rescale`, evaluating nearest-integer
+modulus switching in integer arithmetic via `ZMod.modulusSwitchResidue` into flat
+`Vector (ZMod q') d` buffers. -/
+def rescaleImpl {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) : Ciphertext d q' :=
+  vecToCt (rescaleVec q q' (ctToVec ct))
+
+/-- Compiled code replaces `rescale` with `rescaleImpl`, materializing rescaled ciphertext
+polynomials into flat `Vector (ZMod q') d` buffers. -/
+@[csimp] theorem rescale_eq_rescaleImpl : @rescale = @rescaleImpl := by
+  funext d q q' ct
+  rw [rescale, rescaleImpl, vecToCt_rescaleVec, vecToCt_ctToVec]
 
 @[simp] theorem rescale_mask_coeffs {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) (i : Fin d) :
     (rescale q q' ct).mask.coeffs i = ZMod.modulusSwitch q' (ct.mask.coeffs i) :=
@@ -264,10 +312,31 @@ theorem rescale_phase_error_le {d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
   exact ⟨v', e_rs, hv'_ph, hrs, fun i => (hco i).trans_eq hB,
     fun j => (hemb j).trans_eq (by rw [hB])⟩
 
+private def rotateVec {d q : ℕ} (b ℓ : ℕ) (rk : KeySwitchKey d q ℓ) (ct : CtVec d q) :
+    CtVec d q :=
+  automorphKeySwitchVec b 5 (kskToVec rk) ct
+
+private theorem vecToCt_rotateVec {d q : ℕ} (b ℓ : ℕ) (rk : KeySwitchKey d q ℓ) (ct : CtVec d q) :
+    vecToCt (rotateVec b ℓ rk ct) = automorphKeySwitch b ℓ 5 odd_five rk (vecToCt ct) :=
+  vecToCt_automorphKeySwitchVec b 5 odd_five rk ct
+
 /-- CKKS cyclic 1-slot homomorphic rotation via `automorphKeySwitch` with `k = 5`. -/
 def rotate {d q : ℕ} (b ℓ : ℕ)
     (rk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
   automorphKeySwitch b ℓ 5 odd_five rk ct
+
+/-- Materialized `Vector`-backed compiler implementation of `rotate`, computing the Galois
+automorphism `τ_5`, base-`2^b` gadget digits, and key-switching accumulation in flat
+`Vector (ZMod q) d` buffers. -/
+def rotateImpl {d q : ℕ} (b ℓ : ℕ)
+    (rk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
+  vecToCt (rotateVec b ℓ rk (ctToVec ct))
+
+/-- Compiled code replaces `rotate` with `rotateImpl`, preventing stacked `Negacyclic` closures
+across iterated homomorphic rotations. -/
+@[csimp] theorem rotate_eq_rotateImpl : @rotate = @rotateImpl := by
+  funext d q b ℓ rk ct
+  rw [rotate, rotateImpl, vecToCt_rotateVec, vecToCt_ctToVec]
 
 theorem rotate_eq {d q : ℕ} (b ℓ : ℕ) (rk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) :
     rotate b ℓ rk ct = automorphKeySwitch b ℓ 5 odd_five rk ct := by rfl
@@ -357,11 +426,49 @@ abbrev mulRescaleWith {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   rescale (P.q (ℓ + 1)) (P.q ℓ) (mulRelin P.b (P.ksLen (ℓ + 1)) rlk ct₁ ct₂)
 
+private def mulRescaleVec {d : ℕ} (q q' b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
+    (ct₁ ct₂ : CtVec d q) : CtVec d q' :=
+  let c2 := negacyclicMulVec ct₁.1 ct₂.1
+  let lin : CtVec d q :=
+    (negacyclicMulAddVec (negacyclicMulVec ct₁.1 ct₂.2) ct₂.1 ct₁.2,
+     negacyclicMulVec ct₁.2 ct₂.2)
+  rescaleVec q q' (ctVecAdd lin (gadgetDotVec b c2 (kskToVec rlk)))
+
+private theorem vecToCt_mulRescaleVec {d : ℕ} (q q' b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
+    (ct₁ ct₂ : CtVec d q) :
+    vecToCt (mulRescaleVec q q' b ℓ rlk ct₁ ct₂) =
+      rescale q q' (mulRelin b ℓ rlk (vecToCt ct₁) (vecToCt ct₂)) := by
+  rw [mulRescaleVec, vecToCt_rescaleVec, vecToCt_ctVecAdd, kskToVec, vecToCt_gadgetDotVec,
+    rescale]
+  congr 1
+  apply Ciphertext.ext
+  · simp only [vecToCt, vecToPoly_negacyclicMulAddVec, vecToPoly_negacyclicMulVec,
+      Ciphertext.mask_add, mulRelin, relin, tensorMul, keySwitch, keySwitchWith,
+      Ciphertext.mask_sub, neg_neg, sub_neg_eq_add]
+  · simp only [vecToCt, vecToPoly_negacyclicMulVec, Ciphertext.body_add, mulRelin, relin,
+      tensorMul, keySwitch, keySwitchWith, Ciphertext.body_sub, zero_sub, sub_neg_eq_add]
+
 /-- Multiply two level-`ℓ + 1` ciphertexts with relinearization and rescale to level `ℓ`. -/
 @[expose] def mulRescale {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (ℓ : ℕ)
     (ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   mulRescaleWith P ℓ (rlk (ℓ + 1)) ct₁ ct₂
+
+/-- Materialized `Vector`-backed compiler implementation of `mulRescale`, computing tensor
+multiplication, base-`2^b` relinearization, and integer-arithmetic rescaling in flat `Vector`
+buffers. -/
+def mulRescaleImpl {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (ℓ : ℕ)
+    (ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
+  vecToCt (mulRescaleVec (P.q (ℓ + 1)) (P.q ℓ) P.b (P.ksLen (ℓ + 1)) (rlk (ℓ + 1))
+    (ctToVec ct₁) (ctToVec ct₂))
+
+/-- Compiled code replaces `mulRescale` with `mulRescaleImpl`, materializing intermediate tensor,
+relinearization, and rescaled polynomials into flat `Vector` buffers. -/
+@[csimp] theorem mulRescale_eq_mulRescaleImpl : @mulRescale = @mulRescaleImpl := by
+  funext m P rlk ℓ ct₁ ct₂
+  rw [mulRescaleImpl, vecToCt_mulRescaleVec, vecToCt_ctToVec, vecToCt_ctToVec]
+  rfl
 
 /-- Additive canonical-embedding rescaling rounding noise `(d / 2) * (1 + d * B_s)` for degree
 `d = 2 ^ m` and secret-key coefficient bound `B_s`. -/
@@ -415,6 +522,44 @@ inductive Circuit (m : ℕ) : ℕ → Type
       CKKS.mulRescale P rlk ℓ (c₁.evalCt P rlk rotk inCt) (c₂.evalCt P rlk rotk inCt)
   | ℓ, .rotate c =>
       CKKS.rotate P.b (P.ksLen ℓ) (rotk ℓ) (c.evalCt P rlk rotk inCt)
+
+private def Circuit.evalCtVec {m : ℕ} (P : LeveledParams m)
+    (rlk rotk : (ℓ : ℕ) → KeySwitchKey (2 ^ m) (P.q ℓ) (P.ksLen ℓ))
+    (inCt : (ℓ : ℕ) → ℕ → Ciphertext (2 ^ m) (P.q ℓ)) :
+    {ℓ : ℕ} → Circuit m ℓ → CtVec (2 ^ m) (P.q ℓ)
+  | _, .input ℓ idx => ctToVec (inCt ℓ idx)
+  | _, .add c₁ c₂ => ctVecAdd (c₁.evalCtVec P rlk rotk inCt) (c₂.evalCtVec P rlk rotk inCt)
+  | ℓ, .mulRescale c₁ c₂ =>
+      mulRescaleVec (P.q (ℓ + 1)) (P.q ℓ) P.b (P.ksLen (ℓ + 1)) (rlk (ℓ + 1))
+        (c₁.evalCtVec P rlk rotk inCt) (c₂.evalCtVec P rlk rotk inCt)
+  | ℓ, .rotate c =>
+      rotateVec P.b (P.ksLen ℓ) (rotk ℓ) (c.evalCtVec P rlk rotk inCt)
+
+/-- Materialized `Vector`-backed compiler implementation of `Circuit.evalCt`, keeping every
+intermediate ciphertext across input, addition, multiplication-rescaling, and rotation gates in
+flat `Vector (ZMod (P.q ℓ)) (2 ^ m)` buffers. -/
+def Circuit.evalCtImpl {m : ℕ} (P : LeveledParams m)
+    (rlk rotk : (ℓ : ℕ) → KeySwitchKey (2 ^ m) (P.q ℓ) (P.ksLen ℓ))
+    (inCt : (ℓ : ℕ) → ℕ → Ciphertext (2 ^ m) (P.q ℓ))
+    {ℓ : ℕ} (c : Circuit m ℓ) : Ciphertext (2 ^ m) (P.q ℓ) :=
+  vecToCt (c.evalCtVec P rlk rotk inCt)
+
+/-- Compiled code replaces `Circuit.evalCt` with `Circuit.evalCtImpl`, eliminating
+superexponential unmaterialized `Negacyclic` closure trees across leveled CKKS circuits. -/
+@[csimp] theorem Circuit.evalCt_eq_evalCtImpl : @Circuit.evalCt = @Circuit.evalCtImpl := by
+  funext m P rlk rotk inCt ℓ c
+  induction c with
+  | input ℓ idx =>
+    exact (vecToCt_ctToVec (inCt ℓ idx)).symm
+  | add c₁ c₂ ih₁ ih₂ =>
+    simp only [Circuit.evalCt, Circuit.evalCtImpl, Circuit.evalCtVec, vecToCt_ctVecAdd, ih₁, ih₂]
+  | mulRescale c₁ c₂ ih₁ ih₂ =>
+    simp only [Circuit.evalCt, Circuit.evalCtImpl, Circuit.evalCtVec, vecToCt_mulRescaleVec,
+      ih₁, ih₂]
+    rfl
+  | rotate c ih =>
+    simp only [Circuit.evalCt, Circuit.evalCtImpl, Circuit.evalCtVec, vecToCt_rotateVec, ih]
+    rfl
 
 /-- Slot-magnitude bound propagated structurally through a `Circuit`. -/
 @[expose] noncomputable def Circuit.plainBound {m : ℕ}
