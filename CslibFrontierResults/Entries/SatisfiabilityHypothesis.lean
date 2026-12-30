@@ -482,12 +482,20 @@ register_result "sh-gap-exact-three-sat-repeated-literals" where
     Cslib.Complexity.gapExactThreeSAT_power_lower_bounds,
     Cslib.Complexity.gapExactThreeSAT_numVars_power_lower_bounds
   ]
+  corollaries := [
+    Cslib.Complexity.maxExactThreeSAT_satisfiable_approximation_power_lower_bounds,
+    Cslib.Complexity.maxExactThreeSAT_satisfiable_approximation_numVars_power_lower_bounds
+  ]
   scope := "The promise distinguishes satisfiable formulas from formulas in which every \
     assignment falsifies at least a 1/(3 · 2^77) fraction of the clauses. Every clause has \
     exactly three literal occurrences and may repeat a literal. Under SH and randomized SH, \
     respectively, deterministic and bounded-error seeded multitape solvers cannot run in time \
     2^O((n + 1)^p) times a polynomial in the encoded formula length for any 0 < p < 1. The \
-    measure n may count listed clauses or distinct occurring variables."
+    measure n may count listed clauses or distinct occurring variables. For every fixed factor \
+    1 ≤ r < 1/(1 − 1/(3 · 2^77)), the same clocks rule out returning an assignment satisfying \
+    at least m/r clauses on satisfiable inputs, where m counts listed clauses. The search reads \
+    first-occurrence assignment bits and has error zero under SH or at most one third under \
+    randomized SH."
 
 register_result "sh-gap-max-exact-three-sat-num-vars" where
   title := "SH and randomized SH variable-count lower bounds for perfect-completeness Max-E3SAT"
