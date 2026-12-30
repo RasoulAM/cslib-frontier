@@ -62,7 +62,10 @@ the exact agreement guards are `d ≠ 0 → 0 < q` for `mkAddResidues_eq`, `1 < 
 final BFV/BGV decryption, smudging simulation, and computational security belong to separate
 modules.
 
-No `CslibFrontierResults/` entry is claimed.
+`CslibFrontier/Crypto/Computational/RLWE/PublicKey/MultiKey.lean` consumes this module (sharing
+`MKCtResidues` / `encMKCtResidues` and composing the operations, exact equivalences, and
+polynomial-time witnesses in `mkBGVEvalPipelineResidues`), with headline results registered in
+`CslibFrontierResults/Entries/MultiKeyRLWE.lean`.
 
 ## Main definitions
 
