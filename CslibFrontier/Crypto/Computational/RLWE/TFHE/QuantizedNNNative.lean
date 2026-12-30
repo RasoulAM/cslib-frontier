@@ -7,12 +7,12 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.AffineCombNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.QuantizedNN
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.PolyTime.Int.ExactDiv
 import CslibFrontier.Foundations.Data.List.Lookup
@@ -45,20 +45,23 @@ from `CslibFrontier/Crypto/Computational/RLWE/TFHE/AffineCombNative.lean`, `pbsR
    `tfheLinearLayerResidues`, shifts each body by `(negPad * (q / P_tot) + q / (2 * P_tot)) % q`,
    and applies `pbsResidues` with `quantActLUTResidues`. Agreement is unconditional (including
    `q = 0`, `m_in = 0`, and `m_out = 0`, via `pbs_zero_lut_eq` and `pbsResidues_q_zero`).
-4. **Arbitrary-depth MLP (`quantMLPResidues`, `tfheMLPResidues`)**: projects a `QuantMLP` to a
-   list of `(weights, biases, actVals)` triples and folds `tfheQuantLayerResidues` across layers.
-   Agreement is unconditional (including `q = 0` and `depth = 0`).
+4. **Arbitrary-depth MLP (`QuantLayerResidues`, `encQuantLayerResidues`, `quantMLPResidues`,
+   `tfheMLPResidues`)**: projects a `QuantMLP` to a list of `QuantLayerResidues` records (encoded
+   with `encQuantLayerResidues`) and folds `tfheQuantLayerResidues` across layers. Agreement is
+   unconditional (including `q = 0` and `depth = 0`).
 
 ## Scope
 
 This module supplies native residue-list arithmetic and uniform polynomial-time Turing machine
-witnesses reusing `encLWECtResidues`, `encBKResidues`, `encLWEKSKResidues`, and `Cslib.encIntTable`
-(no new encoding abbreviations are introduced). `tfheLinearLayerResidues` encodes only `n` in unary
-`encUnary`; `quantActLUTResidues`, `tfheQuantLayerResidues`, and `tfheMLPResidues` encode only `d`
-in unary `encUnary` (deriving `n := bk.length` from `bk`). All moduli, gadget parameters, padding
-widths, message counts, weights, biases, activation tables, keys, and ciphertexts use binary
-encodings. Noise bounds and security reductions belong to
-`CslibFrontier/Crypto/Computational/RLWE/TFHE/QuantizedNN.lean` and separate modules.
+witnesses reusing `encLWECtResidues`, `encBKResidues`, `encLWEKSKResidues`, and `Cslib.encIntTable`,
+and defining `encQuantLayerResidues` via `enc_structure` for the 3-field `QuantLayerResidues`
+record (`encIntTable` for `weights`, `encList encIntBin` for `biases`, `encList encIntBin` for
+`actVals`). `tfheLinearLayerResidues` encodes only `n` in unary `encUnary`; `quantActLUTResidues`,
+`tfheQuantLayerResidues`, and `tfheMLPResidues` encode only `d` in unary `encUnary` (deriving
+`n := bk.length` from `bk`). All moduli, gadget parameters, padding widths, message counts, weights,
+biases, activation tables, keys, and ciphertexts use binary encodings. Noise bounds and security
+reductions belong to `CslibFrontier/Crypto/Computational/RLWE/TFHE/QuantizedNN.lean` and separate
+modules.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -67,6 +70,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.tfheLinearLayerResidues`: native affine layer realization.
 * `Cslib.Crypto.RLWE.TFHE.quantActLUTResidues`: native half-torus activation lookup table.
 * `Cslib.Crypto.RLWE.TFHE.tfheQuantLayerResidues`: native bootstrapped quantized layer.
+* `Cslib.Crypto.RLWE.TFHE.QuantLayerResidues`, `Cslib.Crypto.RLWE.TFHE.encQuantLayerResidues`:
+  named native layer record and its `enc_structure` binary encoding.
 * `Cslib.Crypto.RLWE.TFHE.quantMLPResidues`, `Cslib.Crypto.RLWE.TFHE.tfheMLPResidues`: canonical
   MLP residue projection and native arbitrary-depth MLP evaluator.
 
@@ -135,15 +140,30 @@ reusing `pbsResidues` from `TFHE.Native`. -/
   (tfheLinearLayerResidues n q pTot ws biases cts).map fun cz =>
     pbsResidues d q b_g b_ks ℓ_br ℓ_ks bk ksk lut (cz.1, (cz.2 + shift) % q)
 
-/-- Canonical residue projection of a `QuantMLP` as a list of `(weights, biases, actVals)` layer
-triples indexed over `0, …, negPad + posPad`. -/
+/-- Native residue-list representation of a `QuantLayer`. -/
+@[ext] structure QuantLayerResidues where
+  /-- Binary-encoded weight matrix rows (`encIntTable`). -/
+  weights : List (List ℤ)
+  /-- Binary-encoded per-neuron bias vector (`encList encIntBin`). -/
+  biases : List ℤ
+  /-- Binary-encoded activation table over `0, …, negPad + posPad` (`encList encIntBin`). -/
+  actVals : List ℤ
+  deriving DecidableEq
+
+/-- Binary encoding of `QuantLayerResidues` via `enc_structure`: `encIntTable` for `weights` and
+`encList encIntBin` for `biases` and `actVals`. -/
+enc_structure encQuantLayerResidues : QuantLayerResidues where
+  weights : encIntTable, biases : (encList encIntBin), actVals : (encList encIntBin)
+
+/-- Canonical residue projection of a `QuantMLP` as a list of `QuantLayerResidues` records
+indexed over `0, …, negPad + posPad`. -/
 @[expose] def quantMLPResidues (negPad posPad : ℕ) :
-    {m_in m_out : ℕ} → QuantMLP m_in m_out → List ((List (List ℤ) × List ℤ) × List ℤ)
+    {m_in m_out : ℕ} → QuantMLP m_in m_out → List QuantLayerResidues
   | _, _, .nil => []
   | _, _, .cons layer rest =>
-      ((List.ofFn fun i => List.ofFn (layer.weight i), List.ofFn layer.bias),
+      ⟨List.ofFn fun i => List.ofFn (layer.weight i), List.ofFn layer.bias,
         List.ofFn fun idx : Fin (negPad + posPad + 1) =>
-          layer.act ((idx.val : ℤ) - (negPad : ℤ))) ::
+          layer.act ((idx.val : ℤ) - (negPad : ℤ))⟩ ::
         quantMLPResidues negPad posPad rest
 
 /-- Native residue-list realization of `tfheMLP`, folding `tfheQuantLayerResidues` over the
@@ -151,12 +171,11 @@ encoded layer list `net`. -/
 @[expose] def tfheMLPResidues (d q negPad posPad b_g b_ks ℓ_br ℓ_ks : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
     (ksk : List (List (List ℕ × ℕ)))
-    (net : List ((List (List ℤ) × List ℤ) × List ℤ))
+    (net : List QuantLayerResidues)
     (cts : List (List ℕ × ℕ)) : List (List ℕ × ℕ) :=
   net.foldl (fun acc layer =>
-    let ((ws, biases), actVals) := layer
     tfheQuantLayerResidues d q negPad posPad b_g b_ks ℓ_br ℓ_ks bk ksk
-      ws biases actVals acc) cts
+      layer.weights layer.biases layer.actVals acc) cts
 
 /-! ### 2. Exact Semantic Equivalences -/
 
@@ -375,7 +394,7 @@ theorem computableInPolyTime_tfheMLPResidues {α : Type} {enc : α ↪ List Bool
     {d q negPad posPad b_g b_ks ℓ_br ℓ_ks : α → ℕ}
     {bk : α → List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ))}
     {ksk : α → List (List (List ℕ × ℕ))}
-    {net : α → List ((List (List ℤ) × List ℤ) × List ℤ)}
+    {net : α → List QuantLayerResidues}
     {cts : α → List (List ℕ × ℕ)}
     (hd : ComputableInPolyTime d enc encUnary)
     (hq : ComputableInPolyTime q enc encNat)
@@ -387,48 +406,47 @@ theorem computableInPolyTime_tfheMLPResidues {α : Type} {enc : α ↪ List Bool
     (hℓ_ks : ComputableInPolyTime ℓ_ks enc encNat)
     (hbk : ComputableInPolyTime bk enc encBKResidues)
     (hksk : ComputableInPolyTime ksk enc encLWEKSKResidues)
-    (hnet : ComputableInPolyTime net enc
-      (encList (encProd (encProd encIntTable (encList encIntBin)) (encList encIntBin))))
+    (hnet : ComputableInPolyTime net enc (encList encQuantLayerResidues))
     (hcts : ComputableInPolyTime cts enc (encList encLWECtResidues)) :
     ComputableInPolyTime
       (fun x => tfheMLPResidues (d x) (q x) (negPad x) (posPad x) (b_g x) (b_ks x)
         (ℓ_br x) (ℓ_ks x) (bk x) (ksk x) (net x) (cts x))
       enc (encList encLWECtResidues) := by
-  let encE := encProd (encProd encIntTable (encList encIntBin)) (encList encIntBin)
-  let encL := encList encE
   have hnB : PolyBounded (fun x => (enc x).length) (fun x => (bk x).length) := by
     simpa only [encUnary_apply, List.length_replicate] using
       (by realize_ppt : ComputableInPolyTime (fun x => (bk x).length) enc encUnary
         ).polyBounded_length
-  have hqB := hq.polyBounded_length
   have hC : PolyBounded (fun x => (enc x).length)
       (fun x => 2 * (2 * ((bk x).length * (2 * (encNat (q x)).length + 1)) + 1 +
-        (encNat (q x)).length) + 1) := by growth_poly
-  refine ComputableInPolyTime.foldlWith_inv (encB := encList encLWECtResidues) (encA := encE)
+        (encNat (q x)).length) + 1) := by growth_poly [hq.polyBounded_length]
+  refine ComputableInPolyTime.foldlWith_inv (encB := encList encLWECtResidues)
+    (encA := encQuantLayerResidues)
     (encP := encProd (encProd (encProd (encProd encUnary encNat) (encProd encNat encNat))
       (encProd (encProd encNat encNat) (encProd encNat encNat)))
       (encProd encBKResidues encLWEKSKResidues))
     (par := fun x => ((((d x, q x), (negPad x, posPad x)),
       ((b_g x, b_ks x), (ℓ_br x, ℓ_ks x))), (bk x, ksk x)))
-    (list := net) (init := cts)
-    (step := fun p acc layer =>
+    (list := net) (init := cts) (step := fun p acc layer =>
       let (((d', q'), (np, pp)), ((bg, bks), (lbr, lks))) := p.1
       let (bk', ksk') := p.2
-      let ((ws, biases), actVals) := layer
-      tfheQuantLayerResidues d' q' np pp bg bks lbr lks bk' ksk' ws biases actVals acc)
+      tfheQuantLayerResidues d' q' np pp bg bks lbr lks bk' ksk' layer.weights layer.biases
+        layer.actVals acc)
     ((((hd.prod hq).prod (hneg.prod hpos)).prod ((hb_g.prod hb_ks).prod
-      (hℓ_br.prod hℓ_ks))).prod (hbk.prod hksk))
-    hnet hcts (by realize_ppt)
-    (fun x acc => acc = cts x ∨ (acc.length ≤ (encL (net x)).length ∧ ∀ ct ∈ acc,
-      ct.1.length ≤ (bk x).length ∧ (∀ v ∈ ct.1, v ≤ q x) ∧ ct.2 ≤ q x))
+      (hℓ_br.prod hℓ_ks))).prod (hbk.prod hksk)) hnet hcts (by realize_ppt)
+    (fun x acc => acc = cts x ∨ (acc.length ≤ (encList encQuantLayerResidues (net x)).length ∧
+      ∀ ct ∈ acc, ct.1.length ≤ (bk x).length ∧ (∀ v ∈ ct.1, v ≤ q x) ∧ ct.2 ≤ q x))
     (fun _ => Or.inl rfl)
-    (fun x _ ⟨⟨ws, biases⟩, actVals⟩ hmem _ => Or.inr ⟨by
-      have h1 := length_le_length_encList (encList encIntBin) ws
-      have h2 : (encIntTable ws).length ≤ (encE ((ws, biases), actVals)).length := by
-        enc_len [encE]
+    (fun x _ layer hmem _ => Or.inr ⟨by
+      have h2 : (encIntTable layer.weights).length ≤ (encQuantLayerResidues layer).length := by
+        rw [show encQuantLayerResidues layer =
+          encProd encIntTable (encProd (encList encIntBin) (encList encIntBin))
+            (layer.weights, layer.biases, layer.actVals) from rfl, length_encProd]
+        dsimp only
+        omega
       simpa only [tfheQuantLayerResidues, tfheLinearLayerResidues, List.length_map,
-        List.length_zip] using
-        ((Nat.min_le_left _ _).trans (h1.trans h2)).trans (length_le_encList_of_mem _ hmem),
+        List.length_zip] using ((Nat.min_le_left _ _).trans
+          ((length_le_length_encList (encList encIntBin) layer.weights).trans h2)).trans
+          (length_le_encList_of_mem _ hmem),
       fun ct hct => by
       obtain ⟨cz, hcz, rfl⟩ := List.mem_map.mp hct
       have hcz_len : cz.1.length ≤ (bk x).length := by
@@ -451,9 +469,8 @@ theorem computableInPolyTime_tfheMLPResidues {α : Type} {enc : α ↪ List Bool
           simpa only [pbsResidues, lweKeySwitchResidues] using hv)
         exact (Nat.mod_lt _ (Nat.succ_pos q')).le⟩)
     (hcts.polyBounded_length.add (hnet.polyBounded_length.mul hC))
-    (fun x acc hinv => hinv.elim (fun h => h ▸ Nat.le_add_right _ _)
-      (fun ⟨hl, hb⟩ => (encLWECtList_len_le hb).trans <|
-        (Nat.mul_le_mul_right _ hl).trans (Nat.le_add_left _ _)))
+    (fun _ _ hinv => hinv.elim (fun h => h ▸ Nat.le_add_right _ _) fun ⟨hl, hb⟩ =>
+      (encLWECtList_len_le hb).trans <| (Nat.mul_le_mul_right _ hl).trans (Nat.le_add_left _ _))
 
 /-! ### 4. Concrete Active, Boundary, and Separation Witnesses -/
 
@@ -488,7 +505,7 @@ private example :
     quantActLUTResidues 4 17 1 1 act1 = [0, 0, 2, 4] ∧
     tfheQuantLayerResidues 4 17 1 1 2 2 1 1 bkL kskL ws1 b1 act1 ctsL =
       [([0, 0], 0), ([10, 9], 10)] ∧
-    tfheMLPResidues 4 17 1 1 2 2 1 1 bkL kskL [((ws1, b1), act1), ((ws2, b2), act2)] ctsL =
+    tfheMLPResidues 4 17 1 1 2 2 1 1 bkL kskL [⟨ws1, b1, act1⟩, ⟨ws2, b2, act2⟩] ctsL =
       [([10, 7], 1)] ∧
     tfheLinearLayerResidues 2 17 6 ws1 b1 ctsL =
       List.ofFn (fun i : Fin 2 => lweCtResidues (tfheLinearLayer 6 L1 cts)[i.val]) ∧
@@ -497,13 +514,13 @@ private example :
     tfheQuantLayerResidues 4 17 1 1 2 2 1 1 bkL kskL ws1 b1 act1 ctsL =
       List.ofFn (fun i : Fin 2 =>
         lweCtResidues (tfheQuantLayer 1 1 2 2 bk ksk L1 cts)[i.val]) ∧
-    tfheMLPResidues 4 17 1 1 2 2 1 1 bkL kskL [((ws1, b1), act1), ((ws2, b2), act2)] ctsL =
+    tfheMLPResidues 4 17 1 1 2 2 1 1 bkL kskL [⟨ws1, b1, act1⟩, ⟨ws2, b2, act2⟩] ctsL =
       List.ofFn (fun i : Fin 1 => lweCtResidues (tfheMLP 1 1 2 2 bk ksk net cts)[i.val]) := by
   intro r4 r2 rg bk ksk cts L1 L2 net bkL kskL ws1 b1 act1 ws2 b2 act2 ctsL
   have hbk : bkResidues bk = bkL := by decide +kernel
   have hksk : lweKSKResidues ksk = kskL := by decide +kernel
   have hcts : (List.ofFn fun j : Fin 2 => lweCtResidues cts[j.val]) = ctsL := by decide +kernel
-  have hnet : quantMLPResidues 1 1 net = [((ws1, b1), act1), ((ws2, b2), act2)] := by
+  have hnet : quantMLPResidues 1 1 net = [⟨ws1, b1, act1⟩, ⟨ws2, b2, act2⟩] := by
     decide +kernel
   have h2 := tfheLinearLayerResidues_eq 6 L1 cts (fun _ => by decide)
   have h3 := quantActLUTResidues_eq 4 17 1 1 L1.act
