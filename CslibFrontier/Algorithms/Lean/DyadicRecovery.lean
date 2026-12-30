@@ -159,6 +159,210 @@ private def inCell (N M k : ℕ) (q : ℚ) : Bool :=
 private def recoverInCell (N M k : ℕ) : Option ℚ :=
   (cellCandidates M k).find? (inCell N M k)
 
+/-- Iterative Euclidean continued-fraction state `(a, b)` with convergent matrix
+`[[pCurr, pPrev], [qCurr, qPrev]]` and step parity `even`. -/
+private structure CFState where
+  a : ℕ
+  b : ℕ
+  pPrev : ℕ
+  qPrev : ℕ
+  pCurr : ℕ
+  qCurr : ℕ
+  even : Bool
+
+@[inline]
+private def cfStep (st : CFState) : CFState :=
+  let q := st.a / st.b
+  ⟨st.b, st.a % st.b, st.pCurr, st.qCurr,
+    q * st.pCurr + st.pPrev, q * st.qCurr + st.qPrev, !st.even⟩
+
+private structure CFInv (M k : ℕ) (st : CFState) : Prop where
+  q_pos : 0 < st.qCurr ∨ (st.qCurr = 0 ∧ st.qPrev = 1)
+  ordered : 0 < st.qCurr → st.b ≤ st.a
+  det : ((st.pCurr : ℤ) * st.qPrev - (st.pPrev : ℤ) * st.qCurr).natAbs = 1
+  bezPrev : 2 * ((k : ℤ) * st.qPrev - (M : ℤ) * st.pPrev) + st.qPrev =
+    (if st.even then 1 else -1) * st.a
+  bezCurr : 2 * ((k : ℤ) * st.qCurr - (M : ℤ) * st.pCurr) + st.qCurr =
+    -(if st.even then 1 else -1) * st.b
+
+private def evalCF (st : CFState) (x : ℚ) : ℚ :=
+  ((st.pCurr : ℚ) * x + st.pPrev) / ((st.qCurr : ℚ) * x + st.qPrev)
+
+private theorem cfInv_coprime {M k : ℕ} {st : CFState} (hinv : CFInv M k st) :
+    Nat.Coprime st.pCurr st.qCurr :=
+  Nat.dvd_one.mp <| hinv.det ▸ Int.natCast_dvd.mp <|
+    dvd_sub (dvd_mul_of_dvd_left (Int.natCast_dvd_natCast.mpr (Nat.gcd_dvd_left ..)) _)
+      (dvd_mul_of_dvd_right (Int.natCast_dvd_natCast.mpr (Nat.gcd_dvd_right ..)) _)
+
+private theorem cfStep_inv {M k : ℕ} {st : CFState} (hinv : CFInv M k st) (hb : st.b ≠ 0) :
+    CFInv M k (cfStep st) ∧ 0 < (cfStep st).qCurr ∧ st.qCurr ≤ (cfStep st).qCurr := by
+  have hq : 0 < (cfStep st).qCurr ∧ st.qCurr ≤ (cfStep st).qCurr := by
+    simp only [cfStep]
+    rcases hinv.q_pos with hpos | ⟨hq0, hqp⟩
+    · have := (Nat.one_le_div_iff (Nat.pos_of_ne_zero hb)).mpr (hinv.ordered hpos)
+      exact ⟨by nlinarith, by nlinarith⟩
+    · simp [hq0, hqp]
+  refine ⟨⟨Or.inl hq.1, fun _ => (Nat.mod_lt st.a (Nat.pos_of_ne_zero hb)).le, ?_, ?_, ?_⟩,
+    hq.1, hq.2⟩
+  · refine hinv.det ▸ (Int.natAbs_neg _).symm ▸ congrArg Int.natAbs ?_
+    push_cast [cfStep]
+    ring
+  · cases he : st.even <;> simpa [cfStep, he] using hinv.bezCurr
+  · trans ((st.a / st.b : ℕ) : ℤ) * (-(if st.even then (1 : ℤ) else -1) * st.b) +
+        (if st.even then (1 : ℤ) else -1) * ((st.a % st.b + st.b * (st.a / st.b) : ℕ) : ℤ)
+    · rw [Nat.mod_add_div, ← hinv.bezCurr, ← hinv.bezPrev]
+      push_cast [cfStep]
+      ring
+    · rcases Bool.eq_false_or_eq_true st.even with he | he <;>
+        simp only [cfStep, he, Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte] <;>
+        push_cast <;> ring
+
+private def cfLoop (N : ℕ) {M k : ℕ} (st : CFState) (hinv : CFInv M k st)
+    (hb : st.b ≠ 0) : Option ℚ :=
+  let st' := cfStep st
+  if st'.qCurr ≤ N then
+    if hm : (if st.even then st'.b ≤ st'.qCurr else st'.b < st'.qCurr) then
+      have hstep := cfStep_inv hinv hb
+      some ⟨(st'.pCurr : ℤ), st'.qCurr, hstep.2.1.ne',
+        (Int.natAbs_natCast st'.pCurr).symm ▸ cfInv_coprime hstep.1⟩
+    else
+      have hstep := cfStep_inv hinv hb
+      have hr : st'.b ≠ 0 := fun h0 => by
+        have hpos : 0 < st'.qCurr := hstep.2.1
+        cases he : st.even <;> simp only [he, h0, Bool.false_eq_true, ↓reduceIte] at hm <;> omega
+      cfLoop N st' hstep.1 hr
+  else
+    none
+termination_by st.b
+decreasing_by
+  exact Nat.mod_lt st.a (Nat.pos_of_ne_zero hb)
+
+private def recoverInCellImpl (N M k : ℕ) : Option ℚ :=
+  if hM : M = 0 then
+    none
+  else
+    let g := Nat.gcd k M
+    let q0 := M / g
+    if q0 ≤ N then
+      have hMpos : 0 < M := Nat.pos_of_ne_zero hM
+      have hg : 0 < Nat.gcd k M := Nat.gcd_pos_of_pos_right k hMpos
+      have hq0 : 0 < q0 := Nat.div_pos (Nat.le_of_dvd hMpos (Nat.gcd_dvd_right k M)) hg
+      some ⟨((k / g : ℕ) : ℤ), q0, hq0.ne',
+        (Int.natAbs_natCast (k / g)).symm ▸ Nat.coprime_div_gcd_div_gcd hg⟩
+    else
+      cfLoop N (M := M) (k := k) ⟨2 * k + 1, 2 * M, 0, 1, 1, 0, true⟩
+        ⟨Or.inr ⟨rfl, rfl⟩, fun h => absurd h (Nat.lt_irrefl 0), rfl,
+          by simp [Nat.cast_add, Nat.cast_mul], by simp [Nat.cast_mul]⟩
+        (Nat.mul_ne_zero (by decide) hM)
+
+private theorem ratMk_eq_div {p q : ℕ} (hq : q ≠ 0) (hcop : Nat.Coprime p q) :
+    (⟨(p : ℤ), q, hq, (Int.natAbs_natCast p).symm ▸ hcop⟩ : ℚ) = (p : ℚ) / q := by
+  simpa only [Int.cast_natCast] using (Rat.num_div_den ⟨p, q, hq, _⟩).symm
+
+private theorem euclidConvergent_nonneg : ∀ (i : ℕ) (p : ℕ × ℕ), 0 ≤ euclidConvergent i p
+  | 0, _ => Nat.cast_nonneg _
+  | i + 1, _ => add_nonneg (Nat.cast_nonneg _) (inv_nonneg.mpr (euclidConvergent_nonneg i _))
+
+private theorem evalCF_zero (st : CFState) :
+    evalCF st (euclidConvergent 0 (st.a, st.b)) = ((cfStep st).pCurr : ℚ) / (cfStep st).qCurr := by
+  simp [evalCF, cfStep, euclidConvergent, mul_comm]
+
+private theorem evalCF_euclidConvergent_succ {st : CFState} (hb : st.b ≠ 0) (i : ℕ) :
+    evalCF st (euclidConvergent (i + 1) (st.a, st.b)) =
+      if (cfStep st).b = 0 then evalCF st (euclidConvergent 0 (st.a, st.b))
+      else evalCF (cfStep st) (euclidConvergent i ((cfStep st).a, (cfStep st).b)) := by
+  simp only [euclidConvergent, gcdStep, hb, ↓reduceIte]
+  split_ifs with hr
+  · simp [show st.a % st.b = 0 from hr, euclidConvergent_zero_den]
+  · have hdiv : (0 : ℚ) < (st.b / (st.a % st.b) : ℕ) := Nat.cast_pos.mpr <|
+      Nat.div_pos (Nat.mod_lt st.a (Nat.pos_of_ne_zero hb)).le (Nat.pos_of_ne_zero hr)
+    have hy : euclidConvergent i (st.b, st.a % st.b) ≠ 0 := ne_of_gt <| i.casesOn hdiv fun j =>
+      add_pos_of_pos_of_nonneg hdiv (inv_nonneg.mpr (euclidConvergent_nonneg j _))
+    push_cast [evalCF, cfStep]
+    field
+
+private theorem cf_den_ge {M k : ℕ} (j : ℕ) {st : CFState} (hinv : CFInv M k st)
+    (hb : st.b ≠ 0) : st.qCurr ≤ (evalCF st (euclidConvergent j (st.a, st.b))).den := by
+  obtain ⟨hinv', hqpos, hle⟩ := cfStep_inv hinv hb
+  cases j with
+  | zero => simpa only [evalCF_zero, ← ratMk_eq_div hqpos.ne' (cfInv_coprime hinv')] using hle
+  | succ j =>
+    rw [evalCF_euclidConvergent_succ hb]
+    split_ifs with hr
+    · simpa only [evalCF_zero, ← ratMk_eq_div hqpos.ne' (cfInv_coprime hinv')] using hle
+    · exact hle.trans (cf_den_ge j hinv' hr)
+
+private theorem inCell_cfStep {N M k : ℕ} (hM : 0 < M) {st : CFState}
+    (hinv : CFInv M k st) (hb : st.b ≠ 0) :
+    inCell N M k (evalCF st (euclidConvergent 0 (st.a, st.b))) =
+      decide ((cfStep st).qCurr ≤ N ∧
+        if st.even then (cfStep st).b ≤ (cfStep st).qCurr
+        else (cfStep st).b < (cfStep st).qCurr) := by
+  obtain ⟨hinv', hqpos, -⟩ := cfStep_inv hinv hb
+  have hbez := congrArg (Int.cast (R := ℚ)) hinv'.bezCurr
+  have hq0 : (0 : ℚ) < (cfStep st).qCurr := Nat.cast_pos.mpr hqpos
+  have hb0 : (0 : ℚ) ≤ (cfStep st).b := Nat.cast_nonneg _
+  rw [inCell, evalCF_zero, (congrArg Rat.den (ratMk_eq_div hqpos.ne' (cfInv_coprime hinv'))).symm,
+    decide_eq_decide, div_le_div_iff₀ (Nat.cast_pos.mpr hM) hq0,
+    div_lt_div_iff₀ hq0 (Nat.cast_pos.mpr hM)]
+  cases he : st.even <;> simp only [show (cfStep st).even = !st.even from rfl, he, Bool.not_true,
+    Bool.not_false, Bool.false_eq_true, ↓reduceIte, mul_comm (M : ℤ), ← Nat.cast_le (α := ℚ),
+    ← Nat.cast_lt (α := ℚ)] at hbez ⊢ <;> push_cast at hbez <;>
+    exact and_congr_right fun _ => ⟨fun h => by linarith, fun h => ⟨by linarith, by linarith⟩⟩
+
+private theorem cfLoop_eq_find? {N M k n : ℕ} (hM : 0 < M) {st : CFState}
+    (hinv : CFInv M k st) (hb : st.b ≠ 0) (hstop : (gcdStep^[n] (st.a, st.b)).2 = 0) :
+    cfLoop N st hinv hb =
+      ((List.range (n + 1)).map (fun i => evalCF st (euclidConvergent i (st.a, st.b)))).find?
+        (inCell N M k) := by
+  induction n generalizing st with
+  | zero => exact absurd hstop hb
+  | succ m ih =>
+    simp only [Function.iterate_succ_apply, gcdStep, hb, ↓reduceIte] at hstop
+    obtain ⟨hinv', hqpos, -⟩ := cfStep_inv hinv hb
+    rw [List.range_succ_eq_map, List.map_cons, List.find?_cons, inCell_cfStep hM hinv hb, cfLoop]
+    by_cases hle : (cfStep st).qCurr ≤ N
+    · by_cases hm : if st.even then (cfStep st).b ≤ (cfStep st).qCurr
+          else (cfStep st).b < (cfStep st).qCurr
+      · simpa only [hle, hm, ↓reduceIte, ↓reduceDIte, and_self, decide_true, Option.some.injEq,
+          evalCF_zero] using ratMk_eq_div hqpos.ne' (cfInv_coprime hinv')
+      · have hr : (cfStep st).b ≠ 0 := fun h0 => by
+          cases he : st.even <;> simp only [he, h0, Bool.false_eq_true, ↓reduceIte] at hm <;> omega
+        simp only [hle, hm, ↓reduceIte, ↓reduceDIte, and_false, decide_false, List.map_map]
+        exact (ih hinv' hr hstop).trans <| congrArg (List.find? _) <|
+          (List.map_congr_left fun j _ => by
+            simp only [Function.comp_apply, evalCF_euclidConvergent_succ hb, hr, ↓reduceIte]).symm
+    · simp only [hle, ↓reduceIte, false_and, decide_false, List.map_map]
+      refine (List.find?_eq_none.mpr fun x hx => ?_).symm
+      rcases List.mem_map.mp hx with ⟨j, _, rfl⟩
+      simp only [Function.comp_apply, evalCF_euclidConvergent_succ hb]
+      split_ifs with hr
+      · simp [inCell_cfStep hM hinv hb, hle]
+      · exact fun h => hle ((cf_den_ge j hinv' hr).trans (of_decide_eq_true h).1)
+
+@[local csimp]
+private theorem recoverInCell_eq_recoverInCellImpl : @recoverInCell = @recoverInCellImpl := by
+  funext N M k
+  unfold recoverInCell recoverInCellImpl cellCandidates
+  rcases eq_or_ne M 0 with rfl | hM
+  · simpa only [↓reduceDIte] using List.find?_eq_none.mpr fun q _ => by simp [inCell]
+  · have hMpos := Nat.pos_of_ne_zero hM
+    have hg := Nat.gcd_pos_of_pos_right k hMpos
+    have hq0 := Nat.div_pos (Nat.le_of_dvd hMpos (Nat.gcd_dvd_right k M)) hg
+    have hrat : (⟨((k / Nat.gcd k M : ℕ) : ℤ), M / Nat.gcd k M, hq0.ne',
+        (Int.natAbs_natCast _).symm ▸ Nat.coprime_div_gcd_div_gcd hg⟩ : ℚ) = (k : ℚ) / M := by
+      rw [ratMk_eq_div hq0.ne' (Nat.coprime_div_gcd_div_gcd hg),
+        ← mul_div_mul_right _ _ (Nat.cast_ne_zero.mpr hg.ne'), ← Nat.cast_mul, ← Nat.cast_mul,
+        Nat.div_mul_cancel (Nat.gcd_dvd_left ..), Nat.div_mul_cancel (Nat.gcd_dvd_right ..)]
+    simp only [hM, ↓reduceDIte, List.find?_cons, inCell, (congrArg Rat.den hrat).symm, le_rfl,
+      div_lt_div_of_pos_right (lt_add_one (k : ℚ)) (Nat.cast_pos.mpr hMpos), and_self, and_true]
+    split_ifs with hle
+    · simp only [hle, decide_true, hrat]
+    · simpa only [hle, decide_false, evalCF, Nat.cast_one, one_mul, Nat.cast_zero, add_zero,
+        zero_mul, zero_add, div_one] using (cfLoop_eq_find? (N := N) hMpos
+        (st := ⟨2 * k + 1, 2 * M, 0, 1, 1, 0, true⟩) _ (Nat.mul_ne_zero (by decide) hM)
+        (snd_iterate_gcdStep_gcdCount (2 * k + 1, 2 * M))).symm
+
 /-- Recover a fraction of denominator at most `N` from the dyadic cell indexed by `k`.
 For a number in `[0, 1)`, `k` is the natural represented by the first
 `2 * Nat.clog 2 N` fractional bits, with leading zeros allowed. At a dyadic boundary, use the
