@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.TM2.ConfigBound
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.Plain
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace
+import CslibFrontier.Foundations.Computability.StateTransition
 
 /-!
 # Mathlib stack-machine computations within polynomial space
@@ -33,6 +34,8 @@ preserve sublinear native work-space bounds.
 
 * `Turing.TM2.run_polySpace`: a polynomial-time binary clock and polynomially bounded source
   stacks give a polynomial-space simulation.
+* `Turing.TM2Computable.stacksBounded_iff_reaches`: bound stacks by induction on partial
+  runs, with the same input encoding and space bound.
 * `Turing.TM2Computable.computableInPolySpace_encList`: transfer termination and a polynomial
   source-stack bound to polynomial-space computation.
 
@@ -82,6 +85,34 @@ def StacksBounded {α β αΓ βΓ : Type} {ea : α → List αΓ} {eb : β → 
   ∀ a i stack,
     (((TM2.stepTotal h.tm.m)^[i]
       (initList h.tm (List.map h.inputAlphabet.symm (ea a)))).stk stack).length ≤ space a
+
+open Cslib.ForMathlib.StateTransition in
+private theorem reaches_iff_iterate (tm : FinTM2) (x y : tm.Cfg) :
+    TM2.Reaches tm.m x y ↔ ∃ i : ℕ, (TM2.stepTotal tm.m)^[i] x = y := by
+  rw [funext (TM2.stepTotal_of_step tm.m)]
+  constructor
+  · intro h
+    obtain ⟨run⟩ := reaches_iff_nonempty_evalsTo.mp h
+    exact ⟨run.steps, (EvalsTo.iterate_getD run).1⟩
+  rintro ⟨i, hi⟩
+  obtain ⟨run, _⟩ := iterate_getD_eq_iff_evalsToInTime.mp hi
+  exact reaches_iff_nonempty_evalsTo.mpr ⟨run.toEvalsTo⟩
+
+/-- A stack bound holds exactly when it holds at every configuration reachable by zero or
+more partial steps. This includes the initial configuration and any halted configuration,
+since padding a halted run leaves its stacks unchanged. -/
+theorem stacksBounded_iff_reaches {α β αΓ βΓ : Type}
+    {ea : α → List αΓ} {eb : β → List βΓ} {f : α → β}
+    (h : TM2Computable ea eb f) (space : α → ℕ) :
+    h.StacksBounded space ↔ ∀ a cfg,
+      TM2.Reaches h.tm.m (initList h.tm (List.map h.inputAlphabet.symm (ea a))) cfg →
+        ∀ stack, (cfg.stk stack).length ≤ space a := by
+  constructor
+  · intro bound a cfg hr
+    obtain ⟨i, rfl⟩ := (reaches_iff_iterate h.tm _ cfg).mp hr
+    exact bound a i
+  intro bound a i
+  exact bound a _ ((reaches_iff_iterate h.tm _ _).mpr ⟨i, rfl⟩)
 
 /-- A terminating Mathlib computation with polynomially bounded source stacks is computable
 within polynomial space. No source runtime bound or computable space bound is needed.
