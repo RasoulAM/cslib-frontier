@@ -70,6 +70,11 @@ theorem safe_min {ρ : ι → ℕ → ℕ} {s t : TableTerm ι} (hs : s.Safe len
   split_ifs
   exacts [ht, hs]
 
+/-- New value of a row in a pointer-doubling round. -/
+@[expose] def doubleValue (op : TableTerm ι → TableTerm ι → TableTerm ι) (val ptr : ι)
+    (x : ℕ) : TableTerm ι :=
+  op (.get val (.lit x)) (.get val (.get ptr (.lit x)))
+
 end TableTerm
 
 /-- One round of pointer doubling on the values `val` along the pointers `ptr`: `val[x]`
@@ -77,7 +82,7 @@ becomes `op val[x] val[ptr[x]]` and `ptr[x]` becomes `ptr[ptr[x]]`, both read be
 round. -/
 @[expose] def doubleStage (len : ι → ℕ) (op : TableTerm ι → TableTerm ι → TableTerm ι)
     (val ptr : ι) : List (Fill len) :=
-  [⟨val, fun x => op (.get val (.lit x)) (.get val (.get ptr (.lit x)))⟩,
+  [⟨val, fun x => TableTerm.doubleValue op val ptr x⟩,
     ⟨ptr, fun x => .get ptr (.get ptr (.lit x))⟩]
 
 variable {op : TableTerm ι → TableTerm ι → TableTerm ι} {val ptr : ι} {N : ℕ}
@@ -106,7 +111,7 @@ theorem stagesView_doubleStage_ptr (hne : val ≠ ptr) (hptr : N ≤ len ptr) {�
 lookups used for rows in the prefix. -/
 theorem stagesView_doubleStage {f : ℕ → ℕ → ℕ}
     (hop : ∀ (σ : ι → ℕ → ℕ) (x : ℕ), x < N →
-      (op (.get val (.lit x)) (.get val (.get ptr (.lit x)))).den σ =
+      (TableTerm.doubleValue op val ptr x).den σ =
         f (σ val x) (σ val (σ ptr x)))
     (hne : val ≠ ptr) (hval : N ≤ len val) (hptr : N ≤ len ptr) {ρ : ι → ℕ → ℕ}
     (hρ : ∀ x < N, ρ ptr x < N) (R : ℕ) {x : ℕ} (hx : x < N) :
@@ -134,11 +139,11 @@ theorem stagesSafe_doubleStage {L steps registers : ℕ} (hne : val ≠ ptr)
           (stagesView ρ (List.replicate r (doubleStage len op val ptr))) →
         (TableTerm.get val (.get ptr (.lit x))).Safe len w
           (stagesView ρ (List.replicate r (doubleStage len op val ptr))) →
-        (op (.get val (.lit x)) (.get val (.get ptr (.lit x)))).Safe len w
+        (TableTerm.doubleValue op val ptr x).Safe len w
           (stagesView ρ (List.replicate r (doubleStage len op val ptr))))
     (hbound : ∀ x : Fin (len val),
-      (op (.get val (.lit x)) (.get val (.get ptr (.lit x)))).steps ≤ steps ∧
-        (op (.get val (.lit x)) (.get val (.get ptr (.lit x)))).registers ≤ registers) :
+      (TableTerm.doubleValue op val ptr x).steps ≤ steps ∧
+        (TableTerm.doubleValue op val ptr x).registers ≤ registers) :
     StagesSafe w L steps registers ρ (List.replicate R (doubleStage len op val ptr)) := by
   induction R with
   | zero => trivial
