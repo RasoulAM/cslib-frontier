@@ -239,7 +239,8 @@ theorem fst_map_recordOracleCoins (program : ProbOracleComp spec α) :
     Prod.fst <$> recordOracleCoins program = program :=
   fst_map_recordOracleCoinsFrom [] program
 
-private theorem isCostBounded_recordOracleCoinsFrom {cost : ℕ ⊕ ι → ℕ}
+/-- `recordOracleCoinsFrom` preserves any `OracleComp.IsCostBounded` budget with zero overhead. -/
+theorem isCostBounded_recordOracleCoinsFrom {cost : ℕ ⊕ ι → ℕ}
     (tape : OracleComp.Transcript unifSpec) {program : ProbOracleComp spec α} {m : ℕ}
     (h : OracleComp.IsCostBounded cost program m) :
     OracleComp.IsCostBounded cost (recordOracleCoinsFrom tape program) m := by
