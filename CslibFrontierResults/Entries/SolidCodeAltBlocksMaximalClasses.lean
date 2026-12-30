@@ -12,8 +12,8 @@ import CslibFrontier.Computability.Languages.Code.SolidAltBlocksMaximalClasses
 /-!
 # Collected results: classes of maximal solid codes in `0⁺1⁺ ∪ 0⁺1⁺0⁺1⁺`
 
-Finiteness, regularity and product decomposition of the maximal solid codes in
-`0⁺1⁺ ∪ 0⁺1⁺0⁺1⁺` (Theorems 11.10(1)–(3) and 11.11).
+Finiteness, regularity, recursiveness and product decomposition of the maximal solid codes in
+`0⁺1⁺ ∪ 0⁺1⁺0⁺1⁺` (Theorems 11.10(1)–(4), 11.10(6) and 11.11).
 -/
 
 register_result "maximal-solid-codes-two-or-four-blocks-classes" where
@@ -53,7 +53,40 @@ register_result "maximal-solid-codes-two-or-four-blocks-classes" where
     source; Theorem 11.11, an infinite maximal solid code `C` is `PS` (`Set.image2 (· ++ ·)`) \
     for a suffix-free `P ⊆ a⁺b⁺` and a prefix-free `S ⊆ a⁺b⁺`, infinite or finite by type as \
     stated. Theorems 11.10(2) and 11.11 hold over any alphabet (over a larger one there is no \
-    such maximal code). Not formalized: Theorem 11.10(4)–(6) (recursiveness for type `II`, \
-    context-sensitive codes, a code that is not recursively enumerable). The chapter credits \
+    such maximal code). Theorem 11.10(4) and (6) are the entry \
+    maximal-solid-codes-two-or-four-blocks-recursive; not formalized: Theorem 11.10(5) \
+    (context-sensitive codes). The chapter credits \
     Theorems 11.10 and 11.11 to its reference [55] and gives no proofs; the proofs here are \
     original, and [55] was not consulted."
+
+register_result "maximal-solid-codes-two-or-four-blocks-recursive" where
+  title := "Recursive and non-r.e. maximal solid codes in 0⁺1⁺0⁺1⁺"
+  topic := "formal languages"
+  sources := [
+    { paper := JurgensenKonstantinidis1997,
+      theorem := "Theorem 11.10(4) and (6)",
+      locator := "Section 11, pp. 594–595" }
+  ]
+  theorems := [
+    Cslib.Language.tfae_computable_of_maximal_isSolid,
+    Cslib.Language.exists_maximal_isSolid_not_rePred
+  ]
+  review := .recorded
+  scope := "For letters `a`, `b` (the source's `0`, `1`) of an alphabet with a `Primcodable` \
+    instance: Theorem 11.10(4), if `C = {a^{φ(j)} b^j a^i b^{γ(i)} | 0 < j, 0 < i}` is a \
+    maximal solid code (Mathlib's `Maximal IsSolid C`), then `φ` is computable (Mathlib's \
+    `Computable`, the source's \"recursive\") iff `γ` is computable iff `C` is recursively \
+    enumerable (`REPred`) iff `C` is recursive (`ComputablePred`), as a `List.TFAE`. \
+    Solidity alone makes the exponents positive, so `C ⊆ a⁺b⁺a⁺b⁺` is not assumed. The \
+    source's standing assumption that `C` is of type `II` follows from the form of `C`, and \
+    its `j, i ∈ ℕ` are read as positive, as in Theorem 11.8; the values `φ(0)`, `γ(0)` do not \
+    enter `C` and are arbitrary. Theorem 11.10(6), over the alphabet `{a, b}`: there is a \
+    maximal solid code in `a⁺b⁺a⁺b⁺` that is not \
+    recursively enumerable, and it is of type `II` and of the form \
+    `{a^{φ(j)} b^j a^i b^{γ(i)} | 0 < j, 0 < i}` with `γ(i) = min {l > 0 | i < φ(l)}` (the \
+    standing assumption of (4)–(6)); the witness `φ(j) = 2j + 1 + [program j halts on input 0]`, \
+    `γ(i) = min {l > 0 | i < φ(l)}` is not in the source. Not formalized: Theorem 11.10(5) \
+    (infinitely many context-sensitive, non-context-free maximal solid codes), which needs a \
+    context-sensitive grammar for a code with a non-linear exponent. The chapter credits \
+    Theorem 11.10 to its reference [55] and gives no proof; the proofs here are original, and \
+    [55] was not consulted."
