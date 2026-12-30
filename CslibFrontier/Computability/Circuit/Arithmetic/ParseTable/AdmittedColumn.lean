@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.Diagonal
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalSegmentBounds
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.InstalledStaticRegion
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalGuardTailBranch
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.NativeDiagonalRead
 import CslibFrontier.Probability.PMF.Bool
 
 /-!
@@ -33,10 +34,10 @@ of the input that `exec_admittedBranch` installs them on, by `dsimp`.
 
 With `hSuffix` in hand, `LocalGuardTail.completed_local_guard_job_column` gives the completed
 public certificate sum of the verifier's program `fixedDiagonalProgram`, run from the start
-registers `diagonalStartRegs` of the caller `LocalGuardTail.initialCaller`. Its other premises
-come from the memory map `DiagonalLayout`, the bounds of the static region and the arena fit,
-except for the description and seed words of the start memory, the tally's pointer register
-and the clock.
+registers `diagonalStartRegs` of the caller `LocalGuardTail.initialCaller`, from the description
+of the diagonal store `diagonalStore` that holds the padded static region. Its other premises
+come from the memory map `DiagonalLayout`, the bounds of the static region, the arena fit and
+the reads of the store, except for the tally's pointer register and the clock.
 
 ## Main results
 
@@ -71,7 +72,7 @@ open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeDecid
 open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ButterflyRoot
 open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ButterflyRoot.DecisionRoot
 open Cslib.Circuits.Arithmetic.ParseTable.RecordWords
-open Cslib.Circuits.Arithmetic.ParseTable.NativeBoundary (description Prepared)
+open Cslib.Circuits.Arithmetic.ParseTable.NativeBoundary (description diagonalStore Prepared)
 open CompressorClaims LocalGuardTail
 
 universe u
@@ -641,14 +642,67 @@ theorem exec_admittedColumn :
       (hQuery := hQuery) (hVals := hVals) (law := law₀) (hLaw := hLaw₀) (hCartier := hCartier)
       (cA := cA) (cB := cB) ..⟩⟩
 
+include hBase in
+open StaticRegionInput in
+/-- The gather clock premise of `exec_admittedColumn` at the clock `diagonalGatherBudget` with the
+base bound `baseMax`, the halo bound `unionLengthBound` and the window charge `windows`, by
+`diagonal_gather_ticks_le_of_extent_le` at the window parameters of `region` (`hW`). -/
+private theorem gather_ticks_le
+    (hW : ∀ src (m : Param (n * 2) sz n → Fin (colL + 1)) idx,
+      ∑ x, ((orbitLocalJobLane scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+        origStartRow (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz low
+        clock mLit (codedExponent m) (paths idx).layouts x).windowParams.map
+          (diagonalWindowCost (region).winDSub1 (region).prefBits.length)).sum ≤ windows) :
+    ∀ src (m : Param (n * 2) sz n → Fin (colL + 1)) idx
+      (dir : DirectoryTape.Rec (T.outputBases (k + 1) (T.inputLanes r (k + 1)))
+        (2 ^ T.degrees.headD T.port) r inp.qDir inp.Rc),
+      DirectoryTape.PubOK dir →
+      LocalDirectoryGather.totalTicks (packStaticRegion region).gcfg
+        (packStaticRegion region).wcfg (region).prefBits.length
+        ((packStaticRegion region).baseEntries (paths idx).layoutNumber)
+        ((region).halos (paths idx).layoutNumber) ((region).recvs (paths idx).layoutNumber)
+        (fun b s => (orbitLocalJobLane scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+          origStartRow (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz
+          low clock mLit (codedExponent m) (paths idx).layouts (b, s)).windowParams)
+        (fun q => if h : q < (region).E then DirectoryTape.width dir
+          ((arcNumber (T.outputBases (k + 1) (T.inputLanes r (k + 1))) _ r).symm ⟨q, h⟩)
+          else 0) ≤
+        diagonalGatherBudget (T.outputBases (k + 1) (T.inputLanes r (k + 1))) r
+          (T.inputLanes r (k + 1) - r) (2 ^ T.degrees.headD T.port) inp.qDir inp.Rc baseMax
+          (unionLengthBound T T.fieldGrowth (k + 1) Wd) windows := by
+  intro src m idx dir hpub
+  have hRecv (lam) : (region).recvs lam =
+      fun b => List.ofFn (levelArcEntry (F (layoutIndex paths lam)) b) := by
+    dsimp only [diagonalStaticRegion, installWindows, installOrbits, installEntry]
+  have hBase' (lam b) : (eLocalJobBase ((region).baseObjs lam b)).length ≤ baseMax := by
+    dsimp only [diagonalStaticRegion, installWindows, installOrbits, installEntry]
+    exact hBase _ b
+  have hHalo (lam b) :
+      ((region).halos lam b).length ≤ unionLengthBound T T.fieldGrowth (k + 1) Wd := by
+    dsimp only [diagonalStaticRegion, installWindows, installOrbits, installEntry]
+    exact List.length_ofFn.trans_le (unionLength_le e _ _)
+  exact (diagonal_gather_ticks_le_of_extent_le (region) (paths idx).layoutNumber
+    (F (layoutIndex paths (paths idx).layoutNumber)) (hRecv _)
+    (fun b s => (orbitLocalJobLane scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+      origStartRow (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz
+      low clock mLit (codedExponent m) (paths idx).layouts (b, s)).windowParams)
+    dir hpub.1 (hBase' _) (hHalo _)).trans (Nat.add_le_add_left (hW src m idx) _)
+
 include generate machine power widths decision width hSeedFit grid writer table hInit hStages
-  configuration hFitStages hFitTot hStore hStatic hRawEnd hMemFit hAdvLen hAdvAddrs hAdvVals
-  hparam hVert hmLit hn hRows hLit hQEnd hBase hLanes hwin hJob hWindows hArena hWinCap hLaneCap
-  hGather hTotals hReady entry hI hM hCircuit hSpace hH ha hL in
-/-- **The job column of the diagonal verifier.** Assume the hypotheses of `exec_admittedColumn`.
-Let the start memory `mem0` hold the description of `store` with the target index from word `0` on
-(`hDesc`) and the seed index at `seedBase` (`hSeed`), and let the tally read its configuration
-pointer from register `FixedClaimFieldTally.cfgReg` of the tally bank `bankTally` (`hPointer`).
+  configuration hFitStages hFitTot hAdvLen hAdvAddrs hparam hVert hmLit hn hRows hLit hQEnd hBase
+  hLanes hwin hJob hArena hWinCap hLaneCap hTotals hReady entry hI hM hCircuit hSpace hH ha hL in
+/-- **The job column of the diagonal verifier.** Assume the hypotheses of `exec_admittedColumn`
+other than those on `store`, `mem0` and the gather clock, with the window charges `hWindows` at
+the window parameters of `region`. Let `store` be the diagonal store `diagonalStore` of the
+program `p`, with the words of the static region `region` padded to `inp.pad` words (`hRawLen`,
+`hRawFit`), the seed index and the graph advice `eAdv` over a basis `B'`, with the static words
+at `topPtr` (`hTop`). The statement holds for every graph advice `eAdv` over any basis `B'`: the
+proof uses it only through the description of `store`, which the advice values equal. Let the
+start memory `mem0` hold the description of `store` with the target index from word `0` on, let
+the advice values be that description and let its words fit (as in `exec_admittedColumn`), and
+let the tally read its configuration pointer from register `FixedClaimFieldTally.cfgReg` of the
+tally bank `bankTally` (`hPointer`). Let the gather clock `gatherT` be `diagonalGatherBudget` with
+the base bound `baseMax`, the halo bound `unionLengthBound` and the window charge `windows`.
 Run the program `fixedDiagonalProgram` from the start registers `diagonalStartRegs` of the caller
 `LocalGuardTail.initialCaller` and from `mem0` for `steps` steps, where `steps` covers the guess,
 the copy and the seven stages of the tail with the admission, gather, issue and entry clocks of
@@ -663,15 +717,26 @@ The other premises of `LocalGuardTail.completed_local_guard_job_column` are deri
 `hTotals`, and the validity of the copy, the order of the tail header and the admission header
 below column A and of column A below column B, and the fits of the ends of the two headers and
 the two draws come from the memory map `DiagonalLayout`, the bounds of the static region and
-`hArena`. -/
+`hArena`. The premises of `exec_admittedColumn` on `store` and `mem0` come from the reads of the
+diagonal store (`diagonalStore_read_padded`, `diagonalStore_read_seed`) and, for the length of
+`store`, from `hAdvLen` and the advice values. Its gather clock premise comes from
+`diagonal_gather_ticks_le_of_extent_le`, `hBase`, `hWindows` and `unionLength_le`. -/
 theorem diagonal_job_column {M : Type u} [AddCommMonoid M] (weight : List (List Bool) → M)
+    {κ' : Type} [Field κ'] [Algebra (ZMod p₀) κ'] (B' : Module.Basis (Fin a) (ZMod p₀) κ')
+    (eAdv : GraphEvaluatorAdvice (Param (n * 2) sz n) κ') (hTop : inp.topPtr = diagonalWordsPtr p)
+    (hRawLen : (packStaticRegion region).rawWords.length ≤ inp.pad)
+    (hRawFit : ∀ x ∈ (packStaticRegion region).rawWords, Fits w x)
+    (hWindows : ∀ src (m : Param (n * 2) sz n → Fin (colL + 1)) idx,
+      ∑ x, ((orbitLocalJobLane scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+        origStartRow (advice src) dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz low
+        clock mLit (codedExponent m) (paths idx).layouts x).windowParams.map
+          (diagonalWindowCost (region).winDSub1 (region).prefBits.length)).sum ≤ windows)
     (hPointer : tally.pointer =
       bankTally (AdmissionAndDirectory.regs T iP tP extra) rCartier
-        NativeFixedTallyCartier.FixedClaimFieldTally.cfgReg)
-    (hDesc : ∀ j < (description store param target).length,
-      mem0 j = (description store param target)[j]?.getD 0)
-    (hSeed : ∀ j : Fin (inp.h + 2),
-      mem0 (inp.seedBase + j.val) = indexWords param (Equiv.refl _) seed j) (steps : ℕ) :
+        NativeFixedTallyCartier.FixedClaimFieldTally.cfgReg) (steps : ℕ) :
+    let store := diagonalStore n R sz colL p
+      (padWords w inp.pad (packStaticRegion region).rawWords hRawFit) param seed B' eAdv
+    let mem0 (j : ℕ) := (description store param target)[j]?.getD 0
     let pk := packStaticRegion region
     let G := guessBitCharge T T.fieldGrowth r (k + 1) (T.inputLanes r (k + 1)) Wd
     let outB := T.outputBases (k + 1) (T.inputLanes r (k + 1))
@@ -697,10 +762,14 @@ theorem diagonal_job_column {M : Type u} [AddCommMonoid M] (weight : List (List 
         (fun l => ((l.elim 0 fun t => (m t).val : ℕ) : ℤ)) src target)
     let entryT := cartierEntryClock Tentry (TorusEntryInput.span c Ie Me (Nat.clog 2 a))
       (region).pinsGuess.length
+    let gatherT := diagonalGatherBudget outB r (T.inputLanes r (k + 1) - r) deg inp.qDir inp.Rc
+      baseMax (unionLengthBound T T.fieldGrowth (k + 1) Wd) windows
     let arena := diagonalArenaBudget (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r)
       (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ T.degrees.headD T.port * 2 ^ r)
       inp.qDir inp.Rc (diagonalSegmentOverhead baseMax wc inp.Kcard inp.digits
         (unionLengthBound T T.fieldGrowth (k + 1) Wd)) windows
+    (∀ src, (advice src).map (·.2.val) = description store param src) →
+    (∀ q, Fits w (mem0 q)) →
     max (10 * (inp.h + 2) + 3)
       (PackedWords.ticks w (NativeColumnGuess.words inp.h) +
         NativeColumnGuessCopy.ticks inp.h inp.copyLayout +
@@ -725,7 +794,25 @@ theorem diagonal_job_column {M : Type u} [AddCommMonoid M] (weight : List (List 
                   spec.eval (totals (guessedClaims cA)) •
                     weight ((segs pair.1 m cA cB).map Segments.bits)
                 else 0 := by
-  intro pk G outB deg cand rAdm admit segs card entryT arena hClock
+  intro store mem0 pk G outB deg cand rAdm admit segs card entryT gatherT arena hAdvVals hMemFit
+    hClock
+  -- The start memory: the description of the diagonal store, with the target index.
+  have hStore : store.serialize.length = inp.storeLen := by
+    have h := congrArg List.length (hAdvVals target)
+    simp only [List.length_map, hAdvLen, NativeBoundary.description, List.length_append,
+      List.length_ofFn, DiagonalLayout.adviceLen] at h
+    omega
+  have hStatic : Block.HoldsList inp.topPtr pk.rawWords mem0 := hTop ▸
+    diagonalStore_read_padded n R sz colL p _ hRawFit hRawLen param seed target B' eAdv
+  have hRawEnd := (Nat.add_le_add_left hRawLen inp.topPtr).trans inp.topPtr_add_pad_le_adviceLen
+  have hDesc : ∀ j < (description store param target).length,
+      mem0 j = (description store param target)[j]?.getD 0 := fun _ _ => rfl
+  have hSeed (j : Fin (inp.h + 2)) :
+      mem0 (inp.seedBase + j.val) = indexWords param (Equiv.refl _) seed j := by
+    have h := diagonalStore_read_seed n R sz colL p
+      (padWords w inp.pad pk.rawWords hRawFit) param seed target B' eAdv j
+    rwa [padWords_length, ← hTop] at h
+  have hGather := gather_ticks_le (hBase := hBase) (hW := hWindows)
   have hHdr : inp.topPtr + 95 ≤ inp.cABase :=
     (packStaticRegion_bounds (region)).hdrEnd.trans (hRawEnd.trans inp.adviceLen_le_cABase)
   have hFitT3 : Fits w (region).tier3Base :=
