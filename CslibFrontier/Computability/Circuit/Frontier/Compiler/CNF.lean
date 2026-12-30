@@ -54,9 +54,15 @@ are original extensions built on `Cslib.Circuits.Frontier.Compiler` and `Cslib.L
   `Cslib.Circuits.Frontier.Compiler.freeShift`, `Cslib.Circuits.Frontier.Compiler.toSatCNF`,
   `Cslib.Circuits.Frontier.Compiler.satFreeShift`: reachable-wire CSP and exact-multiplicity CNF
   compilation.
+* `Cslib.Circuits.Frontier.Compiler.reachGateCountCodeImpl`,
+  `Cslib.Circuits.Frontier.Compiler.toCSPCodeImpl`: `Array Bool` backward-reachability compiler
+  backends for `reachGateCountCode` and `toCSPCode`.
 
 ## Main results
 
+* `Cslib.Circuits.Frontier.Compiler.reachGateCountCode_eq_reachGateCountCodeImpl`,
+  `Cslib.Circuits.Frontier.Compiler.toCSPCode_eq_toCSPCodeImpl`: unconditional `@[csimp]`
+  equivalences replacing repeated list scans with single-pass `Array Bool` backward reachability.
 * `Cslib.Circuits.Frontier.Compiler.length_scope_le_of_mem_toCSP`,
   `Cslib.Circuits.Frontier.Compiler.length_le_of_mem_toCNF`: constraint scopes and clauses have
   length at most `k + 1` when `c.FanInAtMost k`.
@@ -153,6 +159,195 @@ def toCSPCode {σ : Signature} (m n : ℕ) (code : List (σ.Op × List ℕ) × L
   let outCons : CSP (CircuitRel σ m) ℕ :=
     (List.finRange m).map fun o => ⟨Sum.inr o, [code.2.getD o.val 0]⟩
   gCons ++ outCons
+
+private def markWires (n : ℕ) : List ℕ → Array Bool → Array Bool
+  | [], mask => mask
+  | w :: ws, mask =>
+    markWires n ws (if n ≤ w then mask.setIfInBounds (w - n) true else mask)
+
+private theorem size_markWires (n : ℕ) (ws : List ℕ) (mask : Array Bool) :
+    (markWires n ws mask).size = mask.size := by
+  induction ws generalizing mask with
+  | nil => rfl
+  | cons w ws ih =>
+    dsimp only [markWires]
+    rw [ih]
+    split_ifs <;> simp
+
+private theorem getElem_markWires (n : ℕ) (ws : List ℕ) (mask : Array Bool)
+    (j : ℕ) (hj : j < mask.size) :
+    (markWires n ws mask)[j]'(size_markWires n ws mask ▸ hj) = true ↔
+      n + j ∈ ws ∨ mask[j] = true := by
+  induction ws generalizing mask with
+  | nil => simp [markWires]
+  | cons w ws ih =>
+    have hsz : j < (if n ≤ w then mask.setIfInBounds (w - n) true else mask).size := by
+      split_ifs <;> simpa using hj
+    refine (ih _ hsz).trans ?_
+    rw [List.mem_cons]
+    split_ifs with hle
+    · rw [Array.getElem_setIfInBounds (hj := hj)]
+      split_ifs <;> grind
+    · grind
+
+private def reachMaskLoop {σ : Signature} (n : ℕ) (gates : Array (σ.Op × List ℕ)) :
+    (k : ℕ) → k ≤ gates.size → (mask : Array Bool) → mask.size = gates.size → Array Bool
+  | 0, _, mask, _ => mask
+  | k + 1, hk, mask, hsz =>
+    if mask[k]'(hsz ▸ hk) then
+      reachMaskLoop n gates k (Nat.le_of_succ_le hk)
+        (markWires n (gates[k]'hk).2 mask) ((size_markWires n (gates[k]'hk).2 mask).trans hsz)
+    else
+      reachMaskLoop n gates k (Nat.le_of_succ_le hk) mask hsz
+
+private theorem size_reachMaskLoop {σ : Signature} (n : ℕ) (gates : Array (σ.Op × List ℕ)) :
+    ∀ (k : ℕ) (hk : k ≤ gates.size) (mask : Array Bool) (hsz : mask.size = gates.size),
+      (reachMaskLoop n gates k hk mask hsz).size = gates.size
+  | 0, _, _, hsz => hsz
+  | k + 1, hk, mask, hsz => by
+    dsimp only [reachMaskLoop]
+    split_ifs <;> exact size_reachMaskLoop n gates k _ _ _
+
+private theorem getElem_reachMaskLoop {σ : Signature} (n : ℕ)
+    (gates : Array (σ.Op × List ℕ)) :
+    ∀ (k : ℕ) (hk : k ≤ gates.size) (mask : Array Bool) (hsz : mask.size = gates.size)
+      (seen : List ℕ),
+      (∀ j (hj : j < gates.size), mask[j]'(hsz ▸ hj) = true ↔ n + j ∈ seen) →
+      ∀ j (hj : j < gates.size),
+        (reachMaskLoop n gates k hk mask hsz)[j]'
+            ((size_reachMaskLoop n gates k hk mask hsz).symm ▸ hj) = true ↔
+          n + j ∈ (gates.toList.zipIdx.take k).reverse.foldl (reachStep n) seen
+  | 0, _, _, _, _, hinv, j, hj => hinv j hj
+  | k + 1, hk, mask, hsz, seen, hinv, j, hj => by
+    have hlt : k < gates.toList.zipIdx.length := by simpa using hk
+    rw [List.take_succ_eq_append_getElem hlt, List.reverse_append, List.reverse_singleton,
+      List.singleton_append, List.foldl_cons, List.getElem_zipIdx]
+    simp only [Array.getElem_toList, Nat.zero_add]
+    dsimp only [reachMaskLoop, reachStep]
+    have hk_iff : mask[k]'(hsz ▸ hk) = true ↔ seen.any (· == n + k) = true := by
+      simp [hinv k hk]
+    split_ifs with hm
+    · rw [ite_eq_left (hk_iff.mp hm)]
+      exact getElem_reachMaskLoop n gates k _ _ _ _ (fun i hi => by
+        rw [getElem_markWires n _ mask i (hsz ▸ hi), List.mem_append, hinv i hi]) j hj
+    · rw [ite_eq_right (mt hk_iff.mpr hm)]
+      exact getElem_reachMaskLoop n gates k _ _ _ _ hinv j hj
+
+private def reachMask {σ : Signature} (n : ℕ) (gates : Array (σ.Op × List ℕ))
+    (outs : List ℕ) : Array Bool :=
+  reachMaskLoop n gates gates.size (Nat.le_refl _)
+    (markWires n outs (Array.replicate gates.size false))
+    ((size_markWires n outs _).trans Array.size_replicate)
+
+private theorem size_reachMask {σ : Signature} (n : ℕ) (gates : Array (σ.Op × List ℕ))
+    (outs : List ℕ) : (reachMask n gates outs).size = gates.size :=
+  size_reachMaskLoop n gates gates.size _ _ _
+
+private theorem getElem_reachMask {σ : Signature} (n : ℕ)
+    (code : List (σ.Op × List ℕ) × List ℕ) (j : ℕ) (hj : j < code.1.toArray.size) :
+    (reachMask n code.1.toArray code.2)[j]'((size_reachMask n code.1.toArray code.2).symm ▸ hj) =
+        true ↔
+      n + j ∈ reachWiresCode n code := by
+  have h := getElem_reachMaskLoop n code.1.toArray code.1.toArray.size (Nat.le_refl _)
+    (markWires n code.2 (Array.replicate code.1.toArray.size false))
+    ((size_markWires n code.2 _).trans Array.size_replicate) code.2
+    (fun i hi => by
+      rw [getElem_markWires n code.2 _ i (Array.size_replicate ▸ hi)]
+      simp)
+    j hj
+  simpa only [reachMask, reachWiresCode, List.toList_toArray, List.size_toArray,
+    List.take_of_length_le (by simp : code.1.zipIdx.length ≤ code.1.length)] using h
+
+/-- `Array Bool` compiler backend for `reachGateCountCode` that computes the backward reachability
+mask once in a single reverse pass and counts reachable gate flags without allocating `zipIdx`. -/
+@[no_expose] def reachGateCountCodeImpl {σ : Signature} (n : ℕ)
+    (code : List (σ.Op × List ℕ) × List ℕ) : ℕ :=
+  (reachMask n code.1.toArray code.2).count true
+
+/-- Unconditional compiler replacement of `reachGateCountCode` by `reachGateCountCodeImpl`. -/
+@[csimp] theorem reachGateCountCode_eq_reachGateCountCodeImpl :
+    @reachGateCountCode = @reachGateCountCodeImpl := by
+  funext σ n code
+  rw [reachGateCountCode, reachGateCountCodeImpl, ← Array.count_toList]
+  have hmap : (reachMask n code.1.toArray code.2).toList =
+      code.1.zipIdx.map fun gj => (reachWiresCode n code).any (· == n + gj.2) := by
+    refine List.ext_getElem (by simp [size_reachMask]) fun j hj _ => ?_
+    simp only [Array.getElem_toList, List.getElem_map, List.getElem_zipIdx, Nat.zero_add]
+    rw [Bool.eq_iff_iff]
+    simp only [List.any_eq_true, beq_iff_eq, exists_eq_right]
+    exact getElem_reachMask n code j (by simpa [size_reachMask] using hj)
+  rw [hmap, List.count_eq_countP, List.countP_map]
+  simp [Function.comp_def]
+
+private def buildOutCons {σ : Signature} (m : ℕ) (outs : Array ℕ) :
+    (k : ℕ) → k ≤ m → CSP (CircuitRel σ m) ℕ → CSP (CircuitRel σ m) ℕ
+  | 0, _, acc => acc
+  | k + 1, hk, acc =>
+    buildOutCons m outs k (Nat.le_of_succ_le hk)
+      (⟨Sum.inr ⟨k, hk⟩, [outs.getD k 0]⟩ :: acc)
+
+private theorem buildOutCons_eq {σ : Signature} (m : ℕ) (outs : Array ℕ) :
+    ∀ (k : ℕ) (hk : k ≤ m) (acc : CSP (CircuitRel σ m) ℕ),
+      buildOutCons m outs k hk acc =
+        ((List.finRange m).take k).map
+          (fun o => ⟨Sum.inr o, [outs.toList.getD o.val 0]⟩) ++ acc
+  | 0, _, _ => rfl
+  | k + 1, hk, acc => by
+    have hlt : k < (List.finRange m).length := by simpa using hk
+    rw [buildOutCons, buildOutCons_eq m outs k, List.take_succ_eq_append_getElem hlt,
+      List.map_append, List.append_assoc, List.map_singleton, List.singleton_append,
+      List.getElem_finRange]
+    simp [Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD, Array.getElem?_toList]
+
+private def buildGateCons {σ : Signature} (m n : ℕ) (gates : Array (σ.Op × List ℕ))
+    (mask : Array Bool) (hsz : mask.size = gates.size) :
+    (k : ℕ) → k ≤ gates.size → CSP (CircuitRel σ m) ℕ → CSP (CircuitRel σ m) ℕ
+  | 0, _, acc => acc
+  | k + 1, hk, acc =>
+    if mask[k]'(hsz ▸ hk) then
+      let g := gates[k]'hk
+      buildGateCons m n gates mask hsz k (Nat.le_of_succ_le hk)
+        (⟨Sum.inl g.1, (n + k) :: g.2⟩ :: acc)
+    else
+      buildGateCons m n gates mask hsz k (Nat.le_of_succ_le hk) acc
+
+private theorem buildGateCons_eq {σ : Signature} (m n : ℕ) (gates : Array (σ.Op × List ℕ))
+    (mask : Array Bool) (hsz : mask.size = gates.size) (reach : List ℕ)
+    (hmask : ∀ j (hj : j < gates.size), mask[j]'(hsz ▸ hj) = reach.any (· == n + j)) :
+    ∀ (k : ℕ) (hk : k ≤ gates.size) (acc : CSP (CircuitRel σ m) ℕ),
+      buildGateCons m n gates mask hsz k hk acc =
+        ((gates.toList.zipIdx.take k).filter fun gj => reach.any (· == n + gj.2)).map
+          (fun ((op, args), j) => ⟨Sum.inl op, (n + j) :: args⟩) ++ acc
+  | 0, _, _ => rfl
+  | k + 1, hk, acc => by
+    have hlt : k < gates.toList.zipIdx.length := by simpa using hk
+    rw [List.take_succ_eq_append_getElem hlt, List.filter_append, List.map_append,
+      List.append_assoc, List.getElem_zipIdx]
+    simp only [Array.getElem_toList, Nat.zero_add, List.filter_cons, List.filter_nil]
+    dsimp only [buildGateCons]
+    rw [hmask k hk]
+    cases reach.any (· == n + k) <;> simp [buildGateCons_eq m n gates mask hsz reach hmask k]
+
+/-- `Array Bool` compiler backend for `toCSPCode` that computes the backward reachability mask
+once, builds output constraints with `O(1)` array indexing, and prepends reachable gate constraints
+in a single reverse pass. -/
+@[no_expose] def toCSPCodeImpl {σ : Signature} (m n : ℕ)
+    (code : List (σ.Op × List ℕ) × List ℕ) : CSP (CircuitRel σ m) ℕ :=
+  let gates := code.1.toArray
+  let mask := reachMask n gates code.2
+  let outCons := buildOutCons m code.2.toArray m (Nat.le_refl m) []
+  buildGateCons m n gates mask (size_reachMask n gates code.2) gates.size (Nat.le_refl _) outCons
+
+/-- Unconditional compiler replacement of `toCSPCode` by `toCSPCodeImpl`. -/
+@[csimp] theorem toCSPCode_eq_toCSPCodeImpl : @toCSPCode = @toCSPCodeImpl := by
+  funext σ m n code
+  dsimp only [toCSPCode, toCSPCodeImpl]
+  rw [buildGateCons_eq m n code.1.toArray _ _ (reachWiresCode n code) (fun j hj => by
+      rw [Bool.eq_iff_iff]
+      simp only [List.any_eq_true, beq_iff_eq, exists_eq_right]
+      exact getElem_reachMask n code j hj),
+    buildOutCons_eq m code.2.toArray m (Nat.le_refl m) []]
+  simp [List.take_of_length_le]
 
 /-- Reachable-wire Boolean CSP compiled from `c : Circuit σ n m`. -/
 def toCSP {σ : Signature} {n m : ℕ} (c : Circuit σ n m) : CSP (CircuitRel σ m) ℕ :=
