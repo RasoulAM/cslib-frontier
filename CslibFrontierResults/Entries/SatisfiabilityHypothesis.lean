@@ -7,6 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.FineGrained.GapCMMSA
 import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
 import CslibFrontier.Computability.Complexity.FineGrained.GapLabelCover
@@ -688,6 +689,25 @@ register_result "sh-max-two-csp-eight-labels-search-approximation" where
     deterministic and bounded-error seeded multitape algorithms cannot guarantee a retained \
     fraction ρ > 1 − 1/(9 · 2^77) in time 2^O((k + 1)^p) times a polynomial in the input \
     encoding length for 0 < p < 1, whether k counts listed constraints or declared vertices."
+
+register_result "sh-gap-cmmsa" where
+  title := "SH and randomized SH formula-count lower bounds for constant-gap CMMSA"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" },
+    { paper := Hirahara2022,
+      theorem := "CMMSA (problem background)",
+      locator := "§II.B, p. 974" }
+  ]
+  theorems := [Cslib.Complexity.exists_gapCMMSA_power_lower_bounds]
+  scope := "For each fixed gap g ≥ 1 some positive k gives a lower bound for the proportion-one \
+    CMMSA promise with at most 2 · 128^(2k) literals per formula. Under SH and randomized SH, \
+    respectively, deterministic and bounded-error seeded multitape solvers cannot run in time \
+    2^O((m + 1)^p) times a polynomial in encoded input length for 0 < p and k · p < 1, where m \
+    counts listed monotone formulas."
 
 register_result "sh-gap-label-cover" where
   title := "Label Cover edge-count lower bounds under SH and randomized SH"
