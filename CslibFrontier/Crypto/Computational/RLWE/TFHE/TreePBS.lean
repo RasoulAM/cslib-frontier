@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.CircuitBootstrap
 public import CslibFrontier.Init
 
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -179,15 +180,9 @@ theorem isNegacyclicLUT_treeLeafLUT {B d q : ℕ} [NeZero d] (hBd : B ∣ d)
     (leaf : Fin B → ZMod q) :
     IsNegacyclicLUT d q (treeLeafLUT B d hBd leaf) := by
   intro x
-  have hd : 0 < d := NeZero.pos d
   have : NeZero (2 * d) := ⟨Nat.mul_ne_zero two_ne_zero (NeZero.ne d)⟩
   have hx : x.val < 2 * d := ZMod.val_lt x
-  have hadd : (x + (d : ZMod (2 * d))).val = if x.val < d then x.val + d else x.val - d := by
-    rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d)]
-    split_ifs with h
-    · exact Nat.mod_eq_of_lt (by omega)
-    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-      omega
+  have hadd := Cslib.ForMathlib.ZMod.val_add_half x
   unfold treeLeafLUT
   by_cases h : x.val < d
   · simp only [h, hadd, ↓reduceIte, ↓reduceDIte, show ¬ x.val + d < d by omega, Nat.add_sub_cancel]

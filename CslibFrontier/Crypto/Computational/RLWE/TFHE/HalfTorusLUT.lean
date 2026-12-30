@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE
 public import CslibFrontier.Init
 
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -94,16 +95,10 @@ theorem isNegacyclicLUT_halfTorusBucketLUT (d q total : ℕ) (f : ℕ → ZMod q
   · simp [halfTorusBucketLUT]
   · have : NeZero (2 * d) := ⟨by omega⟩
     have hx : x.val < 2 * d := ZMod.val_lt x
+    have hshift := Cslib.ForMathlib.ZMod.val_add_half x
     by_cases hlt : x.val < d
-    · have hv : (x + (d : ZMod (2 * d))).val = x.val + d := by
-        rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d),
-          Nat.mod_eq_of_lt (by omega : x.val + d < 2 * d)]
-      simp [halfTorusBucketLUT, hd.ne', hv, hlt, show ¬ x.val + d < d by omega]
-    · have hv : (x + (d : ZMod (2 * d))).val = x.val - d := by
-        rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d),
-          show x.val + d = (x.val - d) + 2 * d by omega, Nat.add_mod_right,
-          Nat.mod_eq_of_lt (by omega : x.val - d < 2 * d)]
-      simp [halfTorusBucketLUT, hd.ne', hv, hlt, show x.val - d < d by omega]
+    · simp [halfTorusBucketLUT, hd.ne', hshift, hlt, show ¬ x.val + d < d by omega]
+    · simp [halfTorusBucketLUT, hd.ne', hshift, hlt, show x.val - d < d by omega]
 
 /-- Half-bucket decoding lemma: any integer `μ_ms` strictly within `d / (2 * total)` of the
 midpoint of bucket `idx < total` evaluates `halfTorusBucketLUT` to `f idx` (deriving `0 < d` from
