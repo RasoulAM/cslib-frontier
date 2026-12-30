@@ -13,7 +13,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalDir
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.OrbitLocalJob
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryDirectoryInput
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryHalfArcXor
-import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalGatherClock
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalGatherClock
 import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalJobLengths
 import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.OrbitJobSizes
 
@@ -326,8 +326,8 @@ theorem orbit_jobs_issue_le (base : Fin (T.outputBases depth k) → LocalJobBase
 `haloMax` rows), let the payload width of arc number `i` be the width announced by a directory
 record `dir` with `Rc` payload bits, and let the extent of its layout be at most `Rc`, as the
 first half of the public check `DirectoryTape.PubOK` states. Then the step budget `totalTicks` of
-the gather program is at most the bound of `diagonal_gather_ticks_le` with `14 * Rc` in place of
-`14` times the sum of the announced widths. -/
+the gather program is at most the bound `diagonalGatherBudget` of `diagonal_gather_ticks_le` with
+`Rc` in place of the sum of the announced widths. -/
 theorem diagonal_gather_ticks_le_of_extent_le (inp : StaticRegionInput) (lam : Fin inp.numLayouts)
     {deg : ℕ} (L : Level inp.outB deg inp.r)
     (hRecv : inp.recvs lam = fun b => List.ofFn (levelArcEntry L b))
@@ -343,11 +343,9 @@ theorem diagonal_gather_ticks_le_of_extent_le (inp : StaticRegionInput) (lam : F
     LocalDirectoryGather.totalTicks (packStaticRegion inp).gcfg (packStaticRegion inp).wcfg
         inp.prefBits.length ((packStaticRegion inp).baseEntries lam) (inp.halos lam)
         (inp.recvs lam) wps wFn ≤
-      22 + 8 * inp.outB +
-        inp.outB * 2 ^ inp.r * (25 * inp.prefZeros + 27 * inp.r + 28 * baseMax + 16 * haloMax +
-          2 * deg * (7 * inp.qDir + 36) + 183) + 14 * Rc +
-        ∑ x : Fin inp.outB × BitString inp.r,
-          ((wps x.1 x.2).map (diagonalWindowCost inp.winDSub1 inp.prefBits.length)).sum := by
+      diagonalGatherBudget inp.outB inp.r inp.prefZeros deg inp.qDir Rc baseMax haloMax
+        (∑ x : Fin inp.outB × BitString inp.r,
+          ((wps x.1 x.2).map (diagonalWindowCost inp.winDSub1 inp.prefBits.length)).sum) := by
   intro wFn
   have hW : ∑ a, wFn (arcNumber inp.outB deg inp.r a) ≤ Rc := by
     refine le_of_eq_of_le (Finset.sum_congr rfl fun a _ => ?_)
@@ -355,6 +353,7 @@ theorem diagonal_gather_ticks_le_of_extent_le (inp : StaticRegionInput) (lam : F
     simp only [wFn, Fin.is_lt, dite_true, Fin.eta, Equiv.symm_apply_apply]
     rfl
   have := diagonal_gather_ticks_le inp lam L hRecv wps wFn hBase hHalo
+  unfold diagonalGatherBudget at this ⊢
   omega
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob

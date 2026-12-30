@@ -45,6 +45,11 @@ window. The premise of `diagonal_all_windows_le` that the gate offset of the win
 least `2 ^ low` follows from `2 ^ low ≤ t + 2`, since the advice sorter's gate offset is at least
 `t + 2` for `t` clock rows.
 
+## Main definitions
+
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonalGatherBudget`: the bound of
+  `diagonal_gather_ticks_le` on the step budget of the gather.
+
 ## Main results
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.LocalDirectoryGather.totalTicks_le`: a
@@ -184,14 +189,22 @@ private theorem sum_levelArcEntry_eq {outB deg r : ℕ} (L : Level outB deg r) (
   refine Finset.sum_congr rfl fun side _ => ?_
   simp only [Function.comp_apply, ← arcNumber_halfArc_eq_xor L x.1 x.2 side]
 
+/-- The bound on the step budget of the gather of a layout with `outB` bases and `2 ^ r` lanes:
+`22 + 8 * outB`, plus for each pair of a base and a lane
+`25 * prefZeros + 27 * r + 28 * baseMax + 16 * haloMax + 2 * deg * (7 * qDir + 36) + 183`, plus
+`14 * Rc` for payload widths summing to `Rc`, plus the window charge `windows`. -/
+@[expose] def diagonalGatherBudget (outB r prefZeros deg qDir Rc baseMax haloMax windows : ℕ) :
+    ℕ :=
+  22 + 8 * outB + outB * 2 ^ r * (25 * prefZeros + 27 * r + 28 * baseMax + 16 * haloMax +
+    2 * deg * (7 * qDir + 36) + 183) + 14 * Rc + windows
+
 /-- **The step budget of a layout of the static region.** Let the received rows of layout `lam`
 be the half-arc entries `levelArcEntry` of a level `L` of degree `deg`, and let every base of the
 layout encode in at most `baseMax` bits and have at most `haloMax` halo rows. Then the step budget
 `totalTicks` of the gather program, reading the payload width of arc number `i` as `wFn i`, is at
-most `22 + 8 * outB`, plus `14` per unit of `wFn` summed over the arc numbers of `L`, plus, for
-each of the `outB * 2 ^ r` pairs of a base and a lane,
-`25 * prefZeros + 27 * r + 28 * baseMax + 16 * haloMax + 2 * deg * (7 * qDir + 36) + 183` and the
-charge `diagonalWindowCost` of each entry of its lane. -/
+most `diagonalGatherBudget`, with `Rc` the sum of `wFn` over the arc numbers of `L` and `windows`
+the sum, over the `outB * 2 ^ r` pairs of a base and a lane, of the charges `diagonalWindowCost` of
+the entries of the lane. -/
 theorem diagonal_gather_ticks_le (inp : StaticRegionInput) (lam : Fin inp.numLayouts) {deg : ℕ}
     (L : Level inp.outB deg inp.r)
     (hRecv : inp.recvs lam = fun b => List.ofFn (levelArcEntry L b))
@@ -201,12 +214,11 @@ theorem diagonal_gather_ticks_le (inp : StaticRegionInput) (lam : Fin inp.numLay
     LocalDirectoryGather.totalTicks (packStaticRegion inp).gcfg (packStaticRegion inp).wcfg
         inp.prefBits.length ((packStaticRegion inp).baseEntries lam) (inp.halos lam)
         (inp.recvs lam) wps wFn ≤
-      22 + 8 * inp.outB +
-        inp.outB * 2 ^ inp.r * (25 * inp.prefZeros + 27 * inp.r + 28 * baseMax + 16 * haloMax +
-          2 * deg * (7 * inp.qDir + 36) + 183) +
-        14 * ∑ a, wFn (arcNumber inp.outB deg inp.r a) +
-        ∑ x : Fin inp.outB × BitString inp.r,
-          ((wps x.1 x.2).map (diagonalWindowCost inp.winDSub1 inp.prefBits.length)).sum := by
+      diagonalGatherBudget inp.outB inp.r inp.prefZeros deg inp.qDir
+        (∑ a, wFn (arcNumber inp.outB deg inp.r a)) baseMax haloMax
+        (∑ x : Fin inp.outB × BitString inp.r,
+          ((wps x.1 x.2).map (diagonalWindowCost inp.winDSub1 inp.prefBits.length)).sum) := by
+  unfold diagonalGatherBudget
   have hTag (b : Fin inp.outB) :
       ((packStaticRegion inp).baseEntries lam b).baseTagLen ≤ 4 * baseMax + 2 := by
     refine (packOneLayout_baseTagLen b).trans_le ?_

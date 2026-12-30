@@ -16,7 +16,8 @@ public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 ## Main definitions
 
 `diagonalPositionCost` bounds fixed work per position. `diagonalIssueCost` collects
-the width-dependent coefficients of the record and position terms.
+the width-dependent coefficients of the record and position terms. `diagonalWork` is the work
+that the common clock multiplier `1000 * (wc + 1) ^ 4` scales.
 
 ## Main results
 
@@ -46,6 +47,15 @@ The public word width bounds both the directory digits and the binary clock leng
   1000 * (w + 1) ^ 4 * (1 + 8 * (w + 6) ^ 4 * (257 * deg + energy) +
     32 * (w + 6) * ((600 * C_T + 4 * hdrBound + 2000) * (w + 6) + 3 * C_T +
       diagonalPositionCost deg Kcard C_adm C_tpp gUnit iUnit gBits fGrowth w))
+
+/-- The work of the diagonal verifier that its clock scales by `1000 * (wc + 1) ^ 4`: for each of
+the `J` jobs, a base of `base` bits, a halo of `halo` rows, `wc + 1` lane bits, `deg + 1`
+directory words of `qDir + 1` bits and `Kcard` claim words of `digits + 1` bits; for each of the
+`volume` positions, `tpp + adm + wc + 1` steps; and `G` guess bits, `Rc` payload bits and the
+`qDir`-bit directory words of the `E` arcs. -/
+@[expose] def diagonalWork (J E G Rc deg qDir base halo wc Kcard digits volume tpp adm : ℕ) : ℕ :=
+  J * (base + halo + (wc + 1) + (deg + 1) * (qDir + 1) + Kcard * (digits + 1) + 1) +
+    volume * (tpp + adm + wc + 1) + G + Rc + E * qDir + 1
 
 /-- The low bits in the width cancel the low bits in the number of positions.
 The resulting bound has a depth-dependent factor and one rounding word. -/
@@ -152,8 +162,7 @@ theorem diagonal_issue_bound {wc m h J E G qDir base halo tpp adm deg Kcard C_tp
     (hRc : (Rc : ℝ) ≤ 1 + (U : ℝ) * (n : ℝ) ^ (-δ) *
       ((8 * (wc + 6) ^ 4 * (257 * deg + energy) : ℕ) : ℝ)) :
     ((1000 * (wc + 1) ^ 4 *
-      (J * (base + halo + (wc + 1) + (deg + 1) * (qDir + 1) + Kcard * (m.log2 + 1) + 1) +
-        h * 2 ^ h * (tpp + adm + wc + 1) + G + Rc + E * qDir + 1) : ℕ) : ℝ) ≤
+      diagonalWork J E G Rc deg qDir base halo wc Kcard m.log2 (h * 2 ^ h) tpp adm : ℕ) : ℝ) ≤
       ((U : ℝ) * ((n : ℝ) ^ (-δ) + (n : ℝ) ^ (-(7 * ε / 400)))) *
         diagonalIssueCost deg Kcard adm C_T C_tpp hdrBound gUnit iUnit gBits fGrowth energy wc := by
   have hm : (1 : ℝ) ≤ m := by
@@ -180,7 +189,7 @@ theorem diagonal_issue_bound {wc m h J E G qDir base halo tpp adm deg Kcard C_tp
     refine (mul_le_mul_of_nonneg_left hq' (by positivity)).trans ?_
     rw [← mul_assoc]
     exact mul_le_mul_of_nonneg_right (hcharge.trans (by gcongr)) (by positivity)
-  rw [diagonalIssueCost, Nat.cast_mul, Nat.cast_mul (1000 * _), mul_left_comm]
+  rw [diagonalWork, diagonalIssueCost, Nat.cast_mul, Nat.cast_mul (1000 * _), mul_left_comm]
   apply mul_le_mul_of_nonneg_left _ (by positivity)
   rw [Nat.cast_add (1 + _), Nat.cast_add 1, Nat.cast_one, mul_add budget]
   have hcost := (Nat.cast_le (α := ℝ)).mpr hrest |>.trans hrest'
