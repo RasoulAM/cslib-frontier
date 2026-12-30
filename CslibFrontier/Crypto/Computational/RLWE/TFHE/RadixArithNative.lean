@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixArith
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -262,21 +261,15 @@ private theorem radixAddFold_eq_zero_lut {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [N
       let res := tfheRadixAdd B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct ct_cin
       (List.ofFn fun i => lweCtResidues (res.1 i), lweCtResidues res.2) :=
   radixAddFold_eq B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct BR ct_cin fun i _ g hg => by
-    have hzero : radixLUTResidues (2 * B) d q g = List.replicate (2 * d) 0 ∧
-        radixLUT (2 * B) d q g = fun _ => 0 := by
+    have hz : radixLUT (2 * B) d q g = fun _ => 0 := by
       rcases hdiv with hB | hlt | hq
-      · exact ⟨List.ext_getElem (by simp [radixLUTResidues]) fun _ _ _ => by
-            simp [radixLUTResidues, hB],
-          funext fun _ => by simp [radixLUT, hB]⟩
-      · have hw : 2 * d / (2 * B) = 0 := Nat.div_eq_of_lt (by omega)
-        exact ⟨List.ext_getElem (by simp [radixLUTResidues]) fun _ _ _ => by
-            simp [radixLUTResidues, hw, hg],
-          funext fun _ => by simp [radixLUT, hw, hg]⟩
-      · have hq0 : q / (2 * B) = 0 := Nat.div_eq_of_lt hq
-        exact ⟨List.ext_getElem (by simp [radixLUTResidues]) fun _ _ _ => by
-            simp [radixLUTResidues, hq0],
-          funext fun _ => by simp [radixLUT, hq0]⟩
-    simp [hzero.1, hzero.2, fullDomainPBSResidues_zero_lut, fullDomainPBS_zero_lut,
+      · exact radixLUT_eq_zero_of_scale_zero g (by simp [hB])
+      · exact radixLUT_eq_zero_of_width_zero g (Nat.div_eq_of_lt (by omega)) hg
+      · exact radixLUT_eq_zero_of_scale_zero g (Nat.div_eq_of_lt hq)
+    have hzr : radixLUTResidues (2 * B) d q g = List.replicate (2 * d) 0 := by
+      rw [radixLUTResidues_eq, hz]
+      simp [lutResidues]
+    simp [hz, hzr, fullDomainPBSResidues_zero_lut, fullDomainPBS_zero_lut,
       lweAddResidues, addResidues, lweCtResidues, polyResidues, hBR]
 
 /-- `tfheRadixAddResidues` agrees with `TFHE.tfheRadixAdd` whenever
@@ -439,47 +432,6 @@ theorem computableInPolyTime_radixLUTResidues {α : Type} {enc : α ↪ List Boo
     realize_ppt
   exact ComputableInPolyTime.mapWith hval ComputableInPolyTime.id'
     (ComputableInPolyTime.range_binary.comp h2d)
-
-private theorem fullDomainPBSResidues_enc_le
-    (d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out n B : ℕ)
-    (hB : 2 * (n * (2 * (encNat q).length + 1)) + 1 + (encNat q).length ≤ B)
-    (cbk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
-      (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) ×
-      (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
-    (ksk : List (List (List ℕ × ℕ))) (f : List ℕ) (ct : List ℕ × ℕ) (hct : ct.1.length ≤ n) :
-    let out := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk f ct
-    out.1.length ≤ n ∧ (encLWECtResidues out).length ≤ B := by
-  let out := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk f ct
-  have hle : out.1.length ≤ n :=
-    (show out.1.length = ct.1.length by simp [out, fullDomainPBSResidues,
-      lweKeySwitchResidues]).le.trans hct
-  have hmem : ∀ v ∈ out.1, v ≤ q := fun v hv => by
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp (by
-      simpa only [out, fullDomainPBSResidues, lweKeySwitchResidues] using hv)
-    cases q with
-    | zero => simp
-    | succ q => exact (Nat.mod_lt _ (Nat.succ_pos q)).le
-  have hbody : out.2 ≤ q := by
-    cases q with
-    | zero =>
-      have hse0 : sampleExtractResidues d 0 ([], []) = (List.replicate d 0, 0) := Prod.ext
-        (List.ext_getElem (by simp [sampleExtractResidues, sampleExtractAtResidues])
-          fun _ _ _ => by simp [sampleExtractResidues, sampleExtractAtResidues])
-        (by simp [sampleExtractResidues, sampleExtractAtResidues])
-      have hba0 (m b a) : blindRotateAccResidues d 0 b_br ℓ_br cbk.1 m b a = ([], []) := by
-        simp [blindRotateAccResidues, blindRotateAccWithResidues]
-      simp [out, fullDomainPBSResidues, hba0, hse0, lweKeySwitchResidues_zero_ct]
-    | succ q =>
-      have hpos : (0 : ℤ) < ((q + 1 : ℕ) : ℤ) := by omega
-      unfold out fullDomainPBSResidues lweKeySwitchResidues
-      exact ((Int.toNat_lt (Int.emod_nonneg _ hpos.ne')).mpr (Int.emod_lt_of_pos _ hpos)).le
-  have h1 := Nat.mul_le_mul_left 2
-    (length_encList_le_mul encNat hle fun v hv => length_encNat_mono (hmem v hv))
-  have h2 := length_encNat_mono hbody
-  have h3 : (encLWECtResidues out).length ≤
-      2 * (encList encNat out.1).length + 1 + (encNat out.2).length := by
-    enc_len [encLWECtResidues]
-  exact ⟨hle, (h3.trans (Nat.add_le_add (Nat.add_le_add_right h1 1) h2)).trans hB⟩
 
 /-- `tfheRadixAddResidues` is computable in uniform polynomial time with unary `d` and `ℓ_out` and
 binary `q`, `B`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, operand lists, and carry-in ciphertext. -/

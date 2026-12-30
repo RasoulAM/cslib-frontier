@@ -76,6 +76,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.encryptsLimb_decode`: exact `ZMod.modulusSwitch M` limb recovery.
 * `Cslib.Crypto.RLWE.TFHE.radixLUT_flat`: flatness of `radixLUT` on `2 * |δ| < (2 * d) / M`.
+* `Cslib.Crypto.RLWE.TFHE.radixLUT_eq_zero_of_scale_zero`,
+  `Cslib.Crypto.RLWE.TFHE.radixLUT_eq_zero_of_width_zero`: vanishing of `radixLUT` when
+  `q / M = 0` or when `(2 * d) / M = 0` and `g 0 = 0`.
 * `Cslib.Crypto.RLWE.TFHE.encryptsLimb_negateLimb`,
   `Cslib.Crypto.RLWE.TFHE.encryptsLimb_add`,
   `Cslib.Crypto.RLWE.TFHE.encryptsLimb_fullDomainPBS`: limb complement, addition, and refresh.
@@ -199,6 +202,19 @@ with bucket width `w = (2 * d) / M`): maps bucket `v < M` centered at `v * w` to
   let w := (2 * d) / M
   let v := ((x.val + w / 2) / w) % M
   ((g v * (q / M) : ℕ) : ZMod q)
+
+/-- `radixLUT M d q g` vanishes identically whenever `q / M = 0` (including `M = 0` or `q < M`). -/
+theorem radixLUT_eq_zero_of_scale_zero {M d q : ℕ} (g : ℕ → ℕ) (h : q / M = 0) :
+    radixLUT M d q g = fun _ => 0 := by
+  funext x
+  simp [radixLUT, h]
+
+/-- `radixLUT M d q g` vanishes identically whenever `(2 * d) / M = 0` and `g 0 = 0`. -/
+theorem radixLUT_eq_zero_of_width_zero {M d q : ℕ} (g : ℕ → ℕ) (h : (2 * d) / M = 0)
+    (hg : g 0 = 0) :
+    radixLUT M d q g = fun _ => 0 := by
+  funext x
+  simp [radixLUT, h, hg]
 
 /-- Bucket flatness of `radixLUT`: when `M ∣ 2 * d`, `v < M`, and `2 * |δ| < (2 * d) / M`,
 shifting bucket center `v * ((2 * d) / M)` by `δ` modulo `2 * d` stays in bucket `v` (including
