@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.St
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.DecisionTreeNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.GatesNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.HomomorphicDFANative
+public import CslibFrontier.Crypto.Computational.RLWE.TFHE.NativeParams
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.ObliviousArrayNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.QuantizedNNNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixArithNative
@@ -70,12 +71,10 @@ registry entry `tfhe-applications-end-to-end-native`
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.TFHE.TFHEPBSParams`, `Cslib.Crypto.RLWE.TFHE.encTFHEPBSParams`,
-  `Cslib.Crypto.RLWE.TFHE.TFHECircuitBootParams`,
-  `Cslib.Crypto.RLWE.TFHE.encTFHECircuitBootParams`,
-  `Cslib.Crypto.RLWE.TFHE.TFHERadixArithPhases`,
-  `Cslib.Crypto.RLWE.TFHE.encTFHERadixArithPhases`: named parameter and output records with
-  `enc_structure` encodings.
+* `Cslib.Crypto.RLWE.TFHE.TFHERadixArithPhases`,
+  `Cslib.Crypto.RLWE.TFHE.encTFHERadixArithPhases`: named output record with `enc_structure`
+  encoding (shared parameter records `TFHEPBSParams` and `TFHECircuitBootParams` and their
+  encodings are reused from `CslibFrontier/Crypto/Computational/RLWE/TFHE/NativeParams.lean`).
 * `Cslib.Crypto.RLWE.TFHE.tfheGateEvalDecodeResidues`,
   `Cslib.Crypto.RLWE.TFHE.tfheRadixArithPhaseResidues`,
   `Cslib.Crypto.RLWE.TFHE.tfheArrayExecPhaseResidues`,
@@ -128,47 +127,6 @@ namespace Cslib.Crypto.RLWE.TFHE
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
 
 /-! ### 1. Named Parameter and Output Records -/
-
-/-- Binary decomposition parameters shared by single-PBS TFHE pipelines. -/
-@[ext] structure TFHEPBSParams where
-  /-- Blind-rotation gadget bit-width. -/
-  bG : ℕ
-  /-- Key-switching gadget bit-width. -/
-  bKs : ℕ
-  /-- Blind-rotation gadget digit count. -/
-  ellBr : ℕ
-  /-- Key-switching gadget digit count. -/
-  ellKs : ℕ
-  deriving DecidableEq
-
-/-- Binary encoding of `TFHEPBSParams` via `enc_structure`. -/
-enc_structure encTFHEPBSParams : TFHEPBSParams where
-  bG : encNat, bKs : encNat, ellBr : encNat, ellKs : encNat
-
-/-- Gadget parameters shared by circuit-bootstrapping TFHE pipelines. -/
-@[ext] structure TFHECircuitBootParams where
-  /-- Blind-rotation gadget bit-width. -/
-  bBr : ℕ
-  /-- Key-switching gadget bit-width. -/
-  bKs : ℕ
-  /-- Private functional key-switching gadget bit-width. -/
-  bPf : ℕ
-  /-- Output RGSW gadget bit-width. -/
-  bOut : ℕ
-  /-- Blind-rotation gadget digit count. -/
-  ellBr : ℕ
-  /-- Key-switching gadget digit count. -/
-  ellKs : ℕ
-  /-- Private functional key-switching gadget digit count. -/
-  ellPf : ℕ
-  /-- Output RGSW gadget digit count (encoded in unary). -/
-  ellOut : ℕ
-  deriving DecidableEq
-
-/-- Encoding of `TFHECircuitBootParams` via `enc_structure` (`ellOut` in unary, rest binary). -/
-enc_structure encTFHECircuitBootParams : TFHECircuitBootParams where
-  bBr : encNat, bKs : encNat, bPf : encNat, bOut : encNat,
-  ellBr : encNat, ellKs : encNat, ellPf : encNat, ellOut : encUnary
 
 /-- Decrypted LWE phase outputs of radix-`B` addition, subtraction, and strict comparison. -/
 @[ext] structure TFHERadixArithPhases where

@@ -79,6 +79,7 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.lweAddResidues_eq`, `Cslib.Crypto.RLWE.TFHE.lweSubResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweNegResidues_eq`, `Cslib.Crypto.RLWE.TFHE.lwePhaseResidues_eq`,
+  `Cslib.Crypto.RLWE.TFHE.lwePhaseResidues_eq_of_mask_eq_zero`,
   `Cslib.Crypto.RLWE.TFHE.lweLinCombResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.sampleExtractAtResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.sampleExtractResidues_eq`,

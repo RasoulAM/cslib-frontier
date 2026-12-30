@@ -18,8 +18,8 @@ open Cslib.Crypto.RLWE.TFHE
 
 register_result "tfhe-bootstrap-suite-native" where
   title := "End-to-end native TFHE bootstrapping suite pipelines (approx-mul, batched, FHEW/AP, \
-    multi-bit, PBSmanyLUT, slot-packing PFKS, signed, ternary, tree, vertical WoP, and windowed \
-    automorphic PBS)"
+    multi-bit, PBSmanyLUT, slot-packing public functional KS, signed, ternary, tree, vertical WoP, \
+    and windowed automorphic PBS)"
   topic := "cryptography"
   original := true
   sources := []
@@ -65,11 +65,19 @@ register_result "tfhe-bootstrap-suite-native" where
     sampleExtractResidues and lwePhaseResidues into eleven end-to-end Eval-to-Phase pipelines \
     with exact semantic equivalences (guarding 0 < q on k ≠ 0 → for batchPBSPhaseResidues_eq and \
     treePBSPhaseResidues_eq, on 0 < κ → κ ≤ d → κ ∣ d → for pbsManyLUTPhaseResidues_eq, using \
-    only the Odd q guard on wopPBSVerticalPhaseResidues_eq, and guarding 0 < q unconditionally on \
-    the remaining seven pipelines) and uniform \
-    ComputableInPolyTime multi-tape Turing machine witnesses (unary d on all eleven pipelines and \
-    unary TFHECircuitBootParams.ellOut on wopPBSVerticalPhaseResidues, with all other scalar \
-    parameters binary). Does not prove new noise bounds, bootstrapping failure probabilities, or \
-    IND-CPA security reductions."
+    only the five-premise guard k_hi + k_lo ≠ 0 → ℓ_out ≠ 0 → b_out ≠ 0 → ℓ_pf ≠ 0 → b_pf ≠ 0 → \
+    Odd q on wopPBSVerticalPhaseResidues_eq, and guarding 0 < q unconditionally on the remaining \
+    seven pipelines). approxPBSPhaseResidues takes a fixed caller-supplied integer multiplier \
+    mulRes, assuming hmul agreement for ℓ ≠ 0 and n ≠ 0 in approxPBSPhaseResidues_eq and \
+    ComputableInPolyTime on encIntPolyPair → encList encIntBin in \
+    computableInPolyTime_approxPBSPhaseResidues. lwePackSlotsPubFuncKSPhaseResidues outputs only \
+    coefficient 0 of the packed RLWE phase (not the full RLWE phase or decoded CRT slots) and \
+    assumes d = 2 ^ m (1 ≤ m), prime t, and a primitive (2 * 2 ^ m)-th root ζ : ZMod t. The \
+    theorem windowedAutPBSPhaseResidues_eq fixes d = 2 ^ m. Uniform ComputableInPolyTime \
+    multi-tape Turing machine witnesses use unary d on all eleven pipelines and unary \
+    TFHECircuitBootParams.ellOut on wopPBSVerticalPhaseResidues, with all other scalar parameters \
+    binary (with multiBitPBS, treePBS, and wopPBSVertical runtimes polynomial in the encoded \
+    k × 2 ^ β key and B ^ k or 2 ^ (k_hi + k_lo) table lengths). Does not prove new noise bounds, \
+    bootstrapping failure probabilities, or IND-CPA security reductions."
 
 end

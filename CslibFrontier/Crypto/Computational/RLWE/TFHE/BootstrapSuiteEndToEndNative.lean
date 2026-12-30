@@ -7,11 +7,12 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.TFHE.ApplicationsEndToEndNative
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.ApproxMulNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.BatchedPBSNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.FHEWBlindRotateNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.MultiBitPBSNative
+public import CslibFrontier.Crypto.Computational.RLWE.TFHE.NativeParams
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.PBSmanyLUTNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.PublicFuncKSNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.SignedPBSNative
@@ -25,10 +26,10 @@ import CslibFrontier.Tactic.RealizePPT
 /-!
 # End-to-End Native TFHE Bootstrapping Suite Pipelines
 
-Composes the eleven remaining native TFHE bootstrapping and packing modules into verified
+Composes eleven native TFHE bootstrapping and packing modules into verified
 evaluation-followed-by-phase pipelines with named `enc_structure` parameter bundles (reusing
 `TFHEPBSParams` and `TFHECircuitBootParams` from
-`CslibFrontier/Crypto/Computational/RLWE/TFHE/ApplicationsEndToEndNative.lean`), exact semantic
+`CslibFrontier/Crypto/Computational/RLWE/TFHE/NativeParams.lean`), exact semantic
 equivalences, uniform `@[fun_prop]` `Turing.MultiTapeTM.ComputableInPolyTime` witnesses, and
 active/boundary/separation witnesses (background: [ChillottiGamaGeorgievaIzabachene2016],
 [ChillottiGamaGeorgievaIzabachene2017], [DucasMicciancio2015], [GentrySahaiWaters2013],
@@ -77,9 +78,16 @@ reductions. Modulus guards on the semantic equivalences are as follows:
 remaining seven theorems (`approxPBSPhaseResidues_eq`, `apPBSPhaseResidues_eq`,
 `multiBitPBSPhaseResidues_eq`, `lwePackSlotsPubFuncKSPhaseResidues_eq`,
 `approxSignedPBSPhaseResidues_eq`, `ternaryPBSPhaseResidues_eq`, and
-`windowedAutPBSPhaseResidues_eq`) guard `0 < q` unconditionally (since at `q = 0`,
-`lwePhaseResidues` differs from `ZMod.val` on `ZMod 0` whenever the evaluator does not collapse to
-zero mask).
+`windowedAutPBSPhaseResidues_eq`) guard `0 < q` unconditionally (at `q = 0`, the six native
+blind-rotation evaluators `approxBlindRotateResidues`, `approxSignedBlindRotateResidues`,
+`apBlindRotateAccResidues`, `multiBitBlindRotateAccResidues`, `ternaryBlindRotateResidues`, and
+`windowedAutBlindRotateResidues` return `([], [])` while the algebraic `ZMod 0` evaluators keep
+nonzero LUT bodies, and `lwePackSlotsPubFuncKSResidues` clamps negative `slotBasisPolyResidues`
+entries via `(z % (0 : ℤ)).toNat`, so the underlying evaluators already diverge at `q = 0` even at
+zero mask). `approxPBSPhaseResidues` takes a fixed caller-supplied integer multiplier `mulRes`,
+assuming `hmul` agreement for `ℓ ≠ 0`, `n ≠ 0` in `approxPBSPhaseResidues_eq` and
+`ComputableInPolyTime` on `encIntPolyPair` to `encList encIntBin` in
+`computableInPolyTime_approxPBSPhaseResidues`.
 On the uniform polynomial-time witnesses, all scalar parameters use binary `encNat` except for `d`
 (encoded in unary across all eleven pipelines) and `TFHECircuitBootParams.ellOut` (encoded in unary
 on `wopPBSVerticalPhaseResidues`). Headline theorems are collected in the result registry entry
@@ -170,7 +178,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
   ellBr : ℕ
   /-- Key-switching gadget digit count. -/
   ellKs : ℕ
-  /-- Signed/AP digit decomposition radix `B_r`. -/
+  /-- AP digit decomposition radix `B_r`. -/
   bRad : ℕ
   deriving DecidableEq
 
@@ -360,7 +368,8 @@ enc_structure encTFHEPubFuncKSParams : TFHEPubFuncKSParams where
 
 /-! ### 3. Exact End-to-End Semantic Equivalences -/
 
-/-- `approxPBSPhaseResidues` agrees with the exact phase of `approxPBS` for `0 < q`. -/
+/-- `approxPBSPhaseResidues` agrees with the exact phase of `approxPBS` for `0 < q` and a fixed
+caller-supplied `mulRes` satisfying `hmul` for `ℓ ≠ 0`, `n ≠ 0`. -/
 theorem approxPBSPhaseResidues_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] (hq : 0 < q) (b_g b_ks : ℕ)
     (mulRes : List ℤ → List ℤ → List ℤ)
     (mul : Negacyclic ℤ d → Negacyclic ℤ d → Negacyclic ℤ d)
@@ -538,7 +547,8 @@ theorem windowedAutPBSPhaseResidues_eq {w m q ℓ_g ℓ_ak ℓ_ks n : ℕ} (hq :
 
 /-! ### 4. Uniform `@[fun_prop]` Polynomial-Time Witnesses -/
 
-/-- `approxPBSPhaseResidues` is computable in uniform polynomial time with unary `d`. -/
+/-- `approxPBSPhaseResidues` is computable in uniform polynomial time with unary `d` for any fixed
+polynomial-time integer polynomial multiplier `mulRes` on `encIntPolyPair → encList encIntBin`. -/
 @[fun_prop]
 theorem computableInPolyTime_approxPBSPhaseResidues {α : Type} {enc : α ↪ List Bool}
     {d q : α → ℕ} {p : α → TFHEPBSParams} {mulRes : List ℤ → List ℤ → List ℤ}
@@ -578,11 +588,9 @@ theorem computableInPolyTime_batchPBSPhaseResidues {α : Type} {enc : α ↪ Lis
     ComputableInPolyTime
       (fun x => batchPBSPhaseResidues (d x) (q x) (p x) (bk x) (ksk x) (fs x) (cts x) (s x))
       enc (encList encNat) := by
-  have hb_g : ComputableInPolyTime (fun x => (p x).bG) enc encNat := by realize_ppt
-  have hb_ks : ComputableInPolyTime (fun x => (p x).bKs) enc encNat := by realize_ppt
-  have hℓ_br : ComputableInPolyTime (fun x => (p x).ellBr) enc encNat := by realize_ppt
-  have hℓ_ks : ComputableInPolyTime (fun x => (p x).ellKs) enc encNat := by realize_ppt
-  have _ := computableInPolyTime_batchPBSResidues hd hq hb_g hb_ks hℓ_br hℓ_ks hbk hksk hfs hcts
+  have _ := computableInPolyTime_batchPBSResidues (b_g := fun x => (p x).bG)
+    (b_ks := fun x => (p x).bKs) (ℓ := fun x => (p x).ellBr) (ℓ_ks := fun x => (p x).ellKs)
+    hd hq (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) hbk hksk hfs hcts
   realize_ppt [batchPBSPhaseResidues]
 
 /-- `apPBSPhaseResidues` is computable in uniform polynomial time with unary `d`. -/
@@ -644,11 +652,9 @@ theorem computableInPolyTime_pbsManyLUTPhaseResidues {α : Type} {enc : α ↪ L
     ComputableInPolyTime
       (fun x => pbsManyLUTPhaseResidues (d x) (q x) (p x) (bk x) (ksk x) (fs x) (ct_in x) (s x))
       enc (encList encNat) := by
-  have hb_g : ComputableInPolyTime (fun x => (p x).bG) enc encNat := by realize_ppt
-  have hb_ks : ComputableInPolyTime (fun x => (p x).bKs) enc encNat := by realize_ppt
-  have hℓ_br : ComputableInPolyTime (fun x => (p x).ellBr) enc encNat := by realize_ppt
-  have hℓ_ks : ComputableInPolyTime (fun x => (p x).ellKs) enc encNat := by realize_ppt
-  have _ := computableInPolyTime_pbsManyLUTResidues hd hq hb_g hb_ks hℓ_br hℓ_ks hbk hksk hfs hct
+  have _ := computableInPolyTime_pbsManyLUTResidues (b_g := fun x => (p x).bG)
+    (b_ks := fun x => (p x).bKs) (ℓ := fun x => (p x).ellBr) (ℓ_ks := fun x => (p x).ellKs)
+    hd hq (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) hbk hksk hfs hct
   realize_ppt [pbsManyLUTPhaseResidues]
 
 /-- `lwePackSlotsPubFuncKSPhaseResidues` is computable in uniform polynomial time with unary `d`. -/
