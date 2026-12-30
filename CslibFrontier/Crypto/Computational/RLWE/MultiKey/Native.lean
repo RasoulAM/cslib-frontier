@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Native
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic
 public import CslibFrontier.Init
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
 import CslibFrontier.Foundations.Data.List.Lookup
@@ -88,10 +89,12 @@ polynomial-time witnesses in `mkBGVEvalPipelineResidues`), with headline results
   `Cslib.Crypto.RLWE.MultiKey.mkRelinResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkRelinResidues_zero_ct`,
   `Cslib.Crypto.RLWE.MultiKey.mkBGVMulResidues_eq`,
-  `Cslib.Crypto.RLWE.MultiKey.mkBGVMulResidues_lengths`: exact agreement with `MKCiphertext.add`,
-  `MKCiphertext.mulConst`, `MKCiphertext.ofSingle`, `tensorMul`, `mkRelin`, and `bgvMul` on
-  canonical residue projections under their zero-collapse guards, plus zero-ciphertext preservation
-  for `mkRelinResidues` (for all `q : ℕ`) and output-length invariants for `mkBGVMulResidues`.
+  `Cslib.Crypto.RLWE.MultiKey.mkBGVMulResidues_lengths`,
+  `Cslib.Crypto.RLWE.MultiKey.encMKCtResidues_length_le_of_bounds`: exact agreement with
+  `MKCiphertext.add`, `MKCiphertext.mulConst`, `MKCiphertext.ofSingle`, `tensorMul`, `mkRelin`,
+  and `bgvMul` on canonical residue projections under their zero-collapse guards, zero-ciphertext
+  preservation for `mkRelinResidues` (for all `q : ℕ`), output-length invariants for
+  `mkBGVMulResidues`, and the encoded-length bound for `encMKCtResidues`.
 * `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkAddResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkMulConstResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkOfSingleResidues`,
@@ -548,10 +551,8 @@ theorem mkRelinResidues_zero_ct (n d q b ℓ : ℕ) (a' : List (List ℕ))
     padResidues_eq_replicate_zero d q _ fun _ hx => List.eq_of_mem_replicate hx
   have hdec (k : ℕ) : polyDecompResidues d q b k (List.replicate d 0) =
       List.replicate k (List.replicate d 0) :=
-    List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ =>
-      List.ext_getElem (by simp [polyDecompResidues]) fun i hi _ => by
-        simp [polyDecompResidues, List.getElem?_replicate,
-          show i < d by simpa [polyDecompResidues] using hi]
+    polyDecompResidues_eq_replicate_zero d q b k _
+      (Or.inr (Or.inr fun _ hx => List.eq_of_mem_replicate hx))
   have hin (k : ℕ) (v : List (List ℕ)) :
       negacyclicInnerResidues d q (List.replicate k (List.replicate d 0)) v =
         List.replicate d 0 :=
@@ -586,6 +587,24 @@ theorem mkRelinResidues_zero_ct (n d q b ℓ : ℕ) (a' : List (List ℕ))
   exact MKCtResidues.ext
     (List.ext_getElem (by simp) fun _ _ _ => by simp [hpad0, subResidues_replicate_zero])
     (by rw [hpad0, subResidues_replicate_zero])
+
+/-- Encoded-length upper bound for `encMKCtResidues` from mask-count, degree, and modulus bounds.
+-/
+theorem encMKCtResidues_length_le_of_bounds (k d q : ℕ) (acc : MKCtResidues)
+    (hk : acc.masks.length ≤ k)
+    (hm : ∀ m ∈ acc.masks, m.length ≤ d ∧ ∀ r ∈ m, r < q)
+    (hb : acc.body.length ≤ d ∧ ∀ r ∈ acc.body, r < q) :
+    (encMKCtResidues acc).length ≤
+      2 * (k * (2 * (d * (2 * (encNat q).length + 1)) + 1)) + 1 +
+        d * (2 * (encNat q).length + 1) := by
+  have hrow (l : List ℕ) (hl : l.length ≤ d ∧ ∀ r ∈ l, r < q) :=
+    length_encList_le_mul encNat hl.1 fun _ hr => length_encNat_mono (hl.2 _ hr).le
+  have h1 := length_encList_le_mul (encList encNat) hk fun m hmem => hrow m (hm m hmem)
+  have h2 := hrow acc.body hb
+  simp only [encMKCtResidues, encMKCtResiduesFields, Function.Embedding.trans_apply,
+    encProd_apply, List.length_append, length_delimit]
+  change 2 * (encList (encList encNat) acc.masks).length + 1 + (encList encNat acc.body).length ≤ _
+  omega
 
 private theorem mkRelin_pairs_info {d : ℕ} (rks : List MKRelinKeyResidues)
     (c2 : List (List (List ℕ)))

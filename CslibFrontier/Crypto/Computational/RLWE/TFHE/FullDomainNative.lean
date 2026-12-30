@@ -436,15 +436,12 @@ private theorem rgswCMuxResidues_b_zero_eq {d q ℓ : ℕ} [NeZero q]
     (h0 : List.replicate d 0 = polyResidues (0 : Fin d → ZMod q)) :
     rgswCMuxResidues d q 0 ℓ C (ctResidues ct₀) (ctResidues ct₁) =
       ctResidues (rgswCMux 0 ℓ C' ct₀ ct₁) := by
-  have hdec (m : ℕ) (p : List ℕ) :
-      polyDecompResidues d q 0 m p = List.replicate m (List.replicate d 0) :=
-    List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ => by
-      simp [polyDecompResidues, List.map_const', Nat.mod_one]
   have hrgsw : rgswExternalProduct 0 ℓ C' (ct₁ - ct₀) = 0 := by
     ext i <;> simp [rgswExternalProduct_eq, show ∀ (a : Negacyclic (ZMod q) d) j,
       polyDecomp 0 ℓ a j = 0 from fun _ _ => Negacyclic.ext (funext fun _ => by simp [polyDecomp])]
   rw [rgswCMux_eq, hrgsw, show ct₀ + 0 = ct₀ from by ext i <;> simp]
-  simp only [rgswCMuxResidues, rgswExternalProductResidues, ctAddResidues, hdec,
+  simp only [rgswCMuxResidues, rgswExternalProductResidues, ctAddResidues,
+    polyDecompResidues_eq_replicate_zero _ _ 0 _ _ (Or.inl rfl),
     negacyclicInnerResidues_replicate_zero]
   simp only [h0, addResidues_polyResidues, add_zero, ctResidues]
 
@@ -452,13 +449,11 @@ private theorem rgswCMuxResidues_zero_ct (d q b ℓ : ℕ)
     (C : List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) :
     let z := (List.replicate d 0, List.replicate d 0)
     rgswCMuxResidues d q b ℓ C z z = z := by
-  have hdec (m : ℕ) : polyDecompResidues d q b m (List.replicate d 0) =
-      List.replicate m (List.replicate d 0) :=
-    List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ => by
-      simp [polyDecompResidues]
   simp only [rgswCMuxResidues, ctSubResidues, ctAddResidues, rgswExternalProductResidues,
-    subResidues_replicate_zero, hdec, negacyclicInnerResidues_replicate_zero,
-    addResidues_replicate_zero]
+    subResidues_replicate_zero,
+    polyDecompResidues_eq_replicate_zero _ _ _ _ _
+      (Or.inr (Or.inr fun _ hx => List.eq_of_mem_replicate hx)),
+    negacyclicInnerResidues_replicate_zero, addResidues_replicate_zero]
 
 /-- `fullDomainPBSResidues` agrees with `TFHE.fullDomainPBS` whenever
 `ℓ_out ≠ 0 → b_out ≠ 0 → ℓ_pf ≠ 0 → b_pf ≠ 0 → Odd q` (requiring only `[NeZero d]` and `[NeZero q]`

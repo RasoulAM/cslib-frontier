@@ -41,7 +41,8 @@ representation algebra; it supplies neither a new encryption algorithm nor a sec
   positive moduli and exact integer negacyclic products for all dimensions.
 * `addResidues_polyResidues`, `addResidues_replicate_zero`, `foldl_addResidues_replicate_zero`,
   `scaleResidues_polyResidues`,
-  `padResidues_eq_polyResidues`, `length_foldl_addResidues`,
+  `padResidues_eq_polyResidues`, `length_foldl_addResidues`, `addResidues_bounds`,
+  `negacyclicInnerResidues_bounds`,
   `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`: the
   list and centered-residue operations match algebraic operations and preserve lengths.
 * `negacyclicMulResidues_zero_of_or`, `padResidues_eq_replicate_zero`,
@@ -230,6 +231,28 @@ theorem length_foldl_addResidues (q d : ℕ) (xs : List (List ℕ)) (init : List
   | cons x xs ih =>
     exact ih _ (by rw [length_addResidues, hinit, hxs x (by simp), min_self])
       fun y hy => hxs y (by simp [hy])
+
+/-- `addResidues q p₁ p₂` has length at most `d` and entries strictly below `q` whenever
+`p₁.length ≤ d` and `d ≠ 0 → q ≠ 0`. -/
+theorem addResidues_bounds (d q : ℕ) (hq : d ≠ 0 → q ≠ 0) (p₁ p₂ : List ℕ)
+    (h₁ : p₁.length ≤ d) :
+    (addResidues q p₁ p₂).length ≤ d ∧ ∀ r ∈ addResidues q p₁ p₂, r < q := by
+  by_cases hd : d = 0
+  · subst hd
+    simp [addResidues, List.eq_nil_of_length_eq_zero (Nat.le_zero.mp h₁)]
+  have hpos : 0 < q := Nat.pos_of_ne_zero (hq hd)
+  refine ⟨(length_addResidues q p₁ p₂).symm ▸ (Nat.min_le_left _ _).trans h₁, fun r hr => ?_⟩
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hr
+  exact Nat.mod_lt _ hpos
+
+/-- `negacyclicInnerResidues d q a r` has length at most `d` and entries strictly below `q`
+whenever `d ≠ 0 → q ≠ 0`. -/
+theorem negacyclicInnerResidues_bounds (d q : ℕ) (hq : d ≠ 0 → q ≠ 0) (a r : List (List ℕ)) :
+    (negacyclicInnerResidues d q a r).length ≤ d ∧
+      ∀ x ∈ negacyclicInnerResidues d q a r, x < q := by
+  refine ⟨by simp [negacyclicInnerResidues], fun x hx => ?_⟩
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
+  exact Nat.mod_lt _ (Nat.pos_of_ne_zero (hq (Nat.ne_zero_of_lt (List.mem_range.mp hi))))
 
 /-- Native subtraction computes polynomial subtraction. -/
 theorem subResidues_polyResidues {n q : ℕ} [NeZero q] (f g : Fin n → ZMod q) :
