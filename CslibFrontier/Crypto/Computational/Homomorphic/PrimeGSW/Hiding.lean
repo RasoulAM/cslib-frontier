@@ -17,6 +17,7 @@ import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Efficient
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Languages.Probabilistic.IIDApprox
 import CslibFrontier.Probability.BitString.SubsetSum.Matrix
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Probability.Uniform
@@ -63,6 +64,15 @@ standard `PrimeLWE.PrimeDecisionLWE`.
   Conceptually-Simpler, Asymptotically-Faster, Attribute-Based*][GentrySahaiWaters2013]
 * [O. Regev, *On lattices, learning with errors, random linear codes, and cryptography*][Regev2009]
 * [A. A. Razborov, S. Rudich, *Natural proofs*][RazborovRudich1997]
+* Directly builds on in-repo `cslib-frontier` modules
+  (`https://github.com/cslib-community/cslib-frontier`, Apache-2.0, commit
+  `2493c86c58cf1fb7d874e3d8c86bca366680e080`), including
+  `CslibFrontier/Crypto/Computational/LWE/SearchToDecision/Efficient.lean`
+  (Phillipp Schoppmann),
+  `CslibFrontier/Foundations/Data/List/Lookup.lean` (Christian Reitwiessner, Samuel Schlesinger),
+  `CslibFrontier/Languages/Probabilistic/IIDApprox.lean` (Samuel Schlesinger,
+  Phillipp Schoppmann), and
+  `CslibFrontier/Probability/Uniform.lean` (Karn Seth, Samuel Schlesinger).
 -/
 
 public section
@@ -165,24 +175,6 @@ private theorem serializeSecret_eq_secretWord {k p : ℕ} (sVals : List ℕ) :
   congr 2; funext i; congr 2; funext j
   simp [j.isLt, ZMod.val_natCast]
 
-private theorem closeTo_eval_replicate_pi {α β : Type} [Finite β] (n : ℕ)
-    (samp : ProbComp α) (d : α) (f : α → β) (law : PMF β) {err : ℝ≥0∞}
-    (hclose : CloseTo ((ProbComp.eval samp).map f) law err) :
-    CloseTo
-      ((ProbComp.eval (OracleComp.replicate n samp)).map
-        fun xs (i : Fin n) => f (xs.getD i.val d))
-      (PMF.pi fun _ : Fin n => law) ((n : ℝ≥0∞) * err) := by
-  have heq :
-      ((ProbComp.eval (OracleComp.replicate n samp)).map
-        fun xs (i : Fin n) => f (xs.getD i.val d)) =
-      PMF.iid ((ProbComp.eval samp).map f) n := by
-    rw [ProbComp.eval_replicate_iid, PMF.map_comp, PMF.iid_map]
-    congr 1 with v : 1
-    funext i
-    simp [List.getD_eq_getElem?_getD, i.isLt]
-  rw [heq, ← PMF.iid_eq_pi]
-  exact hclose.iid n
-
 /-- Serialized key generation `keyGenSerialized` is statistically close to `idealKeyGen` with error
 `((k + m * k) : ℝ≥0) / 2 ^ prec + m * err`. -/
 theorem closeTo_keyGenSerialized_idealKeyGen {k m p prec : ℕ} [NeZero p]
@@ -212,7 +204,7 @@ theorem closeTo_keyGenSerialized_idealKeyGen {k m p prec : ℕ} [NeZero p]
         fun xs (j : Fin k) => (xs.getD j.val 0 : ZMod p))
       (PMF.uniformOfFintype (Fin k → ZMod p)) ((k : ℝ≥0∞) * (1 / 2 ^ prec)) := by
     rw [← PMF.pi_uniformOfFintype]
-    exact closeTo_eval_replicate_pi k _ 0 Nat.cast _
+    exact ProbComp.closeTo_eval_replicate_pi k _ 0 Nat.cast _
       (closeTo_uniform_sampleModNat_residue p prec).symm
   have h2 : CloseTo
       ((ProbComp.eval (OracleComp.replicate m
@@ -221,14 +213,15 @@ theorem closeTo_keyGenSerialized_idealKeyGen {k m p prec : ℕ} [NeZero p]
           ((rs.getD i.val []).getD j.val 0 : ZMod p))
       (PMF.uniformOfFintype (Matrix (Fin m) (Fin k) (ZMod p)))
       ((m : ℝ≥0∞) * ((k : ℝ≥0∞) * (1 / 2 ^ prec))) := by
-    have hrows := closeTo_eval_replicate_pi m
+    have hrows := ProbComp.closeTo_eval_replicate_pi m
       (OracleComp.replicate k (ProbComp.sampleModNat (p.size + prec) p)) []
       (fun r (j : Fin k) => (r.getD j.val 0 : ZMod p))
       (PMF.uniformOfFintype (Fin k → ZMod p)) h1
     rw [PMF.pi_uniformOfFintype] at hrows
     have hmat := hrows.map Matrix.of
     rwa [PMF.map_comp, PMF.uniformOfFintype_map_equiv Matrix.of] at hmat
-  have h3 := closeTo_eval_replicate_pi m (ZMod.val <$> samp) 0 (Nat.cast : ℕ → ZMod p) law (by
+  have h3 := ProbComp.closeTo_eval_replicate_pi m (ZMod.val <$> samp) 0 (Nat.cast : ℕ → ZMod p)
+    law (by
     rw [ProbComp.eval_map, PMF.map_comp]
     have hid : ((Nat.cast : ℕ → ZMod p) ∘ ZMod.val) = id := funext ZMod.natCast_zmod_val
     rw [hid, PMF.map_id]

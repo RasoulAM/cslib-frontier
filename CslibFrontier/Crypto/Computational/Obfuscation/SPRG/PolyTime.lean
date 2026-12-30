@@ -42,6 +42,8 @@ Certifies the deterministic polynomial-time components required to instantiate
 
 * `Cslib.Crypto.Obfuscation.SPRG.computableInPolyTime_lpnNoiseNum`: binary `lpnNoiseNum`
   certificate.
+* `Cslib.Crypto.Obfuscation.SPRG.underCapacityNat_poly`, `canonicalSlotNat_poly`: polynomial-time
+  certificates for bucket capacity and canonical slot computation on `BucketCtx`.
 * `Cslib.Crypto.Obfuscation.SPRG.JLS21SPRGParams.genPoly_poly`: `HasArithNC0Deg2.genPoly_poly`.
 * `Cslib.Crypto.Obfuscation.SPRG.JLS21SPRGParams.eval_poly`: `SPRGScheme.IsPPT.eval_poly`.
 
@@ -242,7 +244,8 @@ private theorem bucketFiberCountNat_poly :
   unfold bucketFiberCountNat
   polytime
 
-private theorem underCapacityNat_poly :
+/-- `underCapacityNat c.toParams c.phiList` is computable in polynomial time on `BucketCtx`. -/
+theorem underCapacityNat_poly :
     ComputableInPolyTime (fun c : BucketCtx => underCapacityNat c.toParams c.phiList)
       encBucketCtx encBool := by
   have hcnt := bucketFiberCountNat_poly
@@ -255,7 +258,9 @@ private theorem bucketRankNat_poly :
   unfold bucketRankNat
   polytime
 
-private theorem canonicalSlotNat_poly :
+/-- `canonicalSlotNat c.toParams c.phiList j` is computable in polynomial time on
+`BucketCtx × ℕ`. -/
+theorem canonicalSlotNat_poly :
     ComputableInPolyTime (fun (c, j) => canonicalSlotNat c.toParams c.phiList j)
       (encProd encBucketCtx encUnary) (encProd encUnary encUnary) := by
   have huc := underCapacityNat_poly
