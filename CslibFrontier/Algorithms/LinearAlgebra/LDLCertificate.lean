@@ -107,6 +107,9 @@ the dimensions, and the kernel's GMP-accelerated `Nat` operations do the arithme
   fraction-free Lyapunov residual.
 * `Cslib.LinearAlgebra.LDLCert.factorsLyapunovResidual`: the integer check of a witness for the
   recomputed residual `-(Aᵀ * P + P * A)`, shared by both certificates below.
+* `Cslib.LinearAlgebra.LDLCert.factorsLyapunovResidualImpl`: compiled backend for
+  `LDLCert.factorsLyapunovResidual` that hoists denominator scaling and fuses lower-triangle
+  residual evaluation with the factorization check.
 * `Cslib.LinearAlgebra.LyapunovCert`, `LyapunovCert.check`: witnesses for `P ≻ 0` and
   `-(Aᵀ * P + P * A) ≻ 0`.
 * `Cslib.LinearAlgebra.InstabilityCert`, `InstabilityCert.check`: a rate `ε`, a vector `x₀`
@@ -147,6 +150,8 @@ the dimensions, and the kernel's GMP-accelerated `Nat` operations do the arithme
 * `Cslib.LinearAlgebra.LDLCert.posDef_of_factorsLyapunovResidual`,
   `Cslib.LinearAlgebra.LDLCert.posSemidef_of_factorsLyapunovResidual`: residual soundness for a
   symmetric `P`.
+* `Cslib.LinearAlgebra.LDLCert.factorsLyapunovResidual_eq_factorsLyapunovResidualImpl`: the
+  `@[csimp]` equivalence tying `LDLCert.factorsLyapunovResidual` to its compiled backend.
 * `Cslib.LinearAlgebra.InstabilityCert.sound_of_check`: an accepted instability certificate
   gives its two conditions over `ℝ`.
 * `Cslib.LinearAlgebra.map_ratCast_sub_smul_one`,
@@ -1088,6 +1093,224 @@ residual's symmetry is not checked: it follows from that of `P`
 @[expose] def LDLCert.factorsLyapunovResidual (c : LDLCert) (n : ℕ) (A P : List (List ℚ)) :
     Bool :=
   c.factorsLower id (fun _ => lyapunovScale A P) n (scaledLyapunovResidual n A P)
+
+/-- Least common multiple of all denominators in a matrix given as rows, without flattening. -/
+private def denLcmRows (rows : List (List ℚ)) : ℕ :=
+  rows.foldl (fun acc r => r.foldl (fun a q => a.lcm q.den) acc) 1
+
+private theorem denLcmRows_eq (rows : List (List ℚ)) :
+    denLcmRows rows = denLcm rows.flatten := by
+  simp only [denLcmRows, denLcm, List.foldl_flatten]
+
+/-- Tail-recursive integer dot product matching `rowDot`. -/
+private def dotIntGo : List ℤ → List ℤ → ℤ → ℤ
+  | a :: as, b :: bs, acc => dotIntGo as bs (acc + a * b)
+  | _, _, acc => acc
+
+private theorem dotIntGo_eq : ∀ (u v : List ℤ) (acc : ℤ), dotIntGo u v acc = acc + rowDot u v
+  | [], _, _ | _ :: _, [], _ => by simp [dotIntGo, rowDot]
+  | a :: as, b :: bs, acc => by rw [dotIntGo, dotIntGo_eq as bs, rowDot, Int.add_assoc]
+
+/-- A nonzero entry `(col, val)` of an integer row. -/
+private structure SparseEntry where
+  /-- Column index of the entry. -/
+  col : ℕ
+  /-- Integer value stored at `col`. -/
+  val : ℤ
+
+/-- Collects nonzero `(col, val)` entries of a row in reverse order, tail-recursively. -/
+private def toSparseGo (k : ℕ) : List ℤ → List SparseEntry → List SparseEntry
+  | [], acc => acc
+  | x :: xs, acc =>
+    if x == 0 then toSparseGo (k + 1) xs acc
+    else toSparseGo (k + 1) xs (⟨k, x⟩ :: acc)
+
+private theorem foldl_toSparseGo (v : Array ℤ) :
+    ∀ (u : List ℤ) (k : ℕ) (sp : List SparseEntry),
+      (toSparseGo k u sp).foldl (fun acc e => acc + e.val * v.getD e.col 0) 0 =
+        sp.foldl (fun acc e => acc + e.val * v.getD e.col 0) 0 + rowDot u (v.toList.drop k)
+  | [], _, _ => by simp [toSparseGo, rowDot]
+  | x :: xs, k, sp => by
+    have hdrop : rowDot (x :: xs) (v.toList.drop k) =
+        x * v.getD k 0 + rowDot xs (v.toList.drop (k + 1)) := by
+      by_cases hk : k < v.size
+      · simp [List.drop_eq_getElem_cons (v.length_toList.symm ▸ hk), rowDot, Array.getD, hk]
+      · have hle : v.toList.length ≤ k := by simpa using Nat.le_of_not_lt hk
+        simp [List.drop_eq_nil_of_le hle, List.drop_eq_nil_of_le (Nat.le_succ_of_le hle),
+          rowDot, Array.getD, hk]
+    simp only [toSparseGo, beq_iff_eq]
+    split_ifs with hx
+    · rw [foldl_toSparseGo v xs (k + 1) sp, hdrop, hx, Int.zero_mul, Int.zero_add]
+    · rw [foldl_toSparseGo v xs (k + 1) (⟨k, x⟩ :: sp), List.foldl_cons, hdrop]
+      dsimp only
+      rw [Int.add_comm 0,
+        List.foldl_hom (x * v.getD k 0 + ·) (fun _ (e : SparseEntry) => Int.add_assoc _ _ _)]
+      omega
+
+/-- An integer row prepared for dense or sparse dot products on either side. -/
+private structure FastRow where
+  /-- Dense row entries as a list, for tail-recursive list dot products. -/
+  vals : List ℤ
+  /-- Dense row entries as an array, for random-access sparse dot products. -/
+  arr : Array ℤ
+  /-- Sparse nonzero entries when fewer than half the row is nonzero, else `none`. -/
+  sparse : Option (List SparseEntry)
+
+private def FastRow.ofList (n : ℕ) (r : List ℤ) : FastRow :=
+  let sp := toSparseGo 0 r []
+  ⟨r, r.toArray, if sp.length * 2 < n then some sp else none⟩
+
+private def FastRow.dot (u v : FastRow) : ℤ :=
+  match u.sparse with
+  | some sp => sp.foldl (fun acc e => acc + e.val * v.arr.getD e.col 0) 0
+  | none =>
+    match v.sparse with
+    | some sp => sp.foldl (fun acc e => acc + e.val * u.arr.getD e.col 0) 0
+    | none => dotIntGo u.vals v.vals 0
+
+private theorem FastRow.dot_ofList (m n : ℕ) (u v : List ℤ) :
+    (FastRow.ofList m u).dot (FastRow.ofList n v) = rowDot u v := by
+  by_cases hu : (toSparseGo 0 u []).length * 2 < m
+  · simp only [FastRow.ofList, FastRow.dot, hu, ite_true, foldl_toSparseGo, List.foldl_nil,
+      Int.zero_add, List.drop_zero]
+  · by_cases hv : (toSparseGo 0 v []).length * 2 < n
+    · simp only [FastRow.ofList, FastRow.dot, hu, hv, ite_false, ite_true,
+        foldl_toSparseGo, List.foldl_nil, Int.zero_add, List.drop_zero]
+      rw [rowDot_eq_sum (n := max u.length v.length) _ (le_max_right _ _),
+        rowDot_eq_sum (n := max u.length v.length) _ (le_max_left _ _)]
+      exact Finset.sum_congr rfl fun _ _ => mul_comm _ _
+    · simp [FastRow.ofList, FastRow.dot, hu, hv, dotIntGo_eq]
+
+/-- A scaled row of `c.lower` paired with its denominator lcm. -/
+private structure ScaledRow where
+  /-- Integer entries of the scaled row. -/
+  row : FastRow
+  /-- Common denominator scale of the original rational row. -/
+  scale : ℕ
+
+/-- Scales the top-left `n × n` block of `M` by `d`. -/
+private def scaledTrunc (n d : ℕ) (M : List (List ℚ)) : List (List ℤ) :=
+  (M.take n).map fun r => scaleRow d (r.take n)
+
+private theorem getElem_scaledLyapunovResidual (n : ℕ) (A P : List (List ℚ)) {i j : ℕ}
+    (hi : i < n) (hj : j < n) (hiR : i < (scaledLyapunovResidual n A P).length)
+    (hjR : j < (scaledLyapunovResidual n A P)[i].length) :
+    (scaledLyapunovResidual n A P)[i][j] =
+      -(rowDot ((ListMatrix.transpose n (scaledTrunc n (denLcmRows A) A)).getD i [])
+          ((ListMatrix.transpose n (scaledTrunc n (denLcmRows P) P)).getD j []) +
+        rowDot ((scaledTrunc n (denLcmRows P) P).getD i [])
+          ((ListMatrix.transpose n (scaledTrunc n (denLcmRows A) A)).getD j [])) := by
+  have htrim (M : List (List ℚ)) :
+      ofLists n n (scaledTrunc n (denLcmRows M) M) =
+        ofLists n n (M.map (scaleRow (denLcm M.flatten))) := by
+    ext r c
+    simp only [scaledTrunc, ofLists_apply, ofList_apply, List.getD_eq_getElem?_getD,
+      List.getElem?_map, List.getElem?_take, r.is_lt, ite_true, denLcmRows_eq]
+    cases M[(r : ℕ)]? <;> simp [scaleRow, c.is_lt]
+  have hAtLen : ((ListMatrix.transpose n (scaledTrunc n (denLcmRows A) A)).getD i []).length ≤
+      n := by
+    rw [List.getD_eq_getElem _ _ (by simp [ListMatrix.length_transpose, hi]),
+      LDLCert.length_of_mem_transpose n _ _ (List.getElem_mem _)]
+    simp [scaledTrunc]
+  have hPLen : ((scaledTrunc n (denLcmRows P) P).getD i []).length ≤ n := by
+    simp only [scaledTrunc, List.getD_eq_getElem?_getD, List.getElem?_map]
+    cases (P.take n)[i]? <;> simp [scaleRow]
+  have hT (M : List (List ℤ)) (r c : Fin n) :
+      ((ListMatrix.transpose n M).getD r []).getD c 0 = (M.getD c []).getD r 0 := by
+    simpa [ofLists_apply, ofList_apply] using congrFun (congrFun (ofLists_transpose n n M) r) c
+  rw [show (scaledLyapunovResidual n A P)[i][j] =
+      ofLists n n (scaledLyapunovResidual n A P) ⟨i, hi⟩ ⟨j, hj⟩ by
+        simp [ofLists_apply, ofList_apply, hiR, hjR],
+    scaledLyapunovResidual, ofLists_lyapunovResidual, ← htrim A, ← htrim P,
+    rowDot_eq_sum (n := n) _ hAtLen, rowDot_eq_sum (n := n) _ hPLen]
+  simp only [Matrix.neg_apply, Matrix.add_apply, Matrix.mul_apply, Matrix.transpose_apply,
+    ofLists_apply, ofList_apply, hT (scaledTrunc n (denLcmRows A) A) ⟨i, hi⟩,
+    hT (scaledTrunc n (denLcmRows P) P) ⟨j, hj⟩, hT (scaledTrunc n (denLcmRows A) A) ⟨j, hj⟩]
+
+/-- Compiled backend for `LDLCert.factorsLyapunovResidual`: validates certificate shape before
+building matrices, computes `denLcm A.flatten` and `denLcm P.flatten` once without flattening, and
+checks only the lower triangle using tail-recursive dense or sparse integer dot products. -/
+def LDLCert.factorsLyapunovResidualImpl (c : LDLCert) (n : ℕ) (A P : List (List ℚ)) : Bool :=
+  if hshape : c.lower.length == n && c.diag.length == n && LDLCert.unitLowerFrom 0 c.lower then
+    let dA := denLcmRows A
+    let dP := denLcmRows P
+    let scale : ℤ := ((dA * dP : ℕ) : ℤ)
+    let aHat := scaledTrunc n dA A
+    let pHat := scaledTrunc n dP P
+    let atRows := ((ListMatrix.transpose n aHat).map (FastRow.ofList n)).toArray
+    let ptRows := ((ListMatrix.transpose n pHat).map (FastRow.ofList n)).toArray
+    let pRows := (pHat.map (FastRow.ofList n)).toArray
+    let zeroRow := FastRow.ofList n []
+    let t := denLcm c.diag
+    let e := scaleRow t c.diag
+    let scaled := (c.lower.map fun r =>
+      let s := denLcm r
+      let sr := scaleRow s r
+      ⟨FastRow.ofList r.length sr, s⟩ : List ScaledRow).toArray
+    have hlow : scaled.size = n := by
+      simp only [scaled, List.size_toArray, List.length_map]
+      simp only [Bool.and_eq_true, beq_iff_eq] at hshape
+      exact hshape.1.1
+    have hat : atRows.size = n := by simp [atRows, ListMatrix.length_transpose]
+    have hpt : ptRows.size = n := by simp [ptRows, ListMatrix.length_transpose]
+    Nat.all n fun i hi =>
+      let si := scaled[i]'(hlow ▸ hi)
+      let wi := FastRow.ofList (i + 1) (List.zipWith (· * ·) si.row.vals e)
+      let st := si.scale * t
+      let ati := atRows[i]'(hat ▸ hi)
+      let pi := pRows.getD i zeroRow
+      Nat.all (i + 1) fun j hj =>
+        have hjn : j < n := Nat.lt_of_lt_of_le hj hi
+        let sj := scaled[j]'(hlow ▸ hjn)
+        let mij := -(ati.dot (ptRows[j]'(hpt ▸ hjn)) + pi.dot (atRows[j]'(hat ▸ hjn)))
+        mij * ((st * sj.scale : ℕ) : ℤ) == wi.dot sj.row * scale
+  else false
+
+/-- `LDLCert.factorsLyapunovResidual` equals its hoisted compiled backend
+`LDLCert.factorsLyapunovResidualImpl` on all inputs. -/
+@[csimp]
+theorem LDLCert.factorsLyapunovResidual_eq_factorsLyapunovResidualImpl :
+    @LDLCert.factorsLyapunovResidual = @LDLCert.factorsLyapunovResidualImpl := by
+  funext c n A P
+  have hsh : isShape n n (scaledLyapunovResidual n A P) = true := isShape_rowsMap₂ _ _ _ _ _
+  unfold LDLCert.factorsLyapunovResidual LDLCert.factorsLyapunovResidualImpl LDLCert.factorsLower
+  rw [hsh, Bool.true_and]
+  split_ifs with hshape
+  · rw [hshape, Bool.true_and, Bool.eq_iff_iff]
+    simp only [Bool.and_eq_true, beq_iff_eq] at hshape
+    obtain ⟨⟨hlen, _⟩, hl⟩ := hshape
+    simp only [isShape, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hsh
+    simp only [LDLCert.scaledLowerCheck, all_zip_iff, Nat.all_eq_finRange_all]
+    simp only [List.all_eq_true, List.mem_finRange, forall_true_left, Fin.forall_iff,
+      List.length_map, List.getElem_map, List.length_take, List.getElem_take, List.getElem_toArray,
+      Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getElem?_map, Option.getD_map,
+      ← List.getD_eq_getElem?_getD, FastRow.dot_ofList, beq_iff_eq, id_eq]
+    dsimp only [FastRow.ofList]
+    have hAt {M : List (List ℤ)} {k : ℕ} (hk : k < n) :
+        (ListMatrix.transpose n M)[k]'(by simp [ListMatrix.length_transpose, hk]) =
+          (ListMatrix.transpose n M).getD k [] := (List.getD_eq_getElem _ _ _).symm
+    have hrowR {i} (hiR : i < (scaledLyapunovResidual n A P).length) :
+        (scaledLyapunovResidual n A P)[i].length = n := hsh.2 _ (List.getElem_mem hiR)
+    have hrowL {i} (hiL : i < c.lower.length) :
+        (scaleRow (denLcm c.lower[i]) c.lower[i]).length = i + 1 := by
+      simp [scaleRow, (LDLCert.unitLowerFrom_iff.1 hl i hiL).1]
+    constructor
+    · intro h i hi j hj
+      have hjn : j < n := Nat.lt_of_lt_of_le hj hi
+      have hiR : i < (scaledLyapunovResidual n A P).length := hsh.1.symm ▸ hi
+      have hjR : j < (scaledLyapunovResidual n A P)[i].length := (hrowR hiR).symm ▸ hjn
+      have hiL : i < c.lower.length := hlen.symm ▸ hi
+      simpa only [getElem_scaledLyapunovResidual n A P hi hjn hiR hjR, hAt hi, hAt hjn,
+        Nat.mul_right_comm (denLcm c.lower[i]), lyapunovScale, denLcmRows_eq] using
+        h i hiR hiL j (lt_min ((hrowL hiL).symm ▸ hj) hjR) (hlen.symm ▸ hjn)
+    · intro h i hiR hiL j hj _
+      have hi : i < n := hlen ▸ hiL
+      have hji : j < i + 1 := hrowL hiL ▸ (lt_min_iff.1 hj).1
+      have hjn : j < n := Nat.lt_of_lt_of_le hji hi
+      simpa only [getElem_scaledLyapunovResidual n A P hi hjn hiR ((hrowR hiR).symm ▸ hjn), hAt hi,
+        hAt hjn, Nat.mul_right_comm (denLcm c.lower[i]), lyapunovScale, denLcmRows_eq] using
+        h i hi j hji
+  · simp [hshape]
 
 namespace LDLCert
 
