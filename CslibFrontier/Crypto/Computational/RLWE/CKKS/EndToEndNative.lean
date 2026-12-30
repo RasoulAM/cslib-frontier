@@ -309,11 +309,12 @@ theorem ckksBootstrapLinearPipelineResidues_eq {m q q₀ Q ℓ : ℕ} (b : ℕ)
       have hmem : ∀ x ∈ polyResidues (0 : Negacyclic (ZMod 0) (2 ^ m)).coeffs, x = 0 :=
         fun _ hx => by simpa [polyResidues_zero] using hx
       have hlo := coeffToSlotHalfFFTResidues_zero_Q0 false (2 ^ m) b ℓ keys.rotPows keys.ck
-        keys.diagC2S (ctResidues (0 : Ciphertext (2 ^ m) 0)) hmem hmem
+        keys.diagC2S (ctResidues (0 : Ciphertext (2 ^ m) 0)) (fun _ => hmem) (fun _ => hmem)
       have hhi := coeffToSlotHalfFFTResidues_zero_Q0 true (2 ^ m) b ℓ keys.rotPows keys.ck
-        keys.diagC2S (ctResidues (0 : Ciphertext (2 ^ m) 0)) hmem hmem
-      have hs2c := slotToCoeffFFTResidues_zero_Q0 (2 ^ m) b ℓ keys.rotPows keys.diagS2C _ _ hlo hhi
-      rw [coeffToSlotHalfFFT_zero_Q0, coeffToSlotHalfFFT_zero_Q0, slotToCoeffFFT_zero_Q0,
+        keys.diagC2S (ctResidues (0 : Ciphertext (2 ^ m) 0)) (fun _ => hmem) (fun _ => hmem)
+      have hs2c := slotToCoeffFFTResidues_zero_Q0 (2 ^ m) b ℓ keys.rotPows keys.diagS2C _ _
+        (fun _ => hlo) (fun _ => hhi)
+      rw [coeffToSlotHalfFFT_zero, coeffToSlotHalfFFT_zero, slotToCoeffFFT_zero,
         ckksDecryptIntResidues_zero_ct _ _ _ _ hs2c.1 hs2c.2, Ciphertext.phase_zero]
       exact (List.ofFn_const _ _).symm
     · rw [coeffToSlotHalfFFTResidues_eq hQ0, coeffToSlotHalfFFTResidues_eq hQ0,
@@ -430,16 +431,16 @@ theorem ckksConjugateInvariantPipelineResidues_eq {m q q' ℓ : ℕ} (b r : ℕ)
         exact ciMulRescaleResidues_zero_q _ _ _ _ _ _ _
       · rw [ciEncryptResidues_eq hq, ciEncryptResidues_eq hq, ciMulRescaleResidues_eq, hspec_zero]
         exact Prod.ext polyResidues_zero polyResidues_zero
-    have hrot_spec := ciRotate_zero_spec b r rk
+    have hrot_spec := ciRotate_zero b r rk
     dsimp only [ckksConjugateInvariantPipelineResidues]
     rw [hmul_lhs, hspec_zero, hrot_spec, ciToRLWE_zero]
     by_cases hq'0 : q' = 0
     · subst hq'0
       have hrz := ciRotateResidues_zero_q0 (2 ^ m) b ℓ r (kskResidues rk)
         (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0)
-        (fun _ hx => List.eq_of_mem_replicate hx) (fun _ hx => List.eq_of_mem_replicate hx)
+        (fun _ hx => List.eq_of_mem_replicate hx)
       rw [ckksDecryptIntResidues_zero_ct _ _ _ _
-        (ciPackResidues_zero_q0 _ _ hrz.1) (ciPackResidues_zero_q0 _ _ hrz.2)]
+        (ciPackResidues_zero _ 0 _ hrz.1) (ciPackResidues_zero _ 0 _ hrz.2)]
       simp only [Ciphertext.phase_zero]
       exact (List.ofFn_const _ _).symm
     · have hct0 : (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0) =

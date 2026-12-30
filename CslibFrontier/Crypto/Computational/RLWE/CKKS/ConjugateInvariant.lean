@@ -105,9 +105,12 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.abs_ciDecode_ciEncode_sub_le`.
 * `Cslib.Crypto.RLWE.CKKS.ciDecomp_abs_le`,
   `Cslib.Crypto.RLWE.CKKS.ciDecomp_recompose`.
-* `Cslib.Crypto.RLWE.CKKS.ciAdd_phase_and_error_le`,
+* `Cslib.Crypto.RLWE.CKKS.ciToRLWE_zero`,
+  `Cslib.Crypto.RLWE.CKKS.ciAdd_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ciRescale_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.ciMulRescale_eq_zero_of_le_one`,
   `Cslib.Crypto.RLWE.CKKS.ciMulRescale_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.ciRotate_zero`,
   `Cslib.Crypto.RLWE.CKKS.ciRotate_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.stdToCI_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.stdToCIHalf_phase`,
@@ -649,6 +652,16 @@ theorem abs_ciDecode_ciEncode_sub_le (m : ℕ) {Δ : ℝ} (hΔ : 0 < Δ) (x : Fi
 @[expose] def ciToRLWE {m q : ℕ} (ct : CICiphertext m q) : Ciphertext (2 ^ (m + 1)) q :=
   ⟨ciPack (2 ^ m) ct.mask, ciPack (2 ^ m) ct.body⟩
 
+private theorem ciPack_zero {R : Type*} [Ring R] (n : ℕ) : ciPack n (0 : Fin n → R) = 0 := by
+  ext k
+  rw [ciPack_coeffs]
+  split_ifs <;> simp
+
+/-- `ciToRLWE` maps the zero compact ciphertext `⟨0, 0⟩` to `0`. -/
+theorem ciToRLWE_zero {m q' : ℕ} : ciToRLWE (⟨0, 0⟩ : CICiphertext m q') = 0 := by
+  ext i <;> exact congrArg (fun p : Negacyclic (ZMod q') (2 ^ m * 2) => p.coeffs i)
+    (ciPack_zero (R := ZMod q') (2 ^ m))
+
 /-- Compact conjugate-invariant encryption of integer message `msg` with compact mask `a`,
 compact secret `s`, and integer error `e`: computes `b := ciPack (2 ^ m) a * castPoly (ciPack
 (2 ^ m) s) + castPoly (msg + e)` and returns `⟨a, ciUnpack (2 ^ m) b⟩`. -/
@@ -831,6 +844,22 @@ matching `Cslib.Crypto.RLWE.relin`) followed by compact rescaling from `q` to `q
   let rel := materializeCiphertext (⟨-t.c1, t.c0⟩ - keySwitchWith rlk u ⟨t.c2, 0⟩)
   ciRescale q q' ⟨ciUnpack (2 ^ m) rel.mask, ciUnpack (2 ^ m) rel.body⟩
 
+/-- `ciMulRescale` collapses identically to `⟨0, 0⟩` whenever `q ≤ 1` or `q' ≤ 1`. -/
+theorem ciMulRescale_eq_zero_of_le_one {m q q' ℓ : ℕ} (h : q ≤ 1 ∨ q' ≤ 1) (b : ℕ)
+    (rlk : KeySwitchKey (2 ^ (m + 1)) q ℓ) (ct₁ ct₂ : CICiphertext m q) :
+    ciMulRescale q q' b ℓ rlk ct₁ ct₂ = ⟨0, 0⟩ := by
+  have hms (x : ZMod q) : ZMod.modulusSwitch q' x = 0 := by
+    simpa only [polyModSwitch_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply,
+      Negacyclic.ofCoeffs_coeffs] using
+      congrArg (fun p => p.coeffs ⟨0, Nat.zero_lt_one⟩)
+        (polyModSwitch_eq_zero_of_le_one h (Negacyclic.ofCoeffs fun _ : Fin 1 => x))
+  dsimp only [ciMulRescale, ciRescale]
+  ext i
+  · change (Vector.ofFn fun j => ZMod.modulusSwitch q' _)[i.val] = 0
+    simp [hms]
+  · change (Vector.ofFn fun j => ZMod.modulusSwitch q' _)[i.val] = 0
+    simp [hms]
+
 /-- Computable compact rotation by `r` real slots (`τ_{5 ^ r}`) using compact `ciDecomp` gadget
 decomposition and `keySwitchWith`. -/
 @[expose] def ciRotate {m q : ℕ} (b ℓ r : ℕ) (rk : KeySwitchKey (2 ^ (m + 1)) q ℓ)
@@ -840,6 +869,43 @@ decomposition and `keySwitchWith`. -/
   let u := (Vector.ofFn (ciDecomp b ℓ a)).get
   let sw := materializeCiphertext (keySwitchWith rk u aut)
   ⟨ciUnpack (2 ^ m) sw.mask, ciUnpack (2 ^ m) sw.body⟩
+
+/-- `ciRotate` fixes the zero compact ciphertext `⟨0, 0⟩` for all parameters. -/
+theorem ciRotate_zero {m q' ℓ : ℕ} (b r : ℕ)
+    (rk : KeySwitchKey (2 ^ (m + 1)) q' ℓ) :
+    ciRotate b ℓ r rk (⟨0, 0⟩ : CICiphertext m q') = ⟨0, 0⟩ := by
+  have hcd : ∀ j, ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j = 0 := fun j => by
+    rw [ciDecomp_apply]
+    ext k
+    simp only [Pi.zero_apply, ZMod.val_zero, Nat.zero_div, Nat.zero_mod, Nat.cast_zero,
+      Negacyclic.coeffs_zero]
+    exact congrArg (fun p : Negacyclic ℤ (2 ^ m * 2) => p.coeffs ⟨k.val, by omega⟩)
+      (ciPack_zero (R := ℤ) (2 ^ m))
+  have haut : (ciToRLWE (⟨0, 0⟩ : CICiphertext m q')).mapAut
+      (Nat.powMod 5 r (2 * 2 ^ (m + 1))) (odd_powMod_five (m + 1) r) = 0 := by
+    rw [ciToRLWE_zero]
+    ext i <;> exact congrArg (fun p : Negacyclic (ZMod q') (2 ^ (m + 1)) => p.coeffs i)
+      (map_zero _)
+  have hunp0 : ciUnpack (2 ^ m) (0 : Negacyclic (ZMod q') (2 ^ (m + 1))) = 0 := by
+    funext i
+    change ciUnpack (2 ^ m) (0 : Negacyclic (ZMod q') (2 ^ m * 2)) i = 0
+    rw [ciUnpack_apply]
+    rfl
+  dsimp only [ciRotate]
+  rw [haut, show (Vector.ofFn (ciDecomp b ℓ
+      (ciUnpack (2 ^ m) (0 : Ciphertext (2 ^ (m + 1)) q').mask))).get =
+      fun j => ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j from funext fun j => by
+    change (Vector.ofFn (ciDecomp b ℓ _))[j.val] = _
+    rw [Vector.getElem_ofFn]
+    exact congrArg (fun x => ciDecomp b ℓ x j) hunp0,
+    show keySwitchWith rk (fun j => ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j) 0 = 0 from by
+      have hc : ∀ j, castPoly (q := q') (ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j) = 0 :=
+        fun j => by
+          rw [hcd j]
+          exact map_zero _
+      ext i <;> simp only [keySwitchWith, hc] <;> simp,
+    materializeCiphertext_eq]
+  ext i <;> exact congrArg (fun f : Fin (2 ^ m) → ZMod q' => f i) hunp0
 
 /-- Zero-noise conversion from a standard ciphertext (under a conjugate-invariant secret `s`) to a
 compact `CICiphertext m q` encrypting `2 * Re(z)` at scale `Δ` (or `Re(z)` at scale `2 * Δ`). -/

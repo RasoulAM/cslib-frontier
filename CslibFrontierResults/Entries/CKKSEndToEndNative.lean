@@ -31,11 +31,12 @@ register_result "ckks-bootstrap-linear-end-to-end-native" where
     `coeffToSlotHalfFFTResidues` (`false` and `true`), `slotToCoeffFFTResidues`, and \
     `ckksDecryptIntResidues` into a single computable word-level pipeline with named \
     `enc_structure` key bundle `CKKSBootstrapFFTKeysResidues`. Proves exact semantic agreement \
-    with the algebraic CKKS pipeline whenever `1 < q → 1 < q₀ → Q ≠ 0` (collapsing identically to \
-    zero when `q ≤ 1` or `q₀ ≤ 1`), and certifies uniform \
-    `Turing.MultiTapeTM.ComputableInPolyTime` with unary ring dimension `d` and all moduli, \
-    gadget parameters, keys, diagonals, and ciphertexts in binary. Does not prove noise bounds, \
-    parameter selection, or security reductions."
+    with the algebraic CKKS pipeline (at `d = 2 ^ m`, omitting `EvalMod` and inter-stage \
+    rescaling) whenever `1 < q → 1 < q₀ → Q ≠ 0` (collapsing identically to zero when `q ≤ 1` or \
+    `q₀ ≤ 1`), and certifies uniform `Turing.MultiTapeTM.ComputableInPolyTime` with unary ring \
+    dimension `d` and all moduli, gadget parameters, keys, diagonals, secrets, masks, messages, \
+    and errors in binary. Does not prove noise bounds, parameter selection, or security \
+    reductions."
 
 register_result "ckks-rns-hybrid-end-to-end-native" where
   title := "End-to-end native full-RNS CKKS multiply–rescale–hybrid-ModUp–phase pipeline"
@@ -53,8 +54,8 @@ register_result "ckks-rns-hybrid-end-to-end-native" where
     in `CKKS.rnsRescale`), and `rnsPhaseIntResidues` with named `enc_structure` key bundle \
     `CKKSRNSHybridKeysResidues`. Proves exact agreement with the centered CRT-lifted integer phase \
     over `B.init` (and direct decode agreement with `CKKS.rnsDecrypt` for `d ≠ 0`, gating \
-    coprimality on `2 ≤ d → Δ ≠ 0 →`) under `Odd g` and `Nat.Coprime B.init.Q B_aux.Q`, and \
-    certifies uniform `Turing.MultiTapeTM.ComputableInPolyTime` with unary `d` and all other \
+    coprimality on `2 ≤ d → Δ ≠ 0 →`) under `Odd g` and `d ≠ 0 → Nat.Coprime B.init.Q B_aux.Q`, \
+    and certifies uniform `Turing.MultiTapeTM.ComputableInPolyTime` with unary `d` and all other \
     inputs in binary. Does not prove noise bounds or security reductions."
 
 register_result "ckks-conjugate-invariant-end-to-end-native" where
