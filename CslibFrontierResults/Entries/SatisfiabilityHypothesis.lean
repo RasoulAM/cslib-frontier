@@ -537,6 +537,30 @@ register_result "sh-max-lin-half-approximation" where
     for 0 < p < 1/k. The measure m counts listed equations and the search output follows the \
     compressed variable labels."
 
+register_result "sh-max-lin-half-variable-count" where
+  title := "Width-three MaxLin decision and search lower bounds in the variable count"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Hastad2001,
+      theorem := "Theorem 5.4 (gap reduction background)",
+      locator := "§5, author PDF pp. 27–29" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.exists_gapLin_widthThree_numVars_power_lower_bounds,
+    Cslib.Complexity.exists_maxLin_widthThree_approximation_numVars_power_lower_bounds
+  ]
+  scope := "For Boolean systems with at most three variable occurrences per equation, \
+    decision distinguishes value at least 1 − δ from value strictly below 1/2 + ε for \
+    positive separated δ and ε. Search returns an assignment retaining a fixed fraction \
+    ρ > 1/2 of the optimum. Each gap or ratio gives some k > 0 for which SH and randomized \
+    SH exclude deterministic and bounded-error algorithms, respectively, at every \
+    0 < p < 1/k in time 2^O((n + 1)^p) times a polynomial in encoded input length. The \
+    measure n counts distinct occurring labels. Search outputs bits in compressed label order."
+
 register_result "sh-gap-max-exact-three-lin" where
   title := "SH and randomized SH equation-count lower bounds for Max-E3LIN-2"
   topic := "fine-grained complexity"

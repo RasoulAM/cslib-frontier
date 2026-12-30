@@ -17,10 +17,12 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypot
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.PCP.Approximation.Hastad.Hardness
+import CslibFrontier.Foundations.Data.List.Counting
 import CslibFrontier.Foundations.Data.Rat.Approximation
+import CslibFrontier.Tactic.PolyTime
 
 /-!
-# Equation-count lower bounds for GapLin
+# Equation- and variable-count lower bounds for GapLin
 
 Padding to width three and applying the seven-equation gadget transfers the native Max-3SAT
 gap to systems of Boolean linear equations. The equation count grows linearly on every input,
@@ -29,12 +31,15 @@ three variable occurrences.
 
 Håstad's Max-E3LIN-2 gap transfers to the same encoding with arbitrary completeness near one
 and soundness near one half. Scoring a returned assignment against a rational cutoff transfers
-both bounds to search.
+both bounds to search. The width-three promise also bounds the number of distinct labels
+linearly in the number of equations, giving lower bounds with a variable-count clock.
 
 ## Main definitions
 
 * `Cslib.Complexity.ApproximatesMaxLinInPowerExpTime`: the bound for returning an approximate
-  assignment using the compressed label order.
+  assignment using the compressed label order, with the equation count as the clock parameter.
+* `Cslib.Complexity.ApproximatesMaxLinInPowerExpTimeWithMeasure`: the same search bound with
+  a specified clock parameter.
 
 ## Main results
 
@@ -46,15 +51,19 @@ both bounds to search.
   when only width-three inputs need a correct assignment.
 * `Cslib.Complexity.exists_gapLin_widthThree_power_lower_bounds`: the width-three decision bound
   at completeness `1 - δ` and soundness `1/2 + ε`, with a gap-dependent exponent range.
+* `Cslib.Complexity.exists_gapLin_widthThree_numVars_power_lower_bounds`: the corresponding
+  decision bound in the number of distinct occurring variables.
 * `Cslib.Complexity.exists_maxLin_widthThree_approximation_power_lower_bounds`: the width-three
   search bound above retained fraction `1/2`, with a ratio-dependent exponent range.
+* `Cslib.Complexity.exists_maxLin_widthThree_approximation_numVars_power_lower_bounds`: the
+  corresponding search bound in the number of distinct occurring variables.
 -/
 
 public section
 
 namespace Cslib.Complexity
 
-open Turing.MultiTapeTM
+open Cslib.Logic.PL Turing.MultiTapeTM
 
 /-- The GapLin lower bounds hold even when every equation lists at most three variable
 occurrences. The clock measures the equation count with polynomial encoding overhead. -/
@@ -128,20 +137,74 @@ theorem exists_gapLin_widthThree_power_lower_bounds {δ ε : ℝ} (hδ : 0 < δ)
         (((mem_no_GapExactThreeLin hsmall).mp hF).1 e he).1⟩
   exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
 
+private def widthThreeGuard (F : XORSAT.System) : XORSAT.System :=
+  if F.all (fun e => decide (e.vars.length ≤ 3)) then F else []
+
+private theorem computableInPolyTime_widthThreeGuard :
+    ComputableInPolyTime widthThreeGuard XORSAT.encoding XORSAT.encoding := by
+  polytime [widthThreeGuard, XORSAT.encoding]
+
+private theorem widthThreeGuard_eq_self {F : XORSAT.System} (hF : ∀ e ∈ F, e.vars.length ≤ 3) :
+    widthThreeGuard F = F :=
+  ite_eq_left (List.all_eq_true.mpr fun e he => decide_eq_true (hF e he))
+
+private theorem length_labels_widthThreeGuard_le (F : XORSAT.System) :
+    (XORSAT.labels (widthThreeGuard F)).length ≤ 3 * F.length := by
+  unfold widthThreeGuard
+  split_ifs with hw
+  · rw [Nat.mul_comm]
+    exact (XORSAT.length_labels_le F).trans (List.length_flatMap_le (by simpa using hw))
+  · simp [XORSAT.labels]
+
+/-- The width-three decision bound at completeness `1 - δ` and soundness `1/2 + ε`
+also holds when the exponent measures distinct occurring variables. Each fixed positive
+separated gap gives a positive `k` that works for every `0 < p < 1/k`. -/
+theorem exists_gapLin_widthThree_numVars_power_lower_bounds {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε)
+    (hgap : 1 / 2 + ε < 1 - δ) :
+    ∃ k : ℕ, 0 < k ∧ ∀ p : ℝ, 0 < p → (k : ℝ) * p < 1 →
+      let Q := (GapLin (1 - δ) (1 / 2 + ε)).restrict {F | ∀ e ∈ F, e.vars.length ≤ 3}
+      (SH → ¬SolvesWithErrorInPowerExpTime Q XORSAT.encoding
+        ErrorModel.deterministic (fun F => (XORSAT.labels F).length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime Q XORSAT.encoding
+        ErrorModel.bounded (fun F => (XORSAT.labels F).length) p) := by
+  obtain ⟨k, hk, hlower⟩ := exists_gapLin_widthThree_power_lower_bounds hδ hε hgap
+  let Q := (GapLin (1 - δ) (1 / 2 + ε)).restrict {F | ∀ e ∈ F, e.vars.length ≤ 3}
+  refine ⟨k, hk, fun p hp hkp => ?_⟩
+  obtain ⟨hdet, hrand⟩ := hlower p hp hkp
+  have pullback {E : ErrorModel}
+      (h : SolvesWithErrorInPowerExpTime Q XORSAT.encoding E
+        (fun F => (XORSAT.labels F).length) p) :
+      SolvesWithErrorInPowerExpTime Q XORSAT.encoding E List.length p := by
+    refine h.of_polyTime_linear_promiseReduction computableInPolyTime_widthThreeGuard ?_ ?_
+      (K := 3) (fun F => (length_labels_widthThreeGuard_le F).trans (Nat.le_add_right _ 3)) hp.le
+    · intro F hF
+      rw [widthThreeGuard_eq_self hF.2]
+      exact hF
+    · intro F hF
+      rw [widthThreeGuard_eq_self hF.2]
+      exact hF
+  exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
+
 /-- On systems in `D`, return an assignment satisfying at least fraction `ρ` of the maximum
-equation count. Output bits follow the compressed variable labels. The clock measures equations,
-includes seed preparation and allows polynomial overhead in the encoded input length. -/
-@[expose] def ApproximatesMaxLinInPowerExpTime (ρ ε p : ℝ)
-    (D : Set XORSAT.System := Set.univ) : Prop :=
+equation count. Output bits follow the compressed variable labels. The exponent measures `μ`,
+and the clock includes seed preparation and polynomial overhead in the encoded input length. -/
+@[expose] def ApproximatesMaxLinInPowerExpTimeWithMeasure (D : Set XORSAT.System)
+    (μ : XORSAT.System → ℕ) (ρ ε p : ℝ) : Prop :=
   SearchesWithErrorInPowerExpTime D
     (fun F w => ∀ a : ℕ → Bool, ρ * F.countSat a ≤ F.countSat (XORSAT.assignment F w))
-    XORSAT.encoding encBits ε List.length p
+    XORSAT.encoding encBits ε μ p
 
-private theorem ApproximatesMaxLinInPowerExpTime.solves_gap {L s ρ p : ℝ} {E : ErrorModel}
-    {D S : Set XORSAT.System} (hSD : S ⊆ D)
+/-- Return a `ρ`-approximate assignment on systems in `D`, with the number of equations as
+the clock parameter. -/
+@[expose] def ApproximatesMaxLinInPowerExpTime (ρ ε p : ℝ)
+    (D : Set XORSAT.System := Set.univ) : Prop :=
+  ApproximatesMaxLinInPowerExpTimeWithMeasure D List.length ρ ε p
+
+private theorem ApproximatesMaxLinInPowerExpTimeWithMeasure.solves_gap {L s ρ p : ℝ}
+    {E : ErrorModel} {D S : Set XORSAT.System} {μ : XORSAT.System → ℕ} (hSD : S ⊆ D)
     (hL : 0 < L) (hs : 0 ≤ s) (hgap : s < ρ * L)
-    (h : ApproximatesMaxLinInPowerExpTime ρ E.yesErr p D) :
-    SolvesWithErrorInPowerExpTime ((GapLin L s).restrict S) XORSAT.encoding E List.length p := by
+    (h : ApproximatesMaxLinInPowerExpTimeWithMeasure D μ ρ E.yesErr p) :
+    SolvesWithErrorInPowerExpTime ((GapLin L s).restrict S) XORSAT.encoding E μ p := by
   obtain ⟨num, den, hden, hlow, hhigh⟩ := exists_nat_div_nat_btwn (hs.trans_lt hgap) hgap
   have hρ : 0 ≤ ρ := by
     by_contra! hρ
@@ -196,8 +259,10 @@ private theorem maxLin_approximation_power_lower_bounds_on {ρ p : ℝ} {D : Set
   obtain ⟨hgap', hsL⟩ := lt_min_iff.mp hupper
   have hs' : 0 ≤ s := (show 0 ≤ s₀ by norm_num [s₀]).trans hs.le
   obtain ⟨hdet, hrand⟩ := gapLin_widthThree_power_lower_bounds hs hsL.le hp hp'
-  exact ⟨fun hSH h => hdet hSH (h.solves_gap hD (by norm_num) hs' hgap'),
-    fun hSH h => hrand hSH (h.solves_gap hD (by norm_num) hs' hgap')⟩
+  exact ⟨fun hSH h => hdet hSH
+      (ApproximatesMaxLinInPowerExpTimeWithMeasure.solves_gap hD (by norm_num) hs' hgap' h),
+    fun hSH h => hrand hSH
+      (ApproximatesMaxLinInPowerExpTimeWithMeasure.solves_gap hD (by norm_num) hs' hgap' h)⟩
 
 /-- For a retained fraction above `1 - 1 / (3 * 2 ^ 77)`, SH excludes zero-error assignment
 search and randomized SH excludes search with error at most one third, at each fixed positive
@@ -217,6 +282,27 @@ theorem maxLin_widthThree_approximation_power_lower_bounds {ρ p : ℝ}
     (rSH → ¬ApproximatesMaxLinInPowerExpTime ρ (1 / 3) p D) :=
   maxLin_approximation_power_lower_bounds_on (fun _ h => h) hρ hp hp'
 
+private theorem exists_maxLin_widthThree_approximation_bounds_of_gap {ρ : ℝ}
+    {μ : XORSAT.System → ℕ} (hρ : 1 / 2 < ρ)
+    (hDecision : ∀ {δ ε : ℝ}, 0 < δ → 0 < ε → 1 / 2 + ε < 1 - δ →
+      ∃ k : ℕ, 0 < k ∧ ∀ p : ℝ, 0 < p → (k : ℝ) * p < 1 →
+        let Q := (GapLin (1 - δ) (1 / 2 + ε)).restrict {F | ∀ e ∈ F, e.vars.length ≤ 3}
+        (SH → ¬SolvesWithErrorInPowerExpTime Q XORSAT.encoding ErrorModel.deterministic μ p) ∧
+        (rSH → ¬SolvesWithErrorInPowerExpTime Q XORSAT.encoding ErrorModel.bounded μ p)) :
+    ∃ k : ℕ, 0 < k ∧ ∀ p : ℝ, 0 < p → (k : ℝ) * p < 1 →
+      let D : Set XORSAT.System := {F | ∀ e ∈ F, e.vars.length ≤ 3}
+      (SH → ¬ApproximatesMaxLinInPowerExpTimeWithMeasure D μ ρ 0 p) ∧
+      (rSH → ¬ApproximatesMaxLinInPowerExpTimeWithMeasure D μ ρ (1 / 3) p) := by
+  obtain ⟨δ, ε, hδ, hε, hgap, hratio⟩ :=
+    exists_approximation_gap_parameters (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num) hρ
+  obtain ⟨k, hk, hlower⟩ := hDecision hδ hε hgap
+  refine ⟨k, hk, fun p hp hkp => ?_⟩
+  obtain ⟨hdet, hrand⟩ := hlower p hp hkp
+  have hL : 0 < 1 - δ := by linarith
+  have hs : 0 ≤ 1 / 2 + ε := by linarith
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (Set.Subset.rfl) hL hs hratio),
+    fun hrSH h => hrand hrSH (h.solves_gap (Set.Subset.rfl) hL hs hratio)⟩
+
 /-- For any fixed retained fraction `ρ > 1/2`, there is a positive integer `k` such that
 width-three MaxLin assignment search at every equation-count power `0 < p < 1/k` is ruled out
 under SH at zero error and under randomized SH at error at most one third. The time bound
@@ -225,15 +311,20 @@ theorem exists_maxLin_widthThree_approximation_power_lower_bounds {ρ : ℝ} (h�
     ∃ k : ℕ, 0 < k ∧ ∀ p : ℝ, 0 < p → (k : ℝ) * p < 1 →
       let D : Set XORSAT.System := {F | ∀ e ∈ F, e.vars.length ≤ 3}
       (SH → ¬ApproximatesMaxLinInPowerExpTime ρ 0 p D) ∧
-      (rSH → ¬ApproximatesMaxLinInPowerExpTime ρ (1 / 3) p D) := by
-  obtain ⟨δ, ε, hδ, hε, hgap, hratio⟩ :=
-    exists_approximation_gap_parameters (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num) hρ
-  obtain ⟨k, hk, hlower⟩ := exists_gapLin_widthThree_power_lower_bounds hδ hε hgap
-  refine ⟨k, hk, fun p hp hkp => ?_⟩
-  obtain ⟨hdet, hrand⟩ := hlower p hp hkp
-  have hL : 0 < 1 - δ := by linarith
-  have hs : 0 ≤ 1 / 2 + ε := by linarith
-  exact ⟨fun hSH h => hdet hSH (h.solves_gap (Set.Subset.rfl) hL hs hratio),
-    fun hrSH h => hrand hrSH (h.solves_gap (Set.Subset.rfl) hL hs hratio)⟩
+      (rSH → ¬ApproximatesMaxLinInPowerExpTime ρ (1 / 3) p D) :=
+  exists_maxLin_widthThree_approximation_bounds_of_gap hρ
+    exists_gapLin_widthThree_power_lower_bounds
+
+/-- For any fixed retained fraction `ρ > 1/2`, the width-three MaxLin search bounds hold
+with the number of distinct occurring variables as the clock parameter. Some positive `k`
+works for every variable-count power `0 < p < 1/k`. -/
+theorem exists_maxLin_widthThree_approximation_numVars_power_lower_bounds {ρ : ℝ} (hρ : 1 / 2 < ρ) :
+    ∃ k : ℕ, 0 < k ∧ ∀ p : ℝ, 0 < p → (k : ℝ) * p < 1 →
+      let D : Set XORSAT.System := {F | ∀ e ∈ F, e.vars.length ≤ 3}
+      let μ := fun F => (XORSAT.labels F).length
+      (SH → ¬ApproximatesMaxLinInPowerExpTimeWithMeasure D μ ρ 0 p) ∧
+      (rSH → ¬ApproximatesMaxLinInPowerExpTimeWithMeasure D μ ρ (1 / 3) p) :=
+  exists_maxLin_widthThree_approximation_bounds_of_gap hρ
+    exists_gapLin_widthThree_numVars_power_lower_bounds
 
 end Cslib.Complexity
