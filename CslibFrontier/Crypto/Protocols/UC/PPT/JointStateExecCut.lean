@@ -8,9 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.JointState
-public import CslibFrontier.Crypto.Protocols.UC.MultiSessionPorts
+public import CslibFrontier.Crypto.Protocols.UC.JointStatePorts
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiSession
+public import CslibFrontier.Crypto.Protocols.UC.PPT.JointStatePortMap
 public import CslibFrontier.Crypto.Protocols.UC.RuntimeCompositionConcrete
 public import CslibFrontier.Crypto.Protocols.UC.SubSessionPorts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
@@ -34,13 +35,13 @@ and any `SSID` with `DecidableEq` for `Machine.IsReplyBounded.multiSessionProtoc
 `protocolCap_multiSessionProtocol_iff`), fixed-party (`n ≥ 1`), static-corruption, pull-only,
 uniform strict-PPT word-port UC model (no ITM UC equivalence with [Canetti2020] or
 [CanettiRabin2003] is claimed); `jointDemuxRelay` is an `@[expose]` `PUnit` relay with matching
-reply encodings since `jointDemux` is non-exposed.
+reply encodings since `jointDemux` is non-exposed. Canonical joint-state word ports and
+`toJointPortMap` are re-exported from `JointStatePorts` and `PPT.JointStatePortMap`.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.UC.jointSubPartyPort`, `Cslib.Crypto.Protocols.UC.jointSubBackPort`,
-  `Cslib.Crypto.Protocols.UC.jointHybridNetPort`, `Cslib.Crypto.Protocols.UC.jointMultiNetPort`,
-  `Cslib.Crypto.Protocols.UC.jointRealNetPort`, `Cslib.Crypto.Protocols.UC.jointDemuxRelay`.
+* `Cslib.Crypto.Protocols.UC.jointDemuxRelay`,
+  `Cslib.Crypto.Protocols.UC.PPTCertificate.toJoint`.
 
 ## Main results
 
@@ -75,35 +76,11 @@ namespace Cslib.Crypto.Protocols.UC
 open Cslib Cslib.Crypto Cslib.Probability Cslib.Probability.ControlTime Turing.MultiTapeTM
 open scoped NNReal
 
-/-! ### 1. Canonical JUC word ports and exposed stateless relay -/
+/-! ### 1. Exposed stateless relay -/
 
 section Ports
-variable {In Out NetQ NetR SubIn SubOut BackQ BackR NQ NR : Type}
+variable {In Out NetQ NetR SubIn SubOut BackQ BackR : Type}
 
-/-- Canonical party port for `F.multiSession (Fin m)` and `F.multiSessionProtocol (Fin m)`. -/
-abbrev jointSubPartyPort (m n : ℕ) [NeZero m] [NeZero n] (subIn : WordPort SubIn SubOut) :
-    WordPort (Fin n × SubSessionInput (Fin m) SubIn) (Option SubOut) :=
-  WordPort.party (n := n) (subSessionInputPort (WordPort.finDecoder m) subIn)
-/-- Canonical backdoor port for `F.multiSession (Fin m)` and `F.multiSessionProtocol (Fin m)`. -/
-abbrev jointSubBackPort (m : ℕ) [NeZero m] (back : WordPort BackQ BackR) :
-    WordPort (SubSessionBackdoor (Fin m) BackQ) BackR :=
-  subSessionBackdoorPort (WordPort.finDecoder m) back
-/-- Canonical unrouted network port for `compose ρ.toJoint (F.multiSession (Fin m)).toProtocol`. -/
-abbrev jointHybridNetPort (m n : ℕ) [NeZero m] [NeZero n] (raw : WordPort NetQ NetR)
-    (subIn : WordPort SubIn SubOut) (back : WordPort BackQ BackR) : WordPort (NetQ ⊕ RoutedNetQ n
-      (SubSessionInput (Fin m) SubIn) (SubSessionBackdoor (Fin m) BackQ))
-      (NetR ⊕ RoutedNetR SubOut BackR) :=
-  WordPort.sum raw (WordPort.sum (jointSubPartyPort m n subIn) (jointSubBackPort m back))
-/-- Canonical unrouted network port for `composeMulti ρ F.toProtocol` (matching reply encoding). -/
-abbrev jointMultiNetPort (m n : ℕ) [NeZero n] (raw : WordPort NetQ NetR)
-    (subIn : WordPort SubIn SubOut) (back : WordPort BackQ BackR) : WordPort
-      (MultiNetQ m NetQ (RoutedNetQ n SubIn BackQ)) (NetR ⊕ RoutedNetR SubOut BackR) :=
-  WordPort.multiNet m raw (WordPort.sum (WordPort.party (n := n) subIn) back)
-/-- Canonical unrouted network port for `compose ρ.toJoint ρHat`. -/
-abbrev jointRealNetPort (m n : ℕ) [NeZero m] [NeZero n] (raw : WordPort NetQ NetR)
-    (subIn : WordPort SubIn SubOut) (subNet : WordPort NQ NR) : WordPort
-      (NetQ ⊕ RoutedNetQ n (SubSessionInput (Fin m) SubIn) NQ) (NetR ⊕ RoutedNetR SubOut NR) :=
-  WordPort.sum raw (WordPort.sum (jointSubPartyPort m n subIn) subNet)
 /-- Exposed stateless demux relay mapping `compose ρ.toJoint F̂` queries to `composeMulti ρ F`. -/
 @[expose] def jointDemuxRelay {m n : ℕ} : Adversary n (RoutedNetQ n In (NetQ ⊕ RoutedNetQ n
     (SubSessionInput (Fin m) SubIn) (SubSessionBackdoor (Fin m) BackQ)))
@@ -191,37 +168,6 @@ theorem isReplyBounded_jointDemuxRelay (party : WordPort (Fin n × In) (Option O
     (by simpa only [jointDemuxRelay, StateT.run, StateT.lift, queryNet, bind_pure_comp] using hx)
   exact hw ▸ hle p (demuxNetQuery q) w
 
-/-- Port map transporting a fixed-`m` multi-session party interface to `jointSubPartyPort`. -/
-@[expose] noncomputable def toJointPortMap (subIn : WordPort SubIn SubOut) : WordInterface.PortMap
-    (hetMultiPartyInterface (m := m) fun _ : Fin m => WordPort.party (n := n) subIn)
-    (WordInterface.net (jointSubPartyPort m n subIn)) where
-  queryMap c := (c.party, ⟨c.session, c.input⟩)
-  replyBack _ r := r
-  channelMap _ := ()
-  wordMap j w := delimit (undelimit w) ++ (delimit (encFinEnum (Fin m) j) ++ dropDelimited w)
-  replyMap _ w := w
-  channelMap_channel _ := rfl
-  wordMap_request c := by
-    simp only [hetMultiPartyInterface, jointSubPartyPort, WordPort.party, subSessionInputPort,
-      encSubSessionInput, WordInterface.net, encProd_apply, undelimit_delimit_append,
-      dropDelimited_delimit_append]
-    rfl
-  decodeReply_replyMap _ _ := rfl
-  wordMap_poly := by
-    have _ : ComputableInPolyTime (encFinEnum (Fin m)) (encFinite (Fin m)) encBits := .of_finite _
-    realize_ppt
-  replyMap_poly := by realize_ppt
-
-private theorem adapt_toJointPortMap {α : Type} (subIn : WordPort SubIn SubOut)
-    (prog : ProbOracleComp (multiPartySpec m n SubIn SubOut) α) :
-    (toJointPortMap (m := m) (n := n) subIn).adapt prog = OracleComp.interpret
-      (OracleComp.sumHandler (fun k => OracleComp.query (spec := probOracleSpec (partySpec n
-        (SubSessionInput (Fin m) SubIn) SubOut)) (.inl k)) fun c => ProbOracleComp.query (spec :=
-        partySpec n (SubSessionInput (Fin m) SubIn) SubOut) (c.party, ⟨c.session, c.input⟩))
-      prog := by
-  rw [WordInterface.PortMap.adapt, ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
-  exact congrArg (OracleComp.interpret · prog) (funext fun | .inl _ => rfl | .inr _ => id_map _)
-
 /-- Transport a `PPTCertificate` on a fixed-`m` `MultiHybridProtocol` along `toJoint`. -/
 @[expose] noncomputable def PPTCertificate.toJoint
     {ρ : MultiHybridProtocol m n In Out NetQ NetR SubIn SubOut}
@@ -241,12 +187,8 @@ private theorem adapt_toJointPortMap {α : Type} (subIn : WordPort SubIn SubOut)
       p.replyBound w) ch _root_.id ComputableInPolyTime.id' (fun _ _ => le_rfl)).congr
       fun p _ w st => by
         dsimp only [wordHandle, MultiHybridProtocol.toJoint, StateT.run, id_eq]
-        rw [WordInterface.PortMap.adapt, ProbOracleComp.simulate,
-          OracleComp.substitute_eq_interpret]
-        exact congrArg (fun f => _ <$> ProbOracleComp.lowerWith _ p.replyBound f)
-          (congrArg (OracleComp.interpret · _) (funext fun
-            | .inl _ => rfl
-            | .inr _ => (id_map _).symm))
+        rw [adapt_toJointPortMap]
+        rfl
   ⟨cert.codec, cert.init, hstep.ppt, cert.normalize, cert.growth, cert.growth_poly,
     fun p req s res hr => hstep.preserve p req.1 req.2 s res hr⟩
 
