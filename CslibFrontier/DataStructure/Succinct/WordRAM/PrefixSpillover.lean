@@ -12,6 +12,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.PackedSlice
 public import CslibFrontier.DataStructure.Succinct.PrefixSpillover
 public import CslibFrontier.DataStructure.Succinct.WordRAM.BitTable
 public import Mathlib.Data.Nat.Log
+import CslibFrontier.Foundations.Data.Nat.Clog
 import CslibFrontier.Tactic.RealizeStore
 
 /-!
@@ -189,28 +190,21 @@ universe u
 @[expose] def kPrefBitsOf (B maxProd : ℕ) : ℕ :=
   B * codeBitsOf (maxProd + 1)
 
-private theorem clog_max_two_le (n : ℕ) : Nat.clog 2 (max n 2) ≤ Nat.log 2 n + 1 := by
-  apply Nat.clog_le_of_le_pow
-  apply max_le
-  · exact (Nat.lt_pow_succ_log_self (by decide) n).le
-  · exact Nat.le_trans (by decide : 2 ≤ 2 ^ 1)
-      (Nat.pow_le_pow_right (by decide) (by omega))
-
 /-- Explicit upper bound on `prefixBitsOf m zCap s`. -/
 theorem prefixBitsOf_le (m zCap s : ℕ) :
     prefixBitsOf m zCap s ≤
       m * (Nat.log 2 (zCap + 1) + 1) + m * (Nat.log 2 (s + 1) + 1) +
         zCap * (Nat.log 2 m + 1) := by
-  have h1 := Nat.mul_le_mul_left m (clog_max_two_le (zCap + 1))
-  have h2 := Nat.mul_le_mul_left m (clog_max_two_le (s + 1))
-  have h3 := Nat.mul_le_mul_left zCap (clog_max_two_le m)
+  have h1 := Nat.mul_le_mul_left m (Cslib.ForMathlib.Nat.clog_two_max_two_le (zCap + 1))
+  have h2 := Nat.mul_le_mul_left m (Cslib.ForMathlib.Nat.clog_two_max_two_le (s + 1))
+  have h3 := Nat.mul_le_mul_left zCap (Cslib.ForMathlib.Nat.clog_two_max_two_le m)
   dsimp only [prefixBitsOf, codeBitsOf]
   omega
 
 /-- Explicit upper bound on `kPrefBitsOf B maxProd`. -/
 theorem kPrefBitsOf_le (B maxProd : ℕ) :
     kPrefBitsOf B maxProd ≤ B * (Nat.log 2 (maxProd + 1) + 1) :=
-  Nat.mul_le_mul_left B (clog_max_two_le (maxProd + 1))
+  Nat.mul_le_mul_left B (Cslib.ForMathlib.Nat.clog_two_max_two_le (maxProd + 1))
 
 /-! ## Prefix-spillover table layout and summary record -/
 
