@@ -11,6 +11,8 @@ public import CslibFrontier.Computability.Circuit.Quantum.HybridQPT
 public import CslibFrontier.Crypto.Computational.Lattice.GapSVPHard
 public import CslibFrontier.Crypto.Computational.SIS.MR07Asymptotic
 
+import CslibFrontier.Tactic.PolyTime
+
 /-!
 # Worst-case quantum hardness of `SIVP` and `GapSVP`
 
@@ -59,6 +61,8 @@ asymptotic quantum worst-case to average-case LWE reductions (background: [Regev
   factors.
 * `Cslib.Crypto.GapSVP.WorstCaseQuantumHard.worstCaseHard`: quantum worst-case `GapSVP_γ`
   hardness implies classical `Cslib.Crypto.GapSVP.WorstCaseHard`.
+* `Cslib.Crypto.eventually_sivp_factor_of_omega`: absorbs adversary-dependent unary polynomial-time
+  schedules into a super-logarithmic `SIVP_{ω((n / α) √(log κ))}` approximation factor.
 
 ## References
 
@@ -78,7 +82,8 @@ public section
 namespace Cslib.Crypto
 
 open Cslib Cslib.Crypto.SIS.MR07 Cslib.LinearAlgebra Cslib.Probability Cslib.Quantum Filter
-open Turing.MultiTapeTM
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
+open scoped Real
 
 /-- **Worst-case hybrid-QPT hardness of `SIVP_γ`** (background: [Regev2009],
 [MicciancioRegev2007]; quantum counterpart of `Cslib.Crypto.SIS.MR07.WorstCaseSIVPHard`): no
@@ -155,5 +160,40 @@ uniform strict-PPT algorithm embeds into `IsHybridQPTOn` via `IsPPTOn.isHybridQP
 theorem GapSVP.WorstCaseQuantumHard.worstCaseHard {n : ℕ → ℕ} {γ : ℕ → ℝ}
     (h : GapSVP.WorstCaseQuantumHard n γ) : GapSVP.WorstCaseHard n γ :=
   ⟨h.1, fun A hA => h.2 (fun inp => ProbComp.eval (A inp)) hA.isHybridQPTOn⟩
+
+/-- Absorbs adversary-dependent unary polynomial-time schedules `m` and `p` into a
+super-logarithmic `SIVP_{ω((n / α) √(log κ))}` approximation factor, yielding the eventual
+`16 * n * √(log (n * (m + 1) * (p + 1) + 2))` bound needed by the Regev `SIVP` reductions. -/
+theorem eventually_sivp_factor_of_omega {n m p : ℕ → ℕ} {alphaSq : ℕ → ℚ} {γ : ℕ → ℝ}
+    (hn_pt : ComputableInPolyTime n encUnary encUnary)
+    (hm_pt : ComputableInPolyTime m encUnary encUnary)
+    (hp_pt : ComputableInPolyTime p encUnary encUnary)
+    (hγ : ∀ C : ℝ, ∀ᶠ κ in atTop,
+      C * (n κ : ℝ) * √(Real.log ((κ : ℝ) + 2)) ≤ √(alphaSq κ : ℝ) * γ κ) :
+    ∀ᶠ κ in atTop,
+      16 * (n κ : ℝ) * √(Real.log ((n κ * (m κ + 1) * (p κ + 1) + 2 : ℕ) : ℝ)) ≤
+        √(alphaSq κ : ℝ) * γ κ := by
+  let V : ℕ → ℕ := fun κ => n κ * (m κ + 1) * (p κ + 1) + 2
+  have hV_pt : ComputableInPolyTime V encUnary encUnary := by polytime [V]
+  obtain ⟨c, d, hcd⟩ := hV_pt.polyBounded_length.exists_le
+  filter_upwards [hγ (16 * √((d + 1 : ℕ) : ℝ)), eventually_ge_atTop c] with κ hγκ hκc
+  have hV_nat : V κ ≤ (κ + 2) ^ (d + 1) := calc
+    V κ ≤ c * (κ + 1) ^ d := by simpa only [encUnary_apply, List.length_replicate] using hcd κ
+    _ ≤ (κ + 2) * (κ + 2) ^ d :=
+        Nat.mul_le_mul (by omega) (Nat.pow_le_pow_left (by omega) d)
+    _ = (κ + 2) ^ (d + 1) := by rw [pow_succ']
+  have hV_le : (V κ : ℝ) ≤ ((κ : ℝ) + 2) ^ (d + 1) := by exact_mod_cast hV_nat
+  have hlog : Real.log (V κ : ℝ) ≤ ((d + 1 : ℕ) : ℝ) * Real.log ((κ : ℝ) + 2) := by
+    have h := Real.log_le_log (by dsimp [V]; positivity) hV_le
+    rwa [Real.log_pow] at h
+  have hsqrt : √(Real.log (V κ : ℝ)) ≤ √((d + 1 : ℕ) : ℝ) * √(Real.log ((κ : ℝ) + 2)) := by
+    calc √(Real.log (V κ : ℝ))
+        ≤ √(((d + 1 : ℕ) : ℝ) * Real.log ((κ : ℝ) + 2)) := Real.sqrt_le_sqrt hlog
+      _ = √((d + 1 : ℕ) : ℝ) * √(Real.log ((κ : ℝ) + 2)) :=
+          Real.sqrt_mul (Nat.cast_nonneg _) _
+  calc 16 * (n κ : ℝ) * √(Real.log (V κ : ℝ))
+      ≤ 16 * (n κ : ℝ) * (√((d + 1 : ℕ) : ℝ) * √(Real.log ((κ : ℝ) + 2))) := by gcongr
+    _ = 16 * √((d + 1 : ℕ) : ℝ) * (n κ : ℝ) * √(Real.log ((κ : ℝ) + 2)) := by ring
+    _ ≤ √(alphaSq κ : ℝ) * γ κ := hγκ
 
 end Cslib.Crypto
