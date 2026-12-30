@@ -61,13 +61,13 @@ Combines the single-key word-level Ring-LWE public-key encryption scheme in
    to `PublicKey.indCPAOn_withAuxKey_of_keyIndistinguishable` and
    `PublicKey.Family.pk_indistinguishable`, introducing no new hardness assumption.
 3. **End-to-end native multi-key BGV evaluation** (`mkBGVEvalPipelineResidues`,
-   `mkBGVEvalPipelineResidues_mkFreshEncrypt_eq`,
-   `computableInPolyTime_mkBGVEvalPipelineResidues`): consumes
-   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Native.lean` by multiplying two
-   `mkFreshEncrypt` ciphertexts via `mkBGVMulResidues` (`mkTensorMulResidues` followed by
-   `mkRelinResidues`), scaling by a plaintext polynomial via `mkMulConstResidues`, lifting a
-   single-key ciphertext via `mkOfSingleResidues`, and adding via `mkAddResidues`, with exact
-   agreement for `d ≠ 0 → 0 < q` and a uniform `@[fun_prop]` polynomial-time witness.
+   `mkBGVEvalPipelineResidues_eq`, `computableInPolyTime_mkBGVEvalPipelineResidues`): consumes
+   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Native.lean` by multiplying two multi-key
+   ciphertexts via `mkBGVMulResidues` (`mkTensorMulResidues` followed by `mkRelinResidues`),
+   scaling by a plaintext polynomial via `mkMulConstResidues`, lifting a single-key ciphertext via
+   `mkOfSingleResidues`, and adding via `mkAddResidues`, with exact agreement on arbitrary
+   `MKCiphertext n d q` inputs (including `mkFreshEncrypt` ciphertexts) for `d ≠ 0 → 0 < q` and a
+   uniform `@[fun_prop]` polynomial-time witness.
 
 ## Scope
 
@@ -120,10 +120,10 @@ Headline results are registered in `CslibFrontierResults.Entries.MultiKeyRLWE`.
   `Cslib.Crypto.RLWE.PublicKey.mkEncrypt_eq`,
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_mkEncrypt`: semantic, arity-rejection, and uniform strict
   PPT interfaces for `mkKeyGen` and `mkEncrypt`.
-* `Cslib.Crypto.RLWE.PublicKey.mkBGVEvalPipelineResidues_mkFreshEncrypt_eq`,
+* `Cslib.Crypto.RLWE.PublicKey.mkBGVEvalPipelineResidues_eq`,
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_mkBGVEvalPipelineResidues`: exact agreement on
-  `mkFreshEncrypt` ciphertexts and uniform `@[fun_prop]` polynomial-time witness for
-  `mkBGVEvalPipelineResidues`.
+  arbitrary `MKCiphertext` inputs (including `mkFreshEncrypt` ciphertexts) and uniform
+  `@[fun_prop]` polynomial-time witness for `mkBGVEvalPipelineResidues`.
 * `Cslib.Crypto.RLWE.PublicKey.passiveMK_indCPA_of_decisionModuleLWEWith`,
   `Cslib.Crypto.RLWE.PublicKey.mk_indCPAOn_of_decisionModuleLWEWith`: static-passive
   `(n - 1)`-corruption `IND-CPA` and all-honest `Encryption.INDCPAOn F.validMessages` of
@@ -816,27 +816,21 @@ into party slot `i` via `mkOfSingleResidues`, and adds the two via `mkAddResidue
   mkAddResidues q scaled lifted
 
 /-- Exact agreement of `mkBGVEvalPipelineResidues` with the algebraic multi-key BGV pipeline on
-two `mkFreshEncrypt` ciphertexts and a single-key ciphertext `ctS` (whenever `d ≠ 0 → 0 < q`). -/
-theorem mkBGVEvalPipelineResidues_mkFreshEncrypt_eq {n d q ℓ : ℕ}
+arbitrary `MKCiphertext n d q` inputs (including `mkFreshEncrypt` ciphertexts) and a single-key
+ciphertext `ctS` (whenever `d ≠ 0 → 0 < q`). -/
+theorem mkBGVEvalPipelineResidues_eq {n d q ℓ : ℕ}
     (hq : d ≠ 0 → 0 < q) (b : ℕ) (i : Fin n)
     (a' : Fin ℓ → Negacyclic (ZMod q) d) (rks : Fin n → MKRelinKey d q ℓ)
-    (c : Negacyclic (ZMod q) d) (η : ℕ) (pk : Fin n → Ciphertext d q)
-    (m₁ m₂ : Negacyclic (ZMod q) d) (u₁ e0₁ e1₁ u₂ e0₂ e1₂ : Fin n → Negacyclic (ZMod q) d)
-    (ctS : Ciphertext d q) :
-    let ct₁ := mkFreshEncrypt η pk m₁ u₁ e0₁ e1₁
-    let ct₂ := mkFreshEncrypt η pk m₂ u₂ e0₂ e1₂
+    (c : Negacyclic (ZMod q) d) (ct₁ ct₂ : MKCiphertext n d q) (ctS : Ciphertext d q) :
     mkBGVEvalPipelineResidues n d q b ℓ i.val
         (polyVecResidues fun m => (a' m).coeffs)
         (List.ofFn fun j => mkRelinKeyResidues (rks j))
         (polyResidues c.coeffs) (mkCtResidues ct₁) (mkCtResidues ct₂) (ctResidues ctS) =
       mkCtResidues
         (((bgvMul b a' rks ct₁ ct₂).mulConst c).add (MKCiphertext.ofSingle i ctS)) := by
-  intro ct₁ ct₂
   dsimp only [mkBGVEvalPipelineResidues]
-  rw [mkBGVMulResidues, mkTensorMulResidues_eq (fun hd _ => hq hd),
-    mkRelinResidues_eq (fun hd _ => hq hd), mkMulConstResidues_eq (fun h1 => hq (by omega)),
+  rw [mkBGVMulResidues_eq (fun hd _ => hq hd), mkMulConstResidues_eq (fun h1 => hq (by omega)),
     mkOfSingleResidues_eq, mkAddResidues_eq hq]
-  rfl
 
 /-- `mkBGVEvalPipelineResidues` is computable in uniform polynomial time with unary `n`, `d` and
 binary `q`, `b`, `ℓ`, `i`, `a'`, `rks`, `c`, `ct₁`, `ct₂`, and `ctS`. -/
@@ -857,8 +851,7 @@ theorem computableInPolyTime_mkBGVEvalPipelineResidues {α : Type} {enc : α ↪
       (i x) (a' x) (rks x) (c x) (ct₁ x) (ct₂ x) (ctS x)) enc encMKCtResidues :=
   computableInPolyTime_mkAddResidues hq
     (computableInPolyTime_mkMulConstResidues hd hq hc
-      (computableInPolyTime_mkRelinResidues hd hq hb hℓ ha' hrks
-        (computableInPolyTime_mkTensorMulResidues hd hq h₁ h₂)))
+      (computableInPolyTime_mkBGVMulResidues hd hq hb hℓ ha' hrks h₁ h₂))
     (computableInPolyTime_mkOfSingleResidues hn hd hi hctS)
 
 /-! ### 4. Concrete Closed Witnesses -/
@@ -1193,33 +1186,48 @@ private example :
     convert witW3_check hx bit
   rw [hrun false, hrun true, Game.advantage_pure_of_ne Bool.false_ne_true]
 
--- W4: End-to-end `mkBGVEvalPipelineResidues` agreement on active `n = 2, d = 4, q = 17, b = 2,
--- ℓ = 2` `mkFreshEncrypt` ciphertexts (plus `mkBGVMulResidues_eq` and `d = 0, q = 0` boundary).
-private example (rks : Fin 2 → MKRelinKey 4 17 2) (a' : Fin 2 → Negacyclic (ZMod 17) 4)
-    (pk : Fin 2 → Ciphertext 4 17) (c m₁ m₂ : Negacyclic (ZMod 17) 4)
-    (u₁ e0₁ e1₁ u₂ e0₂ e1₂ : Fin 2 → Negacyclic (ZMod 17) 4) (ctS : Ciphertext 4 17)
-    (rks0 : Fin 1 → MKRelinKey 0 0 0) (a'0 : Fin 0 → Negacyclic (ZMod 0) 0)
+-- W4: Concrete pinned active `n = 2, d = 4, q = 17, b = 2, ℓ = 2` witness on `mkFreshEncrypt`
+-- inputs (plus algebraic agreement via `mkBGVEvalPipelineResidues_eq` and `d = 0, q = 0` corner).
+private example (rks0 : Fin 1 → MKRelinKey 0 0 0) (a'0 : Fin 0 → Negacyclic (ZMod 0) 0)
     (pk0 : Fin 1 → Ciphertext 0 0) (c0 m0 : Negacyclic (ZMod 0) 0) (ctS0 : Ciphertext 0 0) :
-    let ct₁ := mkFreshEncrypt 3 pk m₁ u₁ e0₁ e1₁
-    let ct₂ := mkFreshEncrypt 3 pk m₂ u₂ e0₂ e1₂
+    let a' : Fin 2 → Negacyclic (ZMod 17) 4 := ![ofCoeffs ![2, 3, 5, 7], ofCoeffs ![1, 4, 9, 2]]
+    let rks : Fin 2 → MKRelinKey 4 17 2 :=
+      ![⟨![ofCoeffs ![1, 2, 0, 3], ofCoeffs ![0, 1, 2, 1]],
+         ![ofCoeffs ![2, 0, 1, 4], ofCoeffs ![1, 3, 0, 2]],
+         ![ofCoeffs ![0, 2, 3, 1], ofCoeffs ![3, 1, 1, 0]]⟩,
+        ⟨![ofCoeffs ![3, 1, 2, 0], ofCoeffs ![2, 2, 0, 1]],
+         ![ofCoeffs ![1, 0, 3, 2], ofCoeffs ![0, 2, 1, 3]],
+         ![ofCoeffs ![2, 1, 0, 4], ofCoeffs ![1, 0, 2, 2]]⟩]
+    let c : Negacyclic (ZMod 17) 4 := ofCoeffs ![3, 1, 4, 2]
+    let pk : Fin 2 → Ciphertext 4 17 :=
+      ![⟨ofCoeffs ![1, 2, 3, 4], ofCoeffs ![5, 6, 7, 8]⟩,
+        ⟨ofCoeffs ![2, 0, 1, 3], ofCoeffs ![4, 1, 0, 2]⟩]
+    let ct₁ := mkFreshEncrypt 3 pk (ofCoeffs ![1, 3, 0, 2])
+      ![ofCoeffs ![1, 0, 1, 0], ofCoeffs ![0, 1, 0, 1]]
+      ![ofCoeffs ![0, 1, 0, 0], ofCoeffs ![1, 0, 0, 0]]
+      ![ofCoeffs ![1, 0, 0, 1], ofCoeffs ![0, 1, 1, 0]]
+    let ct₂ := mkFreshEncrypt 3 pk (ofCoeffs ![2, 0, 1, 4])
+      ![ofCoeffs ![0, 1, 1, 0], ofCoeffs ![1, 0, 0, 1]]
+      ![ofCoeffs ![1, 0, 0, 0], ofCoeffs ![0, 0, 1, 0]]
+      ![ofCoeffs ![0, 1, 0, 1], ofCoeffs ![1, 1, 0, 0]]
+    let ctS : Ciphertext 4 17 := ⟨ofCoeffs ![3, 5, 7, 9], ofCoeffs ![11, 13, 15, 1]⟩
     let ct0 := mkFreshEncrypt 1 pk0 m0 0 0 0
+    mkBGVEvalPipelineResidues 2 4 17 2 2 1 (polyVecResidues fun m => (a' m).coeffs)
+        (List.ofFn fun j => mkRelinKeyResidues (rks j)) (polyResidues c.coeffs)
+        (mkCtResidues ct₁) (mkCtResidues ct₂) (ctResidues ctS) =
+      ⟨[[13, 3, 10, 13], [11, 3, 16, 7]], [10, 6, 2, 10]⟩ ∧
     mkBGVEvalPipelineResidues 2 4 17 2 2 1 (polyVecResidues fun m => (a' m).coeffs)
         (List.ofFn fun j => mkRelinKeyResidues (rks j)) (polyResidues c.coeffs)
         (mkCtResidues ct₁) (mkCtResidues ct₂) (ctResidues ctS) =
       mkCtResidues (((bgvMul 2 a' rks ct₁ ct₂).mulConst c).add
         (MKCiphertext.ofSingle ⟨1, by decide⟩ ctS)) ∧
-    mkBGVMulResidues 4 17 2 2 (polyVecResidues fun m => (a' m).coeffs)
-        (List.ofFn fun j => mkRelinKeyResidues (rks j)) (mkCtResidues ct₁) (mkCtResidues ct₂) =
-      mkCtResidues (bgvMul 2 a' rks ct₁ ct₂) ∧
     mkBGVEvalPipelineResidues 1 0 0 0 0 0 (polyVecResidues fun m => (a'0 m).coeffs)
         (List.ofFn fun j => mkRelinKeyResidues (rks0 j)) (polyResidues c0.coeffs)
         (mkCtResidues ct0) (mkCtResidues ct0) (ctResidues ctS0) =
       mkCtResidues (((bgvMul 0 a'0 rks0 ct0 ct0).mulConst c0).add
         (MKCiphertext.ofSingle ⟨0, by decide⟩ ctS0)) :=
-  ⟨mkBGVEvalPipelineResidues_mkFreshEncrypt_eq (by decide) 2 ⟨1, by decide⟩ a' rks c 3 pk
-      m₁ m₂ u₁ e0₁ e1₁ u₂ e0₂ e1₂ ctS,
-    mkBGVMulResidues_eq (by decide) 2 a' rks _ _,
-    mkBGVEvalPipelineResidues_mkFreshEncrypt_eq (by decide) 0 ⟨0, by decide⟩ a'0 rks0 c0 1 pk0
-      m0 m0 0 0 0 0 0 0 ctS0⟩
+  ⟨MKCtResidues.ext (by decide) (by decide),
+    mkBGVEvalPipelineResidues_eq (by decide) 2 ⟨1, by decide⟩ _ _ _ _ _ _,
+    mkBGVEvalPipelineResidues_eq (by decide) 0 ⟨0, by decide⟩ _ _ _ _ _ _⟩
 
 end Cslib.Crypto.RLWE.PublicKey

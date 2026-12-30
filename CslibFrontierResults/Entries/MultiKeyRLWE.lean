@@ -31,15 +31,16 @@ register_result "multikey-rlwe-pke-and-native-bgv-eval" where
     Cslib.Crypto.RLWE.PublicKey.mkFresh_bgv_decrypt_eq,
     Cslib.Crypto.RLWE.PublicKey.mkFresh_bfv_decrypt_eq,
     Cslib.Crypto.RLWE.PublicKey.mkFresh_ckks_decrypt_error_le,
-    Cslib.Crypto.RLWE.PublicKey.mkBGVEvalPipelineResidues_mkFreshEncrypt_eq,
+    Cslib.Crypto.RLWE.PublicKey.mkBGVEvalPipelineResidues_eq,
     Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_mkBGVEvalPipelineResidues
   ]
   review := .recorded
   scope := "Combines non-interactive (m κ + 1)-party multi-key RLWE public-key encryption \
     (independent PublicKey.Family.keyGen pairs with no CRS or key-aggregation round, arity-\
     validated mkEncrypt returning encMKCtResidues words sharing MultiKey.Native's wire layout) \
-    with 1-round smudged multi-key BGV, BFV, and CKKS decryption and an end-to-end native \
-    multi-key BGV evaluation pipeline (mkBGVEvalPipelineResidues, composing mkBGVMulResidues, \
+    with fresh-ciphertext 1-round smudged multi-key BGV, BFV, and CKKS decryption and an \
+    end-to-end native multi-key BGV evaluation pipeline (mkBGVEvalPipelineResidues on arbitrary \
+    MKCiphertext inputs including mkFreshEncrypt ciphertexts, composing mkBGVMulResidues, \
     mkTensorMulResidues, mkRelinResidues, mkMulConstResidues, mkOfSingleResidues, and \
     mkAddResidues). Static-passive (n - 1)-corruption IND-CPA and all-honest INDCPAOn assume \
     rank-one one-sample and two-sample DecisionModuleLWEWith, Nat.Coprime (F.η κ) (F.q κ), and \
