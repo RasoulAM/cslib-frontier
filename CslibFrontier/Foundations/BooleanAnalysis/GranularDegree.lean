@@ -33,6 +33,8 @@ Combining this with granularity from Fourier sparsity
 
 ## Main results
 
+* `Cslib.BitString.card_subcube_true_eq_two_pow_mul_sum_fourierCoeff`: subcube accepting-input
+  count expressed via the Fourier coefficients of `bitVal ℝ ∘ f` on `Sᶜ`.
 * `Cslib.BitString.totalDegree_bitVal_le_of_granular`: Exercise 6.12(b), `2⁻ᵏ`-granularity of
   `(bitVal ℝ ∘ f)^` implies `deg_{𝔽₂}(f) ≤ k`.
 * `Cslib.BitString.totalDegree_bitVal_le_log_sparsity`,
@@ -61,6 +63,40 @@ open scoped BigOperators
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι]
 
+/-- The number of accepting inputs of `f` supported on `S` equals
+`2 ^ #S * ∑ T ∈ Sᶜ.powerset, fourierCoeff (bitVal ℝ ∘ f) T`. -/
+theorem card_subcube_true_eq_two_pow_mul_sum_fourierCoeff (f : (ι → Bool) → Bool)
+    (S : Finset ι) :
+    (#{x : ι → Bool | (∀ i ∈ Sᶜ, x i = false) ∧ f x = true} : ℝ) =
+      (2 : ℝ) ^ #S * ∑ T ∈ Sᶜ.powerset, fourierCoeff (fun x => bitVal ℝ (f x)) T := by
+  have hplanch := expect_mul_eq_sum_fourierCoeff_mul (fun x => bitVal ℝ (f x))
+    (fun x => if ∀ i ∈ Sᶜ, x i = false then (1 : ℝ) else 0)
+  have hlhs : 𝔼 x, bitVal ℝ (f x) * (if ∀ i ∈ Sᶜ, x i = false then (1 : ℝ) else 0) =
+      (#{x : ι → Bool | (∀ i ∈ Sᶜ, x i = false) ∧ f x = true} : ℝ) /
+        (2 : ℝ) ^ Fintype.card ι := by
+    rw [Fintype.expect_eq_sum_div_card, Fintype.card_fun, Fintype.card_bool, Nat.cast_pow,
+      Nat.cast_ofNat]
+    congr 1
+    have hterm (x : ι → Bool) :
+        bitVal ℝ (f x) * (if ∀ i ∈ Sᶜ, x i = false then (1 : ℝ) else 0) =
+          if (∀ i ∈ Sᶜ, x i = false) ∧ f x = true then 1 else 0 := by
+      cases f x <;> split_ifs <;> simp_all
+    simp_rw [hterm, sum_boole]
+  have hrhs : ∑ T : Finset ι, fourierCoeff (fun x => bitVal ℝ (f x)) T *
+        fourierCoeff (fun x => if ∀ i ∈ Sᶜ, x i = false then (1 : ℝ) else 0) T =
+      (∑ T ∈ Sᶜ.powerset, fourierCoeff (fun x => bitVal ℝ (f x)) T) / (2 : ℝ) ^ #Sᶜ := by
+    have hchi0 (T : Finset ι) : chi ℝ T (fun _ => false) = 1 := by simp [chi]
+    simp_rw [fourierCoeff_ite_forall_mem_eq, hchi0, mul_ite, mul_zero, ← sum_filter,
+      filter_subset_univ, mul_one_div, ← sum_div]
+  rw [hlhs, hrhs] at hplanch
+  have hcard : (2 : ℝ) ^ Fintype.card ι = (2 : ℝ) ^ #S * (2 : ℝ) ^ #Sᶜ := by
+    rw [← pow_add, card_add_card_compl]
+  rw [hcard] at hplanch
+  have h2s : (2 : ℝ) ^ #S ≠ 0 := by positivity
+  have h2sc : (2 : ℝ) ^ #Sᶜ ≠ 0 := by positivity
+  field_simp at hplanch
+  linarith
+
 /-- **Granularity bounds `𝔽₂`-degree** [O'Donnell, Exercise 6.12(b)][ODonnell2014]: if every
 Fourier coefficient of `bitVal ℝ ∘ f` is an integer multiple of `2⁻ᵏ`, then `f` has `𝔽₂`-degree
 at most `k` over every commutative ring `R` of characteristic two. -/
@@ -72,43 +108,20 @@ theorem totalDegree_bitVal_le_of_granular {R : Type*} [CommRing R] [CharP R 2]
   intro S hSk
   rw [subsetMobius_bitVal_eq_zero_iff]
   choose m hm using hgran
-  let c : ℕ := #{x : ι → Bool | (∀ i ∈ Sᶜ, x i = false) ∧ f x = true}
-  have hplanch := expect_mul_eq_sum_fourierCoeff_mul (fun x => bitVal ℝ (f x))
-    (fun x => if ∀ i ∈ Sᶜ, x i = false then (1 : ℝ) else 0)
-  have hlhs : 𝔼 x, bitVal ℝ (f x) * (if ∀ i ∈ Sᶜ, x i = false then (1 : ℝ) else 0) =
-      (c : ℝ) / (2 : ℝ) ^ Fintype.card ι := by
-    rw [Fintype.expect_eq_sum_div_card, Fintype.card_fun, Fintype.card_bool, Nat.cast_pow,
-      Nat.cast_ofNat]
-    congr 1
-    have hterm (x : ι → Bool) :
-        bitVal ℝ (f x) * (if ∀ i ∈ Sᶜ, x i = false then (1 : ℝ) else 0) =
-          if (∀ i ∈ Sᶜ, x i = false) ∧ f x = true then 1 else 0 := by
-      cases f x <;> split_ifs <;> simp_all
-    simp_rw [hterm, sum_boole]
-    rfl
-  have hrhs : ∑ T : Finset ι, fourierCoeff (fun x => bitVal ℝ (f x)) T *
-        fourierCoeff (fun x => if ∀ i ∈ Sᶜ, x i = false then (1 : ℝ) else 0) T =
-      (∑ T ∈ Sᶜ.powerset, (m T : ℝ)) / ((2 : ℝ) ^ k * (2 : ℝ) ^ #Sᶜ) := by
-    have hchi0 (T : Finset ι) : chi ℝ T (fun _ => false) = 1 := by
-      simp [chi]
-    simp_rw [fourierCoeff_ite_forall_mem_eq, hchi0, mul_ite, mul_zero, ← sum_filter,
-      filter_subset_univ, hm, div_mul_div_comm, mul_one, ← sum_div]
-  rw [hlhs, hrhs] at hplanch
-  have hcard : (2 : ℝ) ^ Fintype.card ι = (2 : ℝ) ^ #S * (2 : ℝ) ^ #Sᶜ := by
-    rw [← pow_add, card_add_card_compl]
+  have hc := card_subcube_true_eq_two_pow_mul_sum_fourierCoeff f S
+  simp_rw [hm, ← sum_div] at hc
   have hpow : (2 : ℝ) ^ #S = (2 : ℝ) ^ k * (2 : ℝ) ^ (#S - k) := by
     rw [← pow_add, show k + (#S - k) = #S by omega]
-  have hcast : (c : ℝ) = ((∑ T ∈ Sᶜ.powerset, m T) * (2 : ℤ) ^ (#S - k) : ℤ) := by
+  have hcast : (#{x : ι → Bool | (∀ i ∈ Sᶜ, x i = false) ∧ f x = true} : ℝ) =
+      ((∑ T ∈ Sᶜ.powerset, m T) * (2 : ℤ) ^ (#S - k) : ℤ) := by
     push_cast
-    rw [hcard, hpow] at hplanch
+    rw [hpow] at hc
     have h2k : (2 : ℝ) ^ k ≠ 0 := by positivity
-    have h2sk : (2 : ℝ) ^ (#S - k) ≠ 0 := by positivity
-    have h2sc : (2 : ℝ) ^ #Sᶜ ≠ 0 := by positivity
-    field_simp at hplanch
+    field_simp at hc
     linarith
-  have hint : (c : ℤ) = (∑ T ∈ Sᶜ.powerset, m T) * (2 : ℤ) ^ (#S - k) := by
-    exact_mod_cast hcast
-  have h2dvd : (2 : ℤ) ∣ (c : ℤ) := by
+  have hint : (#{x : ι → Bool | (∀ i ∈ Sᶜ, x i = false) ∧ f x = true} : ℤ) =
+      (∑ T ∈ Sᶜ.powerset, m T) * (2 : ℤ) ^ (#S - k) := by exact_mod_cast hcast
+  have h2dvd : (2 : ℤ) ∣ (#{x : ι → Bool | (∀ i ∈ Sᶜ, x i = false) ∧ f x = true} : ℤ) := by
     rw [hint, show (#S - k) = (#S - k - 1) + 1 by omega, pow_succ]
     exact ⟨(∑ T ∈ Sᶜ.powerset, m T) * (2 : ℤ) ^ (#S - k - 1), by ring⟩
   exact even_iff_two_dvd.2 (Int.ofNat_dvd.1 h2dvd)
