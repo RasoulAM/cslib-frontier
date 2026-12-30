@@ -8,10 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfDolevStrong
-public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Realize
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Compose
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.SimPPT
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Simulation
 import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
 import CslibFrontier.Crypto.Protocols.UC.PPT.DynamicMultiSessionExecCut.Separations
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
@@ -224,9 +223,7 @@ open scoped NNReal
 noncomputable abbrev reactiveSFEOfDolevStrongRealNetPort (n : ℕ) [NeZero n] :
     WordPort (RoutedNetQ n ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongRealQ n))
       (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongRealR n)) :=
-  WordPort.sum (reactiveSFEPartyPort n)
-    (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
-      (authGMWOfDolevStrongRealNetPort n))
+  reactiveSFEComposeRealNetPort n (authGMWOfDolevStrongCompNetPort n)
 
 /-- Library construction (intermediate step of `#1212`): computable multi-round reactive `n`-party
 SFE protocol composing `reactiveSFEHybrid` with `authGMWWordProtocolOfDolevStrong` at total wire
@@ -281,7 +278,7 @@ including at `t = 0`. -/
 theorem reactiveSFEOfDolevStrongThresholdSource_eligible_dummy (n t : ℕ) [NeZero n] :
     (reactiveSFEOfDolevStrongThresholdSource n t (reactiveSFEOfDolevStrongRealNetPort n)).Eligible
       (reactiveSFEOfDolevStrongRealNetPort n) (dummyAdversary n _ _) :=
-  ⟨Adversary.isPPT_dummyAdversary n _, steadyAdversaryAdmissible_dummy n _⟩
+  reactiveSFEComposeSteadySource_eligible_dummy n (authGMWOfDolevStrongCompNetPort n)
 
 /-! ### Uniform strict-PPT certificates -/
 
@@ -315,11 +312,10 @@ theorem reactiveSFESimOfDolevStrong_isPPT (n t : ℕ) [NeZero n] {cfg : Reactive
     (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
     (reactiveSFESimOfDolevStrong n t cfg C).IsPPT
       (reactiveSFEIdealNetPort n) (reactiveSFEOfDolevStrongRealNetPort n) :=
-  isPPT_compSim_reactiveSFESim n C hR hwS hwI hC _
-    ((authGMWWordSimOfDolevStrong_isPPT n t
+  reactiveSFEComposeSim_isPPT n C hR hwS hwI hC
+    (authGMWWordSimOfDolevStrong_isPPT n t
       (ComputableInPolyTime.unary_to_binary.comp
-        (computableInPolyTime_reactiveSFECap_unary n hR hwS hwI hC))).hybridSim
-      (reactiveSFEPartyPort n) (WordPort.ofDecoder Decoder.unit Decoder.unit))
+        (computableInPolyTime_reactiveSFECap_unary n hR hwS hwI hC)))
 
 /-- Every `SteadyAdversaryAdmissible` adversary `A` composes with `reactiveSFESimOfDolevStrong` to a
 uniform strict-PPT simulator over `reactiveSFEIdealNetPort n` (`#5293`). -/
@@ -378,18 +374,10 @@ private theorem advantage_reactiveSFEOfDolevStrong_dummy_le
         (dummyAdversary n _ _) (reactiveSFESimOfDolevStrong n t cfg C) Cset Z κ z ≤
       (reactiveSFECap n cfg C κ : ℝ≥0) *
         ((Cset.card * (n - Cset.card) * (κ + 5) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1) := by
-  have heq : advantage (reactiveSFEProtocolOfDolevStrong n t cfg C)
-        (fReactiveSFE n cfg F).toProtocol (dummyAdversary n _ _)
-        (reactiveSFESimOfDolevStrong n t cfg C) Cset Z κ z =
-      advantage (authGMWWordProtocolOfDolevStrong n t (reactiveSFECap n cfg C))
-        (fAuthGMWWord n (reactiveSFECap n cfg C)).toProtocol (dummyAdversary n _ _)
-        (compSim (authGMWWordSimOfDolevStrong n t (reactiveSFECap n cfg C)) (dummyAdversary n _ _))
-        Cset (absorbHybrid Cset (reactiveSFEHybrid n cfg C) Z) κ z := by
-    rw [advantage_compSim_dummy, ← advantage_compose, advantage, advantage,
-      reactiveSFESimOfDolevStrong, ← eval_exec_reactiveSFE_compSim_eq n cfg C κ hCeval]
-    rfl
-  exact heq.trans_le
-    (advantage_authGMWWordOfDolevStrong_compSim_le t _ (dummyAdversary n _ _) hCset _ κ z)
+  rw [reactiveSFEProtocolOfDolevStrong, reactiveSFESimOfDolevStrong,
+    advantage_reactiveSFECompose_dummy_eq n cfg C _ _ κ hCeval]
+  exact advantage_authGMWWordOfDolevStrong_compSim_le t (reactiveSFECap n cfg C)
+    (dummyAdversary n _ _) hCset (absorbHybrid Cset (reactiveSFEHybrid n cfg C) Z) κ z
 
 /-- Intermediate step of `#1212` (falls short of `Computational.Realizes`,
 `Computational.BoundedEmulation`, and ITM UC [Canetti2020]: no broadcast stand-in, retains
@@ -469,8 +457,10 @@ theorem execCap_reactiveSFEProtocolOfDolevStrong_of_cost
       (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
         (authGMWOfDolevStrongRealNetPort n))
       ctl (reactiveSFEProtocolOfDolevStrong n t cfg C) A Cset Z :=
-  Computational.execCap_of_cost _ _ _ (WordPort.computable_partyIndex reactiveSFEInputPort)
-    (reactiveSFEProtocolOfDolevStrong_isPPT n t C hR hwS hwI hC) hA hcostA Cset Z hZ
+  execCap_reactiveSFECompose_of_cost n C hR hwS hwI hC
+    (authGMWWordProtocolOfDolevStrong_isPPT n t
+      (computableInPolyTime_reactiveSFECap_binary n hR hwS hwI hC))
+    hA hcostA Cset hZ
 
 /-- Uniform closed strict-PPT output law for the untruncated real execution of
 `reactiveSFEProtocolOfDolevStrong n t cfg C`, for every `t` and `Cset`, requiring only
@@ -479,8 +469,10 @@ theorem isPPT_real_exec_reactiveSFEOfDolevStrong_of_cost
     (hZ : Z.IsPPT (reactiveSFEPartyPort n) ctl)
     (hcostZ : HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z) :
     IsPPT encBool (fun κ z => exec (reactiveSFEProtocolOfDolevStrong n t cfg C) A Cset Z κ z) :=
-  isPPT_exec_of_cost (WordPort.computable_partyIndex reactiveSFEInputPort)
-    (reactiveSFEProtocolOfDolevStrong_isPPT n t C hR hwS hwI hC) hA hcostA Cset hZ hcostZ
+  isPPT_real_exec_reactiveSFECompose_of_cost n C hR hwS hwI hC
+    (authGMWWordProtocolOfDolevStrong_isPPT n t
+      (computableInPolyTime_reactiveSFECap_binary n hR hwS hwI hC))
+    hA hcostA Cset hZ hcostZ
 
 end RealExecCaps
 
@@ -525,20 +517,9 @@ theorem isPPT_ideal_exec_reactiveSFEOfDolevStrong_of_cost {F : ℕ × List Bool 
     (hZ : Z.IsPPT (reactiveSFEPartyPort n) ctl)
     (hcostZ : HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z) :
     IsPPT encBool (fun κ z => exec (fReactiveSFE n cfg F).toProtocol
-      (compSim (reactiveSFESimOfDolevStrong n t cfg C) A) Cset Z κ z) := by
-  have hS := reactiveSFESimOfDolevStrong_isPPT n t C hR hwS hwI hC
-  have hcaps := execCap_fReactiveSFE_of_cost n cfg
-    (fun p => Cslib.Complexity.evalCircuitOutputs (C p.1).code p.2)
-    (computable_reactiveSFE_wOut_of_code n hwS hC).polynomiallyBounded hS Cset
-    (hasPolyRequestCost_absorbAdversary (reactiveSFEPartyPort n)
-      (reactiveSFEOfDolevStrongRealNetPort n) ctl hcostA Cset Z hcostZ)
-  refine (isPPT_exec_of_reachable (WordPort.computable_partyIndex reactiveSFEInputPort)
-    (fReactiveSFECircuitFamily_isPPT n C (by realize_ppt) hwS (by realize_ppt) hC).toProtocol
-    hS (hZ.absorbAdversary_of_reachable hA Cset
-      ((hA.liftAdversary (party := reactiveSFEPartyPort n)).replyCapOn_of_cost Cset Z hcostZ))
-    Cset hcaps.1 hcaps.2).congr fun κ z => ?_
-  rw [← exec_compSim]
-  exact eval_exec_fReactiveSFECircuitFamily_eq_fReactiveSFE (C := C) κ (hCeval κ) _ Cset Z z
+      (compSim (reactiveSFESimOfDolevStrong n t cfg C) A) Cset Z κ z) :=
+  isPPT_ideal_exec_fReactiveSFE_compSim_of_cost n C (by realize_ppt) hwS hwI hC hCeval
+    (reactiveSFESimOfDolevStrong_isPPT n t C hR hwS hwI hC) hA hcostA Cset hZ hcostZ
 
 end IdealExecCaps
 

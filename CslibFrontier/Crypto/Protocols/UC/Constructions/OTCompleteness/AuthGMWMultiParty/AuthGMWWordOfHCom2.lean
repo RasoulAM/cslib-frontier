@@ -8,6 +8,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComProtocolWord
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComSecurity
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComSimWord
 public import CslibFrontier.Crypto.Protocols.UC.PPT.HetSingleSlot
 public import CslibFrontier.Crypto.Protocols.UC.RuntimeConcrete
@@ -77,7 +78,8 @@ word-port UC composition step:
 * `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_authGMWWordSimOfHCom2`:
   `SteadyAdversaryAdmissible` certificate for `authGMWWordSimOfHCom2` via
   `SteadyAdversaryAdmissible.singleSlotSim`.
-* `Cslib.Crypto.Protocols.UC.advantage_authGMWWordProtocolOfHCom2_compSim_le`,
+* `Cslib.Crypto.Protocols.UC.advantage_authGMWWordOfHCom2_slot0_le`,
+  `Cslib.Crypto.Protocols.UC.advantage_authGMWWordProtocolOfHCom2_compSim_le`,
   `Cslib.Crypto.Protocols.UC.negligible_authGMWOfHCom2_err`,
   `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2DummyConcreteWitness`,
   `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2_concreteWitness`,
@@ -295,6 +297,38 @@ theorem steadyAdversaryAdmissible_authGMWWordSimOfHCom2 (n : ℕ) [NeZero n] {ca
 
 /-! ### UC security and concrete/asymptotic `EmulatesOn` composition -/
 
+/-- Sharp slot-`0` (`multiHComWordProtocol` → `fMultiHComWord`) distinguishing advantage bound
+`multiHComErr n (authGMWMultiCap n cap) Cset κ` (vanishes at `Cset = ∅`, `Cset = Finset.univ`,
+and all `n ≤ 2`). -/
+theorem advantage_authGMWWordOfHCom2_slot0_le (n : ℕ) (cap : ℕ → ℕ)
+    (Cset : Finset (Fin n))
+    (Z : Environment n (AuthGMWInput n) AuthGMWOutput
+      (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n))
+    (κ : ℕ) (z : List Bool) :
+    advantage (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap)
+        (dummyAdversary n _ _) (authGMWWordSimOfHCom2 n cap) Cset Z κ z ≤
+      multiHComErr n (authGMWMultiCap n cap) Cset κ := by
+  have hφ : singleSlotProto (SubIn := AuthGMWSubIn n) (SubOut := AuthGMWSubOut n)
+      (fMultiHComWord n (authGMWMultiCap n cap)).toProtocol
+      (fun e => authGMWSubFamilyWord n cap e.succ) = authGMWSubFamilyWord n cap :=
+    funext (Fin.cases rfl fun _ => rfl)
+  have hstep := advantage_composeHetFamily_singleSlot_le (authGMWHybridWord n cap)
+    (multiHComWordProtocol n (authGMWMultiCap n cap))
+    (fMultiHComWord n (authGMWMultiCap n cap)).toProtocol
+    (fun e => authGMWSubFamilyWord n cap e.succ)
+    (multiHComSimWord n (authGMWMultiCap n cap)) Cset Z κ z
+  rw [hφ] at hstep
+  refine hstep.trans ?_
+  let D : Environment n (MultiHComInput n) (MultiHComOutput n)
+      (MultiHComRealQ n) (MultiHComRealR n) :=
+    hetSessionHopEnv Cset (authGMWHybridWord n cap)
+      (authGMWSubFamilyOfHCom2 n cap) (authGMWSubFamilyWord n cap)
+      (singleSlotSimFamily (multiHComSimWord n (authGMWMultiCap n cap))) Z 0
+  have hmh := advantage_multiHComWord_compSim_le (authGMWMultiCap n cap)
+    (dummyAdversary n (MultiHComRealQ n) (MultiHComRealR n)) Cset D κ z
+  dsimp only [MultiHComRealQ, MultiHComRealR] at hmh
+  rwa [advantage_compSim_dummy] at hmh
+
 /-- Pointwise distinguishing advantage bound `≤ n * authGMWMultiCap n cap κ * 2⁻¹ ^ (κ + 1)`
 between `authGMWWordProtocolOfHCom2 n cap` with any adversary `A` and `authGMWWordProtocol n cap`
 with `compSim (authGMWWordSimOfHCom2 n cap) A` (retaining implicit broadcast and synchronous-barrier
@@ -306,32 +340,10 @@ theorem advantage_authGMWWordProtocolOfHCom2_compSim_le (n : ℕ) (cap : ℕ →
     (κ : ℕ) (z : List Bool) :
     advantage (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap) A
         (compSim (authGMWWordSimOfHCom2 n cap) A) C Z κ z ≤
-      ((n * authGMWMultiCap n cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1) := by
-  dsimp only [advantage]
-  rw [exec_eq_exec_dummy (authGMWWordProtocolOfHCom2 n cap) A, exec_compSim]
-  have hφ : singleSlotProto (SubIn := AuthGMWSubIn n) (SubOut := AuthGMWSubOut n)
-      (fMultiHComWord n (authGMWMultiCap n cap)).toProtocol
-      (fun e => authGMWSubFamilyWord n cap e.succ) = authGMWSubFamilyWord n cap :=
-    funext (Fin.cases rfl fun _ => rfl)
-  have hstep := advantage_composeHetFamily_singleSlot_le (authGMWHybridWord n cap)
-    (multiHComWordProtocol n (authGMWMultiCap n cap))
-    (fMultiHComWord n (authGMWMultiCap n cap)).toProtocol
-    (fun e => authGMWSubFamilyWord n cap e.succ)
-    (multiHComSimWord n (authGMWMultiCap n cap)) C (absorbAdversary C A Z) κ z
-  rw [hφ] at hstep
-  refine hstep.trans ?_
-  let D : Environment n (MultiHComInput n) (MultiHComOutput n)
-      (MultiHComRealQ n) (MultiHComRealR n) :=
-    hetSessionHopEnv C (authGMWHybridWord n cap)
-      (authGMWSubFamilyOfHCom2 n cap) (authGMWSubFamilyWord n cap)
-      (singleSlotSimFamily (multiHComSimWord n (authGMWMultiCap n cap)))
-      (absorbAdversary C A Z) 0
-  have h1 := (advantage_multiHComWord_compSim_le (authGMWMultiCap n cap)
-    (dummyAdversary n (MultiHComRealQ n) (MultiHComRealR n)) C D κ z).trans
-    (multiHComErr_le_global n (authGMWMultiCap n cap) C κ)
-  dsimp only [MultiHComRealQ, MultiHComRealR] at h1
-  rw [advantage_compSim_dummy] at h1
-  exact h1
+      ((n * authGMWMultiCap n cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1) :=
+  (advantage_compSim ..).trans_le
+    ((advantage_authGMWWordOfHCom2_slot0_le n cap C (absorbAdversary C A Z) κ z).trans
+      (multiHComErr_le_global n (authGMWMultiCap n cap) C κ))
 
 /-- Concrete `RuntimeBudget`-indexed `Computational.ConcreteWitness` pairing `dummyAdversary`
 directly with `authGMWWordSimOfHCom2 n cap` over `authGMWOfHCom2RealNetPort n`, targeting
