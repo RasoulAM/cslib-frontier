@@ -21,8 +21,8 @@ register_result "pac-quantitative-sample-complexity-lower-bounds" where
   topic := "statistical learning"
   sources := [
     { paper := ShalevShwartzBenDavid2014,
-      theorem := "Section 6.4, Theorem 6.8 lower-bound halves of parts (2)–(3) (realizable and \
-        agnostic binary PAC sample complexity)",
+      theorem := "Section 6.4, Theorem 6.8 lower bounds in (2)–(3) for agnostic (d ≥ 1) \
+        and realizable (d ≥ 2) binary PAC learning",
       locator := "HUJI official author PDF (SHA-256 5ad0c69c), §6.4 Theorem 6.8, HUJI PDF \
         pp. 72–73" }
   ]
@@ -45,22 +45,23 @@ register_result "pac-quantitative-sample-complexity-lower-bounds" where
     pagination may differ per title-page notice). Paywalled historical and proof-technique \
     references EHKV1989 and Tsybakov2009 were not inspected and are credited in scope rather \
     than sources."
-  scope := "Formalizes the lower-bound halves of ShalevShwartzBenDavid2014 Theorem 6.8(2)–(3): \
-    quantitative realizable Ω((d + log(1 / δ)) / ε) and agnostic Ω((d + log(1 / δ)) / ε²) \
-    sample-complexity lower bounds for arbitrary deterministic and randomized measurable learners \
-    (IsRPACLearnerFor) over binary concept classes on any domain with \
-    [MeasurableSingletonClass X], using exact i.i.d. sampling Measure.pi and the same PAC \
-    definitions as FundamentalTheorem.lean, with explicit numerical constants and parameter \
-    regimes (ε ≤ 1/8 or 1/4, δ < 1/14 or δ ≤ 1/8). Historical realizable lower bound EHKV1989 \
-    and Assouad hypercube method Tsybakov2009 (both paywalled) are credited here."
+  scope := "ShalevShwartzBenDavid2014 Theorem 6.8(2)–(3) with dimension restrictions omitted \
+    from the textbook statement. For finite VC dimension d, the realizable Ω((d + log(1 / δ)) / ε) \
+    lower bound uses d ≥ 2, ε ≤ 1/8 and δ < 1/14. The agnostic Ω((d + log(1 / δ)) / ε²) \
+    lower bound uses d ≥ 1, ε ≤ 1/4 and δ ≤ 1/8. Both apply to deterministic and randomized \
+    learners (IsRPACLearnerFor) on any domain with [MeasurableSingletonClass X], using exact \
+    i.i.d. sampling (Measure.pi). The sample-complexity inequalities assume a feasible sample \
+    size. We credit EHKV1989 for the historical realizable lower bound and Tsybakov2009 for \
+    the Assouad hypercube method (both paywalled)."
 
 register_result "multiclass-pac-fundamental-theorem" where
   title := "Multiclass PAC lower bounds and 6-way fundamental theorem on countable domains"
   topic := "statistical learning"
   sources := [
     { paper := ShalevShwartzBenDavid2014,
-      theorem := "Section 29.2, Theorem 29.3 (lower-bound halves of parts (2)–(3) and qualitative \
-        countable-domain finite-label characterization)",
+      theorem := "Section 29.2, Theorem 29.3 (lower bounds in (2)–(3) for agnostic (d ≥ 1) \
+        and realizable (d ≥ 2) PAC learning and qualitative countable-domain \
+        finite-label characterization)",
       locator := "HUJI official author PDF (SHA-256 5ad0c69c), §29.2 Theorem 29.3, HUJI PDF \
         p. 403" }
   ]
@@ -78,11 +79,13 @@ register_result "multiclass-pac-fundamental-theorem" where
     HasUniformConvergence in tfae_hasFiniteNatarajanDim) with explicit 0 < m and \
     IsProbabilityMeasure D guards in UniformConvergence.lean; pending separate-context delta \
     primary-source review."
-  scope := "Multiclass realizable Ω((d + log(1 / δ)) / ε) and agnostic \
-    Ω((d + log(1 / δ)) / ε²) lower bounds (lower-bound halves of ShalevShwartzBenDavid2014 \
-    Theorem 29.3(2)-(3), with Natarajan shattering and dimension from §29.1 Defs. 29.1-29.2) via \
-    reduction from Natarajan-shattered sets to binary learning on arbitrary spaces with \
-    [MeasurableSingletonClass α] [MeasurableSingletonClass β], together with the qualitative \
+  scope := "ShalevShwartzBenDavid2014 Theorem 29.3(2)–(3) with dimension restrictions omitted \
+    from the textbook statement. For finite Natarajan dimension d (§29.1, Definitions 29.1–29.2), \
+    the realizable Ω((d + log(1 / δ)) / ε) lower bound uses d ≥ 2, ε ≤ 1/8 and δ < 1/14. \
+    The agnostic Ω((d + log(1 / δ)) / ε²) lower bound uses d ≥ 1, ε ≤ 1/4 and δ ≤ 1/8. \
+    Both follow by reduction to binary learning on arbitrary spaces with \
+    [MeasurableSingletonClass α] [MeasurableSingletonClass β]. The sample-complexity \
+    inequalities assume a feasible sample size. We also prove the qualitative \
     6-way multiclass fundamental theorem analogous to binary Theorem 6.7 \
     (tfae_hasFiniteNatarajanDim, where HasUniformConvergence uses IsRepresentative requiring \
     0 < m and IsProbabilityMeasure D; \

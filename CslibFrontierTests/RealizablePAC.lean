@@ -90,6 +90,26 @@ theorem measurableSet_misclassified_constants :
     ∀ h ∈ constants, MeasurableSet {p : Bool × Bool | h p.1 ≠ p.2} :=
   fun _ _ => measurableSet_misclassified (measurable_of_countable _)
 
+/-- At VC dimension one the realizable confidence lower bound can fail. The first
+label identifies the correct constant almost surely, for every accuracy and confidence. -/
+example (ε δ : Set.Ioo (0 : ℝ≥0) 1) : IsPACLearnerFor 1 ε δ
+    (constants : Set (Bool → Bool)) (realizableDistributions (constants : Set (Bool → Bool))) := by
+  refine ⟨copyLabel, ?_⟩
+  intro D _ hD
+  obtain ⟨c, hc, hc0⟩ := hD
+  have hconst : ∀ x y, c x = c y := by
+    simp only [constants, Finset.coe_insert, Finset.coe_singleton, Set.mem_insert_iff,
+      Set.mem_singleton_iff] at hc
+    rcases hc with rfl | rfl <;> exact fun _ _ => rfl
+  have hlabel : ∀ᵐ S ∂Measure.pi (fun _ : Fin 1 => D), c (S 0).1 = (S 0).2 :=
+    (Measure.tendsto_eval_ae_ae (μ := fun _ : Fin 1 => D) (i := 0)).eventually
+      (p := fun p : Bool × Bool => c p.1 = p.2) (ae_apply_eq_of_error_eq_zero hc0)
+  refine (measure_mono ?_).trans ((ae_iff.mp hlabel).le.trans bot_le)
+  intro S hbad hS
+  have heq : copyLabel S = c := funext fun x => hS.symm.trans (hconst _ x)
+  rw [Set.mem_ofPred_eq, heq, hc0] at hbad
+  exact (not_lt_of_ge bot_le) hbad
+
 /-- Three examples suffice to learn the constants to accuracy and confidence `1 / 2`, because
 `log 2 + log 2 ≤ (1 / 2) * 3`. -/
 theorem isPACLearnerFor_constants_three : IsPACLearnerFor 3 half half

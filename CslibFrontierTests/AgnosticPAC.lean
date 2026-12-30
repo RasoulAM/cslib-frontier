@@ -49,6 +49,15 @@ theorem optimalError_noisy_constants :
   refine le_antisymm (iInf₂_le _ (const_mem_constants true) |>.trans_eq (error_noisy _)) ?_
   exact le_iInf₂ fun h _ => (error_noisy h).ge
 
+/-- At dimension zero a singleton class attains its optimal population error with no data,
+even for distributions with label noise. -/
+example (h : Bool → Bool) (ε δ : Set.Ioo (0 : ℝ≥0) 1) :
+    IsPACLearnerFor 0 ε δ {h} Set.univ := by
+  refine ⟨fun _ => h, ?_⟩
+  intro D _ _
+  have hle : error D h ≤ error D h + (ε.val : ℝ≥0∞) := le_add_of_nonneg_right bot_le
+  simp [optimalError, not_lt.mpr hle]
+
 /-! ### Representative samples -/
 
 /-- The sample that sees both labels of `false` estimates the error of each constant exactly. -/
