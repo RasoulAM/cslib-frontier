@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Computational.AdvancedEnc.IPFE
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.BroadcastAndWitness
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
-import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE.BGG14.SampleRight
+import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE.BGG14.Hybrids
 import CslibFrontier.Languages.Probabilistic.CenteredBinomial.Split
 import Mathlib.NumberTheory.LucasPrimality
 
@@ -26,8 +26,10 @@ negative `ipfeDecryptWord` subgroup-membership and vector-length regressions on
 `schnorrDecodableGroups` and arbitrary `DecodablePrimeOrderGroupFamily`, and a closed concrete
 `ZMod 3` witness exercising BGG+14 homomorphic matrix, ciphertext, error, and simulation-trapdoor
 evaluation (`evalPk`, `evalCt`, `evalErr`, `evalSim`, `evalPkExec`, `evalCtExec`,
-`evalSimExec`), a kernel-verified 53-bit prime BGG+14 KP-ABE correctness and compactness witness,
-a tight positive/negative `decodeBit` boundary, and closed concrete witnesses for `pptSampleRight`,
+`evalSimExec`), a kernel-verified 53-bit prime BGG+14 KP-ABE correctness, compactness, and 5-hop
+static selective security witness (`bgg14StatErr < 1`, `BGG14GaussianRegime`,
+`staticSelectiveINDCPA_concrete_stat_closeTo`, `hybrid6_false_eq_true`), tight positive/negative
+`decodeBit` and `bgg14StatErr` boundaries, closed concrete witnesses for `pptSampleRight`,
 `CenteredBinomial.Split`, and general-modulus `Trapdoor.Regularity`. -/
 
 public section
@@ -632,6 +634,127 @@ example :
   obtain ⟨k, hk⟩ := PMF.support_nonempty (ProbComp.eval (pptSampleRight inp))
   exact ⟨k, hk, mem_support_pptSampleRight_syndrome (by omega) (by norm_num) bggA bggTrapR
     ![1] 100 10 2 8 4 hk⟩
+
+/-! ### Concrete BGG+14 static selective security (`Hybrids`) and negative boundary witnesses -/
+
+open Cslib.ForMathlib.ZLattice
+
+private theorem concreteParams_statErr_lt_one :
+    (bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20) : ℝ) < 1 := by
+  have hmp12 : mp12SamplePreError concreteParams.n concreteParams.mA concreteParams.width
+      concreteParams.tail concreteParams.prec concreteParams.maxTrials
+      ((1 / 2 : ℝ) ^ 20) ((1 / 2 : ℝ) ^ 20) ((1 / 2 : ℝ) ^ 20) ≤ 1 / 8 := by
+    have hlin := mp12SamplePreError_le_linear (n := concreteParams.n) (mbar := concreteParams.mA)
+      (w := concreteParams.width) (tail := concreteParams.tail) (prec := concreteParams.prec)
+      (maxTrials := concreteParams.maxTrials) (κ := 20)
+      (by decide) (by norm_num [concreteParams]) (by decide)
+      (by norm_num [concreteParams])
+    exact hlin.trans (by simp only [concreteParams, BGG14Params.mA]; norm_num)
+  have hmp12_nn : (Real.toNNReal (mp12SamplePreError concreteParams.n concreteParams.mA
+      concreteParams.width concreteParams.tail concreteParams.prec concreteParams.maxTrials
+      ((1 / 2 : ℝ) ^ 20) ((1 / 2 : ℝ) ^ 20) ((1 / 2 : ℝ) ^ 20)) : ℝ) ≤ 1 / 8 := by
+    rw [Real.coe_toNNReal']; exact max_le hmp12 (by norm_num)
+  have hlhl : (primeLhlBound concreteParams.n concreteParams.mbar concreteParams.mG
+      concreteParams.modulus : ℝ) ≤ 1 / 64 := by
+    have hnn : primeLhlBound concreteParams.n concreteParams.mbar concreteParams.mG
+        concreteParams.modulus ≤ 1 / 64 := by
+      have hsq : NNReal.sqrt ((concretePrime : ℝ≥0) ^ 1 / (2 : ℝ≥0) ^ 76) ≤ 1 / 2048 := by
+        rw [← NNReal.sqrt_sq (1 / 2048 : ℝ≥0), NNReal.sqrt_le_sqrt, ← NNReal.coe_le_coe]
+        push_cast; norm_num [concretePrime]
+      simp only [primeLhlBound, concreteParams, BGG14Params.mG]
+      calc ((1 * 53 : ℕ) : ℝ≥0) * NNReal.sqrt ((concretePrime : ℝ≥0) ^ 1 / (2 : ℝ≥0) ^ 76) / 2
+          ≤ ((1 * 53 : ℕ) : ℝ≥0) * (1 / 2048) / 2 := by gcongr
+        _ ≤ 1 / 64 := by rw [← NNReal.coe_le_coe]; push_cast; norm_num
+    exact_mod_cast hnn
+  have hlhl1 : (primeLhlBound concreteParams.n concreteParams.mbar
+      (concreteParams.attrLen * concreteParams.mG) concreteParams.modulus : ℝ) ≤ 1 / 64 := by
+    simpa only [concreteParams, one_mul] using hlhl
+  simp only [bgg14StatErr, NNReal.coe_add, NNReal.coe_mul, NNReal.coe_div, NNReal.coe_natCast,
+    NNReal.coe_pow, NNReal.coe_ofNat, mul_zero, add_zero]
+  have hrest :
+      ((concreteParams.n * concreteParams.mbar +
+          concreteParams.attrLen * (concreteParams.n * concreteParams.mG) +
+          concreteParams.n + concreteParams.n : ℕ) : ℝ) *
+        ((concreteParams.modulus : ℝ) /
+          (2 : ℝ) ^ (concreteParams.width + concreteParams.uniformPrec)) +
+      ((concreteParams.attrLen * concreteParams.mG : ℕ) : ℝ) *
+        (((2 * concreteParams.smudgeBound + 1 : ℕ) : ℝ) / (2 : ℝ) ^ concreteParams.smudgeWidth) +
+      ((concreteParams.attrLen * concreteParams.mG : ℕ) : ℝ) *
+        (((concreteParams.mbar * 1 : ℕ) : ℝ) / ((2 * concreteParams.smudgeBound + 1 : ℕ) : ℝ)) <
+      1 / 2 := by
+    simp only [concreteParams, BGG14Params.mG, concretePrime]; norm_num
+  linarith
+
+-- Non-vacuous simultaneous witness on the 53-bit prime `concreteParams` with centered-binomial
+-- noise `B_1`: zero-error `toKPABE_correct` holds, `staticSelectiveINDCPA_concrete_stat_closeTo`
+-- bounds the 5-hop distance `H0 -> H5` by `bgg14StatErr < 1`, `bgg14StatErr_le_mul_one` holds at
+-- `Q = 0` and `Q = 5`, and `hybrid6` hides the challenge bit.
+example (msg : Bool) :
+    (toKPABE concreteParams concreteNoise).Correct
+        (fun C x => C.val.eval Boolean.interpretation x 0) ∧
+      CloseTo
+        (ProbComp.eval (selectiveViewReal concreteParams concreteNoise ![true] [notCircuit] msg))
+        (hybrid5 concreteParams (ProbComp.eval concreteNoise) ![true] [notCircuit] msg)
+        (bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20)) ∧
+      (bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20) : ℝ) < 1 ∧
+      bgg14StatErr concreteParams 0 1 0 ((1 / 2 : ℝ) ^ 20) ≤
+        ((0 + 1 : ℕ) : ℝ≥0) * bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20) ∧
+      bgg14StatErr concreteParams 5 1 0 ((1 / 2 : ℝ) ^ 20) ≤
+        ((5 + 1 : ℕ) : ℝ≥0) * bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20) ∧
+      hybrid6 concreteParams ![true] [notCircuit] false =
+        hybrid6 concreteParams ![true] [notCircuit] true := by
+  have hcorr : (toKPABE concreteParams concreteNoise).Correct
+      (fun C x => C.val.eval Boolean.interpretation x 0) :=
+    toKPABE_correct (P := concreteParams) (sampleNoise := concreteNoise) (noiseBound := 1)
+      (keyBound := 6000000) (s := 80000) (sG := 12) (by decide) concreteNoise_support_bounded
+      (by norm_num) (by norm_num) (by norm_num [concreteParams]) (by norm_num [concreteParams])
+      concreteParams_keyGap (by decide)
+  have hηG : Real.sqrt 5 * ZLattice.smoothingParameter ZLattice.intLatticeReal ((1 / 2 : ℝ) ^ 20) ≤
+      Real.sqrt (concreteParams.sGSq : ℝ) := by
+    have hsm : ZLattice.smoothingParameter ZLattice.intLatticeReal ((1 / 2 : ℝ) ^ 20) ≤ 24 / 5 :=
+      (smoothingParameter_intLatticeReal_halfPow_le 20).trans
+        ((Real.sqrt_le_left (by norm_num)).mpr (by norm_num))
+    have hs5 : Real.sqrt 5 ≤ 5 / 2 := (Real.sqrt_le_left (by norm_num)).mpr (by norm_num)
+    have h12 : Real.sqrt (concreteParams.sGSq : ℝ) = 12 := by
+      simp only [concreteParams]; rw [show ((144 : ℚ) : ℝ) = 12 ^ 2 by norm_num,
+        Real.sqrt_sq (by norm_num)]
+    rw [h12]
+    exact (mul_le_mul hs5 hsm (ZLattice.smoothingParameter_nonneg _ _) (by norm_num)).trans
+      (by norm_num)
+  have hreg : BGG14GaussianRegime concreteParams ((1 / 2 : ℝ) ^ 20) :=
+    { hqw := by decide
+      hη := by decide
+      htb := by decide
+      hprec := by norm_num [concreteParams]
+      hε0 := by positivity
+      hε_half := by norm_num
+      hδG := by simp only [concreteParams]; norm_num
+      hsG5 := by norm_num [concreteParams]
+      hηG := hηG
+      hdouble := by simp only [concreteParams, BGG14Params.mA, BGG14Params.mG]; norm_num }
+  have hstat := staticSelectiveINDCPA_concrete_stat_closeTo (P := concreteParams)
+    (εG := (1 / 2 : ℝ) ^ 20) (noiseBound := 1) (noiseTvErr := 0) hreg (CloseTo.refl _)
+    concreteNoise_support_bounded ![true] [notCircuit]
+    (fun C hC => by rcases List.mem_singleton.mp hC with rfl; exact ⟨by decide, by decide⟩) msg
+  exact ⟨hcorr, hstat, concreteParams_statErr_lt_one,
+    bgg14StatErr_le_mul_one concreteParams 0 1 0 ((1 / 2 : ℝ) ^ 20),
+    bgg14StatErr_le_mul_one concreteParams 5 1 0 ((1 / 2 : ℝ) ^ 20),
+    hybrid6_false_eq_true concreteParams ![true] [notCircuit]⟩
+
+-- Negative boundary witness for `bgg14StatErr`: shrinking `smudgeBound` to `10` makes the
+-- smudging term exceed `1`, so `1 <= (bgg14StatErr badParams 1 1 0 (2 ^ -20) : ℝ)`.
+example :
+    let badParams : BGG14Params := { concreteParams with smudgeBound := 10 }
+    (1 : ℝ) ≤ (bgg14StatErr badParams 1 1 0 ((1 / 2 : ℝ) ^ 20) : ℝ) := by
+  intro badParams
+  have hsm : (1 : ℝ) ≤ ((badParams.attrLen * badParams.mG : ℕ) : ℝ) *
+      (((badParams.mbar * 1 : ℕ) : ℝ) / ((2 * badParams.smudgeBound + 1 : ℕ) : ℝ)) := by
+    simp only [badParams, concreteParams, BGG14Params.mG]; norm_num
+  have hle : (((badParams.attrLen * badParams.mG : ℕ) : ℝ≥0) *
+      (((badParams.mbar * 1 : ℕ) : ℝ≥0) / ((2 * badParams.smudgeBound + 1 : ℕ) : ℝ≥0))) ≤
+      bgg14StatErr badParams 1 1 0 ((1 / 2 : ℝ) ^ 20) := le_add_of_nonneg_left zero_le
+  exact hsm.trans (by exact_mod_cast hle)
+
 
 end BGG14
 
