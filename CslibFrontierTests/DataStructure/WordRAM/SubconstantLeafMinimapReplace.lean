@@ -38,6 +38,7 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSpillover
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimap
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimapReplace
+open Cslib.DataStructure.Succinct
 open CslibFrontierTests.DataStructure.WordRAM.KickTreeTestSupport
 open CslibFrontierTests.DataStructure.WordRAM.SubconstantLeafMinimap
 

@@ -32,6 +32,7 @@ open Cslib.DataStructure.Dictionary
 open Cslib.DataStructure.Dictionary.WordRAM.BitPackedArray
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy
 open Bitstream SchemeSampler LeafMinimap LeafMinimapReplace
+open Cslib.DataStructure.Succinct
 open CslibFrontierTests.DataStructure.WordRAM KickTreeTestSupport SubconstantMinimapPowChoose
 open SubconstantMinimapScanAct
 

@@ -9,6 +9,8 @@ module
 
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RelocCompile
 import CslibFrontierTests.DataStructure.WordRAM.KickTreeTestSupport
+import Mathlib.Tactic.FinCases
+import Mathlib.Tactic.IntervalCases
 
 /-!
 # Native Word-RAM Tests for `RelocCompile`
@@ -28,7 +30,7 @@ open Cslib.WordRAM Cslib.WordRAM.Realization Cslib.DataStructure Cslib.DataStruc
 open Cslib.DataStructure.Dictionary.WordRAM.BitPackedArray
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
-open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimapReplace
+open Cslib.DataStructure.Succinct
 open CslibFrontierTests.DataStructure.WordRAM.KickTreeTestSupport
 
 private def relocMemInit : ℕ → ℕ := fun a => if a = 50 then 42 else 0

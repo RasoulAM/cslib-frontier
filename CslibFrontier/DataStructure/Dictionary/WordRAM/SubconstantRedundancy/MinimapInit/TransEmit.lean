@@ -79,6 +79,7 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimap
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimapReplace
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SchemeSampler
+open Cslib.DataStructure.Succinct
 open Cslib.Tactic
 open Finset
 
@@ -894,9 +895,8 @@ theorem rowTransRep_of_emit {env : MinimapBaseSubEnv}
   refine ⟨htsub, rfl, rfl, emitRelocPure_len_le,
     emitRelocPure_len_le_card.trans ((Nat.mul_le_mul_left 2 hprop.2).trans (by omega)),
     fun t ht => by
-      rw [Nat.div_div_eq_div_mul, Nat.div_lt_iff_lt_mul (Nat.mul_pos (by decide) rOld.pos),
-        hcode t ht, Nat.mul_comm _ (4 * _)]
-      exact emitRelocPure_code_lt hprop.1 ht,
+      rw [hcode t ht]
+      exact (decodeRelocOp_bounds (emitRelocPure_code_lt hprop.1 ht)).2,
     fun slots₀ reg₀ a ha => ?_⟩
   have htar := relocTargetPure_eq_slot scheme _ rOld hxNew ha
   dsimp only at htar

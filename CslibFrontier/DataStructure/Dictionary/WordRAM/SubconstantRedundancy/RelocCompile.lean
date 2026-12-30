@@ -7,8 +7,9 @@ Authors: Renfei Zhou
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.WordRAM.Realization.Structure
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
-public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimapReplace
+public import CslibFrontier.DataStructure.Succinct.RelocOp
 import CslibFrontier.Computability.WordRAM.Realization.ForRangeFold
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.Tactic.Realize
@@ -19,11 +20,11 @@ import CslibFrontier.Tactic.StrideOmega.Facts
 
 This module compiles arbitrary partial functions `target : ℕ → ℕ` on `[0, n')` (encoding
 `none ↦ 0`, `some src ↦ src + 1` with `target dst ≤ n'`) into at most `2 * n'` micro-instructions
-decoded by `LeafMinimapReplace.evalRelocOps` (`op = 0`: copy `src → dst`; `op = 1`: load
+decoded by `Cslib.DataStructure.Succinct.evalRelocOps` (`op = 0`: copy `src → dst`; `op = 1`: load
 `reg := slots[src]`; `op = 2`: store `slots[dst] := reg`), with zero dependencies on
 `DynamicMatching` or leaf minimap structures beyond `Bitstream` (packed bitfield access) and
-`LeafMinimapReplace.evalRelocOps`. It is original formalization infrastructure toward `#5349`
-([LiLiangYuZhou2024]).
+`Cslib.DataStructure.Succinct.evalRelocOps`. It is original formalization infrastructure toward
+`#5349` ([LiLiangYuZhou2024]).
 
 Both a pure specification (`emitRelocPure`) and a bitstream-backed parameter-free (`¬ReadsWidth`)
 Word-RAM program (`emitRelocGenProg`) are provided:
@@ -42,6 +43,7 @@ Word-RAM program (`emitRelocGenProg`) are provided:
 
 ## Main results
 
+* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.emitRelocPure_len_le_card`
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.emitRelocPure_len_le`
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.emitRelocPure_spec`
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.emitRelocPure_spec_zero`
@@ -65,7 +67,7 @@ open Cslib.WordRAM Cslib.WordRAM.Realization
 open Cslib.DataStructure Cslib.DataStructure.Memory
 open Cslib.DataStructure.Dictionary.WordRAM.BitPackedArray
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
-open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimapReplace
+open Cslib.DataStructure.Succinct
 open Finset
 
 /-! ### 1. Pure 2-phase relocation compiler -/
@@ -762,11 +764,7 @@ private theorem evalRelocOps_frame {α : Type*} (n' : ℕ) (code : ℕ → ℕ) 
   | 0, _, _, _ => rfl
   | fuel + 1, idx, st, hcode => by
     have hlt : code idx < 4 * n' * n' := hcode idx le_rfl (by omega)
-    have hn_pos : 0 < n' := Nat.pos_of_ne_zero fun h => by simp [h] at hlt
-    have hd_lt : (code idx / 4) / n' < n' := by
-      rw [Nat.div_lt_iff_lt_mul hn_pos, Nat.div_lt_iff_lt_mul (by decide : 0 < 4),
-        Nat.mul_comm (n' * n') 4, ← Nat.mul_assoc]
-      exact hlt
+    have hd_lt : (code idx / 4) / n' < n' := (decodeRelocOp_bounds hlt).2
     have hstep : (evalRelocStep (code idx % 4) ((code idx / 4) % n')
         ((code idx / 4) / n') st).1 dst = st.1 dst := by
       dsimp only [evalRelocStep]

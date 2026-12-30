@@ -69,12 +69,13 @@ and super-polynomial key universes are not formalized here.
   `matching_apply`: termination within `A.card` rounds and canonical injection properties.
 * `expect_roundsOn_le`, `expect_rounds_le`: expected round bound
   `𝔼[T] ≤ ⌈log₂ |A|⌉ + 2 ≤ 3 * ⌈log₂ (max |A| 2)⌉` ([LiLiangYuZhou2024, Claim 3.3]).
-* `expect_le_of_le_add_mul_rounds`: a cost bounded by `a + b * T` has expectation at most
-  `(a + 3 b) * ⌈log₂ (max |A| 2)⌉`.
+* `expect_le_of_le_add_mul_roundsOn`, `expect_le_of_le_add_mul_rounds`: a cost bounded by
+  `a + b * T` has expectation at most `(a + 3 b) * ⌈log₂ (max |A| 2)⌉`.
 * `relocDist_insert_le`, `relocDist_delete_le`, `relocDist_replace_le`,
+  `relocDist_insert_pair_le`, `relocDist_delete_pair_le`,
   `expect_relocDist_insert_le`, `expect_relocDist_delete_le`, `expect_relocDist_replace_le`:
   deterministic `O(T)` and expected `O(log (max |A| 2))` relocation bounds
-  ([LiLiangYuZhou2024, Claim 3.4 and Lemma 3.2]).
+  ([LiLiangYuZhou2024, Claim 3.4, Lemma 3.2, and Remark 3.5]).
 
 ## References
 
@@ -1274,17 +1275,81 @@ theorem relocDist_replace_le {U' n' : ℕ} (h : Scheme U' n')
     (matchOpt h (insert y (A.erase x)))
   omega
 
+private theorem relocDist_le_of_two_step {U' n' : ℕ} (h : Scheme U' n')
+    {A A₁ A₂ : Finset (Fin U')} {B B₁ B₂ : Finset (Fin n')}
+    (hle : A.card ≤ B.card) (hle₁ : A₁.card ≤ B₁.card) (hle₂ : A₂.card ≤ B₂.card)
+    (hp₁ : pairDiff (A, B) (A₁, B₁) ≤ 1) (hp₂ : pairDiff (A₁, B₁) (A₂, B₂) ≤ 1) :
+    relocDist (matchOptOn h A B) (matchOptOn h A₂ B₂) ≤ 4 * roundsOn h A B + 6 := by
+  have h1 := relocDist_le_of_pairDiff_le_one h hle hle₁ hp₁
+  have h2 := relocDist_le_of_pairDiff_le_one h hle₁ hle₂ hp₂
+  have hT := roundsOn_le_succ_of_pairDiff_le_one h hle hle₁ hp₁
+  have htri := relocDist_triangle (matchOptOn h A B) (matchOptOn h A₁ B₁) (matchOptOn h A₂ B₂)
+  omega
+
+/-- Simultaneous ball-and-bin insertion relocation bound ([LiLiangYuZhou2024, Claim 3.4 and
+Remark 3.5]): decomposes through `(A, insert b B)` so the intermediate ball count never exceeds
+the intermediate bin count. -/
+theorem relocDist_insert_pair_le {U' n' : ℕ} (h : Scheme U' n')
+    {A : Finset (Fin U')} {B : Finset (Fin n')} (a : Fin U') (b : Fin n')
+    (hle : A.card ≤ B.card) (hle' : (insert a A).card ≤ (insert b B).card) :
+    relocDist (matchOptOn h A B) (matchOptOn h (insert a A) (insert b B)) ≤
+      4 * roundsOn h A B + 6 :=
+  relocDist_le_of_two_step h (A₁ := A) (B₁ := insert b B)
+    hle (hle.trans (card_le_card (subset_insert b B))) hle'
+    (pairDiff_le_one_right b (fun _ => Iff.rfl)
+      fun _ hne => ⟨mem_insert_of_mem, fun hx => (mem_insert.mp hx).resolve_left hne⟩)
+    (pairDiff_le_one_left a
+      (fun _ hne => ⟨mem_insert_of_mem, fun hx => (mem_insert.mp hx).resolve_left hne⟩)
+      fun _ => Iff.rfl)
+
+/-- Simultaneous ball-and-bin deletion relocation bound ([LiLiangYuZhou2024, Claim 3.4 and
+Remark 3.5]): decomposes through `(A.erase a, B)` so the intermediate ball count never exceeds the
+intermediate bin count. -/
+theorem relocDist_delete_pair_le {U' n' : ℕ} (h : Scheme U' n')
+    {A : Finset (Fin U')} {B : Finset (Fin n')} (a : Fin U') (b : Fin n')
+    (hle : A.card ≤ B.card) (hle' : (A.erase a).card ≤ (B.erase b).card) :
+    relocDist (matchOptOn h A B) (matchOptOn h (A.erase a) (B.erase b)) ≤
+      4 * roundsOn h A B + 6 :=
+  relocDist_le_of_two_step h (A₁ := A.erase a) (B₁ := B)
+    hle (card_erase_le.trans hle) hle'
+    (pairDiff_le_one_left a
+      (fun _ hne => ⟨fun hx => mem_erase.mpr ⟨hne, hx⟩, mem_of_mem_erase⟩)
+      fun _ => Iff.rfl)
+    (pairDiff_le_one_right b (fun _ => Iff.rfl)
+      fun _ hne => ⟨fun hx => mem_erase.mpr ⟨hne, hx⟩, mem_of_mem_erase⟩)
+
+/-- A scheme-indexed cost bounded by `a + b * roundsOn h A B` for every scheme `h` has expectation
+at most `(a + 3 b) * ⌈log₂ (max |A| 2)⌉` whenever `A.card ≤ B.card`: average the pointwise bound
+and apply `expect_roundsOn_le`. -/
+theorem expect_le_of_le_add_mul_roundsOn {U' n' : ℕ} {A : Finset (Fin U')} {B : Finset (Fin n')}
+    (hle : A.card ≤ B.card) (cost : Scheme U' n' → ℕ) (a b : ℕ)
+    (hcost : ∀ h, cost h ≤ a + b * roundsOn h A B) :
+    (∑ h : Scheme U' n', (schemePMF U' n' h).toReal * (cost h : ℝ)) ≤
+      ((a + 3 * b : ℕ) : ℝ) * (Nat.clog 2 (max A.card 2) : ℝ) := by
+  have h1 := Cslib.Probability.PMF.sum_le_affine (schemePMF U' n')
+    fun h => (by exact_mod_cast hcost h : (cost h : ℝ) ≤ (a : ℝ) + (b : ℝ) * (roundsOn h A B : ℝ))
+  have hpos : (1 : ℝ) ≤ (Nat.clog 2 (max A.card 2) : ℝ) := by
+    exact_mod_cast Nat.succ_le_of_lt (Nat.clog_pos Nat.one_lt_two (by omega : 1 < max A.card 2))
+  have hmono : (Nat.clog 2 A.card : ℝ) ≤ (Nat.clog 2 (max A.card 2) : ℝ) := by
+    exact_mod_cast Nat.clog_mono_right 2 (le_max_left A.card 2)
+  have hR : (∑ h : Scheme U' n', (schemePMF U' n' h).toReal * (roundsOn h A B : ℝ)) ≤
+      3 * (Nat.clog 2 (max A.card 2) : ℝ) := by
+    linarith [expect_roundsOn_le (U' := U') hle]
+  have ha := mul_le_mul_of_nonneg_left hpos (Nat.cast_nonneg (α := ℝ) a)
+  have hb := mul_le_mul_of_nonneg_left hR (Nat.cast_nonneg (α := ℝ) b)
+  rw [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]
+  linarith
+
 /-- A scheme-indexed cost bounded by `a + b * rounds h A` for every scheme `h` has expectation at
-most `(a + 3 b) * ⌈log₂ (max |A| 2)⌉`: average the pointwise bound and apply `expect_rounds_le`. -/
+most `(a + 3 b) * ⌈log₂ (max |A| 2)⌉`: specializes `expect_le_of_le_add_mul_roundsOn` to
+`B = Finset.univ`. -/
 theorem expect_le_of_le_add_mul_rounds {U' n' : ℕ} {A : Finset (Fin U')}
     (hA : A.card ≤ n') (cost : Scheme U' n' → ℕ) (a b : ℕ)
     (hcost : ∀ h, cost h ≤ a + b * rounds h A) :
     (∑ h : Scheme U' n', (schemePMF U' n' h).toReal * (cost h : ℝ)) ≤
-      ((a + 3 * b : ℕ) : ℝ) * (Nat.clog 2 (max A.card 2) : ℝ) := by
-  have h1 := Cslib.Probability.PMF.sum_le_affine (schemePMF U' n')
-    fun h => (by exact_mod_cast hcost h : (cost h : ℝ) ≤ (a : ℝ) + (b : ℝ) * (rounds h A : ℝ))
-  have hb := mul_le_mul_of_nonneg_left (expect_rounds_le (U' := U') hA) (Nat.cast_nonneg (α := ℝ) b)
-  cast_nlinarith [Nat.clog_pos Nat.one_lt_two (by omega : 1 < max A.card 2)]
+      ((a + 3 * b : ℕ) : ℝ) * (Nat.clog 2 (max A.card 2) : ℝ) :=
+  expect_le_of_le_add_mul_roundsOn (B := (Finset.univ : Finset (Fin n')))
+    (hA.trans_eq (Finset.card_fin n').symm) cost a b hcost
 
 /-- **Lemma 3.2** ([LiLiangYuZhou2024, Section 3.1]) for ball insertion:
 expected relocation cost is `O(log (max |A| 2))`. -/
