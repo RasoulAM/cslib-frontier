@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Quantum.Measurement.Readout
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 import CslibFrontier.Tactic.EncLen
@@ -48,6 +49,8 @@ The definitions and results are original infrastructure, not a QROM security cla
 
 ## Main results
 
+* `Cslib.Quantum.OracleCircuit.computableInPolyTime_stripOracleQueries`: stripping `.query`
+  instructions from an oracle circuit runs in polynomial time.
 * `Cslib.Quantum.UniformOracleCircuitFamily.exists_resource_bound`: generation bounds exact
   encoded description length.
 * `Cslib.Quantum.UniformOracleCircuitFamily.exists_computable_resource_bound`: a computable
@@ -85,6 +88,32 @@ including unary target/control indices. Instruction lists use `encList encOracle
     (hg : ComputableInPolyTime g enc encPhaseGateCode) :
     ComputableInPolyTime (fun x => OracleGateCode.gate (g x)) enc encOracleGateCode :=
   ((ComputableInPolyTime.optionSome encPhaseGateCode).comp hg).of_enc_eq fun _ => rfl
+
+/-- Stripping `.query` instructions from an oracle circuit runs in polynomial time. -/
+@[fun_prop] theorem OracleCircuit.computableInPolyTime_stripOracleQueries {γ : Type}
+    {enc : γ ↪ List Bool} {instrs : γ → OracleCircuit}
+    (h : ComputableInPolyTime instrs enc (encList encOracleGateCode)) :
+    ComputableInPolyTime (fun x => OracleCircuit.stripOracleQueries (instrs x)) enc
+      (encList encPhaseGateCode) := by
+  let optOf : OracleGateCode → Option PhaseGateCode := fun g => match g with
+    | .gate c => some c
+    | .query => none
+  have hopt : ComputableInPolyTime optOf encOracleGateCode (encSilentOption encPhaseGateCode) :=
+    ComputableInPolyTime.of_eq fun g => by cases g <;> rfl
+  have hstep : ComputableInPolyTime (fun p : γ × OracleGateCode => match p.2 with
+      | .gate c => [c]
+      | .query => []) (encProd enc encOracleGateCode) (encList encPhaseGateCode) := by
+    have hsome : ComputableInPolyTime
+        (fun p : (γ × OracleGateCode) × PhaseGateCode => [p.2])
+        (encProd (encProd enc encOracleGateCode) encPhaseGateCode) (encList encPhaseGateCode) :=
+      ((ComputableInPolyTime.cons encPhaseGateCode).comp
+        ((ComputableInPolyTime.snd (encProd enc encOracleGateCode) encPhaseGateCode).prod
+          (ComputableInPolyTime.const []))).of_enc_eq fun _ => rfl
+    refine (ComputableInPolyTime.optionElimWithInput (body := fun _ c => [c])
+      (hopt.comp (ComputableInPolyTime.snd enc encOracleGateCode))
+      (ComputableInPolyTime.const []) hsome).of_enc_eq fun p => ?_
+    rcases p with ⟨_, _ | _⟩ <;> rfl
+  exact ComputableInPolyTime.flatMapWithInput h hstep
 
 /-- Inputs to the uniform circuit generator. The security parameter and classical input length
 are separate: distinct pairs with the same sum may generate different circuits. -/

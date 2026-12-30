@@ -33,12 +33,17 @@ formalization infrastructure.
 * `Cslib.Quantum.OracleCircuit.toCircuit`: interpretation as an existing quantum circuit.
 * `Cslib.Quantum.OracleCircuit.queryCount`, `Cslib.Quantum.OracleCircuit.gateCount`:
   independent oracle and elementary-gate counts.
+* `Cslib.Quantum.OracleCircuit.stripOracleQueries`: drops `.query` instructions from an oracle
+  circuit.
 
 ## Main results
 
 * `Cslib.Quantum.OracleCircuit.toCircuit_append`: interpretation respects sequencing.
 * `Cslib.Quantum.OracleCircuit.toCircuit_map_gate`, `.toCircuit_map_gateCode`: oracle-free
   programs recover `Circuit.ofPhaseCodes` and `Circuit.ofCodes`.
+* `Cslib.Quantum.OracleCircuit.wellFormed_stripOracleQueries`, `.eval_toCircuit_zero_oracle`:
+  stripping queries preserves well-formedness and agrees with execution against the all-zero XOR
+  oracle.
 * `Cslib.Quantum.OracleCircuit.length_toCircuit`: well-formed instructions are all executed.
 * `Cslib.Quantum.OracleCircuit.gateCount_add_queryCount`: the two costs partition the instructions.
 -/
@@ -106,6 +111,12 @@ namespace OracleCircuit
 @[expose] def gateCount (codes : OracleCircuit) : ℕ :=
   codes.countP fun g => !g.isQuery
 
+/-- Drop all `.query` instructions from an `OracleCircuit`, retaining its phase-gate sequence. -/
+@[expose] def stripOracleQueries (codes : OracleCircuit) : List PhaseGateCode :=
+  codes.flatMap fun g => match g with
+    | .gate c => [c]
+    | .query => []
+
 variable {a b m : ℕ} (H : (Fin a → Bool) → Fin b → Bool)
 
 /-- Concatenation executes the first circuit followed by the second. -/
@@ -164,6 +175,51 @@ theorem queryCount_append (codes₁ codes₂ : OracleCircuit) :
 theorem gateCount_append (codes₁ codes₂ : OracleCircuit) :
     gateCount (codes₁ ++ codes₂) = gateCount codes₁ + gateCount codes₂ :=
   List.countP_append
+
+/-- Stripping queries preserves gate well-formedness. -/
+theorem wellFormed_stripOracleQueries {codes : OracleCircuit}
+    (hwf : ∀ g ∈ codes, g.WellFormed a b m) :
+    ∀ c ∈ stripOracleQueries codes, c.WellFormed m := by
+  intro c hc
+  obtain ⟨g, hg, hcg⟩ := List.mem_flatMap.mp hc
+  cases g with
+  | query => simp at hcg
+  | gate c' =>
+    obtain rfl : c = c' := List.mem_singleton.mp hcg
+    exact hwf (.gate c) hg
+
+/-- Against the all-zero XOR oracle, every `.query` gate acts as the identity, so
+`OracleCircuit.toCircuit` agrees pointwise with `Circuit.ofPhaseCodes ∘ stripOracleQueries`. -/
+theorem eval_toCircuit_zero_oracle (codes : OracleCircuit) (ψ : Qubits m) :
+    (toCircuit m (fun (_ : Fin a → Bool) (_ : Fin b) => false) codes).eval ψ =
+      (Circuit.ofPhaseCodes m (stripOracleQueries codes)).eval ψ := by
+  induction codes generalizing ψ with
+  | nil => rfl
+  | cons g rest ih =>
+    cases g with
+    | gate c =>
+      simp only [toCircuit, stripOracleQueries, List.flatMap_cons, List.singleton_append,
+        Circuit.ofPhaseCodes, List.filterMap_cons, OracleGateCode.toPlacedGate?]
+      cases c.toPlacedGate? m with
+      | none => exact ih ψ
+      | some pg =>
+        simp only [Circuit.eval_cons]
+        exact ih (pg.eval ψ)
+    | query =>
+      simp only [toCircuit, stripOracleQueries, List.flatMap_cons, List.nil_append,
+        List.filterMap_cons, OracleGateCode.toPlacedGate?]
+      split_ifs with h
+      · simp only [Circuit.eval_cons]
+        have hid : (xorQuery (fun (_ : Fin a → Bool) (_ : Fin b) => false)
+            (Fin.castLEEmb h)).eval ψ = ψ := by
+          ext z
+          obtain ⟨⟨x, y, w⟩, rfl⟩ := (queryRegisters (Fin.castLEEmb h)).symm.surjective z
+          have h0 : y + (fun _ : Fin b => false) = y := funext fun _ => Bool.xor_false _
+          simpa only [h0] using xorQuery_eval_apply
+            (fun (_ : Fin a → Bool) (_ : Fin b) => false) (Fin.castLEEmb h) ψ x y w
+        rw [hid]
+        exact ih ψ
+      · exact ih ψ
 
 end OracleCircuit
 
