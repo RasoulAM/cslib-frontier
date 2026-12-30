@@ -12,10 +12,6 @@ import CslibFrontier.Probability.Concentration
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.StatisticalDistance.Event
-import CslibFrontier.Tactic.SumRing
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
 
 /-!
 # Robust Le Cam–Birgé and Scheffé pairwise tests
@@ -86,131 +82,98 @@ private noncomputable def birgeScalar (a b : ℝ) : ℝ :=
   if 2 * a ^ 2 + b ^ 2 = 0 then 1
   else Real.sqrt ((a ^ 2 + 2 * b ^ 2) / (2 * a ^ 2 + b ^ 2))
 
+private lemma birgeDen_eq_zero_iff {a b : ℝ} : 2 * a ^ 2 + b ^ 2 = 0 ↔ a = 0 ∧ b = 0 := by
+  rw [add_eq_zero_iff_of_nonneg_left (mul_nonneg zero_le_two (sq_nonneg a)) (sq_nonneg b),
+    mul_eq_zero, sq_eq_zero_iff, sq_eq_zero_iff, or_iff_right two_ne_zero]
+
+private lemma birgeDen_pos {a b : ℝ} (h0 : 2 * a ^ 2 + b ^ 2 ≠ 0) :
+    0 < 2 * a ^ 2 + b ^ 2 :=
+  (add_nonneg (mul_nonneg zero_le_two (sq_nonneg a)) (sq_nonneg b)).lt_of_ne' h0
+
 private theorem birgeScalar_pos {a b : ℝ} : 0 < birgeScalar a b := by
   dsimp only [birgeScalar]
   split_ifs with h0
   · exact zero_lt_one
-  · have hden : 0 < 2 * a ^ 2 + b ^ 2 :=
-      lt_of_le_of_ne (by positivity) (Ne.symm h0)
-    have hnum : 0 < a ^ 2 + 2 * b ^ 2 := by nlinarith [sq_nonneg a, sq_nonneg b]
-    exact Real.sqrt_pos.mpr (div_pos hnum hden)
+  · have hnum : 0 < a ^ 2 + 2 * b ^ 2 := add_comm (2 * b ^ 2) (a ^ 2) ▸
+      birgeDen_pos fun h => h0 (birgeDen_eq_zero_iff.mpr (birgeDen_eq_zero_iff.mp h).symm)
+    exact Real.sqrt_pos.mpr (div_pos hnum (birgeDen_pos h0))
 
 private theorem birgeScalar_le_sqrt_two {a b : ℝ} : birgeScalar a b ≤ Real.sqrt 2 := by
   dsimp only [birgeScalar]
   split_ifs with h0
-  · exact Real.one_le_sqrt.mpr (by norm_num)
-  · have hden : 0 < 2 * a ^ 2 + b ^ 2 := lt_of_le_of_ne (by positivity) (Ne.symm h0)
-    refine Real.sqrt_le_sqrt ?_
-    rw [div_le_iff₀ hden]
-    nlinarith [sq_nonneg a, sq_nonneg b]
+  · exact Real.one_le_sqrt.mpr one_le_two
+  · refine Real.sqrt_le_sqrt ((div_le_iff₀ (birgeDen_pos h0)).mpr ?_)
+    rw [mul_add]
+    exact add_le_add_left ((le_mul_of_one_le_left (sq_nonneg a) one_le_two).trans
+      (le_mul_of_one_le_left (mul_nonneg zero_le_two (sq_nonneg a)) one_le_two)) _
 
 private theorem birgeScalar_symm (a b : ℝ) :
     birgeScalar b a = (birgeScalar a b)⁻¹ := by
   dsimp only [birgeScalar]
   by_cases h0 : 2 * a ^ 2 + b ^ 2 = 0
-  · have ha : a = 0 := by nlinarith [sq_nonneg a, sq_nonneg b]
-    have hb : b = 0 := by nlinarith [sq_nonneg a, sq_nonneg b]
-    simp [ha, hb]
-  · have h0' : 2 * b ^ 2 + a ^ 2 ≠ 0 := by
-      intro hba
-      apply h0
-      linarith [sq_nonneg a, sq_nonneg b]
-    simp only [h0', h0, ↓reduceIte, ← Real.sqrt_inv, inv_div]
-    congr 1
-    ring
+  · obtain ⟨rfl, rfl⟩ := birgeDen_eq_zero_iff.mp h0
+    simp only [zero_pow two_ne_zero, mul_zero, add_zero, ↓reduceIte, inv_one]
+  · have h0' : 2 * b ^ 2 + a ^ 2 ≠ 0 := fun h =>
+      h0 (birgeDen_eq_zero_iff.mpr (birgeDen_eq_zero_iff.mp h).symm)
+    rw [ite_eq_right h0', ite_eq_right h0, ← Real.sqrt_inv, inv_div, add_comm (b ^ 2),
+      add_comm (2 * b ^ 2)]
 
 private theorem sq_mul_birgeScalar_le {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) :
     a ^ 2 * birgeScalar a b + (b ^ 2 - a ^ 2) / 3 ≤
       (a ^ 2 + b ^ 2) / 2 - (a - b) ^ 2 / 8 := by
   dsimp only [birgeScalar]
   split_ifs with h0
-  · have ha0 : a = 0 := by nlinarith [sq_nonneg a, sq_nonneg b]
-    have hb0 : b = 0 := by nlinarith [sq_nonneg a, sq_nonneg b]
-    simp [ha0, hb0]
-  · have hden : 0 < 2 * a ^ 2 + b ^ 2 := lt_of_le_of_ne (by positivity) (Ne.symm h0)
-    have hrhs_eq :
-        (a ^ 2 + b ^ 2) / 2 - (a - b) ^ 2 / 8 - (b ^ 2 - a ^ 2) / 3 =
-          (17 * a ^ 2 + 6 * a * b + b ^ 2) / 24 := by
-      ring
-    suffices h : a ^ 2 * Real.sqrt ((a ^ 2 + 2 * b ^ 2) / (2 * a ^ 2 + b ^ 2)) ≤
-        (17 * a ^ 2 + 6 * a * b + b ^ 2) / 24 by
-      linarith
-    have hrhs_nonneg : 0 ≤ (17 * a ^ 2 + 6 * a * b + b ^ 2) / 24 := by positivity
-    refine le_of_sq_le_sq ?_ hrhs_nonneg
-    rw [mul_pow, Real.sq_sqrt (div_nonneg (by positivity) hden.le), ← pow_mul]
-    rw [mul_div_assoc', div_le_iff₀ hden]
-    have hpoly :
-        ((17 * a ^ 2 + 6 * a * b + b ^ 2) / 24) ^ 2 * (2 * a ^ 2 + b ^ 2) -
-            a ^ 4 * (a ^ 2 + 2 * b ^ 2) =
-          (a - b) ^ 2 *
-            (2 * a ^ 4 + 412 * a ^ 3 * b + 99 * a ^ 2 * b ^ 2 + 14 * a * b ^ 3 + b ^ 4) /
-              576 := by
-      ring
-    have hpos : 0 ≤
-        (a - b) ^ 2 *
-          (2 * a ^ 4 + 412 * a ^ 3 * b + 99 * a ^ 2 * b ^ 2 + 14 * a * b ^ 3 + b ^ 4) / 576 := by
-      positivity
-    linarith
+  · obtain ⟨rfl, rfl⟩ := birgeDen_eq_zero_iff.mp h0
+    simp only [zero_pow two_ne_zero, mul_one, sub_self, zero_div, add_zero, le_refl]
+  · have hden := birgeDen_pos h0
+    have hnum : 0 ≤ a ^ 2 + 2 * b ^ 2 :=
+      add_nonneg (sq_nonneg a) (mul_nonneg zero_le_two (sq_nonneg b))
+    rw [← le_sub_iff_add_le]
+    refine le_of_sq_le_sq ?_ ((div_nonneg
+      (add_nonneg (mul_nonneg (Nat.ofNat_nonneg 8) (sq_nonneg a)) (sq_nonneg (3 * a + b)))
+      (Nat.ofNat_nonneg 24)).trans_eq (by ring))
+    rw [mul_pow, Real.sq_sqrt (div_nonneg hnum hden.le), ← pow_mul, mul_div_assoc',
+      div_le_iff₀ hden, ← sub_nonneg]
+    have h1 : 0 ≤ (a ^ 2 + 7 * a * b + b ^ 2) ^ 2 + (a ^ 2 + 6 * a * b) ^ 2 +
+        a ^ 2 * b * (386 * a + 12 * b) :=
+      add_nonneg (add_nonneg (sq_nonneg _) (sq_nonneg _))
+        (mul_nonneg (mul_nonneg (sq_nonneg a) hb)
+          (add_nonneg (mul_nonneg (Nat.ofNat_nonneg 386) ha)
+            (mul_nonneg (Nat.ofNat_nonneg 12) hb)))
+    exact (div_nonneg (mul_nonneg (sq_nonneg (a - b)) h1) (Nat.ofNat_nonneg 576)).trans_eq (by ring)
 
 private theorem mul_abs_birgeScalar_sub_one_le {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) :
     a * |birgeScalar a b - 1| ≤ |a - b| / 2 := by
   dsimp only [birgeScalar]
   split_ifs with h0
-  · have hnonneg : 0 ≤ |a - b| / 2 := by positivity
-    simpa using hnonneg
-  · have hden : 0 < 2 * a ^ 2 + b ^ 2 := lt_of_le_of_ne (by positivity) (Ne.symm h0)
+  · rw [sub_self, abs_zero, mul_zero]
+    exact div_nonneg (abs_nonneg _) zero_le_two
+  · have hden := birgeDen_pos h0
+    have hnum : 0 ≤ a ^ 2 + 2 * b ^ 2 :=
+      add_nonneg (sq_nonneg a) (mul_nonneg zero_le_two (sq_nonneg b))
     set w := Real.sqrt ((a ^ 2 + 2 * b ^ 2) / (2 * a ^ 2 + b ^ 2))
-    have hw_nonneg : 0 ≤ w := Real.sqrt_nonneg _
-    have hw1 : 0 < w + 1 := by linarith
-    have hw_sq : w ^ 2 - 1 = (b ^ 2 - a ^ 2) / (2 * a ^ 2 + b ^ 2) := by
-      dsimp only [w]
-      rw [Real.sq_sqrt (div_nonneg (by positivity) hden.le), div_sub_one hden.ne']
+    have hw : (1 / 2 : ℝ) ≤ w := Real.le_sqrt_of_sq_le ((le_div_iff₀ hden).mpr <|
+      sub_nonneg.mp ((div_nonneg (add_nonneg (mul_nonneg zero_le_two (sq_nonneg a))
+        (mul_nonneg (Nat.ofNat_nonneg 7) (sq_nonneg b))) (Nat.ofNat_nonneg 4)).trans_eq (by ring)))
+    have hw1 : 0 < w + 1 := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) zero_lt_one
+    have hkey : 2 * (a * (a + b)) ≤ (2 * a ^ 2 + b ^ 2) * (w + 1) :=
+      (sub_nonneg.mp ((div_nonneg (add_nonneg (mul_nonneg zero_le_two (sq_nonneg (a - b)))
+        (sq_nonneg b)) zero_le_two).trans_eq (by ring))).trans
+        (mul_le_mul_of_nonneg_left (add_le_add_left hw 1) hden.le)
+    have hw_sq : (w ^ 2 - 1) * (2 * a ^ 2 + b ^ 2) = (b - a) * (a + b) := by
+      rw [Real.sq_sqrt (div_nonneg hnum hden.le), sub_mul, div_mul_cancel₀ _ hden.ne', one_mul]
       ring
-    have habs_w : |w - 1| * (w + 1) = |a - b| * (a + b) / (2 * a ^ 2 + b ^ 2) := by
-      calc |w - 1| * (w + 1)
-          = |w - 1| * |w + 1| := by rw [abs_of_pos hw1]
-        _ = |(w - 1) * (w + 1)| := (abs_mul _ _).symm
-        _ = |w ^ 2 - 1| := by ring_nf
-        _ = |(b ^ 2 - a ^ 2) / (2 * a ^ 2 + b ^ 2)| := by rw [hw_sq]
-        _ = |b ^ 2 - a ^ 2| / (2 * a ^ 2 + b ^ 2) := by rw [abs_div, abs_of_pos hden]
-        _ = |a - b| * (a + b) / (2 * a ^ 2 + b ^ 2) := by
-            have hdiff : b ^ 2 - a ^ 2 = -(a - b) * (a + b) := by ring
-            rw [hdiff, abs_mul, abs_neg, abs_of_nonneg (add_nonneg ha hb)]
-    have hkey : 2 * (a * (a + b)) ≤ (2 * a ^ 2 + b ^ 2) * (w + 1) := by
-      have hmul : (2 * a ^ 2 + b ^ 2) * w =
-          Real.sqrt ((2 * a ^ 2 + b ^ 2) * (a ^ 2 + 2 * b ^ 2)) := by
-        calc (2 * a ^ 2 + b ^ 2) * w
-            = Real.sqrt ((2 * a ^ 2 + b ^ 2) ^ 2) *
-                Real.sqrt ((a ^ 2 + 2 * b ^ 2) / (2 * a ^ 2 + b ^ 2)) := by
-              rw [Real.sqrt_sq hden.le]
-          _ = Real.sqrt ((2 * a ^ 2 + b ^ 2) ^ 2 *
-                ((a ^ 2 + 2 * b ^ 2) / (2 * a ^ 2 + b ^ 2))) :=
-              (Real.sqrt_mul (sq_nonneg _) _).symm
-          _ = Real.sqrt ((2 * a ^ 2 + b ^ 2) * (a ^ 2 + 2 * b ^ 2)) := by
-              congr 1
-              field_simp [hden.ne']
-      have hgoal : 2 * a * b - b ^ 2 ≤ (2 * a ^ 2 + b ^ 2) * w := by
-        rw [hmul]
-        by_cases h2ab : 2 * a * b - b ^ 2 ≤ 0
-        · exact h2ab.trans (Real.sqrt_nonneg _)
-        · refine Real.le_sqrt_of_sq_le ?_
-          have hdiff :
-              (2 * a ^ 2 + b ^ 2) * (a ^ 2 + 2 * b ^ 2) - (2 * a * b - b ^ 2) ^ 2 =
-                2 * a ^ 4 + a ^ 2 * b ^ 2 + 4 * a * b ^ 3 + b ^ 4 := by
+    have hprod : |w - 1| * (w + 1) * (2 * a ^ 2 + b ^ 2) = |a - b| * (a + b) := by
+      rw [← abs_of_pos hw1, ← abs_of_pos hden, ← abs_mul, ← abs_mul, mul_comm (w - 1),
+        ← sq_sub_sq, one_pow, hw_sq, abs_mul, abs_sub_comm, abs_of_nonneg (add_nonneg ha hb)]
+    refine le_of_mul_le_mul_right ?_ (mul_pos (mul_pos hw1 hden) zero_lt_two)
+    calc a * |w - 1| * ((w + 1) * (2 * a ^ 2 + b ^ 2) * 2)
+        = 2 * a * (|w - 1| * (w + 1) * (2 * a ^ 2 + b ^ 2)) := by ring
+      _ = |a - b| * (2 * (a * (a + b))) := by
+            rw [hprod]
             ring
-          have hpos : 0 ≤ 2 * a ^ 4 + a ^ 2 * b ^ 2 + 4 * a * b ^ 3 + b ^ 4 := by positivity
-          linarith
-      linarith
-    have hcoeff : a * (a + b) / ((2 * a ^ 2 + b ^ 2) * (w + 1)) ≤ 1 / 2 := by
-      rw [div_le_div_iff₀ (mul_pos hden hw1) zero_lt_two]
-      linarith
-    calc a * |w - 1|
-        = a * (|w - 1| * (w + 1)) / (w + 1) := by field_simp [hw1.ne']
-      _ = |a - b| * (a * (a + b) / ((2 * a ^ 2 + b ^ 2) * (w + 1))) := by
-          rw [habs_w]
-          field_simp [hden.ne', hw1.ne']
-      _ ≤ |a - b| * (1 / 2) := mul_le_mul_of_nonneg_left hcoeff (abs_nonneg _)
-      _ = |a - b| / 2 := by ring
+      _ ≤ |a - b| * ((2 * a ^ 2 + b ^ 2) * (w + 1)) := mul_le_mul_of_nonneg_left hkey (abs_nonneg _)
+      _ = |a - b| / 2 * ((w + 1) * (2 * a ^ 2 + b ^ 2) * 2) := by ring
 
 /-- Clipped midpoint likelihood-ratio square root used by Le Cam and Birgé's pairwise Hellinger
 test: `√((q₀(a) + 2 q₁(a)) / (2 q₀(a) + q₁(a)))`, defaulting to `1` when both distributions vanish
@@ -257,100 +220,78 @@ theorem sum_mul_birgeWeight_le [Fintype α] (p q₀ q₁ : _root_.PMF α) :
   let a : α → ℝ := fun x => Real.sqrt (q₀ x).toReal
   let b : α → ℝ := fun x => Real.sqrt (q₁ x).toReal
   let w : α → ℝ := fun x => birgeWeight q₀ q₁ x
-  have hu2 (x : α) : u x ^ 2 = (p x).toReal := Real.sq_sqrt ENNReal.toReal_nonneg
-  have ha2 (x : α) : a x ^ 2 = (q₀ x).toReal := Real.sq_sqrt ENNReal.toReal_nonneg
-  have hb2 (x : α) : b x ^ 2 = (q₁ x).toReal := Real.sq_sqrt ENNReal.toReal_nonneg
-  have hsum_q0 :
-      ∑ x, (q₀ x).toReal * w x ≤ 1 - hellingerSq q₀ q₁ / 4 := by
-    have hpt (x : α) :
-        a x ^ 2 * w x + (b x ^ 2 - a x ^ 2) / 3 ≤ (a x ^ 2 + b x ^ 2) / 2 - (a x - b x) ^ 2 / 8 :=
-      sq_mul_birgeScalar_le (Real.sqrt_nonneg _) (Real.sqrt_nonneg _)
-    have hsum := Finset.sum_le_sum fun x (_ : x ∈ (Finset.univ : Finset α)) => hpt x
-    simp_rw [ha2, hb2] at hsum
-    have hzero : ∑ x : α, ((q₁ x).toReal - (q₀ x).toReal) / 3 = 0 := by
-      rw [← Finset.sum_div, Finset.sum_sub_distrib, sum_toReal, sum_toReal, sub_self, zero_div]
-    have hone : ∑ x : α, ((q₀ x).toReal + (q₁ x).toReal) / 2 = 1 := by
-      rw [← Finset.sum_div, Finset.sum_add_distrib, sum_toReal, sum_toReal]
-      norm_num
-    have hhell : ∑ x : α, (a x - b x) ^ 2 / 8 = hellingerSq q₀ q₁ / 4 := by
-      sum_ring [hellingerSq_eq_sum]
-    rw [Finset.sum_add_distrib, hzero, add_zero, Finset.sum_sub_distrib, hone, hhell] at hsum
-    exact hsum
+  have hH (r s : _root_.PMF α) :
+      ∑ x, (Real.sqrt (r x).toReal - Real.sqrt (s x).toReal) ^ 2 = 2 * hellingerSq r s := by
+    rw [hellingerSq_eq_sum]
+    ring
+  have hsum_q0 : ∑ x, (q₀ x).toReal * w x ≤ 1 - hellingerSq q₀ q₁ / 4 := by
+    have hsum := Finset.sum_le_sum fun x (_ : x ∈ Finset.univ) =>
+      sq_mul_birgeScalar_le (Real.sqrt_nonneg (q₀ x).toReal) (Real.sqrt_nonneg (q₁ x).toReal)
+    simp_rw [Real.sq_sqrt ENNReal.toReal_nonneg] at hsum
+    rw [Finset.sum_add_distrib, Finset.sum_sub_distrib] at hsum
+    simp_rw [← Finset.sum_div] at hsum
+    rw [Finset.sum_sub_distrib, Finset.sum_add_distrib, sum_toReal, sum_toReal, hH q₀ q₁,
+      sub_self, zero_div, add_zero] at hsum
+    exact hsum.trans_eq (by ring)
   have hterm1 :
       ∑ x : α, (u x - a x) ^ 2 * (w x - 1) ≤ 2 * (Real.sqrt 2 - 1) * hellingerSq p q₀ := by
-    have hpt (x : α) : (u x - a x) ^ 2 * (w x - 1) ≤ (Real.sqrt 2 - 1) * (u x - a x) ^ 2 := by
-      rw [mul_comm]
-      exact mul_le_mul_of_nonneg_right (sub_le_sub_right (birgeWeight_le_sqrt_two q₀ q₁ x) 1)
-        (sq_nonneg _)
-    calc ∑ x : α, (u x - a x) ^ 2 * (w x - 1)
-        ≤ ∑ x : α, (Real.sqrt 2 - 1) * (u x - a x) ^ 2 := Finset.sum_le_sum fun x _ => hpt x
-      _ = 2 * (Real.sqrt 2 - 1) * hellingerSq p q₀ := by sum_ring [hellingerSq_eq_sum]
+    refine (Finset.sum_le_sum fun x _ => mul_le_mul_of_nonneg_left
+      (sub_le_sub_right (birgeWeight_le_sqrt_two q₀ q₁ x) 1) (sq_nonneg _)).trans_eq ?_
+    rw [← Finset.sum_mul, hH p q₀]
+    ring
   have hterm2 :
       ∑ x : α, 2 * a x * (u x - a x) * (w x - 1) ≤
         2 * hellingerDist p q₀ * hellingerDist q₀ q₁ := by
     have hpt (x : α) : 2 * a x * (u x - a x) * (w x - 1) ≤ |u x - a x| * |a x - b x| := by
-      calc 2 * a x * (u x - a x) * (w x - 1)
-          ≤ |2 * a x * (u x - a x) * (w x - 1)| := le_abs_self _
-        _ = 2 * |u x - a x| * (a x * |w x - 1|) := by
-            rw [abs_mul, abs_mul, abs_mul, abs_of_nonneg (by norm_num),
-              abs_of_nonneg (Real.sqrt_nonneg _)]
-            ring
-        _ ≤ 2 * |u x - a x| * (|a x - b x| / 2) :=
-            mul_le_mul_of_nonneg_left
-              (mul_abs_birgeScalar_sub_one_le (Real.sqrt_nonneg _) (Real.sqrt_nonneg _))
-              (by positivity)
-        _ = |u x - a x| * |a x - b x| := by ring
-    have h1 : ∑ x : α, |u x - a x| ^ 2 = 2 * hellingerSq p q₀ := by
-      simp_rw [sq_abs]
-      rw [hellingerSq_eq_sum]
-      ring
-    have h2 : ∑ x : α, |a x - b x| ^ 2 = 2 * hellingerSq q₀ q₁ := by
-      simp_rw [sq_abs]
-      rw [hellingerSq_eq_sum]
-      ring
+      refine (le_abs_self _).trans ?_
+      rw [abs_mul, abs_mul, abs_mul, abs_of_nonneg zero_le_two,
+        abs_of_nonneg (Real.sqrt_nonneg _), mul_right_comm 2 (a x), mul_assoc (2 * |u x - a x|)]
+      refine (mul_le_mul_of_nonneg_left (mul_abs_birgeScalar_sub_one_le
+        (Real.sqrt_nonneg (q₀ x).toReal) (Real.sqrt_nonneg (q₁ x).toReal))
+        (mul_nonneg zero_le_two (abs_nonneg (u x - a x)))).trans_eq ?_
+      rw [mul_comm 2, mul_assoc, mul_div_cancel₀ _ two_ne_zero]
     refine (Finset.sum_le_sum fun x _ => hpt x).trans
       ((Real.sum_mul_le_sqrt_mul_sqrt _ _ _).trans_eq ?_)
-    rw [h1, h2, Real.sqrt_mul zero_le_two, Real.sqrt_mul zero_le_two,
-      hellingerDist_eq_sqrt_hellingerSq, hellingerDist_eq_sqrt_hellingerSq]
-    linear_combination (Real.sqrt (hellingerSq p q₀) * Real.sqrt (hellingerSq q₀ q₁)) *
-      Real.mul_self_sqrt (zero_le_two : (0 : ℝ) ≤ 2)
-  have hdiff_eq :
-      ∑ x : α, (p x).toReal * w x = ∑ x : α, (q₀ x).toReal * w x +
-        ∑ x : α, (u x - a x) ^ 2 * (w x - 1) + ∑ x : α, 2 * a x * (u x - a x) * (w x - 1) +
-          (∑ x : α, (p x).toReal - ∑ x : α, (q₀ x).toReal) := by
-    sum_ring [← hu2, ← ha2]
-  rw [sum_toReal, sum_toReal] at hdiff_eq
-  linarith
+    simp_rw [sq_abs]
+    rw [hH p q₀, hH q₀ q₁, Real.sqrt_mul zero_le_two, Real.sqrt_mul zero_le_two,
+      hellingerDist_eq_sqrt_hellingerSq, hellingerDist_eq_sqrt_hellingerSq,
+      mul_mul_mul_comm, Real.mul_self_sqrt zero_le_two, mul_assoc]
+  have hpt_eq (x : α) :
+      (p x).toReal * birgeWeight q₀ q₁ x = (q₀ x).toReal * w x + (u x - a x) ^ 2 * (w x - 1) +
+        2 * a x * (u x - a x) * (w x - 1) + ((p x).toReal - (q₀ x).toReal) := by
+    rw [← Real.sq_sqrt (ENNReal.toReal_nonneg (a := p x)),
+      ← Real.sq_sqrt (ENNReal.toReal_nonneg (a := q₀ x))]
+    ring
+  simp_rw [hpt_eq, Finset.sum_add_distrib, Finset.sum_sub_distrib, sum_toReal, sub_self, add_zero]
+  exact add_le_add (add_le_add hsum_q0 hterm1) hterm2
 
 /-- Robust Hellinger-ball drift bound: whenever `10 * hellingerDist p q₀ ≤ hellingerDist q₀ q₁`,
 `∑ a, (p a).toReal * birgeWeight q₀ q₁ a ≤ 1 - hellingerSq q₀ q₁ / 25`. -/
 theorem sum_mul_birgeWeight_le_of_mul [Fintype α] {p q₀ q₁ : _root_.PMF α}
     (hsep : 10 * hellingerDist p q₀ ≤ hellingerDist q₀ q₁) :
     ∑ a, (p a).toReal * birgeWeight q₀ q₁ a ≤ 1 - hellingerSq q₀ q₁ / 25 := by
-  have hsqrt2 : Real.sqrt 2 ≤ 3 / 2 :=
-    Real.sqrt_le_iff.mpr ⟨by norm_num, by norm_num⟩
-  have h0 : 0 ≤ hellingerDist p q₀ := hellingerDist_nonneg _ _
-  have h1 : 0 ≤ hellingerDist q₀ q₁ := hellingerDist_nonneg _ _
-  have hsq : 100 * hellingerSq p q₀ ≤ hellingerSq q₀ q₁ := by
-    rw [← hellingerDist_sq p q₀, ← hellingerDist_sq q₀ q₁]
-    nlinarith
-  have hprod : 10 * (hellingerDist p q₀ * hellingerDist q₀ q₁) ≤ hellingerSq q₀ q₁ := by
-    rw [← hellingerDist_sq q₀ q₁]
-    nlinarith
-  have hc1 : 2 * (Real.sqrt 2 - 1) ≤ 1 := by linarith
-  have hterm1 : 2 * (Real.sqrt 2 - 1) * hellingerSq p q₀ ≤ hellingerSq q₀ q₁ / 100 :=
-    calc 2 * (Real.sqrt 2 - 1) * hellingerSq p q₀
-        ≤ 1 * hellingerSq p q₀ := mul_le_mul_of_nonneg_right hc1 (hellingerSq_nonneg _ _)
-      _ ≤ hellingerSq q₀ q₁ / 100 := by linarith
-  have hmain := sum_mul_birgeWeight_le p q₀ q₁
-  linarith
+  have hsq : hellingerSq p q₀ ≤ hellingerSq q₀ q₁ / 100 := by
+    rw [le_div_iff₀ (Nat.ofNat_pos (n := 100)), ← hellingerDist_sq, ← hellingerDist_sq]
+    exact (by ring : hellingerDist p q₀ ^ 2 * 100 = (10 * hellingerDist p q₀) ^ 2) ▸
+      pow_le_pow_left₀ (mul_nonneg (Nat.ofNat_nonneg 10) (hellingerDist_nonneg _ _)) hsep 2
+  have hprod : 2 * hellingerDist p q₀ * hellingerDist q₀ q₁ ≤ hellingerSq q₀ q₁ / 5 := by
+    rw [le_div_iff₀ (Nat.ofNat_pos (n := 5)), ← hellingerDist_sq, sq]
+    exact (by ring : 2 * hellingerDist p q₀ * hellingerDist q₀ q₁ * 5 =
+      10 * hellingerDist p q₀ * hellingerDist q₀ q₁) ▸
+      mul_le_mul_of_nonneg_right hsep (hellingerDist_nonneg _ _)
+  have hsqrt2 : Real.sqrt 2 ≤ 3 / 2 := Real.sqrt_le_iff.mpr
+    ⟨div_nonneg (Nat.ofNat_nonneg 3) zero_le_two,
+      sub_nonneg.mp ((sq_nonneg (1 / 2 : ℝ)).trans_eq (by ring))⟩
+  have ht1 : 2 * (Real.sqrt 2 - 1) * hellingerSq p q₀ ≤ hellingerSq q₀ q₁ / 100 :=
+    (mul_le_mul_of_nonneg_right
+      (sub_nonneg.mp ((mul_nonneg zero_le_two (sub_nonneg.mpr hsqrt2)).trans_eq (by ring)))
+      (hellingerSq_nonneg _ _)).trans ((one_mul (hellingerSq p q₀)).symm ▸ hsq)
+  exact (sum_mul_birgeWeight_le p q₀ q₁).trans <|
+    (add_le_add (add_le_add_right ht1 _) hprod).trans_eq (by ring)
 
 private theorem sum_iid_mul_prod [Fintype α] (p : _root_.PMF α) (f : α → ℝ) (n : ℕ) :
     ∑ x : Fin n → α, (iid p n x).toReal * ∏ i, f (x i) = (∑ a, (p a).toReal * f a) ^ n := by
-  have hpt (x : Fin n → α) :
-      (iid p n x).toReal * ∏ i, f (x i) = ∏ i, (p (x i)).toReal * f (x i) := by
-    rw [iid_eq_pi, pi_apply, ENNReal.toReal_prod, ← Finset.prod_mul_distrib]
-  simp_rw [hpt]
+  simp_rw [iid_eq_pi, pi_apply, ENNReal.toReal_prod, ← Finset.prod_mul_distrib]
   rw [← Fintype.prod_sum (fun _ a => (p a).toReal * f a), Finset.prod_const, Finset.card_univ,
     Fintype.card_fin]
 
@@ -374,17 +315,13 @@ private theorem toOuterMeasure_iid_birgeWeight_ge_one_le_exp [Finite α]
   have hexp_base :
       ∑ a, (p a).toReal * birgeWeight q₀ q₁ a ≤ Real.exp (-hellingerSq q₀ q₁ / 25) :=
     (sum_mul_birgeWeight_le_of_mul hsep).trans <| by
-      linarith [Real.add_one_le_exp (-hellingerSq q₀ q₁ / 25)]
-  have hsum_nonneg : 0 ≤ ∑ a, (p a).toReal * birgeWeight q₀ q₁ a :=
-    Finset.sum_nonneg fun a _ => mul_nonneg ENNReal.toReal_nonneg (birgeWeight_pos _ _ a).le
-  calc ((iid p n).toOuterMeasure {x | 1 ≤ ∏ i, birgeWeight q₀ q₁ (x i)}).toReal
-      ≤ (∑ a, (p a).toReal * birgeWeight q₀ q₁ a) ^ n :=
-        toOuterMeasure_iid_birgeWeight_ge_one_le p q₀ q₁ n
-    _ ≤ Real.exp (-hellingerSq q₀ q₁ / 25) ^ n := pow_le_pow_left₀ hsum_nonneg hexp_base n
-    _ = Real.exp (-(n : ℝ) * hellingerSq q₀ q₁ / 25) := by
-        rw [← Real.exp_natCast_mul]
-        congr 1
-        ring
+      simpa only [sub_eq_add_neg, add_comm (1 : ℝ), neg_div] using
+        Real.add_one_le_exp (-hellingerSq q₀ q₁ / 25)
+  refine (toOuterMeasure_iid_birgeWeight_ge_one_le p q₀ q₁ n).trans ?_
+  refine (pow_le_pow_left₀
+    (Finset.sum_nonneg fun a _ => mul_nonneg ENNReal.toReal_nonneg (birgeWeight_pos _ _ a).le)
+    hexp_base n).trans_eq ?_
+  rw [← Real.exp_natCast_mul, mul_div_assoc', mul_neg, neg_mul]
 
 open Classical in
 /-- Le Cam–Birgé pairwise Hellinger test: outputs `true` (favoring `q₀`) iff
@@ -400,12 +337,9 @@ theorem leCamBirgeTest_false_le [Finite α] {p q₀ q₁ : _root_.PMF α}
     (hsep : 10 * hellingerDist p q₀ ≤ hellingerDist q₀ q₁) (n : ℕ) :
     ((iid p n).toOuterMeasure {x | leCamBirgeTest q₀ q₁ x = false}).toReal ≤
       Real.exp (-(n : ℝ) * hellingerSq q₀ q₁ / 25) := by
-  have hevent :
-      {x : Fin n → α | leCamBirgeTest q₀ q₁ x = false} =
-        {x : Fin n → α | 1 ≤ ∏ i, birgeWeight q₀ q₁ (x i)} := by
-    ext x
-    simp only [Set.mem_ofPred_eq, leCamBirgeTest, decide_eq_false_iff_not, not_lt]
-  rw [hevent]
+  rw [show {x : Fin n → α | leCamBirgeTest q₀ q₁ x = false} =
+      {x : Fin n → α | 1 ≤ ∏ i, birgeWeight q₀ q₁ (x i)} from Set.ext fun x => by
+    simp only [Set.mem_ofPred_eq, leCamBirgeTest, decide_eq_false_iff_not, not_lt]]
   exact toOuterMeasure_iid_birgeWeight_ge_one_le_exp hsep n
 
 /-- Type-II robustness of `leCamBirgeTest`: if `10 * h(p, q₁) ≤ h(q₀, q₁)`, then
@@ -415,33 +349,28 @@ theorem leCamBirgeTest_true_le [Finite α] {p q₀ q₁ : _root_.PMF α}
     (hsep : 10 * hellingerDist p q₁ ≤ hellingerDist q₀ q₁) (n : ℕ) :
     ((iid p n).toOuterMeasure {x | leCamBirgeTest q₀ q₁ x = true}).toReal ≤
       Real.exp (-(n : ℝ) * hellingerSq q₀ q₁ / 25) := by
-  have hsub :
-      {x : Fin n → α | leCamBirgeTest q₀ q₁ x = true} ⊆
-        {x : Fin n → α | 1 ≤ ∏ i, birgeWeight q₁ q₀ (x i)} := by
-    intro x hx
-    simp only [Set.mem_ofPred_eq, leCamBirgeTest, decide_eq_true_eq] at hx
-    have hpos : 0 < ∏ i, birgeWeight q₀ q₁ (x i) :=
-      Finset.prod_pos fun i _ => birgeWeight_pos _ _ _
-    have hprod_inv : ∏ i, birgeWeight q₁ q₀ (x i) = (∏ i, birgeWeight q₀ q₁ (x i))⁻¹ := by
-      rw [← Finset.prod_inv_distrib]
-      refine Finset.prod_congr rfl fun i _ => ?_
-      exact birgeWeight_symm q₀ q₁ (x i)
-    rw [Set.mem_ofPred_eq, hprod_inv]
-    exact (one_le_inv₀ hpos).mpr hx.le
-  refine (toOuterMeasure_toReal_mono _ hsub).trans ?_
-  rw [hellingerSq_comm q₀ q₁]
-  exact toOuterMeasure_iid_birgeWeight_ge_one_le_exp
-    (by simpa only [hellingerDist_comm q₀ q₁] using hsep) n
+  refine (toOuterMeasure_toReal_mono (t := {x | 1 ≤ ∏ i, birgeWeight q₁ q₀ (x i)}) _
+      fun x hx => ?_).trans ?_
+  · simp only [Set.mem_ofPred_eq, leCamBirgeTest, decide_eq_true_eq] at hx
+    rw [Set.mem_ofPred_eq, Finset.prod_congr rfl fun i _ => birgeWeight_symm q₀ q₁ (x i),
+      Finset.prod_inv_distrib]
+    exact (one_le_inv₀ (Finset.prod_pos fun _ _ => birgeWeight_pos _ _ _)).mpr hx.le
+  · rw [hellingerSq_comm q₀ q₁]
+    exact toOuterMeasure_iid_birgeWeight_ge_one_le_exp (hellingerDist_comm q₀ q₁ ▸ hsep) n
 
 private theorem leCamBirgeTest_radius_helper {p q q₀ q₁ : _root_.PMF α} {r : ℝ}
     (hr : 0 ≤ r) (hp : hellingerDist p q ≤ r) (hsep : 10 * r ≤ hellingerDist q₀ q₁) (n : ℕ) :
     10 * hellingerDist p q ≤ hellingerDist q₀ q₁ ∧
       Real.exp (-(n : ℝ) * hellingerSq q₀ q₁ / 25) ≤ Real.exp (-4 * (n : ℝ) * r ^ 2) := by
-  refine ⟨by linarith, Real.exp_le_exp.mpr ?_⟩
-  have hsq : 100 * r ^ 2 ≤ hellingerSq q₀ q₁ := by
-    rw [← hellingerDist_sq]
-    exact (show (10 * r) ^ 2 = 100 * r ^ 2 by ring) ▸ sq_le_sq' (by linarith) hsep
-  nlinarith [show (0 : ℝ) ≤ n from Nat.cast_nonneg n]
+  refine ⟨(mul_le_mul_of_nonneg_left hp (Nat.ofNat_nonneg 10)).trans hsep,
+    Real.exp_le_exp.mpr ?_⟩
+  have hsq : 4 * r ^ 2 ≤ hellingerSq q₀ q₁ / 25 := by
+    rw [le_div_iff₀ (Nat.ofNat_pos (n := 25)), ← hellingerDist_sq]
+    exact (by ring : 4 * r ^ 2 * 25 = (10 * r) ^ 2) ▸
+      pow_le_pow_left₀ (mul_nonneg (Nat.ofNat_nonneg 10) hr) hsep 2
+  have hmul := neg_le_neg (mul_le_mul_of_nonneg_left hsq (Nat.cast_nonneg n))
+  exact (by ring : -(n : ℝ) * hellingerSq q₀ q₁ / 25 = -((n : ℝ) * (hellingerSq q₀ q₁ / 25))) ▸
+    hmul.trans_eq (by ring)
 
 /-- Radius specialization of `leCamBirgeTest_false_le`: if `h(p, q₀) ≤ r` and
 `10 * r ≤ h(q₀, q₁)`, the rejection probability is at most `Real.exp (-4 * n * r ^ 2)`. -/
@@ -474,16 +403,16 @@ variable [Fintype α]
   Finset.univ.filter fun a => (q₁ a).toReal < (q₀ a).toReal
 
 /-- A distribution's Scheffé set against itself is empty. -/
-theorem scheffeSet_self (q : _root_.PMF α) : scheffeSet q q = ∅ := by
-  ext a
-  simp [scheffeSet]
+theorem scheffeSet_self (q : _root_.PMF α) : scheffeSet q q = ∅ :=
+  Finset.filter_false_of_mem fun _ _ => lt_irrefl _
 
 /-- Scheffé's identity: the probability gap on `scheffeSet q₀ q₁` equals `dist q₀ q₁`. -/
 theorem scheffeSet_sub_eq_dist (q₀ q₁ : _root_.PMF α) :
     (q₀.toOuterMeasure (scheffeSet q₀ q₁ : Set α)).toReal -
         (q₁.toOuterMeasure (scheffeSet q₀ q₁ : Set α)).toReal =
       dist q₀ q₁ := by
-  simpa [scheffeSet] using (dist_eq_toOuterMeasure_toReal_sub q₀ q₁).symm
+  simpa only [scheffeSet, coe_filter, mem_univ, true_and] using
+    (dist_eq_toOuterMeasure_toReal_sub q₀ q₁).symm
 
 end ScheffeBasic
 
@@ -494,9 +423,9 @@ end ScheffeBasic
 
 private theorem empiricalMass_hoeffding_prep [DecidableEq α] (p : _root_.PMF α)
     (A : Finset α) (n : ℕ) :
-    ∀ (_ : Fin n) (a : α), a ∈ p.support → (if a ∈ A then (1 : ℝ) else 0) ∈ Set.Icc 0 1 := by
-  intro _ a _
-  split_ifs <;> constructor <;> norm_num
+    ∀ (_ : Fin n) (a : α), a ∈ p.support → (if a ∈ A then (1 : ℝ) else 0) ∈ Set.Icc 0 1 :=
+  fun _ a _ => by by_cases ha : a ∈ A <;> simp only [ha, ↓reduceIte, Set.mem_Icc, zero_le_one,
+    le_rfl, and_self]
 
 private theorem sum_indicator_mean [Fintype α] [DecidableEq α] (p : _root_.PMF α) (A : Finset α)
     (n : ℕ) :
@@ -506,8 +435,7 @@ private theorem sum_indicator_mean [Fintype α] [DecidableEq α] (p : _root_.PMF
   rw [toOuterMeasure_apply_toReal, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
     nsmul_eq_mul]
   congr 1
-  refine Finset.sum_congr rfl fun a _ => ?_
-  simp
+  exact Finset.sum_congr rfl fun a _ => by simp only [mul_ite, mul_one, mul_zero, SetLike.mem_coe]
 
 section ScheffeHoeffding
 
@@ -524,12 +452,11 @@ theorem toOuterMeasure_empiricalMass_le_sub_le (p : _root_.PMF α) (A : Finset �
   have h := pi_sum_le_mean_sub_card_mul (fun _ : Fin n => p)
     (fun _ a => if a ∈ A then (1 : ℝ) else 0) (empiricalMass_hoeffding_prep p A n) hγ
   rw [Fintype.card_fin, sum_indicator_mean, ← iid_eq_pi] at h
-  have hevent : {x : Fin n → α | empiricalMass A x ≤ (p.toOuterMeasure (A : Set α)).toReal - γ} =
+  rwa [show {x : Fin n → α | empiricalMass A x ≤ (p.toOuterMeasure (A : Set α)).toReal - γ} =
       {x | ∑ j : Fin n, (if x j ∈ A then (1 : ℝ) else 0) ≤
-        n * (p.toOuterMeasure (A : Set α)).toReal - n * γ} := Set.ext fun x => by
-    simp only [Set.mem_ofPred_eq, empiricalMass, div_le_iff₀ (Nat.cast_pos.mpr hn : (0 : ℝ) < n)]
-    exact ⟨fun hx => by linarith, fun hx => by linarith⟩
-  rwa [hevent]
+        n * (p.toOuterMeasure (A : Set α)).toReal - n * γ} from Set.ext fun x => by
+    simp only [Set.mem_ofPred_eq, empiricalMass, div_le_iff₀ (Nat.cast_pos.mpr hn : (0 : ℝ) < n),
+      mul_comm _ (n : ℝ), mul_sub]]
 
 /-- Upper-tail Hoeffding concentration for `empiricalMass A x` with positive sample size `0 < n`.
 -/
@@ -542,12 +469,11 @@ theorem toOuterMeasure_add_le_empiricalMass_le (p : _root_.PMF α) (A : Finset �
   have h := pi_sum_ge_mean_add_card_mul (fun _ : Fin n => p)
     (fun _ a => if a ∈ A then (1 : ℝ) else 0) (empiricalMass_hoeffding_prep p A n) hγ
   rw [Fintype.card_fin, sum_indicator_mean, ← iid_eq_pi] at h
-  have hevent : {x : Fin n → α | (p.toOuterMeasure (A : Set α)).toReal + γ ≤ empiricalMass A x} =
+  rwa [show {x : Fin n → α | (p.toOuterMeasure (A : Set α)).toReal + γ ≤ empiricalMass A x} =
       {x | n * (p.toOuterMeasure (A : Set α)).toReal + n * γ ≤
-        ∑ j : Fin n, (if x j ∈ A then (1 : ℝ) else 0)} := Set.ext fun x => by
-    simp only [Set.mem_ofPred_eq, empiricalMass, le_div_iff₀ (Nat.cast_pos.mpr hn : (0 : ℝ) < n)]
-    exact ⟨fun hx => by linarith, fun hx => by linarith⟩
-  rwa [hevent]
+        ∑ j : Fin n, (if x j ∈ A then (1 : ℝ) else 0)} from Set.ext fun x => by
+    simp only [Set.mem_ofPred_eq, empiricalMass, le_div_iff₀ (Nat.cast_pos.mpr hn : (0 : ℝ) < n),
+      mul_comm _ (n : ℝ), mul_add]]
 
 /-- Two-sided Hoeffding concentration for `empiricalMass A x` with positive sample size `0 < n`:
 `P^{\otimes n}(γ ≤ |empiricalMass A x - p(A)|) ≤ 2 * Real.exp (-2 * n * γ ^ 2)`. -/
@@ -555,11 +481,12 @@ theorem abs_empiricalMass_sub_ge_le (p : _root_.PMF α) (A : Finset α) {n : ℕ
     {γ : ℝ} (hγ : 0 ≤ γ) :
     ((iid p n).toOuterMeasure
       {x | γ ≤ |empiricalMass A x - (p.toOuterMeasure (A : Set α)).toReal|}).toReal ≤
-        2 * Real.exp (-2 * (n : ℝ) * γ ^ 2) := by
-  refine (toOuterMeasure_abs_sub_ge_toReal_le (iid p n) (empiricalMass A)
-    (p.toOuterMeasure (A : Set α)).toReal γ).trans ?_
-  linarith [toOuterMeasure_add_le_empiricalMass_le p A hn hγ,
-    toOuterMeasure_empiricalMass_le_sub_le p A hn hγ]
+        2 * Real.exp (-2 * (n : ℝ) * γ ^ 2) :=
+  (toOuterMeasure_abs_sub_ge_toReal_le (iid p n) (empiricalMass A)
+    (p.toOuterMeasure (A : Set α)).toReal γ).trans <|
+    two_mul (Real.exp (-2 * (n : ℝ) * γ ^ 2)) ▸
+      add_le_add (toOuterMeasure_add_le_empiricalMass_le p A hn hγ)
+        (toOuterMeasure_empiricalMass_le_sub_le p A hn hγ)
 
 end ScheffeHoeffding
 
@@ -577,28 +504,6 @@ empirical frequency of `scheffeSet q₀ q₁` is at least `(q₀(A) + q₁(A)) /
     (((q₀.toOuterMeasure (A : Set α)).toReal + (q₁.toOuterMeasure (A : Set α)).toReal) / 2 ≤
       empiricalMass A x)
 
-omit [DecidableEq α] in
-private theorem scheffeTest_mid_sub_le {p q₀ q₁ : _root_.PMF α} {γ : ℝ}
-    (hsep : dist p q₀ + γ ≤ dist q₀ q₁ / 2) :
-    ((q₀.toOuterMeasure (scheffeSet q₀ q₁ : Set α)).toReal +
-        (q₁.toOuterMeasure (scheffeSet q₀ q₁ : Set α)).toReal) / 2 ≤
-      (p.toOuterMeasure (scheffeSet q₀ q₁ : Set α)).toReal - γ := by
-  have hgap := scheffeSet_sub_eq_dist q₀ q₁
-  have hp0 := (abs_le.mp (abs_toOuterMeasure_toReal_sub_le_dist p q₀
-    (scheffeSet q₀ q₁ : Set α))).1
-  linarith
-
-omit [DecidableEq α] in
-private theorem le_scheffeTest_mid {p q₀ q₁ : _root_.PMF α} {γ : ℝ}
-    (hsep : dist p q₁ + γ ≤ dist q₀ q₁ / 2) :
-    (p.toOuterMeasure (scheffeSet q₀ q₁ : Set α)).toReal + γ ≤
-      ((q₀.toOuterMeasure (scheffeSet q₀ q₁ : Set α)).toReal +
-        (q₁.toOuterMeasure (scheffeSet q₀ q₁ : Set α)).toReal) / 2 := by
-  have hgap := scheffeSet_sub_eq_dist q₀ q₁
-  have hp1 := (abs_le.mp (abs_toOuterMeasure_toReal_sub_le_dist p q₁
-    (scheffeSet q₀ q₁ : Set α))).2
-  linarith
-
 /-- Robust Type-I bound for `scheffeTest` with positive sample size `0 < n`: under any `p` with
 `dist p q₀ + γ ≤ dist q₀ q₁ / 2`, the probability of outputting `false` is at most
 `Real.exp (-2 * n * γ ^ 2)`. -/
@@ -609,7 +514,11 @@ theorem scheffeTest_false_le {p q₀ q₁ : _root_.PMF α} {γ : ℝ} (hγ : 0 �
   refine (toOuterMeasure_toReal_mono _ fun x hx => ?_).trans
     (toOuterMeasure_empiricalMass_le_sub_le p (scheffeSet q₀ q₁) hn hγ)
   simp only [Set.mem_ofPred_eq, scheffeTest, decide_eq_false_iff_not, not_le] at hx
-  exact hx.le.trans (scheffeTest_mid_sub_le hsep)
+  have hnn := add_nonneg (neg_le_iff_add_nonneg.mp (abs_le.mp
+    (abs_toOuterMeasure_toReal_sub_le_dist p q₀ (scheffeSet q₀ q₁ : Set α))).1)
+    (sub_nonneg.mpr hsep)
+  rw [← scheffeSet_sub_eq_dist q₀ q₁] at hnn
+  exact hx.le.trans (sub_nonneg.mp (hnn.trans_eq (by ring)))
 
 /-- Robust Type-II bound for `scheffeTest` with positive sample size `0 < n`: under any `p` with
 `dist p q₁ + γ ≤ dist q₀ q₁ / 2`, the probability of outputting `true` is at most
@@ -621,7 +530,11 @@ theorem scheffeTest_true_le {p q₀ q₁ : _root_.PMF α} {γ : ℝ} (hγ : 0 �
   refine (toOuterMeasure_toReal_mono _ fun x hx => ?_).trans
     (toOuterMeasure_add_le_empiricalMass_le p (scheffeSet q₀ q₁) hn hγ)
   simp only [Set.mem_ofPred_eq, scheffeTest, decide_eq_true_eq] at hx
-  exact (le_scheffeTest_mid hsep).trans hx
+  have hnn := add_nonneg (sub_nonneg.mpr (abs_le.mp
+    (abs_toOuterMeasure_toReal_sub_le_dist p q₁ (scheffeSet q₀ q₁ : Set α))).2)
+    (sub_nonneg.mpr hsep)
+  rw [← scheffeSet_sub_eq_dist q₀ q₁] at hnn
+  exact (sub_nonneg.mp (hnn.trans_eq (by ring))).trans hx
 
 end ScheffePairwise
 
