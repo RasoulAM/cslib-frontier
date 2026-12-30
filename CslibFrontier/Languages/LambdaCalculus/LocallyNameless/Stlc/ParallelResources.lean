@@ -129,18 +129,20 @@ theorem scratchExponent_le (n : ℕ) : scratchExponent n ≤ Nat.clog 2 (n + 2) 
 /-- Factored resource bound in terms of input size, iteration count and the
 kernel bounds. The shared capacity counts toward peak live space. -/
 @[expose] def inferenceLimits (n M d : ℕ) (sort cc : Usage) : Usage :=
-  ⟨(d + 1) * (456 + 32 * Nat.clog 2 (n + 2) + 2 * sort.time + 2 * cc.time),
-   (d + 1) * (1100 * (n + 1) + 2 * sort.work + 2 * cc.work),
+  ⟨(d + 1) * (408 + 32 * Nat.clog 2 (n + 2) + sort.time + cc.time),
+   (d + 1) * (960 * (n + 1) + sort.work + cc.work),
    max (M + 60 * (n + 1)) (max cc.liveWords sort.liveWords)⟩
 
--- Charge setup and the terminal guard once. Each round and each peeling wave
--- can occur at most k times. This arithmetic applies to both time and work.
-private theorem scale_cost {k initial guard body finish wave bound : ℕ}
-    (positive : 0 < k) (single : initial + guard + finish + body + wave ≤ bound) :
-    initial + (k * body + guard + (finish + k * wave)) ≤ k * bound := by
-  have fixed := Nat.le_mul_of_pos_left (initial + guard + finish) positive
-  refine le_trans ?_ (Nat.mul_le_mul_left k single)
-  rw [Nat.mul_add, Nat.mul_add k (initial + guard + finish)]
+-- Charge a strict round and a wave to each of the first d units. The last
+-- unit covers setup, the terminal round, finishing and one more wave.
+private theorem scale_cost {d initial guard body last finish wave bound : ℕ}
+    (strict : body + wave ≤ bound)
+    (final : initial + guard + last + guard + finish + wave ≤ bound) :
+    initial + ((d * body + guard + (last + guard)) + (finish + (d + 1) * wave)) ≤
+      (d + 1) * bound := by
+  rw [Nat.succ_mul d, Nat.succ_mul d]
+  have := Nat.mul_le_mul_left d strict
+  rw [Nat.mul_add] at this
   omega
 
 /-- Common upper bound for direct publication and publication by sorting records. -/
@@ -148,8 +150,9 @@ private theorem scale_cost {k initial guard body finish wave bound : ℕ}
   ⟨35 + sort.time, 5 + 30 * n + sort.work, max (M + 2 * n) sort.liveWords⟩
 
 /-- A common bound at principal depth on success and at the vertex count
-on all inputs. The sort cost is zero for direct publication. Both labeling sites
-use the same code and resource bound. -/
+on all inputs. The sort cost is zero for direct publication. Labeling runs once
+at setup and at most once per strict round. The last publication survives through
+quotient extraction. -/
 theorem InferenceLayout.limit_estimate (layout : InferenceLayout n M)
     (kernels : layout.finish.round.Kernels rule P w) {sort cc : Usage}
     (pub : kernels.publisher.limit ≤ (publicationLimit (3 * n) M sort))
@@ -163,9 +166,9 @@ theorem InferenceLayout.limit_estimate (layout : InferenceLayout n M)
   obtain ⟨lt, lw, ls⟩ := label
   simp only [publicationLimit] at pt pw ps
   simp only [InferenceLayout.limit, Usage.le_iff, Usage.thenDo_time, Usage.thenDo_work,
-    Usage.thenDo_liveWords, Usage.loopLimit, setupLimit, RoundLayout.limit, FinishLayout.limit,
-    inferenceLimits, exp, max_le_iff]
-  refine ⟨scale_cost (Nat.succ_pos d) ?_, scale_cost (Nat.succ_pos d) ?_, ?_⟩ <;> omega
+    Usage.thenDo_liveWords, Usage.loopLimit, setupLimit, RoundLayout.saturationLimit,
+    RoundLayout.limit, FinishLayout.limit, inferenceLimits, exp, max_le_iff]
+  refine ⟨scale_cost ?_ ?_, scale_cost ?_ ?_, ?_⟩ <;> omega
 
 /-- At most eight slots per row fit under the square of the shifted row count. -/
 theorem input_log_bound {slots n : ℕ} (h : slots ≤ 8 * n) :
@@ -184,7 +187,7 @@ theorem inferenceLimits_time (n M depth : ℕ) (sort scatter : Usage) {b s : ℕ
     (descTime : sort.time ≤ b * Nat.clog 2 (n + 2))
     (scatterTime : scatter.time ≤ s * Nat.clog 2 (n + 2)) :
     (inferenceLimits n M depth sort (labelingLimit (3 * n) (2 * n) M scatter)).time ≤
-      (depth + 1) * ((1552 + 2 * b + 8 * s) * (Nat.clog 2 (n + 2)) ^ 2) := by
+      (depth + 1) * ((972 + b + 4 * s) * (Nat.clog 2 (n + 2)) ^ 2) := by
   let L := Nat.clog 2 (n + 2)
   let ℓ := Nat.clog 2 (3 * n)
   let t := (3 * n + 2 * n).log2
@@ -207,10 +210,9 @@ theorem inferenceLimits_time (n M depth : ℕ) (sort scatter : Usage) {b s : ℕ
       _ = _ := by ring
   apply Nat.mul_le_mul_left
   calc
-    _ ≤ 488 * L ^ 2 + 2 * (b * L ^ 2) + 2 * ((532 + 4 * s) * L ^ 2) :=
+    _ ≤ 440 * L ^ 2 + b * L ^ 2 + (532 + 4 * s) * L ^ 2 :=
       Nat.add_le_add (Nat.add_le_add (by omega)
-        (Nat.mul_le_mul_left _ (descTime.trans (Nat.mul_le_mul_left _ square))))
-        (Nat.mul_le_mul_left _ component)
+        (descTime.trans (Nat.mul_le_mul_left _ square))) component
     _ = _ := by ring
 
 /-- A concrete implementation chooses a layout and two kernels for the configured

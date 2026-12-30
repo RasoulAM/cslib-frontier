@@ -204,11 +204,11 @@ shared memory, live word and word width bounds are explicit. -/
 structure Both (ctx : ContextLayout src names Δ) (S : ℕ) : Prop where
   /-- Concurrent writes take the minimum. -/
   minCrcw : Infers ctx (openMinCrcwSolver (crcwWorkspaceWords_le n) (crcwWidth n))
-    S (a := 1656) (b := 58) (lanes := 16) (shared := 85) (live := 145)
+    S (a := 1024) (b := 58) (lanes := 16) (shared := 85) (live := 145)
     (width := 7 + Nat.clog 2 (S + 1))
   /-- All writes are exclusive. -/
   crew : Infers ctx (openCrewSolver (crewWorkspaceWords_le n) (crewWidth n))
-    S (a := 262344) (b := 26142) (lanes := 224) (shared := 341) (live := 2133)
+    S (a := 131368) (b := 26142) (lanes := 224) (shared := 341) (live := 2133)
     (width := 9 + 3 * Nat.clog 2 (S + 1))
 
 /-- Apply both solvers to any supplied layout. `S` can be the physical row

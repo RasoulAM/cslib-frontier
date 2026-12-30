@@ -124,7 +124,7 @@ private theorem leafName_of_winner {names : Fin k ↪ Base} {a : Fin k} {c : Fin
   · omega
 
 private theorem published_name
-    (pub : PinCheck.Published layout.finish (pins fit) mem label)
+    (pub : layout.finish.round.Published label (pins fit).mark mem)
     (names : Fin k ↪ Base) (c : Fin (3 * n)) :
     leafName layout names mem c = .inr c ∨
       ∃ a, label (atomVertex fit a) = c := by

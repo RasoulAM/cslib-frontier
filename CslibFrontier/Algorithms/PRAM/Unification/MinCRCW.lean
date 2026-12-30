@@ -55,8 +55,7 @@ columns start at `base`, after the controller words. -/
 /-- Bound for the concrete loop, including the final status read.
 The parameter `d` bounds the number of strict decomposition rounds. -/
 @[expose] def minCrcwLimit (layout : RoundLayout n s M) (d : ℕ) : Usage :=
-  (⟨3, 3, M + 1⟩ : Usage).loopLimit
-    (layout.limit ⟨14, 2 + 12 * n, M + 2 * n⟩ (crcwLimit n s M)) (d + 1)
+  layout.saturationLimit ⟨14, 2 + 12 * n, M + 2 * n⟩ (crcwLimit n s M) d
 
 /-- Time is quadratic in the logarithm per round, plus the reduction depth.
 Shared words and the largest set of local words are charged only once. -/
@@ -64,7 +63,8 @@ theorem minCrcwLimit_bounds (layout : RoundLayout n s M) (d : ℕ) :
     (layout.minCrcwLimit d).time ≤
       (d + 1) * (16 * layout.exponent + 386 * (Nat.clog 2 (n + s + 2)) ^ 2) + 3 ∧
     (layout.minCrcwLimit d).liveWords ≤ M + max (4 * 2 ^ layout.exponent) (8 * n + 5 * s) := by
-  simp only [minCrcwLimit, Usage.loopLimit, limit, crcwLimit, labelingLimit,
+  simp only [minCrcwLimit, saturationLimit, Usage.loopLimit, Usage.thenDo, limit, crcwLimit,
+    labelingLimit,
     labelingLimitWithin_time, labelingLimitWithin_space, ComponentLabeling.MinimumScatter.limit]
   constructor
   · let L := Nat.clog 2 (n + s + 2)
@@ -78,7 +78,8 @@ theorem minCrcwLimit_bounds (layout : RoundLayout n s M) (d : ℕ) :
       (show 85 + 13 + Nat.clog 2 n * 8 + 8 * (n + s).log2 ≤ 114 * L by omega)
     rw [Nat.mul_mul_mul_comm, ← sq] at product
     dsimp only [L] at product square
-    exact Nat.add_le_add (Nat.mul_le_mul_left _ (by omega)) le_rfl
+    rw [Nat.succ_mul d, ← Nat.add_assoc, Nat.add_assoc (d * _)]
+    exact Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_left d (by omega)) (by omega)) le_rfl
   · have := Nat.two_pow_pos layout.exponent
     omega
 
@@ -100,7 +101,8 @@ theorem saturate_minCrcw {L : Language} (layout : RoundLayout n s M)
       (layout.minCrcwLimit d)
       (fun m => ∃ next, layout.graph.components.ReadsFlatLabels m next ∧
         SaturationExit G requests (Setoid.ker next) (m layout.clash).val ∧
-        (m layout.running).val = 0 ∧ layout.StaticReads input tag m) := by
+        (m layout.running).val = 0 ∧ layout.StaticReads input tag m ∧
+        layout.Published next tag m) := by
   intro d kernels
   have stable : n ∈ {i | G.rounds requests i = G.closure requests} := by
     simpa using G.rounds_eq_closure_card requests

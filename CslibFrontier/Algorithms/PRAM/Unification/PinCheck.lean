@@ -153,19 +153,14 @@ variable {n s k M w P e : ℕ} {rule : WriteRule} {L : Language}
   {before after : Memory M w} {labels : Fin n → Fin n}
   (layout : FinishLayout n s M) (pins : Pins n k) (buffer : Block (2 ^ e) M)
 
-/-- Each class receives its least pin or the sentinel `n`. -/
-@[expose] def Published (memory : Memory M w) (label : Fin n → Fin n) : Prop :=
-  ClashFlags.Inputs.Published
-    ⟨label, pins.mark, fun i => (memory (layout.round.graph.anchors.cell i)).val⟩
-
 /-- One memory contains the binary solution, the winning pins and the decision bit. -/
 structure Result (G : RankedTermGraph L (Fin n)) (arrow : L.Functions 2)
     (requests : List (Fin n × Fin n)) (memory : Memory M w) (waves : ℕ) : Prop where
   /-- The binary solution is preserved. -/
   binary : BinarySolveResult layout G arrow requests memory waves
-  /-- Publication uses the same labels as the solver. -/
+  /-- Each class receives its least pin or the sentinel `n`, using the solver's labels. -/
   published : ∀ {label}, layout.round.graph.components.ReadsFlatLabels memory label →
-    Published layout pins memory label
+    layout.round.Published label pins.mark memory
   /-- Both the cycle test and the pin checks must pass. -/
   accepts_iff : ∀ {label}, layout.round.graph.components.ReadsFlatLabels memory label →
     (Accepts buffer memory ↔
@@ -319,7 +314,7 @@ theorem program_spec (publish : Publisher layout.round.graph scratch rule P w)
   refine ⟨_, Program.run_seq (Program.run_seq init pub) run, fun x h => (h (Set.mem_univ x)).elim,
     Usage.thenDo_mono (Usage.thenDo_mono cost cost') bound, keep_result kept current, ?_, ?_⟩
   · intro l h
-    simp only [Published, eq h, anchors]
+    simp only [RoundLayout.Published, eq h, anchors]
     exact published
   · intro l h
     have tag (i) := (kept_table kept i).1
