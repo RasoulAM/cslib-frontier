@@ -57,6 +57,8 @@ No `CslibFrontierResults/` entry is claimed.
   `totalSumsCtResidues` with `rowSum` under `1 < m → 0 < q`.
 * `Cslib.Crypto.RLWE.SlotBatching.totalSumResidues_eq`: agreement of `totalSumResidues` with
   `totalSum` under `0 < q`.
+* `Cslib.Crypto.RLWE.SlotBatching.foldl_addResidues_replicate_zero`: zero-preservation lemma for
+  folding `addResidues q` over lists whose entries all equal `List.replicate d 0`.
 * `Cslib.Crypto.RLWE.SlotBatching.fullLinearResidues_zero`: zero-collapse lemma for
   `fullLinearResidues` for arbitrary `d, q, b, ℓ : ℕ` whenever `babyKeys = [] ∨ giantKeys = []`.
 * `Cslib.Crypto.RLWE.SlotBatching.fullLinearResidues_eq`: agreement of `fullLinearResidues` with
@@ -136,6 +138,17 @@ theorem totalSumResidues_eq {m q ℓ : ℕ} (b : ℕ) (hq : 0 < q)
     automorphKeySwitchResidues_eq b _ (odd_two_mul_two_pow_sub_one m) swapKey,
     ctAddResidues_eq]
 
+/-- Folding `addResidues q` from `List.replicate d 0` over a list whose entries all equal
+`List.replicate d 0` yields `List.replicate d 0` for all `d, q : ℕ`. -/
+theorem foldl_addResidues_replicate_zero (d q : ℕ) (l : List (List ℕ))
+    (hl : ∀ x ∈ l, x = List.replicate d 0) :
+    l.foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldl_cons, hl x (by simp), addResidues_replicate_zero]
+    exact ih fun y hy => hl y (by simp [hy])
+
 /-- `fullLinearResidues` outputs the canonical all-zero residue pair for any `d, q, b, ℓ : ℕ`
 (including `d = 0` and `q = 0`) whenever `babyKeys = [] ∨ giantKeys = []`. -/
 theorem fullLinearResidues_zero {d q b ℓ : ℕ}
@@ -146,15 +159,6 @@ theorem fullLinearResidues_zero {d q b ℓ : ℕ}
     (ct : List ℕ × List ℕ) :
     fullLinearResidues d q b ℓ babyKeys giantKeys swapKey diagSame diagCross ct =
       (List.replicate d 0, List.replicate d 0) := by
-  have hstep : addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
-  have hrep (l : List (List ℕ)) (hl : ∀ x ∈ l, x = List.replicate d 0) :
-      l.foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 := by
-    induction l with
-    | nil => rfl
-    | cons x xs ih =>
-      simp only [List.foldl_cons, hl x (by simp), hstep]
-      exact ih fun y hy => hl y (by simp [hy])
   have hzero (diag : List (List (List ℤ))) (c : List ℕ × List ℕ) :
       bsgsDiagResidues d q b ℓ babyKeys giantKeys diag c =
         (List.replicate d 0, List.replicate d 0) := by
@@ -162,16 +166,16 @@ theorem fullLinearResidues_zero {d q b ℓ : ℕ}
     · simp only [bsgsDiagResidues, List.length_nil, List.range_zero, List.map_nil, List.foldl_nil,
         List.map_map]
       exact Prod.ext
-        (hrep _ fun x hx => by
+        (foldl_addResidues_replicate_zero d q _ fun x hx => by
           rcases List.mem_map.mp hx with ⟨_, _, rfl⟩
           simp [rotStepResidues])
-        (hrep _ fun x hx => by
+        (foldl_addResidues_replicate_zero d q _ fun x hx => by
           rcases List.mem_map.mp hx with ⟨_, _, rfl⟩
           simp [rotStepResidues])
     · simp [bsgsDiagResidues]
   rw [fullLinearResidues]
   dsimp only
-  rw [hzero diagSame ct, hzero diagCross, ctAddResidues, hstep]
+  rw [hzero diagSame ct, hzero diagCross, ctAddResidues, addResidues_replicate_zero]
 
 /-- `fullLinearResidues` agrees with `fullLinear` on canonical residue projections whenever
 `n₁ ≠ 0 → n₂ ≠ 0 → 0 < q` (when `n₁ = 0` or `n₂ = 0`, both sides equal the zero ciphertext
