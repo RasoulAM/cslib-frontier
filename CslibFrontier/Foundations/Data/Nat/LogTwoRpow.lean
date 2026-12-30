@@ -31,6 +31,8 @@ together with `⌈log_b n⌉ ≤ 2 log_b n` for `n ≥ b` (`Nat.clog_le_two_mul_
 ## Main results
 
 * `Real.pow_rpow_logb`: `(a ^ k) ^ Real.logb a b = b ^ k` for `0 < a`, `a ≠ 1`, and `0 < b`.
+* `Cslib.ForMathlib.Real.half_mul_rpow_mul_le_rpow`: `1 / 2 * a ^ (ε * x) ≤ b ^ x` when
+  `a ^ ε ≤ 2 * b`, `0 ≤ a` and `0 ≤ x ≤ 1`.
 * `Nat.pow_clog_le_mul_rpow_logb`: `a ^ ⌈log_b n⌉ ≤ a n ^ log_b a` for `n ≠ 0`.
 * `Nat.rpow_logb_le_mul_pow_log`: `n ^ log_b a ≤ a a ^ ⌊log_b n⌋`, including `n = 0`.
 * `Nat.pow_clog_two_le_mul_rpow_logb`, `Nat.rpow_logb_le_mul_pow_log_two`: the base-`2` cases.
@@ -51,6 +53,20 @@ theorem pow_rpow_logb {a b : ℝ} (ha : 0 < a) (ha1 : a ≠ 1) (hb : 0 < b) (k :
     Real.rpow_logb ha ha1 hb, Real.rpow_natCast]
 
 end Real
+
+namespace Cslib.ForMathlib.Real
+
+/-- **Rounding keeps a fractional power.** If `a ^ ε ≤ 2 * b` for `0 ≤ a`, then
+`1 / 2 * a ^ (ε * x) ≤ b ^ x` for every `0 ≤ x ≤ 1`. -/
+theorem half_mul_rpow_mul_le_rpow {a b ε x : ℝ} (ha : 0 ≤ a) (h : a ^ ε ≤ 2 * b)
+    (hx : 0 ≤ x) (hx1 : x ≤ 1) : 1 / 2 * a ^ (ε * x) ≤ b ^ x := by
+  have hb : 0 ≤ b := by linarith only [h, Real.rpow_nonneg ha ε]
+  have h' := Real.rpow_le_rpow (Real.rpow_nonneg ha ε) h hx
+  rw [← Real.rpow_mul ha, Real.mul_rpow zero_le_two hb] at h'
+  linarith only [h', mul_le_mul_of_nonneg_right (Real.rpow_le_self_of_one_le one_le_two hx1)
+    (Real.rpow_nonneg hb x)]
+
+end Cslib.ForMathlib.Real
 
 namespace Nat
 
