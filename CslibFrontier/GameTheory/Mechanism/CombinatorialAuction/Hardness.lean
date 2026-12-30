@@ -10,8 +10,9 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.IndependentSet
 public import CslibFrontier.Computability.PCP.Approximation.IndependentSet
 public import CslibFrontier.GameTheory.Mechanism.CombinatorialAuction.SingleMinded
+import CslibFrontier.Computability.Complexity.Problems.Graph.FastAdj
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.EqualityPrimitives
+import CslibFrontier.Foundations.Data.List.EraseReps
 import CslibFrontier.Foundations.Data.List.Finset
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
@@ -73,6 +74,9 @@ and the reduction and constant-factor hardness step toward **Proposition 11.6**,
   for single-minded WDP.
 * `Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDP`: polynomial-time
   reduction from `IndependentSet` to `SingleMindedWDP`.
+* `Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDPImpl`: hash-map- and
+  array-backed compiler implementation of
+  `Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDP`.
 
 ## Main results
 
@@ -82,6 +86,10 @@ and the reduction and constant-factor hardness step toward **Proposition 11.6**,
   `Cslib.GameTheory.CombinatorialAuction.IndependentSet.two_mul_card_items_toSingleMindedWDP_le`,
   `Cslib.GameTheory.CombinatorialAuction.IndependentSet.card_items_toSingleMindedWDP_le_sq`:
   exact welfare preservation and quadratic item-count bound `2 m ≤ n (n - 1)`.
+* `Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDP_eq_toSingleMindedWDPImpl`:
+  unconditional `@[csimp]` equivalence of
+  `Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDP` and
+  `Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDPImpl`.
 * `Cslib.GameTheory.CombinatorialAuction.polyTimeReducible_IndependentSet_SingleMindedWDP`,
   `Cslib.GameTheory.CombinatorialAuction.SingleMindedWDP_npHard`,
   `Cslib.GameTheory.CombinatorialAuction.SingleMindedWDP_npComplete`: **Proposition 11.5**
@@ -671,6 +679,69 @@ theorem computableInPolyTime_toSingleMindedWDP :
       (encProd encGraph (encProd encNat encNat)) encBool :=
     Graph.computableInPolyTime_adjBool_comp (by polytime) (by polytime) (by polytime)
   polytime [toSingleMindedWDP]
+
+/-! ### Compiled near-linear reduction implementation -/
+
+/-- Compiled hash-map- and array-backed implementation of
+`Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDP`. Deduplicates
+`x.graph.vertices` in first-occurrence order via `Cslib.Complexity.Graph.indexVerts`, scans
+`x.graph.edges` once into per-vertex adjacency lists via `Cslib.Complexity.Graph.collectAdj`, and
+sorts and deduplicates each vertex's neighbor list with `List.mergeSort` and `List.eraseReps`
+before mapping `edgeItem`. -/
+def toSingleMindedWDPImpl (x : IndependentSetInstance) : SingleMindedWDPInstance :=
+  let idx := Graph.indexVerts x.graph.vertices
+  let adj := Graph.collectAdj idx x.graph.edges (Array.replicate idx.size [])
+  ⟨Fin.foldr adj.size
+      (fun i acc =>
+        ⟨((adj[i.val].mergeSort (· ≤ ·)).eraseReps).map (edgeItem i.val), 1⟩ :: acc) [],
+    x.m⟩
+
+/-- `Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDP` agrees unconditionally
+with its compiled implementation
+`Cslib.GameTheory.CombinatorialAuction.IndependentSet.toSingleMindedWDPImpl`. -/
+@[csimp]
+theorem toSingleMindedWDP_eq_toSingleMindedWDPImpl :
+    @toSingleMindedWDP = @toSingleMindedWDPImpl := by
+  funext x
+  let dv := x.graph.distinctVertices
+  let idx := Graph.indexVerts x.graph.vertices
+  have hidx_sz : idx.size = dv.length := Graph.size_indexVerts_distinctVertices x.graph
+  have hidx : ∀ (v i : ℕ), idx[v]? = some i ↔ dv[i]? = some v :=
+    Graph.indexVerts_distinctVertices_getElem?_eq_some_iff x.graph
+  let adj := Graph.collectAdj idx x.graph.edges (Array.replicate idx.size [])
+  have hsz : adj.size = dv.length := by
+    simp only [adj, Graph.size_collectAdj, Array.size_replicate, hidx_sz]
+  refine SingleMindedWDPInstance.ext ?_ rfl
+  change (dv.zipIdx.map fun p => SingleMindedWDP.Bid.mk
+      ((dv.zipIdx.filter fun q => x.graph.adjBool p.1 q.1).map fun q => edgeItem p.2 q.2) 1) =
+    List.ofFn fun i : Fin adj.size => SingleMindedWDP.Bid.mk
+      (((adj[i.val].mergeSort (· ≤ ·)).eraseReps).map (edgeItem i.val)) 1
+  refine List.ext_getElem (by simpa only [List.length_map, List.length_zipIdx, List.length_ofFn]
+    using hsz.symm) fun i hi₁ hi₂ => ?_
+  have hi : i < dv.length := by simpa using hi₁
+  simp only [List.getElem_map, List.getElem_zipIdx, Nat.zero_add, List.getElem_ofFn]
+  congr 1
+  rw [show (fun q : ℕ × ℕ => edgeItem i q.2) = edgeItem i ∘ Prod.snd from rfl, ← List.map_map]
+  congr 1
+  have hpw_spec : ((dv.zipIdx.filter fun q => x.graph.adjBool dv[i] q.1).map Prod.snd).Pairwise
+      (· < ·) := List.pairwise_map.2
+    ((List.pairwise_iff_getElem.2 fun _ _ _ _ hab => by simp [hab]).filter _)
+  set s := (adj[i]'(hsz.symm ▸ hi)).mergeSort (· ≤ ·)
+  have hs_pw : s.Pairwise (· ≤ ·) := (List.pairwise_mergeSort (le := fun a b : ℕ => decide (a ≤ b))
+    (by grind) (by grind) _).imp of_decide_eq_true
+  refine hpw_spec.eq_of_mem_iff (Cslib.ForMathlib.List.pairwise_lt_eraseReps hs_pw) fun j => ?_
+  rw [Cslib.ForMathlib.List.mem_eraseReps, List.mem_mergeSort,
+    ← Option.getD_some (a := adj[i]'(hsz.symm ▸ hi)) (b := []),
+    ← Array.getElem?_eq_getElem (hsz.symm ▸ hi),
+    Graph.mem_collectAdj_replicate_iff hidx hidx_sz i j]
+  simp only [List.mem_map, List.mem_filter, Graph.adjBool_eq_true_iff]
+  constructor
+  · rintro ⟨⟨w, k⟩, ⟨hmem, hadj_w⟩, rfl⟩
+    exact ⟨dv[i], w, List.getElem?_eq_getElem hi,
+      by simpa using List.mem_zipIdx_iff_getElem?.1 hmem, hadj_w⟩
+  · rintro ⟨u, v, hu, hv, hadj_uv⟩
+    exact ⟨(v, j), ⟨List.mem_zipIdx_iff_getElem?.2 (by simpa using hv),
+      Option.some.inj (hu.symm.trans (List.getElem?_eq_getElem hi)) ▸ hadj_uv⟩, rfl⟩
 
 end IndependentSet
 

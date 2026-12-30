@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.Lean.CDCL.Watched
 public import CslibFrontier.Logics.Propositional.CNF.Dimacs
+import CslibFrontier.Foundations.Data.List.EraseReps
 
 /-! # The CDCL solver on DIMACS text
 
@@ -58,67 +59,16 @@ open Cslib.Logic.PL
 /-- The variables occurring in `φ`, each once, in increasing order. -/
 def occurringVars (φ : CNF ℕ) : List ℕ := (φ.vars.mergeSort (· ≤ ·)).eraseReps
 
-/-- Erasing repeats keeps the elements: the worker of `List.eraseReps`, with `acc` the elements
-kept so far, newest first, and `a` the last one seen. -/
-private theorem mem_eraseRepsLoop {x a : ℕ} {as acc : List ℕ} :
-    x ∈ List.eraseRepsBy.loop (· == ·) a as acc ↔ x ∈ acc ∨ x = a ∨ x ∈ as := by
-  induction as generalizing a acc with
-  | nil =>
-    simp only [List.eraseRepsBy.loop, List.mem_reverse, List.mem_cons, List.not_mem_nil, or_false]
-    exact or_comm
-  | cons a' as ih =>
-    unfold List.eraseRepsBy.loop
-    by_cases h : a = a'
-    · subst h
-      rw [beq_self_eq_true, ih, List.mem_cons]
-      tauto
-    · rw [beq_eq_false_iff_ne.2 h, ih, List.mem_cons, List.mem_cons]
-      tauto
-
-/-- Erasing repeats from a sorted list leaves an increasing one: with `acc` decreasing below `a`
-and `a :: as` sorted, the worker of `List.eraseReps` returns an increasing list. -/
-private theorem pairwise_eraseRepsLoop {a : ℕ} {as acc : List ℕ}
-    (hacc : (a :: acc).Pairwise (· > ·)) (has : (a :: as).Pairwise (· ≤ ·)) :
-    (List.eraseRepsBy.loop (· == ·) a as acc).Pairwise (· < ·) := by
-  induction as generalizing a acc with
-  | nil => rwa [List.eraseRepsBy.loop, List.pairwise_reverse]
-  | cons a' as ih =>
-    unfold List.eraseRepsBy.loop
-    obtain ⟨hle, has'⟩ := List.pairwise_cons.1 has
-    by_cases h : a = a'
-    · subst h
-      rw [beq_self_eq_true]
-      exact ih hacc (List.pairwise_cons.2 ⟨fun b hb => hle b (List.mem_cons_of_mem _ hb),
-        (List.pairwise_cons.1 has').2⟩)
-    · rw [beq_eq_false_iff_ne.2 h]
-      have hlt : a < a' := lt_of_le_of_ne (hle a' List.mem_cons_self) h
-      refine ih (List.pairwise_cons.2 ⟨fun b hb => ?_, hacc⟩) has'
-      rcases List.mem_cons.1 hb with rfl | hb
-      · exact hlt
-      · exact ((List.pairwise_cons.1 hacc).1 b hb).trans hlt
-
-/-- Erasing repeats keeps the elements. -/
-private theorem mem_eraseReps {x : ℕ} {l : List ℕ} : x ∈ l.eraseReps ↔ x ∈ l := by
-  cases l with
-  | nil => rfl
-  | cons a as => simp [List.eraseReps, List.eraseRepsBy, mem_eraseRepsLoop]
-
-/-- Erasing repeats from a sorted list leaves an increasing one. -/
-private theorem pairwise_eraseReps {l : List ℕ} (h : l.Pairwise (· ≤ ·)) :
-    l.eraseReps.Pairwise (· < ·) := by
-  cases l with
-  | nil => exact List.Pairwise.nil
-  | cons a as => exact pairwise_eraseRepsLoop (List.pairwise_singleton _ a) h
-
 /-- **The variables passed to `modelLines` are those of the formula.** -/
 theorem mem_occurringVars {φ : CNF ℕ} {v : ℕ} : v ∈ occurringVars φ ↔ v ∈ φ.vars := by
-  rw [occurringVars, mem_eraseReps, List.mem_mergeSort]
+  rw [occurringVars, Cslib.ForMathlib.List.mem_eraseReps, List.mem_mergeSort]
 
 /-- **The variables passed to `modelLines` increase**, so each appears once. -/
 theorem pairwise_occurringVars (φ : CNF ℕ) : (occurringVars φ).Pairwise (· < ·) :=
-  pairwise_eraseReps <| (List.pairwise_mergeSort (le := fun a b : ℕ => decide (a ≤ b))
-    (fun _ _ _ h₁ h₂ => decide_eq_true (le_trans (of_decide_eq_true h₁) (of_decide_eq_true h₂)))
-    (fun a b => by simpa using le_total a b) φ.vars).imp of_decide_eq_true
+  Cslib.ForMathlib.List.pairwise_lt_eraseReps <|
+    (List.pairwise_mergeSort (le := fun a b : ℕ => decide (a ≤ b))
+      (fun _ _ _ h₁ h₂ => decide_eq_true (le_trans (of_decide_eq_true h₁) (of_decide_eq_true h₂)))
+      (fun a b => by simpa using le_total a b) φ.vars).imp of_decide_eq_true
 
 /-- **The variables passed to `modelLines` have no repeats.** -/
 theorem nodup_occurringVars (φ : CNF ℕ) : (occurringVars φ).Nodup :=
