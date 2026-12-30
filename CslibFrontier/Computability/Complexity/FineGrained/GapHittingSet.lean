@@ -38,11 +38,16 @@ consists of two distinct declared ground elements.
 * `Cslib.Complexity.gapHittingSet_twoUniform_power_lower_bounds` and
   `Cslib.Complexity.hittingSet_twoUniform_approximation_power_lower_bounds`: the decision and
   search bounds for two-uniform systems.
+* `Cslib.Complexity.exists_gapHittingSet_twoUniform_power_lower_bounds` and
+  `Cslib.Complexity.exists_hittingSet_twoUniform_approximation_power_lower_bounds`: the
+  two-uniform bounds approaching ratio `17/16` with a gap-dependent range of powers.
 
 ## References
 
 * [R. M. Karp, *Reducibility among combinatorial problems*][Karp1972], p. 98, for the dual
   Node Cover to Set Covering incidence construction.
+* [J. Håstad, *Some optimal inapproximability results*][Hastad2001], Theorem 6.5, for the
+  perfect-completeness Max-E3SAT gap used by the sharper Vertex Cover bounds.
 * [MIT Hardness Group, *ETH is Dead, Long Live SH*][MITHardnessGroup2026SH], v2, Corollary 5.1
   and Theorem 7.1(b), for the Max-3SAT gap and its randomized transfer framework.
 -/
@@ -53,15 +58,17 @@ namespace Cslib.Complexity
 
 open Turing.MultiTapeTM
 
-/-- The gap Hitting Set lower bound holds when every listed subset consists of exactly two
-distinct declared ground elements. The exponent measures the number of ground entries. -/
-theorem gapHittingSet_twoUniform_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
-    let Q := (GapHittingSet (1 + 1 / (3 * 2 ^ 78))).restrict {x | x.system.IsTwoUniform}
+private theorem gapHittingSet_twoUniform_bounds_of_gap {r p : ℝ} (hp : 0 ≤ p)
+    (hsource :
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapVertexCover r) encVertexCoverInstance
+        ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapVertexCover r) encVertexCoverInstance
+        ErrorModel.bounded (fun x => x.graph.vertices.length) p)) :
+    let Q := (GapHittingSet r).restrict {x | x.system.IsTwoUniform}
     (SH → ¬SolvesWithErrorInPowerExpTime Q encHittingSet ErrorModel.deterministic
       (fun x => x.system.ground.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime Q encHittingSet ErrorModel.bounded
       (fun x => x.system.ground.length) p) := by
-  let r : ℝ := 1 + 1 / (3 * 2 ^ 78)
   let Q := (GapHittingSet r).restrict {x | x.system.IsTwoUniform}
   obtain ⟨hy, hn⟩ := VertexCover.mapsTo_toGapHittingSet r
   have pullback {E : ErrorModel} (h : SolvesWithErrorInPowerExpTime Q
@@ -71,9 +78,35 @@ theorem gapHittingSet_twoUniform_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' 
     h.of_polyTime_linear_promiseReduction (B := Q) VertexCover.computableInPolyTime_toGapHittingSet
       (fun x hx => ⟨hy hx, VertexCover.isTwoUniform_edgeSetSystem x.graph⟩)
       (fun x hx => ⟨hn hx, VertexCover.isTwoUniform_edgeSetSystem x.graph⟩)
-      (K := 1) (fun x => by change x.graph.vertices.length ≤ _; omega) hp.le
-  obtain ⟨hdet, hrand⟩ := gapVertexCover_power_lower_bounds hp hp'
-  exact ⟨fun h hsolver => hdet h (pullback hsolver), fun h hsolver => hrand h (pullback hsolver)⟩
+      (K := 1) (fun x => by
+        change x.graph.vertices.length ≤ 1 * x.graph.vertices.length + 1
+        rw [one_mul]
+        exact Nat.le_add_right _ 1) hp
+  exact ⟨fun h hsolver => hsource.1 h (pullback hsolver),
+    fun h hsolver => hsource.2 h (pullback hsolver)⟩
+
+/-- The gap Hitting Set lower bound holds when every listed subset consists of exactly two
+distinct declared ground elements. The exponent measures the number of ground entries. -/
+theorem gapHittingSet_twoUniform_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
+    let Q := (GapHittingSet (1 + 1 / (3 * 2 ^ 78))).restrict {x | x.system.IsTwoUniform}
+    (SH → ¬SolvesWithErrorInPowerExpTime Q encHittingSet ErrorModel.deterministic
+      (fun x => x.system.ground.length) p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime Q encHittingSet ErrorModel.bounded
+      (fun x => x.system.ground.length) p) :=
+  gapHittingSet_twoUniform_bounds_of_gap hp.le (gapVertexCover_power_lower_bounds hp hp')
+
+/-- For each `ε ∈ (0, 1/8)`, the two-uniform Hitting Set gap at ratio `17/16 - ε/2` has
+deterministic and bounded-error lower bounds under SH and randomized SH, respectively. One
+positive integer `d` works for all powers `0 < p < 1/d` of the ground-list length. -/
+theorem exists_gapHittingSet_twoUniform_power_lower_bounds {ε : ℝ} (hε : 0 < ε) (hε1 : ε < 1 / 8) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      let Q := (GapHittingSet (17 / 16 - ε / 2)).restrict {x | x.system.IsTwoUniform}
+      (SH → ¬SolvesWithErrorInPowerExpTime Q encHittingSet ErrorModel.deterministic
+        (fun x => x.system.ground.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime Q encHittingSet ErrorModel.bounded
+        (fun x => x.system.ground.length) p) := by
+  obtain ⟨d, hd, hlower⟩ := exists_gapVertexCover_power_lower_bounds hε hε1
+  exact ⟨d, hd, fun p hp hdp => gapHittingSet_twoUniform_bounds_of_gap hp.le (hlower p hp hdp)⟩
 
 /-- At ratio `1 + 1 / (3 * 2 ^ 78)`, SH excludes deterministic gap Hitting Set solvers and
 randomized SH excludes bounded-error solvers at every positive power below one in the number
@@ -149,12 +182,12 @@ private theorem ApproximatesHittingSetInPowerExpTime.approximatesVertexCover {ρ
 
 private theorem hittingSet_approximation_power_lower_bounds_on {ρ p : ℝ} {D : Set SetSystem}
     (hD : ∀ G, VertexCover.edgeSetSystem G ∈ D)
-    (hρ : ρ < 1 + 1 / (3 * 2 ^ 78)) (hp : 0 < p) (hp' : p < 1) :
+    (hsource : (SH → ¬ApproximatesVertexCoverInPowerExpTime ρ 0 p) ∧
+      (rSH → ¬ApproximatesVertexCoverInPowerExpTime ρ (1 / 3) p)) :
     (SH → ¬ApproximatesHittingSetInPowerExpTime ρ 0 p D) ∧
     (rSH → ¬ApproximatesHittingSetInPowerExpTime ρ (1 / 3) p D) := by
-  obtain ⟨hdet, hrand⟩ := vertexCover_approximation_power_lower_bounds hρ hp hp'
-  exact ⟨fun hSH h => hdet hSH (h.approximatesVertexCover hD),
-    fun hSH h => hrand hSH (h.approximatesVertexCover hD)⟩
+  exact ⟨fun hSH h => hsource.1 hSH (h.approximatesVertexCover hD),
+    fun hSH h => hsource.2 hSH (h.approximatesVertexCover hD)⟩
 
 /-- Under SH or randomized SH, no deterministic or bounded-error algorithm, respectively, can
 return a hitting list within ratio `ρ < 1 + 1 / (3 * 2 ^ 78)` at a fixed positive exponent power
@@ -164,7 +197,8 @@ theorem hittingSet_approximation_power_lower_bounds {ρ p : ℝ}
     (SH → ¬ApproximatesHittingSetInPowerExpTime ρ 0 p) ∧
     (rSH → ¬ApproximatesHittingSetInPowerExpTime ρ (1 / 3) p) :=
   hittingSet_approximation_power_lower_bounds_on
-    (fun G => ⟨G.vertexCoverNum, (isLeast_edgeSetSystem_budget G).1⟩) hρ hp hp'
+    (fun G => ⟨G.vertexCoverNum, (isLeast_edgeSetSystem_budget G).1⟩)
+    (vertexCover_approximation_power_lower_bounds hρ hp hp')
 
 /-- The Hitting Set search lower bounds hold if the approximation guarantee is needed only
 on systems whose listed subsets consist of exactly two distinct declared ground elements. -/
@@ -173,6 +207,19 @@ theorem hittingSet_twoUniform_approximation_power_lower_bounds {ρ p : ℝ}
     let D : Set SetSystem := {S | S.IsTwoUniform}
     (SH → ¬ApproximatesHittingSetInPowerExpTime ρ 0 p D) ∧
     (rSH → ¬ApproximatesHittingSetInPowerExpTime ρ (1 / 3) p D) :=
-  hittingSet_approximation_power_lower_bounds_on VertexCover.isTwoUniform_edgeSetSystem hρ hp hp'
+  hittingSet_approximation_power_lower_bounds_on VertexCover.isTwoUniform_edgeSetSystem
+    (vertexCover_approximation_power_lower_bounds hρ hp hp')
+
+/-- For each factor `ρ < 17/16`, some positive integer `d` gives deterministic and bounded-error
+lower bounds under SH and randomized SH for returning a `ρ`-approximate hitting list on
+two-uniform systems. The bounds hold at every power `0 < p < 1/d` of the ground-list length. -/
+theorem exists_hittingSet_twoUniform_approximation_power_lower_bounds {ρ : ℝ} (hρ : ρ < 17 / 16) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      let D : Set SetSystem := {S | S.IsTwoUniform}
+      (SH → ¬ApproximatesHittingSetInPowerExpTime ρ 0 p D) ∧
+      (rSH → ¬ApproximatesHittingSetInPowerExpTime ρ (1 / 3) p D) := by
+  obtain ⟨d, hd, hlower⟩ := exists_vertexCover_approximation_power_lower_bounds hρ
+  exact ⟨d, hd, fun p hp hdp => hittingSet_approximation_power_lower_bounds_on
+    VertexCover.isTwoUniform_edgeSetSystem (hlower p hp hdp)⟩
 
 end Cslib.Complexity

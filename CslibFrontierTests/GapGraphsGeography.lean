@@ -128,8 +128,10 @@ example :
 
 -- The sharper transfer has both promise sides at ε = 1/16. At ε = 1/8 the ratio reaches one.
 example :
+    let Q := (GapHittingSet (33 / 32)).restrict {x | x.system.IsTwoUniform}
     ((∃ x, x ∈ (GapVertexCover (33 / 32)).yes) ∧
       ∃ x, x ∈ (GapVertexCover (33 / 32)).no) ∧
+    ((∃ x, x ∈ Q.yes) ∧ ∃ x, x ∈ Q.no) ∧
     (GapVertexCover 1).no = ∅ := by
   have h := polyTimeReducible_GapExactThreeSAT_GapVertexCover (s := 15 / 16) (by norm_num)
   rw [show (1 + (1 - 15 / 16) / 2 : ℝ) = 33 / 32 by norm_num] at h
@@ -139,7 +141,11 @@ example :
     obtain ⟨hw, _⟩ := (mem_no_GapExactThreeSAT (by norm_num [s₀])).mp contradiction_mem_no
     exact (mem_no_GapExactThreeSAT (by norm_num)).mpr
       ⟨hw, by norm_num [GapExactThreeSAT.unsatVal_contradiction]⟩
-  refine ⟨nonempty_of_polyTimeReducible h hy hn, ?_⟩
+  obtain ⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩ := nonempty_of_polyTimeReducible h hy hn
+  obtain ⟨hsy, hsn⟩ := VertexCover.mapsTo_toGapHittingSet (33 / 32)
+  refine ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩,
+    ⟨⟨_, hsy hyes, VertexCover.isTwoUniform_edgeSetSystem yesCover.graph⟩,
+      ⟨_, hsn hno, VertexCover.isTwoUniform_edgeSetSystem noCover.graph⟩⟩, ?_⟩
   ext x
   simp [GapVertexCover, PromiseProblem.mem_no_gapMin]
 
