@@ -731,6 +731,33 @@ register_result "sh-gap-simple-max-cut" where
     seed preparation and holds on every seed. The no side requires s · m < c · m, so edgeless \
     graphs belong to the yes side."
 
+register_result "sh-gap-simple-max-cut-775-776" where
+  title := "Gap Max-Cut lower bounds near retained fraction 775/776"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := GareyJohnsonStockmeyer1976,
+      theorem := "Theorem 1.2 (Max-2SAT to simple Max-Cut background)",
+      locator := "pp. 240–242" },
+    { paper := Hastad2001,
+      theorem := "Theorem 6.5 (perfect-completeness gap reduction background)",
+      locator := "§6, author PDF pp. 42–49" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.exists_gapSimpleMaxCut_power_lower_bounds,
+    Cslib.Complexity.exists_gapSimpleMaxCut_vertexCount_power_lower_bounds
+  ]
+  scope := "Let m count the edges in the induced simple graph. The promise distinguishes a cut \
+    of size at least c · m from optimum at most s · m, with 155/168 < s < c ≤ 97/105. The no \
+    side requires s · m < c · m, so edgeless graphs belong to the yes side. For each such gap \
+    some d > 0 gives a lower bound of 2^O((N + 1)^p) times polynomial encoding overhead for \
+    every 0 < p < 1/d. Under SH and randomized SH respectively, this excludes zero-error and \
+    bounded-error seeded multitape solvers. The clock measure N is m or the number of distinct \
+    declared vertices. Both promise thresholds always scale with m."
+
 register_result "sh-max-cut-search-approximation" where
   title := "Max-Cut search approximation lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"

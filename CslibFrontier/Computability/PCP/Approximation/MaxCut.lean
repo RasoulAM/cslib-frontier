@@ -60,6 +60,8 @@ by the reduction and is not optimal.
   promised sides to the corresponding sides of the cut gap.
 * `Cslib.Complexity.polyTimeReducible_GapKSAT_GapSimpleMaxCut`: the gap-preserving reduction from
   MAX 2-SAT to unweighted MAX CUT.
+* `Cslib.Complexity.SimpleMaxCut.exists_twoSATGraph_source_gap`: choose a width-two gap with
+  completeness `7 / 10` and soundness above `11 / 16` for the sharper Max-Cut thresholds.
 * `Cslib.Complexity.GapSimpleMaxCut_npHard`: for `c ≤ 97 / 105` and `155 / 168 < s < c`, the gap
   problem is NP-hard.
 * `Cslib.Complexity.GapSimpleMaxCut_mem_PromiseP_of_approx`: an approximation algorithm decides the
@@ -304,17 +306,32 @@ theorem polyTimeReducible_GapKSAT_GapSimpleMaxCut {P : GapKSATSpec} {c s : ℝ} 
     PromiseProblem.PolyTimeReducible encCNF encGraph (GapKSAT P) (GapSimpleMaxCut c s) := by
   exact ⟨twoSATGraph, computableInPolyTime_twoSATGraph, mapsTo_twoSATGraph_gap hw hc hs hsc⟩
 
+/-- Choose a width-two source gap that compiles to the given Max-Cut gap. The source has
+completeness `7 / 10` and soundness above `11 / 16`. -/
+theorem SimpleMaxCut.exists_twoSATGraph_source_gap {c s : ℝ}
+    (hc : c ≤ 97 / 105) (hs : 155 / 168 < s) (hsc : s < c) :
+    ∃ P : GapKSATSpec, P.width = 2 ∧ P.completeness = 7 / 10 ∧ 11 / 16 < P.soundness ∧
+      Set.MapsTo twoSATGraph (GapKSAT P).yes (GapSimpleMaxCut c s).yes ∧
+      Set.MapsTo twoSATGraph (GapKSAT P).no (GapSimpleMaxCut c s).no := by
+  let P : GapKSATSpec :=
+    ⟨2, 7 / 10, (21 * s - 18) / 2, by linarith, by linarith, by norm_num⟩
+  refine ⟨P, rfl, rfl, ?_, mapsTo_twoSATGraph_gap (P := P) le_rfl ?_ ?_ hsc⟩
+  · dsimp [P]
+    linarith
+  · dsimp [P]
+    linarith
+  · dsimp [P]
+    linarith
+
 /-- **Unweighted MAX CUT is NP-hard to approximate**: for `c ≤ 97 / 105` and `155 / 168 < s < c`, it
 is NP-hard to distinguish simple graphs with a cut of at least the proportion `c` of the edges from
 those all of whose cuts have at most the proportion `s`. The ratio of the two thresholds comes
 arbitrarily close to `775 / 776`. -/
 theorem GapSimpleMaxCut_npHard {c s : ℝ} (hc : c ≤ 97 / 105) (hs : 155 / 168 < s) (hsc : s < c) :
     PromiseProblem.NPHard encGraph (GapSimpleMaxCut c s) := by
-  let P : GapKSATSpec :=
-    ⟨2, 7 / 10, (21 * s - 18) / 2, by linarith, by linarith, by norm_num⟩
-  exact (GapKSAT_npHard (P := P) le_rfl le_rfl (by dsimp only [P]; linarith)).trans
-    (polyTimeReducible_GapKSAT_GapSimpleMaxCut (P := P) le_rfl (by dsimp only [P]; linarith)
-      (by dsimp only [P]; linarith) hsc)
+  obtain ⟨P, hw, hcomplete, hsound, hy, hn⟩ := exists_twoSATGraph_source_gap hc hs hsc
+  exact (GapKSAT_npHard (P := P) hw.ge hcomplete.le hsound).trans
+    ⟨twoSATGraph, computableInPolyTime_twoSATGraph, hy, hn⟩
 
 /-- When `s < ρ * c`, a polynomial-time test of a computed score accepts each sufficiently
 good score on a yes-instance and rejects any attainable score on a no-instance. The score may
