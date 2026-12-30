@@ -655,7 +655,7 @@ register_result "sh-gap-max-exact-three-sat" where
     under randomized SH."
 
 register_result "sh-gap-max-two-sat" where
-  title := "Gap Max-2SAT clause-count lower bounds under SH and randomized SH"
+  title := "Gap Max-2SAT clause- and variable-count lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"
   original := true
   sources := [
@@ -666,13 +666,17 @@ register_result "sh-gap-max-two-sat" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.gapMaxTwoSAT_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.gapMaxTwoSAT_power_lower_bounds,
+    Cslib.Complexity.gapMaxTwoSAT_numVars_power_lower_bounds
+  ]
   scope := "At width two and any larger allowed width, the promise separates formulas with \
     value at least 7/10 from formulas with value at most 7/10 − 1/(30 · 2^77). It also allows \
     lowering the completeness threshold or raising soundness while keeping a positive gap. \
     Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
-    solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the binary encoding length \
-    for 0 < p < 1, where m counts clauses with multiplicity. The clock holds on every seed."
+    solvers cannot run in time 2^O((N + 1)^p) times a polynomial in the binary encoding length \
+    for 0 < p < 1, where N counts clauses with multiplicity or distinct occurring variables. \
+    The promise measures satisfied clauses with multiplicity. The clock holds on every seed."
 
 register_result "sh-max-two-sat-55-56" where
   title := "Gap Max-2SAT and approximation lower bounds near retained fraction 55/56"
@@ -717,14 +721,19 @@ register_result "sh-max-two-sat-search-approximation" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (Max-3SAT search background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.maxTwoSAT_approximation_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.maxTwoSAT_approximation_power_lower_bounds,
+    Cslib.Complexity.maxTwoSAT_approximation_numVars_power_lower_bounds
+  ]
   scope := "For factors r < (7/10)/(7/10 − 1/(30 · 2^77)) and powers \
     0 < p < 1, the bounds exclude an assignment-valued r-approximation running in time \
-    2^O((m + 1)^p) times a polynomial in binary input length, where m counts clauses with \
-    multiplicity. The inputs are CNF formulas of width at most two. Under SH the search has \
-    zero error, and under randomized SH it has error at most one third. The clock charges seed \
-    preparation and bounds the time on every seed. Output uses first-occurrence assignment bits. \
-    A unit clause rules out factors below one even without a time bound."
+    2^O((N + 1)^p) times a polynomial in binary input length, where N counts clauses with \
+    multiplicity or distinct occurring variables. The inputs are CNF formulas of width at most \
+    two, and the score counts satisfied clauses with multiplicity. Under SH the search has zero \
+    error, and under randomized SH it has error at most one third. The clock charges seed \
+    preparation and bounds the time on every seed. Each variable reads the bit at its first \
+    occurrence position in the full literal list, with missing bits read as false. A unit \
+    clause rules out factors below one even without a time bound."
 
 register_result "sh-gap-simple-max-cut" where
   title := "Gap Max-Cut edge- and vertex-count lower bounds under SH and randomized SH"

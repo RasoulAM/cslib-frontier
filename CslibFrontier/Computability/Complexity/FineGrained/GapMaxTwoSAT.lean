@@ -32,8 +32,12 @@ below a bound depending on the chosen gap or factor.
 
 * `Cslib.Complexity.gapMaxTwoSAT_power_lower_bounds`: deterministic and bounded-error
   lower bounds for the resulting promise problem under the respective satisfiability hypotheses.
+* `Cslib.Complexity.gapMaxTwoSAT_numVars_power_lower_bounds`: the corresponding fixed-power
+  decision bounds in the number of distinct occurring variables.
 * `Cslib.Complexity.maxTwoSAT_approximation_power_lower_bounds`: the bounds for algorithms
   returning approximate assignments.
+* `Cslib.Complexity.maxTwoSAT_approximation_numVars_power_lower_bounds`: the corresponding
+  fixed-power search bounds in the distinct-variable count.
 * `Cslib.Complexity.exists_gapMaxTwoSAT_power_lower_bounds`: the lower bounds at soundness above
   `11 / 16`, with a gap-dependent exponent range.
 * `Cslib.Complexity.exists_gapMaxTwoSAT_numVars_power_lower_bounds`: the corresponding decision
@@ -126,6 +130,38 @@ theorem exists_gapMaxTwoSAT_power_lower_bounds {P : GapKSATSpec} (hw : 2 ≤ P.w
       exact hn ((mem_no_GapExactThreeSAT hs1).mpr ⟨fun c hc => (hwidth c hc).1, by linarith⟩)
   exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
 
+private theorem solves_widthTwo_gapKSAT_of_numVars {P : GapKSATSpec} {p : ℝ} {E : ErrorModel}
+    (hw : 2 ≤ P.width) (hp : 0 ≤ p)
+    (h : SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E CNF.numVars p) :
+    SolvesWithErrorInPowerExpTime (GapKSAT { P with width := 2 }) encCNF E List.length p := by
+  let P₂ : GapKSATSpec := { P with width := 2 }
+  obtain ⟨hy, hn⟩ := GapKSAT_subset_of_le (P₁ := P₂) (P₂ := P) hw le_rfl le_rfl
+  refine h.of_polyTime_linear_promiseReduction computableInPolyTime_widthGuard ?_ ?_
+    (K := 3) (fun φ => (numVars_widthGuard_le φ).trans (Nat.le_add_right _ 3)) hp
+  · intro φ hφ
+    have hwidth := (mem_yes_GapKSAT.mp hφ).1
+    rw [widthGuard_eq_self fun c hc => (hwidth c hc).trans (by decide : 2 ≤ 3)]
+    exact hy hφ
+  · intro φ hφ
+    have hwidth := (mem_no_GapKSAT.mp hφ).1
+    rw [widthGuard_eq_self fun c hc => (hwidth c hc).trans (by decide : 2 ≤ 3)]
+    exact hn hφ
+
+/-- For the native Max-2SAT gap at completeness `7 / 10` and soundness
+`7 / 10 - 1 / (30 * 2 ^ 77)`, the deterministic and bounded-error lower bounds hold for every
+positive power below one in the number of distinct occurring variables. The target permits
+any width at least two, and either threshold can be relaxed while keeping a positive gap. -/
+theorem gapMaxTwoSAT_numVars_power_lower_bounds {P : GapKSATSpec} (hw : 2 ≤ P.width)
+    (hc : P.completeness ≤ 7 / 10) (hs : 7 / 10 - 1 / (30 * 2 ^ 77) ≤ P.soundness)
+    {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF
+      ErrorModel.deterministic CNF.numVars p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF ErrorModel.bounded CNF.numVars p) := by
+  obtain ⟨hdet, hrand⟩ := gapMaxTwoSAT_power_lower_bounds (P := { P with width := 2 })
+    le_rfl hc hs hp hp'
+  exact ⟨fun hSH h => hdet hSH (solves_widthTwo_gapKSAT_of_numVars hw hp.le h),
+    fun hrSH h => hrand hrSH (solves_widthTwo_gapKSAT_of_numVars hw hp.le h)⟩
+
 /-- For completeness at most `7 / 10` and soundness above `11 / 16`, the Max-2SAT gap bounds
 also hold in the number of distinct occurring variables. Some positive `d` works for every
 power `0 < p < 1/d`. The promise may allow clauses longer than two literals. -/
@@ -136,29 +172,64 @@ theorem exists_gapMaxTwoSAT_numVars_power_lower_bounds {P : GapKSATSpec} (hw : 2
         ErrorModel.deterministic CNF.numVars p) ∧
       (rSH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF
         ErrorModel.bounded CNF.numVars p) := by
-  let P₂ : GapKSATSpec := { P with width := 2 }
-  obtain ⟨hy, hn⟩ := GapKSAT_subset_of_le (P₁ := P₂) (P₂ := P) hw le_rfl le_rfl
-  obtain ⟨d, hd, hlower⟩ := exists_gapMaxTwoSAT_power_lower_bounds (P := P₂) le_rfl hc hs
+  obtain ⟨d, hd, hlower⟩ := exists_gapMaxTwoSAT_power_lower_bounds (P := { P with width := 2 })
+    le_rfl hc hs
   refine ⟨d, hd, fun p hp hdp => ?_⟩
   obtain ⟨hdet, hrand⟩ := hlower p hp hdp
-  have pullback {E : ErrorModel}
-      (h : SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E CNF.numVars p) :
-      SolvesWithErrorInPowerExpTime (GapKSAT P₂) encCNF E List.length p := by
-    refine h.of_polyTime_linear_promiseReduction computableInPolyTime_widthGuard ?_ ?_
-      (K := 3) (fun φ => (numVars_widthGuard_le φ).trans (Nat.le_add_right _ 3)) hp.le
-    · intro φ hφ
-      have hwidth := (mem_yes_GapKSAT.mp hφ).1
-      rw [widthGuard_eq_self fun c hc => (hwidth c hc).trans (by decide : 2 ≤ 3)]
-      exact hy hφ
-    · intro φ hφ
-      have hwidth := (mem_no_GapKSAT.mp hφ).1
-      rw [widthGuard_eq_self fun c hc => (hwidth c hc).trans (by decide : 2 ≤ 3)]
-      exact hn hφ
-  exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
+  exact ⟨fun hSH h => hdet hSH (solves_widthTwo_gapKSAT_of_numVars hw hp.le h),
+    fun hrSH h => hrand hrSH (solves_widthTwo_gapKSAT_of_numVars hw hp.le h)⟩
 
 private theorem unit_mem_widthTwo :
     [[(0, true)]] ∈ ({φ | ∀ c ∈ φ, c.length ≤ 2} : Set (CNF ℕ)) := by
   simp
+
+private theorem not_approx_maxTwoSAT_of_factor_lt_one {r p : ℝ} {μ : CNF ℕ → ℕ}
+    (hr : r < 1) :
+    let D : Set (CNF ℕ) := {φ | ∀ c ∈ φ, c.length ≤ 2}
+    (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r 0 p) ∧
+    (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r (1 / 3) p) :=
+  ⟨fun _ h => hr.not_ge (h.one_le_factor unit_mem_widthTwo zero_lt_one),
+    fun _ h => hr.not_ge (h.one_le_factor unit_mem_widthTwo (by norm_num))⟩
+
+private theorem maxTwoSAT_approximation_bounds_of_gap {P : GapKSATSpec} {r p : ℝ}
+    {μ : CNF ℕ → ℕ} (hw : P.width = 2) (hr : 0 < r) (hgap : P.soundness < P.completeness / r)
+    (hDecision :
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF ErrorModel.deterministic μ p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF ErrorModel.bounded μ p)) :
+    let D : Set (CNF ℕ) := {φ | ∀ c ∈ φ, c.length ≤ 2}
+    (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r 0 p) ∧
+    (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r (1 / 3) p) := by
+  obtain ⟨hdet, hrand⟩ := hDecision
+  have solve {E : ErrorModel}
+      (h : ApproximatesMaxSATOnInPowerExpTimeWithMeasure
+        {φ | ∀ c ∈ φ, c.length ≤ 2} μ r E.yesErr p) :
+      SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E μ p :=
+    h.solves_gap_of_score_bounds hr P.soundness_lt_one hgap
+      (fun _ hφ => by simpa only [Set.mem_ofPred_eq, hw] using mem_yes_GapKSAT.mp hφ)
+      (fun _ hφ => (mem_no_GapKSAT.mp hφ).2)
+  exact ⟨fun hSH h => hdet hSH (solve h), fun hrSH h => hrand hrSH (solve h)⟩
+
+private theorem maxTwoSAT_fixed_power_approximation_bounds {r p : ℝ} {μ : CNF ℕ → ℕ}
+    (hr' : r < (7 / 10) / (7 / 10 - 1 / (30 * 2 ^ 77)))
+    (hDecision : ∀ {P : GapKSATSpec}, 2 ≤ P.width → P.completeness ≤ 7 / 10 →
+      7 / 10 - 1 / (30 * 2 ^ 77) ≤ P.soundness →
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF ErrorModel.deterministic μ p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF ErrorModel.bounded μ p)) :
+    let D : Set (CNF ℕ) := {φ | ∀ c ∈ φ, c.length ≤ 2}
+    (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r 0 p) ∧
+    (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r (1 / 3) p) := by
+  by_cases hr : r < 1
+  · exact not_approx_maxTwoSAT_of_factor_lt_one hr
+  have hr0 : 0 < r := zero_lt_one.trans_le (le_of_not_gt hr)
+  let P : GapKSATSpec := ⟨2, 7 / 10, 7 / 10 - 1 / (30 * 2 ^ 77),
+    by norm_num, by norm_num, by norm_num⟩
+  have hs : 0 < P.soundness := by norm_num [P]
+  have hgap : P.soundness < P.completeness / r := by
+    apply (lt_div_iff₀ hr0).mpr
+    rw [mul_comm]
+    exact (lt_div_iff₀ hs).mp hr'
+  exact maxTwoSAT_approximation_bounds_of_gap (P := P) rfl hr0 hgap
+    (hDecision le_rfl le_rfl le_rfl)
 
 /-- For factor `r` strictly below the ratio of the completeness and soundness thresholds,
 SH rules out deterministic Max-2SAT approximation at every positive exponent power below one
@@ -166,24 +237,19 @@ in the clause count. Randomized SH gives the same bound for success probability 
 theorem maxTwoSAT_approximation_power_lower_bounds {r p : ℝ}
     (hr' : r < (7 / 10) / (7 / 10 - 1 / (30 * 2 ^ 77))) (hp : 0 < p) (hp' : p < 1) :
     (SH → ¬ApproximatesMaxSATInPowerExpTime 2 r 0 p) ∧
-    (rSH → ¬ApproximatesMaxSATInPowerExpTime 2 r (1 / 3) p) := by
-  by_cases hr : r < 1
-  · exact ⟨fun _ h => hr.not_ge
-        (ApproximatesMaxSATOnInPowerExpTimeWithMeasure.one_le_factor h unit_mem_widthTwo
-          zero_lt_one),
-      fun _ h => hr.not_ge
-        (ApproximatesMaxSATOnInPowerExpTimeWithMeasure.one_le_factor h unit_mem_widthTwo
-          (by norm_num))⟩
-  let P : GapKSATSpec := ⟨2, 7 / 10, 7 / 10 - 1 / (30 * 2 ^ 77),
-    by norm_num, by norm_num, by norm_num⟩
-  have hs : 0 < P.soundness := by norm_num [P]
-  have hgap : P.soundness < P.completeness / r := by
-    apply (lt_div_iff₀ (zero_lt_one.trans_le (le_of_not_gt hr))).mpr
-    rw [mul_comm]
-    exact (lt_div_iff₀ hs).mp hr'
-  obtain ⟨hdet, hrand⟩ := gapMaxTwoSAT_power_lower_bounds (P := P) le_rfl le_rfl le_rfl hp hp'
-  exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hgap),
-    fun hSH h => hrand hSH (h.solves_gap (E := ErrorModel.bounded) hgap)⟩
+    (rSH → ¬ApproximatesMaxSATInPowerExpTime 2 r (1 / 3) p) :=
+  maxTwoSAT_fixed_power_approximation_bounds hr'
+    (fun hw hc hs => gapMaxTwoSAT_power_lower_bounds hw hc hs hp hp')
+
+/-- The native Max-2SAT search lower bounds also hold at every positive power below one in
+the distinct-variable count. The approximation guarantee counts satisfied clauses. -/
+theorem maxTwoSAT_approximation_numVars_power_lower_bounds {r p : ℝ}
+    (hr' : r < (7 / 10) / (7 / 10 - 1 / (30 * 2 ^ 77))) (hp : 0 < p) (hp' : p < 1) :
+    let D : Set (CNF ℕ) := {φ | ∀ c ∈ φ, c.length ≤ 2}
+    (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D CNF.numVars r 0 p) ∧
+    (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D CNF.numVars r (1 / 3) p) :=
+  maxTwoSAT_fixed_power_approximation_bounds hr'
+    (fun hw hc hs => gapMaxTwoSAT_numVars_power_lower_bounds hw hc hs hp hp')
 
 private theorem exists_maxTwoSAT_approximation_power_lower_bounds_of_gap {r : ℝ}
     {μ : CNF ℕ → ℕ} (hr' : r < 56 / 55)
@@ -197,24 +263,15 @@ private theorem exists_maxTwoSAT_approximation_power_lower_bounds_of_gap {r : �
       (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r 0 p) ∧
       (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r (1 / 3) p) := by
   by_cases hr : r < 1
-  · exact ⟨1, Nat.one_pos, fun _ _ _ =>
-      ⟨fun _ h => hr.not_ge (h.one_le_factor unit_mem_widthTwo zero_lt_one),
-        fun _ h => hr.not_ge (h.one_le_factor unit_mem_widthTwo (by norm_num))⟩⟩
+  · exact ⟨1, Nat.one_pos, fun _ _ _ => not_approx_maxTwoSAT_of_factor_lt_one hr⟩
   have hr0 : 0 < r := zero_lt_one.trans_le (le_of_not_gt hr)
   have hrat : (11 / 16 : ℝ) < (7 / 10) / r := (lt_div_iff₀ hr0).mpr (by linarith)
   obtain ⟨s, hs, hupper⟩ := exists_between (lt_min (by norm_num : (11 / 16 : ℝ) < 7 / 10) hrat)
   obtain ⟨hsc, hgap⟩ := lt_min_iff.mp hupper
   let P : GapKSATSpec := ⟨2, 7 / 10, s, by linarith, hsc, by norm_num⟩
   obtain ⟨d, hd, hlower⟩ := hDecision (P := P) le_rfl le_rfl hs
-  refine ⟨d, hd, fun p hp hdp => ?_⟩
-  obtain ⟨hdet, hrand⟩ := hlower p hp hdp
-  have solve {E : ErrorModel}
-      (h : ApproximatesMaxSATOnInPowerExpTimeWithMeasure
-        {φ | ∀ c ∈ φ, c.length ≤ 2} μ r E.yesErr p) :
-      SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E μ p :=
-    h.solves_gap_of_score_bounds hr0 P.soundness_lt_one hgap
-      (fun _ hφ => mem_yes_GapKSAT.mp hφ) (fun _ hφ => (mem_no_GapKSAT.mp hφ).2)
-  exact ⟨fun hSH h => hdet hSH (solve h), fun hSH h => hrand hSH (solve h)⟩
+  exact ⟨d, hd, fun p hp hdp =>
+    maxTwoSAT_approximation_bounds_of_gap rfl hr0 hgap (hlower p hp hdp)⟩
 
 /-- For every factor below `56 / 55`, there is a positive `d` such that SH excludes zero-error
 Max-2SAT approximation and randomized SH excludes error at most one third at every clause-count
