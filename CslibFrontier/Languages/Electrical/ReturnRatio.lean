@@ -118,6 +118,17 @@ independent source set to `0`. -/
       brs.map fun br => { br with elem := br.elem.zeroSource }
   | b + 1, br :: brs => { br with elem := br.elem.zeroSource } :: openBranches k b brs
 
+/-- `openBranches` changes the branches position by position. -/
+theorem openBranches_eq_mapIdx (k : ℕ) : ∀ (b : ℕ) (l : List Branch),
+    openBranches k b l = l.mapIdx fun j br =>
+      { br with elem := if j = b then br.elem.openLoop k else br.elem.zeroSource }
+  | _, [] => by cases ‹ℕ› <;> rfl
+  | 0, br :: brs => by
+    simp only [openBranches, List.mapIdx_cons, ↓reduceIte, Nat.add_eq_zero_iff, one_ne_zero,
+      and_false, List.cons.injEq, true_and]
+    exact List.ext_getElem (by simp) (by simp)
+  | b + 1, br :: brs => by simp [openBranches, List.mapIdx_cons, openBranches_eq_mapIdx k b brs]
+
 variable (c : Netlist) (b : ℕ)
 
 /-- **The loop netlist** of the controlled source `b`: the source replaced by an independent source

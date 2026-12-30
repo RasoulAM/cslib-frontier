@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Foundations.Analysis.ODE.DescriptorIndex
 public import CslibFrontier.Foundations.Analysis.ODE.DescriptorTransferFunction
-import Mathlib.Analysis.Normed.Module.FiniteDimension
 
 /-!
 # Strict equivalence of descriptor systems
