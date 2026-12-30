@@ -32,6 +32,8 @@ The perfect-completeness Max-E3SAT gap gives the search bound above a retained f
   on deterministic and bounded-error approximation.
 * `Cslib.Complexity.exists_maxExactThreeSAT_satisfiable_approximation_power_lower_bounds`:
   conditional lower bounds for assignment search on satisfiable distinct-variable exact 3-CNF.
+* `Cslib.Complexity.exists_maxExactThreeSAT_satisfiable_approximation_numVars_power_lower_bounds`:
+  the corresponding bounds in the number of distinct occurring variables.
 
 ## References
 
@@ -66,6 +68,38 @@ private example (h : rSH) : ¬ApproximatesMaxThreeSATInPowerExpTime 1 (1 / 3) (1
   (maxThreeSAT_approximation_power_lower_bounds (by norm_num) (by norm_num)
     (by norm_num) (by norm_num)).2 h
 
+private theorem exists_satisfiable_approximation_bounds_of_gap {r : ℝ}
+    (hr : 1 ≤ r) (hr' : r < 8 / 7)
+    {μ : CNF ℕ → ℕ} (hDecision : ∀ ε : ℝ, 0 < ε → ε < 1 / 8 →
+      ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+        let Q := GapMaxExactThreeSAT 1 (7 / 8 + ε)
+        (SH → ¬SolvesWithErrorInPowerExpTime Q encCNF ErrorModel.deterministic μ p) ∧
+        (rSH → ¬SolvesWithErrorInPowerExpTime Q encCNF ErrorModel.bounded μ p)) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      let D : Set (CNF ℕ) := {φ | φ.IsExactThreeDistinct ∧ φ.Satisfiable}
+      (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r 0 p) ∧
+      (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r (1 / 3) p) := by
+  have hr0 : 0 < r := zero_lt_one.trans_le hr
+  have hthreshold : (7 / 8 : ℝ) < 1 / r := (lt_div_iff₀ hr0).2 (by linarith)
+  obtain ⟨ε, hε, hupper⟩ := exists_between
+    (lt_min (by norm_num : (0 : ℝ) < 1 / 8) (sub_pos.mpr hthreshold))
+  obtain ⟨hε1, hεr⟩ := lt_min_iff.mp hupper
+  obtain ⟨d, hd, hlower⟩ := hDecision ε hε hε1
+  refine ⟨d, hd, fun p hp hdp => ?_⟩
+  obtain ⟨hdet, hrand⟩ := hlower p hp hdp
+  have solve {E : ErrorModel}
+      (h : ApproximatesMaxSATOnInPowerExpTimeWithMeasure
+        {φ | φ.IsExactThreeDistinct ∧ φ.Satisfiable} μ r E.yesErr p) :
+      SolvesWithErrorInPowerExpTime (GapMaxExactThreeSAT 1 (7 / 8 + ε)) encCNF E μ p := by
+    refine h.solves_gap_of_score_bounds (c := 1) (s := 7 / 8 + ε) hr0
+      (by linarith) (by linarith) ?_ ?_
+    · intro φ hφ
+      have hy := mem_yes_GapMaxExactThreeSAT_one.mp hφ
+      exact ⟨hy, by rw [(CNF.unsatVal_eq_zero_iff φ).mpr hy.2, sub_self]⟩
+    · intro φ hφ
+      linarith [(mem_no_GapMaxExactThreeSAT (by linarith)).mp hφ |>.2]
+  exact ⟨fun hSH h => hdet hSH (solve h), fun hrSH h => hrand hrSH (solve h)⟩
+
 /-- For each approximation factor `1 ≤ r < 8/7`, some positive integer `d` gives clause-count
 power lower bounds for approximation search at every `0 < p < 1/d`. The assignment score
 guarantee is required only on satisfiable formulas with exactly three distinct variables per
@@ -76,26 +110,22 @@ theorem exists_maxExactThreeSAT_satisfiable_approximation_power_lower_bounds {r 
     ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
       let D : Set (CNF ℕ) := {φ | φ.IsExactThreeDistinct ∧ φ.Satisfiable}
       (SH → ¬ApproximatesMaxSATOnInPowerExpTime D r 0 p) ∧
-      (rSH → ¬ApproximatesMaxSATOnInPowerExpTime D r (1 / 3) p) := by
-  have hr0 : 0 < r := zero_lt_one.trans_le hr
-  have hthreshold : (7 / 8 : ℝ) < 1 / r := (lt_div_iff₀ hr0).2 (by linarith)
-  obtain ⟨ε, hε, hupper⟩ := exists_between
-    (lt_min (by norm_num : (0 : ℝ) < 1 / 8) (sub_pos.mpr hthreshold))
-  obtain ⟨hε1, hεr⟩ := lt_min_iff.mp hupper
-  obtain ⟨d, hd, hlower⟩ := exists_gapMaxExactThreeSAT_one_power_lower_bounds hε hε1
-  refine ⟨d, hd, fun p hp hdp => ?_⟩
-  obtain ⟨hdet, hrand⟩ := hlower p hp hdp
-  have solve {E : ErrorModel}
-      (h : ApproximatesMaxSATOnInPowerExpTime
-        {φ | φ.IsExactThreeDistinct ∧ φ.Satisfiable} r E.yesErr p) :
-      SolvesWithErrorInPowerExpTime (GapMaxExactThreeSAT 1 (7 / 8 + ε)) encCNF E List.length p := by
-    refine h.solves_gap_of_score_bounds (c := 1) (s := 7 / 8 + ε) hr0
-      (by linarith) (by linarith) ?_ ?_
-    · intro φ hφ
-      have hy := mem_yes_GapMaxExactThreeSAT_one.mp hφ
-      exact ⟨hy, by rw [(CNF.unsatVal_eq_zero_iff φ).mpr hy.2, sub_self]⟩
-    · intro φ hφ
-      linarith [(mem_no_GapMaxExactThreeSAT (by linarith)).mp hφ |>.2]
-  exact ⟨fun hSH h => hdet hSH (solve h), fun hrSH h => hrand hrSH (solve h)⟩
+      (rSH → ¬ApproximatesMaxSATOnInPowerExpTime D r (1 / 3) p) :=
+  exists_satisfiable_approximation_bounds_of_gap hr hr'
+    (fun _ => exists_gapMaxExactThreeSAT_one_power_lower_bounds)
+
+/-- For each approximation factor `1 ≤ r < 8/7`, some positive integer `d` gives variable-count
+power lower bounds for approximation search at every `0 < p < 1/d`. The score guarantee applies
+on satisfiable exact 3-CNF with distinct variables per clause. The time measure counts distinct
+occurring variables and allows polynomial overhead in encoded input length. SH rules out
+zero-error search and randomized SH rules out search with error at most one third. -/
+theorem exists_maxExactThreeSAT_satisfiable_approximation_numVars_power_lower_bounds {r : ℝ}
+    (hr : 1 ≤ r) (hr' : r < 8 / 7) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      let D : Set (CNF ℕ) := {φ | φ.IsExactThreeDistinct ∧ φ.Satisfiable}
+      (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D CNF.numVars r 0 p) ∧
+      (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D CNF.numVars r (1 / 3) p) :=
+  exists_satisfiable_approximation_bounds_of_gap hr hr'
+    (fun _ => exists_gapMaxExactThreeSAT_one_numVars_power_lower_bounds)
 
 end Cslib.Complexity

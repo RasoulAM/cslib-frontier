@@ -461,11 +461,18 @@ register_result "sh-gap-max-exact-three-sat-num-vars" where
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
   theorems := [Cslib.Complexity.exists_gapMaxExactThreeSAT_one_numVars_power_lower_bounds]
+  corollaries := [
+    Cslib.Complexity.exists_maxExactThreeSAT_satisfiable_approximation_numVars_power_lower_bounds
+  ]
   scope := "For every ε in (0, 1/8), some d ≥ 1 gives a lower bound for distinguishing \
     satisfiable formulas from formulas of value at most 7/8 + ε when every clause has exactly \
     three distinct variables. Under SH and randomized SH, deterministic and bounded-error \
     seeded multitape solvers, respectively, cannot run in time 2^O((n + 1)^p) times a polynomial \
-    in encoded formula length for 0 < p < 1/d, where n counts distinct occurring variables."
+    in encoded formula length for 0 < p < 1/d, where n counts distinct occurring variables. \
+    For each approximation factor 1 ≤ r < 8/7 the search corollary gives a positive d for \
+    the same power range, requiring an assignment satisfying at least m/r of the m clauses \
+    only on satisfiable inputs. Each variable reads the bit at its first occurrence position \
+    in the full literal list, and missing bits are read as false."
 
 register_result "sh-gap-lin" where
   title := "GapLin equation-count lower bounds under SH and randomized SH"
