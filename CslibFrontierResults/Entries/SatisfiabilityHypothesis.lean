@@ -700,7 +700,7 @@ register_result "sh-max-two-sat-search-approximation" where
     A unit clause rules out factors below one even without a time bound."
 
 register_result "sh-gap-simple-max-cut" where
-  title := "Gap Max-Cut edge-count lower bounds under SH and randomized SH"
+  title := "Gap Max-Cut edge- and vertex-count lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"
   original := true
   sources := [
@@ -711,14 +711,18 @@ register_result "sh-gap-simple-max-cut" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (Max-3SAT gap and transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.gapSimpleMaxCut_power_lower_bounds]
-  scope := "For unweighted simple graphs, distinguish a cut fraction of at least 97/105 from \
-    optimum at most 97/105 − 1/(315 · 2^77). The thresholds can be relaxed while preserving a \
-    positive gap. Under SH and randomized SH respectively, zero-error and bounded-error seeded \
-    multitape solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the graph encoding \
-    length for 0 < p < 1, where m counts the distinct edges of the induced simple graph. The \
-    bound includes seed preparation and holds on every seed. A no-instance must have a strictly \
-    lower soundness threshold after scaling by m, so edgeless graphs belong to the yes side."
+  theorems := [
+    Cslib.Complexity.gapSimpleMaxCut_power_lower_bounds,
+    Cslib.Complexity.gapSimpleMaxCut_vertexCount_power_lower_bounds
+  ]
+  scope := "Let m be the number of edges in the induced simple graph. The promise distinguishes \
+    a cut of size at least c · m from optimum at most s · m, with c ≤ 97/105 and \
+    97/105 − 1/(315 · 2^77) ≤ s < c. The thresholds use m for both runtime bounds. \
+    Under SH and randomized SH respectively, zero-error and bounded-error seeded multitape \
+    solvers cannot run in time 2^O((N + 1)^p) times a polynomial in graph encoding length \
+    for 0 < p < 1, where N is m or the number of distinct declared vertices. The bound includes \
+    seed preparation and holds on every seed. The no side requires s · m < c · m, so edgeless \
+    graphs belong to the yes side."
 
 register_result "sh-max-cut-search-approximation" where
   title := "Max-Cut search approximation lower bounds under SH and randomized SH"

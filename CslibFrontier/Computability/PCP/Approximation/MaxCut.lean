@@ -123,6 +123,13 @@ theorem card_edgeFinset_twoSATGraph (φ : CNF ℕ) :
     (endpoints_mem_subdivide _), length_edges_subdivide, length_twoSATEdges]
   ring
 
+/-- The graph compiler declares at most `42` distinct vertices per input clause. -/
+theorem card_vertices_twoSATGraph_le (φ : CNF ℕ) :
+    (twoSATGraph φ).vertices.toFinset.card ≤ 42 * φ.length := by
+  refine (List.toFinset_card_le _).trans ?_
+  rw [twoSATGraph, length_vertices_subdivide, length_edges_subdivide, length_twoSATEdges]
+  omega
+
 /-- Crossing counts on Boolean sides: `x, x'` and `y, y'` are the sides of the literal vertices of
 two variables, `z` is the side of the reference vertex, and `s`, `t` are the signs of the two
 literals. The bound is attained when the literal vertices of each variable are separated. -/

@@ -19,7 +19,8 @@ import CslibFrontier.Computability.PCP.Approximation.MaxCut
 
 The Max-2SAT graph compiler produces `21` simple edges per clause and maps a formula value `v`
 to the cut fraction `(18 + 2 * v) / 21`. Thus the Max-2SAT gap bounds under SH and randomized SH
-give lower bounds in the number of simple edges for unweighted Max-Cut.
+give lower bounds in the number of simple edges and in the number of declared vertices for
+unweighted Max-Cut.
 
 ## Main definitions
 
@@ -30,6 +31,8 @@ give lower bounds in the number of simple edges for unweighted Max-Cut.
 
 * `Cslib.Complexity.gapSimpleMaxCut_power_lower_bounds`: deterministic and bounded-error lower
   bounds for distinguishing cut fractions above and below the two thresholds.
+* `Cslib.Complexity.gapSimpleMaxCut_vertexCount_power_lower_bounds`: the corresponding decision
+  bounds in the number of distinct declared vertices.
 * `Cslib.Complexity.maxCut_approximation_power_lower_bounds`: the bounds for returning a cut.
 -/
 
@@ -38,6 +41,28 @@ public section
 namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM SimpleMaxCut
+
+private theorem gapSimpleMaxCut_power_lower_bounds_of_measure {c s p : ℝ}
+    {μ : Graph → ℕ} {K : ℕ} (hsize : ∀ φ, μ (twoSATGraph φ) ≤ K * φ.length)
+    (hc : c ≤ 97 / 105) (hs : 97 / 105 - 1 / (315 * 2 ^ 77) ≤ s)
+    (hsc : s < c) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s)
+      encGraph ErrorModel.deterministic μ p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s)
+      encGraph ErrorModel.bounded μ p) := by
+  let P : GapKSATSpec := ⟨2, 7 / 10, 7 / 10 - 1 / (30 * 2 ^ 77),
+    by norm_num, by norm_num, by norm_num⟩
+  obtain ⟨hy, hn⟩ := mapsTo_twoSATGraph_gap (P := P) le_rfl
+    (by simpa only [show (18 + 2 * P.completeness) / 21 = 97 / 105 by norm_num [P]] using hc)
+    (by simpa only [show (18 + 2 * P.soundness) / 21 =
+      97 / 105 - 1 / (315 * 2 ^ 77) by norm_num [P]] using hs) hsc
+  have pullback {E : ErrorModel} (h : SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s)
+      encGraph E μ p) :
+      SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E List.length p :=
+    h.of_polyTime_linear_promiseReduction computableInPolyTime_twoSATGraph hy hn
+      (K := K) (fun φ => (hsize φ).trans (Nat.le_add_right _ K)) hp.le
+  obtain ⟨hdet, hrand⟩ := gapMaxTwoSAT_power_lower_bounds (P := P) le_rfl le_rfl le_rfl hp hp'
+  exact ⟨fun h hsolver => hdet h (pullback hsolver), fun h hsolver => hrand h (pullback hsolver)⟩
 
 /-- A gap Max-Cut solver would contradict SH in the deterministic case or randomized SH in the
 bounded-error case, at every positive exponent power below one in the number of simple edges.
@@ -48,26 +73,20 @@ theorem gapSimpleMaxCut_power_lower_bounds {c s p : ℝ} (hc : c ≤ 97 / 105)
     (SH → ¬SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s)
       encGraph ErrorModel.deterministic (fun G => G.induced.edgeFinset.card) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s)
-      encGraph ErrorModel.bounded (fun G => G.induced.edgeFinset.card) p) := by
-  let P : GapKSATSpec := ⟨2, 7 / 10, 7 / 10 - 1 / (30 * 2 ^ 77),
-    by norm_num, by norm_num, by norm_num⟩
-  obtain ⟨hy, hn⟩ := mapsTo_twoSATGraph_gap (P := P) le_rfl
-    (by simpa only [show (18 + 2 * P.completeness) / 21 = 97 / 105 by norm_num [P]] using hc)
-    (by simpa only [show (18 + 2 * P.soundness) / 21 =
-      97 / 105 - 1 / (315 * 2 ^ 77) by norm_num [P]] using hs) hsc
-  have hsize (φ : CNF ℕ) :
-      ((twoSATGraph φ).induced.edgeFinset.card + 1 : ℝ) ≤
-        (↑(21 : ℕ) + 1 : ℝ) * (φ.length + 1 : ℝ) ^ (1 : ℝ) := by
-    rw [card_edgeFinset_twoSATGraph, Real.rpow_one]
-    push_cast
-    linarith [Nat.cast_nonneg (α := ℝ) φ.length]
-  have pullback {E : ErrorModel} (h : SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s)
-      encGraph E (fun G => G.induced.edgeFinset.card) p) :
-      SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E List.length p := by
-    simpa only [one_mul] using h.of_polyTime_promiseReduction computableInPolyTime_twoSATGraph
-      hy hn hsize zero_le_one hp.le
-  obtain ⟨hdet, hrand⟩ := gapMaxTwoSAT_power_lower_bounds (P := P) le_rfl le_rfl le_rfl hp hp'
-  exact ⟨fun h hsolver => hdet h (pullback hsolver), fun h hsolver => hrand h (pullback hsolver)⟩
+      encGraph ErrorModel.bounded (fun G => G.induced.edgeFinset.card) p) :=
+  gapSimpleMaxCut_power_lower_bounds_of_measure (K := 21)
+    (fun φ => (card_edgeFinset_twoSATGraph φ).le) hc hs hsc hp hp'
+
+/-- The fixed-power gap Max-Cut bounds at completeness `97 / 105` and soundness
+`97 / 105 - 1 / (315 * 2 ^ 77)` also hold in the number of distinct declared vertices.
+Relaxing the thresholds preserves the bound when the gap stays positive. -/
+theorem gapSimpleMaxCut_vertexCount_power_lower_bounds {c s p : ℝ} (hc : c ≤ 97 / 105)
+    (hs : 97 / 105 - 1 / (315 * 2 ^ 77) ≤ s) (hsc : s < c) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s)
+      encGraph ErrorModel.deterministic (fun G => G.vertices.toFinset.card) p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s)
+      encGraph ErrorModel.bounded (fun G => G.vertices.toFinset.card) p) :=
+  gapSimpleMaxCut_power_lower_bounds_of_measure card_vertices_twoSATGraph_le hc hs hsc hp hp'
 
 private example (h : rSH) :
     ¬SolvesWithErrorInPowerExpTime (GapSimpleMaxCut (97 / 105) (97 / 105 - 1 / (315 * 2 ^ 77)))
