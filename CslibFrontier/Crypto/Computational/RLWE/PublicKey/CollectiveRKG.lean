@@ -185,7 +185,7 @@ private theorem padPolyVec_getD (ℓ : ℕ) (v : List (List ℕ)) (j : ℕ) (hj 
     simp [padPolyVec, List.getD_eq_getElem?_getD, List.getElem?_append_right (htake ▸ hge),
       htake, show j - v.length < ℓ - v.length by omega, List.getElem?_eq_none hge]
 
-private theorem padPolyVec_map_padResidues {d q ℓ : ℕ} [NeZero q] (v : List (List ℕ)) :
+private theorem padPolyVec_map_padResidues {d q ℓ : ℕ} (v : List (List ℕ)) :
     (padPolyVec ℓ v).map (padResidues d q) =
       List.ofFn fun j : Fin ℓ => polyResidues (decodePolyResidues d q (v.getD j.val [])).coeffs :=
   List.ext_getElem (by simp [padPolyVec_length]) fun j hj _ => by
