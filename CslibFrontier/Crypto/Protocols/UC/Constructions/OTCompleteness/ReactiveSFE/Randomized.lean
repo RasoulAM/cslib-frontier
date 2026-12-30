@@ -8,10 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.OfBitOT
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Randomized.Functionality
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Randomized.Hybrid
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Randomized.Semantics
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Randomized.Functionality
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Randomized.Simulation
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.SimPPT
 import CslibFrontier.Crypto.Protocols.UC.Machine.CoinFixing
@@ -25,7 +25,7 @@ import CslibFrontier.Tactic.RealizePPT
 # Randomized Multi-Round Reactive Polynomial-Time `n`-Party SFE over Ideal Bit OT
 
 Original library construction (no cited external theorem; historical background `#1212`, `#5285`,
-`#5293`, and `#10521`) realizing stateful, randomized multi-round reactive polynomial-time `n`-party
+and `#5293`) realizing stateful, randomized multi-round reactive polynomial-time `n`-party
 SFE with abort (`fReactiveRandSFE n cfg wRand F`) both:
 
 1. **Over ideal deterministic `fReactiveSFE`** (`reactiveRandProtocol`, error `0`), by combining the
@@ -76,15 +76,14 @@ with interactive Turing machine UC [Canetti2020] is claimed.
   OT, call-indexed `ConcreteWitness` targets uncapped `reactiveSFECallTarget`, while the designated
   `Witness` and `EmulatesOn` headlines target `Profile.execCut`. `Computational.Close` quantifies
   over uniform strict-PPT auxiliary-input samplers.
-* **Computability.** `reactiveRandProtocol`, `reactiveRandSim`, `reactiveRandExecCutSource`, and
-  `reactiveRandExecCutTarget` are computable; the bit-OT ports, protocol, simulator, error bound,
+* **Computability.** `reactiveRandProtocol`, `reactiveRandSim`, and `reactiveRandExecCutSource`
+  are computable; the bit-OT ports, protocol, simulator, error bound,
   and profiles are `noncomputable` (inherited from `ReactiveSFE.OfBitOT` and `ℝ≥0`), while the
   strict-PPT certificates supply explicit polynomial-time machines and codecs.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.UC.reactiveRandExecCutSource`,
-  `Cslib.Crypto.Protocols.UC.reactiveRandExecCutTarget`: execution-cut source and target profiles
+* `Cslib.Crypto.Protocols.UC.reactiveRandExecCutSource`: execution-cut source profile
   for the ideal-`fReactiveSFE` reduction.
 * `Cslib.Crypto.Protocols.UC.ReactiveRandOfBitOTNetQ`,
   `Cslib.Crypto.Protocols.UC.ReactiveRandOfBitOTNetR`,
@@ -100,8 +99,7 @@ with interactive Turing machine UC [Canetti2020] is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.execCap_fReactiveRandSFE_of_cost`,
-  `Cslib.Crypto.Protocols.UC.execCap_reactiveRandProtocol_of_cost`,
+* `Cslib.Crypto.Protocols.UC.execCap_reactiveRandProtocol_of_cost`,
   `Cslib.Crypto.Protocols.UC.reactiveRand_execCut_concreteWitness`,
   `Cslib.Crypto.Protocols.UC.reactiveRand_execCut_dummy_witness`,
   `Cslib.Crypto.Protocols.UC.reactiveRand_emulatesOn_execCut`,
@@ -159,36 +157,11 @@ adversaries and `HasPolyRequestCost` environments. -/
   adversary := SteadyAdversaryAdmissible (reactiveRandRealNetPort n) ctl
   tester _ _ Z := HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z
 
-/-- Execution-cut target profile for `fReactiveRandSFE n cfg wRand F`, admitting only environments
-with polynomially bounded untruncated ideal executions (`Computational.ExecCap`). -/
-@[expose] def reactiveRandExecCutTarget (n : ℕ) [NeZero n] (cfg : ReactiveSFEParams)
-    (wRand : ℕ → ℕ) (F : ℕ × List Bool → List Bool) {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
-    Computational.Profile n ReactiveSFEInput (SFEOutput (List Bool))
-      (ReactiveSFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR :=
-  Computational.Profile.execCut (reactiveSFEPartyPort n) (reactiveSFEBackPort n) ctl
-    (fReactiveRandSFE n cfg wRand F).toProtocol
-
 /-- `dummyAdversary` is eligible in `reactiveRandExecCutSource`. -/
 theorem reactiveRandExecCutSource_eligible_dummy (n : ℕ) [NeZero n] :
     (reactiveRandExecCutSource n (reactiveRandRealNetPort n)).Eligible
       (reactiveRandRealNetPort n) (dummyAdversary n _ _) :=
   ⟨Adversary.isPPT_dummyAdversary n _, steadyAdversaryAdmissible_dummy n _⟩
-
-/-- Ideal-side `Computational.ExecCap` of `fReactiveRandSFE n cfg wRand F` for every strict-PPT
-simulator and every `HasPolyRequestCost` environment, assuming only `PolynomiallyBounded cfg.wOut`
-(no uniformity on `maxRounds`, `wState`, `wIn`, `wRand`, or `F`). -/
-theorem execCap_fReactiveRandSFE_of_cost (n : ℕ) [NeZero n] (cfg : ReactiveSFEParams)
-    (wRand : ℕ → ℕ) (F : ℕ × List Bool → List Bool) (hwOut : PolynomiallyBounded cfg.wOut)
-    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
-    {S : ExecAdversary n ReactiveSFEInput (SFEOutput (List Bool))
-      (ReactiveSFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR}
-    (hS : S.IsPPT (reactiveSFEIdealNetPort n) ctl) (Cset : Finset (Fin n))
-    {Z : Environment n ReactiveSFEInput (SFEOutput (List Bool)) AdvQ AdvR}
-    (hZ : HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z) :
-    Computational.ExecCap (reactiveSFEPartyPort n) (reactiveSFEBackPort n) ctl
-      (fReactiveRandSFE n cfg wRand F).toProtocol S Cset Z :=
-  ⟨(hS.liftAdversary (party := reactiveSFEPartyPort n)).replyCapOn_of_cost Cset Z hZ,
-    fReactiveRandSFE_replyCap n cfg wRand F hwOut Cset _⟩
 
 section IdealHybrid
 
@@ -799,7 +772,7 @@ theorem exists_reactiveRandSFEOfBitOT_emulatesOn_of_syncBarrier (n : ℕ) [NeZer
             isPPT_ideal_exec_reactiveRandOfBitOT_of_cost n C hR hwS hwI hwR hcode hF hA.1
               hA.2.requestCostBounded Cset hZ.1 hZ.2⟩⟩⟩⟩
 
-/-! ### 4. Inline non-vacuity, boundary, and `#10521` separation witnesses -/
+/-! ### 4. Inline non-vacuity, boundary, and echo-doubling separation witnesses -/
 
 section InlineWitnesses
 
@@ -1001,7 +974,7 @@ private theorem dynFeedbackEnv_absorb_queryBounded {NQ NR : Type} (Cset : Finset
     map_eq_bind_pure_comp, Function.comp_def] using
       (hbody PUnit.unit).bind (m := 0) fun _ => .pure _ 0
 
-/-- Sharp `#10521` echo-doubling separation for randomized reactive SFE over bit OT:
+/-- Sharp echo-doubling separation for randomized reactive SFE over bit OT:
 `dynDoublingAdv` is eligible and `dynFeedbackEnv` is admitted by `reactiveRandOfBitOTCallSource`
 (at `q = 0`) with a `ConcreteWitness` into uncapped `reactiveSFECallTarget`, yet
 `compSim (reactiveRandSimOfBitOT …) dynDoublingAdv` fails `Profile.execCut` of `fReactiveRandSFE`

@@ -25,8 +25,8 @@ import CslibFrontier.Tactic.RealizePPT
 /-!
 # Randomized Multi-Round Reactive SFE: Per-Round Coin-Sharing Hybrid and Simulators
 
-Original library construction (no cited external theorem; historical background `#1212`, `#5285`,
-and `#10521`) reducing randomized multi-round reactive SFE (`fReactiveRandSFE`) to deterministic
+Original library construction (no cited external theorem; historical background `#1212` and
+`#5285`) reducing randomized multi-round reactive SFE (`fReactiveRandSFE`) to deterministic
 multi-round reactive SFE (`fReactiveSFE`) via per-round XOR coin sharing.
 
 In every round `r`, each party appends a fresh uniform `wRand κ`-bit share `t` to its `wIn κ`-bit
@@ -71,6 +71,8 @@ simulation, `Profile.execCut` emulation, and bit-OT composition live in `Reactiv
   `Cslib.Crypto.Protocols.UC.computable_reactiveRandDetF`: block-extraction identity and uniform
   polynomial-time computability of the deterministic coin-sharing transition.
 * `Cslib.Crypto.Protocols.UC.isBounded_reactiveRandHybrid`,
+  `Cslib.Crypto.Protocols.UC.reactiveRandHybrid_isPPT`,
+  `Cslib.Crypto.Protocols.UC.reactiveRandHybrid_isCostBounded`,
   `Cslib.Crypto.Protocols.UC.reactiveRandHybrid_isPPT_compose`,
   `Cslib.Crypto.Protocols.UC.reactiveRandProtocol_isPPT`,
   `Cslib.Crypto.Protocols.UC.reactiveRandHonestSim_isPPT`,
@@ -344,6 +346,49 @@ private def reactiveRandHybridCert (n : ℕ) [NeZero n] {wRand : ℕ → ℕ}
     obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp h
     exact le_rfl
 
+/-- `reactiveRandHybrid` is uniform strict PPT for every fixed `n ≥ 1` and unary polynomial-time
+share width `wRand`. -/
+theorem reactiveRandHybrid_isPPT (n : ℕ) [NeZero n] {wRand : ℕ → ℕ}
+    (hwRand : ComputableInPolyTime wRand encUnary encUnary) :
+    (reactiveRandHybrid n wRand).IsPPT (reactiveSFEPartyPort n)
+      (WordPort.ofDecoder Decoder.unit Decoder.unit) (reactiveSFEPartyPort n) :=
+  ⟨reactiveRandHybridCert n hwRand⟩
+
+/-- Each activation of `reactiveRandHybrid` sends at most one subroutine query, whose encoded
+length plus one is at most the incoming party request length plus `wRand κ + 1` (and `0` on the
+`Unit` network port), with private coins uncharged. -/
+theorem reactiveRandHybrid_isCostBounded (n : ℕ) [NeZero n] (wRand : ℕ → ℕ) (κ : ℕ)
+    (Cset : Finset (Fin n)) (q : (Fin n × ReactiveSFEInput) ⊕ Unit) (s : PUnit) :
+    OracleComp.IsCostBounded
+      (Sum.elim (fun _ => 0) fun pq => ((reactiveSFEPartyPort n).query pq).length + 1)
+      (((reactiveRandHybrid n wRand κ Cset).handle q).run s)
+      (q.elim (fun pq => ((reactiveSFEPartyPort n).query pq).length + wRand κ + 1)
+        fun _ => 0) := by
+  let pf := reactiveSFEPartyPort n
+  rcases q with ⟨i, ⟨r, x⟩ | ⟨r⟩⟩ | ⟨⟩
+  · have hlen (t : List Bool) :
+        (pf.query (i, .input r (x ++ t))).length =
+          (pf.query (i, .input r x)).length + t.length := by
+      change (encProd (encFinEnum (Fin n)) (encProd encNat (encSilentOption encBits))
+        (i, (r, some (x ++ t)))).length = (encProd (encFinEnum (Fin n))
+        (encProd encNat (encSilentOption encBits)) (i, (r, some x))).length + t.length
+      enc_len [encSilentOption_some]
+    rw [show (((reactiveRandHybrid n wRand κ Cset).handle (.inl (i, .input r x))).run s) = _
+      from StateT.run_lift _ _, bind_assoc]
+    refine (OracleComp.IsCostBounded.bind_on_support (n := 0)
+      (m := (pf.query (i, .input r x)).length + wRand κ + 1)
+      (ProbOracleComp.isCostBounded_sample _ _) fun t ht => ?_).mono
+      (le_of_eq (Nat.zero_add _))
+    refine ((OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0).mono (le_of_eq ?_)
+    change (pf.query (i, .input r (x ++ t))).length + 1 + 0 = _
+    rw [hlen, (BitString.length_of_mem_support_uniformList (by
+      rwa [ProbOracleComp.support_sample, BitString.eval_uniformBits] at ht) : t.length = _)]
+  · rw [show (((reactiveRandHybrid n wRand κ Cset).handle (.inl (i, .query r))).run s) = _
+      from StateT.run_lift _ _]
+    exact ((OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0).mono
+      ((Nat.add_zero _).trans_le (Nat.add_le_add_right (Nat.le_add_right _ _) 1))
+  · exact .pure _ 0
+
 /-- Composing `reactiveRandHybrid n wRand` with **any** uniform strict-PPT protocol `π` over
 `reactiveSFEPartyPort n` yields a uniform strict-PPT protocol (fixed `n ≥ 1`). -/
 theorem reactiveRandHybrid_isPPT_compose (n : ℕ) [NeZero n] {wRand : ℕ → ℕ}
@@ -356,12 +401,6 @@ theorem reactiveRandHybrid_isPPT_compose (n : ℕ) [NeZero n] {wRand : ℕ → �
   let nq := WordPort.sum (reactiveSFEPartyPort n) net
   let cn := WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) nq
   let pf := reactiveSFEPartyPort n
-  have hlen (i r) (x t : List Bool) :
-      (pf.query (i, .input r (x ++ t))).length = (pf.query (i, .input r x)).length + t.length := by
-    change (encProd (encFinEnum (Fin n)) (encProd encNat (encSilentOption encBits))
-      (i, (r, some (x ++ t)))).length = (encProd (encFinEnum (Fin n))
-      (encProd encNat (encSilentOption encBits)) (i, (r, some x))).length + t.length
-    enc_len [encSilentOption_some]
   refine ((reactiveRandHybridCert n hwRand).hybridWrap (nq := nq)).isPPT_comp_of_steady_cost
     (hπ.corruptRouter (WordPort.computable_partyIndex reactiveSFEInputPort))
     (fun _ _ _ => by simp [PPTCertificate.hybridWrap, PPTCertificate.hybridWrapWith,
@@ -375,24 +414,9 @@ theorem reactiveRandHybrid_isPPT_compose (n : ℕ) [NeZero n] {wRand : ℕ → �
   rcases req with ⟨⟨⟩ | ⟨⟩, w⟩
   · change OracleComp.IsCostBounded _ (liftParty (((reactiveRandHybrid n wRand p.secParam
       p.corrupted).handle (.inl (pf.queryDecoder.decode w))).run PUnit.unit)) _
-    rcases pf.queryDecoder.decode w with ⟨i, ⟨r, x⟩ | ⟨r⟩⟩
-    · refine (isCostBounded_liftParty nq ?_).mono
-        (Nat.add_le_add_right (Nat.add_le_add_right (Nat.le_add_right _ _) _) 1)
-      rw [show (((reactiveRandHybrid n wRand p.secParam p.corrupted).handle
-        (.inl (i, .input r x))).run PUnit.unit) = _ from StateT.run_lift _ _, bind_assoc]
-      refine (OracleComp.IsCostBounded.bind_on_support (n := 0)
-        (m := (pf.query (i, .input r x)).length + wRand p.secParam + 1)
-        (ProbOracleComp.isCostBounded_sample _ _) fun t ht => ?_).mono (by omega)
-      refine ((OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0).mono (le_of_eq ?_)
-      change (pf.query (i, .input r (x ++ t))).length + 1 + 0 = _
-      rw [hlen, (BitString.length_of_mem_support_uniformList (by
-        rwa [ProbOracleComp.support_sample, BitString.eval_uniformBits] at ht) : t.length = _)]
-    · refine (isCostBounded_liftParty nq (by
-        rw [show (((reactiveRandHybrid n wRand p.secParam p.corrupted).handle
-          (.inl (i, .query r))).run PUnit.unit) = _ from StateT.run_lift _ _]
-        exact (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0)).mono
-        ((Nat.add_zero _).trans_le
-          (Nat.add_le_add_right (Nat.le_add_right_of_le (Nat.le_add_right _ _)) 1))
+    exact (isCostBounded_liftParty nq (reactiveRandHybrid_isCostBounded n wRand p.secParam
+      p.corrupted (.inl (pf.queryDecoder.decode w)) PUnit.unit)).mono
+      (Nat.add_le_add_right (Nat.add_le_add_right (Nat.le_add_right _ _) _) 1)
   · change OracleComp.IsCostBounded _ (((hybridWrap (reactiveRandHybrid n wRand p.secParam
       p.corrupted)).handle (.inr (cn.queryDecoder.decode w))).run PUnit.unit) _
     rcases cn.queryDecoder.decode w with ⟨⟩ | sq

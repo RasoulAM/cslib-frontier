@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Randomized.Semantics
+public import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 import CslibFrontier.Computability.Probabilistic.Finite
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwineConcrete
@@ -20,8 +21,8 @@ import CslibFrontier.Tactic.RealizePPT
 /-!
 # Ideal Randomized Multi-Round Reactive Secure Function Evaluation with Abort
 
-Original library construction (no cited external theorem; historical background `#1212`, `#5285`,
-and `#10521`) proving the top-level certificates for `fReactiveRandSFE` (defined in
+Original library construction (no cited external theorem; historical background `#1212` and
+`#5285`) proving the top-level certificates for `fReactiveRandSFE` (defined in
 `ReactiveSFE.Randomized.Semantics`): uniform strict PPT, reachable reply-length caps, and exact
 zero-tape (`wRand = 0`) recovery of deterministic `fReactiveSFE` with `Profile.execCut` witness
 transport.
@@ -45,11 +46,17 @@ transport.
   coupling, UC emulation, and bit-OT composition live in `ReactiveSFE.Randomized.Hybrid` and
   `ReactiveSFE.Randomized`.
 
+## Main definitions
+
+* `Cslib.Crypto.Protocols.UC.reactiveRandExecCutTarget`: execution-cut target profile for
+  `fReactiveRandSFE`.
+
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.fReactiveRandSFE_isPPT`,
-  `Cslib.Crypto.Protocols.UC.fReactiveRandSFE_replyCap`: uniform strict-PPT certificate and
-  reachable `Computational.ReplyCap`.
+  `Cslib.Crypto.Protocols.UC.fReactiveRandSFE_replyCap`,
+  `Cslib.Crypto.Protocols.UC.execCap_fReactiveRandSFE_of_cost`: uniform strict-PPT certificate,
+  reachable `Computational.ReplyCap`, and ideal-side `Computational.ExecCap`.
 * `Cslib.Crypto.Protocols.UC.eval_exec_fReactiveRandSFE_eq_fReactiveSFE_of_wRand_eq_zero`,
   `Cslib.Crypto.Protocols.UC.witness_fReactiveRandSFE_fReactiveSFE_of_wRand_eq_zero`: exact
   zero-tape recovery of deterministic `fReactiveSFE` and `Profile.execCut` witness transport.
@@ -377,6 +384,33 @@ theorem witness_fReactiveRandSFE_fReactiveSFE_of_wRand_eq_zero {n : ℕ} [NeZero
         (dummyAdversary n _ _) Cset (fun _ _ => p) []).symm
   close Cset Z _ := Computational.Close.of_eval_eq fun κ =>
     eval_exec_fReactiveRandSFE_eq_fReactiveSFE_of_wRand_eq_zero F (hwRand κ) S Cset Z
+
+/-! ### Execution-cut target profile and ideal-side `ExecCap` -/
+
+/-- Execution-cut target profile for `fReactiveRandSFE n cfg wRand F`, admitting only environments
+with polynomially bounded untruncated ideal executions (`Computational.ExecCap`). -/
+@[expose] def reactiveRandExecCutTarget (n : ℕ) [NeZero n] (cfg : ReactiveSFEParams)
+    (wRand : ℕ → ℕ) (F : ℕ × List Bool → List Bool) {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+    Computational.Profile n ReactiveSFEInput (SFEOutput (List Bool))
+      (ReactiveSFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR :=
+  Computational.Profile.execCut (reactiveSFEPartyPort n) (reactiveSFEBackPort n) ctl
+    (fReactiveRandSFE n cfg wRand F).toProtocol
+
+/-- Ideal-side `Computational.ExecCap` of `fReactiveRandSFE n cfg wRand F` for every strict-PPT
+simulator and every `HasPolyRequestCost` environment, assuming only `PolynomiallyBounded cfg.wOut`
+(no uniformity on `maxRounds`, `wState`, `wIn`, `wRand`, or `F`). -/
+theorem execCap_fReactiveRandSFE_of_cost (n : ℕ) [NeZero n] (cfg : ReactiveSFEParams)
+    (wRand : ℕ → ℕ) (F : ℕ × List Bool → List Bool) (hwOut : PolynomiallyBounded cfg.wOut)
+    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
+    {S : ExecAdversary n ReactiveSFEInput (SFEOutput (List Bool))
+      (ReactiveSFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR}
+    (hS : S.IsPPT (reactiveSFEIdealNetPort n) ctl) (Cset : Finset (Fin n))
+    {Z : Environment n ReactiveSFEInput (SFEOutput (List Bool)) AdvQ AdvR}
+    (hZ : HasPolyRequestCost (reactiveSFEPartyPort n) ctl Z) :
+    Computational.ExecCap (reactiveSFEPartyPort n) (reactiveSFEBackPort n) ctl
+      (fReactiveRandSFE n cfg wRand F).toProtocol S Cset Z :=
+  ⟨(hS.liftAdversary (party := reactiveSFEPartyPort n)).replyCapOn_of_cost Cset Z hZ,
+    fReactiveRandSFE_replyCap n cfg wRand F hwOut Cset _⟩
 
 end Cslib.Crypto.Protocols.UC
 

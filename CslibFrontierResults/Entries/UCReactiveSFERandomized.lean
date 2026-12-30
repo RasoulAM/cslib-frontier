@@ -26,6 +26,7 @@ register_result "uc-reactive-rand-sfe-functionality" where
   theorems := [
     fReactiveRandSFE_isPPT,
     fReactiveRandSFE_replyCap,
+    execCap_fReactiveRandSFE_of_cost,
     eval_exec_fReactiveRandSFE_eq_fReactiveSFE_of_wRand_eq_zero,
     witness_fReactiveRandSFE_fReactiveSFE_of_wRand_eq_zero
   ]
@@ -35,7 +36,8 @@ register_result "uc-reactive-rand-sfe-functionality" where
     (not interactive Turing machine UC). Each completed round r < cfg.maxRounds κ independently \
     samples a fresh exact fixed-length uniform tape BitString.uniformBits (wRand κ); non-dyadic \
     distributions outside fixed-length uniform tapes are not treated. Uniform strict PPT and \
-    reply-cap certificates require fixed n ≥ 1 (NeZero n), while zero-tape execution recovery \
+    reply-cap certificates require fixed n ≥ 1 (NeZero n), ideal-side ExecCap requires n ≥ 1, \
+    PolynomiallyBounded cfg.wOut, and HasPolyRequestCost, and zero-tape execution recovery \
     holds for all n : ℕ (including n = 0) and arbitrary adversaries and environments."
 
 register_result "uc-reactive-rand-sfe-exact-simulation" where
@@ -74,7 +76,6 @@ register_result "uc-reactive-rand-sfe-polytime-of-bit-ot" where
     advantage_reactiveRandOfBitOT_compSim_le,
     advantage_reactiveRandOfBitOT_compSim_le_of_exact,
     negligible_reactiveRandOfBitOTErr,
-    execCap_fReactiveRandSFE_of_cost,
     execCap_reactiveRandProtocol_of_cost,
     execCap_reactiveRandProtocolOfBitOT_of_cost,
     isPPT_real_exec_reactiveRand_of_cost,
