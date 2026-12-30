@@ -654,6 +654,30 @@ register_result "sh-gap-max-two-sat" where
     solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the binary encoding length \
     for 0 < p < 1, where m counts clauses with multiplicity. The clock holds on every seed."
 
+register_result "sh-max-two-sat-55-56" where
+  title := "Gap Max-2SAT and approximation lower bounds near retained fraction 55/56"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := GareyJohnsonStockmeyer1976,
+      theorem := "Theorem 1.1 (ten-clause gadget)", locator := "p. 240" },
+    { paper := Hastad2001,
+      theorem := "Theorem 6.5 (perfect-completeness gap reduction)",
+      locator := "§6, author PDF pp. 42–49" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.exists_gapMaxTwoSAT_power_lower_bounds]
+  corollaries := [Cslib.Complexity.exists_maxTwoSAT_approximation_power_lower_bounds]
+  scope := "For width at least two, completeness at most 7/10 and soundness above 11/16 \
+    give decision lower bounds on the separated gap. On width-two formulas, every approximation \
+    factor below 56/55 gives lower bounds for returning an assignment. Each result gives a \
+    positive d depending on its gap or factor. Under SH and randomized SH respectively, \
+    deterministic and bounded-error seeded multitape algorithms cannot run in time \
+    2^O((m + 1)^p) times a polynomial in encoded input length for 0 < p < 1/d, where m counts \
+    clauses with repetitions. Bounded-error search permits failure probability at most 1/3."
+
 register_result "sh-max-two-sat-search-approximation" where
   title := "Max-2SAT search approximation lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"

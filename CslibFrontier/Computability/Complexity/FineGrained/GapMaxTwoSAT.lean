@@ -10,16 +10,22 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.FineGrained.MaxSATApproximation
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
+import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+import CslibFrontier.Computability.PCP.Approximation.Hastad.PerfectSatHardness
 import CslibFrontier.Computability.PCP.Approximation.MaxTwoSAT
 
 /-!
-# Fixed-power lower bounds for gap Max-2SAT
+# Lower bounds for gap Max-2SAT
 
 Padding to exact width three and then applying the ten-clause gadget of
 [GareyJohnsonStockmeyer1976, Theorem 1.1] transfers the wrapped de Bruijn gap to width two with
 linear clause growth. The completeness threshold becomes `7 / 10`, and the shortfall from that
 threshold is one tenth of the original Max-3SAT gap.
+
+Starting from Håstad's perfect-completeness Max-E3SAT gap gives soundness arbitrarily close to
+`11 / 16`. This excludes approximation factors below `56 / 55` at positive exponent powers
+below a bound depending on the chosen gap or factor.
 
 ## Main results
 
@@ -27,6 +33,10 @@ threshold is one tenth of the original Max-3SAT gap.
   lower bounds for the resulting promise problem under the respective satisfiability hypotheses.
 * `Cslib.Complexity.maxTwoSAT_approximation_power_lower_bounds`: the bounds for algorithms
   returning approximate assignments.
+* `Cslib.Complexity.exists_gapMaxTwoSAT_power_lower_bounds`: the lower bounds at soundness above
+  `11 / 16`, with a gap-dependent exponent range.
+* `Cslib.Complexity.exists_maxTwoSAT_approximation_power_lower_bounds`: the corresponding search
+  bounds below approximation factor `56 / 55`.
 -/
 
 public section
@@ -70,6 +80,47 @@ theorem gapMaxTwoSAT_power_lower_bounds {P : GapKSATSpec} (hw : 2 ≤ P.width)
   obtain ⟨hdet, hrand⟩ := gapThreeSAT_power_lower_bounds hp hp'
   exact ⟨fun h hsolver => hdet h (pullback hsolver), fun h hsolver => hrand h (pullback hsolver)⟩
 
+/-- For completeness at most `7 / 10` and soundness above `11 / 16`, some positive `d` gives
+Max-2SAT gap lower bounds for every clause-count power `0 < p < 1/d`. SH excludes deterministic
+solvers and randomized SH excludes bounded-error seeded solvers. The same reduction works when
+the target permits longer clauses. -/
+theorem exists_gapMaxTwoSAT_power_lower_bounds {P : GapKSATSpec} (hw : 2 ≤ P.width)
+    (hc : P.completeness ≤ 7 / 10) (hs : 11 / 16 < P.soundness) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF
+        ErrorModel.deterministic List.length p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF
+        ErrorModel.bounded List.length p) := by
+  let ε : ℝ := 10 * (P.soundness - 11 / 16)
+  have hε : 0 < ε := mul_pos (by norm_num) (sub_pos.mpr hs)
+  have hε' : ε < 1 / 8 := by
+    dsimp [ε]
+    linarith [P.soundness_lt_completeness]
+  let s : ℝ := 7 / 8 + ε
+  have hs1 : s < 1 := by
+    dsimp [s]
+    linarith
+  have hgadget : (6 + s) / 10 ≤ P.soundness := by
+    dsimp [s, ε]
+    linarith
+  obtain ⟨d, hd, hlower⟩ := exists_gapMaxExactThreeSAT_one_power_lower_bounds hε hε'
+  obtain ⟨f, hf, hy, hn, hsize⟩ := exists_linear_clause_reduction_GapExactThreeSAT_GapKSAT
+    hw hc hgadget
+  refine ⟨d, hd, fun p hp hdp => ?_⟩
+  obtain ⟨hdet, hrand⟩ := hlower p hp hdp
+  have pullback {E : ErrorModel}
+      (h : SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E List.length p) :
+      SolvesWithErrorInPowerExpTime (GapMaxExactThreeSAT 1 s) encCNF E List.length p := by
+    refine h.of_polyTime_linear_promiseReduction hf ?_ ?_ (K := 10)
+      (fun φ => (hsize φ).trans (by omega)) hp.le
+    · intro φ hφ
+      obtain ⟨hwidth, hsat⟩ := mem_yes_GapMaxExactThreeSAT_one.mp hφ
+      exact hy (yes_GapExactThreeSAT.symm ▸ ⟨fun c hc => (hwidth c hc).1, hsat⟩)
+    · intro φ hφ
+      obtain ⟨hwidth, hval⟩ := (mem_no_GapMaxExactThreeSAT hs1).mp hφ
+      exact hn ((mem_no_GapExactThreeSAT hs1).mpr ⟨fun c hc => (hwidth c hc).1, by linarith⟩)
+  exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
+
 /-- For factor `r` strictly below the ratio of the completeness and soundness thresholds,
 SH rules out deterministic Max-2SAT approximation at every positive exponent power below one
 in the clause count. Randomized SH gives the same bound for success probability two thirds. -/
@@ -88,6 +139,28 @@ theorem maxTwoSAT_approximation_power_lower_bounds {r p : ℝ}
     rw [mul_comm]
     exact (lt_div_iff₀ hs).mp hr'
   obtain ⟨hdet, hrand⟩ := gapMaxTwoSAT_power_lower_bounds (P := P) le_rfl le_rfl le_rfl hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hgap),
+    fun hSH h => hrand hSH (h.solves_gap (E := ErrorModel.bounded) hgap)⟩
+
+/-- For every factor below `56 / 55`, there is a positive `d` such that SH excludes zero-error
+Max-2SAT approximation and randomized SH excludes error at most one third at every clause-count
+power `0 < p < 1/d`. The clock allows polynomial overhead in the encoded formula length. -/
+theorem exists_maxTwoSAT_approximation_power_lower_bounds {r : ℝ} (hr' : r < 56 / 55) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬ApproximatesMaxSATInPowerExpTime 2 r 0 p) ∧
+      (rSH → ¬ApproximatesMaxSATInPowerExpTime 2 r (1 / 3) p) := by
+  by_cases hr : r < 1
+  · exact ⟨1, Nat.one_pos, fun _ _ _ =>
+      ⟨fun _ h => hr.not_ge (h.one_le_factor (by decide) zero_lt_one),
+        fun _ h => hr.not_ge (h.one_le_factor (by decide) (by norm_num))⟩⟩
+  have hr0 : 0 < r := zero_lt_one.trans_le (le_of_not_gt hr)
+  have hrat : (11 / 16 : ℝ) < (7 / 10) / r := (lt_div_iff₀ hr0).mpr (by linarith)
+  obtain ⟨s, hs, hupper⟩ := exists_between (lt_min (by norm_num : (11 / 16 : ℝ) < 7 / 10) hrat)
+  obtain ⟨hsc, hgap⟩ := lt_min_iff.mp hupper
+  let P : GapKSATSpec := ⟨2, 7 / 10, s, by linarith, hsc, by norm_num⟩
+  obtain ⟨d, hd, hlower⟩ := exists_gapMaxTwoSAT_power_lower_bounds (P := P) le_rfl le_rfl hs
+  refine ⟨d, hd, fun p hp hdp => ?_⟩
+  obtain ⟨hdet, hrand⟩ := hlower p hp hdp
   exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hgap),
     fun hSH h => hrand hSH (h.solves_gap (E := ErrorModel.bounded) hgap)⟩
 
