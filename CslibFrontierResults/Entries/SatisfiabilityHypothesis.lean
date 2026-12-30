@@ -743,13 +743,17 @@ register_result "sh-max-cut-search-approximation" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap-to-search background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.maxCut_approximation_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.maxCut_approximation_power_lower_bounds,
+    Cslib.Complexity.maxCut_vertexCount_approximation_power_lower_bounds
+  ]
   scope := "For any retained fraction ρ > 1 − 1/(291 · 2^77) and power 0 < p < 1, SH rules out \
     a deterministic algorithm returning one side of a cut of at least ρ times optimum in time \
-    2^O((m + 1)^p) times a polynomial in the binary encoding length. Randomized SH gives the \
-    same bound with failure probability at most one third. The unweighted graph measure m \
-    counts distinct edges of the induced simple graph. The running time includes seed \
-    preparation and holds on every seed."
+    2^O((N + 1)^p) times a polynomial in the binary encoding length. Randomized SH gives the \
+    same bound with failure probability at most one third. The clock measure N counts either \
+    distinct edges of the induced simple graph or distinct declared vertices. The cut score \
+    counts crossing edges for both clocks. Running time includes seed preparation and holds \
+    on every seed."
 
 register_result "sh-gap-two-csp-eight-labels" where
   title := "Eight-label gap 2-CSP lower bounds under SH and randomized SH"
