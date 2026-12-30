@@ -110,8 +110,8 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="computability-complexity-classes",
         prefixes=("CslibFrontier.Computability.Complexity.Classes",),
         description="Complexity classes, hierarchies, and separations",
-        max_batch_modules=250,
-        paranoid_max_batch_modules=220,
+        max_batch_modules=180,
+        paranoid_max_batch_modules=150,
     ),
     ShardSpec(
         name="computability-complexity-other",
@@ -149,7 +149,7 @@ SHARDS: tuple[ShardSpec, ...] = (
             "Communication, PCP (excluding TwoProverGame), distributed, "
             "automata, and formal languages"
         ),
-        max_batch_modules=400,
+        max_batch_modules=240,
     ),
     ShardSpec(
         name="computability-other",
@@ -198,15 +198,15 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="crypto-protocols-uc",
         prefixes=("CslibFrontier.Crypto.Protocols.UC",),
         description="Universal composability protocols",
-        max_batch_modules=320,
-        paranoid_max_batch_modules=240,
+        max_batch_modules=220,
+        paranoid_max_batch_modules=180,
     ),
     ShardSpec(
         name="crypto-protocols-other",
         prefixes=("CslibFrontier.Crypto.Protocols",),
         description="Remaining cryptographic protocols (MPC, PIR, VOLE, KEM, etc.)",
-        max_batch_modules=320,
-        paranoid_max_batch_modules=240,
+        max_batch_modules=220,
+        paranoid_max_batch_modules=180,
     ),
     ShardSpec(
         name="crypto-other",
@@ -224,8 +224,8 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="datastructure",
         prefixes=("CslibFrontier.DataStructure",),
         description="Data structures",
-        max_batch_modules=550,
-        paranoid_max_batch_modules=380,
+        max_batch_modules=240,
+        paranoid_max_batch_modules=200,
     ),
     ShardSpec(
         name="logics",
