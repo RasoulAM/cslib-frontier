@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 96 | 0 | 22 | 0 | 18 | **70.6%** | 64.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 179 | 7 | 48 | 0 | 66 | **62.0%** | 60.2% |
 | Lemma | 142 | 76 | 53.5% | 66 | 42 | 0 | 10 | 0 | 14 | **63.6%** | 29.6% |
-| Exercise | 440 | 115 | 26.1% | 325 | 148 | 7 | 27 | 1 | 142 | **47.7%** | 35.2% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **465** | **14** | **107** | **1** | **240** | **57.9%** | **46.0%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 148 | 7 | 28 | 1 | 141 | **47.7%** | 35.2% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **465** | **14** | **108** | **1** | **239** | **57.9%** | **46.0%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 85 | 0 | 13 | 0 | 8 | **80.2%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 1 | 0 | 11 | **82.1%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 2 | 0 | 10 | **82.1%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 47 | 4 | 6 | 1 | 19 | **66.2%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of formalizable; 52 direct, 3 source corrected), 1 partial, 11 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of formalizable; 52 direct, 3 source corrected), 2 partial, 10 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -497,7 +497,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of fo
 | Ex. 5.42, Euclidean norm bound O(√(log(1/α))) for center of mass of volume-α set | Exercise | 139 | **Covered.** `Cslib.BitString.norm_signCentroid_le` in [CubeCentroid.lean](../CslibFrontier/Foundations/BooleanAnalysis/CubeCentroid.lean) bounds the Euclidean norm by `√(2 ln(1/α))` at every positive density, with both sides zero for the empty set (registered `odonnell-cube-centroid`). |
 | Ex. 5.43, Differential equation U'' = -1/U and concavity of U | Exercise | 139 | **Covered.** `Cslib.ForMathlib.ProbabilityTheory.hasDerivAt_deriv_gaussianIsoperimetric` and `strictConcaveOn_gaussianIsoperimetric` in [Isoperimetric.lean](../CslibFrontier/Foundations/Probability/Gaussian/Isoperimetric.lean) prove the differential equation on `(0, 1)` and strict concavity on `[0, 1]` (registered `odonnell-gaussian-isoperimetric-concavity`). |
 | Ex. 5.44, Sharp general-α 2/π Theorem with U(α)^2 | Exercise | 139 | **Covered (source corrected).** The printed signed estimate is false at every stated mass. `Cslib.BitString.exists_levelWeight_one_le_gaussianIsoperimetric_sq_add_iff` in [SignedLevelOne.lean](../CslibFrontier/Foundations/BooleanAnalysis/SignedLevelOne.lean) proves that for `0 < α < 1/2` the bound `U(α)² + Cε` holds uniformly on `[−b,1]` for `b ≥ 0` exactly when `b = 0`. This corrects the range to `[0,1]` while keeping the same mass and singleton bounds. `eventually_exists_signed_levelWeight_one_gt_gaussianIsoperimetric_sq_add` gives signed counterexamples for every C (registered `odonnell-level-one-range-correction`). Independently, `levelWeight_one_le_gaussianIsoperimetric_sq_add` in [RegularLevelOne.lean](../CslibFrontier/Foundations/BooleanAnalysis/RegularLevelOne.lean) and `isLeast_levelWeight_one_le_add_mul` give the optimal signed leading term `4U(α/2)²` (registered `odonnell-asymmetric-gaussian-level-one` and `odonnell-optimal-gaussian-level-one`). |
-| Ex. 5.45, Elementary inductive bound I[f] ≤ 2 n^{1 - 1/2^k} for degree-k PTFs | Exercise | 139 | **Not located.** DHK+10 elementary total influence upper bound for degree-`k` PTFs is not located. |
+| Ex. 5.45, Elementary inductive bound I[f] ≤ 2 n^{1 - 1/2^k} for degree-k PTFs | Exercise | 139–140 | **Partial.** Parts (a)–(e) on p. 139 are formalized by `Cslib.BitString.expect_signVal_mul_chi_mul_signRound_derivative` (a), `Cslib.BitString.totalInfluence_le_expect_abs_sum_chi_mul_signRound_derivative` (b), `Cslib.BitString.totalInfluence_le_sqrt_card_add_sum_offDiag` (c), `Cslib.BitString.totalInfluence_le_sqrt_card_add_sum_totalInfluence_derivative` (d), and `Cslib.BitString.IsPTF.totalInfluence_le_two_mul_rpow` (e) in [PTFInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/PTFInfluence.lean) (registered `odonnell-ptf-total-influence-elementary`); part (f) on p. 140 (`NS_δ[f] ≤ 3 δ^(1/2^k)` for degree-at-most-`k` PTFs and `0 < δ ≤ 1/2`) remains unformalized. |
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 

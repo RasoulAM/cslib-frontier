@@ -10,13 +10,15 @@ module
 import CslibFrontier.Computability.Circuit.Boolean.Sipser.MinskyPapert
 import CslibFrontier.Computability.QueryComplexity.ApproximateDegree.ThresholdDegree
 import CslibFrontier.Foundations.BooleanAnalysis.ParityPTF
+import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThresholdSignRound
 import CslibFrontier.Logics.Propositional.DNF.KlivansServedio
 
 /-!
 # Tests for threshold degree, dual polynomials, orbit symmetrization, and Minsky–Papert bounds
 
 Concrete instantiations of `CslibFrontier.Computability.Circuit.Boolean.Sipser.MinskyPapert`,
-`CslibFrontier.Logics.Propositional.DNF.KlivansServedio`, and
+`CslibFrontier.Logics.Propositional.DNF.KlivansServedio`,
+`CslibFrontier.Foundations.BooleanAnalysis.PolynomialThresholdSignRound`, and
 `CslibFrontier.Computability.QueryComplexity.ApproximateDegree.ThresholdDegree`:
 
 * exact PTF degree witnesses for `parity`, `tribes`, and the Minsky–Papert family

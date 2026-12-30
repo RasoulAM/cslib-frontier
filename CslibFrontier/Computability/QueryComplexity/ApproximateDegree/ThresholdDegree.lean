@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.QueryComplexity.ApproximateDegree
 public import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThreshold
-public import CslibFrontier.Foundations.BooleanAnalysis.SignApproximation
 public import Mathlib.Algebra.Group.Subgroup.Defs
 public import Mathlib.Data.Fintype.Perm
 import CslibFrontier.Foundations.BooleanAnalysis.ParityPTF
@@ -38,10 +37,11 @@ group/orbit symmetrization [MinskyPapert1969], [ODonnell2014], [NisanSzegedy1994
    (`isPTF_thresholdDegree`), monotonicity characterization (`thresholdDegree_le_iff`,
    `lt_thresholdDegree_iff`), invariance under output negation, input negation, and coordinate
    reindexing, non-increase under coordinate restrictions, exact values for constants, parities,
-   literals, thresholds, conjunctions, disjunctions, and majority, bridges to
+   literals, thresholds, conjunctions, disjunctions, and majority, and bridges to
    `Cslib.QueryComplexity.degree` (`thresholdDegree_le_degree`) and
-   `Cslib.QueryComplexity.approxDegree` (`thresholdDegree_le_approxDegree` for `ε < 1 / 2`), and
-   equivalence with `Cslib.BitString.signRound` (both nowhere-vanishing and zeros-allowed).
+   `Cslib.QueryComplexity.approxDegree` (`thresholdDegree_le_approxDegree` for `ε < 1 / 2`).
+   (The `Cslib.BitString.signRound` bridges live in
+   `CslibFrontier.Foundations.BooleanAnalysis.PolynomialThresholdSignRound`.)
 2. **Dual polynomial LP certificates (`HasPureHighDegree`, `HasSignDual`, `HasApproxDual`):**
    * *Sign-degree duality (Gordan / Hahn–Banach):* `d < thresholdDegree f ↔ ∃ ψ, HasSignDual d f ψ`
      (`lt_thresholdDegree_iff_exists_hasSignDual`), recovering `parity` via the explicit dual
@@ -85,10 +85,7 @@ group/orbit symmetrization [MinskyPapert1969], [ODonnell2014], [NisanSzegedy1994
   `Cslib.BooleanAnalysis.thresholdDegree_or_eq_one`,
   `Cslib.BooleanAnalysis.thresholdDegree_xor_eq_one`: exact threshold degrees.
 * `Cslib.BooleanAnalysis.thresholdDegree_le_degree`,
-  `Cslib.BooleanAnalysis.thresholdDegree_le_approxDegree`,
-  `Cslib.BooleanAnalysis.isPTF_iff_exists_signRound`,
-  `Cslib.BooleanAnalysis.isPTF_iff_exists_signRound_weak`: bridges to `degree`, `approxDegree`,
-  and `signRound`.
+  `Cslib.BooleanAnalysis.thresholdDegree_le_approxDegree`: bridges to `degree` and `approxDegree`.
 * `Cslib.BooleanAnalysis.lt_thresholdDegree_iff_exists_hasSignDual`: complete Gordan / Hahn–Banach
   LP duality for `thresholdDegree`.
 * `Cslib.BooleanAnalysis.lt_approxDegree_iff_exists_hasApproxDual`: complete Hahn–Banach LP duality
@@ -170,16 +167,7 @@ theorem thresholdDegree_eq_zero_iff {f : (ι → Bool) → Bool} :
     thresholdDegree f = 0 ↔ ∃ b : Bool, ∀ x, f x = b := by
   constructor
   · intro h0
-    obtain ⟨p, hpdeg, hpsign⟩ := isPTF_iff.1 (h0 ▸ isPTF_thresholdDegree f)
-    have hpconst (x : ι → Bool) : p x = fourierCoeff p ∅ := by
-      rw [← sum_fourierCoeff_mul_chi p x, sum_eq_single (∅ : Finset ι)
-          (fun S _ hSne => by rw [hpdeg S (card_pos.2 (ne_empty_iff_nonempty.1 hSne)), zero_mul])
-          (fun h => absurd (mem_univ _) h), chi_empty, mul_one]
-    refine ⟨f (fun _ => false), fun x => by_contra fun hne => ?_⟩
-    have h0' := hpconst (fun _ => false) ▸ hpsign (fun _ => false)
-    have hx' := hpconst x ▸ hpsign x
-    rw [Bool.eq_not_of_ne hne, signVal_not, neg_mul] at hx'
-    linarith
+    exact ⟨f (fun _ => false), fun x => (h0 ▸ isPTF_thresholdDegree f).apply_eq_of_zero x _⟩
   · rintro ⟨b, hb⟩
     exact funext hb ▸ thresholdDegree_const b
 
@@ -305,7 +293,7 @@ theorem thresholdDegree_xor_eq_one (b : Bool) (i : ι) :
   have h2 := hc (fun _ => true)
   cases b <;> cases c <;> simp at h1 h2
 
-/-! ### Bridges to `QueryComplexity.degree`, `QueryComplexity.approxDegree`, and `signRound` -/
+/-! ### Bridges to `QueryComplexity.degree` and `QueryComplexity.approxDegree` -/
 
 /-- Threshold degree is at most exact polynomial degree: `thresholdDegree f ≤ degree f`. -/
 theorem thresholdDegree_le_degree {n : ℕ} (f : BooleanFunction n) :
@@ -330,55 +318,6 @@ theorem thresholdDegree_le_approxDegree {n : ℕ} {ε : ℝ≥0} (hε : (ε : �
   have hprod := signVal_mul_le_abs (f x) (signVal (f x) - (1 - (2 : ℝ) • p) x)
   rw [mul_sub, signVal_mul_self, hdiff, abs_mul, abs_of_pos (by norm_num : (0 : ℝ) < 2)] at hprod
   linarith [hp_err x]
-
-omit [Fintype ι] [DecidableEq ι] in
-/-- Pointwise equivalence between strict sign agreement `0 < signVal (f x) * p x` and
-nonvanishing `signRound` agreement (`p x ≠ 0 ∧ signRound p x = f x`). -/
-theorem pos_signVal_mul_iff_signRound (f : (ι → Bool) → Bool) (p : (ι → Bool) → ℝ)
-    (x : ι → Bool) : 0 < signVal (f x) * p x ↔ p x ≠ 0 ∧ signRound p x = f x := by
-  cases hf : f x <;> simp only [signVal_false, signVal_true, one_mul, neg_one_mul, signRound_apply,
-    decide_eq_false_iff_not, decide_eq_true_eq, not_lt]
-  · exact ⟨fun h => ⟨h.ne', h.le⟩, fun ⟨hne, hle⟩ => lt_of_le_of_ne hle hne.symm⟩
-  · exact ⟨fun h => ⟨by linarith, by linarith⟩, fun ⟨_, hlt⟩ => by linarith⟩
-
-/-- Exact bridge between `IsPTF d f` and nowhere-vanishing `signRound` representations. -/
-theorem isPTF_iff_exists_signRound {d : ℕ} {f : (ι → Bool) → Bool} :
-    IsPTF d f ↔ ∃ p : (ι → Bool) → ℝ,
-      (∀ S : Finset ι, d < #S → fourierCoeff p S = 0) ∧
-      (∀ x, p x ≠ 0) ∧ ∀ x, signRound p x = f x := by
-  simp only [isPTF_iff, pos_signVal_mul_iff_signRound, forall_and]
-
-/-- **O'Donnell zeros-allowed equivalence**: for degree bounds `d`, allowing `p` to vanish
-(`signRound p x = false` when `p x = 0`) defines the exact same class as `IsPTF d f`, since adding
-a small positive constant removes all zeros without altering signs or degree
-[O'Donnell, Section 5.1][ODonnell2014]. -/
-theorem isPTF_iff_exists_signRound_weak {d : ℕ} {f : (ι → Bool) → Bool} :
-    IsPTF d f ↔ ∃ p : (ι → Bool) → ℝ,
-      (∀ S : Finset ι, d < #S → fourierCoeff p S = 0) ∧ ∀ x, signRound p x = f x := by
-  constructor
-  · intro hf
-    obtain ⟨p, hpdeg, _, hpround⟩ := isPTF_iff_exists_signRound.1 hf
-    exact ⟨p, hpdeg, hpround⟩
-  · rintro ⟨p, hpdeg, hpround⟩
-    let Sneg : Finset (ι → Bool) := univ.filter fun x => p x < 0
-    have hshift (δ : ℝ) (hδpos : 0 < δ) (hδlt : ∀ x ∈ Sneg, δ < -p x) : IsPTF d f := by
-      refine isPTF_iff.2 ⟨fun x => p x + δ, fun S hS => by
-        rw [fourierCoeff_add, hpdeg S hS, fourierCoeff_const, zero_add,
-          ite_eq_right (card_pos.1 (Nat.zero_lt_of_lt hS)).ne_empty], fun x => ?_⟩
-      have hr := signRound_apply p x ▸ hpround x
-      cases hf : f x
-      · rw [hf, decide_eq_false_iff_not, not_lt] at hr
-        rw [signVal_false, one_mul]
-        linarith
-      · rw [hf, decide_eq_true_eq] at hr
-        have := hδlt x (mem_filter.2 ⟨mem_univ x, hr⟩)
-        rw [signVal_true, neg_one_mul]
-        linarith
-    rcases Sneg.eq_empty_or_nonempty with hempty | hne
-    · exact hshift 1 one_pos fun x hx => absurd (hempty ▸ hx) (notMem_empty x)
-    · obtain ⟨x₀, hx₀, hmin⟩ := Sneg.exists_min_image (fun x => -p x) hne
-      have hx₀lt : p x₀ < 0 := (mem_filter.1 hx₀).2
-      exact hshift ((-p x₀) / 2) (by linarith) fun x hx => by linarith [hmin x hx]
 
 end ThresholdDegree
 

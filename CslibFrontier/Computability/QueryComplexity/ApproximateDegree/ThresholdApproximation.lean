@@ -9,9 +9,9 @@ module
 
 public import CslibFrontier.Foundations.BooleanAnalysis.Noise
 public import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThreshold
-import CslibFrontier.Computability.QueryComplexity.ApproximateDegree.ThresholdDegree
 import CslibFrontier.Foundations.BooleanAnalysis.Concentration
 import CslibFrontier.Foundations.BooleanAnalysis.LowDegreePart
+import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThresholdSignRound
 import CslibFrontier.Foundations.BooleanAnalysis.SignApproximation
 
 /-!
@@ -45,7 +45,7 @@ theorem exists_isPTF_hammingDist_div_le_sum (f : (ι → Bool) → Bool) (k : �
     ∃ g, IsPTF k g ∧ (hammingDist g f : ℝ) / 2 ^ Fintype.card ι ≤
       ∑ S with k < #S, fourierCoeff (fun x => signVal (f x)) S ^ 2 := by
   let F := fun x => signVal (f x)
-  refine ⟨signRound (lowDegreePart k F), BooleanAnalysis.isPTF_iff_exists_signRound_weak.2
+  refine ⟨signRound (lowDegreePart k F), isPTF_iff_exists_signRound_weak.2
     ⟨lowDegreePart k F, fun S hS => ?_, fun _ => rfl⟩, ?_⟩
   · rw [fourierCoeff_lowDegreePart, ite_eq_right (not_le.mpr hS)]
   · unfold lowDegreePart
