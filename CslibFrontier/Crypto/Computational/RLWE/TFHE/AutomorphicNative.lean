@@ -73,8 +73,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.autBlindRotateResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.autPBSResidues_eq`: agreement with `autBlindRotate` and `autPBS` under
   `[NeZero q]`.
-* `Cslib.Crypto.RLWE.TFHE.mulBucketResidues_bounds`: unconditional output length and residue range
-  bounds for `mulBucketResidues`.
+* `Cslib.Crypto.RLWE.TFHE.mulBucketResidues_eq_or_bounds`: unconditional dichotomy showing
+  `mulBucketResidues` either returns `acc` unchanged or satisfies the degree-`d` length and `< q`
+  residue bounds.
 * `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_roundOddResidue`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweModSwitchOddResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_mulBucketResidues`,
@@ -338,28 +339,28 @@ theorem autPBSResidues_eq {m q ℓ_g ℓ_ak ℓ_ks n : ℕ} [NeZero q] (b_g b_ak
 
 /-! ### 3. Uniform Polynomial-Time Turing Machine Witnesses -/
 
-/-- `mulBucketResidues` preserves the degree-`d` length and `< q` residue bounds unconditionally
-for all `q : ℕ` (including `q = 0`). -/
-theorem mulBucketResidues_bounds (d q b_g ℓ_g : ℕ)
+/-- `mulBucketResidues` either returns `acc` unchanged or satisfies the degree-`d` length and
+`< q` residue bounds, unconditionally for all `q : ℕ` (including `q = 0`). -/
+theorem mulBucketResidues_eq_or_bounds (d q b_g ℓ_g : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
-    (a : List ℕ) (target : ℕ) (acc : List ℕ × List ℕ)
-    (hacc : acc.1.length ≤ d ∧ acc.2.length ≤ d ∧
-      (∀ r ∈ acc.1, r < q) ∧ (∀ r ∈ acc.2, r < q)) :
-    (mulBucketResidues d q b_g ℓ_g bk a target acc).1.length ≤ d ∧
-      (mulBucketResidues d q b_g ℓ_g bk a target acc).2.length ≤ d ∧
-      (∀ r ∈ (mulBucketResidues d q b_g ℓ_g bk a target acc).1, r < q) ∧
-      (∀ r ∈ (mulBucketResidues d q b_g ℓ_g bk a target acc).2, r < q) := by
+    (a : List ℕ) (target : ℕ) (acc : List ℕ × List ℕ) :
+    mulBucketResidues d q b_g ℓ_g bk a target acc = acc ∨
+      ((mulBucketResidues d q b_g ℓ_g bk a target acc).1.length ≤ d ∧
+       (mulBucketResidues d q b_g ℓ_g bk a target acc).2.length ≤ d ∧
+       (∀ r ∈ (mulBucketResidues d q b_g ℓ_g bk a target acc).1, r < q) ∧
+       (∀ r ∈ (mulBucketResidues d q b_g ℓ_g bk a target acc).2, r < q)) := by
   by_cases hq : q = 0
-  · simpa only [mulBucketResidues, hq, ↓reduceIte] using hacc
+  · exact Or.inl (by simp [mulBucketResidues, hq])
   rw [mulBucketResidues, ite_eq_right hq]
   generalize bk.zip a = l
   induction l generalizing acc with
-  | nil => exact hacc
+  | nil => exact Or.inl rfl
   | cons p _ ih =>
-    exact ih _ (by
-      by_cases h : p.2 = target
-      · simpa [h] using rgswExternalProductResidues_bounds d q b_g ℓ_g (fun _ => hq) p.1 acc
-      · simpa [h] using hacc)
+    by_cases h : p.2 = target
+    · simp only [List.foldl_cons, h, ↓reduceIte]
+      exact (ih _).elim (fun e => Or.inr (e ▸
+        rgswExternalProductResidues_bounds d q b_g ℓ_g (fun _ => hq) p.1 acc)) Or.inr
+    · simpa only [List.foldl_cons, h, ↓reduceIte] using ih acc
 
 /-- `roundOddResidue` is computable in polynomial time with all parameters binary (`encNat`). -/
 @[fun_prop]
@@ -534,8 +535,8 @@ private theorem cosetFold_polyTime {α : Type} {enc : α ↪ List Bool}
         simp only [cosetStep, hqx, Bool.false_eq_true, ↓reduceIte]
       · simp
       · simp
-      · exact mulBucketResidues_bounds _ _ _ _ _ _ _ _
-          (automorphKeySwitchResidues_bounds _ _ _ _ _ (fun _ => hqx) _ _)
+      · exact (mulBucketResidues_eq_or_bounds _ _ _ _ _ _ _ _).elim
+          (· ▸ automorphKeySwitchResidues_bounds _ _ _ _ _ (fun _ => hqx) _ _) id
       · exact automorphKeySwitchResidues_bounds _ _ _ _ _ (fun _ => hqx) _ _)
     (size := fun x => 3 * (d x * (2 * (encNat (q x)).length + 1)) + 1) (by growth_poly)
     (fun x acc hinv => encCtResidues_length_le_of_bounds (d x) (q x) acc hinv)

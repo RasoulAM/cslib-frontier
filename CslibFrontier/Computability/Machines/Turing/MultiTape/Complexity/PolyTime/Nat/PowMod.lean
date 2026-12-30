@@ -8,10 +8,12 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
 public import Mathlib.Data.Nat.Prime.Defs
 public import Mathlib.Data.ZMod.Basic
 public import Mathlib.GroupTheory.OrderOfElement
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.FieldTheory.Finite.Basic
@@ -45,6 +47,8 @@ compose (`Turing.MultiTapeTM.powMod_powMod`), and powers of a unit are units
   binary values with a positive modulus.
 * `Turing.MultiTapeTM.computableInPolyTime_powMod`: `powMod` of computed binary values, with no
   condition on the modulus.
+* `Turing.MultiTapeTM.computableInPolyTime_powMod_unary`: `powMod` with a unary modulus, returning
+  `0` at modulus `0` so the output fits in `encUnary`.
 * `Turing.MultiTapeTM.powMod_eq_powMod_iff`: the powers of a unit of order `r` repeat with
   period `r`.
 * `Turing.MultiTapeTM.natCast_powMod`: for a nonzero modulus `M`, `powMod M x e` casts to
@@ -190,6 +194,22 @@ theorem computableInPolyTime_powMod {α : Type} {input : α ↪ List Bool} {M x 
   split_ifs with h0
   · rfl
   · rw [Nat.sub_add_cancel (Nat.pos_of_ne_zero h0)]
+
+/-- `powMod` with a unary modulus `M`, returning `0` at modulus `0` so the output fits in
+`encUnary` with no positivity condition on `M`. -/
+theorem computableInPolyTime_powMod_unary {α : Type} {input : α ↪ List Bool} {M x e : α → ℕ}
+    (hM : ComputableInPolyTime M input encUnary) (hx : ComputableInPolyTime x input encNat)
+    (he : ComputableInPolyTime e input encNat) :
+    ComputableInPolyTime (fun a => if M a = 0 then 0 else powMod (M a) (x a) (e a))
+      input encUnary := by
+  have hpow := computableInPolyTime_powMod (ComputableInPolyTime.unary_to_binary.comp hM) hx he
+  refine (ComputableInPolyTime.binary_min_unary' hM hpow).of_enc_eq fun a => congrArg encUnary ?_
+  by_cases h0 : M a = 0
+  · simp [h0]
+  · rw [ite_eq_right h0]
+    refine (Nat.min_eq_right ?_).symm
+    rw [powMod_of_ne_zero h0]
+    exact (Nat.mod_lt _ (Nat.pos_of_ne_zero h0)).le
 
 /-- For a prime modulus `q` and nonzero `u : ZMod q`, `(powMod q u.val (q - 2) : ZMod q)` is
 the modular inverse `u⁻¹` by Fermat's little theorem. -/

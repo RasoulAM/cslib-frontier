@@ -582,26 +582,6 @@ theorem doubleHoistedHybridBsgsDiagResidues_eq {m Q t b ℓ P n₁ n₂ : ℕ}
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 
-private theorem computableInPolyTime_cappedPowMod {α : Type} {enc : α ↪ List Bool}
-    {d j : α → ℕ} (hd : ComputableInPolyTime d enc encUnary)
-    (hj : ComputableInPolyTime j enc encNat) :
-    ComputableInPolyTime (fun x => if d x = 0 then 0 else powMod (2 * d x) 5 (j x))
-      enc encUnary := by
-  have hpow : ComputableInPolyTime (fun x => powMod (2 * d x) 5 (j x)) enc encNat :=
-    computableInPolyTime_powMod (by realize_ppt) (by realize_ppt) hj
-  have h2d : ComputableInPolyTime (fun x => 2 * d x) enc encUnary := by realize_ppt
-  have heq : (fun x => if d x = 0 then 0 else powMod (2 * d x) 5 (j x)) =
-      fun x => min (2 * d x) (powMod (2 * d x) 5 (j x)) := by
-    funext x
-    by_cases hdx : d x = 0
-    · simp [hdx]
-    · rw [ite_eq_right hdx]
-      exact (Nat.min_eq_right (by
-        rw [powMod_of_ne_zero (by omega)]
-        exact (Nat.mod_lt _ (by omega)).le)).symm
-  rw [heq]
-  exact ComputableInPolyTime.binary_min_unary' h2d hpow
-
 private theorem computableInPolyTime_intListModNat {α : Type} {enc : α ↪ List Bool}
     {q : α → ℕ} {l : α → List ℤ}
     (hq : ComputableInPolyTime q enc encNat)
@@ -650,7 +630,13 @@ private theorem computableInPolyTime_hoistedBabyMap {α : Type} {enc : α ↪ Li
   let f2 := (ComputableInPolyTime.snd enc encPolyVecResidues).comp
     (ComputableInPolyTime.fst eD encUnary)
   let hj := ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd eD encUnary)
-  have hg := computableInPolyTime_cappedPowMod (hd.comp f1) hj
+  have hg := (show ComputableInPolyTime (fun p : (α × List (List ℕ)) × ℕ => if d p.1.1 = 0 then 0
+      else powMod (2 * d p.1.1) 5 p.2) eDU encUnary from by
+    simpa only [mul_eq_zero, OfNat.ofNat_ne_zero, false_or, Function.comp_apply] using
+      computableInPolyTime_powMod_unary
+        (by have := hd.comp f1; realize_ppt :
+          ComputableInPolyTime (fun p : (α × List (List ℕ)) × ℕ => 2 * d p.1.1) eDU encUnary)
+        (ComputableInPolyTime.const 5) hj)
   have hsw := computableInPolyTime_keySwitchWithResidues (hd.comp f1) (hq.comp f1) f2
     (ComputableInPolyTime.listGetD_binary [] (hkeys.comp f1) hj) (htgt.comp f1)
   have hrot := (computableInPolyTime_galoisAutomorphResidues (hd.comp f1) (hq.comp f1) hg
@@ -740,7 +726,12 @@ theorem computableInPolyTime_hybridRotStepResidues {α : Type} {enc : α ↪ Lis
     ComputableInPolyTime
       (fun x => hybridRotStepResidues (d x) (t x) (b x) (ℓ x) (P x) (Q x) (g x) (ksk x) (ct x))
       enc encCtResidues := by
-  have _ := computableInPolyTime_cappedPowMod hd hg
+  have _ : ComputableInPolyTime (fun x => if d x = 0 then 0 else powMod (2 * d x) 5 (g x))
+      enc encUnary := by
+    simpa only [mul_eq_zero, OfNat.ofNat_ne_zero, false_or, Function.comp_apply] using
+      computableInPolyTime_powMod_unary
+        (by realize_ppt : ComputableInPolyTime (fun x => 2 * d x) enc encUnary)
+        (ComputableInPolyTime.const 5) hg
   unfold hybridRotStepResidues
   realize_ppt
 
@@ -830,8 +821,13 @@ theorem computableInPolyTime_doubleHoistedHybridBsgsDiagResidues {α : Type} {en
   have hbodyRot := ComputableInPolyTime.mapWith (ComputableInPolyTime.ite
     (by realize_ppt : ComputableInPolyTime (fun p : α × ℕ => decide (p.2 = 0)) _ encBool) hctS
     (computableInPolyTime_galoisAutomorphResidues (hd.comp fa) (hQ.comp fa)
-      (computableInPolyTime_cappedPowMod (hd.comp fa)
-        (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd enc encUnary))) hctS))
+      (by
+        simpa only [mul_eq_zero, OfNat.ofNat_ne_zero, false_or, Function.comp_apply] using
+          computableInPolyTime_powMod_unary
+            (by have := hd.comp fa; realize_ppt : ComputableInPolyTime (fun p => 2 * d p.1) _ _)
+            (ComputableInPolyTime.const 5)
+            (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd enc encUnary)))
+        hctS))
     ComputableInPolyTime.id' (by realize_ppt : ComputableInPolyTime
       (fun x => List.range (invBabyKeys x).length) enc (encList encUnary))
   have hrow := ComputableInPolyTime.listGetD_binary (encA := encList (encList encIntBin)) []
