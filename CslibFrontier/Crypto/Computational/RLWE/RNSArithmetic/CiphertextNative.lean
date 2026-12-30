@@ -310,8 +310,7 @@ private theorem rnsRelinDigits_eq {k d : ℕ} (B : RNSBasis k)
   have : NeZero (B.q i) := ⟨B.q_ne_zero i⟩
   have hcof : (List.ofFn B.q).prod / B.q i = B.cofactorNat i := by
     rw [List.prod_ofFn]
-    change B.Q / B.q i = B.cofactorNat i
-    rw [← B.q_mul_cofactorNat i, Nat.mul_div_right _ (B.q_pos i)]
+    exact B.Q_div_q i
   have hinv : BinaryGcd.modInv (B.cofactorNat i) (B.q i) = (B.invZMod i).val := by
     rw [BinaryGcd.modInv_eq_zmod_inv_val (B.q_pos i) (B.coprime_cofactorNat i)]
     rfl

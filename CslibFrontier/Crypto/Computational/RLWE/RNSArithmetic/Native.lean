@@ -129,8 +129,7 @@ open Cslib Cslib.Crypto Turing.MultiTapeTM
 private theorem rns_cofactor_eq {k : ℕ} (B : RNSBasis k) (i : Fin k) :
     (List.ofFn B.q).prod / B.q i = B.cofactorNat i := by
   rw [List.prod_ofFn]
-  change B.Q / B.q i = B.cofactorNat i
-  rw [← B.q_mul_cofactorNat i, Nat.mul_div_right _ (B.q_pos i)]
+  exact B.Q_div_q i
 
 private theorem rns_modInv_cofactor_eq {k : ℕ} (B : RNSBasis k) (i : Fin k) :
     BinaryGcd.modInv (B.cofactorNat i) (B.q i) = (B.invZMod i).val := by
