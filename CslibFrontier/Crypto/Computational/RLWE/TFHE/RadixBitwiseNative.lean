@@ -26,18 +26,22 @@ multi-limb radix-`2 ^ w` unsigned TFHE bitwise operations and constant-amount lo
 `CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixBitwise`:
 
 1. **Bitwise complement (`tfheRadixBitNotResidues`)**: maps `negateLimbResidues (2 ^ w) q` (from
-   `TFHE.RadixArithNative`) across operand limbs with zero bootstrapping calls.
+   `TFHE.RadixArithNative`) across operand limbs with zero bootstrapping calls, collapsing to
+   `lweSubResidues q (List.replicate ct.1.length 0, 0) ct` whenever `q.size ≤ w`.
 2. **Unified binary bitwise evaluator (`tfheRadixBitOpResidues`)**: parameterized by
    `bitLUT : ℕ → ℕ`, folds `j ∈ List.range w` using `fullDomainPBSResidues` (from
-   `TFHE.FullDomainNative`), `radixLUTResidues`, and `lweAddResidues`, deriving the LWE mask
+   `TFHE.FullDomainNative`), `radixLUTResidues`, and `lweAddResidues`, collapsing to mask-length-
+   preserving zero ciphertexts whenever `w = 0` or `d.size ≤ w`, and deriving the LWE mask
    dimension directly from each operand limb. Bitwise `AND`, `OR`, and `XOR` specialize `bitLUT`
    directly without separate wrapper definitions.
 3. **Constant-amount logical shifts (`tfheRadixShlResidues`, `tfheRadixShrResidues`)**: returns
-   zero constant ciphertexts whenever `w * A.length ≤ s`, otherwise splits `s = (s / w) * w + s % w`
-   and combines at most two shifted limb contributions via `fullDomainPBSResidues`.
-4. **Uniform polynomial-time witnesses**: keeps `q`, `s`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, and
-   ciphertext residues in binary (`encNat`), using unary `encUnary` only for `d`, `ℓ_out`, and limb
-   bit-width `w` (and deriving `n` from operand mask lengths).
+   zero constant ciphertexts whenever `w * A.length ≤ s`, collapses to mask-length-preserving zero
+   ciphertexts whenever `d.size ≤ w` without allocating `2 ^ w`, and otherwise splits
+   `s = (s / w) * w + s % w` and combines at most two shifted limb contributions via
+   `fullDomainPBSResidues`.
+4. **Uniform polynomial-time witnesses**: keeps `w`, `q`, `s`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys,
+   and ciphertext residues in binary (`encNat`), using unary `encUnary` only for `d` and `ℓ_out`
+   (and deriving `n` from operand mask lengths).
 
 ## Scope
 
@@ -94,14 +98,20 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
 
 /-! ### 1. Native Radix Bitwise Logic and Logical Shift Operations -/
 
-/-- Native `k`-limb radix-`2 ^ w` bitwise complement realizing `TFHE.tfheRadixBitNot`. -/
+/-- Native `k`-limb radix-`2 ^ w` bitwise complement realizing `TFHE.tfheRadixBitNot`. Guards
+`q.size ≤ w` (`q < 2 ^ w`) to avoid allocating `2 ^ w`. -/
 @[expose] def tfheRadixBitNotResidues (w q : ℕ) (A : List (List ℕ × ℕ)) : List (List ℕ × ℕ) :=
-  A.map (negateLimbResidues (2 ^ w) q)
+  if q.size ≤ w then
+    A.map fun ct => lweSubResidues q (List.replicate ct.1.length 0, 0) ct
+  else
+    let B := 2 ^ w
+    A.map (negateLimbResidues B q)
 
 /-- Native unified `k`-limb radix-`2 ^ w` binary bitwise evaluator realizing `TFHE.tfheRadixBitOp`.
 Specialize `bitLUT` to `fun u => if u = 2 then 1 else 0`, `fun u => if 1 ≤ u then 1 else 0`, or
-`fun u => if u = 1 then 1 else 0` for `AND`, `OR`, or `XOR`. Uses unary `d`, `ℓ_out`, and `w`, and
-derives mask length from each operand limb. -/
+`fun u => if u = 1 then 1 else 0` for `AND`, `OR`, or `XOR`. Uses unary `d` and `ℓ_out`, binary
+`w`, guards `w = 0` and `d.size ≤ w` to avoid allocating `2 ^ w`, and derives mask length from
+each operand limb. -/
 @[expose] def tfheRadixBitOpResidues (d q w b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : ℕ)
     (bitLUT : ℕ → ℕ)
     (cbk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
@@ -109,35 +119,51 @@ derives mask length from each operand limb. -/
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
     (ksk : List (List (List ℕ × ℕ)))
     (A B_ct : List (List ℕ × ℕ)) : List (List ℕ × ℕ) :=
-  let M := 2 * 2 ^ w
-  let fId := radixLUTResidues M d q id
-  (A.zip B_ct).map fun (ctA, ctB) =>
-    (List.range w).foldl
-      (fun acc j =>
-        let fBit := radixLUTResidues M d q (fun u => (u / 2 ^ j) % 2)
-        let fTerm := radixLUTResidues M d q (fun u => bitLUT u * 2 ^ j)
-        let bitA := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out
-          cbk ksk fBit ctA
-        let bitB := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out
-          cbk ksk fBit ctB
-        let term := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out
-          cbk ksk fTerm (lweAddResidues q bitA bitB)
-        fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out
-          cbk ksk fId (lweAddResidues q acc term))
-      (lweConstResidues ctA.1.length M q 0)
+  if w = 0 then
+    (A.zip B_ct).map fun (ctA, _) => (List.replicate ctA.1.length 0, 0)
+  else if d.size ≤ w then
+    (A.zip B_ct).map fun (ctA, ctB) => (List.replicate (min ctA.1.length ctB.1.length) 0, 0)
+  else
+    let M := 2 * 2 ^ w
+    let fId := radixLUTResidues M d q id
+    (A.zip B_ct).map fun (ctA, ctB) =>
+      (List.range w).foldl
+        (fun acc j =>
+          let fBit := radixLUTResidues M d q (fun u => (u / 2 ^ j) % 2)
+          let fTerm := radixLUTResidues M d q (fun u => bitLUT u * 2 ^ j)
+          let bitA := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out
+            cbk ksk fBit ctA
+          let bitB := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out
+            cbk ksk fBit ctB
+          let term := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out
+            cbk ksk fTerm (lweAddResidues q bitA bitB)
+          fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out
+            cbk ksk fId (lweAddResidues q acc term))
+        (lweConstResidues ctA.1.length M q 0)
 
 /-- Native constant-amount logical left shift on `k`-limb radix-`2 ^ w` ciphertexts realizing
-`TFHE.tfheRadixShl`. Uses unary `d`, `ℓ_out`, and `w`, binary `s`, linear `take`/`drop`/`zip`
-stream transforms, and derives mask lengths from operand limbs. -/
+`TFHE.tfheRadixShl`. Uses unary `d` and `ℓ_out`, binary `w` and `s`, guards `w * A.length ≤ s` and
+`d.size ≤ w` to avoid allocating `2 ^ w`, linear `take`/`drop`/`zip` stream transforms, and
+derives mask lengths from operand limbs. -/
 @[expose] def tfheRadixShlResidues (d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : ℕ)
     (cbk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) ×
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
     (ksk : List (List (List ℕ × ℕ)))
     (A : List (List ℕ × ℕ)) : List (List ℕ × ℕ) :=
-  let M := 2 * 2 ^ w
-  if w * A.length ≤ s then A.map fun ct => lweConstResidues ct.1.length M q 0
+  if w * A.length ≤ s then A.map fun ct => (List.replicate ct.1.length 0, 0)
+  else if d.size ≤ w then
+    let q_s := s / w
+    let zeros := (A.take q_s).map fun ct => (List.replicate ct.1.length 0, 0)
+    let src := A.take (A.length - q_s)
+    let upper :=
+      if s % w = 0 then src.map fun ct => (List.replicate ct.1.length 0, 0)
+      else (src.take 1).map (fun ct => (List.replicate ct.1.length 0, 0)) ++
+        ((src.drop 1).zip src).map fun (cur, prev) =>
+          (List.replicate (min cur.1.length prev.1.length) 0, 0)
+    zeros ++ upper
   else
+    let M := 2 * 2 ^ w
     let q_s := s / w
     let r_s := s % w
     let pbsLo := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
@@ -156,17 +182,28 @@ stream transforms, and derives mask lengths from operand limbs. -/
     zeros ++ upper
 
 /-- Native constant-amount logical right shift on `k`-limb radix-`2 ^ w` ciphertexts realizing
-`TFHE.tfheRadixShr`. Uses unary `d`, `ℓ_out`, and `w`, binary `s`, linear `take`/`drop`/`zip`
-stream transforms, and derives mask lengths from operand limbs. -/
+`TFHE.tfheRadixShr`. Uses unary `d` and `ℓ_out`, binary `w` and `s`, guards `w * A.length ≤ s` and
+`d.size ≤ w` to avoid allocating `2 ^ w`, linear `take`/`drop`/`zip` stream transforms, and
+derives mask lengths from operand limbs. -/
 @[expose] def tfheRadixShrResidues (d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : ℕ)
     (cbk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) ×
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
     (ksk : List (List (List ℕ × ℕ)))
     (A : List (List ℕ × ℕ)) : List (List ℕ × ℕ) :=
-  let M := 2 * 2 ^ w
-  if w * A.length ≤ s then A.map fun ct => lweConstResidues ct.1.length M q 0
+  if w * A.length ≤ s then A.map fun ct => (List.replicate ct.1.length 0, 0)
+  else if d.size ≤ w then
+    let q_s := s / w
+    let src := A.drop q_s
+    let lower :=
+      if s % w = 0 then src.map fun ct => (List.replicate ct.1.length 0, 0)
+      else ((src.zip (src.drop 1)).map fun (cur, nxt) =>
+          (List.replicate (min cur.1.length nxt.1.length) 0, 0)) ++
+        (src.drop (src.length - 1)).map fun ct => (List.replicate ct.1.length 0, 0)
+    let zeros := (A.drop (A.length - q_s)).map fun ct => (List.replicate ct.1.length 0, 0)
+    lower ++ zeros
   else
+    let M := 2 * 2 ^ w
     let q_s := s / w
     let r_s := s % w
     let pbsLo := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
@@ -186,16 +223,37 @@ stream transforms, and derives mask lengths from operand limbs. -/
 
 /-! ### 2. Exact Semantic Equivalences -/
 
+private theorem radixLUTResidues_zero_of_size_le {w d q : ℕ} (hd : d.size ≤ w) (g : ℕ → ℕ)
+    (hg : g 0 = 0) : radixLUTResidues (2 * 2 ^ w) d q g = List.replicate (2 * d) 0 := by
+  have hlt : d < 2 ^ w := Nat.size_le.mp hd
+  have hdiv : (2 * d) / (2 * 2 ^ w) = 0 := Nat.div_eq_of_lt (by omega)
+  by_cases hd0 : d = 0
+  · subst hd0
+    simp [radixLUTResidues]
+  · have : NeZero d := ⟨hd0⟩
+    rw [radixLUTResidues_eq, radixLUT_eq_zero_of_width_zero g hdiv hg]
+    simp [lutResidues]
+
+private theorem tfheRadixBitNotResidues_eq_raw (w q : ℕ) (A : List (List ℕ × ℕ)) :
+    tfheRadixBitNotResidues w q A = A.map (negateLimbResidues (2 ^ w) q) := by
+  unfold tfheRadixBitNotResidues
+  split_ifs with h
+  · have hlt : q < 2 * 2 ^ w := lt_of_lt_of_le (Nat.size_le.mp h) (by omega)
+    exact List.map_congr_left fun ct _ => by
+      simp [negateLimbResidues, lweConstResidues, Nat.div_eq_of_lt hlt]
+  · rfl
+
 /-- `tfheRadixBitNotResidues` agrees with `TFHE.tfheRadixBitNot` whenever `k ≠ 0 → 0 < q`. -/
 theorem tfheRadixBitNotResidues_eq {n q k : ℕ} (w : ℕ) (hq : k ≠ 0 → 0 < q)
     (A : Fin k → LWECiphertext n q) :
     tfheRadixBitNotResidues w q (List.ofFn fun i => lweCtResidues (A i)) =
       List.ofFn fun i => lweCtResidues ((tfheRadixBitNot w A).get i) := by
+  rw [tfheRadixBitNotResidues_eq_raw]
   cases k with
-  | zero => simp [tfheRadixBitNotResidues]
+  | zero => simp
   | succ k =>
     have hpos := hq (Nat.succ_ne_zero k)
-    rw [tfheRadixBitNotResidues, List.map_ofFn]
+    rw [List.map_ofFn]
     exact List.ext_getElem (by simp) fun i hi _ => by
       simp [tfheRadixBitNot, Vector.get_ofFn, negateLimbResidues_eq (2 ^ w) hpos]
 
@@ -310,25 +368,30 @@ theorem tfheRadixBitOpResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d
   by_cases hkw : k = 0 ∨ w = 0
   · rcases hkw with rfl | rfl
     · simp [tfheRadixBitOpResidues]
-    · simp only [tfheRadixBitOpResidues, tfheRadixBitOp, Vector.get_ofFn,
-        Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, List.range_zero, List.foldl_nil,
-        Fin.foldl_zero, Function.comp_def]
+    · simp only [tfheRadixBitOpResidues, ↓reduceIte, tfheRadixBitOp, Vector.get_ofFn,
+        Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Fin.foldl_zero, Function.comp_def]
       exact List.ext_getElem (by simp) fun i _ _ => by
-        simp [lweCtResidues, polyResidues, lweConstResidues_eq]
+        simp [lweCtResidues, polyResidues, lweConst]
   · push Not at hkw
-    have hdeg : d < 2 ^ w ∨ q < 2 * 2 ^ w ∨
-        (ℓ_out ≠ 0 → b_out ≠ 0 → ℓ_pf ≠ 0 → b_pf ≠ 0 → Odd q) := by
-      by_cases h1 : d < 2 ^ w
-      · exact Or.inl h1
-      · by_cases h2 : q < 2 * 2 ^ w
-        · exact Or.inr (Or.inl h2)
-        · exact Or.inr (Or.inr fun hℓo hbo hℓp hbp =>
-            hq_odd hkw.1 hkw.2 hℓo hbo hℓp hbp (Nat.le_of_not_lt h1) (Nat.le_of_not_lt h2))
-    simp only [tfheRadixBitOpResidues, tfheRadixBitOp, Vector.get_ofFn,
-      Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def]
-    apply List.ext_getElem (by simp) fun i hi _ => by
-      simp only [List.getElem_ofFn]
-      exact bitOpFold_eq w b_br b_ks b_pf b_out ℓ_out bitLUT cbk ksk _ _ hdeg
+    by_cases hds : d.size ≤ w
+    · have hz : radixLUT (2 * 2 ^ w) d q id = fun _ => 0 :=
+        radixLUT_eq_zero_of_width_zero id
+          (Nat.div_eq_of_lt (Nat.mul_lt_mul_of_pos_left (Nat.size_le.mp hds) (by decide))) rfl
+      simp only [tfheRadixBitOpResidues, hkw.2, hds, ↓reduceIte, tfheRadixBitOp, Vector.get_ofFn,
+        Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def]
+      refine List.ext_getElem (by simp) fun i _ _ => ?_
+      obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hkw.2
+      simp only [List.getElem_ofFn, Fin.foldl_succ_last, hz, fullDomainPBS_zero_lut,
+        materializeLWECt_eq, lweCtResidues, ZMod.val_zero]
+      exact Prod.ext (by simp [polyResidues]) rfl
+    · simp only [tfheRadixBitOpResidues, hkw.2, hds, ↓reduceIte, tfheRadixBitOp, Vector.get_ofFn,
+        Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def]
+      exact List.ext_getElem (by simp) fun _ _ _ => by
+        simp only [List.getElem_ofFn]
+        exact bitOpFold_eq w b_br b_ks b_pf b_out ℓ_out bitLUT cbk ksk _ _
+          (if h2 : q < 2 * 2 ^ w then Or.inr (Or.inl h2)
+           else Or.inr (Or.inr fun hℓo hbo hℓp hbp => hq_odd hkw.1 hkw.2 hℓo hbo hℓp hbp
+             (Nat.le_of_not_lt (mt Nat.size_le.mpr hds)) (Nat.le_of_not_lt h2)))
 
 private theorem shiftLimb_eq {n d q ℓ_br ℓ_ks ℓ_pf : ℕ} [NeZero d]
     (w b_br b_ks b_pf b_out ℓ_out : ℕ)
@@ -429,6 +492,90 @@ private theorem shiftLinear_eq {n d q ℓ_pf k : ℕ}
       else Or.inr (Or.inr fun hℓo hbo hℓp hbp =>
         hq_odd hlt hℓo hbo hℓp hbp (Nat.le_of_not_lt h1) (Nat.le_of_not_lt h2)))
 
+private theorem tfheRadixShlResidues_eq_raw
+    (d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : ℕ)
+    (cbk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
+      (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) ×
+      (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
+    (ksk : List (List (List ℕ × ℕ))) (A : List (List ℕ × ℕ)) :
+    tfheRadixShlResidues d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk A =
+      let M := 2 * 2 ^ w
+      if w * A.length ≤ s then A.map fun ct => lweConstResidues ct.1.length M q 0
+      else
+        let q_s := s / w
+        let r_s := s % w
+        let pbsLo := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
+          (radixLUTResidues M d q (fun u => (u * 2 ^ r_s) % 2 ^ w))
+        let pbsHi := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
+          (radixLUTResidues M d q (fun u => u / 2 ^ (w - r_s)))
+        let pbsId := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
+          (radixLUTResidues M d q id)
+        let zeros := (A.take q_s).map fun ct => lweConstResidues ct.1.length M q 0
+        let src := A.take (A.length - q_s)
+        let upper :=
+          if r_s = 0 then src.map pbsLo
+          else (src.take 1).map pbsLo ++
+            ((src.drop 1).zip src).map fun (cur, prev) =>
+              pbsId (lweAddResidues q (pbsLo cur) (pbsHi prev))
+        zeros ++ upper := by
+  unfold tfheRadixShlResidues
+  by_cases h1 : w * A.length ≤ s
+  · simp only [h1, ↓reduceIte]
+    exact List.map_congr_left fun _ _ => by simp [lweConstResidues]
+  · by_cases h2 : d.size ≤ w
+    · have hfp : fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
+          (List.replicate (2 * d) 0) = fun ct => (List.replicate ct.1.length 0, 0) :=
+        funext fun ct => fullDomainPBSResidues_zero_lut _ _ _ _ _ _ _ _ _ _ _ _ ct
+      simp only [h1, h2, ↓reduceIte,
+        radixLUTResidues_zero_of_size_le h2 (fun u => (u * 2 ^ (s % w)) % 2 ^ w) (by simp),
+        radixLUTResidues_zero_of_size_le h2 (fun u => u / 2 ^ (w - s % w)) (by simp),
+        radixLUTResidues_zero_of_size_le h2 id rfl, hfp,
+        lweConstResidues, Nat.zero_mul, Nat.zero_mod,
+        lweAddResidues, addResidues, List.length_map, List.length_zip, List.length_replicate]
+    · simp only [h1, h2, ↓reduceIte]
+
+private theorem tfheRadixShrResidues_eq_raw
+    (d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : ℕ)
+    (cbk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
+      (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) ×
+      (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
+    (ksk : List (List (List ℕ × ℕ))) (A : List (List ℕ × ℕ)) :
+    tfheRadixShrResidues d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk A =
+      let M := 2 * 2 ^ w
+      if w * A.length ≤ s then A.map fun ct => lweConstResidues ct.1.length M q 0
+      else
+        let q_s := s / w
+        let r_s := s % w
+        let pbsLo := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
+          (radixLUTResidues M d q (fun u => u / 2 ^ r_s))
+        let pbsHi := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
+          (radixLUTResidues M d q (fun u => (u * 2 ^ (w - r_s)) % 2 ^ w))
+        let pbsId := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
+          (radixLUTResidues M d q id)
+        let src := A.drop q_s
+        let lower :=
+          if r_s = 0 then src.map pbsLo
+          else ((src.zip (src.drop 1)).map fun (cur, nxt) =>
+              pbsId (lweAddResidues q (pbsLo cur) (pbsHi nxt))) ++
+            (src.drop (src.length - 1)).map pbsLo
+        let zeros := (A.drop (A.length - q_s)).map fun ct => lweConstResidues ct.1.length M q 0
+        lower ++ zeros := by
+  unfold tfheRadixShrResidues
+  by_cases h1 : w * A.length ≤ s
+  · simp only [h1, ↓reduceIte]
+    exact List.map_congr_left fun _ _ => by simp [lweConstResidues]
+  · by_cases h2 : d.size ≤ w
+    · have hfp : fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk
+          (List.replicate (2 * d) 0) = fun ct => (List.replicate ct.1.length 0, 0) :=
+        funext fun ct => fullDomainPBSResidues_zero_lut _ _ _ _ _ _ _ _ _ _ _ _ ct
+      simp only [h1, h2, ↓reduceIte,
+        radixLUTResidues_zero_of_size_le h2 (fun u => u / 2 ^ (s % w)) (by simp),
+        radixLUTResidues_zero_of_size_le h2 (fun u => (u * 2 ^ (w - s % w)) % 2 ^ w) (by simp),
+        radixLUTResidues_zero_of_size_le h2 id rfl, hfp,
+        lweConstResidues, Nat.zero_mul, Nat.zero_mod,
+        lweAddResidues, addResidues, List.length_map, List.length_zip, List.length_replicate]
+    · simp only [h1, h2, ↓reduceIte]
+
 /-- `tfheRadixShlResidues` agrees with `TFHE.tfheRadixShl` whenever
 `s < w * k → ℓ_out ≠ 0 → b_out ≠ 0 → ℓ_pf ≠ 0 → b_pf ≠ 0 → 2 ^ w ≤ d → 2 * 2 ^ w ≤ q → Odd q`. -/
 theorem tfheRadixShlResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
@@ -442,15 +589,15 @@ theorem tfheRadixShlResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
         (List.ofFn fun i => lweCtResidues (A i)) =
       List.ofFn fun i =>
         lweCtResidues ((tfheRadixShl w s b_br b_ks b_pf b_out ℓ_out cbk ksk A).get i) := by
+  rw [tfheRadixShlResidues_eq_raw]
   refine shiftLinear_eq w s b_pf b_out ℓ_out hq_odd A _ _
-    (fun h => by simp [tfheRadixShlResidues, h])
+    (fun h => by simp [h])
     (fun h _ => by simp [tfheRadixShl, h, Vector.get_ofFn]) ?_
   intro hlt hguard
   have hwpos : 0 < w := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hlt
   have hqs_lt : s / w < k := (Nat.div_lt_iff_lt_mul hwpos).mpr (by rwa [Nat.mul_comm])
   have hnot : ¬ (w * k ≤ s) := Nat.not_le_of_gt hlt
-  simp only [tfheRadixShlResidues, tfheRadixShl, List.length_ofFn, hnot, ↓reduceIte,
-    Vector.get_ofFn]
+  simp only [tfheRadixShl, List.length_ofFn, hnot, ↓reduceIte, Vector.get_ofFn]
   apply List.ext_getElem
   · by_cases hr : s % w = 0
     · simp [hr]
@@ -513,15 +660,15 @@ theorem tfheRadixShrResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
         (List.ofFn fun i => lweCtResidues (A i)) =
       List.ofFn fun i =>
         lweCtResidues ((tfheRadixShr w s b_br b_ks b_pf b_out ℓ_out cbk ksk A).get i) := by
+  rw [tfheRadixShrResidues_eq_raw]
   refine shiftLinear_eq w s b_pf b_out ℓ_out hq_odd A _ _
-    (fun h => by simp [tfheRadixShrResidues, h])
+    (fun h => by simp [h])
     (fun h _ => by simp [tfheRadixShr, h, Vector.get_ofFn]) ?_
   intro hlt hguard
   have hwpos : 0 < w := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hlt
   have hqs_lt : s / w < k := (Nat.div_lt_iff_lt_mul hwpos).mpr (by rwa [Nat.mul_comm])
   have hnot : ¬ (w * k ≤ s) := Nat.not_le_of_gt hlt
-  simp only [tfheRadixShrResidues, tfheRadixShr, List.length_ofFn, hnot, ↓reduceIte,
-    Vector.get_ofFn]
+  simp only [tfheRadixShr, List.length_ofFn, hnot, ↓reduceIte, Vector.get_ofFn]
   have hsub1 : k - (s / w + 1) + 1 = k - s / w :=
     (Nat.sub_sub k (s / w) 1).symm ▸ Nat.sub_add_cancel (Nat.sub_pos_of_lt hqs_lt)
   have hadd : k - s / w + (k - (k - s / w)) = k := by
@@ -575,23 +722,47 @@ theorem tfheRadixShrResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Witnesses -/
 
-/-- `tfheRadixBitNotResidues` is computable in uniform polynomial time with unary `w` and binary
-`q` and operand limbs. -/
+private theorem size_le_iff_lt_pow_min (n w : ℕ) : n.size ≤ w ↔ n < 2 ^ min n.size w := by
+  by_cases h : n.size ≤ w
+  · exact iff_of_true h (by simpa [Nat.min_eq_left h] using Nat.lt_size_self n)
+  · exact iff_of_false h (by
+      simpa [Nat.min_eq_right (Nat.le_of_not_ge h)] using mt Nat.size_le.mpr h)
+
+/-- `tfheRadixBitNotResidues` is computable in uniform polynomial time with binary `w`, `q`, and
+operand limbs. -/
 @[fun_prop]
 theorem computableInPolyTime_tfheRadixBitNotResidues {α : Type} {enc : α ↪ List Bool}
     {w q : α → ℕ} {A : α → List (List ℕ × ℕ)}
-    (hw : ComputableInPolyTime w enc encUnary)
+    (hw : ComputableInPolyTime w enc encNat)
     (hq : ComputableInPolyTime q enc encNat)
     (hA : ComputableInPolyTime A enc (encList encLWECtResidues)) :
     ComputableInPolyTime (fun x => tfheRadixBitNotResidues (w x) (q x) (A x))
       enc (encList encLWECtResidues) := by
-  have _ : ComputableInPolyTime (fun x => 2 ^ w x) enc encNat :=
-    ComputableInPolyTime.binary_two_pow.comp hw
-  exact ComputableInPolyTime.mapWith
+  let w' (x : α) := min (q x).size (w x)
+  have hw' : ComputableInPolyTime w' enc encUnary :=
+    (ComputableInPolyTime.binary_size.comp hq).binary_min_unary' hw
+  have _ : ComputableInPolyTime (fun x => 2 ^ w' x) enc encNat :=
+    ComputableInPolyTime.binary_two_pow.comp hw'
+  have hc : ComputableInPolyTime (fun x => decide (q x < 2 ^ w' x)) enc encBool := by realize_ppt
+  have hzero := ComputableInPolyTime.mapWith
     (by realize_ppt : ComputableInPolyTime
-      (fun p : α × (List ℕ × ℕ) => negateLimbResidues (2 ^ w p.1) (q p.1) p.2)
-      (encProd enc encLWECtResidues) encLWECtResidues)
-    ComputableInPolyTime.id' hA
+      (fun p : α × (List ℕ × ℕ) => lweSubResidues (q p.1) (List.replicate p.2.1.length 0, 0) p.2)
+      (encProd enc encLWECtResidues) encLWECtResidues) ComputableInPolyTime.id' hA
+  have hact := ComputableInPolyTime.mapWith
+    (by realize_ppt : ComputableInPolyTime
+      (fun p : α × (List ℕ × ℕ) => negateLimbResidues (2 ^ w' p.1) (q p.1) p.2)
+      (encProd enc encLWECtResidues) encLWECtResidues) ComputableInPolyTime.id' hA
+  exact (ComputableInPolyTime.ite' hc hzero hact).of_enc_eq fun x =>
+    congrArg (encList encLWECtResidues) <| by
+      unfold tfheRadixBitNotResidues
+      by_cases h : (q x).size ≤ w x
+      · have hlt : q x < 2 ^ w' x := (size_le_iff_lt_pow_min (q x) (w x)).mp h
+        simp only [h, ↓reduceIte, decide_eq_true_eq, hlt]
+      · have hnlt : ¬ q x < 2 ^ w' x := mt (size_le_iff_lt_pow_min (q x) (w x)).mpr h
+        have hwE : w' x = w x := Nat.min_eq_right (Nat.le_of_not_ge h)
+        simp only [h, ↓reduceIte, decide_eq_true_eq]
+        rw [ite_eq_right hnlt]
+        simp only [hwE]
 
 private theorem bitOpStep_polyTime {α : Type} {enc : α ↪ List Bool}
     {d q w b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : α → ℕ}
@@ -642,40 +813,52 @@ private theorem bitOpStep_polyTime {α : Type} {enc : α ↪ List Bool}
   have hpa := ComputableInPolyTime.fst (encProd eP encLWECtResidues) encUnary
   have hf1 := (ComputableInPolyTime.fst eP encLWECtResidues).comp hpa
   have hfx := (ComputableInPolyTime.fst enc (encProd encLWECtResidues encLWECtResidues)).comp hf1
-  have hctAB :=
-    (ComputableInPolyTime.snd enc (encProd encLWECtResidues encLWECtResidues)).comp hf1
   have hproj := hfx.prod (ComputableInPolyTime.snd (encProd eP encLWECtResidues) encUnary)
   have _ := ComputableInPolyTime.binary_two_pow.comp (ComputableInPolyTime.snd enc encUnary)
   have hM : ComputableInPolyTime (fun x => 2 * 2 ^ w x) enc encNat := by realize_ppt
-  have hMU := hM.comp (ComputableInPolyTime.fst enc encUnary)
-  have hdU := hd.comp (ComputableInPolyTime.fst enc encUnary)
-  have hqU := hq.comp (ComputableInPolyTime.fst enc encUnary)
-  have hfId := computableInPolyTime_radixLUTResidues (g := fun _ => id) hM hd hq
-    (ComputableInPolyTime.snd enc encNat)
-  have hfB := computableInPolyTime_radixLUTResidues (g := fun p u => (u / 2 ^ p.2) % 2) hMU hdU hqU
-    (by realize_ppt : ComputableInPolyTime
-      (fun p : (α × ℕ) × ℕ => (p.2 / 2 ^ p.1.2) % 2) (encProd eU encNat) encNat)
+  have hMU := hM.comp (.fst enc encUnary)
+  have hfId := computableInPolyTime_radixLUTResidues (g := fun _ => id) hM hd hq (.snd _ _)
+  have hfB := computableInPolyTime_radixLUTResidues (g := fun p u => (u / 2 ^ p.2) % 2)
+    hMU (hd.comp (.fst _ _)) (hq.comp (.fst _ _)) (by realize_ppt)
   have _ := hLUT.comp (((ComputableInPolyTime.fst enc encUnary).comp
     (ComputableInPolyTime.fst eU encNat)).prod (ComputableInPolyTime.snd eU encNat))
   have hfT := computableInPolyTime_radixLUTResidues (g := fun p u => bitLUT p.1 u * 2 ^ p.2)
-    hMU hdU hqU (by realize_ppt : ComputableInPolyTime
-      (fun p : (α × ℕ) × ℕ => bitLUT p.1.1 p.2 * 2 ^ p.1.2) (encProd eU encNat) encNat)
-  have hpbs (lut : _ → List ℕ) (hlut : ComputableInPolyTime lut eT (encList encNat))
-      (ct : _ → List ℕ × ℕ) (hct : ComputableInPolyTime ct eT encLWECtResidues) :=
+    hMU (hd.comp (.fst _ _)) (hq.comp (.fst _ _)) (by realize_ppt)
+  have hpbs {lut : _ → List ℕ} {ct : _ → List ℕ × ℕ}
+      (hl : ComputableInPolyTime lut eT (encList encNat))
+      (hc : ComputableInPolyTime ct eT encLWECtResidues) :=
     computableInPolyTime_fullDomainPBSResidues (hd.comp hfx) (hq.comp hfx) (hb_br.comp hfx)
       (hb_ks.comp hfx) (hb_pf.comp hfx) (hb_out.comp hfx) (hℓ_br.comp hfx) (hℓ_ks.comp hfx)
-      (hℓ_pf.comp hfx) (hℓ_out.comp hfx) (hcbk.comp hfx) (hksk.comp hfx) hlut hct
-  have hbitA := hpbs _ (hfB.comp hproj) _
-    ((ComputableInPolyTime.fst encLWECtResidues encLWECtResidues).comp hctAB)
-  have hbitB := hpbs _ (hfB.comp hproj) _
-    ((ComputableInPolyTime.snd encLWECtResidues encLWECtResidues).comp hctAB)
-  have hterm := hpbs _ (hfT.comp hproj) _
+      (hℓ_pf.comp hfx) (hℓ_out.comp hfx) (hcbk.comp hfx) (hksk.comp hfx) hl hc
+  have hbitA := hpbs (hfB.comp hproj)
+    ((ComputableInPolyTime.fst _ _).comp ((ComputableInPolyTime.snd enc _).comp hf1))
+  have hbitB := hpbs (hfB.comp hproj)
+    ((ComputableInPolyTime.snd _ _).comp ((ComputableInPolyTime.snd enc _).comp hf1))
+  have hterm := hpbs (hfT.comp hproj)
     (computableInPolyTime_lweAddResidues (hq.comp hfx) hbitA hbitB)
-  exact hpbs _ (hfId.comp hfx) _ (computableInPolyTime_lweAddResidues (hq.comp hfx)
+  exact hpbs (hfId.comp hfx) (computableInPolyTime_lweAddResidues (hq.comp hfx)
     ((ComputableInPolyTime.snd eP encLWECtResidues).comp hpa) hterm)
 
-/-- `tfheRadixBitOpResidues` is computable in uniform polynomial time with unary `d`, `ℓ_out`, and
-`w`, and binary `q`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, operand lists, and a polynomial-time
+private theorem mapZeroCt_polyTime {α : Type} {enc : α ↪ List Bool}
+    {l : α → List (List ℕ × ℕ)} (hl : ComputableInPolyTime l enc (encList encLWECtResidues)) :
+    ComputableInPolyTime (fun x => (l x).map fun ct => (List.replicate ct.1.length 0, 0))
+      enc (encList encLWECtResidues) :=
+  (ComputableInPolyTime.map (by realize_ppt : ComputableInPolyTime
+    (fun ct : List ℕ × ℕ => (List.replicate ct.1.length 0, 0))
+    encLWECtResidues encLWECtResidues)).comp hl
+
+private theorem zeroPair_polyTime {α : Type} {enc : α ↪ List Bool}
+    {l : α → List ((List ℕ × ℕ) × (List ℕ × ℕ))}
+    (hl : ComputableInPolyTime l enc (encList (encProd encLWECtResidues encLWECtResidues))) :
+    ComputableInPolyTime
+      (fun x => (l x).map fun p => (List.replicate (min p.1.1.length p.2.1.length) 0, 0))
+      enc (encList encLWECtResidues) :=
+  (ComputableInPolyTime.map (by realize_ppt : ComputableInPolyTime
+    (fun p : (List ℕ × ℕ) × (List ℕ × ℕ) => (List.replicate (min p.1.1.length p.2.1.length) 0, 0))
+    (encProd encLWECtResidues encLWECtResidues) encLWECtResidues)).comp hl
+
+/-- `tfheRadixBitOpResidues` is computable in uniform polynomial time with unary `d` and `ℓ_out`,
+and binary `q`, `w`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, operand lists, and a polynomial-time
 `bitLUT`. -/
 @[fun_prop]
 theorem computableInPolyTime_tfheRadixBitOpResidues {α : Type} {enc : α ↪ List Bool}
@@ -686,15 +869,11 @@ theorem computableInPolyTime_tfheRadixBitOpResidues {α : Type} {enc : α ↪ Li
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ))}
     {ksk : α → List (List (List ℕ × ℕ))}
     {A B_ct : α → List (List ℕ × ℕ)}
-    (hd : ComputableInPolyTime d enc encUnary)
-    (hq : ComputableInPolyTime q enc encNat)
-    (hw : ComputableInPolyTime w enc encUnary)
-    (hb_br : ComputableInPolyTime b_br enc encNat)
-    (hb_ks : ComputableInPolyTime b_ks enc encNat)
-    (hb_pf : ComputableInPolyTime b_pf enc encNat)
-    (hb_out : ComputableInPolyTime b_out enc encNat)
-    (hℓ_br : ComputableInPolyTime ℓ_br enc encNat)
-    (hℓ_ks : ComputableInPolyTime ℓ_ks enc encNat)
+    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
+    (hw : ComputableInPolyTime w enc encNat)
+    (hb_br : ComputableInPolyTime b_br enc encNat) (hb_ks : ComputableInPolyTime b_ks enc encNat)
+    (hb_pf : ComputableInPolyTime b_pf enc encNat) (hb_out : ComputableInPolyTime b_out enc encNat)
+    (hℓ_br : ComputableInPolyTime ℓ_br enc encNat) (hℓ_ks : ComputableInPolyTime ℓ_ks enc encNat)
     (hℓ_pf : ComputableInPolyTime ℓ_pf enc encNat)
     (hℓ_out : ComputableInPolyTime ℓ_out enc encUnary)
     (hLUT : ComputableInPolyTime (fun p : α × ℕ => bitLUT p.1 p.2) (encProd enc encNat) encNat)
@@ -706,54 +885,121 @@ theorem computableInPolyTime_tfheRadixBitOpResidues {α : Type} {enc : α ↪ Li
       (fun x => tfheRadixBitOpResidues (d x) (q x) (w x) (b_br x) (b_ks x) (b_pf x) (b_out x)
         (ℓ_br x) (ℓ_ks x) (ℓ_pf x) (ℓ_out x) (bitLUT x) (cbk x) (ksk x) (A x) (B_ct x))
       enc (encList encLWECtResidues) := by
+  let w' (x : α) := min (d x).size (w x)
   let encPair := encProd enc (encProd encLWECtResidues encLWECtResidues)
-  let Bnd (p : α × ((List ℕ × ℕ) × (List ℕ × ℕ))) :=
-    (encLWECtResidues p.2.1).length +
-      (2 * (p.2.1.1.length * (2 * (encNat (q p.1)).length + 1)) + 1 + (encNat (q p.1)).length)
-  have _ := ComputableInPolyTime.binary_two_pow.comp hw
+  let Bnd (p : α × ((List ℕ × ℕ) × (List ℕ × ℕ))) := (encLWECtResidues p.2.1).length +
+    (2 * (p.2.1.1.length * (2 * (encNat (q p.1)).length + 1)) + 1 + (encNat (q p.1)).length)
+  have hdB := ComputableInPolyTime.unary_to_binary.comp hd
+  have hw' := (ComputableInPolyTime.binary_size.comp hdB).binary_min_unary' hw
+  have _ := ComputableInPolyTime.binary_two_pow.comp hw'
   have _ : PolyBounded (fun p => (encPair p).length) (fun p => p.2.1.1.length) := by
-    simpa only [encUnary_apply, List.length_replicate] using
-      (by realize_ppt : ComputableInPolyTime (fun p => p.2.1.1.length) encPair encUnary
-        ).polyBounded_length
-  have _ := (hq.comp (ComputableInPolyTime.fst enc
-    (encProd encLWECtResidues encLWECtResidues))).polyBounded_length
+    simpa only [encUnary_apply, List.length_replicate] using (by realize_ppt :
+      ComputableInPolyTime (fun p => p.2.1.1.length) encPair encUnary).polyBounded_length
+  have _ := (hq.comp (.fst enc (encProd encLWECtResidues encLWECtResidues))).polyBounded_length
   have _ := ((ComputableInPolyTime.fst encLWECtResidues encLWECtResidues).comp
-    (ComputableInPolyTime.snd enc (encProd encLWECtResidues encLWECtResidues))).polyBounded_length
-  have hinit : ComputableInPolyTime (fun p : α × ((List ℕ × ℕ) × (List ℕ × ℕ)) =>
-      lweConstResidues p.2.1.1.length (2 * 2 ^ w p.1) (q p.1) 0) encPair encLWECtResidues := by
-    realize_ppt
+    (.snd enc (encProd encLWECtResidues encLWECtResidues))).polyBounded_length
   let step (p : α × ((List ℕ × ℕ) × (List ℕ × ℕ))) (acc : List ℕ × ℕ) (j : ℕ) :=
-    let pbs f ct := fullDomainPBSResidues (d p.1) (q p.1) (b_br p.1) (b_ks p.1) (b_pf p.1)
-      (b_out p.1) (ℓ_br p.1) (ℓ_ks p.1) (ℓ_pf p.1) (ℓ_out p.1) (cbk p.1) (ksk p.1) f ct
-    let fB := radixLUTResidues (2 * 2 ^ w p.1) (d p.1) (q p.1) (fun u => (u / 2 ^ j) % 2)
-    let fT := radixLUTResidues (2 * 2 ^ w p.1) (d p.1) (q p.1) (fun u => bitLUT p.1 u * 2 ^ j)
-    pbs (radixLUTResidues (2 * 2 ^ w p.1) (d p.1) (q p.1) id)
-      (lweAddResidues (q p.1) acc (pbs fT (lweAddResidues (q p.1) (pbs fB p.2.1) (pbs fB p.2.2))))
-  have hstep := bitOpStep_polyTime hd hq hw hb_br hb_ks hb_pf hb_out hℓ_br hℓ_ks hℓ_pf hℓ_out
-    hLUT hcbk hksk
-  refine ComputableInPolyTime.mapWith (ComputableInPolyTime.foldlWith_inv (encP := encPair)
-    (encA := encUnary) (encB := encLWECtResidues) (par := id) (step := step)
-    ComputableInPolyTime.id'
-    (ComputableInPolyTime.range.comp (hw.comp (ComputableInPolyTime.fst _ _))) hinit hstep
+    let pbs f := fullDomainPBSResidues (d p.1) (q p.1) (b_br p.1) (b_ks p.1) (b_pf p.1) (b_out p.1)
+      (ℓ_br p.1) (ℓ_ks p.1) (ℓ_pf p.1) (ℓ_out p.1) (cbk p.1) (ksk p.1) f
+    let fB := radixLUTResidues (2 * 2 ^ w' p.1) (d p.1) (q p.1) (fun u => (u / 2 ^ j) % 2)
+    pbs (radixLUTResidues (2 * 2 ^ w' p.1) (d p.1) (q p.1) id) (lweAddResidues (q p.1) acc
+      (pbs (radixLUTResidues (2 * 2 ^ w' p.1) (d p.1) (q p.1) (fun u => bitLUT p.1 u * 2 ^ j))
+        (lweAddResidues (q p.1) (pbs fB p.2.1) (pbs fB p.2.2))))
+  have hzip := (ComputableInPolyTime.zip encLWECtResidues encLWECtResidues).comp (hA.prod hB_ct)
+  have hact := ComputableInPolyTime.mapWith (ComputableInPolyTime.foldlWith_inv (encP := encPair)
+    (encA := encUnary) (encB := encLWECtResidues) (par := id) (step := step) .id'
+    (ComputableInPolyTime.range.comp (hw'.comp (.fst _ _))) (by realize_ppt : ComputableInPolyTime
+      (fun p : α × ((List ℕ × ℕ) × (List ℕ × ℕ)) =>
+        lweConstResidues p.2.1.1.length (2 * 2 ^ w' p.1) (q p.1) 0) encPair encLWECtResidues)
+    (bitOpStep_polyTime hd hq hw' hb_br hb_ks hb_pf hb_out hℓ_br hℓ_ks hℓ_pf hℓ_out
+      hLUT hcbk hksk)
     (fun p acc => acc.1.length ≤ p.2.1.1.length ∧ (encLWECtResidues acc).length ≤ Bnd p)
     (fun p => ⟨by simp [lweConstResidues], by
-      have h1 := Nat.mul_le_mul_left 2 (length_encList_le_mul encNat (b := 0)
-        (by simp : (List.replicate p.2.1.1.length 0).length ≤ p.2.1.1.length)
-        fun v hv => by simp [List.eq_of_mem_replicate hv])
-      have h3 : ∀ l b, (encLWECtResidues (l, b)).length ≤
-          2 * (encList encNat l).length + 1 + (encNat b).length := fun _ _ => by
+      have h3 : (encLWECtResidues (lweConstResidues p.2.1.1.length (2 * 2 ^ w' p.1) (q p.1) 0)
+          ).length ≤ 2 * (encList encNat (List.replicate p.2.1.1.length 0)).length + 1 +
+            (encNat 0).length := by
+        simp only [lweConstResidues, Nat.zero_mul, Nat.zero_mod]
         enc_len [encLWECtResidues]
-      exact ((h3 _ _).trans (Nat.add_le_add (Nat.add_le_add_right (h1.trans
-        (Nat.mul_le_mul_left 2 (Nat.mul_le_mul_left _ (by omega)))) 1) (by simp))).trans
-        (Nat.le_add_left _ _)⟩)
-    (fun p acc _ _ ⟨haccL, _⟩ => by
-      have hsumL (t : List ℕ × ℕ) : (lweAddResidues (q p.1) acc t).1.length ≤ p.2.1.1.length := by
+      exact (h3.trans (Nat.add_le_add (Nat.add_le_add_right ((Nat.mul_le_mul_left 2
+        (length_encList_le_mul encNat (b := 0) (by rw [List.length_replicate])
+          fun _ hv => by simp [List.eq_of_mem_replicate hv])).trans (Nat.mul_le_mul_left 2
+          (Nat.mul_le_mul_left _ (by simp : 2 * (encNat 0).length + 1 ≤
+            2 * (encNat (q p.1)).length + 1)))) 1) (by simp))).trans (Nat.le_add_left _ _)⟩)
+    (fun p _ _ _ ⟨haccL, _⟩ => fullDomainPBSResidues_enc_le _ _ _ _ _ _ _ _ _ _ p.2.1.1.length
+      (Bnd p) (Nat.le_add_left _ _) _ _ _ _ (by
         simpa only [lweAddResidues, addResidues, List.length_map, List.length_zip] using
-          (Nat.min_le_left _ _).trans haccL
-      exact fullDomainPBSResidues_enc_le _ _ _ _ _ _ _ _ _ _ p.2.1.1.length (Bnd p)
-        (Nat.le_add_left _ _) _ _ _ _ (hsumL _))
-    (size := Bnd) (by growth_poly) (fun _ _ h => h.2)) ComputableInPolyTime.id'
-    ((ComputableInPolyTime.zip encLWECtResidues encLWECtResidues).comp (hA.prod hB_ct))
+          (Nat.min_le_left _ _).trans haccL))
+    (size := Bnd) (by growth_poly) (fun _ _ h => h.2)) .id' hzip
+  refine (ComputableInPolyTime.ite' (by realize_ppt : ComputableInPolyTime (fun x =>
+    decide (w x = 0)) enc encBool) (mapZeroCt_polyTime ((ComputableInPolyTime.map (.fst _ _)
+    ).comp hzip)) (ComputableInPolyTime.ite' (by realize_ppt : ComputableInPolyTime (fun x =>
+    decide (d x < 2 ^ w' x)) enc encBool) (zeroPair_polyTime hzip) hact)).of_enc_eq fun x =>
+    congrArg (encList encLWECtResidues) ?_
+  unfold tfheRadixBitOpResidues
+  by_cases h0 : w x = 0
+  · simp [h0]
+  · by_cases hs : (d x).size ≤ w x <;> simp only [h0, hs, ↓reduceIte, decide_eq_true_eq]
+    · rw [ite_eq_left ((size_le_iff_lt_pow_min (d x) (w x)).mp hs)]
+      simp only [Function.comp_apply]
+    · rw [ite_eq_right (mt (size_le_iff_lt_pow_min (d x) (w x)).mpr hs)]
+      simp only [w', Nat.min_eq_right (Nat.le_of_not_ge hs), Function.comp_apply, id_eq, step]
+
+private theorem shiftClamp_eq {α : Type} {w s : α → ℕ} {A : α → List (List ℕ × ℕ)} {x : α}
+    (h : ¬ w x * (A x).length ≤ s x) :
+    min (w x) (s x % w x) = s x % w x ∧ min (A x).length (s x / w x) = s x / w x := by
+  have hwpos : 0 < w x := Nat.pos_of_ne_zero fun h0 => h (by simp [h0])
+  have hqlt : s x / w x < (A x).length :=
+    (Nat.div_lt_iff_lt_mul hwpos).mpr (Nat.mul_comm (A x).length (w x) ▸ Nat.lt_of_not_ge h)
+  exact ⟨Nat.min_eq_right (Nat.mod_lt (s x) hwpos).le, Nat.min_eq_right hqlt.le⟩
+
+private theorem shiftAssemble_polyTime {α : Type} {enc : α ↪ List Bool}
+    {w s : α → ℕ} {A : α → List (List ℕ × ℕ)} (isRight : Bool)
+    {fZ fL : α → List (List ℕ × ℕ) → List (List ℕ × ℕ)}
+    {fP : α → List ((List ℕ × ℕ) × (List ℕ × ℕ)) → List (List ℕ × ℕ)}
+    (hw : ComputableInPolyTime w enc encNat) (hs : ComputableInPolyTime s enc encNat)
+    (hA : ComputableInPolyTime A enc (encList encLWECtResidues))
+    (mZ : ∀ {l}, ComputableInPolyTime l enc (encList encLWECtResidues) →
+      ComputableInPolyTime (fun x => fZ x (l x)) enc (encList encLWECtResidues))
+    (mL : ∀ {l}, ComputableInPolyTime l enc (encList encLWECtResidues) →
+      ComputableInPolyTime (fun x => fL x (l x)) enc (encList encLWECtResidues))
+    (mP : ∀ {l}, ComputableInPolyTime l enc
+      (encList (encProd encLWECtResidues encLWECtResidues)) →
+      ComputableInPolyTime (fun x => fP x (l x)) enc (encList encLWECtResidues)) :
+    ComputableInPolyTime
+      (fun x =>
+        let q_s := min (A x).length (s x / w x)
+        if isRight then
+          let src := (A x).drop q_s
+          (if s x % w x = 0 then fL x src
+           else fP x (src.zip (src.drop 1)) ++ fL x (src.drop (src.length - 1))) ++
+          fZ x ((A x).drop ((A x).length - q_s))
+        else
+          let src := (A x).take ((A x).length - q_s)
+          fZ x ((A x).take q_s) ++
+          (if s x % w x = 0 then fL x src
+           else fL x (src.take 1) ++ fP x ((src.drop 1).zip src)))
+      enc (encList encLWECtResidues) := by
+  have h1 : ComputableInPolyTime (fun _ : α => 1) enc encUnary := by realize_ppt
+  have hlenU := (ComputableInPolyTime.length_list encLWECtResidues).comp hA
+  have hqU := hlenU.binary_min_unary' (by realize_ppt : ComputableInPolyTime (fun x => s x / w x)
+    enc encNat)
+  have hcMod : ComputableInPolyTime (fun x => decide (s x % w x = 0)) enc encBool := by realize_ppt
+  have happ := ComputableInPolyTime.listAppend encLWECtResidues
+  have hzip := ComputableInPolyTime.zip encLWECtResidues encLWECtResidues
+  cases isRight
+  · let hsrc := ComputableInPolyTime.listTakeWithInput hA (hlenU.unary_sub' hqU)
+    exact (happ.comp ((mZ (ComputableInPolyTime.listTakeWithInput hA hqU)).prod
+      (ComputableInPolyTime.ite' hcMod (mL hsrc)
+        (happ.comp ((mL (ComputableInPolyTime.listTakeWithInput hsrc h1)).prod
+          (mP (hzip.comp ((ComputableInPolyTime.listDropWithInput hsrc h1).prod hsrc)))))))
+      ).of_enc_eq fun x => by simp [Function.comp_apply]
+  · let hsrc := ComputableInPolyTime.listDropWithInput hA hqU
+    exact (happ.comp ((ComputableInPolyTime.ite' hcMod (mL hsrc)
+      (happ.comp ((mP (hzip.comp (hsrc.prod (ComputableInPolyTime.listDropWithInput hsrc h1)))
+        ).prod (mL (ComputableInPolyTime.listDropWithInput hsrc
+          (((ComputableInPolyTime.length_list encLWECtResidues).comp hsrc).unary_sub' h1)))))
+      ).prod (mZ (ComputableInPolyTime.listDropWithInput hA (hlenU.unary_sub' hqU))))
+      ).of_enc_eq fun x => by simp [Function.comp_apply]
 
 private theorem shiftStream_polyTime {α : Type} {enc : α ↪ List Bool}
     {d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : α → ℕ}
@@ -764,7 +1010,7 @@ private theorem shiftStream_polyTime {α : Type} {enc : α ↪ List Bool}
     {A : α → List (List ℕ × ℕ)}
     (isRight : Bool) (gLo gHi : ℕ → ℕ → ℕ → ℕ)
     (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
-    (hw : ComputableInPolyTime w enc encUnary) (hs : ComputableInPolyTime s enc encNat)
+    (hw : ComputableInPolyTime w enc encNat) (hs : ComputableInPolyTime s enc encNat)
     (hb_br : ComputableInPolyTime b_br enc encNat) (hb_ks : ComputableInPolyTime b_ks enc encNat)
     (hb_pf : ComputableInPolyTime b_pf enc encNat) (hb_out : ComputableInPolyTime b_out enc encNat)
     (hℓ_br : ComputableInPolyTime ℓ_br enc encNat) (hℓ_ks : ComputableInPolyTime ℓ_ks enc encNat)
@@ -773,18 +1019,39 @@ private theorem shiftStream_polyTime {α : Type} {enc : α ↪ List Bool}
     (hcbk : ComputableInPolyTime cbk enc encCircuitBootKeyResidues)
     (hksk : ComputableInPolyTime ksk enc encLWEKSKResidues)
     (hA : ComputableInPolyTime A enc (encList encLWECtResidues))
-    (hgLo : ComputableInPolyTime (fun p : α × ℕ => gLo (w p.1) (min (w p.1) (s p.1 % w p.1)) p.2)
+    (hgLo : ComputableInPolyTime
+      (fun p : α × ℕ =>
+        gLo (min (d p.1).size (w p.1))
+          (min (min (d p.1).size (w p.1)) (s p.1 % w p.1)) p.2)
       (encProd enc encNat) encNat)
-    (hgHi : ComputableInPolyTime (fun p : α × ℕ => gHi (w p.1) (min (w p.1) (s p.1 % w p.1)) p.2)
+    (hgHi : ComputableInPolyTime
+      (fun p : α × ℕ =>
+        gHi (min (d p.1).size (w p.1))
+          (min (min (d p.1).size (w p.1)) (s p.1 % w p.1)) p.2)
       (encProd enc encNat) encNat) :
     ComputableInPolyTime
       (fun x =>
-        let M := 2 * 2 ^ w x
-        if w x * (A x).length ≤ s x then
-          (A x).map fun ct => lweConstResidues ct.1.length M (q x) 0
+        if w x * (A x).length ≤ s x then (A x).map fun ct => (List.replicate ct.1.length 0, 0)
+        else if (d x).size ≤ w x then
+          let q_s := s x / w x
+          if isRight then
+            let src := (A x).drop q_s
+            (if s x % w x = 0 then src.map fun ct => (List.replicate ct.1.length 0, 0)
+             else ((src.zip (src.drop 1)).map fun (cur, nxt) =>
+                 (List.replicate (min cur.1.length nxt.1.length) 0, 0)) ++
+               (src.drop (src.length - 1)).map fun ct => (List.replicate ct.1.length 0, 0)) ++
+            ((A x).drop ((A x).length - q_s)).map fun ct => (List.replicate ct.1.length 0, 0)
+          else
+            let src := (A x).take ((A x).length - q_s)
+            ((A x).take q_s).map (fun ct => (List.replicate ct.1.length 0, 0)) ++
+            (if s x % w x = 0 then src.map fun ct => (List.replicate ct.1.length 0, 0)
+             else (src.take 1).map (fun ct => (List.replicate ct.1.length 0, 0)) ++
+               ((src.drop 1).zip src).map fun (cur, prev) =>
+                 (List.replicate (min cur.1.length prev.1.length) 0, 0))
         else
-          let r_s := min (w x) (s x % w x)
-          let q_s := min (A x).length (s x / w x)
+          let M := 2 * 2 ^ w x
+          let q_s := s x / w x
+          let r_s := s x % w x
           let pbsLo := fullDomainPBSResidues (d x) (q x) (b_br x) (b_ks x) (b_pf x) (b_out x)
             (ℓ_br x) (ℓ_ks x) (ℓ_pf x) (ℓ_out x) (cbk x) (ksk x)
             (radixLUTResidues M (d x) (q x) (gLo (w x) r_s))
@@ -796,7 +1063,7 @@ private theorem shiftStream_polyTime {α : Type} {enc : α ↪ List Bool}
             (radixLUTResidues M (d x) (q x) id)
           if isRight then
             let src := (A x).drop q_s
-            (if s x % w x = 0 then src.map pbsLo
+            (if r_s = 0 then src.map pbsLo
              else ((src.zip (src.drop 1)).map fun (cur, nxt) =>
                  pbsId (lweAddResidues (q x) (pbsLo cur) (pbsHi nxt))) ++
                (src.drop (src.length - 1)).map pbsLo) ++
@@ -804,80 +1071,66 @@ private theorem shiftStream_polyTime {α : Type} {enc : α ↪ List Bool}
           else
             let src := (A x).take ((A x).length - q_s)
             ((A x).take q_s).map (fun ct => lweConstResidues ct.1.length M (q x) 0) ++
-            (if s x % w x = 0 then src.map pbsLo
+            (if r_s = 0 then src.map pbsLo
              else (src.take 1).map pbsLo ++
                ((src.drop 1).zip src).map fun (cur, prev) =>
                  pbsId (lweAddResidues (q x) (pbsLo cur) (pbsHi prev))))
       enc (encList encLWECtResidues) := by
-  have hM : ComputableInPolyTime (fun x => 2 * 2 ^ w x) enc encNat := by
-    have _ := ComputableInPolyTime.binary_two_pow.comp hw
-    realize_ppt
-  have h1 : ComputableInPolyTime (fun _ : α => 1) enc encUnary := by realize_ppt
-  have hlenU := (ComputableInPolyTime.length_list encLWECtResidues).comp hA
-  have hqU := hlenU.binary_min_unary'
-    (by realize_ppt : ComputableInPolyTime (fun x => s x / w x) enc encNat)
-  have hfId := computableInPolyTime_radixLUTResidues (g := fun _ => id) hM hd hq (.snd enc encNat)
+  let w' (x : α) := min (d x).size (w x)
+  have hdB := ComputableInPolyTime.unary_to_binary.comp hd
+  have hw' := (ComputableInPolyTime.binary_size.comp hdB).binary_min_unary' hw
+  have _ := ComputableInPolyTime.binary_two_pow.comp hw'
+  have hM : ComputableInPolyTime (fun x => 2 * 2 ^ w' x) enc encNat := by realize_ppt
+  have hfId := computableInPolyTime_radixLUTResidues (g := fun _ => id) hM hd hq (.snd _ _)
   have hfLo := computableInPolyTime_radixLUTResidues
-    (g := fun x u => gLo (w x) (min (w x) (s x % w x)) u) hM hd hq hgLo
+    (g := fun x u => gLo (w' x) (min (w' x) (s x % w x)) u) hM hd hq hgLo
   have hfHi := computableInPolyTime_radixLUTResidues
-    (g := fun x u => gHi (w x) (min (w x) (s x % w x)) u) hM hd hq hgHi
+    (g := fun x u => gHi (w' x) (min (w' x) (s x % w x)) u) hM hd hq hgHi
+  have hpbs {β} {e : β ↪ List Bool} {f : β → α} (hf : ComputableInPolyTime f e enc)
+      {lut : β → List ℕ} {ct : β → List ℕ × ℕ} (hl : ComputableInPolyTime lut e _)
+      (hc : ComputableInPolyTime ct e _) :=
+    computableInPolyTime_fullDomainPBSResidues (hd.comp hf) (hq.comp hf) (hb_br.comp hf)
+      (hb_ks.comp hf) (hb_pf.comp hf) (hb_out.comp hf) (hℓ_br.comp hf) (hℓ_ks.comp hf)
+      (hℓ_pf.comp hf) (hℓ_out.comp hf) (hcbk.comp hf) (hksk.comp hf) hl hc
   have hmapZ {l} (hl : ComputableInPolyTime l enc (encList encLWECtResidues)) :=
     ComputableInPolyTime.mapWith (computableInPolyTime_lweConstResidues
       (by realize_ppt : ComputableInPolyTime (fun p : α × (List ℕ × ℕ) => p.2.1.length)
         (encProd enc encLWECtResidues) encUnary)
       (hM.comp (.fst _ _)) (hq.comp (.fst _ _)) (.const 0)) .id' hl
   have hmapLo {l} (hl : ComputableInPolyTime l enc (encList encLWECtResidues)) :=
-    ComputableInPolyTime.mapWith (by
-      have hfx := ComputableInPolyTime.fst enc encLWECtResidues
-      exact computableInPolyTime_fullDomainPBSResidues (hd.comp hfx) (hq.comp hfx)
-        (hb_br.comp hfx) (hb_ks.comp hfx) (hb_pf.comp hfx) (hb_out.comp hfx) (hℓ_br.comp hfx)
-        (hℓ_ks.comp hfx) (hℓ_pf.comp hfx) (hℓ_out.comp hfx) (hcbk.comp hfx) (hksk.comp hfx)
-        (hfLo.comp hfx) (.snd _ _)) .id' hl
+    ComputableInPolyTime.mapWith (hpbs (.fst enc encLWECtResidues)
+      (hfLo.comp (.fst _ _)) (.snd _ _)) .id' hl
   have hmapPair {l} (hl : ComputableInPolyTime l enc
       (encList (encProd encLWECtResidues encLWECtResidues))) :=
-    ComputableInPolyTime.mapWith (by
-      have hfx := ComputableInPolyTime.fst enc (encProd encLWECtResidues encLWECtResidues)
-      have hpr := ComputableInPolyTime.snd enc (encProd encLWECtResidues encLWECtResidues)
-      have hpbs (lut : _ → List ℕ) (ct : _ → List ℕ × ℕ) (hlut : ComputableInPolyTime lut _ _)
-          (hct : ComputableInPolyTime ct _ _) := computableInPolyTime_fullDomainPBSResidues
-        (hd.comp hfx) (hq.comp hfx) (hb_br.comp hfx) (hb_ks.comp hfx) (hb_pf.comp hfx)
-        (hb_out.comp hfx) (hℓ_br.comp hfx) (hℓ_ks.comp hfx) (hℓ_pf.comp hfx) (hℓ_out.comp hfx)
-        (hcbk.comp hfx) (hksk.comp hfx) hlut hct
-      exact hpbs _ _ (hfId.comp hfx) (computableInPolyTime_lweAddResidues (hq.comp hfx)
-        (hpbs _ _ (hfLo.comp hfx) ((ComputableInPolyTime.fst _ _).comp hpr))
-        (hpbs _ _ (hfHi.comp hfx) ((ComputableInPolyTime.snd _ _).comp hpr)))) .id' hl
-  have hcOut : ComputableInPolyTime (fun x => decide (w x * (A x).length ≤ s x)) enc encBool :=
-    by realize_ppt
-  have hcMod : ComputableInPolyTime (fun x => decide (s x % w x = 0)) enc encBool := by realize_ppt
-  have happ := ComputableInPolyTime.listAppend encLWECtResidues
-  have hzip := ComputableInPolyTime.zip encLWECtResidues encLWECtResidues
-  cases isRight
-  · have hsrc := ComputableInPolyTime.listTakeWithInput hA (hlenU.unary_sub' hqU)
-    have hlo := hmapLo (ComputableInPolyTime.listTakeWithInput hsrc h1)
-    have hp := hmapPair (hzip.comp ((ComputableInPolyTime.listDropWithInput hsrc h1).prod hsrc))
-    simpa only [Function.comp_apply, decide_eq_true_eq, Bool.false_eq_true, ↓reduceIte] using
-      ComputableInPolyTime.ite' hcOut (hmapZ hA)
-        (happ.comp ((hmapZ (ComputableInPolyTime.listTakeWithInput hA hqU)).prod
-          (ComputableInPolyTime.ite' hcMod (hmapLo hsrc) (happ.comp (hlo.prod hp)))))
-  · have hsrc := ComputableInPolyTime.listDropWithInput hA hqU
-    have hp := hmapPair (hzip.comp (hsrc.prod (ComputableInPolyTime.listDropWithInput hsrc h1)))
-    have hlo := hmapLo (ComputableInPolyTime.listDropWithInput hsrc
-      (((ComputableInPolyTime.length_list encLWECtResidues).comp hsrc).unary_sub' h1))
-    simpa only [Function.comp_apply, decide_eq_true_eq, ↓reduceIte] using
-      ComputableInPolyTime.ite' hcOut (hmapZ hA)
-        (happ.comp ((ComputableInPolyTime.ite' hcMod (hmapLo hsrc) (happ.comp (hp.prod hlo))).prod
-          (hmapZ (ComputableInPolyTime.listDropWithInput hA (hlenU.unary_sub' hqU)))))
+    let hfx := ComputableInPolyTime.fst enc (encProd encLWECtResidues encLWECtResidues)
+    let hpr := ComputableInPolyTime.snd enc (encProd encLWECtResidues encLWECtResidues)
+    ComputableInPolyTime.mapWith (hpbs hfx (hfId.comp hfx) (computableInPolyTime_lweAddResidues
+      (hq.comp hfx) (hpbs hfx (hfLo.comp hfx) ((ComputableInPolyTime.fst _ _).comp hpr))
+      (hpbs hfx (hfHi.comp hfx) ((ComputableInPolyTime.snd _ _).comp hpr)))) .id' hl
+  have hzero := shiftAssemble_polyTime isRight hw hs hA mapZeroCt_polyTime mapZeroCt_polyTime
+    zeroPair_polyTime
+  have hact := shiftAssemble_polyTime isRight hw hs hA hmapZ hmapLo hmapPair
+  refine (ComputableInPolyTime.ite' (by realize_ppt : ComputableInPolyTime (fun x =>
+      decide (w x * (A x).length ≤ s x)) enc encBool) (mapZeroCt_polyTime hA)
+    (ComputableInPolyTime.ite' (by realize_ppt : ComputableInPolyTime (fun x =>
+      decide (d x < 2 ^ w' x)) enc encBool) hzero hact)).of_enc_eq fun x =>
+    congrArg (encList encLWECtResidues) ?_
+  by_cases h : w x * (A x).length ≤ s x
+  · simp [h]
+  · obtain ⟨hrm, hq'⟩ := shiftClamp_eq h
+    by_cases hs' : (d x).size ≤ w x
+    · cases isRight <;> (
+        simp only [h, hs', ↓reduceIte, decide_eq_true_eq, Bool.false_eq_true]
+        rw [ite_eq_left ((size_le_iff_lt_pow_min (d x) (w x)).mp hs')]
+        simp only [hq'])
+    · cases isRight <;> (
+        simp only [h, hs', ↓reduceIte, decide_eq_true_eq, Bool.false_eq_true]
+        rw [ite_eq_right (mt (size_le_iff_lt_pow_min (d x) (w x)).mpr hs')]
+        simp only [show w' x = w x from Nat.min_eq_right (Nat.le_of_not_ge hs'),
+          Function.comp_apply, hrm, hq'])
 
-private theorem shiftClamp_eq {α : Type} {w s : α → ℕ} {A : α → List (List ℕ × ℕ)} {x : α}
-    (h : ¬ w x * (A x).length ≤ s x) :
-    min (w x) (s x % w x) = s x % w x ∧ min (A x).length (s x / w x) = s x / w x := by
-  have hwpos : 0 < w x := Nat.pos_of_ne_zero fun h0 => h (by simp [h0])
-  have hqlt : s x / w x < (A x).length :=
-    (Nat.div_lt_iff_lt_mul hwpos).mpr (Nat.mul_comm (A x).length (w x) ▸ Nat.lt_of_not_ge h)
-  exact ⟨Nat.min_eq_right (Nat.mod_lt (s x) hwpos).le, Nat.min_eq_right hqlt.le⟩
-
-/-- `tfheRadixShlResidues` is computable in uniform polynomial time with unary `d`, `ℓ_out`, and
-`w`, and binary `q`, `s`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, and operand list. -/
+/-- `tfheRadixShlResidues` is computable in uniform polynomial time with unary `d` and `ℓ_out`, and
+binary `q`, `w`, `s`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, and operand list. -/
 @[fun_prop]
 theorem computableInPolyTime_tfheRadixShlResidues {α : Type} {enc : α ↪ List Bool}
     {d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : α → ℕ}
@@ -887,7 +1140,7 @@ theorem computableInPolyTime_tfheRadixShlResidues {α : Type} {enc : α ↪ List
     {ksk : α → List (List (List ℕ × ℕ))}
     {A : α → List (List ℕ × ℕ)}
     (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
-    (hw : ComputableInPolyTime w enc encUnary) (hs : ComputableInPolyTime s enc encNat)
+    (hw : ComputableInPolyTime w enc encNat) (hs : ComputableInPolyTime s enc encNat)
     (hb_br : ComputableInPolyTime b_br enc encNat) (hb_ks : ComputableInPolyTime b_ks enc encNat)
     (hb_pf : ComputableInPolyTime b_pf enc encNat) (hb_out : ComputableInPolyTime b_out enc encNat)
     (hℓ_br : ComputableInPolyTime ℓ_br enc encNat) (hℓ_ks : ComputableInPolyTime ℓ_ks enc encNat)
@@ -900,23 +1153,20 @@ theorem computableInPolyTime_tfheRadixShlResidues {α : Type} {enc : α ↪ List
       (fun x => tfheRadixShlResidues (d x) (q x) (w x) (s x) (b_br x) (b_ks x) (b_pf x) (b_out x)
         (ℓ_br x) (ℓ_ks x) (ℓ_pf x) (ℓ_out x) (cbk x) (ksk x) (A x))
       enc (encList encLWECtResidues) := by
-  have _ := ComputableInPolyTime.binary_two_pow.comp hw
-  have hrmU : ComputableInPolyTime (fun x => min (w x) (s x % w x)) enc encUnary :=
-    hw.binary_min_unary' (by realize_ppt)
+  have hw' := (ComputableInPolyTime.binary_size.comp
+    (ComputableInPolyTime.unary_to_binary.comp hd)).binary_min_unary' hw
+  have hrmU := hw'.binary_min_unary' (by realize_ppt : ComputableInPolyTime (fun x => s x % w x)
+    enc encNat)
+  have _ := ComputableInPolyTime.binary_two_pow.comp hw'
   have _ := ComputableInPolyTime.binary_two_pow.comp hrmU
-  have _ := ComputableInPolyTime.binary_two_pow.comp (hw.unary_sub' hrmU)
-  exact (shiftStream_polyTime false
+  have _ := ComputableInPolyTime.binary_two_pow.comp (hw'.unary_sub' hrmU)
+  exact shiftStream_polyTime false
     (fun w r u => (u * 2 ^ r) % 2 ^ w) (fun w r u => u / 2 ^ (w - r))
     hd hq hw hs hb_br hb_ks hb_pf hb_out hℓ_br hℓ_ks hℓ_pf hℓ_out hcbk hksk hA
-    (by realize_ppt) (by realize_ppt)).of_enc_eq fun x =>
-      congrArg (encList encLWECtResidues) <| by
-        by_cases h : w x * (A x).length ≤ s x
-        · simp [tfheRadixShlResidues, h]
-        · obtain ⟨hrm, hq⟩ := shiftClamp_eq h
-          simp [tfheRadixShlResidues, h, hrm, hq]
+    (by realize_ppt) (by realize_ppt)
 
-/-- `tfheRadixShrResidues` is computable in uniform polynomial time with unary `d`, `ℓ_out`, and
-`w`, and binary `q`, `s`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, and operand list. -/
+/-- `tfheRadixShrResidues` is computable in uniform polynomial time with unary `d` and `ℓ_out`, and
+binary `q`, `w`, `s`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, and operand list. -/
 @[fun_prop]
 theorem computableInPolyTime_tfheRadixShrResidues {α : Type} {enc : α ↪ List Bool}
     {d q w s b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out : α → ℕ}
@@ -926,7 +1176,7 @@ theorem computableInPolyTime_tfheRadixShrResidues {α : Type} {enc : α ↪ List
     {ksk : α → List (List (List ℕ × ℕ))}
     {A : α → List (List ℕ × ℕ)}
     (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
-    (hw : ComputableInPolyTime w enc encUnary) (hs : ComputableInPolyTime s enc encNat)
+    (hw : ComputableInPolyTime w enc encNat) (hs : ComputableInPolyTime s enc encNat)
     (hb_br : ComputableInPolyTime b_br enc encNat) (hb_ks : ComputableInPolyTime b_ks enc encNat)
     (hb_pf : ComputableInPolyTime b_pf enc encNat) (hb_out : ComputableInPolyTime b_out enc encNat)
     (hℓ_br : ComputableInPolyTime ℓ_br enc encNat) (hℓ_ks : ComputableInPolyTime ℓ_ks enc encNat)
@@ -939,20 +1189,17 @@ theorem computableInPolyTime_tfheRadixShrResidues {α : Type} {enc : α ↪ List
       (fun x => tfheRadixShrResidues (d x) (q x) (w x) (s x) (b_br x) (b_ks x) (b_pf x) (b_out x)
         (ℓ_br x) (ℓ_ks x) (ℓ_pf x) (ℓ_out x) (cbk x) (ksk x) (A x))
       enc (encList encLWECtResidues) := by
-  have _ := ComputableInPolyTime.binary_two_pow.comp hw
-  have hrmU : ComputableInPolyTime (fun x => min (w x) (s x % w x)) enc encUnary :=
-    hw.binary_min_unary' (by realize_ppt)
+  have hw' := (ComputableInPolyTime.binary_size.comp
+    (ComputableInPolyTime.unary_to_binary.comp hd)).binary_min_unary' hw
+  have hrmU := hw'.binary_min_unary' (by realize_ppt : ComputableInPolyTime (fun x => s x % w x)
+    enc encNat)
+  have _ := ComputableInPolyTime.binary_two_pow.comp hw'
   have _ := ComputableInPolyTime.binary_two_pow.comp hrmU
-  have _ := ComputableInPolyTime.binary_two_pow.comp (hw.unary_sub' hrmU)
-  exact (shiftStream_polyTime true
+  have _ := ComputableInPolyTime.binary_two_pow.comp (hw'.unary_sub' hrmU)
+  exact shiftStream_polyTime true
     (fun _ r u => u / 2 ^ r) (fun w r u => (u * 2 ^ (w - r)) % 2 ^ w)
     hd hq hw hs hb_br hb_ks hb_pf hb_out hℓ_br hℓ_ks hℓ_pf hℓ_out hcbk hksk hA
-    (by realize_ppt) (by realize_ppt)).of_enc_eq fun x =>
-      congrArg (encList encLWECtResidues) <| by
-        by_cases h : w x * (A x).length ≤ s x
-        · simp [tfheRadixShrResidues, h]
-        · obtain ⟨hrm, hq⟩ := shiftClamp_eq h
-          simp [tfheRadixShrResidues, h, hrm, hq]
+    (by realize_ppt) (by realize_ppt)
 
 /-! ### 4. Closed Non-Degenerate, Boundary, and Separation Witnesses -/
 
@@ -1089,8 +1336,8 @@ private example :
       List.ofFn fun i => lweCtResidues ((tfheRadixBitNot 2 A).get i) := by
   intro A h
   have := congrArg (fun l : List (List ℕ × ℕ) => (l.headD ([], 0)).2) h
-  simp [tfheRadixBitNotResidues, tfheRadixBitNot, negateLimbResidues, lweSubResidues,
-    lweConstResidues, negateLimb, lweConst, lweCtResidues, Vector.get_ofFn, A] at this
+  simp [tfheRadixBitNotResidues, tfheRadixBitNot, lweSubResidues, negateLimb, lweConst,
+    lweCtResidues, Vector.get_ofFn, A] at this
 
 private def bwQ6CBK : CircuitBootKey 1 2 6 1 1 :=
   { bk := fun _ => ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩
