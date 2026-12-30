@@ -34,9 +34,9 @@ This module builds on
 public-`x` degree-2 specialization, and degree-3 polynomial bounds) to provide executable wire-level
 `ZMod p` algorithms and uniform Turing-machine efficiency certificates:
 
-* Deterministic wire-level encoder `ikEncodeDetWord`, simulator `ikSimDetWord`, and division-free,
-  subtraction-free back-substitution decoder `ikLinearDecodeWord`, each certified with
-  `ComputableInPolyTime`.
+* Deterministic wire-level IK matrix evaluator `ikMatrixWord`, division-free back-substitution
+  Schur-weight evaluator `schurWeightWord`, encoder `ikEncodeDetWord`, simulator `ikSimDetWord`,
+  and linear-in-row-0 decoder `ikLinearDecodeWord`, each certified with `ComputableInPolyTime`.
 * Fair-coin uniform strict-PPT programs `ikEncodeProgram` and `ikSimProgram`, each certified with
   `IsPPTOn`, satisfying zero-error decoding on every supported output
   (`ikLinearDecodeWord_of_mem_support_ikEncodeProgram`) and statistical distance at most
@@ -48,16 +48,21 @@ public-`x` degree-2 specialization, and degree-3 polynomial bounds) to provide e
   `StrictUpperIdx m` and `Fin (m * (m - 1) / 2)` via `Nat.pairIdx`.
 * `Cslib.Circuits.Arithmetic.ABP.IKEncodeRandInput`, `IKEncodeInput`, `IKSimRandInput`,
   `IKSimInput`, `IKDecodeInput`: framed `enc_structure` wire input records.
-* `Cslib.Circuits.Arithmetic.ABP.ikEncodeDetWord`, `ikSimDetWord`, `ikLinearDecodeWord`:
-  executable `ZMod p` encoder, simulator, and back-substitution linear decoder.
+* `Cslib.Circuits.Arithmetic.ABP.ikMatrixWord`, `schurWeightWord`, `ikEncodeDetWord`,
+  `ikSimDetWord`, `ikLinearDecodeWord`: executable `ZMod p` IK matrix evaluator, Schur-weight
+  back-substitution, encoder, simulator, and linear decoder.
 * `Cslib.Circuits.Arithmetic.ABP.ikEncodeProgram`, `ikSimProgram`: fair-coin strict-PPT programs.
 
 ## Main results
 
-* `Cslib.Circuits.Arithmetic.ABP.ikEncodeDetWord_eq_matrixToWord`,
+* `Cslib.Circuits.Arithmetic.ABP.ikMatrixWord_eq_matrixToWord`,
+  `Cslib.Circuits.Arithmetic.ABP.schurWeightWord_matrixToWord`,
+  `Cslib.Circuits.Arithmetic.ABP.ikEncodeDetWord_eq_matrixToWord`,
   `Cslib.Circuits.Arithmetic.ABP.ikSimDetWord_eq_matrixToWord`,
   `Cslib.Circuits.Arithmetic.ABP.ikLinearDecodeWord_matrixToWord`: exact algebraic soundness.
-* `Cslib.Circuits.Arithmetic.ABP.computableInPolyTime_ikEncodeDetWord`,
+* `Cslib.Circuits.Arithmetic.ABP.computableInPolyTime_ikMatrixWord`,
+  `Cslib.Circuits.Arithmetic.ABP.computableInPolyTime_schurWeightWord`,
+  `Cslib.Circuits.Arithmetic.ABP.computableInPolyTime_ikEncodeDetWord`,
   `Cslib.Circuits.Arithmetic.ABP.computableInPolyTime_ikSimDetWord`,
   `Cslib.Circuits.Arithmetic.ABP.computableInPolyTime_ikLinearDecodeWord`: uniform polynomial-time
   certificates.
@@ -71,7 +76,16 @@ public-`x` degree-2 specialization, and degree-3 polynomial bounds) to provide e
 
 * [Y. Ishai, E. Kushilevitz, *Perfect Constant-Round Secure Computation via Perfect Randomizing
   Polynomials*][IshaiKushilevitz2002], ICALP 2002 (and FOCS 2000 *Randomizing Polynomials*).
-* Reuses `Nat.pairIdx`, `Cslib.ProbComp.sampleModNat`, `Cslib.Probability.IsPPTOn`,
+* Builds on in-repo `cslib-frontier` modules (`https://github.com/cslib-community/cslib-frontier`,
+  Apache-2.0, commit `46966f3adca4574fe44e5e50c5df408f8cc4174c`), including
+  `CslibFrontier/Computability/Machines/Turing/MultiTape/Complexity/PolyTime/Nat/BinaryDiv.lean`
+  (Samuel Schlesinger, Karn Seth),
+  `CslibFrontier/Computability/Machines/Turing/MultiTape/ResourceBounds/Polynomial/Automation.lean`
+  (Samuel Schlesinger, Erik Demaine),
+  `CslibFrontier/Foundations/Data/List/Lookup.lean` (Christian Reitwiessner, Samuel Schlesinger),
+  `CslibFrontier/Foundations/Data/List/OfFn.lean` (OpenAI, Karn Seth, Samuel Schlesinger),
+  `CslibFrontier/Tactic/EncLen.lean` (Christian Reitwiessner, Samuel Schlesinger),
+  and `Nat.pairIdx`, `Cslib.ProbComp.sampleModNat`, `Cslib.Probability.IsPPTOn`,
   `Cslib.Probability.CloseTo`, and `relabel_uniform` (Samuel Schlesinger).
 -/
 
@@ -223,6 +237,22 @@ private def matMulMod (p m : ℕ) (A B : List (List ℕ)) : List (List ℕ) :=
     (List.range m).map fun j =>
       (((List.range m).map fun t => (A.getD i []).getD t 0 * (B.getD t []).getD j 0).sum) % p
 
+/-- Executable row-major `code.matrixDim × code.matrixDim` IK matrix
+`(code.toMatrixABP).ikMatrix x` modulo `code.modulus`. -/
+@[expose] def ikMatrixWord (code : ABPCode) (x : List ℕ) : List (List ℕ) :=
+  let p := code.modulus
+  let m := code.matrixDim
+  (List.range m).map fun i => (List.range m).map fun j =>
+    if i < j + 1 then
+      let edge := (code.edges.getD i []).getD (j + 1) []
+      (edge.getD 0 0 +
+        ((List.range code.numVars).map fun idx =>
+          edge.getD (idx + 1) 0 * x.getD idx 0).sum) % p
+    else if i == j + 1 then
+      (p - 1) % p
+    else
+      0
+
 /-- Deterministic wire-level IK encoder computing `L * M(x) * R` modulo `inp.code.modulus`. -/
 @[expose] def ikEncodeDetWord (inp : IKEncodeRandInput) : List (List ℕ) :=
   let p := inp.code.modulus
@@ -233,17 +263,8 @@ private def matMulMod (p m : ℕ) (A B : List (List ℕ)) : List (List ℕ) :=
     else 0
   let matMul (A B : List (List ℕ)) := (List.range m).map fun i => (List.range m).map fun j =>
     (((List.range m).map fun t => (A.getD i []).getD t 0 * (B.getD t []).getD j 0).sum) % p
-  let M := (List.range m).map fun i => (List.range m).map fun j =>
-    if i < j + 1 then
-      let edge := (inp.code.edges.getD i []).getD (j + 1) []
-      (edge.getD 0 0 +
-        ((List.range inp.code.numVars).map fun idx =>
-          edge.getD (idx + 1) 0 * inp.input.getD idx 0).sum) % p
-    else if i == j + 1 then
-      (p - 1) % p
-    else
-      0
-  matMul (matMul (unitUpper inp.randL) M) (unitUpper inp.randR)
+  matMul (matMul (unitUpper inp.randL) (ikMatrixWord inp.code inp.input))
+    (unitUpper inp.randR)
 
 /-- Deterministic wire-level IK simulator computing `L * canonicalMatrix * R` modulo `p`. -/
 @[expose] def ikSimDetWord (inp : IKSimRandInput) : List (List ℕ) :=
@@ -271,23 +292,26 @@ private def backSubStep (p k : ℕ) (E : List (List ℕ)) (acc : List ℕ) (s : 
       ((E.getD row []).getD (row + t) 0) * acc.getD t 0).sum)
   next :: acc
 
-private def schurWeightWord (p : ℕ) (E : List (List ℕ)) : List ℕ :=
-  (List.range (E.length - 1)).foldl (backSubStep p (E.length - 1) E) [safeMod p 1]
+/-- Executable division-free back-substitution computing `schurWeight E` modulo `p` for an IK
+Hessenberg matrix `E`. -/
+@[expose] def schurWeightWord (p : ℕ) (E : List (List ℕ)) : List ℕ :=
+  let k := E.length - 1
+  let sMod (x : ℕ) := if p == 0 then 0 else x % p
+  (List.range k).foldl
+    (fun acc s =>
+      let row := k - s
+      let next := sMod
+        (((List.range (s + 1)).map fun t =>
+          ((E.getD row []).getD (row + t) 0) * acc.getD t 0).sum)
+      next :: acc)
+    [sMod 1]
 
 /-- **Executable linear-in-row-0 IK decoder**: computes `E 0 ⬝ᵥ schurWeight E` modulo `p` by
 division-free back-substitution. -/
 @[expose] def ikLinearDecodeWord (inp : IKDecodeInput) : ℕ :=
   let p := inp.modulus
-  let k := inp.matrix.length - 1
   let sMod (x : ℕ) := if p == 0 then 0 else x % p
-  let w := (List.range k).foldl
-    (fun acc s =>
-      let row := k - s
-      let next := sMod
-        (((List.range (s + 1)).map fun t =>
-          ((inp.matrix.getD row []).getD (row + t) 0) * acc.getD t 0).sum)
-      next :: acc)
-    [sMod 1]
+  let w := schurWeightWord p inp.matrix
   sMod
     (((List.range inp.matrix.length).map fun j =>
       (inp.matrix.getD 0 []).getD j 0 * w.getD j 0).sum)
@@ -296,17 +320,26 @@ division-free back-substitution. -/
 @[expose] def matrixToWord {p m : ℕ} (M : Matrix (Fin m) (Fin m) (ZMod p)) : List (List ℕ) :=
   List.ofFn fun i : Fin m => List.ofFn fun j : Fin m => (M i j).val
 
+private theorem ikMatrixWord_eq (code : ABPCode) (x : List ℕ) :
+    ikMatrixWord code x =
+      (List.range code.matrixDim).map fun i => (List.range code.matrixDim).map fun j =>
+        ikMatrixEntryMod code x i j :=
+  rfl
+
+private theorem schurWeightWord_eq (p : ℕ) (E : List (List ℕ)) :
+    schurWeightWord p E =
+      (List.range (E.length - 1)).foldl (backSubStep p (E.length - 1) E) [safeMod p 1] :=
+  rfl
+
 private theorem ikEncodeDetWord_eq (inp : IKEncodeRandInput) :
     ikEncodeDetWord inp =
       let p := inp.code.modulus
       let m := inp.code.matrixDim
       let L := (List.range m).map fun i => (List.range m).map fun j =>
         unitUpperEntryMod p inp.randL i j
-      let M := (List.range m).map fun i => (List.range m).map fun j =>
-        ikMatrixEntryMod inp.code inp.input i j
       let R := (List.range m).map fun i => (List.range m).map fun j =>
         unitUpperEntryMod p inp.randR i j
-      matMulMod p m (matMulMod p m L M) R :=
+      matMulMod p m (matMulMod p m L (ikMatrixWord inp.code inp.input)) R :=
   rfl
 
 private theorem ikSimDetWord_eq (inp : IKSimRandInput) :
@@ -384,31 +417,16 @@ private theorem getD_flatRandList {p k : ℕ} [NeZero p]
     simp [strictUpperFlatEquiv]
   rw [heq]
 
-private theorem ikMatrixEntryMod_cast {p n m : ℕ} [NeZero p] (P : MatrixABP (ZMod p) n m)
-    (x : Fin n → ZMod p) (i j : Fin m) :
-    (ikMatrixEntryMod P.toABPCode (List.ofFn fun idx => (x idx).val) i.val j.val : ZMod p) =
-      P.ikMatrix x i j := by
+private theorem ikMatrixEntryMod_cast (code : ABPCode) [NeZero code.modulus]
+    (x : Fin code.numVars → ZMod code.modulus) (i j : Fin code.matrixDim) :
+    (ikMatrixEntryMod code (List.ofFn fun idx => (x idx).val) i.val j.val : ZMod code.modulus) =
+      code.toMatrixABP.ikMatrix x i j := by
   by_cases hlt : i.val < j.val + 1
   · have hle : i ≤ j := Nat.lt_succ_iff.mp hlt
-    have hlt' : i.castSucc < j.succ := Fin.castSucc_lt_succ_iff.mpr hle
-    have hrow : (P.toABPCode.edges.getD i.val []).getD (j.val + 1) [] =
-        (P.edge ⟨i.castSucc, j.succ, hlt'⟩).const.val ::
-          List.ofFn fun k : Fin n => ((P.edge ⟨i.castSucc, j.succ, hlt'⟩).coeff k).val := by
-      dsimp only [MatrixABP.toABPCode]
-      rw [List.getD_ofFn_of_lt _ (Nat.lt_succ_of_lt i.isLt),
-        List.getD_ofFn_of_lt _ (Nat.succ_lt_succ j.isLt)]
-      split_ifs with h
-      · rfl
-      · exact absurd hlt' h
     unfold ikMatrixEntryMod evalEdgeMod
-    simp only [hlt, ↓reduceIte, hrow, List.getD_cons_zero, List.getD_cons_succ]
-    change ((((P.edge ⟨i.castSucc, j.succ, hlt'⟩).const.val +
-      ((List.range n).map fun idx =>
-        (List.ofFn fun k : Fin n =>
-          ((P.edge ⟨i.castSucc, j.succ, hlt'⟩).coeff k).val).getD idx 0 *
-          (List.ofFn fun idx => (x idx).val).getD idx 0).sum) % p : ℕ) : ZMod p) = P.ikMatrix x i j
-    rw [ZMod.natCast_mod, Nat.cast_add, ZMod.natCast_zmod_val, List.sum_map_range,
-      Nat.cast_sum, P.ikMatrix_apply_of_le x hle, AffineLabel.eval, Algebra.algebraMap_self]
+    simp only [hlt, ↓reduceIte, ZMod.natCast_mod, Nat.cast_add, List.sum_map_range, Nat.cast_sum,
+      MatrixABP.ikMatrix_apply_of_le _ _ hle, ABPCode.toMatrixABP, AffineLabel.eval,
+      Algebra.algebraMap_self, RingHom.id_apply, Fin.val_castSucc, Fin.val_succ]
     congr 1
     refine Finset.sum_congr rfl fun t _ => ?_
     simp
@@ -416,12 +434,38 @@ private theorem ikMatrixEntryMod_cast {p n m : ℕ} [NeZero p] (P : MatrixABP (Z
     · have hsub : i.castSucc = j.succ := Fin.ext heq
       unfold ikMatrixEntryMod
       simp only [heq, lt_self_iff_false, beq_self_eq_true, ↓reduceIte]
-      change ((((p - 1) % p : ℕ) : ZMod p)) = P.ikMatrix x i j
-      rw [ZMod.natCast_mod, ZMod.natCast_self_sub_one, P.ikMatrix_apply_subdiag x hsub]
+      change (((code.modulus - 1) % code.modulus : ℕ) : ZMod code.modulus) =
+        code.toMatrixABP.ikMatrix x i j
+      rw [ZMod.natCast_mod, ZMod.natCast_self_sub_one, MatrixABP.ikMatrix_apply_subdiag _ _ hsub]
     · have hbelow : j.succ < i.castSucc := by
         change j.val + 1 < i.val
         omega
-      simp [ikMatrixEntryMod, hlt, heq, P.ikMatrix_apply_below_subdiag x hbelow]
+      simp [ikMatrixEntryMod, hlt, heq, MatrixABP.ikMatrix_apply_below_subdiag _ _ hbelow]
+
+/-- Exact algebraic soundness of `ikMatrixWord`: on canonical natural-residue inputs `x`,
+`ikMatrixWord code` outputs `matrixToWord (code.toMatrixABP.ikMatrix x)`. -/
+theorem ikMatrixWord_eq_matrixToWord (code : ABPCode) [NeZero code.modulus]
+    (x : Fin code.numVars → ZMod code.modulus) :
+    ikMatrixWord code (List.ofFn fun idx => (x idx).val) =
+      matrixToWord (code.toMatrixABP.ikMatrix x) := by
+  rw [ikMatrixWord_eq]
+  apply List.ext_getElem
+  · simp [matrixToWord]
+  · intro i hi1 _
+    simp only [matrixToWord, List.getElem_map, List.getElem_range, List.getElem_ofFn]
+    apply List.ext_getElem
+    · simp
+    · intro j hj1 _
+      simp only [List.length_map, List.length_range] at hi1 hj1
+      simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn]
+      have hlt : ikMatrixEntryMod code (List.ofFn fun idx => (x idx).val) i j <
+          code.modulus := by
+        unfold ikMatrixEntryMod evalEdgeMod
+        split_ifs
+        · exact Nat.mod_lt _ (NeZero.pos code.modulus)
+        · exact Nat.mod_lt _ (NeZero.pos code.modulus)
+        · exact NeZero.pos code.modulus
+      rw [← ZMod.val_natCast_of_lt hlt, ikMatrixEntryMod_cast code x ⟨i, hi1⟩ ⟨j, hj1⟩]
 
 private theorem getD_unitUpperGrid {p k : ℕ} [NeZero p]
     (r : StrictUpperIdx (k + 1) → ZMod p) (i j : Fin (k + 1)) :
@@ -448,12 +492,16 @@ theorem ikEncodeDetWord_eq_matrixToWord {p n k : ℕ} [NeZero p]
         List.ofFn fun idx : Fin ((k + 1) * k / 2) =>
           (rR ((strictUpperFlatEquiv (k + 1)).symm idx)).val⟩ =
       matrixToWord (ikEncodeWith P x rL rR) := by
+  have : NeZero P.toABPCode.modulus := ‹NeZero p›
+  have hW : ikMatrixWord P.toABPCode (List.ofFn fun idx => (x idx).val) =
+      matrixToWord (P.ikMatrix x) := by
+    have h := ikMatrixWord_eq_matrixToWord P.toABPCode x
+    rw [ABPCode.toMatrixABP_toABPCode] at h
+    exact h
   have hM : ∀ i j : Fin (k + 1),
-      ((((List.range (k + 1)).map fun a => (List.range (k + 1)).map fun b =>
-          ikMatrixEntryMod P.toABPCode (List.ofFn fun idx => (x idx).val) a b).getD i.val []).getD
+      (((ikMatrixWord P.toABPCode (List.ofFn fun idx => (x idx).val)).getD i.val []).getD
           j.val 0 : ZMod p) = P.ikMatrix x i j := fun i j => by
-    rw [List.getD_map_range _ _ i.isLt, List.getD_map_range _ _ j.isLt]
-    exact ikMatrixEntryMod_cast P x i j
+    rw [hW, getD_matrixToWord, ZMod.natCast_zmod_val]
   have hLM := matMulMod_eq_matrixToWord (getD_unitUpperGrid rL) hM
   rw [ikEncodeDetWord_eq]
   change matMulMod p (k + 1)
@@ -461,8 +509,7 @@ theorem ikEncodeDetWord_eq_matrixToWord {p n k : ℕ} [NeZero p]
       ((List.range (k + 1)).map fun a => (List.range (k + 1)).map fun b =>
         unitUpperEntryMod p (List.ofFn fun idx : Fin ((k + 1) * k / 2) =>
           (rL ((strictUpperFlatEquiv (k + 1)).symm idx)).val) a b)
-      ((List.range (k + 1)).map fun a => (List.range (k + 1)).map fun b =>
-        ikMatrixEntryMod P.toABPCode (List.ofFn fun idx => (x idx).val) a b))
+      (ikMatrixWord P.toABPCode (List.ofFn fun idx => (x idx).val)))
     ((List.range (k + 1)).map fun a => (List.range (k + 1)).map fun b =>
       unitUpperEntryMod p (List.ofFn fun idx : Fin ((k + 1) * k / 2) =>
         (rR ((strictUpperFlatEquiv (k + 1)).symm idx)).val) a b) =
@@ -534,7 +581,10 @@ private theorem schurWeightWord_prefix {p k : ℕ} [NeZero p]
       have hidx : (⟨k - (s + 1) + 0, by omega⟩ : Fin (k + 1)) =
           (⟨k - (s + 1), hi⟩ : Fin k).castSucc := Fin.ext (by simp)
       rw [hidx, schurWeight_recurrence hE ⟨k - (s + 1), hi⟩]
-      refine (Finset.sum_equiv (finCongr (by dsimp only; omega)) (fun _ => by simp) fun a _ => ?_)
+      have hdim : s + 1 = k - (⟨k - (s + 1), hi⟩ : Fin k).val := by
+        dsimp only
+        omega
+      refine (Finset.sum_equiv (finCongr hdim) (fun _ => by simp) fun a _ => ?_)
       rw [Nat.cast_mul, hacc a.val (by omega),
         getD_matrixToWord E ⟨k - s, by omega⟩ ⟨k - s + a.val, by omega⟩, ZMod.natCast_zmod_val]
       congr 1
@@ -555,6 +605,22 @@ private theorem schurWeightWord_prefix {p k : ℕ} [NeZero p]
         dsimp only
         omega))
 
+/-- Exact algebraic soundness of `schurWeightWord`: on every canonical serialization of an IK
+Hessenberg matrix `E` of dimension `k + 1` over `ZMod p`, `schurWeightWord p (matrixToWord E)`
+has length `k + 1` and its `j`-th entry casts to `schurWeight E j` in `ZMod p`. -/
+theorem schurWeightWord_matrixToWord {p k : ℕ} [NeZero p]
+    {E : Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod p)} (hE : IsIKHessenberg E) :
+    (schurWeightWord p (matrixToWord E)).length = k + 1 ∧
+    ∀ j : Fin (k + 1),
+      ((schurWeightWord p (matrixToWord E)).getD j.val 0 : ZMod p) = schurWeight E j := by
+  have hlen : (matrixToWord E).length = k + 1 := by simp [matrixToWord]
+  obtain ⟨hwLen, hwGet⟩ := schurWeightWord_prefix hE k le_rfl
+  rw [schurWeightWord_eq, hlen, Nat.add_sub_cancel]
+  refine ⟨hwLen, fun j => ?_⟩
+  have hj := hwGet j.val (Nat.le_of_lt_succ j.isLt)
+  have hfin : (⟨k - k + j.val, by omega⟩ : Fin (k + 1)) = j := Fin.ext (by simp)
+  rwa [hfin] at hj
+
 /-- **Exact soundness of `ikLinearDecodeWord`**: on every canonical serialization of an IK
 Hessenberg matrix `E` over `ZMod p`, `ikLinearDecodeWord` outputs `(linearReconstruct E).val`
 (which equals `E.det.val`). -/
@@ -563,23 +629,18 @@ theorem ikLinearDecodeWord_matrixToWord {p k : ℕ} [NeZero p]
     ikLinearDecodeWord ⟨p, matrixToWord E⟩ = (linearReconstruct E).val := by
   have hp : p ≠ 0 := NeZero.ne p
   have hlen : (matrixToWord E).length = k + 1 := by simp [matrixToWord]
-  have hw := (schurWeightWord_prefix hE k le_rfl).2
+  have hw := (schurWeightWord_matrixToWord hE).2
   have hcast : (ikLinearDecodeWord ⟨p, matrixToWord E⟩ : ZMod p) = linearReconstruct E := by
     rw [ikLinearDecodeWord_eq]
     simp only [hlen, safeMod, beq_iff_eq, hp, ↓reduceIte, ZMod.natCast_mod]
-    rw [schurWeightWord, hlen, Nat.add_sub_cancel, List.sum_map_range, Nat.cast_sum,
-      linearReconstruct, dotProduct]
+    rw [List.sum_map_range, Nat.cast_sum, linearReconstruct, dotProduct]
     refine Finset.sum_congr rfl fun j _ => ?_
-    rw [Nat.cast_mul, hw j.val (Nat.le_of_lt_succ j.isLt)]
+    rw [Nat.cast_mul, hw j]
     have hE0 : (((matrixToWord E).getD 0 []).getD j.val 0 : ZMod p) = E 0 j := by
       have h := getD_matrixToWord E 0 j
       simp only [Fin.val_zero] at h
       rw [h, ZMod.natCast_zmod_val]
     rw [hE0]
-    congr 1
-    congr 1
-    ext
-    simp
   have hlt : ikLinearDecodeWord ⟨p, matrixToWord E⟩ < p := by
     rw [ikLinearDecodeWord_eq]
     simp [safeMod, hp, Nat.mod_lt _ (NeZero.pos p)]
@@ -729,6 +790,16 @@ private theorem computableInPolyTime_sandwichMatMul {α : Type} {encIn : α ↪ 
         (List.range (m a)).map fun i => (List.range (m a)).map fun j =>
           unitUpperEntryMod (p a) (rR a) i j)) (by polytime)
 
+/-- Executable IK matrix evaluation `ikMatrixWord` is uniformly computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_ikMatrixWord :
+    ComputableInPolyTime (fun q : ABPCode × List ℕ => ikMatrixWord q.1 q.2)
+      (encProd encABPCode (encList encNat)) encIKMatrixWord := by
+  refine mapWithInput (encA := encUnary) (encB := encList encNat)
+    (unary_range' (by polytime)) ?_
+  refine mapWithInput (encA := encUnary) (encB := encNat)
+    (unary_range' (by polytime)) ?_
+  exact computableInPolyTime_ikMatrixEntryMod
+
 /-- Deterministic IK encoding `ikEncodeDetWord` is uniformly computable in polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_ikEncodeDetWord :
     ComputableInPolyTime ikEncodeDetWord encIKEncodeRandInput encIKMatrixWord :=
@@ -760,7 +831,9 @@ private theorem computableInPolyTime_safeMod :
   unfold safeMod
   exact ite' (by polytime) (const 0) (binary_mod' (by polytime) (by polytime))
 
-private theorem computableInPolyTime_schurWeightWord :
+/-- **Polynomial-time Schur weights**: `schurWeightWord` is uniformly computable in polynomial
+time. -/
+@[fun_prop] theorem computableInPolyTime_schurWeightWord :
     ComputableInPolyTime (fun inp : IKDecodeInput => schurWeightWord inp.modulus inp.matrix)
       encIKDecodeInput (encList encNat) := by
   have hstep : ComputableInPolyTime
