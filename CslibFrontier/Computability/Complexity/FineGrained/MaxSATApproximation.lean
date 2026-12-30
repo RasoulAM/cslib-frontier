@@ -36,7 +36,7 @@ Empty formulas are accepted directly.
 * `Cslib.Complexity.ApproximatesMaxSATInPowerExpTime.solves_gap`: solve a gap with completeness
   `c` and soundness `s` when `s < c / r` for approximation factor `r`.
 * `Cslib.Complexity.ApproximatesMaxSATOnInPowerExpTimeWithMeasure.one_le_factor`: a successful
-  approximation must have factor at least one when the domain includes the unit clause.
+  approximation must have factor at least one when the domain includes a nonempty satisfiable CNF.
 * `Cslib.Complexity.ApproximatesMaxSATOnInPowerExpTimeWithMeasure.solves_gapThreeSAT`: the
   width-three case with perfect completeness.
 -/
@@ -68,28 +68,28 @@ encoded input length. -/
 @[expose] def ApproximatesMaxSATInPowerExpTime (k : ℕ) (r ε p : ℝ) : Prop :=
   ApproximatesMaxSATOnInPowerExpTime {φ | ∀ c ∈ φ, c.length ≤ k} r ε p
 
-/-- A unit clause has optimum one. If some seed must succeed, the approximation factor is at
-least one, regardless of the search algorithm's time bound. -/
+/-- On a nonempty satisfiable formula the optimum is its positive clause count. If some seed
+must succeed on that formula, the approximation factor is at least one at any time bound. -/
 theorem ApproximatesMaxSATOnInPowerExpTimeWithMeasure.one_le_factor
-    {D : Set (CNF ℕ)} {μ : CNF ℕ → ℕ} {r ε p : ℝ}
+    {D : Set (CNF ℕ)} {μ : CNF ℕ → ℕ} {r ε p : ℝ} {φ : CNF ℕ}
     (h : ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r ε p)
-    (hunit : [[(0, true)]] ∈ D) (hε : ε < 1) : 1 ≤ r := by
+    (hφ : φ ∈ D) (hsat : φ.Satisfiable) (hne : φ ≠ []) (hε : ε < 1) : 1 ≤ r := by
   classical
   by_contra! hlt
-  let φ : CNF ℕ := [[(0, true)]]
-  have hzero : φ.unsatVal = 0 := (CNF.unsatVal_eq_zero_iff φ).mpr ⟨fun _ => true, rfl⟩
-  have hlen : φ.length = 1 := rfl
+  have hzero : φ.unsatVal = 0 := (CNF.unsatVal_eq_zero_iff φ).mpr hsat
+  have hlen : 0 < (φ.length : ℝ) := by exact_mod_cast List.length_pos_iff_ne_nil.mpr hne
   have hfail (w : List Bool) : ¬ (φ.length : ℝ) * (1 - φ.unsatVal) ≤
       r * (φ.length - φ.countUnsat (SAT.assignment φ w) : ℕ) := by
     let score : ℕ := φ.length - φ.countUnsat (SAT.assignment φ w)
-    have hscore : (score : ℝ) ≤ 1 := by exact_mod_cast (Nat.sub_le _ _).trans_eq hlen
-    have hbound : r * (score : ℝ) < 1 := calc
+    have hscore : (score : ℝ) ≤ φ.length := by exact_mod_cast Nat.sub_le _ _
+    have hbound : r * (score : ℝ) < φ.length := calc
       _ ≤ max r 0 * (score : ℝ) := mul_le_mul_of_nonneg_right (le_max_left _ _) (by positivity)
-      _ ≤ max r 0 := mul_le_of_le_one_right (le_max_right _ _) hscore
-      _ < 1 := max_lt hlt zero_lt_one
-    simpa only [score, hzero, hlen, Nat.cast_one, sub_zero, one_mul] using hbound.not_ge
+      _ ≤ max r 0 * φ.length := mul_le_mul_of_nonneg_left hscore (le_max_right _ _)
+      _ < 1 * φ.length := mul_lt_mul_of_pos_right (max_lt hlt zero_lt_one) hlen
+      _ = φ.length := one_mul _
+    simpa only [score, hzero, sub_zero, mul_one] using hbound.not_ge
   obtain ⟨_, _, ℓ, V, _, _, _, _, _, _, _, _, herr⟩ := h
-  have hbad := herr φ hunit
+  have hbad := herr φ hφ
   rw [acceptCount_congr (W := fun _ => true) (fun w => decide_eq_true (hfail (V (φ, w)))) (ℓ φ),
     acceptCount_true, Nat.cast_pow, Nat.cast_ofNat] at hbad
   exact (not_le.mpr (mul_lt_of_lt_one_left (by positivity) hε)) hbad

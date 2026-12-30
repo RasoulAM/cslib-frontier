@@ -492,10 +492,10 @@ register_result "sh-gap-exact-three-sat-repeated-literals" where
     respectively, deterministic and bounded-error seeded multitape solvers cannot run in time \
     2^O((n + 1)^p) times a polynomial in the encoded formula length for any 0 < p < 1. The \
     measure n may count listed clauses or distinct occurring variables. For every fixed factor \
-    1 ≤ r < 1/(1 − 1/(3 · 2^77)), the same clocks rule out returning an assignment satisfying \
-    at least m/r clauses on satisfiable inputs, where m counts listed clauses. The search reads \
-    first-occurrence assignment bits and has error zero under SH or at most one third under \
-    randomized SH."
+    r < 1/(1 − 1/(3 · 2^77)), the same clocks rule out returning an assignment whose number \
+    of satisfied clauses times r reaches the clause count on satisfiable inputs. Factors below \
+    one are impossible at any runtime. The search reads first-occurrence assignment bits and \
+    has error zero under SH or at most one third under randomized SH."
 
 register_result "sh-gap-max-exact-three-sat-num-vars" where
   title := "SH and randomized SH variable-count lower bounds for perfect-completeness Max-E3SAT"
@@ -518,9 +518,10 @@ register_result "sh-gap-max-exact-three-sat-num-vars" where
     three distinct variables. Under SH and randomized SH, deterministic and bounded-error \
     seeded multitape solvers, respectively, cannot run in time 2^O((n + 1)^p) times a polynomial \
     in encoded formula length for 0 < p < 1/d, where n counts distinct occurring variables. \
-    For each approximation factor 1 ≤ r < 8/7 the search corollary gives a positive d for \
-    the same power range, requiring an assignment satisfying at least m/r of the m clauses \
-    only on satisfiable inputs. Each variable reads the bit at its first occurrence position \
+    For each approximation factor r < 8/7 the search corollary gives a positive d for the same \
+    power range, requiring an assignment whose number of satisfied clauses times r reaches the \
+    clause count only on satisfiable inputs. Factors below one are impossible at any runtime. \
+    Each variable reads the bit at its first occurrence position \
     in the full literal list, and missing bits are read as false."
 
 register_result "sh-gap-lin" where
@@ -681,11 +682,11 @@ register_result "sh-gap-max-exact-three-sat" where
     variables per clause in both branches. Under SH and randomized SH, respectively, \
     deterministic and bounded-error seeded multitape solvers cannot run in time \
     2^O((m + 1)^p) times a polynomial in encoded formula length for 0 < p < 1/d, where m \
-    counts listed clauses. For every approximation factor 1 ≤ r < 8/7, the search corollary \
+    counts listed clauses. For every approximation factor r < 8/7, the search corollary \
     gives a positive d for which the same power range rules out returning an assignment \
-    satisfying at least m/r clauses on satisfiable distinct-variable exact 3-CNF. The search \
-    uses first-occurrence assignment bits and has error zero under SH or at most one third \
-    under randomized SH."
+    whose number of satisfied clauses times r reaches m on satisfiable distinct-variable \
+    exact 3-CNF. Factors below one are impossible at any runtime. The search uses first-occurrence \
+    assignment bits and has error zero under SH or at most one third under randomized SH."
 
 register_result "sh-gap-max-two-sat" where
   title := "Gap Max-2SAT clause- and variable-count lower bounds under SH and randomized SH"

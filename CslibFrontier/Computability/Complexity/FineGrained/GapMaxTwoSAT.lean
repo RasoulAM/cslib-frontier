@@ -173,8 +173,9 @@ private theorem not_approx_maxTwoSAT_of_factor_lt_one {r p : ℝ} {μ : CNF ℕ 
     let D : Set (CNF ℕ) := {φ | ∀ c ∈ φ, c.length ≤ 2}
     (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r 0 p) ∧
     (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r (1 / 3) p) :=
-  ⟨fun _ h => hr.not_ge (h.one_le_factor unit_mem_widthTwo zero_lt_one),
-    fun _ h => hr.not_ge (h.one_le_factor unit_mem_widthTwo (by norm_num))⟩
+  have hsat : CNF.Satisfiable ([[(0, true)]] : CNF ℕ) := ⟨fun _ => true, rfl⟩
+  ⟨fun _ h => hr.not_ge (h.one_le_factor unit_mem_widthTwo hsat (by simp) zero_lt_one),
+    fun _ h => hr.not_ge (h.one_le_factor unit_mem_widthTwo hsat (by simp) (by norm_num))⟩
 
 private theorem maxTwoSAT_approximation_bounds_of_gap {P : GapKSATSpec} {r p : ℝ}
     {μ : CNF ℕ → ℕ} (hw : P.width = 2) (hr : 0 < r) (hgap : P.soundness < P.completeness / r)
