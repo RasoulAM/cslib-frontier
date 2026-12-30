@@ -116,6 +116,23 @@ The programs are generic in the entry type, so they combine weights only through
 
 The two reductions are in [MinPlus.lean](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Algorithms/Lean/Query/ShortestPaths/MinPlus.lean), and the [tests](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/ShortestPaths.lean) run all programs on a graph with a negative edge. Together they show that a cost-`T(n)` algorithm for either problem gives one for the other with cost `⌈log₂(n−1)⌉·T(n)` or `T(3n)`. This is the starting point of the APSP class of [Vassilevska Williams and Williams][vww18].
 
+#### Tropical eigenvectors and cycle means
+
+For each vertex, minimize the sum of the arc cost and the destination label over all outgoing arcs.
+The min-plus eigenvector equation says this minimum equals the current label plus a common shift.
+[ShortestPaths/TropicalSpectrum.lean](../../CslibFrontier/Algorithms/ShortestPaths/TropicalSpectrum.lean) relates this equation to `Matrix.mulVec` through `isTropicalEigenvector_distanceGraph_iff`.
+The row is the source and an infinite entry means there is no arc.
+
+On a nonempty finite graph with a nonempty walk between every ordered pair, including returns, `ArcGraph.exists_unique_tropicalEigenvalue` identifies the shift with the minimum cycle mean.
+The same number is the largest feasible shift if we replace each row equality by a lower bound on every outgoing choice.
+Subtract the shift from every arc cost and take shortest **nonempty** walks.
+The columns with zero diagonal in this closure generate exactly the eigenvectors by min-plus combinations (`IsMinCycleMean.exists_criticalColumns`).
+Including the empty walk would incorrectly make every diagonal zero.
+
+[Games/TropicalSpectrum.lean](../../CslibFrontier/Algorithms/Games/TropicalSpectrum.lean) connects the one-player integer graph to the rational value computed by `karpMinCycleMean`.
+It uses the Bellman–Ford certificate at that threshold and a minimizing game cycle.
+The graph retains parallel arcs and ignores player ownership.
+
 #### Negative triangles and the (min,+) product
 
 Import `CslibFrontier.Algorithms.Lean.Query.ShortestPaths.NegTriangleSubcubic` for the reduction from the (min,+) product to negative triangle detection. Its three steps are in [NegTriangleFinding.lean](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Algorithms/Lean/Query/ShortestPaths/NegTriangleFinding.lean) and [MinPlusViaNegTriangle.lean](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Algorithms/Lean/Query/ShortestPaths/MinPlusViaNegTriangle.lean). The last of these also has the converse.
