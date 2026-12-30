@@ -410,7 +410,8 @@ private theorem boolAnfCoeff_monomial {n : ℕ} (T S : Finset (Fin n)) :
   boolAnfCoeff_unique (fun x : Fin n → ZMod 2 => ∏ i ∈ T, x i)
     (fun U => if U = T then 1 else 0) (fun x => by simp) S
 
-private theorem boolAlgDeg_monomial {n : ℕ} (T : Finset (Fin n)) :
+/-- The algebraic degree of a squarefree monomial is the number of its variables. -/
+theorem boolAlgDeg_monomial {n : ℕ} (T : Finset (Fin n)) :
     boolAlgDeg (fun x : Fin n → ZMod 2 => ∏ i ∈ T, x i) = T.card := by
   rw [boolAlgDeg, show (univ.filter fun S : Finset (Fin n) =>
       boolAnfCoeff (fun x : Fin n → ZMod 2 => ∏ i ∈ T, x i) S ≠ 0) = {T} from
