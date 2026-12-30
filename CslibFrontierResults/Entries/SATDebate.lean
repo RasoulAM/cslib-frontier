@@ -8,6 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
 import CslibFrontier.GameTheory.Debate.SAT.Clone
+import CslibFrontier.GameTheory.Debate.SAT.CubicExistence
 import CslibFrontier.GameTheory.Debate.SAT.CrossExamination
 import CslibFrontier.GameTheory.Debate.SAT.Notebook
 import CslibFrontier.GameTheory.Debate.SAT.PerfectInformation
@@ -406,3 +407,21 @@ register_result "sat-debate-invariant-targets" where
     3 graph, a strict bound on the length of the argument list where we bound the number of \
     distinct variables in it, and 0 < q < 1. No graph existence or equilibrium is asserted. The \
     source is an unrefereed preprint whose acknowledgements credit AI systems with the proofs."
+
+register_result "sat-debate-cubic-existence" where
+  title := "Cubic bipartite graphs for the SAT debate"
+  topic := "game theory"
+  sources := [
+    { paper := HeckettCostaWaldchen2026,
+      theorem := "Theorem (G exists)",
+      locator := "Appendix A, p. 30" }
+  ]
+  theorems := [Cslib.GameTheory.Debate.SAT.exists_cubic]
+  review := .recorded
+  scope := "For each N ≥ 2000 there is a cubic bipartite graph with N vertices per side and \
+    an odd number of perfect matchings. Rows are constraints and columns are variables. \
+    Put r = floor(7N/80). No set of at most r rows has exactly one column with an odd \
+    number of neighbors in the set. For sets of more than r and at most 2r rows, the number \
+    of such columns is strictly greater than N/100, strengthening the non-strict bound on \
+    p. 30. No formula or equilibrium is asserted. The source is an unrefereed preprint whose \
+    acknowledgements credit AI systems with the proofs."
