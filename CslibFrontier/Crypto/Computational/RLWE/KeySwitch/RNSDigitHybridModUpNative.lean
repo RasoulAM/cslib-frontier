@@ -479,9 +479,7 @@ theorem rnsBlockModUpExactResidues_eq {k k_aux dnum d : ℕ} (π : RNSBlockParti
     have hmem : i ∈ π.blockList j := by
       simp [RNSBlockPartition.blockList, Fin.ext (show (π.assign i).val = j.val by omega)]
     obtain ⟨l, hlt, hl⟩ := List.getElem_of_mem hmem
-    have hq_eq : B_j.q ⟨l, hlt⟩ = B.q i := by
-      change B.q (π.blockList j)[l] = B.q i
-      rw [hl]
+    have hq_eq : B_j.q ⟨l, hlt⟩ = B.q i := congrArg B.q hl
     exact hnd (hQ_j ▸ hq_eq ▸ B_j.q_dvd_Q ⟨l, hlt⟩)
   have hext {m : ℕ} (C : RNSBasis m)
       (hp : ∀ i : Fin m, d ≠ 0 → ¬ C.q i ∣ π.blockMod B j → Nat.Coprime (π.blockMod B j) m_sk) :
@@ -712,7 +710,9 @@ theorem rnsBlockHybridModUpExactKeySwitchResidues_eq {k k_aux dnum d : ℕ}
       rw [List.getD_ofFn_of_lt (fun l => polyResidues (u_sk l).coeffs) j.isLt []]
       exact rnsBlockModUpExactResidues_eq π B B_aux m_sk (fun i => (ct_B i).mask) u_sk j
         (fun hd hcond => hcop_sk hd hcop (hcond.imp id fun hnd =>
-          Nat.pos_of_ne_zero fun hk0 => hnd (by subst hk0; simp [RNSBasis.Q])) j)
+          Nat.pos_of_ne_zero fun hk0 => by
+            subst hk0
+            exact hnd (by simp [RNSBasis.Q])) j)
     dsimp only [rnsBlockHybridModUpExactKeySwitchResidues, rnsBlockHybridModUpExactKeySwitch]
     rw [hext, List.map_ofFn, List.map_ofFn]
     exact rnsBlockHybridModUpKeySwitchWithResidues_eq B B_aux t
