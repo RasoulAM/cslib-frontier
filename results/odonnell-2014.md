@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 96 | 0 | 22 | 0 | 18 | **70.6%** | 64.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 180 | 7 | 48 | 0 | 65 | **62.3%** | 60.5% |
 | Lemma | 142 | 76 | 53.5% | 66 | 42 | 0 | 10 | 0 | 14 | **63.6%** | 29.6% |
-| Exercise | 440 | 115 | 26.1% | 325 | 155 | 7 | 28 | 1 | 134 | **49.8%** | 36.8% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **473** | **14** | **108** | **1** | **231** | **58.9%** | **46.8%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 156 | 7 | 28 | 1 | 133 | **50.2%** | 37.0% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **474** | **14** | **108** | **1** | **230** | **59.0%** | **46.9%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 86 | 0 | 13 | 0 | 7 | **81.1%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 57 | 3 | 2 | 0 | 5 | **89.6%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 58 | 3 | 2 | 0 | 4 | **91.0%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 49 | 4 | 6 | 1 | 17 | **68.8%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **60 covered** (89.6% of formalizable; 57 direct, 3 source corrected), 2 partial, 5 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **61 covered** (91.0% of formalizable; 58 direct, 3 source corrected), 2 partial, 4 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -456,7 +456,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **60 covered** (89.6% of fo
 | Ex. 5.1, Integer-weight representations of LTFs and degree-d PTFs | Exercise | 134 | **Covered.** `Cslib.BitString.IsPTF.exists_int_affine_weights` and `Cslib.BitString.IsPTFOn.exists_int_coefficients` in [IntegerThreshold](../CslibFrontier/Foundations/BooleanAnalysis/IntegerThreshold.lean) give integer affine weights and integer coefficients on any allowed family of monomials, in particular all sets of size at most `d`. |
 | Ex. 5.2, Constant-term sign and mean of an LTF | Exercise | 134 | **Covered.** [LinearThresholdInfluence](../CslibFrontier/Foundations/BooleanAnalysis/LinearThresholdInfluence.lean) proves (a) `expect_eq_zero_of_linear_threshold` for the strict representations of p. 114, (b) `expect_nonneg_of_affine_threshold` and `exists_negative_constant_balanced_threshold`, and (c) `IsPTF.exists_linear_threshold_of_expect_eq_zero`. |
 | Ex. 5.3, Ordering of LTF weights matches ordering of coordinate influences | Exercise | 134 | **Covered.** `Cslib.BitString.influence_le_of_abs_weight_le` in [LinearThresholdInfluence](../CslibFrontier/Foundations/BooleanAnalysis/LinearThresholdInfluence.lean) compares any two coordinates, including equal absolute weights. |
-| Ex. 5.4, Upper bound on the number of n-bit LTFs and degree-k PTFs | Exercise | 134 | **Not located.** Chow-parameter counting bound `2^{n^{k+1} + O(n)}` for PTFs is not located. |
+| Ex. 5.4, Upper bound on the number of n-bit LTFs and degree-k PTFs | Exercise | 134 | **Covered.** `Cslib.BitString.card_isPTFOn_le`, `Cslib.BitString.card_isPTF_le_pow_sum_choose`, and `Cslib.BitString.card_isPTF_le` (`≤ 2^{n^{k+1} + n + 2}`, giving `2^{n^2 + O(n)}` for LTFs at `k = 1` and `2^{n^{k+1} + O(n)}` for degree-`k` PTFs) in [PTFCounting.lean](../CslibFrontier/Foundations/BooleanAnalysis/PTFCounting.lean) (registered `odonnell-ptf-counting`). |
 | Ex. 5.5, Homogenization of affine linear forms for Theorem 5.2 | Exercise | 134 | **Covered.** `Cslib.BitString.expect_signVal_none_mul_add_sum_eq` and `Cslib.BitString.expect_sq_le_two_mul_expect_abs_sq_of_mem_lowDegree_one` in [KhintchineKahane.lean](../CslibFrontier/Foundations/BooleanAnalysis/KhintchineKahane.lean). |
 | Ex. 5.6, Unbiased LTF has a coordinate with influence ≥ 1/√(2n) | Exercise | 134 | **Covered.** `Cslib.BitString.IsPTF.exists_le_influence_of_expect_eq_zero` in [LinearThresholdInfluence](../CslibFrontier/Foundations/BooleanAnalysis/LinearThresholdInfluence.lean) gives the printed bound `1/√(2n)` from the level-one weight. |
 | Ex. 5.7, Correlation distillation across Earth-Venus streams | Exercise | 134–135 | **Covered.** [CoordinateCorrelation.lean](../CslibFrontier/Foundations/BooleanAnalysis/CoordinateCorrelation.lean) proves the one-round identity `E[f(a)bᵢ] = f̂(i)ρᵢ` for independent coordinate pairs in `Cslib.BitString.sum_pair_weight_mul_signVal_mul_signVal`. Among Boolean messages with equal singleton coefficients, `fourierCoeff_singleton_le_majority_of_eq` proves that exactly the majority rules in this class maximize the common value, including every eligible tie choice. |
