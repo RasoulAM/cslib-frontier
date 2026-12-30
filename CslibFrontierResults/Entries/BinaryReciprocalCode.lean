@@ -28,7 +28,7 @@ register_result "minpoly-inverse-reciprocal" where
   reviewNote := "Independent agent codex-reciprocal-source-1 (Codex GPT-6, authoring fleet) \
     checked Roth, Introduction to Coding Theory, Cambridge 2006, corrected reprint 2007, \
     Problem 7.3(2), p. 233 and Example 8.10, p. 254. See the statement comparison at \
-    https://github.com/brandonweeks/cslib-frontier/commit/3b230753b4269b704df561fa2767ee5f562975ce"
+    https://github.com/cslib-community/cslib-frontier/commit/3b230753b4269b704df561fa2767ee5f562975ce"
   scope := "Over any base field, reverse the coefficients and divide by the original \
     constant term. The two minimal polynomials have equal degree. Roth takes a finite \
     base field. Lean assumes integrality of the element."
@@ -48,7 +48,7 @@ register_result "binary-reciprocal-code" where
   reviewNote := "Independent agent codex-reciprocal-source-1 (Codex GPT-6, authoring fleet) \
     checked Roth, Introduction to Coding Theory, Cambridge 2006, corrected reprint 2007, \
     Problem 7.3(2), p. 233 and Example 8.10, p. 254. See the statement comparison at \
-    https://github.com/brandonweeks/cslib-frontier/commit/3b230753b4269b704df561fa2767ee5f562975ce"
+    https://github.com/cslib-community/cslib-frontier/commit/3b230753b4269b704df561fa2767ee5f562975ce"
   scope := "For a binary polynomial of degree m ≥ 3 with root order 2^m - 1, the product \
     generates a cyclic code of that length and dimension 2^m - 2m - 2 with \
     distance at least six. Roth states these parameters for m > 3, exactly when the \

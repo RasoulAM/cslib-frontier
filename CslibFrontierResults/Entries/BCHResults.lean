@@ -58,7 +58,7 @@ register_result "bch-code-dimension" where
   reviewNote := "Independent agent codex-bch-source-1 (Codex GPT-6, authoring fleet) checked \
     Roth, Introduction to Coding Theory, Cambridge 2006, corrected reprint 2007, pp. 243–244 \
     and 250–252. The comparison includes the scaling convention on pp. 151–152. See \
-    https://github.com/brandonweeks/cslib-frontier/commit/5d576091e09fcaef239ac8ef0c75a500b455583a"
+    https://github.com/cslib-community/cslib-frontier/commit/5d576091e09fcaef239ac8ef0c75a500b455583a"
   scope := "Roth takes positive n, an element of order n, integer b and 1 ≤ D ≤ n. \
     Lean uses representatives of b modulo n. The cyclic subfield subcode has distance \
     at least D for positive dimension. Lean assigns infinite distance to the zero code. \

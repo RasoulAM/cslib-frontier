@@ -30,7 +30,7 @@ register_result "linear-state-machine-rank" where
   review := .agentReviewed
   reviewNote := "Independent agent rank14_source checked Roth (2006) on 2026-12-21 \
     (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/ca41c8904346492dd03b256f320117c2e776af80"
+    https://github.com/cslib-community/cslib-frontier/commit/ca41c8904346492dd03b256f320117c2e776af80"
   scope := "Over finite fields, losslessness is equivalent to full row rank over the \
     rational function field. Over any field, determinism is equivalent to full row \
     rank at zero. These parts also hold for reducible realizations and rational \

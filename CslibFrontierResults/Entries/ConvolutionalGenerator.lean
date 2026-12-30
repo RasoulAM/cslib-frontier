@@ -28,7 +28,7 @@ register_result "convolutional-generator-minors" where
   review := .agentReviewed
   reviewNote := "Independent agent minor14_source checked Roth (2006) on 2026-12-21 \
     (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/00beef16aebd50c9f158b989a8e91340f5ef22f3"
+    https://github.com/cslib-community/cslib-frontier/commit/00beef16aebd50c9f158b989a8e91340f5ef22f3"
   scope := "Over any field, a polynomial matrix has the property that polynomial output \
     implies polynomial input exactly when the normalized gcd of its full-row \
     minors is a power of X, including exponent zero. Full rank follows from the \
