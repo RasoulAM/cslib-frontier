@@ -237,17 +237,8 @@ theorem BootBinGate.applyResidues_eq {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_
     have hlen : (op.affineInputResidues 0 (lweCtResidues ct₁) (lweCtResidues ct₂)).1.length = n :=
       by cases op <;> simp [BootBinGate.affineInputResidues, lweAddResidues, addResidues,
         lweCtResidues, polyResidues]
-    have h0 (j : ℕ) : (if j < d then some (0 : ℕ) else none).getD 0 = 0 := by
-      split_ifs <;> rfl
     have hse0 : sampleExtractResidues d 0 ([], []) = (List.replicate d 0, 0) := by
       simp [sampleExtractResidues, sampleExtractAtResidues]
-    have hks0 : lweKeySwitchResidues d n 0 b_ks ℓ_ks (evalKeyResidues ek).2
-        (List.replicate d 0, 0) = (List.replicate n 0, 0) := by
-      apply Prod.ext
-      · refine List.ext_getElem (by simp [lweKeySwitchResidues]) fun i _ _ => ?_
-        simp [lweKeySwitchResidues, List.getD_eq_getElem?_getD, List.getElem?_replicate, h0]
-      · simp [lweKeySwitchResidues, List.getD_eq_getElem?_getD, List.getElem?_replicate, h0,
-          Function.comp_def]
     have hse_m : sampleExtract (⟨0, 0⟩ : Ciphertext d 0) = ⟨0, 0⟩ := by
       ext j <;> simp [sampleExtract_mask, sampleExtract_body]
     have hbr0 : ∀ (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d)),
@@ -260,7 +251,7 @@ theorem BootBinGate.applyResidues_eq {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_
     dsimp only
     rw [hlen, show blindRotateResidues d 0 b_g ℓ (evalKeyResidues ek).1 _ _ (signLUTResidues d 0) =
       ([], []) by simp [blindRotateResidues, blindRotateAccResidues, blindRotateAccWithResidues],
-      hse0, hks0]
+      hse0, lweKeySwitchResidues_zero_ct]
     apply Prod.ext
     · refine List.ext_getElem (by simp [lweCtResidues, polyResidues]) fun i _ _ => ?_
       simp [lweKeySwitch_mask, Radix.digit_eq_div_pow_mod, lweCtResidues, polyResidues]

@@ -17,6 +17,7 @@ import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
 import CslibFrontier.Foundations.Data.Nat.Radix.Digit
 import CslibFrontier.Foundations.Data.ZMod.Basic
 import CslibFrontier.Tactic.RealizePPT
+import Mathlib.Data.List.GetD
 
 /-!
 # Native Residue Arithmetic for TFHE Programmable Bootstrapping
@@ -84,6 +85,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.sampleExtractResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweModSwitchResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweKeySwitchResidues_eq`,
+  `Cslib.Crypto.RLWE.TFHE.lweKeySwitchResidues_zero_ct`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateAccWithResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateAccResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateResidues_eq`,
@@ -479,6 +481,49 @@ theorem lweKeySwitchResidues_eq {d n q ℓ_ks : ℕ} [NeZero q] (b_ks : ℕ)
     rw [hmap, hsum fun j r => (ksk.entries j r).body]
     simp [lweCtResidues, lweKeySwitch_body, Nat.mod_eq_of_lt (ZMod.val_lt _),
       ZMod.toNat_emod_eq_val]
+
+/-- `lweKeySwitchResidues` maps the zero ciphertext `(List.replicate d 0, 0)` to
+`(List.replicate n 0, 0)` for arbitrary key, parameters, and modulus `q`. -/
+theorem lweKeySwitchResidues_zero_ct (d n q b_ks ℓ_ks : ℕ)
+    (ksk : List (List (List ℕ × ℕ))) :
+    lweKeySwitchResidues d n q b_ks ℓ_ks ksk (List.replicate d 0, 0) =
+      (List.replicate n 0, 0) := by
+  let es := ((List.range (min ksk.length d)).map fun j =>
+    let row := ksk.getD j []
+    let v := (List.replicate d 0).getD j 0 % q
+    (List.range (min row.length ℓ_ks)).map fun r =>
+      (((v >>> (r * b_ks)) % 2 ^ min v.size b_ks) % q, row.getD r ([], 0))).flatten
+  have he : ∀ x ∈ es, x.1 = 0 := fun x hx => by
+    obtain ⟨_, hm, hx⟩ := List.mem_flatten.mp hx
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hm
+    dsimp only at hx
+    obtain ⟨r, _, hr⟩ := List.mem_map.mp hx
+    rw [← hr]
+    simp
+  have hsum (f : ℕ × (List ℕ × ℕ) → ℕ) (hf : ∀ x ∈ es, x.1 = 0 → f x = 0) :
+      (es.map f).sum = 0 :=
+    List.sum_eq_zero fun y hy => by
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+      exact hf x hx (he x hx)
+  have hmask : ∀ i, (es.map fun (dig, emask, _) => dig * (emask.getD i 0 % q) % q).sum = 0 :=
+    fun i => hsum _ fun ⟨dig, _, _⟩ _ h0 => by
+      dsimp only at h0
+      subst h0
+      simp
+  have hbody : (es.map fun (dig, _, ebody) => dig * (ebody % q) % q).sum = 0 :=
+    hsum _ fun ⟨dig, _, _⟩ _ h0 => by
+      dsimp only at h0
+      subst h0
+      simp
+  unfold lweKeySwitchResidues
+  dsimp only
+  apply Prod.ext
+  · refine List.ext_getElem (by simp) fun i _ _ => ?_
+    simp only [List.getElem_map, List.getElem_range, List.getElem_replicate]
+    rw [show _ = 0 from hmask i]
+    simp
+  · rw [show _ = 0 from hbody]
+    simp
 
 /-- `blindRotateAccWithResidues` agrees with `blindRotateAccWith` on canonical residue lists,
 guarding `0 < q` on `d ≠ 0 →` (holding unconditionally when `d = 0`). -/
