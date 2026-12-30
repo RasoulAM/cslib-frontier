@@ -17,6 +17,7 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeLin
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
+import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
 import CslibFrontier.Computability.Complexity.FineGrained.GapSetCover
 import CslibFrontier.Computability.Complexity.FineGrained.GapSmoothLabelCover
 import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSP
@@ -447,6 +448,25 @@ register_result "sh-max-three-sat-search-approximation" where
     most one third. The bound includes seed preparation and holds on every seed. The native \
     3CNF input allows clauses of width at most three and counts repetitions. Output bits use \
     first-occurrence assignment encoding."
+
+register_result "sh-native-max-three-sat-variable-count" where
+  title := "Fixed-power Max-3SAT decision and search lower bounds in distinct variables"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap and transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapThreeSAT_numVars_power_lower_bounds]
+  corollaries := [Cslib.Complexity.maxThreeSAT_approximation_numVars_power_lower_bounds]
+  scope := "For width-at-most-three CNFs, the decision problem separates satisfiability from \
+    optimum at most a fraction 1 − 1/(3 · 2^77) of the listed clauses. Search returns an \
+    assignment within any fixed factor 1 ≤ r < 1/(1 − 1/(3 · 2^77)) of optimum. Under SH and \
+    randomized SH respectively, zero-error and bounded-error seeded multitape algorithms \
+    cannot run in time 2^O((n + 1)^p) times a polynomial in the binary input length for every \
+    0 < p < 1, where n counts distinct occurring variables. The score counts satisfied clauses \
+    with multiplicity. Bounded-error search permits failure probability at most 1/3."
 
 register_result "sh-gap-max-exact-three-sat-num-vars" where
   title := "SH and randomized SH variable-count lower bounds for perfect-completeness Max-E3SAT"

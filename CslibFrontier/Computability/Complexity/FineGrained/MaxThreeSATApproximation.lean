@@ -30,6 +30,8 @@ The perfect-completeness Max-E3SAT gap gives the search bound above a retained f
 
 * `Cslib.Complexity.maxThreeSAT_approximation_power_lower_bounds`: conditional lower bounds
   on deterministic and bounded-error approximation.
+* `Cslib.Complexity.maxThreeSAT_approximation_numVars_power_lower_bounds`: the corresponding
+  fixed-power bounds in the number of distinct occurring variables.
 * `Cslib.Complexity.exists_maxExactThreeSAT_satisfiable_approximation_power_lower_bounds`:
   conditional lower bounds for assignment search on satisfiable distinct-variable exact 3-CNF.
 * `Cslib.Complexity.exists_maxExactThreeSAT_satisfiable_approximation_numVars_power_lower_bounds`:
@@ -47,6 +49,24 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM
 
+private theorem maxThreeSAT_approximation_power_lower_bounds_of_gap {r p : ℝ} {μ : CNF ℕ → ℕ}
+    (hr : 1 ≤ r) (hr' : r < 1 / (1 - 1 / (3 * 2 ^ 77)))
+    (hDecision :
+      let Q := GapThreeSAT (1 - 1 / (3 * 2 ^ 77))
+      (SH → ¬SolvesWithErrorInPowerExpTime Q encCNF ErrorModel.deterministic μ p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime Q encCNF ErrorModel.bounded μ p)) :
+    let D : Set (CNF ℕ) := {φ | ∀ c ∈ φ, c.length ≤ 3}
+    (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r 0 p) ∧
+    (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r (1 / 3) p) := by
+  have hs : (0 : ℝ) < 1 - 1 / (3 * 2 ^ 77) := by norm_num
+  have hgap : (1 - 1 / (3 * 2 ^ 77) : ℝ) < 1 / r := by
+    apply (lt_div_iff₀ (zero_lt_one.trans_le hr)).mpr
+    rw [mul_comm]
+    exact (lt_div_iff₀ hs).mp hr'
+  obtain ⟨hdet, hrand⟩ := hDecision
+  exact ⟨fun hSH h => hdet hSH (h.solves_gapThreeSAT (E := ErrorModel.deterministic) hr hgap),
+    fun hSH h => hrand hSH (h.solves_gapThreeSAT (E := ErrorModel.bounded) hr hgap)⟩
+
 /-- Under SH there is no deterministic `r`-approximation for Max-3SAT at any positive
 exponent power below one in the clause count. Under randomized SH the same bound holds
 for success probability at least two thirds. This is the search consequence of
@@ -54,15 +74,18 @@ for success probability at least two thirds. This is the search consequence of
 theorem maxThreeSAT_approximation_power_lower_bounds {r p : ℝ} (hr : 1 ≤ r)
     (hr' : r < 1 / (1 - 1 / (3 * 2 ^ 77))) (hp : 0 < p) (hp' : p < 1) :
     (SH → ¬ApproximatesMaxThreeSATInPowerExpTime r 0 p) ∧
-    (rSH → ¬ApproximatesMaxThreeSATInPowerExpTime r (1 / 3) p) := by
-  have hs : (0 : ℝ) < 1 - 1 / (3 * 2 ^ 77) := by norm_num
-  have hgap : (1 - 1 / (3 * 2 ^ 77) : ℝ) < 1 / r := by
-    apply (lt_div_iff₀ (zero_lt_one.trans_le hr)).mpr
-    rw [mul_comm]
-    exact (lt_div_iff₀ hs).mp hr'
-  obtain ⟨hdet, hrand⟩ := gapThreeSAT_power_lower_bounds hp hp'
-  exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hr hgap),
-    fun hSH h => hrand hSH (h.solves_gap (E := ErrorModel.bounded) hr hgap)⟩
+    (rSH → ¬ApproximatesMaxThreeSATInPowerExpTime r (1 / 3) p) :=
+  maxThreeSAT_approximation_power_lower_bounds_of_gap hr hr' (gapThreeSAT_power_lower_bounds hp hp')
+
+/-- The fixed-power Max-3SAT search bounds also hold with the number of distinct occurring
+variables as the clock measure. The search score counts satisfied clauses. -/
+theorem maxThreeSAT_approximation_numVars_power_lower_bounds {r p : ℝ} (hr : 1 ≤ r)
+    (hr' : r < 1 / (1 - 1 / (3 * 2 ^ 77))) (hp : 0 < p) (hp' : p < 1) :
+    let D : Set (CNF ℕ) := {φ | ∀ c ∈ φ, c.length ≤ 3}
+    (SH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D CNF.numVars r 0 p) ∧
+    (rSH → ¬ApproximatesMaxSATOnInPowerExpTimeWithMeasure D CNF.numVars r (1 / 3) p) :=
+  maxThreeSAT_approximation_power_lower_bounds_of_gap hr hr'
+    (gapThreeSAT_numVars_power_lower_bounds hp hp')
 
 private example (h : rSH) : ¬ApproximatesMaxThreeSATInPowerExpTime 1 (1 / 3) (1 / 2) :=
   (maxThreeSAT_approximation_power_lower_bounds (by norm_num) (by norm_num)
