@@ -24,7 +24,7 @@ import CslibFrontier.Tactic.SuppCases
 # Uniform strict-PPT certificates for `bhOTPChannelSampled` and `bhOTPSimSampled`
 
 Original formalization in this library's pull-only, snapshot, erasing adaptive UC word model
-(not a cited theorem and not Canetti's ITM UC model [Canetti2020]; closes the `#8377` strict-PPT
+(not a cited theorem and not Canetti's ITM UC model [Canetti2020]; closes the strict-PPT
 certification gap for `bhOTPChannel` and `bhOTPSim` using the fair-coin sampled variants of
 `UCAdaptiveOTPChannel.ErasingSampling`).
 
@@ -62,6 +62,10 @@ Thus:
 
 * `Cslib.Crypto.Protocols.UC.fsmtAdaptiveNetPort`: total polynomial-time routed adaptive network
   `WordPort` for `fsmtGroupAdaptive` (`WordPort.adaptiveNet smtParty smtBack`).
+* `Cslib.Crypto.Protocols.UC.bhCanonNetPort`: canonical routed adaptive network `WordPort` for
+  `bhOTPChannelSampled` (`WordPort.adaptiveNet smtParty bhNetPort`).
+* `Cslib.Crypto.Protocols.UC.bhReqConvert`: polynomial-time re-encoding of the party index in a
+  `.corrupt` request word, relating `bhCanonNetPort` and `bhAdaptiveNetPort`.
 
 ## Main results
 
@@ -77,6 +81,12 @@ Thus:
   `Cslib.Crypto.Protocols.UC.isPPT_compAdaptiveSim_bhOTPSimSampled`: uniform strict-PPT
   certificates for `bhOTPSimSampled` and its composition `compAdaptiveSim` with any strict-PPT
   adaptive adversary.
+* `Cslib.Crypto.Protocols.UC.bhOTPSimSampled_isReplyBounded_adaptiveNet`,
+  `Cslib.Crypto.Protocols.UC.exists_bhOTPSimSampled_cert_boundedState_adaptiveNet`,
+  `Cslib.Crypto.Protocols.UC.bhOTPSimSampled_isPPT_adaptiveNet`: the same reply bound and
+  (bounded-state) strict-PPT certificate over the canonical port `bhCanonNetPort`.
+* `Cslib.Crypto.Protocols.UC.length_encSilentOption_bhSanitizeOpt_le`: encoding-length bound for
+  sanitized optional group-element words.
 
 ## References
 
@@ -156,17 +166,26 @@ private def bhBound (F : PrimeOrderGroupFamily) (desc : F.Desc) : ℕ :=
 private def bhRouterGrowth (F : PrimeOrderGroupFamily) (desc : F.Desc) : ℕ :=
   256 * F.elemLenBound desc + 1024
 
+/-- Encoding-length bound for `bhSanitizeOpt`: a sanitized optional word is either `none` or a valid
+encoded group element, so its `encSilentOption encBits` encoding has length at most
+`F.elemLenBound desc + 1`. -/
+theorem length_encSilentOption_bhSanitizeOpt_le (F : DecodablePrimeOrderGroupFamily) (desc : F.Desc)
+    (o : Option (List Bool)) :
+    (encSilentOption encBits (bhSanitizeOpt F desc o)).length ≤ F.elemLenBound desc + 1 := by
+  cases o with
+  | none => simp [bhSanitizeOpt]
+  | some w =>
+    dsimp only [bhSanitizeOpt]
+    split_ifs with hw
+    · obtain ⟨x, -, rfl⟩ := F.exists_decode_eq_some_of_isElem hw
+      have _ := F.length_encode_le_elemLenBound desc x
+      enc_len
+    · simp
+
 private theorem len_opt_of_san {F : DecodablePrimeOrderGroupFamily} {desc : F.Desc}
     {o : Option (List Bool)} (ho : bhSanitizeOpt F desc o = o) :
-    (encSilentOption encBits o).length ≤ F.elemLenBound desc + 1 := by
-  cases o with
-  | none => simp
-  | some w =>
-    dsimp only [bhSanitizeOpt] at ho
-    split_ifs at ho with hw
-    obtain ⟨x, -, rfl⟩ := F.exists_decode_eq_some_of_isElem hw
-    have _ := F.length_encode_le_elemLenBound desc x
-    enc_len
+    (encSilentOption encBits o).length ≤ F.elemLenBound desc + 1 :=
+  ho ▸ length_encSilentOption_bhSanitizeOpt_le F desc o
 
 private theorem len_exp_of_san {F : DecodablePrimeOrderGroupFamily} {desc : F.Desc}
     {o : Option ℕ} (ho : o.map (· % F.order desc) = o) :
@@ -1743,6 +1762,110 @@ theorem isPPT_compAdaptiveSim_bhOTPSimSampled (F : DecodablePrimeOrderGroupFamil
     fun p q s _ hy => (len_encBHSimState_of_san
       (bhOTPSimSampled_handle_post F d C₀ p.secParam p.replyBound q s hy).2).trans
       (le_max_left _ _)
+
+/-! ### Canonical `WordPort.adaptiveNet` presentation of the real network port -/
+
+/-- Canonical routed adaptive network `WordPort` for `bhOTPChannelSampled`. It has the same reply
+words as `bhAdaptiveNetPort` but encodes the party index of a `.corrupt` request with
+`encFinite (Fin 2)` rather than `encFinEnum (Fin 2)`. -/
+abbrev bhCanonNetPort :
+    WordPort (AdaptiveNetQ 2 SmtInput BHNetQ) (AdaptiveNetR (List Bool) BHNetR BHView) :=
+  WordPort.adaptiveNet smtParty bhNetPort bhViewDecoder
+
+/-- Re-encode the party index of a `.corrupt` request word (prefix `true :: false`) from the
+encoding decoded by `d₁` to `e₂`, leaving every other request word unchanged. -/
+@[expose] def bhReqConvert {e₁ : Fin 2 ↪ List Bool} (d₁ : Decoder e₁) (e₂ : Fin 2 ↪ List Bool)
+    (w : List Bool) : List Bool :=
+  if w.headD false && !w.tail.headD false then
+    true :: false :: e₂ (d₁.decode w.tail.tail)
+  else w
+
+/-- `bhReqConvert d₁ e₂` is computable in polynomial time. -/
+theorem computable_bhReqConvert {e₁ : Fin 2 ↪ List Bool} (d₁ : Decoder e₁)
+    (e₂ : Fin 2 ↪ List Bool) :
+    ComputableInPolyTime (bhReqConvert d₁ e₂) encBits encBits := by
+  have _ : ComputableInPolyTime e₂ e₁ encBits := .of_finite e₂
+  have _ := d₁.computableInPolyTime
+  realize_ppt [bhReqConvert]
+
+private theorem bhCanonNetPort_reply_eq (r : AdaptiveNetR (List Bool) BHNetR BHView) :
+    bhCanonNetPort.reply r = bhAdaptiveNetPort.reply r := by
+  rcases r with _ | (_ | _) | _ <;> rfl
+
+private theorem bhReqConvert_decode (w : List Bool) :
+    bhAdaptiveNetPort.queryDecoder.decode
+        (bhReqConvert (Decoder.finite (Fin 2)) (encFinEnum (Fin 2)) w) =
+      bhCanonNetPort.queryDecoder.decode w := by
+  rcases w with _ | ⟨_ | _, _ | ⟨_ | _, _⟩⟩ <;> try rfl
+  all_goals exact congrArg AdaptiveNetQ.corrupt ((WordPort.finDecoder 2).decode_enc _)
+
+/-- Global reply-length bound for `bhOTPSimSampled F d C₀` over `fsmtAdaptiveNetPort` and
+`bhCanonNetPort`, assuming only `PolynomiallyBounded fun κ => F.elemLenBound (d κ)`. -/
+theorem bhOTPSimSampled_isReplyBounded_adaptiveNet (F : DecodablePrimeOrderGroupFamily)
+    {d : ℕ → F.Desc} (C₀ : ℕ → Finset (Fin 2))
+    (hB : PolynomiallyBounded fun κ => F.elemLenBound (d κ)) :
+    Machine.IsReplyBounded (n := 0) (fun κ _ => (bhOTPSimSampled F d C₀).machine κ)
+      (WordInterface.net fsmtAdaptiveNetPort) (WordInterface.net bhCanonNetPort) := by
+  obtain ⟨b, hb, hle⟩ := bhOTPSimSampled_isReplyBounded F C₀ hB
+  exact ⟨b, hb, fun p q s x hx =>
+    (congrArg List.length (bhCanonNetPort_reply_eq x.1)).trans_le (hle p q s x hx)⟩
+
+/-- Uniform strict-PPT certificate for `bhOTPSimSampled F d C₀` over `fsmtAdaptiveNetPort` and
+`bhCanonNetPort`, together with a polynomially bounded state-size capacity preserved across every
+lowered activation. -/
+theorem exists_bhOTPSimSampled_cert_boundedState_adaptiveNet (F : DecodablePrimeOrderGroupFamily)
+    {d : ℕ → F.Desc} {C₀ : ℕ → Finset (Fin 2)}
+    (hd : ComputableInPolyTime d encUnary F.encDesc)
+    (hC₀ : ComputableInPolyTime C₀ encUnary (encFinite (Finset (Fin 2)))) :
+    ∃ (cert : PPTCertificate (n := 0) (fun κ _ => (bhOTPSimSampled F d C₀).machine κ)
+        (WordInterface.net fsmtAdaptiveNetPort) (WordInterface.net bhCanonNetPort))
+      (B : PPTParam 0 → ℕ),
+      PolyBounded (fun p => (encPPTParam 0 p).length) B ∧
+      ∀ (p : PPTParam 0) q s
+        (y : AdaptiveNetR (List Bool) BHNetR BHView ×
+          ((bhOTPSimSampled F d C₀).machine p.secParam).State),
+        y ∈ OracleComp.support (ProbOracleComp.lowerWith (WordInterface.net fsmtAdaptiveNetPort)
+          p.replyBound (((bhOTPSimSampled F d C₀).machine p.secParam).handle q |>.run s)) →
+        ((cert.codec p.secParam p.corrupted).enc y.2).length ≤
+          max (B p) ((cert.codec p.secParam p.corrupted).enc s).length := by
+  obtain ⟨cert, B, hB, hstate⟩ := exists_bhOTPSimSampled_cert_boundedState F hd hC₀
+  let conv := bhReqConvert (Decoder.finite (Fin 2)) (encFinEnum (Fin 2))
+  have hconv : ComputableInPolyTime conv encBits encBits := computable_bhReqConvert _ _
+  let Call := PPTParam 0 × ((WordInterface.net bhCanonNetPort).Channel × List Bool) × List Bool
+  have hprep : ComputableInPolyTime (fun ((p, (_, w), st) : Call) => (p, ((), conv w), st))
+      (encHandlerCall (encPPTParam 0) (encFinite (WordInterface.net bhCanonNetPort).Channel)
+        encBits)
+      (encHandlerCall (encPPTParam 0)
+        (encFinite (WordInterface.net bhAdaptiveNetPort).Channel) encBits) := by
+    realize_ppt [encHandlerCall]
+  refine ⟨{
+    codec := cert.codec
+    init := cert.init
+    normalize := cert.normalize
+    handle := (cert.handle.preprocess hprep).of_eq fun z => by
+      dsimp only [wordHandle, WordInterface.net, conv]
+      rw [bhReqConvert_decode]
+      exact congrArg (fun f => f <$> _)
+        (funext fun r => Prod.ext (bhCanonNetPort_reply_eq r.1).symm rfl)
+    growth := fun p w => cert.growth p (conv w)
+    growth_poly := cert.growth_poly.comp
+      ((ComputableInPolyTime.fst (encPPTParam 0) encBits).prod
+        (hconv.comp (ComputableInPolyTime.snd (encPPTParam 0) encBits))).polyBounded_length
+    preserve := fun p req s res hres =>
+      cert.preserve p ((), conv req.2) s res (by
+        dsimp only [wordHandle, WordInterface.net, conv] at hres ⊢
+        rw [bhReqConvert_decode]
+        simpa [bhCanonNetPort_reply_eq] using hres)
+  }, B, hB, hstate⟩
+
+/-- Uniform strict-PPT certificate for `bhOTPSimSampled F d C₀` over `fsmtAdaptiveNetPort` and
+`bhCanonNetPort`. -/
+theorem bhOTPSimSampled_isPPT_adaptiveNet (F : DecodablePrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    {C₀ : ℕ → Finset (Fin 2)} (hd : ComputableInPolyTime d encUnary F.encDesc)
+    (hC₀ : ComputableInPolyTime C₀ encUnary (encFinite (Finset (Fin 2)))) :
+    (bhOTPSimSampled F d C₀).IsPPT fsmtAdaptiveNetPort bhCanonNetPort :=
+  let ⟨cert, _⟩ := exists_bhOTPSimSampled_cert_boundedState_adaptiveNet F hd hC₀
+  ⟨cert⟩
 
 end
 
