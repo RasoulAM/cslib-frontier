@@ -53,7 +53,8 @@ from `CslibFrontierTests.Crypto.Vectors.FIPS202Sha3AndShake`):
   concrete hybrid profiles (`mlkem768P256KEM`, `mlkem768X25519KEM`, `mlkem1024P384KEM`) against
   NIST ACVP ML-KEM-512 `tc1` (KeyGen `ek` and Encaps `ct`/`K`) and official CFRG vector `[0]`
   (`ML-KEM-768` and `ML-KEM-1024` KeyGen, Encaps, Decaps round-trip, 1-bit ciphertext tamper
-  implicit rejection, and end-to-end hybrid `deriveKeyPair`, `encaps`, and `decaps`).
+  implicit rejection, off-diagonal matrix-orientation `(0, 1)` vs `(1, 0)` non-transposition, and
+  end-to-end hybrid `deriveKeyPair`, `encaps`, and `decaps`).
 -/
 
 set_option linter.privateModule false
@@ -1948,37 +1949,15 @@ private def fastSampleNTT (rho : List Byte) (row col : Byte) : List ℕ :=
 
 private theorem getD_fastSampleNTT_eq (rho : Seed32) (row col : Byte) (c : Fin 256) :
     (fastSampleNTT rho.toList row col).getD c.val 0 =
-      (matrixAcceptedPrefix rho row col 840).getD c.val 0 := by
-  have hin : (matrixXofInput rho row col).toList = rho.toList ++ [col, row] := by
-    apply List.ext_getElem
-    · simp only [FixedBytes.length_toList, List.length_append, List.length_cons, List.length_nil]
-    · intro i hi1 _
-      simp only [FixedBytes.length_toList] at hi1
-      simp only [FixedBytes.toList, List.getElem_ofFn, matrixXofInput]
-      by_cases h32 : i < 32
-      · rw [List.getElem_append_left (by simp [h32]), List.getElem_ofFn]
-        exact Fin.append_left rho _ ⟨i, h32⟩
-      · rw [List.getElem_append_right (by simp; omega)]
-        have h32' : i - 32 < 2 := by omega
-        have happ : Fin.append rho (fun index : Fin 2 => if index.val = 0 then col else row)
-            ⟨i, hi1⟩ = if (i - 32) = 0 then col else row := by
-          have := Fin.append_right rho (fun index : Fin 2 => if index.val = 0 then col else row)
-            ⟨i - 32, h32'⟩
-          simpa only [Fin.natAdd, show 32 + (i - 32) = i by omega] using this
-        rw [happ]
-        simp only [List.length_ofFn]
-        by_cases h0 : i - 32 = 0
-        · simp [h0]
-        · have h1 : i - 32 = 1 := by omega
-          simp [h1]
+      (sampleNTTPrefix (Keccak.shake128 (rho.toList ++ [col, row]) 840)).getD c.val 0 := by
   have hpref : sampleNTTPrefix (evalByteSpongeFast Keccak.shake128Layout 0x1f
         (rho.toList ++ [col, row]) 840) =
-      matrixAcceptedPrefix rho row col 840 := by
-    rw [matrixAcceptedPrefix, matrixXofBytes, hin, Keccak.shake128, Keccak.byteXof,
+      sampleNTTPrefix (Keccak.shake128 (rho.toList ++ [col, row]) 840) := by
+    rw [Keccak.shake128, Keccak.byteXof,
       byteSponge_eq_evalByteSpongeFast Keccak.shake128Layout [true, true, true, true] 0x1f _ _
         (by decide) (by decide) (by decide)]
   simp only [fastSampleNTT, hpref]
-  set a := matrixAcceptedPrefix rho row col 840
+  set a := sampleNTTPrefix (Keccak.shake128 (rho.toList ++ [col, row]) 840)
   have hL : (a.take 256 ++ List.replicate (256 - a.length) 0).length = 256 := by
     simp only [List.length_append, List.length_take, List.length_replicate]
     omega
@@ -1989,15 +1968,14 @@ private theorem getD_fastSampleNTT_eq (rho : Seed32) (row col : Byte) (c : Fin 2
   · rw [List.getElem_append_right (by simp only [List.length_take]; omega), List.getElem_replicate,
       List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega), Option.getD_none]
 
-private theorem nttPoly_matrixFromSeedPrefix {P : Params} (h : P.IsStandard) (rho : Seed32)
+private theorem nttPoly_matrixFromSeedPrefix_fast {P : Params} (h : P.IsStandard) (rho : Seed32)
     (i j : Fin P.k) (c : Fin 256) :
     nttPoly h (matrixFromSeedPrefix 840 P h rho i j) (c.cast h.bounds.1.symm) =
       ((fastSampleNTT rho.toList
         ⟨i.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans i.isLt (by decide)⟩
         ⟨j.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans j.isLt (by decide)⟩).getD
         c.val 0 : ZMod P.q) := by
-  simp only [matrixFromSeedPrefix, nttPoly_invNttPoly, Fin.val_cast]
-  rw [getD_fastSampleNTT_eq]
+  rw [nttPoly_matrixFromSeedPrefix, Fin.val_cast, ← getD_fastSampleNTT_eq]
 
 private theorem ntt_innerPoly_eq_sumModZip {k : ℕ} (a b : Fin k → Fin 256 → ZMod 3329)
     (aHat bHat : Fin k → List ℕ)
@@ -2574,7 +2552,7 @@ private theorem mlkemKeyGenInternal_fst_eq_of_rows {P : Params} (h : P.IsStandar
     have hA (j : Fin k) (l : Fin 256) : ntt (O.expandMatrix rho i j) l =
         ((fastSampleNTT rhoLit ⟨i.val, by omega⟩ ⟨j.val, by omega⟩).getD l.val 0 : ZMod 3329) := by
       rw [fipsMLKEMByteOracles_expandMatrix]
-      have hM := nttPoly_matrixFromSeedPrefix h rho i j l
+      have hM := nttPoly_matrixFromSeedPrefix_fast h rho i j l
       rw [nttPoly_eq_ntt h, hrho] at hM; exact hM
     rw [show ntt (moduleSISMap (O.expandMatrix rho) (O.expandKeyNoise sigma).1 i) c =
         ((sumModZip (List.ofFn fun j : Fin k =>
@@ -2614,7 +2592,7 @@ private theorem encrypt_eq_fastEncaps {k η₁ η₂ du dv : ℕ}
     change compress 3329 du (innerPoly (fun j =>
         matrixFromSeedPrefix 840 _ h (FixedBytes.ofListExact rhoLit hRhoLen) j i) r c + e₁ i c) = _
     rw [innerPoly_eq_invNttList _ _ _ _ (fun j l => by
-      have hA := nttPoly_matrixFromSeedPrefix h (FixedBytes.ofListExact rhoLit hRhoLen) j i l
+      have hA := nttPoly_matrixFromSeedPrefix_fast h (FixedBytes.ofListExact rhoLit hRhoLen) j i l
       rw [nttPoly_eq_ntt h, FixedBytes.toList_ofListExact] at hA; exact hA) hrHat c, he1 i c,
       ← getD_addModZip (length_invNttList _) (length_fastNoise _ _ _) c,
       compress_natCast_eq,
@@ -3768,6 +3746,77 @@ theorem cfrg_concrete_hybrid_profiles_ntt_wire_vec0 :
     dsimp only [mlkem1024P384KEM, mlkem1024ComponentKEM]
     rw [← mlkemByteSizes_mlkem1024 mlkem1024_isStandard]
     simpa only [hekT, hctT, hkdf] using hres
+
+/-- Kernel-verified FIPS 203 Algorithm 13, line 5 off-diagonal matrix-orientation regression checks
+for `ML-KEM-768` and `ML-KEM-1024` on official CFRG vector `[0]` seeds (`vec0Rho768`,
+`vec0Rho1024`): pins the exact NTT-domain leading coefficient of `matrixFromSeedPrefix 840` at
+`(row = 0, col = 1)` (`SHAKE128(rho ‖ 0x01 ‖ 0x00)`) versus `(row = 1, col = 0)`
+(`SHAKE128(rho ‖ 0x00 ‖ 0x01)`) and proves both matrices are strictly non-symmetric and distinct
+from their transposes. -/
+theorem cfrg_mlkem_matrixFromSeedPrefix_offDiagonal_orientation :
+    let rho768 : Seed32 := FixedBytes.ofListExact vec0Rho768 (by decide)
+    let rho1024 : Seed32 := FixedBytes.ofListExact vec0Rho1024 (by decide)
+    let A768 := matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard rho768
+    let A1024 := matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard rho1024
+    nttPoly mlkem768_isStandard (A768 ⟨0, by decide⟩ ⟨1, by decide⟩) ⟨0, by decide⟩ =
+      (1580 : ZMod mlkem768.q) ∧
+    nttPoly mlkem768_isStandard (A768 ⟨1, by decide⟩ ⟨0, by decide⟩) ⟨0, by decide⟩ =
+      (1062 : ZMod mlkem768.q) ∧
+    A768 ⟨0, by decide⟩ ⟨1, by decide⟩ ≠ A768 ⟨1, by decide⟩ ⟨0, by decide⟩ ∧
+    A768 ≠ A768.transpose ∧
+    nttPoly mlkem1024_isStandard (A1024 ⟨0, by decide⟩ ⟨1, by decide⟩) ⟨0, by decide⟩ =
+      (3288 : ZMod mlkem1024.q) ∧
+    nttPoly mlkem1024_isStandard (A1024 ⟨1, by decide⟩ ⟨0, by decide⟩) ⟨0, by decide⟩ =
+      (2005 : ZMod mlkem1024.q) ∧
+    A1024 ⟨0, by decide⟩ ⟨1, by decide⟩ ≠ A1024 ⟨1, by decide⟩ ⟨0, by decide⟩ ∧
+    A1024 ≠ A1024.transpose := by
+  intro rho768 rho1024 A768 A1024
+  have h768_01_raw : (fastSampleNTT vec0Rho768 0 1).getD 0 0 = 1580 := by decide +kernel
+  have h768_10_raw : (fastSampleNTT vec0Rho768 1 0).getD 0 0 = 1062 := by decide +kernel
+  have h1024_01_raw : (fastSampleNTT vec0Rho1024 0 1).getD 0 0 = 3288 := by decide +kernel
+  have h1024_10_raw : (fastSampleNTT vec0Rho1024 1 0).getD 0 0 = 2005 := by decide +kernel
+  have h768_01 : nttPoly mlkem768_isStandard (A768 ⟨0, by decide⟩ ⟨1, by decide⟩) ⟨0, by decide⟩ =
+      (1580 : ZMod mlkem768.q) := by
+    have h := nttPoly_matrixFromSeedPrefix_fast mlkem768_isStandard rho768
+      ⟨0, by decide⟩ ⟨1, by decide⟩ ⟨0, by decide⟩
+    rw [FixedBytes.toList_ofListExact] at h
+    exact h.trans (congrArg Nat.cast h768_01_raw)
+  have h768_10 : nttPoly mlkem768_isStandard (A768 ⟨1, by decide⟩ ⟨0, by decide⟩) ⟨0, by decide⟩ =
+      (1062 : ZMod mlkem768.q) := by
+    have h := nttPoly_matrixFromSeedPrefix_fast mlkem768_isStandard rho768
+      ⟨1, by decide⟩ ⟨0, by decide⟩ ⟨0, by decide⟩
+    rw [FixedBytes.toList_ofListExact] at h
+    exact h.trans (congrArg Nat.cast h768_10_raw)
+  have h768_entry_ne :
+      A768 ⟨0, by decide⟩ ⟨1, by decide⟩ ≠ A768 ⟨1, by decide⟩ ⟨0, by decide⟩ := by
+    intro heq
+    have hntt := congrArg (fun p => nttPoly mlkem768_isStandard p ⟨0, by decide⟩) heq
+    rw [h768_01, h768_10] at hntt
+    exact absurd hntt (by decide)
+  have h768_tr_ne : A768 ≠ A768.transpose :=
+    fun ht => h768_entry_ne (congrFun (congrFun ht ⟨0, by decide⟩) ⟨1, by decide⟩)
+  have h1024_01 : nttPoly mlkem1024_isStandard (A1024 ⟨0, by decide⟩ ⟨1, by decide⟩)
+      ⟨0, by decide⟩ = (3288 : ZMod mlkem1024.q) := by
+    have h := nttPoly_matrixFromSeedPrefix_fast mlkem1024_isStandard rho1024
+      ⟨0, by decide⟩ ⟨1, by decide⟩ ⟨0, by decide⟩
+    rw [FixedBytes.toList_ofListExact] at h
+    exact h.trans (congrArg Nat.cast h1024_01_raw)
+  have h1024_10 : nttPoly mlkem1024_isStandard (A1024 ⟨1, by decide⟩ ⟨0, by decide⟩)
+      ⟨0, by decide⟩ = (2005 : ZMod mlkem1024.q) := by
+    have h := nttPoly_matrixFromSeedPrefix_fast mlkem1024_isStandard rho1024
+      ⟨1, by decide⟩ ⟨0, by decide⟩ ⟨0, by decide⟩
+    rw [FixedBytes.toList_ofListExact] at h
+    exact h.trans (congrArg Nat.cast h1024_10_raw)
+  have h1024_entry_ne :
+      A1024 ⟨0, by decide⟩ ⟨1, by decide⟩ ≠ A1024 ⟨1, by decide⟩ ⟨0, by decide⟩ := by
+    intro heq
+    have hntt := congrArg (fun p => nttPoly mlkem1024_isStandard p ⟨0, by decide⟩) heq
+    rw [h1024_01, h1024_10] at hntt
+    exact absurd hntt (by decide)
+  have h1024_tr_ne : A1024 ≠ A1024.transpose :=
+    fun ht => h1024_entry_ne (congrFun (congrFun ht ⟨0, by decide⟩) ⟨1, by decide⟩)
+  exact ⟨h768_01, h768_10, h768_entry_ne, h768_tr_ne,
+    h1024_01, h1024_10, h1024_entry_ne, h1024_tr_ne⟩
 
 end NTTWireRegressionKATs
 
