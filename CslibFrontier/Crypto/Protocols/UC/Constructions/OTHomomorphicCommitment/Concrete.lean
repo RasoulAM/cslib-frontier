@@ -145,43 +145,24 @@ private theorem hComHybrid0_isBounded (cap : ℕ → ℕ) (κ : ℕ) (C : Finset
     (hComHybrid0 cap κ C).IsBounded (8 * κ + 1) := by
   simpa using hComHybrid0_polyBounded cap κ C
 
-private theorem hComProtocolOfFot_eq_const (sender : Fin 2) (cap : ℕ → ℕ) (κ : ℕ)
-    (C : Finset (Fin 2)) :
-    hComProtocolOfFot sender cap κ C = hComProtocolOfFot sender (fun _ => cap κ) κ C := by
-  have h0 (C' : Finset (Fin 2)) :
-      composeDyn (hComHybrid0 cap) (stringOTProtocol (hComOTLen cap)) κ C' =
-      composeDyn (hComHybrid0 fun _ => cap κ)
-        (stringOTProtocol (hComOTLen fun _ => cap κ)) κ C' := by
-    dsimp only [composeDyn]
-    refine congrArg (Machine.comp _) (congrArg (dynSessionRouter C') ?_)
-    dsimp only [stringOTProtocol, composeDyn]
-    rfl
-  fin_cases sender
-  · exact h0 C
-  · dsimp only [hComProtocolOfFot, Protocol.embedPair]
-    rw [h0]
-
 /-- Every activation of `hComProtocolOfFot sender cap` makes at most
 `hComFotProtocolBudget cap κ` calls, for any `cap : ℕ → ℕ`. -/
 theorem hComProtocolOfFot_isBounded (sender : Fin 2) (cap : ℕ → ℕ) (κ : ℕ)
     (C : Finset (Fin 2)) :
-    (hComProtocolOfFot sender cap κ C).IsBounded (hComFotProtocolBudget cap κ) := by
-  rw [hComProtocolOfFot_eq_const]
-  simpa [hComFotProtocolBudget] using
-    hComProtocolOfFot_polyBounded sender (cap := fun _ => cap κ)
-      (pCap := Polynomial.C (cap κ)) (fun _ => by simp) κ C
+    (hComProtocolOfFot sender cap κ C).IsBounded (hComFotProtocolBudget cap κ) :=
+  (hComProtocolOfFot_polyBounded sender cap κ C).mono <| by
+    simp only [hComFotProtocolBudget, Polynomial.eval_add, Polynomial.eval_mul,
+      Polynomial.eval_ofNat, Polynomial.eval_X]
+    nlinarith
 
 /-- Every activation of `hCom2ProtocolOfFot cap` makes at most `hCom2FotProtocolBudget cap κ`
 calls, for any `cap : ℕ → ℕ`. -/
 theorem hCom2ProtocolOfFot_isBounded (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) :
-    (hCom2ProtocolOfFot cap κ C).IsBounded (hCom2FotProtocolBudget cap κ) := by
-  have heq : hCom2ProtocolOfFot cap κ C = hCom2ProtocolOfFot (fun _ => cap κ) κ C :=
-    congrArg (Machine.comp _) <| congrArg SSP.parFinDep <| funext fun s =>
-      congrArg (routeCorrupt C) (hComProtocolOfFot_eq_const s cap κ C)
-  rw [heq]
-  simpa [hCom2FotProtocolBudget, hComFotProtocolBudget] using
-    hCom2ProtocolOfFot_polyBounded (cap := fun _ => cap κ)
-      (pCap := Polynomial.C (cap κ)) (fun _ => by simp) κ C
+    (hCom2ProtocolOfFot cap κ C).IsBounded (hCom2FotProtocolBudget cap κ) :=
+  (hCom2ProtocolOfFot_polyBounded cap κ C).mono <| by
+    simp only [hCom2FotProtocolBudget, hComFotProtocolBudget, Polynomial.eval_add,
+      Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_X]
+    nlinarith
 
 private theorem comAndHybrid_isBounded (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) :
     (comAndHybrid cap κ C).IsBounded (3 * κ + 4) := by

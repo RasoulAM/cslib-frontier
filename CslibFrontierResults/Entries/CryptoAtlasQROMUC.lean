@@ -683,9 +683,11 @@ register_result "uc-unconditional-homomorphic-commitment-and-and-from-bit-ot" wh
     composing unidirectional string-OT homomorphic commitment, party-swap symmetry, two-session \
     routing, dynamic-SID `fot Bool`-hybrid string OT, and committed-AND to realize `fHCom`, \
     `fHCom2`, and `fHComAnd` with zero computational assumptions in this library's call-bounded \
-    static-corruption pull-port UC model (unbounded local computation; no PPT ITM claim). Bit-OT \
-    realizations require `PolynomiallyBounded cap`, pairwise bidirectional dynamic-SID `fot Bool` \
-    hybrids (no unidirectional OT reversal), and authenticated-channel outer wire guards."
+    static-corruption pull-port UC model (unbounded local computation; no PPT ITM claim). \
+    `realizes_hCom_of_fot` and `realizes_hCom2_of_fot` hold for arbitrary `cap`, while \
+    `realizes_hComAnd_of_fot` requires `PolynomiallyBounded cap`; all bit-OT realizations use \
+    pairwise bidirectional dynamic-SID `fot Bool` hybrids (no unidirectional OT reversal) and \
+    authenticated-channel outer wire guards."
   review := .recorded
 
 register_result "uc-joint-state-signatures-computational-emulation" where
