@@ -9,16 +9,16 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Gcd
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PowMod
 public import CslibFrontier.Crypto.Computational.RLWE.NTT
 public import CslibFrontier.Crypto.Computational.SIS.Native
+public import CslibFrontier.Foundations.Data.Nat.Radix.Reversal
 
 import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Correctness
 import CslibFrontier.Algorithms.Lean.Query.FreeM.MOfFn
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryLog
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PowMod
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Foundations.Data.Nat.Radix.Reversal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.FieldTheory.Finite.Basic
@@ -78,7 +78,8 @@ All four transforms return lists of length `2 ^ m`.
   `Cslib.Crypto.RLWE.negacyclicINTTResidues_negacyclicNTTResidues`,
   `Cslib.Crypto.RLWE.negacyclicNTTResidues_negacyclicINTTResidues`,
   `Cslib.Crypto.RLWE.negacyclicNTTMulResidues_polyResidues`,
-  `Cslib.Crypto.RLWE.negacyclicNTTMulResidues_eq_negacyclicMulResidues`: input normalization,
+  `Cslib.Crypto.RLWE.negacyclicNTTMulResidues_eq_negacyclicMulResidues`,
+  `Cslib.Crypto.RLWE.neZero_of_natCast_pow_eq_neg_one`: input normalization,
   semantic equivalence with `negacyclicEval`, `negacyclicInvEval`, and `negacyclicCRTEquiv`,
   two-sided inversion, exact multiplication in `Negacyclic (ZMod q) (2 ^ m)`, and agreement with
   `Cslib.negacyclicMulResidues`.
@@ -110,20 +111,19 @@ attribute [local fun_prop] Turing.MultiTapeTM.computableInPolyTime_powMod
 /-! ### 1. Native Radix-2 NTT, INTT, and Negacyclic Multiplication Definitions -/
 
 private def butterflyStep (par : ℕ × ℕ) (st : (ℕ × ℕ) × List ℕ) : (ℕ × ℕ) × List ℕ :=
-  let q := par.1
-  let ζ := par.2
-  let half := st.1.1
-  let strideHalf := st.1.2 / 2
-  ((2 * half, strideHalf), (List.range st.2.length).map fun k =>
+  let (q, ζ) := par
+  let ((half, stride), vals) := st
+  let strideHalf := stride / 2
+  ((2 * half, strideHalf), (List.range vals.length).map fun k =>
     if q = 0 then 0
     else
       let pos := k % (2 * half)
       if pos < half then
-        (st.2.getD k 0 + powMod q ζ (pos * strideHalf) * st.2.getD (k + half) 0) % q
+        (vals.getD k 0 + powMod q ζ (pos * strideHalf) * vals.getD (k + half) 0) % q
       else
         let j := pos - half
-        (st.2.getD (k - half) 0 % q +
-          (q - powMod q ζ (j * strideHalf) * st.2.getD k 0 % q)) % q)
+        (vals.getD (k - half) 0 % q +
+          (q - powMod q ζ (j * strideHalf) * vals.getD k 0 % q)) % q)
 
 private def radix2Init (m q : ℕ) (a : List ℕ) : (ℕ × ℕ) × List ℕ :=
   ((1, 2 ^ m), (List.range (2 ^ m)).map fun k =>
@@ -132,19 +132,35 @@ private def radix2Init (m q : ℕ) (a : List ℕ) : (ℕ × ℕ) × List ℕ :=
 /-- Iterative radix-2 Cooley-Tukey butterfly transform of length `2 ^ m` modulo `q` with root `ζ`.
 Permutes the first `2 ^ m` entries of `a` by `Cslib.Radix.bitRev m`, then runs `m` butterfly stages
 matching `Cslib.Query.fft m (fun j => (ζ : ZMod q) ^ j)`. Returns `2 ^ m` zeros when `q = 0`. -/
-def radix2NTTResidues (m q ζ : ℕ) (a : List ℕ) : List ℕ :=
-  ((butterflyStep (q, ζ))^[m] (radix2Init m q a)).2
+@[expose] def radix2NTTResidues (m q ζ : ℕ) (a : List ℕ) : List ℕ :=
+  let step : (ℕ × ℕ) × List ℕ → (ℕ × ℕ) × List ℕ := fun st =>
+    let ((half, stride), vals) := st
+    let strideHalf := stride / 2
+    ((2 * half, strideHalf), (List.range vals.length).map fun k =>
+      if q = 0 then 0
+      else
+        let pos := k % (2 * half)
+        if pos < half then
+          (vals.getD k 0 + powMod q ζ (pos * strideHalf) * vals.getD (k + half) 0) % q
+        else
+          let j := pos - half
+          (vals.getD (k - half) 0 % q +
+            (q - powMod q ζ (j * strideHalf) * vals.getD k 0 % q)) % q)
+  let init : (ℕ × ℕ) × List ℕ :=
+    ((1, 2 ^ m), (List.range (2 ^ m)).map fun k =>
+      if q = 0 then 0 else a.getD (Cslib.Radix.bitRev m k) 0 % q)
+  (step^[m] init).2
 
 /-- Native residue-list forward twisted negacyclic NTT of length `2 ^ m` modulo `q` with root `ψ`:
 twists coefficient `i` by `ψ ^ i mod q` and runs `radix2NTTResidues m q (ψ * ψ % q)`. -/
-def negacyclicNTTResidues (m q ψ : ℕ) (a : List ℕ) : List ℕ :=
+@[expose] def negacyclicNTTResidues (m q ψ : ℕ) (a : List ℕ) : List ℕ :=
   let twisted := (List.range (2 ^ m)).map fun i => a.getD i 0 * powMod q ψ i % q
   radix2NTTResidues m q (ψ * ψ % q) twisted
 
 /-- Native residue-list inverse twisted negacyclic NTT of length `2 ^ m` modulo `q` with root `ψ`:
 runs `radix2NTTResidues m q (ψ * ψ % q)`, scales the negated-index output by
 `BinaryGcd.modInv (2 ^ m) q`, and untwists index `i` by `BinaryGcd.modInv ψ q ^ i`. -/
-def negacyclicINTTResidues (m q ψ : ℕ) (y : List ℕ) : List ℕ :=
+@[expose] def negacyclicINTTResidues (m q ψ : ℕ) (y : List ℕ) : List ℕ :=
   let n := 2 ^ m
   let ψInv := BinaryGcd.modInv ψ q
   let nInv := BinaryGcd.modInv n q
@@ -156,7 +172,7 @@ def negacyclicINTTResidues (m q ψ : ℕ) (y : List ℕ) : List ℕ :=
 /-- Native residue-list negacyclic multiplication of length `2 ^ m` modulo `q` via twisted radix-2
 NTT: transforms both inputs, multiplies pointwise modulo `q`, and applies
 `negacyclicINTTResidues`. -/
-def negacyclicNTTMulResidues (m q ψ : ℕ) (a b : List ℕ) : List ℕ :=
+@[expose] def negacyclicNTTMulResidues (m q ψ : ℕ) (a b : List ℕ) : List ℕ :=
   let aHat := negacyclicNTTResidues m q ψ a
   let bHat := negacyclicNTTResidues m q ψ b
   let cHat := (aHat.zip bHat).map fun p => p.1 * p.2 % q
@@ -309,7 +325,8 @@ theorem radix2NTTResidues_polyResidues {m q : ℕ} [NeZero q] (ζ : ℕ)
     show (fun t => (ζ : ZMod q) ^ (2 ^ (m - m) * t)) = fun t => (ζ : ZMod q) ^ t from
       funext fun t => by simp, zero_mul, zero_add] at hsem
   dsimp only at hsem
-  unfold radix2NTTResidues at hi ⊢
+  change i < ((butterflyStep (q, ζ))^[m] (radix2Init m q (polyResidues v))).2.length at hi
+  change ((butterflyStep (q, ζ))^[m] (radix2Init m q (polyResidues v))).2[i] = _
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some] at hsem
   simpa only [polyResidues, List.getElem_ofFn] using hsem
 
@@ -351,7 +368,8 @@ theorem negacyclicNTTResidues_eval_negacyclicNTT {m q : ℕ} [NeZero q] (ψ : �
   funext i
   simp [List.Vector.get_ofFn, doMul, FreeM.eval_lift, honest]
 
-private theorem neZero_of_natCast_pow_eq_neg_one {m q ψ : ℕ}
+/-- If `(ψ : ZMod q) ^ (2 ^ m) = -1`, then `q ≠ 0`. -/
+theorem neZero_of_natCast_pow_eq_neg_one {m q ψ : ℕ}
     (hζ : (ψ : ZMod q) ^ (2 ^ m) = -1) : NeZero q := by
   refine ⟨fun hq => ?_⟩
   subst hq

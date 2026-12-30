@@ -76,6 +76,7 @@ No `CslibFrontierResults/` entry is claimed.
   `ciSub`, and `ciRescale`.
 * `Cslib.Crypto.RLWE.CKKS.ciPackResidues_eq`, `Cslib.Crypto.RLWE.CKKS.ciToRLWEResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ciEncryptResidues_eq`, `Cslib.Crypto.RLWE.CKKS.ciDecompResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ciMulRescaleResidues_zero_q`,
   `Cslib.Crypto.RLWE.CKKS.ciMulRescaleResidues_eq`, `Cslib.Crypto.RLWE.CKKS.ciRotateResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.stdToCIResidues_eq`, `Cslib.Crypto.RLWE.CKKS.stdToCIHalfResidues_eq`:
   exact algebraic agreement theorems with zero-collapse and `Odd q` guards.
@@ -376,21 +377,37 @@ private theorem ciDecompResidues_eq_of_length {m q ℓ : ℕ} (b : ℕ)
       polyVecResidues fun j => (castPoly (q := q) (ciDecomp b ℓ c j)).coeffs :=
   ciDecompResidues_eq b ℓ (fun _ _ _ => hq) c
 
+/-- `ciMulRescaleResidues` collapses to `(List.replicate n 0, List.replicate n 0)` at `q = 0`
+for all `n, q', b, ℓ : ℕ` and arbitrary residue-list inputs. -/
+theorem ciMulRescaleResidues_zero_q (n q' b ℓ : ℕ) (rlk : List (List ℕ × List ℕ))
+    (ct₁ ct₂ : List ℕ × List ℕ) :
+    ciMulRescaleResidues n 0 q' b ℓ rlk ct₁ ct₂ =
+      (List.replicate n 0, List.replicate n 0) := by
+  have hzero (l : List ℕ) :
+      l.map (fun r : ℕ => ZMod.modulusSwitchResidue 0 q' (r : ℤ)) =
+        List.replicate l.length 0 :=
+    List.ext_getElem (by simp) fun _ _ _ => by simp [ZMod.modulusSwitchResidue]
+  have hsub_len (l₁ l₂ : List ℕ) (hl₁ : l₁.length = n * 2) (hl₂ : l₂.length = n * 2) :
+      (subResidues 0 l₁ l₂).length = n * 2 := by
+    simp [subResidues, hl₁, hl₂]
+  have hlen (l₁ l₂ : List ℕ) (hl₁ : l₁.length = n * 2) (hl₂ : l₂.length = n * 2) :
+      ((subResidues 0 l₁ l₂).take n).length = n := by
+    simp [subResidues, hl₁, hl₂]
+    omega
+  dsimp only [ciMulRescaleResidues, ctModSwitchResidues, ctSubResidues, keySwitchWithResidues]
+  refine Prod.ext ?_ ?_
+  · dsimp only
+    rw [hzero, hlen _ _ (hsub_len _ _ (by simp) (by simp [padResidues]))
+        (hsub_len _ _ (by simp) (by simp [negacyclicInnerResidues]))]
+  · dsimp only
+    rw [hzero, hlen _ _ (by simp [padResidues])
+        (hsub_len _ _ (by simp [padResidues]) (by simp [negacyclicInnerResidues]))]
+
 private theorem ciMulRescaleResidues_eq_zero {m q' ℓ : ℕ} (b : ℕ)
     (rlk : KeySwitchKey (2 ^ (m + 1)) 0 ℓ) (ct₁ ct₂ : CICiphertext m 0) :
     ciMulRescaleResidues (2 ^ m) 0 q' b ℓ (kskResidues rlk)
         (ciCtResidues ct₁) (ciCtResidues ct₂) =
       ciCtResidues (ciMulRescale 0 q' b ℓ rlk ct₁ ct₂) := by
-  have hzero (l : List ℕ) :
-      l.map (fun r : ℕ => ZMod.modulusSwitchResidue 0 q' (r : ℤ)) =
-        List.replicate l.length 0 :=
-    List.ext_getElem (by simp) fun _ _ _ => by simp [ZMod.modulusSwitchResidue]
-  have hlen (l₁ l₂ : List ℕ) (hl₁ : l₁.length = 2 ^ m * 2) (hl₂ : l₂.length = 2 ^ m * 2) :
-      ((subResidues 0 l₁ l₂).take (2 ^ m)).length = 2 ^ m := by
-    simp [subResidues, hl₁, hl₂]
-  have hsub_len (l₁ l₂ : List ℕ) (hl₁ : l₁.length = 2 ^ m * 2) (hl₂ : l₂.length = 2 ^ m * 2) :
-      (subResidues 0 l₁ l₂).length = 2 ^ m * 2 := by
-    simp [subResidues, hl₁, hl₂]
   have hres_zero (f : Fin (2 ^ m) → ZMod 0) :
       polyResidues (Vector.ofFn fun i => ZMod.modulusSwitch q' (f i)).get =
         List.replicate (2 ^ m) 0 :=
@@ -401,15 +418,8 @@ private theorem ciMulRescaleResidues_eq_zero {m q' ℓ : ℕ} (b : ℕ)
       have hg0 : (Vector.ofFn fun _ : Fin (2 ^ m) => (0 : ZMod q')).get ⟨i, hid⟩ = 0 :=
         Vector.getElem_ofFn hid
       exact (congrArg ZMod.val hg0).trans ZMod.val_zero
-  dsimp only [ciMulRescaleResidues, ctModSwitchResidues, ctSubResidues, keySwitchWithResidues,
-    ciMulRescale, ciRescale, ciCtResidues]
-  refine Prod.ext ?_ ?_
-  · dsimp only
-    rw [hzero, hlen _ _ (hsub_len _ _ (by simp) (by simp [padResidues]))
-        (hsub_len _ _ (by simp) (by simp [negacyclicInnerResidues])), hres_zero]
-  · dsimp only
-    rw [hzero, hlen _ _ (by simp [padResidues])
-        (hsub_len _ _ (by simp [padResidues]) (by simp [negacyclicInnerResidues])), hres_zero]
+  rw [ciMulRescaleResidues_zero_q]
+  exact Prod.ext (hres_zero _).symm (hres_zero _).symm
 
 /-- `ciMulRescaleResidues` computes `ciCtResidues (ciMulRescale q q' b ℓ rlk ct₁ ct₂)`
 unconditionally for all `m, q, q', b, ℓ : ℕ` (including `q = 0` and `q' = 0`). -/
