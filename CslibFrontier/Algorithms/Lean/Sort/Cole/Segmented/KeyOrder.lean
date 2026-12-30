@@ -9,12 +9,14 @@ module
 
 public import CslibFrontier.Algorithms.Lean.Sort.Cole.Segmented.Positions
 public import CslibFrontier.Algorithms.Lean.Sort.Cole.Links
+public import Mathlib.Data.Set.Card
 
 /-!
 # Stable order in a packed segment
 
-The predecessor detects duplicate payloads. The first and next links
-give cyclic successors on any retained prefix.
+The predecessor detects duplicate payloads. The rank in an initial payload
+class counts smaller slot numbers, and the first and next links give cyclic
+successors on any retained prefix.
 -/
 
 public section
@@ -75,6 +77,10 @@ theorem code_lt (hi : i < D) (hj : j < D) :
 @[expose] def after (D R : ℕ) (g v : ℕ → ℕ) (i : ℕ) : ℕ :=
   next (keys D R g v i) (code D R v i)
 
+/-- Position counting up from zero. -/
+@[expose] def ordinal (D R : ℕ) (g v : ℕ → ℕ) (i : ℕ) : ℕ :=
+  (keys D R g v i).orderedRank (code D R v i)
+
 theorem head_pos (hi : i < D) : 0 < head D R g v i :=
   (next_bound (mem_code hi) (code_pos hi)).1
 
@@ -100,6 +106,33 @@ theorem duplicate (hi : i < D) :
     have u := mt (code_lt (R := R) hk hj).2 (not_lt_of_ge (low.trans_eq he.symm))
     exact ⟨nz, le_antisymm (l.elim (·.le) (·.1.le))
       (by rw [← eq]; exact le_of_not_gt fun h => u (Or.inl h))⟩
+
+/-- In the initial class, rank counts the earlier slots of that class. -/
+theorem ordinal_zero (hi : i < D) (hv : v i = 0) :
+    ordinal D R g v i =
+      {j : Fin D | g j = g i ∧ v j = 0 ∧ j.val < i}.ncard := by
+  let B := (keys D R g v i).filter (· < code D R v i)
+  change B.card = _
+  rw [← Set.ncard_coe_finset]
+  symm
+  apply Set.ncard_congr (fun (j : Fin D) _ => code D R v j)
+  · rintro j ⟨hg, hvj, lt⟩
+    exact mem_filter.2 ⟨mem_keys.2 ⟨_, j.isLt, hg, rfl⟩,
+      (code_lt j.isLt hi).2 (Or.inr ⟨hvj.trans hv.symm, lt⟩)⟩
+  · intro a b _ _ eq
+    have he := congrArg (· % D) eq
+    exact Fin.ext ((encode_mod a.isLt R (v a)).symm.trans
+      (he.trans (encode_mod b.isLt R (v b))))
+  · intro y hy
+    obtain ⟨hm, lt⟩ := mem_filter.1 hy
+    obtain ⟨j, hj, hg, rfl⟩ := mem_keys.1 hm
+    obtain ⟨hvj, hji⟩ := ((code_lt hj hi).1 lt).resolve_left (by rw [hv]; omega)
+    exact ⟨⟨j, hj⟩, ⟨hg, hvj.trans hv, hji⟩, rfl⟩
+
+theorem ordinal_mono (hg : g j = g i) (hv : v j = v i) (le : j ≤ i) :
+    ordinal D R g v j ≤ ordinal D R g v i := by
+  rw [ordinal, ordinal, keys_same hg, code, code, hv]
+  exact orderedRank_mono _ (Nat.add_le_add_left le _)
 
 /-- A selected prefix of the initial class, within each segment. -/
 @[expose] def Prefix (D : ℕ) (g v : ℕ → ℕ) (keep : ℕ → Prop) : Prop :=

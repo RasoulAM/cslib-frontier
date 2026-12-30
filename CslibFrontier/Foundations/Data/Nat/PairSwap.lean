@@ -40,6 +40,12 @@ theorem pairSwap_div_two (n : ℕ) : pairSwap n / 2 = n / 2 := by
   unfold pairSwap
   split_ifs <;> omega
 
+/-- Halving preserves strict order unless the two numbers form a pair. -/
+theorem lt_iff_div_two_lt_div_two_of_ne_pairSwap {i j : ℕ} (h : i ≠ pairSwap j) :
+    i < j ↔ i / 2 < j / 2 := by
+  unfold pairSwap at h
+  split at h <;> omega
+
 /-- The other number of a pair has the other parity. -/
 theorem pairSwap_mod_two_eq_zero_iff (n : ℕ) : pairSwap n % 2 = 0 ↔ ¬n % 2 = 0 := by
   unfold pairSwap
