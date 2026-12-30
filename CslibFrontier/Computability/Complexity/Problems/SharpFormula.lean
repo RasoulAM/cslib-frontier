@@ -37,6 +37,8 @@ formula it accepts exactly one certificate of that length for each satisfying as
 * `Cslib.Logic.PL.QBF.modelCount`: the number of satisfying assignments of the free variables.
 * `Cslib.Logic.PL.QBF.distinctFreeVars`: the free variables without repetition.
 * `Cslib.Complexity.SharpFormula.verifier`: the counting verifier.
+* `Cslib.Logic.PL.QBF.distinctFreeVarsImpl`, `Cslib.Complexity.SharpFormula.trueVarsImpl`,
+  `Cslib.Complexity.SharpFormula.verifierImpl`: compiled hash-backed implementations.
 
 ## Main results
 
@@ -46,6 +48,10 @@ formula it accepts exactly one certificate of that length for each satisfying as
 * `Cslib.Logic.PL.QBF.three_mul_length_distinctFreeVars_le`,
   `Cslib.Complexity.SharpFormula.computableInPolyTime_length_distinctFreeVars`: the certificate
   length is at most a third of the length of the encoding and computable in unary.
+* `Cslib.Logic.PL.QBF.distinctFreeVars_eq_distinctFreeVarsImpl`,
+  `Cslib.Complexity.SharpFormula.trueVars_eq_trueVarsImpl`,
+  `Cslib.Complexity.SharpFormula.verifier_eq_verifierImpl`: `@[csimp]` equivalences for compiled
+  evaluation.
 
 ## References
 
@@ -91,6 +97,123 @@ theorem three_mul_length_distinctFreeVars_le (φ : QBF ℕ) :
     3 * φ.distinctFreeVars.length ≤ (Cslib.Complexity.encQBF φ).length := by
   exact (Nat.mul_le_mul_left 3 (List.eraseDupsBy_sublist.length_le.trans
     (length_freeVarList_le_length_tokens φ))).trans (Cslib.Complexity.three_mul_length_tokens_le φ)
+
+/-! ### Compiled free-variable extraction -/
+
+private def workMeasure {α : Type} : List (QBF ℕ ⊕ α) → ℕ
+  | [] => 0
+  | .inl φ :: rest => 2 * φ.size + workMeasure rest
+  | .inr _ :: rest => 1 + workMeasure rest
+
+private def freeVarsLoop :
+    List (QBF ℕ ⊕ ℕ) → Std.HashMap ℕ ℕ → Std.HashSet ℕ → List ℕ → List ℕ
+  | [], _, _, revOut => revOut.reverse
+  | .inl (.var v) :: work, bound, seen, revOut =>
+    if bound.getD v 0 == 0 && !seen.contains v then
+      freeVarsLoop work bound (seen.insert v) (v :: revOut)
+    else
+      freeVarsLoop work bound seen revOut
+  | .inl .top :: work, bound, seen, revOut =>
+    freeVarsLoop work bound seen revOut
+  | .inl .bot :: work, bound, seen, revOut =>
+    freeVarsLoop work bound seen revOut
+  | .inl (.not φ) :: work, bound, seen, revOut =>
+    freeVarsLoop (.inl φ :: work) bound seen revOut
+  | .inl (.and φ ψ) :: work, bound, seen, revOut =>
+    freeVarsLoop (.inl φ :: .inl ψ :: work) bound seen revOut
+  | .inl (.or φ ψ) :: work, bound, seen, revOut =>
+    freeVarsLoop (.inl φ :: .inl ψ :: work) bound seen revOut
+  | .inl (.ex v φ) :: work, bound, seen, revOut =>
+    freeVarsLoop (.inl φ :: .inr v :: work) (bound.insert v (bound.getD v 0 + 1)) seen revOut
+  | .inl (.all v φ) :: work, bound, seen, revOut =>
+    freeVarsLoop (.inl φ :: .inr v :: work) (bound.insert v (bound.getD v 0 + 1)) seen revOut
+  | .inr v :: work, bound, seen, revOut =>
+    freeVarsLoop work (bound.insert v (bound.getD v 0 - 1)) seen revOut
+termination_by work => workMeasure work
+decreasing_by
+  all_goals
+    simp only [workMeasure, QBF.size]
+    omega
+
+/-- Compiled single-pass `Std.HashMap`/`Std.HashSet` implementation of `distinctFreeVars`. -/
+def distinctFreeVarsImpl (φ : QBF ℕ) : List ℕ :=
+  freeVarsLoop [.inl φ] (Std.HashMap.emptyWithCapacity 0) (Std.HashSet.emptyWithCapacity 8) []
+
+private def workFreeVars : List (QBF ℕ ⊕ ℕ) → (ℕ → ℕ) → List ℕ
+  | [], _ => []
+  | .inl φ :: work, b => φ.freeVarList.filter (fun v => b v == 0) ++ workFreeVars work b
+  | .inr v :: work, b => workFreeVars work fun x => if x = v then b x - 1 else b x
+
+private theorem workFreeVars_quant (φ : QBF ℕ) (v : ℕ) (work : List (QBF ℕ ⊕ ℕ))
+    (bound : Std.HashMap ℕ ℕ) :
+    workFreeVars (.inl φ :: .inr v :: work)
+        (fun x => (bound.insert v (bound.getD v 0 + 1)).getD x 0) =
+      (φ.freeVarList.filter (· != v)).filter (fun x => bound.getD x 0 == 0) ++
+        workFreeVars work (fun x => bound.getD x 0) := by
+  simp only [workFreeVars, List.filter_filter]
+  congr 1
+  · refine List.filter_congr fun x _ => ?_
+    rw [Std.HashMap.getD_insert]
+    grind
+  · refine congrArg (workFreeVars work) (funext fun x => ?_)
+    rw [Std.HashMap.getD_insert]
+    grind
+
+private theorem freeVarsLoop_eq (work : List (QBF ℕ ⊕ ℕ))
+    (bound : Std.HashMap ℕ ℕ) (seen : Std.HashSet ℕ) (revOut : List ℕ)
+    (hseen : ∀ x, seen.contains x = revOut.contains x) :
+    freeVarsLoop work bound seen revOut =
+      List.eraseDupsBy.loop (fun a b => decide (a = b))
+        (workFreeVars work fun x => bound.getD x 0) revOut := by
+  fun_induction freeVarsLoop work bound seen revOut with
+  | case1 bound seen revOut => rfl
+  | case2 v work bound seen revOut hcond ih =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
+    have hany : revOut.any (fun b => decide (v = b)) = false := by
+      rw [hseen v] at hcond
+      grind [List.any_eq_false]
+    have hseen' (x : ℕ) : (seen.insert v).contains x = (v :: revOut).contains x := by
+      rw [Std.HashSet.contains_insert, List.contains_cons, hseen]
+      grind
+    rw [ih hseen']
+    simp only [workFreeVars, freeVarList, List.filter_cons, hcond.1, ↓reduceIte,
+      List.filter_nil, List.singleton_append, List.eraseDupsBy.loop, hany]
+  | case3 v work bound seen revOut hcond ih =>
+    rw [ih hseen]
+    simp only [workFreeVars, freeVarList, List.filter_cons, List.filter_nil]
+    cases hb : bound.getD v 0 == 0
+    · simp
+    · have hs : seen.contains v = true := by
+        simpa [hb] using hcond
+      have hany : revOut.any (fun b => decide (v = b)) = true := by
+        rw [hseen v] at hs
+        simpa [List.any_eq_true, List.contains_eq_mem] using hs
+      simp [List.eraseDupsBy.loop, hany]
+  | case4 work bound seen revOut ih | case5 work bound seen revOut ih
+  | case6 φ work bound seen revOut ih =>
+    rw [ih hseen]
+    simp [workFreeVars, freeVarList]
+  | case7 φ ψ work bound seen revOut ih | case8 φ ψ work bound seen revOut ih =>
+    rw [ih hseen]
+    simp [workFreeVars, freeVarList, List.filter_append, List.append_assoc]
+  | case9 v φ work bound seen revOut ih | case10 v φ work bound seen revOut ih =>
+    rw [ih hseen, workFreeVars_quant]
+    rfl
+  | case11 v work bound seen revOut ih =>
+    rw [ih hseen]
+    refine congrArg (fun l => List.eraseDupsBy.loop _ l revOut)
+      (congrArg (workFreeVars work) (funext fun x => ?_))
+    rw [Std.HashMap.getD_insert]
+    grind
+
+/-- Replace `QBF.distinctFreeVars` with `QBF.distinctFreeVarsImpl` during compilation. -/
+@[csimp]
+theorem distinctFreeVars_eq_distinctFreeVarsImpl : @distinctFreeVars = @distinctFreeVarsImpl := by
+  funext φ
+  rw [distinctFreeVarsImpl, freeVarsLoop_eq]
+  · simp [distinctFreeVars, List.eraseDupsBy, workFreeVars]
+  · intro x
+    simp [Std.HashSet.contains_emptyWithCapacity]
 
 end Cslib.Logic.PL.QBF
 
@@ -182,6 +305,133 @@ theorem computableInPolyTime_verifier :
   unfold verifier
   exact computableInPolyTime_evalTokens.comp
     (g := fun x : QBF ℕ × List Bool => (x.1, trueVars x.1.distinctFreeVars x.2)) (by polytime)
+
+/-! ### Compiled verifier implementation -/
+
+private def buildValMap : List ℕ → List Bool → Std.HashMap ℕ Bool → Std.HashMap ℕ Bool
+  | [], _, m => m
+  | _ :: _, [], m => m
+  | v :: vs, b :: w, m => buildValMap vs w (m.insertIfNew v b)
+
+/-- Compiled single-pass `Std.HashMap` implementation of `trueVars`. -/
+def trueVarsImpl (vs : List ℕ) (w : List Bool) : List ℕ :=
+  if w.isEmpty then []
+  else
+    let valMap := buildValMap vs w (Std.HashMap.emptyWithCapacity 8)
+    vs.filter fun v => valMap.getD v false
+
+private theorem buildValMap_getElem? (vs : List ℕ) (w : List Bool) (m : Std.HashMap ℕ Bool)
+    (v : ℕ) :
+    (buildValMap vs w m)[v]? = m[v]?.or (if v ∈ vs then w[vs.idxOf v]? else none) := by
+  induction vs generalizing w m with
+  | nil => simp [buildValMap]
+  | cons x vs ih =>
+    cases w with
+    | nil => simp [buildValMap]
+    | cons b w =>
+      rw [buildValMap, ih, Std.HashMap.getElem?_insertIfNew]
+      by_cases hxv : x = v
+      · subst hxv
+        by_cases hxm : x ∈ m
+        · simp [hxm]
+        · simp [hxm]
+      · simp [hxv, Ne.symm hxv, List.idxOf_cons_ne _ hxv]
+
+private theorem buildValMap_getD_empty (vs : List ℕ) (w : List Bool) (v : ℕ) :
+    (buildValMap vs w (Std.HashMap.emptyWithCapacity 8)).getD v false =
+      (trueVars vs w).contains v := by
+  rw [Std.HashMap.getD_eq_getD_getElem?, buildValMap_getElem?]
+  by_cases hv : v ∈ vs
+  · simp [trueVars, hv, List.getD_eq_getElem?_getD]
+  · simp [trueVars, hv]
+
+/-- Replace `SharpFormula.trueVars` with `SharpFormula.trueVarsImpl` during compilation. -/
+@[csimp]
+theorem trueVars_eq_trueVarsImpl : @trueVars = @trueVarsImpl := by
+  funext vs w
+  cases w with
+  | nil => simp [trueVars, trueVarsImpl]
+  | cons b w =>
+    simp only [trueVarsImpl, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, trueVars]
+    refine List.filter_congr fun v hv => ?_
+    rw [buildValMap_getD_empty]
+    simp [trueVars, hv]
+
+private def evalLoop (σ : ℕ → Bool) :
+    List (QBF ℕ ⊕ (QBF.Kind × ℕ)) → List Bool → List Bool
+  | [], stack => stack
+  | .inl (.var v) :: work, stack =>
+    evalLoop σ work (QBF.evalStep σ stack (.var, v))
+  | .inl .top :: work, stack =>
+    evalLoop σ work (QBF.evalStep σ stack (.top, 0))
+  | .inl .bot :: work, stack =>
+    evalLoop σ work (QBF.evalStep σ stack (.bot, 0))
+  | .inl (.not φ) :: work, stack =>
+    evalLoop σ (.inl φ :: .inr (.not, 0) :: work) stack
+  | .inl (.and φ ψ) :: work, stack =>
+    evalLoop σ (.inl ψ :: .inl φ :: .inr (.and, 0) :: work) stack
+  | .inl (.or φ ψ) :: work, stack =>
+    evalLoop σ (.inl ψ :: .inl φ :: .inr (.or, 0) :: work) stack
+  | .inl (.ex v φ) :: work, stack =>
+    evalLoop σ (.inl φ :: .inr (.ex, v) :: work) stack
+  | .inl (.all v φ) :: work, stack =>
+    evalLoop σ (.inl φ :: .inr (.all, v) :: work) stack
+  | .inr t :: work, stack =>
+    evalLoop σ work (QBF.evalStep σ stack t)
+termination_by work => QBF.workMeasure work
+decreasing_by
+  all_goals
+    simp only [QBF.workMeasure, QBF.size]
+    omega
+
+/-- Compiled linear-pass implementation of `verifier` with hoisted variable-value hash map. -/
+def verifierImpl : QBF ℕ × List Bool → Bool
+  | (φ, w) =>
+    let valMap :=
+      if w.isEmpty then Std.HashMap.emptyWithCapacity 0
+      else buildValMap (QBF.distinctFreeVarsImpl φ) w (Std.HashMap.emptyWithCapacity 8)
+    (evalLoop (fun v => valMap.getD v false) [.inl φ] []).headD false
+
+private def evalWorkStep (σ : ℕ → Bool) (stack : List Bool) :
+    QBF ℕ ⊕ (QBF.Kind × ℕ) → List Bool
+  | .inl φ => φ.tokens.reverse.foldl (QBF.evalStep σ) stack
+  | .inr t => QBF.evalStep σ stack t
+
+private theorem evalLoop_eq (σ : ℕ → Bool)
+    (work : List (QBF ℕ ⊕ (QBF.Kind × ℕ))) (stack : List Bool) :
+    evalLoop σ work stack = work.foldl (evalWorkStep σ) stack := by
+  fun_induction evalLoop σ work stack with
+  | case1 stack => rfl
+  | case2 v work stack ih | case3 work stack ih | case4 work stack ih | case10 t work stack ih =>
+    exact ih
+  | case5 φ work stack ih | case8 v φ work stack ih | case9 v φ work stack ih =>
+    rw [ih]
+    simp [evalWorkStep, QBF.tokens]
+  | case6 φ ψ work stack ih | case7 φ ψ work stack ih =>
+    rw [ih]
+    simp [evalWorkStep, QBF.tokens]
+
+/-- Replace `SharpFormula.verifier` with `SharpFormula.verifierImpl` during compilation. -/
+@[csimp]
+theorem verifier_eq_verifierImpl : @verifier = @verifierImpl := by
+  funext ⟨φ, w⟩
+  simp only [verifier, verifierImpl]
+  rw [evalLoop_eq]
+  simp only [List.foldl_cons, List.foldl_nil, evalWorkStep]
+  cases w with
+  | nil =>
+    have hfun : (fun v => (trueVars φ.distinctFreeVars []).contains v) =
+        fun v => (Std.HashMap.emptyWithCapacity 0 : Std.HashMap ℕ Bool).getD v false := by
+      funext v
+      simp [trueVars]
+    simp only [List.isEmpty_nil, ↓reduceIte, hfun]
+  | cons b w =>
+    have hfun : (fun v => (trueVars φ.distinctFreeVars (b :: w)).contains v) =
+        fun v => (buildValMap (QBF.distinctFreeVarsImpl φ) (b :: w)
+          (Std.HashMap.emptyWithCapacity 8)).getD v false := by
+      funext v
+      rw [← QBF.distinctFreeVars_eq_distinctFreeVarsImpl, buildValMap_getD_empty]
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hfun]
 
 end SharpFormula
 
