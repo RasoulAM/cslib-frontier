@@ -41,6 +41,7 @@ antichain live in `CslibFrontier.Algorithms.WordRAM.ChainCover`.
   antichain, matching, and chain count.
 * `mergeChains`, `chainLabels`, `uncoveredStep`: the steps of the algorithm.
 * `minChainCover`: the pure algorithm.
+* `minChainCoverImpl`: direct-mate compiled backend for `minChainCover`.
 
 ## Main results
 
@@ -49,6 +50,8 @@ antichain live in `CslibFrontier.Algorithms.WordRAM.ChainCover`.
   maximum antichain and the labels form a minimum chain cover.
 * `chainLabels_eq_foldl_rowMate`: row-mate fold characterization of `chainLabels` for matchings
   (used by the word-RAM realization).
+* `minChainCover_eq_minChainCoverImpl`: unconditional `@[csimp]` refinement equating
+  `minChainCover` with `minChainCoverImpl`.
 
 ## References
 
@@ -312,5 +315,167 @@ theorem card_antichain_le_of_isChain_fibre {k : ℕ} {f : α → Fin k}
     (by simpa only [Finset.coe_map, Equiv.coe_toEmbedding] using hanti) hf
 
 end Proofs
+
+/-! ### Executable direct-mate backend -/
+
+section Executable
+
+/-- Scatter a right-indexed mate vector into a flat left-indexed row-mate vector. -/
+private def scatterRowMate (mate : Vector (Option (Fin n)) n) : Vector (Option (Fin n)) n :=
+  Fin.foldl n (fun rm v =>
+    match mate[v.val] with
+    | some u => rm.set u.val (some v)
+    | none => rm) (Vector.replicate n none)
+
+/-- Relabel `lab` in place via `Vector.map`, merging `v`'s chain into `u`'s chain. -/
+private def mergeChainsInPlace (lab : Vector (Fin n) n) (u v : Fin n) : Vector (Fin n) n :=
+  let newLab := lab[u.val]
+  let oldLab := lab[v.val]
+  if newLab == oldLab then lab
+  else lab.map fun c => if c == oldLab then newLab else c
+
+/-- Merge chains along every left-indexed mate in `rowMate`, starting from identity labels. -/
+private def mergeAllChains (rowMate : Vector (Option (Fin n)) n) : Vector (Fin n) n :=
+  Fin.foldl n (fun lab u =>
+    match rowMate[u.val] with
+    | some v => mergeChainsInPlace lab u v
+    | none => lab) (Vector.ofFn id)
+
+/-- Direct `O(1)` test for whether index `i` is missed on both sides by the König cover of `st`. -/
+private def isUncovered (st : HKLoopResult n n) (i : Fin n) : Bool :=
+  match st.dist[i.val] with
+  | none => false
+  | some _ =>
+    match st.mate[i.val] with
+    | none => true
+    | some w => st.dist[w.val].isNone
+
+/-- Collect the uncovered antichain indices from `st` in ascending order in `O(n)` steps. -/
+private def collectAntichainList (st : HKLoopResult n n) : List (Fin n) :=
+  Fin.foldr n (fun i acc => if isUncovered st i then i :: acc else acc) []
+
+/-- Collect the matched pairs from `mate` in ascending right-endpoint order in `O(n)` steps. -/
+private def collectMatchingList (mate : Vector (Option (Fin n)) n) : List (Fin n × Fin n) :=
+  Fin.foldr n (fun v acc =>
+    match mate[v.val] with
+    | some u => (u, v) :: acc
+    | none => acc) []
+
+private theorem mergeChainsInPlace_eq (lab : Vector (Fin n) n) (u v : Fin n) :
+    mergeChainsInPlace lab u v = mergeChains lab (u, v) := by
+  apply Vector.ext
+  intro i hi
+  grind [mergeChainsInPlace, mergeChains, vget]
+
+private theorem scatterRowMate_eq_some_iff {mate : Vector (Option (Fin n)) n}
+    (hinj : ∀ u v₁ v₂, vget mate v₁ = some u → vget mate v₂ = some u → v₁ = v₂)
+    (u v : Fin n) :
+    vget (scatterRowMate mate) u = some v ↔ vget mate v = some u := by
+  suffices ∀ (l : List (Fin n)) (rm : Vector (Option (Fin n)) n),
+      (∀ a b, vget rm a = some b → vget mate b = some a) →
+      ∀ a b, vget (l.foldl (fun rm x =>
+          match mate[x.val] with | some w => rm.set w.val (some x) | none => rm) rm) a = some b ↔
+        vget rm a = some b ∨ (b ∈ l ∧ vget mate b = some a) by
+    rw [scatterRowMate, Fin.foldl_eq_finRange_foldl,
+      this (List.finRange n) (Vector.replicate n none) (by grind [vget])]
+    grind [vget]
+  intro l
+  induction l with
+  | nil => exact fun _ _ _ _ => by simp only [List.foldl_nil, List.not_mem_nil, false_and, or_false]
+  | cons x l ih =>
+    intro rm hrm a b
+    rw [List.foldl_cons]
+    cases hx : mate[x.val] with
+    | none => exact (ih rm hrm a b).trans (by grind [vget])
+    | some w =>
+      have hrm' : ∀ c d, vget (rm.set w.val (some x)) c = some d → vget mate d = some c :=
+        fun c d h => by grind [vget, Fin.ext_iff]
+      rw [ih _ hrm' a b]
+      have h1 : a = w → vget mate b = some a → b = x := fun haw hb => hinj a b x hb (haw ▸ hx)
+      have h2 : a = w → vget rm a = some b → b = x := fun haw hr => h1 haw (hrm a b hr)
+      simp only [vget, Vector.getElem_set, List.mem_cons]
+      grind [vget, Fin.ext_iff]
+
+private theorem collectAntichainList_eq_filter (st : HKLoopResult n n) :
+    collectAntichainList st = (List.finRange n).filter (isUncovered st) := by
+  rw [collectAntichainList, Fin.foldr_eq_finRange_foldr]
+  induction List.finRange n with
+  | nil => rfl
+  | cons i l ih =>
+    simp only [List.foldr_cons, List.filter_cons, ih]
+
+private theorem nodup_collectAntichainList (st : HKLoopResult n n) :
+    (collectAntichainList st).Nodup :=
+  collectAntichainList_eq_filter st ▸ (List.nodup_finRange n).filter _
+
+private theorem collectMatchingList_eq_filterMap (mate : Vector (Option (Fin n)) n) :
+    collectMatchingList mate =
+      (List.finRange n).filterMap (fun v => mate[v.val].map (·, v)) := by
+  rw [collectMatchingList, Fin.foldr_eq_finRange_foldr]
+  induction List.finRange n with
+  | nil => rfl
+  | cons v l ih =>
+    simp only [List.foldr_cons, List.filterMap_cons, ih]
+    cases mate[v.val] <;> rfl
+
+private theorem nodup_collectMatchingList (mate : Vector (Option (Fin n)) n) :
+    (collectMatchingList mate).Nodup := by
+  rw [collectMatchingList_eq_filterMap]
+  exact (List.nodup_finRange n).filterMap fun v₁ v₂ p h₁ h₂ => by
+    simp only [Option.mem_def, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨_, _, rfl⟩ := h₁
+    obtain ⟨_, _, h⟩ := h₂
+    exact congrArg Prod.snd h.symm
+
+/-- Direct-mate compiled backend for `minChainCover`: runs `hkLoop` on `denseBipAdj n n` once,
+scatters `st.mate` into a flat left-indexed row-mate vector in `O(n)` array operations, merges
+chain labels in place via `Vector.map` in `O(|M| * n) = O(n^2)` array operations (avoiding the
+`n^2` pair scan and linear `Finset` membership tests of `chainLabels`), and builds the uncovered
+antichain and matching `Finset`s directly from `st.dist` and `st.mate` in `O(n)` list operations
+(separate from the `hkLoop` matching phase and caller-supplied `[DecidableLT α]` and `e` costs). -/
+def minChainCoverImpl [LT α] [DecidableLT α] (e : Fin n ≃ α) : ChainCoverOutput n :=
+  let st := hkLoop (enumLtGraph e) (denseBipAdj n n) (n + 1) 0 (Vector.replicate n none)
+  let labels := mergeAllChains (scatterRowMate st.mate)
+  let antichain : Finset (Fin n) :=
+    ⟨Multiset.ofList (collectAntichainList st), nodup_collectAntichainList st⟩
+  let matching : Finset (Fin n × Fin n) :=
+    ⟨Multiset.ofList (collectMatchingList st.mate), nodup_collectMatchingList st.mate⟩
+  ⟨labels, antichain, matching⟩
+
+/-- Unconditional `@[csimp]` refinement equating `minChainCover` with its direct-mate
+`minChainCoverImpl` backend. -/
+@[csimp] theorem minChainCover_eq_minChainCoverImpl :
+    @minChainCover = @minChainCoverImpl := by
+  funext α n _ _ e
+  rw [minChainCover_eq, minChainCoverImpl]
+  set st := hkLoop (enumLtGraph e) (denseBipAdj n n) (n + 1) 0 (Vector.replicate n none) with hst
+  have hmatch_eq : (hopcroftKarpDense (enumLtGraph e)).matching = mateMatching st.mate :=
+    hopcroftKarp_matching_eq_mateMatching
+  have hrow : ∀ u v, vget (scatterRowMate st.mate) u = some v ↔
+      (u, v) ∈ (hopcroftKarpDense (enumLtGraph e)).matching := fun u v => by
+    have hM := hmatch_eq ▸ (hopcroftKarpDense_correct (enumLtGraph e)).1.1
+    rw [hmatch_eq, mem_mateMatching]
+    exact scatterRowMate_eq_some_iff (fun w v₁ v₂ h₁ h₂ =>
+      hM.2.1 w v₁ v₂ (mem_mateMatching.mpr h₁) (mem_mateMatching.mpr h₂)) u v
+  refine (ChainCoverOutput.mk.injEq ..).mpr ⟨?_, ?_, ?_⟩
+  · rw [chainLabels_eq_foldl_rowMate (vget (scatterRowMate st.mate)) hrow, mergeAllChains,
+      Fin.foldl_eq_finRange_foldl]
+    congr 1
+    funext lab u
+    dsimp only [vget]
+    cases (scatterRowMate st.mate)[u.val] <;> simp only [mergeChainsInPlace_eq]
+  · ext i
+    simp only [mem_uncovered, hopcroftKarpDense, hopcroftKarp, ← hst,
+      mem_foldl_hkCoverLeftStep, mem_foldl_hkCoverRightStep, Finset.notMem_empty,
+      List.mem_finRange, true_and, false_or, Finset.mem_mk, Multiset.mem_coe,
+      collectAntichainList_eq_filter, List.mem_filter, isUncovered, vget]
+    cases st.dist[i.val] <;> cases st.mate[i.val] <;> grind [Option.isNone_iff_eq_none]
+  · ext ⟨u, v⟩
+    simp only [hmatch_eq, mem_mateMatching, Finset.mem_mk, Multiset.mem_coe,
+      collectMatchingList_eq_filterMap, List.mem_filterMap, List.mem_finRange, true_and,
+      Option.map_eq_some_iff, Prod.mk.injEq]
+    exact ⟨fun h => ⟨v, u, h, rfl, rfl⟩, fun ⟨_, _, h, rfl, rfl⟩ => h⟩
+
+end Executable
 
 end Cslib.Algorithms.Lean.MaxFlow
