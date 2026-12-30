@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.BinaryEntropy
 import CslibFrontier.Foundations.Data.Nat.Choose.Entropy
+import CslibFrontier.Foundations.Probability.BinaryEntropy
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -105,11 +106,9 @@ theorem qaryInnerExponent_spec {q : ℕ} {p r : ℝ} (hq : 2 ≤ q)
   change 0 < L at hL
   change _ = p * L - _ at htangent
   have tangent (x) (h : p < x) (hx : x < 1) : qaryEntropy q x < x * L - log (1 - p) := by
-    have hs := strictConcaveOn_qaryEntropy.slope_lt_of_hasDerivAt
-      ⟨hp0.le, hp1.le⟩ ⟨(hp0.trans h).le, hx.le⟩ h
-      (hasDerivAt_qaryEntropy (q := q) hp0.ne' hp1.ne)
-    rw [slope_def_field, div_lt_iff₀ (sub_pos.mpr h)] at hs
-    change _ < L * _ at hs
+    have hs := Cslib.Probability.qaryEntropy_lt_tangent (q := q)
+      ⟨hp0, hp1⟩ ⟨(hp0.trans h).le, hx.le⟩ h.ne'
+    rw [deriv_qaryEntropy (q := q) hp0.ne' hp1.ne] at hs
     linarith
   let θ := (log (1 - p) + (1 - r) * log q) / L
   have hθ : p < θ := by

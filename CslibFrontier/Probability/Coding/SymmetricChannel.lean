@@ -194,6 +194,15 @@ theorem qarySymmetric_apply_toReal (hp : p ∈ Set.Icc 0 1) (x y : F) :
   rw [PMF.map_equiv_apply, qaryNoise_apply_toReal]
   simp only [ne_eq, Equiv.symm_apply_eq, Equiv.coe_addLeft, add_zero, ite_not]
 
+/-- The output event for a fixed transmitted word is the pullback of that event
+under addition of the transmitted word to the independent noise. -/
+theorem qarySymmetric_toOuterMeasure (hp : p ∈ Set.Icc 0 1) (x : ι → F)
+    (E : Set (ι → F)) :
+    (PMF.pi (qarySymmetric hp ∘ x)).toOuterMeasure E =
+      (PMF.pi fun _ : ι => qaryNoise hp).toOuterMeasure ((x + ·) ⁻¹' E) := by
+  simp only [Function.comp_def, qarySymmetric, PMF.pi_map, PMF.toOuterMeasure_map_apply]
+  rfl
+
 /-- The likelihood of a word on the q-ary symmetric channel depends only on its distance. -/
 theorem pi_qarySymmetric_apply_toReal (hp : p ∈ Set.Icc 0 1) (x y : ι → F) :
     (PMF.pi (qarySymmetric hp ∘ x) y).toReal =
@@ -213,9 +222,7 @@ theorem memorylessError_qarySymmetric (hp : p ∈ Set.Icc 0 1) {M : Type*}
     (x : ι → F) (D : (ι → F) → M) (m : M) :
     memorylessError (qarySymmetric hp) x D m =
       ((PMF.pi (fun _ : ι => qaryNoise hp)).toOuterMeasure {e | D (x + e) ≠ m}).toReal := by
-  unfold memorylessError
-  simp only [Function.comp_def, qarySymmetric, PMF.pi_map, PMF.toOuterMeasure_map_apply]
-  rfl
+  exact congrArg ENNReal.toReal (qarySymmetric_toOuterMeasure hp x {y | D y ≠ m})
 
 end Channel
 

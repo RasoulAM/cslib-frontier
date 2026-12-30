@@ -85,11 +85,11 @@ lemma noisyVecChannel_apply (k : ℕ) (ρ : Fin k → ℝ)
 /-- Heterogeneous `k`-bit erasure channel `E_η(x)` with keep probabilities `η : Fin k → ℝ`. -/
 noncomputable def erasureVecChannel (k : ℕ) (η : Fin k → ℝ)
     (hη : ∀ i, η i ∈ Set.Icc (0 : ℝ) 1) (x : Fin k → Bool) : PMF (Fin k → Option Bool) :=
-  pi fun i => erasureBitChannel (η i) (hη i) (x i)
+  pi fun i => erasureChannel ⟨η i, hη i⟩ (x i)
 
 lemma erasureVecChannel_apply (k : ℕ) (η : Fin k → ℝ)
     (hη : ∀ i, η i ∈ Set.Icc (0 : ℝ) 1) (x : Fin k → Bool) (z : Fin k → Option Bool) :
-    erasureVecChannel k η hη x z = ∏ i : Fin k, erasureBitChannel (η i) (hη i) (x i) (z i) :=
+    erasureVecChannel k η hη x z = ∏ i : Fin k, erasureChannel ⟨η i, hη i⟩ (x i) (z i) :=
   pi_apply _ _
 
 /-- Coordinatewise square of a `[0, 1]`-valued bias vector remains in `[0, 1]`. -/
@@ -107,7 +107,7 @@ private lemma noisyVecChannel_succ (k : ℕ) (ρ : Fin (k + 1) → ℝ)
 private lemma erasureVecChannel_succ (k : ℕ) (η : Fin (k + 1) → ℝ)
     (hη : ∀ i, η i ∈ Set.Icc (0 : ℝ) 1) (x : Fin (k + 1) → Bool) :
     erasureVecChannel (k + 1) η hη x =
-      (erasureBitChannel (η 0) (hη 0) (x 0)).bind fun z0 =>
+      (erasureChannel ⟨η 0, hη 0⟩ (x 0)).bind fun z0 =>
         (erasureVecChannel k (Fin.tail η) (fun i => hη i.succ) (Fin.tail x)).map (Fin.cons z0) :=
   pi_fin_succ_dep _
 
@@ -189,7 +189,7 @@ private lemma cond_vec_Y'_law {υ : Type*} (k : ℕ) (ρ : Fin (k + 1) → ℝ)
     cond.map (fun t => (t.1, t.2.2.1 0)) =
       ν.bind (fun p => (noisyBitChannel (ρ 0) (hρ 0) p.2).map (p.1, ·)) ∧
     cond.map (fun t => (t.1, t.2.2.2 0)) =
-      ν.bind (fun p => (erasureBitChannel ((ρ 0) ^ 2) (vecSq_mem_unit hρ 0) p.2).map (p.1, ·)) := by
+      ν.bind (fun p => (erasureChannel ⟨(ρ 0) ^ 2, vecSq_mem_unit hρ 0⟩ p.2).map (p.1, ·)) := by
   set C := coupledVecChannels (k + 1) ρ hρ μ
   let M : PMF ((Fin k → Bool) × (υ × Bool)) :=
     μ.bind fun ux =>
@@ -197,7 +197,7 @@ private lemma cond_vec_Y'_law {υ : Type*} (k : ℕ) (ρ : Fin (k + 1) → ℝ)
         fun q => (q, (ux.1, ux.2 0))
   refine cond_bind_two_kernels C (fun t => Fin.tail t.2.2.1) (fun t => (t.1, t.2.1 0))
     (fun t => (t.1, t.2.2.1 0)) (fun t => (t.1, t.2.2.2 0)) M
-    (noisyBitChannel (ρ 0) (hρ 0)) (erasureBitChannel ((ρ 0) ^ 2) (vecSq_mem_unit hρ 0))
+    (noisyBitChannel (ρ 0) (hρ 0)) (erasureChannel ⟨(ρ 0) ^ 2, vecSq_mem_unit hρ 0⟩)
     hy' ?_ ?_ ?_
   · simp [C, M, coupledVecChannels, noisyVecChannel_succ, pmf_norm, PMF.bind_const]
   · simp only [C, M, coupledVecChannels, noisyVecChannel_succ, pmf_norm, pmf_map_const,
@@ -226,7 +226,7 @@ private lemma cond_vec_Z0_law {υ : Type*} (k : ℕ) (ρ : Fin (k + 1) → ℝ)
   let hρ' : ∀ i, Fin.tail ρ i ∈ Set.Icc (0 : ℝ) 1 := fun i => hρ i.succ
   let M : PMF (Option Bool × (υ × (Fin k → Bool))) :=
     μ.bind fun ux =>
-      (erasureBitChannel ((ρ 0) ^ 2) (vecSq_mem_unit hρ 0) (ux.2 0)).map
+      (erasureChannel ⟨(ρ 0) ^ 2, vecSq_mem_unit hρ 0⟩ (ux.2 0)).map
         fun z => (z, (ux.1, Fin.tail ux.2))
   refine cond_bind_two_kernels C (fun t => t.2.2.2 0) (fun t => (t.1, Fin.tail t.2.1))
     (fun t => (t.1, Fin.tail t.2.2.1)) (fun t => (t.1, Fin.tail t.2.2.2)) M

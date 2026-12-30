@@ -35,6 +35,17 @@ namespace Cslib.Code
 
 open Finset
 
+variable {ι : Type*} [Fintype ι]
+
+/-- The positions explicitly erased in a received word. -/
+def erasedCoordinates {α : Type*} (y : ι → Option α) : Finset ι :=
+  univ.filter fun i => (y i).isNone
+
+/-- An erased coordinate carries the value `none`. -/
+@[simp] theorem mem_erasedCoordinates {α : Type*} (y : ι → Option α) (i : ι) :
+    i ∈ erasedCoordinates y ↔ y i = none := by
+  cases hy : y i <;> simp [erasedCoordinates, hy]
+
 variable {ι : Type*} [Fintype ι] [DecidableEq ι] {β : ι → Type*} [∀ i, DecidableEq (β i)]
 
 /-- With no erasures the error count is the ordinary Hamming distance. -/

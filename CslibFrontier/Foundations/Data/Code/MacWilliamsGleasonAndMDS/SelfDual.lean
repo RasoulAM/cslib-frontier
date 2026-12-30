@@ -131,6 +131,13 @@ theorem homWeightEnum_eq_homog (C : Submodule F (Fin n → F)) [DecidablePred (�
   sum_congr rfl fun _ hw => by
     rw [coeff_weightPoly_le C (Nat.lt_succ_iff.mp (mem_range.mp hw))]
 
+/-- The univariate weight enumerator has a monomial for each codeword. -/
+theorem weightPoly_eq_sum (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)] :
+    weightPoly C = ∑ c : C, Polynomial.X ^ vecHammingWeight c.val := by
+  simpa [weightPoly, homWeightEnum] using
+    congrArg (MvPolynomial.aeval (R := ℤ) ![(1 : Polynomial ℤ), Polynomial.X])
+      (homWeightEnum_eq_sum_monomials C)
+
 end WeightPoly
 
 /-- A polynomial whose coefficients vanish above `N` equals its truncated power expansion. -/

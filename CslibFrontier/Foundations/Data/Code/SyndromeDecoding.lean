@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.Basic
+public import CslibFrontier.Foundations.Data.Code.CoveringRadius
 public import CslibFrontier.Foundations.Data.Code.TietavainenPerfectCodesAndGolay.Basic
 import CslibFrontier.Foundations.Data.Hamming
 
@@ -77,6 +78,22 @@ theorem existsUnique_codeword_iff_existsUnique_error [Fintype ι] {C : Set (ι �
   change _ ↔ σ (-c + w) = σ w ∧ hammingNorm (-c + w) ≤ t
   rw [eq_comm (a := σ _), hσ, sub_eq_add_neg, neg_add_rev, neg_neg, add_neg_cancel_left,
     ← hammingDist_eq_hammingNorm, hammingDist_comm]
+
+/-- A covering radius is a bound on the minimum error weight in every attainable
+syndrome. For a surjective parity-check map this ranges over every syndrome. -/
+theorem hammingCoveringRadius_le_iff_exists_error [Fintype ι] {B : Type*} [AddCommGroup B]
+    [DecidableEq B] {C : Set (ι → B)} {σ : (ι → B) → S} (hσ : ∀ x y, σ x = σ y ↔ x - y ∈ C) :
+    hammingCoveringRadius C ≤ t ↔ ∀ s ∈ Set.range σ, ∃ e, σ e = s ∧ hammingNorm e ≤ t := by
+  rw [hammingCoveringRadius_le_iff, Set.forall_mem_range]
+  constructor
+  · intro h w
+    obtain ⟨c, hc, hd⟩ := h w
+    have he : w - (w - c) = c := by rw [sub_sub_cancel]
+    exact ⟨w - c, ((hσ w (w - c)).mpr (he.symm ▸ hc)).symm,
+      (ForMathlib.hammingNorm_sub w c).trans_le hd⟩
+  · intro h w
+    obtain ⟨e, he, hd⟩ := h w
+    exact ⟨w - e, (hσ w e).mp he.symm, by rwa [← ForMathlib.hammingNorm_sub, sub_sub_cancel]⟩
 
 /-- A perfect code has exactly one correctable error per attainable syndrome, and conversely. -/
 theorem isPerfectCode_iff_existsUnique_error {C : Finset (Fin n → A)}

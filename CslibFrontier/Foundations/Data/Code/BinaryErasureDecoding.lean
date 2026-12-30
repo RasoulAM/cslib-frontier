@@ -20,7 +20,6 @@ observations determines whether to use the second
 
 ## Main definitions
 
-* `Cslib.Code.erasedCoordinates`: positions tagged with `none`.
 * `Cslib.Code.decodeBinaryErasures`: reduction to at most two invocations of an error decoder.
 
 ## Main results
@@ -37,16 +36,6 @@ open Finset
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι]
 
-/-- The positions explicitly erased in a received word. -/
-def erasedCoordinates {α : Type*} (y : ι → Option α) : Finset ι :=
-  univ.filter fun i => (y i).isNone
-
-omit [DecidableEq ι] in
-/-- An erased coordinate carries the value `none`. -/
-@[simp] theorem mem_erasedCoordinates {α : Type*} (y : ι → Option α) (i : ι) :
-    i ∈ erasedCoordinates y ↔ y i = none := by
-  cases hy : y i <;> simp [erasedCoordinates, hy]
-
 /-- Across the all-zero and all-one fillings, an erased coordinate contributes once,
 an unerased wrong bit twice and an unerased correct bit zero times. -/
 theorem hammingDist_fill_binary_add (y : ι → Option Bool) (x : ι → Bool) :
@@ -55,7 +44,10 @@ theorem hammingDist_fill_binary_add (y : ι → Option Bool) (x : ι → Bool) :
         #(erasedCoordinates y) := by
   unfold hammingDist disagreementsOutside
   simp only [two_mul, card_filter, ← sum_add_distrib]
-  rw [erasedCoordinates, card_filter, ← sum_add_distrib]
+  have hmask : erasedCoordinates y = univ.filter (fun i => (y i).isNone) := by
+    ext i
+    cases hi : y i <;> simp [hi]
+  rw [hmask, card_filter, ← sum_add_distrib]
   apply sum_congr rfl
   intro i _
   cases hy : y i <;> cases hx : x i <;> simp [*]

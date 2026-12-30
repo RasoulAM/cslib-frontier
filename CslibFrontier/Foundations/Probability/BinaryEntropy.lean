@@ -30,6 +30,8 @@ single proof.
 
 ## Main results
 
+* `Cslib.Probability.qaryEntropy_lt_tangent`: strict concavity in tangent form.
+
 * `Cslib.Probability.binaryEntropy_zero`, `Cslib.Probability.binaryEntropy_one`,
   `Cslib.Probability.binaryEntropy_two_inv`, `Cslib.Probability.binaryEntropy_symm`: normalization
   and reflection symmetry of base-2 binary entropy.
@@ -43,6 +45,23 @@ single proof.
 public section
 
 namespace Cslib.Probability
+
+open Real Set in
+/-- The q-ary entropy graph is strictly below any interior tangent at every other
+point of the probability interval [Roth2006], Problem 4.31(3), p. 133. -/
+theorem qaryEntropy_lt_tangent {q : ℕ} {θ x : ℝ} (hθ : θ ∈ Set.Ioo 0 1)
+    (hx : x ∈ Set.Icc 0 1) (hne : x ≠ θ) :
+    qaryEntropy q x < qaryEntropy q θ + deriv (qaryEntropy q) θ * (x - θ) := by
+  have hd := hasDerivAt_qaryEntropy (q := q) hθ.1.ne' hθ.2.ne
+  rw [hd.deriv]
+  rcases lt_or_gt_of_ne hne with h | h
+  · have hs := strictConcaveOn_qaryEntropy.lt_slope_of_hasDerivAt hx (Ioo_subset_Icc_self hθ) h hd
+    rw [slope_def_field, lt_div_iff₀ (sub_pos.mpr h)] at hs
+    linarith
+  · have hs := strictConcaveOn_qaryEntropy.slope_lt_of_hasDerivAt (Ioo_subset_Icc_self hθ) hx h hd
+    rw [slope_def_field, div_lt_iff₀ (sub_pos.mpr h)] at hs
+    linarith
+
 
 /-- Base-2 binary entropy `H₂(p) = (-p log₂ p - (1 - p) log₂ (1 - p))`. -/
 @[expose] noncomputable def binaryEntropy (p : ℝ) : ℝ :=

@@ -284,6 +284,53 @@ private theorem coeff_krawtchoukPoly_genfun (q : K) {n w : ℕ} (hw : w ≤ n) (
     Cslib.ForMathlib.Polynomial.coeff_one_add_C_mul_X_pow]
   ring
 
+/-- Roth's alternative binomial formula for the Krawtchouk values [Roth2006],
+Chapter 4, Problem 4.16, p. 124. -/
+theorem _root_.Cslib.ForMathlib.Polynomial.eval_krawtchoukPoly_natCast_alternative
+    (q : K) {n w : ℕ} (hw : w ≤ n) (k : ℕ) :
+    (krawtchoukPoly K q n k).eval (w : K) =
+      ∑ j ∈ Finset.range (k + 1),
+        (w.choose j : K) * ((n - j).choose (k - j) : K) * (-q) ^ j * (q - 1) ^ (k - j) := by
+  let a : K[X] := 1 + C (q - 1) * X
+  have hsplit : (1 - X : K[X]) = C (-q) * X + a := by
+    dsimp only [a]
+    rw [map_neg, map_sub, map_one]
+    ring
+  rw [← coeff_krawtchoukPoly_genfun q hw k]
+  change (a ^ (n - w) * (1 - X) ^ w).coeff k = _
+  rw [hsplit, add_pow (C (-q) * X) a w, Finset.mul_sum, finsetSum_coeff]
+  have hcoeff (j : ℕ) (hj : j ≤ w) :
+      (a ^ (n - w) * ((C (-q) * X) ^ j * a ^ (w - j) * (w.choose j : K[X]))).coeff k =
+        (w.choose j : K) * (-q) ^ j *
+          (if j ≤ k then (q - 1) ^ (k - j) * ((n - j).choose (k - j) : K) else 0) := by
+    rw [mul_pow, ← map_pow, ← C_eq_natCast]
+    rw [show a ^ (n - w) * (C ((-q) ^ j) * X ^ j * a ^ (w - j) * C (w.choose j : K)) =
+      C (w.choose j : K) * (C ((-q) ^ j) * (a ^ (n - j) * X ^ j)) by
+        rw [show n - j = (n - w) + (w - j) by omega, pow_add]
+        ring]
+    rw [coeff_C_mul, coeff_C_mul, coeff_mul_X_pow', mul_assoc]
+    dsimp only [a]
+    rw [Cslib.ForMathlib.Polynomial.coeff_one_add_C_mul_X_pow]
+  calc
+    _ = ∑ j ∈ Finset.range (min w k + 1),
+        (a ^ (n - w) * ((C (-q) * X) ^ j * a ^ (w - j) * (w.choose j : K[X]))).coeff k := by
+      symm
+      apply Finset.sum_subset (Finset.range_mono (by omega))
+      intro j hj hj'
+      simp only [Finset.mem_range, not_lt] at hj hj'
+      simp only [hcoeff j (by omega), show ¬ j ≤ k by omega, ite_false, mul_zero]
+    _ = ∑ j ∈ Finset.range (min w k + 1),
+        (w.choose j : K) * ((n - j).choose (k - j) : K) * (-q) ^ j * (q - 1) ^ (k - j) := by
+      refine Finset.sum_congr rfl fun j hj => ?_
+      have hj' := Finset.mem_range.mp hj
+      simp only [hcoeff j (by omega), show j ≤ k by omega, ite_true]
+      ring
+    _ = _ := by
+      apply Finset.sum_subset (Finset.range_mono (by omega))
+      intro j hj hj'
+      simp only [Finset.mem_range, not_lt] at hj hj'
+      simp only [Nat.choose_eq_zero_of_lt (by omega : w < j), Nat.cast_zero, zero_mul]
+
 /-- Generating function for `q`-ary Krawtchouk polynomials evaluated at `w ≤ n`:
 `∑_{k = 0}^n K_k(w; n, q) X^k = (1 + (q - 1) X)^{n - w} (1 - X)^w`. -/
 theorem krawtchoukPoly_genfun (q : K) {n w : ℕ} (hw : w ≤ n) :

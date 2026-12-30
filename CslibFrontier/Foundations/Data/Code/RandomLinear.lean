@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Data.Code.BallVolume
+public import Mathlib.Data.Matrix.Block
 public import Mathlib.Data.Matrix.Mul
+public import Mathlib.LinearAlgebra.Matrix.Rank
 public import CslibFrontier.Foundations.Data.Code.LinearCodeEnsemble
 import CslibFrontier.Foundations.Data.Code.HammingBound
 import CslibFrontier.Foundations.LinearAlgebra.FiniteCount
@@ -16,6 +18,7 @@ import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Combinatorics.Enumerative.DoubleCounting
+import Mathlib.Data.Matrix.ColumnRowPartitioned
 
 /-!
 # The distance of random linear codes
@@ -59,6 +62,30 @@ namespace Cslib.Code
 
 open Finset Matrix Real
 
+/-- A surjective additive image of a fixed nonzero combination of the rows of
+a uniform matrix is uniform. -/
+theorem card_filter_vecMul_comp_eq_mul_card {F β : Type*}
+    [DivisionRing F] [Fintype F] [AddMonoid β] [Fintype β] [DecidableEq β]
+    {k n : ℕ} {x : Fin k → F} (hx : x ≠ 0)
+    (g : (Fin n → F) →+ β) (hg : Function.Surjective g) (y : β) :
+    #{G : Matrix (Fin k) (Fin n) F | g (x ᵥ* G) = y} * Fintype.card β =
+      Fintype.card F ^ (k * n) := by
+  obtain ⟨i, hi⟩ := Function.ne_iff.mp hx
+  let f : Matrix (Fin k) (Fin n) F →+ (Fin n → F) :=
+    { toFun := fun G => x ᵥ* G
+      map_zero' := vecMul_zero x
+      map_add' := fun G H => vecMul_add G H x }
+  have hf : Function.Surjective f := by
+    intro z
+    refine ⟨of fun r j => if r = i then (x i)⁻¹ * z j else 0, ?_⟩
+    change x ᵥ* _ = z
+    funext j
+    simp [vecMul, dotProduct, mul_inv_cancel_left₀ hi]
+  have hmul := AddMonoidHom.card_filter_eq_mul_card_of_surjective (g.comp f) (hg.comp hf) y
+  change #{G : Matrix (Fin k) (Fin n) F | g (x ᵥ* G) = y} * Fintype.card β =
+    Fintype.card (Fin k → Fin n → F) at hmul
+  simpa [Fintype.card_fun, ← pow_mul, mul_comm] using hmul
+
 /-- **A nonzero combination of the rows of a uniform matrix is uniform**: over any finite division
 ring (in particular, any finite field) `F`, for a nonzero `x ∈ Fᵏ` and any `y ∈ Fⁿ`, exactly a
 `|F|⁻ⁿ` fraction of the `k`-by-`n` matrices `G` satisfy `x ᵥ* G = y`. -/
@@ -66,20 +93,9 @@ theorem card_filter_vecMul_eq_mul_card_pow {F : Type*} [DivisionRing F] [Fintype
     [DecidableEq F] {k n : ℕ} {x : Fin k → F} (hx : x ≠ 0) (y : Fin n → F) :
     #{G : Matrix (Fin k) (Fin n) F | x ᵥ* G = y} * Fintype.card F ^ n =
       Fintype.card F ^ (k * n) := by
-  obtain ⟨i, hi⟩ := Function.ne_iff.mp hx
-  let f : Matrix (Fin k) (Fin n) F →+ (Fin n → F) :=
-    { toFun := fun G => x ᵥ* G
-      map_zero' := vecMul_zero x
-      map_add' := fun G H => vecMul_add G H x }
-  -- The matrix whose row `i` is `(x i)⁻¹ • z` contributes `z` to the combination.
-  have hrow (z : Fin n → F) :
-      x ᵥ* (of fun r j => if r = i then (x i)⁻¹ * z j else 0) = z := by
-    funext j
-    simp [vecMul, dotProduct, mul_inv_cancel_left₀ hi]
-  have hmul := AddMonoidHom.card_filter_eq_mul_card_of_surjective f (fun z => ⟨_, hrow z⟩) y
-  change #{G : Matrix (Fin k) (Fin n) F | x ᵥ* G = y} *
-      Fintype.card (Fin n → F) = Fintype.card (Fin k → Fin n → F) at hmul
-  simpa [Fintype.card_fun, ← pow_mul, mul_comm] using hmul
+  have h := card_filter_vecMul_comp_eq_mul_card hx (AddMonoidHom.id (Fin n → F))
+    Function.surjective_id y
+  simpa only [AddMonoidHom.id_apply, Fintype.card_fun, Fintype.card_fin] using h
 
 /-- Non-binary witness over `𝔽₃`: for `x = ![1, 2]` and `y = ![2, 0]`, exactly `9` of the `81`
 `2`-by-`2` matrices over `𝔽₃` satisfy `x ᵥ* G = y`. -/
@@ -105,6 +121,60 @@ theorem card_biUnion_vecMul_le {F : Type*} [DivisionRing F] [Fintype F] [Decidab
   rw [sum_mul, sum_congr rfl fun p hp =>
     card_filter_vecMul_eq_mul_card_pow (hx p.1 (mem_product.mp hp).1) p.2]
   rw [sum_const, smul_eq_mul, card_product]
+
+/-- For uniformly chosen `k × r` matrices the fraction of matrices with rank
+less than `k` is strictly less than `q^(k-r)`, [Roth2006], Problem 4.33(1),
+p. 135. Both sides are multiplied by the matrix count and by `q^r`. -/
+theorem card_filter_rank_lt_mul_lt {F : Type*} [Field F] [Fintype F]
+    (k r : ℕ) :
+    #{G : Matrix (Fin k) (Fin r) F | Matrix.rank G < k} * Fintype.card F ^ r <
+      Fintype.card F ^ k * Fintype.card F ^ (k * r) := by
+  classical
+  let X := (univ : Finset (Fin k → F)).erase 0
+  have hsub : ({G : Matrix (Fin k) (Fin r) F | Matrix.rank G < k} : Finset _) ⊆
+      X.biUnion fun x => ({0} : Finset (Fin r → F)).biUnion fun y =>
+        {G : Matrix (Fin k) (Fin r) F | x ᵥ* G = y} := by
+    intro G hG
+    have hg : G.rank < Fintype.card (Fin k) := by
+      simpa only [Fintype.card_fin] using (mem_filter.mp hG).2
+    obtain ⟨x, hx, hxG⟩ := G.exists_vecMul_eq_zero_of_rank_lt hg
+    simp only [mem_filter, mem_univ, true_and, mem_biUnion, mem_singleton, X, mem_erase,
+      exists_eq_left, and_true]
+    exact ⟨x, hx, hxG⟩
+  refine ((Nat.mul_le_mul_right _ (card_le_card hsub)).trans
+    (card_biUnion_vecMul_le (X := X) (fun x hx => (mem_erase.mp hx).1)
+      ({0} : Finset (Fin r → F)))).trans_lt ?_
+  rw [card_singleton, mul_one, show X.card = Fintype.card F ^ k - 1 by
+    rw [show X = univ.erase 0 from rfl, card_erase_of_mem (mem_univ _), card_univ,
+      Fintype.card_fun, Fintype.card_fin]]
+  exact Nat.mul_lt_mul_of_pos_right (by
+    have h := pow_pos (Fintype.card_pos (α := F)) k
+    omega) (pow_pos Fintype.card_pos _)
+
+/-- For the systematic parity check `[A | I]`, the fraction of matrices `A`
+which annihilate a given nonzero word is zero if its first block vanishes,
+and `q^(-r)` otherwise. This is Roth's Problem 4.15(1), p. 124, with the
+denominator cleared. -/
+theorem card_filter_systematic_mulVec_eq_zero_mul_pow {F : Type*} [Field F] [Fintype F]
+    [DecidableEq F] {k r : ℕ} (u : Fin k → F) (v : Fin r → F) (hne : u ≠ 0 ∨ v ≠ 0) :
+    #{A : Matrix (Fin r) (Fin k) F |
+      Matrix.mulVec (Matrix.fromCols A (1 : Matrix (Fin r) (Fin r) F)) (Sum.elim u v) = 0} *
+      Fintype.card F ^ r = if u = 0 then 0 else Fintype.card F ^ (k * r) := by
+  classical
+  have hcount :
+      #{A : Matrix (Fin r) (Fin k) F |
+        Matrix.mulVec (Matrix.fromCols A (1 : Matrix (Fin r) (Fin r) F)) (Sum.elim u v) = 0} =
+      #{G : Matrix (Fin k) (Fin r) F | u ᵥ* G = -v} := by
+    refine card_equiv (Matrix.transposeAddEquiv (Fin r) (Fin k) F).toEquiv fun A => ?_
+    simp only [mem_filter, mem_univ, true_and, Matrix.fromCols_mulVec_sumElim, Matrix.one_mulVec]
+    change A *ᵥ u + v = 0 ↔ u ᵥ* Aᵀ = -v
+    rw [Matrix.vecMul_transpose, eq_neg_iff_add_eq_zero]
+  rw [hcount]
+  by_cases hu : u = 0
+  · have hv : v ≠ 0 := hne.resolve_left (not_not_intro hu)
+    simp [hu, hv]
+  · rw [ite_eq_right hu]
+    exact card_filter_vecMul_eq_mul_card_pow hu (-v)
 
 -- Including the zero message would count both binary matrices for the single target zero.
 private example :
@@ -213,11 +283,9 @@ private theorem card_filter_exists_hammingNorm_vecMul_lt_le {F : Type*} [Field F
   have hB : #B = ∑ i ∈ range d, n.choose i * (q - 1) ^ i := by
     rcases Nat.eq_zero_or_pos d with rfl | hd
     · simp [B]
-    have h := card_filter_hammingDist_le_eq_sum (β := fun _ : Fin n => F) 0 (d - 1)
-    rw [Nat.sub_add_cancel hd, sum_congr rfl fun j _ =>
-      card_filter_hammingDist_eq_choose_mul_pow (β := fun _ : Fin n => F) (fun _ => rfl) 0 j,
-      Fintype.card_fin] at h
-    simpa [B, Nat.le_sub_one_iff_lt hd] using h
+    simpa only [B, hammingDist_zero_left, Nat.le_sub_one_iff_lt hd, Nat.sub_add_cancel hd,
+      Fintype.card_fin] using card_filter_hammingDist_le_eq_sum_choose_mul_pow
+        (β := fun _ : Fin n => F) (fun _ => rfl) 0 (d - 1)
   have hX : #X = q ^ k - 1 := by
     rw [card_erase_of_mem (mem_univ _), card_univ, Fintype.card_fun, Fintype.card_fin]
   -- A fixed nonzero message is sent into `B` by a `#B / q ^ n` fraction of the matrices.

@@ -116,6 +116,29 @@ theorem pi_map_comp_injective {κ : Type*} [Fintype κ] (p : ∀ i, PMF (α i)) 
     (pi p).map (fun a k => a (e k)) = pi fun k => p (e k) :=
   pi_map_comp_subtypeEquiv (· ∈ Set.range e) p (Equiv.ofInjective e he)
 
+/-- Two distinct coordinates of an independent product have the product of
+their common marginal as their joint law. -/
+theorem pi_map_distinct_pair {α : Type*} [Finite α] {m : ℕ} (ν : PMF α)
+    {i j : Fin m} (hij : i ≠ j) :
+    (PMF.pi fun _ : Fin m => ν).map (fun x => (x i, x j)) =
+      ν.bind fun x => ν.map (x, ·) := by
+  let e : Fin 2 → Fin m := Fin.cons i (fun _ : Fin 1 => j)
+  have he : Function.Injective e := by
+    intro a b hab
+    fin_cases a <;> fin_cases b <;> simp_all [e]
+  have h := PMF.pi_map_comp_injective (fun _ : Fin m => ν) he
+  have hpair := congrArg (fun d : PMF (Fin 2 → α) => d.map fun x => (x 0, x 1)) h
+  rw [PMF.map_comp, PMF.pi_fin_succ 1, PMF.map_bind] at hpair
+  change (PMF.pi fun _ : Fin m => ν).map (fun x => (x i, x j)) = _ at hpair
+  rw [hpair]
+  congr 1
+  funext a
+  rw [PMF.map_comp]
+  change (PMF.pi (fun _ : Fin 1 => ν)).map (fun f => (a, f 0)) = _
+  conv_rhs =>
+    rw [← PMF.pi_map_eval (fun _ : Fin 1 => ν) (0 : Fin 1), PMF.map_comp]
+  rfl
+
 /-- Resampling any subset of coordinates selected by `p` along a map `inv : ι → κ` that is
 injective on `{x | p x}` preserves an i.i.d. product law. -/
 theorem pi_eq_bind_map_resample_injOn {κ : Type*} [Fintype κ] {γ : Type*} [Finite γ]

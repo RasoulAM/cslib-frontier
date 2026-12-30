@@ -45,7 +45,9 @@ transfers dimension, cardinality `2 ^ dim`, and rate from `ZMod 2`
 * `Cslib.Code.pow_sub_le_card_parityCheckCode`,
   `Cslib.Code.one_sub_card_div_card_le_rate_parityCheckCode`,
   `Cslib.Code.finrank_parityCheckCode_add_rank`: rate and dimension bounds.
-* `Cslib.Code.lt_minDist_parityCheckCode_iff`: minimum distance from minimum nonzero kernel weight.
+* `Cslib.Code.lt_minDist_parityCheckCode_iff`,
+  `Cslib.Code.minDist_parityCheckCode_le_iff_exists_dependent_columns`: minimum distance from
+  nonzero kernel words or dependent columns.
 * `Cslib.Code.shortenLinear_parityCheckCode`: shortening drops columns not in the retained image.
 * `Cslib.Code.submoduleZModIso_parityCheckCode`,
   `Cslib.Code.finrank_parityCheckCode_bool_add_rank`,
@@ -159,6 +161,62 @@ theorem shortenLinear_parityCheckCode {κ' : Type*} [Fintype κ']
   simp [mem_parityCheckCode, mulVec_extend]
 
 end CommRing
+
+open Finset in
+/-- When `s` does not exceed the block length, a parity-check code has minimum
+distance at most `s` exactly when some `s` columns are linearly dependent.
+A smaller dependent set can be enlarged to size `s`. -/
+theorem minDist_parityCheckCode_le_iff_exists_dependent_columns {F ι κ : Type*}
+    [Field F] [DecidableEq F] [Fintype ι] (H : Matrix κ ι F) {s : ℕ}
+    (hs : s ≤ Fintype.card ι) :
+    minDist (parityCheckCode H : Set (ι → F)) ≤ (s : ℕ∞) ↔
+      ∃ S : Finset ι, S.card = s ∧ ¬ LinearIndependent F (fun i : S => H.col i) := by
+  classical
+  constructor
+  · intro h
+    have hn := not_lt_of_ge h
+    rw [lt_minDist_parityCheckCode_iff] at hn
+    push Not at hn
+    obtain ⟨y, hy, hHy, hwt⟩ := hn
+    let T : Finset ι := {i | y i ≠ 0}
+    have hs' : s ≤ (univ : Finset ι).card := by rwa [card_univ]
+    obtain ⟨S, hTS, _, hcard⟩ := exists_subsuperset_card_eq (subset_univ T) hwt hs'
+    let emb : S ↪ ι := ⟨Subtype.val, Subtype.val_injective⟩
+    let z : S → F := y ∘ Subtype.val
+    have hext : extend emb z = y := by
+      funext i
+      by_cases hi : i ∈ S
+      · exact extend_emb emb z ⟨i, hi⟩
+      · have hni : ∀ j, emb j ≠ i := by
+          rintro j rfl
+          exact hi j.property
+        have hyi : y i = 0 := by
+          by_contra hn
+          exact hi (hTS (mem_filter.mpr ⟨mem_univ _, hn⟩))
+        exact (extend_of_notMem emb z hni).trans hyi.symm
+    refine ⟨S, hcard, ?_⟩
+    change ¬ LinearIndependent F (H.submatrix id emb).col
+    rw [← Matrix.mulVec_injective_iff]
+    intro hi
+    have hz : (H.submatrix id emb) *ᵥ z = 0 := by rw [← mulVec_extend, hext, hHy]
+    have hz0 : z = 0 := hi (hz.trans (mulVec_zero _).symm)
+    apply hy
+    rw [← hext, hz0]
+    simpa only [extendLinearMap_apply] using map_zero (extendLinearMap F F emb)
+  · rintro ⟨S, hcard, hS⟩
+    let emb : S ↪ ι := ⟨Subtype.val, Subtype.val_injective⟩
+    change ¬ LinearIndependent F (H.submatrix id emb).col at hS
+    rw [← Matrix.mulVec_injective_iff, ← Matrix.coe_mulVecLin, ← LinearMap.ker_eq_bot] at hS
+    obtain ⟨z, hz, hnz⟩ := (Submodule.ne_bot_iff _).mp hS
+    have hz0 : (H.submatrix id emb) *ᵥ z = 0 := LinearMap.mem_ker.mp hz
+    by_contra! hd
+    have h := (lt_minDist_parityCheckCode_iff H).mp hd (extend emb z)
+      (fun hz' => hnz (funext fun i => (extend_emb emb z i).symm.trans
+        (congrFun hz' (emb i))))
+      ((mulVec_extend H emb z).trans hz0)
+    rw [hammingNorm_extend] at h
+    exact not_lt_of_ge ((hammingNorm_le_card_fintype (x := z)).trans_eq
+      (Fintype.card_coe S |>.trans hcard)) h
 
 section Field
 

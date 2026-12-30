@@ -71,12 +71,12 @@ example :
     simp only [Cslib.Probability.noisyBitChannel_apply_toReal, ↓reduceIte]
     norm_num
   · rw [Cslib.Probability.erasureVecChannel_apply, ENNReal.toReal_prod, Fin.prod_univ_two]
-    simp only [Cslib.Probability.erasureBitChannel_apply_toReal, ↓reduceIte]
+    simp only [Cslib.Probability.erasureChannel_apply_toReal, ↓reduceIte]
     norm_num
   · rw [Cslib.Probability.noisyVecChannel_apply, ENNReal.toReal_prod, Fin.prod_univ_two]
     simp [Cslib.Probability.noisyBitChannel_apply_toReal]
   · rw [Cslib.Probability.erasureVecChannel_apply, ENNReal.toReal_prod, Fin.prod_univ_two]
-    simp [Cslib.Probability.erasureBitChannel_apply_toReal]
+    simp [Cslib.Probability.erasureChannel_apply_toReal]
 
 /-- Boundary SDPI witness at `ρ = 0`: on a correlated 2-bit repetition input, `E_0` is constant
 (`fun _ ↦ none`), so `mutualInfo_noisyVecChannel_le_erasureVecChannel` forces `I(U; N_0(X)) = 0`. -/
@@ -103,7 +103,7 @@ example :
           (Cslib.Probability.vecSq_mem_unit fun _ ↦ ⟨by norm_num, by norm_num⟩) x
           (fun _ ↦ none)).toReal = 1 := by
         rw [Cslib.Probability.erasureVecChannel_apply, ENNReal.toReal_prod, Fin.prod_univ_two]
-        simp [Cslib.Probability.erasureBitChannel_apply_toReal]
+        simp [Cslib.Probability.erasureChannel_apply_toReal]
       exact (ENNReal.toReal_eq_one_iff _).mp h1
     · rw [PMF.pure_apply_of_ne _ _ hz]
       obtain ⟨i, hi⟩ : ∃ i : Fin 2, z i ≠ none := by
@@ -117,7 +117,7 @@ example :
         refine Finset.prod_eq_zero (Finset.mem_univ i) ?_
         cases hzi : z i with
         | none => exact (hi hzi).elim
-        | some b => simp [Cslib.Probability.erasureBitChannel_apply_toReal]
+        | some b => simp [Cslib.Probability.erasureChannel_apply_toReal]
       exact (ENNReal.toReal_eq_zero_iff _).mp h0 |>.resolve_right (PMF.apply_ne_top _ _)
   have hzero : Cslib.Probability.PMF.mutualInfo
       (μ.bind fun ux ↦

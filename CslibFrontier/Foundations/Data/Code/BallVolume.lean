@@ -73,8 +73,7 @@ theorem card_filter_hammingDist_le_le_exp_mul_qaryEntropy [Nonempty ι] {q : ℕ
         ≤ (Fintype.card (∀ i, β i) : ℝ) := by exact_mod_cast card_le_univ _
       _ = 1 := by simp [huniv]
       _ = exp (Fintype.card ι * qaryEntropy 1 α) := by simp [hα0]
-  rw [card_filter_hammingDist_le_eq_sum,
-    sum_congr rfl fun j _ => card_filter_hammingDist_eq_choose_mul_pow hq x j]
+  rw [card_filter_hammingDist_le_eq_sum_choose_mul_pow hq]
   exact sum_choose_mul_pow_le_exp_mul_qaryEntropy hq₂ hα₀ hα hr
 
 /-- **The size of a punctured binary Hamming ball**: there are `∑_{1 ≤ i < d} C(n, i)` nonzero words

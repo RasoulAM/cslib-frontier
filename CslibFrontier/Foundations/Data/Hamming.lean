@@ -36,13 +36,13 @@ Two functions are at Hamming distance one when they differ at exactly one coordi
 distance one (`hammingDist_update_of_ne`), and two functions at distance at most one that differ
 at a coordinate differ only there (`update_eq_of_hammingDist_le_one`). Updating two functions at
 the same coordinate changes their distance only through that coordinate
-(`hammingDist_update_update`). Translating two functions by a common function keeps their
-distance (`hammingDist_add_left`); over additive groups it is the norm of the difference
-(`Cslib.ForMathlib.hammingNorm_sub`). The distance between functions on `ι₁ ⊕ ι₂` is the sum of
-the distances between their halves (`hammingDist_sum_type`). The pairs of `A × B` at Hamming
-distance one are the edges of the Hamming graph between `A` and `B` (`hammingEdges`); counting
-them from either side gives the same number (`card_hammingEdges_comm`,
-`card_hammingEdges_eq_sum_card_filter`).
+(`hammingDist_update_update`), and likewise for the norm (`Cslib.ForMathlib.hammingNorm_update`).
+Translating two functions by a common function keeps their distance (`hammingDist_add_left`); over
+additive groups it is the norm of the difference (`Cslib.ForMathlib.hammingNorm_sub`). The distance
+between functions on `ι₁ ⊕ ι₂` is the sum of the distances between their halves
+(`hammingDist_sum_type`). The pairs of `A × B` at Hamming distance one are the edges of the Hamming
+graph between `A` and `B` (`hammingEdges`); counting them from either side gives the same number
+(`card_hammingEdges_comm`, `card_hammingEdges_eq_sum_card_filter`).
 
 ## Main definitions
 
@@ -185,6 +185,20 @@ theorem hammingDist_update_update [DecidableEq ι] (x y : ∀ i, β i) (i : ι) 
     sum_apply_update_of_notMem (notMem_erase i univ) (fun j v => if x j ≠ v then 1 else 0),
     ← add_sum_erase _ (fun j => if x j ≠ y j then 1 else 0) (mem_univ i)]
   ac_rfl
+
+/-- Changing a coordinate to a new value creates exactly that coordinate of disagreement. -/
+theorem Cslib.ForMathlib.filter_update_ne [DecidableEq ι] {x : ∀ i, β i} {i : ι} {a : β i}
+    (ha : a ≠ x i) : ({j | update x i a j ≠ x j} : Finset ι) = {i} := by
+  ext j
+  rcases eq_or_ne j i with rfl | hj <;> simp [*]
+
+/-- Updating one coordinate changes the Hamming norm only through that coordinate. -/
+theorem Cslib.ForMathlib.hammingNorm_update [DecidableEq ι] [∀ i, Zero (β i)]
+    (x : ∀ i, β i) (i : ι) (a : β i) :
+    hammingNorm (update x i a) + (if x i ≠ 0 then 1 else 0) =
+      hammingNorm x + (if a ≠ 0 then 1 else 0) := by
+  simpa only [← Pi.zero_apply (M := β) i, update_eq_self, hammingDist_zero_right] using
+    hammingDist_update_update x 0 i a 0
 
 /-! ### Translations and disjoint unions -/
 

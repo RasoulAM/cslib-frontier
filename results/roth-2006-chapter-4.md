@@ -8,7 +8,8 @@ The publisher PDF consulted for this audit has SHA-256
 
 The 18 numbered results in the main text and four numbered results in its notes have
 Lean routes. The seven worked examples and 33 end-of-chapter problems are listed separately.
-The problem table records remaining exercise formalizations alongside reusable Lean results.
+The problem table identifies the corresponding Lean results and records a source qualification
+for the Johnson examples in Problem 4.24.
 It is a Chapter 4 inventory for the scope identified in
 [#5194](https://github.com/cslib-community/cslib-frontier/issues/5194).
 
@@ -63,46 +64,49 @@ unless qualified. “Covered” means the comparison snapshot has a Lean route f
 | 4.4 · 99 | Covered | `homWeightEnum_simplexCode` gives the homogeneous enumerator. Substituting X = 1 gives Roth’s univariate form. |
 | 4.5 · 101 | Covered | `homWeightEnum_hammingCode` gives the homogeneous MacWilliams transform with the nonzero cardinality denominator cleared. `orthogonal_simplexCode` identifies the normalized-projective parity-check kernel. |
 | 4.6 · 104 | Covered | `weightCount_of_isMDSCode`. |
-| 4.7 · 145–146 | Separate | The symmetric-channel formulas and the scope of the partial formalization are in [#22760](https://github.com/cslib-community/cslib-frontier/pull/22760). Theorem 4.22 gives the general rate-optimized coding bound. |
+| 4.7 · 145–146 | Covered | The maximizing parameters, certified binary values, and numerical plot are in the [Example 4.7 audit](roth-2006-example-4-7.md). |
 
 ## Problems
 
+The [independent primary-source review](https://github.com/cslib-community/cslib-frontier/pull/24165#issuecomment-8179192372) records the six correspondence checks for the 44 registrations in the chapter problem registry.
+
 The table records one disposition per problem. Partial means a matching Lean route exists for
-some of the obligation. Open means this pass found no matching endpoint. Calculation and
-Not reusable identify worked instances and direct consequences omitted as standalone targets.
+some of the obligation. Open means this pass found no matching endpoint. Calculation identifies
+worked instances without a separate formalization. New exercise endpoints are recorded in the
+[Lean registry](../CslibFrontierResults/Entries/RothChapterFourProblems.lean).
 
 | Problem · printed page | Obligation | Disposition | Lean route or remaining work |
 |---|---|---|---|
-| 4.1 · 119 | Generator column criterion and dual MDS equivalence. | Partial | The duality endpoint is `isMDSCode_orthogonal_iff`. Check the generator criterion through the restriction to an information set. |
-| 4.2 · 119 | Systematic MDS criterion through square minors. | Open | Derive from the generator-column criterion by expanding along identity columns. |
-| 4.3 · 119 | Residual code rank, fibers, and distance. | Partial | The Griesmer residual-code proof covers the distance and dimension reduction. The explicit fibers of size q need a separate correspondence. |
-| 4.4 · 120 | Griesmer recurrence and bound, code lengths, and equality examples. | Partial | The library proves the Griesmer bound and simplex parameters. The complete table of minima and the other sharp instances are separate. |
-| 4.5 · 120 | Cardinality of a Hamming ball centered at an arbitrary word. | Covered | Use the exact ball count underlying the sphere-packing theorem 4.3. |
+| 4.1 · 119 | Generator column criterion and dual MDS equivalence. | Covered | `isMDSCode_range_vecMulLinear_iff` gives the generator criterion. The duality endpoint is `isMDSCode_orthogonal_iff`. |
+| 4.2 · 119 | Systematic MDS criterion through square minors. | Covered | `isMDSCode_systematic_iff_totallyRegular` identifies the square-minor condition for the systematic parity block. |
+| 4.3 · 119 | Residual code rank, fibers, and distance. | Covered | `finrank_residualLinear_add_one`, `card_residual_fiber`, `exists_residual_lift_hammingNorm_support_le`, and `le_minDist_residualLinear` apply to puncturing the support of a minimum-weight row. |
+| 4.4 · 120 | Griesmer recurrence and bound, code lengths, and equality examples. | Covered | `GriesmerLengths.lean` gives shortest lengths, the recurrence, and both bounds. The simplex and the ordinary and shortened first-order Reed–Muller codes attain the Griesmer bound. |
+| 4.5 · 120 | Cardinality of a Hamming ball centered at an arbitrary word. | Covered | `card_filter_hammingDist_le_eq_sum` gives the exact ball count, using `card_filter_hammingDist_eq_choose_mul_pow` for each shell. |
 | 4.6 · 120 | Odd minimum distance of perfect codes. | Covered | `minDist_of_isPerfectCode` gives the lower bound and `exists_codeWordDist_eq_of_isPerfectCode` exhibits equality for codes with at least two words. |
-| 4.7 · 120 | Order divisibility for perfect linear codes of prime length. | Open | Combine exact sphere packing with divisibility of the intermediate binomial coefficients. The binary and ternary instances are calculations. |
-| 4.8 · 121 | Hamming weight recurrence and weight-three count. | Open | Count the radius-one decoding fibers at a fixed weight. Example 4.5 gives a second route to the count. |
-| 4.9 · 121 | Minimum-weight count for a perfect code containing zero. | Open | Double-count words at weight t+1 covered by minimum-weight codewords. |
-| 4.10 · 121 | Constant-weight codes attaining distance equal to weight. | Open | Check the corrected statement before building a constant-weight construction. |
-| 4.11 · 122 | Partition the complement of the parity code by radius-one neighborhoods of a Reed–Muller dual. | Open | Reuse the check-matrix distance bound and count the affine columns and radius-one fibers. |
-| 4.12 · 122 | Sphere-packing restrictions and Singleton-type bounds for bursts. | Open | Use the corrected positive-dimension statement and distinguish detection from correction. The Chapter 8 burst-detection result does not establish the packing bounds. |
-| 4.13 · 123 | Covering radius, syndrome leaders and the sphere-covering bound. | Open | A common covering-radius API would connect the eight parts and Chapter 5 Problem 5.5. |
-| 4.14 · 123 | Finite ternary covering example for a betting form. | Calculation | Use the covering-radius and sphere-covering results from Problem 4.13. |
-| 4.15 · 123 | Bad-code fraction for systematic parity-check matrices. | Open | Theorem 4.5 counts the full linear-code ensemble. The prescribed systematic ensemble needs its own counting argument. |
-| 4.16 · 124 | Alternative binomial formula for the Krawtchouk polynomial. | Open | Reuse the generating-function proof and compare coefficients after a change of variables. |
-| 4.17 · 124 | MacWilliams binomial moments for a code and its dual. | Open | Classify the exact endpoints against `pless_binomial_moment` and the weight-count transform. The alternate form should be derived from the same API. |
-| 4.18 · 125 | Uniqueness and inversion of the MDS weight equations. | Partial | The library has `weightCount_of_isMDSCode`. Abstract uniqueness of the triangular equations is a separate clause. |
-| 4.19 · 125 | When maximum likelihood agrees with nearest or farthest Hamming distance. | Not reusable | A direct comparison of the two single-coordinate masses, including the uniform-output threshold. |
-| 4.20 · 125 | Error and undetected error for a decoder with an erasure option. | Open | Reuse weight counts, but give the erasure decision and misdetection event their own definitions. |
-| 4.21 · 126 | ML decoding and error events for a q-ary erasure channel. | Open | Separate ambiguity from declared erasures. The existing binary channel is a related special case. |
-| 4.22 · 126 | Bounds on low-weight words using nonzero generator columns. | Open | Apply the corrected part 3 hint and count weight contributions coordinatewise. |
-| 4.23 · 127 | Plotkin bound, equality conditions, and equidistant constructions. | Partial | The finite averaging and Plotkin bounds have Lean routes. Classify the tightness and construction clauses separately. |
-| 4.24 · 128 | Sharp Johnson examples from simplex and Hadamard codes. | Open | Check equality in the existing Johnson bound using the appropriate alphabet and distance conventions. |
-| 4.25 · 128 | Balanced-column construction attaining a Johnson configuration. | Open | The construction needs a multiset of balanced columns and exact double counting. |
-| 4.26 · 129 | Discrete minimization of a quadratic under an integer sum constraint. | Open | A balanced integer allocation lemma would be reusable for refined bounds. |
-| 4.27 · 129 | Finite-integer refinements of the Johnson bound. | Open | Depends on the discrete minimization in 4.26. |
-| 4.28 · 131 | Constant-weight codes attaining the refined Johnson configuration. | Open | Depends on 4.25–4.27. |
-| 4.29 · 131 | Finite-integer improvements to the Plotkin bound and their relation to refined Johnson. | Open | Depends on 4.26–4.27. |
-| 4.30 · 131 | Asymptotic Johnson behavior via constant-weight constructions. | Open | Keep the rate and weight conventions aligned with the problem before comparing to existing asymptotic bounds. |
-| 4.31 · 132 | Error versus misdetection trade-off for linear codes with a distance margin. | Open | Depends on 4.20 and needs the two separate error events. Theorem 4.17 handles the zero-margin nearest-decoding estimate. |
-| 4.32 · 134 | Converse at rate 1−p for the q-ary erasure channel. | Open | Use the number of unerased positions and cardinality of possible observations. The q-ary symmetric substitution converse uses a different channel. |
-| 4.33 · 135 | Linear-code achievability at rate 1−p for the q-ary erasure channel. | Open | Requires the erasure model and a random-linear-code rank estimate for observed coordinates. |
+| 4.7 · 120–121 | Order divisibility for perfect codes of prime length. | Covered | `orderOf_dvd_sub_of_isPerfectCode_prime_length` uses the exact packing identity with radius less than the length. The order condition gives dimensions 1, 12, 23 in the binary case and 1, 6, 11 in the ternary case. |
+| 4.8 · 121 | Hamming weight recurrence and weight-three count. | Covered | `PerfectRadiusOneWeights.lean` gives exact fiber counts, the weight recurrence, its initial values, and the weight-three count. |
+| 4.9 · 121 | Minimum-weight count for a perfect code containing zero. | Covered | `card_filter_weight_eq_minDist_of_isPerfectCode` counts minimum-weight words by partitioning the weight-(t+1) shell. |
+| 4.10 · 121 | Constant-weight packing and attainment at minimum distance at least 2t+1. | Covered | The constant-weight packing inequality uses the corrected distance 2t+1. The minimum-weight shell of a perfect code attains equality. |
+| 4.11 · 122 | Partition the complement of the parity code by radius-one neighborhoods of a Reed–Muller dual. | Covered | `AffineParityPartition.lean` gives unique covering of the parity-code complement, the size of each block, and the total count. |
+| 4.12 · 122 | Sphere-packing restrictions and Singleton-type bounds for bursts. | Covered | `BurstPacking.lean` gives corrected Reiger and nonlinear bounds and the exact count of nonwrapping bursts used in the packing inequality. |
+| 4.13 · 123 | Covering radius, syndrome leaders and the sphere-covering bound. | Covered | Parts 1–8 are in `CoveringRadius.lean` and `CoveringRadiusBounds.lean`. Part 1 gives the exact radii of the repetition and projective Hamming codes. |
+| 4.14 · 123 | Finite ternary covering example for a betting form. | Covered | `isLeast_card_coveringRadius_one_ternary_length_thirteen` proves that 59,049 forms are necessary and sufficient. |
+| 4.15 · 123 | Bad-code fraction for systematic parity-check matrices. | Covered | `card_filter_systematic_mulVec_eq_zero_mul_pow` gives the fixed-word count. `SystematicParityCheckEnsemble.lean` gives the bound for bad matrices and their distinct codes. |
+| 4.16 · 124 | Alternative binomial formula for the Krawtchouk polynomial. | Covered | `Cslib.ForMathlib.Polynomial.eval_krawtchoukPoly_natCast_alternative` derives the formula from the generating function. |
+| 4.17 · 124 | MacWilliams binomial moments for a code and its dual. | Covered | `macwilliams_weightCount_binomial_moment` derives the alternate form from the homogeneous transform, with powers cleared by the cardinality of the dual code. |
+| 4.18 · 125 | Uniqueness and inversion of the MDS weight equations. | Covered | `existsUnique_weights_of_binomial_moments` and `mds_binomial_moment_solution` give uniqueness and both formulas for the abstract equations. |
+| 4.19 · 125 | Bhattacharyya bound for maximum-likelihood decoding on the q-ary symmetric channel. | Covered | `memorylessError_qarySymmetric_le_bhattacharyya` yields the weight-enumerator bound per transmitted codeword. |
+| 4.20 · 125–126 | Undetected error for the decoder that erases words outside the code. | Covered | `qarySymmetric_toOuterMeasure_undetected_eq_weightCount` gives the homogeneous weight-enumerator formula for every transmitted codeword. |
+| 4.21 · 126 | ML decoding and error events for a q-ary erasure channel. | Covered | `erasureChannel_uniqueErasureDecode_failure_le` gives the author’s corrected bound. `erasureChannel_uniform_codeword_zero_or_none` gives the uniform-input identity. |
+| 4.22 · 126–127 | Bounds on low-weight words using nonzero generator columns. | Covered | `WeightMoment.lean` gives the first moment, the enumerator derivative, the low-weight bound, and proves that the unique positive root attains the infimum on (0, 1]. |
+| 4.23 · 127 | Plotkin bound, equality conditions, and equidistant constructions. | Covered | `Plotkin.lean` gives the averaging bounds. `PlotkinEquality.lean` gives the divisibility conditions, constructions, and converse characterization in the equality case. |
+| 4.24 · 128 | Sharp Johnson examples from nonzero simplex and shortened first-order Reed–Muller codes. | Source qualification | `JohnsonSharpExamples.lean` proves the polynomial equality about zero, outside Proposition 4.11’s radius range. It gives in-range binary equality about the all-ones center and rules out in-range integer radii for q>2 for these code parameters. |
+| 4.25 · 128 | Balanced-column construction attaining a Johnson configuration. | Covered | `balancedComposition_attains_johnson` constructs all columns with the specified composition and proves exact Johnson equality for the rows. |
+| 4.26 · 129 | Discrete minimization of a quadratic under an integer sum constraint. | Covered | Both cost formulas, the balanced tuple and its sum, the adjacent-cost threshold, and the largest minimizing total are in `BalancedIntegerSquares.lean`. |
+| 4.27 · 129 | Finite-integer refinements of the Johnson bound. | Covered | `BalancedIntegerSquares.lean` gives the ceiling identity. `RefinedJohnson.lean` proves the bound, equality condition, and all six shape claims. |
+| 4.28 · 131 | Constant-weight codes attaining the refined Johnson configuration. | Covered | `exists_equidistant_code_attaining_refinedJohnson` gives positive length and exact weights and pairwise distances at each admissible rational radius. |
+| 4.29 · 131 | Finite-integer improvements to the Plotkin bound and their relation to refined Johnson. | Covered | `refined_plotkin_bound` gives the finite binomial estimate by balancing symbol counts at each coordinate. `refinedJohnsonBound_maximum` identifies its normalized value with the maximum of the refined Johnson function. |
+| 4.30 · 131 | Asymptotic Johnson behavior via constant-weight constructions. | Covered | `JohnsonSharpness.lean` proves the difference law, the pair tail, the finite existence theorem, and eventual exponential size. |
+| 4.31 · 132–134 | Error versus misdetection trade-off for linear codes with a distance margin. | Covered | `DistanceMargin.lean` gives conditional and unconditional ensemble bounds, the strict tangent inequalities, and the explicit trade-off for average error and misdetection. |
+| 4.32 · 134 | Converse at rate 1−p for the q-ary erasure channel. | Covered | `ErasureConverse.lean` gives the signed mask count and conditional bounds. `ErasureConverseBounds.lean` gives the decoder-error bounds, and `ErasureConverseExponent.lean` gives the unique balancing threshold in the nonsingular regime. |
+| 4.33 · 135–136 | Linear-code achievability below capacity 1−p for the q-ary erasure channel. | Covered | `card_filter_rank_lt_mul_lt` gives the strict rank-deficiency bound. `ErasureAchievability.lean` gives the conditional error and the strict averaged bound at the unique threshold. |
