@@ -395,8 +395,7 @@ private theorem abs_benesLayerPoly_le {m B_d B_p : ℕ} {E : BenesEncodedLayer m
       (∀ i, |E.bwdPt.coeffs i| ≤ B_d))
     {p : Negacyclic ℤ (2 ^ m)} (hp : ∀ i, |p.coeffs i| ≤ B_p) (i : Fin (2 ^ m)) :
     |(benesLayerPoly E p).coeffs i| ≤ ((3 * 2 ^ m * B_d * B_p : ℕ) : ℤ) := by
-  have hcop (r : ℕ) : Nat.Coprime (5 ^ r) (2 ^ m) :=
-    (Nat.coprime_two_right.mpr (Odd.pow odd_five)).pow_right m
+  have hcop (r : ℕ) : Nat.Coprime (5 ^ r) (2 ^ m) := Nat.Coprime.pow _ _ (by norm_num)
   have h1 := Negacyclic.abs_mul_coeffs_le hmask.1 hp
   have h2 := Negacyclic.abs_mul_coeffs_le hmask.2.1
     (abs_galoisAutomorph_le (Odd.pow odd_five) (hcop (2 ^ E.bit.val)) hp)
