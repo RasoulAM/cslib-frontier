@@ -112,7 +112,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.computableInPolyTime_rgswCMuxResidues`:
   uniform polynomial-time Turing machine witnesses.
 * `Cslib.Crypto.RLWE.polyResidues_zero`, `Cslib.Crypto.RLWE.ctResidues_zero`,
-  `Cslib.Crypto.RLWE.negResidues_polyResidues`,
+  `Cslib.Crypto.RLWE.ctResidues_one`, `Cslib.Crypto.RLWE.negResidues_polyResidues`,
   `Cslib.Crypto.RLWE.padResidues_polyResidues`, `Cslib.Crypto.RLWE.kskResidues_map_fst`,
   `Cslib.Crypto.RLWE.kskResidues_map_snd`, `Cslib.Crypto.RLWE.negacyclicInnerResidues_castPoly`,
   `Cslib.Crypto.RLWE.galoisAutomorphResidues_mod_polyResidues`: auxiliary residue-list projection,
@@ -322,6 +322,18 @@ theorem polyResidues_zero {d q : ℕ} :
 theorem ctResidues_zero {d q : ℕ} :
     ctResidues (0 : Ciphertext d q) = (List.replicate d 0, List.replicate d 0) :=
   Prod.ext polyResidues_zero polyResidues_zero
+
+/-- `ctResidues` maps the unit ciphertext `⟨0, 1⟩` over `ZMod q` to
+`(List.replicate d 0, (1 % q) :: List.replicate (d - 1) 0)` for any nonzero degree `d`. -/
+theorem ctResidues_one {d q : ℕ} (hd : d ≠ 0) :
+    ctResidues (⟨0, 1⟩ : Ciphertext d q) =
+      (List.replicate d 0, (1 % q) :: List.replicate (d - 1) 0) := by
+  refine Prod.ext polyResidues_zero ?_
+  cases d with
+  | zero => exact absurd rfl hd
+  | succ d =>
+    refine List.ext_getElem (by simp [ctResidues, polyResidues]) fun i _ _ => ?_
+    cases i <;> simp [ctResidues, polyResidues, Negacyclic.coeffs_one, ZMod.val_one_eq_one_mod]
 
 /-- Subtracting `polyResidues f` from `List.replicate d 0` modulo `q` equals `polyResidues (-f)`. -/
 theorem negResidues_polyResidues {d q : ℕ} [NeZero q] (f : Fin d → ZMod q) :

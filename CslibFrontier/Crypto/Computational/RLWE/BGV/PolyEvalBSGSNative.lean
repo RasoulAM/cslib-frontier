@@ -116,20 +116,6 @@ with `mulRelinResidues` and unit constant `1`. -/
 
 /-! ### 2. Exact Semantic Equivalences -/
 
-private theorem ctResidues_one {d q : ℕ} (hd : d ≠ 0) :
-    ctResidues (⟨0, 1⟩ : Ciphertext d q) =
-      (List.replicate d 0, (1 % q) :: List.replicate (d - 1) 0) := by
-  refine Prod.ext polyResidues_zero ?_
-  cases d with
-  | zero => exact absurd rfl hd
-  | succ d =>
-    refine List.ext_getElem (by simp [ctResidues, polyResidues]) fun i _ _ => ?_
-    cases i with
-    | zero =>
-      simp only [ctResidues, polyResidues, List.getElem_ofFn, List.getElem_cons_zero,
-        Negacyclic.coeffs_one, ↓reduceIte, ZMod.val_one_eq_one_mod]
-    | succ i => simp [ctResidues, polyResidues, Negacyclic.coeffs_one, List.getElem_cons_succ]
-
 private theorem bgvScalarMul_eq_smul {d q : ℕ} :
     (bgvScalarMul : ℤ → Ciphertext d q → Ciphertext d q) =
       fun (c : ℤ) ct => (c : ZMod q) • ct := by

@@ -71,6 +71,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BFV.bfvDecryptResidues_eq`, `Cslib.Crypto.RLWE.BFV.bfvTensorMulResidues_eq`,
   `Cslib.Crypto.RLWE.BFV.bfvMulResidues_eq`: exact algebraic agreement with `BFV.encrypt`,
   `BFV.trivialCt`, `BFV.decrypt`, `BFV.tensorMul`, and `BFV.mul`.
+* `Cslib.Crypto.RLWE.BFV.trivialCt_zero`, `Cslib.Crypto.RLWE.BFV.ctResidues_trivialCt_one`,
+  `Cslib.Crypto.RLWE.BFV.bfvMul_zero_q0`: zero and unit-constant collapse lemmas reused by BFV
+  polynomial-evaluation realizations.
 * `Cslib.Crypto.RLWE.BFV.computableInPolyTime_roundScaleResidues`,
   `Cslib.Crypto.RLWE.BFV.computableInPolyTime_bfvEncryptResidues`,
   `Cslib.Crypto.RLWE.BFV.computableInPolyTime_bfvTrivialCtResidues`,
@@ -202,6 +205,47 @@ theorem bfvTrivialCtResidues_eq {d t q : ℕ} (W : Negacyclic ℤ d) :
       castPoly, coeffs_mapPoly, Int.coe_castRingHom, Negacyclic.coeffs_smul, Pi.smul_apply,
       smul_eq_mul, delta]
     rw [← ZMod.val_intCast, Int.toNat_natCast]
+
+/-- `BFV.trivialCt` of the zero plaintext polynomial is the zero ciphertext for all
+`d, t, q : ℕ`. -/
+theorem trivialCt_zero {d t q : ℕ} :
+    trivialCt t (q := q) (0 : Negacyclic ℤ d) = 0 := by
+  ext i <;> simp [trivialCt]
+
+/-- `ctResidues` of the trivial BFV unit ciphertext `trivialCt t (plainLift 1)` equals
+`(List.replicate d 0, (q / t * (1 % t) % q) :: List.replicate (d - 1) 0)` for any nonzero degree
+`d`. -/
+theorem ctResidues_trivialCt_one {d t q : ℕ} (hd : d ≠ 0) :
+    ctResidues (trivialCt t (q := q) (plainLift (1 : Negacyclic (ZMod t) d))) =
+      (List.replicate d 0, (q / t * (1 % t) % q) :: List.replicate (d - 1) 0) := by
+  cases d with
+  | zero => exact absurd rfl hd
+  | succ d =>
+    have hpl : List.ofFn (plainLift (1 : Negacyclic (ZMod t) (d + 1))).coeffs =
+        ((1 % t : ℕ) : ℤ) :: List.replicate d (0 : ℤ) :=
+      List.ext_getElem (by simp) fun i _ _ => by
+        cases i <;> simp [coeffs_plainLift, Negacyclic.coeffs_one, ZMod.val_one_eq_one_mod]
+    rw [← bfvTrivialCtResidues_eq, hpl]
+    refine Prod.ext rfl (List.ext_getElem (by simp [bfvTrivialCtResidues]) fun i _ _ => ?_)
+    cases i with
+    | zero =>
+      simp only [bfvTrivialCtResidues, List.getElem_map, List.getElem_range,
+        List.getElem_cons_zero, List.getD_cons_zero]
+      rw [← Int.natCast_mul, ← Int.natCast_emod, Int.toNat_natCast]
+    | succ i =>
+      simp only [bfvTrivialCtResidues, List.getElem_map, List.getElem_range,
+        List.getElem_cons_succ, List.getD_eq_getElem?_getD, List.getElem_replicate]
+      by_cases hi : i < d <;> simp [hi]
+
+/-- At ciphertext modulus `q = 0`, `BFV.mul` collapses to the zero ciphertext. -/
+theorem bfvMul_zero_q0 {d t b ℓ : ℕ} (rlk : KeySwitchKey d 0 ℓ) (x y : Ciphertext d 0) :
+    mul t b ℓ rlk x y = 0 := by
+  have h0 (p : Negacyclic ℤ d) : castPoly (q := 0) (roundScalePoly t 0 p) = 0 :=
+    Negacyclic.ext <| funext fun _ => by simp [castPoly, coeffs_mapPoly, coeffs_roundScalePoly]
+  have hpd (j : Fin ℓ) : polyDecomp b ℓ (0 : Negacyclic (ZMod 0) d) j = 0 :=
+    Negacyclic.ext <| funext fun _ => by simp [polyDecomp]
+  ext i <;> simp [mul, tensorMul, tensorMulInt, QuadCiphertext.map, relin, keySwitch,
+    keySwitchWith, h0, hpd]
 
 /-- `bfvDecryptResidues` computes `polyResidues (BFV.decrypt t s ct).coeffs` for all `d, t, q : ℕ`
 (including `d = 0`, `t = 0`, `t = 1`, and `q = 0`). -/

@@ -62,6 +62,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
+* `Cslib.Crypto.RLWE.SlotBatching.slotBinsResidues`: canonical two-row residue-list projection of a
+  slot bin matrix over `ZMod t`.
 * `Cslib.Crypto.RLWE.SlotBatching.encSlotBinsResidues`: binary encoding of a two-row slot bin
   matrix `List (List ℕ) × List (List ℕ)`.
 * `Cslib.Crypto.RLWE.SlotBatching.psiBinCoeffsResidues`: native modulo-`t` expansion of
@@ -121,6 +123,12 @@ namespace Cslib.Crypto.RLWE.SlotBatching
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
 
 /-! ### 1. Native Matching Polynomials and Centered CRT Slot Packing -/
+
+/-- Canonical two-row residue-list projection of a slot bin matrix over `ZMod t`. -/
+@[expose] def slotBinsResidues {m t : ℕ} (bins : Fin 2 → Fin (2 ^ m / 2) → List (ZMod t)) :
+    List (List ℕ) × List (List ℕ) :=
+  (List.ofFn fun col => (bins 0 col).map ZMod.val,
+    List.ofFn fun col => (bins 1 col).map ZMod.val)
 
 /-- Binary encoding of a two-row slot bin matrix: the product of the two framed lists of framed
 lists of binary natural residues. -/
@@ -317,9 +325,7 @@ theorem psiSlotPlaintextResidues_eq {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (�
     (masks : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
     (bins : Fin 2 → Fin (2 ^ m / 2) → List (ZMod t))
     (idx : ℕ) :
-    psiSlotPlaintextResidues t ζ.val (slotMatrixResidues masks)
-      (List.ofFn fun col => (bins 0 col).map ZMod.val,
-        List.ofFn fun col => (bins 1 col).map ZMod.val) idx =
+    psiSlotPlaintextResidues t ζ.val (slotMatrixResidues masks) (slotBinsResidues bins) idx =
       List.ofFn (psiSlotPlaintext hm ζ hprim masks bins idx).coeffs := by
   have htpos : 0 < t := (Fact.out : t.Prime).pos
   have : NeZero t := ⟨htpos.ne'⟩
@@ -334,7 +340,7 @@ theorem psiSlotPlaintextResidues_eq {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (�
     simpa only [Function.comp_apply, psiBinCoeffsResidues_eq _ _ (fun _ _ => htpos),
       ZMod.natCast_zmod_val, List.map_map, Function.comp_def, List.map_id', ZMod.val_zero] using
       (List.getD_map (psiBinCoeffs (masks row col) (bins row col)) 0 ZMod.val (n := idx))
-  dsimp only [psiSlotPlaintextResidues, slotMatrixResidues, psiSlotPlaintext]
+  dsimp only [psiSlotPlaintextResidues, slotMatrixResidues, slotBinsResidues, psiSlotPlaintext]
   simp only [hrow 0, hrow 1]
   have hmat :
       (List.ofFn fun col : Fin (2 ^ m / 2) =>
@@ -346,37 +352,6 @@ theorem psiSlotPlaintextResidues_eq {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (�
   rw [hmat, slotEncodeResidues_eq hm ζ hprim, polyResidues, List.map_ofFn]
   exact congrArg List.ofFn <| funext fun i => by
     simp only [Function.comp_apply, valMinAbsResidue_val, coeffs_centerLiftPoly]
-
-private theorem ctResidues_one_bgv {d q : ℕ} (hd : d ≠ 0) :
-    ctResidues (⟨0, 1⟩ : Ciphertext d q) =
-      (List.replicate d 0, (1 % q) :: List.replicate (d - 1) 0) := by
-  refine Prod.ext polyResidues_zero ?_
-  cases d with
-  | zero => exact absurd rfl hd
-  | succ d =>
-    refine List.ext_getElem (by simp [ctResidues, polyResidues]) fun i _ _ => ?_
-    cases i <;> simp [ctResidues, polyResidues, Negacyclic.coeffs_one, ZMod.val_one_eq_one_mod]
-
-private theorem ctResidues_trivialCt_one_bfv {d t q : ℕ} (hd : d ≠ 0) :
-    ctResidues (BFV.trivialCt t (q := q) (BFV.plainLift (1 : Negacyclic (ZMod t) d))) =
-      (List.replicate d 0, (q / t * (1 % t) % q) :: List.replicate (d - 1) 0) := by
-  cases d with
-  | zero => exact absurd rfl hd
-  | succ d =>
-    have hpl : List.ofFn (BFV.plainLift (1 : Negacyclic (ZMod t) (d + 1))).coeffs =
-        ((1 % t : ℕ) : ℤ) :: List.replicate d (0 : ℤ) :=
-      List.ext_getElem (by simp) fun i _ _ => by
-        cases i <;> simp [BFV.coeffs_plainLift, Negacyclic.coeffs_one, ZMod.val_one_eq_one_mod]
-    rw [← BFV.bfvTrivialCtResidues_eq, hpl]
-    refine Prod.ext rfl (List.ext_getElem (by simp [BFV.bfvTrivialCtResidues]) fun i _ _ => ?_)
-    cases i with
-    | zero =>
-      simp only [BFV.bfvTrivialCtResidues, List.getElem_map, List.getElem_range,
-        List.getElem_cons_zero, List.getD_cons_zero]
-      rw [← Int.natCast_mul, ← Int.natCast_emod, Int.toNat_natCast]
-    | succ i =>
-      simp [BFV.bfvTrivialCtResidues, List.getD_eq_getElem?_getD,
-        List.getElem?_getD_replicate_default_eq]
 
 private theorem babyOf_eq_powTableVec_reverse {α : Type*} (mul : α → α → α) (one x : α) :
     ∀ n, Cslib.ForMathlib.Polynomial.BSGS.polyEvalBSGSWith.babyOf mul one x n =
@@ -521,23 +496,13 @@ theorem slotPolyEvalBGVResidues_eq {d q ℓ : ℕ} (b k r : ℕ)
   have : NeZero q := ⟨(hq hd hkr.1 hkr.2).ne'⟩
   exact slotBSGSWithResidues_eq hd (hq hd hkr.1 hkr.2) hkr.1 hkr.2 (mulRelin b ℓ rlk)
     (mulRelinResidues d q b ℓ (kskResidues rlk)) (mulRelinResidues_eq b rlk)
-    ⟨0, 1⟩ 1 (ctResidues_one_bgv hd) cs ct
-
-private theorem bfvMul_zero_q0 {d t b ℓ : ℕ} (rlk : KeySwitchKey d 0 ℓ) (x y : Ciphertext d 0) :
-    BFV.mul t b ℓ rlk x y = 0 := by
-  have h0 (p : Negacyclic ℤ d) : castPoly (q := 0) (roundScalePoly t 0 p) = 0 :=
-    Negacyclic.ext <| funext fun _ => by simp [castPoly, coeffs_mapPoly, coeffs_roundScalePoly]
-  have hpd (j : Fin ℓ) : polyDecomp b ℓ (0 : Negacyclic (ZMod 0) d) j = 0 :=
-    Negacyclic.ext <| funext fun _ => by simp [polyDecomp]
-  ext i <;> simp [BFV.mul, BFV.tensorMul, BFV.tensorMulInt, QuadCiphertext.map, relin, keySwitch,
-    keySwitchWith, h0, hpd]
+    ⟨0, 1⟩ 1 (ctResidues_one hd) cs ct
 
 private theorem slotPolyEvalBFV_k1_q0 {d t b ℓ r : ℕ} (hr : r ≠ 0)
     (rlk : KeySwitchKey d 0 ℓ) (cs : ℕ → Negacyclic ℤ d) (ct : Ciphertext d 0) :
     slotPolyEvalBFVResidues d t 0 b ℓ 1 r (kskResidues rlk)
       (List.ofFn fun idx : Fin (1 * r) => List.ofFn (cs idx).coeffs) (ctResidues ct) =
       ctResidues (slotPolyEvalBFV t b ℓ rlk 1 r cs ct) := by
-  have hz0 : BFV.trivialCt t (q := 0) (0 : Negacyclic ℤ d) = 0 := by ext i <;> simp [BFV.trivialCt]
   have hz1 : BFV.trivialCt t (q := 0) (BFV.plainLift (1 : Negacyclic (ZMod t) d)) = 0 := by
     ext i <;> simp [BFV.trivialCt, BFV.delta]
   have hpm0 (p : Negacyclic ℤ d) : slotPlainMul p (0 : Ciphertext d 0) = 0 := by
@@ -545,7 +510,7 @@ private theorem slotPolyEvalBFV_k1_q0 {d t b ℓ r : ℕ} (hr : r ≠ 0)
   rw [show slotPolyEvalBFVResidues d t 0 b ℓ 1 r (kskResidues rlk) _ (ctResidues ct) =
       ctResidues (0 : Ciphertext d 0) by
         simp [slotPolyEvalBFVResidues, slotBSGSWithResidues, ctResidues_zero],
-    slotPolyEvalBFV, slotBSGSWith, hz0, hz1]
+    slotPolyEvalBFV, slotBSGSWith, BFV.trivialCt_zero, hz1]
   refine congrArg ctResidues (Eq.symm ?_)
   by_cases hr1 : r = 1
   · subst hr1
@@ -574,7 +539,7 @@ private theorem slotPolyEvalBFV_k1_q0 {d t b ℓ r : ℕ} (hr : r ≠ 0)
     | succ m ih =>
       rw [Fin.foldl_succ_last]
       simp only [Fin.val_castSucc, Fin.val_last]
-      rw [ih (by omega), bfvMul_zero_q0]
+      rw [ih (by omega), BFV.bfvMul_zero_q0]
       exact Ciphertext.ext (add_zero _) (add_zero _)
 
 /-- `slotPolyEvalBFVResidues` agrees with `ctResidues (slotPolyEvalBFV ...)` for all
@@ -589,11 +554,10 @@ theorem slotPolyEvalBFVResidues_eq {d t q ℓ : ℕ} (b k r : ℕ)
   by_cases hd : d = 0
   · subst hd
     simp [slotPolyEvalBFVResidues, slotBSGSWithResidues, ctResidues, polyResidues]
-  have hz0 : BFV.trivialCt t (q := q) (0 : Negacyclic ℤ d) = 0 := by ext i <;> simp [BFV.trivialCt]
   by_cases hkr : k = 0 ∨ r = 0
   · rcases hkr with rfl | rfl <;>
-      simp [slotPolyEvalBFVResidues, slotBSGSWithResidues, slotPolyEvalBFV, slotBSGSWith, hz0,
-        ctResidues_zero]
+      simp [slotPolyEvalBFVResidues, slotBSGSWithResidues, slotPolyEvalBFV, slotBSGSWith,
+        BFV.trivialCt_zero, ctResidues_zero]
   push Not at hkr
   by_cases h10 : k = 1 ∧ q = 0
   · rcases h10 with ⟨rfl, rfl⟩
@@ -602,26 +566,25 @@ theorem slotPolyEvalBFVResidues_eq {d t q ℓ : ℕ} (b k r : ℕ)
     by_cases hk1 : k = 1
     · exact Nat.pos_of_ne_zero fun hq0 => h10 ⟨hk1, hq0⟩
     · exact hq hd (by omega) hkr.2
-  rw [slotPolyEvalBFV, hz0]
+  rw [slotPolyEvalBFV, BFV.trivialCt_zero]
   exact slotBSGSWithResidues_eq hd hqpos hkr.1 hkr.2 (BFV.mul t b ℓ rlk)
     (BFV.bfvMulResidues d t q b ℓ (kskResidues rlk)) (BFV.bfvMulResidues_eq rlk)
     (BFV.trivialCt t (q := q) (BFV.plainLift (1 : Negacyclic (ZMod t) d))) (q / t * (1 % t))
-    (ctResidues_trivialCt_one_bfv hd) cs ct
+    (BFV.ctResidues_trivialCt_one hd) cs ct
 
 private theorem slotPSICoeffsResidues_eq {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (k r : ℕ)
     (masks : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
     (bins : Fin 2 → Fin (2 ^ m / 2) → List (ZMod t)) :
-    slotPSICoeffsResidues t ζ.val k r (slotMatrixResidues masks)
-      (List.ofFn fun col => (bins 0 col).map ZMod.val,
-        List.ofFn fun col => (bins 1 col).map ZMod.val) =
+    slotPSICoeffsResidues t ζ.val k r (slotMatrixResidues masks) (slotBinsResidues bins) =
       List.ofFn fun idx : Fin (k * r) =>
         List.ofFn (psiSlotPlaintext hm ζ hprim masks bins idx).coeffs := by
   dsimp only [slotPSICoeffsResidues]
-  simp only [slotMatrixResidues, List.map_range_eq_ofFn]
+  simp only [slotMatrixResidues, slotBinsResidues, List.map_range_eq_ofFn]
   refine congrArg List.ofFn <| funext fun idx => ?_
   rw [← psiSlotPlaintextResidues_eq hm ζ hprim masks bins idx.val]
-  simp only [psiSlotPlaintextResidues, slotMatrixResidues, List.map_map, Function.comp_def]
+  simp only [psiSlotPlaintextResidues, slotMatrixResidues, slotBinsResidues, List.map_map,
+    Function.comp_def]
 
 /-- `slotPSIBGVResidues` agrees with `ctResidues (slotPSIBGV ...)` whenever `k ≠ 0 → r ≠ 0 → 0 < q`.
 -/
@@ -632,8 +595,7 @@ theorem slotPSIBGVResidues_eq {m t q ℓ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (�
     (bins : Fin 2 → Fin (2 ^ m / 2) → List (ZMod t))
     (ct : Ciphertext (2 ^ m) q) :
     slotPSIBGVResidues t ζ.val q b ℓ k r (kskResidues rlk) (slotMatrixResidues masks)
-      (List.ofFn fun col => (bins 0 col).map ZMod.val,
-        List.ofFn fun col => (bins 1 col).map ZMod.val) (ctResidues ct) =
+      (slotBinsResidues bins) (ctResidues ct) =
       ctResidues (slotPSIBGV hm ζ hprim b ℓ rlk k r masks bins ct) := by
   dsimp only [slotPSIBGVResidues, slotPSIBGV]
   rw [show 2 * (slotMatrixResidues masks).1.length = 2 ^ m by
@@ -651,8 +613,7 @@ theorem slotPSIBFVResidues_eq {m t q ℓ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (�
     (bins : Fin 2 → Fin (2 ^ m / 2) → List (ZMod t))
     (ct : Ciphertext (2 ^ m) q) :
     slotPSIBFVResidues t ζ.val q b ℓ k r (kskResidues rlk) (slotMatrixResidues masks)
-      (List.ofFn fun col => (bins 0 col).map ZMod.val,
-        List.ofFn fun col => (bins 1 col).map ZMod.val) (ctResidues ct) =
+      (slotBinsResidues bins) (ctResidues ct) =
       ctResidues (slotPSIBFV hm ζ hprim b ℓ rlk k r masks bins ct) := by
   dsimp only [slotPSIBFVResidues, slotPSIBFV]
   rw [show 2 * (slotMatrixResidues masks).1.length = 2 ^ m by
@@ -669,12 +630,10 @@ private theorem slotPSIPartitioned_eq {m t q α : ℕ}
     (chunks : Fin α → Fin 2 → Fin (2 ^ m / 2) → List (ZMod t))
     (ct : Ciphertext (2 ^ m) q)
     (hf : ∀ c : Fin α, fRes (slotMatrixResidues (masks c))
-        (List.ofFn fun col => (chunks c 0 col).map ZMod.val,
-          List.ofFn fun col => (chunks c 1 col).map ZMod.val) (ctResidues ct) =
+        (slotBinsResidues (chunks c)) (ctResidues ct) =
       ctResidues (f (masks c) (chunks c) ct)) :
     ((List.ofFn fun c => slotMatrixResidues (masks c)).zip
-      (List.ofFn fun c => (List.ofFn fun col => (chunks c 0 col).map ZMod.val,
-        List.ofFn fun col => (chunks c 1 col).map ZMod.val))).map
+      (List.ofFn fun c => slotBinsResidues (chunks c))).map
       (fun p => fRes p.1 p.2 (ctResidues ct)) =
     (Vector.ofFn fun c => f (masks c) (chunks c) ct).toList.map ctResidues := by
   rw [Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Vector.toList_ofFn, List.map_ofFn]
@@ -691,8 +650,7 @@ theorem slotPSIPartitionedBGVResidues_eq {m t q α ℓ : ℕ} [Fact t.Prime] (hm
     (ct : Ciphertext (2 ^ m) q) :
     slotPSIPartitionedBGVResidues t ζ.val q b ℓ k r (kskResidues rlk)
       (List.ofFn fun c => slotMatrixResidues (masks c))
-      (List.ofFn fun c => (List.ofFn fun col => (chunks c 0 col).map ZMod.val,
-        List.ofFn fun col => (chunks c 1 col).map ZMod.val))
+      (List.ofFn fun c => slotBinsResidues (chunks c))
       (ctResidues ct) =
       (slotPSIPartitionedBGV hm ζ hprim b ℓ rlk k r masks chunks ct).toList.map ctResidues :=
   slotPSIPartitioned_eq _ _ masks chunks ct fun c =>
@@ -709,8 +667,7 @@ theorem slotPSIPartitionedBFVResidues_eq {m t q α ℓ : ℕ} [Fact t.Prime] (hm
     (ct : Ciphertext (2 ^ m) q) :
     slotPSIPartitionedBFVResidues t ζ.val q b ℓ k r (kskResidues rlk)
       (List.ofFn fun c => slotMatrixResidues (masks c))
-      (List.ofFn fun c => (List.ofFn fun col => (chunks c 0 col).map ZMod.val,
-        List.ofFn fun col => (chunks c 1 col).map ZMod.val))
+      (List.ofFn fun c => slotBinsResidues (chunks c))
       (ctResidues ct) =
       (slotPSIPartitionedBFV hm ζ hprim b ℓ rlk k r masks chunks ct).toList.map ctResidues :=
   slotPSIPartitioned_eq _ _ masks chunks ct fun c =>
@@ -1569,8 +1526,10 @@ private theorem psiWitSepPt_eq
   let : Fact (Nat.Prime 17) := ⟨by decide⟩
   let masks : Fin 2 → Fin (2 ^ 2 / 2) → ZMod 17 := ![![1, 0], ![0, 0]]
   have hres : psiSlotPlaintextResidues 17 9 (slotMatrixResidues masks)
-      (List.ofFn fun col => (bins 0 col).map ZMod.val,
-        List.ofFn fun col => (bins 1 col).map ZMod.val) idx = [-4, -8, 1, 2] := by
+      (slotBinsResidues (m := 2) bins) idx = [-4, -8, 1, 2] := by
+    change psiSlotPlaintextResidues 17 9 (slotMatrixResidues masks)
+      (List.ofFn fun col : Fin 2 => (bins 0 col).map ZMod.val,
+        List.ofFn fun col : Fin 2 => (bins 1 col).map ZMod.val) idx = [-4, -8, 1, 2]
     have h00 : (psiBinCoeffsResidues 17 (masks 0 (Fin.cast rfl (0 : Fin 2))).val
         ((bins 0 0).map ZMod.val)).getD idx 0 = 1 := by simpa [masks] using hb 0 0
     have h01 : (psiBinCoeffsResidues 17 (masks 0 (Fin.cast rfl (1 : Fin 2))).val
@@ -1667,7 +1626,6 @@ private example :
   let masks : Fin 2 → Fin (2 ^ 2 / 2) → ZMod 17 := ![![1, 0], ![0, 0]]
   let bins : Fin 2 → Fin (2 ^ 2 / 2) → List (ZMod 17) := ![![[0], []], ![[], []]]
   let ct1 : Ciphertext 4 0 := ⟨0, 1⟩
-  have hz0 : BFV.trivialCt 17 (q := 0) (0 : Negacyclic ℤ 4) = 0 := by ext i <;> simp [BFV.trivialCt]
   have hz1 : BFV.trivialCt 17 (q := 0) (BFV.plainLift (1 : Negacyclic (ZMod 17) 4)) = 0 := by
     ext i <;> simp [BFV.trivialCt, BFV.delta]
   have hpt1 := psiWitSepPt_eq psiWitHprim bins 1 (psiWitEncode_eq psiWitHprim 13 9 1 2 [1, 0] [0, 0]
@@ -1679,10 +1637,10 @@ private example :
         2 0 rlk 2 1 masks bins ct1) := fun h => by
     have h0 := congrArg (fun p => p.2.getD 0 0) h
     simp only [slotPSIBFVResidues, slotPolyEvalBFVResidues, slotBSGSWithResidues, slotPSIBFV,
-      slotPolyEvalBFV, slotBSGSWith, hz0, hz1, ctResidues, polyResidues, decide_true, Bool.or_true,
-      Bool.true_or, ↓reduceIte, OfNat.ofNat_ne_zero, one_ne_zero, or_self, ↓reduceDIte,
-      Fin.foldl_succ_last, Fin.foldl_zero, Fin.val_castSucc, Fin.val_last, slotPlainMul,
-      materializeCiphertext_eq, List.getD_eq_getElem?_getD, List.getElem?_replicate,
+      slotPolyEvalBFV, slotBSGSWith, BFV.trivialCt_zero, hz1, ctResidues, polyResidues,
+      decide_true, Bool.or_true, Bool.true_or, ↓reduceIte, OfNat.ofNat_ne_zero, one_ne_zero,
+      or_self, ↓reduceDIte, Fin.foldl_succ_last, Fin.foldl_zero, Fin.val_castSucc, Fin.val_last,
+      slotPlainMul, materializeCiphertext_eq, List.getD_eq_getElem?_getD, List.getElem?_replicate,
       show 0 < 2 * ([1, 0] : List ℕ).length by decide, Option.getD_some,
       Ciphertext.body_add, Ciphertext.body_zero, zero_add, Negacyclic.coeffs_add,
       Pi.add_apply] at h0
@@ -1698,10 +1656,11 @@ private example :
     simpa [slotPSIPartitionedBFVResidues, slotPSIPartitionedBFV] using
       congrArg (fun l => l.getD 0 ([], [])) h)⟩
   have h0 := congrArg (fun p => p.2.getD 0 0) h
-  simp only [slotPolyEvalBFVResidues, slotBSGSWithResidues, slotPolyEvalBFV, slotBSGSWith, hz0, hz1,
-    ctResidues, polyResidues, decide_true, Bool.or_true, ↓reduceIte, OfNat.ofNat_ne_zero,
-    one_ne_zero, or_self, ↓reduceDIte, Fin.foldl_succ_last, Fin.foldl_zero, Fin.val_castSucc,
-    Fin.val_last, slotPlainMul, materializeCiphertext_eq, castPoly, Negacyclic.coeffs_one] at h0
+  simp only [slotPolyEvalBFVResidues, slotBSGSWithResidues, slotPolyEvalBFV, slotBSGSWith,
+    BFV.trivialCt_zero, hz1, ctResidues, polyResidues, decide_true, Bool.or_true, ↓reduceIte,
+    OfNat.ofNat_ne_zero, one_ne_zero, or_self, ↓reduceDIte, Fin.foldl_succ_last, Fin.foldl_zero,
+    Fin.val_castSucc, Fin.val_last, slotPlainMul, materializeCiphertext_eq, castPoly,
+    Negacyclic.coeffs_one] at h0
   rw [show (powTableVec (fun x y => BFV.mul 17 2 0 { entries := Fin.elim0 } x y) 0
       (⟨0, 1⟩ : Ciphertext 4 0) (2 - 1))[1] = ⟨0, 1⟩ from rfl] at h0
   norm_num at h0
