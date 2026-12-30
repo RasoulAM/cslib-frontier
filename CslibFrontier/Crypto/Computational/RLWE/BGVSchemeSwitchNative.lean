@@ -190,56 +190,6 @@ private theorem sampleExtractAtResidues_zero_ct (d q r l₁ l₂ : ℕ) :
     simp [sampleExtractAtResidues, List.getElem?_getD_replicate_default_eq]
   · simp [sampleExtractAtResidues, List.getElem?_getD_replicate_default_eq]
 
-private theorem foldl_addResidues_zero_of_len (d q : ℕ) (l : List (List ℕ))
-    (hl : ∀ x ∈ l, x = List.replicate d 0) :
-    l.foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 := by
-  have hstep : addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.foldl_cons, hl x (by simp), hstep]
-    exact ih fun y hy => hl y (by simp [hy])
-
-private theorem fullLinearResidues_length (d q b ℓ : ℕ)
-    (babyKeys giantKeys : List (List (List ℕ × List ℕ)))
-    (swapKey : List (List ℕ × List ℕ)) (diagSame diagCross : List (List (List ℤ)))
-    (ct : List ℕ × List ℕ) :
-    (fullLinearResidues d q b ℓ babyKeys giantKeys swapKey diagSame diagCross ct).1.length = d ∧
-    (fullLinearResidues d q b ℓ babyKeys giantKeys swapKey diagSame diagCross ct).2.length = d := by
-  have hfold (acc : List ℕ) (hacc : acc.length = d) (xs : List (List ℕ))
-      (hxs : ∀ x ∈ xs, x.length = d) : (xs.foldl (addResidues q) acc).length = d := by
-    induction xs generalizing acc with
-    | nil => exact hacc
-    | cons x xs ih =>
-      exact ih _ (by simp [addResidues, hacc, hxs x (by simp)]) fun y hy => hxs y (by simp [hy])
-  have hproj (xs : List ℕ) (f : ℕ → List ℕ × List ℕ) (p : List ℕ × List ℕ → List ℕ)
-      (hp : ∀ j, (p (f j)).length = d) :
-      (((xs.map f).map p).foldl (addResidues q) (List.replicate d 0)).length = d :=
-    hfold _ List.length_replicate _ fun _ hx => by
-      obtain ⟨_, hy, rfl⟩ := List.mem_map.mp hx
-      obtain ⟨j, _, rfl⟩ := List.mem_map.mp hy
-      exact hp j
-  have hrot (j : ℕ) (k : List (List ℕ × List ℕ)) (c : List ℕ × List ℕ)
-      (hc : c.1.length = d ∧ c.2.length = d) :
-      (rotStepResidues d q b ℓ j k c).1.length = d ∧
-      (rotStepResidues d q b ℓ j k c).2.length = d := by
-    by_cases hj : j = 0
-    · simpa [rotStepResidues, hj] using hc
-    · simp [rotStepResidues, hj, automorphKeySwitchResidues, keySwitchResidues,
-        keySwitchWithResidues, subResidues, padResidues, negacyclicInnerResidues]
-  have hbsgs (diag : List (List (List ℤ))) (c : List ℕ × List ℕ) :
-      (bsgsDiagResidues d q b ℓ babyKeys giantKeys diag c).1.length = d ∧
-      (bsgsDiagResidues d q b ℓ babyKeys giantKeys diag c).2.length = d :=
-    let hg (i : ℕ) := hrot (i * babyKeys.length) (giantKeys.getD i []) _
-      ⟨hproj _ _ Prod.fst fun _ => by simp [ctMulConstResidues, negacyclicMulResidues],
-       hproj _ _ Prod.snd fun _ => by simp [ctMulConstResidues, negacyclicMulResidues]⟩
-    ⟨hproj _ _ Prod.fst fun i => (hg i).1, hproj _ _ Prod.snd fun i => (hg i).2⟩
-  exact ⟨by simp [fullLinearResidues, ctAddResidues, addResidues, (hbsgs diagSame ct).1,
-      (hbsgs diagCross _).1],
-    by simp [fullLinearResidues, ctAddResidues, addResidues, (hbsgs diagSame ct).2,
-      (hbsgs diagCross _).2]⟩
-
 private theorem negacyclicMulResidues_zero_of_or (d q n : ℕ) (a b : List ℕ)
     (h : a = List.replicate n 0 ∨ b = List.replicate n 0) :
     negacyclicMulResidues d q a b = List.replicate d 0 := by
@@ -300,10 +250,10 @@ private theorem fullLinearResidues_zero_ct (d q b ℓ l₁ l₂ : ℕ)
        (xs.map Prod.snd).foldl (addResidues q) (List.replicate d 0)) =
         (List.replicate d 0, List.replicate d 0) :=
     Prod.ext
-      (foldl_addResidues_zero_of_len d q _ fun _ hx => by
+      (foldl_addResidues_replicate_zero d q _ fun _ hx => by
         obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
         simp [hxs p hp])
-      (foldl_addResidues_zero_of_len d q _ fun _ hx => by
+      (foldl_addResidues_replicate_zero d q _ fun _ hx => by
         obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
         simp [hxs p hp])
   have hrot (j n₁ n₂ : ℕ) (k : List (List ℕ × List ℕ)) :
@@ -327,9 +277,8 @@ private theorem fullLinearResidues_zero_ct (d q b ℓ l₁ l₂ : ℕ)
           exact Prod.ext (negacyclicMulResidues_zero_of_or _ _ _ _ _ (Or.inr rfl))
             (negacyclicMulResidues_zero_of_or _ _ _ _ _ (Or.inr rfl))]
       simp [hrot]
-  have hadd : addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
-  simp [fullLinearResidues, hbsgs, automorphKeySwitchResidues_zero_ct, ctAddResidues, hadd]
+  simp [fullLinearResidues, hbsgs, automorphKeySwitchResidues_zero_ct, ctAddResidues,
+    addResidues_replicate_zero]
 
 /-- `bgvSlotsToLWEResidues` agrees with `bgvSlotsToLWE` unconditionally for all `m, t, q, b, ℓ,
 n₁, n₂ : ℕ` (at `q = 0`, `q / t = 0` collapses both sides to all-zero LWE ciphertexts; when
@@ -355,14 +304,6 @@ theorem bgvSlotsToLWEResidues_eq {m t q ℓ n₁ n₂ : ℕ} (b : ℕ)
     rw [bgvSlotsToLWEResidues]
     dsimp only
     rw [ctScalarMulResidues_dvd (by simp)]
-    obtain ⟨hl1, hl2⟩ := fullLinearResidues_length (2 ^ m) 0 b ℓ
-      (List.ofFn fun j => kskResidues (babyKeys j))
-      (List.ofFn fun i => kskResidues (giantKeys i))
-      (kskResidues swapKey)
-      (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagSame i j).coeffs)
-      (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagCross i j).coeffs)
-      (ctResidues ct)
-    rw [hl1, hl2]
     refine List.ext_getElem (by simp) fun r _ _ => ?_
     simp only [List.getElem_map, List.getElem_ofFn, sampleExtractAtResidues_zero_ct, bgvSlotsToLWE,
       Vector.get_ofFn, materializeCiphertext_eq, materializeLWECt_eq, BGV.bgvScalarMul,
