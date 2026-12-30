@@ -252,7 +252,10 @@ private theorem ReplyStable.simulate {f : (q : ιJ) → ProbOracleComp I (J q)}
 
 end ReplyStable
 
-private theorem isCostBounded_multiDSWordSimOfEUFCMA_of_step {S : WordSignatureScheme}
+/-- Lifts an external cost bound on `multiDSWordSim`'s `stepParty` handler to
+`multiDSWordSimOfEUFCMA` (private coins uncharged), since all other activations query
+`fMultiBCWord` zero times. -/
+theorem isCostBounded_multiDSWordSimOfEUFCMA_of_step {S : WordSignatureScheme}
     {n t : ℕ} {cap msgCap : ℕ → ℕ} {κ : ℕ} {C : Finset (Fin n)}
     {cost : RoutedNetQ n (MultiBCInput n) (MultiBCBackQ n) → ℕ} {g : MultiDSNetQ n → ℕ}
     (hstep : ∀ u s, OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost)

@@ -70,9 +70,10 @@ open scoped NNReal
 variable {n : ℕ} {M : Type} [DecidableEq M]
 
 /-- Distinguisher predicate enforcing Dolev–Strong's threshold condition
-`test.corrupted.card ≤ t ∨ test.corrupted = Finset.univ`. -/
-@[expose] def DSThresholdWithin (t : ℕ) {AdvQ AdvR : Type} {Resource : Type*} :
-    ℕ → Resource → UCTest n (BroadcastInput M) (BroadcastOutput M) AdvQ AdvR → Prop :=
+`test.corrupted.card ≤ t ∨ test.corrupted = Finset.univ`, polymorphic in the party-port types
+`In` and `Out`. -/
+@[expose] def DSThresholdWithin (t : ℕ) {In Out AdvQ AdvR : Type} {Resource : Type*} :
+    ℕ → Resource → UCTest n In Out AdvQ AdvR → Prop :=
   fun _ _ test => test.corrupted.card ≤ t ∨ test.corrupted = Finset.univ
 
 /-- Arbitrary-threshold dummy concrete realization (`0` error) in the uncapped `fsyncSig`-hybrid
@@ -82,7 +83,7 @@ theorem ds_indistinguishableWithin_dummy_of_card_le (sender : Fin n) (t : ℕ) {
     Game.IndistinguishableWithin
       (ucDummyGame (dsProtocol n sender t M))
       (ucGame (fbc n sender M).toProtocol (dsSim n sender t M))
-      (DSThresholdWithin (M := M) (Resource := Resource) t)
+      (DSThresholdWithin (Resource := Resource) t)
       (fun _ _ => 0) := by
   intro κ _ test hC
   simp only [ucDummyGame, ucGame,
@@ -99,7 +100,7 @@ theorem ds_indistinguishableWithin_of_card_le (sender : Fin n) (t : ℕ) {AdvQ A
     Game.IndistinguishableWithin
       (ucGame (dsProtocol n sender t M) A)
       (ucGame (fbc n sender M).toProtocol (compSim (dsSim n sender t M) A))
-      (DSThresholdWithin (M := M) (Resource := Resource) t)
+      (DSThresholdWithin (Resource := Resource) t)
       (fun _ _ => 0) :=
   compSim_indistinguishableWithin_of_transfer (mapRes := fun _ r => r) A
     (fun _ _ _ hC => hC)
