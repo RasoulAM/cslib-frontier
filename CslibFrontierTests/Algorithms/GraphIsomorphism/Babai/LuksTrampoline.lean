@@ -7,33 +7,52 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Algorithms.GraphIsomorphism.Babai.Luks.Trampoline
+import CslibFrontier.Algorithms.GraphIsomorphism.Babai.Luks.Nilpotent
+import CslibFrontier.Foundations.GroupTheory.Perm.NilpotentPrimitive
 import CslibFrontier.Tactic.PolyTime
 
 /-!
-# Client tests for the Luks DFS stack-frame trampoline
+# Client tests for the Luks DFS stack-frame trampoline and nilpotent solver
 
-External `module` usability client (without `import all`) exercising `Luks.Trampoline` across:
+External `module` usability client (without `import all`) exercising `NilpotentPrimitive`,
+`Luks.Trampoline`, and `Luks.Nilpotent` across:
 
 * Degenerate `deg = 0`, `deg = 1`, and malformed/invalid boundary instances, plus active
-  `capGroup` generator-count compression (`gens.length > deg ^ 2` compressed back to `≤ deg ^ 2`).
+  `capGroup` generator-count compression (`gens.length > deg ^ 2` compressed back to `≤ deg ^ 2`),
+  for both `baseDispatch` and `luksDispatch` / `luksSolve`.
 * Concrete multi-step `trampolineStep` `decide` trajectories exercising every `DispatchAction` and
   `StackFrame` constructor: `.done`, `.seq` (`SeqFrame`), `.branch` (`BranchFrame`),
   `.cosetBranch` (`CosetFrame` -> `Sims.CosetTrampoline.step` -> `BranchFrame`), and `.restrict`
   (`StackFrame.restrict` -> `restrictInstance` -> `liftRestrictedAnswer`), on both isomorphic and
   non-isomorphic string pairs.
+* Concrete semantic witnesses for `luksSolve` via `luksSolve_isValidAnswer` on a nilpotent
+  `2`-group (`D_4` on `Fin 4`, isomorphic and non-isomorphic pairs) and a non-nilpotent group
+  (`S_3` on `Fin 3`).
 * External-module theorem usability (`GenCapCoset`, `GenCapState`, `trampolineInit_genCap`,
   `trampolineStep_genCap`, `retStateBound`, `length_encTrampolineState_ret_le`, `RunsTo`,
-  `exists_computableInTimeAndSpace_trampoline`) and `ComputableInPolyTime` composition via
-  `fun_prop` and `polytime`.
+  `exists_computableInTimeAndSpace_trampoline`, `card_eq_of_isPreprimitive_of_isNilpotent`,
+  `blockKernel_index_eq_of_nilpotent`, `luksDispatch_done_genCap`, `luksSolve_isValidAnswer`,
+  `luksSolve_base`, `luksSolve_seq`, `luksSolve_cosetBranch`,
+  `exists_computableInTimeAndSpace_luksSolve`, `computableInPolyTime_luksSolve_nilpotent`) and
+  `ComputableInPolyTime` composition via `fun_prop` and `polytime`.
+
+## References
+
+* Pure-native external client tests exercising `NilpotentPrimitive`, `Luks.Trampoline`, and
+  `Luks.Nilpotent` (whose underlying reduction modules adapt single-step Luks reductions from
+  Troy Lee's (@troyjlee) Apache-2.0 Lean 4 formalization [Lee2026GraphIso],
+  `https://github.com/troyjlee/graph-iso-lean`, license: Apache-2.0, commit
+  `70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a`; no external code is copied in this test module).
 -/
 
 namespace CslibFrontierTests.Algorithms.GraphIsomorphism.Babai.LuksTrampoline
 
+open Equiv
 open Cslib.Algorithms.GraphIsomorphism.Babai
 open Cslib.Algorithms.GraphIsomorphism.Babai.Sims
 open Cslib.Algorithms.GraphIsomorphism.Babai.Luks
 open Turing.MultiTapeTM ComputableInPolyTime
+open scoped Nat
 
 /-! ### 1. Degenerate `deg = 0`, `deg = 1`, invalid inputs, and `capGroup` compression -/
 
@@ -235,5 +254,264 @@ example {γ : Type} {encIn : γ ↪ List Bool}
         encIn encOptionTrampolineState ∧
       ComputableInPolyTime (fun x => trampolineFin (s x)) encIn encOptionIsoCoset :=
   ⟨by polytime, by polytime, (computableInPolyTime_trampolineStep hdisp).comp hs, by polytime⟩
+
+/-! ### 4. Nilpotent solver boundary checks and concrete `D_4` / `S_3` witnesses -/
+
+/-- Boundary evaluations comparing `luksDispatch` trampoline runs against `luksSolve` on `deg = 0`,
+`deg = 1` (isomorphic and non-isomorphic), and malformed/invalid inputs. -/
+example :
+    let stepOrStay (d : StringIsoInstance → DispatchAction) (s : Option TrampolineState) :=
+      match trampolineStep d s with | some s' => some s' | none => s
+    let cosetKey (oc : Option IsoCoset) : Option (ℕ × List ℕ × List (List ℕ)) :=
+      oc.map fun c => (c.deg, c.rep.img, c.autGens.gens.map FinPerm.img)
+    let checksIso (I : StringIsoInstance) (c : IsoCoset) : Bool :=
+      c.isValid && decide (c.deg = I.deg) && decide (c.autGens.gens.length ≤ I.deg ^ 2) &&
+        I.matchesPerm c.rep
+    let g1Ok : PermGroupGen := ⟨1, [FinPerm.id 1]⟩
+    let inst0 : StringIsoInstance := ⟨0, [], [], [], FinPerm.id 0, ⟨0, []⟩⟩
+    let inst1Eq : StringIsoInstance := ⟨1, [7], [7], [0], FinPerm.id 1, g1Ok⟩
+    let inst1Ne : StringIsoInstance := ⟨1, [7], [8], [0], FinPerm.id 1, g1Ok⟩
+    let instBad : StringIsoInstance := ⟨2, [7], [7, 8], [0, 1], FinPerm.id 2, ⟨2, []⟩⟩
+    let s0 := (stepOrStay luksDispatch)^[4] (trampolineInit inst0)
+    let s1Eq := (stepOrStay luksDispatch)^[4] (trampolineInit inst1Eq)
+    let s1Ne := (stepOrStay luksDispatch)^[4] (trampolineInit inst1Ne)
+    let sBad := trampolineInit instBad
+    (luksSolve instBad).isNone = true ∧
+      (trampolineStep luksDispatch sBad).isNone = true ∧
+      (trampolineStep luksDispatch s0).isNone = true ∧
+      cosetKey (trampolineFin s0) = cosetKey (luksSolve inst0) ∧
+      (luksSolve inst0).isSome = true ∧
+      (trampolineStep luksDispatch s1Eq).isNone = true ∧
+      cosetKey (trampolineFin s1Eq) = cosetKey (luksSolve inst1Eq) ∧
+      ((luksSolve inst1Eq).map (checksIso inst1Eq)) = some true ∧
+      (trampolineStep luksDispatch s1Ne).isNone = true ∧
+      cosetKey (trampolineFin s1Ne) = cosetKey (luksSolve inst1Ne) ∧
+      (luksSolve inst1Ne).isNone = true := by
+  intro stepOrStay cosetKey checksIso g1Ok inst0 inst1Eq inst1Ne instBad s0 s1Eq s1Ne sBad
+  simp only [s0, s1Eq, s1Ne, sBad, stepOrStay, cosetKey, checksIso, trampolineInit,
+    trampolineStep, trampolineFin, stepEval, stepCoset, stepRet, launchBranches, capGroup,
+    CosetTrampoline.init, CosetTrampoline.step, luksSolve, luksEval, luksDispatch, baseAnswer,
+    mergeBranchAnswer, blockKernelGroup, cosetRepsBounded_eq_iterate, generate, kernel,
+    prefixStabilizer, buildTable, buildState_eq_iterate]
+  decide
+
+/-- Concrete isomorphic pairs under nilpotent `D_4` (`deg = 4`) and non-nilpotent `S_3` (`deg = 3`):
+`luksSolve` returns a valid generator-capped isomorphism coset in both cases. -/
+example :
+    let rot : FinPerm := ⟨4, [1, 2, 3, 0]⟩
+    let flip : FinPerm := ⟨4, [0, 3, 2, 1]⟩
+    let d4 : PermGroupGen := ⟨4, [rot, flip]⟩
+    let instD4 : StringIsoInstance :=
+      ⟨4, [0, 1, 0, 2], [2, 0, 1, 0], [0, 1, 2, 3], FinPerm.id 4, d4⟩
+    let cyc3 : FinPerm := ⟨3, [1, 2, 0]⟩
+    let s3 : PermGroupGen := ⟨3, [cyc3, ⟨3, [1, 0, 2]⟩]⟩
+    let instS3 : StringIsoInstance := ⟨3, [1, 2, 3], [3, 1, 2], [0, 1, 2], FinPerm.id 3, s3⟩
+    (∃ c, luksSolve instD4 = some c ∧ c.Valid ∧ c.autGens.gens.length ≤ 16) ∧
+      (∃ c, luksSolve instS3 = some c ∧ c.Valid ∧ c.autGens.gens.length ≤ 9) := by
+  intro rot flip d4 instD4 cyc3 s3 instS3
+  have hD4V : instD4.Valid := (StringIsoInstance.isValid_eq_true_iff instD4).1 (by decide)
+  have hS3V : instS3.Valid := (StringIsoInstance.isValid_eq_true_iff instS3).1 (by decide)
+  have hrotV : rot.Valid := (FinPerm.isValid_eq_true_iff rot).1 (by decide)
+  have hcycV : cyc3.Valid := (FinPerm.isValid_eq_true_iff cyc3).1 (by decide)
+  have hD4_mem : rot.toPermAt rfl hrotV ∈ instD4.solutionSet hD4V :=
+    (instD4.mem_solutionSet hD4V _).2
+      ⟨by simpa only [StringIsoInstance.groupSubgroup, StringIsoInstance.repPerm, instD4,
+          FinPerm.toPermAt_id, inv_one, one_mul]
+          using d4.mem_toSubgroupAt_of_mem_gens rfl hD4V.group_valid List.mem_cons_self,
+        fun i _ => by
+          simp only [FinPerm.toPermAt_apply, FinPerm.applyNat, rot, instD4]
+          fin_cases i <;> decide⟩
+  have hS3_mem : cyc3.toPermAt rfl hcycV ∈ instS3.solutionSet hS3V :=
+    (instS3.mem_solutionSet hS3V _).2
+      ⟨by simpa only [StringIsoInstance.groupSubgroup, StringIsoInstance.repPerm, instS3,
+          FinPerm.toPermAt_id, inv_one, one_mul]
+          using s3.mem_toSubgroupAt_of_mem_gens rfl hS3V.group_valid List.mem_cons_self,
+        fun i _ => by
+          simp only [FinPerm.toPermAt_apply, FinPerm.applyNat, cyc3, instS3]
+          fin_cases i <;> decide⟩
+  have hD4_sol := luksSolve_isValidAnswer hD4V
+  have hS3_sol := luksSolve_isValidAnswer hS3V
+  constructor
+  · rcases h : luksSolve instD4 with _ | c
+    · rw [h, isValidAnswer_none_iff] at hD4_sol
+      exact absurd (hD4_sol ▸ hD4_mem) (Set.notMem_empty _)
+    · obtain ⟨_, hv, _⟩ := isValidAnswer_some_iff.1 (h ▸ hD4_sol)
+      exact ⟨c, rfl, hv, luksSolve_autGens_length_le h⟩
+  · rcases h : luksSolve instS3 with _ | c
+    · rw [h, isValidAnswer_none_iff] at hS3_sol
+      exact absurd (hS3_sol ▸ hS3_mem) (Set.notMem_empty _)
+    · obtain ⟨_, hv, _⟩ := isValidAnswer_some_iff.1 (h ▸ hS3_sol)
+      exact ⟨c, rfl, hv, luksSolve_autGens_length_le h⟩
+
+/-- Concrete non-isomorphic pair under `D_4` (`deg = 4`): opposite-vertex `0`s cannot map to
+adjacent `0`s under any `D_4` permutation, so `luksSolve` returns `none`. -/
+example :
+    let d4 : PermGroupGen := ⟨4, [⟨4, [1, 2, 3, 0]⟩, ⟨4, [0, 3, 2, 1]⟩]⟩
+    let instNe : StringIsoInstance :=
+      ⟨4, [0, 1, 0, 2], [0, 0, 1, 2], [0, 1, 2, 3], FinPerm.id 4, d4⟩
+    luksSolve instNe = none := by
+  intro d4 instNe
+  have hNeV : instNe.Valid := (StringIsoInstance.isValid_eq_true_iff instNe).1 (by decide)
+  have hsol := luksSolve_isValidAnswer hNeV
+  rcases h : luksSolve instNe with _ | c
+  · rfl
+  · exfalso
+    obtain ⟨hd, hv, hset⟩ := isValidAnswer_some_iff.1 (h ▸ hsol)
+    set g := c.rep.toPermAt (hv.rep_deg.trans hd) hv.rep_valid
+    have hmem : g ∈ instNe.solutionSet hNeV := by
+      rw [hset, c.mem_denote_toPermCoset hd hv, inv_mul_cancel]
+      exact Subgroup.one_mem _
+    obtain ⟨hg, hiso⟩ := (instNe.mem_solutionSet hNeV g).1 hmem
+    simp only [StringIsoInstance.repPerm, instNe, FinPerm.toPermAt_id, inv_one, one_mul] at hg
+    have hpar : (g ⟨0, by decide⟩).val % 2 = (g ⟨2, by decide⟩).val % 2 := by
+      have hinv : ∀ p ∈ instNe.groupSubgroup hNeV,
+          ∀ a b : Fin 4, a.val % 2 = b.val % 2 ↔ (p a).val % 2 = (p b).val % 2 := fun p hp => by
+        rw [StringIsoInstance.groupSubgroup, PermGroupGen.toSubgroupAt_eq_closure] at hp
+        refine Subgroup.closure_induction ?_ (fun _ _ => Iff.rfl)
+          (fun x y _ _ hx hy a b => (hy a b).trans (hx (y a) (y b)))
+          (fun x _ hx a b => by
+            simpa only [Equiv.Perm.inv_def, Equiv.apply_symm_apply] using
+              (hx (x⁻¹ a) (x⁻¹ b)).symm) hp
+        intro x hx
+        rcases hx with ⟨f, hf, rfl⟩
+        rcases List.mem_cons.1 hf with rfl | hf'
+        · intro a b
+          simp only [FinPerm.toPermAt_apply, FinPerm.applyNat]
+          fin_cases a <;> fin_cases b <;> decide
+        · rcases List.mem_cons.1 hf' with rfl | hf''
+          · intro a b
+            simp only [FinPerm.toPermAt_apply, FinPerm.applyNat]
+            fin_cases a <;> fin_cases b <;> decide
+          · cases hf''
+      exact (hinv g hg ⟨0, by decide⟩ ⟨2, by decide⟩).1 (by decide)
+    have h0 := hiso ⟨0, by decide⟩ (by decide)
+    have h2 := hiso ⟨2, by decide⟩ (by decide)
+    have hne : g ⟨0, by decide⟩ ≠ g ⟨2, by decide⟩ := g.injective.ne (by decide)
+    revert h0 h2 hpar hne
+    generalize g ⟨0, by decide⟩ = z₀
+    generalize g ⟨2, by decide⟩ = z₂
+    fin_cases z₀ <;> fin_cases z₂ <;> decide
+
+/-! ### 5. Nilpotent external-module theorem usability and `polytime` composition -/
+
+/-- External-module usability of public theorems from `NilpotentPrimitive`, `Luks.Trampoline`, and
+`Luks.Nilpotent` (without `import all`), including `GenCapCoset` / `GenCapState` preservation under
+`luksDispatch`, primitive nilpotent order bounds (including `α = Fin 1`), exact coset transversal
+length, `blockKernel_index_eq_of_nilpotent`, and `luksSolve` soundness and unfolding equations
+(`luksSolve_base`, `luksSolve_seq`, `luksSolve_cosetBranch`). -/
+example {α : Type*} [Nonempty α] (Q : Subgroup (Perm α)) [Group.IsNilpotent Q]
+    (hprim : MulAction.IsPreprimitive Q α) (Q₁ : Subgroup (Perm (Fin 1))) [Group.IsNilpotent Q₁]
+    (hprim₁ : MulAction.IsPreprimitive Q₁ (Fin 1))
+    {I : StringIsoInstance} (hI : I.Valid) [Group.IsNilpotent (I.groupSubgroup hI)]
+    {s s' : TrampolineState} (hinit : trampolineInit I = some s)
+    (hstep : trampolineStep luksDispatch (some s) = some s') :
+    Nat.card Q = Nat.card α ∧
+      Nat.card Q₁ = 1 ∧
+      GenCapState s ∧
+      GenCapState s' ∧
+      IsValidAnswer I hI (luksSolve I) ∧
+      (∀ c, luksSolve I = some c → c.autGens.gens.length ≤ I.deg ^ 2) ∧
+      (I.window.length ≤ 1 → luksSolve I = baseAnswer I) ∧
+      (∀ {o₁ o₂ rest}, seqSplitOrbits I = o₁ :: o₂ :: rest →
+        luksSolve I = (o₂ :: rest).foldl
+          (fun acc w => acc.bind fun c => luksSolve (seqNextInstance I w c))
+          (luksSolve (withWindow I o₁))) ∧
+      (∀ {o}, 2 ≤ I.window.length → seqSplitOrbits I = [o] →
+        let K := blockKernelGroup I.group (maxBlocks I.deg I.group I.window)
+        let reps := Sims.cosetRepsBounded (Sims.generate I.group) K I.window.length !
+        luksSolve I = (reps.map fun r => luksSolve (branchInstance I K r)).foldl
+          (mergeBranchAnswer I.deg) none) ∧
+      (∀ {K : PermGroupGen} {bound : ℕ} (hK_deg : K.deg = I.deg) (hK : K.Valid),
+        K.toSubgroupAt hK_deg hK ≤ I.groupSubgroup hI →
+        Nat.card (I.groupSubgroup hI) / Nat.card (K.toSubgroupAt hK_deg hK) ≤ bound →
+        (Sims.cosetRepsBounded (Sims.generate I.group) K bound).length =
+          Nat.card (I.groupSubgroup hI) / Nat.card (K.toSubgroupAt hK_deg hK)) ∧
+      (Cslib.GroupTheory.StringIso.IsTransitiveOn (I.groupSubgroup hI) I.windowSet →
+        1 ≤ I.window.length →
+        ∀ hKv : (blockKernelGroup I.group (maxBlocks I.deg I.group I.window)).Valid,
+          Nat.card (I.groupSubgroup hI) /
+            Nat.card ((blockKernelGroup I.group (maxBlocks I.deg I.group I.window)).toSubgroupAt
+              ((blockKernelGroup_deg _ _).trans hI.group_deg) hKv) =
+          (maxBlocks I.deg I.group I.window).length) := by
+  have hG'_eq := Sims.toSubgroupAt_generate hI.group_deg hI.group_valid
+  exact ⟨Cslib.GroupTheory.Perm.card_eq_of_isPreprimitive_of_isNilpotent Q hprim,
+    (Cslib.GroupTheory.Perm.card_eq_of_isPreprimitive_of_isNilpotent Q₁ hprim₁).trans
+      (Nat.card_fin 1),
+    trampolineInit_genCap I hinit,
+    trampolineStep_genCap (fun J ans hd => luksDispatch_done_genCap J ans hd)
+      (trampolineInit_genCap I hinit) hstep,
+    luksSolve_isValidAnswer hI,
+    fun _ hc => luksSolve_autGens_length_le hc,
+    fun hw => luksSolve_base hI hw,
+    fun hs => luksSolve_seq hI hs,
+    fun htwo hs => luksSolve_cosetBranch hI htwo hs,
+    fun hK_deg hK hle hb => by
+      simpa only [StringIsoInstance.groupSubgroup, hG'_eq] using
+        Sims.cosetRepsBounded_length_eq_index ((Sims.generate_deg I.group).trans hI.group_deg)
+          (Sims.generate_valid hI.group_valid) hK_deg hK
+          (by simpa only [StringIsoInstance.groupSubgroup, hG'_eq] using hle)
+          (by simpa only [StringIsoInstance.groupSubgroup, hG'_eq] using hb),
+    fun htr h1 hKv => blockKernel_index_eq_of_nilpotent hI htr h1 hKv⟩
+
+open Classical in
+/-- External-module usability of `ComputableInPolyTime` composition (`luksDispatch`,
+`trampolineStep luksDispatch`, `computableInPolyTime_luksSolve_nilpotent`), unified `MultiTapeTM`
+certification (`exists_computableInTimeAndSpace_luksSolve`), and specialization to `p`-groups,
+`2`-groups, and abelian groups via `IsPGroup.isNilpotent` and `CommGroup.isNilpotent`. -/
+example {γ : Type} {encIn : γ ↪ List Bool}
+    {I : γ → StringIsoInstance} {s : γ → Option TrampolineState}
+    (hI : ComputableInPolyTime I encIn encStringIsoInstance)
+    (hs : ComputableInPolyTime s encIn encOptionTrampolineState)
+    (p : ℕ) [Fact p.Prime] :
+    ComputableInPolyTime (fun x => trampolineStep luksDispatch (s x))
+        encIn encOptionTrampolineState ∧
+      ComputableInPolyTime (fun x => luksDispatch (I x)) encIn encDispatchAction ∧
+      (∃ c d, ComputableInTimeAndSpace luksSolve encStringIsoInstance encOptionIsoCoset
+        (fun J => c * (if hJ : J.Valid then
+            if Group.IsNilpotent (J.groupSubgroup hJ) then ((encStringIsoInstance J).length + 1) ^ d
+            else ((J.deg ! + 1) * 16 ^ J.deg * ((encStringIsoInstance J).length + 1)) ^ d
+          else ((encStringIsoInstance J).length + 1) ^ d))
+        (fun J => c * (if hJ : J.Valid then
+            if Group.IsNilpotent (J.groupSubgroup hJ) then ((encStringIsoInstance J).length + 1) ^ d
+            else ((J.deg ! + 1) * ((encStringIsoInstance J).length + 1)) ^ d
+          else ((encStringIsoInstance J).length + 1) ^ d))) ∧
+      ComputableInPolyTime (fun x : NilpotentStringIsoInstance => luksSolve x.val)
+        encNilpotentStringIsoInstance encOptionIsoCoset ∧
+      ComputableInPolyTime
+        (fun x : { J : StringIsoInstance // ∀ hJ : J.Valid, IsPGroup p (J.groupSubgroup hJ) } =>
+          luksSolve x.val)
+        (Function.Embedding.trans ⟨Subtype.val, Subtype.val_injective⟩ encStringIsoInstance)
+        encOptionIsoCoset ∧
+      ComputableInPolyTime
+        (fun x : { J : StringIsoInstance // ∀ hJ : J.Valid, IsPGroup 2 (J.groupSubgroup hJ) } =>
+          luksSolve x.val)
+        (Function.Embedding.trans ⟨Subtype.val, Subtype.val_injective⟩ encStringIsoInstance)
+        encOptionIsoCoset ∧
+      ComputableInPolyTime
+        (fun x : { J : StringIsoInstance //
+            ∀ hJ : J.Valid, IsMulCommutative (J.groupSubgroup hJ) } => luksSolve x.val)
+        (Function.Embedding.trans ⟨Subtype.val, Subtype.val_injective⟩ encStringIsoInstance)
+        encOptionIsoCoset :=
+  ⟨(computableInPolyTime_trampolineStep computableInPolyTime_luksDispatch).comp hs,
+    by polytime,
+    exists_computableInTimeAndSpace_luksSolve,
+    computableInPolyTime_luksSolve_nilpotent,
+    computableInPolyTime_luksSolve_nilpotent.comp (ComputableInPolyTime.of_eq
+      (f := fun x : { J : StringIsoInstance // ∀ hJ : J.Valid, IsPGroup p (J.groupSubgroup hJ) } =>
+        (⟨x.val, fun hJ => (x.property hJ).isNilpotent⟩ : NilpotentStringIsoInstance))
+      fun _ => rfl),
+    computableInPolyTime_luksSolve_nilpotent.comp (ComputableInPolyTime.of_eq
+      (f := fun x : { J : StringIsoInstance // ∀ hJ : J.Valid, IsPGroup 2 (J.groupSubgroup hJ) } =>
+        (⟨x.val, fun hJ => (x.property hJ).isNilpotent⟩ : NilpotentStringIsoInstance))
+      fun _ => rfl),
+    computableInPolyTime_luksSolve_nilpotent.comp (ComputableInPolyTime.of_eq
+      (f := fun x : { J : StringIsoInstance //
+          ∀ hJ : J.Valid, IsMulCommutative (J.groupSubgroup hJ) } =>
+        (⟨x.val, fun hJ =>
+          letI : CommGroup (x.val.groupSubgroup hJ) :=
+            { (inferInstance : Group (x.val.groupSubgroup hJ)) with
+              mul_comm := (x.property hJ).is_comm.comm }
+          inferInstance⟩ : NilpotentStringIsoInstance))
+      fun _ => rfl)⟩
 
 end CslibFrontierTests.Algorithms.GraphIsomorphism.Babai.LuksTrampoline
