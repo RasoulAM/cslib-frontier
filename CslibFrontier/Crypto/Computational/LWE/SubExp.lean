@@ -11,10 +11,12 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.LWE.DiscreteGaussian
 public import CslibFrontier.Crypto.Computational.LWE.PrimeModulus
 public import CslibFrontier.Crypto.Computational.SubExp.Basic
+import CslibFrontier.Computability.Circuit.Boolean.TMToCircuit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Efficient
-import CslibFrontier.Crypto.Computational.SubExp.CloseToHybrid
+import CslibFrontier.Crypto.Computational.SubExp.Hybrid
+import CslibFrontier.Crypto.Computational.SubExp.Reduction
 import CslibFrontier.Foundations.Data.List.OfFn
 import CslibFrontier.Probability.Product.Resample
 import CslibFrontier.Tactic.PMFSwap
@@ -46,8 +48,9 @@ Proves:
   assumption with bounded-support noise and sub-exponential modulus-to-noise ratio.
 * `Cslib.Crypto.PrimeLWE.publicMatrixMultiSecret`,
   `Cslib.Crypto.PrimeLWE.publicMatrixMultiSecretLaw`,
-  `Cslib.Crypto.PrimeLWE.matrixRealEnsemble`, `Cslib.Crypto.PrimeLWE.matrixUniformEnsemble`:
-  `r`-column matrix-secret prime-modulus LWE ensembles.
+  `Cslib.Crypto.PrimeLWE.matrixRealEnsemble`, `Cslib.Crypto.PrimeLWE.matrixUniformEnsemble`,
+  `Cslib.Crypto.PrimeLWE.multiSecretOverheadArg`:
+  `r`-column matrix-secret prime-modulus LWE ensembles and concrete batching overhead bound.
 
 ## Main results
 
@@ -58,8 +61,13 @@ Proves:
 * `Cslib.Crypto.PrimeLWE.SubExpPrimeDecisionLWE.nonuniformlyIndistinguishable`,
   `Cslib.Crypto.PrimeLWE.SubExpPrimeDecisionLWE.toPrimeDecisionLWE`: implications to nonuniform
   and uniform decision LWE.
-* `Cslib.Crypto.PrimeLWE.SubExpPrimeDecisionLWE.matrixSecret`: sub-exponential circuit
-  indistinguishability for `r`-column secret matrices.
+* `Cslib.Crypto.PrimeLWE.matrixRealEnsemble_one`,
+  `Cslib.Crypto.PrimeLWE.matrixUniformEnsemble_one`: exact `r = 1` agreement with single-secret
+  `realEnsemble` and `uniformEnsemble`.
+* `Cslib.Crypto.PrimeLWE.circuitIndistinguishableAt_matrixSecret`,
+  `Cslib.Crypto.PrimeLWE.subExp_matrixSecret`,
+  `Cslib.Crypto.PrimeLWE.SubExpPrimeDecisionLWE.matrixSecret`: concrete and noise-parametric
+  sub-exponential circuit indistinguishability for `r`-column secret matrices.
 
 ## References
 
@@ -75,7 +83,7 @@ public section
 namespace Cslib.Crypto.PrimeLWE
 
 open Cslib.Circuits Cslib.Circuits.Boolean Cslib.Encoding
-open Cslib.Probability Cslib.Crypto Cslib.Crypto.SubExp Turing.MultiTapeTM Filter
+open Cslib.Probability Cslib.Crypto Turing.MultiTapeTM Filter
 open scoped _root_.Matrix NNReal
 
 /-! ### Encoding length bounds and modulus bit-size -/
@@ -246,6 +254,75 @@ entries of `E` from `noise`. -/
     [∀ κ, Fact (Nat.Prime (q κ))] (κ : ℕ) : PMF (List Bool) :=
   (PMF.uniformOfFintype (Matrix (Fin (m κ)) (Fin (r κ + k κ)) (ZMod (q κ)))).map
     (encMatrix (m κ) (r κ + k κ) (q κ))
+
+private theorem encMatrix_cast_cols {m cols₁ cols₂ q : ℕ} (h : cols₁ = cols₂)
+    (M : Matrix (Fin m) (Fin cols₁) (ZMod q)) :
+    encMatrix m cols₂ q (Matrix.of fun i j => M i (Fin.cast h.symm j)) =
+      encMatrix m cols₁ q M := by
+  subst h
+  rfl
+
+/-- At `r = 1`, `matrixRealEnsemble` coincides identically with `realEnsemble`. -/
+theorem matrixRealEnsemble_one (k m q : ℕ → ℕ) [∀ κ, Fact (Nat.Prime (q κ))]
+    (noise : (κ : ℕ) → PMF (ZMod (q κ))) (κ : ℕ) :
+    matrixRealEnsemble k m (fun _ => 1) q noise κ = realEnsemble k m q noise κ := by
+  dsimp only [matrixRealEnsemble, realEnsemble, publicMatrixMultiSecretLaw, LWE.publicMatrixLaw]
+  let eS : (Fin (k κ) → ZMod (q κ)) ≃ Matrix (Fin (k κ)) (Fin 1) (ZMod (q κ)) :=
+    { toFun := fun s => Matrix.of fun i _ => s i
+      invFun := fun S i => S i 0
+      left_inv := fun _ => rfl
+      right_inv := fun S => by
+        ext i j
+        rw [Subsingleton.elim j 0]
+        rfl }
+  have hE : (PMF.pi fun _ : Fin (m κ) => PMF.pi fun _ : Fin 1 => noise κ) =
+      (PMF.pi fun _ : Fin (m κ) => noise κ).map (fun e i (_ : Fin 1) => e i) := by
+    let e1 : ZMod (q κ) ≃ (Fin 1 → ZMod (q κ)) :=
+      { toFun := fun x _ => x, invFun := fun f => f 0, left_inv := fun _ => rfl,
+        right_inv := fun f => funext fun i => by rw [Subsingleton.elim i 0] }
+    have h1 : (PMF.pi fun _ : Fin 1 => noise κ) = (noise κ).map (fun x (_ : Fin 1) => x) := by
+      ext f
+      simpa [PMF.pi_apply, e1] using (Cslib.Probability.PMF.map_equiv_apply (noise κ) e1 f).symm
+    simp_rw [h1]
+    exact Cslib.Probability.PMF.pi_map (fun _ : Fin (m κ) => noise κ)
+      (fun _ (x : ZMod (q κ)) (_ : Fin 1) => x)
+  rw [hE]
+  pmf_swap with A
+  relabel_uniform ← eS with s
+  congr 1 with e : 1
+  congr 1
+  have hmat :
+      publicMatrixMultiSecret A (eS s) (Matrix.of fun i _ => e i) =
+        Matrix.of fun i j => LWE.publicMatrix A s e i (Fin.cast (Nat.add_comm 1 (k κ)) j) := by
+    ext i j
+    rw [Matrix.of_apply]
+    refine Fin.addCases (fun c => ?_) (fun c => ?_) j
+    · obtain rfl : c = 0 := Subsingleton.elim c 0
+      have h0 : Fin.cast (Nat.add_comm 1 (k κ)) (Fin.castAdd (k κ) (0 : Fin 1)) = 0 :=
+        Fin.ext rfl
+      rw [publicMatrixMultiSecret, Fin.append_left, h0]
+      simp only [LWE.publicMatrix, Fin.cons_zero, Matrix.add_apply, Matrix.mul_apply,
+        Matrix.mulVec, dotProduct, Matrix.of_apply, eS]
+      rfl
+    · have hcast : Fin.cast (Nat.add_comm 1 (k κ)) (Fin.natAdd 1 c) = c.succ := by
+        ext
+        simp
+      rw [publicMatrixMultiSecret, Fin.append_right, hcast]
+      simp [LWE.publicMatrix]
+  rw [hmat, encMatrix_cast_cols (Nat.add_comm (k κ) 1)]
+
+/-- At `r = 1`, `matrixUniformEnsemble` coincides identically with `uniformEnsemble`. -/
+theorem matrixUniformEnsemble_one (k m q : ℕ → ℕ) [∀ κ, Fact (Nat.Prime (q κ))] (κ : ℕ) :
+    matrixUniformEnsemble k m (fun _ => 1) q κ = uniformEnsemble k m q κ := by
+  dsimp only [matrixUniformEnsemble, uniformEnsemble]
+  let e : Matrix (Fin (m κ)) (Fin (k κ + 1)) (ZMod (q κ)) ≃
+      Matrix (Fin (m κ)) (Fin (1 + k κ)) (ZMod (q κ)) :=
+    { toFun := fun M => Matrix.of fun i j => M i (Fin.cast (Nat.add_comm 1 (k κ)) j)
+      invFun := fun M => Matrix.of fun i j => M i (Fin.cast (Nat.add_comm (k κ) 1) j)
+      left_inv := fun M => by ext i j; simp
+      right_inv := fun M => by ext i j; simp }
+  relabel_uniform ← e with M
+  exact encMatrix_cast_cols (Nat.add_comm (k κ) 1) M
 
 private def colTransposeEquiv {a r : ℕ} {α : Type*} :
     (Fin r → Fin a → α) ≃ Matrix (Fin a) (Fin r) α where
@@ -604,6 +681,193 @@ private theorem length_assembleMultiSecretWord_le {k m r q j : ℕ} [Fact (Nat.P
   rw [hM, assembleMultiSecretWord_eq_encMatrix U S E A b]
   exact length_encMatrix_le _
 
+/-- Explicit polynomial upper bound on the input-length argument passed to the multi-secret
+reduction circuit polynomial for dimensions `(k, m, r, q)`. -/
+@[expose] def multiSecretOverheadArg (k m r q : ℕ) : ℕ :=
+  2 * k + 1 + (2 * m + 1 + (2 * r + 1 + (2 * r + 1 + (2 * q.size + 1 +
+    (2 * (m * (2 * (r * (2 * q.size + 1)) + 1)) + 1 +
+      (2 * (r * (2 * (k * (2 * q.size + 1)) + 1)) + 1 +
+        m * (2 * (r * (2 * q.size + 1)) + 1))))))) +
+    (2 * encMatrixMaxLen m (k + 1) q + 1) +
+    (2 * encMatrixMaxLen m (r + k) q + 1)
+
+/-- **Concrete `r`-column multi-secret batching reduction for prime-modulus LWE/LPN:**
+there exists a universal monotone polynomially bounded circuit-size overhead schedule `redPoly`
+such that for all parameters `(k, m, r, q)` with `q` prime, any noise law `noise : PMF (ZMod q)`,
+and any concrete circuit size `sizeBound` and advantage `ε`, single-secret security at width
+`encMatrixMaxLen m (k + 1) q` and size `sizeBound + redPoly (multiSecretOverheadArg k m r q)`
+implies `r`-column matrix-secret security at width `encMatrixMaxLen m (r + k) q`, size `sizeBound`,
+and advantage `r * ε`. -/
+theorem circuitIndistinguishableAt_matrixSecret :
+    ∃ redPoly : ℕ → ℕ, PolynomiallyBounded redPoly ∧ Monotone redPoly ∧
+      ∀ {k m r q sizeBound : ℕ} [Fact (Nat.Prime q)] {ε : ℝ≥0} (noise : PMF (ZMod q)),
+        CircuitIndistinguishableAt (encMatrixMaxLen m (k + 1) q)
+          (sizeBound + redPoly (multiSecretOverheadArg k m r q)) ε
+          ((LWE.publicMatrixLaw k m noise).map (encMatrix m (k + 1) q))
+          ((PMF.uniformOfFintype (Matrix (Fin m) (Fin (k + 1)) (ZMod q))).map
+            (encMatrix m (k + 1) q)) →
+        CircuitIndistinguishableAt (encMatrixMaxLen m (r + k) q) sizeBound (r * ε)
+          ((publicMatrixMultiSecretLaw k m r q noise).map (encMatrix m (r + k) q))
+          ((PMF.uniformOfFintype (Matrix (Fin m) (Fin (r + k)) (ZMod q))).map
+            (encMatrix m (r + k) q)) := by
+  have hframed : ComputableInPolyTime
+      (fun p : MultiSecretAux × List Bool =>
+        delimit (assembleMultiSecretWord (p.1, undelimit p.2)))
+      (encProd encMultiSecretAux encBits) encBits := by
+    have := computableInPolyTime_assembleMultiSecretWord
+    fun_prop
+  obtain ⟨redPoly, hpoly, hmono, hcirc⟩ :=
+    exists_multiOutput_circuit_of_computableInPolyTime_aux hframed
+  refine ⟨redPoly, hpoly, hmono, fun {k m r q sizeBound} _ {ε} noise hsingle => ?_⟩
+  let w₁ := encMatrixMaxLen m (k + 1) q
+  let wr := encMatrixMaxLen m (r + k) q
+  let H (j : ℕ) : PMF (List Bool) :=
+    (hybridMatrixLaw k m r q noise j).map (encMatrix m (r + k) q)
+  rw [← congrArg (PMF.map (encMatrix m (r + k) q)) (hybridMatrixLaw_zero k m r q noise),
+    ← congrArg (PMF.map (encMatrix m (r + k) q)) (hybridMatrixLaw_end k m r q noise)]
+  refine CircuitIndistinguishableAt.hybrid_of_bind_reduction
+    (w := wr) (sizeBound := sizeBound) (redSize := redPoly (multiSecretOverheadArg k m r q))
+    (ε := ε) H r (fun _ => w₁) (auxHybridLaw k m r q noise)
+    (fun _ _ => (LWE.publicMatrixLaw k m noise).map (encMatrix m (k + 1) q))
+    (fun _ _ => (PMF.uniformOfFintype _).map (encMatrix m (k + 1) q))
+    (fun _ a bs => assembleMultiSecretWord (a, bs))
+    (fun bs hbs => by
+      obtain ⟨M, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbs
+      exact length_encMatrix_le M)
+    (fun j hj => ⟨hybridMatrixLaw_step_real noise hj, hybridMatrixLaw_step_unif noise hj⟩)
+    (fun _ _ a ha =>
+      ⟨fun bs hbs => by
+        obtain ⟨M, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbs
+        exact length_assembleMultiSecretWord_le ha M,
+      fun bs hbs => by
+        obtain ⟨M, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbs
+        exact length_assembleMultiSecretWord_le ha M⟩)
+    (fun j hj a ha => by
+      obtain ⟨R, hRsize, hReval⟩ := hcirc a (2 * w₁ + 1) (2 * wr + 1)
+      have harg : (encMultiSecretAux a).length + (2 * w₁ + 1) + (2 * wr + 1) ≤
+          multiSecretOverheadArg k m r q := by
+        have haux := length_encMultiSecretAux_le hj ha
+        dsimp only [multiSecretOverheadArg, auxMultiSecretMaxLen, w₁, wr] at haux ⊢
+        omega
+      refine ⟨R, hRsize.trans (hmono harg), ?_, ?_⟩
+      all_goals
+        intro bs hbs
+        obtain ⟨M, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbs
+        rw [hReval, undelimit_ofFn_toFixedBitString (length_encMatrix_le M)]
+        rfl)
+    (fun _ _ _ _ => hsingle)
+
+private theorem size_le_width_of_mem_support {k m q : ℕ} [Fact (Nat.Prime q)] {w : ℕ}
+    (hm : 1 ≤ m)
+    (hsupp : ∀ bs ∈ ((PMF.uniformOfFintype (Matrix (Fin m) (Fin (k + 1)) (ZMod q))).map
+      (encMatrix m (k + 1) q)).support, bs.length ≤ w) :
+    q.size ≤ w := by
+  have hq2 : 2 ≤ q := (Fact.out : Nat.Prime q).two_le
+  let M : Matrix (Fin m) (Fin (k + 1)) (ZMod q) := fun _ _ => ((q - 1 : ℕ) : ZMod q)
+  have hle := hsupp _ ((PMF.mem_support_map_iff _ _ _).mpr ⟨M, by simp, rfl⟩)
+  have hrow0 : (encZMod q (M ⟨0, hm⟩ 0)).length ≤ (encMatrix m (k + 1) q M).length := by
+    dsimp only [encMatrix, Function.Embedding.coeFn_mk]
+    exact (length_le_encList_of_mem (encZMod q) (List.mem_ofFn.mpr ⟨0, rfl⟩)).trans
+      (length_le_encList_of_mem (encList (encZMod q)) (List.mem_ofFn.mpr ⟨⟨0, hm⟩, rfl⟩))
+  have hsz : q.size ≤ (q - 1).size + 1 := by
+    rw [Nat.size_le]
+    have hlt := Nat.lt_size_self (q - 1)
+    rw [pow_succ']
+    omega
+  have hzm : (encZMod q (M ⟨0, hm⟩ 0)).length = (q - 1).size + 1 := by
+    dsimp only [encZMod, Function.Embedding.coeFn_mk, M]
+    rw [length_encIntBin, ZMod.cast_eq_val, Int.natAbs_natCast,
+      ZMod.val_natCast_of_lt (by omega : q - 1 < q)]
+  omega
+
+private theorem map_encMatrix_of_rows_eq_zero {rows cols q : ℕ} (h : rows = 0)
+    (μ : PMF (Matrix (Fin rows) (Fin cols) (ZMod q))) :
+    μ.map (encMatrix rows cols q) = PMF.pure [] := by
+  subst h
+  have hfun : (encMatrix 0 cols q : _ → List Bool) = Function.const _ [] :=
+    funext fun M => by simp [encMatrix]
+  rw [hfun, PMF.map_const]
+
+private theorem matrixSecret_polyBounds {k m r q w redPoly : ℕ → ℕ}
+    [∀ κ, Fact (Nat.Prime (q κ))]
+    (hk : PolynomiallyBounded k) (hm : PolynomiallyBounded m) (hr : PolynomiallyBounded r)
+    (hw : PolynomiallyBounded w) (hredPoly : PolynomiallyBounded redPoly)
+    (hredMono : Monotone redPoly)
+    (hYlen : ∀ κ, ∀ bs ∈ (uniformEnsemble k m q κ).support, bs.length ≤ w κ) :
+    PolynomiallyBounded (fun κ => encMatrixMaxLen (m κ) (r κ + k κ) (q κ)) ∧
+    PolynomiallyBounded (fun κ =>
+      if m κ = 0 then 0 else redPoly (multiSecretOverheadArg (k κ) (m κ) (r κ) (q κ)) + 2) := by
+  have hqsize (κ : ℕ) (hpos : 1 ≤ m κ) : (q κ).size ≤ w κ :=
+    size_le_width_of_mem_support hpos (hYlen κ)
+  refine ⟨PolynomiallyBounded.mono_of_le
+      (by fun_prop : PolynomiallyBounded fun κ =>
+        m κ * (2 * ((r κ + k κ) * (2 * (w κ + 1) + 1)) + 1)) fun κ => ?_,
+    PolynomiallyBounded.mono_of_le
+      (PolynomiallyBounded.add
+        (hredPoly.comp (by fun_prop : PolynomiallyBounded fun κ =>
+          2 * k κ + 1 + (2 * m κ + 1 + (2 * r κ + 1 + (2 * r κ + 1 + (2 * w κ + 1 +
+            (2 * (m κ * (2 * (r κ * (2 * w κ + 1)) + 1)) + 1 +
+              (2 * (r κ * (2 * (k κ * (2 * w κ + 1)) + 1)) + 1 +
+                m κ * (2 * (r κ * (2 * w κ + 1)) + 1))))))) +
+            (2 * (m κ * (2 * ((k κ + 1) * (2 * (w κ + 1) + 1)) + 1)) + 1) +
+            (2 * (m κ * (2 * ((r κ + k κ) * (2 * (w κ + 1) + 1)) + 1)) + 1)))
+        (PolynomiallyBounded.const 2)) fun κ => ?_⟩
+  · by_cases h0 : m κ = 0
+    · simp [encMatrixMaxLen, h0]
+    · have hq := hqsize κ (Nat.pos_of_ne_zero h0)
+      unfold encMatrixMaxLen encZModVecMaxLen encZModMaxLen
+      gcongr
+  · split_ifs with h0
+    · exact Nat.zero_le _
+    · have hq := hqsize κ (Nat.pos_of_ne_zero h0)
+      refine Nat.add_le_add_right (hredMono ?_) 2
+      unfold multiSecretOverheadArg encMatrixMaxLen encZModVecMaxLen encZModMaxLen
+      gcongr
+
+/-- **Noise-parametric sub-exponential multi-secret batching reduction:**
+for any polynomially bounded secret dimension `k`, sample count `m`, secret-column count `r`, and
+word-width bound `w`, and any prime-modulus noise family `noise`, sub-exponential single-secret
+security (`SubExpCircuitIndistinguishableWithExp d w`) implies sub-exponential `r`-column
+matrix-secret security (`SubExpCircuitIndistinguishableWithExp (d + 1)`) at the explicit
+polynomially bounded width `fun κ => encMatrixMaxLen (m κ) (r κ + k κ) (q κ)`, without requiring
+an explicit modulus-ratio bound. -/
+theorem subExp_matrixSecret
+    {k m r q w : ℕ → ℕ} [∀ κ, Fact (Nat.Prime (q κ))]
+    {noise : (κ : ℕ) → PMF (ZMod (q κ))} {d : ℕ}
+    (hk : PolynomiallyBounded k) (hm : PolynomiallyBounded m) (hr : PolynomiallyBounded r)
+    (hw : PolynomiallyBounded w)
+    (hsec : SubExpCircuitIndistinguishableWithExp d w
+      (realEnsemble k m q noise) (uniformEnsemble k m q)) :
+    PolynomiallyBounded (fun κ => encMatrixMaxLen (m κ) (r κ + k κ) (q κ)) ∧
+    SubExpCircuitIndistinguishableWithExp (d + 1)
+      (fun κ => encMatrixMaxLen (m κ) (r κ + k κ) (q κ))
+      (matrixRealEnsemble k m r q noise)
+      (matrixUniformEnsemble k m r q) := by
+  obtain ⟨redPoly, hredPoly, hredMono, hbatch⟩ := circuitIndistinguishableAt_matrixSecret
+  let overhead (κ : ℕ) : ℕ :=
+    if m κ = 0 then 0 else redPoly (multiSecretOverheadArg (k κ) (m κ) (r κ) (q κ)) + 2
+  obtain ⟨hwOut, hoverPoly⟩ :=
+    matrixSecret_polyBounds hk hm hr hw hredPoly hredMono hsec.2.2.1
+  have hsupp {rows cols q' : ℕ} [NeZero q'] (μ : PMF (Matrix (Fin rows) (Fin cols) (ZMod q'))) :
+      ∀ bs ∈ (μ.map (encMatrix rows cols q')).support, bs.length ≤ encMatrixMaxLen rows cols q' :=
+    fun bs hbs => by
+      obtain ⟨M, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbs
+      exact length_encMatrix_le M
+  refine ⟨hwOut, subExp_of_concrete_poly_reduction
+    (overhead := overhead) (loss := r) (invScale := fun _ => 0) (sampPoly := fun _ => 0)
+    hsec (fun κ => hsupp _) (fun κ => hsupp _)
+    hoverPoly hr (PolynomiallyBounded.const 0) (PolynomiallyBounded.const 0)
+    (Eventually.of_forall fun κ sizeBound err hind => ?_)⟩
+  by_cases h0 : m κ = 0
+  · rw [matrixRealEnsemble, matrixUniformEnsemble,
+      map_encMatrix_of_rows_eq_zero h0, map_encMatrix_of_rows_eq_zero h0]
+    exact CircuitIndistinguishableAt.refl (by simp)
+  · have hsingle := CircuitIndistinguishableAt.switch_width (hsupp _) (hsupp _)
+      (by simpa only [overhead, h0, ↓reduceIte, ← add_assoc, realEnsemble, uniformEnsemble] using
+        hind)
+    simpa only [matrixRealEnsemble, matrixUniformEnsemble,
+      Nat.cast_zero, zero_mul, zero_div, add_zero] using hbatch (noise κ) hsingle
+
 /-- Under `SubExpPrimeDecisionLWE q k noise ε`, for any polynomially bounded sample count `m` and
 secret-column count `r`, the `r`-column matrix-secret ensemble `[A * S + E | A]` is
 sub-exponentially indistinguishable from uniform against De Morgan circuits. -/
@@ -614,40 +878,8 @@ theorem SubExpPrimeDecisionLWE.matrixSecret
     SubExpCircuitIndistinguishable (fun κ => encMatrixMaxLen (m κ) (r κ + k κ) (q κ))
       (matrixRealEnsemble k m r q noise.law)
       (matrixUniformEnsemble k m r q) := by
-  obtain ⟨_, _, hk, hratio, _, _, hsec⟩ := h
+  obtain ⟨_, _, hk, _, _, _, hsec⟩ := h
   obtain ⟨wIn, hwIn, hind⟩ := hsec m hm
-  have hqsize := polynomiallyBounded_size_of_subExpRatio hk noise.bound_poly hratio
-  have hwOut : PolynomiallyBounded (fun κ => encMatrixMaxLen (m κ) (r κ + k κ) (q κ)) :=
-    polynomiallyBounded_encMatrixMaxLen hm (by fun_prop) hqsize
-  have hauxPoly : PolynomiallyBounded (fun κ => auxMultiSecretMaxLen (k κ) (m κ) (r κ) (q κ)) := by
-    unfold auxMultiSecretMaxLen
-    fun_prop
-  have hhyb := subExp_of_polyHybrid (encAux := encMultiSecretAux)
-    (H := fun κ j => (hybridMatrixLaw (k κ) (m κ) (r κ) (q κ) (noise.law κ) j).map
-      (encMatrix (m κ) (r κ + k κ) (q κ)))
-    (μ := fun κ j => auxHybridLaw (k κ) (m κ) (r κ) (q κ) (noise.law κ) j)
-    (F := assembleMultiSecretWord)
-    computableInPolyTime_assembleMultiSecretWord hind hwIn hwOut hr hauxPoly
-    (fun κ bs hbs => by
-      obtain ⟨M, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbs
-      exact length_encMatrix_le M)
-    (fun κ j hj a ha => length_encMultiSecretAux_le hj ha)
-    (fun κ j hj => ⟨hybridMatrixLaw_step_real (noise.law κ) hj,
-      hybridMatrixLaw_step_unif (noise.law κ) hj⟩)
-    (fun κ j _ a ha =>
-      ⟨fun bs hbs => by
-        obtain ⟨M, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbs
-        exact length_assembleMultiSecretWord_le ha M,
-      fun bs hbs => by
-        obtain ⟨M, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hbs
-        exact length_assembleMultiSecretWord_le ha M⟩)
-  have h0 : (fun κ => (hybridMatrixLaw (k κ) (m κ) (r κ) (q κ) (noise.law κ) 0).map
-      (encMatrix (m κ) (r κ + k κ) (q κ))) = matrixRealEnsemble k m r q noise.law :=
-    funext fun κ => by rw [hybridMatrixLaw_zero]; rfl
-  have hend : (fun κ => (hybridMatrixLaw (k κ) (m κ) (r κ) (q κ) (noise.law κ) (r κ)).map
-      (encMatrix (m κ) (r κ + k κ) (q κ))) = matrixUniformEnsemble k m r q :=
-    funext fun κ => by rw [hybridMatrixLaw_end]; rfl
-  rw [h0, hend] at hhyb
-  exact hhyb.subExp
+  exact (subExp_matrixSecret hk hm hr hwIn hind).2.subExp
 
 end Cslib.Crypto.PrimeLWE

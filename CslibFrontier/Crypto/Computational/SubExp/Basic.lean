@@ -69,6 +69,7 @@ substitution costing at most two gates, and fixed-width ensembles embed into and
   `Cslib.Crypto.CircuitIndistinguishableAt.mono`,
   `Cslib.Crypto.CircuitIndistinguishableAt.of_width_le`,
   `Cslib.Crypto.CircuitIndistinguishableAt.of_width_ge`,
+  `Cslib.Crypto.CircuitIndistinguishableAt.switch_width`,
   `Cslib.Crypto.CircuitIndistinguishableAt.map_circuit`,
   `Cslib.Crypto.CircuitIndistinguishableAt.bind_of_support`,
   `Cslib.Crypto.CircuitIndistinguishableAt.bind_map_append`:
@@ -394,6 +395,16 @@ theorem of_width_ge {w₁ w₂ sizeBound : ℕ} {err : ℝ≥0} {X Y : PMF (List
   exact hsec (D.comp F) (by
     simp only [Circuit.size_comp, F, Circuit.size_wiring, zero_add]
     exact hD)
+
+/-- Switching the declared width bound from `w₁` to any `w₂` that still bounds both supports costs
+at most two gates (zero when `w₂ ≤ w₁`, at most two when `w₁ ≤ w₂`). -/
+theorem switch_width {w₁ w₂ sizeBound : ℕ} {err : ℝ≥0} {X Y : PMF (List Bool)}
+    (hX : ∀ bs ∈ X.support, bs.length ≤ w₂) (hY : ∀ bs ∈ Y.support, bs.length ≤ w₂)
+    (h : CircuitIndistinguishableAt w₁ (sizeBound + 2) err X Y) :
+    CircuitIndistinguishableAt w₂ sizeBound err X Y := by
+  rcases le_total w₁ w₂ with hle | hle
+  · exact h.of_width_le hle
+  · exact (h.mono (Nat.le_add_right sizeBound 2) le_rfl).of_width_ge hle hX hY
 
 /-- Postprocessing both word distributions by a function `f` (whose outputs on both supports have
 length at most `w₂`) realized on framed words by a circuit `F` of size at most `overhead` preserves
