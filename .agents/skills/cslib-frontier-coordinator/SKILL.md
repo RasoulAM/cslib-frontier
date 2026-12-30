@@ -77,13 +77,14 @@ and nearby acceptable work in a fresh context. Record false positives and unchec
 
 - Never run unbounded or multi-round autonomous script- or tooling-hardening loops (including
   repeated regex, parser, or static-check hardening waves over `scripts/` or `tools/`).
-- Follow the binding maintainer sign-off rule in
+- Follow the binding `#13224` scope rule in
   [policy/workflow.md](../../../policy/workflow.md#closing-the-loop-post-mortems-and-front-door-hardening)
-  and [policy/review.md](../../../policy/review.md#approve-and-queue): any change that weakens a
-  CI gate, adds baseline/allowlist entries, modifies `.github/workflows/` or permissions (outside
-  non-weakening broken-CI repairs), relaxes `policy/`/`AGENTS.md`, or makes a non-exempt
-  net-positive diff across `{scripts/, tools/, policy/, AGENTS.md, .agents/}` requires recorded
-  human maintainer authorization before queueing (purely additive `tools/viz/` pages,
-  `scripts/test_*.py` tests, strictly stricter `scripts/` checks, non-weakening CI/tool bug fixes,
-  and non-weakening net-zero/net-negative cleanups are exempt), in addition to author self-check
-  and independent non-author review.
+  and [policy/review.md](../../../policy/review.md#approve-and-queue): explicit human maintainer
+  scope authorization (scope only, never labeled human diff review unless a human read the diff)
+  is required for always-required security/toolchain/relaxation triggers, net-positive
+  policy/governance edits (including `review/rubrics/`), and net-positive queue, review, CI,
+  axiom, and soundness-gate enforcement edits; ordinary non-exempt net-positive `scripts/` and
+  `tools/` PRs instead require two independent non-author `**APPROVE**` reviews with distinct
+  `<reviewer-id>`s; exempt minor map/viz/site/doc-presentation tweaks, non-weakening test-only
+  edits, strictly scoped broken-CI/tool bug fixes, and non-overriding net-zero/net-negative
+  cleanups need one independent non-author review, in addition to author self-check and full CI.
