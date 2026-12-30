@@ -11,8 +11,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.BGV.PolyEvalBSGS
 public import CslibFrontier.Crypto.Computational.RLWE.BSGS.PolyEvalNative
 public import CslibFrontier.Init
 
-import CslibFrontier.Tactic.RealizePPT
-
 /-!
 # Native Residue Arithmetic for Homomorphic BGV BSGS Polynomial Evaluation
 

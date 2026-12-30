@@ -117,7 +117,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.kskResidues_map_snd`, `Cslib.Crypto.RLWE.negacyclicInnerResidues_castPoly`,
   `Cslib.Crypto.RLWE.galoisAutomorphResidues_mod_polyResidues`: auxiliary residue-list projection,
   inner-product, and reduced-exponent automorphism lemmas reused by key-switching realizations.
-* `Cslib.Crypto.RLWE.padResidues_bounds`, `Cslib.Crypto.RLWE.subResidues_bounds`,
+* `Cslib.Crypto.RLWE.padResidues_bounds`,
   `Cslib.Crypto.RLWE.ctAddResidues_bounds`, `Cslib.Crypto.RLWE.relinResidues_bounds`,
   `Cslib.Crypto.RLWE.monomialMulResidues_bounds`,
   `Cslib.Crypto.RLWE.encCtResidues_length_le_of_bounds`: length and residue-bound invariants for
@@ -688,7 +688,8 @@ theorem padResidues_bounds (d q : ℕ) (hq : d ≠ 0 → q ≠ 0) (p : List ℕ)
 
 /-- `subResidues q p₁ p₂` has length `≤ d` (when `p₁.length ≤ d`) and all entries `< q` whenever
 `d ≠ 0 → q ≠ 0`. -/
-theorem subResidues_bounds (d q : ℕ) (hq : d ≠ 0 → q ≠ 0) (p₁ p₂ : List ℕ) (h₁ : p₁.length ≤ d) :
+private theorem subResidues_bounds (d q : ℕ) (hq : d ≠ 0 → q ≠ 0) (p₁ p₂ : List ℕ)
+    (h₁ : p₁.length ≤ d) :
     (subResidues q p₁ p₂).length ≤ d ∧ ∀ r ∈ subResidues q p₁ p₂, r < q := by
   by_cases hd : d = 0
   · subst hd
