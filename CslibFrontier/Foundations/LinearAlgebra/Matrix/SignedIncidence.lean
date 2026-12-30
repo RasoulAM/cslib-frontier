@@ -58,4 +58,28 @@ theorem signedIncidence_mulVec (f : E → R) (x : V) :
       ∑ e, (if x = tail e then f e else 0) - ∑ e, (if x = head e then f e else 0) := by
   simp [mulVec, dotProduct, signedIncidence, sub_mul, sum_sub_distrib]
 
+variable {tail head} in
+/-- With zero net outflow at each vertex, the sum of arc values times
+head-minus-tail label differences vanishes. Only the arc index type needs to be finite. -/
+theorem sum_mul_sub_eq_zero_of_signedIncidence_mulVec_eq_zero
+    {f : E → R} (hbalance : signedIncidence R tail head *ᵥ f = 0) (q : V → R) :
+    ∑ i, f i * (q (head i) - q (tail i)) = 0 := by
+  let vertices := Finset.univ.image tail ∪ Finset.univ.image head
+  have endpointSum (endpoint : E → V) (hmem : ∀ i, endpoint i ∈ vertices) :
+      (∑ v ∈ vertices, (∑ i, if v = endpoint i then f i else 0) * q v) =
+        ∑ i, f i * q (endpoint i) := by
+    simp only [Finset.sum_mul, ite_mul, zero_mul]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun i _ => by simp only [Finset.sum_ite_eq', hmem i, ite_true]
+  have htail (i : E) : tail i ∈ vertices :=
+    Finset.mem_union_left _ (Finset.mem_image_of_mem _ (Finset.mem_univ i))
+  have hhead (i : E) : head i ∈ vertices :=
+    Finset.mem_union_right _ (Finset.mem_image_of_mem _ (Finset.mem_univ i))
+  simp only [mul_sub, Finset.sum_sub_distrib, sub_eq_zero]
+  rw [← endpointSum head hhead, ← endpointSum tail htail]
+  refine Finset.sum_congr rfl fun v _ => ?_
+  have hv := congrFun hbalance v
+  rw [signedIncidence_mulVec, Pi.zero_apply, sub_eq_zero] at hv
+  rw [hv]
+
 end Cslib.ForMathlib.Matrix
