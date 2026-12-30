@@ -12,10 +12,10 @@ public import CslibFrontier.Crypto.Computational.ElGamal.Decodable
 public import CslibFrontier.Crypto.Computational.ThresholdElGamal.Scheme
 public import CslibFrontier.Crypto.Protocols.Threshold.Coalition
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.FourHop
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
@@ -44,8 +44,13 @@ those components:
      the full `PublicKey` (`desc`, `params`, joint key `α • g`, all `n` verification keys
      `sk_i • g`) together with the corrupted coalition's `PartyShare`s.
    * `Cslib.Crypto.ThresholdElGamal.thresholdElGamalKeyGenProb`,
+     `Cslib.Crypto.ThresholdElGamal.isWellFormedThresholdView`,
      `Cslib.Crypto.ThresholdElGamal.thresholdElGamalEncryptProb`: strict-PPT (`IsPPTOn`)
-     key-generation and encryption algorithms plugging directly into `Encryption.gameOn` and
+     key-generation (with nonzero secret scalar via `PrimeOrderGroupFamily.sampleNonzeroExp`) and
+     validated encryption (checking canonical `AdversaryView` framing, subgroup membership and
+     non-identity of `jointKey`, verification-key count and membership, and plaintext membership,
+     sampling nonzero ephemeral randomness via `PrimeOrderGroupFamily.sampleNonzeroExp`, and
+     failing closed to `pure []` on invalid inputs) plugging directly into `Encryption.gameOn` and
      `Encryption.INDCPAOn`, together with support-level decryption correctness
      `Cslib.Crypto.ThresholdElGamal.thresholdDecryptWord_thresholdElGamalEncryptProb`.
 2. **Exact share simulation and Lagrange verification-key interpolation:**
@@ -76,7 +81,8 @@ those components:
 * `Cslib.Crypto.ThresholdElGamal.AdversaryView`,
   `Cslib.Crypto.ThresholdElGamal.encAdversaryView`
 * `Cslib.Crypto.ThresholdElGamal.corruptPartyShares`,
-  `Cslib.Crypto.ThresholdElGamal.extractJointKeyWord`
+  `Cslib.Crypto.ThresholdElGamal.extractJointKeyWord`,
+  `Cslib.Crypto.ThresholdElGamal.isWellFormedThresholdView`
 * `Cslib.Crypto.ThresholdElGamal.thresholdElGamalKeyGenProb`,
   `Cslib.Crypto.ThresholdElGamal.thresholdElGamalEncryptProb`
 * `Cslib.Crypto.ThresholdElGamal.simulateViewFromExps`
@@ -91,6 +97,9 @@ those components:
 
 ## Main results
 
+* `Cslib.Crypto.ThresholdElGamal.isWellFormedThresholdView_eq_true_iff`,
+  `Cslib.Crypto.ThresholdElGamal.thresholdElGamalEncryptProb_of_invalid`,
+  `Cslib.Crypto.ThresholdElGamal.thresholdElGamalEncryptProb_ne_cleartext`
 * `Cslib.Crypto.ThresholdElGamal.isPPTOn_thresholdElGamalKeyGenProb`,
   `Cslib.Crypto.ThresholdElGamal.isPPTOn_thresholdElGamalEncryptProb`,
   `Cslib.Crypto.ThresholdElGamal.thresholdDecryptWord_thresholdElGamalEncryptProb`
@@ -220,25 +229,281 @@ theorem isPPTOn_thresholdElGamalKeyGenProb (F : PrimeOrderGroupFamily) {d : ℕ 
       (thresholdElGamalKeyGenProb F d params corrupt) := by
   realize_ppt [thresholdElGamalKeyGenProb]
 
-/-- Word-level strict-PPT threshold ElGamal encryption taking an encoded `AdversaryView` as the
-public-key input of `Encryption.gameOn`. -/
-@[expose] noncomputable def thresholdElGamalEncryptProb (F : PrimeOrderGroupFamily) {Msg : Type}
-    (encodeMsg : F.Desc → Msg → List Bool) (d : ℕ → F.Desc) (n : ℕ) (viewWord : List Bool)
-    (m : Msg) : ProbComp (List Bool) := do
-  let b ← F.sampleExp n (d n)
-  let p := F.encodeElGamalEncrypt (d n, extractJointKeyWord viewWord, encodeMsg (d n) m, b)
-  pure (encCiphertext ⟨p.1, p.2⟩)
+/-- Validate a threshold ElGamal adversary-view word `viewWord` for group `d` using
+group-membership predicate `isElem`: `viewWord` is canonically framed as
+`encAdversaryView F.Desc F.encDesc ⟨⟨d, params, jk, vks⟩, cs⟩`, `jk` satisfies `isElem (d, jk)`
+and differs from the identity encoding `F.encode d 0`, `vks.length = params.numParties`, and
+every verification key in `vks` satisfies `isElem (d, vk)`. -/
+@[expose] def isWellFormedThresholdView (F : PrimeOrderGroupFamily)
+    (isElem : F.Desc × List Bool → Bool) (d : F.Desc) (viewWord : List Bool) : Bool :=
+  let pkWord := undelimit viewWord
+  let rest₁ := dropDelimited pkWord
+  let pWord := undelimit rest₁
+  let params : ThresholdParams := ⟨(undelimit pWord).length, (dropDelimited pWord).length⟩
+  let rest₂ := dropDelimited rest₁
+  let jk := undelimit rest₂
+  let vks := frames (dropDelimited rest₂)
+  let cs := (frames (dropDelimited viewWord)).map fun s =>
+    ⟨ofBits (undelimit s), ofBits (dropDelimited s)⟩
+  let view : AdversaryView F.Desc := ⟨⟨d, params, jk, vks⟩, cs⟩
+  (encAdversaryView F.Desc F.encDesc view == viewWord) &&
+    isElem (d, jk) && (jk != F.encode d 0) &&
+    (vks.length == params.numParties) &&
+    vks.all fun vk => isElem (d, vk)
 
-/-- `thresholdElGamalEncryptProb` is uniform strict PPT whenever `encodeMsg` and `d` are
-computable in polynomial time. -/
-theorem isPPTOn_thresholdElGamalEncryptProb (F : PrimeOrderGroupFamily) {Msg : Type}
-    {encMsg : Msg ↪ List Bool} {encodeMsg : F.Desc → Msg → List Bool} {d : ℕ → F.Desc}
+/-- When `isElem` accepts exactly the canonical encodings of group elements,
+`isWellFormedThresholdView` holds iff `viewWord` is the canonical encoding of an `AdversaryView`
+on group `d` with non-identity joint key `u ≠ 0` and `params.numParties` group-element
+verification keys. -/
+theorem isWellFormedThresholdView_eq_true_iff (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
+    (d : F.Desc) (viewWord : List Bool) :
+    isWellFormedThresholdView F isElem d viewWord = true ↔
+      ∃ (params : ThresholdParams) (u : F.Carrier d) (vks : List (F.Carrier d))
+        (cs : List PartyShare),
+        u ≠ 0 ∧ vks.length = params.numParties ∧
+          viewWord = encAdversaryView F.Desc F.encDesc
+            ⟨⟨d, params, F.encode d u, vks.map (F.encode d)⟩, cs⟩ := by
+  constructor
+  · intro h
+    dsimp only [isWellFormedThresholdView] at h
+    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true, hmem,
+      Set.mem_range] at h
+    obtain ⟨⟨⟨⟨hview, ⟨u, hu⟩⟩, hu0⟩, hlen⟩, hvks⟩ := h
+    have liftList : ∀ l : List (List Bool),
+        (∀ vk ∈ l, ∃ y : F.Carrier d, F.encode d y = vk) →
+        ∃ vks : List (F.Carrier d), vks.map (F.encode d) = l := by
+      intro l hl
+      induction l with
+      | nil => exact ⟨[], rfl⟩
+      | cons hd tl ih =>
+        obtain ⟨y, hy⟩ := hl hd List.mem_cons_self
+        obtain ⟨ys, hys⟩ := ih fun vk hvk => hl vk (List.mem_cons_of_mem _ hvk)
+        exact ⟨y :: ys, by simp [hy, hys]⟩
+    obtain ⟨vks, hvks_eq⟩ := liftList _ hvks
+    refine ⟨decodeThresholdParams (undelimit (dropDelimited (undelimit viewWord))), u, vks,
+      decodePartyShares (dropDelimited viewWord),
+      fun h0 => hu0 (hu ▸ congrArg (F.encode d) h0), ?_, ?_⟩
+    · rw [← List.length_map (F.encode d), hvks_eq, hlen]
+      rfl
+    · conv_lhs => rw [← hview]
+      exact congrArg (encAdversaryView F.Desc F.encDesc)
+        (AdversaryView.ext (PublicKey.ext rfl rfl hu.symm hvks_eq.symm) rfl)
+  · rintro ⟨params, u, vks, cs, hu0, hlen, rfl⟩
+    have h1 : decodeThresholdParams (undelimit (dropDelimited
+        (undelimit (encAdversaryView F.Desc F.encDesc
+          ⟨⟨d, params, F.encode d u, vks.map (F.encode d)⟩, cs⟩)))) = params := by
+      simp only [encAdversaryView_apply, encPublicKey_apply, encProd_apply,
+        undelimit_delimit_append, dropDelimited_delimit_append, decodeThresholdParams_enc]
+    have h2 : decodePartyShares (dropDelimited (encAdversaryView F.Desc F.encDesc
+        ⟨⟨d, params, F.encode d u, vks.map (F.encode d)⟩, cs⟩)) = cs := by
+      simp only [encAdversaryView_apply, encProd_apply, dropDelimited_delimit_append,
+        decodePartyShares_encList]
+    have h3 : frames (dropDelimited (dropDelimited (dropDelimited
+        (undelimit (encAdversaryView F.Desc F.encDesc
+          ⟨⟨d, params, F.encode d u, vks.map (F.encode d)⟩, cs⟩))))) =
+        vks.map (F.encode d) := by
+      simp [encAdversaryView_apply, encPublicKey_apply, encProd_apply, encBits_apply,
+        undelimit_delimit_append, dropDelimited_delimit_append, frames_encList]
+    have h4 := extractJointKeyWord_encAdversaryView F.encDesc
+      (⟨⟨d, params, F.encode d u, vks.map (F.encode d)⟩, cs⟩ : AdversaryView F.Desc)
+    unfold isWellFormedThresholdView
+    dsimp only
+    change (encAdversaryView F.Desc F.encDesc ⟨⟨d,
+        decodeThresholdParams (undelimit (dropDelimited (undelimit _))),
+        extractJointKeyWord _, frames (dropDelimited (dropDelimited (dropDelimited (undelimit _)))),
+        ⟩, decodePartyShares (dropDelimited _)⟩ == _) &&
+      isElem (d, extractJointKeyWord _) && (extractJointKeyWord _ != F.encode d 0) &&
+      ((frames (dropDelimited (dropDelimited (dropDelimited (undelimit _))))).length ==
+        (decodeThresholdParams (undelimit (dropDelimited (undelimit _)))).numParties) &&
+      (frames (dropDelimited (dropDelimited (dropDelimited (undelimit _))))).all
+        (fun vk => isElem (d, vk)) = true
+    rw [h1, h2, h3, h4]
+    simp [hmem, hu0, hlen, (F.encode_injective d).ne_iff]
+
+private theorem isWellFormedThresholdView_dealKeySharesWord (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
+    (d : F.Desc) (params : ThresholdParams) (corrupt : List ℕ) (sk : ℕ) (tail : List ℕ)
+    (hsk : (sk : ZMod (F.order d)) ≠ 0) :
+    let bundle := dealKeySharesWord F d params (sk :: tail)
+    isWellFormedThresholdView F isElem d
+      (encAdversaryView F.Desc F.encDesc
+        ⟨bundle.publicKey, corruptPartyShares bundle.shares corrupt⟩) = true := by
+  intro bundle
+  rw [isWellFormedThresholdView_eq_true_iff F hmem]
+  let vks : List (F.Carrier d) :=
+    ((List.range params.numParties).map (· + 1)).map fun p =>
+      (Polynomial.evalCoeffListMod (F.order d) p (sk :: tail) : ZMod (F.order d)) • F.generator d
+  refine ⟨params, (sk : ZMod (F.order d)) • F.generator d, vks,
+    corruptPartyShares bundle.shares corrupt, smul_ne_zero hsk (F.generator_ne_zero d),
+    by simp [vks], ?_⟩
+  congr 1
+  refine AdversaryView.ext (PublicKey.ext rfl rfl ?_ ?_) rfl
+  · simp [bundle, dealKeySharesWord, F.encodeElGamalPublicKey_eq_encode]
+  · simp [bundle, dealKeySharesWord, vks, List.map_map, Function.comp_def,
+      F.encodeElGamalPublicKey_eq_encode]
+
+private theorem computableInPolyTime_isWellFormedThresholdView (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    {α : Type} {enc : α ↪ List Bool} {d : α → F.Desc} {viewWord : α → List Bool}
+    (hd : ComputableInPolyTime d enc F.encDesc)
+    (hv : ComputableInPolyTime viewWord enc encBits) :
+    ComputableInPolyTime (fun a => isWellFormedThresholdView F isElem (d a) (viewWord a))
+      enc encBool := by
+  have hparams : ComputableInPolyTime
+      (fun a => decodeThresholdParams (undelimit (dropDelimited (undelimit (viewWord a)))))
+      enc encThresholdParams :=
+    computableInPolyTime_decodeThresholdParams (by realize_ppt)
+  have hcs : ComputableInPolyTime (fun a => decodePartyShares (dropDelimited (viewWord a)))
+      enc (encList encPartyShare) :=
+    computableInPolyTime_decodePartyShares (by realize_ppt)
+  have hvks : ComputableInPolyTime
+      (fun a => frames (dropDelimited (dropDelimited (dropDelimited (undelimit (viewWord a))))))
+      enc (encList encBits) := by
+    have _ := computableInPolyTime_frames
+    realize_ppt
+  have hview : ComputableInPolyTime
+      (fun a => encAdversaryView F.Desc F.encDesc
+        ⟨⟨d a, decodeThresholdParams (undelimit (dropDelimited (undelimit (viewWord a)))),
+          extractJointKeyWord (viewWord a),
+          frames (dropDelimited (dropDelimited (dropDelimited (undelimit (viewWord a)))))⟩,
+          decodePartyShares (dropDelimited (viewWord a))⟩) enc encBits :=
+    (by realize_ppt : ComputableInPolyTime
+      (fun a => (⟨⟨d a, decodeThresholdParams (undelimit (dropDelimited (undelimit (viewWord a)))),
+        extractJointKeyWord (viewWord a),
+        frames (dropDelimited (dropDelimited (dropDelimited (undelimit (viewWord a)))))⟩,
+        decodePartyShares (dropDelimited (viewWord a))⟩ : AdversaryView F.Desc))
+      enc (encAdversaryView F.Desc F.encDesc)).encoding_comp
+  have hlen : ComputableInPolyTime
+      (fun a => (frames (dropDelimited (dropDelimited (dropDelimited
+        (undelimit (viewWord a)))))).length ==
+        (decodeThresholdParams (undelimit (dropDelimited (undelimit (viewWord a))))).numParties)
+      enc encBool :=
+    (ComputableInPolyTime.length_list_binary' hvks).beq
+      (ComputableInPolyTime.unary_to_binary.comp (by realize_ppt))
+  have hall : ComputableInPolyTime
+      (fun a => (frames (dropDelimited (dropDelimited (dropDelimited
+        (undelimit (viewWord a)))))).all fun vk => isElem (d a, vk)) enc encBool :=
+    ComputableInPolyTime.allWith hisElem hd hvks
+  have hzero := F.computableInPolyTime_encode_zero hd
+  have hjk : ComputableInPolyTime (fun a => extractJointKeyWord (viewWord a)) enc encBits := by
+    realize_ppt
+  have hfull : ComputableInPolyTime
+      (fun a => (encAdversaryView F.Desc F.encDesc
+        ⟨⟨d a, decodeThresholdParams (undelimit (dropDelimited (undelimit (viewWord a)))),
+          extractJointKeyWord (viewWord a),
+          frames (dropDelimited (dropDelimited (dropDelimited (undelimit (viewWord a)))))⟩,
+          decodePartyShares (dropDelimited (viewWord a))⟩ == viewWord a) &&
+        isElem (d a, extractJointKeyWord (viewWord a)) &&
+        (extractJointKeyWord (viewWord a) != F.encode (d a) 0) &&
+        ((frames (dropDelimited (dropDelimited (dropDelimited
+          (undelimit (viewWord a)))))).length ==
+          (decodeThresholdParams
+            (undelimit (dropDelimited (undelimit (viewWord a))))).numParties) &&
+        (frames (dropDelimited (dropDelimited (dropDelimited
+          (undelimit (viewWord a)))))).all fun vk => isElem (d a, vk)) enc encBool := by
+    realize_ppt
+  exact hfull.of_enc_eq fun _ => rfl
+
+/-- Word-level strict-PPT threshold ElGamal encryption taking an encoded `AdversaryView` as the
+public-key input of `Encryption.gameOn`: validates `viewWord` via `isWellFormedThresholdView`
+and plaintext group membership via `isElem` (failing closed to `pure []` on invalid views or
+out-of-group plaintexts), and samples nonzero ephemeral randomness via `F.sampleNonzeroExp`. -/
+@[expose] noncomputable def thresholdElGamalEncryptProb (F : PrimeOrderGroupFamily)
+    (isElem : F.Desc × List Bool → Bool) {Msg : Type}
+    (encodeMsg : F.Desc → Msg → List Bool) (d : ℕ → F.Desc) (n : ℕ) (viewWord : List Bool)
+    (m : Msg) : ProbComp (List Bool) :=
+  if isWellFormedThresholdView F isElem (d n) viewWord && isElem (d n, encodeMsg (d n) m) then
+    do
+      let b ← F.sampleNonzeroExp n (d n)
+      let p := F.encodeElGamalEncrypt (d n, extractJointKeyWord viewWord, encodeMsg (d n) m, b)
+      pure (encCiphertext ⟨p.1, p.2⟩)
+  else
+    pure []
+
+/-- `thresholdElGamalEncryptProb` fails closed to `pure []` whenever `viewWord` fails
+`isWellFormedThresholdView` or the encoded plaintext fails `isElem`. -/
+theorem thresholdElGamalEncryptProb_of_invalid (F : PrimeOrderGroupFamily)
+    (isElem : F.Desc × List Bool → Bool) {Msg : Type}
+    (encodeMsg : F.Desc → Msg → List Bool) (d : ℕ → F.Desc) (n : ℕ) (viewWord : List Bool)
+    (m : Msg)
+    (h : isWellFormedThresholdView F isElem (d n) viewWord = false ∨
+      isElem (d n, encodeMsg (d n) m) = false) :
+    thresholdElGamalEncryptProb F isElem encodeMsg d n viewWord m = pure [] := by
+  rcases h with hv | hm
+  · simp [thresholdElGamalEncryptProb, hv]
+  · simp [thresholdElGamalEncryptProb, hm]
+
+/-- `thresholdElGamalEncryptProb` never emits the zero-randomness cleartext ciphertext
+`encCiphertext ⟨F.encode (d n) 0, encodeMsg (d n) m⟩`, and on every well-formed view and
+group-element plaintext `F.encode (d n) x` emits non-identity ephemeral `c₁ ≠ F.encode (d n) 0`
+and strictly masked body `c₂ ≠ F.encode (d n) x`. -/
+theorem thresholdElGamalEncryptProb_ne_cleartext (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
+    {Msg : Type} (encodeMsg : F.Desc → Msg → List Bool) (d : ℕ → F.Desc) (n : ℕ)
+    (viewWord : List Bool) (m : Msg) {ct : List Bool}
+    (hct : ct ∈ (ProbComp.eval
+      (thresholdElGamalEncryptProb F isElem encodeMsg d n viewWord m)).support) :
+    ct ≠ encCiphertext ⟨F.encode (d n) 0, encodeMsg (d n) m⟩ ∧
+      (∀ x : F.Carrier (d n),
+        isWellFormedThresholdView F isElem (d n) viewWord = true →
+        encodeMsg (d n) m = F.encode (d n) x →
+        undelimit ct ≠ F.encode (d n) 0 ∧ dropDelimited ct ≠ F.encode (d n) x) := by
+  by_cases hguard :
+      isWellFormedThresholdView F isElem (d n) viewWord = true ∧
+        isElem (d n, encodeMsg (d n) m) = true
+  · simp only [thresholdElGamalEncryptProb, hguard.1, hguard.2, Bool.and_self, ↓reduceIte] at hct
+    supp_cases hct with ⟨b, hb, rfl⟩
+    have hb0 : (b : ZMod (F.order (d n))) ≠ 0 := F.natCast_ne_zero_of_mem_sampleNonzeroExp n _ hb
+    have hbg : (b : ZMod (F.order (d n))) • F.generator (d n) ≠ 0 :=
+      smul_ne_zero hb0 (F.generator_ne_zero (d n))
+    have hc1 : F.encode (d n) ((b : ZMod (F.order (d n))) • F.generator (d n)) ≠
+        F.encode (d n) 0 := (F.encode_injective (d n)).ne hbg
+    refine ⟨?_, fun x hv hm => ?_⟩
+    · intro heq
+      have hfst := congrArg undelimit heq
+      simp only [encCiphertext_apply, encProd_apply, encBits_apply, undelimit_delimit_append,
+        PrimeOrderGroupFamily.encodeElGamalEncrypt, PrimeOrderGroupFamily.encRand,
+        F.smul_encode] at hfst
+      exact hc1 hfst
+    · obtain ⟨params, u, vks, cs, hu0, _, rfl⟩ :=
+        (isWellFormedThresholdView_eq_true_iff F hmem (d n) viewWord).mp hv
+      simp only [encCiphertext_apply, encProd_apply, encBits_apply, undelimit_delimit_append,
+        dropDelimited_delimit_append, extractJointKeyWord_encAdversaryView, hm,
+        PrimeOrderGroupFamily.encodeElGamalEncrypt, PrimeOrderGroupFamily.encRand,
+        PrimeOrderGroupFamily.encPk, PrimeOrderGroupFamily.encMsg, F.smul_encode, F.add_encode]
+      refine ⟨hc1, (F.encode_injective (d n)).ne fun heq => ?_⟩
+      have hbu : (b : ZMod (F.order (d n))) • u = 0 := add_eq_right.mp heq
+      exact smul_ne_zero hb0 hu0 hbu
+  · have hfalse : (isWellFormedThresholdView F isElem (d n) viewWord &&
+        isElem (d n, encodeMsg (d n) m)) = false := by
+      cases hv : isWellFormedThresholdView F isElem (d n) viewWord <;>
+        cases hm : isElem (d n, encodeMsg (d n) m) <;> simp_all
+    simp only [thresholdElGamalEncryptProb, hfalse, Bool.false_eq_true, ↓reduceIte,
+      ProbComp.eval_pure, PMF.mem_support_pure_iff] at hct
+    subst hct
+    refine ⟨fun heq => delimit_ne_nil _ (List.append_eq_nil_iff.mp heq.symm).1,
+      fun x hv hm => absurd ⟨hv, (hmem (d n) _).mpr ⟨x, hm.symm⟩⟩ hguard⟩
+
+/-- `thresholdElGamalEncryptProb` is uniform strict PPT whenever `isElem`, `encodeMsg`, and `d`
+are computable in polynomial time. -/
+theorem isPPTOn_thresholdElGamalEncryptProb (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    {Msg : Type} {encMsg : Msg ↪ List Bool} {encodeMsg : F.Desc → Msg → List Bool} {d : ℕ → F.Desc}
     (hencMsg : ComputableInPolyTime (fun p : F.Desc × Msg => encodeMsg p.1 p.2)
       (encProd F.encDesc encMsg) encBits)
     (hd : ComputableInPolyTime d encUnary F.encDesc) :
     IsPPTOn (encKeyedInput encMsg) encBits
-      (fun ⟨n, viewWord, m⟩ => thresholdElGamalEncryptProb F encodeMsg d n viewWord m) := by
+      (fun ⟨n, viewWord, m⟩ => thresholdElGamalEncryptProb F isElem encodeMsg d n viewWord m) := by
   have _ := F.computableInPolyTime_encodeElGamalEncrypt
+  have _ := computableInPolyTime_isWellFormedThresholdView F hisElem
+    (enc := encKeyedInput encMsg) (d := fun p => d p.1) (viewWord := fun p => p.2.1)
+    (by realize_ppt) (by realize_ppt)
   realize_ppt [thresholdElGamalEncryptProb]
 
 /-! ## Constructive superset completion and share simulation -/
@@ -690,80 +955,104 @@ theorem negligible_thresholdElGamalCPAGameOn_ideal {F : PrimeOrderGroupFamily}
   negligible using fun n => advantage_thresholdElGamalCPAGameOn_le_ideal F valid encodeMsg setup
     params corrupt adversary n (hpValid n) (hnodup n) (hbound n) (hle n) hsound
 
-private theorem dealKeySharesWord_ofFn_cons (F : PrimeOrderGroupFamily) (d : F.Desc)
+private theorem dealKeySharesWord_cons_ofFn (F : PrimeOrderGroupFamily) (d : F.Desc)
     (params : ThresholdParams) {m : ℕ} (a₀ : ℕ) (cs : Fin m → ℕ) :
-    dealKeySharesWord F d params (List.ofFn (@Fin.cons m (fun _ => ℕ) a₀ cs)) =
+    dealKeySharesWord F d params (a₀ :: List.ofFn cs) =
       dealKeySharesWord F d params
         ((a₀ : ZMod (F.order d)).val ::
           (List.ofFn fun j : Fin m => (cs j : ZMod (F.order d))).map ZMod.val) := by
   have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
-  have heval (x : ℕ) : Polynomial.evalCoeffListMod (F.order d) x
-      (List.ofFn (@Fin.cons m (fun _ => ℕ) a₀ cs)) =
+  have heval (x : ℕ) : Polynomial.evalCoeffListMod (F.order d) x (a₀ :: List.ofFn cs) =
       Polynomial.evalCoeffListMod (F.order d) x ((a₀ : ZMod (F.order d)).val ::
         (List.ofFn fun j : Fin m => (cs j : ZMod (F.order d))).map ZMod.val) := by
     rw [← ZMod.val_natCast_of_lt (Polynomial.evalCoeffListMod_lt_modulus (p := F.order d) x _),
       ← ZMod.val_natCast_of_lt (Polynomial.evalCoeffListMod_lt_modulus (p := F.order d) x
         ((a₀ : ZMod (F.order d)).val :: _))]
     exact congrArg ZMod.val (by
-      simp [Polynomial.natCast_evalCoeffListMod, List.ofFn_succ, List.map_ofFn, Function.comp_def])
+      simp [Polynomial.natCast_evalCoeffListMod, List.map_ofFn, Function.comp_def])
   simp only [dealKeySharesWord, heval]
-  simp [List.ofFn_succ, F.encodeElGamalPublicKey_eq_encode]
+  simp [F.encodeElGamalPublicKey_eq_encode]
 
 /-- The strict-PPT experiment `Encryption.gameOn` for
 `(thresholdElGamalKeyGenProb, thresholdElGamalEncryptProb)` is within statistical distance
-`((params n).threshold + 1) / 2 ^ n` of the ideal-exponent game `thresholdElGamalCPAGameOn`. -/
-theorem advantage_gameOn_thresholdElGamal_le_ideal (F : PrimeOrderGroupFamily) {Msg : Type}
-    (valid : ℕ → List Bool → Msg → Msg → Bool) (encodeMsg : F.Desc → Msg → List Bool)
-    (d : ℕ → F.Desc) (params : ℕ → ThresholdParams) (corrupt : ℕ → List ℕ)
+`((params n).threshold + 1) / 2 ^ n + 2 * (F.order (d n))⁻¹` of the ideal-exponent game
+`thresholdElGamalCPAGameOn`. -/
+theorem advantage_gameOn_thresholdElGamal_le_ideal (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
+    {Msg : Type} (valid : ℕ → List Bool → Msg → Msg → Bool)
+    (encodeMsg : F.Desc → Msg → List Bool) (d : ℕ → F.Desc)
+    (params : ℕ → ThresholdParams) (corrupt : ℕ → List ℕ)
+    (hsound : AdmitsThresholdGroupElementsOn F (fun m => PMF.pure (d m)) encodeMsg valid)
     (adversary : Encryption.AdversaryOf Msg) (bit : Bool) (n : ℕ)
     (ht1 : 1 ≤ (params n).threshold) :
     Game.advantage
       (ProbComp.eval
         (gameOn valid (thresholdElGamalKeyGenProb F d params corrupt)
-          (thresholdElGamalEncryptProb F encodeMsg d) adversary bit n))
+          (thresholdElGamalEncryptProb F isElem encodeMsg d) adversary bit n))
       (thresholdElGamalCPAGameOn F valid encodeMsg (fun m => PMF.pure (d m)) params corrupt
         adversary bit n) ≤
-      (((params n).threshold + 1 : ℕ) : ℝ≥0) / 2 ^ n := by
+      (((params n).threshold + 1 : ℕ) : ℝ≥0) / 2 ^ n + 2 * (F.order (d n) : ℝ≥0)⁻¹ := by
   let m := (params n).threshold - 1
-  have hm : (params n).threshold = m + 1 := (Nat.sub_add_cancel ht1).symm
-  let K (v : Fin (m + 2) → ZMod (F.order (d n))) : Game :=
-    let b := dealKeySharesWord F (d n) (params n)
-      ((v (Fin.succ 0)).val :: (List.ofFn fun j : Fin m => v j.succ.succ).map ZMod.val)
-    let vw := encAdversaryView _ F.encDesc ⟨b.publicKey, corruptPartyShares b.shares (corrupt n)⟩
-    (ProbComp.eval (adversary.choose n vw)).bind fun ch => if valid n vw ch.msg₀ ch.msg₁ then
-      ProbComp.eval (adversary.guess n ch.state (encCiphertext
-        ⟨F.encode (d n) (v 0 • F.generator (d n)),
-          F.add (d n, F.encode (d n) ((v (Fin.succ 0) * v 0) • F.generator (d n)),
-            encodeMsg (d n) (if bit then ch.msg₁ else ch.msg₀))⟩))
-    else PMF.pure false
-  have hK {α : Type} (p : PMF α) (f : (Fin (m + 2) → α) → Game) : (PMF.iid p (m + 2)).bind f =
-    p.bind fun a => p.bind fun b => (PMF.iid p m).bind fun r => f (Fin.cons b (Fin.cons a r)) := by
-    simp only [PMF.iid, rhl_inline]
-    rhl_swap right b to_front
-  rw [show (params n).threshold + 1 = m + 2 by omega]
-  refine le_of_eq_of_le (congrArg₂ Game.advantage ?_ ?_)
-    (F.advantage_bind_iid_sampleExp_le n (d n) (m + 2) K)
-  · rw [hK]
-    simp only [gameOn, thresholdElGamalKeyGenProb, thresholdKeyGenWord, hm,
-      thresholdElGamalEncryptProb, rhl_inline, ProbComp.eval_replicate_iid,
-      extractJointKeyWord_encAdversaryView, PMF.iid, dealKeySharesWord_ofFn_cons, K,
-      Fin.cons_zero, Fin.cons_succ]
+  let mkView (α : ZMod (F.order (d n))) (r : Fin m → ZMod (F.order (d n))) : List Bool :=
+    let b := dealKeySharesWord F (d n) (params n) (α.val :: (List.ofFn r).map ZMod.val)
+    encAdversaryView _ F.encDesc ⟨b.publicKey, corruptPartyShares b.shares (corrupt n)⟩
+  let K (α β : ZMod (F.order (d n))) (r : Fin m → ZMod (F.order (d n))) : Game :=
+    (ProbComp.eval (adversary.choose n (mkView α r))).bind fun ch =>
+      if valid n (mkView α r) ch.msg₀ ch.msg₁ then
+        ProbComp.eval (adversary.guess n ch.state (encCiphertext
+          ⟨F.encode (d n) (β • F.generator (d n)),
+            F.add (d n, F.encode (d n) ((α * β) • F.generator (d n)),
+              encodeMsg (d n) (if bit then ch.msg₁ else ch.msg₀))⟩))
+      else PMF.pure false
+  let Ktail (α β : ZMod (F.order (d n))) : Game :=
+    (PMF.iid (ProbComp.eval (F.sampleExp n (d n))) m).bind fun cs => K α β fun j => cs j
+  let mid : Game := (PMF.uniformOfFintype (ZMod (F.order (d n)))).bind fun α =>
+    (PMF.uniformOfFintype (ZMod (F.order (d n)))).bind (Ktail α)
+  have h1 : Game.advantage (ProbComp.eval (gameOn valid (thresholdElGamalKeyGenProb F d params
+      corrupt) (thresholdElGamalEncryptProb F isElem encodeMsg d) adversary bit n)) mid ≤
+      2 * (F.order (d n) : ℝ≥0)⁻¹ + 2 / 2 ^ n := by
+    refine le_of_eq_of_le (congrArg (Game.advantage · mid) ?_)
+      (F.advantage_bind_sampleNonzeroExp_pair_le n (d n) Ktail)
+    simp only [gameOn, thresholdElGamalKeyGenProb, thresholdKeyGenWord, rhl_inline,
+      ProbComp.eval_replicate_iid, Ktail, K, mkView, m]
+    refine Probability.PMF.bind_congr_on_support _ _ _ fun a ha => ?_
+    rhl_swap right b after cs
+    peel_binds cs
+    have hwf := isWellFormedThresholdView_dealKeySharesWord F hmem (d n) (params n) (corrupt n)
+      a (List.ofFn cs) (F.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n) ha)
     rhl_swap right b after ch
-    peel_binds a₀ cs choice
-    split_ifs <;> first
-      | exact (PMF.bind_const _ _).symm
-      | (simp only [rhl_inline]
-         exact Probability.PMF.bind_congr_on_support _ _ _ fun b _ => by
-           simp [dealKeySharesWord, PrimeOrderGroupFamily.encodeElGamalPublicKey_eq_encode,
-             PrimeOrderGroupFamily.encodeElGamalEncrypt, PrimeOrderGroupFamily.encRand,
-             PrimeOrderGroupFamily.encPk, PrimeOrderGroupFamily.encMsg,
-             PrimeOrderGroupFamily.smul_encode, smul_smul,
-             mul_comm (b : ZMod (F.order (d n))) (a₀ : ZMod (F.order (d n)))])
-  · simp only [hK, thresholdElGamalCPAGameOn, rhl_inline, ← PMF.iid_uniformOfFintype, K,
-      Fin.cons_zero, Fin.cons_succ]
-    rhl_swap right b after ch
-    peel_binds α r choice
+    rw [dealKeySharesWord_cons_ofFn] at hwf ⊢
+    peel_binds ch
+    by_cases hv : valid n (mkView a fun j => cs j) ch.msg₀ ch.msg₁ = true
+    · simp only [mkView, m] at hv
+      obtain ⟨⟨x₀, hx₀⟩, ⟨x₁, hx₁⟩⟩ := hsound n (d n) (by simp) _ _ _ _ ch.msg₀ ch.msg₁ hv
+      have hm : isElem (d n, encodeMsg (d n) (if bit then ch.msg₁ else ch.msg₀)) = true := by
+        cases bit <;> exact (hmem (d n) _).mpr ⟨_, by first | exact hx₀.symm | exact hx₁.symm⟩
+      simp only [hv, ↓reduceIte, thresholdElGamalEncryptProb, hwf, hm, Bool.and_self,
+        extractJointKeyWord_encAdversaryView, rhl_inline]
+      refine Probability.PMF.bind_congr_on_support _ _ _ fun b _ => ?_
+      simp [dealKeySharesWord, F.encodeElGamalPublicKey_eq_encode, F.smul_encode, smul_smul,
+        PrimeOrderGroupFamily.encodeElGamalEncrypt, PrimeOrderGroupFamily.encRand,
+        PrimeOrderGroupFamily.encPk, PrimeOrderGroupFamily.encMsg,
+        mul_comm (b : ZMod (F.order (d n)))]
+    · simp only [mkView, m, Bool.not_eq_true] at hv
+      simpa only [hv, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure] using
+        (PMF.bind_const _ _).symm
+  have h2 : Game.advantage mid (thresholdElGamalCPAGameOn F valid encodeMsg
+      (fun m => PMF.pure (d m)) params corrupt adversary bit n) ≤ (m : ℝ≥0) / 2 ^ n := by
+    refine le_of_eq_of_le (congrArg (Game.advantage mid) ?_)
+      (Game.advantage_bind_le_nnreal _ _ _ fun α => Game.advantage_bind_le_nnreal _ _ _ fun β =>
+        F.advantage_bind_iid_sampleExp_le n (d n) m (K α β))
+    simp only [thresholdElGamalCPAGameOn, rhl_inline, ← PMF.iid_uniformOfFintype, K, mkView]
+    rhl_swap right β after r
+    peel_binds α r
+    rhl_swap right β after ch
+    peel_binds ch
     split_ifs <;> first | rfl | exact (PMF.bind_const _ _).symm
+  refine (Game.advantage_triangle _ mid _).trans ((add_le_add h1 h2).trans_eq ?_)
+  rw [show (params n).threshold + 1 = 2 + m by omega, Nat.cast_add, Nat.cast_ofNat]
+  ring
 
 end Cslib.Crypto.ThresholdElGamal
 
@@ -780,6 +1069,8 @@ polynomial-time corrupt coalition `corrupt` with `(corrupt n).Nodup`, entries `<
 admitting only group elements on `d n`, `(thresholdElGamalKeyGenProb, thresholdElGamalEncryptProb)`
 satisfies `Encryption.INDCPAOn valid encMsg` whenever `F.DDH (fun n => PMF.pure (d n))` holds. -/
 theorem DDH.indcpaOn_thresholdElGamal {F : PrimeOrderGroupFamily}
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
     {Msg : Type} {encMsg : Msg ↪ List Bool}
     {valid : ℕ → List Bool → Msg → Msg → Bool}
     {encodeMsg : F.Desc → Msg → List Bool} {d : ℕ → F.Desc}
@@ -798,21 +1089,24 @@ theorem DDH.indcpaOn_thresholdElGamal {F : PrimeOrderGroupFamily}
     (hle : ∀ n, (corrupt n).length ≤ (params n).threshold - 1) :
     INDCPAOn valid encMsg
       (thresholdElGamalKeyGenProb F d params corrupt)
-      (thresholdElGamalEncryptProb F encodeMsg d) := by
+      (thresholdElGamalEncryptProb F isElem encodeMsg d) := by
   intro adversary hA
   have hmid := negligible_thresholdElGamalCPAGameOn_ideal hDDH hp hc hvalid hencMsg hsound
     (fun n _ hd => (PMF.mem_support_pure_iff ..).mp hd ▸ hpValid n) hnodup hbound hle hA
   have herr := (ComputableInPolyTime.unary_add' (encThresholdParams_threshold_polyTime hp)
     (ComputableInPolyTime.const 1)).polynomiallyBounded.negligible_div_two_pow
+  have hord := hDDH.negligible_inv_order
   negligible using fun n => Game.advantage_four_hop_le
-    (advantage_gameOn_thresholdElGamal_le_ideal F valid encodeMsg d params corrupt adversary false
-      n (hpValid n).1)
-    (advantage_gameOn_thresholdElGamal_le_ideal F valid encodeMsg d params corrupt adversary true
-      n (hpValid n).1)
+    (advantage_gameOn_thresholdElGamal_le_ideal F hmem valid encodeMsg d params corrupt hsound
+      adversary false n (hpValid n).1)
+    (advantage_gameOn_thresholdElGamal_le_ideal F hmem valid encodeMsg d params corrupt hsound
+      adversary true n (hpValid n).1)
 
 /-- **Bit-message specialization of `DDH.indcpaOn_thresholdElGamal`** (`Encryption.INDCPA` using
 `F.encodeBit`). -/
 theorem DDH.indcpa_thresholdElGamalBit {F : PrimeOrderGroupFamily}
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
     {d : ℕ → F.Desc} {params : ℕ → ThresholdParams} {corrupt : ℕ → List ℕ}
     (hDDH : F.DDH (fun n => PMF.pure (d n)))
     (hp : ComputableInPolyTime params encUnary encThresholdParams)
@@ -823,8 +1117,8 @@ theorem DDH.indcpa_thresholdElGamalBit {F : PrimeOrderGroupFamily}
     (hle : ∀ n, (corrupt n).length ≤ (params n).threshold - 1) :
     INDCPA
       (thresholdElGamalKeyGenProb F d params corrupt)
-      (thresholdElGamalEncryptProb F F.encodeBit d) :=
-  hDDH.indcpaOn_thresholdElGamal hp hc (ComputableInPolyTime.const true)
+      (thresholdElGamalEncryptProb F isElem F.encodeBit d) :=
+  hDDH.indcpaOn_thresholdElGamal hmem hp hc (ComputableInPolyTime.const true)
     (admitsThresholdGroupElementsOn_encodeBit F _) F.computableInPolyTime_encodeBit
     hpValid hnodup hbound hle
 
@@ -851,8 +1145,9 @@ theorem decodable_groupMsg_indcpaOn (F : DecodablePrimeOrderGroupFamily)
     (hle : ∀ n, (corrupt n).length ≤ (params n).threshold - 1) :
     INDCPAOn (F.elGamalGroupValid d) encBits
       (thresholdElGamalKeyGenProb F.toPrimeOrderGroupFamily d params corrupt)
-      (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily (fun _ m => m) d) :=
-  hDDH.indcpaOn_thresholdElGamal hp hc (F.computableInPolyTime_elGamalGroupValid hd)
+      (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily F.isElem (fun _ m => m) d) :=
+  hDDH.indcpaOn_thresholdElGamal F.isElem_eq_true_iff hp hc
+    (F.computableInPolyTime_elGamalGroupValid hd)
     (fun n d' hd' _ _ _ _ m₀ m₁ hv =>
       F.admitsGroupElementsOn_elGamalGroupValid d n d' hd' [] m₀ m₁ hv)
     (by fun_prop) hpValid hnodup hbound hle
@@ -934,7 +1229,7 @@ theorem thresholdDecryptWord_thresholdElGamalEncryptProb (F : DecodablePrimeOrde
     (hbound : ∀ i ∈ coalition, i < (params n).numParties)
     (hge : (params n).threshold ≤ coalition.length)
     (m : F.Carrier (d n)) {ctWord : List Bool}
-    (hct : ctWord ∈ (ProbComp.eval (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
+    (hct : ctWord ∈ (ProbComp.eval (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily F.isElem
       (fun _ x => x) d n keys.1 (F.encode (d n) m))).support) :
     ∃ bundle : KeyBundle F.Desc,
       keys.2 = encKeyBundle F.Desc F.encDesc bundle ∧
@@ -944,14 +1239,24 @@ theorem thresholdDecryptWord_thresholdElGamalEncryptProb (F : DecodablePrimeOrde
         (fun dShares => thresholdDecryptWord F (d n) (params n) dShares ct) =
         some (F.encode (d n) m) := by
   supp_cases hkeys [thresholdElGamalKeyGenProb, thresholdKeyGenWord] with
-    ⟨_, ⟨coeffs, hrep, rfl⟩, rfl⟩
+    ⟨_, ⟨sk, hsk, tail, hrep, rfl⟩, rfl⟩
   rw [ProbComp.mem_support_replicate_iff] at hrep
-  supp_cases hct [thresholdElGamalEncryptProb] with ⟨β, _, rfl⟩
-  refine ⟨dealKeySharesWord F.toPrimeOrderGroupFamily (d n) (params n) coeffs, rfl, ?_⟩
+  have hwf := isWellFormedThresholdView_dealKeySharesWord F.toPrimeOrderGroupFamily
+    F.isElem_eq_true_iff (d n) (params n) (corrupt n) sk tail
+    (F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n) hsk)
+  simp only [thresholdElGamalEncryptProb, hwf, F.isElem_encode, Bool.and_self, ↓reduceIte,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hct
+  obtain ⟨β, _, rfl⟩ := hct
+  refine ⟨dealKeySharesWord F.toPrimeOrderGroupFamily (d n) (params n) (sk :: tail), rfl, ?_⟩
   simp only [extractJointKeyWord_encAdversaryView, encCiphertext_apply, encProd_apply,
     encBits_apply, undelimit_delimit_append, dropDelimited_delimit_append]
+  have hlen : (sk :: tail).length = (params n).threshold := by
+    simp only [List.length_cons, hrep.1]
+    have := hvalid.1
+    omega
   exact thresholdDecrypt_dealKeySharesWord_eq F (d n) (params n) hvalid coalition hnodup
-    hbound hge coeffs hrep.1 m β
+    hbound hge (sk :: tail) hlen m β
 
 /-- Uniform strict-PPT adversary that takes `threshold` valid corrupted shares and decrypts the
 challenge ciphertext using `partialDecryptWord` and `thresholdDecryptWord`. -/
@@ -1025,34 +1330,47 @@ theorem advantage_corruptCoalitionBitAdversary_eq_one (F : DecodablePrimeOrderGr
     Game.advantage
       (ProbComp.eval (gameOn (fun _ _ _ _ => true)
         (thresholdElGamalKeyGenProb F.toPrimeOrderGroupFamily d params corrupt)
-        (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
+        (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily F.isElem
           F.toPrimeOrderGroupFamily.encodeBit d)
         (corruptCoalitionBitAdversary F d) false n))
       (ProbComp.eval (gameOn (fun _ _ _ _ => true)
         (thresholdElGamalKeyGenProb F.toPrimeOrderGroupFamily d params corrupt)
-        (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
+        (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily F.isElem
           F.toPrimeOrderGroupFamily.encodeBit d)
         (corruptCoalitionBitAdversary F d) true n)) = 1 := by
   have hside (b : Bool) : ∀ out ∈ (ProbComp.eval (gameOn (fun _ _ _ _ => true)
       (thresholdElGamalKeyGenProb F.toPrimeOrderGroupFamily d params corrupt)
-      (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
+      (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily F.isElem
         F.toPrimeOrderGroupFamily.encodeBit d)
       (corruptCoalitionBitAdversary F d) b n)).support, out = b := by
     intro out hout
     supp_cases hout [gameOn, corruptCoalitionBitAdversary, thresholdElGamalKeyGenProb,
-      thresholdKeyGenWord, thresholdElGamalEncryptProb] with
-      ⟨_, ⟨_, ⟨coeffs, hrep, rfl⟩, rfl⟩, _, ⟨β, _, rfl⟩, rfl⟩
+      thresholdKeyGenWord] with ⟨_, ⟨_, ⟨sk, hsk, tail, hrep, rfl⟩, rfl⟩, ctWord, hct, rfl⟩
+    have hwf := isWellFormedThresholdView_dealKeySharesWord F.toPrimeOrderGroupFamily
+      F.isElem_eq_true_iff (d n) (params n) (corrupt n) sk tail
+      (F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n) hsk)
+    have hite : (if b = true then true else false) = b := by cases b <;> rfl
+    have hmb : F.isElem (d n, F.toPrimeOrderGroupFamily.encodeBit (d n) b) = true := by
+      rw [PrimeOrderGroupFamily.encodeBit_eq_encode_bitElement]
+      exact F.isElem_encode _ _
+    simp only [thresholdElGamalEncryptProb, hite, hwf, hmb, Bool.and_self, ↓reduceIte,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff] at hct
+    obtain ⟨β, _, rfl⟩ := hct
     simp only [extractJointKeyWord_encAdversaryView]
     simp only [encAdversaryView_apply, encPublicKey_apply, encProd_apply,
       dropDelimited_delimit_append, undelimit_delimit_append, decodeThresholdParams_enc,
       decodePartyShares_encList, encCiphertext_apply, encBits_apply]
+    have hlen : (sk :: tail).length = (params n).threshold := by
+      simp only [List.length_cons, ((ProbComp.mem_support_replicate_iff _ _ _).mp hrep).1]
+      have := hvalid.1
+      omega
     obtain ⟨dShares, hmapM, hdec⟩ := Option.bind_eq_some_iff.mp
       (thresholdDecrypt_dealKeySharesWord_eq F (d n) (params n) hvalid (corrupt n) hnodup hbound hge
-        coeffs ((ProbComp.mem_support_replicate_iff _ _ _).mp hrep).1
-        (F.toPrimeOrderGroupFamily.bitElement (d n) b) β)
+        (sk :: tail) hlen (F.toPrimeOrderGroupFamily.bitElement (d n) b) β)
     have hflat := flatMap_toList_of_mapM_eq_some hmapM
     have hpar : (dealKeySharesWord F.toPrimeOrderGroupFamily (d n) (params n)
-        coeffs).publicKey.params = params n := rfl
+        (sk :: tail)).publicKey.params = params n := rfl
     cases b <;> simp [PrimeOrderGroupFamily.encodeBit_eq_encode_bitElement, hpar, hflat, hdec,
       (F.toPrimeOrderGroupFamily.encode_injective (d n)).eq_iff,
       (F.toPrimeOrderGroupFamily.bitElement_injective (d n)).eq_iff]
@@ -1070,99 +1388,129 @@ theorem not_thresholdINDCPA_corruptThreshold (F : DecodablePrimeOrderGroupFamily
     (hge : ∀ n, (params n).threshold ≤ (corrupt n).length) :
     ¬ Encryption.INDCPA
       (thresholdElGamalKeyGenProb F.toPrimeOrderGroupFamily d params corrupt)
-      (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
+      (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily F.isElem
         F.toPrimeOrderGroupFamily.encodeBit d) :=
   fun hsec => not_negligible_const one_ne_zero <|
     (hsec (corruptCoalitionBitAdversary F d) (isPPT_corruptCoalitionBitAdversary F hd)).congr
       fun n => advantage_corruptCoalitionBitAdversary_eq_one F d params corrupt n
         (hvalid n) (hnodup n) (hbound n) (hge n)
 
-/-- Uniform strict-PPT adversary testing whether the joint public key on fixed group `d₀`
-represents the identity element `0` (i.e., zero secret key). -/
-def zeroSecretBitAdversary (F : PrimeOrderGroupFamily) (d₀ : F.Desc) :
+/-- Uniform strict-PPT adversary testing whether the challenge ciphertext on fixed group `d₀` uses
+unit ephemeral randomness `β = 1` (i.e., `c₁ = F.encode d₀ (F.generator d₀)` and
+`c₂ = F.add (d₀, jointKeyWord, F.encodeBit d₀ true)`). -/
+def unitEphemeralBitAdversary (F : PrimeOrderGroupFamily) (d₀ : F.Desc) :
     Encryption.Adversary where
   choose _ viewWord := pure ⟨⟨false, true⟩, extractJointKeyWord viewWord⟩
   guess _ jointKeyWord ctWord :=
-    pure ((jointKeyWord == F.encode d₀ 0) && (dropDelimited ctWord == F.encodeBit d₀ true))
+    pure ((undelimit ctWord == F.encode d₀ (F.generator d₀)) &&
+      (dropDelimited ctWord == F.add (d₀, jointKeyWord, F.encodeBit d₀ true)))
 
-/-- `zeroSecretBitAdversary` is uniform strict PPT. -/
-theorem isPPT_zeroSecretBitAdversary (F : PrimeOrderGroupFamily) (d₀ : F.Desc) :
-    (zeroSecretBitAdversary F d₀).IsPPT where
-  choose := by realize_ppt [zeroSecretBitAdversary]
-  guess := by realize_ppt [zeroSecretBitAdversary]
+/-- `unitEphemeralBitAdversary` is uniform strict PPT. -/
+theorem isPPT_unitEphemeralBitAdversary (F : PrimeOrderGroupFamily) (d₀ : F.Desc) :
+    (unitEphemeralBitAdversary F d₀).IsPPT where
+  choose := by realize_ppt [unitEphemeralBitAdversary]
+  guess := by realize_ppt [unitEphemeralBitAdversary]
 
-/-- On challenge bit `bit`, `zeroSecretBitAdversary` outputs `bit && decide (sk ≡ 0 mod q)`. -/
-private theorem eval_game_zeroSecret (F : PrimeOrderGroupFamily) (d₀ : F.Desc)
-    (params₀ : ThresholdParams) (corrupt₀ : List ℕ) (bit : Bool) (n : ℕ) :
+private theorem eval_game_unitEphemeral (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
+    (d₀ : F.Desc) (params₀ : ThresholdParams) (corrupt₀ : List ℕ) (bit : Bool) (n : ℕ) :
     ProbComp.eval (gameOn (fun _ _ _ _ => true)
       (thresholdElGamalKeyGenProb F (fun _ => d₀) (fun _ => params₀) (fun _ => corrupt₀))
-      (thresholdElGamalEncryptProb F F.encodeBit (fun _ => d₀))
-      (zeroSecretBitAdversary F d₀) bit n) =
-      (ProbComp.eval (OracleComp.replicate params₀.threshold (F.sampleExp n d₀))).bind
-        fun coeffs => PMF.pure (bit && decide ((coeffs.headD 0 : ZMod (F.order d₀)) = 0)) := by
-  simp only [gameOn, thresholdElGamalKeyGenProb, thresholdKeyGenWord, thresholdElGamalEncryptProb,
-    zeroSecretBitAdversary, extractJointKeyWord_encAdversaryView, encCiphertext_apply,
-    encProd_apply, encBits_apply, dropDelimited_delimit_append, ite_true, pmf_norm]
-  refine congrArg (PMF.bind _) (funext fun coeffs => ?_)
-  simp only [dealKeySharesWord, F.encodeElGamalPublicKey_eq_encode,
-    F.encodeBit_eq_encode_bitElement, F.encodeElGamalEncrypt_encode,
-    PrimeOrderGroupFamily.elGamalEncrypt, ElGamal.encrypt]
-  by_cases hz : (coeffs.headD 0 : ZMod (F.order d₀)) = 0
-  · cases bit <;> simp [-List.headD_eq_head?_getD, hz, beq_false_of_ne (fun he => Bool.false_ne_true
-      (F.bitElement_injective d₀ (F.encode_injective d₀ he))), pmf_norm]
-  · simp [-List.headD_eq_head?_getD, hz,
-      beq_false_of_ne ((F.encode_injective d₀).ne (smul_ne_zero hz (F.generator_ne_zero d₀))),
-      pmf_norm]
+      (thresholdElGamalEncryptProb F isElem F.encodeBit (fun _ => d₀))
+      (unitEphemeralBitAdversary F d₀) bit n) =
+      (ProbComp.eval (F.sampleNonzeroExp n d₀)).bind fun b =>
+        PMF.pure (bit && decide ((1 : ZMod (F.order d₀)) = (b : ZMod (F.order d₀)))) := by
+  simp only [gameOn, thresholdElGamalKeyGenProb, thresholdKeyGenWord,
+    unitEphemeralBitAdversary, ite_true, pmf_norm]
+  refine (Probability.PMF.bind_congr_on_support _ _ _ fun sk hsk => ?_).trans (PMF.bind_const _ _)
+  have hsk0 := F.natCast_ne_zero_of_mem_sampleNonzeroExp n d₀ hsk
+  refine (Probability.PMF.bind_congr_on_support _ _ _ fun tail _ => ?_).trans (PMF.bind_const _ _)
+  have hite : (if bit = true then true else false) = bit := by cases bit <;> rfl
+  have hwf := isWellFormedThresholdView_dealKeySharesWord F hmem d₀ params₀ corrupt₀ sk tail hsk0
+  have hmb : isElem (d₀, F.encodeBit d₀ bit) = true :=
+    (hmem d₀ _).mpr ⟨F.bitElement d₀ bit, (F.encodeBit_eq_encode_bitElement d₀ bit).symm⟩
+  rw [show (if bit = true then true else false) = bit from hite,
+    thresholdElGamalEncryptProb, hwf, hmb]
+  simp only [Bool.and_self, ↓reduceIte, extractJointKeyWord_encAdversaryView, encCiphertext_apply,
+    encProd_apply, encBits_apply, undelimit_delimit_append, dropDelimited_delimit_append,
+    dealKeySharesWord, F.encodeElGamalPublicKey_eq_encode, F.encodeBit_eq_encode_bitElement,
+    F.encodeElGamalEncrypt_encode, PrimeOrderGroupFamily.elGamalEncrypt, ElGamal.encrypt,
+    F.add_encode, pmf_norm]
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun b _ => ?_
+  congr 1
+  by_cases hb1 : (1 : ZMod (F.order d₀)) = (b : ZMod (F.order d₀))
+  · have h1g : (b : ZMod (F.order d₀)) • F.generator d₀ = F.generator d₀ := by
+      rw [← hb1, one_smul]
+    have hc1 : (F.encode d₀ ((b : ZMod (F.order d₀)) • F.generator d₀) ==
+        F.encode d₀ (F.generator d₀)) = true := by simp [h1g]
+    rw [hc1, Bool.true_and, ← hb1, one_smul, decide_eq_true rfl, Bool.and_true]
+    cases bit
+    · simp only [PrimeOrderGroupFamily.bitElement, Bool.false_eq_true, ↓reduceIte, add_zero]
+      exact beq_false_of_ne ((F.encode_injective d₀).ne fun heq =>
+        F.generator_ne_zero d₀ (add_eq_left.mp heq.symm))
+    · simp [PrimeOrderGroupFamily.bitElement]
+  · have hne : (b : ZMod (F.order d₀)) • F.generator d₀ ≠ F.generator d₀ := fun heq =>
+      hb1 ((F.smul_generator_injective d₀ (by simpa [one_smul] using heq)).symm)
+    rw [beq_false_of_ne ((F.encode_injective d₀).ne hne), Bool.false_and,
+      decide_eq_false hb1, Bool.and_false]
 
-/-- `zeroSecretBitAdversary` detects a vanishing secret scalar with advantage at least
-`(F.order d₀ : ℝ≥0)⁻¹ - 1 / 2 ^ n` for every `params₀` (achieving advantage `1` when
-`params₀.threshold = 0`). -/
-theorem inv_order_le_advantage_zeroSecret_add (F : PrimeOrderGroupFamily) (d₀ : F.Desc)
-    (params₀ : ThresholdParams) (corrupt₀ : List ℕ) (n : ℕ) :
+/-- `unitEphemeralBitAdversary` detects unit ephemeral randomness `β = 1` with advantage at least
+`(F.order d₀ : ℝ≥0)⁻¹ - 1 / 2 ^ n` for every `(params₀, corrupt₀)`. -/
+theorem inv_order_le_advantage_unitEphemeral_add (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
+    (d₀ : F.Desc) (params₀ : ThresholdParams) (corrupt₀ : List ℕ) (n : ℕ) :
     (F.order d₀ : ℝ≥0)⁻¹ ≤
       Game.advantage
         (ProbComp.eval (gameOn (fun _ _ _ _ => true)
           (thresholdElGamalKeyGenProb F (fun _ => d₀) (fun _ => params₀) (fun _ => corrupt₀))
-          (thresholdElGamalEncryptProb F F.encodeBit (fun _ => d₀))
-          (zeroSecretBitAdversary F d₀) false n))
+          (thresholdElGamalEncryptProb F isElem F.encodeBit (fun _ => d₀))
+          (unitEphemeralBitAdversary F d₀) false n))
         (ProbComp.eval (gameOn (fun _ _ _ _ => true)
           (thresholdElGamalKeyGenProb F (fun _ => d₀) (fun _ => params₀) (fun _ => corrupt₀))
-          (thresholdElGamalEncryptProb F F.encodeBit (fun _ => d₀))
-          (zeroSecretBitAdversary F d₀) true n)) + (1 : ℝ≥0) / 2 ^ n := by
-  rw [eval_game_zeroSecret F d₀ params₀ corrupt₀ false n,
-    eval_game_zeroSecret F d₀ params₀ corrupt₀ true n]
+          (thresholdElGamalEncryptProb F isElem F.encodeBit (fun _ => d₀))
+          (unitEphemeralBitAdversary F d₀) true n)) + (1 : ℝ≥0) / 2 ^ n := by
+  have : Fact (F.order d₀).Prime := ⟨F.prime_order d₀⟩
+  rw [eval_game_unitEphemeral F hmem d₀ params₀ corrupt₀ false n,
+    eval_game_unitEphemeral F hmem d₀ params₀ corrupt₀ true n]
   simp only [Bool.false_and, Bool.true_and, PMF.bind_const]
-  rcases Nat.eq_zero_or_pos params₀.threshold with ht0 | ht1
-  · rw [Game.advantage_eq_one_of_support Bool.false_ne_true (by simp) (by simp [ht0])]
-    exact (inv_le_one_of_one_le₀ (by exact_mod_cast (F.prime_order d₀).one_lt.le)).trans le_self_add
-  · let idealZ : Game := (PMF.uniformOfFintype (ZMod (F.order d₀))).bind fun a =>
-      PMF.pure (decide (0 = a))
-    have hideal : Game.advantage (PMF.pure false) idealZ = (F.order d₀ : ℝ≥0)⁻¹ := by
-      rw [Game.advantage_comm, Game.advantage_pure_false, Game.succProbability, ← ENNReal.coe_inj,
-        ENNReal.coe_toNNReal (idealZ.apply_ne_top _),
-        ENNReal.coe_inv (Nat.cast_ne_zero.mpr (F.prime_order d₀).ne_zero), ENNReal.coe_natCast,
-        ← ZMod.card (F.order d₀), ← PMF.uniformOfFintype_bind_decide_eq_apply_true 0]
-    rw [← hideal, ← Nat.sub_add_cancel ht1, OracleComp.replicate_succ]
-    simp only [rhl_inline, show ∀ (a : ℕ) (t : List ℕ),
-      decide (((a :: t).headD 0 : ZMod (F.order d₀)) = 0) = decide (0 = (a : ZMod (F.order d₀)))
-        from fun _ _ => decide_eq_decide.mpr eq_comm, PMF.bind_const]
-    exact (Game.advantage_triangle _ _ idealZ).trans <| add_le_add le_rfl <|
-      F.advantage_bind_sampleExp_le n d₀ fun a => PMF.pure (decide (0 = a))
+  let idealU : Game := (PMF.uniformOfFintype (ZMod (F.order d₀))ˣ).bind fun u =>
+    PMF.pure (decide ((1 : ZMod (F.order d₀)) = (u : ZMod (F.order d₀))))
+  have hcard : Fintype.card (ZMod (F.order d₀))ˣ = F.order d₀ - 1 := by
+    rw [ZMod.card_units_eq_totient, Nat.totient_prime (F.prime_order d₀)]
+  have hq2 : 2 ≤ F.order d₀ := (F.prime_order d₀).two_le
+  have hpos : (0 : ℝ≥0) < (F.order d₀ - 1 : ℕ) := Nat.cast_pos.mpr (by omega)
+  have hideal : Game.advantage (PMF.pure false) idealU = ((F.order d₀ - 1 : ℕ) : ℝ≥0)⁻¹ := by
+    have hdec : ∀ u : (ZMod (F.order d₀))ˣ,
+        decide ((1 : ZMod (F.order d₀)) = (u : ZMod (F.order d₀))) = decide ((1 : _) = u) :=
+      fun u => decide_eq_decide.mpr (by rw [← Units.val_one, ← Units.ext_iff])
+    rw [Game.advantage_comm, Game.advantage_pure_false, Game.succProbability, ← ENNReal.coe_inj,
+      ENNReal.coe_toNNReal (idealU.apply_ne_top _), ENNReal.coe_inv hpos.ne', ENNReal.coe_natCast]
+    simp only [idealU, hdec, PMF.uniformOfFintype_bind_decide_eq_apply_true, hcard]
+  have hinv_le : (F.order d₀ : ℝ≥0)⁻¹ ≤ ((F.order d₀ - 1 : ℕ) : ℝ≥0)⁻¹ :=
+    inv_anti₀ hpos (by exact_mod_cast Nat.sub_le (F.order d₀) 1)
+  rw [← hideal] at hinv_le
+  refine hinv_le.trans ?_
+  game_trans using [le_rfl,
+    F.advantage_bind_sampleNonzeroExp_units_le n d₀ fun z => PMF.pure (decide ((1 : _) = z))]
 
 /-- **Unconditional fixed-group non-vacuity**: for every prime-order group family `F`, every fixed
-group description `d₀`, and any constant `(params₀, corrupt₀)` (even `corrupt₀ = []` or
-`params₀.threshold = 0`), static-corruption threshold ElGamal fails `Encryption.INDCPA`
-unconditionally because the secret key is `0` modulo `F.order d₀` with probability `1` (when
-`params₀.threshold = 0`) or `≈ 1 / F.order d₀` (when `1 ≤ params₀.threshold`). -/
-theorem not_thresholdINDCPA_const (F : PrimeOrderGroupFamily) (d₀ : F.Desc)
-    (params₀ : ThresholdParams) (corrupt₀ : List ℕ) :
+group description `d₀`, and any constant `(params₀, corrupt₀)`, static-corruption threshold ElGamal
+fails `Encryption.INDCPA` unconditionally because unit ephemeral randomness `β = 1` occurs with
+probability `≈ (F.order d₀ - 1)⁻¹ ≥ (F.order d₀)⁻¹`. -/
+theorem not_thresholdINDCPA_const (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
+    (d₀ : F.Desc) (params₀ : ThresholdParams) (corrupt₀ : List ℕ) :
     ¬ Encryption.INDCPA
       (thresholdElGamalKeyGenProb F (fun _ => d₀) (fun _ => params₀) (fun _ => corrupt₀))
-      (thresholdElGamalEncryptProb F F.encodeBit (fun _ => d₀)) := by
+      (thresholdElGamalEncryptProb F isElem F.encodeBit (fun _ => d₀)) := by
   intro hsec
-  have hneg := hsec (zeroSecretBitAdversary F d₀) (isPPT_zeroSecretBitAdversary F d₀)
+  have hneg := hsec (unitEphemeralBitAdversary F d₀) (isPPT_unitEphemeralBitAdversary F d₀)
   have hpow : Negligible fun n => (1 : ℝ≥0) / 2 ^ n := by simpa using negligible_inv_two_pow
   exact not_negligible_const (inv_ne_zero (Nat.cast_ne_zero.mpr (F.prime_order d₀).ne_zero))
-    (by negligible using fun n => inv_order_le_advantage_zeroSecret_add F d₀ params₀ corrupt₀ n)
+    (by negligible using fun n =>
+      inv_order_le_advantage_unitEphemeral_add F hmem d₀ params₀ corrupt₀ n)
 
 end Cslib.Crypto.ThresholdElGamal

@@ -90,9 +90,10 @@ security parameter `n`: `2 * ((t - 1) / 2 ^ n)`. -/
   2 * (((t - 1 : ℕ) : ℝ≥0) / 2 ^ n)
 
 /-- Total statistical sampling slack between `Encryption.gameOn` for threshold ElGamal and the
-two DDH hybrid hops at threshold `t ≥ 1` and security parameter `n`: `4 * t / 2 ^ n`. -/
-@[expose] noncomputable def thresholdElGamalConcreteSlack (t n : ℕ) : ℝ≥0 :=
-  4 * (t : ℝ≥0) / 2 ^ n
+two DDH hybrid hops at group order `q`, threshold `t ≥ 1`, and security parameter `n`:
+`4 * t / 2 ^ n + 4 * q⁻¹`. -/
+@[expose] noncomputable def thresholdElGamalConcreteSlack (q t n : ℕ) : ℝ≥0 :=
+  4 * (t : ℝ≥0) / 2 ^ n + 4 * (q : ℝ≥0)⁻¹
 
 /-- Concrete distinguishing advantage bound for `thresholdElGamalCPAGameOn` when the DDH
 distinguisher advantage is bounded by `e` at threshold `t` and security parameter `n`. -/
@@ -100,9 +101,10 @@ distinguisher advantage is bounded by `e` at threshold `t` and security paramete
   2 * e + thresholdElGamalIdealSlack t n
 
 /-- Concrete distinguishing advantage bound for `Encryption.gameOn` of threshold ElGamal when the
-DDH distinguisher advantage is bounded by `e` at threshold `t ≥ 1` and security parameter `n`. -/
-@[expose] noncomputable def thresholdElGamalConcreteError (e : ℝ≥0) (t n : ℕ) : ℝ≥0 :=
-  2 * e + thresholdElGamalConcreteSlack t n
+DDH distinguisher advantage is bounded by `e` at group order `q`, threshold `t ≥ 1`, and security
+parameter `n`. -/
+@[expose] noncomputable def thresholdElGamalConcreteError (e : ℝ≥0) (q t n : ℕ) : ℝ≥0 :=
+  2 * e + thresholdElGamalConcreteSlack q t n
 
 private theorem mul_natCast_div_two_pow_lt_one {k n : ℕ} (hk : k < 2 ^ n) :
     (k : ℝ≥0) / 2 ^ n < 1 := by
@@ -119,25 +121,37 @@ theorem thresholdElGamalIdealSlack_lt_one {t n : ℕ} (ht : 2 * (t - 1) < 2 ^ n)
   rw [heq]
   exact mul_natCast_div_two_pow_lt_one ht
 
-/-- The concrete sampling slack `thresholdElGamalConcreteSlack t n` is strictly below `1` whenever
-`4 * t < 2 ^ n`. -/
-theorem thresholdElGamalConcreteSlack_lt_one {t n : ℕ} (ht : 4 * t < 2 ^ n) :
-    thresholdElGamalConcreteSlack t n < 1 := by
-  have heq : thresholdElGamalConcreteSlack t n = ((4 * t : ℕ) : ℝ≥0) / 2 ^ n := by
-    simp [thresholdElGamalConcreteSlack]
-  rw [heq]
-  exact mul_natCast_div_two_pow_lt_one ht
+/-- The concrete sampling slack `thresholdElGamalConcreteSlack q t n` is strictly below `1`
+whenever `4 * t * q + 4 * 2 ^ n < q * 2 ^ n`. -/
+theorem thresholdElGamalConcreteSlack_lt_one {q t n : ℕ}
+    (ht : 4 * t * q + 4 * 2 ^ n < q * 2 ^ n) :
+    thresholdElGamalConcreteSlack q t n < 1 := by
+  have hq0 : 0 < q := Nat.pos_of_ne_zero fun hq => by simp [hq] at ht
+  have hqpos : (0 : ℝ≥0) < (q : ℝ≥0) := Nat.cast_pos.mpr hq0
+  have hpow : (0 : ℝ≥0) < (2 : ℝ≥0) ^ n := by positivity
+  have hprod : (0 : ℝ≥0) < (q : ℝ≥0) * (2 : ℝ≥0) ^ n := mul_pos hqpos hpow
+  have hnum : (4 * (t : ℝ≥0) * (q : ℝ≥0) + 4 * (2 : ℝ≥0) ^ n) < (q : ℝ≥0) * (2 : ℝ≥0) ^ n := by
+    exact_mod_cast ht
+  have heq : thresholdElGamalConcreteSlack q t n =
+      (4 * (t : ℝ≥0) * (q : ℝ≥0) + 4 * (2 : ℝ≥0) ^ n) / ((q : ℝ≥0) * (2 : ℝ≥0) ^ n) := by
+    simp only [thresholdElGamalConcreteSlack]
+    field_simp [hqpos.ne', hpow.ne']
+  rw [heq, div_lt_one hprod]
+  exact hnum
 
-private theorem slack_four_hop_eq {t n : ℕ} (ht1 : 1 ≤ t) :
-    ((t + 1 : ℕ) : ℝ≥0) / 2 ^ n + thresholdElGamalIdealSlack t n +
-      ((t + 1 : ℕ) : ℝ≥0) / 2 ^ n = thresholdElGamalConcreteSlack t n := by
+private theorem slack_four_hop_eq {q t n : ℕ} (ht1 : 1 ≤ t) :
+    (((t + 1 : ℕ) : ℝ≥0) / 2 ^ n + 2 * (q : ℝ≥0)⁻¹) + thresholdElGamalIdealSlack t n +
+      (((t + 1 : ℕ) : ℝ≥0) / 2 ^ n + 2 * (q : ℝ≥0)⁻¹) = thresholdElGamalConcreteSlack q t n := by
   have htEq : 2 * (t + 1) + 2 * (t - 1) = 4 * t := by omega
-  calc ((t + 1 : ℕ) : ℝ≥0) / 2 ^ n + 2 * (((t - 1 : ℕ) : ℝ≥0) / 2 ^ n) +
-        ((t + 1 : ℕ) : ℝ≥0) / 2 ^ n
-      = ((2 * (t + 1) + 2 * (t - 1) : ℕ) : ℝ≥0) / 2 ^ n := by
-          push_cast; ring
-    _ = thresholdElGamalConcreteSlack t n := by
-          rw [htEq]; simp [thresholdElGamalConcreteSlack]
+  calc (((t + 1 : ℕ) : ℝ≥0) / 2 ^ n + 2 * (q : ℝ≥0)⁻¹) +
+        2 * (((t - 1 : ℕ) : ℝ≥0) / 2 ^ n) +
+        (((t + 1 : ℕ) : ℝ≥0) / 2 ^ n + 2 * (q : ℝ≥0)⁻¹)
+      = ((2 * (t + 1) + 2 * (t - 1) : ℕ) : ℝ≥0) / 2 ^ n + 4 * (q : ℝ≥0)⁻¹ := by
+          push_cast
+          ring
+    _ = thresholdElGamalConcreteSlack q t n := by
+          rw [htEq]
+          simp [thresholdElGamalConcreteSlack]
 
 /-! ## Finite-control timing of the DDH reduction -/
 
@@ -276,8 +290,10 @@ theorem indcpaControlWithin_thresholdElGamalCPAGameOn_ideal {F : PrimeOrderGroup
 /-- **Concrete finite-control IND-CPA bound** for strict-PPT threshold ElGamal
 `(thresholdElGamalKeyGenProb, thresholdElGamalEncryptProb)` under fixed schedule `d : ℕ → F.Desc`:
 every `WithinStageControl` adversary running in `(B.choose, B.guess)` has advantage at most
-`2 * ε n (thresholdControlProfile ... B) + 4 * threshold / 2 ^ n`. -/
+`2 * ε n (thresholdControlProfile ... B) + 4 * threshold / 2 ^ n + 4 * (F.order (d n))⁻¹`. -/
 theorem indcpaControlWithin_thresholdElGamal {F : PrimeOrderGroupFamily}
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
     {Msg : Type} {encMsg : Msg ↪ List Bool}
     {valid : ℕ → List Bool → Msg → Msg → Bool}
     {encodeMsg : F.Desc → Msg → List Bool} {d : ℕ → F.Desc}
@@ -301,30 +317,33 @@ theorem indcpaControlWithin_thresholdElGamal {F : PrimeOrderGroupFamily}
       Game.IndistinguishableWithin
         (fun adversary n =>
           ProbComp.eval (gameOn valid (thresholdElGamalKeyGenProb F d params corrupt)
-            (thresholdElGamalEncryptProb F encodeMsg d) adversary false n))
+            (thresholdElGamalEncryptProb F isElem encodeMsg d) adversary false n))
         (fun adversary n =>
           ProbComp.eval (gameOn valid (thresholdElGamalKeyGenProb F d params corrupt)
-            (thresholdElGamalEncryptProb F encodeMsg d) adversary true n))
+            (thresholdElGamalEncryptProb F isElem encodeMsg d) adversary true n))
         (WithinStageControl encMsg)
         fun n B => thresholdElGamalConcreteError
-          (ε n (thresholdControlProfile k₁ s₁ c₁ d₁ k₂ s₂ c₂ d₂ B)) (params n).threshold n := by
+          (ε n (thresholdControlProfile k₁ s₁ c₁ d₁ k₂ s₂ c₂ d₂ B))
+          (F.order (d n)) (params n).threshold n := by
   obtain ⟨k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂, hc₁, hd₁, hc₂, hd₂, hmid⟩ :=
     indcpaControlWithin_thresholdElGamalCPAGameOn_ideal hDDH hp hc hvalid hencMsg hsound
       (fun n _ hd => by rw [PMF.mem_support_pure_iff] at hd; subst hd; exact hpValid n)
       hnodup hbound hle
   refine ⟨k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂, hc₁, hd₁, hc₂, hd₂, fun n B adversary hB => ?_⟩
   have h4 := Game.advantage_four_hop_le
-    (advantage_gameOn_thresholdElGamal_le_ideal F valid encodeMsg d params corrupt adversary false n
-      (hpValid n).1)
-    (advantage_gameOn_thresholdElGamal_le_ideal F valid encodeMsg d params corrupt adversary true n
-      (hpValid n).1)
+    (advantage_gameOn_thresholdElGamal_le_ideal F hmem valid encodeMsg d params corrupt hsound
+      adversary false n (hpValid n).1)
+    (advantage_gameOn_thresholdElGamal_le_ideal F hmem valid encodeMsg d params corrupt hsound
+      adversary true n (hpValid n).1)
   refine h4.trans ((add_le_add (add_le_add le_rfl (hmid n B adversary hB)) le_rfl).trans_eq ?_)
   dsimp only [thresholdElGamalIdealError, thresholdElGamalConcreteError]
-  rw [← slack_four_hop_eq (hpValid n).1]
+  rw [← slack_four_hop_eq (q := F.order (d n)) (hpValid n).1]
   ring
 
 /-- Bit-message specialization of `indcpaControlWithin_thresholdElGamal` using `F.encodeBit`. -/
 theorem indcpaControlWithin_thresholdElGamalBit {F : PrimeOrderGroupFamily}
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
     {d : ℕ → F.Desc} {params : ℕ → ThresholdParams} {corrupt : ℕ → List ℕ}
     {ε : ℕ → ControlProfile → ℝ≥0}
     (hDDH : Game.IndistinguishableWithin
@@ -340,14 +359,15 @@ theorem indcpaControlWithin_thresholdElGamalBit {F : PrimeOrderGroupFamily}
       Game.IndistinguishableWithin
         (fun adversary n =>
           ProbComp.eval (game (thresholdElGamalKeyGenProb F d params corrupt)
-            (thresholdElGamalEncryptProb F F.encodeBit d) adversary false n))
+            (thresholdElGamalEncryptProb F isElem F.encodeBit d) adversary false n))
         (fun adversary n =>
           ProbComp.eval (game (thresholdElGamalKeyGenProb F d params corrupt)
-            (thresholdElGamalEncryptProb F F.encodeBit d) adversary true n))
+            (thresholdElGamalEncryptProb F isElem F.encodeBit d) adversary true n))
         (WithinStageControl encBool)
         fun n B => thresholdElGamalConcreteError
-          (ε n (thresholdControlProfile k₁ s₁ c₁ d₁ k₂ s₂ c₂ d₂ B)) (params n).threshold n :=
-  indcpaControlWithin_thresholdElGamal hDDH hp hc (ComputableInPolyTime.const true)
+          (ε n (thresholdControlProfile k₁ s₁ c₁ d₁ k₂ s₂ c₂ d₂ B))
+          (F.order (d n)) (params n).threshold n :=
+  indcpaControlWithin_thresholdElGamal hmem hDDH hp hc (ComputableInPolyTime.const true)
     (admitsThresholdGroupElementsOn_encodeBit F _) F.computableInPolyTime_encodeBit
     hpValid hnodup hbound hle
 
@@ -355,6 +375,8 @@ theorem indcpaControlWithin_thresholdElGamalBit {F : PrimeOrderGroupFamily}
 polynomially bounded `ControlProfile` admits negligible DDH advantage along `d`, threshold ElGamal
 satisfies `Encryption.INDCPAOn`. -/
 theorem indcpaOn_thresholdElGamal_of_controlWithin {F : PrimeOrderGroupFamily}
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
     {Msg : Type} {encMsg : Msg ↪ List Bool}
     {valid : ℕ → List Bool → Msg → Msg → Bool}
     {encodeMsg : F.Desc → Msg → List Bool} {d : ℕ → F.Desc}
@@ -377,15 +399,20 @@ theorem indcpaOn_thresholdElGamal_of_controlWithin {F : PrimeOrderGroupFamily}
     (hle : ∀ n, (corrupt n).length ≤ (params n).threshold - 1) :
     INDCPAOn valid encMsg
       (thresholdElGamalKeyGenProb F d params corrupt)
-      (thresholdElGamalEncryptProb F encodeMsg d) := by
+      (thresholdElGamalEncryptProb F isElem encodeMsg d) := by
   obtain ⟨k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂, _, _, _, _, hctrl⟩ :=
-    indcpaControlWithin_thresholdElGamal hDDH hp hc hvalid hsound hencMsg
+    indcpaControlWithin_thresholdElGamal hmem hDDH hp hc hvalid hsound hencMsg
       hpValid hnodup hbound hle
   have hpb : PolynomiallyBounded fun n => 4 * (params n).threshold :=
     (PolynomiallyBounded.const 4).mul (encThresholdParams_threshold_polyTime hp).polynomiallyBounded
-  have hslack : Negligible fun n => thresholdElGamalConcreteSlack (params n).threshold n := by
-    simpa [thresholdElGamalConcreteSlack, mul_div_assoc] using
-      PolynomiallyBounded.negligible_div_two_pow hpb
+  have hpow : Negligible fun n => 4 * ((params n).threshold : ℝ≥0) / 2 ^ n := by
+    simpa [mul_div_assoc] using PolynomiallyBounded.negligible_div_two_pow hpb
+  have hord : Negligible fun n => (F.order (d n) : ℝ≥0)⁻¹ :=
+    (ddh_of_controlWithin hDDH hneg).negligible_inv_order
+  have hslack : Negligible fun n =>
+      thresholdElGamalConcreteSlack (F.order (d n)) (params n).threshold n := by
+    unfold thresholdElGamalConcreteSlack
+    negligible
   intro adversary hA
   obtain ⟨B, hBc, hBg, hBA⟩ := hA.exists_withinStageControl
   have _ : Negligible fun n => ε n (thresholdControlProfile k₁ s₁ c₁ d₁ k₂ s₂ c₂ d₂ B) :=
@@ -395,6 +422,8 @@ theorem indcpaOn_thresholdElGamal_of_controlWithin {F : PrimeOrderGroupFamily}
 
 /-- Bit-message asymptotic recovery (`INDCPA`) from uniform finite-control DDH bounds. -/
 theorem indcpa_thresholdElGamalBit_of_controlWithin {F : PrimeOrderGroupFamily}
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
     {d : ℕ → F.Desc} {params : ℕ → ThresholdParams} {corrupt : ℕ → List ℕ}
     {ε : ℕ → ControlProfile → ℝ≥0}
     (hDDH : Game.IndistinguishableWithin
@@ -409,8 +438,8 @@ theorem indcpa_thresholdElGamalBit_of_controlWithin {F : PrimeOrderGroupFamily}
     (hle : ∀ n, (corrupt n).length ≤ (params n).threshold - 1) :
     INDCPA
       (thresholdElGamalKeyGenProb F d params corrupt)
-      (thresholdElGamalEncryptProb F F.encodeBit d) :=
-  indcpaOn_thresholdElGamal_of_controlWithin hDDH hneg hp hc (ComputableInPolyTime.const true)
+      (thresholdElGamalEncryptProb F isElem F.encodeBit d) :=
+  indcpaOn_thresholdElGamal_of_controlWithin hmem hDDH hneg hp hc (ComputableInPolyTime.const true)
     (admitsThresholdGroupElementsOn_encodeBit F _) F.computableInPolyTime_encodeBit
     hpValid hnodup hbound hle
 
@@ -442,11 +471,11 @@ theorem exists_withinStageControl_corruptThreshold_advantage_eq_one
           Game.advantage
             (ProbComp.eval (game
               (thresholdElGamalKeyGenProb F.toPrimeOrderGroupFamily d params corrupt)
-              (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
+              (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily F.isElem
                 F.toPrimeOrderGroupFamily.encodeBit d) adversary false n))
             (ProbComp.eval (game
               (thresholdElGamalKeyGenProb F.toPrimeOrderGroupFamily d params corrupt)
-              (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
+              (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily F.isElem
                 F.toPrimeOrderGroupFamily.encodeBit d) adversary true n)) = 1 := by
   obtain ⟨B, hBc, hBg, hBA⟩ :=
     (isPPT_corruptCoalitionBitAdversary F hd).exists_withinStageControl
@@ -457,9 +486,11 @@ theorem exists_withinStageControl_corruptThreshold_advantage_eq_one
 
 /-- **Concrete fixed-group sharpness**: for every fixed `d₀` and constant `(params₀, corrupt₀)`,
 there is a uniform polynomially bounded `StageControlProfile` `B` and uniform `WithinStageControl`
-adversary (witnessed by `zeroSecretBitAdversary`) with advantage at least
+adversary (witnessed by `unitEphemeralBitAdversary`) with advantage at least
 `(F.order d₀ : ℝ≥0)⁻¹ - 1 / 2 ^ n`. -/
 theorem exists_withinStageControl_const_advantage_ge (F : PrimeOrderGroupFamily)
+    {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d))
     (d₀ : F.Desc) (params₀ : ThresholdParams) (corrupt₀ : List ℕ) :
     ∃ B : StageControlProfile, PolynomiallyBounded B.choose.profile ∧
       PolynomiallyBounded B.guess.profile ∧
@@ -468,13 +499,15 @@ theorem exists_withinStageControl_const_advantage_ge (F : PrimeOrderGroupFamily)
           Game.advantage
             (ProbComp.eval (game
               (thresholdElGamalKeyGenProb F (fun _ => d₀) (fun _ => params₀) (fun _ => corrupt₀))
-              (thresholdElGamalEncryptProb F F.encodeBit (fun _ => d₀)) adversary false n))
+              (thresholdElGamalEncryptProb F isElem F.encodeBit (fun _ => d₀))
+              adversary false n))
             (ProbComp.eval (game
               (thresholdElGamalKeyGenProb F (fun _ => d₀) (fun _ => params₀) (fun _ => corrupt₀))
-              (thresholdElGamalEncryptProb F F.encodeBit (fun _ => d₀)) adversary true n)) +
+              (thresholdElGamalEncryptProb F isElem F.encodeBit (fun _ => d₀))
+              adversary true n)) +
           (1 : ℝ≥0) / 2 ^ n := by
-  obtain ⟨B, hBc, hBg, hBA⟩ := (isPPT_zeroSecretBitAdversary F d₀).exists_withinStageControl
-  exact ⟨B, hBc, hBg, zeroSecretBitAdversary F d₀, hBA,
-    fun n => inv_order_le_advantage_zeroSecret_add F d₀ params₀ corrupt₀ n⟩
+  obtain ⟨B, hBc, hBg, hBA⟩ := (isPPT_unitEphemeralBitAdversary F d₀).exists_withinStageControl
+  exact ⟨B, hBc, hBg, unitEphemeralBitAdversary F d₀, hBA,
+    fun n => inv_order_le_advantage_unitEphemeral_add F hmem d₀ params₀ corrupt₀ n⟩
 
 end Cslib.Crypto.ThresholdElGamal
