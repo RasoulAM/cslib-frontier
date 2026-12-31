@@ -51,7 +51,8 @@ Håstad's test is an instance (`Logic.PL.CSP.isDictatorVsNoNotables_hastadTest`)
 Open `Cslib.Logic.PL.CSP`. `Logic.PL.CSP.IsDictatorVsNoNotables` is a structure: use its fields
 `finite`, `pos`, `lt`, `le_one`, `wellFormed`, `le_satFraction_dictator` and `exists_error`, or
 `Logic.PL.CSP.IsDictatorVsNoNotables.exists_error_satFraction` for Boolean functions, rather than
-unfolding it, and `Logic.PL.CSP.IsDictatorVsNoNotables.of_le` to lower `β`. The error `err` of
+unfolding it, `Logic.PL.CSP.IsDictatorVsNoNotables.of_le` to lower `β`, and
+`Logic.PL.CSP.IsDictatorVsNoNotables.of_ge` to raise `α`. The error `err` of
 `exists_error` is chosen before `n` (Remark 7.39). The checked clients in
 [CslibFrontierTests/BooleanAnalysis.lean](https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontierTests/BooleanAnalysis.lean)
 show that the definition is not trivial: the empty test, of value `1` on every function, is not
@@ -66,6 +67,7 @@ such a test, and neither is the Odd BLR test for any `α < 1`, since large odd p
 * `Cslib.Logic.PL.CSP.IsDictatorVsNoNotables.exists_error_satFraction`: soundness for Boolean
   functions.
 * `Cslib.Logic.PL.CSP.IsDictatorVsNoNotables.of_le`: lowering the completeness threshold.
+* `Cslib.Logic.PL.CSP.IsDictatorVsNoNotables.of_ge`: raising the soundness threshold.
 
 ## References
 
@@ -151,6 +153,20 @@ theorem of_le (h : IsDictatorVsNoNotables arity sem α β T) {β' : ℝ} (hα : 
   wellFormed := h.wellFormed
   le_satFraction_dictator n i := hβ.trans (h.le_satFraction_dictator n i)
   exists_error := h.exists_error
+
+/-- An `(α, β)`-Dictator-vs.-No-Notables test is an `(α', β)` test for every `α ≤ α' < β`. -/
+theorem of_ge (h : IsDictatorVsNoNotables arity sem α β T) {α' : ℝ} (hα : α ≤ α')
+    (hβ : α' < β) : IsDictatorVsNoNotables arity sem α' β T where
+  finite := h.finite
+  pos := h.pos.trans_le hα
+  lt := hβ
+  le_one := h.le_one
+  wellFormed := h.wellFormed
+  le_satFraction_dictator := h.le_satFraction_dictator
+  exists_error := by
+    obtain ⟨err, herr, hs⟩ := h.exists_error
+    exact ⟨err, herr, fun ε hε hε1 n hn g hg hinf =>
+      (hs ε hε hε1 n hn g hg hinf).trans (add_le_add hα le_rfl)⟩
 
 end IsDictatorVsNoNotables
 
