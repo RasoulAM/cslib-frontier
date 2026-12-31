@@ -662,9 +662,10 @@ theorem shadowStep_mem_appendEntriesReply_true {sh : RaftShadow P V} {act : Raft
     exact Or.inr ⟨pi, pt, es, lc, rfl, hle, hmat, rfl⟩
   all_goals cases h
 
-/-- Characterization of a server `c` having role `.candidate` after an enabled `shadowStep`. -/
-theorem shadowStep_role_candidate_cases [Fintype P] {sh : RaftShadow P V} {act : RaftAction P V}
-    (hen : raftEnabled sh.state act) {c : P}
+/-- Characterization of a server `c` having role `.candidate` after a `shadowStep` whose
+`.clientRequest c` actions require leader role. -/
+theorem shadowStep_role_candidate_cases {sh : RaftShadow P V} {act : RaftAction P V} {c : P}
+    (hcr : ∀ cmd, act = .clientRequest c cmd → (sh.state.servers c).role = .leader)
     (hrc : ((shadowStep sh act).state.servers c).role = .candidate) :
     act = .startElection c ∨
       (∃ term voter, act = .recvRequestVoteReply c term voter true ∧
@@ -695,9 +696,9 @@ theorem shadowStep_role_candidate_cases [Fintype P] {sh : RaftShadow P V} {act :
     rw [hs, hsd] at hrc ⊢
     exact Or.inr (Or.inr ⟨hrc, rfl, rfl, rfl, Or.inr ⟨term, cand, idx, lt, rfl, hgr, hsd, rfl⟩⟩)
   case recvRVReply => exact Or.inr (Or.inl ⟨term, voter, rfl, ht, hr, hs⟩)
-  case clientRequest =>
+  case clientRequest cmd =>
     simp only [hs, ServerState.clientRequestStep] at hrc
-    cases hrc.symm.trans hen
+    cases hrc.symm.trans (hcr cmd rfl)
   case advanceCommit =>
     rw [hs] at hrc ⊢
     exact Or.inr (Or.inr ⟨hrc, rfl, rfl, rfl, Or.inl rfl⟩)

@@ -24,6 +24,10 @@ preservation lemmas used by the Raft safety invariant modules; not re-exported b
 
 ## Main results
 
+* `Cslib.Distributed.Raft.hasPrefix_logTerm`,
+  `Cslib.Distributed.Raft.le_length_of_hasPrefix_append_term_gt`,
+  `Cslib.Distributed.Raft.length_pos_of_logUpToDate`: shared log-prefix term, suffix-length, and
+  `LogUpToDate` non-emptiness helpers.
 * `Cslib.Distributed.Raft.mergeLog_preserves_common_prefix`: `mergeLog` never truncates or alters
   any prefix on which the follower log already agrees with the leader log.
 * `Cslib.Distributed.Raft.GoodLog.mergeLog_dichotomy`: under `GoodLog`, `mergeLog` either leaves
@@ -53,6 +57,39 @@ theorem hasPrefix_mono {V : Type*} {l L : List (LogEntry V)} {i k : ℕ}
     (hik : i ≤ k) (h : HasPrefix l L k) : HasPrefix l L i :=
   ⟨le_trans hik h.1,
     by simpa [List.take_take, Nat.min_eq_left hik] using congrArg (List.take i) h.2⟩
+
+/-- Two logs agreeing on their first `k` entries (`HasPrefix L₁ L₂ k`) have the same `logTerm` at
+1-based index `k`. -/
+theorem hasPrefix_logTerm {V : Type*} {L₁ L₂ : List (LogEntry V)} {k : ℕ}
+    (h : HasPrefix L₁ L₂ k) : logTerm L₁ k = logTerm L₂ k := by
+  rw [← logTerm_take_of_le (le_rfl : k ≤ k), h.2, logTerm_take_of_le le_rfl]
+
+/-- If `l ++ r` agrees with `L` on its first `k` entries, `logTerm L k = t`, and every entry in
+the suffix `r` has term strictly greater than `t`, then `k ≤ l.length`. -/
+theorem le_length_of_hasPrefix_append_term_gt {V : Type*} {l r L : List (LogEntry V)} {k t : ℕ}
+    (hp : HasPrefix (l ++ r) L k) (hkt : logTerm L k = t) (hr : ∀ e ∈ r, t < e.term) :
+    k ≤ l.length := by
+  by_contra hlt_l
+  have hlen : k ≤ l.length + r.length := by simpa using hp.1
+  have hr_idx : k - 1 - l.length < r.length := by omega
+  have hent : logEntry? (l ++ r) k = some r[k - 1 - l.length] := by
+    conv_lhs => rw [show k = (k - 1) + 1 by omega]
+    rw [logEntry?_succ, List.getElem?_append_right (by omega), List.getElem?_eq_getElem hr_idx]
+  have h1 : logTerm (l ++ r) k = r[k - 1 - l.length].term := logTerm_eq_of_logEntry?_some hent
+  have h2 : logTerm (l ++ r) k = t := (hasPrefix_logTerm hp).trans hkt
+  have h3 := hr _ (List.getElem_mem hr_idx)
+  omega
+
+/-- Any log at least as up-to-date as a log with positive last term or positive length is
+non-empty. -/
+theorem length_pos_of_logUpToDate {V : Type*} {L : List (LogEntry V)} {lt idx : ℕ}
+    (hutd : LogUpToDate (lastLogTerm L) L.length lt idx) (hpos : 0 < lt ∨ 0 < idx) :
+    1 ≤ L.length := by
+  rcases L with _ | _
+  · change LogUpToDate 0 0 lt idx at hutd
+    unfold LogUpToDate at hutd
+    omega
+  · simp
 
 /-- Any prefix of length `i` on which `log` and `L` already agree is preserved verbatim by
 `mergeLog log prevIdx entries` whenever `entries` is a slice of `L` starting at `prevIdx`. -/

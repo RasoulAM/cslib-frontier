@@ -237,18 +237,9 @@ theorem raft_leaderCompleteness {xl₁ xl₂ : List (RaftAction P V)} {s₁ s₂
   obtain rfl := Option.some.inj (hLL'.symm.trans hLL)
   have hp := leaderCompleteness_of_inv hinv.term hinv.log hinv.repl hel hLL hk1 hkL' hkt' hQ hrep
     t' _ hlt hLq
-  have hk_le : k ≤ (s₂.servers q).log.length := by_contra fun hlt_q => by
-    have hlen : k ≤ (s₂.servers q).log.length + r.length := by simpa using hp.1
-    have hr_idx : k - 1 - (s₂.servers q).log.length < r.length := by omega
-    have hent : logEntry? ((s₂.servers q).log ++ r) k =
-        some r[k - 1 - (s₂.servers q).log.length] := by
-      conv_lhs => rw [show k = (k - 1) + 1 by omega]
-      rw [logEntry?_succ, List.getElem?_append_right (by omega), List.getElem?_eq_getElem hr_idx]
-    have ht_eq := (logTerm_eq_of_logEntry?_some hent).trans (hr_term _ (List.getElem_mem hr_idx))
-    have ht_comm : logTerm ((s₂.servers q).log ++ r) k = t := by
-      rw [← logTerm_take_of_le le_rfl, hp.2, logTerm_take_of_le le_rfl,
-        logTerm_append_left hkL, hkt]
-    omega
+  have hk_le : k ≤ (s₂.servers q).log.length :=
+    le_length_of_hasPrefix_append_term_gt hp ((logTerm_append_left hkL).trans hkt)
+      fun e he => hr_term e he ▸ hlt
   rw [← logEntry?_append_left (le_trans hik hk_le), ← logEntry?_take_of_le hik, hp.2,
     logEntry?_take_of_le hik, logEntry?_append_left (le_trans hik hkL), he_i]
 
