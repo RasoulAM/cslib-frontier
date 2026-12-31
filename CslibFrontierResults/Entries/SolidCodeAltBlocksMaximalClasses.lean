@@ -71,7 +71,13 @@ register_result "maximal-solid-codes-two-or-four-blocks-recursive" where
     Cslib.Language.tfae_computable_of_maximal_isSolid,
     Cslib.Language.exists_maximal_isSolid_not_rePred
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent source check (0 human reviews) by \
+    coordinator-codex-edemaine at bc2da4449f1a08b886ab1d9ae8de8fe52377f72f \
+    (https://github.com/cslib-community/cslib-frontier/pull/23887#pullrequestreview-6567549257) \
+    against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan SHA-256 \
+    10c9ada5…a83bab), printed pp. 593–595, Theorems 11.8, 11.9(2b) and 11.10(4), (6): PASS. \
+    Earlier separate-context author-fleet checks: #23887 issuecomment-8151356241 and -8184135313."
   scope := "For letters `a`, `b` (the source's `0`, `1`) of an alphabet with a `Primcodable` \
     instance: Theorem 11.10(4), if `C = {a^{φ(j)} b^j a^i b^{γ(i)} | 0 < j, 0 < i}` is a \
     maximal solid code (Mathlib's `Maximal IsSolid C`), then `φ` is computable (Mathlib's \

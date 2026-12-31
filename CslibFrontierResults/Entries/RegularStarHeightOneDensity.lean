@@ -27,7 +27,13 @@ register_result "regular-star-height-one-polynomial-density" where
     Cslib.ForMathlib.Language.IsRegular.starHeight_le_one_iff,
     Cslib.ForMathlib.Language.IsRegular.starHeight_eq_one_iff
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent source check (0 human reviews) by \
+    coordinator-codex-edemaine at 608175c69f7157d5e8ae57375528b42ef1e10f64 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22837#pullrequestreview-6567403650) \
+    against Yu1997 (first edition, Vol. 1, Ch. 2; scan SHA-256 10c9ada5…a83bab), printed pp. 77, \
+    80 and 82, Theorem 3.9 with Theorem 3.6 and the density definition: PASS. Earlier \
+    separate-context author-fleet check: #22837 issuecomment-8090327004."
   scope := "Theorem 3.9: a regular language is of star height one if and only if it is the image \
     of a regular language of polynomial density under a finite substitution. Star height one is \
     read as at most one, as in the chapter's proof (finite languages, of star height zero, are \
