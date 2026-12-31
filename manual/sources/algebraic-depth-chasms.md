@@ -4,7 +4,7 @@
 Manindra Agrawal and V. Vinay.
 "Arithmetic Circuits: A Chasm at Depth Four."
 In *2008 49th Annual IEEE Symposium on Foundations of Computer Science (FOCS 2008)*, pages 67-75, 2008 (bibliography key `AgrawalVinay2008`). https://doi.org/10.1109/focs.2008.32 . Paywalled proceedings text not directly inspected; bibliographic metadata verified via Crossref API on 2026-12-30 UTC.
-Historical origin of the depth-four chasm and multiplication-balanced circuits, cited in [Balanced.lean](../../CslibFrontier/Computability/Circuit/Arithmetic/DepthReduction/Balanced.lean) via [Tavenas](#tavenas2015).
+Historical origin of the depth-four chasm and multiplication-balanced circuits, cited in [Balanced.lean](../../CslibFrontier/Computability/Circuit/Arithmetic/DepthReduction/Balanced.lean) and [TavenasDepthFour.lean](../../CslibFrontier/Computability/Circuit/Arithmetic/DepthReduction/TavenasDepthFour.lean) via [Tavenas](#tavenas2015).
 
 <a id="ellison1969"></a>
 ## ellison1969
@@ -30,7 +30,7 @@ Pascal Koiran.
 "Arithmetic circuits: The chasm at depth four gets wider."
 *Theoretical Computer Science* 448:56-65, 2012 (bibliography key `Koiran2012`), https://doi.org/10.1016/j.tcs.2012.03.041 (paywalled journal edition not directly inspected).
 Preprint arXiv:1006.4700v4 [cs.CC], 23 March 2012 (22 pp.), https://arxiv.org/abs/1006.4700 (SHA-256 `fce36324836a559e1ae221e5937fdba28c776ae48f54ecb8b654c26691b44f99`).
-Background depth-four chasm predecessor via arithmetic branching programs in the depth-four reduction literature.
+Background depth-four chasm predecessor via arithmetic branching programs, cited in [TavenasDepthFour.lean](../../CslibFrontier/Computability/Circuit/Arithmetic/DepthReduction/TavenasDepthFour.lean).
 
 <a id="saxena2008"></a>
 ## saxena2008
@@ -48,3 +48,4 @@ Sébastien Tavenas.
 Preprint arXiv:1304.5777v2 [cs.CC], 16 May 2014 (15 pp.), https://arxiv.org/abs/1304.5777 (SHA-256 `5ed0c2391e76566f5fae57fb93c6dbdd5e2ec0083fb737e1c01cc2acb1fc2621`).
 Checked firsthand against arXiv:1304.5777v2 (15 unnumbered LNCS pages; PDF pages 1-15) on 2026-12-30 UTC: Section 2 notation (pp. 3-5; depth-four notation p. 5), Section 3 Theorems 1-2 (p. 5) and Corollary 1 (p. 6), Section 4 Proposition 2, Lemma 2, and Definition 4 (p. 6) and Proposition 3 and Corollary 2 (p. 7), Section 5 proof of Proposition 3 (pp. 7-9), Section 6 Lemmas 3-4 (p. 10), proof of Theorem 1 (pp. 10-11), and proof of Lemma 3 (pp. 11-12), and Section 7 Theorem 3 and Definitions 5-6 (p. 12), Lemmas 5-6 and proof of Theorem 3 (p. 13), and Corollary 3 (p. 14).
 [Balanced.lean](../../CslibFrontier/Computability/Circuit/Arithmetic/DepthReduction/Balanced.lean) formalizes homogeneous `x`-balanced circuits (`MulBalancedCircuit`), proves Proposition 3 directly atop `VSBR.lean` (`HomogCircuit`, `frontier`, `partialPoly`) without parse trees, and proves the wire-induction degree bound `t * cutDeg t w + 3 * t <= 8 * deg w` on the degree-`t` subcircuit split.
+[TavenasDepthFour.lean](../../CslibFrontier/Computability/Circuit/Arithmetic/DepthReduction/TavenasDepthFour.lean) formalizes homogeneous depth-four `Sigma-Pi^[a]-Sigma-Pi^[b]` circuits (`HomogDepthFourCircuit`) with exact `SPCircuit` and `SPFormula` bridges, proves Lemma 3, Theorems 1 and 2 (using `Cslib.logb_add_choose_le` for Lemma 4) over any commutative semiring `K`, and proves Section 7 Lemmas 5-6, Theorem 3, and Corollary 3 for `detFamily` and `permFamily`.

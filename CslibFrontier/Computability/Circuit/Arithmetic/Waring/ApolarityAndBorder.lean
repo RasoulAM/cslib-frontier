@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Swarat Chaudhuri. All rights reserved.
+Copyright (c) 2026 Swarat Chaudhuri, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Swarat Chaudhuri
+Authors: Swarat Chaudhuri, Samuel Schlesinger
 -/
 
 module
@@ -20,6 +20,7 @@ public import Mathlib.LinearAlgebra.Matrix.Rank
 public import Mathlib.RingTheory.MvPolynomial.Homogeneous
 public import Mathlib.RingTheory.RootsOfUnity.PrimitiveRoots
 
+import CslibFrontier.Computability.Circuit.Arithmetic.Determinant.Monomials
 import CslibFrontier.Computability.Circuit.Arithmetic.SeparatingModule
 import CslibFrontier.Computability.Circuit.Simulation
 import CslibFrontier.Foundations.Data.MvPolynomial.MonomialProd
@@ -1164,74 +1165,6 @@ theorem exists_border_waring_monomial (K : Type u) [Field K] [CharZero K] {n : �
     rw [coeff_C_mul, hlin, coeff_linearCombination_X_pow_of_fintype, ite_eq_right hdeg, mul_zero]
 
 /-! ### Part 3b: Diagonal `k`-matching catalecticant for `det_n` and `perm_n` -/
-
-/-- Exponent vector of a permutation `σ : Equiv.Perm (Fin n)` inside `Fin (n * n) →₀ ℕ`. -/
-private noncomputable def permExp {n : ℕ} (σ : Equiv.Perm (Fin n)) : Fin (n * n) →₀ ℕ :=
-  ∑ i : Fin n, Finsupp.single (finProdFinEquiv (i, σ i)) 1
-
-private theorem permExp_apply {n : ℕ} (σ : Equiv.Perm (Fin n)) (i j : Fin n) :
-    permExp σ (finProdFinEquiv (i, j)) = if σ i = j then 1 else 0 := by
-  rw [permExp, sum_apply, Finset.sum_eq_single i]
-  · simp [Finsupp.single_apply, eq_comm]
-  · intro i' _ hne
-    simp [hne.symm]
-  · intro hi
-    exact (hi (Finset.mem_univ i)).elim
-
-private theorem permExp_injective {n : ℕ} : Function.Injective (@permExp n) := by
-  intro σ₁ σ₂ h
-  ext i
-  have hi := DFunLike.congr_fun h (finProdFinEquiv (i, σ₁ i))
-  rw [permExp_apply, permExp_apply, ite_eq_left rfl] at hi
-  by_cases hEq : σ₂ i = σ₁ i
-  · exact congrArg Fin.val hEq.symm
-  · rw [ite_eq_right hEq] at hi
-    exact absurd hi one_ne_zero
-
-private theorem genericMatrix_perm_prod {K : Type u} [CommSemiring K] (n : ℕ)
-    (σ : Equiv.Perm (Fin n)) :
-    ∏ i : Fin n, genericMatrix K n (σ i) i = monomial (permExp σ⁻¹) (1 : K) := by
-  have h1 : ∏ i : Fin n, genericMatrix K n (σ i) i =
-      ∏ i : Fin n, genericMatrix K n i (σ⁻¹ i) := by
-    refine Fintype.prod_equiv σ _ _ fun i => ?_
-    rw [Equiv.Perm.inv_def, σ.symm_apply_apply]
-  rw [h1]
-  simpa only [genericMatrix, Matrix.of_apply, permExp] using
-    MvPolynomial.prod_X_eq_monomial (R := K) Finset.univ
-      (fun i : Fin n => finProdFinEquiv (i, σ⁻¹ i))
-
-private theorem genericMatrix_det_eq_sum {K : Type u} [CommRing K] (n : ℕ) :
-    (genericMatrix K n).det =
-      ∑ σ : Equiv.Perm (Fin n), monomial (permExp σ) ((Equiv.Perm.sign σ : ℤ) : K) := by
-  rw [Matrix.det_apply']
-  refine Fintype.sum_equiv (Equiv.inv (Equiv.Perm (Fin n))) _ _ fun σ => ?_
-  rw [genericMatrix_perm_prod, Equiv.inv_apply,
-    ← map_intCast (C : K →+* MvPolynomial (Fin (n * n)) K), ← smul_eq_C_mul, smul_monomial,
-    smul_eq_mul, mul_one, Equiv.Perm.sign_inv]
-
-private theorem genericMatrix_permanent_eq_sum {K : Type u} [CommSemiring K] (n : ℕ) :
-    (genericMatrix K n).permanent =
-      ∑ σ : Equiv.Perm (Fin n), monomial (permExp σ) (1 : K) := by
-  rw [Matrix.permanent]
-  refine Fintype.sum_equiv (Equiv.inv (Equiv.Perm (Fin n))) _ _ fun σ => ?_
-  rw [genericMatrix_perm_prod, Equiv.inv_apply]
-
-private theorem coeff_sum_permExp {K : Type u} [CommSemiring K] {n : ℕ}
-    (w : Equiv.Perm (Fin n) → K) (σ : Equiv.Perm (Fin n)) :
-    (∑ τ : Equiv.Perm (Fin n), monomial (permExp τ) (w τ)).coeff (permExp σ) = w σ := by
-  rw [coeff_sum, Finset.sum_eq_single σ]
-  · rw [coeff_monomial, ite_eq_left rfl]
-  · intro τ _ hne
-    rw [coeff_monomial, ite_eq_right (fun h => hne (permExp_injective h.symm))]
-  · intro h
-    exact (h (Finset.mem_univ σ)).elim
-
-private theorem coeff_sum_permExp_eq_zero {K : Type u} [CommSemiring K] {n : ℕ}
-    (w : Equiv.Perm (Fin n) → K) {μ : Fin (n * n) →₀ ℕ}
-    (h : ∀ σ : Equiv.Perm (Fin n), permExp σ ≠ μ) :
-    (∑ τ : Equiv.Perm (Fin n), monomial (permExp τ) (w τ)).coeff μ = 0 := by
-  rw [coeff_sum]
-  exact Finset.sum_eq_zero fun σ _ => by rw [coeff_monomial, ite_eq_right (h σ).symm]
 
 /-- Matching exponent vector induced by a bijection `e : ↥I ≃ ↥J` between subsets `I, J ⊆ Fin n`. -/
 private noncomputable def matchingExp {n : ℕ} (I J : Finset (Fin n)) (e : ↥I ≃ ↥J) :
