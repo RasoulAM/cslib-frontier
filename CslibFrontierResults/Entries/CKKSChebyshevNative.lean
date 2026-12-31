@@ -59,7 +59,7 @@ register_result "ckks-chebyshev-native-equiv" where
 
 register_result "ckks-chebyshev-native-polytime" where
   title := "Uniform polynomial-time witnesses for native leveled CKKS Chebyshev BSGS evaluation \
-    and end-to-end decoding"
+    and end-to-end centered integer decryption"
   topic := "cryptography"
   original := true
   sources := []
@@ -86,7 +86,9 @@ register_result "ckks-chebyshev-native-polytime" where
     caller-supplied unary caps maxBaby and maxSteps. Precomputed leveled key bundles (keys) and \
     rounded leaf coefficient blocks (leafCoeffs) are passed as binary inputs, so the bounds are \
     polynomial in their encoded sizes rather than in binary b, s, or real coefficients (computing \
-    leveledKeysResidues or chebBSGSLeafCoeffs is noncomputable and out of scope). Does not prove \
-    new noise bounds or IND-CPA security reductions."
+    leveledKeysResidues or chebBSGSLeafCoeffs is noncomputable and out of scope). Complex-slot \
+    CKKS.decode (Negacyclic ℤ (2 ^ m) → Fin (2 ^ m / 2) → ℂ) is noncomputable and outside the \
+    PPT theorems (bridged only in ckks-chebyshev-native-equiv). Does not prove new noise bounds \
+    or IND-CPA security reductions."
 
 end
