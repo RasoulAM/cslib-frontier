@@ -94,6 +94,8 @@ No `CslibFrontierResults/` entry is claimed.
   guards).
 * `Cslib.Crypto.RLWE.BGVSchemeSwitch.bgv_batchEquiv_decrypt_lweToBGVSlots`: exact slotwise BGV
   decryption recovery for `lweToBGVSlots` (`0 < q` derived from `hdec`).
+* `Cslib.Crypto.RLWE.BGVSchemeSwitch.bgvEvalLUT_eq_zero`: zero-collapse lemma for `bgvEvalLUT`
+  whenever `n₁ = 0`, `n₂ = 0`, or `q ∣ t`.
 * `Cslib.Crypto.RLWE.BGVSchemeSwitch.bgv_batchEquiv_decrypt_bgvEvalLUT`: end-to-end exact
   slotwise BGV decryption recovering `g row col` simultaneously in every slot `(row, col)` under
   the modulo-`2 * 2 ^ m` approximation, flatness, and noise-budget guards (`0 < q` derived from
@@ -429,6 +431,33 @@ plaintext LUT `f`), and packs back into BGV CRT slots (`lweToBGVSlots`). -/
   let cts := bgvSlotsToLWE t b babyKeys giantKeys swapKey diagSameS2C diagCrossS2C ct
   let evaled := Vector.ofFn fun r => materializeLWECt (lweEvalLUT b_g b_ks bk ksk f cts[r.val])
   lweToBGVSlots t b_pk b expKeys babyKeys giantKeys swapKey diagSameC2S diagCrossC2S evaled
+
+/-- `bgvEvalLUT` collapses to `0` whenever `n₁ = 0`, `n₂ = 0`, or `q ∣ t`. -/
+theorem bgvEvalLUT_eq_zero {m t q ℓ n₁ n₂ ℓ_g ℓ_ks ℓ_pk n : ℕ} (b b_g b_ks b_pk : ℕ)
+    (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ)
+    (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ)
+    (swapKey : KeySwitchKey (2 ^ m) q ℓ)
+    (diagSameS2C diagCrossS2C : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
+    (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
+    (ksk : LWEKeySwitchKey (2 ^ m) n q ℓ_ks)
+    (f : ZMod (2 * 2 ^ m) → ZMod q)
+    (expKeys : CoeffExpansion.ExpandKey m m q ℓ_pk)
+    (diagSameC2S diagCrossC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
+    (ct : Ciphertext (2 ^ m) q) (h0 : n₁ = 0 ∨ n₂ = 0 ∨ q ∣ t) :
+    bgvEvalLUT t b b_g b_ks b_pk babyKeys giantKeys swapKey diagSameS2C diagCrossS2C
+      bk ksk f expKeys diagSameC2S diagCrossC2S ct = 0 := by
+  rcases h0 with rfl | rfl | hdvd
+  · simp only [bgvEvalLUT, lweToBGVSlots, materializeCiphertext_eq]
+    exact Ciphertext.ext (by simp [fullLinear, bsgsDiag]) (by simp [fullLinear, bsgsDiag])
+  · simp only [bgvEvalLUT, lweToBGVSlots, materializeCiphertext_eq]
+    exact Ciphertext.ext (by simp [fullLinear, bsgsDiag]) (by simp [fullLinear, bsgsDiag])
+  · have ht0 : (t : ZMod q) = 0 := (ZMod.natCast_eq_zero_iff t q).mpr hdvd
+    rw [bgvEvalLUT, lweToBGVSlots, materializeCiphertext_eq, BGV.bgvScalarMul,
+      materializeCiphertext_eq, Int.cast_natCast, ht0,
+      show ∀ c : Ciphertext (2 ^ m) q, (0 : ZMod q) • c = ⟨0, 0⟩ from fun _ =>
+        Ciphertext.ext (by simp) (by simp),
+      fullLinear_zero_ct]
+    rfl
 
 /-- **End-to-end exact `bgvEvalLUT` decryption correctness**: under the modulo-`2 * 2 ^ m` slot
 approximation, flatness covering `bgvSlotsToLWENoiseBound`, LWE key switching, and modulus-switch

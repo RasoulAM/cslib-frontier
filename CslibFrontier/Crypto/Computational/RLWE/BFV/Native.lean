@@ -72,8 +72,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BFV.bfvMulResidues_eq`: exact algebraic agreement with `BFV.encrypt`,
   `BFV.trivialCt`, `BFV.decrypt`, `BFV.tensorMul`, and `BFV.mul`.
 * `Cslib.Crypto.RLWE.BFV.trivialCt_zero`, `Cslib.Crypto.RLWE.BFV.ctResidues_trivialCt_one`,
-  `Cslib.Crypto.RLWE.BFV.bfvMul_zero_q0`: zero and unit-constant collapse lemmas reused by BFV
-  polynomial-evaluation realizations.
+  `Cslib.Crypto.RLWE.BFV.bfvMul_zero_q0`,
+  `Cslib.Crypto.RLWE.BFV.bfvDecryptResidues_eq_replicate_zero`: zero and unit-constant collapse
+  lemmas reused by BFV polynomial-evaluation and end-to-end realizations.
 * `Cslib.Crypto.RLWE.BFV.computableInPolyTime_roundScaleResidues`,
   `Cslib.Crypto.RLWE.BFV.computableInPolyTime_bfvEncryptResidues`,
   `Cslib.Crypto.RLWE.BFV.computableInPolyTime_bfvTrivialCtResidues`,
@@ -272,6 +273,15 @@ theorem bfvDecryptResidues_eq {d t q : ℕ}
     simpa only [Function.comp_apply, decrypt, Negacyclic.coeffs_ofCoeffs, Ciphertext.phase,
       Negacyclic.coeffs_sub, Pi.sub_apply] using
       Cslib.ForMathlib.ZMod.modulusSwitchResidue_val_eq (q + 1) t ((ct.phase s).coeffs i)
+
+/-- `bfvDecryptResidues` collapses to `List.replicate d 0` whenever `q ≤ 1` or `t ≤ 1`. -/
+theorem bfvDecryptResidues_eq_replicate_zero {d t q : ℕ} (h : q ≤ 1 ∨ t ≤ 1)
+    (s : List ℕ) (ct : List ℕ × List ℕ) :
+    bfvDecryptResidues d t q s ct = List.replicate d 0 :=
+  List.ext_getElem
+    (by simp [bfvDecryptResidues, subResidues, padResidues])
+    fun _ _ _ => by
+      simp [bfvDecryptResidues, Cslib.ForMathlib.ZMod.modulusSwitchResidue_eq_zero_of_le_one h]
 
 /-! ### 3. Native Rounded Tensor Multiplication and Relinearization -/
 

@@ -172,16 +172,6 @@ private theorem ctScalarMulResidues_dvd {q t : ℕ} (hdvd : q ∣ t) (ct : List 
       rfl
   exact Prod.ext (hmap ct.1) (hmap ct.2)
 
-private theorem fullLinear_zero_ct {m q b ℓ n₁ n₂ : ℕ}
-    (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ)
-    (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ)
-    (swapKey : KeySwitchKey (2 ^ m) q ℓ)
-    (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) :
-    fullLinear b ℓ n₁ n₂ babyKeys giantKeys swapKey diagSame diagCross ⟨0, 0⟩ = ⟨0, 0⟩ := by
-  apply Ciphertext.ext <;>
-    simp [fullLinear, bsgsDiag, rotStep, automorphKeySwitch, keySwitch, keySwitchWith,
-      Ciphertext.mapAut, Ciphertext.mulConst]
-
 private theorem sampleExtractAtResidues_zero_ct (d q r l₁ l₂ : ℕ) :
     sampleExtractAtResidues d q r (List.replicate l₁ 0, List.replicate l₂ 0) =
       (List.replicate d 0, 0) := by
@@ -389,24 +379,16 @@ theorem bgvEvalLUTResidues_eq {m t q ℓ n₁ n₂ ℓ_g ℓ_ks ℓ_pk n : ℕ} 
       ctResidues (bgvEvalLUT t b b_g b_ks b_pk babyKeys giantKeys swapKey diagSameS2C diagCrossS2C
         bk ksk f expKeys diagSameC2S diagCrossC2S ct) := by
   by_cases h0 : n₁ = 0 ∨ n₂ = 0
-  · have hlin (c : Ciphertext (2 ^ m) q) :
-        fullLinear b ℓ n₁ n₂ babyKeys giantKeys swapKey diagSameC2S diagCrossC2S c = ⟨0, 0⟩ := by
-      rcases h0 with rfl | rfl <;> apply Ciphertext.ext <;> simp [fullLinear, bsgsDiag]
-    rw [bgvEvalLUTResidues, bgvEvalLUT, lweToBGVSlots, materializeCiphertext_eq, hlin]
-    dsimp only [lweToBGVSlotsResidues]
-    rw [fullLinearResidues_zero (by rcases h0 with rfl | rfl <;> simp), ctResidues]
-    exact Prod.ext polyResidues_zero.symm polyResidues_zero.symm
+  · rw [bgvEvalLUT_eq_zero b b_g b_ks b_pk babyKeys giantKeys swapKey diagSameS2C diagCrossS2C
+      bk ksk f expKeys diagSameC2S diagCrossC2S ct (h0.imp_right Or.inl), ctResidues_zero]
+    dsimp only [bgvEvalLUTResidues, lweToBGVSlotsResidues]
+    rw [fullLinearResidues_zero (by rcases h0 with rfl | rfl <;> simp)]
   · obtain ⟨hn₁, hn₂⟩ := not_or.mp h0
     by_cases hdvd : q ∣ t
-    · have ht0 : (t : ZMod q) = 0 := (ZMod.natCast_eq_zero_iff t q).mpr hdvd
-      rw [bgvEvalLUTResidues, bgvEvalLUT, lweToBGVSlots, materializeCiphertext_eq, BGV.bgvScalarMul,
-        materializeCiphertext_eq, Int.cast_natCast, ht0,
-        show ∀ c : Ciphertext (2 ^ m) q, (0 : ZMod q) • c = ⟨0, 0⟩ from fun _ =>
-          Ciphertext.ext (by simp) (by simp),
-        fullLinear_zero_ct]
-      dsimp only [lweToBGVSlotsResidues]
-      rw [ctScalarMulResidues_dvd hdvd, fullLinearResidues_zero_ct, ctResidues]
-      exact Prod.ext polyResidues_zero.symm polyResidues_zero.symm
+    · rw [bgvEvalLUT_eq_zero b b_g b_ks b_pk babyKeys giantKeys swapKey diagSameS2C diagCrossS2C
+        bk ksk f expKeys diagSameC2S diagCrossC2S ct (Or.inr (Or.inr hdvd)), ctResidues_zero]
+      dsimp only [bgvEvalLUTResidues, lweToBGVSlotsResidues]
+      rw [ctScalarMulResidues_dvd hdvd, fullLinearResidues_zero_ct]
     · have htne : t ≠ 0 := fun h => hdvd (h ▸ dvd_zero q)
       have : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
       have hqpos : 0 < q := hq hn₁ hn₂ htne

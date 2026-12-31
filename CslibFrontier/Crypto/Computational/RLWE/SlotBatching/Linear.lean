@@ -83,8 +83,9 @@ reductions are out of scope. No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.SlotBatching.totalSum_phase_and_noise_le`: unified `η`-scaled phase and
   key-switching noise bounds for `rowSum` and `totalSum`.
 * `Cslib.Crypto.RLWE.SlotBatching.bsgsDiag_phase_and_noise_le`,
-  `Cslib.Crypto.RLWE.SlotBatching.fullLinear_phase_and_noise_le`: unified `η`-scaled phase and
-  key-switching noise bounds for `bsgsDiag` and `fullLinear`.
+  `Cslib.Crypto.RLWE.SlotBatching.fullLinear_zero_ct`,
+  `Cslib.Crypto.RLWE.SlotBatching.fullLinear_phase_and_noise_le`: zero-collapse lemma and unified
+  `η`-scaled phase and key-switching noise bounds for `bsgsDiag` and `fullLinear`.
 * `Cslib.Crypto.RLWE.SlotBatching.abs_add_swap_le`: `ℓ_∞` coefficient bound `2 * B` for
   `p + τ_{2 * 2 ^ m - 1} p`.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_rowSum_poly`: plaintext column-rotation sum equals
@@ -255,6 +256,17 @@ swapped-row `bsgsDiag` applied after `τ_{2 * 2 ^ m - 1}`. -/
   bsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagSame ct +
     bsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagCross
       (automorphKeySwitch b ℓ (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) swapKey ct)
+
+/-- `fullLinear` maps the zero ciphertext `⟨0, 0⟩` to `⟨0, 0⟩`. -/
+theorem fullLinear_zero_ct {m q b ℓ n₁ n₂ : ℕ}
+    (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ)
+    (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ)
+    (swapKey : KeySwitchKey (2 ^ m) q ℓ)
+    (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) :
+    fullLinear b ℓ n₁ n₂ babyKeys giantKeys swapKey diagSame diagCross ⟨0, 0⟩ = ⟨0, 0⟩ := by
+  apply Ciphertext.ext <;>
+    simp [fullLinear, bsgsDiag, rotStep, automorphKeySwitch, keySwitch, keySwitchWith,
+      Ciphertext.mapAut, Ciphertext.mulConst]
 
 /-! ### Private Algebraic and Norm Helpers -/
 
