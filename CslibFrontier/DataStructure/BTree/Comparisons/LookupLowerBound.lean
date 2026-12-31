@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.DataStructure.BTree.Comparisons.KeyOracle
 import CslibFrontier.Algorithms.Lean.Query.Sort.LEQuery.QueriedPairs
-import Mathlib.Data.Fintype.EquivFin
-import Mathlib.SetTheory.Cardinal.Order
 
 /-!
 # Comparison lower bound for B-tree lookup
@@ -54,10 +52,13 @@ comparison on the path at `c` alike, so would the neighbor of `c` towards `c'`; 
 would then return the same result as `c` (`LEQuery.eval_eq_of_agree`), although its position has
 the other parity. Hence any two of the oracles are separated by a comparison the program asks,
 and `LEQuery.exists_countQueries_ge_clog_of_separated` shows that one of them forces
-`⌈log₂(2 * n + 1)⌉` comparisons (`lookup_lowerBound_infinite`). Bulk-loading `n` distinct keys via
-`exists_isWF_toList_map_snd_eq` lifts this to `Cslib.Query.LowerBound` over arbitrary inputs
-`BTree α β × α` (`IsLookup.lowerBound_infinite`) and over well-formed trees `WFInput α β t` of
-minimum degree `t ≥ 2` (`IsLookup.lowerBound_wfInput_infinite`).
+`⌈log₂(2 * n + 1)⌉` comparisons (`lookup_lowerBound_infinite`, returning the query key `k`, the key
+function `key : α → ℕ`, and the strict sortedness of `tree`'s keys under `key`). Bulk-loading `n`
+distinct keys via `exists_isWF_toList_map_snd_eq` lifts this to `Cslib.Query.LowerBound` over
+arbitrary inputs `BTree α β × α` (`IsLookup.lowerBound_infinite`) and over well-formed trees
+`WFInput α β t` of minimum degree `t ≥ 2` (`IsLookup.lowerBound_wfInput_infinite`);
+`Cslib.Query.LowerBound` quantifies over arbitrary `LEQuery α` oracles (and inputs of size at most
+`n`) so it composes with all-oracle upper bounds.
 
 This module covers comparisons in `FreeM (LEQuery α)`, not machine-instruction lower bounds.
 
@@ -72,7 +73,7 @@ This module covers comparisons in `FreeM (LEQuery α)`, not machine-instruction 
   linear and binary in-node B-tree lookup satisfy `IsLookup`.
 * `Cslib.DataStructure.BTree.lookup_lowerBound_infinite`: on any tree of size `n` with distinct
   keys over an infinite key type, any `IsLookup` program makes at least `⌈log₂(2 * n + 1)⌉`
-  comparisons on some query key and comparison oracle.
+  comparisons on some query key `k` and sorted key-function oracle `LEQuery.keyOracle`.
 * `Cslib.DataStructure.BTree.IsLookup.lowerBound_infinite`: for `[Infinite α] [Nonempty β]`,
   `Cslib.Query.LowerBound` of `⌈log₂(2 * n + 1)⌉` over `BTree α β × α` with size `p.1.size`.
 * `Cslib.DataStructure.BTree.IsLookup.lowerBound_wfInput_infinite`: for
@@ -137,13 +138,15 @@ section LowerBound
 
 /-- **Per-tree comparison lower bound for lookup.** On any B-tree `tree` with distinct keys over an
 infinite key type `α`, any `IsLookup` program makes at least `⌈log₂(2 * tree.size + 1)⌉`
-comparisons for some query key `k` and comparison oracle. Nothing is assumed of the values, so
-sets (`β = Unit`) are covered. -/
+comparisons for some query key `k` and key function `key : α → ℕ` under which `tree.toList`'s keys
+are strictly increasing, queried through `LEQuery.keyOracle key`. Nothing is assumed of the values,
+so sets (`β = Unit`) are covered. -/
 theorem lookup_lowerBound_infinite [Infinite α]
     {prog : α → BTree α β → FreeM (LEQuery α) (Option β)} (h : IsLookup prog)
     (tree : BTree α β) (hkeys : (tree.toList.map Prod.fst).Nodup) :
-    ∃ (k : α) (oracle : {ι : Type} → LEQuery α ι → ι),
-      Nat.clog 2 (2 * tree.size + 1) ≤ (prog k tree).countQueries oracle := by
+    ∃ (k : α) (key : α → ℕ),
+      (tree.toList.map fun x => key x.1).Pairwise (· < ·) ∧
+      Nat.clog 2 (2 * tree.size + 1) ≤ (prog k tree).countQueries (LEQuery.keyOracle key) := by
   classical
   let l := tree.toList
   let xs := l.map Prod.fst
@@ -216,12 +219,17 @@ theorem lookup_lowerBound_infinite [Infinite α]
       rw [hagree] at h₁
       have hiff := h₁.symm.trans h₀
       omega
-  exact ⟨k, LEQuery.keyOracle (key i), hi⟩
+  exact ⟨k, key i, hsorted i, hi⟩
 
 /-- **Comparison lower bound for B-tree lookup over well-formed inputs (`WFInput`).** When
 `2 ≤ t`, any `IsLookup` program restricted to well-formed B-trees of minimum degree `t`
 (`WFInput α β t`) on an infinite key type `α` still has worst-case comparison query complexity at
-least `⌈log₂(2 * n + 1)⌉` at every input size `n`, whatever the value type. -/
+least `⌈log₂(2 * n + 1)⌉` at every input size `n`, whatever the value type.
+
+Note that `Cslib.Query.LowerBound` quantifies over arbitrary `LEQuery α` oracles (and inputs of
+size at most `n`) so it composes with all-oracle upper bounds via `LowerBound.le_upperBound`;
+the witnessing oracle supplied by `lookup_lowerBound_infinite` is a sorted key-function oracle
+`LEQuery.keyOracle key` (allowing ties), not the ambient `[LinearOrder α]` used by `IsWF`. -/
 theorem IsLookup.lowerBound_wfInput_infinite [LinearOrder α] [Infinite α] [Nonempty β]
     {t : ℕ} (ht : 2 ≤ t) {prog : α → BTree α β → FreeM (LEQuery α) (Option β)}
     (h : IsLookup prog) :
@@ -231,12 +239,16 @@ theorem IsLookup.lowerBound_wfInput_infinite [LinearOrder α] [Infinite α] [Non
   obtain ⟨tree, hwf, hsize, hkeys, -⟩ :=
     exists_isWF_toList_map_snd_eq (α := α) ht (List.replicate n (Classical.arbitrary β))
   rw [List.length_replicate] at hsize
-  obtain ⟨k, oracle, hi⟩ := lookup_lowerBound_infinite h tree hkeys
-  exact ⟨⟨(tree, k), hwf⟩, hsize.le, oracle, hsize ▸ hi⟩
+  obtain ⟨k, key, -, hi⟩ := lookup_lowerBound_infinite h tree hkeys
+  exact ⟨⟨(tree, k), hwf⟩, hsize.le, LEQuery.keyOracle key, hsize ▸ hi⟩
 
 /-- **Comparison lower bound for B-tree lookup (`Cslib.Query.LowerBound`).** Any `IsLookup` program
 on an infinite key type `α` has worst-case comparison query complexity at least
-`⌈log₂(2 * n + 1)⌉` on trees of size at most `n`, whatever the value type. -/
+`⌈log₂(2 * n + 1)⌉` on trees of size at most `n`, whatever the value type.
+
+As a `Cslib.Query.LowerBound`, the existential oracle ranges over arbitrary `LEQuery α` oracles
+(matching all-oracle `UpperBound`s); for a per-tree witness guaranteed to be a sorted key-function
+oracle `LEQuery.keyOracle key`, use `lookup_lowerBound_infinite`. -/
 theorem IsLookup.lowerBound_infinite [Infinite α] [Nonempty β]
     {prog : α → BTree α β → FreeM (LEQuery α) (Option β)} (h : IsLookup prog) :
     LowerBound (fun p : BTree α β × α => prog p.2 p.1) (fun p => p.1.size)
