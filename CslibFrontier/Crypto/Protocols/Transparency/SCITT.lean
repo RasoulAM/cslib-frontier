@@ -11,12 +11,14 @@ public import CslibFrontier.Crypto.Protocols.Transparency.Common
 import Mathlib.Data.List.GetD
 
 /-!
-# RFC 9942 SCITT Merkle Mountain Range (MMR) Receipts & Peak-Bagging Counterexample
+# SCITT-Inspired Merkle Mountain Range (MMR) Receipts & Peak-Bagging Counterexample
 
 This module formalizes an original clean-core append-only Merkle Mountain Range (MMR) verifiable
-data structure and receipt model inspired by IETF SCITT / COSE Receipts (`RFC 9942`, exact wire
-format / CBOR-COSE section numbers: locator not verified), rather than a wire-format transcription
-of CBOR/COSE envelopes. It defines and proves:
+data structure and receipt model inspired by the IETF SCITT architecture (RFC 9943, Sections
+5.1.3 and 7), COSE Receipts (RFC 9942, Sections 4-5, which defines the COSE receipt envelope and
+only the `RFC9162_SHA256` binary Merkle tree profile rather than an MMR profile), and COSE
+Receipts for MMRs (`draft-bryce-cose-receipts-mmr-profile-05`, Sections 3-7), rather than a
+wire-format transcription of CBOR/COSE envelopes. It defines and proves:
 
 1. **Domain- and height-separated MMR hashing:**
    * Empty MMR: `H []`
@@ -106,9 +108,13 @@ of CBOR/COSE envelopes. It defines and proves:
 
 ## References
 
-* H. Birkholz, A. Delignat-Lavaud, C. Fournet, A. Deshpande, S. Lasker, *An Architecture for
-  Trustworthy and Transparent Digital Supply Chains* / *COSE Receipts* (IETF SCITT / RFC 9942,
-  locator not verified).
+* H. Birkholz, A. Delignat-Lavaud, C. Fournet, Y. Deshpande, S. Lasker, *An Architecture for
+  Trustworthy and Transparent Digital Supply Chains*, RFC 9943 (June 2026), Sections 5.1.3 and 7.
+* O. Steele, H. Birkholz, A. Delignat-Lavaud, C. Fournet, *CBOR Object Signing and Encryption
+  (COSE) Receipts*, RFC 9942 (June 2026), Sections 4-5 (COSE receipt framework and
+  `RFC9162_SHA256` profile; does not specify an MMR profile).
+* R. Bryce, J. Geater, *COSE Receipts for MMRs*, Internet-Draft
+  `draft-bryce-cose-receipts-mmr-profile-05` (November 2026), Sections 3-7.
 -/
 
 public section

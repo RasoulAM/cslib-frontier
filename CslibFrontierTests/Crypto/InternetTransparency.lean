@@ -22,26 +22,30 @@ set_option linter.privateModule false
 
 This test module exercises all three protocols in `CslibFrontier.Crypto.Protocols.Transparency`
 through ordinary public imports (zero `import all`, zero `native_decide`):
-1. **RFC 9162 CT v2 (`SUBPROOF`)**: kernel-checked `decide` vectors for `consistencySubproof`,
-   `consistencyProof`, `verifyConsistency`, append-only transitivity, boundary rejections, and
-   explicit collision extraction (`extractTransitivityCollision`,
-   `extractLeafEquivocationCollision`).
-2. **RFC 9942 SCITT MMR receipts**: kernel-checked `decide` vectors for `mmrPeaks` heights
+1. **RFC 9162 CT v2 (`SUBPROOF` and untrusted-STH monitoring)**: kernel-checked `decide` vectors
+   for `consistencySubproof`, `consistencyProof`, `verifyConsistency`, append-only transitivity,
+   boundary rejections, snapshot collision extraction (`extractTransitivityCollision`,
+   `extractLeafEquivocationCollision`), and untrusted-STH binary-size collision extraction
+   (`extractSTHLeafEquivocationCollision`, including rogue non-`mth` STHs and multi-trailing-zero
+   consistency proofs).
+2. **SCITT-inspired MMR receipts**: kernel-checked `decide` vectors for `mmrPeaks` heights
    (`n = 0..8`), `mmrInclusionReceipt`/`verifyMMRInclusion`, `mmrConsistencyReceipt`/
    `verifyMMRConsistency`, boundary rejections, explicit collision extraction
    (`extractMMRBagCollision`, `extractMMRInclusionCollision`, `extractMMRConsistencyCollision`),
    and an executable witness of the **unequal-height MMR peak-bagging trap**
    (`unsafeBagPeaks` equivocation contrasted with safe `mmrBagPeaks`).
-3. **IETF Key Transparency (`draft-ietf-keytrans-protocol`)**: kernel-checked `decide` vectors for
-   depth-4 sparse prefix-tree inclusion and non-inclusion proofs, multi-epoch
-   `ktBuildLookupReceipt`/`ktVerifyLookup`, boundary rejections, explicit collision extraction
-   (`extractPrefixCollision`, `extractKTEquivocationCollision`), binary-epoch (`numEpochs = 2 ^ n`)
-   `KTDirectoryBinding` witnesses, and word-level `dleqKTVerifyLookup` completeness and
-   forged-`vrfIndex` rejection witnesses.
-4. **Joint satisfiability and necessity witnesses**: a concrete joint instantiation theorem firing
-   all six asymptotic security reductions simultaneously, paired with strict-PPT refutation
-   witnesses proving that omitting collision resistance breaks every security property and omitting
-   VRF uniqueness breaks `KTDirectoryBinding` even under an injective hash.
+3. **IETF Key Transparency (`draft-ietf-keytrans-protocol-06`)**: kernel-checked `decide` vectors
+   for depth-4 sparse prefix-tree inclusion and non-inclusion proofs, multi-epoch
+   `ktBuildLookupReceipt`/`ktVerifyLookup`, boundary and wrong-width digest rejections, explicit
+   collision extraction (`extractPrefixCollision`, `extractKTEquivocationCollision`), binary-epoch
+   (`numEpochs = 2 ^ n`) `KTDirectoryBinding` witnesses, and word-level `dleqKTVerifyLookup`
+   completeness and forged-`vrfIndex` rejection witnesses.
+4. **Joint satisfiability and necessity witnesses**: concrete joint instantiation theorems firing
+   all asymptotic security reductions simultaneously (including untrusted-STH
+   `CTSTHLeafEquivocationFree`), paired with strict-PPT refutation witnesses proving that omitting
+   collision resistance breaks every security property (including superpolynomial binary-size
+   `CTSTHLeafEquivocationFree` at `size = 2 ^ n`) and omitting VRF uniqueness breaks
+   `KTDirectoryBinding` even under an injective hash.
 -/
 
 namespace CslibFrontierTests.Crypto.InternetTransparency
@@ -120,7 +124,85 @@ example :
   extractLeafEquivocationCollision_spec constByteHash_pairInj (by decide) (by decide)
     (by decide) (by decide) (by decide)
 
-/-! ### 2. RFC 9942 SCITT MMR peaks, receipts, peak-bagging trap, and collision extraction -/
+-- Concrete untrusted-STH CT leaf-equivocation collision extraction across equal-size,
+-- power-of-two, non-power-of-two same-subtree, non-power-of-two diff-subtree, and
+-- trailing-zero-skip (`size₁ = 11, size₂ = 12, index = 0`) cases under `constByteHash`.
+example :
+    (∃ u v, extractSTHLeafEquivocationCollision constByteHash id 2 2 0 [0x42] [0x01] [0x02]
+        [] [[0x42]] [[0x42]] = some (u, v) ∧ u ≠ v ∧ constByteHash u = constByteHash v) ∧
+    (∃ u v, extractSTHLeafEquivocationCollision constByteHash id 2 5 1 [0x42] [0x01] [0x02]
+        [[0x42], [0x42]] [[0x42]] [[0x42], [0x42], [0x42]] = some (u, v) ∧
+      u ≠ v ∧ constByteHash u = constByteHash v) ∧
+    (∃ u v, extractSTHLeafEquivocationCollision constByteHash id 3 7 2 [0x42] [0x01] [0x02]
+        [[0x42], [0x42], [0x42], [0x42]] [[0x42]] [[0x42], [0x42], [0x42]] = some (u, v) ∧
+      u ≠ v ∧ constByteHash u = constByteHash v) ∧
+    (∃ u v, extractSTHLeafEquivocationCollision constByteHash id 3 7 0 [0x42] [0x01] [0x02]
+        [[0x42], [0x42], [0x42], [0x42]] [[0x42], [0x42]] [[0x42], [0x42], [0x42]] = some (u, v) ∧
+      u ≠ v ∧ constByteHash u = constByteHash v) ∧
+    (∃ u v, extractSTHLeafEquivocationCollision constByteHash id 11 12 0 [0x42] [0x01] [0x02]
+        [[0x42], [0x42], [0x42], [0x42]]
+        [[0x42], [0x42], [0x42], [0x42]] [[0x42], [0x42], [0x42], [0x42]] = some (u, v) ∧
+      u ≠ v ∧ constByteHash u = constByteHash v) :=
+  ⟨extractSTHLeafEquivocationCollision_spec constByteHash_pairInj (root₂ := [0x42]) (by decide)
+      (by decide) (by decide) (by decide) (by decide),
+   extractSTHLeafEquivocationCollision_spec constByteHash_pairInj (root₂ := [0x42]) (by decide)
+      (by decide) (by decide) (by decide) (by decide),
+   extractSTHLeafEquivocationCollision_spec constByteHash_pairInj (root₂ := [0x42]) (by decide)
+      (by decide) (by decide) (by decide) (by decide),
+   extractSTHLeafEquivocationCollision_spec constByteHash_pairInj (root₂ := [0x42]) (by decide)
+      (by decide) (by decide) (by decide) (by decide),
+   extractSTHLeafEquivocationCollision_spec constByteHash_pairInj (root₂ := [0x42]) (by decide)
+      (by decide) (by decide) (by decide) (by decide)⟩
+
+/-- Hash whose `mth` on every leaf list is always `[0x42]`, while hashing `[0x42]` with the
+non-hash sibling `[0xff]` yields the rogue STH root `[0x99]`. -/
+private def rogueSTHByteHash (xs : List UInt8) : List UInt8 :=
+  if xs == [0x01, 0x42, 0xff] then [0x99] else [0x42]
+
+private theorem mth_rogueSTHByteHash_ne (L : List (List UInt8)) :
+    mth rogueSTHByteHash id L ≠ [0x99] := by
+  induction hn : L.length using Nat.strong_induction_on generalizing L with
+  | ind n ih =>
+    match L with
+    | [] => decide
+    | [x] => simp [mth_singleton, leafHash, leafHashInput, rogueSTHByteHash]
+    | x :: y :: rest =>
+      subst hn
+      have h2 : 2 ≤ (x :: y :: rest).length := Nat.le_add_left 2 rest.length
+      rw [mth_of_two_le rogueSTHByteHash id h2]
+      have hr := ih _ (length_drop_largestPowerOfTwoLt_lt h2) _ rfl
+      have hr42 : mth rogueSTHByteHash id ((x :: y :: rest).drop
+          (largestPowerOfTwoLt (x :: y :: rest).length)) = [0x42] := by
+        rw [← hash_mthInput rogueSTHByteHash id _] at hr ⊢
+        unfold rogueSTHByteHash at hr ⊢
+        split_ifs at hr ⊢
+        · exact absurd rfl hr
+        · rfl
+      rw [hr42]
+      simp only [nodeHash, nodeHashInput, rogueSTHByteHash, id_eq, beq_iff_eq]
+      split_ifs with heq
+      · have hrev := congrArg List.reverse heq
+        simp at hrev
+      · decide
+
+/-- **Rogue non-`mth` STH witness**: `[0x99]` is not `mth rogueSTHByteHash id L` for any leaf list
+`L`, yet `isCTSTHLeafEquivocation` accepts it and `extractSTHLeafEquivocationCollision` extracts an
+explicit collision. -/
+example :
+    (∀ L, mth rogueSTHByteHash id L ≠ [0x99]) ∧
+    isCTSTHLeafEquivocation rogueSTHByteHash id
+      ⟨2, 2, 0, [0x99], [0x99], [0x01], [0x02], [], [[0xff]], [[0xff]]⟩ = true ∧
+    (∃ u v, extractSTHLeafEquivocationCollision rogueSTHByteHash id 2 2 0 [0x99] [0x01] [0x02]
+        [] [[0xff]] [[0xff]] = some (u, v) ∧ u ≠ v ∧ rogueSTHByteHash u = rogueSTHByteHash v) :=
+  ⟨mth_rogueSTHByteHash_ne, by decide,
+    extractSTHLeafEquivocationCollision_spec (root₂ := [0x99])
+      (DigestPairInjective.of_fixed_length Function.injective_id
+        ⟨1, fun _ => by
+          unfold rogueSTHByteHash
+          split_ifs <;> rfl⟩)
+      (by decide) (by decide) (by decide) (by decide) (by decide)⟩
+
+/-! ### 2. SCITT-inspired MMR peaks, receipts, peak-bagging trap, and collision extraction -/
 
 example :
     (mmrPeaks testHash id (sampleLeaves.take 0)).map MMRPeak.height = [] ∧
@@ -306,7 +388,16 @@ example :
       none (ktBuildLookupReceipt testHash id 4 ktEpochs 2 ktIdxAbsent ()) = true ∧
     -- Reject stale epoch value at epoch 2
     ktVerifyLookup testHash id 4 testVRFVerify () [0x10] 2 3 (ktLogRoot testHash id 4 ktEpochs)
-      (some [0xaa, 0x01]) (ktBuildLookupReceipt testHash id 4 ktEpochs 2 ktIdxA ()) = false := by
+      (some [0xaa, 0x01]) (ktBuildLookupReceipt testHash id 4 ktEpochs 2 ktIdxA ()) = false ∧
+    -- Wrong-width digest rejections ({0, 1, 2, 4, 6} bytes vs 3-byte `testHash`)
+    ([0, 1, 2, 4, 6].all fun w =>
+      let bad := List.replicate w (0xaa : UInt8)
+      let badEpRoot := ptNodeHash testHash id (testHash (ptLeafInput [0xaa, 0x01])) bad
+      !(verifyPrefixProof testHash id 1 [false] (some [0xaa, 0x01]) [bad] badEpRoot) &&
+      !(ktVerifyLookup testHash id 1 (fun _ _ _ _ => true) () [0x10] 0 1
+        (leafHash testHash badEpRoot) (some [0xaa, 0x01]) ⟨[false], (), badEpRoot, [], [bad]⟩) &&
+      !(ktVerifyLookup testHash id 0 (fun _ _ _ _ => true) () [0x10] 0 1
+        (leafHash testHash bad) none ⟨[], (), bad, [], []⟩)) = true := by
   decide +kernel
 
 -- Concrete Key Transparency prefix-tree and epoch-log collision extraction witnesses.
@@ -348,10 +439,11 @@ private theorem trivialUniqueVRF_unique (P : Bool → Prop) : trivialUniqueVRF.U
 
 /-- **Joint satisfiability witness (byte-string digest family)**: every fixed-length-per-parameter
 polynomial-time collision-resistant hash family `(setup, H)` (`Digest _ = List UInt8`,
-`toBytes _ = id`, `valid = fun _ _ _ => true`) jointly satisfies the hypotheses of all five
-asymptotic security reductions (RFC 9162 CT transitivity and leaf non-equivocation, RFC 9942 SCITT
-MMR inclusion and consistency soundness, and IETF Key Transparency directory binding). -/
-private theorem all_five_reductions_jointly_satisfiable {Param : Type}
+`toBytes _ = id`, `valid = fun _ _ _ => true`) jointly satisfies the hypotheses of all six
+asymptotic security reductions (RFC 9162 CT snapshot transitivity, snapshot leaf non-equivocation,
+and untrusted-STH leaf non-equivocation; SCITT-inspired MMR inclusion and consistency soundness;
+and IETF Key Transparency directory binding). -/
+private theorem all_six_reductions_jointly_satisfiable {Param : Type}
     (encParam : Param ↪ List Bool) (setup : ℕ → PMF Param) (H : Param → List Bool → List UInt8)
     (len : Param → ℕ)
     (hCR : CollisionResistantForOn (Digest := fun _ => List UInt8) encParam setup H
@@ -360,8 +452,9 @@ private theorem all_five_reductions_jointly_satisfiable {Param : Type}
       (encProd encParam encBits) encUInt8List)
     (hFixLen : ∀ d x, (H d x).length = len d)
     (hLenPoly : ∃ poly : Polynomial ℕ, ∀ d, 8 * len d ≤ poly.eval (encParam d).length) :
-    CTTransitivitySound encParam (fun _ => encUInt8List) setup H (fun _ => id) ∧
-    CTLeafEquivocationFree encParam (fun _ => encUInt8List) setup H (fun _ => id) ∧
+    CTSnapshotTransitivitySound encParam (fun _ => encUInt8List) setup H (fun _ => id) ∧
+    CTSnapshotLeafEquivocationFree encParam (fun _ => encUInt8List) setup H (fun _ => id) ∧
+    CTSTHLeafEquivocationFree encParam (fun _ => encUInt8List) setup H (fun _ => id) ∧
     MMRInclusionSound encParam (fun _ => encUInt8List) setup H (fun _ => id) ∧
     MMRConsistencySound encParam (fun _ => encUInt8List) setup H (fun _ => id) ∧
     KTDirectoryBinding encParam (fun _ => encUInt8List) encBool encBool setup H (fun _ => id) 1
@@ -386,8 +479,11 @@ private theorem all_five_reductions_jointly_satisfiable {Param : Type}
   have hvalid : ∀ᶠ n in Filter.atTop, ∀ d ∈ (setup n).support, ∀ xs : List UInt8,
       (fun _ _ _ => true) n d (encUInt8List xs) = true :=
     Filter.Eventually.of_forall fun _ _ _ _ => rfl
-  refine ⟨ctTransitivitySound_of_collisionResistantForOn hCR hHbits hDlen htoBytes hpair hvalid,
-    ctLeafEquivocationFree_of_collisionResistantForOn hCR hHbits hDlen htoBytes hpair hvalid,
+  refine ⟨ctSnapshotTransitivitySound_of_collisionResistantForOn hCR hHbits hDlen htoBytes hpair
+      hvalid,
+    ctSnapshotLeafEquivocationFree_of_collisionResistantForOn hCR hHbits hDlen htoBytes hpair
+      hvalid,
+    ctSTHLeafEquivocationFree_of_collisionResistantForOn hCR hHbits hDlen htoBytes hpair hvalid,
     mmrInclusionSound_of_collisionResistantForOn hCR hHbits hDlen htoBytes hpair hvalid,
     mmrConsistencySound_of_collisionResistantForOn hCR hHbits hDlen htoBytes hpair hvalid,
     ktDirectoryBinding_of_uniqueVRF_and_collisionResistant (vrf := fun _ => trivialUniqueVRF)
@@ -428,16 +524,18 @@ private theorem computableInPolyTime_varBitVecToBytes :
 
 /-- **Parameter-indexed variable-width `BitVec (n + 1)` joint instantiation**: every polynomial-time
 collision-resistant hash family `H : (n : ℕ) → List Bool → BitVec (n + 1)` with growing digest
-width `n + 1` directly instantiates all six upgraded transparency security reductions
-simultaneously (CT transitivity, CT leaf non-equivocation, SCITT MMR inclusion, SCITT MMR
-consistency, and both computational-VRF and unique-VRF Key Transparency directory binding). -/
-private theorem all_six_reductions_varBitVec_satisfiable
+width `n + 1` directly instantiates all seven upgraded transparency security reductions
+simultaneously (CT snapshot transitivity, CT snapshot leaf non-equivocation, CT untrusted-STH leaf
+non-equivocation, SCITT-inspired MMR inclusion, SCITT-inspired MMR consistency, and both
+computational-VRF and unique-VRF Key Transparency directory binding). -/
+private theorem all_seven_reductions_varBitVec_satisfiable
     (setup : ℕ → PMF ℕ) (H : (n : ℕ) → List Bool → BitVec (n + 1))
     (hCR : CollisionResistantForOn encUnary setup H (fun _ _ _ => true))
     (hH : ComputableInPolyTime (fun p : ℕ × List Bool => encBitVec (p.1 + 1) (H p.1 p.2))
       (encProd encUnary encBits) encBits) :
-    CTTransitivitySound encUnary (fun n => encBitVec (n + 1)) setup H varBitVecToBytes ∧
-    CTLeafEquivocationFree encUnary (fun n => encBitVec (n + 1)) setup H varBitVecToBytes ∧
+    CTSnapshotTransitivitySound encUnary (fun n => encBitVec (n + 1)) setup H varBitVecToBytes ∧
+    CTSnapshotLeafEquivocationFree encUnary (fun n => encBitVec (n + 1)) setup H varBitVecToBytes ∧
+    CTSTHLeafEquivocationFree encUnary (fun n => encBitVec (n + 1)) setup H varBitVecToBytes ∧
     MMRInclusionSound encUnary (fun n => encBitVec (n + 1)) setup H varBitVecToBytes ∧
     MMRConsistencySound encUnary (fun n => encBitVec (n + 1)) setup H varBitVecToBytes ∧
     KTDirectoryBinding encUnary (fun n => encBitVec (n + 1)) encBool encBool setup H
@@ -473,9 +571,11 @@ private theorem all_six_reductions_varBitVec_satisfiable
   have hvalid : ∀ᶠ m in Filter.atTop, ∀ n ∈ (setup m).support, ∀ xs : List UInt8,
       (fun _ _ _ => true) m n (encUInt8List xs) = true :=
     Filter.Eventually.of_forall fun _ _ _ _ => rfl
-  refine ⟨ctTransitivitySound_of_collisionResistantForOn hCR hH hDlen
+  refine ⟨ctSnapshotTransitivitySound_of_collisionResistantForOn hCR hH hDlen
       computableInPolyTime_varBitVecToBytes hpair hvalid,
-    ctLeafEquivocationFree_of_collisionResistantForOn hCR hH hDlen
+    ctSnapshotLeafEquivocationFree_of_collisionResistantForOn hCR hH hDlen
+      computableInPolyTime_varBitVecToBytes hpair hvalid,
+    ctSTHLeafEquivocationFree_of_collisionResistantForOn hCR hH hDlen
       computableInPolyTime_varBitVecToBytes hpair hvalid,
     mmrInclusionSound_of_collisionResistantForOn hCR hH hDlen
       computableInPolyTime_varBitVecToBytes hpair hvalid,
@@ -488,13 +588,13 @@ private theorem all_six_reductions_varBitVec_satisfiable
       computableInPolyTime_varBitVecToBytes hpair hvalid⟩
 
 /-- **Non-vacuity on `Digest n = BitVec (n + 1)`**: the constant-zero `BitVec (n + 1)` hash family
-breaks `CTTransitivitySound` with probability `1` via an explicit uniform PPT breaker. -/
-private theorem not_ctTransitivitySound_zeroVarBitVec :
-    ¬ CTTransitivitySound encUnary (fun n => encBitVec (n + 1)) (fun n => PMF.pure n)
+breaks `CTSnapshotTransitivitySound` with probability `1` via an explicit uniform PPT breaker. -/
+private theorem not_ctSnapshotTransitivitySound_zeroVarBitVec :
+    ¬ CTSnapshotTransitivitySound encUnary (fun n => encBitVec (n + 1)) (fun n => PMF.pure n)
         (fun n _ => (0 : BitVec (n + 1))) varBitVecToBytes := by
-  let out : ∀ n : ℕ, CTTransitivityOutput (BitVec (n + 1)) := fun n =>
+  let out : ∀ n : ℕ, CTSnapshotTransitivityOutput (BitVec (n + 1)) := fun n =>
     ⟨[[0x01]], [[0x01], [0x02]], [[0x02], [0x02], [0x03]], [0], [0]⟩
-  have hok : ∀ n, isCTTransitivityBreak (fun _ => (0 : BitVec (n + 1)))
+  have hok : ∀ n, isCTSnapshotTransitivityBreak (fun _ => (0 : BitVec (n + 1)))
       (varBitVecToBytes n) (out n) = true := fun n => by
     have hlen : ∀ (v : BitVec (n + 1)), (varBitVecToBytes n v).length = n + 1 := fun _ => by
       simp [varBitVecToBytes]
@@ -514,7 +614,7 @@ private theorem not_ctTransitivitySound_zeroVarBitVec :
         [[0x02], [0x02], [0x03]] = 0 := by
       rw [mth_of_two_le _ _ (by decide)]
       rfl
-    rw [isCTTransitivityBreak_eq_true_iff]
+    rw [isCTSnapshotTransitivityBreak_eq_true_iff]
     exact ⟨hne,
       by simpa only [out, hm1, hm2, List.length_cons, List.length_nil] using h12,
       by simpa only [out, hm2, hm3, List.length_cons, List.length_nil] using h23⟩
@@ -535,34 +635,36 @@ private theorem not_ctTransitivitySound_zeroVarBitVec :
       (fun p : ℕ × ℕ =>
         (p.2, (⟨[[0x01]], [[0x01], [0x02]], [[0x02], [0x02], [0x03]],
           [List.replicate (p.2 + 1) false], [List.replicate (p.2 + 1) false]⟩ :
-            CTTransitivityOutput (List Bool))))
+            CTSnapshotTransitivityOutput (List Bool))))
       (encProd encUnary encUnary)
-      (encProd encUnary (encCTTransitivityOutput (List Bool) encBits)) :=
+      (encProd encUnary (encCTSnapshotTransitivityOutput (List Bool) encBits)) :=
     (ComputableInPolyTime.snd encUnary encUnary).prod
-      (encCTTransitivityOutput_mk_polyTime (List Bool) encBits
+      (encCTSnapshotTransitivityOutput_mk_polyTime (List Bool) encBits
         (.const [[0x01]]) (.const [[0x01], [0x02]]) (.const [[0x02], [0x02], [0x03]])
         hlist1 hlist1)
   have hPPT : IsPPTOn (encProd encUnary encUnary)
       (Cslib.Encoding.encSigma encUnary fun n =>
-        encCTTransitivityOutput (BitVec (n + 1)) (encBitVec (n + 1)))
+        encCTSnapshotTransitivityOutput (BitVec (n + 1)) (encBitVec (n + 1)))
       (fun p => Sigma.mk p.2 <$> pure (out p.2)) :=
     ((houtBits.of_enc_eq
       (encD := Cslib.Encoding.encSigma encUnary fun n =>
-        encCTTransitivityOutput (BitVec (n + 1)) (encBitVec (n + 1)))
+        encCTSnapshotTransitivityOutput (BitVec (n + 1)) (encBitVec (n + 1)))
       (g := fun p : ℕ × ℕ => Sigma.mk p.2 (out p.2)) fun p => by
       have h0 : encBitVec (p.2 + 1) 0 = List.replicate (p.2 + 1) false := encBitVec_zero (p.2 + 1)
-      simp only [Cslib.Encoding.encSigma_apply, encProd_apply, encCTTransitivityOutput_apply,
-        encCTTransitivityOutputFields, encList_cons, encList_nil, h0, encBits_apply,
-        out]).isPPTOn).congr fun _ => by
+      simp only [Cslib.Encoding.encSigma_apply, encProd_apply,
+        encCTSnapshotTransitivityOutput_apply, encCTSnapshotTransitivityOutputFields, encList_cons,
+        encList_nil, h0, encBits_apply, out]).isPPTOn).congr fun _ => by
       simp [pmf_norm]
   intro hInd
   have hneg := Game.Indistinguishable.negligible_succProbability hInd (fun _ d => pure (out d)) hPPT
   exact not_negligible_const one_ne_zero (negligible_of_le hneg fun n => by
-    simp only [ctTransitivityGame, Game.withSetup, Game.succProbability, pmf_norm, hok n,
+    simp only [ctSnapshotTransitivityGame, Game.withSetup, Game.succProbability, pmf_norm, hok n,
       PMF.pure_apply_self, ENNReal.toNNReal_one, le_refl])
 
 example :=
-  And.intro all_six_reductions_varBitVec_satisfiable not_ctTransitivitySound_zeroVarBitVec
+  And.intro all_seven_reductions_varBitVec_satisfiable
+    (And.intro (@all_six_reductions_jointly_satisfiable Bool)
+      not_ctSnapshotTransitivitySound_zeroVarBitVec)
 
 private noncomputable def constSetup : ℕ → PMF Bool := fun _ => PMF.pure false
 private def constHash (_ : Bool) (_ : List Bool) : List UInt8 := [0x00]
@@ -595,30 +697,48 @@ private theorem isPPTOn_constSigmaBool {α : Type} (enc : α ↪ List Bool) (a :
   exact (hconst.map_with (f := fun p b => Sigma.mk p.2 b) hstep).congr fun _ => by
     simp [pmf_norm]
 
-/-- **Non-vacuity of `CTTransitivitySound`**: under `constHash`, a constant strict-PPT breaker wins
-with probability `1`. -/
-private theorem not_ctTransitivitySound_constHash :
-    ¬ CTTransitivitySound encBool (fun _ => encUInt8List) constSetup constHash (fun _ => id) := by
-  let out : CTTransitivityOutput (List UInt8) :=
-    ⟨[[0x01]], [[0x01], [0x02]], [[0x02], [0x02], [0x03]], [[0x00]], [[0x00]]⟩
-  have hok : isCTTransitivityBreak (fun xs => constHash false (encUInt8List xs)) id out = true := by
-    decide
-  refine not_game_indistinguishable_of_pure_win (fun _ _ => pure out)
-    (isPPTOn_constSigmaBool _ out) fun n => ?_
-  simp [ctTransitivityGame, Game.withSetup, constSetup, hok, pmf_norm]
-
-/-- **Non-vacuity of `CTLeafEquivocationFree`**: under `constHash`, a constant strict-PPT
-equivocator wins with probability `1`. -/
-private theorem not_ctLeafEquivocationFree_constHash :
-    ¬ CTLeafEquivocationFree encBool (fun _ => encUInt8List) constSetup constHash
+/-- **Non-vacuity of `CTSnapshotTransitivitySound`**: under `constHash`, a constant strict-PPT
+breaker wins with probability `1`. -/
+private theorem not_ctSnapshotTransitivitySound_constHash :
+    ¬ CTSnapshotTransitivitySound encBool (fun _ => encUInt8List) constSetup constHash
         (fun _ => id) := by
-  let out : CTLeafEquivocationOutput (List UInt8) :=
-    ⟨[[0x01]], [[0x02]], 0, [0x01], [0x02], [], [], []⟩
-  have hok : isCTLeafEquivocation (fun xs => constHash false (encUInt8List xs)) id out = true := by
+  let out : CTSnapshotTransitivityOutput (List UInt8) :=
+    ⟨[[0x01]], [[0x01], [0x02]], [[0x02], [0x02], [0x03]], [[0x00]], [[0x00]]⟩
+  have hok : isCTSnapshotTransitivityBreak (fun xs => constHash false (encUInt8List xs)) id out =
+      true := by
     decide
   refine not_game_indistinguishable_of_pure_win (fun _ _ => pure out)
     (isPPTOn_constSigmaBool _ out) fun n => ?_
-  simp [ctLeafEquivocationGame, Game.withSetup, constSetup, hok, pmf_norm]
+  simp [ctSnapshotTransitivityGame, Game.withSetup, constSetup, hok, pmf_norm]
+
+/-- **Non-vacuity of `CTSnapshotLeafEquivocationFree`**: under `constHash`, a constant strict-PPT
+equivocator wins with probability `1`. -/
+private theorem not_ctSnapshotLeafEquivocationFree_constHash :
+    ¬ CTSnapshotLeafEquivocationFree encBool (fun _ => encUInt8List) constSetup constHash
+        (fun _ => id) := by
+  let out : CTSnapshotLeafEquivocationOutput (List UInt8) :=
+    ⟨[[0x01]], [[0x02]], 0, [0x01], [0x02], [], [], []⟩
+  have hok : isCTSnapshotLeafEquivocation (fun xs => constHash false (encUInt8List xs)) id out =
+      true := by
+    decide
+  refine not_game_indistinguishable_of_pure_win (fun _ _ => pure out)
+    (isPPTOn_constSigmaBool _ out) fun n => ?_
+  simp [ctSnapshotLeafEquivocationGame, Game.withSetup, constSetup, hok, pmf_norm]
+
+/-- **Non-vacuity of `CTSTHLeafEquivocationFree`**: under `constHash`, a constant strict-PPT
+untrusted-STH equivocator wins `ctSTHLeafEquivocationGame` with probability `1`. -/
+private theorem not_ctSTHLeafEquivocationFree_constHash :
+    ¬ CTSTHLeafEquivocationFree encBool (fun _ => encUInt8List) constSetup constHash
+        (fun _ => id) := by
+  let out : CTSTHLeafEquivocationOutput (List UInt8) :=
+    ⟨3, 7, 0, [0x00], [0x00], [0x01], [0x02],
+      [[0x00], [0x00], [0x00], [0x00]], [[0x00], [0x00]], [[0x00], [0x00], [0x00]]⟩
+  have hok : isCTSTHLeafEquivocation (fun xs => constHash false (encUInt8List xs)) id out =
+      true := by
+    decide
+  refine not_game_indistinguishable_of_pure_win (fun _ _ => pure out)
+    (isPPTOn_constSigmaBool _ out) fun n => ?_
+  simp [ctSTHLeafEquivocationGame, Game.withSetup, constSetup, hok, pmf_norm]
 
 /-- **Non-vacuity of `MMRInclusionSound`**: under `constHash`, a constant strict-PPT inclusion
 forger wins with probability `1`. -/
@@ -659,47 +779,44 @@ private theorem not_ktDirectoryBinding_constHash :
     (isPPTOn_constSigmaBool _ out) fun n => ?_
   simp [ktDirectoryEquivocationGame, Game.withSetup, constSetup, hok, pmf_norm]
 
-/-- **Necessity of VRF uniqueness for `KTDirectoryBinding`**: even under an injective hash
-(`fun _ x => x`, zero collisions exist!), a non-unique VRF (`verify _ _ _ _ := true`) lets a
-constant strict-PPT equivocator win with probability `1`. -/
+/-- **Necessity of VRF uniqueness for `KTDirectoryBinding`**: even under a globally injective hash
+(`fun _ x => x`, zero collisions exist!) and fixed-width serialized digests on the receipt path, a
+non-unique VRF (`verify _ _ _ _ := true`) lets a constant strict-PPT equivocator win with
+probability `1`. -/
 private theorem not_ktDirectoryBinding_nonUniqueVRF :
+    let tagBytes : List Bool → List UInt8 := fun bits =>
+      if bits == encUInt8List (ptLeafInput [0xaa]) then [0x01]
+      else if bits == encUInt8List ptEmptyLeafInput then [0x02]
+      else if bits == encUInt8List (ptNodeInput id [0x01] [0x02]) then [0x03]
+      else if bits == encUInt8List (leafHashInput [0x03]) then [0x04]
+      else 0x00 :: (bits.map fun b => if b then 1 else 0)
     ¬ KTDirectoryBinding encBool (fun _ => encBits) encBool encBool constSetup (fun _ x => x)
-        (fun _ bits => bits.map fun b => if b then 1 else 0) 1
-        (fun _ _ => true) (fun _ _ _ _ _ => true) := by
+        (fun _ => tagBytes) 1 (fun _ _ => true) (fun _ _ _ _ _ => true) := by
+  intro tagBytes
   let H : Bool → List Bool → List Bool := fun _ x => x
-  let toBytes : List Bool → List UInt8 := fun bits => bits.map fun b => if b then 1 else 0
   let tr : SparsePrefixTree := ptInsert 1 .empty [false] [0xaa]
   let rcpt1 : KTLookupReceipt (List Bool) Bool :=
-    ktBuildLookupReceipt (byteHash H false) toBytes 1 [tr] 0 [false] false
+    ktBuildLookupReceipt (byteHash H false) tagBytes 1 [tr] 0 [false] false
   let rcpt2 : KTLookupReceipt (List Bool) Bool :=
-    ktBuildLookupReceipt (byteHash H false) toBytes 1 [tr] 0 [true] false
+    ktBuildLookupReceipt (byteHash H false) tagBytes 1 [tr] 0 [true] false
   let out : KTDirectoryEquivocationOutput (List Bool) Bool Bool :=
-    ⟨false, [0x01], 0, 1, ktLogRoot (byteHash H false) toBytes 1 [tr],
+    ⟨false, [0x01], 0, 1, ktLogRoot (byteHash H false) tagBytes 1 [tr],
       some [0xaa], none, rcpt1, rcpt2⟩
-  have hkt (idx : List Bool) (hidx : idx.length = 1) :
-      ktVerifyLookup (byteHash H false) toBytes 1 (fun _ _ _ _ => true) false [0x01] 0 1
-        (ktLogRoot (byteHash H false) toBytes 1 [tr]) (ptLookup 1 tr idx)
-        (ktBuildLookupReceipt (byteHash H false) toBytes 1 [tr] 0 idx false) = true := by
-    have hpre := verifyPrefixProof_ptProof (byteHash H false) toBytes 1 tr idx hidx
-    unfold ktVerifyLookup ktBuildLookupReceipt ktLogRoot ktEpochRoots
-    rw [inclusionProof_eq]
-    simp only [List.map_singleton, List.length_singleton, List.getD_cons_zero, le_refl, true_or,
-      ↓reduceIte, verifyInclusion, Nat.not_le.mpr Nat.zero_lt_one, List.all_nil, Nat.sub_self,
-      foldInclusion, mth_singleton, beq_self_eq_true, Bool.true_and, hpre]
-  have hk1 : ktVerifyLookup (byteHash H false) toBytes 1 (fun _ _ _ _ => true) false [0x01] 0 1
-      (ktLogRoot (byteHash H false) toBytes 1 [tr]) (some [0xaa]) rcpt1 = true :=
-    hkt [false] rfl
-  have hk2 : ktVerifyLookup (byteHash H false) toBytes 1 (fun _ _ _ _ => true) false [0x01] 0 1
-      (ktLogRoot (byteHash H false) toBytes 1 [tr]) none rcpt2 = true :=
-    hkt [true] rfl
-  have hok : isKTDirectoryEquivocation (fun xs => H false (encUInt8List xs)) toBytes 1
+  have hok : isKTDirectoryEquivocation (fun xs => H false (encUInt8List xs)) tagBytes 1
       (fun _ => true) (fun _ _ _ _ => true) out = true := by
-    rw [isKTDirectoryEquivocation_eq_true_iff]
-    exact ⟨rfl, by decide, hk1, hk2⟩
+    decide +kernel
   refine not_game_indistinguishable_of_pure_win (fun _ _ => pure out)
     (isPPTOn_constSigmaBool _ out) fun n => ?_
   simp only [ktDirectoryEquivocationGame, Game.withSetup, constSetup, pmf_norm]
-  simpa [H, toBytes] using congrArg PMF.pure hok
+  simpa [H, tagBytes] using congrArg PMF.pure hok
+
+example :=
+  And.intro not_ctSnapshotTransitivitySound_constHash
+    (And.intro not_ctSnapshotLeafEquivocationFree_constHash
+      (And.intro not_ctSTHLeafEquivocationFree_constHash
+        (And.intro not_mmrInclusionSound_constHash
+          (And.intro not_mmrConsistencySound_constHash
+            (And.intro not_ktDirectoryBinding_constHash not_ktDirectoryBinding_nonUniqueVRF)))))
 
 -- Positive completeness witness calling `ktVerifyLookup_ktBuildLookupReceipt` on `testHash`.
 example :
@@ -822,7 +939,8 @@ example :
       ptLeafPreimage, ptLeafInput, ptNodeHash, ptNodeInput, hbyte, heightNByteHash,
       List.length_singleton, List.reverse_cons, List.reverse_nil, List.cons_append,
       List.nil_append, List.zip_cons_cons, List.zip_nil_left, List.foldl_cons, List.foldl_nil,
-      Bool.false_eq_true, ↓reduceIte, id_eq, beq_self_eq_true, Bool.and_self]
+      List.all_cons, List.all_nil, Bool.false_eq_true, ↓reduceIte, id_eq, beq_self_eq_true,
+      Bool.and_self]
   intro hInd
   have hneg := Game.Indistinguishable.negligible_succProbability hInd
     (fun n _ => pure (expEpochEquivocationOut n)) isPPTOn_expEpochEquivocator
@@ -832,6 +950,59 @@ example :
     isKTDirectoryEquivocation_eq_true_iff.mpr
       ⟨rfl, show some ([0xaa] : List UInt8) ≠ some [0xbb] by decide, hkt n 0xaa, hkt n 0xbb⟩
   simp [ktDirectoryEquivocationGame, Game.withSetup, Game.succProbability, hok, pmf_norm]
+
+/-- **Negative superpolynomial binary-size CT STH witness**: under `heightNHash`, a uniform
+`poly(n)`-time adversary targeting `size₁ = size₂ = 2 ^ n` with `n`-node inclusion proofs wins
+`ctSTHLeafEquivocationGame` with probability `1`, demonstrating that `CTSTHLeafEquivocationFree`
+covers exponentially large binary tree sizes without requiring explicit leaf lists. -/
+example :
+    ¬ CTSTHLeafEquivocationFree encUnary (fun _ => encUInt8List) (fun n => PMF.pure n)
+        heightNHash (fun _ => id) := by
+  let out : ℕ → CTSTHLeafEquivocationOutput (List UInt8) := fun n =>
+    ⟨2 ^ n, 2 ^ n, 0, [0x00], [0x00], [0xaa], [0xbb],
+      [], List.replicate n [0x00], List.replicate n [0x00]⟩
+  have hbyte (n : ℕ) (xs : List UInt8) : byteHash heightNHash n xs = heightNByteHash n xs := by
+    simp only [byteHash, heightNHash, decUInt8List_encUInt8List, Option.elim_some]
+  have hinc (n : ℕ) (tag : UInt8) :
+      verifyInclusion (byteHash heightNHash n) id 0 (2 ^ n) [tag]
+        (List.replicate n [0x00]) [0x00] = true := by
+    rw [show byteHash heightNHash n = heightNByteHash n from funext (hbyte n), verifyInclusion,
+      ite_eq_right (Nat.not_le.mpr (Nat.two_pow_pos n)), Bool.and_eq_true]
+    refine ⟨by simp, ?_⟩
+    cases n with
+    | zero => simp [leafHash, leafHashInput, heightNByteHash, foldInclusion]
+    | succ k =>
+      rw [show leafHash (heightNByteHash (k + 1)) [tag] = [tag] by
+        simp [leafHash, leafHashInput, heightNByteHash],
+        foldInclusion_heightNByteHash (k + 1) k [tag] (Nat.add_comm 1 _)]
+      rfl
+  have hpow : ComputableInPolyTime (fun p : ℕ × ℕ => 2 ^ p.1) (encProd encUnary encUnary) encNat :=
+    ComputableInPolyTime.binary_two_pow.comp (.fst encUnary encUnary)
+  have hpf : ComputableInPolyTime (fun p : ℕ × ℕ => List.replicate p.1 ([0x00] : List UInt8))
+      (encProd encUnary encUnary) (encList encUInt8List) :=
+    ComputableInPolyTime.replicate (.fst encUnary encUnary) (.const [0x00])
+  have hout := encCTSTHLeafEquivocationOutput_mk_polyTime (List UInt8) encUInt8List
+    hpow hpow (.const 0) (.const [0x00]) (.const [0x00]) (.const [0xaa]) (.const [0xbb])
+    (.const []) hpf hpf
+  have hPPT : IsPPTOn (encProd encUnary encUnary)
+      (Cslib.Encoding.encSigma encUnary fun _ =>
+        encCTSTHLeafEquivocationOutput (List UInt8) encUInt8List)
+      (fun p => Sigma.mk p.2 <$> pure (out p.1)) :=
+    ((((ComputableInPolyTime.snd encUnary encUnary).prod hout).of_enc_eq
+      (encD := Cslib.Encoding.encSigma encUnary fun _ =>
+        encCTSTHLeafEquivocationOutput (List UInt8) encUInt8List)
+      (g := fun p : ℕ × ℕ => Sigma.mk p.2 (out p.1)) fun _ => rfl).isPPTOn).congr fun _ => by
+      simp [pmf_norm]
+  intro hInd
+  have hneg := Game.Indistinguishable.negligible_succProbability hInd (fun n _ => pure (out n)) hPPT
+  refine not_negligible_const one_ne_zero (negligible_of_le hneg fun n => ?_)
+  have hok : isCTSTHLeafEquivocation (fun xs => heightNHash n (encUInt8List xs)) id (out n) =
+      true := by
+    rw [isCTSTHLeafEquivocation_eq_true_iff]
+    exact ⟨Nat.two_pow_pos n, show ([0xaa] : List UInt8) ≠ [0xbb] by decide,
+      by simp only [out, verifyConsistency_self _ _ (Nat.two_pow_pos n), List.isEmpty_nil,
+        decide_true, Bool.and_self], hinc n 0xaa, hinc n 0xbb⟩
+  simp [ctSTHLeafEquivocationGame, Game.withSetup, Game.succProbability, hok, pmf_norm]
 
 /-- Positive word-level `DLEQVRF` completeness witness exercising `dleqKTVerifyLookup`. -/
 example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) {sk : ℕ} (hsk : sk % F.order d ≠ 0)
@@ -917,7 +1088,7 @@ example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) {sk : ℕ} (hsk : sk %
         (ptLookup 4 ktEpochs[2] (flipHeadBit (dleqKTIndex id 4 evalOut.output)))
         (ptProof testHash id 4 ktEpochs[2] (flipHeadBit (dleqKTIndex id 4 evalOut.output)))
         (ptRoot testHash id 4 ktEpochs[2]) = true :=
-      verifyPrefixProof_ptProof testHash id 4 ktEpochs[2] _ (hflipLen _ hidxLen)
+      verifyPrefixProof_ptProof testHash id ⟨3, fun _ => rfl⟩ 4 ktEpochs[2] _ (hflipLen _ hidxLen)
     simp only [ktBuildLookupReceipt, show ktEpochs.getD 2 .empty = ktEpochs[2] from rfl,
       hinc, hpre, id_eq, Bool.and_true, ProbComp.eval_bind]
     refine congrArg (PMF.bind _) (funext fun ⟨vrfOk, _⟩ => ?_)

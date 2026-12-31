@@ -26,11 +26,12 @@ local redefinitions).
 ## Clean-core model scope (not RFC 9942 CBOR/COSE wire vectors)
 
 As stated in `CslibFrontier/Crypto/Protocols/Transparency/SCITT.lean`, `SCITT.lean` formalizes an
-**original clean-core append-only MMR data structure and receipt model inspired by IETF SCITT /
-COSE Receipts (RFC 9942, Sections 4-5; RFC 9942 Section 4 specifies CBOR/COSE Verifiable Data
-Structure receipt envelopes and Section 5 specifies only the `RFC9162_SHA256` binary Merkle tree
-profile rather than an MMR wire encoding), rather than a wire-format transcription of RFC 9942
-CBOR/COSE envelopes**. Accordingly, all `0x01`/`0x02`/`0x03 || encNatBytes height` preimages and
+**original clean-core append-only MMR data structure and receipt model inspired by the IETF SCITT
+architecture (RFC 9943, Sections 5.1.3 and 7), COSE Receipts (RFC 9942, Sections 4-5, which
+specifies the CBOR/COSE receipt framework and only the `RFC9162_SHA256` binary Merkle tree profile
+rather than an MMR profile), and COSE Receipts for MMRs
+(`draft-bryce-cose-receipts-mmr-profile-05`, Sections 3-7), rather than a wire-format transcription
+of CBOR/COSE envelopes**. Accordingly, all `0x01`/`0x02`/`0x03 || encNatBytes height` preimages and
 SHA-256 digests below are **synthetic clean-core model vectors** (independently cross-checked in
 Python `hashlib.sha256`), not interoperable RFC 9942 CBOR/COSE wire-conformance vectors.
 
@@ -1076,5 +1077,32 @@ theorem scitt_cleanCore_wrong_width_inclusion_rejection_sha256 :
       hShaLen _
     simp only [id_eq, hR, List.all_cons, List.all_nil, Bool.and_true,
       beq_eq_false_iff_ne.mpr hBadLen, Bool.and_false, Bool.false_and]
+
+/-- Kernel-verified 32-bit and 64-bit unsigned LEB128 byte vectors for `encNatBytes` and its
+`@[csimp]` logarithmic-time implementation `encNatBytesImpl` (`2 ^ 32 - 1`, `2 ^ 32`,
+`2 ^ 64 - 1`). -/
+theorem scitt_cleanCore_leb128_32_64_vectors :
+    encNatBytes (2 ^ 32 - 1) = [0xff, 0xff, 0xff, 0xff, 0x0f] ∧
+    encNatBytes (2 ^ 32) = [0x80, 0x80, 0x80, 0x80, 0x10] ∧
+    encNatBytes (2 ^ 64 - 1) =
+      [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01] ∧
+    encNatBytesImpl (2 ^ 32 - 1) = [0xff, 0xff, 0xff, 0xff, 0x0f] ∧
+    encNatBytesImpl (2 ^ 32) = [0x80, 0x80, 0x80, 0x80, 0x10] ∧
+    encNatBytesImpl (2 ^ 64 - 1) =
+      [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01] := by
+  have h1 : encNatBytes (2 ^ 32 - 1) = [0xff, 0xff, 0xff, 0xff, 0x0f] := by
+    repeat rw [encNatBytes_of_ge (by decide)]
+    rw [encNatBytes_of_lt (by decide)]
+    decide
+  have h2 : encNatBytes (2 ^ 32) = [0x80, 0x80, 0x80, 0x80, 0x10] := by
+    repeat rw [encNatBytes_of_ge (by decide)]
+    rw [encNatBytes_of_lt (by decide)]
+    decide
+  have h3 : encNatBytes (2 ^ 64 - 1) =
+      [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01] := by
+    repeat rw [encNatBytes_of_ge (by decide)]
+    rw [encNatBytes_of_lt (by decide)]
+    decide
+  exact ⟨h1, h2, h3, encNatBytes_eq_impl ▸ h1, encNatBytes_eq_impl ▸ h2, encNatBytes_eq_impl ▸ h3⟩
 
 end CslibFrontierTests.Crypto.Vectors.RFC9942ScittMmr

@@ -21,11 +21,11 @@ import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 
 /-!
-# IETF Key Transparency (`draft-ietf-keytrans-protocol`): VRF-Indexed Sparse Prefix Tree & Epoch Log
+# IETF Key Transparency (`draft-ietf-keytrans-protocol-06`): Sparse Prefix Tree & Epoch Log
 
 This module formalizes an original clean-core architectural model inspired by IETF Key Transparency
-(`draft-ietf-keytrans-protocol`, exact draft wire format / section numbers: locator not verified),
-rather than a wire-format transcription. It combines:
+(`draft-ietf-keytrans-protocol-06`, Sections 3.2-3.4), rather than a wire-format transcription. It
+combines:
 
 1. **Sparse binary prefix tree (`SparsePrefixTree`, `ptRoot`, `ptLookup`, `ptInsert`, `ptProof`,
    `verifyPrefixProof`):** fixed-depth `depth`-bit binary trie committing to
@@ -35,14 +35,18 @@ rather than a wire-format transcription. It combines:
    * Populated leaf (`0x11`): `ptLeafInput val := 0x11 :: val`
    * Interior branch (`0x12`): `ptNodeInput toBytes l r := 0x12 :: (toBytes l ++ toBytes r)`
    Both inclusion (`some val`) and non-inclusion (`none`) proofs verify under the same unified
-   `verifyPrefixProof` (`verifyPrefixProof_ptProof`), and any two accepted prefix proofs for the
+   `verifyPrefixProof` (enforcing fixed digest-width validation across all sibling digests against
+   `(toBytes root).length`; `verifyPrefixProof_ptProof`), and any two accepted prefix proofs for the
    same index with differing outcomes `res₁ ≠ res₂` (covering both `some v₁ ≠ some v₂` and
    `some v ≠ none`) deterministically yield an explicit hash collision via `extractPrefixCollision`.
 2. **Epoch transparency log commitment (`ktEpochRoots`, `ktLogRoot`, `KTLookupReceipt`,
    `ktBuildLookupReceipt`, `ktVerifyLookup`):** each epoch's sparse prefix-tree root is serialized
    into an RFC 9162 transparency log (`TLog.mth`, `TLog.inclusionProof`, `TLog.verifyInclusion`).
    A `KTLookupReceipt` bundles a VRF index and proof, the epoch prefix-tree root, its RFC 9162
-   epoch-log inclusion proof, and its sparse prefix-tree inclusion/non-inclusion sibling path.
+   epoch-log inclusion proof, and its sparse prefix-tree inclusion/non-inclusion sibling path;
+   `ktVerifyLookup` and `dleqKTVerifyLookup` validate that `receipt.epochTreeRoot` matches the
+   serialized digest width of `logRoot` in addition to the sibling width checks in
+   `TLog.verifyInclusion` and `verifyPrefixProof`.
 3. **Directory binding & equivocation-free lookup reductions (`ktDirectoryEquivocationGame`,
    `KTDirectoryBinding`, `vrfUniquenessGame`):**
    * **General computational two-event reduction (`succProbability_ktDirectoryEquivocationGame_le`,
@@ -118,8 +122,9 @@ rather than a wire-format transcription. It combines:
 
 ## References
 
-* IETF Key Transparency Protocol (`draft-ietf-keytrans-protocol`, locator not verified),
-  VRF-indexed prefix tree and epoch transparency log commitment architecture.
+* B. McMillion, F. Linker, *Key Transparency Protocol*, Internet-Draft
+  `draft-ietf-keytrans-protocol-06` (November 2026), Sections 3.2-3.4 (Log Tree, Prefix Tree,
+  and Combined Tree).
 * [B. Laurie, E. Messeri, R. Stradling, *Certificate Transparency Version 2.0*,
   RFC 9162][RFC9162], Section 2.1.3.
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
@@ -328,12 +333,57 @@ theorem length_ptProof {D : Type} (H : List UInt8 → D) (toBytes : D → List U
     cur
 
 /-- Verify a Key Transparency sparse prefix-tree inclusion (`result = some val`) or non-inclusion
-(`result = none`) proof for `idx` against `(depth, root)`. -/
+(`result = none`) proof for `idx` against `(depth, root)`, checking fixed digest width across all
+sibling digests against `(toBytes root).length`. -/
 @[expose] def verifyPrefixProof {D : Type} [DecidableEq D] (H : List UInt8 → D)
     (toBytes : D → List UInt8) (depth : ℕ) (idx : List Bool)
     (result : Option (List UInt8)) (siblings : List D) (root : D) : Bool :=
+  let digestLen := (toBytes root).length
   (idx.length == depth) && (siblings.length == depth) &&
+    siblings.all (fun s => (toBytes s).length == digestLen) &&
     (ptFoldProof H toBytes idx (H (ptLeafPreimage result)) siblings == root)
+
+private theorem ptEmptyAt_exists_hash {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (h : ℕ) : ∃ x, ptEmptyAt H toBytes h = H x := by
+  cases h <;> exact ⟨_, rfl⟩
+
+private theorem ptRoot_exists_hash {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (h : ℕ) (t : SparsePrefixTree) : ∃ x, ptRoot H toBytes h t = H x := by
+  cases h <;> cases t <;> exact ⟨_, rfl⟩
+
+private theorem mem_ptProof_exists_hash {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8) :
+    ∀ (d : ℕ) (t : SparsePrefixTree) (ix : List Bool) {s : D},
+      s ∈ ptProof H toBytes d t ix → ∃ x, s = H x
+  | 0, _, _, _, hs => by simp [ptProof] at hs
+  | _ + 1, _, [], _, hs => by simp [ptProof] at hs
+  | h + 1, .empty, _ :: bs, s, hs => by
+    rcases List.mem_append.mp hs with hs' | hs'
+    · exact mem_ptProof_exists_hash H toBytes h .empty bs hs'
+    · rw [List.mem_singleton.mp hs']
+      exact ptEmptyAt_exists_hash H toBytes h
+  | h + 1, .leaf _, _ :: bs, s, hs => by
+    rcases List.mem_append.mp hs with hs' | hs'
+    · exact mem_ptProof_exists_hash H toBytes h .empty bs hs'
+    · rw [List.mem_singleton.mp hs']
+      exact ptEmptyAt_exists_hash H toBytes h
+  | h + 1, .branch l r, b :: bs, s, hs => by
+    cases b <;> simp only [ptProof, Bool.false_eq_true, ↓reduceIte, List.mem_append,
+      List.mem_singleton] at hs
+    · rcases hs with hs' | rfl
+      · exact mem_ptProof_exists_hash H toBytes h l bs hs'
+      · exact ptRoot_exists_hash H toBytes h r
+    · rcases hs with hs' | rfl
+      · exact mem_ptProof_exists_hash H toBytes h r bs hs'
+      · exact ptRoot_exists_hash H toBytes h l
+
+private theorem mth_exists_hash {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (xs : List (List UInt8)) : ∃ w, mth H toBytes xs = H w := by
+  match xs with
+  | [] => exact ⟨[], mth_nil H toBytes⟩
+  | [x] => exact ⟨leafHashInput x, mth_singleton H toBytes x⟩
+  | x :: y :: rest =>
+    rw [mth_of_two_le H toBytes (by simp)]
+    exact ⟨_, rfl⟩
 
 private theorem ptFoldProof_cons_append {D : Type} (H : List UInt8 → D) (toBytes : D → List UInt8)
     (b : Bool) (bs : List Bool) (cur sib : D) (rest : List D) (hlen : bs.length = rest.length) :
@@ -345,11 +395,12 @@ private theorem ptFoldProof_cons_append {D : Type} (H : List UInt8 → D) (toByt
   simp [List.foldl_append]
 
 /-- **Completeness of Key Transparency sparse prefix-tree proofs (both inclusion and
-non-inclusion)**: for any `SparsePrefixTree` and any `depth`-bit index `idx`, `ptProof` verifies
-`ptLookup depth t idx` (whether `some val` or `none`) against `ptRoot H toBytes depth t`. -/
+non-inclusion)**: given a constant-serialized-length hash `H`, for any `SparsePrefixTree` and any
+`depth`-bit index `idx`, `ptProof` verifies `ptLookup depth t idx` (whether `some val` or `none`)
+against `ptRoot H toBytes depth t`. -/
 theorem verifyPrefixProof_ptProof {D : Type} [DecidableEq D] (H : List UInt8 → D)
-    (toBytes : D → List UInt8) (depth : ℕ) (t : SparsePrefixTree) (idx : List Bool)
-    (hlen : idx.length = depth) :
+    (toBytes : D → List UInt8) (hHlen : ∃ ℓ, ∀ x, (toBytes (H x)).length = ℓ)
+    (depth : ℕ) (t : SparsePrefixTree) (idx : List Bool) (hlen : idx.length = depth) :
     verifyPrefixProof H toBytes depth idx (ptLookup depth t idx)
       (ptProof H toBytes depth t idx) (ptRoot H toBytes depth t) = true := by
   have hfold : ∀ (d : ℕ) (tr : SparsePrefixTree) (ix : List Bool), ix.length = d →
@@ -392,8 +443,16 @@ theorem verifyPrefixProof_ptProof {D : Type} [DecidableEq D] (H : List UInt8 →
             rw [ptFoldProof_cons_append H toBytes true bs _ _ _
               (by rw [hbs, length_ptProof _ _ _ _ _ hbs])]
             simp [ih r bs hbs]
+  obtain ⟨ℓ, hℓ⟩ := hHlen
+  obtain ⟨xr, hxr⟩ := ptRoot_exists_hash H toBytes depth t
+  have hall : (ptProof H toBytes depth t idx).all
+      (fun s => (toBytes s).length == (toBytes (ptRoot H toBytes depth t)).length) = true := by
+    rw [List.all_eq_true]
+    intro s hs
+    obtain ⟨xs, rfl⟩ := mem_ptProof_exists_hash H toBytes depth t idx hs
+    simp [hxr, hℓ]
   unfold verifyPrefixProof
-  simp [hlen, length_ptProof H toBytes depth t idx hlen, hfold depth t idx hlen]
+  simp [hlen, length_ptProof H toBytes depth t idx hlen, hall, hfold depth t idx hlen]
 
 /-! ### Explicit two-proof prefix-tree collision extraction and polytime certificate -/
 
@@ -428,8 +487,8 @@ theorem extractPrefixCollision_spec {D : Type} [DecidableEq D] {H : List UInt8 �
       u ≠ v ∧ H u = H v := by
   unfold verifyPrefixProof at h1 h2
   simp only [Bool.and_eq_true, beq_iff_eq] at h1 h2
-  obtain ⟨⟨hidx, hs1⟩, hf1⟩ := h1
-  obtain ⟨⟨_, hs2⟩, hf2⟩ := h2
+  obtain ⟨⟨⟨hidx, hs1⟩, _⟩, hf1⟩ := h1
+  obtain ⟨⟨⟨_, hs2⟩, _⟩, hf2⟩ := h2
   refine stickyCollisionFold_spec
     (fun (_ : Unit) d₁ d₂ elems => ∃ bits s₁ s₂,
       bits.zip (s₁.zip s₂) = elems ∧ bits.length = s₁.length ∧ bits.length = s₂.length ∧
@@ -567,13 +626,15 @@ enc_structure encKTLookupReceipt (D : Type) (encD : D ↪ List Bool)
   { vrfIndex, vrfProof, epochTreeRoot, epochLogProof, prefixSiblings }
 
 /-- Verify a Key Transparency lookup receipt against VRF verification predicate `vrfVerify`,
-`vrfPK`, `label`, `epoch`, `numEpochs`, `logRoot`, and claimed lookup outcome `valueOpt`. -/
+`vrfPK`, `label`, `epoch`, `numEpochs`, `logRoot`, and claimed lookup outcome `valueOpt`, checking
+that `receipt.epochTreeRoot` has the same serialized digest width as `logRoot`. -/
 @[expose] def ktVerifyLookup {D PK VRFProof : Type} [DecidableEq D]
     (H : List UInt8 → D) (toBytes : D → List UInt8) (depth : ℕ)
     (vrfVerify : PK → List UInt8 → List Bool → VRFProof → Bool)
     (vrfPK : PK) (label : List UInt8) (epoch numEpochs : ℕ) (logRoot : D)
     (valueOpt : Option (List UInt8)) (receipt : KTLookupReceipt D VRFProof) : Bool :=
   vrfVerify vrfPK label receipt.vrfIndex receipt.vrfProof &&
+    ((toBytes receipt.epochTreeRoot).length == (toBytes logRoot).length) &&
     verifyInclusion H toBytes epoch numEpochs (toBytes receipt.epochTreeRoot)
       receipt.epochLogProof logRoot &&
     verifyPrefixProof H toBytes depth receipt.vrfIndex valueOpt
@@ -599,9 +660,16 @@ theorem ktVerifyLookup_ktBuildLookupReceipt {D PK VRFProof : Type} [DecidableEq 
   have hinc := verifyInclusion_inclusionProof H toBytes hHlen (ktEpochRoots H toBytes depth epochs)
     (index := epoch) (by simpa [ktEpochRoots] using he)
   simp only [ktEpochRoots, List.length_map, List.getElem_map] at hinc
-  have hpre := verifyPrefixProof_ptProof H toBytes depth epochs[epoch] vrfIndex hlen
+  have hpre := verifyPrefixProof_ptProof H toBytes hHlen depth epochs[epoch] vrfIndex hlen
+  obtain ⟨ℓ, hℓ⟩ := hHlen
+  obtain ⟨xe, hxe⟩ := ptRoot_exists_hash H toBytes depth epochs[epoch]
+  obtain ⟨xl, hxl⟩ := mth_exists_hash H toBytes (ktEpochRoots H toBytes depth epochs)
+  have hwidth : ((toBytes (ptRoot H toBytes depth epochs[epoch])).length ==
+      (toBytes (ktLogRoot H toBytes depth epochs)).length) = true := by
+    simp [ktLogRoot, hxe, hxl, hℓ]
+  unfold ktLogRoot ktEpochRoots at hwidth
   unfold ktVerifyLookup ktBuildLookupReceipt ktLogRoot ktEpochRoots
-  simp only [hget, hvrf, hinc, hpre, Bool.and_self]
+  simp only [hget, hvrf, hwidth, hinc, hpre, Bool.and_self]
 
 /-! ### Key Transparency directory-binding & VRF-uniqueness security games and reductions -/
 
@@ -921,7 +989,7 @@ theorem succProbability_ktDirectoryEquivocationGame_le {Param : Type} {Digest : 
               index₂ := out.receipt₂.vrfIndex, proof₂ := out.receipt₂.vrfProof } = true := by
           unfold ktVerifyLookup at hk1 hk2
           simp only [Bool.and_eq_true] at hk1 hk2
-          simp [isVRFUniquenessBreak, hpk, hidx, hk1.1.1, hk2.1.1]
+          simp [isVRFUniquenessBreak, hpk, hidx, hk1.1.1.1, hk2.1.1.1]
         simp [hvrf_win]
 
 /-- **PPT efficiency witness for `ktEquivocatorToVRFUniquenessBreaker`**: uniform strict PPT
@@ -1204,6 +1272,7 @@ proof for `(receipt.vrfIndex, valueOpt)` against `receipt.epochTreeRoot`. -/
   let vrfOk ← dleqVRFVerify F chalLen n d pk input receipt.vrfProof.output receipt.vrfProof.proof
   return vrfOk &&
     (receipt.vrfIndex == dleqKTIndex indexHash depth receipt.vrfProof.output) &&
+    ((toBytes receipt.epochTreeRoot).length == (toBytes logRoot).length) &&
     verifyInclusion H toBytes epoch numEpochs (toBytes receipt.epochTreeRoot)
       receipt.epochLogProof logRoot &&
     verifyPrefixProof H toBytes depth receipt.vrfIndex valueOpt
@@ -1253,7 +1322,13 @@ theorem dleqVRF_kt_word_complete {D : Type} [DecidableEq D]
         (ptLookup depth epochs[epoch] (dleqKTIndex indexHash depth evalOut.output))
         (ptProof H toBytes depth epochs[epoch] (dleqKTIndex indexHash depth evalOut.output))
         (ptRoot H toBytes depth epochs[epoch]) = true := fun evalOut =>
-    verifyPrefixProof_ptProof H toBytes depth epochs[epoch] _ (length_dleqKTIndex ..)
+    verifyPrefixProof_ptProof H toBytes hHlen depth epochs[epoch] _ (length_dleqKTIndex ..)
+  obtain ⟨ℓ, hℓ⟩ := hHlen
+  obtain ⟨xe, hxe⟩ := ptRoot_exists_hash H toBytes depth epochs[epoch]
+  obtain ⟨xl, hxl⟩ := mth_exists_hash H toBytes (ktEpochRoots H toBytes depth epochs)
+  have hwidth : ((toBytes (ptRoot H toBytes depth epochs[epoch])).length ==
+      (toBytes (ktLogRoot H toBytes depth epochs)).length) = true := by
+    simp [ktLogRoot, hxe, hxl, hℓ]
   rw [← dleqVRFVerify_of_eval F chalLen n d hsk hu cache]
   simp only [ProbComp.eval_bind]
   congr 1
@@ -1261,7 +1336,7 @@ theorem dleqVRF_kt_word_complete {D : Type} [DecidableEq D]
   cases evalOut with
   | none => rfl
   | some evalOut =>
-    simp only [dleqKTVerifyLookup, ktBuildLookupReceipt, hget, hinc, hpre evalOut,
+    simp only [dleqKTVerifyLookup, ktBuildLookupReceipt, hget, hwidth, hinc, hpre evalOut,
       beq_self_eq_true, Bool.and_true, ProbOracleComp.runState_bind,
       ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure,
       ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]

@@ -15,11 +15,11 @@ import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 
 /-!
-# Polynomial-Time Certificates for RFC 9942 SCITT MMR Collision Extractors
+# Polynomial-Time Certificates for SCITT-Inspired MMR Collision Extractors
 
 Stacking on `CslibFrontier.Crypto.Protocols.Transparency.SCITTPolyTimeCore`, this module certifies
 uniform polynomial-time computability (`Turing.MultiTapeTM.ComputableInPolyTime`) for the full
-SCITT MMR ascent, inclusion, and consistency collision extractors of
+SCITT-inspired MMR ascent, inclusion, and consistency collision extractors of
 `CslibFrontier.Crypto.Protocols.Transparency.SCITT`:
 
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_extractMMRAscentCollision`
@@ -31,6 +31,13 @@ SCITT MMR ascent, inclusion, and consistency collision extractors of
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_extractMMRAscentCollision`
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_extractMMRInclusionCollision`
 * `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_extractMMRConsistencyCollision`
+
+## References
+
+* H. Birkholz, A. Delignat-Lavaud, C. Fournet, Y. Deshpande, S. Lasker, *An Architecture for
+  Trustworthy and Transparent Digital Supply Chains*, RFC 9943 (June 2026), Sections 5.1.3 and 7.
+* R. Bryce, J. Geater, *COSE Receipts for MMRs*, Internet-Draft
+  `draft-bryce-cose-receipts-mmr-profile-05` (November 2026), Sections 3-7.
 -/
 
 public section

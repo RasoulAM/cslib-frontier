@@ -17,7 +17,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
-# Probabilistic Security Games and CRHF Reductions for RFC 9942 SCITT MMR Receipts
+# Probabilistic Security Games and CRHF Reductions for SCITT-Inspired MMR Receipts
 
 This module lifts the deterministic collision extractors of
 `CslibFrontier.Crypto.Protocols.Transparency.SCITT` (with their polynomial-time certificates from
@@ -77,9 +77,13 @@ zero-loss, uniform strict-PPT reductions to setup-parameterized collision resist
 
 ## References
 
-* H. Birkholz, A. Delignat-Lavaud, C. Fournet, A. Deshpande, S. Lasker, *An Architecture for
-  Trustworthy and Transparent Digital Supply Chains* / *COSE Receipts* (IETF SCITT / RFC 9942,
-  locator not verified).
+* H. Birkholz, A. Delignat-Lavaud, C. Fournet, Y. Deshpande, S. Lasker, *An Architecture for
+  Trustworthy and Transparent Digital Supply Chains*, RFC 9943 (June 2026), Sections 5.1.3 and 7.
+* O. Steele, H. Birkholz, A. Delignat-Lavaud, C. Fournet, *CBOR Object Signing and Encryption
+  (COSE) Receipts*, RFC 9942 (June 2026), Sections 4-5 (COSE receipt framework and
+  `RFC9162_SHA256` profile; does not specify an MMR profile).
+* R. Bryce, J. Geater, *COSE Receipts for MMRs*, Internet-Draft
+  `draft-bryce-cose-receipts-mmr-profile-05` (November 2026), Sections 3-7.
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
   Version 0.6][BonehShoup2023], Sections 8.1-8.1.1 (Attack Game 8.1 and Definitions 8.1-8.2,
   printed pp. 290-291).
