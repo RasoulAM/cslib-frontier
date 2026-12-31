@@ -408,6 +408,21 @@ class IndexTests(unittest.TestCase):
             self.assertLess(len(search["picker"]), 5)
             self.assertGreater(search["faded"], 20)
 
+            # Follow the guide's class comparisons and ensure unrelated cells do not inherit the link.
+            views = run([
+                {"load": "#tab=uniform&cls=L"},
+                {"hash": "#tab=uniform&cell=L%3ANL"},
+                {"hash": "#tab=uniform&cell=NL%3AL"},
+                {"hash": "#tab=descriptive&cell=FO%3AFO%28TC%29"},
+                {"hash": "#tab=descriptive&cell=FO%28TC%29%3AFO"},
+                {"hash": "#tab=uniform&cell=NL%3AP"},
+            ])
+            article = "../guide/Reachability/#reachability"
+            for view in views[:-1]:
+                self.assertIn(article, view["guideLinks"])
+            self.assertTrue(views[-1]["drawerOpen"])
+            self.assertNotIn(article, views[-1]["guideLinks"])
+
     def test_uniform_separation_paths_clear_unrelated_nodes(self) -> None:
         js_bin = shutil.which("node") or shutil.which("gjs")
         if not js_bin:

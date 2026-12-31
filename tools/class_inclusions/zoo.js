@@ -623,6 +623,19 @@
     return html;
   }
 
+  // Keep the example separate from the proof chain, especially for ordered structures.
+  function reachabilityGuide(tabId, a, b = a) {
+    let question;
+    if (tabId === "uniform" && [a, b].every((x) => x === "L" || x === "NL")) {
+      question = "What changes when reachability has a distance limit?";
+    } else if (tabId === "descriptive" && [a, b].every((x) => x === "FO" || x === "FO(TC)")) {
+      question = "Can first-order logic express reachability with only equality and adjacency?";
+    } else {
+      return "";
+    }
+    return `<p class="zoo-sub">Guide · <a href="../guide/Reachability/#reachability">${question}</a></p>`;
+  }
+
   function openCellDrawer(tabId, a, b) {
     const tab = has(TABS, tabId) ? TABS[tabId] : null;
     if (!tab || !drawer) return;
@@ -670,7 +683,7 @@
       }
     }
 
-    drawer.innerHTML = body;
+    drawer.innerHTML = body + reachabilityGuide(tabId, a, b);
     drawer.hidden = false;
     drawer.querySelector(".zoo-drawer-close").onclick = closeDrawer;
     drawer.querySelectorAll("[data-jump]").forEach((link) => {
@@ -698,6 +711,7 @@
       `<button type="button" class="zoo-drawer-close" aria-label="Close drawer">✕</button></div>` +
       `<div class="zoo-badge zoo-badge-fam" style="--fam-col:${esc(famCol)}">${esc(c.familyLabel)}</div>` +
       `<p class="zoo-sub">${esc(c.desc)}</p>` +
+      reachabilityGuide(tabId, cls) +
       (peers.length
         ? `<p class="zoo-sub"><strong>Equal in cluster (${cluster.eqProved ? "proved" : "literature"}):</strong> ` +
           peers.map((m) =>

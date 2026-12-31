@@ -42,6 +42,10 @@ open Cslib.Complexity
   interpretation of Goldreich's January 2007 draft, Exercise 5.24. The triangle shows why the
   distinction matters.
 
+For original sources, exact hypotheses and review notes, compare the records for
+[connectivity][ustcon], [distance at most `K`][at-most] and
+[shortest distance exactly `K`][exact]. The last record explains why the wording matters.
+
 These results concern valid inputs. The graph encoding {name}`encUSTCON` gives the number of
 vertices and the two terminals in unary, followed by the adjacency matrix. The distance problems
 use {name}`encUDistance`, which frames that encoding and appends `K` in binary. Fixing `K` in
@@ -93,6 +97,11 @@ example {α : Type} (enc : α ↪ List Bool)
     (UDistanceAtMost.logSpaceHard.subset_L h enc)
 ```
 
+Which direction is missing? The class atlas links to the [proof of `L ⊆ NL`][forward].
+Reverse the inclusion to see the [open question][reverse]. To explore what else contains
+each class, select it in the class list. Compare the
+[Complexity Zoo entry for `L`][zoo-l] with [its entry for `NL`][zoo-nl].
+
 For why the reduction and the algorithm can share logarithmic space, see
 {ref "space-complexity"}[Space Complexity].
 
@@ -116,3 +125,20 @@ vertices ({name}`Cslib.Logic.FO.Locality.card_le_of_realize_iff_reachable_pathGr
 Reingold's machine can use more memory as the input grows. The formula has to keep the same
 quantifier rank. To see what changes when the language itself gains a transitive closure
 operator, continue to {ref "operator-tc"}[Tuple Reachability].
+
+What if the vertices come in order? The [atlas comparison of `FO` and `FO(TC)`][fo-tc]
+allows order, numeric constants and bit tests on structures with at least two elements.
+The [proof that the inclusion is strict][tc-fo] uses a different question. Is the number
+of marked positions even? With deterministic transitive closure we can follow a scan
+from left to right, flipping one bit at each mark. No single first-order sentence can
+answer that question on all these inputs, even with the extra operations.
+
+[ustcon]: ../viz/results.html#r=reingold
+[at-most]: ../viz/results.html#r=undirected-distance-at-most-nl-complete
+[exact]: ../viz/results.html#r=undirected-shortest-distance-nl-complete
+[forward]: ../class-inclusions/#tab=uniform&cell=L%3ANL
+[reverse]: ../class-inclusions/#tab=uniform&cell=NL%3AL
+[fo-tc]: ../class-inclusions/#tab=descriptive&cell=FO%3AFO%28TC%29
+[tc-fo]: ../class-inclusions/#tab=descriptive&cell=FO%28TC%29%3AFO
+[zoo-l]: https://complexityzoo.net/Complexity_Zoo:L#l
+[zoo-nl]: https://complexityzoo.net/Complexity_Zoo:N#nl

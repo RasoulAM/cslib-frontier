@@ -108,6 +108,8 @@ const summary = () => {
     selectedCells: insp.querySelectorAll(".zoo-insp-item.cell-selected")
       .map((b) => `${b.attrs["data-a"]}:${b.attrs["data-b"]}`),
     drawerOpen: !!drawer && !drawer.hidden,
+    guideLinks: drawer && !drawer.hidden ? drawer.querySelectorAll("a[href]")
+      .map((link) => link.getAttribute("href")).filter((href) => href.startsWith("../guide/")) : [],
     faded: root.querySelectorAll(".h-node.q-miss").length,
   };
 };
