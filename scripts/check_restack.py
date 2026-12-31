@@ -7,22 +7,9 @@ A restack (merging `main` into a branch, or rebasing it) gives the PR a new head
 name heads. This script replays the approved change, from its base to APPROVED, onto the `main`
 commit that NEW is based on, using `git merge-tree`. That replay is what the merge
 queue would build from the approved head on that `main`. NEW passes when its tree equals the replay
-exactly: every path, mode and byte. The only exceptions are the `mk_all` aggregates (`AGGREGATES`).
-Each one in NEW passes exactly when it is what `lake exe mk_all` writes for NEW's own tree: the
-sorted imports of every module below the library root that NEW's `lakefile.toml` names, in hash
-order (#8486) or in the alphabetical order used before #8486 when NEW's base predates that rollout
-(unless APPROVED itself switches the order). The style
-(`module` with `public import`, or plain `import`) is taken three-way from the first lines of the
-aggregate in the approved change's base, the new base and APPROVED: the style they all share, or
-APPROVED's when the approved change switches it (which the result reports), and otherwise the
-replay's. The replay's aggregate is not a reference, since a merge can keep deleted imports or
-misorder added ones, and CI's `lake exe mk_all --check` pins the content anyway. When that content
-cannot be derived (an unsupported Lake layout, a symbolic link, a module path that `mk_all` would
-escape, an aggregate deleted on either side, or a style left to a replay that conflicted on its
-first line), the aggregate is compared
-with the replay like any other file, and the result says so. A replay conflict on any other file,
-and any other difference, is reported, so moving, reordering or editing the PR's lines during a
-conflict resolution never passes.
+exactly, including every path, mode and byte, and the replay has no conflicts. Even a conflict
+resolved to the replay's tentative content needs review. Lake discovers modules by glob (#19085),
+so no generated root import file needs special treatment.
 
 Bases: NEW is based on its merge base with `--base` (default `origin/main`; run `git fetch origin`
 first, since a stale ref only produces a false "differs"). APPROVED is based on its merge base
@@ -46,22 +33,14 @@ still carries them differs from the replay.
 
 The replay uses the attributes in the new head's base commit (`--attr-source`) and no others: it
 ignores `core.attributesFile` and the system file, and refuses to run when `info/attributes` sets
-anything. It pins the merge settings, including the rename limit. It runs the tracked `bibkeys`
-driver of `references.bib`, `sourcesmd` driver of `manual/sources.md` and `manual/sources/*.md`, `assumptionsmd` driver of
-`manual/programs-crypto-and-probability/assumptions.md`, `witnessesjson` driver of
-`scripts/reduction_witnesses_baseline.json`, and `leanagg` driver of the aggregates as this
-checkout's `scripts/resolve_bib_conflict.py`, `scripts/resolve_sources_conflict.py`,
-`scripts/resolve_assumptions_conflict.py`, `scripts/resolve_witnesses_conflict.py`, and
-`scripts/resolve_aggregate_conflict.py`, makes every other
-configured merge driver report a conflict, and refuses a configured driver that would shadow a
-built-in one (`text`, `binary`, `union`). History is read without replace refs, grafts or the
-commit-graph file, `GIT_TEST_*` variables are dropped, and a shallow repository is refused.
-Local Git configuration and history-rewriting state therefore cannot change the result. The script
-still trusts the object store and the refs it is given, so the non-author who queues reruns it in
-their own clone after `git fetch origin`. Run it from a checkout of current `origin/main`, not of
-the PR, since the replay runs this checkout's code. A `references.bib`, `manual/sources.md`,
-`manual/sources/*.md`, `manual/programs-crypto-and-probability/assumptions.md`, or
-`scripts/reduction_witnesses_baseline.json` merge written by its driver, with nothing else changed, passes.
+anything. The replay pins merge settings (including the rename limit) and binds repository
+drivers (`bibkeys`, `sourcesmd`, `assumptionsmd`, `witnessesjson`, and `leanagg` on older bases)
+to the resolvers in this checkout. Other configured drivers report a conflict. Configured
+drivers shadowing a built-in (`text`, `binary`, `union`) cause the check to refuse the replay.
+It ignores replace refs, grafts and the commit-graph file, drops `GIT_TEST_*` variables, and
+refuses shallow repositories. The script still trusts the object store and the refs it is given.
+The non-author who queues reruns it in their own clone after `git fetch origin`, from a checkout
+of current `origin/main`. The replay runs this checkout's code.
 
 Exit status: 0 when NEW is the replayed approved change; 1 when it differs (the differing paths
 and diffs are printed); 2 on a usage or Git error, including an approved change that is empty
@@ -75,23 +54,15 @@ merge queue tests in any case. The carry-forward rule is in AGENTS.md ("Restacks
 from __future__ import annotations
 
 import argparse
-import difflib
 import os
-import posixpath
 import re
 import shlex
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aggregate_order import import_key  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Root import aggregator(s) generated by `lake exe mk_all` (none remain after #13909 Stage 2b).
-AGGREGATES: tuple[str, ...] = ()
 # At most this many diff lines are printed per differing path.
 MAX_DIFF_LINES = 60
 # Fixed merge settings, so the replay does not depend on the caller's Git configuration.
@@ -107,8 +78,7 @@ BUILTIN_DRIVERS = frozenset({"text", "binary", "union"})
 UNSET_VARIABLES = ("GIT_ATTR_SOURCE", "GIT_CONFIG", "GIT_SHALLOW_FILE")
 # The drivers that `.gitattributes` names for `references.bib`, `manual/sources.md`,
 # `manual/programs-crypto-and-probability/assumptions.md`,
-# `scripts/reduction_witnesses_baseline.json`, and the aggregates, and this checkout's
-# implementations.
+# `scripts/reduction_witnesses_baseline.json`, and historical root imports (older bases).
 BIB_DRIVER = "bibkeys"
 BIB_RESOLVER = ROOT / "scripts" / "resolve_bib_conflict.py"
 SOURCES_DRIVER = "sourcesmd"
@@ -120,19 +90,10 @@ ASSUMPTIONS_RESOLVER = ROOT / "scripts" / "resolve_assumptions_conflict.py"
 WITNESSES_DRIVER = "witnessesjson"
 WITNESSES_RESOLVER = ROOT / "scripts" / "resolve_witnesses_conflict.py"
 CONFLICT_MARKER = re.compile(rb"^(<{7}|={7}|>{7})( |$)")
-# What `scripts/MkAll.lean` writes before the `public import` lines of a module-style aggregate.
-MODULE_PREAMBLE = b"module  -- shake: keep-all --deprecated_module: ignore\n\n"
-# A module path component that `mk_all` writes unescaped (the convention of `quick_check.py`).
-COMPONENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
-REGULAR_MODES = ("100644", "100755")
 
 
 class GitError(Exception):
     pass
-
-
-class Underivable(Exception):
-    """The content that `mk_all` writes for an aggregate cannot be derived with confidence."""
 
 
 def environment() -> dict[str, str]:
@@ -301,232 +262,6 @@ def tree_entries(root: Path, commit: str) -> dict[str, str]:
             for info, path in rows}
 
 
-def directory_parts(value: object) -> list[str]:
-    """The components of a Lake `srcDir` below the repository root."""
-    path = posixpath.normpath(value) if isinstance(value, str) and "\\" not in value else "/"
-    if path.startswith("/") or path == ".." or path.startswith("../"):
-        raise Underivable(f"unsupported source directory {value!r} in `lakefile.toml`")
-    return [] if path == "." else path.split("/")
-
-
-def _library_roots(root: Path, commit: str, entries: dict[str, str]
-                   ) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
-    """Each derivable aggregate that `mk_all` writes for `commit`, one per root of each
-    `[[lean_lib]]`, mapped to its library's source directory and its module directory (`""` is the
-    top level), together with per-target underivable reasons for roots whose own directory is
-    missing, not a directory, or duplicated."""
-    if "lakefile.lean" in entries:
-        raise Underivable("Lake reads `lakefile.lean`, which this check does not interpret")
-    content = blob(root, commit, "lakefile.toml")
-    if content is None or entries.get("lakefile.toml") not in REGULAR_MODES:
-        raise Underivable("there is no regular `lakefile.toml`")
-    try:
-        config = tomllib.loads(content.decode())
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise Underivable(f"`lakefile.toml` does not parse: {error}") from None
-    libraries = config.get("lean_lib", [])
-    if not isinstance(libraries, list) or not all(isinstance(lib, dict) for lib in libraries):
-        raise Underivable("`lakefile.toml` has an unexpected `lean_lib` table")
-    roots: dict[str, tuple[str, str]] = {}
-    errors: dict[str, str] = {}
-    seen: set[str] = set()
-    for library in libraries:
-        source = directory_parts(config.get("srcDir", ".")) + directory_parts(
-            library.get("srcDir", "."))
-        names = library.get("roots", [library.get("name")])
-        for name in names if isinstance(names, list) else [names]:
-            parts = name.split(".") if isinstance(name, str) else []
-            if not parts or not all(COMPONENT.fullmatch(part) for part in parts):
-                raise Underivable(f"unsupported library root {name!r} in `lakefile.toml`")
-            module_parts = source + parts
-            # `mk_all` resolves symbolic links; any non-directory ancestor could alias another root.
-            for depth in range(1, len(module_parts)):
-                if entries.get("/".join(module_parts[:depth]), "040000") != "040000":
-                    raise Underivable(f"`{'/'.join(module_parts[:depth])}` is not a directory")
-            directory = "/".join(module_parts)
-            target = f"{directory}.lean"
-            if target in seen:
-                roots.pop(target, None)
-                errors[target] = f"two library roots write `{target}`"
-                continue
-            seen.add(target)
-            mode = entries.get(directory)
-            if mode is None:
-                errors[target] = f"the library root directory `{directory}` is missing"
-            elif mode != "040000":
-                errors[target] = f"`{directory}` is not a directory"
-            else:
-                roots[target] = ("/".join(source), directory)
-    return roots, errors
-
-
-def library_roots(root: Path, commit: str, entries: dict[str, str]) -> dict[str, tuple[str, str]]:
-    """Each derivable aggregate that `mk_all` writes for `commit`, one per root of each
-    `[[lean_lib]]`, mapped to its library's source directory and its module directory (`""` is the
-    top level)."""
-    return _library_roots(root, commit, entries)[0]
-
-
-def canonical_aggregate(entries: dict[str, str], source: str, directory: str,
-                        module_style: bool, *, hash_order: bool = True) -> bytes:
-    """What `scripts/MkAll.lean` writes for the library root `directory`: an import of every module
-    file below it, named relative to the library's `source` directory, in `mk_all`'s hash order
-    (`aggregate_order.import_key`) when `hash_order` holds and alphabetically otherwise, after the
-    module-style preamble when `module_style` holds."""
-    names = []
-    for path, mode in entries.items():
-        if not path.startswith(f"{directory}/"):
-            continue
-        if mode not in (*REGULAR_MODES, "040000"):
-            raise Underivable(f"`{path}` is a symbolic link or submodule")
-        if path.endswith(".lean"):
-            parts = path[len(source) + 1 if source else 0:-len(".lean")].split("/")
-            if mode not in REGULAR_MODES or not all(COMPONENT.fullmatch(part) for part in parts):
-                raise Underivable(f"`mk_all` would not import `{path}` by a plain module name")
-            names.append(".".join(parts))
-    keyword = b"public import " if module_style else b"import "
-    ordered = sorted(names, key=import_key) if hash_order else sorted(names)
-    imports = b"\n".join(keyword + name.encode() for name in ordered)
-    return (MODULE_PREAMBLE if module_style else b"") + imports + b"\n"
-
-
-def commit_hash_order(root: Path, commit: str) -> bool | None:
-    """Whether `mk_all` at `commit` orders imports by hash (`True`) or alphabetically (`False`),
-    or `None` when a synthetic commit without `scripts/MkAll.lean` does not distinguish them."""
-    mk_all = blob(root, commit, "scripts/MkAll.lean")
-    if mk_all is not None:
-        return b"importHash" in mk_all
-    found: set[bool] = set()
-    for path in AGGREGATES:
-        content = blob(root, commit, path)
-        if content is None or any(CONFLICT_MARKER.match(line) for line in content.splitlines()):
-            continue
-        names = []
-        for line in content.splitlines():
-            if line.startswith(b"public import "):
-                names.append(line[len(b"public import "):].decode("utf-8", "replace"))
-            elif line.startswith(b"import "):
-                names.append(line[len(b"import "):].decode("utf-8", "replace"))
-        by_hash = names == sorted(names, key=import_key)
-        by_name = names == sorted(names)
-        if by_hash != by_name:
-            found.add(by_hash)
-    if len(found) == 1:
-        return next(iter(found))
-    if blob(root, commit, "scripts/aggregate_order.py") is not None:
-        return True
-    if blob(root, commit, "scripts/check_restack.py") is not None:
-        return False
-    return None
-
-
-def aggregate_hash_order(orders: tuple[bool | None, bool | None, bool | None]) -> bool:
-    """Whether `mk_all` should write an aggregate in hash order (`True`) or alphabetical order
-    (`False`), given `commit_hash_order` at the approved change's base, the new base and the
-    approved head.
-
-    When the approved change itself switches a settled order (`base != approved`), the approved
-    head's order wins; otherwise the new base's order rules when settled (so preflight on an older
-    head checks its base's alphabetical order while a restack onto current `main` requires hash
-    order), falling back to the approved head's or base's settled order and defaulting to `True`."""
-    base, onto, approved = orders
-    if base is not None and approved is not None and base != approved:
-        return approved
-    for candidate in (onto, approved, base):
-        if candidate is not None:
-            return candidate
-    return True
-
-
-def module_style(content: bytes) -> bool | None:
-    """Whether an aggregate is module-style, which `mk_all` infers from the file's header, or
-    `None` when its first line is a conflict marker."""
-    first = content.split(b"\n", 1)[0]
-    if CONFLICT_MARKER.match(first):
-        return None
-    return re.match(rb"module(\s|$)", first) is not None
-
-
-def aggregate_style(versions: tuple[bytes | None, bytes | None, bytes | None],
-                    replayed: bytes) -> tuple[bool, bool]:
-    """Whether `mk_all` should write an aggregate in module style, and whether the approved change
-    switches its style.
-
-    `versions` are the aggregate in the approved change's base, the new base and the approved head
-    (`None` where it is missing), and the style is taken three-way from their first lines. When
-    either side deletes the aggregate relative to the base, or none of the three versions has it,
-    the aggregate is underivable so a restack cannot silently resurrect a deleted file. When every
-    version present agrees, that is the style. When the approved change switches it, the approved
-    head's style wins. Otherwise the style is the replay's own, which is not known when the replay
-    conflicted on its first line. A restack cannot switch the style in any case."""
-    base_blob, onto_blob, approved_blob = versions
-    if base_blob is not None and approved_blob is None:
-        raise Underivable("the approved change deletes this aggregate")
-    if base_blob is not None and onto_blob is None:
-        raise Underivable("the new base deletes this aggregate")
-    styles = [None if version is None else module_style(version) for version in versions]
-    present = [style for style, version in zip(styles, versions) if version is not None]
-    if not present:
-        raise Underivable("none of base, new base and approved head has this aggregate")
-    if None not in present and len(set(present)) == 1:
-        return present[0], False
-    base, _, approved = styles
-    if base is not None and approved is not None and base != approved:
-        return approved, True
-    style = module_style(replayed)
-    if style is None:
-        raise Underivable("the replay conflicted in its header, and its base, new base and "
-                          "approved versions do not settle the module style")
-    return style, False
-
-
-def check_aggregates(root: Path, sides: tuple[str, str, str], replayed: str, new: str
-                     ) -> tuple[list[str], dict[str, list[str]], dict[str, str], dict[str, str]]:
-    """Sort the aggregates in the new head into those that are exactly what `mk_all` writes for its
-    tree, those that are not (with a diff from that content), and those whose content cannot be
-    derived (with the reason). Also name the style of each aggregate whose style the approved
-    change switches. `sides` are the approved change's base, the new base and the approved head,
-    from which `aggregate_style` takes the style, so a restack cannot switch it."""
-    entries = tree_entries(root, new)
-    present = [path for path in AGGREGATES if path in entries]
-    canonical: list[str] = []
-    wrong: dict[str, list[str]] = {}
-    underivable: dict[str, str] = {}
-    switched: dict[str, str] = {}
-    try:
-        roots, root_errors = _library_roots(root, new, entries)
-    except Underivable as error:
-        return canonical, wrong, {path: str(error) for path in present}, switched
-    hash_order = aggregate_hash_order(tuple(commit_hash_order(root, side) for side in sides))
-    for path in present:
-        replayed_content = blob(root, replayed, path)
-        try:
-            if path in root_errors:
-                raise Underivable(root_errors[path])
-            if path not in roots:
-                raise Underivable("`lakefile.toml` names no library root that `mk_all` writes here")
-            if replayed_content is None:
-                raise Underivable("the replay has no such file to take the module style from")
-            base, onto, approved = (blob(root, side, path) for side in sides)
-            style, switch = aggregate_style((base, onto, approved), replayed_content)
-            expected = canonical_aggregate(entries, *roots[path], style, hash_order=hash_order)
-        except Underivable as error:
-            underivable[path] = str(error)
-            continue
-        if switch:
-            switched[path] = "module" if style else "plain"
-        actual = blob(root, new, path)
-        if actual == expected and entries[path] == "100644":
-            canonical.append(path)
-            continue
-        diff = difflib.unified_diff(expected.decode().split("\n"),
-                                    (actual or b"").decode("utf-8", "replace").split("\n"),
-                                    f"mk_all/{path}", f"new/{path}", lineterm="", n=1)
-        mode = [] if entries[path] == "100644" else [f"new mode {entries[path]}, not 100644"]
-        wrong[path] = excerpt(mode + list(diff))
-    return canonical, wrong, underivable, switched
-
-
 def excerpt(lines: list[str]) -> list[str]:
     shown = ["  " + line.replace("\r", "\\r") for line in lines[:MAX_DIFF_LINES] if line]
     if len(lines) > MAX_DIFF_LINES:
@@ -580,8 +315,6 @@ def main(argv: list[str] | None = None) -> int:
         differing = [] if replayed == new_tree else changed_paths(root, replayed, new_tree)
         if replayed != new_tree and not differing:
             raise GitError("the trees differ but no differing path was found")
-        canonical, wrong, underivable, switched = check_aggregates(
-            root, (approved_base, new_base, approved), replayed, new)
     except GitError as error:
         print(f"check_restack: {error}", file=sys.stderr)
         return 2
@@ -591,36 +324,19 @@ def main(argv: list[str] | None = None) -> int:
              f"new {new[:12]}")
     # A conflicted path needs review even when the new head matches the replay's tentative content
     # (as when it keeps a file that `main` deleted). Identical trees pass only without conflicts.
-    # An aggregate is judged by what `mk_all` writes for the new head instead, where that is known.
-    suspect = set(differing) | conflicts
-    accepted = sorted(suspect & set(canonical))
-    rejected = sorted((suspect - set(canonical)) | set(wrong))
+    rejected = sorted(set(differing) | conflicts)
     if not rejected:
-        note = (f"; aggregates as `lake exe mk_all` writes them for the new head, unlike the "
-                f"replay: {', '.join(accepted)}" if accepted else "")
-        note += "".join(f"; {path} compared with the replay only, since its `mk_all` content "
-                        f"could not be derived: {reason}" for path, reason in underivable.items())
-        note += "".join(f"; the approved change switches {path} to {style} style"
-                        for path, style in switched.items())
-        print(f"Restack check: identical to the approved change: {heads}{note}. "
+        print(f"Restack check: identical to the approved change: {heads}. "
               f"Command: python3 scripts/check_restack.py {approved} {new}"
               + (f" --approved-base {args.approved_base}" if args.approved_base else "")
               + (f" --base {args.base}" if args.base != "origin/main" else ""))
         return 0
     print(f"Restack check: differs from the approved change: {heads}.")
     for path in rejected:
-        if path in wrong:
-            reason = ("not what `lake exe mk_all` writes for the new head's tree; "
-                      "regenerate it with `lake exe mk_all`")
-            if path in switched:
-                reason += f" in {switched[path]} style, which the approved change switches it to"
-        else:
-            reason = ("the replay conflicted here; review how it was resolved" if path in conflicts
-                      else "the new head differs from the replayed approved change")
-            if path in underivable:
-                reason += f" (its `mk_all` content could not be derived: {underivable[path]})"
+        reason = ("the replay conflicted here; review how it was resolved" if path in conflicts
+                  else "the new head differs from the replayed approved change")
         print(f"{path!r}: {reason}" if not path.isprintable() else f"{path}: {reason}")
-        print("\n".join(wrong[path] if path in wrong else show(root, replayed, new, path)))
+        print("\n".join(show(root, replayed, new, path)))
     return 1
 
 

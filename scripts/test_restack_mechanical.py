@@ -32,8 +32,7 @@ GIT_ENV = {
 }
 
 LAKEFILE = 'name = "fixture"\n\n[[lean_lib]]\nname = "CslibFrontier"\n'
-PREAMBLE = "module  -- shake: keep-all --deprecated_module: ignore\n\n"
-ATTRIBUTES = ("CslibFrontier.lean merge=leanagg\nreferences.bib merge=bibkeys\n"
+ATTRIBUTES = ("references.bib merge=bibkeys\n"
               "bib/*.bib merge=bibkeys\n"
               "manual/sources.md merge=sourcesmd\n"
               "manual/sources/*.md merge=sourcesmd\n"
@@ -77,11 +76,6 @@ def witness_entry(module: str, kind: str = "gap", why: str = "tracked in #5293",
 def witnesses_doc(entries: dict[str, dict]) -> str:
     return rwf.baseline_text(entries)
 
-def aggregate(*names: str) -> str:
-    """`CslibFrontier.lean` importing `CslibFrontier.<name>` for each name, in the order given; as
-    in `test_check_restack.py`, the fixture names' alphabetical order is `mk_all`'s hash order."""
-    return PREAMBLE + "".join(f"public import CslibFrontier.{name}\n" for name in names)
-
 
 def modules(*names: str) -> dict[str, str]:
     return {f"CslibFrontier/{name}.lean": f"theorem {name.lower()}_holds : True := trivial\n"
@@ -99,16 +93,6 @@ def bib(*entries: str) -> str:
 @unittest.skipUnless(shutil.which("git"), "git is required")
 class RestackMechanicalTests(unittest.TestCase):
     def setUp(self) -> None:
-        agg_patch = mock.patch.object(restack_mechanical.cr, "AGGREGATES", ("CslibFrontier.lean",))
-        gen_patch = mock.patch.object(
-            restack_mechanical,
-            "GENERATED",
-            restack_mechanical.GENERATED | {"CslibFrontier.lean"},
-        )
-        agg_patch.start()
-        gen_patch.start()
-        self.addCleanup(gen_patch.stop)
-        self.addCleanup(agg_patch.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
@@ -128,13 +112,8 @@ class RestackMechanicalTests(unittest.TestCase):
         self.git("config", "receive.autogc", "false", root=self.origin)
         self.git("remote", "add", "origin", str(self.origin))
         scripts = {f"scripts/{name}": (ROOT / "scripts" / name).read_text() for name in SCRIPTS}
-        scripts["scripts/check_restack.py"] = scripts["scripts/check_restack.py"].replace(
-            "AGGREGATES: tuple[str, ...] = ()",
-            'AGGREGATES: tuple[str, ...] = ("CslibFrontier.lean",)',
-        )
         self.commit("base", {"lakefile.toml": LAKEFILE, ".gitattributes": ATTRIBUTES,
                              ".gitignore": ".lake/\n",
-                             "CslibFrontier.lean": aggregate("Ant", "Cap", "Emu"),
                              **modules("Ant", "Cap", "Emu"), "Lib.lean": LIB,
                              "references.bib": bib(entry("a"), entry("c"), entry("e")), **scripts})
         self.git("push", "-q", "origin", "main")
@@ -158,8 +137,7 @@ class RestackMechanicalTests(unittest.TestCase):
     def feature(self, files: dict[str, str | None] | None = None) -> str:
         """Push a PR branch (number 7) adding `CslibFrontier.Bee`; returns its head."""
         self.git("checkout", "-q", "-b", "feature", "main")
-        head = self.commit("feature", files or {
-            "CslibFrontier.lean": aggregate("Ant", "Bee", "Cap", "Emu"), **modules("Bee")})
+        head = self.commit("feature", files or modules("Bee"))
         self.publish(head)
         return head
 
@@ -195,10 +173,11 @@ class RestackMechanicalTests(unittest.TestCase):
                 self.git("rev-parse", "HEAD"), self.git("status", "--porcelain", "--ignored"),
                 self.git("for-each-ref", root=self.origin))
 
-    def aggregate_conflict(self) -> str:
-        approved = self.feature()
-        self.on_main({"CslibFrontier.lean": aggregate("Ant", "Bees", "Cap", "Emu"),
-                      **modules("Bees")})
+    def bib_conflict(self) -> str:
+        approved = self.feature({
+            "references.bib": bib(entry("a"), entry("b"), entry("c"), entry("e")),
+        })
+        self.on_main({"references.bib": bib(entry("a"), entry("bb"), entry("c"), entry("e"))})
         return approved
 
     def assert_restacked(self, old: str, code: int, out: str) -> str:
@@ -218,49 +197,24 @@ class RestackMechanicalTests(unittest.TestCase):
 
     # Mechanical restacks.
 
-    def test_aggregate_conflict_is_merged_regenerated_and_pushed(self) -> None:
-        approved = self.aggregate_conflict()
-        before = self.git("status", "--porcelain", "--ignored"), self.git("rev-parse", "HEAD")
+    def test_root_import_conflict_is_not_mechanical(self) -> None:
+        path = "CslibFrontier.lean"
+        self.on_main({path: "import CslibFrontier.Cap\n"})
+        approved = self.feature({path: "import CslibFrontier.Bee\nimport CslibFrontier.Cap\n",
+                                 **modules("Bee")})
+        self.on_main({path: "import CslibFrontier.Ant\nimport CslibFrontier.Cap\n"})
         code, out = self.run_script(approved, "--push")
-        new = self.assert_restacked(approved, code, out)
-        self.assertIn("in: CslibFrontier.lean", out)
-        self.assertEqual(self.git("show", f"{new}:CslibFrontier.lean"),
-                         aggregate("Ant", "Bee", "Bees", "Cap", "Emu").rstrip("\n"))
-        self.assertEqual((self.git("status", "--porcelain", "--ignored"),
-                          self.git("rev-parse", "HEAD")), before)
+        self.assertEqual((code, self.remote()), (1, approved), out)
+        self.assertIn(f"outside generated files: {path}", out)
 
-    def alphabetical_rollout_base(self) -> None:
-        """Set `main` to a pre-#8486 commit without `aggregate_order.py` and with `A`, `C`, `D`, `E`
-        in alphabetical order (`mk_all` hash order is `A`, `D`, `C`, `E`)."""
-        self.on_main({"scripts/aggregate_order.py": None,
-                      "CslibFrontier/Ant.lean": None, "CslibFrontier/Cap.lean": None,
-                      "CslibFrontier/Emu.lean": None, **modules("A", "C", "D", "E"),
-                      "CslibFrontier.lean": aggregate("A", "C", "D", "E")})
-
-    def rollout_hash_order_on_main(self) -> None:
-        self.on_main({"scripts/aggregate_order.py":
-                      (ROOT / "scripts" / "aggregate_order.py").read_text(),
-                      "CslibFrontier.lean": aggregate("A", "D", "C", "E")})
-
-    def test_alphabetical_pr_adding_module_is_restacked_across_hash_rollout(self) -> None:
-        self.alphabetical_rollout_base()
-        approved = self.feature({"CslibFrontier.lean": aggregate("A", "B", "C", "D", "E"),
-                                 **modules("B")})
-        self.rollout_hash_order_on_main()
+    def test_unsupported_layout_still_refuses_a_mechanical_push(self) -> None:
+        self.on_main({"lakefile.toml": LAKEFILE + 'srcDir = "alias"\n'})
+        (self.root / "alias").symlink_to(".")
+        self.commit("symlinked source directory", {})
+        approved = self.bib_conflict()
         code, out = self.run_script(approved, "--push")
-        new = self.assert_restacked(approved, code, out)
-        self.assertIn("in: CslibFrontier.lean", out)
-        self.assertEqual(self.git("show", f"{new}:CslibFrontier.lean"),
-                         aggregate("A", "D", "C", "B", "E").rstrip("\n"))
-
-    def test_alphabetical_pr_without_aggregate_change_crosses_hash_rollout(self) -> None:
-        self.alphabetical_rollout_base()
-        approved = self.feature({"Lib.lean": LIB.replace("y := 2", "y := 3")})
-        self.rollout_hash_order_on_main()
-        code, out = self.run_script(approved, "--push", "--allow-clean")
-        new = self.assert_restacked(approved, code, out)
-        self.assertEqual(self.git("show", f"{new}:CslibFrontier.lean"),
-                         aggregate("A", "D", "C", "E").rstrip("\n"))
+        self.assertEqual((code, self.remote()), (1, approved), out)
+        self.assertIn("`alias` is not a directory", out)
 
     def test_bibliography_conflict_is_merged_by_key_and_pushed(self) -> None:
         approved = self.feature({"references.bib": bib(entry("a"), entry("b"), entry("c"),
@@ -275,11 +229,15 @@ class RestackMechanicalTests(unittest.TestCase):
                             + main_guard)
         self.on_main({"references.bib": bib(entry("a"), entry("bb"), entry("c"), entry("e")),
                       resolver: code})
+        before = self.git("status", "--porcelain", "--ignored"), self.git("rev-parse", "HEAD")
         code, out = self.run_script(approved, "--push")
         new = self.assert_restacked(approved, code, out)
         self.assertIn("in: references.bib", out)
         self.assertEqual(self.git("show", f"{new}:references.bib") + "\n",
                          bib(entry("a"), entry("b"), entry("bb"), entry("c"), entry("e")))
+
+        self.assertEqual((self.git("status", "--porcelain", "--ignored"),
+                          self.git("rev-parse", "HEAD")), before)
 
     def test_sharded_bib_conflict_is_merged_by_key(self) -> None:
         self.on_main({"bib/crypto.bib": bib(entry("a"), entry("c"), entry("e"))})
@@ -359,7 +317,7 @@ class RestackMechanicalTests(unittest.TestCase):
         self.assertEqual(self.git("show", f"{new}:{ASSUMPTIONS_PATH}") + "\n",
                          assumptions_doc(edited, added))
 
-    def test_assumptions_deletion_and_new_section_restack_with_aggregate_conflict(self) -> None:
+    def test_assumptions_deletion_and_new_section_restack_with_bib_conflict(self) -> None:
         base_doc = (
             assumptions_doc(assumption_row("Alpha"), assumption_row("Beta"))
             + "\n## Other\n\n"
@@ -380,13 +338,13 @@ class RestackMechanicalTests(unittest.TestCase):
             + assumption_row("Zeta") + "\n"
         )
         approved = self.feature({
-            "CslibFrontier.lean": aggregate("Ant", "Bee", "Cap", "Emu"),
+            "references.bib": bib(entry("a"), entry("b"), entry("c"), entry("e")),
             **modules("Bee"),
             ASSUMPTIONS_PATH: pr_doc,
         })
         main_doc = base_doc + assumption_row("Omega") + "\n"
         self.on_main({
-            "CslibFrontier.lean": aggregate("Ant", "Bees", "Cap", "Emu"),
+            "references.bib": bib(entry("a"), entry("bb"), entry("c"), entry("e")),
             **modules("Bees"),
             ASSUMPTIONS_PATH: main_doc,
         })
@@ -397,19 +355,19 @@ class RestackMechanicalTests(unittest.TestCase):
             pr_doc + assumption_row("Omega") + "\n",
         )
 
-    def test_witnesses_deletion_restacks_with_unrelated_aggregate_and_baseline_add(self) -> None:
+    def test_witnesses_deletion_restacks_with_unrelated_bib_conflict_and_baseline_add(self) -> None:
         base_entries = {
             "Cslib.Crypto.R01": witness_entry("CslibFrontier/Crypto/A.lean", why="stale"),
             "Cslib.Crypto.R02": witness_entry("CslibFrontier/Crypto/B.lean", why="keep"),
         }
         self.on_main({WITNESSES_PATH: witnesses_doc(base_entries)})
         approved = self.feature({
-            "CslibFrontier.lean": aggregate("Ant", "Bee", "Cap", "Emu"),
+            "references.bib": bib(entry("a"), entry("b"), entry("c"), entry("e")),
             **modules("Bee"),
             WITNESSES_PATH: witnesses_doc({"Cslib.Crypto.R02": base_entries["Cslib.Crypto.R02"]}),
         })
         self.on_main({
-            "CslibFrontier.lean": aggregate("Ant", "Bees", "Cap", "Emu"),
+            "references.bib": bib(entry("a"), entry("bb"), entry("c"), entry("e")),
             **modules("Bees"),
             WITNESSES_PATH: witnesses_doc({
                 **base_entries,
@@ -479,7 +437,7 @@ class RestackMechanicalTests(unittest.TestCase):
         )
 
     def test_dry_run_changes_nothing_but_origin_main(self) -> None:
-        approved = self.aggregate_conflict()
+        approved = self.bib_conflict()
         fetch_head = self.root / ".git" / "FETCH_HEAD"
         self.assertFalse(fetch_head.exists())
         before = self.state()
@@ -536,10 +494,14 @@ class RestackMechanicalTests(unittest.TestCase):
         self.assertIn("check_restack.py did not pass, so nothing is pushed", out)
 
     def test_conflict_in_another_path_is_refused(self) -> None:
-        approved = self.feature({"CslibFrontier.lean": aggregate("Ant", "Bee", "Cap", "Emu"),
-                                 **modules("Bee"), "Lib.lean": LIB.replace("y := 2", "y := 3")})
-        self.on_main({"CslibFrontier.lean": aggregate("Ant", "Bees", "Cap", "Emu"),
-                      **modules("Bees"), "Lib.lean": LIB.replace("y := 2", "y := 4")})
+        approved = self.feature({
+            "references.bib": bib(entry("a"), entry("b"), entry("c"), entry("e")),
+            **modules("Bee"), "Lib.lean": LIB.replace("y := 2", "y := 3"),
+        })
+        self.on_main({
+            "references.bib": bib(entry("a"), entry("bb"), entry("c"), entry("e")),
+            **modules("Bees"), "Lib.lean": LIB.replace("y := 2", "y := 4"),
+        })
         self.git("fetch", "-q", "origin")
         before = self.state()
         code, out = self.run_script(approved, "--push")
@@ -678,7 +640,7 @@ class RestackMechanicalTests(unittest.TestCase):
         self.assertEqual(self.remote(), approved_bad)
 
     def test_branch_moved_during_the_restack_is_not_overwritten(self) -> None:
-        approved = self.aggregate_conflict()
+        approved = self.bib_conflict()
         self.git("checkout", "-q", "feature")
         pushed = self.commit("a teammate's push", {"Notes.lean": "-- notes\n"})
         original = restack_mechanical.merge
@@ -695,13 +657,13 @@ class RestackMechanicalTests(unittest.TestCase):
         self.assertEqual(self.remote(), pushed)
 
     def test_head_other_than_the_one_github_reports_is_refused(self) -> None:
-        approved = self.aggregate_conflict()
+        approved = self.bib_conflict()
         code, out = self.run_script(approved, "--push", head=self.remote("refs/heads/main"))
         self.assertEqual((code, self.remote()), (1, approved), out)
         self.assertIn("the PR moved during the run", out)
 
     def test_unapproved_head_is_refused_before_any_merge(self) -> None:
-        approved = self.aggregate_conflict()
+        approved = self.bib_conflict()
         self.git("checkout", "-q", "feature")
         changed = self.commit("pushed after the approval", {"Lib.lean": LIB + "-- more\n"})
         self.publish(changed)
@@ -713,7 +675,7 @@ class RestackMechanicalTests(unittest.TestCase):
         self.assertIn("is not the approved change", out)
 
     def test_failed_final_check_is_not_pushed(self) -> None:
-        approved = self.aggregate_conflict()
+        approved = self.bib_conflict()
         with mock.patch.object(restack_mechanical, "run_check", return_value=1):
             code, out = self.run_script(approved, "--push")
         self.assertEqual((code, self.remote()), (1, approved), out)
@@ -725,9 +687,7 @@ class RestackMechanicalTests(unittest.TestCase):
         self.git("config", "merge.leanagg.driver", "true")
         self.git("config", "merge.assumptionsmd.driver", "true")
         self.git("config", "merge.witnessesjson.driver", "true")
-        approved = self.feature({"references.bib": bib(entry("a"), entry("b"), entry("c"),
-                                                       entry("e"))})
-        self.on_main({"references.bib": bib(entry("a"), entry("bb"), entry("c"), entry("e"))})
+        approved = self.bib_conflict()
         code, out = self.run_script(approved, "--push")
         new = self.assert_restacked(approved, code, out)
         self.assertIn("in: references.bib", out)
@@ -735,7 +695,7 @@ class RestackMechanicalTests(unittest.TestCase):
                          bib(entry("a"), entry("b"), entry("bb"), entry("c"), entry("e")))
 
     def test_cross_repo_fork_pushes_with_origin_ssh_scheme(self) -> None:
-        approved = self.aggregate_conflict()
+        approved = self.bib_conflict()
         self.git("remote", "set-url", "--push", "origin",
                  "git@github.com:cslib-community/cslib-frontier.git")
         fork = {"isCrossRepository": True, "maintainerCanModify": True,
@@ -754,16 +714,6 @@ class PushTargetTests(unittest.TestCase):
             "headRepositoryOwner": {"login": "alice"}, "headRepository": {"name": "fork"}}
 
     def setUp(self) -> None:
-        agg_patch = mock.patch.object(restack_mechanical.cr, "AGGREGATES", ("CslibFrontier.lean",))
-        gen_patch = mock.patch.object(
-            restack_mechanical,
-            "GENERATED",
-            restack_mechanical.GENERATED | {"CslibFrontier.lean"},
-        )
-        agg_patch.start()
-        gen_patch.start()
-        self.addCleanup(gen_patch.stop)
-        self.addCleanup(agg_patch.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
