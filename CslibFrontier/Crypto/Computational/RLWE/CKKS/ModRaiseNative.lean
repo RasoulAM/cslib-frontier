@@ -224,7 +224,7 @@ theorem coeffToSlotHalfResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → q ≠ 0) (b
     (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     coeffToSlotHalfResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (kskResidues ck)
         (List.ofFn fun j => List.ofFn (diagPt j).coeffs) (ctResidues ct) =
       ctResidues (coeffToSlotHalf b rotPow ck diagPt ct) := by
@@ -253,7 +253,7 @@ theorem slotToCoeffResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → q ≠ 0) (b : �
     (diagLo diagHi : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ctLo ctHi : Ciphertext (2 ^ m) q) :
     slotToCoeffResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (List.ofFn fun j => List.ofFn (diagLo j).coeffs)
         (List.ofFn fun j => List.ofFn (diagHi j).coeffs)
         (ctResidues ctLo) (ctResidues ctHi) =
@@ -262,7 +262,7 @@ theorem slotToCoeffResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → q ≠ 0) (b : �
   · subst hm
     have hdiag (dpt : Fin (2 ^ 0 / 2) → Negacyclic ℤ (2 ^ 0)) (ct : Ciphertext (2 ^ 0) q) :
         ckksDiagLinearResidues (2 ^ 0) q b ℓ
-          (List.ofFn fun j => kskResidues (rotPow j))
+          (kskFamilyResidues rotPow)
           (List.ofFn fun j => List.ofFn (dpt j).coeffs) (ctResidues ct) = ([0], [0]) := by
       simp [ckksDiagLinearResidues, ckksSparseDiagLinearResidues]
     rw [slotToCoeffResidues, hdiag, hdiag, slotToCoeff, diagLinear_zero_eq, diagLinear_zero_eq]
@@ -406,7 +406,7 @@ private example :
     let diagHi : Fin (2 ^ 2 / 2) → Negacyclic ℤ (2 ^ 2) :=
       ![Negacyclic.ofCoeffs ![-1, 2, 0, 1], Negacyclic.ofCoeffs ![3, -2, 1, 2]]
     let ckr := kskResidues ck
-    let rotr := List.ofFn fun j => kskResidues (rotPow j)
+    let rotr := kskFamilyResidues rotPow
     let diagLor := List.ofFn fun j => List.ofFn (diagLo j).coeffs
     let diagHir := List.ofFn fun j => List.ofFn (diagHi j).coeffs
     let c0 := ctResidues ct0
@@ -499,7 +499,7 @@ private example :
       slotToCoeffResidues (2 ^ 0) 0 3 0 [] [] [] (ctResidues ct1_0) (ctResidues ct1_0) =
         ctResidues (slotToCoeff 3 rot0 diag0 diag0 ct1_0 ct1_0) ∧
       coeffToSlotHalfResidues (2 ^ 0) 0 3 0
-          (List.ofFn fun j => kskResidues (rot0 j)) (kskResidues ck0_0)
+          (kskFamilyResidues rot0) (kskResidues ck0_0)
           (List.ofFn fun j => List.ofFn (diag0 j).coeffs) (ctResidues ct1_0) =
         ctResidues (coeffToSlotHalf 3 rot0 ck0_0 diag0 ct1_0) ∧
       conjugateResidues 2 1 0 0 [] (ctResidues z2_1) =
@@ -554,7 +554,7 @@ private example :
     let diag1_1 : Fin (2 ^ 1 / 2) → Negacyclic ℤ (2 ^ 1) := ![Negacyclic.ofCoeffs ![1, 0]]
     ∃ ct : Ciphertext (2 ^ 1) 0,
       coeffToSlotHalfResidues (2 ^ 1) 0 1 1
-          (List.ofFn fun j => kskResidues (rot1_1 j)) (kskResidues ck2_0_1)
+          (kskFamilyResidues rot1_1) (kskResidues ck2_0_1)
           (List.ofFn fun j => List.ofFn (diag1_1 j).coeffs) (ctResidues ct) ≠
         ctResidues (coeffToSlotHalf 1 rot1_1 ck2_0_1 diag1_1 ct) := by
   intro rot1_1 ck2_0_1 diag1_1
@@ -584,7 +584,7 @@ private example :
     let diag1_1 : Fin (2 ^ 1 / 2) → Negacyclic ℤ (2 ^ 1) := ![Negacyclic.ofCoeffs ![1, 0]]
     ∃ ctLo ctHi : Ciphertext (2 ^ 1) 0,
       slotToCoeffResidues (2 ^ 1) 0 0 0
-          (List.ofFn fun j => kskResidues (rot1_0 j))
+          (kskFamilyResidues rot1_0)
           (List.ofFn fun j => List.ofFn (diag1_1 j).coeffs)
           (List.ofFn fun j => List.ofFn (diag1_1 j).coeffs)
           (ctResidues ctLo) (ctResidues ctHi) ≠

@@ -114,7 +114,7 @@ theorem bgvInnerProductResidues_eq {m q ℓ : ℕ} (b : ℕ) (hq : 0 < q)
     (swapKey : KeySwitchKey (2 ^ m) q ℓ)
     (ct₁ ct₂ : Ciphertext (2 ^ m) q) :
     bgvInnerProductResidues (2 ^ m) q b ℓ (kskResidues rlk)
-        (List.ofFn fun r => kskResidues (rotKeys r)) (kskResidues swapKey)
+        (kskFamilyResidues rotKeys) (kskResidues swapKey)
         (ctResidues ct₁) (ctResidues ct₂) =
       ctResidues (bgvInnerProduct b ℓ rlk rotKeys swapKey ct₁ ct₂) := by
   let : NeZero q := ⟨hq.ne'⟩
@@ -129,7 +129,7 @@ theorem ckksInnerProductResidues_eq {m q q' ℓ : ℕ} (b : ℕ)
     (rotKeys : Fin (m - 1) → KeySwitchKey (2 ^ m) q' ℓ)
     (ct₁ ct₂ : Ciphertext (2 ^ m) q) :
     ckksInnerProductResidues (2 ^ m) q q' b ℓ (kskResidues rlk)
-        (List.ofFn fun r => kskResidues (rotKeys r))
+        (kskFamilyResidues rotKeys)
         (ctResidues ct₁) (ctResidues ct₂) =
       ctResidues (ckksInnerProduct b ℓ rlk rotKeys ct₁ ct₂) := by
   rw [ckksInnerProductResidues, ckksMulRescaleResidues_eq, ckksInnerProduct,
@@ -231,12 +231,12 @@ private example :
   have hckks := ckksInnerProductResidues_eq (m := 2) (q := 37) (q' := 13) 3
     kRlk37 ![kRot13] c1_37 c2_37
   rw [show kskResidues kRlk17 = kRlkL by decide,
-    show (List.ofFn fun r => kskResidues (![kRot17] r)) = [kRotL] by decide,
+    show kskFamilyResidues ![kRot17] = [kRotL] by decide,
     show kskResidues kSwap17 = kSwapL by decide,
     show ctResidues c1_17 = c1L by decide,
     show ctResidues c2_17 = c2L by decide] at hbgv
   rw [show kskResidues kRlk37 = kRlkL by decide,
-    show (List.ofFn fun r => kskResidues (![kRot13] r)) = [kRotL] by decide,
+    show kskFamilyResidues ![kRot13] = [kRotL] by decide,
     show ctResidues c1_37 = c1L by decide,
     show ctResidues c2_37 = c2L by decide] at hckks
   exact ⟨by decide +kernel, by decide +kernel, hbgv, hckks⟩
@@ -274,12 +274,17 @@ private example :
       ctResidues (ckksInnerProduct (m := 2) 1 1 k21 ![k21] 0 0) := by
   intro p37 k00 k20 k21 k213 k37 c37 c20
   exact ⟨bgvInnerProductResidues_eq (m := 2) 1 (by decide) k21 ![k21] k21 0 0,
-    by simpa using ckksInnerProductResidues_eq (m := 0) (q := 0) (q' := 0) 0 k00 Fin.elim0 0 0,
+    by simpa [kskFamilyResidues] using
+      ckksInnerProductResidues_eq (m := 0) (q := 0) (q' := 0) 0 k00 Fin.elim0 0 0,
     by decide,
-    by simpa using ckksInnerProductResidues_eq (m := 2) (q := 0) (q' := 0) 1 k20 ![k20] c20 c20,
-    by simpa using ckksInnerProductResidues_eq (m := 2) (q := 0) (q' := 13) 1 k20 ![k213] c20 c20,
-    by simpa using ckksInnerProductResidues_eq (m := 2) (q := 37) (q' := 0) 1 k37 ![k20] c37 c37,
-    by simpa using ckksInnerProductResidues_eq (m := 2) (q := 1) (q' := 1) 1 k21 ![k21] 0 0⟩
+    by simpa [kskFamilyResidues] using
+      ckksInnerProductResidues_eq (m := 2) (q := 0) (q' := 0) 1 k20 ![k20] c20 c20,
+    by simpa [kskFamilyResidues] using
+      ckksInnerProductResidues_eq (m := 2) (q := 0) (q' := 13) 1 k20 ![k213] c20 c20,
+    by simpa [kskFamilyResidues] using
+      ckksInnerProductResidues_eq (m := 2) (q := 37) (q' := 0) 1 k37 ![k20] c37 c37,
+    by simpa [kskFamilyResidues] using
+      ckksInnerProductResidues_eq (m := 2) (q := 1) (q' := 1) 1 k21 ![k21] 0 0⟩
 
 -- Concrete `≠` separation for the kept `0 < q` guard on `bgvInnerProductResidues_eq` at
 -- `(m = 0, q = 0)`.

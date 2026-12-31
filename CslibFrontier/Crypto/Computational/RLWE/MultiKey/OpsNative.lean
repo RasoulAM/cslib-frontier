@@ -552,7 +552,7 @@ private theorem mkAutomorphKeySwitchResidues_eq_q0 {n d b ℓ g : ℕ} (hg : Odd
       mkMapAutResidues d 0 g (mkCtResidues ct) = mkCtResidues (ct.mapAut g hg))
     (rotKeys : Fin n → KeySwitchKey d 0 ℓ) (ct : MKCiphertext n d 0) :
     mkAutomorphKeySwitchResidues d 0 b ℓ g
-        (List.ofFn fun i => kskResidues (rotKeys i)) (mkCtResidues ct) =
+        (kskFamilyResidues rotKeys) (mkCtResidues ct) =
       mkCtResidues (mkAutomorphKeySwitch b ℓ g hg rotKeys ct) := by
   have hadd0 (p : Negacyclic (ZMod 0) d) :
       addResidues 0 (padResidues d 0 (polyResidues p.coeffs)) (List.replicate d 0) =
@@ -572,11 +572,11 @@ private theorem mkAutomorphKeySwitchResidues_eq_q0 {n d b ℓ g : ℕ} (hg : Odd
       materializePoly_eq] using hadd0 (galoisAutomorph g hg ct.body)
   · refine MKCtResidues.ext
       (by simp [mkCtResidues, mkAutomorphKeySwitch, MKCiphertext.mapAut, polyVecResidues,
-        Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def,
+        kskFamilyResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def,
         hks0, keySwitch_zero_of_or hbl, materializeCiphertext_eq, polyResidues_zero])
       (by
         simp only [mkCtResidues, mkAutomorphKeySwitch, MKCiphertext.mapAut, polyVecResidues,
-          Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def,
+          kskFamilyResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def,
           hks0, keySwitch_zero_of_or hbl, materializeCiphertext_eq,
           materializePoly_eq, Vector.getElem_ofFn, Finset.sum_const_zero, add_zero]
         rw [foldl_addResidues_replicate_zero d 0 _ fun _ hx => by
@@ -590,7 +590,7 @@ theorem mkAutomorphKeySwitchResidues_eq {n d q b ℓ g : ℕ}
     (hq : d ≠ 0 → ((n ≠ 0 ∧ b ≠ 0 ∧ ℓ ≠ 0) ∨ (1 < d ∧ g % (2 * d) ≠ 1)) → 0 < q)
     (hg : Odd g) (rotKeys : Fin n → KeySwitchKey d q ℓ) (ct : MKCiphertext n d q) :
     mkAutomorphKeySwitchResidues d q b ℓ g
-        (List.ofFn fun i => kskResidues (rotKeys i)) (mkCtResidues ct) =
+        (kskFamilyResidues rotKeys) (mkCtResidues ct) =
       mkCtResidues (mkAutomorphKeySwitch b ℓ g hg rotKeys ct) := by
   by_cases hd : d = 0
   · subst hd
@@ -623,10 +623,10 @@ theorem mkAutomorphKeySwitchResidues_eq {n d q b ℓ g : ℕ}
     rw [mkAutomorphKeySwitchResidues, mkMapAutResidues_eq (fun _ _ => hpos) hg ct]
     exact MKCtResidues.ext
       (by simp [mkCtResidues, mkAutomorphKeySwitch, MKCiphertext.mapAut, polyVecResidues,
-        Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def, hks, ctResidues,
-        materializeCiphertext_eq])
+        kskFamilyResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def, hks,
+        ctResidues, materializeCiphertext_eq])
       (by simp [mkCtResidues, mkAutomorphKeySwitch, MKCiphertext.mapAut, polyVecResidues,
-        Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def, hks,
+        kskFamilyResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, Function.comp_def, hks,
         padResidues_polyResidues, hsum, ctResidues, materializeCiphertext_eq, materializePoly_eq,
         addResidues_polyResidues])
   · have hq0 : q = 0 := by omega
@@ -672,14 +672,14 @@ theorem mkCKKSEvalAutRescaleResidues_eq {n d q q' ℓ ℓ_ak : ℕ} (b b_ak g : 
     mkCKKSEvalAutRescaleResidues d q q' ⟨b, ℓ, b_ak, ℓ_ak, g⟩
         (polyVecResidues fun m => (a' m).coeffs)
         (List.ofFn fun i => mkRelinKeyResidues (rks i))
-        (List.ofFn fun i => kskResidues (rotKeys i))
+        (kskFamilyResidues rotKeys)
         (mkCtResidues ct₁) (mkCtResidues ct₂) =
       mkCtResidues (mkRescale q q'
         (mkAutomorphKeySwitch b_ak ℓ_ak g hg rotKeys (bgvMul b a' rks ct₁ ct₂))) := by
   by_cases hz : q = 0 ∨ q' = 0
   · obtain ⟨hpLen, _, _⟩ := mkBGVMulResidues_lengths (b := b) a' rks ct₁ ct₂
     obtain ⟨haLen, hm, hb⟩ := mkAutomorphKeySwitchResidues_lengths
-      (rotKeys := List.ofFn fun i => kskResidues (rotKeys i))
+      (rotKeys := kskFamilyResidues rotKeys)
       (ct := mkBGVMulResidues d q b ℓ (polyVecResidues fun m => (a' m).coeffs)
         (List.ofFn fun i => mkRelinKeyResidues (rks i)) (mkCtResidues ct₁) (mkCtResidues ct₂))
       (by simpa using hpLen)
@@ -749,7 +749,7 @@ theorem mkBGVAutDecryptResidues_eq {n d t q b ℓ g : ℕ}
       ((n ≠ 0 ∧ (t ≠ 0 ∨ (b ≠ 0 ∧ ℓ ≠ 0))) ∨ (1 < d ∧ g % (2 * d) ≠ 1) ∨ 2 < t) → 0 < q)
     (hg : Odd g) (rotKeys : Fin n → KeySwitchKey d q ℓ) (ct : MKCiphertext n d q)
     (s : Fin n → Negacyclic (ZMod q) d) (e_sm : Fin n → Negacyclic ℤ d) :
-    mkBGVAutDecryptResidues d t q b ℓ g (List.ofFn fun i => kskResidues (rotKeys i))
+    mkBGVAutDecryptResidues d t q b ℓ g (kskFamilyResidues rotKeys)
         (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues (bgvDecrypt t (mkAutomorphKeySwitch b ℓ g hg rotKeys ct)
@@ -1136,7 +1136,7 @@ private example :
 private example :
     let aL := polyVecResidues fun m => (opsWitA' m).coeffs
     let rL := List.ofFn fun i => mkRelinKeyResidues (opsWitRks i)
-    let rotL := List.ofFn fun i => kskResidues (opsWitRotKeys i)
+    let rotL := kskFamilyResidues opsWitRotKeys
     let sL := polyVecResidues fun i => (opsWitS i).coeffs
     let eL := List.ofFn fun i => List.ofFn (opsWitEsm i).coeffs
     let qOut : MKQuadCtResidues :=
@@ -1241,20 +1241,20 @@ private example :
       mkCtResidues (ct10.mapAut 3 (by decide)) ∧
     mkMapAutResidues 2 0 5 (mkCtResidues ct20) =
       mkCtResidues (ct20.mapAut 5 (by decide)) ∧
-    mkAutomorphKeySwitchResidues 1 0 2 0 3 (List.ofFn fun i => kskResidues (rk01 i))
+    mkAutomorphKeySwitchResidues 1 0 2 0 3 (kskFamilyResidues rk01)
         (mkCtResidues ct01) =
       mkCtResidues (mkAutomorphKeySwitch 2 0 3 (by decide) rk01 ct01) ∧
-    mkAutomorphKeySwitchResidues 1 0 0 1 3 (List.ofFn fun i => kskResidues (rk11 i))
+    mkAutomorphKeySwitchResidues 1 0 0 1 3 (kskFamilyResidues rk11)
         (mkCtResidues ct10) =
       mkCtResidues (mkAutomorphKeySwitch 0 1 3 (by decide) rk11 ct10) ∧
-    mkAutomorphKeySwitchResidues 1 0 1 0 3 (List.ofFn fun i => kskResidues (rk10 i))
+    mkAutomorphKeySwitchResidues 1 0 1 0 3 (kskFamilyResidues rk10)
         (mkCtResidues ct10) =
       mkCtResidues (mkAutomorphKeySwitch 1 0 3 (by decide) rk10 ct10) ∧
-    mkBGVAutDecryptResidues 1 2 0 2 0 3 (List.ofFn fun i => kskResidues (rk01 i))
+    mkBGVAutDecryptResidues 1 2 0 2 0 3 (kskFamilyResidues rk01)
         (mkCtResidues ct01) [] [] =
       polyResidues (bgvDecrypt 2 (mkAutomorphKeySwitch 2 0 3 (by decide) rk01 ct01)
         Fin.elim0).coeffs ∧
-    mkBGVAutDecryptResidues 1 0 0 0 1 3 (List.ofFn fun i => kskResidues (rk11 i))
+    mkBGVAutDecryptResidues 1 0 0 0 1 3 (kskFamilyResidues rk11)
         (mkCtResidues ct10) [polyResidues s01.coeffs] [List.ofFn e01.coeffs] =
       polyResidues (bgvDecrypt 0 (mkAutomorphKeySwitch 0 1 3 (by decide) rk11 ct10)
         fun i => mkPartial 0 (mkAutomorphKeySwitch 0 1 3 (by decide) rk11 ct10) i
@@ -1316,27 +1316,27 @@ private example :
     mkBGVDecryptResidues 1 3 0 (mkCtResidues ct3) [] ≠
       polyResidues (bgvDecrypt 3 ct3 Fin.elim0).coeffs ∧
     mkMapAutResidues 2 0 3 (mkCtResidues ct2) ≠ mkCtResidues (ct2.mapAut 3 (by decide)) ∧
-    mkAutomorphKeySwitchResidues 1 0 1 1 3 (List.ofFn fun i => kskResidues (rk1 i))
+    mkAutomorphKeySwitchResidues 1 0 1 1 3 (kskFamilyResidues rk1)
         (mkCtResidues ct1m) ≠
       mkCtResidues (mkAutomorphKeySwitch 1 1 3 (by decide) rk1 ct1m) ∧
-    mkAutomorphKeySwitchResidues 2 0 1 0 3 (List.ofFn fun i => kskResidues (rk02 i))
+    mkAutomorphKeySwitchResidues 2 0 1 0 3 (kskFamilyResidues rk02)
         (mkCtResidues ct2) ≠
       mkCtResidues (mkAutomorphKeySwitch 1 0 3 (by decide) rk02 ct2) ∧
-    mkBGVAutDecryptResidues 1 0 0 1 1 3 (List.ofFn fun i => kskResidues (rk1 i))
+    mkBGVAutDecryptResidues 1 0 0 1 1 3 (kskFamilyResidues rk1)
         (mkCtResidues ct1m) [polyResidues s1p.coeffs] [List.ofFn e1p.coeffs] ≠
       polyResidues (bgvDecrypt 0 (mkAutomorphKeySwitch 1 1 3 (by decide) rk1 ct1m)
         fun i => mkPartial 0 (mkAutomorphKeySwitch 1 1 3 (by decide) rk1 ct1m) i
           (![s1p] i) (![e1p] i)).coeffs ∧
-    mkBGVAutDecryptResidues 1 2 0 0 1 3 (List.ofFn fun i => kskResidues (rk1 i))
+    mkBGVAutDecryptResidues 1 2 0 0 1 3 (kskFamilyResidues rk1)
         (mkCtResidues ct1b) [polyResidues s1.coeffs] [List.ofFn e1p.coeffs] ≠
       polyResidues (bgvDecrypt 2 (mkAutomorphKeySwitch 0 1 3 (by decide) rk1 ct1b)
         fun i => mkPartial 2 (mkAutomorphKeySwitch 0 1 3 (by decide) rk1 ct1b) i
           (![s1] i) (![e1p] i)).coeffs ∧
-    mkBGVAutDecryptResidues 2 0 0 1 0 3 (List.ofFn fun i => kskResidues (rk02 i))
+    mkBGVAutDecryptResidues 2 0 0 1 0 3 (kskFamilyResidues rk02)
         (mkCtResidues ct2) [] [] ≠
       polyResidues (bgvDecrypt 0 (mkAutomorphKeySwitch 1 0 3 (by decide) rk02 ct2)
         Fin.elim0).coeffs ∧
-    mkBGVAutDecryptResidues 1 3 0 1 0 3 (List.ofFn fun i => kskResidues (rk01 i))
+    mkBGVAutDecryptResidues 1 3 0 1 0 3 (kskFamilyResidues rk01)
         (mkCtResidues ct3) [] [] ≠
       polyResidues (bgvDecrypt 3 (mkAutomorphKeySwitch 1 0 3 (by decide) rk01 ct3)
         Fin.elim0).coeffs := by

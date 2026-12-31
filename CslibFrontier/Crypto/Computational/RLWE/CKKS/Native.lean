@@ -310,7 +310,7 @@ private theorem sparseDiagLinear_term_eq {m q ℓ : ℕ} [NeZero q] (b : ℕ)
       ((((List.ofFn fun j => List.ofFn (diagPt j).coeffs).getD k []).getD i 0) % (q : ℤ)).toNat
     ctMulConstResidues (2 ^ m) q c
         (automorphKeySwitchResidues (2 ^ m) q b ℓ exp
-          ((List.ofFn fun j => kskResidues (rotPow j)).getD k []) (ctResidues ct)) =
+          ((kskFamilyResidues rotPow).getD k []) (ctResidues ct)) =
       ctResidues
         ((automorphKeySwitch b ℓ (5 ^ k) (Odd.pow odd_five)
           (rotPow ⟨k, hk⟩) ct).mulConst (castPoly (diagPt ⟨k, hk⟩))) := by
@@ -325,9 +325,8 @@ private theorem sparseDiagLinear_term_eq {m q ℓ : ℕ} [NeZero q] (b : ℕ)
       List.getElem?_ofFn, hk, hid, ↓reduceDIte, Option.getD_some, polyResidues,
       List.getElem_ofFn, castPoly, coeffs_mapPoly, Int.coe_castRingHom]
     rw [← ZMod.val_intCast, Int.toNat_natCast]
-  have hrot : (List.ofFn fun j => kskResidues (rotPow j)).getD k [] =
-      kskResidues (rotPow ⟨k, hk⟩) := by
-    simp [List.getD_eq_getElem?_getD, hk]
+  have hrot : (kskFamilyResidues rotPow).getD k [] = kskResidues (rotPow ⟨k, hk⟩) :=
+    kskFamilyResidues_getD rotPow hk []
   dsimp only
   rw [hexp, hc, hrot, automorphKeySwitchResidues_eq _ _ (odd_powMod_five m k),
     ctMulConstResidues_eq]
@@ -345,7 +344,7 @@ theorem ckksSparseDiagLinearResidues_eq {m q ℓ : ℕ}
     (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     ckksSparseDiagLinearResidues (2 ^ m) q b ℓ offsets
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (List.ofFn fun j => List.ofFn (diagPt j).coeffs) (ctResidues ct) =
       ctResidues (sparseDiagLinear b S rotPow diagPt ct) := by
   dsimp only [ckksSparseDiagLinearResidues, ctResidues]
@@ -387,7 +386,7 @@ theorem ckksDiagLinearResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → q ≠ 0)
     (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     ckksDiagLinearResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (List.ofFn fun j => List.ofFn (diagPt j).coeffs) (ctResidues ct) =
       ctResidues (diagLinear b rotPow diagPt ct) :=
   ckksSparseDiagLinearResidues_eq b Finset.univ
@@ -638,7 +637,7 @@ private example :
     let c₁ := ctResidues ct₁
     let c₂ := ctResidues ct₂
     let rlkr := kskResidues rlk
-    let rotr := List.ofFn fun j => kskResidues (rotPow j)
+    let rotr := kskFamilyResidues rotPow
     let diagr := List.ofFn fun j => List.ofFn (diagPt j).coeffs
     ckksEncryptResidues (2 ^ 2) 257 sr (polyResidues a₁.coeffs) (List.ofFn m₁.coeffs)
         (List.ofFn e.coeffs) = c₁ ∧
@@ -693,7 +692,7 @@ private example :
         ([0, 0], [0, 0]) ∧
       ckksSparseDiagLinearResidues 1 0 3 3 [] [] [] ([0], [0]) = ([0], [0]) ∧
       ckksSparseDiagLinearResidues (2 ^ 1) 1 3 0 [0, 0]
-          (List.ofFn fun j => kskResidues (rot1 j))
+          (kskFamilyResidues rot1)
           (List.ofFn fun j => List.ofFn (diag1 j).coeffs) (ctResidues (⟨0, 0⟩ : Ciphertext 2 1)) =
         ctResidues (sparseDiagLinear 3 S1 rot1 diag1 ⟨0, 0⟩) ∧
       ckksDiagLinearResidues 1 0 3 3 [] [] ([0], [0]) = ([0], [0]) ∧

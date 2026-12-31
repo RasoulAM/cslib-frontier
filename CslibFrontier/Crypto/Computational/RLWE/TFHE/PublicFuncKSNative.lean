@@ -129,7 +129,7 @@ abbrev encPubFuncKSKResidues : List (List (List ℕ × List ℕ)) ↪ List Bool 
 gadget digit `j : Fin ℓ` via `Cslib.Crypto.RLWE.kskResidues`. -/
 @[expose] def pubFuncKSKResidues {n d q ℓ : ℕ} (pksk : PubFuncKSKey n d q ℓ) :
     List (List (List ℕ × List ℕ)) :=
-  List.ofFn fun i => kskResidues (pksk.keys i)
+  kskFamilyResidues pksk.keys
 
 /-- Canonical row-major residue list of a `2 × (2 ^ m / 2)` matrix of scalar LWE ciphertexts
 (row `0` in column order `0, …, 2^m/2 - 1`, followed by row `1` in column order). -/
@@ -310,7 +310,8 @@ theorem pubFuncKeySwitchResidues_eq {n d q ℓ p : ℕ} (b : ℕ)
           fun (fk, ct) => (ct.1.getD i 0 % q) * (fk.getD c 0 % q) % q).sum % q
       keySwitchResidues d q b ℓ ((pubFuncKSKResidues pksk).getD i []) (ai, List.replicate d 0)) =
       List.ofFn fun i : Fin n => ctResidues (ks i) := by
-    rw [show (pubFuncKSKResidues pksk).length = n by simp [pubFuncKSKResidues], Nat.min_self,
+    rw [show (pubFuncKSKResidues pksk).length = n by
+        simp [pubFuncKSKResidues], Nat.min_self,
       List.map_range_eq_ofFn]
     refine congrArg List.ofFn <| funext fun i => ?_
     rw [show ((List.range d).map fun c =>
@@ -320,8 +321,8 @@ theorem pubFuncKeySwitchResidues_eq {n d q ℓ p : ℕ} (b : ℕ)
         simpa only [List.map_ofFn, Function.comp_def, lweCtResidues, polyResidues,
           List.getD_eq_getElem?_getD, List.getElem?_ofFn, i.isLt, dite_true, Option.getD_some] using
           aggPoly_list_eq (fun k => (cts k).mask i) f,
-      show (pubFuncKSKResidues pksk).getD i.val [] = kskResidues (pksk.keys i) by
-        simp [pubFuncKSKResidues, List.getD_eq_getElem?_getD, i.isLt], hrep]
+      show (pubFuncKSKResidues pksk).getD i.val [] = kskResidues (pksk.keys i) from
+        kskFamilyResidues_getD pksk.keys i.isLt [], hrep]
     exact keySwitchResidues_eq b (pksk.keys i) ⟨aAgg i, 0⟩
   rw [pubFuncKeySwitchResidues]
   dsimp only

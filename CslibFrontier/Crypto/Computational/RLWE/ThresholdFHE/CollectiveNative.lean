@@ -350,7 +350,7 @@ private theorem foldl_zip_kskProj_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠
     (shares : Fin n → KeySwitchKey d q ℓ) (sel : Ciphertext d q → Negacyclic (ZMod q) d)
     (rsel : List ℕ × List ℕ → List ℕ)
     (hsel : ∀ ct : Ciphertext d q, rsel (ctResidues ct) = polyResidues (sel ct).coeffs) :
-    (List.ofFn fun i => kskResidues (shares i)).foldl
+    (kskFamilyResidues shares).foldl
       (fun a sh => (a.zip sh).map fun x => addResidues q x.1 (rsel x.2))
       (List.replicate ℓ (List.replicate d 0)) =
     List.ofFn fun j => polyResidues (∑ i : Fin n, sel ((shares i).entries j)).coeffs := by
@@ -367,8 +367,8 @@ private theorem foldl_zip_kskProj_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠
             (fun (u, c) => addResidues q u c) :=
         List.ext_getElem (by simp [kskResidues]) fun _ _ _ => by simp [kskResidues, hsel]
       exact (congrArg (fun a => (xs.map kskResidues).foldl _ a) hstep).trans (ih _)
-  rw [show (List.ofFn fun i => kskResidues (shares i)) = (List.ofFn shares).map kskResidues by
-      simp [Function.comp_def], hcongr]
+  rw [show kskFamilyResidues shares = (List.ofFn shares).map kskResidues by
+      simp [kskFamilyResidues, Function.comp_def], hcongr]
   simpa only [List.map_ofFn, Function.comp_def] using
     foldl_zip_addResidues_eq hq (fun i j => sel ((shares i).entries j))
 
@@ -422,7 +422,7 @@ theorem collectiveAutKeyShareResidues_eq {d q ℓ : ℕ} (hq : d ≠ 0 → ℓ �
 theorem collectiveAutKeyResidues_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → 1 < n → 0 < q)
     (a : Fin ℓ → Negacyclic (ZMod q) d) (shares : Fin n → KeySwitchKey d q ℓ) :
     collectiveAutKeyResidues d q (List.ofFn fun j => polyResidues (a j).coeffs)
-        (List.ofFn fun i => kskResidues (shares i)) =
+        (kskFamilyResidues shares) =
       kskResidues (collectiveAutKey a shares) := by
   have hbody := foldl_zip_kskProj_eq hq shares Ciphertext.body Prod.snd (fun _ => rfl)
   dsimp only [collectiveAutKeyResidues, kskResidues] at hbody ⊢
@@ -433,7 +433,7 @@ theorem collectiveAutKeyResidues_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 
 `d ≠ 0 → ℓ ≠ 0 → 1 < n → 0 < q` (including `d = 0`, `ℓ = 0`, `n = 0`, and `n = 1` at `q = 0`). -/
 theorem sumKeySwitchKeysResidues_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → 1 < n → 0 < q)
     (shares : Fin n → KeySwitchKey d q ℓ) :
-    sumKeySwitchKeysResidues d q ℓ (List.ofFn fun i => kskResidues (shares i)) =
+    sumKeySwitchKeysResidues d q ℓ (kskFamilyResidues shares) =
       kskResidues (sumKeySwitchKeys shares) := by
   have hm := foldl_zip_kskProj_eq hq shares Ciphertext.mask Prod.fst (fun _ => rfl)
   have hb := foldl_zip_kskProj_eq hq shares Ciphertext.body Prod.snd (fun _ => rfl)
@@ -842,9 +842,9 @@ private example :
         (polyResidues (witS4 0).coeffs) (List.ofFn fun j => polyResidues (witEVec4 0 j).coeffs) =
       [([2, 4, 6, 8], [3, 3, 6, 10]), ([1, 3, 5, 7], [5, 15, 7, 0])] ∧
     collectiveAutKeyResidues 4 17 (List.ofFn fun j => polyResidues (witAVec4 j).coeffs)
-        (List.ofFn fun i => kskResidues (witAutShares4 i)) =
+        (kskFamilyResidues witAutShares4) =
       [([2, 4, 6, 8], [9, 2, 6, 13]), ([1, 3, 5, 7], [14, 4, 3, 11])] ∧
-    sumKeySwitchKeysResidues 4 17 2 (List.ofFn fun i => kskResidues (witR2Shares4 i)) =
+    sumKeySwitchKeysResidues 4 17 2 (kskFamilyResidues witR2Shares4) =
       [([5, 10, 3, 9], [8, 13, 14, 16]), ([7, 16, 15, 3], [11, 14, 13, 4])] ∧
     rkgRound1ShareResidues 4 17 3 2 (ctResidues witPK4) (polyResidues (witS4 0).coeffs)
         (List.ofFn fun j => polyResidues (witEVec4 0 j).coeffs)
@@ -882,9 +882,9 @@ private example :
         (polyResidues (witS4 0).coeffs) (List.ofFn fun j => polyResidues (witEVec4 0 j).coeffs) =
       kskResidues (witAutShares4 0) ∧
     collectiveAutKeyResidues 4 17 (List.ofFn fun j => polyResidues (witAVec4 j).coeffs)
-        (List.ofFn fun i => kskResidues (witAutShares4 i)) =
+        (kskFamilyResidues witAutShares4) =
       kskResidues (collectiveAutKey witAVec4 witAutShares4) ∧
-    sumKeySwitchKeysResidues 4 17 2 (List.ofFn fun i => kskResidues (witR2Shares4 i)) =
+    sumKeySwitchKeysResidues 4 17 2 (kskFamilyResidues witR2Shares4) =
       kskResidues (sumKeySwitchKeys witR2Shares4) ∧
     rkgRound1ShareResidues 4 17 3 2 (ctResidues witPK4) (polyResidues (witS4 0).coeffs)
         (List.ofFn fun j => polyResidues (witEVec4 0 j).coeffs)
@@ -940,14 +940,14 @@ private example :
         (0 : Negacyclic (ZMod 0) 1) Fin.elim0) ∧
     collectiveAutKeyResidues 1 0 (List.ofFn fun _ : Fin 1 => polyResidues
           (Negacyclic.ofCoeffs ![-1] : Negacyclic (ZMod 0) 1).coeffs)
-        (List.ofFn fun _ : Fin 1 => kskResidues
-          (⟨![⟨0, Negacyclic.ofCoeffs ![-1]⟩]⟩ : KeySwitchKey 1 0 1)) =
+        (kskFamilyResidues (fun _ : Fin 1 =>
+          (⟨![⟨0, Negacyclic.ofCoeffs ![-1]⟩]⟩ : KeySwitchKey 1 0 1))) =
       kskResidues (collectiveAutKey
         ![Negacyclic.ofCoeffs ![-1]]
         (![⟨![⟨0, Negacyclic.ofCoeffs ![-1]⟩]⟩] : Fin 1 → KeySwitchKey 1 0 1)) ∧
     sumKeySwitchKeysResidues 1 0 1
-        (List.ofFn fun _ : Fin 1 => kskResidues
-          (⟨![⟨Negacyclic.ofCoeffs ![-1], Negacyclic.ofCoeffs ![-1]⟩]⟩ : KeySwitchKey 1 0 1)) =
+        (kskFamilyResidues (fun _ : Fin 1 =>
+          (⟨![⟨Negacyclic.ofCoeffs ![-1], Negacyclic.ofCoeffs ![-1]⟩]⟩ : KeySwitchKey 1 0 1))) =
       kskResidues (sumKeySwitchKeys
         (![⟨![⟨Negacyclic.ofCoeffs ![-1], Negacyclic.ofCoeffs ![-1]⟩]⟩] :
           Fin 1 → KeySwitchKey 1 0 1)) ∧
@@ -999,16 +999,16 @@ private example :
         (Negacyclic.ofCoeffs ![1]) ![Negacyclic.ofCoeffs ![-1]]) ∧
     collectiveAutKeyResidues 1 0
         [polyResidues (0 : Negacyclic (ZMod 0) 1).coeffs]
-        (List.ofFn fun i => kskResidues
-          ((![⟨![⟨0, Negacyclic.ofCoeffs ![1]⟩]⟩, ⟨![⟨0, Negacyclic.ofCoeffs ![-1]⟩]⟩] :
-            Fin 2 → KeySwitchKey 1 0 1) i)) ≠
+        (kskFamilyResidues
+          (![⟨![⟨0, Negacyclic.ofCoeffs ![1]⟩]⟩, ⟨![⟨0, Negacyclic.ofCoeffs ![-1]⟩]⟩] :
+            Fin 2 → KeySwitchKey 1 0 1)) ≠
       kskResidues (collectiveAutKey ![0]
         (![⟨![⟨0, Negacyclic.ofCoeffs ![1]⟩]⟩, ⟨![⟨0, Negacyclic.ofCoeffs ![-1]⟩]⟩] :
           Fin 2 → KeySwitchKey 1 0 1)) ∧
     sumKeySwitchKeysResidues 1 0 1
-        (List.ofFn fun i => kskResidues
-          ((![⟨![⟨Negacyclic.ofCoeffs ![1], 0⟩]⟩, ⟨![⟨Negacyclic.ofCoeffs ![-1], 0⟩]⟩] :
-            Fin 2 → KeySwitchKey 1 0 1) i)) ≠
+        (kskFamilyResidues
+          (![⟨![⟨Negacyclic.ofCoeffs ![1], 0⟩]⟩, ⟨![⟨Negacyclic.ofCoeffs ![-1], 0⟩]⟩] :
+            Fin 2 → KeySwitchKey 1 0 1)) ≠
       kskResidues (sumKeySwitchKeys
         (![⟨![⟨Negacyclic.ofCoeffs ![1], 0⟩]⟩, ⟨![⟨Negacyclic.ofCoeffs ![-1], 0⟩]⟩] :
           Fin 2 → KeySwitchKey 1 0 1)) ∧

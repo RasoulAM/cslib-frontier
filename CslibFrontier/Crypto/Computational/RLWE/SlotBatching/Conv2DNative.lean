@@ -164,7 +164,7 @@ theorem slotConv2DResidues_eq {m q ℓ H W kH kW : ℕ} (b : ℕ)
     (mask : Fin kH → Fin kW → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     slotConv2DResidues (2 ^ m) q b ℓ H W
-        (List.ofFn fun dr => List.ofFn fun dc => kskResidues (rotKeys dr dc))
+        (List.ofFn fun dr => kskFamilyResidues (rotKeys dr))
         (List.ofFn fun dr => List.ofFn fun dc => List.ofFn (mask dr dc).coeffs)
         (ctResidues ct) =
       ctResidues (slotConv2D b ℓ H W rotKeys mask ct) := by
@@ -176,7 +176,7 @@ theorem slotConv2DResidues_eq {m q ℓ H W kH kW : ℕ} (b : ℕ)
     simp [slotConv2DResidues]
   · let : NeZero q := ⟨hq0⟩
     have hpos : 0 < q := Nat.pos_of_ne_zero hq0
-    let rkL := List.ofFn fun dr => List.ofFn fun dc => kskResidues (rotKeys dr dc)
+    let rkL := List.ofFn fun dr => kskFamilyResidues (rotKeys dr)
     let mL := List.ofFn fun dr => List.ofFn fun dc => List.ofFn (mask dr dc).coeffs
     let f (dr : Fin kH) (dc : Fin kW) := Ciphertext.mulConst (castPoly (mask dr dc))
       (rotStep b ℓ (dr.val * W + dc.val) (rotKeys dr dc) ct)
@@ -196,7 +196,7 @@ theorem slotConv2DResidues_eq {m q ℓ H W kH kW : ℕ} (b : ℕ)
             (ctResidues 0) from congrArg (fun fn => (List.finRange kW).foldl fn (ctResidues 0)) <|
           funext fun _ => funext fun dc => by
             by_cases hdc : dc.val < W <;>
-              simp [hdc, f, rkL, mL, intResidues_castPoly (fun _ => hpos),
+              simp [hdc, f, rkL, kskFamilyResidues, mL, intResidues_castPoly (fun _ => hpos),
                 rotStepResidues_eq b _ (fun _ => hpos), ctMulConstResidues_eq],
         foldl_ite_ctAddResidues_eq]
       exact congrArg ctResidues <| by simp only [rowAlg, hdr, true_and, materializeCiphertext_eq]
@@ -409,7 +409,7 @@ private example :
   refine ⟨by decide +kernel, ?_⟩
   have h := slotConv2DResidues_eq (m := 3) (q := 17) (ℓ := 2) (H := 2) (W := 2)
     (kH := 2) (kW := 2) 3 (fun _ => by decide) rks ms ct
-  rw [show (List.ofFn fun dr => List.ofFn fun dc => kskResidues (rks dr dc)) = rksL by
+  rw [show (List.ofFn fun dr => kskFamilyResidues (rks dr)) = rksL by
       decide +kernel,
     show (List.ofFn fun dr => List.ofFn fun dc => List.ofFn (ms dr dc).coeffs) = msL by
       decide +kernel,
@@ -445,15 +445,19 @@ private example :
   intro ct1 ct0 e0 u0 m0 mNeg
   have hct1 : ctResidues ct1 = ([1, 0], [0, 1]) := by decide
   refine ⟨?_, ?_, ?_, ?_, by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩
-  · simpa [kskResidues, hct1] using slotConv2DResidues_eq (m := 1) (q := 0) (ℓ := 0) (H := 2)
+  · simpa [kskFamilyResidues, kskResidues, hct1] using
+      slotConv2DResidues_eq (m := 1) (q := 0) (ℓ := 0) (H := 2)
       (W := 2) (kH := 0) (kW := 2) 0 (by simp [slotConv2DActiveCount]) Fin.elim0 Fin.elim0 ct1
-  · simpa [kskResidues, hct1] using slotConv2DResidues_eq (m := 1) (q := 0) (ℓ := 0) (H := 2)
+  · simpa [kskFamilyResidues, kskResidues, hct1] using
+      slotConv2DResidues_eq (m := 1) (q := 0) (ℓ := 0) (H := 2)
       (W := 2) (kH := 1) (kW := 0) 0 (by simp [slotConv2DActiveCount]) (fun _ => Fin.elim0)
       (fun _ => Fin.elim0) ct1
-  · simpa [kskResidues, e0, m0, hct1] using slotConv2DResidues_eq (m := 1) (q := 0) (ℓ := 0)
+  · simpa [kskFamilyResidues, kskResidues, e0, m0, hct1] using
+      slotConv2DResidues_eq (m := 1) (q := 0) (ℓ := 0)
       (H := 0) (W := 2) (kH := 1) (kW := 1) 0 (by simp [slotConv2DActiveCount]) (fun _ _ => e0)
       (fun _ _ => m0) ct1
-  · simpa [kskResidues, e0, m0, hct1] using slotConv2DResidues_eq (m := 1) (q := 0) (ℓ := 0)
+  · simpa [kskFamilyResidues, kskResidues, e0, m0, hct1] using
+      slotConv2DResidues_eq (m := 1) (q := 0) (ℓ := 0)
       (H := 2) (W := 0) (kH := 1) (kW := 1) 0 (by simp [slotConv2DActiveCount]) (fun _ _ => e0)
       (fun _ _ => m0) ct1
   intro h

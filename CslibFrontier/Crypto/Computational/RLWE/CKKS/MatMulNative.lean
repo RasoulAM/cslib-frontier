@@ -184,8 +184,8 @@ enc_structure encCKKSMatMulKeysResidues : CKKSMatMulKeysResidues where
 /-- Canonical residue projection of `CKKS.MatMulKeys`. -/
 @[expose] def ckksMatMulKeysResidues {m : ℕ} {P : LeveledParams m} {ℓ : ℕ}
     (keys : MatMulKeys P ℓ) : CKKSMatMulKeysResidues :=
-  ⟨List.ofFn fun k => kskResidues (keys.rotTop k),
-   List.ofFn fun k => kskResidues (keys.rotMid k),
+  ⟨kskFamilyResidues keys.rotTop,
+   kskFamilyResidues keys.rotMid,
    kskResidues keys.rlk⟩
 
 /-- Native signed integer polynomial bundle of the four diagonal tables for `ckksMatMul`. -/
@@ -373,7 +373,7 @@ theorem sparseDiagLinearRescaleResidues_eq {m q q' ℓ : ℕ}
     (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     sparseDiagLinearRescaleResidues (2 ^ m) q q' b ℓ offsets
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (List.ofFn fun j => List.ofFn (diagPt j).coeffs) (ctResidues ct) =
       ctResidues (sparseDiagLinearRescale q q' b S rotPow diagPt ct) := by
   by_cases hdeg : q = 0 ∨ q' = 0 ∨ q' = 1
@@ -404,7 +404,7 @@ theorem sparseDiagLinearRescaleResidues_eq {m q q' ℓ : ℕ}
           have hj := j.isLt
           exact absurd hj (Nat.not_lt_zero _)
         rw [sparseDiagLinearRescaleResidues,
-          show (List.ofFn fun j : Fin (2 ^ 0 / 2) => kskResidues (rotPow j)) = [] from rfl,
+          show kskFamilyResidues rotPow = [] from rfl,
           show (List.ofFn fun j : Fin (2 ^ 0 / 2) => List.ofFn (diagPt j).coeffs) = [] from rfl,
           show ckksSparseDiagLinearResidues (2 ^ 0) q b ℓ offsets [] [] (ctResidues ct) =
             ([0], [0]) from ckksSparseDiagLinear_m0_eq b offsets ct,
@@ -434,7 +434,7 @@ private theorem sparseDiagLinearRescale_cast_eq {m r q q' ℓ : ℕ} (hr : r * r
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
     (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) q) :
     sparseDiagLinearRescaleResidues (2 ^ m) q q' b ℓ offsets
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (List.ofFn fun j => List.ofFn (diagPt j).coeffs) (ctResidues ct) =
       ctResidues (sparseDiagLinearRescale q q' b (castDiags hr S) rotPow diagPt ct) :=
   sparseDiagLinearRescaleResidues_eq b (castDiags hr S) offsets (fun _ _ _ => hoff.1)
@@ -769,10 +769,10 @@ private example :
     let rot1 (q : ℕ) : Fin (2 ^ 1 / 2) → KeySwitchKey 2 q 1 := fun _ => ⟨fun _ => ⟨0, 0⟩⟩
     let dp1 : Fin (2 ^ 1 / 2) → Negacyclic ℤ 2 := fun _ => 0
     (∀ (q q' : ℕ), q ≤ 1 ∨ q' ≤ 1 → ∀ (offsets : List ℕ) (ct : Ciphertext 2 q),
-      sparseDiagLinearRescaleResidues 2 q q' 2 1 offsets (List.ofFn fun j => kskResidues (rot1 q j))
+      sparseDiagLinearRescaleResidues 2 q q' 2 1 offsets (kskFamilyResidues (rot1 q))
           (List.ofFn fun j => List.ofFn (dp1 j).coeffs) (ctResidues ct) =
         ctResidues (sparseDiagLinearRescale q q' 2 S0 (rot1 q) dp1 ct)) ∧
-    sparseDiagLinearRescaleResidues 2 5 3 2 1 [] (List.ofFn fun j => kskResidues (rot1 5 j))
+    sparseDiagLinearRescaleResidues 2 5 3 2 1 [] (kskFamilyResidues (rot1 5))
         (List.ofFn fun j => List.ofFn (dp1 j).coeffs) (ctResidues (0 : Ciphertext 2 5)) =
       ctResidues (sparseDiagLinearRescale 5 3 2 ∅ (rot1 5) dp1 0) ∧
     sparseDiagLinearRescaleResidues 1 5 3 2 1 [0] [] [] (ctResidues (0 : Ciphertext 1 5)) =
@@ -809,8 +809,8 @@ private example :
   intro rot dp ct p p' ksk dpt ct' S0
   have hspec : sparseDiagLinearRescaleResidues 2 5 3 2 1 [0] rot dp ct =
       ctResidues (sparseDiagLinearRescale 5 3 2 S0 ksk dpt ct') := by
-    simpa [rot, dp, ct, ksk, dpt, ct', p, p', kskResidues, ctResidues, polyResidues,
-      List.ofFn_succ, List.ofFn_zero, show (1 : ZMod 5).val = 1 by decide,
+    simpa [rot, dp, ct, ksk, dpt, ct', p, p', kskFamilyResidues, kskResidues, ctResidues,
+      polyResidues, List.ofFn_succ, List.ofFn_zero, show (1 : ZMod 5).val = 1 by decide,
       show (2 : ZMod 5).val = 2 by decide, show (3 : ZMod 5).val = 3 by decide,
       show (4 : ZMod 5).val = 4 by decide] using
       sparseDiagLinearRescaleResidues_eq (m := 1) (q := 5) (q' := 3) (ℓ := 1) 2 S0 [0]
@@ -870,7 +870,8 @@ private example :
   have hval : out = [-1, 2] := by
     simp only [out, P, kTop, kMid, rlk, keys, diags, sTop, sOut, aA, aB, mA, eA, mB, eB,
       ckksMatMulLevelParams, ckksMatMulKeysResidues, ckksMatMulDiagsResidues,
-      kskResidues, ctResidues, polyResidues, List.ofFn_succ, List.ofFn_zero, Fin.isValue,
+      kskFamilyResidues, kskResidues, ctResidues, polyResidues, List.ofFn_succ,
+      List.ofFn_zero, Fin.isValue,
       Matrix.cons_val_zero, Nat.reduceAdd, Nat.reducePow, Nat.reduceMul,
       show (0 : ZMod 10).val = 0 by decide, show (1 : ZMod 10).val = 1 by decide,
       show (2 : ZMod 20).val = 2 by decide, show (4 : ZMod 20).val = 4 by decide,

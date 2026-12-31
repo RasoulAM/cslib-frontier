@@ -664,18 +664,8 @@ private theorem blindRotateAcc_step_inv (d q b_g ℓ : ℕ) (hq : q ≠ 0)
     let out := rgswCMuxResidues d q b_g ℓ C acc rot
     out.1.length ≤ d ∧ out.2.length ≤ d ∧
       (∀ r ∈ out.1, r < q) ∧ (∀ r ∈ out.2, r < q) := by
-  have hadd (l₁ l₂ : List ℕ) (h₁ : l₁.length ≤ d) :
-      (addResidues q l₁ l₂).length ≤ d ∧ ∀ r ∈ addResidues q l₁ l₂, r < q :=
-    ⟨by simp only [addResidues, List.length_map, List.length_zip]
-        exact (Nat.min_le_left _ _).trans h₁,
-     fun r hr => by
-       rcases List.mem_map.mp hr with ⟨_, _, rfl⟩
-       exact Nat.mod_lt _ (Nat.pos_of_ne_zero hq)⟩
-  have h1 := hadd acc.1 (rgswExternalProductResidues d q b_g ℓ C
-    (ctSubResidues q rot acc)).1 hacc.1
-  have h2 := hadd acc.2 (rgswExternalProductResidues d q b_g ℓ C
-    (ctSubResidues q rot acc)).2 hacc.2.1
-  exact ⟨h1.1, h2.1, h1.2, h2.2⟩
+  exact ctAddResidues_bounds d q (fun _ => hq) acc
+    (rgswExternalProductResidues d q b_g ℓ C (ctSubResidues q rot acc)) ⟨hacc.1, hacc.2.1⟩
 
 /-- Both output coordinate lists of `rgswExternalProductResidues` have length at most `d` and
 every residue strictly below `q` whenever `d ≠ 0 → q ≠ 0`. -/

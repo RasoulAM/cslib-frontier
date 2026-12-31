@@ -252,8 +252,8 @@ theorem bgvSlotsToLWEResidues_eq {m t q ℓ n₁ n₂ : ℕ} (b : ℕ)
     (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     bgvSlotsToLWEResidues (2 ^ m) t q b ℓ
-        (List.ofFn fun j => kskResidues (babyKeys j))
-        (List.ofFn fun i => kskResidues (giantKeys i))
+        (kskFamilyResidues babyKeys)
+        (kskFamilyResidues giantKeys)
         (kskResidues swapKey)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagSame i j).coeffs)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagCross i j).coeffs)
@@ -306,8 +306,8 @@ theorem lweToBGVSlotsResidues_eq {m t q ℓ_pk ℓ n₁ n₂ : ℕ} (b_pk b : �
     (cts : Vector (LWECiphertext (2 ^ m) q) (2 ^ m)) :
     lweToBGVSlotsResidues (2 ^ m) t q b_pk b ℓ_pk ℓ
         (expandKeyResidues expKeys)
-        (List.ofFn fun j => kskResidues (babyKeys j))
-        (List.ofFn fun i => kskResidues (giantKeys i))
+        (kskFamilyResidues babyKeys)
+        (kskFamilyResidues giantKeys)
         (kskResidues swapKey)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagSame i j).coeffs)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagCross i j).coeffs)
@@ -320,7 +320,8 @@ theorem lweToBGVSlotsResidues_eq {m t q ℓ_pk ℓ n₁ n₂ : ℕ} (b_pk b : �
       rcases h0 with rfl | rfl <;> apply Ciphertext.ext <;> simp [fullLinear, bsgsDiag]
     rw [lweToBGVSlotsResidues, lweToBGVSlots, materializeCiphertext_eq, hlin]
     dsimp only
-    rw [fullLinearResidues_zero (by rcases h0 with rfl | rfl <;> simp), ctResidues]
+    rw [fullLinearResidues_zero (by rcases h0 with rfl | rfl <;> simp [kskFamilyResidues]),
+      ctResidues]
     exact Prod.ext polyResidues_zero.symm polyResidues_zero.symm
   · obtain ⟨hn₁, hn₂⟩ := not_or.mp h0
     by_cases hdvd : q ∣ t
@@ -341,7 +342,7 @@ theorem lweToBGVSlotsResidues_eq {m t q ℓ_pk ℓ n₁ n₂ : ℕ} (b_pk b : �
       rw [lweToBGVSlotsResidues, lweToBGVSlots, materializeCiphertext_eq, BGV.bgvScalarMul,
         materializeCiphertext_eq]
       dsimp only
-      rw [expandKeyResidues, hpk, ctScalarMulResidues_eq]
+      rw [hpk, ctScalarMulResidues_eq]
       exact fullLinearResidues_eq b (fun _ _ => hqpos) babyKeys giantKeys swapKey
         diagSame diagCross _
 
@@ -362,8 +363,8 @@ theorem bgvEvalLUTResidues_eq {m t q ℓ n₁ n₂ ℓ_g ℓ_ks ℓ_pk n : ℕ} 
     (diagSameC2S diagCrossC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     bgvEvalLUTResidues (2 ^ m) t q b b_g b_ks b_pk ℓ ℓ_g ℓ_ks ℓ_pk
-        (List.ofFn fun j => kskResidues (babyKeys j))
-        (List.ofFn fun i => kskResidues (giantKeys i))
+        (kskFamilyResidues babyKeys)
+        (kskFamilyResidues giantKeys)
         (kskResidues swapKey)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagSameS2C i j).coeffs)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagCrossS2C i j).coeffs)
@@ -378,7 +379,7 @@ theorem bgvEvalLUTResidues_eq {m t q ℓ n₁ n₂ ℓ_g ℓ_ks ℓ_pk n : ℕ} 
   · rw [bgvEvalLUT_eq_zero b b_g b_ks b_pk babyKeys giantKeys swapKey diagSameS2C diagCrossS2C
       bk ksk f expKeys diagSameC2S diagCrossC2S ct (h0.imp_right Or.inl), ctResidues_zero]
     dsimp only [bgvEvalLUTResidues, lweToBGVSlotsResidues]
-    rw [fullLinearResidues_zero (by rcases h0 with rfl | rfl <;> simp)]
+    rw [fullLinearResidues_zero (by rcases h0 with rfl | rfl <;> simp [kskFamilyResidues])]
   · obtain ⟨hn₁, hn₂⟩ := not_or.mp h0
     by_cases hdvd : q ∣ t
     · rw [bgvEvalLUT_eq_zero b b_g b_ks b_pk babyKeys giantKeys swapKey diagSameS2C diagCrossS2C
@@ -407,8 +408,8 @@ theorem bgvEvalLUTResidues_eq {m t q ℓ n₁ n₂ ℓ_g ℓ_ks ℓ_pk n : ℕ} 
           exact lweEvalLUTResidues_eq hqpos b_g b_ks bk ksk f _
       simpa only [Function.comp_def] using
         (congrArg (lweToBGVSlotsResidues (2 ^ m) t q b_pk b ℓ_pk ℓ (expandKeyResidues expKeys)
-          (List.ofFn fun j => kskResidues (babyKeys j))
-          (List.ofFn fun i => kskResidues (giantKeys i))
+          (kskFamilyResidues babyKeys)
+          (kskFamilyResidues giantKeys)
           (kskResidues swapKey)
           (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagSameC2S i j).coeffs)
           (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagCrossC2S i j).coeffs)) hmap).trans
@@ -524,8 +525,8 @@ private example :
       ⟨![![⟨![1], 2⟩, ⟨![3], 4⟩], ![⟨![5], 6⟩, ⟨![7], 8⟩]]⟩
     let f : ZMod (2 * 2 ^ 1) → ZMod 17 := ![3, 6, 14, 11]
     let tv := polyResidues (testPoly f).coeffs
-    let bR := List.ofFn fun j => kskResidues (baby j)
-    let gR := List.ofFn fun i => kskResidues (giant i)
+    let bR := kskFamilyResidues baby
+    let gR := kskFamilyResidues giant
     let dSR := List.ofFn fun i => List.ofFn fun j => List.ofFn (dS i j).coeffs
     let dCR := List.ofFn fun i => List.ofFn fun j => List.ofFn (dC i j).coeffs
     (bgvSlotsToLWEResidues (2 ^ 1) 3 17 3 2 bR gR (kskResidues ksk0) dSR dCR (ctResidues ct) =
@@ -624,48 +625,50 @@ private example :
           (fun _ => (1 : ZMod 0)) expZ dZ0 dZ0 ctZ) := by
   intro k0 exp0 d0 cts0 bk0 lk0 ct0 k2 exp2 d2 cts2 bk2 lk2 ct2 kZ expZ dZ dZ0 dZ1 ctsZ bkZ lkZ ctZ
   exact ⟨by
-      simpa only [Nat.pow_zero, expandKeyResidues, d0, Negacyclic.coeffs_zero, List.ofFn_succ,
-        List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
+      simpa only [Nat.pow_zero, expandKeyResidues, kskFamilyResidues, d0, Negacyclic.coeffs_zero,
+        List.ofFn_succ, List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
         lweToBGVSlotsResidues_eq (m := 0) (t := 1) 0 0 (fun _ _ _ => by decide)
           (fun _ _ h _ => absurd rfl h) exp0 ![k0] ![k0] k0 d0 d0 cts0,
     by
-      simpa only [Nat.pow_zero, expandKeyResidues, d0, Negacyclic.coeffs_zero, List.ofFn_succ,
-        List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
+      simpa only [Nat.pow_zero, expandKeyResidues, kskFamilyResidues, d0, Negacyclic.coeffs_zero,
+        List.ofFn_succ, List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
         bgvEvalLUTResidues_eq (m := 0) (t := 1) 0 0 0 0 (fun _ _ _ => by decide)
           (fun _ _ h _ => absurd rfl h) ![k0] ![k0] k0 d0 d0 bk0 lk0 (fun _ => (1 : ZMod 2))
           exp0 d0 d0 ct0,
     by
-      simpa only [pow_one, d2, Negacyclic.coeffs_zero, List.ofFn_succ, List.ofFn_zero,
-        Matrix.cons_val_zero, Pi.zero_apply] using
+      simpa only [pow_one, kskFamilyResidues, d2, Negacyclic.coeffs_zero, List.ofFn_succ,
+        List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
         lweToBGVSlotsResidues_eq (m := 1) (t := 2) 0 0 (fun _ _ _ => by decide)
           (fun _ _ _ h => absurd (dvd_refl 2) h) exp2 ![k2] ![k2] k2 d2 d2 cts2,
     by
-      simpa only [pow_one, d2, Negacyclic.coeffs_zero, List.ofFn_succ, List.ofFn_zero,
-        Matrix.cons_val_zero, Pi.zero_apply] using
+      simpa only [pow_one, kskFamilyResidues, d2, Negacyclic.coeffs_zero, List.ofFn_succ,
+        List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
         bgvEvalLUTResidues_eq (m := 1) (t := 2) 0 0 0 0 (fun _ _ _ => by decide)
           (fun _ _ _ h => absurd (dvd_refl 2) h) ![k2] ![k2] k2 d2 d2 bk2 lk2
           (fun _ => (1 : ZMod 2)) exp2 d2 d2 ct2,
     by
-      simpa only [pow_one, dZ, Negacyclic.coeffs_zero, List.ofFn_succ, List.ofFn_zero,
-        Matrix.cons_val_zero, Pi.zero_apply] using
+      simpa only [pow_one, kskFamilyResidues, dZ, Negacyclic.coeffs_zero, List.ofFn_succ,
+        List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
         bgvSlotsToLWEResidues_eq (m := 1) (t := 3) 0 ![kZ] ![kZ] kZ dZ dZ ctZ,
     by
-      simpa only [pow_one, dZ, Negacyclic.coeffs_zero, List.ofFn_succ, List.ofFn_zero,
-        Matrix.cons_val_zero, Pi.zero_apply] using
+      simpa only [pow_one, kskFamilyResidues, dZ, Negacyclic.coeffs_zero, List.ofFn_succ,
+        List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
         lweToBGVSlotsResidues_eq (m := 1) (t := 0) 0 0 (fun _ _ h => absurd rfl h)
           (fun _ _ _ h => absurd (dvd_zero 0) h) expZ ![kZ] ![kZ] kZ dZ dZ ctsZ,
     by
-      simpa only [pow_one, dZ, Negacyclic.coeffs_zero, List.ofFn_succ, List.ofFn_zero,
-        Matrix.cons_val_zero, Pi.zero_apply] using
+      simpa only [pow_one, kskFamilyResidues, dZ, Negacyclic.coeffs_zero, List.ofFn_succ,
+        List.ofFn_zero, Matrix.cons_val_zero, Pi.zero_apply] using
         bgvEvalLUTResidues_eq (m := 1) (t := 0) 0 0 0 0 (fun _ _ h => absurd rfl h)
           (fun _ _ _ h => absurd (dvd_zero 0) h) ![kZ] ![kZ] kZ dZ dZ bkZ lkZ
           (fun _ => (1 : ZMod 0)) expZ dZ dZ ctZ,
     by
-      simpa only [pow_one, dZ1, List.ofFn_succ, List.ofFn_zero, Matrix.cons_val_zero] using
+      simpa only [pow_one, kskFamilyResidues, dZ1, List.ofFn_succ, List.ofFn_zero,
+        Matrix.cons_val_zero] using
         lweToBGVSlotsResidues_eq (m := 1) (t := 1) 0 0 (fun _ h _ => absurd rfl h)
           (fun _ h _ _ => absurd rfl h) expZ ![kZ] Fin.elim0 kZ dZ1 dZ1 ctsZ,
     by
-      simpa only [pow_one, dZ0, List.ofFn_succ, List.ofFn_zero, Matrix.cons_val_zero] using
+      simpa only [pow_one, kskFamilyResidues, dZ0, List.ofFn_succ, List.ofFn_zero,
+        Matrix.cons_val_zero] using
         bgvEvalLUTResidues_eq (m := 1) (t := 1) 0 0 0 0 (fun h _ _ => absurd rfl h)
           (fun h _ _ _ => absurd rfl h) Fin.elim0 ![kZ] kZ dZ0 dZ0 bkZ lkZ
           (fun _ => (1 : ZMod 0)) expZ dZ0 dZ0 ctZ⟩

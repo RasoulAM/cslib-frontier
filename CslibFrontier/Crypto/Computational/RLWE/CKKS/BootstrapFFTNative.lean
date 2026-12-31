@@ -213,7 +213,7 @@ private theorem fftStageFold_eq {m q ℓ : ℕ} (hq : q ≠ 0) (b : ℕ)
       (stages.map Fin.val).foldl
           (fun acc s => ckksSparseDiagLinearResidues (2 ^ m) q b ℓ
             (fftStageOffsetsResidues (2 ^ m) s)
-            (List.ofFn fun j => kskResidues (rotPow j))
+            (kskFamilyResidues rotPow)
             ((List.ofFn fun s' => List.ofFn fun j => List.ofFn (diagPt s' j).coeffs).getD s [])
             acc)
           (ctResidues ct) =
@@ -240,7 +240,7 @@ theorem fftStageEvalResidues_eq {m q ℓ : ℕ} (stages : List (Fin (m - 1)))
     (diagPt : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     fftStageEvalResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (stages.map Fin.val)
         (List.ofFn fun s => List.ofFn fun j => List.ofFn (diagPt s j).coeffs)
         (ctResidues ct) =
@@ -259,7 +259,7 @@ theorem slotToCoeffFFTResidues_eq {m q ℓ : ℕ} (hq : q ≠ 0) (b : ℕ)
     (diagPt : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ctLo ctHi : Ciphertext (2 ^ m) q) :
     slotToCoeffFFTResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (List.ofFn fun s => List.ofFn fun j => List.ofFn (diagPt s j).coeffs)
         (ctResidues ctLo) (ctResidues ctHi) =
       ctResidues (slotToCoeffFFT b rotPow diagPt ctLo ctHi) := by
@@ -284,7 +284,7 @@ theorem coeffToSlotHalfFFTResidues_eq {m q ℓ : ℕ} (hq : q ≠ 0) (hi : Bool)
     (diagPt : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) :
     coeffToSlotHalfFFTResidues hi (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (kskResidues ck)
         (List.ofFn fun s => List.ofFn fun j => List.ofFn (diagPt s j).coeffs)
         (ctResidues ct) =
@@ -739,7 +739,7 @@ private example :
       fftStageEvalResidues (2 ^ 3) 17 3 2 witFFTRotR [0, 1] witFFTDiagR (ctResidues witFFTLo) =
         ([14, 2, 3, 12, 3, 10, 3, 16], [6, 0, 13, 9, 8, 1, 9, 11]) := by
   intro rotPow
-  have hrotR : witFFTRotR = List.ofFn fun j : Fin (2 ^ 3 / 2) => kskResidues (rotPow j) := by
+  have hrotR : witFFTRotR = kskFamilyResidues rotPow := by
     decide +kernel
   refine ⟨by decide, by decide,
     (fftStageOffsetsResidues_spec (m := 3) ⟨0, by decide⟩).2,
@@ -763,7 +763,7 @@ private example :
         (ctResidues witFFTLo) (ctResidues witFFTHi) =
         ([15, 2, 3, 4, 11, 7, 0, 13], [10, 6, 13, 5, 16, 9, 11, 0]) := by
   intro rotPow
-  have hrotR : witFFTRotR = List.ofFn fun j : Fin (2 ^ 3 / 2) => kskResidues (rotPow j) := by
+  have hrotR : witFFTRotR = kskFamilyResidues rotPow := by
     decide +kernel
   have hlo := witFFT_rev_eval witFFTLo
     ⟨Negacyclic.ofCoeffs ![3, 10, 3, 7, 5, 0, 5, 9],
@@ -819,7 +819,7 @@ private example :
         (ctResidues witFFTLo) =
         ([16, 13, 4, 10, 15, 4, 16, 15], [7, 15, 5, 5, 16, 5, 4, 7]) := by
   intro rotPow ck
-  have hrotR : witFFTRotR = List.ofFn fun j : Fin (2 ^ 3 / 2) => kskResidues (rotPow j) := by
+  have hrotR : witFFTRotR = kskFamilyResidues rotPow := by
     decide +kernel
   have hckR : witFFTCkR = kskResidues ck := by decide +kernel
   have hst : List.range ((2 ^ 3).size - 2) = [0, 1] := by decide
@@ -868,7 +868,7 @@ private example :
       fftStageOffsetsResidues 2 0 = [] ∧
       fftStageOffsetsResidues 4 0 = [0, 1] ∧
       fftStageEvalResidues (2 ^ 2) 0 3 0
-          (List.ofFn fun j => kskResidues (rot2 j)) []
+          (kskFamilyResidues rot2) []
           (List.ofFn fun s => List.ofFn fun j => List.ofFn (diag2 s j).coeffs)
           (ctResidues ct2) =
         ctResidues (fftStageEval 3 rot2 [] diag2 ct2) ∧
@@ -877,7 +877,7 @@ private example :
       coeffToSlotHalfFFTResidues true (2 ^ 0) 1 0 0 [] [] [] (ctResidues ct1) =
         ctResidues (coeffToSlotHalfFFT true 0 rot0 ⟨Fin.elim0⟩ diag0 ct1) ∧
       fftStageEvalResidues (2 ^ 2) 0 3 0
-          (List.ofFn fun j => kskResidues (rot2 j)) [0]
+          (kskFamilyResidues rot2) [0]
           (List.ofFn fun s => List.ofFn fun j => List.ofFn (diag2 s j).coeffs)
           (ctResidues ct2) ≠
         ctResidues (fftStageEval 3 rot2 [⟨0, by decide⟩] diag2 ct2) ∧

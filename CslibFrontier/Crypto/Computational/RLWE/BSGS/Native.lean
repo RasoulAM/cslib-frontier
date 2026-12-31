@@ -259,8 +259,8 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
     (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) q) :
     bsgsDiagResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (babyKeys j))
-        (List.ofFn fun i => kskResidues (giantKeys i))
+        (kskFamilyResidues babyKeys)
+        (kskFamilyResidues giantKeys)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
         (ctResidues ct) =
       ctResidues (bsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct) := by
@@ -269,7 +269,7 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
     rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hj, Option.getD_some]
   by_cases hn₂ : n₂ = 0
   · subst hn₂
-    simp [bsgsDiagResidues, bsgsDiag, ctResidues, ← polyResidues_zero (q := q)]
+    simp [bsgsDiagResidues, kskFamilyResidues, bsgsDiag, ctResidues, ← polyResidues_zero (q := q)]
   · by_cases hn₁ : n₁ = 0
     · subst hn₁
       have h0 (f : Ciphertext (2 ^ m) q → Negacyclic (ZMod q) (2 ^ m)) (hf : f ⟨0, 0⟩ = 0) :=
@@ -278,22 +278,22 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
             (castPoly (diagPt i j))).mask, ∑ j : Fin 0,
             ((rotStep b ℓ j.val (babyKeys j) ct).mulConst
             (castPoly (diagPt i j))).body⟩)) = 0 by simp [rotStep, hf]
-      simp only [bsgsDiagResidues, List.length_ofFn, List.range_zero, List.map_nil, List.foldl_nil,
-        mul_zero, rotStepResidues, ↓reduceIte, List.map_const', List.length_range,
-        List.map_replicate,
-        foldl_addResidues_replicate_zero (2 ^ m) q _ fun _ hx => List.eq_of_mem_replicate hx,
-        bsgsDiag, ctResidues,
+      simp only [bsgsDiagResidues, kskFamilyResidues_length, List.range_zero, List.map_nil,
+        List.foldl_nil, mul_zero, rotStepResidues, ↓reduceIte, List.map_const', List.length_range,
+        List.map_replicate, foldl_addResidues_replicate_zero (2 ^ m) q _ fun _ hx =>
+          List.eq_of_mem_replicate hx, bsgsDiag, ctResidues,
         h0 Ciphertext.mask rfl, h0 Ciphertext.body rfl]
       exact Prod.ext polyResidues_zero.symm polyResidues_zero.symm
     · let : NeZero q := ⟨(hq hn₁ hn₂).ne'⟩
       let babyFn (j : Fin n₁) := rotStep b ℓ j.val (babyKeys j) ct
       let dpL := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs
       have hbaby : ((List.range n₁).map fun j => rotStepResidues (2 ^ m) q b ℓ j
-          ((List.ofFn fun j => kskResidues (babyKeys j)).getD j []) (ctResidues ct)) =
+          ((kskFamilyResidues babyKeys).getD j []) (ctResidues ct)) =
           List.ofFn fun j => ctResidues (babyFn j) :=
         List.ext_getElem (by simp) fun j hj _ => by
           have hjn : j < n₁ := by simpa using hj
-          simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, hget _ [] j hjn]
+          simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn,
+            kskFamilyResidues_getD babyKeys hjn []]
           exact rotStepResidues_eq b j (fun _ => hq hn₁ hn₂) (babyKeys ⟨j, hjn⟩) ct
       let termsOf (i : ℕ) := (List.range n₁).map fun j => ctMulConstResidues (2 ^ m) q
         (((dpL.getD i []).getD j []).map fun c => (c % (q : ℤ)).toNat)
@@ -306,7 +306,7 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
             hget _ [] i hin, hget _ [] j hjn, hget _ ([], []) j hjn]
           rw [intResidues_castPoly (fun _ => hq hn₁ hn₂), ctMulConstResidues_eq]
       have hgiants : ((List.range n₂).map fun i => rotStepResidues (2 ^ m) q b ℓ (i * n₁)
-          ((List.ofFn fun i => kskResidues (giantKeys i)).getD i [])
+          ((kskFamilyResidues giantKeys).getD i [])
           (((termsOf i).map Prod.fst).foldl (addResidues q) (List.replicate (2 ^ m) 0),
            ((termsOf i).map Prod.snd).foldl (addResidues q) (List.replicate (2 ^ m) 0))) =
           List.ofFn fun i => ctResidues (rotStep b ℓ (i.val * n₁) (giantKeys i)
@@ -315,17 +315,17 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
         List.ext_getElem (by simp) fun i hi _ => by
           have hin : i < n₂ := by simpa using hi
           simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, hterms i hin,
-            foldl_addResidues_ctOfFn (fun _ _ => hq hn₁ hn₂), hget _ [] i hin]
+            foldl_addResidues_ctOfFn (fun _ _ => hq hn₁ hn₂),
+            kskFamilyResidues_getD giantKeys hin []]
           exact rotStepResidues_eq b (i * n₁) (fun _ => hq hn₁ hn₂) (giantKeys ⟨i, hin⟩) _
-      rw [bsgsDiagResidues]
+      simp only [bsgsDiagResidues, kskFamilyResidues_length]
       dsimp only [termsOf, dpL] at hgiants
-      simp only [List.length_ofFn, hbaby]
-      rw [hgiants, foldl_addResidues_ctOfFn (fun _ _ => hq hn₁ hn₂)]
+      rw [hbaby, hgiants, foldl_addResidues_ctOfFn (fun _ _ => hq hn₁ hn₂)]
       rfl
 
 private theorem totalSumsCtResidues_foldl_eq {m q ℓ k : ℕ} [NeZero q] (b : ℕ)
     (rotKeys : Fin k → KeySwitchKey (2 ^ m) q ℓ) (ct : Ciphertext (2 ^ m) q) :
-    ((List.ofFn fun r => kskResidues (rotKeys r)).foldl
+    ((kskFamilyResidues rotKeys).foldl
       (fun (acc : (List ℕ × List ℕ) × ℕ) ksk =>
         (ctAddResidues q acc.1 (automorphKeySwitchResidues (2 ^ m) q b ℓ acc.2 ksk acc.1),
           (acc.2 * acc.2) % (2 * 2 ^ m)))
@@ -333,9 +333,9 @@ private theorem totalSumsCtResidues_foldl_eq {m q ℓ k : ℕ} [NeZero q] (b : �
       (ctResidues (totalSumsCt b ℓ rotKeys ct), Nat.powMod 5 (2 ^ k) (2 * 2 ^ m)) := by
   induction k with
   | zero =>
-    simp [totalSumsCt, Nat.powMod_def]
+    simp [totalSumsCt, kskFamilyResidues, Nat.powMod_def]
   | succ k ih =>
-    rw [List.ofFn_succ', List.concat_eq_append, List.foldl_append, List.foldl_cons, List.foldl_nil,
+    rw [kskFamilyResidues_succ', List.foldl_append, List.foldl_cons, List.foldl_nil,
       ih (fun r => rotKeys r.castSucc)]
     have hstep :
         ctAddResidues q (ctResidues (totalSumsCt b ℓ (fun r => rotKeys r.castSucc) ct))
@@ -357,11 +357,11 @@ private theorem totalSumsCtResidues_foldl_eq {m q ℓ k : ℕ} [NeZero q] (b : �
 theorem totalSumsCtResidues_eq {m q ℓ k : ℕ} (b : ℕ) (hq : k ≠ 0 → 0 < q)
     (rotKeys : Fin k → KeySwitchKey (2 ^ m) q ℓ) (ct : Ciphertext (2 ^ m) q) :
     totalSumsCtResidues (2 ^ m) q b ℓ
-        (List.ofFn fun r => kskResidues (rotKeys r)) (ctResidues ct) =
+        (kskFamilyResidues rotKeys) (ctResidues ct) =
       ctResidues (totalSumsCt b ℓ rotKeys ct) := by
   by_cases hk : k = 0
   · subst hk
-    simp [totalSumsCtResidues, totalSumsCt]
+    simp [totalSumsCtResidues, kskFamilyResidues, totalSumsCt]
   · let : NeZero q := ⟨(hq hk).ne'⟩
     rw [totalSumsCtResidues, ite_eq_right (hq hk).ne']
     dsimp only
@@ -743,9 +743,9 @@ private example :
       [[[1, -2, 3, 0], [2, 1, -1, 4]], [[-3, 1, 0, 2], [4, -1, 2, -3]]] := by decide
   have hct : ctResidues witBSGSCt = ([3, 5, 7, 11], [2, 13, 1, 6]) := by decide
   rw [← bsgsDiagResidues_eq (hq := fun _ _ => by decide)]
-  rw [show (List.ofFn fun j => kskResidues (![witBSGSBaby0, witBSGSBaby1] j)) =
+  rw [show kskFamilyResidues ![witBSGSBaby0, witBSGSBaby1] =
       [kskResidues witBSGSBaby0, kskResidues witBSGSBaby1] by decide,
-    show (List.ofFn fun i => kskResidues (![witBSGSGiant0, witBSGSGiant1] i)) =
+    show kskFamilyResidues ![witBSGSGiant0, witBSGSGiant1] =
       [kskResidues witBSGSGiant0, kskResidues witBSGSGiant1] by decide,
     hb0, hb1, hg0, hg1, hdp, hct]
   rw [show (2 ^ 2 : ℕ) = 4 by decide]
@@ -771,7 +771,7 @@ private example :
       [([4, 2, 0, 1], [1, 3, 4, 2]), ([2, 1, 5, 0], [3, 2, 1, 5])] := by decide
   have hct : ctResidues witBSGSCt = ([3, 5, 7, 11], [2, 13, 1, 6]) := by decide
   rw [← totalSumsCtResidues_eq (hq := fun _ => by decide)]
-  rw [show (List.ofFn fun r => kskResidues (![witBSGSBaby1, witBSGSGiant1] r)) =
+  rw [show kskFamilyResidues ![witBSGSBaby1, witBSGSGiant1] =
       [kskResidues witBSGSBaby1, kskResidues witBSGSGiant1] by decide, hb1, hg1, hct,
     show (2 ^ 2 : ℕ) = 4 by decide]
   dsimp only [totalSumsCtResidues]

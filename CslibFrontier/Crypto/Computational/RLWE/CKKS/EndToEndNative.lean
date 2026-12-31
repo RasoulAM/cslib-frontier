@@ -267,7 +267,7 @@ theorem ckksBootstrapLinearPipelineResidues_eq {m q q₀ Q ℓ : ℕ} (b : ℕ)
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) Q ℓ) (ck : KeySwitchKey (2 ^ m) Q ℓ)
     (diagS2C diagC2S : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m)) :
     let keys : CKKSBootstrapFFTKeysResidues :=
-      ⟨kskResidues rlk, List.ofFn fun j => kskResidues (rotPow j), kskResidues ck,
+      ⟨kskResidues rlk, kskFamilyResidues rotPow, kskResidues ck,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diagS2C st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diagC2S st j).coeffs⟩
     ckksBootstrapLinearPipelineResidues (2 ^ m) q q₀ Q b ℓ
@@ -805,7 +805,7 @@ private example :
       fun _ j => if j.val = 0 then Negacyclic.ofCoeffs ![1, 1, 0, 0]
         else Negacyclic.ofCoeffs ![0, 0, 1, 0]
     let keys : CKKSBootstrapFFTKeysResidues :=
-      ⟨kskResidues ksk17, List.ofFn fun j => kskResidues (rotPow j),
+      ⟨kskResidues ksk17, kskFamilyResidues rotPow,
         kskResidues ksk19,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diagS2C st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diagC2S st j).coeffs⟩
@@ -947,7 +947,7 @@ private example :
     let rotPow2 : Fin 2 → KeySwitchKey 4 2 2 := fun _ => ksk2
     let diag : Fin 1 → Fin 2 → Negacyclic ℤ 4 := fun _ _ => Negacyclic.ofCoeffs ![1, 0, 0, 0]
     let keys2 : CKKSBootstrapFFTKeysResidues :=
-      ⟨kskResidues ksk17, List.ofFn fun j => kskResidues (rotPow2 j), kskResidues ksk2,
+      ⟨kskResidues ksk17, kskFamilyResidues rotPow2, kskResidues ksk2,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diag st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diag st j).coeffs⟩
     ckksBootstrapLinearPipelineResidues 4 17 0 2 3 2
@@ -978,7 +978,7 @@ private example :
     let rp : Fin 2 → KeySwitchKey 4 19 1 := fun _ => ⟨![⟨0, 0⟩]⟩
     let d0 : Fin 1 → Fin 2 → Negacyclic ℤ 4 := fun _ _ => 0
     let keys0 : CKKSBootstrapFFTKeysResidues :=
-      ⟨kskResidues rlk0, List.ofFn fun j => kskResidues (rp j), kskResidues (rp 0),
+      ⟨kskResidues rlk0, kskFamilyResidues rp, kskResidues (rp 0),
         List.ofFn fun st => List.ofFn fun j => List.ofFn (d0 st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (d0 st j).coeffs⟩
     ckksBootstrapLinearPipelineResidues 4 0 7 19 1 1
@@ -998,7 +998,7 @@ private example :
     let d1 : Fin 1 → Fin 2 → Negacyclic ℤ 4 :=
       fun _ j => if j.val = 0 then m₁ else 0
     let keys : CKKSBootstrapFFTKeysResidues :=
-      ⟨kskResidues rlk, List.ofFn fun j => kskResidues (rp j), kskResidues (rp 0),
+      ⟨kskResidues rlk, kskFamilyResidues rp, kskResidues (rp 0),
         List.ofFn fun st => List.ofFn fun j => List.ofFn (d1 st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (d1 st j).coeffs⟩
     ckksBootstrapLinearPipelineResidues 4 2 2 0 1 1
