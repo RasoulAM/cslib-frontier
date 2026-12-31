@@ -802,6 +802,33 @@ when `2e + s < d`. The [Word-RAM wrapper](../../CslibFrontier/Algorithms/WordRAM
 uses at most `51T` instructions at positive block length and sufficient word width.
 The supplied decoder runs in `T` instructions and writes to a separate output buffer.
 
+## Linear codes and decoding
+
+The [Chapter 2 audit](../../results/guruswami-rudra-sudan-2025.md#chapter-2-a-look-at-some-nicely-behaved-codes-linear-codes)
+maps generator matrices, parity checks and the exercises to their Lean statements.
+[LinearProjection](../../CslibFrontier/Foundations/Data/Code/LinearProjection.lean)
+shows that either matrix determines the code. It also counts the words with a prescribed
+pattern on fewer positions than the dual distance.
+[Arithmetic formulas](../../CslibFrontier/Computability/Circuit/Arithmetic/LinearCode.lean)
+use one addition and one multiplication per matrix entry.
+[BoundedDecoding](../../CslibFrontier/Foundations/Data/Code/BoundedDecoding.lean)
+compares search with syndrome decoding. For a shortened Hamming block a nonzero syndrome
+can point outside the block, in which case the decoder returns failure.
+[Elimination](../../CslibFrontier/Algorithms/LinearAlgebra/LinearCode.lean) recovers a message
+or fills erasures by solving the observed equations.
+[RAM elimination](../../CslibFrontier/Algorithms/WordRAM/FieldElimination.lean)
+uses a fixed field table and saves the triangular equations in consecutive blocks.
+[Linear decoding](../../CslibFrontier/Algorithms/WordRAM/LinearCode.lean) reads
+additional rows to recover messages or re-encode a solution after erasures.
+[Decoder boosting](../../CslibFrontier/Algorithms/WordRAM/DecoderBoost.lean)
+tests all replacement lists until the supplied decoder returns a close enough word.
+The enlarged radius must still permit unique decoding.
+[HammingDecoding](../../CslibFrontier/Algorithms/WordRAM/HammingDecoding.lean)
+corrects one error in numerical column order and copies messages in systematic order.
+[ProductGenerator](../../CslibFrontier/Algorithms/WordRAM/ProductGenerator.lean)
+writes a binary Kronecker matrix in linear time in its output size. Both programs
+use one bit per memory cell and words wide enough for the addresses.
+
 ## Expander codes and flip decoding
 
 The coding-theory API (minimum distance, the Hamming, Singleton and Johnson bounds, Reed–Solomon and list decoding, Justesen codes) lives in `CslibFrontier/Foundations/Data/Code` and has no chapter of its own yet. In particular, [Code/Johnson](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Foundations/Data/Code/Johnson.lean) includes the double-counting family/Hamming-ball size bounds `card_mul_sub_le_of_le_card_of_card_inter_le`, `card_mul_le_two_mul_of_le_card_of_card_inter_le` and `card_filter_hammingDist_le_mul_le_two_mul`, and [Code/Sudan](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Foundations/Data/Code/Sudan.lean) derives the Arora–Barak Exercise 17.9 Reed–Solomon list-size bound `ncard_sep_natDegree_le_mul_le_two_mul`, `ncard_sep_natDegree_le_le_two_div` and `ncard_sep_natDegree_le_eval_le_two_div` (at most `2 / ε` polynomials of degree at most `d` agree with a received table on at least `ε |𝔽|` points when `ε > 2 √(d / |𝔽|)`), with [checked examples](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Code/Johnson.lean). Expander codes sit here next to locally decodable codes because their decoder is also local: each flip reads only the checks around one variable. [Expander/Bipartite](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Foundations/Combinatorics/Expander/Bipartite.lean) treats a bipartite graph as a decidable relation `G : ι → κ → Prop` between variables and checks. `neighbors G S` and `uniqueNeighbors G S` are the neighbours and unique neighbours of a set of variables. `IsVertexExpander G k α` asks every set of at most `k` variables to have at least `α |S|` neighbours; this is the `(n, m, c, γ, α)` expander of Guruswami–Rudra–Sudan (Definition 11.2.2 in the August 2025 draft) with `k = γ n`. Left degrees are only bounded by `c` (`IsLeftBounded`), not required to equal `c`. The unique-neighbour lemma `IsVertexExpander.le_card_uniqueNeighbors` gives `(2 α − c) |S| ≤ |U(S)|`. [Code/ExpanderCode](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Foundations/Data/Code/ExpanderCode.lean) defines the Sipser–Spielman code `ExpanderCode.code G`, the kernel of the incidence matrix over `Bool`, as a `Submodule Bool (ι → Bool)`. It proves the rate bounds `2 ^ (n − m) ≤ |C|` and `log₂ |C| / n ≥ 1 − c / d` for `(c, d)`-biregular graphs. For distance, if `c < 2 α` then codewords differ in more than `k` positions (`lt_hammingDist`, `lt_minDist`), and in fact `2 α k ≤ c · d` (`two_mul_mul_le_hammingDist`, GRS Theorem 11.3.8). [Code/FlipDecoding](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Foundations/Data/Code/FlipDecoding.lean) proves correctness of the flip decoder for `3 c < 4 α` (Guruswami–Sharma notes, Lemmas 5 and 6). Each flip lowers the number of violated checks, so a run of `t` flips from `x` has `t ≤ #unsat(x) ≤ c · d(x, w)`. `decode_eq` shows that the bounded decoder `decode pick n` returns `w` for any pivot rule satisfying `IsFlipRule` whenever `c · d(x, w) < (2 α − c) k` and `n ≥ #unsat(x)`. `decode_eq_of_two_mul_le` specializes this to error weight at most `k / 2`. Rounds are counted abstractly; no RAM implementation of the linear-time decoder is given. The [checked examples](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Code/ExpanderCode.lean) use the Fano plane, a `(3, 3)`-biregular graph that expands pairs of points by `5/2`. On it, the distance bound `d ≥ 4` is tight and the decoder corrects every single error. The examples also show that expansion fails for a collinear triple and that two errors can be ambiguous. Lossless expanders themselves (probabilistic existence, Capalbo–Reingold–Vadhan–Wigderson), Spielman's linear-time encodable codes and Zémor's decoding of Tanner codes remain open; see `ROADMAP.md`.
