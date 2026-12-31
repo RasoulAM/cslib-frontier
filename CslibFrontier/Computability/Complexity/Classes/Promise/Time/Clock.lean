@@ -18,7 +18,8 @@ import CslibFrontier.Foundations.Data.Nat.Doubling
 
 A native fair-coin multitape solver need not halt outside the promise. If its running time on
 promised inputs is bounded by a time-constructible clock up to affine rescaling, it gives a
-total-halting `Cslib.Complexity.PromiseBPTIME` witness at the same time scale.
+total-halting `Cslib.Complexity.PromiseBPTIME` witness at the same time scale. Conversely, any
+total-halting witness meets the promise-only contract by restriction.
 
 The clock producer leaves the original input tape in place. The controller consumes its unary
 budget while simulating the source, then halts. This retains the entire output distribution on
@@ -35,6 +36,8 @@ conventions of He, ECCC TR25-004 Revision 1, Definition 1 (p. 3).
 ## Main results
 
 * `Cslib.Complexity.mem_PromiseBPTIME_of_promise_halts`: clock a native promise-only solver.
+* `Cslib.Complexity.mem_PromiseBPTIME_iff_exists_solves_on_promise`: characterize membership at
+  time-constructible bounds by the existence of a promise-only solver.
 -/
 
 public section
@@ -53,6 +56,14 @@ correct singleton verdict. No run property is required outside the promise. -/
       final.tapes.state = none) ∧
     (a ∈ Q.yes → 2 / 3 ≤ ProbComp.eval (machine.runClosed (time a) (enc a)) [true]) ∧
     (a ∈ Q.no → 2 / 3 ≤ ProbComp.eval (machine.runClosed (time a) (enc a)) [false])
+
+/-- Restrict an all-input solver's guarantees to the promise, without changing the machine
+or clock. -/
+theorem SolvesPromiseWithBoundedErrorInTime.onPromise {α : Type*} {k : ℕ} {State : Type}
+    {machine : MultiTapePTM k Bool State} {enc : α ↪ List Bool} {Q : PromiseProblem α}
+    {time : α → ℕ} (h : machine.SolvesPromiseWithBoundedErrorInTime enc Q time) :
+    machine.SolvesWithBoundedErrorOnPromiseInTime enc Q time :=
+  fun a _ => h a
 
 end Turing.MultiTapePTM
 
@@ -100,5 +111,21 @@ theorem mem_PromiseBPTIME_of_promise_halts {α : Type*} {enc : α ↪ List Bool}
   · intro ha
     rw [heval (Or.inr ha)]
     exact (hsolve a (Or.inr ha)).2.2 ha
+
+/-- At a time-constructible scale `t`, `PromiseBPTIME` membership is equivalent to the existence of
+a solver with an affine `t` bound on promised inputs alone. Clocking that solver may change both
+the machine and its affine constants. -/
+theorem mem_PromiseBPTIME_iff_exists_solves_on_promise {α : Type*} {enc : α ↪ List Bool}
+    {Q : PromiseProblem α} {t : ℕ → ℕ} (ht : TimeConstructible t) :
+    Q ∈ PromiseBPTIME enc t ↔
+      ∃ (c₁ c₂ k : ℕ) (State : Type) (_ : Finite State)
+        (machine : MultiTapePTM k Bool State) (time : α → ℕ),
+        (∀ a ∈ Q.promise, time a ≤ c₁ * t (enc a).length + c₂) ∧
+          machine.SolvesWithBoundedErrorOnPromiseInTime enc Q time := by
+  constructor
+  · rintro ⟨c₁, c₂, k, State, hf, machine, h⟩
+    exact ⟨c₁, c₂, k, State, hf, machine, _, fun _ _ => le_rfl, h.onPromise⟩
+  · rintro ⟨c₁, c₂, k, State, hf, machine, time, hbound, hsolve⟩
+    exact mem_PromiseBPTIME_of_promise_halts ht hbound hsolve
 
 end Cslib.Complexity

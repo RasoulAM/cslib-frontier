@@ -39,9 +39,11 @@ positive integer polynomial degree is strictly contained in `PromiseBPP`
   (including instances outside the promise), while requiring error probability at most `1 / 3`
   only on promised yes- and no-instances. By contrast, ECCC TR25-004 Revision 1, Definition 1
   (p. 3) leaves machine behavior (including halting and runtime) outside the promise unrestricted.
-  Native unary clocking (`Cslib.Complexity.mem_PromiseBPTIME_of_promise_halts`) strengthens the
-  lower bound to exclude native solvers with unrestricted off-promise runtime. This does not
-  compare the native machine model or its affine time accounting with He's.
+  At constructible bounds, native unary clocking identifies total-halting class membership with
+  existence of a promise-only solver
+  (`Cslib.Complexity.mem_PromiseBPTIME_iff_exists_solves_on_promise`).
+  This lets the lower bound exclude native solvers with unrestricted off-promise runtime, without
+  comparing the native machine model or its affine time accounting with He's.
 * **Language hierarchy not claimed:** The advice-free hierarchy for **languages**,
   `BPTIME (n ^ a) ⊊ BPTIME (n ^ b)`, remains open and is not claimed here.
 
@@ -131,12 +133,12 @@ theorem exists_mem_PromiseBPTIME_pow_not_solves_on_promise {a b : ℕ} (ha : 1 �
         ¬ machine.SolvesWithBoundedErrorOnPromiseInTime encBits Q
           (fun w => c₁ * w.length ^ a + c₂) := by
   obtain ⟨Q, hQ, hnot⟩ := Set.exists_of_ssubset (PromiseBPTIME_pow_ssubset_PromiseBPTIME_pow ha hab)
-  refine ⟨Q, hQ, fun c₁ c₂ _ _ _ machine hsolve => hnot ?_⟩
-  rw [← PromiseBPTIME_succ_pow_eq]
-  exact mem_PromiseBPTIME_of_promise_halts (c₁ := c₁) (c₂ := c₂) (machine := machine)
-    (timeConstructible_succ_pow a)
-    (fun w _ => Nat.add_le_add_right
-      (Nat.mul_le_mul_left c₁ (Nat.pow_le_pow_left (Nat.le_succ w.length) a)) c₂) hsolve
+  rw [← PromiseBPTIME_succ_pow_eq,
+    mem_PromiseBPTIME_iff_exists_solves_on_promise (timeConstructible_succ_pow a)] at hnot
+  refine ⟨Q, hQ, fun c₁ c₂ k State hf machine hsolve =>
+    hnot ⟨c₁, c₂, k, State, hf, machine, _, ?_, hsolve⟩⟩
+  exact fun w _ => Nat.add_le_add_right
+    (Nat.mul_le_mul_left c₁ (Nat.pow_le_pow_left (Nat.le_succ w.length) a)) c₂
 
 /-- **Native total-halting strict containment of fixed positive integer degrees in `PromiseBPP`**:
 for every `a ≥ 1`, `PromiseBPTIME (n ^ a) ⊊ PromiseBPP` on bit strings in the native total-halting
