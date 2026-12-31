@@ -35,9 +35,9 @@ Leaf `idx < n` at node `n + idx` decomposes as `2 ^ (heapDepth n idx) + heapPos 
 ## Main results
 
 * `heapDepth_le_clog`, `heapDepth_eq_log_or_clog`: leaf-depth range `{Nat.log 2 n, Nat.clog 2 n}`.
-* `heapMerkleVerify_eq_true_iff`, `heapMerkleVerify_two_pow_eq`,
-  `heapMerkleVerify_heapMerkleProve`: verifier characterization, exact reduction to `merkleVerify`
-  at `n = 2 ^ d`, and completeness for arbitrary `n ≥ 1`.
+* `length_heapMerkleRoot`, `heapMerkleVerify_eq_true_iff`, `heapMerkleVerify_two_pow_eq`,
+  `heapMerkleVerify_heapMerkleProve`: root-length characterization, verifier characterization,
+  exact reduction to `merkleVerify` at `n = 2 ^ d`, and completeness for arbitrary `n ≥ 1`.
 * `heapMerkle_binding`, `heapMerkle_binding_domain`, `heapMerkle_binding_honest`: position binding
   against arbitrary and honest unpadded heaps.
 * `evalPure_heapMerkleRootProg`, `evalPure_heapMerkleProveProg`, `evalPure_heapMerkleVerifyProg`,
@@ -236,6 +236,19 @@ private theorem length_heapNodeWith {hash2 : List Bool → List Bool → List Bo
   split_ifs
   · exact hh2 _ _
   · exact hlf _
+
+/-- The root digest of `heapMerkleRoot H key n leaves` has length `0` when `n = 0` and length `ℓ`
+when `n ≠ 0` whenever every digest of `H key` has length `ℓ`. -/
+theorem length_heapMerkleRoot {H : List Bool → List Bool → List Bool} {key : List Bool} {ℓ : ℕ}
+    (hlen : ∀ x, (H key x).length = ℓ) (n : ℕ) (leaves : ℕ → List Bool) :
+    (heapMerkleRoot H key n leaves).length = if n = 0 then 0 else ℓ := by
+  by_cases hn : n = 0
+  · subst hn
+    unfold heapMerkleRoot
+    rw [heapNodeWith]
+    simp only [or_true, ↓reduceDIte, List.length_nil, ↓reduceIte]
+  · rw [ite_eq_right hn]
+    exact length_heapNodeWith (fun _ _ => hlen _) hlen n (Nat.pos_of_ne_zero hn) leaves le_rfl
 
 /-- `heapSiblingsFrom layer k` has exact length `Nat.log 2 k`. -/
 private theorem length_heapSiblingsFrom {α : Type} (layer : ℕ → α) (k : ℕ) :

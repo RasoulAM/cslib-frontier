@@ -26,7 +26,8 @@ straight-line trace extraction with consistency theorems.
 
 * `HeapQueriesInRange`: query-range predicate for arbitrary per-round leaf counts
   `sizes : Fin r → ℕ`.
-* `heapBcsProve`, `heapBcsVerify`: pure heap-BCS prover and verifier over `BCSProof r Sym`.
+* `heapBcsProve`, `heapBcsVerify`, `heapBcsVerifyFixedLen`: pure heap-BCS prover and verifiers
+  (length-agnostic and fixed-digest-length) over `BCSProof r Sym`.
 * `heapBcsProveROM`, `heapBcsVerifyOpeningsProg`, `heapBcsVerifyROM`, `heapBcsHonestROMGame`:
   two-channel ROM programs and honest experiment.
 * `heapBcsQueryDepthSum`, `heapBcsMTCost`: exact depth sum and Merkle query cost.
@@ -35,8 +36,10 @@ straight-line trace extraction with consistency theorems.
 
 ## Main results
 
-* `heapBcsVerify_two_pow_eq`: exact reduction to `bcsVerify` at `sizes = 2 ^ d`.
-* `heapBcsVerify_heapBcsProve_eq_true`, `heapBcsHonestROMGame_eq_pure_true`: pure and lazy-ROM
+* `heapBcsVerify_two_pow_eq`, `heapBcsVerifyFixedLen_two_pow_eq`: exact reductions to `bcsVerify`
+  and `bcsVerifyFixedLen` at `sizes = 2 ^ d`.
+* `heapBcsVerify_heapBcsProve_eq_true`, `heapBcsVerifyFixedLen_heapBcsProve_eq_true`,
+  `heapBcsHonestROMGame_eq_pure_true`: pure (length-agnostic and fixed-digest-length) and lazy-ROM
   perfect completeness.
 * `heapBcsQueryDepthSum_le`, `heapBcsMTCost_le`, `isCostBounded_bcsFSCost_heapBcsVerifyROM`,
   `isQueryBounded_heapBcsVerifyOpeningsProg`, `isCostBounded_bcsMTCost_heapBcsVerifyROM_of_le`,
@@ -132,6 +135,27 @@ theorem heapBcsVerify_two_pow_eq (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
       bcsVerify iop H key encSym hFS x prf := by
   simp only [heapBcsVerify, bcsVerify, heapMerkleVerify_two_pow_eq, MerkleOpening.verify]
 
+/-- Fixed-digest-length unpadded heap-BCS verifier: checks that every round's Merkle root
+`prf.roots j` (queried or unqueried) has bit-length `0` when `sizes j = 0` (matching
+`heapMerkleRoot ... 0 ... = []`) and `σ` when `sizes j ≠ 0`, before running `heapBcsVerify`. -/
+@[expose] def heapBcsVerifyFixedLen (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (sizes : Fin r → ℕ) (H : List Bool → List Bool → List Bool) (key : List Bool) (σ : ℕ)
+    (encSym : Sym → List Bool) (hFS : Stmt → List (List Bool) → Chal) (x : Stmt)
+    (prf : BCSProof r Sym) : Bool :=
+  (List.finRange r).all (fun j => (prf.roots j).length == if sizes j = 0 then 0 else σ) &&
+    heapBcsVerify iop sizes H key encSym hFS x prf
+
+/-- At uniform power-of-two sizes `fun _ => 2 ^ d`, `heapBcsVerifyFixedLen` equals
+`bcsVerifyFixedLen`. -/
+theorem heapBcsVerifyFixedLen_two_pow_eq (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (key : List Bool) (σ : ℕ)
+    (encSym : Sym → List Bool) (hFS : Stmt → List (List Bool) → Chal) (x : Stmt)
+    (prf : BCSProof r Sym) :
+    heapBcsVerifyFixedLen iop (fun _ => 2 ^ d) H key σ encSym hFS x prf =
+      bcsVerifyFixedLen iop H key σ encSym hFS x prf := by
+  simp only [heapBcsVerifyFixedLen, bcsVerifyFixedLen, heapBcsVerify_two_pow_eq,
+    Nat.ne_of_gt (Nat.two_pow_pos d), ↓reduceIte]
+
 /-- Invariant of `heapBcsProveRounds`: tables, roots, and challenges match honest IOP/FS rules. -/
 private theorem heapBcsProveRounds_spec (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
     (sizes : Fin r → ℕ) (H : List Bool → List Bool → List Bool) (key : List Bool)
@@ -195,6 +219,22 @@ theorem heapBcsVerify_heapBcsProve_eq_true {iop : PublicCoinIOP r d Stmt Wit Sym
         rfl,
       show st.tables = iopProverOracles iop x w st.chals from funext htab]
     exact hcomp x w hrel st.chals
+
+/-- **Pure completeness of `heapBcsVerifyFixedLen`**: accepts `heapBcsProve` for any `sizes` with
+`HeapQueriesInRange iop sizes` whenever `H key` has fixed digest length `ℓ`, checking root length
+`0` on empty rounds (`sizes j = 0`) and `ℓ` on nonempty rounds. -/
+theorem heapBcsVerifyFixedLen_heapBcsProve_eq_true {iop : PublicCoinIOP r d Stmt Wit Sym Chal}
+    {sizes : Fin r → ℕ} {rel : Stmt → Wit → Prop} (hcomp : IOPCompleteness iop rel)
+    (hrng : HeapQueriesInRange iop sizes) (H : List Bool → List Bool → List Bool) (key : List Bool)
+    {ℓ : ℕ} (hlen : ∀ y, (H key y).length = ℓ) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) {x : Stmt} {w : Wit} (hrel : rel x w) :
+    heapBcsVerifyFixedLen iop sizes H key ℓ encSym hFS x
+      (heapBcsProve iop sizes H key encSym hFS x w) = true := by
+  simp only [heapBcsVerifyFixedLen, Bool.and_eq_true, List.all_eq_true, beq_iff_eq]
+  refine ⟨fun j _ => ?_,
+    heapBcsVerify_heapBcsProve_eq_true hcomp hrng H key hlen encSym hFS hrel⟩
+  have hrt := (heapBcsProveRounds_spec iop sizes H key encSym hFS x w r le_rfl).1 j
+  simpa only [heapBcsProve, hrt] using length_heapMerkleRoot hlen (sizes j) _
 
 end PureProtocol
 

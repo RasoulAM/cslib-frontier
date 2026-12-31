@@ -62,6 +62,13 @@ combining two primitives:
   `Cslib.Crypto.Protocols.BCS.bcsProve`, `Cslib.Crypto.Protocols.BCS.bcsVerify`,
   `Cslib.Crypto.Protocols.BCS.bcsVerifyFixedLen`: the BCS prover and
   verifiers (length-agnostic and fixed-digest-length).
+* `Cslib.Crypto.Protocols.BCS.bcsHonestTablesAuxImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsHonestTablesImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsHonestRootsImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsHonestChallengesImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsHonestOpeningsImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsProveImpl`: linear-in-rounds `Array`/`Vector`-backed compiled
+  `@[csimp]` backends avoiding exponential recomputation of prior round tables and Merkle roots.
 * `Cslib.Crypto.Protocols.BCS.bcsFindConflict`,
   `Cslib.Crypto.Protocols.BCS.bcsExtractTableCollision`: deterministic Merkle collision extraction
   when an accepted BCS proof opens a queried entry inconsistently with the committed oracle tables.
@@ -82,6 +89,13 @@ combining two primitives:
 * `Cslib.Crypto.Protocols.BCS.bcsHonestTables_eq_iopProverOracles`: the causal round-by-round tables
   computed by `bcsHonestTables` agree with the IOP prover run on the full Fiat–Shamir challenge
   vector.
+* `Cslib.Crypto.Protocols.BCS.bcsHonestTablesAux_eq_bcsHonestTablesAuxImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsHonestTables_eq_bcsHonestTablesImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsHonestRoots_eq_bcsHonestRootsImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsHonestChallenges_eq_bcsHonestChallengesImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsHonestOpenings_eq_bcsHonestOpeningsImpl`,
+  `Cslib.Crypto.Protocols.BCS.bcsProve_eq_bcsProveImpl`: unconditional `@[csimp]` compiler
+  equivalences replacing recursive honest-prover evaluation with `bcsHonestRounds` accumulation.
 * `Cslib.Crypto.Protocols.BCS.bcsVerify_bcsProve_of_iopVerify`,
   `Cslib.Crypto.Protocols.BCS.bcsVerify_bcsProve_eq_true`,
   `Cslib.Crypto.Protocols.BCS.bcsVerifyFixedLen_bcsProve_eq_true`: perfect completeness of the BCS
@@ -1063,3 +1077,286 @@ theorem HashFamily.bcsTableBinding_negligible
 end TableReduction
 
 end Cslib.Crypto.Protocols.BCS
+
+end
+
+/-! ### Linear-in-rounds `Array`/`Vector`-backed `@[csimp]` prover implementation -/
+
+public section
+
+namespace Cslib.Crypto.Protocols.BCS
+
+open Cslib.Crypto
+
+section LinearProverImpl
+
+variable {r d : ℕ} {Stmt Wit Sym Chal : Type}
+
+/-- Mutable-capacity accumulator holding tables, Merkle roots, and Fiat-Shamir challenges computed
+sequentially across rounds `0 .. idx - 1`. -/
+private structure BCSHonestAcc (d : ℕ) (Sym Chal : Type) where
+  tables : Array (OracleTable d Sym)
+  roots : Array (List Bool)
+  chals : Array Chal
+
+/-- Tail-recursive single-pass loop computing `rem` additional honest BCS rounds starting from
+round `idx`, performing exactly one `iop.proveRound`, one `merkleRoot`, and one `hFS` call per
+round with `O(1)` array lookup for prior challenges. -/
+private def bcsHonestRoundsLoop (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) :
+    (rem idx : ℕ) → idx + rem ≤ r →
+      (acc : BCSHonestAcc d Sym Chal) →
+      acc.tables.size = idx → acc.roots.size = idx → acc.chals.size = idx →
+      BCSHonestAcc d Sym Chal
+  | 0, _, _, acc, _, _, _ => acc
+  | rem + 1, idx, hle, acc, hts, hrs, hcs =>
+    let prev : Fin idx → Chal := fun i => acc.chals[i.val]'(hcs.symm ▸ i.isLt)
+    let π := iop.proveRound ⟨idx, by omega⟩ x w prev
+    let rt := merkleRoot H k (oracleLeaves encSym d π)
+    let roots' := acc.roots.push rt
+    let c := hFS x roots'.toList
+    bcsHonestRoundsLoop iop H k encSym hFS x w rem (idx + 1) (by omega)
+      ⟨acc.tables.push π, roots', acc.chals.push c⟩
+      (by rw [Array.size_push, hts])
+      (by rw [Array.size_push, hrs])
+      (by rw [Array.size_push, hcs])
+
+private theorem bcsHonestRoundsLoop_spec (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) :
+    ∀ (rem idx : ℕ) (hle : idx + rem ≤ r) (acc : BCSHonestAcc d Sym Chal)
+      (hts : acc.tables.size = idx) (hrs : acc.roots.size = idx) (hcs : acc.chals.size = idx),
+      (∀ (i : ℕ) (hi : i < idx),
+        acc.tables[i]'(hts.symm ▸ hi) =
+          bcsHonestTables iop H k encSym hFS x w ⟨i, by omega⟩) →
+      (∀ (i : ℕ) (hi : i < idx),
+        acc.roots[i]'(hrs.symm ▸ hi) =
+          bcsHonestRoots iop H k encSym hFS x w ⟨i, by omega⟩) →
+      (∀ (i : ℕ) (hi : i < idx),
+        acc.chals[i]'(hcs.symm ▸ hi) =
+          bcsHonestChallenges iop H k encSym hFS x w ⟨i, by omega⟩) →
+      let res := bcsHonestRoundsLoop iop H k encSym hFS x w rem idx hle acc hts hrs hcs
+      ∃ (hts' : res.tables.size = idx + rem) (hrs' : res.roots.size = idx + rem)
+        (hcs' : res.chals.size = idx + rem),
+        (∀ (i : ℕ) (hi : i < idx + rem),
+          res.tables[i]'(hts'.symm ▸ hi) =
+            bcsHonestTables iop H k encSym hFS x w ⟨i, by omega⟩) ∧
+        (∀ (i : ℕ) (hi : i < idx + rem),
+          res.roots[i]'(hrs'.symm ▸ hi) =
+            bcsHonestRoots iop H k encSym hFS x w ⟨i, by omega⟩) ∧
+        (∀ (i : ℕ) (hi : i < idx + rem),
+          res.chals[i]'(hcs'.symm ▸ hi) =
+            bcsHonestChallenges iop H k encSym hFS x w ⟨i, by omega⟩)
+  | 0, idx, _, acc, hts, hrs, hcs, htab, hrt, hch =>
+    ⟨hts, hrs, hcs, htab, hrt, hch⟩
+  | rem + 1, idx, hle, acc, hts, hrs, hcs, htab, hrt, hch => by
+    dsimp only [bcsHonestRoundsLoop]
+    have hidx : idx < r := by omega
+    let prev : Fin idx → Chal := fun i => acc.chals[i.val]'(hcs.symm ▸ i.isLt)
+    let π := iop.proveRound ⟨idx, hidx⟩ x w prev
+    let rt := merkleRoot H k (oracleLeaves encSym d π)
+    let c := hFS x (acc.roots.push rt).toList
+    have hprev : prev =
+        prefixChallenges (bcsHonestChallenges iop H k encSym hFS x w) ⟨idx, hidx⟩ :=
+      funext fun i => hch i.val i.isLt
+    have hπ : π = bcsHonestTables iop H k encSym hFS x w ⟨idx, hidx⟩ := by
+      dsimp only [π]
+      rw [hprev]
+      exact (congrFun (bcsHonestTables_eq_iopProverOracles iop H k encSym hFS x w)
+        ⟨idx, hidx⟩).symm
+    have hrt_cur : rt = bcsHonestRoots iop H k encSym hFS x w ⟨idx, hidx⟩ := by
+      dsimp only [rt]
+      rw [hπ]
+      rfl
+    have hroots_toList : (acc.roots.push rt).toList =
+        rootPrefix (bcsHonestRoots iop H k encSym hFS x w) ⟨idx, hidx⟩ := by
+      refine List.ext_getElem (by simp [hrs]) fun m hm₁ hm₂ => ?_
+      simp only [Array.getElem_toList, Array.getElem_push, hrs, rootPrefix, List.getElem_ofFn]
+      split_ifs with hm
+      · exact hrt m hm
+      · have hmeq : m = idx := by
+          simp only [Array.length_toList, Array.size_push, hrs] at hm₁
+          omega
+        simpa only [hmeq] using hrt_cur
+    have hc_cur : c = bcsHonestChallenges iop H k encSym hFS x w ⟨idx, hidx⟩ := by
+      dsimp only [c]
+      rw [hroots_toList]
+      rfl
+    have hstep := bcsHonestRoundsLoop_spec iop H k encSym hFS x w rem (idx + 1) (by omega)
+      ⟨acc.tables.push π, acc.roots.push rt, acc.chals.push c⟩
+      (by rw [Array.size_push, hts]) (by rw [Array.size_push, hrs]) (by rw [Array.size_push, hcs])
+      (fun i hi => by
+        simp only [Array.getElem_push, hts]
+        split_ifs with hlt
+        · exact htab i hlt
+        · have heq : i = idx := by omega
+          simpa only [heq] using hπ)
+      (fun i hi => by
+        simp only [Array.getElem_push, hrs]
+        split_ifs with hlt
+        · exact hrt i hlt
+        · have heq : i = idx := by omega
+          simpa only [heq] using hrt_cur)
+      (fun i hi => by
+        simp only [Array.getElem_push, hcs]
+        split_ifs with hlt
+        · exact hch i hlt
+        · have heq : i = idx := by omega
+          simpa only [heq] using hc_cur)
+    simpa only [Nat.add_assoc, Nat.add_comm 1 rem] using hstep
+
+private structure BCSHonestVectors (d m : ℕ) (Sym Chal : Type) where
+  tables : Vector (OracleTable d Sym) m
+  roots : Vector (List Bool) m
+  chals : Vector Chal m
+
+private def bcsHonestRounds (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) (m : ℕ) (hm : m ≤ r) :
+    BCSHonestVectors d m Sym Chal :=
+  let emp : BCSHonestAcc d Sym Chal :=
+    ⟨Array.emptyWithCapacity m, Array.emptyWithCapacity m, Array.emptyWithCapacity m⟩
+  let res := bcsHonestRoundsLoop iop H k encSym hFS x w m 0 (by omega) emp rfl rfl rfl
+  let hspec := bcsHonestRoundsLoop_spec iop H k encSym hFS x w m 0 (by omega) emp rfl rfl rfl
+    (fun _ h => absurd h (Nat.not_lt_zero _))
+    (fun _ h => absurd h (Nat.not_lt_zero _))
+    (fun _ h => absurd h (Nat.not_lt_zero _))
+  ⟨⟨res.tables, by simpa only [Nat.zero_add] using hspec.1⟩,
+   ⟨res.roots, by simpa only [Nat.zero_add] using hspec.2.1⟩,
+   ⟨res.chals, by simpa only [Nat.zero_add] using hspec.2.2.1⟩⟩
+
+private theorem bcsHonestRounds_spec (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) (m : ℕ) (hm : m ≤ r) :
+    let out := bcsHonestRounds iop H k encSym hFS x w m hm
+    (∀ i : Fin m, out.tables.get i = bcsHonestTables iop H k encSym hFS x w ⟨i.val, by omega⟩) ∧
+    (∀ i : Fin m, out.roots.get i = bcsHonestRoots iop H k encSym hFS x w ⟨i.val, by omega⟩) ∧
+    (∀ i : Fin m,
+      out.chals.get i = bcsHonestChallenges iop H k encSym hFS x w ⟨i.val, by omega⟩) := by
+  have hspec := bcsHonestRoundsLoop_spec iop H k encSym hFS x w m 0 (by omega)
+    ⟨Array.emptyWithCapacity m, Array.emptyWithCapacity m, Array.emptyWithCapacity m⟩ rfl rfl rfl
+    (fun _ h => absurd h (Nat.not_lt_zero _))
+    (fun _ h => absurd h (Nat.not_lt_zero _))
+    (fun _ h => absurd h (Nat.not_lt_zero _))
+  obtain ⟨hts, hrs, hcs, htab, hrt, hch⟩ := hspec
+  exact ⟨fun i => htab i.val (by omega), fun i => hrt i.val (by omega),
+    fun i => hch i.val (by omega)⟩
+
+/-- Linear-in-rounds `Vector`-backed compiled implementation of `bcsHonestTablesAux`: computes
+rounds `0 .. j.val - 1` once via `bcsHonestRounds` and evaluates `iop.proveRound j`. -/
+def bcsHonestTablesAuxImpl (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit)
+    (_fuel : ℕ) (j : Fin r) (_hj : j.val ≤ _fuel) : OracleTable d Sym :=
+  let out := bcsHonestRounds iop H k encSym hFS x w j.val (Nat.le_of_lt j.isLt)
+  iop.proveRound j x w out.chals.get
+
+/-- Compiled code replaces `bcsHonestTablesAux` with `bcsHonestTablesAuxImpl`, eliminating
+exponential recomputation of prior oracle tables and Merkle roots. -/
+@[csimp] theorem bcsHonestTablesAux_eq_bcsHonestTablesAuxImpl :
+    @bcsHonestTablesAux = @bcsHonestTablesAuxImpl := by
+  funext r d Stmt Wit Sym Chal iop H k encSym hFS x w fuel j hj
+  rw [bcsHonestTablesAux_eq iop H k encSym hFS x w fuel j.val j hj le_rfl]
+  change bcsHonestTables iop H k encSym hFS x w j = _
+  rw [congrFun (bcsHonestTables_eq_iopProverOracles iop H k encSym hFS x w) j]
+  unfold iopProverOracles bcsHonestTablesAuxImpl
+  have hch := (bcsHonestRounds_spec iop H k encSym hFS x w j.val (Nat.le_of_lt j.isLt)).2.2
+  exact congrArg (iop.proveRound j x w) (funext fun i => (hch i).symm)
+
+/-- `Vector`-backed compiled implementation of `bcsHonestTables`: runs `bcsHonestRounds` in
+`O(r)` per call (polynomial `O(r^2)` across `r` rounds, eliminating the exponential blowup;
+`bcsProveImpl` and `bcsHonestOpeningsImpl` run `bcsHonestRounds` once). -/
+def bcsHonestTablesImpl (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) : Fin r → OracleTable d Sym :=
+  (bcsHonestRounds iop H k encSym hFS x w r le_rfl).tables.get
+
+/-- Compiled code replaces `bcsHonestTables` with `bcsHonestTablesImpl`. -/
+@[csimp] theorem bcsHonestTables_eq_bcsHonestTablesImpl :
+    @bcsHonestTables = @bcsHonestTablesImpl := by
+  funext r d Stmt Wit Sym Chal iop H k encSym hFS x w j
+  exact ((bcsHonestRounds_spec iop H k encSym hFS x w r le_rfl).1 j).symm
+
+/-- `Vector`-backed compiled implementation of `bcsHonestRoots`: runs `bcsHonestRounds` in
+`O(r)` per call (polynomial `O(r^2)` across `r` rounds, eliminating the exponential blowup;
+`bcsProveImpl` and `bcsHonestOpeningsImpl` run `bcsHonestRounds` once). -/
+def bcsHonestRootsImpl (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) : Fin r → List Bool :=
+  (bcsHonestRounds iop H k encSym hFS x w r le_rfl).roots.get
+
+/-- Compiled code replaces `bcsHonestRoots` with `bcsHonestRootsImpl`. -/
+@[csimp] theorem bcsHonestRoots_eq_bcsHonestRootsImpl :
+    @bcsHonestRoots = @bcsHonestRootsImpl := by
+  funext r d Stmt Wit Sym Chal iop H k encSym hFS x w j
+  exact ((bcsHonestRounds_spec iop H k encSym hFS x w r le_rfl).2.1 j).symm
+
+/-- `Vector`-backed compiled implementation of `bcsHonestChallenges`: runs `bcsHonestRounds` in
+`O(r)` per call (polynomial `O(r^2)` across `r` rounds, eliminating the exponential blowup;
+`bcsProveImpl` and `bcsHonestOpeningsImpl` run `bcsHonestRounds` once). -/
+def bcsHonestChallengesImpl (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) : Fin r → Chal :=
+  (bcsHonestRounds iop H k encSym hFS x w r le_rfl).chals.get
+
+/-- Compiled code replaces `bcsHonestChallenges` with `bcsHonestChallengesImpl`. -/
+@[csimp] theorem bcsHonestChallenges_eq_bcsHonestChallengesImpl :
+    @bcsHonestChallenges = @bcsHonestChallengesImpl := by
+  funext r d Stmt Wit Sym Chal iop H k encSym hFS x w j
+  exact ((bcsHonestRounds_spec iop H k encSym hFS x w r le_rfl).2.2 j).symm
+
+/-- Linear-in-rounds `Vector`-backed compiled implementation of `bcsHonestOpenings`: runs all `r`
+rounds once and opens every queried entry via `O(1)` table lookup. -/
+def bcsHonestOpeningsImpl (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) : List (MerkleOpening Sym) :=
+  let out := bcsHonestRounds iop H k encSym hFS x w r le_rfl
+  (iop.queries x out.chals.get).map fun (j, idx) =>
+    let tbl := out.tables.get j
+    ⟨tbl idx, merklePath H k (oracleLeaves encSym d tbl) idx.val⟩
+
+/-- Compiled code replaces `bcsHonestOpenings` with `bcsHonestOpeningsImpl`. -/
+@[csimp] theorem bcsHonestOpenings_eq_bcsHonestOpeningsImpl :
+    @bcsHonestOpenings = @bcsHonestOpeningsImpl := by
+  funext r d Stmt Wit Sym Chal iop H k encSym hFS x w
+  obtain ⟨htab, _, hch⟩ := bcsHonestRounds_spec iop H k encSym hFS x w r le_rfl
+  unfold bcsHonestOpenings bcsHonestOpeningsImpl
+  dsimp only
+  rw [show (bcsHonestRounds iop H k encSym hFS x w r le_rfl).chals.get =
+      bcsHonestChallenges iop H k encSym hFS x w from funext hch]
+  refine List.map_congr_left fun ⟨j, idx⟩ _ => ?_
+  dsimp only
+  rw [htab j]
+
+/-- Linear-in-rounds `Vector`-backed compiled implementation of `bcsProve`: executes all `r` rounds
+in a single pass, stores precomputed roots in an `O(1)`-indexed `Vector`, and opens every queried
+entry using the cached round tables. -/
+def bcsProveImpl (iop : PublicCoinIOP r d Stmt Wit Sym Chal)
+    (H : List Bool → List Bool → List Bool) (k : List Bool) (encSym : Sym → List Bool)
+    (hFS : Stmt → List (List Bool) → Chal) (x : Stmt) (w : Wit) : BCSProof r Sym :=
+  let out := bcsHonestRounds iop H k encSym hFS x w r le_rfl
+  { roots := out.roots.get
+    openings := (iop.queries x out.chals.get).map fun (j, idx) =>
+      let tbl := out.tables.get j
+      ⟨tbl idx, merklePath H k (oracleLeaves encSym d tbl) idx.val⟩ }
+
+/-- Compiled code replaces `bcsProve` with `bcsProveImpl`, eliminating exponential recomputation
+across rounds while preserving bit-for-bit equality with the pure reference specification. -/
+@[csimp] theorem bcsProve_eq_bcsProveImpl : @bcsProve = @bcsProveImpl := by
+  funext r d Stmt Wit Sym Chal iop H k encSym hFS x w
+  obtain ⟨htab, hrt, hch⟩ := bcsHonestRounds_spec iop H k encSym hFS x w r le_rfl
+  unfold bcsProve bcsProveImpl bcsHonestOpenings
+  dsimp only
+  refine congrArg₂ BCSProof.mk (funext fun j => (hrt j).symm) ?_
+  rw [show (bcsHonestRounds iop H k encSym hFS x w r le_rfl).chals.get =
+      bcsHonestChallenges iop H k encSym hFS x w from funext hch]
+  refine List.map_congr_left fun ⟨j, idx⟩ _ => ?_
+  dsimp only
+  rw [htab j]
+
+end LinearProverImpl
+
+end Cslib.Crypto.Protocols.BCS
+
+end

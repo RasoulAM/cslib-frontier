@@ -8,9 +8,13 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
+meta import CslibFrontier.Crypto.Protocols.BCS.Basic
+import CslibFrontier.Crypto.Protocols.BCS.HeapMerkle.Proto
+meta import CslibFrontier.Crypto.Protocols.BCS.HeapMerkle.Proto
 import CslibFrontier.Crypto.Protocols.BCS.Interactive
-import CslibFrontier.Crypto.Protocols.BCS.ROM
 import CslibFrontier.Crypto.Protocols.BCS.ROM.Concrete
+import CslibFrontier.Crypto.Protocols.BCS.SpecCompiler
+meta import CslibFrontier.Crypto.Protocols.BCS.SpecCompiler
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontierTests.Crypto.MerkleTestHash
 
@@ -1770,3 +1774,378 @@ example (rt : List Bool) :
 end CslibFrontierTests.Crypto.MerkleGuardRegression
 
 end MerkleGuardRegressionSection
+
+/-! ## Linear BCS Prover, SpecCompiler, and HeapMerkle QROM Regressions -/
+
+section LinearProverRegressionSection
+
+namespace CslibFrontierTests.Crypto.LinearProverRegression
+
+open Cslib.Crypto Cslib.Crypto.Protocols.BCS Cslib.Crypto.Protocols.BCS.HeapMerkle
+
+/-- Deterministic 8-bit hash (constant output length `8`) for compiled BCS prover tests. -/
+private meta def linHash (k x : List Bool) : List Bool :=
+  let acc := (k ++ x).foldl (fun (a : UInt8) (b : Bool) =>
+    let bit : UInt8 := if b then 1 else 0
+    a * 31 + bit + 7) 0x5a
+  List.ofFn fun i : Fin 8 => ((acc >>> i.val.toUInt8) &&& 1) == 1
+
+/-- Deterministic Fiat-Shamir oracle XORing statement and all root bits. -/
+private meta def linFS (x : Bool) (roots : List (List Bool)) : Bool :=
+  roots.foldl (fun acc rt => rt.foldl (fun a b => xor a b) acc) x
+
+/-- `r`-round depth-1 (`2`-leaf) public-coin IOP where round `j` reads all prior challenges
+`prev 0 .. prev (j - 1)`. -/
+private meta def linIOP (r : ℕ) : PublicCoinIOP r 1 Bool Bool Bool Bool where
+  proveRound j _ w prev :=
+    let acc := (List.finRange j.val).foldl (fun a i => xor a (prev i)) w
+    fun idx => if idx.val == 0 then acc else !acc
+  queries _ chals :=
+    (List.finRange r).map fun j =>
+      (j, if chals j then ⟨1, by decide⟩ else ⟨0, by decide⟩)
+  decide x chals ans :=
+    let expected := (List.finRange r).map fun j =>
+      let acc := (List.finRange j.val).foldl (fun a i =>
+        xor a (chals ⟨i.val, Nat.lt_trans i.isLt j.isLt⟩)) x
+      if chals j then !acc else acc
+    ans == expected
+
+private meta def linKey : List Bool := [true, false, true, true, false, false, true, false]
+private meta def linEnc (b : Bool) : List Bool := [b]
+
+/-- Independent unmemoized pure recursive reference evaluator for differential parity checks on
+small `r`. -/
+private meta def refHonestTablesAux {r : ℕ} (iop : PublicCoinIOP r 1 Bool Bool Bool Bool) :
+    (fuel : ℕ) → (j : Fin r) → j.val ≤ fuel → OracleTable 1 Bool
+  | 0, j, hj =>
+    iop.proveRound j true true fun i =>
+      absurd (Nat.lt_of_lt_of_le i.isLt hj) (Nat.not_lt_zero _)
+  | fuel + 1, j, hj =>
+    iop.proveRound j true true fun i =>
+      linFS true (List.ofFn fun t : Fin (i.val + 1) =>
+        have ht : t.val < j.val := Nat.lt_of_lt_of_le t.isLt i.isLt
+        merkleRoot linHash linKey (oracleLeaves linEnc 1
+          (refHonestTablesAux iop fuel ⟨t.val, Nat.lt_trans ht j.isLt⟩
+            (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le ht hj)))))
+
+private meta def checkParity (r : ℕ) : Bool :=
+  let iop := linIOP r
+  let prf := bcsProve iop linHash linKey linEnc linFS true true
+  let roots := bcsHonestRoots iop linHash linKey linEnc linFS true true
+  let chals := bcsHonestChallenges iop linHash linKey linEnc linFS true true
+  let tables := bcsHonestTables iop linHash linKey linEnc linFS true true
+  let openings := bcsHonestOpenings iop linHash linKey linEnc linFS true true
+  let refTables (j : Fin r) := refHonestTablesAux iop j.val j le_rfl
+  let refRoots (j : Fin r) := merkleRoot linHash linKey (oracleLeaves linEnc 1 (refTables j))
+  let refChals := bcsChallenge linFS true refRoots
+  let refOpenings : List (MerkleOpening Bool) := (iop.queries true refChals).map fun (j, idx) =>
+    ⟨refTables j idx, merklePath linHash linKey (oracleLeaves linEnc 1 (refTables j)) idx.val⟩
+  let auxMatch := (List.finRange r).all fun j =>
+    let a := bcsHonestTablesAux iop linHash linKey linEnc linFS true true j.val j le_rfl
+    a ⟨0, by decide⟩ == refTables j ⟨0, by decide⟩ &&
+      a ⟨1, by decide⟩ == refTables j ⟨1, by decide⟩
+  let tabMatch := (List.finRange r).all fun j =>
+    tables j ⟨0, by decide⟩ == refTables j ⟨0, by decide⟩ &&
+      tables j ⟨1, by decide⟩ == refTables j ⟨1, by decide⟩
+  let rootMatch := (List.finRange r).all fun j =>
+    prf.roots j == refRoots j && roots j == refRoots j
+  let chalMatch := (List.finRange r).all fun j => chals j == refChals j
+  let openMatch := (prf.openings.zip refOpenings).all (fun (o₁, o₂) =>
+      o₁.leaf == o₂.leaf && o₁.path == o₂.path) &&
+    prf.openings.length == refOpenings.length &&
+    (openings.zip refOpenings).all (fun (o₁, o₂) =>
+      o₁.leaf == o₂.leaf && o₁.path == o₂.path) &&
+    openings.length == refOpenings.length
+  auxMatch && tabMatch && rootMatch && chalMatch && openMatch &&
+    bcsVerify iop linHash linKey linEnc linFS true prf &&
+    bcsVerifyFixedLen iop linHash linKey 8 linEnc linFS true prf
+
+-- Differential parity across all 6 `@[csimp]` backends vs pure unmemoized reference (`r = 1..6`).
+/-- info: true -/
+#guard_msgs in
+#eval [1, 2, 3, 4, 5, 6].all checkParity
+
+private meta def checkHighRound (r : ℕ) : Bool :=
+  let iop := linIOP r
+  let prf := bcsProve iop linHash linKey linEnc linFS true true
+  let okPos := bcsVerify iop linHash linKey linEnc linFS true prf &&
+    bcsVerifyFixedLen iop linHash linKey 8 linEnc linFS true prf &&
+    prf.openings.length == r
+  let okAux := if h : 0 < r then
+      let j : Fin r := ⟨r - 1, by omega⟩
+      let a := bcsHonestTablesAux iop linHash linKey linEnc linFS true true j.val j le_rfl
+      a ⟨0, by decide⟩ != a ⟨1, by decide⟩
+    else true
+  let tamperedLeaf : BCSProof r Bool :=
+    { roots := prf.roots
+      openings := match prf.openings with
+        | o :: rest => ⟨!o.leaf, o.path⟩ :: rest
+        | [] => [] }
+  let tamperedRoot : BCSProof r Bool :=
+    { roots := fun j => if j.val == 0 then [] else prf.roots j
+      openings := prf.openings }
+  okPos && okAux &&
+    !bcsVerify iop linHash linKey linEnc linFS true tamperedLeaf &&
+    !bcsVerifyFixedLen iop linHash linKey 8 linEnc linFS true tamperedRoot
+
+-- Compiled high-round scaling and negative tampered-proof checks (`r = 12, 20, 40`).
+/-- info: true -/
+#guard_msgs in
+#eval [12, 20, 40].all checkHighRound
+
+-- Compiled `heapBcsVerifyFixedLen` regression including the `sizes = ![1, 0]` empty-round
+-- boundary and unqueried wrong-length root rejection.
+private meta def unqueriedBoundaryIOP : PublicCoinIOP 2 0 Bool Bool Bool Bool where
+  proveRound _ _ w _ := fun _ => w
+  queries _ _ := [(⟨0, by decide⟩, ⟨0, by decide⟩)]
+  decide x _ ans := ans == [x]
+
+private meta def mixedHeapIOPMeta : PublicCoinIOP 3 3 Bool Bool Bool Bool where
+  proveRound _ _ w _ := fun _ => w
+  queries _ _ :=
+    [(⟨0, by decide⟩, ⟨0, by decide⟩), (⟨0, by decide⟩, ⟨2, by decide⟩),
+     (⟨2, by decide⟩, ⟨4, by decide⟩)]
+  decide x _ ans := ans == [x, x, x]
+
+private meta def checkHeapBoundary : Bool :=
+  let sizes0 : Fin 2 → ℕ := ![1, 0]
+  let sizes1 : Fin 2 → ℕ := ![1, 1]
+  let mixedSizes : Fin 3 → ℕ := ![3, 0, 5]
+  let honest0 := heapBcsProve unqueriedBoundaryIOP sizes0 linHash linKey linEnc linFS true true
+  let rt0 := honest0.roots ⟨0, by decide⟩
+  let emptyOnNonempty : BCSProof 2 Bool :=
+    { roots := ![rt0, []], openings := honest0.openings }
+  let nonemptyOnEmpty : BCSProof 2 Bool :=
+    { roots := ![rt0, List.replicate 8 false], openings := honest0.openings }
+  let honestMixed := heapBcsProve mixedHeapIOPMeta mixedSizes linHash linKey linEnc linFS true true
+  let badMixed : BCSProof 3 Bool :=
+    { roots := ![honestMixed.roots ⟨0, by decide⟩, List.replicate 8 false,
+        honestMixed.roots ⟨2, by decide⟩]
+      openings := honestMixed.openings }
+  (honest0.roots ⟨1, by decide⟩ == []) &&
+    heapBcsVerifyFixedLen unqueriedBoundaryIOP sizes0 linHash linKey 8 linEnc linFS true honest0 &&
+    heapBcsVerify unqueriedBoundaryIOP sizes1 linHash linKey linEnc linFS true emptyOnNonempty &&
+    !heapBcsVerifyFixedLen unqueriedBoundaryIOP sizes1 linHash linKey 8 linEnc linFS true
+      emptyOnNonempty &&
+    heapBcsVerify unqueriedBoundaryIOP sizes0 linHash linKey linEnc linFS true nonemptyOnEmpty &&
+    !heapBcsVerifyFixedLen unqueriedBoundaryIOP sizes0 linHash linKey 8 linEnc linFS true
+      nonemptyOnEmpty &&
+    (honestMixed.roots ⟨0, by decide⟩).length == 8 &&
+    (honestMixed.roots ⟨1, by decide⟩ == []) &&
+    (honestMixed.roots ⟨2, by decide⟩).length == 8 &&
+    heapBcsVerifyFixedLen mixedHeapIOPMeta mixedSizes linHash linKey 8 linEnc linFS true
+      honestMixed &&
+    !heapBcsVerifyFixedLen mixedHeapIOPMeta mixedSizes linHash linKey 8 linEnc linFS true badMixed
+
+/-- info: true -/
+#guard_msgs in
+#eval checkHeapBoundary
+
+private def mixedHeapSizes : Fin 3 → ℕ := ![3, 0, 5]
+
+private def mixedHeapIOP : PublicCoinIOP 3 3 Bool Bool Bool Bool where
+  proveRound _ _ w _ := fun _ => w
+  queries _ _ :=
+    [(⟨0, by decide⟩, ⟨0, by decide⟩), (⟨0, by decide⟩, ⟨2, by decide⟩),
+     (⟨2, by decide⟩, ⟨4, by decide⟩)]
+  decide x _ ans := ans == [x, x, x]
+
+private theorem mixedHeapIOP_complete : IOPCompleteness mixedHeapIOP (fun x w => x = w) := by
+  intro x w hxw chals
+  subst hxw
+  simp [iopVerify, iopAnswers, iopProverOracles, mixedHeapIOP]
+
+private theorem mixedHeapIOP_inRange : HeapQueriesInRange mixedHeapIOP mixedHeapSizes := by
+  intro x chals j idx hmem
+  simp only [mixedHeapIOP, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+  rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+
+-- Perfect completeness of `heapBcsVerifyFixedLen` on non-power-of-two + empty-round
+-- `sizes = ![3, 0, 5]` (depths `1`, `2`, `3`, and empty round `1`), plus `length_heapMerkleRoot`.
+example (H : List Bool → List Bool → List Bool) (key : List Bool) {ℓ : ℕ}
+    (hlen : ∀ y, (H key y).length = ℓ) (encSym : Bool → List Bool)
+    (hFS : Bool → List (List Bool) → Bool) (x : Bool) :
+    heapBcsVerifyFixedLen mixedHeapIOP mixedHeapSizes H key ℓ encSym hFS x
+        (heapBcsProve mixedHeapIOP mixedHeapSizes H key encSym hFS x x) = true ∧
+      (heapMerkleRoot H key 0 (fun _ => [])).length = 0 ∧
+      (heapMerkleRoot H key 5 (fun _ => [])).length = ℓ :=
+  ⟨heapBcsVerifyFixedLen_heapBcsProve_eq_true mixedHeapIOP_complete mixedHeapIOP_inRange
+    H key hlen encSym hFS rfl,
+   by simpa using length_heapMerkleRoot hlen 0 (fun _ => []),
+   by simpa using length_heapMerkleRoot hlen 5 (fun _ => [])⟩
+
+-- Exact power-of-two bridge `heapBcsVerifyFixedLen_two_pow_eq` at `r = 2, d = 1`.
+example (H : List Bool → List Bool → List Bool) (key : List Bool) (encSym : Bool → List Bool)
+    (hFS : Bool → List (List Bool) → Fin 4) (x : Bool) (prf : BCSProof 2 Bool) :
+    heapBcsVerifyFixedLen CslibFrontierTests.Crypto.BCSInteractive.bitPairIOP (fun _ => 2 ^ 1)
+        H key 8 encSym hFS x prf =
+      bcsVerifyFixedLen CslibFrontierTests.Crypto.BCSInteractive.bitPairIOP
+        H key 8 encSym hFS x prf :=
+  heapBcsVerifyFixedLen_two_pow_eq CslibFrontierTests.Crypto.BCSInteractive.bitPairIOP
+    H key 8 encSym hFS x prf
+
+end CslibFrontierTests.Crypto.LinearProverRegression
+
+end LinearProverRegressionSection
+
+section SpecCompilerRegressionSection
+
+namespace CslibFrontierTests.Crypto.SpecCompilerRegression
+
+open Cslib Cslib.Interactive Cslib.Interactive.Spec Cslib.OracleComp Cslib.Probability
+open Cslib.Crypto.Protocols.BCS
+
+/-- 3-round interactive spec `[prover Bool, verifier Bool, prover Bool]`. -/
+private abbrev xorSpec : Spec :=
+  [.prover Bool (OracleInterface.full Bool), .verifier Bool,
+   .prover Bool (OracleInterface.full Bool)]
+
+private def xorProj : ChallengeProj Bool xorSpec := (id, ())
+
+private noncomputable def xorVerifier : Verifier OracleSpec.empty xorSpec Bool Unit where
+  samplers := (ProbComp.uniform Bool, ())
+  decide x c := do
+    let m₀ : Bool ← OracleComp.query (spec := OracleSpec.empty ⊕ₒ msgSpec xorSpec) (.inr (.inl ()))
+    let m₂ : Bool ←
+      OracleComp.query (spec := OracleSpec.empty ⊕ₒ msgSpec xorSpec) (.inr (.inr (.inl ())))
+    return if m₂ == xor m₀ (c.1 && x) then some () else none
+
+private theorem xorProj_valid :
+    ChallengeProjValid Bool xorSpec xorVerifier.samplers xorProj := by
+  refine ⟨?_, trivial⟩
+  change ProbComp.eval (ProbComp.uniform Bool) = (PMF.uniformOfFintype Bool).map id
+  rw [ProbComp.eval_uniform, PMF.map_id]
+
+/-- Deterministic 3-round prover sending `(w, xor w (c && w))`. -/
+private def detXorStrategy (_ w : Bool) : ProverStrategy Id xorSpec (Unit × Unit) :=
+  (w, fun c => (xor w (c && w), ((), ())))
+
+private noncomputable def xorProbStrategy (r w : Bool) :
+    ProverStrategy (ProbOracleComp OracleSpec.empty) xorSpec (Unit × Unit) :=
+  show ProbOracleComp OracleSpec.empty _ from
+    pure (r, fun c =>
+      pure (show ProbOracleComp OracleSpec.empty _ from pure (xor r (c && w), ((), ()))))
+
+private noncomputable def detXorReduction :
+    Reduction OracleSpec.empty OracleSpec.empty xorSpec Bool Bool Unit Unit where
+  prover _ w := pure (xorProbStrategy w w)
+  verifier := xorVerifier
+
+private theorem detXor_strategyDetEq (x w : Bool) :
+    ∃ st, plainLaw (detXorReduction.prover x w) = PMF.pure st ∧
+      StrategyDetEq xorSpec st (detXorStrategy x w) := by
+  refine ⟨xorProbStrategy w w, by simp [detXorReduction],
+    fun c => pure (show ProbOracleComp OracleSpec.empty _ from pure (xor w (c && w), ((), ()))),
+    by simp [xorProbStrategy],
+    fun c => ⟨show ProbOracleComp OracleSpec.empty _ from pure (xor w (c && w), ((), ())),
+      by simp, ((), ()), by simp, rfl⟩⟩
+
+-- Computable evaluation of `evalDetStrategyAt` on `detXorStrategy`.
+example :
+    evalDetStrategyAt xorSpec xorProj (detXorStrategy true true) ⟨0, by decide⟩ Fin.elim0 = true ∧
+      evalDetStrategyAt xorSpec xorProj (detXorStrategy true true) ⟨2, by decide⟩
+        (fun _ => true) = false :=
+  ⟨rfl, rfl⟩
+
+private meta structure AltSpecCase (m : ℕ) where
+  spec : Spec
+  proj : ChallengeProj Bool spec
+  strat : Bool → ProverStrategy Id spec Unit
+  last : Fin spec.length
+  last_eq : spec.get last = .prover Bool (OracleInterface.full Bool)
+
+private meta def mkAltSpecCase : (m : ℕ) → AltSpecCase m
+  | 0 =>
+    { spec := [.prover Bool (OracleInterface.full Bool)]
+      proj := ()
+      strat := fun acc => (acc, ())
+      last := ⟨0, Nat.zero_lt_one⟩
+      last_eq := rfl }
+  | m + 1 =>
+    let sub := mkAltSpecCase m
+    { spec := .verifier Bool :: .prover Bool (OracleInterface.full Bool) :: sub.spec
+      proj := (id, sub.proj)
+      strat := fun acc c => (xor acc c, sub.strat (xor acc c))
+      last := ⟨sub.last.val + 2, Nat.add_lt_add_right sub.last.isLt 2⟩
+      last_eq := sub.last_eq }
+
+private meta def checkDeepEvalDetStrategy (m : ℕ) : Bool :=
+  let c := mkAltSpecCase m
+  let prev : Fin c.last.val → Bool := fun i => i.val % 3 == 0
+  let got : Bool :=
+    cast (congrArg RoundSym c.last_eq)
+      (evalDetStrategyAt c.spec c.proj (c.strat false) c.last prev)
+  let expected : Bool := (List.range m).foldl (fun a k => xor a ((2 * k) % 3 == 0)) false
+  got == expected
+
+-- Compiled deep-Spec check (`401` rounds) exercising offset-threaded `evalDetStrategyAt`.
+/-- info: true -/
+#guard_msgs in
+#eval [1, 10, 50, 200].all checkDeepEvalDetStrategy
+
+-- Positive external-module witness (without `import all`): relate `(specToBCS detXorReduction
+-- xorProj).proveRound` to `detXorReduction.prover`, equate `specToBCS` with `specToBCSDet`, and
+-- verify compiled transcript support membership.
+example (x w : Bool) (prev : Fin 2 → Bool) (chals : Fin 3 → Bool) :
+    (specToBCS detXorReduction xorProj).proveRound ⟨0, by decide⟩ x w Fin.elim0 0 =
+        some ⟨⟨0, by decide⟩, w⟩ ∧
+      (specToBCS detXorReduction xorProj).proveRound ⟨2, by decide⟩ x w prev 0 =
+        some ⟨⟨2, by decide⟩, xor w (prev ⟨1, by decide⟩ && w)⟩ ∧
+      specToBCS detXorReduction xorProj =
+        specToBCSDet detXorStrategy detXorReduction.verifier xorProj ∧
+      ∃ (τ : Transcript xorSpec) (out : Unit × Unit),
+        decodeTranscript xorSpec xorProj
+            (fun i => unTagSym i (iopProverOracles (specToBCS detXorReduction xorProj)
+              x w chals i 0)) chals = some τ ∧
+          (τ, out) ∈ (plainLaw (detXorReduction.prover x w >>=
+            runStrategy xorSpec detXorReduction.verifier.samplers)).support := by
+  obtain ⟨st, hlaw, hdet⟩ := detXor_strategyDetEq x w
+  refine ⟨specToBCS_proveRound_of_strategyDetEq detXorReduction xorProj hlaw hdet
+      ⟨0, by decide⟩ Fin.elim0 0,
+    specToBCS_proveRound_of_strategyDetEq detXorReduction xorProj hlaw hdet
+      ⟨2, by decide⟩ prev 0,
+    specToBCS_eq_specToBCSDet detXorReduction detXorStrategy xorProj detXor_strategyDetEq,
+    exists_decodeTranscript_iopProverOracles_specToBCS_mem_support detXorReduction xorProj
+      xorProj_valid x w chals⟩
+
+/-- 2-point randomized Schnorr-style XOR prover: samples uniform `r : Bool`, sends `r`, and
+replies `xor r (c && w)`. -/
+private noncomputable def randXorReduction :
+    Reduction OracleSpec.empty OracleSpec.empty xorSpec Bool Bool Unit Unit where
+  prover _ w := do
+    let r ← ProbOracleComp.sample (ProbComp.uniform Bool)
+    pure (xorProbStrategy r w)
+  verifier := xorVerifier
+
+-- Negative/collapse witness: `randXorReduction.prover` places positive probability on both
+-- `r = false` and `r = true` in round `0`, yet `specToBCS randXorReduction xorProj` collapses
+-- round `0` to a single fixed `Classical.choice` value `r₀` (never producing `!r₀`).
+example (x w c : Bool) :
+    (∀ r : Bool,
+      ((r, (c, (xor r (c && w), ()))), ((), ())) ∈
+        (plainLaw (randXorReduction.prover x w >>=
+          runStrategy xorSpec randXorReduction.verifier.samplers)).support) ∧
+    ∃ r₀ : Bool,
+      (specToBCS randXorReduction xorProj).proveRound ⟨0, by decide⟩ x w Fin.elim0 0 =
+          some ⟨⟨0, by decide⟩, r₀⟩ ∧
+        (specToBCS randXorReduction xorProj).proveRound ⟨0, by decide⟩ x w Fin.elim0 0 ≠
+          some ⟨⟨0, by decide⟩, !r₀⟩ := by
+  constructor
+  · intro r
+    simp only [randXorReduction, xorProbStrategy, xorVerifier, runStrategy, plainLaw_bind,
+      plainLaw_pure, plainLaw_sample, ProbComp.eval_uniform, PMF.bind_bind, PMF.pure_bind,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff,
+      Probability.PMF.mem_support_uniformOfFintype, true_and]
+    exact ⟨r, c, rfl⟩
+  · obtain ⟨r₀, hr₀⟩ := exists_specToBCS_proveRound randXorReduction xorProj
+      ⟨0, by decide⟩ x w Fin.elim0
+    refine ⟨r₀, hr₀ 0, ?_⟩
+    rw [hr₀ 0]
+    intro h
+    have h1 := Option.some.inj h
+    have heq : r₀ = !r₀ := eq_of_heq (Sigma.mk.inj_iff.mp h1).2
+    cases r₀ <;> cases heq
+
+end CslibFrontierTests.Crypto.SpecCompilerRegression
+
+end SpecCompilerRegressionSection
