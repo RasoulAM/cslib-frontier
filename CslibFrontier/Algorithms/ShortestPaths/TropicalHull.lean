@@ -146,7 +146,8 @@ theorem mem_hull_iff_combination :
       hs (Finset.mem_cons.mpr (.inr hu))) (a w) 0
     simpa only [Finset.cons_eq_insert, Finset.inf'_insert ht, zero_add] using hm
 
-private theorem mem_hull_iff_of_finite (hV : V.Finite) :
+/-- With finite generators, coverage suffices even for infinitely many coordinates. -/
+theorem mem_hull_iff_of_finite (hV : V.Finite) :
     x ∈ hull V ↔ ∀ j, ∃ v ∈ V, Covers v x j :=
   ⟨exists_cover, fun h => mem_hull_iff_combination.mpr (combination_of_cover hV h)⟩
 

@@ -71,6 +71,32 @@ theorem permanent_eq_matchingCost {c : ι × ι → α} {M : Finset (ι × ι)}
     rw [hσ, ← untrop_le_iff]
     exact WithTop.coe_le_coe.mpr (hM.2 _ (isPerfectMatching_permMatching σ))
 
+/-- A finite matrix is nonsingular precisely when one permutation strictly beats all
+other assignments. This cost form is convenient for proving lower bounds on factor width. -/
+theorem not_isTropicallySingular_iff (c : ι × ι → α) :
+    ¬ IsTropicallySingular (tropicalCostMatrix c) ↔
+      ∃ σ : Equiv.Perm ι, ∀ τ : Equiv.Perm ι, τ ≠ σ →
+        ∑ i, c (i, σ i) < ∑ i, c (i, τ i) := by
+  let cost (σ : Equiv.Perm ι) := ∑ i, c (i, σ i)
+  let f (σ : Equiv.Perm ι) := trop (cost σ : WithTop α)
+  have he : (tropicalCostMatrix c).permanent = ∑ σ, f σ := by
+    rw [← Matrix.permanent_transpose, Matrix.permanent]
+    simp only [Matrix.transpose_apply, prod_eq_cost, matchingCost_permMatching, f, cost]
+  obtain ⟨σ, _, hs⟩ := ForMathlib.MinTropical.exists_sum_eq univ_nonempty f
+  have low (τ : Equiv.Perm ι) : cost σ ≤ cost τ := by
+    have h := ForMathlib.MinTropical.sum_le_of_mem f (mem_univ τ)
+    rw [hs] at h
+    exact WithTop.coe_le_coe.mp (untrop_le_iff.mpr h)
+  simp only [IsTropicallySingular, he, hs, prod_eq_cost, matchingCost_permMatching, f, cost,
+    trop_inj_iff, WithTop.coe_eq_coe]
+  constructor
+  · exact fun h => ⟨σ, fun τ hn => (low τ).lt_of_ne fun e => h ⟨τ, σ, hn, e.symm, rfl⟩⟩
+  · rintro ⟨π, hp⟩ ⟨u, v, huv, hu, hv⟩
+    have eq (t : Equiv.Perm ι) (ht : cost t = cost σ) : t = π := by
+      by_contra h
+      exact (hp t h).not_ge (ht.le.trans (low π))
+    exact huv ((eq u hu).trans (eq v hv).symm)
+
 variable {n : ℕ}
 
 /-- The Hungarian method computes the tropical determinant of an integer cost matrix. -/
