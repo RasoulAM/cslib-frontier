@@ -49,6 +49,8 @@ embedding lemmas establish.
   `p_n ≤ (1 - (1 - v)³ / 6000)^{n / L}`, for `0 ≤ C ≤ 21`.
 * `Cslib.PCP.ParallelRepetition.le_exp_of_step`: the answer-size-independent (`L = 0`) bound
   `p_n ≤ exp (-((1 - v)² n / 3200))` for `C ≤ 20`, used for projection games.
+* `Cslib.PCP.ParallelRepetition.noSignaling_le_pow_of_step`: the `L = 0` power bound
+  `p_n ≤ (1 - (1 - v)² / 1000)^n` for `v ≤ 1` and `C² ≤ 50` (Holenstein Lemma 8.6).
 * `Cslib.PCP.ParallelRepetition.exists_antitone_chain`: builds a greedy coordinate chain
   `∅ = C₀ ⊂ ⋯ ⊂ Cₙ = univ` for any antitone set function satisfying a one-step insertion bound.
 * `Cslib.PCP.ParallelRepetition.le_pow_of_rpow_step`: Holenstein-style 1/8-root induction for an
@@ -405,6 +407,73 @@ theorem le_exp_of_step (hv : 0 ≤ v) (hv1 : v ≤ 1) (hC : C ≤ 20)
       mul_le_mul_of_nonneg_right hu2 (Nat.cast_nonneg n)
     linarith only [hM_mul, hu2n, hu0, show (0 : ℝ) ≤ u * (n : ℝ) by positivity]
   exact hpn_le_pM.trans (hpM_le.trans hpow_exp)
+
+/-- **Holenstein's `L = 0` recursion** ([Holenstein, Section 8, Lemma 8.6, p. 161][Holenstein2009]),
+proved directly via `le_pow_of_step`: if `p 0 = 1`, `p` is nonnegative and nonincreasing, `v ≤ 1`,
+`C ^ 2 ≤ 50`, and every step satisfies
+`p (m + 1) ≤ p m * (v + C * √(ln (1 / p m) / (n - m)))`, then
+`p n ≤ (1 - (1 - v) ^ 2 / 1000) ^ n`. No lower bound on `v` or sign assumption on `C` is needed:
+`n = 0` gives `1 ≤ 1`, and `n > 0` forces `0 ≤ p 1 ≤ v`. -/
+theorem noSignaling_le_pow_of_step (hv1 : v ≤ 1) (hC : C ^ 2 ≤ 50)
+    (hp0 : p 0 = 1) (hnn : ∀ m, 0 ≤ p m) (hmono : ∀ m, p (m + 1) ≤ p m)
+    (hstep : ∀ m < n, p (m + 1) ≤
+      p m * (v + C * Real.sqrt (Real.log (1 / p m) / (n - m)))) :
+    p n ≤ (1 - (1 - v) ^ 2 / 1000) ^ n := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simp [hp0]
+  have hanti : Antitone p := antitone_nat_of_succ_le hmono
+  have hp1 : p 1 ≤ v := by simpa [hp0] using hstep 0 hn
+  have hv : 0 ≤ v := (hnn 1).trans hp1
+  set u := 1 - v with hu
+  have hu0 : 0 ≤ u := sub_nonneg.mpr hv1
+  have hu1 : u ≤ 1 := sub_le_self _ hv
+  have hu2 : u ^ 2 ≤ 1 := pow_le_one₀ hu0 hu1
+  rcases le_or_gt (u * (n : ℝ)) 1000 with hsmall | hbig
+  · have hbern := one_add_mul_le_pow (a := -(u ^ 2 / 1000)) (by linarith) n
+    rw [← sub_eq_add_neg] at hbern
+    have h1 : 1 - u ≤ 1 + (n : ℝ) * -(u ^ 2 / 1000) := by
+      rw [show (n : ℝ) * -(u ^ 2 / 1000) = -(u * (u * (n : ℝ))) / 1000 by ring]
+      nlinarith
+    exact (hanti hn).trans (hp1.trans (by linarith))
+  have hupos : 0 < u := hu0.lt_of_ne fun h => by
+    rw [← h, zero_mul] at hbig
+    norm_num at hbig
+  set b := 1 - u / 2 with hb
+  have hb0 : 0 < b := by linarith
+  have hb1 : b < 1 := by linarith
+  have hlogb : Real.log (1 / b) ≤ u :=
+    (Real.log_le_sub_one_of_pos (one_div_pos.mpr hb0)).trans <| by
+      linarith [(div_le_iff₀ hb0).mpr (by nlinarith : (1 : ℝ) ≤ (1 + u) * b)]
+  set M := ⌊u * (n : ℝ) / 210⌋₊
+  have hMle : (M : ℝ) ≤ u * (n : ℝ) / 210 := Nat.floor_le (by positivity)
+  have hMgt : u * (n : ℝ) / 210 < (M : ℝ) + 1 := Nat.lt_floor_add_one _
+  have hun : u * (n : ℝ) ≤ (n : ℝ) := mul_le_of_le_one_left (Nat.cast_nonneg n) hu1
+  have hMn : M ≤ n := Nat.cast_le (α := ℝ).mp (by linarith)
+  have hpM : p M ≤ b ^ M := le_pow_of_step (v := v) (C := C) (L := 0)
+    hb0 (by linarith) hp0 hnn hmono (by simpa only [mul_zero, zero_add] using hstep) hMn
+    fun m _ hmM _ => by
+      have hm1 : (m : ℝ) + 1 ≤ M := by exact_mod_cast hmM
+      have hlog_nn : 0 ≤ Real.log (1 / b) := Real.log_nonneg ((one_le_div hb0).mpr hb1.le)
+      have h1 : ((m : ℝ) + 1) * Real.log (1 / b) ≤ (u * (n : ℝ) / 210) * u :=
+        mul_le_mul (hm1.trans hMle) hlogb hlog_nn (by positivity)
+      have h2 := mul_le_mul hC h1 (mul_nonneg (by positivity) hlog_nn) (by norm_num)
+      have hbv : (b - v) ^ 2 = u ^ 2 / 4 := by
+        simp only [b, u]
+        ring
+      rw [mul_zero, zero_add, hbv]
+      nlinarith [show (0 : ℝ) ≤ u ^ 2 by positivity]
+  have hbern : b ^ (u / 300) ≤ 1 - u ^ 2 / 1000 := by
+    have h := rpow_one_add_le_one_add_mul_self (s := -(u / 2)) (by linarith)
+      (by positivity : (0 : ℝ) ≤ u / 300) (by linarith : u / 300 ≤ 1)
+    rw [← sub_eq_add_neg, ← hb] at h
+    linarith [show u / 300 * -(u / 2) = -(u ^ 2 / 600) by ring,
+      show (0 : ℝ) ≤ u ^ 2 by positivity]
+  have hpow : b ^ M ≤ (1 - u ^ 2 / 1000) ^ n := by
+    calc b ^ M = b ^ (M : ℝ) := (Real.rpow_natCast b M).symm
+      _ ≤ b ^ (u / 300 * (n : ℝ)) := Real.rpow_le_rpow_of_exponent_ge hb0 hb1.le (by linarith)
+      _ = (b ^ (u / 300)) ^ n := by rw [Real.rpow_mul hb0.le, Real.rpow_natCast]
+      _ ≤ (1 - u ^ 2 / 1000) ^ n := pow_le_pow_left₀ (Real.rpow_nonneg hb0.le _) hbern n
+  exact (hanti hMn).trans (hpM.trans hpow)
 
 /-- Build a greedy coordinate chain `∅ = C₀ ⊂ C₁ ⊂ ⋯ ⊂ Cₙ = univ` for an antitone set function
 `f : Finset (Fin n) → ℝ` satisfying a one-step insertion bound `f (insert j C) ≤ step C.card (f C)`,
