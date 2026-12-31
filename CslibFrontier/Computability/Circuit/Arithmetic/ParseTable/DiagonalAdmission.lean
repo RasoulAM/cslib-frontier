@@ -9,6 +9,9 @@ module
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.NativeButterflyDecisionRun
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeDecisionLayoutStages
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeDecisionRowBound
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeDecisionTableBound
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 
 /-!
 # The word envelope of the diagonal admission
@@ -29,8 +32,17 @@ also bounds the guess rows of a position by the constant `C`.
 word holds the volume, the packing stage and the admission work of `DiagonalDirectoryFits`.
 `DiagonalAdmissionAt.fits_words` then fits the words of the admission: the shape bounds of the
 grid, the writer capacity, the table bound and the stage words, which are the word premises of
-`diagonal_job_column`. A producer of `DiagonalAdmission` for valid tables comes in a later step of
-the series.
+`diagonal_job_column`.
+
+`exists_diagonalAdmission` produces the admission for any block tables. As functions of the
+layout, the address, the guess words and the shape table of the first visit are linear in `B` in
+the sense of `LayoutExpression.linear`: since no visit raises the volume, the packing charge and
+the selection tapes are at most `(k + 1) ^ 2` times a constant times `B`
+(`guessBitCharge_le_mul_depth`, `selectionSize_le_mul_depth`), and `k + 1` is at most `S`. So
+are the cursor base, laid out after the shape table, the table bound (`exists_tableBound_le`) and
+then the writer capacity (`writerCapacity_mem_linear`). Every stage word is at most `V` times the
+guess rows of a position times a polynomial in `S` (`iterationLayoutStages_motifs_sum_le`). One
+pair `C`, `e` then bounds all of these at every layout.
 
 ## Main definitions
 
@@ -44,6 +56,8 @@ the series.
 
 * `NativeLocalJob.fits_diagonalAdmissionBound`: the admission bound fits the word.
 * `NativeLocalJob.DiagonalAdmissionAt.fits_words`: the words of the admission fit the word.
+* `NativeLocalJob.exists_diagonalAdmission`: the admission is linear in the volume for some
+  constant and exponent.
 -/
 
 public section
@@ -138,5 +152,159 @@ theorem DiagonalAdmissionAt.fits_words {T : BlockTables K D} {i t : Params}
   exact ⟨fun z => (part 0).of_le (Finset.le_sup (f := fun z => (T.grid.shape z).bound)
     (Finset.mem_univ z)), part 1, part 2,
     fun m => hfit.of_le (hadm.stages _ (List.getElem_mem m.isLt))⟩
+
+/-! ### Producing the admission -/
+
+open Cslib.WordRAM.LayoutExpression (linear mem_linear Word Columns)
+open Turing.MultiTapeTM (PolyBounded)
+
+/-- Splits a layout word into sums, maxima and products with polynomial words, and closes the
+leaves from the context or with `growth_poly`. -/
+local macro "lin_arith" : tactic => `(tactic| (repeat' first
+  | with_reducible assumption
+  | with_reducible apply Word.add
+  | with_reducible apply linear.max
+  | ((with_reducible apply linear.of_polynomial); first | assumption | growth_poly)
+  | ((with_reducible apply Word.mul_left); change PolyBounded _ _; first | assumption | growth_poly)
+  | ((with_reducible apply Word.mul_right); rotate_left; change PolyBounded _ _;
+      first | assumption | growth_poly)) <;> fail "lin_arith: goal left")
+
+/-- A layout of the admission, as in `DiagonalAdmission`. -/
+private structure Layout where
+  /-- The start of the packing configurations. -/
+  workBase : ℕ
+  /-- The number of final lanes. -/
+  r : ℕ
+  /-- The iteration has `k + 1` visits. -/
+  k : ℕ
+  /-- The input width. -/
+  W : ℕ
+
+variable (T : BlockTables K D) (i t : Params)
+
+/-- The input lanes `h` at a layout. -/
+private abbrev lanesAt (p : Layout) : ℕ := T.inputLanes p.r (p.k + 1)
+
+/-- The volume scale `B` of `diagonalAdmissionBound` at a layout. -/
+private abbrev volumeAt (p : Layout) : ℕ :=
+  p.workBase + lanesAt T p * 2 ^ lanesAt T p *
+    (stageBits T.fieldGrowth p.W + Nat.clog 2 (T.fieldGrowth + 1) + 1)
+
+/-- The small scale `S` of `diagonalAdmissionBound` at a layout. -/
+private abbrev scaleAt (p : Layout) : ℕ :=
+  lanesAt T p + (p.k + 1) + (T.fieldGrowth + 1) ^ (p.k + 1) * (p.W + 1) +
+    T.outputBases (p.k + 1) (lanesAt T p) + 2
+
+/-- The state of `DecisionRoot.program` at the first visit of a layout. -/
+private abbrev startAt (p : Layout) : Visit.State :=
+  DecisionRoot.stateAt T i t (p.workBase + 28 * (p.k + 1)) p.r (p.k + 1) p.W
+
+set_option hygiene false in
+local notation "Lin" => linear (volumeAt T) (scaleAt T)
+
+/-- The input lanes of a layout times their span are a linear word: they are at most `B`. -/
+private theorem volume_word : Word Lin (fun p => lanesAt T p * 2 ^ lanesAt T p) :=
+  linear.of_le_volume fun _ =>
+    (Nat.le_mul_of_pos_right _ (Nat.succ_pos _)).trans (Nat.le_add_left ..)
+
+/-- The depth, the input lanes, the field-width factor and the output bases of a layout are at
+most the small scale `S`. -/
+private theorem scale_terms : PolyBounded (scaleAt T) (fun p => p.k + 1) ∧
+    PolyBounded (scaleAt T) (lanesAt T) ∧
+    PolyBounded (scaleAt T) (fun p => (T.fieldGrowth + 1) ^ (p.k + 1) * (p.W + 1)) ∧
+    PolyBounded (scaleAt T) (fun p => T.outputBases (p.k + 1) (lanesAt T p)) := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> exact PolyBounded.self.mono fun _ => by dsimp only [scaleAt]; omega
+
+/-- The address, the guess words and the shape table of the first visit are linear words. -/
+private theorem start_words :
+    Word Lin (fun p => (startAt T i t p).address) ∧
+      Word Lin (fun p => (startAt T i t p).cursor.guesses) ∧
+      Word Lin (fun p => (startAt T i t p).shapes) := by
+  have hB : Word Lin (volumeAt T) := linear.of_le_volume fun _ => le_rfl
+  have hVol := volume_word T
+  have hD := (scale_terms T).1
+  have hWB : Word Lin (fun p => p.workBase) := linear.of_le_volume fun _ => Nat.le_add_right ..
+  have hCharge : Word Lin (fun p =>
+      guessBitCharge T T.fieldGrowth p.r (p.k + 1) (lanesAt T p) p.W) := by
+    refine linear.of_le (show Word Lin (fun p => (p.k + 1) ^ 2 *
+        (guessRows T.port 0 T.degrees 1 * 8 + T.nextBases 1 * Fintype.card D) *
+          volumeAt T p) by lin_arith)
+      fun p => (guessBitCharge_le_mul_depth T T.fieldGrowth p.r _ _ p.W).trans ?_
+    have bits : stageBits T.fieldGrowth p.W + (p.k + 1) * Nat.clog 2 (T.fieldGrowth + 1) ≤
+        (p.k + 1) * (stageBits T.fieldGrowth p.W + Nat.clog 2 (T.fieldGrowth + 1) + 1) := by
+      nlinarith
+    exact (Nat.mul_le_mul_left _ bits).trans (Eq.trans_le (by ring)
+      (Nat.mul_le_mul_left _ (Nat.le_add_left _ p.workBase)))
+  have hSrc : Word Lin (fun p => p.workBase + 28 * (p.k + 1)) := by lin_arith
+  have hBase : Word Lin (fun p => (startAt T i t p).address) := hSrc.add hCharge
+  have hGuesses : Word Lin (fun p => (startAt T i t p).cursor.guesses) := by
+    change Word Lin (fun p => (startAt T i t p).address + rowSize T i t * (p.k + 1))
+    lin_arith
+  refine ⟨hBase, hGuesses, linear.of_le (show Word Lin (fun p => (startAt T i t p).cursor.guesses +
+      (p.k + 1) * (lanesAt T p * 2 ^ lanesAt T p) *
+        (8 * (T.degrees.map (2 ^ ·)).sum + Fintype.card D)) by
+    lin_arith) fun p => ?_⟩
+  change (startAt T i t p).cursor.guesses + guessSize T p.r (p.k + 1) (lanesAt T p) +
+    indexSize T p.r (p.k + 1) (lanesAt T p) ≤ _
+  rw [Nat.add_assoc]
+  exact Nat.add_le_add_left (selectionSize_le_mul_depth T p.r (d := (T.degrees.map (2 ^ ·)).sum)
+    (fun _ hj => List.le_sum_of_mem (List.mem_map_of_mem hj)) _ _) _
+
+/-- The graph arrays and the table bound of the first visit are linear words. -/
+private theorem cursor_words :
+    RegisterForms.GraphData (A := Lin) (fun p => (startAt T i t p).cursor.graph) ∧
+      Word Lin (fun p => tableBound T p.r (startAt T i t p).shapes (p.k + 1) (lanesAt T p)
+        (startAt T i t p).cursor (startAt T i t p).raw) := by
+  have hPos (p : Layout) : 0 < lanesAt T p :=
+    p.k.succ_pos.trans_le (T.depth_le_inputLanes p.r (p.k + 1))
+  obtain ⟨-, hH, hF, -⟩ := scale_terms T
+  have hLanes : Word Lin (fun p => 2 ^ lanesAt T p) :=
+    linear.of_le (volume_word T) fun p => Nat.le_mul_of_pos_left _ (hPos p)
+  obtain ⟨-, -, hShapes⟩ := start_words T i t
+  have hRaw : Word Lin (fun p => (startAt T i t p).raw) :=
+    linear.of_le hShapes fun _ => Nat.le_add_right ..
+  have hRoot : Word Lin (fun p => rootBase (lanesAt T p) (2 ^ T.degrees.headD T.port)
+      (DecisionRoot.widthBase T.grid.resolution (startAt T i t p).shapes)) := by
+    dsimp only [rootBase, DecisionRoot.widthBase]; lin_arith
+  obtain ⟨hGraph, hCB⟩ := RegisterForms.graphData (A := Lin) (T.degrees.headD T.port)
+    (show Word Lin (lanesAt T) from linear.of_le (volume_word T) fun _ =>
+      Nat.le_mul_of_pos_right _ (Nat.two_pow_pos _)) hRoot
+  have hCB : Word Lin (fun p => (startAt T i t p).cursor.base) := hCB
+  have hFields : PolyBounded (scaleAt T)
+      (fun p => (T.fieldGrowth + 1) ^ (p.k + 1) * ((startAt T i t p).cursor.widthBound + 1)) := hF
+  obtain ⟨C, hC⟩ := exists_tableBound_le T
+  exact ⟨hGraph, linear.of_le (show Word Lin (fun p => (startAt T i t p).cursor.base +
+      (startAt T i t p).raw + lanesAt T p * 2 ^ lanesAt T p *
+        ((T.fieldGrowth + 1) ^ (p.k + 1) * ((startAt T i t p).cursor.widthBound + 1)) ^ 2 * C) by
+    lin_arith) fun p => hC _ _ _ _ _ _ (hPos p)⟩
+
+/-- **The admission is linear in the volume.** For any block tables there are a constant `C` and
+an exponent `e` such that at every layout the envelope `shiftedBound` and every stage word are at
+most `diagonalAdmissionBound T C e workBase r k W`, and a position has at most `C` guess rows. -/
+theorem exists_diagonalAdmission : ∃ C e : ℕ, DiagonalAdmission T i t C e := by
+  have hVol := volume_word T
+  obtain ⟨-, -, hFields, hBases⟩ := scale_terms T
+  obtain ⟨hBase, hGuesses, hShapes⟩ := start_words T i t
+  obtain ⟨hGraph, hTables⟩ := cursor_words T i t
+  have hRows : Word Lin (fun p => writerCapacity T i t (startAt T i t p)) :=
+    writerCapacity_mem_linear T i t hBases hTables hGraph (hShapes.add (Word.literal _)) hGuesses
+      hShapes hBase
+  have hShifted : Word Lin (fun p => shiftedBound T i t p.workBase p.r p.k p.W) :=
+    linear.sup (Columns.cons (linear.of_polynomial (.const _)) (Columns.cons hRows
+      (Columns.cons hTables (Columns.constant _))))
+  have hMax : Word Lin (fun p => max (shiftedBound T i t p.workBase p.r p.k p.W)
+      ((lanesAt T p * 2 ^ lanesAt T p * guessRows T.port 0 T.degrees 1) *
+        (41 * ((T.fieldGrowth + 1) ^ (p.k + 1) * (p.W + 1)) ^ 2))) := by lin_arith
+  obtain ⟨C, e, hC⟩ := mem_linear.1 hMax
+  refine ⟨max C (guessRows T.port 0 T.degrees 1), e, fun workBase r k W => ?_⟩
+  let p : Layout := ⟨workBase, r, k, W⟩
+  have hM : _ ≤ max C (guessRows T.port 0 T.degrees 1) * (volumeAt T p + 1) *
+      (scaleAt T p + 1) ^ e :=
+    (hC p).trans (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (le_max_left ..)))
+  have hSum :=
+    iterationLayoutStages_motifs_sum_le T r (k + 1) (lanesAt T p) (startAt T i t p).cursor
+  exact ⟨(le_max_left ..).trans hM, le_max_right .., fun st hst => (Nat.mul_le_mul
+    ((List.le_sum_of_mem (List.mem_map_of_mem hst)).trans hSum) le_rfl).trans
+      ((le_max_right ..).trans hM)⟩
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob
