@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixArith
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -440,47 +439,6 @@ theorem computableInPolyTime_radixLUTResidues {α : Type} {enc : α ↪ List Boo
   exact ComputableInPolyTime.mapWith hval ComputableInPolyTime.id'
     (ComputableInPolyTime.range_binary.comp h2d)
 
-private theorem fullDomainPBSResidues_enc_le
-    (d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out n B : ℕ)
-    (hB : 2 * (n * (2 * (encNat q).length + 1)) + 1 + (encNat q).length ≤ B)
-    (cbk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
-      (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) ×
-      (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
-    (ksk : List (List (List ℕ × ℕ))) (f : List ℕ) (ct : List ℕ × ℕ) (hct : ct.1.length ≤ n) :
-    let out := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk f ct
-    out.1.length ≤ n ∧ (encLWECtResidues out).length ≤ B := by
-  let out := fullDomainPBSResidues d q b_br b_ks b_pf b_out ℓ_br ℓ_ks ℓ_pf ℓ_out cbk ksk f ct
-  have hle : out.1.length ≤ n :=
-    (show out.1.length = ct.1.length by simp [out, fullDomainPBSResidues,
-      lweKeySwitchResidues]).le.trans hct
-  have hmem : ∀ v ∈ out.1, v ≤ q := fun v hv => by
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp (by
-      simpa only [out, fullDomainPBSResidues, lweKeySwitchResidues] using hv)
-    cases q with
-    | zero => simp
-    | succ q => exact (Nat.mod_lt _ (Nat.succ_pos q)).le
-  have hbody : out.2 ≤ q := by
-    cases q with
-    | zero =>
-      have hse0 : sampleExtractResidues d 0 ([], []) = (List.replicate d 0, 0) := Prod.ext
-        (List.ext_getElem (by simp [sampleExtractResidues, sampleExtractAtResidues])
-          fun _ _ _ => by simp [sampleExtractResidues, sampleExtractAtResidues])
-        (by simp [sampleExtractResidues, sampleExtractAtResidues])
-      have hba0 (m b a) : blindRotateAccResidues d 0 b_br ℓ_br cbk.1 m b a = ([], []) := by
-        simp [blindRotateAccResidues, blindRotateAccWithResidues]
-      simp [out, fullDomainPBSResidues, hba0, hse0, lweKeySwitchResidues_zero_ct]
-    | succ q =>
-      have hpos : (0 : ℤ) < ((q + 1 : ℕ) : ℤ) := by omega
-      unfold out fullDomainPBSResidues lweKeySwitchResidues
-      exact ((Int.toNat_lt (Int.emod_nonneg _ hpos.ne')).mpr (Int.emod_lt_of_pos _ hpos)).le
-  have h1 := Nat.mul_le_mul_left 2
-    (length_encList_le_mul encNat hle fun v hv => length_encNat_mono (hmem v hv))
-  have h2 := length_encNat_mono hbody
-  have h3 : (encLWECtResidues out).length ≤
-      2 * (encList encNat out.1).length + 1 + (encNat out.2).length := by
-    enc_len [encLWECtResidues]
-  exact ⟨hle, (h3.trans (Nat.add_le_add (Nat.add_le_add_right h1 1) h2)).trans hB⟩
-
 /-- `tfheRadixAddResidues` is computable in uniform polynomial time with unary `d` and `ℓ_out` and
 binary `q`, `B`, `b_*`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, operand lists, and carry-in ciphertext. -/
 @[fun_prop]
@@ -784,22 +742,15 @@ private theorem q6_tv1 (c : ZMod 6) :
   List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
     simp [polyResidues, coeffs_testPoly, constSignLUT]
 
-private theorem q6_lift {q : ℕ} [NeZero q] (ct : LWECiphertext 1 q) (b : ℕ) (hb : b < q)
-    (h : lweCtResidues ct = ([0], b)) : ct = ⟨![0], b⟩ :=
-  LWECiphertext.ext (funext fun i => ZMod.val_injective q (by
-    fin_cases i
-    simpa [lweCtResidues, polyResidues] using congrArg (fun p : List ℕ × ℕ => p.1.headD 0) h))
-    (ZMod.val_injective q (by
-      simpa [lweCtResidues, ZMod.val_natCast_of_lt hb] using congrArg Prod.snd h))
-
 private theorem q6_cb_eq :
     rgswResidues (circuitBootstrap 1 2 1 1 q6CBK ⟨![0], 1⟩) =
       ([([0, 0], [0, 0])], [([0, 0], [2, 0])]) := by
   have hinv6 : (2 : ZMod 6)⁻¹ = 1 :=
     congrArg Int.cast (show (Nat.xgcd 2 6).1 = 1 by decide +kernel)
   have hms1 : lweModSwitch (2 * 2) (⟨![0], 1⟩ : LWECiphertext 1 6) = ⟨![0], 1⟩ :=
-    q6_lift _ 1 (by decide)
-      ((lweModSwitchResidues_eq (q' := 4) (⟨![0], 1⟩ : LWECiphertext 1 6)).symm.trans (by decide))
+    lweCtResidues_injective (by
+      rw [← lweModSwitchResidues_eq]
+      decide)
   have hse : lweCtResidues (sampleExtract (blindRotate 1 q6CBK.bk ![0] 1
       (testPoly (constSignLUT 2 6 1)))) = ([0, 0], 1) := by
     rw [← sampleExtractResidues_eq, ← blindRotateResidues_eq, (q6_tv1 1).symm]
@@ -845,12 +796,12 @@ private theorem q6_hi_lo :
 private theorem q6_pbs_body_eq (ct : LWECiphertext 1 6) (hct : lweCtResidues ct = ([0], 0)) :
     (fullDomainPBS 1 1 2 1 1 q6CBK q6KSK (radixLUT 4 2 6 (· / 2)) ct).body = 1 := by
   have hms_eq : lweModSwitch (2 * 2) ct = ⟨![0], 0⟩ :=
-    q6_lift _ 0 (by decide) (by
+    lweCtResidues_injective (by
       rw [← lweModSwitchResidues_eq, hct]
       decide)
   have hsgn_eq : lweKeySwitch 1 q6KSK (sampleExtract (blindRotate 1 q6CBK.bk ![0] 0
       (testPoly (constSignLUT 2 6 ((6 / 4 : ℕ) : ZMod 6))))) = ⟨![0], 1⟩ :=
-    q6_lift _ 1 (by decide) (by
+    lweCtResidues_injective (by
       rw [← lweKeySwitchResidues_eq, ← sampleExtractResidues_eq, ← blindRotateResidues_eq,
         show polyResidues (testPoly (constSignLUT 2 6 ((6 / 4 : ℕ) : ZMod 6))).coeffs =
           List.replicate 2 1 from (q6_tv1 1).symm]
