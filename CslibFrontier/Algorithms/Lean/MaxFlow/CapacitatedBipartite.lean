@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.Basic
 public import Mathlib.Data.Fintype.Sum
+import CslibFrontier.Foundations.Combinatorics.WeightedCut
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Fintype.BigOperators
@@ -182,17 +183,8 @@ theorem capacitatedBipartiteNetwork_cutCapacity_eq [DecidableEq L] [DecidableEq 
         (∑ v : R, if .right v ∈ S then capR v else 0) := by
   have hs : BipartiteVertex.source ∈ S := hS.1
   have ht : BipartiteVertex.sink ∉ S := hS.2
-  have hexpand :
-      (capacitatedBipartiteNetwork G capL capR).cutCapacity S =
-        ∑ x : BipartiteVertex L R, ∑ y : BipartiteVertex L R,
-          if x ∈ S ∧ y ∉ S then (capacitatedBipartiteNetwork G capL capR).cap x y else 0 := by
-    conv_lhs => rw [Network.cutCapacity, ← Finset.univ_inter S, ← Finset.sum_ite_mem]
-    refine Finset.sum_congr rfl fun x _ => ?_
-    by_cases hx : x ∈ S
-    · simp only [hx, true_and, ↓reduceIte, Finset.sdiff_eq_filter, Finset.sum_filter,
-        Finset.univ_inter]
-    · simp [hx]
-  rw [hexpand, sum_bipartiteVertex]
+  change Cslib.WeightedCut.cutWeight (capacitatedBipartiteNetwork G capL capR).cap S = _
+  rw [Cslib.WeightedCut.cutWeight_eq_sum_ite, sum_bipartiteVertex]
   simp only [sum_bipartiteVertex, capacitatedBipartiteNetwork, hs, ht, true_and,
     not_false_eq_true, and_true, ite_self, Finset.sum_const_zero, add_zero, zero_add,
     ← ite_and, and_assoc]

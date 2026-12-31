@@ -298,14 +298,7 @@ private theorem cutWeight_bipCap {A : Finset G} {B : Finset I} {a : G → ℝ} {
         open scoped Classical in if E g i then bigM A B a b else 0) +
       (∑ i ∈ cutBuyers B X, b i) := by
   classical
-  have key : cutWeight (bipCap A B a b E) X =
-      ∑ u : FlowVertex I G, ∑ v : FlowVertex I G,
-        if u ∈ X ∧ v ∉ X then bipCap A B a b E u v else 0 := by
-    rw [cutWeight, ← Finset.univ_inter X, ← Finset.sum_ite_mem]
-    refine Finset.sum_congr rfl fun u _ => ?_
-    rw [Finset.sdiff_eq_filter, Finset.sum_filter]
-    by_cases hu : u ∈ X <;> simp [hu]
-  rw [key, sum_flowVertex]
+  rw [cutWeight_eq_sum_ite, sum_flowVertex]
   simp_rw [sum_flowVertex]
   simp only [bipCap, hs, ht, not_false_eq_true, true_and, and_true, false_and, ite_self,
     Finset.sum_const_zero, zero_add, add_zero]

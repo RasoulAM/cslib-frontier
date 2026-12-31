@@ -12,6 +12,7 @@ public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import Mathlib.Data.ENat.Lattice
 public import Mathlib.Data.Fintype.Card
 import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -48,6 +49,7 @@ weights; see `CslibFrontier.Foundations.Combinatorics.WeightedCut.Multigraph`.
 
 ## Main results
 
+* `Cslib.WeightedCut.cutWeight_eq_sum_ite`: sum over all ordered pairs leaving the cut.
 * `Cslib.WeightedCut.cutWeight_compl`: a cut and its complement have the same weight.
 * `Cslib.WeightedCut.cutWeight_singleton`: a singleton cut weighs the degree of its vertex.
 * `Cslib.WeightedCut.cutWeight_fin_two`, `Cslib.WeightedCut.totalDoubledWeight_fin_two`: on two
@@ -131,6 +133,17 @@ theorem isNonTrivialCut_compl {C : Finset V} (hC : IsNonTrivialCut C) :
 commutative monoid (natural numbers for multigraphs, or a linearly ordered field such as `ℝ`). -/
 def cutWeight {M : Type*} [AddCommMonoid M] (W : V → V → M) (C : Finset V) : M :=
   ∑ u ∈ C, ∑ v ∈ Finset.univ \ C, W u v
+
+/-- Which ordered pairs contribute to a cut? Exactly those leaving `C`. This form lets
+submodularity compare cuts one arc at a time and lets flow proofs split the sum by vertex
+type. It needs no symmetry or order on the weights. Swapping the endpoints counts incoming
+arcs instead, which can have a different total. -/
+theorem cutWeight_eq_sum_ite {M : Type*} [AddCommMonoid M] (W : V → V → M) (C : Finset V) :
+    cutWeight W C = ∑ u, ∑ v, if u ∈ C ∧ v ∉ C then W u v else 0 := by
+  rw [cutWeight, ← Finset.univ_inter C, ← Finset.sum_ite_mem]
+  refine Finset.sum_congr rfl fun u _ => ?_
+  rw [Finset.sdiff_eq_filter, Finset.sum_filter]
+  by_cases hu : u ∈ C <;> simp [hu]
 
 /-- For symmetric weights, the cut `(Finset.univ \ C, C)` weighs as much as `(C, Finset.univ \ C)`.
 -/
