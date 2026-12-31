@@ -10595,7 +10595,7 @@ Cited by [RiceManyOne.lean](../CslibFrontier/Computability/Machines/Turing/Multi
 <a id="odifreddi99"></a>
 ## odifreddi99
 
-See the [consolidated source note](sources/abstract-complexity.md#odifreddi1999) for Piergiorgio Odifreddi's *Classical Recursion Theory, Volume II* (bibliography key `Odifreddi1999`).
+For Piergiorgio Odifreddi's *Classical Recursion Theory, Volume II*, see [the consolidated source note](sources/abstract-complexity.md#odifreddi1999) (bibliography key `Odifreddi1999`).
 
 <a id="odonnell14"></a>
 ## odonnell14
