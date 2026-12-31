@@ -9,8 +9,10 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.FieldTheory.Minpoly.IsConjRoot
+public import Mathlib.RingTheory.Trace.Defs
 import CslibFrontier.Foundations.FieldTheory.Finite.ConjugateRoots
 import Mathlib.FieldTheory.Finite.Extension
+import Mathlib.RingTheory.Trace.Basic
 
 /-!
 # Frobenius powers of a root over a finite field
@@ -35,6 +37,7 @@ distinctness) or domain (for the root list) that is an `F`-algebra, and conjugac
 * `Cslib.isConjRoot_iff_exists_pow_card_pow`: the conjugates of an integral element are its
   first `deg` iterates.
 * `Cslib.ncard_isConjRoot`: an element has as many conjugates as its degree.
+* `Cslib.trace_pow_card_pow`: the Frobenius iterates of an element have the same trace.
 
 ## References
 
@@ -136,5 +139,18 @@ theorem ncard_isConjRoot {F : Type*} [Field F] [Finite F] [Algebra F E] :
     simp [isConjRoot_iff_exists_pow_card_pow hx]
   rw [h, (injOn_pow_card_pow (minpoly.irreducible hx) (minpoly.aeval F x)).ncard_image,
     ← Finset.coe_range, Set.ncard_coe_finset, Finset.card_range]
+
+/-- **The trace is invariant under Frobenius**: over a finite field with `q` elements, `x ^ q ^ s`
+and `x` have the same trace. In an infinite extension both traces are `0`. -/
+theorem trace_pow_card_pow {K : Type*} [Field K] [Algebra F K] (x : K) (s : ℕ) :
+    Algebra.trace F K (x ^ Fintype.card F ^ s) = Algebra.trace F K x := by
+  by_cases hE : FiniteDimensional F K
+  · induction s with
+    | zero => simp
+    | succ s ih =>
+      have h (y : K) : FiniteField.frobeniusAlgEquivOfAlgebraic F K y = y ^ Fintype.card F := rfl
+      rw [pow_succ, pow_mul, ← h, Algebra.trace_eq_of_algEquiv, ih]
+  · rw [Algebra.trace_eq_zero_of_not_exists_basis F fun ⟨_, ⟨B⟩⟩ => hE (Module.Finite.of_basis B),
+      LinearMap.zero_apply, LinearMap.zero_apply]
 
 end Cslib

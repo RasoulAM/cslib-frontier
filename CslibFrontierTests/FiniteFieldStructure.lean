@@ -7,7 +7,9 @@ Authors: Samuel Schlesinger, Brandon Weeks
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringTrace
 import CslibFrontier.Foundations.Data.Code.RootGenerator
+import CslibFrontier.Foundations.Data.ZMod.PowerOrder
 import CslibFrontier.Foundations.FieldTheory.Finite.BinaryIrreducible
 import CslibFrontier.Foundations.FieldTheory.Finite.ConjugateRoots
 import CslibFrontier.Foundations.FieldTheory.Finite.CyclotomicCosets
@@ -15,6 +17,8 @@ import CslibFrontier.Foundations.FieldTheory.Finite.ElementOrder
 import CslibFrontier.Foundations.FieldTheory.Finite.ExponentSplittingField
 import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusRoots
 import CslibFrontier.Foundations.FieldTheory.Finite.GeomSumIrreducible
+import CslibFrontier.Foundations.FieldTheory.Finite.LegendreTraceSequence
+import CslibFrontier.Foundations.FieldTheory.Finite.MinpolyReciprocal
 import CslibFrontier.Foundations.FieldTheory.Finite.PolynomialExponent
 import CslibFrontier.Foundations.FieldTheory.Finite.PrimitiveElementPowers
 import CslibFrontier.Foundations.FieldTheory.Finite.PrimitivePolynomial
@@ -469,5 +473,142 @@ example : (∃ p : (ZMod 2)[X], Irreducible p ∧ p.natDegree = 4 ∧
     (by norm_num)
   push Not at h
   exact h
+
+/-! ### Trace sequences -/
+
+section TraceSequences
+
+open Cslib.LinearRecurringSeq
+
+/-- Problem 7.12(1): the recurrence in the book's form, for a root `α` of `σ` with `σ₀ = 1`. -/
+example {F E : Type*} [Field F] [Field E] [Algebra F E] {α η : E} {σ : F[X]}
+    (h0 : σ.coeff 0 = 1) (hα : aeval α σ = 0) {i : ℕ} (hi : σ.natDegree ≤ i) :
+    traceSeq F α⁻¹ η i =
+      -∑ j ∈ Finset.range σ.natDegree, σ.coeff (j + 1) * traceSeq F α⁻¹ η (i - (j + 1)) := by
+  have hα0 : α ≠ 0 := by
+    rintro rfl
+    rw [← coeff_zero_eq_aeval_zero', h0, map_one] at hα
+    exact one_ne_zero hα
+  have h : ∑ j ∈ Finset.range (σ.natDegree + 1),
+      σ.coeff j * traceSeq F α⁻¹ η (i - j) = 0 := by
+    have hj {j : ℕ} (hj : j ∈ Finset.range (σ.natDegree + 1)) :
+        σ.coeff j * traceSeq F α⁻¹ η (i - j) =
+          Algebra.trace F E (η * α⁻¹ ^ i * (σ.coeff j • α ^ j)) := by
+      have hji : j ≤ i := by have := Finset.mem_range.mp hj; omega
+      rw [traceSeq_apply, ← smul_eq_mul, ← map_smul, mul_smul_comm, mul_assoc]
+      congr 3
+      rw [inv_pow, inv_pow, ← div_eq_inv_mul, eq_div_iff (pow_ne_zero _ hα0),
+        inv_mul_eq_iff_eq_mul₀ (pow_ne_zero _ hα0), ← pow_add, Nat.sub_add_cancel hji]
+    rw [Finset.sum_congr rfl fun j h => hj h, ← map_sum, ← Finset.mul_sum,
+      ← aeval_eq_sum_range, hα, mul_zero, map_zero]
+  rw [Finset.sum_range_succ', h0, one_mul, Nat.sub_zero] at h
+  exact eq_neg_of_add_eq_zero_right h
+
+/-- Problem 7.12(2): the recurrence of `σ` is that of the minimal polynomial of `α⁻¹`, which is the
+reverse of `σ`. -/
+example {F E : Type*} [Field F] [Field E] [Algebra F E] {α : E} {σ : F[X]} (hi : Irreducible σ)
+    (h0 : σ.coeff 0 = 1) (hα : aeval α σ = 0) : minpoly F α⁻¹ = σ.reverse := by
+  have hα0 : α ≠ 0 := by
+    rintro rfl
+    rw [← coeff_zero_eq_aeval_zero', h0, map_one] at hα
+    exact one_ne_zero hα
+  have hc : σ.leadingCoeff ≠ 0 := leadingCoeff_ne_zero.mpr hi.ne_zero
+  have hm : minpoly F α = σ * C σ.leadingCoeff⁻¹ := (minpoly.eq_of_irreducible hi hα).symm
+  have hint : IsIntegral F α := isAlgebraic_iff_isIntegral.mp ⟨σ, hi.ne_zero, hα⟩
+  rw [(minpoly_inv_eq_C_mul_reverse hint hα0).1, hm, reverse_mul_of_domain, reverse_C,
+    coeff_mul_C, h0, one_mul, inv_inv, mul_comm, mul_assoc, ← C_mul, inv_mul_cancel₀ hc, C_1,
+    mul_one]
+
+/-- Problem 7.12: in the setting of the book, `α⁻¹` generates the extension. -/
+example {F E : Type*} [Field F] [Field E] [Algebra F E] {α : E} {σ : F[X]} (hi : Irreducible σ)
+    (h0 : σ.coeff 0 = 1) (hα : aeval α σ = 0) (hE : Module.finrank F E = σ.natDegree) :
+    Algebra.adjoin F {α⁻¹} = ⊤ := by
+  have hα0 : α ≠ 0 := by
+    rintro rfl
+    rw [← coeff_zero_eq_aeval_zero', h0, map_one] at hα
+    exact one_ne_zero hα
+  have : FiniteDimensional F E := .of_finrank_pos (hE ▸ hi.natDegree_pos)
+  have hc : σ.leadingCoeff ≠ 0 := leadingCoeff_ne_zero.mpr hi.ne_zero
+  have hd : (minpoly F α⁻¹).natDegree = Module.finrank F E := by
+    rw [(minpoly_inv_eq_C_mul_reverse (Algebra.IsIntegral.isIntegral α) hα0).2,
+      ← minpoly.eq_of_irreducible hi hα, natDegree_mul_C (inv_ne_zero hc), hE]
+  rw [← IntermediateField.adjoin_simple_toSubalgebra_of_isAlgebraic (.of_finite F α⁻¹),
+    (Field.primitive_element_iff_minpoly_natDegree_eq F α⁻¹).mpr hd,
+    IntermediateField.top_toSubalgebra]
+
+/-- Problem 7.12(8): the coefficients of `ω`, which has degree less than `m`, are the coordinates
+of `-η α σ'(α)` in the basis `1, α, …, α ^ (m - 1)`. -/
+example {F E : Type*} [Field F] [Finite F] [Field E] [Algebra F E]
+    {α η : E} (hα : Algebra.adjoin F {α⁻¹} = ⊤) {σ ω : F[X]} (hσ : aeval α σ = 0)
+    (hd : ω.degree < Module.finrank F E)
+    (hω : (σ : PowerSeries F) * PowerSeries.mk (traceSeq F α⁻¹ η) = ω) :
+    ∑ i ∈ Finset.range (Module.finrank F E), ω.coeff i • α ^ i =
+      -(η * α * aeval α (derivative σ)) := by
+  have h : aeval α ω = -(η * α * aeval α (derivative σ)) := by
+    simpa using aeval_inv_of_mul_mk_traceSeq hα (by simpa using hσ) hω
+  rw [← h]
+  obtain rfl | h0 := eq_or_ne ω 0
+  · simp
+  · rw [aeval_eq_sum_range' ((natDegree_lt_iff_degree_lt h0).mpr hd)]
+
+variable {p : ℕ} [Fact p.Prime] {E : Type*} [Field E] [Algebra (ZMod 2) E]
+
+/-- Problem 7.16: the field has an element of order `p`, and it can be chosen so that its inverse
+has trace zero. -/
+example (h2 : orderOf (2 : ZMod p) = p / 2) (hE : finrank (ZMod 2) E = p / 2) :
+    ∃ α : E, orderOf α = p ∧ Algebra.trace (ZMod 2) E α⁻¹ = 0 := by
+  have hp := (Fact.out : p.Prime)
+  have hp2 := hp.two_le
+  have : FiniteDimensional (ZMod 2) E := .of_finrank_pos (by omega)
+  have : Finite E := Module.finite_of_finite (ZMod 2)
+  have hd : p ∣ Nat.card E - 1 := by
+    rw [Module.natCard_eq_pow_finrank (K := ZMod 2), Nat.card_zmod, hE,
+      ForMathlib.ZMod.dvd_pow_sub_one_iff two_pos]
+    exact_mod_cast h2.dvd
+  obtain ⟨u, ha⟩ := exists_orderOf_eq_of_dvd_natCard_sub_one hd
+  obtain ⟨j, hj⟩ : ∃ j : ZMod p, ¬ IsSquare j := by
+    refine FiniteField.exists_nonsquare fun h => ?_
+    rw [ZMod.ringChar_zmod_n] at h
+    subst h
+    have h0 : (2 : ZMod 2) = 0 := rfl
+    rw [h0, orderOf_zero] at h2
+    omega
+  have hjp : ¬ p ∣ j.val := fun h => hj (by
+    rw [← ZMod.natCast_zmod_val j, (ZMod.natCast_eq_zero_iff _ _).mpr h]
+    exact IsSquare.zero)
+  have h1p : ¬ p ∣ 1 := hp.one_lt.ne' ∘ Nat.dvd_one.mp
+  have hs := trace_pow_add_trace_pow_of_orderOf h2 hE ha h1p hjp (by simp [hj])
+  have hz : ∀ v : ZMod 2, v = 0 ∨ v = 1 := by decide
+  have hinv (v : E) : orderOf v⁻¹ = orderOf v := by simp [orderOf_eq_orderOf_iff]
+  rcases hz (Algebra.trace (ZMod 2) E (u ^ 1)) with h | h
+  · exact ⟨u⁻¹, (hinv u).trans ha, by rwa [inv_inv, ← pow_one u]⟩
+  · refine ⟨(u ^ j.val)⁻¹, ?_, ?_⟩
+    · rw [hinv, Nat.Coprime.orderOf_pow, ha]
+      rwa [ha, hp.coprime_iff_not_dvd]
+    · rw [inv_inv]
+      rw [h] at hs
+      exact add_eq_left.mp hs
+
+/-- The hypothesis of Problem 7.16 holds for `p = 7` and `p = 17`, with `m` odd and even. -/
+example : orderOf (2 : ZMod 7) = 7 / 2 ∧ orderOf (2 : ZMod 17) = 17 / 2 := by
+  constructor <;> exact (orderOf_eq_iff (by norm_num)).mpr (by decide)
+
+/-- Problem 7.16(5) for `p = 7`: the period is `1, 0, 0, 1, 0, 1, 1`. -/
+example (hE : finrank (ZMod 2) E = 3) {α : E} (ha : orderOf α = 7)
+    (h0 : Algebra.trace (ZMod 2) E α⁻¹ = 0) :
+    (List.range 7).map (traceSeq (ZMod 2) α⁻¹ 1) = [1, 0, 0, 1, 0, 1, 1] := by
+  have h2 : orderOf (2 : ZMod 7) = 7 / 2 := (orderOf_eq_iff (by norm_num)).mpr (by decide)
+  have ha' : orderOf α⁻¹ = 7 := by
+    rw [← ha]
+    exact orderOf_eq_orderOf_iff.mpr fun n => by rw [inv_pow, inv_eq_one]
+  have h : traceSeq (ZMod 2) α⁻¹ 1 = fun i : ℕ =>
+      if 7 ∣ i then ((7 / 2 : ℕ) : ZMod 2) else if IsSquare (i : ZMod 7) then 0 else 1 := by
+    have : Fact (Nat.Prime 7) := ⟨by norm_num⟩
+    ext i
+    rw [traceSeq_apply, one_mul, trace_pow_eq_ite_of_orderOf h2 hE ha' h0]
+  rw [h]
+  decide
+
+end TraceSequences
 
 end CslibFrontierTests.FiniteFieldStructure

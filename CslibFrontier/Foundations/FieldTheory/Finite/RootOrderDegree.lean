@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Data.ZMod.Defs
 public import Mathlib.RingTheory.AdjoinRoot
+import CslibFrontier.Foundations.Data.ZMod.PowerOrder
 import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusRoots
 import Mathlib.FieldTheory.Minpoly.Field
 import Mathlib.RingTheory.RootsOfUnity.Minpoly
@@ -29,6 +31,8 @@ order `e` determines the degree: `deg p ∣ m ↔ e ∣ q ^ m - 1`, so `deg p` i
   root `x`.
 * `Cslib.natDegree_minpoly_dvd_iff_orderOf_dvd`: the same for an element of finite order and its
   minimal polynomial.
+* `Cslib.natDegree_minpoly_eq_orderOf_card`: that degree is the order of `q` modulo the order of the
+  element.
 
 ## Differences from the source
 
@@ -95,5 +99,13 @@ theorem natDegree_minpoly_dvd_iff_orderOf_dvd [Fintype F] [CommRing E] [IsDomain
   natDegree_dvd_iff_orderOf_dvd
     (minpoly.irreducible ((IsPrimitiveRoot.orderOf x).isIntegral hx.orderOf_pos))
     (minpoly.aeval F x) hx.isUnit.ne_zero
+
+/-- The degree of an element `x` of finite order is the order of `q` modulo the order of `x`. -/
+theorem natDegree_minpoly_eq_orderOf_card [Fintype F] [CommRing E] [IsDomain E] [Algebra F E]
+    {x : E} (hx : IsOfFinOrder x) :
+    (minpoly F x).natDegree = orderOf (Fintype.card F : ZMod (orderOf x)) :=
+  Nat.dvd_right_iff_eq.mp fun l => by
+    rw [natDegree_minpoly_dvd_iff_orderOf_dvd hx, ForMathlib.ZMod.dvd_pow_sub_one_iff
+      Fintype.card_pos]
 
 end Cslib

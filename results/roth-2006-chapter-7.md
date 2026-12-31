@@ -6,8 +6,7 @@ Chapter 7, *Structure of finite fields*, printed pp. 218–241.
 The chapter PDF used for this audit has SHA-256
 `5eb13f0b69aaf6f3e6a4cb09c19be6b6d43194b5d48ca2f2ce98620b3391d57d`.
 
-All twenty numbered results and fourteen of the sixteen problems have Lean routes below. Problems
-7.12 and 7.16, on trace sequences, are open. The
+All twenty numbered results and all sixteen problems have Lean routes below. The
 [Lean registry](../CslibFrontierResults/Entries/RothChapterSeven.lean) records the problems. The
 [conjugacy classes](../CslibFrontierResults/Entries/FiniteFieldConjugates.lean),
 [minimal polynomials](../CslibFrontierResults/Entries/MinpolyRange.lean) and
@@ -80,11 +79,11 @@ correct Problem 7.11(6). Neither list mentions the case `n = 2` of Problem 7.15(
 | 7.9 · 235 | Covered | `forall_isPrimitivePolynomial_iff_prime`. |
 | 7.10 · 235–236 | Covered | `three_mul_four_pow_add_one_dvd_iff`, `exists_orderOf_eq_three_mul_iff` and `conjugates_of_orderOf_eq_three_mul`. Part 3 is the statement that such an element exists exactly when `4 m` divides the degree of the field. |
 | 7.11 · 236 | Covered, corrected | `mul_trinomial_eq`, `orderOf_two_zmod_three_pow` and `irreducible_trinomial` give parts 1 and 4. The divisibility statements of parts 2 and 3 are steps toward part 4 and are not stated separately. `TrinomialField.orderOf_root` and `ncard_isConjRoot` give parts 5 and 6, in the tests. The class in part 6 has `2 · 3^n` elements, as in the author's errata, and not `2^(2 · 3^n)`. |
-| 7.12 · 236–238 | Open | The recurrences and periods of `LinearRecurringSeq` are available. The trace sequences have no statement. |
+| 7.12 · 236–238 | Covered | `LinearRecurringSeq.traceSeq` and its theorems, for `b = α⁻¹`: `aeval_shift_minpoly_traceSeq` (1), `traceSeq_injective` and `range_traceSeq` (2), `shift_iterate_traceSeq` (3), `traceSeq_mul_card_eq_iff` (4), `minimalPeriod_shift_traceSeq` (5), `ncard_phases_traceSeq` (6), `map_mk_traceSeq` (7), `aeval_inv_of_mul_mk_traceSeq` (8), `bijOn_window_traceSeq` and `card_traceSeq_eq` (9). The tests derive the book's form of the recurrence, that the minimal polynomial of `α⁻¹` is the reverse of `σ`, that `α⁻¹` generates the extension, and the coordinates in the powers of `α` in part 8, for `ω` of degree less than `m`. |
 | 7.13 · 238 | Covered | A finite check on the coefficients, in the tests. |
 | 7.14 · 238–239 | Covered | The tests for 7 and 11 in part 1, and for all three lengths in parts 2–6. In parts 4–5 they compute the cosets. The splitting degree for 17 is `finrank_splittingField_X_pow_17_sub_one`. |
 | 7.15 · 239 | Covered, corrected | `prime_of_irreducible_geom_sum` and `irreducible_geom_sum_iff`. For `n = 2` and even `q` the polynomial is `1 + x`, which is irreducible, although `q` is zero modulo 2. |
-| 7.16 · 239–240 | Open | Legendre sequences as trace sequences. |
+| 7.16 · 239–240 | Covered | `isSquare_iff_exists_pow_of_orderOf` (1), `isSplittingField_X_pow_sub_one_of_orderOf` (2), `X_pow_sub_one_eq_mul_minpoly_of_orderOf`, `natDegree_minpoly_pow_of_orderOf` and `rootSet_minpoly_pow_of_orderOf` (3), `trace_pow_eq_trace_pow_of_orderOf` and `trace_pow_add_trace_pow_of_orderOf` (4), `trace_pow_eq_ite_of_orderOf` (5). The existence and the choice of `α` are in the tests, with `p = 7` as an example. The closing remarks on the Legendre sequence and its linear complexity have no statement. |
 
 The notes on normal bases and on the automorphisms of cyclotomic extensions of the rational field
 (pp. 240–241) are outside this audit.
