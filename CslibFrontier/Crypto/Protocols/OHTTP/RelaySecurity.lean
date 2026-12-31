@@ -26,7 +26,7 @@ import CslibFrontier.Tactic.RealizePPT
 
 This module formalizes word- and byte-level games, reductions, and counterexamples for Oblivious
 HTTP (M. Thomson and C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 2, 4,
-and 8; locator not verified), composing `CslibFrontier.Crypto.Protocols.HPKE.BaseSecurity`,
+6, and 7), composing `CslibFrontier.Crypto.Protocols.HPKE.BaseSecurity`,
 `CslibFrontier.Crypto.Protocols.OHTTP.Spec`,
 `CslibFrontier.Crypto.Computational.Encryption.NonceBased.CPA`, and `CslibFrontier.Tactic.GameHop`:
 
@@ -173,7 +173,7 @@ and 8; locator not verified), composing `CslibFrontier.Crypto.Protocols.HPKE.Bas
 ## References
 
 * M. Thomson and C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 2, 4.3-4.4,
-  and 8 (locator not verified).
+  6, and 7.
 * R. Barnes, K. Bhargavan, B. Lipp, and C. Wood, *Hybrid Public Key Encryption*, IRTF RFC 9180,
   February 2022, Section 6.1.
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*,

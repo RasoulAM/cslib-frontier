@@ -9,7 +9,6 @@ module
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.QueryBounds
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
-import CslibFrontier.Crypto.Primitives.ByteString.Bits
 import CslibFrontier.Crypto.Primitives.KDF.HKDF
 import CslibFrontier.Crypto.Protocols.OHTTP
 import CslibFrontier.Foundations.Data.List.Lookup
@@ -289,7 +288,8 @@ private theorem concrete_dhkem_ohttp_and_chunked_roundTrips :
       testHdr rfl (OHTTPHeader.matchesSuite_ofSuite _ _ _) skR7 skE7 (asciiBytes "GET /ohttp")
       [0x01, 0x23, 0x45, 0x67] (asciiBytes "200 OK") (by decide)
   · exact chunkedOHTTP_roundTrip testDHKEM testSuite (by decide) taggedByteAead_correct (by decide)
-      rfl testHdr skR7 skE7 [asciiBytes "HDR", asciiBytes "BODY1", asciiBytes "END"]
+      rfl testHdr (OHTTPHeader.matchesSuite_ofSuite _ _ _) skR7 skE7
+      [asciiBytes "HDR", asciiBytes "BODY1", asciiBytes "END"]
       [0x01, 0x23, 0x45, 0x67] [asciiBytes "200", asciiBytes "DATA", asciiBytes "FIN"]
       (by decide) (by decide) (by decide) (by decide) (by decide)
 
@@ -374,6 +374,80 @@ private example :
     encapsulateRequest badDHKEM testSuite testHdr (badDHKEM.pkOfSk skR7) reqMsg skE7 = none := by
   decide
 
+/-- Negative mismatch rejection witnesses (RFC 9458, Section 4.3;
+`draft-ietf-ohai-chunked-ohttp-08`, Section 6.1): `encapsulateChunkedRequest` and
+`decapsulateChunkedRequest` enforce suite/KEM/header consistency on success and reject any mismatch
+in `hdr.aeadId`, `hdr.kdfId`, `hdr.kemId`, or `dhkem.kemId` relative to `suite`. -/
+private example :
+    let reqChunks : List (List Byte) := [[0x01]]
+    let badAeadHdr : OHTTPHeader := { testHdr with aeadId := 0x0002, aeadId_lt := by decide }
+    let badKdfHdr : OHTTPHeader := { testHdr with kdfId := 0x0002, kdfId_lt := by decide }
+    let badKemHdr : OHTTPHeader := { testHdr with kemId := 0x0010, kemId_lt := by decide }
+    let badDHKEM : DHKEMParams 7 (ZMod 7) :=
+      { testDHKEM with kemId := 0x0010, kemId_lt := by decide }
+    let dummyChunkReq : EncapsulatedChunkedRequest := ⟨testHdr.toBytes, [0x01], [[0x02]]⟩
+    (∀ encReq ctx,
+      encapsulateChunkedRequest testDHKEM testSuite testHdr (testDHKEM.pkOfSk skR7) reqChunks
+        skE7 = some (encReq, ctx) →
+      testDHKEM.kemId = testSuite.kemId ∧ testHdr.matchesSuite testSuite = true ∧
+        encReq.header = testHdr.toBytes) ∧
+    encapsulateChunkedRequest testDHKEM testSuite badAeadHdr (testDHKEM.pkOfSk skR7) reqChunks
+      skE7 = none ∧
+    encapsulateChunkedRequest testDHKEM testSuite badKdfHdr (testDHKEM.pkOfSk skR7) reqChunks
+      skE7 = none ∧
+    encapsulateChunkedRequest testDHKEM testSuite badKemHdr (testDHKEM.pkOfSk skR7) reqChunks
+      skE7 = none ∧
+    encapsulateChunkedRequest badDHKEM testSuite testHdr (badDHKEM.pkOfSk skR7) reqChunks
+      skE7 = none ∧
+    decapsulateChunkedRequest testDHKEM testSuite badAeadHdr skR7 dummyChunkReq = none ∧
+    decapsulateChunkedRequest testDHKEM testSuite badKdfHdr skR7 dummyChunkReq = none ∧
+    decapsulateChunkedRequest testDHKEM testSuite badKemHdr skR7 dummyChunkReq = none ∧
+    decapsulateChunkedRequest badDHKEM testSuite testHdr skR7 dummyChunkReq = none := by
+  intro reqChunks badAeadHdr badKdfHdr badKemHdr badDHKEM dummyChunkReq
+  refine ⟨fun _ _ h => encapsulateChunkedRequest_consistent_of_eq_some h, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_⟩
+  · exact encapsulateChunkedRequest_eq_none_of_mismatch testDHKEM testSuite badAeadHdr _ reqChunks
+      skE7 (Or.inr <| Or.inr <| Or.inr <| by decide)
+  · exact encapsulateChunkedRequest_eq_none_of_mismatch testDHKEM testSuite badKdfHdr _ reqChunks
+      skE7 (Or.inr <| Or.inr <| Or.inl <| by decide)
+  · exact encapsulateChunkedRequest_eq_none_of_mismatch testDHKEM testSuite badKemHdr _ reqChunks
+      skE7 (Or.inr <| Or.inl <| by decide)
+  · exact encapsulateChunkedRequest_eq_none_of_mismatch badDHKEM testSuite testHdr _ reqChunks
+      skE7 (Or.inl <| by decide)
+  · exact decapsulateChunkedRequest_eq_none_of_mismatch testDHKEM testSuite badAeadHdr skR7
+      dummyChunkReq (Or.inr <| Or.inr <| Or.inr <| by decide)
+  · exact decapsulateChunkedRequest_eq_none_of_mismatch testDHKEM testSuite badKdfHdr skR7
+      dummyChunkReq (Or.inr <| Or.inr <| Or.inl <| by decide)
+  · exact decapsulateChunkedRequest_eq_none_of_mismatch testDHKEM testSuite badKemHdr skR7
+      dummyChunkReq (Or.inr <| Or.inl <| by decide)
+  · exact decapsulateChunkedRequest_eq_none_of_mismatch badDHKEM testSuite testHdr skR7
+      dummyChunkReq (Or.inl <| by decide)
+
+/-- Kernel-checked `decide` mismatch witness confirming `encapsulateChunkedRequest` and
+`decapsulateChunkedRequest` evaluate directly to `none` on mismatched `aeadId`, `kdfId`, `kemId`,
+and `dhkem.kemId`. -/
+private example :
+    let reqChunks : List (List Byte) := [[0x01]]
+    let badAeadHdr : OHTTPHeader := { testHdr with aeadId := 0x0002, aeadId_lt := by decide }
+    let badKdfHdr : OHTTPHeader := { testHdr with kdfId := 0x0002, kdfId_lt := by decide }
+    let badKemHdr : OHTTPHeader := { testHdr with kemId := 0x0010, kemId_lt := by decide }
+    let badDHKEM : DHKEMParams 7 (ZMod 7) :=
+      { testDHKEM with kemId := 0x0010, kemId_lt := by decide }
+    let dummyChunkReq : EncapsulatedChunkedRequest := ⟨testHdr.toBytes, [0x01], [[0x02]]⟩
+    encapsulateChunkedRequest testDHKEM testSuite badAeadHdr (testDHKEM.pkOfSk skR7) reqChunks
+      skE7 = none ∧
+    encapsulateChunkedRequest testDHKEM testSuite badKdfHdr (testDHKEM.pkOfSk skR7) reqChunks
+      skE7 = none ∧
+    encapsulateChunkedRequest testDHKEM testSuite badKemHdr (testDHKEM.pkOfSk skR7) reqChunks
+      skE7 = none ∧
+    encapsulateChunkedRequest badDHKEM testSuite testHdr (badDHKEM.pkOfSk skR7) reqChunks
+      skE7 = none ∧
+    decapsulateChunkedRequest testDHKEM testSuite badAeadHdr skR7 dummyChunkReq = none ∧
+    decapsulateChunkedRequest testDHKEM testSuite badKdfHdr skR7 dummyChunkReq = none ∧
+    decapsulateChunkedRequest testDHKEM testSuite badKemHdr skR7 dummyChunkReq = none ∧
+    decapsulateChunkedRequest badDHKEM testSuite testHdr skR7 dummyChunkReq = none := by
+  decide
+
 /-- Negative/regression witnesses for RFC 9180 Sections 5.2, 7.1.2, and 7.3 and RFC 9458 Sections
 4.1, 4.3, and 4.4: Export-only `aead_id = 0xFFFF` (with `(nK = 0, nN = 0)`, `(nK = 0, nN = 1)`,
 or positive lengths), non-`0xFFFF` zero-key (`nK = 0`) suites, and zero-nonce (`nN = 0`) suites
@@ -453,8 +527,7 @@ private example (ctx : HPKEContext)
   · simp [openBase, hpkeContext_open_eq_none_of_not_supportsAead _ _ _ _ h01]
   · simp [sealAuth, hpkeContext_seal_eq_none_of_not_supportsAead _ _ _ _ h01]
   · simp [openAuth, hpkeContext_open_eq_none_of_not_supportsAead _ _ _ _ h01]
-  · simp [encapsulateChunkedRequest, sealHPKEChunks,
-      hpkeContext_seal_eq_none_of_not_supportsAead _ _ _ _ h01]
+  · simp [encapsulateChunkedRequest, h01]
   · simp [decapsulateChunkedRequest, h01]
 
 /-- Canonical `DHKEMParams` public-key deserialization witness (RFC 9180, Section 7.1.2):
@@ -1424,13 +1497,15 @@ private theorem negative_witness_ohttpSelectiveSharedExpBindingExperiment :
 
 private theorem negative_witness_ohttpRespBindingGame :
     Game.succProbability (ProbComp.eval
-      (ohttpRespBindingGame (fun _ => 1) (fun _ => 0) (fun _ => 1) (fun _ _ => [false, false])
+      (ohttpRespBindingGame (fun _ => 1) (fun _ => 0) (fun _ => 1)
+        (fun _ => BitString.sampleList 1) (fun _ _ => [false, false])
         (fun _ => brokenWordAead) (fun _ _ => true) (fun _ => [false])
         (fun _ _ => pure (some ⟨[], [true]⟩)) 1)) = 1 := by
   have hEval :
       ProbComp.eval (ohttpRespBindingGame (fun _ => 1) (fun _ => 0) (fun _ => 1)
-        (fun _ _ => [false, false]) (fun _ => brokenWordAead) (fun _ _ => true)
-        (fun _ => [false]) (fun _ _ => pure (some ⟨[], [true]⟩)) 1) = PMF.pure true := by
+        (fun _ => BitString.sampleList 1) (fun _ _ => [false, false]) (fun _ => brokenWordAead)
+        (fun _ _ => true) (fun _ => [false]) (fun _ _ => pure (some ⟨[], [true]⟩)) 1) =
+        PMF.pure true := by
     simp [ohttpRespBindingGame, brokenWordAead, PMF.bind_const]
   rw [hEval]
   simp [Game.succProbability]
@@ -2401,5 +2476,269 @@ private example
     simpa only [Function.comp_def, Prod.map_fst, Prod.map_snd, id_eq, hDecBool,
       ← PMF.bind_pure_comp] using hRes
   simpa only [hEq] using hCPA W' hW'
+
+/- Positive byte-to-bit bridge witness linking `OHTTP.Spec` (`deriveResponseKeys`,
+`encapsulateResponse`, `decapsulateResponse`, `responseSalt`) to `BindingCore` via
+`ohttpSpecWordRespKdf`, `ohttpSpecWordRespKdf_length_le`,
+`bytesToBitsBE_responseSalt_injective_of_length_eq`, `ohttpSpecWordRespKdf_deriveResponseKeys`,
+`ohttpSharedExpBindingCrossOracle_spec_bridge`, and
+`ohttpBinding_decapsulateResponse_spec_bridge` under fixed-length response nonces. -/
+private example :
+    let ctx : HPKEContext :=
+      { key := [0x11, 0x22, 0x33, 0x44],
+        baseNonce := [0x55, 0x66, 0x77, 0x88],
+        seq := 0,
+        exporterSecret := [0x99, 0xaa, 0xbb, 0xcc] }
+    let encStar : List Byte := [0x01, 0x02, 0x03, 0x04]
+    let encOther : List Byte := [0x05, 0x06, 0x07, 0x08]
+    let rn : List Byte := [0xde, 0xad, 0xbe, 0xef]
+    let respMsg : List Byte := asciiBytes "200 OK"
+    ∃ secret keys encResp,
+      hpkeContextExport testSuite ctx ohttpResponseLabel (responseSecretLen testSuite) =
+        some secret ∧
+      deriveResponseKeys testSuite ctx encOther rn ohttpResponseLabel = some keys ∧
+      encapsulateResponse testSuite ctx encStar rn respMsg = some encResp ∧
+      ohttpSpecWordRespKdf testSuite (bytesToBitsBE secret)
+        (bytesToBitsBE encOther ++ bytesToBitsBE rn) =
+        (bytesToBitsBE keys.aeadKey, bytesToBitsBE keys.aeadNonce) ∧
+      (encProd encBits encBits (ohttpSpecWordRespKdf testSuite (bytesToBitsBE secret)
+        (bytesToBitsBE encOther ++ bytesToBitsBE rn))).length ≤
+        16 * testSuite.nK + 1 + 8 * testSuite.nN ∧
+      ohttpSharedExpBindingCrossOracle (ohttpSpecWordRespKdf testSuite) testSuite.toWordAEAD
+        (8 * 4) (8 * responseSecretLen testSuite) (fun _ => true)
+        (bytesToBitsBE secret) (bytesToBitsBE encStar)
+        ((), encOHTTPBindingQuery
+          ⟨bytesToBitsBE encOther, bytesToBitsBE rn, bytesToBitsBE respMsg⟩) =
+        encSilentOption encBits
+          ((encapsulateResponse testSuite ctx encOther rn respMsg).map
+            (fun r => bytesToBitsBE r.ciphertext)) ∧
+      (bytesToBitsBE encOther ++ bytesToBitsBE rn ≠
+        bytesToBitsBE encStar ++ bytesToBitsBE rn) ∧
+      (decapsulateResponse testSuite ctx encStar encResp).isSome =
+        (let kn := ohttpSpecWordRespKdf testSuite (bytesToBitsBE secret)
+            (bytesToBitsBE encStar ++ bytesToBitsBE encResp.responseNonce)
+        (testSuite.toWordAEAD.decrypt kn.1
+          (bytesToBitsBE encResp.ciphertext) [] kn.2).isSome) := by
+  intro ctx encStar encOther rn respMsg
+  obtain ⟨secret, hExp⟩ := Option.isSome_iff_exists.mp
+    ((hpkeContextExport_isSome_iff (suite := testSuite) (ctx := ctx)
+      (exporterContext := ohttpResponseLabel) (L := responseSecretLen testSuite)).mpr
+      ⟨by decide, by decide⟩)
+  obtain ⟨keys, hKeys⟩ := Option.isSome_iff_exists.mp
+    ((deriveResponseKeys_isSome_iff testSuite ctx encOther rn ohttpResponseLabel).mpr
+      ⟨by decide, by decide⟩)
+  obtain ⟨encResp, hEncResp, _⟩ :=
+    ohttp_decapsulateResponse_encapsulateResponse testSuite taggedByteAead_correct (by decide)
+      ctx encStar rn respMsg (by decide)
+  obtain ⟨hCross, hSep⟩ := ohttpSharedExpBindingCrossOracle_spec_bridge (encByteLen := 4)
+    (validResp := fun _ => true) (encStar := encStar) (enc := encOther) (rn := rn) (resp := respMsg)
+    (by decide) hExp (by decide) (by decide) (by decide) rfl
+  have hDecBridge := ohttpBinding_decapsulateResponse_spec_bridge (encStar := encStar)
+    (by decide) hExp encResp
+  have hRnEnc : encResp.responseNonce = rn := by
+    simp only [encapsulateResponse, Option.bind_eq_bind, Option.pure_def,
+      Option.bind_eq_some_iff, Option.some.injEq] at hEncResp
+    obtain ⟨_, _, hEq⟩ := hEncResp
+    exact congrArg EncapsulatedResponse.responseNonce hEq.symm
+  have hLenEnc : encResp.responseNonce.length = responseSecretLen testSuite :=
+    hRnEnc ▸ (by decide)
+  simp only [length_bytesToBitsBE, hLenEnc, beq_self_eq_true, ↓reduceIte] at hDecBridge
+  refine ⟨secret, keys, encResp, hExp, hKeys, hEncResp,
+    ohttpSpecWordRespKdf_deriveResponseKeys hExp hKeys,
+    ohttpSpecWordRespKdf_length_le testSuite _ _, hCross, hSep rn (by decide), hDecBridge⟩
+
+/- Negative wrong-length `response_nonce` and unframed-concatenation collision witness:
+1. Unframed raw salts without equal `rn` length collide (`[0x01] || [0x02, 0x03] =
+   [0x01, 0x02] || [0x03]` both in bytes and bits), explaining why fixed `rn` length is required
+   for `bytesToBitsBE_responseSalt_injective_of_length_eq`.
+2. Wrong-length `response_nonce` is rejected both by `OHTTP.Spec.decapsulateResponse` (via
+   `ohttpBinding_decapsulateResponse_spec_bridge`) and by `ohttpSharedExpBindingCrossOracle` /
+   `ohttpSelectiveSharedExpBindingExperiment` (exact winning probability `0`, even under
+   `brokenWordAead`). -/
+private example :
+    let ctx : HPKEContext :=
+      { key := [0x11, 0x22, 0x33, 0x44],
+        baseNonce := [0x55, 0x66, 0x77, 0x88],
+        seq := 0,
+        exporterSecret := [0x99, 0xaa, 0xbb, 0xcc] }
+    let enc₁ : List Byte := [0x01]
+    let rn₁ : List Byte := [0x02, 0x03]
+    let enc₂ : List Byte := [0x01, 0x02]
+    let rn₂ : List Byte := [0x03]
+    let badCand : EncapsulatedResponse := ⟨[0xaa, 0xbb], [0x01, 0x02]⟩
+    (enc₁ ≠ enc₂ ∧ responseSalt enc₁ rn₁ = responseSalt enc₂ rn₂ ∧
+      bytesToBitsBE enc₁ ++ bytesToBitsBE rn₁ = bytesToBitsBE enc₂ ++ bytesToBitsBE rn₂) ∧
+    (∀ encA encB rnA rnB : List Byte, rnA.length = rnB.length →
+      bytesToBitsBE encA ++ bytesToBitsBE rnA = bytesToBitsBE encB ++ bytesToBitsBE rnB →
+      encA = encB ∧ rnA = rnB) ∧
+    (decapsulateResponse testSuite ctx enc₁ badCand).isSome = false ∧
+    ohttpSharedExpBindingCrossOracle (ohttpSpecWordRespKdf testSuite) testSuite.toWordAEAD
+      (8 * 4) (8 * responseSecretLen testSuite) (fun _ => true)
+      (bytesToBitsBE [0x01, 0x02, 0x03, 0x04]) (bytesToBitsBE [0x01, 0x02, 0x03, 0x04])
+      ((), encOHTTPBindingQuery
+        ⟨bytesToBitsBE [0x05, 0x06, 0x07, 0x08], bytesToBitsBE [0xaa, 0xbb], []⟩) = [] ∧
+    Game.succProbability (ProbComp.eval
+      (ohttpSelectiveSharedExpBindingExperiment toyWordKEM testExpKs testRespKdf brokenWordAead
+        sampleRN3 2 3 (fun _ => true) [] [false]
+        (fun inp => pure (some ⟨true :: inp.rnStar, inp.ctHonest⟩)))) = 0 := by
+  intro ctx enc₁ rn₁ enc₂ rn₂ badCand
+  refine ⟨by decide, fun _ _ _ _ hrn heq =>
+    bytesToBitsBE_responseSalt_injective_of_length_eq hrn heq, ?_, by decide, ?_⟩
+  · obtain ⟨secret, hExp⟩ := Option.isSome_iff_exists.mp
+      ((hpkeContextExport_isSome_iff (suite := testSuite) (ctx := ctx)
+        (exporterContext := ohttpResponseLabel) (L := responseSecretLen testSuite)).mpr
+        ⟨by decide, by decide⟩)
+    have hBridge := ohttpBinding_decapsulateResponse_spec_bridge (encStar := enc₁) (by decide)
+      hExp badCand
+    simpa [badCand, length_bytesToBitsBE, responseSecretLen, testSuite] using hBridge
+  · have hEval : ProbComp.eval
+        (ohttpSelectiveSharedExpBindingExperiment toyWordKEM testExpKs testRespKdf brokenWordAead
+          sampleRN3 2 3 (fun _ => true) [] [false]
+          (fun inp => pure (some ⟨true :: inp.rnStar, inp.ctHonest⟩))) = PMF.pure false := by
+      simp only [ohttpSelectiveSharedExpBindingExperiment, toyWordKEM, sampleRN3, runWith_norm,
+        pmf_norm]
+      refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
+        Probability.PMF.bind_eq_pure_of_forall_mem_support fun rn hrn => ?_
+      have hrnLen : rn.length = 3 :=
+        BitString.length_of_mem_support_uniformList (by simpa [BitString.eval_sampleList] using hrn)
+      simp [hrnLen, runWith_norm, pmf_norm]
+    rw [hEval]
+    simp [Game.succProbability]
+
+/-- Non-uniform `0^n`-prefixed encapsulation sampler supported on `{0^n ++ ct0 | ct0.length = n}`
+(modeling negligible-density KEM encapsulations such as uncompressed curve points). -/
+private noncomputable def sampleZeroPrefixedEnc (n : ℕ) : ProbComp (List Bool) :=
+  (List.replicate n false ++ ·) <$> BitString.sampleList n
+
+private theorem sampleZeroPrefixedEnc_ppt_and_len :
+    IsPPTOn encUnary encBits sampleZeroPrefixedEnc ∧
+    (∀ n, ∀ e ∈ (ProbComp.eval (sampleZeroPrefixedEnc n)).support, e.length = 2 * n) := by
+  refine ⟨?_, fun n e he => ?_⟩
+  · unfold sampleZeroPrefixedEnc
+    realize_ppt
+  simp only [sampleZeroPrefixedEnc, ProbComp.eval_map, BitString.eval_sampleList,
+    PMF.mem_support_map_iff] at he
+  obtain ⟨ct0, hct0, rfl⟩ := he
+  have hlen := BitString.length_of_mem_support_uniformList hct0
+  simp [hlen]
+  omega
+
+/- Positive instantiation of `ohttpRespBinding_negligible_of_prf_intCtxt` on the non-uniform
+`0^n`-prefixed encapsulation sampler `sampleZeroPrefixedEnc` (`encLen n = 2 * n`,
+`rnLen n = keyLen n = nonceLen n = n`), proving negligible forging probability directly from
+`PseudorandomFunctionOn` and `NonceCipher.CiphertextIntegrity`. -/
+private example
+    {respKdf : List Bool → List Bool → List Bool}
+    {aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool)}
+    {A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)}
+    (hEnc : ComputableInPolyTime
+      (fun p : ℕ × (((List Bool × List Bool) × List Bool) × List Bool) =>
+        (aead p.1).encrypt p.2.1.1.1 p.2.1.1.2 p.2.1.2 p.2.2)
+      (encProd encUnary encAEADInputBits) encBits)
+    (hDec : ComputableInPolyTime
+      (fun p : ℕ × (((List Bool × List Bool) × List Bool) × List Bool) =>
+        (aead p.1).decrypt p.2.1.1.1 p.2.1.1.2 p.2.1.2 p.2.2)
+      (encProd encUnary encAEADInputBits) (encSilentOption encBits))
+    (hCtCap : ∀ n k, k.length = n → ∀ r, r.length = n →
+      ((aead n).encrypt k (List.replicate n false) [] r).length ≤ 2 * n)
+    (hPRF : PseudorandomFunctionOn (ohttpSaltValid (fun n => 2 * n) id) (fun n => n + n) respKdf)
+    (hCI : CiphertextIntegrity aead (fun n => BitString.sampleList n)
+      (fun _ _ => true) (fun n r => r.length == n))
+    (hA : IsOraclePPT (encSilentOption encOHTTPBindingForgery) A) :
+    Negligible (fun n => Game.succProbability (ProbComp.eval
+      (ohttpRespBindingGame (fun n => 2 * n) id id sampleZeroPrefixedEnc respKdf aead
+        (fun _ _ => true) (fun n => List.replicate n false) A n))) := by
+  have h2n : ComputableInPolyTime (fun n => 2 * n) encUnary encUnary := by realize_ppt
+  have hHon : ComputableInPolyTime (fun n => List.replicate n false) encUnary encBits := by
+    realize_ppt
+  exact ohttpRespBinding_negligible_of_prf_intCtxt (fun n => 2 * n) id id id
+    sampleZeroPrefixedEnc respKdf aead (fun _ _ => true) (fun n => List.replicate n false)
+    (fun n => 2 * n) h2n .id' .id' .id' h2n sampleZeroPrefixedEnc_ppt_and_len.1
+    sampleZeroPrefixedEnc_ppt_and_len.2 hEnc hDec (.const true) hHon (fun _ => rfl) hCtCap
+    hPRF hCI A hA
+
+/- Negative witness for `sampleEnc` parameterization: a `0^n`-branch `respKdf` that outputs
+`0^(2n)` whenever `salt.take n = 0^n` (negligible probability under uniform `encStar`) is caught
+with **exact probability `1`** for every `n ≥ 1` (hence `¬ Negligible`) under
+`sampleZeroPrefixedEnc` by an explicit 0-query oracle-PPT adversary for every `Correct` AEAD
+family `aead` and every fallback `F`. -/
+private example
+    (F : List Bool → List Bool → List Bool)
+    (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
+    (hCorr : ∀ n, (aead n).Correct)
+    (hEnc : ComputableInPolyTime
+      (fun p : ℕ × (((List Bool × List Bool) × List Bool) × List Bool) =>
+        (aead p.1).encrypt p.2.1.1.1 p.2.1.1.2 p.2.1.2 p.2.2)
+      (encProd encUnary encAEADInputBits) encBits) :
+    let respKdf0 (s salt : List Bool) : List Bool :=
+      if salt.take s.length == List.replicate s.length false then
+        List.replicate (2 * s.length) false
+      else F s salt
+    let forgeAdv (n : ℕ) (inp : List Bool) : FunctionOracleComp Unit (Option OHTTPBindingForgery) :=
+      let dec := (Decoder.pair Decoder.bits (Decoder.pair Decoder.bits Decoder.bits)).decode inp
+      let zeros := List.replicate n false
+      pure (some ⟨flipHeadBit dec.2.1, (aead n).encrypt zeros zeros [] zeros⟩)
+    IsOraclePPT (encSilentOption encOHTTPBindingForgery) forgeAdv ∧
+    (∀ n, 1 ≤ n → Game.succProbability (ProbComp.eval
+      (ohttpRespBindingGame (fun n => 2 * n) id id sampleZeroPrefixedEnc respKdf0 aead
+        (fun _ _ => true) (fun n => List.replicate n false) forgeAdv n)) = 1) ∧
+    ¬ Negligible (fun n => Game.succProbability (ProbComp.eval
+      (ohttpRespBindingGame (fun n => 2 * n) id id sampleZeroPrefixedEnc respKdf0 aead
+        (fun _ _ => true) (fun n => List.replicate n false) forgeAdv n))) := by
+  intro respKdf0 forgeAdv
+  have hPPT : IsOraclePPT (encSilentOption encOHTTPBindingForgery) forgeAdv := by
+    dsimp only [forgeAdv]
+    realize_ppt
+  have hOne : ∀ n, 1 ≤ n → Game.succProbability (ProbComp.eval
+      (ohttpRespBindingGame (fun n => 2 * n) id id sampleZeroPrefixedEnc respKdf0 aead
+        (fun _ _ => true) (fun n => List.replicate n false) forgeAdv n)) = 1 := by
+    intro n hn
+    have hEval : ProbComp.eval
+        (ohttpRespBindingGame (fun n => 2 * n) id id sampleZeroPrefixedEnc respKdf0 aead
+          (fun _ _ => true) (fun n => List.replicate n false) forgeAdv n) = PMF.pure true := by
+      simp only [ohttpRespBindingGame, sampleZeroPrefixedEnc, forgeAdv,
+        (Decoder.pair Decoder.bits (Decoder.pair Decoder.bits Decoder.bits)).decode_enc,
+        ProbComp.eval_map, BitString.eval_sampleList, runWith_norm, pmf_norm]
+      refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun sec hsec =>
+        Probability.PMF.bind_eq_pure_of_forall_mem_support fun ct0 _ =>
+          Probability.PMF.bind_eq_pure_of_forall_mem_support fun rnStar hrn => ?_
+      have hsL := BitString.length_of_mem_support_uniformList hsec
+      have hrL := BitString.length_of_mem_support_uniformList hrn
+      have hrNe : rnStar ≠ [] := List.ne_nil_of_length_pos (by omega)
+      have hTake : ((List.replicate n false ++ ct0) ++ flipHeadBit rnStar).take n =
+          List.replicate n false := by
+        rw [List.append_assoc, List.take_left' (by simp)]
+      have hKdf : respKdf0 sec ((List.replicate n false ++ ct0) ++ flipHeadBit rnStar) =
+          List.replicate n false ++ List.replicate n false := by
+        simp only [respKdf0, hsL, hTake, beq_self_eq_true, ↓reduceIte,
+          show 2 * n = n + n by omega, List.replicate_add]
+      have hPairNe : (flipHeadBit rnStar,
+          (aead n).encrypt (List.replicate n false) (List.replicate n false) []
+            (List.replicate n false)) ≠
+          (rnStar, (aead n).encrypt
+            ((respKdf0 sec ((List.replicate n false ++ ct0) ++ rnStar)).take n)
+            (List.replicate n false) []
+            ((respKdf0 sec ((List.replicate n false ++ ct0) ++ rnStar)).drop n)) :=
+        fun h => flipHeadBit_ne_self rnStar (congrArg Prod.fst h)
+      simp only [length_flipHeadBit_of_ne_nil hrNe, hrL, beq_self_eq_true,
+        bne_iff_ne.mpr hPairNe, Bool.and_self, ↓reduceIte, hKdf,
+        List.take_left' (List.length_replicate (n := n) (a := false)),
+        List.drop_left' (List.length_replicate (n := n) (a := false)), ProbComp.eval_pure]
+      rw [hCorr n]
+      rfl
+    rw [hEval]
+    simp [Game.succProbability]
+  refine ⟨hPPT, hOne, fun hNeg => ?_⟩
+  have h0 : Filter.Tendsto (fun n => Game.succProbability (ProbComp.eval
+      (ohttpRespBindingGame (fun n => 2 * n) id id sampleZeroPrefixedEnc respKdf0 aead
+        (fun _ _ => true) (fun n => List.replicate n false) forgeAdv n)))
+      Filter.atTop (nhds 0) := by
+    simpa only [pow_zero, one_mul] using hNeg 0
+  have h1 : Filter.Tendsto (fun n => Game.succProbability (ProbComp.eval
+      (ohttpRespBindingGame (fun n => 2 * n) id id sampleZeroPrefixedEnc respKdf0 aead
+        (fun _ _ => true) (fun n => List.replicate n false) forgeAdv n)))
+      Filter.atTop (nhds 1) :=
+    tendsto_const_nhds.congr' (Filter.eventually_atTop.mpr ⟨1, fun n hn => (hOne n hn).symm⟩)
+  exact zero_ne_one (tendsto_nhds_unique h0 h1)
 
 end CslibFrontierTests.Crypto.OHTTP

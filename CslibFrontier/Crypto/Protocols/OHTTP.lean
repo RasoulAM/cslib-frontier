@@ -30,9 +30,10 @@ RFC 9458, January 2024; locator not verified) and **Chunked Oblivious HTTP Messa
   `salt = enc || response_nonce`, and end-to-end honest-run round-trip theorems.
 * `CslibFrontier.Crypto.Protocols.OHTTP.Chunked`: `draft-ietf-ohai-chunked-ohttp` counter-XOR
   nonces (`aead_nonce ⊕ I2OSP(i, Nn)`), finality AAD (`""` vs `"final"`), `AEAD.ChunkConfig`
-  instantiation, sequential `HPKEContext.seal` equivalence, concrete single-stream INT-CTXT /
-  IND-CPA reductions, and byte-level defensive truncation counterexample when `"final"` AAD is
-  omitted.
+  instantiation, suite/KEM/header consistency guards (`encapsulateChunkedRequest`,
+  `decapsulateChunkedRequest`), sequential `HPKEContext.seal` equivalence, concrete single-stream
+  INT-CTXT / IND-CPA reductions, and byte-level defensive truncation counterexample when `"final"`
+  AAD is omitted.
 * `CslibFrontier.Crypto.Protocols.OHTTP.RelaySecurity`: modular single-response Relay-Obliviousness
   from HPKE Base IND-CCA2 + response AEAD CPA, active-response raw-salt (`enc ++ rn`) coupled and
   two-client Relay Unlinkability games (with uniform `n`-indexed strict oracle-PPT certificates),
@@ -46,14 +47,15 @@ RFC 9458, January 2024; locator not verified) and **Chunked Oblivious HTTP Messa
   (`ohttpRespKdfPrfExperiment` on fixed-length raw salts `enc ++ rn`), Phase-2 `sampleRN`
   collision-avoidance, request AEAD IND-CCA, and response AEAD IND-CCA with uniform `n`-indexed
   strict-PPT / oracle-PPT certificates.
-* `CslibFrontier.Crypto.Protocols.OHTTP.BindingCore`: shared Request-Response Binding records and
+* `CslibFrontier.Crypto.Protocols.OHTTP.BindingCore`: shared Request-Response Binding records,
   intermediate five-hop concrete selective, shared-exporter-secret binding step over raw
   fixed-length salts `enc ++ rn` and `ohttpRespKdfPrfExperiment` (no `ctReq`, no
   `OpenBase`/`E.decaps` oracle, CPA-KEM) with uniform `n`-indexed strict-PPT / oracle-PPT
-  certificates.
-* `CslibFrontier.Crypto.Protocols.OHTTP.Binding`: asymptotic response-layer binding from
-  `PseudorandomFunctionOn` + `NonceCipher.CiphertextIntegrity` and fixed-length `E.decaps`-backed
-  missing-`enc`-in-salt splicing counterexample under a non-binding (colliding) KEM.
+  certificates, and byte-to-bit `OHTTP.Spec` response key/encapsulation/decapsulation bridge.
+* `CslibFrontier.Crypto.Protocols.OHTTP.Binding`: `sampleEnc`-parameterized intermediate
+  asymptotic response-layer binding step from `PseudorandomFunctionOn` +
+  `NonceCipher.CiphertextIntegrity` and fixed-length `E.decaps`-backed missing-`enc`-in-salt
+  splicing counterexample under a non-binding (colliding) KEM.
 * `CslibFrontier.Crypto.Protocols.OHTTP.ChunkedCPA`: word-level counter-XOR nonce & finality-AAD
   framing bridged to byte-level `chunkNonceTotal`, plus asymptotic single-stream AEAD-layer
   (OAE2-style, secret uniform `baseNonce`, LR-IND-CPA, no caller AD) confidentiality from

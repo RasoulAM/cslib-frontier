@@ -39,7 +39,7 @@ derived from the HPKE Base exporter secret and raw RFC 9458 response salt
 Relay holds adaptive Phase-1 Gateway `OpenBase` plus Phase-2 Gateway `OpenBase`, Gateway
 response-encapsulation / request-replay, and Client response-decapsulation oracles (after
 M. Thomson and C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 4.3, 4.4,
-and 8; locator not verified).
+6, and 7).
 
 The seven-hop reduction composes:
 1. KEM `IND-CCA` (`HPKE.kemIndCcaExperiment`) via `ohttpRelayKemRed`;
@@ -59,18 +59,24 @@ The seven-hop reduction composes:
 `ohttpRelay_adv_le` is a fixed-instance concrete advantage inequality (`Experiment.advantage ...
 ≤ ...`) over word-level `KEM`, KDF, and `NonceCipher` abstractions (matching
 `CslibFrontier/Crypto/Protocols/HPKE/BaseSecurity.lean`), not an end-to-end asymptotic `Negligible`
-security theorem instantiated from named hardness assumptions in
-`manual/programs-crypto-and-probability/assumptions.md` (which do not yet include asymptotic
-versions of `HPKE.kemIndCcaExperiment`, pair-output `HPKE.kdfPrfExperiment`, or
+security theorem instantiated from named asymptotic hardness assumptions (which do not yet include
+asymptotic versions of `HPKE.kemIndCcaExperiment`, pair-output `HPKE.kdfPrfExperiment`, or
 `HPKE.aeadIndCcaExperiment`), and is not bridged directly to byte-level
 `OHTTP.Spec.encapsulateRequest`/`encapsulateResponse`. Challenge responses `(resp₀, resp₁)` are
 chosen non-adaptively in Phase 1 before observing `(enc*, ctReq*)`. The response HKDF hop uses the
 fixed-length domain-restricted game `ohttpRespKdfPrfExperiment (fun salt => salt.length == encLen +
 rnLen)` rather than an unrestricted-length PRF (matching RFC 9458 and `OHTTP.Binding`'s
-`ohttpSaltValid`, and avoiding HKDF empty-vs-zero-block salt collisions). Every explicit reduction
-carries a uniform `n : ℕ`-indexed strict-PPT / strict oracle-PPT certificate (`IsPPTOn` /
-`IsOraclePPTOn` / `IsOraclePPT` on unary `n`, with `ComputableInPolyTime · encUnary encUnary`
-runtime length/cap schedules), avoiding `encUnit`-collapsed constant clocks.
+`ohttpSaltValid`, and avoiding HKDF empty-vs-zero-block salt collisions). Moreover, `respKdf` folds
+`OHTTP.Spec.deriveResponseKeys`'s `suite.kdf.extract (responseSalt enc responseNonce) secret`
+(where raw `salt = enc ++ response_nonce` occupies the HKDF-Extract salt/HMAC-key slot and the
+exported `secret` occupies the IKM/HMAC-message slot) together with the two `suite.kdf.expand`
+calls (`"key"` and `"nonce"`), while `ohttpCombinedKs` folds `keySchedule` with
+`hpkeContextExport`; discharging `ohttpRespKdfPrfExperiment` for RFC 5869 HKDF therefore relies on
+the IKM-keyed (dual-PRF) security of `HKDF-Extract` composed with `HKDF-Expand` rather than the
+standard salt-keyed extractor direction. Every explicit reduction carries a uniform `n : ℕ`-indexed
+strict-PPT / strict oracle-PPT certificate (`IsPPTOn` / `IsOraclePPTOn` / `IsOraclePPT` on unary
+`n`, with `ComputableInPolyTime · encUnary encUnary` runtime length/cap schedules), avoiding
+`encUnit`-collapsed constant clocks.
 
 ## Main definitions
 
@@ -102,7 +108,7 @@ runtime length/cap schedules), avoiding `encUnit`-collapsed constant clocks.
 ## References
 
 * M. Thomson and C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 4.3, 4.4,
-  and 8 (locator not verified).
+  6, and 7.
 * R. Barnes, K. Bhargavan, B. Lipp, and C. Wood, *Hybrid Public Key Encryption*, IRTF RFC 9180,
   February 2022, Sections 5.3 (locator not verified) and 6.1.
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*,

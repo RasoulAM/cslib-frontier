@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.Encryption.NonceBased.IntCtxt
+public import CslibFrontier.Crypto.Protocols.HPKE.Security
 public import CslibFrontier.Crypto.Protocols.OHTTP.RelayCoupled
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
@@ -29,12 +30,15 @@ import CslibFrontier.Tactic.SuppCases
 # Intermediate Selective Shared-Exporter-Secret OHTTP Binding Reduction and Uniform PPT Certificates
 
 This module provides an **intermediate fixed-instance concrete step** (after M. Thomson and
-C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 4.4 and 8; locator not
-verified) formalizing a simplified selective, shared-exporter-secret Request-Response Binding game
+C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 4.4, 6, and 7) formalizing a
+simplified selective, shared-exporter-secret Request-Response Binding game
 (`ohttpSelectiveSharedExpBindingExperiment`) over raw fixed-length response salts
 `salt = enc ++ rn` and domain-restricted response KDF PRF (`ohttpRespKdfPrfExperiment`), a
-five-hop concrete reduction bound (`ohttpSelectiveSharedExpBinding_succProb_le`), and uniform
-`n : ℕ`-indexed strict-PPT / strict oracle-PPT certificates for all five explicit reductions.
+five-hop concrete reduction bound (`ohttpSelectiveSharedExpBinding_succProb_le`), uniform
+`n : ℕ`-indexed strict-PPT / strict oracle-PPT certificates for all five explicit reductions, and
+a byte-to-bit bridge connecting `CslibFrontier.Crypto.Protocols.OHTTP.Spec`'s `responseSalt`,
+`deriveResponseKeys`, `encapsulateResponse`, and `decapsulateResponse` to the word-level binding
+oracle and forgery check.
 Asymptotic response-layer binding from `PseudorandomFunctionOn` + `NonceCipher.CiphertextIntegrity`
 and the defensive missing-`enc`-in-salt counterexample live in
 `CslibFrontier.Crypto.Protocols.OHTTP.Binding`.
@@ -57,11 +61,21 @@ and the defensive missing-`enc`-in-salt counterexample live in
    hop uses KEM `IND-CPA` (`KEM.cpaExperiment`) rather than KEM `IND-CCA`.
 4. **Concrete bound paired with uniform `n`-indexed PPT certificates:**
    `ohttpSelectiveSharedExpBinding_succProb_le` is a fixed-instance concrete bound (not an
-   asymptotic `Negligible` theorem from named assumptions in `assumptions.md`). All five explicit
+   asymptotic `Negligible` theorem from named asymptotic hardness assumptions). All five explicit
    reductions carry uniform `n : ℕ`-indexed strict-PPT / oracle-PPT certificates (`IsPPTOn` /
    `IsOraclePPT` on unary `n`), avoiding `encUnit`-collapsed constant clocks; in particular,
    `isOraclePPT_ohttpSelectiveBindingSameCiRed` and `isOraclePPT_ohttpSelectiveBindingFreshCiRed`
    directly discharge `NonceCipher.CiphertextIntegrity`.
+5. **IKM-keyed / dual-PRF modeling of `HKDF-Extract` and `HKDF-Expand`:**
+   `ohttpSelectiveSharedExpBinding_succProb_le` models `respKdf expSec (enc ++ rn)` via
+   `ohttpRespKdfPrfExperiment` keyed by the exported secret `expSec` on raw fixed-length salt
+   `enc ++ rn`. In RFC 9458 Section 4.4 and `OHTTP.Spec.deriveResponseKeys` (bridged via
+   `ohttpSpecWordRespKdf`), `suite.kdf.extract (responseSalt enc responseNonce) secret` places
+   `salt` in the HKDF-Extract salt (HMAC-key) slot and `secret` in the IKM (HMAC-message) slot,
+   followed by `suite.kdf.expand` under `"key"` and `"nonce"`, while `ohttpExpAsPair` folds
+   `hpkeContextExport` (`LabeledExpand`) into `expKs`. Discharging `ohttpRespKdfPrfExperiment` for
+   RFC 5869 HKDF therefore relies on the IKM-keyed (dual-PRF) security of `HKDF-Extract` composed
+   with `HKDF-Expand` rather than the standard salt-keyed extractor direction.
 
 ## Main definitions
 
@@ -78,6 +92,8 @@ and the defensive missing-`enc`-in-salt counterexample live in
   `Cslib.Crypto.Protocols.OHTTP.ohttpSelectiveBindingSameCiRed`,
   `Cslib.Crypto.Protocols.OHTTP.ohttpSelectiveBindingFreshCiRed`: explicit reductions for all five
   hops of the intermediate step.
+* `Cslib.Crypto.Protocols.OHTTP.ohttpSpecWordRespKdf`: byte-to-bit word adapter
+  matching `OHTTP.Spec.deriveResponseKeys` over raw salts `enc ++ response_nonce`.
 
 ## Main results
 
@@ -90,13 +106,20 @@ and the defensive missing-`enc`-in-salt counterexample live in
   `Cslib.Crypto.Protocols.OHTTP.isOraclePPT_ohttpSelectiveBindingFreshCiRed`: uniform `n`-indexed
   strict-PPT / oracle-PPT certificates for all five reductions (the two CI certificates directly
   discharge `NonceCipher.CiphertextIntegrity`).
+* `Cslib.Crypto.Protocols.OHTTP.ohttpSpecWordRespKdf_length_le`,
+  `Cslib.Crypto.Protocols.OHTTP.bytesToBitsBE_responseSalt_injective_of_length_eq`,
+  `Cslib.Crypto.Protocols.OHTTP.ohttpSpecWordRespKdf_deriveResponseKeys`,
+  `Cslib.Crypto.Protocols.OHTTP.ohttpSharedExpBindingCrossOracle_spec_bridge`,
+  `Cslib.Crypto.Protocols.OHTTP.ohttpBinding_decapsulateResponse_spec_bridge`: byte-to-bit bridge
+  theorems linking `OHTTP.Spec` (`responseSalt`, `deriveResponseKeys`, `encapsulateResponse`,
+  `decapsulateResponse`) to word-level response binding.
 
 ## References
 
-* M. Thomson and C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 4.4 and 8
-  (locator not verified).
+* M. Thomson and C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 4.4, 6,
+  and 7.
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Sections 4.2 and 9.5.
+  Version 0.6][BonehShoup2023], Sections 4.4 and 9.5.
 -/
 
 public section
@@ -1232,5 +1255,163 @@ theorem isOraclePPT_ohttpSelectiveBindingFreshCiRed
     hEnc hSampleRespKey hSampleRespNonce hEncLen hRnLen hValidResp hA
   unfold ohttpSelectiveBindingFreshCiRed
   realize_ppt
+
+/-! ### 4. Byte-to-bit bridge to `OHTTP.Spec` response key derivation and encapsulation -/
+
+/-- Word-level RFC 9458 Section 4.4 response key/nonce derivation induced by `HPKESuiteParams`:
+when `suite.supportsAead = true`, decodes byte-aligned exported `secret` and raw salt
+`salt = enc || response_nonce` via `bitsToBytesBE?`, runs `suite.kdf.extract saltBytes secBytes`
+(IKM-keyed / dual-PRF position) followed by `suite.kdf.expand` under `responseKeyLabel` (`"key"`)
+and `responseNonceLabel` (`"nonce"`), and encodes `(aead_key, aead_nonce)` via `bytesToBitsBE`.
+Returns `([], [])` if `suite.supportsAead = false`, either input is not byte-aligned, or expansion
+fails. -/
+@[expose] def ohttpSpecWordRespKdf (suite : HPKESuiteParams)
+    (secretBits saltBits : List Bool) : List Bool × List Bool :=
+  if suite.supportsAead then
+    match bitsToBytesBE? secretBits, bitsToBytesBE? saltBits with
+    | some secBytes, some saltBytes =>
+      let prk := suite.kdf.extract saltBytes secBytes
+      match suite.kdf.expand prk responseKeyLabel suite.nK,
+          suite.kdf.expand prk responseNonceLabel suite.nN with
+      | some aeadKey, some aeadNonce => (bytesToBitsBE aeadKey, bytesToBitsBE aeadNonce)
+      | _, _ => ([], [])
+    | _, _ => ([], [])
+  else
+    ([], [])
+
+/-- Encoded `(aeadKey, aeadNonce)` bit-length cap for `ohttpSpecWordRespKdf`,
+discharging the `hRespKnCap` hypothesis of `ohttpSelectiveSharedExpBinding_succProb_le`. -/
+theorem ohttpSpecWordRespKdf_length_le (suite : HPKESuiteParams)
+    (secretBits saltBits : List Bool) :
+    (encProd encBits encBits (ohttpSpecWordRespKdf suite secretBits saltBits)).length ≤
+      16 * suite.nK + 1 + 8 * suite.nN := by
+  unfold ohttpSpecWordRespKdf
+  split_ifs
+  · cases bitsToBytesBE? secretBits with
+    | none => enc_len
+    | some secBytes =>
+      cases bitsToBytesBE? saltBits with
+      | none => enc_len
+      | some saltBytes =>
+        dsimp only
+        cases hk : suite.kdf.expand (suite.kdf.extract saltBytes secBytes) responseKeyLabel
+            suite.nK with
+        | none => enc_len
+        | some aeadKey =>
+          cases hn : suite.kdf.expand (suite.kdf.extract saltBytes secBytes) responseNonceLabel
+              suite.nN with
+          | none => enc_len
+          | some aeadNonce =>
+            have h1 : (bytesToBitsBE aeadKey).length = 8 * suite.nK := by
+              simp [KDF.ByteKDF.length_of_expand_eq_some hk]
+            have h2 : (bytesToBitsBE aeadNonce).length = 8 * suite.nN := by
+              simp [KDF.ByteKDF.length_of_expand_eq_some hn]
+            enc_len [h1, h2]
+  · enc_len
+
+/-- **Byte-to-bit fixed-length response salt injectivity:** lifts
+`OHTTP.Spec.responseSalt_injective_of_length_eq` through `bytesToBitsBE`, showing that raw bit
+concatenations `bytesToBitsBE enc ++ bytesToBitsBE rn` with equal byte-length response nonces
+(in particular `responseSecretLen suite`) uniquely determine both `enc` and `rn`. -/
+theorem bytesToBitsBE_responseSalt_injective_of_length_eq {enc₁ enc₂ rn₁ rn₂ : List Byte}
+    (hrn : rn₁.length = rn₂.length)
+    (heq : bytesToBitsBE enc₁ ++ bytesToBitsBE rn₁ = bytesToBitsBE enc₂ ++ bytesToBitsBE rn₂) :
+    enc₁ = enc₂ ∧ rn₁ = rn₂ := by
+  rw [← bytesToBitsBE_append, ← bytesToBitsBE_append] at heq
+  exact responseSalt_injective_of_length_eq hrn (bytesToBitsBE_injective heq)
+
+/-- **Byte-to-bit `deriveResponseKeys` bridge:** whenever `hpkeContextExport` produces `secret` and
+`OHTTP.Spec.deriveResponseKeys` succeeds with `keys`, `ohttpSpecWordRespKdf suite` on
+`(bytesToBitsBE secret, bytesToBitsBE enc ++ bytesToBitsBE rn)` agrees bit-for-bit with
+`(bytesToBitsBE keys.aeadKey, bytesToBitsBE keys.aeadNonce)`. -/
+theorem ohttpSpecWordRespKdf_deriveResponseKeys {suite : HPKESuiteParams} {ctx : HPKEContext}
+    {enc rn secret : List Byte} {keys : OHTTPResponseKeys}
+    (hExp : hpkeContextExport suite ctx ohttpResponseLabel (responseSecretLen suite) =
+      some secret)
+    (hKeys : deriveResponseKeys suite ctx enc rn ohttpResponseLabel = some keys) :
+    ohttpSpecWordRespKdf suite (bytesToBitsBE secret) (bytesToBitsBE enc ++ bytesToBitsBE rn) =
+      (bytesToBitsBE keys.aeadKey, bytesToBitsBE keys.aeadNonce) := by
+  unfold deriveResponseKeys at hKeys
+  split at hKeys
+  · rename_i hcond
+    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+    simp only [Option.bind_eq_bind, Option.pure_def, hExp, Option.bind_some,
+      Option.bind_eq_some_iff, Option.some.injEq] at hKeys
+    obtain ⟨ak, hak, an, han, rfl⟩ := hKeys
+    dsimp only [responseSalt] at hak han
+    simp only [ohttpSpecWordRespKdf, hcond.1, ↓reduceIte, ← bytesToBitsBE_append,
+      bitsToBytesBE?_bytesToBitsBE, hak, han]
+  · cases hKeys
+
+/-- **Byte-to-bit cross-request oracle and `encapsulateResponse` bridge:** for any
+`suite.supportsAead = true`, exported response secret `secret`, distinct encapsulations
+`enc ≠ encStar` with `enc.length = encByteLen`, fixed-length nonce
+`rn.length = responseSecretLen suite`, and admissible response plaintext `resp`,
+`ohttpSharedExpBindingCrossOracle` instantiated with `(ohttpSpecWordRespKdf suite,
+suite.toWordAEAD)` returns the exact bit encoding of `OHTTP.Spec.encapsulateResponse`, and its raw
+salt `bytesToBitsBE enc ++ bytesToBitsBE rn` never collides with
+`bytesToBitsBE encStar ++ bytesToBitsBE rn'` for any `rn'` of length `responseSecretLen suite`. -/
+theorem ohttpSharedExpBindingCrossOracle_spec_bridge
+    {suite : HPKESuiteParams} {ctx : HPKEContext} {encByteLen : ℕ}
+    {validResp : List Bool → Bool} {secret encStar enc rn resp : List Byte}
+    (hSupports : suite.supportsAead = true)
+    (hExp : hpkeContextExport suite ctx ohttpResponseLabel (responseSecretLen suite) =
+      some secret)
+    (hEncLen : enc.length = encByteLen) (hEncNe : enc ≠ encStar)
+    (hRnLen : rn.length = responseSecretLen suite)
+    (hValid : validResp (bytesToBitsBE resp) = true) :
+    ohttpSharedExpBindingCrossOracle (ohttpSpecWordRespKdf suite) suite.toWordAEAD
+        (8 * encByteLen) (8 * responseSecretLen suite) validResp
+        (bytesToBitsBE secret) (bytesToBitsBE encStar)
+        ((), encOHTTPBindingQuery ⟨bytesToBitsBE enc, bytesToBitsBE rn, bytesToBitsBE resp⟩) =
+      encSilentOption encBits
+        ((encapsulateResponse suite ctx enc rn resp).map (fun r => bytesToBitsBE r.ciphertext)) ∧
+    ∀ rn' : List Byte, rn'.length = responseSecretLen suite →
+      bytesToBitsBE enc ++ bytesToBitsBE rn ≠ bytesToBitsBE encStar ++ bytesToBitsBE rn' := by
+  obtain ⟨keys, hKeys⟩ := Option.isSome_iff_exists.mp
+    ((deriveResponseKeys_isSome_iff suite ctx enc rn ohttpResponseLabel).mpr ⟨hSupports, hRnLen⟩)
+  have hKdf := ohttpSpecWordRespKdf_deriveResponseKeys hExp hKeys
+  have hNeBits : (bytesToBitsBE enc != bytesToBitsBE encStar) = true :=
+    bne_iff_ne.mpr fun h => hEncNe (bytesToBitsBE_injective h)
+  refine ⟨?_, fun rn' hrn' heq => hEncNe
+    (bytesToBitsBE_responseSalt_injective_of_length_eq (hRnLen.trans hrn'.symm) heq).1⟩
+  simp only [ohttpSharedExpBindingCrossOracle, decOHTTPBindingQuery.decode_enc,
+    length_bytesToBitsBE, hEncLen, hRnLen, beq_self_eq_true, hNeBits, hValid, Bool.and_self,
+    ↓reduceIte, hKdf, HPKESuiteParams.toWordAEAD, bitsToBytesBE?_bytesToBitsBE,
+    show bitsToBytesBE? [] = some [] from rfl, encapsulateResponse, Option.bind_eq_bind,
+    Option.pure_def, hKeys, Option.bind_some, Option.map_some]
+
+/-- **Byte-to-bit `decapsulateResponse` forgery-check bridge:** for any `suite.supportsAead = true`
+and exported `secret`, a byte-level candidate `cand : EncapsulatedResponse` decrypts under
+`OHTTP.Spec.decapsulateResponse suite ctx encStar cand` if and only if its bit encoding passes the
+fixed-length nonce guard `8 * responseSecretLen suite` and decrypts under `suite.toWordAEAD` using
+`ohttpSpecWordRespKdf suite (bytesToBitsBE secret) (bytesToBitsBE encStar ++
+bytesToBitsBE cand.responseNonce)`. Wrong-length response nonces are rejected on both sides. -/
+theorem ohttpBinding_decapsulateResponse_spec_bridge
+    {suite : HPKESuiteParams} {ctx : HPKEContext} {secret encStar : List Byte}
+    (hSupports : suite.supportsAead = true)
+    (hExp : hpkeContextExport suite ctx ohttpResponseLabel (responseSecretLen suite) =
+      some secret)
+    (cand : EncapsulatedResponse) :
+    (decapsulateResponse suite ctx encStar cand).isSome =
+      (if (bytesToBitsBE cand.responseNonce).length == 8 * responseSecretLen suite then
+        let kn := ohttpSpecWordRespKdf suite (bytesToBitsBE secret)
+          (bytesToBitsBE encStar ++ bytesToBitsBE cand.responseNonce)
+        (suite.toWordAEAD.decrypt kn.1 (bytesToBitsBE cand.ciphertext) [] kn.2).isSome
+      else false) := by
+  by_cases hrn : cand.responseNonce.length = responseSecretLen suite
+  · obtain ⟨keys, hKeys⟩ := Option.isSome_iff_exists.mp
+      ((deriveResponseKeys_isSome_iff suite ctx encStar cand.responseNonce ohttpResponseLabel).mpr
+        ⟨hSupports, hrn⟩)
+    have hKdf := ohttpSpecWordRespKdf_deriveResponseKeys hExp hKeys
+    simp only [decapsulateResponse, Option.bind_eq_bind, hKeys, Option.bind_some,
+      length_bytesToBitsBE, hrn, beq_self_eq_true, ↓reduceIte, hKdf, HPKESuiteParams.toWordAEAD,
+      bitsToBytesBE?_bytesToBitsBE, show bitsToBytesBE? [] = some [] from rfl, Option.isSome_map]
+  · have hNeBits : (8 * cand.responseNonce.length == 8 * responseSecretLen suite) = false :=
+      beq_eq_false_iff_ne.mpr (by omega)
+    simp only [decapsulateResponse, Option.bind_eq_bind,
+      deriveResponseKeys_eq_none_of_length_ne suite ctx encStar cand.responseNonce
+        ohttpResponseLabel hrn, Option.bind_none, Option.isSome_none, length_bytesToBitsBE,
+      hNeBits, Bool.false_eq_true, ↓reduceIte]
 
 end Cslib.Crypto.Protocols.OHTTP

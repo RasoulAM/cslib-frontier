@@ -28,16 +28,19 @@ import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# OHTTP Request-Response Binding: Asymptotic Security and Missing-`enc`-in-Salt Counterexample
+# OHTTP Response-Layer Binding: Asymptotic Security and Missing-`enc`-in-Salt Counterexample
 
 This module builds on `CslibFrontier.Crypto.Protocols.OHTTP.BindingCore` (re-exported via
 `public import`, which formalizes the intermediate selective shared-exporter-secret concrete step
 `ohttpSelectiveSharedExpBinding_succProb_le`) to establish:
 
-1. **Asymptotic Response-Layer Binding (`ohttpRespBindingGame`,
+1. **Intermediate Asymptotic Response-Layer Binding (`ohttpRespBindingGame`,
    `ohttpRespBinding_negligible_of_prf_intCtxt`):**
-   Over fixed-length concatenations `salt = enc ++ rn`, proves `Negligible` forging probability
-   against every uniform strict oracle-PPT adversary directly from `PseudorandomFunctionOn` (for the
+   An intermediate response-layer step (not full end-to-end RFC 9458 Request-Response Binding)
+   parameterized over an arbitrary PPT fixed-length encapsulation sampler
+   `sampleEnc : ℕ → ProbComp (List Bool)` supported on `encLen n`-bit strings. Over raw
+   fixed-length concatenations `salt = enc ++ rn`, proves `Negligible` forging probability against
+   every uniform strict oracle-PPT adversary directly from `PseudorandomFunctionOn` (for the
    response HKDF) and `NonceCipher.CiphertextIntegrity` (for the response AEAD), with `IsOraclePPT`
    certificates for `ohttpRespBindingToPrfRed`, `ohttpRespBindingSameCiRed`, and
    `ohttpRespBindingFreshCiRed`.
@@ -52,6 +55,33 @@ This module builds on `CslibFrontier.Crypto.Protocols.OHTTP.BindingCore` (re-exp
    RFC 9458 Section 4.4 binds `enc` into `salt = concat(enc, response_nonce)` as defense in depth
    against non-binding KEMs (whereas a ciphertext-binding KEM whose `E.decaps` yields distinct
    shared secrets blocks the splice even without `enc` in `salt`).
+
+## Scope and model boundaries
+
+`ohttpRespBindingGame` and `ohttpRespBinding_negligible_of_prf_intCtxt` are an **intermediate
+response-layer step**, NOT full RFC 9458 Request-Response Binding:
+
+1. **Response-layer only (no KEM, `pk`, `E.decaps`, or `ctReq`):** `ohttpRespBindingGame` abstracts
+   request encapsulation via an arbitrary PPT sampler `sampleEnc : ℕ → ProbComp (List Bool)`
+   supported on `encLen n`-bit strings (accommodating non-uniform KEM encapsulations such as
+   uncompressed curve points), omitting `KEM.keyGen`, `pk`, `E.decaps`, and the request ciphertext
+   `ctReq`. Cross-request oracle queries `q.enc ≠ enc*` reuse the single uniform `n`-bit `secret`
+   rather than calling `E.decaps` to derive per-request exporter secrets.
+2. **Uniform `n`-bit secret vs. `max(Nk, Nn)` bytes:** the game draws a uniform `n`-bit `secret`
+   (`BitString.sampleList n`) to interface directly with `PseudorandomFunctionOn`, whereas RFC 9458
+   Section 4.4 (`OHTTP.Spec.responseSecretLen`) exports `max(Nk, Nn)` bytes via
+   `hpkeContextExport`.
+3. **Static challenge response:** `honestResp : ℕ → List Bool` is fixed statically as a function of
+   `n` rather than chosen adaptively by the adversary.
+4. **IKM-keyed / dual-PRF modeling of `HKDF-Extract` and `HKDF-Expand`:**
+   `ohttpRespBinding_negligible_of_prf_intCtxt` assumes `respKdf secret (enc ++ rn)` is a
+   `PseudorandomFunctionOn` keyed by `secret` on fixed-length raw input `salt = enc ++ rn`. In
+   RFC 9458 Section 4.4 and `OHTTP.Spec.deriveResponseKeys`,
+   `suite.kdf.extract (responseSalt enc responseNonce) secret` places `salt` in the HKDF-Extract
+   salt (HMAC-key) slot and `secret` in the IKM (HMAC-message) slot, followed by two
+   `suite.kdf.expand` calls (`"key"` and `"nonce"`). Instantiating `hPRF` from RFC 5869 HKDF
+   therefore requires the IKM-keyed (dual-PRF) security of `HKDF-Extract` composed with
+   `HKDF-Expand` rather than the standard salt-keyed extractor direction.
 
 ## Main definitions
 
@@ -72,18 +102,19 @@ This module builds on `CslibFrontier.Crypto.Protocols.OHTTP.BindingCore` (re-exp
   `Cslib.Crypto.Protocols.OHTTP.isOraclePPT_ohttpRespBindingSameCiRed`,
   `Cslib.Crypto.Protocols.OHTTP.isOraclePPT_ohttpRespBindingFreshCiRed`: uniform strict oracle-PPT
   certificates for the response-layer reductions.
-* `Cslib.Crypto.Protocols.OHTTP.ohttpRespBinding_negligible_of_prf_intCtxt`: asymptotic
-  Request-Response Binding from `PseudorandomFunctionOn` and `NonceCipher.CiphertextIntegrity`.
+* `Cslib.Crypto.Protocols.OHTTP.ohttpRespBinding_negligible_of_prf_intCtxt`: intermediate
+  asymptotic response-layer Request-Response Binding step from `PseudorandomFunctionOn` and
+  `NonceCipher.CiphertextIntegrity` for any PPT fixed-length encapsulation sampler `sampleEnc`.
 * `Cslib.Crypto.Protocols.OHTTP.ohttpBindingNoEncInSalt_broken_of_kemCollision`: exact probability-1
   valid-length cross-request splicing counterexample when `enc` is omitted from `salt` and the KEM
   has a head-bit-flip shared-secret collision.
 
 ## References
 
-* M. Thomson and C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 4.4 and 8
-  (locator not verified).
+* M. Thomson and C. A. Wood, *Oblivious HTTP*, IETF RFC 9458, January 2024, Sections 4.4, 6,
+  and 7.
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Sections 4.2 and 9.5.
+  Version 0.6][BonehShoup2023], Sections 4.4 and 9.5.
 -/
 
 public section
@@ -120,21 +151,23 @@ splitting into `(keyLen n, nonceLen n)`. -/
   else
     []
 
-/-- **Asymptotic RFC 9458 response-layer Request-Response Binding game** using raw fixed-length
-concatenation `salt = enc ++ rn`: samples `secret ← BitString.sampleList n`,
-`enc* ← BitString.sampleList (encLen n)`, `rn* ← BitString.sampleList (rnLen n)`, computes
+/-- **Intermediate asymptotic RFC 9458 response-layer Request-Response Binding game** (not full
+RFC 9458 Request-Response Binding) using raw fixed-length concatenation `salt = enc ++ rn`: samples
+`secret ← BitString.sampleList n`, `enc* ← sampleEnc n` (from an arbitrary caller-supplied
+fixed-length encapsulation sampler), and `rn* ← BitString.sampleList (rnLen n)`, computes
 `ctHonest`, grants adaptive cross-request oracle access for `enc' ≠ enc*`, and accepts `some cand`
 iff `cand.rn.length = rnLen n`, `(cand.rn, cand.ct) ≠ (rn*, ctHonest)`, and `cand.ct` decrypts
 under `respKdf secret (enc* ++ cand.rn)`. -/
 @[expose] noncomputable def ohttpRespBindingGame
     (encLen rnLen keyLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (respKdf : List Bool → List Bool → List Bool)
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool)
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery))
     (n : ℕ) : ProbComp Bool := do
   let secret ← BitString.sampleList n
-  let encStar ← BitString.sampleList (encLen n)
+  let encStar ← sampleEnc n
   let rnStar ← BitString.sampleList (rnLen n)
   let knStar := respKdf secret (encStar ++ rnStar)
   let ctHonest := (aead n).encrypt (knStar.take (keyLen n)) (honestResp n) []
@@ -166,15 +199,17 @@ private def respBindingPrfHandler
   else
     pure []
 
-/-- **Explicit uniform `PseudorandomFunctionOn` distinguisher** for `ohttpRespBindingGame`. -/
+/-- **Explicit uniform `PseudorandomFunctionOn` distinguisher** for `ohttpRespBindingGame`
+parameterized over an arbitrary encapsulation sampler `sampleEnc`. -/
 noncomputable def ohttpRespBindingToPrfRed
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool)
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) :
     OracleDistinguisher :=
   fun n _ => do
-    let encStar ← ProbOracleComp.sample (BitString.sampleList (encLen n))
+    let encStar ← ProbOracleComp.sample (sampleEnc n)
     let rnStar ← ProbOracleComp.sample (BitString.sampleList (rnLen n))
     let knStar ← List.take (keyLen n + nonceLen n) <$> ProbOracleComp.query ((), encStar ++ rnStar)
     let ctHonest := (aead n).encrypt (knStar.take (keyLen n)) (honestResp n) []
@@ -221,16 +256,17 @@ private noncomputable def runLazyAsymCross
       (lazyAsymCrossHandler encLen rnLen keyLen nonceLen aead validResp n encStar)).run []
 
 /-- **Explicit uniform 1-query same-nonce `CiphertextIntegrity` reduction** for
-`ohttpRespBindingGame`. -/
+`ohttpRespBindingGame` parameterized over an arbitrary encapsulation sampler `sampleEnc`. -/
 noncomputable def ohttpRespBindingSameCiRed
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool) (ctCap : ℕ → ℕ)
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) :
     ℕ → List Bool → FunctionOracleComp Unit
       (Option (Forgery (List Bool) (List Bool) (List Bool))) :=
   fun n _ => do
-    let encStar ← ProbOracleComp.sample (BitString.sampleList (encLen n))
+    let encStar ← ProbOracleComp.sample (sampleEnc n)
     let rnStar ← ProbOracleComp.sample (BitString.sampleList (rnLen n))
     let respNonce ← ProbOracleComp.sample (BitString.sampleList (nonceLen n))
     let rawCt ← List.take (ctCap n + 1) <$>
@@ -249,16 +285,17 @@ noncomputable def ohttpRespBindingSameCiRed
           return none
 
 /-- **Explicit uniform 0-query fresh-nonce `CiphertextIntegrity` reduction** for
-`ohttpRespBindingGame`. -/
+`ohttpRespBindingGame` parameterized over an arbitrary encapsulation sampler `sampleEnc`. -/
 noncomputable def ohttpRespBindingFreshCiRed
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool)
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) :
     ℕ → List Bool → FunctionOracleComp Unit
       (Option (Forgery (List Bool) (List Bool) (List Bool))) :=
   fun n _ => do
-    let encStar ← ProbOracleComp.sample (BitString.sampleList (encLen n))
+    let encStar ← ProbOracleComp.sample (sampleEnc n)
     let rnStar ← ProbOracleComp.sample (BitString.sampleList (rnLen n))
     let kStar ← ProbOracleComp.sample (BitString.sampleList (keyLen n))
     let nStar ← ProbOracleComp.sample (BitString.sampleList (nonceLen n))
@@ -280,21 +317,24 @@ private theorem append_ne_of_prefix_ne {a₁ b₁ a₂ b₂ : List Bool}
 
 private theorem eval_ohttpRespBindingToPrfRed_real
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (respKdf : List Bool → List Bool → List Bool)
     (hLen : ∀ key query, ohttpSaltValid encLen rnLen key.length query = true →
       (respKdf key query).length = keyLen key.length + nonceLen key.length)
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool)
-    (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) (n : ℕ) :
+    (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) (n : ℕ)
+    (hSampleEncLen : ∀ e ∈ (ProbComp.eval (sampleEnc n)).support, e.length = encLen n) :
     ProbComp.eval (prfRealGameOn (ohttpSaltValid encLen rnLen) respKdf
-        (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen aead validResp honestResp A) n) =
-      ProbComp.eval (ohttpRespBindingGame encLen rnLen keyLen respKdf aead validResp
+        (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+          honestResp A) n) =
+      ProbComp.eval (ohttpRespBindingGame encLen rnLen keyLen sampleEnc respKdf aead validResp
         honestResp A n) := by
   simp only [prfRealGameOn, ohttpRespBindingToPrfRed, ohttpRespBindingGame,
     BitString.eval_sampleList, runWith_norm, pmf_norm]
   peel_binds sec encStar rnStar
   have hsecLen := BitString.length_of_mem_support_uniformList sec_mem
-  have hencLen := BitString.length_of_mem_support_uniformList encStar_mem
+  have hencLen := hSampleEncLen encStar encStar_mem
   have hrnLen := BitString.length_of_mem_support_uniformList rnStar_mem
   have htake (e r : List Bool) (he : e.length = encLen n) (hr : r.length = rnLen n) :
       ohttpSaltValid encLen rnLen n (e ++ r) = true ∧
@@ -410,13 +450,16 @@ private theorem bind_uniformList_add_take_drop {α : Type} (kLen nLen : ℕ)
 
 private theorem eval_ohttpRespBindingPrfIdeal
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool)
-    (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) (n : ℕ) :
+    (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) (n : ℕ)
+    (hSampleEncLen : ∀ e ∈ (ProbComp.eval (sampleEnc n)).support, e.length = encLen n) :
     ProbComp.eval (prfIdealGameOn (ohttpSaltValid encLen rnLen)
         (fun m => keyLen m + nonceLen m)
-        (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen aead validResp honestResp A) n) =
-      (BitString.uniformList (encLen n)).bind fun encStar =>
+        (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+          honestResp A) n) =
+      (ProbComp.eval (sampleEnc n)).bind fun encStar =>
       (BitString.uniformList (rnLen n)).bind fun rnStar =>
       (BitString.uniformList (keyLen n)).bind fun kStar =>
       (BitString.uniformList (nonceLen n)).bind fun nStar =>
@@ -439,7 +482,7 @@ private theorem eval_ohttpRespBindingPrfIdeal
     ProbOracleComp.eval_run_interpret_eq_runWith, cachedRandomFunctionOracle,
     eval_cachedSamplerOracle, BitString.eval_sampleList, runWith_norm, pmf_norm]
   peel_binds encStar rnStar
-  have hencLen := BitString.length_of_mem_support_uniformList encStar_mem
+  have hencLen := hSampleEncLen encStar encStar_mem
   have hrnLen := BitString.length_of_mem_support_uniformList rnStar_mem
   have hvalStar : ohttpSaltValid encLen rnLen n (encStar ++ rnStar) = true := by
     simp [ohttpSaltValid, hencLen, hrnLen]
@@ -492,6 +535,7 @@ private theorem eval_ohttpRespBindingPrfIdeal
 
 private theorem eval_ohttpRespBindingSameCiRed
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool) (ctCap : ℕ → ℕ)
     (hHonestValid : ∀ n, validResp n (honestResp n) = true)
@@ -500,9 +544,9 @@ private theorem eval_ohttpRespBindingSameCiRed
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) (n : ℕ) :
     ProbComp.eval ((aead n).ciGame (BitString.sampleList (keyLen n))
         (validResp n) (fun r => r.length == nonceLen n)
-        (ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen aead validResp honestResp ctCap A
-          n [])) =
-      (BitString.uniformList (encLen n)).bind fun encStar =>
+        (ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+          honestResp ctCap A n [])) =
+      (ProbComp.eval (sampleEnc n)).bind fun encStar =>
       (BitString.uniformList (rnLen n)).bind fun rnStar =>
       (BitString.uniformList (keyLen n)).bind fun kStar =>
       (BitString.uniformList (nonceLen n)).bind fun nStar =>
@@ -542,14 +586,15 @@ private theorem eval_ohttpRespBindingSameCiRed
 
 private theorem eval_ohttpRespBindingFreshCiRed
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool)
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) (n : ℕ) :
     ProbComp.eval ((aead n).ciGame (BitString.sampleList (keyLen n))
         (validResp n) (fun r => r.length == nonceLen n)
-        (ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen aead validResp honestResp A
-          n [])) =
-      (BitString.uniformList (encLen n)).bind fun encStar =>
+        (ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+          honestResp A n [])) =
+      (ProbComp.eval (sampleEnc n)).bind fun encStar =>
       (BitString.uniformList (rnLen n)).bind fun rnStar =>
       (BitString.uniformList (keyLen n)).bind fun kStar =>
       (BitString.uniformList (nonceLen n)).bind fun nStar =>
@@ -583,27 +628,29 @@ private theorem eval_ohttpRespBindingFreshCiRed
 
 private theorem succProb_respBindingPrfIdeal_le
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool) (ctCap : ℕ → ℕ)
     (hHonestValid : ∀ n, validResp n (honestResp n) = true)
     (hCtCap : ∀ n k, k.length = keyLen n → ∀ r, r.length = nonceLen n →
       ((aead n).encrypt k (honestResp n) [] r).length ≤ ctCap n)
-    (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) (n : ℕ) :
+    (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery)) (n : ℕ)
+    (hSampleEncLen : ∀ e ∈ (ProbComp.eval (sampleEnc n)).support, e.length = encLen n) :
     Game.succProbability (ProbComp.eval (prfIdealGameOn (ohttpSaltValid encLen rnLen)
         (fun m => keyLen m + nonceLen m)
-        (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen aead validResp honestResp A) n)) ≤
+        (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+          honestResp A) n)) ≤
       Game.succProbability (ProbComp.eval ((aead n).ciGame (BitString.sampleList (keyLen n))
         (validResp n) (fun r => r.length == nonceLen n)
-        (ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen aead validResp honestResp ctCap A
-          n []))) +
+        (ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+          honestResp ctCap A n []))) +
       Game.succProbability (ProbComp.eval ((aead n).ciGame (BitString.sampleList (keyLen n))
         (validResp n) (fun r => r.length == nonceLen n)
-        (ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen aead validResp honestResp A
-          n []))) := by
-  rw [eval_ohttpRespBindingPrfIdeal encLen rnLen keyLen nonceLen aead validResp honestResp A n,
-    eval_ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen aead validResp honestResp ctCap
-      hHonestValid hCtCap A n,
-    eval_ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen aead validResp honestResp A n]
+        (ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+          honestResp A n []))) := by
+  rw [eval_ohttpRespBindingPrfIdeal _ _ _ _ _ _ _ _ _ _ hSampleEncLen,
+    eval_ohttpRespBindingSameCiRed _ _ _ _ _ _ _ _ _ hHonestValid hCtCap,
+    eval_ohttpRespBindingFreshCiRed]
   refine Game.succProbability_bind_le_add_on_support _ fun encStar _ =>
     Game.succProbability_bind_le_add_on_support _ fun rnStar _ =>
     Game.succProbability_bind_le_add_on_support _ fun kStar _ =>
@@ -623,9 +670,11 @@ private theorem succProb_respBindingPrfIdeal_le
       · simp [hlen, hEq, Game.succProbability_pure_false]
     · simp [hlen, Game.succProbability_pure_false]
 
-/-- **Strict oracle-PPT certificate for `ohttpRespBindingToPrfRed`.** -/
+/-- **Strict oracle-PPT certificate for `ohttpRespBindingToPrfRed`** parameterized over any PPT
+encapsulation sampler `sampleEnc`. -/
 theorem isOraclePPT_ohttpRespBindingToPrfRed
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool)
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery))
@@ -633,6 +682,7 @@ theorem isOraclePPT_ohttpRespBindingToPrfRed
     (hRnLen : ComputableInPolyTime rnLen encUnary encUnary)
     (hKeyLen : ComputableInPolyTime keyLen encUnary encUnary)
     (hNonceLen : ComputableInPolyTime nonceLen encUnary encUnary)
+    (hSampleEnc : IsPPTOn encUnary encBits sampleEnc)
     (hEnc : ComputableInPolyTime
       (fun p : ℕ × (((List Bool × List Bool) × List Bool) × List Bool) =>
         (aead p.1).encrypt p.2.1.1.1 p.2.1.1.2 p.2.1.2 p.2.2)
@@ -646,7 +696,8 @@ theorem isOraclePPT_ohttpRespBindingToPrfRed
     (hHonestResp : ComputableInPolyTime honestResp encUnary encBits)
     (hA : IsOraclePPT (encSilentOption encOHTTPBindingForgery) A) :
     IsOraclePPT encBool
-      (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen aead validResp honestResp A) := by
+      (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+        honestResp A) := by
   have hHandler : IsOraclePPTOn (encStatelessHandlerCall (encProd encUnary encBits) encUnit)
       encBits
       (fun p : (ℕ × List Bool) × (Unit × List Bool) =>
@@ -746,9 +797,11 @@ private theorem isPPTOn_runLazyAsymCross
   unfold runLazyAsymCross
   exact hRun.map (.fst (encSilentOption encOHTTPBindingForgery) _)
 
-/-- **Strict oracle-PPT certificate for `ohttpRespBindingSameCiRed`.** -/
+/-- **Strict oracle-PPT certificate for `ohttpRespBindingSameCiRed`** parameterized over any PPT
+encapsulation sampler `sampleEnc`. -/
 theorem isOraclePPT_ohttpRespBindingSameCiRed
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool) (ctCap : ℕ → ℕ)
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery))
@@ -757,6 +810,7 @@ theorem isOraclePPT_ohttpRespBindingSameCiRed
     (hKeyLen : ComputableInPolyTime keyLen encUnary encUnary)
     (hNonceLen : ComputableInPolyTime nonceLen encUnary encUnary)
     (hCtCap : ComputableInPolyTime ctCap encUnary encUnary)
+    (hSampleEnc : IsPPTOn encUnary encBits sampleEnc)
     (hEnc : ComputableInPolyTime
       (fun p : ℕ × (((List Bool × List Bool) × List Bool) × List Bool) =>
         (aead p.1).encrypt p.2.1.1.1 p.2.1.1.2 p.2.1.2 p.2.2)
@@ -766,16 +820,18 @@ theorem isOraclePPT_ohttpRespBindingSameCiRed
     (hHonestResp : ComputableInPolyTime honestResp encUnary encBits)
     (hA : IsOraclePPT (encSilentOption encOHTTPBindingForgery) A) :
     IsOraclePPT (encSilentOption (encForgery encBits encBits encBits))
-      (ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen aead validResp honestResp ctCap
-        A) := by
+      (ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp honestResp
+        ctCap A) := by
   have hLazy := isPPTOn_runLazyAsymCross encLen rnLen keyLen nonceLen aead validResp A
     hEncLen hRnLen hKeyLen hNonceLen hEnc hValidResp hA
   unfold ohttpRespBindingSameCiRed
   realize_ppt
 
-/-- **Strict oracle-PPT certificate for `ohttpRespBindingFreshCiRed`.** -/
+/-- **Strict oracle-PPT certificate for `ohttpRespBindingFreshCiRed`** parameterized over any PPT
+encapsulation sampler `sampleEnc`. -/
 theorem isOraclePPT_ohttpRespBindingFreshCiRed
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool)
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery))
@@ -783,6 +839,7 @@ theorem isOraclePPT_ohttpRespBindingFreshCiRed
     (hRnLen : ComputableInPolyTime rnLen encUnary encUnary)
     (hKeyLen : ComputableInPolyTime keyLen encUnary encUnary)
     (hNonceLen : ComputableInPolyTime nonceLen encUnary encUnary)
+    (hSampleEnc : IsPPTOn encUnary encBits sampleEnc)
     (hEnc : ComputableInPolyTime
       (fun p : ℕ × (((List Bool × List Bool) × List Bool) × List Bool) =>
         (aead p.1).encrypt p.2.1.1.1 p.2.1.1.2 p.2.1.2 p.2.2)
@@ -792,19 +849,23 @@ theorem isOraclePPT_ohttpRespBindingFreshCiRed
     (hHonestResp : ComputableInPolyTime honestResp encUnary encBits)
     (hA : IsOraclePPT (encSilentOption encOHTTPBindingForgery) A) :
     IsOraclePPT (encSilentOption (encForgery encBits encBits encBits))
-      (ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen aead validResp honestResp A) := by
+      (ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+        honestResp A) := by
   have hLazy := isPPTOn_runLazyAsymCross encLen rnLen keyLen nonceLen aead validResp A
     hEncLen hRnLen hKeyLen hNonceLen hEnc hValidResp hA
   unfold ohttpRespBindingFreshCiRed
   realize_ppt
 
-/-- **Asymptotic OHTTP Request-Response Binding from `PseudorandomFunctionOn` and
-`NonceCipher.CiphertextIntegrity`:** when the response HKDF `respKdf` is a domain-restricted PRF on
-`salt = enc ++ rn` and `aead` satisfies `CiphertextIntegrity`, every uniform strict oracle-PPT
-adversary has negligible probability of forging a cross-request or tampered response in
+/-- **Intermediate asymptotic response-layer OHTTP Request-Response Binding step** (not full
+RFC 9458 Request-Response Binding: abstracts the KEM via an arbitrary PPT fixed-length sampler
+`sampleEnc`, omits `pk`/`E.decaps`/`ctReq`, fixes `honestResp` statically, and assumes IKM-keyed /
+dual-PRF `PseudorandomFunctionOn` on `respKdf`): whenever `respKdf` is a domain-restricted PRF on
+raw fixed-length salts `salt = enc ++ rn` and `aead` satisfies `NonceCipher.CiphertextIntegrity`,
+every uniform strict oracle-PPT adversary has negligible forging probability in
 `ohttpRespBindingGame`. -/
 theorem ohttpRespBinding_negligible_of_prf_intCtxt
     (encLen rnLen keyLen nonceLen : ℕ → ℕ)
+    (sampleEnc : ℕ → ProbComp (List Bool))
     (respKdf : List Bool → List Bool → List Bool)
     (aead : ℕ → NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool))
     (validResp : ℕ → List Bool → Bool) (honestResp : ℕ → List Bool) (ctCap : ℕ → ℕ)
@@ -813,6 +874,8 @@ theorem ohttpRespBinding_negligible_of_prf_intCtxt
     (hKeyLen : ComputableInPolyTime keyLen encUnary encUnary)
     (hNonceLen : ComputableInPolyTime nonceLen encUnary encUnary)
     (hCtCapPoly : ComputableInPolyTime ctCap encUnary encUnary)
+    (hSampleEnc : IsPPTOn encUnary encBits sampleEnc)
+    (hSampleEncLen : ∀ n, ∀ e ∈ (ProbComp.eval (sampleEnc n)).support, e.length = encLen n)
     (hEnc : ComputableInPolyTime
       (fun p : ℕ × (((List Bool × List Bool) × List Bool) × List Bool) =>
         (aead p.1).encrypt p.2.1.1.1 p.2.1.1.2 p.2.1.2 p.2.2)
@@ -834,40 +897,38 @@ theorem ohttpRespBinding_negligible_of_prf_intCtxt
     (A : ℕ → List Bool → FunctionOracleComp Unit (Option OHTTPBindingForgery))
     (hA : IsOraclePPT (encSilentOption encOHTTPBindingForgery) A) :
     Negligible (fun n => Game.succProbability (ProbComp.eval
-      (ohttpRespBindingGame encLen rnLen keyLen respKdf aead validResp honestResp A n))) := by
-  have hPrfNeg := hPRF.secure
-    (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen aead validResp honestResp A)
-    (isOraclePPT_ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen aead validResp honestResp A
-      hEncLen hRnLen hKeyLen hNonceLen hEnc hDec hValidResp hHonestResp hA)
-  have hSameNeg := hCI.negligible
-    (ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen aead validResp honestResp ctCap A)
-    (isOraclePPT_ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen aead validResp honestResp
-      ctCap A hEncLen hRnLen hKeyLen hNonceLen hCtCapPoly hEnc hValidResp hHonestResp hA)
-  have hFreshNeg := hCI.negligible
-    (ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen aead validResp honestResp A)
-    (isOraclePPT_ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen aead validResp honestResp
-      A hEncLen hRnLen hKeyLen hNonceLen hEnc hValidResp hHonestResp hA)
+      (ohttpRespBindingGame encLen rnLen keyLen sampleEnc respKdf aead validResp honestResp
+        A n))) := by
+  let rPrf := ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+    honestResp A
+  let rSame := ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+    honestResp ctCap A
+  let rFresh := ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+    honestResp A
+  have hPrfNeg := hPRF.secure rPrf
+    (isOraclePPT_ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+      honestResp A hEncLen hRnLen hKeyLen hNonceLen hSampleEnc hEnc hDec hValidResp hHonestResp hA)
+  have hSameNeg := hCI.negligible rSame
+    (isOraclePPT_ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+      honestResp ctCap A hEncLen hRnLen hKeyLen hNonceLen hCtCapPoly hSampleEnc hEnc hValidResp
+      hHonestResp hA)
+  have hFreshNeg := hCI.negligible rFresh
+    (isOraclePPT_ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen sampleEnc aead validResp
+      honestResp A hEncLen hRnLen hKeyLen hNonceLen hSampleEnc hEnc hValidResp hHonestResp hA)
   have hBound (n : ℕ) : Game.succProbability (ProbComp.eval
-      (ohttpRespBindingGame encLen rnLen keyLen respKdf aead validResp honestResp A n)) ≤
-      Game.advantage
-        (ProbComp.eval (prfRealGameOn (ohttpSaltValid encLen rnLen) respKdf
-          (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen aead validResp honestResp A) n))
+      (ohttpRespBindingGame encLen rnLen keyLen sampleEnc respKdf aead validResp honestResp A n)) ≤
+      Game.advantage (ProbComp.eval (prfRealGameOn (ohttpSaltValid encLen rnLen) respKdf rPrf n))
         (ProbComp.eval (prfIdealGameOn (ohttpSaltValid encLen rnLen)
-          (fun m => keyLen m + nonceLen m)
-          (ohttpRespBindingToPrfRed encLen rnLen keyLen nonceLen aead validResp honestResp A) n)) +
+          (fun m => keyLen m + nonceLen m) rPrf n)) +
       Game.succProbability (ProbComp.eval ((aead n).ciGame (BitString.sampleList (keyLen n))
-        (validResp n) (fun r => r.length == nonceLen n)
-        (ohttpRespBindingSameCiRed encLen rnLen keyLen nonceLen aead validResp honestResp ctCap A
-          n []))) +
+        (validResp n) (fun r => r.length == nonceLen n) (rSame n []))) +
       Game.succProbability (ProbComp.eval ((aead n).ciGame (BitString.sampleList (keyLen n))
-        (validResp n) (fun r => r.length == nonceLen n)
-        (ohttpRespBindingFreshCiRed encLen rnLen keyLen nonceLen aead validResp honestResp A
-          n []))) := by
-    rw [← eval_ohttpRespBindingToPrfRed_real encLen rnLen keyLen nonceLen respKdf hPRF.length_eq
-      aead validResp honestResp A n]
+        (validResp n) (fun r => r.length == nonceLen n) (rFresh n []))) := by
+    rw [← eval_ohttpRespBindingToPrfRed_real _ _ _ _ _ _ hPRF.length_eq _ _ _ _ _
+      (hSampleEncLen n)]
     exact ((Game.succProbability_le_add_of_advantage_le le_rfl).trans
-      (add_le_add (succProb_respBindingPrfIdeal_le encLen rnLen keyLen nonceLen aead validResp
-        honestResp ctCap hHonestValid hCtCap A n) le_rfl)).trans_eq (by ring)
+      (add_le_add (succProb_respBindingPrfIdeal_le _ _ _ _ _ _ _ _ _ hHonestValid hCtCap _ _
+        (hSampleEncLen n)) le_rfl)).trans_eq (by ring)
   negligible using hBound
 
 /-! ### 5. Defensive Missing-`enc`-in-Salt Counterexample -/
