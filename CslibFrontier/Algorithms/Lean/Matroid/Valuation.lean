@@ -19,6 +19,7 @@ import CslibFrontier.Foundations.Combinatorics.Matroid.Exchange
 The greedy algorithm optimizes sums of element weights. A valuation allows a basis to
 have a score that depends on interactions among its elements. The exchange inequality
 still guarantees that two maximizing bases can trade elements without losing value.
+A basis is optimal exactly when no feasible single exchange improves its score.
 
 We use the maximization convention of [Murota2003], §2.4.2, p. 72, (VM) and (2.75).
 The underlying matroid supplies the nonempty base family. Scores off that family are
@@ -96,5 +97,50 @@ theorem IsBasisValuation.exchange_maximizers (hv : IsBasisValuation M v)
   exact ⟨j, hj, hjA, hx, hy,
     hx'.eq_of_not_lt fun hlt => h.not_gt (add_lt_add_of_lt_of_le hlt hy'),
     hy'.eq_of_not_lt fun hlt => h.not_gt (add_lt_add_of_le_of_lt hx' hlt)⟩
+
+/-- A better basis gives an improving single exchange using only elements on which
+the two bases disagree. Keep the candidate fixed and move the comparison basis
+closer whenever the proposed exchange does not improve the candidate. This specializes
+[Murota2003], Proposition 6.23, (6.50), pp. 146–147, to negative basis scores. -/
+theorem IsBasisValuation.exists_improving_exchange (hv : IsBasisValuation M v)
+    {A B : Finset E} (hA : M.IsBase A) (hB : M.IsBase B) (hlt : v A < v B) :
+    ∃ i ∈ A, i ∉ B ∧ ∃ j ∈ B, j ∉ A ∧ M.IsBase (insert j (A.erase i) : Finset E) ∧
+      v A < v (insert j (A.erase i)) := by
+  have hn : ¬ A ⊆ B := fun h =>
+    hlt.ne (congrArg v (coe_inj.mp (hA.eq_of_subset_isBase hB (coe_subset.mpr h))))
+  obtain ⟨i, hi, hiB⟩ := Finset.not_subset.mp hn
+  obtain ⟨j, hj, hjA, hx, hy, h⟩ := hv.exchange hA hB hi hiB
+  by_cases hgain : v A < v (insert j (A.erase i))
+  · exact ⟨i, hi, hiB, j, hj, hjA, hx, hgain⟩
+  have hbetter : v A < v (insert i (B.erase j)) := by
+    apply hlt.trans_le
+    exact le_of_not_gt fun hlt' => h.not_gt (add_lt_add_of_le_of_lt (le_of_not_gt hgain) hlt')
+  obtain ⟨k, hk, hkB, l, hl, hlA, hz, hg⟩ := hv.exists_improving_exchange hA hy hbetter
+  refine ⟨k, hk, fun hkb => hkB (mem_insert_of_mem (mem_erase.mpr ⟨?_, hkb⟩)),
+    l, ?_, hlA, hz, hg⟩
+  · exact ne_of_mem_of_not_mem hk hjA
+  · exact mem_of_mem_erase ((mem_insert.mp hl).resolve_left (ne_of_mem_of_not_mem hi hlA).symm)
+termination_by (B \ A).card
+decreasing_by
+  have he : insert i (B.erase j) \ A = (B \ A).erase j := by
+    rw [← erase_sdiff_comm]
+    ext x
+    by_cases hxi : x = i
+    · simp [hxi, hi]
+    · simp [hxi]
+  rw [he]
+  exact card_erase_lt_of_mem (mem_sdiff.mpr ⟨hj, hjA⟩)
+
+/-- A basis maximizes a valuation exactly when no feasible single exchange improves it.
+This is the basis case of [Murota2003], Theorem 6.26(1), (6.56), p. 148, with the
+objective negated. Infeasible moves are omitted and a move to itself changes nothing. -/
+theorem IsBasisValuation.optimal_iff_no_improving_exchange (hv : IsBasisValuation M v)
+    {A : Finset E} (hA : M.IsBase A) :
+    (∀ B : Finset E, M.IsBase B → v B ≤ v A) ↔
+      ∀ i ∈ A, ∀ j ∉ A, M.IsBase (insert j (A.erase i) : Finset E) →
+        v (insert j (A.erase i)) ≤ v A := by
+  refine ⟨fun h _ _ _ _ hX => h _ hX, fun h B hB => le_of_not_gt fun hlt => ?_⟩
+  obtain ⟨i, hi, _, j, _, hj, hx, hg⟩ := hv.exists_improving_exchange hA hB hlt
+  exact hg.not_ge (h i hi j hj hx)
 
 end Cslib.Algorithms.Lean.Matroid

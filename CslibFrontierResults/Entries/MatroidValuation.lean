@@ -30,3 +30,25 @@ register_result "murota-valuated-matroid-exchange" where
     Linearly ordered additive commutative groups generalize the real scores. \
     The results cover price shifts and the symmetric exchange step for maximizers, \
     leaving the construction of their matroid and the characterization in Theorem 2.32 open."
+
+register_result "murota-valuated-matroid-optimality" where
+  title := "Improving exchanges and the local optimality criterion for valuated matroids"
+  topic := "combinatorial optimization"
+  sources := [
+    { paper := Murota2003,
+      theorem := "Proposition 6.23 and Theorem 6.26(1), basis indicator cases",
+      locator := "Section 6.6, (6.50), pp. 146–147 and Section 6.7, (6.56), p. 148" }
+  ]
+  theorems := [
+    Cslib.Algorithms.Lean.Matroid.IsBasisValuation.exists_improving_exchange,
+    Cslib.Algorithms.Lean.Matroid.IsBasisValuation.optimal_iff_no_improving_exchange
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent Codex agent checked f64d3fc6b2c66ab28b27a40389934169a44a486a \
+    against Murota, Discrete Convex Analysis (SIAM, 2003), pp. 72 and 146–148."
+  scope := "Use negative scores on basis indicators and positive infinity elsewhere. \
+    The valuation axiom (VM) gives the M-convex exchange inequality after negation. \
+    The two difference sets are the positive and negative supports in (6.50). \
+    In (6.56) unchanged moves are ties and infeasible moves cannot improve. \
+    Lean works directly on bases, allowing linearly ordered additive commutative groups. \
+    General lattice domains, Theorem 6.26(2) and algorithmic bounds are outside scope."
