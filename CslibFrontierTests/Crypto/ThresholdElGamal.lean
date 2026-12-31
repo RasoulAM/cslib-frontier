@@ -157,12 +157,15 @@ example :
     have := h.2.1 <;> have := h.2.2 <;> simp only [hord] at * <;> omega
 
 example :
-    let bundle := ThresholdElGamal.dealKeySharesWord schnorrGroups d23 ⟨2, 3⟩ [5, 7]
+    let bundleOpt := ThresholdElGamal.dealKeySharesWord schnorrGroups d23 ⟨2, 3⟩ [5, 7]
+    let bundle := bundleOpt.get (by decide)
     let p₂ := schnorrGroups.encodeElGamalEncrypt (d23, bundle.publicKey.jointKey, (2 : ℕ).bits, 4)
     let ct₂ : ThresholdElGamal.Ciphertext := ⟨p₂.1, p₂.2⟩
     let dShares := (ThresholdElGamal.corruptPartyShares bundle.shares [0, 2]).mapM fun sh =>
       ThresholdElGamal.partialDecryptWord schnorrDecodableGroups d23 sh ct₂
-    bundle.shares.map (fun s => (s.party, s.secretShare)) = [(1, 1), (2, 8), (3, 4)] ∧
+    bundleOpt.isSome = true ∧
+      (ThresholdElGamal.dealKeySharesWord schnorrGroups d23 ⟨1, 3⟩ [5]).isSome = true ∧
+      bundle.shares.map (fun s => (s.party, s.secretShare)) = [(1, 1), (2, 8), (3, 4)] ∧
       ct₂.ephemeral = (16 : ℕ).bits ∧
       dShares.map (List.map fun ds => (ds.party, ds.shareElem)) =
         some [(1, (16 : ℕ).bits), (3, (9 : ℕ).bits)] ∧
@@ -317,9 +320,94 @@ example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     by simp [ThresholdElGamal.combineDecryptionsWord, ThresholdElGamal.validDecryptionShares],
     by simp [ThresholdElGamal.combineDecryptionsWord, ThresholdElGamal.validDecryptionShares],
     by simp [ThresholdElGamal.combineDecryptionsWord, ThresholdElGamal.validDecryptionShares],
-    by simp [ThresholdElGamal.combineDecryptionsWord, ThresholdElGamal.validDecryptionShares],
-    by simp [ThresholdElGamal.combineDecryptionsWord, ThresholdElGamal.validDecryptionShares],
+    by simp [ThresholdElGamal.combineDecryptionsWord, ThresholdElGamal.validDecryptionShares,
+      ThresholdElGamal.validThresholdParams],
+    by simp [ThresholdElGamal.combineDecryptionsWord, ThresholdElGamal.validDecryptionShares,
+      ThresholdElGamal.validThresholdParams],
     by simp [ThresholdElGamal.thresholdDecryptWord, hdup]⟩
+
+-- Negative regression (key dealing validation): `dealKeySharesWord` and `thresholdKeyGenWord` fail
+-- closed (`none` / `pure none`) whenever `F.order d ≤ params.numParties` (blocking party `q`
+-- receiving `f(q) ≡ sk mod q`), `coeffs = []`, `threshold = 0`, `threshold > numParties`,
+-- all-zero coefficients, or constant polynomials with `2 ≤ threshold`.
+example (F : PrimeOrderGroupFamily) (d : F.Desc) (params : ThresholdElGamal.ThresholdParams)
+    (coeffs : List ℕ) (n : ℕ) :
+    (F.order d ≤ params.numParties →
+      ThresholdElGamal.dealKeySharesWord F d params coeffs = none ∧
+        ThresholdElGamal.thresholdKeyGenWord F (fun _ => d) (fun _ => params) n = pure none) ∧
+      ThresholdElGamal.dealKeySharesWord F d params [] = none ∧
+      ThresholdElGamal.dealKeySharesWord F d ⟨0, 3⟩ [] = none ∧
+      ThresholdElGamal.thresholdKeyGenWord F (fun _ => d) (fun _ => ⟨0, 3⟩) n = pure none ∧
+      ThresholdElGamal.dealKeySharesWord F d ⟨3, 2⟩ [1, 2, 3] = none ∧
+      ThresholdElGamal.dealKeySharesWord F d params (List.replicate params.threshold 0) = none ∧
+      (2 ≤ params.threshold →
+        ThresholdElGamal.dealKeySharesWord F d params
+          (1 :: List.replicate (params.threshold - 1) 0) = none) := by
+  have hnone {p : ThresholdElGamal.ThresholdParams} {cs : List ℕ}
+      (h : ¬ (p.Valid F d ∧ cs.length = p.threshold ∧ cs.headD 0 % F.order d ≠ 0 ∧
+        (p.threshold = 1 ∨ cs.getLastD 0 % F.order d ≠ 0))) :
+      ThresholdElGamal.dealKeySharesWord F d p cs = none :=
+    ThresholdElGamal.dealKeySharesWord_of_not_valid F d p cs
+      (Bool.eq_false_iff.mpr fun ht =>
+        h ((ThresholdElGamal.validDealCoeffs_eq_true_iff F d p cs).mp ht))
+  refine ⟨fun hge => ⟨hnone fun hv => Nat.not_lt.mpr hge hv.1.2.2,
+      ThresholdElGamal.thresholdKeyGenWord_of_not_valid F (fun _ => d) (fun _ => params) n
+        fun hv => Nat.not_lt.mpr hge hv.2.2⟩,
+    hnone fun hv => by
+      have h1 := hv.1.1
+      have h2 := hv.2.1
+      simp only [List.length_nil] at h2
+      omega,
+    hnone fun hv => Nat.not_le.mpr (Nat.zero_lt_one) hv.1.1,
+    ThresholdElGamal.thresholdKeyGenWord_of_not_valid F (fun _ => d) (fun _ => ⟨0, 3⟩) n
+      fun hv => Nat.not_le.mpr (Nat.zero_lt_one) hv.1,
+    hnone fun hv => absurd hv.1.2.1 (by decide),
+    hnone fun hv => by
+      cases ht : params.threshold with
+      | zero => exact absurd (ht ▸ hv.1.1) (by decide)
+      | succ k => simp [ht, List.replicate_succ] at hv,
+    fun ht2 => hnone fun hv => by
+      obtain ⟨k, hk⟩ : ∃ k, params.threshold = k + 2 := ⟨params.threshold - 2, by omega⟩
+      have hlast : (1 :: List.replicate (k + 1) 0).getLastD 0 = 0 := by
+        rw [List.getLastD_eq_getLast?, List.replicate_succ, List.getLast?_cons_cons,
+          ← List.replicate_succ, List.getLast?_replicate]
+        simp
+      have hcase := hv.2.2.2
+      rw [hk, show k + 2 - 1 = k + 1 by omega, hlast] at hcase
+      simp at hcase⟩
+
+-- Positive and negative regression (`thresholdKeyGenWord` support invariants): under
+-- `params.Valid`, every generated key bundle is `some bundle` with non-identity `jointKey`,
+-- strictly in-range party IDs `< F.order (d n)`, and non-constant shares whenever `2 ≤ threshold`;
+-- concretely on `d23` (`(2, 3)`), `dealKeySharesWord schnorrGroups d23 ⟨2, 3⟩ [5, 7]` lies in
+-- honest support.
+example (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
+    (params : ℕ → ThresholdElGamal.ThresholdParams) (n : ℕ)
+    (hvalid : (params n).Valid F (d n)) :
+    (∀ bundleOpt ∈ (Cslib.ProbComp.eval
+        (ThresholdElGamal.thresholdKeyGenWord F d params n)).support,
+      ∃ bundle, bundleOpt = some bundle ∧
+        bundle.publicKey.jointKey ≠ F.encode (d n) 0 ∧
+        (∀ sh ∈ bundle.shares, 1 ≤ sh.party ∧ sh.party < F.order (d n)) ∧
+        (2 ≤ (params n).threshold → ∀ c : ℕ, ∃ sh ∈ bundle.shares, sh.secretShare ≠ c)) ∧
+      ThresholdElGamal.dealKeySharesWord schnorrGroups d23 ⟨2, 3⟩ [5, 7] ∈
+        (Cslib.ProbComp.eval
+          (ThresholdElGamal.thresholdKeyGenWord schnorrGroups (fun _ => d23)
+            (fun _ => ⟨2, 3⟩) 0)).support := by
+  refine ⟨fun bundleOpt hmem => ?_, ?_⟩
+  · obtain ⟨bundle, _, _, hopt, _, _, _, _, hjk, hparty, hnonconst⟩ :=
+      ThresholdElGamal.mem_support_thresholdKeyGenWord F d params n hvalid hmem
+    exact ⟨bundle, hopt, hjk, fun sh hsh => ⟨(hparty sh hsh).1, (hparty sh hsh).2.2⟩,
+      fun ht2 => (hnonconst ht2).2⟩
+  · have hvt : ThresholdElGamal.validThresholdParams schnorrGroups d23 ⟨2, 3⟩ = true := by decide
+    have h5 : (5 : ℕ) ∈ (Cslib.ProbComp.eval (schnorrGroups.sampleNonzeroExp 0 d23)).support :=
+      (schnorrGroups.mem_support_sampleNonzeroExp_iff 0 d23).mpr ⟨by decide, by decide⟩
+    have h7 : (7 : ℕ) ∈ (Cslib.ProbComp.eval (schnorrGroups.sampleNonzeroExp 0 d23)).support :=
+      (schnorrGroups.mem_support_sampleNonzeroExp_iff 0 d23).mpr ⟨by decide, by decide⟩
+    simp only [ThresholdElGamal.thresholdKeyGenWord, ThresholdElGamal.sampleThresholdTail,
+      hvt, ↓reduceIte, show ¬ ((2 : ℕ) ≤ 1) by decide, Cslib.ProbComp.eval_bind,
+      Cslib.ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    exact ⟨5, h5, [7], ⟨[], by simp, 7, h7, rfl⟩, rfl⟩
 
 section Concrete
 
@@ -331,7 +419,8 @@ open scoped NNReal
 -- and non-subgroup `vk`.
 example :
     let params : ThresholdElGamal.ThresholdParams := ⟨2, 3⟩
-    let bundle := ThresholdElGamal.dealKeySharesWord schnorrGroups d23 params [5, 7]
+    let bundle := (ThresholdElGamal.dealKeySharesWord schnorrGroups d23 params [5, 7]).get
+      (by decide)
     let goodView : ThresholdElGamal.AdversaryView schnorrGroups.Desc := ⟨bundle.publicKey, []⟩
     let goodWord := ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc
       goodView
@@ -351,6 +440,7 @@ example :
         (ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc
           badVkView) = false := by
   intro params bundle goodView goodWord shortVksView badVkView
+  have hvdc : ThresholdElGamal.validDealCoeffs schnorrGroups d23 params [5, 7] = true := by decide
   have hiff := ThresholdElGamal.isWellFormedThresholdView_eq_true_iff schnorrGroups
     schnorrDecodableGroups.isElem_eq_true_iff d23
   refine ⟨?_, ?_, ?_, ?_⟩
@@ -365,10 +455,10 @@ example :
     exact congrArg (ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc)
       (ThresholdElGamal.AdversaryView.ext
         (ThresholdElGamal.PublicKey.ext rfl rfl
-          (by simp [goodView, bundle, ThresholdElGamal.dealKeySharesWord,
+          (by simp [goodView, bundle, ThresholdElGamal.dealKeySharesWord, hvdc,
             schnorrGroups.encodeElGamalPublicKey_eq_encode, g])
-          (by simp [goodView, bundle, params, ThresholdElGamal.dealKeySharesWord, List.map_map,
-            Function.comp_def, schnorrGroups.encodeElGamalPublicKey_eq_encode, g]))
+          (by simp [goodView, bundle, params, ThresholdElGamal.dealKeySharesWord, hvdc,
+            List.map_map, Function.comp_def, schnorrGroups.encodeElGamalPublicKey_eq_encode, g]))
         rfl)
   · rw [Bool.eq_false_iff]
     intro hwf
@@ -395,7 +485,7 @@ example :
     have hv : bundle.publicKey.verifyKeys.take 2 = vks.map (schnorrGroups.encode d23) :=
       congrArg (fun v => v.publicKey.verifyKeys) hinj
     have hlen' := congrArg List.length hv
-    simp [bundle, ThresholdElGamal.dealKeySharesWord, hlen, ← hp, params] at hlen'
+    simp [bundle, ThresholdElGamal.dealKeySharesWord, hvdc, hlen, ← hp, params] at hlen'
   · rw [Bool.eq_false_iff]
     intro hwf
     obtain ⟨params', u, vks, cs, _, _, heq⟩ := (hiff _).mp hwf
@@ -478,7 +568,7 @@ example (d : ℕ → schnorrDecodableGroups.Desc) (n : ℕ) (hq : 2 < (d n).orde
     schnorrDecodableGroups.isElem_eq_true_iff (fun _ x => x) d n vw mWord hct
   exact ⟨hne.1, fun hv => hne.2 m hv rfl⟩
 
--- Concrete PPT, `< 1` slack regime (`q = 11`, `t = 2`, `n = 5`), and fixed-group `d23`
+-- Concrete PPT, `< 1` slack regime (`q = 11`, `t = 2`, `n = 5` / `6`), and fixed-group `d23`
 -- `Game.IndistinguishableWithin` and asymptotic `Encryption.INDCPA` refutations.
 example :
     (ThresholdElGamal.unitEphemeralBitAdversary schnorrGroups d23).IsPPT ∧
@@ -497,20 +587,22 @@ example :
               schnorrDecodableGroups.isElem schnorrGroups.encodeBit (fun _ => d23))
             (ThresholdElGamal.unitEphemeralBitAdversary schnorrGroups d23) true n)) + 1 / 2 ^ n) ∧
       ThresholdElGamal.thresholdElGamalIdealSlack 2 4 < 1 ∧
-      ThresholdElGamal.thresholdElGamalConcreteSlack 11 2 4 < 1 ∧
-      ThresholdElGamal.thresholdElGamalConcreteError ((1 : ℝ≥0) / 8) 11 2 5 < 1 ∧
+      ThresholdElGamal.thresholdElGamalConcreteSlack 11 2 5 < 1 ∧
+      ThresholdElGamal.thresholdElGamalConcreteError ((1 : ℝ≥0) / 8) 11 2 6 < 1 ∧
       ¬ Encryption.INDCPA
         (ThresholdElGamal.thresholdElGamalKeyGenProb schnorrGroups (fun _ => d23)
           (fun _ => ⟨2, 3⟩) (fun _ => []))
         (ThresholdElGamal.thresholdElGamalEncryptProb schnorrGroups
           schnorrDecodableGroups.isElem schnorrGroups.encodeBit (fun _ => d23)) := by
+  have hval : ThresholdElGamal.ThresholdParams.Valid schnorrGroups d23 ⟨2, 3⟩ :=
+    ⟨by decide, by decide, by decide⟩
   refine ⟨ThresholdElGamal.isPPT_unitEphemeralBitAdversary schnorrGroups d23,
     ThresholdElGamal.inv_order_le_advantage_unitEphemeral_add schnorrGroups
-      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ [],
+      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ hval [],
     ThresholdElGamal.thresholdElGamalIdealSlack_lt_one (by decide),
     ThresholdElGamal.thresholdElGamalConcreteSlack_lt_one (by decide), ?_,
     ThresholdElGamal.not_thresholdINDCPA_const schnorrGroups
-      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ []⟩
+      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ hval []⟩
   simp only [ThresholdElGamal.thresholdElGamalConcreteError,
     ThresholdElGamal.thresholdElGamalConcreteSlack]
   rw [← NNReal.coe_lt_coe]
@@ -533,9 +625,11 @@ example :
         adversary true m))
       (Encryption.WithinStageControl encBool) (fun _ _ => (1 / 32 : ℝ≥0)) := by
   have hord : schnorrGroups.order d23 = 11 := by decide
+  have hval : ThresholdElGamal.ThresholdParams.Valid schnorrGroups d23 ⟨2, 3⟩ :=
+    ⟨by decide, by decide, by decide⟩
   obtain ⟨B, _, _, adv, hBA, hadv⟩ :=
     ThresholdElGamal.exists_withinStageControl_const_advantage_ge schnorrGroups
-      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ []
+      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ hval []
   refine Game.IndistinguishableWithin.not_of_lt 6 B adv (hBA 6) ?_
   have h6 := hadv 6
   rw [hord, ← NNReal.coe_le_coe] at h6
