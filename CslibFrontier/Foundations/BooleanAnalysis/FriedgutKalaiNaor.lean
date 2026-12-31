@@ -9,7 +9,9 @@ module
 
 public import CslibFrontier.Foundations.BooleanAnalysis.Anticoncentration
 public import CslibFrontier.Foundations.BooleanAnalysis.LevelWeight
+public import Mathlib.Logic.Function.DependsOn
 import CslibFrontier.Foundations.BooleanAnalysis.LowDegreeMoments
+import CslibFrontier.Foundations.Data.Hamming
 import CslibFrontier.Probability.BitString.Rademacher
 import CslibFrontier.Probability.KWiseIndependent.TugOfWar
 
@@ -45,6 +47,10 @@ have `|ℓ ^ 2 - 1| > 39 √δ`, hence `(f - ℓ) ^ 2 ≥ 169 δ` (`BitString.mu
 
 * `Cslib.BitString.exists_hammingDist_xor_div_le_of_le_levelWeight_one`: the FKN Theorem,
   `W^1[f] ≥ 1 - δ` gives `dist(f, ±χ_i) ≤ 1601 δ` for some `i`.
+* `Cslib.BitString.exists_hammingDist_const_or_xor_div_le_of_le_levelWeight_zero_add_one`,
+  `Cslib.BitString.exists_dependsOn_card_le_one_hammingDist_div_le_of_le_levelWeight_zero_add_one`:
+  FKN extension to `W^{≤1}[f] ≥ 1 - δ` giving `1601 δ`-closeness to a constant or literal
+  (1-junta) [O'Donnell, Exercise 2.49][ODonnell2014].
 * `Cslib.BitString.exists_one_sub_le_abs_fourierCoeff_singleton`: its coefficient form,
   `max_i |f̂({i})| ≥ 1 - 3202 δ` for `δ ≤ 1 / 1600`.
 * `Cslib.BitString.exists_eq_xor_of_levelWeight_one_eq_one`: `W^1[f] = 1` forces `f = ±χ_i`.
@@ -243,5 +249,129 @@ theorem exists_eq_xor_of_levelWeight_one_eq_one {f : (ι → Bool) → Bool}
       (by linarith)
     rw [mul_zero, div_le_iff₀ (by positivity), zero_mul] at hib
     exact ⟨i, b, hammingDist_eq_zero.mp (Nat.le_zero.mp (mod_cast hib))⟩
+
+/-- Equivalence `(Option ι → Bool) ≃ Bool × (ι → Bool)` sending `y` to `(y₀, y₀ ⊕ y)`. -/
+private def optionCubeEquiv (ι : Type*) : (Option ι → Bool) ≃ Bool × (ι → Bool) where
+  toFun y := (y none, fun i => y none ^^ y (some i))
+  invFun p := Option.elim' p.1 (fun i => p.1 ^^ p.2 i)
+  left_inv y := funext fun o => by
+    cases o with
+    | none => rfl
+    | some i =>
+      simp only [Option.elim'_some]
+      cases y none <;> cases y (some i) <;> rfl
+  right_inv p := Prod.ext rfl (funext fun i => by
+    simp only [Option.elim'_none, Option.elim'_some]
+    cases p.1 <;> cases p.2 i <;> rfl)
+
+/-- Lifted function `g(x₀, x) = x₀ f(x₀ x)` on `Option ι → Bool`. -/
+private def liftZero (f : (ι → Bool) → Bool) (y : Option ι → Bool) : Bool :=
+  y none ^^ f fun i => y none ^^ y (some i)
+
+omit [Fintype ι] [DecidableEq ι] in
+private theorem liftZero_optionCubeEquiv_symm (f : (ι → Bool) → Bool) (b : Bool) (x : ι → Bool) :
+    liftZero f ((optionCubeEquiv ι).symm (b, x)) = (b ^^ f x) := by
+  have hx : (fun i => b ^^ (b ^^ x i)) = x := funext fun i => by cases b <;> cases x i <;> rfl
+  simp only [liftZero, optionCubeEquiv, Equiv.coe_fn_symm_mk, Option.elim'_none, Option.elim'_some,
+    hx]
+
+private theorem levelWeight_one_liftZero (f : (ι → Bool) → Bool) :
+    levelWeight 1 (fun y : Option ι → Bool => signVal (liftZero f y)) =
+      levelWeight 0 (fun x => signVal (f x)) + levelWeight 1 (fun x => signVal (f x)) := by
+  let e := optionCubeEquiv ι
+  have hnone :
+      fourierCoeff (fun y => signVal (liftZero f y)) {none} =
+        fourierCoeff (fun x => signVal (f x)) ∅ := by
+    rw [fourierCoeff, fourierCoeff_empty, ← Fintype.expect_equiv e.symm _ _ fun _ => rfl,
+      Fintype.expect_prod_type]
+    have hpt (b : Bool) (x : ι → Bool) :
+        signVal (liftZero f (e.symm (b, x))) *
+            chi ℝ ({none} : Finset (Option ι)) (e.symm (b, x)) =
+          signVal (f x) := by
+      rw [liftZero_optionCubeEquiv_symm, chi_singleton, signVal_xor]
+      simp only [e, optionCubeEquiv, Equiv.coe_fn_symm_mk, Option.elim'_none]
+      rw [mul_right_comm, signVal_mul_self, one_mul]
+    simp only [hpt, Fintype.expect_const]
+  have hsome (i : ι) :
+      fourierCoeff (fun y => signVal (liftZero f y)) {some i} =
+        fourierCoeff (fun x => signVal (f x)) {i} := by
+    rw [fourierCoeff, fourierCoeff, ← Fintype.expect_equiv e.symm _ _ fun _ => rfl,
+      Fintype.expect_prod_type]
+    have hpt (b : Bool) (x : ι → Bool) :
+        signVal (liftZero f (e.symm (b, x))) *
+            chi ℝ ({some i} : Finset (Option ι)) (e.symm (b, x)) =
+          signVal (f x) * chi ℝ {i} x := by
+      rw [liftZero_optionCubeEquiv_symm, chi_singleton, chi_singleton, signVal_xor]
+      simp only [e, optionCubeEquiv, Equiv.coe_fn_symm_mk, Option.elim'_some, signVal_xor]
+      rw [mul_mul_mul_comm, signVal_mul_self, one_mul]
+    simp only [hpt, Fintype.expect_const]
+  rw [levelWeight_one, Fintype.sum_option, hnone, levelWeight_zero, ← fourierCoeff_empty,
+    levelWeight_one]
+  congr 1
+  exact sum_congr rfl fun i _ => by rw [hsome]
+
+/-- **FKN extension to degree at most one** [O'Donnell, Exercise 2.49][ODonnell2014]: if a Boolean
+function `f`, read as signs, satisfies `W^{≤1}[f] = W^0[f] + W^1[f] ≥ 1 - δ`, then `f` is
+`1601 δ`-close to either a constant function or a dictator/negated dictator `x ↦ b ⊕ x_i`.
+Proved via the lifted function `g(x₀, x) = x₀ f(x₀ x)` on `Option ι → Bool`. -/
+theorem exists_hammingDist_const_or_xor_div_le_of_le_levelWeight_zero_add_one
+    {f : (ι → Bool) → Bool} {δ : ℝ}
+    (hW : 1 - δ ≤ levelWeight 0 (fun x => signVal (f x)) +
+      levelWeight 1 (fun x => signVal (f x))) :
+    (∃ b : Bool, (hammingDist f (fun _ => b) : ℝ) / 2 ^ Fintype.card ι ≤ 1601 * δ) ∨
+      ∃ (i : ι) (b : Bool),
+        (hammingDist f (fun x => b ^^ x i) : ℝ) / 2 ^ Fintype.card ι ≤ 1601 * δ := by
+  let e := optionCubeEquiv ι
+  obtain ⟨j, c, hjc⟩ := exists_hammingDist_xor_div_le_of_le_levelWeight_one (f := liftZero f)
+    ((levelWeight_one_liftZero f).symm ▸ hW)
+  have hdist (h : (Option ι → Bool) → Bool) :
+      (hammingDist (liftZero f) h : ℝ) / 2 ^ Fintype.card (Option ι) =
+        𝔼 p : Bool × (ι → Bool), if liftZero f (e.symm p) ≠ h (e.symm p) then (1 : ℝ) else 0 := by
+    rw [show (2 : ℝ) ^ Fintype.card (Option ι) = Fintype.card (Option ι → Bool) by simp,
+      hammingDist_div_eq_expect, ← Fintype.expect_equiv e.symm _ _ fun _ => rfl]
+  rw [hdist, Fintype.expect_prod_type] at hjc
+  cases j with
+  | none =>
+    left
+    refine ⟨c, ?_⟩
+    rw [show (2 : ℝ) ^ Fintype.card ι = Fintype.card (ι → Bool) by simp, hammingDist_div_eq_expect]
+    refine le_of_eq_of_le ?_ hjc
+    have hpt (b : Bool) (x : ι → Bool) :
+        (if liftZero f (e.symm (b, x)) ≠ (c ^^ e.symm (b, x) none) then (1 : ℝ) else 0) =
+          if f x ≠ c then 1 else 0 := by
+      rw [liftZero_optionCubeEquiv_symm]
+      simp only [e, optionCubeEquiv, Equiv.coe_fn_symm_mk, Option.elim'_none]
+      cases b <;> cases f x <;> cases c <;> rfl
+    simp only [hpt, Fintype.expect_const]
+  | some i =>
+    right
+    refine ⟨i, c, ?_⟩
+    rw [show (2 : ℝ) ^ Fintype.card ι = Fintype.card (ι → Bool) by simp, hammingDist_div_eq_expect]
+    refine le_of_eq_of_le ?_ hjc
+    have hpt (b : Bool) (x : ι → Bool) :
+        (if liftZero f (e.symm (b, x)) ≠ (c ^^ e.symm (b, x) (some i)) then (1 : ℝ) else 0) =
+          if f x ≠ (c ^^ x i) then 1 else 0 := by
+      rw [liftZero_optionCubeEquiv_symm]
+      simp only [e, optionCubeEquiv, Equiv.coe_fn_symm_mk, Option.elim'_some]
+      refine if_congr ?_ rfl rfl
+      cases b <;> cases f x <;> cases c <;> cases x i <;> decide
+    simp only [hpt, Fintype.expect_const]
+
+/-- **1-junta form of the FKN extension** [O'Donnell, Exercise 2.49][ODonnell2014]: if
+`W^{≤1}[f] = W^0[f] + W^1[f] ≥ 1 - δ`, then `f` is `1601 δ`-close to a `1`-junta (`DependsOn h S`
+with `#S ≤ 1`). -/
+theorem exists_dependsOn_card_le_one_hammingDist_div_le_of_le_levelWeight_zero_add_one
+    {f : (ι → Bool) → Bool} {δ : ℝ}
+    (hW : 1 - δ ≤ levelWeight 0 (fun x => signVal (f x)) +
+      levelWeight 1 (fun x => signVal (f x))) :
+    ∃ (h : (ι → Bool) → Bool) (S : Finset ι),
+      #S ≤ 1 ∧ DependsOn h (S : Set ι) ∧
+        (hammingDist f h : ℝ) / 2 ^ Fintype.card ι ≤ 1601 * δ := by
+  rcases exists_hammingDist_const_or_xor_div_le_of_le_levelWeight_zero_add_one hW with
+    ⟨b, hb⟩ | ⟨i, b, hib⟩
+  · exact ⟨fun _ => b, ∅, by simp, fun _ _ _ => rfl, hb⟩
+  · refine ⟨fun x => b ^^ x i, {i}, by simp, fun x y hxy => ?_, hib⟩
+    dsimp only
+    rw [hxy i (by simp)]
 
 end Cslib.BitString

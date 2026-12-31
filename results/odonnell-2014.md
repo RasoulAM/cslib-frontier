@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 103 | 0 | 17 | 0 | 16 | **75.7%** | 68.7% |
 | Theorem | 309 | 9 | 2.9% | 300 | 195 | 7 | 43 | 0 | 55 | **67.3%** | 65.4% |
 | Lemma | 142 | 76 | 53.5% | 66 | 48 | 1 | 4 | 0 | 13 | **74.2%** | 34.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 180 | 8 | 24 | 1 | 112 | **57.8%** | 42.7% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **526** | **16** | **88** | **1** | **196** | **65.5%** | **52.1%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 183 | 8 | 23 | 1 | 110 | **58.8%** | 43.4% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **529** | **16** | **87** | **1** | **194** | **65.9%** | **52.4%** |
 
 ### Rationale for non-reusable items
 
@@ -32,7 +32,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter | Title | Total | Not reusable | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | 0 | **100.0%** |
-| Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 100 | 0 | 3 | 0 | 3 | **94.3%** |
+| Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 103 | 0 | 2 | 0 | 1 | **97.2%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 62 | 3 | 1 | 0 | 1 | **97.0%** |
@@ -116,7 +116,7 @@ Audited 64 items (55 formalizable, 9 not reusable): **55 covered** (100.0% of fo
 
 ## Chapter 2: Basic concepts and social choice
 
-Audited 122 items (106 formalizable, 16 not reusable): **100 covered** (94.3% of formalizable; 100 direct, 0 source corrected), 3 partial, 3 not located.
+Audited 122 items (106 formalizable, 16 not reusable): **103 covered** (97.2% of formalizable; 103 direct, 0 source corrected), 2 partial, 1 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -230,13 +230,13 @@ Audited 122 items (106 formalizable, 16 not reusable): **100 covered** (94.3% of
 | Ex. 2.44, Subadditivity of noise sensitivity under composition | Exercise | 64 | **Covered.** `Cslib.BitString.noiseSensitivity_comp_le_sum` in [NoiseSensitivity.lean](../CslibFrontier/Foundations/BooleanAnalysis/NoiseSensitivity.lean) (registered `odonnell-noise-sensitivity-composition`). |
 | Ex. 2.45, Elementary inequality (1 - δ)^{k-1} k ≤ 1/δ | Exercise | 64 | **Not reusable.** One-line algebraic step inside the proof of Proposition 2.54 (`Cslib.BitString.mul_totalStableInfluence_le` in [StableInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/StableInfluence.lean)) with no independent theorem status. |
 | Ex. 2.46, Lipschitz bound for Stab_ρ[f] | Exercise | 64 | **Covered.** `Cslib.BitString.abs_noiseStability_sub_le` in [StabilityConvexity.lean](../CslibFrontier/Foundations/BooleanAnalysis/StabilityConvexity.lean) (registered `odonnell-noise-stability-lipschitz`). |
-| Ex. 2.47, Transitivity of Aut(f) and uniform image probability | Exercise | 64 | **Partial.** `Cslib.BitString.isPretransitive_aut_iff` in [TransitiveSymmetric.lean](../CslibFrontier/Foundations/BooleanAnalysis/TransitiveSymmetric.lean) formalizes the transitivity equivalence; the uniform probability `Pr_{π∼Aut(f)}[π(i) = j] = 1/n` is not stated. |
+| Ex. 2.47, Transitivity of Aut(f) and uniform image probability | Exercise | 64 | **Covered.** `Cslib.BitString.isPretransitive_aut_iff`, `Cslib.BitString.card_filter_aut_apply_eq`, and `Cslib.BitString.expect_aut_apply_eq` in [TransitiveSymmetric.lean](../CslibFrontier/Foundations/BooleanAnalysis/TransitiveSymmetric.lean) (registered `odonnell-transitive-symmetric-uniform-image`) prove the transitivity equivalence and uniform image probability `Pr_{π∼Aut(f)}[π(i) = j] = 1/n`. |
 | Ex. 2.48, Convexity of nonnegative quadratic spectral functionals | Exercise | 65 | **Covered.** `Cslib.BitString.convexOn_sum_mul_fourierCoeff_sq` in [StabilityConvexity.lean](../CslibFrontier/Foundations/BooleanAnalysis/StabilityConvexity.lean) (registered `odonnell-quadratic-spectral-convex`). |
-| Ex. 2.49, Extension of FKN Theorem to W^{≤1}[f] ≥ 1 - δ | Exercise | 65 | **Not located.** 1-junta FKN extension from `W^1` to `W^{≤1}` is not located. |
+| Ex. 2.49, Extension of FKN Theorem to W^{≤1}[f] ≥ 1 - δ | Exercise | 65 | **Covered.** `Cslib.BitString.exists_hammingDist_const_or_xor_div_le_of_le_levelWeight_zero_add_one` and `Cslib.BitString.exists_dependsOn_card_le_one_hammingDist_div_le_of_le_levelWeight_zero_add_one` in [FriedgutKalaiNaor.lean](../CslibFrontier/Foundations/BooleanAnalysis/FriedgutKalaiNaor.lean) (registered `odonnell-fkn-one-junta`) give `1601 δ`-closeness to a constant or literal (1-junta). |
 | Ex. 2.50, Condorcet probability for Maj_3 with 3 voters | Exercise | 65 | **Not reusable.** Concrete 3-voter numerical drill (`Maj_3` Condorcet probability `17/18`) with no general reusable theorem; checked as a test example `CslibFrontierTests.BooleanAnalysisCondorcetElection.condorcetWinnerProb_majority_three` in [BooleanAnalysisCondorcetElection.lean](../CslibFrontierTests/BooleanAnalysisCondorcetElection.lean). |
 | Ex. 2.51, Arrow's Theorem for three distinct rules and >3 candidates | Exercise | 65 | **Partial.** Part (a) (three distinct rules) is covered and registered via `Cslib.BitString.eq_of_forall_exists_isCondorcetWinner` and `Cslib.BitString.exists_forall_eq_of_forall_exists_isCondorcetWinner` in [CondorcetElection.lean](../CslibFrontier/Foundations/BooleanAnalysis/CondorcetElection.lean) (`odonnell-arrow-three-rules`); part (b) (>3 candidates) is not formalized in this Condorcet model (general Arrow for `≥3` candidates via Geanakoplos is in [Arrow.lean](../CslibFrontier/GameTheory/SocialChoice/Arrow.lean)). |
 | Ex. 2.52, Polarizations / downshifts and monotonization | Exercise | 65 | **Covered.** `Cslib.BitString.polarize`, `Cslib.BitString.monotonize`, `Cslib.BitString.expect_polarize`, `Cslib.BitString.lpNorm_polarize`, `Cslib.BitString.sup'_abs_polarize`, `Cslib.BitString.influence_polarize_le`, `Cslib.BitString.noiseStability_le_noiseStability_polarize`, `Cslib.BitString.polarize_update_true_le_false`, `Cslib.BitString.polarize_update_true_le_false_of`, `Cslib.BitString.antitone_monotonize`, and `Cslib.BitString.monotone_monotonizeBool` in [Polarization.lean](../CslibFrontier/Foundations/BooleanAnalysis/Polarization.lean) cover parts (a)–(e) (registered `odonnell-polarization`). |
-| Ex. 2.53, Enflo's √n distortion lower bound for embedding cube into l_2 | Exercise | 65 | **Not located.** Metric embedding distortion lower bound `D ≥ √n` from the Poincaré inequality is not located. |
+| Ex. 2.53, Enflo's √n distortion lower bound for embedding cube into l_2 | Exercise | 65–66 | **Covered.** `Cslib.BitString.expect_oddPart_sq_le_totalInfluence`, `Cslib.BitString.expect_sub_comp_not_sq_le_sum_expect_sub_update_sq`, `Cslib.BitString.sqrt_card_le_of_cube_l2_embedding`, and `Cslib.BitString.exists_cube_l2_embedding_sqrt_card` in [CubeDistortion.lean](../CslibFrontier/Foundations/BooleanAnalysis/CubeDistortion.lean) (registered `odonnell-enflo-cube-distortion`) prove parts (a)–(c). |
 | Ex. 2.54, Fourier-free inductive proof of the Poincaré Inequality | Exercise | 66 | **Not reusable.** Alternative-proof exercise for the Poincaré Inequality (already covered in Chapter 2) yielding no new theorem. |
 | Ex. 2.55, Khintchine–Kahane inequality in normed spaces | Exercise | 66 | **Covered.** `Cslib.BitString.laplacian_norm_sum_le`, `Cslib.BitString.expect_norm_sum_sq_le_two_mul_sq`, and `Cslib.BitString.two_le_of_forall_expect_norm_sum_sq_le` in [KhintchineKahane.lean](../CslibFrontier/Foundations/BooleanAnalysis/KhintchineKahane.lean) cover parts (a), (b), and (c) (registered `odonnell-khintchine-kahane`). |
 | Ex. 2.56, Noise stability and correlation distillation | Exercise | 66 | **Covered.** `Cslib.BitString.twoPartyAgreeProb_eq`, `Cslib.BitString.twoPartyAgreeProb_le`, `Cslib.BitString.twoPartyAgreeProb_eq_iff`, `Cslib.BitString.threePartyAgreeProb_eq`, `Cslib.BitString.threePartyAgreeProb_le`, `Cslib.BitString.threePartyAgreeProb_eq_iff`, `Cslib.BitString.erasureAgreeProbReal_le`, `Cslib.BitString.erasureAgreeProb_le`, `Cslib.BitString.erasureAgreeProbReal_xor_eq`, `Cslib.BitString.erasureAgreeProb_xor_eq`, `Cslib.BitString.erasureAgreeProbReal_xor_le`, `Cslib.BitString.erasureAgreeProb_xor_le`, `Cslib.BitString.exists_erasureAgreeProbReal_gt_dictator`, and `Cslib.BitString.exists_erasureAgreeProb_gt_dictator` in [CorrelationDistillation.lean](../CslibFrontier/Foundations/BooleanAnalysis/CorrelationDistillation.lean) cover parts (a)–(d) (registered `odonnell-correlation-distillation`). |
