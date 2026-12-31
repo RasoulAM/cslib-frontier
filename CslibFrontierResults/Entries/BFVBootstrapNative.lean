@@ -78,10 +78,12 @@ register_result "bfv-bootstrap-native" where
     Agreement guards: bfvHornerCtResidues_eq, \
     bfvDigitExtractWithResidues_eq, bfvBootstrapDecryptResidues_eq, and \
     bfvPackedBootstrapDecryptResidues_eq are unconditional for all parameters. \
-    bfvHomCoeffPhaseResidues_eq and bfvPackedHomPhaseResidues_eq assume d ≠ 0 → 0 < p ^ (e + r) \
-    and d ≠ 0 → 1 < p ^ (e + r) → 0 < Q. bfvBootstrapCoeffWithResidues_eq and \
-    bfvBootstrapWithResidues_eq assume r = 0 → d ≠ 0 → 1 < p ^ (e + r) → 0 < Q. \
-    bfvPackedBootstrapWithResidues_eq assumes n₁ ≠ 0 → n₂ ≠ 0 → 0 < Q. No new noise bounds, \
+    bfvHomCoeffPhaseResidues_eq assumes Q ≠ 1 → 0 < p ^ (e + r) and 1 < p ^ (e + r) → 0 < Q. \
+    bfvPackedHomPhaseResidues_eq assumes d ≠ 0 → Q ≠ 1 → 0 < p ^ (e + r) and \
+    d ≠ 0 → 1 < p ^ (e + r) → 0 < Q. bfvBootstrapCoeffWithResidues_eq assumes \
+    r = 0 → 1 < p ^ (e + r) → 0 < Q. bfvBootstrapWithResidues_eq assumes \
+    r = 0 → d ≠ 0 → 1 < p ^ (e + r) → 0 < Q. bfvPackedBootstrapWithResidues_eq assumes \
+    r = 0 → 1 < p ^ (e + r) → n₁ ≠ 0 → n₂ ≠ 0 → 0 < Q. No new noise bounds, \
     modulus-switching margins, key generation, RNS/NTT optimizations, or computational security \
     reductions are proved here."
 

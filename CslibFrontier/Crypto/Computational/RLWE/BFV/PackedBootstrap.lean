@@ -97,9 +97,10 @@ No `CslibFrontierResults/` entry is claimed.
   computable `ℓ_∞` noise bounds for packed SIMD BFV bootstrapping.
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWith`,
   `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrap`,
-  `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapChenHan`: generic (unexposed) and `@[expose]`
-  Beigel–Tarui and Chen–Han packed SIMD BFV bootstrapping pipelines sharing one unscaled
-  rotation-key tuple across `C2S` and `S2C`.
+  `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapChenHan`: generic (unexposed, with unfolding equation
+  `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWith_def`) and `@[expose]` Beigel–Tarui and Chen–Han
+  packed SIMD BFV bootstrapping pipelines sharing one unscaled rotation-key tuple across `C2S` and
+  `S2C`.
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapKeyLaw`: joint sampling law over the shared
   `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle sampling `rlk`, the active baby/giant rotation
   keys, `swapKey`, and `bk` (filling unused slot-`0` rotation keys with zero).
@@ -116,8 +117,6 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BFV.bfvPackedDigitExtract_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BFV.bfvPackedDigitExtractChenHan_phase_and_noise_le`: slotwise phase/noise
   bounds for `bfvDigitExtractWith`, `bfvDigitExtract`, and `bfvDigitExtractChenHan`.
-* `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWith_def`: explicit unfolding equation for unexposed
-  `bfvPackedBootstrapWith`.
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWith_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWith_decrypt_eq`,
   `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrap_decrypt_eq`,
