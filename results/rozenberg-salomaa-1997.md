@@ -9,10 +9,10 @@ Springer, 1997 (`RozenbergSalomaa1997`). Page locators below use the printed num
 - [Volume II, Linear Modeling: Background and Application](https://link.springer.com/book/10.1007/978-3-662-07675-0) ([scan](https://faculty.sist.shanghaitech.edu.cn/faculty/songfu/course/spring2018/CS131/Handbook-Formal-languages/2.pdf), SHA-256 `cf68ad2a00723dffa55e8b7d2751b98070aadc240e6a49ae2f91bd49d40242bd`).
 - [Volume III, Beyond Words](https://link.springer.com/book/10.1007/978-3-642-59126-6) ([scan](https://faculty.sist.shanghaitech.edu.cn/faculty/songfu/course/spring2018/CS131/Handbook-Formal-languages/3.pdf), SHA-256 `fdcae6e1b4dca4350dd03f02290f678899c84de4428fa8851eb9248f8597f4fa`).
 
-**Scope.** This audit tracks 29 selected reusable statements across the three volumes (21 covered
-directly, 2 covered with documented source corrections, and 6 partial). Because it audits a selected
-sample rather than every numbered item, it is kept standalone (not pooled into the cross-book
-`Books` scorecard denominators). Chapters audited item by item are in
+**Scope.** This audit tracks a selected sample of reusable statements across the three volumes.
+The item rows below are authoritative; no second disposition tally is maintained. Because this is
+a selected sample rather than a full numbered-item audit, it stays outside the cross-book
+`Books` scorecard denominators. Chapters audited item by item are in
 [rozenberg-salomaa-1997-audited-chapters.md](rozenberg-salomaa-1997-audited-chapters.md), which
 the `Books` scorecard does count; Chapters I.2 and I.8 are there (Chapter I.8, *Codes*, in
 [its own section](rozenberg-salomaa-1997-audited-chapters.md#chapter-8-i8-codes)). Consecutive
