@@ -302,39 +302,6 @@ theorem length_encMultiSortedCSP_fixVar_le {d : ℕ} {I : MultiSortedCSP}
   have hd := hdom I.domains 0 fun _ => ha
   enc_len [encMultiSortedCSP_apply, MultiSortedCSP.fixVar]
 
-/-- Monotonicity of `cycleConsistentClosure d`: domains shrink, and every input and output
-constraint pairs with an equal-scope counterpart whose tuple list is a subset. -/
-theorem cycleConsistentClosure_monotone_spec (d : ℕ) (K : MultiSortedCSP) :
-    (∀ y : ℕ, (K.cycleConsistentClosure d).domSet d y ⊆ K.domSet d y) ∧
-    (∀ c' ∈ (K.cycleConsistentClosure d).constraints,
-      ∃ c ∈ K.constraints, c'.scope = c.scope ∧ ∀ l ∈ c'.tuples, l ∈ c.tuples) ∧
-    (∀ c ∈ K.constraints,
-      ∃ c' ∈ (K.cycleConsistentClosure d).constraints,
-        c'.scope = c.scope ∧ ∀ l ∈ c'.tuples, l ∈ c.tuples) := by
-  have hiter (n : ℕ) :
-      (∀ y : ℕ, ((closureRound d)^[n] K).domSet d y ⊆ K.domSet d y) ∧
-      (∀ c' ∈ ((closureRound d)^[n] K).constraints,
-        ∃ c ∈ K.constraints, c'.scope = c.scope ∧ ∀ l ∈ c'.tuples, l ∈ c.tuples) ∧
-      (∀ c ∈ K.constraints,
-        ∃ c' ∈ ((closureRound d)^[n] K).constraints,
-          c'.scope = c.scope ∧ ∀ l ∈ c'.tuples, l ∈ c.tuples) := by
-    induction n with
-    | zero =>
-      exact ⟨fun _ => Set.Subset.rfl, fun c hc => ⟨c, hc, rfl, fun _ hl => hl⟩,
-        fun c hc => ⟨c, hc, rfl, fun _ hl => hl⟩⟩
-    | succ n ih =>
-      rw [Function.iterate_succ_apply']
-      refine ⟨fun y => (closureRound_domSet_subset d _ y).trans (ih.1 y), ?_, ?_⟩
-      · intro c' hc'
-        obtain ⟨c₁, hc₁, rfl⟩ := List.mem_map.mp hc'
-        obtain ⟨c, hc, hsc, hsub⟩ := ih.2.1 c₁ hc₁
-        exact ⟨c, hc, hsc, fun l hl => hsub l (List.mem_filter.mp hl).1⟩
-      · intro c hc
-        obtain ⟨c₁, hc₁, hsc, hsub⟩ := ih.2.2 c hc
-        exact ⟨filterConstraint d ((closureRound d)^[n] K).domains c₁,
-          List.mem_map_of_mem hc₁, hsc, fun l hl => hsub l (List.mem_filter.mp hl).1⟩
-  exact hiter (K.numVars * d + 1)
-
 /-- `cycleConsistentClosure d` does not increase the encoded length under `encMultiSortedCSP`. -/
 theorem length_encMultiSortedCSP_cycleConsistentClosure_le (d : ℕ) (K : MultiSortedCSP) :
     (encMultiSortedCSP (K.cycleConsistentClosure d)).length ≤ (encMultiSortedCSP K).length := by
@@ -1155,7 +1122,7 @@ theorem MultiSortedCSP.exists_sync_pathCovering_of_linked
       ∀ i : Fin c.scope.length, t i ∈ J.domSet d c.scope[i.val] :=
     fun c hc t ht => (hcc.1.1 c hc t ht).1
   obtain ⟨J', φ, incl, root, q', hq'len, v,
-      hwf', hcov, hφ_incl, hφ_root, hv_inj, hv0, hvL, hv_steps,
+      hwf', hcov, _, hφ_incl, hφ_root, hv_inj, hv0, hvL, hv_steps,
       hpath', hpathRel', hpull, hlift⟩ :=
     MultiSortedCSP.exists_pathTailCovering hwf hdom_tup x₀ q hq hneq hcovB
   have hcov_spec := MultiSortedCSP.isCovering_spec hcov
