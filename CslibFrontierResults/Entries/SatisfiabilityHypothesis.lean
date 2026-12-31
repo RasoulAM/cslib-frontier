@@ -1171,7 +1171,7 @@ register_result "sh-gap-directed-feedback-vertex-set" where
     for a positive integer d depending on the decision ratio or search factor."
 
 register_result "sh-gap-directed-feedback-arc-set" where
-  title := "Directed Feedback Arc Set decision lower bounds"
+  title := "Directed Feedback Arc Set decision and search lower bounds"
   topic := "fine-grained complexity"
   original := true
   sources := [
@@ -1189,14 +1189,20 @@ register_result "sh-gap-directed-feedback-arc-set" where
     Cslib.Complexity.gapFeedbackArcSet_power_lower_bounds,
     Cslib.Complexity.exists_gapFeedbackArcSet_power_lower_bounds
   ]
+  corollaries := [
+    Cslib.Complexity.feedbackArcSet_approximation_power_lower_bounds,
+    Cslib.Complexity.exists_feedbackArcSet_approximation_power_lower_bounds
+  ]
   scope := "The promise separates graphs made acyclic by deleting at most the input arc budget \
     from graphs with minimum deletion size at least a specified ratio times the budget, with \
-    strict threshold separation. SH and randomized SH exclude deterministic and bounded-error \
+    strict threshold separation. The search bounds concern deletion lists of arcs between \
+    declared vertices. SH and randomized SH exclude deterministic and bounded-error \
     multitape algorithms, respectively, in time 2^O((n + 1)^p) times polynomial encoding \
     overhead, where n counts declared vertex entries. The clock includes seed preparation and \
-    holds on every seed. The native ratio 1 + 1/(3 · 2^78) admits every 0 < p < 1. At ratios \
-    17/16 − ε/2 for 0 < ε < 1/8, the bound holds for every 0 < p < 1/d for a positive integer \
-    d depending on ε."
+    holds on every seed. At the native decision ratio 1 + 1/(3 · 2^78) and at smaller search \
+    factors the bound holds for every 0 < p < 1. At decision ratios 17/16 − ε/2 for \
+    0 < ε < 1/8 and search factors below 17/16, it holds for every 0 < p < 1/d for a \
+    positive integer d depending on the decision ratio or search factor."
 
 register_result "sh-gap-vertex-cover" where
   title := "Gap Vertex Cover vertex-count lower bounds under SH and randomized SH"

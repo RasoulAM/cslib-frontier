@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Complexity.Problems.FeedbackVertexSet
 public import CslibFrontier.Computability.Complexity.Problems.Graph.VertexColors
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.EqualityPrimitives
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -244,27 +243,75 @@ private theorem splitRank_odd (R : Finset ℕ) (f : ℕ → ℕ) (M v : ℕ) :
 def toFeedbackArcSet (x : FeedbackVertexSetInstance) : FeedbackArcSetInstance :=
   ⟨splitVertices x.graph, x.bound⟩
 
+/-- Map each deleted arc back to its source vertex before splitting and discard undeclared
+vertices. If the remaining split graph is acyclic, so is the remaining original graph. -/
+theorem isDirAcyclic_deleteVerts_of_splitVertices {G : Graph} {S : Finset (ℕ × ℕ)}
+    (hacyclic : ((splitVertices G).deleteArcs S).IsDirAcyclic) :
+    (G.deleteVerts ((S.image fun e => e.1 / 2).filter (· ∈ G.vertices))).IsDirAcyclic := by
+  obtain ⟨g, -, hg⟩ := exists_rank_of_isDirAcyclic hacyclic
+  refine isDirAcyclic_of_rank (f := fun v => g (2 * v + 1)) fun u v huv => ?_
+  obtain ⟨hadj, huR, hvR⟩ := dirAdj_deleteVerts.1 huv
+  have hu := hadj.1
+  have hv := hadj.2.1
+  have hkeep {e : ℕ × ℕ} {v : ℕ} (hev : e.1 / 2 = v) (hv : v ∈ G.vertices)
+      (hnot : v ∉ (S.image fun e => e.1 / 2).filter (· ∈ G.vertices)) : e ∉ S :=
+    fun h => hnot (Finset.mem_filter.2 ⟨Finset.mem_image.2 ⟨e, h, hev⟩, hv⟩)
+  have hcross : (2 * u + 1, 2 * v) ∉ S := hkeep (by omega) hu huR
+  have hwithin : (2 * v, 2 * v + 1) ∉ S := hkeep (by omega) hv hvR
+  exact (hg _ _ (dirAdj_deleteArcs.2
+    ⟨dirAdj_splitVertices.2 (Or.inr ⟨u, v, hadj, rfl, rfl⟩), hcross⟩)).trans
+    (hg _ _ (dirAdj_deleteArcs.2 ⟨dirAdj_splitVertices.2 (Or.inl ⟨v, hv, rfl, rfl⟩), hwithin⟩))
+
+/-- Decode the source vertex of each listed split arc. Repeated entries are retained. -/
+@[expose] def verticesOfSplitArcs (S : List (ℕ × ℕ)) : List ℕ :=
+  S.map fun e => e.1 / 2
+
+/-- Decoding the source vertices of a list of split arcs takes polynomial time. -/
+@[fun_prop]
+theorem computableInPolyTime_verticesOfSplitArcs :
+    ComputableInPolyTime verticesOfSplitArcs encEdgeList (encList encNat) := by
+  have hshift : ComputableInPolyTime (fun e : ℕ × ℕ => e.1 >>> 1)
+      (encProd encNat encNat) encNat := binary_shiftRight' (fst encNat encNat) (const 1)
+  have hdecode : ComputableInPolyTime (fun e : ℕ × ℕ => e.1 / 2)
+      (encProd encNat encNat) encNat := by
+    simpa only [Nat.shiftRight_eq_div_pow, pow_one] using hshift
+  exact mapWith (hdecode.comp (snd encBool (encProd encNat encNat))) (const false) id'
+
+/-- A list of actual arcs whose deletion makes the split graph acyclic decodes to a list of
+declared vertices whose deletion makes the original graph acyclic. -/
+theorem verticesOfSplitArcs_spec {G : Graph} {S : List (ℕ × ℕ)}
+    (hS : ∀ e ∈ S, (splitVertices G).DirAdj e.1 e.2)
+    (hacyclic : ((splitVertices G).deleteArcs S.toFinset).IsDirAcyclic) :
+    (G.deleteVerts (verticesOfSplitArcs S).toFinset).IsDirAcyclic ∧
+      verticesOfSplitArcs S ⊆ G.vertices := by
+  have hsub : verticesOfSplitArcs S ⊆ G.vertices := by
+    intro v hv
+    obtain ⟨⟨u, w⟩, he, rfl⟩ := List.mem_map.1 hv
+    rcases dirAdj_splitVertices.1 (hS (u, w) he) with ⟨a, ha, rfl, _⟩ | ⟨a, _, ha, rfl, _⟩
+    · simpa only [show 2 * a / 2 = a by omega] using ha
+    · simpa only [show (2 * a + 1) / 2 = a by omega] using ha.1
+  refine ⟨?_, hsub⟩
+  have hset : (verticesOfSplitArcs S).toFinset =
+      (S.toFinset.image fun e => e.1 / 2).filter (· ∈ G.vertices) := by
+    ext v
+    simp only [List.mem_toFinset, verticesOfSplitArcs, List.mem_map, Finset.mem_filter,
+      Finset.mem_image]
+    exact ⟨fun h => ⟨h, hsub (List.mem_map.2 h)⟩, And.left⟩
+  rw [hset]
+  exact isDirAcyclic_deleteVerts_of_splitVertices hacyclic
+
 /-- **Feedback vertex sets are feedback arc sets of the split graph.** -/
 theorem toFeedbackArcSet_mem_iff (x : FeedbackVertexSetInstance) :
     toFeedbackArcSet x ∈ FeedbackArcSet ↔ x ∈ FeedbackVertexSet := by
-  classical
   obtain ⟨G, k⟩ := x
   rw [toFeedbackArcSet, mem_FeedbackArcSet_iff, mem_FeedbackVertexSet_iff]
   constructor
   · rintro ⟨S, -, hcard, hacyc⟩
-    obtain ⟨g, -, hg⟩ := exists_rank_of_isDirAcyclic hacyc
-    -- Remove the vertices whose arcs `2v → 2v + 1` or `2v + 1 → 2w` were removed.
+    change ((splitVertices G).deleteArcs S).IsDirAcyclic at hacyc
     refine ⟨(S.image fun e => e.1 / 2).filter (· ∈ G.vertices),
       fun v hv => (Finset.mem_filter.1 hv).2,
-      (Finset.card_filter_le _ _).trans (Finset.card_image_le.trans hcard),
-      isDirAcyclic_of_rank (f := fun v => g (2 * v + 1)) fun u v huv => ?_⟩
-    obtain ⟨⟨hu, hv, he⟩, huR, hvR⟩ := dirAdj_deleteVerts.1 huv
-    simp only [Finset.mem_filter, Finset.mem_image, not_and] at huR hvR
-    have := hg _ _ (dirAdj_deleteArcs.2 ⟨dirAdj_splitVertices.2 (Or.inr ⟨u, v, ⟨hu, hv, he⟩,
-      rfl, rfl⟩), fun h => huR ⟨_, h, by simp only; omega⟩ hu⟩)
-    have := hg _ _ (dirAdj_deleteArcs.2 ⟨dirAdj_splitVertices.2 (Or.inl ⟨v, hv, rfl, rfl⟩),
-      fun h => hvR ⟨_, h, by simp only; omega⟩ hv⟩)
-    omega
+      (Finset.card_filter_le _ _).trans (Finset.card_image_le.trans hcard), ?_⟩
+    exact isDirAcyclic_deleteVerts_of_splitVertices hacyc
   · rintro ⟨R, hRV, hcard, hacyc⟩
     obtain ⟨f, hflt, hf⟩ := exists_rank_of_isDirAcyclic hacyc
     -- Remove the arcs `2v → 2v + 1` of the removed vertices.
@@ -288,11 +335,17 @@ theorem toFeedbackArcSet_mem_iff (x : FeedbackVertexSetInstance) :
           · have := hf u v (dirAdj_deleteVerts.2 ⟨huv, huR, hvR⟩)
             simp only [huR, hvR, ↓reduceIte]; omega
 
+/-- Splitting the vertices of a directed graph is polynomial-time. -/
+@[fun_prop]
+theorem computableInPolyTime_splitVertices :
+    ComputableInPolyTime splitVertices encGraph encGraph := by
+  fun_prop [splitVertices]
+
 /-- The vertex-splitting reduction is polynomial-time. -/
 @[fun_prop]
 theorem computableInPolyTime_toFeedbackArcSet :
     ComputableInPolyTime toFeedbackArcSet encFeedbackVertexSet encFeedbackArcSet := by
-  fun_prop [splitVertices, toFeedbackArcSet]
+  fun_prop [toFeedbackArcSet]
 
 end FeedbackVertexSet
 
