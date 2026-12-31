@@ -32,6 +32,8 @@ notes, see `manual/sources.md`).
 
 * `cbcMacBlocks`, `CBCInput`, `cbcInputBlocks`, `cbcMacFinite`: basic CBC-MAC block folding and
   bounded nonempty block-vector domain.
+* `cbcMacBlocksVec`, `cbcMacBlocksImpl`, `cbcMacFiniteImpl`: `Vector`-materialized closure-sharing
+  compiler backend for `cbcMacBlocks` and `cbcMacFinite`.
 * `CBCPrefixFree`, `CBCSmooth`: prefix-free query-list predicate and `(q, ℓ, δ)`-smoothness for
   random-function CBC-MAC.
 * `CBCOracleSpec`, `cbcQueryRun`, `CBCAdmissible`, `cbcUniformFunctionSuccess`, `cbcIdealSuccess`:
@@ -49,6 +51,8 @@ notes, see `manual/sources.md`).
 
 * `cbcMacBlocks_append`, `getLast_cbcEncryptBlocks_eq_cbcMacBlocks`: chaining composition identity
   and equivalence between the final block of `cbcEncryptBlocks` and `cbcMacBlocks`.
+* `cbcMacBlocks_eq_cbcMacBlocksImpl`, `cbcMacFinite_eq_cbcMacFiniteImpl`: unconditional `@[csimp]`
+  compiler-replacement equalities for `cbcMacBlocks` and `cbcMacFinite`.
 * `cbcSmooth_iff`, `cbcSmooth_of_prefixFree`: counting characterization and `(q, ℓ, q^2 * ℓ^2 /
   (2 * 2^n))`-smoothness of prefix-free CBC-MAC, sharpening [KatzLindell2020], Claim 4.13.
 * `abs_cbcUniformFunctionSuccess_sub_cbcIdealSuccess_le`: information-theoretic
@@ -139,6 +143,79 @@ theorem getLast_cbcEncryptBlocks_eq_cbcMacBlocks (b : BitString n) (bs : List (B
 
 end Chaining
 
+end Cslib.Crypto
+end
+
+public section
+
+namespace Cslib.Crypto
+
+/-- Tail-recursive `Vector`-materialized loop for `cbcMacBlocks`, storing each intermediate XORed
+  block and block-cipher output in a flat `Vector Bool n` so `g` is invoked once per block instead
+  of accumulating nested `Fin n → Bool` closures. -/
+private def cbcMacBlocksLoop {n : ℕ} (g : BitString n → BitString n) :
+    Vector Bool n → List (BitString n) → Vector Bool n
+  | state, [] => state
+  | state, block :: rest =>
+    let xored : Vector Bool n := Vector.ofFn fun i : Fin n => xor state[i.val] (block i)
+    let out : BitString n := g fun i => xored[i.val]
+    cbcMacBlocksLoop g (Vector.ofFn out) rest
+
+/-- Single-pass `Vector Bool n` evaluation of `cbcMacBlocks g iv msg`. Materializes `iv` and each
+  chaining step once into a flat array so compiled CBC-MAC evaluations avoid exponential closure
+  recomputation over `Fin n`. Kept unexposed (opaque to `rfl` across strict `module` boundaries)
+  and `@[noinline]` so partially applied callers evaluate the chain once. -/
+@[noinline] def cbcMacBlocksVec {n : ℕ} (g : BitString n → BitString n) (iv : BitString n)
+    (msg : List (BitString n)) : Vector Bool n :=
+  cbcMacBlocksLoop g (Vector.ofFn iv) msg
+
+private theorem cbcMacBlocksLoop_get {n : ℕ} (g : BitString n → BitString n) :
+    ∀ (state : Vector Bool n) (msg : List (BitString n)),
+      (fun i : Fin n => (cbcMacBlocksLoop g state msg)[i.val]) =
+        cbcMacBlocks g (fun i => state[i.val]) msg
+  | _, [] => rfl
+  | state, block :: rest => by
+    dsimp only [cbcMacBlocksLoop, cbcMacBlocks_cons]
+    rw [cbcMacBlocksLoop_get g]
+    congr 1
+    funext j
+    rw [Vector.getElem_ofFn]
+    refine congrFun (congrArg g ?_) j
+    funext i
+    exact Vector.getElem_ofFn (f := fun i : Fin n => xor state[i.val] (block i)) i.isLt
+
+/-- Closure-sharing `Vector`-backed compiler implementation of `cbcMacBlocks` (wired via
+  `@[csimp]`). Binds `cbcMacBlocksVec g iv msg` once before serving bit lookups in `O(1)` time.
+  Across strict `module` boundaries, this `@[expose, macro_inline]` wrapper unfolds by `rfl` only
+  to indexing into `cbcMacBlocksVec`, while `cbcMacBlocksVec` remains unexposed and opaque to
+  `rfl`. -/
+@[expose, macro_inline] def cbcMacBlocksImpl {n : ℕ} (g : BitString n → BitString n)
+    (iv : BitString n) (msg : List (BitString n)) : BitString n :=
+  have vec := cbcMacBlocksVec g iv msg
+  fun i => vec[i.val]
+
+/-- Unconditional `@[csimp]` equivalence replacing `cbcMacBlocks` with its closure-sharing
+  `Vector`-backed implementation `cbcMacBlocksImpl`. -/
+@[csimp] theorem cbcMacBlocks_eq_cbcMacBlocksImpl : @cbcMacBlocks = @cbcMacBlocksImpl := by
+  funext n g iv msg
+  dsimp only [cbcMacBlocksImpl, cbcMacBlocksVec]
+  rw [cbcMacBlocksLoop_get]
+  congr 1
+  funext i
+  exact (Vector.getElem_ofFn (f := iv) i.isLt).symm
+
+end Cslib.Crypto
+end
+
+@[expose] public section
+
+open Cslib.ForMathlib.Fintype (card_filter_forall_mem_eq)
+
+namespace Cslib.Crypto
+open Cslib.Probability
+open scoped ENNReal
+variable {n : ℕ}
+
 /-- Nonempty block vectors of length between `1` and `ℓ` blocks (`Σ k : Fin ℓ, Fin (k + 1) →
   BitString n`), matching the non-empty bounded-length domain of [KatzLindell2020], Section 4.4. -/
 abbrev CBCInput (n ℓ : ℕ) := Σ k : Fin ℓ, Fin (k.val + 1) → BitString n
@@ -162,6 +239,23 @@ theorem cbcInputBlocks_ne_nil {ℓ : ℕ} (x : CBCInput n ℓ) : cbcInputBlocks 
 /-- Basic CBC-MAC with zero initial state on a bounded nonempty block input `CBCInput n ℓ`. -/
 def cbcMacFinite {ℓ : ℕ} (g : BitString n → BitString n) (x : CBCInput n ℓ) : BitString n :=
   cbcMacBlocks g 0 (cbcInputBlocks x)
+
+/-- Closure-sharing `Vector`-backed compiler implementation of `cbcMacFinite` (wired via
+  `@[csimp]`). Binds `cbcMacBlocksVec g 0 (cbcInputBlocks x)` once before serving bit lookups in
+  `O(1)` time. Across strict `module` boundaries, this `@[expose, macro_inline]` wrapper unfolds
+  by `rfl` only to indexing into `cbcMacBlocksVec`, while `cbcMacBlocksVec` remains unexposed and
+  opaque to `rfl`. -/
+@[macro_inline] def cbcMacFiniteImpl {ℓ : ℕ} (g : BitString n → BitString n)
+    (x : CBCInput n ℓ) : BitString n :=
+  have vec := cbcMacBlocksVec g 0 (cbcInputBlocks x)
+  fun i => vec[i.val]
+
+/-- Unconditional `@[csimp]` equivalence replacing `cbcMacFinite` with its closure-sharing
+  `Vector`-backed implementation `cbcMacFiniteImpl`. -/
+@[csimp] theorem cbcMacFinite_eq_cbcMacFiniteImpl : @cbcMacFinite = @cbcMacFiniteImpl := by
+  funext n ℓ g x
+  rw [cbcMacFinite, cbcMacBlocks_eq_cbcMacBlocksImpl]
+  rfl
 /-! ### Section 2: Prefix-Free CBC-MAC Smoothness ([KatzLindell2020], Claim 4.13) -/
 /-- A list of `CBCInput n ℓ` queries is prefix-free if no two distinct inputs have one block list
   as a prefix of the other ([KatzLindell2020], Section 4.4, p. 124). -/

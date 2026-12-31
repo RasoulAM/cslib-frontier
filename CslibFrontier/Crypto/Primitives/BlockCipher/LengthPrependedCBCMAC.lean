@@ -33,8 +33,8 @@ prefix-free whenever the length encoding is injective. The uniform-random-functi
 ## Main definitions
 
 * `LengthPrependedInput`, `lengthPrependedBlocks`: block-aligned messages of at most `L` blocks.
-* `prependLength`, `lengthPrependedCbcMac`: prepend the encoded block count and run basic
-  CBC-MAC.
+* `prependLength`, `lengthPrependedCbcMac`, `lengthPrependedCbcMacImpl`: prepend the encoded block
+  count and run basic CBC-MAC, together with its closure-sharing `@[csimp]` compiler backend.
 * `blockCountBlock`: the block count `k` written as an `n`-bit block, injective when `L < 2 ^ n`.
 * `LengthPrependedSpec`, `prependLengthQueries`, `lengthPrependedUniformFunctionSuccess`,
   `lengthPrependedIdealSuccess`: adaptive variable-length distinguishers, their translation into
@@ -42,6 +42,8 @@ prefix-free whenever the length encoding is injective. The uniform-random-functi
 
 ## Main results
 
+* `lengthPrependedCbcMac_eq_lengthPrependedCbcMacImpl`: unconditional `@[csimp]` equivalence
+  replacing `lengthPrependedCbcMac` with its closure-sharing `Vector`-backed implementation.
 * `prependLength_injective`, `not_isPrefix_prependLength`, `isPrefixFreeEncoding_prependLength`,
   `cbcPrefixFree_of_forall_mem_range`: length prepending is injective and, for an injective length
   encoding, prefix-free ([BonehShoup2023], Section 6.6.1, pp. 235–236).
@@ -112,6 +114,24 @@ theorem lengthPrependedCbcMac_eq {L : ℕ} (g : BitString n → BitString n)
       cbcMacBlocks g (g (encodeLength x.1)) (lengthPrependedBlocks x) := by
   rw [lengthPrependedCbcMac, cbcMacFinite, cbcInputBlocks_prependLength, cbcMacBlocks_cons,
     zero_add]
+/-- Closure-sharing `Vector`-backed compiler implementation of `lengthPrependedCbcMac` (wired via
+  `@[csimp]`). Binds `cbcMacBlocksVec g 0 (encodeLength x.1 :: lengthPrependedBlocks x)` once
+  before serving bit lookups in `O(1)` time. Across strict `module` boundaries, this
+  `@[expose, macro_inline]` wrapper unfolds by `rfl` only to indexing into `cbcMacBlocksVec`,
+  while `cbcMacBlocksVec` remains unexposed and opaque to `rfl`. -/
+@[expose, macro_inline]
+def lengthPrependedCbcMacImpl {L : ℕ} (g : BitString n → BitString n)
+    (encodeLength : Fin (L + 1) → BitString n) (x : LengthPrependedInput n L) : BitString n :=
+  have vec := cbcMacBlocksVec g 0 (encodeLength x.1 :: lengthPrependedBlocks x)
+  fun i => vec[i.val]
+/-- Unconditional `@[csimp]` equivalence replacing `lengthPrependedCbcMac` with its
+  closure-sharing `Vector`-backed implementation `lengthPrependedCbcMacImpl`. -/
+@[csimp] theorem lengthPrependedCbcMac_eq_lengthPrependedCbcMacImpl :
+    @lengthPrependedCbcMac = @lengthPrependedCbcMacImpl := by
+  funext n L g encodeLength x
+  rw [lengthPrependedCbcMac, cbcMacFinite, cbcInputBlocks_prependLength,
+    cbcMacBlocks_eq_cbcMacBlocksImpl]
+  rfl
 /-- Prepending the block count is injective, for any length encoding. -/
 theorem prependLength_injective {L : ℕ} (encodeLength : Fin (L + 1) → BitString n) :
     Function.Injective (prependLength encodeLength) := fun _ _ h =>

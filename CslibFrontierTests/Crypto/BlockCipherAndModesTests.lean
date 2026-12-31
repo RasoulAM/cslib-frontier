@@ -18,7 +18,7 @@ import CslibFrontier.Crypto.Computational.PseudorandomFunction.XorConcrete
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.Dyadic
-import CslibFrontier.Crypto.Primitives.BlockCipher.CBCMAC
+import CslibFrontier.Crypto.Primitives.BlockCipher.LengthPrependedCBCMAC
 import CslibFrontier.Crypto.Primitives.PRF.KWiseIndependent
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
@@ -377,6 +377,54 @@ example : BitString.padBlocks 2 4 (List.rightpad 4 false [true]) = [![true, fals
 /-- info: 'Cslib.Crypto.cbcRandomIVAttack_valid' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms cbcRandomIVAttack_valid
+/-- Concrete 4-bit nonlinear round function `(5 * x + 3) mod 16` via `BitString.equivFin`. -/
+private def testNonlin4 (x : BitString 4) : BitString 4 :=
+  (BitString.equivFin 4).symm
+    ⟨((BitString.equivFin 4 x).val * 5 + 3) % 16, Nat.mod_lt _ (by decide)⟩
+/-- Concrete 4-bit block encoding `n < 16` in little-endian bit order. -/
+private def blk4 (k : Fin 16) : BitString 4 := (BitString.equivFin 4).symm k
+/-- Kernel-checked `cbcMacBlocks`, `cbcMacFinite`, and `lengthPrependedCbcMac` regression checks
+  against their `@[csimp]` implementations on empty, nonzero-IV, and multi-block chains. -/
+example :
+    cbcMacBlocksImpl testNonlin4 b1 [] = b1 ∧
+      cbcMacBlocksImpl testNonlin4 0 [blk4 1, blk4 2, blk4 3, blk4 4] = blk4 12 ∧
+      cbcMacFiniteImpl testNonlin4
+        (⟨⟨2, by decide⟩, ![blk4 1, blk4 2, blk4 3]⟩ : CBCInput 4 3) = blk4 1 ∧
+      lengthPrependedCbcMacImpl testNonlin4 (blockCountBlock (n := 4) (L := 7) (by decide))
+        ⟨⟨0, by decide⟩, Fin.elim0⟩ = blk4 3 ∧
+      lengthPrependedCbcMacImpl testNonlin4 (blockCountBlock (n := 4) (L := 7) (by decide))
+        ⟨⟨3, by decide⟩, ![blk4 1, blk4 2, blk4 3]⟩ = blk4 3 := by
+  rw [← cbcMacBlocks_eq_cbcMacBlocksImpl, ← cbcMacFinite_eq_cbcMacFiniteImpl,
+    ← lengthPrependedCbcMac_eq_lengthPrependedCbcMacImpl]
+  decide
+/-- Closure-sharing wrappers unfold by `rfl` only to indexing into the unexposed
+  `cbcMacBlocksVec` backend. -/
+example (g : BitString 4 → BitString 4) (iv : BitString 4) (msg : List (BitString 4)) :
+    cbcMacBlocksImpl g iv msg = (fun i => (cbcMacBlocksVec g iv msg)[i.val]) ∧
+      (∀ x : CBCInput 4 2,
+        cbcMacFiniteImpl g x = (fun i => (cbcMacBlocksVec g 0 (cbcInputBlocks x))[i.val])) ∧
+      (∀ (enc : Fin 3 → BitString 4) (x : LengthPrependedInput 4 2),
+        lengthPrependedCbcMacImpl g enc x =
+          (fun i => (cbcMacBlocksVec g 0 (enc x.1 :: lengthPrependedBlocks x))[i.val])) :=
+  ⟨rfl, fun _ => rfl, fun _ _ => rfl⟩
+/--
+info: 'Cslib.Crypto.cbcMacBlocks_eq_cbcMacBlocksImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms cbcMacBlocks_eq_cbcMacBlocksImpl
+/--
+info: 'Cslib.Crypto.cbcMacFinite_eq_cbcMacFiniteImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms cbcMacFinite_eq_cbcMacFiniteImpl
+/--
+info: 'Cslib.Crypto.lengthPrependedCbcMac_eq_lengthPrependedCbcMacImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms lengthPrependedCbcMac_eq_lengthPrependedCbcMacImpl
 end Cslib.Crypto.CBCMACTests
 
 end CBCMACSection
