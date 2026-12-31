@@ -128,21 +128,29 @@ theorem eqHashPublicCoin_depth_le [Fintype X] [DecidableEq X] (k : ℕ) :
   PMF.maxCost_map_le_of_le Protocol.depth eqHashProtocol _ fun h _ =>
     Nat.cast_le.2 (depth_eqHashProtocol_le h)
 
+/-- The public-coin equality hash never errs when the inputs are equal. -/
+theorem eqHashPublicCoin_errorProb_self [Fintype X] [DecidableEq X] (k : ℕ) (x : X) :
+    (eqHashPublicCoin X k).errorProb (fun x y z => equality x y = z) x x = 0 := by
+  have hempty : eqHashProtocol ⁻¹' {p : Protocol X X Bool | ¬equality x x = p.run x x} =
+      (∅ : Set (Fin k → X → Bool)) := by
+    ext h
+    simp [equality]
+  rw [PublicCoin.errorProb, eqHashPublicCoin, PMF.errorProb, PMF.toOuterMeasure_map_apply]
+  rw [hempty]
+  simp
+
 theorem eqHashPublicCoin_solves [Fintype X] [DecidableEq X] (k : ℕ) :
     (eqHashPublicCoin X k).Solves (1 / (2 : ℝ) ^ k)
       (fun x y z => equality x y = z) Set.univ Set.univ := by
   classical
   intro x _ y _
-  rw [PublicCoin.errorProb, eqHashPublicCoin, PMF.errorProb, PMF.toOuterMeasure_map_apply,
-    PMF.toOuterMeasure_uniformOfFintype_toReal]
   by_cases hxy : x = y
   · subst hxy
-    have hempty : (univ.filter fun h : Fin k → X → Bool =>
-        h ∈ eqHashProtocol ⁻¹' {p : Protocol X X Bool | ¬equality x x = p.run x x}) = ∅ := by
-      ext h; simp [equality, run_eqHashProtocol]
-    rw [hempty, card_empty, Nat.cast_zero, zero_div]
+    rw [eqHashPublicCoin_errorProb_self]
     positivity
-  · have hfilt : (univ.filter fun h : Fin k → X → Bool =>
+  · rw [PublicCoin.errorProb, eqHashPublicCoin, PMF.errorProb, PMF.toOuterMeasure_map_apply,
+      PMF.toOuterMeasure_uniformOfFintype_toReal]
+    have hfilt : (univ.filter fun h : Fin k → X → Bool =>
         h ∈ eqHashProtocol ⁻¹' {p : Protocol X X Bool | ¬equality x y = p.run x y}) =
         univ.filter fun h : Fin k → X → Bool => ∀ i, h i x = h i y := by
       ext h; simp [equality, hxy, run_eqHashProtocol]
