@@ -46,6 +46,10 @@ that violate a bound.
 
 * `differenceCostCut_encoding` characterizes feasibility by the capacity threshold and
   gives the exact capacity of each feasible move, including the common offset.
+* `differenceCostCut_decode_minimum` turns a minimum cut into a feasible move of least
+  integer cost for the prescribed sign.
+* `differenceCostCut_exists_optimal_move` obtains a minimum cut from the indexed
+  max-flow/min-cut theorem and certifies its decoded move.
 
 ## References
 
@@ -58,8 +62,8 @@ up to a constant.
 
 The delta here equals the full integer cost difference, which
 is also the quantity computed by the private `crossingScore` in `DifferenceCostDescent`.
-Executable integration would require choosing and connecting a cut solver to a descent
-routine and proving the resulting step selection and termination.
+The solver interface certifies the choice of a single step. Executable integration
+would require connecting a cut solver to a descent routine and proving termination.
 -/
 
 public section
@@ -402,6 +406,87 @@ theorem differenceCostCut_encoding {C : Finset (Option (Option V))}
   simp only [capacity_split D src dst penalty s q C, hz, Finset.sum_const_zero, add_zero]
   exact ordinary_value src dst penalty s q C hC.1 hC.2 hq hcurvature
 
+private theorem exists_cut_decodes (S : Finset V) :
+    ∃ C, (differenceCostCutNetwork D src dst penalty s q).aggregate.IsCut C ∧
+      differenceCostMoveOfCut C = S := by
+  let event : V ↪ Option (Option V) :=
+    ⟨fun v => some (some v), fun _ _ h => Option.some.inj (Option.some.inj h)⟩
+  let C := insert none (S.map event)
+  refine ⟨C, ?_, ?_⟩
+  · change none ∈ C ∧ some none ∉ C
+    have hne (v : V) : event v ≠ some none := by
+      change some (some v) ≠ some none
+      simp
+    simp [C, Finset.mem_map, hne]
+  · ext v
+    rw [mem_differenceCostMoveOfCut]
+    change some (some v) ∈ insert none (S.map event) ↔ v ∈ S
+    rw [Finset.mem_insert, or_iff_right (by simp)]
+    exact Finset.mem_map' event
+
+/-- A minimum cut decodes to a feasible anchored move of least integer cost among the
+feasible anchored moves of the prescribed unit sign. Curvature is required only at each
+incumbent penalty duration. -/
+theorem differenceCostCut_decode_minimum {C : Finset (Option (Option V))}
+    (hC : (differenceCostCutNetwork D src dst penalty s q).aggregate.IsCut C)
+    (hmin : ∀ T, (differenceCostCutNetwork D src dst penalty s q).aggregate.IsCut T →
+      (differenceCostCutNetwork D src dst penalty s q).cutCapacity C ≤
+        (differenceCostCutNetwork D src dst penalty s q).cutCapacity T)
+    (hq : q = 1 ∨ q = -1) (hs : (distanceGraph D).IsFeasiblePotential (fun _ => True) s)
+    (hcurvature : ∀ i, let z := s (dst i) - s (src i)
+      2 * penalty i z ≤ penalty i (z - 1) + penalty i (z + 1)) :
+    let t := anchoredScheduleMove (fun v => decide (v ∈ differenceCostMoveOfCut C)) q s
+    (distanceGraph D).IsFeasiblePotential (fun _ => True) t ∧
+      ∀ T : Finset V, let u := anchoredScheduleMove (fun v => decide (v ∈ T)) q s
+        (distanceGraph D).IsFeasiblePotential (fun _ => True) u →
+          integerDifferenceCost src dst penalty t ≤ integerDifferenceCost src dst penalty u := by
+  let N := differenceCostCutNetwork D src dst penalty s q
+  have hsource : N.aggregate.IsCut {none} := by
+    change none ∈ ({none} : Finset (Option (Option V))) ∧
+      some none ∉ ({none} : Finset (Option (Option V)))
+    simp
+  have hempty :
+      anchoredScheduleMove (fun v => decide (v ∈ differenceCostMoveOfCut {none})) q s = s := by
+    funext v
+    rw [move_of_cut s q {none} hsource.2]
+    simp
+  have hsource_lt := (below_threshold D src dst penalty s q {none} hsource.2 hq hs).2
+    (hempty.symm ▸ hs)
+  have hencoding := differenceCostCut_encoding D src dst penalty s q hC hq hs hcurvature
+  have hf := hencoding.1.mp (lt_of_le_of_lt (hmin {none} hsource) hsource_lt)
+  refine ⟨hf, fun T hT => ?_⟩
+  obtain ⟨CT, hCT, hdecode⟩ := exists_cut_decodes D src dst penalty s q T
+  have hcost := (differenceCostCut_encoding D src dst penalty s q hCT hq hs hcurvature).2
+  rw [hdecode] at hcost
+  have hle := Int.ofNat_le.mpr (hmin CT hCT)
+  rw [hencoding.2 hf, hcost hT, differenceCostMoveDelta_eq, differenceCostMoveDelta_eq] at hle
+  omega
+
+omit [Fintype V] in
+/-- The indexed max-flow/min-cut theorem yields a minimum cut whose decoded anchored move
+is feasible and attains the least integer cost for the prescribed unit sign, under the
+incumbent curvature condition. -/
+theorem differenceCostCut_exists_optimal_move [Finite V]
+    (hq : q = 1 ∨ q = -1) (hs : (distanceGraph D).IsFeasiblePotential (fun _ => True) s)
+    (hcurvature : ∀ i, let z := s (dst i) - s (src i)
+      2 * penalty i z ≤ penalty i (z - 1) + penalty i (z + 1)) :
+    let := Fintype.ofFinite V
+    let N := differenceCostCutNetwork D src dst penalty s q
+    ∃ C : Finset (Option (Option V)),
+      N.aggregate.IsCut C ∧
+        (∀ T, N.aggregate.IsCut T → N.cutCapacity C ≤ N.cutCapacity T) ∧
+        let t := anchoredScheduleMove (fun v => decide (v ∈ differenceCostMoveOfCut C)) q s
+        (distanceGraph D).IsFeasiblePotential (fun _ => True) t ∧
+          ∀ T : Finset V, let u := anchoredScheduleMove (fun v => decide (v ∈ T)) q s
+            (distanceGraph D).IsFeasiblePotential (fun _ => True) u →
+              integerDifferenceCost src dst penalty t ≤
+                integerDifferenceCost src dst penalty u := by
+  let := Fintype.ofFinite V
+  let N := differenceCostCutNetwork D src dst penalty s q
+  obtain ⟨_, C, hC, _, hmin, _⟩ := N.exists_maxFlow_eq_minCut (by simp [N])
+  exact ⟨C, hC, hmin,
+    differenceCostCut_decode_minimum D src dst penalty s q hC hmin hq hs hcurvature⟩
+
 -- Two parallel penalties give distinct negative coefficients at the free event.
 private example :
     let D : Option Unit → Option Unit → WithTop ℤ := fun _ _ => ⊤
@@ -427,12 +512,40 @@ private example :
 private example :
     let D : Option Bool → Option Bool → WithTop ℤ := fun u v =>
       if u = some false ∧ v = some true then 0 else ⊤
-    let N (q : ℤ) := differenceCostCutNetwork D (ι := Fin 0)
-      (fun _ => none) (fun _ => none) (fun _ _ => 0) (fun _ => 0) q
+    let endpoint : Fin 0 → Option Bool := fun _ => none
+    let penalty : Fin 0 → ℤ → ℤ := fun _ _ => 0
+    let s : Option Bool → ℤ := fun _ => 0
+    let N := differenceCostCutNetwork D endpoint endpoint penalty s
     (N 1).cutCapacity {none, some (some true)} = 1 ∧
       (N 1).cutCapacity {none, some (some false)} = 0 ∧
       (N (-1)).cutCapacity {none, some (some false)} = 1 ∧
-      (N (-1)).cutCapacity {none, some (some true)} = 0 := by decide
+      (N (-1)).cutCapacity {none, some (some true)} = 0 ∧
+      ∀ q, q = 1 ∨ q = -1 →
+        let C : Finset (Option (Option Bool)) := {none, some (some (q == 1))}
+        (N q).aggregate.IsCut C ∧
+          (N q).cutCapacity C = differenceCostCutThreshold endpoint endpoint penalty s q ∧
+          ¬ (∀ T, (N q).aggregate.IsCut T → (N q).cutCapacity C ≤ (N q).cutCapacity T) := by
+  intro D endpoint penalty s N
+  refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+  intro q hq C
+  have hC : (N q).aggregate.IsCut C := by
+    change none ∈ C ∧ some none ∉ C
+    simp [C]
+  have hcap : (N q).cutCapacity C = differenceCostCutThreshold endpoint endpoint penalty s q := by
+    rcases hq with rfl | rfl <;> decide
+  refine ⟨hC, hcap, fun hmin => ?_⟩
+  have hs : (distanceGraph D).IsFeasiblePotential (fun _ => True) s := by
+    rw [isFeasiblePotential_distanceGraph_iff]
+    intro u v
+    simp only [D, s, WithTop.coe_zero, zero_add]
+    split <;> simp
+  have hcurvature i : let z := s (endpoint i) - s (endpoint i)
+      2 * penalty i z ≤ penalty i (z - 1) + penalty i (z + 1) := i.elim0
+  have hf :=
+    (differenceCostCut_decode_minimum D endpoint endpoint penalty s q hC hmin hq hs hcurvature).1
+  have hlt :=
+    (differenceCostCut_encoding D endpoint endpoint penalty s q hC hq hs hcurvature).1.mpr hf
+  exact (lt_irrefl _) (hcap ▸ hlt)
 
 -- With no free events or penalties the source-only cut decodes to the empty move.
 private example :
@@ -443,7 +556,49 @@ private example :
     let s : Option (Fin 0) → ℤ := fun _ => 0
     let N := differenceCostCutNetwork D src dst penalty s 1
     N.cutCapacity {none} = 0 ∧ differenceCostCutThreshold src dst penalty s 1 = 1 ∧
-      differenceCostMoveOfCut ({none} : Finset (Option (Option (Fin 0)))) = ∅ := by decide
+      differenceCostMoveOfCut ({none} : Finset (Option (Option (Fin 0)))) = ∅ ∧
+      ∃ S : Finset (Fin 0), S = ∅ ∧
+        (distanceGraph D).IsFeasiblePotential (fun _ => True)
+          (anchoredScheduleMove (fun v => decide (v ∈ S)) 1 s) := by
+  intro D src dst penalty s N
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  have hs : (distanceGraph D).IsFeasiblePotential (fun _ => True) s := by
+    rw [isFeasiblePotential_distanceGraph_iff]
+    simp [D]
+  obtain ⟨C, _, _, hf, _⟩ :=
+    differenceCostCut_exists_optimal_move D src dst penalty s 1 (Or.inl rfl) hs
+      (fun i => i.elim0)
+  let S := @differenceCostMoveOfCut _ (Fintype.ofFinite (Fin 0)) _ C
+  have hS : S = ∅ := Finset.eq_empty_iff_forall_notMem.mpr (fun i => i.elim0)
+  exact ⟨S, hS, hf⟩
+
+-- Curvature at the incumbent suffices even when a later second difference is negative.
+private example :
+    let D : Option Unit → Option Unit → WithTop ℤ := fun _ _ => ⊤
+    let src : Unit → Option Unit := fun _ => none
+    let dst : Unit → Option Unit := fun _ => some ()
+    let penalty : Unit → ℤ → ℤ := fun _ z => if z = 2 then -4 else -z
+    let s : Option Unit → ℤ := fun _ => 0
+    penalty () 0 + penalty () 2 < 2 * penalty () 1 ∧
+      ∃ S : Finset Unit,
+        let t := anchoredScheduleMove (fun v => decide (v ∈ S)) 1 s
+        (distanceGraph D).IsFeasiblePotential (fun _ => True) t ∧
+          integerDifferenceCost src dst penalty t < integerDifferenceCost src dst penalty s := by
+  intro D src dst penalty s
+  refine ⟨by decide, ?_⟩
+  have feasible (t : Option Unit → ℤ) :
+      (distanceGraph D).IsFeasiblePotential (fun _ => True) t := by
+    rw [isFeasiblePotential_distanceGraph_iff]
+    simp [D]
+  obtain ⟨C, _, _, hf, hbest⟩ :=
+    differenceCostCut_exists_optimal_move D src dst penalty s 1 (Or.inl rfl) (feasible s)
+      (fun i => by cases i; decide)
+  let S := @differenceCostMoveOfCut _ (Fintype.ofFinite Unit) _ C
+  let T : Finset Unit := {()}
+  let u := anchoredScheduleMove (fun v => decide (v ∈ T)) 1 s
+  have hbetter : integerDifferenceCost src dst penalty u <
+      integerDifferenceCost src dst penalty s := by decide
+  exact ⟨S, hf, lt_of_le_of_lt (hbest T (feasible u)) hbetter⟩
 
 -- A quadratic penalty creates positive crossing capacity on the soft loop, and the
 -- tight hard loop has positive capacity as well. Neither loop crosses any cut.
