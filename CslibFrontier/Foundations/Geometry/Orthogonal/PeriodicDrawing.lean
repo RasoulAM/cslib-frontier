@@ -544,6 +544,11 @@ The preservation results below apply to orthogonal drawings. -/
 @[expose] def subdivideRoutes : PeriodicDrawing G :=
   { D with protoRoute := fun i => Orthogonal.subdivide (D.protoRoute i) }
 
+/-- Unit subdivision retains the geometric translation of each period vector. -/
+@[simp] theorem cellOffset_subdivideRoutes (z : Fin d → ℤ) :
+    D.subdivideRoutes.cellOffset z = D.cellOffset z := by
+  simp only [cellOffset, subdivideRoutes]
+
 /-- Unit subdivision preserves the complete lifted support of every orthogonal edge route. -/
 theorem support_liftRoute_subdivideRoutes (hD : D.IsOrthogonal) (e : G.EdgeCopy) :
     support (D.subdivideRoutes.liftRoute e) = support (D.liftRoute e) := by
