@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Basic
-import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PRHL
 
 /-!
@@ -54,26 +53,28 @@ apply wire permutations.
   rerandomization `gc₁` of `gc` and a rerandomization `gc₂` of `gc₁` over uniformly sampled coins,
   the coins `explainRerand r₁ r₂` look like coins that rerandomize `gc` directly.
 
-This development proves two generic single-instance reductions relating sampled-coin
-explainability to rerandomization privacy under explicit algebraic invertibility hypotheses
-(`RandomnessComposition.Invertible`). The advantage of any distinguisher against explainable
-garbling *equals* the rerandomization-privacy advantage of `explainGbReduction`
-(`explainGbAdvantage_eq`). The advantage against explainable rerandomization is at most the sum of
-the rerandomization-privacy advantages of two reductions (`explainRerandAdvantage_le`), through one
-intermediate hybrid: the right reduction run on the ideal rerandomization-privacy view, which has
-the same law as the left reduction on that view. Running the right reduction on the real view is
-the ideal explainable-rerandomization experiment, by definition
-(`rerandRealExperiment_explainRerandReductionRight`). Both reductions use the inverse data of
-`RandomnessComposition.Invertible` (introduced for this development): the garbling explanation is
-a bijection in the garbling coins with an explicit inverse, the rerandomization explanation is a
-bijection in its first argument, and some rerandomization coins undo each rerandomization step.
-The rerandomization bound also assumes that the label action respects composition of permutations.
+This development establishes two single-instance explainability results under explicit algebraic
+invertibility hypotheses (`RandomnessComposition.Invertible`, introduced for this development: the
+garbling explanation is a bijection in the garbling coins with an explicit inverse, the
+rerandomization explanation is a bijection in its first argument, and some rerandomization coins
+undo each rerandomization step).
+
+* **Explainable garbling from rerandomization privacy** (`explainGbAdvantage_eq`): the advantage of
+  any distinguisher against explainable garbling *equals* the rerandomization-privacy advantage of
+  `explainGbReduction`.
+* **Perfect sampled-coin explainable rerandomization** (`eval_explainRerandRealView`,
+  `explainRerandAdvantage_eq_zero`): the sampled-coin real and ideal explainable-rerandomization
+  views have identical distributions, so every unbounded distinguisher has advantage `0`,
+  unconditionally without assuming rerandomization privacy, `comp`-compatibility of `act`, or
+  second-argument bijectivity of `explainRerand`.
 
 When the explanation maps are bijective in their *second* argument, rerandomization privacy and the
 stronger fixed-coin explainability variants (`explainGbFixedRealView`,
 `explainRerandFixedRealView`, which hold the base coins `r` and `r₁` fixed rather than sampling
-them) hold with zero error, as equalities of view laws (`eval_explainGbFixedRealView`,
-`eval_explainRerandFixedRealView`, `eval_rerandRealView`).
+them) also hold with zero error, as equalities of view laws (`eval_explainGbFixedRealView`,
+`eval_explainRerandFixedRealView`, `eval_rerandRealView`). By contrast, when `explainRerand` is
+not bijective in its second argument, fixed-coin explainable rerandomization can still have nonzero
+advantage even though sampled-coin explainable rerandomization holds with zero error.
 
 ## Scope
 
@@ -81,14 +82,15 @@ In `explainGbRealView`/`explainGbIdealView` and `explainRerandRealView`/`explain
 the garbling and rerandomization coins are sampled uniformly (matching the sampled-coin experiment
 structure of Definition 9 in ePrint 2024/383, p. 33): each samples the base coins and runs its
 fixed-coin variant `explainGbFixed*View` or `explainRerandFixed*View`, which appear in the
-zero-error bijectivity lemmas. On the hypothesis side, `rerandRealView` samples `r` uniformly
-whereas Definition 3 quantifies over fixed `r`; because privacy at every fixed `r` implies privacy
-for uniformly sampled `r`, the sampled-`r` assumption used by the reductions is weaker. The generic
-reductions `explainGbAdvantage_eq` and `explainRerandAdvantage_le`, together with the two-step
-composition field `explainRerand` and the inverse structure `RandomnessComposition.Invertible`, are
-results and hypotheses of this development rather than transcriptions of a numbered theorem in the
-paper. All statements are single-instance: the function, input and distinguisher are fixed, and
-running time is not tracked, so no asymptotic security or efficiency of the reductions is claimed.
+zero-error bijectivity lemmas. On the hypothesis side of `explainGbAdvantage_eq`, `rerandRealView`
+samples `r` uniformly whereas Definition 3 quantifies over fixed `r`; because privacy at every
+fixed `r` implies privacy for uniformly sampled `r`, the sampled-`r` assumption used by the
+reduction is weaker. The generic results `explainGbAdvantage_eq` and `eval_explainRerandRealView`,
+together with the two-step composition field `explainRerand` and the inverse structure
+`RandomnessComposition.Invertible`, are results and hypotheses of this development rather than
+transcriptions of a numbered theorem in the paper. All statements are single-instance: the
+function, input and distinguisher are fixed, and running time is not tracked, so no asymptotic
+security or efficiency of the reduction is claimed.
 
 ## Main definitions
 
@@ -106,7 +108,7 @@ running time is not tracked, so no asymptotic security or efficiency of the redu
   `Cslib.Crypto.Garbling.RerandomizableGarbling.RerandCorrect`: correctness.
 * `Cslib.Crypto.Garbling.RerandomizableGarbling.RandomnessComposition`: randomness composition.
 * `Cslib.Crypto.Garbling.RerandomizableGarbling.RandomnessComposition.Invertible`: the inverse
-  data used by the reductions.
+  data used by `explainGbAdvantage_eq` and `eval_explainRerandRealView`.
 * `Cslib.Crypto.Garbling.RerandomizableGarbling.RerandView`,
   `Cslib.Crypto.Garbling.RerandomizableGarbling.ExplainGbView`,
   `Cslib.Crypto.Garbling.RerandomizableGarbling.ExplainRerandView`: what the distinguisher sees.
@@ -124,9 +126,8 @@ running time is not tracked, so no asymptotic security or efficiency of the redu
   `Cslib.Crypto.Garbling.RerandomizableGarbling.explainGbIdealExperiment`,
   `Cslib.Crypto.Garbling.RerandomizableGarbling.explainRerandRealExperiment`,
   `Cslib.Crypto.Garbling.RerandomizableGarbling.explainRerandIdealExperiment`: the experiments.
-* `Cslib.Crypto.Garbling.RerandomizableGarbling.explainGbReduction`,
-  `Cslib.Crypto.Garbling.RerandomizableGarbling.explainRerandReductionLeft`,
-  `Cslib.Crypto.Garbling.RerandomizableGarbling.explainRerandReductionRight`: the reductions.
+* `Cslib.Crypto.Garbling.RerandomizableGarbling.explainGbReduction`: the explainable-garbling
+  reduction to rerandomization privacy.
 
 ## Main results
 
@@ -137,8 +138,9 @@ running time is not tracked, so no asymptotic security or efficiency of the redu
   algebraic lemmas.
 * `Cslib.Crypto.Garbling.RerandomizableGarbling.rerandCorrect_of_correct`.
 * `Cslib.Crypto.Garbling.RerandomizableGarbling.explainGbAdvantage_eq`.
-* `Cslib.Crypto.Garbling.RerandomizableGarbling.explainRerandAdvantage_le`, with
-  `Cslib.Crypto.Garbling.RerandomizableGarbling.rerandRealExperiment_explainRerandReductionRight`.
+* `Cslib.Crypto.Garbling.RerandomizableGarbling.eval_explainRerandRealView`,
+  `Cslib.Crypto.Garbling.RerandomizableGarbling.explainRerandAdvantage_eq_zero`: perfect
+  sampled-coin explainable rerandomization under invertible composition.
 * `Cslib.Crypto.Garbling.RerandomizableGarbling.eval_rerandRealView`,
   `Cslib.Crypto.Garbling.RerandomizableGarbling.eval_explainGbFixedRealView`,
   `Cslib.Crypto.Garbling.RerandomizableGarbling.eval_explainRerandFixedRealView`: zero error
@@ -178,7 +180,7 @@ garbling coins `Coins` and rerandomization coins `RerandCoins`. `garble f r` ret
 circuit and one pair of labels per input wire (for bits `false` and `true`); `rerand gc r'`
 returns a rerandomized circuit and one label permutation per input wire, acting on labels by
 `act`; `comp p q` is meant as the permutation `p` followed by `q`, a property that is not part of
-the structure and is assumed where needed (`explainRerandAdvantage_le`). -/
+the structure and is assumed where needed (`permInput_comp`). -/
 structure RerandomizableGarbling (F : Type) (m : ℕ) where
   /-- Garbled circuits. -/
   GC : Type
@@ -289,10 +291,10 @@ theorem rerandCorrect_of_correct (rc : G.RandomnessComposition) (h : G.Correct) 
     G.RerandCorrect :=
   fun f x r r' => rc.garble_explainGb f r r' ▸ h f x (rc.explainGb r r')
 
-/-- Inverse data for randomness composition, used by the reductions from rerandomization privacy
-to explainability: `unexplainGb · r'` inverts `explainGb · r'`, `explainRerand` is a bijection in
-its first argument, and the coins `invRerand r'` undo a rerandomization step with coins `r'`, on
-the circuit and on every label. -/
+/-- Inverse data for randomness composition, used by `explainGbAdvantage_eq` and
+`eval_explainRerandRealView`: `unexplainGb · r'` inverts `explainGb · r'`, `explainRerand` is a
+bijection in its first argument, and the coins `invRerand r'` undo a rerandomization step with
+coins `r'`, on the circuit and on every label. -/
 structure RandomnessComposition.Invertible (rc : G.RandomnessComposition) where
   /-- The inverse of `explainGb · r'`. -/
   unexplainGb : G.Coins → G.RerandCoins → G.Coins
@@ -471,7 +473,7 @@ noncomputable def explainRerandIdealExperiment (f : F) (x : Fin m → Bool)
   let v ← G.explainRerandIdealView f x
   D v
 
-/-! ### Reductions -/
+/-! ### Reduction -/
 
 /-- The rerandomization-privacy distinguisher built from an explainable-garbling distinguisher:
 it shows `D` the challenge input labels and circuit as the base, and the circuit of
@@ -481,31 +483,6 @@ def explainGbReduction (f : F) (D : G.ExplainGbView → ProbComp Bool) :
   fun v => D {
     input := v.input, base := v.circuit, candidate := (G.garble f v.coins).circuit,
     coins := v.coins }
-
-/-- The first rerandomization-privacy distinguisher built from an explainable-rerandomization
-distinguisher: it samples `s`, takes the base circuit garbled with coins `unexplainGb v.coins s`,
-and shows `D` that base, the challenge input labels and circuit, the base's rerandomization with
-coins `s`, and `s`. -/
-noncomputable def explainRerandReductionLeft {rc : G.RandomnessComposition}
-    (hinv : rc.Invertible) (f : F) (D : G.ExplainRerandView → ProbComp Bool) :
-    G.RerandView → ProbComp Bool := fun v => do
-  let s ← ProbComp.uniform G.RerandCoins
-  let base := (G.garble f (hinv.unexplainGb v.coins s)).circuit
-  D {
-    base := base, input := v.input, rerandomized := v.circuit,
-    candidate := (G.rerand base s).circuit, coins := s }
-
-/-- The second rerandomization-privacy distinguisher built from an explainable-rerandomization
-distinguisher: it samples `s`, takes the base circuit garbled with coins `v.coins`, and shows `D`
-that base, the challenge input labels and circuit, the base's rerandomization with coins `s`, and
-`s`. -/
-noncomputable def explainRerandReductionRight (f : F)
-    (D : G.ExplainRerandView → ProbComp Bool) : G.RerandView → ProbComp Bool := fun v => do
-  let s ← ProbComp.uniform G.RerandCoins
-  let base := (G.garble f v.coins).circuit
-  D {
-    base := base, input := v.input, rerandomized := v.circuit,
-    candidate := (G.rerand base s).circuit, coins := s }
 
 /-! ### Permutation lemmas -/
 
@@ -532,7 +509,7 @@ theorem RandomnessComposition.Invertible.explainGb_bijective {rc : G.RandomnessC
   Function.bijective_iff_has_inverse.mpr ⟨(hinv.unexplainGb · r'),
     fun r => hinv.unexplainGb_explainGb r r', fun r => hinv.explainGb_unexplainGb r r'⟩
 
-/-! ### Explainability from rerandomization privacy -/
+/-! ### Explainability from rerandomization privacy and invertible composition -/
 
 /-- Running the explainable-garbling reduction on the real rerandomization-privacy view has the
 same output distribution as the real explainable-garbling experiment. -/
@@ -572,78 +549,60 @@ theorem explainGbAdvantage_eq (rc : G.RandomnessComposition) (hinv : rc.Invertib
         (ProbComp.eval (G.rerandIdealExperiment f x (G.explainGbReduction f D))) := by
   rw [eval_explainGbRealExperiment rc hinv, eval_explainGbIdealExperiment]
 
-/-- Running the right reduction on the real rerandomization-privacy view is the ideal
-explainable-rerandomization experiment. -/
-@[simp] theorem rerandRealExperiment_explainRerandReductionRight (f : F) (x : Fin m → Bool)
-    (D : G.ExplainRerandView → ProbComp Bool) :
-    G.rerandRealExperiment f x (G.explainRerandReductionRight f D) =
-      G.explainRerandIdealExperiment f x D :=
-  rfl
+/-- **Perfect sampled-coin explainable rerandomization from invertible composition.** Under
+invertible randomness composition, the sampled-coin real and ideal explainable-rerandomization
+views have identical distributions, unconditionally without rerandomization privacy,
+`comp`-compatibility of `act`, or second-argument bijectivity of `rc.explainRerand`. -/
+theorem eval_explainRerandRealView (rc : G.RandomnessComposition) (hinv : rc.Invertible)
+    (f : F) (x : Fin m → Bool) :
+    ProbComp.eval (G.explainRerandRealView rc f x) =
+      ProbComp.eval (G.explainRerandIdealView f x) := by
+  simp only [explainRerandRealView, explainRerandIdealView, explainRerandFixedRealView,
+    explainRerandFixedIdealView, ProbComp.eval_uniform, rhl_inline]
+  trans ((PMF.uniformOfFintype G.RerandCoins).bind fun s =>
+    (PMF.uniformOfFintype G.RerandCoins).bind fun r₂ =>
+    (PMF.uniformOfFintype G.Coins).bind fun r' =>
+    PMF.pure {
+      base := (G.rerand (G.rerand (G.garble f r').circuit r₂).circuit (hinv.invRerand s)).circuit
+      input := G.encode (G.garble f r').labels x
+      rerandomized := (G.garble f r').circuit
+      candidate := (G.rerand (G.garble f r').circuit r₂).circuit
+      coins := s })
+  · rhl_swap left r₁ to_front
+    rhl_swap left r₂ to_front
+    rhl_swap right r₂ to_front
+    rhl_prob_le
+    rhl_rnd with r₂
+    rhl_rnd using Equiv.ofBijective _ (hinv.explainRerand_bijective r₂) with r₁
+    rhl_rnd using Equiv.ofBijective _ (hinv.explainGb_bijective r₁) with r
+    have hrer := congrArg Rerandomized.circuit (rc.rerand_explainRerand f r r₁ r₂)
+    dsimp only [rerandTwice] at hrer
+    rw [rc.garble_explainGb, rerandGarbled, encode_permEncoding, ← hrer, hinv.rerand_invRerand]
+    rhl_pure
+  · symm
+    rhl_swap left r₁ to_front
+    rhl_swap left s to_front
+    rhl_prob_le
+    rhl_rnd with s
+    rhl_rnd using hinv.invRerand.trans (Equiv.ofBijective _ (hinv.explainRerand_bijective s))
+      with r₁
+    rhl_rnd using Equiv.ofBijective _ (hinv.explainGb_bijective r₁) with r
+    have hrer := congrArg Rerandomized.circuit
+      (rc.rerand_explainRerand f (rc.explainGb r r₁) (hinv.invRerand r₁) s)
+    dsimp only [rerandTwice] at hrer
+    rw [hrer, rc.garble_explainGb, rerandGarbled, encode_permEncoding, hinv.rerand_invRerand,
+      hinv.rerand_invRerand]
+    rhl_pure
 
-/-- Running the left reduction on the real rerandomization-privacy view has the same output
-distribution as the real explainable-rerandomization experiment. -/
-theorem eval_explainRerandRealExperiment (rc : G.RandomnessComposition) (hinv : rc.Invertible)
-    (hcomp : ∀ (p q : G.Perm) (L : G.Label), G.act (G.comp p q) L = G.act q (G.act p L))
-    (f : F) (x : Fin m → Bool) (D : G.ExplainRerandView → ProbComp Bool) :
-    ProbComp.eval (G.explainRerandRealExperiment rc f x D) =
-      ProbComp.eval (G.rerandRealExperiment f x (G.explainRerandReductionLeft hinv f D)) := by
-  simp only [explainRerandRealExperiment, explainRerandRealView, explainRerandFixedRealView,
-    rerandRealExperiment, rerandRealView, explainRerandReductionLeft, ProbComp.eval_uniform,
-    rhl_inline]
-  rhl_swap left r₁ to_front
-  rhl_swap left r₂ to_front
-  rhl_swap right r after s
-  rhl_prob_le
-  rhl_rnd using hinv.invRerand with r₂
-  rhl_rnd using Equiv.ofBijective _ (hinv.explainRerand_bijective r₂) with r₁
-  rhl_rnd using Equiv.ofBijective _ (hinv.explainGb_bijective _) with r
-  rw [hinv.unexplainGb_explainGb, rc.garble_explainGb, rerandGarbled, rc.rerand_explainRerand,
-    rerandTwice, hinv.rerand_invRerand, encode_permEncoding, permInput_comp hcomp,
-    hinv.permInput_invRerand]
-  rhl_step
-
-/-- Running the left and right explainable-rerandomization reductions on the ideal
-rerandomization-privacy view gives the same output distribution. -/
-theorem eval_rerandIdealExperiment_explainRerandReductionRight (rc : G.RandomnessComposition)
-    (hinv : rc.Invertible) (f : F) (x : Fin m → Bool)
-    (D : G.ExplainRerandView → ProbComp Bool) :
-    ProbComp.eval (G.rerandIdealExperiment f x (G.explainRerandReductionRight f D)) =
-      ProbComp.eval (G.rerandIdealExperiment f x (G.explainRerandReductionLeft hinv f D)) := by
-  simp only [rerandIdealExperiment, rerandIdealView, ProbComp.eval_uniform, rhl_inline]
-  rhl_swap left s to_front
-  rhl_swap right s to_front
-  rhl_prob_le
-  rhl_rnd with t
-  simp only [explainRerandReductionRight, explainRerandReductionLeft, ProbComp.eval_uniform,
-    rhl_inline]
-  rhl_swap left s to_front
-  rhl_swap right s to_front
-  rhl_rnd with s
-  rhl_rnd using Equiv.ofBijective _ (hinv.explainGb_bijective s) with r
-  exact Game.PRHL.coupled_eq_iff.mpr (by rw [hinv.unexplainGb_explainGb])
-
-/-- **Explainable rerandomization from rerandomization privacy.** If the label action respects
-composition of permutations, then for every distinguisher `D` the explainable-rerandomization
-advantage of `D` is at most the sum of the rerandomization-privacy advantages of
-`explainRerandReductionLeft hinv f D` and `explainRerandReductionRight f D`. The intermediate
-hybrid is the right reduction on the ideal view, which equals the left reduction on the ideal
-view. -/
-theorem explainRerandAdvantage_le (rc : G.RandomnessComposition) (hinv : rc.Invertible)
-    (hcomp : ∀ (p q : G.Perm) (L : G.Label), G.act (G.comp p q) L = G.act q (G.act p L))
+/-- **Zero advantage for sampled-coin explainable rerandomization.** Under invertible randomness
+composition, every (unbounded) distinguisher `D` has advantage `0` against sampled-coin
+explainable rerandomization. -/
+theorem explainRerandAdvantage_eq_zero (rc : G.RandomnessComposition) (hinv : rc.Invertible)
     (f : F) (x : Fin m → Bool) (D : G.ExplainRerandView → ProbComp Bool) :
     Game.advantage (ProbComp.eval (G.explainRerandRealExperiment rc f x D))
-        (ProbComp.eval (G.explainRerandIdealExperiment f x D)) ≤
-      Game.advantage
-          (ProbComp.eval (G.rerandRealExperiment f x (G.explainRerandReductionLeft hinv f D)))
-          (ProbComp.eval (G.rerandIdealExperiment f x (G.explainRerandReductionLeft hinv f D))) +
-        Game.advantage
-          (ProbComp.eval (G.rerandRealExperiment f x (G.explainRerandReductionRight f D)))
-          (ProbComp.eval (G.rerandIdealExperiment f x (G.explainRerandReductionRight f D))) := by
-  rw [rerandRealExperiment_explainRerandReductionRight,
-    eval_explainRerandRealExperiment rc hinv hcomp,
-    eval_rerandIdealExperiment_explainRerandReductionRight rc hinv]
-  game_trans [ProbComp.eval (G.rerandIdealExperiment f x (G.explainRerandReductionLeft hinv f D))]
-    using [le_rfl, le_rfl]
+        (ProbComp.eval (G.explainRerandIdealExperiment f x D)) = 0 := by
+  simp only [explainRerandRealExperiment, explainRerandIdealExperiment, ProbComp.eval_bind,
+    eval_explainRerandRealView rc hinv, Game.advantage_self]
 
 /-! ### Zero error under bijectivity in the second argument -/
 
