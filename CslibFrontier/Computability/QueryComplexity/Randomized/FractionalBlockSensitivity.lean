@@ -134,27 +134,35 @@ theorem Computes.scaled_fractionalBlockSensitivityAt_le_expectedCost (h : μ.Com
       (fractionalBlockSensitivityAt_nonneg f x)).trans expectedCost_nonneg
 
 /-- Sharpness at positive error: read the single bit with probability `1/2`, and otherwise
-guess it with a fair coin. The error is `1/4` and the inputwise lower bound is `1/2`. -/
+guess it with a fair coin. With error at most `1/4`, the expected cost on the false input
+attains the lower bound of `1/2`. -/
 private example :
     ∃ μ : RandomizedDecisionTree (Fin 1) Bool,
-      μ.Computes (1 / 4) (fun x => x 0) ∧ μ.expectedCost (fun _ => false) = 1 / 2 := by
+      μ.Computes (1 / 4) (fun x => x 0) ∧
+      (1 - 2 * (1 / 4)) * fractionalBlockSensitivityAt (fun x : BitString 1 => x 0)
+        (fun _ => false) = μ.expectedCost (fun _ => false) ∧
+      μ.expectedCost (fun _ => false) = 1 / 2 := by
   let g (c : Fin 4) : DecisionTree (Fin 1) Bool :=
     if c = 0 then .leaf false else if c = 1 then .leaf true else .node 0 (.leaf false) (.leaf true)
   have hμ : (uniformMixture g).Computes (1 / 4) (fun x => x 0) := by
     intro x
     rw [errorProb_uniformMixture, ← Finset.sum_boole, Fintype.card_fin, Fin.sum_univ_four]
     cases hx : x 0 <;> norm_num [g, hx]
-  refine ⟨uniformMixture g, hμ, le_antisymm ?_ ?_⟩
-  · rw [expectedCost_uniformMixture, Fintype.expect_eq_sum_div_card, Fintype.card_fin,
+  have hcost : (uniformMixture g).expectedCost (fun _ => false) ≤ 1 / 2 := by
+    rw [expectedCost_uniformMixture, Fintype.expect_eq_sum_div_card, Fintype.card_fin,
       Fin.sum_univ_four]
     norm_num [g]
-  · have hfbs : (1 : ℝ) ≤ fractionalBlockSensitivityAt (fun x : BitString 1 => x 0)
-        (fun _ => false) := by
-      refine one_le_fractionalBlockSensitivityAt (B := {0}) ?_
-      simp [IsSensitiveBlock]
-    calc
-      (1 / 2 : ℝ) = (1 - 2 * (1 / 4)) * 1 := by norm_num
-      _ ≤ _ := mul_le_mul_of_nonneg_left hfbs (by norm_num)
-      _ ≤ _ := hμ.scaled_fractionalBlockSensitivityAt_le_expectedCost (fun _ => false)
+  have hfbs : (1 : ℝ) ≤ fractionalBlockSensitivityAt (fun x : BitString 1 => x 0)
+      (fun _ => false) := by
+    refine one_le_fractionalBlockSensitivityAt (B := {0}) ?_
+    simp [IsSensitiveBlock]
+  have hscaled : (1 / 2 : ℝ) ≤
+      (1 - 2 * (1 / 4)) * fractionalBlockSensitivityAt (fun x : BitString 1 => x 0)
+        (fun _ => false) := calc
+    (1 / 2 : ℝ) = (1 - 2 * (1 / 4)) * 1 := by norm_num
+    _ ≤ _ := mul_le_mul_of_nonneg_left hfbs (by norm_num)
+  have hbound := hμ.scaled_fractionalBlockSensitivityAt_le_expectedCost (fun _ => false)
+  exact ⟨uniformMixture g, hμ, le_antisymm hbound (hcost.trans hscaled),
+    le_antisymm hcost (hscaled.trans hbound)⟩
 
 end Cslib.RandomizedDecisionTree
