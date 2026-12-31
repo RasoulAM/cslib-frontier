@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Data.List.Basic
 public import Mathlib.Order.Basic
+import CslibFrontier.Foundations.Data.List.Filter
 
 /-!
 # Ranks and blocks in sorted lists
@@ -53,10 +54,8 @@ theorem Pairwise.filter_eq_takeWhile {α : Type*} {p : α → Bool} {l : List α
 theorem getElem?_filter_countP_take {α : Type*} (p : α → Bool) {l : List α} {r : ℕ}
     (hr : r < l.length) (hp : p l[r]) :
     (l.filter p)[(l.take r).countP p]? = some l[r] := by
-  have hl : l.filter p = (l.take r).filter p ++ l[r] :: (l.drop (r + 1)).filter p := by
-    conv_lhs => rw [← take_append_drop r l, drop_eq_getElem_cons hr]
-    rw [filter_append, filter_cons_of_pos hp]
-  rw [hl, countP_eq_length_filter, getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl
+  rw [← Nat.add_zero ((l.take r).countP p), ← getElem?_drop, ← filter_drop_eq_drop_countP,
+    drop_eq_getElem_cons hr, filter_cons_of_pos hp, getElem?_cons_zero]
 
 /-- In a list sorted by a key `f`, the entries with key `g` form one block, which starts after
 the entries with smaller key. -/

@@ -312,24 +312,10 @@ theorem Valid.filter_slice_eq {α : Type*} (xs : List α) (p : α → Bool)
     ((xs.drop l).take (r - l)).filter (fun x => p x == b) =
       ((xs.filter (fun x => p x == b)).drop (rt.rank b l)).take (rt.rank b r - rt.rank b l) := by
   rcases le_or_gt l r with hlr | hrl
-  · set q : α → Bool := fun x => p x == b
-    have hslice : (xs.drop l).take (r - l) = (xs.take r).drop l := by
-      rw [List.take_drop, Nat.add_sub_of_le hlr]
-    have hsplit : xs.take r = xs.take l ++ (xs.take r).drop l := by
-      conv_lhs => rw [← List.take_append_drop l (xs.take r)]
-      rw [List.take_take, Nat.min_eq_left hlr]
-    have hlen : ((xs.take l).filter q).length = rt.rank b l := by
-      rw [← List.countP_eq_length_filter, rank_eq_countP_take xs p hrt hbits b l]
-    have hmono : rt.rank b l ≤ rt.rank b r := hrt.rank_mono b hlr
-    have hdrop : ((xs.take r).filter q).drop (rt.rank b l) = ((xs.take r).drop l).filter q := by
-      conv_lhs => rw [hsplit, List.filter_append]
-      exact List.drop_left' hlen
-    rw [hslice, ← hdrop, hrt.filter_take_eq xs p hbits b r, List.take_drop,
-      Nat.add_sub_of_le hmono]
-  · have hzero : r - l = 0 := Nat.sub_eq_zero_of_le hrl.le
-    have hrmono : rt.rank b r - rt.rank b l = 0 :=
-      Nat.sub_eq_zero_of_le (hrt.rank_mono b hrl.le)
-    simp [hzero, hrmono]
+  · rw [← List.drop_take, Cslib.ForMathlib.List.filter_drop_eq_drop_countP,
+      List.take_take, Nat.min_eq_left hlr, ← rank_eq_countP_take xs p hrt hbits b l,
+      hrt.filter_take_eq xs p hbits b r, List.drop_take]
+  · simp [Nat.sub_eq_zero_of_le hrl.le, Nat.sub_eq_zero_of_le (hrt.rank_mono b hrl.le)]
 
 /-- Counting elements routed to bit `b` inside a half-open slice `(xs.drop l).take (r - l)` equals
 the rank difference `rt.rank b r - rt.rank b l`. -/
