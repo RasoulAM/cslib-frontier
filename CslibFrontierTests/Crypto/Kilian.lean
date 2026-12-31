@@ -7,7 +7,7 @@ Authors: Samuel Schlesinger
 import CslibFrontierTests.Crypto.MerkleTestHash
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Crypto.Computational.Kilian.Concrete
-import CslibFrontier.Crypto.Computational.Kilian.MicaliSoundness
+import CslibFrontier.Crypto.Computational.Kilian.MicaliConcrete
 import CslibFrontier.Computability.Complexity.Problems.SAT.Relation
 
 /-!
@@ -166,8 +166,9 @@ abbrev key : List Bool := [false, true]
 /-- Under `constHash`, the root of every tree is the key, and so is every path label. -/
 abbrev root : List Bool := key
 
-/-- Two runs on the same random string, opening its position to different bits. -/
+/-- First forged Kilian response opening the challenged bit to `true`. -/
 abbrev response₁ : KilianResponse := [[⟨true, [key]⟩]]
+/-- Second forged Kilian response opening the challenged bit to `false`. -/
 abbrev response₂ : KilianResponse := [[⟨false, [key]⟩]]
 
 -- Both runs are accepted.
@@ -1321,16 +1322,60 @@ example {H : List Bool → List Bool → List Bool} (hH : HashFamily H) :
       kilianVerify_kilianRespond (hacc [true] [true] headTrueRel_witness) key (hH.length_eq key) hρs
     simpa only [hok] using hrun.2.2
 
--- Non-vacuous `exists_micaliCSProof_of_npRelation` client on `headTrueRel`.
+-- Non-vacuous `exists_micaliCSProof_of_npRelation` client on `headTrueRel`, exercising honest
+-- prover polynomial query bounds, pure honest prover polynomial time, completeness, and rejection.
 example :
-    ∃ (V : PCPVerifier (List Bool)) (compile : List Bool × List Bool → List Bool),
+    ∃ (V : PCPVerifier (List Bool)) (compile : List Bool × List Bool → List Bool)
+      (c d : ℕ) (qProve : ℕ → ℕ),
       V.PolyTime encBits ∧
+      (∀ x, V.coins x ≤ c * (Nat.log 2 (encBits x).length + 1)) ∧
       ComputableInPolyTime compile (encProd encBits encBits) encBits ∧
+      PolynomiallyBounded qProve ∧
+      (∀ σ m,
+        OracleComp.IsCostBounded micaliFSCost
+          (micaliClamp V σ m (micaliProve V [true] (compile ([true], [true])))) 1 ∧
+        OracleComp.IsCostBounded micaliMTCost
+          (micaliClamp V σ m (micaliProve V [true] (compile ([true], [true]))))
+          ((1 + m * d) * (2 * 2 ^ kilianDepth V [true])) ∧
+        (1 + m * d) * (2 * 2 ^ kilianDepth V [true]) ≤ qProve (m + (encBits [true]).length)) ∧
       (∀ σ m, micaliHonestGame V [true] (compile ([true], [true])) σ m = PMF.pure true) ∧
       (∀ table, V.tableVerifier ([false], table) = false) := by
-  obtain ⟨V, compile, _, _, hV, _, _, hcompile, hmem, _, hcomplete, -, -⟩ :=
-    exists_micaliCSProof_of_npRelation headTrueRel
-  refine ⟨V, compile, hV, hcompile, hcomplete [true] [true] headTrueRel_witness, fun table => ?_⟩
+  obtain ⟨V, compile, c, d, qProve, hV, hcoins, _, hcompile, hqP, hproveQ, _, hmem, _, hcomplete,
+    -, -⟩ := exists_micaliCSProof_of_npRelation headTrueRel
+  refine ⟨V, compile, c, d, qProve, hV, hcoins, hcompile, hqP,
+    fun σ m => hproveQ σ m [true] (compile ([true], [true])),
+    hcomplete [true] [true] headTrueRel_witness, fun table => ?_⟩
+  by_contra htrue
+  exact headTrueRel_not_mem_false ((hmem [false]).mpr ⟨table, by simpa using htrue⟩)
+
+-- Non-vacuous `exists_micaliCSProof_of_mem_NP` client on `headTrueRel.language` (including pure
+-- honest-prover polynomial time).
+example :
+    ∃ (V : PCPVerifier (List Bool)) (c d : ℕ) (qProve : ℕ → ℕ),
+      V.PolyTime encBits ∧
+      (∀ x, V.coins x ≤ c * (Nat.log 2 (encBits x).length + 1)) ∧
+      (∀ x ρ, ρ.length = V.coins x → (V.queries (x, ρ)).length ≤ d) ∧
+      PolynomiallyBounded qProve ∧
+      (∀ (σ : ℕ) (hTree : List Bool → List Bool) (hFS : List Bool × List Bool → List (List Bool)),
+        (∀ y, (hTree y).length = σ) →
+        ComputableInPolyTime hTree encBits encBits →
+        ComputableInPolyTime hFS (encProd encBits encBits) (encList encBits) →
+        ComputableInPolyTime
+          (fun p : List Bool × List Bool =>
+            let prf := micaliProvePure hTree hFS V p.1 p.2
+            (prf.root, prf.response))
+          (encProd encBits encBits) (encProd encBits encKilianResponse)) ∧
+      (∃ table, V.tableVerifier ([true], table) = true ∧
+        ∀ σ m, micaliHonestGame V [true] table σ m = PMF.pure true) ∧
+      (∀ table, V.tableVerifier ([false], table) = false) := by
+  have hNP : headTrueRel.language ∈ NP encBits :=
+    (mem_NP_iff_exists_npRelation (enc := encBits)).mpr ⟨headTrueRel, rfl⟩
+  obtain ⟨V, c, d, qProve, hV, hcoins, hq, hqP, _, hpure, hmem, hcomplete, -, -⟩ :=
+    exists_micaliCSProof_of_mem_NP hNP
+  have hyes : [true] ∈ headTrueRel.language := ⟨[true], headTrueRel_witness⟩
+  obtain ⟨table, htable⟩ := (hmem [true]).mp hyes
+  refine ⟨V, c, d, qProve, hV, hcoins, hq, hqP, hpure,
+    ⟨table, htable, hcomplete [true] table htable⟩, fun table => ?_⟩
   by_contra htrue
   exact headTrueRel_not_mem_false ((hmem [false]).mpr ⟨table, by simpa using htrue⟩)
 
@@ -1352,11 +1397,379 @@ example :
     rw [SAT.language_npRelation]
     rintro ⟨σ, hσ⟩
     simp at hσ
-  obtain ⟨V, compile, _, _, hV, _, _, hcompile, hmem, hacc, hcomplete, -, -⟩ :=
+  obtain ⟨V, compile, _, _, _, hV, _, _, hcompile, _, _, _, hmem, hacc, hcomplete, -, -⟩ :=
     exists_micaliCSProof_of_npRelation SAT.npRelation
   exact ⟨V, compile, hV, hcompile, hacc _ _ hw, hcomplete _ _ hw,
     fun table => Bool.eq_false_iff.mpr fun htrue => hunsat ((hmem [[]]).mpr ⟨table, htrue⟩)⟩
 
+-- Non-vacuous `exists_micaliRawCSProof_of_npRelation` client on `SAT.npRelation`: exercises
+-- native oracle-machine honest prover `(t, q)` bounds, valid-cache ROM bisimulation for both
+-- `micaliProveWord` and `micaliVerifyRawWord`, raw completeness, framed wire length bound, and
+-- unsatisfiable rejection.
+example :
+    let φSat : CNF ℕ := [[(0, true)]]
+    let wSat : List Bool := SAT.padCertificate φSat [true]
+    let φUnsat : CNF ℕ := [[]]
+    ∃ (V : PCPVerifier (CNF ℕ)) (compile : CNF ℕ × List Bool → List Bool)
+      (c d : ℕ) (tProveBound qProveBound tWordBound : ℕ → ℕ),
+      ComputesOracleInTimeAndQueriesOn (encProd (encMicaliRawInput encCNF) encBits) encMicaliProof
+        (fun p => tProveBound (p.1.sigma + p.1.reps + (encCNF p.1.stmt).length + p.2.length))
+        (fun p => 1 + (1 + p.1.reps * d) * (2 * 2 ^ kilianDepth V p.1.stmt))
+        (fun p => micaliProveWord V encCNF c (p.1, compile (p.1.stmt, p.2))) ∧
+      (∀ m, 1 + (1 + m * d) * (2 * 2 ^ kilianDepth V φSat) ≤
+        qProveBound (m + (encCNF φSat).length)) ∧
+      (∀ σ m, ProbOracleComp.runWith
+          ((micaliWordCodec encCNF).functionOracle
+            (RandomOracle.answer (micaliOracleDist V σ m)))
+          (micaliProveWord V encCNF c (⟨σ, m, φSat⟩, compile (φSat, wSat))) (fun _ => none) =
+        OracleComp.runWith (RandomOracle.answer (micaliOracleDist V σ m))
+          (micaliProve V φSat (compile (φSat, wSat))) (fun _ => none)) ∧
+      (∀ σ m, micaliHonestRawGame V φSat (compile (φSat, wSat)) σ m = PMF.pure true) ∧
+      PolynomiallyBounded tWordBound ∧
+      (∀ table, V.tableVerifier (φUnsat, table) = false) ∧
+      ∃ C : ℕ, ∀ (σ m : ℕ) (hTree : List Bool → List Bool)
+        (hFS : CNF ℕ × List Bool → List (List Bool)),
+        (∀ y, (hTree y).length = σ) →
+        (hFS (φSat, kilianCommit (fun _ => hTree) V [] φSat (compile (φSat, wSat)))).length = m →
+        (∀ ρ ∈ hFS (φSat, kilianCommit (fun _ => hTree) V [] φSat (compile (φSat, wSat))),
+          ρ.length = V.coins φSat) →
+          (encMicaliProof (micaliProvePure hTree hFS V φSat (compile (φSat, wSat)))).length ≤
+            C * (σ + m + 1) ^ 2 * (Nat.log 2 (encCNF φSat).length + 1) := by
+  have hw : SAT.npRelation.IsWitness [[(0, true)]] (SAT.padCertificate [[(0, true)]] [true]) :=
+    SAT.isWitness_npRelation_iff.2 ⟨SAT.length_padCertificate (by decide), by decide⟩
+  have hunsat : ([[]] : CNF ℕ) ∉ SAT.npRelation.language := by
+    rw [SAT.language_npRelation]
+    rintro ⟨σ, hσ⟩
+    simp at hσ
+  obtain ⟨V, compile, c, d, tP, qP, tW, _, _, _, _, _, _, hprove, hqP, hbisimP, _, hmem, _,
+    hrawComp, htW, _, _, _, C, hsize⟩ := exists_micaliRawCSProof_of_npRelation SAT.npRelation
+  refine ⟨V, compile, c, d, tP, qP, tW, hprove, fun m => hqP m _,
+    fun σ m => hbisimP σ m _ _ (fun _ => none) (fun _ _ h => by simp at h),
+    hrawComp _ _ hw, htW,
+    fun table => Bool.eq_false_iff.mpr fun htrue => hunsat ((hmem [[]]).mpr ⟨table, htrue⟩),
+    C, fun σ m hTree hFS hlen hm hρs => (hsize σ m hTree hFS _ _ hlen hm hρs).2⟩
+
 end CslibFrontierTests.Crypto.KilianNP
+
+end
+
+section
+
+namespace CslibFrontierTests.Crypto.MicaliQualityWitnesses
+
+open Cslib Cslib.Complexity Cslib.Crypto Cslib.Encoding Cslib.Probability
+open scoped NNReal ENNReal
+
+-- Completeness, soundness, and tight `(1 / 2) ^ n` witness for upgraded `equivVerifier` in
+-- `Kilian.Concrete`: yes-instance `false ∈ {false}` accepts `[true]` and rejects `[false]`,
+-- honest Micali games accept with probability `1`, and `true ∉ {false}` has exact error `1 / 2`.
+example (σ m n : ℕ) :
+    equivVerifier.tableVerifier (false, [true]) = true ∧
+    equivVerifier.tableVerifier (false, [false]) = false ∧
+    (false ∈ ({false} : Set Bool) ↔ ∃ t, equivVerifier.tableVerifier (false, t) = true) ∧
+    (true ∈ ({false} : Set Bool) ↔ ∃ t, equivVerifier.tableVerifier (true, t) = true) ∧
+    micaliHonestGame equivVerifier false [true] σ m = PMF.pure true ∧
+    micaliHonestRawGame equivVerifier false [true] σ m = PMF.pure true ∧
+    Game.succProbability (ProbComp.eval
+      (kilianSoundnessGame (fun k _ => k) equivVerifier {false}
+        (constLeafKilianProver (fun k _ => k) true) n)) = (1 / 2 : ℝ≥0) ^ n := by
+  refine ⟨equivVerifier_tableVerifier_false, by decide,
+    equivVerifier_mem_iff_exists_tableVerifier false,
+    equivVerifier_mem_iff_exists_tableVerifier true,
+    micaliHonestGame_eq_pure_true equivVerifier equivVerifier_tableVerifier_false σ m,
+    micaliHonestRawGame_eq_pure_true equivVerifier equivVerifier_tableVerifier_false σ m,
+    succProbability_kilianSoundnessGame_constLeaf (H := fun k _ => k) (fun _ _ => rfl) true n⟩
+
+-- On-support reply clamping boundary witness: `micaliClampReply` preserves supported replies,
+-- truncates oversized `.inl` and `.inr` replies, pads short replies, and preserves ROM execution
+-- under `RandomOracle.answer (micaliOracleDist ...)`.
+example (σ m : ℕ) (P : ProbOracleComp (MicaliSpec Bool) (Bool × MicaliProof)) :
+    micaliClampReply equivVerifier 2 1 (.inl []) [true, false] = [true, false] ∧
+    micaliClampReply equivVerifier 2 1 (.inl []) [true, false, true] = [true, false] ∧
+    micaliClampReply equivVerifier 2 1 (.inl []) [true] = [true, false] ∧
+    micaliClampReply equivVerifier 2 1 (.inr (false, [])) [[true, false], [false]] = [[true]] ∧
+    micaliClampReply equivVerifier 2 2 (.inr (false, [])) [[]] = [[false], [false]] ∧
+    ProbOracleComp.runWith (RandomOracle.answer (micaliOracleDist equivVerifier σ m))
+        (micaliProbClamp equivVerifier σ m P) (fun _ => none) =
+      ProbOracleComp.runWith (RandomOracle.answer (micaliOracleDist equivVerifier σ m)) P
+        (fun _ => none) := by
+  exact ⟨by decide, by decide, by decide, by decide, by decide,
+    runWith_answer_micaliProbClamp equivVerifier σ m P (fun _ => none) (fun _ _ h => by simp at h)⟩
+
+-- Concrete word-oracle truncation boundary witness for `micaliProveWord`: against an adversarial
+-- word oracle returning an oversized 5-bit `.merkle` reply and an oversized 16-bit `.fs` reply
+-- (`encList encBits [[true], [false]]` plus 10 trailing bits, strictly exceeding
+-- `micaliFSReplyCap encBool 1 1 false = 3`), `micaliProveWord` truncates `.merkle` replies to
+-- exact width `σ = 2` and `.fs` replies to `3` bits, emitting a valid `σ = 2`-bit depth-1 proof.
+example :
+    let advOracle : MicaliWordOp × List Bool → ProbComp (List Bool) := fun req =>
+      match req.1 with
+      | .merkle => pure [true, false, true, true, true]
+      | .fs => pure (encList encBits [[true], [false]] ++ List.replicate 10 true)
+    (micaliProveWord equivVerifier encBool 1 (⟨2, 1, false⟩, [true])).run advOracle =
+      pure ⟨[true, false], [[⟨true, [[true, false]]⟩]]⟩ := by
+  intro advOracle
+  have hleaves : kilianLeaves (kilianTable equivVerifier false [true]) = [[true], [false]] := by
+    decide
+  have hcap : micaliFSReplyCap encBool 1 1 false = 3 := by decide
+  have htake : (encList encBits [[true], [false]] ++ List.replicate 10 true).take 3 =
+      encList encBits [[true]] := by
+    decide
+  have hdec : (Turing.MultiTapeTM.Decoder.list Turing.MultiTapeTM.Decoder.bits).decode
+      ((encList encBits [[true], [false]] ++ List.replicate 10 true).take 3) = [[true]] := by
+    rw [htake, (Turing.MultiTapeTM.Decoder.list Turing.MultiTapeTM.Decoder.bits).decode_enc]
+  have hmhash : ∀ msg, (merkleHashWord 2 msg).run advOracle = pure [true, false] := fun _ => by
+    simp [merkleHashWord, advOracle]
+  have hleaf : (merkleLeafLevelWord 2 [[true], [false]]).run advOracle =
+      pure [[true, false], [true, false]] := by
+    have hr : List.range (2 ^ Nat.clog 2 ([[true], [false]] : List (List Bool)).length) = [0, 1] :=
+      by decide
+    simp only [merkleLeafLevelWord, hr, List.mapM_cons, List.mapM_nil, ProbOracleComp.run_bind,
+      ProbOracleComp.run_pure, hmhash, pure_bind]
+  have hpar : (merkleParentsWord 2 [[true, false], [true, false]]).run advOracle =
+      pure [[true, false]] := by
+    have hr : List.range (([[true, false], [true, false]] : List (List Bool)).length / 2) = [0] :=
+      by decide
+    simp only [merkleParentsWord, hr, List.mapM_cons, List.mapM_nil, ProbOracleComp.run_bind,
+      ProbOracleComp.run_pure, hmhash, pure_bind]
+  have hclog : Nat.clog 2 ([[true], [false]] : List (List Bool)).length = 1 := by decide
+  have hroot : (merkleRootWord 2 [[true], [false]]).run advOracle = pure [true, false] := by
+    simp only [merkleRootWord, hclog, ProbOracleComp.run_bind, hleaf, pure_bind, OracleComp.iterate,
+      hpar, ProbOracleComp.run_pure, List.headD_cons]
+  have hpath : (merklePathWord 2 [[true], [false]] 0).run advOracle = pure [[true, false]] := by
+    have hsib : ([[true, false], [true, false]] : List (List Bool)).getD (merkleSibling 0) [] =
+        [true, false] := by
+      decide
+    simp only [merklePathWord, hclog, ProbOracleComp.run_bind, hleaf, pure_bind, OracleComp.iterate,
+      merklePathStepWord, hpar, ProbOracleComp.run_pure, hsib, List.nil_append]
+  have hcoins : equivVerifier.coins false = 1 := rfl
+  have hq : equivVerifier.queries (false, [true]) = [0] := rfl
+  have hpos : kilianPosition equivVerifier false 0 = 0 := by decide
+  have htab : (kilianTable equivVerifier false [true]).getD 0 false = true := by decide
+  have hfs_run : (List.take 3 <$> ProbOracleComp.query
+      (spec := fun _ : MicaliWordOp × List Bool => List Bool)
+      (.fs, encProd encBool encBits (false, [true, false]))).run advOracle =
+      pure ((encList encBits [[true], [false]] ++ List.replicate 10 true).take 3) := by
+    simp [advOracle]
+  simp only [micaliProveWord, hleaves, hcap, ProbOracleComp.run_bind, hroot, pure_bind, hfs_run,
+    hdec, hcoins, List.take_succ_cons, List.take_zero, List.length_cons, List.length_nil,
+    Nat.sub_self, List.replicate_zero, List.append_nil, List.map_cons, List.map_nil,
+    kilianRespondWord, List.mapM_cons, List.mapM_nil, kilianOpenWord, hq, hpos, hpath, htab,
+    ProbOracleComp.run_pure]
+
+-- Positive on-support soundness witness: honest `micaliProve equivVerifier true [false]` (whose
+-- unconditional query count is unbounded on arbitrary oversized `.inr` replies) satisfies
+-- on-support query bounds and discharges `micaliSoundness_bound_of_prover_verifier_onSupport`,
+-- and an oversized structured prover `P_big N` discharges it with `q_V = 2 * m` independent of `N`.
+example (σ m N : ℕ) :
+    let P : ProbOracleComp (MicaliSpec Bool) (Bool × MicaliProof) :=
+      OracleComp.liftRight (spec₁ := unifSpec) (do
+        let prf ← micaliProve equivVerifier true [false]
+        return (true, prf))
+    let P_big : ProbOracleComp (MicaliSpec Bool) (Bool × MicaliProof) :=
+      pure (true, ⟨List.replicate σ false, List.replicate N [⟨true, []⟩]⟩)
+    let t_MT := (1 + m * 1) * (2 * 2 ^ kilianDepth equivVerifier true)
+    micaliSoundnessGame equivVerifier {false} P σ m true ≤
+      ((1 + 1 : ℕ) : ℝ≥0∞) * (1 / 2) ^ m +
+        ((t_MT + 2 * m : ℕ) : ℝ≥0∞) *
+          (((3 * (t_MT + 2 * m) + (1 + 1) : ℕ) : ℝ≥0∞) * ((1 : ℝ≥0∞) / 2 ^ σ)) ∧
+    micaliSoundnessGame equivVerifier {false} P_big σ m true ≤
+      ((0 + 1 : ℕ) : ℝ≥0∞) * (1 / 2) ^ m +
+        ((0 + 2 * m : ℕ) : ℝ≥0∞) *
+          (((3 * (0 + 2 * m) + (0 + 1) : ℕ) : ℝ≥0∞) * ((1 : ℝ≥0∞) / 2 ^ σ)) := by
+  intro P P_big t_MT
+  have hdepth : ∀ x : Bool, kilianDepth equivVerifier x = 1 := fun x => by cases x <;> decide
+  have hV : ∀ x prf, OracleComp.IsCostBounded micaliMTCost
+      (micaliClamp equivVerifier σ m (micaliVerify equivVerifier x prf)) (2 * m) := fun x prf =>
+    (isCostBounded_micaliMTCost_micaliClamp_micaliVerify (V := equivVerifier) (d := 1)
+      (fun _ _ => by simp [equivVerifier]) prf).mono (by
+        rw [hdepth]
+        omega)
+  have hMT :
+      OracleComp.IsCostBounded micaliProbMTCost (micaliProbClamp equivVerifier σ m P) t_MT := by
+    have h1 := isCostBounded_micaliMTCost_micaliClamp_micaliProve (V := equivVerifier) (σ := σ)
+      (m := m) (d := 1) (x := true) (fun _ _ => by simp [equivVerifier]) [false]
+    have h2 : OracleComp.IsCostBounded micaliMTCost
+        (micaliClamp equivVerifier σ m (do
+          let prf ← micaliProve equivVerifier true [false]
+          return (true, prf))) t_MT := by
+      simp only [micaliClamp, OracleComp.interpret_bind, OracleComp.interpret_pure]
+      exact h1.bind (m := 0) fun _ => OracleComp.IsCostBounded.pure _ 0
+    simpa only [P, micaliProbClamp_liftRight] using
+      h2.liftRight (cost := micaliProbMTCost) fun _ => le_rfl
+  have hFS : OracleComp.IsCostBounded micaliProbFSCost (micaliProbClamp equivVerifier σ m P) 1 := by
+    have h1 := isCostBounded_micaliFSCost_micaliClamp_micaliProve equivVerifier σ m true [false]
+    have h2 : OracleComp.IsCostBounded micaliFSCost
+        (micaliClamp equivVerifier σ m (do
+          let prf ← micaliProve equivVerifier true [false]
+          return (true, prf))) 1 := by
+      simp only [micaliClamp, OracleComp.interpret_bind, OracleComp.interpret_pure]
+      exact h1.bind (m := 0) fun _ => OracleComp.IsCostBounded.pure _ 0
+    simpa only [P, micaliProbClamp_liftRight] using
+      h2.liftRight (cost := micaliProbFSCost) fun _ => le_rfl
+  exact ⟨micaliSoundness_bound_of_prover_verifier_onSupport equivVerifier {false} σ m
+      equivVerifier_sound hMT hFS (fun x prf _ => hV x prf),
+    micaliSoundness_bound_of_prover_verifier_onSupport equivVerifier {false} σ m
+      equivVerifier_sound (OracleComp.IsCostBounded.pure _ 0) (OracleComp.IsCostBounded.pure _ 0)
+      (fun x prf _ => hV x prf)⟩
+
+-- Positive on-support raw soundness witness for an adaptive prover `P_adapt` querying `.inl []`
+-- and emitting the digest as its statement (excluded under off-support `P_adapt.support`), plus
+-- negative witness showing a 1-FS-query prover fails on-support budget `0`.
+example (σ m : ℕ) :
+    let V : PCPVerifier (List Bool) := ⟨fun x => x.length, fun _ => [0], fun _ => false⟩
+    let P_adapt : ProbOracleComp (MicaliSpec (List Bool)) (List Bool × List Bool) := do
+      let h ← ProbOracleComp.query (spec := MicaliSpec (List Bool)) (.inl [])
+      return (h, [])
+    let P_fs : ProbOracleComp (MicaliSpec Bool) (Bool × MicaliProof) := do
+      let _ ← ProbOracleComp.query (spec := MicaliSpec Bool) (.inr (true, []))
+      return (true, ⟨[], []⟩)
+    (∀ x raw, (x, raw) ∈ (micaliProbClamp V σ m P_adapt).support → x.length = σ) ∧
+    micaliRawSoundnessGame V ∅ P_adapt σ m true ≤
+      ((0 + 1 : ℕ) : ℝ≥0∞) * (1 / 2) ^ m +
+        ((1 + m * 1 * (σ + 1) : ℕ) : ℝ≥0∞) *
+          (((3 * (1 + m * 1 * (σ + 1)) + (0 + 1) : ℕ) : ℝ≥0∞) * ((1 : ℝ≥0∞) / 2 ^ σ)) ∧
+    ¬ OracleComp.IsCostBounded micaliProbFSCost (micaliProbClamp equivVerifier σ m P_fs) 0 := by
+  intro V P_adapt P_fs
+  have hsupp : ∀ x raw, (x, raw) ∈ (micaliProbClamp V σ m P_adapt).support → x.length = σ := by
+    intro x raw hmem
+    rw [support_micaliProbClamp] at hmem
+    obtain ⟨h, hh, hpure⟩ := OracleComp.mem_supportWith_bind_iff.mp hmem
+    have hlen : h.length = σ := by simpa [MicaliProbSupportReply, MicaliSupportReply] using hh
+    rw [OracleComp.supportWith_pure, Set.mem_singleton_iff] at hpure
+    exact (Prod.mk.inj hpure).1 ▸ hlen
+  have hMT : OracleComp.IsCostBounded micaliProbMTCost (micaliProbClamp V σ m P_adapt) 1 :=
+    isCostBounded_micaliProbClamp_of_isCostBounded <|
+      (ProbOracleComp.isCostBounded_query (spec := MicaliSpec (List Bool)) micaliMTCost
+        (.inl [])).bind (m := 0) fun _ => OracleComp.IsCostBounded.pure _ 0
+  have hFS : OracleComp.IsCostBounded micaliProbFSCost (micaliProbClamp V σ m P_adapt) 0 :=
+    isCostBounded_micaliProbClamp_of_isCostBounded <|
+      ((ProbOracleComp.isCostBounded_query (spec := MicaliSpec (List Bool)) micaliFSCost
+        (.inl [])).bind (m := 0) fun _ => OracleComp.IsCostBounded.pure _ 0).mono
+        (by simp [micaliFSCost])
+  have hdepth : ∀ x raw, (x, raw) ∈ (micaliProbClamp V σ m P_adapt).support →
+      m * 1 * (kilianDepth V x + 1) ≤ m * 1 * (σ + 1) := by
+    intro x raw hmem
+    have hx := hsupp x raw hmem
+    have hd : kilianDepth V x ≤ σ := by
+      have hqt := kilianDepth_le (V := V) (x := x) (q := 1) (fun _ _ => by simp [V])
+      simpa [V, hx] using hqt
+    exact Nat.mul_le_mul_left (m * 1) (Nat.succ_le_succ hd)
+  refine ⟨hsupp, micaliRawSoundness_bound_onSupport V ∅ σ m 1
+      (fun x _ π => by
+        have h0 : V.acceptCount x π = 0 := by
+          simp [PCPVerifier.acceptCount, acceptCount, PCPVerifier.accepts, V]
+        simp [h0])
+      (fun _ _ _ => by simp [V]) hMT hFS hdepth, fun h0 => ?_⟩
+  simp only [P_fs, micaliProbClamp, ProbOracleComp.query, OracleComp.interpret_bind,
+    OracleComp.interpret_query, OracleComp.interpret_pure, bind_map_left] at h0
+  have hle := (OracleComp.IsCostBounded.liftBind_iff.mp h0).1
+  simp [micaliProbFSCost, micaliFSCost] at hle
+
+-- Complete 1-query, exact `σ`-bit-root, depth-1 Merkle-committing prover/verifier witnesses from
+-- `MicaliConcrete`: yes-instance completeness, no-instance soundness, and `n`-dependent positive
+-- and negative `WithinMicali` / `WithinMicaliRaw` witnesses.
+example (n : ℕ) :
+    natBitVerifier.tableVerifier (0, [true]) = true ∧
+    natBitVerifier.tableVerifier (0, [false]) = false ∧
+    (0 ∈ ({0} : Set ℕ) ↔ ∃ t, natBitVerifier.tableVerifier (0, t) = true) ∧
+    (n + 1 ∈ ({0} : Set ℕ) ↔ ∃ t, natBitVerifier.tableVerifier (n + 1, t) = true) ∧
+    micaliHonestGame natBitVerifier 0 [true] (n + 8) (n + 1) = PMF.pure true ∧
+    micaliHonestRawGame natBitVerifier 0 [true] (n + 8) (n + 1) = PMF.pure true ∧
+    WithinMicali natBitVerifier (fun k => k + 8) (fun k => k + 1) n ⟨2, n, 2 * (n + 1)⟩
+      (fun k => natGrindProver (k + 1) k) ∧
+    WithinMicaliRaw natBitVerifier (fun k => k + 8) (fun k => k + 1) 1 n ⟨2, n, 2 * (n + 1)⟩
+      (fun k => natGrindRawProver (k + 1) k) ∧
+    ¬ WithinMicaliRaw natBitVerifier (fun k => k + 8) (fun k => k + 1) 1 n ⟨2, 0, 0⟩
+      (fun _ => pure (1, [])) ∧
+    ¬ WithinMicali natBitVerifier (fun k => k + 8) (fun k => k + 1) n ⟨0, n, 2 * (n + 1)⟩
+      (fun k => natGrindProver (k + 1) k) := by
+  refine ⟨natBitVerifier_tableVerifier_zero, by decide,
+    natBitVerifier_mem_iff_exists_tableVerifier 0,
+    natBitVerifier_mem_iff_exists_tableVerifier (n + 1),
+    micaliHonestGame_eq_pure_true natBitVerifier natBitVerifier_tableVerifier_zero (n + 8) (n + 1),
+    micaliHonestRawGame_eq_pure_true natBitVerifier natBitVerifier_tableVerifier_zero
+      (n + 8) (n + 1),
+    withinMicali_natGrindProver (fun k => k + 8) (fun k => k + 1) n ⟨2, n, 2 * (n + 1)⟩
+      le_rfl le_rfl le_rfl,
+    withinMicaliRaw_natGrindRawProver (fun k => k + 8) (fun k => k + 1) n ⟨2, n, 2 * (n + 1)⟩
+      le_rfl le_rfl le_rfl,
+    fun h => ?_, fun h => ?_⟩
+  · have hmem : ((1, ([] : List Bool)) : ℕ × List Bool) ∈
+        (micaliProbClamp natBitVerifier (n + 8) (n + 1) (pure (1, []))).support := by
+      simp [micaliProbClamp]
+    have hbd := h.2.2 1 [] hmem
+    have hd : kilianDepth natBitVerifier 1 = 1 := by
+      simp only [kilianDepth, PCPVerifier.queryTable, natBitVerifier]
+      decide
+    rw [hd] at hbd
+    dsimp only at hbd
+    omega
+  · have hbd : OracleComp.IsCostBounded micaliProbMTCost
+        (micaliProbClamp natBitVerifier (n + 8) (n + 1) (natGrindProver (n + 1) n)) 0 := h.1
+    simp only [natGrindProver, micaliProbClamp, ProbOracleComp.query, OracleComp.interpret_bind,
+      OracleComp.interpret_query, bind_map_left] at hbd
+    have hle := (OracleComp.IsCostBounded.liftBind_iff.mp hbd).1
+    simp [micaliProbMTCost, micaliMTCost] at hle
+
+-- Quantitative `< 1` bound witness (`7 / 16 ≤ 31 / 32 < 1` at `m = 2, σ = 8, t_FS = 1`,
+-- `r = ⟨2, 1, 4⟩`), matching structured and raw grinding success probabilities, and refutation
+-- witnesses exercising `not_succWithin_micali_natGrinding` and
+-- `not_succWithin_micaliRaw_natGrinding` together with calibrated `Game.SuccWithin` bounds for
+-- `natBitVerifier`.
+example :
+    Game.succProbability (micaliSoundnessGame natBitVerifier {0} (natGrindProver 2 1) 8 2) =
+      (7 / 16 : ℝ≥0) ∧
+    Game.succProbability (micaliRawSoundnessGame natBitVerifier {0} (natGrindRawProver 2 1) 8 2) =
+      (7 / 16 : ℝ≥0) ∧
+    micaliSoundnessErr (fun _ => 8) (fun _ => 2) 0 ⟨2, 1, 4⟩ = (31 / 32 : ℝ≥0) ∧
+    (7 / 16 : ℝ≥0) ≤ micaliSoundnessErr (fun _ => 8) (fun _ => 2) 0 ⟨2, 1, 4⟩ ∧
+    micaliSoundnessErr (fun _ => 8) (fun _ => 2) 0 ⟨2, 1, 4⟩ < 1 ∧
+    ¬ Game.SuccWithin (fun P n => micaliSoundnessGame natBitVerifier {0} (P n) 8 2)
+        (WithinMicali natBitVerifier (fun _ => 8) (fun _ => 2)) (fun _ _ => (1 / 4 : ℝ≥0)) ∧
+    ¬ Game.SuccWithin (fun P n => micaliRawSoundnessGame natBitVerifier {0} (P n) 8 2)
+        (WithinMicaliRaw natBitVerifier (fun _ => 8) (fun _ => 2) 1) (fun _ _ => (1 / 4 : ℝ≥0)) ∧
+    Game.SuccWithin
+        (fun P n => micaliRawSoundnessGame natBitVerifier {0} (P n)
+          (micaliCalibratedDigest (n + 1) 2 n (2 * (n + 1)))
+          (micaliCalibratedReps (n + 1) n))
+        (fun n _ P => WithinMicaliRaw natBitVerifier
+          (fun k => micaliCalibratedDigest (k + 1) 2 k (2 * (k + 1)))
+          (fun k => micaliCalibratedReps (k + 1) k) 1 n ⟨2, n, 2 * (n + 1)⟩ P)
+        (fun n (_ : Unit) => ((2 : ℝ≥0)⁻¹) ^ (n + 1)) := by
+  have h716 : 1 - (1 - (1 / 2 : ℝ≥0) ^ 2) ^ (1 + 1) = (7 / 16 : ℝ≥0) := by
+    rw [← NNReal.coe_inj, NNReal.coe_sub (pow_le_one₀ (by positivity) tsub_le_self),
+      NNReal.coe_pow, NNReal.coe_sub (by exact_mod_cast (by norm_num : (1 / 2 : ℝ) ^ 2 ≤ 1))]
+    norm_num
+  have hstruct : Game.succProbability
+      (micaliSoundnessGame natBitVerifier {0} (natGrindProver 2 1) 8 2) = (7 / 16 : ℝ≥0) :=
+    (succProbability_micali_natGrinding 8 2 1).trans h716
+  have hraw : Game.succProbability
+      (micaliRawSoundnessGame natBitVerifier {0} (natGrindRawProver 2 1) 8 2) = (7 / 16 : ℝ≥0) :=
+    (succProbability_micaliRaw_natGrinding 8 2 1).trans h716
+  have herr : micaliSoundnessErr (fun _ => 8) (fun _ => 2) 0 ⟨2, 1, 4⟩ = (31 / 32 : ℝ≥0) := by
+    unfold micaliSoundnessErr
+    rw [← NNReal.coe_inj]
+    push_cast
+    norm_num
+  have hlt : (1 / 4 : ℝ≥0) < 1 - (1 - (1 / 2 : ℝ≥0) ^ 2) ^ (1 + 1) := by
+    rw [h716]
+    exact_mod_cast (by norm_num : (1 / 4 : ℝ) < 7 / 16)
+  refine ⟨hstruct, hraw, herr,
+    by
+      rw [herr]
+      exact_mod_cast (by norm_num : (7 / 16 : ℝ) ≤ 31 / 32),
+    by
+      rw [herr]
+      exact_mod_cast (by norm_num : (31 / 32 : ℝ) < 1),
+    not_succWithin_micali_natGrinding (fun _ => 8) (fun _ => 2) (n₀ := 0) (r := ⟨2, 1, 4⟩)
+      le_rfl le_rfl hlt,
+    not_succWithin_micaliRaw_natGrinding (fun _ => 8) (fun _ => 2) (n₀ := 0) (r := ⟨2, 1, 4⟩)
+      le_rfl le_rfl hlt,
+    succWithin_micaliRawSoundnessGame_calibrated natBitVerifier {0} (fun n => n + 1)
+      (fun n => ⟨2, n, 2 * (n + 1)⟩) 1 natBitVerifier_sound
+      (fun _ _ _ => by simp [natBitVerifier])⟩
+
+end CslibFrontierTests.Crypto.MicaliQualityWitnesses
 
 end
