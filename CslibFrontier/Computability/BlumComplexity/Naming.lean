@@ -78,9 +78,9 @@ argument (quiet-set stabilization).
 
 ## Main results
 
-* `Cslib.BlumComplexity.BlumMeasure.partrec_name`: the names are uniformly partial recursive.
 * `Cslib.BlumComplexity.BlumMeasure.computablePred_mem_name`: the graph of `Φ.name i` is
   decidable, uniformly in `i`.
+* `Cslib.BlumComplexity.BlumMeasure.partrec_name`: the names are uniformly partial recursive.
 * `Cslib.BlumComplexity.BlumMeasure.dom_name`: `Φ.name i x` is defined wherever `φ_i x` is.
 * `Cslib.BlumComplexity.BlumMeasure.eventually_cost_le_name_iff`: for a total `φ_i = t` with name
   `t'`, every program halts within `t` almost everywhere if and only if it halts within `t'` almost
@@ -636,16 +636,6 @@ private theorem mem_name {i : Code} {x v : ℕ} :
 
 variable (Φ)
 
-/-- The names are uniformly partial recursive. -/
-theorem partrec_name : Partrec₂ Φ.name := by
-  have hd : Computable₂ fun (q : Code × ℕ) (z : ℕ) =>
-      @decide (Defd Φ q.1 q.2 z) (Classical.dec _) :=
-    (@ComputablePred.decide _ _ _ (fun _ => Classical.dec _)
-      (computablePred_defd Φ (Computable.fst.comp Computable.fst)
-        (Computable.snd.comp Computable.fst) Computable.snd)).to₂
-  exact (Partrec.rfind hd.partrec₂).map (computable_val Φ (Computable.fst.comp Computable.fst)
-    (Computable.snd.comp Computable.fst) Computable.snd).to₂
-
 /-- Input argument `q.2.1` in a graph-membership triple `(code, x, y)`. -/
 abbrev nameInput (q : Code × ℕ × ℕ) : ℕ := q.2.1
 
@@ -670,6 +660,16 @@ theorem computablePred_mem_name :
   rw [mem_name]
   exact ⟨fun ⟨z, _, hz⟩ => ⟨z, hz⟩, fun ⟨z, hd, hv⟩ =>
     ⟨z, Nat.lt_succ_of_le ((le_val (Φ := Φ) _ _ z).trans_eq hv), hd, hv⟩⟩
+
+/-- The names are uniformly partial recursive. -/
+theorem partrec_name : Partrec₂ Φ.name := by
+  have hreindex : Computable (fun q : (Code × ℕ) × ℕ => (q.1.1, q.1.2, q.2)) :=
+    (Computable.fst.comp Computable.fst).pair
+      ((Computable.snd.comp Computable.fst).pair Computable.snd)
+  apply ForMathlib.Partrec.of_computablePred_mem (f := fun q : Code × ℕ => Φ.name q.1 q.2)
+  refine (Φ.computablePred_mem_name.comp hreindex).of_eq ?_
+  rintro ⟨⟨i, x⟩, z⟩
+  rfl
 
 variable {Φ}
 

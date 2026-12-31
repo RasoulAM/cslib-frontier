@@ -22,11 +22,12 @@ register_result "blum-measured-family-honesty" where
         (author PDF pp. 44-46)" }
   ]
   theorems := [Cslib.BlumComplexity.BlumMeasure.exists_isHonest_of_measured]
-  scope := "For any Blum measure on Nat.Partrec.Code and any code family with a uniformly \
-    computable graph, one total computable g bounds a program for each member on defined inputs \
-    at or above a cutoff that may depend on the member's index, preserving divergence exactly. \
-    The graph decider recovers the source's computable index map by unbounded search and uniform \
-    compilation, without bounding the costs of the original codes. The proof enumerates code \
-    indices by natural numbers and uses a finite sum instead of the hint's maximum. \
+  scope := "For any Blum measure on Nat.Partrec.Code and any family of partial functions on \
+    the natural numbers with a Primcodable index type and a uniformly computable graph, one total \
+    computable g bounds a program for each member on defined inputs at or above a cutoff that \
+    may depend on the member's index. The programs are recovered by unbounded search and uniform \
+    compilation, preserving domains and values exactly. The source indexes by natural numbers \
+    and starts with a computable map to programs; the proof here skips invalid index codes and \
+    uses a finite sum instead of the hint's maximum. \
     Author PDF: https://www.piergiorgioodifreddi.it/wp-content/uploads/2010/10/CRT2.pdf#page=47 \
     (SHA-256 e4d2fb16cd8b016633e716837702f1ec171dbb4c06a601e9a7b316c5a9520588)."

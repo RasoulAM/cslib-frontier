@@ -327,18 +327,32 @@ theorem Partrec.rePred_mem {α σ : Type*} [Primcodable α] [Primcodable σ] {f 
 
 namespace Cslib.ForMathlib.Partrec
 
-/-- A partial function with computable graph is partial recursive: search for its unique output
-and diverge if there is no output. -/
-theorem of_computablePred_mem {α : Type*} [Primcodable α] {f : α →. ℕ}
-    (hf : ComputablePred fun q : α × ℕ => q.2 ∈ f q.1) : Partrec f := by
+/-- A partial function with computable graph is partial recursive: search valid output encodings
+for its unique value, diverging if there is none. -/
+theorem of_computablePred_mem {α β : Type*} [Primcodable α] [Primcodable β] {f : α →. β}
+    (hf : ComputablePred fun q : α × β => q.2 ∈ f q.1) : Partrec f := by
   obtain ⟨b, hb, hpb⟩ := ComputablePred.computable_iff.1 hf
-  have hp : Partrec₂ fun (a : α) (n : ℕ) => Part.some (b (a, n)) := hb.partrec
-  refine (Partrec.rfind hp).of_eq fun a => Part.ext fun z => Nat.mem_rfind.trans ?_
-  have hmem (w : ℕ) : (b (a, w) = true) = (w ∈ f a) :=
-    (congrFun hpb (a, w)).symm
-  simp only [Part.mem_some_iff, eq_comm (a := true), eq_comm (a := false), Bool.eq_false_iff,
-    ne_eq, hmem]
-  exact ⟨fun hz => hz.1, fun hz => ⟨hz, fun hw hw' => hw.ne (Part.mem_unique hw' hz)⟩⟩
+  let step (a : α) (n : ℕ) : Option β :=
+    (Encodable.decode₂ β n).bind fun y => bif b (a, y) then some y else none
+  have hstep : Computable₂ step :=
+    Computable.option_bind (Primrec.decode₂.to_comp.comp Computable.snd)
+      (Computable.cond (hb.comp ((Computable.fst.comp Computable.fst).pair Computable.snd))
+        (Computable.option_some.comp Computable.snd) (Computable.const none)).to₂
+  have sound {a n y} (hy : y ∈ step a n) : y ∈ f a := by
+    obtain ⟨w, -, hw⟩ := Option.bind_eq_some_iff.1 (Option.mem_def.1 hy)
+    cases hbw : b (a, w) with
+    | false => simp [hbw] at hw
+    | true =>
+      rw [hbw, Bool.cond_true, Option.some.injEq] at hw
+      exact hw ▸ (congrFun hpb (a, w)).to_iff.2 hbw
+  refine (Partrec.rfindOpt hstep).of_eq fun a => Part.ext fun y => ⟨?_, ?_⟩
+  · exact fun hy => (Nat.rfindOpt_spec hy).elim fun _ hw => sound hw
+  · intro hy
+    have hs : y ∈ step a (Encodable.encode y) := by
+      simp [step, Encodable.decode₂_encode, (congrFun hpb (a, y)).to_iff.1 hy]
+    obtain ⟨w, hw⟩ := Part.dom_iff_mem.1 (Nat.rfindOpt_dom.2 ⟨_, y, hs⟩)
+    obtain ⟨_, hs'⟩ := Nat.rfindOpt_spec hw
+    exact Part.mem_unique (sound hs') hy ▸ hw
 
 end Cslib.ForMathlib.Partrec
 
