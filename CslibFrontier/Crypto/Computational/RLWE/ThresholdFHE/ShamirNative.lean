@@ -14,7 +14,6 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Factorial
 import CslibFrontier.Computability.PolyTime.Int.ExactDiv
-import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.LinearNative
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -237,7 +236,7 @@ private theorem shamirCombineResidues_q1 (d n : ℕ) (coalition : List ℕ)
       scaleResidues 1 ((lagrangeIntList n (coalition.map fun j => min j n) (min i n) %
         ((1 : ℕ) : ℤ)).toNat) (padResidues d 1 (partials.getD (min i n) []))).foldl (addResidues 1)
       (List.replicate d 0) = List.replicate d 0 :=
-    SlotBatching.foldl_addResidues_replicate_zero d 1 _ fun l hl => by
+    foldl_addResidues_replicate_zero d 1 _ fun l hl => by
       rcases List.mem_map.mp hl with ⟨_, _, rfl⟩
       exact List.ext_getElem (by simp [scaleResidues, padResidues]) fun _ _ _ => by
         simp [scaleResidues]
@@ -256,7 +255,7 @@ private theorem shamirCombineResidues_empty_eq {d q n : ℕ} {coalition : List �
         (q : ℤ)).toNat)
         (padResidues d q ((List.ofFn fun j => polyResidues (partials j).coeffs).getD
           (min i n) []))).foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 :=
-    SlotBatching.foldl_addResidues_replicate_zero d q _ fun l hl => by
+    foldl_addResidues_replicate_zero d q _ fun l hl => by
       rcases List.mem_map.mp hl with ⟨i, hi, rfl⟩
       rw [Nat.min_eq_right (hout i hi), List.getD_eq_getElem?_getD,
         List.getElem?_eq_none (by simp), Option.getD_none]

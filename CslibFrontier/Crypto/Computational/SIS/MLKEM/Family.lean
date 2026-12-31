@@ -763,10 +763,6 @@ private theorem lt_of_mem_compressResidues {q d x : ℕ} {a : List ℕ}
   have h₂ := Int.emod_lt_of_pos ((2 * ((2 ^ d : ℕ) : ℤ) * y + q) / (2 * (q : ℤ))) hp
   omega
 
-private theorem length_addResidues_le (q : ℕ) (a b : List ℕ) :
-    (addResidues q a b).length ≤ a.length := by
-  simp [addResidues]
-
 /-- Ciphertext words are at most `ctLength P` bits long, for every public-key word, message and
 coin word. -/
 theorem length_encDetWord_le (P : Params) (pk m coins : List Bool) :
@@ -794,13 +790,16 @@ theorem length_encDetWord_le (P : Params) (pk m coins : List Bool) :
           (cbdVecResidues P.k P.n P.q P.η₁ (coins.take (P.k * (P.n * (2 * P.η₁))))))
           ((cbdVecResidues P.k P.n P.q P.η₂ ((coins.drop (P.k * (P.n * (2 * P.η₁)))).take
             (P.k * (P.n * (2 * P.η₂))))).getD i [])).length ≤ P.n :=
-        (length_addResidues_le _ _ _).trans (by simp [negacyclicInnerResidues])
+        ((length_addResidues _ _ _).trans_le (Nat.min_le_left _ _)).trans
+          (by simp [negacyclicInnerResidues])
       have := hcomp (d := P.du) hle
       dsimp only [Function.comp_apply]
       omega
-    have hv := hcomp (d := P.dv) ((length_addResidues_le P.q _ (messageResidues P.n P.q m)).trans
-      ((length_addResidues_le P.q _ (cbdResidues P.n P.q P.η₂
-        (coins.drop (P.k * (P.n * (2 * P.η₁)) + P.k * (P.n * (2 * P.η₂)))))).trans
+    have hv := hcomp (d := P.dv)
+      (((length_addResidues P.q _ (messageResidues P.n P.q m)).trans_le (Nat.min_le_left _ _)).trans
+      (((length_addResidues P.q _ (cbdResidues P.n P.q P.η₂
+        (coins.drop (P.k * (P.n * (2 * P.η₁)) + P.k * (P.n * (2 * P.η₂)))))).trans_le
+          (Nat.min_le_left _ _)).trans
         (by simp [negacyclicInnerResidues] :
           (negacyclicInnerResidues P.n P.q (publicKeyDecoder.decode pk).2
             (cbdVecResidues P.k P.n P.q P.η₁ (coins.take (P.k * (P.n * (2 * P.η₁)))))).length ≤

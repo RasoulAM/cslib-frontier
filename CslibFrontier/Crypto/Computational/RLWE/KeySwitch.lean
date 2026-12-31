@@ -70,6 +70,7 @@ and circular/KDM assumptions for key-switching keys belong to scheme modules sta
 * `Cslib.Crypto.RLWE.abs_dotProduct_le`: `ℓ_∞` bound `‖u ⬝ᵥ e‖_∞ ≤ ℓ * d * B_u * B_e` for integer
   negacyclic polynomial dot products.
 * `Cslib.Crypto.RLWE.IsKSK.sum_decomp_body`,
+  `Cslib.Crypto.RLWE.keySwitch_zero_of_or`,
   `Cslib.Crypto.RLWE.phase_keySwitchWith`, `Cslib.Crypto.RLWE.phase_keySwitch`,
   `Cslib.Crypto.RLWE.phase_keySwitch_noise_le`, `Cslib.Crypto.RLWE.keySwitch_zero_secret_phase_bd`:
   key-entry body expansion under `IsKSK`, general and modular key-switching phase identities
@@ -320,6 +321,18 @@ theorem isKSK_kskEncrypt {d q ℓ : ℕ} (b : ℕ) (s s_in : Negacyclic (ZMod q)
 @[expose] def keySwitch {d q : ℕ} (b ℓ : ℕ) (ksk : KeySwitchKey d q ℓ)
     (ct : Ciphertext d q) : Ciphertext d q :=
   keySwitchWith ksk (polyDecomp b ℓ ct.mask) ct
+
+/-- `keySwitch` collapses to `⟨0, ct.body⟩` whenever `b = 0 ∨ ℓ = 0`. -/
+theorem keySwitch_zero_of_or {d q b ℓ : ℕ} (hbl : b = 0 ∨ ℓ = 0)
+    (ksk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) :
+    keySwitch b ℓ ksk ct = ⟨0, ct.body⟩ := by
+  have hz : (Negacyclic.ofCoeffs fun _ => (0 : ℤ) : Negacyclic ℤ d) = 0 := Negacyclic.ext rfl
+  have hz' : (Negacyclic.ofCoeffs (0 : Fin d → ZMod q) : Negacyclic (ZMod q) d) = 0 :=
+    Negacyclic.ext rfl
+  rcases hbl with rfl | rfl <;>
+    exact Ciphertext.ext
+      (by simp [keySwitch, keySwitchWith, polyDecomp, hz, castPoly, mapPoly, hz'])
+      (by simp [keySwitch, keySwitchWith, polyDecomp, hz, castPoly, mapPoly, hz'])
 
 /-- Apply Galois automorphism `τ_k` componentwise to an RLWE ciphertext and key-switch from
 `τ_k(s)` back to `s` via `ksk`. -/

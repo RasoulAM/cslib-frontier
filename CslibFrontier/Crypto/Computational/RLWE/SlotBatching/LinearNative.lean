@@ -57,8 +57,6 @@ No `CslibFrontierResults/` entry is claimed.
   `totalSumsCtResidues` with `rowSum` under `1 < m → 0 < q`.
 * `Cslib.Crypto.RLWE.SlotBatching.totalSumResidues_eq`: agreement of `totalSumResidues` with
   `totalSum` under `0 < q`.
-* `Cslib.Crypto.RLWE.SlotBatching.foldl_addResidues_replicate_zero`: zero-preservation lemma for
-  folding `addResidues q` over lists whose entries all equal `List.replicate d 0`.
 * `Cslib.Crypto.RLWE.SlotBatching.fullLinearResidues_zero`: zero-collapse lemma for
   `fullLinearResidues` for arbitrary `d, q, b, ℓ : ℕ` whenever `babyKeys = [] ∨ giantKeys = []`.
 * `Cslib.Crypto.RLWE.SlotBatching.fullLinearResidues_eq`: agreement of `fullLinearResidues` with
@@ -137,17 +135,6 @@ theorem totalSumResidues_eq {m q ℓ : ℕ} (b : ℕ) (hq : 0 < q)
   rw [totalSumsCtResidues_rowSum_eq b (fun _ => hq) rotPow2 ct,
     automorphKeySwitchResidues_eq b _ (odd_two_mul_two_pow_sub_one m) swapKey,
     ctAddResidues_eq]
-
-/-- Folding `addResidues q` from `List.replicate d 0` over a list whose entries all equal
-`List.replicate d 0` yields `List.replicate d 0` for all `d, q : ℕ`. -/
-theorem foldl_addResidues_replicate_zero (d q : ℕ) (l : List (List ℕ))
-    (hl : ∀ x ∈ l, x = List.replicate d 0) :
-    l.foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.foldl_cons, hl x (by simp), addResidues_replicate_zero]
-    exact ih fun y hy => hl y (by simp [hy])
 
 /-- `fullLinearResidues` outputs the canonical all-zero residue pair for any `d, q, b, ℓ : ℕ`
 (including `d = 0` and `q = 0`) whenever `babyKeys = [] ∨ giantKeys = []`. -/
