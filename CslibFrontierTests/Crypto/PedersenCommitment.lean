@@ -11,7 +11,6 @@ import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
 import CslibFrontier.Crypto.Computational.PedersenCommitment.ProbComp
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Pedersen.Asymptotic
-import CslibFrontier.Probability.PMF.Uniform
 import Mathlib.Tactic.NormNum.Prime
 meta import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 
@@ -24,7 +23,9 @@ Consolidates concrete witnesses for `PedersenCommitment`, `PedersenCommitment.Pr
 `Shamir.Pedersen.Asymptotic` over the order-11 Schnorr subgroup modulo 23 (`g = 2`):
 1. `encPedersenKey` encoding-layout guards, concrete commitment collision & DL extraction, and
    non-vacuity/non-degeneracy witnesses (`openScheme`, rejection of empty/singleton `ValidMessage`).
-2. Fair-coin sampling support, exact nonuniform opening probability (`1 / 16` at accuracy `0`),
+2. Fair-coin nonzero sampling support, exact nonuniform opening probability (`1 / 8` at accuracy
+   `0`), positive and negative soundness regression witnesses (non-identity key generation, nonzero
+   blinding non-leakage and unique-key opening, non-canonical and out-of-range message rejection),
    and concrete/asymptotic native Pedersen hiding under `pedersenKeyDistProb`.
 3. Asymptotic Pedersen VSS binding: positive `1 / 11` DL extraction witness, duplicate-node mod `q`
    rejection, and zero-node boundary admission.
@@ -118,49 +119,116 @@ example :
     obtain ⟨m₀, m₁, hne, hm₀, hm₁⟩ := S.nontrivial_validMessage ()
     exact hne (((h m₀).mp hm₀).trans ((h m₁).mp hm₁).symm)
 
-/-! ### 2. Fair-coin Pedersen sampling support and nonuniform opening law -/
+/-! ### 2. Fair-coin Pedersen sampling support, soundness regressions, and nonuniform opening law -/
 
 private theorem supported_commitment :
-    (Nat.bits 3, Nat.bits 5) ∈
+    some (Nat.bits 3, Nat.bits 5) ∈
       (ProbComp.eval (schnorrGroups.pedersenCommitProb 0 key23 (Nat.bits 4))).support := by
-  simp only [pedersenCommitProb, ProbComp.eval_bind, ProbComp.eval_pure,
+  have hv : schnorrGroups.validPedersenMessageBool d23 (Nat.bits 4) = true := by decide
+  simp only [pedersenCommitProb, key23, hv, ite_true, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.mem_support_bind_iff, PMF.support_pure, Set.mem_singleton_iff]
   refine ⟨5, ?_, ?_⟩
-  · rw [sampleExp, ProbComp.eval_sampleModNat, PMF.mem_support_map_iff]
-    exact ⟨⟨5, by decide⟩, PMF.mem_support_uniformOfFintype _, rfl⟩
+  · exact (schnorrGroups.mem_support_sampleNonzeroExp_iff 0 d23).mpr (by decide)
   · decide
 
--- Four fair bits reduced mod 11 give opening 5 probability `1 / 16` (nonuniform bounded sampler).
+-- Four fair bits reduced mod 10 + 1 give opening 5 probability `1 / 8` (2 of 16 draws: 4 and 14).
 example :
     schnorrGroups.pedersenScheme.verify key23 (Nat.bits 4) (Nat.bits 3) (Nat.bits 5) = true ∧
     (((ProbComp.eval (schnorrGroups.pedersenCommitProb 0 key23 (Nat.bits 4))).map
-      Prod.snd) (Nat.bits 5)).toReal = 1 / 16 := by
-  refine ⟨?_, ?_⟩
-  · apply schnorrGroups.pedersenVerify_of_mem_support_pedersenCommitProb 0 key23
-      (co := (Nat.bits 3, Nat.bits 5)) ?_ supported_commitment
-    change ofBits (Nat.bits 4) < 11 ∧ (ofBits (Nat.bits 4)).bits = Nat.bits 4
-    decide
-  · simp only [pedersenCommitProb, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind,
-      PMF.pure_map]
-    change (((ProbComp.eval (schnorrGroups.sampleExp 0 d23)).map Nat.bits) (Nat.bits 5)).toReal = _
-    rw [sampleExp, ProbComp.eval_sampleModNat, PMF.map_comp]
-    change (((PMF.uniformOfFintype (Fin 16)).map (fun i => (i.val % 11).bits))
-      (Nat.bits 5)).toReal = _
-    have hbits (a b : ℕ) : a.bits = b.bits ↔ a = b := encNat.injective.eq_iff
-    simp only [PMF.map_apply, tsum_fintype, PMF.uniformOfFintype_apply, hbits]
-    norm_num [Fin.sum_univ_succ, ENNReal.toReal_mul, ENNReal.toReal_inv]
+      (fun o => (o.getD ([], [])).2)) (Nat.bits 5)).toReal = 1 / 8 := by
+  refine ⟨(schnorrGroups.pedersenVerify_of_mem_support_pedersenCommitProb 0 key23
+    supported_commitment).2.2, ?_⟩
+  have hv : schnorrGroups.validPedersenMessageBool d23 (Nat.bits 4) = true := by decide
+  simp only [pedersenCommitProb, key23, hv, ite_true, ProbComp.eval_bind, ProbComp.eval_pure,
+    PMF.map_bind, PMF.pure_map, Option.getD_some]
+  change (((ProbComp.eval (schnorrGroups.sampleNonzeroExp 0 d23)).map Nat.bits)
+    (Nat.bits 5)).toReal = _
+  rw [sampleNonzeroExp, ProbComp.eval_map, ProbComp.eval_sampleModNat, PMF.map_comp, PMF.map_comp]
+  change (((PMF.uniformOfFintype (Fin 16)).map (fun i => (i.val % 10 + 1).bits))
+    (Nat.bits 5)).toReal = _
+  have hbits (a b : ℕ) : a.bits = b.bits ↔ a = b := encNat.injective.eq_iff
+  simp only [PMF.map_apply, tsum_fintype, PMF.uniformOfFintype_apply, hbits]
+  norm_num [Fin.sum_univ_succ, ENNReal.toReal_add, ENNReal.toReal_mul, ENNReal.toReal_inv]
 
--- Concrete fixed-key native hiding bound on `key23` at accuracy `4` (`2 / 2 ^ 4 = 1 / 8`).
+-- Negative and positive key-generation witnesses: identity key `⟨d, 0⟩` is never in support,
+-- while non-identity `key23` lies in honest support of `pedersenKeyGenProb`.
+example (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) :
+    (⟨d, 0⟩ : F.PedersenKey) ∉ (ProbComp.eval (F.pedersenKeyGenProb n d)).support ∧
+    (⟨d23, 0⟩ : schnorrGroups.PedersenKey) ∉
+      (ProbComp.eval (schnorrGroups.pedersenKeyGenProb 0 d23)).support ∧
+    key23 ∈ (ProbComp.eval (schnorrGroups.pedersenKeyGenProb 0 d23)).support := by
+  refine ⟨fun h => ((F.mem_support_pedersenKeyGenProb_iff n d ⟨d, 0⟩).mp h).2 rfl,
+    fun h => ((schnorrGroups.mem_support_pedersenKeyGenProb_iff 0 d23 ⟨d23, 0⟩).mp h).2 rfl,
+    (schnorrGroups.mem_support_pedersenKeyGenProb_iff 0 d23 key23).mpr ⟨rfl, fun h0 => ?_⟩⟩
+  have h1 := congrArg (schnorrGroups.encode d23) h0
+  revert h1
+  decide
+
+-- Negative zero-randomness, non-leakage, and unique-key opening witnesses under any nonzero key.
+example (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) {h : F.Carrier d} (hh : h ≠ 0)
+    (m : List Bool) :
+    (∀ c : List Bool, some (c, []) ∉ (ProbComp.eval (F.pedersenCommitProb n ⟨d, h⟩ m)).support) ∧
+    (∀ co : List Bool × List Bool,
+      some co ∈ (ProbComp.eval (F.pedersenCommitProb n ⟨d, h⟩ m)).support →
+        co.1 ≠ F.encode d ((ofBits m : ZMod (F.order d)) • F.generator d) ∧
+        ∀ h' : F.Carrier d, F.pedersenVerify d h' m co.1 co.2 = true ↔ h' = h) := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  refine ⟨fun c hmem => ?_, fun ⟨c, o⟩ hmem => ?_⟩
+  · have h1 := (F.pedersenVerify_of_mem_support_pedersenCommitProb n ⟨d, h⟩ hmem).2.1.1
+    dsimp only at h1
+    exact absurd h1 (by decide)
+  · obtain ⟨_, ⟨h1, hlt⟩, hv⟩ := F.pedersenVerify_of_mem_support_pedersenCommitProb n ⟨d, h⟩ hmem
+    dsimp only at h1 hlt
+    have hr0 : (ofBits o : ZMod (F.order d)) ≠ 0 := by
+      intro h0
+      have hdvd : F.order d ∣ ofBits o := (ZMod.natCast_eq_zero_iff _ _).mp h0
+      exact absurd (Nat.le_of_dvd (by omega) hdvd) (by omega)
+    have hc : c = F.encode d (F.pedersenCommit d h (ofBits m) (ofBits o)) := by
+      simp only [pedersenVerify, Bool.and_eq_true, decide_eq_true_eq] at hv
+      exact hv.2.symm
+    obtain ⟨α, rfl⟩ := F.smul_generator_surjective d h
+    have hα : α ≠ 0 := fun h0 => hh (by simp only [h0, zero_smul])
+    refine ⟨fun hleak => ?_, fun h' => ⟨fun hv' => ?_, fun heq => heq ▸ hv⟩⟩
+    · have heq := F.encode_injective d (hc.symm.trans hleak)
+      rw [pedersenCommit_smul_generator] at heq
+      have hmod := F.smul_generator_injective d heq
+      simp only [add_eq_left, mul_eq_zero] at hmod
+      exact hmod.elim hr0 hα
+    · simp only [pedersenVerify, Bool.and_eq_true, decide_eq_true_eq] at hv'
+      obtain ⟨β, rfl⟩ := F.smul_generator_surjective d h'
+      have heq := F.encode_injective d (hv'.2.trans hc)
+      rw [pedersenCommit_smul_generator, pedersenCommit_smul_generator] at heq
+      have hmod := F.smul_generator_injective d heq
+      simp only [add_right_inj] at hmod
+      rw [mul_left_cancel₀ hr0 hmod]
+
+-- Negative non-canonical and out-of-range message rejection in `pedersenCommitProb`.
+example (F : PrimeOrderGroupFamily) (n : ℕ) (key : F.PedersenKey) {m : List Bool}
+    (hbad : ¬ F.ValidPedersenMessage key.desc m) :
+    F.pedersenCommitProb n key m = pure none ∧
+    schnorrGroups.pedersenCommitProb n key23 (Nat.bits 0 ++ [false]) = pure none ∧
+    schnorrGroups.pedersenCommitProb n key23 (Nat.bits 11) = pure none := by
+  have hb : F.validPedersenMessageBool key.desc m = false :=
+    Bool.eq_false_iff.mpr fun h => hbad ((F.validPedersenMessageBool_eq_true_iff _ _).mp h)
+  have hb0 : schnorrGroups.validPedersenMessageBool d23 (Nat.bits 0 ++ [false]) = false := by
+    decide
+  have hb11 : schnorrGroups.validPedersenMessageBool d23 (Nat.bits 11) = false := by decide
+  refine ⟨?_, ?_, ?_⟩ <;> simp only [pedersenCommitProb, key23, hb, hb0, hb11, Bool.false_eq_true,
+    ite_false]
+
+-- Concrete fixed-key native hiding bound on `key23` at accuracy `4` (`2 / 11 + 1 / 8 = 27 / 88`).
 example (A : Encryption.WordAdversary) :
     Game.advantage
       (schnorrGroups.pedersenScheme.hidingForKey key23 A false 4)
-      (schnorrGroups.pedersenScheme.hidingForKey key23 A true 4) ≤ 1 / 8 := by
+      (schnorrGroups.pedersenScheme.hidingForKey key23 A true 4) ≤ 27 / 88 := by
   have hne : key23.element ≠ 0 := by
     intro h0
     have h1 := congrArg (schnorrGroups.encode d23) h0
     revert h1
     decide
   have h := schnorrGroups.advantage_pedersenHidingForKey_le_of_ne_zero d23 hne A 4
+  have hord : schnorrGroups.order d23 = 11 := rfl
+  rw [hord] at h
   norm_num at h ⊢
   exact h
 
@@ -171,7 +239,7 @@ example (A : Encryption.WordAdversary) (n : ℕ) :
         (schnorrGroups.pedersenKeyDistProb (fun _ => PMF.pure d23)) A false n)
       (schnorrGroups.pedersenScheme.hidingGame
         (schnorrGroups.pedersenKeyDistProb (fun _ => PMF.pure d23)) A true n) ≤
-      1 / 11 + 4 / 2 ^ n := by
+      2 / 11 + 2 / 2 ^ n := by
   refine schnorrGroups.advantage_pedersenHidingGame_le (fun _ => PMF.pure d23) A n 11
     (by decide) ?_
   intro d hd
