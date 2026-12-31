@@ -67,6 +67,38 @@ theorem qaryEntropy_lt_tangent {q : ℕ} {θ x : ℝ} (hθ : θ ∈ Set.Ioo 0 1)
 @[expose] noncomputable def binaryEntropy (p : ℝ) : ℝ :=
   Real.binEntropy p / Real.log 2
 
+private lemma deriv_binaryEntropy :
+    deriv binaryEntropy = fun p => (Real.log (1 - p) - Real.log p) / Real.log 2 := by
+  funext p
+  unfold binaryEntropy
+  rw [deriv_div_const, Real.deriv_binEntropy]
+
+open Filter Topology Real in
+/-- The slope of binary entropy in bits tends to positive infinity from the right at zero
+([PolyanskiyWu2025], Example 1.1, p. 9). -/
+theorem tendsto_deriv_binaryEntropy_zero :
+    Tendsto (deriv binaryEntropy) (𝓝[>] 0) atTop := by
+  have h : Tendsto (fun x : ℝ => log (1 - x)) (𝓝[>] 0) (𝓝 (log (1 - 0))) :=
+    ((continuousAt_const.sub continuousAt_id).log (by norm_num)).continuousWithinAt
+  simpa only [deriv_binaryEntropy, sub_eq_add_neg,
+    Function.comp_def] using (h.add_atTop (tendsto_neg_atBot_atTop.comp
+      tendsto_log_nhdsGT_zero)).atTop_div_const (log_pos (by norm_num : (1 : ℝ) < 2))
+
+open Filter Topology Real in
+/-- The slope of binary entropy in bits tends to negative infinity from the left at one
+([PolyanskiyWu2025], Example 1.1, p. 9). -/
+theorem tendsto_deriv_binaryEntropy_one :
+    Tendsto (deriv binaryEntropy) (𝓝[<] 1) atBot := by
+  have h : Tendsto (fun x : ℝ => 1 - x) (𝓝[<] 1) (𝓝[>] 0) := by
+    refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
+    · simpa only [sub_self, id_eq] using
+        (tendsto_const_nhds (x := (1 : ℝ))).sub
+          (tendsto_id.mono_left (nhdsWithin_le_nhds (a := (1 : ℝ)) (s := Set.Iio 1)))
+    · exact eventually_mem_nhdsWithin.mono fun _ hx => sub_pos.mpr hx
+  simpa only [deriv_binaryEntropy, Function.comp_def,
+    sub_sub_cancel, ← neg_div, neg_sub] using
+    tendsto_neg_atTop_atBot.comp (tendsto_deriv_binaryEntropy_zero.comp h)
+
 /-- `binaryEntropy 0 = 0`. -/
 @[simp, scoped grind =]
 theorem binaryEntropy_zero : binaryEntropy 0 = 0 := by

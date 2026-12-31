@@ -8,12 +8,32 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
+import CslibFrontier.Foundations.Probability.BinaryEntropy
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Entropy.Infinite
 
 /-!
 # Discrete entropy and the maximizing law
 -/
+
+register_result "binary-entropy-endpoint-slopes" where
+  title := "The derivative of binary entropy diverges at both endpoints"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 1.1 (endpoint slopes)",
+      locator := "CUP prepublication 2024-08-16, p. 9 (PDF p. 34)" }
+  ]
+  theorems := [
+    Cslib.Probability.tendsto_deriv_binaryEntropy_zero,
+    Cslib.Probability.tendsto_deriv_binaryEntropy_one
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 verified Example 1.1 at commit \
+    fc6339bc543168611589a5547c6d83f0928d8679 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25183#independent-source-check)."
+  scope := "For entropy in bits, the derivative tends to positive infinity as the probability \
+    decreases to zero and negative infinity as it increases to one. The one-sided limits \
+    exclude both endpoint values of the totalized derivative."
 
 register_result "discrete-entropy-relabeling" where
   title := "Zero entropy characterizes point masses and relabeling preserves entropy"
