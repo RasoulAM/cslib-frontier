@@ -130,15 +130,29 @@ structure DiagonalRunBounds (T : BlockTables K D) (i t : Params) (extra per : �
         (diagonalGatherBudget L.outB L.r (lanes - L.r) L.deg L.qDir L.Rc baseMax halo windows)
         (diagonalIssueBudget L.J arena) (LocalGuardTail.tallyClock L.Kcard L.J) entryT) ≤ clock
 
-/-- The query block of the verifier's space covers four clocks: `clock ≤ n * R` and
+/-- **Four clocks fit the word at the diagonal scales.** The query block of the verifier's space,
+which `DiagonalScale.space` fits, covers four clocks: `clock ≤ n * R` and
 `4 * (n * R) ≤ 6 * (R * (2 * n - 1))`. -/
-private theorem four_clock_le_space {n R sz clock : ℕ} (hclock : clock ≤ n * R) :
-    4 * clock ≤ RecordWords.NativeVerifier.space sz n (2 * n - 1) R := by
+theorem DiagonalScale.fits_four_mul_clock {T : BlockTables K D} {card : ℕ} {i t : Params}
+    {per C e rV hdrBound c_loc d_loc n R sz wc clock clockC m r k Rc pad budget : ℕ}
+    (hscale : DiagonalScale T card i t per C e rV hdrBound c_loc d_loc n R sz wc clock clockC m r k
+      Rc pad budget) :
+    Fits wc (4 * clock) := by
   have hq := RecordWords.NativeVerifier.packedLayout_query_le_space sz n (2 * n - 1) R
   have hR : n * R ≤ R * (2 * n - 1) := by
     rw [Nat.mul_comm]
     exact Nat.mul_le_mul_left R (by omega)
+  have := hscale.clockMax
   dsimp only [RecordWords.NativeVerifier.packedLayout] at hq
+  exact hscale.space.of_le (by omega)
+
+/-- The registers of the admission are among the registers of the run, which adds a Cartier bank
+of `rCartier` registers. -/
+theorem regCount_le_totalRegs {T : BlockTables K D} {i t : Params} {extra rCartier : ℕ} :
+    DecisionRoot.regCount T i t extra ≤
+      LocalGuardTail.totalRegs (AdmissionAndDirectory.regs T i t extra) rCartier := by
+  unfold LocalGuardTail.totalRegs LocalGuardTail.qRegs AdmissionAndDirectory.regs
+    DecisionRoot.regCount
   omega
 
 /-- **The run bounds of the diagonal verifier.** Let the tables `T` have a degree divisor of at
@@ -175,8 +189,7 @@ theorem diagonal_run_bounds {T : BlockTables K D} (factor : 2 ≤ divisor T.degr
     ((Nat.le_add_left ..).trans hscale.layout.time) hadv
   have hcap : L.winCap + L.laneCap ≤ 2 * clock :=
     (Nat.add_le_add hscale.inputTime hscale.inputTime).trans_eq (Nat.two_mul _).symm
-  have hf : Fits wc (4 * clock) :=
-    hscale.space.of_le ((four_clock_le_space (sz := sz) hscale.clockMax).trans (by omega))
+  have hf := hscale.fits_four_mul_clock
   have hfit := fits_diagonalAdmissionBound hscale.directory.stage
     ((htier.trans hscale.clockMax).trans (Nat.le_mul_of_pos_right _ (by positivity)))
     hscale.directory.decision
@@ -184,12 +197,8 @@ theorem diagonal_run_bounds {T : BlockTables K D} (factor : 2 ≤ divisor T.degr
   refine ⟨hgrid, hwriter, htable, hstages, (Nat.le_add_right ..).trans htier,
     hf.of_le (ha.trans (by omega)), ?_⟩
   -- The admission takes at most `wc` registers and `C` guess rows per position.
-  have hreg : DecisionRoot.regCount T i t extra ≤ wc := by
-    refine le_trans (?_ : _ ≤ LocalGuardTail.totalRegs
-      (AdmissionAndDirectory.regs T i t extra) rCartier) hscale.registers
-    unfold LocalGuardTail.totalRegs LocalGuardTail.qRegs AdmissionAndDirectory.regs
-      DecisionRoot.regCount
-    omega
+  have hreg : DecisionRoot.regCount T i t extra ≤ wc :=
+    regCount_le_totalRegs.trans hscale.registers
   have hat := diagonal_admission_ticks T factor i t extra per (L.tier3Base + 28 * (k + 1)) r k W
     L.E L.qDir L.Rc
   exact diagonal_verifier_clock L wc lanes _ halo m.log2 step C _ entryT clock n
