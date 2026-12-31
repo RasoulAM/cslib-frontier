@@ -7,6 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Collective
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.DecryptNative
 
@@ -55,14 +56,17 @@ word-level protocols and end-to-end `PCKS`/`CKS` evaluators in
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean`,
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveEvalKeys.lean`, and
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveRKG.lean`, whose headline theorems are
-registered in `CslibFrontierResults.Entries.ThresholdCollectiveRLWE`.
+registered in `CslibFrontierResults.Entries.ThresholdCollectiveRLWE`, and also hosts the bundled
+`CollectiveRkgParty` / `CollectiveRkgShares` / `collectiveRkgKeyResidues` helper reused by
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ComparePolyEvalNative.lean` and
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CKKSNative.lean`.
 
 Reuses `encCtResidues`, `encKeySwitchKeyResidues`, `encPolyVecResidues`, `encList encNat`, and
 `encList encIntBin` directly (no new encoding abbreviations or bare nested data tuples). Only the
 ring degree `d` is encoded in unary `encUnary` (plus `ℓ` in `sumKeySwitchKeysResidues` to size the
-`n = 0` identity key). Moduli `q`, scales `η`, bit-widths `b`, Galois indices `k`, polynomials,
-keys, shares, and ciphertexts all use binary encodings. All definitions are computable. Noise
-bounds, smudging, and security reductions belong to
+`n = 0` identity key and in `collectiveRkgKeyResidues`). Moduli `q`, scales `η`, bit-widths `b`,
+Galois indices `k`, polynomials, keys, shares, and ciphertexts all use binary encodings. All
+definitions are computable. Noise bounds, smudging, and security reductions belong to
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Collective.lean` and separate modules.
 
 No `CslibFrontierResults/` entry is claimed directly for this module. Downstream consumer
@@ -84,6 +88,13 @@ headlines are registered in `CslibFrontierResults.Entries.ThresholdCollectiveRLW
 * `Cslib.Crypto.RLWE.ThresholdFHE.cksShareResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.cksCombineResidues`: native 1-round collective key-switching
   share and combiner.
+* `Cslib.Crypto.RLWE.ThresholdFHE.CollectiveRkgParty`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.encCollectiveRkgParty`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.CollectiveRkgShares`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.encCollectiveRkgShares`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.collectiveRkgSharesResidues`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.collectiveRkgKeyResidues`: bundled collective public-key and
+  2-round relinearization-key share records, binary encodings, projection, and key builder.
 
 ## Main results
 
@@ -96,8 +107,9 @@ headlines are registered in `CslibFrontierResults.Entries.ThresholdCollectiveRLW
   `Cslib.Crypto.RLWE.ThresholdFHE.pcksShareResidues_eq`,
   `Cslib.Crypto.RLWE.ThresholdFHE.pcksCombineResidues_eq`,
   `Cslib.Crypto.RLWE.ThresholdFHE.cksShareResidues_eq`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.cksCombineResidues_eq`: exact semantic equivalences on canonical
-  residue lists with pointwise zero-collapse guards.
+  `Cslib.Crypto.RLWE.ThresholdFHE.cksCombineResidues_eq`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.collectiveRkgKeyResidues_eq`: exact semantic equivalences on
+  canonical residue lists with pointwise zero-collapse guards.
 * `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_collectivePKResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_collectiveAutKeyShareResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_collectiveAutKeyResidues`,
@@ -107,8 +119,9 @@ headlines are registered in `CslibFrontierResults.Entries.ThresholdCollectiveRLW
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_pcksShareResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_pcksCombineResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_cksShareResidues`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_cksCombineResidues`: uniform `@[fun_prop]`
-  polynomial-time Turing machine witnesses.
+  `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_cksCombineResidues`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_collectiveRkgKeyResidues`: uniform
+  `@[fun_prop]` polynomial-time Turing machine witnesses.
 
 ## References
 
@@ -1053,5 +1066,156 @@ private example :
       ctResidues (cksCombine ⟨0, 0⟩
         (![Negacyclic.ofCoeffs ![1]] : Fin 1 → Negacyclic (ZMod 0) 1)) := by
   decide
+
+/-! ### 5. Bundled Collective Public-Key and RKG Key Builder -/
+
+/-- Single party's collective public-key and 2-round relinearization-key share bundle. -/
+@[ext]
+structure CollectiveRkgParty where
+  /-- Public-key share `pk_i`. -/
+  pkShare : List ℕ × List ℕ
+  /-- Additive secret-key share `s_i` in canonical residue form modulo `q`. -/
+  secret : List ℕ
+  /-- Round-1 ephemeral polynomial vector `u_i` (length `ℓ`). -/
+  u : List (List ℕ)
+  /-- Round-1 mask error vector `e₀_i` (length `ℓ`). -/
+  e0 : List (List ℕ)
+  /-- Round-1 body error vector `e₁_i` (length `ℓ`). -/
+  e1 : List (List ℕ)
+  /-- Round-2 ephemeral polynomial vector `r_i` (length `ℓ`). -/
+  r : List (List ℕ)
+  /-- Round-2 mask error vector `e₂_i` (length `ℓ`). -/
+  e2 : List (List ℕ)
+  /-- Round-2 body error vector `e₃_i` (length `ℓ`). -/
+  e3 : List (List ℕ)
+deriving DecidableEq
+
+/-- Binary encoding of `CollectiveRkgParty`. -/
+enc_structure encCollectiveRkgParty : CollectiveRkgParty where
+  pkShare : encCtResidues, secret : (encList encNat),
+    u : encPolyVecResidues, e0 : encPolyVecResidues, e1 : encPolyVecResidues,
+    r : encPolyVecResidues, e2 : encPolyVecResidues, e3 : encPolyVecResidues
+
+/-- Full collective public-key and 2-round relinearization-key input bundle. -/
+@[ext]
+structure CollectiveRkgShares where
+  /-- Common CRS mask polynomial `a`. -/
+  a : List ℕ
+  /-- Per-party share bundles (length `n`). -/
+  parties : List CollectiveRkgParty
+deriving DecidableEq
+
+/-- Binary encoding of `CollectiveRkgShares`. -/
+enc_structure encCollectiveRkgShares : CollectiveRkgShares where
+  a : (encList encNat), parties : (encList encCollectiveRkgParty)
+
+/-- Canonical residue-list projection of algebraic collective-PK and 2-round RKG inputs into
+`CollectiveRkgShares`. -/
+@[expose] def collectiveRkgSharesResidues {d q ℓ n : ℕ}
+    (a : Negacyclic (ZMod q) d) (pkShares : Fin n → Ciphertext d q)
+    (s : Fin n → Negacyclic (ZMod q) d)
+    (u e₀ e₁ r e₂ e₃ : Fin n → Fin ℓ → Negacyclic (ZMod q) d) : CollectiveRkgShares where
+  a := polyResidues a.coeffs
+  parties := List.ofFn fun i =>
+    { pkShare := ctResidues (pkShares i)
+      secret := polyResidues (s i).coeffs
+      u := List.ofFn fun j => polyResidues (u i j).coeffs
+      e0 := List.ofFn fun j => polyResidues (e₀ i j).coeffs
+      e1 := List.ofFn fun j => polyResidues (e₁ i j).coeffs
+      r := List.ofFn fun j => polyResidues (r i j).coeffs
+      e2 := List.ofFn fun j => polyResidues (e₂ i j).coeffs
+      e3 := List.ofFn fun j => polyResidues (e₃ i j).coeffs }
+
+/-- Native 1-round `collectivePK` plus 2-round collective `RKG` relinearization key builder,
+reusing `collectivePKResidues`, `rkgRound1ShareResidues`, `rkgRound2ShareResidues`, and
+`sumKeySwitchKeysResidues`. -/
+@[expose] def collectiveRkgKeyResidues (d q ℓ η b : ℕ) (shares : CollectiveRkgShares) :
+    List (List ℕ × List ℕ) :=
+  let pk := collectivePKResidues d q shares.a (shares.parties.map CollectiveRkgParty.pkShare)
+  let r1 := shares.parties.map fun p =>
+    rkgRound1ShareResidues d q η b pk p.secret p.u p.e0 p.e1
+  let h0 := sumKeySwitchKeysResidues d q ℓ r1
+  let r2 := shares.parties.map fun p =>
+    rkgRound2ShareResidues d q η pk h0 p.secret p.r p.e2 p.e3
+  sumKeySwitchKeysResidues d q ℓ r2
+
+/-- `collectiveRkgKeyResidues` agrees with `kskResidues` of the 1-round `collectivePK` and
+2-round collective `RKG` relinearization key whenever `d ≠ 0 → ℓ ≠ 0 → n ≠ 0 → 0 < q`. -/
+theorem collectiveRkgKeyResidues_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → n ≠ 0 → 0 < q)
+    (η b : ℕ) (a : Negacyclic (ZMod q) d) (pkShares : Fin n → Ciphertext d q)
+    (s : Fin n → Negacyclic (ZMod q) d)
+    (u e₀ e₁ r e₂ e₃ : Fin n → Fin ℓ → Negacyclic (ZMod q) d) :
+    let pk := collectivePK a pkShares
+    let h0 := sumKeySwitchKeys fun i : Fin n =>
+      rkgRound1Share η b pk (s i) (u i) (e₀ i) (e₁ i)
+    let rlk := sumKeySwitchKeys fun i : Fin n =>
+      rkgRound2Share η pk h0 (s i) (r i) (e₂ i) (e₃ i)
+    collectiveRkgKeyResidues d q ℓ η b
+        (collectiveRkgSharesResidues a pkShares s u e₀ e₁ r e₂ e₃) =
+      kskResidues rlk := by
+  intro pk h0 rlk
+  by_cases hℓ : ℓ = 0
+  · subst hℓ
+    dsimp only [collectiveRkgKeyResidues, sumKeySwitchKeysResidues]
+    have h0l : ∀ (xs : List (List (List ℕ × List ℕ))),
+        xs.foldl (fun a sh => (a.zip sh).map fun x => ctAddResidues q x.1 x.2)
+          (List.replicate 0 (List.replicate d 0, List.replicate d 0)) = [] :=
+      fun xs => by induction xs with | nil => rfl | cons _ _ ih => exact ih
+    rw [h0l]
+    simp [kskResidues]
+  · have hpk : collectivePKResidues d q (polyResidues a.coeffs)
+        (List.ofFn fun i => ctResidues (pkShares i)) = ctResidues pk :=
+      collectivePKResidues_eq (fun hd hn => hq hd hℓ (by omega)) a pkShares
+    have hr1 : (List.ofFn fun i : Fin n =>
+        rkgRound1ShareResidues d q η b (ctResidues pk) (polyResidues (s i).coeffs)
+          (List.ofFn fun j => polyResidues (u i j).coeffs)
+          (List.ofFn fun j => polyResidues (e₀ i j).coeffs)
+          (List.ofFn fun j => polyResidues (e₁ i j).coeffs)) =
+        kskFamilyResidues fun i => rkgRound1Share η b pk (s i) (u i) (e₀ i) (e₁ i) :=
+      congrArg List.ofFn <| funext fun i =>
+        rkgRound1ShareResidues_eq (fun hd _ => hq hd hℓ (Fin.pos i).ne') η b pk
+          (s i) (u i) (e₀ i) (e₁ i)
+    have hh0 : sumKeySwitchKeysResidues d q ℓ
+        (kskFamilyResidues fun i : Fin n =>
+          rkgRound1Share η b pk (s i) (u i) (e₀ i) (e₁ i)) = kskResidues h0 :=
+      sumKeySwitchKeysResidues_eq (fun hd _ hn => hq hd hℓ (by omega)) _
+    have hr2 : (List.ofFn fun i : Fin n =>
+        rkgRound2ShareResidues d q η (ctResidues pk) (kskResidues h0)
+          (polyResidues (s i).coeffs)
+          (List.ofFn fun j => polyResidues (r i j).coeffs)
+          (List.ofFn fun j => polyResidues (e₂ i j).coeffs)
+          (List.ofFn fun j => polyResidues (e₃ i j).coeffs)) =
+        kskFamilyResidues fun i => rkgRound2Share η pk h0 (s i) (r i) (e₂ i) (e₃ i) :=
+      congrArg List.ofFn <| funext fun i =>
+        rkgRound2ShareResidues_eq (fun hd _ => hq hd hℓ (Fin.pos i).ne') η pk h0
+          (s i) (r i) (e₂ i) (e₃ i)
+    dsimp only [collectiveRkgKeyResidues, collectiveRkgSharesResidues]
+    simp only [List.map_ofFn, Function.comp_def, hpk, hr1, hh0, hr2]
+    exact sumKeySwitchKeysResidues_eq (fun hd _ hn => hq hd hℓ (by omega)) _
+
+/-- `collectiveRkgKeyResidues` is computable in uniform polynomial time with unary `d` and `ℓ`,
+and binary `q`, `η`, `b`, and `shares`. -/
+@[fun_prop]
+theorem computableInPolyTime_collectiveRkgKeyResidues {α : Type} {enc : α ↪ List Bool}
+    {d q ℓ η b : α → ℕ} {shares : α → CollectiveRkgShares}
+    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encUnary) (hη : ComputableInPolyTime η enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hsh : ComputableInPolyTime shares enc encCollectiveRkgShares) :
+    ComputableInPolyTime (fun x => collectiveRkgKeyResidues (d x) (q x) (ℓ x) (η x) (b x)
+      (shares x)) enc encKeySwitchKeyResidues := by
+  have hpk : ComputableInPolyTime (fun x => collectivePKResidues (d x) (q x) (shares x).a
+      ((shares x).parties.map CollectiveRkgParty.pkShare)) enc encCtResidues := by realize_ppt
+  have hr1 : ComputableInPolyTime (fun x => (shares x).parties.map fun p =>
+      rkgRound1ShareResidues (d x) (q x) (η x) (b x) (collectivePKResidues (d x) (q x) (shares x).a
+        ((shares x).parties.map CollectiveRkgParty.pkShare)) p.secret p.u p.e0 p.e1)
+      enc (encList encKeySwitchKeyResidues) := by realize_ppt
+  have hh0 : ComputableInPolyTime (fun x => sumKeySwitchKeysResidues (d x) (q x) (ℓ x)
+      ((shares x).parties.map fun p => rkgRound1ShareResidues (d x) (q x) (η x) (b x)
+        (collectivePKResidues (d x) (q x) (shares x).a
+          ((shares x).parties.map CollectiveRkgParty.pkShare)) p.secret p.u p.e0 p.e1))
+      enc encKeySwitchKeyResidues := by realize_ppt
+  unfold collectiveRkgKeyResidues
+  realize_ppt
 
 end Cslib.Crypto.RLWE.ThresholdFHE
