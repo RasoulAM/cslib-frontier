@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Quantum.Input
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.BQP.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Sum
+import CslibFrontier.Computability.Circuit.Quantum.BasisCopy
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.Countable
 import CslibFrontier.Tactic.EncLen
@@ -898,56 +899,8 @@ theorem exists_poly_bound :
 
 /-! ### Witness decoherence (`QCMA^U ⊆ QMA^U`) via CNOT copying to fresh ancillas -/
 
-private def copyWitnessGateCodes (ℓ w m : ℕ) : List GateCode :=
-  (List.range m).map fun i => ⟨false, w + i, [ℓ + i]⟩
-
 private def copyWitnessCodes (ℓ w m : ℕ) : UnitaryOracleCircuit :=
-  (copyWitnessGateCodes ℓ w m).map fun g => UnitaryOracleGateCode.gate ⟨false, g⟩
-
-private theorem isClassical_copyWitnessGateCodes {ℓ w m : ℕ} (hℓ : ℓ + m ≤ w) :
-    GateCode.IsClassical (w + m) (copyWitnessGateCodes ℓ w m) := by
-  intro g hg
-  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hg
-  rw [List.mem_range] at hi
-  refine ⟨rfl, by simp, by simp; omega, fun q hq => ?_⟩
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
-  omega
-
-private theorem classicalRun_copyWitnessGateCodes {ℓ w m : ℕ} (hℓ : ℓ + m ≤ w)
-    (x : Fin (w + m) → Bool) (hzero : ∀ i < m, readBit x (w + i) = false) :
-    (∀ j < w, readBit (GateCode.classicalRun (copyWitnessGateCodes ℓ w m) x) j =
-        readBit x j) ∧
-    (∀ i < m, readBit (GateCode.classicalRun (copyWitnessGateCodes ℓ w m) x) (w + i) =
-        readBit x (ℓ + i)) := by
-  suffices ∀ k ≤ m,
-      (∀ j < w, readBit (GateCode.classicalRun (copyWitnessGateCodes ℓ w k) x) j =
-          readBit x j) ∧
-      (∀ i < k, readBit (GateCode.classicalRun (copyWitnessGateCodes ℓ w k) x) (w + i) =
-          readBit x (ℓ + i)) ∧
-      (∀ i, k ≤ i → i < m →
-          readBit (GateCode.classicalRun (copyWitnessGateCodes ℓ w k) x) (w + i) = false) by
-    obtain ⟨h1, h2, _⟩ := this m le_rfl
-    exact ⟨h1, h2⟩
-  intro k hk
-  induction k with
-  | zero =>
-    exact ⟨fun _ _ => rfl, fun _ hi => absurd hi (Nat.not_lt_zero _), fun i _ him => hzero i him⟩
-  | succ k ih =>
-    obtain ⟨h1, h2, h3⟩ := ih (Nat.le_of_succ_le hk)
-    rw [show copyWitnessGateCodes ℓ w (k + 1) =
-        copyWitnessGateCodes ℓ w k ++ [⟨false, w + k, [ℓ + k]⟩] by
-        simp only [copyWitnessGateCodes, List.range_succ, List.map_append, List.map_singleton],
-      GateCode.classicalRun_append, GateCode.classicalRun_cons, GateCode.classicalRun_nil]
-    refine ⟨fun j hj => by
-        rw [GateCode.readBit_classicalStep_ite, ite_eq_right (by omega), h1 j hj],
-      fun i hi => ?_,
-      fun i hik him => by
-        rw [GateCode.readBit_classicalStep_ite, ite_eq_right (by omega), h3 i (by omega) him]⟩
-    rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hik | rfl
-    · rw [GateCode.readBit_classicalStep_ite, ite_eq_right (by omega), h2 i hik]
-    · rw [GateCode.readBit_classicalStep_ite, ite_eq_left ⟨rfl, by omega⟩,
-        h3 i le_rfl (by omega), Bool.false_xor, List.all_cons, List.all_nil, Bool.and_true,
-        h1 (ℓ + i) (by omega)]
+  (copyBlockCodes ℓ w m).map fun g => UnitaryOracleGateCode.gate ⟨false, g⟩
 
 private theorem phaseGateCode_toPlacedGate?_mono {m N : ℕ} (h : m ≤ N) {c : PhaseGateCode}
     {pg : PlacedGate m} (hc : c.WellFormed m) (hpg : c.toPlacedGate? m = some pg) :
@@ -1021,9 +974,8 @@ private theorem decohereWitness_computableInPolyTime (V : UniformUnitaryOracleVe
   open scoped UnitaryOracleCircuitDescription in
   have hd := V.computableInPolyTime_description
   have hcopy_gc : ComputableInPolyTime
-      (fun ℓ => copyWitnessGateCodes ℓ (V.description ℓ).width (V.description ℓ).witnessLength)
+      (fun ℓ => copyBlockCodes ℓ (V.description ℓ).width (V.description ℓ).witnessLength)
       encUnary (encList encGateCode) := by
-    unfold copyWitnessGateCodes
     fun_prop
   have hcopy : ComputableInPolyTime
       (fun ℓ => copyWitnessCodes ℓ (V.description ℓ).width (V.description ℓ).witnessLength)
@@ -1046,7 +998,8 @@ private theorem decohereWitness_wellFormed (V : UniformUnitaryOracleVerifierFami
     rcases List.mem_append.mp hg with hg | hg
     · unfold copyWitnessCodes at hg
       obtain ⟨gc, hgc, rfl⟩ := List.mem_map.mp hg
-      exact (isClassical_copyWitnessGateCodes hinp gc hgc).2
+      exact (isClassical_copyBlockCodes (hinp.trans (Nat.le_add_right ..)) le_rfl (Or.inr hinp)
+        gc hgc).2
     · have hgm := hwf.instructions g hg
       cases g with
       | gate c =>
@@ -1130,131 +1083,11 @@ theorem mem_instructions_decohereWitness_query {V : UniformUnitaryOracleVerifier
       (fun acc g => max acc g.queryArity) 0 = 0 := by
     unfold copyWitnessCodes
     rw [List.foldl_map]
-    induction copyWitnessGateCodes ℓ (V.description ℓ).width (V.description ℓ).witnessLength with
+    induction copyBlockCodes ℓ (V.description ℓ).width (V.description ℓ).witnessLength with
     | nil => rfl
     | cons _ _ ih => exact ih
   rw [hcopy]
   rfl
-
-private theorem eval_decohereWitness_ket (V : UniformUnitaryOracleVerifierFamily)
-    (U : UnitaryOracle) (x : List Bool) (y : Fin (V.description x.length).witnessLength → Bool) :
-    let w := (V.description x.length).width
-    let m := (V.description x.length).witnessLength
-    let hle : w ≤ w + m := Nat.le_add_right w m
-    let witEmb : Fin m ↪ Fin (w + m) :=
-      blockEmb x.length (by have := (V.wellFormed x.length).input_le; dsimp only [w, m]; omega)
-    Circuit.eval
-        (UnitaryOracleCircuit.toCircuit (w + m) U
-          (copyWitnessCodes x.length w m ++ (V.description x.length).instructions))
-        (embedState witEmb (inputState (w + m) x) (ket y)) =
-      embedState (Fin.castLEEmb hle)
-        (fun j : Fin (w + m) =>
-          if h : w ≤ j.val then y ⟨j.val - w, by have := j.isLt; dsimp only [w, m] at *; omega⟩
-          else false)
-        (V.run U x (ket y)) := by
-  intro w m hle witEmb
-  have hwf := V.wellFormed x.length
-  have hinp : x.length + m ≤ w := hwf.input_le
-  rw [UnitaryOracleCircuit.toCircuit_append, copyWitnessCodes,
-    UnitaryOracleCircuit.toCircuit_map_gateCode,
-    toCircuit_embed_larger hle U _ hwf.instructions,
-    Circuit.eval_append, embedState_ket,
-    Circuit.eval_ofCodes_ket (isClassical_copyWitnessGateCodes hinp)]
-  set s₀ := glue witEmb y (inputState (w + m) x)
-  have hs₀_zero : ∀ i < m, readBit s₀ (w + i) = false := fun i hi => by
-    rw [readBit_of_lt _ (by omega)]
-    dsimp only [s₀]
-    rw [glue_of_not _ _ _ fun k hk => by
-      have := congrArg Fin.val hk
-      simp only [witEmb, blockEmb_apply_val] at this
-      omega]
-    exact readBit_of_lt (inputState (w + m) x) (by omega : w + i < w + m) ▸
-      readBit_inputState_of_le (show x.length ≤ w + i by omega)
-  obtain ⟨hlow, hhigh⟩ := classicalRun_copyWitnessGateCodes hinp s₀ hs₀_zero
-  have hglue_eq : GateCode.classicalRun (copyWitnessGateCodes x.length w m) s₀ =
-      glue (Fin.castLEEmb hle) (glue (V.witnessQubits x.length) y (inputState w x))
-        (fun j : Fin (w + m) =>
-          if h : w ≤ j.val then y ⟨j.val - w, by have := j.isLt; dsimp only [w, m] at *; omega⟩
-          else false) := by
-    funext j
-    by_cases hj : j.val < w
-    · have h1 : GateCode.classicalRun (copyWitnessGateCodes x.length w m) s₀ j = s₀ j := by
-        simpa only [readBit_of_lt _ j.isLt] using hlow j.val hj
-      rw [h1, ← show (Fin.castLEEmb hle) ⟨j.val, hj⟩ = j from Fin.ext rfl, glue_apply_emb]
-      dsimp only [s₀]
-      by_cases hmem : x.length ≤ j.val ∧ j.val < x.length + m
-      · set k : Fin m := ⟨j.val - x.length, by omega⟩
-        rw [← show witEmb k = (Fin.castLEEmb hle) ⟨j.val, hj⟩ from Fin.ext (by
-              simp only [witEmb, blockEmb_apply_val, Fin.castLEEmb_apply, Fin.val_castLE, k]
-              omega),
-          glue_apply_emb,
-          ← show V.witnessQubits x.length k = ⟨j.val, hj⟩ from Fin.ext (by
-              simp only [witnessQubits, blockEmb_apply_val, k]
-              omega),
-          glue_apply_emb]
-      · rw [glue_of_not _ _ _ fun k hk => hmem (by
-            have := congrArg Fin.val hk
-            simp only [witEmb, blockEmb_apply_val, Fin.castLEEmb_apply, Fin.val_castLE] at this
-            omega),
-          glue_of_not _ _ _ fun k hk => hmem (by
-            have := congrArg Fin.val hk
-            simp only [witnessQubits, blockEmb_apply_val] at this
-            omega)]
-        rfl
-    · rw [glue_of_not _ _ _ fun k hk => by
-          have := congrArg Fin.val hk
-          simp only [Fin.castLEEmb_apply, Fin.val_castLE] at this
-          omega,
-        dite_eq_left (not_lt.mp hj)]
-      have hi : j.val - w < m := by omega
-      have h2 := hhigh (j.val - w) hi
-      rw [show w + (j.val - w) = j.val by omega, readBit_of_lt _ j.isLt,
-        readBit_of_lt _ (by omega : x.length + (j.val - w) < w + m)] at h2
-      rw [show GateCode.classicalRun (copyWitnessGateCodes x.length w m) s₀ j =
-        GateCode.classicalRun (copyWitnessGateCodes x.length w m) s₀ ⟨j.val, j.isLt⟩ from rfl, h2,
-        show (⟨x.length + (j.val - w), by omega⟩ : Fin (w + m)) = witEmb ⟨j.val - w, hi⟩ from
-          Fin.ext (by
-            simp only [witEmb, blockEmb_apply_val]
-            omega)]
-      dsimp only [s₀]
-      rw [glue_apply_emb]
-  rw [hglue_eq, ← embedState_ket, Circuit.eval_mapWires_embedState]
-  simp only [run, initialState, w, embedState_ket]
-
-private theorem norm_sq_decohereWitness_apply {w m : ℕ} (ψ' : Qubits m)
-    (out : (Fin m → Bool) → Qubits w) (z : Fin (w + m) → Bool) :
-    ‖(∑ y : Fin m → Bool,
-      ψ'.ofLp y • embedState (Fin.castLEEmb (Nat.le_add_right w m))
-        (fun j : Fin (w + m) => if h : w ≤ j.val then y ⟨j.val - w, by omega⟩ else false)
-        (out y)).ofLp z‖ ^ 2 =
-    ‖ψ'.ofLp (fun i : Fin m => z ⟨w + i.val, by omega⟩)‖ ^ 2 *
-      ‖(out (fun i : Fin m => z ⟨w + i.val, by omega⟩)).ofLp
-        (z ∘ Fin.castLEEmb (Nat.le_add_right w m))‖ ^ 2 := by
-  let hle : w ≤ w + m := Nat.le_add_right w m
-  set yz : Fin m → Bool := fun i => z ⟨w + i.val, by omega⟩
-  rw [WithLp.ofLp_sum, Finset.sum_apply, Finset.sum_eq_single yz]
-  · have hagree : AgreeOff (Fin.castLEEmb hle) z
-        (fun j : Fin (w + m) => if h : w ≤ j.val then yz ⟨j.val - w, by omega⟩ else false) := by
-      intro j hj
-      have hjge : w ≤ j.val := by
-        by_contra hlt
-        exact hj ⟨j.val, not_le.mp hlt⟩ (Fin.ext rfl)
-      simp only [dite_eq_left hjge, yz]
-      exact congrArg z (Fin.ext (by dsimp only; omega))
-    simp only [WithLp.ofLp_smul, Pi.smul_apply, smul_eq_mul, embedState_apply, hagree, ↓reduceIte,
-      norm_mul, mul_pow]
-  · intro y _ hy
-    simp only [WithLp.ofLp_smul, Pi.smul_apply, smul_eq_mul, embedState_apply]
-    rw [ite_eq_right, mul_zero]
-    intro hagree
-    apply hy
-    funext i
-    have hi := hagree ⟨w + i.val, by omega⟩ fun k hk => by
-      have := congrArg Fin.val hk
-      simp only [Fin.castLEEmb_apply, Fin.val_castLE] at this
-      omega
-    simpa only [show w ≤ w + i.val by omega, ↓reduceDIte, Nat.add_sub_cancel_left] using hi.symm
-  · simp
 
 /-- Exact acceptance probability of `V.decohereWitness`: a classical mixture over
 computational-basis witnesses weighted by `|ψ_y|²`. -/
@@ -1269,54 +1102,17 @@ theorem acceptProb_decohereWitness (V : UniformUnitaryOracleVerifierFamily)
   let w := D.width
   let m := D.witnessLength
   have hle : w ≤ w + m := Nat.le_add_right w m
+  have hwf := V.wellFormed x.length
   let ψ' : Qubits m := WithLp.toLp 2 fun y =>
     ψ.ofLp (y ∘ Fin.cast (V.witnessLength_decohereWitness x.length))
-  let C' : Circuit (w + m) := UnitaryOracleCircuit.toCircuit (w + m) U
-    (copyWitnessCodes x.length w m ++ D.instructions)
-  let witEmb : Fin m ↪ Fin (w + m) :=
-    blockEmb x.length (by have := (V.wellFormed x.length).input_le; dsimp only [w, m, D]; omega)
-  have hrun_psi :
-      Circuit.eval C' (embedState witEmb (inputState (w + m) x) ψ') =
-        ∑ y : Fin m → Bool,
-          ψ'.ofLp y • embedState (Fin.castLEEmb hle)
-            (fun j : Fin (w + m) => if h : w ≤ j.val then y ⟨j.val - w, by omega⟩ else false)
-            (V.run U x (ket y)) := by
-    conv_lhs => rw [← sum_smul_ket ψ']
-    rw [map_sum, map_sum]
-    refine Finset.sum_congr rfl fun y _ => ?_
-    rw [map_smul, map_smul, eval_decohereWitness_ket V U x y]
-  change measureProb (Circuit.eval C' (embedState witEmb (inputState (w + m) x) ψ'))
+  change measureProb
+      (Circuit.eval (UnitaryOracleCircuit.toCircuit (w + m) U
+        (copyWitnessCodes x.length w m ++ D.instructions))
+        (embedState (blockEmb x.length (hwf.input_le.trans hle)) (inputState (w + m) x) ψ'))
       (accepting (w + m)) = _
-  rw [hrun_psi]
-  unfold measureProb
-  simp_rw [norm_sq_decohereWitness_apply (w := w) (m := m) ψ' (fun y => V.run U x (ket y))]
-  let eqv := (Fin.appendEquiv (α := Bool) w m).symm
-  have hwpos : 0 < w := (V.wellFormed x.length).width_pos
-  have hsum_reindex :
-      ∑ z ∈ accepting (w + m),
-        ‖ψ'.ofLp (fun i : Fin m => z ⟨w + i.val, by omega⟩)‖ ^ 2 *
-          ‖(V.run U x (ket (fun i : Fin m => z ⟨w + i.val, by omega⟩))).ofLp
-            (z ∘ Fin.castLEEmb hle)‖ ^ 2 =
-      ∑ p ∈ (accepting w) ×ˢ (univ : Finset (Fin m → Bool)),
-        ‖ψ'.ofLp p.2‖ ^ 2 * ‖(V.run U x (ket p.2)).ofLp p.1‖ ^ 2 := by
-    refine Finset.sum_bij (fun z _ => eqv z) ?_ (fun _ _ _ _ h => eqv.injective h) ?_ ?_
-    · intro z hz
-      simp only [Finset.mem_product, mem_univ, and_true, mem_accepting hwpos, eqv,
-        Fin.appendEquiv_symm_apply]
-      exact (mem_accepting (by omega : 0 < w + m)).mp hz
-    · intro ⟨u, y⟩ hp
-      refine ⟨eqv.symm (u, y), ?_, eqv.apply_symm_apply (u, y)⟩
-      rw [mem_accepting (by omega : 0 < w + m)]
-      simpa only [eqv, Equiv.symm_symm, Fin.appendEquiv, Equiv.coe_fn_mk,
-        show (⟨0, by omega⟩ : Fin (w + m)) = Fin.castAdd m ⟨0, hwpos⟩ from Fin.ext rfl,
-        Fin.append_left] using (mem_accepting hwpos).mp (Finset.mem_product.mp hp).1
-    · intro z _
-      rfl
-  rw [hsum_reindex, Finset.sum_product_right]
-  refine Finset.sum_congr rfl fun y _ => ?_
-  dsimp only
-  rw [← Finset.mul_sum]
-  rfl
+  rw [UnitaryOracleCircuit.toCircuit_append, copyWitnessCodes,
+    UnitaryOracleCircuit.toCircuit_map_gateCode, toCircuit_embed_larger hle U _ hwf.instructions]
+  exact Circuit.measureProb_copyBasisWitness _ x hwf.input_le hwf.width_pos ψ'
 
 end UniformUnitaryOracleVerifierFamily
 
@@ -1725,30 +1521,8 @@ theorem decohereWitness_mixture_bounds
     (P → ∃ ψ : Qubits (V.decohereWitness.description ℓ).witnessLength,
         ‖ψ‖ = 1 ∧ 2 / 3 ≤ q ψ) ∧
       (¬P → ∀ ψ : Qubits (V.decohereWitness.description ℓ).witnessLength,
-        ‖ψ‖ = 1 → q ψ ≤ 1 / 3) := by
-  refine ⟨fun ha => ?_, fun ha ψ hψ => ?_⟩
-  · obtain ⟨y, hy⟩ := hV.1 ha
-    let y' : Fin (V.decohereWitness.description ℓ).witnessLength → Bool :=
-      y ∘ Fin.cast (V.witnessLength_decohereWitness ℓ)
-    refine ⟨ket y', norm_ket y', ?_⟩
-    rw [hdec, Finset.sum_eq_single y]
-    · dsimp only [y']
-      simpa only [ket_apply, ↓reduceIte, norm_one, one_pow, one_mul] using hy
-    · intro z _ hzy
-      have hne : z ∘ Fin.cast (V.witnessLength_decohereWitness ℓ) ≠ y' := fun h => hzy <|
-        funext fun i => congrFun h (Fin.cast (V.witnessLength_decohereWitness ℓ).symm i)
-      rw [ket_apply, ite_eq_right hne, norm_zero, zero_pow two_ne_zero, zero_mul]
-    · simp
-  · rw [hdec]
-    calc ∑ y : Fin (V.description ℓ).witnessLength → Bool,
-            ‖ψ.ofLp (y ∘ Fin.cast (V.witnessLength_decohereWitness ℓ))‖ ^ 2 * p (ket y)
-        ≤ ∑ y : Fin (V.description ℓ).witnessLength → Bool,
-            ‖ψ.ofLp (y ∘ Fin.cast (V.witnessLength_decohereWitness ℓ))‖ ^ 2 * (1 / 3 : ℝ) :=
-          Finset.sum_le_sum fun y _ => mul_le_mul_of_nonneg_left (hV.2 ha y) (sq_nonneg _)
-      _ = (∑ z, ‖ψ.ofLp z‖ ^ 2) * (1 / 3 : ℝ) := by
-          rw [← Finset.sum_mul]
-          congr 1
-      _ = 1 / 3 := by rw [← EuclideanSpace.norm_sq_eq, hψ, one_pow, one_mul]
+        ‖ψ‖ = 1 → q ψ ≤ 1 / 3) :=
+  basisMixture_bounds (V.witnessLength_decohereWitness ℓ) hdec hV
 
 /-- **`QCMA^U ⊆ QMA^U`**: copying the classical witness bits onto fresh ancillas via CNOT gates
 decoheres any quantum witness into a classical mixture of computational-basis witnesses,

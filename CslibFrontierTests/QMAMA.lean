@@ -4,12 +4,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
-import CslibFrontier.Computability.Complexity.Classes.QMA.MA
+module
+-- upstream: local-only (ordinary-import verifier tests)
+
+public import CslibFrontier.Computability.Complexity.Classes.QMA.MA
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 
 /-! The quantum verifier of a Merlin–Arthur verifier: a basis proof is accepted with its classical
 acceptance probability, a superposition of proofs with the weighted average, and the containments
-`MA ⊆ QMA` and `BPP ⊆ BQP` on a concrete language. -/
+`MA ⊆ QCMA ⊆ QMA` and `BPP ⊆ BQP` on a concrete language. -/
+
+public section
 
 namespace CslibFrontierTests.QMAMA
 
@@ -125,7 +130,13 @@ example : andCoinVerifier.acceptProb []
 private theorem head_mem_P : {w : List Bool | w.headD false = true} ∈ P encBits :=
   ⟨fun w => w.headD false, by fun_prop, fun _ => Iff.rfl⟩
 
--- `MA ⊆ QMA` and `BPP ⊆ BQP`.
+-- This language accepts `true :: w` and rejects `false :: w`, with no witness required.
+example : {w : List Bool | w.headD false = true} ∈ QCMA encBits :=
+  MA_subset_QCMA (BPP_subset_MA (P_subset_BPP head_mem_P))
+example : {w : List Bool | w.headD false = true} ∈ QMA encBits :=
+  QCMA_subset_QMA (MA_subset_QCMA (BPP_subset_MA (P_subset_BPP head_mem_P)))
+
+-- The original inclusions still work through the same import.
 example : {w : List Bool | w.headD false = true} ∈ QMA encBits :=
   MA_subset_QMA (BPP_subset_MA (P_subset_BPP head_mem_P))
 example : {w : List Bool | w.headD false = true} ∈ BQP encBits :=

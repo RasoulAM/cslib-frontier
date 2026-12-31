@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Circuit.Quantum.BasisCopy
 public import CslibFrontier.Computability.Circuit.Quantum.DeferredMeasurementPolyTime
 public import CslibFrontier.Computability.Circuit.Quantum.Input
 public import CslibFrontier.Computability.Circuit.Quantum.Staged
@@ -93,38 +94,6 @@ open Turing.MultiTapeTM.ComputableInPolyTime
 
 /-! ### 1. Coherent `GateCode` uncomputation and sharp `√2 * √δ` `L²` identity -/
 
-/-- A `k`-qubit CNOT block copy XORing wires `src .. src + k - 1` into `dst .. dst + k - 1`. -/
-@[expose] def copyBlockCodes (src dst k : ℕ) : List GateCode :=
-  (List.range k).map fun j => ⟨false, dst + j, [src + j]⟩
-
-/-- Gate count of `copyBlockCodes`. -/
-@[simp, scoped grind =] theorem length_copyBlockCodes (src dst k : ℕ) :
-    (copyBlockCodes src dst k).length = k := by
-  simp [copyBlockCodes]
-
-/-- `copyBlockCodes` is a well-formed classical circuit on disjoint wire blocks below `W`. -/
-theorem isClassical_copyBlockCodes {src dst k W : ℕ}
-    (hsrc : src + k ≤ W) (hdst : dst + k ≤ W) (hdisj : dst + k ≤ src ∨ src + k ≤ dst) :
-    IsClassical W (copyBlockCodes src dst k) :=
-  isClassical_cnotCopy (fun j => dst + j) (fun j => src + j)
-    (fun _ hj => by omega) (fun _ hj => by omega) (fun _ hj => by omega)
-
-/-- Bitwise action of `copyBlockCodes`: wires `dst + j` (`j < k`) receive `dst + j ⊕ src + j`,
-and all other wires are unchanged. -/
-theorem readBit_classicalRun_copyBlockCodes {src dst k W : ℕ}
-    (hdst : dst + k ≤ W) (hdisj : dst + k ≤ src ∨ src + k ≤ dst) (X : Fin W → Bool) (p : ℕ) :
-    readBit (classicalRun (copyBlockCodes src dst k) X) p =
-      if dst ≤ p ∧ p < dst + k then readBit X p ^^ readBit X (src + (p - dst))
-      else readBit X p := by
-  unfold copyBlockCodes
-  obtain ⟨h1, h2⟩ := readBit_classicalRun_cnotCopy (m := W) (k := k)
-    (fun j => dst + j) (fun j => src + j) (fun _ hj => by omega)
-    (fun _ _ _ _ h => by omega) (fun _ hi _ hj => by omega) X
-  split_ifs with hp
-  · have := h1 (p - dst) (by omega)
-    simpa only [Nat.add_sub_cancel' hp.1] using this
-  · exact h2 p fun j hj => by omega
-
 /-- `copyBlockCodes` is an involution on disjoint wire blocks: XORing `src` into `dst` twice
 restores every qubit. -/
 theorem classicalRun_copyBlockCodes_self {src dst k W : ℕ}
@@ -179,16 +148,6 @@ theorem wellFormed_coherentUncomputeCodes {ℓ m uOff outOff wU W : ℕ} {gs : L
   · exact (hxor g hg).2
   · exact hsh g hg
   · exact (hcopy g hg).2
-
-/-- Polynomial-time generation of `copyBlockCodes`. -/
-@[fun_prop]
-theorem computableInPolyTime_copyBlockCodes {γ : Type} {enc : γ ↪ List Bool}
-    {src dst k : γ → ℕ} (hsrc : ComputableInPolyTime src enc encUnary)
-    (hdst : ComputableInPolyTime dst enc encUnary)
-    (hk : ComputableInPolyTime k enc encUnary) :
-    ComputableInPolyTime (fun c => copyBlockCodes (src c) (dst c) (k c))
-      enc (encList encGateCode) := by
-  polytime [copyBlockCodes]
 
 /-- Polynomial-time generation of `coherentUncomputeCodes`. -/
 @[fun_prop]
