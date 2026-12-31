@@ -31,12 +31,15 @@ Kernel-checked (`decide` / `decide +kernel` / `rfl`, zero `native_decide`) test 
      on a concrete `ZMod 7` test scheme.
    * Concrete executable parity between `NoiseCompilerScheme.ofNoiseXXScheme` + `runPattern` and
      `NoiseXXScheme.honestExec`.
-   * Concrete `NK` initiator-key independence (`peerStatic = none`) and concrete interactive
-     `writeMessage`/`readMessage` omitted-`MixHash` transcript-binding separation on `Noise_XX`.
+   * Concrete `NK` initiator-key independence (`peerStatic = none`), concrete interactive
+     `writeMessage`/`readMessage` omitted-`MixHash` transcript-binding separation on `Noise_XX`,
+     and positive/negative `HandshakePattern.validHandshake` regressions for pre-message
+     well-formedness, alternating sender roles, Noise Rev 34 §7.3 Rule 3, and §9.3 PSK rules.
 2. **Signal PQXDH (`Spec`, RFC 7748 Sections 5 and 6.1, RFC 5869 Sections 2.2-2.3, Signal PQXDH
    Revision 3 Sections 3.3-3.4)**:
-   * Canonical framing lengths (`pqxdhCurve25519Prefix`, `pqxdhDefaultSalt`, `pqxdhDefaultInfo`,
-     `pqxdhAD`, 160-byte 3-DH and 192-byte 4-DH `pqxdhKeyMaterial`).
+   * Framing lengths (`pqxdhCurve25519Prefix`, `pqxdhDefaultSalt`, `pqxdhAD`, 160-byte 3-DH and
+     192-byte 4-DH `pqxdhKeyMaterial`, and the example SHA-256 `info` string `pqxdhDefaultInfo`),
+     plus custom implementer `info`-string agreement and domain-separation checks.
    * Exact 32-byte `HKDF-SHA-256` Signal PQXDH shared-secret test vectors (`pqxdhDeriveSK`) for
      both 3-DH and 4-DH modes verified directly in the Lean kernel (`decide +kernel`), plus
      AD identity separation and 1-bit tamper sensitivity on both classical (`OPK_B`) and
@@ -501,6 +504,127 @@ theorem noise_securityProfile_boundaries_concrete :
     pBad.securityProfile = none := by
   decide
 
+/-- Positive and negative `HandshakePattern.validHandshake` regressions (Noise Rev 34 §§7.1, 7.3,
+7.4, 9.3, 10.2):
+1. Positive: canonical `XX`/`IK`/`NK`/`IKpsk2`, one-way `N`/`K`/`X` (`X` has
+   `forwardSecrecy = false`), one-way PSK `Npsk0`, 1-flight fallback `NNfallback`/`INfallback`,
+   and a 2-flight `[.e, .s]` fallback pattern all pass `validHandshake = true` with honest
+   `runPattern` agreement on `X`, `Npsk0`, and `INfallback`.
+2. Negative: duplicate/reversed pre-messages (`pDupPre`, `pDupPreResp`, `pRevPre`), consecutive
+   same-role flights (`pNonAlt`, `pNonAltResp`), responder-first non-fallback (`pRespFirst`),
+   Noise Rev 34 §7.3 Rule 3 violations (`pStaticOnly` whose flight-1 `writeMessage` encrypts its
+   trailing payload under `ss` at nonce 0, `pEncSBeforeEE` encrypting `.s` after `es` before `ee`,
+   `pBadTransport` and 1-flight fallback `pINFallbackNoEE` failing `transportEncryptValid` for
+   initiator `se` without `ee`, and ablated `noisePatternIKNoEE`), and §9.3 PSK-without-`e`
+   violations (`pPskNoE`, `pPskSBeforeE`, and 1-flight fallback `pBadFallbackPSK` failing
+   `transportEncryptValid` for initiator without `e`) all yield `validHandshake = false` and
+   `securityProfile = none`. -/
+theorem noise_validHandshake_regression :
+    let noiseN : HandshakePattern :=
+      ⟨"N", [], [.s], [⟨.initiator, [.e, .es]⟩], false⟩
+    let noiseK : HandshakePattern :=
+      ⟨"K", [.s], [.s], [⟨.initiator, [.e, .es, .ss]⟩], false⟩
+    let noiseX : HandshakePattern :=
+      ⟨"X", [], [.s], [⟨.initiator, [.e, .es, .s, .ss]⟩], false⟩
+    let noiseNpsk0 : HandshakePattern :=
+      ⟨"Npsk0", [], [.s], [⟨.initiator, [.psk, .e, .es]⟩], true⟩
+    let nnFallback : HandshakePattern :=
+      ⟨"NNfallback", [.e], [], [⟨.responder, [.e, .ee]⟩], false⟩
+    let inFallback : HandshakePattern :=
+      ⟨"INfallback", [.e, .s], [], [⟨.responder, [.e, .ee, .se]⟩], false⟩
+    let preESFallback : HandshakePattern :=
+      ⟨"preESFallback", [.e, .s], [.s],
+        [⟨.responder, [.e, .ee, .se]⟩, ⟨.initiator, [.es, .ss]⟩], false⟩
+    let pDupPre : HandshakePattern :=
+      ⟨"dupPreE", [.e, .e], [], [⟨.responder, [.e, .ee, .psk]⟩], true⟩
+    let pDupPreResp : HandshakePattern :=
+      ⟨"dupPreS", [], [.s, .s], [⟨.initiator, [.e, .es]⟩, ⟨.responder, [.e, .ee]⟩], false⟩
+    let pRevPre : HandshakePattern :=
+      ⟨"revPre", [.s, .e], [], [⟨.responder, [.e, .ee]⟩], false⟩
+    let pNonAlt : HandshakePattern :=
+      ⟨"nonAlt", [], [],
+        [⟨.initiator, [.e]⟩, ⟨.initiator, [.s]⟩, ⟨.responder, [.e, .ee, .se]⟩], false⟩
+    let pNonAltResp : HandshakePattern :=
+      ⟨"nonAltResp", [], [],
+        [⟨.initiator, [.e]⟩, ⟨.responder, [.e, .ee]⟩, ⟨.responder, [.s]⟩], false⟩
+    let pRespFirst : HandshakePattern :=
+      ⟨"respFirst", [], [], [⟨.responder, [.e]⟩, ⟨.initiator, [.e, .ee]⟩], false⟩
+    let pStaticOnly : HandshakePattern :=
+      ⟨"staticOnly", [], [.s], [⟨.initiator, [.s, .ss]⟩], false⟩
+    let pEncSBeforeEE : HandshakePattern :=
+      ⟨"encSBeforeEE", [.e], [.s],
+        [⟨.initiator, [.es]⟩, ⟨.responder, [.s, .e, .ee]⟩], false⟩
+    let pBadTransport : HandshakePattern :=
+      ⟨"badTransport", [.s], [], [⟨.initiator, [.e]⟩, ⟨.responder, [.e, .se]⟩], false⟩
+    let pPskNoE : HandshakePattern :=
+      ⟨"pskNoE", [], [], [⟨.initiator, [.psk]⟩], true⟩
+    let pPskSBeforeE : HandshakePattern :=
+      ⟨"pskSBeforeE", [], [], [⟨.initiator, [.psk, .s, .e]⟩], true⟩
+    let pINFallbackNoEE : HandshakePattern :=
+      ⟨"INfallback-noEE", [.e, .s], [], [⟨.responder, [.e, .se]⟩], false⟩
+    let pBadFallbackPSK : HandshakePattern :=
+      ⟨"badFallbackPSK", [.s], [], [⟨.responder, [.e, .psk]⟩], true⟩
+    let keys : HandshakeKeyBundle 7 Bool := ⟨2, 3, 4, 5, true⟩
+    let agreed (out : CompiledRunOutcome (ZMod 7) Bool Bool (ZMod 7 × Bool) Bool) : Bool :=
+      match out.initSession, out.respSession with
+      | some sI, some sR =>
+        decide (sI.transportKeys = sR.transportKeys ∧ sI.handshakeHash = sR.handshakeHash)
+      | _, _ => false
+    let staticOnlyEmitsPayload : Bool :=
+      let inp := HandshakeDHInputs.ofScalars testNoiseScheme.g keys
+      let st₀ := testNoiseScheme.initPreMessagesState pStaticOnly inp
+      let ksI₀ : PartyKeyState (ZMod 7) 7 := ⟨keys.sI, keys.eI, some inp.sRPub, none⟩
+      match testNoiseScheme.writeMessage false keys.psk ⟨.initiator, [.s, .ss]⟩ ksI₀ st₀ with
+      | some (msg, _) => msg.payload.isSome
+      | none => false
+    (noisePatternXX.validHandshake = true ∧
+     noisePatternIK.validHandshake = true ∧
+     noisePatternNK.validHandshake = true ∧
+     noisePatternIKpsk2.validHandshake = true) ∧
+    (noisePatternIKNoEE.validHandshake = false ∧ noisePatternIKNoEE.securityProfile = none) ∧
+    (noiseX.securityProfile = some ⟨false, true, true, true, false, true, false, false⟩) ∧
+    (noiseN.validHandshake = true ∧
+     noiseK.validHandshake = true ∧
+     noiseX.validHandshake = true ∧
+     noiseNpsk0.validHandshake = true ∧
+     nnFallback.validHandshake = true ∧
+     inFallback.validHandshake = true ∧
+     preESFallback.validHandshake = true ∧
+     agreed (testNoiseScheme.runPattern noiseX keys) = true ∧
+     agreed (testNoiseScheme.runPattern noiseNpsk0 keys) = true ∧
+     agreed (testNoiseScheme.runPattern inFallback keys) = true) ∧
+    (HandshakePattern.preMessageWellFormed pDupPre.initPreMessages = false ∧
+     pDupPre.validHandshake = false ∧ pDupPre.securityProfile = none ∧
+     pDupPreResp.validHandshake = false ∧ pDupPreResp.securityProfile = none ∧
+     pRevPre.validHandshake = false ∧ pRevPre.securityProfile = none ∧
+     HandshakePattern.messagesAlternate pNonAlt.messages = false ∧
+     pNonAlt.validHandshake = false ∧ pNonAlt.securityProfile = none ∧
+     pNonAltResp.validHandshake = false ∧ pNonAltResp.securityProfile = none ∧
+     pRespFirst.firstFlightValid = false ∧
+     pRespFirst.validHandshake = false ∧ pRespFirst.securityProfile = none ∧
+     staticOnlyEmitsPayload = true ∧
+     pStaticOnly.finalAvailability = none ∧
+     pStaticOnly.validHandshake = false ∧ pStaticOnly.securityProfile = none ∧
+     pEncSBeforeEE.finalAvailability = none ∧
+     pEncSBeforeEE.validHandshake = false ∧ pEncSBeforeEE.securityProfile = none ∧
+     pBadTransport.finalAvailability.isSome = true ∧
+     (pBadTransport.finalAvailability.map (fun av => pBadTransport.transportEncryptValid av)) =
+       some false ∧
+     pBadTransport.validHandshake = false ∧ pBadTransport.securityProfile = none ∧
+     pPskNoE.validHandshake = false ∧ pPskNoE.securityProfile = none ∧
+     pPskSBeforeE.validHandshake = false ∧ pPskSBeforeE.securityProfile = none ∧
+     pINFallbackNoEE.finalAvailability.isSome = true ∧
+     (pINFallbackNoEE.finalAvailability.map (fun av => av.canEncrypt .initiator)) = some false ∧
+     (pINFallbackNoEE.finalAvailability.map
+       (fun av => pINFallbackNoEE.transportEncryptValid av)) = some false ∧
+     pINFallbackNoEE.validHandshake = false ∧ pINFallbackNoEE.securityProfile = none ∧
+     pBadFallbackPSK.finalAvailability.isSome = true ∧
+     (pBadFallbackPSK.finalAvailability.map (fun av => av.canEncrypt .initiator)) = some false ∧
+     (pBadFallbackPSK.finalAvailability.map
+       (fun av => pBadFallbackPSK.transportEncryptValid av)) = some false ∧
+     pBadFallbackPSK.validHandshake = false ∧ pBadFallbackPSK.securityProfile = none) :=
+  ⟨validHandshake_canonical, securityProfile_IKNoEE, rfl, by decide, by decide⟩
+
 /-! ### 2. Signal PQXDH: framing, RFC 7748 / RFC 5869 HKDF-SHA-256 kernel vectors -/
 
 private def byteRange (start count : ℕ) : List Byte :=
@@ -666,6 +790,34 @@ theorem pqxdhBytes_unused_opk_agreement_witness :
         pqxdhDefaultInfo = some sess :=
   pqxdhBytes_honest_agreement_unused_opk (by decide) (by decide) (by decide) (by decide)
     (some rfc7748BobSk) () () vecSSPQ (by decide) pqxdhDefaultInfo
+
+/-- Positive and negative `info`-string parameterization checks (Signal PQXDH Revision 3,
+Section 2.2 p. 5 defines no normative default `info` string and uses `SHA-512` in its illustrative
+example): a custom implementer `info` string agrees between initiator and responder with 32-byte
+`SK` and 66-byte `AD`, while both Signal's Section 2.2 `SHA-512`-labeled example string and a
+custom implementer string differ from `pqxdhDefaultInfo` and derive strictly distinct `SK`s. -/
+theorem pqxdh_custom_info_domain_separation_kernel :
+    let specExampleSha512Info : List Byte :=
+      "MyProtocol_CURVE25519_SHA-512_CRYSTALS-KYBER-1024".toUTF8.toList.map
+        fun b => ⟨b.toNat, UInt8.toNat_lt b⟩
+    let customAppInfo : List Byte :=
+      "MyApp_CURVE25519_SHA-256_ML-KEM-1024".toUTF8.toList.map
+        fun b => ⟨b.toNat, UInt8.toNat_lt b⟩
+    specExampleSha512Info ≠ pqxdhDefaultInfo ∧
+    pqxdhDeriveSK vecDH1 vecDH2 vecDH3 none vecSSPQ specExampleSha512Info ≠
+      expectedPQXDHSK3DH ∧
+    pqxdhDeriveSK vecDH1 vecDH2 vecDH3 none vecSSPQ customAppInfo ≠ expectedPQXDHSK3DH ∧
+    (pqxdhDeriveSK vecDH1 vecDH2 vecDH3 none vecSSPQ customAppInfo).length = 32 ∧
+    (let bundle : PQXDHBytePrekeyBundle Unit :=
+      ⟨Curve25519.x25519KeyGen rfc7748BobSk, Curve25519.x25519KeyGen rfc7748BobSk, none, ()⟩
+     ∃ hdr sess,
+       pqxdhInitiatorBytes rfc7748AliceSk rfc7748AliceSk bundle () vecSSPQ customAppInfo =
+         some (hdr, sess) ∧
+       pqxdhResponderBytes rfc7748BobSk rfc7748BobSk none hdr vecSSPQ customAppInfo = some sess ∧
+       sess.sharedKey.length = 32 ∧ sess.associatedData.length = 66) :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    pqxdhBytes_honest_agreement (by decide) (by decide) (by decide) (by decide) none
+      (by rintro _ ⟨⟩) () () vecSSPQ (by decide) _⟩
 
 /-- RFC 7748 Section 6.1 / Signal PQXDH Sections 3.3-3.4 rejection of all 4 canonical low-order
 Curve25519 `u`-coordinates across initiator prekey bundles and responder initial headers. -/

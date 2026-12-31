@@ -34,9 +34,11 @@ IKM = 0xFF^32 ∥ DH(IK_A, SPK_B) ∥ DH(EK_A, IK_B) ∥ DH(EK_A, SPK_B) [∥ DH
 SK  = HKDF-SHA-256(salt = 0x00^32, IKM = IKM, info = info, L = 32)
 AD  = EncodeEC(IK_A) ∥ EncodeEC(IK_B)
 ```
-where `EncodeEC(PK) = 0x05 ∥ PK` prepends the Curve25519 type byte `0x05`. All byte-level
-definitions are `@[expose]` so concrete RFC 7748 / RFC 5869 framing and derivation vectors
-evaluate directly in the Lean kernel (`decide`/`rfl`).
+where `EncodeEC(PK) = 0x05 ∥ PK` prepends Signal's implementer-chosen Curve25519 type byte `0x05`
+(Signal PQXDH Revision 3, Section 2.1 p. 4 leaves the single-byte `curve` prefix to the
+implementer; `0x05` is Signal's libsignal convention). All byte-level definitions are `@[expose]`
+so concrete RFC 7748 / RFC 5869 framing and derivation vectors evaluate directly in the Lean
+kernel (`decide`/`rfl`).
 
 ## Model scope
 
@@ -53,7 +55,10 @@ evaluate directly in the Lean kernel (`decide`/`rfl`).
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.Handshake.PQXDH.pqxdhCurve25519Prefix`, `pqxdhDefaultSalt`,
-  `pqxdhCurve25519TypeByte`, `pqxdhDefaultInfo`: canonical PQXDH domain-separation constants.
+  `pqxdhCurve25519TypeByte`, `pqxdhDefaultInfo`: PQXDH Curve25519/SHA-256 framing constants
+  (`0xFF^32`, `0x00^32`), Signal's implementer-chosen `0x05` Curve25519 `EncodeEC` prefix
+  (Section 2.1 p. 4), and an example SHA-256-instantiated `info` string modeled on Section 2.2's
+  illustrative `SHA-512` format (PQXDH defines no normative default `info` string).
 * `Cslib.Crypto.Protocols.Handshake.PQXDH.pqxdhEncodeEC`, `pqxdhAD`, `pqxdhKeyMaterial`,
   `pqxdhDeriveSK`: exact Curve25519 key encoding, associated-data framing, IKM assembly, and
   HKDF-SHA-256 shared-key derivation.
@@ -106,7 +111,7 @@ namespace Cslib.Crypto.Protocols.Handshake.PQXDH
 
 open Cslib.Crypto Cslib.Crypto.Curve25519 Cslib.Crypto.HKDF
 
-/-! ### 1. Canonical Signal PQXDH byte constants and framing -/
+/-! ### 1. Signal PQXDH byte constants, implementer conventions, and framing -/
 
 /-- The 32-byte Curve25519 domain-separation prefix `F = 0xFF^32` prepended to PQXDH IKM. -/
 def pqxdhCurve25519Prefix : List Byte :=
@@ -116,11 +121,17 @@ def pqxdhCurve25519Prefix : List Byte :=
 def pqxdhDefaultSalt : List Byte :=
   List.replicate 32 0x00
 
-/-- Single-byte Curve25519 public-key type prefix (`0x05`) for `EncodeEC`. -/
+/-- Implementer-chosen single-byte Curve25519 public-key type prefix (`0x05`) for `EncodeEC`
+(Signal's libsignal convention; Signal PQXDH Revision 3, Section 2.1 p. 4 leaves the single-byte
+`curve` representation to the implementer). -/
 def pqxdhCurve25519TypeByte : Byte := 0x05
 
-/-- ASCII bytes of the default Signal PQXDH protocol info string
-`"MyProtocol_CURVE25519_SHA-256_CRYSTALS-KYBER-1024"`. -/
+/-- ASCII bytes of an example SHA-256-instantiated PQXDH `info` string
+`"MyProtocol_CURVE25519_SHA-256_CRYSTALS-KYBER-1024"`, modeled on the illustrative format
+`"MyProtocol_CURVE25519_SHA-512_CRYSTALS-KYBER-1024"` in Signal PQXDH Revision 3, Section 2.2
+(p. 5). The specification defines no normative default `info` string (parameter string
+representations are left to the implementer) and uses `SHA-512` in its Section 2.1-2.2 example;
+this module instantiates `HKDF` with `SHA-256` and accepts any caller-supplied `info`. -/
 def pqxdhDefaultInfo : List Byte :=
   "MyProtocol_CURVE25519_SHA-256_CRYSTALS-KYBER-1024".toUTF8.toList.map
     fun b => ⟨b.toNat, UInt8.toNat_lt b⟩
@@ -133,7 +144,8 @@ def pqxdhDefaultInfo : List Byte :=
 @[simp, scoped grind =] theorem length_pqxdhDefaultSalt :
     pqxdhDefaultSalt.length = 32 := rfl
 
-/-- Curve25519 public-key encoding `EncodeEC(PK) = 0x05 ∥ PK`. -/
+/-- Curve25519 public-key encoding `EncodeEC(PK) = 0x05 ∥ PK` using Signal's implementer-chosen
+prefix `pqxdhCurve25519TypeByte = 0x05` (Signal PQXDH Revision 3, Section 2.1 p. 4). -/
 def pqxdhEncodeEC (pk : List Byte) : List Byte :=
   pqxdhCurve25519TypeByte :: pk
 
@@ -205,8 +217,8 @@ theorem pqxdhKeyMaterial_injective
   · obtain ⟨rfl, rfl⟩ := List.append_inj h3 ((h4₁ _ rfl).trans (h4₂ _ rfl).symm)
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- Canonical Signal PQXDH 32-byte shared-key derivation using RFC 5869 `HKDF-SHA-256` with the
-32-byte all-zero salt `pqxdhDefaultSalt`. -/
+/-- Signal PQXDH 32-byte shared-key derivation using RFC 5869 `HKDF-SHA-256` with the 32-byte
+all-zero salt `pqxdhDefaultSalt` and an arbitrary caller-supplied `info` string. -/
 def pqxdhDeriveSK (dh1 dh2 dh3 : List Byte) (dh4 : Option (List Byte))
     (ssPQ info : List Byte) : List Byte :=
   (hkdfSHA256 pqxdhDefaultSalt (pqxdhKeyMaterial dh1 dh2 dh3 dh4 ssPQ) info 32).get

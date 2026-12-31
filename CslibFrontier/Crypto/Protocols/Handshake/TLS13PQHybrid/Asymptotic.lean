@@ -81,7 +81,7 @@ certificates in `Efficiency.lean`).
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Sections 4.2, 10.5, and 11.5.
+  Version 0.6][BonehShoup2023], Sections 4.4, 10.5, and 11.5.
 * [R. Cramer, V. Shoup, *Design and Analysis of Practical Public-Key Encryption Schemes Secure
   against Adaptive Chosen Ciphertext Attack*][CramerShoup2003], Section 7.1.2.
 * Background standards (primary-source section locators not verified in this file):

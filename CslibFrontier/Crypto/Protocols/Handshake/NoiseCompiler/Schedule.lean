@@ -941,7 +941,8 @@ private theorem runMessages_eq_evalMessages [DecidableEq G] (hS : S.aeadStatic.C
       simp only [hav₁, Option.bind_eq_bind, Option.bind_some] at hav
       intro idx cap
       obtain ⟨wt, st₁, ksRecv₁, hw, hr, hsync₁, hev⟩ :=
-        S.tokens_sync_step hS isPSK m.sender keys hnz m.tokens av av₁ ksI ksR st hsync hav₁
+        S.tokens_sync_step hS isPSK m.sender keys hnz m.tokens av av₁ ksI ksR st hsync
+          (HandshakePattern.stepMessageAvailability_eq_some hav₁).1
       obtain ⟨hsym1, hwire1⟩ := hev idx cap []
       obtain ⟨ksIf, ksRf, hrec, hsyncF⟩ :=
         ih av₁ _ _ (S.encryptAndHashPayload st₁).2 ⟨rfl, hsync₁.2⟩ hav _ _
@@ -973,10 +974,7 @@ theorem runPattern_eq_evalPattern [DecidableEq G] (hS : S.aeadStatic.Correct)
       sessR.handshakeHash = stF.core.handshakeHash ∧
       sessI.transportKeys = S.split stF ∧
       sessR.transportKeys = S.split stF := by
-  have havSome : p.finalAvailability.isSome = true := by
-    simp only [HandshakePattern.validHandshake, Bool.and_eq_true] at hp
-    exact hp.2
-  obtain ⟨avF, havF⟩ := Option.isSome_iff_exists.mp havSome
+  obtain ⟨avF, havF, _⟩ := HandshakePattern.finalAvailability_of_validHandshake hp
   let inp := HandshakeDHInputs.ofScalars S.g keys
   let st₀ := S.initPreMessagesState p inp
   let ksI₀ : PartyKeyState G q :=
