@@ -26,12 +26,8 @@ fewer than two words. `Cslib.BitString.decodingError` and `memorylessError` are 
 message; Roth's error probability is their maximum. `Cslib.Probability.PMF.infoCapacity` and
 `Cslib.Probability.PMF.mutualInfo` are in bits, so Roth's base-q values divide by `Real.logb 2 q`.
 
-| | Covered | Partial | Open | Calculation | Source correction |
-|---|---|---|---|---|---|
-| Numbered results (8) | 8 | 0 | 0 | 0 | 0 |
-| Worked examples (12) | 6 | 4 | 0 | 1 | 1 |
-| Problems, by part (28) | 14 | 3 | 1 | 10 | 0 |
-| Definitions and claims (20) | 12 | 8 | 0 | 0 | 0 |
+The item rows below are authoritative. This audit intentionally keeps no second,
+hand-maintained tally of their status counts.
 
 ## Numbered results
 

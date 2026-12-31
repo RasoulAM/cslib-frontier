@@ -23,12 +23,8 @@ Names are in `Cslib.Code` unless qualified. A linear code is a `Submodule F (ι 
 `G` is expressed by `LinearMap.range G.vecMulLinear = C` and independent rows. `parityCheckCode H`
 is the kernel of `H`.
 
-| | Covered | Partial | Open | Calculation |
-|---|---|---|---|---|
-| Numbered results (2) | 2 | 0 | 0 | 0 |
-| Worked examples (11) | 6 | 4 | 0 | 1 |
-| Problems (24) | 10 | 9 | 3 | 2 |
-| Definitions and claims (31) | 23 | 0 | 8 | 0 |
+The item rows below are authoritative. This audit intentionally keeps no second,
+hand-maintained tally of their status counts.
 
 ## Numbered results
 

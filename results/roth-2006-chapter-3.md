@@ -21,12 +21,8 @@ pass found no matching statement. *Calculation* is a worked instance with no Lea
 
 Names are written in full.
 
-| | Covered | Partial | Open | Calculation | Source correction |
-|---|---|---|---|---|---|
-| Numbered results (17) | 17 | 0 | 0 | 0 | 0 |
-| Worked examples (11) | 0 | 1 | 0 | 10 | 0 |
-| Problems (44) | 19 | 12 | 6 | 5 | 2 |
-| Definitions and claims (22) | 20 | 1 | 1 | 0 | 0 |
+The item rows below are authoritative. This audit intentionally keeps no second,
+hand-maintained tally of their status counts.
 
 ## Numbered results
 
