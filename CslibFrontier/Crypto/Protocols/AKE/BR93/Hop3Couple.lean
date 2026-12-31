@@ -34,7 +34,7 @@ private theorem br93Op_beq_iff (a b : BR93Op) : (a == b) = true ↔ a = b :=
   beq_iff_eq
 
 private structure CplEnv where
-  F : PrimeOrderGroupFamily
+  F : DecodablePrimeOrderGroupFamily
   S : WordSignatureScheme
   n : ℕ
   d : F.Desc
@@ -45,29 +45,32 @@ private structure CplEnv where
   iStar : ℕ
   jStar : ℕ
   ideal : Bool
-  α : ZMod (F.order d)
-  β : ZMod (F.order d)
+  x : ℕ
+  y : ℕ
+  hx : 1 ≤ x ∧ x < F.order d
   γ : ZMod (F.order d)
 
 private def CplEnv.uWord (E : CplEnv) : List Bool :=
-  E.F.encode E.d (E.α • E.F.generator E.d)
+  E.F.encode E.d ((E.x : ZMod (E.F.order E.d)) • E.F.generator E.d)
 
 private def CplEnv.vWord (E : CplEnv) : List Bool :=
-  E.F.encode E.d (E.β • E.F.generator E.d)
+  E.F.encode E.d ((E.y : ZMod (E.F.order E.d)) • E.F.generator E.d)
 
 private def CplEnv.wWord (E : CplEnv) : List Bool :=
-  E.F.encode E.d ((if E.ideal then E.γ else E.α * E.β) • E.F.generator E.d)
+  E.F.encode E.d
+    ((if E.ideal then E.γ else (E.x : ZMod (E.F.order E.d)) * (E.y : ZMod (E.F.order E.d))) •
+      E.F.generator E.d)
 
 private def CplEnv.realKey (E : CplEnv) : List Bool :=
-  E.F.encode E.d ((E.α * E.β) • E.F.generator E.d)
+  E.F.encode E.d (((E.x : ZMod (E.F.order E.d)) * (E.y : ZMod (E.F.order E.d))) • E.F.generator E.d)
 
-private def CplEnv.ctx (E : CplEnv) : DDHSimCtx E.F :=
+private def CplEnv.ctx (E : CplEnv) : DDHSimCtx E.F.toPrimeOrderGroupFamily :=
   ⟨E.n, E.d, E.uWord, E.vWord, E.wWord, E.pkA, E.skA, E.pkB, E.skB, E.iStar, E.jStar⟩
 
 private noncomputable def CplEnv.h1 (E : CplEnv) :
     BR93Op × List Bool → StateT BR93State PMF (List Bool) :=
   simPreChallenger E.F E.S E.n E.d E.pkA E.skA E.pkB E.skB E.iStar E.jStar E.ideal
-    (PMF.pure E.α) (PMF.pure E.β) (PMF.pure E.γ)
+    (PMF.pure E.x) (PMF.pure E.y) (PMF.pure E.γ)
 
 private noncomputable def CplEnv.h2 (E : CplEnv) :
     BR93Op × List Bool → StateT DDHSimState PMF (List Bool) :=
@@ -93,7 +96,6 @@ private def CplEnv.Dead2 (E : CplEnv) (ds : DDHSimState) : Prop :=
 
 private structure SlotRel (ignoreKey : Bool) (a b : BR93Slot) : Prop where
   msg1 : a.msg1 = b.msg1
-  msg2 : a.msg2 = b.msg2
   share1 : a.share1 = b.share1
   share2 : a.share2 = b.share2
   phase : a.phase = b.phase
@@ -102,7 +104,7 @@ private structure SlotRel (ignoreKey : Bool) (a b : BR93Slot) : Prop where
 
 private theorem SlotRel.weaken {ig₁ ig₂ : Bool} {a b : BR93Slot} (h : SlotRel ig₁ a b)
     (hig : ig₂ = false → ig₁ = false) : SlotRel ig₂ a b :=
-  ⟨h.msg1, h.msg2, h.share1, h.share2, h.phase, h.revealed, fun h2 => h.sessionKey (hig h2)⟩
+  ⟨h.msg1, h.share1, h.share2, h.phase, h.revealed, fun h2 => h.sessionKey (hig h2)⟩
 
 private theorem SlotRel.matchesPartner_eq {ig₁ ig₂ : Bool} {a₁ a₂ b₁ b₂ : BR93Slot}
     (ha : SlotRel ig₁ a₁ a₂) (hb : SlotRel ig₂ b₁ b₂) :
@@ -184,7 +186,7 @@ private def AliceNe (E : CplEnv) (a₁ a₂ : BR93Slot) : Prop :=
   a₁.share1 = E.F.smul (E.d, ofBits a₁.ephState, E.F.encode E.d (E.F.generator E.d))
 
 private def AliceEq (E : CplEnv) (uW : Bool) (a₁ a₂ : BR93Slot) : Prop :=
-  a₁.ephState = encNat E.α.val ∧
+  a₁.ephState = encNat E.x ∧
   (a₁.phase = .finished → a₁.share2 = E.vWord →
     uW = true ∧ a₂.sessionKey = E.wWord ∧ a₁.sessionKey = E.realKey) ∧
   (uW = true → a₁.phase = .finished ∧ a₁.share2 = E.vWord)
@@ -235,7 +237,7 @@ private theorem CplRel.couple_pmf {E : CplEnv} {q : BR93Op × List Bool}
     E.StepProp q s ds :=
   Or.inl ⟨μ, h1, h2, fun a s₁ s₂ hm => Or.inl
     ⟨br93AuthInv_pres_pre E.F E.S E.n E.d E.pkA E.skA E.pkB E.skB E.iStar E.jStar E.ideal
-        E.α E.β E.γ q s hr.inv1 a s₁
+        E.x E.y E.γ q s hr.inv1 a s₁
         (by
           change (a, s₁) ∈ (E.h1 q s).support
           rw [← h1]
@@ -293,7 +295,7 @@ private theorem ddhCpl_dead_step {E : CplEnv} {q : BR93Op × List Bool}
     (h2 : ∀ a' ds', (a', ds') ∈ (E.h2 q ds).support → E.bad2 ds' = true) :
     E.StepProp q s ds :=
   Or.inr ⟨fun a' s' hm => ⟨br93AuthInv_pres_pre E.F E.S E.n E.d E.pkA E.skA E.pkB E.skB
-      E.iStar E.jStar E.ideal E.α E.β E.γ q s hr.inv1 a' s' hm, h1 a' s' hm⟩,
+      E.iStar E.jStar E.ideal E.x E.y E.γ q s hr.inv1 a' s' hm, h1 a' s' hm⟩,
     fun a' ds' hm => ⟨ddhAuthInv_pres E.F E.S E.ctx q ds hr.inv2 a' ds' hm, h2 a' ds' hm⟩⟩
 
 /-! ### List, lookup, and `isTargetPair` helpers -/
@@ -360,7 +362,7 @@ private theorem ddhCpl_target_key_spec {E : CplEnv} {s : BR93State} {ds : DDHSim
     (hp : ∀ sl, p sl = true → (if forBob then sl.share1 else sl.share2) = peerShare) :
     let l := if forBob then ds.st.alice else ds.st.bob
     let excl := if forBob then E.iStar else E.jStar
-    let eSelf := if forBob then E.β else E.α
+    let eSelf := if forBob then E.y else E.x
     let wSelf := if forBob then E.vWord else E.uWord
     let wPeer := if forBob then E.uWord else E.vWord
     let usedW := peerShare == wPeer
@@ -368,9 +370,9 @@ private theorem ddhCpl_target_key_spec {E : CplEnv} {s : BR93State} {ds : DDHSim
       else match l.zipIdx.find? fun y => p y.1 && y.2 != excl with
         | some y => E.F.smul (E.d, ofBits y.1.ephState, wSelf)
         | none => []
-    (usedW = false → E.F.smul (E.d, eSelf.val, peerShare) = key2) ∧
+    (usedW = false → E.F.smul (E.d, eSelf, peerShare) = key2) ∧
     (peerShare = wPeer →
-      usedW = true ∧ key2 = E.wWord ∧ E.F.smul (E.d, eSelf.val, peerShare) = E.realKey) ∧
+      usedW = true ∧ key2 = E.wWord ∧ E.F.smul (E.d, eSelf, peerShare) = E.realKey) ∧
     (usedW = true → peerShare = wPeer) := by
   intro l excl eSelf wSelf wPeer usedW key2
   have hExcl : ∀ hk : excl < l.length, peerShare ≠ wPeer → p l[excl] = false := by
@@ -406,8 +408,8 @@ private theorem ddhCpl_target_key_spec {E : CplEnv} {s : BR93State} {ds : DDHSim
   refine ⟨fun hnu => ?_, fun hEq => ⟨by simp [usedW, hEq], by simp [key2, usedW, hEq], by
     rw [hEq]
     cases forBob <;> simp only [eSelf, wPeer, CplEnv.uWord, CplEnv.vWord, CplEnv.realKey,
-      Bool.false_eq_true, ↓reduceIte, E.F.smul_encode, ZMod.natCast_zmod_val, smul_smul,
-      mul_comm]⟩, fun hu => beq_iff_eq.mp hu⟩
+      Bool.false_eq_true, ↓reduceIte, E.F.smul_encode, smul_smul, mul_comm]⟩,
+    fun hu => beq_iff_eq.mp hu⟩
   have hne := beq_eq_false_iff_ne.mp hnu
   simp only [key2, hnu, Bool.false_eq_true, ↓reduceIte]
   cases hf : l.zipIdx.find? fun y => p y.1 && y.2 != excl with
@@ -428,7 +430,7 @@ private theorem ddhCpl_target_key_spec {E : CplEnv} {s : BR93State} {ds : DDHSim
     simp only [Bool.and_eq_true, bne_iff_ne] at hpred
     rw [hShare k hk (hsl ▸ hpred.1) hpred.2, ← hsl]
     cases forBob <;> simp only [eSelf, wSelf, CplEnv.uWord, CplEnv.vWord, Bool.false_eq_true,
-      ↓reduceIte, E.F.smul_encode, ZMod.natCast_zmod_val, smul_smul, mul_comm]
+      ↓reduceIte, E.F.smul_encode, smul_smul, mul_comm]
 
 private theorem ddhCpl_spec_of_isTargetPair {E : CplEnv} {s : BR93State}
     (hinv : br93AuthInv E.uWord E.vWord E.iStar E.jStar s)
@@ -572,21 +574,21 @@ private theorem ddhCpl_step_sendInit {E : CplEnv} {req : List Bool}
     E.StepProp (.sendInit, req) s ds := by
   let sh (e : ℕ) := E.F.smul (E.d, e, E.F.encode E.d (E.F.generator E.d))
   let slA (ep sh1 sig : List Bool) : BR93Slot :=
-    ⟨ep, encSignedShareMsg ⟨sh1, sig⟩, [], sh1, [], .running, [], false⟩
+    ⟨ep, encSignedShareMsg ⟨sh1, sig⟩, sh1, [], .running, [], false⟩
   by_cases hi : s.alice.length = E.iStar
   · exact ddhCpl_couple_map hr (E.S.sign E.skA (encSignedDHAuthPayload (.init E.pkA E.pkB E.uWord)))
       (fun sig => encSignedShareMsg ⟨E.uWord, sig⟩)
-      (fun sig => { s with alice := s.alice ++ [slA (encNat E.α.val) E.uWord sig] })
+      (fun sig => { s with alice := s.alice ++ [slA (encNat E.x) E.uWord sig] })
       (fun sig => { ds with st := { ds.st with alice := ds.st.alice ++ [slA [] E.uWord sig] } })
-      (by simp only [CplEnv.h1, simPreChallenger, hi, beq_self_eq_true, ↓reduceIte, PMF.pure_map,
-        PMF.pure_bind, E.F.smul_encode, ZMod.natCast_zmod_val, CplEnv.uWord, slA])
+      (by simp only [CplEnv.h1, simPreChallenger, hi, beq_self_eq_true, ↓reduceIte, PMF.pure_bind,
+        E.F.smul_encode, CplEnv.uWord, slA])
       (by simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
         reduceCtorEq, ↓reduceIte, hr.core.alice.len.symm.trans hi, beq_self_eq_true, CplEnv.ctx,
         slA])
       fun sig _ => { hr.core with alice := (hr.core.alice.append (Bool.or_false _).symm
-        (fun h => by cases h) ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩ (fun h => (h hi).elim)
+        (fun h => by cases h) ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩ (fun h => (h hi).elim)
         (fun _ => ⟨rfl, (fun h _ => by cases h), (fun h => by cases h)⟩)) }
-  · exact ddhCpl_couple_bind_map hr (E.F.sampleExp E.n E.d)
+  · exact ddhCpl_couple_bind_map hr (E.F.toPrimeOrderGroupFamily.sampleNonzeroExp E.n E.d)
       (fun e => E.S.sign E.skA (encSignedDHAuthPayload (.init E.pkA E.pkB (sh e))))
       (fun e sig => encSignedShareMsg ⟨sh e, sig⟩)
       (fun e sig => { s with alice := s.alice ++ [slA (encNat e) (sh e) sig] })
@@ -597,7 +599,7 @@ private theorem ddhCpl_step_sendInit {E : CplEnv} {req : List Bool}
       (by simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
         reduceCtorEq, ↓reduceIte, beq_false_of_ne (hr.core.alice.len ▸ hi), CplEnv.ctx, sh, slA])
       fun e _ sig _ => { hr.core with alice := (hr.core.alice.append (Bool.or_false _).symm
-        (fun h => by cases h) ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+        (fun h => by cases h) ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
         (fun _ => ⟨rfl, by simp only [slA, sh, show ofBits (encNat e) = e from
           Decoder.nat.decode_enc e]⟩) fun heq => (hi heq).elim) }
 
@@ -606,9 +608,9 @@ private theorem ddhCpl_step_sendRespond {E : CplEnv} {req : List Bool}
     E.StepProp (.sendRespond, req) s ds := by
   let sh (e : ℕ) := E.F.smul (E.d, e, E.F.encode E.d (E.F.generator E.d))
   set w := decSignedShareMsg.decode req with hw
-  let slB (ep sh2 sk sig : List Bool) : BR93Slot :=
-    ⟨ep, req, encSignedShareMsg ⟨sh2, sig⟩, w.share, sh2, .finished, sk, false⟩
-  set vOk := encSignedShareMsg w == req &&
+  let slB (ep sh2 sk : List Bool) : BR93Slot := ⟨ep, req, w.share, sh2, .finished, sk, false⟩
+  set vOk := encSignedShareMsg w == req && E.F.isElem (E.d, w.share) &&
+    (w.share != E.F.encode E.d 0) &&
     E.S.verify E.pkA (encSignedDHAuthPayload (.init E.pkA E.pkB w.share)) w.sig with hvOk
   have hAnyW : (s.alice.any fun a => a.share1 == w.share) =
       (ds.st.alice.any fun a => a.share1 == w.share) :=
@@ -626,170 +628,170 @@ private theorem ddhCpl_step_sendRespond {E : CplEnv} {req : List Bool}
       exact ddhCpl_couple_map hr
         (E.S.sign E.skB (encSignedDHAuthPayload (.respond E.pkA E.pkB w.share E.vWord)))
         (fun sig => encRespondReply ⟨encSignedShareMsg ⟨E.vWord, sig⟩, true⟩)
-        (fun sig => { s with bob := s.bob ++ [slB [] E.vWord (E.F.smul (E.d, E.β.val, w.share))
-          sig] })
-        (fun sig => { ds with st := { ds.st with bob := ds.st.bob ++ [slB [] E.vWord key2 sig] }
-                              bobUsedW := ds.bobUsedW || (w.share == E.uWord) })
+        (fun _ => { s with bob := s.bob ++ [slB [] E.vWord (E.F.smul (E.d, E.y, w.share))] })
+        (fun _ => { ds with st := { ds.st with bob := ds.st.bob ++ [slB [] E.vWord key2] }
+                            bobUsedW := ds.bobUsedW || (w.share == E.uWord) })
         (by simp only [CplEnv.h1, simPreChallenger, ← hw, ← hvOk, hv, ↓reduceIte, ha, Bool.not_true,
-          Bool.false_eq_true, hj, beq_self_eq_true, PMF.pure_map, PMF.pure_bind, E.F.smul_encode,
-          ZMod.natCast_zmod_val, CplEnv.vWord, slB])
-        (by
-          simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
-            reduceCtorEq, ↓reduceIte, ← hw, CplEnv.ctx, ← hvOk, hok2,
-            hr.core.bob.len.symm.trans hj, beq_self_eq_true, key2, slB]
-          rfl)
-        fun sig _ => { hr.core with bob := (hr.core.bob.append rfl (fun _ => hj)
-          ⟨rfl, rfl, rfl, rfl, rfl, rfl, hKM⟩ (fun hne => (hne hj).elim) fun _ => ⟨hEqU, hUW⟩) }
-    · exact ddhCpl_couple_bind_map hr (E.F.sampleExp E.n E.d)
+          Bool.false_eq_true, hj, beq_self_eq_true, PMF.pure_bind, E.F.smul_encode,
+          CplEnv.vWord, slB])
+        (by dsimp only [CplEnv.ctx]
+            simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
+              reduceCtorEq, ↓reduceIte, ← hw, ← hvOk, hok2,
+              hr.core.bob.len.symm.trans hj, beq_self_eq_true, key2, slB]
+            rfl)
+        fun _ _ => { hr.core with bob := (hr.core.bob.append rfl (fun _ => hj)
+          ⟨rfl, rfl, rfl, rfl, rfl, hKM⟩ (fun hne => (hne hj).elim) fun _ => ⟨hEqU, hUW⟩) }
+    · exact ddhCpl_couple_bind_map hr (E.F.toPrimeOrderGroupFamily.sampleNonzeroExp E.n E.d)
         (fun e => E.S.sign E.skB (encSignedDHAuthPayload (.respond E.pkA E.pkB w.share (sh e))))
         (fun e sig => encRespondReply ⟨encSignedShareMsg ⟨sh e, sig⟩, true⟩)
-        (fun e sig => { s with bob := s.bob ++ [slB [] (sh e) (E.F.smul (E.d, e, w.share)) sig] })
-        (fun e sig => { ds with
+        (fun e _ => { s with bob := s.bob ++ [slB [] (sh e) (E.F.smul (E.d, e, w.share))] })
+        (fun e _ => { ds with
           st := { ds.st with bob := ds.st.bob ++ [slB (encNat e) (sh e)
-            (E.F.smul (E.d, e, w.share)) sig] } })
+            (E.F.smul (E.d, e, w.share))] } })
         (by simp only [CplEnv.h1, simPreChallenger, ← hw, ← hvOk, hv, ↓reduceIte, ha, Bool.not_true,
           Bool.false_eq_true, beq_false_of_ne hj, sh, slB])
-        (by simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
-          reduceCtorEq, ↓reduceIte, ← hw, CplEnv.ctx, ← hvOk, hok2,
-          beq_false_of_ne (hr.core.bob.len ▸ hj), sh, slB])
-        fun e _ sig _ => { hr.core with bob := (hr.core.bob.append (Bool.or_false _).symm
-          (fun h => by cases h) ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+        (by dsimp only [CplEnv.ctx]
+            simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
+              reduceCtorEq, ↓reduceIte, ← hw, ← hvOk, hok2,
+              beq_false_of_ne (hr.core.bob.len ▸ hj), sh, slB])
+        fun e _ _ _ => { hr.core with bob := (hr.core.bob.append (Bool.or_false _).symm
+          (fun h => by cases h) ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
           (fun _ => by simp only [BobNe, slB, sh, show ofBits (encNat e) = e from
             Decoder.nat.decode_enc e]) (fun h => (hj h).elim)) }
   · exact ddhCpl_pure_step hr (encRespondReply ⟨[], false⟩) s ds
-      (by
-        simp only [CplEnv.h1, simPreChallenger, ← hw, ← hvOk]
-        split_ifs <;> grind)
-      (by simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
-        reduceCtorEq, ↓reduceIte, ← hw, CplEnv.ctx, ← hvOk,
-        ite_eq_right (by simpa only [hAnyW] using hok)]) hr.core
+      (by simp only [CplEnv.h1, simPreChallenger, ← hw, ← hvOk]
+          split_ifs <;> grind)
+      (by dsimp only [CplEnv.ctx]
+          simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
+            reduceCtorEq, ↓reduceIte, ← hw, ← hvOk,
+            ite_eq_right (by simpa only [hAnyW] using hok)]) hr.core
 
 private theorem ddhCpl_step_finish_alice {E : CplEnv} {req : List Bool}
     {s : BR93State} {ds : DDHSimState} (hr : CplRel E s ds) :
     E.StepProp (.sendFinish, req) s ds := by
   rcases hf : decBR93FinishReq.decode req with ⟨idx, msg2⟩
-  by_cases hlt : idx < s.alice.length
-  · have hlt2 : idx < ds.st.alice.length := hr.core.alice.len ▸ hlt
-    have hSl := hr.core.alice.at_ idx hlt hlt2
+  by_cases hgo : (encBR93FinishReq ⟨idx, msg2⟩ == req) = true ∧ ¬ s.alice.length ≤ idx
+  · obtain ⟨hcan, hlt⟩ := hgo.imp_right not_le.mp
+    have hlt2 := hr.core.alice.len ▸ hlt
+    have hs := hr.core.alice.at_ idx hlt hlt2
+    have hEx : ofBits E.x.bits = E.x := Decoder.nat.decode_enc E.x
     set w1 := decSignedShareMsg.decode s.alice[idx].msg1 with hw1
     set w2 := decSignedShareMsg.decode msg2 with hw2
     let pB (b : BR93Slot) := b.share1 == w1.share && b.share2 == w2.share
     have hAnyB : s.bob.any pB = ds.st.bob.any pB :=
       hr.core.any_slots_eq .right pB pB fun h => by simp [pB, h.share1, h.share2]
-    set vOk := encSignedShareMsg w2 == msg2 && E.S.verify E.pkB
-      (encSignedDHAuthPayload (.respond E.pkA E.pkB w1.share w2.share)) w2.sig with hvOk
-    by_cases hok : (s.alice[idx].phase == .running && vOk && s.bob.any pB) = true
-    · obtain ⟨⟨hrun, hv⟩, ha⟩ := by simpa only [Bool.and_eq_true, beq_iff_eq] using hok
-      have hok2 : (vOk && ds.st.bob.any pB) = true := by simp [hv, ← hAnyB, ha]
-      let key1 := E.F.smul (E.d, ofBits s.alice[idx].ephState, w2.share)
+    set e1 := E.F.isScalarWord E.d s.alice[idx].ephState && (s.alice[idx].ephState != []) with he1
+    have hEphEq : e1 = ((idx == E.iStar) || (E.F.isScalarWord E.d (ds.st.alice[idx]'hlt2).ephState
+        && ((ds.st.alice[idx]'hlt2).ephState != []))) := by
+      rcases eq_or_ne idx E.iStar with rfl | hi
+      · simp [e1, (hr.core.alice.eq hlt hlt2).1, PrimeOrderGroupFamily.isScalarWord, hEx,
+          Nat.mod_eq_of_lt E.hx.2, Nat.ne_of_gt E.hx.1]
+      · simp [e1, beq_false_of_ne hi, (hr.core.alice.ne idx hlt hlt2 hi).1]
+    set v := e1 && encSignedShareMsg w2 == msg2 && E.F.isElem (E.d, w2.share) &&
+      (w2.share != E.F.encode E.d 0) && E.S.verify E.pkB
+        (encSignedDHAuthPayload (.respond E.pkA E.pkB w1.share w2.share)) w2.sig with hv
+    by_cases hok : (s.alice[idx].phase == .running && v && s.bob.any pB) = true
+    · obtain ⟨⟨hrun, hvt⟩, ha⟩ := by simpa only [Bool.and_eq_true, beq_iff_eq] using hok
       let key2 := if idx == E.iStar then if w2.share == E.vWord then E.wWord else
           match ds.st.bob.zipIdx.find? fun p => pB p.1 && p.2 != E.jStar with
           | some p => E.F.smul (E.d, ofBits p.1.ephState, E.uWord) | none => []
         else E.F.smul (E.d, ofBits (ds.st.alice[idx]'hlt2).ephState, w2.share)
-      let newW := idx == E.iStar && w2.share == E.vWord
-      refine ddhCpl_pure_step hr (encBool true) (s.finishSlot idx s.alice[idx] msg2 w2.share key1)
-        { ds with st := ds.st.finishSlot idx (ds.st.alice[idx]'hlt2) msg2 w2.share key2
-                  aliceUsedW := ds.aliceUsedW || newW }
-        (by simp only [CplEnv.h1, simPreChallenger, simBR93Challenger, hf,
-          List.getElem?_eq_getElem hlt, hrun, beq_self_eq_true, ↓reduceIte, ← hw1, ← hw2, ← hvOk,
-          hv, ha, Bool.not_true, Bool.and_false, Bool.false_eq_true, pB, key1])
-        (by simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
-              reduceCtorEq, ↓reduceIte, hf, List.getElem?_eq_getElem hlt2, ← hSl.phase, hrun,
-              beq_self_eq_true, ← hSl.msg1, ← hw1, ← hw2, CplEnv.ctx, ← hvOk, hok2, pB]
-            cases hi : (idx == E.iStar) <;> simp only [hi, Bool.false_eq_true, ↓reduceIte, key2,
-              newW, Bool.true_and, Bool.false_and, Bool.or_false, pB]
-            rfl) ?_
-      by_cases hi : idx = E.iStar
-      · subst hi
-        obtain ⟨hKM, hEqV, hUW⟩ := ddhCpl_target_key_spec hr false pB w2.share (hAnyB ▸ ha)
-          fun _ h => beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp h).2
-        have hAUWf : ds.aliceUsedW = false := by grind [AliceEq, hr.core.alice.eq hlt hlt2]
-        simp only [Bool.false_eq_true, ↓reduceIte, key1, key2, newW, (hr.core.alice.eq hlt hlt2).1,
-          show ofBits (encNat E.α.val) = E.α.val from Decoder.nat.decode_enc E.α.val,
-          beq_self_eq_true, Bool.true_and] at hKM hEqV hUW ⊢
-        exact { hr.core with alice := (hr.core.alice.set rfl hlt (fun _ => rfl)
-          ⟨hSl.msg1, rfl, hSl.share1, rfl, rfl, hSl.revealed,
-            fun h => hKM (by simpa [hAUWf] using h)⟩ (fun h => (h rfl).elim)
-          fun _ => ⟨(hr.core.alice.eq hlt hlt2).1, fun _ hV => by simpa [hAUWf] using hEqV hV,
-            fun hu => ⟨rfl, hUW (by simpa [hAUWf] using hu)⟩⟩) }
-      · exact { hr.core with alice := (hr.core.alice.set rfl hlt (by simp [newW, hi])
-          ⟨hSl.msg1, rfl, hSl.share1, rfl, rfl, hSl.revealed, fun _ => by simp [key1, key2,
-            beq_false_of_ne hi, (hr.core.alice.ne idx hlt hlt2 hi).1]⟩
-          (fun _ => hr.core.alice.ne idx hlt hlt2 hi) fun h => (hi h).elim) }
-    · exact ddhCpl_pure_step hr (encBool false) s ds
-        (by simp only [CplEnv.h1, simPreChallenger, simBR93Challenger, hf,
-              List.getElem?_eq_getElem hlt, ← hw1, ← hw2, ← hvOk]
-            split_ifs <;> grind)
-        (by simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
-              reduceCtorEq, ↓reduceIte, hf, List.getElem?_eq_getElem hlt2, ← hSl.phase, ← hSl.msg1,
-              ← hw1, ← hw2, ← hvOk, CplEnv.ctx]
-            split_ifs <;> grind) hr.core
-  · exact ddhCpl_pure_step hr (encBool false) s ds (by simp [CplEnv.h1, simPreChallenger,
-      simBR93Challenger, hf, Nat.le_of_not_lt hlt]) (by simp [ddhSimHandler, hr.core.notAborted,
-      reduceCtorEq, hf, Nat.le_of_not_lt (hr.core.alice.len ▸ hlt)]) hr.core
+      refine ddhCpl_pure_step hr (encBool true) (s.finishSlot idx s.alice[idx] w2.share
+        (E.F.smul (E.d, ofBits s.alice[idx].ephState, w2.share))) ⟨ds.st.finishSlot idx
+          (ds.st.alice[idx]'hlt2) w2.share key2, ds.aliceUsedW || (idx == E.iStar &&
+            w2.share == E.vWord), ds.bobUsedW, ds.aborted⟩ ?_ ?_ (by
+          rcases eq_or_ne idx E.iStar with rfl | hi
+          · obtain ⟨hKM, hEqV, hUW⟩ := ddhCpl_target_key_spec hr false pB w2.share (hAnyB ▸ ha)
+              fun _ h => beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp h).2
+            have hAW : ds.aliceUsedW = false := by grind [AliceEq, hr.core.alice.eq hlt hlt2]
+            simp only [Bool.false_eq_true, ↓reduceIte, key2, (hr.core.alice.eq hlt hlt2).1,
+              beq_self_eq_true, Bool.true_and, encNat_apply, hEx] at hKM hEqV hUW ⊢
+            exact { hr.core with alice := (hr.core.alice.set rfl hlt (fun _ => rfl) ⟨hs.msg1,
+              hs.share1, rfl, rfl, hs.revealed, fun h => hKM (by simpa [hAW] using h)⟩
+              (fun h => (h rfl).elim) fun _ => ⟨(hr.core.alice.eq hlt hlt2).1, fun _ w =>
+                (by simpa [hAW] using hEqV w), fun u => ⟨rfl, hUW (by simpa [hAW] using u)⟩⟩) }
+          · exact { hr.core with alice := (hr.core.alice.set rfl hlt (by simp [hi]) ⟨hs.msg1,
+              hs.share1, rfl, rfl, hs.revealed, fun _ => by simp [key2, beq_false_of_ne hi,
+                (hr.core.alice.ne _ hlt hlt2 hi).1]⟩ (hr.core.alice.ne _ hlt hlt2) (absurd · hi)) })
+        <;> (try dsimp only [CplEnv.ctx]) <;> simp only [CplEnv.h1, simPreChallenger, hf, hcan,
+          simBR93Challenger, ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
+          reduceCtorEq, ↓reduceIte, List.getElem?_eq_getElem hlt, List.getElem?_eq_getElem hlt2,
+          ← hs.phase, hrun, beq_self_eq_true, ← hs.msg1, ← hw1, ← hw2, ← he1, ← hEphEq, ← hv, hvt,
+          ← hAnyB, ha, Bool.not_true, Bool.and_false, Bool.and_true, pB]
+      cases hi : (idx == E.iStar) <;> simp [-beq_iff_eq, hi, key2, pB]
+      rfl
+    · refine ddhCpl_pure_step hr (encBool false) s ds ?_ ?_ hr.core <;>
+        (try dsimp only [CplEnv.ctx]) <;> simp only [CplEnv.h1, simPreChallenger, hf, hcan, ← hw1,
+          ← hw2, simBR93Challenger, ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, ← he1,
+          br93Op_beq_iff, reduceCtorEq, ↓reduceIte, List.getElem?_eq_getElem hlt, ← hs.phase,
+          List.getElem?_eq_getElem hlt2, ← hs.msg1, ← hEphEq, ← hv] <;> split_ifs <;> grind
+  · refine ddhCpl_pure_step hr (encBool false) s ds ?_ ?_ hr.core <;>
+      rcases (not_and_or.mp hgo).imp_right not_not.mp with h | h <;>
+      simp [-encBR93FinishReq_apply, CplEnv.h1, simPreChallenger, simBR93Challenger, ddhSimHandler,
+        hr.core.notAborted, reduceCtorEq, hf, h, ← hr.core.alice.len]
 
 private theorem ddhCpl_step_reveal {E : CplEnv} {req : List Bool}
     {s : BR93State} {ds : DDHSimState} (hr : CplRel E s ds) :
     E.StepProp (.reveal, req) s ds := by
   rcases hreq : decBR93SessionRef.decode req with ⟨role, idx⟩
-  by_cases hlt : idx < (s.slots role).length
-  · obtain ⟨hlt2, hget1r, hget2r, hSlot⟩ := ddhCpl_getSlot_rel hr.core role idx hlt
+  by_cases hgo : (encBR93SessionRef ⟨role, idx⟩ == req) = true ∧ ¬ (s.slots role).length ≤ idx
+  · obtain ⟨hcan, hlt⟩ := hgo.imp_right not_le.mp
+    obtain ⟨hlt2, hget1r, hget2r, hs⟩ := ddhCpl_getSlot_rel hr.core role idx hlt
     set sl1 := (s.slots role)[idx] with hsl1
     set sl2 := (ds.st.slots role)[idx] with hsl2
     have htpEq : s.isTestedOrPartner role idx sl1 = ds.st.isTestedOrPartner role idx sl2 := by
       simp only [BR93State.isTestedOrPartner, hr.core.tested, hr.core.testRole, hr.core.testIdx]
       split_ifs <;> try rfl
-      · by_cases h : ds.st.testIdx < s.alice.length
-        · simp [h, hr.core.alice.len ▸ h, (hr.core.alice.at_ _ h _).matchesPartner_eq hSlot]
-        · simp [h, ← hr.core.alice.len]
-      · by_cases h : ds.st.testIdx < s.bob.length
-        · simp [h, hr.core.bob.len ▸ h, hSlot.matchesPartner_eq (hr.core.bob.at_ _ h _)]
-        · simp [h, ← hr.core.bob.len]
+      · by_cases h : ds.st.testIdx < s.alice.length <;>
+          simp [h, ← hr.core.alice.len, fun a b => (hr.core.alice.at_ _ a b).matchesPartner_eq hs]
+      · by_cases h : ds.st.testIdx < s.bob.length <;>
+          simp [h, ← hr.core.bob.len, fun a b => hs.matchesPartner_eq (hr.core.bob.at_ _ a b)]
     cases hok : sl1.phase == .finished && !s.isTestedOrPartner role idx sl1
-    · exact ddhCpl_pure_step hr [] s ds (by simp [CplEnv.h1, simPreChallenger, simBR93Challenger,
-        BR93State.revealStep, hreq, hget1r, hok]) (by simp only [ddhSimHandler, hr.core.notAborted,
-        Bool.false_eq_true, br93Op_beq_iff, reduceCtorEq, ↓reduceIte, hreq, hget2r, ← hSlot.phase,
-        ← htpEq, hok]) hr.core
+    · refine ddhCpl_pure_step hr [] s ds ?_ ?_ hr.core <;>
+        simp [-encBR93SessionRef_apply, CplEnv.h1, simPreChallenger, simBR93Challenger,
+          BR93State.revealStep, ddhSimHandler, hr.core.notAborted, reduceCtorEq, hreq, hcan,
+          hget1r, hget2r, ← hs.phase, ← htpEq, hok]
     · cases habTrig : (role == .left && idx == E.iStar && ds.aliceUsedW) ||
           (role == .right && idx == E.jStar && ds.bobUsedW)
-      · refine ddhCpl_pure_step hr sl1.sessionKey (s.setSlot role idx { sl1 with revealed := true })
+      · refine ddhCpl_pure_step hr sl1.sessionKey
+          (s.setSlot role idx { sl1 with revealed := true })
           { ds with st := ds.st.setSlot role idx { sl2 with revealed := true } }
-          (by simp [CplEnv.h1, simPreChallenger, simBR93Challenger, BR93State.revealStep,
-            hreq, hget1r, hok])
+          (by simp [-encBR93SessionRef_apply, CplEnv.h1, simPreChallenger, simBR93Challenger,
+            BR93State.revealStep, hreq, hcan, hget1r, hok])
           (by simp only [ddhSimHandler, hr.core.notAborted, Bool.false_eq_true, br93Op_beq_iff,
-            reduceCtorEq, ↓reduceIte, hreq, hget2r, ← hSlot.phase, ← htpEq, hok, CplEnv.ctx,
-            habTrig, BR93State.revealStep, hSlot.sessionKey habTrig]) ?_
+            reduceCtorEq, ↓reduceIte, hreq, hcan, hget2r, ← hs.phase, ← htpEq, hok, CplEnv.ctx,
+            habTrig, BR93State.revealStep, hs.sessionKey habTrig]) ?_
         rw [hsl1, hsl2]
         let hRev {ig} : SlotRel ig { (s.slots role)[idx] with revealed := true }
             { (ds.st.slots role)[idx] with revealed := true } :=
-          ⟨hSlot.msg1, hSlot.msg2, hSlot.share1, hSlot.share2, hSlot.phase, rfl,
-            fun _ => hSlot.sessionKey habTrig⟩
+          ⟨hs.msg1, hs.share1, hs.share2, hs.phase, rfl, fun _ => hs.sessionKey habTrig⟩
         cases role
         · exact { hr.core with alice := (hr.core.alice.set (Bool.or_false _).symm hlt
-            (fun h => by cases h) hRev (fun hne => hr.core.alice.ne _ hlt hlt2 hne)
+            (fun h => by cases h) hRev (hr.core.alice.ne _ hlt hlt2)
             fun hi => hi.symm ▸ hr.core.alice.eq (hi ▸ hlt) (hi ▸ hlt2)) }
         · exact { hr.core with bob := (hr.core.bob.set (Bool.or_false _).symm hlt
-            (fun h => by cases h) hRev (fun hne => hr.core.bob.ne _ hlt hlt2 hne)
+            (fun h => by cases h) hRev (hr.core.bob.ne _ hlt hlt2)
             fun hi => hi.symm ▸ hr.core.bob.eq (hi ▸ hlt) (hi ▸ hlt2)) }
       · refine ddhCpl_dead_step hr (fun _ _ hm => ?_) (fun _ _ hm => ?_)
         · supp_cases hm [CplEnv.h1, simPreChallenger, simBR93Challenger, BR93State.revealStep,
-            hreq, hget1r, hok]
+            hreq, hcan, hget1r, hok]
           cases role
           · obtain ⟨rfl, huw⟩ : idx = E.iStar ∧ ds.aliceUsedW = true := by simpa using habTrig
             have hl : E.iStar < s.alice.length := hlt
-            simp [CplEnv.bad1, BR93State.setSlot, BR93State.slots, hsl1, List.getElem?_set_self hl,
-              hr.inv1.2.2.1 hl, ((hr.core.alice.eq hl hlt2).2.2 huw).2]
+            simp [CplEnv.bad1, BR93State.setSlot, BR93State.slots, hsl1,
+              List.getElem?_set_self hl, hr.inv1.2.2.1 hl, ((hr.core.alice.eq hl hlt2).2.2 huw).2]
           · obtain ⟨rfl, huw⟩ : idx = E.jStar ∧ ds.bobUsedW = true := by simpa using habTrig
             have hl : E.jStar < s.bob.length := hlt
-            simp [CplEnv.bad1, BR93State.setSlot, BR93State.slots, hsl1, List.getElem?_set_self hl,
-              hr.inv1.2.2.2.1 hl, (hr.core.bob.eq hl hlt2).2 huw]
+            simp [CplEnv.bad1, BR93State.setSlot, BR93State.slots, hsl1,
+              List.getElem?_set_self hl, hr.inv1.2.2.2.1 hl, (hr.core.bob.eq hl hlt2).2 huw]
         · supp_cases hm [CplEnv.h2, ddhSimHandler, hr.core.notAborted, br93Op_beq_iff,
-            reduceCtorEq, hreq, hget2r, ← hSlot.phase, ← htpEq, hok, CplEnv.ctx, habTrig]
+            reduceCtorEq, hreq, hcan, hget2r, ← hs.phase, ← htpEq, hok, CplEnv.ctx, habTrig]
           simp [CplEnv.bad2]
-  · exact ddhCpl_pure_step hr [] s ds (by simp [CplEnv.h1, simPreChallenger, simBR93Challenger,
-      BR93State.revealStep, hreq, BR93State.getSlot, Nat.le_of_not_lt hlt]) (by simp [ddhSimHandler,
-      hr.core.notAborted, reduceCtorEq, hreq, BR93State.getSlot,
-      Nat.le_of_not_lt (hr.core.slots_len role ▸ hlt)]) hr.core
+  · refine ddhCpl_pure_step hr [] s ds ?_ ?_ hr.core <;>
+      rcases (not_and_or.mp hgo).imp_right not_not.mp with h | h <;>
+      simp [-encBR93SessionRef_apply, CplEnv.h1, simPreChallenger, simBR93Challenger,
+        BR93State.revealStep, BR93State.getSlot, ddhSimHandler, hr.core.notAborted, reduceCtorEq,
+        hreq, h, ← hr.core.slots_len role]
 
 private theorem ddhCpl_step_test {E : CplEnv} {req : List Bool}
     {s : BR93State} {ds : DDHSimState} (hr : CplRel E s ds) :
@@ -811,18 +813,18 @@ private theorem ddhCpl_step_test {E : CplEnv} {req : List Bool}
         · obtain ⟨_, h1, h2, hSlot⟩ := ddhCpl_getSlot_rel hr.core role idx hlt
           simpa [h1, h2, hSlot.phase, hSlot.revealed, hprEq hSlot] using htc1
         · simp [BR93State.getSlot, Nat.le_of_not_lt (hr.core.slots_len role ▸ hlt)]
-    exact ddhCpl_pure_step hr [] s ds
-      (by simp [CplEnv.h1, simPreChallenger, simBR93Challenger, htc1])
-      (by simp [ddhSimHandler, hr.core.notAborted, reduceCtorEq, htc2]) hr.core
+    exact ddhCpl_pure_step hr [] s ds (by simp [CplEnv.h1, simPreChallenger, simBR93Challenger,
+      htc1]) (by simp [ddhSimHandler, hr.core.notAborted, reduceCtorEq, htc2]) hr.core
   | some (sl1, s') =>
-    obtain ⟨hnt, hca, hcb, hg1, hf1, hnr, hnp, rfl⟩ := BR93State.spec_of_testCheck_eq_some htc1
-    simp only [hreq] at hg1 hnp
+    obtain ⟨hnt, hca, hcb, hcan, hg1, hf1, hnr, hnp, rfl⟩ :=
+      BR93State.spec_of_testCheck_eq_some htc1
+    simp only [hreq] at hcan hg1 hnp
     obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp hg1
     obtain ⟨hlt2, _, hget2, hSlot⟩ := ddhCpl_getSlot_rel hr.core role idx hlt
     let s1 : BR93State := { s with tested := true, testRole := role, testIdx := idx }
     let ds' := { ds with st := { ds.st with tested := true, testRole := role, testIdx := idx } }
     have htc2 : ds.st.testCheck req = some ((ds.st.slots role)[idx], ds'.st) := by
-      simp [BR93State.testCheck, hreq, ← hr.core.tested, ← hr.core.corruptedAlice,
+      simp [BR93State.testCheck, hreq, hcan, ← hr.core.tested, ← hr.core.corruptedAlice,
         ← hr.core.corruptedBob, hnt, hca, hcb, hget2, ← hSlot.phase, ← hSlot.revealed,
         ← hprEq hSlot, hf1, hnr, hnp, ds']
     cases hTP : isTargetPair E.iStar E.jStar s1
@@ -855,18 +857,21 @@ private theorem ddhCpl_step_test {E : CplEnv} {req : List Bool}
 
 /-! ### Main DDH relational coupling theorem -/
 
-/-- Exact relational coupling for fixed `(α, β, γ)` between `simPreChallenger (pure α) (pure β)
-(pure γ)` and `ddhSimHandler` on `(α • g, β • g, (if ideal then γ else α * β) • g)`. -/
-theorem simPreChallenger_couple_ddh (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+/-- Exact relational coupling for fixed `(x, y, γ)` with `1 ≤ x < F.order d` between
+`simPreChallenger (pure x) (pure y) (pure γ)` and `ddhSimHandler` on
+`(x • g, y • g, (if ideal then γ else x * y) • g)`. -/
+theorem simPreChallenger_couple_ddh (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (iStar jStar : ℕ) (ideal : Bool)
-    (adversary : BR93Adversary) (α β γ : ZMod (F.order d)) :
-    let wExp : ZMod (F.order d) := if ideal then γ else α * β
-    let ctx : DDHSimCtx F :=
-      ⟨n, d, F.encode d (α • F.generator d), F.encode d (β • F.generator d),
+    (adversary : BR93Adversary) (x y : ℕ) (hx : 1 ≤ x ∧ x < F.order d) (γ : ZMod (F.order d)) :
+    let wExp : ZMod (F.order d) :=
+      if ideal then γ else (x : ZMod (F.order d)) * (y : ZMod (F.order d))
+    let ctx : DDHSimCtx F.toPrimeOrderGroupFamily :=
+      ⟨n, d, F.encode d ((x : ZMod (F.order d)) • F.generator d),
+        F.encode d ((y : ZMod (F.order d)) • F.generator d),
         F.encode d (wExp • F.generator d), pkA, skA, pkB, skB, iStar, jStar⟩
     (ProbOracleComp.runWith
       (simPreChallenger F S n d pkA skA pkB skB iStar jStar ideal
-        (PMF.pure α) (PMF.pure β) (PMF.pure γ))
+        (PMF.pure x) (PMF.pure y) (PMF.pure γ))
       (adversary n []) {}).map
         (fun p => p.1 && !(p.2.corruptedAlice || p.2.corruptedBob) &&
           isTargetPair iStar jStar p.2) =
@@ -875,7 +880,7 @@ theorem simPreChallenger_couple_ddh (F : PrimeOrderGroupFamily) (S : WordSignatu
         (fun out => out.1 && !(out.2.st.corruptedAlice || out.2.st.corruptedBob) &&
           !out.2.aborted && isTargetPair iStar jStar out.2.st) := by
   intro wExp ctx
-  let E : CplEnv := ⟨F, S, n, d, pkA, skA, pkB, skB, iStar, jStar, ideal, α, β, γ⟩
+  let E : CplEnv := ⟨F, S, n, d, pkA, skA, pkB, skB, iStar, jStar, ideal, x, y, hx, γ⟩
   refine ProbOracleComp.runWith_map_eq_of_rel_dead E.h1 E.h2 (CplRel E) E.Dead1 E.Dead2 _ _
     (fun _ s ds hr => by simp [hr.core.corruptedAlice, hr.core.corruptedBob, hr.core.notAborted,
       show isTargetPair iStar jStar s = isTargetPair iStar jStar ds.st from
@@ -892,11 +897,10 @@ theorem simPreChallenger_couple_ddh (F : PrimeOrderGroupFamily) (S : WordSignatu
       simp only [CplEnv.bad1, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hbad ⊢
       rcases hbad with (ht | hArev) | hBrev
       · exact Or.inl (Or.inl ⟨(hM.2.2.1 ht.1).1, (isTargetPair_eq_of_mono iStar jStar s s' ht.1
-          (hM.2.2.1 ht.1)
-          (fun k hk => match hM.2.2.2.1 k hk with | ⟨hk', a1, a2, _⟩ => ⟨hk', a1, a2⟩)
-          (fun k hk => match hM.2.2.2.2 k hk with | ⟨hk', b1, b2, _⟩ => ⟨hk', b1, b2⟩)
-          (match hinv.2.2.2.2.1 ht.1 with | ⟨sl, g, f, _, _⟩ => ⟨sl, g, f⟩) hinv.1
-          fun x hx hf => (hinv.2.1 x hx).2.2 hf).trans ht.2⟩)
+          (hM.2.2.1 ht.1) (fun k hk => ⟨(hM.2.2.2.1 k hk).1, (hM.2.2.2.1 k hk).2.1,
+            (hM.2.2.2.1 k hk).2.2.1⟩) (fun k hk => ⟨(hM.2.2.2.2 k hk).1, (hM.2.2.2.2 k hk).2.1,
+            (hM.2.2.2.2 k hk).2.2.1⟩) ((hinv.2.2.2.2.1 ht.1).imp fun _ h => ⟨h.1, h.2.1⟩)
+            hinv.1 fun x hx hf => (hinv.2.1 x hx).2.2 hf).trans ht.2⟩)
       · exact Or.inl (Or.inr (ddhCpl_dead1_pres_slot hArev fun hlt hrv =>
           let ⟨hlt', h1, h2, hrv'⟩ := hM.2.2.2.1 iStar hlt
           ⟨hlt', h1, (h2 ((hinv.2.1 _ (List.getElem_mem hlt)).2.1 hrv)).1, hrv' hrv⟩))
@@ -922,17 +926,18 @@ theorem simPreChallenger_couple_ddh (F : PrimeOrderGroupFamily) (S : WordSignatu
   | sendFinish => exact ddhCpl_step_finish_alice hr
   | reveal => exact ddhCpl_step_reveal hr
   | corrupt =>
-    cases ht : s.tested <;> cases hrl : (decRole.decode req == .left)
-    all_goals
-      exact ddhCpl_pure_step hr [] _ _
-        (by simp [CplEnv.h1, simPreChallenger, simBR93Challenger, BR93State.corruptStep, ht, hrl]
-            rfl)
+    cases hnoop : s.tested || !(encRole (decRole.decode req) == req) <;>
+      cases hrl : (decRole.decode req == .left) <;>
+      exact ddhCpl_pure_step hr [] (s.corruptStep false [] [] req).2
+        { ds with st := (ds.st.corruptStep false [] [] req).2 }
+        (by simp [CplEnv.h1, simPreChallenger, simBR93Challenger, BR93State.corruptStep,
+          hnoop, hrl])
         (by simp [ddhSimHandler, hr.core.notAborted, BR93State.corruptStep,
-              hr.core.tested ▸ ht, hrl]
-            rfl)
-        (by first | exact { hr.core with notAborted := rfl }
-                  | exact { hr.core with notAborted := rfl, tested := rfl, corruptedAlice := rfl }
-                  | exact { hr.core with notAborted := rfl, tested := rfl, corruptedBob := rfl })
+          hr.core.tested ▸ hnoop, hrl])
+        (by simp only [BR93State.corruptStep, hnoop, hr.core.tested ▸ hnoop, hrl,
+              Bool.false_eq_true, ↓reduceIte]
+            first | exact hr.core | exact { hr.core with corruptedAlice := rfl }
+                  | exact { hr.core with corruptedBob := rfl })
   | test => exact ddhCpl_step_test hr
 
 end Cslib.Crypto.Protocols.AKE
