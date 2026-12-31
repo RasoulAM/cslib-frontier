@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Complexity.Classes.PP
 public import CslibFrontier.Computability.Complexity.Classes.SBP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
 import CslibFrontier.Computability.Complexity.Classes.A0PP.Threshold
-import CslibFrontier.Computability.Complexity.Classes.PP.Characterization
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import Mathlib.Data.Nat.Prime.Int
@@ -33,6 +32,7 @@ for an arbitrary language oracle is in `A0PP.Oracle.SBP`.
 
 ## Main results
 
+* `Cslib.Complexity.exists_pos_threshold_of_mem_A0PP`: positive threshold witnesses.
 * `Cslib.Complexity.SBP_subset_A0PP`, `Cslib.Complexity.A0PP_subset_PP`: `SBP ⊆ A₀PP ⊆ PP`.
 * `Cslib.Complexity.AWPP_subset_A0PP`: `AWPP ⊆ A₀PP`.
 * `Cslib.Complexity.coCeqP_subset_A0PP`: `coC=P ⊆ A₀PP`.
@@ -56,6 +56,23 @@ on members. On nonmembers it is nonnegative and strictly below half that thresho
 @[expose] def A0PP (enc : α ↪ List Bool) : Set (Set α) :=
   {A | ∃ g ∈ GapP enc, ∃ T : α → ℤ, ComputableInPolyTime T enc encIntBin ∧
     ∀ a, (a ∈ A → T a < g a) ∧ (a ∉ A → 0 ≤ g a ∧ 2 * g a < T a)}
+
+/-- Every A₀PP language has a strictly positive threshold witness. Where the old threshold
+is nonpositive, the input must be a member, so use gap `2` and threshold `1`. -/
+theorem exists_pos_threshold_of_mem_A0PP {A : Set α} (hA : A ∈ A0PP enc) :
+    ∃ g ∈ GapP enc, ∃ T : α → ℤ, ComputableInPolyTime T enc encIntBin ∧
+      ∀ a, 0 < T a ∧ (a ∈ A → T a < g a) ∧ (a ∉ A → 0 ≤ g a ∧ 2 * g a < T a) := by
+  obtain ⟨g, hg, T, hT, h⟩ := hA
+  let good (a : α) : Bool := decide (0 < T a)
+  have hgood : ComputableInPolyTime good enc encBool := .intBin_lt' (.const 0) hT
+  refine ⟨_, GapP.ite_mem hgood hg (mem_GapP_of_polyTime (.const 2)),
+    _, hgood.ite' hT (.const 1), fun a => ?_⟩
+  by_cases ht : 0 < T a
+  · simpa only [good, ht, decide_true, ↓reduceIte] using And.intro ht (h a)
+  · simp only [good, ht, decide_false, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨by decide, fun _ => by decide, fun ha => ?_⟩
+    obtain ⟨hg0, hhalf⟩ := (h a).2 ha
+    omega
 
 /-- **A₀PP ⊆ PP** [Vyalyi][Vyalyi2003], following Definition 2. The difference of the gap
 function and its FP threshold is positive exactly on members. -/

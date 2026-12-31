@@ -14,7 +14,7 @@ import CslibFrontier.Computability.Complexity.Classes.A0PP.Threshold
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Products
 
 /-!
-# Oracle SBP is contained in oracle A₀PP
+# Fixed-target oracle SBP is contained in oracle A₀PP
 
 The relativized count can keep querying the same arbitrary language oracle. Only the threshold
 is postprocessed in ordinary polynomial time, then used without queries in the target model.

@@ -123,52 +123,39 @@ theorem SBQP_subset_A0PP : SBQP enc ⊆ A0PP enc := by
       (mul_le_mul_of_nonneg_right hk.le hGpow).trans_lt hpow
     exact ⟨by exact_mod_cast hGpow, by exact_mod_cast hhalf⟩
 
-/-- **A₀PP ⊆ SBQP**. Replace the gap and threshold by `2` and `1` on inputs with nonpositive
-thresholds, then use a circuit whose acceptance probability is the square of the normalized gap. -/
+/-- **A₀PP ⊆ SBQP**. Use a strictly positive threshold and a circuit whose acceptance
+probability is the square of the normalized gap. -/
 theorem A0PP_subset_SBQP : A0PP enc ⊆ SBQP enc := by
-  rintro A ⟨g, hg, T, hT, hA⟩
-  let good (a : α) : Bool := decide (0 < T a)
-  let g' (a : α) := if good a then g a else 2
-  let T' (a : α) := if good a then T a else 1
-  have hgood : ComputableInPolyTime good enc encBool := .intBin_lt' (.const 0) hT
-  have hg' : g' ∈ GapP enc := GapP.ite_mem hgood hg (mem_GapP_of_polyTime (.const 2))
-  have hT' : ComputableInPolyTime T' enc encIntBin := hgood.ite' hT (.const 1)
-  have hpos (a : α) : 0 < T' a := by
-    by_cases ht : 0 < T a <;> simp [T', good, ht]
-  obtain ⟨F, p, hF⟩ := exists_uniformCircuitFamily_acceptProb_sq_of_mem_GapP hg'
-  refine ⟨F, fun a => T' a ^ 2, p + p + 1, 2, by norm_num, hT'.intBin_pow' (.const 2),
+  intro A hA
+  obtain ⟨g, hg, T, hT, h⟩ := exists_pos_threshold_of_mem_A0PP hA
+  obtain ⟨F, p, hF⟩ := exists_uniformCircuitFamily_acceptProb_sq_of_mem_GapP hg
+  refine ⟨F, fun a => T a ^ 2, p + p + 1, 2, by norm_num, hT.intBin_pow' (.const 2),
     fun a => ?_⟩
+  obtain ⟨hpos, hyes, hno⟩ := h a
   let D : ℝ := 2 ^ p.eval (enc a).length
-  let x : ℝ := (g' a : ℝ) / D
-  let y : ℝ := (T' a : ℝ) / D
+  let x : ℝ := (g a : ℝ) / D
+  let y : ℝ := (T a : ℝ) / D
   have hD : 0 < D := by dsimp only [D]; positivity
-  have hy : 0 < y := div_pos (by exact_mod_cast hpos a) hD
+  have hy : 0 < y := div_pos (by exact_mod_cast hpos) hD
   have hthreshold :
-      (↑(T' a ^ 2) : ℝ) / 2 ^ (p + p + 1).eval (enc a).length = y ^ 2 / 2 := by
+      (↑(T a ^ 2) : ℝ) / 2 ^ (p + p + 1).eval (enc a).length = y ^ 2 / 2 := by
     have he : (p + p + 1).eval (enc a).length =
         p.eval (enc a).length + p.eval (enc a).length + 1 := by simp
     rw [Int.cast_pow, he, pow_succ (2 : ℝ), pow_add (2 : ℝ)]
-    change (T' a : ℝ) ^ 2 / (D * D * 2) = ((T' a : ℝ) / D) ^ 2 / 2
+    change (T a : ℝ) ^ 2 / (D * D * 2) = ((T a : ℝ) / D) ^ 2 / 2
     rw [div_pow, pow_two D, div_div]
   dsimp only
   rw [hthreshold, hF a]
   change (a ∈ A → 2 * (y ^ 2 / 2) < x ^ 2) ∧ (a ∉ A → 2 * x ^ 2 < y ^ 2 / 2)
   constructor
   · intro ha
-    have hlt : T' a < g' a := by
-      by_cases ht : 0 < T a <;> simp [T', g', good, ht, (hA a).1 ha]
-    have hyx : y < x := div_lt_div_of_pos_right (by exact_mod_cast hlt) hD
+    have hyx : y < x := div_lt_div_of_pos_right (by exact_mod_cast hyes ha) hD
     have hs := pow_lt_pow_left₀ hyx hy.le (by decide : 2 ≠ 0)
     linarith
   · intro ha
-    obtain ⟨hg0, hlt⟩ := (hA a).2 ha
-    have ht : 0 < T a := by omega
-    have hge : 0 ≤ (g' a : ℝ) := by
-      simpa only [g', good, ht, decide_true, ↓reduceIte] using
-        (show 0 ≤ (g a : ℝ) by exact_mod_cast hg0)
-    have hlt' : 2 * (g' a : ℝ) < (T' a : ℝ) := by
-      simp only [g', T', good, ht, decide_true, ↓reduceIte]
-      exact_mod_cast hlt
+    obtain ⟨hg0, hlt⟩ := hno ha
+    have hge : 0 ≤ (g a : ℝ) := by exact_mod_cast hg0
+    have hlt' : 2 * (g a : ℝ) < (T a : ℝ) := by exact_mod_cast hlt
     have hxy : 2 * x < y := by
       dsimp only [x, y]
       rw [← mul_div_assoc]
@@ -190,7 +177,7 @@ private example :
     A ∈ SBQP encBits ∧ [true] ∈ A ∧ [false] ∉ A ∧ [] ∉ A := by
   dsimp only
   refine ⟨?_, by decide, by decide, by decide⟩
-  rw [SBQP_eq_A0PP]
+  apply A0PP_subset_SBQP
   let T (w : List Bool) : ℤ := if w.getD 0 false then -1 else 1
   have hbit : ComputableInPolyTime (fun w : List Bool => w.getD 0 false) encBits encBool :=
     .bitsGetDWithInput .id' (.const 0) false
