@@ -32,8 +32,9 @@ and results are original formalization infrastructure.
 * `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.SplitOps`,
   `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.SplitOps.Safe`,
   `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.SplitOps.RmwContract`,
-  `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.SplitOps.Contract`: six-operation backend
-  bundle over `RmwOpArgs` and its simulation contracts.
+  `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.SplitOps.Contract`,
+  `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.SplitOps.PeakBound`: six-operation backend
+  bundle over `RmwOpArgs`, its simulation contracts, and its per-port peak-frontier bound.
 * `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.ResizeInfoArgs`,
   `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.encResizeInfoArgs`,
   `Cslib.DataStructure.Succinct.WordRAM.RandomSwap.unswapProg`,
@@ -164,6 +165,39 @@ structure Contract {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι} {Ctx
     safe.releaseBit w ctx s ∧
       StoreTriple (σ := σ) w s (ops.releaseBit ctx) (opCost e .releaseBit) F fun _ s' =>
         Rep (SplitTape.step wCell e .releaseBit).1 s'
+
+/-- Per-port peak-frontier bound for `SplitOps`. -/
+structure PeakBound {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι} {Ctx : Type}
+    (ops : SplitOps σ Ctx) (wCell : ℕ) (ctx : Ctx) (maxTotal maxWords maxBits : ℕ)
+    (Rep : SplitTape.State wCell → AddressSpaceStore ι → Prop)
+    (q : ι) (bound : ℕ) : Prop where
+  /-- Represented states within tape caps satisfy `(s q).frontier ≤ bound`. -/
+  frontier_le : ∀ e s, Rep e s → e.wordLen ≤ maxWords → e.bitLen ≤ maxBits →
+    (s q).frontier ≤ bound
+  /-- `rmwWord` keeps port `q`'s peak frontier at most `bound`. -/
+  rmwWord_le : ∀ e s i m v, Rep e s → e.wordLen ≤ maxWords → e.bitLen ≤ maxBits →
+    SplitTape.valid wCell e (.rmwWord i m v) →
+    Store.peak (ops.rmwWord (ctx, ⟨i, m, v⟩)) s q ≤ bound
+  /-- `rmwBit` keeps port `q`'s peak frontier at most `bound`. -/
+  rmwBit_le : ∀ e s p m v, Rep e s → e.wordLen ≤ maxWords → e.bitLen ≤ maxBits →
+    SplitTape.valid wCell e (.rmwBit p m v) →
+    Store.peak (ops.rmwBit (ctx, ⟨p, m, v⟩)) s q ≤ bound
+  /-- `allocWord` keeps port `q`'s peak frontier at most `bound`. -/
+  allocWord_le : ∀ e s, Rep e s → e.totalBits + wCell ≤ maxTotal →
+    e.wordLen + 1 ≤ maxWords → e.bitLen ≤ maxBits →
+    Store.peak (ops.allocWord ctx) s q ≤ bound
+  /-- `releaseWord` keeps port `q`'s peak frontier at most `bound`. -/
+  releaseWord_le : ∀ e s, Rep e s → e.wordLen ≤ maxWords → e.bitLen ≤ maxBits →
+    SplitTape.valid wCell e .releaseWord →
+    Store.peak (ops.releaseWord ctx) s q ≤ bound
+  /-- `allocBit` keeps port `q`'s peak frontier at most `bound`. -/
+  allocBit_le : ∀ e s, Rep e s → SplitTape.valid wCell e .allocBit →
+    e.totalBits + 1 ≤ maxTotal → e.wordLen ≤ maxWords → e.bitLen + 1 ≤ maxBits →
+    Store.peak (ops.allocBit ctx) s q ≤ bound
+  /-- `releaseBit` keeps port `q`'s peak frontier at most `bound`. -/
+  releaseBit_le : ∀ e s, Rep e s → e.wordLen ≤ maxWords → e.bitLen ≤ maxBits →
+    SplitTape.valid wCell e .releaseBit →
+    Store.peak (ops.releaseBit ctx) s q ≤ bound
 
 end SplitOps
 

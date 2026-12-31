@@ -87,7 +87,9 @@ empty range), `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeTriple_bind_s
 `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeTriple_bind_client`
 (width-zero client-state `StoreTriple` bind),
 `Cslib.DataStructure.WordRAM.AddressSpace.Store.post_of_storeTriple`
-(width-zero postcondition extraction), and
+(width-zero postcondition extraction),
+`Cslib.DataStructure.WordRAM.AddressSpace.Store.peak_bind_pure`
+(trailing `pure ∘ f` preserves `peak`), and
 `Cslib.DataStructure.WordRAM.AddressSpace.Store.satSubProg_eq`.
 -/
 
@@ -165,6 +167,14 @@ private theorem clientState_frontier_le_peak {ι : Type u} [DecidableEq ι] {σ 
   induction p generalizing s with
   | pure _ => exact le_rfl
   | liftBind o k ih => exact (ih (step s o).2 (step s o).1).trans (Nat.le_max_right _ _)
+
+/-- Trailing `pure ∘ f` preserves `peak`. -/
+theorem peak_bind_pure {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {α β : Type} (p : Prog σ α) (f : α → β) (s : AddressSpaceStore ι) (q : ι) :
+    peak (p >>= fun x => pure (f x)) s q = peak p s q := by
+  change peak (p.bind fun x => pure (f x)) s q = peak p s q
+  rw [peak_bind]
+  exact Nat.max_eq_left (clientState_frontier_le_peak p s q)
 
 /-- Fixed-footprint sequential `StoreTriple` composition. -/
 theorem storeTriple_bind_same {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}

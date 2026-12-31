@@ -44,8 +44,9 @@ execution triple, and `RandomSwap.resizeOk_of_runsTo` used by
 
 ## Implementation notes
 
-* Thin projection lemmas (`bitLen_short`, `bitLen_not_short`, `totalBits_eq_of_lens`,
-  `step_rmwWord_wordLen`) remain outside `## Main results`.
+* Thin projection and tape-length lemmas (`bitLen_short`, `bitLen_not_short`,
+  `totalBits_eq_of_lens`, `step_rmwWord_wordLen`, `ite_rmwWord_lens`, `repeat_releaseWord_lens`,
+  `repeat_releaseBit_lens`, `repeat_allocBit_lens`) remain outside `## Main results`.
 -/
 
 public section
@@ -152,6 +153,87 @@ theorem step_rmwWord_wordLen {wCell : ℕ} (s : SplitTape.State wCell) (i m v : 
   dsimp only [SplitTape.step, SplitTape.State.ofTapes, SplitTape.State.wordLen,
     Cslib.WordRAM.AddressSpace.write?]
   split_ifs <;> rfl
+
+/-- Conditional `.rmwWord` preserves both `wordLen` and `bitLen`. -/
+theorem ite_rmwWord_lens {wCell : ℕ} (c : Prop) [Decidable c] (i m v : ℕ)
+    (e : SplitTape.State wCell) :
+    let e' := (SplitTape.spec wCell).clientState e
+      (if c then SplitTape.call (.rmwWord i m v) else pure 0)
+    e'.wordLen = e.wordLen ∧ e'.bitLen = e.bitLen := by
+  by_cases h : c
+  · rw [ite_eq_left h]
+    exact ⟨step_rmwWord_wordLen e i m v, rfl⟩
+  · rw [ite_eq_right h]
+    exact ⟨rfl, rfl⟩
+
+private theorem repeat_sub_le {wCell : ℕ} (p : SplitTape.Prog Unit)
+    (len : SplitTape.State wCell → ℕ)
+    (hstep : ∀ s, (SplitTape.spec wCell).ValidHistory s ((SplitTape.spec wCell).clientHistory s p) →
+      1 ≤ len s ∧ len ((SplitTape.spec wCell).clientState s p) = len s - 1)
+    {n : ℕ} {e : SplitTape.State wCell}
+    (hv : (SplitTape.spec wCell).ValidHistory e
+      ((SplitTape.spec wCell).clientHistory e (SplitTape.repeatProg p n))) :
+    n ≤ len e := by
+  induction n generalizing e with
+  | zero => exact Nat.zero_le _
+  | succ n ih =>
+    simp only [SplitTape.repeatProg, client_simps] at hv
+    obtain ⟨h1, hst⟩ := hstep e hv.1
+    have ihn := ih hv.2
+    rw [hst] at ihn
+    omega
+
+/-- Valid `repeatProg (.call .releaseWord) n` reduces `wordLen` by `n` and preserves `bitLen`. -/
+theorem repeat_releaseWord_lens {wCell n : ℕ} {e : SplitTape.State wCell}
+    (hv : (SplitTape.spec wCell).ValidHistory e
+      ((SplitTape.spec wCell).clientHistory e
+        (SplitTape.repeatProg (SplitTape.call .releaseWord) n))) :
+    let e' := (SplitTape.spec wCell).clientState e
+      (SplitTape.repeatProg (SplitTape.call .releaseWord) n)
+    n ≤ e.wordLen ∧ e'.wordLen = e.wordLen - n ∧ e'.bitLen = e.bitLen := by
+  have hn := repeat_sub_le (SplitTape.call .releaseWord) SplitTape.State.wordLen
+    (fun s h => ⟨h.1, congrArg (fun t => t.frontier) (SplitTape.step_releaseWord_words s h.1)⟩) hv
+  have h := SplitTape.repeatProg_releaseWord e hn
+  exact ⟨hn, h.2.1, congrArg (fun t => t.frontier) h.2.2.2.1⟩
+
+/-- Valid `repeatProg (.call .releaseBit) n` reduces `bitLen` by `n` and preserves `wordLen`. -/
+theorem repeat_releaseBit_lens {wCell n : ℕ} {e : SplitTape.State wCell}
+    (hv : (SplitTape.spec wCell).ValidHistory e
+      ((SplitTape.spec wCell).clientHistory e
+        (SplitTape.repeatProg (SplitTape.call .releaseBit) n))) :
+    let e' := (SplitTape.spec wCell).clientState e
+      (SplitTape.repeatProg (SplitTape.call .releaseBit) n)
+    n ≤ e.bitLen ∧ e'.wordLen = e.wordLen ∧ e'.bitLen = e.bitLen - n := by
+  have hn := repeat_sub_le (SplitTape.call .releaseBit) SplitTape.State.bitLen
+    (fun s h => ⟨h.1, congrArg (fun t => t.frontier) (SplitTape.step_releaseBit_bits s h.1)⟩) hv
+  have h := SplitTape.repeatProg_releaseBit e hn
+  exact ⟨hn, congrArg (fun t => t.frontier) h.2.1, h.2.2.1⟩
+
+/-- Valid `repeatProg (.call .allocBit) n` adds `n` to `bitLen` and preserves `wordLen`. -/
+theorem repeat_allocBit_lens {wCell n : ℕ} {e : SplitTape.State wCell}
+    (hv : (SplitTape.spec wCell).ValidHistory e
+      ((SplitTape.spec wCell).clientHistory e
+        (SplitTape.repeatProg (SplitTape.call .allocBit) n))) :
+    let e' := (SplitTape.spec wCell).clientState e
+      (SplitTape.repeatProg (SplitTape.call .allocBit) n)
+    e'.wordLen = e.wordLen ∧ e'.bitLen = e.bitLen + n := by
+  have hlt : ∀ {m : ℕ} {s : SplitTape.State wCell},
+      (SplitTape.spec wCell).ValidHistory s
+        ((SplitTape.spec wCell).clientHistory s
+          (SplitTape.repeatProg (SplitTape.call .allocBit) m)) → s.bitLen + m < 2 * wCell := by
+    intro m s hm
+    induction m generalizing s with
+    | zero => exact s.bitLen_lt
+    | succ m ih =>
+      simp only [SplitTape.repeatProg, client_simps] at hm
+      have h1 : s.bitLen + 1 < 2 * wCell := hm.1.1
+      have hst : (SplitTape.step wCell s .allocBit).1.bitLen = s.bitLen + 1 :=
+        congrArg (fun t => t.frontier) (SplitTape.step_allocBit_tapes s h1).2
+      have ihm : (SplitTape.step wCell s .allocBit).1.bitLen + m < 2 * wCell := ih hm.2
+      rw [hst] at ihm
+      omega
+  have h := SplitTape.repeatProg_allocBit e (hlt hv)
+  exact ⟨congrArg (fun t => t.frontier) h.2.1, h.2.2.1⟩
 
 /-- `rmwWord` at `i` leaves every word `j ≠ i` unchanged. -/
 theorem step_rmwWord_word_of_ne {wCell : ℕ} (s : SplitTape.State wCell) {i j m v : ℕ}

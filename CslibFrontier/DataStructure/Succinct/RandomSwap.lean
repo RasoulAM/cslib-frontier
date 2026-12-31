@@ -66,6 +66,11 @@ probability mass functions.
   `RandomSwap.refinement_amortized`, `RandomSwap.refinement_calls_amortized`: exact method costs,
   peak-bit bound, and zero-potential amortized certificates.
 
+## Implementation notes
+
+* `RandomSwap.unswap_lens`, `RandomSwap.reswap_lens`: pure `wordLen` and `bitLen` preservation
+  for `unswap` and `reswap`.
+
 ## References
 
 * [T. Li, J. Liang, H. Yu, and R. Zhou,
@@ -375,6 +380,23 @@ private theorem isFastResize_symm {wCell K M M' : ℕ} (hw : 1 ≤ wCell) (sd : 
   exact decide_eq_decide.mpr ⟨fun h => of_decide_eq_true (imp M M' (decide_eq_true h)),
     fun h => of_decide_eq_true (imp M' M (decide_eq_true h))⟩
 
+/-- `unswap` preserves both `wordLen` and `bitLen`. -/
+theorem unswap_lens {wCell K M : ℕ} (sd : Seed wCell K) (e : SplitTape.State wCell) :
+    let e' := (SplitTape.spec wCell).clientState e (unswap wCell sd M)
+    e'.wordLen = e.wordLen ∧ e'.bitLen = e.bitLen := by
+  dsimp only [unswap]
+  by_cases hsh : isShort wCell sd M = true
+  · simp only [ite_eq_left hsh, client_simps]
+    obtain ⟨hw1, hb1⟩ := SplitTape.rmwBits_lens e 0 wCell 0 0
+    obtain ⟨hw2, hb2⟩ := SplitTape.rmwBits_lens _ wCell (M % wCell) 0 0
+    obtain ⟨hw3, hb3⟩ := ite_rmwWord_lens True (sd.slot1 (M / wCell)) (2 ^ wCell - 1) _ _
+    obtain ⟨hw4, hb4⟩ := ite_rmwWord_lens True (sd.slot2 (M / wCell)) (2 ^ (M % wCell) - 1) _ _
+    exact ⟨(hw4.trans hw3).trans (hw2.trans hw1), (hb4.trans hb3).trans (hb2.trans hb1)⟩
+  · simp only [ite_eq_right hsh, client_simps]
+    obtain ⟨hw1, hb1⟩ := SplitTape.rmwBits_lens e 0 (M % wCell) 0 0
+    obtain ⟨hw2, hb2⟩ := ite_rmwWord_lens True (sd.slot1 (M / wCell)) (2 ^ (M % wCell) - 1) _ _
+    exact ⟨hw2.trans hw1, hb2.trans hb1⟩
+
 private theorem unswap_cost {wCell K : ℕ} (e : SplitTape.State wCell) (sd : Seed wCell K)
     (M : ℕ) :
     let hist := (SplitTape.spec wCell).clientHistory e (unswap wCell sd M)
@@ -613,6 +635,26 @@ private theorem resizeTapes_spec {wCell : ℕ} (e : SplitTape.State wCell)
     exact congrArg (·.testBit (q % wCell)) ((congrArg (·.mem (q / wCell)) h4w).trans ((h3w
       (q / wCell)).trans ((congrArg (·.mem (q / wCell)) h2w).trans (h1w (q / wCell) (hlw.symm ▸
       hqdiv.trans_le (by omega))))))
+
+/-- `reswap` preserves both `wordLen` and `bitLen`. -/
+theorem reswap_lens {wCell K M' : ℕ} (sd : Seed wCell K) (buf : TailBuf)
+    (e : SplitTape.State wCell) :
+    let e' := (SplitTape.spec wCell).clientState e (reswap wCell sd M' buf)
+    e'.wordLen = e.wordLen ∧ e'.bitLen = e.bitLen := by
+  dsimp only [reswap]
+  by_cases hsh : isShort wCell sd M' = true
+  · simp only [ite_eq_left hsh, client_simps]
+    obtain ⟨hw1, hb1⟩ := ite_rmwWord_lens True (sd.slot1 (M' / wCell)) (2 ^ wCell - 1) buf.lo e
+    obtain ⟨hw2, hb2⟩ := ite_rmwWord_lens True (sd.slot2 (M' / wCell)) (2 ^ (M' % wCell) - 1)
+      buf.hi _
+    obtain ⟨hw3, hb3⟩ := SplitTape.rmwBits_lens _ 0 wCell (2 ^ wCell - 1) _
+    obtain ⟨hw4, hb4⟩ := SplitTape.rmwBits_lens _ wCell (M' % wCell) (2 ^ (M' % wCell) - 1) _
+    exact ⟨(hw4.trans hw3).trans (hw2.trans hw1), (hb4.trans hb3).trans (hb2.trans hb1)⟩
+  · simp only [ite_eq_right hsh, client_simps]
+    obtain ⟨hw1, hb1⟩ := ite_rmwWord_lens True (sd.slot1 (M' / wCell))
+      (2 ^ (M' % wCell) - 1) buf.lo e
+    obtain ⟨hw2, hb2⟩ := SplitTape.rmwBits_lens _ 0 (M' % wCell) (2 ^ (M' % wCell) - 1) _
+    exact ⟨hw2.trans hw1, hb2.trans hb1⟩
 
 private theorem reswap_cost {wCell K : ℕ} (e : SplitTape.State wCell) (sd : Seed wCell K)
     (M' : ℕ) (buf : TailBuf) :
