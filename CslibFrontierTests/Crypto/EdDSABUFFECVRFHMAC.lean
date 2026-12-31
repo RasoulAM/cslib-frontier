@@ -10,6 +10,7 @@ module
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Computational.PseudorandomFunction.HMAC
+meta import CslibFrontier.Crypto.Computational.PseudorandomFunction.HMAC
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Crypto.Primitives.Curves.P256
 import CslibFrontier.Crypto.Primitives.Curves.Ristretto255
@@ -22,7 +23,7 @@ import Mathlib.NumberTheory.Bertrand
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
-# RFC 8032 EdDSA BUFF & Cofactor Taxonomy, RFC 9381 ECVRF, and RFC 2104 HMAC Tests
+# RFC 8032 EdDSA BUFF & Cofactor Taxonomy, RFC 9381 ECVRF, and FIPS 198-1 HMAC Tests
 
 Ordinary `module` client checks and non-vacuity witnesses covering all three protocols:
 
@@ -69,12 +70,20 @@ Ordinary `module` client checks and non-vacuity witnesses covering all three pro
      `not_ecvrfWord_indistinguishableWithin_of_lt_expected_inv_order`,
      `not_ecvrfWord_pseudorandom_of_order_le`), and a checked negative witness showing DDH failure
      over `primeFields` (`p = 3`) breaks ECVRF pseudorandomness.
-3. **RFC 2104 Single-Key HMAC and `NMAC → HMAC` Reduction (`PseudorandomFunction.HMAC`)**:
-   - Kernel-checked `rfc2104IpadBits` / `rfc2104OpadBits` distinctness and concrete word-level
-     `hmacWord_eq_nmac` evaluation.
-   - Non-vacuity of `isOraclePPT_hmacToDualRK`, `PseudorandomFunctionOver.hmac_indistinguishable`,
-     and the equal-pad defensive counterexample (`advantage_hmacEqualPadDistinguisher_eq` =
-     `15 / 16` at `n = 4`, `not_hmacDualRK_indistinguishable_of_eq_pads`).
+3. **FIPS 198-1 Single-Key HMAC and `NMAC → HMAC` Reduction (`PseudorandomFunction.HMAC`)**:
+   - Kernel-checked `rfc2104IpadBits` / `rfc2104OpadBits` distinctness, `BitString.pad10star`
+     block-alignment and injectivity, concrete word-level `hmacWord_eq_nmac` evaluation on both
+     short and overlong keys, overlong-key non-collision witnesses (including 11-bit/12-bit,
+     513-bit, and 1025-bit keys under `rotXorCompress`, plus `hmacDualRKOracle` rejection of
+     overlong keys), block-aligned `sha256TailPad` / `sha512TailPad` / `sha256HashFromState` /
+     `sha512HashFromState` chaining and padded-block distinctness (`prefixBlocks = 0, 1, 2`), and
+     interpreter `#guard` checks confirming distinct `sha256HashFromState` / `sha512HashFromState`
+     digests on `[]` vs `[0x41]` at `prefixBlocks = 1`.
+   - Non-vacuity of `computableInPolyTime_hmacInnerBlock`, `computableInPolyTime_hmacOuterBlock`,
+     `computableInPolyTime_hmacWord`, `isOraclePPT_hmacToDualRK`,
+     `PseudorandomFunctionOver.hmac_indistinguishable`, and the equal-pad defensive counterexample
+     (`advantage_hmacEqualPadDistinguisher_eq` = `15 / 16` at `n = 4`,
+     `not_hmacDualRK_indistinguishable_of_eq_pads`).
 -/
 
 set_option linter.privateModule false
@@ -1118,9 +1127,9 @@ example (d : ℕ → schnorrDecodableGroups.Desc) (hodd : ∀ n, 2 < (d n).order
     ecvrfWord_singleChallenge_pseudorandom_of_ddhControlWithin 8 hcop hDDH hneg (by fun_prop)
       dummyECVRFDistinguisher isOraclePPT_dummyECVRFDistinguisher⟩
 
-/-! ### 3. RFC 2104 Single-Key HMAC and Bellare `NMAC → HMAC` Reduction -/
+/-! ### 3. FIPS 198-1 Single-Key HMAC and Bellare `NMAC → HMAC` Reduction -/
 
--- Kernel-checked RFC 2104 pad bit lengths and distinctness (`0x36` vs. `0x5c`).
+-- Kernel-checked FIPS 198-1 pad bit lengths and distinctness (`0x36` vs. `0x5c`).
 example :
     (rfc2104IpadBits 16).length = 16 ∧
       (rfc2104OpadBits 16).length = 16 ∧
@@ -1150,15 +1159,272 @@ private lemma computableInPolyTime_xorCompress :
       (encProd encBits encBits) encBits := by
   realize_ppt [xorCompress]
 
--- Kernel-checked single-key HMAC = two-key NMAC evaluation on concrete inputs at `n = 4`.
+-- Kernel-checked single-key HMAC = two-key NMAC evaluation on both a short key and an overlong
+-- key at `n = 4` (`hmacTestWidth 4 = 10`).
 example :
-    let key := [true, false, true, true]
+    let shortKey := [true, false, true, true]
+    let longKey := List.replicate 10 false ++ [true, false, true]
     let msg := [false, true, false, false, true, true, false, true, true, false]
-    hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad xorCompress 4 key msg =
-      xorCompress (hmacOuterKey hmacTestWidth hmacTestIV hmacTestOpad xorCompress 4 key)
+    hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad xorCompress 4 shortKey msg =
+      xorCompress (hmacOuterKey hmacTestWidth hmacTestIV hmacTestOpad xorCompress 4 shortKey)
         (PRF.nmacDigest hmacTestWidth xorCompress 4
-          (hmacInnerKey hmacTestWidth hmacTestIV hmacTestIpad xorCompress 4 key) msg) := by
+          (hmacInnerKey hmacTestWidth hmacTestIV hmacTestIpad xorCompress 4 shortKey) msg) ∧
+    hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad xorCompress 4 longKey msg =
+      xorCompress (hmacOuterKey hmacTestWidth hmacTestIV hmacTestOpad xorCompress 4 longKey)
+        (PRF.nmacDigest hmacTestWidth xorCompress 4
+          (hmacInnerKey hmacTestWidth hmacTestIV hmacTestIpad xorCompress 4 longKey) msg) := by
   decide
+
+-- Non-linear (rotation-XOR) compression function refuting universal overlong-key truncation
+-- collisions: two distinct overlong keys sharing their first `width n` bits (both 11-bit keys at
+-- `width 4 = 10` and 513-bit keys at SHA-256 block width `512`) yield distinct `hmacPadKey`,
+-- `hmacInnerBlock`, `hmacOuterBlock`, `hmacInnerKey`, `hmacOuterKey`, and `hmacWord` outputs, and
+-- `hmacDualRKOracle` rejects overlong keys instead of truncating them.
+private def rotXorCompress (state block : List Bool) : List Bool :=
+  List.zipWith xor (state.rotateLeft 1) (block.take state.length)
+
+private lemma rotXorCompress_zeros (n : ℕ) (blk : List Bool) :
+    rotXorCompress (List.replicate n false) blk = blk.take n := by
+  refine List.ext_getElem (by simp [rotXorCompress]) fun i hi _ => ?_
+  simp [rotXorCompress]
+
+example :
+    let baseKey := List.replicate 10 false
+    let k₁ := baseKey ++ [false]
+    let k₂ := baseKey ++ [true]
+    let k₃ := baseKey ++ [false, false]
+    BitString.pad10star 10 k₁ ≠ BitString.pad10star 10 k₂ ∧
+    BitString.pad10star 10 k₁ ≠ BitString.pad10star 10 k₃ ∧
+    10 ∣ (BitString.pad10star 10 k₁).length ∧
+    hmacPadKey hmacTestWidth hmacTestIV rotXorCompress 4 baseKey = baseKey ∧
+    hmacPadKey hmacTestWidth hmacTestIV rotXorCompress 4 k₁ ≠
+      hmacPadKey hmacTestWidth hmacTestIV rotXorCompress 4 k₂ ∧
+    hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad rotXorCompress 4 k₁ [] ≠
+      hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad rotXorCompress 4 k₂ [] ∧
+    hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad rotXorCompress 4 k₁ [] ≠
+      hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad rotXorCompress 4 baseKey [] ∧
+    hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad rotXorCompress 4 k₁ [] ≠
+      hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad rotXorCompress 4 k₃ [] ∧
+    hmacDualRKOracle hmacTestWidth hmacTestIpad hmacTestOpad rotXorCompress 4 k₁
+      (false :: hmacTestIV 4) = [] := by
+  intro baseKey k₁ k₂ k₃
+  refine ⟨fun h => (by decide : k₁ ≠ k₂) (BitString.pad10star_injective 10 h),
+    fun h => (by decide : k₁ ≠ k₃) (BitString.pad10star_injective 10 h),
+    BitString.dvd_length_pad10star (by decide) k₁, ?_, by decide, by decide, by decide, by decide,
+    by decide⟩
+  rw [hmacPadKey_of_le (show baseKey.length ≤ hmacTestWidth 4 by decide)]
+  simp [baseKey, hmacTestWidth]
+
+-- Parametric overlong-key regression helpers for all `n = m + 2` with block width `2 * (m + 2)`
+-- (instantiated below at SHA-256 `n = 256, width = 512` and SHA-512 `n = 512, width = 1024`):
+-- two distinct `(2*n + 1)`-bit keys differing only at bit `2*n` yield distinct `hmacPadKey` blocks
+-- and distinct `hmacWord` tags under `rotXorCompress` and canonical FIPS 198-1 `0x36`/`0x5c` pads.
+private lemma rotXorCompress_length_double (s blk : List Bool) (h : blk.length = 2 * s.length) :
+    (rotXorCompress s blk).length = s.length := by
+  have hrot : (s.rotateLeft 1).length = s.length := by
+    cases s with
+    | nil => rfl
+    | cons _ t =>
+      simp only [List.rotateLeft]
+      split_ifs
+      · rfl
+      · simp only [List.length_append, List.length_drop, List.length_take, List.length_cons]
+        omega
+  simp only [rotXorCompress, List.length_zipWith, hrot, List.length_take, h]
+  omega
+
+private theorem rotXor_hmacPadKey_overlong (m : ℕ) (b : Bool) :
+    hmacPadKey (fun k => 2 * k) (fun k => List.replicate k false) rotXorCompress (m + 2)
+        (List.replicate (2 * (m + 2)) false ++ [b]) =
+      b :: true :: List.replicate (2 * m + 2) false := by
+  have hklen : 2 * (m + 2) < (List.replicate (2 * (m + 2)) false ++ [b]).length := by simp
+  have hrem : (2 * (m + 2) - ((List.replicate (2 * (m + 2)) false ++ [b]).length + 1) %
+      (2 * (m + 2))) % (2 * (m + 2)) = 2 * m + 2 := by
+    simp only [List.length_append, List.length_replicate, List.length_singleton]
+    rw [show 2 * (m + 2) = 2 * m + 4 by omega,
+      show 2 * m + 4 + 1 + 1 = (2 * m + 4) + 2 by omega, Nat.add_mod_left,
+      Nat.mod_eq_of_lt (by omega : 2 < 2 * m + 4), show 2 * m + 4 - 2 = 2 * m + 2 by omega,
+      Nat.mod_eq_of_lt (by omega : 2 * m + 2 < 2 * m + 4)]
+  have hkhp : BitString.pad10star (2 * (m + 2)) (List.replicate (2 * (m + 2)) false ++ [b]) =
+      List.replicate (2 * (m + 2)) false ++ (b :: true :: List.replicate (2 * m + 2) false) := by
+    simp only [BitString.pad10star, hrem, List.append_assoc, List.singleton_append]
+  have hc1 : cascadeFamily (fun k => 2 * k) rotXorCompress (List.replicate (m + 2) false)
+      (List.replicate (2 * (m + 2)) false) = List.replicate (m + 2) false := by
+    rw [cascadeFamily_oneBlock (by simp) (by simp), rotXorCompress_zeros (m + 2)]
+    simp [List.take_replicate]
+  have hblk2 : (b :: true :: List.replicate (2 * m + 2) false).length =
+      2 * (List.replicate (m + 2) false).length := by
+    simp only [List.length_cons, List.length_replicate]
+    omega
+  have hc : cascadeFamily (fun k => 2 * k) rotXorCompress (List.replicate (m + 2) false)
+      (BitString.pad10star (2 * (m + 2)) (List.replicate (2 * (m + 2)) false ++ [b])) =
+      b :: true :: List.replicate m false := by
+    rw [hkhp, cascadeFamily_append rotXorCompress_length_double _ (by simp), hc1,
+      cascadeFamily_oneBlock (by simp) hblk2, rotXorCompress_zeros (m + 2)]
+    simp only [List.take_succ_cons, List.take_replicate, show min m (2 * m + 2) = m by omega]
+  simp only [hmacPadKey, hklen, ↓reduceIte, hc, List.length_cons, List.length_replicate,
+    List.cons_append, List.replicate_append_replicate]
+  congr 3
+  omega
+
+private theorem rotXor_hmacWord_overlong_bit0 (m : ℕ) (b : Bool) :
+    (hmacWord (fun k => 2 * k) (fun k => List.replicate k false)
+        (fun k => rfc2104IpadBits (2 * k)) (fun k => rfc2104OpadBits (2 * k)) rotXorCompress
+        (m + 2) (List.replicate (2 * (m + 2)) false ++ [b]) [])[0]? =
+      some b := by
+  have hFits : m + 2 ≤ 2 * (m + 2) := by omega
+  have hiv : (List.replicate (m + 2) false).length = m + 2 := List.length_replicate
+  have hipad : (rfc2104IpadBits (2 * (m + 2))).length = 2 * (m + 2) := length_rfc2104IpadBits _
+  have hopad : (rfc2104OpadBits (2 * (m + 2))).length = 2 * (m + 2) := length_rfc2104OpadBits _
+  rw [hmacWord_eq_nmac rotXorCompress_length_double hFits hiv hipad hopad,
+    PRF.nmacDigest, cascadeFamily_nil]
+  have hOutLen : (hmacOuterKey (fun k => 2 * k) (fun k => List.replicate k false)
+      (fun k => rfc2104OpadBits (2 * k)) rotXorCompress (m + 2)
+      (List.replicate (2 * (m + 2)) false ++ [b])).length = m + 2 :=
+    length_hmacOuterKey rotXorCompress_length_double hiv hopad _
+  have hInLen : (hmacInnerKey (fun k => 2 * k) (fun k => List.replicate k false)
+      (fun k => rfc2104IpadBits (2 * k)) rotXorCompress (m + 2)
+      (List.replicate (2 * (m + 2)) false ++ [b])).length = m + 2 :=
+    length_hmacInnerKey rotXorCompress_length_double hiv hipad _
+  have hin : hmacInnerKey (fun k => 2 * k) (fun k => List.replicate k false)
+      (fun k => rfc2104IpadBits (2 * k)) rotXorCompress (m + 2)
+      (List.replicate (2 * (m + 2)) false ++ [b]) =
+      (hmacInnerBlock (fun k => 2 * k) (fun k => List.replicate k false)
+        (fun k => rfc2104IpadBits (2 * k)) rotXorCompress (m + 2)
+        (List.replicate (2 * (m + 2)) false ++ [b])).take (m + 2) :=
+    rotXorCompress_zeros (m + 2) _
+  have hout : hmacOuterKey (fun k => 2 * k) (fun k => List.replicate k false)
+      (fun k => rfc2104OpadBits (2 * k)) rotXorCompress (m + 2)
+      (List.replicate (2 * (m + 2)) false ++ [b]) =
+      (hmacOuterBlock (fun k => 2 * k) (fun k => List.replicate k false)
+        (fun k => rfc2104OpadBits (2 * k)) rotXorCompress (m + 2)
+        (List.replicate (2 * (m + 2)) false ++ [b])).take (m + 2) :=
+    rotXorCompress_zeros (m + 2) _
+  have hrot0 : ∀ xs : List Bool, 2 ≤ xs.length → (xs.rotateLeft 1)[0]? = xs[1]? := fun xs h => by
+    rcases xs with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp [List.rotateLeft] at h ⊢
+  have hOutGe : 2 ≤ (hmacOuterKey (fun k => 2 * k) (fun k => List.replicate k false)
+      (fun k => rfc2104OpadBits (2 * k)) rotXorCompress (m + 2)
+      (List.replicate (2 * (m + 2)) false ++ [b])).length := by
+    rw [hOutLen]
+    omega
+  rw [rotXorCompress, List.getElem?_zipWith, hrot0 _ hOutGe, hOutLen,
+    List.take_left' hInLen, hin, hout]
+  simp only [hmacInnerBlock, hmacOuterBlock, rotXor_hmacPadKey_overlong m b, rfc2104IpadBits,
+    rfc2104OpadBits, List.getElem?_take_of_lt (show 0 < m + 2 by omega),
+    List.getElem?_take_of_lt (show 1 < m + 2 by omega), List.getElem?_zipWith, List.getElem?_map,
+    List.getElem?_range (show 0 < 2 * (m + 2) by omega),
+    List.getElem?_range (show 1 < 2 * (m + 2) by omega)]
+  cases b <;> rfl
+
+example :
+    let width : ℕ → ℕ := fun k => 2 * k
+    let iv : ℕ → List Bool := fun k => List.replicate k false
+    let ipad : ℕ → List Bool := fun k => rfc2104IpadBits (width k)
+    let opad : ℕ → List Bool := fun k => rfc2104OpadBits (width k)
+    let k₁ : List Bool := List.replicate 512 false ++ [false]
+    let k₂ : List Bool := List.replicate 512 false ++ [true]
+    hmacPadKey width iv rotXorCompress 256 k₁ ≠ hmacPadKey width iv rotXorCompress 256 k₂ ∧
+    hmacWord width iv ipad opad rotXorCompress 256 k₁ [] ≠
+      hmacWord width iv ipad opad rotXorCompress 256 k₂ [] := by
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have h0 := congrArg (fun xs => xs[0]?) h
+    rw [rotXor_hmacPadKey_overlong 254 false, rotXor_hmacPadKey_overlong 254 true] at h0
+    cases h0
+  · have h0 := congrArg (fun xs => xs[0]?) h
+    rw [rotXor_hmacWord_overlong_bit0 254 false, rotXor_hmacWord_overlong_bit0 254 true] at h0
+    cases h0
+
+example :
+    let width : ℕ → ℕ := fun k => 2 * k
+    let iv : ℕ → List Bool := fun k => List.replicate k false
+    let ipad : ℕ → List Bool := fun k => rfc2104IpadBits (width k)
+    let opad : ℕ → List Bool := fun k => rfc2104OpadBits (width k)
+    let k₁ : List Bool := List.replicate 1024 false ++ [false]
+    let k₂ : List Bool := List.replicate 1024 false ++ [true]
+    hmacPadKey width iv rotXorCompress 512 k₁ ≠ hmacPadKey width iv rotXorCompress 512 k₂ ∧
+    hmacWord width iv ipad opad rotXorCompress 512 k₁ [] ≠
+      hmacWord width iv ipad opad rotXorCompress 512 k₂ [] := by
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have h0 := congrArg (fun xs => xs[0]?) h
+    rw [rotXor_hmacPadKey_overlong 510 false, rotXor_hmacPadKey_overlong 510 true] at h0
+    cases h0
+  · have h0 := congrArg (fun xs => xs[0]?) h
+    rw [rotXor_hmacWord_overlong_bit0 510 false, rotXor_hmacWord_overlong_bit0 510 true] at h0
+    cases h0
+
+-- Block-aligned `sha256TailPad` / `sha512TailPad` and `sha256HashFromState` /
+-- `sha512HashFromState` positive chaining witnesses (`prefixBlocks = 0, 1, 2`) and
+-- `prefixBlocks = 1` single-block compression witnesses (no `Nat.div` truncation; distinct
+-- messages yield distinct padded blocks and distinct FIPS 180-4 length trailers).
+example (prefixBlocks : ℕ) (blk₁ blk₂ msg : List Byte)
+    (h1 : blk₁.length = 64) (h2 : blk₂.length = 64) :
+    (sha256TailPad prefixBlocks msg).length % 64 = 0 ∧
+    sha256HashFromState SHA2.Internal.sha256InitNat 0 msg = SHA2.sha256Bytes msg ∧
+    SHA2.sha256Bytes (blk₁ ++ blk₂ ++ msg) =
+      sha256HashFromState
+        (sha256CompressBlock (sha256CompressBlock SHA2.Internal.sha256InitNat blk₁) blk₂) 2 msg ∧
+    (sha256TailPad 1 []).length = 64 ∧
+    (sha256TailPad 1 [0x41]).length = 64 ∧
+    sha256TailPad 1 [] ≠ sha256TailPad 1 [0x41] ∧
+    (∀ st, sha256HashFromState st 1 [] =
+      (sha256CompressBlock st (sha256TailPad 1 [])).flatMap SHA2.Internal.word32ToBytes) := by
+  have hlen0 : (sha256TailPad 1 []).length = 64 := by decide
+  refine ⟨sha256TailPad_length_mod prefixBlocks msg, sha256HashFromState_zero msg, ?_,
+    hlen0, by decide, by decide, fun st => ?_⟩
+  · rw [List.append_assoc, ← sha256HashFromState_zero,
+      sha256HashFromState_block_append _ 0 h1, sha256HashFromState_block_append _ 1 h2]
+  · unfold sha256HashFromState
+    dsimp only
+    rw [hlen0]
+    rfl
+
+example (prefixBlocks : ℕ) (blk₁ blk₂ msg : List Byte)
+    (h1 : blk₁.length = 128) (h2 : blk₂.length = 128) :
+    (sha512TailPad prefixBlocks msg).length % 128 = 0 ∧
+    sha512HashFromState SHA2.Internal.sha512InitNat 0 msg = SHA2.sha512Bytes msg ∧
+    SHA2.sha512Bytes (blk₁ ++ blk₂ ++ msg) =
+      sha512HashFromState
+        (sha512CompressBlock (sha512CompressBlock SHA2.Internal.sha512InitNat blk₁) blk₂) 2 msg ∧
+    (sha512TailPad 1 []).length = 128 ∧
+    (sha512TailPad 1 [0x41]).length = 128 ∧
+    sha512TailPad 1 [] ≠ sha512TailPad 1 [0x41] ∧
+    (∀ st, sha512HashFromState st 1 [] =
+      (sha512CompressBlock st (sha512TailPad 1 [])).flatMap SHA2.Internal.word64ToBytes) := by
+  have hlen0 : (sha512TailPad 1 []).length = 128 := by
+    have hnat : (SHA2.Internal.natBytesBE 16 (8 * (128 * 1 + 0))).length = 16 := by decide
+    simp [sha512TailPad, hnat]
+  have hlen1 : (sha512TailPad 1 [0x41]).length = 128 := by
+    have hnat : (SHA2.Internal.natBytesBE 16 (8 * (128 * 1 + 1))).length = 16 := by decide
+    simp [sha512TailPad, hnat]
+  refine ⟨sha512TailPad_length_mod prefixBlocks msg, sha512HashFromState_zero msg, ?_,
+    hlen0, hlen1, ?_, fun st => ?_⟩
+  · rw [List.append_assoc, ← sha512HashFromState_zero,
+      sha512HashFromState_block_append _ 0 h1, sha512HashFromState_block_append _ 1 h2]
+  · intro h
+    have h0 := congrArg List.head? h
+    simp [sha512TailPad] at h0
+  · unfold sha512HashFromState
+    dsimp only
+    rw [hlen0]
+    rfl
+
+-- Interpreter `#guard` checks confirming `sha256HashFromState` and `sha512HashFromState` at
+-- `prefixBlocks = 1` distinguish `[]` from `[0x41]` and do not collapse to raw initial-state bytes.
+set_option linter.hashCommand false in
+#guard sha256HashFromState SHA2.Internal.sha256InitNat 1 [] !=
+  sha256HashFromState SHA2.Internal.sha256InitNat 1 [0x41]
+
+set_option linter.hashCommand false in
+#guard sha256HashFromState SHA2.Internal.sha256InitNat 1 [] !=
+  SHA2.Internal.sha256InitNat.flatMap SHA2.Internal.word32ToBytes
+
+set_option linter.hashCommand false in
+#guard sha512HashFromState SHA2.Internal.sha512InitNat 1 [] !=
+  sha512HashFromState SHA2.Internal.sha512InitNat 1 [0x41]
+
+set_option linter.hashCommand false in
+#guard sha512HashFromState SHA2.Internal.sha512InitNat 1 [] !=
+  SHA2.Internal.sha512InitNat.flatMap SHA2.Internal.word64ToBytes
 
 -- Concrete non-vacuity of `computableInPolyTime_hmacWord` and `isOraclePPT_hmacToDualRK`.
 private def hmacDummyDist : OracleDistinguisher :=
@@ -1191,13 +1457,35 @@ private lemma isOraclePPT_hmacDummyDist : IsOraclePPT encBool hmacDummyDist := b
   exact IsOraclePPTOn.query_take () (by realize_ppt) (by realize_ppt)
 
 example :
+    ComputableInPolyTime (fun p : ℕ × List Bool =>
+        hmacInnerBlock hmacTestWidth hmacTestIV hmacTestIpad xorCompress p.1 p.2)
+      (encProd encUnary encBits) encBits ∧
+    ComputableInPolyTime (fun p : ℕ × List Bool =>
+        hmacOuterBlock hmacTestWidth hmacTestIV hmacTestOpad xorCompress p.1 p.2)
+      (encProd encUnary encBits) encBits ∧
+    ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
+        hmacWord hmacTestWidth hmacTestIV hmacTestIpad hmacTestOpad xorCompress p.1 p.2.1 p.2.2)
+      (encKeyedInput encBits) encBits ∧
     IsOraclePPT encBool
       (hmacToDualRK hmacTestWidth hmacTestBlocks hmacTestIV xorCompress hmacDummyDist) :=
-  isOraclePPT_hmacToDualRK computableInPolyTime_hmacTestWidth computableInPolyTime_hmacTestBlocks
-    computableInPolyTime_hmacTestIV xorCompress_length computableInPolyTime_xorCompress
-    isOraclePPT_hmacDummyDist
+  ⟨computableInPolyTime_hmacInnerBlock computableInPolyTime_hmacTestWidth
+      computableInPolyTime_hmacTestIV
+      (computableInPolyTime_rfc2104IpadBits.comp computableInPolyTime_hmacTestWidth)
+      xorCompress_length computableInPolyTime_xorCompress,
+    computableInPolyTime_hmacOuterBlock computableInPolyTime_hmacTestWidth
+      computableInPolyTime_hmacTestIV
+      (computableInPolyTime_rfc2104OpadBits.comp computableInPolyTime_hmacTestWidth)
+      xorCompress_length computableInPolyTime_xorCompress,
+    computableInPolyTime_hmacWord computableInPolyTime_hmacTestWidth
+      computableInPolyTime_hmacTestIV
+      (computableInPolyTime_rfc2104IpadBits.comp computableInPolyTime_hmacTestWidth)
+      (computableInPolyTime_rfc2104OpadBits.comp computableInPolyTime_hmacTestWidth)
+      xorCompress_length computableInPolyTime_xorCompress,
+    isOraclePPT_hmacToDualRK computableInPolyTime_hmacTestWidth computableInPolyTime_hmacTestBlocks
+      computableInPolyTime_hmacTestIV xorCompress_length computableInPolyTime_xorCompress
+      isOraclePPT_hmacDummyDist⟩
 
--- Non-vacuity of `PseudorandomFunctionOver.hmac_indistinguishable` on the concrete RFC 2104 pad
+-- Non-vacuity of `PseudorandomFunctionOver.hmac_indistinguishable` on the concrete FIPS 198-1 pad
 -- schedules `(hmacTestWidth, hmacTestBlocks, hmacTestIV, hmacTestIpad, hmacTestOpad)`.
 example {F : List Bool → List Bool → List Bool}
     (hF : PseudorandomFunctionOver hmacTestWidth id F)
@@ -1213,7 +1501,7 @@ example {F : List Bool → List Bool → List Bool}
         Prod.fst) :=
   hF.hmac_indistinguishable computableInPolyTime_hmacTestWidth computableInPolyTime_hmacTestBlocks
     computableInPolyTime_hmacTestIV (fun n => by dsimp [hmacTestWidth]; omega)
-    (fun n => by dsimp [hmacTestWidth]; omega) (fun n => by simp [hmacTestIV])
+    (fun n => by simp [hmacTestIV])
     (fun n => length_rfc2104IpadBits _) (fun n => length_rfc2104OpadBits _) hRK
     hmacDummyDist isOraclePPT_hmacDummyDist
 
