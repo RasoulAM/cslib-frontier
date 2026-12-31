@@ -10595,13 +10595,7 @@ Cited by [RiceManyOne.lean](../CslibFrontier/Computability/Machines/Turing/Multi
 <a id="odifreddi99"></a>
 ## odifreddi99
 
-Piergiorgio Odifreddi.
-*Classical Recursion Theory, Volume II*.
-Studies in Logic and the Foundations of Mathematics 143, North-Holland, 1999.
-ISBN 978-0-444-50205-6.
-Read in the author's open PDF, https://www.piergiorgioodifreddi.it/wp-content/uploads/2010/10/CRT2.pdf , on 2026-11-08.
-Locators checked there, with the book's printed page numbers: Definition VII.2.9 (measured sets, pp. 33–34); Definition VII.2.13 (`g`-honest functions, p. 35); Exercise VII.2.14a (members of a measured set are honest for one recursive `g`, attributed to Blum 1967, p. 36); Definition VII.3.1 (the almost-everywhere class `C_t`, p. 47); Theorem VII.3.6 (Naming Theorem, attributed to Meyer and McCreight 1969, statement and proof pp. 51–54); and Theorem VII.3.7 (Union Theorem, attributed to Meyer and McCreight 1969, p. 55).
-The manual uses this book for the statements of these results, not for their proofs: the library's union proof was written independently, and its naming proof follows the book's priority construction with the differences recorded in the Lean module docstring.
+See the [consolidated source note](sources/abstract-complexity.md#odifreddi1999) for Piergiorgio Odifreddi's *Classical Recursion Theory, Volume II* (bibliography key `Odifreddi1999`).
 
 <a id="odonnell14"></a>
 ## odonnell14
