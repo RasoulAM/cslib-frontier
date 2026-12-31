@@ -23,7 +23,6 @@ register_result "prime-power-crt-native" where
   sources := []
   theorems := [
     henselLiftRootResidue_eq,
-    twoPowInvModResidue_eq,
     negacyclicInvEvalRingResidues_eq,
     primePowerEvalSlotResidue_eq,
     primePowerCRTEvalResidues_eq,
@@ -39,7 +38,6 @@ register_result "prime-power-crt-native" where
     primePowerC2SDiagsResidues_eq,
     primePowerS2CDiagsResidues_eq,
     computableInPolyTime_henselLiftRootResidue,
-    computableInPolyTime_twoPowInvModResidue,
     computableInPolyTime_negacyclicInvEvalRingResidues,
     computableInPolyTime_primePowerEvalSlotResidue,
     computableInPolyTime_primePowerCRTEvalResidues,
@@ -63,8 +61,9 @@ register_result "prime-power-crt-native" where
     CoeffToSlot and SlotToCoeff BSGS diagonal tables in \
     CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrap.lean and \
     CslibFrontier/Crypto/Computational/RLWE/BGV/PackedBootstrap.lean, reusing \
-    SlotBatching.slotIndexNat, SlotBatching.slotMatrixResidues, \
-    SlotBatching.encSlotMatrixResidues, SlotBatching.slotBlockMat, BinaryGcd.modInv, \
+    SlotBatching.slotIndexNat, SlotBatching.computableInPolyTime_slotIndexNat, \
+    SlotBatching.slotMatrixResidues, SlotBatching.encSlotMatrixResidues, \
+    SlotBatching.slotBlockMat, BinaryGcd.modInv, BinaryGcd.modInv_eq_zmod_inv_val, \
     valMinAbsResidue, and encIntPolyList (from \
     CslibFrontier/Crypto/Computational/RLWE/BSGS/Native.lean). Composite-modulus NTT/INTT via \
     BinaryGcd.modInv already exists in \
@@ -75,15 +74,15 @@ register_result "prime-power-crt-native" where
     SearchToDecision.crtEvalSlot used by SlotBatching.slotDecodeResidues, and unlike prime-only \
     Fermat negacyclicInvEvalResidues used by SlotBatching.slotEncodeResidues), and adds Hensel \
     lifting, Vandermonde matrices, and C2S/S2C BSGS diagonal tables. \
-    henselLiftRootResidue, twoPowInvModResidue, and primePowerEvalSlotResidue take all inputs \
-    in binary (encNat) with no unary parameter. All remaining operations take only ring degree d \
-    in unary (encUnary) and encode p, k, T, ζ₀, n₁, n₂, i, j, and residue/matrix inputs in \
-    binary. henselLiftRootResidue_eq and twoPowInvModResidue_eq guard k ≠ 0 → 0 < p (matching \
-    ZMod.inv via Nat.xgcdAux even for non-coprime p = 2). negacyclicInvEvalRingResidues_eq and \
-    negacyclicInvEvalMatResidues_eq require 0 < T (no primality needed). \
-    primePowerEvalSlotResidue_eq and negacyclicEvalMatResidues_eq guard m ≠ 0 → 0 < T. \
-    primePowerCRTEvalResidues_eq and primePowerCRTInvEvalResidues_eq assume Odd p and \
-    ζ₀ ^ (2 ^ m) = -1 (all m, k : ℕ). primePowerBatchDecodeResidues_encode gates Odd p and \
+    henselLiftRootResidue and primePowerEvalSlotResidue take all inputs in binary (encNat) with \
+    no unary parameter. All remaining operations take only ring degree d in unary (encUnary) and \
+    encode p, k, T, ζ₀, n₁, n₂, i, j, and residue/matrix inputs in binary. \
+    henselLiftRootResidue_eq guards k ≠ 0 → 0 < p. Inverse transforms call BinaryGcd.modInv \
+    directly (bridged via BinaryGcd.modInv_eq_zmod_inv_val under Odd p). \
+    negacyclicInvEvalRingResidues_eq and negacyclicInvEvalMatResidues_eq require 0 < T (no \
+    primality needed). primePowerEvalSlotResidue_eq and negacyclicEvalMatResidues_eq guard \
+    m ≠ 0 → 0 < T. primePowerCRTEvalResidues_eq and primePowerCRTInvEvalResidues_eq assume Odd p \
+    and ζ₀ ^ (2 ^ m) = -1 (all m, k : ℕ). primePowerBatchDecodeResidues_encode gates Odd p and \
     ζ₀ ^ (2 ^ m) = -1 on m ≠ 0 → p ^ k ≠ 1 →. primePowerBatchEncodeResidues_decode requires \
     1 ≤ m and gates Odd p and ζ₀ ^ (2 ^ m) = -1 on p ^ k ≠ 1 →. \
     primePowerBatchDecodeResidues_eq, primePowerBatchEncodeResidues_eq, and \

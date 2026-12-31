@@ -15,7 +15,10 @@ public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.Native
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.OfFnPositions
+import CslibFrontier.Foundations.Data.List.OfFnZip
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -30,13 +33,14 @@ and the centered Halevi–Shoup `CoeffToSlot` / `SlotToCoeff` BSGS diagonal tabl
 [ChenHan2018], [GentryHaleviSmart2012], [HaleviShoup2014], [HaleviShoup2018],
 [SmartVercauteren2014]):
 
-1. **All-binary Hensel / Teichmüller root lifting and `2 ^ m` inversion**
-   (`henselLiftRootResidue`, `twoPowInvModResidue`): unlike prime-modulus Fermat inversion
-   (`powMod q d (q - 2)` in `CslibFrontier/Crypto/Computational/RLWE/SearchToDecision/Native.lean`
-   and `CslibFrontier/Crypto/Computational/RLWE/SlotBatching/Native.lean`), composite prime powers
-   `ZMod (p ^ k)` (`k ≥ 2`) lift roots via `min (k - 1) T.size` iterations of `powMod T x p` and
-   invert `d` via `BinaryGcd.modInv (d % T) T`, both in uniform polynomial time with ALL inputs in
-   binary (`encNat`). Composite-modulus NTT/INTT using `BinaryGcd.modInv` already exists in
+1. **All-binary Hensel / Teichmüller root lifting** (`henselLiftRootResidue`): unlike
+   prime-modulus Fermat inversion (`powMod q d (q - 2)` in
+   `CslibFrontier/Crypto/Computational/RLWE/SearchToDecision/Native.lean` and
+   `CslibFrontier/Crypto/Computational/RLWE/SlotBatching/Native.lean`), composite prime powers
+   `ZMod (p ^ k)` (`k ≥ 2`) lift roots via `min (k - 1) T.size` iterations of `powMod T x p` in
+   uniform polynomial time with ALL inputs in binary (`encNat`), and inverse transforms call
+   `BinaryGcd.modInv (d % T) T` directly (no wrapper definition). Composite-modulus NTT/INTT
+   using `BinaryGcd.modInv` already exists in
    `CslibFrontier/Crypto/Computational/RLWE/NTT/Native.lean` (`negacyclicNTTResidues_polyResidues`
    and `negacyclicINTTResidues_eq_negacyclicInvEval`); this module does not build on those
    transforms because this module takes unary ring degree `d` (not `m`), provides an
@@ -46,7 +50,7 @@ and the centered Halevi–Shoup `CoeffToSlot` / `SlotToCoeff` BSGS diagonal tabl
    (`negacyclicInvEvalRingResidues`, `primePowerEvalSlotResidue`, `primePowerCRTEvalResidues`,
    `primePowerCRTInvEvalResidues`): realizes `negacyclicInvEvalRing` over any positive modulus `T`
    (composite or prime) using `-powMod T ζ (d - 1) mod T` and explicit `dInv`, and composes it
-   with `henselLiftRootResidue`, `twoPowInvModResidue`, and the shared linear slot evaluator
+   with `henselLiftRootResidue`, `BinaryGcd.modInv`, and the shared linear slot evaluator
    `primePowerEvalSlotResidue` (unlike unexposed `SearchToDecision.crtEvalSlot`, which takes
    unary `j`, indexes via `List.getD`, and proves only prime-modulus `natCast_crtEvalSlot`) to
    realize `primePowerCRTEquiv` and its inverse. These same two functions directly realize
@@ -69,20 +73,20 @@ and the centered Halevi–Shoup `CoeffToSlot` / `SlotToCoeff` BSGS diagonal tabl
 ## Scope
 
 All moduli, exponents, roots, block counts, and diagonal indices (`p, k, T, ζ₀, n₁, n₂, i, j`) are
-encoded in binary (`encNat`); `henselLiftRootResidue`, `twoPowInvModResidue`, and
-`primePowerEvalSlotResidue` take NO unary parameters at all, and all remaining operations take
-ONLY ring degree `d` in unary (`encUnary`).
+encoded in binary (`encNat`); `henselLiftRootResidue` and `primePowerEvalSlotResidue` take NO
+unary parameters at all, and all remaining operations take ONLY ring degree `d` in unary
+(`encUnary`).
 `henselLiftRootResidue` clamps step count to `min (k - 1) T.size` (equal to `k - 1` whenever
 `T = p ^ k` with `2 ≤ p` and `1 ≤ k`, since `2 ^ (k - 1) < p ^ k`), and
 `primePowerC2SDiagsResidues` / `primePowerS2CDiagsResidues` clamp loop bounds to `min n₂ d` and
 `min n₁ d` (matching `Fin n₂` and `Fin n₁` whenever `n₁ ≤ 2 ^ m` and `n₂ ≤ 2 ^ m`).
 
-`henselLiftRootResidue_eq` and `twoPowInvModResidue_eq` guard `k ≠ 0 → 0 < p` (at `k = 0`,
-`ZMod 1` collapses to `0`, and for `0 < T`, `BinaryGcd.modInv` matches `ZMod.inv` via
-`Nat.xgcdAux` even for non-coprime moduli such as `p = 2`). `negacyclicInvEvalRingResidues_eq` and
-`negacyclicInvEvalMatResidues_eq` hold for every `m : ℕ` and `0 < T` (no primality or root
-hypothesis). `primePowerEvalSlotResidue_eq` and `negacyclicEvalMatResidues_eq` guard `m ≠ 0 →
-0 < T` (at `m = 0, T = 0`, `powMod 0 _ 0 = 1 = (1 : ZMod 0).val`). `primePowerCRTEvalResidues_eq`
+`henselLiftRootResidue_eq` guards `k ≠ 0 → 0 < p` (at `k = 0`, `ZMod 1` collapses to `0`).
+Inverse transforms reuse `BinaryGcd.modInv` directly with `BinaryGcd.modInv_eq_zmod_inv_val` under
+`Odd p`. `negacyclicInvEvalRingResidues_eq` and `negacyclicInvEvalMatResidues_eq` hold for every
+`m : ℕ` and `0 < T` (no primality or root hypothesis). `primePowerEvalSlotResidue_eq` and
+`negacyclicEvalMatResidues_eq` guard `m ≠ 0 → 0 < T` (at `m = 0, T = 0`,
+`powMod 0 _ 0 = 1 = (1 : ZMod 0).val`). `primePowerCRTEvalResidues_eq`
 and `primePowerCRTInvEvalResidues_eq` hold for every `m, k : ℕ`, `Odd p`, and `ζ₀ ^ (2 ^ m) = -1`.
 `primePowerBatchDecodeResidues_encode` gates `Odd p` and `ζ₀ ^ (2 ^ m) = -1` on `m ≠ 0 →
 p ^ k ≠ 1 →`. `primePowerBatchEncodeResidues_decode` requires `1 ≤ m` and gates `Odd p` and
@@ -94,8 +98,8 @@ bound or security reduction is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.henselLiftRootResidue`, `Cslib.Crypto.RLWE.twoPowInvModResidue`: all-binary
-  Hensel / Teichmüller root lifting and `2 ^ m` modular inversion over `ZMod (p ^ k)`.
+* `Cslib.Crypto.RLWE.henselLiftRootResidue`: all-binary Hensel / Teichmüller root lifting over
+  `ZMod (p ^ k)`.
 * `Cslib.Crypto.RLWE.negacyclicInvEvalRingResidues`,
   `Cslib.Crypto.RLWE.primePowerEvalSlotResidue`,
   `Cslib.Crypto.RLWE.primePowerCRTEvalResidues`,
@@ -120,12 +124,12 @@ bound or security reduction is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.henselLiftRootResidue_eq`, `Cslib.Crypto.RLWE.twoPowInvModResidue_eq`,
+* `Cslib.Crypto.RLWE.henselLiftRootResidue_eq`,
   `Cslib.Crypto.RLWE.negacyclicInvEvalRingResidues_eq`,
   `Cslib.Crypto.RLWE.primePowerEvalSlotResidue_eq`,
   `Cslib.Crypto.RLWE.primePowerCRTEvalResidues_eq`,
   `Cslib.Crypto.RLWE.primePowerCRTInvEvalResidues_eq`: exact semantic agreement for Hensel root
-  lifting, `2 ^ m` inversion, ring-level inverse NTT, slot evaluation, and prime-power CRT.
+  lifting, ring-level inverse NTT, slot evaluation, and prime-power CRT.
 * `Cslib.Crypto.RLWE.primePowerBatchDecodeResidues_eq`,
   `Cslib.Crypto.RLWE.primePowerBatchEncodeResidues_eq`,
   `Cslib.Crypto.RLWE.primePowerBatchDecodeResidues_encode`,
@@ -139,7 +143,6 @@ bound or security reduction is claimed.
   `Cslib.Crypto.RLWE.primePowerS2CDiagsResidues_eq`: exact matrix, diagonal, and centered C2S/S2C
   BSGS table agreement matching `BFV.bfvPackedBootstrapWith` and `BGV.bgvPackedBootstrapWith`.
 * `Cslib.Crypto.RLWE.computableInPolyTime_henselLiftRootResidue`,
-  `Cslib.Crypto.RLWE.computableInPolyTime_twoPowInvModResidue`,
   `Cslib.Crypto.RLWE.computableInPolyTime_negacyclicInvEvalRingResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_primePowerEvalSlotResidue`,
   `Cslib.Crypto.RLWE.computableInPolyTime_primePowerCRTEvalResidues`,
@@ -191,11 +194,6 @@ attribute [local fun_prop] Turing.MultiTapeTM.computableInPolyTime_powMod
     let steps := min (k - 1) T.size
     (List.range steps).foldl (fun x _ => powMod T x p) ((ζ₀ % p) % T)
 
-/-- All-binary modular inverse `BinaryGcd.modInv (d % T) T`, realizing `twoPowInvMod m p k` for
-`d = 2 ^ m`, `T = p ^ k`, and odd `p` without primality assumptions. -/
-@[expose] def twoPowInvModResidue (d T : ℕ) : ℕ :=
-  BinaryGcd.modInv (d % T) T
-
 /-- Native residue-list realization of `negacyclicInvEvalRing` modulo any positive integer `T`
 (composite or prime) using explicit `dInv` and `-powMod T ζ (d - 1) mod T`, returning `[]` at
 `T = 0`. -/
@@ -227,10 +225,10 @@ evaluates linearly with binary `j` over any positive modulus `T`). -/
   (List.range d).map fun j => primePowerEvalSlotResidue T ζ j az
 
 /-- Native inverse prime-power negacyclic CRT evaluation over `ZMod T`, reusing
-`henselLiftRootResidue`, `twoPowInvModResidue`, and `negacyclicInvEvalRingResidues` (also
+`henselLiftRootResidue`, `BinaryGcd.modInv`, and `negacyclicInvEvalRingResidues` (also
 realizes `primePowerCoeffToSlot`). -/
 @[expose] def primePowerCRTInvEvalResidues (d p k T ζ₀ : ℕ) (y : List ℕ) : List ℕ :=
-  negacyclicInvEvalRingResidues d T (henselLiftRootResidue p k T ζ₀) (twoPowInvModResidue d T) y
+  negacyclicInvEvalRingResidues d T (henselLiftRootResidue p k T ζ₀) (BinaryGcd.modInv (d % T) T) y
 
 /-- Native `2 × (d / 2)` prime-power SIMD slot decoding over `ZMod T`, reusing
 `henselLiftRootResidue`, `primePowerEvalSlotResidue`, and `SlotBatching.slotIndexNat`. -/
@@ -322,7 +320,8 @@ so `n₁` and `n₂` remain binary. -/
 @[expose] def primePowerC2SDiagsResidues (d p k T ζ₀ n₁ n₂ : ℕ) :
     List (List (List ℤ)) × List (List (List ℤ)) :=
   primePowerDiagTablesResidues d p k T ζ₀ n₁ n₂
-    (negacyclicInvEvalMatResidues d T (henselLiftRootResidue p k T ζ₀) (twoPowInvModResidue d T))
+    (negacyclicInvEvalMatResidues d T (henselLiftRootResidue p k T ζ₀)
+      (BinaryGcd.modInv (d % T) T))
 
 /-- Native centered Halevi–Shoup `SlotToCoeff` BSGS diagonal tables `(dSameS2C, dCrossS2C)` over
 `ZMod T` (matching `BFV.bfvPackedBootstrapWith` and `BGV.bgvPackedBootstrapWith`), outputting
@@ -377,73 +376,13 @@ theorem henselLiftRootResidue_eq {p k : ℕ} (hp : k ≠ 0 → 0 < p) (ζ₀ : Z
   have : NeZero (p ^ k) := ⟨hT_pos.ne'⟩
   rw [henselLiftRoot, ← Nat.cast_pow, ZMod.val_natCast]
 
-private theorem modInvStep_coeff0_eq_xgcdAux {m : ℕ} (hm : 0 < m) :
-    ∀ (n : ℕ) (s : BinaryGcd.ModInvState) (s₁ t₁ s₂ t₂ : ℤ),
-      (s.coeff0 : ZMod m) = (s₂ : ZMod m) → (s.coeff1 : ZMod m) = (s₁ : ZMod m) →
-      ((BinaryGcd.modInvStep m)^[n] s).rem1 = 0 →
-      (((BinaryGcd.modInvStep m)^[n] s).coeff0 : ZMod m) =
-        ((Nat.xgcdAux s.rem1 s₁ t₁ s.rem0 s₂ t₂).2.1 : ZMod m)
-  | 0, _, _, _, _, _, hs₂, _, hr => by
-    simp only [Function.iterate_zero_apply] at hr ⊢
-    rw [hr]
-    simpa [Nat.xgcdAux, Nat.strongRec_eq] using hs₂
-  | n + 1, s, s₁, t₁, s₂, t₂, hs₂, hs₁, hr => by
-    rw [Function.iterate_succ_apply] at hr ⊢
-    by_cases h0 : s.rem1 = 0
-    · have hf : BinaryGcd.modInvStep m s = s := by simp [BinaryGcd.modInvStep, h0]
-      rw [hf, Function.iterate_fixed hf n, h0]
-      simpa [Nat.xgcdAux, Nat.strongRec_eq] using hs₂
-    · have hs : BinaryGcd.modInvStep m s = ⟨s.rem1, s.rem0 % s.rem1, s.coeff1,
-          BinaryGcd.modInvNext m (s.rem0 / s.rem1) s.coeff0 s.coeff1⟩ := by
-        simp [BinaryGcd.modInvStep, h0]
-      have hu : s.rem0 / s.rem1 * s.coeff1 % m ≤ s.coeff0 + m :=
-        (Nat.mod_lt _ hm).le.trans (by omega)
-      have hn : ((BinaryGcd.modInvNext m (s.rem0 / s.rem1) s.coeff0 s.coeff1 : ℕ) : ZMod m) =
-          ((s₂ - (s.rem0 / s.rem1 : ℕ) * s₁ : ℤ) : ZMod m) := by
-        simp only [BinaryGcd.modInvNext, ZMod.natCast_mod, Nat.cast_sub hu, Nat.cast_add,
-          ZMod.natCast_self, add_zero, Nat.cast_mul, Int.cast_sub, Int.cast_mul,
-          Int.cast_natCast, hs₂, hs₁]
-      rw [Nat.xgcdAux_rec (Nat.pos_of_ne_zero h0), hs]
-      exact modInvStep_coeff0_eq_xgcdAux hm n _ _ _ _ _ hs₁ hn (hs ▸ hr)
-
-/-- `twoPowInvModResidue (2 ^ m) (p ^ k)` equals `(twoPowInvMod m p k).val` whenever
-`k ≠ 0 → 0 < p` (matching `ZMod.inv` via `Nat.xgcdAux` even for non-coprime `p = 2`). -/
-theorem twoPowInvModResidue_eq (m k : ℕ) {p : ℕ} (hp : k ≠ 0 → 0 < p) :
-    twoPowInvModResidue (2 ^ m) (p ^ k) = (twoPowInvMod m p k).val := by
-  have hT : 0 < p ^ k := by
-    cases k with
-    | zero => exact (pow_zero p).symm ▸ zero_lt_one
-    | succ k => exact pow_pos (hp (Nat.succ_ne_zero k)) (k + 1)
-  have : NeZero (p ^ k) := ⟨hT.ne'⟩
-  have hrem := congrArg Prod.snd ((Function.Semiconj.iterate_right
-    (f := fun q : BinaryGcd.ModInvState => (q.rem0, q.rem1))
-    (ga := BinaryGcd.modInvStep (p ^ k)) (gb := BinaryGcd.gcdStep)
-    (fun q => by dsimp only [BinaryGcd.modInvStep, BinaryGcd.gcdStep]
-                 split_ifs <;> rfl)
-    (BinaryGcd.gcdCount (p ^ k, 2 ^ m % p ^ k))
-    (BinaryGcd.modInvInit (2 ^ m % p ^ k) (p ^ k))).trans
-    (BinaryGcd.iterate_gcdStep_eq (p ^ k, 2 ^ m % p ^ k)))
-  have hinit1 : ((BinaryGcd.modInvInit (2 ^ m % p ^ k) (p ^ k)).coeff1 : ZMod (p ^ k)) =
-      ((1 : ℤ) : ZMod (p ^ k)) := by
-    dsimp only [BinaryGcd.modInvInit]
-    split_ifs with hle
-    · exact @Subsingleton.elim _ ((show p ^ k = 1 by omega) ▸ inferInstance) _ _
-    · simp
-  have hinv : (2 ^ m : ZMod (p ^ k))⁻¹ =
-      ((Nat.xgcdAux (2 ^ m % p ^ k) 1 0 (p ^ k) 0 1).2.1 : ZMod (p ^ k)) := by
-    cases hpk : p ^ k with
-    | zero => exact absurd (hpk ▸ hT) (Nat.lt_irrefl 0)
-    | succ n =>
-      have h0 : ((2 ^ m : ℕ) : ZMod (n + 1))⁻¹ =
-          ((Nat.xgcdAux ((2 ^ m : ℕ) : ZMod (n + 1)).val 1 0 (n + 1) 0 1).2.1 : ZMod (n + 1)) :=
-        rfl
-      rw [ZMod.val_natCast, Nat.cast_pow, Nat.cast_ofNat] at h0
-      exact h0
-  have hcast : (twoPowInvModResidue (2 ^ m) (p ^ k) : ZMod (p ^ k)) = twoPowInvMod m p k := by
-    unfold twoPowInvModResidue BinaryGcd.modInv twoPowInvMod
-    rw [hinv]
-    exact modInvStep_coeff0_eq_xgcdAux hT _ _ 1 0 0 1 (by simp [BinaryGcd.modInvInit]) hinit1 hrem
-  rw [← hcast, twoPowInvModResidue, ZMod.val_natCast_of_lt (BinaryGcd.modInv_lt hT)]
+private lemma modInv_twoPow_eq (m k : ℕ) {p : ℕ} (hp : Odd p) :
+    BinaryGcd.modInv (2 ^ m % p ^ k) (p ^ k) = (twoPowInvMod m p k).val := by
+  have hcop : Nat.Coprime (2 ^ m % p ^ k) (p ^ k) := by
+    rw [Nat.Coprime, (Nat.mod_modEq (2 ^ m) (p ^ k)).gcd_eq]
+    exact (Nat.coprime_two_left.mpr hp).pow m k
+  rw [BinaryGcd.modInv_eq_zmod_inv_val (pow_pos hp.pos k) hcop, ZMod.natCast_mod,
+    twoPowInvMod, Nat.cast_pow, Nat.cast_ofNat]
 
 private theorem negZInv_cast {T d : ℕ} (hT : 0 < T) (ζ : ZMod T) :
     (((T - powMod T ζ.val (d - 1)) % T : ℕ) : ZMod T) = -ζ ^ (d - 1) := by
@@ -462,8 +401,9 @@ theorem negacyclicInvEvalRingResidues_eq {m T : ℕ} (hT : 0 < T) (ζ dInv : ZMo
       polyResidues (negacyclicInvEvalRing ζ dInv y).coeffs := by
   have : NeZero T := ⟨hT.ne'⟩
   have hyz : (List.ofFn fun j : Fin (2 ^ m) => (y j).val).zip (List.range (2 ^ m)) =
-      List.ofFn fun j : Fin (2 ^ m) => ((y j).val, j.val) :=
-    List.ext_getElem (by simp) fun _ _ _ => by simp
+      List.ofFn fun j : Fin (2 ^ m) => ((y j).val, j.val) := by
+    rw [← List.map_id (List.range (2 ^ m)), List.map_range_eq_ofFn]
+    exact Cslib.ForMathlib.List.zip_ofFn _ _
   have hv : (Vector.ofFn y).get = y := funext fun j => Vector.getElem_ofFn j.isLt
   rw [negacyclicInvEvalRingResidues, ite_eq_right hT.ne', polyResidues, List.map_range_eq_ofFn]
   refine congrArg List.ofFn <| funext fun i => ?_
@@ -494,8 +434,9 @@ theorem primePowerEvalSlotResidue_eq {m T : ℕ} (hT : m ≠ 0 → 0 < T) (ζ : 
   have hTpos : 0 < T := hT hm.ne'
   have : NeZero T := ⟨hTpos.ne'⟩
   have haz : (polyResidues a.coeffs).zip (List.range (2 ^ m)) =
-      List.ofFn fun i : Fin (2 ^ m) => ((a.coeffs i).val, i.val) :=
-    List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
+      List.ofFn fun i : Fin (2 ^ m) => ((a.coeffs i).val, i.val) := by
+    rw [polyResidues, ← List.map_id (List.range (2 ^ m)), List.map_range_eq_ofFn]
+    exact Cslib.ForMathlib.List.zip_ofFn _ _
   rw [primePowerEvalSlotResidue, ← ZMod.val_natCast_of_lt (Nat.mod_lt _ hTpos), ZMod.natCast_mod,
     haz, List.map_ofFn, List.sum_ofFn, Nat.cast_sum]
   congr 1
@@ -522,7 +463,7 @@ theorem primePowerCRTInvEvalResidues_eq {m p k : ℕ} (hp : Odd p)
     primePowerCRTInvEvalResidues (2 ^ m) p k (p ^ k) ζ₀.val (List.ofFn fun j => (y j).val) =
       polyResidues ((primePowerCRTEquiv hp ζ₀ hζ₀).symm y).coeffs := by
   rw [primePowerCRTInvEvalResidues, henselLiftRootResidue_eq (fun _ => hp.pos),
-    twoPowInvModResidue_eq m k (fun _ => hp.pos), primePowerCRTEquiv_symm_apply]
+    modInv_twoPow_eq m k hp, primePowerCRTEquiv_symm_apply]
   exact negacyclicInvEvalRingResidues_eq (pow_pos hp.pos k) _ _ y
 
 /-- `primePowerBatchDecodeResidues` agrees with `slotMatrixResidues (primePowerBatchEquiv ...)`
@@ -555,8 +496,9 @@ private theorem slot_pair_sum_eq {m T : ℕ} (hm : 1 ≤ m) [NeZero T]
       (u ((slotIndexEquiv hm).symm j).1 ((slotIndexEquiv hm).symm j).2).val [MOD T] := by
   have hzip (r : Fin 2) :
       (List.ofFn fun col : Fin (2 ^ m / 2) => (u r col).val).zip (List.range (2 ^ m / 2)) =
-        List.ofFn fun col : Fin (2 ^ m / 2) => ((u r col).val, col.val) :=
-    List.ext_getElem (by simp) fun _ _ _ => by simp
+        List.ofFn fun col : Fin (2 ^ m / 2) => ((u r col).val, col.val) := by
+    rw [← List.map_id (List.range (2 ^ m / 2)), List.map_range_eq_ofFn]
+    exact Cslib.ForMathlib.List.zip_ofFn _ _
   set q := (slotIndexEquiv hm).symm j
   have huniq (row : Fin 2) (col : Fin (2 ^ m / 2)) :
       slotIndexNat (2 ^ m) row.val col.val = j.val ↔ row = q.1 ∧ col = q.2 := by
@@ -708,15 +650,6 @@ theorem negacyclicInvEvalMatResidues_eq {m T : ℕ} (hT : 0 < T) (ζ dInv : ZMod
   simp only [negacyclicInvEvalMat, Matrix.of_apply, Nat.cast_mul, ZMod.natCast_mod,
     natCast_powMod hT.ne', negZInv_cast hT ζ, Nat.cast_pow, ZMod.natCast_zmod_val, ← hneg, ← sq]
 
-private theorem rotate_ofFn_eq {α : Type*} {n : ℕ} (k : ℕ) (f : Fin n → α) :
-    (List.ofFn f).drop (k % (List.ofFn f).length) ++
-        (List.ofFn f).take (k % (List.ofFn f).length) =
-      List.ofFn fun c : Fin n => f ⟨(c.val + k) % n, Nat.mod_lt _ (Fin.pos c)⟩ := by
-  rw [← List.rotate_eq_drop_append_take_mod]
-  refine List.ext_getElem (by simp) fun c _ _ => ?_
-  rw [List.getElem_rotate, List.getElem_ofFn, List.getElem_ofFn]
-  exact congrArg f <| Fin.ext (by simp)
-
 /-- `primePowerDiagPolyResidues` agrees with `primePowerDiagPoly` for every `1 ≤ m`, odd `p`,
 and all `k, n₁, i, j : ℕ`. -/
 theorem primePowerDiagPolyResidues_eq {m p k : ℕ} (hm : 1 ≤ m) (hp : Odd p)
@@ -730,6 +663,7 @@ theorem primePowerDiagPolyResidues_eq {m p k : ℕ} (hm : 1 ≤ m) (hp : Odd p)
   have hhalf : 2 ^ m / 2 ≠ 0 := by
     have : 2 ≤ 2 ^ m := by simpa using Nat.pow_le_pow_right (by decide : 1 ≤ 2) hm
     omega
+  have : NeZero (2 ^ m / 2) := ⟨hhalf⟩
   set shift := 2 ^ m / 2 - (i * n₁) % (2 ^ m / 2)
   have hdiag (r : Fin 2) :
       let mL := List.ofFn fun c : Fin (2 ^ m / 2) =>
@@ -744,30 +678,28 @@ theorem primePowerDiagPolyResidues_eq {m p k : ℕ} (hm : 1 ≤ m) (hp : Odd p)
         (M r (rotCol shift col) (rotCol j col)).val := by
     intro mL mt rows
     have hmt : mt = mL := List.take_of_length_le (by simp [mL])
+    have hrot (col : Fin (2 ^ m / 2)) (s : ℕ) : col + Fin.ofNat (2 ^ m / 2) s = rotCol s col :=
+      Fin.ext (by simp [rotCol_val, Fin.val_add])
     have hrows : rows = List.ofFn fun col : Fin (2 ^ m / 2) =>
         List.ofFn fun c' : Fin (2 ^ m / 2) => (M r (rotCol shift col) c').val := by
-      have h := rotate_ofFn_eq shift
-        (fun col : Fin (2 ^ m / 2) => List.ofFn fun c' : Fin (2 ^ m / 2) => (M r col c').val)
       rw [show rows = mL.drop (shift % mL.length) ++ mL.take (shift % mL.length) from by
-        simp [rows, hmt], h]
-      exact congrArg List.ofFn <| funext fun col => by
-        simp only [show (⟨(col.val + shift) % (2 ^ m / 2), Nat.mod_lt _ (Fin.pos col)⟩ :
-          Fin (2 ^ m / 2)) = rotCol shift col from Fin.ext (rotCol_val shift col).symm]
+        simp [rows, hmt], ← List.rotate_eq_drop_append_take_mod, List.rotate_ofFn]
+      exact congrArg List.ofFn <| funext fun col => by rw [hrot col shift]
     rw [show rows.zip (List.range (2 ^ m / 2)) = List.ofFn fun col : Fin (2 ^ m / 2) =>
         (List.ofFn fun c' : Fin (2 ^ m / 2) => (M r (rotCol shift col) c').val, col.val) from by
-      rw [hrows]
-      exact List.ext_getElem (by simp) fun _ _ _ => by simp, List.map_ofFn]
+      rw [hrows, ← List.map_id (List.range (2 ^ m / 2)), List.map_range_eq_ofFn]
+      exact Cslib.ForMathlib.List.zip_ofFn _ _, List.map_ofFn]
     refine congrArg List.ofFn <| funext fun col => ?_
     have : NeZero (p ^ k) := ⟨hT.ne'⟩
     dsimp only [Function.comp_def]
     rw [List.take_of_length_le (l := List.ofFn fun c' : Fin (2 ^ m / 2) =>
       (M r (rotCol shift col) c').val) (by simp),
-      rotate_ofFn_eq (col.val + j) (fun c' => (M r (rotCol shift col) c').val),
+      ← List.rotate_eq_drop_append_take_mod, List.rotate_ofFn,
       show ∀ (l : List ℕ) (d : ℕ), l.headD d = l.getD 0 d from fun l d => by cases l <;> rfl,
       List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [Nat.pos_of_ne_zero hhalf]),
       Option.getD_some, List.getElem_ofFn,
-      show (⟨(0 + (col.val + j)) % (2 ^ m / 2), _⟩ : Fin (2 ^ m / 2)) = rotCol j col from
-        Fin.ext (by simp [rotCol_val]),
+      show (⟨0, Nat.pos_of_ne_zero hhalf⟩ + Fin.ofNat (2 ^ m / 2) (col.val + j) :
+        Fin (2 ^ m / 2)) = rotCol j col from Fin.ext (by simp [rotCol_val]),
       Nat.mod_eq_of_lt (ZMod.val_lt _)]
   dsimp only [primePowerDiagPolyResidues]
   rw [ite_eq_right hhalf, primePowerDiagPoly, ← primePowerBatchEncodeResidues_eq hm hp ζ₀ hζ₀]
@@ -848,7 +780,7 @@ theorem primePowerC2SDiagsResidues_eq {m p k n₁ n₂ : ℕ} (hm : 1 ≤ m) (hp
             (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val
               (fun row => M row row.rev))).coeffs) := by
   rw [primePowerC2SDiagsResidues, henselLiftRootResidue_eq (fun _ => hp.pos),
-    twoPowInvModResidue_eq m k (fun _ => hp.pos),
+    modInv_twoPow_eq m k hp,
     negacyclicInvEvalMatResidues_eq (pow_pos hp.pos k)]
   exact primePowerDiagTablesResidues_eq hm hp ζ₀ hζ₀ hn₁ hn₂ _
 
@@ -929,16 +861,6 @@ theorem computableInPolyTime_henselLiftRootResidue {α : Type} {enc : α ↪ Lis
   · simp [henselLiftRootResidue, h0]
   · simp [henselLiftRootResidue, h0]
 
-/-- `twoPowInvModResidue` is computable in uniform polynomial time with BOTH inputs `(d, T)` in
-binary (`encNat`). -/
-@[fun_prop]
-theorem computableInPolyTime_twoPowInvModResidue {α : Type} {enc : α ↪ List Bool}
-    {d T : α → ℕ}
-    (hd : ComputableInPolyTime d enc encNat)
-    (hT : ComputableInPolyTime T enc encNat) :
-    ComputableInPolyTime (fun x => twoPowInvModResidue (d x) (T x)) enc encNat :=
-  ComputableInPolyTime.binary_modInv' (ComputableInPolyTime.binary_mod' hd hT) hT
-
 /-- `negacyclicInvEvalRingResidues` is computable in uniform polynomial time with unary `d` and
 binary `(T, ζ, dInv, y)`. -/
 @[fun_prop]
@@ -972,14 +894,9 @@ private theorem computableInPolyTime_zipRangeNat {α : Type} {enc : α ↪ List 
     (hd : ComputableInPolyTime d enc encUnary)
     (ha : ComputableInPolyTime a enc (encList encNat)) :
     ComputableInPolyTime (fun x => (a x).zip (List.range (d x))) enc
-      (encList (encProd encNat encNat)) := by
-  have hrb : ComputableInPolyTime (fun x => List.range (d x)) enc (encList encNat) := by
-    have h := ComputableInPolyTime.mapWith
-      (by realize_ppt : ComputableInPolyTime (fun q : α × ℕ => q.2)
-        (encProd enc encUnary) encNat)
-      .id' (ComputableInPolyTime.unary_range' hd)
-    simpa only [List.map_id'] using h
-  exact (ComputableInPolyTime.zip encNat encNat).comp (ha.prod hrb)
+      (encList (encProd encNat encNat)) :=
+  (ComputableInPolyTime.zip encNat encNat).comp
+    (ha.prod (ComputableInPolyTime.range_binary' hd))
 
 /-- `primePowerCRTEvalResidues` is computable in uniform polynomial time with unary `d` and binary
 `(p, k, T, ζ₀, a)`. -/
@@ -1015,27 +932,6 @@ theorem computableInPolyTime_primePowerCRTInvEvalResidues {α : Type} {enc : α 
       enc (encList encNat) := by
   realize_ppt [primePowerCRTInvEvalResidues]
 
-private theorem computableInPolyTime_slotIndexNat_bin {α : Type} {enc : α ↪ List Bool}
-    {d col : α → ℕ} (row : ℕ)
-    (hd : ComputableInPolyTime d enc encUnary)
-    (hcol : ComputableInPolyTime col enc encUnary) :
-    ComputableInPolyTime (fun x => slotIndexNat (d x) row (col x)) enc encNat := by
-  realize_ppt [slotIndexNat]
-
-private theorem computableInPolyTime_slotIndexNat_unary {α : Type} {enc : α ↪ List Bool}
-    {d col : α → ℕ} (row : ℕ)
-    (hd : ComputableInPolyTime d enc encUnary)
-    (hcol : ComputableInPolyTime col enc encUnary) :
-    ComputableInPolyTime (fun x => slotIndexNat (d x) row (col x)) enc encUnary := by
-  refine (ComputableInPolyTime.binary_min_unary' hd
-    (computableInPolyTime_slotIndexNat_bin row hd hcol)).of_enc_eq fun x =>
-      congrArg encUnary (Nat.min_eq_right ?_).symm
-  unfold slotIndexNat
-  split_ifs with hd0
-  · simp
-  · exact Nat.div_le_of_le_mul (Nat.mod_lt _ (by omega : 0 < 2 * d x)).le
-  · exact Nat.div_le_of_le_mul (Nat.mod_lt _ (by omega : 0 < 2 * d x)).le
-
 /-- `primePowerBatchDecodeResidues` is computable in uniform polynomial time with unary `d` and
 binary `(p, k, T, ζ₀, a)`. -/
 @[fun_prop]
@@ -1061,8 +957,9 @@ theorem computableInPolyTime_primePowerBatchDecodeResidues {α : Type} {enc : α
       (computableInPolyTime_primePowerEvalSlotResidue
         (hT.comp (ComputableInPolyTime.fst' .id'))
         (hζ.comp (ComputableInPolyTime.fst' .id'))
-        (computableInPolyTime_slotIndexNat_bin row
-          (hd.comp (ComputableInPolyTime.fst' .id')) (ComputableInPolyTime.snd' .id'))
+        (ComputableInPolyTime.unary_to_binary.comp (computableInPolyTime_slotIndexNat
+          (hd.comp (ComputableInPolyTime.fst' .id')) (.const row)
+          (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd' .id'))))
         (haz.comp (ComputableInPolyTime.fst' .id')))
       .id' (ComputableInPolyTime.unary_range' (by realize_ppt))
   exact (hrow 0).prod (hrow 1)
@@ -1081,7 +978,7 @@ theorem computableInPolyTime_primePowerBatchEncodeResidues {α : Type} {enc : α
     ComputableInPolyTime
       (fun x => primePowerBatchEncodeResidues (d x) (p x) (k x) (T x) (ζ₀ x) (slots x))
       enc (encList encNat) := by
-  realize_ppt [primePowerBatchEncodeResidues, slotIndexNat]
+  realize_ppt [primePowerBatchEncodeResidues]
 
 /-- `negacyclicEvalMatResidues` is computable in uniform polynomial time with unary `d` and binary
 `(T, ζ)`. -/
@@ -1226,11 +1123,12 @@ theorem computableInPolyTime_primePowerDiagTablesResidues {α : Type} {enc : α 
         let aRow := (A x).getD (slotIndexNat (d x) r c) []
         (List.range (d x / 2)).map fun c' => aRow.getD (slotIndexNat (d x) r' c') 0)
       enc encPolyVecResidues := by
-    have _ := computableInPolyTime_slotIndexNat_unary (enc := encProd (encProd enc (encList encNat))
-      encUnary) r' (hd.comp (ComputableInPolyTime.fst' (ComputableInPolyTime.fst' .id')))
-      (ComputableInPolyTime.snd' .id')
-    have _ := computableInPolyTime_slotIndexNat_unary (enc := encProd enc encUnary) r
-      (hd.comp (ComputableInPolyTime.fst' .id')) (ComputableInPolyTime.snd' .id')
+    have _ := computableInPolyTime_slotIndexNat (enc := encProd (encProd enc (encList encNat))
+      encUnary) (hd.comp (ComputableInPolyTime.fst' (ComputableInPolyTime.fst' .id')))
+      (.const r') (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd' .id'))
+    have _ := computableInPolyTime_slotIndexNat (enc := encProd enc encUnary)
+      (hd.comp (ComputableInPolyTime.fst' .id')) (.const r)
+      (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd' .id'))
     exact ComputableInPolyTime.mapWith
       (ComputableInPolyTime.mapWith (by realize_ppt : ComputableInPolyTime
         (fun q : (α × List ℕ) × ℕ => q.1.2.getD (slotIndexNat (d q.1.1) r' q.2) 0)
@@ -1284,11 +1182,8 @@ theorem computableInPolyTime_primePowerC2SDiagsResidues {α : Type} {enc : α �
     (hn₂ : ComputableInPolyTime n₂ enc encNat) :
     ComputableInPolyTime
       (fun x => primePowerC2SDiagsResidues (d x) (p x) (k x) (T x) (ζ₀ x) (n₁ x) (n₂ x))
-      enc encDiagTablePair :=
-  computableInPolyTime_primePowerDiagTablesResidues hd hp hk hT hζ₀ hn₁ hn₂
-    (computableInPolyTime_negacyclicInvEvalMatResidues hd hT
-      (computableInPolyTime_henselLiftRootResidue hp hk hT hζ₀)
-      (computableInPolyTime_twoPowInvModResidue (ComputableInPolyTime.unary_to_binary.comp hd) hT))
+      enc encDiagTablePair := by
+  realize_ppt [primePowerC2SDiagsResidues]
 
 /-- `primePowerS2CDiagsResidues` is computable in uniform polynomial time with unary `d` and ALL of
 `(p, k, T, ζ₀, n₁, n₂)` in binary (`encNat`). -/
@@ -1313,7 +1208,7 @@ theorem computableInPolyTime_primePowerS2CDiagsResidues {α : Type} {enc : α �
 
 -- Active composite prime-power witness (`m = 1, d = 2, p = 5, k = 2, T = 25, ζ₀ = 2`):
 -- Fermat inversion `2 ^ 23 mod 25` fails, while Hensel lift gives `7` (`7 ^ 2 ≡ -1 mod 25`),
--- `twoPowInvModResidue 2 25 = 13`, and CRT, batching, and Vandermonde ops link via `*_eq`.
+-- `BinaryGcd.modInv (2 % 25) 25 = 13`, and CRT, batching, and Vandermonde ops link via `*_eq`.
 private example :
     let hp : Odd 5 := by decide
     let hζ5 : (2 : ZMod 5) ^ (2 ^ 1) = -1 := by decide
@@ -1322,8 +1217,8 @@ private example :
     let u : Fin 2 → Fin (2 ^ 1 / 2) → ZMod (5 ^ 2) := ![fun _ => 22, fun _ => 5]
     henselLiftRootResidue 5 2 25 2 = 7 ∧
     henselLiftRootResidue 5 2 25 2 = (henselLiftRoot 5 2 2).val ∧
-    twoPowInvModResidue 2 25 = 13 ∧
-    twoPowInvModResidue 2 25 = (twoPowInvMod 1 5 2).val ∧
+    BinaryGcd.modInv (2 % 25) 25 = 13 ∧
+    BinaryGcd.modInv (2 % 25) 25 = (twoPowInvMod 1 5 2).val ∧
     powMod 25 2 23 ≠ 13 ∧
     primePowerCRTEvalResidues 2 5 2 25 2 [1, 3] = [22, 5] ∧
     primePowerCRTEvalResidues 2 5 2 25 2 [1, 3] =
@@ -1346,9 +1241,9 @@ private example :
   have hp : Odd 5 := by decide
   have hζ5 : (2 : ZMod 5) ^ (2 ^ 1) = -1 := by decide
   have h7 : henselLiftRootResidue 5 2 25 2 = 7 := by decide
-  have hinv5 : twoPowInvModResidue 2 25 = 13 := by
+  have hinv5 : BinaryGcd.modInv (2 % 25) 25 = 13 := by
     rw [show (2 : ℕ) = 2 ^ 1 by decide, show (25 : ℕ) = 5 ^ 2 by decide,
-      twoPowInvModResidue_eq 1 2 (by decide), twoPowInvMod,
+      modInv_twoPow_eq 1 2 hp, twoPowInvMod,
       show (2 ^ 1 : ZMod (5 ^ 2)) = (2 : ZMod 25) by norm_num,
       ZMod.inv_eq_of_mul_eq_one 25 (2 : ZMod 25) 13 (by decide)]
     decide
@@ -1378,7 +1273,7 @@ private example :
   rw [hy_eq] at hcrtInvEq
   rw [hu_eq] at hencEq
   exact ⟨h7, henselLiftRootResidue_eq (by decide) 2,
-    hinv5, twoPowInvModResidue_eq 1 2 (p := 5) (by decide), by decide,
+    hinv5, modInv_twoPow_eq 1 2 hp, by decide,
     by decide, hcrtEq, hcrtInv, hcrtInvEq, hdec5, henc5, hencEq, hdecEq,
     by decide, negacyclicEvalMatResidues_eq (m := 1) (T := 25) (by decide) (7 : ZMod 25),
     by decide,
@@ -1414,9 +1309,9 @@ private example :
   have hp : Odd 5 := by decide
   have hζ5 : (2 : ZMod 5) ^ (2 ^ 1) = -1 := by decide
   have h7 : henselLiftRootResidue 5 2 25 2 = 7 := by decide
-  have hinv5 : twoPowInvModResidue 2 25 = 13 := by
+  have hinv5 : BinaryGcd.modInv (2 % 25) 25 = 13 := by
     rw [show (2 : ℕ) = 2 ^ 1 by decide, show (25 : ℕ) = 5 ^ 2 by decide,
-      twoPowInvModResidue_eq 1 2 (by decide), twoPowInvMod,
+      modInv_twoPow_eq 1 2 hp, twoPowInvMod,
       show (2 ^ 1 : ZMod (5 ^ 2)) = (2 : ZMod 25) by norm_num,
       ZMod.inv_eq_of_mul_eq_one 25 (2 : ZMod 25) 13 (by decide)]
     decide
@@ -1454,7 +1349,7 @@ private example :
       (negacyclicInvEvalMat (henselLiftRoot 17 2 2) (twoPowInvMod 2 17 2))
     let Ms := slotBlockMat (m := 2) (by decide) (negacyclicEvalMat (henselLiftRoot 17 2 2))
     henselLiftRootResidue 17 2 289 2 = 155 ∧
-    twoPowInvModResidue 4 289 = 217 ∧
+    BinaryGcd.modInv (4 % 289) 289 = 217 ∧
     primePowerCRTEvalResidues 4 17 2 289 2 [1, 2, 3, 5] = [108, 15, 122, 48] ∧
     primePowerBatchDecodeResidues 4 17 2 289 2 [1, 2, 3, 5] = ([108, 122], [48, 15]) ∧
     primePowerBatchDecodeResidues 4 17 2 289 2 [1, 2, 3, 5] =
@@ -1487,9 +1382,9 @@ private example :
   have hp : Odd 17 := by decide
   have hζ17 : (2 : ZMod 17) ^ (2 ^ 2) = -1 := by decide
   have h155 : henselLiftRootResidue 17 2 289 2 = 155 := by decide
-  have h217 : twoPowInvModResidue 4 289 = 217 := by
+  have h217 : BinaryGcd.modInv (4 % 289) 289 = 217 := by
     rw [show (4 : ℕ) = 2 ^ 2 by decide, show (289 : ℕ) = 17 ^ 2 by decide,
-      twoPowInvModResidue_eq 2 2 (by decide), twoPowInvMod,
+      modInv_twoPow_eq 2 2 hp, twoPowInvMod,
       show (2 ^ 2 : ZMod (17 ^ 2)) = (4 : ZMod 289) by norm_num,
       ZMod.inv_eq_of_mul_eq_one 289 (4 : ZMod 289) 217 (by decide)]
     decide
@@ -1524,14 +1419,13 @@ private example :
     henc, hc2s, primePowerC2SDiagsResidues_eq (by decide) hp 2 hζ17 (by decide) (by decide),
     hs2c, primePowerS2CDiagsResidues_eq (by decide) hp 2 hζ17 (by decide) (by decide)⟩
 
--- Boundary collapses (`k = 0`, `k = 1`, `p = 1`, non-coprime `p = 2`, `m = 0, T = 0`, `p ^ k = 1`,
--- `d = 0`, `n₁ = 0`, `n₂ = 0`) and concrete `≠` separations for kept guards.
+-- Boundary collapses (`k = 0`, `k = 1`, `p = 1`, `m = 0, T = 0`, `p ^ k = 1`, `d = 0`, `n₁ = 0`,
+-- `n₂ = 0`).
 private example :
     henselLiftRootResidue 5 0 1 2 = (henselLiftRoot 5 0 2).val ∧
     henselLiftRootResidue 5 1 5 2 = (henselLiftRoot 5 1 2).val ∧
     henselLiftRootResidue 1 3 1 0 = (henselLiftRoot 1 3 0).val ∧
-    twoPowInvModResidue 2 1 = (twoPowInvMod 1 1 3).val ∧
-    twoPowInvModResidue 2 4 = (twoPowInvMod 1 2 2).val ∧
+    BinaryGcd.modInv (2 % 1) 1 = (twoPowInvMod 1 1 3).val ∧
     negacyclicEvalMatResidues (2 ^ 0) 0 (0 : ZMod 0).val =
       List.ofFn (fun j => List.ofFn fun i => (negacyclicEvalMat (m := 0) (0 : ZMod 0) j i).val) ∧
     primePowerBatchDecodeResidues (2 ^ 1) 3 0 (3 ^ 0) (1 : ZMod 3).val
@@ -1575,15 +1469,13 @@ private example :
   exact ⟨henselLiftRootResidue_eq (by decide) 2,
     henselLiftRootResidue_eq (by decide) 2,
     henselLiftRootResidue_eq (by decide) 0,
-    twoPowInvModResidue_eq 1 3 (p := 1) (by decide),
-    twoPowInvModResidue_eq 1 2 (p := 2) (by decide),
+    modInv_twoPow_eq 1 3 (p := 1) (by decide),
     negacyclicEvalMatResidues_eq (by decide) (0 : ZMod 0),
     hdec1, henc1, hc2s0, hc2s_n2, hs2c_n2, by decide, by decide⟩
 
--- Concrete `≠` separations for every kept guard across all 16 semantic `*_eq` / round-trip lemmas.
+-- Concrete `≠` separations for every kept guard across all 15 semantic `*_eq` / round-trip lemmas.
 private example :
     henselLiftRootResidue 0 1 (0 ^ 1) (1 : ZMod 0).val ≠ (henselLiftRoot 0 1 (1 : ZMod 0)).val ∧
-    twoPowInvModResidue (2 ^ 0) (0 ^ 1) ≠ (twoPowInvMod 0 0 1).val ∧
     negacyclicInvEvalRingResidues (2 ^ 0) 0 0 0 [0] ≠
       polyResidues (negacyclicInvEvalRing (m := 0) (0 : ZMod 0) 0 (fun _ => 0)).coeffs ∧
     primePowerEvalSlotResidue 0 (0 : ZMod 0).val (0 : Fin (2 ^ 1)).val
@@ -1610,31 +1502,32 @@ private example :
       (primePowerBatchDecodeResidues (2 ^ 1) 3 1 (3 ^ 1) (0 : ZMod 3).val [0, 1]) ≠ [0, 1] ∧
     ((primePowerC2SDiagsResidues 2 5 2 25 2 3 1).1.headD []).length ≠ 3 ∧
     (primePowerS2CDiagsResidues 2 5 2 25 2 1 3).1.length ≠ 3 := by
-  have hsep_p : twoPowInvModResidue (2 ^ 0) (0 ^ 1) ≠ (twoPowInvMod 0 0 1).val := by
-    have h0 : twoPowInvModResidue (2 ^ 0) (0 ^ 1) = 0 :=
-      Nat.le_zero.mp ((BinaryGcd.modInv_le _ _).trans_eq (by decide))
-    rw [h0]
-    decide
-  have hinv2 : twoPowInvModResidue 2 2 = 0 := by
-    rw [show (2 : ℕ) = 2 ^ 1 by decide, twoPowInvModResidue_eq 1 1 (p := 2) (by decide),
-      twoPowInvMod, show (2 ^ 1 : ZMod (2 ^ 1)) = 0 by decide, ZMod.inv_zero]
-    decide
   have hdec_odd : primePowerBatchDecodeResidues (2 ^ 1) 2 1 (2 ^ 1) (1 : ZMod 2).val
       (primePowerBatchEncodeResidues (2 ^ 1) 2 1 (2 ^ 1) (1 : ZMod 2).val ([1], [0])) ≠
         ([1], [0]) := by
-    dsimp only [primePowerBatchEncodeResidues, primePowerCRTInvEvalResidues,
-      primePowerBatchDecodeResidues]
-    rw [show twoPowInvModResidue (2 ^ 1) (2 ^ 1) = 0 from hinv2]
-    decide
+    intro h
+    have h12 : ∀ l : List ℕ,
+        (primePowerBatchDecodeResidues (2 ^ 1) 2 1 (2 ^ 1) (1 : ZMod 2).val l).1 =
+        (primePowerBatchDecodeResidues (2 ^ 1) 2 1 (2 ^ 1) (1 : ZMod 2).val l).2 := by
+      intro l
+      simp [primePowerBatchDecodeResidues, primePowerEvalSlotResidue, slotIndexNat,
+        show henselLiftRootResidue 2 1 2 (1 : ZMod 2).val = 1 by decide,
+        powMod_of_ne_zero (show (2 : ℕ) ≠ 0 by decide)]
+    have := (h12 _).symm.trans (congrArg Prod.fst h)
+    rw [congrArg Prod.snd h] at this
+    exact (by decide : ([0] : List ℕ) ≠ [1]) this
   have henc_odd : primePowerBatchEncodeResidues (2 ^ 1) 2 1 (2 ^ 1) (1 : ZMod 2).val
       (primePowerBatchDecodeResidues (2 ^ 1) 2 1 (2 ^ 1) (1 : ZMod 2).val [0, 1]) ≠ [0, 1] := by
-    dsimp only [primePowerBatchEncodeResidues, primePowerCRTInvEvalResidues,
-      primePowerBatchDecodeResidues]
-    rw [show twoPowInvModResidue (2 ^ 1) (2 ^ 1) = 0 from hinv2]
+    rw [show primePowerBatchDecodeResidues (2 ^ 1) 2 1 (2 ^ 1) (1 : ZMod 2).val [0, 1] =
+      ([1], [1]) by decide]
+    simp only [primePowerBatchEncodeResidues, primePowerCRTInvEvalResidues,
+      negacyclicInvEvalRingResidues, show (2 ^ 1 / 2 : ℕ) ≠ 0 by decide, ↓reduceIte,
+      show (2 ^ 1 : ℕ) ≠ 0 by decide, slotIndexNat,
+      powMod_of_ne_zero (show 2 * 2 ^ 1 ≠ 0 by decide),
+      powMod_of_ne_zero (show 2 ^ 1 ≠ 0 by decide)]
     decide
-  have hinv3 : twoPowInvModResidue 2 3 = 2 := by
-    rw [show (2 : ℕ) = 2 ^ 1 by decide, show (3 : ℕ) = 3 ^ 1 by decide,
-      twoPowInvModResidue_eq 1 1 (by decide), twoPowInvMod,
+  have hinv3 : BinaryGcd.modInv (2 ^ 1 % 3 ^ 1) (3 ^ 1) = 2 := by
+    rw [modInv_twoPow_eq 1 1 (by decide), twoPowInvMod,
       show (2 ^ 1 : ZMod (3 ^ 1)) = (2 : ZMod 3) by norm_num,
       ZMod.inv_eq_of_mul_eq_one 3 (2 : ZMod 3) 2 (by decide)]
     decide
@@ -1643,15 +1536,15 @@ private example :
         ([1], [0]) := by
     dsimp only [primePowerBatchEncodeResidues, primePowerCRTInvEvalResidues,
       primePowerBatchDecodeResidues]
-    rw [show twoPowInvModResidue (2 ^ 1) (3 ^ 1) = 2 from hinv3]
+    rw [hinv3]
     decide
   have henc_z0 : primePowerBatchEncodeResidues (2 ^ 1) 3 1 (3 ^ 1) (0 : ZMod 3).val
       (primePowerBatchDecodeResidues (2 ^ 1) 3 1 (3 ^ 1) (0 : ZMod 3).val [0, 1]) ≠ [0, 1] := by
     dsimp only [primePowerBatchEncodeResidues, primePowerCRTInvEvalResidues,
       primePowerBatchDecodeResidues]
-    rw [show twoPowInvModResidue (2 ^ 1) (3 ^ 1) = 2 from hinv3]
+    rw [hinv3]
     decide
-  exact ⟨by decide, hsep_p, by decide, by decide, by decide, by decide,
+  exact ⟨by decide, by decide, by decide, by decide, by decide,
     hdec_odd, hdec_z0, by decide, henc_odd, henc_z0,
     by simp [primePowerC2SDiagsResidues, primePowerDiagTablesResidues],
     by simp [primePowerS2CDiagsResidues, primePowerDiagTablesResidues]⟩
