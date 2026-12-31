@@ -225,6 +225,54 @@ theorem isLocal_iff_lift :
     simpa only [PeriodicGraph.EdgeCopy.source, PeriodicGraph.EdgeCopy.target, zero_add] using
       h.2 ⟨i, 0⟩ hp'
 
+/-- The span of a local lifted route along either axis is at most twice the period. -/
+theorem IsLocal.coordinate_span_le {D : PeriodicDrawing G} (hD : D.IsLocal)
+    {e : G.EdgeCopy} {p q : ℝ × ℝ} (hp : p ∈ support (D.liftRoute e))
+    (hq : q ∈ support (D.liftRoute e)) :
+    |p.1 - q.1| ≤ 2 * (D.gridSize : ℝ) ∧ |p.2 - q.2| ≤ 2 * (D.gridSize : ℝ) := by
+  let z := G.edges[e.index].offset
+  have hz := hD.1 G.edges[e.index] (List.getElem_mem e.index.isLt)
+  have hoffset (i : ℕ) : |coordinate z i| ≤ 1 := by
+    unfold coordinate
+    split
+    · next hi =>
+      have h := Finset.single_le_sum (f := fun j => (z j).natAbs)
+        (fun j _ => Nat.zero_le (z j).natAbs) (Finset.mem_univ ⟨i, hi⟩)
+      have h' : (z ⟨i, hi⟩).natAbs ≤ 1 := h.trans hz
+      rw [← Int.natCast_natAbs]
+      exact_mod_cast h'
+    · decide
+  have hstep (i : ℕ) : |(D.gridSize : ℝ) * coordinate z i| ≤ D.gridSize := by
+    have h : |(coordinate z i : ℝ)| ≤ 1 := by exact_mod_cast hoffset i
+    rw [abs_mul, abs_of_nonneg (Nat.cast_nonneg _)]
+    simpa only [mul_one] using mul_le_mul_of_nonneg_left h (Nat.cast_nonneg D.gridSize)
+  have hsize : (0 : ℝ) ≤ D.gridSize := Nat.cast_nonneg _
+  have span {a b x y : ℝ} (hab : |b - a| ≤ D.gridSize)
+      (hx : (a ≤ x ∧ x ≤ a + D.gridSize) ∨ (b ≤ x ∧ x ≤ b + D.gridSize))
+      (hy : (a ≤ y ∧ y ≤ a + D.gridSize) ∨ (b ≤ y ∧ y ≤ b + D.gridSize)) :
+      |x - y| ≤ 2 * (D.gridSize : ℝ) := by
+    obtain ⟨hl, hh⟩ := abs_le.mp hab
+    rcases hx with ⟨hx₀, hx₁⟩ | ⟨hx₀, hx₁⟩ <;> rcases hy with ⟨hy₀, hy₁⟩ | ⟨hy₀, hy₁⟩ <;>
+      exact abs_le.mpr ⟨by linarith, by linarith⟩
+  have hdiff : realPoint (D.cellOffset e.target.cell) =
+      realPoint (D.cellOffset e.source.cell) + realPoint (D.cellOffset z) := by
+    change realPoint (D.cellOffset (e.cell + z)) =
+      realPoint (D.cellOffset e.cell) + realPoint (D.cellOffset z)
+    rw [cellOffset_add, realPoint_add]
+  have hx : |(realPoint (D.cellOffset e.target.cell)).1 -
+      (realPoint (D.cellOffset e.source.cell)).1| ≤ D.gridSize := by
+    rw [hdiff, Prod.fst_add, add_sub_cancel_left]
+    simpa only [cellOffset, realPoint, Int.cast_mul, Int.cast_natCast] using hstep 0
+  have hy : |(realPoint (D.cellOffset e.target.cell)).2 -
+      (realPoint (D.cellOffset e.source.cell)).2| ≤ D.gridSize := by
+    rw [hdiff, Prod.snd_add, add_sub_cancel_left]
+    simpa only [cellOffset, realPoint, Int.cast_mul, Int.cast_natCast] using hstep 1
+  have bounds {x : ℝ × ℝ} (hx : x ∈ support (D.liftRoute e)) := (D.isLocal_iff_lift.mp hD).2 e hx
+  exact ⟨span hx ((bounds hp).imp (fun h => ⟨h.1, h.2.1⟩) (fun h => ⟨h.1, h.2.1⟩))
+      ((bounds hq).imp (fun h => ⟨h.1, h.2.1⟩) (fun h => ⟨h.1, h.2.1⟩)),
+    span hy ((bounds hp).imp (fun h => h.2.2) (fun h => h.2.2))
+      ((bounds hq).imp (fun h => h.2.2) (fun h => h.2.2))⟩
+
 /-- A local drawing with two distinct points on a lifted route has positive grid size. -/
 theorem IsLocal.gridSize_pos_of_mem_support_ne {D : PeriodicDrawing G} (hD : D.IsLocal)
     {e : G.EdgeCopy} {p q : ℝ × ℝ} (hp : p ∈ support (D.liftRoute e))

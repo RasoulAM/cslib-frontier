@@ -112,6 +112,49 @@ theorem mem_support_toPolygonalRoute (r : Route) (h : 2 ≤ r.length) (p : ℂ) 
     apply Complex.equivRealProdCLM.injective
     rwa [real_eval_toPolygonalRoute, ha, hb]
 
+/-- Distinct segments of a continuously simple grid route meet only at endpoints of
+both segments. This includes the closing joint of a simple loop. -/
+theorem endpointContacts_of_distinct_grid_segments {r : Route} {h : 2 ≤ r.length}
+    (hs : (toPolygonalRoute r h).IsSimple) {i j : Fin (toPolygonalRoute r h).segments}
+    (hij : i ≠ j) :
+    EndpointContacts
+      (r[i.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h i)))
+      (r[i.val + 1]'(toPolygonalRoute_segment_succ_lt r h i))
+      (r[j.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h j)))
+      (r[j.val + 1]'(toPolygonalRoute_segment_succ_lt r h j)) := by
+  intro p hi hj
+  let q := toPolygonalRoute r h
+  have at_param (k : Fin q.segments)
+      (hk : p ∈ segment
+        (r[k.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h k)))
+        (r[k.val + 1]'(toPolygonalRoute_segment_succ_lt r h k))) :
+      ∃ t ∈ Set.Icc (0 : ℝ) 1, Complex.equivRealProdCLM (q.eval k t) = p := by
+    rw [segment, segment_eq_image_lineMap] at hk
+    obtain ⟨t, ht, he⟩ := hk
+    exact ⟨t, ht, (real_eval_toPolygonalRoute r h k t).trans he⟩
+  have endpoint (k : Fin q.segments) {t : ℝ} (ht : t = 0 ∨ t = 1)
+      (he : Complex.equivRealProdCLM (q.eval k t) = p) :
+      p = realPoint
+          (r[k.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h k))) ∨
+        p = realPoint (r[k.val + 1]'(toPolygonalRoute_segment_succ_lt r h k)) := by
+    rcases ht with rfl | rfl
+    · rw [q.eval_zero] at he
+      exact .inl (he.symm.trans (equivRealProd_complexPoint _))
+    · rw [q.eval_one] at he
+      exact .inr (he.symm.trans (equivRealProd_complexPoint _))
+  have times {u v : Fin q.segments} (huv : u < v) {s t : ℝ}
+      (hs' : s ∈ Set.Icc 0 1) (ht' : t ∈ Set.Icc 0 1) (he : q.eval u s = q.eval v t) :
+      (s = 0 ∨ s = 1) ∧ (t = 0 ∨ t = 1) := by
+    rcases hs.segment_contact_of_lt huv hs' ht' he with ⟨_, hs1, ht0⟩ | ⟨_, _, hs0, ht1⟩
+    · exact ⟨.inr hs1, .inl ht0⟩
+    · exact ⟨.inl hs0, .inr ht1⟩
+  obtain ⟨s, hs', hsi⟩ := at_param i hi
+  obtain ⟨t, ht', htj⟩ := at_param j hj
+  have he := Complex.equivRealProdCLM.injective (hsi.trans htj.symm)
+  obtain ⟨hsi', htj'⟩ := (lt_or_gt_of_ne hij).elim
+    (fun hij => times hij hs' ht' he) (fun hji => (times hji ht' hs' he.symm).symm)
+  exact ⟨endpoint i hsi' hsi, endpoint j htj' htj⟩
+
 /-- In a simple polygonal route made from grid points, distinct segments can intersect only at
 grid points. This includes the joint between the last and first segments of a closed route. -/
 theorem grid_contact_of_distinct_segments {r : Route} {h : 2 ≤ r.length}
@@ -122,43 +165,25 @@ theorem grid_contact_of_distinct_segments {r : Route} {h : 2 ≤ r.length}
       (r[i.val + 1]'(toPolygonalRoute_segment_succ_lt r h i)))
     (hj : p ∈ segment
       (r[j.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h j)))
-      (r[j.val + 1]'(toPolygonalRoute_segment_succ_lt r h j))) : ∃ v : Point, p = realPoint v := by
-  let q := toPolygonalRoute r h
-  have at_param (k : Fin q.segments)
-      (hk : p ∈ segment
-        (r[k.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h k)))
-        (r[k.val + 1]'(toPolygonalRoute_segment_succ_lt r h k))) :
-      ∃ t ∈ Set.Icc (0 : ℝ) 1, Complex.equivRealProdCLM (q.eval k t) = p := by
-    rw [segment, segment_eq_image_lineMap] at hk
-    obtain ⟨t, ht, he⟩ := hk
-    exact ⟨t, ht, (real_eval_toPolygonalRoute r h k t).trans he⟩
-  by_contra hgrid
-  have interior (k : Fin q.segments) {t : ℝ} (ht : t ∈ Set.Icc (0 : ℝ) 1)
-      (he : Complex.equivRealProdCLM (q.eval k t) = p) : t ∈ Set.Ioo (0 : ℝ) 1 := by
-    have hk := toPolygonalRoute_segment_succ_lt r h k
-    constructor
-    · refine lt_of_le_of_ne ht.1 (fun ht0 => hgrid ⟨r[k.val], ?_⟩)
-      rw [← ht0, q.eval_zero] at he
-      change Complex.equivRealProdCLM (complexPoint r[k.val]) = p at he
-      rwa [equivRealProd_complexPoint, eq_comm] at he
-    · refine lt_of_le_of_ne ht.2 (fun ht1 => hgrid ⟨r[k.val + 1], ?_⟩)
-      rw [ht1, q.eval_one] at he
-      change Complex.equivRealProdCLM (complexPoint r[k.val + 1]) = p at he
-      rwa [equivRealProd_complexPoint, eq_comm] at he
-  obtain ⟨s, hs', hsi⟩ := at_param i hi
-  obtain ⟨t, ht', htj⟩ := at_param j hj
-  have hsi' := interior i hs' hsi
-  have htj' := interior j ht' htj
-  rcases hs i j s t hs' ht' (Complex.equivRealProdCLM.injective (hsi.trans htj.symm)) with
-    he | ⟨he, _⟩ | ⟨_, he⟩
-  · change (i.val : ℝ) + s = (j.val : ℝ) + t at he
-    rcases lt_or_gt_of_ne hij with hlt | hgt
-    · have hstep : (i.val : ℝ) + 1 ≤ j.val := by exact_mod_cast hlt
-      linarith [hsi'.2, htj'.1]
-    · have hstep : (j.val : ℝ) + 1 ≤ i.val := by exact_mod_cast hgt
-      linarith [hsi'.1, htj'.2]
-  · exact hsi'.1.ne' ((q.atEnd_false_iff i hs').mp he).2
-  · exact htj'.1.ne' ((q.atEnd_false_iff j ht').mp he).2
+      (r[j.val + 1]'(toPolygonalRoute_segment_succ_lt r h j))) : ∃ v : Point, p = realPoint v :=
+  ((endpointContacts_of_distinct_grid_segments hs hij p hi hj).1).elim
+    (fun h => ⟨_, h⟩) (fun h => ⟨_, h⟩)
+
+/-- An internal grid point of a continuously simple route identifies its listed position,
+even when the route starts and finishes at the same point. -/
+theorem index_eq_of_internal_gridPoint_eq {r : Route} {hlen : 2 ≤ r.length}
+    (hs : (toPolygonalRoute r hlen).IsSimple) {i j : ℕ}
+    (hi₀ : 0 < i) (hi₁ : i + 1 < r.length) (hj : j < r.length)
+    (he : r[i]'(by omega) = r[j]) : i = j := by
+  let q := toPolygonalRoute r hlen
+  have hlength : q.segments + 1 = r.length := by
+    change r.length - 2 + 1 + 1 = r.length
+    omega
+  let a : Fin (q.segments + 1) := ⟨i, by omega⟩
+  let b : Fin (q.segments + 1) := ⟨j, by omega⟩
+  have ha : a.val < q.segments := by change i < q.segments; omega
+  exact congrArg Fin.val (hs.point_index_eq_of_interior (i := a) (j := b)
+    hi₀ ha (congrArg complexPoint he))
 
 /-- A segment of a simple grid route can contain one of its endpoints only if it is
 incident to that endpoint. On a closed route, either end segment can contain the point. -/

@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Foundations.Combinatorics.PeriodicGraph.Incidence
 public import CslibFrontier.Foundations.Geometry.Orthogonal.PeriodicCellIndex
 import CslibFrontier.Foundations.Data.List.ConsecutivePairs
-import CslibFrontier.Foundations.Data.List.OfFn
+import CslibFrontier.Foundations.Geometry.Orthogonal.PeriodicIncidenceRoutes
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import Mathlib.Data.List.FinRange
 
@@ -226,6 +226,130 @@ theorem bendSubdivisionDrawing_endpoints (D : PeriodicDrawing G) :
   rw [cellOffset_eq_of_gridSize_eq (D.bendSubdivisionDrawing_gridSize)]
   exact ⟨rfl, rfl⟩
 
+private def Bend.parentEdge {D : PeriodicDrawing G} (b : Bend D) (z : Fin d → ℤ) : G.EdgeCopy :=
+  ⟨b.edge, z - D.cellIndex b.point⟩
+
+private theorem liftPoint_bendSubdivision_original (D : PeriodicDrawing G)
+    (v : PeriodicGraph.VertexCopy V d) :
+    D.bendSubdivisionDrawing.liftPoint ⟨Sum.inl v.vertex, v.cell⟩ = D.liftPoint v := by
+  change D.vertexPosition v.vertex + D.bendSubdivisionDrawing.cellOffset v.cell =
+    D.vertexPosition v.vertex + D.cellOffset v.cell
+  rw [cellOffset_eq_of_gridSize_eq (D := D.bendSubdivisionDrawing) (D' := D) rfl]
+
+private theorem Bend.liftPoint_eq_translate {D : PeriodicDrawing G} (b : Bend D) (z : Fin d → ℤ) :
+    D.bendSubdivisionDrawing.liftPoint ⟨Sum.inr b, z⟩ =
+      b.point + D.cellOffset (b.parentEdge z).cell := by
+  change D.cellRepresentative b.point + D.bendSubdivisionDrawing.cellOffset z =
+    b.point + D.cellOffset (z - D.cellIndex b.point)
+  rw [cellOffset_eq_of_gridSize_eq (D := D.bendSubdivisionDrawing) (D' := D) rfl]
+  calc
+    _ = (D.cellRepresentative b.point + D.cellOffset (D.cellIndex b.point)) +
+        D.cellOffset (z - D.cellIndex b.point) := by
+      rw [add_assoc, ← D.cellOffset_add, add_comm (D.cellIndex b.point), sub_add_cancel]
+    _ = _ := by rw [D.cellRepresentative_add_offset]
+
+private theorem Bend.parent_internal_index {D : PeriodicDrawing G} (b : Bend D) (z : Fin d → ℤ) :
+    b.index.val + 1 + 1 < (D.liftRoute (b.parentEdge z)).length := by
+  simp only [liftRoute, translate, List.length_map, Bend.parentEdge]
+  have := b.index.isLt
+  omega
+
+private theorem Bend.liftPoint_eq_parent_point {D : PeriodicDrawing G} (b : Bend D)
+    (z : Fin d → ℤ) :
+    D.bendSubdivisionDrawing.liftPoint ⟨Sum.inr b, z⟩ =
+      (D.liftRoute (b.parentEdge z))[b.index.val + 1]'(by
+        have := b.parent_internal_index z
+        omega) := by
+  simp only [b.liftPoint_eq_translate, liftRoute, translate, List.getElem_map,
+    Bend.parentEdge, Bend.point]
+
+private theorem Bend.liftPoint_mem_parent_support {D : PeriodicDrawing G} (b : Bend D)
+    (z : Fin d → ℤ) :
+    realPoint (D.bendSubdivisionDrawing.liftPoint ⟨Sum.inr b, z⟩) ∈
+      support (D.liftRoute (b.parentEdge z)) := by
+  rw [b.liftPoint_eq_parent_point]
+  exact .inl ⟨_, List.getElem_mem _, rfl⟩
+
+private theorem Bend.liftPoint_ne_parent_endpoint {D : PeriodicDrawing G} (hD : D.IsDrawing)
+    (b : Bend D) (z : Fin d → ℤ) {v : PeriodicGraph.VertexCopy V d}
+    (hv : v = (b.parentEdge z).source ∨ v = (b.parentEdge z).target) :
+    D.bendSubdivisionDrawing.liftPoint ⟨Sum.inr b, z⟩ ≠ D.liftPoint v := by
+  intro he
+  let r := D.liftRoute (b.parentEdge z)
+  obtain ⟨hlen, hS⟩ := hD.liftRoute_simple (b.parentEdge z)
+  have hr : 2 ≤ r.length := hlen
+  have hi : b.index.val + 1 + 1 < r.length := b.parent_internal_index z
+  rw [b.liftPoint_eq_parent_point] at he
+  obtain ⟨hhead, hlast⟩ := D.liftRoute_endpoints hD.endpoints (b.parentEdge z)
+  rcases hv with rfl | rfl
+  · rw [List.head?_eq_getElem?] at hhead
+    have hhead' := (List.getElem_eq_iff (by omega : 0 < r.length)).mpr hhead
+    have h := index_eq_of_internal_gridPoint_eq hS (by omega) hi
+      (by omega : 0 < r.length) (he.trans hhead'.symm)
+    omega
+  · rw [List.getLast?_eq_getElem?] at hlast
+    have hlast' := (List.getElem_eq_iff (by omega : r.length - 1 < r.length)).mpr hlast
+    have h := index_eq_of_internal_gridPoint_eq hS (by omega) hi
+      (by omega : r.length - 1 < r.length) (he.trans hlast'.symm)
+    omega
+
+/-- In a planar source drawing, the original vertices and the inserted bends occupy distinct
+positions throughout the periodic lift. -/
+theorem liftPoint_bendSubdivision_injOn {D : PeriodicDrawing G} (hD : D.IsPlanar) :
+    Set.InjOn D.bendSubdivisionDrawing.liftPoint
+      {v | v.vertex ∈ D.bendSubdivisionGraph.vertices} := by
+  have mixed (b : Bend D) (z : Fin d → ℤ) (v : PeriodicGraph.VertexCopy V d)
+      (hv : v.vertex ∈ G.vertices) :
+      D.bendSubdivisionDrawing.liftPoint ⟨Sum.inr b, z⟩ ≠ D.liftPoint v := by
+    intro he
+    have hp := b.liftPoint_mem_parent_support z
+    rw [he] at hp
+    exact b.liftPoint_ne_parent_endpoint hD.1 z
+      (hD.1.avoidsVertices _ v hv hp) he
+  rintro ⟨u, z⟩ hu ⟨v, w⟩ hv he
+  cases u with
+  | inl u =>
+    rw [liftPoint_bendSubdivision_original D (⟨u, z⟩ : PeriodicGraph.VertexCopy V d)] at he
+    have hu' := (D.original_mem_bendSubdivisionGraph u).mp hu
+    cases v with
+    | inl v =>
+      rw [liftPoint_bendSubdivision_original D (⟨v, w⟩ : PeriodicGraph.VertexCopy V d)] at he
+      have hv' := (D.original_mem_bendSubdivisionGraph v).mp hv
+      exact congrArg (fun x : PeriodicGraph.VertexCopy V d => (⟨Sum.inl x.vertex, x.cell⟩ :
+        PeriodicGraph.VertexCopy (V ⊕ Bend D) d)) (hD.1.liftPoint_injOn hu' hv' he)
+    | inr c => exact (mixed c w ⟨u, z⟩ hu' he.symm).elim
+  | inr b =>
+    cases v with
+    | inl v =>
+      rw [liftPoint_bendSubdivision_original D (⟨v, w⟩ : PeriodicGraph.VertexCopy V d)] at he
+      exact (mixed b z ⟨v, w⟩ ((D.original_mem_bendSubdivisionGraph v).mp hv) he).elim
+    | inr c =>
+      by_cases hp : b.parentEdge z = c.parentEdge w
+      · have he₁ : b.edge = c.edge := congrArg PeriodicGraph.EdgeCopy.index hp
+        have hc : (b.parentEdge z).cell = (c.parentEdge w).cell :=
+          congrArg PeriodicGraph.EdgeCopy.cell hp
+        rw [b.liftPoint_eq_translate, c.liftPoint_eq_translate, hc] at he
+        have hpt : b.point = c.point := add_right_cancel he
+        obtain ⟨e, i⟩ := b
+        obtain ⟨f, j⟩ := c
+        change e = f at he₁
+        subst f
+        obtain ⟨_, hS⟩ := hD.1.simple e
+        have hi := i.isLt
+        have hj := j.isLt
+        have h : i.val + 1 = j.val + 1 := index_eq_of_internal_gridPoint_eq hS (by omega)
+          (by omega) (by omega) hpt
+        have hij : i = j := Fin.ext (by omega)
+        subst j
+        change z - D.cellIndex (Bend.point ⟨e, i⟩) = w - D.cellIndex (Bend.point ⟨e, i⟩) at hc
+        rw [sub_left_inj] at hc
+        exact congrArg (fun x => (⟨Sum.inr (⟨e, i⟩ : Bend D), x⟩ :
+          PeriodicGraph.VertexCopy (V ⊕ Bend D) d)) hc
+      · have hc := c.liftPoint_mem_parent_support w
+        rw [← he] at hc
+        obtain ⟨v, hv, _, hvp⟩ := hD.2 _ _ hp _ (b.liftPoint_mem_parent_support z) hc
+        exact (b.liftPoint_ne_parent_endpoint hD.1 z hv (realPoint_injective hvp)).elim
+
 /-- An original segment occurrence in the lift, addressed by the cell of its parent edge. -/
 structure BendSegmentCopy (D : PeriodicDrawing G) where
   /-- The segment occurrence before lifting. -/
@@ -237,18 +361,31 @@ structure BendSegmentCopy (D : PeriodicDrawing G) where
 @[expose] def BendSegmentCopy.parent {D : PeriodicDrawing G} (s : BendSegmentCopy D) : G.EdgeCopy :=
   ⟨s.segment.edge, s.cell⟩
 
+/-- The initial point of the lifted segment in the original drawing. -/
+@[expose] def BendSegmentCopy.start {D : PeriodicDrawing G} (s : BendSegmentCopy D) : Point :=
+  (D.protoRoute s.segment.edge)[s.segment.index.val]'(by have := s.segment.index.isLt; omega) +
+    D.cellOffset s.cell
+
+/-- The final point of the lifted segment in the original drawing. -/
+@[expose] def BendSegmentCopy.finish {D : PeriodicDrawing G} (s : BendSegmentCopy D) : Point :=
+  (D.protoRoute s.segment.edge)[s.segment.index.val + 1]'(by have := s.segment.index.isLt; omega) +
+    D.cellOffset s.cell
+
 /-- The two original grid points of a lifted segment. -/
 @[expose] def BendSegmentCopy.route {D : PeriodicDrawing G} (s : BendSegmentCopy D) : Route :=
-  let j := s.segment.index
-  let route := D.protoRoute s.segment.edge
-  have hj : j.val < route.length - 1 := s.segment.index.isLt
-  translate (D.cellOffset s.cell)
-    [route[j.val]'(by omega), route[j.val + 1]'(by omega)]
+  [s.start, s.finish]
+
+private theorem BendSegmentCopy.route_eq_translate {D : PeriodicDrawing G} (s : BendSegmentCopy D) :
+    s.route = translate (D.cellOffset s.cell)
+      [(D.protoRoute s.segment.edge)[s.segment.index.val]'(by have := s.segment.index.isLt; omega),
+        (D.protoRoute s.segment.edge)[s.segment.index.val + 1]'(by
+          have := s.segment.index.isLt
+          omega)] := rfl
 
 /-- A lifted segment lies within the continuous support of its parent edge. -/
 theorem BendSegmentCopy.support_subset_parent {D : PeriodicDrawing G} (s : BendSegmentCopy D) :
     support s.route ⊆ support (D.liftRoute s.parent) := by
-  rw [BendSegmentCopy.route, liftRoute, support_translate, support_translate]
+  rw [s.route_eq_translate, liftRoute, support_translate, support_translate]
   rintro _ ⟨q, hq, rfl⟩
   have hj := s.segment.index.isLt
   exact ⟨q, .inr ⟨_, List.getElem_mem_consecutivePairs _ _
@@ -256,6 +393,128 @@ theorem BendSegmentCopy.support_subset_parent {D : PeriodicDrawing G} (s : BendS
       simp only [BendSegmentCopy.parent]
       omega),
     mem_support_pair.mp hq⟩, rfl⟩
+
+/-- Every subdivision segment of a local parent has coordinate spans at most twice the period.
+The bound also applies to pieces on seams, even when their endpoint cells are not adjacent. -/
+theorem BendSegmentCopy.coordinate_span_le {D : PeriodicDrawing G} (hD : D.IsLocal)
+    (s : BendSegmentCopy D) :
+    |s.finish.1 - s.start.1| ≤ 2 * (D.gridSize : ℤ) ∧
+      |s.finish.2 - s.start.2| ≤ 2 * (D.gridSize : ℤ) := by
+  have h := hD.coordinate_span_le
+    (s.support_subset_parent (mem_support_pair.mpr (right_mem_segment ℝ _ _)))
+    (s.support_subset_parent (mem_support_pair.mpr (left_mem_segment ℝ _ _)))
+  simp only [realPoint] at h
+  exact_mod_cast h
+
+/-- Two distinct segments of one lifted edge meet only at endpoints of both segments. -/
+theorem BendSegmentCopy.endpointContacts_same_parent {D : PeriodicDrawing G} (hD : D.IsDrawing)
+    {s t : BendSegmentCopy D} (hp : s.parent = t.parent) (hne : s ≠ t) :
+    EndpointContacts s.start s.finish t.start t.finish := by
+  obtain ⟨⟨e, i⟩, z⟩ := s
+  obtain ⟨⟨f, j⟩, w⟩ := t
+  have hef : e = f := congrArg PeriodicGraph.EdgeCopy.index hp
+  have hzw : z = w := congrArg PeriodicGraph.EdgeCopy.cell hp
+  subst f
+  subst w
+  have hij : i ≠ j := fun h => hne (by rw [h])
+  obtain ⟨hlen, hsimple⟩ := hD.simple e
+  let q := toPolygonalRoute (D.protoRoute e) hlen
+  let i' : Fin q.segments := ⟨i.val, by change i.val < (D.protoRoute e).length - 2 + 1
+                                        have := i.isLt
+                                        omega⟩
+  let j' : Fin q.segments := ⟨j.val, by change j.val < (D.protoRoute e).length - 2 + 1
+                                        have := j.isLt
+                                        omega⟩
+  intro p hs ht
+  simp only [BendSegmentCopy.start, BendSegmentCopy.finish] at hs ht
+  rw [← sub_add_cancel p (realPoint (D.cellOffset z)), mem_segment_translate_iff] at hs ht
+  have hne' : i' ≠ j' := fun h => hij (Fin.ext (congrArg (fun k : Fin q.segments => k.val) h))
+  obtain ⟨hi, hj⟩ := endpointContacts_of_distinct_grid_segments hsimple hne' _ hs ht
+  have translate_eq {a : Point} (h : p - realPoint (D.cellOffset z) = realPoint a) :
+      p = realPoint (a + D.cellOffset z) := by rw [realPoint_add, ← h, sub_add_cancel]
+  exact ⟨hi.imp translate_eq translate_eq, hj.imp translate_eq translate_eq⟩
+
+private theorem BendSegmentCopy.parentEndpoint_contact {D : PeriodicDrawing G} (hD : D.IsDrawing)
+    (s : BendSegmentCopy D) (b : Bool) {p : ℝ × ℝ}
+    (hv : p = realPoint (D.liftPoint
+      (⟨s.parent, b⟩ : PeriodicGraph.Incidence G.EdgeCopy).vertexCopy))
+    (hp : p ∈ Orthogonal.segment s.start s.finish) :
+    p = realPoint s.start ∨ p = realPoint s.finish := by
+  let r := D.liftRoute s.parent
+  obtain ⟨hlen, hS⟩ := hD.liftRoute_simple s.parent
+  have hrlen : 2 ≤ r.length := hlen
+  have hr : r.length = (D.protoRoute s.segment.edge).length := List.length_map _
+  let j : Fin (toPolygonalRoute r hlen).segments :=
+    ⟨s.segment.index.val, by
+      change s.segment.index.val < r.length - 2 + 1
+      have := s.segment.index.isLt
+      omega⟩
+  have hs : r[j.val]'(by have := toPolygonalRoute_segment_succ_lt r hlen j; omega) = s.start := by
+    simp only [r, liftRoute, translate, List.getElem_map, BendSegmentCopy.parent,
+      BendSegmentCopy.start, j]
+  have ht : r[j.val + 1]'(toPolygonalRoute_segment_succ_lt r hlen j) = s.finish := by
+    simp only [r, liftRoute, translate, List.getElem_map, BendSegmentCopy.parent,
+      BendSegmentCopy.finish, j]
+  have hend : p = realPoint (if b then r[r.length - 1] else r[0]) := by
+    obtain ⟨hhead, hlast⟩ := D.liftRoute_endpoints hD.endpoints s.parent
+    rw [List.head?_eq_getElem?] at hhead
+    rw [List.getLast?_eq_getElem?] at hlast
+    have hhead' := (List.getElem_eq_iff (by omega : 0 < r.length)).mpr hhead
+    have hlast' := (List.getElem_eq_iff (by omega : r.length - 1 < r.length)).mpr hlast
+    cases b
+    · exact hv.trans (congrArg realPoint hhead'.symm)
+    · exact hv.trans (congrArg realPoint hlast'.symm)
+  let k : Fin (toPolygonalRoute r hlen).segments :=
+    if b then Fin.last (toPolygonalRoute r hlen).bends else 0
+  have hk := toPolygonalRoute_segment_succ_lt r hlen k
+  have hpoint : (if b then r[r.length - 1] else r[0]) =
+      (if b then r[k.val + 1]'hk else r[k.val]'(by omega)) := by
+    cases b
+    · rfl
+    · have hindex : r.length - 1 = k.val + 1 := by
+        change r.length - 1 = r.length - 2 + 1
+        omega
+      exact getElem_congr rfl hindex (by omega)
+  rw [hpoint] at hend
+  rcases eq_or_ne j k with hjk | hjk
+  · have hindex : k.val = j.val := congrArg Fin.val hjk.symm
+    cases b
+    · exact .inl (hend.trans (congrArg realPoint
+        ((getElem_congr rfl hindex (by omega)).trans hs)))
+    · exact .inr (hend.trans (congrArg realPoint
+        ((getElem_congr rfl (congrArg (· + 1) hindex) hk).trans ht)))
+  · have hkEnd : p ∈ Orthogonal.segment (r[k.val]'(by omega)) (r[k.val + 1]'hk) := by
+      rw [hend]
+      cases b
+      · exact left_mem_segment ℝ _ _
+      · exact right_mem_segment ℝ _ _
+    have hcontact := (endpointContacts_of_distinct_grid_segments hS hjk p
+      (by rwa [hs, ht]) hkEnd).1
+    exact hcontact.imp (fun h => h.trans (congrArg realPoint hs))
+      (fun h => h.trans (congrArg realPoint ht))
+
+private theorem BendSegmentCopy.parentVertex_contact {D : PeriodicDrawing G} (hD : D.IsDrawing)
+    (s : BendSegmentCopy D) {v : PeriodicGraph.VertexCopy V d}
+    (hv : v = s.parent.source ∨ v = s.parent.target) {p : ℝ × ℝ}
+    (he : p = realPoint (D.liftPoint v)) (hp : p ∈ Orthogonal.segment s.start s.finish) :
+    p = realPoint s.start ∨ p = realPoint s.finish :=
+  hv.elim (fun h => s.parentEndpoint_contact hD false
+    (he.trans (congrArg (fun w => realPoint (D.liftPoint w)) h)) hp)
+    (fun h => s.parentEndpoint_contact hD true
+      (he.trans (congrArg (fun w => realPoint (D.liftPoint w)) h)) hp)
+
+/-- Distinct lifted subdivision segments can meet only at endpoints of both segments
+when the parent drawing is planar. -/
+theorem BendSegmentCopy.endpointContacts_of_planar {D : PeriodicDrawing G} (hD : D.IsPlanar)
+    {s t : BendSegmentCopy D} (hne : s ≠ t) :
+    EndpointContacts s.start s.finish t.start t.finish := by
+  by_cases hp : s.parent = t.parent
+  · exact s.endpointContacts_same_parent hD.1 hp hne
+  intro p hs ht
+  obtain ⟨v, hv₁, hv₂, hv⟩ := hD.2 _ _ hp p
+    (s.support_subset_parent (mem_support_pair.mpr hs))
+    (t.support_subset_parent (mem_support_pair.mpr ht))
+  exact ⟨s.parentVertex_contact hD.1 hv₁ hv hs, t.parentVertex_contact hD.1 hv₂ hv ht⟩
 
 private def bendSegmentAt (D : PeriodicDrawing G) (i : Fin D.bendSubdivisionGraph.edges.length) :
     BendSegment D :=
@@ -440,7 +699,7 @@ private theorem liftRoute_bendSubdivision_of_record {D : PeriodicDrawing G} (hD 
     cellOffset_eq_of_gridSize_eq D.bendSubdivisionDrawing_gridSize w
   let e : D.bendSubdivisionGraph.EdgeCopy := ⟨i, s.source.cell⟩
   change D.bendSubdivisionDrawing.liftRoute (e.translate z) = _
-  rw [liftRoute_translate, BendSegmentCopy.route, hoffset]
+  rw [liftRoute_translate, BendSegmentCopy.route_eq_translate, hoffset]
   congr 1
   have hcell : D.cellOffset (s.target.cell - s.source.cell) + D.cellOffset s.source.cell =
       D.cellOffset s.target.cell := by rw [← D.cellOffset_add, sub_add_cancel]
@@ -492,5 +751,109 @@ theorem exists_liftRoute_bendSubdivision {D : PeriodicDrawing G} (hD : D.HasEndp
       D.bendSubdivisionDrawing.liftRoute e = (⟨s, z⟩ : BendSegmentCopy D).route := by
   obtain ⟨e, he⟩ := D.bendSegmentCopy_surjective ⟨s, z⟩
   exact ⟨e, (liftRoute_bendSubdivision_eq hD e).trans (congrArg BendSegmentCopy.route he)⟩
+
+private theorem bendSubdivision_endpoint_of_contact {D : PeriodicDrawing G}
+    (hD : D.HasEndpoints) (hG : D.bendSubdivisionGraph.IsWellFormed)
+    (e : D.bendSubdivisionGraph.EdgeCopy) {p : ℝ × ℝ}
+    (h : p = realPoint (D.bendSegmentCopy e).start ∨ p = realPoint (D.bendSegmentCopy e).finish) :
+    ∃ v, (v = e.source ∨ v = e.target) ∧ v.vertex ∈ D.bendSubdivisionGraph.vertices ∧
+      p = realPoint (D.bendSubdivisionDrawing.liftPoint v) := by
+  have hends := D.bendSubdivisionDrawing.liftRoute_endpoints D.bendSubdivisionDrawing_endpoints e
+  rw [liftRoute_bendSubdivision_eq hD] at hends
+  rcases h with h | h
+  · exact ⟨e.source, .inl rfl, (e.endpoints_mem hG).1,
+      h.trans (congrArg realPoint (Option.some.inj hends.1))⟩
+  · exact ⟨e.target, .inr rfl, (e.endpoints_mem hG).2,
+      h.trans (congrArg realPoint (Option.some.inj hends.2))⟩
+
+/-- Distinct straight edges of the bend subdivision of a planar drawing meet only at
+shared lifted vertices. -/
+theorem isSharedEndpoint_bendSubdivision {D : PeriodicDrawing G} (hD : D.IsPlanar)
+    (hG : G.IsWellFormed) {e f : D.bendSubdivisionGraph.EdgeCopy} (hne : e ≠ f)
+    {p : ℝ × ℝ} (he : p ∈ support (D.bendSubdivisionDrawing.liftRoute e))
+    (hf : p ∈ support (D.bendSubdivisionDrawing.liftRoute f)) :
+    D.bendSubdivisionDrawing.IsSharedEndpoint e f p := by
+  let N := D.bendSubdivisionDrawing
+  have hG' := D.bendSubdivisionGraph_wellFormed hG
+  have hspec (a : D.bendSubdivisionGraph.EdgeCopy) (ha : p ∈ support (N.liftRoute a)) :
+      p ∈ Orthogonal.segment (D.bendSegmentCopy a).start (D.bendSegmentCopy a).finish := by
+    rw [liftRoute_bendSubdivision_eq hD.1.endpoints] at ha
+    exact mem_support_pair.mp ha
+  have hne' : D.bendSegmentCopy e ≠ D.bendSegmentCopy f :=
+    fun h => hne (D.bendSegmentCopy_injective h)
+  obtain ⟨hpe, hpf⟩ :=
+    BendSegmentCopy.endpointContacts_of_planar hD hne' p (hspec e he) (hspec f hf)
+  obtain ⟨u, hue, hu, hpu⟩ := bendSubdivision_endpoint_of_contact hD.1.endpoints hG' e hpe
+  obtain ⟨v, hvf, hv, hpv⟩ := bendSubdivision_endpoint_of_contact hD.1.endpoints hG' f hpf
+  have h := D.liftPoint_bendSubdivision_injOn hD hu hv (realPoint_injective (hpu.symm.trans hpv))
+  exact ⟨u, hue, by rwa [h], hpu⟩
+
+/-- Each straight edge of the bend subdivision avoids every lifted vertex except its endpoints. -/
+theorem bendSubdivisionDrawing_avoidsVertices {D : PeriodicDrawing G} (hD : D.IsPlanar)
+    (hG : G.IsWellFormed) (e : D.bendSubdivisionGraph.EdgeCopy)
+    (v : PeriodicGraph.VertexCopy (V ⊕ Bend D) d) (hv : v.vertex ∈ D.bendSubdivisionGraph.vertices)
+    (hp : realPoint (D.bendSubdivisionDrawing.liftPoint v) ∈
+      support (D.bendSubdivisionDrawing.liftRoute e)) : v = e.source ∨ v = e.target := by
+  let N := D.bendSubdivisionDrawing
+  have hG' := D.bendSubdivisionGraph_wellFormed hG
+  obtain ⟨v | b, z⟩ := v
+  · let u : PeriodicGraph.VertexCopy V d := ⟨v, z⟩
+    let s := D.bendSegmentCopy e
+    let p := realPoint (N.liftPoint ⟨Sum.inl v, z⟩)
+    have hpu : p = realPoint (D.liftPoint u) :=
+      congrArg realPoint (D.liftPoint_bendSubdivision_original u)
+    rw [liftRoute_bendSubdivision_eq hD.1.endpoints] at hp
+    have hu : u.vertex ∈ G.vertices := (D.original_mem_bendSubdivisionGraph v).mp hv
+    have hu' := hD.1.avoidsVertices s.parent u hu (hpu ▸ s.support_subset_parent hp)
+    have hc := s.parentVertex_contact hD.1 hu' hpu (mem_support_pair.mp hp)
+    obtain ⟨w, hw, hmem, heq⟩ := bendSubdivision_endpoint_of_contact hD.1.endpoints hG' e hc
+    rwa [D.liftPoint_bendSubdivision_injOn hD hv hmem (realPoint_injective heq)]
+  · let u : PeriodicGraph.VertexCopy (V ⊕ Bend D) d := ⟨Sum.inr b, z⟩
+    let s : BendSegment D := ⟨b.edge, ⟨b.index.val + 1, by have := b.index.isLt; omega⟩⟩
+    let t : BendSegmentCopy D := ⟨s, (b.parentEdge z).cell⟩
+    obtain ⟨f, hf⟩ := exists_liftRoute_bendSubdivision hD.1.endpoints s t.cell
+    have hstart : N.liftPoint u = t.start := b.liftPoint_eq_translate z
+    have hf' := (N.liftRoute_endpoints D.bendSubdivisionDrawing_endpoints f).1
+    rw [hf] at hf'
+    have hus : u = f.source := D.liftPoint_bendSubdivision_injOn hD hv (f.endpoints_mem hG').1
+      (hstart.trans (Option.some.inj hf'))
+    by_cases hef : e = f
+    · exact .inl (hus.trans (congrArg PeriodicGraph.EdgeCopy.source hef.symm))
+    have hm : realPoint (N.liftPoint u) ∈ support (N.liftRoute f) := by
+      rw [hf, hstart]
+      exact .inl ⟨t.start, List.mem_cons_self, rfl⟩
+    obtain ⟨w, hw, _, heq⟩ := isSharedEndpoint_bendSubdivision hD hG hef hp hm
+    have hmem : w.vertex ∈ D.bendSubdivisionGraph.vertices :=
+      hw.elim (fun h => h.symm ▸ (e.endpoints_mem hG').1)
+        (fun h => h.symm ▸ (e.endpoints_mem hG').2)
+    rwa [D.liftPoint_bendSubdivision_injOn hD hv hmem (realPoint_injective heq)]
+
+/-- Each protoedge of the bend subdivision is a nondegenerate straight segment. -/
+theorem bendSubdivisionDrawing_simple {D : PeriodicDrawing G} (hD : D.IsDrawing)
+    (i : Fin D.bendSubdivisionGraph.edges.length) :
+    ∃ h : 2 ≤ (D.bendSubdivisionDrawing.protoRoute i).length,
+      (toPolygonalRoute (D.bendSubdivisionDrawing.protoRoute i) h).IsSimple := by
+  let e : D.bendSubdivisionGraph.EdgeCopy := ⟨i, 0⟩
+  let s := D.bendSegmentCopy e
+  have he := liftRoute_bendSubdivision_eq hD.endpoints e
+  simp only [e, liftRoute, cellOffset_zero, translate, add_zero] at he
+  change List.map id (D.bendSubdivisionDrawing.protoRoute i) = s.route at he
+  rw [List.map_id] at he
+  rw [he]
+  obtain ⟨hlen, hS⟩ := hD.simple s.segment.edge
+  let P := toPolygonalRoute (D.protoRoute s.segment.edge) hlen
+  let j : Fin P.segments := ⟨s.segment.index.val, by
+    change s.segment.index.val < (D.protoRoute s.segment.edge).length - 2 + 1
+    have := s.segment.index.isLt
+    omega⟩
+  have hne : complexPoint s.start ≠ complexPoint s.finish := fun h =>
+    hS.segment_ne j (congrArg complexPoint (add_right_cancel (complexPoint_injective h)))
+  have hr : toPolygonalRoute [s.start, s.finish] (Nat.le_refl 2) =
+      Polygonal.Route.line (complexPoint s.start) (complexPoint s.finish) := by
+    unfold toPolygonalRoute Polygonal.Route.line
+    congr 1
+    funext k
+    exact Fin.cases rfl (fun l => Subsingleton.elim (α := Fin 1) l 0 ▸ rfl) k
+  exact ⟨Nat.le_refl 2, hr.symm ▸ Polygonal.Route.isSimple_line hne⟩
 
 end Cslib.Orthogonal.PeriodicDrawing
