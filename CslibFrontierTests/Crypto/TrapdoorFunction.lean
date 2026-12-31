@@ -615,11 +615,16 @@ example {PK SK M C : ℕ → Type} {E : ∀ n, PKE (PK n) (SK n) (M n) (C n)}
 
 /-- CDH along a fixed schedule of groups makes `elGamalEncryptProb` strongly unpredictable, through
 `CDH.negligible_inv_order`. -/
-example {F : PrimeOrderGroupFamily} {Msg : Type} (encodeMsg : F.Desc → Msg → List Bool)
+example {F : PrimeOrderGroupFamily} {Msg : Type}
+    (isElem : F.Desc × List Bool → Bool) (encodeMsg : F.Desc → Msg → List Bool)
     {d : ℕ → F.Desc} (hCDH : F.CDH (fun n => PMF.pure (d n))) :
     StronglyUnpredictable
-      (fun n pk m => some <$> F.elGamalEncryptProb encodeMsg d n pk m) :=
-  F.stronglyUnpredictable_elGamalEncryptProb encodeMsg d (CDH.negligible_inv_order hCDH)
+      (fun n pk m =>
+        if F.isWellFormedElGamalPublicKey isElem (d n) pk then
+          some <$> F.elGamalEncryptProb isElem encodeMsg d n pk m
+        else
+          pure none) :=
+  F.stronglyUnpredictable_elGamalEncryptProb isElem encodeMsg d (CDH.negligible_inv_order hCDH)
 
 /-! ### Multiplicative ElGamal -/
 

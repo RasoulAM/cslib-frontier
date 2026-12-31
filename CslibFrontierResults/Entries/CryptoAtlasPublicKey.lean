@@ -135,7 +135,7 @@ register_result "elgamal-multi-user-adaptive-ind-cpa" where
     schedule d : ℕ → F.Desc, proves tight adaptive left-or-right oracle multi-user, \
     multi-challenge IND-CPA security for executable ProbComp multiplicative group-element \
     ElGamal (messages validated by F.isElem; user keys generated via F.sampleNonzeroExp and \
-    ciphertexts via F.elGamalEncryptProb) under F.DDH (PMF.pure ∘ d) against uniform \
+    ciphertexts via F.elGamalEncryptProb F.isElem) under F.DDH (PMF.pure ∘ d) against uniform \
     IsOraclePPT adversaries (motivated by Bellare-Boldyreva-Micali 2000 via Boneh-Shoup \
     Exercises 10.8, 10.9, and 10.11). The oracle adaptiveElGamalProbReply looks up \
     pks[qry.userIdx]? and fails closed with pure [] whenever pks.length ≤ qry.userIdx or \
@@ -146,7 +146,8 @@ register_result "elgamal-multi-user-adaptive-ind-cpa" where
     Concrete bound advantage_multiUserAdaptiveProbGame_le_ddh achieves factor-2 two-world \
     advantage without users * challenges hybrid loss plus additive \
     2 * (1 / q + 2 * users * (1 + 2 * challenges) / 2 ^ n) + \
-    2 * (users / q + (users + challenges) / 2 ^ n) sampling slack (q = F.order (d n))."
+    2 * ((users + challenges) / q + (users + challenges) / 2 ^ n) sampling slack \
+    (q = F.order (d n))."
 
 register_result "bbs-linear-encryption-dlin-ind-cpa" where
   title := "Boneh–Boyen–Shacham Linear Encryption achieves IND-CPA security under DLIN"

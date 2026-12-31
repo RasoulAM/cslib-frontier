@@ -7,17 +7,13 @@ Authors: Samuel Schlesinger
 module
 
 public import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
+public import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 public import CslibFrontier.Crypto.Computational.ElGamal.StronglyUnpredictable
 public import CslibFrontier.Crypto.Computational.Encryption.StronglyUnpredictable
 public import CslibFrontier.Crypto.Protocols.PKE.ExplicitCoin
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Crypto.Computational.DiffieHellman.Order
-import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Negligible.Dyadic
-import CslibFrontier.Languages.Probabilistic.BitString
-import CslibFrontier.Probability.BitString.List
-import CslibFrontier.Probability.PMF.Map
-import CslibFrontier.Probability.PMF.Uniform
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -150,22 +146,32 @@ example :
 
 /-- DDH implies `StronglyUnpredictable` for ElGamal and hybrid Hashed ElGamal via
 `DDH.negligible_expected_inv_order` across the `module` boundary. -/
-example (F : PrimeOrderGroupFamily) {Msg : Type} (encodeMsg : F.Desc → Msg → List Bool)
+example (F : PrimeOrderGroupFamily) {Msg : Type} (isElem : F.Desc × List Bool → Bool)
+    (encodeMsg : F.Desc → Msg → List Bool)
     (d : ℕ → F.Desc) (hDDH : F.DDH (fun n => PMF.pure (d n))) :
     StronglyUnpredictable
-      (fun n pk m => some <$> F.elGamalEncryptProb encodeMsg d n pk m) := by
-  refine F.stronglyUnpredictable_elGamalEncryptProb encodeMsg d ?_
+      (fun n pk m =>
+        if F.isWellFormedElGamalPublicKey isElem (d n) pk then
+          some <$> F.elGamalEncryptProb isElem encodeMsg d n pk m
+        else
+          pure none) := by
+  refine F.stronglyUnpredictable_elGamalEncryptProb isElem encodeMsg d ?_
   have hexp := DDH.negligible_expected_inv_order hDDH
   convert hexp using 2 with n
   simp [PMF.pure_apply]
 
-example (F : PrimeOrderGroupFamily) {Msg : Type} (H : F.Desc × List Bool → List Bool)
+example (F : PrimeOrderGroupFamily) {Msg : Type} (isElem : F.Desc × List Bool → Bool)
+    (H : F.Desc × List Bool → List Bool)
     (encryptSym : ℕ → List Bool → Msg → ProbComp (List Bool))
     (d : ℕ → F.Desc) (hDDH : F.DDH (fun n => PMF.pure (d n))) :
     StronglyUnpredictable
       (fun n pk m =>
-        some <$> Encryption.hybridEncrypt (F.hashedElGamalEncapsProb H d) encryptSym n pk m) := by
-  refine F.stronglyUnpredictable_hybrid_hashedElGamal H encryptSym d ?_
+        if F.isWellFormedElGamalPublicKey isElem (d n) pk then
+          some <$> Encryption.hybridEncrypt (F.hashedElGamalEncapsProb isElem H d)
+            encryptSym n pk m
+        else
+          pure none) := by
+  refine F.stronglyUnpredictable_hybrid_hashedElGamal isElem H encryptSym d ?_
   have hexp := DDH.negligible_expected_inv_order hDDH
   convert hexp using 2 with n
   simp [PMF.pure_apply]
@@ -183,64 +189,67 @@ theorem not_stronglyUnpredictable_det :
 def d23 : schnorrGroups.Desc :=
   ⟨23, 11, 2, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
 
-/-- Counterexample 1: `hord` is essential — constant small group `d23` (order 11) fails
-`StronglyUnpredictable` even for ElGamal encryption. -/
+/-- Counterexample 1: `hord` is essential: constant small group `d23` (order 11) fails
+`StronglyUnpredictable` even for validated ElGamal encryption (while malformed public keys output
+`none`). -/
 theorem not_stronglyUnpredictable_schnorr_d23 :
     ¬ StronglyUnpredictable
       (fun n pk m =>
-        some <$> schnorrGroups.elGamalEncryptProb (fun _ x => x) (fun _ => d23) n pk m) := by
+        if schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 pk then
+          some <$> schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem (fun _ x => x)
+            (fun _ => d23) n pk m
+        else
+          pure none) := by
+  have : Fact (Nat.Prime (schnorrGroups.order d23)) := ⟨schnorrGroups.prime_order d23⟩
   rintro ⟨ε, hε, hbound⟩
   let u := schnorrGroups.encode d23 (schnorrGroups.generator d23)
-  let c0 := encProd encBits encBits
-    (schnorrGroups.encodeElGamalEncrypt (d23, u, u, 0))
-  have hconst : ∀ n, ((1 : ℝ≥0) / 11) ≤ ε n + 1 / 2 ^ n := fun n => by
-    have hhit := hbound n (encProd encBits encBits ([], u)) u c0
-    rw [ProbComp.eval_map,
+  let pk := encProd schnorrGroups.encDesc encBits (d23, u)
+  have hwf : schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 pk = true :=
+    (schnorrGroups.isWellFormedElGamalPublicKey_eq_true_iff SchnorrGroup.isElem_eq_true_iff
+      d23 pk).mpr ⟨schnorrGroups.generator d23, schnorrGroups.generator_ne_zero d23, rfl⟩
+  let c1 := encProd encBits encBits (schnorrGroups.encodeElGamalEncrypt (d23, u, u, 1))
+  have hconst : ∀ n, ((1 : ℝ≥0) / 10) ≤ ε n + 1 / 2 ^ n := fun n => by
+    have hhit := hbound n pk u c1
+    simp only [hwf, ↓reduceIte, ProbComp.eval_map,
       Cslib.Probability.PMF.map_apply_of_injective _ (Option.some_injective _)] at hhit
-    let gReal : Game := (ProbComp.eval (schnorrGroups.sampleExp n d23)).bind fun b =>
-      PMF.pure (decide ((b : ZMod (schnorrGroups.order d23)) = 0))
-    let gIdeal : Game := (PMF.uniformOfFintype (ZMod (schnorrGroups.order d23))).bind
-      fun β => PMF.pure (decide (β = 0))
-    have h0 : gReal true ≤
-        (ProbComp.eval (schnorrGroups.elGamalEncryptProb (fun _ x => x) (fun _ => d23) n
-          (encProd encBits encBits ([], u)) u)) c0 := by
-      dsimp only [gReal]
-      unfold PrimeOrderGroupFamily.elGamalEncryptProb
-      rw [ProbComp.eval_bind, PMF.bind_apply, PMF.bind_apply]
+    let gReal : Game := (ProbComp.eval (schnorrGroups.sampleNonzeroExp n d23)).bind fun b =>
+      PMF.pure (decide ((b : ZMod (schnorrGroups.order d23)) = 1))
+    let gIdeal : Game := (PMF.uniformOfFintype (ZMod (schnorrGroups.order d23))ˣ).bind
+      fun x => PMF.pure (decide ((x : ZMod (schnorrGroups.order d23)) = 1))
+    have h1 : gReal true ≤
+        (ProbComp.eval (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem (fun _ x => x)
+          (fun _ => d23) n pk u)) c1 := by
+      simp only [gReal, elGamalEncryptProb, hwf, ↓reduceIte, ProbComp.eval_bind, PMF.bind_apply]
       refine tsum_le_tsum fun b => ?_
-      by_cases hb : (b : ZMod (schnorrGroups.order d23)) = 0
+      by_cases hb : (b : ZMod (schnorrGroups.order d23)) = 1
       · have heq : schnorrGroups.encodeElGamalEncrypt
-            (d23, dropDelimited (encProd encBits encBits ([], u)), u, b) =
-            schnorrGroups.encodeElGamalEncrypt (d23, u, u, 0) := by
-          simp only [dropDelimited_encProd_encBits, encodeElGamalEncrypt, encRand, encPk, encMsg, u]
+            (d23, dropDelimited pk, u, b) = schnorrGroups.encodeElGamalEncrypt (d23, u, u, 1) := by
+          simp only [pk, dropDelimited_encProd_encBits, encodeElGamalEncrypt, encRand, encPk,
+            encMsg, u]
           rw [schnorrGroups.smul_encode, schnorrGroups.smul_encode, hb]
           simp
-        dsimp only [c0]
-        rw [heq]
-        simp [hb, ProbComp.eval_pure, PMF.pure_apply]
+        simp [c1, heq, hb, ProbComp.eval_pure, PMF.pure_apply]
       · simp [hb, PMF.pure_apply]
-    have h0nn : gReal.succProbability ≤ ε n :=
-      (ENNReal.toNNReal_mono (PMF.apply_ne_top _ _) h0).trans hhit
+    have h1nn : gReal.succProbability ≤ ε n :=
+      (ENNReal.toNNReal_mono (PMF.apply_ne_top _ _) h1).trans hhit
     have hadv : Game.advantage gReal gIdeal ≤ 1 / 2 ^ n :=
-      schnorrGroups.advantage_bind_sampleExp_le n d23 (fun β => PMF.pure (decide (β = 0)))
-    have hideal : gIdeal.succProbability = (1 : ℝ≥0) / 11 := by
-      have hval : gIdeal true = (((1 : ℝ≥0) / 11 : ℝ≥0) : ℝ≥0∞) := by
-        have h1 : gIdeal true = (schnorrGroups.order d23 : ℝ≥0∞)⁻¹ := by
-          dsimp only [gIdeal]
-          rw [PMF.bind_apply, tsum_fintype]
-          simp [PMF.uniformOfFintype_apply, PMF.pure_apply, ZMod.card]
-        have hord23 : schnorrGroups.order d23 = 11 := rfl
-        rw [h1, hord23]
-        norm_num
-      rw [Game.succProbability, hval, ENNReal.toNNReal_coe]
+      schnorrGroups.advantage_bind_sampleNonzeroExp_units_le n d23
+        (fun β => PMF.pure (decide (β = 1)))
+    have hideal : gIdeal.succProbability = (1 : ℝ≥0) / 10 := by
+      have hcard : Fintype.card (ZMod (schnorrGroups.order d23))ˣ = 10 := by
+        rw [ZMod.card_units_eq_totient, Nat.totient_prime (schnorrGroups.prime_order d23)]
+        rfl
+      have hval : gIdeal true = (Fintype.card (ZMod (schnorrGroups.order d23))ˣ : ℝ≥0∞)⁻¹ := by
+        dsimp only [gIdeal]
+        rw [PMF.bind_apply, tsum_fintype]
+        simp [PMF.uniformOfFintype_apply, PMF.pure_apply, Units.val_eq_one]
+      rw [Game.succProbability, hval, hcard, ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast]
+      norm_num
     rw [← NNReal.coe_le_coe, NNReal.coe_add]
-    have hadv' :
-        |(gReal.succProbability : ℝ) - gIdeal.succProbability| ≤ ((1 / 2 ^ n : ℝ≥0) : ℝ) := by
-      rw [← Game.coe_advantage]
-      exact NNReal.coe_le_coe.mpr hadv
+    have hadv' := Game.coe_advantage gReal gIdeal ▸ NNReal.coe_le_coe.mpr hadv
     rw [hideal] at hadv'
-    have h0real : (gReal.succProbability : ℝ) ≤ (ε n : ℝ) := NNReal.coe_le_coe.mpr h0nn
-    rw [Game.coe_succProbability] at hadv' h0real
+    have h1real : (gReal.succProbability : ℝ) ≤ (ε n : ℝ) := NNReal.coe_le_coe.mpr h1nn
+    rw [Game.coe_succProbability] at hadv' h1real
     push_cast at hadv' ⊢
     linarith [(abs_sub_le_iff.mp hadv').2]
   exact not_negligible_const (by norm_num)

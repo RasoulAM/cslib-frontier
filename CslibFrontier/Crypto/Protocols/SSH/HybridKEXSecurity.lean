@@ -713,17 +713,21 @@ theorem sshHybridKexSecure_bestOfBothWorlds {S : HybridKexScheme} (hEff : S.Effi
 
 /-- **DDH-instantiated passive single-key hybrid KEM-combiner security**:
 instantiating the classical leg with hashed ElGamal over a prime-order group family `F`
-(`F.elGamalKeyGenProb d`, `F.hashedElGamalEncapsProb H d`, where `H` maps encoded group elements to
-`n`-bit keys) yields `SSHHybridKexSecure` against classical strict-PPT distinguishers whenever
+(`F.elGamalKeyGenProb d`, `F.hashedElGamalEncapsProb isElem H d`, where `isElem` checks subgroup
+membership and `H` maps encoded group elements to `n`-bit keys) yields `SSHHybridKexSecure`
+against classical strict-PPT distinguishers whenever
 **either** the post-quantum KEM + fixed-width left combiner PRF holds **or**
 `F.DDH` + `F.SecureKDF` + fixed-width right combiner PRF holds (reusing
 `PrimeOrderGroupFamily.DDH.kemINDCPA_hashedElGamalEncapsProb`). -/
 theorem sshHybridKexSecure_of_pq_or_ddh
-    {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
+    {F : PrimeOrderGroupFamily} {isElem : F.Desc × List Bool → Bool}
+    {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
     {pqKeyGen : ℕ → ProbComp (List Bool × List Bool)}
     {pqEncaps : ℕ → List Bool → ProbComp (List Bool × List Bool)}
     {combine sessionKDF : List Bool → List Bool → List Bool}
     {context : ℕ → List Bool} {skLen : ℕ → ℕ}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hpqKeyGen : IsPPTOn encUnary (encProd encBits encBits) pqKeyGen)
     (hpqEncaps : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
       (fun p => pqEncaps p.1 p.2))
@@ -744,7 +748,7 @@ theorem sshHybridKexSecure_of_pq_or_ddh
       { pqKeyGen := pqKeyGen
         pqEncaps := pqEncaps
         clKeyGen := F.elGamalKeyGenProb d
-        clEncaps := F.hashedElGamalEncapsProb H d
+        clEncaps := F.hashedElGamalEncapsProb isElem H d
         combine := combine
         sessionKDF := sessionKDF
         context := context
@@ -753,7 +757,7 @@ theorem sshHybridKexSecure_of_pq_or_ddh
     { pqKeyGen := pqKeyGen
       pqEncaps := pqEncaps
       clKeyGen := F.elGamalKeyGenProb d
-      clEncaps := F.hashedElGamalEncapsProb H d
+      clEncaps := F.hashedElGamalEncapsProb isElem H d
       combine := combine
       sessionKDF := sessionKDF
       context := context
@@ -772,7 +776,7 @@ theorem sshHybridKexSecure_of_pq_or_ddh
     { pqKeyGen := hpqKeyGen
       pqEncaps := hpqEncaps
       clKeyGen := F.isPPTOn_elGamalKeyGenProb hd
-      clEncaps := F.isPPTOn_hashedElGamalEncapsProb hH hd
+      clEncaps := F.isPPTOn_hashedElGamalEncapsProb hisElem hH hd
       combine := hCombP
       sessionKDF := hKdf.polyTime
       context := hCtxP
@@ -780,9 +784,11 @@ theorem sshHybridKexSecure_of_pq_or_ddh
   have hclLen : ∀ n, ∀ keys ∈ (ProbComp.eval (S.clKeyGen n)).support,
       ∀ enc ∈ (ProbComp.eval (S.clEncaps n keys.1)).support, enc.1.length = n := by
     intro n keys hkeys enc henc
+    have hpk := F.isWellFormedElGamalPublicKey_elGamalKeyGenProb hmem d n hkeys
     simp only [S, PrimeOrderGroupFamily.elGamalKeyGenProb,
-      PrimeOrderGroupFamily.hashedElGamalEncapsProb, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.mem_support_bind_iff, PMF.support_pure, Set.mem_singleton_iff] at hkeys henc
+      PrimeOrderGroupFamily.hashedElGamalEncapsProb, hpk, ↓reduceIte, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.support_pure,
+      Set.mem_singleton_iff] at hkeys henc
     obtain ⟨a, _, rfl⟩ := hkeys
     obtain ⟨b, _, rfl⟩ := henc
     simp only [encProd_apply, encBits_apply, dropDelimited_delimit_append,
@@ -790,7 +796,7 @@ theorem sshHybridKexSecure_of_pq_or_ddh
   refine sshHybridKexSecure_bestOfBothWorlds hEff hpqLen hclLen hKdf ?_
   rcases hEither with ⟨hPQ, hComb⟩ | ⟨hDDH, hGroupKDF, hComb⟩
   · exact Or.inl ⟨hPQ, hComb⟩
-  · exact Or.inr ⟨hDDH.kemINDCPA_hashedElGamalEncapsProb hGroupKDF hH, hComb⟩
+  · exact Or.inr ⟨hDDH.kemINDCPA_hashedElGamalEncapsProb hmem hGroupKDF hH, hComb⟩
 
 /-! ### 7. Defensive counterexamples (negative witnesses) -/
 

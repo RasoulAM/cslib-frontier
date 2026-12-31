@@ -1644,13 +1644,13 @@ theorem asymptotic_decoupled_length_witnesses
       Game.Indistinguishable
         (fun A n => ProbComp.eval (tls13HybridWordRealGame sampleLenKEMKG sampleLenKEMEnc
           (P256.p256GroupFamily.elGamalKeyGenProb fun _ => ())
-          (P256.p256GroupFamily.hashedElGamalEncapsProb (fun _ => List.replicate 256 false)
-            fun _ => ())
+          (P256.p256GroupFamily.hashedElGamalEncapsProb P256.p256DecodableGroupFamily.isElem
+            (fun _ => List.replicate 256 false) fun _ => ())
           zeroTranscriptHash extract expand A n))
         (fun A n => ProbComp.eval (tls13HybridWordIdealGame sampleLenKEMKG sampleLenKEMEnc
           (P256.p256GroupFamily.elGamalKeyGenProb fun _ => ())
-          (P256.p256GroupFamily.hashedElGamalEncapsProb (fun _ => List.replicate 256 false)
-            fun _ => ())
+          (P256.p256GroupFamily.hashedElGamalEncapsProb P256.p256DecodableGroupFamily.isElem
+            (fun _ => List.replicate 256 false) fun _ => ())
           id A n))
         (IsPPT encBool)) ∧
     (¬ ∃ H : P256.p256GroupFamily.Desc × List Bool → List Bool,
@@ -1685,7 +1685,9 @@ theorem asymptotic_decoupled_length_witnesses
     rcases henc with ⟨k, hk, rfl⟩
     rw [BitString.eval_sampleList] at hk
     exact BitString.length_of_mem_support_uniformList hk
-  refine ⟨fun hPQ => tls13HybridWord_ecdhePQ_bestOfBothWorlds (Or.inl hPQ) hExp hKG hEnc
+  refine ⟨fun hPQ => tls13HybridWord_ecdhePQ_bestOfBothWorlds
+      P256.p256DecodableGroupFamily.computableInPolyTime_isElem
+      P256.p256DecodableGroupFamily.isElem_eq_true_iff (Or.inl hPQ) hExp hKG hEnc
       (.const (List.replicate 256 false)) (.const ()) (fun _ _ => List.length_replicate)
       hTh hOut hLenN (fun _ _ => rfl),
     fun ⟨H, hH⟩ => by have h0 := hH 0 []; have h1 := hH 1 []; omega,

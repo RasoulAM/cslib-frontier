@@ -140,8 +140,9 @@ law, while the native theorems fix the group description at each security parame
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Section 11.5 (pp. 445–446, Remark 11.1), Section 11.5.2
-  (pp. 448–449, Attack Game 11.3, Definition 11.5), and Exercise 11.5(a) (p. 459).
+  Version 0.6][BonehShoup2023], Section 11.5 (pp. 445-451; `E_EG` and Remark 11.1 on pp. 445-446),
+  Section 11.5.2 (pp. 448-451; Attack Game 11.3 and Definition 11.5 on pp. 448-449), and
+  Exercise 11.5(a) (p. 459).
 -/
 
 @[expose] public section

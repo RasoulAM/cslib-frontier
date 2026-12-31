@@ -40,20 +40,23 @@ This module provides:
   distinguishes all resulting left/right ciphertexts. We prove an unconditional factor-`1` tight
   reduction to `MultiDDH` and `DDH` (with factor `2` on
   left-vs-right two-world `Game.advantage` and zero `users n * challenges n` hybrid loss),
-  bridge via `F.sampleExp` and `F.elGamalEncryptProb` with additive loss
-  `(users n + challenges n) / 2 ^ n` per world (`advantage_multiUserBatchProbGame_le_ddh`), and
-  obtain uniform strict-PPT asymptotic security (`DDH.multiUserBatchProb_indcpa`).
+  bridge via `F.sampleNonzeroExp` and `F.elGamalEncryptProb F.isElem` with additive loss
+  `(users n + challenges n) * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n` per world
+  (`advantage_multiUserBatchProbGame_le_ddh`), and obtain uniform strict-PPT asymptotic security
+  (`DDH.multiUserBatchProb_indcpa`).
 
 ## Scope and modeling differences
 
 * Messages are encoded group elements (`F.Carrier d`), validated by `F.isElem` (matching
   `ElGamal.Decodable`), rather than arbitrary bit-strings via Hashed ElGamal.
-* Executable `ProbComp` endpoints (`multiUserBatchProbGame`) sample user keys with `F.sampleExp`
-  and encrypt with `F.elGamalEncryptProb` for a deterministic group-description schedule
-  `d : ℕ → F.Desc`, incurring explicit `(users n + challenges n) / 2 ^ n` sampling error per world.
+* Executable `ProbComp` endpoints (`multiUserBatchProbGame`) sample nonzero user keys with
+  `F.sampleNonzeroExp` and encrypt with `F.elGamalEncryptProb F.isElem` for a deterministic
+  group-description schedule `d : ℕ → F.Desc`, incurring explicit
+  `(users n + challenges n) * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n` sampling error
+  per world.
 * Internally, the reduction bridges via an exact-uniform intermediate game drawing exponents from
-  `PMF.uniformOfFintype (ZMod (F.order d))` before paying `(users n + challenges n) / 2 ^ n`
-  sampling error.
+  `PMF.uniformOfFintype (ZMod (F.order d))` before paying
+  `(users n + challenges n) * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n` sampling error.
 
 ## Main definitions
 
@@ -354,19 +357,19 @@ private noncomputable def multiUserBatchGame (setup : ℕ → PMF F.Desc)
   else
     PMF.pure false
 
-/-- Concrete `ProbComp` batch multi-user, multi-challenge ElGamal IND-CPA game using `sampleExp`
-keys and `F.elGamalEncryptProb` for every challenge query. -/
+/-- Concrete `ProbComp` batch multi-user, multi-challenge ElGamal IND-CPA game using
+`sampleNonzeroExp` keys and `F.elGamalEncryptProb F.isElem` for every challenge query. -/
 @[expose] noncomputable def multiUserBatchProbGame (d : ℕ → F.Desc)
     (users challenges : ℕ → ℕ) (A : MultiUserBatchAdversary F.toPrimeOrderGroupFamily)
     (bit : Bool) (n : ℕ) : ProbComp Bool := do
-  let α ← OracleComp.replicate (users n) (F.sampleExp n (d n))
-  let pks := α.map fun a => (a : ZMod (F.order (d n))) • F.generator (d n)
+  let α ← OracleComp.replicate (users n) (F.sampleNonzeroExp n (d n))
+  let pks := α.map fun (a : ℕ) => (a : ZMod (F.order (d n))) • F.generator (d n)
   let out ← A.choose n (d n) pks
   if F.batchQueriesValid (users n) (challenges n) (d n) out.queries then
     let cts ← out.queries.mapM fun qry =>
       let pk := encProd F.encDesc encBits (d n, F.encode (d n) (pks.getD qry.userIdx 0))
       let msg := if bit then qry.rightMsg else qry.leftMsg
-      F.elGamalEncryptProb (fun _ m => m) d n pk msg
+      F.elGamalEncryptProb F.isElem (fun _ m => m) d n pk msg
     A.guess n out.advState cts
   else
     return false
@@ -624,67 +627,69 @@ private theorem advantage_mapM_elGamalEncryptProb_le (d : ℕ → F.Desc) (n : �
     (pks : List (F.Carrier (d n))) (bit : Bool) (queries : List MultiUserChallengeQuery)
     (hval : queries.all
       (fun qry => F.isElem (d n, qry.leftMsg) && F.isElem (d n, qry.rightMsg)) = true)
+    (hpks_nz : ∀ qry ∈ queries, pks.getD qry.userIdx 0 ≠ 0)
     (k : List (List Bool) → Game) :
     Game.advantage
       ((ProbComp.eval (queries.mapM fun qry =>
-        F.elGamalEncryptProb (fun _ m => m) d n
+        F.elGamalEncryptProb F.isElem (fun _ m => m) d n
           (encProd F.encDesc encBits (d n, F.encode (d n) (pks.getD qry.userIdx 0)))
           (if bit then qry.rightMsg else qry.leftMsg))).bind k)
       ((PMF.iid (PMF.uniformOfFintype (ZMod (F.order (d n)))) queries.length).bind fun β =>
         k (F.batchChallengeCts bit (d n) pks queries (List.ofFn β))) ≤
-      (queries.length : ℝ≥0) / 2 ^ n := by
-  refine le_of_eq_of_le (congrArg (Game.advantage · _) ?_)
-    (F.advantage_bind_iid_sampleExp_le n (d n) queries.length fun β =>
-      k (F.batchChallengeCts bit (d n) pks queries (List.ofFn β)))
+      (queries.length : ℝ≥0) * ((F.order (d n) : ℝ≥0)⁻¹ + 1 / 2 ^ n) := by
+  rw [PMF.iid_uniformOfFintype]
+  refine le_of_eq_of_le (congrArg₂ Game.advantage ?_ rfl)
+    (Game.advantage_bind_le_of_closeTo
+      (F.closeTo_replicateFin_sampleNonzeroExp n (d n) queries.length).symm
+      fun β => k (F.batchChallengeCts bit (d n) pks queries (List.ofFn β)))
   let q0 : MultiUserChallengeQuery := ⟨0, [], []⟩
-  let enc (qry : MultiUserChallengeQuery) := F.elGamalEncryptProb (fun _ m => m) d n
-    (encProd F.encDesc encBits (d n, F.encode (d n) (pks.getD qry.userIdx 0)))
-    (if bit then qry.rightMsg else qry.leftMsg)
-  have hpt (j : Fin queries.length) :
-      ProbComp.eval (enc (queries.getD j.val q0)) =
-        (ProbComp.eval (F.sampleExp n (d n))).map fun (a : ℕ) =>
-          encProd encBits encBits
-            (F.encode (d n) ((a : ZMod (F.order (d n))) • F.generator (d n)),
-              F.add (d n,
-                F.encode (d n)
-                  ((a : ZMod (F.order (d n))) • pks.getD queries[j.val].userIdx 0),
-                if bit then queries[j.val].rightMsg else queries[j.val].leftMsg)) := by
+  have hpt (j : Fin queries.length) : let qj := queries.getD j.val q0
+      ProbComp.eval (F.elGamalEncryptProb F.isElem (fun _ m => m) d n
+        (encProd F.encDesc encBits (d n, F.encode (d n) (pks.getD qj.userIdx 0)))
+        (if bit then qj.rightMsg else qj.leftMsg)) =
+        (ProbComp.eval (F.sampleNonzeroExp n (d n))).map fun (a : ℕ) =>
+          encProd encBits encBits (F.encode (d n) ((a : ZMod (F.order (d n))) • F.generator (d n)),
+            F.add (d n, F.encode (d n)
+              ((a : ZMod (F.order (d n))) • pks.getD queries[j.val].userIdx 0),
+              if bit then queries[j.val].rightMsg else queries[j.val].leftMsg)) := by
+    intro qj
+    have hq := List.all_eq_true.mp hval queries[j.val] (List.getElem_mem j.isLt)
     obtain ⟨_, _, hmx⟩ := F.exists_decode_eq_some_of_isElem
-      (show F.isElem (d n, if bit then queries[j.val].rightMsg else queries[j.val].leftMsg) =
-          true by
-        have := List.all_eq_true.mp hval queries[j.val] (List.getElem_mem j.isLt)
-        cases bit <;> simp_all)
-    simp only [enc, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem j.isLt, Option.getD_some,
-      ← hmx, F.eval_elGamalEncryptProb_encode, elGamalExplicitCoinPKEWith,
-      Protocols.ExplicitCoinPKE.encrypt, F.add_encode, pmf_norm]
-    rfl
-  change (ProbComp.eval (queries.mapM enc)).bind k = _
+      (show F.isElem (d n, if bit then queries[j.val].rightMsg else queries[j.val].leftMsg) = true
+        by cases bit <;> simp_all)
+    have hnz : pks[queries[j.val].userIdx]?.getD 0 ≠ 0 := by
+      simpa only [List.getD_eq_getElem?_getD] using hpks_nz queries[j.val] (List.getElem_mem j.isLt)
+    simp only [qj, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem j.isLt, Option.getD_some,
+      ← hmx]
+    rw [F.eval_elGamalEncryptProb_encode F.isElem_eq_true_iff d n _ _ hnz]
+    simp only [elGamalExplicitCoinPKEWith, Protocols.ExplicitCoinPKE.encrypt, F.add_encode,
+      pmf_norm, PMF.map, Function.comp_def]
   conv_lhs =>
     rw [show queries = (List.range queries.length).map (queries.getD · q0) from
       List.ext_getElem (by simp) fun i hi _ => by simp [List.getD_eq_getElem?_getD, hi],
       List.mapM_map]
-  simp only [ProbComp.eval_mapM_range, hpt, PMF.piFin_map, PMF.piFin_const, pmf_norm]
+  rw [OracleComp.replicateFin_eq_pi, ProbComp.eval_pi_eq_piFin]
+  simp only [Function.comp_def, ProbComp.eval_mapM_range, hpt, PMF.piFin_map, PMF.piFin_const,
+    pmf_norm]
   congr 1 with a : 1
   exact congrArg k (List.ext_getElem (by simp [batchChallengeCts]) fun i hi _ => by
     simp [batchChallengeCts, List.getD_eq_getElem?_getD, show i < queries.length by simpa using hi])
 
-/-- Sampling `u` user exponents via `F.sampleExp` and mapping to public keys is within `u / 2 ^ n`
-of drawing `u` independent exact-uniform exponents under any game continuation `k`. -/
-theorem advantage_bind_replicate_sampleExp_pks_le (n : ℕ) (d : F.Desc) (u : ℕ)
+private theorem advantage_bind_replicate_sampleNonzeroExp_pks_le (n : ℕ) (d : F.Desc) (u : ℕ)
     (k : List (F.Carrier d) → Game) :
     Game.advantage
-      ((ProbComp.eval (OracleComp.replicate u (F.sampleExp n d))).bind fun α =>
-        k (α.map fun a => (a : ZMod (F.order d)) • F.generator d))
+      ((ProbComp.eval (OracleComp.replicate u (F.sampleNonzeroExp n d))).bind fun α =>
+        k (α.map fun (a : ℕ) => (a : ZMod (F.order d)) • F.generator d))
       ((PMF.iid (PMF.uniformOfFintype (ZMod (F.order d))) u).bind fun α =>
         k (List.ofFn fun i => α i • F.generator d)) ≤
-      (u : ℝ≥0) / 2 ^ n := by
-  refine le_of_eq_of_le (congrArg (Game.advantage · _) ?_)
-    (F.advantage_bind_iid_sampleExp_le n d u fun α =>
-      k (List.ofFn fun i => α i • F.generator d))
-  simp only [ProbComp.eval_replicate_iid, pmf_norm]
-  congr 1 with x : 1
-  simp only [List.bind_eq_flatMap, List.pure_def, ← List.map_eq_flatMap, List.map_ofFn,
-    Function.comp_def]
+      (u : ℝ≥0) * ((F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n) := by
+  have hcl := Game.advantage_bind_le_of_closeTo
+    (F.closeTo_replicateFin_sampleNonzeroExp n d u).symm
+    fun α => k (List.ofFn fun i => α i • F.generator d)
+  refine le_of_eq_of_le (congrArg₂ Game.advantage ?_ ?_) hcl
+  · simp only [← OracleComp.map_ofFn_replicateFin, ProbComp.eval_map, PMF.bind_map,
+      Function.comp_def, List.map_ofFn]
+  · rw [PMF.iid_uniformOfFintype]
 
 private theorem advantage_multiUserBatchProbGame_multiUserBatchGame_le (d : ℕ → F.Desc)
     (users challenges : ℕ → ℕ)
@@ -692,40 +697,49 @@ private theorem advantage_multiUserBatchProbGame_multiUserBatchGame_le (d : ℕ 
     Game.advantage
         (ProbComp.eval (F.multiUserBatchProbGame d users challenges A bit n))
         (F.multiUserBatchGame (PMF.pure ∘ d) users challenges A bit n) ≤
-      (users n + challenges n : ℝ≥0) / 2 ^ n := by
-  let k_pks (pks : List (F.Carrier (d n))) : Game :=
+      (users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
+        (users n + challenges n : ℝ≥0) / 2 ^ n := by
+  let k_ideal (pks : List (F.Carrier (d n))) : Game :=
     (ProbComp.eval (A.choose n (d n) pks)).bind fun out =>
       if F.batchQueriesValid (users n) (challenges n) (d n) out.queries then
-        (ProbComp.eval (out.queries.mapM fun qry =>
-          F.elGamalEncryptProb (fun _ m => m) d n
-            (encProd F.encDesc encBits (d n, F.encode (d n) (pks.getD qry.userIdx 0)))
-            (if bit then qry.rightMsg else qry.leftMsg))).bind fun cts =>
-          ProbComp.eval (A.guess n out.advState cts)
+        (PMF.iid (PMF.uniformOfFintype (ZMod (F.order (d n)))) out.queries.length).bind fun β =>
+          ProbComp.eval (A.guess n out.advState
+            (F.batchChallengeCts bit (d n) pks out.queries (List.ofFn β)))
       else PMF.pure false
-  refine (Game.advantage_triangle _
-    ((PMF.iid (PMF.uniformOfFintype (ZMod (F.order (d n)))) (users n)).bind fun α =>
-      k_pks (List.ofFn fun i => α i • F.generator (d n))) _).trans
-    ((add_le_add (d := (challenges n : ℝ≥0) / 2 ^ n)
-      (by simpa only [multiUserBatchProbGame, k_pks, ProbComp.eval_bind,
-        apply_ite ProbComp.eval, ProbComp.eval_pure] using
-        F.advantage_bind_replicate_sampleExp_pks_le n (d n) (users n) k_pks) ?_).trans_eq (by ring))
-  simp only [multiUserBatchGame, pmf_norm]
-  peel_binds α
-  dsimp only [k_pks]
-  peel_binds out
-  by_cases hval : F.batchQueriesValid (users n) (challenges n) (d n) out.queries = true
-  · obtain ⟨hlen, hall⟩ := (F.batchQueriesValid_iff _ _ _ _).mp hval
-    simp only [hval, ite_true]
-    exact (advantage_mapM_elGamalEncryptProb_le d n _ bit out.queries
-      (List.all_eq_true.mpr fun q hq => by simp [(hall q hq).2]) _).trans
-      (div_le_div_of_nonneg_right (Nat.cast_le.mpr hlen) (pow_nonneg zero_le _))
-  · simp [Bool.eq_false_iff.mpr hval]
+  let mid : Game :=
+    (ProbComp.eval (OracleComp.replicate (users n) (F.sampleNonzeroExp n (d n)))).bind fun α =>
+      k_ideal (α.map fun (a : ℕ) => (a : ZMod (F.order (d n))) • F.generator (d n))
+  refine (Game.advantage_triangle _ mid _).trans
+    ((add_le_add (b := (challenges n : ℝ≥0) * ((F.order (d n) : ℝ≥0)⁻¹ + 1 / 2 ^ n))
+      (d := (users n : ℝ≥0) * ((F.order (d n) : ℝ≥0)⁻¹ + 1 / 2 ^ n)) ?_ ?_).trans_eq (by ring))
+  · simp only [multiUserBatchProbGame, mid, k_ideal, ProbComp.eval_bind,
+      apply_ite ProbComp.eval, ProbComp.eval_pure]
+    refine Game.advantage_bind_le_of_support _ _ _ fun α hα => ?_
+    obtain ⟨hlen_α, hall_α⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp hα
+    peel_binds out
+    by_cases hval : F.batchQueriesValid (users n) (challenges n) (d n) out.queries = true
+    · obtain ⟨hlen, hall⟩ := (F.batchQueriesValid_iff _ _ _ _).mp hval
+      simp only [hval, ite_true]
+      refine (advantage_mapM_elGamalEncryptProb_le d n _ bit out.queries
+        (List.all_eq_true.mpr fun q hq => by simp [(hall q hq).2]) (fun qry hqry => ?_) _).trans
+        (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr hlen) zero_le)
+      have hi : qry.userIdx < α.length := hlen_α.symm ▸ (hall qry hqry).1
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simpa using hi),
+        Option.getD_some, List.getElem_map]
+      exact fun h0 => F.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n)
+        (hall_α _ (List.getElem_mem hi)) ((smul_eq_zero_iff_left (F.generator_ne_zero (d n))).mp h0)
+    · simp [Bool.eq_false_iff.mpr hval]
+  · simpa only [mid, multiUserBatchGame, k_ideal, Function.comp_apply, PMF.monad_bind_eq_bind,
+      PMF.pure_bind] using
+      F.advantage_bind_replicate_sampleNonzeroExp_pks_le n (d n) (users n) k_ideal
 
 section ConcreteAndAsymptotic
 
 /-- Unconditional tight concrete reduction from executable `ProbComp` batch multi-user ElGamal
 (`multiUserBatchProbGame`) to `MultiDDH`, incurring the sum of the `false` and `true` `MultiDDH`
-advantages and additive fair-coin sampling error `2 * ((users n + challenges n : ℝ≥0) / 2 ^ n)`. -/
+advantages and additive nonzero-exponent and fair-coin sampling error
+`2 * ((users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ + (users n + challenges n : ℝ≥0) /
+2 ^ n)`. -/
 theorem advantage_multiUserBatchProbGame_le_multiDDH (d : ℕ → F.Desc) (users challenges : ℕ → ℕ)
     (A : MultiUserBatchAdversary F.toPrimeOrderGroupFamily) (n : ℕ) :
     Game.advantage
@@ -741,7 +755,8 @@ theorem advantage_multiUserBatchProbGame_le_multiDDH (d : ℕ → F.Desc) (users
           (F.batchToMultiDDH users challenges A true) n)
         (F.multiDDHRandomGame (PMF.pure ∘ d) users challenges
           (F.batchToMultiDDH users challenges A true) n) +
-      2 * ((users n + challenges n : ℝ≥0) / 2 ^ n) := by
+      2 * ((users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
+        (users n + challenges n : ℝ≥0) / 2 ^ n) := by
   have h4 := Game.advantage_four_hop_le
     (F.advantage_multiUserBatchProbGame_multiUserBatchGame_le d users challenges A false n)
     (F.advantage_multiUserBatchProbGame_multiUserBatchGame_le d users challenges A true n)
@@ -756,9 +771,9 @@ theorem advantage_multiUserBatchProbGame_le_multiDDH (d : ℕ → F.Desc) (users
       (F.multiDDHRandomGame_batchToMultiDDH_false_eq_true (PMF.pure ∘ d) users challenges A n))]
 
 /-- Unconditional tight concrete reduction from executable `ProbComp` batch multi-user ElGamal
-(`multiUserBatchProbGame`, using `F.sampleExp` and `F.elGamalEncryptProb`) to single-instance
-`DDH`, with factor `2` on left-vs-right `advantage`, inverse-order loss, and explicit fair-coin
-sampling error (zero `users n * challenges n` hybrid loss). -/
+(`multiUserBatchProbGame`, using `F.sampleNonzeroExp` and `F.elGamalEncryptProb F.isElem`) to
+single-instance `DDH`, with factor `2` on left-vs-right `advantage`, inverse-order loss, and
+explicit fair-coin sampling error (zero `users n * challenges n` hybrid loss). -/
 theorem advantage_multiUserBatchProbGame_le_ddh (d : ℕ → F.Desc) (users challenges : ℕ → ℕ)
     (A : MultiUserBatchAdversary F.toPrimeOrderGroupFamily) (n : ℕ) :
     Game.advantage
@@ -776,7 +791,8 @@ theorem advantage_multiUserBatchProbGame_le_ddh (d : ℕ → F.Desc) (users chal
           (F.batchToMultiDDH users challenges A true)) n) +
       2 * ((F.order (d n) : ℝ≥0)⁻¹ +
         (2 * users n * (1 + 2 * challenges n) : ℝ≥0) / 2 ^ n) +
-      2 * ((users n + challenges n : ℝ≥0) / 2 ^ n) := by
+      2 * ((users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
+        (users n + challenges n : ℝ≥0) / 2 ^ n) := by
   have hstep (b : Bool) := F.advantage_multiDDHGame_le (PMF.pure ∘ d) users challenges
     (F.batchToMultiDDH users challenges A b) n
   simp only [Function.comp_apply, PMF.pure_apply, ite_mul, one_mul, zero_mul,
@@ -785,8 +801,9 @@ theorem advantage_multiUserBatchProbGame_le_ddh (d : ℕ → F.Desc) (users chal
     (add_le_add (add_le_add (hstep false) (hstep true)) le_rfl).trans_eq (by ring)
 
 /-- Uniform strict-PPT IND-CPA security for executable `ProbComp` batch multi-user,
-multi-challenge group-element ElGamal (`multiUserBatchProbGame`, sampling keys with `F.sampleExp`
-and encrypting with `F.elGamalEncryptProb`) under `F.DDH (PMF.pure ∘ d)`. -/
+multi-challenge group-element ElGamal (`multiUserBatchProbGame`, sampling nonzero keys with
+`F.sampleNonzeroExp` and encrypting with `F.elGamalEncryptProb F.isElem`) under
+`F.DDH (PMF.pure ∘ d)`. -/
 theorem DDH.multiUserBatchProb_indcpa {d : ℕ → F.Desc} {users challenges : ℕ → ℕ}
     (hDDH : F.DDH (PMF.pure ∘ d))
     (husers : ComputableInPolyTime users encUnary encUnary)

@@ -48,11 +48,11 @@ single-instance `DDH` (factor `2` on left-vs-right two-world `Game.advantage`, w
   with the query cap derived from `IsOraclePPT` and polynomially bounded description length).
 * We prove an exact lazy-vs-eager equivalence with `multiDDHRealGame` and zero left/right
   advantage under `multiDDHRandomGame`, bridge to the executable `ProbComp` oracle using
-  `F.sampleNonzeroExp` for user keys and `F.elGamalEncryptProb` for challenge ciphertexts (failing
-  closed with `[]` on out-of-list user indices or identity public keys `pk = 0`), with additive
-  loss `users n * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n` per world, and obtain
-  uniform `IsOraclePPT` asymptotic security (`DDH.multiUserAdaptiveProb_indcpa` and
-  `DDH.multiUserAdaptiveUncappedProb_indcpa`).
+  `F.sampleNonzeroExp` for user keys and `F.elGamalEncryptProb F.isElem` for challenge ciphertexts
+  (failing closed with `[]` on out-of-list user indices or identity public keys `pk = 0`), with
+  additive loss `(users n + challenges n) * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n`
+  per world, and obtain uniform `IsOraclePPT` asymptotic security
+  (`DDH.multiUserAdaptiveProb_indcpa` and `DDH.multiUserAdaptiveUncappedProb_indcpa`).
 
 ## Scope and modeling differences
 
@@ -60,13 +60,15 @@ single-instance `DDH` (factor `2` on left-vs-right two-world `Game.advantage`, w
   `ElGamal.Decodable`), rather than arbitrary bit-strings via Hashed ElGamal.
 * Executable `ProbComp` endpoints (`multiUserAdaptiveProbGame`,
   `multiUserAdaptiveUncappedProbGame`) sample nonzero user keys with `F.sampleNonzeroExp` and
-  encrypt with `F.elGamalEncryptProb` for a deterministic group-description schedule
+  encrypt with `F.elGamalEncryptProb F.isElem` for a deterministic group-description schedule
   `d : ℕ → F.Desc`, rejecting out-of-list user indices and identity public keys (`pk = 0`) with
-  `[]`, and incurring explicit `users n * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n`
-  sampling error per world.
+  `[]`, and incurring explicit
+  `(users n + challenges n) * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n` sampling error
+  per world.
 * Internally, the reduction bridges via an exact-uniform intermediate game drawing exponents
   from `PMF.uniformOfFintype (ZMod (F.order d))` for an arbitrary setup distribution `setup`,
-  before paying `users n * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n` sampling error.
+  before paying `(users n + challenges n) * (F.order (d n))⁻¹ + (users n + challenges n) / 2 ^ n`
+  sampling error.
 
 ## Main definitions
 
@@ -266,7 +268,7 @@ noncomputable def adaptiveToMultiDDH (users challenges : ℕ → ℕ)
           F.isElem (d n, qry.leftMsg) && F.isElem (d n, qry.rightMsg) then
         let pk := encProd F.encDesc encBits (d n, F.encode (d n) pkVal)
         let msg := if bit then qry.rightMsg else qry.leftMsg
-        F.elGamalEncryptProb (fun _ m => m) d n pk msg
+        F.elGamalEncryptProb F.isElem (fun _ m => m) d n pk msg
       else
         pure []
     | none => pure []
@@ -309,8 +311,12 @@ theorem elGamalDecryptDet_adaptiveElGamalProbReply (u : ℕ) (d : ℕ → F.Desc
   have hmsg : F.isElem (d n, if bit then qry.rightMsg else qry.leftMsg) = true := by
     cases bit <;> assumption
   obtain ⟨mx, _, hmx⟩ := F.exists_decode_eq_some_of_isElem hmsg
+  have hwf : F.isWellFormedElGamalPublicKey F.isElem (d n)
+      (encProd F.encDesc encBits
+        (d n, F.encode (d n) ((a : ZMod (F.order (d n))) • F.generator (d n)))) = true :=
+    (F.isWellFormedElGamalPublicKey_eq_true_iff F.isElem_eq_true_iff (d n) _).mpr ⟨_, hpk_ne, rfl⟩
   simp only [adaptiveElGamalProbReply, decodeQueryWord_encode, hpk, hlt, decide_true,
-    bne_iff_ne.mpr hpk_ne, hl, hr, Bool.and_self, ↓reduceIte, ← hmx, elGamalEncryptProb,
+    bne_iff_ne.mpr hpk_ne, hl, hr, Bool.and_self, ↓reduceIte, ← hmx, elGamalEncryptProb, hwf,
     ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
     at hct
   obtain ⟨b, _, rfl⟩ := hct
@@ -998,7 +1004,8 @@ private theorem exists_uncapped_challenges {d : ℕ → F.Desc} {users : ℕ →
 private theorem advantage_adaptiveElGamalProbReply_le (u : ℕ) (d : ℕ → F.Desc) (n : ℕ)
     (pks : List (F.Carrier (d n))) (bit : Bool) (w : List Bool) (k : List Bool → Game) :
     Game.advantage ((ProbComp.eval (F.adaptiveElGamalProbReply u d n pks bit w)).bind k)
-      ((F.adaptiveElGamalReply u (d n) pks bit w).bind k) ≤ (1 : ℝ≥0) / 2 ^ n := by
+      ((F.adaptiveElGamalReply u (d n) pks bit w).bind k) ≤
+      (F.order (d n) : ℝ≥0)⁻¹ + (1 : ℝ≥0) / 2 ^ n := by
   unfold adaptiveElGamalProbReply adaptiveElGamalReply
   cases decodeQueryWord w with
   | none => simp [ProbComp.eval_pure]
@@ -1008,21 +1015,24 @@ private theorem advantage_adaptiveElGamalProbReply_le (u : ℕ) (d : ℕ → F.D
     | some pkVal =>
       by_cases hg : (qry.userIdx < u && pkVal != 0 && F.isElem (d n, qry.leftMsg) &&
           F.isElem (d n, qry.rightMsg)) = true
-      · have hmsg : F.isElem (d n, if bit then qry.rightMsg else qry.leftMsg) = true := by
+      · have hpk_ne : pkVal ≠ 0 := by
+          simp only [Bool.and_eq_true, bne_iff_ne] at hg
+          exact hg.1.1.2
+        have hmsg : F.isElem (d n, if bit then qry.rightMsg else qry.leftMsg) = true := by
           simp only [Bool.and_eq_true] at hg
           cases bit
           · exact hg.1.2
           · exact hg.2
         simp only [hpk, hg, ↓reduceIte]
         obtain ⟨mx, _, hmx⟩ := F.exists_decode_eq_some_of_isElem hmsg
-        have henc := F.eval_elGamalEncryptProb_encode d n pkVal mx
+        have henc := F.eval_elGamalEncryptProb_encode F.isElem_eq_true_iff d n pkVal mx hpk_ne
         rw [← hmx, henc]
         simp only [PMF.bind_bind, PMF.pure_bind, elGamalExplicitCoinPKEWith,
           Protocols.ExplicitCoinPKE.encrypt, pmf_norm, Function.comp_def, ← F.add_encode]
         let k' : ZMod (F.order (d n)) → Game := fun b =>
           k (encProd encBits encBits (F.encode (d n) (b • F.generator (d n)),
             F.add (d n, F.encode (d n) (b • pkVal), F.encode (d n) mx)))
-        exact F.advantage_bind_sampleExp_le n (d n) k'
+        exact F.advantage_bind_sampleNonzeroExp_le n (d n) k'
       · simp [hpk, hg, ProbComp.eval_pure]
 
 private theorem advantage_runWith_adaptiveProb_le (u q : ℕ) (d : ℕ → F.Desc) (n : ℕ)
@@ -1033,7 +1043,7 @@ private theorem advantage_runWith_adaptiveProb_le (u q : ℕ) (d : ℕ → F.Des
           (fun req st => ProbComp.eval (F.adaptiveElGamalProbOracle u q d n pks bit req st))
           p cnt).map Prod.fst)
         ((ProbOracleComp.runWith (F.adaptiveElGamalOracle u q (d n) pks bit) p cnt).map Prod.fst) ≤
-        ((q - cnt : ℕ) : ℝ≥0) * ((1 : ℝ≥0) / 2 ^ n) := by
+        ((q - cnt : ℕ) : ℝ≥0) * ((F.order (d n) : ℝ≥0)⁻¹ + (1 : ℝ≥0) / 2 ^ n) := by
   induction p with
   | pure a =>
     intro cnt _
@@ -1069,13 +1079,15 @@ private theorem advantage_runWith_adaptiveProb_le (u q : ℕ) (d : ℕ → F.Des
         exact ih [] cnt hle
 
 /-- Explicit sampling-error distance between executable `ProbComp` `multiUserAdaptiveProbGame`
-(using `F.sampleNonzeroExp` and `F.elGamalEncryptProb`) and ideal `multiUserAdaptiveGame`. -/
+(using `F.sampleNonzeroExp` and `F.elGamalEncryptProb F.isElem`) and ideal
+`multiUserAdaptiveGame`. -/
 private theorem advantage_multiUserAdaptiveProbGame_multiUserAdaptiveGame_le (d : ℕ → F.Desc)
     (users challenges : ℕ → ℕ) (A : ℕ → List Bool → FunctionOracleComp Unit Bool)
     (bit : Bool) (n : ℕ) :
     Game.advantage (ProbComp.eval (F.multiUserAdaptiveProbGame d users challenges A bit n))
       (F.multiUserAdaptiveGame (PMF.pure ∘ d) users challenges A bit n) ≤
-      (users n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ + (users n + challenges n : ℝ≥0) / 2 ^ n := by
+      (users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
+        (users n + challenges n : ℝ≥0) / 2 ^ n := by
   let k_pks : List (F.Carrier (d n)) → Game := fun pks =>
     (ProbOracleComp.runWith
       (fun req st =>
@@ -1101,10 +1113,10 @@ private theorem advantage_multiUserAdaptiveProbGame_multiUserAdaptiveGame_le (d 
       ((PMF.iid (PMF.uniformOfFintype (ZMod (F.order (d n)))) (users n)).bind
         fun α => k_pks (List.ofFn fun i => α i • F.generator (d n)))
       (F.multiUserAdaptiveGame (PMF.pure ∘ d) users challenges A bit n) ≤
-      (challenges n : ℝ≥0) / 2 ^ n := by
+      (challenges n : ℝ≥0) * ((F.order (d n) : ℝ≥0)⁻¹ + 1 / 2 ^ n) := by
     simp only [multiUserAdaptiveGame, Function.comp_apply, PMF.monad_bind_eq_bind, PMF.pure_bind]
     refine Game.advantage_bind_le_nnreal _ _ _ fun α => ?_
-    simpa only [k_pks, Nat.sub_zero, mul_one_div] using
+    simpa only [k_pks, Nat.sub_zero] using
       F.advantage_runWith_adaptiveProb_le (users n) (challenges n) d n
         (List.ofFn fun i => α i • F.generator (d n)) bit
         (A n (encMultiUserPKInput F.toPrimeOrderGroupFamily
@@ -1120,7 +1132,7 @@ private theorem advantage_multiUserAdaptiveProbGame_le_ideal (F : DecodablePrime
       Game.advantage
         (F.multiUserAdaptiveGame (PMF.pure ∘ d) users challenges A false n)
         (F.multiUserAdaptiveGame (PMF.pure ∘ d) users challenges A true n) +
-      2 * ((users n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
+      2 * ((users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
         (users n + challenges n : ℝ≥0) / 2 ^ n) := by
   have hp0 :=
     F.advantage_multiUserAdaptiveProbGame_multiUserAdaptiveGame_le d users challenges A false n
@@ -1130,8 +1142,8 @@ private theorem advantage_multiUserAdaptiveProbGame_le_ideal (F : DecodablePrime
 
 /-- Unconditional tight concrete reduction from executable `ProbComp` adaptive LR-oracle
 multi-user ElGamal (`multiUserAdaptiveProbGame`, using `F.sampleNonzeroExp` and
-`F.elGamalEncryptProb`) to single-instance `DDH`, with factor `2` on left-vs-right `advantage`
-and zero `users n * challenges n` hybrid loss. -/
+`F.elGamalEncryptProb F.isElem`) to single-instance `DDH`, with factor `2` on left-vs-right
+`advantage` and zero `users n * challenges n` hybrid loss. -/
 theorem advantage_multiUserAdaptiveProbGame_le_ddh (d : ℕ → F.Desc) (users challenges : ℕ → ℕ)
     (A : ℕ → List Bool → FunctionOracleComp Unit Bool) (n : ℕ) :
     Game.advantage
@@ -1149,7 +1161,7 @@ theorem advantage_multiUserAdaptiveProbGame_le_ddh (d : ℕ → F.Desc) (users c
           (F.adaptiveToMultiDDH users challenges A true)) n) +
       2 * ((F.order (d n) : ℝ≥0)⁻¹ +
         (2 * users n * (1 + 2 * challenges n) : ℝ≥0) / 2 ^ n) +
-      2 * ((users n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
+      2 * ((users n + challenges n : ℝ≥0) * (F.order (d n) : ℝ≥0)⁻¹ +
         (users n + challenges n : ℝ≥0) / 2 ^ n) := by
   have hid := F.advantage_multiUserAdaptiveGame_le_ddh (PMF.pure ∘ d) users challenges A n
   simp only [Function.comp_apply, PMF.pure_apply, ite_mul, one_mul, zero_mul,

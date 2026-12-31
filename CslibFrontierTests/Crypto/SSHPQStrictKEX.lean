@@ -1435,10 +1435,13 @@ hardness disjunction `KEMINDCPA id pqKeyGen pqEncaps ∨ (F.DDH ∧ F.SecureKDF)
 `witness_xorDualScheme_joint_dualPRF_laws` for concrete joint satisfiability of the non-crypto
 efficiency and dual-length laws). -/
 theorem witness_sshHybridKexSecure_of_pq_or_ddh
-    {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
+    {F : PrimeOrderGroupFamily} {isElem : F.Desc × List Bool → Bool}
+    {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
     {pqKeyGen : ℕ → ProbComp (List Bool × List Bool)}
     {pqEncaps : ℕ → List Bool → ProbComp (List Bool × List Bool)}
     {combine sessionKDF : List Bool → List Bool → List Bool}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hpqKeyGen : IsPPTOn encUnary (encProd encBits encBits) pqKeyGen)
     (hpqEncaps : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
       (fun p => pqEncaps p.1 p.2))
@@ -1457,12 +1460,12 @@ theorem witness_sshHybridKexSecure_of_pq_or_ddh
       { pqKeyGen := pqKeyGen
         pqEncaps := pqEncaps
         clKeyGen := F.elGamalKeyGenProb d
-        clEncaps := F.hashedElGamalEncapsProb H d
+        clEncaps := F.hashedElGamalEncapsProb isElem H d
         combine := combine
         sessionKDF := sessionKDF
         context := fun _ => []
         skLen := id } :=
-  sshHybridKexSecure_of_pq_or_ddh hpqKeyGen hpqEncaps hpqLen hH hHLen hd
+  sshHybridKexSecure_of_pq_or_ddh hisElem hmem hpqKeyGen hpqEncaps hpqLen hH hHLen hd
     (by realize_ppt) hKdf
     (hEither.imp (fun hPQ => ⟨hPQ, hCombL⟩) (fun ⟨hDDH, hGroupKDF⟩ => ⟨hDDH, hGroupKDF, hCombR⟩))
 

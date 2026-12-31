@@ -43,8 +43,9 @@ traffic secrets `(cTS, sTS)`):
   security whenever either leg holds, with independent shared-secret length schedules `pqLen` and
   `tradLen`.
 * **Concrete ECDHE + PQ KEM instantiation (`tls13HybridWord_ecdhePQ_bestOfBothWorlds`)**: plugs in
-  `PrimeOrderGroupFamily.elGamalKeyGenProb d` and `PrimeOrderGroupFamily.hashedElGamalEncapsProb H
-  d` via `PrimeOrderGroupFamily.DDH.kemINDCPA_hashedElGamalEncapsProb`, proving uniform PPT hybrid
+  `PrimeOrderGroupFamily.elGamalKeyGenProb d` and
+  `PrimeOrderGroupFamily.hashedElGamalEncapsProb isElem H d` via
+  `PrimeOrderGroupFamily.DDH.kemINDCPA_hashedElGamalEncapsProb`, proving uniform PPT hybrid
   key indistinguishability whenever either `(PQ KEM IND-CPA ∧ Left-Slot PRF)` or
   `(DDH ∧ SecureKDF ∧ Right-Slot PRF)` holds alongside `expand` PRF security. Fixed-curve group
   families (finite `F.Desc`, such as P-256 with constant `tradLen`) instantiate the PQ branch
@@ -807,7 +808,7 @@ theorem tls13HybridWord_bestOfBothWorlds_indistinguishable
 
 /-- **Concrete ECDHE (Hashed ElGamal) + PQ KEM Best-of-Both-Worlds instantiation**: instantiates
 the traditional component with `PrimeOrderGroupFamily.elGamalKeyGenProb d` and
-`PrimeOrderGroupFamily.hashedElGamalEncapsProb H d`, proving uniform strict-PPT hybrid key
+`PrimeOrderGroupFamily.hashedElGamalEncapsProb isElem H d`, proving uniform strict-PPT hybrid key
 indistinguishability whenever either `(PQ KEM IND-CPA ∧ Left-Slot PRF)` or
 `(F.DDH ∧ F.SecureKDF ∧ Right-Slot PRF)` holds alongside `expand` PRF security. With independent
 length schedules `pqLen` and `tradLen`, fixed finite-`Desc` curves (such as P-256 with constant
@@ -815,11 +816,14 @@ length schedules `pqLen` and `tradLen`, fixed finite-`Desc` curves (such as P-25
 as 256-bit ML-KEM with `pqLen = fun _ => 256`) instantiate the classical branch over any growing
 DDH group family. -/
 theorem tls13HybridWord_ecdhePQ_bestOfBothWorlds
-    {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
+    {F : PrimeOrderGroupFamily} {isElem : F.Desc × List Bool → Bool}
+    {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
     {pqKeyGen : ℕ → ProbComp (List Bool × List Bool)}
     {pqEncaps : ℕ → List Bool → ProbComp (List Bool × List Bool)}
     {transcriptHash : ℕ → List Bool → List Bool}
     {pqLen tradLen thLen outLen : ℕ → ℕ} {extract expand : List Bool → List Bool → List Bool}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hEither :
       (Encryption.KEMINDCPA id pqKeyGen pqEncaps ∧
         PseudorandomFunctionOver tradLen id extract) ∨
@@ -840,22 +844,25 @@ theorem tls13HybridWord_ecdhePQ_bestOfBothWorlds
     (hThLen : ∀ n tr, (transcriptHash n (encHybridPublicTranscript tr)).length = thLen n) :
     Game.Indistinguishable
       (fun A n => ProbComp.eval (tls13HybridWordRealGame pqKeyGen pqEncaps
-        (F.elGamalKeyGenProb d) (F.hashedElGamalEncapsProb H d)
+        (F.elGamalKeyGenProb d) (F.hashedElGamalEncapsProb isElem H d)
         transcriptHash extract expand A n))
       (fun A n => ProbComp.eval (tls13HybridWordIdealGame pqKeyGen pqEncaps
-        (F.elGamalKeyGenProb d) (F.hashedElGamalEncapsProb H d)
+        (F.elGamalKeyGenProb d) (F.hashedElGamalEncapsProb isElem H d)
         outLen A n))
       (IsPPT encBool) := by
   have hTradLen : ∀ n, ∀ keys ∈ (ProbComp.eval (F.elGamalKeyGenProb d n)).support,
-      ∀ enc ∈ (ProbComp.eval (F.hashedElGamalEncapsProb H d n keys.1)).support,
+      ∀ enc ∈ (ProbComp.eval (F.hashedElGamalEncapsProb isElem H d n keys.1)).support,
         enc.1.length = tradLen n := by
-    intro n keys _ enc henc
-    supp_cases henc [PrimeOrderGroupFamily.hashedElGamalEncapsProb] with ⟨_, _, rfl⟩
+    intro n keys hkeys enc henc
+    have hpk := F.isWellFormedElGamalPublicKey_elGamalKeyGenProb hmem d n hkeys
+    simp only [PrimeOrderGroupFamily.hashedElGamalEncapsProb, hpk, ↓reduceIte] at henc
+    supp_cases henc with ⟨_, _, rfl⟩
     exact hHLen n _
   exact tls13HybridWord_bestOfBothWorlds_indistinguishable
-    (hEither.imp id fun ⟨hDDH, hKDF, hExtR⟩ => ⟨hDDH.kemINDCPA_hashedElGamalEncapsProb hKDF hH,
-      hExtR⟩)
-    hExp hPQKG hPQEnc (F.isPPTOn_elGamalKeyGenProb hd) (F.isPPTOn_hashedElGamalEncapsProb hH hd)
+    (hEither.imp id fun ⟨hDDH, hKDF, hExtR⟩ =>
+      ⟨hDDH.kemINDCPA_hashedElGamalEncapsProb hmem hKDF hH, hExtR⟩)
+    hExp hPQKG hPQEnc (F.isPPTOn_elGamalKeyGenProb hd)
+    (F.isPPTOn_hashedElGamalEncapsProb hisElem hH hd)
     hTh hOutLen hPQLen hTradLen hThLen
 
 end Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid

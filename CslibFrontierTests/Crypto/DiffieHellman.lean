@@ -5,10 +5,7 @@ Authors: Samuel Schlesinger
 -/
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
-import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
-import CslibFrontier.Crypto.Computational.DiffieHellman
-import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
-import CslibFrontier.Crypto.Computational.ElGamal
+import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Computational.ElGamal.KDF
 import CslibFrontier.Crypto.Computational.ElGamal.ProbComp
 import CslibFrontier.Crypto.Negligible.Basic
@@ -855,10 +852,12 @@ example {keys : List Bool × List Bool}
     {encapsulated : List Bool × List Bool}
     (hencaps : encapsulated ∈
       (ProbComp.eval
-        (schnorrGroups.hashedElGamalEncapsProb Prod.snd (fun _ => d23) 4 keys.1)).support) :
+        (schnorrGroups.hashedElGamalEncapsProb SchnorrGroup.isElem Prod.snd
+          (fun _ => d23) 4 keys.1)).support) :
     schnorrGroups.hashedElGamalDecaps Prod.snd (fun _ => d23) 4 keys.2 encapsulated.2 =
       encapsulated.1 :=
-  schnorrGroups.hashedElGamalDecaps_hashedElGamalEncapsProb Prod.snd (fun _ => d23) 4 hkeys hencaps
+  schnorrGroups.hashedElGamalDecaps_hashedElGamalEncapsProb SchnorrGroup.isElem_eq_true_iff
+    Prod.snd (fun _ => d23) 4 hkeys hencaps
 
 /-- Support-level round-trip correctness of `elGamalKeyGenProb`, `elGamalEncryptProb`, and
 `elGamalDecryptDet` on `d23` at `n = 4` for the generator `schnorrGroups.generator d23`. -/
@@ -867,12 +866,100 @@ example {keys : List Bool × List Bool}
     {ct : List Bool}
     (hct : ct ∈
       (ProbComp.eval
-        (schnorrGroups.elGamalEncryptProb (fun _ x => x) (fun _ => d23) 4 keys.1
+        (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem (fun _ x => x) (fun _ => d23) 4 keys.1
           (schnorrGroups.encode d23 (schnorrGroups.generator d23)))).support) :
     schnorrGroups.elGamalDecryptDet (fun _ => d23) 4 keys.2 ct =
       schnorrGroups.encode d23 (schnorrGroups.generator d23) :=
-  schnorrGroups.elGamalDecryptDet_elGamalEncryptProb (fun _ => d23) 4 hkeys
-    (schnorrGroups.generator d23) hct
+  schnorrGroups.elGamalDecryptDet_elGamalEncryptProb SchnorrGroup.isElem_eq_true_iff
+    (fun _ => d23) 4 hkeys (schnorrGroups.generator d23) hct
+
+/-- Concrete positive and negative public-key validation regressions on `d23`: canonical
+non-identity keys pass `isWellFormedElGamalPublicKey`, whereas empty, malformed, identity,
+out-of-subgroup, and non-canonically framed public keys are rejected and fail closed cleanly in
+both `hashedElGamalEncapsProb` and `elGamalEncryptProb`. -/
+example :
+    let validPk := encProd schnorrGroups.encDesc encBits
+      (d23, schnorrGroups.encodeElGamalPublicKey (d23, 3))
+    let idPk := encProd schnorrGroups.encDesc encBits (d23, schnorrGroups.encode d23 0)
+    let nonSubgroupPk := encProd schnorrGroups.encDesc encBits (d23, Nat.bits 5)
+    let nonCanonPk := validPk ++ [false]
+    schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 validPk = true ∧
+    schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 [] = false ∧
+    schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 [false] = false ∧
+    schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 [true] = false ∧
+    schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 idPk = false ∧
+    schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 nonSubgroupPk = false ∧
+    schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 nonCanonPk = false := by
+  decide
+
+example (m : Bool) :
+    let badKeys : List (List Bool) :=
+      [[], [false], [true],
+        encProd schnorrGroups.encDesc encBits (d23, schnorrGroups.encode d23 0),
+        encProd schnorrGroups.encDesc encBits (d23, Nat.bits 5),
+        encProd schnorrGroups.encDesc encBits
+          (d23, schnorrGroups.encodeElGamalPublicKey (d23, 3)) ++ [false]]
+    (∀ pk ∈ badKeys,
+      schnorrGroups.hashedElGamalEncapsProb SchnorrGroup.isElem Prod.snd (fun _ => d23) 4 pk =
+        pure ([], [])) ∧
+    (∀ pk ∈ badKeys,
+      schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem schnorrGroups.encodeBit
+        (fun _ => d23) 4 pk m = pure []) := by
+  intro badKeys
+  have hbad : ∀ pk ∈ badKeys,
+      schnorrGroups.isWellFormedElGamalPublicKey SchnorrGroup.isElem d23 pk = false := by
+    intro pk hpk
+    simp only [badKeys, List.mem_cons, List.not_mem_nil, or_false] at hpk
+    rcases hpk with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  exact ⟨fun pk hpk => by simp [hashedElGamalEncapsProb, hbad pk hpk],
+    fun pk hpk => by simp [elGamalEncryptProb, hbad pk hpk]⟩
+
+/-- Support-level nonzero-exponent regressions on `d23`: `elGamalKeyGenProb` excludes secret key
+`0` (and identity public keys), and both `hashedElGamalEncapsProb` and `elGamalEncryptProb` exclude
+the identity ephemeral `encode d23 0`. -/
+example {keys : List Bool × List Bool}
+    (hkeys : keys ∈ (ProbComp.eval (schnorrGroups.elGamalKeyGenProb (fun _ => d23) 4)).support) :
+    keys.2 ≠ encNat 0 ∧
+    keys.1 ≠ encProd schnorrGroups.encDesc encBits (d23, schnorrGroups.encode d23 0) ∧
+    (∀ enc ∈ (ProbComp.eval
+        (schnorrGroups.hashedElGamalEncapsProb SchnorrGroup.isElem Prod.snd
+          (fun _ => d23) 4 keys.1)).support,
+      enc.2 ≠ schnorrGroups.encode d23 0) ∧
+    (∀ ct ∈ (ProbComp.eval
+        (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem schnorrGroups.encodeBit
+          (fun _ => d23) 4 keys.1 true)).support,
+      undelimit ct ≠ schnorrGroups.encode d23 0) := by
+  have hwf := schnorrGroups.isWellFormedElGamalPublicKey_elGamalKeyGenProb
+    SchnorrGroup.isElem_eq_true_iff (fun _ => d23) 4 hkeys
+  simp only [elGamalKeyGenProb, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hkeys
+  rcases hkeys with ⟨a, ha, rfl⟩
+  have ha0 : a ≠ 0 := by
+    have := (schnorrGroups.mem_support_sampleNonzeroExp 4 d23 ha).1
+    omega
+  have ha_mod : (a : ZMod (schnorrGroups.order d23)) ≠ 0 :=
+    schnorrGroups.natCast_ne_zero_of_mem_sampleNonzeroExp 4 d23 ha
+  refine ⟨fun h => ha0 (encNat.injective h), fun h => ?_, fun enc henc => ?_, fun ct hct => ?_⟩
+  · have hpk := congrArg Prod.snd ((encProd schnorrGroups.encDesc encBits).injective h)
+    rw [encodeElGamalPublicKey_eq_encode] at hpk
+    exact ha_mod ((smul_eq_zero_iff_left (schnorrGroups.generator_ne_zero d23)).mp
+      (schnorrGroups.encode_injective d23 hpk))
+  · simp only [hashedElGamalEncapsProb, hwf, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at henc
+    rcases henc with ⟨b, hb, rfl⟩
+    rw [schnorrGroups.smul_encode]
+    intro h0
+    exact schnorrGroups.natCast_ne_zero_of_mem_sampleNonzeroExp 4 d23 hb
+      ((smul_eq_zero_iff_left (schnorrGroups.generator_ne_zero d23)).mp
+        (schnorrGroups.encode_injective d23 h0))
+  · simp only [elGamalEncryptProb, hwf, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hct
+    rcases hct with ⟨b, hb, rfl⟩
+    simp only [undelimit_encProd_encBits, encodeElGamalEncrypt, schnorrGroups.smul_encode]
+    intro h0
+    exact schnorrGroups.natCast_ne_zero_of_mem_sampleNonzeroExp 4 d23 hb
+      ((smul_eq_zero_iff_left (schnorrGroups.generator_ne_zero d23)).mp
+        (schnorrGroups.encode_injective d23 h0))
 
 /-- Concrete instantiation of `DDH.kemINDCPA_hashedElGamalEncapsProb`,
 `DDH.wordINDCPA_hybrid_hashedElGamal` (with a `2 * n`-bit one-time pad),
@@ -884,21 +971,22 @@ example (d : ℕ → schnorrGroups.Desc)
     (hKDF : schnorrGroups.SecureKDF (fun n => PMF.pure (d n)) H (fun n => 2 * n))
     (hH : ComputableInPolyTime H (encProd schnorrGroups.encDesc encBits) encBits) :
     Encryption.KEMINDCPA (fun n => 2 * n) (schnorrGroups.elGamalKeyGenProb d)
-      (schnorrGroups.hashedElGamalEncapsProb H d) ∧
+      (schnorrGroups.hashedElGamalEncapsProb SchnorrGroup.isElem H d) ∧
     Encryption.WordINDCPA (schnorrGroups.elGamalKeyGenProb d)
-      (Encryption.hybridEncrypt (schnorrGroups.hashedElGamalEncapsProb H d)
+      (Encryption.hybridEncrypt (schnorrGroups.hashedElGamalEncapsProb SchnorrGroup.isElem H d)
         (Encryption.otpKeyWordEncrypt (fun n => 2 * n))) ∧
     Encryption.INDCPAOn twoElements encBits (schnorrGroups.elGamalKeyGenProb d)
-      (schnorrGroups.elGamalEncryptProb (fun _ x => x) d) ∧
+      (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem (fun _ x => x) d) ∧
     Encryption.INDCPA (schnorrGroups.elGamalKeyGenProb d)
-      (schnorrGroups.elGamalEncryptProb schnorrGroups.encodeBit d) :=
-  ⟨hDDH.kemINDCPA_hashedElGamalEncapsProb hKDF hH,
-    hDDH.wordINDCPA_hybrid_hashedElGamal hKDF
+      (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem schnorrGroups.encodeBit d) :=
+  ⟨hDDH.kemINDCPA_hashedElGamalEncapsProb SchnorrGroup.isElem_eq_true_iff hKDF hH,
+    hDDH.wordINDCPA_hybrid_hashedElGamal SchnorrGroup.computableInPolyTime_isElem
+      SchnorrGroup.isElem_eq_true_iff hKDF
       (Encryption.demOneTimeKeyWordINDCPA_otpKeyWordEncrypt (fun n => 2 * n))
       hH hd (Encryption.isPPTOn_otpKeyWordEncrypt (by fun_prop)),
-    hDDH.indcpaOn_elGamalEncryptProb computableInPolyTime_twoElements
-      admitsGroupElements_twoElements (by fun_prop),
-    hDDH.indcpa_elGamalBitEncryptProb⟩
+    hDDH.indcpaOn_elGamalEncryptProb SchnorrGroup.isElem_eq_true_iff
+      computableInPolyTime_twoElements admitsGroupElements_twoElements (by fun_prop),
+    hDDH.indcpa_elGamalBitEncryptProb SchnorrGroup.isElem_eq_true_iff⟩
 
 /-! ### Standalone DEM refutation test -/
 

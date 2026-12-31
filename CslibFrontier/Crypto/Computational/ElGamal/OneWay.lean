@@ -11,8 +11,7 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.Finite
 public import CslibFrontier.Crypto.Computational.ElGamal.ProbComp
 public import CslibFrontier.Crypto.Computational.Encryption.OneWay
 import CslibFrontier.Crypto.Computational.DiffieHellman.Blinded
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
@@ -47,13 +46,16 @@ strict-PPT fair-coin sampling (unlike [BonehShoup2023], Definition 2.8, p. 30, w
 negligible runtime-overflow probability), each `sampleExp` draw is within statistical distance
 `1 / 2 ^ n` of uniform on `ZMod q`:
 
-* Replacing the challenger's three exponents (key, challenge message, and encryption coins) in
-  `elGamalOWProbGame` by the exact uniform draws of the ideal step `elGamalOWGame` changes
-  `Game.advantage` by at most `3 / 2 ^ n` (`advantage_elGamalOWProbGame_elGamalOWGame_le`).
+* Replacing the challenger's three exponents (nonzero key, uniform challenge message, and nonzero
+  encryption coins) in `elGamalOWProbGame` by the exact uniform draws of the ideal step
+  `elGamalOWGame` changes `Game.advantage` by at most
+  `2 * (∑' d, setup n d * (F.order d)⁻¹).toNNReal + 3 / 2 ^ n`
+  (`advantage_elGamalOWProbGame_elGamalOWGame_le`).
 * The reduction `elGamalOWToCDHAdversary` draws `y` via `sampleGroupElem` and is uniform strict PPT
   whenever `𝒜` is (`isPPT_elGamalOWToCDHAdversary`), losing at most `1 / 2 ^ n` against
-  `elGamalOWGame` (`advantage_elGamalOWGame_cdhGame_le`) and at most `4 / 2 ^ n` against
-  `elGamalOWProbGame` (`advantage_elGamalOWProbGame_cdhGame_le`).
+  `elGamalOWGame` (`advantage_elGamalOWGame_cdhGame_le`) and at most
+  `2 * (∑' d, setup n d * (F.order d)⁻¹).toNNReal + 4 / 2 ^ n` against `elGamalOWProbGame`
+  (`advantage_elGamalOWProbGame_cdhGame_le`).
 * `CDH.elGamal_oneWay` derives from the ideal step `CDH.elGamal_oneWay_ideal` that every uniform
   strict-PPT typed adversary succeeds in `elGamalOWProbGame` with negligible probability under CDH.
 
@@ -82,8 +84,9 @@ one-wayness predicate would need a decoder for group elements, which a general
   `sampleGroupElem` and the CDH reduction.
 * `Cslib.Crypto.PrimeOrderGroupFamily.advantage_elGamalOWProbGame_elGamalOWGame_le`,
   `Cslib.Crypto.PrimeOrderGroupFamily.advantage_elGamalOWProbGame_cdhGame_le`: the fair-coin
-  one-way game differs from the ideal game by at most `3 / 2 ^ n` and from the CDH game of `ℬ` by
-  at most `4 / 2 ^ n`.
+  one-way game differs from the ideal game by at most
+  `2 * (∑' d, setup n d * (F.order d)⁻¹).toNNReal + 3 / 2 ^ n` and from the CDH game of `ℬ` by
+  at most `2 * (∑' d, setup n d * (F.order d)⁻¹).toNNReal + 4 / 2 ^ n`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.CDH.elGamal_oneWay`: one-wayness under CDH of fair-coin
   multiplicative ElGamal (`elGamalProbExplicitCoinPKE`).
 
@@ -105,7 +108,7 @@ public section
 namespace Cslib.Crypto
 
 open Probability Protocols Turing.MultiTapeTM
-open scoped NNReal
+open scoped ENNReal NNReal
 
 section FixedGroup
 
@@ -264,29 +267,70 @@ noncomputable def elGamalOWProbGame (setup : ℕ → PMF F.Desc) (A : F.ElGamalO
   Game.withSetup (setup n) fun d =>
     PKE.owExperiment (F.elGamalProbExplicitCoinPKE n d).toPKE (F.sampleGroupElem n d) (A n d)
 
-/-- Replacing the three `sampleExp` draws (secret key, challenge message, and encryption coins) in
-`elGamalOWProbGame` by exact uniform draws on `ZMod q` changes `Game.advantage` by at most
-`3 / 2 ^ n`. -/
+/-- Replacing the two `sampleNonzeroExp` draws (secret key and encryption coins) and one
+`sampleExp` draw (challenge message) in `elGamalOWProbGame` by exact uniform draws on `ZMod q`
+changes `Game.advantage` by at most `2 * (∑' d, setup n d * (F.order d)⁻¹).toNNReal + 3 / 2 ^ n`. -/
+-- game-spelling: exempt[ennreal-in-signature] (matches Order.lean expected-inv-order spelling)
 theorem advantage_elGamalOWProbGame_elGamalOWGame_le (setup : ℕ → PMF F.Desc)
     (A : F.ElGamalOWAdversary) (n : ℕ) :
-    Game.advantage (F.elGamalOWProbGame setup A n) (F.elGamalOWGame setup A n) ≤ 3 / 2 ^ n := by
-  refine Game.advantage_withSetup_le _ _ _ fun d _ => ?_
-  rw [Experiment.advantage]
-  let k (α γ β : ZMod (F.order d)) : Game :=
+    Game.advantage (F.elGamalOWProbGame setup A n) (F.elGamalOWGame setup A n) ≤
+      2 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal + 3 / 2 ^ n := by
+  rw [add_comm]
+  refine F.advantage_bind_le_add_mul_expected_inv_order (setup n) (3 / 2 ^ n) 2 _ _ fun d _ => ?_
+  let k (α β γ : ZMod (F.order d)) : Game :=
     (ProbComp.eval (A n d (α • F.generator d)
       (β • F.generator d, β • (α • F.generator d) + γ • F.generator d))).bind fun x' =>
         PMF.pure (decide (x' = γ • F.generator d))
-  simpa only [PKE.owExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
-    elGamalExplicitCoinPKEWith, sampleGroupElem, ProbComp.eval_uniform, k, pmf_norm] using
-    F.advantage_bind_sampleExp_triple_le n d k
+  have hL : ProbComp.eval (PKE.owExperiment (F.elGamalProbExplicitCoinPKE n d).toPKE
+        (F.sampleGroupElem n d) (A n d)) =
+      (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun a =>
+        (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun b =>
+          (ProbComp.eval (F.sampleExp n d)).bind fun c =>
+            k (a : ZMod (F.order d)) (b : ZMod (F.order d)) (c : ZMod (F.order d)) := by
+    simp only [PKE.owExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
+      elGamalExplicitCoinPKEWith, sampleGroupElem, k, pmf_norm]
+    congr 1 with a : 1
+    pmf_swap
+  have hR : ProbComp.eval (PKE.owExperiment
+        (elGamalExplicitCoinPKE (F.order d) (F.generator d)).toPKE
+        ((fun γ : ZMod (F.order d) => γ • F.generator d) <$> ($ᵗ ZMod (F.order d))) (A n d)) =
+      (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α =>
+        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun β =>
+          (PMF.uniformOfFintype (ZMod (F.order d))).bind fun γ => k α β γ := by
+    simp only [PKE.owExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
+      elGamalExplicitCoinPKEWith, ProbComp.eval_uniform, k, pmf_norm]
+    congr 1 with α : 1
+    pmf_swap
+  rw [hL, hR]
+  let mid : Game := (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun a =>
+    (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun b =>
+      (PMF.uniformOfFintype (ZMod (F.order d))).bind fun γ =>
+        k (a : ZMod (F.order d)) (b : ZMod (F.order d)) γ
+  have h1 : Game.advantage
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).bind fun a =>
+        (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun b =>
+          (ProbComp.eval (F.sampleExp n d)).bind fun c =>
+            k (a : ZMod (F.order d)) (b : ZMod (F.order d)) (c : ZMod (F.order d))) mid ≤
+      1 / 2 ^ n := by
+    peel_binds a b
+    exact F.advantage_bind_sampleExp_le n d (k (a : ZMod (F.order d)) (b : ZMod (F.order d)))
+  have h2 : Game.advantage mid
+      ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun α =>
+        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun β =>
+          (PMF.uniformOfFintype (ZMod (F.order d))).bind fun γ => k α β γ) ≤
+      2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n :=
+    F.advantage_bind_sampleNonzeroExp_pair_le n d fun α β =>
+      (PMF.uniformOfFintype (ZMod (F.order d))).bind (k α β)
+  exact (Game.advantage_triangle _ mid _).trans ((add_le_add h1 h2).trans_eq (by ring))
 
 /-- The fair-coin one-way game `elGamalOWProbGame` and the CDH game of `elGamalOWToCDHAdversary`
-differ by at most `4 / 2 ^ n` (`3 / 2 ^ n` from the challenger's three `sampleExp` draws and
-`1 / 2 ^ n` from the reduction's draw of `y`). -/
+differ by at most `2 * (∑' d, setup n d * (F.order d)⁻¹).toNNReal + 4 / 2 ^ n`. -/
+-- game-spelling: exempt[ennreal-in-signature] (matches Order.lean expected-inv-order spelling)
 theorem advantage_elGamalOWProbGame_cdhGame_le (setup : ℕ → PMF F.Desc)
     (A : F.ElGamalOWAdversary) (n : ℕ) :
     Game.advantage (F.elGamalOWProbGame setup A n)
-      (F.cdhGame setup (F.elGamalOWToCDHAdversary A) n) ≤ 4 / 2 ^ n := by
+      (F.cdhGame setup (F.elGamalOWToCDHAdversary A) n) ≤
+      2 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal + 4 / 2 ^ n := by
   game_trans using [F.advantage_elGamalOWProbGame_elGamalOWGame_le setup A n,
     F.advantage_elGamalOWGame_cdhGame_le setup A n]
 
@@ -295,12 +339,13 @@ Attack Game 12.6 and Definition 12.5, p. 495): if CDH holds for `F` under `setup
 strict-PPT typed adversary succeeds in Attack Game 12.6 (`elGamalOWProbGame`) against the fair-coin
 scheme `elGamalProbExplicitCoinPKE` with negligible probability. Relative to the book's exact
 advantage equality (under Definition 2.8's negligible runtime-overflow model, p. 30), fair-coin
-`sampleExp` sampling adds a `4 / 2 ^ n` statistical loss
-(`advantage_elGamalOWProbGame_cdhGame_le`). -/
+nonzero-exponent sampling adds a `2 * (∑' d, setup n d * (F.order d)⁻¹).toNNReal + 4 / 2 ^ n`
+statistical loss (`advantage_elGamalOWProbGame_cdhGame_le`), which is negligible under CDH. -/
 theorem CDH.elGamal_oneWay {F : PrimeOrderGroupFamily} {setup : ℕ → PMF F.Desc}
     (hCDH : F.CDH setup) (A : F.ElGamalOWAdversary) (hA : A.IsPPT) :
     Negligible fun n => Game.succProbability (F.elGamalOWProbGame setup A n) := by
   have hideal := hCDH.elGamal_oneWay_ideal A hA
+  have hord := hCDH.negligible_expected_inv_order
   negligible using fun n => Game.succProbability_le_add_of_advantage_le
     (F.advantage_elGamalOWProbGame_elGamalOWGame_le setup A n)
 

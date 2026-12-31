@@ -66,27 +66,47 @@ example :
       (encProd schnorrDecodableGroups.encDesc (encProd encBits encBits)) encBits :=
   schnorrDecodableGroups.computableInPolyTime_elGamalAddCiphertext
 
--- Support closure and decryption completeness on `elGamalEncryptProb` outputs at `d23`.
+-- Support closure (when combined ephemeral is non-identity) and unconditional decryption
+-- completeness on `elGamalEncryptProb` outputs at `d23`.
 example (n : ℕ) {keys : List Bool × List Bool}
     (hkeys : keys ∈ (ProbComp.eval
       (schnorrDecodableGroups.elGamalKeyGenProb (fun _ => d23) n)).support)
     (m₁ m₂ : schnorrDecodableGroups.Carrier d23) {ct₁ ct₂ : List Bool}
     (hct₁ : ct₁ ∈ (ProbComp.eval
-      (schnorrDecodableGroups.elGamalEncryptProb (fun _ x => x) (fun _ => d23) n keys.1
-        (schnorrDecodableGroups.encode d23 m₁))).support)
+      (schnorrDecodableGroups.elGamalEncryptProb schnorrDecodableGroups.isElem (fun _ x => x)
+        (fun _ => d23) n keys.1 (schnorrDecodableGroups.encode d23 m₁))).support)
     (hct₂ : ct₂ ∈ (ProbComp.eval
-      (schnorrDecodableGroups.elGamalEncryptProb (fun _ x => x) (fun _ => d23) n keys.1
-        (schnorrDecodableGroups.encode d23 m₂))).support) :
+      (schnorrDecodableGroups.elGamalEncryptProb schnorrDecodableGroups.isElem (fun _ x => x)
+        (fun _ => d23) n keys.1 (schnorrDecodableGroups.encode d23 m₂))).support)
+    (hnc : schnorrDecodableGroups.add (d23, undelimit ct₁, undelimit ct₂) ≠
+      schnorrDecodableGroups.encode d23 0) :
     schnorrDecodableGroups.elGamalAddCiphertext d23 ct₁ ct₂ ∈ (ProbComp.eval
-      (schnorrDecodableGroups.elGamalEncryptProb (fun _ x => x) (fun _ => d23) n keys.1
-        (schnorrDecodableGroups.encode d23 (m₁ + m₂)))).support ∧
+      (schnorrDecodableGroups.elGamalEncryptProb schnorrDecodableGroups.isElem (fun _ x => x)
+        (fun _ => d23) n keys.1 (schnorrDecodableGroups.encode d23 (m₁ + m₂)))).support ∧
     schnorrDecodableGroups.elGamalDecryptDet (fun _ => d23) n keys.2
         (schnorrDecodableGroups.elGamalAddCiphertext d23 ct₁ ct₂) =
       schnorrDecodableGroups.encode d23 (m₁ + m₂) :=
   ⟨schnorrDecodableGroups.elGamalAddCiphertext_mem_support_elGamalEncryptProb
-      (fun _ => d23) n hkeys hct₁ hct₂,
+      schnorrDecodableGroups.isElem_eq_true_iff (fun _ => d23) n hkeys hct₁ hct₂ hnc,
    schnorrDecodableGroups.elGamalDecryptDet_elGamalAddCiphertext
-      (fun _ => d23) n hkeys hct₁ hct₂⟩
+      schnorrDecodableGroups.isElem_eq_true_iff (fun _ => d23) n hkeys hct₁ hct₂⟩
+
+-- Decryption of homomorphically combined ciphertexts holds unconditionally without `hnc`.
+example (n : ℕ) {keys : List Bool × List Bool}
+    (hkeys : keys ∈ (ProbComp.eval
+      (schnorrDecodableGroups.elGamalKeyGenProb (fun _ => d23) n)).support)
+    (m₁ m₂ : schnorrDecodableGroups.Carrier d23) {ct₁ ct₂ : List Bool}
+    (hct₁ : ct₁ ∈ (ProbComp.eval
+      (schnorrDecodableGroups.elGamalEncryptProb schnorrDecodableGroups.isElem (fun _ x => x)
+        (fun _ => d23) n keys.1 (schnorrDecodableGroups.encode d23 m₁))).support)
+    (hct₂ : ct₂ ∈ (ProbComp.eval
+      (schnorrDecodableGroups.elGamalEncryptProb schnorrDecodableGroups.isElem (fun _ x => x)
+        (fun _ => d23) n keys.1 (schnorrDecodableGroups.encode d23 m₂))).support) :
+    schnorrDecodableGroups.elGamalDecryptDet (fun _ => d23) n keys.2
+        (schnorrDecodableGroups.elGamalAddCiphertext d23 ct₁ ct₂) =
+      schnorrDecodableGroups.encode d23 (m₁ + m₂) :=
+  schnorrDecodableGroups.elGamalDecryptDet_elGamalAddCiphertext
+    schnorrDecodableGroups.isElem_eq_true_iff (fun _ => d23) n hkeys hct₁ hct₂
 
 /- ### Exercise 11.5(b): Failure of semantic security when DDH fails -/
 
@@ -98,7 +118,7 @@ theorem not_indcpaOn_elGamalGroupEncryptProb_const (F : DecodablePrimeOrderGroup
     (d₀ : F.Desc) :
     ¬ INDCPAOn (F.elGamalGroupValid (fun _ => d₀)) encBits
       (F.elGamalKeyGenProb (fun _ => d₀))
-      (F.elGamalEncryptProb (fun _ m => m) (fun _ => d₀)) :=
+      (F.elGamalEncryptProb F.isElem (fun _ m => m) (fun _ => d₀)) :=
   mt (F.indcpaOn_elGamalGroupEncryptProb_iff_ddh (.const d₀)).mp
     (not_ddh_const F.toPrimeOrderGroupFamily d₀)
 
@@ -107,7 +127,8 @@ example :
     ¬ schnorrDecodableGroups.toPrimeOrderGroupFamily.DDH (fun _ => PMF.pure d23) ∧
       ¬ INDCPAOn (schnorrDecodableGroups.elGamalGroupValid (fun _ => d23)) encBits
         (schnorrDecodableGroups.elGamalKeyGenProb (fun _ => d23))
-        (schnorrDecodableGroups.elGamalEncryptProb (fun _ m => m) (fun _ => d23)) :=
+        (schnorrDecodableGroups.elGamalEncryptProb schnorrDecodableGroups.isElem
+          (fun _ m => m) (fun _ => d23)) :=
   ⟨not_ddh_const schnorrDecodableGroups.toPrimeOrderGroupFamily d23,
    not_indcpaOn_elGamalGroupEncryptProb_const schnorrDecodableGroups d23⟩
 
@@ -128,45 +149,50 @@ def d23 : schnorrGroups.Desc :=
 
 -- For every polynomial-time group family, bit ElGamal is IND-CPA secure under DDH but fails
 -- canonical bit-encryption `INDCCA2` and `INDCCA2Interleaved` under `elGamalBitDecryptOpt`.
-example {F : PrimeOrderGroupFamily} {d : ℕ → F.Desc}
+example {F : PrimeOrderGroupFamily} {isElem : F.Desc × List Bool → Bool} {d : ℕ → F.Desc}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hd : ComputableInPolyTime d encUnary F.encDesc) (hDDH : F.DDH (fun n => PMF.pure (d n))) :
-    INDCPA (F.elGamalKeyGenProb d) (F.elGamalEncryptProb F.encodeBit d) ∧
-      ¬ INDCCA2 (F.elGamalKeyGenProb d) (F.elGamalEncryptProb F.encodeBit d)
+    INDCPA (F.elGamalKeyGenProb d) (F.elGamalEncryptProb isElem F.encodeBit d) ∧
+      ¬ INDCCA2 (F.elGamalKeyGenProb d) (F.elGamalEncryptProb isElem F.encodeBit d)
         (F.elGamalBitDecryptOpt d) ∧
-      ¬ INDCCA2Interleaved (F.elGamalKeyGenProb d) (F.elGamalEncryptProb F.encodeBit d)
+      ¬ INDCCA2Interleaved (F.elGamalKeyGenProb d) (F.elGamalEncryptProb isElem F.encodeBit d)
         (F.elGamalBitDecryptOpt d) :=
-  ⟨hDDH.indcpa_elGamalBitEncryptProb, F.not_indcca2_elGamalBitEncryptProb hd,
-    F.not_indcca2Interleaved_elGamalBitEncryptProb hd⟩
+  ⟨hDDH.indcpa_elGamalBitEncryptProb hmem, F.not_indcca2_elGamalBitEncryptProb hmem hd,
+    F.not_indcca2Interleaved_elGamalBitEncryptProb hmem hd⟩
 
 -- Canonical bit-ElGamal `¬ INDCCA2`, `¬ INDCCA2Interleaved`, polynomial-time bit decryptor,
 -- PPT rerandomization adversary, exact world laws, and 1CCA advantage `1` on `fun _ => d23`.
 example :
     ¬ INDCCA2 (schnorrGroups.elGamalKeyGenProb fun _ => d23)
-      (schnorrGroups.elGamalEncryptProb schnorrGroups.encodeBit fun _ => d23)
+      (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem schnorrGroups.encodeBit fun _ => d23)
       (schnorrGroups.elGamalBitDecryptOpt fun _ => d23) ∧
     ¬ INDCCA2Interleaved (schnorrGroups.elGamalKeyGenProb fun _ => d23)
-      (schnorrGroups.elGamalEncryptProb schnorrGroups.encodeBit fun _ => d23)
+      (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem schnorrGroups.encodeBit fun _ => d23)
       (schnorrGroups.elGamalBitDecryptOpt fun _ => d23) ∧
     ComputableInPolyTime
       (fun ⟨n, sk, ct⟩ => schnorrGroups.elGamalBitDecryptOpt (fun _ => d23) n sk ct)
       (encKeyedInput encBits) (encSilentOption encBool) ∧
     (schnorrGroups.elGamalBitRerandAdversary fun _ => d23).IsPPT :=
-  ⟨schnorrGroups.not_indcca2_elGamalBitEncryptProb (.const d23),
-   schnorrGroups.not_indcca2Interleaved_elGamalBitEncryptProb (.const d23),
+  ⟨schnorrGroups.not_indcca2_elGamalBitEncryptProb SchnorrGroup.isElem_eq_true_iff (.const d23),
+   schnorrGroups.not_indcca2Interleaved_elGamalBitEncryptProb SchnorrGroup.isElem_eq_true_iff
+     (.const d23),
    schnorrGroups.computableInPolyTime_elGamalBitDecryptOpt (.const d23),
    schnorrGroups.isPPT_elGamalBitRerandAdversary (.const d23)⟩
 
 example (n : ℕ) :
     let game (bit : Bool) := ProbComp.eval (cca2Game encBool
       (schnorrGroups.elGamalKeyGenProb fun _ => d23)
-      (schnorrGroups.elGamalEncryptProb schnorrGroups.encodeBit fun _ => d23)
+      (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem schnorrGroups.encodeBit fun _ => d23)
       (schnorrGroups.elGamalBitDecryptOpt fun _ => d23)
       (schnorrGroups.elGamalBitRerandAdversary fun _ => d23) bit n)
     (∀ bit, game bit = PMF.pure bit) ∧ Game.advantage (game false) (game true) = 1 :=
   let hcorr := fun _ hkeys b _ hct =>
-    schnorrGroups.elGamalBitDecryptOpt_elGamalEncryptProb (fun _ => d23) n hkeys b hct
-  ⟨fun bit => schnorrGroups.eval_cca2Game_elGamalBitRerandAdversary hcorr bit,
-   schnorrGroups.advantage_cca2Game_elGamalBitRerandAdversary hcorr⟩
+    schnorrGroups.elGamalBitDecryptOpt_elGamalEncryptProb SchnorrGroup.isElem_eq_true_iff
+      (fun _ => d23) n hkeys b hct
+  ⟨fun bit => schnorrGroups.eval_cca2Game_elGamalBitRerandAdversary
+      SchnorrGroup.isElem_eq_true_iff (by decide) hcorr bit,
+   schnorrGroups.advantage_cca2Game_elGamalBitRerandAdversary
+      SchnorrGroup.isElem_eq_true_iff (by decide) hcorr⟩
 
 -- Concrete `elGamalBitDecryptOpt` checks on `d23`: honest encryptions of `false` (`0 = 1 mod 23`)
 -- and `true` (`g = 2 mod 23`) decrypt to `some false` and `some true`, while the mauled ciphertext
@@ -197,12 +223,13 @@ example : (schnorrGroups.elGamalMaulAdversary schnorrGroups.encodeBit (fun _ => 
 example (n : ℕ) :
     let game (bit : Bool) := ProbComp.eval (cca2GameOn (fun _ _ _ _ => true) encBits
       (schnorrGroups.elGamalKeyGenProb fun _ => d23)
-      (schnorrGroups.elGamalEncryptProb schnorrGroups.encodeBit fun _ => d23)
+      (schnorrGroups.elGamalEncryptProb SchnorrGroup.isElem schnorrGroups.encodeBit fun _ => d23)
       (schnorrGroups.elGamalDecryptOpt fun _ => d23)
       (schnorrGroups.elGamalMaulAdversary schnorrGroups.encodeBit (fun _ => d23)
         (fun _ => false) (fun _ => true)) bit n)
     Game.advantage (game false) (game true) = 1 :=
-  schnorrGroups.advantage_cca2GameOn_elGamalMaulAdversary (fun _ => rfl)
+  schnorrGroups.advantage_cca2GameOn_elGamalMaulAdversary SchnorrGroup.isElem_eq_true_iff
+    (fun _ => rfl)
     (schnorrGroups.encodeBit_eq_encode_bitElement d23 false)
     (schnorrGroups.encodeBit_eq_encode_bitElement d23 true)
     ((schnorrGroups.bitElement_injective d23).ne Bool.false_ne_true)
@@ -223,8 +250,9 @@ example {F : PrimeOrderGroupFamily} {isElem : F.Desc × List Bool → Bool} {d :
     (hd : ComputableInPolyTime d encUnary F.encDesc)
     (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d)) :
     ¬ INDCCA2On (fun n _ m₀ m₁ => isElem (d n, m₀) && isElem (d n, m₁)) encBits encBits
-      (F.elGamalKeyGenProb d) (F.elGamalEncryptProb (fun _ m => m) d) (F.elGamalDecryptOpt d) :=
-  F.not_indcca2On_elGamalGroupEncryptProb hd fun n _ => by
+      (F.elGamalKeyGenProb d) (F.elGamalEncryptProb isElem (fun _ m => m) d)
+      (F.elGamalDecryptOpt d) :=
+  F.not_indcca2On_elGamalGroupEncryptProb hmem hd fun n _ => by
     rw [Bool.and_eq_true, hmem, hmem]
     exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
 
@@ -426,21 +454,24 @@ private theorem concrete_bit_elgamal_refutation_d23 :
           (game (schnorrDecodableGroups.toPrimeOrderGroupFamily.elGamalKeyGenProb
               fun _ => d23)
             (schnorrDecodableGroups.toPrimeOrderGroupFamily.elGamalEncryptProb
+              schnorrDecodableGroups.isElem
               schnorrDecodableGroups.toPrimeOrderGroupFamily.encodeBit fun _ => d23)
             adversary false n))
         (fun adversary n => ProbComp.eval
           (game (schnorrDecodableGroups.toPrimeOrderGroupFamily.elGamalKeyGenProb
               fun _ => d23)
             (schnorrDecodableGroups.toPrimeOrderGroupFamily.elGamalEncryptProb
+              schnorrDecodableGroups.isElem
               schnorrDecodableGroups.toPrimeOrderGroupFamily.encodeBit fun _ => d23)
             adversary true n))
         (WithinStageControl encBool) (fun _ _ => (0 : ℝ≥0)) := by
-  obtain ⟨B, _, _, hw⟩ := (isPPT_elGamalZeroExponentAdversary
+  obtain ⟨B, _, _, hw⟩ := (isPPT_elGamalUnitExponentAdversary
     schnorrDecodableGroups.toPrimeOrderGroupFamily
     (ComputableInPolyTime.const d23)).exists_withinStageControl
-  refine @not_indcpaControlWithin_elGamalBitEncryptProb
-    schnorrDecodableGroups.toPrimeOrderGroupFamily _ _ 6 B (hw 6) ?_
-  change (0 : ℝ≥0) < (11 : ℝ≥0)⁻¹ - 2 / 2 ^ 6
+  refine not_indcpaControlWithin_elGamalBitEncryptProb
+    schnorrDecodableGroups.toPrimeOrderGroupFamily
+    schnorrDecodableGroups.isElem_eq_true_iff 6 B (hw 6) ?_
+  change (0 : ℝ≥0) < (11 : ℝ≥0)⁻¹ - 1 / 2 ^ 6
   norm_num
 
 private theorem concrete_kem_constKdf_refutation_d23 :
@@ -450,17 +481,20 @@ private theorem concrete_kem_constKdf_refutation_d23 :
             (schnorrDecodableGroups.toPrimeOrderGroupFamily.elGamalKeyGenProb
               fun _ => d23)
             (schnorrDecodableGroups.toPrimeOrderGroupFamily.hashedElGamalEncapsProb
+              schnorrDecodableGroups.isElem
               (fun _ => List.replicate 4 false) fun _ => d23) D m))
         (fun D m => ProbComp.eval
           (Encryption.kemIdealGame (fun _ => 4)
             (schnorrDecodableGroups.toPrimeOrderGroupFamily.elGamalKeyGenProb
               fun _ => d23)
             (schnorrDecodableGroups.toPrimeOrderGroupFamily.hashedElGamalEncapsProb
+              schnorrDecodableGroups.isElem
               (fun _ => List.replicate 4 false) fun _ => d23) D m))
         WithinDistinguisherControl (fun _ _ => (1 : ℝ≥0) / 2) := by
   obtain ⟨B, _, hw⟩ := exists_withinControlProfile_of_isPPTOn (isPPT_constKdfKEMDistinguisher 4)
   exact schnorrDecodableGroups.toPrimeOrderGroupFamily.not_kemControlWithin_constKdf
-    (fun _ => d23) B (hw 6) (lt_tsub_iff_right.mpr (by norm_num))
+    schnorrDecodableGroups.isElem_eq_true_iff (fun _ => d23) B (hw 6)
+    (lt_tsub_iff_right.mpr (by norm_num))
 
 private theorem concrete_hybrid_constKdf_refutation_d23 :
     ¬ Game.IndistinguishableWithin
@@ -469,6 +503,7 @@ private theorem concrete_hybrid_constKdf_refutation_d23 :
               fun _ => d23)
             (hybridEncrypt
               (schnorrDecodableGroups.toPrimeOrderGroupFamily.hashedElGamalEncapsProb
+                schnorrDecodableGroups.isElem
                 (fun _ => List.replicate (4 + 1) false) fun _ => d23)
               (Encryption.otpKeyWordEncrypt (fun _ => 4 + 1)))
             adversary false m))
@@ -477,24 +512,27 @@ private theorem concrete_hybrid_constKdf_refutation_d23 :
               fun _ => d23)
             (hybridEncrypt
               (schnorrDecodableGroups.toPrimeOrderGroupFamily.hashedElGamalEncapsProb
+                schnorrDecodableGroups.isElem
                 (fun _ => List.replicate (4 + 1) false) fun _ => d23)
               (Encryption.otpKeyWordEncrypt (fun _ => 4 + 1)))
             adversary true m))
         (WithinStageControl encBits) (fun _ _ => (1 : ℝ≥0) / 2) := by
   obtain ⟨B, _, _, hw⟩ := (isPPT_constKdfHybridAdversary 4).exists_withinStageControl
   exact schnorrDecodableGroups.toPrimeOrderGroupFamily.not_indcpaControlWithin_hybrid_constKdf
-    (fun _ => d23) B (hw 6) (by norm_num)
+    schnorrDecodableGroups.isElem_eq_true_iff (fun _ => d23) B (hw 6) (by norm_num)
 
 -- Positive hoisted-quantifier witness: `indcpaControlWithin_elGamalBitEncryptProb` fixes a single
 -- `F`-only `(kGlue, sGlue, c, d)` before `(desc, n, B, δ)` are chosen; for any polynomially
 -- bounded `B`, the wrapper profile `W` is polynomially bounded, and gating `ε` on all
--- finite-control dimensions at `k = n` recovers `≤ 2 * δ + 4 / 2 ^ n < 1` whenever `4 ≤ n` and
--- `δ ≤ 1 / 4`.
+-- finite-control dimensions at `k = n` recovers `≤ 2 * δ + 4 * q⁻¹ + 4 / 2 ^ n < 1` whenever
+-- `4 ≤ n`, `32 ≤ F.order (desc n)`, and `δ ≤ 1 / 4`.
 open scoped Classical in
-example (F : PrimeOrderGroupFamily) :
+example (F : PrimeOrderGroupFamily) {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d)) :
     ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
       ∀ (desc : ℕ → F.Desc) (n : ℕ) (B : StageControlProfile) (δ : ℝ≥0),
         4 ≤ n →
+        32 ≤ F.order (desc n) →
         PolynomiallyBounded B.choose.profile →
         PolynomiallyBounded B.guess.profile →
         δ ≤ 1 / 4 →
@@ -508,30 +546,32 @@ example (F : PrimeOrderGroupFamily) :
             ∀ adversary, WithinStageControl encBool n B adversary →
               Game.advantage
                   (ProbComp.eval (game (F.elGamalKeyGenProb desc)
-                    (F.elGamalEncryptProb F.encodeBit desc) adversary false n))
+                    (F.elGamalEncryptProb isElem F.encodeBit desc) adversary false n))
                   (ProbComp.eval (game (F.elGamalKeyGenProb desc)
-                    (F.elGamalEncryptProb F.encodeBit desc) adversary true n)) ≤
-                2 * δ + 4 / 2 ^ n ∧
+                    (F.elGamalEncryptProb isElem F.encodeBit desc) adversary true n)) ≤
+                2 * δ + 4 * (F.order (desc n) : ℝ≥0)⁻¹ + 4 / 2 ^ n ∧
               Game.advantage
                   (ProbComp.eval (game (F.elGamalKeyGenProb desc)
-                    (F.elGamalEncryptProb F.encodeBit desc) adversary false n))
+                    (F.elGamalEncryptProb isElem F.encodeBit desc) adversary false n))
                   (ProbComp.eval (game (F.elGamalKeyGenProb desc)
-                    (F.elGamalEncryptProb F.encodeBit desc) adversary true n)) < 1 := by
-  obtain ⟨kGlue, sGlue, c, d, hc, hd, hbit⟩ := F.indcpaControlWithin_elGamalBitEncryptProb
+                    (F.elGamalEncryptProb isElem F.encodeBit desc) adversary true n)) < 1 := by
+  obtain ⟨kGlue, sGlue, c, d, hc, hd, hbit⟩ := F.indcpaControlWithin_elGamalBitEncryptProb hmem
   refine ⟨kGlue, sGlue, c, d, hc, hd, ?_⟩
-  intro desc n B δ hn hBc hBg hδ W ε hDDH
+  intro desc n B δ hn hord hBc hBg hδ W ε hDDH
   refine ⟨polynomiallyBounded_twoStageWrapperSteps hBc hBg, fun adversary hA => ?_⟩
   have hle := hbit hDDH n B adversary hA
   have hε : ε n W = δ :=
     ite_eq_left_iff.mpr fun h => absurd ⟨rfl, le_rfl, le_rfl, fun _ => le_rfl⟩ h
-  change Game.advantage _ _ ≤ 2 * ε n W + 4 / 2 ^ n at hle
+  change Game.advantage _ _ ≤ 2 * ε n W + 4 * (F.order (desc n) : ℝ≥0)⁻¹ + 4 / 2 ^ n at hle
   rw [hε] at hle
   have hpow : (4 : ℝ≥0) / 2 ^ n ≤ (4 : ℝ≥0) / 2 ^ 4 :=
     div_le_div_of_nonneg_left (by norm_num) (by positivity) (pow_le_pow_right₀ (by norm_num) hn)
+  have hq : 4 * (F.order (desc n) : ℝ≥0)⁻¹ ≤ 4 * (32 : ℝ≥0)⁻¹ :=
+    mul_le_mul_of_nonneg_left
+      (inv_anti₀ (by norm_num) (by exact_mod_cast hord)) (by norm_num)
   refine ⟨hle, hle.trans_lt ?_⟩
   have h2δ : 2 * δ ≤ 1 / 2 := (mul_le_mul_of_nonneg_left hδ (by norm_num)).trans_eq (by norm_num)
-  exact (add_lt_add_of_le_of_lt h2δ
-    (hpow.trans_lt (by norm_num : (4 : ℝ≥0) / 2 ^ 4 < 1 / 2))).trans_eq (by norm_num)
+  exact (add_le_add (add_le_add h2δ hq) hpow).trans_lt (by norm_num)
 
 -- Length-preserving variable-length OTP DEM: XORs `m` with the `min m.length k.length` prefix of
 -- `k`. Preserves length on every `m` with `m.length ≤ k.length` (truncating `m` to `k.length`
@@ -641,15 +681,20 @@ private theorem demKeyGameOn_eqLen_lenPreservingOtpSym_zero :
 -- length-preserving equal-length DEM `lenPreservingOtpSym`: one overhead tuple extracted before
 -- `(n, B, δD, δK)` yields polynomially bounded profiles `WD`, `WK` for every polynomially bounded
 -- `B`, and gating `εDDH`/`εKDF` on all finite-control dimensions at `k = n` recovers
--- `≤ 2 * δD + 2 * δK + 8 / 2 ^ n < 1` whenever `5 ≤ n` and `δD + δK ≤ 1 / 4`.
+-- `≤ 2 * δD + 2 * δK + 8 * q⁻¹ + 8 / 2 ^ n < 1` whenever `5 ≤ n`, `64 ≤ F.order (desc n)`, and
+-- `δD + δK ≤ 1 / 4`.
 open scoped Classical in
-example {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {desc : ℕ → F.Desc}
+example {F : PrimeOrderGroupFamily} {isElem : F.Desc × List Bool → Bool}
+    {H : F.Desc × List Bool → List Bool} {desc : ℕ → F.Desc}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
     (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits)
     (hdesc : ComputableInPolyTime desc encUnary F.encDesc) :
     ∃ (kD sD cD dD kK sK cK dK kT sT cT dT : ℕ),
       1 ≤ cD ∧ 1 ≤ dD ∧ 1 ≤ cK ∧ 1 ≤ dK ∧ 1 ≤ cT ∧ 1 ≤ dT ∧
       ∀ (n : ℕ) (B : StageControlProfile) (δD δK : ℝ≥0),
         5 ≤ n →
+        64 ≤ F.order (desc n) →
         PolynomiallyBounded B.choose.profile →
         PolynomiallyBounded B.guess.profile →
         δD + δK ≤ 1 / 4 →
@@ -671,18 +716,18 @@ example {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {des
               let adv := Game.advantage
                 (ProbComp.eval (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length)
                   (F.elGamalKeyGenProb desc)
-                  (hybridEncrypt (F.hashedElGamalEncapsProb H desc) lenPreservingOtpSym)
+                  (hybridEncrypt (F.hashedElGamalEncapsProb isElem H desc) lenPreservingOtpSym)
                   adversary false n))
                 (ProbComp.eval (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length)
                   (F.elGamalKeyGenProb desc)
-                  (hybridEncrypt (F.hashedElGamalEncapsProb H desc) lenPreservingOtpSym)
+                  (hybridEncrypt (F.hashedElGamalEncapsProb isElem H desc) lenPreservingOtpSym)
                   adversary true n))
-              adv ≤ 2 * δD + 2 * δK + 8 / 2 ^ n ∧ adv < 1 := by
+              adv ≤ 2 * δD + 2 * δK + 8 * (F.order (desc n) : ℝ≥0)⁻¹ + 8 / 2 ^ n ∧ adv < 1 := by
   obtain ⟨kD, sD, cD, dD, kK, sK, cK, dK, kT, sT, cT, dT, _, _, _, _, _, _, _, _,
       hcD, hdD, hcK, hdK, hcT, hdT, -, -, -, -, hword⟩ :=
-    wordIndcpaControlWithin_hybrid_hashedElGamal hH hdesc isPPTOn_lenPreservingOtpSym
+    wordIndcpaControlWithin_hybrid_hashedElGamal hisElem hmem hH hdesc isPPTOn_lenPreservingOtpSym
   refine ⟨kD, sD, cD, dD, kK, sK, cK, dK, kT, sT, cT, dT, hcD, hdD, hcK, hdK, hcT, hdT, ?_⟩
-  intro n B δD δK hn hBc hBg hδ WD WK εDDH εKDF hDDH hKDF
+  intro n B δD δK hn hord hBc hBg hδ WD WK εDDH εKDF hDDH hKDF
   have hT := polynomiallyBounded_twoStageWrapperSteps (c := cT) (d := dT) hBc hBg
   refine ⟨polynomiallyBounded_prepareSteps hT, polynomiallyBounded_prepareSteps hT,
     fun adversary hA => ?_⟩
@@ -691,16 +736,19 @@ example {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {des
     ite_eq_left_iff.mpr fun h => absurd ⟨rfl, le_rfl, le_rfl, fun _ => le_rfl⟩ h
   have hK : εKDF n WK = δK :=
     ite_eq_left_iff.mpr fun h => absurd ⟨rfl, le_rfl, le_rfl, fun _ => le_rfl⟩ h
-  change Game.advantage _ _ ≤ 2 * εDDH n WD + 2 * εKDF n WK + 0 + 8 / 2 ^ n at hle
+  change Game.advantage _ _ ≤
+    2 * εDDH n WD + 2 * εKDF n WK + 0 + 8 * (F.order (desc n) : ℝ≥0)⁻¹ + 8 / 2 ^ n at hle
   rw [hD, hK, add_zero] at hle
   have hpow : (8 : ℝ≥0) / 2 ^ n ≤ (8 : ℝ≥0) / 2 ^ 5 :=
     div_le_div_of_nonneg_left (by norm_num) (by positivity) (pow_le_pow_right₀ (by norm_num) hn)
+  have hq : 8 * (F.order (desc n) : ℝ≥0)⁻¹ ≤ 8 * (64 : ℝ≥0)⁻¹ :=
+    mul_le_mul_of_nonneg_left
+      (inv_anti₀ (by norm_num) (by exact_mod_cast hord)) (by norm_num)
   refine ⟨hle, hle.trans_lt ?_⟩
   have hsum : 2 * δD + 2 * δK ≤ 1 / 2 :=
     ((mul_add 2 δD δK).symm.trans_le (mul_le_mul_of_nonneg_left hδ (by norm_num))).trans_eq
       (by norm_num)
-  exact (add_lt_add_of_le_of_lt hsum
-    (hpow.trans_lt (by norm_num : (8 : ℝ≥0) / 2 ^ 5 < 1 / 2))).trans_eq (by norm_num)
+  exact (add_le_add (add_le_add hsum hq) hpow).trans_lt (by norm_num)
 
 end CslibFrontierTests.Crypto.ElGamalConcrete
 

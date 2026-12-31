@@ -220,7 +220,7 @@ example (d : ℕ → schnorrDecodableGroups.Desc)
     (hDDH_pure : schnorrDecodableGroups.toPrimeOrderGroupFamily.DDH (fun n => PMF.pure (d n))) :
     INDCPAOn (schnorrDecodableGroups.elGamalGroupValid d) encBits
       (schnorrDecodableGroups.elGamalKeyGenProb d)
-      (schnorrDecodableGroups.elGamalEncryptProb (fun _ m => m) d) :=
+      (schnorrDecodableGroups.elGamalEncryptProb schnorrDecodableGroups.isElem (fun _ m => m) d) :=
   DecodablePrimeOrderGroupFamily.DDH.indcpaOn_elGamalGroupEncryptProb hDDH_pure hd
 
 /-! ### Large-exponent modular square-and-multiply regressions (`SchnorrGroup.smul`, `ofPowMod`) -/

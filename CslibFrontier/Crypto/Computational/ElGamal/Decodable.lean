@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Decodable
 public import CslibFrontier.Crypto.Computational.ElGamal.ProbComp
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 
 /-!
 # Decodable group-element ElGamal `INDCPAOn` without `valid` stand-ins
@@ -35,8 +34,8 @@ typed-message encoders (`encodeBit`), additional client-side challenge constrain
 ## Main results
 
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.DDH.indcpaOn_elGamalGroupEncryptProb`: native
-  `Encryption.INDCPAOn` security of `(F.elGamalKeyGenProb d, F.elGamalEncryptProb (fun _ m => m)
-  d)` under DDH for `d : ℕ → F.Desc`.
+  `Encryption.INDCPAOn` security of `(F.elGamalKeyGenProb d, F.elGamalEncryptProb F.isElem
+  (fun _ m => m) d)` under DDH for `d : ℕ → F.Desc`.
 -/
 
 public section
@@ -85,8 +84,8 @@ theorem DDH.indcpaOn_elGamalGroupEncryptProb {F : DecodablePrimeOrderGroupFamily
     {d : ℕ → F.Desc} (hDDH : F.toPrimeOrderGroupFamily.DDH (fun n => PMF.pure (d n)))
     (hd : ComputableInPolyTime d encUnary F.encDesc) :
     INDCPAOn (F.elGamalGroupValid d) encBits (F.elGamalKeyGenProb d)
-      (F.elGamalEncryptProb (fun _ m => m) d) :=
-  hDDH.indcpaOn_elGamalEncryptProb_on
+      (F.elGamalEncryptProb F.isElem (fun _ m => m) d) :=
+  hDDH.indcpaOn_elGamalEncryptProb_on F.isElem_eq_true_iff
     (F.computableInPolyTime_elGamalGroupValid hd)
     (F.admitsGroupElementsOn_elGamalGroupValid d)
     (.snd F.encDesc encBits)

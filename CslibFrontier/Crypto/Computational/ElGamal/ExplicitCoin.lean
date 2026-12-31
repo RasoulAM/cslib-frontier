@@ -23,7 +23,7 @@ outputs `(g^α, α)`, `E_a(u, x; β)` outputs `(g^β, u^β x)`, and `D_a(α, (v,
 `elGamalExplicitCoinPKE q g` specializes `sample` to the exact uniform distribution `$ᵗ ZMod q`
 (for `q ≠ 0`). The definition and its correctness (`elGamalExplicitCoinPKEWith_correct`) need
 neither `q ≠ 0`, that `q` is prime, nor that `g` generates `G`. The module imports no group
-family: the fair-coin instantiation with `PrimeOrderGroupFamily.sampleExp` is in
+family: the fair-coin instantiation with `PrimeOrderGroupFamily.sampleNonzeroExp` is in
 `CslibFrontier/Crypto/Computational/ElGamal/ProbComp.lean`, and the reduction to CDH is in
 `CslibFrontier/Crypto/Computational/ElGamal/OneWay.lean`.
 
