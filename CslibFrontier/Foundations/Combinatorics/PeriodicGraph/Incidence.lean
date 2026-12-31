@@ -9,7 +9,10 @@ module
 
 public import CslibFrontier.Foundations.Combinatorics.PeriodicGraph
 public import Mathlib.SetTheory.Cardinal.Finite
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.List.OfFn
 
 /-!
 # Edge incidences and degrees in a periodic lift
@@ -34,12 +37,15 @@ structure Incidence (E : Type*) where
   atTarget : Bool
   deriving DecidableEq
 
+/-- An edge end is indexed by its edge and a Boolean endpoint tag. -/
+def Incidence.equivProd (E : Type*) : E × Bool ≃ Incidence E where
+  toFun p := ⟨p.1, p.2⟩
+  invFun i := (i.edge, i.atTarget)
+  left_inv _ := rfl
+  right_inv _ := rfl
+
 instance {E : Type*} [Fintype E] : Fintype (Incidence E) :=
-  Fintype.ofEquiv (E × Bool)
-    { toFun := fun p => ⟨p.1, p.2⟩
-      invFun := fun i => (i.edge, i.atTarget)
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
+  Fintype.ofEquiv (E × Bool) (Incidence.equivProd E)
 
 /-- The protovertex at the indicated end of the protoedge. -/
 @[expose] def protoVertex (G : PeriodicGraph V d) (i : Incidence (Fin G.edges.length)) : V :=
@@ -48,6 +54,14 @@ instance {E : Type*} [Fintype E] : Fintype (Incidence E) :=
 /-- The ends of the protoedges incident to the given protovertex. -/
 abbrev ProtoEnds (G : PeriodicGraph V d) (v : V) :=
   {i : Incidence (Fin G.edges.length) // G.protoVertex i = v}
+
+/-- Every protoedge end in a well-formed presentation names a listed vertex. -/
+theorem IsWellFormed.protoVertex_mem (hG : G.IsWellFormed) (i : Incidence (Fin G.edges.length)) :
+    G.protoVertex i ∈ G.vertices := by
+  have he := hG.2 _ (List.getElem_mem i.edge.isLt)
+  cases hb : i.atTarget
+  · simpa [protoVertex, hb] using he.1
+  · simpa [protoVertex, hb] using he.2
 
 /-- The vertex copy at the indicated end of the lifted edge. -/
 @[expose] def Incidence.vertexCopy (i : Incidence G.EdgeCopy) : VertexCopy V d :=
@@ -111,6 +125,25 @@ protoedge ends at its protovertex. Parallel edges and both ends of loops remain 
 /-- Degree counts protoedge ends, so a loop contributes two. -/
 @[expose] def degree [DecidableEq V] (G : PeriodicGraph V d) (v : V) : ℕ :=
   Fintype.card (G.ProtoEnds v)
+
+/-- The sum of the finite degrees is twice the number of protoedges, counting loops twice. -/
+theorem IsWellFormed.sum_degrees [DecidableEq V] (hG : G.IsWellFormed) :
+    (G.vertices.map G.degree).sum = 2 * G.edges.length := by
+  let E := Incidence (Fin G.edges.length)
+  let index (i : E) : Fin G.vertices.length :=
+    ⟨G.vertices.idxOf (G.protoVertex i), List.idxOf_lt_length_iff.mpr (hG.protoVertex_mem i)⟩
+  have hpos (i : E) : G.vertices[(index i).val] = G.protoVertex i :=
+    List.getElem_idxOf (index i).isLt
+  have fiber (v : Fin G.vertices.length) : {i : E // index i = v} ≃ G.ProtoEnds G.vertices[v.val] :=
+    Equiv.subtypeEquivRight fun i => ⟨fun hi => by rw [← hi, hpos], fun hi => by
+      apply Fin.ext
+      exact hG.1.getElem_inj_iff.mp ((hpos i).trans hi)⟩
+  have hcard : Fintype.card E = 2 * G.edges.length := by
+    rw [← Fintype.card_congr (Incidence.equivProd (Fin G.edges.length)), Fintype.card_prod,
+      Fintype.card_fin, Fintype.card_bool, Nat.mul_comm]
+  rw [← List.ofFn_getElem_eq_map, List.sum_ofFn, ← hcard,
+    ← Fintype.card_congr (Equiv.sigmaFiberEquiv index), Fintype.card_sigma]
+  exact Finset.sum_congr rfl fun v _ => (Fintype.card_congr (fiber v)).symm
 
 /-- The finite degree bound over listed protovertices. -/
 @[expose] def DegreeAtMost [DecidableEq V] (G : PeriodicGraph V d) (n : ℕ) : Prop :=
