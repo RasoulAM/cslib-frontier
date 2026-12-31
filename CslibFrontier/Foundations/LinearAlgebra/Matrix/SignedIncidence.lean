@@ -58,6 +58,12 @@ theorem signedIncidence_mulVec (f : E → R) (x : V) :
       ∑ e, (if x = tail e then f e else 0) - ∑ e, (if x = head e then f e else 0) := by
   simp [mulVec, dotProduct, signedIncidence, sub_mul, sum_sub_distrib]
 
+/-- The row product at a vertex with no incident arcs is zero. -/
+theorem signedIncidence_mulVec_eq_zero_of_ne (f : E → R) (x : V)
+    (htail : ∀ e, x ≠ tail e) (hhead : ∀ e, x ≠ head e) :
+    (signedIncidence R tail head *ᵥ f) x = 0 := by
+  simp only [signedIncidence_mulVec, htail, hhead, ite_false, sum_const_zero, sub_zero]
+
 variable {tail head} in
 /-- With zero net outflow at each vertex, the sum of arc values times
 head-minus-tail label differences vanishes. Only the arc index type needs to be finite. -/

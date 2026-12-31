@@ -84,8 +84,10 @@ theorem exists_integral_transshipment {V E : Type*} [Fintype E] [DecidableEq V]
         Equiv.apply_symm_apply] using congrFun hAz (idx.symm ⟨v, hv⟩)
     · have ht (e : E) : v ≠ tail e := fun h => hv (h ▸ memTail e)
       have hh (e : E) : v ≠ head e := fun h => hv (h ▸ memHead e)
+      rw [signedIncidence_mulVec_eq_zero_of_ne tail head _ v ht hh]
       apply Int.cast_injective (α := ℚ)
-      simpa [signedIncidence_mulVec, ht, hh] using congrFun hbalance v
+      simpa only [Int.cast_zero] using
+        (signedIncidence_mulVec_eq_zero_of_ne tail head x v ht hh).symm.trans (congrFun hbalance v)
 
 -- Two parallel unit arcs can each carry one half of a unit.
 private example :
