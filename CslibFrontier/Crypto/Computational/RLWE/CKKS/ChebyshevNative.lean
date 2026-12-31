@@ -844,7 +844,7 @@ theorem computableInPolyTime_ckksChebBSGSResidues {α : Type} {enc : α ↪ List
         _ _) (keys_qs_getD_le _ _ (Nat.le_add_right _ _)) ((Nat.le_add_right _ _).trans
         (Nat.le_add_right _ _))⟩)
     (fun x st g _ hinv =>
-      ⟨(pairAdjacent_length _ _).le.trans ((Nat.div_le_self _ _).trans hinv.1),
+      ⟨(ComputableInOWithOutput.pairAdjacent_mem_args st.1).1.trans hinv.1,
        (Nat.sub_le _ _).trans hinv.2.1, fun ct hct' =>
         let ⟨qCt, _, rCt, _, h⟩ := (ComputableInOWithOutput.pairAdjacent_mem_args st.1).2 ct hct'
         h ▸ ctAdd_bounded_of_mul (d x) ((keys x).qs.getD st.2 0) ((keys x).qs.getD (st.2 - 1) 0)

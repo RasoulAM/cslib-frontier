@@ -83,8 +83,6 @@ inherits the analytic input and no-wrap-around hypotheses from
   `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSDecryptResidues_eq`: exact semantic equivalences against
   `CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean`.
-* `Cslib.Crypto.RLWE.CKKS.pairAdjacent_length`: length identity for `pairAdjacent` shared with
-  `ChebyshevNative.lean`.
 * `Cslib.Crypto.RLWE.CKKS.decode_ckksChebBSGSDecryptResidues_eq_decrypt`,
   `Cslib.Crypto.RLWE.CKKS.decode_ckksChebBSGSDecryptResidues_error_le`: end-to-end decoding
   equivalence and error bound against `CKKS.decrypt` and `CKKS.decrypt_ckksChebBSGS_error_le`.
@@ -502,7 +500,7 @@ private theorem ckksChebBabyTable_len (d b ℓ maxBaby : ℕ) (K : CKKSLeveledKe
     (· ▸ (ckksScalar_len_q1 d _ _).1) (fun h => List.mem_singleton.mp h ▸ hct)
 
 /-- `pairAdjacent f l` has length `l.length / 2`. -/
-theorem pairAdjacent_length {α β : Type*} (f : α → α → β) :
+private theorem pairAdjacent_length {α β : Type*} (f : α → α → β) :
     ∀ l : List α, (pairAdjacent f l).length = l.length / 2
   | [] | [_] => by simp [pairAdjacent]
   | _ :: _ :: xs => by
