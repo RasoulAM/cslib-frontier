@@ -167,6 +167,8 @@ the areas it changed. Merged ones sit where they merged, in the lane of the libr
 largest net code-line change; open and closed ones where they were opened. Hover for details; click
 to open it on GitHub.</p>
 <div class="tiles" id="tiles"></div>
+<section id="reviews" aria-label="Contributor experience" hidden></section>
+<h2>Pull request history</h2>
 <div class="controls" style="margin-top:16px"><input type="search" id="q" placeholder="Search titles, e.g. Cook-Levin, WordRAM, perf" aria-label="Search pull requests">
 <span class="chips" id="kinds"></span><select id="author" aria-label="Author"></select><span class="small" id="stats"></span></div>
 <div class="card" style="padding:8px"><canvas id="galaxy" aria-label="Pull requests over time by area"></canvas></div>
@@ -450,6 +452,7 @@ def build(out: Path, H: h.History, census, charts: list[dict], sections: list[st
         "agents": {"activity": agents},
         "prs": {
             "prs": _pr_payload(pr_recs),
+            "reviews": (agents or {}).get("reviews"),
             "kinds": __import__("prs").KINDS,
             "charts": [c for c in charts if c["section"] == "Pull requests"],
         },

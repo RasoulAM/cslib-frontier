@@ -166,3 +166,56 @@ class Collection(unittest.TestCase):
         ]) as graphql:
             self.assertEqual(list(activity._reviews("o/r", [1], "token")), [newest, earlier])
         self.assertIn('before: "previous-page"', graphql.call_args.args[0])
+
+
+class ReviewSummary(unittest.TestCase):
+    now = dt.datetime(2026, 12, 31, tzinfo=dt.timezone.utc)
+
+    def test_decisions_across_pages_exclude_dismissals_and_comments(self):
+        def row(hour, state, oid, user):
+            return {"state": state, "submittedAt": f"2026-12-30T{hour:02}:00:00Z",
+                    "commit": {"oid": oid}, "author": {"login": user}, "body": "private text"}
+
+        def page(cursor, *rows):
+            return {"repository": {"p0": {"isDraft": False, "headRefOid": "new", "state": "OPEN",
+                    "reviews": {"pageInfo": {"hasPreviousPage": bool(cursor), "startCursor": cursor},
+                                "nodes": rows}}}}
+
+        log = {}
+        with patch.object(activity.github_prs, "graphql", side_effect=[
+            page("prev", row(4, "APPROVED", "new", "b"), row(5, "COMMENTED", "new", "a")),
+            page(None, row(1, "DISMISSED", "old", "c"), row(2, "CHANGES_REQUESTED", "old", "a")),
+        ]):
+            self.assertEqual(len(list(activity._reviews("o/r", [1], "token", log))), 4)
+        pr = {"number": 1, "createdAt": "2026-12-30T00:00:00Z", "state": "OPEN"}
+        report = activity.review_summary([pr], log, self.now)
+        self.assertEqual(report["open"], [[1, "mixed", int(self.now.timestamp()) - 20 * 3600]])
+        self.assertNotIn("private text", str(log))
+        log[1]["events"].append((int(self.now.timestamp()), "APPROVED", "new", "a"))
+        self.assertEqual(activity.review_summary([pr], log, self.now)["open"][0][1], "approved")
+
+    def test_drafts_missing_data_and_old_commits(self):
+        prs = [{"number": i, "createdAt": "2026-10-01", "state": "OPEN"} for i in range(6)]
+        log = {i: {"state": "OPEN", "headRefOid": "now", "isDraft": i == 0, "events": []}
+               for i in range(5)}
+        for i, oid in enumerate(["earlier", "now", ""], 2):
+            log[i]["events"].append((int(self.now.timestamp()), "CHANGES_REQUESTED", oid, "r"))
+        report = activity.review_summary(prs, log, self.now)
+        self.assertEqual([r[1] for r in report["open"]], ["first", "updated", "changes", "unknown"])
+        self.assertEqual(report["missing"], 1)
+        self.assertEqual(report["first"], {"n": 0, "median": None})
+
+    def test_merge_window_and_decision_denominators(self):
+        end = int(self.now.timestamp())
+        prs = [{"number": i, "createdAt": "2026-12-20", "state": "MERGED", "mergedAt": date}
+               for i, date in enumerate(["2026-12-24", "2026-12-31", "2026-12-31", "2026-12-31"])]
+        log = {i: {"state": "MERGED", "events": [(end - 30, "APPROVED", "a", "r")]}
+               for i in range(3)}
+        log[1]["events"] += [(end - 10, "APPROVED", "b", "s"),
+                             (end - 15, "CHANGES_REQUESTED", "a", "s"),
+                             (end + 1, "APPROVED", "b", "q")]
+        report = activity.review_summary(prs, log, self.now)
+        self.assertEqual(report["merged"], 3)
+        self.assertEqual(report["approval"], {"n": 2, "median": 20})
+        self.assertEqual(report["first"], {"n": 2, "median": 11 * 86400 - 30})
+        self.assertEqual(report["repeats"], 1)

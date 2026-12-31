@@ -32,7 +32,7 @@ the project homepage (`../`), the checked user guide (`../guide/`), complexity-c
 |---|---|
 | `index.html` | **Briefing.** Clickable headline tiles with 24-hour and 7-day deltas and daily sparklines; exact Tokei code/comment/blank/file breakdown across categories (when `tools/stats` data is present, with CSV/JSON links); 24-hour and 7-day change digest (largest changes, new, removed, grown, and shrunk modules, growth by area, night-over-night census and audit changes); interactive stacked area growth chart; and the chart gallery |
 | `quality.html` | **Quality observatory.** Six continuous health metrics computed directly from `main`: `scripts/proof_lengths.py` proof-body totals and median/p95/max length, `#18835` linked campaign progress (separate from repository-wide refactor context) since `913c03fc6f`, comment/string-masked `grind` adoption and `erw`/`unfold`/`by_cases` density, `≤ 1`-importer leaf ratio and top fan-in hubs (excluding `CslibFrontier.Init`), monolith inventory (`≥ 1,500L` / `> 2,000L`), and allowlists / baseline JSON debt / `scripts/` footprint (`#tab=...&area=...&q=...`) |
-| `prs.html` | **Pull requests.** Headline numbers (merged, last 7 days, time to merge, open now), an interactive galaxy of every pull request by time and area (with URL-hash filter persistence), and the PR charts |
+| `prs.html` | **Pull requests.** Headline numbers (merged, last 7 days, time to merge, open now), a contributor experience panel with review times and open PR filters, an interactive galaxy of every pull request by time and area (with URL-hash filter persistence), and the PR charts |
 | `agents.html` | **Workers.** Active public worker IDs in the last 7 and 30 days, daily trends, and GitHub accounts with links to evidence |
 
 The Books page also displays searchable citation indexes, including Katz–Lindell. These list
@@ -136,6 +136,16 @@ issues and pull requests. It scans 30 days of issue and PR descriptions, convers
 and submitted reviews. For a local rebuild without another GitHub fetch, pass
 `--agent-activity-json tools/viz/_site/agent-activity.json` or use a copy of the published summary.
 Add `--only cadence` for a quick rebuild of the pages and a single existing chart.
+
+The **Contributor experience** panel in `prs.html` reuses that review scan, including all
+open PRs so it can exclude drafts and compare review commits with the current head. Reports
+without the review summary omit the panel. For PRs merged in the last seven days, it counts
+submitted GitHub approvals and change requests through merge, including bots. Comments,
+dismissed reviews and pending reviews do not count. The first decision clock starts at opening,
+including time in draft. A later change request after any approval counts once per PR.
+The open list uses the latest decision per reviewer. An older request alongside a current
+approval is a prompt to inspect the thread. It cannot establish who is waiting on whom,
+whether a dismissal is warranted or whether the merge queue will accept the PR.
 
 A worker ID is active in a window when an eligible public work record names it. Counts
 deduplicate the same ID across repeated records and accounts. The account table shows each ID

@@ -32,6 +32,75 @@
   document.getElementById("tiles").innerHTML = tiles.map(([v, l, n]) =>
     `<div class="card tile"><div class="label">${esc(l)}</div><div class="value">${v}</div>${n ? `<div class="note">${esc(n)}</div>` : ""}</div>`).join("");
 
+  // Review times come from submitted GitHub decisions, including automated ones.
+  if (data.reviews) {
+    const report = data.reviews;
+    const root = document.getElementById("reviews");
+    const byNumber = new Map(open.map(r => [r.n, r]));
+    const rows = report.open.filter(([n]) => byNumber.has(n))
+      .sort(([a], [b]) => byNumber.get(a).created - byNumber.get(b).created);
+    const stages = new Map([
+      ["mixed", "Current approval and older change request"],
+      ["first", "No recorded decision"],
+      ["updated", "Only earlier commits reviewed"],
+      ["changes", "Changes requested on current commit"],
+      ["approved", "Current approval"],
+      ["unknown", "Review commit unavailable"],
+    ]);
+    const timing = sample => sample.n ? dur(sample.median) : "—";
+    const metrics = [
+      ["Opening to first decision", timing(report.first), "median · " + int(report.first.n) + " PRs"],
+      ["Last approval to merge", timing(report.approval), "median · " + int(report.approval.n) + " PRs"],
+      ["Changes after approval", int(report.repeats), "of " + int(report.approval.n) + " approved PRs"],
+    ];
+    root.hidden = false;
+    root.innerHTML = `
+      <h2>Contributor experience</h2>
+      <p class="sub">${int(report.merged)} PRs merged in the seven days ending ${esc(V.when(report.as_of))}.</p>
+      <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+        ${metrics.map(([label, value, note]) => `<div class="card tile"><div class="label">${label}</div>
+          <div class="value">${value}</div><div class="note">${note}</div></div>`).join("")}
+      </div>
+      <p class="small">Counts GitHub approvals and change requests, including automated reviews.
+        Excludes comments and dismissed reviews. Opening time includes time in draft.
+        Each median uses only PRs with the relevant decision.</p>
+      <div class="controls">
+        <strong>Open reviews</strong>
+        <select id="stage" style="max-width:100%" aria-label="Filter open reviews by decision"></select>
+        <label><input id="aged" type="checkbox"> Open at least 24 hours</label>
+        <span class="small" role="status" id="matches"></span>
+      </div>
+      <div class="card agent-table" style="max-height:300px">
+        <table aria-label="Open non-draft pull requests by age">
+          <thead><tr><th>Pull request</th><th>Review status</th><th class="r">Open for</th>
+            <th class="r">Last decision</th></tr></thead><tbody></tbody>
+        </table>
+      </div>
+      <p class="small">Oldest first, excluding drafts. An older request alongside a current approval
+        merits a check. Neither the age nor the review status identifies who needs to act.
+        ${report.missing ? int(report.missing) + " open PRs lack a matching snapshot." : ""}</p>`;
+    const filter = root.querySelector("#stage");
+    const aged = root.querySelector("#aged");
+    filter.add(new Option("All decisions (" + int(rows.length) + ")", ""));
+    for (const [key, label] of stages) {
+      const count = rows.filter(([, stage]) => stage === key).length;
+      if (count) filter.add(new Option(label + " (" + int(count) + ")", key));
+    }
+    const age = n => report.as_of - byNumber.get(n).created;
+    function showReviews() {
+      const visible = rows.filter(([n, stage]) => (!filter.value || filter.value === stage)
+        && (!aged.checked || age(n) >= 86400));
+      root.querySelector("#matches").textContent = int(visible.length) + " PRs";
+      root.querySelector("tbody").innerHTML = visible.map(([n, stage, last]) => `
+        <tr><td style="overflow-wrap:anywhere"><a href="${esc(V.pr(n))}">#${esc(String(n))} ${esc(byNumber.get(n).title)}</a></td>
+          <td>${esc(stages.get(stage))}</td><td class="r">${dur(age(n))}</td>
+          <td class="r">${last == null ? "—" : dur(report.as_of - last) + " ago"}</td></tr>`).join("")
+        || '<tr><td colspan="4">No open PRs match these filters.</td></tr>';
+    }
+    filter.onchange = aged.onchange = showReviews;
+    showReviews();
+  }
+
   // ---- galaxy ---------------------------------------------------------------------------------
   const lanes = [...meta.areas, "Tooling and docs", "Still open", "Closed unmerged"];
   const laneOf = (r) => (r.state === "OPEN" ? lanes.length - 2 : !r.merged ? lanes.length - 1 :
