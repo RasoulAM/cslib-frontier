@@ -92,9 +92,10 @@ register_result "downward-self-reducible-pspace-and-psel-eq-p" where
     https://www.dcs.warwick.ac.uk/people/academic/Mike.Paterson/papers/MIT-LCS-TM-126.pdf#page=5) \
     covering the strict length-decreasing specialization, off-path bitstring padding, \
     range-decidable transport extension, and arbitrary-encoding OR/AND folds; uninspected \
-    Balcazar1990, Selman1979, and HemaspaandraTorenvliet2003 remain background only. All Lean \
-    definitions, theorem statements, and proof bodies in CslibFrontier/ are unchanged since \
-    0a803fbeeece6d253339b4eb8564a10b071ba036."
+    Balcazar1990, Selman1979, and HemaspaandraTorenvliet2003 remain background only. At the \
+    reviewed head, the reviewer reported that the Lean definitions, theorem statements, and \
+    proof bodies in CslibFrontier/ were unchanged since 0a803fbeeece6d253339b4eb8564a10b071ba036. \
+    That historical comparison does not cover later heads."
 
 register_result "psel-ptt-dtt-ctt-closure" where
   title := "P-selective sets are closed under positive, disjunctive, and conjunctive truth-table \
@@ -133,15 +134,18 @@ register_result "psel-ptt-dtt-ctt-closure" where
     SAT.mem_P_of_polyTimePTTReducible_mem_PSel and P_eq_NP_of_mem_PSel_of_{ptt,dtt,ctt} obtain \
     SAT ∈ P encCNF and Cook–Levin P enc = NP enc for every encoding enc. Sources vs extensions: \
     Selman1982 (Definition 3, pp. 41–42; Theorem 6(iii)–(iv), pp. 43–44) establishes bitstring \
-    positive truth-table closure of PSel and the NP collapse (and also derives a many-one \
-    reduction in Theorem 6(iii), which is not formalized here); while Theorem 6(iv) is printed \
+    positive truth-table closure of PSel and the NP collapse. The many-one form of Theorem \
+    6(iii) is not formalized here; representing both direct decisions as target queries \
+    requires a member and a nonmember of the target. While Theorem 6(iv) is printed \
     for a positive truth-table complete set in NP, its proof on pp. 43–44 uses only a positive \
     truth-table reduction from SAT to the selective target, which directly supports the Lean \
     hardness formulation (P_eq_NP_of_mem_PSel_of_ptt and its encoded Cook–Levin corollary). The \
-    stronger theorem of BuhrmanTorenvlietVanEmdeBoas1993 (§2, Theorem 1, p. 202, yielding both \
-    many-one reducibility for nontrivial targets and selectivity; Corollary 7, p. 204, for the \
-    positive-Turing NP collapse) covers positive adaptive Turing reductions and is not \
-    formalized here. Uninspected background references: Selman1979 (for SAT ∈ PSel ⇒ SAT ∈ P; \
+    stronger positive adaptive Turing result for binary languages is registered separately as \
+    psel-positive-turing-one-query, following the proof of Theorem 1 in the inspected 1995 \
+    revision of Buhrman, Torenvliet and van Emde Boas. It gives selectivity and the \
+    at-most-one-query form without a nontriviality premise, and the many-one form for targets \
+    with a member and a nonmember. The positive adaptive Turing NP collapse remains unregistered. \
+    Uninspected background references: Selman1979 (for SAT ∈ PSel ⇒ SAT ∈ P; \
     abstract and bibliography only) and HemaspaandraTorenvliet2003 (§§5.3–5.4, pp. 85–93; \
     contents and index pp. 87–88 only)."
   review := .externalAgentReviewed
@@ -157,10 +161,11 @@ register_result "psel-ptt-dtt-ctt-closure" where
     pp. 43–44; https://www.scribd.com/document/951545789/Complexity-theory-Alan-Selman) for \
     bitstring positive truth-table closure of PSel and the NP collapse (explicitly \
     distinguishing Theorem 6(iv)'s printed NP-completeness statement from its proof-level \
-    SAT-to-selective positive truth-table hardness argument), and verified \
-    BuhrmanTorenvlietVanEmdeBoas1993 (DOI record \
-    https://www.sciencedirect.com/science/article/pii/002001909390146Z; Theorem 1, Corollary \
-    7) as the stronger positive adaptive Turing theorem, while uninspected Selman1979 and \
-    HemaspaandraTorenvliet2003 remain background only. All Lean definitions, theorem \
-    statements, and proof bodies in CslibFrontier/ are unchanged since \
-    0a803fbeeece6d253339b4eb8564a10b071ba036."
+    SAT-to-selective positive truth-table hardness argument). That review also cited the \
+    BuhrmanTorenvlietVanEmdeBoas1993 DOI record \
+    (https://www.sciencedirect.com/science/article/pii/002001909390146Z) for the stronger \
+    positive adaptive Turing theorem; the DOI citation is not verification of the journal text. \
+    Uninspected Selman1979 and HemaspaandraTorenvliet2003 remain background only. At the \
+    reviewed head, the reviewer reported that the Lean definitions, theorem statements, and \
+    proof bodies in CslibFrontier/ were unchanged since 0a803fbeeece6d253339b4eb8564a10b071ba036. \
+    That historical comparison does not cover later heads."

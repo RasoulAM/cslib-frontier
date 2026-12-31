@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.Oracle
 import CslibFrontier.Computability.Complexity.Classes.Oracle.CanonicalReplay
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Membership
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Replay.ListOracle
 import CslibFrontier.Tactic.PolyTime
 
@@ -24,9 +25,8 @@ is replaced by advice, or by a guessed list of its short members.
 
 The proof replays the computation, as a fixed finite machine under a polynomial clock
 (`Cslib.Complexity.ComputableInPolyTimeWithOracle.exists_replayOutput`), from its
-instruction-indexed transcript of oracle replies, built against the list one bit at a time
-(`Turing.MultiTapePTM.listReplyStep`, in
-`CslibFrontier/Computability/Machines/Turing/MultiTape/Probabilistic/Replay/ListOracle.lean`).
+instruction-indexed transcript of oracle replies, using list membership to answer requests
+(`Turing.MultiTapePTM.computableInPolyTime_oracleReplies`).
 Oracles that agree on the words no longer than the clock give the same transcript
 (`Turing.MultiTapePTM.oracleReplies_congr`).
 
@@ -65,19 +65,18 @@ theorem ComputableInPolyTimeWithOracle.exists_listOracle {f : α → β} {output
   have hinput' : ComputableInPolyTime (fun x : α × List (List Bool) => input x.1)
       (encProd input (encList encBits)) encBits :=
     (ComputableInPolyTime.fst input (encList encBits)).of_enc_eq fun _ => rfl
-  have hiter : ComputableInPolyTime
-      (fun x : α × List (List Bool) => (machine.listReplyStep (input x.1, x.2))^[T x.1] [])
-      (encProd input (encList encBits)) encBits :=
-    ComputableInPolyTime.iterateWith_of_bounded_growth (by polytime) (by polytime [T])
-      (by polytime) machine.computableInPolyTime_listReplyStep (.const 1) fun x answers => by
-        simp [Turing.MultiTapePTM.listReplyStep]
-  refine ⟨fun x =>
-      machine.replayOutput (input x.1) ((machine.listReplyStep (input x.1, x.2))^[T x.1] []),
-    q, by polytime, fun a ℓ hℓ => ?_⟩
-  -- the list's transcript is the canonical one: every query is shorter than the clock
-  dsimp only
-  rw [machine.iterate_listReplyStep, machine.oracleReplies_congr (g' := fun w => decide (w ∈ S))
-    _ fun w hw => decide_eq_decide.mpr (hℓ w hw.le)]
+  have hreply : ComputableInPolyTime
+      (fun p : (α × List (List Bool)) × List Bool => decide (p.2 ∈ p.1.2))
+      (encProd (encProd input (encList encBits)) encBits) encBool :=
+    .decide_mem (by polytime) (by polytime)
+  have htranscript := machine.computableInPolyTime_oracleReplies (g := fun x w => decide (w ∈ x.2))
+    (T := fun x => T x.1) hreply hinput' (by polytime [T])
+  refine ⟨_, q, machine.computableInPolyTime_replayOutput.comp (hinput'.prod htranscript),
+    fun a ℓ hℓ => ?_⟩
+  change machine.replayOutput (input a) (machine.oracleReplies (fun w => decide (w ∈ ℓ)) (T a)
+    (input a)) = output (f a)
+  rw [machine.oracleReplies_congr (g' := fun w => decide (w ∈ S)) _
+    fun w hw => decide_eq_decide.mpr (hℓ w hw.le)]
   exact hrun a
 
 /-- **A finite list can replace the oracle of a decision**: the Boolean form of

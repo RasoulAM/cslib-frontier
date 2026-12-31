@@ -18,7 +18,7 @@ import CslibFrontier.Foundations.Data.List.Sort
 import CslibFrontier.Tactic.PolyTime
 
 /-!
-# Selector chains, selector folds, and positive truth-table closure of `P`-selective sets
+# Selector chains and positive truth-table closure of `P`-selective sets
 
 Given a Boolean selector `g` for a set `A`, say that `x` *covers* `y`
 (`Cslib.Complexity.selectorCovers`) when `g` picks `x` over `y` in at least one argument order.
@@ -40,8 +40,12 @@ showing that `PSel` is downward closed under polynomial-time positive, disjuncti
 `Cslib.Complexity.PolyTimeDTTReducible.mem_PSel`,
 `Cslib.Complexity.PolyTimeCTTReducible.mem_PSel`), extending the bitstring positive truth-table
 closure of [Selman1982] (Definition 3, Theorem 6(iii)) to arbitrary encodings without `Inhabited` or
-decoder assumptions (the stronger positive adaptive Turing closure of
-[BuhrmanTorenvlietVanEmdeBoas1993], Theorem 1, is not formalized here). Combined with
+decoder assumptions. For binary languages the stronger positive adaptive Turing result is in
+`CslibFrontier/Computability/Complexity/Classes/Selective/PositiveTuring.lean`
+(`Cslib.Complexity.PolyTimePositiveTuringReducible.exists_one_query` and
+`Cslib.Complexity.PolyTimePositiveTuringReducible.mem_PSel`). Its many-one corollary follows
+the proof of Theorem 1 in [BuhrmanTorenvlietVanEmdeBoas1995], which requires a member and a
+nonmember of the target for that conversion, not the unqualified theorem sentence. Combined with
 `Cslib.Complexity.SAT.mem_P_of_mem_PSel` [Selman1979] and Cook–Levin, no `P`-selective set is
 `≤ₚₜₜᵖ`-hard (or `≤_dtt^p`-hard or `≤_ctt^p`-hard) for `NP` unless `P = NP` ([Selman1982],
 Theorem 6(iv), pp. 43–44, printed for a `≤ₚₜₜᵖ`-complete set in `NP` while its proof uses only a
@@ -55,8 +59,6 @@ positive truth-table reduction from `SAT` to the selective target; cf.
   `0, ..., r a - 1`.
 * `Cslib.Complexity.cutAnswers`: the `n`-bit answer word predicting `true` on the first `t`
   positions of an index chain.
-* `Cslib.Complexity.selectorWinner`, `Cslib.Complexity.selectorLoser`: polynomial-time tournament
-  folds preserving membership and non-membership, respectively.
 
 ## Main results
 
@@ -264,91 +266,6 @@ theorem computableInPolyTime_cutAnswers {γ : Type} {encIn : γ ↪ List Bool}
       (htake.comp (ComputableInPolyTime.fst encIn encUnary)) hpred
   exact ComputableInPolyTime.mapToBitsWithInput (ComputableInPolyTime.range.comp hn) hbit
 
-/-! ### Selector winner and loser folds -/
-
-/-- Left-fold tournament using a Boolean selector `g`: returns an element of `a :: l` that lies in
-`A` whenever any element of `a :: l` lies in `A`. -/
-@[expose] def selectorWinner {α : Type*} (g : α × α → Bool) (a : α) (l : List α) : α :=
-  l.foldl (fun acc x => if g (acc, x) then acc else x) a
-
-/-- Complement-selector tournament fold: returns an element of `a :: l` that lies outside `A`
-whenever any element of `a :: l` lies outside `A`. -/
-@[expose] def selectorLoser {α : Type*} (g : α × α → Bool) (a : α) (l : List α) : α :=
-  selectorWinner (fun p => !g p) a l
-
-/-- `selectorWinner` always outputs one of its input elements. -/
-theorem selectorWinner_mem_cons {α : Type*} (g : α × α → Bool) (a : α) (l : List α) :
-    selectorWinner g a l ∈ a :: l := by
-  induction l generalizing a with
-  | nil => exact List.mem_cons_self
-  | cons b bs ih =>
-    unfold selectorWinner at ih ⊢
-    rw [List.foldl_cons]
-    have hmem := ih (if g (a, b) then a else b)
-    rcases List.mem_cons.mp hmem with h | h
-    · rw [h]
-      by_cases hgb : g (a, b) = true <;> simp [hgb]
-    · exact List.mem_cons_of_mem a (List.mem_cons_of_mem b h)
-
-/-- If some element of `a :: l` lies in `A`, then `selectorWinner g a l ∈ A`. -/
-theorem selectorWinner_mem {α : Type*} {A : Set α} {g : α × α → Bool}
-    (hsel : ∀ x y, x ∈ A ∨ y ∈ A → (if g (x, y) then x else y) ∈ A) :
-    ∀ (a : α) (l : List α), (∃ x ∈ a :: l, x ∈ A) → selectorWinner g a l ∈ A
-  | a, [], ⟨x, hx, hxA⟩ => by
-    have hxa : x = a := by simpa using hx
-    simpa [selectorWinner, hxa] using hxA
-  | a, b :: bs, ⟨x, hx, hxA⟩ => by
-    unfold selectorWinner
-    rw [List.foldl_cons]
-    apply selectorWinner_mem hsel (if g (a, b) then a else b) bs
-    rcases List.mem_cons.mp hx with hxa | hxb
-    · exact ⟨_, List.mem_cons_self, hsel a b (.inl (hxa ▸ hxA))⟩
-    · rcases List.mem_cons.mp hxb with hxb' | hxbs
-      · exact ⟨_, List.mem_cons_self, hsel a b (.inr (hxb' ▸ hxA))⟩
-      · exact ⟨x, List.mem_cons_of_mem _ hxbs, hxA⟩
-
-/-- `selectorLoser` always outputs one of its input elements. -/
-theorem selectorLoser_mem_cons {α : Type*} (g : α × α → Bool) (a : α) (l : List α) :
-    selectorLoser g a l ∈ a :: l :=
-  selectorWinner_mem_cons (fun p => !g p) a l
-
-/-- If some element of `a :: l` lies outside `A`, then `selectorLoser g a l ∉ A`. -/
-theorem selectorLoser_notMem {α : Type*} {A : Set α} {g : α × α → Bool}
-    (hsel : ∀ x y, x ∈ A ∨ y ∈ A → (if g (x, y) then x else y) ∈ A)
-    (a : α) (l : List α) (h : ∃ x ∈ a :: l, x ∉ A) : selectorLoser g a l ∉ A :=
-  selectorWinner_mem (A := Aᶜ) (boolSelector_compl hsel) a l h
-
-/-- `selectorWinner` is computable in polynomial time. -/
-theorem computableInPolyTime_selectorWinner {α γ : Type} {encIn : γ ↪ List Bool}
-    {encA : α ↪ List Bool} {g : α × α → Bool} {init : γ → α} {list : γ → List α}
-    (hg : ComputableInPolyTime g (encProd encA encA) encBool)
-    (hinit : ComputableInPolyTime init encIn encA)
-    (hlist : ComputableInPolyTime list encIn (encList encA)) :
-    ComputableInPolyTime (fun x => selectorWinner g (init x) (list x)) encIn encA := by
-  have hstep : ComputableInPolyTime
-      (fun p : α × α => if g (p.1, p.2) then p.1 else p.2) (encProd encA encA) encA := by
-    polytime
-  have hcons : ComputableInPolyTime (fun x => init x :: list x) encIn (encList encA) := by
-    polytime
-  refine ComputableInPolyTime.foldl' hlist hinit hstep hcons.polyBounded_length fun x i _ => ?_
-  have hmem : ((list x).take i).foldl (fun acc y => if g (acc, y) then acc else y) (init x) ∈
-      init x :: list x := by
-    have hsub := selectorWinner_mem_cons g (init x) ((list x).take i)
-    unfold selectorWinner at hsub
-    rcases List.mem_cons.mp hsub with h | h
-    · rw [h]; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (List.mem_of_mem_take h)
-  exact SizedListEncoding.length_elem_le (encA := encA) (encL := encList encA) _ _ hmem
-
-/-- `selectorLoser` is computable in polynomial time. -/
-theorem computableInPolyTime_selectorLoser {α γ : Type} {encIn : γ ↪ List Bool}
-    {encA : α ↪ List Bool} {g : α × α → Bool} {init : γ → α} {list : γ → List α}
-    (hg : ComputableInPolyTime g (encProd encA encA) encBool)
-    (hinit : ComputableInPolyTime init encIn encA)
-    (hlist : ComputableInPolyTime list encIn (encList encA)) :
-    ComputableInPolyTime (fun x => selectorLoser g (init x) (list x)) encIn encA :=
-  computableInPolyTime_selectorWinner (ComputableInPolyTime.bool_not.comp hg) hinit hlist
-
 /-! ### Downward closure of `PSel` under positive truth-table reductions -/
 
 /-- Monotone cut comparison: if `valX` and `valY` are monotone Boolean functions on `0, ..., N`
@@ -426,8 +343,10 @@ private theorem computableInPolyTime_pttSelector {α β : Type} {encA : α ↪ L
 
 /-- **`PSel` is closed downward under unbounded polynomial-time positive truth-table reductions**,
 extending [Selman1982] (Definition 3 and Theorem 6(iii), pp. 41–44) to arbitrary injective
-encodings without `Inhabited` or decoder assumptions (cf. [BuhrmanTorenvlietVanEmdeBoas1993],
-Theorem 1, p. 202, for the stronger positive adaptive Turing closure). Sorting the combined queries
+encodings without `Inhabited` or decoder assumptions. For positive adaptive Turing reductions
+of binary languages, see `Cslib.Complexity.PolyTimePositiveTuringReducible.mem_PSel`
+in `CslibFrontier/Computability/Complexity/Classes/Selective/PositiveTuring.lean`.
+Sorting the combined queries
 of two inputs `(x, y)` collapses both monotone combiners to monotone functions of the cut index
 `t ≤ r x + r y`, yielding a polynomial-time Boolean selector. -/
 theorem PolyTimePTTReducible.mem_PSel {α β : Type} {encA : α ↪ List Bool} {encB : β ↪ List Bool}
