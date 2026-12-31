@@ -20,8 +20,6 @@ public import Mathlib.Data.List.OfFn
 
 * `Cslib.ForMathlib.List.zip_ofFn`: zipping two `List.ofFn` lists over the same `Fin n` equals
   tabulating the paired values.
-* `Cslib.ForMathlib.List.zip3_ofFn`: zipping three `List.ofFn` lists over the same `Fin n` equals
-  tabulating the tripled values.
 -/
 
 public section
@@ -35,12 +33,5 @@ theorem zip_ofFn {α β : Type*} {n : ℕ} (f : Fin n → α) (g : Fin n → β)
   intro i hi _
   simp only [List.length_zip, List.length_ofFn, min_self] at hi
   simp only [List.getElem_zip, List.getElem_ofFn]
-
-/-- Zipping three `List.ofFn` lists over `Fin n` yields the `List.ofFn` of their pointwise
-triples. -/
-theorem zip3_ofFn {α β γ : Type*} {n : ℕ} (f : Fin n → α) (g : Fin n → β) (h : Fin n → γ) :
-    (List.ofFn f).zip ((List.ofFn g).zip (List.ofFn h)) =
-      List.ofFn fun i => (f i, g i, h i) := by
-  simp [zip_ofFn]
 
 end Cslib.ForMathlib.List

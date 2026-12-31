@@ -322,10 +322,10 @@ theorem isKSK_kskEncrypt {d q ℓ : ℕ} (b : ℕ) (s s_in : Negacyclic (ZMod q)
     (ct : Ciphertext d q) : Ciphertext d q :=
   keySwitchWith ksk (polyDecomp b ℓ ct.mask) ct
 
-/-- `keySwitch` collapses to `⟨0, 0⟩` on a zero-body ciphertext whenever `b = 0 ∨ ℓ = 0`. -/
+/-- `keySwitch` collapses to `⟨0, ct.body⟩` whenever `b = 0 ∨ ℓ = 0`. -/
 theorem keySwitch_zero_of_or {d q b ℓ : ℕ} (hbl : b = 0 ∨ ℓ = 0)
-    (ksk : KeySwitchKey d q ℓ) (a : Negacyclic (ZMod q) d) :
-    keySwitch b ℓ ksk ⟨a, 0⟩ = ⟨0, 0⟩ := by
+    (ksk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) :
+    keySwitch b ℓ ksk ct = ⟨0, ct.body⟩ := by
   have hz : (Negacyclic.ofCoeffs fun _ => (0 : ℤ) : Negacyclic ℤ d) = 0 := Negacyclic.ext rfl
   have hz' : (Negacyclic.ofCoeffs (0 : Fin d → ZMod q) : Negacyclic (ZMod q) d) = 0 :=
     Negacyclic.ext rfl

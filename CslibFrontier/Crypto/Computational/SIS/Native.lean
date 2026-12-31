@@ -41,8 +41,7 @@ representation algebra; it supplies neither a new encryption algorithm nor a sec
   positive moduli and exact integer negacyclic products for all dimensions.
 * `addResidues_polyResidues`, `addResidues_replicate_zero`, `foldl_addResidues_replicate_zero`,
   `scaleResidues_polyResidues`,
-  `padResidues_eq_polyResidues`, `length_addResidues`, `length_subResidues`,
-  `length_foldl_addResidues`,
+  `padResidues_eq_polyResidues`, `length_foldl_addResidues`,
   `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`: the
   list and centered-residue operations match algebraic operations and preserve lengths.
 * `negacyclicMulResidues_zero_of_or`, `padResidues_eq_replicate_zero`,

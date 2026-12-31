@@ -369,7 +369,7 @@ theorem mkPartialsZip_eq {n d q : ℕ} (η : ℕ)
         (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       List.ofFn fun i => polyResidues (mkPartial η ct i (s i) (e_sm i)).coeffs := by
-  simp only [mkPartialsZip, mkCtResidues, polyVecResidues, Cslib.ForMathlib.List.zip3_ofFn,
+  simp only [mkPartialsZip, mkCtResidues, polyVecResidues, Cslib.ForMathlib.List.zip_ofFn,
     List.map_ofFn, Function.comp_def]
   exact congrArg List.ofFn <| funext fun i => by
     simpa [mkPartial, mkCtResidues, polyVecResidues] using
@@ -705,7 +705,7 @@ private theorem mkBGVDecryptResidues_zero_q0_t0 {n d : ℕ} (ct : MKCiphertext n
     negacyclicMulResidues_zero_of_or d 0 _ a (Or.inl fun _ hx => List.eq_of_mem_replicate hx)
   have hsh0 : mkPartialsZip d 0 0 (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
       (List.ofFn fun i => List.ofFn (e_sm i).coeffs) = List.replicate n (List.replicate d 0) := by
-    simp only [mkPartialsZip, mkCtResidues, polyVecResidues, Cslib.ForMathlib.List.zip3_ofFn,
+    simp only [mkPartialsZip, mkCtResidues, polyVecResidues, Cslib.ForMathlib.List.zip_ofFn,
       List.map_ofFn, Function.comp_def, hmask0]
     refine List.eq_replicate_iff.mpr ⟨by simp, fun _ hx => ?_⟩
     obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hx
