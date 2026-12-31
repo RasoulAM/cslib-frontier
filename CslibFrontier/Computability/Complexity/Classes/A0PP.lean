@@ -57,7 +57,7 @@ on members. On nonmembers it is nonnegative and strictly below half that thresho
   {A | ∃ g ∈ GapP enc, ∃ T : α → ℤ, ComputableInPolyTime T enc encIntBin ∧
     ∀ a, (a ∈ A → T a < g a) ∧ (a ∉ A → 0 ≤ g a ∧ 2 * g a < T a)}
 
-/-- Every A₀PP language has a strictly positive threshold witness. Where the old threshold
+/-- Every A₀PP language has a strictly positive threshold witness. Where the original threshold
 is nonpositive, the input must be a member, so use gap `2` and threshold `1`. -/
 theorem exists_pos_threshold_of_mem_A0PP {A : Set α} (hA : A ∈ A0PP enc) :
     ∃ g ∈ GapP enc, ∃ T : α → ℤ, ComputableInPolyTime T enc encIntBin ∧
