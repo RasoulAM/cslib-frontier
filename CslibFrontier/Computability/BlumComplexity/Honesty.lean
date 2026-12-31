@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.BlumComplexity.Basic
+import CslibFrontier.Computability.BlumComplexity.BoundedEval
 import CslibFrontier.Computability.BlumComplexity.Naming
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
@@ -20,6 +21,7 @@ has cost at most `g n (f n)`. Every complexity class of a computable bound has a
 with one computable `g` for all bounds. This file derives that from the naming theorem
 (`CslibFrontier.Computability.BlumComplexity.Naming`) and the fact that the members of a measured
 family are honest for one computable `g` [Odifreddi1999, Exercise VII.2.14(a)].
+Each `g`-honest partial function has a computable graph [Odifreddi1999, Exercise VII.2.14(c)].
 
 ## Conventions and scope
 
@@ -34,6 +36,15 @@ guarantees that `s e` halts there. The first Blum axiom gives a cost and the sec
 search for its exact value terminate. The source's hint takes a maximum rather than a sum.
 The sum bounds each term, so `s (encode i)` witnesses honesty once `x ≥ encode i`.
 
+Exercise VII.2.14(c) (printed p. 36, author PDF p. 47) assumes total computable `g` as in
+Definition VII.2.13 (printed p. 35, PDF p. 46). Its hint refers to Exercise VII.2.10(b)
+(printed p. 34, PDF p. 45), whose bounded test may use a different code with the same domain.
+Here the honesty witness is both the code tested within cost `g x z` and the code evaluated.
+The source permits any acceptable numbering; here the numbering is `Nat.Partrec.Code`.
+A finite table records the exact optional answers below the cutoff, where the cost test need
+not succeed. This decides the graph of one function, without computing exception tables
+uniformly from indices or deciding the function's domain.
+
 ## Main definitions
 
 * `Cslib.BlumComplexity.BlumMeasure.IsHonest`: `f` is `g`-honest.
@@ -42,6 +53,8 @@ The sum bounds each term, so `s (encode i)` witnesses honesty once `x ≥ encode
 
 * `Cslib.BlumComplexity.BlumMeasure.exists_isHonest_of_measured`: for a measured family
   of partial functions `f i`, one computable `g` makes every member `g`-honest.
+* `Cslib.BlumComplexity.BlumMeasure.computablePred_graph_of_isHonest`: an honest partial function
+  has a computable graph.
 * `Cslib.BlumComplexity.BlumMeasure.honesty_theorem`: **the honesty theorem**. One computable `g`
   gives every `C_t` of a computable `t` a computable `g`-honest name `t'`, with `C_{t'} = C_t`.
 
@@ -73,6 +86,43 @@ theorem isHonest_iff {g : ℕ → ℕ → ℕ} {f : ℕ →. ℕ} :
     Φ.IsHonest g f ↔
       ∃ c : Code, c.eval = f ∧ ∀ᶠ n in atTop, ∀ z ∈ f n, ∀ m ∈ Φ.cost c n, m ≤ g n z :=
   Iff.rfl
+
+/-- Every `g`-honest partial function has a computable graph
+[Odifreddi1999, Exercise VII.2.14(c)]. The bound `g` is total computable; the finite exceptional
+prefix is recorded separately for each function. This decides whether `f x` has a specified
+value, not whether `f x` is defined. -/
+theorem computablePred_graph_of_isHonest {g : ℕ → ℕ → ℕ} {f : ℕ →. ℕ}
+    (hg : Computable₂ g) (hf : Φ.IsHonest g f) :
+    ComputablePred fun q : ℕ × ℕ => q.2 ∈ f q.1 := by
+  classical
+  obtain ⟨c, hc, he⟩ := hf
+  obtain ⟨N, hN⟩ := eventually_atTop.1 he
+  let table : List (Option ℕ) := (List.range N).map fun n => (f n).toOption
+  have htable : Computable fun q : ℕ × ℕ => table[q.1]? :=
+    (Primrec.list_getElem?₁ table).to_comp.comp Computable.fst
+  have hcut : ComputablePred fun q : ℕ × ℕ => q.1 < N :=
+    ComputablePred.nat_lt Computable.fst (Computable.const N)
+  have htail : Computable fun q : ℕ × ℕ => Φ.evalWithin c q.1 (g q.1 q.2) :=
+    Φ.computable_evalWithin (Computable.const c) Computable.fst hg
+  have hsome : Computable fun q : ℕ × ℕ => some q.2 :=
+    Primrec.option_some.to_comp.comp Computable.snd
+  refine (ComputablePred.eq
+    (Computable.cond hcut.decide (Computable.option_getD htable (Computable.const none)) htail)
+    hsome).of_eq ?_
+  rintro ⟨n, z⟩
+  change cond (decide (n < N)) (table[n]?.getD none) (Φ.evalWithin c n (g n z)) = some z ↔
+    z ∈ f n
+  rw [Bool.cond_decide]
+  by_cases hn : n < N
+  · simp only [ite_eq_left hn, table, List.getElem?_map, List.getElem?_range hn, Option.map_some,
+      Option.getD_some, Part.toOption_eq_some_iff]
+  · rw [ite_eq_right hn, evalWithin_eq_some_iff, hc]
+    refine ⟨And.right, fun hz => ⟨?_, hz⟩⟩
+    have hd : (c.eval n).Dom := by
+      rw [hc]
+      exact Part.dom_iff_mem.2 ⟨z, hz⟩
+    obtain ⟨m, hm⟩ := Part.dom_iff_mem.1 ((Φ.dom_cost_iff c n).2 hd)
+    exact ⟨m, hm, hN n (Nat.le_of_not_gt hn) z hz m hm⟩
 
 namespace Honesty
 
