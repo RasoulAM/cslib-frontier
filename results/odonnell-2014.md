@@ -12,11 +12,11 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 150 | 14 | 9.3% | 136 | 101 | 0 | 19 | 0 | 16 | **74.3%** | 67.3% |
+| Definition | 150 | 14 | 9.3% | 136 | 102 | 0 | 18 | 0 | 16 | **75.0%** | 68.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 190 | 7 | 44 | 0 | 59 | **65.7%** | 63.8% |
 | Lemma | 142 | 76 | 53.5% | 66 | 48 | 1 | 4 | 0 | 13 | **74.2%** | 34.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 168 | 7 | 27 | 1 | 122 | **53.8%** | 39.8% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **507** | **15** | **94** | **1** | **210** | **63.1%** | **50.1%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 168 | 7 | 28 | 1 | 121 | **53.8%** | 39.8% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **508** | **15** | **94** | **1** | **209** | **63.2%** | **50.2%** |
 
 ### Rationale for non-reusable items
 
@@ -37,7 +37,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 62 | 3 | 1 | 0 | 1 | **97.0%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 65 | 5 | 1 | 1 | 5 | **90.9%** |
-| Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 26 | 1 | 12 | 0 | 25 | **42.2%** |
+| Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 27 | 1 | 12 | 0 | 24 | **43.8%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
 | Chapter 10 | Advanced hypercontractivity | 102 | 34 (33.3%) | 68 | 3 | 1 | 15 | 0 | 49 | **5.9%** |
@@ -595,7 +595,7 @@ Audited 87 items (77 formalizable, 10 not reusable): **70 covered** (90.9% of fo
 
 ## Chapter 7: Property testing, PCPPs, and CSPs
 
-Audited 84 items (64 formalizable, 20 not reusable): **27 covered** (42.2% of formalizable; 26 direct, 1 source corrected), 12 partial, 25 not located.
+Audited 84 items (64 formalizable, 20 not reusable): **28 covered** (43.8% of formalizable; 27 direct, 1 source corrected), 12 partial, 24 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -627,7 +627,7 @@ Audited 84 items (64 formalizable, 20 not reusable): **27 covered** (42.2% of fo
 | 7.23, Remark 7.23 (Traditional Boolean CSP terminology Max-ψ) | Lemma | 185 | **Not reusable.** Terminology gloss for signed-literal CSP naming conventions. |
 | 7.24, Definition 7.24 (CSP instance) | Definition | 185 | **Partial.** `Cslib.Logic.PL.CSP` in [Logics/Propositional/CSP.lean](../CslibFrontier/Logics/Propositional/CSP.lean) represents a list of constraints; distinct variables per scope and no isolated variables are enforced only when needed rather than baked into the type. |
 | 7.25, Remark 7.25 (Effect of Definition 7.24 on Max-Cut graphs) | Lemma | 185 | **Not reusable.** Expository remark noting parallel edges, no self-loops, and no isolated vertices in CSP instances. |
-| 7.26, Definition 7.26 (Assignment, satisfaction value Val_P(F), and Opt(P)) | Definition | 186 | **Partial.** `Cslib.Logic.PL.CSP.satFraction` and `Cslib.Logic.PL.CSP.expectedSatFraction` in [CSP/RandomizedAssignment.lean](../CslibFrontier/Logics/Propositional/CSP/RandomizedAssignment.lean) formalize `Val_P(F)` for general CSPs, and `UnsatVal` is in [CNF/UnsatVal.lean](../CslibFrontier/Logics/Propositional/CNF/UnsatVal.lean); a general `Opt(P)` over arbitrary CSPs is not named separately. |
+| 7.26, Definition 7.26 (Assignment, satisfaction value Val_P(F), and Opt(P)) | Definition | 186 | **Covered.** `Cslib.Logic.PL.CSP.satFraction` in [CSP/RandomizedAssignment.lean](../CslibFrontier/Logics/Propositional/CSP/RandomizedAssignment.lean) formalizes `Val_P(F)`, and `Cslib.Logic.PL.CSP.optVal`, `CSP.optVal_eq_iSup`, `CSP.exists_satFraction_eq_optVal`, `CSP.optVal_eq_one_iff`, and `MaxCSPInstance.optVal_constraints` in [CSP/Derandomize.lean](../CslibFrontier/Logics/Propositional/CSP/Derandomize.lean) formalize `Opt(P)` over arbitrary CSPs (registered `odonnell-csp-opt-val`). |
 | 7.27, Remark 7.27 (Variable vs assignment notation in CSPs) | Lemma | 186 | **Not reusable.** Notational caution distinguishing formal CSP variables from their assigned values. |
 | 7.28, Definition 7.28 (Algorithmic task Max-CSP(Ψ)) | Definition | 186 | **Not reusable.** Informal algorithmic problem statement preceding the formal `(α, β)`-approximation definition (7.31). |
 | 7.29, Example 7.29 (Odd-parity PCPP viewed as a CSP) | Lemma | 187 | **Not reusable.** Concrete illustration of the tester-CSP correspondence on the toy odd-parity PCPP of Example 7.15. |
@@ -671,8 +671,8 @@ Audited 84 items (64 formalizable, 20 not reusable): **27 covered** (42.2% of fo
 | Ex. 7.17, 3-query length-O(n) PCPP for IP_n and complete quadratic | Exercise | 197 | **Not located.** Linear-length PCPPs for `IP_n` and `CQ_n` are not located. |
 | Ex. 7.18, Prove Theorem 7.19 via Freivalds and Hadamard quadratic test | Exercise | 197 | **Partial.** `Cslib.BitString.one_div_four_le_expect_hadamardCode_tensor`, `Cslib.BitString.eq_tensor_of_lt_tensorTestAcceptance`, and `Cslib.BitString.exists_forall_hadamardCode_tensor_eq_of_le_blrAcceptance` in [HadamardTester.lean](../CslibFrontier/Foundations/BooleanAnalysis/HadamardTester.lean) prove the core matrix/tensor/equation tests; full circuit PCPP wrapper is not packaged. |
 | Ex. 7.19, Verify Opt(P) vs circuit satisfiability in Theorem 7.35 sketch | Exercise | 198 | **Not reusable.** Proof-completion exercise duplicating the proof sketch of Theorem 7.35 with no separate reusable statement. |
-| Ex. 7.20, Randomized CSP assignments and multilinear constraint evaluation | Exercise | 198 | **Partial.** Part (c) is covered and registered via `Cslib.Logic.PL.Constraint.satProb_eq_sum_fourierCoeff` and `Cslib.Logic.PL.CSP.expectedSatFraction` in [CSP/RandomizedAssignment.lean](../CslibFrontier/Logics/Propositional/CSP/RandomizedAssignment.lean) (`odonnell-randomized-assignment-multilinear`); parts (a)–(b) (`Val_P(F) ≤ Opt(P)` via expectation) are not all stated in general CSP form. |
-| Ex. 7.21, Method of conditional expectations derandomizing a randomized CSP assignment | Exercise | 199 | **Not located.** General deterministic derandomization algorithm for arbitrary CSP randomized assignments is not located (Max-Cut specific derandomization exists in [MaxCut/Derandomized.lean](../CslibFrontier/Algorithms/Lean/MaxCut/Derandomized.lean)). |
+| Ex. 7.20, Randomized CSP assignments and multilinear constraint evaluation | Exercise | 198 | **Partial.** Part (c) is `Cslib.Logic.PL.Constraint.satProb_eq_sum_fourierCoeff` in [CSP/RandomizedAssignment.lean](../CslibFrontier/Logics/Propositional/CSP/RandomizedAssignment.lean) (`odonnell-randomized-assignment-multilinear`); mathematical expectation, value, and optimum bounds for parts (a), (b), and (d) on distinct-variable instances (`CSP.WellFormed` alone allows repeated variables) are `CSP.sum_pi_mul_satFraction`, `CSP.expectedSatFractionPMF_le_optVal`, `CSP.sum_meanWeight_mul_satFraction`, `CSP.expectedSatFraction_le_optVal`, `CSP.seven_eighths_le_expectedSatFraction_clauseSem_zero`, `CSP.seven_eighths_le_optVal_clauseSem`, `CSP.half_le_expectedSatFraction_paritySem_zero`, `CSP.half_le_optVal_paritySem`, `CSP.minEmptyFourierCoeff_le_expectedSatFraction_zero`, and `CSP.minEmptyFourierCoeff_le_optVal` in [CSP/Derandomize.lean](../CslibFrontier/Logics/Propositional/CSP/Derandomize.lean) (`odonnell-randomized-csp-assignment-bounds`). The general efficient randomized approximation algorithm of part (d) for arbitrary `Max-CSP(Ψ)` remains open. |
+| Ex. 7.21, Method of conditional expectations derandomizing a randomized CSP assignment | Exercise | 199 | **Partial.** `Cslib.Logic.PL.CSP.expectedSatFractionPMF_le_satFraction_derandomizePMF` and `CSP.expectedSatFraction_le_satFraction_derandomize` in [CSP/Derandomize.lean](../CslibFrontier/Logics/Propositional/CSP/Derandomize.lean) (`odonnell-csp-derandomization-conditional-expectations`) prove the conditional-expectations derandomization guarantee for arbitrary finite domains `D` (`ProductDerandomizer`, noncomputable) and rational Boolean means (`PessimisticEstimator.greedy`); certified multi-tape Turing `ComputableInPolyTime` derandomization (`Cslib.Complexity.CSP.derandomizeCSP_polyTime_spec`, `derandomizeMaxE3Sat_polyTime_spec`, `derandomizeMax3Lin_polyTime_spec` in [PolyTime/CSP/Derandomize.lean](../CslibFrontier/Computability/PolyTime/CSP/Derandomize.lean), `odonnell-csp-derandomization-polytime`) covers bounded-arity rational Boolean CSPs rather than arbitrary finite domains. |
 | Ex. 7.22, Extending local testers to [-1, 1]-valued functions and Håstad_δ verification | Exercise | 199 | **Covered.** `Cslib.BitString.hastadValue_eq_sum` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean) and `Cslib.Logic.PL.CSP.isDictatorVsNoNotables_hastadTest` in [CSP/HastadTest.lean](../CslibFrontier/Logics/Propositional/CSP/HastadTest.lean) (proving the stronger completeness `1 - δ/2 ≥ 1 - δ`, which satisfies Definition 7.37's `≥ β` requirement verbatim). |
 | Ex. 7.23, Folding trick: assuming odd functions in DvNN tests | Exercise | 199 | **Partial.** `Cslib.BitString.foldTable` and `Cslib.BitString.isOdd_foldTable` in [LongCode.lean](../CslibFrontier/Foundations/BooleanAnalysis/LongCode.lean) formalize table folding; the generic DvNN test transformation is not stated. |
 | Ex. 7.24, Smoothing trick: assuming T_{1-δ} h in DvNN tests | Exercise | 200 | **Not located.** Generic DvNN noise-smoothing reduction is not located. |

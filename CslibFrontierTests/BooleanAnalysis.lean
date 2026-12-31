@@ -10,6 +10,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.DecisionTree.Leaves
+import CslibFrontier.Computability.PolyTime.CSP.Derandomize
 import CslibFrontier.Foundations.BooleanAnalysis.Affinity
 import CslibFrontier.Foundations.BooleanAnalysis.CorrelationImmunity
 import CslibFrontier.Foundations.BooleanAnalysis.Degree
@@ -56,7 +57,10 @@ Consolidated concrete boundary checks, counterexamples, and axiom guards for
   principle equality attainment (`χ_{0}`), and unequal degree-one dictator coefficients;
 * Infinite-coordinate `lowDegree` boundary witness (`allTrue` on `ℕ → Bool` lies in no
   `lowDegree ℝ ℕ D`, justifying the `[Finite ι]` guard on `ℕ`-valued `BitString.totalDegree`);
-* Minimal-axiom guard for `DecisionTree.leafCount_le_two_pow_depth`.
+* Minimal-axiom guard for `DecisionTree.leafCount_le_two_pow_depth`;
+* CSP derandomization executable evaluations (`derandomizeMax3Lin`, `derandomizeMaxE3Sat`,
+  non-uniform rational `derandomizeCSP`) and repeated-variable boundary witness (`neqSelf` showing
+  `c.scope.Nodup` is necessary for `expectedSatFraction ≤ optVal`).
 -/
 
 set_option linter.privateModule false
@@ -478,6 +482,91 @@ example :
   linarith
 
 end BiasedParityAndSharpness
+
+section CSPDerandomize
+
+open Cslib.Logic.PL Cslib.Complexity.CSP
+
+private def max2LinPair : CSP Bool ℕ :=
+  [⟨false, [0, 1]⟩, ⟨true, [0, 1]⟩]
+
+example : max2LinPair.expectedUnsatQ CSP.paritySem (fun _ => 0) = 1 := by
+  norm_num [max2LinPair, CSP.expectedUnsatQ, Constraint.satProbQ, BitString.enumList,
+    CSP.paritySem]
+
+example : (derandomizeMax3Lin max2LinPair).length = 2 := by
+  norm_num [derandomizeMax3Lin, derandomizeCSP, Cslib.Computability.PolyTimeGreedyInput.run,
+    cspDerandomizeGreedyInput, Cslib.PessimisticEstimator.greedy,
+    Cslib.PessimisticEstimator.greedyStep, expectedUnsatBoundedQ, constraintSatProbBoundedQ,
+    enumListCapped, BitString.enumList, CSP.partialMean, lookupMean, CSP.distinctVars,
+    Cslib.Complexity.selectDistinct, CSP.vars, max2LinPair, CSP.paritySem, List.lookup]
+
+example : max2LinPair.countP
+    (Constraint.eval CSP.paritySem fun v => ((derandomizeMax3Lin max2LinPair).lookup v).getD false)
+    = 1 := by
+  norm_num [derandomizeMax3Lin, derandomizeCSP, Cslib.Computability.PolyTimeGreedyInput.run,
+    cspDerandomizeGreedyInput, Cslib.PessimisticEstimator.greedy,
+    Cslib.PessimisticEstimator.greedyStep, expectedUnsatBoundedQ, constraintSatProbBoundedQ,
+    enumListCapped, BitString.enumList, CSP.partialMean, lookupMean, CSP.distinctVars,
+    Cslib.Complexity.selectDistinct, CSP.vars, max2LinPair, Constraint.eval, CSP.paritySem,
+    List.lookup]
+
+private def e3SatClause : Constraint (List Bool) ℕ :=
+  ⟨[true, false, true], [0, 1, 2]⟩
+
+example : e3SatClause.satProbQ MaxCSP.clauseSem (fun _ => 0) = 7 / 8 := by
+  norm_num [e3SatClause, Constraint.satProbQ, BitString.enumList, MaxCSP.clauseSem]
+
+example : e3SatClause.satProbQ MaxCSP.clauseSem
+    (lookupMean [(0, 1 / 2), (1, -1 / 2)]) = 23 / 32 := by
+  norm_num [e3SatClause, Constraint.satProbQ, BitString.enumList, MaxCSP.clauseSem, lookupMean,
+    List.lookup]
+
+example : ([⟨[true, false], [0, 1]⟩] : CSP (List Bool) ℕ).countP
+    (Constraint.eval MaxCSP.clauseSem fun v =>
+      ((derandomizeCSP 2 MaxCSP.clauseSem
+        ([⟨[true, false], [0, 1]⟩], [(0, 1 / 2), (1, -1 / 2)])).lookup v).getD false) = 1 := by
+  norm_num [derandomizeCSP, Cslib.Computability.PolyTimeGreedyInput.run, cspDerandomizeGreedyInput,
+    Cslib.PessimisticEstimator.greedy, Cslib.PessimisticEstimator.greedyStep,
+    expectedUnsatBoundedQ, constraintSatProbBoundedQ, enumListCapped, BitString.enumList,
+    CSP.partialMean, lookupMean, CSP.distinctVars, Cslib.Complexity.selectDistinct, CSP.vars,
+    Constraint.eval, MaxCSP.clauseSem, List.lookup]
+
+example : derandomizeMaxE3Sat [] = [] := by decide
+
+example : CSP.optVal (V := ℕ) (D := Bool) CSP.paritySem [] = 1 := by
+  simp
+
+example : max2LinPair.optVal CSP.paritySem = 1 / 2 := by
+  refine le_antisymm ?_ (CSP.half_le_optVal_paritySem (by simp [max2LinPair])
+    (by simp [max2LinPair]))
+  rw [CSP.optVal_le_iff]
+  intro σ
+  rw [CSP.satFraction_of_ne_nil CSP.paritySem σ (by simp [max2LinPair])]
+  simp only [max2LinPair, List.countP_cons, List.countP_nil, Constraint.eval, List.map_cons,
+    List.map_nil, CSP.paritySem, List.foldl_cons, List.foldl_nil, List.length_cons, List.length_nil]
+  cases σ 0 <;> cases σ 1 <;> norm_num
+
+-- Repeated-variable boundary witness: on `x ≠ x`, `expectedSatFraction` is `1 / 2` under `g = 0`
+-- (independent per-position draws), while `optVal` is `0`, confirming `c.scope.Nodup` is necessary.
+private def neqSelf : CSP Unit ℕ :=
+  [⟨(), [0, 0]⟩]
+
+private def neqSem (_ : Unit) : List Bool → Bool
+  | [a, b] => a != b
+  | _ => false
+
+example : neqSelf.expectedUnsatQ neqSem (fun _ => 0) = 1 / 2 := by
+  norm_num [neqSelf, CSP.expectedUnsatQ, Constraint.satProbQ, BitString.enumList, neqSem]
+
+example : neqSelf.optVal neqSem = 0 := by
+  refine le_antisymm ?_ (neqSelf.optVal_mem_Icc neqSem).1
+  rw [CSP.optVal_le_iff]
+  intro σ
+  rw [CSP.satFraction_of_ne_nil neqSem σ (by simp [neqSelf])]
+  simp [neqSelf, Constraint.eval, neqSem]
+
+end CSPDerandomize
 
 section AxiomGuards
 
