@@ -586,43 +586,47 @@ private theorem closeTo_twoStage_ibe {P : PairingGroupFamily} {d : ℕ → P.G�
 
 /-- Replacing approximate `sampleExp` exponents by exact uniform `ZMod q` exponents in the real
 Waters IND-ID-CPA game changes distinguishing advantage by at most `(4 + ℓ + Q₁ + Q₂) / 2^n`. -/
-theorem advantage_privateIBEGameOn_watersIBEUnifGame_le_at (P : PairingGroupFamily)
+theorem advantage_privateIBEGameOn_watersIBEUnifGame_le_at (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily)
     {d : ℕ → P.G₀.Desc} {ℓ : ℕ → ℕ} {isElemT : P.G₀.Desc × List Bool → Bool}
     (hisElem_sound : ∀ dn w, isElemT (dn, w) = true → ∃ m : P.GT.Carrier dn, w = P.GT.encode dn m)
-    {adv : IBEAdversaryOf (List Bool)} {n : ℕ} (B : WatersAdvBoundsAt P d ℓ adv n) (bit : Bool) :
-    Game.advantage (privateIBEGameOn (watersValidEncoded P d ℓ isElemT) (watersEncodedIBE P d ℓ)
-        adv.toPrivate bit n).eval
-      (watersIBEUnifGame P d ℓ isElemT adv bit n) ≤
+    {adv : IBEAdversaryOf (List Bool)} {n : ℕ}
+    (B : WatersAdvBoundsAt P.toPairingGroupFamily d ℓ adv n) (bit : Bool) :
+    Game.advantage
+      (privateIBEGameOn (watersValidEncoded P.toPairingGroupFamily d ℓ isElemT)
+        (watersEncodedIBE P cm d ℓ) adv.toPrivate bit n).eval
+      (watersIBEUnifGame P.toPairingGroupFamily d ℓ isElemT adv bit n) ≤
       ((4 + ℓ n + B.qChoose + B.qGuess : ℕ) : ℝ≥0) / 2 ^ n := by
   refine Game.closeTo_iff_advantage_le.mp ?_
   have _ : NeZero (P.G₀.order (d n)) := ⟨(P.G₀.prime_order (d n)).ne_zero⟩
-  rw [privateIBEGameOn_toPrivate]
-  simp only [watersIBEUnifGame, ProbComp.eval_bind, watersEncodedIBE,
+  simp only [privateIBEGameOn_toPrivate, watersIBEUnifGame, ProbComp.eval_bind, watersEncodedIBE,
     ProbOracleComp.eval_run_interpret_eq_runWith]
-  have hsetup : CloseTo (ProbComp.eval (watersSetup P d ℓ n)) (watersSetupUnif P (d n) (ℓ n))
+  have hsetup : CloseTo (watersSetup P.toPairingGroupFamily d ℓ n).eval
+      (watersSetupUnif P.toPairingGroupFamily (d n) (ℓ n))
       (((3 + ℓ n : ℕ) : ℝ≥0∞) * (((1 : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞)) := by
     let sE := (P.G₀.sampleExp n (d n)).eval.map (↑· : ℕ → ZMod (P.G₀.order (d n)))
     have ha := (P.G₀.closeTo_uniform_sampleExp n (d n)).symm
-    rw [show ProbComp.eval (watersSetup P d ℓ n) =
+    rw [show (watersSetup P.toPairingGroupFamily d ℓ n).eval =
         sE.bind fun a => sE.bind fun b => (P.G₀.sampleExp n (d n)).eval.bind fun zH =>
           (PMF.iid (P.G₀.sampleExp n (d n)).eval (ℓ n)).bind fun zT =>
-            PMF.pure (watersSetupDet P (d n) (ℓ n) a b zH (fun i => zT i)) by
+            PMF.pure (watersSetupDet P.toPairingGroupFamily (d n) (ℓ n) a b zH (fun i => zT i)) by
       simp only [sE, watersSetup, watersSetupDet, ProbComp.eval_bind, ProbComp.eval_pure,
         ProbComp.eval_replicate_iid, PMF.bind_map, Function.comp_def,
         List.map_cons, List.map_ofFn, P.G₀.smul_encode, P.G₁.smul_encode, Nat.cast_mul]]
     refine (ha.bind fun a _ => ha.bind fun b _ =>
-      closeTo_sampleExp_head_tail P (d n) n (ℓ n)
-        (fun zH zT => PMF.pure (watersSetupDet P (d n) (ℓ n) a b zH zT))).mono (le_of_eq ?_)
-    rw [show 3 + ℓ n = 1 + (1 + (1 + ℓ n)) by omega]
-    simp only [Nat.cast_add, Nat.cast_one, add_mul, one_mul]
+      closeTo_sampleExp_head_tail P.toPairingGroupFamily (d n) n (ℓ n) (fun zH zT =>
+        PMF.pure (watersSetupDet P.toPairingGroupFamily (d n) (ℓ n) a b zH zT))).mono (le_of_eq ?_)
+    simp only [show 3 + ℓ n = 1 + (1 + (1 + ℓ n)) by omega, Nat.cast_add, Nat.cast_one, add_mul,
+      one_mul]
   refine closeTo_of_nat_mul_unit (k₂ := B.qChoose + 1 + B.qGuess)
     (hsetup.bind fun keys hk => ?_) (by omega)
   simp only [watersSetupUnif, PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hk
   rcases hk with ⟨a, _, b, _, zH, _, zT, _, rfl⟩
-  let keys := watersSetupDet P (d n) (ℓ n) a b zH zT
+  let keys := watersSetupDet P.toPairingGroupFamily (d n) (ℓ n) a b zH zT
   refine closeTo_twoStage_ibe hisElem_sound B bit
-    (isCanonicalWatersMPK_watersSetupDet P (d n) (ℓ n) a b zH zT) 1 (fun req q => by
-      change CloseTo ((ibeKeyOracle (watersEncodedIBE P d ℓ) n keys.2 req).run q).eval _ _
+    (isCanonicalWatersMPK_watersSetupDet P.toPairingGroupFamily (d n) (ℓ n) a b zH zT) 1
+    (fun req q => by
+      change CloseTo ((ibeKeyOracle (watersEncodedIBE P cm d ℓ) n keys.2 req).run q).eval _ _
       simp only [run_ibeKeyOracle, watersEncodedIBE, watersKeyGen,
         ibeKeyOracleUnif, watersKeyGenUnif]
       split_ifs with hc
@@ -633,8 +637,8 @@ theorem advantage_privateIBEGameOn_watersIBEUnifGame_le_at (P : PairingGroupFami
           mskUZero_packMSK, watersHashWord_ofFn_smul, P.G₀.smul_encode, ZMod.natCast_zmod_val]
       · simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, PMF.pure_map]
         exact (CloseTo.refl _).mono bot_le)
-    (fun ident mW => ProbComp.eval (watersEncryptEncoded P d ℓ n keys.1 ident mW))
-    (watersEncryptUnif P (d n) (ℓ n) keys.1)
+    (fun ident mW => (watersEncryptEncoded P.toPairingGroupFamily d ℓ n keys.1 ident mW).eval)
+    (watersEncryptUnif P.toPairingGroupFamily (d n) (ℓ n) keys.1)
     (fun out1 out2 => out2.1 && !(out2.2.contains (choiceId out1)))
     (fun out1 hv => by
       simp only [choiceId, choiceMsg₀, choiceMsg₁, choiceState] at hv ⊢
@@ -656,7 +660,7 @@ theorem advantage_privateIBEGameOn_watersIBEUnifGame_le_at (P : PairingGroupFami
   · simp only [watersEncryptUnif, hident, beq_self_eq_true, ↓reduceIte,
       PMF.mem_support_map_iff] at hct
     rcases hct with ⟨t, _, rfl⟩
-    exact watersEncryptDet_ct_len P B a b zH zT ident mLog hmW t
+    exact watersEncryptDet_ct_len P.toPairingGroupFamily B a b zH zT ident mLog hmW t
 
 /-! ### Uniform-Exponent DBDH Distinguisher Game and Closeness Bound -/
 
