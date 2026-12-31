@@ -33,16 +33,22 @@ RFC 9458, January 2024; locator not verified) and **Chunked Oblivious HTTP Messa
   instantiation, sequential `HPKEContext.seal` equivalence, concrete single-stream INT-CTXT /
   IND-CPA reductions, and byte-level defensive truncation counterexample when `"final"` AAD is
   omitted.
-* `CslibFrontier.Crypto.Protocols.OHTTP.RelaySecurity`: modular Relay-Obliviousness from HPKE Base
-  IND-CCA2 + response AEAD CPA, two-client Relay Unlinkability (with uniform `n`-indexed strict
-  oracle-PPT certificates), information-theoretic Target Anonymity, and defensive leaked-`clientId`
-  counterexample.
-* `CslibFrontier.Crypto.Protocols.OHTTP.RelayCoupled`: intermediate six-hop concrete coupled
-  RFC 9458 Relay-Obliviousness reduction composing KEM IND-CCA, Phase-1 guessing, combined
-  HPKE+Exporter KDF PRF, response HKDF PRF, request AEAD IND-CCA, and response AEAD CPA with
-  uniform `n`-indexed strict-PPT / oracle-PPT certificates.
+* `CslibFrontier.Crypto.Protocols.OHTTP.RelaySecurity`: modular single-response Relay-Obliviousness
+  from HPKE Base IND-CCA2 + response AEAD CPA, active-response raw-salt (`enc ++ rn`) coupled and
+  two-client Relay Unlinkability games (with uniform `n`-indexed strict oracle-PPT certificates),
+  adaptive malicious-Target word-level and `Spec.encapsulateRequest` byte-level Target Anonymity
+  (explicitly separating RFC 9458 key-configuration consistency from beyond-RFC-9458
+  relay shuffling), and exact advantage-1 counterexamples for leaked `clientId`, inconsistent
+  keys `pk₀ ≠ pk₁`, and mismatched `keyId` headers.
+* `CslibFrontier.Crypto.Protocols.OHTTP.RelayCoupled`: seven-hop concrete coupled RFC 9458
+  active-response Relay-Obliviousness reduction composing KEM IND-CCA, Phase-1 encapsulation
+  guessing, combined HPKE+Exporter KDF PRF, domain-restricted response HKDF PRF
+  (`ohttpRespKdfPrfExperiment` on fixed-length raw salts `enc ++ rn`), Phase-2 `sampleRN`
+  collision-avoidance, request AEAD IND-CCA, and response AEAD IND-CCA with uniform `n`-indexed
+  strict-PPT / oracle-PPT certificates.
 * `CslibFrontier.Crypto.Protocols.OHTTP.BindingCore`: shared Request-Response Binding records and
-  intermediate five-hop concrete selective, shared-exporter-secret binding step (no `ctReq`, no
+  intermediate five-hop concrete selective, shared-exporter-secret binding step over raw
+  fixed-length salts `enc ++ rn` and `ohttpRespKdfPrfExperiment` (no `ctReq`, no
   `OpenBase`/`E.decaps` oracle, CPA-KEM) with uniform `n`-indexed strict-PPT / oracle-PPT
   certificates.
 * `CslibFrontier.Crypto.Protocols.OHTTP.Binding`: asymptotic response-layer binding from
