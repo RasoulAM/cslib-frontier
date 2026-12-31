@@ -117,7 +117,7 @@ theorem cmi_copied_bits_strict_submodular :
         Fintype.card_bool]
       norm_num [Real.logb_self_eq_one one_lt_two]
     have hC : entropy (ν.map fun _ => ()) = 0 :=
-      entropy_eq_zero_of_subsingleton_support _ fun _ _ _ _ => Subsingleton.elim _ _
+      (entropy_eq_zero_iff _).2 fun _ _ _ _ => Subsingleton.elim _ _
     rw [condMutualInfo_map, hX, hY, hXY, hC]
     ring
   have hEmpty :

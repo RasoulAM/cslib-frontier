@@ -137,7 +137,7 @@ theorem mutualInfo_sepJoint_eq_zero_of_subsingleton [Subsingleton S]
     mutualInfo (sepJoint pS pX pY) = 0 :=
   le_antisymm
     ((mutualInfo_sepJoint_le_entropy pS pX pY).trans_eq
-      (entropy_eq_zero_of_subsingleton_support pS (Set.subsingleton_of_subsingleton)))
+      ((entropy_eq_zero_iff pS).2 (Set.subsingleton_of_subsingleton)))
     (mutualInfo_nonneg _)
 
 end LatentSeparator

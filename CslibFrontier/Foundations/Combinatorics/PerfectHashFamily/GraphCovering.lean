@@ -39,7 +39,7 @@ Fredman–Komlós (1984) lower bound on perfect hash families [FredmanKomlos1984
    Sampling `X ~ Uniform(V)` and, conditionally on `X`, independently outputting `c i X` when
    `X ∈ S i` and an independent uniform symbol in `Fin (r i)` when `X ∉ S i`, uniquely determines
    `X` from the output tuple `Y`. Combining `Cslib.Probability.PMF.entropy_bind_pair`,
-   `entropy_pi`, `entropy_map_of_injOn`, and subadditivity `entropy_le_sum_entropy_map_eval` yields
+   `entropy_pi`, `entropy_map_eq_iff`, and subadditivity `entropy_le_sum_entropy_map_eval` yields
    `|V| · log₂ |V| ≤ ∑ i, |S i| · log₂ (r i)` [FredmanKomlos1984] [Korner1986] [Radhakrishnan2003].
 2. **Hansel / Katona–Szemerédi bipartite covering lemma (`hansel_bipartite_covering`):**
    Specializing to `r i = 2` (complete bipartite graphs on disjoint vertex sets `A i, B i`) yields
@@ -160,7 +160,7 @@ theorem logb_card_le_sum_card_div_mul_logb_parts
     exact hne_c ((hc_eq x₁ hx₁ h₁).symm.trans (hc_eq x₂ hx₂ h₂))
   have hsub : entropy J ≤ ∑ i : ι, Real.logb 2 (r i) := by
     calc entropy J
-        = entropy (J.map Prod.snd) := (entropy_map_of_injOn J hinj).symm
+        = entropy (J.map Prod.snd) := ((entropy_map_eq_iff J _).2 hinj).symm
       _ ≤ ∑ i : ι, entropy ((J.map Prod.snd).map fun y => y i) :=
           entropy_le_sum_entropy_map_eval (J.map Prod.snd)
       _ ≤ ∑ i : ι, Real.logb 2 (r i) :=

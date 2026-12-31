@@ -1,0 +1,106 @@
+/-
+Copyright (c) 2026 Brandon Weeks. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Brandon Weeks
+-/
+
+module
+-- upstream: local-only (result registry collection)
+
+import CslibFrontierResults.Registry
+import CslibFrontier.Probability.Divergence
+import CslibFrontier.Probability.Entropy.Infinite
+
+/-!
+# Discrete entropy and the maximizing law
+-/
+
+register_result "discrete-entropy-relabeling" where
+  title := "Zero entropy characterizes point masses and relabeling preserves entropy"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 1.4(a,c), Definitions 1.1–1.2",
+      locator := "CUP prepublication 2024-08-16, §1.1, pp. 8–9, 11–12 (PDF pp. 33–34, 36–37)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.extendedEntropy_eq_zero_iff,
+    Cslib.Probability.PMF.extendedEntropy_map_of_injOn
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source verified \
+    Theorem 1.4(a,c) and Definitions 1.1–1.2 at commit 6e7b161705d5a03fccae0d71ab2d52adf7f88021 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25006#issuecomment-8249575803)."
+  scope := "Exact PMFs on arbitrary types. Entropy in bits is nonnegative by its extended \
+    codomain and can be infinite. Injectivity on the support suffices for invariance, so all \
+    bijections are included. No claim about the equality criterion in part (f)."
+
+register_result "finite-entropy-uniform-maximum" where
+  title := "Only the uniform law maximizes entropy on a finite alphabet"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 1.4(b)",
+      locator := "CUP prepublication 2024-08-16, §1.1, pp. 11–12 (PDF pp. 36–37)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.entropy_le_logb_card_of_support_subset,
+    Cslib.Probability.PMF.entropy_eq_logb_card_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source verified \
+    Theorem 1.4(b) at commit 6e7b161705d5a03fccae0d71ab2d52adf7f88021 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25006#issuecomment-8249575803)."
+  scope := "A PMF on a finite type supported in a nonempty set s has entropy at most \
+    log₂ |s|, with equality exactly for the uniform law on s. Taking s to be the full \
+    alphabet gives the stated bound and equality criterion."
+
+register_result "geometric-entropy" where
+  title := "Entropy of the number of failures before a success"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 1.2 (entropy formula)",
+      locator := "CUP prepublication 2024-08-16, §1.1, p. 10 (PDF p. 35)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.extendedEntropy_geometric
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source verified \
+    Example 1.2 at commit 6e7b161705d5a03fccae0d71ab2d52adf7f88021 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25006#issuecomment-8249575803)."
+  scope := "For 0 ≤ r < 1 the entropy is the binary entropy of r in bits divided by 1 − r. \
+    Real.binEntropy_one_sub gives symmetry, and division by log 2 converts nats to bits."
+
+register_result "logarithmic-tail-infinite-entropy" where
+  title := "An inverse logarithmic tail with infinite Shannon entropy"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 1.3",
+      locator := "CUP prepublication 2024-08-16, §1.1, p. 10 (PDF p. 35)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.exists_logTail_extendedEntropy_eq_top
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source verified \
+    Example 1.3 at commit 6e7b161705d5a03fccae0d71ab2d52adf7f88021 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25006#issuecomment-8249575803)."
+  scope := "The masses are c/(n ln² n) for n ≥ 2 and zero at 0 and 1 by totalized inversion. \
+    The entropy of this same law is infinite in bits."
+
+register_result "discrete-entropy-chain-rule" where
+  title := "The chain rule and subadditivity for discrete joint entropy"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 1.4(e)",
+      locator := "CUP prepublication 2024-08-16, §1.1, p. 12 (PDF p. 37), equation (1.2)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.extendedEntropy_chain_rule,
+    Cslib.Probability.PMF.extendedEntropy_le_add_marginals
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source verified \
+    Theorem 1.4(e) at commit 6e7b161705d5a03fccae0d71ab2d52adf7f88021 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25006#issuecomment-8249575803)."
+  scope := "For any joint PMF, H(X,Y) = H(X) + H(Y|X) ≤ H(X) + H(Y) in bits. Entropies may \
+    be infinite. Both variables are discrete and neither independence nor full support is assumed."

@@ -98,7 +98,7 @@ private theorem entVec_empty {n : ℕ} {α : Fin n → Type*} [∀ i, Finite (α
 theorem zero_mem_entropicRegion (n : ℕ) : (0 : Finset (Fin n) → ℝ) ∈ EntropicRegion n := by
   refine ⟨fun _ => PUnit, inferInstance, PMF.pure (fun _ => PUnit.unit), ?_⟩
   funext S
-  exact entropy_eq_zero_of_subsingleton_support _ fun _ _ _ _ => Subsingleton.elim _ _
+  exact (entropy_eq_zero_iff _).2 fun _ _ _ _ => Subsingleton.elim _ _
 
 /-- `EntropicRegion n` is closed under addition, via the independent product of two tuples. -/
 theorem entropicRegion_add_mem {n : ℕ} {h₁ h₂ : Finset (Fin n) → ℝ}
