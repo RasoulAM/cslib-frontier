@@ -137,4 +137,48 @@ theorem IsDrawing.disjoint_clipped_route_vertexBox (hD : D.IsDrawing) (hO : D.Is
   exact (hD.avoidsVertices e v hv
     (gridPoint_mem_support_of_near (hO.lift e) hq hnear)).elim hsource htarget
 
+/-- Any contact between a clipped edge and a listed vertex box is a cut point of an
+incidence of that edge at the vertex. A loop can have two cut points in the same box. -/
+theorem IsDrawing.clipped_route_vertexBox_contact (hD : D.IsDrawing) (hO : D.IsOrthogonal)
+    (hG : G.IsWellFormed) (e : G.EdgeCopy) (v : PeriodicGraph.VertexCopy V d)
+    (hv : v.vertex ∈ G.vertices) {k radius : ℕ} (hk : 2 * radius < k)
+    {p : ℝ × ℝ} (hp : p ∈ support (clipEnds k radius (D.liftRoute e)))
+    (hb : inPointBox ((D.dilate k).liftPoint v) radius p) :
+    ∃ i : PeriodicGraph.Incidence G.EdgeCopy, i.edge = e ∧ i.vertexCopy = v ∧
+      p = realPoint (k • D.liftPoint v + radius • D.exitDirection i) := by
+  have hincident : v = e.source ∨ v = e.target := by
+    by_contra h
+    push Not at h
+    exact Set.disjoint_left.mp
+      (hD.disjoint_clipped_route_vertexBox hO e v hv h.1 h.2 hk) hp hb
+  have hends := D.liftRoute_endpoints hD.endpoints e
+  let r := D.liftRoute e
+  obtain ⟨hlen, hS⟩ := hD.liftRoute_simple e
+  have hl : 2 ≤ r.length := hlen
+  have hsource : r[0] = D.liftPoint e.source := by
+    rw [List.head?_eq_getElem?] at hends
+    exact (List.getElem_eq_iff (by omega : 0 < r.length)).mpr hends.1
+  have htarget : r[r.length - 1] = D.liftPoint e.target := by
+    rw [List.getLast?_eq_getElem?] at hends
+    exact (List.getElem_eq_iff (by omega : r.length - 1 < r.length)).mpr hends.2
+  have hpart (b : Bool) : (if b then r[r.length - 1] else r[0]) =
+      D.liftPoint (⟨e, b⟩ : PeriodicGraph.Incidence G.EdgeCopy).vertexCopy := by
+    cases b
+    · exact hsource
+    · exact htarget
+  obtain ⟨b, hvertex⟩ : ∃ b, (⟨e, b⟩ : PeriodicGraph.Incidence G.EdgeCopy).vertexCopy = v :=
+    hincident.elim (fun h => ⟨false, h.symm⟩) (fun h => ⟨true, h.symm⟩)
+  have hpbox : inPointBox (k • (if b then r[r.length - 1] else r[0])) radius p := by
+    rw [hpart, hvertex, ← liftPoint_dilate]
+    exact hb
+  obtain ⟨c, x, hcenter, hcut, hp'⟩ :=
+    clipEnds_endpointBox_contact hl (hO.lift e) hS hk b hp hpbox
+  let i : PeriodicGraph.Incidence G.EdgeCopy := ⟨e, c⟩
+  have hi : i.vertexCopy = v := by
+    rw [hpart, hpart, hvertex] at hcenter
+    exact hD.liftPoint_injOn (i.vertex_mem hG) hv hcenter
+  have hx := Option.some.inj (hcut.symm.trans (clipped_route_endpoint hD i k radius))
+  rw [hi] at hx
+  exact ⟨i, rfl, hi, hp'.trans (congrArg realPoint hx)⟩
+
 end Cslib.Orthogonal.PeriodicDrawing

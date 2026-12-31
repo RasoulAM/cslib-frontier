@@ -160,6 +160,51 @@ theorem grid_contact_of_distinct_segments {r : Route} {h : 2 ≤ r.length}
   · exact hsi'.1.ne' ((q.atEnd_false_iff i hs').mp he).2
   · exact htj'.1.ne' ((q.atEnd_false_iff j ht').mp he).2
 
+/-- A segment of a simple grid route can contain one of its endpoints only if it is
+incident to that endpoint. On a closed route, either end segment can contain the point. -/
+theorem segment_index_of_endpoint_mem {r : Route} {h : 2 ≤ r.length}
+    (hs : (toPolygonalRoute r h).IsSimple) (i : Fin (toPolygonalRoute r h).segments)
+    (b : Bool) (hm : (if b then realPoint r[r.length - 1] else realPoint r[0]) ∈ segment
+      (r[i.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h i)))
+      (r[i.val + 1]'(toPolygonalRoute_segment_succ_lt r h i))) :
+    (i = 0 ∧ (if b then r[r.length - 1] else r[0]) = r[0]) ∨
+      (i = Fin.last (toPolygonalRoute r h).bends ∧
+        (if b then r[r.length - 1] else r[0]) = r[r.length - 1]) := by
+  let q := toPolygonalRoute r h
+  rw [segment, segment_eq_image_lineMap] at hm
+  obtain ⟨t, ht, he⟩ := hm
+  have hpoint : q.eval i t = complexPoint (if b then r[r.length - 1] else r[0]) :=
+    Complex.equivRealProdCLM.injective (by
+      rw [real_eval_toPolygonalRoute, equivRealProd_complexPoint]
+      cases b <;> exact he)
+  have atStart (hp : q.AtEnd i t false) :
+      i = 0 ∧ (if b then r[r.length - 1] else r[0]) = r[0] :=
+    ⟨((q.atEnd_false_iff i ht).mp hp).1,
+      complexPoint_injective (hpoint.symm.trans ((q.at_eq_start i ht hp).trans
+        (start_toPolygonalRoute r h)))⟩
+  have atFinish (hp : q.AtEnd i t true) : i = Fin.last q.bends ∧
+      (if b then r[r.length - 1] else r[0]) = r[r.length - 1] :=
+    ⟨((q.atEnd_true_iff i ht).mp hp).1,
+      complexPoint_injective (hpoint.symm.trans ((q.at_eq_finish i ht hp).trans
+        (finish_toPolygonalRoute r h)))⟩
+  cases b
+  · have hzero : (0 : ℝ) ∈ Set.Icc 0 1 := ⟨le_rfl, zero_le_one⟩
+    have he' : q.eval i t = q.eval 0 0 := hpoint.trans (q.eval_zero 0).symm
+    rcases hs i 0 t 0 ht hzero he' with hp | ⟨hp, _⟩ | ⟨hp, _⟩
+    · exact .inl (atStart (hp.trans (by simp [Polygonal.Route.position])))
+    · exact .inl (atStart hp)
+    · exact .inr (atFinish hp)
+  · have hone : (1 : ℝ) ∈ Set.Icc 0 1 := ⟨zero_le_one, le_rfl⟩
+    have hfin : q.eval (Fin.last q.bends) 1 = q.finish := by
+      rw [q.eval_one, Fin.succ_last]
+      rfl
+    have he' : q.eval i t = q.eval (Fin.last q.bends) 1 :=
+      hpoint.trans ((finish_toPolygonalRoute r h).symm.trans hfin.symm)
+    rcases hs i _ t 1 ht hone he' with hp | ⟨hp, _⟩ | ⟨hp, _⟩
+    · exact .inr (atFinish (hp.trans (by simp [Polygonal.Route.position])))
+    · exact .inl (atStart hp)
+    · exact .inr (atFinish hp)
+
 private theorem point_injective_toPolygonalRoute {r : Route} (hr : r.Nodup)
     (h : 2 ≤ r.length) : Function.Injective (toPolygonalRoute r h).point :=
   fun _ _ hij => Fin.ext (hr.getElem_inj_iff.mp (complexPoint_injective hij))

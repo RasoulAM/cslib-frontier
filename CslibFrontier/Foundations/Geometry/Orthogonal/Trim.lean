@@ -471,7 +471,14 @@ def inPointBox (a : Point) (radius : ℕ) (p : ℝ × ℝ) : Prop :=
   (a.1 : ℝ) - radius ≤ p.1 ∧ p.1 ≤ (a.1 : ℝ) + radius ∧
     (a.2 : ℝ) - radius ≤ p.2 ∧ p.2 ≤ (a.2 : ℝ) + radius
 
-private theorem ray_segment_box_contact {a d : Point} (hd : UnitVector d)
+/-- A common translation preserves membership in a closed local square. -/
+theorem inPointBox_translate_iff (c v : Point) (radius : ℕ) (p : ℝ × ℝ) :
+    inPointBox (c + v) radius (p + realPoint v) ↔ inPointBox c radius p := by
+  simp only [inPointBox, Prod.fst_add, Prod.snd_add, realPoint, Int.cast_add]
+  refine and_congr ?_ (and_congr ?_ (and_congr ?_ ?_)) <;> constructor <;> intro <;> linarith
+
+/-- The part of a cardinal ray beyond a box of the given radius meets the box at the cut. -/
+theorem ray_segment_box_contact {a d : Point} (hd : UnitVector d)
     {radius n : ℕ} (hr : radius ≤ n) {p : ℝ × ℝ}
     (hp : p ∈ segment (a + radius • d) (a + n • d)) (hb : inPointBox a radius p) :
     p = realPoint (a + radius • d) := by

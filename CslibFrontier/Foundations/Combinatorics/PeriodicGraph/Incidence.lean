@@ -67,6 +67,21 @@ theorem IsWellFormed.protoVertex_mem (hG : G.IsWellFormed) (i : Incidence (Fin G
 @[expose] def Incidence.vertexCopy (i : Incidence G.EdgeCopy) : VertexCopy V d :=
   if i.atTarget then i.edge.target else i.edge.source
 
+/-- The vertex of an incidence is an endpoint of its lifted edge. -/
+theorem Incidence.vertexCopy_eq_endpoint (i : Incidence G.EdgeCopy) :
+    i.vertexCopy = i.edge.source ∨ i.vertexCopy = i.edge.target := by
+  by_cases h : i.atTarget
+  · exact .inr (ite_eq_left h)
+  · exact .inl (ite_eq_right h)
+
+/-- The protovertex of a lifted incidence belongs to a well-formed presentation. -/
+theorem Incidence.vertex_mem (i : Incidence G.EdgeCopy) (hG : G.IsWellFormed) :
+    i.vertexCopy.vertex ∈ G.vertices := by
+  obtain ⟨hs, ht⟩ := i.edge.endpoints_mem hG
+  rcases i.vertexCopy_eq_endpoint with h | h
+  · exact h.symm ▸ hs
+  · exact h.symm ▸ ht
+
 /-- Lift an incidence into a given endpoint cell. When lifting a target incidence the source
 cell is shifted back by the protoedge offset. -/
 @[expose] def liftIncidence (G : PeriodicGraph V d)
