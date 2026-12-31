@@ -52,7 +52,8 @@ point queries simultaneously within error `7 * log (2 / δ) / (ε n)` except wit
   via independent two-coordinate composition [Vadhan2016, §3.3, Theorem 3.5].
 * `Cslib.Privacy.stabilityHistogram_accuracy`: universe-independent `ℓ∞` accuracy bound depending
   only on the number of populated bins.
-* `Cslib.Privacy.stabilityPointQueries_accuracy` and
+* `Cslib.Privacy.stabilityPointQueries_error_le_vadhan`,
+  `Cslib.Privacy.stabilityPointQueries_accuracy`, and
   `Cslib.Privacy.stabilityPointQueries_accuracy_vadhan`: universe-independent
   `O(log (1 / δ) / (ε n))` point-query accuracy [Vadhan2016, §3.3, Theorem 3.5].
 
@@ -575,6 +576,53 @@ theorem stabilityPointQueries_accuracy {ι X : Type*}
   rw [hsub, div_lt_div_iff_of_pos_right hn_pos] at hy
   exact hy
 
+/-- **Vadhan-regime algebraic error bound for `stabilityPointQueries`:** whenever `0 < ε`,
+`0 < δ ≤ 1 / n` (which forces `0 < n`), `ε ≤ log (2 / δ)`, and `δ ≤ β`, the raw point-query error
+bound `(1 + (2 / ε) * log (2 / δ) + (2 / ε) * log (2 n / β)) / n` is at most
+`7 * log (2 / δ) / (ε * n)`. -/
+theorem stabilityPointQueries_error_le_vadhan {n : ℕ} {ε δ β : ℝ}
+    (hε : 0 < ε) (hδ0 : 0 < δ) (hδn : δ ≤ 1 / (n : ℝ)) (hε_le : ε ≤ Real.log (2 / δ))
+    (hβδ : δ ≤ β) :
+    (1 + (2 / ε) * Real.log (2 / δ) + (2 / ε) * Real.log (2 * (n : ℝ) / β)) / (n : ℝ) ≤
+      7 * Real.log (2 / δ) / (ε * (n : ℝ)) := by
+  have hβ0 : 0 < β := hδ0.trans_le hβδ
+  have hn_pos : (0 : ℝ) < (n : ℝ) := by
+    by_contra hle
+    have hn0 : n = 0 := by exact_mod_cast le_antisymm (not_lt.mp hle) (Nat.cast_nonneg n)
+    simp only [hn0, Nat.cast_zero, div_zero] at hδn
+    linarith
+  have h2n_le : 2 * (n : ℝ) / β ≤ (2 / δ) ^ 2 := by
+    have hn_le : (n : ℝ) ≤ 1 / δ := (le_div_iff₀ hδ0).mpr
+      (by rwa [le_div_iff₀ hn_pos, mul_comm] at hδn)
+    calc 2 * (n : ℝ) / β
+        ≤ 2 * (n : ℝ) / δ := by gcongr
+      _ ≤ 2 * (1 / δ) / δ := by gcongr
+      _ = 2 / δ ^ 2 := by ring
+      _ ≤ 4 / δ ^ 2 := by
+        gcongr
+        norm_num
+      _ = (2 / δ) ^ 2 := by ring
+  have hlog_le : Real.log (2 * (n : ℝ) / β) ≤ 2 * Real.log (2 / δ) := by
+    calc Real.log (2 * (n : ℝ) / β)
+        ≤ Real.log ((2 / δ) ^ 2) := Real.log_le_log (by positivity) h2n_le
+      _ = 2 * Real.log (2 / δ) := by
+        rw [Real.log_pow]
+        norm_num
+  have h1_le : 1 ≤ Real.log (2 / δ) / ε := (one_le_div hε).mpr hε_le
+  have hnum :
+      1 + (2 / ε) * Real.log (2 / δ) + (2 / ε) * Real.log (2 * (n : ℝ) / β) ≤
+        7 * Real.log (2 / δ) / ε := by
+    have hmul : (2 / ε) * Real.log (2 * (n : ℝ) / β) ≤
+        (2 / ε) * (2 * Real.log (2 / δ)) :=
+      mul_le_mul_of_nonneg_left hlog_le (by positivity)
+    linarith [show (2 / ε) * Real.log (2 / δ) + (2 / ε) * (2 * Real.log (2 / δ)) =
+      6 * Real.log (2 / δ) / ε by ring,
+      show Real.log (2 / δ) / ε + 6 * Real.log (2 / δ) / ε = 7 * Real.log (2 / δ) / ε by ring]
+  calc (1 + (2 / ε) * Real.log (2 / δ) + (2 / ε) * Real.log (2 * (n : ℝ) / β)) / (n : ℝ)
+      ≤ (7 * Real.log (2 / δ) / ε) / (n : ℝ) :=
+        div_le_div_of_nonneg_right hnum hn_pos.le
+    _ = 7 * Real.log (2 / δ) / (ε * (n : ℝ)) := by rw [div_div]
+
 /-- **Vadhan Theorem 3.5 headline regime** [Vadhan2016, §3.3, Theorem 3.5]: whenever
 `0 < δ ≤ 1 / |ι|` and `0 < ε ≤ log (2 / δ)` (which includes `ε ∈ (0, log |ι|)` and
 `δ ∈ (0, 1 / |ι|)`), `stabilityPointQueries ε δ hε x` answers all point queries in `X`
@@ -591,40 +639,13 @@ theorem stabilityPointQueries_accuracy_vadhan {ι X : Type*}
       ENNReal.ofReal δ := by
   have hn_pos : (0 : ℝ) < (Fintype.card ι : ℝ) := by exact_mod_cast Fintype.card_pos (α := ι)
   have hn1 : (1 : ℝ) ≤ (Fintype.card ι : ℝ) := by exact_mod_cast Fintype.card_pos (α := ι)
-  have hδ1 : δ ≤ 1 := hδn.trans (div_le_one_of_le₀ hn1 hn_pos.le)
-  have hδ2 : δ ≤ 2 := by linarith
+  have hδ2 : δ ≤ 2 := (hδn.trans (div_le_one_of_le₀ hn1 hn_pos.le)).trans (by norm_num)
   refine ((stabilityPointQueries ε δ hε x).toOuterMeasure.mono fun a ha => ?_).trans
     (stabilityPointQueries_accuracy hε hδ0 hδ2 hδ0 x)
   simp only [Set.mem_ofPred_eq] at ha ⊢
   obtain ⟨y, hy⟩ := ha
-  refine ⟨y, lt_of_le_of_lt ?_ hy⟩
-  have h2n_le : 2 * (Fintype.card ι : ℝ) / δ ≤ (2 / δ) ^ 2 := by
-    have hn_le : (Fintype.card ι : ℝ) ≤ 1 / δ := (le_div_iff₀ hδ0).mpr
-      (by rwa [le_div_iff₀ hn_pos, mul_comm] at hδn)
-    calc 2 * (Fintype.card ι : ℝ) / δ
-        ≤ 2 * (1 / δ) / δ := by gcongr
-      _ = 2 / δ ^ 2 := by ring
-      _ ≤ 4 / δ ^ 2 := by gcongr; norm_num
-      _ = (2 / δ) ^ 2 := by ring
-  have hlog_le : Real.log (2 * (Fintype.card ι : ℝ) / δ) ≤ 2 * Real.log (2 / δ) := by
-    calc Real.log (2 * (Fintype.card ι : ℝ) / δ)
-        ≤ Real.log ((2 / δ) ^ 2) := Real.log_le_log (by positivity) h2n_le
-      _ = 2 * Real.log (2 / δ) := by rw [Real.log_pow]; norm_num
-  have h1_le : 1 ≤ Real.log (2 / δ) / ε := (one_le_div hε).mpr hε_le
-  have hnum :
-      1 + (2 / ε) * Real.log (2 / δ) + (2 / ε) * Real.log (2 * (Fintype.card ι : ℝ) / δ) ≤
-        7 * Real.log (2 / δ) / ε := by
-    have hmul : (2 / ε) * Real.log (2 * (Fintype.card ι : ℝ) / δ) ≤
-        (2 / ε) * (2 * Real.log (2 / δ)) :=
-      mul_le_mul_of_nonneg_left hlog_le (by positivity)
-    linarith [show (2 / ε) * Real.log (2 / δ) + (2 / ε) * (2 * Real.log (2 / δ)) =
-      6 * Real.log (2 / δ) / ε by ring,
-      show Real.log (2 / δ) / ε + 6 * Real.log (2 / δ) / ε = 7 * Real.log (2 / δ) / ε by ring]
-  calc (1 + (2 / ε) * Real.log (2 / δ) + (2 / ε) * Real.log (2 * (Fintype.card ι : ℝ) / δ)) /
-          (Fintype.card ι : ℝ)
-      ≤ (7 * Real.log (2 / δ) / ε) / (Fintype.card ι : ℝ) :=
-        div_le_div_of_nonneg_right hnum hn_pos.le
-    _ = 7 * Real.log (2 / δ) / (ε * (Fintype.card ι : ℝ)) := by rw [div_div]
+  exact ⟨y, lt_of_le_of_lt
+    (stabilityPointQueries_error_le_vadhan hε hδ0 hδn hε_le le_rfl) hy⟩
 
 end Accuracy
 
