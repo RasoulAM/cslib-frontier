@@ -32,15 +32,17 @@ An ordinary `module` client of `CslibFrontier.Crypto.Protocols.HessIBS.Scheme` a
    `HessOracleOp` (`.hashId`, `.extract`, `.sign`, `.hashMsg`), certifying its `IsOraclePPT`
    membership.
 3. **Unconditional fixed-group nonvacuity witness:** constructs a zero-query `IsOraclePPT` forger
-   `zeroSigForger` outputting `([], [], encodeSig P d ⟨0, 0⟩)`, proves its exact winning
+   `unitChalForger` outputting `([], [], encodeSig P d ⟨0, 1⟩)`, proves its exact winning
    probability in `hessIBSEufIdCmaGame` is `(q - 1) / q ^ 2` for every security parameter `n`
-   (since `hessRecoverCommitWord` rejects `qid = 0`), and derives
-   `not_hessIBSEufIdCma_const : ¬ HessIBSEufIdCma P (fun _ => d)`.
-4. **Subgroup, non-identity, and canonical scalar regressions:** exercises honest signing and
-   `hessGameFinish` acceptance alongside rejection of order-2 torsion and coset-shifted
+   (since `hessRecoverCommitWord` rejects `qid = 0` and accepts nonzero challenge `v = 1`), and
+   derives `not_hessIBSEufIdCma_const : ¬ HessIBSEufIdCma P (fun _ => d)`.
+4. **Subgroup, non-identity, nonzero nonce, and nonzero challenge regressions:** exercises honest
+   signing and `hessGameFinish` acceptance alongside rejection of order-2 torsion and coset-shifted
    `mpk`/`qid`/`u` words on `cofactor2PairingFamily`, rejection of identity `mpk`/`qid` words
-   (together with `hessSetupWord` non-identity support), and universal rejection of `+ q` shifted
-   and trailing-zero-padded `vWord` encodings across every `BiDecodablePairingGroupFamily`.
+   (together with `hessSetupWord` non-identity support), exclusion of zero signing nonces from
+   `hessGameOracle` support, universal rejection of zero challenges (`v = 0` / `[]`), and universal
+   rejection of `+ q` shifted and trailing-zero-padded `vWord` encodings across every
+   `BiDecodablePairingGroupFamily`.
 5. **Public-key fixed-nonce forgery attacks and boundaries on `ZMod 5`:** exercises
    `hessFixedNonceForgeGame` (`CslibFrontier.Crypto.Protocols.HessIBS.Concrete`) on prime order
    `q = 5`, verifying `2`-query `mpk`-independent `hessNonceReuseForger` and `0`-query unbounded
@@ -96,7 +98,7 @@ example :
         some (hessCommitWord P.toPairingGroupFamily d7 4) := by
   have hcomp := hessVerifyCheckWord_hessSignCoreWord biDecodablePrimePairing d7
     (fun _ _ => (5 : ZMod 7)) (by decide : (3 : ZMod 7) ≠ 0) (by decide : (2 : ZMod 7) ≠ 0)
-    [] [] 4
+    [] [] 4 (by decide : (5 : ZMod 7) ≠ 0)
   refine ⟨hcomp.2, ?_, hcomp.1⟩
   have hsk := hessExtractWord_encode biDecodablePrimePairing.toPairingGroupFamily d7
     (3 : ZMod 7) (2 : ZMod 7)
@@ -104,7 +106,8 @@ example :
     ((3 : ZMod 7) • (2 : ZMod 7)) 4 (5 : ZMod 7)
   dsimp only
   rw [hsk, hsig, hessVerifyCheckWord_encodeSig]
-  simp only [Bool.beq_eq_decide_eq, decide_eq_false_iff_not]
+  simp only [decide_eq_true (by decide : (5 : ZMod (biDecodablePrimePairing.G₀.order d7)) ≠ 0),
+    Bool.true_and, Bool.beq_eq_decide_eq, decide_eq_false_iff_not]
   exact fun h => absurd ((biDecodablePrimePairing.G₀.encScalar d7).injective h) (by decide)
 
 -- Concrete fork key extraction on `d7`: two valid signatures on the same commitment `(k = 4)`
@@ -122,10 +125,10 @@ example :
       P.G₀.encode d7 (s • qid) := by
   have h1 := hessVerifyCheckWord_hessSignCoreWord biDecodablePrimePairing d7
     (fun _ _ => (5 : ZMod 7)) (by decide : (3 : ZMod 7) ≠ 0) (by decide : (2 : ZMod 7) ≠ 0)
-    [] [] 4
+    [] [] 4 (by decide : (5 : ZMod 7) ≠ 0)
   have h2 := hessVerifyCheckWord_hessSignCoreWord biDecodablePrimePairing d7
     (fun _ _ => (2 : ZMod 7)) (by decide : (3 : ZMod 7) ≠ 0) (by decide : (2 : ZMod 7) ≠ 0)
-    [] [] 4
+    [] [] 4 (by decide : (2 : ZMod 7) ≠ 0)
   exact hessExtractKeyWord_of_fork biDecodablePrimePairing d7 (by decide : (3 : ZMod 7) ≠ 0)
     (by decide : (2 : ZMod 7) ≠ 0) h1.2 h2.2 (h1.1.trans h2.1.symm)
     (by decide : (5 : ZMod 7) ≠ 2)
@@ -151,129 +154,98 @@ private theorem isOraclePPT_adaptiveHessForger (P : PairingGroupFamily) :
 
 /-! ### Unconditional fixed-group nonvacuity witness for `HessIBSEufIdCma` -/
 
-/-- Zero-query forger that guesses the zero signature `⟨0, 0⟩` on empty identity and message.
-Because `hessGameFinish` rejects `qid = 0` and otherwise recovers `rWord` from `⟨0, 0⟩` and checks
-`0 = H₂([], [], rWord)`, it wins with exact probability `(q - 1) / q ^ 2` in any group of prime
-order `q`. -/
-private def zeroSigForger (P : PairingGroupFamily) : HessIBSForger P :=
-  fun _ d _ => pure ([], [], encodeSig P d ⟨0, 0⟩)
+/-- Zero-query forger that guesses the fixed nonzero-challenge signature `⟨0, 1⟩` on empty
+identity and message. Because `hessGameFinish` rejects `qid = 0` and otherwise recovers `rWord`
+from `⟨0, 1⟩` and checks `1 = H₂([], [], rWord)`, it wins with exact probability `(q - 1) / q ^ 2`
+in any group of prime order `q`. -/
+private def unitChalForger (P : PairingGroupFamily) : HessIBSForger P :=
+  fun _ d _ => pure ([], [], encodeSig P d ⟨0, 1⟩)
 
-private theorem isOraclePPT_zeroSigForger (P : PairingGroupFamily) :
-    (zeroSigForger P).IsOraclePPT := by
-  have hd : ComputableInPolyTime (fun x : ℕ × P.G₀.Desc × List Bool => x.2.1)
-      (encHessInput P) P.G₀.encDesc := by
-    dsimp only [encHessInput]
-    fun_prop
-  have hz : ComputableInPolyTime (fun x : ℕ × P.G₀.Desc × List Bool => P.G₀.encode x.2.1 0)
-      (encHessInput P) encBits :=
-    PrimeOrderGroupFamily.computableInPolyTime_encode_zero hd
-  have hnil : ComputableInPolyTime (fun _ : ℕ × P.G₀.Desc × List Bool => ([] : List Bool))
-      (encHessInput P) encBits :=
-    ComputableInPolyTime.const []
-  have hsig : ComputableInPolyTime
-      (fun x : ℕ × P.G₀.Desc × List Bool => encodeSig P x.2.1 ⟨0, 0⟩)
-      (encHessInput P) encBits := by
-    have hp : ComputableInPolyTime
-        (fun x : ℕ × P.G₀.Desc × List Bool => (P.G₀.encode x.2.1 0, ([] : List Bool)))
-        (encHessInput P) encWordPair := hz.prod hnil
-    refine (ComputableInPolyTime.encoding_comp hp).of_enc_eq fun x => ?_
-    change encWordPair (P.G₀.encode x.2.1 0, P.G₀.encScalar x.2.1 0) =
-      encWordPair (P.G₀.encode x.2.1 0, [])
-    simp [PrimeOrderGroupFamily.encScalar]
-  have hout : ComputableInPolyTime
+private theorem isOraclePPT_unitChalForger (P : PairingGroupFamily) :
+    (unitChalForger P).IsOraclePPT := by
+  have hppt : IsOraclePPTOn (encHessInput P) encWordTriple
       (fun x : ℕ × P.G₀.Desc × List Bool =>
-        (([] : List Bool), ([] : List Bool), encodeSig P x.2.1 ⟨0, 0⟩))
-      (encHessInput P) encWordTriple :=
-    hnil.prod (hnil.prod hsig)
-  unfold HessIBSForger.IsOraclePPT zeroSigForger
-  fun_prop
+        (pure ([], [], encWordPair (P.G₀.encode x.2.1 0, [true])) :
+          FunctionOracleComp HessOracleOp (List Bool × List Bool × List Bool))) := by
+    realize_ppt [encHessInput, encWordTriple, encWordPair]
+  unfold HessIBSForger.IsOraclePPT
+  convert hppt using 1
+  funext x
+  have : Fact (P.G₀.order x.2.1).Prime := ⟨P.G₀.prime_order x.2.1⟩
+  simp only [unitChalForger, encodeSig, PrimeOrderGroupFamily.encScalar,
+    Function.Embedding.coeFn_mk, encNat_apply, ZMod.val_one]
+  rfl
 
-private theorem succProbability_hessIBSEufIdCmaGame_zeroSigForger
+private theorem succProbability_hessIBSEufIdCmaGame_unitChalForger
     (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)] :
     Game.succProbability
-        (hessIBSEufIdCmaGame P n d (zeroSigForger P.toPairingGroupFamily)) =
+        (hessIBSEufIdCmaGame P n d (unitChalForger P.toPairingGroupFamily)) =
       ((P.G₀.order d - 1 : ℕ) : ℝ≥0) / (P.G₀.order d : ℝ≥0) ^ 2 := by
-  have : NeZero (P.G₀.order d) := ⟨(P.G₀.prime_order d).ne_zero⟩
-  have hcard : Fintype.card (P.G₀.Carrier d) = P.G₀.order d := by
-    rw [← Nat.card_eq_fintype_card, P.G₀.card_carrier d]
-  have hcheck : ∀ v : ZMod (P.G₀.order d),
-      hessVerifyCheckWord P.toDecodablePairingGroupFamily d
-        (encodeSig P.toPairingGroupFamily d ⟨0, 0⟩) (P.G₀.encScalar d v) = decide (v = 0) := by
-    intro v
-    simp only [hessVerifyCheckWord_encodeSig, Bool.beq_eq_decide_eq,
-      (P.G₀.encScalar d).injective.eq_iff, eq_comm]
+  have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+  have hcard : Fintype.card (P.G₀.Carrier d) = P.G₀.order d :=
+    Nat.card_eq_fintype_card.symm.trans (P.G₀.card_carrier d)
   let inner : PMF Bool := (PMF.uniformOfFintype (P.G₀.Carrier d)).bind fun qid =>
     if qid = 0 then PMF.pure false
-    else (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun v => PMF.pure (decide (v = 0))
-  have hgame : hessIBSEufIdCmaGame P n d (zeroSigForger P.toPairingGroupFamily) = inner := by
-    unfold hessIBSEufIdCmaGame zeroSigForger
-    rw [← PMF.bind_const (ProbComp.eval (hessSetupWord P.toPairingGroupFamily n d)) inner]
+    else (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun v => PMF.pure (decide (v = 1))
+  have hgame : hessIBSEufIdCmaGame P n d (unitChalForger P.toPairingGroupFamily) = inner := by
+    rw [hessIBSEufIdCmaGame, ← PMF.bind_const (ProbComp.eval (hessSetupWord _ n d)) inner]
     ext b
     simp only [PMF.bind_apply]
     refine tsum_congr fun keys => ?_
     by_cases hkeys : keys ∈ (ProbComp.eval (hessSetupWord P.toPairingGroupFamily n d)).support
     · congr 1
-      rcases keys with ⟨mpkW, mskW⟩
-      obtain ⟨s, hs, hmpk, _⟩ := P.G₁.toFamily.mem_support_eval_nonzeroSigKeyGen n d hkeys
-      let s' : ZMod (P.G₀.order d) := s
-      have hmpkNe : s' • P.G₁.generator d ≠ 0 := fun h0 =>
+      obtain ⟨(s : ZMod (P.G₀.order d)), hs, hmpk, _⟩ :=
+        P.G₁.toFamily.mem_support_eval_nonzeroSigKeyGen n d hkeys
+      have hmpkNe : s • P.G₁.generator d ≠ 0 := fun h0 =>
         hs (P.G₁.toFamily.smul_generator_injective d (by simpa only [zero_smul] using h0))
       refine congrFun (congrArg DFunLike.coe ?_) b
-      simp only [ProbOracleComp.runWith_pure, hessGameFinish, hessPairDecoder_decode_encodeSig,
-        ROMSignature.oracle, Cslib.memoize, List.lookup, PMF.monad_bind_eq_bind,
-        PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind, inner]
-      congr 1
-      funext qid
-      by_cases hqid : qid = 0
-      · subst hqid
-        simp only [hessRecoverCommitWord, bne_self_eq_false, Bool.and_false, Bool.false_and,
+      simp only [unitChalForger, ProbOracleComp.runWith_pure, hessGameFinish,
+        hessPairDecoder_decode_encodeSig, ROMSignature.oracle, Cslib.memoize, List.lookup,
+        PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind, inner]
+      refine congrArg (PMF.bind _) (funext fun qid => ?_)
+      rcases eq_or_ne qid 0 with rfl | hqid
+      · simp only [hessRecoverCommitWord, bne_self_eq_false, Bool.and_false, Bool.false_and,
           Bool.false_eq_true, ↓reduceIte]
-      · rw [hmpk, hessRecoverCommitWord_encode P d (s' • P.G₁.generator d) qid 0 0 hmpkNe hqid]
-        simp only [hqid, ↓reduceIte, List.contains_nil, Bool.not_false, Bool.and_true, hcheck]
-    · have h0 : (ProbComp.eval (hessSetupWord P.toPairingGroupFamily n d)) keys = 0 := by
-        simpa only [PMF.mem_support_iff, not_not] using hkeys
-      rw [h0, zero_mul, zero_mul]
-  rw [hgame, Game.succProbability, PMF.bind_apply, tsum_fintype]
-  have hsum :
-      (∑ qid : P.G₀.Carrier d, PMF.uniformOfFintype (P.G₀.Carrier d) qid *
-          (if qid = 0 then PMF.pure false
-          else (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun v =>
-            PMF.pure (decide (v = 0))) true) =
-        ((P.G₀.order d - 1 : ℕ) : ℝ≥0∞) *
-          ((P.G₀.order d : ℝ≥0∞)⁻¹ * (P.G₀.order d : ℝ≥0∞)⁻¹) := by
-    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : P.G₀.Carrier d))]
-    simp only [↓reduceIte, PMF.pure_apply, Bool.true_eq_false, mul_zero, zero_add]
-    rw [Finset.sum_congr rfl (g := fun _ => (P.G₀.order d : ℝ≥0∞)⁻¹ * (P.G₀.order d : ℝ≥0∞)⁻¹)
-        fun qid hmem => by
-          simp only [(Finset.mem_erase.mp hmem).1, ↓reduceIte, PMF.bind_pure_decide_eq_apply_true',
-            PMF.uniformOfFintype_apply, hcard, ZMod.card],
-      Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ, hcard,
-      nsmul_eq_mul]
-  rw [hsum, ENNReal.toNNReal_mul, ENNReal.toNNReal_mul, ENNReal.toNNReal_inv,
+      · rw [hmpk, hessRecoverCommitWord_encode P d (s • P.G₁.generator d) qid 0 1 hmpkNe hqid
+          one_ne_zero]
+        simp only [hqid, ↓reduceIte, List.contains_nil, Bool.not_false, Bool.and_true,
+          hessVerifyCheckWord_encodeSig, decide_eq_true one_ne_zero, Bool.true_and,
+          Bool.beq_eq_decide_eq, (P.G₀.encScalar d).injective.eq_iff, eq_comm]
+    · simp only [PMF.mem_support_iff, not_not] at hkeys
+      rw [hkeys, zero_mul, zero_mul]
+  rw [hgame, Game.succProbability, PMF.bind_apply, tsum_fintype,
+    ← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : P.G₀.Carrier d))]
+  simp only [↓reduceIte, PMF.pure_apply, Bool.true_eq_false, mul_zero, zero_add]
+  rw [Finset.sum_congr rfl (g := fun _ => (P.G₀.order d : ℝ≥0∞)⁻¹ * (P.G₀.order d : ℝ≥0∞)⁻¹)
+      fun _ hmem => by
+        simp only [(Finset.mem_erase.mp hmem).1, ↓reduceIte, PMF.bind_pure_decide_eq_apply_true',
+          PMF.uniformOfFintype_apply, hcard, ZMod.card],
+    Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ, hcard,
+    nsmul_eq_mul, ENNReal.toNNReal_mul, ENNReal.toNNReal_mul, ENNReal.toNNReal_inv,
     ENNReal.toNNReal_natCast, ENNReal.toNNReal_natCast, sq, div_eq_mul_inv, mul_inv]
 
 /-- **Unconditional nonvacuity of `HessIBSEufIdCma`**: no constant fixed-group instantiation
-`fun _ => d` can satisfy `HessIBSEufIdCma`, since `zeroSigForger` wins with constant probability
+`fun _ => d` can satisfy `HessIBSEufIdCma`, since `unitChalForger` wins with constant probability
 `(q - 1) / q ^ 2 > 0`. -/
 theorem not_hessIBSEufIdCma_const (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] :
     ¬ HessIBSEufIdCma P (fun _ => d) := by
   intro hsec
   have hq : 2 ≤ P.G₀.order d := (P.G₀.prime_order d).two_le
-  have hneg := hsec (zeroSigForger P.toPairingGroupFamily)
-    (isOraclePPT_zeroSigForger P.toPairingGroupFamily)
-  simp only [succProbability_hessIBSEufIdCmaGame_zeroSigForger] at hneg
+  have hneg := hsec (unitChalForger P.toPairingGroupFamily)
+    (isOraclePPT_unitChalForger P.toPairingGroupFamily)
+  simp only [succProbability_hessIBSEufIdCmaGame_unitChalForger] at hneg
   exact not_negligible_const
     (div_ne_zero (Nat.cast_ne_zero.mpr (by omega))
       (pow_ne_zero 2 (Nat.cast_ne_zero.mpr (by omega)))) hneg
 
 /-! ### Subgroup, non-identity, and canonical scalar regressions -/
 
--- Positive baseline on `cofactor2PairingFamily`: honest nonzero `mpk`/`qid` and canonical
+-- Positive baseline on `cofactor2PairingFamily`: honest nonzero `mpk`/`qid`/`v` and canonical
 -- `hessSignCoreWord` recover `some (hessCommitWord ...)`, pass `hessVerifyCheckWord`, and pass
 -- `hessGameFinish` with exact probability `1` when `H₁`/`H₂` caches match.
 example (d : Cofactor2OddPrime) {s qid : ZMod d.val} (hs : s ≠ 0) (hqid : qid ≠ 0)
-    (k : ℕ) (v : ZMod d.val) (idStar msgStar : List Bool) :
+    (k : ℕ) {v : ZMod d.val} (hv : v ≠ 0) (idStar msgStar : List Bool) :
     haveI : NeZero d.val := ⟨d.property.1.ne_zero⟩
     let P := cofactor2PairingFamily
     let mpkW := P.G₁.encode d (s • P.G₁.generator d)
@@ -292,7 +264,7 @@ example (d : Cofactor2OddPrime) {s qid : ZMod d.val} (hs : s ≠ 0) (hqid : qid 
       hessGameFinish P d mpkW ((idStar, msgStar, sigW), st) = PMF.pure true := by
   have : NeZero d.val := ⟨d.property.1.ne_zero⟩
   have hcomp := hessVerifyCheckWord_hessSignCoreWord cofactor2PairingFamily d
-    (fun _ _ => v) hs hqid idStar msgStar k
+    (fun _ _ => v) hs hqid idStar msgStar k hv
   dsimp only [Params.mpk, toParams] at hcomp
   refine ⟨hcomp.1, hcomp.2, ?_⟩
   dsimp only
@@ -393,7 +365,7 @@ example (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) [Fintype
     cases h : hessRecoverCommitWord P d (P.G₁.encode d 0) q u v with
     | none => rfl
     | some rW =>
-      obtain ⟨mpk, _, _, _, hmpk0, _, hmpkEnc, _⟩ :=
+      obtain ⟨mpk, _, _, _, hmpk0, _, _, hmpkEnc, _⟩ :=
         (hessRecoverCommitWord_eq_some_iff P d _ _ _ _ _).mp h
       exact absurd (P.G₁.encode_injective d hmpkEnc).symm hmpk0
   have hrec0Qid : ∀ u v, hessRecoverCommitWord P d mpkW (P.G₀.encode d 0) u v = none := by
@@ -401,7 +373,7 @@ example (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) [Fintype
     cases h : hessRecoverCommitWord P d mpkW (P.G₀.encode d 0) u v with
     | none => rfl
     | some rW =>
-      obtain ⟨_, qid, _, _, _, hqid0, _, hqidEnc, _⟩ :=
+      obtain ⟨_, qid, _, _, _, hqid0, _, _, hqidEnc, _⟩ :=
         (hessRecoverCommitWord_eq_some_iff P d _ _ _ _ _).mp h
       exact absurd (P.G₀.encode_injective d hqidEnc).symm hqid0
   rcases out with ⟨⟨idOut, msgOut, sigOut⟩, stOut⟩
@@ -440,22 +412,24 @@ example (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc) [Fintype (P.G₀.C
   have hrecShift : ∀ q,
       hessRecoverCommitWord P d mpkW q uW (v.val + P.G₀.order d).bits = none := by
     intro q
-    simp only [hessRecoverCommitWord, hshift, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    simp only [hessRecoverCommitWord, hshift, Bool.and_false, Bool.false_and, Bool.false_eq_true,
+      ↓reduceIte]
   have hrecPad : ∀ q,
       hessRecoverCommitWord P d mpkW q uW (P.G₀.encScalar d v ++ [false]) = none := by
     intro q
-    simp only [hessRecoverCommitWord, hpad, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    simp only [hessRecoverCommitWord, hpad, Bool.and_false, Bool.false_and, Bool.false_eq_true,
+      ↓reduceIte]
   refine ⟨hrecShift qidW, hrecPad qidW, ?_, ?_, ?_, ?_⟩
   · rw [Bool.eq_false_iff]
     intro h
-    obtain ⟨_, v', _, hv'⟩ :=
+    obtain ⟨_, v', _, _, hv'⟩ :=
       (hessVerifyCheckWord_eq_true_iff P.toDecodablePairingGroupFamily d _ _).mp h
     have ht := P.G₀.isScalarWord_encScalar d v'
     rw [← hv', hshift] at ht
     cases ht
   · rw [Bool.eq_false_iff]
     intro h
-    obtain ⟨_, v', _, hv'⟩ :=
+    obtain ⟨_, v', _, _, hv'⟩ :=
       (hessVerifyCheckWord_eq_true_iff P.toDecodablePairingGroupFamily d _ _).mp h
     have ht := P.G₀.isScalarWord_encScalar d v'
     rw [← hv', hpad] at ht
@@ -464,6 +438,86 @@ example (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc) [Fintype (P.G₀.C
       PMF.monad_pure_eq_pure, PMF.bind_const]
   · simp only [hessGameFinish, hessPairDecoder.decode_enc, hrecPad, PMF.monad_bind_eq_bind,
       PMF.monad_pure_eq_pure, PMF.bind_const]
+
+-- Universal zero-challenge (`v = 0` / `[]`) rejection across every
+-- `BiDecodablePairingGroupFamily` in `hessRecoverCommitWord`, `hessVerifyCheckWord`,
+-- `hessGameFinish`, and `hessIBSEufIdCmaGame`.
+example (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
+    (mpkW qidW uW sigW h2W idStar msgStar : List Bool) (u : P.G₀.Carrier d)
+    (st : HessGameState P.toPairingGroupFamily d) :
+    hessRecoverCommitWord P d mpkW qidW uW (P.G₀.encScalar d 0) = none ∧
+      hessVerifyCheckWord P.toDecodablePairingGroupFamily d
+        (encodeSig P.toPairingGroupFamily d ⟨u, 0⟩) h2W = false ∧
+      hessVerifyCheckWord P.toDecodablePairingGroupFamily d sigW (P.G₀.encScalar d 0) = false ∧
+      hessGameFinish P d mpkW
+        ((idStar, msgStar, encodeSig P.toPairingGroupFamily d ⟨u, 0⟩), st) = PMF.pure false ∧
+      Game.succProbability (hessIBSEufIdCmaGame P n d
+        (fun _ d' _ => pure ([], [], encodeSig P.toPairingGroupFamily d' ⟨0, 0⟩))) =
+        0 := by
+  have h0 : P.G₀.encScalar d 0 = [] := by
+    have : NeZero (P.G₀.order d) := ⟨(P.G₀.prime_order d).ne_zero⟩
+    simp only [PrimeOrderGroupFamily.encScalar, Function.Embedding.coeFn_mk, encNat_apply,
+      ZMod.val_zero, show (0 : ℕ).bits = [] from rfl]
+  have hrec0 : ∀ m q w, hessRecoverCommitWord P d m q w (P.G₀.encScalar d 0) = none := by
+    intro m q w
+    simp only [hessRecoverCommitWord, h0, bne_self_eq_false, Bool.and_false, Bool.false_eq_true,
+      ↓reduceIte]
+  refine ⟨hrec0 mpkW qidW uW, ?_, ?_, ?_, ?_⟩
+  · simp only [hessVerifyCheckWord_encodeSig, ne_eq, not_true_eq_false, decide_false,
+      Bool.false_and]
+  · rw [Bool.eq_false_iff]
+    intro h
+    obtain ⟨_, v', hv', _, hvEq⟩ :=
+      (hessVerifyCheckWord_eq_true_iff P.toDecodablePairingGroupFamily d _ _).mp h
+    exact hv' ((P.G₀.encScalar d).injective hvEq).symm
+  · simp only [hessGameFinish, hessPairDecoder_decode_encodeSig, hrec0, PMF.monad_bind_eq_bind,
+      PMF.monad_pure_eq_pure, PMF.bind_const]
+  · have hfalse : hessIBSEufIdCmaGame P n d
+        (fun _ d' _ => pure ([], [], encodeSig P.toPairingGroupFamily d' ⟨0, 0⟩)) =
+        PMF.pure false := by
+      simp only [hessIBSEufIdCmaGame, ProbOracleComp.runWith_pure, hessGameFinish,
+        PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind,
+        hessPairDecoder_decode_encodeSig, hrec0, PMF.bind_const]
+    rw [hfalse]
+    simp only [Game.succProbability, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte,
+      ENNReal.toNNReal_zero]
+
+-- Universal nonzero signing-nonce regression: `hessGameOracle` draws signing nonces via
+-- `P.G₀.sampleNonzeroExp n d`, so `k = 0` is excluded from support and no signing response with
+-- nonzero challenge `v` satisfies `v⁻¹ • u = s • qid`.
+example (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
+    (s : ZMod (P.G₀.order d)) (qid : P.G₀.Carrier d) {v : ZMod (P.G₀.order d)} (hv : v ≠ 0)
+    (id msg : List Bool) (h2Cache : List (List Bool × ZMod (P.G₀.order d)))
+    (ext : List (List Bool)) (signed : List (List Bool × List Bool)) :
+    let st₀ : HessGameState P d := ⟨[(id, qid)], h2Cache, ext, signed⟩
+    ∀ sigW st',
+      (sigW, st') ∈ (hessGameOracle P n d (P.G₀.encScalar d s)
+        (.sign, encWordPair (id, msg)) st₀).support →
+      (hessPairDecoder.decode sigW).2 = P.G₀.encScalar d v →
+      P.G₀.smul (d, BinaryGcd.modInv v.val (P.G₀.order d), (hessPairDecoder.decode sigW).1) ≠
+        P.G₀.encode d (s • qid) := by
+  intro st₀ sigW st' hmem hvEq hleak
+  have hprime := P.G₀.prime_order d
+  have : Fact (P.G₀.order d).Prime := ⟨hprime⟩
+  have hinv : (BinaryGcd.modInv v.val (P.G₀.order d) : ZMod (P.G₀.order d)) = v⁻¹ := by
+    simpa only [ZMod.natCast_zmod_val] using
+      BinaryGcd.natCast_modInv_eq_inv_of_prime hprime (ZMod.val_pos.mpr hv) v.val_lt
+  simp only [hessGameOracle, hessPairDecoder.decode_enc, ROMSignature.oracle, Cslib.memoize, st₀,
+    List.lookup, beq_self_eq_true, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind,
+    PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
+  obtain ⟨k, hk, ⟨v', h2'⟩, _, hpair⟩ := hmem
+  rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
+  rw [hessExtractWord_encode, hessSignCoreWord_encode, hessPairDecoder_decode_encodeSig]
+    at hvEq hleak
+  obtain rfl : v = v' := ((P.G₀.encScalar d).injective hvEq).symm
+  rw [P.G₀.smul_encode, hinv] at hleak
+  have hsk := P.G₀.encode_injective d hleak
+  have hk0 : (k : ZMod (P.G₀.order d)) • P.G₀.generator d = 0 := by
+    have hmul := congrArg (v • ·) hsk
+    simp only [smul_add, smul_smul, ← mul_assoc, mul_inv_cancel₀ hv, one_mul, add_eq_left] at hmul
+    exact hmul
+  exact P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hk
+    (P.G₀.smul_generator_injective d (by simpa only [zero_smul] using hk0))
 
 /-! ### Concrete `ZMod 5` public-key fixed-nonce forgery attacks and boundaries -/
 

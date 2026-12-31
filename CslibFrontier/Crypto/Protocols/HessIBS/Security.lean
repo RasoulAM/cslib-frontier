@@ -235,7 +235,7 @@ private theorem evalPure_hessTwoPassH1Prog_of_fork (P : BiDecodablePairingGroupF
           congrArg (·[j.val]?) htake
       obtain ⟨hidEq, _, hrEq⟩ := encodeHashPoint_eq_iff.mp
         (Option.some.inj (hq₁.symm.trans (hqEq.trans hq₂)))
-      obtain ⟨mpk, _, _, _, hmpk₀, hqid₀, hmpkEnc, hqidEnc, _⟩ :=
+      obtain ⟨mpk, _, _, _, hmpk₀, hqid₀, _, hmpkEnc, hqidEnc, _⟩ :=
         (hessRecoverCommitWord_eq_some_iff P d _ _ _ _ rW₁).mp hrec₁
       have hs : s ≠ 0 := fun hs0 =>
         hmpk₀ ((P.G₁.encode_injective d hmpkEnc).symm.trans (by rw [hs0, zero_smul]))

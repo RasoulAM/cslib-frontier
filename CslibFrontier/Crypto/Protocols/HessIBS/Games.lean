@@ -282,7 +282,8 @@ variable (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc) [Fintype (P.G₀.
 
 /-- Game 2 oracle parameterized by an explicit `(a, v) : ZMod q × ZMod q` signing sample: signing
 simulates without `s` by setting `u = a • g₀`, computing `r = e(u, g₁) - v • e(qid, mpk)` (falling
-back to `e(u, g₁)` when `s = 0` or `qid = 0`), and programming `H₂` at `(id, msg, r)` with `v`. -/
+back to `e(u, g₁)` when `s = 0`, `qid = 0`, or `v = 0`), and programming `H₂` at `(id, msg, r)`
+with `v`. -/
 @[expose] noncomputable def hessSimPairOracle (s : ZMod (P.G₀.order d))
     (av : ZMod (P.G₀.order d) × ZMod (P.G₀.order d)) :
     HessOracleOp × List Bool → StateT (HessGameState P.toPairingGroupFamily d) PMF (List Bool) :=
@@ -334,10 +335,15 @@ private theorem hessSimSign_relabel (s : ZMod (P.G₀.order d)) (id msg : List B
   have hu : (k + v * (s * qLog)) • P.G₀.generator d = v • (s • qid) + k • P.G₀.generator d := by
     rw [← hqid, smul_smul, smul_smul, ← add_smul, add_comm, mul_assoc]
   rw [Equiv.coe_addRight, hu]
-  by_cases h : s = 0 ∨ qid = 0
-  · rcases h with rfl | rfl <;>
-      simp [hessRecoverCommitWord, P.pairEncoded_encode, P.pair_generator d]
-  · rw [hessRecoverCommitWord_sign P d (mt Or.inl h) (mt Or.inr h), Option.getD_some]
+  by_cases h : s = 0 ∨ qid = 0 ∨ v = 0
+  · rcases h with rfl | rfl | rfl <;>
+      simp only [hessRecoverCommitWord, PrimeOrderGroupFamily.encScalar,
+        Function.Embedding.coeFn_mk, encNat_apply, ZMod.val_zero,
+        show (0 : ℕ).bits = [] from rfl, zero_smul, smul_zero, zero_add, bne_self_eq_false,
+        Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.getD_none,
+        P.pairEncoded_encode, map_smul, LinearMap.smul_apply, P.pair_generator d]
+  · rw [hessRecoverCommitWord_sign P d (fun h' => h (.inl h'))
+      (fun h' => h (.inr (.inl h'))) k (fun h' => h (.inr (.inr h'))), Option.getD_some]
 
 /-- **One-step zero-knowledge signing simulation**: on any channel `q` when `h2Cache.length ≤ B`,
 replacing `hessIdealOracle` with `hessSimOracle` incurs statistical distance at most `B / q`. -/
