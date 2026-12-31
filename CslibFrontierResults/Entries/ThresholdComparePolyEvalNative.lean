@@ -22,7 +22,6 @@ register_result "threshold-compare-polyeval-native" where
   original := true
   sources := []
   theorems := [
-    collectiveRkgKeyResidues_eq,
     thresholdRkgBgvLtDecryptResidues_eq,
     thresholdRkgBfvLtDecryptResidues_eq,
     thresholdRkgBgvPolyEvalBSGSDecryptResidues_eq,
@@ -31,7 +30,6 @@ register_result "threshold-compare-polyeval-native" where
     shamirRkgBfvLtDecryptResidues_eq,
     shamirRkgBgvPolyEvalBSGSDecryptResidues_eq,
     shamirRkgBfvPolyEvalBSGSDecryptResidues_eq,
-    computableInPolyTime_collectiveRkgKeyResidues,
     computableInPolyTime_thresholdRkgBgvLtDecryptResidues,
     computableInPolyTime_thresholdRkgBfvLtDecryptResidues,
     computableInPolyTime_thresholdRkgBgvPolyEvalBSGSDecryptResidues,
@@ -54,8 +52,7 @@ register_result "threshold-compare-polyeval-native" where
     CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/DecryptNative.lean) or Shamir \
     (k + 1)-of-n decryption (taking a separate shamirShares argument independent of the additive \
     RKG shares in shares). On the semantic equivalences, all four BFV pipelines hold \
-    unconditionally in q : ℕ including q = 0. collectiveRkgKeyResidues_eq guards \
-    d ≠ 0 → ℓ ≠ 0 → n ≠ 0 → 0 < q, thresholdRkgBgvLtDecryptResidues_eq and \
+    unconditionally in q : ℕ including q = 0. thresholdRkgBgvLtDecryptResidues_eq and \
     shamirRkgBgvLtDecryptResidues_eq guard d ≠ 0 → 3 ≤ t → 0 < q, and \
     thresholdRkgBgvPolyEvalBSGSDecryptResidues_eq and \
     shamirRkgBgvPolyEvalBSGSDecryptResidues_eq guard d ≠ 0 → t ≠ 1 → k ≠ 0 → 0 < q. Shamir \
@@ -66,7 +63,9 @@ register_result "threshold-compare-polyeval-native" where
     ℓ are encoded in unary (encUnary), t is unary on the four Lt pipelines and binary (encNat) on \
     the four PolyEvalBSGS pipelines, n is unary on the four Shamir pipelines, and q, η, b, \
     coalition, shares, shamirShares (encPolyVecResidues), ciphertexts, blocks (encIntPolyList), \
-    and e_sm (encIntPolyList) are binary throughout. Does not prove new noise bounds, smudging \
-    simulation, or computational security."
+    and e_sm (encIntPolyList) are binary throughout. collectiveRkgKeyResidues (and its semantic \
+    equivalence and PPT witness) lives in \
+    CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean. Does not prove \
+    new noise bounds, smudging simulation, or computational security."
 
 end

@@ -7,7 +7,6 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.RLWE.BFV.CompareNative
 public import CslibFrontier.Crypto.Computational.RLWE.BFV.PolyEvalBSGSNative
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.CompareNative
@@ -33,11 +32,12 @@ BSGS polynomial evaluation (`BGV.bgvPolyEvalBSGS`, `BFV.bfvPolyEvalBSGS`), and 1
 
 ## Scope
 
-Per-party inputs are bundled in `CollectiveRkgParty` / `CollectiveRkgShares` (encodings
-`encCollectiveRkgParty` / `encCollectiveRkgShares`, projection `collectiveRkgSharesResidues`).
-`collectiveRkgKeyResidues` reuses `collectivePKResidues`, `rkgRound1ShareResidues`,
-`rkgRound2ShareResidues`, and `sumKeySwitchKeysResidues` (with `KeySwitch.kskFamilyResidues` in
-proofs). The four additive pipelines reuse `additivePartialsZip` from
+Per-party inputs reuse `CollectiveRkgParty` / `CollectiveRkgShares` (encodings
+`encCollectiveRkgParty` / `encCollectiveRkgShares`, projection `collectiveRkgSharesResidues`)
+and `collectiveRkgKeyResidues` (plus `collectiveRkgKeyResidues_eq` and
+`computableInPolyTime_collectiveRkgKeyResidues`) from
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean`. The four additive
+pipelines reuse `additivePartialsZip` from
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/DecryptNative.lean` on
 `shares.parties.map CollectiveRkgParty.secret`; the four Shamir pipelines take a separate
 `shamirShares : List (List ℕ)` independent of additive RKG shares (so their `*_eq`
@@ -65,8 +65,6 @@ Registered in `CslibFrontierResults.Entries.ThresholdComparePolyEvalNative`
 
 ## Main definitions
 
-* `CollectiveRkgParty`, `CollectiveRkgShares`, `encCollectiveRkgParty`, `encCollectiveRkgShares`,
-  `collectiveRkgSharesResidues`, `collectiveRkgKeyResidues`.
 * `thresholdRkgBgvLtDecryptResidues`, `thresholdRkgBfvLtDecryptResidues`,
   `thresholdRkgBgvPolyEvalBSGSDecryptResidues`, `thresholdRkgBfvPolyEvalBSGSDecryptResidues`.
 * `shamirRkgBgvLtDecryptResidues`, `shamirRkgBfvLtDecryptResidues`,
@@ -74,13 +72,11 @@ Registered in `CslibFrontierResults.Entries.ThresholdComparePolyEvalNative`
 
 ## Main results
 
-* `collectiveRkgKeyResidues_eq`, `thresholdRkgBgvLtDecryptResidues_eq`,
-  `thresholdRkgBfvLtDecryptResidues_eq`, `thresholdRkgBgvPolyEvalBSGSDecryptResidues_eq`,
-  `thresholdRkgBfvPolyEvalBSGSDecryptResidues_eq`, `shamirRkgBgvLtDecryptResidues_eq`,
-  `shamirRkgBfvLtDecryptResidues_eq`, `shamirRkgBgvPolyEvalBSGSDecryptResidues_eq`,
-  `shamirRkgBfvPolyEvalBSGSDecryptResidues_eq`.
-* `computableInPolyTime_collectiveRkgKeyResidues`,
-  `computableInPolyTime_thresholdRkgBgvLtDecryptResidues`,
+* `thresholdRkgBgvLtDecryptResidues_eq`, `thresholdRkgBfvLtDecryptResidues_eq`,
+  `thresholdRkgBgvPolyEvalBSGSDecryptResidues_eq`, `thresholdRkgBfvPolyEvalBSGSDecryptResidues_eq`,
+  `shamirRkgBgvLtDecryptResidues_eq`, `shamirRkgBfvLtDecryptResidues_eq`,
+  `shamirRkgBgvPolyEvalBSGSDecryptResidues_eq`, `shamirRkgBfvPolyEvalBSGSDecryptResidues_eq`.
+* `computableInPolyTime_thresholdRkgBgvLtDecryptResidues`,
   `computableInPolyTime_thresholdRkgBfvLtDecryptResidues`,
   `computableInPolyTime_thresholdRkgBgvPolyEvalBSGSDecryptResidues`,
   `computableInPolyTime_thresholdRkgBfvPolyEvalBSGSDecryptResidues`,
@@ -108,77 +104,7 @@ namespace Cslib.Crypto.RLWE.ThresholdFHE
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.BSGS Turing.MultiTapeTM
 
-/-! ### 1. Share Records and Native Pipeline Definitions -/
-
-/-- Single party's collective public-key and 2-round relinearization-key share bundle. -/
-@[ext]
-structure CollectiveRkgParty where
-  /-- Public-key share `pk_i`. -/
-  pkShare : List ℕ × List ℕ
-  /-- Additive secret-key share `s_i` in canonical residue form modulo `q`. -/
-  secret : List ℕ
-  /-- Round-1 ephemeral polynomial vector `u_i` (length `ℓ`). -/
-  u : List (List ℕ)
-  /-- Round-1 mask error vector `e₀_i` (length `ℓ`). -/
-  e0 : List (List ℕ)
-  /-- Round-1 body error vector `e₁_i` (length `ℓ`). -/
-  e1 : List (List ℕ)
-  /-- Round-2 ephemeral polynomial vector `r_i` (length `ℓ`). -/
-  r : List (List ℕ)
-  /-- Round-2 mask error vector `e₂_i` (length `ℓ`). -/
-  e2 : List (List ℕ)
-  /-- Round-2 body error vector `e₃_i` (length `ℓ`). -/
-  e3 : List (List ℕ)
-deriving DecidableEq
-
-/-- Binary encoding of `CollectiveRkgParty`. -/
-enc_structure encCollectiveRkgParty : CollectiveRkgParty where
-  pkShare : encCtResidues, secret : (encList encNat),
-    u : encPolyVecResidues, e0 : encPolyVecResidues, e1 : encPolyVecResidues,
-    r : encPolyVecResidues, e2 : encPolyVecResidues, e3 : encPolyVecResidues
-
-/-- Full collective public-key and 2-round relinearization-key input bundle. -/
-@[ext]
-structure CollectiveRkgShares where
-  /-- Common CRS mask polynomial `a`. -/
-  a : List ℕ
-  /-- Per-party share bundles (length `n`). -/
-  parties : List CollectiveRkgParty
-deriving DecidableEq
-
-/-- Binary encoding of `CollectiveRkgShares`. -/
-enc_structure encCollectiveRkgShares : CollectiveRkgShares where
-  a : (encList encNat), parties : (encList encCollectiveRkgParty)
-
-/-- Canonical residue-list projection of algebraic collective-PK and 2-round RKG inputs into
-`CollectiveRkgShares`. -/
-@[expose] def collectiveRkgSharesResidues {d q ℓ n : ℕ}
-    (a : Negacyclic (ZMod q) d) (pkShares : Fin n → Ciphertext d q)
-    (s : Fin n → Negacyclic (ZMod q) d)
-    (u e₀ e₁ r e₂ e₃ : Fin n → Fin ℓ → Negacyclic (ZMod q) d) : CollectiveRkgShares where
-  a := polyResidues a.coeffs
-  parties := List.ofFn fun i =>
-    { pkShare := ctResidues (pkShares i)
-      secret := polyResidues (s i).coeffs
-      u := List.ofFn fun j => polyResidues (u i j).coeffs
-      e0 := List.ofFn fun j => polyResidues (e₀ i j).coeffs
-      e1 := List.ofFn fun j => polyResidues (e₁ i j).coeffs
-      r := List.ofFn fun j => polyResidues (r i j).coeffs
-      e2 := List.ofFn fun j => polyResidues (e₂ i j).coeffs
-      e3 := List.ofFn fun j => polyResidues (e₃ i j).coeffs }
-
-/-- Native 1-round `collectivePK` plus 2-round collective `RKG` relinearization key builder,
-reusing `collectivePKResidues`, `rkgRound1ShareResidues`, `rkgRound2ShareResidues`, and
-`sumKeySwitchKeysResidues`. -/
-@[expose] def collectiveRkgKeyResidues (d q ℓ η b : ℕ) (shares : CollectiveRkgShares) :
-    List (List ℕ × List ℕ) :=
-  let pk := collectivePKResidues d q shares.a (shares.parties.map CollectiveRkgParty.pkShare)
-  let r1 := shares.parties.map fun p =>
-    rkgRound1ShareResidues d q η b pk p.secret p.u p.e0 p.e1
-  let h0 := sumKeySwitchKeysResidues d q ℓ r1
-  let r2 := shares.parties.map fun p =>
-    rkgRound2ShareResidues d q η pk h0 p.secret p.r p.e2 p.e3
-  sumKeySwitchKeysResidues d q ℓ r2
+/-! ### 1. Native Pipeline Definitions -/
 
 /-- Native end-to-end 1-round `collectivePK`, 2-round collective `RKG` (`η = t`), `BGV.bgvLt`, and
 1-round additive `n`-of-`n` `bgvDecrypt` pipeline. -/
@@ -262,60 +188,6 @@ independent `shamirShares` for the decryption partials. -/
     (shamirPartialsZip d q n 1 ctOut shamirShares e_sm)
 
 /-! ### 2. Exact Semantic Equivalences -/
-
-/-- `collectiveRkgKeyResidues` agrees with `kskResidues` of the 1-round `collectivePK` and
-2-round collective `RKG` relinearization key whenever `d ≠ 0 → ℓ ≠ 0 → n ≠ 0 → 0 < q`. -/
-theorem collectiveRkgKeyResidues_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → n ≠ 0 → 0 < q)
-    (η b : ℕ) (a : Negacyclic (ZMod q) d) (pkShares : Fin n → Ciphertext d q)
-    (s : Fin n → Negacyclic (ZMod q) d)
-    (u e₀ e₁ r e₂ e₃ : Fin n → Fin ℓ → Negacyclic (ZMod q) d) :
-    let pk := collectivePK a pkShares
-    let h0 := sumKeySwitchKeys fun i : Fin n =>
-      rkgRound1Share η b pk (s i) (u i) (e₀ i) (e₁ i)
-    let rlk := sumKeySwitchKeys fun i : Fin n =>
-      rkgRound2Share η pk h0 (s i) (r i) (e₂ i) (e₃ i)
-    collectiveRkgKeyResidues d q ℓ η b
-        (collectiveRkgSharesResidues a pkShares s u e₀ e₁ r e₂ e₃) =
-      kskResidues rlk := by
-  intro pk h0 rlk
-  by_cases hℓ : ℓ = 0
-  · subst hℓ
-    dsimp only [collectiveRkgKeyResidues, sumKeySwitchKeysResidues]
-    have h0l : ∀ (xs : List (List (List ℕ × List ℕ))),
-        xs.foldl (fun a sh => (a.zip sh).map fun x => ctAddResidues q x.1 x.2)
-          (List.replicate 0 (List.replicate d 0, List.replicate d 0)) = [] :=
-      fun xs => by induction xs with | nil => rfl | cons _ _ ih => exact ih
-    rw [h0l]
-    simp [kskResidues]
-  · have hpk : collectivePKResidues d q (polyResidues a.coeffs)
-        (List.ofFn fun i => ctResidues (pkShares i)) = ctResidues pk :=
-      collectivePKResidues_eq (fun hd hn => hq hd hℓ (by omega)) a pkShares
-    have hr1 : (List.ofFn fun i : Fin n =>
-        rkgRound1ShareResidues d q η b (ctResidues pk) (polyResidues (s i).coeffs)
-          (List.ofFn fun j => polyResidues (u i j).coeffs)
-          (List.ofFn fun j => polyResidues (e₀ i j).coeffs)
-          (List.ofFn fun j => polyResidues (e₁ i j).coeffs)) =
-        kskFamilyResidues fun i => rkgRound1Share η b pk (s i) (u i) (e₀ i) (e₁ i) :=
-      congrArg List.ofFn <| funext fun i =>
-        rkgRound1ShareResidues_eq (fun hd _ => hq hd hℓ (Fin.pos i).ne') η b pk
-          (s i) (u i) (e₀ i) (e₁ i)
-    have hh0 : sumKeySwitchKeysResidues d q ℓ
-        (kskFamilyResidues fun i : Fin n =>
-          rkgRound1Share η b pk (s i) (u i) (e₀ i) (e₁ i)) = kskResidues h0 :=
-      sumKeySwitchKeysResidues_eq (fun hd _ hn => hq hd hℓ (by omega)) _
-    have hr2 : (List.ofFn fun i : Fin n =>
-        rkgRound2ShareResidues d q η (ctResidues pk) (kskResidues h0)
-          (polyResidues (s i).coeffs)
-          (List.ofFn fun j => polyResidues (r i j).coeffs)
-          (List.ofFn fun j => polyResidues (e₂ i j).coeffs)
-          (List.ofFn fun j => polyResidues (e₃ i j).coeffs)) =
-        kskFamilyResidues fun i => rkgRound2Share η pk h0 (s i) (r i) (e₂ i) (e₃ i) :=
-      congrArg List.ofFn <| funext fun i =>
-        rkgRound2ShareResidues_eq (fun hd _ => hq hd hℓ (Fin.pos i).ne') η pk h0
-          (s i) (r i) (e₂ i) (e₃ i)
-    dsimp only [collectiveRkgKeyResidues, collectiveRkgSharesResidues]
-    simp only [List.map_ofFn, Function.comp_def, hpk, hr1, hh0, hr2]
-    exact sumKeySwitchKeysResidues_eq (fun hd _ hn => hq hd hℓ (by omega)) _
 
 private theorem bgvLt_eq_zero_of_two {d q ℓ : ℕ} (b : ℕ)
     (rlk : KeySwitchKey d q ℓ) (ctA ctB : Ciphertext d q) :
@@ -931,31 +803,6 @@ theorem shamirRkgBfvPolyEvalBSGSDecryptResidues_eq {d t q ℓ n : ℕ} {coalitio
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Turing Machine Witnesses -/
 
-/-- `collectiveRkgKeyResidues` is computable in uniform polynomial time with unary `d` and `ℓ`,
-and binary `q`, `η`, `b`, and `shares`. -/
-@[fun_prop]
-theorem computableInPolyTime_collectiveRkgKeyResidues {α : Type} {enc : α ↪ List Bool}
-    {d q ℓ η b : α → ℕ} {shares : α → CollectiveRkgShares}
-    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
-    (hℓ : ComputableInPolyTime ℓ enc encUnary) (hη : ComputableInPolyTime η enc encNat)
-    (hb : ComputableInPolyTime b enc encNat)
-    (hsh : ComputableInPolyTime shares enc encCollectiveRkgShares) :
-    ComputableInPolyTime (fun x => collectiveRkgKeyResidues (d x) (q x) (ℓ x) (η x) (b x)
-      (shares x)) enc encKeySwitchKeyResidues := by
-  have hpk : ComputableInPolyTime (fun x => collectivePKResidues (d x) (q x) (shares x).a
-      ((shares x).parties.map CollectiveRkgParty.pkShare)) enc encCtResidues := by realize_ppt
-  have hr1 : ComputableInPolyTime (fun x => (shares x).parties.map fun p =>
-      rkgRound1ShareResidues (d x) (q x) (η x) (b x) (collectivePKResidues (d x) (q x) (shares x).a
-        ((shares x).parties.map CollectiveRkgParty.pkShare)) p.secret p.u p.e0 p.e1)
-      enc (encList encKeySwitchKeyResidues) := by realize_ppt
-  have hh0 : ComputableInPolyTime (fun x => sumKeySwitchKeysResidues (d x) (q x) (ℓ x)
-      ((shares x).parties.map fun p => rkgRound1ShareResidues (d x) (q x) (η x) (b x)
-        (collectivePKResidues (d x) (q x) (shares x).a
-          ((shares x).parties.map CollectiveRkgParty.pkShare)) p.secret p.u p.e0 p.e1))
-      enc encKeySwitchKeyResidues := by realize_ppt
-  unfold collectiveRkgKeyResidues
-  realize_ppt
-
 /-- `thresholdRkgBgvLtDecryptResidues` is computable in uniform polynomial time with unary `d`,
 `t`, and `ℓ`, and binary `q`, `b`, `shares`, `ctA`, `ctB`, and `e_sm`. -/
 @[fun_prop]
@@ -1161,6 +1008,8 @@ private def wCs : ℕ → ℤ
 
 private theorem wShares_eq :
     collectiveRkgSharesResidues wA wPkSVec.get wS wU wE0 wE1 wR wE2 wE3 = wShares := by
+  simp only [collectiveRkgSharesResidues, wShares, List.ofFn_succ, List.ofFn_zero,
+    CollectiveRkgShares.mk.injEq, CollectiveRkgParty.mk.injEq, List.cons.injEq, and_true]
   decide +kernel
 private theorem wSh_eq : (List.ofFn fun i => polyResidues (wSh i).coeffs) = [[2, 5], [4, 3]] := by
   decide +kernel
@@ -1459,7 +1308,10 @@ private example :
       (collectiveRkgSharesResidues a pkS s u e0 z z z z) ≠ kskResidues rlk := by
   intro a pkS s u e0 z pk h0 rlk h
   have hsh : collectiveRkgSharesResidues a pkS s u e0 z z z z =
-      ⟨[1], [⟨([0], [0]), [1], [[1]], [[1]], [[0]], [[0]], [[0]], [[0]]⟩]⟩ := by decide +kernel
+      ⟨[1], [⟨([0], [0]), [1], [[1]], [[1]], [[0]], [[0]], [[0]], [[0]]⟩]⟩ := by
+    simp only [collectiveRkgSharesResidues, List.ofFn_succ, List.ofFn_zero,
+      CollectiveRkgShares.mk.injEq, CollectiveRkgParty.mk.injEq, List.cons.injEq, and_true]
+    decide +kernel
   have hL : (collectiveRkgKeyResidues 1 0 1 1 2
       (collectiveRkgSharesResidues a pkS s u e0 z z z z)).headD ([], []) |>.1.headD 0 = 2 := by
     rw [hsh]

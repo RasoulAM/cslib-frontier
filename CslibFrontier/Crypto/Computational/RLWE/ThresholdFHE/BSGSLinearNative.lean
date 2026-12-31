@@ -117,7 +117,9 @@ rotate-and-sum aggregations (`SlotBatching.totalSum`), followed by additive `n`-
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.collectiveAutKeyFamilyResidues_eq`,
+* `Cslib.Crypto.RLWE.ThresholdFHE.bsgsDiag_eq_zero_of`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.bsgsDiagResidues_collective_zero`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.collectiveAutKeyFamilyResidues_eq`,
   `Cslib.Crypto.RLWE.ThresholdFHE.thresholdBsgsDiagCombineResidues_eq`,
   `Cslib.Crypto.RLWE.ThresholdFHE.thresholdBsgsDiagBFVDecryptResidues_eq`,
   `Cslib.Crypto.RLWE.ThresholdFHE.thresholdBsgsDiagBGVDecryptResidues_eq`,
@@ -343,7 +345,8 @@ private theorem bsgsDiagResidues_eq_zero_of {d q b ℓ : ℕ}
         simp [rotStepResidues])
   · simp [bsgsDiagResidues]
 
-private theorem bsgsDiag_eq_zero_of {m q b ℓ n₁ n₂ : ℕ} (h : n₁ = 0 ∨ n₂ = 0)
+/-- `bsgsDiag` collapses to `0` whenever either baby-step or giant-step count is `0`. -/
+theorem bsgsDiag_eq_zero_of {m q b ℓ n₁ n₂ : ℕ} (h : n₁ = 0 ∨ n₂ = 0)
     (bk : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ) (gk : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ)
     (dp : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) q) :
     bsgsDiag b ℓ n₁ n₂ bk gk dp ct = 0 := by
@@ -428,7 +431,9 @@ private theorem totalSumResidues_m0_n0_body {b ℓ : ℕ}
     List.getD_cons_zero, List.zip_cons_cons, List.zip_nil_right, Nat.mod_zero,
     Int.emod_zero, Int.toNat_natCast, sub_zero, Nat.cast_zero]
 
-private theorem bsgsDiagResidues_collective_zero {m q b ℓ n n₁ n₂ : ℕ} (h12 : n₁ = 0 ∨ n₂ = 0)
+/-- `bsgsDiagResidues` over collective automorphism-key families collapses to zero residue lists
+whenever either baby-step or giant-step count is `0`. -/
+theorem bsgsDiagResidues_collective_zero {m q b ℓ n n₁ n₂ : ℕ} (h12 : n₁ = 0 ∨ n₂ = 0)
     (aBaby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (aGiant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
