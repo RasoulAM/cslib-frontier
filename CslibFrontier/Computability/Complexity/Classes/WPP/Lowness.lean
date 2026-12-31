@@ -8,10 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Classes.AWPP.Lowness
-public import CslibFrontier.Computability.Complexity.Classes.AWPP.WPP
 public import CslibFrontier.Computability.Complexity.Classes.WPP.FixedTarget
-import CslibFrontier.Computability.Complexity.Classes.PP.Characterization
-import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
+import CslibFrontier.Computability.Complexity.Classes.AWPP.WPP
 import CslibFrontier.Computability.Complexity.Classes.SharpP.WeightedReplay
 import CslibFrontier.Tactic.PolyTime
 
@@ -22,9 +20,10 @@ This module formalizes the oracle lowness hierarchy for the gap-definable counti
 `LWPP`, and `WPP` following [Fenner, Fortnow and Kurtz, Section 5][FennerFortnowKurtz1994]:
 
 * **Relativized gap-definable classes:** `SPPWithOracle` and `CeqPWithOracle` relativize `SPP`
-  and `C=P` via `GapPWithOracle A enc`. This module re-exports `LWPPWithFixedTarget` and
-  `WPPWithFixedTarget` from `WPP.FixedTarget`. They keep the target function in ordinary `FP`:
-  eliminating oracle queries from the counting gap does not remove them from an `FP^A` target.
+  and `C=P` via `GapPWithOracle A enc`. This module re-exports `LWPPWithFixedTarget`,
+  `WPPWithFixedTarget`, and their ordinary-class inclusions from `WPP.FixedTarget`. They keep
+  the target function in ordinary `FP`: eliminating oracle queries from the counting gap does
+  not remove them from an `FP^A` target.
 * **`SPP` is low for `GapP` (`GapPWithOracle_eq_GapP_of_mem_SPP`,
   [Fenner–Fortnow–Kurtz, Section 5][FennerFortnowKurtz1994]):** an `SPP` oracle has a `0`/`1`
   characteristic `GapP` function (`D a = 1`), so instantiating
@@ -57,8 +56,6 @@ is claimed.
 ## Main results
 
 * `Cslib.Complexity.SPP_subset_SPPWithOracle`,
-  `Cslib.Complexity.LWPP_subset_LWPPWithFixedTarget`,
-  `Cslib.Complexity.WPP_subset_WPPWithFixedTarget`,
   `Cslib.Complexity.CeqP_subset_CeqPWithOracle`,
   `Cslib.Complexity.SPPWithOracle_eq_SPP`,
   `Cslib.Complexity.LWPPWithFixedTarget_eq_LWPP`,
