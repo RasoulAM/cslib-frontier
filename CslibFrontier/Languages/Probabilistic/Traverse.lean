@@ -24,6 +24,8 @@ semantic laws; computational efficiency is provided separately in `Computability
 ## Main results
 
 * `Cslib.ProbComp.mem_support_mapM_iff`: pointwise support characterizes list traversal.
+* `Cslib.ProbComp.mem_support_mapM_range_getD`: every in-bounds entry of a traversed range list lies
+  in the support of its corresponding step.
 * `Cslib.ProbComp.eval_mapM_splice`: sample a designated coordinate before its surrounding
   traversal without changing the joint distribution.
 * `Cslib.ProbComp.eval_mapM_range`: traversing `List.range k` equals pushing `PMF.piFin` through
@@ -49,6 +51,19 @@ theorem mem_support_mapM_iff {α β : Type} (program : α → ProbComp β)
     | cons b outputs =>
       simp only [PMF.mem_support_iff] at ih
       simp [List.mapM_cons, ih, and_comm]
+
+/-- Every in-bounds entry `xs.getD i d` of a list in the support of `(List.range k).mapM f` lies
+in the support of `f i`. -/
+theorem mem_support_mapM_range_getD {β : Type} {k : ℕ} {f : ℕ → ProbComp β}
+    {xs : List β} (hxs : xs ∈ (eval ((List.range k).mapM f)).support)
+    (d : β) {i : ℕ} (hi : i < k) :
+    xs.getD i d ∈ (eval (f i)).support := by
+  have hfa := (mem_support_mapM_iff f (List.range k) xs).mp hxs
+  have hi1 : i < (List.range k).length := by simpa using hi
+  have hi2 : i < xs.length := hfa.length_eq ▸ hi1
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2, Option.getD_some]
+  simpa only [List.get_eq_getElem, List.getElem_range] using
+    (List.forall₂_iff_get.mp hfa).2 i hi1 hi2
 
 /-- Sampling a designated coordinate before its prefix and suffix preserves the full traversal
 law. The three computations use independent randomness, and the returned order is unchanged. -/
