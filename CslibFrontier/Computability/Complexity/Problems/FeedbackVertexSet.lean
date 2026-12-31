@@ -51,6 +51,8 @@ declared vertices, such targets are mapped to a fixed graph without feedback ver
 * `Cslib.Complexity.mem_FeedbackVertexSet_iff_forall_isDirCycle`: the removed vertices meet every
   directed cycle.
 * `Cslib.Complexity.FeedbackVertexSet.mem_NP`: `FeedbackVertexSet ∈ NP encFeedbackVertexSet`.
+* `Cslib.Complexity.VertexCover.bidirect_mem_FeedbackVertexSet_iff`: the capped-budget
+  correspondence between feedback vertex sets of the bidirected graph and vertex covers.
 * `Cslib.Complexity.VertexCover.toFeedbackVertexSet_mem_iff`,
   `Cslib.Complexity.VertexCover.computableInPolyTime_toFeedbackVertexSet`,
   `Cslib.Complexity.polyTimeReducible_VertexCover_FeedbackVertexSet`: Karp's reduction.
@@ -261,33 +263,49 @@ declared vertices. -/
 def toFeedbackVertexSet (x : VertexCoverInstance) : FeedbackVertexSetInstance :=
   if x.k ≤ x.graph.vertices.toFinset.card then ⟨bidirect x.graph, x.k⟩ else ⟨⟨[0], [(0, 0)]⟩, 0⟩
 
+/-- A feedback vertex set of the bidirected graph within budget `k` is equivalent to a
+vertex cover of size `k` capped by the number of distinct declared vertices. -/
+theorem bidirect_mem_FeedbackVertexSet_iff {G : Graph} {k : ℕ} :
+    (⟨bidirect G, k⟩ : FeedbackVertexSetInstance) ∈ FeedbackVertexSet ↔
+      (⟨G, min k G.vertices.toFinset.card⟩ : VertexCoverInstance) ∈ VertexCover := by
+  rw [mem_FeedbackVertexSet_iff, mem_VertexCover_iff_exists_card_le_mk]
+  constructor
+  · rintro ⟨R, hRV, hcard, hacyc⟩
+    have hsub : R ⊆ G.vertices.toFinset := fun v hv => List.mem_toFinset.2 (hRV v hv)
+    refine ⟨min_le_right _ _, R, hRV, fun u hu v hv huv => by_contra fun h => ?_,
+      le_min hcard (Finset.card_le_card hsub)⟩
+    push Not at h
+    refine hacyc [u, v] (isDirCycle_iff.2 ⟨List.cons_ne_nil _ _, by simpa using huv.ne, ?_⟩)
+    rw [Cycle.chain_coe_cons]
+    simp only [List.cons_append, List.nil_append, List.isChain_cons_cons,
+      List.isChain_singleton, and_true]
+    exact ⟨dirAdj_deleteVerts.2 ⟨dirAdj_bidirect.2 ⟨hu, hv, huv⟩, h.1, h.2⟩,
+      dirAdj_deleteVerts.2 ⟨dirAdj_bidirect.2 ⟨hv, hu, huv.symm⟩, h.2, h.1⟩⟩
+  · rintro ⟨-, S, hSV, hS, hcard⟩
+    refine ⟨S, hSV, hcard.trans (min_le_left _ _),
+      isDirAcyclic_of_rank (f := fun _ => 0) fun u v huv => ?_⟩
+    rw [dirAdj_deleteVerts, dirAdj_bidirect] at huv
+    obtain ⟨⟨hu, hv, hadj⟩, huS, hvS⟩ := huv
+    exact ((hS u hu v hv hadj).elim huS hvS).elim
+
 /-- **Vertex covers are feedback vertex sets of the bidirected graph.** -/
 theorem toFeedbackVertexSet_mem_iff (x : VertexCoverInstance) :
     toFeedbackVertexSet x ∈ FeedbackVertexSet ↔ x ∈ VertexCover := by
   obtain ⟨G, k⟩ := x
-  rw [mem_VertexCover_iff_exists_card_le_mk, toFeedbackVertexSet]
+  rw [toFeedbackVertexSet]
   split_ifs with hk
-  · rw [mem_FeedbackVertexSet_iff]
-    refine ⟨?_, ?_⟩
-    · rintro ⟨R, hRV, hcard, hacyc⟩
-      refine ⟨hk, R, hRV, fun u hu v hv huv => by_contra fun h => ?_, hcard⟩
-      push Not at h
-      refine hacyc [u, v] (isDirCycle_iff.2 ⟨List.cons_ne_nil _ _, by simpa using huv.ne, ?_⟩)
-      rw [Cycle.chain_coe_cons]
-      simp only [List.cons_append, List.nil_append, List.isChain_cons_cons,
-        List.isChain_singleton, and_true]
-      exact ⟨dirAdj_deleteVerts.2 ⟨dirAdj_bidirect.2 ⟨hu, hv, huv⟩, h.1, h.2⟩,
-        dirAdj_deleteVerts.2 ⟨dirAdj_bidirect.2 ⟨hv, hu, huv.symm⟩, h.2, h.1⟩⟩
-    · rintro ⟨-, S, hSV, hS, hcard⟩
-      refine ⟨S, hSV, hcard, isDirAcyclic_of_rank (f := fun _ => 0) fun u v huv => ?_⟩
-      rw [dirAdj_deleteVerts, dirAdj_bidirect] at huv
-      obtain ⟨⟨hu, hv, hadj⟩, huS, hvS⟩ := huv
-      exact ((hS u hu v hv hadj).elim huS hvS).elim
-  · refine ⟨fun ⟨R, _, hcard, hacyc⟩ => ?_, fun ⟨hk', _⟩ => (hk hk').elim⟩
+  · rw [bidirect_mem_FeedbackVertexSet_iff, min_eq_left hk]
+  · rw [mem_VertexCover_iff_exists_card_le_mk]
+    refine ⟨fun ⟨R, _, hcard, hacyc⟩ => ?_, fun ⟨hk', _⟩ => (hk hk').elim⟩
     obtain rfl := Finset.card_eq_zero.1 (Nat.le_zero.1 hcard)
     exact (hacyc [0] (isDirCycle_iff.2 ⟨List.cons_ne_nil _ _, List.nodup_singleton _,
       (Cycle.chain_singleton _ 0).2
         (dirAdj_deleteVerts.2 ⟨⟨by simp, by simp, by simp⟩, by simp, by simp⟩)⟩)).elim
+
+/-- Replacing each proper arc by both orientations is polynomial-time. -/
+@[fun_prop]
+theorem computableInPolyTime_bidirect : ComputableInPolyTime bidirect encGraph encGraph := by
+  polytime [bidirect]
 
 /-- Karp's reduction is polynomial-time: the number of distinct declared vertices is computed in
 unary and compared with the binary target. -/
@@ -298,7 +316,7 @@ theorem computableInPolyTime_toFeedbackVertexSet :
       encVertexCoverInstance encNat := by
     simp_rw [← Graph.length_distinctVertices]
     polytime
-  polytime [toFeedbackVertexSet, bidirect]
+  polytime [toFeedbackVertexSet]
 
 end VertexCover
 
