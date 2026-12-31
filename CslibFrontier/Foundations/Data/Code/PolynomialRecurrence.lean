@@ -31,6 +31,8 @@ in the update is explicit as `DecidableEq F`, which exists classically for every
 * `RecurrencePair.IsMinimal.isCoprime` and `RecurrencePair.IsMinimal.lt_order_of_ne`
   give coprimality and uniqueness through half the prefix length. The second follows from
   `RecurrencePair.IsRecurrence.eq_of_order_add_le` for any two coprime recurrences.
+* `RecurrencePair.IsRecurrence.isMinimal` gives minimality of a coprime recurrence on a prefix of
+  length at least twice its order minus one.
 * `RecurrencePair.minimum_order_lower_bound` gives the initial order, monotonicity and the
   lower bound when any minimizer fails to extend.
 * `RecurrencePair.IsMinimal.order_eq_length` identifies minimum order with LFSR length.
@@ -356,6 +358,17 @@ theorem IsMinimal.lt_order_of_ne (h : P.IsMinimal b n) (hshort : 2 * P.order ≤
   by_contra! hle
   have hQ : Q.IsMinimal b n := ⟨hq, fun R hR => hle.trans (h.2 R hR)⟩
   exact hne (hq.eq_of_order_add_le h.1 hQ.isCoprime h.isCoprime (by omega))
+
+omit [DecidableEq F] in
+/-- [Roth2006], Problem 6.16(2), p. 215. A coprime recurrence has least order on every prefix of at
+least twice its order. A prefix that is shorter by one is still long enough. -/
+theorem IsRecurrence.isMinimal (h : P.IsRecurrence b n) (hc : IsCoprime P.σ P.ω)
+    (hn : 2 * P.order ≤ n + 1) : P.IsMinimal b n := by
+  classical
+  have hm := run_isMinimal b n
+  rcases (hm.2 P h).eq_or_lt with he | hlt
+  · exact ⟨h, fun Q hQ => he ▸ hm.2 Q hQ⟩
+  · rwa [hm.1.eq_of_order_add_le h hm.isCoprime hc (by omega)] at hm
 
 -- The initial comparison leaves the connection polynomial unchanged at the first jump.
 private example (F : Type*) [Field F] [DecidableEq F] :

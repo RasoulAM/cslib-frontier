@@ -11,7 +11,7 @@ public import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringSequen
 public import Mathlib.Algebra.Polynomial.Reverse
 public import Mathlib.RingTheory.AdjoinRoot
 public import Mathlib.RingTheory.PowerSeries.Inverse
-import Mathlib.RingTheory.PowerSeries.Trunc
+import CslibFrontier.Foundations.RingTheory.PowerSeries.PolynomialFraction
 
 /-!
 # Linear recurring sequences are polynomials modulo the characteristic polynomial
@@ -299,16 +299,11 @@ theorem coeff_reverse_mul_mk_add (f : K[X]) (u : ℕ → K) (n : ℕ) :
 theorem aeval_shift_eq_zero_iff_reverse_mul (f : K[X]) (u : ℕ → K) :
     aeval shift f u = 0 ↔
       ∃ g : K[X], g.degree < f.natDegree ∧ (f.reverse : K⟦X⟧) * PowerSeries.mk u = g := by
-  refine ⟨fun h => ⟨PowerSeries.trunc f.natDegree (f.reverse * PowerSeries.mk u),
-      PowerSeries.degree_trunc_lt _ _, PowerSeries.ext fun n => ?_⟩,
-    fun ⟨g, hg, h⟩ => funext fun n => ?_⟩
-  · rw [Polynomial.coeff_coe, PowerSeries.coeff_trunc]
-    split_ifs with hn
-    · rfl
-    · rw [show n = n - f.natDegree + f.natDegree by omega, coeff_reverse_mul_mk_add, h,
-        Pi.zero_apply]
-  · rw [← coeff_reverse_mul_mk_add, h, Polynomial.coeff_coe, Pi.zero_apply,
-      coeff_eq_zero_of_degree_lt (hg.trans_le (by exact_mod_cast Nat.le_add_left _ _))]
+  rw [ForMathlib.PowerSeries.exists_degree_lt_and_eq_coe_iff]
+  refine ⟨fun h n hn => ?_, fun h => funext fun n => ?_⟩
+  · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' hn
+    rw [coeff_reverse_mul_mk_add, h, Pi.zero_apply]
+  · rw [← coeff_reverse_mul_mk_add, h _ (Nat.le_add_left _ _), Pi.zero_apply]
 
 /-- **Solutions are the fractions `g / f*`**: for nonzero `f`, the map sending a polynomial `g` of
 degree less than `L` to the coefficient sequence of `g / f*` is a bijection onto the sequences

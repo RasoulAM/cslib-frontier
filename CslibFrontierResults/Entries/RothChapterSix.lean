@@ -9,12 +9,15 @@ module
 
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Algebra.Polynomial.Euclid
+import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringFraction
 import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.ForneyDecoding
 import CslibFrontier.Foundations.Data.Code.GRSBinaryErrors
 import CslibFrontier.Foundations.Data.Code.GRSErrorErasureEuclid
 import CslibFrontier.Foundations.Data.Code.GRSKeySystem
 import CslibFrontier.Foundations.Data.Code.GRSResidueDecoding
 import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomon
+import CslibFrontier.Foundations.Data.Code.InfiniteRecurrence
+import CslibFrontier.Foundations.Data.Code.PolynomialRecurrence
 import CslibFrontier.Foundations.Data.Code.WeightedChecks
 
 /-!
@@ -212,3 +215,97 @@ register_result "roth-berlekamp-massey-early-stopping" where
     locator is allowed. The stopping test is the printed one with r = d - 1 checks. The current \
     pair is the true pair at every index where the test holds, in particular at the first. The \
     test holds after the last step at the latest."
+
+register_result "roth-periodic-fractions" where
+  title := "Periodic sequences as fractions of polynomials"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problems 6.8(2), 6.9(2) and 6.16(3)–(4)",
+      locator := "Ch. 6, Problems, pp. 206 and 215" }
+  ]
+  theorems := [
+    Cslib.LinearRecurringSeq.periodic_iff_X_pow_sub_one_mul,
+    Cslib.LinearRecurringSeq.periodic_iff_of_mul_eq,
+    Cslib.LinearRecurringSeq.minimalPeriod_shift_eq_orderOf_of_mul_eq,
+    Cslib.LinearRecurringSeq.minimalPeriod_shift_pos_iff_of_mul_eq,
+    Cslib.LinearRecurringSeq.minimalPeriod_shift_pos_iff_degree_lt]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 6 (DOI \
+    10.1017/CBO9780511808968.007; PDF SHA-256 \
+    f894bd8c555d75d4348793d6f9e8201c1048c32468684a52d7d766b1d417645e), pp. 206 and 215, at \
+    commit 728d414a823d. Problems 6.8(2), 6.9(2) as the case r = 1, and 6.16(3)–(4). Six-point \
+    record: https://github.com/cslib-community/cslib-frontier/pull/24996#issuecomment-8247926425"
+  scope := "A fraction is stated as a product, denominator times power series equals numerator. \
+    The period is the minimal period under the shift, and it is zero when the sequence is not \
+    periodic. The exponent of t is the order of X modulo t, with zero for an infinite exponent. \
+    The first theorem holds over any ring, the second over any domain and the others over any \
+    field. The criterion over a finite field does not need a reduced fraction. Problem 6.9(2) is \
+    the case r = 1. The least e in Problem 6.8(2) is the minimal period, since the equivalence \
+    holds for each e."
+
+register_result "roth-recurrence-fractions" where
+  title := "Solutions of a linear recurrence as fractions of polynomials"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 6.14",
+      locator := "Ch. 6, Problems, p. 214" }
+  ]
+  theorems := [
+    Cslib.LinearRecurringSeq.recurrence_iff_mul_eq,
+    Cslib.LinearRecurringSeq.card_recurrence]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 6 (DOI \
+    10.1017/CBO9780511808968.007; PDF SHA-256 \
+    f894bd8c555d75d4348793d6f9e8201c1048c32468684a52d7d766b1d417645e), p. 214, at commit \
+    728d414a823d. Problem 6.14, parts 1–3. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24996#issuecomment-8247926425"
+  scope := "The coefficient ring is any ring for the fractions and any commutative ring for the \
+    count. The degree of the connection polynomial may be less than L, and L may be zero. The \
+    count is a natural number cardinality, so it is zero for an infinite ring and positive L. \
+    The printed recurrence has a stray = 0, which is omitted."
+
+register_result "roth-reduced-recurrence" where
+  title := "The reduced recurrence of an infinite sequence"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problems 6.14(1) and 6.16(1)",
+      locator := "Ch. 6, Problems, p. 214" }
+  ]
+  theorems := [
+    Cslib.Code.BerlekampMasseyBCHForney.RecurrencePair.forall_isRecurrence_trunc_iff,
+    Cslib.Code.BerlekampMasseyBCHForney.RecurrencePair.existsUnique_isCoprime_isRecurrence]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 6 (DOI \
+    10.1017/CBO9780511808968.007; PDF SHA-256 \
+    f894bd8c555d75d4348793d6f9e8201c1048c32468684a52d7d766b1d417645e), pp. 197 and 214, at \
+    commit 728d414a823d. The closing remark of Problem 6.14(1) with its converse, and Problem \
+    6.16(1). Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24996#issuecomment-8247926425"
+  scope := "An N-recurrence of a power series is an N-recurrence of its truncation below degree \
+    N. The first theorem says that a pair is one for every N exactly when it is normalized and \
+    the power series is its fraction. This is the remark in Problem 6.14(1) with its converse. \
+    For the reduced pair the denominator only has to be nonzero. The printed condition that it \
+    is coprime to x is not needed, since the fraction is a power series."
+
+register_result "roth-coprime-recurrence-minimal" where
+  title := "A coprime recurrence of small order is minimal"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 6.16(2)",
+      locator := "Ch. 6, Problems, p. 215" }
+  ]
+  theorems := [
+    Cslib.Code.BerlekampMasseyBCHForney.RecurrencePair.IsRecurrence.isMinimal]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 6 (DOI \
+    10.1017/CBO9780511808968.007; PDF SHA-256 \
+    f894bd8c555d75d4348793d6f9e8201c1048c32468684a52d7d766b1d417645e), pp. 197 and 215, at \
+    commit 728d414a823d. Problem 6.16(2). The printed bound is a special case. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24996#issuecomment-8247926425"
+  scope := "The theorem is stated for a polynomial b and one prefix length n. The printed \
+    statement takes for b the truncation of the power series and for the pair its reduced \
+    recurrence. The printed bound n ≥ 2 ord is a special case, since n + 1 ≥ 2 ord is enough."

@@ -6,10 +6,10 @@ Chapter 6, *Decoding of Reed–Solomon codes*, printed pp. 183–217.
 The chapter PDF used for this audit has SHA-256
 `f894bd8c555d75d4348793d6f9e8201c1048c32468684a52d7d766b1d417645e`.
 
-All eleven numbered results and both worked examples have Lean routes below. Problems 6.8, 6.9,
-6.14 and 6.16 are partial and Problem 6.13 is open. The other twelve problems are covered. The
-circuits of Figures 6.3 and 6.4 have no Lean model. The [Lean registry](../CslibFrontierResults/Entries/RothChapterSix.lean)
-records the problems, and the numbered results have entries by topic.
+All eleven numbered results and both worked examples have Lean routes below. Sixteen of the
+seventeen problems are covered, and Problem 6.13 is open. The circuits of Figures 6.3 and 6.4 have
+no Lean model. The [Lean registry](../CslibFrontierResults/Entries/RothChapterSix.lean) records the
+problems, and the numbered results have entries by topic.
 
 Names below are in `Cslib.Code` unless qualified. `BM` abbreviates
 `Cslib.Code.BerlekampMasseyBCHForney`. Lean uses `r = d - 1` checks. Row `i + 1` of
@@ -59,15 +59,15 @@ Names below are in `Cslib.Code` unless qualified. `BM` abbreviates
 | 6.5 · 206 | Covered | Mathlib's `IsDomain` instance for power series. |
 | 6.6 · 206 | Covered | Mathlib's `PowerSeries.isUnit_iff_constantCoeff` and `PowerSeries.coeff_inv`. |
 | 6.7 · 206 | Covered | A short derivation from Mathlib, as in Example 6.2. |
-| 6.8 · 206 | Partial | Mathlib's `Function.IsPeriodicPt.minimalPeriod_dvd` with `Cslib.LinearRecurringSeq.isPeriodicPt_shift_iff` gives part 1. The fraction with denominator `x ^ e - 1` in part 2 has no statement. |
-| 6.9 · 206 | Partial | `Cslib.isLeast_orderOf_root` gives part 1. The period of the series `1 / σ` in part 2 has no statement. |
+| 6.8 · 206 | Covered | Mathlib's `Function.IsPeriodicPt.minimalPeriod_dvd` with `Cslib.LinearRecurringSeq.isPeriodicPt_shift_iff` gives part 1. `Cslib.LinearRecurringSeq.periodic_iff_X_pow_sub_one_mul` gives part 2. |
+| 6.9 · 206 | Covered | `Cslib.isLeast_orderOf_root` gives part 1. `Cslib.LinearRecurringSeq.minimalPeriod_shift_eq_orderOf_of_mul_eq` and `Cslib.LinearRecurringSeq.minimalPeriod_shift_pos_iff_degree_lt` with numerator 1 give part 2. |
 | 6.10 · 207 | Covered, corrected | `Cslib.PolynomialEuclid.exists_mul_approximation`. The added hypothesis `deg r < deg a` holds whenever `t ≠ 0`. It is needed, since `t = 0` and `r = a` satisfy the printed conditions. |
 | 6.11 · 207–208 | Covered | `grs_modifiedSyndrome_eq_zero_iff` and `grs_evaluatorOn_eq_zero_iff` give parts 1 and 3. `BM.isCoprime_bchLocatorOn_bchEvaluatorOn` and `BM.bchEvaluatorOn_eq_zero_or_natDegree_lt` give parts 2 and 4, with `BM.bchLocatorOn_natDegree` for the degree of the locator. `BM.bch_key_equation_dvd_on` is part 5 after multiplication by the locator. `grs_errorErasure_euclid` gives parts 6 and 7. |
 | 6.12 · 208–209 | Covered | `Cslib.Code.dvd_sub_mul_grsResidueColumn` gives the inverses behind part 1, which has no single statement: it follows from the definition of `grsResidueSyndrome` and `grsResidueSyndrome_add`. `degree_grsResidueSyndrome_lt` bounds the degree of `Z_f`. `isCoprime_grsResidueEvaluator`, `degree_grsResidueEvaluator_lt`, `grsResidue_key`, `grsResidueSyndrome_add`, `grsResidue_euclid`, `eval_grsResidueEvaluator` and `coeff_grsResidueSyndrome_X_pow` give parts 2–5. |
 | 6.13 · 210–214 | Open | `Cslib.Code.BerlekampWelch.IsSolution.divByMonic_eq` decodes by a different pair of interpolation equations. The re-encoded word, the Welch–Berlekamp equations and the error values have no statement. |
-| 6.14 · 214 | Partial | `Cslib.LinearRecurringSeq.bijOn_genFun` gives the correspondence with fractions for a monic characteristic polynomial. The normalization `σ(0) = 1` and the count are not stated. The recurrence in part 1 has a stray `= 0` in print. |
+| 6.14 · 214 | Covered | `Cslib.LinearRecurringSeq.recurrence_iff_mul_eq` gives parts 1 and 2, and `Cslib.LinearRecurringSeq.card_recurrence` gives part 3. The recurrence in part 1 has a stray `= 0` in print. |
 | 6.15 · 214 | Covered | This is Proposition 6.6. |
-| 6.16 · 214–215 | Partial | `BM.RecurrencePair.IsRecurrence.eq_of_order_add_le` compares two reduced recurrences. The reduced pair of an infinite sequence and its period have no statement. |
+| 6.16 · 214–215 | Covered | Part 1 is `BM.RecurrencePair.existsUnique_isCoprime_isRecurrence` and part 2 is `BM.RecurrencePair.IsRecurrence.isMinimal`. `Cslib.LinearRecurringSeq.minimalPeriod_shift_pos_iff_of_mul_eq`, `Cslib.LinearRecurringSeq.minimalPeriod_shift_eq_orderOf_of_mul_eq` and `Cslib.LinearRecurringSeq.minimalPeriod_shift_pos_iff_degree_lt` give parts 3 and 4. |
 | 6.17 · 215 | Covered | `grs_earlyStopping`. |
 
 These parts of the text have no Lean statement: the circuits of Figures 6.3 and 6.4 (pp. 195–198),
