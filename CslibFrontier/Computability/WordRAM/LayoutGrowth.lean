@@ -29,7 +29,7 @@ The planned butterfly construction uses `fits_of_polynomial_le` for
 
 * `scalars` collects the functions represented by expressions in a fixed environment.
 * `polynomial` collects the functions with a `PolyBounded` estimate at a given scale.
-* `Dimension` records both the index width and its span in either subsemiring.
+* `Dimension` records an index width and its span, each in a given class of words.
 
 ## Main results
 
@@ -54,23 +54,26 @@ variable {α : Type*}
   add_mem' := Scalar.add
   mul_mem' := Scalar.mul
 
-/-- A dimension is available together with the number of lanes it indexes. -/
-structure Dimension (S : Subsemiring (α → ℕ)) (f : α → ℕ) : Prop where
+/-- A dimension is available together with the number of lanes it indexes: the number of bits
+belongs to `V` and the number of lanes to `W`. The two classes differ when lane counts may be
+large but index widths stay small; within one subsemiring `S` they are `Dimension S S`. -/
+structure Dimension {σ τ : Type*} [SetLike σ (α → ℕ)] [SetLike τ (α → ℕ)] (V : σ) (W : τ)
+    (f : α → ℕ) : Prop where
   /-- The number of bits in a lane index. -/
-  value : f ∈ S
+  value : f ∈ V
   /-- The number of lanes addressed by that many bits. -/
-  span : (fun x => 2 ^ f x) ∈ S
+  span : (fun x => 2 ^ f x) ∈ W
 
 /-- Concatenating two lane indices multiplies their spans. -/
 theorem Dimension.add {S : Subsemiring (α → ℕ)} {f g : α → ℕ}
-    (hf : Dimension S f) (hg : Dimension S g) : Dimension S (f + g) := by
+    (hf : Dimension S S f) (hg : Dimension S S g) : Dimension S S (f + g) := by
   refine ⟨S.add_mem hf.value hg.value, ?_⟩
   simp only [Pi.add_apply, pow_add]
   exact S.mul_mem hf.span hg.span
 
 /-- Native expressions can form the span by shifting one. -/
 theorem Scalar.dimension {n : ℕ} {env : α → Fin n → ℕ} {f : α → ℕ}
-    (hf : Scalar env f) : Dimension (scalars env) f :=
+    (hf : Scalar env f) : Dimension (scalars env) (scalars env) f :=
   ⟨hf, hf.pow2⟩
 
 /-- The subsemiring of functions bounded by a polynomial in the input scale.
