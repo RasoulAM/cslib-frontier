@@ -359,9 +359,7 @@ theorem exists_localRoom_work_schedule {K D : Type} [Fintype D] (T : BlockTables
   have hfloor : (n : ℝ) ^ ε ≤ 2 * m := by
     linarith only [(floor_rpow_localClock hε.ne' hε1 n).1, (Nat.one_le_cast (α := ℝ)).mpr hm1]
   -- The lanes and one bucket fit in `4 * U`, which bounds `2 ^ h` against `2 ^ low` and `m`.
-  have hnU : n ≤ U := Nat.cast_le.mp <| (Real.self_le_rpow_of_one_le (Nat.one_le_cast.mpr hn)
-    (le_add_of_nonneg_right hb0.le)).trans ((le_mul_of_one_le_left (by positivity)
-      (Nat.one_le_cast.mpr Nat.one_le_two_pow)).trans (Nat.le_ceil _))
+  have hnU : n ≤ U := le_large_clock Nat.one_le_two_pow hb0.le
   have hlow : 2 ^ low ≤ m :=
     (Nat.pow_le_pow_right two_pos (Nat.div_le_self m.log2 20)).trans (Nat.log2_self_le (by omega))
   have hc := (Butterfly.capacity_laneBits (2 * U) low).2

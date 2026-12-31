@@ -163,9 +163,7 @@ private theorem fits_laneBits_base {n R wc low : ℕ} {b : ℝ} (hb0 : 0 ≤ b) 
     Fits wc (2 ^ Butterfly.laneBits (2 * U) low * 2 ^ low + 2 ^ low) := by
   intro U
   have hn1 : 1 ≤ n := Nat.one_le_two_pow.trans hlow
-  have hnU : n ≤ U := (Nat.cast_le (α := ℝ)).mp <|
-    (Real.self_le_rpow_of_one_le (Nat.one_le_cast.mpr hn1) (le_add_of_nonneg_right hb0)).trans
-      ((le_mul_of_one_le_left (by positivity) (Nat.one_le_cast.mpr hR1)).trans (Nat.le_ceil _))
+  have hnU : n ≤ U := le_large_clock hR1 hb0
   have hc := (capacity_laneBits (2 * U) low).2
   rw [max_eq_left (by omega : 2 ^ low ≤ 2 * U), pow_add, ← Nat.mul_assoc] at hc
   have hU := large_clock_le_sq (R := R) hn1 hb1

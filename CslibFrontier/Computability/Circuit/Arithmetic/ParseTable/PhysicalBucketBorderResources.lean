@@ -138,9 +138,7 @@ private theorem local_grid_bounds {b : ℝ} (hb : 0 ≤ b) (hb' : b ≤ 1) {n R 
   have hu : Fits w U := fits_border_clock (by omega) hb'
   have hnR : n ≤ n * R := Nat.le_mul_of_pos_right n hR
   obtain ⟨hw, -, -, hX⟩ := NativeVerifier.border_word_estimates (hn.trans hnR)
-  have hnU : n ≤ U := Nat.cast_le.mp ((self_le_rpow_of_one_le (by exact_mod_cast (by omega : 1 ≤ n))
-    (by linarith : (1 : ℝ) ≤ 1 + b)).trans ((le_mul_of_one_le_left (by positivity)
-    (by exact_mod_cast hR)).trans (Nat.le_ceil _)))
+  have hnU : n ≤ U := le_large_clock hR hb
   have hmLog : 2 ^ m.log2 ≤ U := (Nat.log2_self_le (by omega)).trans (hmn.trans hnU)
   have capacity : 2 * U ≤ 2 ^ (h + low) := (capacity_laneBits (2 * U) low).1
   have hSquare := Nat.le_self_pow two_ne_zero (n * R)

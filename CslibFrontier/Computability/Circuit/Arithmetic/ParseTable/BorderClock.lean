@@ -38,6 +38,15 @@ theorem short_clock_le {n R : ℕ} (hn : 1 ≤ n) {b : ℝ} (hb : 0 ≤ b) :
   exact mul_le_mul_of_nonneg_left
     (Real.rpow_le_self_of_one_le (Nat.one_le_cast.mpr hn) (sub_le_self 1 hb)) (by positivity)
 
+/-- The input size is at most the larger clock, rounded up. -/
+theorem le_large_clock {n R : ℕ} (hR : 1 ≤ R) {b : ℝ} (hb : 0 ≤ b) :
+    n ≤ ⌈(R : ℝ) * (n : ℝ) ^ (1 + b)⌉₊ := by
+  obtain rfl | hn := Nat.eq_zero_or_pos n
+  · exact Nat.zero_le _
+  exact Nat.cast_le.mp <| (Real.self_le_rpow_of_one_le (Nat.one_le_cast.mpr hn)
+    (le_add_of_nonneg_right hb)).trans ((le_mul_of_one_le_left (by positivity)
+      (Nat.one_le_cast.mpr hR)).trans (Nat.le_ceil _))
+
 /-- The square of the input reservation volume is an integer upper bound even
 after rounding the larger clock up. -/
 theorem large_clock_le_sq {n R : ℕ} (hn : 1 ≤ n) {b : ℝ} (hb : b ≤ 1) :
