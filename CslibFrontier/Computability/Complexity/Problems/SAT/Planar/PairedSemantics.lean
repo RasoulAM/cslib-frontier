@@ -9,12 +9,10 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PairedCompile
 public import CslibFrontier.Logics.Propositional.CNF.Planar.PairedWire
-import CslibFrontier.Logics.Propositional.CNF.Planar.CrossoverCounting
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PathAssignments
 import CslibFrontier.Foundations.Data.List.ConsecutivePairs
 import CslibFrontier.Foundations.Data.List.Last
 import Mathlib.Data.List.GetD
-import Mathlib.Tactic.FinCases
 
 /-!
 # Assignment semantics of the paired compiler
@@ -26,10 +24,14 @@ assignment then determines every used output variable.
 ## Main definitions
 
 * `Cslib.Complexity.SAT.ParsimoniousPlanar.wire`: the actual two-lane entry and exit variables.
+* `Cslib.Complexity.SAT.ParsimoniousPlanar.extendAssignment`: carry source bits through the
+  ordinary rings and paired crossovers.
 
 ## Main results
 
 * `Cslib.Complexity.SAT.ParsimoniousPlanar.eval_rawFormula_iff`: exact clause-block semantics.
+* `Cslib.Complexity.SAT.ParsimoniousPlanar.extendAssignment_compatible`: each wire carries
+  its source bit on both lanes, and the fixed local formulas hold.
 
 ## References
 
@@ -276,51 +278,46 @@ theorem eval_source_of_rawFormula {φ : CNF ℕ}
     (fun _ ho => lastLiteral_value hw hv h ho)]
   exact ((eval_rawFormula_iff φ σ).1 h).1
 
-/-- Lift compatible values on the original path cells to the new local templates. -/
-def liftAssignment (σ : PlanarCompile.Variable → Bool) : Variable → Bool
-  | (p, .inl _) => σ (p, none)
-  | (p, .inr v) => PairedCrossover.canonicalExtension
-      (σ (p, some .aLeft)) (σ (p, some .bTop)) v
+/-- Assign every ordinary port its path's bit, and fill each paired crossover from the bits
+on its horizontal and vertical paths. A missing path contributes `false`. -/
+def extendAssignment (φ : CNF ℕ) (τ : ℕ → Bool) (v : Variable) : Bool :=
+  let bit := fun axis => (PlanarCompile.pathSource? φ v.1 axis).elim false τ
+  v.2.elim (fun _ => bit none)
+    (PairedCrossover.canonicalExtension (bit (some (1, 0))) (bit (some (0, 1))))
 
-/-- The lifted paired signal is the original signal on either lane. -/
-theorem liftAssignment_signal (sites : List Point) (σ : PlanarCompile.Variable → Bool)
-    (hcross : ∀ p ∈ sites, Crossover.splitFormula.eval (fun v => σ (p, some v)) = true)
-    (p q : Point) (lane : Fin 2) :
-    liftAssignment σ (signal sites p q lane) = σ (PlanarCompile.signal sites p q) := by
-  by_cases hp : p ∈ sites
-  · have heq := congrFun (Crossover.eq_canonicalSplitExtension_of_holds (hcross p hp))
-      (Crossover.splitTerminal (side p q))
-    simp only [signal, port, hp, ↓reduceIte, liftAssignment,
-      PairedCrossover.terminal_values_canonicalExtension, PlanarCompile.signal]
-    change (if (side p q).val < 2 then σ (p, some .aLeft) else σ (p, some .bTop)) =
-      σ (p, some (Crossover.splitTerminal (side p q)))
-    generalize hs : side p q = s at heq ⊢
-    fin_cases s
-    all_goals first
-      | rfl
-      | simpa [Crossover.splitTerminal, Crossover.canonicalSplitExtension,
-          Crossover.canonicalExtension, Crossover.assignment, Function.comp_def,
-          Crossover.SplitVariable.origin] using heq.symm
-  · simp [signal, port, hp, liftAssignment, PlanarCompile.signal]
-
-/-- Every source assignment has compatible values in every local template and on both lanes. -/
-theorem exists_compatible_assignment {φ : CNF ℕ}
+/-- The constructed assignment is compatible with every local template and on both lanes. -/
+theorem extendAssignment_compatible {φ : CNF ℕ}
     (hw : ∀ c ∈ φ, c.length ≤ 3) (hv : ∀ v, φ.vars.count v ≤ 3) (τ : ℕ → Bool) :
-    ∃ σ : Variable → Bool,
-      (∀ o ∈ Cslib.Logic.PL.occurrences φ,
-        ∀ c ∈ wire (crossingSites φ) (occurrencePath φ o), ∀ lane,
+    let σ := extendAssignment φ τ
+    (∀ o ∈ Cslib.Logic.PL.occurrences φ,
+      ∀ c ∈ wire (crossingSites φ) (occurrencePath φ o), ∀ lane,
           σ (c lane).1 = τ o.lit.1 ∧ σ (c lane).2 = τ o.lit.1) ∧
-      (∀ p ∈ ordinaryCells φ,
-        OrdinaryRing.formula.eval (fun v => σ (p, Sum.inl v)) = true) ∧
-      (∀ p ∈ crossingSites φ,
-        PairedCrossover.formula.eval (fun v => σ (p, Sum.inr v)) = true) := by
-  obtain ⟨σ, hcompat, hcross⟩ := PlanarCompile.exists_compatible_assignment hw hv τ
-  refine ⟨liftAssignment σ, ?_, fun _ _ => OrdinaryRing.eval_constant _,
+    (∀ p ∈ ordinaryCells φ,
+      OrdinaryRing.formula.eval (fun v => σ (p, Sum.inl v)) = true) ∧
+    (∀ p ∈ crossingSites φ,
+      PairedCrossover.formula.eval (fun v => σ (p, Sum.inr v)) = true) := by
+  refine ⟨?_, fun _ _ => OrdinaryRing.eval_constant _,
     fun _ _ => PairedCrossover.eval_canonicalExtension _ _⟩
   intro o ho c hc lane
+  unfold wire at hc
   obtain ⟨⟨p, k⟩, hpk, rfl⟩ := List.mem_map.mp hc
-  simpa only [liftAssignment_signal _ σ hcross] using
-    hcompat o ho _ (List.mem_map.mpr ⟨(p, k), hpk, rfl⟩)
+  obtain ⟨hk, heq⟩ := List.mem_zipIdx' hpk
+  have hk' : k < (occurrencePath φ o).length := by
+    simp only [List.length_dropLast] at hk; omega
+  have heq' : (occurrencePath φ o)[k] = p := (List.getElem_dropLast hk).symm.trans heq.symm
+  have hpod : p ∈ (occurrencePath φ o).dropLast := List.fst_mem_of_mem_zipIdx hpk
+  have hpo : p ∈ occurrencePath φ o := List.dropLast_subset _ hpod
+  by_cases hp : p ∈ crossingSites φ
+  · obtain ⟨hl, hr, hb, ht⟩ := PlanarCompile.side_cardinal p
+    rcases PlanarCompile.occurrencePath_crossing_straight hw hv ho hp hpo with hs | hs <;>
+    · obtain ⟨_, _, hnb⟩ := hs.getD_neighbors (PlanarCompile.occurrencePath_nodup ho) hk' heq'
+      rcases hnb with ⟨hprev, hnext⟩ | ⟨hprev, hnext⟩
+      all_goals
+        simp only [hprev, hnext, signal, hl, hr, hb, ht]
+        simp [port, hp, extendAssignment,
+          PairedCrossover.terminal_values_canonicalExtension,
+          PlanarCompile.pathSource?_axis hw hv ho hp hs]
+  · simp [signal, port, hp, extendAssignment, PlanarCompile.pathSource?_ordinary hw hv ho hp hpod]
 
 /-- Compatible local assignments satisfy the actual output if the source holds. -/
 theorem eval_rawFormula_of_compatible {φ : CNF ℕ} (τ : ℕ → Bool) (σ : Variable → Bool)

@@ -73,8 +73,8 @@ Containments, separations, closure properties, complete problems and reductions 
 
 - **Another Solution Problem (ASP) framework:**
   **Milestone completed:** The [nonplanar positive exact-three compiler](../CslibFrontier/Computability/Complexity/Problems/OneInThreeSAT/WitnessBijection.lean) has certified polynomial-time forward and inverse maps on model witnesses, with at most three occurrences per target variable.
-  The [ordinary planar 3SAT compiler](../CslibFrontier/Computability/Complexity/Problems/SAT/Planar/WitnessReadback.lean) has polynomial-time backward readback on canonical model words, yielding an output-planar search reduction.
-  Forward planar witness transport, planar positive exact-one witness transport, and the general framework remain open. Exact count preservation alone does not supply the runtime certificates.
+  The [ordinary planar 3SAT compiler](../CslibFrontier/Computability/Complexity/Problems/SAT/Planar/WitnessReadback.lean) has polynomial-time forward and backward maps on canonical model words. Reading back a transported source word recovers that word exactly, and backward readback gives an output-planar search reduction.
+  Planar positive exact-one witness transport and the general framework remain open.
 - **Exact counting by determinants** ([#3081](https://github.com/cslib-community/cslib-frontier/issues/3081)): Kasteleyn's Pfaffian method for counting perfect matchings of planar graphs in polynomial time, in contrast with permanent #P-completeness.
 - **Target-relativized counting classes:** [`WPP^A`](../CslibFrontier/Computability/Complexity/Classes/WPP/Oracle.lean) with an input-dependent `FP^A` target is defined and closed under complement in the verifier model.
   **Milestone completed:** [`LWPP^A`](../CslibFrontier/Computability/Complexity/Classes/LWPP/Oracle.lean) is defined with a signed, nonzero `FP^A` target on unary input length and is closed under ordinary polynomial-time many-one reductions in the encoded oracle-verifier model.

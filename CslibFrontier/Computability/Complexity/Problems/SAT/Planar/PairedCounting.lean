@@ -24,7 +24,8 @@ source cells recovers the source assignment. Counts use only occurring variables
 
 * `sourceVariable_mem_rawFormula`: every used source representative occurs in the actual output.
 * `raw_assignments_agree_iff`: source and output agreement coincide for satisfying assignments.
-* `exists_satisfying_extension`: every satisfying source assignment has an output extension.
+* `extendAssignment_spec`: the constructed output assignment satisfies the raw formula and
+  reads back to its source values.
 * `modelCount_rawFormula`, `modelCount_formula`: the actual compiler preserves model counts.
 * `satisfiable_formula_iff`: the corresponding satisfiability equivalence.
 
@@ -125,16 +126,17 @@ theorem raw_assignments_agree_iff {φ : CNF ℕ}
   ⟨fun he _ hm => he _ (sourceVariable_mem_rawFormula hm),
     raw_assignments_agree hw hv hσ hτ⟩
 
-/-- Every satisfying source assignment extends to a satisfying raw output assignment with the
-same source values. Together with `raw_assignments_agree_iff`, its occurring values are unique. -/
-theorem exists_satisfying_extension {φ : CNF ℕ}
+/-- The constructed assignment satisfies the raw formula and reads back the given source values.
+Together with `raw_assignments_agree_iff`, its occurring values are unique. -/
+theorem extendAssignment_spec {φ : CNF ℕ}
     (hw : ∀ c ∈ φ, c.length ≤ 3) (hv : ∀ v, φ.vars.count v ≤ 3)
     (τ : ℕ → Bool) (hτ : φ.eval τ = true) :
-    ∃ σ : Variable → Bool, (rawFormula φ).eval σ = true ∧
+    let σ := extendAssignment φ τ
+    (rawFormula φ).eval σ = true ∧
       ∀ v ∈ φ.vars, sourceValue φ σ v = τ v := by
-  obtain ⟨σ, hcompat, hord, hcross⟩ := exists_compatible_assignment hw hv τ
-  have hσ := eval_rawFormula_of_compatible τ σ hcompat hord hcross hτ
-  refine ⟨σ, hσ, fun v hmem => ?_⟩
+  obtain ⟨hcompat, hord, hcross⟩ := extendAssignment_compatible hw hv τ
+  have hσ := eval_rawFormula_of_compatible τ (extendAssignment φ τ) hcompat hord hcross hτ
+  refine ⟨hσ, fun v hmem => ?_⟩
   obtain ⟨o, ho, rfl⟩ := exists_occurrence_of_mem_vars hmem
   obtain ⟨c, hc⟩ := List.exists_mem_of_ne_nil _ (wire_ne_nil ho)
   exact (wire_values_source hw hv hσ ho c hc 0).1.symm.trans (hcompat o ho c hc 0).1
@@ -150,8 +152,8 @@ theorem modelCount_rawFormula (φ : CNF ℕ)
   · simpa only [funext_iff, Subtype.forall, List.mem_toFinset] using
       (raw_assignments_agree_iff hw hv hσ hτ).symm
   · intro hτ
-    obtain ⟨σ, hσ, he⟩ := exists_satisfying_extension hw hv (φ.extendAssignment τ) hτ
-    exact ⟨σ, hσ, funext fun v => (he v (List.mem_toFinset.mp v.property)).trans
+    obtain ⟨hσ, he⟩ := extendAssignment_spec hw hv (φ.extendAssignment τ) hτ
+    exact ⟨_, hσ, funext fun v => (he v (List.mem_toFinset.mp v.property)).trans
       (CNF.extendAssignment_of_mem _ (List.mem_toFinset.mp v.property))⟩
   · rintro ⟨σ, hσ, rfl⟩
     simpa only [CNF.eval_extendAssignment_restrict] using eval_source_of_rawFormula hw hv hσ
