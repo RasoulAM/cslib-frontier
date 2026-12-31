@@ -161,6 +161,24 @@ print(audits.summarize(rows))'
 | Mohri–Rostamizadeh–Talwalkar (2nd ed., 2018), *Foundations of Machine Learning* | Statistical learning | [mohri-2018.md](mohri-2018.md) |
 | Derandomization without a stretch growth assumption (paper proof note for [#5452](https://github.com/cslib-community/cslib-frontier/issues/5452); not a coverage audit and not in `tools/viz/audits.py`) | Pseudorandomness | [derandomization-without-stretch-growth.md](derandomization-without-stretch-growth.md) |
 
+### Exercise counts by chapter
+
+For Arora–Barak and Goldreich, count the companion entries separately from the main audit.
+The parser includes source issues listed alongside routine exercises. Both partial and
+unlocated theory entries count as T. Chapters without entries are omitted.
+
+```sh
+python3 -c 'from pathlib import Path
+from tools.viz import audits
+for key in ("arora-barak", "goldreich"):
+    path = audits.BOOKS_BY_KEY[key].exercises_path
+    rows = audits.parse(Path(path).read_text(encoding="utf-8"), book=key, source_path=path)
+    print(key, "chapter T C S")
+    for ch in sorted({r.chapter for r in rows}):
+        s = audits.summarize_stats(r for r in rows if r.chapter == ch)
+        print(ch, s["partial"] + s["not_located"], s["covered"], s["source_issue"])'
+```
+
 ## Authoring
 
 For example, an entry records the source paper's theorem name or number separately from its

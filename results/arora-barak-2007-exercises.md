@@ -2,31 +2,11 @@
 
 Audit: Christian Reitwiessner, with Claude Code assistance.
 
-The 2026-11-16 HAVE-row recheck against `c6ebd6bd86` (`origin/main`) moves one row
-(7 §10) from T to C; the chapter counts below include that change. 18 §12 remains
-partial: the list-encoded NP-completeness does not cover the dense `(A, b)` encoding.
-Source inspection only; no Lean build was run.
-
-The 2026-11-24 samplable-ensemble update moves 15 §4 from T to C; the Chapter 15 counts below
-include that change.
-
-The 2026-12-08 random-oracle update moves 3 §7 from T to C; the Chapter 3 counts below include
-that change.
-
-The 2026-12-16 adaptive-PCP update moves 18 §3 from T to C; the Chapter 18 counts below include
-that change.
-
-The 2026-12-19 check of the circuit inclusion moves 7 §5 from T to C. The Chapter 7 counts
-below include that change.
-
-The 2026-12-21 alphabet-reduction update marks 1 §5 Partial (native model); it stays T, so the
-Chapter 1 counts are unchanged.
-
-The 2026-11-29 audit-schema pass against `979cf21b13` (`origin/main`) places the four previously
-bulleted Chapter 6–7 source-issue rows (6 §8, 6 §11, 7 §9(b) main inequality, 7 §12) directly into
-their chapter tables for uniform parsing, updates the renamed declaration in 4 §2
-(`computableInO_budgetedUniversal`), and expands terse routine (`R`, not reusable) rationales
-without altering existing dispositions.
+The 2026-11-16 source check at `c6ebd6bd86` covered 7 §10. For 18 §12, the
+list-encoded result leaves the dense `(A, b)` encoding open. No Lean build ran for that check.
+The 2026-11-29 pass at `979cf21b13` moved the Chapter 6–7 source issues into the tables.
+See the [earlier audit notes](https://github.com/cslib-community/cslib-frontier/blob/48326125909bb4936cc542bfe2571c8a462d8cc0/results/arora-barak-2007-exercises.md#L5-L29)
+for the individual updates.
 
 This inventory classifies every end-of-chapter exercise of the
 [public web draft dated 2007-01-08](https://theory.cs.princeton.edu/complexity/book.pdf)
@@ -61,29 +41,33 @@ checks in its implementing PR; it does not imply whole-library validation. Owner
 full-text search was rate-limited, so issue and PR titles of all states were scanned and the
 linked issue bodies read; a mention only in an older body may be missed.
 
-| Chapter | Exercises | T rows | C rows | S items | Owned or claimed T work |
-|---|---|---|---|---|---|
-| 1 | 17 | 8 | 0 | 1 | — |
-| 2 | 23 | 2 | 16 | 3 | §1(a), §1(b): [#4213](https://github.com/cslib-community/cslib-frontier/issues/4213) |
-| 3 | 7 | 3 | 3 | 1 | — |
-| 4 | 9 | 5 | 2 | 2 | §3 (partial, degenerate source class as audit 4.16): [#5461](https://github.com/cslib-community/cslib-frontier/issues/5461); §4 (partial, degenerate source class as audit 4.16): [#5283](https://github.com/cslib-community/cslib-frontier/issues/5283) |
-| 5 | 11 | 4 | 7 | 1 | — |
-| 6 | 15 | 8 | 7 | 2 | §9(a)–(b), and the uniform halves of §11 (corrected) and §12: [#4224](https://github.com/cslib-community/cslib-frontier/issues/4224) |
-| 7 | 12 | 2 | 9 | 2 | — |
-| 8 | 11 | 5 | 8 | 2 | — |
-| 9 | 7 | 1 | 8 | 0 | — |
-| 10 | 9 | 3 | 5 | 0 | — |
-| 11 | 4 | 0 | 4 | 0 | — |
-| 12 | 12 | 0 | 8 | 2 | — |
-| 13 | 9 | 0 | 9 | 1 | — |
-| 15 | 6 | 2 | 1 | 1 | §3 (corrected) listed in [#2865](https://github.com/cslib-community/cslib-frontier/issues/2865) |
-| 16 | 16 | 4 | 9 | 5 | — |
-| 17 | 10 | 2 | 5 | 6 | — |
-| 18 | 16 | 6 | 10 | 5 | — |
-| 19 | 5 | 1 | 4 | 1 | — |
-| 20 | 11 | 3 | 5 | 1 | — |
-| 21 | 0 | — | — | — | — |
-| 22 | 5 | 3 | 1 | 1 | — |
+The index counts printed exercises. Subparts can have different classifications.
+Update each disposition in its chapter. [Count the classes from this inventory](README.md#exercise-counts-by-chapter)
+or see the [combined book audit](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=arora-barak) from the latest site build.
+
+| Chapter | Printed exercises | Owned or claimed T work |
+|---|---|---|
+| [1](#chapter-1-exercises) | 17 | — |
+| [2](#chapter-2-exercises) | 23 | §1(a), §1(b): [#4213](https://github.com/cslib-community/cslib-frontier/issues/4213) |
+| [3](#chapter-3-exercises) | 7 | — |
+| [4](#chapter-4-exercises) | 9 | §3 (partial, degenerate source class as audit 4.16): [#5461](https://github.com/cslib-community/cslib-frontier/issues/5461); §4 (partial, degenerate source class as audit 4.16): [#5283](https://github.com/cslib-community/cslib-frontier/issues/5283) |
+| [5](#chapter-5-exercises) | 11 | — |
+| [6](#chapter-6-exercises) | 15 | §9(a)–(b), and the uniform halves of §11 (corrected) and §12: [#4224](https://github.com/cslib-community/cslib-frontier/issues/4224) |
+| [7](#chapter-7-exercises) | 12 | — |
+| [8](#chapter-8-exercises) | 11 | — |
+| [9](#chapter-9-exercises) | 7 | — |
+| [10](#chapter-10-exercises) | 9 | — |
+| [11](#chapter-11-exercises) | 4 | — |
+| [12](#chapter-12-exercises) | 12 | — |
+| [13](#chapter-13-exercises) | 9 | — |
+| [15](#chapter-15-exercises) | 6 | §3 (corrected) listed in [#2865](https://github.com/cslib-community/cslib-frontier/issues/2865) |
+| [16](#chapter-16-exercises) | 16 | — |
+| [17](#chapter-17-exercises) | 10 | — |
+| [18](#chapter-18-exercises) | 16 | — |
+| [19](#chapter-19-exercises) | 5 | — |
+| [20](#chapter-20-exercises) | 11 | — |
+| [21](#chapter-21-no-exercises) | 0 | — |
+| [22](#chapter-22-exercises) | 5 | — |
 
 S rows and corrected endpoints are candidates for the draft's source-error record
 [#4771](https://github.com/cslib-community/cslib-frontier/issues/4771); this inventory does not
