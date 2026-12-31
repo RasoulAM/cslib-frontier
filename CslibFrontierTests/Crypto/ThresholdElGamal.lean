@@ -1850,10 +1850,10 @@ example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc) (hDDH : F.DDH s
   refine DDH.indistinguishable_thresholdPRFWord F hDDH
     (Turing.MultiTapeTM.ComputableInPolyTime.const [1, 2, 3])
     (Turing.MultiTapeTM.ComputableInPolyTime.const [1]) fun _ d _ => ?_
-  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  have hq : 2 ≤ F.order d := (F.prime_order d).two_le
   refine ⟨rfl, fun x hx => ?_, by simp⟩
   rcases List.mem_singleton.mp hx with rfl
-  simp
+  omega
 
 /-- Concrete Schnorr-group `(23, 11, 2)` witness for `thresholdPRF_combine_honest` on `(2, 3)`
 coalition `[1, 2]`. -/
@@ -1864,24 +1864,109 @@ example :
     let r : Fin 1 → ZMod (schnorrGroups.order d) := ![(3 : ZMod (schnorrGroups.order d))]
     let h : schnorrGroups.Carrier d :=
       (4 : ZMod (schnorrGroups.order d)) • schnorrGroups.generator d
-    schnorrGroups.lagrangeCombine d 0 ([1, 2].map fun i => (i, shareAt schnorrGroups d k r i • h)) =
+    schnorrGroups.lagrangeCombine d 0
+        ([1, 2].filterMap fun i => (shareAt schnorrGroups d k r i).map fun s => (i, s • h)) =
       k • h := by
   intro d k r h
-  exact thresholdPRF_combine_honest schnorrGroups d k r h (by decide) (by decide)
+  exact thresholdPRF_combine_honest schnorrGroups d k r h (by decide) (by decide) (by decide)
 
 /-- External `module` boundary check on `decodePartialQuery` and `decodePartialQuery_eq_some_iff`:
-accepts canonical `encProd encNat encBits (i, x)` for `i ∈ parties`, rejects `i ∉ parties`, and
-rejects malformed payloads (`[]` and non-canonical trailing-zero encodings). -/
+accepts canonical `encProd encNat encBits (i, x)` for `1 ≤ i < order` and `i ∈ parties`, rejects
+`i ∉ parties`, rejects invalid node IDs `0` and `order` even when present in `parties`, and rejects
+malformed payloads (`[]` and non-canonical trailing-zero encodings). -/
 example :
-    decodePartialQuery [1, 2, 3]
+    decodePartialQuery 11 [1, 2, 3]
         (Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encBits
           (2, [true, false])) = some (2, [true, false]) ∧
-    decodePartialQuery [1, 2, 3]
+    decodePartialQuery 11 [1, 2, 3]
         (Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encBits
           (4, [true, false])) = none ∧
-    decodePartialQuery [1, 2, 3] [] = none ∧
-    decodePartialQuery [1, 2, 3] (Turing.MultiTapeTM.delimit [false, false] ++ [true]) = none := by
+    decodePartialQuery 11 [0, 1, 2, 11]
+        (Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encBits
+          (0, [true])) = none ∧
+    decodePartialQuery 11 [0, 1, 2, 11]
+        (Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encBits
+          (11, [true])) = none ∧
+    decodePartialQuery 11 [1, 2, 3] [] = none ∧
+    decodePartialQuery 11 [1, 2, 3]
+      (Turing.MultiTapeTM.delimit [false, false] ++ [true]) = none := by
   decide
+
+/-- Positive and negative regression witnesses for `uniformNondegenerateTail` and `shareAt`:
+non-degenerate Shamir tails never put `0` in support (while accepting a nonzero leading coefficient
+on `ZMod 11`), and `shareAt` rejects node IDs `0` and `F.order d` while evaluating valid node `1`.
+-/
+example :
+    let d : schnorrGroups.Desc :=
+      ⟨23, 11, 2, by decide, by decide, by decide, by decide, by decide⟩
+    let _ : Fact (schnorrGroups.order d).Prime := ⟨schnorrGroups.prime_order d⟩
+    let k : ZMod (schnorrGroups.order d) := (5 : ZMod (schnorrGroups.order d))
+    let r : Fin 1 → ZMod (schnorrGroups.order d) := ![(3 : ZMod (schnorrGroups.order d))]
+    (0 : Fin 1 → ZMod (schnorrGroups.order d)) ∉
+        (uniformNondegenerateTail (schnorrGroups.order d) 1).support ∧
+      r ∈ (uniformNondegenerateTail (schnorrGroups.order d) 1).support ∧
+      shareAt schnorrGroups d k r 0 = none ∧
+      shareAt schnorrGroups d k r (schnorrGroups.order d) = none ∧
+      shareAt schnorrGroups d k r 1 = some (8 : ZMod (schnorrGroups.order d)) := by
+  intro d _ k r
+  refine ⟨fun h0 => (mem_support_uniformNondegenerateTail_ne_zero h0).2 rfl, ?_,
+    shareAt_eq_none_of_not_valid schnorrGroups d k r (by decide),
+    shareAt_eq_none_of_not_valid schnorrGroups d k r (by decide), ?_⟩
+  · rw [uniformNondegenerateTail, PMF.mem_support_bind_iff]
+    refine ⟨Fin.elim0, by simp, ?_⟩
+    rw [PMF.mem_support_map_iff]
+    refine ⟨Units.mk0 (3 : ZMod (schnorrGroups.order d)) (by decide), by simp, ?_⟩
+    ext j
+    fin_cases j
+    rfl
+  · rw [shareAt_of_valid schnorrGroups d k r (by decide)]
+    congr 1
+    rw [Shamir.Polynomial.sharingPolynomial_eval, Nat.cast_one, one_mul]
+    have hdeg : (Shamir.Polynomial.tailPolynomial 1 r).degree ≤ 0 := by
+      have hlt := Shamir.Polynomial.tailPolynomial_degree_lt 1 r
+      cases h : (Shamir.Polynomial.tailPolynomial 1 r).degree with
+      | bot => exact bot_le
+      | coe m =>
+        rw [h] at hlt
+        exact WithBot.coe_le_coe.mpr (Nat.lt_one_iff.mp (WithBot.coe_lt_coe.mp hlt)).le
+    rw [Polynomial.eq_C_of_degree_le_zero hdeg, Polynomial.eval_C,
+      show (Shamir.Polynomial.tailPolynomial 1 r).coeff 0 = r 0 from
+        Shamir.Polynomial.tailPolynomial_coeff 1 r 0]
+    simp only [k, r, Matrix.cons_val_zero]
+    norm_num
+
+/-- Negative regression witnesses for non-identity random-oracle hashing and zero-hash guarding:
+`thresholdPRFRealOracle` never outputs the identity encoding `F.encode d 0` on a `.hash` query,
+and `thresholdPRFPairSimOracle` guards a zero-hash pair `(0, F.generator d)` to `F.encode d 0` on
+`.partialEval` instead of emitting a nonzero group element. -/
+example (F : PrimeOrderGroupFamily) (d : F.Desc) {t : ℕ}
+    (k : ZMod (F.order d)) (r : Fin t → ZMod (F.order d)) (x : List Bool) :
+    (∀ out cache',
+      (out, cache') ∈ (thresholdPRFRealOracle F d [1] k r (.hash, x) []).support →
+        out ≠ F.encode d 0) ∧
+    thresholdPRFPairSimOracle F d [1] [] [] (PMF.pure (0, F.generator d))
+        (.partialEval,
+          Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encBits (1, x))
+        [] =
+      PMF.pure (F.encode d 0, [(x, (0, F.generator d))]) := by
+  have hord : 2 ≤ F.order d := (F.prime_order d).two_le
+  constructor
+  · intro out cache' hmem
+    let _ : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+    simp only [thresholdPRFRealOracle, Cslib.memoize, List.lookup_nil, PMF.monad_pure_eq_pure,
+      PMF.monad_bind_eq_bind, PMF.bind_bind, PMF.pure_bind, PMF.bind_map,
+      Function.comp_def, PMF.mem_support_bind_iff] at hmem
+    obtain ⟨β, _, hEq⟩ := hmem
+    rw [PMF.mem_support_pure_iff] at hEq
+    rcases Prod.mk.inj hEq with ⟨rfl, _⟩
+    intro h0
+    have hzero := F.encode_injective d h0
+    rw [smul_eq_zero] at hzero
+    exact hzero.elim β.ne_zero (F.generator_ne_zero d)
+  · simp only [thresholdPRFPairSimOracle, decodePartialQuery_encProd, List.contains_eq_mem,
+      List.mem_singleton, show 1 ≤ 1 ∧ 1 < F.order d by omega, and_self, decide_true,
+      ↓reduceIte, Cslib.memoize, List.lookup_nil, PMF.monad_pure_eq_pure,
+      PMF.monad_bind_eq_bind, PMF.pure_bind, beq_self_eq_true]
 
 /-- External `module` usability witness for `ThresholdPRFWordAdversary.IsOraclePPT`: a concrete
 input-reading adversary that queries `.hash` and `.partialEval` (truncating replies to
@@ -1984,7 +2069,7 @@ example (F : PrimeOrderGroupFamily) :
                 (fun _ => [1, 2, 3]) (fun _ => 1) (fun _ => [1]) A n)
               (thresholdPRFWordIdealGame F setup
                 (fun _ => [1, 2, 3]) (fun _ => 1) (fun _ => [1]) A n) ≤
-              thresholdPRFWordError 2 0 n (2 * εDDH n B₀) (εDDH n B)) ∧
+              thresholdPRFWordError 2 0 n (10 * εDDH n B₀) (εDDH n B)) ∧
     (∃ B₀ : ControlTime.ControlProfile,
       Cslib.PolynomiallyBounded B₀.profile ∧
       (∀ n, F.WithinDDHControl n B₀ (PrimeOrderGroupFamily.ddhZeroDistinguisher F)) ∧
@@ -2001,7 +2086,7 @@ example (F : PrimeOrderGroupFamily) :
                 (fun _ => [1, 2, 3]) (fun _ => 1) (fun _ => [1]) A n)
               (thresholdPRFWordIdealGame F setup
                 (fun _ => [1, 2, 3]) (fun _ => 1) (fun _ => [1]) A n) ≤
-              thresholdPRFWordError (C * (n + 1) ^ deg) 0 n (2 * εDDH n B₀) (εDDH n B)) := by
+              thresholdPRFWordError (C * (n + 1) ^ deg) 0 n (10 * εDDH n B₀) (εDDH n B)) := by
   have hc1 : Turing.MultiTapeTM.ComputableInPolyTime (fun _ : F.Desc => ([1, 2, 3] : List ℕ))
       F.encDesc (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat) :=
     Turing.MultiTapeTM.ComputableInPolyTime.const [1, 2, 3]
@@ -2010,13 +2095,13 @@ example (F : PrimeOrderGroupFamily) :
     Turing.MultiTapeTM.ComputableInPolyTime.const [1]
   have hvalid : ∀ (setup : ℕ → PMF F.Desc) n, ∀ d ∈ (setup n).support,
       ([1] : List ℕ).length = 1 ∧
-      (∀ x ∈ ([1] : List ℕ), (x : ZMod (F.order d)) ≠ 0) ∧
-      (([1] : List ℕ).map (Nat.cast : ℕ → ZMod (F.order d))).Nodup := by
+      (∀ x ∈ ([1] : List ℕ), 1 ≤ x ∧ x < F.order d) ∧
+      ([1] : List ℕ).Nodup := by
     intro _ _ d _
-    have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+    have hq : 2 ≤ F.order d := (F.prime_order d).two_le
     refine ⟨rfl, fun x hx => ?_, by simp⟩
     rcases List.mem_singleton.mp hx with rfl
-    simp
+    omega
   constructor
   · obtain ⟨B₀, hB₀, hwB₀, hmain⟩ :=
       advantage_thresholdPRFWord_le_of_queryBounded_ddhControlWithin (F := F)
@@ -2033,7 +2118,7 @@ example (F : PrimeOrderGroupFamily) :
 
 /-- Concrete Schnorr-group `(23, 11, 2)` over-threshold coalition break (`threshold = 1`,
 `corrupt = [1, 2]`, `iStar = 3`): `thresholdPRFOverThresholdDistinguisher` uses at most `2`
-queries, is uniform strict oracle-PPT, attains advantage `≥ 10 / 11`, and refutes asymptotic
+queries, is uniform strict oracle-PPT, attains advantage `≥ 9 / 10`, and refutes asymptotic
 indistinguishability. -/
 example :
     let d : schnorrGroups.Desc :=
@@ -2047,7 +2132,7 @@ example :
       Cslib.ProbOracleComp.IsQueryBounded
         (thresholdPRFOverThresholdDistinguisher schnorrGroups iStar corrupt inp) 2) ∧
     (thresholdPRFOverThresholdDistinguisher schnorrGroups iStar corrupt).IsOraclePPT ∧
-    (∀ n, (10 / 11 : ℝ≥0) ≤ Game.advantage
+    (∀ n, (9 / 10 : ℝ≥0) ≤ Game.advantage
       (thresholdPRFWordRealGame schnorrGroups setup parties threshold corrupt
         (thresholdPRFOverThresholdDistinguisher schnorrGroups iStar corrupt) n)
       (thresholdPRFWordIdealGame schnorrGroups setup parties threshold corrupt
@@ -2059,21 +2144,22 @@ example :
   intro d setup parties corrupt threshold iStar
   have hord : schnorrGroups.order d = 11 := by decide
   have hover : ∀ n, ∀ d' ∈ (setup n).support,
-      threshold d' < (corrupt d').length ∧ iStar d' ∈ parties d' ∧
-      ((corrupt d').map (Nat.cast : ℕ → ZMod (schnorrGroups.order d'))).Nodup ∧
-      (iStar d' : ZMod (schnorrGroups.order d')) ∉
-        (corrupt d').map (Nat.cast : ℕ → ZMod (schnorrGroups.order d')) := by
+      threshold d' < (corrupt d').length ∧
+      (∀ x ∈ corrupt d', 1 ≤ x ∧ x < schnorrGroups.order d') ∧
+      (corrupt d').Nodup ∧
+      1 ≤ iStar d' ∧ iStar d' < schnorrGroups.order d' ∧
+      iStar d' ∈ parties d' ∧ iStar d' ∉ corrupt d' := by
     intro n d' hd'
     simp only [setup, PMF.mem_support_iff, PMF.pure_apply, ne_eq, ite_eq_right_iff, one_ne_zero,
       imp_false, not_not] at hd'
     subst hd'
-    refine ⟨by decide, by decide, ?_, ?_⟩
-    · simp only [corrupt, List.map_cons, List.map_nil, List.nodup_cons, List.mem_cons,
-        List.not_mem_nil, or_false, List.nodup_nil, and_true, ZMod.natCast_eq_natCast_iff, hord]
+    have hiStar_lt : iStar d < schnorrGroups.order d := by
+      rw [hord]
       decide
-    · simp only [corrupt, iStar, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil,
-        or_false, not_or, ZMod.natCast_eq_natCast_iff, hord]
-      decide
+    refine ⟨by decide, ?_, by decide, by decide, hiStar_lt, by decide, by decide⟩
+    intro x hx
+    simp only [corrupt, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> omega
   refine ⟨isQueryBounded_thresholdPRFOverThresholdDistinguisher schnorrGroups iStar corrupt,
     isOraclePPT_thresholdPRFOverThresholdDistinguisher schnorrGroups
       (Turing.MultiTapeTM.ComputableInPolyTime.const 3)
@@ -2082,29 +2168,30 @@ example :
     not_indistinguishable_thresholdPRFWord_of_overThreshold schnorrGroups setup parties corrupt
       threshold iStar (Turing.MultiTapeTM.ComputableInPolyTime.const 3)
       (Turing.MultiTapeTM.ComputableInPolyTime.const [1, 2]) hover⟩
-  have hsub := one_sub_expected_inv_order_le_advantage_thresholdPRFWord_overThreshold
+  have hsub := one_sub_expected_inv_pred_order_le_advantage_thresholdPRFWord_overThreshold
     schnorrGroups setup parties corrupt threshold iStar n (hover n)
-  have htsum : (∑' d', setup n d' * (schnorrGroups.order d' : ENNReal)⁻¹).toNNReal =
-      (1 / 11 : ℝ≥0) := by
-    have hsingle : ∑' d', setup n d' * (schnorrGroups.order d' : ENNReal)⁻¹ =
-        ((11 : ℕ) : ENNReal)⁻¹ := by
+  have htsum : expectedInvPredOrder schnorrGroups setup n = (1 / 10 : ℝ≥0) := by
+    rw [expectedInvPredOrder]
+    have hsingle : ∑' d', setup n d' * ((schnorrGroups.order d' - 1 : ℕ) : ENNReal)⁻¹ =
+        ((10 : ℕ) : ENNReal)⁻¹ := by
       rw [tsum_eq_single d]
       · simp [setup, hord]
       · intro d' hd'
         simp [setup, PMF.pure_apply, hd']
     rw [hsingle, ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast, one_div]
     norm_num
-  have hval : (10 / 11 : ℝ≥0) = 1 - (1 / 11 : ℝ≥0) := by
+  have hval : (9 / 10 : ℝ≥0) = 1 - (1 / 10 : ℝ≥0) := by
     rw [← NNReal.coe_inj, NNReal.coe_sub (div_le_one_of_le₀ (by norm_num) (by norm_num))]
     push_cast
     norm_num
   rw [htsum, ← hval] at hsub
   exact hsub
 
-/-- Concrete Schnorr-group `(23, 11, 2)` zero-hash lower-bound and refutation witness under a
-valid `(2, 3)` corruption (`threshold = 1`, `corrupt = [1]`, `iStar = 3`):
-`thresholdPRFZeroHashDistinguisher` makes at most `2` queries, is uniform strict oracle-PPT,
-achieves exact advantage `10 / 121`, and refutes fixed-group asymptotic security. -/
+/-- Concrete Schnorr-group `(23, 11, 2)` witnesses for zero-hash attack elimination and fixed-group
+generator-hash refutation under a valid `(2, 3)` corruption (`threshold = 1`, `corrupt = [1]`,
+`iStar = 3`): `thresholdPRFZeroHashDistinguisher` now has exact advantage `0`, while
+`thresholdPRFGenHashDistinguisher` makes at most `2` queries, is uniform strict oracle-PPT,
+achieves advantage `≥ 9 / 100`, and refutes fixed-group asymptotic security. -/
 example :
     let d : schnorrGroups.Desc :=
       ⟨23, 11, 2, by decide, by decide, by decide, by decide, by decide⟩
@@ -2121,29 +2208,93 @@ example :
       (thresholdPRFWordRealGame schnorrGroups setup parties threshold corrupt
         (thresholdPRFZeroHashDistinguisher schnorrGroups iStar) n)
       (thresholdPRFWordIdealGame schnorrGroups setup parties threshold corrupt
-        (thresholdPRFZeroHashDistinguisher schnorrGroups iStar) n) = (10 / 121 : ℝ≥0)) ∧
+        (thresholdPRFZeroHashDistinguisher schnorrGroups iStar) n) = 0) ∧
+    (∀ inp : ThresholdPRFWordInput schnorrGroups,
+      Cslib.ProbOracleComp.IsQueryBounded
+        (thresholdPRFGenHashDistinguisher schnorrGroups parties iStar inp) 2) ∧
+    (thresholdPRFGenHashDistinguisher schnorrGroups parties iStar).IsOraclePPT ∧
+    (∀ n, (9 / 100 : ℝ≥0) ≤ Game.advantage
+      (thresholdPRFWordRealGame schnorrGroups setup parties threshold corrupt
+        (thresholdPRFGenHashDistinguisher schnorrGroups parties iStar) n)
+      (thresholdPRFWordIdealGame schnorrGroups setup parties threshold corrupt
+        (thresholdPRFGenHashDistinguisher schnorrGroups parties iStar) n)) ∧
     ¬ Game.Indistinguishable
       (thresholdPRFWordRealGame schnorrGroups setup parties threshold corrupt)
       (thresholdPRFWordIdealGame schnorrGroups setup parties threshold corrupt)
       ThresholdPRFWordAdversary.IsOraclePPT := by
   intro d setup parties corrupt threshold iStar
   have hord : schnorrGroups.order d = 11 := by decide
-  have hinot : (iStar d : ZMod (schnorrGroups.order d)) ∉
-      (corrupt d).map (Nat.cast : ℕ → ZMod (schnorrGroups.order d)) := by
-    simp only [corrupt, iStar, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil,
-      or_false, ZMod.natCast_eq_natCast_iff, hord]
-    decide
   refine ⟨isQueryBounded_thresholdPRFZeroHashDistinguisher schnorrGroups iStar,
     isOraclePPT_thresholdPRFZeroHashDistinguisher schnorrGroups
       (Turing.MultiTapeTM.ComputableInPolyTime.const 3),
+    fun n => advantage_thresholdPRFWord_zeroHash_eq_zero schnorrGroups setup parties corrupt
+      threshold iStar n,
+    isQueryBounded_thresholdPRFGenHashDistinguisher schnorrGroups parties iStar,
+    isOraclePPT_thresholdPRFGenHashDistinguisher schnorrGroups
+      (Turing.MultiTapeTM.ComputableInPolyTime.const [1, 2, 3])
+      (Turing.MultiTapeTM.ComputableInPolyTime.const 3),
     fun n => ?_,
     not_indistinguishable_thresholdPRFWord_of_fixedGroup schnorrGroups d parties corrupt threshold
-      3 (by decide) hinot⟩
-  rw [advantage_thresholdPRFWord_zeroHash_pure schnorrGroups d parties corrupt threshold iStar n
-    (by decide) hinot, hord]
-  rw [← NNReal.coe_inj]
+      3 (by omega) (by omega) (by decide) (by decide)⟩
+  have hiStar_val : 1 ≤ iStar d ∧ iStar d < schnorrGroups.order d := by
+    rw [hord]
+    decide
+  have hge := advantage_thresholdPRFWord_genHash_pure_ge schnorrGroups d parties corrupt threshold
+    iStar n hiStar_val (by decide) (by decide)
+  rw [hord] at hge
+  refine le_trans ?_ hge
+  rw [← NNReal.coe_le_coe]
   push_cast
   norm_num
+
+/-- Negative regression witness for off-domain corrupt-node filtering in `thresholdPRFWordIdealGame`
+on Schnorr `(23, 11, 2)` with `corrupt = [0, 1]`: invalid node `0` is filtered out alongside
+`shareAt` before zipping into `thresholdPRFPairSimOracle`, so querying corrupt party `1` on
+`.partialEval` matches `σ₁ • H([])` with probability `1` (rather than pairing node `0` with
+party `1`'s share). -/
+example :
+    let d : schnorrGroups.Desc :=
+      ⟨23, 11, 2, by decide, by decide, by decide, by decide, by decide⟩
+    let A : ThresholdPRFWordAdversary schnorrGroups := fun inp => do
+      let hWord ← Cslib.ProbOracleComp.query (.hash, [])
+      let pWord ← Cslib.ProbOracleComp.query (.partialEval,
+        Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encNat Turing.MultiTapeTM.encBits (1, []))
+      return (pWord == schnorrGroups.smul (inp.groupParameters, inp.corruptShares.headD 0, hWord))
+    thresholdPRFWordIdealGame schnorrGroups (fun _ => PMF.pure d) (fun _ => [1, 2, 3])
+        (fun _ => 1) (fun _ => [0, 1]) A 0 = PMF.pure true := by
+  intro d A
+  rw [thresholdPRFWordIdealGame, PMF.pure_bind]
+  let _ : Fact (schnorrGroups.order d).Prime := ⟨schnorrGroups.prime_order d⟩
+  have h0 : ¬ (1 ≤ 0 ∧ 0 < schnorrGroups.order d) := by decide
+  have h1 : 1 ≤ 1 ∧ 1 < schnorrGroups.order d := by decide
+  have hfilt : ([0, 1].filter fun l => decide (1 ≤ l ∧ l < schnorrGroups.order d)) = [1] := by
+    decide
+  have hw0 : (PrimeOrderGroupFamily.lagrangeWeightNat (schnorrGroups.order d) [0, 1] 0 1 :
+      ZMod (schnorrGroups.order d)) = 0 := by
+    rw [PrimeOrderGroupFamily.lagrangeWeightNat_cast]
+    simp
+  have hw1 : (PrimeOrderGroupFamily.lagrangeWeightNat (schnorrGroups.order d) [0, 1] 1 1 :
+      ZMod (schnorrGroups.order d)) = 1 := by
+    rw [PrimeOrderGroupFamily.lagrangeWeightNat_cast]
+    simp
+  have hnz : ∀ β : (ZMod (schnorrGroups.order d))ˣ,
+      (schnorrGroups.encode d ((β : ZMod (schnorrGroups.order d)) •
+        schnorrGroups.generator d) == schnorrGroups.encode d 0) = false := fun β =>
+    beq_false_of_ne fun h => by
+      have hzero := schnorrGroups.encode_injective d h
+      rw [smul_eq_zero] at hzero
+      exact hzero.elim β.ne_zero (schnorrGroups.generator_ne_zero d)
+  simp only [A, hfilt, List.filterMap_cons, List.filterMap_nil,
+    shareAt_eq_none_of_not_valid schnorrGroups d _ _ h0,
+    shareAt_of_valid schnorrGroups d _ _ h1, Option.map_none, Option.map_some, List.headD_cons,
+    Cslib.ProbOracleComp.runWith_bind, Cslib.ProbOracleComp.runWith_query,
+    Cslib.ProbOracleComp.runWith_pure, thresholdPRFPairSimOracle, Cslib.memoize, List.lookup_nil,
+    decodePartialQuery_encProd, h1, List.contains_eq_mem, List.mem_cons, true_or, and_self,
+    decide_true, ↓reduceIte, PMF.monad_pure_eq_pure, PMF.monad_bind_eq_bind, PMF.map,
+    Function.comp_def, PMF.bind_bind, PMF.pure_bind, List.lookup_cons, beq_self_eq_true,
+    List.zip_cons_cons, List.zip_nil_right, List.map_cons, List.map_nil, hnz, Bool.false_eq_true,
+    PrimeOrderGroupFamily.lagrangeCombine, List.sum_cons, List.sum_nil, hw0, hw1, zero_smul,
+    one_smul, zero_add, add_zero, schnorrGroups.smul_encode, PMF.bind_const]
 
 end CslibFrontierTests.Crypto.Protocols.ThresholdPRF
 
