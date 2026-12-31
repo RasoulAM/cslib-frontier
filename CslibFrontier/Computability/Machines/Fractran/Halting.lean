@@ -46,8 +46,8 @@ theorem exists_halting_reduces :
     ∃ F : Fractran, (∀ q ∈ F.fractions, ¬3 ∣ q.num.natAbs ∧ ¬3 ∣ q.den) ∧
       ∃ g : ℕ → ℕ, Computable g ∧
         ∀ c, c ∈ Nat.RecursiveIn.KleenePost.halting ↔ g c ∈ F.firstReturnSet := by
-  obtain ⟨M, g, hg, hM⟩ := CounterMachine.exists_halting
+  obtain ⟨M, hM⟩ := CounterMachine.exists_halting
   obtain ⟨F, h3, hF⟩ := exists_of_counterMachine M
-  exact ⟨F, h3, g, hg, fun c => (hM c).trans (hF (g c)).symm⟩
+  exact ⟨F, h3, id, Computable.id, fun c => (hM c).trans (hF c).symm⟩
 
 end Cslib.Machines.Fractran

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.CounterMachine.Basic
+import CslibFrontier.Foundations.Computability.StateTransition
 
 /-!
 # Counter-machine gadgets
@@ -24,9 +25,15 @@ contents `v` by `B * v + d` (`CounterMachine.mulAdd`), popping replaces `v` by `
 on `v % B` (`CounterMachine.divLoop`, followed by `CounterMachine.transfer`). Both use one temporary
 register that is zero before and after.
 
+`CounterMachine.prepend code M` runs the fragment `code` from address `0` and then `M`, whose
+program is relocated past `code`; started right after `code`, it
+halts exactly when `M` halts.
+
 ## Main definitions
 
 * `Cslib.Machines.CounterMachine.HasCode`: a program holds a fragment at an address.
+* `Cslib.Machines.CounterMachine.prepend`: a fragment run before a machine, whose program is
+  relocated past the fragment.
 * `Cslib.Machines.CounterMachine.transfer`: add one register to another and clear it.
 * `Cslib.Machines.CounterMachine.incs`: add a constant to a register.
 * `Cslib.Machines.CounterMachine.mulAdd`: replace `v` by `B * v + d`.
@@ -37,6 +44,8 @@ register that is zero before and after.
 
 * `Cslib.Machines.CounterMachine.HasCode.append_iff`,
   `Cslib.Machines.CounterMachine.HasCode.flatten`: sequential composition of fragments.
+* `Cslib.Machines.CounterMachine.eval_prepend_dom_iff`: after the prepended fragment, the machine
+  halts exactly when the original machine halts.
 * `Cslib.Machines.CounterMachine.transfer_spec`, `Cslib.Machines.CounterMachine.incs_spec`,
   `Cslib.Machines.CounterMachine.mulAdd_spec`, `Cslib.Machines.CounterMachine.divLoop_spec`: the
   specifications of the gadgets.
@@ -51,6 +60,7 @@ public section
 namespace Cslib.Machines.CounterMachine
 
 open StateTransition Function Relation
+open Cslib.ForMathlib.StateTransition (eval_of_map_step)
 
 variable {M : CounterMachine}
 
@@ -114,6 +124,47 @@ theorem reaches₁_of_step {a b : Cfg} (h : M.step a = some b) : Reaches₁ M.st
 theorem Reaches₁.head_step {a b c : Cfg} (h : M.step a = some b) (h' : Reaches M.step b c) :
     Reaches₁ M.step a c :=
   TransGen.head' (Option.mem_def.mpr h) h'
+
+/-! ### Relocation -/
+
+/-- An instruction with its targets moved `k` addresses up. -/
+private def Instr.shift (k : ℕ) : Instr → Instr
+  | .inc r next => .inc r (k + next)
+  | .dec r next onZero => .dec r (k + next) (k + onZero)
+
+/-- The machine that runs the fragment `code` from address `0` and then the program of `M`,
+relocated to start right after `code`. -/
+def prepend (code : List Instr) (M : CounterMachine) : CounterMachine :=
+  ⟨code ++ M.prog.map (Instr.shift code.length)⟩
+
+/-- A machine with a prepended fragment holds that fragment from address `0` on. -/
+theorem HasCode.prepend (code : List Instr) (M : CounterMachine) :
+    (prepend code M).HasCode 0 code :=
+  (HasCode.append_iff.mp (HasCode.prog (M := CounterMachine.prepend code M))).1
+
+/-- Right after the prepended fragment, a step of the relocated program is a step of the original
+program. -/
+theorem step_prepend (code : List Instr) (M : CounterMachine) (c : Cfg) :
+    (prepend code M).step ⟨code.length + c.pc, c.regs⟩ =
+      (M.step c).map fun c' => ⟨code.length + c'.pc, c'.regs⟩ := by
+  have hget : (prepend code M).prog[code.length + c.pc]? =
+      M.prog[c.pc]?.map (Instr.shift code.length) := by
+    simp [prepend, List.getElem?_append_right]
+  unfold step
+  rw [hget]
+  rcases M.prog[c.pc]? with _ | ⟨r, n⟩ | ⟨r, n, z⟩
+  · rfl
+  · rfl
+  · simp only [Option.map_some, Instr.shift]
+    split <;> rfl
+
+/-- **Relocation preserves halting.** Started right after the prepended fragment, the machine
+halts exactly when the original machine halts from the corresponding configuration. -/
+theorem eval_prepend_dom_iff (code : List Instr) (M : CounterMachine) (c : Cfg) :
+    (eval (prepend code M).step ⟨code.length + c.pc, c.regs⟩).Dom ↔ (eval M.step c).Dom := by
+  rw [eval_of_map_step (tr := fun c : Cfg => (⟨code.length + c.pc, c.regs⟩ : Cfg))
+    (f₂ := (prepend code M).step) (fun c => (step_prepend code M c).symm) c]
+  rfl
 
 /-! ### Transfer -/
 
