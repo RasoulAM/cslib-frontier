@@ -232,7 +232,9 @@ private theorem elem_of_cost {α : Type} {prog : ProbOracleComp (OPRFExecSpec F)
     cases rq <;> simp only [OPRFQueryElemBound, oprfExecPayloadLen] at *
     omega
 
-private theorem sampled_elem_cap {draw : Computational.Sampler}
+/-- A polynomial-time sampler and request-cost-bounded environment induce a polynomial-time
+off-group element-length cap `L` satisfying `OPRFElemBoundedAt` on the sampler's support. -/
+theorem sampled_elem_cap {draw : Computational.Sampler}
     (hdraw : IsPPTOn encUnary encBits draw)
     {Y : Environment 2 OPRFInput (OPRFOutput F.Desc) (RoutedNetQ 2 OPRFInput (OPRFRealNetQ F))
       (RoutedNetR (OPRFOutput F.Desc) (OPRFRealNetR F))}

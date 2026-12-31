@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.PullBridge
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
+import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -65,10 +66,16 @@ deferred to follow-up layers so game and timeout constructors can be reconciled 
   single-step preservation, plus reachable-run sampling budget for `ucTypedPushSystem`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_ucTypedPushSystem_none_eq_zero`: zero timeout
   probability once `fuel` meets the sufficient scheduler budget `ucPullBridgeFuel bZ tA`.
+* `Cslib.Crypto.Protocols.UC.TypedPush.le_of_isQueryBounded_sampleList`,
+  `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_backdoor_of_compose`: sampling-count lower
+  bound for `BitString.sampleList` and backdoor query-bound extraction through
+  `hybridWrap.comp corruptRouter`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_init_ucTypedPush_pure`,
   `Cslib.Crypto.Protocols.UC.TypedPush.runFrom_party_round`,
-  `Cslib.Crypto.Protocols.UC.TypedPush.runFrom_adv_round`: deterministic initialization and exact
-  2-step party-query / 4-step single-hop adversary-query round reductions for `ucTypedPushSystem`.
+  `Cslib.Crypto.Protocols.UC.TypedPush.runFrom_adv_round`,
+  `Cslib.Crypto.Protocols.UC.TypedPush.eval_runFrom_proto_two_eq_none`: deterministic
+  initialization, exact 2-step party-query / 4-step single-hop adversary-query round reductions,
+  and 2-step protocol-query timeout tail for `ucTypedPushSystem`.
 -/
 
 public section
@@ -338,6 +345,44 @@ theorem eval_run_ucTypedPushSystem_none_eq_zero {n : ℕ} {In Out NetQ NetR AdvQ
   rw [eval_run_ucTypedPushSystem π A C Z κ z hZ hA hfuel, PMF.map_apply]
   simp
 
+/-- Any query-count bound on `BitString.sampleList n` is at least `n`. -/
+theorem le_of_isQueryBounded_sampleList :
+    ∀ n m, (Cslib.BitString.sampleList n).IsQueryBounded m → n ≤ m
+  | 0, _, _ => Nat.zero_le _
+  | n + 1, m, hm => by
+    rw [Cslib.BitString.sampleList, ProbComp.uniform, ProbComp.unifFin,
+      PFunctor.FreeM.map_eq_map, bind_map_left] at hm
+    simp only [bind_pure_comp, OracleComp.query] at hm
+    obtain ⟨h1, hc⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hm
+    have hrec := le_of_isQueryBounded_sampleList n (m - 1)
+      ((OracleComp.isCostBounded_map_iff _ _ _).mp (hc 0))
+    omega
+
+/-- A state-uniform `Machine.IsBounded B` bound on `(hybridWrap M).comp (corruptRouter C P)`
+forces every backdoor query on the subroutine `P` in any state `(sH, sR)` to be `B`-bounded. -/
+theorem isQueryBounded_backdoor_of_compose {n B : ℕ}
+    {In Out NetQ NetR SubIn SubOut NQ NR : Type} {C : Finset (Fin n)}
+    (M : UC.Machine (UC.partySpec n SubIn SubOut) (UC.protocolSpec n In Out NetQ NetR))
+    (P : UC.Machine OracleSpec.empty (UC.protocolSpec n SubIn SubOut NQ NR))
+    (hb : ((UC.hybridWrap M).comp (UC.corruptRouter C P)).IsBounded B)
+    (sH : M.State) (sR : P.State) (q : NQ) :
+    (UC.Machine.closeProgram ((P.handle (.inr q)).run sR)).IsQueryBounded B := by
+  let Q {α} (p : ProbOracleComp OracleSpec.empty α) := (UC.Machine.closeProgram p).IsQueryBounded B
+  have hmap {α β} (f : α → β) {p : ProbOracleComp OracleSpec.empty α} (h : Q (f <$> p)) : Q p :=
+    (OracleComp.isCostBounded_map_iff f _ B).mp (UC.Machine.closeProgram_map f p ▸ h)
+  have h1 : Q ((UC.corruptRouter C P).runFrom
+      (((UC.hybridWrap (NR := UC.RoutedNetR SubOut NR) M).handle
+        (.inr (.inr (.inr q)))).run sH) sR) :=
+    hmap (Equiv.prodAssoc _ _ _)
+      (UC.Machine.isQueryBounded_closeProgram (hb.2 (.inr (.inr (.inr q))) (sH, sR)))
+  have h2 := (congrArg (fun p => Q ((UC.corruptRouter C P).runFrom p sR))
+    (UC.hybridWrap_handle_inr_inr (NR := UC.RoutedNetR SubOut NR) M (.inr q) sH)).mp h1
+  have h3 := hmap _ ((congrArg Q (UC.Machine.runFrom_map (UC.corruptRouter C P) _ _ sR)).mp h2)
+  have h4 : Q (((Sum.inr : NR → UC.RoutedNetR SubOut NR) <$> P.handle (.inr q)).run sR) :=
+    (congrArg Q (UC.Machine.runFrom_query (UC.corruptRouter C P) (.inr (.inr q)) sR)).mp h3
+  rw [StateT.run_map] at h4
+  exact hmap _ h4
+
 end Budgets
 
 section PureSteps
@@ -460,6 +505,31 @@ theorem runFrom_adv_round {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
   refine congrArg (runFrom S f _) (congrArg (SystemState.mk _) ?_)
   funext i
   cases i <;> rfl
+
+/-- With `2` scheduler steps left and an undecided token directed to `.proto` with no halted node,
+`ucTypedPushSystem` always returns output `none` (`.proto` replies to `.adv`, which consumes the
+final step without reaching `.env`). -/
+theorem eval_runFrom_proto_two_eq_none {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+    (π : UC.Protocol n In Out NetQ NetR) (A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR)
+    (C : Finset (Fin n)) (Z : UC.Environment n In Out AdvQ AdvR) (κ : ℕ)
+    (ts : SchedulerState (ucEnvSig n In Out AdvQ AdvR) (ucNodeSig n In Out NetQ NetR AdvQ AdvR))
+    (st : SystemState (ucTypedPushSystem π A C Z κ)) (rq : UC.RoutedNetQ n In NetQ)
+    (ho : ts.output = none) (ht : ts.token = .node .proto ⟨.netQuery, rq⟩) (hh : ts.halted = ∅) :
+    (runFrom (ucTypedPushSystem π A C Z κ) 2 ts st).eval.map (fun x => x.1.output) =
+      PMF.pure none := by
+  let S := ucTypedPushSystem π A C Z κ
+  obtain ⟨p, hp⟩ : ∃ p : ProbComp (UC.RoutedNetR Out NetR × (S.comp .proto).State),
+      (S.comp .proto).handle ⟨.netQuery, rq⟩ (st.node .proto) =
+        p >>= fun y => pure (.emit .netReply y.1, y.2) := ⟨_, rfl⟩
+  rw [runFrom_succ_node S 1 ho ht (by simp [hh]), hp, bind_assoc, ProbComp.eval_bind, PMF.map_bind]
+  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun y _ => ?_
+  rw [pure_bind, runFrom_succ_node S 0
+      (ts := SchedulerState.stepNode S.wiring .proto ts (.emit .netReply y.1))
+      (i := .adv) (input := ⟨.netReply, y.1⟩) ho rfl
+      (by simp [SchedulerState.stepNode, hh]),
+    ProbComp.eval_bind, PMF.map_bind]
+  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨outA, _⟩ _ => ?_
+  cases outA <;> simp [runFrom_zero, SchedulerState.stepNode, ho]
 
 end PureSteps
 
