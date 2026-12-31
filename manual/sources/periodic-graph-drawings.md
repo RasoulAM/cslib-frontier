@@ -10,6 +10,11 @@ Bibliography key `Tromino2025`.
 Edge indices retain parallel edges and the two incidences of loops.
 [PeriodicDrawing.lean](../../CslibFrontier/Foundations/Geometry/Orthogonal/PeriodicDrawing.lean) uses integer coordinates with period `M` for the paper's coordinates with denominator `M`.
 
+[PeriodicTrackDrawing.lean](../../CslibFrontier/Foundations/Geometry/Orthogonal/PeriodicTrackDrawing.lean) proves Theorem 2.1.
+It routes local edges along private tracks between incidence ports in their endpoint cells.
+Distinct lifted edges meet only at shared endpoints or proper perpendicular crossings, and every triple contact is a shared endpoint.
+The integer period is at most `16 * (|V| + |E| + 1)`, and the vertex fans are orthogonal at degree at most four.
+
 [DegreeThreeFan.lean](../../CslibFrontier/Foundations/Geometry/Orthogonal/DegreeThreeFan.lean) verifies the local square routes used in Lemma 2.3.
 It checks each choice of an unused side and a selected incidence against the full real segments.
 

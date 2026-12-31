@@ -32,6 +32,19 @@ variable {V : Type*} {d : ℕ} {G : PeriodicGraph V d}
   ∃ a ∈ (D.liftRoute e).consecutivePairs, ∃ b ∈ (D.liftRoute f).consecutivePairs,
     Transverse a.1 a.2 b.1 b.2 p
 
+/-- A valid periodic drawing with only shared endpoints or proper orthogonal crossings
+as contacts. Three distinct lifted edges can meet only at a shared endpoint. -/
+structure IsOrthocrossing (D : PeriodicDrawing G) : Prop where
+  /-- The placements and individual routes form a valid drawing. -/
+  drawing : D.IsDrawing
+  /-- Every contact between different edges is a shared endpoint or a proper crossing. -/
+  contact : ∀ e f : G.EdgeCopy, e ≠ f → ∀ p ∈ support (D.liftRoute e), p ∈ support (D.liftRoute f) →
+    D.IsSharedEndpoint e f p ∨ D.CrossesAt e f p
+  /-- When three different edges meet, the point is a shared endpoint of the first two. -/
+  triple_contact : ∀ e f g : G.EdgeCopy, e ≠ f → e ≠ g → f ≠ g →
+    ∀ p ∈ support (D.liftRoute e), p ∈ support (D.liftRoute f) → p ∈ support (D.liftRoute g) →
+      D.IsSharedEndpoint e f p
+
 private theorem CrossesAt.translate {D : PeriodicDrawing G} {e f : G.EdgeCopy} {p : ℝ × ℝ}
     (h : D.CrossesAt e f p) (z : Fin d → ℤ) :
     D.CrossesAt (e.translate z) (f.translate z) (p + realPoint (D.cellOffset z)) := by
