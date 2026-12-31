@@ -63,6 +63,13 @@ private theorem coordinate_add (z w : Fin d → ℤ) (i : ℕ) :
 def cellCoordinates (z : Fin d → ℤ) : Point :=
   (coordinate z 0, coordinate z 1)
 
+/-- Each projected coordinate is read from the address when that axis is present. -/
+theorem cellCoordinates_eq (z : Fin d → ℤ) :
+    cellCoordinates z =
+      (if h : 0 < d then z ⟨0, h⟩ else 0, if h : 1 < d then z ⟨1, h⟩ else 0) := by
+  unfold cellCoordinates coordinate
+  rfl
+
 @[simp] theorem cellCoordinates_zero : cellCoordinates (0 : Fin d → ℤ) = 0 := by
   simp [cellCoordinates, coordinate_zero, Prod.zero_eq_mk]
 
@@ -109,7 +116,8 @@ def cellOffset (z : Fin d → ℤ) : Point :=
   ((D.gridSize : ℤ) * coordinate z 0, (D.gridSize : ℤ) * coordinate z 1)
 
 /-- The same grid size gives the same period offsets, independently of the routes. -/
-theorem cellOffset_eq_of_gridSize_eq {D D' : PeriodicDrawing G} (h : D.gridSize = D'.gridSize)
+theorem cellOffset_eq_of_gridSize_eq {W : Type*} {H : PeriodicGraph W d}
+    {D : PeriodicDrawing G} {D' : PeriodicDrawing H} (h : D.gridSize = D'.gridSize)
     (z : Fin d → ℤ) : D.cellOffset z = D'.cellOffset z := by
   simp only [cellOffset, h]
 
