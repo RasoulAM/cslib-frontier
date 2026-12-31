@@ -53,7 +53,8 @@ theorem/section locators or `register_result` entries are claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.castPoly_centerLiftPoly`, `Cslib.Crypto.RLWE.abs_centerLiftPoly_le`,
+* `Cslib.Crypto.RLWE.centerLiftPoly_zero`, `Cslib.Crypto.RLWE.castPoly_centerLiftPoly`,
+  `Cslib.Crypto.RLWE.abs_centerLiftPoly_le`,
   `Cslib.Crypto.RLWE.two_mul_abs_centerLiftPoly_le`,
   `Cslib.Crypto.RLWE.centerLiftPoly_castPoly_eq`,
   `Cslib.Crypto.RLWE.CKKS.centerLiftPoly_castPoly_eq_of_real`: round trip, coefficient bounds,
@@ -81,6 +82,11 @@ open Cslib
 
 @[simp] theorem coeffs_centerLiftPoly {d q : ℕ} (p : Negacyclic (ZMod q) d) (i : Fin d) :
     (centerLiftPoly p).coeffs i = (p.coeffs i).valMinAbs := rfl
+
+/-- The centered lift of the zero polynomial is zero. -/
+theorem centerLiftPoly_zero {d q : ℕ} :
+    centerLiftPoly (0 : Negacyclic (ZMod q) d) = 0 :=
+  Negacyclic.ext <| funext fun _ => by simp [coeffs_centerLiftPoly]
 
 /-- Reducing `centerLiftPoly p` modulo `q` recovers `p`. -/
 @[simp] theorem castPoly_centerLiftPoly {d q : ℕ} (p : Negacyclic (ZMod q) d) :

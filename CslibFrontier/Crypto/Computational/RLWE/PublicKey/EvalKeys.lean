@@ -666,9 +666,8 @@ private theorem statInd_bgvReal (F : Family) (b ℓ k : ℕ → ℕ) (hk_odd : �
   · simp only [pmf_norm, PMF.map, padResidues_eq_polyResidues,
       galoisAutomorphResidues_polyResidues (k κ) (hk_odd κ)]
   · simp only [Family.idealPKWord, keyGenDet, PMF.bind_map, PMF.map_bind, PMF.map_comp,
-      Function.comp_def, BGV.encodeEvalAndSample, BGV.encryptMod,
-      show centerLiftPoly (0 : Negacyclic (ZMod (F.η κ)) (F.d κ)) = 0 by
-        ext; simp [centerLiftPoly], map_zero, add_zero]
+      Function.comp_def, BGV.encodeEvalAndSample, BGV.encryptMod, centerLiftPoly_zero, map_zero,
+      add_zero]
     rfl
 
 /-- Conditional step deriving BGV `IND-CPA` with public relinearization and substitution keys:
