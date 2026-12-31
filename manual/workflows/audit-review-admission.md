@@ -81,7 +81,7 @@ Reject ambiguous projections rather than inferring missing events from a green s
 | Verdicts, lines 977–1067 | Trusted first-line SHA prefixes, strict times and same labelled reviewer or explicit supersession. | Lean assumes resolved identities. Unlabelled requests need explicit supersession in Python. Labels alone cannot prove independence. |
 | Scope, lines 1223–1270 and 1819–1826 | Follows whole, delta and restack chains. Missing records trigger this refusal for library changes. A delta predecessor may be a request. | The model admits only whole reviews. Policy also requires reviewer judgment, applicable second reviews and human scope authorization under [workflow policy](../../policy/workflow.md#closing-the-loop-post-mortems-and-front-door-hardening). |
 | Last reads and use, lines 1827–1855 and 204–210 | Dependency and freeze reads precede a separate mutation with `expectedHeadOid`. | The [GitHub input](https://docs.github.com/en/graphql/reference/pulls#enqueuepullrequestinput) carries no discussion version. Atomic comparison of the pair is a design obligation. |
-| Queue and landing | [Lean CI](../../.github/workflows/lean_action_ci.yml) cancels superseded PR runs and separately checks merge groups. [Cleanup](../../.github/workflows/merge-queue-cleanup.yml) targets obsolete runs. | [GitHub groups](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) use synthetic revisions. The model has no landing transition or verified branch rules. |
+| Queue and landing | [Lean CI](../../.github/workflows/lean_action_ci.yml) cancels superseded PR runs and separately checks merge groups. [Cleanup](../../.github/workflows/merge-queue-cleanup.yml) targets obsolete runs. | [GitHub groups](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) use synthetic revisions. The admission model stops before landing. The separate final review model below does not verify branch rules. |
 
 **Shortest race from an empty log.** Approve, observe, publish a same-head request, attempt.
 The head-only key still matches. Think of a trusted textual issue comment arriving after the final
@@ -89,6 +89,51 @@ review read. One more separate read leaves the same gap. This is a helper-level 
 Whether GitHub accepts the mutation, ejects the entry or lands anything is unresolved.
 A proposed repair would put relevant publications and decisions behind one serialized authority.
 An external counter updated asynchronously by webhooks would itself be stale.
+
+## Check the final review decision
+
+The [landing model](../../CslibFrontier/Computability/Distributed/ReviewLanding.lean)
+starts with a queued contribution. This is a proposed contract for cooperative participants.
+The [helper at the new audit pin](https://github.com/cslib-community/cslib-frontier/blob/5a7920b758502b59477bc8e5da483972224889fe/scripts/queue_pr.py#L1811-L1855)
+and the review policy were unchanged from the first audit. Run
+
+```bash
+scripts/build.sh CslibFrontier.Computability.Distributed.ReviewLanding --wfail --iofail
+```
+
+1. **Publish.** A substantive request opens one concern at a stable position in the
+   contribution's append-only log. Only publication order matters for this position.
+   Inclusion in this authoritative log is the model's publication event. A delayed worker may
+   learn of it later. The correspondence between an actual submission and inclusion is open.
+2. **Resolve.** Only the objector or a maintainer can explicitly close that occurrence.
+   A push retains the history. The supplied `Policy.applies` says whether an existing closure
+   applies to a candidate. The examples require the same revision. A different transport rule
+   needs its own justification. A closure never grants independent approval.
+3. **Land.** Workers observe and attempt the final review check. The first successful attempt
+   ends this instance. Its pre-state is the audit snapshot. The final comparison checks both
+   the revision and the number of requests across the contribution. Any intervening request
+   requires a new observation, even if it is resolved before use.
+
+`landing_evidence` preserves the earlier whole-review check on the verdict projection, including
+the submission-time rules. In addition, for every earlier request it gives a later published
+closure with the right position, role and scope. The executable example starts with an approved
+head, receives a request after observation, declines the first attempt, records the objector's
+approval and closure, refreshes the observation and lands on the second attempt.
+
+`eventually_lands` needs a stable candidate, no more substantive requests, and a worker that
+stops resetting and keeps observing and attempting. Ordinary review must qualify at some point
+in that interval. Each remaining concern must eventually receive an applicable closure.
+No common deadline or successful attempt is assumed. The proof combines the individual
+response times for the finite outstanding set. If an objector leaves, a maintainer can act.
+Nothing here promises that either will do so.
+
+**Correspondence.** The helper reads verdicts before enqueue. Closure here is a separate
+semantic fact. For example, [the response on #24763](https://github.com/cslib-community/cslib-frontier/pull/24763#pullrequestreview-6566479177)
+names both the earlier request and its resolution. One post can supply evidence for both
+a verdict and a closure. This is a manual interpretation, not a new posting requirement.
+The proposed final comparison requires publication and landing to be serialized. A mapping
+to the actual merge-group decision, complete delivery, actor attribution, CI, dependencies
+and the other gates remains open.
 
 ## Check the evidence
 
