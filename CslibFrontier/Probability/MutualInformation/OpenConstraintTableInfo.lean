@@ -27,7 +27,7 @@ constraint families `C₁` and `C₂` have scopes in `X ∪ (B ∪ I₁)` and `Y
 interiors `I₁` and `I₂`, `mutualInfo_openConstraintTablePMF_le` bounds
 `I(X; Y) ≤ ∑ i ∈ B, log₂ |A i|` via
 `Cslib.ForMathlib.Matrix.hasNonnegFactorization_openConstraintTable` and
-`Cslib.Probability.PMF.mutualInfo_le_log_of_nonnegRank_le`.
+`Cslib.Probability.PMF.hasNonnegFactorization_iff_exists_sepJoint`.
 
 ## Main definitions
 
@@ -148,7 +148,7 @@ theorem openConstraintTablePMF_apply_toReal [DecidableEq ι] (A : ι → Type*) 
 separator `B` with dependent finite alphabets `A : ι → Type*` (requiring no `Inhabited` instance),
 the mutual information of `openConstraintTablePMF` is at most `∑ i ∈ B, log₂ |A i|`, obtained via
 `Cslib.ForMathlib.Matrix.hasNonnegFactorization_openConstraintTable` and
-`Cslib.Probability.PMF.mutualInfo_le_log_of_nonnegRank_le`. -/
+`Cslib.Probability.PMF.hasNonnegFactorization_iff_exists_sepJoint`. -/
 theorem mutualInfo_openConstraintTablePMF_le [DecidableEq ι] [DecidableEq γ]
     (A : ι → Type*) [∀ i, Fintype (A i)] {X Y B I₁ I₂ : Finset ι}
     (hXY : Disjoint X Y) (hI : Disjoint I₁ I₂)
@@ -195,24 +195,14 @@ theorem mutualInfo_openConstraintTablePMF_le [DecidableEq ι] [DecidableEq γ]
   have hcard : Fintype.card ((i : B) → A i) = ∏ i ∈ B, Fintype.card (A i) := by
     rw [Fintype.card_pi]
     exact Finset.prod_coe_sort B fun i => Fintype.card (A i)
-  have hnn :
-      (Matrix.of fun (x : (i : X) → A i) (y : (i : Y) → A i) =>
-        (openConstraintTablePMF A hXY hExtInt scope weight (C₁ ∪ C₂) hnonneg hZ
-          (x, y)).toReal).nonnegRank ≤ ∏ i ∈ B, Fintype.card (A i) := by
-    simpa only [hcard] using hfac.nonnegRank_le
+  obtain ⟨q, a, b, hq⟩ := (hasNonnegFactorization_iff_exists_sepJoint _).1 hfac
+  obtain ⟨z, _⟩ := q.support_nonempty
   have hne : ∀ i ∈ B, (Fintype.card (A i) : ℝ) ≠ 0 := by
-    intro i hi h0
-    have hcard0 : Fintype.card (A i) = 0 := Nat.cast_eq_zero.mp h0
-    have : IsEmpty (A i) := Fintype.card_eq_zero_iff.mp hcard0
-    have : IsEmpty ((j : ↥((X ∪ Y) ∪ (B ∪ (I₁ ∪ I₂)))) → A j) :=
-      ⟨fun z => IsEmpty.false (z ⟨i, Finset.mem_union_right _ (Finset.mem_union_left _ hi)⟩)⟩
-    have hZ0 : (∑ z : (i : ↥((X ∪ Y) ∪ (B ∪ (I₁ ∪ I₂)))) → A i,
-        ∏ c ∈ C₁ ∪ C₂,
-          if hc : scope c ⊆ (X ∪ Y) ∪ (B ∪ (I₁ ∪ I₂)) then
-            weight c fun j => z ⟨j.val, hc j.property⟩
-          else 0) = 0 := by simp
-    linarith
-  have hmi := mutualInfo_le_log_of_nonnegRank_le _ hnn
-  rwa [Nat.cast_prod, Real.logb_prod _ _ hne] at hmi
+    intro i hi
+    have : Nonempty (A i) := ⟨z ⟨i, hi⟩⟩
+    exact (Nat.cast_pos.mpr Fintype.card_pos).ne'
+  rw [hq]
+  simpa only [hcard, Nat.cast_prod, Real.logb_prod _ _ hne] using
+    mutualInfo_sepJoint_le_log_card q a b
 
 end Cslib.Probability.PMF
