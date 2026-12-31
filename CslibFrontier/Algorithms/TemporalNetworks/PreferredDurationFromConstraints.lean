@@ -9,14 +9,15 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.TemporalNetworks.PreferredDurationSchedule
+import CslibFrontier.Algorithms.TemporalNetworks.MinimalNetwork
 import CslibFrontier.Algorithms.TemporalNetworks.Saturation
-import CslibFrontier.Algorithms.TemporalNetworks.SimpleTemporalNetwork
 import CslibFrontier.Foundations.Algebra.Order.WithTop
 import Mathlib.Logic.Equiv.Fin.Basic
 meta import CslibFrontier.Algorithms.ShortestPaths.Closure
 meta import CslibFrontier.Algorithms.TemporalNetworks.PreferredDurationSchedule
 meta import CslibFrontier.Algorithms.TemporalNetworks.Saturation
 meta import Mathlib.Data.Fintype.Basic
+meta import Mathlib.Tactic.Ring
 
 /-!
 # Preferred durations from integer temporal constraints
@@ -25,8 +26,11 @@ This independently derived application finds a minimum-cost schedule of an integ
 temporal network with indexed weighted duration preferences. It first closes the hard bounds
 intersected with the positively weighted sides of the preferences. If successful, the schedule
 read off from that closure has zero penalty. Otherwise it closes the original hard bounds and
-uses `minimizePreferredDurationSchedule` from the resulting schedule. Both branches normalize the
-read-off schedule to put the origin at zero.
+projects each target onto its feasible difference interval. The total penalty at these projected
+targets is a lower bound on the original cost. If any target changes, closing the hard bounds
+with the projected zero-penalty restrictions can produce a schedule attaining that bound.
+If the preferences still conflict, the solver uses `minimizePreferredDurationSchedule` from the
+hard closure schedule. Schedules read off from closures are normalized to put the origin at zero.
 
 ## Main definitions
 
@@ -105,10 +109,69 @@ private theorem isFeasiblePotential_originZeroSchedule {V : Type*} [Fintype (Opt
   (ArcGraph.isFeasiblePotential_add_const_iff (-(schedule closed) none)).mpr
     (isFeasiblePotential_schedule hall hclose)
 
+-- A self-loop has difference zero regardless of the stored diagonal entry.
+private def projectPreference {V : Type*} [DecidableEq V]
+    (closed : Option V → Option V → WithTop ℤ) (p : DurationPreference V) :
+    DurationPreference V :=
+  { p with target :=
+      if p.src = p.dst then 0
+      else
+        let capped := min p.target ((closed p.src p.dst).untopD p.target)
+        max capped (-((closed p.dst p.src).untopD (-capped))) }
+
+private theorem projectPreference_target_between {V : Type*} [DecidableEq V]
+    {closed : Option V → Option V → WithTop ℤ} {s : Option V → ℤ}
+    (hs : (distanceGraph closed).IsFeasiblePotential (fun _ => True) s)
+    (p : DurationPreference V) :
+    let z := s p.dst - s p.src
+    min p.target z ≤ (projectPreference closed p).target ∧
+      (projectPreference closed p).target ≤ max p.target z := by
+  dsimp only [projectPreference]
+  split_ifs with heq
+  · rw [heq, sub_self]
+    exact ⟨min_le_right _ _, le_max_right _ _⟩
+  have hbound i j := Cslib.ForMathlib.WithTop.coe_le_coe_add_iff.mp
+    (isFeasiblePotential_distanceGraph_iff.mp hs i j)
+  have hu := hbound p.src p.dst
+  have hl := hbound p.dst p.src
+  generalize closed p.src p.dst = upper at hu ⊢
+  generalize closed p.dst p.src = reverse at hl ⊢
+  cases upper <;> cases reverse <;>
+    simp only [WithTop.untopD_top, WithTop.untopD_coe, WithTop.coe_le_coe] at * <;> omega
+
+private theorem penalty_eq_retarget_add {V : Type*} (p : DurationPreference V) {q z : ℤ}
+    (hl : min p.target z ≤ q) (hu : q ≤ max p.target z) :
+    p.penalty z = ({ p with target := q }).penalty z + p.penalty q := by
+  rcases le_total p.target z with h | h <;>
+    simp (disch := omega) only [DurationPreference.penalty, max_eq_left, max_eq_right,
+      mul_zero, zero_add, add_zero] <;> ring
+
+private theorem preferredDurationCost_eq_project_add {V ι : Type*} [DecidableEq V] [Fintype ι]
+    {closed : Option V → Option V → WithTop ℤ} {s : Option V → ℤ}
+    (hs : (distanceGraph closed).IsFeasiblePotential (fun _ => True) s)
+    (preferences : ι → DurationPreference V) :
+    preferredDurationCost preferences s =
+      preferredDurationCost (fun k => projectPreference closed (preferences k)) s +
+        ∑ k, (preferences k).penalty (projectPreference closed (preferences k)).target := by
+  simp only [preferredDurationCost, integerDifferenceCost, ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  obtain ⟨hl, hu⟩ := projectPreference_target_between hs (preferences k)
+  exact penalty_eq_retarget_add (preferences k) hl hu
+
+private def tryProjectedClosure {V ι : Type*} [DecidableEq V] [Fintype ι]
+    (D closed : Option V → Option V → WithTop ℤ) (preferences : ι → DurationPreference V)
+    (pivots : List (Option V)) : Option (Option V → Option V → WithTop ℤ) :=
+  let projected := fun k => projectPreference closed (preferences k)
+  if ∃ k, (projected k).target ≠ (preferences k).target then
+    (close (tightenForZeroPenalty D projected) pivots).getRight?
+  else none
+
 /-- Find an origin-zero schedule of minimum total weighted deviation for an integer STN.
 An entry `D i j` bounds the difference from `i` to `j` above, with `⊤` for an absent bound.
 If the positively weighted sides of all preferences are feasible together with the hard bounds,
 return a zero-cost schedule directly from their closure.
+Otherwise, try attaining the penalty floor from the hard closure when projecting the targets
+changes at least one of them, and use signed cut descent if the trial does not yield a schedule.
 Return `none` exactly when the hard bounds have no feasible schedule. -/
 @[nospecialize]
 def minimizePreferredDurationFromConstraints {V ι : Type*} [Fintype ι] {n : ℕ}
@@ -122,7 +185,10 @@ def minimizePreferredDurationFromConstraints {V ι : Type*} [Fintype ι] {n : �
   | .inl _ =>
     match close D (listAll index) with
     | .inl _ => none
-    | .inr closed => minimizePreferredDurationSchedule e D preferences (originZeroSchedule closed)
+    | .inr closed =>
+      match tryProjectedClosure D closed preferences (listAll index) with
+      | some projectedClosed => some (originZeroSchedule projectedClosed)
+      | none => minimizePreferredDurationSchedule e D preferences (originZeroSchedule closed)
 
 /-- The solver fails exactly when the hard bounds are inconsistent. Its successful result is
 feasible, has origin zero, and minimizes the total weighted deviation over all feasible schedules
@@ -157,12 +223,30 @@ theorem minimizePreferredDurationFromConstraints_spec {V ι : Type*} [Fintype ι
       rw [hclose] at hclosed
       contradiction
     | inr closed =>
-      have hzero : originZeroSchedule closed none = 0 := add_neg_cancel _
-      obtain ⟨t, ht, horigin, hfeasible, hmin⟩ := minimizePreferredDurationSchedule_spec e D
-        preferences (originZeroSchedule closed) (isFeasiblePotential_originZeroSchedule hall hclose)
       dsimp only
-      rw [ht]
-      exact ⟨horigin.trans hzero, hfeasible, fun u hu => hmin u (hu.trans hzero.symm)⟩
+      cases hprojected : tryProjectedClosure D closed preferences (listAll index) with
+      | none =>
+        have hzero : originZeroSchedule closed none = 0 := add_neg_cancel _
+        obtain ⟨t, ht, horigin, hfeasible, hmin⟩ := minimizePreferredDurationSchedule_spec e D
+          preferences (originZeroSchedule closed)
+          (isFeasiblePotential_originZeroSchedule hall hclose)
+        dsimp only
+        rw [ht]
+        exact ⟨horigin.trans hzero, hfeasible, fun u hu => hmin u (hu.trans hzero.symm)⟩
+      | some projectedClosed =>
+        unfold tryProjectedClosure at hprojected
+        dsimp only at hprojected
+        split at hprojected
+        · have ⟨hfeasible, hcost⟩ := (isFeasiblePotential_tightenForZeroPenalty_iff D
+            (fun k => projectPreference closed (preferences k)) _).mp
+            (isFeasiblePotential_originZeroSchedule hall (Sum.getRight?_eq_some_iff.mp hprojected))
+          have hclosed (s : Option V → ℤ) := (isFeasiblePotential_iff_of_close_eq_inr
+            (s := s) hclose).mpr
+          refine ⟨add_neg_cancel _, hfeasible, fun u _ hu => ?_⟩
+          rw [preferredDurationCost_eq_project_add (hclosed _ hfeasible),
+            preferredDurationCost_eq_project_add (hclosed _ hu), hcost, zero_add]
+          exact le_add_of_nonneg_left (preferredDurationCost_nonneg _ _)
+        · contradiction
 
 end
 
@@ -191,6 +275,36 @@ private example : ¬ (distanceGraph durationWindow).IsFeasiblePotential (fun _ =
     durationWindow laterPreference).map
     (fun t => (t none, t (some 0), preferredDurationCost laterPreference t))
 
+private def attainableFloorPreferences : Fin 2 → DurationPreference (Fin 2) :=
+  ![laterPreference 0, ⟨none, some 1, -3, 1, 1⟩]
+
+-- The first preference incurs a penalty of two, and the disconnected event can reach its target.
+private example :
+    let pivots := listAll (preferredTimePointIndex (Equiv.refl (Fin 2)))
+    (close (tightenForZeroPenalty durationWindow attainableFloorPreferences) pivots).isRight =
+        false ∧
+      ((close durationWindow pivots).getRight?.bind fun closed =>
+        tryProjectedClosure durationWindow closed attainableFloorPreferences pivots).isSome =
+        true := by
+  decide
+
+/-- info: some (0, 4, -3, 2) -/
+#guard_msgs in
+#eval (minimizePreferredDurationFromConstraints (Equiv.refl (Fin 2))
+    durationWindow attainableFloorPreferences).map
+    (fun t => (t none, t (some 0), t (some 1), preferredDurationCost attainableFloorPreferences t))
+
+-- One finite bound clips in its own direction. Self-loops always project to zero.
+private example :
+    let closed : Option (Fin 1) → Option (Fin 1) → WithTop ℤ :=
+      fun i j => if i = j then 7 else if i = none then 4 else ⊤
+    let self : DurationPreference (Fin 1) := ⟨some 0, some 0, 2, 1, 1⟩
+    (projectPreference closed ⟨none, some 0, 5, 1, 1⟩).target = 4 ∧
+      (projectPreference closed ⟨some 0, none, -5, 1, 1⟩).target = -4 ∧
+      (projectPreference closed self).target = 0 ∧
+      (projectPreference (fun _ _ => ⊤) self).target = 0 := by
+  decide
+
 private def oneSidedPreference : Fin 1 → DurationPreference (Fin 2) :=
   fun _ => ⟨none, some 0, 3, 2, 0⟩
 
@@ -216,6 +330,24 @@ private example : (close (tightenForZeroPenalty durationWindow incompatiblePrefe
 #eval (minimizePreferredDurationFromConstraints (Equiv.refl (Fin 2))
     durationWindow incompatiblePreferences).map
     (fun t => (t none, t (some 0), preferredDurationCost incompatiblePreferences t))
+
+private def incompatibleProjectedPreferences : Fin 3 → DurationPreference (Fin 2) :=
+  ![laterPreference 0, incompatiblePreferences 0, incompatiblePreferences 1]
+
+private example :
+    let pivots := listAll (preferredTimePointIndex (Equiv.refl (Fin 2)))
+    let result := (close durationWindow pivots).getRight?.map fun closed =>
+      let target := (projectPreference closed (incompatibleProjectedPreferences 0)).target
+      let trial := tryProjectedClosure durationWindow closed incompatibleProjectedPreferences pivots
+      (target, trial.isNone)
+    result = some (4, true) := by
+  decide
+
+/-- info: some (0, 4, 4) -/
+#guard_msgs in
+#eval (minimizePreferredDurationFromConstraints (Equiv.refl (Fin 2))
+    durationWindow incompatibleProjectedPreferences).map
+    (fun t => (t none, t (some 0), preferredDurationCost incompatibleProjectedPreferences t))
 
 -- Repeated endpoints keep the strongest bound, and the uncharged preference adds no entry.
 private example :
