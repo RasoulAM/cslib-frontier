@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Computability.Complexity.Classes.WPP
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Lowness
 import CslibFrontier.Computability.Complexity.Classes.CeqP.Oracle
-import CslibFrontier.Computability.Complexity.Classes.Oracle.Closure
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Deterministic
 import CslibFrontier.Computability.Complexity.Classes.Oracle.QueryBit
 import CslibFrontier.Tactic.PolyTime

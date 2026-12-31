@@ -13,7 +13,6 @@ import CslibFrontier.Computability.Complexity.Classes.Oracle.Closure
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Aggregation
 import CslibFrontier.Computability.Complexity.Classes.SharpP.OracleReplay
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
 # Removing adaptive oracles from nonzero gap tests

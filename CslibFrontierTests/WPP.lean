@@ -7,17 +7,13 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Complexity.Classes.LWPP.Oracle
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Closure
-import CslibFrontier.Computability.Complexity.Classes.WPP
-import CslibFrontier.Computability.Complexity.Classes.WPP.Lowness
 import CslibFrontier.Computability.Complexity.Classes.WPP.Oracle
-import CslibFrontier.Computability.Complexity.Classes.WPP.Robustness
 import CslibFrontier.Computability.Complexity.Classes.WPP.TruthTable
 import CslibFrontier.Computability.Complexity.Classes.WPP.TwoSided
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat -- shake: keep
 import CslibFrontier.Probability.AdaptiveWeights
 
 /-! Concrete nonvacuous clients for `WPP` and `LWPP` (targets, oracle targets, lowness, robustness,
@@ -129,6 +125,18 @@ private theorem oracle_mem_WPPWithOracle (A : Set (List Bool)) : A ∈ WPPWithOr
     by_cases hw : w ∈ A <;> simp [oracleTarget, oracleGap, hw]
 
 private def oneBitOracle : Set (List Bool) := {[true]}
+
+example :
+    languageᶜ ∈ WPPWithOracle oneBitOracle encBits ∧
+    language ∈ LWPPWithOracle oneBitOracle encBits ∧
+    {w : List Bool | w.tail.headD false = true} ∈ LWPPWithOracle oneBitOracle encBits :=
+  ⟨compl_mem_WPPWithOracle
+      (WPPWithFixedTarget_subset_WPPWithOracle oneBitOracle encBits
+        (WPP_subset_WPPWithFixedTarget oneBitOracle encBits (LWPP_subset_WPP twoTarget_mem_LWPP))),
+    LWPP_subset_LWPPWithOracle oneBitOracle encBits twoTarget_mem_LWPP,
+    PolyTimeReducible.mem_LWPPWithOracle ⟨List.tail, by fun_prop, fun _ => Iff.rfl⟩
+      (LWPPWithFixedTarget_subset_LWPPWithOracle oneBitOracle encBits
+        (LWPP_subset_LWPPWithFixedTarget oneBitOracle encBits twoTarget_mem_LWPP))⟩
 
 open Classical in
 example :

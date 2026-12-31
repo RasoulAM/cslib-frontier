@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle
+public import CslibFrontier.Computability.Complexity.Classes.WPP.Lowness
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Closure
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Products
@@ -34,6 +35,8 @@ language oracle. No equivalence with nondeterministic oracle-machine path gaps i
 
 ## Main results
 
+* `Cslib.Complexity.WPPWithFixedTarget_subset_WPPWithOracle`: an ordinary target can ignore the
+  oracle.
 * `Cslib.Complexity.compl_mem_WPPWithOracle`: complement closure in the verifier model.
 
 ## References
@@ -56,6 +59,11 @@ target on members. The target depends on the input, not just its encoded length.
 @[expose] def WPPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) :=
   {L | ∃ g ∈ GapPWithOracle A enc, ∃ f : α → ℤ, ComputableInPolyTimeWithOracle A f enc encIntBin ∧
     (∀ a, f a ≠ 0) ∧ (∀ a, g a = 0 ∨ g a = f a) ∧ ∀ a, a ∈ L ↔ g a = f a}
+
+/-- The ordinary target can ignore `A`, leaving the gap and target values unchanged. -/
+theorem WPPWithFixedTarget_subset_WPPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) :
+    WPPWithFixedTarget A enc ⊆ WPPWithOracle A enc := fun _ ⟨g, hg, f, hf, hn, hr, hL⟩ =>
+  ⟨g, hg, f, hf.computableInPolyTimeWithOracle A, hn, hr, hL⟩
 
 /-- Subtracting the gap from the same target exchanges the accepting and rejecting values. -/
 theorem compl_mem_WPPWithOracle (h : L ∈ WPPWithOracle A enc) : Lᶜ ∈ WPPWithOracle A enc := by

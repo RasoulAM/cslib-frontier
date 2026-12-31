@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle
+public import CslibFrontier.Computability.Complexity.Classes.WPP.Lowness
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 import Cslib.Foundations.Data.Polynomial.Monotone
@@ -17,7 +18,6 @@ import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Closure
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Products
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Algebra.BigOperators.Group.List.Basic
 
 /-!
 # `LWPP` with oracle-dependent targets
@@ -40,6 +40,8 @@ multiplies them. This is a direct argument in the relativized verifier model.
 
 ## Main results
 
+* `Cslib.Complexity.LWPPWithFixedTarget_subset_LWPPWithOracle` and
+  `Cslib.Complexity.LWPP_subset_LWPPWithOracle`: ordinary length targets can ignore the oracle.
 * `Cslib.Complexity.PolyTimeReducible.mem_LWPPWithOracle`: closure under ordinary polynomial-time
   many-one reductions, with no restriction on the fixed oracle.
 
@@ -72,6 +74,17 @@ theorem mem_LWPPWithOracle {L : Set α} : L ∈ LWPPWithOracle A enc ↔
         (∀ n, f n ≠ 0) ∧
         ∀ a, (a ∈ L → g a = f (enc a).length) ∧ (a ∉ L → g a = 0) :=
   Iff.rfl
+
+/-- The ordinary length target can ignore `A` while the gap keeps its oracle access. -/
+theorem LWPPWithFixedTarget_subset_LWPPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) :
+    LWPPWithFixedTarget A enc ⊆ LWPPWithOracle A enc := fun _ ⟨g, hg, f, hf, hn, hr, hL⟩ =>
+  mem_LWPPWithOracle.mpr ⟨g, hg, f, hf.computableInPolyTimeWithOracle A, hn,
+    fun a => ⟨(hL a).mp, fun ha => (hr a).resolve_right (mt (hL a).mpr ha)⟩⟩
+
+/-- Both witnesses for ordinary `LWPP` can ignore the same arbitrary oracle. -/
+theorem LWPP_subset_LWPPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) :
+    LWPP enc ⊆ LWPPWithOracle A enc :=
+  (LWPP_subset_LWPPWithFixedTarget A enc).trans (LWPPWithFixedTarget_subset_LWPPWithOracle A enc)
 
 /-- A unary range of oracle targets can be stored in a polynomially long framed list. -/
 private theorem oracleRangeTargets {f : ℕ → ℤ} {count : ℕ → ℕ}

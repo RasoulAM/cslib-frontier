@@ -14,6 +14,17 @@ public import CslibFrontier.Init
 
 `gap_compl_spec` is the pointwise complement calculation shared by ordinary, length-dependent,
 and oracle wide gaps. It does not depend on a model of computation.
+
+## Main results
+
+* `Cslib.Complexity.gap_compl_spec`: subtracting a wide gap from its nonzero target exchanges
+  membership and nonmembership.
+
+## References
+
+The `WPP` convention that the gap takes either zero or its nowhere-zero target value is from
+[Fenner, Fortnow and Kurtz, Definition 5.13][FennerFortnowKurtz1994]. The pointwise subtraction
+calculation is elementary.
 -/
 
 public section

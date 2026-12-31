@@ -10,12 +10,9 @@ module
 public import CslibFrontier.Computability.Complexity.Classes.WPP.Robustness
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Products
 public import CslibFrontier.Computability.Complexity.Reduction.TruthTable
-import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Foundations.Data.List.Lookup
-import Cslib.Foundations.Data.Polynomial.Monotone
 
 /-!
 # Truth-table closure of wide-gap classes

@@ -22,6 +22,10 @@ These are manuscript, not journal, page numbers.
 Definition 2.4 of [Hemaspaandra et al.](../sources.md#hemaspaandraetal2018) (MFCS 2018, p. 51:3) confirms the signed nonzero target convention for ordinary `WPP`.
 Complement closure in the verifier model is proved directly, not attributed to either passage.
 
+[Hemaspaandra et al.](../sources.md#hemaspaandraetal2018), full version [arXiv:1711.01250v2](https://arxiv.org/pdf/1711.01250v2), Definition 2.5 (p. 4), restricts the ordinary `LWPP` target to unary input length: members have gap `f(0^{|x|})` and nonmembers gap zero.
+In the proof of Theorem 5.6 (p. 14), both the gap machine and the deterministic target machine use the same oracle, and the target machine runs on the unary input length.
+[LWPP/Oracle.lean](../../CslibFrontier/Computability/Complexity/Classes/LWPP/Oracle.lean) uses that target convention for encoded verifiers and proves reduction closure directly; it does not formalize the oracle separation.
+
 <a id="spakowskithakurtripathi2005"></a>
 ## spakowskithakurtripathi2005
 
