@@ -32,6 +32,8 @@ representation arithmetic; it makes no new hardness assumption or security claim
   `galoisAutomorph k hk` on `polyResidues`.
 * `Cslib.Crypto.RLWE.galoisAutomorphResidues_zero`: preserves the all-zero entry invariant for
   every modulus `q` (including `q = 0`).
+* `Cslib.Crypto.RLWE.galoisAutomorphResidues_one`: exponent `1` acts as the identity on
+  `polyResidues` for all `d, q : ℕ` (including `q = 0`).
 * `Cslib.Crypto.RLWE.computableInPolyTime_galoisAutomorphResidues`: polynomial-time Turing
   machine witness for `galoisAutomorphResidues`.
 -/
@@ -101,6 +103,35 @@ theorem galoisAutomorphResidues_zero (d q k : ℕ) (p : List ℕ) (hp : ∀ x �
     rw [hget]
     simp
   rw [hsum, Nat.zero_mod]
+
+/-- `galoisAutomorphResidues d q 1` acts as the identity on canonical `polyResidues` for all
+`d, q : ℕ` (including `d = 0` and `q = 0`). -/
+theorem galoisAutomorphResidues_one (d q : ℕ) (p : Fin d → ZMod q) :
+    galoisAutomorphResidues d q 1 (polyResidues p) = polyResidues p := by
+  have hsumSingle (i : ℕ) (l : List ℕ) (f : ℕ → ℕ) (hi : i ∈ l) (hnd : l.Nodup)
+      (h0 : ∀ j ∈ l, j ≠ i → f j = 0) : (l.map f).sum = f i := by
+    induction l with
+    | nil => exact absurd hi List.not_mem_nil
+    | cons a l ih =>
+      obtain ⟨han, hnd'⟩ := List.nodup_cons.mp hnd
+      rw [List.map_cons, List.sum_cons]
+      rcases List.mem_cons.mp hi with rfl | hil
+      · rw [List.sum_eq_zero fun _ hx => by
+          obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
+          exact h0 j (List.mem_cons_of_mem _ hj) (fun h => han (h ▸ hj)), add_zero]
+      · rw [h0 a List.mem_cons_self (fun h => han (h ▸ hil)), zero_add]
+        exact ih hil hnd' fun j hj => h0 j (List.mem_cons_of_mem _ hj)
+  refine List.ext_getElem (by simp [galoisAutomorphResidues, polyResidues]) fun i hi _ => ?_
+  have hid : i < d := by simpa [galoisAutomorphResidues] using hi
+  simp only [galoisAutomorphResidues, polyResidues, List.getElem_map, List.getElem_range,
+    List.getElem_ofFn, mul_one]
+  rw [hsumSingle i (List.range d) _ (List.mem_range.mpr hid) List.nodup_range fun j hj hne => by
+    simp [Nat.mod_eq_of_lt (List.mem_range.mp hj), hne]]
+  simp only [Nat.mod_eq_of_lt hid, Nat.div_eq_of_lt hid, ↓reduceIte, Nat.zero_mod,
+    List.getD_eq_getElem?_getD, List.getElem?_ofFn, hid, ↓reduceDIte, Option.getD_some]
+  cases q with
+  | zero => simp
+  | succ q => simp [Nat.mod_eq_of_lt (ZMod.val_lt (p ⟨i, hid⟩))]
 
 /-- `galoisAutomorphResidues` is computable in polynomial time with unary `d`, `k` and binary
 `q`. -/

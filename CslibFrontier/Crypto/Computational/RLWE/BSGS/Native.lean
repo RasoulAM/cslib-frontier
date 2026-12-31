@@ -251,15 +251,6 @@ theorem foldl_addResidues_ctOfFn {d q n : ℕ} (hq : d ≠ 0 → 1 < n → 0 < q
       zero_add, zero_add, List.sum_ofFn, List.sum_ofFn]
     rfl
 
-private theorem foldl_addResidues_replicate_zero (d q : ℕ) (n : ℕ) :
-    (List.replicate n (List.replicate d 0)).foldl (addResidues q) (List.replicate d 0) =
-      List.replicate d 0 := by
-  have hstep : addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 := by
-    apply List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
-  induction n with
-  | zero => rfl
-  | succ n ih => simpa only [List.replicate_succ, List.foldl_cons, hstep] using ih
-
 /-- `bsgsDiagResidues` agrees with `bsgsDiag` on canonical residue projections whenever
 `n₁ ≠ 0 → n₂ ≠ 0 → 0 < q` (when `n₁ = 0` or `n₂ = 0`, both sides equal the zero ciphertext
 residue pair even at `q = 0`). -/
@@ -289,7 +280,9 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
             (castPoly (diagPt i j))).body⟩)) = 0 by simp [rotStep, hf]
       simp only [bsgsDiagResidues, List.length_ofFn, List.range_zero, List.map_nil, List.foldl_nil,
         mul_zero, rotStepResidues, ↓reduceIte, List.map_const', List.length_range,
-        List.map_replicate, foldl_addResidues_replicate_zero, bsgsDiag, ctResidues,
+        List.map_replicate,
+        foldl_addResidues_replicate_zero (2 ^ m) q _ fun _ hx => List.eq_of_mem_replicate hx,
+        bsgsDiag, ctResidues,
         h0 Ciphertext.mask rfl, h0 Ciphertext.body rfl]
       exact Prod.ext polyResidues_zero.symm polyResidues_zero.symm
     · let : NeZero q := ⟨(hq hn₁ hn₂).ne'⟩

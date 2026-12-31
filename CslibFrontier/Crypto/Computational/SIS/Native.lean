@@ -39,10 +39,12 @@ representation algebra; it supplies neither a new encryption algorithm nor a sec
 
 * `negacyclicMulResidues_ofFn`, `negacyclicMulIntResidues_ofFn`: exact canonical coefficients for
   positive moduli and exact integer negacyclic products for all dimensions.
-* `addResidues_polyResidues`, `addResidues_replicate_zero`, `scaleResidues_polyResidues`,
-  `padResidues_eq_polyResidues`,
+* `addResidues_polyResidues`, `addResidues_replicate_zero`, `foldl_addResidues_replicate_zero`,
+  `scaleResidues_polyResidues`,
+  `padResidues_eq_polyResidues`, `length_addResidues`, `length_subResidues`,
+  `length_foldl_addResidues`,
   `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`: the
-  list and centered-residue operations match algebraic operations.
+  list and centered-residue operations match algebraic operations and preserve lengths.
 * `negacyclicMulResidues_zero_of_or`, `padResidues_eq_replicate_zero`,
   `subResidues_replicate_zero`, `negacyclicInnerResidues_zero_left`: all-zero input collapse lemmas.
 * `Turing.MultiTapeTM.ComputableInPolyTime.addResidues`,
@@ -193,11 +195,42 @@ theorem addResidues_replicate_zero (d q : ℕ) :
     addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
   List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
 
+/-- Folding `addResidues q` from `List.replicate d 0` over a list whose entries all equal
+`List.replicate d 0` yields `List.replicate d 0` for all `d, q : ℕ`. -/
+theorem foldl_addResidues_replicate_zero (d q : ℕ) (l : List (List ℕ))
+    (hl : ∀ x ∈ l, x = List.replicate d 0) :
+    l.foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldl_cons, hl x (by simp), addResidues_replicate_zero]
+    exact ih fun y hy => hl y (by simp [hy])
+
 /-- Subtracting two all-zero residue lists of length `d` yields `List.replicate d 0` for all
 `d, q : ℕ` (including `d = 0` and `q = 0`). -/
 theorem subResidues_replicate_zero (d q : ℕ) :
     subResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
   List.ext_getElem (by simp [subResidues]) fun _ _ _ => by simp [subResidues]
+
+/-- Native addition has length `min a.length b.length`. -/
+theorem length_addResidues (q : ℕ) (a b : List ℕ) :
+    (addResidues q a b).length = min a.length b.length := by
+  simp [addResidues]
+
+/-- Native subtraction has length `min a.length b.length`. -/
+theorem length_subResidues (q : ℕ) (a b : List ℕ) :
+    (subResidues q a b).length = min a.length b.length := by
+  simp [subResidues]
+
+/-- Folding `addResidues q` from a length-`d` list over length-`d` lists preserves length `d`. -/
+theorem length_foldl_addResidues (q d : ℕ) (xs : List (List ℕ)) (init : List ℕ)
+    (hinit : init.length = d) (hxs : ∀ x ∈ xs, x.length = d) :
+    (xs.foldl (addResidues q) init).length = d := by
+  induction xs generalizing init with
+  | nil => exact hinit
+  | cons x xs ih =>
+    exact ih _ (by rw [length_addResidues, hinit, hxs x (by simp), min_self])
+      fun y hy => hxs y (by simp [hy])
 
 /-- Native subtraction computes polynomial subtraction. -/
 theorem subResidues_polyResidues {n q : ℕ} [NeZero q] (f g : Fin n → ZMod q) :

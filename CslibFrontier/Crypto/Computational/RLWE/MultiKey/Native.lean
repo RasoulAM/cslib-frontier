@@ -48,7 +48,8 @@ This module reuses `polyDecompResidues`, `negacyclicMulResidues`, `negacyclicInn
 `encPolyVecResidues` from `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean` and
 `CslibFrontier/Crypto/Computational/SIS/Native.lean`, and reuses `foldl_addResidues_eq`,
 `computableInPolyTime_foldl_addResidues`, and `computableInPolyTime_foldl_zipAdd` privately from
-`CslibFrontier/Crypto/Computational/RLWE/BSGS/Native.lean`. Only the ring degree `d` uses unary
+`CslibFrontier/Crypto/Computational/RLWE/BSGS/Native.lean`. Only the ring degree
+`d` uses unary
 `encUnary` (plus party count `n` in `mkOfSingleResidues`); `q`, `b`, `ℓ`, party index `i`,
 relinearization keys, CRS vectors, and ciphertexts use binary encodings (`encNat`). Short
 `qct.c2` rows/columns and `qct.c1` lists are right-padded with empty lists to `n := rks.length`,
@@ -85,9 +86,12 @@ polynomial-time witnesses in `mkBGVEvalPipelineResidues`), with headline results
   `Cslib.Crypto.RLWE.MultiKey.mkOfSingleResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkTensorMulResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkRelinResidues_eq`,
-  `Cslib.Crypto.RLWE.MultiKey.mkBGVMulResidues_eq`: exact agreement with `MKCiphertext.add`,
+  `Cslib.Crypto.RLWE.MultiKey.mkRelinResidues_zero_ct`,
+  `Cslib.Crypto.RLWE.MultiKey.mkBGVMulResidues_eq`,
+  `Cslib.Crypto.RLWE.MultiKey.mkBGVMulResidues_lengths`: exact agreement with `MKCiphertext.add`,
   `MKCiphertext.mulConst`, `MKCiphertext.ofSingle`, `tensorMul`, `mkRelin`, and `bgvMul` on
-  canonical residue projections under their zero-collapse guards.
+  canonical residue projections under their zero-collapse guards, plus zero-ciphertext preservation
+  for `mkRelinResidues` (for all `q : ℕ`) and output-length invariants for `mkBGVMulResidues`.
 * `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkAddResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkMulConstResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkOfSingleResidues`,
@@ -500,6 +504,174 @@ theorem mkBGVMulResidues_eq {n d q ℓ : ℕ} (hq : d ≠ 0 → (n ≠ 0 ∨ 1 <
       mkCtResidues (bgvMul b a' rks ct₁ ct₂) := by
   rw [mkBGVMulResidues, bgvMul, mkTensorMulResidues_eq hq,
     mkRelinResidues_eq (fun hd hn => hq hd (Or.inl hn))]
+
+private theorem foldl_zipAdd_replicate_zero (q n d : ℕ) (xs : List (List (List ℕ)))
+    (hxs : ∀ r ∈ xs, r = List.replicate n (List.replicate d 0)) :
+    xs.foldl (fun a r => (a.zip r).map fun p => addResidues q p.1 p.2)
+      (List.replicate n (List.replicate d 0)) = List.replicate n (List.replicate d 0) := by
+  induction xs with
+  | nil => rfl
+  | cons r xs ih =>
+    have hzip : ((List.replicate n (List.replicate d 0)).zip
+        (List.replicate n (List.replicate d 0))).map (fun p => addResidues q p.1 p.2) =
+        List.replicate n (List.replicate d 0) :=
+      List.eq_replicate_iff.mpr ⟨by simp, fun _ hx => by
+        obtain ⟨⟨_, _⟩, hp, rfl⟩ := List.mem_map.mp hx
+        rw [List.eq_of_mem_replicate (List.of_mem_zip hp).1,
+          List.eq_of_mem_replicate (List.of_mem_zip hp).2, addResidues_replicate_zero]⟩
+    rw [List.foldl_cons, hxs r (by simp), hzip]
+    exact ih fun r' hr' => hxs r' (by simp [hr'])
+
+private theorem foldl_zipAdd_len {q n d : ℕ} (xs : List (List (List ℕ))) (acc : List (List ℕ))
+    (ha : acc.length = n) (hrl : ∀ r ∈ xs, r.length = n)
+    (hrd : ∀ r ∈ xs, ∀ x ∈ r, x.length = d) (hd : ∀ x ∈ acc, x.length = d) :
+    let out := xs.foldl (fun a r => (a.zip r).map fun p => addResidues q p.1 p.2) acc
+    out.length = n ∧ ∀ x ∈ out, x.length = d := by
+  induction xs generalizing acc with
+  | nil => exact ⟨ha, hd⟩
+  | cons r xs ih =>
+    exact ih _ (by simp [ha, hrl r (by simp)]) (fun r' h => hrl r' (by simp [h]))
+      (fun r' h => hrd r' (by simp [h])) fun _ hx => by
+        obtain ⟨⟨p1, p2⟩, hp, rfl⟩ := List.mem_map.mp hx
+        rw [length_addResidues, hd p1 (List.of_mem_zip hp).1,
+          hrd r (by simp) p2 (List.of_mem_zip hp).2, min_self]
+
+/-- `mkRelinResidues` maps an all-zero quadratic ciphertext with `rks.length = n` to the canonical
+all-zero ciphertext for all `q : ℕ` (including `q = 0`). -/
+theorem mkRelinResidues_zero_ct (n d q b ℓ : ℕ) (a' : List (List ℕ))
+    (rks : List MKRelinKeyResidues) (hrks : rks.length = n) :
+    mkRelinResidues d q b ℓ a' rks
+        ⟨List.replicate d 0, List.replicate n (List.replicate d 0),
+          List.replicate n (List.replicate n (List.replicate d 0))⟩ =
+      ⟨List.replicate n (List.replicate d 0), List.replicate d 0⟩ := by
+  have hpad0 : padResidues d q (List.replicate d 0) = List.replicate d 0 :=
+    padResidues_eq_replicate_zero d q _ fun _ hx => List.eq_of_mem_replicate hx
+  have hdec (k : ℕ) : polyDecompResidues d q b k (List.replicate d 0) =
+      List.replicate k (List.replicate d 0) :=
+    List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ =>
+      List.ext_getElem (by simp [polyDecompResidues]) fun i hi _ => by
+        simp [polyDecompResidues, List.getElem?_replicate,
+          show i < d by simpa [polyDecompResidues] using hi]
+  have hin (k : ℕ) (v : List (List ℕ)) :
+      negacyclicInnerResidues d q (List.replicate k (List.replicate d 0)) v =
+        List.replicate d 0 :=
+    negacyclicInnerResidues_zero_left d q _ v fun _ hp _ hx => by
+      rw [List.eq_of_mem_replicate hp] at hx
+      exact List.eq_of_mem_replicate hx
+  unfold mkRelinResidues
+  dsimp only
+  simp only [hrks, List.length_replicate, Nat.sub_self, List.replicate_zero, List.append_nil]
+  generalize hP : List.map _ (rks.zip (List.replicate n (List.replicate n (List.replicate d 0)))) =
+    pairs
+  have hrow : ∀ row ∈ pairs,
+      row = List.replicate n (List.replicate d 0, List.replicate d 0, List.replicate d 0) :=
+    fun _ hr => by
+      obtain ⟨⟨_, _⟩, hp, rfl⟩ := List.mem_map.mp (hP.symm ▸ hr)
+      rw [List.eq_of_mem_replicate (List.of_mem_zip hp).2]
+      exact List.ext_getElem (by simp [hrks]) fun _ _ _ => by simp [hdec, hin]
+  have hRS (sel : List ℕ × List ℕ × List ℕ → List ℕ)
+      (hsel : sel (List.replicate d 0, List.replicate d 0, List.replicate d 0) = List.replicate d 0)
+      : ∀ s ∈ pairs.map (fun row => (row.map sel).foldl (addResidues q) (List.replicate d 0)),
+        s = List.replicate d 0 := fun _ hs => by
+    obtain ⟨row, hrm, rfl⟩ := List.mem_map.mp hs
+    rw [hrow row hrm, List.map_replicate, hsel]
+    exact foldl_addResidues_replicate_zero d q _ fun _ hx => List.eq_of_mem_replicate hx
+  have hYM : pairs.map (fun row => (row.map fun (_, _, y) => y).foldl (addResidues q)
+      (List.replicate d 0)) = List.replicate n (List.replicate d 0) :=
+    List.eq_replicate_iff.mpr ⟨by simp [← hP, hrks], hRS (fun (_, _, y) => y) rfl⟩
+  rw [foldl_zipAdd_replicate_zero q n d _ fun _ hr => by
+      obtain ⟨row, hrm, rfl⟩ := List.mem_map.mp hr
+      simp [hrow row hrm],
+    hYM, foldl_addResidues_replicate_zero d q _ (hRS (fun (_, y, _) => y) rfl)]
+  exact MKCtResidues.ext
+    (List.ext_getElem (by simp) fun _ _ _ => by simp [hpad0, subResidues_replicate_zero])
+    (by rw [hpad0, subResidues_replicate_zero])
+
+private theorem mkRelin_pairs_info {d : ℕ} (rks : List MKRelinKeyResidues)
+    (c2 : List (List (List ℕ)))
+    (f : MKRelinKeyResidues → List ℕ → MKRelinKeyResidues → List ℕ × List ℕ × List ℕ)
+    (hf : ∀ a c b, (f a c b).1.length = d ∧ (f a c b).2.1.length = d ∧ (f a c b).2.2.length = d) :
+    let pairs := (rks.zip (c2 ++ List.replicate (rks.length - c2.length) [])).map
+      fun p => (rks.zip (p.2 ++ List.replicate (rks.length - p.2.length) [])).map
+        fun q => f p.1 q.2 q.1
+    pairs.length = rks.length ∧ ∀ row ∈ pairs, row.length = rks.length ∧
+      ∀ t ∈ row, t.1.length = d ∧ t.2.1.length = d ∧ t.2.2.length = d := by
+  refine ⟨by
+    simp only [List.length_map, List.length_zip, List.length_append, List.length_replicate]
+    omega, fun _ hr => ?_⟩
+  obtain ⟨⟨_, _⟩, _, rfl⟩ := List.mem_map.mp hr
+  refine ⟨by
+    simp only [List.length_map, List.length_zip, List.length_append, List.length_replicate]
+    omega, fun _ ht => by
+    obtain ⟨⟨_, _⟩, _, rfl⟩ := List.mem_map.mp ht
+    exact hf _ _ _⟩
+
+/-- Output mask count and polynomial length invariants for `mkRelinResidues` when
+`qct.c1.length = rks.length`. -/
+private theorem mkRelinResidues_lengths {d q b ℓ : ℕ} {a' : List (List ℕ)}
+    {rks : List MKRelinKeyResidues} {qct : MKQuadCtResidues}
+    (hc1 : qct.c1.length = rks.length) :
+    (mkRelinResidues d q b ℓ a' rks qct).masks.length = rks.length ∧
+      (∀ m ∈ (mkRelinResidues d q b ℓ a' rks qct).masks, m.length = d) ∧
+      (mkRelinResidues d q b ℓ a' rks qct).body.length = d := by
+  have hinfo := mkRelin_pairs_info (d := d) rks qct.c2
+    (fun rkI c2IJ rkJ =>
+      let u := polyDecompResidues d q b (min (max rkI.dVec.length rkJ.bVec.length) ℓ) c2IJ
+      let v := polyDecompResidues d q b (min (max rkI.fVec.length a'.length) ℓ)
+        (negacyclicInnerResidues d q u rkJ.bVec)
+      (negacyclicInnerResidues d q u rkI.dVec,
+        negacyclicInnerResidues d q v rkI.fVec,
+        negacyclicInnerResidues d q v a'))
+    (fun _ _ _ => by simp [negacyclicInnerResidues])
+  unfold mkRelinResidues
+  dsimp only at hinfo ⊢
+  generalize hP : List.map _ (rks.zip (qct.c2 ++ List.replicate (rks.length - qct.c2.length) [])) =
+    pairs
+  have ⟨hlenP, hrow⟩ : pairs.length = rks.length ∧ ∀ row ∈ pairs, row.length = rks.length ∧
+      ∀ t ∈ row, t.1.length = d ∧ t.2.1.length = d ∧ t.2.2.length = d := by
+    rwa [← hP]
+  have hZ := foldl_zipAdd_len (q := q) (n := rks.length) (d := d)
+    (pairs.map fun row => row.map Prod.fst) (List.replicate rks.length (List.replicate d 0))
+    (by simp) (fun _ hr => by
+      obtain ⟨r, h, rfl⟩ := List.mem_map.mp hr
+      simp [(hrow r h).1])
+    (fun _ hr _ hx => by
+      obtain ⟨r, h, rfl⟩ := List.mem_map.mp hr
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
+      exact ((hrow r h).2 t ht).1)
+    (fun _ hx => by simp [List.eq_of_mem_replicate hx])
+  have hRS (sel : List ℕ × List ℕ × List ℕ → List ℕ)
+      (hsel : ∀ r ∈ pairs, ∀ t ∈ r, (sel t).length = d) :
+      ∀ s ∈ pairs.map (fun r => (r.map sel).foldl (addResidues q) (List.replicate d 0)),
+        s.length = d := fun _ hs => by
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hs
+    exact length_foldl_addResidues q d _ _ (by simp) fun _ hx => by
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
+      exact hsel r hr t ht
+  refine ⟨by simp [hc1, hZ.1, hlenP], fun _ hm => ?_, by
+    rw [length_subResidues, (by simp [padResidues] : (padResidues d q qct.c0).length = d),
+      length_foldl_addResidues q d _ _ (by simp)
+        (hRS (fun (_, y, _) => y) fun r hr t ht => ((hrow r hr).2 t ht).2.1), min_self]⟩
+  obtain ⟨⟨_, sZ, sYM⟩, hp, rfl⟩ := List.mem_map.mp hm
+  rw [length_subResidues, length_subResidues, length_subResidues, List.length_replicate,
+    (by simp [padResidues] : (padResidues d q _).length = d), min_self,
+    hZ.2 sZ (List.of_mem_zip (List.of_mem_zip hp).2).1, min_self,
+    hRS (fun (_, _, y) => y) (fun r hr t ht => ((hrow r hr).2 t ht).2.2)
+      sYM (List.of_mem_zip (List.of_mem_zip hp).2).2, min_self]
+
+/-- Output mask count and polynomial length invariants for `mkBGVMulResidues` on canonical
+projections. -/
+theorem mkBGVMulResidues_lengths {n d q b ℓ : ℕ}
+    (a' : Fin ℓ → Negacyclic (ZMod q) d) (rks : Fin n → MKRelinKey d q ℓ)
+    (ct₁ ct₂ : MKCiphertext n d q) :
+    let out := mkBGVMulResidues d q b ℓ (polyVecResidues fun m => (a' m).coeffs)
+      (List.ofFn fun i => mkRelinKeyResidues (rks i)) (mkCtResidues ct₁) (mkCtResidues ct₂)
+    out.masks.length = n ∧ (∀ m ∈ out.masks, m.length = d) ∧ out.body.length = d := by
+  simpa [mkBGVMulResidues] using mkRelinResidues_lengths (d := d) (q := q) (b := b) (ℓ := ℓ)
+    (a' := polyVecResidues fun m => (a' m).coeffs)
+    (rks := List.ofFn fun i => mkRelinKeyResidues (rks i))
+    (qct := mkTensorMulResidues d q (mkCtResidues ct₁) (mkCtResidues ct₂))
+    (by simp [mkTensorMulResidues, mkCtResidues, polyVecResidues])
 
 /-! ### 4. Uniform Polynomial-Time Turing Machine Witnesses -/
 
