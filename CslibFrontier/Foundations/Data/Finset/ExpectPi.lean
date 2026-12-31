@@ -24,6 +24,8 @@ uniform. Its special case for a function of a single coordinate is `Finset.expec
 ## Main results
 
 - `Cslib.ForMathlib.Fintype.prod_expect`: `∏ j, 𝔼 a, g j a = 𝔼 y : ∀ j, α j, ∏ j, g j (y j)`.
+- `Cslib.ForMathlib.Fintype.expect_prod_coord_eq_pow`: coordinatewise product expectation over
+  `ι → κ → α` factors as `(𝔼 v : ι → α, f v) ^ Fintype.card κ`.
 -/
 
 public section
@@ -42,5 +44,15 @@ theorem prod_expect {κ 𝕜 : Type*} {α : κ → Type*} [Fintype κ] [Decidabl
   simp only [Finset.expect_eq_sum_div_card, Finset.card_univ, Fintype.card_pi]
   rw [Finset.prod_div_distrib, ← Fintype.prod_sum g]
   simp
+
+/-- Independent coordinates factor an expectation of a coordinatewise product into a power:
+`𝔼 c : ι → κ → α, ∏ r : κ, f (fun i => c i r) = (𝔼 v : ι → α, f v) ^ Fintype.card κ`. -/
+theorem expect_prod_coord_eq_pow {ι κ α 𝕜 : Type*} [Fintype ι] [DecidableEq ι]
+    [Fintype κ] [DecidableEq κ] [Fintype α] [Semifield 𝕜] [CharZero 𝕜] (f : (ι → α) → 𝕜) :
+    𝔼 c : ι → κ → α, ∏ r : κ, f (fun i => c i r) = (𝔼 v : ι → α, f v) ^ Fintype.card κ := by
+  rw [Fintype.expect_equiv (Equiv.piComm fun (_ : ι) (_ : κ) => α)
+    (fun c : ι → κ → α => ∏ r : κ, f (fun i => c i r))
+    (fun c' : κ → ι → α => ∏ r : κ, f (c' r)) fun _ => rfl,
+    ← prod_expect (fun (_ : κ) (v : ι → α) => f v), prod_const, card_univ]
 
 end Cslib.ForMathlib.Fintype

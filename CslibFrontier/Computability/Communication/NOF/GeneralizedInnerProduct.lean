@@ -51,9 +51,8 @@ sees nothing.
 ## Main results
 
 * `Cslib.Communication.NOF.sum_powerset_prod_piecewise_apply`,
-  `Cslib.Communication.NOF.expect_prod_coord_eq_pow`,
   `Cslib.Communication.NOF.expect_bitVal_prod`: distributive cube-corner identity and coordinatewise
-  expectation factorization helpers shared with `NOF.BNSChung`.
+  expectation helper shared with `NOF.BNSChung`.
 * `Cslib.Communication.NOF.cubeExpectation_gip`, `Cslib.Communication.NOF.expect_signVal_gip`: the
   cube expectation of the generalized inner product is its bias `(1 - 2 / 2 ^ k) ^ n`.
 * `Cslib.Communication.NOF.discrepancy_gip_pow_le`: `disc(GIP) ^ (2 ^ k) ≤ (1 - 2 / 2 ^ k) ^ n`.
@@ -117,16 +116,6 @@ theorem sum_powerset_prod_piecewise_apply {α : Type*} (T : Finset ι) (a b : ι
     (prod_congr rfl fun i hi => by rw [piecewise_eq_of_mem _ _ _ hi])
     (prod_congr rfl fun i hi => by rw [piecewise_eq_of_notMem _ _ _ (mem_sdiff.mp hi).2])
 
-/-- Independent coordinates factor an expectation of a coordinatewise product into an `n`-th
-power: `𝔼 c : ι → BitString n, ∏ r, f (fun i => c i r) = (𝔼 v : ι → Bool, f v) ^ n`. -/
-theorem expect_prod_coord_eq_pow (n : ℕ) (f : (ι → Bool) → ℝ) :
-    𝔼 c : ι → BitString n, ∏ r : Fin n, f (fun i => c i r) = (𝔼 v : ι → Bool, f v) ^ n := by
-  rw [Fintype.expect_equiv (Equiv.piComm fun (_ : ι) (_ : Fin n) => Bool)
-    (fun c : ι → Fin n → Bool => ∏ r : Fin n, f (fun i => c i r))
-    (fun c' : Fin n → ι → Bool => ∏ r : Fin n, f (c' r)) fun _ => rfl,
-    ← prod_expect (fun (_ : Fin n) (v : ι → Bool) => f v), prod_const, card_univ,
-    Fintype.card_fin]
-
 /-- Under a uniform Boolean vector `v : ι → Bool`, the probability that all coordinates in `T` are
 `true` is `(1 / 2) ^ #T`. -/
 theorem expect_bitVal_prod (T : Finset ι) :
@@ -173,7 +162,8 @@ theorem cubeExpectation_gip (n : ℕ) :
 theorem expect_signVal_gip (n : ℕ) :
     𝔼 c : ι → BitString n, signVal (gip c) = (1 - 2 / 2 ^ Fintype.card ι) ^ n := by
   simp only [gip, signVal_sum]
-  rw [expect_prod_coord_eq_pow n fun v => signVal (∏ i, v i)]
+  rw [Cslib.ForMathlib.Fintype.expect_prod_coord_eq_pow (fun v : ι → Bool => signVal (∏ i, v i)),
+    Fintype.card_fin]
   congr 1
   simp only [signVal_eq_one_sub_two_mul_bitVal]
   rw [Finset.expect_sub_distrib, Fintype.expect_const, ← Finset.mul_expect,
