@@ -80,6 +80,8 @@ registered in `CslibFrontierResults.Entries.MultiKeyBSGSLinearNative`.
 
 * `Cslib.Crypto.RLWE.MultiKey.encMKRotKeyTable`: binary encoding of a table of per-party
   key-switching keys (`encList (encList encKeySwitchKeyResidues)`).
+* `Cslib.Crypto.RLWE.MultiKey.mkSumCtResidues`: componentwise modulo-`q` sum of a list of
+  multi-key ciphertexts starting from the zero ciphertext.
 * `Cslib.Crypto.RLWE.MultiKey.mkRotStepResidues`,
   `Cslib.Crypto.RLWE.MultiKey.mkBsgsDiagResidues`,
   `Cslib.Crypto.RLWE.MultiKey.mkTotalSumsCtResidues`,
@@ -96,6 +98,9 @@ registered in `CslibFrontierResults.Entries.MultiKeyBSGSLinearNative`.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.MultiKey.mkSumCtResidues_ofFn`,
+  `Cslib.Crypto.RLWE.MultiKey.mkBGVDecryptResidues_zero_ct_q0`: reusable componentwise summation
+  and `q = 0` zero-ciphertext BGV decrypt lemmas.
 * `Cslib.Crypto.RLWE.MultiKey.mkRotStepResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkBsgsDiagResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkTotalSumsCtResidues_eq`,
@@ -108,7 +113,8 @@ registered in `CslibFrontierResults.Entries.MultiKeyBSGSLinearNative`.
   `Cslib.Crypto.RLWE.MultiKey.mkTotalSumBFVDecryptResidues_eq`,
   `Cslib.Crypto.RLWE.MultiKey.mkTotalSumBGVDecryptResidues_eq`: semantic equivalences on canonical
   residue projections under zero-collapse guards.
-* `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkRotStepResidues`,
+* `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkSumCtResidues`,
+  `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkRotStepResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkBsgsDiagResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkTotalSumsCtResidues`,
   `Cslib.Crypto.RLWE.MultiKey.computableInPolyTime_mkTotalSumResidues`,
@@ -170,6 +176,14 @@ applying `mkAutomorphKeySwitchResidues` at exponent `powMod (2 * d) 5 r` when `r
   if r = 0 then ct
   else mkAutomorphKeySwitchResidues d q b ℓ (powMod (2 * d) 5 r) rotKeys ct
 
+/-- Componentwise modulo-`q` sum of a list of `n`-party degree-`d` multi-key ciphertexts,
+starting from the zero ciphertext. -/
+@[expose] def mkSumCtResidues (d q n : ℕ) (xs : List MKCtResidues) : MKCtResidues :=
+  ⟨(xs.map MKCtResidues.masks).foldl
+      (fun acc r => (acc.zip r).map fun p => addResidues q p.1 p.2)
+      (List.replicate n (List.replicate d 0)),
+    (xs.map MKCtResidues.body).foldl (addResidues q) (List.replicate d 0)⟩
+
 /-- Native residue-list realization of `mkBsgsDiag`. Short-circuits to the zero ciphertext when
 `babyKeys = []`; otherwise computes the `n₁ = babyKeys.length` baby steps once, sums modulo-`q`
 diagonal products componentwise for each giant step using linear `zip` with `[]` right-padding,
@@ -191,16 +205,8 @@ applies giant-step rotation `i * n₁`, and sums the giant-step ciphertexts comp
         let terms := (baby.zip rowPad).map fun (bCt, diag) =>
           let c_ij := diag.map fun c => (c % (q : ℤ)).toNat
           mkMulConstResidues d q c_ij bCt
-        let inner : MKCtResidues :=
-          ⟨(terms.map MKCtResidues.masks).foldl
-              (fun acc r => (acc.zip r).map fun (x, y) => addResidues q x y)
-              (List.replicate n zero),
-            (terms.map MKCtResidues.body).foldl (addResidues q) zero⟩
-        mkRotStepResidues d q b ℓ (i * n₁) gKey inner
-    ⟨(giants.map MKCtResidues.masks).foldl
-        (fun acc r => (acc.zip r).map fun (x, y) => addResidues q x y)
-        (List.replicate n zero),
-      (giants.map MKCtResidues.body).foldl (addResidues q) zero⟩
+        mkRotStepResidues d q b ℓ (i * n₁) gKey (mkSumCtResidues d q n terms)
+    mkSumCtResidues d q n giants
 
 /-- Native residue-list realization of `mkTotalSumsCt`, returning `ct` when `q = 0` and otherwise
 folding over `rotKeys` while updating the Galois exponent by repeated squaring modulo `2 * d`
@@ -302,15 +308,13 @@ private theorem foldl_zipAdd_ofFn_eq {n d q k : ℕ} [NeZero q]
   simpa [polyVecResidues, List.map_ofFn, Function.comp_def, polyResidues_zero,
     List.sum_ofFn] using hcol (List.ofFn f) 0
 
-private theorem mkSumCtResidues_ofFn {n d q k : ℕ} [NeZero q]
+/-- `mkSumCtResidues` agrees with componentwise summation over `Fin k` on canonical residue
+projections whenever `[NeZero q]`. -/
+theorem mkSumCtResidues_ofFn {n d q k : ℕ} [NeZero q]
     (f : Fin k → MKCiphertext n d q) :
-    let xs := List.ofFn fun i => mkCtResidues (f i)
-    (⟨(xs.map MKCtResidues.masks).foldl
-        (fun acc r => (acc.zip r).map fun p => addResidues q p.1 p.2)
-        (List.replicate n (List.replicate d 0)),
-      (xs.map MKCtResidues.body).foldl (addResidues q) (List.replicate d 0)⟩ : MKCtResidues) =
+    mkSumCtResidues d q n (List.ofFn fun i => mkCtResidues (f i)) =
       mkCtResidues ⟨fun p => ∑ i : Fin k, (f i).masks p, ∑ i : Fin k, (f i).body⟩ := by
-  dsimp only
+  dsimp only [mkSumCtResidues]
   refine MKCtResidues.ext ?_ ?_
   · simpa [mkCtResidues, List.map_ofFn, Function.comp_def] using
       foldl_zipAdd_ofFn_eq fun i p => (f i).masks p
@@ -328,7 +332,7 @@ private theorem mkBsgsDiagResidues_zero_of_or {n d q b ℓ : ℕ}
     {ct : MKCtResidues} (hlen : ct.masks.length = n) :
     mkBsgsDiagResidues d q b ℓ babyKeys giantKeys diagPts ct =
       ⟨List.replicate n (List.replicate d 0), List.replicate d 0⟩ := by
-  rcases h0 with rfl | rfl <;> simp [mkBsgsDiagResidues, hlen]
+  rcases h0 with rfl | rfl <;> simp [mkBsgsDiagResidues, mkSumCtResidues, hlen]
 
 private theorem mkBsgsDiag_zero_of_or {n m q n₁ n₂ : ℕ} (b ℓ : ℕ) (h0 : n₁ = 0 ∨ n₂ = 0)
     (babyKeys : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
@@ -339,7 +343,9 @@ private theorem mkBsgsDiag_zero_of_or {n m q n₁ n₂ : ℕ} (b ℓ : ℕ) (h0 
     exact MKCiphertext.ext (funext fun _ => by simp [mkBsgsDiag, mkRotStep, materializePoly_eq])
       (by simp [mkBsgsDiag, mkRotStep, materializePoly_eq])
 
-private theorem mkBGVDecryptResidues_zero_ct_q0 (n d t : ℕ)
+/-- At `q = 0`, `mkBGVDecryptResidues` on the zero ciphertext matches `bgvDecrypt` for all
+`n, d, t : ℕ`, shares `s`, and smudging polynomials `e_sm`. -/
+theorem mkBGVDecryptResidues_zero_ct_q0 (n d t : ℕ)
     (s : Fin n → Negacyclic (ZMod 0) d) (e_sm : Fin n → Negacyclic ℤ d) :
     let ct0 : MKCiphertext n d 0 := ⟨0, 0⟩
     mkBGVDecryptResidues d t 0 (mkCtResidues ct0)
@@ -445,11 +451,7 @@ theorem mkBsgsDiagResidues_eq {n m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ �
         ((List.ofFn fun i => kskFamilyResidues (giantKeys i)).zip
           (dpL ++ List.replicate (n₂ - dpL.length) []))).map fun p =>
         mkRotStepResidues (2 ^ m) q b ℓ (p.1 * n₁) p.2.1
-          ⟨((termsOf p.2.2).map MKCtResidues.masks).foldl
-              (fun acc r => (acc.zip r).map fun x => addResidues q x.1 x.2)
-              (List.replicate n (List.replicate (2 ^ m) 0)),
-            ((termsOf p.2.2).map MKCtResidues.body).foldl
-              (addResidues q) (List.replicate (2 ^ m) 0)⟩) =
+          (mkSumCtResidues (2 ^ m) q n (termsOf p.2.2))) =
         List.ofFn fun i => mkCtResidues (mkRotStep b ℓ (i.val * n₁) (giantKeys i)
           ⟨fun p => ∑ j, ((babyFn j).mulConst (castPoly (diagPt i j))).masks p,
            ∑ j, ((babyFn j).mulConst (castPoly (diagPt i j))).body⟩) :=
@@ -871,17 +873,15 @@ theorem mkTotalSumBGVDecryptResidues_eq {n m t q ℓ : ℕ} (b : ℕ)
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Turing Machine Witnesses -/
 
-private theorem computableInPolyTime_mkSumCtResidues {α : Type} {enc : α ↪ List Bool}
+/-- `mkSumCtResidues` is computable in uniform polynomial time with unary `d` and `n` and binary
+`q` and `xs`. -/
+@[fun_prop]
+theorem computableInPolyTime_mkSumCtResidues {α : Type} {enc : α ↪ List Bool}
     {d q n : α → ℕ} {xs : α → List MKCtResidues}
     (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
     (hn : ComputableInPolyTime n enc encUnary)
     (hxs : ComputableInPolyTime xs enc (encList encMKCtResidues)) :
-    ComputableInPolyTime
-      (fun x => (⟨((xs x).map MKCtResidues.masks).foldl
-          (fun acc r => (acc.zip r).map fun p => addResidues (q x) p.1 p.2)
-          (List.replicate (n x) (List.replicate (d x) 0)),
-        ((xs x).map MKCtResidues.body).foldl
-          (addResidues (q x)) (List.replicate (d x) 0)⟩ : MKCtResidues))
+    ComputableInPolyTime (fun x => mkSumCtResidues (d x) (q x) (n x) (xs x))
       enc encMKCtResidues :=
   encMKCtResidues_mk_polyTime
     (computableInPolyTime_foldl_zipAdd hd hq hn (by realize_ppt))
