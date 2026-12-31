@@ -35,7 +35,10 @@ static selective security witness (`bgg14StatErr < 1`, `BGG14GaussianRegime`,
 `decodeBit` and `bgg14StatErr` boundaries, closed concrete witnesses for `pptSampleRight`,
 `CenteredBinomial.Split`, general-modulus `Trapdoor.Regularity`, `PMF.piFin_succ_last`, and
 `LWE.publicMatrixLaw_succ_split`, plus an explicit-exponent `WithExp` usability witness for
-`BGG14/Reduction.lean` and `BGG14/Security.lean`. -/
+`BGG14/Reduction.lean` and `BGG14/Security.lean`, and positive/negative `WordBroadcastEnc.Correct`
+and `BroadcastINDCPA` regressions (including distinct-key parameter binding, unauthorized-recipient
+rejection, `constWordBroadcastEnc` separation, singleton-message `Correct ∧ BroadcastINDCPA`
+consistency, and authorized-corruption voiding). -/
 
 public section
 
@@ -1088,5 +1091,127 @@ example (P : ℕ → BGG14Params) [∀ κ, Fact (Nat.Prime (P κ).modulus)]
       (fun κ => (hreg κ).hqw) (fun κ => (hreg κ).hsG5) (fun κ => (hreg κ).hdouble) false⟩
 
 end BGG14
+
+/-! ### `WordBroadcastEnc.Correct` and `BroadcastINDCPA` positive and negative regressions -/
+
+private def checkedWordBroadcastEnc (inTarget : ℕ → List Bool → List Bool → Bool) :
+    WordBroadcastEnc Bool where
+  setup n := pure (encUnary n ++ [false], encUnary n ++ [true])
+  keyGen n msk u := pure (encUnary n ++ msk ++ u)
+  encrypt n pk targetWord m := pure (m :: (encUnary n ++ pk ++ targetWord))
+  decrypt n pk targetWord u sk ct :=
+    if inTarget n targetWord u &&
+        (pk == encUnary n ++ [false]) &&
+        (sk == encUnary n ++ (encUnary n ++ [true]) ++ u) then
+      match ct with
+      | b :: rest => if rest == encUnary n ++ pk ++ targetWord then some b else none
+      | [] => none
+    else
+      none
+
+private def unitWordBroadcastEnc (inTarget : ℕ → List Bool → List Bool → Bool) :
+    WordBroadcastEnc Unit where
+  setup _ := pure ([], [])
+  keyGen _ _ _ := pure []
+  encrypt _ _ _ _ := pure []
+  decrypt n _ targetWord u _ _ := if inTarget n targetWord u then some () else none
+
+private def authorizedCorruptBroadcastAdv : WordBroadcastAdversaryOf Bool where
+  State := Unit
+  encState := encUnit
+  choose _ _ := do
+    let _ ← ProbOracleComp.query ((), [true])
+    return (⟨[true], ⟨false, true⟩⟩, ())
+  guess _ _ ct := pure (ct == [true])
+
+-- Positive/negative separation between `cleartextWordBroadcastEnc` (`Correct ∧ ¬ BroadcastINDCPA`)
+-- and `constWordBroadcastEnc` (`¬ Correct ∧ BroadcastINDCPA` whenever `Msg` is nonempty and
+-- `inTarget` authorizes a recipient), plus vacuous correctness when `inTarget` always returns
+-- `false` or `Msg` is empty.
+example (inTarget : ℕ → List Bool → List Bool → Bool) :
+    cleartextWordBroadcastEnc.Correct inTarget ∧
+      ¬ BroadcastINDCPA (fun _ t u => t == u) (fun _ _ _ _ => true) encBool
+        cleartextWordBroadcastEnc ∧
+      (∀ (Msg : Type) [Nonempty Msg] (n : ℕ) (targetWord u : List Bool),
+        inTarget n targetWord u = true →
+          ¬ (constWordBroadcastEnc (Msg := Msg)).Correct inTarget) ∧
+      ¬ (constWordBroadcastEnc (Msg := Bool)).Correct (fun _ t u => t == u) ∧
+      BroadcastINDCPA (fun _ t u => t == u) (fun _ _ _ _ => true) encBool
+        (constWordBroadcastEnc (Msg := Bool)) ∧
+      (constWordBroadcastEnc (Msg := Bool)).Correct (fun _ _ _ => false) ∧
+      (constWordBroadcastEnc (Msg := Empty)).Correct inTarget := by
+  have hnot : ∀ (Msg : Type) [Nonempty Msg] (p : ℕ → List Bool → List Bool → Bool)
+      (n : ℕ) (targetWord u : List Bool),
+      p n targetWord u = true → ¬ (constWordBroadcastEnc (Msg := Msg)).Correct p := by
+    intro Msg _ p n targetWord u hu hcorr
+    obtain ⟨m⟩ := ‹Nonempty Msg›
+    have h := hcorr n ([], []) (by simp [constWordBroadcastEnc]) targetWord u m hu []
+      (by simp [constWordBroadcastEnc]) [] (by simp [constWordBroadcastEnc])
+    simp [constWordBroadcastEnc] at h
+  refine ⟨?_, not_broadcastINDCPA_cleartext, fun Msg _ => hnot Msg inTarget,
+    hnot Bool (fun _ t u => t == u) 0 [true] [true] rfl, broadcastINDCPA_const _ _ _, ?_, ?_⟩
+  · intro _ _ _ _ _ _ _ _ _ _ hct
+    simp only [cleartextWordBroadcastEnc, ProbComp.eval_pure, PMF.support_pure,
+      Set.mem_singleton_iff] at hct
+    subst hct
+    rfl
+  · intro _ _ _ _ _ _ hu
+    simp at hu
+  · intro _ _ _ _ _ m
+    exact m.elim
+
+-- Distinct-key, `inTarget`-enforcing `WordBroadcastEnc.Correct` regression: verifies all six
+-- parameters `(n, pk, targetWord, u, sk, ct)` are bound in order, accepts authorized recipients,
+-- and rejects unauthorized users, swapped `(pk, msk)`, wrong user keys, wrong targets, and
+-- malformed ciphertexts with `none`.
+example (inTarget : ℕ → List Bool → List Bool → Bool) :
+    let eqTarget : ℕ → List Bool → List Bool → Bool := fun _ t u => t == u
+    let E := checkedWordBroadcastEnc eqTarget
+    let pk := encUnary 2 ++ [false]
+    let msk := encUnary 2 ++ [true]
+    let skTrue := encUnary 2 ++ msk ++ [true]
+    let skFalse := encUnary 2 ++ msk ++ [false]
+    let ctFalse := false :: (encUnary 2 ++ pk ++ [true])
+    let ctTrue := true :: (encUnary 2 ++ pk ++ [true])
+    (checkedWordBroadcastEnc inTarget).Correct inTarget ∧
+      E.decrypt 2 pk [true] [true] skTrue ctFalse = some false ∧
+      E.decrypt 2 pk [true] [true] skTrue ctTrue = some true ∧
+      E.decrypt 2 pk [true] [false] skFalse ctTrue = none ∧
+      E.decrypt 2 msk [true] [true] skTrue ctTrue = none ∧
+      E.decrypt 2 pk [true] [true] skFalse ctTrue = none ∧
+      E.decrypt 2 pk [false] [true] skTrue ctTrue = none ∧
+      E.decrypt 2 pk [true] [true] skTrue [] = none := by
+  refine ⟨?_, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  intro n keys hkeys targetWord u m hu sk hsk ct hct
+  simp only [checkedWordBroadcastEnc, ProbComp.eval_pure, PMF.support_pure,
+    Set.mem_singleton_iff] at hkeys hsk hct
+  subst hkeys
+  subst hsk
+  subst hct
+  simp [checkedWordBroadcastEnc, hu]
+
+-- Consistency of `WordBroadcastEnc.Correct ∧ BroadcastINDCPA` on a one-message space (`Unit`),
+-- together with negative unauthorized-user rejection and authorized-corruption voiding in
+-- `wordBroadcastIndCpaExperiment`.
+example (inTarget : ℕ → List Bool → List Bool → Bool)
+    (valid : ℕ → List Bool → Unit → Unit → Bool) (bit : Bool) (n : ℕ) :
+    (unitWordBroadcastEnc inTarget).Correct inTarget ∧
+      BroadcastINDCPA inTarget valid encUnit (unitWordBroadcastEnc inTarget) ∧
+      (unitWordBroadcastEnc (fun _ t u => t == u)).decrypt 0 [] [true] [false] [] [] = none ∧
+      ProbComp.eval (wordBroadcastIndCpaExperiment (fun _ t u => t == u) (fun _ _ _ _ => true)
+        cleartextWordBroadcastEnc authorizedCorruptBroadcastAdv bit n) = PMF.pure false := by
+  refine ⟨?_, ?_, rfl, ?_⟩
+  · intro k keys _ targetWord u m hu sk _ ct _
+    cases m
+    simp [unitWordBroadcastEnc, hu]
+  · intro A _
+    exact negligible_zero.congr fun k => by
+      simp [wordBroadcastIndCpaExperiment, unitWordBroadcastEnc]
+  · simp only [wordBroadcastIndCpaExperiment, cleartextWordBroadcastEnc,
+      authorizedCorruptBroadcastAdv, ProbOracleComp.runState_bind,
+      ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
+      StateT.run_pure]
+    dsimp only [StateT.run]
+    simp [loggingWordOracle]
 
 end CslibFrontierTests.Crypto.AdvancedEnc

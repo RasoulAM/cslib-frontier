@@ -72,8 +72,10 @@ multi-key adaptive `IND-CPA` security games, and a checked **2-key collusion att
   Encryption*][BethencourtSahaiWaters2007] (IEEE S&P 2007; bibliographic background for CP-ABE and
   collusion resistance; exact section/page locators not verified in this formalization).
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Section 15.7 (Definition 15.13, Attack Game 15.9, pp. 658–661, for
-  the underlying `Cslib.Crypto.FE` framework).
+  Version 0.6][BonehShoup2023], Section 15.7 (printed pp. 658-666; Definition 15.13 and
+  Attack Game 15.9 on pp. 658-661 for the underlying `Cslib.Crypto.FE` framework; Subsection
+  15.7.1.2, "Attribute based encryption", printed pp. 663-665, for predicate-based ABE as an
+  instance of functional encryption).
 -/
 
 public section

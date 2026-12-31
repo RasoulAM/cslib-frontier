@@ -48,7 +48,7 @@ reduction built on these games, see `CslibFrontier.Crypto.Computational.Advanced
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*, Version 0.6][BonehShoup2023],
-  Section 15.7 (Definitions 15.13–15.15, Attack Game 15.9, pp. 658–661).
+  Section 15.7 (printed pp. 658-666; Definitions 15.13-15.15 and Attack Game 15.9 on pp. 658-661).
 -/
 
 public section
