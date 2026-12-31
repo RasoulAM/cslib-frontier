@@ -59,8 +59,8 @@ register_result "imbe-synthesis-phases" where
   original := true
   sources := [
     { paper := TIA102BABA,
-      theorem := "Equations (127) to (141); Annex A (definitions)",
-      locator := "Section 11.3, pp. 60-62; Annex A, p. 64" }
+      theorem := "Equations (117) and (127) to (141); Annex A (definitions)",
+      locator := "Section 11.2, p. 58; Section 11.3, pp. 60-62; Annex A, p. 64" }
   ]
   theorems := [
     Cslib.IMBE.voicedSpeech_withPhases
@@ -69,7 +69,14 @@ register_result "imbe-synthesis-phases" where
     Cslib.IMBE.steadyPhase_eq_mul,
     Cslib.IMBE.abs_freqShift_withPhases_le
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-24800 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 079c93e52245 against the page \
+    images of the standard, and by simulation with its own implementation. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24800#issuecomment-8248968082 It then \
+    checked the later changes of the documentation and the entry at commit f501babb02b8. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24800#issuecomment-8248992782"
   scope := "The phases of the harmonics in the decoder, which the sender does not transmit. The \
     definitions are those of the standard, which does not state the results. The theorem is about \
     frames that all have the same fundamental frequency, number of harmonics and amplitudes, and \
@@ -80,7 +87,9 @@ register_result "imbe-synthesis-phases" where
     correction (138) moves the phase over a frame by at most half a turn times the sum of the \
     unvoiced parts of the two frames. The parameters and samples are real numbers. The noise \
     samples are parameters, below 53125 in the last result, so the noise sequence (117) is not \
-    part of the statements. The unvoiced synthesis is not included."
+    part of the statements. Equation (140) does not say which frame's number of harmonics limits \
+    the lowest quarter, which has no offset; here it is that of the current frame. The unvoiced \
+    synthesis is not included."
 
 register_result "imbe-unvoiced-synthesis" where
   title := "The energy of a frame of unvoiced speech in the Project 25 IMBE vocoder"
