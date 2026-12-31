@@ -8,9 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Probabilistic.ControlTime.Composition
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.PolynomialClock
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Tactic.SuppCases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.PolynomialClock.Closed
 
 /-!
 # Polynomial finite-control budgets and clocked word-factoring lifts
@@ -188,54 +186,6 @@ with linear `(b.tapes, 2 * b.states)` dependence and clock preparation isolated 
     2 * b.states + clockPrepareStates b.coeff b.degree,
     clockPrepareCoeff b.coeff b.degree, clockPrepareDegree b.coeff b.degree⟩
 
-private theorem compiledClockMachine_eq_halting {k r : ℕ} {State PrepareState : Type}
-    (machine : MultiTapePTM k Bool State) (prepare : MultiTapeTM (r + 1) Bool PrepareState)
-    (cp dp cb db ch dh : ℕ)
-    (hprep : ∀ w : List Bool,
-      prepare.runFrom (prepare.initCfg w) (cp * (w.length + 1) ^ dp) =
-        Turing.wordsCfg w none
-          (Function.update (fun _ => []) (Fin.last r)
-            (MultiTapeTM.PolynomialClock.budget cb db w)) [])
-    (hle : ∀ w : List Bool,
-      cp * (w.length + 1) ^ dp + (2 * (cb * (w.length + 1) ^ db) + 1) ≤
-        ch * (w.length + 1) ^ dh)
-    (w : List Bool) :
-    ((MultiTapePTM.PolynomialClock.compile machine prepare).runClosed
-        (ch * (w.length + 1) ^ dh) w).eval =
-      (machine.runClosed (cb * (w.length + 1) ^ db) w).eval ∧
-    ∀ final ∈ (ProbComp.eval
-        ((MultiTapePTM.PolynomialClock.compile machine prepare).runClosedConfigFrom
-          (ch * (w.length + 1) ^ dh)
-          (MultiTapeMachine.initialConfig
-            (MultiTapePTM.PolynomialClock.compile machine prepare) w))).support,
-      final.tapes.state = none := by
-  have hrun := MultiTapePTM.PolynomialClock.run_interpret_compile machine prepare
-    (ProbComp.uniform Bool) (fun oracle => oracle.elim)
-    (fun q s => (·, s) <$> ProbComp.unifOracle q)
-    (PMF.uniformOfFintype Bool) (fun s => by
-      have hu := ProbComp.eval_uniform Bool
-      simp only [ProbComp.eval, OracleComp.evalWith_eq_interpret] at hu
-      rw [OracleComp.run_interpret_stateless, PMF.monad_map_eq_map, hu])
-    w (cb * (w.length + 1) ^ db) (cp * (w.length + 1) ^ dp)
-    (ch * (w.length + 1) ^ dh - (cp * (w.length + 1) ^ dp + (2 * (cb * (w.length + 1) ^ db) + 1)))
-    () (hprep w)
-  rw [← Nat.add_assoc, Nat.add_sub_cancel' (hle w)] at hrun
-  refine ⟨by
-    have hout := congrArg (PMF.map fun res => res.1.tapes.output) hrun
-    rw [OracleComp.run_interpret_stateless, OracleComp.run_interpret_stateless] at hout
-    simp only [pmf_norm] at hout
-    simpa only [MultiTapePTM.runClosed, MultiTapePTM.run, MultiTapePTM.runFrom,
-      ProbComp.eval, OracleComp.evalWith_eq_interpret, OracleComp.interpret_map,
-      MultiTapePTM.PolynomialClock.finish, MultiTapeMachine.Sequential.right,
-      Turing.Cfg.mapState, MultiTapeMachine.AuxiliaryTape.stopped_output,
-      MultiTapeMachine.Config.embed, embed, PMF.monad_map_eq_map] using hout,
-    fun final hfinal => ?_⟩
-  rw [MultiTapePTM.runClosedConfigFrom, ProbComp.eval, OracleComp.evalWith_eq_interpret] at hfinal
-  have hmem := (PMF.mem_support_map_iff (fun a => (a, ())) _ (final, ())).mpr ⟨final, hfinal, rfl⟩
-  rw [← PMF.monad_map_eq_map, ← OracleComp.run_interpret_stateless, hrun] at hmem
-  supp_cases hmem
-  rfl
-
 /-- Factor a Boolean `WithinControlProfile` onto target words `toWords : α → γ` with fixed
 `(n, b, program)`-independent wrapping overheads `(kGlue, sGlue, cGlue, dGlue)` and
 `factorBoolClockBudget b`. -/
@@ -277,9 +227,9 @@ theorem exists_withinControlProfile_factor_bool {α γ : Type} {input : α ↪ L
   let ext₀ : List Bool → ProbComp (List Bool) := fun w =>
     target.runClosed (clockPrepareCoeff b.coeff b.degree *
       (w.length + 1) ^ clockPrepareDegree b.coeff b.degree) w
-  have heq := compiledClockMachine_eq_halting machine prepare cp dp b.coeff b.degree
-    (clockPrepareCoeff b.coeff b.degree) (clockPrepareDegree b.coeff b.degree)
-    hspec.choose_spec.choose_spec.choose_spec.choose_spec.choose_spec.choose_spec hbound
+  have heq (w : List Bool) :=
+    MultiTapePTM.PolynomialClock.eval_runClosed_compile machine prepare w
+      (hspec.choose_spec.choose_spec.choose_spec.choose_spec.choose_spec.choose_spec w) (hbound w)
   have hcards : Nat.card (PrepareState ⊕ Clock.Control State) ≤
       2 * b.states + clockPrepareStates b.coeff b.degree := by
     let _ : Fintype State := Fintype.ofFinite State
