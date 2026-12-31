@@ -1793,11 +1793,12 @@ Exercises `CslibFrontier.Crypto.Computational.Signcryption.Scheme` and
 1. **Concrete `d23` word-level `SDSS1`/`SDSS2` completeness and rejection boundaries:** positive
    round-trips via `run_unsigncryptOracle_eq` and `run_unsigncryptOracle_signcryptOracleProb`, plus
    negative rejection checks via `run_unsigncryptOracle_reject`, `run_signcryptOracleProb_reject`,
-   and `signcryptWithCoinsDet_eq_none_iff` (identity keys `F.encode d 0`, zero/multiple-of-`q`
-   secret keys and nonces, vanishing `signcryptDen`, `c.s = 0`, `SDSS2` `c.r = 0`, out-of-subgroup
-   `yAWord`, mismatched ciphertext length, and non-canonical malleated scalars `r + 11` / `s + 11`
-   congruent modulo `q = 11`), together with universal regression checks across every
-   `DecodablePrimeOrderGroupFamily` and both variants.
+   `run_signcryptOracleProb_sdss2_r_pos`, and `signcryptWithCoinsDet_eq_none_iff` (identity keys
+   `F.encode d 0`, zero/multiple-of-`q` secret keys and nonces, vanishing `signcryptDen`, `c.s = 0`,
+   `SDSS2` `r % q = 0` / `c.r = 0` versus `SDSS1` `r = 0` acceptance, out-of-subgroup and
+   out-of-range `yAWord`/`yBWord`, mismatched plaintext and ciphertext lengths, and non-canonical
+   malleated scalars `r + 11` / `s + 11` congruent modulo `q = 11`), together with universal
+   regression checks across every `DecodablePrimeOrderGroupFamily` and both variants.
 2. **Certified one-time ROM adversary (`toySigncryptAdversary`):** bounded `.kdf`/`.hash` queries
    with uniform strict-PPT certificate `isPPT_toySigncryptAdversary`.
 3. **Zero-key neutralization and universal constant-setup refutation:** `signcryptZeroKeyAdversary`
@@ -1949,16 +1950,16 @@ theorem d23_zero_key_nonce_and_roundtrip (m4 : BitString 4) :
         (F.encode d23 yA) 0 ctDummy).run oracle = pure none ∧
       (unsigncryptOracle schnorrDecodableGroups .sdss2 (fun _ => 4) 8 d23
         (F.encode d23 yA) 11 ctDummy).run oracle = pure none ∧
-      (signcryptOracleProb F .sdss1 (fun _ => 4) 8 d23 (F.encode d23 0) 3
+      (signcryptOracleProb schnorrDecodableGroups .sdss1 (fun _ => 4) 8 d23 (F.encode d23 0) 3
         (List.ofFn m4)).run oracle = pure none ∧
-      (signcryptOracleProb F .sdss2 (fun _ => 4) 8 d23 (F.encode d23 yB) 0
+      (signcryptOracleProb schnorrDecodableGroups .sdss2 (fun _ => 4) 8 d23 (F.encode d23 yB) 0
         (List.ofFn m4)).run oracle = pure none ∧
       signcryptWithCoinsDet F .sdss1 4 d23 3 4 [false, false, false, false] 8 (List.ofFn m4) =
         none ∧
       signcryptWithCoinsDet F .sdss2 4 d23 3 4 [false, false, false, false] 7 (List.ofFn m4) =
         none ∧
-      (∀ v c, some c ∈ (ProbComp.eval ((signcryptOracleProb F v (fun _ => 4) 8 d23
-          (F.encode d23 yB) 3 (List.ofFn m4)).run oracle)).support →
+      (∀ v c, some c ∈ (ProbComp.eval ((signcryptOracleProb schnorrDecodableGroups v (fun _ => 4)
+          8 d23 (F.encode d23 yB) 3 (List.ofFn m4)).run oracle)).support →
         0 < c.s ∧ c.s < F.order d23 ∧
           (unsigncryptOracle schnorrDecodableGroups v (fun _ => 4) 8 d23
             (F.encode d23 yA) 5 c).run oracle = pure (some (List.ofFn m4))) := by
@@ -1984,67 +1985,161 @@ theorem d23_zero_key_nonce_and_roundtrip (m4 : BitString 4) :
     run_unsigncryptOracle_reject _ .sdss1 _ _ _ _ _ _ _ (by simp),
     run_unsigncryptOracle_reject _ .sdss2 _ _ _ _ _ _ _ (Or.inr (Or.inr (Or.inl (by
       rw [hord])))),
-    run_signcryptOracleProb_reject _ .sdss1 _ _ _ _ _ _ _ (Or.inl rfl),
-    run_signcryptOracleProb_reject _ .sdss2 _ _ _ _ _ _ _ (Or.inr (by simp)),
-    (signcryptWithCoinsDet_eq_none_iff F .sdss1 4 d23 3 4 _ 8 _).mpr (Or.inr (Or.inr hden1)),
-    (signcryptWithCoinsDet_eq_none_iff F .sdss2 4 d23 3 4 _ 7 _).mpr (Or.inr (Or.inr hden2)),
+    run_signcryptOracleProb_reject _ .sdss1 _ _ _ _ _ _ _ (Or.inr (Or.inl rfl)),
+    run_signcryptOracleProb_reject _ .sdss2 _ _ _ _ _ _ _ (Or.inr (Or.inr (Or.inl (by simp)))),
+    (signcryptWithCoinsDet_eq_none_iff F .sdss1 4 d23 3 4 _ 8 _).mpr
+      (Or.inr (Or.inr (Or.inl hden1))),
+    (signcryptWithCoinsDet_eq_none_iff F .sdss2 4 d23 3 4 _ 7 _).mpr
+      (Or.inr (Or.inr (Or.inl hden2))),
     fun v c hc => ?_⟩
-  have hs := run_signcryptOracleProb_s_pos F v (fun _ => 4) 8 d23 oracle
+  have hs := run_signcryptOracleProb_s_pos schnorrDecodableGroups v (fun _ => 4) 8 d23 oracle
     (F.encode d23 yB) (List.ofFn m4) 3 hc
-  have hyBne : yB ≠ 0 := fun h0 => by
-    have h5 : ((5 : ℕ) : ZMod (schnorrDecodableGroups.order d23)) = 0 :=
-      schnorrDecodableGroups.smul_generator_injective d23 (by simpa [yB] using h0)
-    have hv := congrArg ZMod.val h5
-    rw [ZMod.val_natCast_of_lt (by rw [hord]; omega), ZMod.val_zero] at hv
-    omega
-  have hc' : some c ∈ (ProbComp.eval ((signcryptOracleProb
-      schnorrDecodableGroups.toPrimeOrderGroupFamily v (fun _ => 4) 8 d23
-      (schnorrDecodableGroups.encode d23 yB) 3 (List.ofFn m4)).run
-      (fun req => (pure (signcryptROAnswer schnorrDecodableGroups d23 toyKDF4 toyH1 req) :
-        ProbComp (List Bool))))).support := hc
-  have hrNe : c.r ≠ 0 := by
-    have heq := run_signcryptOracleProb_eq schnorrDecodableGroups v (fun _ => 4) 8 d23 toyKDF4
-      toyH1 yB hyBne 3 (by rw [hord]; omega) (List.ofFn m4) (by simp)
-    rw [heq, ProbComp.eval_map, PMF.mem_support_map_iff] at hc'
-    rcases hc' with ⟨k, _, hdet⟩
-    dsimp only [toyH1] at hdet
-    split_ifs at hdet
-    cases hdet
-    cases v <;> simp [Protocols.Signcryption.signcrypt1, Protocols.Signcryption.signcrypt2]
   have hrt := run_unsigncryptOracle_signcryptOracleProb schnorrDecodableGroups v (fun _ => 4) 8 d23
-    toyKDF4 toyH1 3 5 (List.ofFn m4) (by simp) (by simpa only [yB, g, F] using hc') (Or.inr hrNe)
+    toyKDF4 toyH1 3 5 (List.ofFn m4) (by simpa only [yB, g, F] using hc)
   exact ⟨hs.1, hs.2, hrt⟩
 
 /-- Universal regression check across every `DecodablePrimeOrderGroupFamily` and both variants
-(`SDSS1` / `SDSS2`): zero keys, identity public keys, zero nonces, and vanishing denominators are
-unconditionally rejected, and every accepted `signcryptOracleProb` output has `0 < c.s < q`. -/
+(`SDSS1` / `SDSS2`): zero keys, identity public keys, non-canonical receiver keys, wrong message
+lengths, zero nonces, `SDSS2` zero hash residues (`r % q = 0`), and vanishing denominators are
+unconditionally rejected, and every accepted `signcryptOracleProb` output has `0 < c.s < q` (plus
+`0 < c.r < q` for `SDSS2`). -/
 theorem universal_signcryption_zero_key_nonce_rejected
     (F : DecodablePrimeOrderGroupFamily) (v : Variant) (msgLen : ℕ → ℕ) (n : ℕ) (d : F.Desc)
     (oracle : SigncryptOp × List Bool → ProbComp (List Bool))
-    (yAWord yBWord m pad : List Bool) (xA xB k r : ℕ) (c : SigncryptCiphertext) :
+    (yAWord yBWord m pad : List Bool) (xA xB k r t : ℕ) (c : SigncryptCiphertext) :
     (⟨F.encode d 0, 0⟩ ∉
         (ProbComp.eval (signcryptKeyGenProb F.toPrimeOrderGroupFamily n d)).support) ∧
       (unsigncryptOracle F v msgLen n d (F.encode d 0) xB c).run oracle = pure none ∧
       (unsigncryptOracle F v msgLen n d yAWord 0 c).run oracle = pure none ∧
-      (signcryptOracleProb F.toPrimeOrderGroupFamily v msgLen n d (F.encode d 0) xA m).run oracle =
-        pure none ∧
-      (signcryptOracleProb F.toPrimeOrderGroupFamily v msgLen n d yBWord 0 m).run oracle =
-        pure none ∧
-      (some c ∈ (ProbComp.eval ((signcryptOracleProb F.toPrimeOrderGroupFamily v msgLen n d
-          yBWord xA m).run oracle)).support → 0 < c.s ∧ c.s < F.order d) ∧
+      (signcryptOracleProb F v msgLen n d (F.encode d 0) xA m).run oracle = pure none ∧
+      (signcryptOracleProb F v msgLen n d yBWord 0 m).run oracle = pure none ∧
+      (F.isElem (d, yBWord) = false →
+        (signcryptOracleProb F v msgLen n d yBWord xA m).run oracle = pure none ∧
+          (signcryptOracleWithNonce F v msgLen n d yBWord xA m k).run oracle = pure none) ∧
+      (m.length ≠ msgLen n →
+        signcryptWithCoinsDet F.toPrimeOrderGroupFamily v (msgLen n) d xA k pad r m = none ∧
+          (signcryptOracleProb F v msgLen n d yBWord xA m).run oracle = pure none ∧
+          (signcryptOracleWithNonce F v msgLen n d yBWord xA m k).run oracle = pure none) ∧
+      signcryptWithCoinsDet F.toPrimeOrderGroupFamily .sdss2 (msgLen n) d xA k pad
+        (t * F.order d) m = none ∧
+      (some c ∈ (ProbComp.eval ((signcryptOracleProb F v msgLen n d yBWord xA m).run
+          oracle)).support → 0 < c.s ∧ c.s < F.order d) ∧
+      (some c ∈ (ProbComp.eval ((signcryptOracleProb F .sdss2 msgLen n d yBWord xA m).run
+          oracle)).support → 0 < c.r ∧ c.r < F.order d) ∧
       (signcryptDen F.toPrimeOrderGroupFamily v d (r % F.order d) xA = 0 →
         signcryptWithCoinsDet F.toPrimeOrderGroupFamily v (msgLen n) d xA k pad r m = none) :=
   ⟨fun h0 => (mem_support_signcryptKeyGenProb h0).2.2.2 rfl,
     run_unsigncryptOracle_reject F v msgLen n d oracle (F.encode d 0) xB c (by simp),
     run_unsigncryptOracle_reject F v msgLen n d oracle yAWord 0 c (by simp),
-    run_signcryptOracleProb_reject F.toPrimeOrderGroupFamily v msgLen n d oracle
-      (F.encode d 0) m xA (Or.inl rfl),
-    run_signcryptOracleProb_reject F.toPrimeOrderGroupFamily v msgLen n d oracle
-      yBWord m 0 (Or.inr (by simp)),
-    fun hc => run_signcryptOracleProb_s_pos F.toPrimeOrderGroupFamily v msgLen n d oracle
-      yBWord m xA hc,
+    run_signcryptOracleProb_reject F v msgLen n d oracle (F.encode d 0) m xA (Or.inr (Or.inl rfl)),
+    run_signcryptOracleProb_reject F v msgLen n d oracle yBWord m 0
+      (Or.inr (Or.inr (Or.inl (by simp)))),
+    fun hyB => ⟨run_signcryptOracleProb_reject F v msgLen n d oracle yBWord m xA (Or.inl hyB),
+      by simp [signcryptOracleWithNonce, hyB]⟩,
+    fun hlen =>
+      ⟨(signcryptWithCoinsDet_eq_none_iff F.toPrimeOrderGroupFamily v (msgLen n) d xA k pad r m).mpr
+          (Or.inr (Or.inr (Or.inr (Or.inr hlen)))),
+        run_signcryptOracleProb_reject F v msgLen n d oracle yBWord m xA
+          (Or.inr (Or.inr (Or.inr hlen))),
+        by simp [signcryptOracleWithNonce, hlen]⟩,
+    (signcryptWithCoinsDet_eq_none_iff F.toPrimeOrderGroupFamily .sdss2 (msgLen n) d xA k pad
+      (t * F.order d) m).mpr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, Nat.mul_mod_left _ _⟩)))),
+    fun hc => run_signcryptOracleProb_s_pos F v msgLen n d oracle yBWord m xA hc,
+    fun hc => run_signcryptOracleProb_sdss2_r_pos F msgLen n d oracle yBWord m xA hc,
     fun hden => (signcryptWithCoinsDet_eq_none_iff F.toPrimeOrderGroupFamily v (msgLen n) d
-      xA k pad r m).mpr (Or.inr (Or.inr hden))⟩
+      xA k pad r m).mpr (Or.inr (Or.inr (Or.inl hden)))⟩
+
+/-- Concrete `d23` regression tests for `SDSS2` zero-hash rejection (versus `SDSS1` zero-hash
+acceptance and round-trip), non-canonical/out-of-subgroup receiver key rejection, and wrong
+message length rejection. -/
+theorem d23_sdss2_zero_r_nonElem_and_msgLen_boundaries (m4 : BitString 4) :
+    let F := schnorrDecodableGroups.toPrimeOrderGroupFamily
+    let g := schnorrDecodableGroups.generator d23
+    let yA := ((3 : ℕ) : ZMod (F.order d23)) • g
+    let yB := ((5 : ℕ) : ZMod (F.order d23)) • g
+    let toyH0 : schnorrDecodableGroups.Carrier d23 × List Bool →
+        ZMod (schnorrDecodableGroups.order d23) := fun _ => 0
+    let ro0 : SigncryptOp × List Bool → ProbComp (List Bool) :=
+      fun req => (pure (signcryptROAnswer schnorrDecodableGroups d23 toyKDF4 toyH0 req) :
+        ProbComp (List Bool))
+    let roNil : SigncryptOp × List Bool → ProbComp (List Bool) := fun _ => pure []
+    (∀ c, some c ∉ (ProbComp.eval ((signcryptOracleProb schnorrDecodableGroups .sdss2
+        (fun _ => 4) 8 d23 (F.encode d23 yB) 3 (List.ofFn m4)).run ro0)).support) ∧
+      (∀ c, some c ∉ (ProbComp.eval ((signcryptOracleProb schnorrDecodableGroups .sdss2
+        (fun _ => 4) 8 d23 (F.encode d23 yB) 3 (List.ofFn m4)).run roNil)).support) ∧
+      (∃ c, c.r = 0 ∧ some c ∈ (ProbComp.eval ((signcryptOracleProb schnorrDecodableGroups .sdss1
+          (fun _ => 4) 8 d23 (F.encode d23 yB) 3 (List.ofFn m4)).run ro0)).support ∧
+        (unsigncryptOracle schnorrDecodableGroups .sdss1 (fun _ => 4) 8 d23
+          (F.encode d23 yA) 5 c).run ro0 = pure (some (List.ofFn m4))) ∧
+      (∀ v, (signcryptOracleProb schnorrDecodableGroups v (fun _ => 4) 8 d23 (5 : ℕ).bits 3
+          (List.ofFn m4)).run ro0 = pure none) ∧
+      (∀ v, (signcryptOracleWithNonce schnorrDecodableGroups v (fun _ => 4) 8 d23 (24 : ℕ).bits 3
+          (List.ofFn m4) 4).run ro0 = pure none) ∧
+      (∀ v, (signcryptOracleProb schnorrDecodableGroups v (fun _ => 4) 8 d23 (F.encode d23 yB) 3
+          [true]).run ro0 = pure none) ∧
+      (∀ v, signcryptWithCoinsDet F v 4 d23 3 4 [false, false, false, false] 1
+          [true, false, true, false, true] = none) := by
+  intro F g yA yB toyH0 ro0 roNil
+  have hyBne : yB ≠ 0 := fun h0 => by
+    have h5 : ((5 : ℕ) : ZMod (schnorrDecodableGroups.order d23)) = 0 :=
+      schnorrDecodableGroups.smul_generator_injective d23 (by simpa only [yB, zero_smul] using h0)
+    have hv := congrArg ZMod.val h5
+    rw [ZMod.val_natCast_of_lt (by decide), ZMod.val_zero] at hv
+    omega
+  have his5 : schnorrDecodableGroups.isElem (d23, (5 : ℕ).bits) = false :=
+    (schnorrDecodableGroups_isElem _).trans (by decide)
+  have his24 : schnorrDecodableGroups.isElem (d23, (24 : ℕ).bits) = false :=
+    (schnorrDecodableGroups_isElem _).trans (by decide)
+  refine ⟨fun c hc => ?_, fun c hc => ?_, ?_,
+    fun v => run_signcryptOracleProb_reject _ v _ _ _ _ _ _ _ (Or.inl his5),
+    fun v => by simp [signcryptOracleWithNonce, his24],
+    fun v => run_signcryptOracleProb_reject _ v _ _ _ _ _ _ _ (Or.inr (Or.inr (Or.inr (by simp)))),
+    fun v => (signcryptWithCoinsDet_eq_none_iff F v 4 d23 3 4 _ 1 _).mpr
+      (Or.inr (Or.inr (Or.inr (Or.inr (by simp)))))⟩
+  · rw [run_signcryptOracleProb_eq schnorrDecodableGroups .sdss2 (fun _ => 4) 8 d23 toyKDF4 toyH0
+      yB hyBne 3 (by decide) (List.ofFn m4) (by simp)] at hc
+    simp only [toyH0, true_and, or_true, ↓reduceIte, ProbComp.eval_map, PMF.mem_support_map_iff]
+      at hc
+    rcases hc with ⟨_, _, hnone⟩
+    cases hnone
+  · dsimp only [signcryptOracleProb] at hc
+    split_ifs at hc with houter
+    · simp only [ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind,
+        PMF.mem_support_bind_iff] at hc
+      rcases hc with ⟨k, _, hwith⟩
+      dsimp only [signcryptOracleWithNonce, roNil] at hwith
+      split_ifs at hwith with hinner
+      · simp only [ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_query,
+          ProbOracleComp.run_pure, map_pure, pure_bind, List.take_nil,
+          show ofBits [] = 0 from rfl,
+          (signcryptWithCoinsDet_eq_none_iff schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss2
+            4 d23 3 k [] 0 (List.ofFn m4)).mpr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))),
+          ProbComp.eval_pure, PMF.mem_support_pure_iff] at hwith
+        cases hwith
+      · simp only [ProbOracleComp.run_pure, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hwith
+        cases hwith
+    · simp only [ProbOracleComp.run_pure, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hc
+      cases hc
+  · obtain ⟨k, hk⟩ := PMF.support_nonempty
+      (ProbComp.eval (schnorrDecodableGroups.toPrimeOrderGroupFamily.sampleNonzeroExp 8 d23))
+    have hden : signcryptDen F .sdss1 d23 0 3 ≠ 0 := fun h0 => by
+      have hcast := natCast_signcryptDen F .sdss1 d23 0 3
+      rw [h0, Nat.cast_zero] at hcast
+      have hne : (0 : ZMod 11) ≠ 0 + 3 := by decide
+      exact hne hcast
+    let c0 := Protocols.Signcryption.signcrypt1
+      (fun K (u : BitString 4) => toyH0 (K, List.ofFn u)) toyKDF4 yB
+      ((3 : ℕ) : ZMod (F.order d23)) (k : ZMod (F.order d23)) (BitString.ofList 4 (List.ofFn m4))
+    let c : SigncryptCiphertext := ⟨List.ofFn c0.ct, c0.r.val, c0.s.val⟩
+    have hc : some c ∈ (ProbComp.eval ((signcryptOracleProb schnorrDecodableGroups .sdss1
+        (fun _ => 4) 8 d23 (F.encode d23 yB) 3 (List.ofFn m4)).run ro0)).support := by
+      rw [run_signcryptOracleProb_eq schnorrDecodableGroups .sdss1 (fun _ => 4) 8 d23 toyKDF4 toyH0
+        yB hyBne 3 (by decide) (List.ofFn m4) (by simp),
+        ProbComp.eval_map, PMF.mem_support_map_iff]
+      exact ⟨k, hk, by simp [toyH0, hden, c, c0, F]⟩
+    exact ⟨c, by simp [c, c0, Protocols.Signcryption.signcrypt1, toyH0], hc,
+      run_unsigncryptOracle_signcryptOracleProb schnorrDecodableGroups .sdss1 (fun _ => 4) 8 d23
+        toyKDF4 toyH0 3 5 (List.ofFn m4) (by simpa only [yB, g, F] using hc)⟩
 
 /-- Toy word-level outsider one-time ROM IND-CPA adversary making bounded `.kdf`/`.hash` queries
 in `choose` and one bounded `.kdf` query in `guess`. -/
@@ -2116,10 +2211,16 @@ example : WordSigncryptAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily 
 
 example : toySigncryptAdversary.IsPPT := isPPT_toySigncryptAdversary
 
-example : ¬ SigncryptROMOneTimeINDCPA schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
-    (fun _ => PMF.pure d23) (fun _ => 1) :=
-  not_signcryptROMOneTimeINDCPA_constSetup schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1 d23
-    (ComputableInPolyTime.const 1) (Filter.Eventually.of_forall fun _ => le_rfl).frequently
+example : ¬ SigncryptROMOneTimeINDCPA schnorrDecodableGroups .sdss1
+    (fun _ => PMF.pure d23) (fun _ => 1) ∧
+    ¬ SigncryptROMOneTimeINDCPA schnorrDecodableGroups .sdss2
+      (fun _ => PMF.pure d23) (fun _ => 1) :=
+  ⟨not_signcryptROMOneTimeINDCPA_constSetup schnorrDecodableGroups .sdss1 d23
+      (ComputableInPolyTime.const 1) (Filter.Eventually.of_forall fun _ => le_rfl).frequently
+      (Or.inl rfl),
+    not_signcryptROMOneTimeINDCPA_constSetup schnorrDecodableGroups .sdss2 d23
+      (ComputableInPolyTime.const 1) (Filter.Eventually.of_forall fun _ => le_rfl).frequently
+      (Or.inr (by decide))⟩
 
 /-! ### Concrete and finite-control signcryption security checks -/
 
@@ -2146,24 +2247,25 @@ example :
     signcryptConcreteError 1 2 10 (23 : ℝ≥0)⁻¹ (45 / 529) < 1 ∧
       signcryptConcreteError 0 1 10 (23 : ℝ≥0)⁻¹ (990 / 12167 + (23 : ℝ≥0)⁻¹) < 1 ∧
       0 < (23 : ℝ≥0)⁻¹ - 1 / (2 : ℝ≥0) ^ 10 ∧
+      0 < ((21 : ℝ≥0) / (23 * 22)) - 1 / (2 : ℝ≥0) ^ 10 ∧
       Game.advantage
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d47) (fun _ => 1)
           { choose := fun _ _ => pure ⟨[false], [true], []⟩
             guess := fun inp => pure (inp.ciphertext.ct.headD false) }
           false 10)
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d47) (fun _ => 1)
           { choose := fun _ _ => pure ⟨[false], [true], []⟩
             guess := fun inp => pure (inp.ciphertext.ct.headD false) }
           true 10) = 0 ∧
       Game.advantage
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss2
+        (signcryptROMGame schnorrDecodableGroups .sdss2
           (fun _ => PMF.pure d47) (fun _ => 0)
           { choose := fun _ _ => pure ⟨[], [], []⟩
             guess := fun inp => pure (decide (inp.ciphertext.r == 0)) }
           false 10)
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss2
+        (signcryptROMGame schnorrDecodableGroups .sdss2
           (fun _ => PMF.pure d47) (fun _ => 0)
           { choose := fun _ _ => pure ⟨[], [], []⟩
             guess := fun inp => pure (decide (inp.ciphertext.r == 0)) }
@@ -2193,20 +2295,21 @@ example :
   refine ⟨by simp only [signcryptConcreteError]; norm_num,
     by simp only [signcryptConcreteError]; norm_num,
     by norm_num,
-    advantage_signcryptROMGame_zeroQuery schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+    by norm_num,
+    advantage_signcryptROMGame_zeroQuery schnorrDecodableGroups .sdss1
       (fun _ => PMF.pure d47) (fun _ => 1) _ 10 hQ₁ hQ₂,
-    advantage_signcryptROMGame_msgLen_zero schnorrDecodableGroups.toPrimeOrderGroupFamily
+    advantage_signcryptROMGame_msgLen_zero schnorrDecodableGroups
       .sdss2 (fun _ => PMF.pure d47)
       { choose := fun _ _ => pure ⟨[], [], []⟩
         guess := fun inp => pure (decide (inp.ciphertext.r == 0)) } rfl⟩
 
 -- Non-trivial `(0, 1)`-query CDH and DDH bounds on `signcryptUnitNonceAdversary` at `d47`.
 example :
-    (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+    (signcryptROMGame schnorrDecodableGroups .sdss1
         (fun _ => PMF.pure d47) (fun _ => 1)
         (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily (fun _ => 1))
         false 10).advantage
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d47) (fun _ => 1)
           (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily (fun _ => 1))
           true 10) ≤
@@ -2215,11 +2318,11 @@ example :
           (signcryptToWordCDHAdversary schnorrDecodableGroups .sdss1 (fun _ => 1)
             (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
               (fun _ => 1))) 10)) ∧
-      (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+      (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d47) (fun _ => 1)
           (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily (fun _ => 1))
           false 10).advantage
-          (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+          (signcryptROMGame schnorrDecodableGroups .sdss1
             (fun _ => PMF.pure d47) (fun _ => 1)
             (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
               (fun _ => 1))
@@ -2275,8 +2378,7 @@ example :
   rw [havg] at hcdh hddh
   exact ⟨hcdh, hddh⟩
 
--- Zero-key neutralization, unit-nonce exact/lower bounds, and unconditional insider
--- `1 - invAvg ≥ 1 / 2` breaks on both `d47` and `d23`.
+-- Zero-key neutralization, unit-nonce exact/lower bounds, and insider breaks on `d47` and `d23`.
 example :
     (signcryptZeroKeyAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily (fun _ => 1)).IsPPT ∧
       (((signcryptZeroKeyAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
@@ -2284,91 +2386,95 @@ example :
         ((signcryptZeroKeyAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
           (fun _ => 1)).guess ⟨10, ⟨d23, [], []⟩, ⟨[], 0, 0⟩, []⟩).IsQueryBounded 1) ∧
       Game.advantage
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d23) (fun _ => 1)
           (signcryptZeroKeyAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily (fun _ => 1))
           false 10)
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d23) (fun _ => 1)
           (signcryptZeroKeyAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily (fun _ => 1))
           true 10) = 0 ∧
       (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
           (fun _ => 1)).IsPPT ∧
       Game.advantage
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d23) (fun _ => 1)
           (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily (fun _ => 1))
           false 10)
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d23) (fun _ => 1)
           (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily (fun _ => 1))
           true 10) =
         (((10 : ℕ) : ℝ≥0) / 11) *
           ((schnorrDecodableGroups.sampleNonzeroExp 10 d23).eval 1).toNNReal ∧
-      (23 : ℝ≥0)⁻¹ - 1 / 2 ^ 10 ≤
+      ((21 : ℝ≥0) / (23 * 22)) - 1 / 2 ^ 10 ≤
         Game.advantage
-          (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss2
+          (signcryptROMGame schnorrDecodableGroups .sdss2
             (fun _ => PMF.pure d47) (fun _ => 1)
             (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
               (fun _ => 1))
             false 10)
-          (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss2
+          (signcryptROMGame schnorrDecodableGroups .sdss2
             (fun _ => PMF.pure d47) (fun _ => 1)
             (signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
               (fun _ => 1))
             true 10) ∧
       (1 - (23 : ℝ≥0)⁻¹) ≤
         Game.advantage
-          (signcryptInsiderROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+          (signcryptInsiderROMGame schnorrDecodableGroups .sdss1
             (fun _ => PMF.pure d47) (fun _ => 1)
             (signcryptInsiderAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
               (fun _ => 1)) false 10)
-          (signcryptInsiderROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+          (signcryptInsiderROMGame schnorrDecodableGroups .sdss1
             (fun _ => PMF.pure d47) (fun _ => 1)
             (signcryptInsiderAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
               (fun _ => 1)) true 10) ∧
-      ¬ SigncryptInsiderROMOneTimeINDCPA schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+      ¬ SigncryptInsiderROMOneTimeINDCPA schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d23) (fun _ => 1) ∧
-      ¬ SigncryptInsiderROMOneTimeINDCPA schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss2
+      ¬ SigncryptInsiderROMOneTimeINDCPA schnorrDecodableGroups .sdss2
           (fun _ => PMF.pure d47) (fun _ => 1) := by
   have hm10 : (1 : ℕ) ≤ (fun _ : ℕ => 1) 10 := le_rfl
   have hmFreq : ∃ᶠ n in Filter.atTop, 1 ≤ (fun _ : ℕ => 1) n :=
     (Filter.Eventually.of_forall fun _ => le_rfl).frequently
   have hun := @inv_order_sub_le_advantage_signcryptROMGame_unitNonce
-    schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss2 (fun _ => PMF.pure d47)
+    schnorrDecodableGroups .sdss2 (fun _ => PMF.pure d47)
     (fun _ => 1) 10 hm10
   rw [tsum_eq_single d47 (fun d hd => by simp [PMF.pure_apply, hd])] at hun
-  simp only [PMF.pure_apply, ↓reduceIte, one_mul, ENNReal.toNNReal_inv,
-    show schnorrDecodableGroups.toPrimeOrderGroupFamily.order d47 = 23 from rfl] at hun
+  simp only [PMF.pure_apply, ↓reduceIte, one_mul, ENNReal.toNNReal_div, ENNReal.toNNReal_mul,
+    show schnorrDecodableGroups.order d47 = 23 from rfl, Nat.reduceSub, Nat.cast_ofNat] at hun
   have hins := @advantage_signcryptInsiderROMGame_ge
-    schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1 (fun _ => PMF.pure d47)
+    schnorrDecodableGroups .sdss1 (fun _ => PMF.pure d47)
     (fun _ => 1) 10 hm10
   rw [tsum_eq_single d47 (fun d hd => by simp [PMF.pure_apply, hd])] at hins
   simp only [PMF.pure_apply, ↓reduceIte, one_mul, ENNReal.toNNReal_inv,
-    show schnorrDecodableGroups.toPrimeOrderGroupFamily.order d47 = 23 from rfl] at hins
+    show schnorrDecodableGroups.order d47 = 23 from rfl] at hins
   exact ⟨isPPT_signcryptZeroKeyAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
       (ComputableInPolyTime.const 1),
     isQueryBounded_signcryptZeroKeyAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
       (fun _ => 1) 10 ⟨d23, [], []⟩ ⟨10, ⟨d23, [], []⟩, ⟨[], 0, 0⟩, []⟩,
-    advantage_signcryptROMGame_zeroKey_eq_zero schnorrDecodableGroups.toPrimeOrderGroupFamily
+    advantage_signcryptROMGame_zeroKey_eq_zero schnorrDecodableGroups
       .sdss1 (fun _ => PMF.pure d23) (fun _ => 1) 10,
     isPPT_signcryptUnitNonceAdversary schnorrDecodableGroups.toPrimeOrderGroupFamily
       (ComputableInPolyTime.const 1),
-    @advantage_signcryptROMGame_unitNonce_eq schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+    @advantage_signcryptROMGame_unitNonce_eq schnorrDecodableGroups .sdss1
       d23 (fun _ => 1) 10 hm10,
     hun,
     hins,
-    not_signcryptInsiderROMOneTimeINDCPA schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
-      (fun _ => PMF.pure d23) (ComputableInPolyTime.const 1) hmFreq,
-    not_signcryptInsiderROMOneTimeINDCPA schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss2
-      (fun _ => PMF.pure d47) (ComputableInPolyTime.const 1) hmFreq⟩
+    not_signcryptInsiderROMOneTimeINDCPA schnorrDecodableGroups .sdss1
+      (fun _ => PMF.pure d23) (ComputableInPolyTime.const 1) hmFreq (Or.inl rfl),
+    not_signcryptInsiderROMOneTimeINDCPA schnorrDecodableGroups .sdss2
+      (fun _ => PMF.pure d47) (ComputableInPolyTime.const 1) hmFreq
+      (Or.inr (Filter.Eventually.of_forall fun _ d hd => by
+        simp only [PMF.support_pure, Set.mem_singleton_iff] at hd
+        subst hd
+        decide))⟩
 
 -- Concrete `(2, 1)`-query `(t, q)` CDH compilation on multi-query `toySigncryptAdversary` at `d47`.
 example :
     Game.advantage
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d47) (fun _ => 4) toySigncryptAdversary false 10)
-        (signcryptROMGame schnorrDecodableGroups.toPrimeOrderGroupFamily .sdss1
+        (signcryptROMGame schnorrDecodableGroups .sdss1
           (fun _ => PMF.pure d47) (fun _ => 4) toySigncryptAdversary true 10) ≤
       signcryptConcreteError 2 1 10 (23 : ℝ≥0)⁻¹
         (Game.succProbability (schnorrDecodableGroups.cdhWordGame (fun _ => PMF.pure d47)
