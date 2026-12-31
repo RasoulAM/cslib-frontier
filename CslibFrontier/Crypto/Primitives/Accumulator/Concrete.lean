@@ -414,24 +414,29 @@ theorem succWithin_merkleDynamicAccumulator_memSoundness_of_collision
   refine (succProbability_merkleDynamicAccumulator_memSoundnessGame_le
     (keyDist n) H (enc n) n (adv n)).trans ?_
   simpa only [collisionGameFor, Game.withSetup, collisionExperiment, Game.witnessSearch,
-    isCollisionFor_eq_isCollision, id_eq, rhl_inline] using hCR n r _ hadv
+    isCollisionFor_eq_isCollision, isCollision, id_eq, rhl_inline] using hCR n r _ hadv
 
-/-- Concrete `Game.SuccWithin` position-binding bound for `merkleVC` from `collisionGameFor`. -/
+/-- Concrete `Game.SuccWithin` position-binding bound for `merkleVC` from domain-restricted
+`collisionGameFor` on `merkleHashDomain leafSpace` ([BonehShoup2023], §8.9). -/
 theorem succWithin_merkleVC_positionBinding_of_collision
     {Resource : Type*}
-    (keyDist : ℕ → PMF (List Bool)) (H : List Bool → List Bool → List Bool) (q : ℕ → ℕ)
+    (keyDist : ℕ → PMF (List Bool)) (H : List Bool → List Bool → List Bool)
+    (leafSpace : ℕ → List Bool → Bool) (ℓ q : ℕ → ℕ)
+    (hlen : ∀ n, ∀ k ∈ (keyDist n).support, ∀ x, (H k x).length = ℓ n)
     {Within : ℕ → Resource → CollisionFinderFor (List Bool) → Prop}
     {ε : ℕ → Resource → ℝ≥0}
-    (hCR : Game.SuccWithin (collisionGameFor keyDist H (fun _ _ _ => true)) Within ε) :
+    (hCR : Game.SuccWithin
+      (collisionGameFor keyDist H (fun n _ => merkleHashDomain leafSpace (ℓ n))) Within ε) :
     Game.SuccWithin
       (fun (adv : ∀ n, List Bool →
           ProbComp (PositionEquivocation (q n) (List Bool) (List Bool) (List (List Bool)))) n =>
-        (merkleVC (keyDist n) H (q n)).positionBindingGame (adv n))
+        (merkleVC (keyDist n) H (leafSpace (ℓ n)) (ℓ n) (q n)).positionBindingGame (adv n))
       (fun n r adv => Within n r fun m k => merkleVCExtractCollision H k <$> adv m k) ε := by
   intro n r adv hadv
-  refine (succProbability_merkleVC_positionBindingGame_le (keyDist n) H (q n) n (adv n)).trans ?_
+  refine (succProbability_merkleVC_positionBindingGame_le (keyDist n) H leafSpace (ℓ n) (q n)
+    (hlen n) (adv n)).trans ?_
   simpa only [collisionGameFor, Game.withSetup, collisionExperiment, Game.witnessSearch,
-    isCollisionFor_eq_isCollision, id_eq, rhl_inline] using hCR n r _ hadv
+    isCollisionFor_eq_isCollision, isCollision, id_eq, rhl_inline] using hCR n r _ hadv
 
 /-- Concrete `Game.SuccWithin` position-binding bound for `catalanoFioreVC` from root-extraction
 search over `CFParams.Valid` setup distributions. -/
@@ -738,16 +743,19 @@ theorem not_succWithin_merkleDynamicAccumulator_memSoundness_of_collision
       H k (merkleTaggedLeaf (enc n₀) x₁) := rfl
   rw [hroot, hpath, hcol k hk]
 
-/-- **Colliding-hash sharpness on `merkleVC`**: at length `q n₀ = 1`, whenever `m₀ ≠ m₁` collide
-under `H k` across `(keyDist n₀).support`, opening `H k m₀` at `0` to both `m₀` and `m₁` breaks
-`positionBindingGame` with probability `1`. -/
+/-- **Colliding-hash sharpness on `merkleVC`**: at length `q n₀ = 1`, whenever valid leaves
+`m₀ ≠ m₁` collide under `H k` with `ℓ n₀`-bit digest across `(keyDist n₀).support`, opening
+`H k m₀` at `0` to both `m₀` and `m₁` breaks `positionBindingGame` with probability `1`. -/
 theorem not_succWithin_merkleVC_positionBinding_of_collision {Resource : Type*}
-    (keyDist : ℕ → PMF (List Bool)) (H : List Bool → List Bool → List Bool) (q : ℕ → ℕ)
+    (keyDist : ℕ → PMF (List Bool)) (H : List Bool → List Bool → List Bool)
+    (leafValid : ℕ → List Bool → Bool) (ℓ q : ℕ → ℕ)
     (Within : ℕ → Resource →
       (∀ n, List Bool → ProbComp (PositionEquivocation (q n) (List Bool) (List Bool)
         (List (List Bool)))) → Prop)
     (ε : ℕ → Resource → ℝ≥0) {n₀ : ℕ} {r₀ : Resource} (hq : q n₀ = 1)
     {m₀ m₁ : List Bool} (hm : m₀ ≠ m₁)
+    (hleaf₀ : leafValid n₀ m₀ = true) (hleaf₁ : leafValid n₀ m₁ = true)
+    (hlen : ∀ k ∈ (keyDist n₀).support, (H k m₀).length = ℓ n₀)
     (hcol : ∀ k ∈ (keyDist n₀).support, H k m₀ = H k m₁)
     (adv : ∀ n, List Bool → ProbComp (PositionEquivocation (q n) (List Bool) (List Bool)
       (List (List Bool))))
@@ -755,17 +763,18 @@ theorem not_succWithin_merkleVC_positionBinding_of_collision {Resource : Type*}
       ProbComp.eval (adv n₀ k) = PMF.pure ⟨H k m₀, ⟨0, by omega⟩, m₀, m₁, [], []⟩)
     (hw : Within n₀ r₀ adv) (hε : ε n₀ r₀ < 1) :
     ¬ Game.SuccWithin
-        (fun a n => (merkleVC (keyDist n) H (q n)).positionBindingGame (a n)) Within ε := by
+        (fun a n => (merkleVC (keyDist n) H (leafValid n) (ℓ n) (q n)).positionBindingGame (a n))
+        Within ε := by
   refine not_succWithin_positionBindingGame_of_equivocator
-    (fun n => merkleVC (keyDist n) H (q n)) Within ε
+    (fun n => merkleVC (keyDist n) H (leafValid n) (ℓ n) (q n)) Within ε
     (fun k => ⟨H k m₀, ⟨0, by omega⟩, m₀, m₁, [], []⟩) (fun k hk => ?_) adv hadv hw hε
-  have hclog : ([] : List (List Bool)).length = Nat.clog 2 (q n₀) := by
-    rw [hq, Nat.clog_one_right, List.length_nil]
+  have hclog : Nat.clog 2 (q n₀) = 0 := by
+    rw [hq, Nat.clog_one_right]
   have hm₀ : merkleRootOfPath H k m₀ 0 [] = H k m₀ := rfl
   have hm₁ : merkleRootOfPath H k m₁ 0 [] = H k m₁ := rfl
   refine ⟨hm, ?_, ?_⟩
-  · simp [merkleVC, hm₀, hclog]
-  · simp [merkleVC, hm₁, hclog, hcol k hk]
+  · simp [merkleVC, merkleVerify, hleaf₀, hlen k hk, hclog, hm₀]
+  · simp [merkleVC, merkleVerify, hleaf₁, hclog, hm₁, ← hcol k hk, hlen k hk]
 
 end SharpnessSeparations
 
