@@ -125,7 +125,9 @@ example (n : ℕ) {cts₁ cts₂ cts₃ : List (List Bool)}
   ⟨decryptBits_xorCiphertexts (gen := constKeyGen) (mem_support_keyGen_k21 n) hcts₁ hcts₂,
    decryptBits_xorCiphertexts (gen := constKeyGen) (mem_support_keyGen_k21 n) hcts₁ hcts₃⟩
 
-/-- Exercise 15.11 exact distributional XOR homomorphism and re-randomization on `k21`. -/
+/-- Abstract ideal-sampler (`idealEncrypt`) exact distributional XOR homomorphism and
+re-randomization on `k21` (not the implemented fair-bit sampler `encrypt`; see
+`encrypt_vs_idealEncrypt_homomorphism_witnesses` below for the real-vs-ideal distinction). -/
 example (b₁ b₂ : Bool) :
     (do
       let ct₁ ← idealEncrypt k21.modulus k21.zUnit b₁
@@ -145,6 +147,79 @@ example (m : Bool) :
   have hpk : (21, 20) = (k21.modulus, k21.zUnit.val.val) := Prod.ext rfl k21.val_zUnit.symm
   rw [hpk]
   exact rerandomize_idealEncrypt_eq k21.modulus k21.zUnit 1 m
+
+/-- Positive and negative regression witnesses for the real fair-bit `encrypt` vs abstract
+`idealEncrypt` XOR homomorphism distinction on both Blum key `k21` (`N = 21 = 3 * 7`, `z = 20`)
+and non-Blum modulus `d15` (`N = 15 = 3 * 5`, `z = 2 ∈ QNR_{15}^{+1}`):
+- Positive: `encrypt` is within `1 / 2 ^ (n + 1)` of `idealEncrypt`, and `mulCiphertexts`
+  satisfies `1 / 2 ^ n` statistical XOR homomorphism (both for one fixed supported ciphertext,
+  covering re-randomization at `b₂ = false`, and for two independent encryptions) alongside exact
+  distributional equality for `idealEncrypt`.
+- Negative: the actual fair-bit sampler `encrypt` strictly loses mass at the fallback ciphertext
+  and provably refutes exact distributional XOR homomorphism at every `n : ℕ` and all `b₁ b₂`. -/
+theorem encrypt_vs_idealEncrypt_homomorphism_witnesses (n : ℕ) (b₁ b₂ : Bool) {ct₁ : List Bool}
+    (hct₁ : ct₁ ∈ (ProbComp.eval (encrypt n (encProd encNat encNat (21, 20)) b₁)).support) :
+    let pk21 := encProd encNat encNat (21, 20)
+    let pk15 := encProd encNat encNat (15, 2)
+    CloseTo (ProbComp.eval (encrypt n pk21 b₁))
+      (idealEncrypt k21.modulus k21.zUnit b₁) ↑(1 / 2 ^ (n + 1) : ℝ≥0) ∧
+    CloseTo ((ProbComp.eval (encrypt n pk21 b₂)).map (mulCiphertexts pk21 ct₁))
+      (ProbComp.eval (encrypt n pk21 (b₁ ^^ b₂))) ↑(1 / 2 ^ n : ℝ≥0) ∧
+    CloseTo (ProbComp.eval (do
+        let c₁ ← encrypt n pk21 b₁
+        let c₂ ← encrypt n pk21 b₂
+        return mulCiphertexts pk21 c₁ c₂))
+      (ProbComp.eval (encrypt n pk21 (b₁ ^^ b₂))) ↑(1 / 2 ^ n : ℝ≥0) ∧
+    (ProbComp.eval (do
+        let c₁ ← encrypt n pk21 b₁
+        let c₂ ← encrypt n pk21 b₂
+        return mulCiphertexts pk21 c₁ c₂))
+      (encNat (ciphertext 21 20 (b₁ ^^ b₂) 1)) <
+      (ProbComp.eval (encrypt n pk21 (b₁ ^^ b₂)))
+        (encNat (ciphertext 21 20 (b₁ ^^ b₂) 1)) ∧
+    ProbComp.eval (do
+        let c₁ ← encrypt n pk21 b₁
+        let c₂ ← encrypt n pk21 b₂
+        return mulCiphertexts pk21 c₁ c₂) ≠
+      ProbComp.eval (encrypt n pk21 (b₁ ^^ b₂)) ∧
+    CloseTo (ProbComp.eval (do
+        let c₁ ← encrypt n pk15 b₁
+        let c₂ ← encrypt n pk15 b₂
+        return mulCiphertexts pk15 c₁ c₂))
+      (ProbComp.eval (encrypt n pk15 (b₁ ^^ b₂))) ↑(1 / 2 ^ n : ℝ≥0) ∧
+    ProbComp.eval (do
+        let c₁ ← encrypt n pk15 b₁
+        let c₂ ← encrypt n pk15 b₂
+        return mulCiphertexts pk15 c₁ c₂) ≠
+      ProbComp.eval (encrypt n pk15 (b₁ ^^ b₂)) := by
+  let z15 : (ZMod (d15.p * d15.q))ˣ := ZMod.unitOfCoprime 2 (by decide)
+  have hz21 : k21.zUnit.val.val = 20 := k21.val_zUnit
+  have hz15 : z15.val.val = 2 := by
+    change ((2 : ℕ) : ZMod 15).val = 2
+    exact ZMod.val_natCast_of_lt (by decide)
+  have hpk21 : encProd encNat encNat (21, 20) =
+      encProd encNat encNat (d21.p * d21.q, k21.zUnit.val.val) := by
+    rw [hz21]
+    rfl
+  have hpk15 : encProd encNat encNat (15, 2) =
+      encProd encNat encNat (d15.p * d15.q, z15.val.val) := by
+    rw [hz15]
+    rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hpk21]
+    exact closeTo_encrypt_idealEncrypt d21 n k21.zUnit b₁
+  · rw [hpk21] at hct₁ ⊢
+    exact closeTo_mulCiphertexts_encrypt d21 n k21.zUnit b₁ b₂ hct₁
+  · rw [hpk21]
+    exact closeTo_mulCiphertexts d21 n k21.zUnit b₁ b₂
+  · rw [hpk21, ← hz21]
+    exact eval_mulCiphertexts_encrypt_apply_fallback_lt d21 n k21.zUnit b₁ b₂
+  · rw [hpk21]
+    exact eval_mulCiphertexts_encrypt_ne_encrypt d21 n k21.zUnit b₁ b₂
+  · rw [hpk15]
+    exact closeTo_mulCiphertexts d15 n z15 b₁ b₂
+  · rw [hpk15]
+    exact eval_mulCiphertexts_encrypt_ne_encrypt d15 n z15 b₁ b₂
 
 /- ### Blum-modulus key generation on the constant modulus `21` -/
 

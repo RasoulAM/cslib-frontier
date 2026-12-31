@@ -29,13 +29,14 @@ Concrete error-bound and attack counterparts to
 * statistical nonresidue rejection failure and adaptive single-bit and bitwise multi-bit
   decryption-error games (`qnrSampleFailGame`, `textbookDecryptErrorGame`,
   `textbookWordDecryptErrorGame`) bounded by `1 / 2 ^ (n + 1)` and `1 / 2 ^ n` over arbitrary
-  resource predicates `Within`, modeling [KatzLindell2020], Construction 15.28 (p. 555) and its
-  bitwise extension via Claim 12.7 and Eq. (12.1) (p. 408), with the concrete capped-sampling error
-  bounds attributed to the library adaptation;
+  resource predicates `Within`, modeling [KatzLindell2020], Construction 15.28 (p. 555; locator
+  not verified) and its bitwise extension via Claim 12.7 and Eq. (12.1) (p. 408), with the
+  concrete capped-sampling error bounds attributed to the library adaptation;
 * exact `= 1` attacks when key generation uses a quadratic residue `z` (`alwaysTrueMsg` in
   `fixedKeyDecryptErrorGame`) or a `jacobiNegSet` unit `z` (`wordJacobiAttackAdversary` on
   `Encryption.publicKeyGameOn` with `Encryption.validBoundedWords maxLen`, illustrating necessity
-  of the QR condition in [KatzLindell2020], Theorem 15.29, pp. 554–556, for bitwise encryption).
+  of the QR condition in [KatzLindell2020], Theorem 15.29, pp. 554-556, locator not verified, for
+  bitwise encryption).
 
 Both statistical/structural attacks and finite-control concrete QR-to-IND-CPA transfers are included
 over parameterized modulus generators `gen` (`#5293` §3, `#5285`, `#11120`), building on the shared
@@ -79,10 +80,11 @@ included here (and Exercise 15.12 on p. 568 treats a distinct Blum-modulus `-1` 
 ## References
 
 * [J. Katz, Y. Lindell, *Introduction to Modern Cryptography*, 3rd ed.][KatzLindell2020],
-  Construction 15.28 (p. 555) and Theorem 15.29 (pp. 554–556) for the single-bit scheme and QR
-  reduction argument, and Claim 12.7 and Eq. (12.1) (p. 408) for the bitwise multi-bit extension
-  (concrete capped-sampling errors `1 / 2 ^ (n + 1)` and `1 / 2 ^ n` and any factor-2 bounded-word
-  transfer are library adaptations).
+  Construction 15.28 (p. 555) and Theorem 15.29 (pp. 554-556; item and page locators not verified
+  against the source) for the single-bit scheme and QR reduction argument, and Claim 12.7 and
+  Eq. (12.1) (p. 408) for the bitwise multi-bit extension (concrete capped-sampling errors
+  `1 / 2 ^ (n + 1)` and `1 / 2 ^ n` and any factor-2 bounded-word transfer are library
+  adaptations).
 -/
 
 public section

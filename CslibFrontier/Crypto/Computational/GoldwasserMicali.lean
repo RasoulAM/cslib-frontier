@@ -32,9 +32,11 @@ import CslibFrontier.Tactic.UniformRelabel
 /-!
 # Goldwasser-Micali public-key encryption
 
-The Goldwasser-Micali probabilistic public-key encryption scheme ([KatzLindell2020], Section 15.4.4,
-Construction 15.28, Theorem 15.29, and Exercises 15.11-15.12) over distinct odd primes `p ≠ q` with
-modulus `N = p * q` and public nonresidue `z ∈ QNR_N^{+1}`:
+Goldwasser-Micali public-key encryption parameterized by an external key or modulus generator
+(after [KatzLindell2020], Section 15.4.4, Construction 15.28, Theorem 15.29, and Exercises
+15.11-15.12; item locators not verified against the source, and native prime-pair modulus
+generation remains tracked in #5293 §3) over distinct odd primes `p ≠ q` with modulus `N = p * q`
+and public nonresidue `z ∈ QNR_N^{+1}`:
 
 * **Keys** (`KeyDesc`, `keyGen`, `KeyDesc.ofBlum`, `blumKeyGen`): `pk = ⟨N, z⟩` and
   `sk = ⟨p, q⟩`, with `z = N - 1` (`-1 mod N ∈ QNR_N^{+1}`) for Blum moduli ([KatzLindell2020],
@@ -50,23 +52,32 @@ modulus `N = p * q` and public nonresidue `z ∈ QNR_N^{+1}`:
   (`validCiphertext (p * q) ct`), returning `some (decryptNat p q c)` on valid inputs and failing
   closed to `none` on non-units, out-of-range residues, non-canonical bitstrings, or malformed
   secret keys (`decrypt_encrypt`).
-* **Validated XOR homomorphism** (`mulCiphertexts`, `xorCiphertexts`; [KatzLindell2020],
-  Definition 15.14 and Exercise 15.11): `mulCiphertexts` validates `pk`, `ct₁`, and `ct₂` before
-  multiplying modulo `N` (failing closed to `[]` on malformed inputs), preserves plaintext XOR on
-  valid ciphertexts (`decrypt_mulCiphertexts`), lifts componentwise via `xorCiphertexts`
-  (`decryptBits_xorCiphertexts`), and for ideal unit-sampling encryption (`idealEncrypt`) both
-  independent multiplication (`idealEncrypt_mulCiphertexts_eq`) and re-randomization
-  (`rerandomize_idealEncrypt_eq`) match the fresh ciphertext distribution.
-* **IND-CPA security from quadratic residuosity** (Blum-modulus variant of the security theorem
-  in [KatzLindell2020], Section 15.4.4; locator not verified): `indcpa_blumGoldwasserMicali`
-  proves single-bit `Encryption.INDCPA` for `(blumKeyGen gen, encrypt)` assuming only
-  `QuadraticResiduosityHard` relative to `gen` and Blum moduli (with no prime bit-length lower
-  bound). Its reduction `blumQRDistinguisher` encrypts `m₀` and multiplies the ciphertext by the
-  challenge when `m₀ ≠ m₁`; it is certified strict PPT (`isPPTOn_blumQRDistinguisher`) and loses
-  only `2 / 2 ^ n` (`advantage_blumGame_le_qr`). Without any prime-size upper or lower bound,
-  `indcpaOn_validBoundedWords_blumGoldwasserMicali` lifts this to length-bounded bitwise
-  `Encryption.INDCPAOn (Encryption.validBoundedWords maxLen)` for any unary polynomial-time cap
-  `maxLen`. When prime bit-lengths are polynomially bounded above in `n`,
+* **Validated XOR homomorphism and real-vs-ideal distinction** (`mulCiphertexts`,
+  `xorCiphertexts`; after [KatzLindell2020], Definition 15.14 and Exercise 15.11, locators not
+  verified): `mulCiphertexts` validates `pk`, `ct₁`, and `ct₂` before multiplying modulo `N`
+  (failing closed to `[]` on malformed inputs), preserves plaintext XOR on valid ciphertexts
+  (`decrypt_mulCiphertexts`), and lifts componentwise via `xorCiphertexts`
+  (`decryptBits_xorCiphertexts`). For the abstract uniform-unit law `idealEncrypt` (not the
+  implemented fair-bit sampler `encrypt`), both independent multiplication
+  (`idealEncrypt_mulCiphertexts_eq`) and re-randomization (`rerandomize_idealEncrypt_eq`) match
+  the fresh ideal ciphertext distribution. For the implemented capped fair-bit sampler `encrypt`
+  (`sampleUnitMod`), exact distributional XOR equality provably fails at every security parameter
+  `n` on every valid `ModulusDesc` and unit `y` (`eval_mulCiphertexts_encrypt_apply_fallback_lt`,
+  `eval_mulCiphertexts_encrypt_ne_encrypt`), while `encrypt` lies within `1 / 2 ^ (n + 1)`
+  statistical distance of `idealEncrypt` (`closeTo_encrypt_idealEncrypt`) and `mulCiphertexts`
+  satisfies `1 / 2 ^ n` statistical XOR homomorphism (`closeTo_mulCiphertexts_encrypt`,
+  `closeTo_mulCiphertexts`).
+* **IND-CPA security from quadratic residuosity** (parameterized Blum-modulus `-1` step toward
+  #5293, after [KatzLindell2020], Section 15.4.4, Theorem 15.29; locator not verified, native
+  prime-pair modulus generation tracked in #5293 §3): `indcpa_blumGoldwasserMicali` proves
+  single-bit `Encryption.INDCPA` for `(blumKeyGen gen, encrypt)` relative to a caller-supplied
+  Blum-modulus generator `gen` assuming only `QuadraticResiduosityHard` relative to `gen` (with
+  no prime bit-length lower bound). Its reduction `blumQRDistinguisher` encrypts `m₀` and
+  multiplies the ciphertext by the challenge when `m₀ ≠ m₁`; it is certified strict PPT
+  (`isPPTOn_blumQRDistinguisher`) and loses only `2 / 2 ^ n` (`advantage_blumGame_le_qr`). Without
+  any prime-size upper or lower bound, `indcpaOn_validBoundedWords_blumGoldwasserMicali` lifts this
+  to length-bounded bitwise `Encryption.INDCPAOn (Encryption.validBoundedWords maxLen)` for any
+  unary polynomial-time cap `maxLen`. When prime bit-lengths are polynomially bounded above in `n`,
   `wordINDCPA_blumGoldwasserMicali` provides the Blum-modulus multi-bit step toward #5293 (after
   [KatzLindell2020], Section 15.4.4 and Exercise 15.12, locator not verified; not the textbook
   `QNR_N^{+1}` key-generator endpoint) for `(blumKeyGen gen, encryptWord)` with validated word
@@ -91,7 +102,7 @@ modulus `N = p * q` and public nonresidue `z ∈ QNR_N^{+1}`:
 
 * [J. Katz, Y. Lindell, *Introduction to Modern Cryptography*][KatzLindell2020], Section 15.4.4
   (Construction 15.28 and Theorem 15.29, pp. 553-556), Definition 15.14 (p. 537), and
-  Exercises 15.11-15.12 (p. 568).
+  Exercises 15.11-15.12 (p. 568); item and page locators not verified against the source.
 -/
 
 @[expose] public section
@@ -356,15 +367,17 @@ private theorem coprime_of_mem_support_sampleUnitMod {n N r : ℕ}
 
 /-! ### Word-level 1-bit scheme and efficiency certificates -/
 
-/-- **Goldwasser-Micali key generation** ([KatzLindell2020], Construction 15.28): draw `k ← gen n`
-and output `pk = ⟨N, z⟩` and `sk = ⟨p, q⟩`. -/
+/-- **Goldwasser-Micali key generation** (parameterized by an external valid-key sampler `gen`;
+after [KatzLindell2020], Construction 15.28, locator not verified): draw `k ← gen n` and output
+`pk = ⟨N, z⟩` and `sk = ⟨p, q⟩`. -/
 noncomputable def keyGen (gen : ℕ → ProbComp KeyDesc) (n : ℕ) :
     ProbComp (List Bool × List Bool) := do
   let k ← gen n
   return (encProd encNat encNat (k.modulus, k.z), encProd encNat encNat (k.p, k.q))
 
-/-- **Goldwasser-Micali 1-bit encryption** ([KatzLindell2020], Construction 15.28) under
-`pk = ⟨N, z⟩`: validates `validPublicKey pk`, samples a unit `r ← sampleUnitMod n N`, and outputs
+/-- **Goldwasser-Micali 1-bit encryption** (library-adapted capped fair-bit sampler for
+[KatzLindell2020], Construction 15.28, locator not verified) under `pk = ⟨N, z⟩`: validates
+`validPublicKey pk`, samples a unit `r ← sampleUnitMod n N`, and outputs
 `encNat (ciphertext N z m r)`, failing closed to `pure []` on malformed public keys. -/
 noncomputable def encrypt (n : ℕ) (pk : List Bool) (m : Bool) : ProbComp (List Bool) :=
   if validPublicKey pk then do
@@ -375,9 +388,10 @@ noncomputable def encrypt (n : ℕ) (pk : List Bool) (m : Bool) : ProbComp (List
   else
     pure []
 
-/-- **Goldwasser-Micali decryption** ([KatzLindell2020], Construction 15.28) under `sk = ⟨p, q⟩`:
-validates `validSecretKey sk` and `validCiphertext (p * q) ct`, returning `some (decryptNat p q c)`
-on valid inputs and `none` otherwise. -/
+/-- **Goldwasser-Micali decryption** (validated variant of [KatzLindell2020], Construction 15.28,
+locator not verified) under `sk = ⟨p, q⟩`: validates `validSecretKey sk` and
+`validCiphertext (p * q) ct`, returning `some (decryptNat p q c)` on valid inputs and `none`
+otherwise. -/
 def decrypt (sk ct : List Bool) : Option Bool :=
   let p := ofBits (undelimit sk)
   let q := ofBits (dropDelimited sk)
@@ -386,8 +400,9 @@ def decrypt (sk ct : List Bool) : Option Bool :=
   else
     none
 
-/-- **Homomorphic XOR combiner** ([KatzLindell2020], Exercise 15.11): validates `pk`, `ct₁`, and
-`ct₂`, multiplies canonical unit ciphertexts modulo `N`, and fails closed to `[]` otherwise. -/
+/-- **Homomorphic XOR combiner** (validated variant of [KatzLindell2020], Exercise 15.11, locator
+not verified): validates `pk`, `ct₁`, and `ct₂`, multiplies canonical unit ciphertexts modulo `N`,
+and fails closed to `[]` otherwise. -/
 def mulCiphertexts (pk ct₁ ct₂ : List Bool) : List Bool :=
   let N := ofBits (undelimit pk)
   if validPublicKey pk && validCiphertext N ct₁ && validCiphertext N ct₂ then
@@ -565,8 +580,8 @@ theorem KeyDesc.decrypt_encrypt (k : KeyDesc) {n : ℕ} (m : Bool) {ct : List Bo
   rw [decrypt_encProd (validSecretKey_modulusDesc k.toModulusDesc) hvc.2.1 hvc.2.2,
     k.decryptNat_ciphertext hr m]
 
-/-- **Perfect correctness of Goldwasser-Micali encryption** ([KatzLindell2020],
-Construction 15.28). -/
+/-- **Perfect correctness of Goldwasser-Micali encryption** (for any external valid-key sampler
+`gen`; after [KatzLindell2020], Construction 15.28, locator not verified). -/
 theorem decrypt_encrypt {gen : ℕ → ProbComp KeyDesc} {n : ℕ} {keys : List Bool × List Bool}
     (hkeys : keys ∈ (ProbComp.eval (keyGen gen n)).support) (m : Bool) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (encrypt n keys.1 m)).support) :
@@ -575,8 +590,8 @@ theorem decrypt_encrypt {gen : ℕ → ProbComp KeyDesc} {n : ℕ} {keys : List 
   dsimp only at hct ⊢
   exact k.decrypt_encrypt m hct
 
-/-- **Preservation of plaintext XOR under ciphertext multiplication** ([KatzLindell2020],
-Definition 15.14 and Exercise 15.11, first clause). -/
+/-- **Preservation of plaintext XOR under ciphertext multiplication** (after [KatzLindell2020],
+Definition 15.14 and Exercise 15.11, first clause; locators not verified). -/
 theorem decrypt_mulCiphertexts {gen : ℕ → ProbComp KeyDesc} {n : ℕ} {keys : List Bool × List Bool}
     (hkeys : keys ∈ (ProbComp.eval (keyGen gen n)).support) {b₁ b₂ : Bool} {ct₁ ct₂ : List Bool}
     (hct₁ : ct₁ ∈ (ProbComp.eval (encrypt n keys.1 b₁)).support)
@@ -613,9 +628,10 @@ noncomputable def idealEncrypt (N : ℕ) [NeZero N] (z : (ZMod N)ˣ) (m : Bool) 
     PMF (List Bool) :=
   (idealEncryptUnit N z m).map fun u => encNat u.val.val
 
-/-- **Ciphertext re-randomization** ([KatzLindell2020], Exercise 15.11): multiplying any fixed
-ciphertext `(if m then z else 1) * r₀ ^ 2` by `r ^ 2` for a uniform unit `r` yields
-`idealEncryptUnit N z m`. -/
+/-- **Ideal unit-level ciphertext re-randomization** (abstract uniform-unit stand-in for
+[KatzLindell2020], Exercise 15.11, locator not verified; does not assert exact equality for the
+capped fair-bit sampler `encrypt`): multiplying any fixed ciphertext `(if m then z else 1) * r₀ ^ 2`
+by `r ^ 2` for a uniform unit `r` yields `idealEncryptUnit N z m`. -/
 theorem rerandomize_idealEncryptUnit_eq (N : ℕ) [NeZero N] (z r₀ : (ZMod N)ˣ) (m : Bool) :
     ((PMF.uniformOfFintype (ZMod N)ˣ).map fun r => ((if m then z else 1) * r₀ ^ 2) * r ^ 2) =
       idealEncryptUnit N z m := by
@@ -640,8 +656,10 @@ private theorem mulCiphertexts_unit_val {N : ℕ} [NeZero N] (a u v : (ZMod N)ˣ
       validCiphertext_unit_val hN u, validCiphertext_unit_val hN v, Bool.and_self, ↓reduceIte,
       mulCiphertextsNat_unit_val]
 
-/-- Word-level ciphertext re-randomization via `mulCiphertexts` with a fresh draw from
-`idealEncrypt N z false`. -/
+/-- Word-level ciphertext re-randomization for the abstract uniform-unit law `idealEncrypt` via
+`mulCiphertexts` with a fresh draw from `idealEncrypt N z false` (stand-in for ideal unit sampling,
+not the capped fair-bit sampler `encrypt`; see `closeTo_mulCiphertexts_encrypt` for the `1 / 2 ^ n`
+statistical analogue). -/
 theorem rerandomize_idealEncrypt_eq (N : ℕ) [NeZero N] (z r₀ : (ZMod N)ˣ) (m : Bool) :
     (do
       let ct ← idealEncrypt N z false
@@ -663,7 +681,9 @@ theorem idealEncryptUnit_map_mul (N : ℕ) [NeZero N] (z s : (ZMod N)ˣ) (m b : 
   funext r
   cases m <;> cases b <;> simp [pow_two, mul_comm, mul_left_comm]
 
-/-- **Distributional XOR homomorphism on `(ZMod N)ˣ`** ([KatzLindell2020], Exercise 15.11). -/
+/-- **Ideal distributional XOR homomorphism on `(ZMod N)ˣ`** (abstract uniform-unit stand-in for
+[KatzLindell2020], Exercise 15.11, locator not verified; exact equality fails for the capped
+fair-bit sampler `encrypt`). -/
 theorem idealEncryptUnit_mul_eq (N : ℕ) [NeZero N] (z : (ZMod N)ˣ) (b₁ b₂ : Bool) :
     (do
       let c₁ ← idealEncryptUnit N z b₁
@@ -675,9 +695,16 @@ theorem idealEncryptUnit_mul_eq (N : ℕ) [NeZero N] (z : (ZMod N)ˣ) (b₁ b₂
   simp only [idealEncryptUnit, PMF.map, rhl_inline] at h ⊢
   simp only [h, PMF.bind_const]
 
-/-- **Exercise 15.11** ([KatzLindell2020], p. 568, and Definition 15.14, second clause):
-multiplying two independent ideal ciphertexts of `b₁` and `b₂` with `mulCiphertexts` produces the
-exact fresh ciphertext distribution `idealEncrypt N z (b₁ ^^ b₂)`. -/
+/-- **Ideal-sampler distributional XOR homomorphism** (abstract uniform-unit stand-in for
+[KatzLindell2020], Exercise 15.11, p. 568, and Definition 15.14, second clause; locators not
+verified): multiplying two independent ideal ciphertexts of `b₁` and `b₂` with `mulCiphertexts`
+produces the exact fresh ideal ciphertext distribution `idealEncrypt N z (b₁ ^^ b₂)`.
+
+This exact distributional equality holds only for the abstract uniform-unit law `idealEncrypt`,
+**not** for the implemented capped fair-bit encryption algorithm `encrypt`, which provably violates
+exact distributional XOR homomorphism at every security parameter `n`
+(`eval_mulCiphertexts_encrypt_ne_encrypt`); see `closeTo_mulCiphertexts_encrypt` and
+`closeTo_mulCiphertexts` for the `1 / 2 ^ n` statistical closeness bounds on `encrypt`. -/
 theorem idealEncrypt_mulCiphertexts_eq (N : ℕ) [NeZero N] (z : (ZMod N)ˣ) (b₁ b₂ : Bool) :
     (do
       let ct₁ ← idealEncrypt N z b₁
@@ -738,10 +765,12 @@ private theorem unitPred_iff_mem {N : ℕ} [NeZero N] (hN : 1 < N) (r : ℕ) :
       Nat.pos_of_ne_zero fun h0 => hN.ne' ((Nat.coprime_zero_left _).mp (h0 ▸ hcop))
     exact ⟨hpos, u.val.val_lt, hcop⟩
 
+private def unitRejectionSpec (d : ModulusDesc) : BlockRejectionSpec ℕ :=
+  natPredRejectionSpec (encNat (d.p * d.q)).length
+    (fun r => decide (0 < r ∧ r < d.p * d.q ∧ r.Coprime (d.p * d.q)))
+
 private theorem rejectProb_unitRejectionSpec_le (d : ModulusDesc) :
-    (natPredRejectionSpec (encNat (d.p * d.q)).length
-        (fun r => decide (0 < r ∧ r < d.p * d.q ∧ r.Coprime (d.p * d.q)))).rejectProb ≤
-      ((3 / 4 : ℝ≥0) : ℝ≥0∞) := by
+    (unitRejectionSpec d).rejectProb ≤ ((3 / 4 : ℝ≥0) : ℝ≥0∞) := by
   have hNpos : 0 < d.p * d.q := lt_trans Nat.zero_lt_one d.one_lt_mul
   have hsize_pos : 0 < (d.p * d.q).size := Nat.size_pos.mpr hNpos
   have hpow_le : 2 ^ ((d.p * d.q).size - 1) ≤ d.p * d.q :=
@@ -763,8 +792,46 @@ private theorem rejectProb_unitRejectionSpec_le (d : ModulusDesc) :
     have hsplit : 2 ^ (d.p * d.q).size = 2 * 2 ^ ((d.p * d.q).size - 1) := by
       conv_lhs => rw [show (d.p * d.q).size = ((d.p * d.q).size - 1) + 1 by omega, pow_succ']
     omega
-  simpa using rejectProb_natPredRejectionSpec_le (units_injOn (d.p * d.q))
+  simpa [unitRejectionSpec] using rejectProb_natPredRejectionSpec_le (units_injOn (d.p * d.q))
     (units_lt_two_pow (d.p * d.q)) (unitPred_iff_mem d.one_lt_mul) (k := 4) (by norm_num) hfour
+
+private theorem mulCiphertexts_comm (pk ct₁ ct₂ : List Bool) :
+    mulCiphertexts pk ct₁ ct₂ = mulCiphertexts pk ct₂ ct₁ := by
+  simp only [mulCiphertexts, mulCiphertextsNat]
+  rw [Nat.mul_comm (ofBits ct₁), Bool.and_assoc, Bool.and_comm (validCiphertext _ ct₁),
+    ← Bool.and_assoc]
+
+private theorem singleLaw_unitRejectionSpec (d : ModulusDesc) (a : ℕ) :
+    (unitRejectionSpec d).singleLaw (some a) =
+      (unitRejectionSpec d).acceptProb *
+        ((PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val) a := by
+  have : Nonempty (Finset.univ : Finset (ZMod (d.p * d.q))ˣ) := ⟨⟨1, Finset.mem_univ _⟩⟩
+  have hlaw :
+      ((PMF.uniformOfFintype (Finset.univ : Finset (ZMod (d.p * d.q))ˣ)).map
+        fun u => u.val.val.val) =
+      ((PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val) := by
+    relabel_uniform (Equiv.subtypeUnivEquiv Finset.mem_univ)
+  rw [← hlaw]
+  exact singleLaw_natPredRejectionSpec_eq_mul (units_injOn (d.p * d.q))
+    (units_lt_two_pow (d.p * d.q)) (unitPred_iff_mem d.one_lt_mul) a
+
+private theorem eval_encrypt_eq_map (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (m : Bool) :
+    ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) m) =
+      (ProbComp.eval (sampleUnitMod n (d.p * d.q))).map
+        fun r => encNat (ciphertext (d.p * d.q) y.val.val m r) := by
+  simp only [encrypt, validPublicKey_unit_val d.one_lt_mul y, ↓reduceIte, undelimit_encProd,
+    dropDelimited_encProd, ofBits_encNat, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map]
+  rfl
+
+private theorem map_uniform_ciphertext_eq_idealEncrypt (d : ModulusDesc)
+    (y : (ZMod (d.p * d.q))ˣ) (m : Bool) :
+    ((PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val).map
+        (fun r => encNat (ciphertext (d.p * d.q) y.val.val m r)) =
+      idealEncrypt (d.p * d.q) y m := by
+  simp only [idealEncrypt, idealEncryptUnit, PMF.map_comp, Function.comp_def,
+    ciphertext_eq_unit_val (ZMod.val_coe_unit_coprime y) (ZMod.val_coe_unit_coprime _),
+    ZMod.unitOfCoprime_val]
 
 /-- For every `d : ModulusDesc` (with no prime bit-length lower bound),
 `sampleUnitMod n (d.p * d.q)` is within `1 / 2 ^ (n + 1)` statistical distance (`CloseTo`) of a
@@ -773,27 +840,269 @@ theorem closeTo_sampleUnitMod (d : ModulusDesc) (n : ℕ) :
     CloseTo (ProbComp.eval (sampleUnitMod n (d.p * d.q)))
       ((PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val)
       ↑(1 / 2 ^ (n + 1) : ℝ≥0) := by
-  have hpow :
-      (natPredRejectionSpec (encNat (d.p * d.q)).length
-        (fun r => decide (0 < r ∧ r < d.p * d.q ∧ r.Coprime (d.p * d.q)))).rejectProb ^
-        (3 * (n + 1)) ≤ ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) := by
+  have hpow : (unitRejectionSpec d).rejectProb ^ (3 * (n + 1)) ≤
+      ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) := by
     rw [pow_mul, ← one_div_pow, ENNReal.coe_pow]
     refine pow_le_pow_left ((pow_le_pow_left (rejectProb_unitRejectionSpec_le d) 3).trans ?_) _
     rw [← ENNReal.coe_pow, ENNReal.coe_le_coe, ← NNReal.coe_le_coe]
     push_cast
     norm_num
-  have : Nonempty (Finset.univ : Finset (ZMod (d.p * d.q))ˣ) := ⟨⟨1, Finset.mem_univ _⟩⟩
-  have hlaw :
-      ((PMF.uniformOfFintype (Finset.univ : Finset (ZMod (d.p * d.q))ˣ)).map
-        fun u => u.val.val.val) =
-      ((PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val) := by
-    relabel_uniform (Equiv.subtypeUnivEquiv Finset.mem_univ)
-  rw [sampleUnitMod, ProbComp.eval_sampleBlockCapped, ← hlaw]
-  exact ((natPredRejectionSpec (encNat (d.p * d.q)).length
-    (fun r => decide (0 < r ∧ r < d.p * d.q ∧ r.Coprime (d.p * d.q)))).closeTo_runCapped
-    (singleLaw_natPredRejectionSpec_eq_mul (units_injOn (d.p * d.q))
-      (units_lt_two_pow (d.p * d.q)) (unitPred_iff_mem d.one_lt_mul))
-    1 (3 * (n + 1))).mono hpow
+  rw [sampleUnitMod, ProbComp.eval_sampleBlockCapped]
+  exact ((unitRejectionSpec d).closeTo_runCapped
+    (singleLaw_unitRejectionSpec d) 1 (3 * (n + 1))).mono hpow
+
+/-- For every `d : ModulusDesc` (with no prime bit-length lower bound), unit `y`, and bit `m`,
+the implemented fair-bit encryption `encrypt n ⟨d.p * d.q, y⟩ m` is within `1 / 2 ^ (n + 1)`
+statistical distance (`CloseTo`) of the ideal uniform-unit law `idealEncrypt (d.p * d.q) y m`. -/
+theorem closeTo_encrypt_idealEncrypt (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (m : Bool) :
+    CloseTo (ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) m))
+      (idealEncrypt (d.p * d.q) y m) ↑(1 / 2 ^ (n + 1) : ℝ≥0) := by
+  rw [eval_encrypt_eq_map, ← map_uniform_ciphertext_eq_idealEncrypt d y m]
+  exact (closeTo_sampleUnitMod d n).map fun r => encNat (ciphertext (d.p * d.q) y.val.val m r)
+
+/-- **Statistical XOR homomorphism (one fixed ciphertext)** (library-adapted statistical analogue
+of [KatzLindell2020], Definition 15.14 and Exercise 15.11, p. 568, locators not verified):
+multiplying any supported ciphertext `ct₁` of `b₁` under `⟨d.p * d.q, y⟩` by a fresh fair-bit
+encryption `encrypt n pk b₂` lies within `1 / 2 ^ n` statistical distance (`CloseTo`) of a fresh
+encryption `encrypt n pk (b₁ ^^ b₂)`, with no prime bit-length lower bound. Setting `b₂ = false`
+gives `1 / 2 ^ n` statistical ciphertext re-randomization. Unlike `idealEncrypt_mulCiphertexts_eq`,
+exact distributional equality fails for `encrypt` at every `n`
+(`eval_mulCiphertexts_encrypt_ne_encrypt`). -/
+theorem closeTo_mulCiphertexts_encrypt (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (b₁ b₂ : Bool) {ct₁ : List Bool}
+    (hct₁ : ct₁ ∈ (ProbComp.eval
+      (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₁)).support) :
+    CloseTo
+      ((ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₂)).map
+        (mulCiphertexts (encProd encNat encNat (d.p * d.q, y.val.val)) ct₁))
+      (ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) (b₁ ^^ b₂)))
+      ↑(1 / 2 ^ n : ℝ≥0) := by
+  let pk := encProd encNat encNat (d.p * d.q, y.val.val)
+  obtain ⟨r₁, hr₁, rfl⟩ :=
+    exists_of_mem_support_encrypt rfl (validPublicKey_unit_val d.one_lt_mul y) hct₁
+  have hct_eq : ciphertext (d.p * d.q) y.val.val b₁ r₁ =
+      ((if b₁ then y else 1) * (ZMod.unitOfCoprime r₁ hr₁) ^ 2).val.val := by
+    rw [ciphertext_eq_unit_val (ZMod.val_coe_unit_coprime y) hr₁ b₁, ZMod.unitOfCoprime_val]
+  have hcomm : mulCiphertexts pk (encNat (ciphertext (d.p * d.q) y.val.val b₁ r₁)) =
+      fun ct₂ => mulCiphertexts pk ct₂ (encNat (ciphertext (d.p * d.q) y.val.val b₁ r₁)) :=
+    funext fun ct₂ => mulCiphertexts_comm pk _ ct₂
+  have hideal :
+      (idealEncrypt (d.p * d.q) y b₂).map
+          (mulCiphertexts pk (encNat (ciphertext (d.p * d.q) y.val.val b₁ r₁))) =
+        idealEncrypt (d.p * d.q) y (b₁ ^^ b₂) := by
+    rw [hcomm, hct_eq,
+      idealEncrypt_map_mulCiphertexts (d.p * d.q) y (ZMod.unitOfCoprime r₁ hr₁) y b₂ b₁,
+      Bool.xor_comm]
+  have h1 := (closeTo_encrypt_idealEncrypt d n y b₂).map
+    (mulCiphertexts pk (encNat (ciphertext (d.p * d.q) y.val.val b₁ r₁)))
+  rw [hideal] at h1
+  have hadd : (↑(1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) + ↑(1 / 2 ^ (n + 1) : ℝ≥0) =
+      ↑(1 / 2 ^ n : ℝ≥0) := by
+    rw [← ENNReal.coe_add]
+    congr 1
+    rw [pow_succ]
+    ring
+  exact hadd ▸ h1.trans (closeTo_encrypt_idealEncrypt d n y (b₁ ^^ b₂)).symm
+
+/-- **Statistical XOR homomorphism (two independent ciphertexts)** (library-adapted statistical
+analogue of [KatzLindell2020], Definition 15.14 and Exercise 15.11, p. 568, locators not
+verified): multiplying two independent fair-bit encryptions of `b₁` and `b₂` under `⟨d.p * d.q, y⟩`
+via `mulCiphertexts` lies within `1 / 2 ^ n` statistical distance (`CloseTo`) of a fresh encryption
+`encrypt n pk (b₁ ^^ b₂)`, with no prime bit-length lower bound. -/
+theorem closeTo_mulCiphertexts (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (b₁ b₂ : Bool) :
+    CloseTo
+      (ProbComp.eval (do
+        let ct₁ ← encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₁
+        let ct₂ ← encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₂
+        return mulCiphertexts (encProd encNat encNat (d.p * d.q, y.val.val)) ct₁ ct₂))
+      (ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) (b₁ ^^ b₂)))
+      ↑(1 / 2 ^ n : ℝ≥0) := by
+  have h := CloseTo.bind_right
+    (ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₁))
+    fun _ hct₁ => closeTo_mulCiphertexts_encrypt d n y b₁ b₂ hct₁
+  rw [PMF.bind_const] at h
+  simpa only [ProbComp.eval_bind, ProbComp.eval_pure, ← PMF.bind_pure_comp,
+    Function.comp_def] using h
+
+private theorem eval_encrypt_apply (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (m : Bool) (ct : List Bool) :
+    ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) m) ct =
+      (1 - (unitRejectionSpec d).rejectProb ^ (3 * (n + 1))) * idealEncrypt (d.p * d.q) y m ct +
+        if ct = encNat (ciphertext (d.p * d.q) y.val.val m 1) then
+          (unitRejectionSpec d).rejectProb ^ (3 * (n + 1))
+        else 0 := by
+  let f : ℕ → List Bool := fun r => encNat (ciphertext (d.p * d.q) y.val.val m r)
+  let target : PMF ℕ := (PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val
+  rw [eval_encrypt_eq_map, sampleUnitMod, ProbComp.eval_sampleBlockCapped, PMF.map_apply]
+  have htsum :
+      (∑' r, @ite ℝ≥0∞ (ct = f r) (Classical.propDecidable _)
+          ((unitRejectionSpec d).runCapped 1 (3 * (n + 1)) r) 0) =
+        ∑' r, ((1 - (unitRejectionSpec d).rejectProb ^ (3 * (n + 1))) *
+            (@ite ℝ≥0∞ (ct = f r) (Classical.propDecidable _) (target r) 0) +
+          if r = 1 then
+            (if ct = f 1 then (unitRejectionSpec d).rejectProb ^ (3 * (n + 1)) else 0)
+          else 0) := by
+    refine tsum_congr fun r => ?_
+    rw [BlockRejectionSpec.runCapped_apply (singleLaw_unitRejectionSpec d) 1 (3 * (n + 1)) r]
+    by_cases hr : r = 1
+    · subst hr
+      by_cases hc : ct = f 1
+      · simp only [hc, ↓reduceIte]
+        rfl
+      · simp only [hc, ↓reduceIte, mul_zero, add_zero]
+    · by_cases hc : ct = f r
+      · simp only [hr, hc, ↓reduceIte, add_zero]
+        rfl
+      · simp only [hr, hc, ↓reduceIte, mul_zero, add_zero]
+  refine htsum.trans ?_
+  rw [tsum_add, ENNReal.tsum_mul_left, tsum_ite_eq]
+  congr 1
+  rw [← map_uniform_ciphertext_eq_idealEncrypt d y m, PMF.map_apply]
+
+private theorem tsum_eval_encrypt_mul (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (m : Bool) (g : List Bool → ℝ≥0∞) :
+    ∑' ct, ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) m) ct * g ct =
+      (1 - (unitRejectionSpec d).rejectProb ^ (3 * (n + 1))) *
+        (∑' ct, idealEncrypt (d.p * d.q) y m ct * g ct) +
+      (unitRejectionSpec d).rejectProb ^ (3 * (n + 1)) *
+        g (encNat (ciphertext (d.p * d.q) y.val.val m 1)) := by
+  simp_rw [eval_encrypt_apply d n y m, add_mul, mul_assoc]
+  rw [tsum_add, ENNReal.tsum_mul_left]
+  congr 1
+  rw [tsum_eq_single (encNat (ciphertext (d.p * d.q) y.val.val m 1))]
+  · simp only [↓reduceIte]
+  · intro ct hct
+    rw [ite_eq_right hct, zero_mul]
+
+private theorem rejectProb_unitRejectionSpec_pos (d : ModulusDesc) :
+    0 < (unitRejectionSpec d).rejectProb := by
+  rw [unitRejectionSpec, pos_iff_ne_zero, BlockRejectionSpec.rejectProb, ← PMF.mem_support_iff,
+    BlockRejectionSpec.singleLaw, PMF.mem_support_map_iff]
+  refine ⟨List.ofFn fun _ : Fin (encNat (d.p * d.q)).length => false, ?_, ?_⟩
+  · rw [BitString.uniformList, PMF.mem_support_map_iff]
+    refine ⟨fun _ => false, ?_, rfl⟩
+    rw [PMF.mem_support_iff, PMF.uniformOfFintype_apply]
+    exact ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)
+  · have hzero : ∀ k, BitString.binaryValue (List.replicate k false) = 0 :=
+      Nat.rec rfl fun _ ih => by
+        simpa only [BitString.binaryValue, List.replicate_succ, List.foldl_cons,
+          Bool.toNat_false, mul_zero, add_zero] using ih
+    simp [natPredRejectionSpec, List.ofFn_const, hzero]
+
+private theorem idealEncrypt_fallback_lt_one (d : ModulusDesc) (y : (ZMod (d.p * d.q))ˣ)
+    (m : Bool) :
+    idealEncrypt (d.p * d.q) y m (encNat (ciphertext (d.p * d.q) y.val.val m 1)) < 1 := by
+  have h2cop : Nat.Coprime 2 (d.p * d.q) :=
+    ((Nat.coprime_primes Nat.prime_two d.prime_p).mpr d.two_lt_p.ne).mul_right
+      ((Nat.coprime_primes Nat.prime_two d.prime_q).mpr d.two_lt_q.ne)
+  let u2 : (ZMod (d.p * d.q))ˣ := ZMod.unitOfCoprime 2 h2cop
+  let c₂ := encNat ((if m then y else 1) * u2 ^ 2).val.val
+  have hne : encNat (ciphertext (d.p * d.q) y.val.val m 1) ≠ c₂ := fun heq => by
+    have hval := encNat.injective heq
+    rw [ciphertext_eq_unit_val (ZMod.val_coe_unit_coprime y) (Nat.coprime_one_left _) m,
+      ZMod.unitOfCoprime_val] at hval
+    have hu := congrArg (fun u : (ZMod (d.p * d.q))ˣ => (u : ZMod (d.p * d.q)).val)
+      (mul_left_cancel (Units.ext (ZMod.val_injective (d.p * d.q) hval)))
+    have h4lt : 2 ^ 2 < d.p * d.q := by nlinarith [d.two_lt_p, d.two_lt_q]
+    simp only [Units.val_pow_eq_pow_val, u2, ZMod.coe_unitOfCoprime, ← Nat.cast_pow, one_pow,
+      ZMod.val_natCast_of_lt h4lt, ZMod.val_natCast_of_lt d.one_lt_mul] at hu
+    omega
+  have hmem : c₂ ∈ (idealEncrypt (d.p * d.q) y m).support := by
+    simp only [idealEncrypt, idealEncryptUnit, PMF.mem_support_map_iff]
+    exact ⟨_, ⟨u2, by simp [PMF.mem_support_iff, PMF.uniformOfFintype_apply], rfl⟩, rfl⟩
+  have hsum := sum_le_tsum (s := ({encNat (ciphertext (d.p * d.q) y.val.val m 1), c₂} :
+    Finset (List Bool))) (f := fun x => idealEncrypt (d.p * d.q) y m x)
+  rw [Finset.sum_pair hne, PMF.tsum_coe] at hsum
+  exact (ENNReal.lt_add_right (PMF.apply_ne_top _ _) ((PMF.mem_support_iff _ _).mp hmem)).trans_le
+    hsum
+
+private theorem ennreal_quad_lt {ε q : ℝ≥0∞} (hε0 : 0 < ε) (hε1 : ε < 1) (hq1 : q < 1) :
+    (1 - ε) * ((1 - ε) * q + ε * q) + ε * ((1 - ε) * q + ε) < (1 - ε) * q + ε := by
+  have hsub : 1 - ε + ε = 1 := tsub_add_cancel_of_le hε1.le
+  have h1 : (1 - ε) * q + ε * q = q := by rw [← add_mul, hsub, one_mul]
+  have hmul : (1 - ε) * q < 1 - ε := by
+    simpa only [mul_comm, one_mul] using ENNReal.mul_lt_mul_left (tsub_pos_of_lt hε1).ne'
+      (ENNReal.sub_ne_top ENNReal.one_ne_top) hq1
+  have h2 : (1 - ε) * q + ε < 1 :=
+    (ENNReal.add_lt_add_right (ne_top_of_lt hε1) hmul).trans_eq hsub
+  have hmul2 : ε * ((1 - ε) * q + ε) < ε := by
+    simpa only [mul_comm, mul_one] using ENNReal.mul_lt_mul_left hε0.ne' (ne_top_of_lt hε1) h2
+  rw [h1]
+  exact ENNReal.add_lt_add_left
+    (ENNReal.mul_ne_top (ENNReal.sub_ne_top ENNReal.one_ne_top) (ne_top_of_lt hq1)) hmul2
+
+/-- **Exact distributional XOR homomorphism fails for fair-bit `encrypt` at every `n`:**
+for every `d : ModulusDesc`, unit `y : (ZMod (d.p * d.q))ˣ`, security parameter `n : ℕ`, and
+message bits `b₁ b₂ : Bool`, multiplying two independent fair-bit encryptions of `b₁` and `b₂`
+with `mulCiphertexts` puts strictly less probability mass on the fallback ciphertext
+`encNat (ciphertext (d.p * d.q) y.val.val (b₁ ^^ b₂) 1)` than a fresh fair-bit encryption of
+`b₁ ^^ b₂`. In particular, unlike `idealEncrypt` (`idealEncrypt_mulCiphertexts_eq`), the
+implemented fair-bit encryption `encrypt` violates exact distributional XOR homomorphism at every
+`n` (`eval_mulCiphertexts_encrypt_ne_encrypt`). -/
+theorem eval_mulCiphertexts_encrypt_apply_fallback_lt (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (b₁ b₂ : Bool) :
+    (ProbComp.eval (do
+      let ct₁ ← encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₁
+      let ct₂ ← encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₂
+      return mulCiphertexts (encProd encNat encNat (d.p * d.q, y.val.val)) ct₁ ct₂))
+      (encNat (ciphertext (d.p * d.q) y.val.val (b₁ ^^ b₂) 1)) <
+    (ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) (b₁ ^^ b₂)))
+      (encNat (ciphertext (d.p * d.q) y.val.val (b₁ ^^ b₂) 1)) := by
+  let ε := (unitRejectionSpec d).rejectProb ^ (3 * (n + 1))
+  let ct0 := encNat (ciphertext (d.p * d.q) y.val.val (b₁ ^^ b₂) 1)
+  have hε_lt : ε < 1 :=
+    (pow_le_pow_left (rejectProb_unitRejectionSpec_le d) _).trans_lt <| by
+      rw [← ENNReal.coe_pow, ← ENNReal.coe_one, ENNReal.coe_lt_coe]
+      exact pow_lt_one₀ (by positivity) (by norm_num) (by omega)
+  have hε_pos : 0 < ε :=
+    pos_iff_ne_zero.mpr (pow_ne_zero _ (rejectProb_unitRejectionSpec_pos d).ne')
+  have hc_eq (m : Bool) :
+      ciphertext (d.p * d.q) y.val.val m 1 =
+        ((if m then y else 1) * (1 : (ZMod (d.p * d.q))ˣ) ^ 2).val.val := by
+    have h1u : ZMod.unitOfCoprime 1 (Nat.coprime_one_left (d.p * d.q)) = 1 :=
+      Units.ext (by simp [ZMod.coe_unitOfCoprime])
+    rw [ciphertext_eq_unit_val (ZMod.val_coe_unit_coprime y) (Nat.coprime_one_left _) m,
+      ZMod.unitOfCoprime_val, h1u]
+  rw [eval_encrypt_apply d n y (b₁ ^^ b₂), ite_eq_left rfl]
+  refine lt_of_le_of_lt ?_
+    (ennreal_quad_lt hε_pos hε_lt (idealEncrypt_fallback_lt_one d y (b₁ ^^ b₂)))
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_apply]
+  rw [tsum_eval_encrypt_mul d n y b₁]
+  simp_rw [tsum_eval_encrypt_mul d n y b₂]
+  have ha := congrArg (· ct0) (idealEncrypt_mulCiphertexts_eq (d.p * d.q) y b₁ b₂)
+  have hb := congrArg (· ct0) (idealEncrypt_map_mulCiphertexts (d.p * d.q) y 1 y b₁ b₂)
+  have hc := congrArg (· ct0) (idealEncrypt_map_mulCiphertexts (d.p * d.q) y 1 y b₂ b₁)
+  simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_apply] at ha
+  simp only [PMF.map, PMF.bind_apply, Function.comp_apply, ← hc_eq b₂] at hb
+  simp only [PMF.map, PMF.bind_apply, Function.comp_apply, ← hc_eq b₁, Bool.xor_comm b₂ b₁] at hc
+  refine add_le_add ?_ (mul_le_mul_of_nonneg_left
+    (add_le_add ?_ (mul_le_of_le_one_right zero_le (PMF.coe_le_one _ _))) zero_le)
+  · refine le_of_eq (congrArg ((1 - ε) * ·) ?_)
+    simp_rw [mul_add, mul_left_comm (idealEncrypt (d.p * d.q) y b₁ _)]
+    rw [tsum_add, ENNReal.tsum_mul_left, ENNReal.tsum_mul_left, ha, hb]
+  · refine le_of_eq (congrArg ((1 - ε) * ·) ?_)
+    simp_rw [mulCiphertexts_comm (encProd encNat encNat (d.p * d.q, y.val.val)) (encNat _)]
+    exact hc
+
+/-- **Refutation of exact distributional XOR homomorphism for `encrypt`:** for every
+`d : ModulusDesc`, unit `y : (ZMod (d.p * d.q))ˣ`, security parameter `n : ℕ`, and bits
+`b₁ b₂ : Bool`, multiplying two independent fair-bit encryptions of `b₁` and `b₂` with
+`mulCiphertexts` does **not** equal the fresh fair-bit encryption distribution
+`encrypt n pk (b₁ ^^ b₂)` (contrast `idealEncrypt_mulCiphertexts_eq` for the abstract
+uniform-unit law `idealEncrypt`, and `closeTo_mulCiphertexts` for `1 / 2 ^ n` statistical
+closeness). -/
+theorem eval_mulCiphertexts_encrypt_ne_encrypt (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (b₁ b₂ : Bool) :
+    ProbComp.eval (do
+      let ct₁ ← encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₁
+      let ct₂ ← encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) b₂
+      return mulCiphertexts (encProd encNat encNat (d.p * d.q, y.val.val)) ct₁ ct₂) ≠
+    ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) (b₁ ^^ b₂)) := by
+  intro h
+  exact ne_of_lt (eval_mulCiphertexts_encrypt_apply_fallback_lt d n y b₁ b₂)
+    (congrArg (fun μ => μ (encNat (ciphertext (d.p * d.q) y.val.val (b₁ ^^ b₂) 1))) h)
 
 /-- Replacing `encrypt` by `idealEncrypt` inside any continuation `k` changes game advantage by at
 most `1 / 2 ^ (n + 1)` for every `d : ModulusDesc` (no prime bit-length lower bound). -/
@@ -803,25 +1112,8 @@ theorem advantage_encrypt_idealEncrypt_le (d : ModulusDesc) (n : ℕ)
       ((ProbComp.eval
         (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) m)).bind k)
       ((idealEncrypt (d.p * d.q) y m).bind k) ≤
-      1 / 2 ^ (n + 1) := by
-  have hclose := (closeTo_sampleUnitMod d n).map
-    fun r => encNat (ciphertext (d.p * d.q) y.val.val m r)
-  have hlhs :
-      ProbComp.eval (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) m) =
-        (ProbComp.eval (sampleUnitMod n (d.p * d.q))).map
-          fun r => encNat (ciphertext (d.p * d.q) y.val.val m r) := by
-    simp only [encrypt, validPublicKey_unit_val d.one_lt_mul y, ↓reduceIte, undelimit_encProd,
-      dropDelimited_encProd, ofBits_encNat, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map]
-    rfl
-  have hrhs :
-      ((PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val).map
-          (fun r => encNat (ciphertext (d.p * d.q) y.val.val m r)) =
-        idealEncrypt (d.p * d.q) y m := by
-    simp only [idealEncrypt, idealEncryptUnit, PMF.map_comp, Function.comp_def,
-      ciphertext_eq_unit_val (ZMod.val_coe_unit_coprime y) (ZMod.val_coe_unit_coprime _),
-      ZMod.unitOfCoprime_val]
-  rw [hlhs, ← hrhs]
-  exact Game.advantage_bind_le_of_closeTo hclose k
+      1 / 2 ^ (n + 1) :=
+  Game.advantage_bind_le_of_closeTo (closeTo_encrypt_idealEncrypt d n y m) k
 
 /-! ### Ideal-key-law single-bit QR reduction step -/
 
@@ -1057,20 +1349,23 @@ theorem advantage_blumGame_le_qr {gen : ℕ → ProbComp ModulusDesc} {n : ℕ}
           rw [← hsum]
           ring
 
-/-- **IND-CPA security of Blum-modulus Goldwasser-Micali from quadratic residuosity.** Let `gen`
-draw Blum moduli `N = p * q` (`p ≡ q ≡ 3 (mod 4)`). If quadratic residuosity is hard relative to
-`gen`, then Goldwasser-Micali with public nonresidue `-1` (`blumKeyGen gen`, `encrypt`) is
-single-bit `Encryption.INDCPA` against uniform strict-PPT adversaries, with no separate prime
-bit-length lower bound. These are the only premises; nothing is assumed about the key generator
-beyond its modulus law. The reduction `blumQRDistinguisher` is certified strict PPT
+/-- **Blum-modulus IND-CPA step for Goldwasser-Micali from quadratic residuosity** (step toward
+#5293, parameterized by an external Blum-modulus generator `gen : ℕ → ProbComp ModulusDesc`;
+native prime-pair modulus generation remains tracked in #5293 §3). Let `gen` draw Blum moduli
+`N = p * q` (`p ≡ q ≡ 3 (mod 4)`). If quadratic residuosity is hard relative to `gen`, then
+Goldwasser-Micali with public nonresidue `-1` (`blumKeyGen gen`, `encrypt`) is single-bit
+`Encryption.INDCPA` against uniform strict-PPT adversaries, with no separate prime bit-length
+lower bound. These are the only premises; nothing is assumed about the key generator beyond its
+modulus law. The reduction `blumQRDistinguisher` is certified strict PPT
 (`isPPTOn_blumQRDistinguisher`), and the concrete bound is `advantage_blumGame_le_qr`.
 
-This is the Blum-modulus variant of the Goldwasser-Micali security theorem of [KatzLindell2020],
-Section 15.4.4 (locator not verified against the source). The textbook samples the public
-nonresidue uniformly from `QNR_N^{+1}`; here it is `-1`, which needs Blum moduli and makes key
-generation exactly the modulus draw. The modulus sampler `gen` is an arbitrary probabilistic
-program: the theorem does not use its efficiency, which `isPPTOn_blumKeyGen` transfers to key
-generation. -/
+This is the parameterized Blum-modulus `-1` variant of the Goldwasser-Micali security theorem of
+[KatzLindell2020], Section 15.4.4 (Theorem 15.29; locator not verified against the source), not an
+unparameterized end-to-end instantiation with native prime-pair modulus generation. The textbook
+samples the public nonresidue uniformly from `QNR_N^{+1}` (see `indcpa_textbookGoldwasserMicali`);
+here it is `-1`, which needs Blum moduli and makes key generation exactly the modulus draw. The
+modulus sampler `gen` is an arbitrary probabilistic program: the theorem does not use its
+efficiency, which `isPPTOn_blumKeyGen` transfers to key generation. -/
 theorem indcpa_blumGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
