@@ -203,6 +203,58 @@ example :
       u ≠ v ∧ constByteHash u = constByteHash v :=
   extractMMRConsistencyCollision_spec constByteHash_pairInj (by decide) (by decide)
 
+-- Positive SCITT MMR completeness witnesses and split-view / wrong-width rejection on 3-byte
+-- `testHash`, plus root-level split-view collision witness on `mmrTailDistHash`.
+example :
+    verifyMMRInclusion testHash id 2 7 sampleLeaves7[2]
+      (mmrInclusionReceipt testHash id sampleLeaves7 2)
+      (mmrRoot testHash id sampleLeaves7) = true :=
+  verifyMMRInclusion_mmrInclusionReceipt testHash id ⟨3, fun _ => rfl⟩ sampleLeaves7 (by decide)
+
+example :
+    verifyMMRConsistency testHash id 3 7 (mmrRoot testHash id (sampleLeaves.take 3))
+      (mmrRoot testHash id sampleLeaves7)
+      (mmrConsistencyReceipt testHash id (sampleLeaves.take 3) sampleLeaves7) = true :=
+  verifyMMRConsistency_mmrConsistencyReceipt testHash id ⟨3, fun _ => rfl⟩
+    (List.take_prefix 3 sampleLeaves7)
+
+example :
+    let h0 := leafHash testHash [0x01]
+    let h1 := leafHash testHash [0x02]
+    let P := h0 ++ h1
+    let newPeaks2 := mmrPeaks testHash id [[0x01], [0x02]]
+    let newRoot2 := mmrRoot testHash id [[0x01], [0x02]]
+    -- Exact 3-byte split (k = 3) verifies, while non-3 splits k in {0, 1, 2, 4, 5, 6} fail
+    verifyMMRConsistency testHash id 1 2 (mmrBagPeaks testHash id [⟨0, P.take 3⟩]) newRoot2
+      ⟨[⟨0, P.take 3⟩], newPeaks2, [⟨0, [P.drop 3]⟩]⟩ = true ∧
+    ([0, 1, 2, 4, 5, 6].all fun k =>
+      !(verifyMMRConsistency testHash id 1 2 (mmrBagPeaks testHash id [⟨0, P.take k⟩]) newRoot2
+        ⟨[⟨0, P.take k⟩], newPeaks2, [⟨0, [P.drop k]⟩]⟩)) = true ∧
+    -- Wrong-width inclusion sibling and non-target peak widths {0, 1, 2, 4, 6} are rejected
+    ([0, 1, 2, 4, 6].all fun w =>
+      let bad := List.replicate w (0xaa : UInt8)
+      let pkBad : MMRPeak (List UInt8) := ⟨1, mmrNodeHash testHash id 1 h0 bad⟩
+      let peaksNonTgt : List (MMRPeak (List UInt8)) :=
+        [⟨1, mmrNodeHash testHash id 1 h0 h1⟩, ⟨0, bad⟩]
+      !(verifyMMRInclusion testHash id 0 2 [0x01] ⟨0, [bad], [pkBad]⟩
+        (mmrBagPeaks testHash id [pkBad])) &&
+      !(verifyMMRInclusion testHash id 0 3 [0x01] ⟨0, [h1], peaksNonTgt⟩
+        (mmrBagPeaks testHash id peaksNonTgt))) = true := by
+  decide +kernel
+
+private def mmrTailDistHash (xs : List UInt8) : List UInt8 :=
+  if xs.headD 0x00 == 0x03 then [xs.getD 2 0x00] else [0x42]
+
+example :
+    ∃ u v, u ≠ v ∧ mmrTailDistHash u = mmrTailDistHash v :=
+  verifyMMRConsistency_exists_collision_of_root_ne
+    (DigestPairInjective.of_fixed_length Function.injective_id
+      ⟨1, fun xs => by
+        unfold mmrTailDistHash
+        split_ifs <;> rfl⟩)
+    (L₂ := [[0x01], [0x02]]) (oldSize := 1) (oldRoot := [0x99])
+    (receipt := ⟨[⟨0, [0x99]⟩], [⟨1, [0x42]⟩], [⟨0, [[0x42]]⟩]⟩) (by decide) (by decide)
+
 /-! ### 3. IETF Key Transparency sparse prefix-tree and epoch-log lookup vectors -/
 
 private abbrev ktIdxA : List Bool := [false, true, false, true]
