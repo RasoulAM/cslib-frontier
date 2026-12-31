@@ -9,9 +9,8 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Words
 public import Cslib.Computability.Encoding.Basic
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelAppend
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelComp
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.LinearPrimitives
+import Cslib.Computability.Machines.Turing.MultiTape.Combinators.Id
+import Cslib.Computability.Machines.Turing.MultiTape.Encodings.Prod
 
 /-!
 # The framed encoding of pairs
@@ -70,44 +69,14 @@ public lemma length_le_encProd_right (enc₁ : α ↪ List Bool) (enc₂ : β �
 
 /-- The framed pair encoding `encProd` supports linear projections and pairing. -/
 public instance : PairEncoding enc₁ enc₂ (encProd enc₁ enc₂) where
-  fst := .of_undelimit fun p => by simp
-  snd := .of_dropDelimited fun p => by simp
-  pairOn := fun {_ encIn f g t s} hf hg => by
-    obtain ⟨c₁, k₁, Q₁, _, tm₁, h₁⟩ := Internal.NormalForm.bigO
-      (show ComputableInO f encIn enc₁ t s from
-        ⟨1, hf.mono (fun _ => by omega) (fun _ => by omega)⟩)
-    obtain ⟨c₂, k₂, Q₂, _, tm₂, h₂⟩ := Internal.NormalForm.bigO
-      (show ComputableInO g encIn enc₂ t s from
-        ⟨1, hg.mono (fun _ => by omega) (fun _ => by omega)⟩)
-    obtain ⟨c₀, k₀, Q₀, _, tm₀, h₀⟩ := Internal.NormalForm.linear
-      (ComputableInDegree.of_delimit (f := id)
-        (encIn := enc₁) (encMid := encDelimited enc₁) fun _ => rfl)
-    let overhead := 6 * max k₁ k₀ + 20 + 2 * max (max k₁ k₀ + 2) k₂
-    let ct := c₁ + c₂ + (c₀ + 4) * c₁ + c₀ + 9
-    let cs := c₁ + c₂ + c₀ + 5 + overhead
-    refine ⟨ct + cs, _, _, inferInstance, appendTM (tm₀.comp tm₁ true) tm₂, fun x => ?_⟩
-    have h := ((h₁ x).comp (h₀ (f x)) true).append (h₂ x)
-    change (appendTM (tm₀.comp tm₁ true) tm₂).ComputesInTimeAndSpace _ _ _ _
-    have hl := (h₁ x).length_output_le
-    have hp := length_le_encProd_left enc₁ enc₂ (f x, g x)
-    have htime : c₀ * ((enc₁ (f x)).length + 1) + 4 * (enc₁ (f x)).length ≤
-        (c₀ + 4) * c₁ * (t x + 1) + c₀ := by nlinarith
-    have hspace : c₀ * ((enc₁ (f x)).length + 1) + 5 * (enc₁ (f x)).length ≤
-        (c₀ + 5) * (encProd enc₁ enc₂ (f x, g x)).length + c₀ := by nlinarith
-    have hct : ct * (t x + 1) ≤ (ct + cs) * (t x + 1) :=
-      Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-    have hcs : cs * (s x + (encProd enc₁ enc₂ (f x, g x)).length + 1) ≤
-        (ct + cs) * (s x + (encProd enc₁ enc₂ (f x, g x)).length + 1) :=
-      Nat.mul_le_mul_right _ (Nat.le_add_left _ _)
-    have hm := h.mono (t' := ct * (t x + 1))
-      (s' := cs * (s x + (encProd enc₁ enc₂ (f x, g x)).length + 1))
-      (by dsimp [ct]; nlinarith)
-      (by
-        have ho := Nat.le_mul_of_pos_right overhead
-          (Nat.succ_pos (s x + (encProd enc₁ enc₂ (f x, g x)).length))
-        simp only [Nat.succ_eq_add_one] at ho
-        dsimp [cs, overhead] at *
-        nlinarith)
-    exact (hm.mono hct hcs).computesInTimeAndSpace
+  fst := ⟨⟨_, _, DegreeBounded.self.add_const 1, DegreeBounded.const 0,
+    (computableInTimeAndSpace_id (enc := encProd enc₁ enc₂)).prod_fst⟩,
+    DegreeBounded.self.mono (length_le_encProd_left enc₁ enc₂)⟩
+  snd := ⟨⟨_, _, DegreeBounded.self.add_const 1, DegreeBounded.const 0,
+    (computableInTimeAndSpace_id (enc := encProd enc₁ enc₂)).prod_snd⟩,
+    DegreeBounded.self.mono (length_le_encProd_right enc₁ enc₂)⟩
+  pairOn := fun {_ _ _ _ _ _} hf hg =>
+    -- CSLib uses 5 * t + 4 steps and 6 * s work space for equal input bounds.
+    ⟨6, (hf.prod_mk hg).mono (fun _ => by omega) (fun _ => by omega)⟩
 
 end Turing.MultiTapeTM
