@@ -25,7 +25,11 @@ import Mathlib.Data.List.GetD
 This module provides the word-channel oracle codec (`codec`), the novel asymptotic mixed-modulus
 circular correlation robustness assumption (`MixedModulusCCR`), and the typed-to-word translation
 connecting `Cslib.Crypto.Garbling.BMR16` with `Cslib.Crypto.Garbling.BMR16.Word` for the
-mixed-modulus garbling scheme of Ball, Malkin, and Rosulek [BallMalkinRosulek2016].
+mixed-modulus garbling scheme of Ball, Malkin, and Rosulek [BallMalkinRosulek2016] (see
+`manual/sources.md#bmr16` for source differences). Sort schedules `(ms, ks)` are unary-encoded
+(`encList encUnary`), restricting all moduli and key dimensions to `poly(k)`, and `hash` is an
+unkeyed deterministic extendable-output function whose digest length must reach at least
+`(sortKeyLenAt (ks k) j + 1) * (k + sortModAt (ms k) j)` bits on `encHashRight (k, j, m, len)`.
 
 The uniform strict-PPT simulator and dyadic sampling bounds live in
 `CslibFrontier.Crypto.Primitives.Garbling.BMR16.Sim`, and the certified strict oracle-PPT reduction
@@ -461,25 +465,42 @@ theorem codec_encodeReply (k : ℕ) (ms ks : List ℕ)
     (codec k ms ks).encodeReply q L = encList encUnary (labelToWord ms ks L) := by
   rfl
 
-/-- **Mixed-modulus circular correlation robustness** over sort-modulus schedule `ms`,
-key-dimension schedule `ks`, and word hash `hash`, an assumption novel to this library
-strengthening [BallMalkinRosulek2016], §4.3, Definition 1 (p. 7) from distinct-tweak adversaries
-to the relaxed legality condition `MixedModulus.CCRAdversary.IsLegal` required by BMR16 projection
-gates (which send `μ i - 1` ciphertexts under one gate tweak).
+/-- **Mixed-modulus circular correlation robustness** over unary-encoded sort-modulus schedule `ms`,
+unary-encoded key-dimension schedule `ks`, and unkeyed deterministic word extendable-output
+function (XOF) `hash`, an assumption novel to this library strengthening [BallMalkinRosulek2016],
+§4.3, Definition 1 (p. 7) from distinct-tweak adversaries to the relaxed legality condition
+`MixedModulus.CCRAdversary.IsLegal` required by BMR16 projection gates (which send `μ i - 1`
+ciphertexts under one gate tweak).
 
-Plausible when `hash` behaves as a keyed tweakable circular-correlation-robust hash and every
-sort's composite-modulus collision probability `Nat.minFac (sortModAt (ms k) i) ^ (-sortKeyLenAt
-(ks k) i)` is negligible in `k` (see the composite-modulus discussion in `MixedModulus.lean`).
-On schedules where a sort modulus is constant with bounded key dimension (or for the constant empty
-hash), a legal PPT adversary distinguishes the real and ideal oracles with constant advantage, so
-`MixedModulusCCR` is false there. -/
+Here `hash : List Bool → List Bool → List Bool` is unkeyed and deterministic (the CCR oracle
+`ccrRealGame` is keyed solely by the secret wire offsets `δ`), and `hashAt` decodes each digest
+through `digestToWord`, extracting `len + 1` disjoint rows of width `k + m` via `BitString.listRow`
+(right-padding missing bits with `false`) and reducing MSB-first `BitString.binaryValue` modulo
+`m`. Consequently, `MixedModulusCCR` is plausible only when:
+1. `(ms, ks)` are unary-encoded polynomial-time schedules (so every sort modulus
+   `sortModAt (ms k) i` and key dimension `sortKeyLenAt (ks k) i` is bounded by `poly(k)`) whose
+   per-sort composite-modulus collision probability
+   `Nat.minFac (sortModAt (ms k) i) ^ (-sortKeyLenAt (ks k) i)` is negligible in `k` (see the
+   composite-modulus discussion in `MixedModulus.lean`), and
+2. `hash` behaves as an unkeyed tweakable circular-correlation-robust XOF emitting at least
+   `(sortKeyLenAt (ks k) j + 1) * (k + sortModAt (ms k) j)` bits on `encHashRight (k, j, m, len)`.
+
+If `(hash l r).length ≤ sortKeyLenAt (ks k) j * (k + sortModAt (ms k) j)` infinitely often (for
+instance, any fixed-length or `O(k)`-bit hash, or the constant empty hash), row `r = len` (the
+colour coordinate) is right-padded to all `false` and reduces to `0` (`advantage ≥ 1 - 1 / m`).
+More sharply, for every even modulus `m ≥ 2`, even a 1-bit shortfall
+`(hash l r).length ≤ (len + 1) * (k + m) - 1` pads the LSB of row `len` with `false`, forcing an
+even colour (`advantage ≥ 1 / 2`) unconditionally. On schedules with bounded key dimension, a legal
+PPT adversary likewise distinguishes real from ideal with constant advantage. -/
 structure MixedModulusCCR (ms ks : ℕ → List ℕ)
     (hash : List Bool → List Bool → List Bool) : Prop where
-  /-- Modulus schedule `ms` is computable in polynomial time. -/
+  /-- Unary-encoded modulus schedule `ms` is computable in polynomial time (bounding every sort
+  modulus by `poly(k)`). -/
   ms_polyTime : ComputableInPolyTime ms encUnary (encList encUnary)
-  /-- Key-dimension schedule `ks` is computable in polynomial time. -/
+  /-- Unary-encoded key-dimension schedule `ks` is computable in polynomial time (bounding every key
+  dimension by `poly(k)`). -/
   ks_polyTime : ComputableInPolyTime ks encUnary (encList encUnary)
-  /-- Word hash `hash` is computable in polynomial time. -/
+  /-- Unkeyed deterministic word XOF `hash` is computable in polynomial time. -/
   hash_polyTime : ComputableInPolyTime (fun p : List Bool × List Bool => hash p.1 p.2)
     (encProd encBits encBits) encBits
   /-- No uniform strict oracle-PPT legal word distinguisher separates `ccrRealGame` from

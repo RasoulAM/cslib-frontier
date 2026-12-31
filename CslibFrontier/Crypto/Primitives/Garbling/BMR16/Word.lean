@@ -55,6 +55,13 @@ Differences from [BallMalkinRosulek2016] (§4.1–§4.3, Figure 1, pp. 5–8) ar
 are decoded from the colours of their zero labels rather than by output-label hashes, and
 authenticity and obliviousness are not claimed.
 
+For compiled execution, unconditional kernel-proved `@[csimp]` implementations replace linked-list
+indexing in label arithmetic (`addModVec`, `negModVec`, `subModVec`, `smulModVec`), digest
+splitting (`digestToWord`), vector codecs (`offsetWord`, `decodeWord`, `coloursWord`,
+`encodeWord`), and gate loops (`evalShapeState`, `garbleGate`, `garbleViewFromCoins`) with
+single-pass tail-recursive loops and reverse-order `Array` wire stores (materializing sort/wire
+arrays once per circuit call in exchange for `O(1)` wire lookups and amortized `O(1)` appends).
+
 ## Main definitions
 
 * `Cslib.Crypto.Garbling.BMR16.sortModAt`, `Cslib.Crypto.Garbling.BMR16.sortKeyLenAt`:
@@ -128,6 +135,79 @@ instance instNeZeroSortModAt (ms : List ℕ) (i : ℕ) : NeZero (sortModAt ms i)
 @[expose] def smulModVec (m len c : ℕ) (a : List ℕ) : List ℕ :=
   (List.range (len + 1)).map fun r => (c * a.getD r 0) % m
 
+private def zipModVecAux (f : ℕ → ℕ → ℕ) : ℕ → List ℕ → List ℕ → List ℕ → List ℕ
+  | 0, _, _, acc => acc.reverse
+  | n + 1, a, b, acc => zipModVecAux f n a.tail b.tail (f (a.headD 0) (b.headD 0) :: acc)
+
+private def mapModVecAux (f : ℕ → ℕ) : ℕ → List ℕ → List ℕ → List ℕ
+  | 0, _, acc => acc.reverse
+  | n + 1, a, acc => mapModVecAux f n a.tail (f (a.headD 0) :: acc)
+
+private theorem zipModVecAux_eq (f : ℕ → ℕ → ℕ) :
+    ∀ (n : ℕ) (a b acc : List ℕ),
+      zipModVecAux f n a b acc =
+        acc.reverse ++ (List.range n).map fun r => f (a.getD r 0) (b.getD r 0)
+  | 0, _, _, acc => by simp [zipModVecAux]
+  | n + 1, a, b, acc => by
+    rw [zipModVecAux, zipModVecAux_eq f n a.tail b.tail, List.reverse_cons, List.append_assoc,
+      List.singleton_append, List.range_succ_eq_map, List.map_cons, List.map_map]
+    congr 2
+    · cases a <;> cases b <;> simp
+    · refine List.map_congr_left fun r _ => ?_
+      cases a <;> cases b <;> simp
+
+private theorem mapModVecAux_eq (f : ℕ → ℕ) :
+    ∀ (n : ℕ) (a acc : List ℕ),
+      mapModVecAux f n a acc = acc.reverse ++ (List.range n).map fun r => f (a.getD r 0)
+  | 0, _, acc => by simp [mapModVecAux]
+  | n + 1, a, acc => by
+    rw [mapModVecAux, mapModVecAux_eq f n a.tail, List.reverse_cons, List.append_assoc,
+      List.singleton_append, List.range_succ_eq_map, List.map_cons, List.map_map]
+    congr 2
+    · cases a <;> simp
+    · refine List.map_congr_left fun r _ => ?_
+      cases a <;> simp
+
+/-- Linear-time `O(len)` compiler implementation of `addModVec`. -/
+def addModVecImpl (m len : ℕ) (a b : List ℕ) : List ℕ :=
+  zipModVecAux (fun x y => (x + y) % m) (len + 1) a b []
+
+/-- Unconditional `@[csimp]` lowering of `addModVec` to `addModVecImpl`. -/
+@[csimp] theorem addModVec_eq_addModVecImpl : @addModVec = @addModVecImpl := by
+  funext m len a b
+  simpa [addModVec, addModVecImpl] using
+    (zipModVecAux_eq (fun x y => (x + y) % m) (len + 1) a b []).symm
+
+/-- Linear-time `O(len)` compiler implementation of `negModVec`. -/
+def negModVecImpl (m len : ℕ) (a : List ℕ) : List ℕ :=
+  mapModVecAux (fun x => (m - x % m) % m) (len + 1) a []
+
+/-- Unconditional `@[csimp]` lowering of `negModVec` to `negModVecImpl`. -/
+@[csimp] theorem negModVec_eq_negModVecImpl : @negModVec = @negModVecImpl := by
+  funext m len a
+  simpa [negModVec, negModVecImpl] using
+    (mapModVecAux_eq (fun x => (m - x % m) % m) (len + 1) a []).symm
+
+/-- Linear-time `O(len)` compiler implementation of `subModVec`. -/
+def subModVecImpl (m len : ℕ) (a b : List ℕ) : List ℕ :=
+  zipModVecAux (fun x y => (x + (m - y % m)) % m) (len + 1) a b []
+
+/-- Unconditional `@[csimp]` lowering of `subModVec` to `subModVecImpl`. -/
+@[csimp] theorem subModVec_eq_subModVecImpl : @subModVec = @subModVecImpl := by
+  funext m len a b
+  simpa [subModVec, subModVecImpl] using
+    (zipModVecAux_eq (fun x y => (x + (m - y % m)) % m) (len + 1) a b []).symm
+
+/-- Linear-time `O(len)` compiler implementation of `smulModVec`. -/
+def smulModVecImpl (m len c : ℕ) (a : List ℕ) : List ℕ :=
+  mapModVecAux (fun x => (c * x) % m) (len + 1) a []
+
+/-- Unconditional `@[csimp]` lowering of `smulModVec` to `smulModVecImpl`. -/
+@[csimp] theorem smulModVec_eq_smulModVecImpl : @smulModVec = @smulModVecImpl := by
+  funext m len c a
+  simpa [smulModVec, smulModVecImpl] using
+    (mapModVecAux_eq (fun x => (c * x) % m) (len + 1) a []).symm
+
 end Words
 
 /-! ### Word hash -/
@@ -146,13 +226,92 @@ order by `encProd`. -/
 abbrev encHashRight : (ℕ × ℕ × ℕ × ℕ) ↪ List Bool :=
   encProd encUnary (encProd encUnary (encProd encUnary encUnary))
 
-/-- Read `len + 1` residues modulo `m` from a hash digest bit string. -/
+/-- Read `len + 1` residues modulo `m` from a hash digest bit string by slicing `len + 1` disjoint
+rows of width `k + m` via `BitString.listRow (k + m) r digest` (right-padding bits beyond
+`digest.length` with `false`), interpreting each row MSB-first via `BitString.binaryValue`, and
+reducing modulo `m`. Populating all `len + 1` coordinates (including the colour coordinate at
+`r = len`) without zero-padding requires `digest.length ≥ (len + 1) * (k + m)`. -/
 @[expose] def digestToWord (k m len : ℕ) (digest : List Bool) : List ℕ :=
   (List.range (len + 1)).map fun r =>
     BitString.binaryValue (BitString.listRow (k + m) r digest) % m
 
-/-- Word-level hash evaluation at parameter `k`, sort schedule `(ms, ks)`, tweak word `t`, source
-sort `i`, input label word `x`, and target sort `j`. -/
+private def consumeRowMod (m : ℕ) : ℕ → ℕ → List Bool → ℕ × List Bool
+  | 0, acc, d => (acc % m, d)
+  | w + 1, acc, [] => consumeRowMod m w ((2 * acc) % m) []
+  | w + 1, acc, b :: d => consumeRowMod m w ((2 * acc + b.toNat) % m) d
+
+private def digestToWordAux (w m : ℕ) : ℕ → List Bool → List ℕ → List ℕ
+  | 0, _, acc => acc.reverse
+  | n + 1, d, acc =>
+    let (v, d') := consumeRowMod m w 0 d
+    digestToWordAux w m n d' (v :: acc)
+
+private theorem foldl_binary_mod (m : ℕ) :
+    ∀ (l : List Bool) (acc : ℕ),
+      l.foldl (fun v b => 2 * v + b.toNat) (acc % m) % m =
+        l.foldl (fun v b => 2 * v + b.toNat) acc % m
+  | [], acc => Nat.mod_mod _ _
+  | b :: l, acc => by
+    simp only [List.foldl_cons]
+    rw [← foldl_binary_mod m l, ← foldl_binary_mod m l (2 * acc + b.toNat)]
+    congr 1
+    simp [Nat.add_mod, Nat.mul_mod]
+
+private theorem consumeRowMod_eq (m : ℕ) :
+    ∀ (w acc : ℕ) (d : List Bool),
+      consumeRowMod m w acc d =
+        (((d ++ List.replicate w false).take w).foldl (fun v b => 2 * v + b.toNat) acc % m,
+          d.drop w)
+  | 0, acc, d => by simp [consumeRowMod]
+  | w + 1, acc, [] => by
+    rw [consumeRowMod, consumeRowMod_eq m w ((2 * acc) % m) []]
+    simp only [List.nil_append, List.replicate_succ, List.take_succ_cons, List.foldl_cons,
+      Bool.toNat_false, Nat.add_zero, List.drop_nil, Prod.mk.injEq, and_true]
+    exact foldl_binary_mod m _ _
+  | w + 1, acc, b :: d => by
+    rw [consumeRowMod, consumeRowMod_eq m w ((2 * acc + b.toNat) % m) d]
+    have htake : (d ++ List.replicate (w + 1) false).take w =
+        (d ++ List.replicate w false).take w := by
+      rw [List.replicate_succ', ← List.append_assoc,
+        List.take_append_of_le_length (by simp)]
+    simp only [List.cons_append, List.take_succ_cons, htake, List.foldl_cons,
+      List.drop_succ_cons, Prod.mk.injEq, and_true]
+    exact foldl_binary_mod m _ _
+
+private theorem digestToWordAux_eq (w m : ℕ) :
+    ∀ (n : ℕ) (d : List Bool) (acc : List ℕ),
+      digestToWordAux w m n d acc =
+        acc.reverse ++ (List.range n).map fun r =>
+          BitString.binaryValue (BitString.listRow w r d) % m
+  | 0, _, acc => by simp [digestToWordAux]
+  | n + 1, d, acc => by
+    rw [digestToWordAux, consumeRowMod_eq]
+    dsimp only
+    rw [digestToWordAux_eq w m n (d.drop w), List.reverse_cons, List.append_assoc,
+      List.singleton_append, List.range_succ_eq_map, List.map_cons, List.map_map]
+    congr 2
+    · simp [BitString.binaryValue, BitString.listRow]
+    · refine List.map_congr_left fun r _ => ?_
+      simp [BitString.listRow, List.drop_drop, Nat.succ_mul, Nat.add_comm]
+
+/-- Linear-time `O((len + 1) * (k + m))` compiler implementation of `digestToWord` using a single
+pass over `digest` with word-sized modular reduction. -/
+def digestToWordImpl (k m len : ℕ) (digest : List Bool) : List ℕ :=
+  digestToWordAux (k + m) m (len + 1) digest []
+
+/-- Unconditional `@[csimp]` lowering of `digestToWord` to `digestToWordImpl`. -/
+@[csimp] theorem digestToWord_eq_digestToWordImpl : @digestToWord = @digestToWordImpl := by
+  funext k m len digest
+  simpa [digestToWord, digestToWordImpl] using
+    (digestToWordAux_eq (k + m) m (len + 1) digest []).symm
+
+/-- Word-level hash evaluation of an unkeyed deterministic extendable-output function `hash` at
+parameter `k`, sort schedule `(ms, ks)`, tweak word `t`, source sort `i`, input label word `x`, and
+target sort `j` (no separate hash key is supplied; the CCR oracle is keyed solely by the secret
+offsets `δ`). Because `digestToWord` slices `len + 1` rows of width `k + m` with `false`
+right-padding and MSB-first `BitString.binaryValue % m`, avoiding right-padded zero bits requires
+`hash` to emit at least `(sortKeyLenAt ks j + 1) * (k + sortModAt ms j)` bits on
+`encHashRight (k, j, m, len)`. -/
 @[expose] def hashWordAt (hash : List Bool → List Bool → List Bool) (k : ℕ) (ms ks : List ℕ)
     (t : List Bool) (i : ℕ) (x : List ℕ) (j : ℕ) : List ℕ :=
   let m := sortModAt ms j
@@ -376,6 +535,54 @@ section WordGarbling
   (List.range (sortKeyLenAt ks i)).map
     (fun r => (δs.getD i []).getD r 0 % sortModAt ms i) ++ [1 % sortModAt ms i]
 
+private def sortModArr (msArr : Array ℕ) (i : ℕ) : ℕ :=
+  max 2 (msArr.getD i 2)
+
+private def sortKeyLenArr (ksArr : Array ℕ) (i : ℕ) : ℕ :=
+  ksArr.getD i 0
+
+private def revGetD {α : Type} (arr : Array α) (r : ℕ) (d : α) : α :=
+  if h : r < arr.size then arr[arr.size - 1 - r] else d
+
+private theorem sortModArr_eq (ms : List ℕ) (i : ℕ) :
+    sortModArr ms.toArray i = sortModAt ms i := by
+  simp [sortModArr, sortModAt]
+
+private theorem sortKeyLenArr_eq (ks : List ℕ) (i : ℕ) :
+    sortKeyLenArr ks.toArray i = sortKeyLenAt ks i := by
+  simp [sortKeyLenArr, sortKeyLenAt]
+
+private theorem revGetD_eq {α : Type} {arr : Array α} {xs : List α}
+    (h : arr.toList = xs.reverse) (r : ℕ) (d : α) :
+    revGetD arr r d = xs.getD r d := by
+  have hsz : arr.size = xs.length := by rw [← Array.length_toList, h, List.length_reverse]
+  unfold revGetD
+  split_ifs with hr
+  · have hr' : r < xs.length := hsz ▸ hr
+    rw [List.getD_eq_getElem _ _ hr', ← Array.getElem_toList]
+    simp only [h, List.getElem_reverse, hsz]
+    congr 1
+    omega
+  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega), Option.getD_none]
+
+private def offsetWordArr (m len : ℕ) (δi : List ℕ) : List ℕ :=
+  mapModVecAux (· % m) len δi [] ++ [1 % m]
+
+private theorem offsetWordArr_eq (ms ks : List ℕ) (i : ℕ) (δs : List (List ℕ)) :
+    offsetWordArr (sortModAt ms i) (sortKeyLenAt ks i) (δs.getD i []) =
+      offsetWord ms ks i δs := by
+  simp [offsetWordArr, offsetWord, mapModVecAux_eq]
+
+/-- Compiler implementation of `offsetWord`: looks up sort `i` in `ms`, `ks`, and `δs` (`O(i)`)
+and constructs the `len + 1` offset coordinates in a single `O(len + 1)` pass. -/
+def offsetWordImpl (ms ks : List ℕ) (i : ℕ) (δs : List (List ℕ)) : List ℕ :=
+  offsetWordArr (sortModAt ms i) (sortKeyLenAt ks i) (δs.getD i [])
+
+/-- Unconditional `@[csimp]` lowering of `offsetWord` to `offsetWordImpl`. -/
+@[csimp] theorem offsetWord_eq_offsetWordImpl : @offsetWord = @offsetWordImpl := by
+  funext ms ks i δs
+  exact (offsetWordArr_eq ms ks i δs).symm
+
 /-- Label word `Z + v • Δ_s` of value `v` on a wire of sort `s` with zero label word `Z`. -/
 @[expose] def encodeLabelWord (ms ks : List ℕ) (δs : List (List ℕ)) (s v : ℕ) (Z : List ℕ) :
     List ℕ :=
@@ -391,17 +598,124 @@ section WordGarbling
     let col := (outLabels.getD idx []).getD (sortKeyLenAt ks s) 0
     (col % m + (m - d.getD idx 0 % m)) % m
 
+private def decodeWordAux (msArr ksArr : Array ℕ) :
+    List ℕ → List (List ℕ) → List ℕ → List ℕ → List ℕ
+  | [], _, _, acc => acc.reverse
+  | s :: ss, ls, ds, acc =>
+    let m := sortModArr msArr s
+    let col := (ls.headD []).getD (sortKeyLenArr ksArr s) 0
+    decodeWordAux msArr ksArr ss ls.tail ds.tail ((col % m + (m - ds.headD 0 % m)) % m :: acc)
+
+private theorem decodeWordAux_eq (ms ks : List ℕ) :
+    ∀ (ss : List ℕ) (ls : List (List ℕ)) (ds acc : List ℕ),
+      decodeWordAux ms.toArray ks.toArray ss ls ds acc =
+        acc.reverse ++ decodeWord ms ks ss ls ds
+  | [], _, _, acc => by simp [decodeWordAux, decodeWord]
+  | s :: ss, ls, ds, acc => by
+    rw [decodeWordAux, decodeWordAux_eq ms ks ss ls.tail ds.tail, List.reverse_cons,
+      List.append_assoc, List.singleton_append]
+    simp only [decodeWord, List.length_cons, List.range_succ_eq_map, List.map_cons, List.map_map,
+      List.getD_cons_zero, sortModArr_eq, sortKeyLenArr_eq]
+    congr 2
+    · cases ls <;> cases ds <;> simp
+    · refine List.map_congr_left fun r _ => ?_
+      cases ls <;> cases ds <;> simp
+
+/-- Compiler implementation of `decodeWord`: materializes `ms.toArray` and `ks.toArray` upfront
+(`O(|ms| + |ks|)`) and scans `outSorts`, `outLabels`, and `d` in a single pass, taking `O(len + 1)`
+per output label to index its colour coordinate (`O(|ms| + |ks| + ∑ (len + 1))` total). -/
+def decodeWordImpl (ms ks outSorts : List ℕ) (outLabels : List (List ℕ)) (d : List ℕ) : List ℕ :=
+  decodeWordAux ms.toArray ks.toArray outSorts outLabels d []
+
+/-- Unconditional `@[csimp]` lowering of `decodeWord` to `decodeWordImpl`. -/
+@[csimp] theorem decodeWord_eq_decodeWordImpl : @decodeWord = @decodeWordImpl := by
+  funext ms ks outSorts outLabels d
+  exact (decodeWordAux_eq ms ks outSorts outLabels d []).symm
+
 /-- Extract the active colour modulo `sortModAt ms s` of each label in `labels`. -/
 @[expose] def coloursWord (ms ks sorts : List ℕ) (labels : List (List ℕ)) : List ℕ :=
   (List.range sorts.length).map fun idx =>
     let s := sorts.getD idx 0
     (labels.getD idx []).getD (sortKeyLenAt ks s) 0 % sortModAt ms s
 
+private def coloursWordAux (msArr ksArr : Array ℕ) :
+    List ℕ → List (List ℕ) → List ℕ → List ℕ
+  | [], _, acc => acc.reverse
+  | s :: ss, ls, acc =>
+    let v := (ls.headD []).getD (sortKeyLenArr ksArr s) 0 % sortModArr msArr s
+    coloursWordAux msArr ksArr ss ls.tail (v :: acc)
+
+private theorem coloursWordAux_eq (ms ks : List ℕ) :
+    ∀ (ss : List ℕ) (ls : List (List ℕ)) (acc : List ℕ),
+      coloursWordAux ms.toArray ks.toArray ss ls acc =
+        acc.reverse ++ coloursWord ms ks ss ls
+  | [], _, acc => by simp [coloursWordAux, coloursWord]
+  | s :: ss, ls, acc => by
+    rw [coloursWordAux, coloursWordAux_eq ms ks ss ls.tail, List.reverse_cons,
+      List.append_assoc, List.singleton_append]
+    simp only [coloursWord, List.length_cons, List.range_succ_eq_map, List.map_cons, List.map_map,
+      List.getD_cons_zero, sortModArr_eq, sortKeyLenArr_eq]
+    congr 2
+    · cases ls <;> simp
+    · refine List.map_congr_left fun r _ => ?_
+      cases ls <;> simp
+
+/-- Compiler implementation of `coloursWord`: materializes `ms.toArray` and `ks.toArray` upfront
+(`O(|ms| + |ks|)`) and scans `sorts` and `labels` in a single pass, taking `O(len + 1)` per label
+to index its colour coordinate (`O(|ms| + |ks| + ∑ (len + 1))` total). -/
+def coloursWordImpl (ms ks sorts : List ℕ) (labels : List (List ℕ)) : List ℕ :=
+  coloursWordAux ms.toArray ks.toArray sorts labels []
+
+/-- Unconditional `@[csimp]` lowering of `coloursWord` to `coloursWordImpl`. -/
+@[csimp] theorem coloursWord_eq_coloursWordImpl : @coloursWord = @coloursWordImpl := by
+  funext ms ks sorts labels
+  exact (coloursWordAux_eq ms ks sorts labels []).symm
+
 /-- Encode input residues `inp` against zero labels `zeroLabels` and offsets `δs`. -/
 @[expose] def encodeWord (ms ks inputSorts : List ℕ) (zeroLabels δs : List (List ℕ))
     (inp : List ℕ) : List (List ℕ) :=
   (List.range inputSorts.length).map fun idx =>
     encodeLabelWord ms ks δs (inputSorts.getD idx 0) (inp.getD idx 0) (zeroLabels.getD idx [])
+
+private def encodeWordAux (msArr ksArr : Array ℕ) (δsArr : Array (List ℕ)) :
+    List ℕ → List (List ℕ) → List ℕ → List (List ℕ) → List (List ℕ)
+  | [], _, _, acc => acc.reverse
+  | s :: ss, zs, is, acc =>
+    let m := sortModArr msArr s
+    let len := sortKeyLenArr ksArr s
+    let lbl := addModVec m len (zs.headD [])
+      (smulModVec m len (is.headD 0) (offsetWordArr m len (δsArr.getD s [])))
+    encodeWordAux msArr ksArr δsArr ss zs.tail is.tail (lbl :: acc)
+
+private theorem encodeWordAux_eq (ms ks : List ℕ) (δs : List (List ℕ)) :
+    ∀ (ss : List ℕ) (zs : List (List ℕ)) (is : List ℕ) (acc : List (List ℕ)),
+      encodeWordAux ms.toArray ks.toArray δs.toArray ss zs is acc =
+        acc.reverse ++ encodeWord ms ks ss zs δs is
+  | [], _, _, acc => by simp [encodeWordAux, encodeWord]
+  | s :: ss, zs, is, acc => by
+    rw [encodeWordAux, encodeWordAux_eq ms ks δs ss zs.tail is.tail, List.reverse_cons,
+      List.append_assoc, List.singleton_append]
+    simp only [encodeWord, encodeLabelWord, List.length_cons, List.range_succ_eq_map,
+      List.map_cons, List.map_map, List.getD_cons_zero, sortModArr_eq, sortKeyLenArr_eq,
+      Array.getD_eq_getD_getElem?, List.getElem?_toArray, ← List.getD_eq_getElem?_getD,
+      offsetWordArr_eq]
+    congr 2
+    · cases zs <;> cases is <;> simp
+    · refine List.map_congr_left fun r _ => ?_
+      cases zs <;> cases is <;> simp
+
+/-- Compiler implementation of `encodeWord`: materializes `ms.toArray`, `ks.toArray`, and
+`δs.toArray` upfront (`O(|ms| + |ks| + |δs|)`) and scans `inputSorts`, `zeroLabels`, and `inp` in
+a single pass with `O(len + 1)` label arithmetic per wire
+(`O(|ms| + |ks| + |δs| + ∑ (len + 1))` total). -/
+def encodeWordImpl (ms ks inputSorts : List ℕ) (zeroLabels δs : List (List ℕ))
+    (inp : List ℕ) : List (List ℕ) :=
+  encodeWordAux ms.toArray ks.toArray δs.toArray inputSorts zeroLabels inp []
+
+/-- Unconditional `@[csimp]` lowering of `encodeWord` to `encodeWordImpl`. -/
+@[csimp] theorem encodeWord_eq_encodeWordImpl : @encodeWord = @encodeWordImpl := by
+  funext ms ks inputSorts zeroLabels δs inp
+  exact (encodeWordAux_eq ms ks δs inputSorts zeroLabels inp []).symm
 
 /-- Output sort index produced by shape gate `g` in sort context `sorts`. -/
 @[expose] def shapeGateOutSort (sorts : List ℕ) (g : WordBMRShapeGate) : ℕ :=
@@ -463,6 +777,98 @@ and `inputLabels`. -/
   let V := shape.gates.foldl (evalShapeStep hash k ms ks) ⟨0, shape.inputSorts, tables, inputLabels⟩
   (shape.outputs.map fun r => V.sorts.getD r 0, shape.outputs.map fun r => V.labels.getD r [])
 
+private structure EvalShapeArrState where
+  gateIdx : ℕ
+  sorts : Array ℕ
+  tables : List (List (List ℕ))
+  labels : Array (List ℕ)
+
+private def evalShapeStepArr (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (msArr ksArr : Array ℕ) (st : EvalShapeArrState) (g : WordBMRShapeGate) :
+    EvalShapeArrState :=
+  let ⟨gateIdx, sorts, tables, labels⟩ := st
+  let outSort := if g.kind = 1 then revGetD sorts g.arg 0 else g.targetSort
+  let outLbl :=
+    if g.kind = 0 then
+      let m := sortModArr msArr g.targetSort
+      let len := sortKeyLenArr ksArr g.targetSort
+      g.args.foldl (fun acc r => addModVec m len acc (revGetD labels r [])) (zeroModVec len)
+    else
+      let i := revGetD sorts g.arg 0
+      let W := revGetD labels g.arg []
+      let mᵢ := sortModArr msArr i
+      let lenᵢ := sortKeyLenArr ksArr i
+      if g.kind = 1 then smulModVec mᵢ lenᵢ g.coeff W
+      else
+        let j := g.targetSort
+        let mⱼ := sortModArr msArr j
+        let lenⱼ := sortKeyLenArr ksArr j
+        let rW := rowWord mᵢ lenⱼ (tables.headD []) (W.getD lenᵢ 0)
+        let hLbl := digestToWord k mⱼ lenⱼ
+          (hash (encHashLeft (BitString.lowBits k gateIdx, i, W)) (encHashRight (k, j, mⱼ, lenⱼ)))
+        subModVec mⱼ lenⱼ rW hLbl
+  ⟨gateIdx + 1, sorts.push outSort, if 2 ≤ g.kind then tables.tail else tables, labels.push outLbl⟩
+
+private theorem evalShapeStepArr_eq (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (ms ks : List ℕ) (ast : EvalShapeArrState) (st : EvalShapeState) (g : WordBMRShapeGate)
+    (hG : ast.gateIdx = st.gateIdx) (hS : ast.sorts.toList = st.sorts.reverse)
+    (hT : ast.tables = st.tables) (hL : ast.labels.toList = st.labels.reverse) :
+    let ast' := evalShapeStepArr hash k ms.toArray ks.toArray ast g
+    let st' := evalShapeStep hash k ms ks st g
+    ast'.gateIdx = st'.gateIdx ∧ ast'.sorts.toList = st'.sorts.reverse ∧
+      ast'.tables = st'.tables ∧ ast'.labels.toList = st'.labels.reverse := by
+  rcases ast with ⟨gi, sa, tb, la⟩
+  dsimp only at hG hS hT hL
+  refine ⟨by simp [evalShapeStepArr, evalShapeStep, hG], ?_, by simp [evalShapeStepArr,
+    evalShapeStep, hT], ?_⟩
+  · simp [evalShapeStepArr, evalShapeStep, stepShapeSorts, shapeGateOutSort, hS, revGetD_eq hS]
+  · simp only [evalShapeStepArr, evalShapeStep, Array.toList_push, hL, List.reverse_cons]
+    congr 2
+    by_cases h0 : g.kind = 0
+    · simp only [evalShapeLabel, sumModVec, List.foldl_map, h0, ↓reduceIte,
+        sortModArr_eq, sortKeyLenArr_eq, revGetD_eq hL]
+    · by_cases h1 : g.kind = 1
+      · simp only [evalShapeLabel, h1, one_ne_zero, ↓reduceIte, sortModArr_eq, sortKeyLenArr_eq,
+          revGetD_eq hS, revGetD_eq hL]
+      · simp only [evalShapeLabel, hashWordAt, h0, h1, ↓reduceIte, sortModArr_eq, sortKeyLenArr_eq,
+          revGetD_eq hS, revGetD_eq hL, hG, hT]
+
+private theorem foldl_evalShapeStepArr_eq (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (ms ks : List ℕ) :
+    ∀ (gs : List WordBMRShapeGate) (ast : EvalShapeArrState) (st : EvalShapeState),
+      ast.gateIdx = st.gateIdx → ast.sorts.toList = st.sorts.reverse →
+      ast.tables = st.tables → ast.labels.toList = st.labels.reverse →
+      let ast' := gs.foldl (evalShapeStepArr hash k ms.toArray ks.toArray) ast
+      let st' := gs.foldl (evalShapeStep hash k ms ks) st
+      ast'.gateIdx = st'.gateIdx ∧ ast'.sorts.toList = st'.sorts.reverse ∧
+        ast'.tables = st'.tables ∧ ast'.labels.toList = st'.labels.reverse
+  | [], _, _, hG, hS, hT, hL => ⟨hG, hS, hT, hL⟩
+  | g :: gs, ast, st, hG, hS, hT, hL => by
+    obtain ⟨hG', hS', hT', hL'⟩ := evalShapeStepArr_eq hash k ms ks ast st g hG hS hT hL
+    exact foldl_evalShapeStepArr_eq hash k ms ks gs _ _ hG' hS' hT' hL'
+
+/-- Compiler implementation of `evalShapeState`: materializes `ms.toArray`, `ks.toArray`, and
+reverse-order input wire arrays upfront (`O(|ms| + |ks| + |inputSorts| + |inputLabels|)`), then
+folds all `G` gates with `O(1)` wire/sort lookups and amortized `O(1)` appends, doing `O(len + 1)`
+label work per gate (plus `hash` and `O((len + 1) * (k + m))` digest decoding on projections). -/
+def evalShapeStateImpl (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (ms ks : List ℕ) (shape : WordBMRShape) (tables : List (List (List ℕ)))
+    (inputLabels : List (List ℕ)) : List ℕ × List (List ℕ) :=
+  let V := shape.gates.foldl (evalShapeStepArr hash k ms.toArray ks.toArray)
+    ⟨0, shape.inputSorts.reverse.toArray, tables, inputLabels.reverse.toArray⟩
+  (shape.outputs.map fun r => revGetD V.sorts r 0,
+    shape.outputs.map fun r => revGetD V.labels r [])
+
+/-- Unconditional `@[csimp]` lowering of `evalShapeState` to `evalShapeStateImpl`. -/
+@[csimp] theorem evalShapeState_eq_evalShapeStateImpl :
+    @evalShapeState = @evalShapeStateImpl := by
+  funext hash k ms ks shape tables inputLabels
+  obtain ⟨_, hS, _, hL⟩ := foldl_evalShapeStepArr_eq hash k ms ks shape.gates
+    ⟨0, shape.inputSorts.reverse.toArray, tables, inputLabels.reverse.toArray⟩
+    ⟨0, shape.inputSorts, tables, inputLabels⟩ rfl (by simp) rfl (by simp)
+  dsimp only [evalShapeState, evalShapeStateImpl]
+  simp only [revGetD_eq hS, revGetD_eq hL]
+
 /-- Evaluate a `BMRView` on a `WordBMRShape` and decode the output residues. -/
 @[expose] def evalGarbledWord (hash : List Bool → List Bool → List Bool) (k : ℕ)
     (ms ks : List ℕ) (shape : WordBMRShape) (v : BMRView) : List ℕ :=
@@ -504,6 +910,65 @@ zero label is `-u`. -/
           subModVec (sortModAt ms j) (sortKeyLenAt ks j) (row ((r + 1 + negTau) % mᵢ))
             (row negTau))
 
+private def garbleProjGateArr (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (idx i j mᵢ lenᵢ mⱼ lenⱼ : ℕ) (W₀ δi δj : List ℕ) (projTable : List ℕ) :
+    List ℕ × List (List ℕ) :=
+  let negTau := (mᵢ - W₀.getD lenᵢ 0 % mᵢ) % mᵢ
+  let tw := BitString.lowBits k idx
+  let offI := offsetWordArr mᵢ lenᵢ δi
+  let offJ := offsetWordArr mⱼ lenⱼ δj
+  let ptArr := projTable.toArray
+  let rightCtx := encHashRight (k, j, mⱼ, lenⱼ)
+  let rowFast (x : ℕ) : List ℕ :=
+    let wX := addModVec mᵢ lenᵢ W₀ (smulModVec mᵢ lenᵢ x offI)
+    let hLbl := digestToWord k mⱼ lenⱼ (hash (encHashLeft (tw, i, wX)) rightCtx)
+    addModVec mⱼ lenⱼ hLbl (smulModVec mⱼ lenⱼ (ptArr.getD (x % mᵢ) 0) offJ)
+  let u := rowFast negTau
+  (negModVec mⱼ lenⱼ u,
+    (List.range (mᵢ - 1)).map fun r => subModVec mⱼ lenⱼ (rowFast ((r + 1 + negTau) % mᵢ)) u)
+
+private theorem garbleProjGateArr_eq (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (ms ks : List ℕ) (δs : List (List ℕ)) (idx i j : ℕ) (W₀ projTable : List ℕ) :
+    let mᵢ := sortModAt ms i
+    let negTau := (mᵢ - W₀.getD (sortKeyLenAt ks i) 0 % mᵢ) % mᵢ
+    let row := garbleProjRow hash k ms ks idx i j W₀ δs projTable
+    garbleProjGateArr hash k idx i j mᵢ (sortKeyLenAt ks i) (sortModAt ms j)
+        (sortKeyLenAt ks j) W₀ (δs.getD i []) (δs.getD j []) projTable =
+      (negModVec (sortModAt ms j) (sortKeyLenAt ks j) (row negTau),
+        (List.range (mᵢ - 1)).map fun r =>
+          subModVec (sortModAt ms j) (sortKeyLenAt ks j) (row ((r + 1 + negTau) % mᵢ))
+            (row negTau)) := by
+  dsimp only [garbleProjGateArr, garbleProjRow, encodeLabelWord, hashWordAt]
+  simp only [offsetWordArr_eq, Array.getD_eq_getD_getElem?, List.getElem?_toArray,
+    ← List.getD_eq_getElem?_getD]
+
+/-- Compiler implementation of `garbleGate` hoisting the zero-colour projection row `row negTau`,
+pre-encoding hash contexts/offsets once per projection gate, and indexing `projTable` in `O(1)`. -/
+def garbleGateImpl (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (ms ks : List ℕ) (δs : List (List ℕ)) (idx : ℕ) (sorts : List ℕ) (zeros : List (List ℕ))
+    (g : WordBMRGate) : List ℕ × List (List ℕ) :=
+  if g.kind = 0 then
+    (sumModVec (sortModAt ms g.targetSort) (sortKeyLenAt ks g.targetSort)
+      (g.args.map fun r => zeros.getD r []), [])
+  else
+    let i := sorts.getD g.arg 0
+    let W₀ := zeros.getD g.arg []
+    if g.kind = 1 then (smulModVec (sortModAt ms i) (sortKeyLenAt ks i) g.coeff W₀, [])
+    else
+      let j := g.targetSort
+      garbleProjGateArr hash k idx i j (sortModAt ms i) (sortKeyLenAt ks i)
+        (sortModAt ms j) (sortKeyLenAt ks j) W₀ (δs.getD i []) (δs.getD j []) g.projTable
+
+/-- Unconditional `@[csimp]` lowering of `garbleGate` to `garbleGateImpl`. -/
+@[csimp] theorem garbleGate_eq_garbleGateImpl : @garbleGate = @garbleGateImpl := by
+  funext hash k ms ks δs idx sorts zeros g
+  by_cases h0 : g.kind = 0
+  · simp [garbleGate, garbleGateImpl, h0]
+  · by_cases h1 : g.kind = 1
+    · simp [garbleGate, garbleGateImpl, h1]
+    · simp only [garbleGate, garbleGateImpl, h0, h1, ↓reduceIte]
+      exact (garbleProjGateArr_eq hash k ms ks δs idx _ g.targetSort _ g.projTable).symm
+
 /-- State of word garbling after a prefix of the gates. -/
 structure GarbleState where
   /-- Index of the next gate, whose low `k` bits are the tweak of a projection gate. -/
@@ -530,6 +995,115 @@ if `g` is a projection. -/
   ⟨G.tablesRev.reverse, encodeWord ms ks ch.circuit.inputSorts E δs ch.input,
     coloursWord ms ks (ch.circuit.outputs.map fun r => G.sorts.getD r 0)
       (ch.circuit.outputs.map fun r => G.zeroLabels.getD r [])⟩
+
+private structure GarbleArrState where
+  gateIdx : ℕ
+  sorts : Array ℕ
+  zeroLabels : Array (List ℕ)
+  tablesRev : List (List (List ℕ))
+
+private def garbleStepArr (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (msArr ksArr : Array ℕ) (δsArr : Array (List ℕ)) (st : GarbleArrState) (g : WordBMRGate) :
+    GarbleArrState :=
+  let ⟨gateIdx, sorts, zeroLabels, tablesRev⟩ := st
+  let outSort := if g.kind = 1 then revGetD sorts g.arg 0 else g.targetSort
+  let out :=
+    if g.kind = 0 then
+      let m := sortModArr msArr g.targetSort
+      let len := sortKeyLenArr ksArr g.targetSort
+      (g.args.foldl (fun acc r => addModVec m len acc (revGetD zeroLabels r [])) (zeroModVec len),
+        [])
+    else
+      let i := revGetD sorts g.arg 0
+      let W₀ := revGetD zeroLabels g.arg []
+      let mᵢ := sortModArr msArr i
+      let lenᵢ := sortKeyLenArr ksArr i
+      if g.kind = 1 then (smulModVec mᵢ lenᵢ g.coeff W₀, [])
+      else
+        let j := g.targetSort
+        garbleProjGateArr hash k gateIdx i j mᵢ lenᵢ (sortModArr msArr j)
+          (sortKeyLenArr ksArr j) W₀ (δsArr.getD i []) (δsArr.getD j []) g.projTable
+  ⟨gateIdx + 1, sorts.push outSort, zeroLabels.push out.1,
+    if 2 ≤ g.kind then out.2 :: tablesRev else tablesRev⟩
+
+private theorem garbleStepArr_eq (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (ms ks : List ℕ) (δs : List (List ℕ)) (ast : GarbleArrState) (st : GarbleState)
+    (g : WordBMRGate) (hG : ast.gateIdx = st.gateIdx) (hS : ast.sorts.toList = st.sorts.reverse)
+    (hZ : ast.zeroLabels.toList = st.zeroLabels.reverse) (hT : ast.tablesRev = st.tablesRev) :
+    let ast' := garbleStepArr hash k ms.toArray ks.toArray δs.toArray ast g
+    let st' := garbleStep hash k ms ks δs st g
+    ast'.gateIdx = st'.gateIdx ∧ ast'.sorts.toList = st'.sorts.reverse ∧
+      ast'.zeroLabels.toList = st'.zeroLabels.reverse ∧ ast'.tablesRev = st'.tablesRev := by
+  rcases ast with ⟨gi, sa, za, tr⟩
+  dsimp only at hG hS hZ hT
+  have hout :
+      (if g.kind = 0 then
+        (g.args.foldl (fun acc r => addModVec (sortModArr ms.toArray g.targetSort)
+          (sortKeyLenArr ks.toArray g.targetSort) acc (revGetD za r []))
+          (zeroModVec (sortKeyLenArr ks.toArray g.targetSort)), [])
+      else if g.kind = 1 then
+        (smulModVec (sortModArr ms.toArray (revGetD sa g.arg 0))
+          (sortKeyLenArr ks.toArray (revGetD sa g.arg 0)) g.coeff (revGetD za g.arg []), [])
+      else
+        garbleProjGateArr hash k gi (revGetD sa g.arg 0) g.targetSort
+          (sortModArr ms.toArray (revGetD sa g.arg 0))
+          (sortKeyLenArr ks.toArray (revGetD sa g.arg 0))
+          (sortModArr ms.toArray g.targetSort) (sortKeyLenArr ks.toArray g.targetSort)
+          (revGetD za g.arg []) (δs.toArray.getD (revGetD sa g.arg 0) [])
+          (δs.toArray.getD g.targetSort []) g.projTable) =
+      garbleGate hash k ms ks δs st.gateIdx st.sorts st.zeroLabels g := by
+    by_cases h0 : g.kind = 0
+    · simp only [garbleGate, sumModVec, List.foldl_map, h0, ↓reduceIte,
+        sortModArr_eq, sortKeyLenArr_eq, revGetD_eq hZ]
+    · by_cases h1 : g.kind = 1
+      · simp only [garbleGate, h1, one_ne_zero, ↓reduceIte, sortModArr_eq, sortKeyLenArr_eq,
+          revGetD_eq hS, revGetD_eq hZ]
+      · simp only [garbleGate, h0, h1, ↓reduceIte, sortModArr_eq, sortKeyLenArr_eq,
+          revGetD_eq hS, revGetD_eq hZ, Array.getD_eq_getD_getElem?, List.getElem?_toArray,
+          ← List.getD_eq_getElem?_getD, hG]
+        exact garbleProjGateArr_eq hash k ms ks δs st.gateIdx _ g.targetSort _ g.projTable
+  refine ⟨by simp [garbleStepArr, garbleStep, hG],
+    by simp [garbleStepArr, garbleStep, stepGateSorts, gateOutSort, hS, revGetD_eq hS],
+    by simp only [garbleStepArr, garbleStep, Array.toList_push, hout, hZ, List.reverse_cons],
+    by simp only [garbleStepArr, garbleStep, hout, hT]⟩
+
+private theorem foldl_garbleStepArr_eq (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (ms ks : List ℕ) (δs : List (List ℕ)) :
+    ∀ (gs : List WordBMRGate) (ast : GarbleArrState) (st : GarbleState),
+      ast.gateIdx = st.gateIdx → ast.sorts.toList = st.sorts.reverse →
+      ast.zeroLabels.toList = st.zeroLabels.reverse → ast.tablesRev = st.tablesRev →
+      let ast' := gs.foldl (garbleStepArr hash k ms.toArray ks.toArray δs.toArray) ast
+      let st' := gs.foldl (garbleStep hash k ms ks δs) st
+      ast'.gateIdx = st'.gateIdx ∧ ast'.sorts.toList = st'.sorts.reverse ∧
+        ast'.zeroLabels.toList = st'.zeroLabels.reverse ∧ ast'.tablesRev = st'.tablesRev
+  | [], _, _, hG, hS, hZ, hT => ⟨hG, hS, hZ, hT⟩
+  | g :: gs, ast, st, hG, hS, hZ, hT => by
+    obtain ⟨hG', hS', hZ', hT'⟩ := garbleStepArr_eq hash k ms ks δs ast st g hG hS hZ hT
+    exact foldl_garbleStepArr_eq hash k ms ks δs gs _ _ hG' hS' hZ' hT'
+
+/-- Compiler implementation of `garbleViewFromCoins`: materializes `ms.toArray`, `ks.toArray`,
+`δs.toArray`, and reverse-order input wire arrays upfront
+(`O(|ms| + |ks| + |δs| + |inputSorts| + |E|)`), then folds all `G` gates with `O(1)` wire/sort
+lookups, amortized `O(1)` appends, and hoisted projection rows, doing `O(len + 1)` label work per
+gate (plus `mᵢ` hash/digest evaluations per projection) before calling `encodeWord` and
+`coloursWord`. -/
+def garbleViewFromCoinsImpl (hash : List Bool → List Bool → List Bool) (k : ℕ)
+    (ms ks : List ℕ) (ch : BMRChallenge) (δs E : List (List ℕ)) : BMRView :=
+  let G := ch.circuit.gates.foldl (garbleStepArr hash k ms.toArray ks.toArray δs.toArray)
+    ⟨0, ch.circuit.inputSorts.reverse.toArray, E.reverse.toArray, []⟩
+  ⟨G.tablesRev.reverse, encodeWord ms ks ch.circuit.inputSorts E δs ch.input,
+    coloursWord ms ks (ch.circuit.outputs.map fun r => revGetD G.sorts r 0)
+      (ch.circuit.outputs.map fun r => revGetD G.zeroLabels r [])⟩
+
+/-- Unconditional `@[csimp]` lowering of `garbleViewFromCoins` to `garbleViewFromCoinsImpl`. -/
+@[csimp] theorem garbleViewFromCoins_eq_garbleViewFromCoinsImpl :
+    @garbleViewFromCoins = @garbleViewFromCoinsImpl := by
+  funext hash k ms ks ch δs E
+  obtain ⟨_, hS, hZ, hT⟩ := foldl_garbleStepArr_eq hash k ms ks δs ch.circuit.gates
+    ⟨0, ch.circuit.inputSorts.reverse.toArray, E.reverse.toArray, []⟩
+    ⟨0, ch.circuit.inputSorts, E, []⟩ rfl (by simp) (by simp) rfl
+  dsimp only [garbleViewFromCoins, garbleViewFromCoinsImpl]
+  simp only [hT, revGetD_eq hS, revGetD_eq hZ]
 
 /-- Sample one label word of modulus `m` and key dimension `len`: `len + 1` approximately uniform
 residues `ProbComp.sampleModNat (k + m) m`, colour last. -/

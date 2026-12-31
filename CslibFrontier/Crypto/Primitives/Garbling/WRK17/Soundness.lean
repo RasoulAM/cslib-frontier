@@ -277,8 +277,9 @@ theorem eval_rekeyB_eq_some_iff {n m : ℕ} {F : Type*} [Ring F] [DecidableEq F]
     exact (hy o).symm
 
 /-- **First-flipped-gate dichotomy**: assuming no input mask opening flipped, either every wire of
-`trace` carries its honest masked bit `v_w ⊕ λ_w`, or there exists a first AND gate `g` whose
-inputs carry honest masked bits and whose decrypted row flips `sA`. -/
+`trace` carries its honest masked bit `v_w ⊕ λ_w`, or there exists a first AND gate `g` such that
+every earlier wire (and in particular both inputs `wu`, `wv` of `g`) carries its honest masked bit,
+no earlier AND gate flips `sA`, and `g`'s decrypted row flips `sA`. -/
 theorem trace_honest_or_first_flipped_gate {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F)
     (P : Preproc C F) (hP : P.Valid)
@@ -290,52 +291,80 @@ theorem trace_honest_or_first_flipped_gate {n m : ℕ} {F : Type*} [Add F] [Zero
     (∃ g : AndGate C,
       let wu := trace C H P G inLabels x (HalfGates.left C g.val)
       let wv := trace C H P G inLabels x (HalfGates.right C g.val)
+      (∀ w : Wire n C.size, w.toNat < (Wire.gate g.val : Wire n C.size).toNat →
+        (trace C H P G inLabels x w).maskedBit =
+          (C.program.trace HalfGates.interpretation x w ^^ (P.wireMask w).secret)) ∧
+      wu.maskedBit =
+        (C.program.trace HalfGates.interpretation x (HalfGates.left C g.val) ^^
+          (P.wireMask (HalfGates.left C g.val)).secret) ∧
+      wv.maskedBit =
+        (C.program.trace HalfGates.interpretation x (HalfGates.right C g.val) ^^
+          (P.wireMask (HalfGates.right C g.val)).secret) ∧
+      (∀ g' : AndGate C, g'.val < g.val →
+        let wu' := trace C H P G inLabels x (HalfGates.left C g'.val)
+        let wv' := trace C H P G inLabels x (HalfGates.right C g'.val)
+        (traceGateDec C H P G inLabels x g').bit =
+          (P.andRowAuthBit g' wu'.maskedBit wv'.maskedBit).rA) ∧
       (traceGateDec C H P G inLabels x g).bit ≠
         (P.andRowAuthBit g wu.maskedBit wv.maskedBit).rA) := by
+  let tr := trace C H P G inLabels x
   let honest (w : Wire n C.size) : Prop :=
-    (trace C H P G inLabels x w).maskedBit =
-      (C.program.trace HalfGates.interpretation x w ^^ (P.wireMask w).secret)
+    (tr w).maskedBit = (C.program.trace HalfGates.interpretation x w ^^ (P.wireMask w).secret)
   have hInput : ∀ i : Fin n, honest (.input i) := fun i => by
-    simp only [honest, trace_input, initWire, hIn i, Program.trace_input, AuthBit.secret]
+    simp only [honest, tr, trace_input, initWire, hIn i, Program.trace_input, AuthBit.secret]
   by_cases hAll : ∀ w : Wire n C.size, honest w
   · exact Or.inl hAll
   · right
-    have hBadGate : ∃ g : Fin C.size, ¬ honest (.gate g) := by
-      by_contra hno
-      push Not at hno
-      exact hAll fun | .input i => hInput i | .gate g => hno g
+    have hBadGate : ∃ g : Fin C.size, ¬ honest (.gate g) :=
+      Classical.byContradiction fun hno => hAll fun
+        | .input i => hInput i
+        | .gate g => Classical.byContradiction fun hg => hno ⟨g, hg⟩
     obtain ⟨g, hgn, hmin⟩ := WellFounded.has_min wellFounded_lt
       {g : Fin C.size | ¬ honest (.gate g)} hBadGate
     have hEarlier : ∀ v : Wire n C.size,
-        v.toNat < (Wire.gate g : Wire n C.size).toNat → honest v := by
-      intro v hv
-      cases v with
-      | input i => exact hInput i
-      | gate j =>
-        by_contra hjn
-        exact hmin j hjn (by simpa [Wire.toNat_gate] using hv)
-    have hL : honest (HalfGates.left C g) :=
-      hEarlier _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_left_lt C g)
-    have hR : honest (HalfGates.right C g) :=
-      hEarlier _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_right_lt C g)
+        v.toNat < (Wire.gate g : Wire n C.size).toNat → honest v := fun
+      | .input i, _ => hInput i
+      | .gate j, hv => Classical.byContradiction fun hjn =>
+          hmin j hjn (by simpa [Wire.toNat_gate] using hv)
+    have hLeftLt (j : Fin C.size) :
+        (HalfGates.left C j).toNat < (Wire.gate j : Wire n C.size).toNat := by
+      simpa [Wire.toNat_gate] using HalfGates.toNat_left_lt C j
+    have hRightLt (j : Fin C.size) :
+        (HalfGates.right C j).toNat < (Wire.gate j : Wire n C.size).toNat := by
+      simpa [Wire.toNat_gate] using HalfGates.toNat_right_lt C j
+    have hL : honest (HalfGates.left C g) := hEarlier _ (hLeftLt g)
+    have hR : honest (HalfGates.right C g) := hEarlier _ (hRightLt g)
+    have hAndIff (g' : AndGate C) (hL' : honest (HalfGates.left C g'.val))
+        (hR' : honest (HalfGates.right C g'.val)) :
+        honest (.gate g'.val) ↔
+          (traceGateDec C H P G inLabels x g').bit =
+            (P.andRowAuthBit g' (tr (HalfGates.left C g'.val)).maskedBit
+              (tr (HalfGates.right C g'.val)).maskedBit).rA := by
+      simp only [honest, tr, trace_gate, gateDet, g'.property, ↓reduceDIte]
+      change ((traceGateDec C H P G inLabels x g').bit ^^ (P.andRowAuthBit g' _ _).rB) = _ ↔ _
+      have hsec : (P.andRowAuthBit g' (tr (HalfGates.left C g'.val)).maskedBit
+          (tr (HalfGates.right C g'.val)).maskedBit).secret =
+          (C.program.trace HalfGates.interpretation x (.gate g'.val) ^^
+            (P.wireMask (.gate g'.val)).secret) := by
+        rw [P.andRowAuthBit_secret hP g', hL', hR', HalfGates.trace_gate]
+        simp [g'.property, Bool.mul_eq_and]
+      rw [← hsec, AuthBit.secret]
+      exact Bool.xor_left_inj
     cases hop : HalfGates.op C g with
     | xor =>
       exfalso
       apply hgn
-      simp only [honest, trace_gate, gateDet, hop, reduceCtorEq, ↓reduceDIte, HalfGates.trace_gate,
-        ↓reduceIte, Bool.add_eq_xor, hP.xor_wireMask g hop, AuthBit.secret_xor, hL, hR]
+      simp only [honest, tr, trace_gate, gateDet, hop, reduceCtorEq, ↓reduceDIte,
+        HalfGates.trace_gate, ↓reduceIte, Bool.add_eq_xor, hP.xor_wireMask g hop,
+        AuthBit.secret_xor, hL, hR]
       exact bool_xor_four _ _ _ _
     | and =>
-      refine ⟨⟨g, hop⟩, fun hEq => hgn ?_⟩
-      simp only [honest, trace_gate, gateDet, hop, ↓reduceDIte]
-      change ((traceGateDec C H P G inLabels x ⟨g, hop⟩).bit ^^
-          (P.andRowAuthBit ⟨g, hop⟩
-            (trace C H P G inLabels x (HalfGates.left C g)).maskedBit
-            (trace C H P G inLabels x (HalfGates.right C g)).maskedBit).rB) = _
-      rw [hEq]
-      change (P.andRowAuthBit ⟨g, hop⟩ _ _).secret = _
-      rw [P.andRowAuthBit_secret hP ⟨g, hop⟩, hL, hR, HalfGates.trace_gate]
-      simp [hop, Bool.mul_eq_and]
+      refine ⟨⟨g, hop⟩, hEarlier, hL, hR, fun g' hg' => ?_,
+        mt (hAndIff ⟨g, hop⟩ hL hR).mpr hgn⟩
+      have hlt : (Wire.gate g'.val : Wire n C.size).toNat <
+          (Wire.gate g : Wire n C.size).toNat := by simpa [Wire.toNat_gate] using hg'
+      exact (hAndIff g' (hEarlier _ (Nat.lt_trans (hLeftLt g'.val) hlt))
+        (hEarlier _ (Nat.lt_trans (hRightLt g'.val) hlt))).mp (hEarlier (.gate g'.val) hlt)
 
 /-- **Unique-key pinning lemma**: for any malicious garbled circuit `G` and input labels `inLabels`
 committed independently of `ΔB`, a single key `Δ₀ : F` bounds every `ΔB` yielding an accepted
@@ -351,7 +380,7 @@ theorem eval_maliciousGarbler_unique_deltaB
       ΔB = Δ₀ := by
   by_cases hIn : ∀ i : Fin n, (G.inOpen i).bit = (P.wireMask (.input i)).rA
   · rcases trace_honest_or_first_flipped_gate C H P hP G inLabels x hIn with
-        hhon | ⟨g, hflip⟩
+        hhon | ⟨g, _, _, _, _, hflip⟩
     · by_cases hOut : ∀ o : Fin m, (G.outOpen o).bit = (P.wireMask (C.outputs o)).rA
       · refine ⟨0, fun ΔB ⟨y, heval, hne⟩ => False.elim (hne (funext fun o => ?_))⟩
         obtain ⟨_, _, _, hy⟩ := (eval_rekeyB_eq_some_iff C H P G inLabels x ΔB y).mp heval

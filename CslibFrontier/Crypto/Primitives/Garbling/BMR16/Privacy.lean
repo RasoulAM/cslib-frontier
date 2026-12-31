@@ -47,7 +47,8 @@ simulation-based garbling privacy (`BMR16PrvSimSecure`, `MixedModulusCCR.bmr16Pr
 ## Main results
 
 * `Cslib.Crypto.Garbling.BMR16.isOraclePPT_bmr16Reduction`: `bmr16Reduction` is uniform strict
-  oracle PPT whenever `ms`, `ks`, `hash`, and the two-stage adversary `B` are PPT.
+  oracle PPT whenever the unary-encoded schedules `(ms, ks)`, the unkeyed word XOF `hash`, and the
+  two-stage adversary `B` are PPT.
 * `Cslib.Crypto.Garbling.BMR16.isLegal_bmr16Reduction`: the `codec`-adapted `bmr16Reduction` is
   legal on every execution path.
 * `Cslib.Crypto.Garbling.BMR16.eval_run_bmr16Reduction`: exact `PMF` law equality linking the
@@ -107,8 +108,9 @@ challenge, passes `(ch.circuit.shape, evalOutputsWord (ms k) ch)` to `sim k`. -/
       (B k).guess state none
 
 /-- Asymptotic simulation-based privacy for word-level BMR16 garbling: there exists a uniform strict
-PPT simulator `sim` indistinguishable from `garbleWord` against every uniform strict two-stage PPT
-adversary `B`. -/
+PPT simulator `sim` (over unary-encoded `encBMRSimInput` and `encBMRView`) indistinguishable from
+`garbleWord` against every uniform strict two-stage PPT adversary `B` (over unary-encoded
+`encBMRChallenge` and `encSilentOption encBMRView`). -/
 @[expose] def BMR16PrvSimSecure (ms ks : ℕ → List ℕ)
     (hash : List Bool → List Bool → List Bool) : Prop :=
   ∃ sim : ℕ → BMRSimInput → ProbComp BMRView,
@@ -906,7 +908,8 @@ private theorem runWith_bmr16ReductionWord_eq (ms ks : ℕ → List ℕ)
       List.nil_append, viewToWord, decodeWord_eq_envResiduesToWord] using hEq
   · simp only [hadm, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
 
-/-- `bmr16Reduction` is uniform strict oracle PPT whenever `ms`, `ks`, `hash`, and `B` are PPT. -/
+/-- `bmr16Reduction` is uniform strict oracle PPT whenever the unary-encoded schedules `(ms, ks)`,
+the unkeyed word XOF `hash`, and the two-stage adversary `B` are PPT. -/
 theorem isOraclePPT_bmr16Reduction {ms ks : ℕ → List ℕ}
     {hash : List Bool → List Bool → List Bool} {σ : Type} {encσ : σ ↪ List Bool}
     (hms : ComputableInPolyTime ms encUnary (encList encUnary))
