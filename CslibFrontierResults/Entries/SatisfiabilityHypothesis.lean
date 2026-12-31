@@ -12,6 +12,7 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
 import CslibFrontier.Computability.Complexity.FineGrained.ChromaticNumberApproximation
+import CslibFrontier.Computability.Complexity.FineGrained.CliqueCoverApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.GapFeedbackArcSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapFeedbackVertexSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapLabelCover
@@ -1222,6 +1223,27 @@ register_result "sh-chromatic-number-approximation" where
     by 2^O((n + 1)^p) times a polynomial in the graph encoding length, where n counts declared \
     vertex entries. The clock includes seed preparation and holds on every seed. The transfer \
     renumbers the used colors before checking the list at bound three to decide 3-colorability."
+
+register_result "sh-clique-cover-approximation" where
+  title := "Clique Cover approximation below factor 4/3"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Chromatic Number to Clique Cover (graph complement background)",
+      locator := "p. 99" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Theorem 3.1 and Theorem 7.1(b) (exponent transfer background)",
+      locator := "arXiv:2611.02650v2, §3, p. 8 and §7, pp. 10–11" }
+  ]
+  theorems := [Cslib.Complexity.cliqueCover_approximation_power_lower_bounds]
+  scope := "For every approximation factor ρ < 4/3 and power 0 < p < 1, SH excludes \
+    deterministic multitape search that assigns labels to the declared vertices, with each \
+    label class a clique and at most ρ times the optimum many distinct labels. Randomized SH \
+    gives the same bound with error at most one third. Time is measured by 2^O((n + 1)^p) times \
+    a polynomial in the graph encoding length, where n counts declared vertex entries. The \
+    clock includes seed preparation and holds on every seed. Complementation keeps the vertex \
+    list and uses the same labels as a coloring."
 
 register_result "sh-gap-vertex-cover" where
   title := "Gap Vertex Cover vertex-count lower bounds under SH and randomized SH"

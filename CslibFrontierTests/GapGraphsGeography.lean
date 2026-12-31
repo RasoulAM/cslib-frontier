@@ -7,7 +7,7 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 
 import CslibFrontier.Computability.Complexity.Classes.Space.GeneralizedGeography
-import CslibFrontier.Computability.Complexity.Problems.ChromaticNumber
+import CslibFrontier.Computability.Complexity.Problems.CliqueCover
 import CslibFrontier.Computability.Complexity.Problems.FeedbackArcSetGap
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.AnyEndpoints
 import CslibFrontier.Computability.Complexity.Problems.SetCover.IncidenceDual
@@ -215,6 +215,22 @@ example :
     ChromaticNumber.checkColoring (x, [0, 2]) = true ∧
       ChromaticNumber.checkColoring (x, [0, 3]) = false ∧
       ChromaticNumber.checkColoring (x, [1, 1]) = false := by decide
+
+-- The entire edge fits in one clique. The complement's two vertices can share a color.
+example : (⟨[0, 1], [(0, 1)]⟩ : Graph).cliqueCoverNum = 1 := by
+  let G : Graph := ⟨[0, 1], [(0, 1)]⟩
+  change G.cliqueCoverNum = 1
+  have hy : G.cliqueCoverNum ≤ 1 := by
+    apply mem_CliqueCover_iff_num_le.1
+    apply Graph.mem_CliqueCover_iff_compl.2
+    have hcheck : ChromaticNumber.checkColoring (⟨G.compl, 1⟩, [0, 0]) = true := by decide
+    exact mem_KColoring_iff.2 ⟨_, (ChromaticNumber.checkColoring_iff _).1 hcheck⟩
+  have hn : ¬ G.cliqueCoverNum ≤ 0 := by
+    intro h
+    have hcolor := Graph.mem_CliqueCover_iff_compl.1 (mem_CliqueCover_iff_num_le.2 h)
+    obtain ⟨c, hb, _⟩ := mem_KColoring_iff.1 hcolor
+    exact Nat.not_lt_zero (c 0) (hb 0 (by decide))
+  omega
 
 -- Repeated declarations do not increase mask cardinality, and adjacent selections fail.
 example :

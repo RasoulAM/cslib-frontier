@@ -33,12 +33,14 @@ membership.
 * `Cslib.Complexity.encCliqueCover`: polynomial-time encoding of `CliqueCoverInstance`.
 * `Cslib.Complexity.Graph.CoveredByCliques`: covers of the declared vertices by cliques.
 * `Cslib.Complexity.CliqueCover`: graphs with a number of cliques that suffices.
+* `Cslib.Complexity.Graph.cliqueCoverNum`: the least clique-cover budget.
 
 ## Main results
 
 * `Cslib.Complexity.Graph.mem_CliqueCover_iff_compl`: a cover by `l` cliques is an `l`-coloring
   of the complement.
 * `Cslib.Complexity.Graph.compl_mem_CliqueCover_iff`: correctness of Karp's reduction.
+* `Cslib.Complexity.mem_CliqueCover_iff_num_le`: the least-budget characterization.
 * `Cslib.Complexity.polyTimeReducible_ChromaticNumber_CliqueCover`,
   `Cslib.Complexity.polyTimeReducible_CliqueCover_ChromaticNumber`: the two reductions.
 * `Cslib.Complexity.CliqueCover.mem_NP`, `Cslib.Complexity.CliqueCover_npHard`,
@@ -107,6 +109,26 @@ theorem Graph.compl_mem_CliqueCover_iff {G : Graph} {k : ℕ} :
   unfold Graph.CoveredByCliques
   rw [SimpleGraph.exists_cliqueCover_iff_colorable_compl, Graph.induced_compl]
   exact iff_of_eq (congrArg (fun H => SimpleGraph.Colorable H k) (compl_compl G.induced))
+
+/-- The minimum number of cliques covering the declared vertices, equal to the chromatic number
+of their complement. -/
+@[expose] noncomputable def Graph.cliqueCoverNum (G : Graph) : ℕ :=
+  (G.inducedᶜ).chromaticNumber.toNat
+
+/-- The clique-cover number of the complement is the original graph's chromatic number. -/
+theorem Graph.cliqueCoverNum_compl (G : Graph) :
+    G.compl.cliqueCoverNum = G.induced.chromaticNumber.toNat := by
+  have h : (G.compl.inducedᶜ : SimpleGraph {v // v ∈ G.vertices}) = G.induced :=
+    (congrArg (fun H => Hᶜ) (induced_compl G)).trans (compl_compl G.induced)
+  exact congrArg (fun H => H.chromaticNumber.toNat) h
+
+/-- The clique-cover number is at most the budget exactly when that budget suffices. -/
+theorem mem_CliqueCover_iff_num_le {G : Graph} {k : ℕ} :
+    (⟨G, k⟩ : CliqueCoverInstance) ∈ CliqueCover ↔ G.cliqueCoverNum ≤ k := by
+  rw [Graph.mem_CliqueCover_iff_compl, mem_ChromaticNumber_iff_chromaticNumber_le,
+    Graph.induced_compl]
+  exact ⟨ENat.toNat_le_of_le_natCast, fun hk =>
+    ((G.inducedᶜ).colorable_chromaticNumber_of_fintype.mono hk).chromaticNumber_le⟩
 
 /-- `ChromaticNumber` reduces to `CliqueCover` in polynomial time by complementing the graph
 [Karp1972]. -/
