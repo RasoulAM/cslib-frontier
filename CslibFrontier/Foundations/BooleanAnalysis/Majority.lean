@@ -12,8 +12,6 @@ public import CslibFrontier.Foundations.BooleanAnalysis.Monotone
 public import CslibFrontier.Foundations.Data.BitString.Threshold
 import CslibFrontier.Foundations.Data.BitString.Balanced
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Algebra.Order.BigOperators.Expect
 
 /-!
 # Majority maximizes the sum of the degree-one coefficients
@@ -43,9 +41,14 @@ that when all degree-one coefficients are equal, `n W^1[f] ≤ (𝔼 |x₁ + ⋯
 
 A monotone Boolean function has total influence `∑ᵢ F̂(i)`
 (`BitString.totalInfluence_eq_sum_fourierCoeff_singleton_of_monotone`)
-[O'Donnell, Proposition 2.31][ODonnell2014], so among monotone functions the majority has the
-largest total influence (`BitString.totalInfluence_le_majority_of_monotone`)
-[O'Donnell, Theorem 2.33][ODonnell2014]. The leading term of the asymptotic value
+[O'Donnell, Proposition 2.31][ODonnell2014], and more generally any unate Boolean function has
+`Inf_i[f] = |F̂(i)|` (`BitString.abs_fourierCoeff_singleton_eq_influence_iff` in
+`BooleanAnalysis.Monotone`). Flipping the coordinates where `F̂(i) < 0` reduces `I[f]` to the sum
+of degree-one coefficients of a translate, so every unate (in particular, monotone) Boolean
+function satisfies `I[f] ≤ 𝔼 |x₁ + ⋯ + xₙ|` (`BitString.IsUnate.totalInfluence_le_expect_abs_sum`)
+and `I[f] ≤ I[Majₙ]` (`BitString.IsUnate.totalInfluence_le_majority`,
+`BitString.totalInfluence_le_majority_of_monotone`) [O'Donnell, Theorem 2.33 and Exercise
+2.5(b)][ODonnell2014]. The leading term of the asymptotic value
 `I[Majₙ] = √(2/π) √n + O(n^{-1/2})` of the book's statement is
 `BitString.tendsto_totalInfluence_majority_div_sqrt` in `BooleanAnalysis.MajorityInfluence`; the
 error term is not formalized.
@@ -63,6 +66,9 @@ error term is not formalized.
 * `Cslib.BitString.sum_fourierCoeff_singleton_le_majority`: the majority maximizes `∑ᵢ F̂(i)`.
 * `Cslib.BitString.sum_fourierCoeff_singleton_eq_majority_iff`: for odd `n` it is the unique
   maximizer.
+* `Cslib.BitString.IsUnate.totalInfluence_le_expect_abs_sum`,
+  `Cslib.BitString.IsUnate.totalInfluence_le_majority`: unate functions have total influence at
+  most `𝔼 |x₁ + ⋯ + xₙ|`, hence at most `I[Majₙ]` (Exercise 2.5(b)).
 * `Cslib.BitString.totalInfluence_le_majority_of_monotone`: monotone functions have total
   influence at most that of the majority.
 
@@ -201,6 +207,34 @@ theorem sum_fourierCoeff_singleton_eq_majority_iff {n : ℕ} (hn : Odd n) (f : B
     simp only [hf, hm, signVal_true, signVal_false, one_mul, neg_one_mul, neg_nonneg] at h1 h2 ⊢ <;>
     exact (hS (by linarith)).elim
 
+/-- **Unate functions have total influence at most `𝔼 |x₁ + ⋯ + xₙ|`**
+[O'Donnell, Exercise 2.5(b)][ODonnell2014]: flipping each coordinate whose degree-one Fourier
+coefficient is negative turns `∑ᵢ |F̂(i)|` into `∑ᵢ Ĝ(i)` for a Boolean translate `G`, which is at
+most `𝔼 |x₁ + ⋯ + xₙ|`. -/
+theorem IsUnate.totalInfluence_le_expect_abs_sum {f : (ι → Bool) → Bool} (hf : IsUnate f) :
+    totalInfluence (fun x => signVal (f x)) ≤ 𝔼 x : ι → Bool, |∑ i, signVal (x i)| := by
+  classical
+  let a : ι → Bool := fun i => decide (fourierCoeff (fun x => signVal (f x)) {i} < 0)
+  have hterm (i : ι) :
+      influence i (fun x => signVal (f x)) =
+        fourierCoeff (fun x => signVal (f (x + a))) {i} := by
+    rw [← (abs_fourierCoeff_singleton_eq_influence_iff f i).2 (hf i),
+      fourierCoeff_comp_add (fun x => signVal (f x)) a {i}, chi_singleton]
+    by_cases hneg : fourierCoeff (fun x => signVal (f x)) {i} < 0
+    · simp only [a, hneg, decide_true, signVal_true, neg_one_mul, abs_of_neg hneg]
+    · simp only [a, hneg, decide_false, signVal_false, one_mul, abs_of_nonneg (not_lt.1 hneg)]
+  rw [totalInfluence, sum_congr rfl fun i _ => hterm i]
+  exact sum_fourierCoeff_singleton_signVal_le fun x => f (x + a)
+
+/-- **The majority has the largest total influence among unate functions**: every unate Boolean
+function of `n` bits has total influence at most that of the majority
+[O'Donnell, Exercise 2.5(b) and Theorem 2.33][ODonnell2014]. -/
+theorem IsUnate.totalInfluence_le_majority {n : ℕ} {f : BooleanFunction n} (hf : IsUnate f) :
+    totalInfluence (fun x => signVal (f x)) ≤ totalInfluence (fun x => signVal (majority n x)) := by
+  rw [totalInfluence_eq_sum_fourierCoeff_singleton_of_monotone monotone_majority,
+    sum_fourierCoeff_singleton_majority]
+  exact hf.totalInfluence_le_expect_abs_sum
+
 /-- **The majority has the largest total influence among monotone functions**: a monotone Boolean
 function of `n` bits has total influence at most that of the majority, the inequality of
 [O'Donnell, Theorem 2.33][ODonnell2014]; the leading term of `I[Majₙ]` is in
@@ -208,10 +242,8 @@ function of `n` bits has total influence at most that of the majority, the inequ
 For even `n` the comparison is with the majority breaking ties towards `true`, the book's `-1`. -/
 theorem totalInfluence_le_majority_of_monotone {n : ℕ} {f : BooleanFunction n}
     (hf : Monotone f) :
-    totalInfluence (fun x => signVal (f x)) ≤ totalInfluence (fun x => signVal (majority n x)) := by
-  rw [totalInfluence_eq_sum_fourierCoeff_singleton_of_monotone hf,
-    totalInfluence_eq_sum_fourierCoeff_singleton_of_monotone monotone_majority]
-  exact sum_fourierCoeff_singleton_le_majority f
+    totalInfluence (fun x => signVal (f x)) ≤ totalInfluence (fun x => signVal (majority n x)) :=
+  hf.isUnate.totalInfluence_le_majority
 
 end Cslib.BitString
 

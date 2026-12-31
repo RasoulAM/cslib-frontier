@@ -38,9 +38,10 @@ Open `Cslib.BitString`. A linear threshold function is `IsPTF 1 f`; `IsUnateIn i
 the characterization `Cslib.BitString.abs_fourierCoeff_singleton_eq_influence_iff`
 (Exercise 2.5(a)) and the unate bounds `Cslib.BitString.IsUnate.totalInfluence_le_sqrt_card_mul`
 and `Cslib.BitString.IsUnate.totalInfluence_le_sqrt_card` (Exercise 2.23) are in
-`CslibFrontier.Foundations.BooleanAnalysis.Monotone`. Exercise 2.5(b), the bound
-`I[f] ≤ √(2/π) √n + O(n^(-1/2))` for unate `f` through Theorem 2.33, which would improve the
-constant of Peres's theorem to `√(2/π)`, is not proved; tracked on
+`CslibFrontier.Foundations.BooleanAnalysis.Monotone`. The unate majority total-influence bound
+`I[f] ≤ I[Maj_n]` of Exercise 2.5(b) (`Cslib.BitString.IsUnate.totalInfluence_le_majority`) is in
+`CslibFrontier.Foundations.BooleanAnalysis.Majority`; the quantitative `O(n^(-1/2))` error term in
+`I[Maj_n] = √(2/π) √n + O(n^(-1/2))` is tracked on
 [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131).
 
 The checked clients in

@@ -450,20 +450,6 @@ theorem noiseSensitivity_inv_le_of_regular
 
 /-! ### Part B: Critical-index dichotomy (Lemma 4.7) -/
 
-private theorem isPTF_one_of_linear {κ : Type*} [Fintype κ] [DecidableEq κ]
-    {g : (κ → Bool) → Bool} {a : κ → ℝ} {θ : ℝ}
-    (hg : ∀ x, 0 < signVal (g x) * (∑ i, a i * signVal (x i) - θ)) :
-    IsPTF 1 g := by
-  rw [isPTF_iff]
-  refine ⟨fun x => ∑ i, a i * signVal (x i) - θ, fun S hS => ?_, hg⟩
-  have h1 : (fun x : κ → Bool => ∑ i, a i * signVal (x i) - θ) =
-      fun x => (∑ i, a i * chi ℝ {i} x) - θ := funext fun x => by simp only [chi_singleton]
-  rw [h1, fourierCoeff_sub, fourierCoeff_sum_mul, fourierCoeff_const,
-    ite_eq_right (card_pos.1 (by omega : 0 < #S)).ne_empty, sub_zero]
-  refine sum_eq_zero fun i _ => ?_
-  rw [fourierCoeff_chi,
-    ite_eq_right (ne_of_apply_ne Finset.card ((card_singleton i).symm ▸ ne_of_lt hS)), mul_zero]
-
 private theorem noiseSensitivity_comp_add {ι : Type*} [Fintype ι] [DecidableEq ι]
     (δ : ℝ) (f : (ι → Bool) → Bool) (z : ι → Bool) :
     noiseSensitivity δ (fun x => f (x + z)) = noiseSensitivity δ f := by
@@ -498,23 +484,8 @@ private theorem exists_ordered_ptf_rep {ι : Type*} [Fintype ι] [DecidableEq ι
       noiseSensitivity δ f = noiseSensitivity δ g ∧
       (∀ y, 0 < signVal (g y) * (∑ j, a j * signVal (y j) - θ)) ∧
       (∀ j, 0 < a j) ∧ Antitone a := by
-  obtain ⟨p, hp0, hp⟩ := isPTF_iff.1 hf
-  let a0 : ι → ℝ := fun i => fourierCoeff p {i}
-  let θ0 : ℝ := -fourierCoeff p ∅
-  have hp_eq (x : ι → Bool) : p x = ∑ i, a0 i * signVal (x i) - θ0 := by
-    have hsplit : ({S : Finset ι | #S ≤ 1} : Finset (Finset ι)) =
-        insert ∅ (univ.image fun i : ι => ({i} : Finset ι)) := by
-      ext S
-      simp only [mem_filter, mem_univ, true_and, mem_insert, mem_image,
-        Nat.le_one_iff_eq_zero_or_eq_one, card_eq_zero, card_eq_one, eq_comm]
-    rw [← sum_fourierCoeff_mul_chi p x, ← sum_subset (subset_univ ({S : Finset ι | #S ≤ 1}))
-      fun S _ hS => by
-        simp only [mem_filter, mem_univ, true_and, not_le] at hS
-        rw [hp0 S hS, zero_mul],
-      hsplit, sum_insert (by simp), sum_image (fun _ _ _ _ h => singleton_injective h),
-      chi_empty, mul_one]
-    simp only [a0, θ0, chi_singleton]
-    ring
+  obtain ⟨c0, a0, hp⟩ := isPTF_one_iff_exists_linear.1 hf
+  let θ0 : ℝ := -c0
   let z : ι → Bool := fun i => decide (a0 i < 0)
   let f1 : (ι → Bool) → Bool := fun x => f (x + z)
   let a1 : ι → ℝ := fun i => |a0 i|
@@ -526,7 +497,7 @@ private theorem exists_ordered_ptf_rep {ι : Type*} [Fintype ι] [DecidableEq ι
         by_cases h : a0 i < 0
         · simp [z, a1, h, abs_of_neg h]
         · simp [z, a1, h, abs_of_nonneg (not_lt.1 h)]
-    simpa only [f1, hp_eq, hsum] using hp (x + z)
+    simpa only [f1, θ0, sub_neg_eq_add, add_comm, hsum] using hp (x + z)
   let s : ι → Bool := fun i => decide (0 < a1 i)
   let f2 : ({i // s i = true} → Bool) → Bool :=
     fun y => f1 fun i => if h : s i = true then y ⟨i, h⟩ else false
@@ -657,8 +628,8 @@ private theorem noiseSensitivity_tail_le_of_margin {m : ℕ} {f : BooleanFunctio
           (((2 * (⌊δ⁻¹⌋₊ / 2)).choose (⌊δ⁻¹⌋₊ / 2) : ℝ) / 4 ^ (⌊δ⁻¹⌋₊ / 2)) := by
   set σ : ℝ := √(∑ j, aTail j ^ 2)
   by_cases hL : |L| ≤ t * σ
-  · have hptf : IsPTF 1 f := isPTF_one_of_linear (a := aTail) (θ := -L)
-      fun v => by simpa only [sub_neg_eq_add] using hf v
+  · have hptf : IsPTF 1 f := isPTF_one_iff_exists_linear.2
+      ⟨L, aTail, fun v => by simpa only [add_comm] using hf v⟩
     simp only [hL, ite_true, one_mul]
     linarith [hptf.noiseSensitivity_le_centralBinom_floor hδ0 hδ1, Real.exp_pos (-(t ^ 2 / 2))]
   · have hgt : t * σ < |L| := not_le.1 hL
