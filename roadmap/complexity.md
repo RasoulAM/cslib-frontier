@@ -58,6 +58,7 @@ Containments, separations, closure properties, complete problems and reductions 
   Native polynomial-space cores (`IsPolySpaceCore`, `PSPACE`-core equivalence, decidable `PSPACE` cores, `EXPSPACE`/`TQBF` witnesses) are in [`PolySpaceCore.lean`](../CslibFrontier/Computability/Complexity/Classes/Immune/PolySpaceCore.lean); native `APT`, `IsPPrintable`, core density, dense `E`-cores, and `IsMaximalCore` are in [`CoreDensity.lean`](../CslibFrontier/Computability/Complexity/Classes/Immune/CoreDensity.lean).
   Also `DTIME(t)`-bi-immunity for constructible `t`, further Balcázar–Schöning results, almost-everywhere hardness, and Mayordomo's measure results.
 - **Exponential-time complete problems**: succinct circuit value for `EXP` (proved in the library's tag-and-predecessors formulation via [`SuccinctCVP.polyTimeComplete_EXP`](../CslibFrontier/Computability/Complexity/Problems/SuccinctCircuitValue/Completeness.lean); succinct SAT for `NEXP`, generalized games complete for `EXP`, and the isomorphism and density structure of `E`-complete sets remain open).
+  **Milestone completed:** [`Succinct3SAT.lean`](../CslibFrontier/Computability/Complexity/Problems/Succinct3SAT.lean) proves polynomial-time many-one equivalence between the chosen single-output truth-table format and clause decoders with positive label width.
 
 ### Average-case complexity
 
