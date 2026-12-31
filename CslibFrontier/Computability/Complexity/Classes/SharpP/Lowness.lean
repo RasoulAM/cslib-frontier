@@ -14,10 +14,12 @@ public import CslibFrontier.Computability.Complexity.Classes.WPP.Lowness
 import CslibFrontier.Computability.Complexity.Classes.Oracle.CanonicalReplay
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Aggregation
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
+import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Closure
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Products
 import CslibFrontier.Computability.Complexity.Classes.SharpP.OracleReplay
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Replay.Oracle
 
 /-!
@@ -42,10 +44,9 @@ This module completes the unsigned and signed counting oracle-lowness characteri
   `#P^A = #P` if and only if `A ∈ UP ∩ coUP`.
 * **Relativized unsigned counting decision classes (`UPWithOracle`, `coUPWithOracle`,
   `FewPWithOracle`, `USWithOracle`, `SBPWithFixedTarget`) and their `UP ∩ coUP` lowness:**
-  relativizing `UP`, `coUP`, `FewP`, `US`, and fixed-threshold `SBP` via `SharpPWithOracle A enc`
-  (with `SBPWithFixedTarget` retaining an unrelativized `FP` threshold `k : α → ℕ`, matching the
-  fixed-target convention of `LWPPWithFixedTarget` and `WPPWithFixedTarget`) makes `UP ∩ coUP`
-  low for each class, and characterizes `UP ∩ coUP` as the exact self-low class for `UP` and `coUP`
+  `UP ∩ coUP` is low for each class. For `SBP`, even allowing the threshold to query the
+  oracle gives the same languages: the verifier can absorb the threshold dependence into
+  its count. `UP ∩ coUP` is also the exact self-low class for `UP` and `coUP`
   (`UPWithOracle_eq_UP_and_coUPWithOracle_eq_coUP_iff`,
   `UPWithOracle_inter_coUPWithOracle_eq_iff`).
 * **Exact characterization of `GapP` and `SPP` oracle lowness (`Low(GapP) = Low(SPP) = SPP`,
@@ -65,8 +66,7 @@ This module completes the unsigned and signed counting oracle-lowness characteri
   `GapPWithOracle_eq_GapP_of_mem_SPP` and `mem_ModP_iff_exists_GapP`.
 
 All results use the library's strict polynomial-time adaptive function-oracle verifier model; no
-nondeterministic oracle-machine counting characterization or `FP^A`-threshold `SBP` relativization
-is claimed.
+nondeterministic oracle-machine counting characterization is claimed.
 
 ## Main definitions
 
@@ -75,7 +75,7 @@ is claimed.
 * `Cslib.Complexity.FewPWithOracle`: polynomially bounded ambiguity relative to a language oracle.
 * `Cslib.Complexity.USWithOracle`: unique-solution polynomial time relative to a language oracle.
 * `Cslib.Complexity.SBPWithFixedTarget`: small bounded-error polynomial time relative to a language
-  oracle with an unrelativized `FP` threshold.
+  oracle with an `FP` threshold, equivalently an `FP^A` threshold.
 * `Cslib.Complexity.ModPWithOracle`, `Cslib.Complexity.coModPWithOracle`,
   `Cslib.Complexity.ParityPWithOracle`: modular and parity counting classes relative to a language
   oracle.
@@ -92,6 +92,8 @@ is claimed.
   `Cslib.Complexity.forall_SharpPWithOracle_eq_SharpP_iff`,
   `Cslib.Complexity.iUnion_SharpPWithOracle_UP_inter_coUP`: `#P^(UP ∩ coUP) = #P` and
   `Low(#P) = UP ∩ coUP`.
+* `Cslib.Complexity.mem_SBPWithFixedTarget_iff_exists_oracle_threshold`: for every oracle `A`,
+  an `FP^A` threshold can be replaced by an ordinary `FP` threshold by changing the `#P^A` count.
 * `Cslib.Complexity.UPWithOracle_eq_UP_of_mem_UP_of_mem_coUP`,
   `Cslib.Complexity.coUPWithOracle_eq_coUP_of_mem_UP_of_mem_coUP`,
   `Cslib.Complexity.UPWithOracle_eq_UP_and_coUPWithOracle_eq_coUP_iff`,
@@ -122,6 +124,8 @@ is claimed.
 * [S. Fenner, L. Fortnow, S. Kurtz, *Gap-definable counting classes*][FennerFortnowKurtz1994]
 * [U. Schöning, *Probabilistic Complexity Classes and Lowness*][Schoening1989]
 * [L. Fortnow, *Counting Complexity*][Fortnow1997]
+* [T. Watson, *The Complexity of Estimating Min-Entropy*][Watson2012], revision 1,
+  Definition 2 and the proof of Theorem 11.
 -/
 
 @[expose] public section
@@ -310,7 +314,8 @@ def USWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) :
   {L | ∃ f ∈ SharpPWithOracle A enc, ∀ a, a ∈ L ↔ f a = 1}
 
 /-- Small bounded-error polynomial time relative to a language oracle `A` with an unrelativized
-`FP` threshold `k : α → ℕ` (analogous to `LWPPWithFixedTarget` and `WPPWithFixedTarget`). -/
+`FP` threshold `k : α → ℕ`. See `mem_SBPWithFixedTarget_iff_exists_oracle_threshold` for the
+equivalent formulation allowing the threshold to query `A`. -/
 def SBPWithFixedTarget (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) :=
   {L | ∃ f ∈ SharpPWithOracle A enc, ∃ k : α → ℕ, ComputableInPolyTime k enc encNat ∧
     ∀ a, (a ∈ L → k a ≤ f a) ∧ (a ∉ L → 2 * f a < k a)}
@@ -346,6 +351,74 @@ theorem mem_FewPWithOracle {L : Set α} :
     exact ⟨p, q, V, hV, fun a => hf a ▸ hle a, fun a => by rw [hL a, hf a]⟩
   · rintro ⟨p, q, V, hV, hle, hL⟩
     exact ⟨_, ⟨p, V, hV, fun _ => rfl⟩, q, hle, hL⟩
+
+private theorem sbp_rescale (u v b : ℕ) (hv : 0 < v) (hb : (v * v).size ≤ b) :
+    let c := 2 ^ (b + 1 - (v * v).size)
+    (v ≤ u → 2 ^ b ≤ u * u * c) ∧ (2 * u ≤ v → 2 * (u * u * c) < 2 ^ b) := by
+  let c := 2 ^ (b + 1 - (v * v).size)
+  have he : 2 ^ (v * v).size * c = 2 * 2 ^ b := by
+    dsimp only [c]
+    rw [← pow_add, Nat.add_sub_of_le (by omega), pow_succ']
+  have hc : 0 < c := by unfold c; positivity
+  constructor
+  · intro h
+    have hle := (two_pow_size_le_two_mul (Nat.mul_pos hv hv)).trans
+      (Nat.mul_le_mul_left 2 (Nat.mul_self_le_mul_self h))
+    have hmul := Nat.mul_le_mul_right c hle
+    rw [he, Nat.mul_assoc] at hmul
+    change 2 ^ b ≤ u * u * c
+    omega
+  · intro h
+    have hlt : 4 * (u * u) < 2 ^ (v * v).size := by
+      calc
+        _ = (2 * u) * (2 * u) := by ring
+        _ ≤ v * v := Nat.mul_self_le_mul_self h
+        _ < _ := Nat.lt_size_self _
+    have hmul := Nat.mul_lt_mul_of_pos_right hlt hc
+    rw [he, Nat.mul_assoc] at hmul
+    change 2 * (u * u * c) < 2 ^ b
+    omega
+
+/-- Allowing the binary `SBP` threshold to query the verifier's oracle does not change the
+class. This is a direct argument in the oracle verifier model, using threshold rescaling as in
+the proof of [Watson, Theorem 11][Watson2012]. Put `u = f + 1` and `v = k + 1` so `v` is
+positive even when `k = 0`. Squaring leaves room to scale `v²` into `[2^b, 2^(b+1))` for a
+polynomial `b` in the input length. The multiplier enters the count, not the new threshold. -/
+theorem mem_SBPWithFixedTarget_iff_exists_oracle_threshold {L : Set α} :
+    L ∈ SBPWithFixedTarget A enc ↔
+      ∃ f ∈ SharpPWithOracle A enc, ∃ k : α → ℕ,
+        ComputableInPolyTimeWithOracle A k enc encNat ∧
+        ∀ a, (a ∈ L → k a ≤ f a) ∧ (a ∉ L → 2 * f a < k a) := by
+  constructor
+  · rintro ⟨f, hf, k, hk, hL⟩
+    exact ⟨f, hf, k, hk.computableInPolyTimeWithOracle A, hL⟩
+  rintro ⟨f, hf, k, hk, hL⟩
+  have hu := SharpPWithOracle.add_mem hf SharpPWithOracle.one_mem
+  let w a := (k a + 1) * (k a + 1)
+  have hw : ComputableInPolyTimeWithOracle A w enc encNat :=
+    hk.map (g := fun n => (n + 1) * (n + 1)) (by fun_prop)
+  obtain ⟨p, hb⟩ := hw.polyBounded_length.exists_polynomial
+  let b a := p.eval (enc a).length
+  let c a := 2 ^ (b a + 1 - (encNat (w a)).length)
+  have hc : ComputableInPolyTimeWithOracle A c enc encNat :=
+    hw.map_with (g := fun a z => 2 ^ (b a + 1 - (encNat z).length)) (by unfold b; fun_prop)
+  refine ⟨_, SharpPWithOracle.mul_mem (SharpPWithOracle.mul_mem hu hu)
+    (mem_SharpPWithOracle_of_polyTime hc), fun a => 2 ^ b a, by unfold b; fun_prop, fun a => ?_⟩
+  have hr := sbp_rescale (f a + 1) (k a + 1) (b a) (Nat.succ_pos _)
+    (length_encNat_eq_size (w a) ▸ hb a)
+  simp only [Pi.mul_apply, Pi.add_apply, Pi.one_apply, c, length_encNat_eq_size]
+  obtain ⟨hy, hn⟩ := hL a
+  exact ⟨fun ha => hr.1 (Nat.succ_le_succ (hy ha)), fun ha => hr.2 (by have := hn ha; omega)⟩
+
+-- Only the threshold queries A: zero on members, one on nonmembers. After shifting,
+-- the no case attains 2 * u = v, so the strict upper bound in sbp_rescale matters.
+private example (A : Set (List Bool)) : A ∈ SBPWithFixedTarget A encBits := by
+  obtain ⟨q, hq, hA⟩ := mem_PWithOracle_self A
+  refine mem_SBPWithFixedTarget_iff_exists_oracle_threshold.mpr
+    ⟨0, SharpPWithOracle.zero_mem, _, hq.map (g := fun b => if b then 0 else 1) (by fun_prop),
+      fun x => ?_⟩
+  rw [hA x]
+  cases q x <;> simp
 
 /-- Ordinary `UP` verifiers can ignore every oracle. -/
 theorem UP_subset_UPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) :
@@ -510,7 +583,8 @@ theorem USWithOracle_eq_US_of_mem_UP_of_mem_coUP
     USWithOracle A enc = US enc := by
   simp only [USWithOracle, SharpPWithOracle_eq_SharpP_of_mem_UP_of_mem_coUP hA_up hA_coup, US]
 
-/-- **`UP ∩ coUP` is low for fixed-threshold `SBP`** (`SBPWithFixedTarget A enc = SBP enc`). -/
+/-- **`UP ∩ coUP` is low for `SBP`**, including `FP^A` thresholds by
+`mem_SBPWithFixedTarget_iff_exists_oracle_threshold`. -/
 theorem SBPWithFixedTarget_eq_SBP_of_mem_UP_of_mem_coUP
     (hA_up : A ∈ UP encBits) (hA_coup : A ∈ coUP encBits) (enc : α ↪ List Bool) :
     SBPWithFixedTarget A enc = SBP enc := by
