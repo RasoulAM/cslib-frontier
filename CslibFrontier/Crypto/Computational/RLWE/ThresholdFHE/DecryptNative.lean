@@ -9,10 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.BFV.Native
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Native
+public import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Decrypt
 
 import CslibFrontier.Computability.PolyTime.Int.ExactDiv
-import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
@@ -30,11 +30,13 @@ operations in `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Decrypt.lean
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], [BrakerskiGentryVaikuntanathan2014],
 [FanVercauteren2012]):
 
-1. **Scaled partial decryption (`partialScaledResidues`)**: realizes `partialScaled` directly
-   (with 1-line agreement corollaries for `bfvPartial` at `scale = 1` and `bgvPartial` at
-   `scale = t`; no redundant wrapper definitions). Agrees under
-   `d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q` (`d ≠ 0 → 0 < q` for `bfvPartial`,
-   `d ≠ 0 → (1 < d ∨ t ≠ 0) → 0 < q` for `bgvPartial`).
+1. **Scaled partial decryption (`partialScaledResidues`, `additivePartialsZip`)**: realizes
+   `partialScaled` directly (with 1-line agreement corollaries for `bfvPartial` at `scale = 1` and
+   `bgvPartial` at `scale = t`; no redundant wrapper definitions), plus `additivePartialsZip` to
+   zip party shares with smudging noise lists padded with `[]`. Agrees under
+   `d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q` (`d ≠ 0 → n ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q` for
+   `additivePartialsZip`, `d ≠ 0 → 0 < q` for `bfvPartial`, and `d ≠ 0 → (1 < d ∨ t ≠ 0) → 0 < q`
+   for `bgvPartial`).
 2. **Share combination (`combineResidues`)**: folds `addResidues q` across participating partial
    shares and subtracts from `padResidues d q ct.2`. Agrees over `Finset.univ` under
    `d ≠ 0 → k ≠ 0 → 0 < q` (including `k = 0` and `d = 0` at `q = 0`).
@@ -48,18 +50,20 @@ operations in `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Decrypt.lean
 
 ## Scope
 
-Reuses `encCtResidues`, `encPolyVecResidues`, `encList encNat`, and `encList encIntBin`
-directly (no new encoding abbreviations). Only the ring degree `d` is encoded in unary `encUnary`;
-moduli `t`, `q`, `Q`, scales `scale`, `η`, polynomials, keys, shares, and ciphertexts use binary
-encodings. All definitions are computable. Noise bounds, smudging, replicated access-structure
-sharing, and security reductions belong to
+Reuses `encCtResidues`, `encPolyVecResidues`, `encIntPolyList`, `encList encNat`, and
+`encList encIntBin` directly (no new encoding abbreviations). Only the ring degree `d` is encoded
+in unary `encUnary`; moduli `t`, `q`, `Q`, scales `scale`, `η`, polynomials, keys, shares, and
+ciphertexts use binary encodings. All definitions are computable. Noise bounds, smudging, replicated
+access-structure sharing, and security reductions belong to
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Decrypt.lean` and separate modules.
 
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.partialScaledResidues`: native scaled partial decryption share.
+* `Cslib.Crypto.RLWE.ThresholdFHE.partialScaledResidues`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.additivePartialsZip`: native scaled partial decryption share
+  and partywise additive share zipping.
 * `Cslib.Crypto.RLWE.ThresholdFHE.combineResidues`: native partial share combiner.
 * `Cslib.Crypto.RLWE.ThresholdFHE.bfvDecryptResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.bgvDecryptResidues`: native threshold BFV and BGV decryption.
@@ -71,8 +75,10 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.ThresholdFHE.partialScaledResidues_eq`,
   `Cslib.Crypto.RLWE.ThresholdFHE.partialScaledResidues_bfvPartial_eq`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.partialScaledResidues_bgvPartial_eq`: agreement under
-  `d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q`, `d ≠ 0 → 0 < q`, and `d ≠ 0 → (1 < d ∨ t ≠ 0) → 0 < q`.
+  `Cslib.Crypto.RLWE.ThresholdFHE.partialScaledResidues_bgvPartial_eq`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.additivePartialsZip_eq`: agreement under
+  `d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q`, `d ≠ 0 → 0 < q`, `d ≠ 0 → (1 < d ∨ t ≠ 0) → 0 < q`, and
+  `d ≠ 0 → n ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.combineResidues_eq`: agreement over `Finset.univ` under
   `d ≠ 0 → k ≠ 0 → 0 < q`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.bfvDecryptResidues_eq`,
@@ -82,6 +88,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.ThresholdFHE.bfvRefreshShare1Residues_eq`: agreement under `d ≠ 0 → 0 < Q`
   (unconditional in `η` and `t`).
 * `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_partialScaledResidues`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_additivePartialsZip`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_combineResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_bfvDecryptResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_bgvDecryptResidues`,
@@ -127,6 +134,13 @@ length `d`). -/
   let noise := e_sm.map (fun c => (scale * c % (q : ℤ)).toNat) ++
     List.replicate (d - e_sm.length) 0
   addResidues q prod noise
+
+/-- Linear residue-list realization of partywise additive `partialScaled`, zipping `shares` with
+`eSm` padded with `[]` to `shares.length`. -/
+@[expose] def additivePartialsZip (d q : ℕ) (scale : ℤ) (ct : List ℕ × List ℕ)
+    (shares : List (List ℕ)) (eSm : List (List ℤ)) : List (List ℕ) :=
+  let ePad := eSm ++ List.replicate (shares.length - eSm.length) []
+  (shares.zip ePad).map fun p => partialScaledResidues d q scale ct p.1 p.2
 
 /-- Native residue-list realization of `combine` over an explicit list of participating partial
 shares, computing `ct.body - ∑ partials` modulo `q`. -/
@@ -250,6 +264,23 @@ theorem partialScaledResidues_bgvPartial_eq {d q : ℕ} (t : ℕ)
       polyResidues (bgvPartial t ct s_i e_sm).coeffs :=
   partialScaledResidues_eq (t : ℤ)
     (fun hd hc => hq hd (hc.imp id fun hne => by exact_mod_cast hne)) ct s_i e_sm
+
+/-- `additivePartialsZip` agrees with partywise `partialScaled` on canonical residue lists
+whenever `d ≠ 0 → n ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q`. -/
+theorem additivePartialsZip_eq {d q n : ℕ} (scale : ℤ)
+    (hq : d ≠ 0 → n ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q) (ct : Ciphertext d q)
+    (shares : Fin n → Negacyclic (ZMod q) d) (eSm : Fin n → Negacyclic ℤ d) :
+    additivePartialsZip d q scale (ctResidues ct)
+        (List.ofFn fun i => polyResidues (shares i).coeffs)
+        (List.ofFn fun i => List.ofFn (eSm i).coeffs) =
+      List.ofFn fun i => polyResidues (partialScaled scale ct (shares i) (eSm i)).coeffs := by
+  dsimp only [additivePartialsZip]
+  simp only [List.length_ofFn, Nat.sub_self, List.replicate_zero, List.append_nil]
+  refine List.ext_getElem (by simp) fun i hi _ => ?_
+  have hin : i < n := by simpa using hi
+  simp only [List.getElem_map, List.getElem_zip, List.getElem_ofFn]
+  exact partialScaledResidues_eq scale (fun hd h => hq hd (by omega) h) ct
+    (shares ⟨i, hin⟩) (eSm ⟨i, hin⟩)
 
 /-- `combineResidues` agrees with `combine Finset.univ` on canonical residue lists whenever
 `d ≠ 0 → k ≠ 0 → 0 < q` (at `d = 0` or `k = 0`, both sides agree even when `q = 0`). -/
@@ -448,6 +479,24 @@ theorem computableInPolyTime_partialScaledResidues {α : Type} {enc : α ↪ Lis
       (fun x => partialScaledResidues (d x) (q x) (scale x) (ct x) (s_i x) (e_sm x))
       enc (encList encNat) := by
   unfold partialScaledResidues
+  realize_ppt
+
+/-- `additivePartialsZip` is computable in uniform polynomial time with unary `d` and binary `q`,
+`scale`, `ct`, `shares`, and `eSm`. -/
+@[fun_prop]
+theorem computableInPolyTime_additivePartialsZip {α : Type} {enc : α ↪ List Bool}
+    {d q : α → ℕ} {scale : α → ℤ} {ct : α → List ℕ × List ℕ}
+    {shares : α → List (List ℕ)} {eSm : α → List (List ℤ)}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hscale : ComputableInPolyTime scale enc encIntBin)
+    (hct : ComputableInPolyTime ct enc encCtResidues)
+    (hsh : ComputableInPolyTime shares enc encPolyVecResidues)
+    (he : ComputableInPolyTime eSm enc encIntPolyList) :
+    ComputableInPolyTime
+      (fun x => additivePartialsZip (d x) (q x) (scale x) (ct x) (shares x) (eSm x))
+      enc encPolyVecResidues := by
+  unfold additivePartialsZip
   realize_ppt
 
 /-- `combineResidues` is computable in uniform polynomial time with unary `d` and binary `q`,
@@ -773,5 +822,49 @@ private example :
     fun h => absurd (hps2.symm.trans h.symm) (by decide),
     fun h => absurd (by simpa [bgvPartial, partialScaled] using hps2.symm.trans h.symm) (by decide),
     fun h => absurd (hbgv3.symm.trans h.symm) (by decide)⟩
+
+-- Active, boundary (including short `eSm` padding), and `≠` separation witnesses for
+-- `additivePartialsZip_eq`.
+private example :
+    let p4 (a b c e : ℕ) : Negacyclic (ZMod 37) 4 := Negacyclic.ofCoeffs ![a, b, c, e]
+    let z4 (a b c e : ℤ) : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![a, b, c, e]
+    let ct : Ciphertext 4 37 := ⟨p4 2 1 3 0, p4 15 22 7 31⟩
+    let sh : Fin 2 → Negacyclic (ZMod 37) 4 := ![p4 1 0 2 1, p4 3 1 0 2]
+    let e : Fin 2 → Negacyclic ℤ 4 := ![z4 1 (-1) 0 2, z4 0 1 (-1) 1]
+    let out := additivePartialsZip 4 37 5 (ctResidues ct)
+      (List.ofFn fun i => polyResidues (sh i).coeffs)
+      (List.ofFn fun i => List.ofFn (e i).coeffs)
+    List.ofFn (fun i => polyResidues (partialScaled 5 ct (sh i) (e i)).coeffs) = out ∧
+      out.length = 2 ∧ out ≠ List.replicate 2 (List.replicate 4 0) ∧
+    additivePartialsZip 0 0 1 ([], []) [[]] [[]] = [[]] ∧
+    additivePartialsZip 2 37 1 ([1, 0], [0, 0]) [[1, 0], [0, 1]] [[1]] =
+      [[2, 0], [0, 1]] := by
+  intro p4 z4 ct sh e out
+  exact ⟨(additivePartialsZip_eq 5 (fun _ _ _ => by decide) ct sh e).symm,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+private example : -- `additivePartialsZip_eq`: `scale ≠ 0` (`d = 1`) and `1 < d` (`scale = 0`)
+    let ct1 : Ciphertext 1 0 := ⟨⟨fun _ => 0⟩, ⟨fun _ => 0⟩⟩
+    let sh1 : Fin 1 → Negacyclic (ZMod 0) 1 := fun _ => ⟨fun _ => 0⟩
+    let e1 : Fin 1 → Negacyclic ℤ 1 := fun _ => ⟨fun _ => -1⟩
+    let ct2 : Ciphertext 2 0 := ⟨⟨fun i => if i.val = 1 then 1 else 0⟩, ⟨fun _ => 0⟩⟩
+    let sh2 : Fin 1 → Negacyclic (ZMod 0) 2 := fun _ => ⟨fun i => if i.val = 1 then 1 else 0⟩
+    let e2 : Fin 1 → Negacyclic ℤ 2 := fun _ => ⟨fun _ => 0⟩
+    additivePartialsZip 1 0 1 (ctResidues ct1)
+        (List.ofFn fun i => polyResidues (sh1 i).coeffs)
+        (List.ofFn fun i => List.ofFn (e1 i).coeffs) ≠
+      List.ofFn (fun i => polyResidues (partialScaled 1 ct1 (sh1 i) (e1 i)).coeffs) ∧
+    additivePartialsZip 2 0 0 (ctResidues ct2)
+        (List.ofFn fun i => polyResidues (sh2 i).coeffs)
+        (List.ofFn fun i => List.ofFn (e2 i).coeffs) ≠
+      List.ofFn (fun i => polyResidues (partialScaled 0 ct2 (sh2 i) (e2 i)).coeffs) := by
+  dsimp only
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have := congrArg (fun l => (l.getD 0 []).getD 0 0) h
+    revert this
+    decide +kernel
+  · have := congrArg (fun l => (l.getD 0 []).getD 0 0) h
+    revert this
+    decide +kernel
 
 end Cslib.Crypto.RLWE.ThresholdFHE
