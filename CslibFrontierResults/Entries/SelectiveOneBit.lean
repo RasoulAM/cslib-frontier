@@ -7,10 +7,11 @@ Authors: Dave Golland
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.Classes.Selective.EXPImmune
 import CslibFrontier.Computability.Complexity.Classes.Selective.OneBit
 
 /-!
-# Collected result: P-selectivity and one-bit advice
+# Collected results: P-selectivity and one-bit advice
 -/
 
 register_result "hemaspaandra-torenvliet-psel-one-bit-nonimmunity" where
@@ -31,3 +32,22 @@ register_result "hemaspaandra-torenvliet-psel-one-bit-nonimmunity" where
     the length of the original input word. The proof compares both selector argument \
     orders instead of symmetrizing the selector. No bound on deciding the original \
     language with one bit is claimed."
+
+register_result "hemaspaandra-torenvliet-psel-one-bit-exp-immunity" where
+  title := "An infinite associatively P-selective language in P/1 has no infinite EXP subset"
+  topic := "complexity classes"
+  sources := [
+    { paper := HemaspaandraTorenvliet2005OneBit,
+      theorem := "EXP consequence of Theorem 3.1",
+      locator := "arXiv:cs/0504096v1 (25 April 2005), §3, printed p. 9" }
+  ]
+  theorems := [
+    Cslib.Complexity.exists_associatively_PSelective_mem_PWithAdvice_one_isImmune_EXP
+  ]
+  scope := "Binary words with the identity encoding, native deterministic multitape EXP, \
+    and advice of exactly one bit at every input length. The slice construction discharges \
+    only the least eligible requirement instead of all ready requirements and uses fixed \
+    double-exponential gaps rather than gaps depending on a recursive bound. The selector \
+    prefers the longer unmarked word, breaking equal-length ties by lexicographic minimum \
+    rather than the paper's maximum. Only the EXP consequence is registered: no generic \
+    recursive-bound theorem or equivalence between machine models is claimed."
