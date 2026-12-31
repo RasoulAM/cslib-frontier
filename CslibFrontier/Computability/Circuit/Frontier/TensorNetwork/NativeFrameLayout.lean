@@ -38,6 +38,7 @@ frame described here.
 * `FrameLayout.arenaEnd_le_frontier`, `FrameLayout.base_le_frontier`: the terminal arena
   and the cursor's base lie at or before the frontier.
 * `FrameLayout.frontier_le_nextCursor`: the next visit starts at or after the frontier.
+* `FrameLayout.nextCursor_allocated`: the next visit's cursor satisfies `CursorAllocated`.
 * `FrameLayout.words_eq`: on tables with at least one shrinking degree, a visit's guess words
   and refresh indices are the sizes of one block of the two flat selection tapes.
 * `Visit.advance_eq`: on tables with at least one shrinking degree, `Visit.advance`
@@ -125,6 +126,13 @@ theorem base_le_frontier : x.cursor.base ≤ x.frontier T :=
 /-- The next visit starts at or after the frontier. -/
 theorem frontier_le_nextCursor : x.frontier T ≤ (x.nextCursor T).base :=
   graphBase_le_frontier ..
+
+/-- The next cursor is allocated: its graph starts at the frontier and its width tape is the
+refreshed width array, which ends before the frontier. -/
+theorem nextCursor_allocated : CursorAllocated (x.nextCursor T) := by
+  refine entryCursor_allocated _ _ _ _ _ _ ?_
+  dsimp only [frontier, work, workspace]
+  omega
 
 /-- On tables with at least one shrinking degree, a visit's `guessWords` and `indexWords` are the
 amounts by which `NativeBlock.readTape_succ` advances the two flat selection tapes. -/
@@ -230,8 +238,6 @@ theorem allocated_of_mem_publicLayouts (hc : CursorAllocated c)
   | succ k ih =>
     rcases List.mem_cons.mp hx with rfl | hx
     · exact hc
-    refine ih (entryCursor_allocated _ _ _ _ _ _ ?_) hx
-    dsimp only [FrameLayout.frontier, FrameLayout.work, workspace]
-    omega
+    exact ih (FrameLayout.nextCursor_allocated _ T) hx
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeBlock

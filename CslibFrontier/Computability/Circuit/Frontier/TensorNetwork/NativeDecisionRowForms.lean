@@ -44,6 +44,8 @@ linked row adds the banks of the graph link into the next block,
 
 ## Main results
 
+* `NativeDecidingGraph.Block.laneSpan`, `NativeDecidingGraph.Block.shrinkSpan`: the lane span of
+  a block, and of one shrink, is a fixed multiple of the span of its suffix.
 * `NativeDecidingGraph.Block.initialState_forms`: the registers of a visit are words of any
   `WordModule R A` closed under addition, once its base count is a word of `R` and its other
   inputs are words of `A`.
@@ -63,7 +65,7 @@ variable {α σ : Type*} [SetLike σ (α → ℕ)] {R : Subsemiring (α → ℕ)
 
 /-- The lane span of a block with remaining degrees `js` is a fixed multiple of the span of
 its `r` suffix bits. -/
-private theorem laneSpan [WordModule R A] (port : ℕ) (js : List ℕ) {r : α → ℕ}
+theorem laneSpan [WordModule R A] (port : ℕ) (js : List ℕ) {r : α → ℕ}
     (hr : Word A fun x => 2 ^ r x) :
     Word A fun x => 2 ^ laneBits port (r x) js := by
   rw [show (fun x => 2 ^ laneBits port (r x) js) = fun x => 2 ^ laneBits port 0 js * 2 ^ r x from
@@ -71,7 +73,7 @@ private theorem laneSpan [WordModule R A] (port : ℕ) (js : List ℕ) {r : α �
   exact (Word.literal _).mul_left hr
 
 /-- One shrink by degree `2 ^ next` multiplies the lane span by a fixed factor. -/
-private theorem shrinkSpan [WordModule R A] (next : ℕ) {tail : α → ℕ}
+theorem shrinkSpan [WordModule R A] (next : ℕ) {tail : α → ℕ}
     (ht : Word A fun x => 2 ^ tail x) :
     Word A fun x => 2 ^ shrinkBits next (tail x) := by
   simp only [shrinkBits, pow_add]
