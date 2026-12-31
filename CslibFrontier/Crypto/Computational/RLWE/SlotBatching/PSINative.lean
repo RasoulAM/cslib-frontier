@@ -81,6 +81,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.SlotBatching.slotPSIBGVResidues_zero_steps`: zero-step (`k = 0 ∨ r = 0`)
+  collapse lemma for `slotPSIBGVResidues`.
 * `Cslib.Crypto.RLWE.SlotBatching.psiBinCoeffsResidues_eq`,
   `Cslib.Crypto.RLWE.SlotBatching.psiSlotPlaintextResidues_eq`,
   `Cslib.Crypto.RLWE.SlotBatching.slotPolyEvalBGVResidues_eq`,
@@ -585,6 +587,16 @@ private theorem slotPSICoeffsResidues_eq {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ 
   rw [← psiSlotPlaintextResidues_eq hm ζ hprim masks bins idx.val]
   simp only [psiSlotPlaintextResidues, slotMatrixResidues, slotBinsResidues, List.map_map,
     Function.comp_def]
+
+/-- `slotPSIBGVResidues` returns the length-`2 * masks.1.length` zero ciphertext residue pair
+whenever `k = 0 ∨ r = 0` (for all `t, ζ, q, b, ℓ : ℕ` and arbitrary input `ct`). -/
+theorem slotPSIBGVResidues_zero_steps (t ζ q b ℓ k r : ℕ) (rlk : List (List ℕ × List ℕ))
+    (masks : List ℕ × List ℕ) (bins : List (List ℕ) × List (List ℕ))
+    (ct : List ℕ × List ℕ) (hz : k = 0 ∨ r = 0) :
+    slotPSIBGVResidues t ζ q b ℓ k r rlk masks bins ct =
+      (List.replicate (2 * masks.1.length) 0, List.replicate (2 * masks.1.length) 0) := by
+  rcases hz with rfl | rfl <;>
+    simp [slotPSIBGVResidues, slotPolyEvalBGVResidues, slotBSGSWithResidues]
 
 /-- `slotPSIBGVResidues` agrees with `ctResidues (slotPSIBGV ...)` whenever `k ≠ 0 → r ≠ 0 → 0 < q`.
 -/

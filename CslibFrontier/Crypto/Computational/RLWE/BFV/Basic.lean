@@ -69,9 +69,10 @@ internal theorem or section locators.
   bounds for modular plaintext sums.
 * `Cslib.Crypto.RLWE.BFV.phase_add_noise_le`, `Cslib.Crypto.RLWE.BFV.phase_sub_noise_le`,
   `Cslib.Crypto.RLWE.BFV.phase_neg_noise_le`, `Cslib.Crypto.RLWE.BFV.phase_encrypt_add_shift`,
-  `Cslib.Crypto.RLWE.BFV.decrypt_add`: homomorphic addition, subtraction, negation, and
-  shifted-encryption phase identities (for all `t : ℕ`, including `t = 0`), wrap-around noise
-  bounds, and decryption correctness.
+  `Cslib.Crypto.RLWE.BFV.decrypt_add`, `Cslib.Crypto.RLWE.BFV.decrypt_eq_zero_of_le_one`:
+  homomorphic addition, subtraction, negation, shifted-encryption phase identities (for all
+  `t : ℕ`, including `t = 0`), wrap-around noise bounds, decryption correctness, and zero collapse
+  at `q ≤ 1 ∨ t ≤ 1`.
 
 ## References
 
@@ -211,6 +212,13 @@ centered phase representative by `t / q`, rounding to the nearest integer, and r
 @[expose] def decrypt (t : ℕ) {d q : ℕ} (s : Negacyclic (ZMod q) d)
     (ct : Ciphertext d q) : Negacyclic (ZMod t) d :=
   Negacyclic.ofCoeffs fun i => ZMod.modulusSwitch t ((ct.phase s).coeffs i)
+
+/-- `BFV.decrypt` collapses to zero whenever `q ≤ 1` or `t ≤ 1`. -/
+theorem decrypt_eq_zero_of_le_one {d t q : ℕ} (h : q ≤ 1 ∨ t ≤ 1)
+    (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) :
+    decrypt t s ct = 0 :=
+  Negacyclic.ext <| funext fun i =>
+    Cslib.ForMathlib.ZMod.modulusSwitch_eq_zero_of_le_one h ((ct.phase s).coeffs i)
 
 /-- Decryption phase of a fresh BFV ciphertext is `castPoly (Δ • plainLift m + v)`. -/
 @[simp] theorem phase_encrypt (t : ℕ) {d q : ℕ} (s a : Negacyclic (ZMod q) d)

@@ -86,7 +86,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.phase_automorph_scaled_le`: `η`-scaled phase and `ℓ_∞` noise bound for
   `automorphKeySwitch` (covering `η = 0`).
 * `Cslib.Crypto.RLWE.totalSumsPoly_eq_sum`, `Cslib.Crypto.RLWE.abs_totalSumsPoly_le`,
-  `Cslib.Crypto.RLWE.totalSumsCt_phase_eq`,
+  `Cslib.Crypto.RLWE.totalSumsCt_zero_ct`, `Cslib.Crypto.RLWE.totalSumsCt_phase_eq`,
   `Cslib.Crypto.RLWE.totalSumsCt_phase_and_noise_le`: binary-doubling identity, `ℓ_∞` coefficient
   bound, `η`-scaled phase decomposition, and geometric `ℓ_∞` noise bound for `totalSumsCt` with
   `k ≠ 0 →` modulus guards.
@@ -301,6 +301,23 @@ materializing after every step. -/
 @[simp] theorem totalSumsCt_zero {m q : ℕ} (b ℓ : ℕ)
     (rotKeys : Fin 0 → KeySwitchKey (2 ^ m) q ℓ) (ct : Ciphertext (2 ^ m) q) :
     totalSumsCt b ℓ rotKeys ct = ct := rfl
+
+/-- `totalSumsCt` fixes the zero ciphertext for all `m, q, ℓ, k, b : ℕ`. -/
+theorem totalSumsCt_zero_ct {m q ℓ : ℕ} (b : ℕ) :
+    ∀ {k : ℕ} (rotKeys : Fin k → KeySwitchKey (2 ^ m) q ℓ),
+      totalSumsCt b ℓ rotKeys 0 = 0
+  | 0, _ => rfl
+  | k + 1, rotKeys => by
+    have hrot0 : rotStep b ℓ (2 ^ k) (rotKeys (Fin.last k)) 0 = 0 := by
+      have hdec : ∀ j : Fin ℓ, polyDecomp b ℓ (0 : Negacyclic (ZMod q) (2 ^ m)) j = 0 := fun j => by
+        ext i
+        simp
+      ext <;> simp [rotStep, automorphKeySwitch, keySwitch, keySwitchWith, hdec,
+        Ciphertext.mapAut, mapPoly]
+    rw [totalSumsCt, totalSumsCt_zero_ct b]
+    dsimp only
+    rw [hrot0, materializeCiphertext_eq]
+    ext <;> simp
 
 /-- Exact `η`-scaled phase and `ℓ_∞` noise bound for `automorphKeySwitch` (covering `η = 0`). -/
 theorem phase_automorph_scaled_le {m q : ℕ} [NeZero q] (b ℓ η B_ksk : ℕ)
