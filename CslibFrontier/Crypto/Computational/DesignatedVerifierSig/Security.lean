@@ -40,8 +40,8 @@ theorem DiscreteLog.eufCma_dvsNativeROMScheme
 
 1. **Statistical key/signing transport (`closeTo_eufCmaGame_dvsNative_ideal`)**: moves the
    adaptive word EUF-CMA game from `dvsNativeROMScheme` (`dvsNativeKeyGen` and `dvsSampledRand`)
-   to ideal `dvsIdealKeyGen` and uniform `Rand q` within `(3 * Qs + 2) / 2 ^ n`, then identifies
-   that game with `dvsWordROMScheme` via `eufCmaGame_dvsEncoded_eq_wordROMScheme`.
+   to ideal `dvsIdealKeyGen` and uniform `Rand q` within `Qs / F.order d + (3 * Qs + 2) / 2 ^ n`,
+   then identifies that game with `dvsWordROMScheme` via `eufCmaGame_dvsEncoded_eq_wordROMScheme`.
 2. **Generic Fiat–Shamir forking bound (`succProbability_eufCmaGame_dvsWordROMScheme_sampled_le`)**:
    delegates adaptive RO programming, witness-indistinguishable transcript simulation, and the
    Bellare–Neven forking lemma directly to `succProbability_eufCmaGame_le_fork_of_closeTo`
@@ -80,8 +80,8 @@ theorem DiscreteLog.eufCma_dvsNativeROMScheme
   discrete-logarithm advantage bound for `dvsForkingAdversary` against `dvsNativeROMScheme`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.DiscreteLog.eufCma_dvsNativeROMScheme`: ROM EUF-CMA
   security of `dvsNativeROMScheme` under `F.DiscreteLog`.
-* `Cslib.Crypto.PrimeOrderGroupFamily.advantage_dvsROMSign_simSign_le`: adaptive interactive
-  non-transferability bound against arbitrary signing/oracle distinguishers.
+* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_dvsROMSign_simSign_le`: adaptive
+  interactive non-transferability bound against arbitrary signing/oracle distinguishers.
 
 ## Scope
 
@@ -180,7 +180,7 @@ private theorem eval_replicate_dvsSimulatedTranscript (n : ℕ) (d : F.Desc)
       rw [← ZMod.val_natCast (F.order d) c1, subModNat_natCast]
       simp [encScalar]
     simp only [dvsSimulatedTranscript, dvsSimulatedTranscriptFinish, simulateConversation,
-      dvsSampledSimulate, dvsSimulateWords, dvsSampledRand, dvsTranscriptToWord,
+      dvsSampledSimulate, dvsSimulateWords, dvsTranscriptToWord,
       BitString.eval_sampleList, BitString.uniformList, hbits, hc2, ProbComp.eval_bind,
       ProbComp.eval_pure, pmf_norm, Function.comp_def]
   rw [ProbComp.eval_replicate_iid, h1, PMF.iid_map, PMF.map_comp]
@@ -595,7 +595,8 @@ open Probability Turing.MultiTapeTM Protocols Protocols.ROMSignature Protocols.S
 open scoped ENNReal NNReal
 
 /-- Moves `eufCmaGame` from `dvsNativeROMScheme` (`dvsNativeKeyGen` and `dvsSampledRand`) to ideal
-`dvsIdealKeyGen` and uniform `Rand (F.order d)` within `(3 * Qs + 2) / 2 ^ n`. -/
+`dvsIdealKeyGen` and uniform `Rand (F.order d)` within
+`Qs / F.order d + (3 * Qs + 2) / 2 ^ n`. -/
 theorem closeTo_eufCmaGame_dvsNative_ideal (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (n w Qs : ℕ)
     (A : ROMSignature.Forger (List Bool) (List Bool) (List Bool) (List Bool) (BitString w))
@@ -603,11 +604,12 @@ theorem closeTo_eufCmaGame_dvsNative_ideal (F : DecodablePrimeOrderGroupFamily) 
     CloseTo
       (eufCmaGame (F.dvsNativeROMScheme n d w) A)
       (eufCmaGame (F.dvsEncodedROMScheme d w (F.dvsIdealKeyGen d) (PMF.uniformOfFintype _)) A)
-      ↑((3 * Qs + 2) / 2 ^ n : ℝ≥0) := by
-  have hEq : (↑((3 * Qs + 2) / 2 ^ n : ℝ≥0) : ℝ≥0∞) =
-      ↑(2 / 2 ^ n : ℝ≥0) + ↑Qs * ↑(3 / 2 ^ n : ℝ≥0) := by
+      ↑((Qs : ℝ≥0) / F.order d + (3 * Qs + 2) / 2 ^ n : ℝ≥0) := by
+  have hEq : (↑((Qs : ℝ≥0) / F.order d + (3 * Qs + 2) / 2 ^ n : ℝ≥0) : ℝ≥0∞) =
+      ↑(2 / 2 ^ n : ℝ≥0) + ↑Qs * ↑((F.order d : ℝ≥0)⁻¹ + 3 / 2 ^ n : ℝ≥0) := by
     rw [← ENNReal.coe_natCast, ← ENNReal.coe_mul, ← ENNReal.coe_add]
     congr 1
+    rw [div_eq_mul_inv]
     ring
   rw [hEq]
   unfold eufCmaGame dvsNativeROMScheme
@@ -639,7 +641,7 @@ theorem eufCma_dvsNative_pointwise_le (F : DecodablePrimeOrderGroupFamily)
               (F.dvsForkingAdversary machine c e keyC keyD width) n) : ℝ) +
               (1 : ℝ) / 2 ^ n) +
             (1 / (F.order (description n) : ℝ) + 1 / 2 ^ width n))) +
-        (2 * B * B : ℝ) / F.order (description n) := by
+        (2 * B * B + B : ℝ) / F.order (description n) := by
   intro B forger
   let G := F.toPrimeOrderGroupFamily
   let d := description n
@@ -674,7 +676,8 @@ theorem eufCma_dvsNative_pointwise_le (F : DecodablePrimeOrderGroupFamily)
     Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_left htoReal (by positivity : (0 : ℝ) ≤ B + 1))
   simp only [NNReal.coe_div, NNReal.coe_add, NNReal.coe_mul, NNReal.coe_pow, NNReal.coe_ofNat,
     NNReal.coe_natCast] at hworld
-  have h1 : (B : ℝ) * (B + B) / F.order d = 2 * B * B / F.order d := by ring
+  have h1 : (B : ℝ) / F.order d + B * (B + B) / F.order d = (2 * B * B + B) / F.order d := by
+    ring
   have h2 : (3 * (B : ℝ) + 2) / 2 ^ n + 3 * (B + B) / 2 ^ n = (9 * B + 2) / 2 ^ n := by ring
   dsimp only [B, d, w] at hworld hsqrt h1 h2 ⊢
   cast_linarith
@@ -725,53 +728,66 @@ theorem DiscreteLog.eufCma_dvsNativeROMScheme {F : DecodablePrimeOrderGroupFamil
 /-! ### 4. Adaptive interactive non-transferability -/
 
 /-- Combined adaptive signing-and-RO oracle backed by a shared stateful RO handler `reply`. -/
-@[expose] noncomputable def dvsSignOrROOracle {Store : Type} (w : ℕ)
+@[expose] noncomputable def dvsSignOrROOracle {Store Sig : Type} (w : ℕ)
     (reply : List Bool → StateT Store PMF (BitString w))
-    (signComp : List Bool → FunctionOracleComp Unit (List Bool)) :
+    (signComp : List Bool → FunctionOracleComp Unit Sig) :
     (q : List Bool ⊕ List Bool) →
-      StateT Store PMF (ForgerSpec (List Bool) (List Bool) (List Bool) (BitString w) q)
+      StateT Store PMF (ForgerSpec (List Bool) (List Bool) Sig (BitString w) q)
   | Sum.inl msg => ProbOracleComp.runWith
       (fun q st => (reply q.2 st).map (Prod.map List.ofFn id)) (signComp msg)
   | Sum.inr pt => reply pt
 
 /-- On `Sum.inl msg`, `dvsSignOrROOracle` runs `signComp msg` against the RO handler `reply`. -/
-@[simp] theorem dvsSignOrROOracle_inl {Store : Type} (w : ℕ)
+@[simp] theorem dvsSignOrROOracle_inl {Store Sig : Type} (w : ℕ)
     (reply : List Bool → StateT Store PMF (BitString w))
-    (signComp : List Bool → FunctionOracleComp Unit (List Bool)) (msg : List Bool) :
+    (signComp : List Bool → FunctionOracleComp Unit Sig) (msg : List Bool) :
     dvsSignOrROOracle w reply signComp (Sum.inl msg) =
       ProbOracleComp.runWith
         (fun q st => (reply q.2 st).map (Prod.map List.ofFn id)) (signComp msg) := rfl
 
 /-- On `Sum.inr pt`, `dvsSignOrROOracle` forwards the RO query `pt` directly to `reply`. -/
-@[simp] theorem dvsSignOrROOracle_inr {Store : Type} (w : ℕ)
+@[simp] theorem dvsSignOrROOracle_inr {Store Sig : Type} (w : ℕ)
     (reply : List Bool → StateT Store PMF (BitString w))
-    (signComp : List Bool → FunctionOracleComp Unit (List Bool)) (pt : List Bool) :
+    (signComp : List Bool → FunctionOracleComp Unit Sig) (pt : List Bool) :
     dvsSignOrROOracle w reply signComp (Sum.inr pt) = reply pt := rfl
+
+end Cslib.Crypto.PrimeOrderGroupFamily
+
+namespace Cslib.Crypto.DecodablePrimeOrderGroupFamily
+
+open Probability Turing.MultiTapeTM Protocols Protocols.ROMSignature Protocols.SigmaProtocol
+  Protocols.DesignatedVerifierSig Interactive PrimeOrderGroupFamily
+open scoped ENNReal NNReal
 
 /-- **Adaptive interactive non-transferability.** Any distinguisher making at most `Q` adaptive
 signing queries (and arbitrarily many adaptive queries to an arbitrary stateful random oracle
 `reply`) distinguishes `dvsROMSign` from the designated-verifier simulator `dvsROMSimSign` with
-probability advantage at most `6 * Q / 2 ^ n`. -/
-theorem advantage_dvsROMSign_simSign_le (n : ℕ) (d : F.Desc) (w Q : ℕ)
+probability advantage at most `2 * Q / F.order d + 6 * Q / 2 ^ n`. -/
+theorem advantage_dvsROMSign_simSign_le (F : DecodablePrimeOrderGroupFamily)
+    (n : ℕ) (d : F.Desc) (w Q : ℕ)
     (skS skV : ZMod (F.order d)) {Store : Type}
     (reply : List Bool → StateT Store PMF (BitString w)) (st₀ : Store)
-    (D : ProbOracleComp (ForgerSpec (List Bool) (List Bool) (List Bool) (BitString w)) Bool)
+    (D : ProbOracleComp
+      (ForgerSpec (List Bool) (List Bool) (Option (List Bool)) (BitString w)) Bool)
     (hQ : OracleComp.IsCostBounded
       (Sum.elim (fun _ => 0) (signingCost (M := List Bool) (Query := List Bool))) D Q) :
     let pkSWord := F.encode d (skS • F.generator d)
     let pkVWord := F.encode d (skV • F.generator d)
     let pkWord := encDVSPublicKey ⟨F.encDesc d, pkSWord, pkVWord⟩
-    let skWord := encDVSSecretKey ⟨F.encScalar d skS, pkSWord, pkVWord⟩
+    let skWord := encDVSSecretKey ⟨F.toPrimeOrderGroupFamily.encScalar d skS, pkSWord, pkVWord⟩
     let realOracle := dvsSignOrROOracle w reply (F.dvsROMSign n d w skWord)
-    let simOracle := dvsSignOrROOracle w reply (F.dvsROMSimSign n d w (F.encScalar d skV) pkWord)
+    let simOracle := dvsSignOrROOracle w reply
+      (F.dvsROMSimSign n d w (F.toPrimeOrderGroupFamily.encScalar d skV) pkWord)
     Game.advantage ((ProbOracleComp.runWith realOracle D st₀).map Prod.fst)
         ((ProbOracleComp.runWith simOracle D st₀).map Prod.fst) ≤
-      6 * (Q : ℝ≥0) / 2 ^ n := by
+      2 * (Q : ℝ≥0) / F.order d + 6 * (Q : ℝ≥0) / 2 ^ n := by
   intro pkSWord pkVWord pkWord skWord realOracle simOracle
   refine Game.closeTo_iff_advantage_le.mp ?_
-  rw [show (↑(6 * (Q : ℝ≥0) / 2 ^ n) : ℝ≥0∞) = ↑Q * ↑(6 / 2 ^ n : ℝ≥0) by
+  rw [show (↑(2 * (Q : ℝ≥0) / F.order d + 6 * (Q : ℝ≥0) / 2 ^ n) : ℝ≥0∞) =
+      ↑Q * ↑(2 * (F.order d : ℝ≥0)⁻¹ + 6 / 2 ^ n : ℝ≥0) by
     rw [← ENNReal.coe_natCast, ← ENNReal.coe_mul]
     congr 1
+    rw [div_eq_mul_inv]
     ring]
   refine CloseTo.map ?_ Prod.fst
   rw [ProbOracleComp.runWith_eq_run_interpret, ProbOracleComp.runWith_eq_run_interpret,
@@ -787,4 +803,4 @@ theorem advantage_dvsROMSign_simSign_le (n : ℕ) (d : F.Desc) (w Q : ℕ)
       realOracle, simOracle, dvsSignOrROOracle, Nat.cast_zero, zero_mul]
     exact CloseTo.refl _
 
-end Cslib.Crypto.PrimeOrderGroupFamily
+end Cslib.Crypto.DecodablePrimeOrderGroupFamily

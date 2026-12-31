@@ -67,14 +67,13 @@ non-transferability bounds and bias witnesses complementing
 * **Concrete adaptive interactive non-transferability (`dvsSignOrROOracle`):**
   - `dvsNonTransfer_indistinguishableWithin_of_signQueries` packages
     `advantage_dvsROMSign_simSign_le` as `Game.IndistinguishableWithin` with concrete error
-    `6 * Q / 2 ^ n` for `Q` adaptive signing queries and arbitrarily many adaptive RO queries.
+    `2 * Q / F.order d + 6 * Q / 2 ^ n` for `Q` adaptive signing queries and arbitrarily many
+    adaptive RO queries.
   - `dvsOneSignZeroS1Distinguisher` (`1` signing query at fixed `skS = skV = 1` and deterministic
     all-zero RO reply, checking `s₁ = 0`) achieves exact distinguishing advantage
-    `((q - M % q) * (M / q)) / M ^ 2` (`M := 2 ^ (n + (encNat q).length)`), strictly positive
-    for every `n : ℕ` whenever `3 ≤ q`. Because this advantage is strictly smaller than `1 / M`
-    (`< 1 / (q * 2 ^ n)`), it establishes non-zero `sampleExp` bias (refuting exact `ε = 0` for
-    arbitrary `reply`, and scaling as `Θ_q(2⁻ⁿ)` at fixed `q`) rather than `Ω(1 / 2 ^ n)`
-    uniformly in `q` or against a uniform RO for `w > 0`.
+    `((q - M % q) * (M / (q - 1)) + (M % (q - 1) - (M % q - 1))) / M ^ 2`
+    (`M := 2 ^ (n + (encNat q).length)`), strictly positive for every `n : ℕ` whenever `3 ≤ q`,
+    establishing non-zero sampling bias (refuting exact `ε = 0` for arbitrary `reply`).
 
 ## Main definitions
 
@@ -82,8 +81,8 @@ non-transferability bounds and bias witnesses complementing
 * `Cslib.Crypto.PrimeOrderGroupFamily.dvsZeroQueryForger`,
   `Cslib.Crypto.PrimeOrderGroupFamily.dvsZeroKeyForger`,
   `Cslib.Crypto.PrimeOrderGroupFamily.dvsBruteForger`
-* `Cslib.Crypto.PrimeOrderGroupFamily.dvsNonTransferRealGame`,
-  `Cslib.Crypto.PrimeOrderGroupFamily.dvsNonTransferSimGame`,
+* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.dvsNonTransferRealGame`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.dvsNonTransferSimGame`,
   `Cslib.Crypto.PrimeOrderGroupFamily.dvsOneSignZeroS1Distinguisher`
 
 ## Main results
@@ -100,9 +99,9 @@ non-transferability bounds and bias witnesses complementing
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.wordEufCmaGame_dvsIdeal_dvsBruteForger_eq_pure_true`,
   `DecodablePrimeOrderGroupFamily.succProbability_wordEufCmaGame_dvsNative_dvsBruteForger_ge`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.not_wordEUFCMA_dvsNative_of_bounded_order`
-* `Cslib.Crypto.PrimeOrderGroupFamily.dvsNonTransfer_indistinguishableWithin_of_signQueries`,
-  `Cslib.Crypto.PrimeOrderGroupFamily.advantage_dvsNonTransfer_oneSignZeroS1_eq`,
-  `Cslib.Crypto.PrimeOrderGroupFamily.advantage_dvsNonTransfer_oneSignZeroS1_pos`
+* `DecodablePrimeOrderGroupFamily.dvsNonTransfer_indistinguishableWithin_of_signQueries`,
+  `DecodablePrimeOrderGroupFamily.advantage_dvsNonTransfer_oneSignZeroS1_eq`,
+  `DecodablePrimeOrderGroupFamily.advantage_dvsNonTransfer_oneSignZeroS1_pos`
 
 ## References
 
@@ -129,7 +128,7 @@ challenge bit-width `w`, group order `order`, and discrete-logarithm bound `εDL
 @[expose] noncomputable def dvsConcreteError (budget n w order : ℕ) (εDL : ℝ) : ℝ :=
   ((9 * budget + 2 : ℕ) : ℝ) / 2 ^ n + (budget + 1 : ℝ) / 2 ^ w +
     √((budget + 1 : ℝ) * (2 * (εDL + 1 / 2 ^ n) + (1 / (order : ℝ) + 1 / 2 ^ w))) +
-    (2 * budget * budget : ℝ) / order
+    (2 * budget * budget + budget : ℝ) / order
 
 /-- Explicit non-vacuous `< 1` regime check for `dvsConcreteError`: under `0 < order` and
 `0 ≤ εDL`, once the linear, square-root, and collision error terms satisfy the `1 / 8`, `1 / 4`,
@@ -139,7 +138,7 @@ theorem dvsConcreteError_lt_one {budget n w order : ℕ} {εDL : ℝ}
     (hord : 0 < order) (hDL : 0 ≤ εDL)
     (h1 : ((9 * budget + 2 : ℕ) : ℝ) / 2 ^ n ≤ 1 / 8)
     (h3 : (budget + 1 : ℝ) * (2 * (εDL + 1 / 2 ^ n) + (1 / (order : ℝ) + 1 / 2 ^ w)) ≤ 1 / 4)
-    (h4 : (2 * budget * budget : ℝ) / order ≤ 1 / 8) :
+    (h4 : (2 * budget * budget + budget : ℝ) / order ≤ 1 / 8) :
     dvsConcreteError budget n w order εDL < 1 := by
   have hord_pos : (0 : ℝ) < order := by exact_mod_cast hord
   have hpos : (0 : ℝ) < (budget + 1 : ℝ) * (2 * (εDL + 1 / 2 ^ n) + 1 / order) := by positivity
@@ -747,61 +746,19 @@ open Cslib.Crypto.Protocols Cslib.Crypto.Protocols.ROMSignature
 open _root_.Turing _root_.Turing.MultiTapeTM
 open scoped ENNReal NNReal Cslib.Probability.PMF
 
-variable (F : PrimeOrderGroupFamily)
-
-/-! ### 4. Concrete adaptive interactive non-transferability and `sampleExp` bias witness -/
-
-/-- Real-signer adaptive interactive non-transferability experiment (`dvsSignOrROOracle` backed by
-`dvsROMSign` using `skS`). -/
-@[expose] noncomputable def dvsNonTransferRealGame (n : ℕ) (d : F.Desc) (w : ℕ)
-    (skS skV : ZMod (F.order d)) {Store : Type}
-    (reply : List Bool → StateT Store PMF (BitString w)) (st₀ : Store)
-    (D : ProbOracleComp (ForgerSpec (List Bool) (List Bool) (List Bool) (BitString w)) Bool) :
-    Game :=
-  let skWord := encDVSSecretKey
-    ⟨F.encScalar d skS, F.encode d (skS • F.generator d), F.encode d (skV • F.generator d)⟩
-  (ProbOracleComp.runWith (dvsSignOrROOracle w reply (F.dvsROMSign n d w skWord)) D st₀).map
-    Prod.fst
-
-/-- Verifier-simulated adaptive interactive non-transferability experiment (`dvsSignOrROOracle`
-backed by `dvsROMSimSign` using `skV`). -/
-@[expose] noncomputable def dvsNonTransferSimGame (n : ℕ) (d : F.Desc) (w : ℕ)
-    (skS skV : ZMod (F.order d)) {Store : Type}
-    (reply : List Bool → StateT Store PMF (BitString w)) (st₀ : Store)
-    (D : ProbOracleComp (ForgerSpec (List Bool) (List Bool) (List Bool) (BitString w)) Bool) :
-    Game :=
-  let pkWord := encDVSPublicKey ⟨F.encDesc d, F.encode d (skS • F.generator d),
-    F.encode d (skV • F.generator d)⟩
-  (ProbOracleComp.runWith
-    (dvsSignOrROOracle w reply (F.dvsROMSimSign n d w (F.encScalar d skV) pkWord)) D st₀).map
-    Prod.fst
-
-/-- **Concrete query-bounded interactive non-transferability:** any distinguisher making at most
-`Q n r` adaptive signing queries (and arbitrarily many adaptive RO queries to any stateful
-`reply`) satisfies `Game.IndistinguishableWithin` with concrete error `6 * Q n r / 2 ^ n`. -/
-theorem dvsNonTransfer_indistinguishableWithin_of_signQueries {Resource : Type*}
-    (d : F.Desc) (w : ℕ) (skS skV : ZMod (F.order d)) {Store : Type}
-    (reply : List Bool → StateT Store PMF (BitString w)) (st₀ : Store)
-    (Within : ℕ → Resource →
-      ProbOracleComp (ForgerSpec (List Bool) (List Bool) (List Bool) (BitString w)) Bool → Prop)
-    (Q : ℕ → Resource → ℕ)
-    (hQ : ∀ n r D, Within n r D →
-      OracleComp.IsCostBounded
-        (Sum.elim (fun _ => 0) (signingCost (M := List Bool) (Query := List Bool))) D (Q n r)) :
-    Game.IndistinguishableWithin
-      (fun D n => F.dvsNonTransferRealGame n d w skS skV reply st₀ D)
-      (fun D n => F.dvsNonTransferSimGame n d w skS skV reply st₀ D)
-      Within (fun n r => 6 * (Q n r : ℝ≥0) / 2 ^ n) :=
-  fun n r D hW => F.advantage_dvsROMSign_simSign_le n d w (Q n r) skS skV reply st₀ D (hQ n r D hW)
+/-! ### 4. Concrete adaptive interactive non-transferability and sampling bias witness -/
 
 /-- Explicit `1`-signing-query non-transferability distinguisher requesting a signature on `[]` and
 checking whether `s1Word` is empty (`s₁ = 0`). -/
 @[expose] def dvsOneSignZeroS1Distinguisher (w : ℕ) :
-    ProbOracleComp (ForgerSpec (List Bool) (List Bool) (List Bool) (BitString w)) Bool := do
-  let sig ← ProbOracleComp.query
-    (spec := ForgerSpec (List Bool) (List Bool) (List Bool) (BitString w))
+    ProbOracleComp (ForgerSpec (List Bool) (List Bool) (Option (List Bool)) (BitString w))
+      Bool := do
+  let sigOpt ← ProbOracleComp.query
+    (spec := ForgerSpec (List Bool) (List Bool) (Option (List Bool)) (BitString w))
     (Sum.inl ([] : List Bool))
-  return (dvsSigWordDecoder.decode sig).s1Word == []
+  return match sigOpt with
+    | none => false
+    | some sig => (dvsSigWordDecoder.decode sig).s1Word == []
 
 /-- `dvsOneSignZeroS1Distinguisher` makes at most `1` signing query under `signingCost`. -/
 theorem isCostBounded_dvsOneSignZeroS1Distinguisher (w : ℕ) :
@@ -811,67 +768,144 @@ theorem isCostBounded_dvsOneSignZeroS1Distinguisher (w : ℕ) :
   exact (ProbOracleComp.isCostBounded_query
     (signingCost (M := List Bool) (Query := List Bool)) (Sum.inl [])).bind fun _ => .pure _ 0
 
+private theorem encScalar_beq_nil (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (x : ZMod (F.order d)) : (F.encScalar d x == []) = decide (x = 0) := by
+  rw [Bool.eq_iff_iff]
+  simp [PrimeOrderGroupFamily.encScalar, encNat_apply, Nat.bits_eq_nil, ZMod.val_eq_zero]
+
+end Cslib.Crypto.PrimeOrderGroupFamily
+
+namespace Cslib.Crypto.DecodablePrimeOrderGroupFamily
+
+open Cslib Cslib.Crypto Cslib.Probability Cslib.Probability.ControlTime
+open Cslib.Crypto.Protocols Cslib.Crypto.Protocols.ROMSignature Cslib.Crypto.PrimeOrderGroupFamily
+open _root_.Turing _root_.Turing.MultiTapeTM
+open scoped ENNReal NNReal Cslib.Probability.PMF
+
+variable (F : DecodablePrimeOrderGroupFamily)
+
+/-- Real-signer adaptive interactive non-transferability experiment (`dvsSignOrROOracle` backed by
+`dvsROMSign` using `skS`). -/
+@[expose] noncomputable def dvsNonTransferRealGame (n : ℕ) (d : F.Desc) (w : ℕ)
+    (skS skV : ZMod (F.order d)) {Store : Type}
+    (reply : List Bool → StateT Store PMF (BitString w)) (st₀ : Store)
+    (D : ProbOracleComp
+      (ForgerSpec (List Bool) (List Bool) (Option (List Bool)) (BitString w)) Bool) :
+    Game :=
+  let skWord := encDVSSecretKey
+    ⟨F.toPrimeOrderGroupFamily.encScalar d skS, F.encode d (skS • F.generator d),
+      F.encode d (skV • F.generator d)⟩
+  (ProbOracleComp.runWith (dvsSignOrROOracle w reply (F.dvsROMSign n d w skWord)) D st₀).map
+    Prod.fst
+
+/-- Verifier-simulated adaptive interactive non-transferability experiment (`dvsSignOrROOracle`
+backed by `dvsROMSimSign` using `skV`). -/
+@[expose] noncomputable def dvsNonTransferSimGame (n : ℕ) (d : F.Desc) (w : ℕ)
+    (skS skV : ZMod (F.order d)) {Store : Type}
+    (reply : List Bool → StateT Store PMF (BitString w)) (st₀ : Store)
+    (D : ProbOracleComp
+      (ForgerSpec (List Bool) (List Bool) (Option (List Bool)) (BitString w)) Bool) :
+    Game :=
+  let pkWord := encDVSPublicKey ⟨F.encDesc d, F.encode d (skS • F.generator d),
+    F.encode d (skV • F.generator d)⟩
+  (ProbOracleComp.runWith
+    (dvsSignOrROOracle w reply
+      (F.dvsROMSimSign n d w (F.toPrimeOrderGroupFamily.encScalar d skV) pkWord)) D st₀).map
+    Prod.fst
+
+/-- **Concrete query-bounded interactive non-transferability:** any distinguisher making at most
+`Q n r` adaptive signing queries (and arbitrarily many adaptive RO queries to any stateful
+`reply`) satisfies `Game.IndistinguishableWithin` with concrete error
+`2 * Q n r / F.order d + 6 * Q n r / 2 ^ n`. -/
+theorem dvsNonTransfer_indistinguishableWithin_of_signQueries {Resource : Type*}
+    (d : F.Desc) (w : ℕ) (skS skV : ZMod (F.order d)) {Store : Type}
+    (reply : List Bool → StateT Store PMF (BitString w)) (st₀ : Store)
+    (Within : ℕ → Resource →
+      ProbOracleComp
+        (ForgerSpec (List Bool) (List Bool) (Option (List Bool)) (BitString w)) Bool → Prop)
+    (Q : ℕ → Resource → ℕ)
+    (hQ : ∀ n r D, Within n r D →
+      OracleComp.IsCostBounded
+        (Sum.elim (fun _ => 0) (signingCost (M := List Bool) (Query := List Bool))) D (Q n r)) :
+    Game.IndistinguishableWithin
+      (fun D n => F.dvsNonTransferRealGame n d w skS skV reply st₀ D)
+      (fun D n => F.dvsNonTransferSimGame n d w skS skV reply st₀ D)
+      Within (fun n r => 2 * (Q n r : ℝ≥0) / F.order d + 6 * (Q n r : ℝ≥0) / 2 ^ n) :=
+  fun n r D hW => F.advantage_dvsROMSign_simSign_le n d w (Q n r) skS skV reply st₀ D (hQ n r D hW)
+
 private theorem dvsNonTransfer_oneSignZeroS1_sim (n : ℕ) (d : F.Desc) (w : ℕ) :
     let q := F.order d
     let μ : PMF (ZMod q) := (ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod q)
     (F.dvsNonTransferSimGame n d w 1 1 (fun _ s => PMF.pure (fun _ => false, s)) ()
       (dvsOneSignZeroS1Distinguisher w)) true = μ 0 := by
   intro q μ
-  have hnil (x : ZMod q) : (F.encScalar d x == []) = decide (x = 0) := by
-    rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
-    simp [PrimeOrderGroupFamily.encScalar, encNat_apply, Nat.bits_eq_nil, ZMod.val_eq_zero]
   dsimp only [dvsNonTransferSimGame, dvsOneSignZeroS1Distinguisher]
   rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, dvsSignOrROOracle_inl,
-    F.runWith_dvsROMSimSign n d w (F.encScalar d 1) _ []
-      (fun (_ : List Bool) (s : Unit) => PMF.pure (fun _ : Fin w => false, s)) ()]
+    F.runWith_dvsROMSimSign n d w (F.toPrimeOrderGroupFamily.encScalar d 1) _ []
+      (fun (_ : List Bool) (s : Unit) => PMF.pure (fun _ : Fin w => false, s)) (),
+    F.dvsSimSignKeyValid_encode]
+  simp only [↓reduceIte]
   simp_rw [ProbOracleComp.runWith_pure]
   simp only [pmf_norm, PMF.pure_map, PMF.map_bind, PMF.bind_bind, PMF.pure_bind,
     dvsSampledRand, dvsSimSignIdeal, OracleComp.runWith_map, OracleComp.runWith_query,
-    Prod.map_apply, id_eq, dvsSimSignWords, dvsSigWordDecoder.decode_enc, hnil, PMF.bind_const]
+    Prod.map_apply, id_eq, dvsSimSignWords, dvsSigWordDecoder.decode_enc, encScalar_beq_nil,
+    PMF.bind_const]
   simpa [μ, PMF.bind_map, Function.comp_def] using
     Probability.PMF.bind_pure_decide_eq_apply_true' μ 0
 
 private theorem dvsNonTransfer_oneSignZeroS1_real (n : ℕ) (d : F.Desc) (w : ℕ) :
+    have : NeZero (F.order d - 1) := ⟨Nat.sub_ne_zero_of_lt (F.prime_order d).one_lt⟩
     let q := F.order d
+    let k := n + (encNat q).length
     let μ : PMF (ZMod q) := (ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod q)
+    let ν : PMF (ZMod (q - 1)) :=
+      (ProbComp.eval (ProbComp.sampleModNat k (q - 1))).map (Nat.cast : ℕ → ZMod (q - 1))
     (F.dvsNonTransferRealGame n d w 1 1 (fun _ s => PMF.pure (fun _ => false, s)) ()
-      (dvsOneSignZeroS1Distinguisher w)) true = ∑ x : ZMod q, μ x * μ x := by
-  intro q μ
+      (dvsOneSignZeroS1Distinguisher w)) true =
+      ∑ a : ZMod (q - 1), ν a * μ ((a.val + 1 : ℕ) : ZMod q) := by
+  intro _ q k μ ν
   have : NeZero q := ⟨(F.prime_order d).ne_zero⟩
-  have hnil (x : ZMod q) : (F.encScalar d x == []) = decide (x = 0) := by
-    rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
-    simp [PrimeOrderGroupFamily.encScalar, encNat_apply, Nat.bits_eq_nil, ZMod.val_eq_zero]
   have hsub (cSim : ZMod q) :
-      (subModNat (F.order d) 0 cSim.val).bits = F.encScalar d (-cSim) := by
+      (subModNat (F.order d) 0 cSim.val).bits = F.toPrimeOrderGroupFamily.encScalar d (-cSim) := by
     simpa [ZMod.val_zero, PrimeOrderGroupFamily.encScalar, q] using
       congrArg Nat.bits (subModNat_cast (q := q) 0 cSim)
-  have hof (x : ZMod q) : (ofBits (F.encScalar d x) : ZMod q) = x := by
+  have hof (x : ZMod q) : (ofBits (F.toPrimeOrderGroupFamily.encScalar d x) : ZMod q) = x := by
     simp [PrimeOrderGroupFamily.encScalar, encNat_apply, ofBits_bits]
   dsimp only [dvsNonTransferRealGame, dvsOneSignZeroS1Distinguisher]
   rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, dvsSignOrROOracle_inl,
     F.runWith_dvsROMSign n d w _ []
-      (fun (_ : List Bool) (s : Unit) => PMF.pure (fun _ : Fin w => false, s)) ()]
+      (fun (_ : List Bool) (s : Unit) => PMF.pure (fun _ : Fin w => false, s)) (),
+    F.dvsSecretKeyValid_encode]
+  simp only [↓reduceIte]
   simp_rw [ProbOracleComp.runWith_pure]
   simp only [pmf_norm, dvsSignIdeal, dvsSKDecoder.decode_enc, OracleComp.runWith_map,
     OracleComp.runWith_query, Prod.map_apply, id_eq, PMF.pure_map, PMF.map_bind, PMF.bind_bind,
     PMF.pure_bind, dvsSampledRand, List.ofFn_const, ofBits_replicate_false, dvsSignWords,
-    dvsSigWordDecoder.decode_enc, hsub, schnorrRespondBits_encScalar, hof, mul_one, hnil,
-    PMF.bind_const, ← sub_eq_add_neg, sub_eq_zero]
-  rw [show ((F.sampleExp n d).eval.bind fun r =>
-      (F.sampleExp n d).eval.bind fun cSim =>
-        PMF.pure (decide ((r : ZMod q) = (cSim : ZMod q)))) =
-      μ.bind fun r => μ.bind fun cSim => PMF.pure (decide (r = cSim)) from by
-    simp only [μ, PMF.bind_map, Function.comp_def]]
-  rw [PMF.bind_apply, tsum_fintype]
-  simp only [Probability.PMF.bind_pure_decide_eq_apply_true]
+    dvsSigWordDecoder.decode_enc, hsub, schnorrRespondBits_encScalar, hof, mul_one,
+    encScalar_beq_nil, PMF.bind_const, ← sub_eq_add_neg, sub_eq_zero, sampleNonzeroExp,
+    ProbComp.eval_map]
+  trans (ν.bind fun a => μ.bind fun cSim =>
+      PMF.pure (decide (((a.val + 1 : ℕ) : ZMod q) = cSim))) true
+  · simp only [μ, ν, PMF.bind_map, Function.comp_def]
+    congr 1
+    refine PMF.bind_congr_on_support _ _ _ fun r hr => ?_
+    simp only [ProbComp.sampleModNat, ProbComp.eval_map, PMF.mem_support_map_iff] at hr
+    rcases hr with ⟨raw, _, rfl⟩
+    simp only [ZMod.val_natCast_of_lt (Nat.mod_lt raw (Nat.sub_pos_of_lt (F.prime_order d).one_lt))]
+  · rw [PMF.bind_apply, tsum_fintype]
+    simp only [Probability.PMF.bind_pure_decide_eq_apply_true]
 
-private theorem sampleExp_zero_sub_sum_sq_eq (n : ℕ) (d : F.Desc) (hq3 : 3 ≤ F.order d) :
+private theorem sampleExp_zero_sub_nonzero_sum_eq (n : ℕ) (d : F.Desc) (hq3 : 3 ≤ F.order d) :
+    have : NeZero (F.order d - 1) := ⟨Nat.sub_ne_zero_of_lt (F.prime_order d).one_lt⟩
     let q := F.order d
-    let M := 2 ^ (n + (encNat q).length)
+    let k := n + (encNat q).length
+    let M := 2 ^ k
     let μ : PMF (ZMod q) := (ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod q)
-    (μ 0).toReal - ∑ x : ZMod q, (μ x).toReal * (μ x).toReal =
-      (((q - M % q) * (M / q) : ℕ) : ℝ) / (M : ℝ) ^ 2 := by
-  intro q M μ
+    let ν : PMF (ZMod (q - 1)) :=
+      (ProbComp.eval (ProbComp.sampleModNat k (q - 1))).map (Nat.cast : ℕ → ZMod (q - 1))
+    (μ 0).toReal - ∑ a : ZMod (q - 1), (ν a).toReal * (μ ((a.val + 1 : ℕ) : ZMod q)).toReal =
+      (((q - M % q) * (M / (q - 1)) + (M % (q - 1) - (M % q - 1)) : ℕ) : ℝ) / (M : ℝ) ^ 2 := by
+  intro _ q k M μ ν
   have : NeZero q := ⟨(F.prime_order d).ne_zero⟩
   have : NeZero M := ⟨pow_ne_zero _ two_ne_zero⟩
   have hmod_pos : 0 < M % q := Nat.pos_of_ne_zero fun h => by
@@ -881,34 +915,44 @@ private theorem sampleExp_zero_sub_sum_sq_eq (n : ℕ) (d : F.Desc) (hq3 : 3 ≤
   have hμx (x : ZMod q) : (μ x).toReal =
       ((M / q + if x.val < M % q then 1 else 0 : ℕ) : ℝ) / M := by
     simpa [μ, PrimeOrderGroupFamily.sampleExp, ProbComp.eval_sampleModNat, PMF.map_comp,
-      Function.comp_def, ZMod.natCast_mod, M, q] using
+      Function.comp_def, ZMod.natCast_mod, M, k, q] using
       Probability.PMF.toReal_map_natCast_apply M q x
-  have hμ0 : (μ 0).toReal = ((M / q + 1 : ℕ) : ℝ) / M := by simp [hμx, hmod_pos]
-  have hcomb : (μ 0).toReal - ∑ x : ZMod q, (μ x).toReal * (μ x).toReal =
-      ∑ x : ZMod q, (μ x).toReal * ((μ 0).toReal - (μ x).toReal) := by
-    simp_rw [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul, Probability.PMF.sum_toReal, one_mul]
-  have hterm (x : ZMod q) : (μ x).toReal * ((μ 0).toReal - (μ x).toReal) =
-      if M % q ≤ x.val then ((M / q : ℕ) : ℝ) / (M : ℝ) ^ 2 else 0 := by
-    rw [hμx x, hμ0]
-    by_cases hx : M % q ≤ x.val
-    · simp only [hx, Nat.not_lt.mpr hx, ↓reduceIte, Nat.add_zero]
-      push_cast
-      ring
-    · simp [hx, Nat.lt_of_not_ge hx]
-  have hcard : (Finset.univ.filter (fun x : ZMod q => M % q ≤ x.val)).card = q - M % q := by
-    refine (Finset.card_bij (fun (x : ZMod q) _ => (⟨x.val, ZMod.val_lt x⟩ : Fin q))
-      (fun x hx => by simpa [Finset.mem_filter] using hx)
-      (fun _ _ _ _ h => ZMod.val_injective q (congrArg Fin.val h))
-      fun y hy => ⟨(y.val : ZMod q), ?_, Fin.ext (ZMod.val_cast_of_lt y.isLt)⟩).trans
-      (Cslib.ForMathlib.Fin.card_filter_le_val (n := q) (M % q))
-    simpa [Finset.mem_filter, ZMod.val_cast_of_lt y.isLt] using hy
-  simp only [hcomb, hterm, ← Finset.sum_filter (p := fun x : ZMod q => M % q ≤ x.val),
-    Finset.sum_const, hcard, nsmul_eq_mul, mul_div_assoc', ← Nat.cast_mul, mul_comm (q - M % q)]
+  have hνa (a : ZMod (q - 1)) : (ν a).toReal =
+      ((M / (q - 1) + if a.val < M % (q - 1) then 1 else 0 : ℕ) : ℝ) / M := by
+    simpa [ν, ProbComp.eval_sampleModNat, PMF.map_comp, Function.comp_def, ZMod.natCast_mod,
+      M, k, q] using Probability.PMF.toReal_map_natCast_apply M (q - 1) a
+  have hvalFin (m : ℕ) [inst : NeZero m] (i : Fin m) : (ZMod.finEquiv m i).val = (i : ℕ) :=
+    match m, inst, i with | _ + 1, _, _ => rfl
+  have hcomb : (μ 0).toReal -
+      ∑ a : ZMod (q - 1), (ν a).toReal * (μ ((a.val + 1 : ℕ) : ZMod q)).toReal =
+      ∑ i : Fin (q - 1), if M % q - 1 ≤ (i : ℕ) then
+        (((M / (q - 1) : ℕ) : ℝ) + if (i : ℕ) < M % (q - 1) then 1 else 0) / (M : ℝ) ^ 2
+        else 0 := by
+    rw [show (μ 0).toReal = (∑ a : ZMod (q - 1), (ν a).toReal) * (μ 0).toReal by
+      rw [Probability.PMF.sum_toReal, one_mul], Finset.sum_mul, ← Finset.sum_sub_distrib,
+      ← Equiv.sum_comp (ZMod.finEquiv (q - 1)).toEquiv]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    have hlt : (i : ℕ) + 1 < q := by omega
+    rw [← mul_sub, hνa, hμx 0, hμx, RingEquiv.toEquiv_eq_coe, EquivLike.coe_coe, hvalFin,
+      ZMod.val_natCast_of_lt hlt, ZMod.val_zero]
+    simp only [hmod_pos, ↓reduceIte]
+    by_cases hi : M % q - 1 ≤ (i : ℕ)
+    · simp only [hi, show ¬((i : ℕ) + 1 < M % q) by omega, ↓reduceIte, Nat.add_zero]
+      split_ifs <;> push_cast <;> ring
+    · simp [hi, show (i : ℕ) + 1 < M % q by omega]
+  rw [hcomb, ← Finset.sum_filter, ← Finset.sum_div, Finset.sum_add_distrib, Finset.sum_const,
+    nsmul_eq_mul, Finset.sum_ite, Finset.sum_const, Finset.sum_const, nsmul_eq_mul, nsmul_eq_mul,
+    mul_zero, add_zero, mul_one, Finset.filter_filter, Cslib.ForMathlib.Fin.card_filter_le_val,
+    Fin.card_filter_val_Ico (Nat.mod_lt M (by omega : 0 < q - 1)).le,
+    show q - 1 - (M % q - 1) = q - M % q by omega]
+  push_cast
+  rfl
 
 /-- **Exact `1`-signing-query non-transferability bias witness:** at fixed `skS = 1, skV = 1` and
 deterministic all-zero RO replies `fun _ s => PMF.pure (fun _ => false, s)`,
-`dvsOneSignZeroS1Distinguisher` achieves distinguishing advantage `((q - M % q) * (M / q)) / M ^ 2`
-where `q := F.order d` and `M := 2 ^ (n + (encNat q).length)` (strictly `< 1 / (q * 2 ^ n)`). -/
+`dvsOneSignZeroS1Distinguisher` achieves distinguishing advantage
+`((q - M % q) * (M / (q - 1)) + (M % (q - 1) - (M % q - 1))) / M ^ 2` where `q := F.order d` and
+`M := 2 ^ (n + (encNat q).length)`. -/
 theorem advantage_dvsNonTransfer_oneSignZeroS1_eq (n : ℕ) (d : F.Desc) (w : ℕ)
     (hq3 : 3 ≤ F.order d) :
     let q := F.order d
@@ -918,21 +962,21 @@ theorem advantage_dvsNonTransfer_oneSignZeroS1_eq (n : ℕ) (d : F.Desc) (w : �
         (dvsOneSignZeroS1Distinguisher w))
       (F.dvsNonTransferSimGame n d w 1 1 (fun _ s => PMF.pure (fun _ => false, s)) ()
         (dvsOneSignZeroS1Distinguisher w)) =
-      (((q - M % q) * (M / q) : ℕ) : ℝ≥0) / (M : ℝ≥0) ^ 2 := by
+      (((q - M % q) * (M / (q - 1)) + (M % (q - 1) - (M % q - 1)) : ℕ) : ℝ≥0) /
+        (M : ℝ≥0) ^ 2 := by
   intro q M
   rw [← NNReal.coe_inj, Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability,
     F.dvsNonTransfer_oneSignZeroS1_real n d w, F.dvsNonTransfer_oneSignZeroS1_sim n d w]
   ennreal_to_real
-  rw [abs_sub_comm, F.sampleExp_zero_sub_sum_sq_eq n d hq3, abs_of_nonneg (by positivity)]
+  rw [abs_sub_comm, F.sampleExp_zero_sub_nonzero_sum_eq n d hq3, abs_of_nonneg (by positivity)]
   simp only [NNReal.coe_div, NNReal.coe_pow, NNReal.coe_natCast]
   rfl
 
 /-- **Non-zero `1`-signing-query bias witness:** for every prime-order group with `3 ≤ F.order d`
 and every `n : ℕ`, `dvsOneSignZeroS1Distinguisher` at fixed `skS = 1, skV = 1` and the
 deterministic all-zero RO reply `fun _ s => PMF.pure (fun _ => false, s)` achieves strictly
-positive advantage (`((q - M % q) * (M / q)) / M ^ 2 > 0` by
-`advantage_dvsNonTransfer_oneSignZeroS1_eq`), witnessing that exact `ε = 0` fails over arbitrary
-handlers `reply` (`Θ_q(2⁻ⁿ)` scaling for fixed `q`). -/
+positive advantage (by `advantage_dvsNonTransfer_oneSignZeroS1_eq`), witnessing that exact `ε = 0`
+fails over arbitrary handlers `reply`. -/
 theorem advantage_dvsNonTransfer_oneSignZeroS1_pos (n : ℕ) (d : F.Desc) (w : ℕ)
     (hq3 : 3 ≤ F.order d) :
     0 < Game.advantage
@@ -947,8 +991,11 @@ theorem advantage_dvsNonTransfer_oneSignZeroS1_pos (n : ℕ) (d : F.Desc) (w : �
   have hsub_pos : 0 < q - M % q := Nat.sub_pos_of_lt (Nat.mod_lt M hprime.pos)
   have hsz : q < 2 ^ (encNat q).length := by
     simpa only [encNat_apply, Nat.size_eq_bits_len] using Nat.lt_size_self q
-  have hdiv_pos : 0 < M / q :=
-    Nat.div_pos (hsz.trans_le (Nat.pow_le_pow_right two_pos (Nat.le_add_left _ _))).le hprime.pos
+  have hdiv_pos : 0 < M / (q - 1) :=
+    Nat.div_pos
+      (le_trans (Nat.sub_le q 1)
+        (hsz.le.trans (Nat.pow_le_pow_right two_pos (Nat.le_add_left _ _))))
+      (by omega)
   positivity
 
-end Cslib.Crypto.PrimeOrderGroupFamily
+end Cslib.Crypto.DecodablePrimeOrderGroupFamily
