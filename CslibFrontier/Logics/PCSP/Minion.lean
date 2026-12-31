@@ -21,8 +21,9 @@ characterizations following [BartoBulinKrokhinOprsal2021] and [BrakensiekGuruswa
 An abstract `Minion` assigns a type `ops n` of `n`-ary operations to each positive arity `n : ℕ+`
 with a functorial minor-taking action `minor : (Fin m → Fin n) → ops m → ops n` and at least one
 unary operation (`nonempty`). Every PCSP template `T` induces its polymorphism minion
-`polMinion T`, and projections form the initial minion `projMinion` (isomorphic to the concrete
-projection function minion `projFunctionMinion A` whenever `|A| ≥ 2`).
+`polMinion T`. The projection minion `projMinion` is weakly initial: `MinionHom.fromProj` gives
+one homomorphism into `M` for each unary operation of `M`, and these maps need not be unique.
+It is isomorphic to `projFunctionMinion A` whenever `|A| ≥ 2`.
 
 ## Main definitions
 
@@ -58,8 +59,9 @@ projection function minion `projFunctionMinion A` whenever `|A| ≥ 2`).
   `MinionHom M (polMinion T)` and `RelHom (freeStruct M T.src) T.tgt`
   ([BartoBulinKrokhinOprsal2021], Lemma 4.4).
 * `Cslib.Logic.PCSP.isFinitizable_polFamily`, `Cslib.Logic.PCSP.exists_single_rel_polFamily_eq`,
-  `Cslib.Logic.PCSP.exists_finite_template_polFamily_iff`: finite-template polymorphism families
-  over a finite domain are precisely the minor-closed, finitizable families containing `id`
+  `Cslib.Logic.PCSP.exists_finite_template_polFamily_iff`: over a finite domain, the polymorphism
+  families of finite subset templates (`P R ⊆ Q R` for every relation symbol `R`) are precisely
+  the minor-closed, finitizable families containing `id`
   ([BrakensiekGuruswami2021], Theorem 6.5, Claim 6.6, and Lemma 6.7).
 
 ## References
@@ -973,6 +975,34 @@ theorem exists_finite_template_polFamily_iff {D : Type*} [Finite D]
     exact ⟨Unit, inferInstance, fun _ => k, fun _ => P, fun _ => Q, fun _ => hPQ, heq⟩
 
 /-! ### Non-vacuity and concrete minor-condition witnesses -/
+
+-- The unary relation {false} maps to {true} by both constant true and negation.
+-- Thus there are two maps out of the projection minion, but identity is not a polymorphism.
+private example :
+    ∃ T : PCSPTemplate Unit (fun _ => 1) Bool Bool,
+      ¬ ContainsId (polFamily T) ∧
+        ∃ ξ η : MinionHom projMinion (polMinion T), ξ ≠ η := by
+  let T : PCSPTemplate Unit (fun _ => 1) Bool Bool :=
+    { src := ⟨fun _ => {t | t 0 = false}⟩
+      tgt := ⟨fun _ => {t | t 0 = true}⟩
+      hom := ⟨fun _ => true, fun _ _ _ => rfl⟩ }
+  refine ⟨T, ?_, ?_⟩
+  · intro hid
+    have h : IsPromisePolymorphism T (projOp Bool 1 0) := hid
+    exact (by decide : false ≠ true)
+      (isPromisePolymorphism_iff.mp h () (fun _ _ => false) (fun _ => rfl))
+  · let f : (polMinion T).ops 1 := ⟨fun x => T.hom (x 0), isPromisePolymorphism_hom_proj T 0⟩
+    have hg : IsPromisePolymorphism T (fun x : Fin (1 : ℕ+) → Bool => !(x 0)) := by
+      apply isPromisePolymorphism_iff.mpr
+      intro _ X hX
+      have hx : X 0 0 = false := hX 0
+      exact congrArg Bool.not hx
+    let g : (polMinion T).ops 1 := ⟨fun x => !(x 0), hg⟩
+    refine ⟨MinionHom.fromProj _ f, MinionHom.fromProj _ g, ?_⟩
+    intro heq
+    let evalAtTrue (ξ : MinionHom projMinion (polMinion T)) :=
+      (ξ.toFun (n := 1) (0 : Fin (1 : ℕ+))).val (fun _ => true)
+    exact (by decide : true ≠ false) (congrArg evalAtTrue heq)
 
 -- Witness (`BBKO21` Example 3.3, p. 16): a non-trivial bipartite minor condition over a single
 -- binary symbol `f` and a single quaternary symbol `g` with identities
