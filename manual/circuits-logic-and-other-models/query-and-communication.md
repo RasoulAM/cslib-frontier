@@ -222,7 +222,7 @@ The nondeterministic cover convention does not charge a final output announcemen
 
 ### Weakly-unbounded error from a one-cover
 
-[`HasCover.exists_publicCoin`](../../CslibFrontier/Computability/Communication/Nondeterministic/WeaklyUnbounded.lean) converts a monochromatic `1`-cover with `k` witness bits for a total Boolean function into a protocol with at most two communicated bits and success at least \(1/2+2^{-k-2}\) on each input.
+[`HasCover.exists_publicCoin`](../../CslibFrontier/Computability/Communication/Nondeterministic/WeaklyUnbounded.lean) converts a monochromatic `1`-cover with `k` witness bits for a total Boolean function into a protocol with at most two communicated bits and success at least $1/2+2^{-k-2}$ on each input.
 Choose a uniform witness and one of four modes: always accept, accept except on one distinguished witness, or check the witness in either of the remaining two modes.
 The cost bound `HasCover.ppComplexityFun_le` is `k + 3` in the native measure, which charges for inverse bias rather than the number of shared random bits.
 `polylog_oneCover_ssubset_PPCC` combines this bound with the existing equality estimates to give strict containment on total families.

@@ -70,15 +70,9 @@ private theorem run_coverTrial_test (C : BitString k → Set X × Set Y)
   by_cases hx : x ∈ (C s.2).1 <;> by_cases hy : y ∈ (C s.2).2 <;>
     simp [coverTrial, h0, h1, Protocol.run_alice, Protocol.run_bob, hx, hy]
 
-private theorem card_filter_four_prod {W : Type*} [Fintype W] (p : Fin 4 × W → Prop)
-    [DecidablePred p] :
-    #{s | p s} =
-      #{w | p (0, w)} + #{w | p (1, w)} + #{w | p (2, w)} + #{w | p (3, w)} := by
-  simp only [card_eq_sum_ones, sum_filter, Fintype.sum_prod_type, Fin.sum_univ_four]
-
 /-- A `1`-cover with `k` witness bits gives a public-coin protocol communicating at most two bits,
-with per-input success probability at least `1 / 2 + 1 / 2^(k+2)`. The coin is uniform on
-`Fin 4 × BitString k`, so it uses exactly `k + 2` shared fair bits. -/
+with per-input success probability at least `1 / 2 + 1 / 2^(k+2)`. In the proof, the coin is
+uniform on `Fin 4 × BitString k`, so the construction uses exactly `k + 2` shared fair bits. -/
 theorem HasCover.exists_publicCoin
     (h : HasCover true (fun x y b => f x y = b) Set.univ Set.univ k) :
     ∃ μ : PublicCoin X Y Bool, μ.depth ≤ 2 ∧
@@ -95,6 +89,7 @@ theorem HasCover.exists_publicCoin
       PMF.toOuterMeasure_uniformOfFintype_toReal, Fintype.card_prod, Fintype.card_fin,
       BitString.card]
     simp only [Set.mem_preimage, Set.mem_ofPred_eq]
+    have hN : 0 < (2 : ℕ) ^ k := by positivity
     have hbad : #{s : Fin 4 × BitString k | ¬f x y = (coverTrial C s).run x y} ≤
         2 * 2 ^ k - 1 := by
       let hit (w : BitString k) : Prop := x ∈ (C w).1 ∧ y ∈ (C w).2
@@ -106,13 +101,15 @@ theorem HasCover.exists_publicCoin
       have hrun (t : Fin 4) (h0 : t ≠ 0) (h1 : t ≠ 1) (w : BitString k) :
           (coverTrial C (t, w)).run x y = true ↔ hit w :=
         run_coverTrial_test C (s := (t, w)) h0 h1 x y
-      rw [card_filter_four_prod (fun s => ¬f x y = (coverTrial C s).run x y)]
+      -- Split the error count by shared mode.
+      conv_lhs =>
+        rw [card_eq_sum_ones, sum_filter, Fintype.sum_prod_type, Fin.sum_univ_four]
+        simp only [← sum_filter, ← card_eq_sum_ones]
       rcases (Bool.eq_false_or_eq_true (f x y)).symm with hf | hf
-      · have hmiss (w : BitString k) : ¬hit w :=
-          fun hw => Bool.false_ne_true (hf.symm.trans (hsound w x trivial hw.1 y trivial hw.2))
-        have htest (t : Fin 4) (h0 : t ≠ 0) (h1 : t ≠ 1) (w : BitString k) :
-            (coverTrial C (t, w)).run x y = false :=
-          Bool.eq_false_iff.mpr (fun he => hmiss w ((hrun t h0 h1 w).mp he))
+      · have htest (t : Fin 4) (h0 : t ≠ 0) (h1 : t ≠ 1) (w : BitString k) :
+            (coverTrial C (t, w)).run x y = false := Bool.eq_false_iff.mpr fun he =>
+          have hw := (hrun t h0 h1 w).mp he
+          Bool.false_ne_true (hf.symm.trans (hsound w x trivial hw.1 y trivial hw.2))
         simp only [hf, hzero, hone, htest 2 (by decide) (by decide),
           htest 3 (by decide) (by decide), Bool.true_eq_false, Bool.false_eq,
           decide_eq_false_iff_not, not_not, not_false_eq_true, eq_self, not_true_eq_false,
@@ -132,11 +129,9 @@ theorem HasCover.exists_publicCoin
           filter_false, card_empty, zero_add]
         rw [filter_eq', ite_eq_left (mem_univ _), card_singleton]
         change 1 + #{w : BitString k | ¬hit w} + #{w : BitString k | ¬hit w} ≤ _
-        have hN : 0 < (2 : ℕ) ^ k := by positivity
         omega
-    have hNat : (1 : ℕ) ≤ 2 * 2 ^ k := Nat.succ_le_of_lt (by positivity)
     have hbound := (Nat.cast_le (α := ℝ)).mpr hbad
-    rw [Nat.cast_sub hNat] at hbound
+    rw [Nat.cast_sub (show 1 ≤ 2 * 2 ^ k by omega)] at hbound
     push_cast at hbound ⊢
     have hden : (2 : ℝ) ^ (k + 2) = 4 * 2 ^ k := by
       rw [pow_add]
