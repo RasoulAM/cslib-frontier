@@ -74,9 +74,8 @@ theorem nonuniformINDCPA_blum
     dsimp only [D]
     realize_ppt [blumQRDistinguisher, AdvisedAdversaryOf.withAdvice]
   have hneg := hQR.negligible_advised hadvice hD
-  have htail := hQR.toQuadraticResiduosityHard.negligible_expectedNonUnitFraction
   negligible using fun n =>
-    advantage_blumGame_le_qr_nonUnits (hblum n) (adversary.withAdvice advice)
+    advantage_blumGame_le_qr (hblum n) (adversary.withAdvice advice)
 
 /-- Length-bounded bitwise `NonuniformINDCPAOn` for `(blumKeyGen gen, encryptWord)` for any
 `PolynomiallyBounded` length cap `maxLen` (computable or not), from
@@ -130,9 +129,8 @@ theorem nonuniformINDCPA_textbook
     realize_ppt [qrDistinguisher, Encryption.keyDistinguisher, Encryption.keyDistinguisherOn,
       AdvisedAdversaryOf.withAdvice]
   have hneg := hQR.negligible_advised hadvice hD
-  have htail := hQR.toQuadraticResiduosityHard.negligible_expectedNonUnitFraction
   negligible using fun n =>
-    advantage_textbookGame_le_qr_nonUnits (adversary.withAdvice advice)
+    advantage_textbookGame_le_qr (adversary.withAdvice advice)
 
 /-- Length-bounded bitwise `NonuniformINDCPAOn` for `(textbookKeyGen gen, encryptWord)` for any
 `PolynomiallyBounded` length cap `maxLen` (computable or not), from
@@ -161,9 +159,10 @@ theorem nonuniformWordINDCPA_textbook
   refine (nonuniformINDCPA_textbook
     hQR).nonuniformWordINDCPA_bitwiseEncrypt_of_publicKey_length_le hpkBound
     (fun n keys hkeys => ?_) isPPTOn_encrypt
-  obtain ⟨d, hd, z_p, z_q, rfl⟩ := exists_of_mem_support_textbookKeyGen hkeys
-  exact length_textbookPublicKey_le d.prime_p.pos d.prime_q.pos
-    (hupper n d hd).1 (hupper n d hd).2 z_p z_q
+  rcases exists_of_mem_support_textbookKeyGen hkeys with rfl | ⟨d, hd, z_p, z_q, _, _, rfl⟩
+  · simp
+  · exact length_textbookPublicKey_le d.prime_p.pos d.prime_q.pos
+      (hupper n d hd).1 (hupper n d hd).2 z_p z_q
 
 end NonuniformQuadraticResiduosityHard
 

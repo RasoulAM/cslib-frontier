@@ -18,7 +18,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Words
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Crypto.Computational.Encryption.PublicKeyReplacement
 import CslibFrontier.Crypto.Computational.UnitSampling
-import CslibFrontier.Foundations.Data.Option
 import CslibFrontier.Languages.Probabilistic.UniformNat.Support
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -838,26 +837,20 @@ theorem decrypt_eq_none_iff {sk ct : List Bool} :
 @[expose] noncomputable def encryptWord (n : ℕ) (pk bits : List Bool) : ProbComp (List Bool) :=
   Encryption.bitwiseEncrypt encrypt n pk bits
 
-/-- Bitwise multi-bit validated Cocks decryption: checks secret-key validity
+/-- Bitwise multi-bit validated Cocks decryption
+(`Encryption.bitwiseDecryptOpt isValidSecretKey decrypt`): checks secret-key validity
 (`isValidSecretKey sk`) and canonical `encList encBits` framing on the bit-ciphertext list
 `frames ct`, then runs `List.mapM (decrypt sk)`, returning `none` on an invalid secret key,
 framing mismatch, or any rejected bit ciphertext. -/
 @[expose] def decryptWord (sk ct : List Bool) : Option (List Bool) :=
-  let cts := frames ct
-  if isValidSecretKey sk && (ct == encList encBits cts) then
-    cts.mapM (decrypt sk)
-  else
-    none
+  Encryption.bitwiseDecryptOpt isValidSecretKey decrypt sk ct
 
 /-- On a valid secret key and canonically framed list of bit ciphertexts, `decryptWord sk` runs
 `List.mapM (decrypt sk)`. -/
 @[simp] theorem decryptWord_encList {sk : List Bool} (hsk : isValidSecretKey sk = true)
     (cts : List (List Bool)) :
     decryptWord sk (encList encBits cts) = cts.mapM (decrypt sk) := by
-  have hframes : frames (encList encBits cts) = cts := by
-    rw [frames_encList]
-    exact List.map_id cts
-  simp only [decryptWord, hsk, hframes, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+  simp only [decryptWord, Encryption.bitwiseDecryptOpt_encList, hsk, ↓reduceIte]
 
 /-- `encryptBitNat` is computable in polynomial time. -/
 theorem computableInPolyTime_encryptBitNat {α : Type} {input : α ↪ List Bool}
@@ -903,36 +896,9 @@ theorem isPPTOn_encryptWord :
 /-- `decryptWord` is computable in polynomial time under `encSilentOption encBits`. -/
 theorem computableInPolyTime_decryptWord :
     ComputableInPolyTime (fun x : List Bool × List Bool => decryptWord x.1 x.2)
-      (encProd encBits encBits) (encSilentOption encBits) := by
-  have hdec := computableInPolyTime_decrypt
-  have hvsk : ComputableInPolyTime (fun x : List Bool × List Bool => isValidSecretKey x.1)
-      (encProd encBits encBits) encBool :=
-    computableInPolyTime_isValidSecretKey.comp (ComputableInPolyTime.fst encBits encBits)
-  have hcts : ComputableInPolyTime (fun x : List Bool × List Bool => frames x.2)
-      (encProd encBits encBits) (encList encBits) :=
-    computableInPolyTime_frames.comp (ComputableInPolyTime.snd encBits encBits)
-  have hall : ComputableInPolyTime
-      (fun x : List Bool × List Bool => (frames x.2).all fun c => (decrypt x.1 c).isSome)
-      (encProd encBits encBits) encBool :=
-    ComputableInPolyTime.allWithInput hcts (by realize_ppt)
-  have hbw : ComputableInPolyTime
-      (fun x : List Bool × List Bool =>
-        Encryption.bitwiseDecrypt (fun sk c => (decrypt sk c).getD false) x.1 x.2)
       (encProd encBits encBits) (encSilentOption encBits) :=
-    Encryption.computableInPolyTime_bitwiseDecrypt (by realize_ppt)
-  refine ((ComputableInPolyTime.bool_and.comp (hvsk.prod hall)).ite hbw (.const none)).of_enc_eq
-    fun ⟨sk, ct⟩ => ?_
-  dsimp only [decryptWord, Encryption.bitwiseDecrypt, Function.comp_apply]
-  have hcomm : (encList encBits (frames ct) == ct) = (ct == encList encBits (frames ct)) := by
-    by_cases h : encList encBits (frames ct) = ct <;> simp [h, Ne.symm]
-  rw [Cslib.ForMathlib.Option.list_mapM_eq_if_all_isSome false, hcomm]
-  congr 1
-  rcases Bool.eq_false_or_eq_true (isValidSecretKey sk) with hsk | hsk <;>
-    rcases Bool.eq_false_or_eq_true (ct == encList encBits (frames ct)) with hf | hf <;>
-    rcases Bool.eq_false_or_eq_true ((frames ct).all fun c => (decrypt sk c).isSome)
-      with ha | ha <;>
-    simp only [hsk, hf, ha, Bool.and_self, Bool.and_false, Bool.false_and, Bool.false_eq_true,
-      ↓reduceIte]
+  Encryption.computableInPolyTime_bitwiseDecryptOpt
+    computableInPolyTime_isValidSecretKey computableInPolyTime_decrypt
 
 /-! ### Ideal encryption closeness and CRT-boundary decryption-error analysis -/
 

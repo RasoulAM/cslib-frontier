@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.P
 import CslibFrontier.Computability.Probabilistic.Traverse
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Crypto.Game.Order
+import CslibFrontier.Foundations.Data.Option
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindCompare
 import CslibFrontier.Probability.PMF.BindFailure
@@ -58,8 +59,9 @@ exponentially long public keys and `2⁻ⁿ` per-bit leakage fails `WordINDCPA`.
 ## Main definitions
 
 * `Cslib.Crypto.Encryption.bitwiseEncrypt`, `Cslib.Crypto.Encryption.bitwiseDecrypt`,
-  `Cslib.Crypto.Encryption.bitwiseReEncrypt`: framed bit-by-bit encryption, canonical-framing
-  fallible decryption (`Option (List Bool)`), and canonical-framing fallible re-encryption
+  `Cslib.Crypto.Encryption.bitwiseDecryptOpt`, `Cslib.Crypto.Encryption.bitwiseReEncrypt`:
+  framed bit-by-bit encryption, canonical-framing fallible decryption (`Option (List Bool)`) from
+  total or validated fallible single-bit decryptors, and canonical-framing fallible re-encryption
   (`Option (List Bool)`) of bit words from a single-bit scheme.
 * `Cslib.Crypto.Encryption.validBoundedWords`: equal-length challenge admissibility with an explicit
   upper bound `maxLen n`.
@@ -73,12 +75,13 @@ exponentially long public keys and `2⁻ⁿ` per-bit leakage fails `WordINDCPA`.
 
 * `Cslib.Crypto.Encryption.isPPTOn_bitwiseEncrypt`,
   `Cslib.Crypto.Encryption.computableInPolyTime_bitwiseDecrypt`,
+  `Cslib.Crypto.Encryption.computableInPolyTime_bitwiseDecryptOpt`,
   `Cslib.Crypto.Encryption.computableInPolyTime_bitwiseReEncrypt`,
   `Cslib.Crypto.Encryption.bitwiseDecrypt_bitwiseEncrypt`,
   `Cslib.Crypto.Encryption.bitwiseDecrypt_bitwiseReEncrypt_bitwiseEncrypt`,
   `Cslib.Crypto.Encryption.toOuterMeasure_bitwiseDecrypt_bitwiseEncrypt_ne_le`: efficiency,
   support-level round-trip correctness, and bitwise decryption-error union bound for
-  `bitwiseEncrypt`, `bitwiseDecrypt`, and `bitwiseReEncrypt`.
+  `bitwiseEncrypt`, `bitwiseDecrypt`, `bitwiseDecryptOpt`, and `bitwiseReEncrypt`.
 * `Cslib.Crypto.Encryption.computableInPolyTime_validBoundedWords`: polynomial-time evaluation of
   `validBoundedWords maxLen` for unary polynomial-time `maxLen`.
 * `Cslib.Crypto.Encryption.isPPT_bitwiseToSingleAt`,
@@ -132,6 +135,19 @@ def bitwiseDecrypt (decrypt : List Bool → List Bool → Bool) (sk ct : List Bo
   let cts := frames ct
   if encList encBits cts == ct then
     some (cts.map (decrypt sk))
+  else
+    none
+
+/-- Split `ct` into its framed bit ciphertexts via `frames` and decrypt each with the fallible
+decryptor `decrypt sk`, returning `none` unless `validSK sk` holds, `ct` is canonically framed as
+`encList encBits (frames ct)`, and every bit ciphertext decrypts to `some`. -/
+@[expose]
+def bitwiseDecryptOpt (validSK : List Bool → Bool)
+    (decrypt : List Bool → List Bool → Option Bool) (sk ct : List Bool) :
+    Option (List Bool) :=
+  let cts := frames ct
+  if validSK sk && (encList encBits cts == ct) then
+    cts.mapM (decrypt sk)
   else
     none
 
@@ -191,6 +207,51 @@ theorem bitwiseDecrypt_encList (decrypt : List Bool → List Bool → Bool) (sk 
   have hfr : frames (encList encBits cts) = cts :=
     (frames_encList encBits cts).trans (List.map_id cts)
   simp only [bitwiseDecrypt, hfr, beq_self_eq_true, ↓reduceIte]
+
+/-- `bitwiseDecryptOpt validSK decrypt` is computable in polynomial time under
+`encSilentOption encBits` whenever `validSK` and `decrypt` are. -/
+theorem computableInPolyTime_bitwiseDecryptOpt
+    {validSK : List Bool → Bool} {decrypt : List Bool → List Bool → Option Bool}
+    (hvalidSK : ComputableInPolyTime validSK encBits encBool)
+    (hdecrypt : ComputableInPolyTime (fun ⟨sk, ct⟩ => decrypt sk ct)
+      (encProd encBits encBits) (encSilentOption encBool)) :
+    ComputableInPolyTime (fun ⟨sk, ct⟩ => bitwiseDecryptOpt validSK decrypt sk ct)
+      (encProd encBits encBits) (encSilentOption encBits) := by
+  have _ := @ComputableInPolyTime.optionIsSome
+  have _ := @ComputableInPolyTime.optionGetD
+  have hvsk : ComputableInPolyTime (fun x : List Bool × List Bool => validSK x.1)
+      (encProd encBits encBits) encBool :=
+    hvalidSK.comp (ComputableInPolyTime.fst encBits encBits)
+  have hcts : ComputableInPolyTime (fun x : List Bool × List Bool => frames x.2)
+      (encProd encBits encBits) (encList encBits) :=
+    computableInPolyTime_frames.comp (ComputableInPolyTime.snd encBits encBits)
+  have hall : ComputableInPolyTime
+      (fun x : List Bool × List Bool => (frames x.2).all fun c => (decrypt x.1 c).isSome)
+      (encProd encBits encBits) encBool :=
+    ComputableInPolyTime.allWithInput hcts (by realize_ppt)
+  have hbw : ComputableInPolyTime
+      (fun x : List Bool × List Bool =>
+        bitwiseDecrypt (fun sk c => (decrypt sk c).getD false) x.1 x.2)
+      (encProd encBits encBits) (encSilentOption encBits) :=
+    computableInPolyTime_bitwiseDecrypt (by realize_ppt)
+  refine ((ComputableInPolyTime.bool_and.comp (hvsk.prod hall)).ite hbw (.const none)).of_enc_eq
+    fun ⟨sk, ct⟩ => ?_
+  dsimp only [bitwiseDecryptOpt, bitwiseDecrypt, Function.comp_apply]
+  rw [Cslib.ForMathlib.Option.list_mapM_eq_if_all_isSome false]
+  congr 1
+  grind
+
+/-- `bitwiseDecryptOpt validSK decrypt sk` on a canonically framed list of bit ciphertexts
+evaluates `if validSK sk then cts.mapM (decrypt sk) else none`. -/
+@[simp]
+theorem bitwiseDecryptOpt_encList (validSK : List Bool → Bool)
+    (decrypt : List Bool → List Bool → Option Bool) (sk : List Bool)
+    (cts : List (List Bool)) :
+    bitwiseDecryptOpt validSK decrypt sk (encList encBits cts) =
+      if validSK sk then cts.mapM (decrypt sk) else none := by
+  have hfr : frames (encList encBits cts) = cts :=
+    (frames_encList encBits cts).trans (List.map_id cts)
+  simp only [bitwiseDecryptOpt, hfr, beq_self_eq_true, Bool.and_true]
 
 /-- `bitwiseReEncrypt reEnc` is computable in polynomial time under `encSilentOption encBits`
 whenever `reEnc` is. -/

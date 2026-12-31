@@ -28,8 +28,8 @@ decryption differs, and outputs the negation of the reply. This is the generic a
 `Encryption.not_indcca2On_of_maulAdversary`; it has 1CCA advantage exactly `1` at every security
 parameter and needs no assumption.
 
-The CCA games use `decryptOpt`, the never-rejecting decryption `some ∘ decrypt`, as the scheme's
-`Option`-valued decryptor. Both key generators of
+The CCA games use `decryptOpt`, which delegates directly to the validated `Option`-valued
+decryption `decrypt`. Both key generators of
 `CslibFrontier/Crypto/Computational/GoldwasserMicali.lean` are covered: `keyGen gen` over any
 generator of valid key descriptions, unconditionally, and `blumKeyGen gen` with public nonresidue
 `-1`, the scheme of `indcpa_blumGoldwasserMicali`, under that theorem's own Blum-modulus condition
@@ -73,10 +73,10 @@ namespace Cslib.Crypto.GoldwasserMicali
 
 open Probability Turing.MultiTapeTM Encryption
 
-/-- Goldwasser–Micali decryption as the `Option`-valued decryptor of the CCA games: it never
-rejects and returns `decrypt sk ct`. -/
+/-- Goldwasser-Micali decryption as the `Option`-valued decryptor of the CCA games, delegating
+directly to validated `decrypt`. -/
 @[expose] def decryptOpt (_n : ℕ) (sk ct : List Bool) : Option Bool :=
-  some (decrypt sk ct)
+  decrypt sk ct
 
 /-- Multiply a ciphertext by the public nonresidue `z` of `pk = ⟨N, z⟩`, modulo `N`
 (`mulCiphertexts pk ct (encNat z)`), which flips the plaintext. -/
@@ -91,12 +91,16 @@ theorem computableInPolyTime_flipCiphertext :
   realize_ppt [flipCiphertext]
 
 /-- **Flipping negates the plaintext**: for a valid key description `k`, every ciphertext in the
-support of `encrypt n ⟨N, z⟩ m` flips to a ciphertext that decrypts to `!m`. -/
+support of `encrypt n ⟨N, z⟩ m` flips to a ciphertext that decrypts to `some !m`. -/
 theorem KeyDesc.decrypt_flipCiphertext (k : KeyDesc) {n : ℕ} {m : Bool} {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (encrypt n (encProd encNat encNat (k.modulus, k.z)) m)).support) :
     decrypt (encProd encNat encNat (k.p, k.q))
-      (flipCiphertext (encProd encNat encNat (k.modulus, k.z)) ct) = !m := by
-  obtain ⟨r, hr, rfl⟩ := exists_of_mem_support_encrypt rfl hct
+      (flipCiphertext (encProd encNat encNat (k.modulus, k.z)) ct) = some !m := by
+  obtain ⟨r, hr, rfl⟩ := exists_of_mem_support_encrypt rfl k.validPublicKey hct
+  have hvc_ct := validCiphertext_ciphertext k.one_lt_modulus k.coprime_z hr m
+  have hvc_z : validCiphertext k.modulus (encNat k.z) = true := by
+    rw [validCiphertext_encNat, decide_eq_true_eq]
+    exact ⟨k.zero_lt_z, k.z_lt_modulus, k.coprime_z⟩
   have hz : ciphertext k.modulus k.z true 1 = k.z := by
     simp only [ciphertext, powMod_of_ne_zero (NeZero.ne k.modulus), one_pow,
       Nat.one_mod_eq_one.mpr k.one_lt_modulus.ne', mul_one, ↓reduceIte,
@@ -107,9 +111,11 @@ theorem KeyDesc.decrypt_flipCiphertext (k : KeyDesc) {n : ℕ} {m : Bool} {ct : 
   have hr' : ((if m && true then k.z else 1) * r * 1).Coprime k.modulus := by
     rw [mul_one]
     exact Nat.Coprime.mul_left (by cases m; exacts [Nat.coprime_one_left _, k.coprime_z]) hr
-  rw [flipCiphertext, mulCiphertexts, dropDelimited_encProd, undelimit_encProd, ofBits_encNat,
-    ofBits_encNat, ofBits_encNat, hmul, decrypt, undelimit_encProd, dropDelimited_encProd,
-    ofBits_encNat, ofBits_encNat, ofBits_encNat,
+  have hvc' := validCiphertext_ciphertext k.one_lt_modulus k.coprime_z hr' (m ^^ true)
+  rw [validCiphertext_encNat, decide_eq_true_eq] at hvc'
+  simp only [flipCiphertext, mulCiphertexts, dropDelimited_encProd, undelimit_encProd,
+    ofBits_encNat, k.validPublicKey, hvc_ct, hvc_z, Bool.and_self, ↓reduceIte, hmul]
+  rw [decrypt_encProd (validSecretKey_modulusDesc k.toModulusDesc) hvc'.2.1 hvc'.2.2,
     k.decryptNat_ciphertext hr', Bool.xor_true]
 
 /-- **The 1CCA flipping adversary against Goldwasser–Micali**: choose `(false, true)`, query the
@@ -222,7 +228,7 @@ theorem not_indcca2_goldwasserMicali (gen : ℕ → ProbComp KeyDesc) :
 /-- **Blum-modulus Goldwasser–Micali is not 1CCA secure**: the scheme
 `(blumKeyGen gen, encrypt)` of `indcpa_blumGoldwasserMicali`, with decryptor `decryptOpt`, fails
 `Encryption.INDCCA2` under that theorem's own Blum-modulus condition, with no hardness assumption.
-So under quadratic residuosity (and `hsize`) it is IND-CPA but not IND-CCA2. -/
+So under quadratic residuosity it is IND-CPA but not IND-CCA2. -/
 theorem not_indcca2_blumGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q) :
     ¬ INDCCA2 (blumKeyGen gen) encrypt decryptOpt :=

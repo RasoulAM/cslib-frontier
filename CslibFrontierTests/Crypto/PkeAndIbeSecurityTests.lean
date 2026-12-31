@@ -215,13 +215,14 @@ example (gen : ℕ → ProbComp KeyDesc) : ¬ INDCCA2 (keyGen gen) encrypt decry
 -- randomness `2` flip to ciphertexts of the negated bits.
 example : ∀ b : Bool,
     decrypt (encProd encNat encNat (3, 7))
-      (flipCiphertext (encProd encNat encNat (21, 20)) (encNat (ciphertext 21 20 b 2))) = !b := by
+      (flipCiphertext (encProd encNat encNat (21, 20)) (encNat (ciphertext 21 20 b 2))) =
+      some !b := by
   decide
 
 -- External `module` callers can unfold the four concrete textbook key-gen games by `rfl`.
 example (p n : ℕ) :
     qnrSampleFailGame p n =
-      (ProbComp.eval (sampleNonresidueModPrime n p)).map fun a => !isNonresidueModPrime p a :=
+      (ProbComp.eval (sampleNonresidueModPrime n p)).map Option.isNone :=
   rfl
 
 example (gen : ℕ → ProbComp ModulusDesc) (chooseMsg : ℕ → List Bool → ProbComp Bool) (n : ℕ) :
@@ -230,7 +231,7 @@ example (gen : ℕ → ProbComp ModulusDesc) (chooseMsg : ℕ → List Bool → 
         let keys ← textbookKeyGen gen n
         let m ← chooseMsg n keys.1
         let ct ← encrypt n keys.1 m
-        return decrypt keys.2 ct != m :=
+        return decide (decrypt keys.2 ct ≠ some m) :=
   rfl
 
 example (gen : ℕ → ProbComp ModulusDesc) (chooseWord : ℕ → List Bool → ProbComp (List Bool))
@@ -250,7 +251,7 @@ example (d : ModulusDesc) (z : ℕ) (chooseMsg : ℕ → List Bool → ProbComp 
         let sk := encProd encNat encNat (d.p, d.q)
         let m ← chooseMsg n pk
         let ct ← encrypt n pk m
-        return decrypt sk ct != m :=
+        return decide (decrypt sk ct ≠ some m) :=
   rfl
 
 end GoldwasserMicali
