@@ -36,6 +36,7 @@ import CslibFrontier.Foundations.Data.Code.TietavainenPerfectCodesAndGolay.Terna
 import CslibFrontier.Foundations.Data.Code.Trellis.ForwardBackward
 import CslibFrontier.Foundations.Data.Code.Trellis.Scoring
 import CslibFrontier.Foundations.Data.Code.WeightedChecks
+import CslibFrontier.Foundations.Data.Code.WelchBerlekamp
 import CslibFrontier.Foundations.Data.Code.Wozencraft
 import CslibFrontier.Foundations.FieldTheory.Finite.BinaryQuadratic
 import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusFixedField
@@ -961,6 +962,21 @@ example :
     berlekampWelch points7 2 3 received = some (X ^ 2 + 1) :=
   ⟨BerlekampWelch.exists_isSolution degree_lt hammingDist_received,
     berlekampWelch_eq_some points7_injective (by simp) degree_lt hammingDist_received⟩
+
+/-! ### The Welch–Berlekamp equations at three points over `ZMod 5` -/
+
+/-- The zero word is sent and `0, 0, 1` is received. The last position is not a check position, so
+re-encoding gives the constant word `1`. The error locator is `X - 2` and its partner is `1`. -/
+example : WelchBerlekamp.IsFeasible (F := ZMod 5) ![0, 1, 2]
+    (fun j => ![0, 0, 1] j - (1 : (ZMod 5)[X]).eval (![0, 1, 2] j)) {0, 1} (X - C 2) 1 := by
+  refine ((WelchBerlekamp.minimal_feasible_iff (u := 0) (by decide) ?_ ?_ ?_).mpr ⟨?_, ?_⟩).1
+  · intro j hj
+    fin_cases j <;> simp_all
+  · simp [show ({0, 1}ᶜ : Finset (Fin 3)) = {2} by decide]
+  · simp only [eval_zero]
+    decide
+  · simp [show ({j | (0 : ZMod 5) ≠ ![0, 0, 1] j} : Finset (Fin 3)) = {2} by decide, Lagrange.nodal]
+  · simp [show ({0, 1}ᶜ : Finset (Fin 3)) = {2} by decide, Lagrange.nodal]
 
 /-! ### Odd and even minimum distance -/
 

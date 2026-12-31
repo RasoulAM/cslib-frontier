@@ -673,26 +673,6 @@ theorem shamirBgvDecryptPipelineResidues_correct {d t q k n B_s B_e B_u B_e' B_s
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Turing Machine Witnesses -/
 
-private theorem computableInPolyTime_intToRes {α : Type} {enc : α ↪ List Bool}
-    {d q : α → ℕ} {l : α → List ℤ}
-    (hd : ComputableInPolyTime d enc encUnary)
-    (hq : ComputableInPolyTime q enc encNat)
-    (hl : ComputableInPolyTime l enc (encList encIntBin)) :
-    ComputableInPolyTime
-      (fun x => (l x).map (fun c => (c % (q x : ℤ)).toNat) ++
-        List.replicate (d x - (l x).length) 0)
-      enc (encList encNat) := by
-  have hmod : ComputableInPolyTime (fun p : α × ℤ => (p.2 % (q p.1 : ℤ)).toNat)
-      (encProd enc encIntBin) encNat :=
-    ComputableInPolyTime.intBin_toNat.comp
-      (ComputableInPolyTime.intBin_emod' (ComputableInPolyTime.snd enc encIntBin) (by realize_ppt))
-  have hmap : ComputableInPolyTime (fun x => (l x).map fun c => (c % (q x : ℤ)).toNat)
-      enc (encList encNat) :=
-    ComputableInPolyTime.mapWith hmod (by fun_prop) hl
-  have hpad : ComputableInPolyTime (fun x => List.replicate (d x - (l x).length) 0)
-      enc (encList encNat) := by realize_ppt
-  realize_ppt
-
 private theorem computableInPolyTime_shamirShares {α : Type} {enc : α ↪ List Bool}
     {d q k n : α → ℕ} {sR rsFlat : α → List ℕ}
     (hd : ComputableInPolyTime d enc encUnary)
@@ -727,15 +707,15 @@ private theorem computableInPolyTime_pkEnc {α : Type} {enc : α ↪ List Bool}
           (aR, mulAddRes (d x) (q x) (η x) aR (toRes (inp x).s) (toRes (inp x).ePk))
           (toRes (inp x).u) (toRes (inp x).e0) (toRes (inp x).e1) (mQ x))
       enc encCtResidues := by
-  have hsR := computableInPolyTime_intToRes hd hq (by realize_ppt :
+  have hsR := ComputableInPolyTime.intListToRes hd hq (by realize_ppt :
     ComputableInPolyTime (fun x => (inp x).s) enc (encList encIntBin))
-  have hePkR := computableInPolyTime_intToRes hd hq (by realize_ppt :
+  have hePkR := ComputableInPolyTime.intListToRes hd hq (by realize_ppt :
     ComputableInPolyTime (fun x => (inp x).ePk) enc (encList encIntBin))
-  have huR := computableInPolyTime_intToRes hd hq (by realize_ppt :
+  have huR := ComputableInPolyTime.intListToRes hd hq (by realize_ppt :
     ComputableInPolyTime (fun x => (inp x).u) enc (encList encIntBin))
-  have he0R := computableInPolyTime_intToRes hd hq (by realize_ppt :
+  have he0R := ComputableInPolyTime.intListToRes hd hq (by realize_ppt :
     ComputableInPolyTime (fun x => (inp x).e0) enc (encList encIntBin))
-  have he1R := computableInPolyTime_intToRes hd hq (by realize_ppt :
+  have he1R := ComputableInPolyTime.intListToRes hd hq (by realize_ppt :
     ComputableInPolyTime (fun x => (inp x).e1) enc (encList encIntBin))
   have haR : ComputableInPolyTime (fun x => padResidues (d x) (q x) (inp x).a)
       enc (encList encNat) := by realize_ppt
@@ -793,7 +773,7 @@ theorem computableInPolyTime_shamirBfvDecryptPipelineResidues {α : Type} {enc :
       (fun x => shamirBfvDecryptPipelineResidues (d x) (t x) (q x) (k x) (n x) (coalition x)
         (inp x) (rsFlat x) (e_sm x))
       enc (encList encNat) := by
-  have hsR := computableInPolyTime_intToRes hd hq (by realize_ppt :
+  have hsR := ComputableInPolyTime.intListToRes hd hq (by realize_ppt :
     ComputableInPolyTime (fun x => (inp x).s) enc (encList encIntBin))
   have hmQ : ComputableInPolyTime
       (fun x => (inp x).m.map fun r => (q x / t x * (r % t x)) % q x) enc (encList encNat) := by
@@ -823,7 +803,7 @@ theorem computableInPolyTime_shamirBgvDecryptPipelineResidues {α : Type} {enc :
       (fun x => shamirBgvDecryptPipelineResidues (d x) (t x) (q x) (k x) (n x) (coalition x)
         (inp x) (rsFlat x) (e_sm x))
       enc (encList encNat) := by
-  have hsR := computableInPolyTime_intToRes hd hq (by realize_ppt :
+  have hsR := ComputableInPolyTime.intListToRes hd hq (by realize_ppt :
     ComputableInPolyTime (fun x => (inp x).s) enc (encList encIntBin))
   have hmQ : ComputableInPolyTime
       (fun x => (inp x).m.map fun r => (valMinAbsResidue (t x) r % (q x : ℤ)).toNat)

@@ -461,7 +461,7 @@ private lemma condMutualInfo_map_unit [Finite α] [Finite β]
     entropy_map_eq_of_comp ν (F := fun ω => (A ω, B ω)) (G := fun ω => ((), A ω, B ω))
       (e := ((), ·)) (Prod.mk_right_injective ()) (fun _ _ => rfl)]
   have hz : entropy (ν.map fun _ => ()) = 0 :=
-    entropy_eq_zero_of_subsingleton_support _ fun _ _ _ _ => Subsingleton.elim _ _
+    (entropy_eq_zero_iff _).2 fun _ _ _ _ => Subsingleton.elim _ _
   rw [hz, sub_zero]
 
 /-- For independent product coordinates `PMF.pi p`, coordinate-subset mutual information

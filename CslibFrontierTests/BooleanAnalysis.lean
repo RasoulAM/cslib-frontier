@@ -12,6 +12,7 @@ module
 import CslibFrontier.Computability.DecisionTree.Leaves
 import CslibFrontier.Computability.PolyTime.CSP.Derandomize
 import CslibFrontier.Computability.PropertyTesting.LocalTesterExercises
+import CslibFrontier.Computability.PropertyTesting.PCPP
 import CslibFrontier.Foundations.BooleanAnalysis.Affinity
 import CslibFrontier.Foundations.BooleanAnalysis.CorrelationImmunity
 import CslibFrontier.Foundations.BooleanAnalysis.Degree
@@ -30,6 +31,7 @@ import CslibFrontier.Foundations.BooleanAnalysis.Tribes
 import CslibFrontier.Foundations.BooleanAnalysis.Unate
 import CslibFrontier.Foundations.BooleanAnalysis.UncertaintyPrinciple
 import CslibFrontier.Foundations.Data.BitString.Threshold
+import CslibFrontier.Logics.Propositional.CSP.E3SatTest
 import CslibFrontier.Logics.Propositional.CSP.HastadTest
 import CslibFrontier.MachineLearning.UniformLearning.ExactLowDegree
 import Mathlib.Analysis.SpecificLimits.Basic
@@ -234,6 +236,82 @@ example {α : ℝ} (hα : α < 1) :
   linarith
 
 end HastadTestBoundary
+
+section E3SatTestBoundary
+
+open Cslib.Logic.PL Cslib.Logic.PL.CSP
+
+-- Concrete 3-OR clause evaluation: `u ∨ ¬v ∨ ¬w` fails only at `(false, true, true)`.
+example : (⟨![true, false, false], [0, 1, 2]⟩ : Constraint (Fin 3 → Bool) (Fin 3)).eval
+    e3SatSem ![false, true, true] = false := by
+  decide
+
+example : (⟨![true, false, false], [0, 1, 2]⟩ : Constraint (Fin 3 → Bool) (Fin 3)).eval
+    e3SatSem ![true, true, true] = true := by
+  decide
+
+-- A uniform randomized assignment (`g = 0`) satisfies any 3-OR clause with probability `7 / 8`.
+example (p : Fin 3 → Bool) (u v w : Fin 3) :
+    (⟨p, [u, v, w]⟩ : Constraint (Fin 3 → Bool) (Fin 3)).satProb e3SatSem (fun _ => 0) = 7 / 8 := by
+  rw [satProb_e3SatSem]
+  norm_num
+
+-- Folding makes every constant function pass `e3SatTest` with probability exactly `7 / 8`.
+example (c : ℝ) :
+    (e3SatTest 1 2 2).expectedSatFraction e3SatSem (fun _ => c) = 7 / 8 := by
+  rw [expectedSatFraction_e3SatTest (by norm_num) (by norm_num)]
+  have hodd : oddPart (fun _ : Fin 2 → Bool => c) = 0 := by
+    ext x
+    simp [oddPart_apply]
+  have hfc : ∀ S : Finset (Fin 2), fourierCoeff (0 : (Fin 2 → Bool) → ℝ) S = 0 := fun S => by
+    simp [fourierCoeff]
+  simp [hodd, noiseStability_eq_sum, hfc]
+
+-- Concrete `(31/32, 1)`-Dictator-vs.-No-Notables test at `a = 3, q = 4` (`a / q = 3/4 > 1/2`).
+example : IsDictatorVsNoNotables e3SatArity e3SatSem (31 / 32) 1 (e3SatTest 3 4) := by
+  have h := isDictatorVsNoNotables_e3SatTest (a := 3) (q := 4) (by norm_num) (by norm_num)
+  rwa [show (7 / 8 + (3 : ℕ) / (4 : ℕ) / 8 : ℝ) = 31 / 32 by norm_num] at h
+
+-- Soundness fails without noise (`e3SatTest 0 1`, where `a = 0` leaves large odd parities at `1`).
+example {α : ℝ} (hα : α < 1) :
+    ¬ IsDictatorVsNoNotables e3SatArity e3SatSem α 1 (e3SatTest 0 1) := by
+  intro h
+  obtain ⟨err, herr, hs⟩ := h.exists_error_satFraction
+  obtain ⟨ε, ⟨hε0, hε1⟩, herrε⟩ : ∃ ε ∈ Set.Ioo (0 : ℝ) 1, err ε < 1 - α :=
+    (Filter.Eventually.and (Ioo_mem_nhdsGT one_pos)
+      (herr.eventually (gt_mem_nhds (sub_pos.2 hα)))).exists
+  obtain ⟨N, hN⟩ := exists_pow_lt_of_lt_one hε0 (show 1 - ε < 1 by linarith)
+  have hinf (i : Fin (2 * N + 1)) :
+      stableInfluence (1 - ε) i (fun x => signVal (parityOn univ x)) ≤ ε := by
+    rw [stableInfluence_eq_sum, sum_eq_single_of_mem univ (by simp) fun S _ hS => by
+      simp [fourierCoeff_signVal_parityOn, hS]]
+    simp only [fourierCoeff_signVal_parityOn, ite_true, one_pow, mul_one, card_univ,
+      Fintype.card_fin, Nat.add_sub_cancel]
+    calc (1 - ε) ^ (2 * N) ≤ (1 - ε) ^ N :=
+          pow_le_pow_of_le_one (by linarith) (by linarith) (by omega)
+      _ ≤ ε := hN.le
+  have hb := hs ε hε0 hε1.le _ (by omega) _ hinf
+  rw [← expectedSatFraction_signVal, expectedSatFraction_e3SatTest one_pos (by norm_num)] at hb
+  have hodd : oddPart (fun x : Fin (2 * N + 1) → Bool => signVal (parityOn univ x)) =
+      fun x => signVal (parityOn univ x) := by
+    symm
+    rw [← dual_eq_self_iff_eq_oddPart]
+    ext x
+    rw [dual_apply, ← chi_eq_signVal_parityOn, ← chi_eq_signVal_parityOn, chi_eq_prod_signVal,
+      chi_eq_prod_signVal]
+    simp only [signVal_not, prod_neg, card_univ, Fintype.card_fin, Odd.neg_one_pow ⟨N, rfl⟩]
+    ring
+  rw [hodd, noiseStability_eq_sum] at hb
+  simp only [Nat.cast_zero, zero_div, neg_zero, sub_zero, one_pow,
+    fourierCoeff_signVal_parityOn] at hb
+  rw [sum_eq_single_of_mem univ (by simp) (fun S _ hS => by simp [hS]),
+    sum_eq_single_of_mem univ (by simp) (fun S _ hS => by simp [hS]),
+    sum_eq_single_of_mem univ (by simp) (fun J _ hJ => by simp [hJ])] at hb
+  simp only [↓reduceIte, one_pow, mul_one, sdiff_self, bot_eq_empty, card_empty, pow_zero,
+    card_univ, Fintype.card_fin, zero_pow (Nat.succ_ne_zero _), Odd.neg_one_pow ⟨N, rfl⟩] at hb
+  linarith
+
+end E3SatTestBoundary
 
 section PTFBoundaries
 
@@ -618,6 +696,42 @@ example :
     norm_num
 
 end LocalTesterExercises
+
+section PCPPSystems
+
+-- Theorem 7.16: non-vacuous 3-query length-`2^(2^2) = 16` Long-Code PCPP on `Fin 2`, including
+-- empty property `∅` (where soundness rejects every `(w, pf)` below `1 - 1 / 1000`).
+example :
+    Fintype.card ((Fin 2 → Bool) → Bool) = 16 ∧
+    (longCodePcppTest ({![true, false]} : Finset (Fin 2 → Bool))).IsPCPP
+      (({![true, false]} : Finset (Fin 2 → Bool)) : Set (Fin 2 → Bool)) (1 / 1000) ∧
+    (longCodePcppTest (∅ : Finset (Fin 2 → Bool))).IsPCPP
+      ((∅ : Finset (Fin 2 → Bool)) : Set (Fin 2 → Bool)) (1 / 1000) := by
+  refine ⟨by norm_num [Fintype.card_fun], isPCPP_longCodePcppTest _,
+    isPCPP_longCodePcppTest _⟩
+
+-- Exercise 7.15 (source correction and sharpness): `affineSubspaceBlrTest ⊤ 0` on `Fin 2` is a
+-- `3 / 4`-local tester for `{0}` and strictly fails every rate `lam > 3 / 4` (in particular `1`).
+open scoped Classical in
+example :
+    (affineSubspaceBlrTest (⊤ : Submodule Bool (Fin 2 → Bool)) 0).IsLocalTester
+        (affineSubspaceCharacters (⊤ : Submodule Bool (Fin 2 → Bool)) 0) (3 / 4) ∧
+      ¬(affineSubspaceBlrTest (⊤ : Submodule Bool (Fin 2 → Bool)) 0).IsLocalTester
+        (affineSubspaceCharacters (⊤ : Submodule Bool (Fin 2 → Bool)) 0) 1 :=
+  ⟨isLocalTester_affineSubspaceBlrTest _ 0,
+    not_isLocalTester_affineSubspaceBlrTest_of_gt_three_fourths (by norm_num)⟩
+
+-- Exercise 7.16: non-vacuous 3-query length-`2^2 = 4` Hadamard PCPP for the shifted affine
+-- subspace `![true, false] + ⊥ = {![true, false]}` on `Fin 2`.
+open scoped Classical in
+example :
+    Fintype.card (Fin 2 → Bool) = 4 ∧
+    (affineSubspacePcppTest (⊥ : Submodule Bool (Fin 2 → Bool)) ![true, false]).IsPCPP
+      (affineCoset (⊥ : Submodule Bool (Fin 2 → Bool)) ![true, false]) (1 / 16) :=
+  ⟨by norm_num [Fintype.card_fun],
+    isPCPP_affineSubspacePcppTest (⊥ : Submodule Bool (Fin 2 → Bool)) ![true, false]⟩
+
+end PCPPSystems
 
 section AxiomGuards
 

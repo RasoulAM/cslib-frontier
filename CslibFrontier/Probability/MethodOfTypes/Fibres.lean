@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Probability.MethodOfTypes
-public import CslibFrontier.Probability.IID.Occurrence
 
 /-!
 # Fibres of type classes under maps of symbols
@@ -25,8 +24,8 @@ Counting facts about the type classes `Cslib.Probability.PMF.typeClass`:
   `Cslib.Probability.PMF.occurrenceCount x`, and only in that one;
 * if every sequence of a family has type entropy at most `h` and `α` has type entropy at least
   `h₁`, the members of the family lying over `α` number at most
-  `(n + 1)^{|Ω| + |Ω₁|} 2^{n (h - h₁)}` (`Cslib.Probability.PMF.card_filter_comp_eq_le`), because
-  all fibres over the type class of `α` have the same size.
+  `(n + 1)^{(|Ω|-1) + (|Ω₁|-1)} 2^{n (h - h₁)}` (`Cslib.Probability.PMF.card_filter_comp_eq_le`),
+  since all fibres over the type class of `α` have the same size.
 
 These are the counting steps of the laser method in the form of
 [Le Gall][LeGall2014], arXiv:1401.7714v1, Appendix A.3, which counts the sequences of each type
@@ -121,11 +120,6 @@ private theorem card_fibre_mul_card_le {count : Ω → ℕ} {count₁ : Ω₁ �
         sum_card_fiberwise_eq_card_filter _ _ _
     _ ≤ (typeClass n count).card := card_filter_le _ _
 
-/-- A sequence lies in the type class of `c` exactly when `c` is its occurrence count. -/
-theorem mem_typeClass_iff_occurrenceCount {c : Ω → ℕ} {x : Fin n → Ω} :
-    x ∈ typeClass n c ↔ occurrenceCount x = c := by
-  simp [mem_typeClass_iff, occurrenceCount_eq_card, funext_iff, eq_comm]
-
 omit [DecidableEq Ω] in
 /-- Pushing counts forward along a map of symbols keeps their total. -/
 theorem sum_pushCount (f : Ω → Ω₁) (count : Ω → ℕ) :
@@ -145,12 +139,12 @@ theorem empiricalPMF_map (hn : 0 < n) {count : Ω → ℕ} (hsum : ∑ ω, count
 
 /-- **Fibres of a family of sequences of bounded empirical entropy**: if every member of `C` has
 empirical entropy at most `h`, then the members of `C` over a fixed `α` of type `count₁`, times
-`|T(count₁)|`, number at most `(n + 1)^{|Ω|} 2^{n h}`. -/
+`|T(count₁)|`, number at most `(n + 1)^{|Ω|-1} 2^{n h}`. -/
 theorem card_filter_comp_eq_mul_card_le (hn : 0 < n) (C : Finset (Fin n → Ω)) {h : ℝ}
     (hC : ∀ x ∈ C, entropy (empiricalPMF n hn (occurrenceCount x) (sum_occurrenceCount x)) ≤ h)
     (f : Ω → Ω₁) {count₁ : Ω₁ → ℕ} {α : Fin n → Ω₁} (hα : α ∈ typeClass n count₁) :
     ((C.filter fun x => f ∘ x = α).card : ℝ) * (typeClass n count₁).card ≤
-      ((n + 1 : ℝ) ^ Fintype.card Ω) * (2 : ℝ) ^ ((n : ℝ) * h) := by
+      ((n + 1 : ℝ) ^ (Fintype.card Ω - 1)) * (2 : ℝ) ^ ((n : ℝ) * h) := by
   set Cs := C.image occurrenceCount
   have hsub : C.filter (fun x => f ∘ x = α) ⊆
       Cs.biUnion fun c => (typeClass n c).filter fun x => f ∘ x = α := fun x hx => by
@@ -166,14 +160,8 @@ theorem card_filter_comp_eq_mul_card_le (hn : 0 < n) (C : Finset (Fin n → Ω))
     calc _ ≤ ((typeClass n (occurrenceCount y)).card : ℝ) := by exact_mod_cast hle
       _ ≤ _ := hT.trans (Real.rpow_le_rpow_of_exponent_le (by norm_num)
           (mul_le_mul_of_nonneg_left (hC y hyC) (Nat.cast_nonneg n)))
-  have hCs : (Cs.card : ℝ) ≤ (n + 1 : ℝ) ^ Fintype.card Ω := by
-    have : Cs ⊆ Fintype.piFinset fun _ => range (n + 1) := fun c hc => by
-      obtain ⟨y, -, rfl⟩ := mem_image.mp hc
-      exact Fintype.mem_piFinset.mpr fun ω => mem_range.mpr (Nat.lt_succ_of_le
-        ((occurrenceCount_eq_card y ω).trans_le ((card_filter_le _ _).trans (by simp))))
-    have := card_le_card this
-    rw [Fintype.card_piFinset, prod_const, card_range, card_univ] at this
-    exact_mod_cast this
+  have hCs : (Cs.card : ℝ) ≤ (n + 1 : ℝ) ^ (Fintype.card Ω - 1) := by
+    exact_mod_cast card_image_occurrenceCount_le C
   calc ((C.filter fun x => f ∘ x = α).card : ℝ) * (typeClass n count₁).card
       ≤ (∑ c ∈ Cs, (((typeClass n c).filter fun x => f ∘ x = α).card : ℝ)) *
           (typeClass n count₁).card := by
@@ -186,25 +174,26 @@ theorem card_filter_comp_eq_mul_card_le (hn : 0 < n) (C : Finset (Fin n → Ω))
 
 /-- **Counting a family over a sequence**: if every sequence of `C` has a type of entropy at most
 `h`, and `α` has a type `count₁` of entropy at least `h₁`, then at most
-`(n + 1)^{|Ω| + |Ω₁|} 2^{n (h - h₁)}` members of `C` lie over `α` along `f`. -/
+`(n + 1)^{(|Ω|-1) + (|Ω₁|-1)} 2^{n (h - h₁)}` members of `C` lie over `α` along `f`. -/
 theorem card_filter_comp_eq_le (hn : 0 < n) (C : Finset (Fin n → Ω)) {h h₁ : ℝ}
     (hC : ∀ x ∈ C, entropy (empiricalPMF n hn (occurrenceCount x) (sum_occurrenceCount x)) ≤ h)
     (f : Ω → Ω₁) {count₁ : Ω₁ → ℕ} (hsum₁ : ∑ ω₁, count₁ ω₁ = n)
     (hh₁ : h₁ ≤ entropy (empiricalPMF n hn count₁ hsum₁)) {α : Fin n → Ω₁}
     (hα : α ∈ typeClass n count₁) :
     ((C.filter fun x => f ∘ x = α).card : ℝ) ≤
-      (n + 1 : ℝ) ^ Fintype.card Ω * (n + 1 : ℝ) ^ Fintype.card Ω₁ *
+      (n + 1 : ℝ) ^ (Fintype.card Ω - 1) * (n + 1 : ℝ) ^ (Fintype.card Ω₁ - 1) *
         (2 : ℝ) ^ ((n : ℝ) * (h - h₁)) := by
   have hmul := card_filter_comp_eq_mul_card_le hn C hC f hα
   have hT := (typeClass_entropy_sandwich n hn count₁ hsum₁).1
-  have hY : 0 < ((n + 1 : ℝ) ^ Fintype.card Ω₁)⁻¹ * (2 : ℝ) ^ ((n : ℝ) * h₁) := by positivity
-  have hT' : ((n + 1 : ℝ) ^ Fintype.card Ω₁)⁻¹ * (2 : ℝ) ^ ((n : ℝ) * h₁) ≤
+  have hY : 0 < ((n + 1 : ℝ) ^ (Fintype.card Ω₁ - 1))⁻¹ * (2 : ℝ) ^ ((n : ℝ) * h₁) := by
+    positivity
+  have hT' : ((n + 1 : ℝ) ^ (Fintype.card Ω₁ - 1))⁻¹ * (2 : ℝ) ^ ((n : ℝ) * h₁) ≤
       (typeClass n count₁).card :=
     le_trans (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le (by norm_num)
       (mul_le_mul_of_nonneg_left hh₁ (Nat.cast_nonneg n))) (by positivity)) hT
   have hle : ((C.filter fun x => f ∘ x = α).card : ℝ) *
-      (((n + 1 : ℝ) ^ Fintype.card Ω₁)⁻¹ * (2 : ℝ) ^ ((n : ℝ) * h₁)) ≤
-      (n + 1 : ℝ) ^ Fintype.card Ω * (2 : ℝ) ^ ((n : ℝ) * h) :=
+      (((n + 1 : ℝ) ^ (Fintype.card Ω₁ - 1))⁻¹ * (2 : ℝ) ^ ((n : ℝ) * h₁)) ≤
+      (n + 1 : ℝ) ^ (Fintype.card Ω - 1) * (2 : ℝ) ^ ((n : ℝ) * h) :=
     (mul_le_mul_of_nonneg_left hT' (Nat.cast_nonneg _)).trans hmul
   rw [← le_div_iff₀ hY] at hle
   refine hle.trans_eq ?_

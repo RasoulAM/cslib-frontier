@@ -437,8 +437,7 @@ private theorem natDegree_interpolate_le {F : Type*} [Field F] [DecidableEq F]
 private theorem nodal_dvd_sub_interpolate {F : Type*} [Field F] [DecidableEq F]
     (f : Polynomial F) (S : Finset F) :
     _root_.Lagrange.nodal S id ∣ f - _root_.Lagrange.interpolate S id (fun z => f.eval z) := by
-  rw [_root_.Lagrange.nodal_dvd_iff_eval_eq_zero
-    (fun _ _ _ _ hij => isUnit_iff_ne_zero.mpr (sub_ne_zero.mpr hij))]
+  rw [ForMathlib.Lagrange.nodal_dvd_iff_of_injOn Function.injective_id.injOn]
   intro z hz
   rw [eval_sub, _root_.Lagrange.eval_interpolate_at_node _ Function.injective_id.injOn hz,
     id_eq, sub_self]

@@ -305,7 +305,7 @@ private lemma mutualInfo_eq_zero_of_snd_const [Finite α] [Finite β] (m : PMF (
     obtain ⟨p₂, hp₂, rfl⟩ := (PMF.mem_support_map_iff ..).mp h₂
     exact (hb p₁ hp₁).trans (hb p₂ hp₂).symm
   linarith [mutualInfo_nonneg m,
-    entropy_eq_zero_of_subsingleton_support _ hsnd ▸ mutualInfo_le_entropy_map_snd m]
+    (entropy_eq_zero_iff _).2 hsnd ▸ mutualInfo_le_entropy_map_snd m]
 
 /-- **1-bit erasure identity for mutual information**:
 if `Z ~ E_η(X)` (`Z = some X` with probability `η`, `none` with probability `1 - η`),

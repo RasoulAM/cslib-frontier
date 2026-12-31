@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.SIS.Polynomial.Coefficients
 public import CslibFrontier.Computability.PolyTime.Int.Negacyclic
 public import Mathlib.Data.ZMod.ValMinAbs
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
+import CslibFrontier.Computability.PolyTime.Int.ExactDiv
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
@@ -46,10 +46,12 @@ representation algebra; it supplies neither a new encryption algorithm nor a sec
   `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`: the
   list and centered-residue operations match algebraic operations and preserve lengths.
 * `negacyclicMulResidues_zero_of_or`, `padResidues_eq_replicate_zero`,
-  `subResidues_replicate_zero`, `negacyclicInnerResidues_zero_left`: all-zero input collapse lemmas.
+  `subResidues_replicate_zero`, `subResidues_polyResidues_replicate_zero`,
+  `negacyclicInnerResidues_zero_left`: all-zero input collapse lemmas.
 * `Turing.MultiTapeTM.ComputableInPolyTime.addResidues`,
   `Turing.MultiTapeTM.ComputableInPolyTime.scaleResidues`,
   `Turing.MultiTapeTM.ComputableInPolyTime.padResidues`,
+  `Turing.MultiTapeTM.ComputableInPolyTime.intListToRes`,
   `Turing.MultiTapeTM.ComputableInPolyTime.negacyclicInnerResidues`,
   `Turing.MultiTapeTM.ComputableInPolyTime.valMinAbsResidue`: their certificates.
 -/
@@ -211,6 +213,19 @@ theorem foldl_addResidues_replicate_zero (d q : ℕ) (l : List (List ℕ))
 theorem subResidues_replicate_zero (d q : ℕ) :
     subResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
   List.ext_getElem (by simp [subResidues]) fun _ _ _ => by simp [subResidues]
+
+/-- Subtracting `List.replicate d 0` from canonical residues `polyResidues f` returns
+`polyResidues f` for all `d, q : ℕ` (including `d = 0` and `q = 0`). -/
+theorem subResidues_polyResidues_replicate_zero {d q : ℕ} (f : Fin d → ZMod q) :
+    subResidues q (polyResidues f) (List.replicate d 0) = polyResidues f := by
+  refine List.ext_getElem (by simp [subResidues, polyResidues]) fun i _ _ => ?_
+  simp only [subResidues, List.getElem_map, List.getElem_zip, List.getElem_replicate, polyResidues,
+    List.getElem_ofFn, Nat.cast_zero, sub_zero]
+  cases q with
+  | zero => simp
+  | succ q' =>
+    rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr (ZMod.val_lt _)),
+      Int.toNat_natCast]
 
 /-- Native addition has length `min a.length b.length`. -/
 theorem length_addResidues (q : ℕ) (a b : List ℕ) :
@@ -397,6 +412,20 @@ theorem padResidues {d q : α → ℕ} {l : α → List ℕ} (hd : ComputableInP
     ComputableInPolyTime (fun x => Cslib.Crypto.padResidues (d x) (q x) (l x)) input
       (encList encNat) := by
   realize_ppt [Cslib.Crypto.padResidues]
+
+/-- Converts a list of signed integer coefficients to `d` canonical residues modulo `q`, padding
+with zeros when shorter than `d`. -/
+@[fun_prop]
+theorem intListToRes {d q : α → ℕ} {l : α → List ℤ} (hd : ComputableInPolyTime d input encUnary)
+    (hq : ComputableInPolyTime q input encNat)
+    (hl : ComputableInPolyTime l input (encList encIntBin)) :
+    ComputableInPolyTime (fun x => (l x).map (fun c => (c % (q x : ℤ)).toNat) ++
+      List.replicate (d x - (l x).length) 0) input (encList encNat) := by
+  have hmod : ComputableInPolyTime (fun p : α × ℤ => (p.2 % (q p.1 : ℤ)).toNat)
+      (encProd input encIntBin) encNat :=
+    .comp .intBin_toNat (.intBin_emod' (.snd ..) (by realize_ppt))
+  have hmap := ComputableInPolyTime.mapWith hmod .id' hl
+  realize_ppt
 
 /-- The native inner product with a computed unary degree and binary modulus. -/
 @[fun_prop]

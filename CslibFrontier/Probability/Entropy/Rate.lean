@@ -121,7 +121,7 @@ variable [Finite α]
 
 /-- The empty block carries no entropy. -/
 @[simp] theorem entropy_block_zero : entropy (S.block 0) = 0 :=
-  entropy_eq_zero_of_subsingleton_support _ fun _ _ _ _ => funext fun i => i.elim0
+  (entropy_eq_zero_iff _).2 fun _ _ _ _ => funext fun i => i.elim0
 
 /-- **Subadditivity of block entropy**: `H(X₁ … Xₘ₊ₙ) ≤ H(X₁ … Xₘ) + H(X₁ … Xₙ)`. -/
 theorem entropy_block_add_le (m n : ℕ) :

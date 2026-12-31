@@ -147,44 +147,45 @@ theorem querySpectrum_failure_le (f : BooleanFunction n) {τ : ℝ} (hτ : 0 < �
     (l := (List.finRange n).reverse) (by ext; simp)
     (by simpa only [cast_rationalSigns] using ha.1)
 
-private theorem runKM_failure_le (f : BooleanFunction n) (hd : 0 < d)
+private theorem runKM_failure_le_of_heavyList (f : BooleanFunction n) (hd : 0 < d)
     (hd₀ : kmPrecision s r = d) (P : BooleanFunction n → Prop)
-    (hP : ∀ (T : Finset (Finset (Fin n))) (c : Finset (Fin n) → ℝ),
-      (∀ S ∈ Tᶜ, |fourierCoeff (fun x => signVal (f x)) S| < √(8 / d)) →
-      (∀ S ∈ T, 0 < |fourierCoeff (fun x => signVal (f x)) S|) →
-      #T ≤ d →
-      (∀ S ∈ T, |c S - fourierCoeff (fun x => signVal (f x)) S| ≤ 1 / d) →
-      P (signRound fun x => ∑ S ∈ T, c S * chi ℝ S x)) :
+    (hP : ∀ {m : ℕ} (_ : 0 < m) (ws : List (List Bool)) (e : LabeledSample (BitString n) Bool m),
+      IsHeavyList (fun x => signVal (f x)) √(8 / (d : ℝ)) ws →
+      (∀ S, |empiricalCoeff e S - fourierCoeff (fun x => signVal (f x)) S| ≤ 1 / (d : ℝ)) →
+      P (fun x => (spectrumCircuit n (compileVotes
+        (ws, List.ofFn fun j => (List.ofFn (e j).1, (e j).2)))).eval
+          Boolean.interpretation x 0)) :
     (runKM f s r).toOuterMeasure {g | ¬ P g} ≤ ENNReal.ofReal (1 / 10) := by
   have hm' : 0 < 44 * d ^ 2 * (n + 2) := by positivity
   rw [runKM, kmCode, hd₀, ProbOracleComp.run_map, ProbComp.eval_map, PMF.map_comp,
     PMF.toOuterMeasure_map_apply]
   have he : √(8 / (d : ℝ)) ^ 2 * d = 8 := by
     rw [Real.sq_sqrt (by positivity), div_mul_cancel₀ _ (by positivity)]
-  have hpos : 0 < √(8 / (d : ℝ)) := by positivity
-  refine querySpectrum_failure_le f hpos (by rw [he]; norm_num) (by intro; rw [he]; norm_num)
-    le_rfl
-    (fun p => P fun x => (spectrumCircuit n (compileVotes p)).eval Boolean.interpretation x 0) ?_
-  rintro L e ⟨T, hp, hin, hout, hcard⟩ ha
-  rw [eval_compileVotes T hp e hm']
-  refine hP T (empiricalCoeff e) (fun S hs =>
-    lt_of_not_ge fun hh => mem_compl.mp hs (hin S hh)) (fun S hs =>
-    (half_pos hpos).trans (hout S hs)) ?_ (fun S _ => ha S)
-  rw [Real.sq_sqrt (by positivity)] at hcard
-  field_simp at hcard
-  exact_mod_cast (show (#T : ℝ) ≤ d by linarith)
+  exact querySpectrum_failure_le f (by positivity) (by rw [he]; norm_num)
+    (by intro; rw [he]; norm_num) le_rfl
+    (fun p => P fun x => (spectrumCircuit n (compileVotes p)).eval Boolean.interpretation x 0)
+    (fun L e hheavy hcoeff => hP hm' L e hheavy hcoeff)
 
-private theorem kmCode_error (f : BooleanFunction n) (hd : 0 < d)
-    (hd₀ : kmPrecision s r = d) {ε : ℝ}
+private theorem uniformError_of_heavyList {m : ℕ} (f : BooleanFunction n) (hd : 0 < d)
+    (hm : 0 < m) (ws : List (List Bool)) (e : LabeledSample (BitString n) Bool m)
+    (hheavy : IsHeavyList (fun x => signVal (f x)) √(8 / (d : ℝ)) ws)
+    (hcoeff : ∀ S, |empiricalCoeff e S - fourierCoeff (fun x => signVal (f x)) S| ≤ 1 / (d : ℝ))
+    {ε : ℝ}
     (h : ∀ U : Finset (Finset (Fin n)),
       (∀ S ∈ U, |fourierCoeff (fun x => signVal (f x)) S| ≤ √(8 / d)) →
       1 / (d : ℝ) + ∑ S ∈ U, fourierCoeff (fun x => signVal (f x)) S ^ 2 ≤ ε) :
-    (runKM f s r).toOuterMeasure {g | ε < uniformError f g} ≤ ENNReal.ofReal (1 / 10) := by
-  simp_rw [← not_le]
-  apply runKM_failure_le f hd hd₀ (fun g => uniformError f g ≤ ε)
-  intro T c hout _ hT hc
-  refine (uniformError_signRound_sum_mul_chi_le f T c hc).trans
-    ((add_le_add_left ?_ _).trans (h Tᶜ fun S hs => (hout S hs).le))
+    uniformError f (fun x => (spectrumCircuit n (compileVotes
+      (ws, List.ofFn fun j => (List.ofFn (e j).1, (e j).2)))).eval
+        Boolean.interpretation x 0) ≤ ε := by
+  obtain ⟨T, hp, hin, _, hcard⟩ := hheavy
+  rw [eval_compileVotes T hp e hm]
+  have hT : #T ≤ d := by
+    rw [Real.sq_sqrt (by positivity)] at hcard
+    field_simp at hcard
+    exact_mod_cast (show (#T : ℝ) ≤ d by linarith)
+  refine (uniformError_signRound_sum_mul_chi_le f T (empiricalCoeff e) (fun S _ => hcoeff S)).trans
+    ((add_le_add_left ?_ _).trans (h Tᶜ fun S hs =>
+      le_of_not_gt fun hh => mem_compl.mp hs (hin S hh.le)))
   calc
     _ ≤ (d : ℝ) * (1 / d) ^ 2 := by gcongr
     _ = 1 / (d : ℝ) := by field_simp
@@ -208,19 +209,21 @@ theorem kmCode_learns_concentrated {f : BooleanFunction n} {M : ℕ} {ε : ℝ}
     field_simp
     linarith
   obtain ⟨T, hT, htail⟩ := hf
-  apply kmCode_error (d := d) f hd' rfl
-  intro U hu
+  simp_rw [← not_le]
+  refine runKM_failure_le_of_heavyList f hd' rfl (fun g => uniformError f g ≤ ε)
+    fun hm ws e hheavy hcoeff =>
+      uniformError_of_heavyList f hd' hm ws e hheavy hcoeff fun U hu => ?_
   have he := sum_fourierCoeff_sq_le_sum_compl_add hu T
   rw [Real.sq_sqrt (by positivity)] at he
   have ht : (#T : ℝ) * (8 / d) ≤ M * (8 / (d : ℝ)) := by gcongr
   linarith
 
-/-- **Theorem 3.38** [ODonnell2014]. Learn a function with spectral
-norm bounded by `L` from the rounded bound and inverse accuracy. -/
-theorem kmCode_learns_spectralNorm {f : BooleanFunction n} {L ε : ℝ}
+private theorem spectralNorm_precision_bound {f : BooleanFunction n} {L ε : ℝ}
     (hf : f ∈ spectralNormClass (Fin n) L) (hε : 0 < ε) :
-    (runKM f ⌈L⌉₊ ⌈1 / ε⌉₊).toOuterMeasure {g | ε < uniformError f g} ≤
-      ENNReal.ofReal (1 / 10) := by
+    let d := kmPrecision ⌈L⌉₊ ⌈1 / ε⌉₊
+    0 < d ∧ ∀ U : Finset (Finset (Fin n)),
+      (∀ S ∈ U, |fourierCoeff (fun x => signVal (f x)) S| ≤ √(8 / d)) →
+      1 / (d : ℝ) + ∑ S ∈ U, fourierCoeff (fun x => signVal (f x)) S ^ 2 ≤ ε := by
   let d := kmPrecision ⌈L⌉₊ ⌈1 / ε⌉₊
   have hL : 0 ≤ L := zero_le_one.trans ((one_le_sum_abs_fourierCoeff_signVal f).trans hf)
   have hd : 2 / ε + 32 * L ^ 2 / ε ^ 2 ≤ d := by
@@ -246,10 +249,35 @@ theorem kmCode_learns_spectralNorm {f : BooleanFunction n} {L ε : ℝ}
     rw [mul_pow, Real.sq_sqrt (by positivity)]
     field_simp
     linarith
-  apply kmCode_error (d := d) f hd' rfl
-  intro U hu
+  refine ⟨hd', fun U hu => ?_⟩
   exact (add_le_add he (((sum_fourierCoeff_sq_le_mul_sum_abs (by positivity) hu).trans
     (mul_le_mul_of_nonneg_left hf (by positivity))).trans hl)).trans_eq (add_halves _)
+
+/-- Deterministic circuit-error guarantee for spectral-norm targets given an accurate heavy list
+and accurate empirical Fourier coefficients at precision `kmPrecision ⌈L⌉₊ ⌈1 / ε⌉₊`. -/
+theorem uniformError_compileVotes_le_of_spectralNorm {f : BooleanFunction n} {L ε : ℝ}
+    (hf : f ∈ spectralNormClass (Fin n) L) (hε : 0 < ε) {m : ℕ} (hm : 0 < m)
+    (ws : List (List Bool)) (e : LabeledSample (BitString n) Bool m)
+    (hheavy : IsHeavyList (fun x => signVal (f x)) √(8 / (kmPrecision ⌈L⌉₊ ⌈1 / ε⌉₊ : ℝ)) ws)
+    (hcoeff : ∀ S, |empiricalCoeff e S - fourierCoeff (fun x => signVal (f x)) S| ≤
+      1 / (kmPrecision ⌈L⌉₊ ⌈1 / ε⌉₊ : ℝ)) :
+    uniformError f (fun x => (spectrumCircuit n (compileVotes
+      (ws, List.ofFn fun j => (List.ofFn (e j).1, (e j).2)))).eval
+        Boolean.interpretation x 0) ≤ ε := by
+  obtain ⟨hd', hbound⟩ := spectralNorm_precision_bound hf hε
+  exact uniformError_of_heavyList f hd' hm ws e hheavy hcoeff hbound
+
+/-- **Theorem 3.38** [ODonnell2014]. Learn a function with spectral
+norm bounded by `L` from the rounded bound and inverse accuracy. -/
+theorem kmCode_learns_spectralNorm {f : BooleanFunction n} {L ε : ℝ}
+    (hf : f ∈ spectralNormClass (Fin n) L) (hε : 0 < ε) :
+    (runKM f ⌈L⌉₊ ⌈1 / ε⌉₊).toOuterMeasure {g | ε < uniformError f g} ≤
+      ENNReal.ofReal (1 / 10) := by
+  obtain ⟨hd', _⟩ := spectralNorm_precision_bound hf hε
+  simp_rw [← not_le]
+  exact runKM_failure_le_of_heavyList f hd' rfl (fun g => uniformError f g ≤ ε)
+    fun hm ws e hheavy hcoeff =>
+      uniformError_compileVotes_le_of_spectralNorm hf hε hm ws e hheavy hcoeff
 
 private theorem le_abs_of_sparse {f : BooleanFunction n} {S : Finset (Fin n)}
     (hS : fourierCoeff (fun x => signVal (f x)) S ≠ 0) {s : ℕ}
@@ -291,19 +319,27 @@ private theorem exact_signRound_of_support (f : BooleanFunction n)
   have hh := abs_lt.mp h
   cases heq : f x <;> rw [heq] at hh <;> norm_num at hh ⊢ <;> linarith
 
-/-- **Exercise 3.37(c)** [ODonnell2014]. Polynomial time in `n,s` for exact
-learning of any target with at most `s` nonzero Fourier coefficients. -/
-theorem kmCode_learns_sparse {f : BooleanFunction n} {s : ℕ}
-    (hf : #{U | fourierCoeff (fun x => signVal (f x)) U ≠ 0} ≤ s) :
-    (runKM f s 0).toOuterMeasure {g | g ≠ f} ≤ ENNReal.ofReal (1 / 10) := by
+/-- Deterministic exact-recovery guarantee for `s`-sparse targets given an accurate heavy list
+and accurate empirical Fourier coefficients at precision `kmPrecision s 0 = 8 * s ^ 2`. -/
+theorem eval_compileVotes_eq_of_sparse {f : BooleanFunction n} {s : ℕ}
+    (hf : #{U | fourierCoeff (fun x => signVal (f x)) U ≠ 0} ≤ s) {m : ℕ} (hm : 0 < m)
+    (ws : List (List Bool)) (e : LabeledSample (BitString n) Bool m)
+    (hheavy : IsHeavyList (fun x => signVal (f x)) √(8 / (kmPrecision s 0 : ℝ)) ws)
+    (hcoeff : ∀ S, |empiricalCoeff e S - fourierCoeff (fun x => signVal (f x)) S| ≤
+      1 / (kmPrecision s 0 : ℝ)) :
+    (fun x => (spectrumCircuit n (compileVotes
+      (ws, List.ofFn fun j => (List.ofFn (e j).1, (e j).2)))).eval
+        Boolean.interpretation x 0) = f := by
   let d := 8 * s ^ 2
+  have hd_eq : kmPrecision s 0 = d := by simp [kmPrecision, d]
   have hs : 0 < s := (Communication.one_le_fourierSparsitySign f).trans hf
   have hsd : s < d := by unfold d; nlinarith
-  have hd' := hs.trans hsd
-  apply runKM_failure_le f hd' (by simp [kmPrecision, d]) (fun g => g = f)
-  intro T c hout hin _ hc
-  refine exact_signRound_of_support f T c ?_ (lt_of_le_of_lt
-    ((card_le_card ?_).trans hf) hsd) hc
+  have hd' : 0 < d := hs.trans hsd
+  rw [hd_eq] at hheavy hcoeff
+  obtain ⟨T, hp, hin, hout, _⟩ := hheavy
+  rw [eval_compileVotes T hp e hm]
+  refine exact_signRound_of_support f T (empiricalCoeff e) ?_ (lt_of_le_of_lt
+    ((card_le_card ?_).trans hf) hsd) (fun S _ => hcoeff S)
   · intro S hS
     by_contra hne
     have hle : √(8 / (d : ℝ)) ≤ 1 / s := by
@@ -311,16 +347,28 @@ theorem kmCode_learns_sparse {f : BooleanFunction n} {s : ℕ}
       refine ⟨by positivity, ?_⟩
       field_simp
       exact_mod_cast (le_refl d)
-    exact (not_lt_of_ge (hle.trans (le_abs_of_sparse hne hf))) (hout S hS)
+    exact mem_compl.mp hS (hin S (hle.trans (le_abs_of_sparse hne hf)))
   · intro S hS
-    exact mem_filter.mpr ⟨mem_univ _, abs_pos.mp (hin S hS)⟩
+    have hpos : 0 < √(8 / (d : ℝ)) / 2 := half_pos (by positivity)
+    exact mem_filter.mpr ⟨mem_univ _, abs_pos.mp (hpos.trans (hout S hS))⟩
 
-/-- **Exercise 3.37(b)** [ODonnell2014]. A depth-`k` decision tree has at most
-`(2^k)^2` nonzero coefficients, so exact learning takes time polynomial in `n,2^k`. -/
-theorem kmCode_learns_depth {f : BooleanFunction n} {k : ℕ}
+/-- **Exercise 3.37(c)** [ODonnell2014]. Polynomial time in `n,s` for exact
+learning of any target with at most `s` nonzero Fourier coefficients. -/
+theorem kmCode_learns_sparse {f : BooleanFunction n} {s : ℕ}
+    (hf : #{U | fourierCoeff (fun x => signVal (f x)) U ≠ 0} ≤ s) :
+    (runKM f s 0).toOuterMeasure {g | g ≠ f} ≤ ENNReal.ofReal (1 / 10) := by
+  have hs : 0 < s := (Communication.one_le_fourierSparsitySign f).trans hf
+  have hd' : 0 < kmPrecision s 0 := by
+    unfold kmPrecision
+    positivity
+  exact runKM_failure_le_of_heavyList f hd' rfl (fun g => g = f)
+    fun hm ws e hheavy hcoeff => eval_compileVotes_eq_of_sparse hf hm ws e hheavy hcoeff
+
+/-- A Boolean function of decision-tree depth at most `k` has Fourier sparsity at most
+`(2 ^ k) ^ 2`. -/
+theorem fourierSparsity_le_of_depth {f : BooleanFunction n} {k : ℕ}
     (hf : DecisionTree.complexity f ≤ k) :
-    (runKM f ((2 ^ k) ^ 2) 0).toOuterMeasure {g | g ≠ f} ≤ ENNReal.ofReal (1 / 10) := by
-  apply kmCode_learns_sparse
+    #{U | fourierCoeff (fun x => signVal (f x)) U ≠ 0} ≤ (2 ^ k) ^ 2 := by
   obtain ⟨t, ht, hk⟩ := DecisionTree.complexity_le_iff.mp hf
   rw [← DecisionTree.computes_iff.mp ht, sq]
   refine (DecisionTree.card_filter_fourierCoeff_signVal_ne_zero_le id t).trans
@@ -328,12 +376,10 @@ theorem kmCode_learns_depth {f : BooleanFunction n} {k : ℕ}
   · exact Nat.pow_le_pow_right (by decide) hk
   · exact Nat.pow_le_pow_right (by decide) ((Nat.sub_le _ _).trans hk)
 
-/-- **Exercise 3.37(a)** [ODonnell2014]. Exact learning of a junta. The learner
-does not receive its relevant variables. -/
-theorem kmCode_learns_junta {f : BooleanFunction n} {k : ℕ}
+/-- A `k`-junta has decision-tree depth at most `k`. -/
+theorem complexity_le_of_junta {f : BooleanFunction n} {k : ℕ}
     (hf : ∃ J : Finset (Fin n), #J ≤ k ∧ DependsOn f (J : Set (Fin n))) :
-    (runKM f ((2 ^ k) ^ 2) 0).toOuterMeasure {g | g ≠ f} ≤ ENNReal.ofReal (1 / 10) := by
-  apply kmCode_learns_depth (k := k)
+    DecisionTree.complexity f ≤ k := by
   obtain ⟨J, hJ, h⟩ := hf
   apply DecisionTree.complexity_le_iff.mpr
   refine ⟨DecisionTree.queryAll f J.toList 0, ?_, (DecisionTree.depth_queryAll_le _ _ _).trans
@@ -341,5 +387,19 @@ theorem kmCode_learns_junta {f : BooleanFunction n} {k : ℕ}
   intro x
   exact DecisionTree.eval_queryAll_of_congr (fun _ _ he => h fun i hi =>
     he i (mem_toList.mpr hi)) _ _
+
+/-- **Exercise 3.37(b)** [ODonnell2014]. A depth-`k` decision tree has at most
+`(2^k)^2` nonzero coefficients, so exact learning takes time polynomial in `n,2^k`. -/
+theorem kmCode_learns_depth {f : BooleanFunction n} {k : ℕ}
+    (hf : DecisionTree.complexity f ≤ k) :
+    (runKM f ((2 ^ k) ^ 2) 0).toOuterMeasure {g | g ≠ f} ≤ ENNReal.ofReal (1 / 10) :=
+  kmCode_learns_sparse (fourierSparsity_le_of_depth hf)
+
+/-- **Exercise 3.37(a)** [ODonnell2014]. Exact learning of a junta. The learner
+does not receive its relevant variables. -/
+theorem kmCode_learns_junta {f : BooleanFunction n} {k : ℕ}
+    (hf : ∃ J : Finset (Fin n), #J ≤ k ∧ DependsOn f (J : Set (Fin n))) :
+    (runKM f ((2 ^ k) ^ 2) 0).toOuterMeasure {g | g ≠ f} ≤ ENNReal.ofReal (1 / 10) :=
+  kmCode_learns_depth (complexity_le_of_junta hf)
 
 end Cslib.MachineLearning.UniformLearning

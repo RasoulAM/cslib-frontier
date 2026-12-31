@@ -324,7 +324,7 @@ theorem SamplablePair.SeedRealization.extract_word_observations {pair : Samplabl
       entropy ((pair.joint n).map Prod.fst) := by
     rw [show ProbComp.eval (source n) = ((pair.joint n).map Prod.fst).map (observe n) by
       simp only [pmf_norm, source, pair.eval_latentSample]]
-    apply entropy_map_of_injOn
+    apply (entropy_map_eq_iff _ _).2
     intro x hx y hy hxy
     exact (pair.encode n).injective
       (word_eq_of_paddedBits_eq (hbound n x hx) (hbound n y hy) hxy)

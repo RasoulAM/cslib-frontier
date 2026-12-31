@@ -19,6 +19,7 @@ import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.OfFn
 import CslibFrontier.Foundations.Data.List.OfFnPositions
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.BindFailure
@@ -391,20 +392,6 @@ theorem computableInPolyTime_tfheDecryptWord {p q : ℕ → ℕ}
 
 /-! ### 2. Word-Level PPT Key Generation and Conditional `IND-CPA` -/
 
-private theorem flatten_ofFn_finProd {α : Type*} {m n : ℕ} (f : Fin m → Fin n → α) :
-    (List.ofFn fun i : Fin m => List.ofFn fun j : Fin n => f i j).flatten =
-      List.ofFn fun idx : Fin (m * n) =>
-        let p := (finProdFinEquiv (m := m) (n := n)).symm idx
-        f p.1 p.2 := by
-  symm
-  rw [List.ofFn_mul]
-  refine congrArg List.flatten (congrArg List.ofFn (funext fun i => congrArg List.ofFn
-    (funext fun j => by
-      dsimp only
-      rw [show (finProdFinEquiv (m := m) (n := n)).symm ⟨i.val * n + j.val, by
-          nlinarith [i.isLt, j.isLt]⟩ = (i, j) from finProdFinEquiv.symm_apply_eq.mpr
-        (Fin.ext (by simp [finProdFinEquiv_apply_val, Nat.add_comm, Nat.mul_comm]))])))
-
 private def negResidues (q : ℕ) (l : List ℕ) : List ℕ :=
   l.map fun r => (q - r % q) % q
 
@@ -508,13 +495,13 @@ private theorem formatBkRes_eq {d n q : ℕ} [NeZero q] (b_g ℓ : ℕ)
           (if q'.1 = 0 then (f p.1).coeffs q'.2 else (g p.1).coeffs q'.2).val := by
     simp_rw [show ∀ u v : Fin d → ZMod q, polyResidues u ++ polyResidues v = (List.ofFn fun
       mb : Fin 2 => List.ofFn fun c => (if mb = 0 then u c else v c).val).flatten from
-      fun _ _ => by simp [polyResidues], flatten_ofFn_finProd]
+      fun _ _ => by simp [polyResidues], Cslib.ForMathlib.List.flatten_ofFn_ofFn]
   dsimp only [formatBkRes]
   simp_rw [List.map_range_eq_ofFn, fun i : Fin n => (formatBkRes_row_eq b_g ℓ sInList sRes rawA0
     rawA1 e0List e1List i.val).trans (by rw [List.map_range_eq_ofFn, hrow, List.map_range_eq_ofFn,
       hrow]), show ∀ u v : Fin (ℓ * (2 * d)) → ℕ, List.ofFn u ++ List.ofFn v = (List.ofFn fun
       s : Fin 2 => List.ofFn fun x => if s = 0 then u x else v x).flatten from fun _ _ => by simp,
-    flatten_ofFn_finProd]
+    Cslib.ForMathlib.List.flatten_ofFn_ofFn]
   refine List.ext_getElem (by simp [encBkResidues, bkResidueCount]) fun t ht _ => ?_
   simp only [encBkResidues, List.getElem_ofFn, bkVectorEquiv, Equiv.coe_fn_mk]
   rcases hp : (bkIdxEquiv d n ℓ).symm ⟨t, by simpa [bkResidueCount] using ht⟩ with ⟨i, s, j, m, c⟩
@@ -581,7 +568,7 @@ private theorem formatKskRes_eq {d n q : ℕ} [NeZero q] (b_ks ℓ_ks : ℕ)
     push_cast
     ring
   dsimp only [formatKskRes]
-  simp only [List.map_range_eq_ofFn, hcell, flatten_ofFn_finProd]
+  simp only [List.map_range_eq_ofFn, hcell, Cslib.ForMathlib.List.flatten_ofFn_ofFn]
   exact List.ext_getElem (by simp [encKskResidues, kskResidueCount]) fun _ _ _ => by
     simp only [encKskResidues, List.getElem_ofFn, kskVectorEquiv, Equiv.coe_fn_mk, kskIdxEquiv]
     rfl

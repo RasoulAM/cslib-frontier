@@ -87,7 +87,7 @@ theorem entropy_map_restrict_eq_sum [LinearOrder ι] (P : PMF (∀ i, α i)) (s 
       ∑ i ∈ s, conditionalEntropy (P.map fun x => ((s.filter (· < i)).restrict x, x i)) := by
   induction s using Finset.induction_on_max with
   | empty =>
-    exact (entropy_eq_zero_of_subsingleton_support _ fun _ _ _ _ =>
+    exact ((entropy_eq_zero_iff _).2 fun _ _ _ _ =>
       funext fun i => (notMem_empty _ i.property).elim).trans sum_empty.symm
   | insert a s hlt ih =>
     rw [entropy_map_restrict_insert, sum_insert fun h => lt_irrefl a (hlt a h), ih, add_comm,

@@ -324,10 +324,8 @@ theorem eq_of_degree_lt_of_eval_eq_on {F ι : Type*} [Field F] {α : ι → F}
     {p₁ p₂ : F[X]} (hp₁ : p₁.degree < k) (hp₂ : p₂.degree < k)
     (heq : ∀ s ∈ D', p₁.eval (α s) = p₂.eval (α s)) :
     p₁ = p₂ :=
-  sub_eq_zero.mp <| Lagrange.eq_zero_of_degree_lt_of_eval_eq_zero
-    (fun _ _ _ _ hij => isUnit_iff_ne_zero.mpr (sub_ne_zero.mpr (hα.ne hij)))
-    (((degree_sub_le p₁ p₂).trans_lt (max_lt hp₁ hp₂)).trans_le (Nat.cast_le.mpr hcard))
-    fun s hs => by rw [eval_sub, sub_eq_zero]; exact heq s hs
+  eq_of_degree_sub_lt_of_eval_index_eq D' hα.injOn
+    (((degree_sub_le p₁ p₂).trans_lt (max_lt hp₁ hp₂)).trans_le (Nat.cast_le.mpr hcard)) heq
 
 /-- Embedding of coefficient vectors `Fin k → F` as polynomials of degree `< k` over a semiring. -/
 private noncomputable def coeffVecEquivPoly {F : Type*} [Semiring F] [DecidableEq F] (k : ℕ) :
@@ -733,8 +731,8 @@ theorem prod_X_sub_C_dvd_evalMaskPoly_iff
       ∀ x ∈ H,
         sys.evalConstraintPoint m x (fun u => (P (sys.maskCol u)).eval (sys.maskShift u * x)) =
           0 := by
-  have hdiv := Lagrange.nodal_dvd_iff_eval_eq_zero (f := sys.evalMaskPoly m P)
-    (s := H) (v := id) fun _ _ _ _ hij => isUnit_iff_ne_zero.mpr (sub_ne_zero.mpr hij)
+  have hdiv := ForMathlib.Lagrange.nodal_dvd_iff_of_injOn (f := sys.evalMaskPoly m P)
+    (s := H) Function.injective_id.injOn
   simpa only [hZ, Lagrange.nodal_eq, id_eq, sys.eval_evalMaskPoly] using hdiv
 
 /-- A polynomial tuple `P : Fin w → F[X]` is a valid witness for `sys` when each `P i` has degree

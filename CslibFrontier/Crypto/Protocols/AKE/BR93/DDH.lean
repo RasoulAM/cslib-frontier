@@ -162,8 +162,9 @@ theorem computableInPolyTime_isTargetPair :
 
 /-- Stateful BR93 challenger handler embedding a DDH triple `(u, v, w)` at initiator session
 `ctx.iStar` and responder session `ctx.jStar`. -/
-@[expose] noncomputable def ddhSimHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (ctx : DDHSimCtx F) (req : BR93Op × List Bool) (ds : DDHSimState) :
+@[expose] noncomputable def ddhSimHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme)
+    (ctx : DDHSimCtx F.toPrimeOrderGroupFamily) (req : BR93Op × List Bool) (ds : DDHSimState) :
     ProbComp (List Bool × DDHSimState) :=
   if ds.aborted then
     pure ([], ds)
@@ -175,19 +176,20 @@ theorem computableInPolyTime_isTargetPair :
       let payload := encSignedDHAuthPayload (.init ctx.pkA ctx.pkB shareX)
       S.sign ctx.skA payload >>= fun sigA =>
         let msg1 := encSignedShareMsg ⟨shareX, sigA⟩
-        let slot : BR93Slot := ⟨[], msg1, [], shareX, [], .running, [], false⟩
+        let slot : BR93Slot := ⟨[], msg1, shareX, [], .running, [], false⟩
         pure (msg1, { ds with st := { ds.st with alice := ds.st.alice ++ [slot] } })
     else
-      F.sampleExp ctx.n ctx.d >>= fun a =>
+      F.toPrimeOrderGroupFamily.sampleNonzeroExp ctx.n ctx.d >>= fun a =>
         let shareX := F.smul (ctx.d, a, F.encode ctx.d (F.generator ctx.d))
         let payload := encSignedDHAuthPayload (.init ctx.pkA ctx.pkB shareX)
         S.sign ctx.skA payload >>= fun sigA =>
           let msg1 := encSignedShareMsg ⟨shareX, sigA⟩
-          let slot : BR93Slot := ⟨encNat a, msg1, [], shareX, [], .running, [], false⟩
+          let slot : BR93Slot := ⟨encNat a, msg1, shareX, [], .running, [], false⟩
           pure (msg1, { ds with st := { ds.st with alice := ds.st.alice ++ [slot] } })
   else if req.1 == .sendRespond then
     let w := decSignedShareMsg.decode req.2
     if encSignedShareMsg w == req.2 &&
+        F.isElem (ctx.d, w.share) && (w.share != F.encode ctx.d 0) &&
         S.verify ctx.pkA (encSignedDHAuthPayload (.init ctx.pkA ctx.pkB w.share)) w.sig &&
         (ds.st.alice.any fun a => a.share1 == w.share) then
       if ds.st.bob.length == ctx.jStar then
@@ -203,71 +205,81 @@ theorem computableInPolyTime_isTargetPair :
                   p.1.share1 == w.share && p.2 != ctx.iStar with
               | some p => F.smul (ctx.d, ofBits p.1.ephState, ctx.vWord)
               | none => []
-          let slot : BR93Slot := ⟨[], req.2, msg2, w.share, shareY, .finished, key, false⟩
+          let slot : BR93Slot := ⟨[], req.2, w.share, shareY, .finished, key, false⟩
           pure (encRespondReply ⟨msg2, true⟩,
             { ds with
               st := { ds.st with bob := ds.st.bob ++ [slot] }
               bobUsedW := ds.bobUsedW || usedW })
       else
-        F.sampleExp ctx.n ctx.d >>= fun b =>
+        F.toPrimeOrderGroupFamily.sampleNonzeroExp ctx.n ctx.d >>= fun b =>
           let shareY := F.smul (ctx.d, b, F.encode ctx.d (F.generator ctx.d))
           let payload := encSignedDHAuthPayload (.respond ctx.pkA ctx.pkB w.share shareY)
           S.sign ctx.skB payload >>= fun sigB =>
             let msg2 := encSignedShareMsg ⟨shareY, sigB⟩
             let key := F.smul (ctx.d, b, w.share)
             let slot : BR93Slot :=
-              ⟨encNat b, req.2, msg2, w.share, shareY, .finished, key, false⟩
+              ⟨encNat b, req.2, w.share, shareY, .finished, key, false⟩
             pure (encRespondReply ⟨msg2, true⟩,
               { ds with st := { ds.st with bob := ds.st.bob ++ [slot] } })
     else
       pure (encRespondReply ⟨[], false⟩, ds)
   else if req.1 == .sendFinish then
     let f := decBR93FinishReq.decode req.2
-    match ds.st.alice[f.sessionIdx]? with
-    | none => pure (encBool false, ds)
-    | some slot =>
-      if slot.phase == .running then
-        let w1 := decSignedShareMsg.decode slot.msg1
-        let w2 := decSignedShareMsg.decode f.message
-        if encSignedShareMsg w2 == f.message &&
-            S.verify ctx.pkB
-              (encSignedDHAuthPayload (.respond ctx.pkA ctx.pkB w1.share w2.share)) w2.sig &&
-            (ds.st.bob.any fun b => b.share1 == w1.share && b.share2 == w2.share) then
-          if f.sessionIdx == ctx.iStar then
-            let usedW := w2.share == ctx.vWord
-            let key :=
-              if usedW then ctx.wWord
-              else
-                match ds.st.bob.zipIdx.find? fun p =>
-                    p.1.share1 == w1.share && p.1.share2 == w2.share && p.2 != ctx.jStar with
-                | some p => F.smul (ctx.d, ofBits p.1.ephState, ctx.uWord)
-                | none => []
-            pure (encBool true,
-              { ds with
-                st := ds.st.finishSlot f.sessionIdx slot f.message w2.share key
-                aliceUsedW := ds.aliceUsedW || usedW })
+    if encBR93FinishReq f == req.2 then
+      match ds.st.alice[f.sessionIdx]? with
+      | none => pure (encBool false, ds)
+      | some slot =>
+        if slot.phase == .running then
+          let w1 := decSignedShareMsg.decode slot.msg1
+          let w2 := decSignedShareMsg.decode f.message
+          if ((f.sessionIdx == ctx.iStar) ||
+                (F.toPrimeOrderGroupFamily.isScalarWord ctx.d slot.ephState &&
+                  (slot.ephState != []))) &&
+              encSignedShareMsg w2 == f.message &&
+              F.isElem (ctx.d, w2.share) && (w2.share != F.encode ctx.d 0) &&
+              S.verify ctx.pkB
+                (encSignedDHAuthPayload (.respond ctx.pkA ctx.pkB w1.share w2.share)) w2.sig &&
+              (ds.st.bob.any fun b => b.share1 == w1.share && b.share2 == w2.share) then
+            if f.sessionIdx == ctx.iStar then
+              let usedW := w2.share == ctx.vWord
+              let key :=
+                if usedW then ctx.wWord
+                else
+                  match ds.st.bob.zipIdx.find? fun p =>
+                      p.1.share1 == w1.share && p.1.share2 == w2.share && p.2 != ctx.jStar with
+                  | some p => F.smul (ctx.d, ofBits p.1.ephState, ctx.uWord)
+                  | none => []
+              pure (encBool true,
+                { ds with
+                  st := ds.st.finishSlot f.sessionIdx slot w2.share key
+                  aliceUsedW := ds.aliceUsedW || usedW })
+            else
+              let key := F.smul (ctx.d, ofBits slot.ephState, w2.share)
+              pure (encBool true,
+                { ds with st := ds.st.finishSlot f.sessionIdx slot w2.share key })
           else
-            let key := F.smul (ctx.d, ofBits slot.ephState, w2.share)
-            pure (encBool true,
-              { ds with st := ds.st.finishSlot f.sessionIdx slot f.message w2.share key })
+            pure (encBool false, ds)
         else
           pure (encBool false, ds)
-      else
-        pure (encBool false, ds)
+    else
+      pure (encBool false, ds)
   else if req.1 == .reveal then
     let r := decBR93SessionRef.decode req.2
-    match ds.st.getSlot r.role r.sessionIdx with
-    | none => pure ([], ds)
-    | some slot =>
-      if slot.phase == .finished && !ds.st.isTestedOrPartner r.role r.sessionIdx slot then
-        if (r.role == .left && r.sessionIdx == ctx.iStar && ds.aliceUsedW) ||
-            (r.role == .right && r.sessionIdx == ctx.jStar && ds.bobUsedW) then
-          pure ([], { ds with aborted := true })
+    if encBR93SessionRef r == req.2 then
+      match ds.st.getSlot r.role r.sessionIdx with
+      | none => pure ([], ds)
+      | some slot =>
+        if slot.phase == .finished && !ds.st.isTestedOrPartner r.role r.sessionIdx slot then
+          if (r.role == .left && r.sessionIdx == ctx.iStar && ds.aliceUsedW) ||
+              (r.role == .right && r.sessionIdx == ctx.jStar && ds.bobUsedW) then
+            pure ([], { ds with aborted := true })
+          else
+            let p := ds.st.revealStep req.2
+            pure (p.1, { ds with st := p.2 })
         else
-          let p := ds.st.revealStep req.2
-          pure (p.1, { ds with st := p.2 })
-      else
-        pure ([], ds)
+          pure ([], ds)
+    else
+      pure ([], ds)
   else if req.1 == .corrupt then
     let p := ds.st.corruptStep false [] [] req.2
     pure (p.1, { ds with st := p.2 })
@@ -277,18 +289,26 @@ theorem computableInPolyTime_isTargetPair :
     | some (slot, st') =>
       pure (encSilentOption encBits (some slot.sessionKey), { ds with st := st' })
 
-private theorem isPPTOn_ddhSimHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme) :
-    IsPPTOn (encHandlerCall (encDDHSimCtx F) (encFinEnum BR93Op) encDDHSimState)
+open ComputableInPolyTime in
+private theorem isPPTOn_ddhSimHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) :
+    IsPPTOn (encHandlerCall (encDDHSimCtx F.toPrimeOrderGroupFamily) (encFinEnum BR93Op)
+        encDDHSimState)
       (encProd encBits encDDHSimState) fun ⟨ctx, req, ds⟩ => ddhSimHandler F S ctx req ds := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _⟩ := br93_step_ppt_facts F S
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := br93_step_ppt_facts F S
   have _ : ComputableInPolyTime (fun x : List BR93Slot => x.length) (encList encBR93Slot) encNat :=
-    ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.length_list encBR93Slot)
+    unary_to_binary.comp (length_list encBR93Slot)
   have _ : ComputableInPolyTime (fun p : ℕ × ℕ => p.1 != p.2) (encProd encUnary encNat) encBool :=
-    (ComputableInPolyTime.of_finite Bool.not).comp
-      ((ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.fst _ _)).beq
-        (ComputableInPolyTime.snd _ _))
+    (unary_to_binary.comp (fst _ _)).bne (snd _ _)
   have _ := Decoder.nat.computableInPolyTime
-  realize_ppt [ddhSimHandler]
+  unfold ddhSimHandler
+  refine IsPPTOn.ite (by realize_ppt) (by realize_ppt) <| IsPPTOn.ite (by realize_ppt)
+    (by realize_ppt) <| IsPPTOn.ite (by realize_ppt) (by realize_ppt) <| IsPPTOn.ite
+    (by realize_ppt) (by realize_ppt) <| IsPPTOn.ite (by realize_ppt) (IsPPTOn.ite (by realize_ppt)
+      (by
+        option_match_to_elim
+        exact IsPPTOn.optionElim (by realize_ppt) (by realize_ppt) (by realize_ppt))
+      (by realize_ppt)) (by realize_ppt)
 
 private theorem ddh_find_smul_le {F : PrimeOrderGroupFamily} {S : WordSignatureScheme}
     (C : BR93LenCaps F S) {n exLen wLen : ℕ} {d : F.Desc} {l : List BR93Slot}
@@ -305,37 +325,36 @@ private theorem ddh_find_smul_le {F : PrimeOrderGroupFamily} {S : WordSignatureS
       (Nat.le_add_left _ _)) (hsw.trans (Nat.le_add_left _ _))).trans (Nat.le_add_right _ _)
 
 /-- Interpreting an oracle-PPT `BR93Adversary` under `ddhSimHandler` is uniform strict PPT. -/
-theorem isPPTOn_ddhSimRun (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isPPTOn_ddhSimRun (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (adversary : BR93Adversary) (hadv : IsOraclePPT encBool adversary) :
-    IsPPTOn (encDDHSimCtx F) (encProd encBool encDDHSimState) fun ctx =>
+    IsPPTOn (encDDHSimCtx F.toPrimeOrderGroupFamily) (encProd encBool encDDHSimState) fun ctx =>
       (OracleComp.interpret
         (OracleComp.sumHandler (fun k => StateT.lift (ProbComp.unifFin k))
           (ddhSimHandler F S ctx))
         (adversary ctx.n [])).run {} := by
-  obtain ⟨C⟩ := BR93LenCaps.nonempty F S
-  let pkL (c : DDHSimCtx F) : ℕ := c.pkA.length + c.skA.length + c.pkB.length + c.skB.length
-  let exL (c : DDHSimCtx F) : ℕ := c.uWord.length + c.vWord.length + c.wWord.length
-  let gr (c : DDHSimCtx F) (w : List Bool) : ℕ := C.stepGrowth c.n c.d (pkL c) (exL c) 0 w.length
-  have hle (f : DDHSimCtx F × List Bool → ℕ)
-      (h : ∀ p, f p ≤ (encProd (encDDHSimCtx F) encBits p).length) :
-      PolyBounded (fun p => (encProd (encDDHSimCtx F) encBits p).length) f :=
+  let Fp := F.toPrimeOrderGroupFamily
+  obtain ⟨C⟩ := BR93LenCaps.nonempty Fp S
+  let pkL (c : DDHSimCtx Fp) := c.pkA.length + c.skA.length + c.pkB.length + c.skB.length
+  let exL (c : DDHSimCtx Fp) := c.uWord.length + c.vWord.length + c.wWord.length
+  let gr (c : DDHSimCtx Fp) (w : List Bool) := C.stepGrowth c.n c.d (pkL c) (exL c) 0 w.length
+  let sz (p : DDHSimCtx Fp × List Bool) := (encProd (encDDHSimCtx Fp) encBits p).length
+  have hle (f : DDHSimCtx Fp × List Bool → ℕ) (h : ∀ p, f p ≤ sz p) : PolyBounded sz f :=
     ⟨id, ⟨1, Filter.Eventually.of_forall fun _ => by simp⟩, h⟩
   refine IsOraclePPT.run_interpret_preprocess_of_bounded_growth hadv
     (prepare := fun c => (c.n, [])) (by realize_ppt) (isPPTOn_ddhSimHandler F S)
     (initial := fun _ => {}) (by realize_ppt) (growth := gr)
     (fun c ds => BR93LenInv (C.expCap c.n c.d) (C.shareCap c.n c.d (exL c)) ds.st)
     (fun _ => br93LenInv_empty _ _)
-    (C.polyBounded_stepGrowth (hle _ fun p => by enc_len [encDDHSimCtx_apply])
-      (hle _ fun p => by enc_len [encDDHSimCtx_apply])
-      (hle _ fun p => by enc_len [pkL, encDDHSimCtx_apply])
-      (hle _ fun p => by enc_len [exL, encDDHSimCtx_apply])
-      (hle (fun _ => 0) fun _ => Nat.zero_le _) (hle _ fun p => by enc_len))
+    (C.polyBounded_stepGrowth (hle _ fun p => by enc_len [sz, encDDHSimCtx_apply])
+      (hle _ fun p => by enc_len [sz, encDDHSimCtx_apply])
+      (hle _ fun p => by enc_len [sz, pkL, encDDHSimCtx_apply])
+      (hle _ fun p => by enc_len [sz, exL, encDDHSimCtx_apply])
+      (hle (fun _ => 0) fun _ => Nat.zero_le _) (hle _ fun p => by enc_len [sz]))
     fun c ⟨op, req⟩ ds hinv res hres => ?_
+  let inv := BR93LenInv (C.expCap c.n c.d) (C.shareCap c.n c.d (exL c))
   have hWrap {st' aU bU ab}
-      (h : BR93LenInv (C.expCap c.n c.d) (C.shareCap c.n c.d (exL c)) st' ∧
-        (encBR93State st').length ≤ (encBR93State ds.st).length + gr c req / 2) :
-      BR93LenInv (C.expCap c.n c.d) (C.shareCap c.n c.d (exL c)) st' ∧
-        (encDDHSimState ⟨st', aU, bU, ab⟩).length ≤ (encDDHSimState ds).length + gr c req :=
+      (h : inv st' ∧ (encBR93State st').length ≤ (encBR93State ds.st).length + gr c req / 2) :
+      inv st' ∧ (encDDHSimState ⟨st', aU, bU, ab⟩).length ≤ (encDDHSimState ds).length + gr c req :=
     ⟨h.1, by
       have hl := h.2
       enc_len [encDDHSimState_apply]⟩
@@ -345,13 +364,15 @@ theorem isPPTOn_ddhSimRun (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
       c.wWord.length ≤ C.keyCap c.n c.d (exL c) req.length := by
     dsimp only [pkL, exL, BR93LenCaps.shareCap, BR93LenCaps.keyCap]
     omega
-  by_cases hab : ds.aborted = true
-  · supp_cases hres [ddhSimHandler, hab]
+  have hStay {a : List Bool} (h : res ∈ (ProbComp.eval (pure (a, ds))).support) :
+      inv res.2.st ∧ (encDDHSimState res.2).length ≤ (encDDHSimState ds).length + gr c req := by
+    supp_cases h
     exact ⟨hinv, Nat.le_add_right _ _⟩
+  by_cases hab : ds.aborted = true
+  · exact hStay (by simpa only [ddhSimHandler, hab, ↓reduceIte] using hres)
   · simp only [ddhSimHandler, hab, Bool.false_eq_true, ↓reduceIte] at hres
     cases op <;> simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte] at hres
-    · supp_cases hres
-      exact ⟨hinv, Nat.le_add_right _ _⟩
+    · exact hStay hres
     · split_ifs at hres
       · supp_cases hres with ⟨sigA, hsigA, rfl⟩
         exact hWrap (C.append_alice_step hinv (Nat.zero_le _) huL
@@ -361,36 +382,34 @@ theorem isPPTOn_ddhSimRun (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
           (C.sign_init_le hskA hpkA hpkB (C.smul_gen_le ha) hsigA))
     · have hws := C.decWire_share_le_req req
       split_ifs at hres
-      · supp_cases hres with ⟨sigB, hsigB, rfl⟩
+      · supp_cases hres with ⟨_, _, rfl⟩
+        exact hWrap (C.append_bob_step hinv (Nat.zero_le _) hws hvL hwL)
+      · supp_cases hres with ⟨_, _, rfl⟩
         exact hWrap (C.append_bob_step hinv (Nat.zero_le _) hws hvL
-          (C.sign_respond_le hskB hpkA hpkB hws hvL hsigB) hwL)
-      · supp_cases hres with ⟨sigB, hsigB, rfl⟩
-        exact hWrap (C.append_bob_step hinv (Nat.zero_le _) hws hvL
-          (C.sign_respond_le hskB hpkA hpkB hws hvL hsigB)
           (ddh_find_smul_le C (fun x hx => (hinv.1 x hx).1) _ hvL))
-      · supp_cases hres with ⟨b, hb, sigB, hsigB, rfl⟩
-        exact hWrap (C.sample_bob_step hinv hb (C.hExp (c.n, c.d) b hb)
-          (C.sign_respond_le hskB hpkA hpkB hws (C.smul_gen_le hb) hsigB))
-      · supp_cases hres
-        exact ⟨hinv, Nat.le_add_right _ _⟩
-    · cases hget : ds.st.alice[(decBR93FinishReq.decode req).sessionIdx]? <;>
-        simp only [hget] at hres
-      · supp_cases hres
-        exact ⟨hinv, Nat.le_add_right _ _⟩
-      · split_ifs at hres <;> supp_cases hres <;> first
-          | exact hWrap (C.finishSlot_step hinv hget (C.decFin_le req)
-              (C.decWire_share_le_fin req) hwL)
-          | exact hWrap (C.finishSlot_step hinv hget (C.decFin_le req) (C.decWire_share_le_fin req)
-              (ddh_find_smul_le C hinv.2 _ huL))
-          | exact hWrap (C.finishSlot_smul_step hinv hget)
-          | exact ⟨hinv, Nat.le_add_right _ _⟩
-    · cases hget : ds.st.getSlot (decBR93SessionRef.decode req).role
-          (decBR93SessionRef.decode req).sessionIdx <;> simp only [hget] at hres
-      · supp_cases hres
-        exact ⟨hinv, Nat.le_add_right _ _⟩
-      · split_ifs at hres <;> supp_cases hres <;> first
-          | exact hWrap ⟨hinv, Nat.le_add_right _ _⟩
-          | exact hWrap (C.revealStep_step hinv req)
+      · supp_cases hres with ⟨b, hb, _, _, rfl⟩
+        exact hWrap (C.sample_bob_step hinv hb (C.hExp (c.n, c.d) b hb))
+      · exact hStay hres
+    · by_cases hcan : encBR93FinishReq (decBR93FinishReq.decode req) = req
+      · cases hget : ds.st.alice[(decBR93FinishReq.decode req).sessionIdx]? <;>
+          simp only [hcan, ↓reduceIte, hget] at hres
+        · exact hStay hres
+        · split_ifs at hres <;> supp_cases hres <;> first
+            | exact hWrap (C.finishSlot_step hinv hget (C.decWire_share_le_fin req) hwL)
+            | exact hWrap (C.finishSlot_step hinv hget (C.decWire_share_le_fin req)
+                (ddh_find_smul_le C hinv.2 _ huL))
+            | exact hWrap (C.finishSlot_smul_step hinv hget)
+            | exact ⟨hinv, Nat.le_add_right _ _⟩
+      · exact hStay (by simpa only [hcan, ↓reduceIte] using hres)
+    · by_cases hcan : encBR93SessionRef (decBR93SessionRef.decode req) = req
+      · cases hget : ds.st.getSlot (decBR93SessionRef.decode req).role
+            (decBR93SessionRef.decode req).sessionIdx <;>
+          simp only [hcan, ↓reduceIte, hget] at hres
+        · exact hStay hres
+        · split_ifs at hres <;> supp_cases hres <;> first
+            | exact hWrap ⟨hinv, Nat.le_add_right _ _⟩
+            | exact hWrap (C.revealStep_step hinv req)
+      · exact hStay (by simpa only [hcan, ↓reduceIte] using hres)
     · supp_cases hres
       exact hWrap (C.corruptStep_step hinv req)
     · cases htc : ds.st.testCheck req <;> simp only [htc] at hres <;> supp_cases hres <;> first

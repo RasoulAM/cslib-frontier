@@ -239,7 +239,7 @@ theorem binomialRandom_real_edgeCount_abs_sub_ge_mul [Finite V] (p : I) (S : Fin
   have h := Cslib.Probability.PMF.pi_sum_abs_sub_mean_ge_mul
     (fun _ : {e : Sym2 V // e ∈ S} => Cslib.Probability.PMF.coin p) boolScore
     (boolScore_mem_Icc p) hδ hδ₁
-  simpa only [sum_coin_boolScore p S] using h
+  simpa only [sum_coin_boolScore p S] using h.le
 
 /-! ### Bipartite edge counts, internal edges, and vertex degrees -/
 

@@ -23,7 +23,7 @@ The Lagrange basis polynomial at `i` is `∏_{j ∈ s, j ≠ i} (X - v j) / (v i
 division is multiplication by `Ring.inverse (v i - v j)` (`Lagrange.ringBasis`). It is one at
 `v i` and zero at the other nodes, so `Lagrange.ringInterpolate s v r = ∑ i ∈ s, r i • basis i`
 takes the value `r i` at `v i`. A polynomial of degree less than `#s` that vanishes at all nodes is
-zero, because the factors `X - v i` are pairwise coprime; hence every polynomial of degree less
+zero, because the nodal polynomial divides it; hence every polynomial of degree less
 than `#s` is the interpolant of its values (`Lagrange.eq_ringInterpolate`). Over a field these
 are Mathlib's `Lagrange.basis` and `Lagrange.interpolate`
 (`Lagrange.ringInterpolate_eq_interpolate`).
@@ -39,8 +39,11 @@ are Mathlib's `Lagrange.basis` and `Lagrange.interpolate`
 * `Lagrange.degree_ringInterpolate_lt`: it has degree less than the number of nodes.
 * `Lagrange.eval_nodal_eq_zero_iff`: over an integral domain, the nodal polynomial vanishes
   precisely at the indexed nodes.
-* `Lagrange.nodal_dvd_iff_eval_eq_zero`: divisibility by the nodal polynomial.
-* `Lagrange.eq_zero_of_degree_lt_of_eval_eq_zero`: uniqueness at nodes with unit differences.
+* `Lagrange.nodal_dvd_iff_eval_eq_zero`, `Cslib.ForMathlib.Lagrange.nodal_dvd_iff_of_injOn`:
+  divisibility by the nodal polynomial.
+* `Cslib.ForMathlib.Lagrange.eval_derivative_nodal_ne_zero`: the nodal polynomial has simple roots.
+* `Lagrange.eq_zero_of_degree_lt_of_eval_eq_zero`: uniqueness at nodes with regular
+  differences.
 * `Lagrange.eq_ringInterpolate`: a polynomial of degree less than `#s` is the interpolant of its
   values.
 * `Lagrange.ringInterpolate_eq_interpolate`: over a field, this is `Lagrange.interpolate`.
@@ -121,22 +124,30 @@ theorem eval_nodal_eq_zero_iff [IsDomain R] (s : Finset ι) (v : ι → R) (x : 
   exact exists_congr fun i => and_congr_right fun _ => eq_comm
 
 omit [DecidableEq ι] in
-/-- At nodes with unit differences, vanishing is equivalent to divisibility by the nodal
-polynomial. -/
+/-- At nodes whose differences are regular, vanishing is equivalent to divisibility by the nodal
+polynomial. Differences that are units are regular. -/
 theorem nodal_dvd_iff_eval_eq_zero
-    (hvs : (s : Set ι).Pairwise fun i j => IsUnit (v i - v j)) {f : R[X]} :
-    nodal s v ∣ f ↔ ∀ i ∈ s, f.eval (v i) = 0 :=
-  ⟨fun ⟨_, h⟩ _ hi => by rw [h, eval_mul, eval_nodal_at_node hi, zero_mul],
-    fun h => prod_dvd_of_coprime (fun _ hi _ hj hij =>
-      isCoprime_X_sub_C_of_isUnit_sub (hvs hi hj hij)) fun i hi => dvd_iff_isRoot.mpr (h i hi)⟩
+    (hvs : (s : Set ι).Pairwise fun i j => IsLeftRegular (v i - v j)) {f : R[X]} :
+    nodal s v ∣ f ↔ ∀ i ∈ s, f.eval (v i) = 0 := by
+  classical
+  refine ⟨fun ⟨_, h⟩ _ hi => by rw [h, eval_mul, eval_nodal_at_node hi, zero_mul], fun h => ?_⟩
+  induction s using Finset.induction_on generalizing f with
+  | empty => simp
+  | insert a s ha ih =>
+    obtain ⟨q, rfl⟩ := dvd_iff_isRoot.mpr (h a (mem_insert_self a s))
+    rw [nodal_insert_eq_nodal ha]
+    refine mul_dvd_mul_left _ (ih (hvs.mono (by simp)) fun i hi => ?_)
+    have hi' : i ∈ insert a s := mem_insert_of_mem hi
+    refine hvs hi' (mem_insert_self a s) (fun e => ha (e ▸ hi)) ?_
+    simpa using h i hi'
 
 omit [DecidableEq ι] in
 /-- **Uniqueness of interpolation over a commutative ring.** A polynomial of degree less than
-`#s` that vanishes at nodes with unit differences is zero: the factors `X - v i` are pairwise
-coprime, so their product, of degree `#s`, divides it. -/
+`#s` that vanishes at nodes with regular differences is zero, because the nodal polynomial, of
+degree `#s`, divides it. -/
 theorem eq_zero_of_degree_lt_of_eval_eq_zero
-    (hvs : (s : Set ι).Pairwise fun i j => IsUnit (v i - v j)) {f : R[X]} (hf : f.degree < #s)
-    (h0 : ∀ i ∈ s, f.eval (v i) = 0) : f = 0 := by
+    (hvs : (s : Set ι).Pairwise fun i j => IsLeftRegular (v i - v j)) {f : R[X]}
+    (hf : f.degree < #s) (h0 : ∀ i ∈ s, f.eval (v i) = 0) : f = 0 := by
   nontriviality R
   by_contra hne
   exact nodal_monic.not_dvd_of_degree_lt hne (by rwa [degree_nodal])
@@ -146,7 +157,8 @@ theorem eq_zero_of_degree_lt_of_eval_eq_zero
 unit differences. -/
 theorem eq_ringInterpolate (hvs : (s : Set ι).Pairwise fun i j => IsUnit (v i - v j))
     {f : R[X]} (hf : f.degree < #s) : f = ringInterpolate s v (fun i => f.eval (v i)) := by
-  refine sub_eq_zero.mp (eq_zero_of_degree_lt_of_eval_eq_zero hvs
+  refine sub_eq_zero.mp (eq_zero_of_degree_lt_of_eval_eq_zero
+    (fun _ hi _ hj h => (hvs hi hj h).isRegular.left)
     ((degree_sub_le _ _).trans_lt (max_lt hf (degree_ringInterpolate_lt _))) fun i hi => ?_)
   rw [eval_sub, eval_ringInterpolate_at_node hvs _ hi, sub_self]
 
@@ -162,3 +174,26 @@ theorem ringInterpolate_eq_interpolate {F : Type*} [Field F] (s : Finset ι) (v 
   simp only [ringInterpolate_apply, interpolate_apply, ringBasis_eq_basis]
 
 end Lagrange
+
+namespace Cslib.ForMathlib.Lagrange
+
+open Finset Polynomial _root_.Lagrange
+
+variable {ι : Type*} {s : Finset ι}
+
+/-- Without zero divisors, a polynomial is divisible by the nodal polynomial of distinct nodes
+exactly when it vanishes at them. -/
+theorem nodal_dvd_iff_of_injOn {R : Type*} [CommRing R] [NoZeroDivisors R] {v : ι → R}
+    (hvs : Set.InjOn v s) {f : R[X]} : nodal s v ∣ f ↔ ∀ i ∈ s, f.eval (v i) = 0 :=
+  nodal_dvd_iff_eval_eq_zero fun _ hi _ hj hij =>
+    (IsRegular.of_ne_zero (sub_ne_zero.mpr (hvs.ne hi hj hij))).left
+
+/-- Over an integral domain, the nodal polynomial of distinct nodes has simple roots. -/
+theorem eval_derivative_nodal_ne_zero {R : Type*} [CommRing R] [IsDomain R] {v : ι → R} {i : ι}
+    (hvs : Set.InjOn v s) (hi : i ∈ s) : (derivative (nodal s v)).eval (v i) ≠ 0 := by
+  classical
+  rw [eval_nodal_derivative_eval_node_eq hi]
+  exact eval_nodal_not_at_node fun j hj =>
+    hvs.ne hi (mem_of_mem_erase hj) (ne_of_mem_erase hj).symm
+
+end Cslib.ForMathlib.Lagrange

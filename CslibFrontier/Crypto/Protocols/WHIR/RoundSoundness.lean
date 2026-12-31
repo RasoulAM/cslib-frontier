@@ -15,10 +15,7 @@ import CslibFrontier.Foundations.Algebra.Polynomial.RootCount
 import CslibFrontier.Foundations.Data.Code.LinearCodeIOPP.ConstrainedMCA
 import CslibFrontier.Foundations.Data.Code.LinearCodeIOPP.WeightedCurveMCA
 import CslibFrontier.Foundations.Data.Hamming
-import Mathlib.Tactic.IntervalCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
+import Mathlib.Algebra.Field.ZMod -- shake: keep
 
 /-!
 # Mutual Correlated Agreement and WHIR Sumcheck-Folding Round Soundness

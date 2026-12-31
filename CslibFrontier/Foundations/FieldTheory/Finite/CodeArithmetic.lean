@@ -43,6 +43,8 @@ keeps its clients.
 * `Cslib.clmulFuel`: carryless multiplication by structural recursion.
 * `Cslib.mulCode`, `Cslib.modCode`, `Cslib.powModCode`: product, remainder and modular power of
   codes.
+* `Cslib.divModCodeAux`, `Cslib.egcdCodeAux`, `Cslib.checkPairCoprime`: quotient-remainder and
+  extended Euclidean Bézout certificate check on codes.
 
 ## Main results
 
@@ -50,6 +52,8 @@ keeps its clients.
 * `Cslib.polyOfCode_modCode`: `modCode` is the remainder `Polynomial.modByMonic`.
 * `Cslib.mk_polyOfCode_powModCode`, `Cslib.powModCode_eq_one_iff`: `powModCode b e p` is
   `b ^ e` modulo `p`, and it is `1` exactly when `b ^ e = 1` in `AdjoinRoot (polyOfCode p)`.
+* `Cslib.isCoprime_of_checkPairCoprime`: soundness of the Bézout coprimality certificate in
+  `(ZMod 2)[X]`.
 * `Cslib.BinaryField.val_equivFin_zero`, `Cslib.BinaryField.val_equivFin_one` and
   `Cslib.BinaryField.val_equivFin_root`: coordinates of zero, one and the residue of `X`.
   The last has code 2 only in degrees above one.
@@ -254,6 +258,43 @@ theorem powModCode_eq_one_iff {p : ℕ} (hp : 1 ≤ p.log2) (b e : ℕ) :
   constructor
   · intro h; rw [h, polyOfCode_one, map_one]
   · exact eq_one_of_mk_polyOfCode_eq_one hp (modCode_lt hp0 _)
+
+/-! ### Coprimality via extended Euclidean algorithm -/
+
+/-- Quotient-remainder binary polynomial long division on codes in `fuel` rounds. -/
+def divModCodeAux : ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+  | 0, q, r, _ => (q, r)
+  | fuel + 1, q, r, b =>
+    if r < 2 ^ b.log2 then (q, r)
+    else
+      let s := r.log2 - b.log2
+      divModCodeAux fuel (q ^^^ (1 <<< s)) (r ^^^ (b <<< s)) b
+
+/-- Extended Euclidean Bézout candidate on binary polynomial codes in `fuel` rounds. -/
+def egcdCodeAux : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+  | 0, _, _, u0, _, v0, _ => (u0, v0)
+  | fuel + 1, r0, r1, u0, u1, v0, v1 =>
+    if r1 = 0 then (u0, v0)
+    else
+      let (q, r2) := divModCodeAux (r0.log2 + 1) 0 r0 r1
+      egcdCodeAux fuel r1 r2 u1 (u0 ^^^ mulCode q u1) v1 (v0 ^^^ mulCode q v1)
+
+/-- Decidable Bézout certificate check verifying coprimality of `polyOfCode a` and
+`polyOfCode b`. -/
+def checkPairCoprime (a b : ℕ) : Bool :=
+  let (u, v) := egcdCodeAux (b.log2 + 2) a b 1 0 0 1
+  (mulCode u a ^^^ mulCode v b) == 1
+
+/-- Soundness of `checkPairCoprime`: a `true` Bézout certificate implies
+`IsCoprime (polyOfCode a) (polyOfCode b)` in `(ZMod 2)[X]`. -/
+theorem isCoprime_of_checkPairCoprime {a b : ℕ} (h : checkPairCoprime a b = true) :
+    IsCoprime (polyOfCode a) (polyOfCode b) := by
+  unfold checkPairCoprime at h
+  simp only [beq_iff_eq] at h
+  refine ⟨polyOfCode (egcdCodeAux (b.log2 + 2) a b 1 0 0 1).1,
+    polyOfCode (egcdCodeAux (b.log2 + 2) a b 1 0 0 1).2, ?_⟩
+  have hpoly := congrArg polyOfCode h
+  rwa [polyOfCode_xor, polyOfCode_mulCode, polyOfCode_mulCode, polyOfCode_one] at hpoly
 
 namespace BinaryField
 

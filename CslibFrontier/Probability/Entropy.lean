@@ -13,13 +13,19 @@ public import Mathlib.Analysis.SpecialFunctions.Log.NegMulLog
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Probability.PMF.Marginal
+import CslibFrontier.Probability.PMF.RealExpect
 import CslibFrontier.Probability.PMF.ToReal
+import Mathlib.Analysis.Convex.Jensen
 
 /-!
-# Finite Shannon entropy
+# Discrete Shannon entropy
 
-Entropy is measured in bits. Conditional entropy is the joint entropy minus the entropy of the
-observed first component. For a joint distribution presented as a marginal and a conditional
+Entropy is measured in bits. For arbitrary discrete laws, `extendedEntropy` allows infinity.
+The real-valued `entropy` agrees with it on finite alphabets.
+On finite alphabets conditional entropy is the joint entropy minus the entropy of the
+observed first component. For general discrete laws we average conditional entropies directly.
+For a joint distribution presented as a marginal and a conditional
 kernel, this is exactly the average entropy of the kernel. Both descriptions use ordinary PMFs.
 
 The deterministic chain rule accounts for all the entropy of a source after exposing a function
@@ -29,11 +35,18 @@ entropy identity alone makes no claim about computational indistinguishability.
 ## Main definitions
 
 * `Cslib.Probability.PMF.surprisal`: information content of a supported outcome in bits.
+* `Cslib.Probability.PMF.extendedEntropy`: discrete Shannon entropy with values in `ℝ≥0∞`.
 * `Cslib.Probability.PMF.entropy`: finite Shannon entropy.
+* `Cslib.Probability.PMF.extendedConditionalEntropy`: average entropy given a discrete observation.
 * `Cslib.Probability.PMF.conditionalEntropy`: remaining entropy after an observation.
 
 ## Main results
 
+* `Cslib.Probability.PMF.extendedEntropy_eq_zero_iff`: zero entropy characterizes point masses.
+* `Cslib.Probability.PMF.extendedEntropy_map_eq_iff`: with finite observed entropy, preservation
+  is equivalent to injectivity on the support.
+
+* `Cslib.Probability.PMF.extendedEntropy_chain_rule`: additive chain rule for discrete laws.
 * `Cslib.Probability.PMF.entropy_bind_pair`, `.entropy_bind_sigma`: joint entropy decompositions.
 * `Cslib.Probability.PMF.conditionalEntropy_eq_sum`: average of conditional entropies.
 * `Cslib.Probability.PMF.conditionalEntropy_map_fst_ge`: forgetting observations increases entropy.
@@ -46,6 +59,13 @@ entropy identity alone makes no claim about computational indistinguishability.
 * [T. Holenstein, *Pseudorandom Generators from One-Way Functions: A Simple Construction for
   Any Hardness*][Holenstein2006], Sections 3.3 and 5.
   Section 5 uses `H(g(W)) + H(P(W) | g(W)) + H(W | g(W), P(W)) = H(W)` to count output bits.
+
+* [PolyanskiyWu2025], prepublication 2024-08-16, pp. 8–9 and 11–12, Definitions 1.1–1.2
+  and Theorem 1.4(a,c,e). We use the law itself, including product laws, and base two.
+  For (e), the first coordinate is observed and the second is predicted. The chain rule
+  and subadditivity both hold without any finiteness premise.
+  For the equality criterion in (f), we require finite observed entropy since equality at
+  infinity alone need not imply injectivity.
 
 Adapted from Probability/Entropy.lean on the cslib `crypto` branch at
 `5ff69ca93402e7c947208dc56396d6d86203ccd8`, using the shared PMF and conditioning APIs.
@@ -111,13 +131,6 @@ theorem entropy_nonneg [Finite α] (p : PMF α) : 0 ≤ entropy p := by
   classical
   simp [entropy, PMF.pure_apply, apply_ite]
 
-/-- A distribution supported on at most one value carries no entropy. -/
-theorem entropy_eq_zero_of_subsingleton_support [Finite α] (p : PMF α)
-    (h : p.support.Subsingleton) : entropy p = 0 := by
-  obtain ⟨a, ha⟩ := p.support_nonempty
-  rw [← PMF.bind_pure p, bind_congr_on_support p _ _ fun _ hb => congrArg PMF.pure (h hb ha),
-    PMF.bind_const, entropy_pure]
-
 /-- A uniform sample has the logarithm of its cardinality as entropy. -/
 @[simp] theorem entropy_uniform [Fintype α] [Nonempty α] :
     entropy (PMF.uniformOfFintype α) = Real.logb 2 (Fintype.card α) := by
@@ -141,50 +154,223 @@ theorem entropy_map_eq_sum [Fintype α] [Finite β] (p : PMF α) (f : α → β)
   let := Fintype.ofFinite β
   rw [entropy_eq_sum_surprisal, sum_map_mul]
 
+open scoped ENNReal
+
+/-- Shannon entropy in bits for any discrete law, allowing infinite expectation.
+Applied to a law on a product, this is joint entropy. -/
+noncomputable def extendedEntropy (p : PMF α) : ℝ≥0∞ :=
+  ∑' a, p a * ENNReal.ofReal (surprisal p a)
+
+/-- The expected information content, including when the series diverges. -/
+theorem extendedEntropy_eq_tsum (p : PMF α) :
+    extendedEntropy p = ∑' a, p a * ENNReal.ofReal (surprisal p a) := by
+  rw [extendedEntropy]
+
+/-- On a finite alphabet the extended value agrees with the real entropy in bits. -/
+theorem extendedEntropy_eq_ofReal [Finite α] (p : PMF α) :
+    extendedEntropy p = ENNReal.ofReal (entropy p) := by
+  let := Fintype.ofFinite α
+  rw [extendedEntropy, tsum_fintype, entropy_eq_sum_surprisal,
+    ENNReal.ofReal_sum_of_nonneg fun a _ => mul_nonneg ENNReal.toReal_nonneg (surprisal_nonneg p a)]
+  exact Finset.sum_congr rfl fun a _ => by
+    rw [ENNReal.ofReal_mul ENNReal.toReal_nonneg, ENNReal.ofReal_toReal (p.apply_ne_top a)]
+
+private theorem weighted_surprisal_map_le (p : PMF α) (f : α → β) (a : α) :
+    p a * ENNReal.ofReal (surprisal (p.map f) (f a)) ≤ p a * ENNReal.ofReal (surprisal p a) := by
+  by_cases ha : p a = 0
+  · simp [ha]
+  exact mul_le_mul_right (ENNReal.ofReal_le_ofReal (neg_le_neg
+    (Real.logb_le_logb_of_le one_lt_two (ENNReal.toReal_pos ha (p.apply_ne_top a))
+      (ENNReal.toReal_mono (PMF.apply_ne_top _ _) (le_map_apply p f a))))) _
+
+/-- Deterministic processing cannot increase discrete entropy, even for infinite alphabets. -/
+theorem extendedEntropy_map_le (p : PMF α) (f : α → β) :
+    extendedEntropy (p.map f) ≤ extendedEntropy p := by
+  rw [extendedEntropy, tsum_map_mul, extendedEntropy]
+  exact tsum_le_tsum (weighted_surprisal_map_le p f)
+
+/-- Injectivity on the support suffices to preserve entropy even when it is infinite. -/
+theorem extendedEntropy_map_of_injOn (p : PMF α) {f : α → β} (hf : Set.InjOn f p.support) :
+    extendedEntropy (p.map f) = extendedEntropy p := by
+  let : Nonempty α := ⟨p.support_nonempty.choose⟩
+  exact (extendedEntropy_map_le p f).antisymm <| by
+    simpa only [PMF.map_comp, map_congr_on_support p (Function.invFunOn f p.support ∘ f) id
+      fun _ ha => hf.leftInvOn_invFunOn ha, PMF.map_id] using
+      extendedEntropy_map_le (p.map f) (Function.invFunOn f p.support)
+
+/-- If the observed entropy is finite, equality forces the observation to distinguish
+all supported outcomes. The finiteness condition rules out equality at infinity. -/
+theorem extendedEntropy_map_eq_iff (p : PMF α) (f : α → β)
+    (hfin : extendedEntropy (p.map f) ≠ ⊤) :
+    extendedEntropy (p.map f) = extendedEntropy p ↔ Set.InjOn f p.support := by
+  classical
+  refine ⟨?_, extendedEntropy_map_of_injOn p⟩
+  intro he a ha b hb hab
+  by_contra hne
+  have hlt : p a < p.map f (f a) := by
+    rw [PMF.map_apply]
+    refine lt_of_lt_of_le ?_ (sum_le_tsum {a, b})
+    rw [Finset.sum_pair hne, ite_eq_left rfl, ite_eq_left hab]
+    exact ENNReal.lt_add_right (p.apply_ne_top a) hb
+  have hs : surprisal (p.map f) (f a) < surprisal p a :=
+    neg_lt_neg (Real.logb_lt_logb one_lt_two (ENNReal.toReal_pos ha (p.apply_ne_top a))
+      ((ENNReal.toReal_lt_toReal (p.apply_ne_top a) (PMF.apply_ne_top _ _)).2 hlt))
+  rw [extendedEntropy, tsum_map_mul] at he hfin
+  exact he.not_lt (ENNReal.tsum_lt_tsum (i := a) hfin (weighted_surprisal_map_le p f)
+    (ENNReal.mul_lt_mul_right ha (p.apply_ne_top a)
+      ((ENNReal.ofReal_lt_ofReal_iff ((surprisal_nonneg _ _).trans_lt hs)).2 hs)))
+
+/-- A discrete law has zero entropy exactly when it is concentrated at one outcome. -/
+theorem extendedEntropy_eq_zero_iff (p : PMF α) :
+    extendedEntropy p = 0 ↔ p.support.Subsingleton := by
+  have hc : extendedEntropy (p.map (Function.const α ())) = 0 := by
+    rw [PMF.map_const, extendedEntropy_eq_ofReal, entropy_pure, ENNReal.ofReal_zero]
+  have h := extendedEntropy_map_eq_iff p (Function.const α ()) (hc ▸ ENNReal.zero_ne_top)
+  rw [hc, eq_comm] at h
+  exact h.trans ⟨fun hf _ ha _ hb => hf ha hb rfl, fun hs _ ha _ hb _ => hs ha hb⟩
+
 /-- A deterministic observation cannot increase entropy. -/
 theorem entropy_map_le [Finite α] [Finite β] (p : PMF α) (f : α → β) :
     entropy (p.map f) ≤ entropy p := by
-  let := Fintype.ofFinite α
-  rw [entropy_map_eq_sum, entropy_eq_sum_surprisal]
-  refine Finset.sum_le_sum fun a _ => (ENNReal.toReal_nonneg (a := p a)).eq_or_lt.elim
-    (fun h => by simp [← h]) fun hpos => mul_le_mul_of_nonneg_left (neg_le_neg
-      (Real.logb_le_logb_of_le one_lt_two hpos
-        (ENNReal.toReal_mono (PMF.apply_ne_top _ _) (le_map_apply p f a)))) hpos.le
+  simpa only [extendedEntropy_eq_ofReal, ENNReal.ofReal_le_ofReal_iff (entropy_nonneg p)] using
+    extendedEntropy_map_le p f
 
-/-- Re-encoding preserves entropy when distinct supported outcomes remain distinct. -/
-theorem entropy_map_of_injOn [Finite α] [Finite β] (p : PMF α) {f : α → β}
-    (hf : Set.InjOn f p.support) : entropy (p.map f) = entropy p := by
-  let : Nonempty α := ⟨p.support_nonempty.choose⟩
-  exact (entropy_map_le p f).antisymm <| by
-    simpa only [PMF.map_comp, map_congr_on_support p (Function.invFunOn f p.support ∘ f) id
-      fun _ ha => hf.leftInvOn_invFunOn ha, PMF.map_id] using
-      entropy_map_le (p.map f) (Function.invFunOn f p.support)
+/-- A deterministic observation preserves finite entropy exactly when it separates the
+supported outcomes. A collision outside the support loses no information. -/
+theorem entropy_map_eq_iff [Finite α] [Finite β] (p : PMF α) (f : α → β) :
+    entropy (p.map f) = entropy p ↔ Set.InjOn f p.support := by
+  have hfin : extendedEntropy (p.map f) ≠ ⊤ := by
+    rw [extendedEntropy_eq_ofReal]
+    exact ENNReal.ofReal_ne_top
+  simpa only [extendedEntropy_eq_ofReal,
+    ENNReal.ofReal_eq_ofReal_iff (entropy_nonneg _) (entropy_nonneg _)] using
+    extendedEntropy_map_eq_iff p f hfin
+
+/-- A finite law carries no entropy exactly when its support has at most one element. -/
+theorem entropy_eq_zero_iff [Finite α] (p : PMF α) :
+    entropy p = 0 ↔ p.support.Subsingleton := by
+  rw [← extendedEntropy_eq_zero_iff, extendedEntropy_eq_ofReal, ENNReal.ofReal_eq_zero]
+  exact ⟨fun h => h.le, fun h => h.antisymm (entropy_nonneg p)⟩
 
 /-- Injective re-encoding preserves entropy. -/
 theorem entropy_map_of_injective [Finite α] [Finite β] (p : PMF α) {f : α → β}
     (hf : Function.Injective f) : entropy (p.map f) = entropy p :=
-  entropy_map_of_injOn p hf.injOn
+  (entropy_map_eq_iff p f).2 hf.injOn
+
+open Filter in
+private theorem negMulLog_bind (p : PMF α) (k : α → PMF β) (b : β) :
+    (∑' a, p a * ENNReal.ofReal (Real.negMulLog (k a b).toReal)) ≤
+      ENNReal.ofReal (Real.negMulLog (p.bind k b).toReal) := by
+  let f := fun a => (k a b).toReal
+  have hf : Summable fun a => (p a).toReal * f a :=
+    summable_toReal_mul_of_abs_le p f (C := 1) fun a _ =>
+      (abs_of_nonneg ENNReal.toReal_nonneg).trans_le (toReal_apply_le_one _ _)
+  have hg : Summable fun a => (p a).toReal * Real.negMulLog (f a) :=
+    summable_toReal_mul_of_abs_le p _ (C := 1) fun a _ =>
+      (abs_of_nonneg (Real.negMulLog_nonneg ENNReal.toReal_nonneg
+        (toReal_apply_le_one _ _))).trans_le
+        ((Real.negMulLog_le_one_sub_self ENNReal.toReal_nonneg).trans
+          (sub_le_self _ ENNReal.toReal_nonneg))
+  have hnonneg (a : α) : 0 ≤ (p a).toReal * Real.negMulLog (f a) :=
+    mul_nonneg ENNReal.toReal_nonneg
+      (Real.negMulLog_nonneg ENNReal.toReal_nonneg (toReal_apply_le_one _ _))
+  refine le_trans (le_of_eq ?_) (ENNReal.ofReal_le_ofReal (p :=
+    ∑' a, (p a).toReal * Real.negMulLog (f a)) ?_)
+  · rw [ENNReal.ofReal_tsum_of_nonneg hnonneg hg]
+    simp only [f, ENNReal.ofReal_mul ENNReal.toReal_nonneg,
+      ENNReal.ofReal_toReal (PMF.apply_ne_top _ _)]
+  rw [bind_apply_toReal_tsum]
+  refine le_of_tendsto_of_tendsto hg.hasSum
+    (Real.continuous_negMulLog.continuousAt.tendsto.comp hf.hasSum) ?_
+  -- Put the uncounted mass at zero so the finite Jensen weights sum to one.
+  refine Eventually.of_forall fun s => ?_
+  have hv := (summable_toReal p).sum_le_tsum s (fun _ _ => ENNReal.toReal_nonneg)
+  rw [tsum_toReal] at hv
+  simpa only [smul_eq_mul, Real.negMulLog_zero, mul_zero, zero_add, Function.comp_apply] using
+    Real.concaveOn_negMulLog.map_add_sum_le (p := f) (q := 0) (t := s)
+      (w := fun a => (p a).toReal) (fun _ _ => ENNReal.toReal_nonneg)
+      (sub_add_cancel 1 _) (fun _ _ => ENNReal.toReal_nonneg) (sub_nonneg.mpr hv)
+      (Set.mem_Ici.mpr le_rfl)
+
+private theorem extendedEntropy_eq_negMulLog (p : PMF α) :
+    extendedEntropy p = (∑' a, ENNReal.ofReal (Real.negMulLog (p a).toReal)) /
+      ENNReal.ofReal (Real.log 2) := by
+  rw [extendedEntropy_eq_tsum, div_eq_mul_inv, ← ENNReal.tsum_mul_right]
+  refine tsum_congr fun a => ?_
+  rw [← div_eq_mul_inv, ← ENNReal.ofReal_div_of_pos (Real.log_pos one_lt_two),
+    Real.negMulLog, neg_mul, ← mul_neg, mul_div_assoc, ENNReal.ofReal_mul ENNReal.toReal_nonneg,
+    ENNReal.ofReal_toReal (p.apply_ne_top a), neg_div, ← Real.logb, surprisal]
+
+/-- The entropy of a discrete mixture bounds the average entropy of its components. -/
+theorem tsum_mul_extendedEntropy_le_extendedEntropy_bind (p : PMF α) (k : α → PMF β) :
+    (∑' a, p a * extendedEntropy (k a)) ≤ extendedEntropy (p.bind k) := by
+  simp only [extendedEntropy_eq_negMulLog, div_eq_mul_inv, ← mul_assoc,
+    ENNReal.tsum_mul_right, ← ENNReal.tsum_mul_left]
+  rw [tsum_comm]
+  exact mul_le_mul_left (tsum_le_tsum (negMulLog_bind p k)) _
 
 /-- Mixing finite distributions cannot lower their average entropy. -/
 theorem sum_mul_entropy_le_entropy_bind [Fintype α] [Finite β]
     (p : PMF α) (kernel : α → PMF β) :
     (∑ a, (p a).toReal * entropy (kernel a)) ≤ entropy (p.bind kernel) := by
-  let := Fintype.ofFinite β
-  simp only [entropy_eq_sum, ← mul_div_assoc, ← Finset.sum_div, Finset.mul_sum]
-  refine div_le_div_of_nonneg_right (Finset.sum_comm.trans_le <| Finset.sum_le_sum fun b _ => by
-    simpa only [smul_eq_mul, bind_apply_toReal] using Real.concaveOn_negMulLog.le_map_sum
-      (p := fun a => (kernel a b).toReal) (fun _ _ => ENNReal.toReal_nonneg) (sum_toReal p)
-      fun _ _ => ENNReal.toReal_nonneg) (by positivity)
+  have h := tsum_mul_extendedEntropy_le_extendedEntropy_bind p kernel
+  simp only [tsum_fintype, extendedEntropy_eq_ofReal] at h
+  apply (ENNReal.ofReal_le_ofReal_iff (entropy_nonneg _)).mp
+  rw [ENNReal.ofReal_sum_of_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg (entropy_nonneg _)]
+  simpa only [ENNReal.ofReal_mul ENNReal.toReal_nonneg,
+    ENNReal.ofReal_toReal (PMF.apply_ne_top _ _)] using h
+
+/-- Discrete chain rule for dependent alphabets. The sum is meaningful even if the
+first sample or some conditional law has infinite entropy. -/
+theorem extendedEntropy_bind_sigma {β : α → Type*} (p : PMF α) (k : (a : α) → PMF (β a)) :
+    extendedEntropy (p.bind fun a => (k a).map (Sigma.mk a)) =
+      extendedEntropy p + ∑' a, p a * extendedEntropy (k a) := by
+  rw [extendedEntropy, tsum_sigma', extendedEntropy, ← tsum_add]
+  refine tsum_congr fun a => ?_
+  rw [extendedEntropy, ← ENNReal.tsum_mul_left,
+    ← one_mul (p a * ENNReal.ofReal (surprisal p a)), ← (k a).tsum_coe,
+    ← ENNReal.tsum_mul_right, ← tsum_add]
+  refine tsum_congr fun b => ?_
+  rw [bind_sigma_apply]
+  by_cases ha : p a = 0
+  · simp [ha]
+  by_cases hb : k a b = 0
+  · simp [hb]
+  have hs : surprisal (p.bind fun i => (k i).map (Sigma.mk i)) ⟨a, b⟩ =
+      surprisal p a + surprisal (k a) b := by
+    rw [surprisal, bind_sigma_apply, ENNReal.toReal_mul,
+      Real.logb_mul (ENNReal.toReal_ne_zero.mpr ⟨ha, p.apply_ne_top a⟩)
+        (ENNReal.toReal_ne_zero.mpr ⟨hb, (k a).apply_ne_top b⟩), neg_add, surprisal, surprisal]
+  rw [hs, ENNReal.ofReal_add (surprisal_nonneg _ _) (surprisal_nonneg _ _), mul_add,
+    mul_assoc, mul_left_comm (k a b), mul_assoc]
+
+/-- Conditional entropy of the second coordinate given the first for a discrete joint law.
+A null observation contributes zero regardless of the choice of conditional law there. -/
+@[expose] noncomputable def extendedConditionalEntropy (joint : PMF (α × β)) : ℝ≥0∞ :=
+  ∑' a, joint.map Prod.fst a * extendedEntropy (conditionalSnd joint a)
+
+/-- The discrete chain rule uses addition and therefore never subtracts infinities. -/
+theorem extendedEntropy_chain_rule (joint : PMF (α × β)) :
+    extendedEntropy joint =
+      extendedEntropy (joint.map Prod.fst) + extendedConditionalEntropy joint := by
+  rw [extendedConditionalEntropy, ← extendedEntropy_bind_sigma (joint.map Prod.fst)
+    (conditionalSnd joint), ← extendedEntropy_map_of_injOn _
+      (Equiv.sigmaEquivProd α β).injective.injOn]
+  simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, Equiv.sigmaEquivProd_apply,
+    bind_conditionalSnd]
 
 /-- Entropy also decomposes when the second sample's alphabet depends on the first. -/
 theorem entropy_bind_sigma {β : α → Type*} [Fintype α] [∀ a, Finite (β a)]
     (p : PMF α) (kernel : (a : α) → PMF (β a)) :
     entropy (p.bind (fun a => (kernel a).map (Sigma.mk a))) =
       entropy p + ∑ a, (p a).toReal * entropy (kernel a) := by
-  let (a : α) := Fintype.ofFinite (β a)
-  simp only [entropy_eq_sum, Fintype.sum_sigma, bind_sigma_apply, ENNReal.toReal_mul,
-    Real.negMulLog_mul, Finset.sum_add_distrib, ← Finset.sum_mul, ← Finset.mul_sum, sum_toReal,
-    one_mul, add_div, Finset.sum_div, mul_div_assoc]
+  have h := congrArg ENNReal.toReal (extendedEntropy_bind_sigma p kernel)
+  simp only [extendedEntropy_eq_ofReal, tsum_fintype] at h
+  have hf (a : α) : p a * ENNReal.ofReal (entropy (kernel a)) ≠ ⊤ :=
+    ENNReal.mul_ne_top (p.apply_ne_top a) ENNReal.ofReal_ne_top
+  rw [ENNReal.toReal_add ENNReal.ofReal_ne_top (ENNReal.sum_ne_top.mpr fun a _ => hf a),
+    ENNReal.toReal_sum fun a _ => hf a] at h
+  simpa only [ENNReal.toReal_mul, ENNReal.toReal_ofReal (entropy_nonneg _)] using h
 
 /-- The joint entropy is the marginal entropy plus the average conditional entropy. -/
 theorem entropy_bind_pair [Fintype α] [Finite β] (p : PMF α) (kernel : α → PMF β) :
@@ -242,6 +428,29 @@ theorem conditionalEntropy_eq_sum [Fintype α] [Finite β] (joint : PMF (α × �
       ∑ a, ((joint.map Prod.fst) a).toReal * entropy (conditionalSnd joint a) := by
   simpa only [bind_conditionalSnd] using
     conditionalEntropy_bind_pair (joint.map Prod.fst) (conditionalSnd joint)
+
+/-- On finite alphabets the conditional expectation agrees with the entropy difference. -/
+theorem extendedConditionalEntropy_eq_ofReal [Finite α] [Finite β] (joint : PMF (α × β)) :
+    extendedConditionalEntropy joint = ENNReal.ofReal (conditionalEntropy joint) := by
+  let := Fintype.ofFinite α
+  rw [extendedConditionalEntropy, tsum_fintype, conditionalEntropy_eq_sum,
+    ENNReal.ofReal_sum_of_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg (entropy_nonneg _)]
+  simp only [extendedEntropy_eq_ofReal, ENNReal.ofReal_mul ENNReal.toReal_nonneg,
+    ENNReal.ofReal_toReal (PMF.apply_ne_top _ _)]
+
+/-- Observing a discrete first coordinate cannot increase the entropy of the second. -/
+theorem extendedConditionalEntropy_le_extendedEntropy_map_snd (joint : PMF (α × β)) :
+    extendedConditionalEntropy joint ≤ extendedEntropy (joint.map Prod.snd) := by
+  have h := tsum_mul_extendedEntropy_le_extendedEntropy_bind
+    (joint.map Prod.fst) (conditionalSnd joint)
+  rwa [← map_snd_bind_pair, bind_conditionalSnd] at h
+
+/-- Joint entropy is subadditive, including for infinite discrete alphabets. -/
+theorem extendedEntropy_le_add_marginals (joint : PMF (α × β)) :
+    extendedEntropy joint ≤ extendedEntropy (joint.map Prod.fst) +
+      extendedEntropy (joint.map Prod.snd) := by
+  rw [extendedEntropy_chain_rule joint]
+  exact add_le_add_right (extendedConditionalEntropy_le_extendedEntropy_map_snd joint) _
 
 /-- Observing a function of the input leaves at least the average entropy of the output kernel.
 The observation may merge inputs, including inputs whose conditional laws differ. -/
@@ -322,7 +531,7 @@ theorem conditionalEntropy_map_le_of_determined [Fintype α] [Finite β] [Fintyp
   split_ifs with hbad
   · exact mul_le_mul_of_nonneg_left (entropy_le_log_card _) ENNReal.toReal_nonneg
   · refine (eq_or_ne ((joint.map Prod.fst) b) 0).elim (fun hb => by simp [hb]) fun hb => ?_
-    rw [entropy_eq_zero_of_subsingleton_support _ fun _ hz _ hw => ?_, mul_zero]
+    rw [(entropy_eq_zero_iff _).2 fun _ hz _ hw => ?_, mul_zero]
     simp only [mem_support_conditionalSnd_iff joint b hb, joint, PMF.mem_support_map_iff,
       Prod.mk.injEq] at hz hw
     rcases And.intro hz hw with ⟨⟨x, -, rfl, rfl⟩, ⟨y, -, hy, rfl⟩⟩

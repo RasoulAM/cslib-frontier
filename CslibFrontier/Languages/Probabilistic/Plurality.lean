@@ -169,4 +169,29 @@ theorem one_sub_two_rpow_le_eval_plurality_replicate_toReal {α : Type} [Decidab
     exact exp_neg_le_two_rpow_neg (by positivity)
   linarith [one_sub_exp_le_eval_plurality_replicate_toReal default a k program hγ hp]
 
+/-- A call budget for a prescribed failure probability [Guruswami, Rudra and Sudan,
+Exercise 3.3][GuruswamiRudraSudan2025]. The same number of repetitions works for every
+estimator and target with the promised advantage. -/
+theorem exists_plurality_repetitions {γ t : ℝ} (hγ : 0 < γ) (hhalf : γ ≤ 1 / 2)
+    (ht : 1 ≤ t) :
+    ∃ k : ℕ, (k : ℝ) ≤ t / γ ^ 2 ∧
+      ∀ {α : Type} [DecidableEq α] (default a : α) (program : ProbComp α),
+        1 / 2 + γ ≤ (ProbComp.eval program a).toReal →
+          1 - Real.exp (-t) ≤
+            (ProbComp.eval (plurality default <$> OracleComp.replicate k program) a).toReal := by
+  let x := t / (2 * γ ^ 2)
+  have hx : 1 ≤ x := by
+    unfold x
+    rw [le_div_iff₀ (by positivity : 0 < 2 * γ ^ 2)]
+    nlinarith
+  refine ⟨⌈x⌉₊, ?_, ?_⟩
+  · rw [show t / γ ^ 2 = 2 * x by unfold x; ring]
+    linarith [Nat.ceil_lt_add_one (by linarith : 0 ≤ x)]
+  · intro α _ default a program hp
+    refine le_trans ?_ (one_sub_exp_le_eval_plurality_replicate_toReal default a _ program hγ.le hp)
+    apply sub_le_sub_left
+    apply Real.exp_le_exp.mpr
+    have hk := (div_le_iff₀ (by positivity : 0 < 2 * γ ^ 2)).mp (Nat.le_ceil x)
+    linarith
+
 end Cslib.ProbComp

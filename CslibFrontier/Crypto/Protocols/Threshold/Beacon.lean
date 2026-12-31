@@ -15,7 +15,6 @@ public import CslibFrontier.Crypto.Protocols.Threshold.BLSSecurity
 public import CslibFrontier.Crypto.Protocols.Threshold.DKG.GJKR
 public import CslibFrontier.Languages.Probabilistic.Notation
 
-import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
@@ -24,7 +23,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -35,12 +34,16 @@ This module defines an **original** unified game-based interface for unbiasable 
 randomness beacons (`ThresholdBeacon`), instantiates a `drand`-style threshold BLS beacon
 (`blsBeacon`, `blsBeaconToVRF`, `pairingBLSBeacon`) directly on
 `CslibFrontier.Crypto.Protocols.Threshold.BLS`, `Threshold.BLSSecurity`, and
-`CslibFrontier.Crypto.Primitives.VRF`, proves asymptotic raw round-proof unforgeability under
-`PrimeOrderGroupFamily.CoCDH` via an explicit uniform strict oracle-PPT reduction (not
-`extractOutput` unpredictability or `H_out(σ)` output pseudorandomness; see `## Scope`), and
-supplies checked last-revealer bias attack witnesses (`Game.succProbability = 1`,
-`Game.advantage = 1`, and rushing-abort bias `3 / 4` vs `1 / 2`) alongside inline non-vacuity,
-predictable-extractor boundary, and freshness-boundary witnesses.
+`CslibFrontier.Crypto.Primitives.VRF`, proves asymptotic static-corruption trusted-dealer raw
+round-proof unforgeability under `PrimeOrderGroupFamily.CoCDH` via an explicit uniform strict
+oracle-PPT reduction (`CoCDH.staticPerRoundFreshBLSBeaconProofUnforgeable` under zero-honest-query
+per-round freshness for arbitrary `|corrupt n| ≤ threshold n`, and
+`CoCDH.staticBLSBeaconProofUnforgeable` under threshold-quota freshness for maximal static
+coalitions `|corrupt n| = threshold n`; not `extractOutput` unpredictability or `H_out(σ)` output
+pseudorandomness; see `## Scope`), and supplies checked last-revealer bias attack witnesses
+(`Game.succProbability = 1`, `Game.advantage = 1`, and rushing-abort bias `3 / 4` vs `1 / 2`)
+alongside inline non-vacuity, predictable-extractor boundary, threshold-quota freshness-boundary,
+and selective-abort witnesses.
 
 ## Main definitions
 
@@ -51,12 +54,15 @@ predictable-extractor boundary, and freshness-boundary witnesses.
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.Complete`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.Unique`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.StronglyUnique`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.beaconOutcomeWithAbort`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.honestBeaconGame`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.beaconBiasGame`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.beaconBiasAdvantage`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.beaconSteeringAdvantage`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.queriedHonestOnRound`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.proofUnforgeabilityGame`: completeness,
-  uniqueness, unbiasability/steering games, and typed adaptive raw-proof unforgeability game.
+  uniqueness, abort-aware unbiasability/steering games, and typed static-corruption
+  threshold-quota raw-proof unforgeability game.
 * `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeacon`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeaconToVRF`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.pairingBLSBeacon`: `drand`-style threshold BLS beacon
@@ -65,10 +71,15 @@ predictable-extractor boundary, and freshness-boundary witnesses.
   `Cslib.Crypto.Protocols.Threshold.Beacon.WordBeaconProofForger`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.wordBLSBeaconOracle`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeaconProofUnforgeabilityGame`,
-  `Cslib.Crypto.Protocols.Threshold.Beacon.BLSBeaconProofUnforgeable`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.StaticPerRoundFreshBLSBeaconProofUnforgeable`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.honestBeaconEvaluators`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.wordBLSBeaconQuotaOracle`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeaconQuotaProofUnforgeabilityGame`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.StaticBLSBeaconProofUnforgeable`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.beaconProofForgerToThreshBLSForger`: word-level
-  threshold BLS raw round-proof unforgeability game and explicit uniform strict oracle-PPT
-  reduction to `Threshold.BLS.wordThreshBLSEufCmaGame`.
+  static-corruption threshold BLS raw round-proof unforgeability games (per-round and
+  threshold-quota freshness) and explicit uniform strict oracle-PPT reduction to
+  `Threshold.BLS.wordThreshBLSEufCmaGame`.
 * `Cslib.Crypto.Protocols.Threshold.Beacon.xorBeacon`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.lastRevealerGrindingAttacker`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.abortableXorBeacon`,
@@ -83,8 +94,9 @@ predictable-extractor boundary, and freshness-boundary witnesses.
 
 * `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.Unique.beaconBiasAdvantage_eq_zero`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.ThresholdBeacon.Unique.beaconSteeringAdvantage_eq_zero`:
-  exact structural theorem showing every complete, unique threshold beacon has zero bias and zero
-  steering advantage against every unbounded adversary and every target predicate.
+  exact structural theorem showing every complete, unique threshold beacon under an authorized
+  honest-only coalition `Finset.univ \ I` has zero bias, zero abort probability, and zero steering
+  advantage against every unbounded adversary and every target predicate on `Option Output`.
 * `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeacon_complete`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeacon_stronglyUnique`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeacon_unique`,
@@ -94,15 +106,17 @@ predictable-extractor boundary, and freshness-boundary witnesses.
   `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeaconToVRF_stronglyUniqueOn`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeacon_combine_eq_vrf_eval`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeacon_dlogProofForger_succProbability_eq_one`:
-  completeness, unconditional uniqueness, zero bias, VRF bridge, and `= 1` broken-group DL attack
-  for `blsBeacon`.
+  completeness, unconditional uniqueness, zero bias / zero abort under honest majority, VRF bridge,
+  and `= 1` broken-group DL attack for `blsBeacon`.
 * `Cslib.Crypto.Protocols.Threshold.Beacon.isOraclePPT_beaconProofForgerToThreshBLSForger`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeaconProofUnforgeabilityGame_eq_threshBLSEufCmaGame`,
-  `Cslib.Crypto.Protocols.Threshold.Beacon.CoCDH.blsBeaconProofUnforgeable`: uniform strict
-  oracle-PPT certificate, zero-loss game identity, and asymptotic threshold BLS raw round-proof
-  unforgeability under `PrimeOrderGroupFamily.CoCDH` (reusing
-  `Threshold.BLS.CoCDH.staticThreshBLSEUFCMA` with zero new hardness assumptions; does not prove
-  `extractOutput` unpredictability or `H_out(σ)` output pseudorandomness).
+  `Cslib.Crypto.Protocols.Threshold.Beacon.blsBeaconQuotaGame_eq_of_maximalCorrupt`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.CoCDH.staticPerRoundFreshBLSBeaconProofUnforgeable`,
+  `Cslib.Crypto.Protocols.Threshold.Beacon.CoCDH.staticBLSBeaconProofUnforgeable`: uniform strict
+  oracle-PPT certificate, zero-loss game identities, and asymptotic static-corruption trusted-dealer
+  threshold BLS raw round-proof unforgeability under `PrimeOrderGroupFamily.CoCDH` (reusing
+  `Threshold.BLS.CoCDH.staticPerMessageFreshThreshBLSEUFCMA` with zero new hardness assumptions;
+  does not prove `extractOutput` unpredictability or `H_out(σ)` output pseudorandomness).
 * `Cslib.Crypto.Protocols.Threshold.Beacon.xorBeacon_grinding_succProbability_eq_one`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.xorBeacon_grinding_steeringAdvantage_eq_one`,
   `Cslib.Crypto.Protocols.Threshold.Beacon.xorBeacon_grinding_biasAdvantage_balanced`,
@@ -114,20 +128,38 @@ predictable-extractor boundary, and freshness-boundary witnesses.
 ## Scope
 
 This module provides an **original** unified threshold-beacon formalization and `Cslib.Crypto.VRF`
-bridge. Only **raw round-proof (signature) unforgeability** is proved here
-(`ThresholdBeacon.proofUnforgeabilityGame`, `BLSBeaconProofUnforgeable`,
-`CoCDH.blsBeaconProofUnforgeable`): neither `extractOutput` unpredictability, bit/predicate
-unpredictability, nor `drand`-style `H_out(σ)` output pseudorandomness is proved. In particular,
-`proofUnforgeabilityGame` does not read `extractOutput`, and `blsBeaconProofUnforgeabilityGame`
-models no output-extraction random oracle `H_out` (raw BLS proofs `σ` are publicly checkable via
-the pairing and hence not pseudorandom, and choices such as `extract = fun _ => false` or
-injective `extract σ = P.pair d σ (P.G₁.generator d)` yield outputs computable directly from
-`(pk, hash r)` with zero queries despite proof unforgeability). Asymptotic proof unforgeability
-(`CoCDH.blsBeaconProofUnforgeable`) inherits the scoped static-corruption, trusted-Feldman-dealing,
-deterministic-schedule, per-round-freshness ROM model of
-`CslibFrontier.Crypto.Protocols.Threshold.BLSSecurity` (`CoCDH.staticThreshBLSEUFCMA`, tracked in
-`#5684`). All standalone probabilities are stated as `Pr[e] : ℝ` and all advantages in `ℝ≥0` via
-`Game.advantage` / `Game.succProbability`.
+bridge:
+
+* **Raw round-proof unforgeability only:** `ThresholdBeacon.proofUnforgeabilityGame`,
+  `StaticPerRoundFreshBLSBeaconProofUnforgeable`, `StaticBLSBeaconProofUnforgeable`,
+  `CoCDH.staticPerRoundFreshBLSBeaconProofUnforgeable`, and `CoCDH.staticBLSBeaconProofUnforgeable`
+  establish raw round-proof (signature) unforgeability only, NOT `extractOutput` unpredictability,
+  bit/predicate unpredictability, or `drand`-style `H_out(σ)` output pseudorandomness. In
+  particular, `proofUnforgeabilityGame` does not read `extractOutput`, and
+  `blsBeaconProofUnforgeabilityGame` models no output-extraction random oracle `H_out` (raw BLS
+  proofs `σ` are publicly checkable via the pairing and hence not pseudorandom, and choices such
+  as `extract = fun _ => false` or injective `extract σ = P.pair d σ (P.G₁.generator d)` yield
+  outputs computable directly from `(pk, hash r)` with zero queries despite proof unforgeability).
+* **Abort-aware unbiasability model (`beaconBiasGame`):** assumes trusted `keyGen`, fixed round
+  `r`, and static corrupt coalition `I`; when the adversary's proof fails `verifyOutput`, the game
+  falls back to the honest-only coalition `Finset.univ \ I` iff `b.Authorized (Finset.univ \ I)`
+  (honest majority, e.g. `I.card ≤ threshold` and `2 * threshold < Fintype.card Party`) and aborts
+  with `none` otherwise. `beaconBiasAdvantage` measures deviation from the honest beacon
+  distribution (not uniformity: e.g. `extract := fun _ => false` has `beaconBiasAdvantage = 0`).
+* **Corruption, dealing, and freshness models:** typed `ThresholdBeacon.proofUnforgeabilityGame`
+  enforces static-corruption threshold-quota freshness `¬ b.Authorized (I ∪ queriedHonestOnRound r*
+  log)`. Word-level `blsBeaconProofUnforgeabilityGame` /
+  `StaticPerRoundFreshBLSBeaconProofUnforgeable` enforces zero-honest-query per-round freshness
+  (strictly weaker than Attack Game 22.9 quota freshness whenever `|corrupt n| < threshold n`),
+  while `blsBeaconQuotaProofUnforgeabilityGame` / `StaticBLSBeaconProofUnforgeable` tracks distinct
+  honest evaluators per round; both games sample nonzero master secrets (`sampleNonzeroExp`),
+  non-degenerate Shamir tails (`BLS.sampleShamirTail`), reject zero digests and identity keys
+  (`BLS.threshBLSVerifyDigest`), and enforce canonical `encProd encNat encNat` query framing.
+  Asymptotic unforgeability inherits the static-corruption, trusted-Feldman-dealing,
+  deterministic-schedule ROM model of `CslibFrontier.Crypto.Protocols.Threshold.BLSSecurity`
+  (tracked in `#5684`); under-threshold quota security (`|corrupt n| < threshold n`) remains open.
+  All standalone probabilities are stated as `Pr[e] : ℝ` and all advantages in `ℝ≥0` via
+  `Game.advantage` / `Game.succProbability`.
 
 ## References
 
@@ -202,9 +234,10 @@ theorem authorized_iff (b : ThresholdBeacon Party PK VK SK Round Partial Proof O
     (setup : KeySetup Party PK VK SK) (S : Finset Party) (r : Round) : Proof :=
   b.combine S fun i => b.partialEval (setup.sk i.val) r
 
-/-- **Completeness / liveness**: for every setup in `b.keyGen.support` and every round `r`, every
-honest party's partial evaluation verifies and every authorized coalition `S` combines its honest
-partial evaluations into a valid round proof. -/
+/-- **Completeness**: for every setup in `b.keyGen.support` and every round `r`, every honest
+party's partial evaluation verifies and every authorized coalition `S` combines its honest
+partial evaluations into a valid round proof. (Does not imply liveness under corruption without an
+authorized honest-only coalition `Finset.univ \ I`.) -/
 @[expose] def Complete (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output) : Prop :=
   ∀ setup ∈ b.keyGen.support, ∀ r : Round,
     (∀ i : Party, b.verifyPartial setup.pk (setup.vk i) r (b.partialEval (setup.sk i) r)) ∧
@@ -228,96 +261,132 @@ theorem StronglyUnique.unique
     (h : b.StronglyUnique) : b.Unique :=
   fun pk r π₁ π₂ h₁ h₂ => congrArg b.extractOutput (h pk r π₁ π₂ h₁ h₂)
 
-/-- Honest beacon experiment for reference coalition `S`, round `r`, and target predicate `P`. -/
+/-- Honest beacon experiment for an all-honest authorized reference coalition `S`, round `r`, and
+target predicate `P`. -/
 @[expose] noncomputable def honestBeaconGame
     (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output)
     (S : Finset Party) (r : Round) (P : Output → Bool) : Game :=
   b.keyGen.map fun setup => P (b.extractOutput (b.honestProof setup S r))
 
-/-- **Beacon unbiasability game**: an unbounded rushing adversary `A` (even given the full
-`KeySetup`) proposes a candidate proof `π` for round `r`; if `π` verifies under `setup.pk`, its
-extracted output is accepted, otherwise honest liveness falls back to `honestProof setup S r`. -/
-@[expose] noncomputable def beaconBiasGame
+/-- Abort-aware beacon round outcome under static corrupt coalition `I`: accepts
+`some (b.extractOutput π)` when candidate proof `π` verifies, falls back to the honest-only
+coalition `Finset.univ \ I` iff `b.Authorized (Finset.univ \ I)`, and aborts with `none`
+otherwise. -/
+@[expose] noncomputable def beaconOutcomeWithAbort [Fintype Party] [DecidableEq Party]
     (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output)
-    (S : Finset Party) (r : Round) (P : Output → Bool)
-    (A : KeySetup Party PK VK SK → PMF Proof) : Game :=
+    (I : Finset Party) (setup : KeySetup Party PK VK SK) (r : Round) (π : Proof) :
+    Option Output :=
   open scoped Classical in
-  b.keyGen.bind fun setup =>
-    (A setup).map fun π =>
-      P (if b.verifyOutput setup.pk r π then b.extractOutput π
-        else b.extractOutput (b.honestProof setup S r))
+  if b.verifyOutput setup.pk r π then some (b.extractOutput π)
+  else if b.Authorized (Finset.univ \ I) then
+    some (b.extractOutput (b.honestProof setup (Finset.univ \ I) r))
+  else none
 
-/-- Bias advantage measuring how far adversary `A` shifts predicate `P` away from the honest
-beacon distribution. -/
-@[expose] noncomputable def beaconBiasAdvantage
+/-- **Abort-aware beacon unbiasability game** under static corrupt coalition `I` (trusted `keyGen`,
+fixed round `r`): an unbounded rushing adversary `A` (even given the full `KeySetup`) proposes a
+candidate proof `π`; the round yields `b.beaconOutcomeWithAbort I setup r π` (falling back to
+honest-only `Finset.univ \ I` iff `b.Authorized (Finset.univ \ I)` and aborting with `none`
+otherwise), evaluated by `P : Option Output → Bool`. -/
+@[expose] noncomputable def beaconBiasGame [Fintype Party] [DecidableEq Party]
     (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output)
-    (S : Finset Party) (r : Round) (P : Output → Bool)
+    (I : Finset Party) (r : Round) (P : Option Output → Bool)
+    (A : KeySetup Party PK VK SK → PMF Proof) : Game :=
+  b.keyGen.bind fun setup =>
+    (A setup).map fun π => P (b.beaconOutcomeWithAbort I setup r π)
+
+/-- Bias advantage measuring how far adversary `A` under corrupt coalition `I` shifts predicate
+`P : Option Output → Bool` away from the non-aborting honest beacon distribution `some y` for
+reference coalition `S` (measures deviation from honest output, not uniformity). -/
+@[expose] noncomputable def beaconBiasAdvantage [Fintype Party] [DecidableEq Party]
+    (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output)
+    (S I : Finset Party) (r : Round) (P : Option Output → Bool)
     (A : KeySetup Party PK VK SK → PMF Proof) : ℝ≥0 :=
-  Game.advantage (b.beaconBiasGame S r P A) (b.honestBeaconGame S r P)
+  Game.advantage (b.beaconBiasGame I r P A) (b.honestBeaconGame S r (P ∘ some))
 
 /-- Real-valued probability expansion of `beaconBiasAdvantage`. -/
-theorem coe_beaconBiasAdvantage
+theorem coe_beaconBiasAdvantage [Fintype Party] [DecidableEq Party]
     (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output)
-    (S : Finset Party) (r : Round) (P : Output → Bool)
+    (S I : Finset Party) (r : Round) (P : Option Output → Bool)
     (A : KeySetup Party PK VK SK → PMF Proof) :
-    (b.beaconBiasAdvantage S r P A : ℝ) =
-      |Pr[b.beaconBiasGame S r P A] - Pr[b.honestBeaconGame S r P]| := by
+    (b.beaconBiasAdvantage S I r P A : ℝ) =
+      |Pr[b.beaconBiasGame I r P A] - Pr[b.honestBeaconGame S r (P ∘ some)]| := by
   rw [beaconBiasAdvantage, Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability]
 
-/-- Steering advantage measuring how far two adversarial strategies `A₁, A₀` can separate the
-probability of predicate `P` on the verified round-`r` beacon output. -/
-@[expose] noncomputable def beaconSteeringAdvantage
+/-- Steering advantage measuring how far two adversarial strategies `A₁, A₀` under corrupt
+coalition `I` can separate the probability of predicate `P : Option Output → Bool` on the round-`r`
+beacon outcome. -/
+@[expose] noncomputable def beaconSteeringAdvantage [Fintype Party] [DecidableEq Party]
     (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output)
-    (S : Finset Party) (r : Round) (P : Output → Bool)
+    (I : Finset Party) (r : Round) (P : Option Output → Bool)
     (A₁ A₀ : KeySetup Party PK VK SK → PMF Proof) : ℝ≥0 :=
-  Game.advantage (b.beaconBiasGame S r P A₁) (b.beaconBiasGame S r P A₀)
+  Game.advantage (b.beaconBiasGame I r P A₁) (b.beaconBiasGame I r P A₀)
 
-/-- **Uniqueness implies exact zero bias**: for every complete, unique threshold beacon and any
-authorized reference coalition `S`, every unbounded rushing adversary induces the exact honest
-beacon distribution, achieving `beaconBiasAdvantage = 0`. -/
-theorem Unique.beaconBiasAdvantage_eq_zero
+/-- **Uniqueness with honest-only authorized fallback implies exact zero bias and zero abort**:
+for every complete, unique threshold beacon, any authorized reference coalition `S`, and any static
+corrupt coalition `I` whose honest complement `Finset.univ \ I` is authorized (e.g. honest majority
+`I.card ≤ b.threshold` and `2 * b.threshold < Fintype.card Party`), every unbounded rushing
+adversary induces the exact non-aborting honest beacon distribution, achieving
+`beaconBiasAdvantage = 0` and abort probability `0`. -/
+theorem Unique.beaconBiasAdvantage_eq_zero [Fintype Party] [DecidableEq Party]
     {b : ThresholdBeacon Party PK VK SK Round Partial Proof Output}
-    (hcomp : b.Complete) (huniq : b.Unique) {S : Finset Party} (hS : b.Authorized S)
-    (r : Round) (P : Output → Bool) (A : KeySetup Party PK VK SK → PMF Proof) :
-    b.beaconBiasAdvantage S r P A = 0 ∧
-      Pr[b.beaconBiasGame S r P A] = Pr[b.honestBeaconGame S r P] := by
-  have heq : b.beaconBiasGame S r P A = b.honestBeaconGame S r P := by
+    (hcomp : b.Complete) (huniq : b.Unique) {S I : Finset Party} (hS : b.Authorized S)
+    (hHon : b.Authorized (Finset.univ \ I))
+    (r : Round) (P : Option Output → Bool) (A : KeySetup Party PK VK SK → PMF Proof) :
+    b.beaconBiasAdvantage S I r P A = 0 ∧
+      Pr[b.beaconBiasGame I r P A] = Pr[b.honestBeaconGame S r (P ∘ some)] ∧
+      Pr[b.beaconBiasGame I r Option.isNone A] = 0 := by
+  have heq : ∀ Q : Option Output → Bool,
+      b.beaconBiasGame I r Q A = b.honestBeaconGame S r (Q ∘ some) := fun Q => by
     classical
-    unfold beaconBiasGame honestBeaconGame
+    unfold beaconBiasGame honestBeaconGame beaconOutcomeWithAbort
     rw [← PMF.bind_pure_comp]
     refine Probability.PMF.bind_congr_on_support _ _ _ fun setup hsetup => ?_
-    have hhon : b.verifyOutput setup.pk r (b.honestProof setup S r) := (hcomp setup hsetup r).2 S hS
-    have hfun : (fun π => P (if b.verifyOutput setup.pk r π then b.extractOutput π
-          else b.extractOutput (b.honestProof setup S r))) =
-        fun _ => P (b.extractOutput (b.honestProof setup S r)) := by
+    have hhonS : b.verifyOutput setup.pk r (b.honestProof setup S r) :=
+      (hcomp setup hsetup r).2 S hS
+    have hhonH : b.verifyOutput setup.pk r (b.honestProof setup (Finset.univ \ I) r) :=
+      (hcomp setup hsetup r).2 (Finset.univ \ I) hHon
+    have hfun : (fun π => Q (if b.verifyOutput setup.pk r π then some (b.extractOutput π)
+          else if b.Authorized (Finset.univ \ I) then
+            some (b.extractOutput (b.honestProof setup (Finset.univ \ I) r))
+          else none)) =
+        fun _ => Q (some (b.extractOutput (b.honestProof setup S r))) := by
       funext π
       split_ifs with hv
-      · exact congrArg P (huniq setup.pk r π (b.honestProof setup S r) hv hhon)
-      · rfl
+      · exact congrArg (Q ∘ some) (huniq setup.pk r π (b.honestProof setup S r) hv hhonS)
+      · exact congrArg (Q ∘ some) (huniq setup.pk r _ _ hhonH hhonS)
     rw [hfun]
     simp only [PMF.map, Function.comp_def, PMF.bind_const]
-  rw [beaconBiasAdvantage, heq, Game.advantage_self]
-  exact ⟨rfl, rfl⟩
+  have habort : Pr[b.honestBeaconGame S r (Option.isNone ∘ some)] = 0 := by
+    have hfalse : b.honestBeaconGame S r (Option.isNone ∘ some) = PMF.pure false := by
+      simp [honestBeaconGame, PMF.map, Function.comp_def]
+    rw [hfalse]
+    simp
+  rw [beaconBiasAdvantage, heq P, heq Option.isNone, Game.advantage_self, habort]
+  exact ⟨rfl, rfl, rfl⟩
 
-/-- **Uniqueness implies zero steering advantage**: no two adversarial strategies can separate the
-beacon output distribution under a complete, unique threshold beacon. -/
-theorem Unique.beaconSteeringAdvantage_eq_zero
+/-- **Uniqueness with honest-only authorized fallback implies zero steering advantage**: when
+`Finset.univ \ I` is authorized, no two adversarial strategies can separate the beacon outcome
+distribution under a complete, unique threshold beacon. -/
+theorem Unique.beaconSteeringAdvantage_eq_zero [Fintype Party] [DecidableEq Party]
     {b : ThresholdBeacon Party PK VK SK Round Partial Proof Output}
-    (hcomp : b.Complete) (huniq : b.Unique) {S : Finset Party} (hS : b.Authorized S)
-    (r : Round) (P : Output → Bool) (A₁ A₀ : KeySetup Party PK VK SK → PMF Proof) :
-    b.beaconSteeringAdvantage S r P A₁ A₀ = 0 := by
-  have h1 := (huniq.beaconBiasAdvantage_eq_zero hcomp hS r P A₁).1
-  have h0 := (huniq.beaconBiasAdvantage_eq_zero hcomp hS r P A₀).1
-  have hle : b.beaconSteeringAdvantage S r P A₁ A₀ ≤
-      b.beaconBiasAdvantage S r P A₁ + b.beaconBiasAdvantage S r P A₀ := by
+    (hcomp : b.Complete) (huniq : b.Unique) {I : Finset Party}
+    (hHon : b.Authorized (Finset.univ \ I))
+    (r : Round) (P : Option Output → Bool) (A₁ A₀ : KeySetup Party PK VK SK → PMF Proof) :
+    b.beaconSteeringAdvantage I r P A₁ A₀ = 0 := by
+  have h1 := (huniq.beaconBiasAdvantage_eq_zero hcomp hHon hHon r P A₁).1
+  have h0 := (huniq.beaconBiasAdvantage_eq_zero hcomp hHon hHon r P A₀).1
+  have hle : b.beaconSteeringAdvantage I r P A₁ A₀ ≤
+      b.beaconBiasAdvantage (Finset.univ \ I) I r P A₁ +
+        b.beaconBiasAdvantage (Finset.univ \ I) I r P A₀ := by
     unfold beaconSteeringAdvantage beaconBiasAdvantage
-    game_trans (b.honestBeaconGame S r P) using [le_rfl, Game.advantage_comm _ _ |>.le]
+    game_trans (b.honestBeaconGame (Finset.univ \ I) r (P ∘ some)) using
+      [le_rfl, Game.advantage_comm _ _ |>.le]
   rw [h1, h0, add_zero] at hle
   exact le_antisymm hle zero_le
 
 end ThresholdBeacon
 
-/-! #### Typed adaptive raw-proof unforgeability game -/
+/-! #### Typed static-corruption threshold-quota raw-proof unforgeability game -/
 
 section TypedProofUnforgeability
 
@@ -329,19 +398,27 @@ makes adaptive partial-evaluation queries `(i, r)`, and outputs a target round a
 abbrev TypedProofForger (Party PK VK SK Round Partial Proof : Type) (I : Finset Party) : Type :=
   PK → (Party → VK) → (I → SK) → ProbOracleComp (fun _ : Party × Round => Partial) (Round × Proof)
 
-/-- Stateful partial-evaluation oracle logging every round `r` queried to an honest party
+/-- Distinct honest parties queried on round `r` in a `proofUnforgeabilityOracle` log. -/
+@[expose] def ThresholdBeacon.queriedHonestOnRound [DecidableEq Party] [DecidableEq Round]
+    (r : Round) (log : List (Party × Round)) : Finset Party :=
+  (log.filterMap fun p => if p.2 = r then some p.1 else none).toFinset
+
+/-- Stateful partial-evaluation oracle logging `(i, r)` for every query to an honest party
 `i ∉ I`. -/
 @[expose] def ThresholdBeacon.proofUnforgeabilityOracle [DecidableEq Party]
     (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output) (I : Finset Party)
     (setup : KeySetup Party PK VK SK) :
-    (Party × Round) → StateT (List Round) ProbComp Partial
-  | (i, r), log => pure (b.partialEval (setup.sk i) r, if i ∈ I then log else r :: log)
+    (Party × Round) → StateT (List (Party × Round)) ProbComp Partial
+  | (i, r), log => pure (b.partialEval (setup.sk i) r, if i ∈ I then log else (i, r) :: log)
 
 open scoped Classical in
-/-- **Typed adaptive raw-proof unforgeability game** (does not read `b.extractOutput` and does not
+/-- **Typed static-corruption threshold-quota raw-proof unforgeability game** (static corrupt
+coalition `I`, trusted `keyGen`, threshold-quota freshness
+`¬ b.Authorized (I ∪ queriedHonestOnRound r* log)`; does not read `b.extractOutput` and does not
 measure `Output` unpredictability or pseudorandomness): samples `setup ← b.keyGen`, gives `A` the
 public keys, corrupt shares `sk|_I`, and adaptive partial-evaluation oracle access, and accepts iff
-`A` outputs a valid raw proof `(r*, π*)` for an unqueried round `r* ∉ queried`. -/
+`A` outputs a valid raw proof `(r*, π*)` such that the static corrupt set together with the
+distinct honest parties queried on `r*` remains unauthorized. -/
 @[expose] noncomputable def ThresholdBeacon.proofUnforgeabilityGame
     [DecidableEq Party] [DecidableEq Round]
     (b : ThresholdBeacon Party PK VK SK Round Partial Proof Output) (I : Finset Party)
@@ -349,7 +426,8 @@ public keys, corrupt shares `sk|_I`, and adaptive partial-evaluation oracle acce
   b.keyGen.bind fun setup =>
     (ProbComp.eval (((A setup.pk setup.vk fun i => setup.sk i.val).runState
       (b.proofUnforgeabilityOracle I setup)).run [])).map fun ⟨⟨rStar, πStar⟩, queried⟩ =>
-        decide (b.verifyOutput setup.pk rStar πStar ∧ rStar ∉ queried)
+        decide (b.verifyOutput setup.pk rStar πStar ∧
+          ¬ b.Authorized (I ∪ ThresholdBeacon.queriedHonestOnRound rStar queried))
 
 end TypedProofUnforgeability
 
@@ -403,8 +481,8 @@ theorem blsBeacon_extractOutput (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g�
     (params : Shamir.Params F Party) (hash : Round → G₀) (extract : G₀ → Output) (σ : G₀) :
     (blsBeacon pair g₁ params hash extract).extractOutput σ = extract σ := rfl
 
-/-- **Completeness / liveness of `blsBeacon`**: every honest partial evaluation verifies and
-every authorized coalition aggregates to a valid round signature. -/
+/-- **Completeness of `blsBeacon`**: every honest partial evaluation verifies and every
+authorized coalition aggregates to a valid round signature. -/
 theorem blsBeacon_complete (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ : G₁)
     (params : Shamir.Params F Party) (hash : Round → G₀) (extract : G₀ → Output) :
     (blsBeacon pair g₁ params hash extract).Complete := by
@@ -452,29 +530,34 @@ theorem blsBeacon_crossCoalition_combine_eq {pair : G₀ →ₗ[F] G₁ →ₗ[F
       (blsBeacon pair g₁ params hash extract).combine S₂ σ₂ :=
   BLS.aggregateSig_eq_of_verifySig_two hpair params C hS₁ hS₂ (hash r) σ₁ σ₂ hver₁ hver₂
 
-/-- **Unconditional zero bias of `blsBeacon`** (also a `< 1` non-vacuity witness): when
-`σ ↦ pair σ g₁` is injective and `S` is authorized, every unbounded rushing adversary has exact
-bias advantage `0` and steering advantage `0`. -/
-theorem blsBeacon_biasAdvantage_eq_zero {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁}
+/-- **Unconditional zero bias and zero abort of `blsBeacon` under honest-only authorized
+fallback**: when `σ ↦ pair σ g₁` is injective, `S` is authorized, and the honest complement
+`Finset.univ \ I` is authorized (e.g. `I.card ≤ params.threshold` and
+`2 * params.threshold < Fintype.card Party`), every unbounded rushing adversary has exact bias
+advantage `0` and abort probability `0`. -/
+theorem blsBeacon_biasAdvantage_eq_zero [DecidableEq Party] {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁}
     (hpair : Function.Injective fun σ : G₀ => pair σ g₁)
     (params : Shamir.Params F Party) (hash : Round → G₀) (extract : G₀ → Output)
-    {S : Finset Party} (hS : Shamir.authorized params S) (r : Round) (P : Output → Bool)
+    {S I : Finset Party} (hS : Shamir.authorized params S)
+    (hHon : Shamir.authorized params (Finset.univ \ I)) (r : Round) (P : Option Output → Bool)
     (A : KeySetup Party G₁ G₁ F → PMF G₀) :
-    (blsBeacon pair g₁ params hash extract).beaconBiasAdvantage S r P A = 0 ∧
-      Pr[(blsBeacon pair g₁ params hash extract).beaconBiasGame S r P A] =
-        Pr[(blsBeacon pair g₁ params hash extract).honestBeaconGame S r P] :=
+    (blsBeacon pair g₁ params hash extract).beaconBiasAdvantage S I r P A = 0 ∧
+      Pr[(blsBeacon pair g₁ params hash extract).beaconBiasGame I r P A] =
+        Pr[(blsBeacon pair g₁ params hash extract).honestBeaconGame S r (P ∘ some)] ∧
+      Pr[(blsBeacon pair g₁ params hash extract).beaconBiasGame I r Option.isNone A] = 0 :=
   (blsBeacon_unique hpair params hash extract).beaconBiasAdvantage_eq_zero
-    (blsBeacon_complete pair g₁ params hash extract) hS r P A
+    (blsBeacon_complete pair g₁ params hash extract) hS hHon r P A
 
-/-- **Zero steering advantage for `blsBeacon`**. -/
-theorem blsBeacon_steeringAdvantage_eq_zero {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁}
-    (hpair : Function.Injective fun σ : G₀ => pair σ g₁)
+/-- **Zero steering advantage for `blsBeacon`** under honest-only authorized fallback
+`Shamir.authorized params (Finset.univ \ I)`. -/
+theorem blsBeacon_steeringAdvantage_eq_zero [DecidableEq Party] {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ}
+    {g₁ : G₁} (hpair : Function.Injective fun σ : G₀ => pair σ g₁)
     (params : Shamir.Params F Party) (hash : Round → G₀) (extract : G₀ → Output)
-    {S : Finset Party} (hS : Shamir.authorized params S) (r : Round) (P : Output → Bool)
-    (A₁ A₀ : KeySetup Party G₁ G₁ F → PMF G₀) :
-    (blsBeacon pair g₁ params hash extract).beaconSteeringAdvantage S r P A₁ A₀ = 0 :=
+    {I : Finset Party} (hHon : Shamir.authorized params (Finset.univ \ I)) (r : Round)
+    (P : Option Output → Bool) (A₁ A₀ : KeySetup Party G₁ G₁ F → PMF G₀) :
+    (blsBeacon pair g₁ params hash extract).beaconSteeringAdvantage I r P A₁ A₀ = 0 :=
   (blsBeacon_unique hpair params hash extract).beaconSteeringAdvantage_eq_zero
-    (blsBeacon_complete pair g₁ params hash extract) hS r P A₁ A₀
+    (blsBeacon_complete pair g₁ params hash extract) hHon r P A₁ A₀
 
 end BLSBeacon
 
@@ -554,11 +637,12 @@ theorem blsBeacon_combine_eq_vrf_eval [DecidableEq Gₜ] [DecidableEq Output]
   simp [blsBeacon, blsBeaconToVRF, hπ]
 
 /-! Non-vacuity (`< 1`) witness in `ThresholdBeacon.proofUnforgeabilityGame`: when
-`pair (hash rStar) g₁ ≠ 0`, a blind forger outputting `(rStar, 0)` succeeds with exact
-probability `1 / |F| < 1`. -/
+`pair (hash rStar) g₁ ≠ 0` and `I` is unauthorized (`I.card ≤ params.threshold`), a blind forger
+outputting `(rStar, 0)` succeeds with exact probability `1 / |F| < 1`. -/
 private example [DecidableEq Party] [DecidableEq Round]
     (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ : G₁) (params : Shamir.Params F Party)
-    (hash : Round → G₀) (extract : G₀ → Output) (I : Finset Party) (rStar : Round)
+    (hash : Round → G₀) (extract : G₀ → Output) {I : Finset Party}
+    (hI : ¬ Shamir.authorized params I) (rStar : Round)
     (hnondeg : pair (hash rStar) g₁ ≠ 0) :
     let A : TypedProofForger Party G₁ G₁ F Round G₀ G₀ I := fun _ _ _ => pure (rStar, 0)
     Game.succProbability ((blsBeacon pair g₁ params hash extract).proofUnforgeabilityGame I A) =
@@ -574,18 +658,22 @@ private example [DecidableEq Party] [DecidableEq Round]
     simp only [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure,
       PMF.bind_map, PMF.pure_map]
     change PMF.map (fun p : F × Shamir.Randomness params =>
-        decide (BLS.verifySig pair g₁ (p.1 • g₁) (hash rStar) 0 ∧ rStar ∉ ([] : List Round)))
+        decide (BLS.verifySig pair g₁ (p.1 • g₁) (hash rStar) 0 ∧
+          ¬ Shamir.authorized params (I ∪ ThresholdBeacon.queriedHonestOnRound rStar [])))
       (PMF.uniformOfFintype (F × Shamir.Randomness params)) = _
     rw [← Probability.PMF.uniformOfFintype_bind_map
       (f := fun (α : F) (_ : Shamir.Randomness params) =>
-        decide (BLS.verifySig pair g₁ (α • g₁) (hash rStar) 0 ∧ rStar ∉ ([] : List Round)))]
+        decide (BLS.verifySig pair g₁ (α • g₁) (hash rStar) 0 ∧
+          ¬ Shamir.authorized params (I ∪ ThresholdBeacon.queriedHonestOnRound rStar [])))]
     congr 1
     funext α
     have hiff : BLS.verifySig pair g₁ (α • g₁) (hash rStar) 0 ↔ 0 = α := by
       rw [BLS.verifySig, map_zero, LinearMap.zero_apply, map_smul, eq_comm, smul_eq_zero]
       simp [hnondeg, eq_comm]
-    simp only [List.not_mem_nil, not_false_eq_true, and_true, hiff, PMF.map, Function.comp_def,
-      PMF.bind_const]
+    have hq : ThresholdBeacon.queriedHonestOnRound (Party := Party) rStar [] = ∅ := by
+      simp [ThresholdBeacon.queriedHonestOnRound]
+    simp only [hq, Finset.union_empty, hI, not_false_eq_true, and_true, hiff, PMF.map,
+      Function.comp_def, PMF.bind_const]
   have hnn : Game.succProbability
       ((blsBeacon pair g₁ params hash extract).proofUnforgeabilityGame I A) =
       (Fintype.card F : ℝ≥0)⁻¹ := by
@@ -605,12 +693,12 @@ private example [DecidableEq Party] [DecidableEq Round]
   fun pk _ _ => pure (rStar, inv pk • hash rStar)
 
 /-- **Checked attack witness (`= 1`) on `ThresholdBeacon.proofUnforgeabilityGame`**: when `inv`
-inverts `α ↦ α • g₁`, `blsDLogProofForger` forges round `rStar`'s raw proof with
-`Game.succProbability = 1` and `Pr[...] = 1`. -/
+inverts `α ↦ α • g₁` and `I` is unauthorized (`¬ Shamir.authorized params I`), `blsDLogProofForger`
+forges round `rStar`'s raw proof with `Game.succProbability = 1` and `Pr[...] = 1`. -/
 theorem blsBeacon_dlogProofForger_succProbability_eq_one [DecidableEq Party] [DecidableEq Round]
     (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ : G₁) (params : Shamir.Params F Party)
     (hash : Round → G₀) (extract : G₀ → Output) (inv : G₁ → F) (hinv : ∀ α : F, inv (α • g₁) = α)
-    (I : Finset Party) (rStar : Round) :
+    {I : Finset Party} (hI : ¬ Shamir.authorized params I) (rStar : Round) :
     Game.succProbability
         ((blsBeacon pair g₁ params hash extract).proofUnforgeabilityGame I
           (blsDLogProofForger inv hash I rStar)) = 1 ∧
@@ -621,16 +709,20 @@ theorem blsBeacon_dlogProofForger_succProbability_eq_one [DecidableEq Party] [De
     intro b hb
     supp_cases hb [ThresholdBeacon.proofUnforgeabilityGame, blsBeacon, blsDLogProofForger,
       ProbOracleComp.runState_pure, StateT.run_pure]
-    simp [hinv, BLS.verifySig, map_smul]
+    have hq : ThresholdBeacon.queriedHonestOnRound (Party := Party) rStar [] = ∅ := by
+      simp [ThresholdBeacon.queriedHonestOnRound]
+    simp [hinv, BLS.verifySig, map_smul, hq, ThresholdBeacon.Authorized,
+      show ¬ params.threshold + 1 ≤ I.card from hI]
   exact ⟨Game.succProbability_eq_one_of_support hsupp, Game.pr_eq_one_of_support hsupp⟩
 
-/-! Freshness-boundary witness (`= 0`) on `ThresholdBeacon.proofUnforgeabilityGame`: even with a
-valid proof `inv pk • hash rStar`, querying an honest party `iHonest ∉ I` on `rStar` logs `rStar`
-and forces `proofUnforgeabilityGame` to reject with exact `Game.succProbability = 0`. -/
+/-! Freshness-boundary witness (`= 0`) on `ThresholdBeacon.proofUnforgeabilityGame` at maximal
+static coalition `I.card = params.threshold`: even with a valid proof `inv pk • hash rStar`,
+querying one honest party `iHonest ∉ I` on `rStar` reaches `params.threshold + 1` shares and forces
+`proofUnforgeabilityGame` to reject with exact `Game.succProbability = 0`. -/
 private example [DecidableEq Party] [DecidableEq Round]
     (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ : G₁) (params : Shamir.Params F Party)
     (hash : Round → G₀) (extract : G₀ → Output) (inv : G₁ → F) {I : Finset Party}
-    {iHonest : Party} (hHonest : iHonest ∉ I) (rStar : Round) :
+    (hI : I.card = params.threshold) {iHonest : Party} (hHonest : iHonest ∉ I) (rStar : Round) :
     let A : TypedProofForger Party G₁ G₁ F Round G₀ G₀ I := fun pk _ _ => do
       let _ ← ProbOracleComp.query (iHonest, rStar)
       return (rStar, inv pk • hash rStar)
@@ -639,7 +731,14 @@ private example [DecidableEq Party] [DecidableEq Round]
   refine Game.succProbability_eq_zero_of_support fun b hb => ?_
   supp_cases hb [ThresholdBeacon.proofUnforgeabilityGame, blsBeacon, ProbOracleComp.runState,
     runWith_norm, ThresholdBeacon.proofUnforgeabilityOracle, hHonest]
-  simp
+  have hauth : (blsBeacon pair g₁ params hash extract).Authorized
+      (I ∪ ThresholdBeacon.queriedHonestOnRound rStar [(iHonest, rStar)]) := by
+    have hq : ThresholdBeacon.queriedHonestOnRound rStar [(iHonest, rStar)] = {iHonest} := by
+      simp [ThresholdBeacon.queriedHonestOnRound]
+    rw [hq, ThresholdBeacon.Authorized, blsBeacon_threshold, Finset.union_singleton,
+      Finset.card_insert_of_notMem hHonest, hI]
+  dsimp only [blsBeacon] at hauth
+  simp [hauth]
 
 /-- Specialization of `blsBeacon` to a `PairingGroupFamily` at parameters `d`, automatically
 inheriting `P.pair_right_generator_injective d` for unconditional uniqueness and zero bias. -/
@@ -652,22 +751,30 @@ inheriting `P.pair_right_generator_injective d` for unconditional uniqueness and
   letI : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   blsBeacon (P.pair d) (P.G₁.generator d) params hash extract
 
-/-- Every `pairingBLSBeacon` is complete, strongly unique, and has zero bias advantage for every
-authorized reference coalition `S`, round `r`, predicate `P`, and adversary `A`. -/
+/-- Every `pairingBLSBeacon` is complete, strongly unique, and has zero bias advantage and zero
+abort probability for every authorized reference coalition `S` and every static corrupt coalition
+`I` whose honest complement `Finset.univ \ I` is authorized (for example, `I.card ≤
+params.threshold` under honest majority `2 * params.threshold < Fintype.card Party`). Assumes
+trusted `keyGen` and fixed round `r`; measures deviation from the honest output distribution (not
+uniformity). -/
 theorem pairingBLSBeacon_complete_unique_unbiasable (P : PairingGroupFamily) (d : P.G₀.Desc)
-    {Party Round Output : Type*} [Fintype Party]
+    {Party Round Output : Type*} [Fintype Party] [DecidableEq Party]
     (params : Shamir.Params (ZMod (P.G₀.order d)) Party)
     (hash : Round → P.G₀.Carrier d) (extract : P.G₀.Carrier d → Output) :
     (pairingBLSBeacon P d params hash extract).Complete ∧
       (pairingBLSBeacon P d params hash extract).StronglyUnique ∧
-      ∀ (S : Finset Party), Shamir.authorized params S → ∀ r pred A,
-        (pairingBLSBeacon P d params hash extract).beaconBiasAdvantage S r pred A = 0 := by
+      ∀ (S I : Finset Party), Shamir.authorized params S →
+        Shamir.authorized params (Finset.univ \ I) → ∀ r pred A,
+        (pairingBLSBeacon P d params hash extract).beaconBiasAdvantage S I r pred A = 0 ∧
+          Pr[(pairingBLSBeacon P d params hash extract).beaconBiasGame
+            I r Option.isNone A] = 0 := by
   let _ : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   exact ⟨blsBeacon_complete (P.pair d) (P.G₁.generator d) params hash extract,
     blsBeacon_stronglyUnique (P.pair_right_generator_injective d) params hash extract,
-    fun S hS r pred A =>
-      (blsBeacon_biasAdvantage_eq_zero (P.pair_right_generator_injective d) params hash extract hS r
-        pred A).1⟩
+    fun S I hS hHon r pred A =>
+      let h := blsBeacon_biasAdvantage_eq_zero (P.pair_right_generator_injective d) params hash
+        extract hS hHon r pred A
+      ⟨h.1, h.2.2⟩⟩
 
 /-! Negative boundary witness showing why `proofUnforgeabilityGame` does NOT capture `extractOutput`
 unpredictability: both the constant-output beacon (`extract := fun _ => false`) and the injective
@@ -731,11 +838,12 @@ abbrev WordBeaconProofForger (P : PairingGroupFamily) : Type :=
   IsOraclePPTOn (BLS.encThreshBLSPublicInput P) (encProd encNat encBits)
     (fun x => A x.secParam x.groupParameters x.commitments x.corruptShares)
 
-/-- Stateful oracle for the word-level threshold BLS beacon raw-proof unforgeability game: hash
-queries consult `ROMSignature.oracle (P.G₀.Carrier d)`; partial-evaluation queries decode
-`(i, round)` via `(Decoder.nat.pair Decoder.nat).decode`, return `[]` without querying or logging
-when `N ≤ i`, and otherwise return `P.G₀.encode d (share_i • H(encNat round))`, logging `round` iff
-`i ∉ corrupt`. -/
+/-- Stateful oracle for the word-level static-corruption per-round-fresh threshold BLS beacon
+raw-proof unforgeability game: hash queries consult `ROMSignature.oracle (P.G₀.Carrier d)`;
+partial-evaluation queries decode `(i, round)` via `(Decoder.nat.pair Decoder.nat).decode`,
+enforce canonical `encProd encNat encNat` framing and `i < N` (returning `[]` without modifying
+state otherwise), and otherwise return `P.G₀.encode d (share_i • H(encNat round))`, logging
+`round` iff `i ∉ corrupt`. -/
 @[expose] noncomputable def wordBLSBeaconOracle (P : PairingGroupFamily) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] {N t : ℕ} (ht : t < N) (hNq : N < P.G₀.order d)
     (corrupt : List ℕ) (α : ZMod (P.G₀.order d))
@@ -748,23 +856,62 @@ when `N ≤ i`, and otherwise return `P.G₀.encode d (share_i • H(encNat roun
       return (P.G₀.encode d h, (cache', queried))
   | (.partialEval, payload), (cache, queried) =>
       let decoded := (Decoder.nat.pair Decoder.nat).decode payload
-      if hi : decoded.1 < N then do
-        let (h, cache') ← ROMSignature.oracle (P.G₀.Carrier d) (encNat decoded.2) cache
-        let s :=
-          letI : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
-          Shamir.share (Shamir.zmodShamirParams ht hNq) r α ⟨decoded.1, hi⟩
-        let queried' := if corrupt.contains decoded.1 then queried else decoded.2 :: queried
-        return (P.G₀.encode d (s • h), (cache', queried'))
+      if encProd encNat encNat decoded == payload then
+        if hi : decoded.1 < N then do
+          let (h, cache') ← ROMSignature.oracle (P.G₀.Carrier d) (encNat decoded.2) cache
+          let s :=
+            letI : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+            Shamir.share (Shamir.zmodShamirParams ht hNq) r α ⟨decoded.1, hi⟩
+          let queried' := if corrupt.contains decoded.1 then queried else decoded.2 :: queried
+          return (P.G₀.encode d (s • h), (cache', queried'))
+        else
+          PMF.pure ([], (cache, queried))
       else
         PMF.pure ([], (cache, queried))
 
-/-- **Word-level static-corruption threshold BLS beacon raw-proof unforgeability game** (trusted
-Feldman dealing, deterministic schedule `cfg`, per-round freshness; verifies only the raw BLS
-proof/signature without modeling `extractOutput` or an output-extraction random oracle `H_out`):
-samples the master secret `α` and `t` Shamir tail coefficients via `sampleExp`, runs `A` with
-adaptive `partialEval` and `hash` oracles, and accepts iff `(round*, proof*)` verifies under
-`P.blsNativeROMScheme n d` on message `encNat round*` and `round*` was never queried to an honest
-party (`i ∉ cfg.corrupt n`). -/
+/-- Distinct honest party indices queried on `round` in a quota-tracking beacon log. -/
+@[expose] def honestBeaconEvaluators (round : ℕ) (log : List (ℕ × ℕ)) : Finset ℕ :=
+  BLS.honestQueriedOn round log
+
+/-- Stateful quota-tracking oracle for the word-level threshold BLS beacon game: enforces canonical
+`encProd encNat encNat` framing and `i < N`, returning `P.G₀.encode d (share_i • H(encNat round))`
+and recording `(i, round)` iff `i ∉ corrupt`. -/
+@[expose] noncomputable def wordBLSBeaconQuotaOracle (P : PairingGroupFamily) (d : P.G₀.Desc)
+    [Fintype (P.G₀.Carrier d)] {N t : ℕ} (ht : t < N) (hNq : N < P.G₀.order d)
+    (corrupt : List ℕ) (α : ZMod (P.G₀.order d))
+    (r : letI : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+      Shamir.Randomness (Shamir.zmodShamirParams ht hNq)) :
+    BeaconOracleOp × List Bool →
+      StateT (List (List Bool × P.G₀.Carrier d) × List (ℕ × ℕ)) PMF (List Bool)
+  | (.hash, m), (cache, log) => do
+      let (h, cache') ← ROMSignature.oracle (P.G₀.Carrier d) m cache
+      return (P.G₀.encode d h, (cache', log))
+  | (.partialEval, payload), (cache, log) =>
+      let decoded := (Decoder.nat.pair Decoder.nat).decode payload
+      if encProd encNat encNat decoded == payload then
+        if hi : decoded.1 < N then do
+          let (h, cache') ← ROMSignature.oracle (P.G₀.Carrier d) (encNat decoded.2) cache
+          let s :=
+            letI : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+            Shamir.share (Shamir.zmodShamirParams ht hNq) r α ⟨decoded.1, hi⟩
+          let log' := if corrupt.contains decoded.1 then log else (decoded.1, decoded.2) :: log
+          return (P.G₀.encode d (s • h), (cache', log'))
+        else
+          PMF.pure ([], (cache, log))
+      else
+        PMF.pure ([], (cache, log))
+
+/-- **Word-level static-corruption per-round-fresh threshold BLS beacon raw-proof unforgeability
+game** (trusted Feldman dealing, deterministic schedule `cfg`, zero-honest-query per-round
+freshness, random-oracle model; verifies only the raw BLS proof/signature without modeling
+`extractOutput` or an output-extraction random oracle `H_out`): samples a nonzero master secret
+`α ← P.G₁.toFamily.sampleNonzeroExp n d` and a non-degenerate Shamir tail via
+`BLS.sampleShamirTail`, runs `A` with adaptive `partialEval` (`wordBLSBeaconOracle`, canonical
+`encProd encNat encNat` framing) and `hash` oracles, and accepts iff `(round*, proof*)` passes
+`BLS.threshBLSVerifyDigest` (rejecting zero digests and identity keys) on message `encNat round*`
+and `round*` was never queried to an honest party (`i ∉ cfg.corrupt n`). When
+`(cfg.corrupt n).length < cfg.threshold n`, this freshness rule is strictly weaker than Attack
+Game 22.9 threshold-quota freshness (`blsBeaconQuotaProofUnforgeabilityGame`). -/
 @[expose] noncomputable def blsBeaconProofUnforgeabilityGame (P : DecodablePairingGroupFamily)
     (cfg : BLS.ThreshBLSSchedule P.toPairingGroupFamily)
     [∀ n, Fintype (P.G₀.Carrier (cfg.description n))]
@@ -772,8 +919,8 @@ party (`i ∉ cfg.corrupt n`). -/
   let d := cfg.description n
   letI : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   let params := Shamir.zmodShamirParams (cfg.threshold_lt_numParties n) (cfg.numParties_lt_order n)
-  (ProbComp.eval (P.G₁.toFamily.sampleExp n d)).bind fun αNat =>
-    (ProbComp.eval (OracleComp.replicate (cfg.threshold n) (P.G₀.sampleExp n d))).bind fun rNats =>
+  (ProbComp.eval (P.G₁.toFamily.sampleNonzeroExp n d)).bind fun αNat =>
+    (ProbComp.eval (BLS.sampleShamirTail P.G₀ n d (cfg.threshold n))).bind fun rNats =>
       let α : ZMod (P.G₀.order d) := αNat
       let r : Shamir.Randomness params := fun k => (rNats.getD k.val 0 : ZMod (P.G₀.order d))
       let C := Shamir.Feldman.commit params (P.G₁.generator d) r α
@@ -785,31 +932,112 @@ party (`i ∉ cfg.corrupt n`). -/
             (cfg.numParties_lt_order n) (cfg.corrupt n) α r)
           (A n d commitWords corruptShares) ([], [])).bind
         fun ⟨⟨roundStar, proofStar⟩, ⟨cache, queried⟩⟩ =>
-        ((OracleComp.interpret (ROMSignature.oracle (P.G₀.Carrier d))
-          ((P.blsNativeROMScheme n d).verify (P.G₁.encode d (α • P.G₁.generator d))
-            (encNat roundStar) proofStar)).run cache).map fun ⟨verified, _⟩ =>
-              verified && !queried.contains roundStar
+        (ROMSignature.oracle (P.G₀.Carrier d) (encNat roundStar) cache).map fun ⟨h, _⟩ =>
+          BLS.threshBLSVerifyDigest P d (P.G₁.encode d (α • P.G₁.generator d)) h proofStar &&
+            !queried.contains roundStar
 
-/-- **Asymptotic threshold BLS beacon raw-proof unforgeability** (raw BLS proof/signature
-unforgeability only; does not establish `extractOutput` unpredictability or `H_out(σ)` output
-pseudorandomness): every uniform strict oracle-PPT `WordBeaconProofForger` wins
+/-- **Static-corruption trusted-dealer per-round-freshness threshold BLS beacon raw-proof
+unforgeability** (static corruption, trusted Feldman dealing, deterministic polynomial-time
+schedule `cfg`, zero-honest-query per-round freshness, random-oracle model; raw BLS proof/signature
+unforgeability only, NOT `extractOutput` unpredictability or `H_out(σ)` output pseudorandomness):
+every uniform strict oracle-PPT `WordBeaconProofForger` wins
 `blsBeaconProofUnforgeabilityGame P cfg A n` with negligible probability. -/
-@[expose] def BLSBeaconProofUnforgeable (P : DecodablePairingGroupFamily)
+@[expose] def StaticPerRoundFreshBLSBeaconProofUnforgeable (P : DecodablePairingGroupFamily)
     (cfg : BLS.ThreshBLSSchedule P.toPairingGroupFamily)
     [∀ n, Fintype (P.G₀.Carrier (cfg.description n))] : Prop :=
   ∀ A : WordBeaconProofForger P.toPairingGroupFamily, A.IsOraclePPT →
     Negligible fun n => Game.succProbability (blsBeaconProofUnforgeabilityGame P cfg A n)
 
+/-- **Word-level static-corruption threshold-quota BLS beacon raw-proof unforgeability game**
+(trusted Feldman dealing, deterministic schedule `cfg`, Attack Game 22.9 threshold-quota freshness,
+random-oracle model; raw proof only): identical to `blsBeaconProofUnforgeabilityGame` except
+honest partial evaluations record `(i, round)` and freshness requires
+`(cfg.corrupt n).length + (honestBeaconEvaluators round* log).card ≤ cfg.threshold n`. -/
+@[expose] noncomputable def blsBeaconQuotaProofUnforgeabilityGame (P : DecodablePairingGroupFamily)
+    (cfg : BLS.ThreshBLSSchedule P.toPairingGroupFamily)
+    [∀ n, Fintype (P.G₀.Carrier (cfg.description n))]
+    (A : WordBeaconProofForger P.toPairingGroupFamily) (n : ℕ) : Game :=
+  let d := cfg.description n
+  letI : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+  let params := Shamir.zmodShamirParams (cfg.threshold_lt_numParties n) (cfg.numParties_lt_order n)
+  (ProbComp.eval (P.G₁.toFamily.sampleNonzeroExp n d)).bind fun αNat =>
+    (ProbComp.eval (BLS.sampleShamirTail P.G₀ n d (cfg.threshold n))).bind fun rNats =>
+      let α : ZMod (P.G₀.order d) := αNat
+      let r : Shamir.Randomness params := fun k => (rNats.getD k.val 0 : ZMod (P.G₀.order d))
+      let C := Shamir.Feldman.commit params (P.G₁.generator d) r α
+      let commitWords := List.ofFn fun k : Fin (cfg.threshold n + 1) => P.G₁.encode d (C k)
+      let corruptShares := (cfg.corrupt n).map fun i =>
+        if hi : i < cfg.numParties n then (Shamir.share params r α ⟨i, hi⟩).val else 0
+      (ProbOracleComp.runWith
+          (wordBLSBeaconQuotaOracle P.toPairingGroupFamily d (cfg.threshold_lt_numParties n)
+            (cfg.numParties_lt_order n) (cfg.corrupt n) α r)
+          (A n d commitWords corruptShares) ([], [])).bind
+        fun ⟨⟨roundStar, proofStar⟩, ⟨cache, log⟩⟩ =>
+        (ROMSignature.oracle (P.G₀.Carrier d) (encNat roundStar) cache).map fun ⟨h, _⟩ =>
+          BLS.threshBLSVerifyDigest P d (P.G₁.encode d (α • P.G₁.generator d)) h proofStar &&
+            decide ((cfg.corrupt n).length + (honestBeaconEvaluators roundStar log).card ≤
+              cfg.threshold n)
+
+/-- **Static-corruption trusted-dealer threshold-quota BLS beacon raw-proof unforgeability**
+(static corruption, trusted Feldman dealing, deterministic polynomial-time schedule `cfg`,
+threshold-quota freshness `|corrupt n| + |honestBeaconEvaluators round* log| ≤ threshold n`,
+random-oracle model; raw BLS proof/signature unforgeability only, NOT `extractOutput`
+unpredictability or `H_out(σ)` output pseudorandomness): every uniform strict oracle-PPT
+`WordBeaconProofForger` wins `blsBeaconQuotaProofUnforgeabilityGame P cfg A n` with negligible
+probability. -/
+@[expose] def StaticBLSBeaconProofUnforgeable (P : DecodablePairingGroupFamily)
+    (cfg : BLS.ThreshBLSSchedule P.toPairingGroupFamily)
+    [∀ n, Fintype (P.G₀.Carrier (cfg.description n))] : Prop :=
+  ∀ A : WordBeaconProofForger P.toPairingGroupFamily, A.IsOraclePPT →
+    Negligible fun n => Game.succProbability (blsBeaconQuotaProofUnforgeabilityGame P cfg A n)
+
+/-- At maximal static coalitions `(cfg.corrupt n).length = cfg.threshold n`, threshold-quota
+freshness and zero-honest-query per-round freshness coincide identically:
+`blsBeaconQuotaProofUnforgeabilityGame P cfg A n = blsBeaconProofUnforgeabilityGame P cfg A n`. -/
+theorem blsBeaconQuotaGame_eq_of_maximalCorrupt
+    (P : DecodablePairingGroupFamily) (cfg : BLS.ThreshBLSSchedule P.toPairingGroupFamily)
+    [∀ n, Fintype (P.G₀.Carrier (cfg.description n))]
+    (A : WordBeaconProofForger P.toPairingGroupFamily) (n : ℕ)
+    (hmax : (cfg.corrupt n).length = cfg.threshold n) :
+    blsBeaconQuotaProofUnforgeabilityGame P cfg A n =
+      blsBeaconProofUnforgeabilityGame P cfg A n := by
+  unfold blsBeaconQuotaProofUnforgeabilityGame blsBeaconProofUnforgeabilityGame
+  peel_binds αNat rNats
+  dsimp only [honestBeaconEvaluators]
+  refine BLS.runWith_quota_bind_eq_of_maximal
+    (spec := fun _ : BeaconOracleOp × List Bool => List Bool)
+    (wordBLSBeaconQuotaOracle P.toPairingGroupFamily (cfg.description n)
+      (cfg.threshold_lt_numParties n) (cfg.numParties_lt_order n) (cfg.corrupt n)
+      (αNat : ZMod (P.G₀.order (cfg.description n))) _)
+    (wordBLSBeaconOracle P.toPairingGroupFamily (cfg.description n)
+      (cfg.threshold_lt_numParties n) (cfg.numParties_lt_order n) (cfg.corrupt n)
+      (αNat : ZMod (P.G₀.order (cfg.description n))) _) ?_ _ []
+    (fun r c => Protocols.ROMSignature.oracle (P.G₀.Carrier (cfg.description n)) (encNat r) c)
+    (fun _ s y => BLS.threshBLSVerifyDigest P (cfg.description n)
+      (P.G₁.encode (cfg.description n)
+        ((αNat : ZMod (P.G₀.order (cfg.description n))) • P.G₁.generator (cfg.description n)))
+      y.1 s) hmax
+  rintro ⟨op, _⟩ ⟨_, _⟩
+  cases op with
+  | hash => simp [wordBLSBeaconQuotaOracle, wordBLSBeaconOracle, pmf_norm]
+  | partialEval =>
+    simp only [wordBLSBeaconQuotaOracle, wordBLSBeaconOracle]
+    split_ifs <;> simp [pmf_norm]
+
 /-- Stateless oracle adapter translating `BeaconOracleOp` queries into `BLS.ThreshBLSOracleOp`
-queries by encoding round numbers via `encNat` and bounding replies to `P.G₀.elemLenBound d`. -/
+queries by enforcing canonical `encProd encNat encNat` framing, encoding round numbers via
+`encNat`, and bounding replies to `P.G₀.elemLenBound d`. -/
 private noncomputable def beaconToThreshBLSHandler (P : PairingGroupFamily) (d : P.G₀.Desc) :
     BeaconOracleOp × List Bool → FunctionOracleComp BLS.ThreshBLSOracleOp (List Bool)
   | (.hash, m) =>
       List.take (P.G₀.elemLenBound d) <$> ProbOracleComp.query (BLS.ThreshBLSOracleOp.hash, m)
   | (.partialEval, payload) =>
       let decoded := (Decoder.nat.pair Decoder.nat).decode payload
-      List.take (P.G₀.elemLenBound d) <$> ProbOracleComp.query
-        (BLS.ThreshBLSOracleOp.partialSign, encProd encNat encBits (decoded.1, encNat decoded.2))
+      if encProd encNat encNat decoded == payload then
+        List.take (P.G₀.elemLenBound d) <$> ProbOracleComp.query
+          (BLS.ThreshBLSOracleOp.partialSign, encProd encNat encBits (decoded.1, encNat decoded.2))
+      else
+        pure []
 
 /-- **Explicit uniform strict oracle-PPT reduction** from a threshold BLS beacon proof forger to a
 static-corruption threshold BLS EUF-CMA forger (`BLS.WordThreshBLSForger`): translates each
@@ -826,15 +1054,7 @@ private theorem isOraclePPTOn_beaconToThreshBLSHandler (P : PairingGroupFamily) 
       (encStatelessHandlerCall (BLS.encThreshBLSPublicInput P) (encFinEnum BeaconOracleOp)) encBits
       (fun ⟨caller, req⟩ => beaconToThreshBLSHandler P caller.groupParameters req) := by
   have _ := (Decoder.nat.pair Decoder.nat).computableInPolyTime
-  refine (IsOraclePPTOn.finite_cases (tagEncoding := encFinEnum BeaconOracleOp)
-    (tag := fun ⟨_, op, _⟩ => op)
-    (branch := fun op ⟨caller, _, word⟩ =>
-      beaconToThreshBLSHandler P caller.groupParameters (op, word))
-    (by realize_ppt [encStatelessHandlerCall]) fun op => ?_).congr
-    fun _ _ _ _ => rfl
-  cases op with
-  | hash => realize_ppt [beaconToThreshBLSHandler, encStatelessHandlerCall]
-  | partialEval => realize_ppt [beaconToThreshBLSHandler, encStatelessHandlerCall]
+  realize_oracle_ppt [beaconToThreshBLSHandler]
 
 /-- **Uniform strict oracle-PPT certificate**: `beaconProofForgerToThreshBLSForger A` is
 `BLS.WordThreshBLSForger.IsOraclePPT` whenever `A` is `WordBeaconProofForger.IsOraclePPT`. -/
@@ -870,14 +1090,19 @@ private theorem beaconToThreshBLS_step_sim (P : PairingGroupFamily) (d : P.G₀.
     exact Probability.PMF.bind_congr_on_support _ _ _ fun ⟨h, _⟩ _ => by
       simp [List.take_of_length_le (P.G₀.length_encode_le_elemLenBound d h)]
   | partialEval =>
-    simp only [wordBLSBeaconOracle, beaconToThreshBLSHandler, BLS.wordThreshBLSOracle,
-      runWith_norm, (Decoder.nat.pair Decoder.bits).decode_enc]
-    by_cases hi : ((Decoder.nat.pair Decoder.nat).decode word).1 < N
-    · simp only [hi, ↓reduceDIte, pmf_norm]
-      refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨h, _⟩ _ => ?_
-      split_ifs <;>
-        simp [List.take_of_length_le (P.G₀.length_encode_le_elemLenBound d _)]
-    · simp [hi, pmf_norm]
+    simp only [wordBLSBeaconOracle, beaconToThreshBLSHandler]
+    by_cases hcanon : encProd encNat encNat ((Decoder.nat.pair Decoder.nat).decode word) = word
+    · simp only [hcanon, beq_self_eq_true, ↓reduceIte, BLS.wordThreshBLSOracle, runWith_norm,
+        (Decoder.nat.pair Decoder.bits).decode_enc]
+      by_cases hi : ((Decoder.nat.pair Decoder.nat).decode word).1 < N
+      · simp only [hi, ↓reduceDIte, pmf_norm]
+        refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨h, _⟩ _ => ?_
+        split_ifs <;>
+          simp [List.take_of_length_le (P.G₀.length_encode_le_elemLenBound d _)]
+      · simp [hi, pmf_norm]
+    · have hcanon' : (encProd encNat encNat ((Decoder.nat.pair Decoder.nat).decode word) == word) =
+          false := beq_eq_false_iff_ne.mpr hcanon
+      simp only [hcanon', Bool.false_eq_true, ↓reduceIte, runWith_norm, pmf_norm]
 
 /-- **Exact zero-loss game identity**: `blsBeaconProofUnforgeabilityGame` has the exact same
 distribution as `BLS.wordThreshBLSEufCmaGame` run on `beaconProofForgerToThreshBLSForger A`. -/
@@ -919,26 +1144,47 @@ theorem blsBeaconProofUnforgeabilityGame_eq_threshBLSEufCmaGame (P : DecodablePa
     fun ⟨⟨roundStar, proofStar⟩, ⟨cache, queried⟩⟩ _ => ?_
   simp only [Function.comp_def, Prod.map_apply, id_eq]
   congr 1
-  funext ⟨verified, _⟩
+  funext ⟨h, _⟩
   have hmem : (queried.map encNat).contains (encNat roundStar) = queried.contains roundStar := by
     simp [List.contains_eq_mem]
   rw [hmem]
 
-/-- **Asymptotic raw round-proof unforgeability of the threshold BLS beacon under `CoCDH`** (proves
-only raw BLS proof/signature unforgeability, NOT `extractOutput` unpredictability or `drand`-style
-`H_out(σ)` output pseudorandomness): under `PrimeOrderGroupFamily.CoCDH` (zero new hardness
-assumptions), every uniform strict oracle-PPT `WordBeaconProofForger` succeeds in
-`blsBeaconProofUnforgeabilityGame` with negligible probability. -/
-theorem CoCDH.blsBeaconProofUnforgeable (P : DecodablePairingGroupFamily)
+/-- **Static-corruption trusted-dealer per-round-freshness threshold BLS beacon raw-proof
+unforgeability under `CoCDH`** (static corruption, trusted Feldman dealing with nonzero master key
+and non-degenerate Shamir tail, deterministic polynomial-time schedule `cfg`, zero-honest-query
+per-round freshness, random-oracle model; raw BLS proof/signature unforgeability only, NOT
+`extractOutput` unpredictability or `drand`-style `H_out(σ)` output pseudorandomness): under
+`PrimeOrderGroupFamily.CoCDH` (zero new hardness assumptions), every uniform strict oracle-PPT
+`WordBeaconProofForger` succeeds in `blsBeaconProofUnforgeabilityGame` with negligible probability.
+-/
+theorem CoCDH.staticPerRoundFreshBLSBeaconProofUnforgeable (P : DecodablePairingGroupFamily)
     (cfg : BLS.ThreshBLSSchedule P.toPairingGroupFamily)
     [∀ n, Fintype (P.G₀.Carrier (cfg.description n))]
     (hCoCDH : P.G₀.CoCDH P.G₁ fun n => PMF.pure (cfg.description n)) :
-    BLSBeaconProofUnforgeable P cfg := by
+    StaticPerRoundFreshBLSBeaconProofUnforgeable P cfg := by
   intro A hA
-  have hneg := BLS.CoCDH.staticThreshBLSEUFCMA P cfg hCoCDH
+  have hneg := BLS.CoCDH.staticPerMessageFreshThreshBLSEUFCMA P cfg hCoCDH
     (beaconProofForgerToThreshBLSForger A) (isOraclePPT_beaconProofForgerToThreshBLSForger hA)
   exact hneg.congr fun n => by
     rw [blsBeaconProofUnforgeabilityGame_eq_threshBLSEufCmaGame P cfg A n]
+
+/-- **Static-corruption trusted-dealer threshold-quota BLS beacon raw-proof unforgeability under
+`CoCDH` at maximal static coalitions** (static corruption, trusted Feldman dealing with nonzero
+master key and non-degenerate Shamir tail, deterministic polynomial-time schedule `cfg` with
+`(cfg.corrupt n).length = cfg.threshold n`, Attack Game 22.9 threshold-quota freshness,
+random-oracle model; raw BLS proof/signature unforgeability only, NOT `extractOutput`
+unpredictability or `H_out(σ)` output pseudorandomness): under `PrimeOrderGroupFamily.CoCDH`, every
+uniform strict oracle-PPT `WordBeaconProofForger` succeeds in
+`blsBeaconQuotaProofUnforgeabilityGame` with negligible probability. -/
+theorem CoCDH.staticBLSBeaconProofUnforgeable (P : DecodablePairingGroupFamily)
+    (cfg : BLS.ThreshBLSSchedule P.toPairingGroupFamily)
+    [∀ n, Fintype (P.G₀.Carrier (cfg.description n))]
+    (hmax : ∀ n, (cfg.corrupt n).length = cfg.threshold n)
+    (hCoCDH : P.G₀.CoCDH P.G₁ fun n => PMF.pure (cfg.description n)) :
+    StaticBLSBeaconProofUnforgeable P cfg := by
+  intro A hA
+  exact (CoCDH.staticPerRoundFreshBLSBeaconProofUnforgeable P cfg hCoCDH A hA).congr fun n => by
+    rw [blsBeaconQuotaGame_eq_of_maximalCorrupt P cfg A n (hmax n)]
 
 /-! Freshness-boundary oracle-PPT witness (`= 0`) on `blsBeaconProofUnforgeabilityGame`: when
 `honestParty < cfg.numParties n` and `honestParty ∉ cfg.corrupt n`, querying `.partialEval` on
@@ -967,8 +1213,8 @@ private example (P : DecodablePairingGroupFamily)
       (encProd encNat encNat (honestParty, roundStar)) = (honestParty, roundStar) :=
     (Decoder.nat.pair Decoder.nat).decode_enc (honestParty, roundStar)
   refine ⟨hA, Game.succProbability_eq_zero_of_support fun b hb => ?_⟩
-  supp_cases hb [blsBeaconProofUnforgeabilityGame, A, runWith_norm, wordBLSBeaconOracle, hdec, hlt,
-    hcontains, Bool.false_eq_true]
+  supp_cases hb [blsBeaconProofUnforgeabilityGame, A, runWith_norm, wordBLSBeaconOracle, hdec,
+    beq_self_eq_true, ↓reduceIte, hlt, hcontains, Bool.false_eq_true]
   simp
 
 end AsymptoticBLSBeacon
@@ -1050,19 +1296,20 @@ theorem xorBeacon_honestBeaconGame_eq_uniform (iStar : Party) (r : Round) (P : G
     ← PMF.map_comp, xorBeacon_honest_sum_uniform iStar]
 
 /-- **Checked last-revealer grinding attack (`Game.succProbability = 1`)**: for any `target` with
-`P target = true`, `lastRevealerGrindingAttacker` forces `P(output) = true` with probability `1`. -/
+`P target = true`, `lastRevealerGrindingAttacker` (with corrupt last revealer `{iStar}`) forces
+`P(output) = true` with probability `1`. -/
 theorem xorBeacon_grinding_succProbability_eq_one (iStar : Party) (r : Round) (P : G → Bool)
     {target : G} (htarget : P target = true) :
     Game.succProbability
-        ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r P
-          (lastRevealerGrindingAttacker iStar target)) = 1 ∧
-      Pr[(xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r P
-          (lastRevealerGrindingAttacker iStar target)] = 1 := by
-  have hsupp : ∀ b ∈ ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r P
-      (lastRevealerGrindingAttacker iStar target)).support, b = true := by
+        ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame {iStar} r
+          (fun o => o.elim false P) (lastRevealerGrindingAttacker iStar target)) = 1 ∧
+      Pr[(xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame {iStar} r
+          (fun o => o.elim false P) (lastRevealerGrindingAttacker iStar target)] = 1 := by
+  have hsupp : ∀ b ∈ ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame {iStar} r
+      (fun o => o.elim false P) (lastRevealerGrindingAttacker iStar target)).support, b = true := by
     intro b hb
-    supp_cases hb [ThresholdBeacon.beaconBiasGame, xorBeacon, lastRevealerGrindingAttacker] with
-      ⟨_, ⟨z, rfl⟩, rfl⟩
+    supp_cases hb [ThresholdBeacon.beaconBiasGame, ThresholdBeacon.beaconOutcomeWithAbort,
+      xorBeacon, lastRevealerGrindingAttacker] with ⟨_, ⟨z, rfl⟩, rfl⟩
     have hver : ∀ i : {j : Party // j ≠ iStar},
         (if hi : i.val = iStar then target - ∑ j : {j : Party // j ≠ iStar}, z j.val
           else z i.val) = z i.val := fun i => by simp [i.property]
@@ -1074,7 +1321,7 @@ theorem xorBeacon_grinding_succProbability_eq_one (iStar : Party) (r : Round) (P
         Finset.sum_subtype (Finset.univ.erase iStar) (p := (· ≠ iStar)) (fun _ => by simp) z,
         sub_add_cancel]
     dsimp only
-    simp only [hver, implies_true, ↓reduceIte, hsum, htarget]
+    simp only [hver, implies_true, ↓reduceIte, Option.elim_some, hsum, htarget]
   exact ⟨Game.succProbability_eq_one_of_support hsupp, Game.pr_eq_one_of_support hsupp⟩
 
 /-- **Checked last-revealer steering witness (`Game.advantage = 1`)**: when `P y₁ = true` and
@@ -1082,7 +1329,8 @@ theorem xorBeacon_grinding_succProbability_eq_one (iStar : Party) (r : Round) (P
 exact `beaconSteeringAdvantage = 1`. -/
 theorem xorBeacon_grinding_steeringAdvantage_eq_one (iStar : Party) (r : Round) (P : G → Bool)
     {y₁ y₀ : G} (hy₁ : P y₁ = true) (hy₀ : P y₀ = false) :
-    (xorBeacon (G := G) (Round := Round) iStar).beaconSteeringAdvantage Finset.univ r P
+    (xorBeacon (G := G) (Round := Round) iStar).beaconSteeringAdvantage {iStar} r
+      (fun o => o.elim false P)
       (lastRevealerGrindingAttacker iStar y₁) (lastRevealerGrindingAttacker iStar y₀) = 1 := by
   have h1 := Game.succProbability_eq_one_iff.mp
     (xorBeacon_grinding_succProbability_eq_one (Round := Round) iStar r P hy₁).1
@@ -1091,11 +1339,17 @@ theorem xorBeacon_grinding_steeringAdvantage_eq_one (iStar : Party) (r : Round) 
       (fun y => !(P y)) (target := y₀) (by simp [hy₀])).1
   refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm
     (fun b hb => (PMF.mem_support_pure_iff _ _).mp (h1 ▸ hb)) fun b hb => ?_
-  have hmem : (!b) ∈ ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r
-      (fun y => !(P y)) (lastRevealerGrindingAttacker iStar y₀)).support := by
+  have hmem : (!b) ∈ ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame {iStar} r
+      (fun o => o.elim false fun y => !(P y)) (lastRevealerGrindingAttacker iStar y₀)).support := by
     supp_cases hb [ThresholdBeacon.beaconBiasGame] with ⟨s, hs, π, hπ, rfl⟩
-    exact (PMF.mem_support_bind_iff _ _ _).mpr ⟨s, hs, (PMF.mem_support_map_iff _ _ _).mpr
-      ⟨π, hπ, rfl⟩⟩
+    refine (PMF.mem_support_bind_iff _ _ _).mpr ⟨s, hs, (PMF.mem_support_map_iff _ _ _).mpr
+      ⟨π, hπ, ?_⟩⟩
+    have hver : (xorBeacon (G := G) (Round := Round) iStar).verifyOutput s.pk r π := by
+      simp only [lastRevealerGrindingAttacker, PMF.mem_support_pure_iff] at hπ
+      subst hπ
+      intro i
+      simp [i.property]
+    simp [ThresholdBeacon.beaconOutcomeWithAbort, hver]
   simpa [h0] using hmem
 
 /-- For any balanced predicate `P` on `G`, `lastRevealerGrindingAttacker` raises `Pr[P = true]`
@@ -1103,11 +1357,11 @@ from `1 / 2` to `1`, achieving `beaconBiasAdvantage = 1 / 2`. -/
 theorem xorBeacon_grinding_biasAdvantage_balanced (iStar : Party) (r : Round) (P : G → Bool)
     (hbal : 2 * (Finset.univ.filter fun y : G => P y = true).card = Fintype.card G)
     {y₁ : G} (hy₁ : P y₁ = true) :
-    Pr[(xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r P
-        (lastRevealerGrindingAttacker iStar y₁)] = 1 ∧
+    Pr[(xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame {iStar} r
+        (fun o => o.elim false P) (lastRevealerGrindingAttacker iStar y₁)] = 1 ∧
       Pr[(xorBeacon (G := G) (Round := Round) iStar).honestBeaconGame Finset.univ r P] = 1 / 2 ∧
-      (xorBeacon (G := G) (Round := Round) iStar).beaconBiasAdvantage Finset.univ r P
-        (lastRevealerGrindingAttacker iStar y₁) = 1 / 2 := by
+      (xorBeacon (G := G) (Round := Round) iStar).beaconBiasAdvantage Finset.univ {iStar} r
+        (fun o => o.elim false P) (lastRevealerGrindingAttacker iStar y₁) = 1 / 2 := by
   have h1 := (xorBeacon_grinding_succProbability_eq_one (Round := Round) iStar r P hy₁).2
   have hunif : Pr[(xorBeacon (G := G) (Round := Round) iStar).honestBeaconGame Finset.univ r P] =
       1 / 2 := by
@@ -1125,7 +1379,8 @@ theorem xorBeacon_grinding_biasAdvantage_balanced (iStar : Party) (r : Round) (P
     field_simp
   refine ⟨h1, hunif, ?_⟩
   apply NNReal.coe_injective
-  rw [ThresholdBeacon.coe_beaconBiasAdvantage, h1, hunif]
+  rw [ThresholdBeacon.coe_beaconBiasAdvantage, h1, show ((fun o => o.elim false P) ∘ some) = P from
+    rfl, hunif]
   norm_num
 
 /-- `xorBeacon` is not unique whenever `G` is nontrivial (`∃ x : G, x ≠ 0`). -/
@@ -1178,12 +1433,13 @@ a rushing last revealer `iStar` may either reveal or abort (leaving the honest p
 private theorem abortableXorBeacon_rushing_dist_eq (g : G)
     (hg : Function.Surjective fun a : F => a • g) (iStar : Party)
     (hH : (Finset.univ.erase iStar).Nonempty) (r : Round) (P : G → Bool) :
-    (abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasGame Finset.univ r P
-        (rushingAbortBeaconAttacker iStar P) =
+    (abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasGame {iStar} r
+        (fun o => o.elim false P) (rushingAbortBeaconAttacker iStar P) =
       (DKG.GJKR.rushingBiasKeyDist F g P).map P := by
   classical
   rw [← DKG.GJKR.rushingJointPublicKeyDist_eq g hg P iStar hH, PMF.map_comp]
-  unfold ThresholdBeacon.beaconBiasGame abortableXorBeacon rushingAbortBeaconAttacker
+  unfold ThresholdBeacon.beaconBiasGame ThresholdBeacon.beaconOutcomeWithAbort
+    abortableXorBeacon rushingAbortBeaconAttacker
   simp only [PMF.bind_map, PMF.pure_map, Function.comp_def, id_eq]
   rw [← PMF.bind_pure_comp]
   congr 1
@@ -1198,8 +1454,8 @@ of density `p` to `Pr = 2p - p²`. -/
 theorem abortableXorBeacon_rushingAbort_prob_eq (g : G)
     (hg : Function.Surjective fun a : F => a • g) (iStar : Party)
     (hH : (Finset.univ.erase iStar).Nonempty) (r : Round) (P : G → Bool) :
-    Pr[(abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasGame Finset.univ r P
-        (rushingAbortBeaconAttacker iStar P)] =
+    Pr[(abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasGame {iStar} r
+        (fun o => o.elim false P) (rushingAbortBeaconAttacker iStar P)] =
       2 * ((Finset.univ.filter fun y : G => P y = true).dens : ℝ) -
         ((Finset.univ.filter fun y : G => P y = true).dens : ℝ) ^ 2 := by
   rw [abortableXorBeacon_rushing_dist_eq g hg iStar hH r P, ← PMF.toOuterMeasure_apply_singleton,
@@ -1212,19 +1468,19 @@ theorem abortableXorBeacon_rushingAbort_balanced (g : G)
     (hg : Function.Surjective fun a : F => a • g) (iStar : Party)
     (hH : (Finset.univ.erase iStar).Nonempty) (r : Round) (P : G → Bool)
     (hbal : 2 * (Finset.univ.filter fun y : G => P y = true).card = Fintype.card G) :
-    Pr[(abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasGame Finset.univ r P
-        (rushingAbortBeaconAttacker iStar P)] = 3 / 4 ∧
+    Pr[(abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasGame {iStar} r
+        (fun o => o.elim false P) (rushingAbortBeaconAttacker iStar P)] = 3 / 4 ∧
       Pr[(abortableXorBeacon (F := F) (Round := Round) g iStar).honestBeaconGame Finset.univ r P] =
         1 / 2 ∧
-      (abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasAdvantage Finset.univ r P
-        (rushingAbortBeaconAttacker iStar P) = 1 / 4 := by
+      (abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasAdvantage Finset.univ {iStar}
+        r (fun o => o.elim false P) (rushingAbortBeaconAttacker iStar P) = 1 / 4 := by
   obtain ⟨hrush, hunif⟩ := DKG.GJKR.rushingBias_balanced (F := F) g hg P hbal
   have hprob : ∀ μ : PMF G, Pr[μ.map P] = (μ.toOuterMeasure {y | P y = true}).toReal := by
     intro μ
     rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
     rfl
-  have hr : Pr[(abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasGame Finset.univ r P
-      (rushingAbortBeaconAttacker iStar P)] = 3 / 4 := by
+  have hr : Pr[(abortableXorBeacon (F := F) (Round := Round) g iStar).beaconBiasGame {iStar} r
+      (fun o => o.elim false P) (rushingAbortBeaconAttacker iStar P)] = 3 / 4 := by
     rw [abortableXorBeacon_rushing_dist_eq g hg iStar hH r P, hprob, hrush]
   have hhon_dist : (abortableXorBeacon (F := F) (Round := Round) g iStar).honestBeaconGame
       Finset.univ r P = (PMF.uniformOfFintype G).map P := by
@@ -1248,7 +1504,8 @@ theorem abortableXorBeacon_rushingAbort_balanced (g : G)
     rw [hhon_dist, hprob, hunif]
   refine ⟨hr, hu, ?_⟩
   apply NNReal.coe_injective
-  rw [ThresholdBeacon.coe_beaconBiasAdvantage, hr, hu]
+  rw [ThresholdBeacon.coe_beaconBiasAdvantage, hr, show ((fun o => o.elim false P) ∘ some) = P from
+    rfl, hu]
   norm_num
 
 omit [Fintype G] in
@@ -1309,22 +1566,27 @@ achieve `Game.succProbability = 1` AND `beaconBiasAdvantage = 1`. -/
 /-- **Checked non-unique beacon attack (`Game.succProbability = 1`, `beaconBiasAdvantage = 1`,
 `beaconSteeringAdvantage = 1`)**. -/
 theorem nonUniqueBeacon_biasAdvantage_eq_one :
-    Game.succProbability (nonUniqueBeacon.beaconBiasGame Finset.univ () id nonUniqueFlipAttacker) =
+    Game.succProbability
+        (nonUniqueBeacon.beaconBiasGame ∅ () (fun o => o.elim false id) nonUniqueFlipAttacker) =
         1 ∧
-      Pr[nonUniqueBeacon.beaconBiasGame Finset.univ () id nonUniqueFlipAttacker] = 1 ∧
-      nonUniqueBeacon.beaconBiasAdvantage Finset.univ () id nonUniqueFlipAttacker = 1 ∧
-      nonUniqueBeacon.beaconSteeringAdvantage Finset.univ () id nonUniqueFlipAttacker
-        (fun _ => PMF.pure false) = 1 := by
-  have hatt : ∀ b ∈ (nonUniqueBeacon.beaconBiasGame Finset.univ () id
+      Pr[nonUniqueBeacon.beaconBiasGame ∅ () (fun o => o.elim false id) nonUniqueFlipAttacker] =
+        1 ∧
+      nonUniqueBeacon.beaconBiasAdvantage Finset.univ ∅ () (fun o => o.elim false id)
+        nonUniqueFlipAttacker = 1 ∧
+      nonUniqueBeacon.beaconSteeringAdvantage ∅ () (fun o => o.elim false id)
+        nonUniqueFlipAttacker (fun _ => PMF.pure false) = 1 := by
+  have hatt : ∀ b ∈ (nonUniqueBeacon.beaconBiasGame ∅ () (fun o => o.elim false id)
       nonUniqueFlipAttacker).support, b = true := fun b hb => by
-    supp_cases hb [ThresholdBeacon.beaconBiasGame, nonUniqueBeacon, nonUniqueFlipAttacker]
+    supp_cases hb [ThresholdBeacon.beaconBiasGame, ThresholdBeacon.beaconOutcomeWithAbort,
+      nonUniqueBeacon, nonUniqueFlipAttacker]
     simp
   refine ⟨Game.succProbability_eq_one_of_support hatt, Game.pr_eq_one_of_support hatt,
     Game.advantage_eq_one_of_support Bool.false_ne_true.symm hatt fun b hb => ?_,
     Game.advantage_eq_one_of_support Bool.false_ne_true.symm hatt fun b hb => ?_⟩
   · supp_cases hb [ThresholdBeacon.honestBeaconGame, ThresholdBeacon.honestProof, nonUniqueBeacon]
     rfl
-  · supp_cases hb [ThresholdBeacon.beaconBiasGame, nonUniqueBeacon]
+  · supp_cases hb [ThresholdBeacon.beaconBiasGame, ThresholdBeacon.beaconOutcomeWithAbort,
+      nonUniqueBeacon]
     simp
 
 end NonUniqueProofWitness

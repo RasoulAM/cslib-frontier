@@ -8,60 +8,67 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.MutualProximity
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Capacity.ListDecoding
 
 import CslibFrontier.Foundations.Algebra.Polynomial.RootCount
-import CslibFrontier.Tactic.LinarithCast
+import CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.GeneralizedSingleton
+import CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.MutualProximity
 import CslibFrontier.Tactic.NatDegree
-import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Algebra.Polynomial.Eval.SMul
-import Mathlib.Algebra.Polynomial.Expand
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
-# Capacity-Regime Round-by-Round Soundness for Bundle-Preserving FRI, STIR, and WHIR
+# Capacity-Regime Soundness Building Blocks and Bad-Challenge Bounds for FRI, STIR, and WHIR
 
-Unconditional algebraic pullback, out-of-domain unique list-collapse, multipoint quotient, degree
-correction, and zero-overhead multi-constraint multilinear sumcheck theorems for capacity-regime
-Folded Reed–Solomon IOPPs, building directly on
-`CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.MutualProximity` and
+Algebraic pullback, bad-challenge density, query consistency-tree, out-of-domain unique
+list-collapse, multipoint quotient, degree correction, and WHIR monomial multilinear constraint
+bounds for capacity-regime Folded Reed-Solomon IOPPs, building directly on
+`CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.MutualProximity`,
+`CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.GeneralizedSingleton`, and
 `CslibFrontier.Foundations.Data.Code.ProximityGap.Capacity.ListDecoding`
 [BenSassonBentovHoreshRiabzev2018], [BenSassonChiesaSpooner2016],
-[BenSassonCarmonIshaiKoppartySaraf2020].
+[BenSassonCarmonIshaiKoppartySaraf2020], [ArnonChiesaFenziYogev2025].
+
+This module provides algebraic step lemmas, bad-challenge density bounds, and query-tree bounds
+rather than a complete compiled IOPP protocol specification or state-restoration theorem.
 
 ## Main definitions
 
 * `Cslib.Code.Capacity.bundleLift`: `m`-ary polynomial lift
   `∑ c : Fin m, X ^ c.val * (v c).comp (X ^ m)`.
+* `Cslib.Code.Capacity.frsMutualErrorNum`: per-round Folded Reed-Solomon mutual-bijection error
+  numerator combining `min (errIKS ...) (errPts ...)` with the generalized-Singleton collision and
+  agreement-preservation terms.
 * `Cslib.Code.Capacity.friTreeWeight`: inductive fold-consistency weight `μ^{(r)}` along an
   `r`-round `m`-ary FRI transcript.
-* `Cslib.Code.Capacity.mleEval`, `Cslib.Code.Capacity.mleEvalLinear`: multilinear extension
-  evaluation functional on univariate polynomials `F[X]`.
+* `Cslib.Code.Capacity.whirEval`, `Cslib.Code.Capacity.whirEvalLinear`: WHIR monomial multilinear
+  evaluation functional `f̂(w) = ∑_b f_{∑_j b_j 2^j} ∏_{b_j = true} w_j` on univariate polynomials
+  `F[X]`.
 
 ## Main results
 
 * `Cslib.Code.Capacity.bundleLift_mem_degreeLT`,
-  `Cslib.Code.Capacity.bundleFRI_pullback_weightedAgree`, `Cslib.Code.Capacity.bundleFRI_rbr_step`:
-  `m`-ary bundle-preserving FRI degree preservation, exact weight-averaging pullback, and zero-loss
-  RBR soundness step.
+  `Cslib.Code.Capacity.bundleFRI_pullback_weightedAgree`: `m`-ary bundle-preserving FRI degree
+  preservation and exact weight-averaging pullback.
+* `Cslib.Code.Capacity.bundleFRI_commit_rbr_badSet_le`,
+  `Cslib.Code.Capacity.bundleFRI_multiRound_commit_rbr_sum_le`: single-round and `R`-round
+  capacity-regime Folded Reed-Solomon commit bad-challenge bounds composing
+  `frs_mutual_list_bijection` and `frs_canonical_list_card_bound` with adversarial-oracle
+  consistency masking.
 * `Cslib.Code.Capacity.friTreeWeight_avg_eq_pass_fraction`,
-  `Cslib.Code.Capacity.bundleFRI_query_soundness`,
-  `Cslib.Code.Capacity.bundleFRI_zeroDrift_sum_lt`,
-  `Cslib.Code.Capacity.bundleFRI_quasilinear_sum_lt`: exact query consistency-tree probability
-  identity and telescoping zero-drift / quasilinear-drift commit RBR error sums.
+  `Cslib.Code.Capacity.bundleFRI_final_query_soundness`: exact query consistency-tree probability
+  identity and multi-query acceptance bound for an `R`-round `FRSParams` folding transcript
+  enforcing the final-round codeword check `g_final ∈ foldedRS`.
 * `Cslib.Code.Capacity.stir_ood_unique_collapse_bound`,
   `Cslib.Code.Capacity.stir_quotient_pullback`, `Cslib.Code.Capacity.stir_shift_query_bound`,
-  `Cslib.Code.Capacity.stir_degree_correction_pullback`: full 4-stage STIR iteration soundness
-  components (capacity list-size OOD collapse, multipoint quotient pullback, shift query bound, and
-  degree-correction correlated-agreement pullback).
-* `Cslib.Code.Capacity.mleEval_fold_decomp`, `Cslib.Code.Capacity.whir_constraint_badSet_card_le`,
-  `Cslib.Code.Capacity.whir_constrained_sumcheck_rbr_step`: WHIR exact multilinear fold
-  decomposition and `p`-independent (`|B_con| ≤ |Lfin|`) multi-constraint sumcheck RBR lifting.
+  `Cslib.Code.Capacity.stir_degree_correction_pullback`: algebraic building blocks for the four
+  STIR iteration stages (capacity list-size OOD collapse, multipoint quotient pullback, shift query
+  cardinality bound, and degree-correction correlated-agreement pullback).
+* `Cslib.Code.Capacity.whirEval_fold_decomp`,
+  `Cslib.Code.Capacity.whirEval_pow_two_eq_eval`,
+  `Cslib.Code.Capacity.whir_constraint_badSet_card_le`,
+  `Cslib.Code.Capacity.whir_constrained_sumcheck_badSet_le`: WHIR monomial multilinear evaluation
+  bridge `f̂(ζ, ζ^2, ..., ζ^{2^{d-1}}) = f(ζ)`, exact monomial fold decomposition, and
+  `p`-independent multi-constraint bad-challenge bound composing `frs_mutual_list_bijection`,
+  `frs_canonical_list_card_bound`, and `whir_constraint_badSet_card_le`.
 
 ## References
 
@@ -71,6 +78,9 @@ Folded Reed–Solomon IOPPs, building directly on
   *Interactive Oracle Proofs*][BenSassonChiesaSpooner2016]
 * [E. Ben-Sasson, D. Carmon, Y. Ishai, S. Kopparty, S. Saraf,
   *Proximity Gaps for Reed–Solomon Codes*][BenSassonCarmonIshaiKoppartySaraf2020]
+* [G. Arnon, A. Chiesa, G. Fenzi, E. Yogev, *WHIR: Reed–Solomon Proximity Testing with Super-Fast
+  Verification*][ArnonChiesaFenziYogev2025] (EUROCRYPT 2025 / ePrint 2024/1586, locator not
+  verified).
 -/
 
 @[expose] public section
@@ -80,7 +90,7 @@ namespace Cslib.Code.Capacity
 open scoped BigOperators
 open Polynomial Finset Cslib.Code Cslib.Code.FoldedRSProximityGaps
 
-/-! ### Section 1: Bundle-Preserving `m`-ary FRI Pullback, RBR Step, and Telescoping Sums -/
+/-! ### Section 1: Bundle-Preserving `m`-ary FRI Pullback, Commit Bad-Sets, and Query Soundness -/
 
 section BundleFRI
 
@@ -151,19 +161,111 @@ theorem bundleFRI_pullback_weightedAgree [DecidableEq F] {p : ℕ}
   exact hmul ▸ Finset.sum_le_sum_of_subset_of_nonneg himg_sub fun α _ _ => hμ₀ α
 
 omit [Field F] in
-/-- Averaging weights bounded by `1` across `m ≥ 1` siblings remains bounded by `1`. -/
-private theorem avg_sib_le_one {α β : Type*} {m : ℕ} (hm : 0 < m)
+/-- Averaging weights bounded by `1` across `m` siblings remains bounded by `1`. -/
+private theorem avg_sib_le_one {α β : Type*} {m : ℕ}
     (sib : α → Fin m → β) {μ : β → ℝ} (hμ : ∀ b, μ b ≤ 1) (u : α) :
     (∑ c : Fin m, μ (sib u c)) / (m : ℝ) ≤ 1 := by
-  rw [div_le_one (Nat.cast_pos.2 hm)]
-  exact (Finset.sum_le_sum fun _ _ => hμ _).trans (by simp)
+  rcases Nat.eq_zero_or_pos m with rfl | hm
+  · simp
+  · rw [div_le_one (Nat.cast_pos.2 hm)]
+    exact (Finset.sum_le_sum fun _ _ => hμ _).trans (by simp)
 
-/-- **Zero-Loss Bundle-Preserving FRI RBR Soundness Step:**
-whenever `State_i = 0` (`∀ V ∈ degreeLT F ((p + 1) * P₁.k), ∑_{Agree} μ₀ < (p + 1) * τ`) and `z`
-lies in the mutual-bijection good set for `(P₁, Φ, f_c, Lfin)` at `t = ⌈τ⌉`, no degree-`< P₁.k`
-polynomial `w` achieves weighted agreement `≥ τ` with the folded word
-`evalWordFamily P₁ Φ f_c z`. -/
-theorem bundleFRI_rbr_step [DecidableEq F] {ℓ p Δ t : ℕ}
+/-- Consistency masking against an arbitrary adversarial oracle `g₁` cannot increase weighted
+agreement beyond the honest folded target `folded`. -/
+private theorem frsWeightedAgr_masked_le [DecidableEq F] (P₁ : FRSParams F)
+    (g₁ folded : P₁.D → Fin P₁.s → F) {μ : P₁.D → ℝ} (hμ : ∀ u, 0 ≤ μ u) (w : F[X]) :
+    frsWeightedAgr P₁ (fun u => if g₁ u = folded u then μ u else 0) g₁ w ≤
+      frsWeightedAgr P₁ μ folded w := by
+  rw [frsWeightedAgr, frsWeightedAgr, ← Finset.sum_filter]
+  refine Finset.sum_le_sum_of_subset_of_nonneg (fun u hu => ?_) (fun u _ _ => hμ u)
+  obtain ⟨hu_agr, hmatch⟩ := mem_filter.1 hu
+  exact mem_filter.2 ⟨mem_univ u, (mem_filter.1 hu_agr).2.trans hmatch⟩
+
+/-- Explicit per-round capacity-regime Folded Reed-Solomon mutual-bijection error numerator
+combining `min (errIKS ...) (errPts ...)` with the collision and agreement-preservation terms
+evaluated at the generalized-Singleton canonical list-size bound. -/
+noncomputable def frsMutualErrorNum (n k s r t Δ m : ℕ) : ℝ :=
+  let L : ℕ := ⌊((n : ℝ) - MStar k s (gwDMax k r)) / ((t : ℝ) - MStar k s (gwDMax k r))⌋₊
+  min (errIKS n k s r t Δ m) (errPts n k s r t Δ) +
+    (Δ * (L.choose 2 + L * (n - t)) : ℝ)
+
+/-- Shared bridge combining `frs_canonical_list_card_bound` and `frs_mutual_list_bijection` into
+a canonical finset `Lfin` bounded by the generalized-Singleton floor `L_bound` and a bad-challenge
+set `B ⊆ Fintype.piFinset A` with explicit `frsMutualErrorNum / qA` density bound. -/
+private theorem frs_mutual_bijection_with_bound [DecidableEq F] {ℓ p Δ r t m_iks qA : ℕ}
+    (P₁ : FRSParams F) (Φ : PolyFamily F ℓ p Δ)
+    (hrs : r ≤ P₁.s)
+    (htlo : gwD0 P₁.D.card P₁.k P₁.s r ≤ (P₁.s - r + 1) * t) (hthi : t ≤ P₁.D.card)
+    (hm : (gwDMax P₁.k r : ℝ) * (MStar P₁.k P₁.s (gwDMax P₁.k r)) ^ m_iks < (t : ℝ) ^ m_iks)
+    (A : Fin ℓ → Finset F) (hq1 : 1 ≤ qA) (hq : ∀ i, qA ≤ (A i).card)
+    (f_c : Fin (p + 1) → P₁.D → Fin P₁.s → F) :
+    ∃ (Lfin : Finset (Fin (p + 1) → F[X])) (B : Finset (Fin ℓ → F)),
+      (∀ v ∈ Lfin, ∀ b, v b ∈ Polynomial.degreeLT F P₁.k) ∧
+      Lfin.card ≤
+        ⌊((P₁.D.card : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r)) /
+          ((t : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r))⌋₊ ∧
+      B ⊆ Fintype.piFinset A ∧
+      (B.card : ℝ) / ((Fintype.piFinset A).card : ℝ) ≤
+        frsMutualErrorNum P₁.D.card P₁.k P₁.s r t Δ m_iks / (qA : ℝ) ∧
+      ∀ z ∈ Fintype.piFinset A \ B,
+        Set.BijOn (fun v => evalPolyTuple Φ v z) (Lfin : Set _)
+          (frsList P₁ (evalWordFamily P₁ Φ f_c z) t) ∧
+        ∀ v ∈ Lfin,
+          frsAgreeSet P₁ (evalWordFamily P₁ Φ f_c z) (evalPolyTuple Φ v z) =
+            corrAgreeSet P₁ f_c v := by
+  have htn : (P₁.s - r + 1) * t ≤ P₁.D.card * (P₁.s - r + 1) :=
+    (Nat.mul_le_mul_left _ hthi).trans_eq (mul_comm _ _)
+  have hkn : P₁.k - 1 ≤ P₁.D.card * (P₁.s - r + 1) := by
+    have hd1 : 1 ≤ gwD1 P₁.D.card P₁.k P₁.s r := Nat.succ_le_succ (Nat.zero_le _)
+    have h0 := htlo.trans htn
+    unfold gwD0 at h0
+    omega
+  have hr1 : 1 ≤ r := by
+    by_contra hr0
+    have hr_eq : r = 0 := by omega
+    subst hr_eq
+    have hle : gwD0 P₁.D.card P₁.k P₁.s 0 ≤ P₁.D.card * (P₁.s + 1) := by
+      simpa only [Nat.sub_zero] using htlo.trans htn
+    simp only [gwD0, gwD1, Nat.sub_zero, zero_add, Nat.div_one] at hle
+    omega
+  obtain ⟨Lfin, hLfin, hLcard⟩ := frs_canonical_list_card_bound P₁ Φ hr1 hrs hkn htlo hthi f_c
+  have hLfloor : Lfin.card ≤
+      ⌊((P₁.D.card : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r)) /
+        ((t : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r))⌋₊ := Nat.le_floor hLcard
+  obtain ⟨B, hBsub, hBcard, hBgood⟩ :=
+    frs_mutual_list_bijection P₁ Φ hr1 hrs hkn htlo hthi hm A hq1 hq f_c Lfin hLfin
+  have hApos : (0 : ℝ) < ((Fintype.piFinset A).card : ℝ) := by
+    rw [Fintype.card_piFinset]
+    exact_mod_cast Finset.prod_pos fun i _ => lt_of_lt_of_le (by omega) (hq i)
+  have hqpos : (0 : ℝ) < (qA : ℝ) := Nat.cast_pos.2 hq1
+  have hmono : (Δ * (Lfin.card.choose 2 + Lfin.card * (P₁.D.card - t)) : ℝ) ≤
+      (Δ * (⌊((P₁.D.card : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r)) /
+        ((t : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r))⌋₊.choose 2 +
+        ⌊((P₁.D.card : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r)) /
+          ((t : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r))⌋₊ * (P₁.D.card - t)) : ℝ) := by
+    exact_mod_cast Nat.mul_le_mul_left Δ
+      (Nat.add_le_add (Nat.choose_le_choose 2 hLfloor) (Nat.mul_le_mul_right _ hLfloor))
+  have hBfrac : (B.card : ℝ) / ((Fintype.piFinset A).card : ℝ) ≤
+      frsMutualErrorNum P₁.D.card P₁.k P₁.s r t Δ m_iks / (qA : ℝ) := by
+    rw [div_le_div_iff₀ hApos hqpos]
+    have h1 : (qA * B.card : ℝ) ≤
+        frsMutualErrorNum P₁.D.card P₁.k P₁.s r t Δ m_iks * ((Fintype.piFinset A).card : ℝ) := by
+      refine hBcard.trans (mul_le_mul_of_nonneg_right ?_ hApos.le)
+      unfold frsMutualErrorNum
+      linarith
+    linarith
+  exact ⟨Lfin, B, fun v hv => (hLfin ▸ mem_coe.2 hv).1, hLfloor, hBsub, hBfrac, hBgood⟩
+
+/-- **Single-Round Bundle-Preserving FRI Commit RBR Bad-Challenge Bound:**
+composes `frs_canonical_list_card_bound`, `frs_mutual_list_bijection`, and
+`bundleFRI_pullback_weightedAgree` with adversarial-oracle consistency masking. Realizing the
+multiplicative sibling hypotheses `(hsib_inj, hsib_pow)` requires `char F ∤ p + 1` and
+`(p + 1)`-th roots of unity.
+
+Outside a bad challenge set `B ⊆ Fintype.piFinset A` of density at most
+`frsMutualErrorNum P₁.D.card P₁.k P₁.s r t Δ m_iks / qA`, every adversarial next-round oracle `g₁`
+preserves `< τ` consistency-masked weighted agreement against all `w ∈ degreeLT F P₁.k`. -/
+theorem bundleFRI_commit_rbr_badSet_le [DecidableEq F] {ℓ p Δ r t m_iks qA : ℕ}
     (P₀ P₁ : FRSParams F) (hs : P₀.s = P₁.s)
     (Φ : PolyFamily F ℓ p Δ)
     (sib : P₁.D → Fin (p + 1) → P₀.D)
@@ -178,24 +280,85 @@ theorem bundleFRI_rbr_step [DecidableEq F] {ℓ p Δ t : ℕ}
     {τ : ℝ} (hτ : Nat.ceil τ = t)
     (hstate0 : ∀ V ∈ Polynomial.degreeLT F ((p + 1) * P₁.k),
       ∑ α ∈ frsAgreeSet P₀ g V, μ₀ α < ((p + 1 : ℕ) : ℝ) * τ)
-    (z : Fin ℓ → F) (Lfin : Finset (Fin (p + 1) → F[X]))
-    (hLdeg : ∀ v ∈ Lfin, ∀ b, v b ∈ Polynomial.degreeLT F P₁.k)
-    (hbij : Set.BijOn (fun v => evalPolyTuple Φ v z) (Lfin : Set _)
-      (frsList P₁ (evalWordFamily P₁ Φ f_c z) t))
-    (hagr : ∀ v ∈ Lfin,
-      frsAgreeSet P₁ (evalWordFamily P₁ Φ f_c z) (evalPolyTuple Φ v z) = corrAgreeSet P₁ f_c v) :
-    let μ₁ : P₁.D → ℝ := fun u => (∑ c : Fin (p + 1), μ₀ (sib u c)) / ((p + 1 : ℕ) : ℝ)
-    ∀ w ∈ Polynomial.degreeLT F P₁.k,
-      frsWeightedAgr P₁ μ₁ (evalWordFamily P₁ Φ f_c z) w < τ := by
-  intro μ₁ w hw
+    (hrs : r ≤ P₁.s)
+    (htlo : gwD0 P₁.D.card P₁.k P₁.s r ≤ (P₁.s - r + 1) * t) (hthi : t ≤ P₁.D.card)
+    (hm : (gwDMax P₁.k r : ℝ) * (MStar P₁.k P₁.s (gwDMax P₁.k r)) ^ m_iks < (t : ℝ) ^ m_iks)
+    (A : Fin ℓ → Finset F) (hq1 : 1 ≤ qA) (hq : ∀ i, qA ≤ (A i).card) :
+    ∃ B : Finset (Fin ℓ → F), B ⊆ Fintype.piFinset A ∧
+      (B.card : ℝ) / ((Fintype.piFinset A).card : ℝ) ≤
+        frsMutualErrorNum P₁.D.card P₁.k P₁.s r t Δ m_iks / (qA : ℝ) ∧
+      ∀ z ∈ Fintype.piFinset A \ B, ∀ g₁ : P₁.D → Fin P₁.s → F,
+        let μ₁ : P₁.D → ℝ := fun u =>
+          if g₁ u = evalWordFamily P₁ Φ f_c z u then
+            (∑ c : Fin (p + 1), μ₀ (sib u c)) / ((p + 1 : ℕ) : ℝ)
+          else 0
+        ∀ w ∈ Polynomial.degreeLT F P₁.k, frsWeightedAgr P₁ μ₁ g₁ w < τ := by
+  obtain ⟨Lfin, B, hLdeg, _, hBsub, hBfrac, hBgood⟩ :=
+    frs_mutual_bijection_with_bound P₁ Φ hrs htlo hthi hm A hq1 hq f_c
+  refine ⟨B, hBsub, hBfrac, fun z hz g₁ w hw => ?_⟩
+  let μ₁_avg : P₁.D → ℝ := fun u => (∑ c : Fin (p + 1), μ₀ (sib u c)) / ((p + 1 : ℕ) : ℝ)
+  have hμ₁_nn : ∀ u, 0 ≤ μ₁_avg u := fun u =>
+    div_nonneg (Finset.sum_nonneg fun _ _ => hμ₀_nn _) (by positivity)
+  refine (frsWeightedAgr_masked_le P₁ g₁ (evalWordFamily P₁ Φ f_c z) hμ₁_nn w).trans_lt ?_
   by_contra! hnot
   obtain ⟨v, ⟨hvL, _, hv_agr⟩, _⟩ :=
-    frs_adaptive_zero_loss_weighted_mca P₁ Φ f_c z Lfin hbij hagr μ₁
-      (avg_sib_le_one (Nat.succ_pos p) sib hμ₀_le) hτ w hw hnot
+    frs_adaptive_zero_loss_weighted_mca P₁ Φ f_c z Lfin (hBgood z hz).1 (hBgood z hz).2 μ₁_avg
+      (avg_sib_le_one sib hμ₀_le) hτ w hw hnot
   have hpull := bundleFRI_pullback_weightedAgree P₀ P₁ hs sib hsib_inj hsib_pow g f_c hdecomp
     μ₀ hμ₀_nn v
   have hlt := hstate0 (bundleLift (p + 1) v) (bundleLift_mem_degreeLT v (hLdeg v hvL))
   nlinarith [show (0 : ℝ) < ((p + 1 : ℕ) : ℝ) by positivity]
+
+/-- **Multi-Round Bundle-Preserving FRI Commit RBR Sum Bound:**
+given an `R`-round folding schedule `P : Fin (R + 1) → FRSParams F`, sums the proved single-round
+Folded Reed-Solomon bad-challenge densities from `bundleFRI_commit_rbr_badSet_le` across all `R`
+commit rounds. -/
+theorem bundleFRI_multiRound_commit_rbr_sum_le [DecidableEq F] {R : ℕ}
+    (P : Fin (R + 1) → FRSParams F) (hs : ∀ i : Fin R, (P i.castSucc).s = (P i.succ).s)
+    (ℓ p Δ r t m_iks qA : Fin R → ℕ)
+    (Φ : ∀ i : Fin R, PolyFamily F (ℓ i) (p i) (Δ i))
+    (sib : ∀ i : Fin R, (P i.succ).D → Fin (p i + 1) → (P i.castSucc).D)
+    (hsib_inj : ∀ i : Fin R,
+      Function.Injective (fun q : (P i.succ).D × Fin (p i + 1) => sib i q.1 q.2))
+    (hsib_pow : ∀ (i : Fin R) (u : (P i.succ).D) (c : Fin (p i + 1)) (j : Fin (P i.succ).s),
+      ((P i.castSucc).γ ^ j.val * (sib i u c : F)) ^ (p i + 1) = (P i.succ).γ ^ j.val * (u : F))
+    (g : ∀ i : Fin R, (P i.castSucc).D → Fin (P i.castSucc).s → F)
+    (f_c : ∀ i : Fin R, Fin (p i + 1) → (P i.succ).D → Fin (P i.succ).s → F)
+    (hdecomp : ∀ (i : Fin R) (u : (P i.succ).D) (c : Fin (p i + 1)) (j : Fin (P i.succ).s),
+      g i (sib i u c) (j.cast (hs i).symm) =
+        ∑ c' : Fin (p i + 1), ((P i.castSucc).γ ^ j.val * (sib i u c : F)) ^ c'.val * f_c i c' u j)
+    (μ : ∀ i : Fin R, (P i.castSucc).D → ℝ)
+    (hμ_nn : ∀ i α, 0 ≤ μ i α) (hμ_le : ∀ i α, μ i α ≤ 1)
+    (τ : Fin R → ℝ) (hτ : ∀ i, Nat.ceil (τ i) = t i)
+    (hstate0 : ∀ i, ∀ V ∈ Polynomial.degreeLT F ((p i + 1) * (P i.succ).k),
+      ∑ α ∈ frsAgreeSet (P i.castSucc) (g i) V, μ i α < ((p i + 1 : ℕ) : ℝ) * τ i)
+    (hrs : ∀ i, r i ≤ (P i.succ).s)
+    (htlo : ∀ i, gwD0 (P i.succ).D.card (P i.succ).k (P i.succ).s (r i) ≤
+      ((P i.succ).s - r i + 1) * t i)
+    (hthi : ∀ i, t i ≤ (P i.succ).D.card)
+    (hm : ∀ i, (gwDMax (P i.succ).k (r i) : ℝ) *
+      (MStar (P i.succ).k (P i.succ).s (gwDMax (P i.succ).k (r i))) ^ (m_iks i) <
+        (t i : ℝ) ^ (m_iks i))
+    (A : ∀ i : Fin R, Fin (ℓ i) → Finset F)
+    (hq1 : ∀ i, 1 ≤ qA i) (hq : ∀ i j, qA i ≤ (A i j).card) :
+    ∃ B : ∀ i : Fin R, Finset (Fin (ℓ i) → F),
+      (∀ i, B i ⊆ Fintype.piFinset (A i)) ∧
+      (∀ (i : Fin R) (z : Fin (ℓ i) → F), z ∈ Fintype.piFinset (A i) \ B i →
+        ∀ g₁ : (P i.succ).D → Fin (P i.succ).s → F,
+          let μ₁ : (P i.succ).D → ℝ := fun u =>
+            if g₁ u = evalWordFamily (P i.succ) (Φ i) (f_c i) z u then
+              (∑ c : Fin (p i + 1), μ i (sib i u c)) / ((p i + 1 : ℕ) : ℝ)
+            else 0
+          ∀ w ∈ Polynomial.degreeLT F (P i.succ).k, frsWeightedAgr (P i.succ) μ₁ g₁ w < τ i) ∧
+      ∑ i : Fin R, ((B i).card : ℝ) / ((Fintype.piFinset (A i)).card : ℝ) ≤
+        ∑ i : Fin R, frsMutualErrorNum (P i.succ).D.card (P i.succ).k (P i.succ).s
+          (r i) (t i) (Δ i) (m_iks i) / (qA i : ℝ) := by
+  have hstep (i : Fin R) :=
+    bundleFRI_commit_rbr_badSet_le (P i.castSucc) (P i.succ) (hs i) (Φ i) (sib i)
+      (hsib_inj i) (hsib_pow i) (g i) (f_c i) (hdecomp i) (μ i) (hμ_nn i) (hμ_le i)
+      (hτ i) (hstate0 i) (hrs i) (htlo i) (hthi i) (hm i) (A i) (hq1 i) (hq i)
+  choose B hBsub hBfrac hBgood using hstep
+  exact ⟨B, hBsub, hBgood, Finset.sum_le_sum fun i _ => hBfrac i⟩
 
 /-- Inductive fold-consistency weight `μ^{(r)}` on a regular `m`-ary folding tree of depth `r`
 with output domain size `K`, where `pass i` checks consistency at coarseness `m ^ i * K`. -/
@@ -292,132 +455,68 @@ theorem friTreeWeight_avg_eq_pass_fraction (m nR R : ℕ) (hm : 1 ≤ m) (hnR : 
   rw [Nat.cast_mul, Nat.cast_pow, div_eq_div_iff hnR_ne (mul_ne_zero hmR_ne hnR_ne)]
   linear_combination (nR : ℝ) * hsum
 
-/-- **FRI Multi-Query Soundness Bound:**
-if the average final consistency weight `(∑ u, μ^{(R)}(u)) / nR` is strictly less than `α`, then
-the `q_qry`-query independent acceptance probability is strictly less than `α ^ q_qry`. -/
-theorem bundleFRI_query_soundness (m nR R q_qry : ℕ) (hm : 1 ≤ m) (hnR : 1 ≤ nR)
-    (hq : 1 ≤ q_qry) (pass : ∀ i : Fin R, Fin (m ^ i.val * nR) → Bool)
-    {α : ℝ} (hlt : (∑ u : Fin nR, friTreeWeight m R nR pass u) / (nR : ℝ) < α) :
+/-- **FRS Multi-Query Soundness with Final-Codeword Check:**
+for an `R`-round (`R ≥ 1`) folded-oracle transcript `g` indexed from coarsest (`0`, final round) to
+finest (`R - 1`) with sibling-tree domain equivalences `e i : Fin (m ^ i * nR) ≃ (P i).D` and
+expected folded words `folded`, if the final committed oracle passes the codeword check
+`g ⟨0, hR⟩ ∈ foldedRS (P ⟨0, hR⟩)` while every degree-`< (P ⟨0, hR⟩).k` polynomial has final
+consistency-tree weighted agreement `< τ`, then the `q_qry`-query independent pass probability over
+leaves `x : Fin (m ^ R * nR)` whose ancestral path satisfies `g i = folded i` at every round is
+strictly less than `(τ / nR) ^ q_qry`. -/
+theorem bundleFRI_final_query_soundness [DecidableEq F] {m nR R q_qry : ℕ}
+    (hm : 1 ≤ m) (hR : 1 ≤ R) (hq : 1 ≤ q_qry)
+    (P : Fin R → FRSParams F) (e : ∀ i : Fin R, Fin (m ^ i.val * nR) ≃ (P i).D)
+    (g folded : ∀ i : Fin R, (P i).D → Fin (P i).s → F)
+    (hg_final : g ⟨0, hR⟩ ∈ foldedRS (P ⟨0, hR⟩))
+    {τ : ℝ}
+    (hdoomed :
+      let pass : ∀ i : Fin R, Fin (m ^ i.val * nR) → Bool := fun i x =>
+        decide (g i (e i x) = folded i (e i x))
+      let e₀ : Fin nR ≃ (P ⟨0, hR⟩).D := (finCongr (by simp)).trans (e ⟨0, hR⟩)
+      ∀ w ∈ Polynomial.degreeLT F (P ⟨0, hR⟩).k,
+        frsWeightedAgr (P ⟨0, hR⟩) (fun α => friTreeWeight m R nR pass (e₀.symm α))
+          (g ⟨0, hR⟩) w < τ) :
     let allPass (x : Fin (m ^ R * nR)) : Prop :=
       ∀ i : Fin R,
         have hi : x.val % (m ^ i.val * nR) < m ^ i.val * nR :=
-          Nat.mod_lt _ (Nat.mul_pos (pow_pos hm _) hnR)
-        pass i ⟨x.val % (m ^ i.val * nR), hi⟩ = true
+          Nat.mod_lt _ (by
+            have hcard : m ^ i.val * nR = (P i).D.card := by
+              simpa only [Fintype.card_fin, Fintype.card_coe] using Fintype.card_congr (e i)
+            exact hcard ▸ (P i).hD.card_pos)
+        g i (e i ⟨x.val % (m ^ i.val * nR), hi⟩) = folded i (e i ⟨x.val % (m ^ i.val * nR), hi⟩)
     ((∑ x : Fin (m ^ R * nR), if allPass x then (1 : ℝ) else 0) /
-        ((m ^ R * nR : ℕ) : ℝ)) ^ q_qry < α ^ q_qry := by
+        ((m ^ R * nR : ℕ) : ℝ)) ^ q_qry < (τ / (nR : ℝ)) ^ q_qry := by
   intro allPass
+  let pass : ∀ i : Fin R, Fin (m ^ i.val * nR) → Bool := fun i x =>
+    decide (g i (e i x) = folded i (e i x))
+  let e₀ : Fin nR ≃ (P ⟨0, hR⟩).D := (finCongr (by simp)).trans (e ⟨0, hR⟩)
+  have hnR : 1 ≤ nR := by
+    have hcard : nR = (P ⟨0, hR⟩).D.card := by
+      simpa only [Fintype.card_fin, Fintype.card_coe] using Fintype.card_congr e₀
+    exact hcard ▸ (P ⟨0, hR⟩).hD.card_pos
+  obtain ⟨w, hwdeg, hwev⟩ := (mem_foldedRS_iff (P ⟨0, hR⟩) (g ⟨0, hR⟩)).1 hg_final
+  have hagr_univ : frsAgreeSet (P ⟨0, hR⟩) (g ⟨0, hR⟩) w = Finset.univ := by
+    ext α
+    simp only [frsAgreeSet, mem_filter, mem_univ, true_and, iff_true]
+    exact congrFun hwev α
+  have hsum_lt : ∑ u : Fin nR, friTreeWeight m R nR pass u < τ := by
+    have hrew : ∑ u : Fin nR, friTreeWeight m R nR pass u =
+        frsWeightedAgr (P ⟨0, hR⟩) (fun α => friTreeWeight m R nR pass (e₀.symm α))
+          (g ⟨0, hR⟩) w := by
+      rw [frsWeightedAgr, hagr_univ]
+      exact Fintype.sum_equiv e₀ _ _ fun u => by simp only [Equiv.symm_apply_apply]
+    exact hrew ▸ hdoomed w hwdeg
+  have hlt : (∑ u : Fin nR, friTreeWeight m R nR pass u) / (nR : ℝ) < τ / (nR : ℝ) :=
+    div_lt_div_of_pos_right hsum_lt (Nat.cast_pos.2 hnR)
   rw [friTreeWeight_avg_eq_pass_fraction m nR R hm hnR pass] at hlt
-  exact pow_lt_pow_left₀ hlt
+  have hpow := pow_lt_pow_left₀ (n := q_qry) hlt
     (div_nonneg (Finset.sum_nonneg fun _ _ => by split_ifs <;> norm_num) (Nat.cast_nonneg _))
     (by omega)
-
-/-- Helper: folding-schedule power identity `m^(i+1) * (m^(R-(i+1)) * c) = m^R * c`. -/
-private theorem pow_mul_pow_sub_mul {m R i c : ℕ} (hi : i < R) :
-    m ^ (i + 1) * (m ^ (R - (i + 1)) * c) = m ^ R * c := by
-  rw [← mul_assoc, ← pow_add, show i + 1 + (R - (i + 1)) = R by omega]
-
-/-- Helper: strict telescoping geometric sum bound for per-round FRI commit errors. -/
-private theorem sum_div_lt_of_geo_bound {m R : ℕ} (hm : 2 ≤ m) {A D : ℝ} (hA : 0 < A) (hD : 0 < D)
-    {f : ℕ → ℝ} (hf : ∀ i ∈ Finset.range R, f i ≤ A * ((m : ℝ) - 1) / (m : ℝ) ^ (i + 1)) :
-    ∑ i ∈ Finset.range R, f i / D < A / D := by
-  have hm_pos : (0 : ℝ) < m := Nat.cast_pos.2 (by omega)
-  have hm_sub : (0 : ℝ) < (m : ℝ) - 1 := by cast_linarith
-  have hgeo (t : ℕ) :
-      ((m : ℝ) - 1) * ∑ i ∈ Finset.range t, ((m : ℝ) ^ (i + 1))⁻¹ = 1 - ((m : ℝ) ^ t)⁻¹ := by
-    induction t with
-    | zero => simp
-    | succ t ih =>
-      rw [Finset.sum_range_succ, mul_add, ih, pow_succ, mul_inv]
-      field_simp [hm_pos.ne']
-      ring
-  have hsum_lt : ∑ i ∈ Finset.range R, ((m : ℝ) ^ (i + 1))⁻¹ < ((m : ℝ) - 1)⁻¹ := by
-    rw [← one_div, lt_div_iff₀ hm_sub, mul_comm, hgeo R]
-    linarith [show (0 : ℝ) < ((m : ℝ) ^ R)⁻¹ by positivity]
-  rw [← Finset.sum_div]
-  refine div_lt_div_of_pos_right ((Finset.sum_le_sum fun i hi => by
-    simpa only [div_eq_mul_inv] using hf i hi).trans_lt ?_) hD
-  rw [← Finset.mul_sum]
-  exact (mul_lt_mul_of_pos_left hsum_lt (by positivity)).trans_eq
-    (mul_inv_cancel_right₀ hm_sub.ne' A)
-
-/-- **Telescoping Zero-Drift Commit RBR Sum Bound:**
-for folding arity `m ≥ 2`, `R ≥ 1` rounds, `nR, kR ≥ 1`, `n_i = m^{R-i} nR`, `k_i = m^{R-i} kR`,
-the sum of per-round zero-drift errors over `i = 0, …, R - 1` is strictly less than
-`5 * n₀ * k₀ / (C * Q)` (cancelling `m - 1`). -/
-theorem bundleFRI_zeroDrift_sum_lt {m R nR kR : ℕ} (hm : 2 ≤ m) (hR : 1 ≤ R)
-    (hnR : 1 ≤ nR) (hkR : 1 ≤ kR) {C Q : ℝ} (hC : 0 < C) (hQ : 0 < Q) :
-    let n : ℕ → ℕ := fun i => m ^ (R - i) * nR
-    let k : ℕ → ℕ := fun i => m ^ (R - i) * kR
-    ∑ i ∈ Finset.range R,
-      (((2 * (m - 1) * k (i + 1) +
-        m ^ (i + 1) * n (i + 1) * (2 * (m - 1) * k (i + 1) + (m - 1)) : ℕ) : ℝ) / (C * Q)) <
-      (5 * (n 0 * k 0 : ℕ) : ℝ) / (C * Q) := by
-  intro n k
-  have hnk : (0 : ℝ) < (n 0 * k 0 : ℕ) :=
-    Nat.cast_pos.2 (Nat.mul_pos (Nat.mul_pos (pow_pos (by omega) _) hnR)
-      (Nat.mul_pos (pow_pos (by omega) _) hkR))
-  refine sum_div_lt_of_geo_bound hm (by positivity) (mul_pos hC hQ) fun i hi => ?_
-  have hiR : i < R := mem_range.1 hi
-  have hmn : m ^ (i + 1) * n (i + 1) = n 0 := by simpa [n] using pow_mul_pow_sub_mul (c := nR) hiR
-  have hmkR : (m : ℝ) ^ (i + 1) * (k (i + 1) : ℝ) = (k 0 : ℝ) := by
-    exact_mod_cast (by simpa [k] using pow_mul_pow_sub_mul (c := kR) hiR :
-      m ^ (i + 1) * k (i + 1) = k 0)
-  have h2n : 2 ≤ n 0 :=
-    (hm.trans (Nat.le_self_pow (by omega) m)).trans (Nat.le_mul_of_pos_right _ hnR)
-  have hk_pos : 1 ≤ k (i + 1) := Nat.mul_pos (pow_pos (by omega) _) hkR
-  have hnatR : ((2 * (m - 1) * k (i + 1) +
-      m ^ (i + 1) * n (i + 1) * (2 * (m - 1) * k (i + 1) + (m - 1)) : ℕ) : ℝ) ≤
-      5 * ((m : ℝ) - 1) * (n 0 : ℝ) * (k (i + 1) : ℝ) := by
-    have hnat : 2 * (m - 1) * k (i + 1) +
-        m ^ (i + 1) * n (i + 1) * (2 * (m - 1) * k (i + 1) + (m - 1)) ≤
-        5 * (m - 1) * n 0 * k (i + 1) := by
-      rw [hmn]
-      nlinarith [Nat.mul_le_mul_right ((m - 1) * k (i + 1)) h2n,
-        Nat.mul_le_mul_left (n 0) (Nat.le_mul_of_pos_right (m - 1) hk_pos)]
-    simpa [Nat.cast_sub (by omega : 1 ≤ m)] using Nat.cast_le (α := ℝ).2 hnat
-  rw [le_div_iff₀ (by positivity : (0 : ℝ) < (m : ℝ) ^ (i + 1))]
-  exact (mul_le_mul_of_nonneg_right hnatR (by positivity)).trans_eq <| by
-    rw [Nat.cast_mul (n 0), ← hmkR]
-    ring
-
-/-- **Telescoping Quasilinear-Drift Commit RBR Sum Bound:**
-for folding arity `m ≥ 2`, `R ≥ 1`, `kR ≥ 1`, `0 < ε < 1`, the sum of per-round quasilinear-drift
-errors over `i = 0, …, R - 1` is strictly less than `8 * R * k₀ / (ε * C * Q)`. -/
-theorem bundleFRI_quasilinear_sum_lt {m R kR : ℕ} (hm : 2 ≤ m) (hR : 1 ≤ R) (hkR : 1 ≤ kR)
-    {ε C Q : ℝ} (hε0 : 0 < ε) (hε1 : ε < 1) (hC : 0 < C) (hQ : 0 < Q) :
-    let k : ℕ → ℕ := fun i => m ^ (R - i) * kR
-    ∑ i ∈ Finset.range R,
-      ((2 * ((m : ℝ) - 1) * (k (i + 1) : ℝ) +
-        (2 * ((m : ℝ) - 1) * (k (i + 1) : ℝ) + ((m : ℝ) - 1)) * (2 * (R : ℝ) / ε)) / (C * Q)) <
-      (8 * (R : ℝ) * (k 0 : ℝ)) / (ε * C * Q) := by
-  intro k
-  have hk0_pos : (0 : ℝ) < k 0 := Nat.cast_pos.2 (Nat.mul_pos (pow_pos (by omega) _) hkR)
-  have hR_pos : (0 : ℝ) < R := Nat.cast_pos.2 hR
-  rw [show (8 * (R : ℝ) * (k 0 : ℝ)) / (ε * C * Q) = ((8 * (R : ℝ) * (k 0 : ℝ)) / ε) / (C * Q) by
-    ring]
-  refine sum_div_lt_of_geo_bound hm (by positivity) (mul_pos hC hQ) fun i hi => ?_
-  have hm_sub : (0 : ℝ) < (m : ℝ) - 1 := by cast_linarith
-  have hk_ge1 : (1 : ℝ) ≤ k (i + 1) := by
-    exact_mod_cast (Nat.mul_pos (pow_pos (by omega) _) hkR : 1 ≤ k (i + 1))
-  have hmkR : (m : ℝ) ^ (i + 1) * (k (i + 1) : ℝ) = (k 0 : ℝ) := by
-    exact_mod_cast (by simpa [k] using pow_mul_pow_sub_mul (c := kR) (mem_range.1 hi) :
-      m ^ (i + 1) * k (i + 1) = k 0)
-  have h2 : (2 : ℝ) < 2 * (R : ℝ) / ε := (lt_div_iff₀ hε0).2 (by cast_nlinarith)
-  have hbound : 2 * ((m : ℝ) - 1) * (k (i + 1) : ℝ) +
-      (2 * ((m : ℝ) - 1) * (k (i + 1) : ℝ) + ((m : ℝ) - 1)) * (2 * (R : ℝ) / ε) ≤
-      (8 * (R : ℝ) / ε) * (((m : ℝ) - 1) * (k (i + 1) : ℝ)) := by
-    nlinarith [le_mul_of_one_le_right hm_sub.le hk_ge1,
-      show (0 : ℝ) < ((m : ℝ) - 1) * (k (i + 1) : ℝ) by positivity,
-      show (0 : ℝ) < 2 * (R : ℝ) / ε by positivity,
-      show 8 * (R : ℝ) / ε = 4 * (2 * (R : ℝ) / ε) by ring]
-  rw [le_div_iff₀ (by positivity : (0 : ℝ) < (m : ℝ) ^ (i + 1))]
-  exact (mul_le_mul_of_nonneg_right hbound (by positivity)).trans_eq <| by
-    rw [← hmkR]
-    ring
+  simpa only [pass, decide_eq_true_iff] using hpow
 
 end BundleFRI
 
-/-! ### Section 2: STIR 4-Stage Iteration (OOD Collapse, Quotient, Shift, Degree Correction) -/
+/-! ### Section 2: Algebraic STIR Iteration Building Blocks -/
 
 section STIRIteration
 
@@ -494,9 +593,11 @@ theorem stir_quotient_pullback [DecidableEq F] (P₁ : FRSParams F) (S_chk : Fin
       rw [eq_div_iff (hZ_ne α j)]
       exact ⟨fun h => by linear_combination h, fun h => by linear_combination h⟩
 
-/-- **STIR Shift Query Soundness Bound:**
-if a unique candidate `f*` agrees with `u_λ` on strictly fewer than `α * |D'₀|` blocks, then
-strictly fewer than `(α * |D'₀|)^τ` query tuples `i : Fin τ → D'₀` pass all `τ` shift checks. -/
+/-- **STIR Shift-Query Tuple Cardinality Bound (Building Block):**
+this is a per-candidate tuple counting step (not a full composed STIR soundness theorem). If a
+fixed candidate `f_star` agrees with `u_lam` on strictly fewer than `α * |D|` blocks, then
+strictly fewer than `(α * |D|)^τ` query tuples `i : Fin τ → D` hit `frsAgreeSet P u_lam f_star` at
+every coordinate. -/
 theorem stir_shift_query_bound [DecidableEq F] (P : FRSParams F) (u_lam : P.D → Fin P.s → F)
     (f_star : F[X]) {α : ℝ} {τ : ℕ} (hτ : 1 ≤ τ)
     (hfar : ((frsAgreeSet P u_lam f_star).card : ℝ) < α * (P.D.card : ℝ)) :
@@ -558,33 +659,35 @@ theorem stir_degree_correction_pullback (P₁ : FRSParams F) {c : ℕ} (hc : c �
 
 end STIRIteration
 
-/-! ### Section 3: WHIR Constrained Multilinear Sumcheck-Folded IOPP -/
+/-! ### Section 3: WHIR Monomial Multilinear Evaluation and Multi-Constraint Bad-Set Bounds -/
 
-section WHIRSumcheck
+section WHIRMonomialEval
 
-variable {F : Type*} [Field F]
+variable {R : Type*} [CommSemiring R]
 
-/-- Multilinear extension evaluation functional on `F[X]` at `w : Fin d → F`:
-`MLE_f(w) = ∑_{b ∈ {0,1}^d} f_{∑_j b_j 2^j} ∏_j ((1 - b_j)(1 - w_j) + b_j w_j)`. -/
-def mleEval (d : ℕ) (f : F[X]) (w : Fin d → F) : F :=
+/-- WHIR monomial multilinear evaluation functional on `R[X]` at `w : Fin d → R`
+([ArnonChiesaFenziYogev2025], locator not verified):
+`f̂(w) = ∑_{b ∈ {0,1}^d} f_{∑_j b_j 2^j} ∏_{b_j = true} w_j`, matching the univariate monomial
+isomorphism `f(ζ) = f̂(ζ, ζ^2, ..., ζ^{2^{d-1}})` and linear folding `v₀ + z v₁`. -/
+def whirEval (d : ℕ) (f : R[X]) (w : Fin d → R) : R :=
   ∑ b : Fin d → Bool,
     f.coeff (∑ j : Fin d, if b j then 2 ^ j.val else 0) *
-      ∏ j : Fin d, if b j then w j else 1 - w j
+      ∏ j : Fin d, if b j then w j else 1
 
-/-- Bundled `F`-linear map `f ↦ mleEval d f w`. -/
-def mleEvalLinear (d : ℕ) (w : Fin d → F) : F[X] →ₗ[F] F where
-  toFun f := mleEval d f w
+/-- Bundled `R`-linear map `f ↦ whirEval d f w`. -/
+def whirEvalLinear (d : ℕ) (w : Fin d → R) : R[X] →ₗ[R] R where
+  toFun f := whirEval d f w
   map_add' f g := by
-    simp only [mleEval, Polynomial.coeff_add, add_mul, Finset.sum_add_distrib]
+    simp only [whirEval, Polynomial.coeff_add, add_mul, Finset.sum_add_distrib]
   map_smul' c f := by
-    simp only [mleEval, Polynomial.smul_eq_C_mul, Polynomial.coeff_C_mul, RingHom.id_apply,
+    simp only [whirEval, Polynomial.smul_eq_C_mul, Polynomial.coeff_C_mul, RingHom.id_apply,
       smul_eq_mul, mul_assoc, ← Finset.mul_sum]
 
 /-- Helper: even and odd coefficients of `f₀(X^2) + X * f₁(X^2)`. -/
-private theorem coeff_even_odd_decomp (f₀ f₁ : F[X]) (e : ℕ) (b : Bool) :
+private theorem coeff_even_odd_decomp (f₀ f₁ : R[X]) (e : ℕ) (b : Bool) :
     (f₀.comp (X ^ 2) + X * f₁.comp (X ^ 2)).coeff (2 * e + if b then 1 else 0) =
       if b then f₁.coeff e else f₀.coeff e := by
-  have hcomp (g : F[X]) (k : ℕ) :
+  have hcomp (g : R[X]) (k : ℕ) :
       (g.comp (X ^ 2)).coeff k = if k % 2 = 0 then g.coeff (k / 2) else 0 := by
     rw [← Polynomial.expand_eq_comp_X_pow, Polynomial.coeff_expand two_pos]
     simp only [Nat.dvd_iff_mod_eq_zero]
@@ -602,17 +705,17 @@ private theorem coeff_even_odd_decomp (f₀ f₁ : F[X]) (e : ℕ) (b : Bool) :
       zero_add, Polynomial.coeff_X_mul, hcomp, ite_eq_left (by omega),
       Nat.mul_div_cancel_left _ two_pos]
 
-/-- **WHIR Exact Multilinear Sumcheck Fold Decomposition:**
-for any `d`, `f₀ f₁ : F[X]`, and `w : Fin (d + 1) → F`,
-`MLE_{f₀(X^2) + X f₁(X^2)}(w₀, w') = (1 - w₀) MLE_{f₀}(w') + w₀ MLE_{f₁}(w')`. -/
-theorem mleEval_fold_decomp (d : ℕ) (f₀ f₁ : F[X]) (w : Fin (d + 1) → F) :
-    mleEval (d + 1) (f₀.comp (X ^ 2) + X * f₁.comp (X ^ 2)) w =
-      (1 - w 0) * mleEval d f₀ (w ∘ Fin.succ) + w 0 * mleEval d f₁ (w ∘ Fin.succ) := by
-  unfold mleEval
+/-- **WHIR Exact Monomial Multilinear Fold Decomposition:**
+for any `d`, `f₀ f₁ : R[X]`, and `w : Fin (d + 1) → R`,
+`whirEval (d + 1) (f₀(X^2) + X * f₁(X^2)) w = whirEval d f₀ (w ∘ succ) + w 0 * whirEval d f₁ ...` -/
+theorem whirEval_fold_decomp (d : ℕ) (f₀ f₁ : R[X]) (w : Fin (d + 1) → R) :
+    whirEval (d + 1) (f₀.comp (X ^ 2) + X * f₁.comp (X ^ 2)) w =
+      whirEval d f₀ (w ∘ Fin.succ) + w 0 * whirEval d f₁ (w ∘ Fin.succ) := by
+  unfold whirEval
   rw [← Fintype.sum_equiv (Fin.consEquiv fun _ : Fin (d + 1) => Bool)
     (fun p => (f₀.comp (X ^ 2) + X * f₁.comp (X ^ 2)).coeff
         (∑ j : Fin (d + 1), if Fin.cons (α := fun _ => Bool) p.1 p.2 j then 2 ^ j.val else 0) *
-      ∏ j : Fin (d + 1), if Fin.cons (α := fun _ => Bool) p.1 p.2 j then w j else 1 - w j)
+      ∏ j : Fin (d + 1), if Fin.cons (α := fun _ => Bool) p.1 p.2 j then w j else 1)
     _ (fun _ => rfl), Fintype.sum_prod_type, Fintype.sum_bool, add_comm]
   have hidx (b0 : Bool) (b' : Fin d → Bool) :
       (∑ j : Fin (d + 1), if Fin.cons (α := fun _ => Bool) b0 b' j then 2 ^ j.val else 0) =
@@ -621,11 +724,52 @@ theorem mleEval_fold_decomp (d : ℕ) (f₀ f₁ : F[X]) (w : Fin (d + 1) → F)
     exact congrArg (· + _) (Finset.sum_congr rfl fun j _ => by
       simp only [Fin.cons_succ, Fin.val_succ, pow_succ']
       split_ifs <;> ring)
-  congr 1 <;>
+  congr 1
+  · refine Finset.sum_congr rfl fun b' _ => ?_
+    rw [hidx false b', Fin.prod_univ_succ, coeff_even_odd_decomp]
+    simp
   · rw [Finset.mul_sum]
     refine Finset.sum_congr rfl fun b' _ => ?_
-    rw [hidx _ b', Fin.prod_univ_succ, coeff_even_odd_decomp]
+    rw [hidx true b', Fin.prod_univ_succ, coeff_even_odd_decomp]
     simp [mul_left_comm]
+
+/-- **WHIR Univariate-to-Multilinear Bridge:**
+for every `f : R[X]` with `f.degree < 2 ^ d` and every `ζ : R`, evaluating `whirEval d f` at the
+power tuple `(ζ, ζ^2, ..., ζ^{2^{d-1}})` equals univariate evaluation `f.eval ζ`. -/
+theorem whirEval_pow_two_eq_eval (d : ℕ) {f : R[X]} (hf : f.degree < (2 ^ d : ℕ)) (ζ : R) :
+    whirEval d f (fun j => ζ ^ (2 ^ j.val)) = f.eval ζ := by
+  have hsum : ∀ (m : ℕ) (g : ℕ → R),
+      (∑ b : Fin m → Bool, g (∑ j : Fin m, if b j then 2 ^ j.val else 0)) =
+        ∑ k ∈ Finset.range (2 ^ m), g k := by
+    intro m
+    induction m with
+    | zero =>
+      intro g
+      simp
+    | succ m ih =>
+      intro g
+      rw [pow_succ, mul_two, Finset.sum_range_add, ← ih g, ← ih (fun k => g (2 ^ m + k)),
+        ← Fintype.sum_equiv (Fin.snocEquiv fun _ : Fin (m + 1) => Bool)
+          (fun p => g (∑ j : Fin (m + 1),
+            if Fin.snoc (α := fun _ => Bool) p.2 p.1 j then 2 ^ j.val else 0))
+          _ (fun _ => rfl), Fintype.sum_prod_type, Fintype.sum_bool, add_comm]
+      congr 1 <;> refine Finset.sum_congr rfl fun b' _ => congrArg g ?_
+      · simp [Fin.sum_univ_castSucc, Fin.snoc_castSucc, Fin.snoc_last]
+      · simp [Fin.sum_univ_castSucc, Fin.snoc_castSucc, Fin.snoc_last, add_comm]
+  have hnat : f.natDegree < 2 ^ d := by
+    by_cases hf0 : f = 0
+    · simp [hf0]
+    · exact (Polynomial.natDegree_lt_iff_degree_lt hf0).2 hf
+  rw [Polynomial.eval_eq_sum_range' hnat, ← hsum d fun k => f.coeff k * ζ ^ k, whirEval]
+  refine Finset.sum_congr rfl fun b _ => congrArg (f.coeff _ * ·) ?_
+  rw [← Finset.prod_pow_eq_pow_sum]
+  exact Finset.prod_congr rfl fun j _ => by cases b j <;> simp
+
+end WHIRMonomialEval
+
+section WHIRSumcheck
+
+variable {F : Type*} [Field F]
 
 /-- **Zero-Overhead Multi-Constraint Bad-Set Bound (independent of `p`):**
 for ANY number `p ≥ 1` of linear constraints `(Λ_t, a_{t,0}, a_{t,1})` and any finite canonical list
@@ -658,15 +802,18 @@ theorem whir_constraint_badSet_card_le [DecidableEq F] {p : ℕ}
   · have h1' := sub_eq_zero.1 h1eq
     exact absurd ⟨by linear_combination heq1 - z₁ * h1', h1'⟩ (not_and_or.2 ht)
 
-/-- **WHIR Constrained Multi-Sumcheck RBR Soundness Step:**
-combining `bundleFRI_pullback_weightedAgree`, `frs_adaptive_zero_loss_weighted_mca`,
-`mleEval_fold_decomp`, and `whir_constraint_badSet_card_le`: if all `p` round sumcheck checks pass
-(`(1 - w_t 0) * a₀ t + w_t 0 * a₁ t = σ t`), no constrained codeword `V ∈ degreeLT F (2 * P₁.k)`
-with `∀ t, mleEval (d + 1) V (w_t) = σ t` achieves `μ₀`-agreement `≥ 2 * τ`, and `z` avoids both
-the mutual-bijection bad set and the `≤ |Lfin|` constraint-bad set, then NO `f ∈ degreeLT F P₁.k`
-satisfying all `p` folded constraints `mleEval d f (w_t ∘ succ) = a₀ t + z * a₁ t` can achieve
-`μ₁`-agreement `≥ τ` with the folded word. -/
-theorem whir_constrained_sumcheck_rbr_step [DecidableEq F] {p d t : ℕ}
+/-- **WHIR Constrained Multi-Fold Bad-Challenge Density Bound (Independent of `p`):**
+composes `frs_canonical_list_card_bound`, `frs_mutual_list_bijection`,
+`whir_constraint_badSet_card_le`, and `bundleFRI_pullback_weightedAgree` with adversarial-oracle
+consistency masking. Here `(a₀, a₁)` models per-constraint linear fold claims
+`a₀ i + wPt i 0 * a₁ i = σ i` in WHIR's monomial basis `whirEval` rather than inner-product
+sumcheck batching over `{0, 1}^d`, and realizing `(hsib_inj, hsib_pow)` requires `char F ≠ 2`.
+
+Outside a bad challenge set `B ⊆ U` of density at most
+`(frsMutualErrorNum P₁.D.card P₁.k P₁.s r t 1 m_iks + L_bound) / U.card` (completely independent of
+the constraint count `p`), for every adversarial next-round oracle `g₁`, no constrained
+`f ∈ degreeLT F P₁.k` achieves consistency-masked weighted agreement `≥ τ`. -/
+theorem whir_constrained_sumcheck_badSet_le [DecidableEq F] {p d r t m_iks : ℕ}
     (P₀ P₁ : FRSParams F) (hs : P₀.s = P₁.s)
     (Φ : PolyFamily F 1 1 1)
     (hΦ : ∀ (z : F) (v : Fin 2 → F[X]), evalPolyTuple Φ v (fun _ => z) = v 0 + C z * v 1)
@@ -681,44 +828,85 @@ theorem whir_constrained_sumcheck_rbr_step [DecidableEq F] {p d t : ℕ}
     (μ₀ : P₀.D → ℝ) (hμ₀_nn : ∀ α, 0 ≤ μ₀ α) (hμ₀_le : ∀ α, μ₀ α ≤ 1)
     {τ : ℝ} (hτ : Nat.ceil τ = t)
     (wPt : Fin p → Fin (d + 1) → F) (a₀ a₁ σ : Fin p → F)
-    (hsumchk : ∀ i : Fin p, (1 - wPt i 0) * a₀ i + wPt i 0 * a₁ i = σ i)
+    (hsumchk : ∀ i : Fin p, a₀ i + wPt i 0 * a₁ i = σ i)
     (hstate0 : ∀ V ∈ Polynomial.degreeLT F (2 * P₁.k),
-      (∀ i : Fin p, mleEval (d + 1) V (wPt i) = σ i) →
+      (∀ i : Fin p, whirEval (d + 1) V (wPt i) = σ i) →
       ∑ α ∈ frsAgreeSet P₀ g V, μ₀ α < 2 * τ)
-    (z : F) (Lfin : Finset (Fin 2 → F[X]))
-    (hLdeg : ∀ v ∈ Lfin, ∀ b, v b ∈ Polynomial.degreeLT F P₁.k)
-    (hbij : Set.BijOn (fun v => evalPolyTuple Φ v (fun _ => z)) (Lfin : Set _)
-      (frsList P₁ (evalWordFamily P₁ Φ f_c (fun _ => z)) t))
-    (hagr : ∀ v ∈ Lfin,
-      frsAgreeSet P₁ (evalWordFamily P₁ Φ f_c (fun _ => z)) (evalPolyTuple Φ v (fun _ => z)) =
-        corrAgreeSet P₁ f_c v)
-    (hz_con : ¬∃ v ∈ Lfin,
-      (∃ i : Fin p, mleEval d (v 0) (wPt i ∘ Fin.succ) ≠ a₀ i ∨
-        mleEval d (v 1) (wPt i ∘ Fin.succ) ≠ a₁ i) ∧
-      (∀ i : Fin p, mleEval d (v 0 + C z * v 1) (wPt i ∘ Fin.succ) = a₀ i + z * a₁ i)) :
-    let μ₁ : P₁.D → ℝ := fun u => (∑ c : Fin 2, μ₀ (sib u c)) / 2
-    ∀ f ∈ Polynomial.degreeLT F P₁.k,
-      (∀ i : Fin p, mleEval d f (wPt i ∘ Fin.succ) = a₀ i + z * a₁ i) →
-      frsWeightedAgr P₁ μ₁ (evalWordFamily P₁ Φ f_c (fun _ => z)) f < τ := by
-  intro μ₁ f hf hcon
-  by_contra! hnot
-  obtain ⟨v, ⟨hvL, hvf, hv_agr⟩, _⟩ :=
-    frs_adaptive_zero_loss_weighted_mca P₁ Φ f_c (fun _ => z) Lfin hbij hagr μ₁
-      (fun u => by simpa only [Nat.cast_ofNat] using avg_sib_le_one two_pos sib hμ₀_le u)
-      hτ f hf hnot
-  rw [hΦ z v] at hvf
-  have hvc (i : Fin p) : mleEval d (v 0) (wPt i ∘ Fin.succ) = a₀ i ∧
-      mleEval d (v 1) (wPt i ∘ Fin.succ) = a₁ i := by
-    by_contra! hfail
-    exact hz_con ⟨v, hvL, ⟨i, or_iff_not_imp_left.2 fun h => hfail (not_ne_iff.1 h)⟩,
-      fun j => hvf.symm ▸ hcon j⟩
-  have hlt := hstate0 (bundleLift 2 v) (bundleLift_mem_degreeLT v (hLdeg v hvL)) fun i => by
-    rw [show bundleLift 2 v = (v 0).comp (X ^ 2) + X * (v 1).comp (X ^ 2) by
-      simp [bundleLift, Fin.sum_univ_two], mleEval_fold_decomp, (hvc i).1, (hvc i).2, hsumchk i]
-  have hpull := bundleFRI_pullback_weightedAgree (p := 1) P₀ P₁ hs sib hsib_inj hsib_pow
-    g f_c hdecomp μ₀ hμ₀_nn v
-  norm_num at hpull
-  linarith
+    (hrs : r ≤ P₁.s)
+    (htlo : gwD0 P₁.D.card P₁.k P₁.s r ≤ (P₁.s - r + 1) * t) (hthi : t ≤ P₁.D.card)
+    (hm : (gwDMax P₁.k r : ℝ) * (MStar P₁.k P₁.s (gwDMax P₁.k r)) ^ m_iks < (t : ℝ) ^ m_iks)
+    (U : Finset F) (hU : U.Nonempty) :
+    let L_bound : ℕ :=
+      ⌊((P₁.D.card : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r)) /
+        ((t : ℝ) - MStar P₁.k P₁.s (gwDMax P₁.k r))⌋₊
+    ∃ B : Finset F, B ⊆ U ∧
+      (B.card : ℝ) / (U.card : ℝ) ≤
+        (frsMutualErrorNum P₁.D.card P₁.k P₁.s r t 1 m_iks + (L_bound : ℝ)) / (U.card : ℝ) ∧
+      ∀ z ∈ U \ B, ∀ g₁ : P₁.D → Fin P₁.s → F,
+        let μ₁ : P₁.D → ℝ := fun u =>
+          if g₁ u = evalWordFamily P₁ Φ f_c (fun _ => z) u then
+            (∑ c : Fin 2, μ₀ (sib u c)) / 2
+          else 0
+        ∀ f ∈ Polynomial.degreeLT F P₁.k,
+          (∀ i : Fin p, whirEval d f (wPt i ∘ Fin.succ) = a₀ i + z * a₁ i) →
+          frsWeightedAgr P₁ μ₁ g₁ f < τ := by
+  classical
+  intro L_bound
+  obtain ⟨Lfin, B_frs, hLdeg, hLfloor, hBsub, hBfrac, hBgood⟩ :=
+    frs_mutual_bijection_with_bound P₁ Φ hrs htlo hthi hm
+      (fun _ : Fin 1 => U) hU.card_pos (fun _ => le_rfl) f_c
+  let B_frs1 : Finset F := B_frs.image fun z => z 0
+  let B_con : Finset F := U.filter fun z => ∃ v ∈ Lfin,
+    (∃ i : Fin p, whirEval d (v 0) (wPt i ∘ Fin.succ) ≠ a₀ i ∨
+      whirEval d (v 1) (wPt i ∘ Fin.succ) ≠ a₁ i) ∧
+    (∀ i : Fin p, whirEval d (v 0 + C z * v 1) (wPt i ∘ Fin.succ) = a₀ i + z * a₁ i)
+  have hUpos : (0 : ℝ) < (U.card : ℝ) := Nat.cast_pos.2 hU.card_pos
+  have hBfrs1_sub : B_frs1 ⊆ U := fun z hz => by
+    obtain ⟨zv, hzv, rfl⟩ := mem_image.1 hz
+    exact Fintype.mem_piFinset.1 (hBsub hzv) 0
+  have hBcon_le : B_con.card ≤ L_bound :=
+    (whir_constraint_badSet_card_le
+      (fun i => whirEvalLinear d (wPt i ∘ Fin.succ)) a₀ a₁ Lfin U).trans hLfloor
+  have hBfrs1_le : (B_frs1.card : ℝ) / (U.card : ℝ) ≤
+      frsMutualErrorNum P₁.D.card P₁.k P₁.s r t 1 m_iks / (U.card : ℝ) := by
+    rw [show (Fintype.piFinset fun _ : Fin 1 => U).card = U.card by simp] at hBfrac
+    exact (div_le_div_of_nonneg_right (Nat.cast_le.2 Finset.card_image_le) hUpos.le).trans hBfrac
+  refine ⟨B_frs1 ∪ B_con, union_subset hBfrs1_sub (filter_subset _ _), ?_,
+    fun z hz g₁ f hf hcon => ?_⟩
+  · rw [add_div]
+    refine (div_le_div_of_nonneg_right
+      ((Nat.cast_le.2 (Finset.card_union_le B_frs1 B_con)).trans_eq (Nat.cast_add _ _))
+      hUpos.le).trans ?_
+    rw [add_div]
+    exact add_le_add hBfrs1_le (div_le_div_of_nonneg_right (Nat.cast_le.2 hBcon_le) hUpos.le)
+  · obtain ⟨hzU, hznotB⟩ := mem_sdiff.1 hz
+    have hz_frs : (fun _ : Fin 1 => z) ∈ Fintype.piFinset (fun _ : Fin 1 => U) \ B_frs :=
+      mem_sdiff.2 ⟨Fintype.mem_piFinset.2 fun _ => hzU, fun hmem =>
+        hznotB (mem_union_left _ (mem_image.2 ⟨fun _ => z, hmem, rfl⟩))⟩
+    let μ₁_avg : P₁.D → ℝ := fun u => (∑ c : Fin 2, μ₀ (sib u c)) / 2
+    have hμ₁_nn : ∀ u, 0 ≤ μ₁_avg u := fun u =>
+      div_nonneg (Finset.sum_nonneg fun _ _ => hμ₀_nn _) (by positivity)
+    refine (frsWeightedAgr_masked_le P₁ g₁
+      (evalWordFamily P₁ Φ f_c (fun _ => z)) hμ₁_nn f).trans_lt ?_
+    by_contra! hnot
+    obtain ⟨v, ⟨hvL, hvf, hv_agr⟩, _⟩ :=
+      frs_adaptive_zero_loss_weighted_mca P₁ Φ f_c (fun _ => z) Lfin
+        (hBgood _ hz_frs).1 (hBgood _ hz_frs).2 μ₁_avg
+        (fun u => by simpa only [Nat.cast_ofNat] using avg_sib_le_one sib hμ₀_le u) hτ f hf hnot
+    rw [hΦ z v] at hvf
+    have hvc (i : Fin p) : whirEval d (v 0) (wPt i ∘ Fin.succ) = a₀ i ∧
+        whirEval d (v 1) (wPt i ∘ Fin.succ) = a₁ i := by
+      by_contra! hfail
+      exact hznotB (mem_union_right _ (mem_filter.2 ⟨hzU, v, hvL,
+        ⟨i, or_iff_not_imp_left.2 fun h => hfail (not_ne_iff.1 h)⟩,
+        fun j => hvf.symm ▸ hcon j⟩))
+    have hlt := hstate0 (bundleLift 2 v) (bundleLift_mem_degreeLT v (hLdeg v hvL)) fun i => by
+      rw [show bundleLift 2 v = (v 0).comp (X ^ 2) + X * (v 1).comp (X ^ 2) by
+        simp [bundleLift, Fin.sum_univ_two], whirEval_fold_decomp, (hvc i).1, (hvc i).2, hsumchk i]
+    have hpull := bundleFRI_pullback_weightedAgree (p := 1) P₀ P₁ hs sib hsib_inj hsib_pow
+      g f_c hdecomp μ₀ hμ₀_nn v
+    norm_num at hpull
+    linarith
 
 end WHIRSumcheck
 

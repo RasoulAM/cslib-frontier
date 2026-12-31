@@ -10,17 +10,13 @@ module
 public import CslibFrontier.Crypto.Computational.PedersenCommitment
 public import CslibFrontier.Crypto.Computational.PedersenCommitment.ProbComp
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Crypto.Game.Order
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.BindCompare
+import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Concrete hiding bounds, hiding sharpness, and converse binding reduction for Pedersen commitments
@@ -31,18 +27,19 @@ the converse discrete-logarithm-to-binding reduction for Pedersen commitments ov
 `CslibFrontier.Crypto.Computational.PedersenCommitment.ProbComp`, `#4088`):
 
 * **Statistical hiding bounds (`Game.IndistinguishableWithin`)**:
-  `indistinguishableWithin_pedersenHidingForKey` (`2 / 2 ^ n` at any fixed non-identity key
-  `h ≠ 0`) and `indistinguishableWithin_pedersenHidingGame` (`1 / m n + 4 / 2 ^ n` when every
-  group supported by `setup n` has order at least `m n > 0`), quantified over arbitrary
+  `indistinguishableWithin_pedersenHidingForKey` (`2 * (F.order d)⁻¹ + 2 / 2 ^ n` at any fixed
+  non-identity key `h ≠ 0`) and `indistinguishableWithin_pedersenHidingGame` (`2 / m n + 2 / 2 ^ n`
+  when every group supported by `setup n` has order at least `m n > 0`), quantified over arbitrary
   `{Resource : Type*} (Within : ℕ → Resource → Encryption.WordAdversary → Prop)`. Both commitments
-  and keys use bounded fair-coin sampling (`pedersenScheme`, `pedersenKeyDistProb`).
-* **Hiding sharpness and `1 / m` tightness (`pedersenZeroKeyHidingAdversary`)**:
+  and keys use bounded fair-coin nonzero sampling (`pedersenScheme`, `pedersenKeyDistProb`).
+* **Hiding sharpness and `1 / m` zero-key tightness (`pedersenZeroKeyHidingAdversary`)**:
   a uniform strict-PPT `Encryption.WordAdversary` (`isPPT_pedersenZeroKeyHidingAdversary`) that
-  achieves distinguishing advantage `1` at key `h = 0` even under fair-coin commitment sampling
-  (`advantage_pedersenHidingForKey_zero_eq_one`, proving `h ≠ 0` is sharp), and advantage at least
-  `(M : ℝ≥0)⁻¹ - 4 / 2 ^ n` in `pedersenScheme.hidingGame (F.pedersenKeyDistProb setup)` whenever
-  every supported group has order at most `M` (`inv_sub_le_advantage_pedersenHidingGame`, proving
-  the `1 / m` key-zero term is tight).
+  achieves distinguishing advantage `1` at key `h = 0` even under fair-coin nonzero commitment
+  sampling (`advantage_pedersenHidingForKey_zero_eq_one`, proving `h ≠ 0` is sharp), and advantage
+  at least `(M : ℝ≥0)⁻¹ - 2 / 2 ^ n` in `pedersenScheme.hidingGame (F.pedersenKeyDist setup)`
+  whenever every supported group has order at most `M` (`inv_sub_le_advantage_pedersenHidingGame`,
+  showing why uniform key generation including `α = 0` loses `1 / M` while `pedersenKeyDistProb`
+  excludes `α = 0`).
 * **Converse word-level binding reduction (`pedersenEquivocatorOfDL`)**:
   paired with `pedersenToDLAdversary`, maps any discrete-logarithm solver into a Pedersen binding
   adversary preserving uniform strict PPT whenever the group description decoder is polynomial-time
@@ -92,21 +89,23 @@ variable (F : PrimeOrderGroupFamily)
 
 /-! ### Statistical hiding: unconditional concrete `Game.IndistinguishableWithin` -/
 
-/-- **Concrete `2 / 2 ^ n` hiding at a fixed non-identity key under `pedersenScheme.hidingForKey`**:
-when commitment randomness uses bounded fair-coin sampling (`pedersenCommitProb`), every
-(even computationally unbounded) adversary satisfying `Within` has advantage at most `2 / 2 ^ n`. -/
+/-- **Concrete `2 * (F.order d)⁻¹ + 2 / 2 ^ n` hiding at a fixed non-identity key under
+`pedersenScheme.hidingForKey`**: when commitment randomness uses bounded fair-coin nonzero sampling
+(`pedersenCommitProb`), every (even computationally unbounded) adversary satisfying `Within` has
+advantage at most `2 * (F.order d)⁻¹ + 2 / 2 ^ n`. -/
 theorem indistinguishableWithin_pedersenHidingForKey
     {Resource : Type*} (Within : ℕ → Resource → Encryption.WordAdversary → Prop)
     (d : F.Desc) {h : F.Carrier d} (hh : h ≠ 0) :
     Game.IndistinguishableWithin
       (fun adversary n => F.pedersenScheme.hidingForKey ⟨d, h⟩ adversary false n)
       (fun adversary n => F.pedersenScheme.hidingForKey ⟨d, h⟩ adversary true n)
-      Within (fun n _ => 2 / 2 ^ n) :=
+      Within (fun n _ => 2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n) :=
   fun n _ adversary _ => F.advantage_pedersenHidingForKey_le_of_ne_zero d hh adversary n
 
-/-- **Concrete `1 / m + 4 / 2 ^ n` hiding bound for `pedersenScheme.hidingGame`**: when both key
-generation and commitment randomness use bounded fair-coin sampling, every (even computationally
-unbounded) adversary satisfying `Within` has advantage at most `1 / m n + 4 / 2 ^ n`. -/
+/-- **Concrete `2 / m + 2 / 2 ^ n` hiding bound for `pedersenScheme.hidingGame`**: when both key
+generation and commitment randomness use bounded fair-coin nonzero sampling, every (even
+computationally unbounded) adversary satisfying `Within` has advantage at most
+`2 / m n + 2 / 2 ^ n`. -/
 theorem indistinguishableWithin_pedersenHidingGame
     {Resource : Type*} (Within : ℕ → Resource → Encryption.WordAdversary → Prop)
     (setup : ℕ → PMF F.Desc) {m : ℕ → ℕ}
@@ -116,7 +115,7 @@ theorem indistinguishableWithin_pedersenHidingGame
         F.pedersenScheme.hidingGame (F.pedersenKeyDistProb setup) adversary false n)
       (fun adversary n =>
         F.pedersenScheme.hidingGame (F.pedersenKeyDistProb setup) adversary true n)
-      Within (fun n _ => 1 / m n + 4 / 2 ^ n) :=
+      Within (fun n _ => 2 / m n + 2 / 2 ^ n) :=
   fun n _ adversary _ =>
     F.advantage_pedersenHidingGame_le setup adversary n (m n) (hm0 n) (hm n)
 
@@ -141,22 +140,6 @@ theorem isPPT_pedersenZeroKeyHidingAdversary : pedersenZeroKeyHidingAdversary.Is
       ComputableInPolyTime.dropDelimited
     ppt
 
-private theorem typedHidingForKey_zeroKeyAdversary_zero (d : F.Desc) (bit : Bool) (n : ℕ) :
-    ProbComp.eval (lrExperiment (fun _ _ _ => true) (F.pedersen d).commitment
-      (F.pedersenHidingAdversary pedersenZeroKeyHidingAdversary n d) bit 0) = PMF.pure bit := by
-  have hv0 : F.ValidPedersenMessage d [] := ⟨(F.prime_order d).pos, rfl⟩
-  have hv1 : F.ValidPedersenMessage d [true] := ⟨(F.prime_order d).one_lt, rfl⟩
-  have h0b : ofBits [] = 0 := rfl
-  have h1b : ofBits [true] = 1 := rfl
-  have hne : F.encode d (F.generator d) ≠ F.encode d 0 :=
-    (F.encode_injective d).ne (F.generator_ne_zero d)
-  simp only [lrExperiment, pedersenHidingAdversary, pedersenZeroKeyHidingAdversary,
-    eval_pedersen_commitment, pedersenCommitLaw, pedersenScheme_encodeKey, encProd_apply,
-    encBits_apply, dropDelimited_delimit_append, ite_true, hv0, hv1, and_self, pmf_norm]
-  cases bit
-  · simp [pedersenCommit, h0b, PMF.bind_const]
-  · simp [pedersenCommit, h1b, hne, PMF.bind_const]
-
 /-- **Fixed-key hiding sharpness (`h ≠ 0` is necessary even for fair-coin commitments)**: at the
 identity key `h = 0`, `pedersenZeroKeyHidingAdversary` achieves distinguishing advantage `1` in
 `F.pedersenScheme.hidingForKey ⟨d, 0⟩` for every group description `d` and parameter `n`. -/
@@ -172,97 +155,87 @@ theorem advantage_pedersenHidingForKey_zero_eq_one (d : F.Desc) (n : ℕ) :
   have h1 : (ofBits [true] : ZMod (F.order d)) = 1 := by simp [show ofBits [true] = 1 from rfl]
   have hrun (bit : Bool) :
       F.pedersenScheme.hidingForKey ⟨d, 0⟩ pedersenZeroKeyHidingAdversary bit n = PMF.pure bit := by
-    simp only [CommitmentScheme.hidingForKey, pedersenZeroKeyHidingAdversary, pedersenScheme,
-      encPedersenKey_apply, encProd_apply, encBits_apply, dropDelimited_delimit_append,
-      eval_pedersenCommitProb, hv0, hv1, and_true, pmf_norm]
     cases bit <;>
-      simp [pedersenCommit, h0, h1, hne, PMF.bind_const]
+      simp [CommitmentScheme.hidingForKey, pedersenZeroKeyHidingAdversary, pedersenScheme,
+        encPedersenKey_apply, encProd_apply, encBits_apply, dropDelimited_delimit_append,
+        eval_pedersenCommitProb, hv0, hv1, pedersenCommit, h0, h1, hne, PMF.bind_const, pmf_norm]
   rw [hrun false, hrun true]
   simp [Game.advantage, Game.succProbability]
 
-private theorem advantage_typedHidingGame_zeroKey_ge_inv (setup : ℕ → PMF F.Desc) {n M : ℕ}
-    (hM : ∀ d ∈ (setup n).support, F.order d ≤ M) :
-    (M : ℝ≥0)⁻¹ ≤
-      Game.advantage
-        (Game.withSetup (setup n) fun d =>
-          (F.pedersen d).hidingExperiment
-            (F.pedersenHidingAdversary pedersenZeroKeyHidingAdversary n d) false)
-        (Game.withSetup (setup n) fun d =>
-          (F.pedersen d).hidingExperiment
-            (F.pedersenHidingAdversary pedersenZeroKeyHidingAdversary n d) true) := by
-  classical
-  rcases (setup n).support_nonempty with ⟨d₀, hd₀⟩
-  have hM0 : 0 < M := lt_of_lt_of_le (F.prime_order d₀).pos (hM d₀ hd₀)
-  let H0 := Game.withSetup (setup n) fun d =>
-    (F.pedersen d).hidingExperiment
-      (F.pedersenHidingAdversary pedersenZeroKeyHidingAdversary n d) false
-  let H1 := Game.withSetup (setup n) fun d =>
-    (F.pedersen d).hidingExperiment
-      (F.pedersenHidingAdversary pedersenZeroKeyHidingAdversary n d) true
-  have hinv : (M : ℝ≥0∞)⁻¹ ≤ ((setup n).bind fun d =>
-      (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α =>
-        PMF.pure (decide (α = 0))) true := by
-    refine Probability.PMF.le_bind_apply_on_support _ fun d hd => ?_
-    rw [Probability.PMF.bind_pure_decide_eq_apply_true', PMF.uniformOfFintype_apply, ZMod.card]
-    exact ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hM d hd))
-  have hsum :
-      ((setup n).bind fun d => (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α =>
-        PMF.pure (decide (α = 0))) true + H0 true =
-        H1 true + (setup n).bind (fun _ => PMF.pure false) true := by
-    simp only [H0, H1, Game.withSetup, Commitment.Scheme.hidingExperiment, pedersen_keyGen,
-      bind_assoc, pure_bind, ProbComp.eval_uniform, pmf_norm]
-    refine Probability.PMF.bind_apply_add_eq_on_support fun d _ => ?_
-    simpa only [pmf_norm, PMF.bind_const] using
-      Probability.PMF.bind_apply_add_eq_on_support (b := true)
-        (p := PMF.uniformOfFintype (ZMod (F.order d)))
-        (f₁ := fun α => PMF.pure (decide (α = 0)))
-        (g₂ := fun α => ProbComp.eval (lrExperiment (fun _ _ _ => true) (F.pedersen d).commitment
-          (F.pedersenHidingAdversary pedersenZeroKeyHidingAdversary n d) false
-          (α • F.generator d)))
-        (f₂ := fun α => ProbComp.eval (lrExperiment (fun _ _ _ => true) (F.pedersen d).commitment
-          (F.pedersenHidingAdversary pedersenZeroKeyHidingAdversary n d) true
-          (α • F.generator d)))
-        (g₁ := fun _ => PMF.pure false)
-        fun α _ => by
-          by_cases hα : α = 0
-          · simp [hα, F.typedHidingForKey_zeroKeyAdversary_zero]
-          · have hh : α • F.generator d ≠ 0 := by
-              simpa only [zero_smul] using (F.smul_generator_injective d).ne hα
-            have heq := Commitment.Scheme.eval_lrExperiment_eq_of_perfectlyHidingAt
-              (F.pedersen_perfectlyHidingAt d hh)
-              (F.pedersenHidingAdversary pedersenZeroKeyHidingAdversary n d) false true
-            simp [hα, heq, add_comm]
-  have hdiff : (M : ℝ≥0∞)⁻¹ + H0 true ≤ H1 true := by
-    have hz : (setup n).bind (fun _ => PMF.pure false) true = 0 := by simp
-    calc (M : ℝ≥0∞)⁻¹ + H0 true
-        ≤ ((setup n).bind fun d => (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α =>
-            PMF.pure (decide (α = 0))) true + H0 true := add_le_add hinv le_rfl
-      _ = H1 true := by rw [hsum, hz, add_zero]
-  have hcoeff : (M : ℝ≥0)⁻¹ + H0.succProbability ≤ H1.succProbability := by
-    ennreal_to_nnreal [Game.succProbability] using hdiff
-  have hge : H1.succProbability ≤ Game.advantage H0 H1 + H0.succProbability := by
-    game_trans using le_rfl
-  exact le_of_add_le_add_right (hcoeff.trans hge)
-
-/-- **`1 / m` hiding tightness**: whenever every group in `(setup n).support` has order at most
-`M`, the uniform strict-PPT distinguisher `pedersenZeroKeyHidingAdversary` achieves hiding
-advantage at least `(M : ℝ≥0)⁻¹ - 4 / 2 ^ n` in
-`F.pedersenScheme.hidingGame (F.pedersenKeyDistProb setup)`. Combined with
-`indistinguishableWithin_pedersenHidingGame`, this proves the `1 / m` term cannot be improved. -/
+/-- **`1 / m` zero-key hiding tightness under uniform key generation**: whenever every group in
+`(setup n).support` has order at most `M`, the uniform strict-PPT distinguisher
+`pedersenZeroKeyHidingAdversary` achieves hiding advantage at least `(M : ℝ≥0)⁻¹ - 2 / 2 ^ n` in
+`F.pedersenScheme.hidingGame (F.pedersenKeyDist setup)`. This shows why uniform key generation
+including `α = 0` incurs a tight `1 / M` hiding loss, whereas `pedersenKeyDistProb` excludes
+`α = 0`. -/
 theorem inv_sub_le_advantage_pedersenHidingGame (setup : ℕ → PMF F.Desc) {n M : ℕ}
     (hM : ∀ d ∈ (setup n).support, F.order d ≤ M) :
-    (M : ℝ≥0)⁻¹ - 4 / 2 ^ n ≤
+    (M : ℝ≥0)⁻¹ - 2 / 2 ^ n ≤
       Game.advantage
-        (F.pedersenScheme.hidingGame (F.pedersenKeyDistProb setup)
+        (F.pedersenScheme.hidingGame (F.pedersenKeyDist setup)
           pedersenZeroKeyHidingAdversary false n)
-        (F.pedersenScheme.hidingGame (F.pedersenKeyDistProb setup)
+        (F.pedersenScheme.hidingGame (F.pedersenKeyDist setup)
           pedersenZeroKeyHidingAdversary true n) := by
+  classical
+  let uFor (d : F.Desc) (α m : ZMod (F.order d)) : Game :=
+    (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun r =>
+      PMF.pure (decide (m + (r : ZMod (F.order d)) * α ≠ α))
+  let U (bit : Bool) : Game := (setup n).bind fun d =>
+    (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α => uFor d α (if bit then 1 else 0)
+  have hhop (bit : Bool) : Game.advantage (F.pedersenScheme.hidingGame (F.pedersenKeyDist setup)
+      pedersenZeroKeyHidingAdversary bit n) (U bit) ≤ 1 / 2 ^ n := by
+    simp only [CommitmentScheme.hidingGame, CommitmentScheme.hidingForKey, pedersenKeyDist,
+      pedersenZeroKeyHidingAdversary, pedersenScheme, encPedersenKey_apply, encProd_apply,
+      encBits_apply, dropDelimited_delimit_append, U, uFor, pmf_norm]
+    peel_binds d α
+    have hv : F.ValidPedersenMessage d [] ∧ F.ValidPedersenMessage d [true] :=
+      ⟨⟨(F.prime_order d).pos, rfl⟩, ⟨(F.prime_order d).one_lt, rfl⟩⟩
+    have hbit : F.ValidPedersenMessage d (if bit then [true] else []) ∧
+        (ofBits (if bit then [true] else []) : ZMod (F.order d)) = if bit then 1 else 0 := by
+      cases bit <;> simp [hv, show ofBits [] = 0 from rfl, show ofBits [true] = 1 from rfl]
+    simpa only [hv.1, hv.2, and_true, eval_pedersenCommitProb, validPedersenMessageBool_eq_true_iff,
+      hbit.1, ite_true, PMF.bind_map, Function.comp_def, Option.getD_some, hbit.2,
+      (F.encode_injective d).ne_iff, pedersenCommit_smul_generator,
+      (F.smul_generator_injective d).ne_iff] using
+      F.advantage_bind_sampleNonzeroExp_units_le n d fun r =>
+        PMF.pure (decide ((if bit then (1 : ZMod (F.order d)) else 0) + r * α ≠ α))
+  have hpt (d : F.Desc) (α : ZMod (F.order d)) :
+      (PMF.pure (decide (α = 0))) true + uFor d α 0 true ≤ uFor d α 1 true := by
+    have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+    by_cases hα0 : α = 0
+    · simp [uFor, hα0, PMF.bind_const]
+    · by_cases hα1 : α = 1
+      · have h1 : uFor d 1 1 = PMF.pure true := by simp [uFor, Units.ne_zero, PMF.bind_const]
+        simp only [hα1, one_ne_zero, decide_false, PMF.pure_apply, Bool.true_eq_false, ite_false,
+          zero_add, h1, ite_true, PMF.coe_le_one]
+      · let u := Units.mk0 (1 - α⁻¹ : ZMod (F.order d)) fun h =>
+          hα1 (inv_eq_one.mp (sub_eq_zero.mp h).symm)
+        have hu (r : (ZMod (F.order d))ˣ) : 1 + (r : ZMod (F.order d)) * α = α ↔ r = u := by
+          rw [add_comm, ← eq_sub_iff_add_eq, ← eq_mul_inv_iff_mul_eq₀ hα0, sub_mul,
+            mul_inv_cancel₀ hα0, one_mul, Units.ext_iff, Units.val_mk0]
+        have hswap : uFor d α 0 = uFor d α 1 := by
+          simp only [uFor, zero_add, ne_eq, (mul_eq_right₀ hα0).trans Units.val_eq_one, hu]
+          relabel_uniform (Equiv.swap (1 : _) u) with r
+          simp only [← (Equiv.swap (1 : _) u).eq_symm_apply, Equiv.symm_swap,
+            Equiv.swap_apply_right]
+        simp [hα0, hswap]
+  have hM0 : 0 < M := Exists.elim (setup n).support_nonempty fun d₀ hd₀ =>
+    (F.prime_order d₀).pos.trans_le (hM d₀ hd₀)
+  have hdiff : (M : ℝ≥0∞)⁻¹ + U false true ≤ U true true := by
+    refine (add_le_add (Probability.PMF.le_bind_apply_on_support (setup n)
+      (f := fun d => (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α =>
+        PMF.pure (decide (α = 0))) fun d hd => by
+      rw [Probability.PMF.bind_pure_decide_eq_apply_true', PMF.uniformOfFintype_apply, ZMod.card]
+      exact ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hM d hd))) le_rfl).trans ?_
+    simp only [U, ite_true, Bool.false_eq_true, ite_false, PMF.bind_apply, ← tsum_add, ← mul_add]
+    exact tsum_le_tsum fun d => mul_le_mul_of_nonneg_left
+      (tsum_le_tsum fun α => mul_le_mul_of_nonneg_left (hpt d α) zero_le) zero_le
+  have hcoeff : (M : ℝ≥0)⁻¹ + (U false).succProbability ≤ (U true).succProbability := by
+    ennreal_to_nnreal [Game.succProbability] using hdiff
   rw [tsub_le_iff_right]
-  refine (F.advantage_typedHidingGame_zeroKey_ge_inv setup hM).trans ?_
-  game_trans using
-    [F.advantage_pedersenHidingGame_typed_le setup pedersenZeroKeyHidingAdversary false n,
-      le_rfl,
-      F.advantage_pedersenHidingGame_typed_le setup pedersenZeroKeyHidingAdversary true n]
+  exact (le_of_add_le_add_right (hcoeff.trans ((Game.succProbability_le_add_of_advantage_le
+    (Game.advantage_comm (U true) (U false)).le).trans_eq (add_comm _ _)))).trans
+    (by game_trans using [hhop false, le_rfl, hhop true])
 
 /-! ### Converse word-level binding reduction from discrete logarithms -/
 
@@ -340,41 +313,46 @@ theorem succProbability_discreteLogGame_le_bindingGame_pedersenKeyDistProb_add
         (F.pedersenScheme.bindingGame (F.pedersenKeyDistProb setup)
           (F.pedersenEquivocatorOfDL decodeDesc dlSolver) n) +
         (m : ℝ≥0)⁻¹ + 1 / 2 ^ n := by
-  classical
-  let Gideal := F.pedersenScheme.bindingGame (F.pedersenKeyDist setup)
-    (F.pedersenEquivocatorOfDL decodeDesc dlSolver) n
-  let Gprob := F.pedersenScheme.bindingGame (F.pedersenKeyDistProb setup)
-    (F.pedersenEquivocatorOfDL decodeDesc dlSolver) n
-  have hprob : Game.succProbability Gideal ≤ Game.succProbability Gprob + 1 / 2 ^ n := by
-    refine Game.succProbability_le_add_of_advantage_le ?_
+  let DLunits : Game := (setup n).bind fun d =>
+    (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun u =>
+      (ProbComp.eval (dlSolver n (d, F.encode d ((u : ZMod (F.order d)) • F.generator d)))).bind
+        fun αWord => PMF.pure (decide ((ofBits αWord : ZMod (F.order d)) = u))
+  let Gunits : Game := (setup n).bind fun d =>
+    (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun u =>
+      (ProbComp.eval (F.pedersenEquivocatorOfDL decodeDesc dlSolver n
+        (F.pedersenScheme.encodeKey ⟨d, (u : ZMod (F.order d)) • F.generator d⟩))).bind fun out =>
+          PMF.pure (F.pedersenScheme.isBindingCollision
+            ⟨d, (u : ZMod (F.order d)) • F.generator d⟩ out)
+  have hdl_units : Game.advantage (F.discreteLogGame setup dlSolver n) DLunits ≤ (m : ℝ≥0)⁻¹ := by
+    simp only [discreteLogGame, DLunits, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+    peel_binds d
     rw [Game.advantage_comm]
-    exact F.advantage_bind_pedersenKeyDistProb_le setup n _
-  have hzero :
-      ((setup n).bind fun d => (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α =>
-        PMF.pure (decide (α = 0))) true ≤ (m : ℝ≥0∞)⁻¹ := by
-    refine Probability.PMF.bind_apply_le_on_support _ fun d hd => ?_
-    rw [Probability.PMF.bind_pure_decide_eq_apply_true', PMF.uniformOfFintype_apply, ZMod.card]
-    exact ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hm d hd))
-  have hdl : (F.discreteLogGame setup dlSolver n) true ≤
-      Gideal true + ((setup n).bind fun d => (PMF.uniformOfFintype (ZMod (F.order d))).bind
-        fun α => PMF.pure (decide (α = 0))) true := by
-    simp only [discreteLogGame, Gideal, CommitmentScheme.bindingGame, pedersenKeyDist,
-      pedersenEquivocatorOfDL, pedersenScheme_encodeKey, encProd_apply, encBits_apply,
-      undelimit_delimit_append, dropDelimited_delimit_append, pmf_norm]
-    refine Probability.PMF.bind_apply_le_add_on_support (setup n) true fun d hd => ?_
+    exact (F.advantage_bind_uniform_units_le d fun α =>
+      (ProbComp.eval (dlSolver n (d, F.encode d (α • F.generator d)))).bind fun αWord =>
+        PMF.pure (decide ((ofBits αWord : ZMod (F.order d)) = α))).trans
+      (inv_anti₀ (Nat.cast_pos.mpr hm0) (Nat.cast_le.mpr (hm d d_mem)))
+  have hmono : Game.succProbability DLunits ≤ Game.succProbability Gunits := by
+    simp only [DLunits, Gunits, pedersenEquivocatorOfDL, pedersenScheme_encodeKey, encProd_apply,
+      encBits_apply, undelimit_delimit_append, dropDelimited_delimit_append, pmf_norm]
+    refine Game.succProbability_bind_mono_on_support (setup n) fun d hd => ?_
     simp only [hdec d hd]
-    refine Probability.PMF.bind_apply_le_add_on_support _ true fun α _ => ?_
-    by_cases hα : α = 0
-    · simp only [hα, decide_true, PMF.pure_apply, ↓reduceIte]
-      exact le_add_of_le_right (PMF.coe_le_one _ _)
-    · refine le_add_of_le_left
-        (Probability.PMF.bind_apply_mono_on_support _ true fun αWord _ => ?_)
-      by_cases hwin : (ofBits αWord : ZMod (F.order d)) = α
-      · simp [hwin, F.isBindingCollision_pedersenEquivocatorOfDL d hα hwin]
-      · simp [hwin]
-  have hideal : Game.succProbability (F.discreteLogGame setup dlSolver n) ≤
-      Game.succProbability Gideal + (m : ℝ≥0)⁻¹ := by
-    ennreal_to_nnreal [Game.succProbability] using hdl.trans (add_le_add_right hzero _)
-  exact (hideal.trans (add_le_add hprob le_rfl)).trans_eq (add_right_comm _ _ _)
+    refine Game.succProbability_bind_mono_on_support _ fun u _ =>
+      Game.succProbability_bind_mono_on_support _ fun αWord _ => ?_
+    by_cases hwin : (ofBits αWord : ZMod (F.order d)) = u
+    · simp only [hwin, decide_true, F.isBindingCollision_pedersenEquivocatorOfDL d u.ne_zero hwin,
+        le_rfl]
+    · simp only [hwin, decide_false, Game.succProbability, PMF.pure_apply, Bool.true_eq_false,
+        ite_false, ENNReal.toNNReal_zero, zero_le]
+  have hprob : Game.advantage Gunits
+      (F.pedersenScheme.bindingGame (F.pedersenKeyDistProb setup)
+        (F.pedersenEquivocatorOfDL decodeDesc dlSolver) n) ≤ 1 / 2 ^ n := by
+    simp only [CommitmentScheme.bindingGame, pedersenKeyDistProb, Gunits,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind]
+    peel_binds d
+    rw [Game.advantage_comm]
+    exact F.advantage_bind_pedersenKeyGenProb_units_le n d _
+  have h1 := Game.succProbability_le_add_of_advantage_le hdl_units
+  have h2 := Game.succProbability_le_add_of_advantage_le hprob
+  exact (h1.trans (add_le_add (hmono.trans h2) le_rfl)).trans_eq (add_right_comm _ _ _)
 
 end Cslib.Crypto.PrimeOrderGroupFamily

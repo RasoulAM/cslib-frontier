@@ -30,10 +30,12 @@ fundamental, and their phases are the multiples of one phase. So the voiced spee
 samples of one periodic function, without a trace of the frames.
 
 Frame zero stands for the values at the start, before the first received frame. The steady phases
-are zero there, by Annex A of the standard. The other parameters of frame zero are arbitrary. The
-noise samples are arbitrary natural numbers, below 53125 where a result needs it. The standard takes
-them from the sequence `Cslib.IMBE.noise`, moved by 160 samples in every frame. The parameters and
-the samples are real numbers.
+are zero there, by Annex A of the standard. The other parameters of frame zero are arbitrary. Annex
+A also sets the phases themselves to zero there, while `withPhases` adds the offset in frame zero
+too. This makes no difference for the decoder, because all harmonics of its frame zero are unvoiced.
+The noise samples are arbitrary natural numbers, below 53125 where a result needs it. The standard
+takes them from the sequence `Cslib.IMBE.noise`, moved by 160 samples in every frame. The parameters
+and the samples are real numbers.
 
 ## Main definitions
 
@@ -55,7 +57,8 @@ the samples are real numbers.
 
 ## References
 
-* [TIA, *Project 25 Vocoder Description*][TIA102BABA], §11.3, pp. 60–62, and Annex A, p. 64
+* [TIA, *Project 25 Vocoder Description*][TIA102BABA], §11.2, p. 58 (the noise
+  sequence), §11.3, pp. 60–62, and Annex A, p. 64
 -/
 
 public section
@@ -80,7 +83,9 @@ frequencies `ω` of the frames. It is zero at the start. -/
   #{l ∈ Icc 1 f.count | f.voiced l = false}
 
 /-- The offset of the phase of harmonic `l` from the steady phase, in equation (140), for the noise
-`u`. The lowest quarter of the harmonics has none. -/
+`u`. The lowest quarter of the harmonics has none. The standard does not say which frame's number of
+harmonics limits this quarter; here it is that of the frame itself, as in the rest of the equation.
+-/
 @[expose] noncomputable def phaseOffset (f : SynthesisFrame) (u : ℕ → ℕ) (l : ℕ) : ℝ :=
   if l ≤ f.count / 4 then 0 else f.unvoicedCount * phaseNoise (u l) / f.count
 
@@ -97,8 +102,8 @@ theorem steadyPhase_eq_mul (ω : ℕ → ℝ) (t l : ℕ) : steadyPhase ω t l =
   | zero => simp [steadyPhase]
   | succ t ih => rw [steadyPhase, steadyPhase, ih]; push_cast; ring
 
-/-- While the fundamental frequency does not change, the steady phase advances by it in every
-sample. -/
+/-- While the fundamental frequency `w` does not change, the steady phase of harmonic `l` advances
+by `w * l` in every sample. -/
 theorem steadyPhase_add {ω : ℕ → ℝ} {s : ℕ} {w : ℝ} (h : ∀ t, s ≤ t → ω t = w) (k l : ℕ) :
     steadyPhase ω (s + k) l = steadyPhase ω s l + w * l * (frameLength * k) := by
   induction k with

@@ -14,6 +14,7 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Factorial
 import CslibFrontier.Computability.PolyTime.Int.ExactDiv
+import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -36,11 +37,11 @@ coalition-independent `(k + 1)`-of-`n` Shamir threshold BFV and BGV decryption o
    `shamirPartialResidues_eq` agrees under `d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q`, and
    `shamirPartialsZip_eq` also gates on `n ≠ 0 →` (including `d = 0`, `n = 0`, and
    `d = 1, scale = 0, q = 0`).
-2. **Integer-Lagrange combination (`shamirCombineResidues`)**: caps coalition indices by unary `n`
-   via `min j n` so `coalition` remains binary while `ThresholdRSA.lagrangeIntList` and
-   `partials.getD` run in unary, scales `ct.2` by `(n! ^ 2) % q`, and delegates to
-   `combineResidues`. Agrees under `d ≠ 0 → S.Nonempty → 0 < q` with coalition hypotheses gated on
-   `q ≠ 1` (`hS`) and `1 < q ∧ S.Nonempty` (`hnodup`, `hbound`).
+2. **Integer-Lagrange combination (`lagrangeSumResidues`, `shamirCombineResidues`)**: caps coalition
+   indices by unary `n` via `min j n` so `coalition` remains binary while
+   `ThresholdRSA.lagrangeIntList` and `partials.getD` run in unary, scales `ct.2` by `(n! ^ 2) % q`,
+   and subtracts `lagrangeSumResidues`. Agrees under `d ≠ 0 → S.Nonempty → 0 < q` with coalition
+   hypotheses gated on `q ≠ 1` (`hS`) and `1 < q ∧ S.Nonempty` (`hnodup`, `hbound`).
 3. **Threshold BFV and BGV decryption (`shamirBfvDecryptResidues`, `shamirBgvDecryptResidues`)**:
    delegates directly to `BFV.bfvDecryptResidues` and `BGV.bgvDecryptResidues` on
    `shamirCombineResidues` and scales by `BinaryGcd.modInv (n! ^ 2 % t) t` (using `1` when
@@ -69,7 +70,9 @@ registered under `shamir-threshold-native` in the results registry.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirPartialResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirPartialsZip`: native `n!`-scaled Shamir partial share and
   linear share-noise zip mapper.
-* `Cslib.Crypto.RLWE.ThresholdFHE.shamirCombineResidues`: native integer-Lagrange share combiner.
+* `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeSumResidues`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirCombineResidues`: native integer-Lagrange weighted sum and
+  share combiner.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirBfvDecryptResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirBgvDecryptResidues`: native Shamir BFV and BGV decryption.
 
@@ -78,7 +81,16 @@ registered under `shamir-threshold-native` in the results registry.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirPartialResidues_eq`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirPartialsZip_eq`: agreement under
   `d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q` (with `n ≠ 0 →` for `shamirPartialsZip_eq`).
-* `Cslib.Crypto.RLWE.ThresholdFHE.shamirCombineResidues_eq`: agreement under
+* `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeSumResidues_d0`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeSumResidues_q1`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeSumResidues_empty_eq`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeSumResidues_singleton_eq`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeSumResidues_eq`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirCombineResidues_q1`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirCombineResidues_eq`: integer-Lagrange fold collapse at
+  `d = 0`, `q = 1`, on empty coalitions, and on singleton coalitions, general agreement (including
+  `q = 0` for `S = ∅` and `S.card = 1`), `shamirCombineResidues` collapse at `q = 1`, and agreement
+  under
   `d ≠ 0 → S.Nonempty → 0 < q` (with `1 < q`, `S.Nonempty` coalition guards).
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirBfvDecryptResidues_eq`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirBgvDecryptResidues_eq`: no-modulus-guard BFV agreement
@@ -86,10 +98,13 @@ registered under `shamir-threshold-native` in the results registry.
   `d ≠ 0 → t ≠ 1 → (S.Nonempty ∨ 2 < t) → 0 < q`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirPartialResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirPartialsZip`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_lagrangeSumResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirCombineResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirBfvDecryptResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirBgvDecryptResidues`: uniform
   `@[fun_prop]` polynomial-time Turing machine witnesses.
+* `Cslib.Crypto.RLWE.ThresholdFHE.scaleResidues_inv_factorial_sq`: scales a canonical mod-`t`
+  residue list by `(n! ^ 2)⁻¹` modulo `t` (using `1` when `t = 0`).
 
 ## References
 
@@ -135,17 +150,24 @@ padded with `[]` to `shares.length`. -/
   let ePad := e_sm ++ List.replicate (shares.length - e_sm.length) []
   (shares.zip ePad).map fun p => shamirPartialResidues d q n scale ct p.1 p.2
 
+/-- Native integer-Lagrange weighted sum of `Fin n`-aligned residue polynomials modulo `q`,
+capping index lookups and Lagrange arguments with `min · n` so only `d` and `n` use unary
+encodings. -/
+@[expose] def lagrangeSumResidues (d q n : ℕ) (coalition : List ℕ)
+    (partials : List (List ℕ)) : List ℕ :=
+  let cU := coalition.map fun j => min j n
+  (coalition.map fun i =>
+    let w := (lagrangeIntList n cU (min i n) % (q : ℤ)).toNat
+    scaleResidues q w (padResidues d q (partials.getD (min i n) []))).foldl
+    (addResidues q) (List.replicate d 0)
+
 /-- Native residue-list realization of `shamirCombine` over a binary party-index list `coalition`
 and `Fin n`-aligned partial shares `partials`, capping index lookups and Lagrange arguments with
 `min · n` so only `d` and `n` use unary encodings. -/
 @[expose] def shamirCombineResidues (d q n : ℕ) (coalition : List ℕ) (ct : List ℕ × List ℕ)
     (partials : List (List ℕ)) : List ℕ :=
-  let cU := coalition.map fun j => min j n
-  let body := scaleResidues q (Nat.factorial n ^ 2 % q) (padResidues d q ct.2)
-  let weighted := coalition.map fun i =>
-    let w := (lagrangeIntList n cU (min i n) % (q : ℤ)).toNat
-    scaleResidues q w (padResidues d q (partials.getD (min i n) []))
-  combineResidues d q (List.replicate d 0, body) weighted
+  combineResidues d q ([], scaleResidues q (Nat.factorial n ^ 2 % q) (padResidues d q ct.2))
+    [lagrangeSumResidues d q n coalition partials]
 
 /-- Native residue-list realization of `shamirBfvDecrypt`, delegating directly to
 `BFV.bfvDecryptResidues` on `shamirCombineResidues` and multiplying by `(n! ^ 2)⁻¹` modulo `t`
@@ -199,7 +221,9 @@ theorem shamirPartialsZip_eq {d q n : ℕ} (scale : ℤ)
   exact shamirPartialResidues_eq scale (fun hd h => hq hd (by omega) h) ct
     (shares ⟨i, hin⟩) (e_sm ⟨i, hin⟩)
 
-private theorem scaleResidues_inv_factorial_sq {d t n : ℕ}
+/-- Scaling a canonical mod-`t` residue list by `if t = 0 then 1 else modInv (n! ^ 2 % t) t`
+agrees with scalar multiplication by `(n! ^ 2)⁻¹` in `ZMod t` whenever `Nat.Coprime (n!) t`. -/
+theorem scaleResidues_inv_factorial_sq {d t n : ℕ}
     (hcop : Nat.Coprime (Nat.factorial n) t) (m : Negacyclic (ZMod t) d) :
     scaleResidues t (if t = 0 then 1 else BinaryGcd.modInv (Nat.factorial n ^ 2 % t) t)
         (polyResidues m.coeffs) =
@@ -228,98 +252,168 @@ private theorem scaleResidues_inv_factorial_sq {d t n : ℕ}
       BinaryGcd.natCast_modInv_eq_inv (Nat.succ_pos t') hcop_sq, ZMod.natCast_mod,
       ← ZMod.coe_unitOfCoprime (Nat.factorial n ^ 2) (hcop.pow_left 2), ZMod.inv_coe_unit]
 
-private theorem shamirCombineResidues_q1 (d n : ℕ) (coalition : List ℕ)
+/-- At modulus `q = 1`, `lagrangeSumResidues` collapses to `List.replicate d 0` for all
+parameters and inputs. -/
+theorem lagrangeSumResidues_q1 (d n : ℕ) (coalition : List ℕ) (partials : List (List ℕ)) :
+    lagrangeSumResidues d 1 n coalition partials = List.replicate d 0 :=
+  foldl_addResidues_replicate_zero d 1 _ fun _ hl => by
+    rcases List.mem_map.mp hl with ⟨_, _, rfl⟩
+    exact List.ext_getElem (by simp [scaleResidues, padResidues]) fun _ _ _ => by
+      simp [scaleResidues]
+
+/-- `lagrangeSumResidues` collapses to `List.replicate d 0` when the coalition contains no valid
+party index `< n` and `partials.length = n`. -/
+theorem lagrangeSumResidues_empty_eq {d q n : ℕ} {coalition : List ℕ}
+    (hS : ∀ i : Fin n, i ∈ (∅ : Finset (Fin n)) ↔ i.val ∈ coalition)
+    {partials : List (List ℕ)} (hp : partials.length = n) :
+    lagrangeSumResidues d q n coalition partials = List.replicate d 0 :=
+  foldl_addResidues_replicate_zero d q _ fun _ hl => by
+    rcases List.mem_map.mp hl with ⟨i, hi, rfl⟩
+    have hge : n ≤ i := not_lt.mp fun hlt => by simpa using (hS ⟨i, hlt⟩).mpr hi
+    rw [Nat.min_eq_right hge, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none hp.le, Option.getD_none]
+    exact List.ext_getElem (by simp [scaleResidues, padResidues]) fun _ _ _ => by
+      simp [scaleResidues, padResidues]
+
+/-- At modulus `q = 1`, `shamirCombineResidues` collapses to `List.replicate d 0` for all
+parameters and inputs. -/
+theorem shamirCombineResidues_q1 (d n : ℕ) (coalition : List ℕ)
     (ct : List ℕ × List ℕ) (partials : List (List ℕ)) :
     shamirCombineResidues d 1 n coalition ct partials = List.replicate d 0 := by
   dsimp only [shamirCombineResidues, combineResidues]
-  have hsum : (coalition.map fun i =>
-      scaleResidues 1 ((lagrangeIntList n (coalition.map fun j => min j n) (min i n) %
-        ((1 : ℕ) : ℤ)).toNat) (padResidues d 1 (partials.getD (min i n) []))).foldl (addResidues 1)
-      (List.replicate d 0) = List.replicate d 0 :=
-    foldl_addResidues_replicate_zero d 1 _ fun l hl => by
-      rcases List.mem_map.mp hl with ⟨_, _, rfl⟩
-      exact List.ext_getElem (by simp [scaleResidues, padResidues]) fun _ _ _ => by
-        simp [scaleResidues]
-  rw [hsum]
-  exact List.ext_getElem (by simp [subResidues, scaleResidues, padResidues]) fun _ _ _ => by
-    simp [subResidues]
+  rw [lagrangeSumResidues_q1]
+  exact List.ext_getElem (by simp [subResidues, addResidues, scaleResidues, padResidues])
+    fun _ _ _ => by simp [subResidues]
 
-private theorem shamirCombineResidues_empty_eq {d q n : ℕ} {coalition : List ℕ}
-    (hout : ∀ i ∈ coalition, n ≤ i) (ct : Ciphertext d q)
+/-- At degree `d = 0`, `lagrangeSumResidues` collapses to `[]` for all parameters and inputs. -/
+theorem lagrangeSumResidues_d0 (q n : ℕ) (coalition : List ℕ) (partials : List (List ℕ)) :
+    lagrangeSumResidues 0 q n coalition partials = [] := by
+  dsimp only [lagrangeSumResidues]
+  rw [List.replicate_zero]
+  generalize coalition.map _ = l
+  induction l with | nil => rfl | cons _ _ ih => exact ih
+
+/-- For a single-party coalition `{i0}`, `lagrangeSumResidues` equals scalar multiplication by
+`n!` in `ZMod q` (including `d = 0`, `q = 0`, and `q = 1`). -/
+theorem lagrangeSumResidues_singleton_eq {d q n : ℕ} {coalition : List ℕ} (i0 : Fin n)
+    (hnodup : d ≠ 0 → q ≠ 1 → coalition.Nodup)
+    (hbound : d ≠ 0 → q ≠ 1 → ∀ i ∈ coalition, i < n)
+    (hS : d ≠ 0 → q ≠ 1 → ∀ i : Fin n, i ∈ ({i0} : Finset (Fin n)) ↔ i.val ∈ coalition)
     (partials : Fin n → Negacyclic (ZMod q) d) :
-    shamirCombineResidues d q n coalition (ctResidues ct)
-        (List.ofFn fun i => polyResidues (partials i).coeffs) =
-      polyResidues (shamirCombine (∅ : Finset (Fin n)) ct partials).coeffs := by
-  have hsum : (coalition.map fun i =>
-      scaleResidues q ((lagrangeIntList n (coalition.map fun j => min j n) (min i n) %
-        (q : ℤ)).toNat)
-        (padResidues d q ((List.ofFn fun j => polyResidues (partials j).coeffs).getD
-          (min i n) []))).foldl (addResidues q) (List.replicate d 0) = List.replicate d 0 :=
-    foldl_addResidues_replicate_zero d q _ fun l hl => by
-      rcases List.mem_map.mp hl with ⟨i, hi, rfl⟩
-      rw [Nat.min_eq_right (hout i hi), List.getD_eq_getElem?_getD,
-        List.getElem?_eq_none (by simp), Option.getD_none]
-      exact List.ext_getElem (by simp [scaleResidues, padResidues]) fun _ _ _ => by
-        simp [scaleResidues, padResidues]
-  dsimp only [shamirCombineResidues, shamirCombine, combine, combineResidues, ctResidues]
-  rw [hsum]
-  simp only [Finset.sum_empty, sub_zero]
+    lagrangeSumResidues d q n coalition (List.ofFn fun i => polyResidues (partials i).coeffs) =
+      polyResidues (((Nat.factorial n : ℕ) : ZMod q) • partials i0).coeffs := by
+  by_cases hd : d = 0
+  · subst hd
+    rw [lagrangeSumResidues_d0]
+    simp [polyResidues]
+  by_cases hq1 : q = 1
+  · subst hq1
+    rw [lagrangeSumResidues_q1]
+    exact (List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
+      simp [polyResidues, Subsingleton.elim _ (0 : ZMod 1)]).symm
+  have hSm := hS hd hq1
+  have hnd := hnodup hd hq1
+  have hb := hbound hd hq1
+  have hmem : i0.val ∈ coalition := (hSm i0).mp (Finset.mem_singleton_self i0)
+  have hsub : ∀ x ∈ coalition, x = i0.val := fun x hx =>
+    congrArg Fin.val (Finset.mem_singleton.mp ((hSm ⟨x, hb x hx⟩).mpr hx))
+  have hceq : coalition = [i0.val] := by
+    rcases coalition with _ | ⟨a, _ | ⟨b, _⟩⟩
+    · simp at hmem
+    · exact congrArg (· :: []) (List.mem_singleton.mp hmem).symm
+    · simp [hsub a (by simp), hsub b (by simp)] at hnd
+  have hL : Protocols.ThresholdRSA.lagrangeInt n {i0} i0 = (Nat.factorial n : ℤ) := by
+    simp [Protocols.ThresholdRSA.lagrangeInt, Protocols.ThresholdRSA.lagrangeNum,
+      Protocols.ThresholdRSA.lagrangeDenom]
+  have hlag : lagrangeIntList n [i0.val] i0.val = (Nat.factorial n : ℤ) := by
+    rw [← hceq, lagrangeIntList_eq hnd hb hSm i0, hL]
+  simp only [lagrangeSumResidues, hceq, List.map_cons, List.map_nil,
+    Nat.min_eq_left i0.isLt.le, List.getD_eq_getElem?_getD, List.getElem?_ofFn, i0.isLt,
+    ↓reduceDIte, Option.getD_some, padResidues_polyResidues, hlag, List.foldl_cons, List.foldl_nil]
   cases q with
   | zero =>
-    refine List.ext_getElem (by simp [subResidues, padResidues, polyResidues]) fun j hj _ => ?_
-    have hjd : j < d := by simpa [subResidues, padResidues, polyResidues] using hj
-    simp only [subResidues, padResidues, scaleResidues, polyResidues, List.getElem_map,
-      List.getElem_zip, List.getElem_range, List.getElem_replicate, List.getElem_ofFn,
-      List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range, hjd,
-      Option.map_some, List.getElem?_ofFn, ↓reduceDIte, Option.getD_some,
-      Nat.mod_zero, Nat.cast_zero, sub_zero, Int.emod_zero, Int.toNat_natCast,
-      Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, ZMod.val_mul, ZMod.val_natCast]
+    exact List.ext_getElem (by simp [addResidues, scaleResidues, polyResidues]) fun _ _ _ => by
+      simp [addResidues, scaleResidues, polyResidues, Negacyclic.coeffs_smul, ZMod.val_mul]
   | succ q' =>
     have : NeZero (q' + 1) := ⟨Nat.succ_ne_zero q'⟩
-    simp only [padResidues_polyResidues, scaleResidues_polyResidues, ZMod.natCast_mod,
-      Negacyclic.coeffs_smul]
-    refine List.ext_getElem (by simp [subResidues, polyResidues]) fun j hj _ => ?_
-    have hjd : j < d := by simpa [subResidues, polyResidues] using hj
-    have hv := ZMod.val_lt ((((Nat.factorial n ^ 2 : ℕ) : ZMod (q' + 1)) • ct.body.coeffs)
-      ⟨j, hjd⟩)
-    simp only [subResidues, polyResidues, List.getElem_map, List.getElem_zip,
-      List.getElem_replicate, List.getElem_ofFn, Nat.cast_zero, sub_zero]
-    rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr hv), Int.toNat_natCast]
+    rw [show ((Nat.factorial n : ℤ) % ((q' + 1 : ℕ) : ℤ)).toNat = Nat.factorial n % (q' + 1) by
+        rw [← Int.natCast_emod, Int.toNat_natCast],
+      scaleResidues_polyResidues, ZMod.natCast_mod,
+      ← polyResidues_zero (d := d) (q := q' + 1), addResidues_polyResidues, zero_add]
+    rfl
 
-private theorem shamirCombine_weighted_eq {d q n : ℕ} [NeZero q] {coalition : List ℕ}
-    {S : Finset (Fin n)} (hnd : coalition.Nodup) (hb : ∀ i ∈ coalition, i < n)
-    (hSm : ∀ i : Fin n, i ∈ S ↔ i.val ∈ coalition) (partials : Fin n → Negacyclic (ZMod q) d) :
-    (coalition.map fun i =>
-      scaleResidues q ((lagrangeIntList n (coalition.map fun j => min j n) (min i n) %
-        (q : ℤ)).toNat)
-        (padResidues d q ((List.ofFn fun j => polyResidues (partials j).coeffs).getD
-          (min i n) []))) =
-    List.ofFn fun idx : Fin coalition.length =>
-      polyResidues (((Protocols.ThresholdRSA.lagrangeInt n S
-        ⟨coalition[idx.val], hb _ (List.getElem_mem idx.isLt)⟩ : ZMod q) •
-          partials ⟨coalition[idx.val], hb _ (List.getElem_mem idx.isLt)⟩)).coeffs := by
-  have hcU : coalition.map (fun j => min j n) = coalition :=
-    List.ext_getElem (by simp) fun j hj _ => by
-      simp [Nat.min_eq_left (hb _ (List.getElem_mem (by simpa using hj))).le]
-  refine List.ext_getElem (by simp) fun idx hidx _ => ?_
-  have hlt : idx < coalition.length := by simpa using hidx
-  have hi_lt : coalition[idx] < n := hb _ (List.getElem_mem hlt)
-  simp only [List.getElem_map, List.getElem_ofFn, hcU, Nat.min_eq_left hi_lt.le,
-    List.getD_eq_getElem?_getD, List.getElem?_ofFn, hi_lt, ↓reduceDIte, Option.getD_some,
-    padResidues_polyResidues, scaleResidues_polyResidues]
-  have hcast : (((lagrangeIntList n coalition coalition[idx] % (q : ℤ)).toNat : ℕ) : ZMod q) =
-      (Protocols.ThresholdRSA.lagrangeInt n S ⟨coalition[idx], hi_lt⟩ : ZMod q) := by
-    rw [← Int.cast_natCast,
-      Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.natCast_ne_zero.mpr (NeZero.ne q))),
-      show ((lagrangeIntList n coalition coalition[idx] % (q : ℤ) : ℤ) : ZMod q) =
-        (lagrangeIntList n coalition coalition[idx] : ZMod q) by
-        rw [Int.emod_def]
-        push_cast
-        simp]
-    exact congrArg (Int.cast (R := ZMod q))
-      (lagrangeIntList_eq hnd hb hSm ⟨coalition[idx], hi_lt⟩)
-  rw [hcast]
-  rfl
+/-- `lagrangeSumResidues` agrees with the algebraic integer-Lagrange weighted sum over `S`
+whenever `d ≠ 0 → 1 < S.card → 0 < q`, with coalition guards gated on `d ≠ 0 → q ≠ 1` (and
+`S.Nonempty` on `hnodup`/`hbound`; including `q = 0` for `S = ∅` and `S.card = 1`). -/
+theorem lagrangeSumResidues_eq {d q n : ℕ} {coalition : List ℕ} {S : Finset (Fin n)}
+    (hq : d ≠ 0 → 1 < S.card → 0 < q)
+    (hnodup : d ≠ 0 → q ≠ 1 → S.Nonempty → coalition.Nodup)
+    (hbound : d ≠ 0 → q ≠ 1 → S.Nonempty → ∀ i ∈ coalition, i < n)
+    (hS : d ≠ 0 → q ≠ 1 → ∀ i : Fin n, i ∈ S ↔ i.val ∈ coalition)
+    (partials : Fin n → Negacyclic (ZMod q) d) :
+    lagrangeSumResidues d q n coalition (List.ofFn fun i => polyResidues (partials i).coeffs) =
+      polyResidues
+        (∑ i ∈ S, (Protocols.ThresholdRSA.lagrangeInt n S i : ZMod q) • partials i).coeffs := by
+  by_cases hd : d = 0
+  · subst hd
+    exact (lagrangeSumResidues_d0 ..).trans (by simp [polyResidues])
+  by_cases hq1 : q = 1
+  · subst hq1
+    rw [lagrangeSumResidues_q1]
+    exact (List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
+      simp [polyResidues, Subsingleton.elim _ (0 : ZMod 1)]).symm
+  by_cases hne : S.Nonempty
+  · have ⟨hSm, hnd, hb⟩ := And.intro (hS hd hq1) (And.intro (hnodup hd hq1 hne) (hbound hd hq1 hne))
+    cases q with
+    | zero =>
+      obtain ⟨i0, rfl⟩ := Finset.card_eq_one.mp (Nat.le_antisymm
+        (not_lt.mp fun h => Nat.lt_irrefl 0 (hq hd h)) hne.card_pos)
+      rw [lagrangeSumResidues_singleton_eq i0 (fun _ _ => hnd) (fun _ _ => hb) (fun _ _ => hSm)]
+      simp [Protocols.ThresholdRSA.lagrangeInt, Protocols.ThresholdRSA.lagrangeNum,
+        Protocols.ThresholdRSA.lagrangeDenom]
+    | succ q' =>
+      have : NeZero (q' + 1) := ⟨Nat.succ_ne_zero q'⟩
+      have hcU : coalition.map (fun j => min j n) = coalition :=
+        (List.map_congr_left (g := id) fun j hj => Nat.min_eq_left (hb j hj).le).trans
+          (List.map_id coalition)
+      let cFin : List (Fin n) := coalition.attach.map fun x => ⟨x.val, hb x.val x.property⟩
+      let wPart (i : Fin n) : Negacyclic (ZMod (q' + 1)) d :=
+        (Protocols.ThresholdRSA.lagrangeInt n S i : ZMod (q' + 1)) • partials i
+      have hmap : (coalition.map fun i =>
+          scaleResidues (q' + 1) ((lagrangeIntList n (coalition.map fun j => min j n) (min i n) %
+            ((q' + 1 : ℕ) : ℤ)).toNat) (padResidues d (q' + 1) ((List.ofFn fun j =>
+            polyResidues (partials j).coeffs).getD (min i n) []))) =
+          (cFin.map wPart).map fun p => polyResidues p.coeffs :=
+        List.ext_getElem (by simp [cFin]) fun idx hidx _ => by
+          have hlt : idx < coalition.length := by simpa using hidx
+          have hi_lt : coalition[idx] < n := hb _ (List.getElem_mem hlt)
+          have hcast : (((lagrangeIntList n coalition coalition[idx] %
+              ((q' + 1 : ℕ) : ℤ)).toNat : ℕ) : ZMod (q' + 1)) =
+              (Protocols.ThresholdRSA.lagrangeInt n S ⟨coalition[idx], hi_lt⟩ : ZMod (q' + 1)) := by
+            rw [← Int.cast_natCast,
+              Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.natCast_ne_zero.mpr (NeZero.ne _))),
+              Int.emod_def, Int.cast_sub, Int.cast_mul, Int.cast_natCast, ZMod.natCast_self,
+              zero_mul, sub_zero, lagrangeIntList_eq hnd hb hSm ⟨coalition[idx], hi_lt⟩]
+          simp only [List.getElem_map, List.getElem_attach, cFin, hcU, wPart,
+            List.getD_eq_getElem?_getD, List.getElem?_ofFn, Nat.min_eq_left hi_lt.le, hi_lt,
+            ↓reduceDIte, Option.getD_some, padResidues_polyResidues, scaleResidues_polyResidues,
+            hcast, Negacyclic.coeffs_smul]
+      have hcFin_nd : cFin.Nodup :=
+        (List.nodup_map_iff_inj_on (List.nodup_attach.mpr hnd)).mpr fun _ _ _ _ h =>
+          Subtype.ext (congrArg Fin.val h)
+      have hcFin_eq : cFin.toFinset = S := Finset.ext fun i => by
+        simp only [cFin, List.mem_toFinset, List.mem_map, List.mem_attach, true_and, Subtype.exists]
+        exact ⟨fun ⟨_, ha, he⟩ => (hSm i).mpr (he ▸ ha),
+          fun hi => ⟨i.val, (hSm i).mp hi, Fin.ext rfl⟩⟩
+      dsimp only [lagrangeSumResidues]
+      rw [hmap, show List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod (q' + 1)) d).coeffs
+          from polyResidues_zero.symm, foldl_addResidues_eq (cFin.map wPart) (fun _ _ =>
+          Nat.succ_pos q') 0, zero_add]
+      exact congrArg (fun p => polyResidues p.coeffs)
+        ((List.sum_toFinset wPart hcFin_nd).symm.trans (by rw [hcFin_eq]))
+  · obtain rfl := Finset.not_nonempty_iff_eq_empty.mp hne
+    rw [lagrangeSumResidues_empty_eq (hS hd hq1) List.length_ofFn, Finset.sum_empty,
+      Negacyclic.coeffs_zero, polyResidues_zero]
 
 /-- `shamirCombineResidues` agrees with `shamirCombine` on canonical residue lists whenever
 `d ≠ 0 → S.Nonempty → 0 < q`, with `hnodup`/`hbound` gated on `1 < q` and `S.Nonempty` and `hS`
@@ -335,58 +429,41 @@ theorem shamirCombineResidues_eq {d q n : ℕ} {coalition : List ℕ} {S : Finse
       polyResidues (shamirCombine S ct partials).coeffs := by
   by_cases hd : d = 0
   · subst hd
-    simp [shamirCombineResidues, combineResidues, subResidues, padResidues, polyResidues]
+    simp [shamirCombineResidues, combineResidues, subResidues, padResidues, addResidues,
+      scaleResidues, polyResidues]
   · by_cases hq1 : q = 1
     · subst hq1
       rw [shamirCombineResidues_q1]
       exact (List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
         simp [polyResidues, Subsingleton.elim _ (0 : ZMod 1)]).symm
-    · by_cases hne : S.Nonempty
-      · have hpos : 0 < q := hq hd hne
-        have hgt1 : 1 < q := by omega
-        have : NeZero q := ⟨hpos.ne'⟩
-        have hnd := hnodup hd hgt1 hne
-        have hb := hbound hd hgt1 hne
-        have hSm := hS hd hq1
-        let cFin : List (Fin n) := coalition.attach.map fun x => ⟨x.val, hb x.val x.property⟩
-        have hcFin_nd : cFin.Nodup :=
-          (List.nodup_map_iff_inj_on (List.nodup_attach.mpr hnd)).mpr fun _ _ _ _ h =>
-            Subtype.ext (congrArg Fin.val h)
-        have hcFin_toFinset : cFin.toFinset = S := by
-          ext i
-          simp only [cFin, List.mem_toFinset, List.mem_map, List.mem_attach, true_and,
-            Subtype.exists]
-          exact ⟨fun ⟨a, ha, he⟩ => (hSm i).mpr (he ▸ ha),
-            fun hi => ⟨i.val, (hSm i).mp hi, Fin.ext rfl⟩⟩
-        let wPart (i : Fin n) : Negacyclic (ZMod q) d :=
-          (Protocols.ThresholdRSA.lagrangeInt n S i : ZMod q) • partials i
-        have hbody : scaleResidues q (Nat.factorial n ^ 2 % q) (padResidues d q (ctResidues ct).2) =
-            polyResidues (((Nat.factorial n ^ 2 : ℕ) : ZMod q) • ct.body).coeffs := by
-          rw [ctResidues, padResidues_polyResidues, scaleResidues_polyResidues, ZMod.natCast_mod]
-          rfl
-        have hct : (List.replicate d 0,
-              polyResidues (((Nat.factorial n ^ 2 : ℕ) : ZMod q) • ct.body).coeffs) =
-            ctResidues (⟨0, ((Nat.factorial n ^ 2 : ℕ) : ZMod q) • ct.body⟩ : Ciphertext d q) :=
-          Prod.ext polyResidues_zero.symm rfl
-        dsimp only [shamirCombineResidues]
-        rw [shamirCombine_weighted_eq hnd hb hSm partials, hbody, hct,
-          combineResidues_eq (fun _ _ => hpos)]
-        refine congrArg polyResidues (congrArg Negacyclic.coeffs ?_)
-        dsimp only [combine, shamirCombine]
-        congr 1
-        calc ∑ idx : Fin coalition.length,
-                wPart ⟨coalition[idx.val], hb _ (List.getElem_mem idx.isLt)⟩
-            = (List.ofFn fun idx : Fin coalition.length =>
-                wPart ⟨coalition[idx.val], hb _ (List.getElem_mem idx.isLt)⟩).sum :=
-              List.sum_ofFn.symm
-          _ = (cFin.map wPart).sum := congrArg List.sum
-              (List.ext_getElem (by simp [cFin]) fun _ _ _ => by simp [cFin])
-          _ = ∑ i ∈ cFin.toFinset, wPart i := (List.sum_toFinset wPart hcFin_nd).symm
-          _ = ∑ i ∈ S, wPart i := by rw [hcFin_toFinset]
-      · have hE : S = ∅ := Finset.not_nonempty_iff_eq_empty.mp hne
+    · have hsum := lagrangeSumResidues_eq (S := S)
+        (fun hd' hcard => hq hd' (Finset.card_pos.mp (by omega)))
+        (fun hd' _ hne => hnodup hd' (by
+          have := hq hd' hne
+          omega) hne)
+        (fun hd' _ hne => hbound hd' (by
+          have := hq hd' hne
+          omega) hne)
+        (fun hd' _ => hS hd' hq1) partials
+      dsimp only [shamirCombineResidues, combineResidues, shamirCombine, combine, ctResidues]
+      rw [hsum, List.foldl_cons, List.foldl_nil]
+      cases q with
+      | zero =>
+        have hE : S = ∅ := Finset.not_nonempty_iff_eq_empty.mp fun hne =>
+          Nat.lt_irrefl 0 (hq hd hne)
         subst hE
-        exact shamirCombineResidues_empty_eq (fun i hi => not_lt.mp fun hlt =>
-          by simpa using (hS hd hq1 ⟨i, hlt⟩).mpr hi) ct partials
+        rw [padResidues_polyResidues, scaleResidues_polyResidues, padResidues_polyResidues,
+          Finset.sum_empty, sub_zero, Nat.mod_zero, ← Negacyclic.coeffs_smul,
+          Negacyclic.coeffs_zero, polyResidues_zero,
+          show addResidues 0 (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 by
+            exact List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues],
+          subResidues_polyResidues_replicate_zero]
+      | succ q' =>
+        have : NeZero (q' + 1) := ⟨Nat.succ_ne_zero q'⟩
+        rw [padResidues_polyResidues, scaleResidues_polyResidues, padResidues_polyResidues,
+          ZMod.natCast_mod, ← polyResidues_zero (d := d) (q := q' + 1),
+          addResidues_polyResidues, zero_add, subResidues_polyResidues,
+          ← Negacyclic.coeffs_smul, ← Negacyclic.coeffs_sub]
 
 /-- No-modulus-guard agreement between `shamirBfvDecryptResidues` and `shamirBfvDecrypt` (including
 `d = 0`, `t = 0`, `t = 1`, `q = 0`, `q = 1`, `n = 0`, and `S = ∅`), with coalition hypotheses gated
@@ -403,7 +480,7 @@ theorem shamirBfvDecryptResidues_eq {d t q n : ℕ} {coalition : List ℕ} {S : 
   by_cases hd : d = 0
   · subst hd
     simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirCombineResidues,
-      combineResidues, subResidues, padResidues, scaleResidues, polyResidues]
+      subResidues, padResidues, scaleResidues, polyResidues]
   · by_cases ht : t ≤ 1
     · rcases (show t = 0 ∨ t = 1 by omega) with rfl | rfl
       · have hqdiv : (q : ℤ) / (2 * (q : ℤ)) = 0 := by
@@ -412,12 +489,12 @@ theorem shamirBfvDecryptResidues_eq {d t q n : ℕ} {coalition : List ℕ} {S : 
           · exact Int.ediv_eq_zero_of_lt (by omega) (by omega)
         refine List.ext_getElem
           (by simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirCombineResidues,
-            combineResidues, subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ => ?_
+            subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ => ?_
         simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirBfvDecrypt, BFV.decrypt,
           ZMod.modulusSwitchResidue, ZMod.modulusSwitch, scaleResidues, polyResidues, hqdiv]
       · refine List.ext_getElem
           (by simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirCombineResidues,
-            combineResidues, subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ => ?_
+            subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ => ?_
         simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, scaleResidues, polyResidues,
           Nat.mod_one, Subsingleton.elim _ (0 : ZMod 1)]
     · have ht1 : 1 < t := by omega
@@ -425,7 +502,7 @@ theorem shamirBfvDecryptResidues_eq {d t q n : ℕ} {coalition : List ℕ} {S : 
       · rcases hq with rfl | rfl
         · refine List.ext_getElem
             (by simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirCombineResidues,
-              combineResidues, subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ =>
+              subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ =>
               ?_
           simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirBfvDecrypt, BFV.decrypt,
             ZMod.modulusSwitchResidue, ZMod.modulusSwitch, scaleResidues, polyResidues]
@@ -453,38 +530,6 @@ theorem shamirBfvDecryptResidues_eq {d t q n : ℕ} {coalition : List ℕ} {S : 
           BFV.bfvDecryptResidues_eq 0 ⟨0, shamirCombine S ct partials⟩]
         exact scaleResidues_inv_factorial_sq hcop _
 
-private theorem shamirBgvDecryptResidues_q0_empty {d t n : ℕ} {coalition : List ℕ}
-    (ht02 : t = 0 ∨ t = 2) (hout : ∀ i ∈ coalition, n ≤ i)
-    (hcop : Nat.Coprime (Nat.factorial n) t) (ct : Ciphertext d 0)
-    (partials : Fin n → Negacyclic (ZMod 0) d) :
-    shamirBgvDecryptResidues d t 0 n coalition (ctResidues ct)
-        (List.ofFn fun i => polyResidues (partials i).coeffs) =
-      polyResidues (shamirBgvDecrypt t hcop (∅ : Finset (Fin n)) ct partials).coeffs := by
-  have hbgv := bgvDecryptResidues_eq (d := d) (t := t) (q := 0) (k := 0)
-    (fun _ _ h => by rcases ht02 with rfl | rfl <;> omega)
-    (⟨0, ((Nat.factorial n ^ 2 : ℕ) : ZMod 0) • ct.body⟩ : Ciphertext d 0) Fin.elim0
-  have hsub0 : subResidues 0 (polyResidues (((Nat.factorial n ^ 2 : ℕ) : ZMod 0) •
-        ct.body).coeffs) (List.replicate d 0) =
-      polyResidues (((Nat.factorial n ^ 2 : ℕ) : ZMod 0) • ct.body).coeffs :=
-    List.ext_getElem (by simp [subResidues, polyResidues]) fun _ _ _ => by simp [subResidues]
-  have hcb : shamirCombine (∅ : Finset (Fin n)) ct partials =
-      ((Nat.factorial n ^ 2 : ℕ) : ZMod 0) • ct.body := by simp [shamirCombine, combine]
-  have hbgv_simp : BGV.bgvDecryptResidues d t 0 (List.replicate d 0)
-      (List.replicate d 0, shamirCombineResidues d 0 n coalition (ctResidues ct)
-        (List.ofFn fun i => polyResidues (partials i).coeffs)) =
-      polyResidues (BGV.decrypt t 0 ⟨0, shamirCombine (∅ : Finset (Fin n)) ct partials⟩).coeffs :=
-    by
-    rw [shamirCombineResidues_empty_eq hout ct partials, hcb,
-      show (List.replicate d 0, polyResidues (((Nat.factorial n ^ 2 : ℕ) : ZMod 0) •
-          ct.body).coeffs) =
-        (List.replicate d 0, subResidues 0 (polyResidues (((Nat.factorial n ^ 2 : ℕ) :
-          ZMod 0) • ct.body).coeffs) (List.replicate d 0)) from congrArg (Prod.mk _) hsub0.symm]
-    simpa only [bgvDecryptResidues, combineResidues, ctResidues, List.ofFn_zero, List.foldl_nil,
-      ← polyResidues_zero (d := d) (q := 0), padResidues_polyResidues, bgvDecrypt, combine,
-      Finset.sum_empty, sub_zero, Fin.sum_univ_zero] using hbgv
-  rw [shamirBgvDecryptResidues, hbgv_simp]
-  exact scaleResidues_inv_factorial_sq hcop _
-
 /-- `shamirBgvDecryptResidues` agrees with `shamirBgvDecrypt` whenever
 `d ≠ 0 → t ≠ 1 → (S.Nonempty ∨ 2 < t) → 0 < q`, with `hnodup`/`hbound` gated on `1 < q` and
 `S.Nonempty` and `hS` gated on `q ≠ 1`. -/
@@ -501,20 +546,35 @@ theorem shamirBgvDecryptResidues_eq {d t q n : ℕ} {coalition : List ℕ} {S : 
   by_cases hd : d = 0
   · subst hd
     simp [shamirBgvDecryptResidues, BGV.bgvDecryptResidues, shamirCombineResidues,
-      combineResidues, subResidues, padResidues, scaleResidues, polyResidues]
+      subResidues, padResidues, scaleResidues, polyResidues]
   · by_cases ht : t = 1
     · subst ht
       refine List.ext_getElem
         (by simp [shamirBgvDecryptResidues, BGV.bgvDecryptResidues, shamirCombineResidues,
-          combineResidues, subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ => ?_
+          subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ => ?_
       simp [shamirBgvDecryptResidues, BGV.bgvDecryptResidues, scaleResidues, polyResidues,
         Subsingleton.elim _ (0 : ZMod 1)]
     · by_cases hq0 : q = 0 ∧ ¬ S.Nonempty ∧ (t = 0 ∨ t = 2)
       · rcases hq0 with ⟨rfl, hne, ht02⟩
-        have hE : S = ∅ := Finset.not_nonempty_iff_eq_empty.mp hne
-        subst hE
-        exact shamirBgvDecryptResidues_q0_empty ht02 (fun i hi => not_lt.mp fun hlt =>
-          by simpa using (hS hd ht (by decide) ⟨i, hlt⟩).mpr hi) hcop ct partials
+        obtain rfl := Finset.not_nonempty_iff_eq_empty.mp hne
+        have hbgv := bgvDecryptResidues_eq (d := d) (t := t) (q := 0) (k := 0)
+          (fun _ _ h => by rcases ht02 with rfl | rfl <;> omega)
+          (⟨0, shamirCombine ∅ ct partials⟩ : Ciphertext d 0) Fin.elim0
+        rw [shamirBgvDecryptResidues,
+          shamirCombineResidues_eq (fun _ h => absurd h Finset.not_nonempty_empty)
+            (fun _ _ h => absurd h Finset.not_nonempty_empty)
+            (fun _ _ h => absurd h Finset.not_nonempty_empty) (fun _ _ => hS hd ht (by decide))
+            ct partials,
+          show (List.replicate d 0, polyResidues (shamirCombine ∅ ct partials).coeffs) =
+            (List.replicate d 0, subResidues 0 (polyResidues (shamirCombine ∅ ct partials).coeffs)
+              (List.replicate d 0)) from
+            congrArg (Prod.mk _) (subResidues_polyResidues_replicate_zero _).symm,
+          show BGV.bgvDecryptResidues d t 0 (List.replicate d 0) _ =
+            polyResidues (BGV.decrypt t 0 ⟨0, shamirCombine ∅ ct partials⟩).coeffs by
+            simpa only [bgvDecryptResidues, combineResidues, ctResidues, List.ofFn_zero,
+              List.foldl_nil, ← polyResidues_zero (d := d) (q := 0), padResidues_polyResidues,
+              bgvDecrypt, combine, Finset.sum_empty, sub_zero, Fin.sum_univ_zero] using hbgv]
+        exact scaleResidues_inv_factorial_sq hcop _
       · have hpos : 0 < q := by
           by_cases hcond : S.Nonempty ∨ 2 < t
           · exact hq hd ht hcond
@@ -588,6 +648,47 @@ theorem computableInPolyTime_shamirPartialsZip {α : Type} {enc : α ↪ List Bo
     (hsh.prod hePad)
   exact ComputableInPolyTime.mapWith hstep (by fun_prop) hzip
 
+/-- `lagrangeSumResidues` is computable in uniform polynomial time with unary `d, n` and binary
+`q`, `coalition`, and `partials`. -/
+@[fun_prop]
+theorem computableInPolyTime_lagrangeSumResidues {α : Type} {enc : α ↪ List Bool}
+    {d q n : α → ℕ} {coalition : α → List ℕ} {partials : α → List (List ℕ)}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hn : ComputableInPolyTime n enc encUnary)
+    (hc : ComputableInPolyTime coalition enc (encList encNat))
+    (hp : ComputableInPolyTime partials enc encPolyVecResidues) :
+    ComputableInPolyTime
+      (fun x => lagrangeSumResidues (d x) (q x) (n x) (coalition x) (partials x))
+      enc (encList encNat) := by
+  have hmin : ComputableInPolyTime (fun p : ℕ × ℕ => min p.2 p.1)
+      (encProd encUnary encNat) encUnary :=
+    (ComputableInPolyTime.binary_min_unary' (ComputableInPolyTime.fst encUnary encNat)
+      (ComputableInPolyTime.snd encUnary encNat)).of_enc_eq fun _ => by rw [Nat.min_comm]
+  have hcU := ComputableInPolyTime.mapWith hmin hn hc
+  have hiU : ComputableInPolyTime (fun p : α × ℕ => min p.2 (n p.1))
+      (encProd enc encNat) encUnary :=
+    (ComputableInPolyTime.binary_min_unary' (hn.comp (ComputableInPolyTime.fst enc encNat))
+      (ComputableInPolyTime.snd enc encNat)).of_enc_eq fun _ => by
+      rw [Nat.min_comm]
+      rfl
+  have hL := computableInPolyTime_lagrangeIntList
+    (hn.comp (ComputableInPolyTime.fst enc encNat)) (hcU.comp (ComputableInPolyTime.fst enc encNat))
+    hiU
+  have hw : ComputableInPolyTime
+      (fun p : α × ℕ => (lagrangeIntList (n p.1) ((coalition p.1).map fun j => min j (n p.1))
+        (min p.2 (n p.1)) % (q p.1 : ℤ)).toNat)
+      (encProd enc encNat) encNat :=
+    ComputableInPolyTime.intBin_toNat.comp (ComputableInPolyTime.intBin_emod' hL (by realize_ppt))
+  have hstep : ComputableInPolyTime
+      (fun p : α × ℕ => scaleResidues (q p.1)
+        ((lagrangeIntList (n p.1) ((coalition p.1).map fun j => min j (n p.1))
+          (min p.2 (n p.1)) % (q p.1 : ℤ)).toNat)
+        (padResidues (d p.1) (q p.1) ((partials p.1).getD (min p.2 (n p.1)) [])))
+      (encProd enc encNat) (encList encNat) := by realize_ppt
+  exact computableInPolyTime_foldl_addResidues hd hq
+    (ComputableInPolyTime.mapWith hstep (by fun_prop) hc)
+
 /-- `shamirCombineResidues` is computable in uniform polynomial time with unary `d, n` and binary
 `q`, `coalition`, `ct`, and `partials`. -/
 @[fun_prop]
@@ -603,58 +704,8 @@ theorem computableInPolyTime_shamirCombineResidues {α : Type} {enc : α ↪ Lis
     ComputableInPolyTime
       (fun x => shamirCombineResidues (d x) (q x) (n x) (coalition x) (ct x) (partials x))
       enc (encList encNat) := by
-  have hcU : ComputableInPolyTime (fun x => (coalition x).map fun j => min j (n x))
-      enc (encList encUnary) := by
-    have hmin : ComputableInPolyTime (fun p : ℕ × ℕ => min p.2 p.1)
-        (encProd encUnary encNat) encUnary :=
-      (ComputableInPolyTime.binary_min_unary' (ComputableInPolyTime.fst encUnary encNat)
-        (ComputableInPolyTime.snd encUnary encNat)).of_enc_eq fun p => by
-        rw [Nat.min_comm]
-    exact ComputableInPolyTime.mapWith hmin hn hc
-  have hbody : ComputableInPolyTime
-      (fun x => scaleResidues (q x) ((n x).factorial ^ 2 % q x) (padResidues (d x) (q x) (ct x).2))
-      enc (encList encNat) := by realize_ppt
-  have hstep : ComputableInPolyTime
-      (fun p : α × ℕ =>
-        let cU := (coalition p.1).map fun j => min j (n p.1)
-        let w := (lagrangeIntList (n p.1) cU (min p.2 (n p.1)) % (q p.1 : ℤ)).toNat
-        scaleResidues (q p.1) w
-          (padResidues (d p.1) (q p.1) ((partials p.1).getD (min p.2 (n p.1)) [])))
-      (encProd enc encNat) (encList encNat) := by
-    have hcU' : ComputableInPolyTime (fun p : α × ℕ => (coalition p.1).map fun j => min j (n p.1))
-        (encProd enc encNat) (encList encUnary) :=
-      hcU.comp (ComputableInPolyTime.fst enc encNat)
-    have hiU : ComputableInPolyTime (fun p : α × ℕ => min p.2 (n p.1))
-        (encProd enc encNat) encUnary :=
-      (ComputableInPolyTime.binary_min_unary'
-        (hn.comp (ComputableInPolyTime.fst enc encNat))
-        (ComputableInPolyTime.snd enc encNat)).of_enc_eq fun p => by
-        rw [Nat.min_comm]
-        rfl
-    have hL : ComputableInPolyTime
-        (fun p : α × ℕ => lagrangeIntList (n p.1) ((coalition p.1).map fun j => min j (n p.1))
-          (min p.2 (n p.1)))
-        (encProd enc encNat) encIntBin :=
-      computableInPolyTime_lagrangeIntList
-        (hn.comp (ComputableInPolyTime.fst enc encNat)) hcU' hiU
-    have hw : ComputableInPolyTime
-        (fun p : α × ℕ =>
-          (lagrangeIntList (n p.1) ((coalition p.1).map fun j => min j (n p.1))
-            (min p.2 (n p.1)) % (q p.1 : ℤ)).toNat)
-        (encProd enc encNat) encNat :=
-      ComputableInPolyTime.intBin_toNat.comp
-        (ComputableInPolyTime.intBin_emod' hL (by realize_ppt))
-    realize_ppt
-  have hweighted : ComputableInPolyTime
-      (fun x => (coalition x).map fun i =>
-        let cU := (coalition x).map fun j => min j (n x)
-        let w := (lagrangeIntList (n x) cU (min i (n x)) % (q x : ℤ)).toNat
-        scaleResidues (q x) w (padResidues (d x) (q x) ((partials x).getD (min i (n x)) [])))
-      enc encPolyVecResidues :=
-    ComputableInPolyTime.mapWith hstep (by fun_prop) hc
-  have hzero : ComputableInPolyTime (fun x => List.replicate (d x) 0) enc (encList encNat) := by
-    realize_ppt
-  exact computableInPolyTime_combineResidues hd hq (hzero.prod hbody) hweighted
+  dsimp only [shamirCombineResidues, combineResidues, List.foldl_cons, List.foldl_nil]
+  realize_ppt
 
 /-- `shamirBfvDecryptResidues` is computable in uniform polynomial time with unary `d, n` and binary
 `t`, `q`, `coalition`, `ct`, and `partials`. -/

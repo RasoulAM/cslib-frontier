@@ -24,13 +24,11 @@ import Mathlib.Data.List.GetD
 
 General uniform quantum-circuit compilation utilities in `Cslib.Quantum`:
 
-1. **Width-padding invariance (`measure_ofCodes_of_width_le`):** widening a circuit's register
-   leaves the prefix measurement law unchanged and fixes the extra wires at their initial bits.
-2. **Hadamard-coin deferred rounds (`exists_deferredRoundsPostCircuit_hadamard_eval`):** prepares a
+1. **Hadamard-coin deferred rounds (`exists_deferredRoundsPostCircuit_hadamard_eval`):** prepares a
    uniform classical coin block in superposition with `hadamardCodes`, executes `K` deferred
    quantum oracle rounds with reversible classical pre- and post-processing, and matches the
    classical coin-averaged deferred-rounds law without saving classical coins outside the circuit.
-3. **Zero-oracle lowering (`zeroOracleHeadBit_eq_lowerOracle`,
+2. **Zero-oracle lowering (`zeroOracleHeadBit_eq_lowerOracle`,
    `exists_probComp_eval_eq_zeroOracleHeadBit`):** strips `.query` instructions from any
    `UniformOracleCircuitFamily` evaluated against the all-zero XOR oracle, lowers its phase gates
    to `{H, NOT, CNOT, Toffoli}` (`GateCode`), and realizes its first-bit decision law exactly as a
@@ -43,8 +41,6 @@ General uniform quantum-circuit compilation utilities in `Cslib.Quantum`:
 
 ## Main results
 
-* `Cslib.Quantum.measure_ofCodes_of_width_le`: widening a register preserves `Circuit.measure` via
-  `glue (blockEmb 0 _)`.
 * `Cslib.Quantum.measure_run_hadamard_append_of_preserves_block`: Hadamard coin preparation
   commutes with any circuit preserving the coin block in the computational basis.
 * `Cslib.Quantum.exists_deferredRoundsPostCircuit_hadamard_eval`: polynomial-time uniform
@@ -70,37 +66,7 @@ open Cslib Cslib.Probability Cslib.Probability.PMF Cslib.ProbComp
 open Cslib.Quantum.GateCode Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
 open scoped BigOperators ENNReal NNReal
 
-/-! ### 1. Register Widening and Hadamard-Coin Deferred Rounds -/
-
-/-- Widening a circuit's register preserves `Circuit.measure` on the prefix `0 .. w₁ - 1` and
-leaves wires `w₁ .. w₂ - 1` fixed at their initial basis bits. -/
-theorem measure_ofCodes_of_width_le {w₁ w₂ : ℕ} (hle : w₁ ≤ w₂)
-    {gs : List GateCode} (hgs : ∀ g ∈ gs, g.WellFormed w₁) (x : Fin w₂ → Bool) :
-    Circuit.measure (Circuit.ofCodes w₂ gs) x =
-      (Circuit.measure (Circuit.ofCodes w₁ gs)
-        (x ∘ blockEmb 0 (by omega : 0 + w₁ ≤ w₂))).map
-        fun z => glue (blockEmb 0 (by omega : 0 + w₁ ≤ w₂)) z x := by
-  have h0 : 0 + w₁ ≤ w₂ := by omega
-  set e := blockEmb 0 h0
-  have hmap : Circuit.ofCodes w₂ gs = Circuit.mapWires e (Circuit.ofCodes w₁ gs) := by
-    have h := Circuit.ofCodes_map_shift h0 hgs
-    rwa [show GateCode.shift 0 = id from funext GateCode.shift_zero, List.map_id] at h
-  have hrun : (Circuit.ofCodes w₂ gs).run x =
-      embedState e x ((Circuit.ofCodes w₁ gs).run (x ∘ e)) := by
-    rw [Circuit.run, Circuit.run, hmap]
-    conv_lhs => rw [← glue_self e x]
-    rw [← embedState_ket, Circuit.eval_mapWires_embedState]
-  ext y
-  rw [Circuit.measure_apply, hrun, embedState_apply, PMF.map_apply, tsum_fintype]
-  by_cases hA : AgreeOff e y x
-  · rw [ite_eq_left hA, Finset.sum_eq_single (y ∘ e)
-      (fun z _ hne => by rw [ite_eq_right fun h => hne (by rw [h, glue_comp])])
-      (fun h => (h (Finset.mem_univ _)).elim),
-      ite_eq_left (glue_comp_of_agreeOff hA).symm, Circuit.measure_apply]
-  · rw [ite_eq_right hA, norm_zero, zero_pow two_ne_zero, ENNReal.ofReal_zero]
-    symm
-    refine Finset.sum_eq_zero fun z _ => by
-      rw [ite_eq_right fun h => hA fun j hj => by rw [h, glue_of_not e z x hj]]
+/-! ### 1. Hadamard-Coin Deferred Rounds -/
 
 /-- Preparing `p` fresh zero wires with `hadamardCodes` before any quantum circuit `G` that
 preserves that `p`-qubit block in the computational basis implements a uniform classical coin

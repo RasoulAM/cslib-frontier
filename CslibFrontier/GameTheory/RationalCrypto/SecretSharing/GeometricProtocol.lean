@@ -16,35 +16,69 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
-# Infinite-Horizon Geometric-Termination Rational Secret Sharing
+# Fail-Stop Infinite-Horizon Geometric-Termination Rational Secret Sharing
 
-Infinite-horizon randomized geometric-termination rational secret-sharing protocol over arbitrary
-`AccessScheme`s (and finite-field Shamir sharing via `shamirUniformAccessScheme`) with joint-view
-share-pooling coalitions ([HalpernTeague2004]; [AbrahamDolevGonenHalpern2006]; [DodisRabin2007],
-Section 8.5.2(b) and Theorem 8.9's `k < n` utility-dependent regime).
+Fail-stop (authenticated-share), pure, memoryless, grim-trigger infinite-horizon randomized
+geometric-termination rational secret-sharing protocol over arbitrary `AccessScheme`s (and
+finite-field Shamir sharing via `shamirUniformAccessScheme`) with joint-view share-pooling
+coalitions ([HalpernTeague2004]; [AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Section
+8.5.2(b) and Theorem 8.9's `k < n` utility-dependent regime under fail-stop deviations).
+
+## Model scope
+
+* **Online per-round trusted dealer and simultaneous broadcast:** In each round `r : ℕ`, a
+  trusted dealer independently samples a fresh key from `source ∈ scheme.sources` and shares
+  either `genuine` (with exogenous stopping probability `stopProb ∈ (0, 1)`) or `dummy` (with
+  probability `1 - stopProb`, with `genuine ≠ dummy`), and all active parties broadcast
+  simultaneously.
+* **Pure, memoryless, fail-stop (`Bool`-only) strategies and hardcoded grim-trigger abort:**
+  `FailStopStrategy i := ℕ → Share i → Bool` and
+  `FailStopCoalitionStrategy C := ℕ → ((j : C) → Share j.val) → (C → Bool)` restrict deviating
+  parties and coalitions to deterministic, memoryless (no prior-round transcript/share history),
+  broadcast-or-withhold (`Bool`) actions, and `evalHorizon` hardcodes immediate grim-trigger abort
+  on any `false` action (excluding non-aborting continuations and subgame-perfection analysis).
+  Because forged shares (`Option (Share i)` / malicious deviations) are excluded, this model
+  implicitly assumes authenticated shares even when `ofShamir` instantiates plain unauthenticated
+  `shamirUniformAccessScheme`. Share forgery and malicious-deviation `[DodisRabin2007]`,
+  Theorem 8.9 remain open.
+* **Reconstruction bridge:** Payoffs branch on the exogenous coin `stopProb` and
+  `scheme.access.authorized` via `learnedFromVec` and `learnedFromCoalition`;
+  `reconstruct_eq_of_mem_learnedFromCoalition` and `reconstruct_eq_of_mem_learnedFromVec` connect
+  authorized membership to `scheme.reconstruct` via `scheme.correct` and show that
+  `genuine ≠ dummy` distinguishes genuine from dummy reconstructions.
+* **Regime and `IDoWDS` scope:** Only the `k < n` (`t - 1 < n`) utility-dependent regime is
+  formalized; multi-round `IDoWDS` survival (only stage-game `IDoWDS` on `geometricStageGame` is
+  proved), fixed-round `k < n/2`, and utility-independent `k < n/3` variants of `[DodisRabin2007]`,
+  Theorem 8.9 remain open.
 
 ## Main definitions
 
 * `reachProb`, `geometricExpectedUtility`: round survival probability and infinite-horizon expected
   utility under stopping probability `p` and round withholding probabilities `q`.
-* `GeometricProtocol`, `GeometricProtocol.ofShamir`, `GeometricProtocol.CoalitionStrategy`,
-  `GeometricProtocol.learnedFromCoalition`, `GeometricProtocol.coalitionPayoff`,
-  `GeometricProtocol.IsJointCoalitionProofUpTo`: protocol semantics and pooled `k`-resilience.
+* `GeometricProtocol`, `GeometricProtocol.ofShamir`, `GeometricProtocol.FailStopStrategy`,
+  `GeometricProtocol.FailStopCoalitionStrategy`, `GeometricProtocol.learnedFromCoalition`,
+  `GeometricProtocol.toFailStopPayoffGame`, `GeometricProtocol.coalitionPayoff`,
+  `GeometricProtocol.IsFailStopJointCoalitionProofUpTo`: fail-stop protocol semantics and pooled
+  `k`-resilience.
 
 ## Main results
 
 * `hasSum_reachProb_termination`, `uAll_sub_geometricExpectedUtility`: telescoping termination and
   exact infinite-horizon utility gap identity.
 * `GeometricProtocol.roundCoalitionBroadcastDist_eq`,
+  `GeometricProtocol.reconstruct_eq_of_mem_learnedFromCoalition`,
+  `GeometricProtocol.reconstruct_eq_of_mem_learnedFromVec`,
   `GeometricProtocol.honestProfile_isJointCoalitionProof`,
   `GeometricProtocol.honestProfile_isJointCoalitionProofUpTo`,
   `GeometricProtocol.ofShamir_honestProfile_isJointCoalitionProofUpTo`,
-  `GeometricProtocol.IsJointCoalitionProofUpTo.toPayoffGame`: share-indistinguishability bridge and
+  `GeometricProtocol.IsFailStopJointCoalitionProofUpTo.toFailStopPayoffGame`: share
+  indistinguishability, `AccessScheme.correct` reconstruction bridge, and fail-stop
   `(t - 1)`-coalitional resilience against share-pooling coalitions.
 * `GeometricProtocol.honestProfile_isJointCoalitionProofUpTo_iff`,
   `GeometricProtocol.payoff_lt_uAll_of_withholdProb_pos`,
   `GeometricProtocol.honestProfile_isPureNash_iff`: sharp no-honest-majority threshold, strict
-  loss under positive-probability withholding, and exact `n`-out-of-`n` Nash characterization.
+  loss under positive-probability withholding, and exact `n`-out-of-`n` fail-stop Nash
+  characterization.
 -/
 
 public section
@@ -161,13 +195,16 @@ theorem geometricExpectedUtility_zero (prefs : SecretSharingPrefs) {p : ℝ}
   simp only [mul_zero, tsum_zero] at h
   linarith
 
-/-! ### Infinite-horizon cryptographic geometric-termination protocol over `AccessScheme` -/
+/-! ### Fail-stop infinite-horizon cryptographic geometric-termination protocol -/
 
-/-- **Infinite-horizon cryptographic geometric-termination protocol** ([HalpernTeague2004];
-[AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Section 8.5.2(b) and Theorem 8.9) instantiated
-over an arbitrary `AccessScheme`: in each round `r : ℕ`, fresh shares are drawn from `source ∈
-scheme.sources` for `genuine` (probability `stopProb ∈ (0, 1)`) or `dummy` (probability
-`1 - stopProb`), and honest parties broadcast simultaneously under grim-trigger abort. -/
+/-- **Fail-stop infinite-horizon cryptographic geometric-termination protocol**
+([HalpernTeague2004]; [AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Section 8.5.2(b) and
+Theorem 8.9's fail-stop `k < n` regime) instantiated over an arbitrary `AccessScheme`: in each
+round `r : ℕ`, an online trusted dealer independently draws fresh shares from
+`source ∈ scheme.sources` for `genuine` (exogenous probability `stopProb ∈ (0, 1)`) or `dummy`
+(probability `1 - stopProb`, with `genuine ≠ dummy`), and parties choose pure, memoryless,
+fail-stop (`Bool`-only, authenticated-share) simultaneous broadcast actions under hardcoded
+grim-trigger abort. -/
 structure GeometricProtocol (ι Payload Key : Type*) (Share : ι → Type*) [Fintype ι] where
   /-- Rational secret-sharing preference levels `U⁺ > U > U⁻`. -/
   prefs : SecretSharingPrefs
@@ -181,7 +218,10 @@ structure GeometricProtocol (ι Payload Key : Type*) (Share : ι → Type*) [Fin
   genuine : Payload
   /-- Payload shared in dummy continuation rounds. -/
   dummy : Payload
-  /-- Independent round stopping probability `p ∈ (0, 1)`. -/
+  /-- Non-degeneracy: genuine and dummy payloads are distinct so reconstruction distinguishes a
+  genuine terminal round from a dummy continuation round. -/
+  genuine_ne_dummy : genuine ≠ dummy
+  /-- Independent exogenous round stopping probability `p ∈ (0, 1)`. -/
   stopProb : ℝ
   /-- Positive genuine-round probability (`0 < p`). -/
   stopProb_pos : 0 < stopProb
@@ -194,14 +234,16 @@ namespace GeometricProtocol
 
 section ShamirConstructor
 
-variable {F ι : Type*} [Field F] [Fintype F] [Nonempty F] [Fintype ι]
+variable {F ι : Type*} [Field F] [Fintype F] [Fintype ι]
   (prefs : SecretSharingPrefs) (params : Shamir.Params F ι) (genuine dummy : F)
-  (p : ℝ) (hp0 : 0 < p) (hp1 : p < 1)
+  (hgd : genuine ≠ dummy) (p : ℝ) (hp0 : 0 < p) (hp1 : p < 1)
 
 /-- Canonical instantiation of `GeometricProtocol` from finite-field Shamir `(k + 1, n)` secret
 sharing (`shamirUniformAccessScheme` from
-`CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Shamir`, matching [DodisRabin2007],
-Section 8.1.2 and Theorem 8.9). -/
+`CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Shamir`, with `genuine ≠ dummy`).
+Because `FailStopStrategy` and `FailStopCoalitionStrategy` allow only broadcast-or-withhold
+(`Bool`) actions, this instantiation models authenticated (fail-stop) Shamir shares; forged-share
+malicious deviations over unauthenticated Shamir are out of scope. -/
 noncomputable def ofShamir :
     GeometricProtocol ι F (Shamir.Randomness params) (fun _ => F) where
   prefs := prefs
@@ -210,6 +252,7 @@ noncomputable def ofShamir :
   source_mem := Set.mem_singleton _
   genuine := genuine
   dummy := dummy
+  genuine_ne_dummy := hgd
   stopProb := p
   stopProb_pos := hp0
   stopProb_lt_one := hp1
@@ -219,27 +262,31 @@ noncomputable def ofShamir :
     exact params.threshold_lt_card
 
 @[simp]
-theorem ofShamir_prefs : (ofShamir prefs params genuine dummy p hp0 hp1).prefs = prefs := by rfl
+theorem ofShamir_prefs :
+    (ofShamir prefs params genuine dummy hgd p hp0 hp1).prefs = prefs := by rfl
 
 @[simp]
 theorem ofShamir_scheme :
-    (ofShamir prefs params genuine dummy p hp0 hp1).scheme = shamirUniformAccessScheme params := by
+    (ofShamir prefs params genuine dummy hgd p hp0 hp1).scheme =
+      shamirUniformAccessScheme params := by
   rfl
 
 @[simp]
 theorem ofShamir_source :
-    (ofShamir prefs params genuine dummy p hp0 hp1).source =
+    (ofShamir prefs params genuine dummy hgd p hp0 hp1).source =
       uniformOfFintype (Shamir.Randomness params) := by rfl
 
 @[simp]
 theorem ofShamir_genuine :
-    (ofShamir prefs params genuine dummy p hp0 hp1).genuine = genuine := by rfl
+    (ofShamir prefs params genuine dummy hgd p hp0 hp1).genuine = genuine := by rfl
 
 @[simp]
-theorem ofShamir_dummy : (ofShamir prefs params genuine dummy p hp0 hp1).dummy = dummy := by rfl
+theorem ofShamir_dummy :
+    (ofShamir prefs params genuine dummy hgd p hp0 hp1).dummy = dummy := by rfl
 
 @[simp]
-theorem ofShamir_stopProb : (ofShamir prefs params genuine dummy p hp0 hp1).stopProb = p := by rfl
+theorem ofShamir_stopProb :
+    (ofShamir prefs params genuine dummy hgd p hp0 hp1).stopProb = p := by rfl
 
 end ShamirConstructor
 
@@ -248,31 +295,36 @@ section Semantics
 variable {ι Payload Key : Type*} {Share : ι → Type*} [Fintype ι] [DecidableEq ι]
   (proto : GeometricProtocol ι Payload Key Share)
 
-/-- Pure multi-round share-inspecting strategy of party `i`: at round `r : ℕ`, upon receiving its
-round-`r` share `sh : Share i` (given no earlier abort occurred), decide whether to broadcast
-(`true`) or withhold (`false`). -/
-abbrev Strategy (i : ι) := ℕ → Share i → Bool
+/-- Pure, memoryless, fail-stop (authenticated-share) strategy of party `i`: at round `r : ℕ`,
+upon receiving its round-`r` share `sh : Share i` (ignoring prior-round transcripts, assuming no
+earlier abort occurred), decide deterministically whether to broadcast its true share (`true`) or
+withhold (`false`). Share forgery is excluded. -/
+abbrev FailStopStrategy (i : ι) := ℕ → Share i → Bool
 
-/-- Joint multi-round strategy of a coalition `C : Finset ι`: at round `r : ℕ`, all members of `C`
-pool their round-`r` shares `(j : C) → Share j.1` and jointly choose each member's broadcast
-action `C → Bool`. -/
-abbrev CoalitionStrategy (C : Finset ι) := ℕ → ((j : C) → Share j.val) → (C → Bool)
+/-- Pure, memoryless, fail-stop (authenticated-share) joint strategy of a coalition `C : Finset ι`:
+at round `r : ℕ`, all members of `C` pool their current-round shares `(j : C) → Share j.1`
+(without prior-round history or randomness) and jointly choose each member's broadcast-or-withhold
+action `C → Bool`. Share forgery is excluded. -/
+abbrev FailStopCoalitionStrategy (C : Finset ι) :=
+  ℕ → ((j : C) → Share j.val) → (C → Bool)
 
-/-- Lift an individual strategy family `τ` to a `CoalitionStrategy` where each member `j ∈ C`
-depends solely on its own share. -/
-def CoalitionStrategy.ofProfile (C : Finset ι) (τ : ∀ i, Strategy (Share := Share) i) :
-    CoalitionStrategy (Share := Share) C :=
+/-- Lift an individual fail-stop strategy family `τ` to a `FailStopCoalitionStrategy` where each
+member `j ∈ C` depends solely on its own current-round share. -/
+def FailStopCoalitionStrategy.ofProfile (C : Finset ι)
+    (τ : ∀ i, FailStopStrategy (Share := Share) i) :
+    FailStopCoalitionStrategy (Share := Share) C :=
   fun r v j => τ j.val r (v j)
 
 omit [Fintype ι] [DecidableEq ι] in
 @[simp]
-theorem CoalitionStrategy.ofProfile_apply (C : Finset ι)
-    (τ : ∀ i, Strategy (Share := Share) i) (r : ℕ) (v : (j : C) → Share j.val) (j : C) :
-    CoalitionStrategy.ofProfile C τ r v j = τ j.val r (v j) := by rfl
+theorem FailStopCoalitionStrategy.ofProfile_apply (C : Finset ι)
+    (τ : ∀ i, FailStopStrategy (Share := Share) i) (r : ℕ) (v : (j : C) → Share j.val) (j : C) :
+    FailStopCoalitionStrategy.ofProfile C τ r v j = τ j.val r (v j) := by rfl
 
-/-- The **honest simultaneous broadcast profile**: every party broadcasts its share in every active
-round (combined with the protocol's grim-trigger abort if any party previously withheld). -/
-def honestProfile : ∀ i, Strategy (Share := Share) i :=
+/-- The **honest simultaneous broadcast profile**: every party broadcasts its true share in every
+active round (combined with the protocol's hardcoded grim-trigger abort if any party previously
+withheld). -/
+def honestProfile : ∀ i, FailStopStrategy (Share := Share) i :=
   fun _ _ _ => true
 
 omit [Fintype ι] [DecidableEq ι] in
@@ -281,60 +333,60 @@ theorem honestProfile_apply (i : ι) (r : ℕ) (sh : Share i) :
     honestProfile (Share := Share) i r sh = true := by rfl
 
 /-- Distribution of the simultaneous broadcast vector `ι → Bool` in round `r` when `payload` is
-shared under `proto.source` and players run per-party strategies `σ`. -/
-noncomputable def roundBroadcastDist (σ : ∀ i, Strategy (Share := Share) i)
+shared under `proto.source` and players run per-party fail-stop strategies `σ`. -/
+noncomputable def roundBroadcastDist (σ : ∀ i, FailStopStrategy (Share := Share) i)
     (r : ℕ) (payload : Payload) : PMF (ι → Bool) :=
   proto.source.map fun k j => σ j r (proto.scheme.share k payload j)
 
 omit [DecidableEq ι] in
-theorem roundBroadcastDist_eq_map (σ : ∀ i, Strategy (Share := Share) i)
+theorem roundBroadcastDist_eq_map (σ : ∀ i, FailStopStrategy (Share := Share) i)
     (r : ℕ) (payload : Payload) :
     proto.roundBroadcastDist σ r payload =
       proto.source.map fun k j => σ j r (proto.scheme.share k payload j) := by rfl
 
 /-- Distribution of the simultaneous broadcast vector `ι → Bool` in round `r` when coalition `C`
-pools its round-`r` shares via joint strategy `τC : CoalitionStrategy C` and all parties outside `C`
-broadcast honestly (`true`). -/
+pools its round-`r` shares via joint fail-stop strategy `τC : FailStopCoalitionStrategy C` and all
+parties outside `C` broadcast honestly (`true`). -/
 noncomputable def roundCoalitionBroadcastDist (C : Finset ι)
-    (τC : CoalitionStrategy (Share := Share) C) (r : ℕ) (payload : Payload) :
+    (τC : FailStopCoalitionStrategy (Share := Share) C) (r : ℕ) (payload : Payload) :
     PMF (ι → Bool) :=
   (proto.scheme.viewDist proto.source C payload).map fun v j =>
     if hj : j ∈ C then τC r v ⟨j, hj⟩ else true
 
 theorem roundCoalitionBroadcastDist_ofProfile (C : Finset ι)
-    (τ : ∀ i, Strategy (Share := Share) i) (r : ℕ) (payload : Payload) :
-    proto.roundCoalitionBroadcastDist C (CoalitionStrategy.ofProfile C τ) r payload =
+    (τ : ∀ i, FailStopStrategy (Share := Share) i) (r : ℕ) (payload : Payload) :
+    proto.roundCoalitionBroadcastDist C (FailStopCoalitionStrategy.ofProfile C τ) r payload =
       proto.roundBroadcastDist (C.piecewise τ honestProfile) r payload := by
   simp only [roundCoalitionBroadcastDist, roundBroadcastDist, AccessScheme.viewDist,
-    AccessStructure.viewDistOf, PMF.map_comp, CoalitionStrategy.ofProfile_apply]
+    AccessStructure.viewDistOf, PMF.map_comp, FailStopCoalitionStrategy.ofProfile_apply]
   congr 1
   funext k j
   by_cases hj : j ∈ C <;> simp [Function.comp_apply, hj]
 
-/-- **Cryptographic share-indistinguishability bridge for share-pooling coalitions**: when an
-unauthorized coalition `C` (`¬ proto.scheme.access.authorized C`) pools its joint share view via
-`τC : CoalitionStrategy C`, the induced round-`r` broadcast distribution `PMF (ι → Bool)` is
-identical in genuine rounds and dummy rounds. -/
+/-- **Cryptographic share-indistinguishability bridge for fail-stop share-pooling coalitions**:
+when an unauthorized coalition `C` (`¬ proto.scheme.access.authorized C`) pools its current-round
+share view via `τC : FailStopCoalitionStrategy C`, the induced round-`r` broadcast distribution
+`PMF (ι → Bool)` is identical in genuine rounds and dummy rounds. -/
 theorem roundCoalitionBroadcastDist_eq {C : Finset ι}
     (hC : ¬ proto.scheme.access.authorized C)
-    (τC : CoalitionStrategy (Share := Share) C) (r : ℕ) :
+    (τC : FailStopCoalitionStrategy (Share := Share) C) (r : ℕ) :
     proto.roundCoalitionBroadcastDist C τC r proto.genuine =
       proto.roundCoalitionBroadcastDist C τC r proto.dummy := by
   simp only [roundCoalitionBroadcastDist,
     proto.scheme.viewDist_eq_of_not_authorized proto.source_mem hC proto.genuine proto.dummy]
 
-/-- Specialization of `roundCoalitionBroadcastDist_eq` to per-party deviating strategies
+/-- Specialization of `roundCoalitionBroadcastDist_eq` to per-party deviating fail-stop strategies
 `C.piecewise τ honestProfile`. -/
 theorem roundBroadcastDist_piecewise_eq {C : Finset ι}
     (hC : ¬ proto.scheme.access.authorized C)
-    (τ : ∀ i, Strategy (Share := Share) i) (r : ℕ) :
+    (τ : ∀ i, FailStopStrategy (Share := Share) i) (r : ℕ) :
     proto.roundBroadcastDist (C.piecewise τ honestProfile) r proto.genuine =
       proto.roundBroadcastDist (C.piecewise τ honestProfile) r proto.dummy := by
   rw [← proto.roundCoalitionBroadcastDist_ofProfile, ← proto.roundCoalitionBroadcastDist_ofProfile]
   exact proto.roundCoalitionBroadcastDist_eq hC _ r
 
 private theorem mem_support_roundCoalitionBroadcastDist {C : Finset ι}
-    {τC : CoalitionStrategy (Share := Share) C} {r : ℕ} {payload : Payload} {b : ι → Bool}
+    {τC : FailStopCoalitionStrategy (Share := Share) C} {r : ℕ} {payload : Payload} {b : ι → Bool}
     (hb : b ∈ (proto.roundCoalitionBroadcastDist C τC r payload).support) {j : ι} (hj : j ∉ C) :
     b j = true := by
   rw [roundCoalitionBroadcastDist, PMF.mem_support_map_iff] at hb
@@ -397,6 +449,47 @@ theorem learnedFromCoalition_singleton (i : ι) (b : ι → Bool) :
     simp [Finset.singleton_union]
   · simp [hmi]
 
+omit [DecidableEq ι] in
+private theorem reconstruct_eq_of_authorized {S : Finset ι}
+    (hauth : proto.scheme.access.authorized S) (kGen kDum : Key) :
+    proto.scheme.reconstruct S (proto.scheme.view S kGen proto.genuine) = proto.genuine ∧
+      proto.scheme.reconstruct S (proto.scheme.view S kDum proto.dummy) = proto.dummy ∧
+      proto.scheme.reconstruct S (proto.scheme.view S kGen proto.genuine) ≠
+        proto.scheme.reconstruct S (proto.scheme.view S kDum proto.dummy) := by
+  have hgen := proto.scheme.reconstruct_view_eq_secret kGen proto.genuine hauth
+  have hdum := proto.scheme.reconstruct_view_eq_secret kDum proto.dummy hauth
+  refine ⟨hgen, hdum, ?_⟩
+  rw [hgen, hdum]
+  exact proto.genuine_ne_dummy
+
+/-- **Reconstruction and genuine/dummy distinguishability bridge for pooled coalitions**: whenever
+`m ∈ proto.learnedFromCoalition C b`, the shares observed by `m` (`C ∪ broadcastSet b` for `m ∈ C`,
+or `insert m (broadcastSet b)` for `m ∉ C`) reconstruct `proto.genuine` in genuine rounds and
+`proto.dummy` in dummy rounds via `proto.scheme.reconstruct` (`AccessScheme.correct`), and these
+reconstructions are distinct by `proto.genuine_ne_dummy`. -/
+theorem reconstruct_eq_of_mem_learnedFromCoalition {C : Finset ι} {b : ι → Bool} {m : ι}
+    (hm : m ∈ proto.learnedFromCoalition C b) (kGen kDum : Key) :
+    let S := if m ∈ C then C ∪ ReconstructionGame.broadcastSet b
+      else insert m (ReconstructionGame.broadcastSet b)
+    proto.scheme.reconstruct S (proto.scheme.view S kGen proto.genuine) = proto.genuine ∧
+      proto.scheme.reconstruct S (proto.scheme.view S kDum proto.dummy) = proto.dummy ∧
+      proto.scheme.reconstruct S (proto.scheme.view S kGen proto.genuine) ≠
+        proto.scheme.reconstruct S (proto.scheme.view S kDum proto.dummy) :=
+  proto.reconstruct_eq_of_authorized (proto.mem_learnedFromCoalition_iff.mp hm) kGen kDum
+
+/-- **Reconstruction and genuine/dummy distinguishability bridge**: whenever
+`m ∈ proto.learnedFromVec b`, player `m`'s observed shares `insert m (broadcastSet b)` reconstruct
+`proto.genuine` in genuine rounds and `proto.dummy` in dummy rounds via `proto.scheme.reconstruct`
+(`AccessScheme.correct`), and these reconstructions are distinct by `proto.genuine_ne_dummy`. -/
+theorem reconstruct_eq_of_mem_learnedFromVec {b : ι → Bool} {m : ι}
+    (hm : m ∈ proto.learnedFromVec b) (kGen kDum : Key) :
+    let S := insert m (ReconstructionGame.broadcastSet b)
+    proto.scheme.reconstruct S (proto.scheme.view S kGen proto.genuine) = proto.genuine ∧
+      proto.scheme.reconstruct S (proto.scheme.view S kDum proto.dummy) = proto.dummy ∧
+      proto.scheme.reconstruct S (proto.scheme.view S kGen proto.genuine) ≠
+        proto.scheme.reconstruct S (proto.scheme.view S kDum proto.dummy) :=
+  proto.reconstruct_eq_of_authorized (proto.mem_learnedFromVec_iff.mp hm) kGen kDum
+
 private theorem outcomeUtility_learnedFromVec_le_coalition {C : Finset ι} {h₀ : ι}
     (hh₀C : h₀ ∉ C) {b : ι → Bool} (hh₀B : h₀ ∈ ReconstructionGame.broadcastSet b)
     {i : ι} (hiC : i ∈ C) :
@@ -426,39 +519,41 @@ private theorem outcomeUtility_learnedFromVec_le_coalition {C : Finset ι} {h₀
     · rw [proto.prefs.outcomeUtility_of_not_mem hiV]
       exact proto.prefs.uMinus_le_outcomeUtility _ i
 
-/-- Probability that all players broadcast in dummy round `r` under per-party strategies `σ`. -/
-noncomputable def roundContinueProb (σ : ∀ i, Strategy (Share := Share) i) (r : ℕ) : ℝ :=
+/-- Probability that all players broadcast in dummy round `r` under per-party fail-stop strategies
+`σ`. -/
+noncomputable def roundContinueProb (σ : ∀ i, FailStopStrategy (Share := Share) i) (r : ℕ) : ℝ :=
   (proto.roundBroadcastDist σ r proto.dummy (fun _ => true)).toReal
 
 omit [DecidableEq ι] in
-theorem roundContinueProb_eq (σ : ∀ i, Strategy (Share := Share) i) (r : ℕ) :
+theorem roundContinueProb_eq (σ : ∀ i, FailStopStrategy (Share := Share) i) (r : ℕ) :
     proto.roundContinueProb σ r =
       (proto.roundBroadcastDist σ r proto.dummy (fun _ => true)).toReal := by rfl
 
-/-- Probability that all players broadcast in dummy round `r` under coalition strategy `τC` against
-honest outsiders. -/
+/-- Probability that all players broadcast in dummy round `r` under fail-stop coalition strategy
+`τC` against honest outsiders. -/
 noncomputable def coalitionContinueProb (C : Finset ι)
-    (τC : CoalitionStrategy (Share := Share) C) (r : ℕ) : ℝ :=
+    (τC : FailStopCoalitionStrategy (Share := Share) C) (r : ℕ) : ℝ :=
   (proto.roundCoalitionBroadcastDist C τC r proto.dummy (fun _ => true)).toReal
 
 @[simp]
 theorem coalitionContinueProb_ofProfile (C : Finset ι)
-    (τ : ∀ i, Strategy (Share := Share) i) (r : ℕ) :
-    proto.coalitionContinueProb C (CoalitionStrategy.ofProfile C τ) r =
+    (τ : ∀ i, FailStopStrategy (Share := Share) i) (r : ℕ) :
+    proto.coalitionContinueProb C (FailStopCoalitionStrategy.ofProfile C τ) r =
       proto.roundContinueProb (C.piecewise τ honestProfile) r := by
   simp only [coalitionContinueProb, roundContinueProb, roundCoalitionBroadcastDist_ofProfile]
 
 /-- Expected payoff of player `i` conditioned on round `r` being the genuine round under per-party
-strategies `σ`. -/
-noncomputable def genuineStagePayoff (σ : ∀ i, Strategy (Share := Share) i)
+fail-stop strategies `σ`. -/
+noncomputable def genuineStagePayoff (σ : ∀ i, FailStopStrategy (Share := Share) i)
     (r : ℕ) (i : ι) : ℝ :=
   ∑ b : ι → Bool, (proto.roundBroadcastDist σ r proto.genuine b).toReal *
     proto.prefs.outcomeUtility (proto.learnedFromVec b) i
 
 /-- Expected payoff of player `i` conditioned on round `r` being the genuine round under joint
-share-pooling coalition strategy `τC` (with pooled reconstruction `learnedFromCoalition C`). -/
+fail-stop share-pooling coalition strategy `τC` (with pooled reconstruction
+`learnedFromCoalition C`). -/
 noncomputable def coalitionGenuineStagePayoff (C : Finset ι)
-    (τC : CoalitionStrategy (Share := Share) C) (r : ℕ) (i : ι) : ℝ :=
+    (τC : FailStopCoalitionStrategy (Share := Share) C) (r : ℕ) (i : ι) : ℝ :=
   ∑ b : ι → Bool, (proto.roundCoalitionBroadcastDist C τC r proto.genuine b).toReal *
     proto.prefs.outcomeUtility (proto.learnedFromCoalition C b) i
 
@@ -470,15 +565,17 @@ private noncomputable def evalHorizon (dGen dDum : ℕ → PMF (ι → Bool))
         (∑ b : ι → Bool, (dGen r b).toReal * proto.prefs.outcomeUtility (L b) i) +
       (1 - proto.stopProb) * q r * proto.prefs.uMinus)
 
-/-- Full infinite-horizon strategic game of `proto` over per-party share-inspecting strategies. -/
-noncomputable def toPayoffGame : PayoffGame ι (Strategy (Share := Share)) where
+/-- Infinite-horizon strategic game of `proto` over pure, memoryless, fail-stop (`Bool`-only,
+authenticated-share) per-party strategies with hardcoded grim-trigger abort. -/
+noncomputable def toFailStopPayoffGame :
+    PayoffGame ι (FailStopStrategy (Share := Share)) where
   payoff i σ := proto.evalHorizon
     (fun r => proto.roundBroadcastDist σ r proto.genuine)
     (fun r => proto.roundBroadcastDist σ r proto.dummy)
     proto.learnedFromVec i
 
-theorem toPayoffGame_payoff (σ : ∀ i, Strategy (Share := Share) i) (i : ι) :
-    proto.toPayoffGame.payoff i σ =
+theorem toFailStopPayoffGame_payoff (σ : ∀ i, FailStopStrategy (Share := Share) i) (i : ι) :
+    proto.toFailStopPayoffGame.payoff i σ =
       ∑' r : ℕ,
         reachProb proto.stopProb (fun m => 1 - proto.roundContinueProb σ m) r *
           (proto.stopProb * proto.genuineStagePayoff σ r i +
@@ -486,17 +583,18 @@ theorem toPayoffGame_payoff (σ : ∀ i, Strategy (Share := Share) i) (i : ι) :
   rfl
 
 /-- Infinite-horizon expected payoff of player `i` when coalition `C` pools its round-`r` shares via
-`τC : CoalitionStrategy C`, outsiders play `honestProfile`, and `C` pools unbroadcast shares in the
-genuine round (`learnedFromCoalition C`). -/
+fail-stop strategy `τC : FailStopCoalitionStrategy C`, outsiders play `honestProfile`, and `C`
+pools unbroadcast shares in the genuine round (`learnedFromCoalition C`) under grim-trigger abort.
+-/
 noncomputable def coalitionPayoff (C : Finset ι)
-    (τC : CoalitionStrategy (Share := Share) C) (i : ι) : ℝ :=
+    (τC : FailStopCoalitionStrategy (Share := Share) C) (i : ι) : ℝ :=
   proto.evalHorizon
     (fun r => proto.roundCoalitionBroadcastDist C τC r proto.genuine)
     (fun r => proto.roundCoalitionBroadcastDist C τC r proto.dummy)
     (proto.learnedFromCoalition C) i
 
 theorem coalitionPayoff_eq (C : Finset ι)
-    (τC : CoalitionStrategy (Share := Share) C) (i : ι) :
+    (τC : FailStopCoalitionStrategy (Share := Share) C) (i : ι) :
     proto.coalitionPayoff C τC i =
       ∑' r : ℕ,
         reachProb proto.stopProb (fun m => 1 - proto.coalitionContinueProb C τC m) r *
@@ -504,14 +602,15 @@ theorem coalitionPayoff_eq (C : Finset ι)
             (1 - proto.stopProb) * (1 - proto.coalitionContinueProb C τC r) *
               proto.prefs.uMinus) := by rfl
 
-/-- `honestProfile` is **jointly coalition-proof up to size `k`** (`k`-resilient against
-share-pooling coalitions; [AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Theorem 8.9's `k < n`
-regime) if no coalition `C` of cardinality at most `k` can strictly increase any member's expected
-utility using any joint `CoalitionStrategy C` with pooled reconstruction
-`learnedFromCoalition C`. -/
-@[expose] def IsJointCoalitionProofUpTo (k : ℕ) : Prop :=
-  ∀ (C : Finset ι), C.card ≤ k → ∀ (τC : CoalitionStrategy (Share := Share) C), ∀ i ∈ C,
-    proto.coalitionPayoff C τC i ≤ proto.toPayoffGame.payoff i honestProfile
+/-- `honestProfile` is **jointly coalition-proof up to size `k` under fail-stop deviations**
+(`k`-resilient against pure, memoryless, fail-stop / authenticated-share share-pooling coalitions
+with hardcoded grim-trigger abort; [AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Theorem 8.9's
+fail-stop `k < n` regime) if no coalition `C` of cardinality at most `k` can strictly increase any
+member's expected utility using any `FailStopCoalitionStrategy C` with pooled reconstruction
+`learnedFromCoalition C`. Share forgery (malicious deviations) is outside this predicate. -/
+@[expose] def IsFailStopJointCoalitionProofUpTo (k : ℕ) : Prop :=
+  ∀ (C : Finset ι), C.card ≤ k → ∀ (τC : FailStopCoalitionStrategy (Share := Share) C), ∀ i ∈ C,
+    proto.coalitionPayoff C τC i ≤ proto.toFailStopPayoffGame.payoff i honestProfile
 
 omit [Fintype ι] [DecidableEq ι] in
 private theorem continueProb_bounds (d : PMF (ι → Bool)) :
@@ -522,11 +621,11 @@ private theorem continueProb_bounds (d : PMF (ι → Bool)) :
 /-- Under `honestProfile`, every player achieves exact expected utility `uAll`. -/
 @[simp]
 theorem payoff_honestProfile (i : ι) :
-    proto.toPayoffGame.payoff i honestProfile = proto.prefs.uAll := by
+    proto.toFailStopPayoffGame.payoff i honestProfile = proto.prefs.uAll := by
   have hdist (r) (payload) :
       proto.roundBroadcastDist honestProfile r payload = PMF.pure (fun _ => true) :=
     PMF.map_const proto.source _
-  rw [toPayoffGame_payoff]
+  rw [toFailStopPayoffGame_payoff]
   simp only [roundContinueProb, genuineStagePayoff, hdist, PMF.pure_apply, apply_ite ENNReal.toReal,
     ↓reduceIte, ENNReal.toReal_one, ENNReal.toReal_zero, sub_self, ite_mul, one_mul, zero_mul,
     Finset.sum_ite_eq', Finset.mem_univ, learnedFromVec_const_true,
@@ -611,10 +710,11 @@ private theorem evalHorizon_le_of_learned_le {dGen dDum : ℕ → PMF (ι → Bo
     (proto.summable_evalHorizon dGen dDum L₂ i)
 
 /-- Upper bound on a deviating unauthorized coalition's infinite-horizon payoff under joint
-share-pooling strategies `τC : CoalitionStrategy C` by `geometricExpectedUtility`. -/
+fail-stop share-pooling strategies `τC : FailStopCoalitionStrategy C` by
+`geometricExpectedUtility`. -/
 theorem payoff_coalition_le_geometricExpectedUtility {C : Finset ι}
     (hC : ¬ proto.scheme.access.authorized C)
-    (τC : CoalitionStrategy (Share := Share) C) (i : ι) :
+    (τC : FailStopCoalitionStrategy (Share := Share) C) (i : ι) :
     proto.coalitionPayoff C τC i ≤
       geometricExpectedUtility proto.prefs proto.stopProb
         (fun r => 1 - proto.coalitionContinueProb C τC r) := by
@@ -623,27 +723,28 @@ theorem payoff_coalition_le_geometricExpectedUtility {C : Finset ι}
   exact proto.evalHorizon_le_geometricExpectedUtility (proto.learnedFromCoalition_const_true C) i
 
 /-- Upper bound on a deviating unauthorized coalition's infinite-horizon payoff under per-party
-strategies `C.piecewise τ honestProfile` by `geometricExpectedUtility`. -/
+fail-stop strategies `C.piecewise τ honestProfile` by `geometricExpectedUtility`. -/
 theorem payoff_piecewise_le_geometricExpectedUtility {C : Finset ι}
     (hC : ¬ proto.scheme.access.authorized C)
-    (τ : ∀ i, Strategy (Share := Share) i) (i : ι) :
-    proto.toPayoffGame.payoff i (C.piecewise τ honestProfile) ≤
+    (τ : ∀ i, FailStopStrategy (Share := Share) i) (i : ι) :
+    proto.toFailStopPayoffGame.payoff i (C.piecewise τ honestProfile) ≤
       geometricExpectedUtility proto.prefs proto.stopProb
         (fun r => 1 - proto.roundContinueProb (C.piecewise τ honestProfile) r) := by
-  unfold toPayoffGame roundContinueProb
+  unfold toFailStopPayoffGame roundContinueProb
   dsimp only
   simp_rw [proto.roundBroadcastDist_piecewise_eq hC τ]
   exact proto.evalHorizon_le_geometricExpectedUtility proto.learnedFromVec_const_true i
 
-/-- **Joint coalition strategies subsume independent per-party deviations**: for any coalition
-`C ≠ Finset.univ` (`∃ h₀ ∉ C`), any per-party deviation `τ` yields member `i ∈ C` at most the
-pooled coalition payoff `coalitionPayoff C (CoalitionStrategy.ofProfile C τ) i`. -/
+/-- **Joint fail-stop coalition strategies subsume independent per-party fail-stop deviations**:
+for any coalition `C ≠ Finset.univ` (`∃ h₀ ∉ C`), any per-party fail-stop deviation `τ` yields
+member `i ∈ C` at most the pooled coalition payoff
+`coalitionPayoff C (FailStopCoalitionStrategy.ofProfile C τ) i`. -/
 theorem payoff_piecewise_le_coalitionPayoff {C : Finset ι} (hC : C ≠ Finset.univ)
-    (τ : ∀ i, Strategy (Share := Share) i) {i : ι} (hi : i ∈ C) :
-    proto.toPayoffGame.payoff i (C.piecewise τ honestProfile) ≤
-      proto.coalitionPayoff C (CoalitionStrategy.ofProfile C τ) i := by
+    (τ : ∀ i, FailStopStrategy (Share := Share) i) {i : ι} (hi : i ∈ C) :
+    proto.toFailStopPayoffGame.payoff i (C.piecewise τ honestProfile) ≤
+      proto.coalitionPayoff C (FailStopCoalitionStrategy.ofProfile C τ) i := by
   obtain ⟨h₀, hh₀C⟩ := not_forall.mp (mt Finset.eq_univ_iff_forall.mpr hC)
-  unfold toPayoffGame coalitionPayoff
+  unfold toFailStopPayoffGame coalitionPayoff
   dsimp only
   simp_rw [← proto.roundCoalitionBroadcastDist_ofProfile C τ]
   exact proto.evalHorizon_le_of_learned_le fun r b hb =>
@@ -666,74 +767,84 @@ private theorem geometricExpectedUtility_le_uAll
       (fun m => (continueProb_bounds (d m)).2) r) (continueProb_bounds (d r)).1
   nlinarith [proto.prefs.temptation_le_uAll_iff.mpr hp]
 
-/-- **Cryptographic Geometric-Termination Coalition Resilience for Share-Pooling Coalitions**
+/-- **Fail-stop geometric-termination coalition resilience for share-pooling coalitions**
 ([HalpernTeague2004]; [AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Section 8.5.2(b) and
-Theorem 8.9's `k < n` utility-dependent regime): when `stopProb ≤ prefs.criticalStoppingProb`, no
-unauthorized coalition `C` (`¬ scheme.access.authorized C`) can increase any player's expected
-utility above `uAll` by any joint multi-round share-inspecting deviation `CoalitionStrategy C` even
-when pooling all coalition shares under `learnedFromCoalition`. -/
+Theorem 8.9's fail-stop `k < n` utility-dependent regime): when
+`stopProb ≤ prefs.criticalStoppingProb`, no unauthorized coalition `C`
+(`¬ scheme.access.authorized C`) can increase any player's expected utility above `uAll` by any
+pure, memoryless, fail-stop (`Bool`-only, authenticated-share) joint deviation
+`FailStopCoalitionStrategy C` under hardcoded grim-trigger abort, even when pooling all coalition
+shares under `learnedFromCoalition`. Share forgery (malicious deviations) is outside this model. -/
 theorem honestProfile_isJointCoalitionProof
     (hp : proto.stopProb ≤ proto.prefs.criticalStoppingProb)
     {C : Finset ι} (hC : ¬ proto.scheme.access.authorized C)
-    (τC : CoalitionStrategy (Share := Share) C) (i : ι) :
-    proto.coalitionPayoff C τC i ≤ proto.toPayoffGame.payoff i honestProfile := by
+    (τC : FailStopCoalitionStrategy (Share := Share) C) (i : ι) :
+    proto.coalitionPayoff C τC i ≤ proto.toFailStopPayoffGame.payoff i honestProfile := by
   rw [proto.payoff_honestProfile i]
   exact (proto.payoff_coalition_le_geometricExpectedUtility hC τC i).trans
     (proto.geometricExpectedUtility_le_uAll hp _)
 
-/-- **`(t - 1)`-coalitional resilience against share-pooling coalitions**
-([AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Theorem 8.9's `k < n` regime): when
-`proto.scheme` has threshold `t` (`1 ≤ t`) and `stopProb ≤ criticalStoppingProb`, `honestProfile`
-is jointly coalition-proof against all share-pooling coalitions of size at most `t - 1`.
-Unlike `[DodisRabin2007]`, Theorem 8.9, survival of iterated deletion of weakly dominated
-strategies (`IDoWDS`) on multi-round `GeometricProtocol` is not claimed here (only stage-game
-`IDoWDS` uniqueness is formalized in `ReconstructionGame.idowdsIter_geometricStageGame_one`). -/
-theorem honestProfile_isJointCoalitionProofUpTo {t : ℕ} (ht : 1 ≤ t)
+/-- **Fail-stop `(t - 1)`-coalitional resilience against share-pooling coalitions**
+([AbrahamDolevGonenHalpern2006]; [DodisRabin2007], Theorem 8.9's fail-stop `k < n` regime): when
+`proto.scheme` has threshold `t` and `stopProb ≤ criticalStoppingProb`, `honestProfile` is jointly
+coalition-proof against all pure, memoryless, fail-stop (authenticated-share) share-pooling
+coalitions of size at most `t - 1` under hardcoded grim-trigger abort. Unlike `[DodisRabin2007]`,
+Theorem 8.9, share forgery / malicious deviations and multi-round `IDoWDS` survival are not claimed
+here (only stage-game `IDoWDS` uniqueness is formalized in
+`ReconstructionGame.idowdsIter_geometricStageGame_one`). -/
+theorem honestProfile_isJointCoalitionProofUpTo {t : ℕ}
     (hacc : proto.scheme.access = AccessStructure.threshold ι t)
     (hp : proto.stopProb ≤ proto.prefs.criticalStoppingProb) :
-    proto.IsJointCoalitionProofUpTo (t - 1) := fun C hC τC i _ =>
+    proto.IsFailStopJointCoalitionProofUpTo (t - 1) := fun C hC τC i hi =>
   proto.honestProfile_isJointCoalitionProof hp (by
+    have hpos : 0 < C.card := Finset.card_pos.mpr ⟨i, hi⟩
     rw [hacc, AccessStructure.threshold_authorized_iff]
     omega) τC i
 
-/-- Joint coalition-proofness up to `k < Fintype.card ι` implies `PayoffGame.IsCoalitionProofUpTo`
-against independent per-party deviations. -/
-theorem IsJointCoalitionProofUpTo.toPayoffGame {proto : GeometricProtocol ι Payload Key Share}
-    {k : ℕ} (h : proto.IsJointCoalitionProofUpTo k) (hk : k < Fintype.card ι) :
-    proto.toPayoffGame.IsCoalitionProofUpTo k honestProfile := fun C hC τ ⟨_, i, hiC, hlt⟩ =>
+/-- Fail-stop joint coalition-proofness up to `k < Fintype.card ι` implies
+`PayoffGame.IsCoalitionProofUpTo` on `proto.toFailStopPayoffGame` against independent per-party
+fail-stop deviations. -/
+theorem IsFailStopJointCoalitionProofUpTo.toFailStopPayoffGame
+    {proto : GeometricProtocol ι Payload Key Share} {k : ℕ}
+    (h : proto.IsFailStopJointCoalitionProofUpTo k) (hk : k < Fintype.card ι) :
+    proto.toFailStopPayoffGame.IsCoalitionProofUpTo k honestProfile :=
+  fun C hC τ ⟨_, i, hiC, hlt⟩ =>
   ((proto.payoff_piecewise_le_coalitionPayoff (fun heq => by
     rw [heq, Finset.card_univ] at hC
-    omega) τ hiC).trans (h C hC (CoalitionStrategy.ofProfile C τ) i hiC)).not_gt hlt
+    omega) τ hiC).trans (h C hC (FailStopCoalitionStrategy.ofProfile C τ) i hiC)).not_gt hlt
 
-/-- **Theorem 2 (Cryptographic Geometric-Termination Coalition Resilience)**: when
+/-- **Fail-stop geometric-termination per-party coalition resilience**: when
 `stopProb ≤ prefs.criticalStoppingProb`, no unauthorized coalition `C`
 (`¬ scheme.access.authorized C`) can increase any player's expected utility above `uAll` by any
-per-party multi-round share-inspecting deviation. -/
+per-party pure, memoryless, fail-stop (authenticated-share) deviation under hardcoded grim-trigger
+abort. -/
 theorem honestProfile_isCoalitionProof (hp : proto.stopProb ≤ proto.prefs.criticalStoppingProb)
     {C : Finset ι} (hC : ¬ proto.scheme.access.authorized C)
-    (τ : ∀ i, Strategy (Share := Share) i) (i : ι) :
-    proto.toPayoffGame.payoff i (C.piecewise τ honestProfile) ≤
-      proto.toPayoffGame.payoff i honestProfile := by
+    (τ : ∀ i, FailStopStrategy (Share := Share) i) (i : ι) :
+    proto.toFailStopPayoffGame.payoff i (C.piecewise τ honestProfile) ≤
+      proto.toFailStopPayoffGame.payoff i honestProfile := by
   rw [proto.payoff_honestProfile i]
   exact (proto.payoff_piecewise_le_geometricExpectedUtility hC τ i).trans
     (proto.geometricExpectedUtility_le_uAll hp _)
 
-/-- **`(t - 1)`-coalitional resilience (`IsCoalitionProofUpTo (t - 1)`) for `(t, n)` threshold
-schemes**: corollary of `honestProfile_isJointCoalitionProofUpTo`. -/
-theorem honestProfile_isCoalitionProofUpTo {t : ℕ} (ht : 1 ≤ t)
+/-- **Fail-stop `(t - 1)`-coalitional resilience (`IsCoalitionProofUpTo (t - 1)`) for `(t, n)`
+threshold schemes**: corollary of `honestProfile_isJointCoalitionProofUpTo`. -/
+theorem honestProfile_isCoalitionProofUpTo {t : ℕ}
     (hacc : proto.scheme.access = AccessStructure.threshold ι t)
     (hp : proto.stopProb ≤ proto.prefs.criticalStoppingProb) :
-    proto.toPayoffGame.IsCoalitionProofUpTo (t - 1) honestProfile := by
-  have ht_le : t ≤ Fintype.card ι := by
-    simpa only [hacc, AccessStructure.threshold_authorized_iff, Finset.card_univ] using
-      proto.univ_authorized
-  exact (proto.honestProfile_isJointCoalitionProofUpTo ht hacc hp).toPayoffGame (by omega)
+    proto.toFailStopPayoffGame.IsCoalitionProofUpTo (t - 1) honestProfile := by
+  rcases Nat.eq_zero_or_pos t with rfl | ht
+  · intro C hC _ ⟨_, i, hi, _⟩
+    exact absurd (Finset.card_pos.mpr ⟨i, hi⟩) (by omega)
+  · have ht_le : t ≤ Fintype.card ι := by
+      simpa only [hacc, AccessStructure.threshold_authorized_iff, Finset.card_univ] using
+        proto.univ_authorized
+    exact (proto.honestProfile_isJointCoalitionProofUpTo hacc hp).toFailStopPayoffGame (by omega)
 
-/-- Exact expected payoff of coalition member `i ∈ C` when a nonempty proper coalition `C` whose
-complement `Finset.univ \ C` is unauthorized withholds unconditionally in round `0` (`fun _ _ _ =>
-false`): `C` learns exclusively in genuine round `0` (`stopProb * uPlus + (1 - stopProb) * uMinus`).
--/
-theorem coalitionPayoff_const_false {C : Finset ι} (hC_ne : C.Nonempty) (hC_univ : C ≠ Finset.univ)
+/-- Exact expected payoff of coalition member `i ∈ C` when a proper coalition `C` whose complement
+`Finset.univ \ C` is unauthorized withholds unconditionally in round `0` (`fun _ _ _ => false`):
+`C` learns exclusively in genuine round `0` (`stopProb * uPlus + (1 - stopProb) * uMinus`). -/
+theorem coalitionPayoff_const_false {C : Finset ι} (hC_univ : C ≠ Finset.univ)
     (hOut : ¬ proto.scheme.access.authorized (Finset.univ \ C)) {i : ι} (hi : i ∈ C) :
     proto.coalitionPayoff C (fun _ _ _ => false) i =
       proto.stopProb * proto.prefs.uPlus + (1 - proto.stopProb) * proto.prefs.uMinus := by
@@ -744,8 +855,7 @@ theorem coalitionPayoff_const_false {C : Finset ι} (hC_ne : C.Nonempty) (hC_uni
     convert PMF.map_const _ bC
     split_ifs with hj <;> simp [bC, hj]
   have hbC_ne : bC ≠ (fun _ => true) :=
-    let ⟨j₀, hj₀⟩ := hC_ne
-    fun h => by simpa [bC, hj₀] using congrFun h j₀
+    fun h => by simpa [bC, hi] using congrFun h i
   have hL : proto.learnedFromCoalition C bC = C := by
     have hB : ReconstructionGame.broadcastSet bC = Finset.univ \ C := by
       ext j
@@ -763,26 +873,26 @@ theorem coalitionPayoff_const_false {C : Finset ι} (hC_ne : C.Nonempty) (hC_uni
     · exact absurd rfl hr
     · simp [reachProb_succ, coalitionContinueProb, hdist, PMF.pure_apply, hbC_ne.symm]
 
-/-- **Sharp no-honest-majority threshold characterization** ([AbrahamDolevGonenHalpern2006];
-[DodisRabin2007]): in any `(t, n)` threshold scheme with `1 ≤ t` in the no-honest-majority regime
-`Fintype.card ι < 2 * t - 1`, `honestProfile` is `(t - 1)`-coalitionally resilient against
-share-pooling coalitions if and only if `stopProb ≤ prefs.criticalStoppingProb`. -/
-theorem honestProfile_isJointCoalitionProofUpTo_iff {t : ℕ} (ht : 1 ≤ t)
+/-- **Sharp no-honest-majority fail-stop threshold characterization**
+([AbrahamDolevGonenHalpern2006]; [DodisRabin2007]): in any `(t, n)` threshold scheme in the
+no-honest-majority regime `Fintype.card ι < 2 * t - 1`, `honestProfile` is fail-stop
+`(t - 1)`-coalitionally resilient against share-pooling coalitions if and only if
+`stopProb ≤ prefs.criticalStoppingProb`. -/
+theorem honestProfile_isJointCoalitionProofUpTo_iff {t : ℕ}
     (hno_maj : Fintype.card ι < 2 * t - 1)
     (hacc : proto.scheme.access = AccessStructure.threshold ι t) :
-    proto.IsJointCoalitionProofUpTo (t - 1) ↔
+    proto.IsFailStopJointCoalitionProofUpTo (t - 1) ↔
       proto.stopProb ≤ proto.prefs.criticalStoppingProb := by
-  refine ⟨fun h => ?_, proto.honestProfile_isJointCoalitionProofUpTo ht hacc⟩
+  refine ⟨fun h => ?_, proto.honestProfile_isJointCoalitionProofUpTo hacc⟩
   have ht_le : t ≤ Fintype.card ι := by
     simpa only [hacc, AccessStructure.threshold_authorized_iff, Finset.card_univ] using
       proto.univ_authorized
   obtain ⟨C, _, hCcard⟩ := Finset.exists_subset_card_eq (s := (Finset.univ : Finset ι)) (by
     rw [Finset.card_univ]
     omega : t - 1 ≤ (Finset.univ : Finset ι).card)
-  have hC_ne : C.Nonempty := Finset.card_pos.mp (by omega)
-  have ⟨i, hi⟩ := hC_ne
+  obtain ⟨i, hi⟩ := Finset.card_pos.mp (by omega : 0 < C.card)
   have hle := h C (by omega) (fun _ _ _ => false) i hi
-  rw [proto.payoff_honestProfile i, proto.coalitionPayoff_const_false hC_ne
+  rw [proto.payoff_honestProfile i, proto.coalitionPayoff_const_false
     (fun heq => by
       rw [heq, Finset.card_univ] at hCcard
       omega)
@@ -792,18 +902,18 @@ theorem honestProfile_isJointCoalitionProofUpTo_iff {t : ℕ} (ht : 1 ≤ t)
       omega) hi] at hle
   exact proto.prefs.temptation_le_uAll_iff.mp hle
 
-/-- **Strict optimality of `honestProfile` for `stopProb < criticalStoppingProb`**: if singleton
-`{i}` is unauthorized and player `i` deviates to any share-inspecting strategy `σ_i` that withholds
-with positive probability in at least one round, player `i`'s expected utility is strictly less
-than `uAll`. -/
+/-- **Strict fail-stop optimality of `honestProfile` for `stopProb < criticalStoppingProb`**: if
+singleton `{i}` is unauthorized and player `i` deviates to any pure, memoryless, fail-stop
+share-inspecting strategy `σ_i` that withholds with positive probability in at least one round,
+player `i`'s expected utility is strictly less than `uAll`. -/
 theorem payoff_lt_uAll_of_withholdProb_pos
     (hp : proto.stopProb < proto.prefs.criticalStoppingProb)
     {i : ι} (hi : ¬ proto.scheme.access.authorized {i})
-    {σ_i : Strategy (Share := Share) i}
+    {σ_i : FailStopStrategy (Share := Share) i}
     (hwithhold : ∃ r : ℕ,
       0 < 1 - proto.roundContinueProb (Function.update honestProfile i σ_i) r) :
-    proto.toPayoffGame.payoff i (Function.update honestProfile i σ_i) <
-      proto.toPayoffGame.payoff i honestProfile := by
+    proto.toFailStopPayoffGame.payoff i (Function.update honestProfile i σ_i) <
+      proto.toFailStopPayoffGame.payoff i honestProfile := by
   classical
   rw [proto.payoff_honestProfile i]
   set σ := Function.update honestProfile i σ_i
@@ -821,35 +931,36 @@ theorem payoff_lt_uAll_of_withholdProb_pos
       (Nat.find hwithhold) (mul_pos hreach_pos (Nat.find_spec hwithhold))
   have hgap := uAll_sub_geometricExpectedUtility proto.prefs proto.stopProb_pos
     proto.stopProb_lt_one.le hq0 hq1
-  have hle_geom : proto.toPayoffGame.payoff i σ ≤
+  have hle_geom : proto.toFailStopPayoffGame.payoff i σ ≤
       geometricExpectedUtility proto.prefs proto.stopProb q := by
     simpa only [σ, q, Finset.piecewise_singleton, Function.update_self] using
       proto.payoff_piecewise_le_geometricExpectedUtility hi σ i
   nlinarith [proto.prefs.temptation_lt_uAll_iff.mpr hp]
 
-/-- **Exact Nash equilibrium characterization for `n`-out-of-`n` geometric protocol**: when
-`proto.scheme.access = AccessStructure.all ι` and `2 ≤ Fintype.card ι`, `honestProfile` is a pure
-Nash equilibrium of `proto.toPayoffGame` if and only if `stopProb ≤ prefs.criticalStoppingProb`
-(and is `(n - 1)`-coalitionally resilient when that bound holds). -/
+/-- **Exact fail-stop Nash equilibrium characterization for `n`-out-of-`n` geometric protocol**:
+when `proto.scheme.access = AccessStructure.all ι` and `2 ≤ Fintype.card ι`, `honestProfile` is a
+pure Nash equilibrium of `proto.toFailStopPayoffGame` if and only if
+`stopProb ≤ prefs.criticalStoppingProb` (and is fail-stop `(n - 1)`-coalitionally resilient when
+that bound holds). -/
 theorem honestProfile_isPureNash_iff
     (hall_acc : proto.scheme.access = AccessStructure.all ι) (hcard : 2 ≤ Fintype.card ι) :
-    proto.toPayoffGame.IsPureNash honestProfile ↔
+    proto.toFailStopPayoffGame.IsPureNash honestProfile ↔
       proto.stopProb ≤ proto.prefs.criticalStoppingProb := by
   refine ⟨fun hnash => ?_, fun hp =>
-    (proto.honestProfile_isCoalitionProofUpTo (by omega)
+    (proto.honestProfile_isCoalitionProofUpTo
       (hall_acc.trans AccessStructure.all_eq_threshold) hp).isPureNash (by omega)⟩
   obtain ⟨i⟩ := Fintype.card_pos_iff.mp (by omega : 0 < Fintype.card ι)
   have hpay_eq :
-      proto.toPayoffGame.payoff i (Function.update honestProfile i fun _ _ => false) =
+      proto.toFailStopPayoffGame.payoff i (Function.update honestProfile i fun _ _ => false) =
         proto.coalitionPayoff {i} (fun _ _ _ => false) i := by
     rw [← Finset.piecewise_singleton (f := fun _ _ _ => false)]
-    unfold toPayoffGame coalitionPayoff
+    unfold toFailStopPayoffGame coalitionPayoff
     simp_rw [← proto.roundCoalitionBroadcastDist_ofProfile {i} (fun _ _ _ => false),
       funext (proto.learnedFromCoalition_singleton i)]
     rfl
   have hle := hnash i fun _ _ => false
   rw [proto.payoff_honestProfile i, hpay_eq,
-    proto.coalitionPayoff_const_false (Finset.singleton_nonempty i)
+    proto.coalitionPayoff_const_false
       (ne_of_apply_ne Finset.card (by
         rw [Finset.card_singleton, Finset.card_univ]
         omega))
@@ -863,26 +974,28 @@ end Semantics
 
 section ShamirResilience
 
-variable {F ι : Type*} [Field F] [Fintype F] [Nonempty F] [Fintype ι] [DecidableEq ι]
+variable {F ι : Type*} [Field F] [Fintype F] [Fintype ι] [DecidableEq ι]
   (prefs : SecretSharingPrefs) (params : Shamir.Params F ι) (genuine dummy : F)
-  (p : ℝ) (hp0 : 0 < p) (hp1 : p < 1)
+  (hgd : genuine ≠ dummy) (p : ℝ) (hp0 : 0 < p) (hp1 : p < 1)
 
 /-- In `GeometricProtocol.ofShamir`, when `p ≤ prefs.criticalStoppingProb`, `honestProfile` is
-jointly coalition-proof up to Shamir polynomial degree `params.threshold` (`(t - 1)`-resilient
-against share-pooling coalitions for `t = params.threshold + 1`). -/
+jointly coalition-proof under fail-stop (authenticated-share) deviations up to Shamir polynomial
+degree `params.threshold` (`(t - 1)`-resilient against fail-stop share-pooling coalitions for
+`t = params.threshold + 1`). Share forgery over unauthenticated Shamir is outside this model. -/
 theorem ofShamir_honestProfile_isJointCoalitionProofUpTo (hp : p ≤ prefs.criticalStoppingProb) :
-    (ofShamir prefs params genuine dummy p hp0 hp1).IsJointCoalitionProofUpTo params.threshold :=
-  (ofShamir prefs params genuine dummy p hp0 hp1).honestProfile_isJointCoalitionProofUpTo
-    (Nat.succ_le_succ (Nat.zero_le _)) rfl hp
+    (ofShamir prefs params genuine dummy hgd p hp0 hp1).IsFailStopJointCoalitionProofUpTo
+      params.threshold :=
+  (ofShamir prefs params genuine dummy hgd p hp0 hp1).honestProfile_isJointCoalitionProofUpTo
+    rfl hp
 
 /-- In `GeometricProtocol.ofShamir`, when `p ≤ prefs.criticalStoppingProb`, `honestProfile` is
-coalition-proof up to Shamir polynomial degree `params.threshold` (`(t - 1)`-resilient for
-`t = params.threshold + 1`). -/
+coalition-proof under fail-stop (authenticated-share) deviations up to Shamir polynomial degree
+`params.threshold` (`(t - 1)`-resilient for `t = params.threshold + 1`). -/
 theorem ofShamir_honestProfile_isCoalitionProofUpTo (hp : p ≤ prefs.criticalStoppingProb) :
-    (ofShamir prefs params genuine dummy p hp0 hp1).toPayoffGame.IsCoalitionProofUpTo
+    (ofShamir prefs params genuine dummy hgd p hp0 hp1).toFailStopPayoffGame.IsCoalitionProofUpTo
       params.threshold honestProfile :=
   (ofShamir_honestProfile_isJointCoalitionProofUpTo
-    prefs params genuine dummy p hp0 hp1 hp).toPayoffGame params.threshold_lt_card
+    prefs params genuine dummy hgd p hp0 hp1 hp).toFailStopPayoffGame params.threshold_lt_card
 
 end ShamirResilience
 

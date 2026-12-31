@@ -40,11 +40,14 @@ register_result "fin-csp-expanded-covering" where
     variable domains; \
     (2) exists_linked_crucial_of_disjoint_subdomain — extraction of a nonempty, active-connected, \
     linked, irreducible, cycle-consistent crucial critical weakening disjoint from {σ | σ x₀ ∈ B} \
-    for any satisfiable, well-formed, cycle-consistent, irreducible, w-invariant instance; \
-    (3) restrictVarDom_binAbs_consistentStrategy — cycle-consistency closure of a single-variable \
-    restriction to a nonempty binary t-absorbing subdomain B produces an IsConsistentStrategy D \
-    (under restrictAllDoms and IsSubalgFamily) with D x₀ ⊆ Subtype.val '' B and every D y \
-    t-absorbing in J.domSet d y; \
+    for a satisfiable, well-formed, cycle-consistent, irreducible instance with idempotent \
+    polymorphism w, provided B is a nonempty subset of the domain at x₀ and no input solution \
+    assigns x₀ a value in B; \
+    (3) restrictVarDom_binAbs_consistentStrategy — for a well-formed, locally nonempty, \
+    cycle-consistent instance J with idempotent polymorphism w, restricting x₀ to a nonempty \
+    binary t-absorbing subdomain B and taking cycle-consistency closure yields an \
+    IsConsistentStrategy D (under restrictAllDoms and IsSubalgFamily) with D x₀ ⊆ Subtype.val '' B \
+    and every D y t-absorbing in J.domSet d y; \
     (4) exists_acyclic_covering_of_paths — lifting any finite family of valid paths from x₀ in a \
     well-formed, locally nonempty, 1-consistent instance to a well-formed, locally nonempty, \
     cycle-consistent covering with acyclic incidenceGraph and identical per-path pathRel; and \

@@ -380,7 +380,7 @@ private theorem entropy_map_restrict_union {n : ℕ} {α : Fin n → Type*} [∀
 theorem entVec_isPolymatroid {n : ℕ} {α : Fin n → Type*} [∀ i, Finite (α i)]
     (P : PMF (∀ i, α i)) : IsPolymatroid (entVec P) where
   empty_eq :=
-    entropy_eq_zero_of_subsingleton_support _ fun _ _ _ _ =>
+    (entropy_eq_zero_iff _).2 fun _ _ _ _ =>
       funext fun i => absurd i.property (Finset.notMem_empty _)
   mono {S T} hST := by
     rw [entVec, entVec, show P.map S.restrict = (P.map T.restrict).map (Finset.restrict₂ hST) by

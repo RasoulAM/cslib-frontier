@@ -54,25 +54,21 @@ register_result "pedersen-commitment-hiding-sharpness-and-converse-dl" where
     `PrimeOrderGroupFamily` `F` and arbitrary `setup : ℕ → PMF F.Desc`, complementing \
     `pedersen-commitment-hiding`, `pedersen-commitment-hiding-native`, and \
     `pedersen-commitment-binding` in `Entries.lean` (background context: Pedersen 1991, Section 3, \
-    Theorem 3.1; Boneh–Shoup 2023, Section 10.6.1, Theorem 10.4). Certifies that the uniform \
+    Theorem 3.1; Boneh-Shoup 2023, Section 10.6.1, Theorem 10.4). Certifies that the uniform \
     strict-PPT adversary `pedersenZeroKeyHidingAdversary` achieves advantage `1` at `h = 0` in \
     `F.pedersenScheme.hidingForKey ⟨d, 0⟩` for every `d` and `n` (proving `h ≠ 0` is sharp even \
-    under fair-coin commitment sampling) and advantage at least `(M : ℝ≥0)⁻¹ - 4 / 2 ^ n` in \
-    `F.pedersenScheme.hidingGame (F.pedersenKeyDistProb setup)` whenever every `d` in \
-    `(setup n).support` has `F.order d ≤ M` (proving the `1 / m` term is tight). Also certifies \
+    under fair-coin nonzero commitment sampling with `sampleNonzeroExp` and \
+    `validPedersenMessageBool`) and advantage at least `(M : ℝ≥0)⁻¹ - 2 / 2 ^ n` in \
+    `F.pedersenScheme.hidingGame (F.pedersenKeyDist setup)` whenever every `d` in \
+    `(setup n).support` has `F.order d ≤ M` (showing the `1 / M` key-zero loss of uniform key \
+    generation `pedersenKeyDist`, which nonzero `pedersenKeyDistProb` avoids). Also certifies \
     that `pedersenEquivocatorOfDL` preserves uniform strict PPT whenever `decodeDesc` is \
     polynomial-time (`ComputableInPolyTime decodeDesc encBits F.encDesc`) and `dlSolver` is \
     `IsPPTOn F.encDiscreteLogInput encBits`, and proves the single-parameter converse bound \
     `discreteLogGame ≤ bindingGame (pedersenKeyDistProb setup) + (m : ℝ≥0)⁻¹ + 1 / 2 ^ n` whenever \
     `0 < m` and every `d ∈ (setup n).support` satisfies `m ≤ F.order d` and \
     `decodeDesc (F.encDesc d) = d`."
-  review := .agentReviewed
-  reviewNote := "Reviewed by reviewer-assure-d05 (Gemini separate-context agent check; 0 human \
-    reviews; not human review) on 2026-12-23 at commit aac324fae6 of library-original (original := \
-    true; no external source locators claimed) Pedersen commitment zero-key hiding sharpness, 1/m \
-    tightness, and converse DL binding reduction theorems (all five registered theorems) in \
-    CslibFrontier.Crypto.Computational.PedersenCommitment.Concrete. Title and scope accurately \
-    match the group-family statements and decodeDesc / order-bound hypotheses."
+  review := .recorded
 
 end
 

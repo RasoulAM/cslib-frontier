@@ -119,9 +119,17 @@ theorem isVectorRelation_ipaDecompWordToVectorRel (F : PrimeOrderGroupFamily) (d
     (hword : rel.coeffs.toWord = relWord) :
     F.IsVectorRelation d vec (ipaDecompWordToVectorRel relWord) := by
   obtain ⟨haLen, hbLen, hga, hgb, hgz⟩ := F.ipaDecompWord_spec hword
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, (F.prime_order d).pos, ?_, ?_, ?_⟩
   · simp [ipaDecompWordToVectorRel, haLen, hbLen]
     omega
+  · intro c hc
+    dsimp only [ipaDecompWordToVectorRel] at hc
+    rw [← hword] at hc
+    simp only [IPABasisDecomp.toWord, List.mem_append, List.mem_ofFn, List.mem_singleton] at hc
+    rcases hc with (⟨i, rfl⟩ | ⟨i, rfl⟩) | rfl
+    · exact ZMod.val_lt _
+    · exact ZMod.val_lt _
+    · exact ZMod.val_lt _
   · right
     rcases rel.nontrivial with ⟨i, hi⟩ | ⟨i, hi⟩ | hz
     · refine ⟨⟨i.val, by omega⟩, ?_⟩

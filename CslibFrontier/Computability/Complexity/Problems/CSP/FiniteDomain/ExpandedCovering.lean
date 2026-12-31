@@ -34,9 +34,9 @@ multi-sorted finite-domain CSP instances (`MultiSortedCSP`):
    irreducible, cycle-consistent crucial critical instance.
 3. **Subalgebra families and binary-absorbing consistent strategies** (`restrictAllDoms`,
    `IsSubalgFamily`, `IsConsistentStrategy`, `restrictVarDom_binAbs_consistentStrategy`):
-   restricting a single variable `x₀` to a nonempty binary `t`-absorbing subdomain `B` and running
-   cycle-consistency closure yields a cycle-consistent, locally nonempty simultaneous restriction
-   whose domains remain `t`-absorbing at every variable.
+   in a well-formed, locally nonempty, cycle-consistent instance with idempotent polymorphism
+   `w`, restricting `x₀` to a nonempty binary `t`-absorbing subdomain and taking cycle-consistency
+   closure yields a consistent strategy whose domains remain `t`-absorbing at every variable.
 4. **Acyclic path-family coverings** (`exists_acyclic_covering_of_paths`): any finite family of
    valid paths starting at `x₀` in a well-formed, locally nonempty, 1-consistent instance lifts to
    a well-formed, locally nonempty, cycle-consistent covering with acyclic incidence graph and
@@ -955,6 +955,26 @@ private example :
     hpoly 0 ⟨⟨0, hdom 0 (by decide) 0⟩, rfl⟩ (IdemAlg.wnuTerm 2) hB
   exact ⟨hpoly, D, hstrat, fun _ ha => let ⟨_, hb, hEq⟩ := hD0 ha; hEq ▸ hb⟩
 
+-- An empty nullary constraint is invisible to cycle consistency but survives every restriction.
+private example :
+    let J : MultiSortedCSP := ⟨1, [[0, 1]], [⟨[], []⟩]⟩
+    J.IsCycleConsistent 2 ∧ ∀ D, (restrictAllDoms 2 J D).isLocallyNonempty = false := by
+  intro J
+  have hwf : J.WellFormed 2 := witness_wellFormed rfl (by decide)
+  constructor
+  · apply witness_isCycleConsistent hwf
+    · intro x hx a
+      match x, hx with | 0, _ => fin_cases a <;> exact show _ ∈ [0, 1] from by decide
+    · intro c hc
+      rcases List.mem_singleton.mp hc with rfl
+      exact List.nodup_nil
+    · intro c hc
+      rcases List.mem_singleton.mp hc with rfl
+      exact fun i => Fin.elim0 i
+  · intro D
+    unfold MultiSortedCSP.isLocallyNonempty
+    exact Bool.and_false _
+
 -- Witness (d): `exists_multiSync_pathCovering_of_linked` on `r = 2` injective singleton-domain
 -- anchors, exercising empty synchronizing paths `q = []`.
 private example :
@@ -1011,14 +1031,16 @@ private example :
 
 -- Witness (e): Non-vacuous `exists_linked_crucial_of_disjoint_subdomain` on a 3-variable guarded
 -- unsatisfiable 2-XOR instance over `Fin 2` (`w = fun a => a 0`, `B = {0}`, solution `(1, 1, 1)`).
+-- Changing B to {1} makes disjointness impossible for every weakening.
 private example :
     let c₁ : MultiConstraint :=
       ⟨[0, 1, 2], [[1, 0, 0], [1, 0, 1], [1, 1, 0], [1, 1, 1], [0, 0, 0], [0, 1, 1]]⟩
     let c₂ : MultiConstraint :=
       ⟨[0, 1, 2], [[1, 0, 0], [1, 0, 1], [1, 1, 0], [1, 1, 1], [0, 0, 1], [0, 1, 0]]⟩
     let I : MultiSortedCSP := ⟨3, [[0, 1], [0, 1], [0, 1]], [c₁, c₂]⟩
-    ∃ cs : List MultiConstraint, cs ≠ [] ∧
-      (⟨I.numVars, I.domains, cs⟩ : MultiSortedCSP).IsWeakeningOf 2 I := by
+    (∃ cs : List MultiConstraint, cs ≠ [] ∧
+      (⟨I.numVars, I.domains, cs⟩ : MultiSortedCSP).IsWeakeningOf 2 I) ∧
+    ∀ K : MultiSortedCSP, K.IsWeakeningOf 2 I → (fun _ => 1) ∈ K.solutionSet 2 := by
   intro c₁ c₂ I
   have hwf : I.WellFormed 2 := witness_wellFormed rfl (by decide)
   have hdom : ∀ x : ℕ, x < 3 → ∀ a : Fin 2, a ∈ I.domSet 2 x := fun x hx a => by
@@ -1063,7 +1085,7 @@ private example :
           ⟨z, ⟨hcs, ⟨hi, hsrc⟩, ⟨hj, hdst⟩⟩, u, ⟨hcs, ⟨hj, hdst⟩, ⟨hi, hsrc⟩⟩, rfl⟩,
           ⟨a₁, ⟨hi, hj, t₁ ∘ idx, hrel t₁ ht₁, h1i, h1j⟩,
             ⟨a₂, ⟨hj, hi, t₂ ∘ idx, hrel t₂ ht₂, h2j, h2i⟩, rfl⟩⟩⟩
-  have hsol : (I.solutionSet 2).Nonempty := ⟨fun _ => 1, fun y => hdom y.val y.isLt 1, fun c hc =>
+  have hone : (fun _ => 1) ∈ I.solutionSet 2 := ⟨fun y => hdom y.val y.isLt 1, fun c hc =>
     ⟨fun i => (hwf.2.2 c hc).1 _ (List.getElem_mem i.isLt), by
       rcases by simpa only [I, List.mem_cons, List.not_mem_nil, or_false] using hc with rfl | rfl
       · exact show [1, 1, 1] ∈ c₁.tuples from by decide
@@ -1075,9 +1097,9 @@ private example :
         ⟨(hcs _ (.head _)).2, (hcs _ (.tail _ (.head _))).2⟩
   obtain ⟨cs, _, _, hwk, _, _, _, _, hne, _⟩ :=
     exists_linked_crucial_of_disjoint_subdomain (w := fun a : Fin 1 → Fin 2 => a 0) (fun _ => rfl)
-      hwf hcc hirr ⟨fun _ _ _ ha => ha 0, fun _ _ _ ht => ht 0⟩ hsol 0 ⟨0, rfl⟩
+      hwf hcc hirr ⟨fun _ _ _ ha => ha 0, fun _ _ _ ht => ht 0⟩ ⟨_, hone⟩ 0 ⟨0, rfl⟩
       (fun a ha => Set.mem_singleton_iff.mp ha ▸ hdom 0 (by decide) 0) hdisj
-  exact ⟨cs, hne, hwk⟩
+  exact ⟨⟨cs, hne, hwk⟩, fun _ h => (MultiSortedCSP.isWeakeningOf_spec h).2.1 _ hone⟩
 
 -- Witness (f): `IdemAlg.exists_diag_mem_of_isBinAbsorbing_refl` on `Fin 2` `min` with
 -- `Q = {p | p.1 = 0}`.

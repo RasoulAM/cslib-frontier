@@ -49,6 +49,8 @@ https://github.com/cslib-community/cslib-frontier/issues/17948 (#17948).
 
 * `Cslib.ForMathlib.ExteriorPower.wedgeLeft_coe`, `wedgeLeft_apply_ιMulti`,
   `wedgeLeft_self_wedgeLeft`: `@[simp]` computation rules for left wedge multiplication.
+* `Cslib.ForMathlib.ExteriorPower.wedge_ιMulti`: general `(k, l)` wedge rule appending pure
+  tuples via `Fin.append`.
 * `Cslib.ForMathlib.ExteriorPower.wedge_ιMulti_oneEquiv_symm`: right-wedge rule appending a vector
   via `Fin.snoc`.
 * `Cslib.ForMathlib.ExteriorPower.contractVec_ιMulti_ιMulti`: cofactor formula for `contractVec` on
@@ -125,6 +127,17 @@ theorem wedgeLeft_ιMulti_eq_zero_of_mem_span {k : ℕ} {v : Fin k → M} {u : M
   exact (exteriorPower.ιMulti R (k + 1)).map_eq_zero_of_eq _
     (by simp : Fin.cons (α := fun _ => M) (v i) v 0 = Fin.cons (α := fun _ => M) (v i) v i.succ)
     (Fin.succ_ne_zero i).symm
+
+/-- Wedging two pure `ιMulti` elements appends their underlying vector tuples via
+`Fin.append`. -/
+@[scoped grind =]
+theorem wedge_ιMulti {k l : ℕ} (u : Fin k → M) (v : Fin l → M) :
+    exteriorPower.wedge R M k l (exteriorPower.ιMulti R k u) (exteriorPower.ιMulti R l v) =
+      exteriorPower.ιMulti R (k + l) (Fin.append u v) := by
+  apply Subtype.ext
+  rw [DirectSum.gMulLHom_apply_apply, SetLike.coe_gMul, exteriorPower.ιMulti_apply_coe,
+    exteriorPower.ιMulti_apply_coe, exteriorPower.ιMulti_apply_coe,
+    ExteriorAlgebra.ιMulti_mul_ιMulti]
 
 /-- Wedging `ιMulti R r f` on the right with `(exteriorPower.oneEquiv R M).symm g` appends `g`
 via `Fin.snoc`. -/

@@ -282,7 +282,7 @@ theorem mutualInfo_noisyVecChannel_le_erasureVecChannel {υ : Type*} [Finite υ]
   | zero =>
     have h0 {α : Type} [Finite α] [Subsingleton α] (m : PMF (υ × α)) : mutualInfo m = 0 :=
       le_antisymm ((mutualInfo_le_entropy_map_snd m).trans_eq <|
-        entropy_eq_zero_of_subsingleton_support _ fun a _ b _ => Subsingleton.elim a b)
+        (entropy_eq_zero_iff _).2 fun a _ b _ => Subsingleton.elim a b)
         (mutualInfo_nonneg m)
     rw [h0, h0]
   | succ k ih =>

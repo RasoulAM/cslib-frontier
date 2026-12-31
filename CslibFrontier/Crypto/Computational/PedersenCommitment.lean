@@ -10,11 +10,10 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.Commitment.Basic
 public import CslibFrontier.Crypto.Computational.Commitment.Scheme
-public import CslibFrontier.Crypto.Computational.DiffieHellman
+public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.UniformNat.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.RealizePPT
@@ -43,10 +42,12 @@ discrete-logarithm experiment `dlExperiment` (`succProbability_pedersen_bindingE
 
 The family results below are stated for the word-level `CommitmentScheme` instance
 `pedersenScheme`, with canonical binary message words (`ValidPedersenMessage`), bounded fair-coin
-commitment sampler (`pedersenCommitProb`), and verification algorithm `pedersenVerify`
-(`V(m, c, o)`). Under ideal keys `pedersenKeyDist`, its binding game draws `d` and runs the typed
-experiment of `pedersen d` (`pedersenBindingGame_eq`); at a fixed key `⟨d, h⟩`, its hiding game is
-within `1 / 2 ^ n` of the typed ideal experiment of `pedersen d`
+nonzero-exponent commitment sampler (`pedersenCommitProb`, validating `validPedersenMessageBool`
+and returning `Option (List Bool × List Bool)`, failing closed with `none` on non-canonical or
+out-of-range messages), and verification algorithm `pedersenVerify` (`V(m, c, o)`). Under ideal
+keys `pedersenKeyDist`, its binding game draws `d` and runs the typed experiment of `pedersen d`
+(`pedersenBindingGame_eq`); at a fixed key `⟨d, h⟩`, its hiding game is within
+`(F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n` of the typed ideal experiment of `pedersen d`
 (`advantage_pedersenHidingForKey_typed_le`). We establish:
 
 1. **Algebraic and homomorphic laws (`pedersenCommit_zero`, `pedersenCommit_add`,
@@ -59,12 +60,13 @@ within `1 / 2 ^ n` of the typed ideal experiment of `pedersen d`
    `advantage_pedersenHidingForKey_le_of_ne_zero`)**: for every non-identity commitment key
    `h ≠ 0`, a uniform blinding exponent `r ← PMF.uniformOfFintype (ZMod (F.order d))` makes
    `pedersenCommit d h m r` uniformly distributed on `F.Carrier d` and independent of `m`. Under
-   the bounded fair-coin sampler `pedersenCommitProb n` (within `1 / 2 ^ n` of uniform), at any
-   fixed `d` and `h ≠ 0`, every (even computationally unbounded) two-stage adversary
-   `Encryption.WordAdversary` has distinguishing advantage at most `2 / 2 ^ n` in
-   `F.pedersenScheme.hidingForKey ⟨d, h⟩`. The asymptotic `CommitmentScheme.StatisticalHiding`
-   theorem under fair-coin key generation `pedersenKeyDistProb` is
-   `pedersenScheme_statisticalHiding` in
+   the bounded fair-coin nonzero sampler `pedersenCommitProb n` (sampling `r ← sampleNonzeroExp`
+   in `{1, ..., q - 1}`, within `(F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n` of uniform on valid canonical
+   messages), at any fixed `d` and `h ≠ 0`, every (even computationally unbounded) two-stage
+   adversary `Encryption.WordAdversary` has distinguishing advantage at most
+   `2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n` in `F.pedersenScheme.hidingForKey ⟨d, h⟩`. The asymptotic
+   `CommitmentScheme.StatisticalHiding` theorem under fair-coin nonzero key generation
+   `pedersenKeyDistProb` is `pedersenScheme_statisticalHiding` in
    `CslibFrontier/Crypto/Computational/PedersenCommitment/ProbComp.lean`.
 3. **Computational binding under the discrete-logarithm assumption (`pedersenVerify`,
    `inv_mul_eq_of_pedersenCommit_eq`, `succProbability_pedersen_bindingExperiment_le`,
@@ -135,13 +137,16 @@ within `1 / 2 ^ n` of the typed ideal experiment of `pedersen d`
 * `Cslib.Crypto.PrimeOrderGroupFamily.eval_pedersenCommitProb`,
   `Cslib.Crypto.PrimeOrderGroupFamily.advantage_bind_pedersenCommitProb_le`,
   `Cslib.Crypto.PrimeOrderGroupFamily.pedersenVerify_of_mem_support_pedersenCommitProb`,
-  `Cslib.Crypto.PrimeOrderGroupFamily.isPPTOn_pedersenCommitProb`: exact law, `1 / 2 ^ n`
-  closeness to `pedersenCommitPairLaw`, support correctness, and uniform strict-PPT certificate
-  for fair-coin commitment sampling.
+  `Cslib.Crypto.PrimeOrderGroupFamily.isPPTOn_pedersenCommitProb`: exact law,
+  `(F.order key.desc)⁻¹ + 1 / 2 ^ n` closeness to `pedersenCommitPairLaw` on valid messages,
+  support validity/nonzero-opening correctness, and uniform strict-PPT certificate for fair-coin
+  nonzero commitment sampling.
 * `Cslib.Crypto.PrimeOrderGroupFamily.advantage_pedersenHidingForKey_typed_le`,
   `Cslib.Crypto.PrimeOrderGroupFamily.advantage_pedersenHidingForKey_le_of_ne_zero`,
-  `Cslib.Crypto.PrimeOrderGroupFamily.pedersenBindingGame_eq`: fixed-key `2 / 2 ^ n` hiding for
-  `h ≠ 0` and exact typed-game binding bridge.
+  `Cslib.Crypto.PrimeOrderGroupFamily.pedersenBindingGame_eq`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.isBindingCollision_pedersenScheme_zero_eq_false`: fixed-key
+  `2 * (F.order d)⁻¹ + 2 / 2 ^ n` hiding for `h ≠ 0`, exact typed-game binding bridge, and
+  impossibility of binding collisions under the identity key `h = 0`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.pedersenCommitLaw_eq_uniform_of_ne_zero`,
   `Cslib.Crypto.PrimeOrderGroupFamily.pedersenCommitLaw_eq_of_ne_zero`: ideal perfect hiding for
   `h ≠ 0`.
@@ -158,8 +163,8 @@ within `1 / 2 ^ n` of the typed ideal experiment of `pedersen d`
 The binding bound under the key law `F.pedersenKeyDist setup` draws the key exponent exactly
 uniformly at the `PMF` level; it is an intermediate step toward
 `DiscreteLog.pedersenScheme_binding_pedersenKeyDistProb` in
-`CslibFrontier/Crypto/Computational/PedersenCommitment/ProbComp.lean`, which samples keys with
-`sampleExp`.
+`CslibFrontier/Crypto/Computational/PedersenCommitment/ProbComp.lean`, which samples nonzero keys
+with `sampleNonzeroExp`.
 
 * `Cslib.Crypto.PrimeOrderGroupFamily.succProbability_pedersenBindingGame_le_discreteLogGame`:
   exact binding-to-discrete-logarithm bound, which
@@ -556,71 +561,112 @@ noncomputable def pedersenKeyDist (setup : ℕ → PMF F.Desc) (n : ℕ) : PMF F
   let α ← PMF.uniformOfFintype (ZMod (F.order d))
   return ⟨d, α • F.generator d⟩
 
-/-- Sample a bounded approximately uniform exponent `r ← F.sampleExp n key.desc`, then evaluate
-Pedersen's encoded commitment and return `(encode (m • g + r • h), r.bits)`. The accuracy parameter
-`n` controls the sampling error (within `1 / 2 ^ n` of `pedersenCommitPairLaw`). -/
+/-- Validate `F.validPedersenMessageBool key.desc message`, sample a bounded approximately uniform
+nonzero exponent `r ← F.sampleNonzeroExp n key.desc` in `{1, ..., F.order key.desc - 1}`, and
+return `some (encode (m • g + r • h), r.bits)`. Returns `none` on invalid or non-canonical
+messages. On valid messages, the accuracy parameter `n` controls the sampling error (within
+`(F.order key.desc)⁻¹ + 1 / 2 ^ n` of `pedersenCommitPairLaw`). -/
 noncomputable def pedersenCommitProb (n : ℕ) (key : F.PedersenKey) (message : List Bool) :
-    ProbComp (List Bool × List Bool) := do
-  let r ← F.sampleExp n key.desc
-  return (F.encodePedersenCommit
-    (key.desc, F.encode key.desc key.element, ofBits message, r), r.bits)
+    ProbComp (Option (List Bool × List Bool)) := do
+  if F.validPedersenMessageBool key.desc message then
+    let r ← F.sampleNonzeroExp n key.desc
+    return some (F.encodePedersenCommit
+      (key.desc, F.encode key.desc key.element, ofBits message, r), r.bits)
+  else
+    return none
 
-/-- The sampled output is the Pedersen commitment-and-opening map applied to the approximately
-uniform residue law. -/
+/-- Output distribution of `pedersenCommitProb`: on valid canonical messages, the sampled output is
+the Pedersen commitment-and-opening map applied to the approximately uniform nonzero residue law
+wrapped in `some`; on invalid messages, it returns `PMF.pure none`. -/
 theorem eval_pedersenCommitProb (n : ℕ) (key : F.PedersenKey) (message : List Bool) :
     ProbComp.eval (F.pedersenCommitProb n key message) =
-      ((ProbComp.eval (F.sampleExp n key.desc)).map
-        (Nat.cast : ℕ → ZMod (F.order key.desc))).map
-        (fun r =>
-          (F.encode key.desc (F.pedersenCommit key.desc key.element (ofBits message) r),
-            r.val.bits)) := by
-  simp only [pedersenCommitProb, ProbComp.eval_bind, ProbComp.eval_pure]
-  change (ProbComp.eval (F.sampleExp n key.desc)).map
-      (fun r => (F.encodePedersenCommit
-        (key.desc, F.encode key.desc key.element, ofBits message, r), r.bits)) = _
-  rw [PMF.map_comp]
-  apply PMF.map_congr_on_support
-  intro r hr
-  have hlt := ProbComp.lt_of_mem_support_sampleModNat (F.prime_order key.desc).pos hr
-  have hval : (r : ZMod (F.order key.desc)).val = r := ZMod.val_natCast_of_lt hlt
-  simp only [encodePedersenCommit_encode, Function.comp_apply, hval]
+      if F.validPedersenMessageBool key.desc message then
+        ((ProbComp.eval (F.sampleNonzeroExp n key.desc)).map
+          (Nat.cast : ℕ → ZMod (F.order key.desc))).map
+          (fun r =>
+            some (F.encode key.desc (F.pedersenCommit key.desc key.element (ofBits message) r),
+              r.val.bits))
+      else
+        PMF.pure none := by
+  unfold pedersenCommitProb
+  split_ifs with hv
+  · simp only [ProbComp.eval_bind, ProbComp.eval_pure]
+    change (ProbComp.eval (F.sampleNonzeroExp n key.desc)).map
+        (fun r => some (F.encodePedersenCommit
+          (key.desc, F.encode key.desc key.element, ofBits message, r), r.bits)) = _
+    rw [PMF.map_comp]
+    apply PMF.map_congr_on_support
+    intro r hr
+    have hlt := (F.mem_support_sampleNonzeroExp n key.desc hr).2
+    have hval : (r : ZMod (F.order key.desc)).val = r := ZMod.val_natCast_of_lt hlt
+    simp only [encodePedersenCommit_encode, Function.comp_apply, hval]
+  · simp only [ProbComp.eval_pure]
 
-/-- Every randomized Boolean continuation changes by at most `1 / 2 ^ n` when the fair-coin
-commitment sampler `pedersenCommitProb` is replaced by `pedersenCommitPairLaw`. -/
+/-- On any valid canonical message `message`, every randomized Boolean continuation changes by at
+most `(F.order key.desc : ℝ≥0)⁻¹ + 1 / 2 ^ n` when the fair-coin nonzero commitment sampler
+`pedersenCommitProb` (unwrapped via `Option.getD · ([], [])`) is replaced by
+`pedersenCommitPairLaw`. -/
 theorem advantage_bind_pedersenCommitProb_le (n : ℕ) (key : F.PedersenKey)
-    (message : List Bool) (continuation : (List Bool × List Bool) → Game) :
-    Game.advantage ((ProbComp.eval (F.pedersenCommitProb n key message)).bind continuation)
+    {message : List Bool} (hm : F.ValidPedersenMessage key.desc message)
+    (continuation : (List Bool × List Bool) → Game) :
+    Game.advantage
+      ((ProbComp.eval (F.pedersenCommitProb n key message)).bind fun o =>
+        continuation (o.getD ([], [])))
       ((F.pedersenCommitPairLaw key.desc key.element (ofBits message)).bind continuation) ≤
-      1 / 2 ^ n := by
-  rw [F.eval_pedersenCommitProb]
-  simpa only [pedersenCommitPairLaw, PMF.bind_map, Function.comp_def] using
-    F.advantage_bind_sampleExp_le n key.desc
+      (F.order key.desc : ℝ≥0)⁻¹ + 1 / 2 ^ n := by
+  rw [F.eval_pedersenCommitProb,
+    ite_eq_left ((F.validPedersenMessageBool_eq_true_iff key.desc message).mpr hm)]
+  simpa only [pedersenCommitPairLaw, PMF.bind_map, Function.comp_def, Option.getD_some] using
+    F.advantage_bind_sampleNonzeroExp_le n key.desc
       (fun r => continuation
         (F.encode key.desc (F.pedersenCommit key.desc key.element (ofBits message) r), r.val.bits))
 
-/-- A sampled commitment and opening verify whenever the message is valid. -/
+/-- Every `some co` in the support of `pedersenCommitProb n key message` comes from a valid
+canonical message, carries a nonzero opening exponent `1 ≤ ofBits co.2 < F.order key.desc`, and
+verifies under `pedersenVerify`. -/
 theorem pedersenVerify_of_mem_support_pedersenCommitProb (n : ℕ) (key : F.PedersenKey)
     {message : List Bool} {co : List Bool × List Bool}
-    (hm : F.ValidPedersenMessage key.desc message)
-    (hco : co ∈ (ProbComp.eval (F.pedersenCommitProb n key message)).support) :
-    F.pedersenVerify key.desc key.element message co.1 co.2 = true := by
-  rw [F.eval_pedersenCommitProb, PMF.support_map] at hco
-  obtain ⟨r, _, rfl⟩ := hco
-  apply F.pedersenVerify_of_mem_support_pedersenCommitPairLaw key.desc key.element hm
-  simp only [pedersenCommitPairLaw, PMF.support_map]
-  exact ⟨r, by simp, rfl⟩
+    (hco : some co ∈ (ProbComp.eval (F.pedersenCommitProb n key message)).support) :
+    F.ValidPedersenMessage key.desc message ∧
+      (1 ≤ ofBits co.2 ∧ ofBits co.2 < F.order key.desc) ∧
+      F.pedersenVerify key.desc key.element message co.1 co.2 = true := by
+  rw [F.eval_pedersenCommitProb] at hco
+  by_cases hv : F.validPedersenMessageBool key.desc message = true
+  · rw [ite_eq_left hv, PMF.mem_support_map_iff] at hco
+    rcases hco with ⟨r, hr, hsome⟩
+    rw [PMF.mem_support_map_iff] at hr
+    rcases hr with ⟨raw, hraw, rfl⟩
+    obtain ⟨h1, hlt⟩ := F.mem_support_sampleNonzeroExp n key.desc hraw
+    have hm : F.ValidPedersenMessage key.desc message :=
+      (F.validPedersenMessageBool_eq_true_iff key.desc message).mp hv
+    obtain rfl := Option.some.inj hsome
+    have hval : (raw : ZMod (F.order key.desc)).val = raw := ZMod.val_natCast_of_lt hlt
+    refine ⟨hm, by simpa only [ofBits_bits, hval] using ⟨h1, hlt⟩, ?_⟩
+    apply F.pedersenVerify_of_mem_support_pedersenCommitPairLaw key.desc key.element hm
+    simp only [pedersenCommitPairLaw, PMF.mem_support_map_iff]
+    exact ⟨(raw : ZMod (F.order key.desc)), by simp, rfl⟩
+  · rw [ite_eq_right hv, PMF.mem_support_pure_iff] at hco
+    cases hco
 
 /-- Pedersen's commitment scheme as an instance of the general public-parameter `CommitmentScheme`
 ([BonehShoup2023], Section 8.12, Definition 8.8, p. 344, and Section 10.6.1, p. 414;
-[Pedersen1991], Section 3), using bounded fair-coin commitment sampling `pedersenCommitProb`. -/
+[Pedersen1991], Section 3), using bounded fair-coin nonzero commitment sampling
+`pedersenCommitProb` (totalized on invalid messages via `Option.getD · ([], [])`). -/
 noncomputable def pedersenScheme : CommitmentScheme F.PedersenKey where
   encodeKey := F.encPedersenKey
   ValidMessage k := F.ValidPedersenMessage k.desc
-  commitDist n k msg := ProbComp.eval (F.pedersenCommitProb n k msg)
+  commitDist n k msg := (ProbComp.eval (F.pedersenCommitProb n k msg)).map (·.getD ([], []))
   verify k := F.pedersenVerify k.desc k.element
   validMessage_of_verify _ _ _ _ hv := F.validPedersenMessage_of_pedersenVerify hv
-  verify_of_mem_support n k _ _ hm hco :=
-    F.pedersenVerify_of_mem_support_pedersenCommitProb n k hm hco
+  verify_of_mem_support n k msg co hm hco := by
+    rw [PMF.mem_support_map_iff] at hco
+    rcases hco with ⟨_ | p, ho, rfl⟩
+    · rw [F.eval_pedersenCommitProb,
+        ite_eq_left ((F.validPedersenMessageBool_eq_true_iff k.desc msg).mpr hm),
+        PMF.mem_support_map_iff] at ho
+      rcases ho with ⟨_, _, h⟩
+      cases h
+    · exact (F.pedersenVerify_of_mem_support_pedersenCommitProb n k ho).2.2
   nontrivial_validMessage k :=
     ⟨[], [true], by decide, ⟨(F.prime_order k.desc).pos, rfl⟩,
       ⟨(F.prime_order k.desc).one_lt, rfl⟩⟩
@@ -634,61 +680,91 @@ theorem pedersenScheme_encodeKey (k : F.PedersenKey) :
 public key encoding, and message word. -/
 theorem isPPTOn_pedersenCommitProb :
     IsPPTOn (encProd encUnary (encProd F.pedersenScheme.encodeKey encBits))
-      (encProd encBits encBits)
+      (encOption (encProd encBits encBits))
       (fun ((n, key, msg) : ℕ × F.PedersenKey × List Bool) => F.pedersenCommitProb n key msg) := by
   have hcommit := F.computableInPolyTime_encodePedersenCommit
   realize_ppt [pedersenCommitProb, pedersenScheme]
 
 /-- The typed hiding adversary run by a word-level one at the group `d`. It gives the word-level
-adversary the encoded key and reads its two message words as exponents, as `pedersenScheme`
-does. When either word is not a canonical message, both challenge messages are the first word, as
-`hidingForKey` commits to the first word then. -/
+adversary the encoded key and reads its two message words as exponents when `msg₀` is valid, as
+`pedersenScheme` does. When `msg₀` is invalid, `pedersenScheme.commitDist` returns `([], [])`, so
+the saved flag routes `guess` directly to `adversary.guess n st []`. -/
 noncomputable def pedersenHidingAdversary (adversary : Encryption.WordAdversary) (n : ℕ)
     (d : F.Desc) :
-    TwoStage (F.Carrier d) (MessagePair (ZMod (F.order d))) (F.Carrier d) Bool (List Bool) where
+    TwoStage (F.Carrier d) (MessagePair (ZMod (F.order d))) (F.Carrier d) Bool
+      (Bool × List Bool) where
   choose h := do
     let choice ← adversary.choose n (F.pedersenScheme.encodeKey ⟨d, h⟩)
-    let pair : MessagePair (ZMod (F.order d)) := open Classical in
-      if F.ValidPedersenMessage d choice.msg₀ ∧ F.ValidPedersenMessage d choice.msg₁ then
-        ⟨ofBits choice.msg₀, ofBits choice.msg₁⟩
-      else
-        ⟨ofBits choice.msg₀, ofBits choice.msg₀⟩
-    return (pair, choice.state)
-  guess state c := adversary.guess n state (F.encode d c)
+    let valid0 := F.validPedersenMessageBool d choice.msg₀
+    let valid1 := F.validPedersenMessageBool d choice.msg₁
+    let pair : MessagePair (ZMod (F.order d)) :=
+      if valid0 && valid1 then ⟨ofBits choice.msg₀, ofBits choice.msg₁⟩
+      else if valid0 then ⟨ofBits choice.msg₀, ofBits choice.msg₀⟩
+      else ⟨0, 0⟩
+    return (pair, (valid0, choice.state))
+  guess state c :=
+    if state.1 then adversary.guess n state.2 (F.encode d c)
+    else adversary.guess n state.2 []
 
 /-- At a fixed key `⟨d, h⟩`, the native word-level hiding game `pedersenScheme.hidingForKey` is
-within `1 / 2 ^ n` of the typed ideal left-or-right experiment of `pedersen d` played by
-`pedersenHidingAdversary`. -/
+within `(F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n` of the typed ideal left-or-right experiment of
+`pedersen d` played by `pedersenHidingAdversary`. -/
 theorem advantage_pedersenHidingForKey_typed_le (adversary : Encryption.WordAdversary)
     (b : Bool) (n : ℕ) (d : F.Desc) (h : F.Carrier d) :
     Game.advantage (F.pedersenScheme.hidingForKey ⟨d, h⟩ adversary b n)
       (ProbComp.eval (lrExperiment (fun _ _ _ => true) (F.pedersen d).commitment
-        (F.pedersenHidingAdversary adversary n d) b h)) ≤ 1 / 2 ^ n := by
+        (F.pedersenHidingAdversary adversary n d) b h)) ≤
+      (F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n := by
   classical
   simp only [CommitmentScheme.hidingForKey, lrExperiment, pedersenHidingAdversary, pedersenScheme,
     eval_pedersen_commitment, pedersenCommitLaw, ite_true, bind_assoc, pure_bind,
     ProbComp.eval_bind, PMF.monad_bind_eq_bind, PMF.bind_map, Function.comp_def]
   peel_binds choice
-  by_cases hv : F.ValidPedersenMessage d choice.msg₀ ∧ F.ValidPedersenMessage d choice.msg₁ <;>
-    cases b <;>
-    simpa only [hv, and_true, and_false, false_and, ↓reduceIte, Bool.false_eq_true,
-      MessagePair.select, Bool.cond_true, Bool.cond_false, pedersenCommitPairLaw, PMF.bind_map,
-      Function.comp_def] using
-      F.advantage_bind_pedersenCommitProb_le n ⟨d, h⟩ _
-        (fun co => ProbComp.eval (adversary.guess n choice.state co.1))
+  by_cases hv0 : F.ValidPedersenMessage d choice.msg₀
+  · have hb0 : F.validPedersenMessageBool d choice.msg₀ = true :=
+      (F.validPedersenMessageBool_eq_true_iff d choice.msg₀).mpr hv0
+    by_cases hv1 : F.ValidPedersenMessage d choice.msg₁
+    · have hb1 : F.validPedersenMessageBool d choice.msg₁ = true :=
+        (F.validPedersenMessageBool_eq_true_iff d choice.msg₁).mpr hv1
+      cases b <;>
+        simpa only [hv0, hv1, hb0, hb1, Bool.and_true, and_self, ite_true, ite_false,
+          Bool.false_eq_true, false_and, MessagePair.select, Bool.cond_true, Bool.cond_false,
+          pedersenCommitPairLaw, PMF.bind_map, Function.comp_def] using
+          F.advantage_bind_pedersenCommitProb_le n ⟨d, h⟩ (by assumption)
+            (fun co => ProbComp.eval (adversary.guess n choice.state co.1))
+    · have hb1 : F.validPedersenMessageBool d choice.msg₁ = false :=
+        Bool.eq_false_iff.mpr fun h' => hv1 ((F.validPedersenMessageBool_eq_true_iff d _).mp h')
+      cases b <;>
+        simpa only [hv0, hv1, hb0, hb1, Bool.and_false, and_false, false_and, ite_true, ite_false,
+          Bool.false_eq_true, MessagePair.select, Bool.cond_true, Bool.cond_false,
+          pedersenCommitPairLaw, PMF.bind_map, Function.comp_def] using
+          F.advantage_bind_pedersenCommitProb_le n ⟨d, h⟩ hv0
+            (fun co => ProbComp.eval (adversary.guess n choice.state co.1))
+  · have hb0 : F.validPedersenMessageBool d choice.msg₀ = false :=
+      Bool.eq_false_iff.mpr fun h' => hv0 ((F.validPedersenMessageBool_eq_true_iff d _).mp h')
+    simp only [hv0, hb0, Bool.false_and, and_false, false_and, ite_false, Bool.false_eq_true,
+      F.eval_pedersenCommitProb, PMF.pure_bind, Option.getD_none, PMF.bind_const,
+      Game.advantage_self, zero_le]
 
 /-- For any non-identity commitment key `h ≠ 0`, any (even computationally unbounded)
-`Encryption.WordAdversary` has distinguishing advantage at most `2 / 2 ^ n` between `bit = false`
-and `bit = true` in `F.pedersenScheme.hidingForKey ⟨d, h⟩`. -/
+`Encryption.WordAdversary` has distinguishing advantage at most
+`2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n` between `bit = false` and `bit = true` in
+`F.pedersenScheme.hidingForKey ⟨d, h⟩`. -/
 theorem advantage_pedersenHidingForKey_le_of_ne_zero (d : F.Desc) {h : F.Carrier d} (hh : h ≠ 0)
     (adversary : Encryption.WordAdversary) (n : ℕ) :
     Game.advantage (F.pedersenScheme.hidingForKey ⟨d, h⟩ adversary false n)
-      (F.pedersenScheme.hidingForKey ⟨d, h⟩ adversary true n) ≤ 2 / 2 ^ n := by
-  game_trans using [
-    F.advantage_pedersenHidingForKey_typed_le adversary false n d h,
-    Commitment.Scheme.eval_lrExperiment_eq_of_perfectlyHidingAt
-      (F.pedersen_perfectlyHidingAt d hh) (F.pedersenHidingAdversary adversary n d) false true,
-    F.advantage_pedersenHidingForKey_typed_le adversary true n d h]
+      (F.pedersenScheme.hidingForKey ⟨d, h⟩ adversary true n) ≤
+      2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n := by
+  have htri :
+      Game.advantage (F.pedersenScheme.hidingForKey ⟨d, h⟩ adversary false n)
+        (F.pedersenScheme.hidingForKey ⟨d, h⟩ adversary true n) ≤
+        ((F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n) + ((F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n) := by
+    game_trans using [
+      F.advantage_pedersenHidingForKey_typed_le adversary false n d h,
+      Commitment.Scheme.eval_lrExperiment_eq_of_perfectlyHidingAt
+        (F.pedersen_perfectlyHidingAt d hh) (F.pedersenHidingAdversary adversary n d) false true,
+      F.advantage_pedersenHidingForKey_typed_le adversary true n d h]
+  exact htri.trans_eq (by ring)
 
 /-! ### Computational binding under the discrete-logarithm assumption -/
 
@@ -719,6 +795,18 @@ private theorem pedersenCommit_eq_of_isBindingCollision_pedersenScheme {d : F.De
   rcases hcoll with ⟨⟨hne, ⟨hm₀_lt, hm₀_bits⟩, hc₀⟩, ⟨hm₁_lt, hm₁_bits⟩, hc₁⟩
   refine ⟨fun h => hne ?_, F.encode_injective d (hc₀.trans hc₁.symm)⟩
   rw [← hm₀_bits, ← hm₁_bits, ← ZMod.val_natCast_of_lt hm₀_lt, ← ZMod.val_natCast_of_lt hm₁_lt, h]
+
+/-- At the identity key `h = 0`, `pedersenScheme` has no valid binding collisions because
+`pedersenCommit d 0 m r = m • g` is injective on canonical message words. -/
+theorem isBindingCollision_pedersenScheme_zero_eq_false (d : F.Desc)
+    (out : List Bool × (List Bool × List Bool) × (List Bool × List Bool)) :
+    F.pedersenScheme.isBindingCollision ⟨d, 0⟩ out = false := by
+  rcases out with ⟨c, ⟨m₀, o₀⟩, ⟨m₁, o₁⟩⟩
+  cases hcoll : F.pedersenScheme.isBindingCollision ⟨d, 0⟩ (c, (m₀, o₀), (m₁, o₁))
+  · rfl
+  · obtain ⟨hne, heq⟩ := F.pedersenCommit_eq_of_isBindingCollision_pedersenScheme hcoll
+    simp only [pedersenCommit, smul_zero, add_zero] at heq
+    exact absurd (F.smul_generator_injective d heq) hne
 
 /-- Any valid Pedersen binding collision `(c, (m₀, o₀), (m₁, o₁))` under `h = α • g` recovers `α`
 with `extractNat` ([Pedersen1991], Section 3, Theorem 3.1; [BonehShoup2023],

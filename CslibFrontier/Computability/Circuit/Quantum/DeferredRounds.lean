@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Quantum.CoherentUncompute
+public import CslibFrontier.Computability.Circuit.Quantum.Measurement
 
 import CslibFrontier.Computability.Circuit.Quantum.ReversibleArith
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ListSum
@@ -40,13 +41,12 @@ Generic readout, prefix-preservation, sequential round-range, and response-extra
   uncomputation failure probability for deferred-measurement circuits.
 * `Cslib.Quantum.evalDeferredRoundsPMF_map_extractResps_eq_foldlM`,
   `Cslib.Quantum.deferredRoundsValid_of_range`,
-  `Cslib.Quantum.measure_run_append_classical`,
   `Cslib.Quantum.measure_run_deferredRoundsRange_post_eq`,
   `Cslib.Quantum.exists_deferredRoundsPostCircuit`,
   `Cslib.Quantum.exists_deferredRoundsPostCircuit_eval`: multi-round response-extraction
-  projection, reusable validity constructor for `deferredRoundsRange`, classical post-circuit
-  measurement pushforward, deferred-round range readout semantics, and uniform polynomial-time
-  deferred-measurement circuit compilers with classical post-processing and readout semantics.
+  projection, reusable validity constructor for `deferredRoundsRange`, deferred-round range
+  readout semantics, and uniform polynomial-time deferred-measurement circuit compilers with
+  classical post-processing and readout semantics.
 
 ## References
 
@@ -582,22 +582,6 @@ theorem exists_deferredRoundsPostCircuit {σ : Type} {enc : σ ↪ List Bool}
         (fun _ hi => hwP_le s hi) (fun i _ => hlePrep (s, i)) (fun i _ => hclsPrep (s, i))
         (fun i hi => hPrepKet (s, i) (wU s) (hwP_le s hi)) (fun i hi => horcWF s i hi)),
       fun g hg => ((hclsPost s).mono (by dsimp [wU]; omega) g hg).2⟩⟩
-
-/-- Appending a classical reversible gate list pushes forward `Circuit.measure` by
-`classicalRun`. -/
-theorem measure_run_append_classical {W : ℕ} (gs post : List GateCode)
-    (hpost : IsClassical W post) (x : Fin W → Bool) :
-    Circuit.measure (Circuit.ofCodes W (gs ++ post)) x =
-      (Circuit.measure (Circuit.ofCodes W gs) x).map (classicalRun post) := by
-  ext y
-  rw [Circuit.measure_apply, PMF.map_apply, tsum_fintype, Circuit.run, Circuit.ofCodes_append,
-    Circuit.eval_append, Circuit.eval_ofCodes_apply hpost,
-    Finset.sum_eq_single (classicalUnrun post y)]
-  · simp [classicalRun_classicalUnrun hpost, Circuit.measure_apply, Circuit.run]
-  · intro z _ hne
-    exact ite_eq_right fun h => hne (by rw [h, classicalUnrun_classicalRun hpost])
-  · intro h
-    exact (h (Finset.mem_univ _)).elim
 
 private theorem measure_run_deferredRounds_append_decode {ρ : Type} {W initLen outLen : ℕ}
     {rs : List DeferredRound} {postCodes : List GateCode}

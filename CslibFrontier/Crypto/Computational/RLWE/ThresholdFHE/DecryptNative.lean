@@ -88,6 +88,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_refreshShare1Residues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_bfvRefreshShare1Residues`: uniform
   `@[fun_prop]` polynomial-time Turing machine witnesses.
+* `Cslib.Crypto.RLWE.ThresholdFHE.bfvDeltaMap_eq`: maps `u mod t` by `M / t` to
+  `((BFV.delta M t : ℤ) • BFV.plainLift u).coeffs`.
 
 ## References
 
@@ -339,10 +341,7 @@ theorem bgvDecryptResidues_eq {d t q k : ℕ} (hq : d ≠ 0 → t ≠ 1 → (k �
               have hjd : j < d := by simpa [padResidues] using hj
               simp only [padResidues, polyResidues, List.getElem_map, List.getElem_range,
                 List.getElem_ofFn, Nat.mod_zero, List.getD_ofFn_of_lt _ hjd 0]
-          have hsub : subResidues 0 (polyResidues ct.body.coeffs) (List.replicate d 0) =
-              polyResidues ct.body.coeffs :=
-            List.ext_getElem (by simp [subResidues, polyResidues]) fun j _ _ => by
-              simp [subResidues, polyResidues]
+          have hsub := subResidues_polyResidues_replicate_zero ct.body.coeffs
           dsimp only [bgvDecryptResidues, BGV.bgvDecryptResidues, combineResidues, ctResidues]
           rw [hpad0,
             negacyclicMulResidues_zero_of_or d 0 _ _
@@ -406,6 +405,20 @@ theorem refreshShare1Residues_eq {d Q : ℕ} (hQ : d ≠ 0 → 0 < Q) (η : ℕ)
     rw [hmul, hu, he, subResidues_polyResidues, ← Negacyclic.coeffs_sub,
       addResidues_polyResidues, ← Negacyclic.coeffs_add]
 
+/-- Mapping canonical mod-`t` residues `r` to `((M / t : ℕ) : ℤ) * ((r % t : ℕ) : ℤ)` produces
+`List.ofFn ((BFV.delta M t : ℤ) • BFV.plainLift u).coeffs` for all `d, t, M : ℕ`. -/
+theorem bfvDeltaMap_eq {d t M : ℕ} (u : Negacyclic (ZMod t) d) :
+    (polyResidues u.coeffs).map (fun r => ((M / t : ℕ) : ℤ) * ((r % t : ℕ) : ℤ)) =
+      List.ofFn ((BFV.delta M t : ℤ) • BFV.plainLift u).coeffs := by
+  refine List.ext_getElem (by simp [polyResidues]) fun i _ _ => ?_
+  simp only [List.getElem_map, polyResidues, List.getElem_ofFn, Negacyclic.coeffs_smul,
+    Pi.smul_apply, smul_eq_mul, BFV.coeffs_plainLift, BFV.delta]
+  cases t with
+  | zero => simp
+  | succ t' =>
+    have : NeZero (t' + 1) := ⟨Nat.succ_ne_zero t'⟩
+    rw [Nat.mod_eq_of_lt (ZMod.val_lt _)]
+
 /-- `bfvRefreshShare1Residues` agrees with `bfvRefreshShare1` on canonical residue lists whenever
 `d ≠ 0 → 0 < Q` (unconditional in `t`, including `t = 0` and `t = 1`). -/
 theorem bfvRefreshShare1Residues_eq {d t Q : ℕ} (hQ : d ≠ 0 → 0 < Q)
@@ -413,18 +426,8 @@ theorem bfvRefreshShare1Residues_eq {d t Q : ℕ} (hQ : d ≠ 0 → 0 < Q)
     bfvRefreshShare1Residues d t Q (polyResidues a'.coeffs) (polyResidues s'_i.coeffs)
         (polyResidues u_i.coeffs) (List.ofFn e₁_i.coeffs) =
       polyResidues (bfvRefreshShare1 t a' s'_i u_i e₁_i).coeffs := by
-  have hu : (polyResidues u_i.coeffs).map (fun r => ((Q / t : ℕ) : ℤ) * ((r % t : ℕ) : ℤ)) =
-      List.ofFn ((BFV.delta Q t : ℤ) • BFV.plainLift u_i).coeffs := by
-    refine List.ext_getElem (by simp [polyResidues]) fun i _ _ => ?_
-    simp only [List.getElem_map, polyResidues, List.getElem_ofFn, Negacyclic.coeffs_smul,
-      Pi.smul_apply, smul_eq_mul, BFV.coeffs_plainLift, BFV.delta]
-    cases t with
-    | zero => simp
-    | succ t' =>
-      have : NeZero (t' + 1) := ⟨Nat.succ_ne_zero t'⟩
-      rw [Nat.mod_eq_of_lt (ZMod.val_lt _)]
   dsimp only [bfvRefreshShare1Residues]
-  rw [bfvRefreshShare1, hu]
+  rw [bfvRefreshShare1, bfvDeltaMap_eq]
   exact refreshShare1Residues_eq hQ 1 a' s'_i ((BFV.delta Q t : ℤ) • BFV.plainLift u_i) e₁_i
 
 /-! ### 3. Uniform Polynomial-Time Turing Machine Witnesses -/

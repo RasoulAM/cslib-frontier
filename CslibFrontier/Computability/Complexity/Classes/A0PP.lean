@@ -8,9 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Classes.AWPP
+public import CslibFrontier.Computability.Complexity.Classes.CeqP
 public import CslibFrontier.Computability.Complexity.Classes.PP
 public import CslibFrontier.Computability.Complexity.Classes.SBP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
+import CslibFrontier.Computability.Complexity.Classes.A0PP.Threshold
 import CslibFrontier.Computability.Complexity.Classes.PP.Characterization
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
@@ -22,7 +24,8 @@ import Mathlib.Data.Nat.Prime.Int
 [Vyalyi][Vyalyi2003], Definition 2, uses a GapP function and an input-dependent FP threshold.
 The integer inequality `2 * g x < T x` expresses the strict half-threshold on nonmembers.
 Subtracting the threshold gives the inclusion in PP. Doubling the count of an SBP language and
-taking one less than twice its threshold gives the inclusion of SBP.
+taking one less than twice its threshold gives the inclusion of SBP. The same threshold conversion
+for an arbitrary language oracle is in `A0PP.Oracle.SBP`.
 
 ## Main definitions
 
@@ -32,6 +35,7 @@ taking one less than twice its threshold gives the inclusion of SBP.
 
 * `Cslib.Complexity.SBP_subset_A0PP`, `Cslib.Complexity.A0PP_subset_PP`: `SBP ⊆ A₀PP ⊆ PP`.
 * `Cslib.Complexity.AWPP_subset_A0PP`: `AWPP ⊆ A₀PP`.
+* `Cslib.Complexity.coCeqP_subset_A0PP`: `coC=P ⊆ A₀PP`.
 
 ## References
 
@@ -70,13 +74,8 @@ threshold `2 k - 1` on members, where `k ≤ f`, and on nonmembers `2 f < k` giv
 theorem SBP_subset_A0PP : SBP enc ⊆ A0PP enc := by
   rintro A ⟨f, hf, k, hk, hA⟩
   refine ⟨_, SharpP.natCast_mem_GapP (SharpP.add_mem hf hf), fun a => 2 * (k a : ℤ) - 1,
-    by fun_prop, fun a => ⟨fun ha => ?_, fun ha => ?_⟩⟩
-  · have := (hA a).1 ha
-    simp only [Pi.add_apply, Nat.cast_add]
-    omega
-  · have := (hA a).2 ha
-    simp only [Pi.add_apply, Nat.cast_add]
-    omega
+    by fun_prop, fun a => ?_⟩
+  simpa only [Pi.add_apply] using sbp_to_a0pp_bounds (hA a)
 
 /-- **AWPP ⊆ A₀PP** [Vyalyi][Vyalyi2003], §1, p. 3, following Definition 2.
 For the verifier-based AWPP ratio `g / N` with dyadic denominator `N`, use gap `3g` and
@@ -97,5 +96,23 @@ theorem AWPP_subset_A0PP : AWPP enc ⊆ A0PP enc := by
   · intro ha
     have := hn ha
     omega
+
+/-- **coC=P ⊆ A₀PP** [Vyalyi][Vyalyi2003], §1, pp. 3–4, following Definition 2.
+Doubling the squared verifier-count gap puts every nonzero gap strictly above the constant
+signed binary threshold `1`. -/
+theorem coCeqP_subset_A0PP : coCeqP enc ⊆ A0PP enc := by
+  intro L hL
+  obtain ⟨g, hg, hL⟩ := mem_coCeqP_iff_exists_GapP.mp hL
+  have hg_sq := GapP.mul_mem hg hg
+  refine ⟨_, GapP.add_mem hg_sq hg_sq, fun _ => 1, .const 1, fun a => ?_⟩
+  simp only [Pi.add_apply, Pi.mul_apply]
+  refine ⟨fun ha => ?_, fun ha => ?_⟩
+  · have hs : 0 < g a * g a := by
+      simpa only [pow_two] using sq_pos_iff.mpr ((hL a).mp ha)
+    omega
+  · have hz : g a = 0 := by
+      by_contra hn
+      exact ha ((hL a).mpr hn)
+    simp [hz]
 
 end Cslib.Complexity

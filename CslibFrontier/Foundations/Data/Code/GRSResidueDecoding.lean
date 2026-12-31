@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Algebra.Polynomial.Euclid
 public import CslibFrontier.Foundations.Data.Code.GRSResidueChecks
+import CslibFrontier.Foundations.Data.Polynomial.RingLagrange
 import Mathlib.Tactic.LinearCombination
 
 /-!
@@ -118,10 +119,8 @@ theorem isCoprime_grsResidueEvaluator [DecidableEq ι] {J : Finset ι} (hα : Se
   refine IsCoprime.prod_left fun i hi => ?_
   refine (irreducible_X_sub_C (α i)).coprime_iff_not_dvd.mpr fun h => ?_
   rw [dvd_iff_isRoot, IsRoot, eval_grsResidueEvaluator hi] at h
-  refine mul_ne_zero (mul_ne_zero (mul_ne_zero (he i hi) (hv i hi)) (hf i hi)) ?_ h
-  rw [Lagrange.eval_nodal_derivative_eval_node_eq hi, Lagrange.eval_nodal, prod_ne_zero_iff]
-  exact fun j hj => sub_ne_zero.mpr
-    (hα.ne hi (mem_of_mem_erase hj) (ne_of_mem_erase hj).symm)
+  exact mul_ne_zero (mul_ne_zero (mul_ne_zero (he i hi) (hv i hi)) (hf i hi))
+    (ForMathlib.Lagrange.eval_derivative_nodal_ne_zero hα hi) h
 
 omit [Fintype ι] in
 /-- [Roth2006], Problem 6.12(2)(b), p. 209. The evaluator has lower degree than the locator. -/

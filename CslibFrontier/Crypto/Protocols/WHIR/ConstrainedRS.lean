@@ -12,9 +12,9 @@ public import CslibFrontier.Crypto.Protocols.FRI.Folding
 public import CslibFrontier.Crypto.Protocols.ZK.Folding
 public import CslibFrontier.Foundations.BooleanAnalysis.MultilinearExtension
 public import CslibFrontier.Foundations.Data.BitString.Basic
-public import CslibFrontier.Foundations.Data.Code.ProximityGap.Capacity.BundleIOPPSoundness
 public import CslibFrontier.Foundations.Data.Code.ReedSolomon
 
+import CslibFrontier.Foundations.Data.Code.ProximityGap.Capacity.BundleIOPPSoundness
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Ring
 
@@ -35,12 +35,13 @@ CRS batch-folding `Cslib.Crypto.Protocols.ZK.FoldingScheme` at fixed weight `w`
   (`Cslib.Code.le_hammingNorm_of_mem_reedSolomon`).
 * **Boolean hypercube indexing:** `hypercubeWeightSum` indexes polynomial coefficients directly via
   the canonical little-endian equivalence `Cslib.BitString.equivFin`.
-* **Multilinear extensions:** `hypercubeWeightSum m (Cslib.BitString.indicatorWeight r) f`
-  coincides identically with
-  `Cslib.Code.Capacity.mleEval m f r` from
-  `CslibFrontier.Foundations.Data.Code.ProximityGap.Capacity.BundleIOPPSoundness`, while
-  `hypercubeWeightSum m (powWeight m x) f` coincides with univariate evaluation `f.eval x` for all
-  polynomials of degree `< 2 ^ m`.
+* **Multilinear extensions and monomial evaluation:**
+  `hypercubeWeightSum m (Cslib.BitString.indicatorWeight r) f` coincides identically with the
+  canonical Lagrange multilinear extension
+  `MvPolynomial.eval r (BitString.multilinearExtension (fun b => f.coeff (BitString.equivFin m b)))`
+  of the coefficient vector, while `hypercubeWeightSum m (powWeight m x) f` coincides with WHIR's
+  monomial multilinear evaluation `Cslib.Code.Capacity.whirEval m f (fun j => x ^ (2 ^ j.val))`
+  and hence with univariate evaluation `f.eval x` for all polynomials of degree `< 2 ^ m`.
 * **Coset folding:** `affineFoldWord g ω u z = (1 - z) • fold2Even u + z • fold2Odd g ω u` reuses
   `Cslib.Crypto.Protocols.FRI.fold2Even`, `fold2Odd`, `polyComp`, `reconstructPoly`, and
   `cosetPoint`, and rewrites directly as the affine line
@@ -73,8 +74,8 @@ CRS batch-folding `Cslib.Crypto.Protocols.ZK.FoldingScheme` at fixed weight `w`
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.WHIR.hypercubeWeightSum_eqWeight`: exact equality with
-  `Cslib.Code.Capacity.mleEval`.
+* `Cslib.Crypto.Protocols.WHIR.hypercubeWeightSum_eqWeight`: exact equality with canonical
+  `Cslib.BitString.multilinearExtension` of the coefficient vector.
 * `Cslib.Crypto.Protocols.WHIR.hypercubeWeightSum_powWeight`: univariate evaluation equals
   `powWeight` hypercube sum for `f.degree < 2 ^ m`.
 * `Cslib.Crypto.Protocols.WHIR.sumcheckRoundPoly_eval`,
@@ -169,20 +170,15 @@ theorem powWeight_eq_pow_equivFin (m : ℕ) (x : F) (b : Fin m → Bool) :
 `f.degree < 2 ^ m`, `hypercubeWeightSum m (powWeight m x) f = f.eval x`. -/
 theorem hypercubeWeightSum_powWeight (m : ℕ) (x : F) {f : F[X]} (hf : f.degree < (2 ^ m : ℕ)) :
     hypercubeWeightSum m (powWeight m x) f = f.eval x := by
-  unfold hypercubeWeightSum
-  simp_rw [powWeight_eq_pow_equivFin]
-  have hsum : ∑ b : Fin m → Bool, x ^ (BitString.equivFin m b : ℕ) *
-        f.coeff (BitString.equivFin m b) =
-      ∑ n : Fin (2 ^ m), f.coeff n.val * x ^ n.val :=
-    Fintype.sum_equiv (BitString.equivFin m) _ _ fun b => mul_comm _ _
-  rw [hsum, Fin.sum_univ_eq_sum_range (fun n => f.coeff n * x ^ n) (2 ^ m), Polynomial.eval_eq_sum,
-    Polynomial.sum_def]
-  symm
-  refine Finset.sum_subset (fun n hn => Finset.mem_range.mpr ?_) fun n _ hnot => ?_
-  · exact Nat.lt_of_not_ge fun hge =>
-      Polynomial.mem_support_iff.mp hn
-        (Polynomial.coeff_eq_zero_of_degree_lt (hf.trans_le (Nat.cast_le.mpr hge)))
-  · rw [Polynomial.notMem_support_iff.mp hnot, zero_mul]
+  have hwhir : hypercubeWeightSum m (powWeight m x) f =
+      Cslib.Code.Capacity.whirEval m f (fun j => x ^ (2 ^ j.val)) := by
+    unfold hypercubeWeightSum powWeight Cslib.Code.Capacity.whirEval
+    refine Finset.sum_congr rfl fun b _ => ?_
+    rw [BitString.val_equivFin_eq_sum, mul_comm]
+    congr 2
+    refine Finset.sum_congr rfl fun j _ => ?_
+    cases b j <;> simp
+  exact hwhir.trans (Cslib.Code.Capacity.whirEval_pow_two_eq_eval m hf x)
 
 /-- Even slice `b' ↦ w (false :: b')` of an `(m + 1)`-variable hypercube weight table. -/
 def weightEven {m : ℕ} (w : (Fin (m + 1) → Bool) → F) (b' : Fin m → Bool) : F :=
@@ -316,23 +312,25 @@ theorem sumcheckRoundPoly_eval_zero_add_one (m : ℕ) (w : (Fin (m + 1) → Bool
 
 end RingWeights
 
-/-! ### Section 2: Bridge to Canonical `mleEval`, Affine Folding, and `constrainedRS` -/
+/-! ### Section 2: Coefficient-Table MLE Bridge, Affine Folding, and `constrainedRS` -/
 
 section ConstrainedRSDefs
 
 variable {F : Type*} [Field F]
 
-/-- **Exact bridge to `BundleIOPPSoundness.lean`:**
-`hypercubeWeightSum m (BitString.indicatorWeight r) f` coincides identically with
-`Cslib.Code.Capacity.mleEval m f r`. -/
+/-- **Exact bridge to canonical `Cslib.BitString.multilinearExtension`:**
+`hypercubeWeightSum m (BitString.indicatorWeight r) f` coincides identically with evaluating the
+Lagrange multilinear extension of the coefficient vector `b ↦ f.coeff (BitString.equivFin m b)` at
+`r`. -/
 theorem hypercubeWeightSum_eqWeight (m : ℕ) (r : Fin m → F) (f : F[X]) :
-    hypercubeWeightSum m (BitString.indicatorWeight r) f = mleEval m f r := by
-  unfold hypercubeWeightSum BitString.indicatorWeight mleEval
+    hypercubeWeightSum m (BitString.indicatorWeight r) f =
+      MvPolynomial.eval r
+        (BitString.multilinearExtension fun b : Fin m → Bool =>
+          f.coeff (BitString.equivFin m b)) := by
+  rw [BitString.eval_multilinearExtension_eq_sum]
+  unfold hypercubeWeightSum
   refine Finset.sum_congr rfl fun b _ => ?_
-  rw [BitString.val_equivFin_eq_sum, mul_comm]
-  congr 2
-  refine Finset.sum_congr rfl fun j _ => ?_
-  cases b j <;> simp
+  rw [BitString.indicatorWeight_eq_eval_indicatorPoly, mul_comm]
 
 /-- Affine 2-to-1 polynomial folding `C (1 - z) * polyComp 2 f 0 + C z * polyComp 2 f 1`. -/
 noncomputable def affineFoldPoly (f : F[X]) (z : F) : F[X] :=
@@ -452,13 +450,16 @@ theorem mem_constrainedRS_powWeight_iff {ι : Type*} (α : ι → F) (m : ℕ) (
   · rintro ⟨f, hf, hev, hx⟩
     exact ⟨f, hf, hev, (hypercubeWeightSum_powWeight m x hf).trans hx⟩
 
-/-- **Multilinear evaluation constraint characterization:**
-`constrainedRS α m (BitString.indicatorWeight r) σ` enforces
-`Cslib.Code.Capacity.mleEval m f r = σ`. -/
+/-- **Coefficient-table multilinear extension constraint characterization:**
+`constrainedRS α m (BitString.indicatorWeight r) σ` enforces that the Lagrange multilinear
+extension of `b ↦ f.coeff (BitString.equivFin m b)` evaluates to `σ` at `r`. -/
 theorem mem_constrainedRS_eqWeight_iff {ι : Type*} (α : ι → F) (m : ℕ) (r : Fin m → F) (σ : F)
     (u : ι → F) :
     u ∈ constrainedRS α m (BitString.indicatorWeight r) σ ↔
-      ∃ f : F[X], f.degree < (2 ^ m : ℕ) ∧ (∀ i, f.eval (α i) = u i) ∧ mleEval m f r = σ := by
+      ∃ f : F[X], f.degree < (2 ^ m : ℕ) ∧ (∀ i, f.eval (α i) = u i) ∧
+        MvPolynomial.eval r
+          (BitString.multilinearExtension fun b : Fin m → Bool =>
+            f.coeff (BitString.equivFin m b)) = σ := by
   simp only [constrainedRS, Set.mem_ofPred_eq, hypercubeWeightSum_eqWeight]
 
 /-- **MDS distance lower bound for Constrained Reed–Solomon codes:** any two distinct codewords of
@@ -712,7 +713,9 @@ private example :
       let u : Fin 8 → ZMod 17 := fun i => f.eval (α8 i)
       hypercubeWeightSum 2 (powWeight 2 (5 : ZMod 17)) f = f.eval 5 ∧
       hypercubeWeightSum 2 (BitString.indicatorWeight ![3, 7]) f =
-        Cslib.Code.Capacity.mleEval 2 f ![3, 7] ∧
+        MvPolynomial.eval (![3, 7] : Fin 2 → ZMod 17)
+          (BitString.multilinearExtension fun b : Fin 2 → Bool =>
+            f.coeff (BitString.equivFin 2 b)) ∧
       u ∈ constrainedRS α8 2 (powWeight 2 5) (f.eval 5) ∧
       u ∈ Cslib.Code.reedSolomon α8 4 ∧
       u ∉ constrainedRS α8 2 (powWeight 2 5) (f.eval 5 + 1) := by
