@@ -35,6 +35,14 @@ crash-recovery Ongaro-Ousterhout Raft formalization
   `.startElection` witness, negative `LogUpToDate` vote-rejection witness, and boundary cluster
   witnesses for `Empty` (`n = 0`), `Fin 1` (`n = 1`), and `Fin 2` (`n = 2`, split-vote stalemate
   and 2-of-2 commit).
+* Cross-module integration tests exercising all surfaces re-exported through
+  `CslibFrontier.Computability.Distributed.Raft.Basic`: client SMR execution, deduplication,
+  ReadIndex freshness, Herlihy-Wing linearizability, sequential consistency, and the stale-read
+  counterexample (`ClientSM`, `Linearizability`); universal fair-execution and timed post-GST
+  liveness with split-vote livelock and heartbeat-timeout counterexamples (`FairLiveness`,
+  `TimedLiveness`); joint-consensus quorum algebra, fixed-cluster embedding, removed-leader
+  step-down, and Figure-10 split-brain (`Reconfig.*`); and compacted-log / `InstallSnapshot`
+  safety and snapshot-restart replay equivalence (`Snapshot.*`).
 -/
 
 set_option linter.privateModule false
@@ -531,5 +539,397 @@ example :
     by decide, by decide, by decide,
     raft_committed_log_durable ⟨trace, hmPre⟩ hreach hApp,
     by decide⟩
+
+/-! ### Cross-module integration tests via `Raft.Basic` -/
+
+section BasicSurfaceIntegration
+
+open Cslib.Distributed.Consensus Cslib.Distributed.ConcurrentObjects Cslib.ωSequence
+
+private def addSpec : SMRSpec ℕ ℕ ℕ := ⟨0, fun st x => (st + x, st + x)⟩
+
+private def checkHistStep3 (p : Bool × RaftHistState (Fin 3) (Fin 2) ℕ ℕ ℕ)
+    (a : RaftHistAction (Fin 3) (Fin 2) ℕ) : Bool × RaftHistState (Fin 3) (Fin 2) ℕ ℕ ℕ :=
+  (p.1 && decide (raftHistEnabled p.2 a), raftHistStep addSpec p.2 a)
+
+private lemma mTr_of_checkHistStep3 :
+    ∀ (xl : List (RaftHistAction (Fin 3) (Fin 2) ℕ))
+      (s : RaftHistState (Fin 3) (Fin 2) ℕ ℕ ℕ),
+      (xl.foldl checkHistStep3 (true, s)).1 = true →
+      (raftHistLts addSpec).MTr s xl (xl.foldl (raftHistStep addSpec) s)
+  | [], _, _ => LTS.MTr.refl
+  | a :: r, s, hv => by
+    cases hdec : decide (raftHistEnabled s a)
+    · have hfalse : ∀ (l : List (RaftHistAction (Fin 3) (Fin 2) ℕ)) st,
+          (l.foldl checkHistStep3 (false, st)).1 = false :=
+        fun l => l.rec (fun _ => rfl) fun _ _ ih _ => ih _
+      simp [checkHistStep3, hdec, hfalse] at hv
+    · exact LTS.MTr.stepL ⟨of_decide_eq_true hdec, rfl⟩
+        (mTr_of_checkHistStep3 r (raftHistStep addSpec s a)
+          (by simpa [checkHistStep3, hdec] using hv))
+
+/-- Integration test for `ClientSM` + `Linearizability` via `Raft.Basic`: duplicate-retry
+suppression (`raftSM_dedup_idempotent`), ReadIndex freshness (`raftSM_readIndex_ge_prior_commit`),
+explicit `lastApplied` / `SMRSpec` execution (`raftSM_smState_eq_execLog`,
+`raftSM_stateMachineSafety`), Herlihy-Wing linearizability (`raftSM_isLinearizable`), sequential
+consistency, and the `Fin 3` stale-read negative witness (`exists_stale_read_without_heartbeat`). -/
+example :
+    (∃ sMid sTicket sEnd : RaftHistState (Fin 3) (Fin 2) ℕ ℕ ℕ,
+      RaftHistReachable addSpec sEnd ∧
+      sMid.sm.lastApplied 0 = 1 ∧ sMid.sm.smState 0 = 10 ∧
+      sTicket.sm.lastApplied 0 = 2 ∧ sTicket.sm.smState 0 = 10 ∧
+      (sMid.sm.raft.servers 0).commitIndex ≤ 2 ∧
+      sEnd.sm.lastApplied 0 ≤ (sEnd.sm.raft.servers 0).commitIndex ∧
+      sEnd.sm.smState 0 = addSpec.execLog (appliedEffectiveLog sEnd.sm 0) ∧
+      IsLinearizable (raftSeqSpec addSpec) sEnd.history ∧
+      IsSequentiallyConsistent (raftSeqSpec addSpec) sEnd.history) ∧
+    (∃ sPre sPost : RaftHistState (Fin 3) (Fin 2) ℕ ℕ Unit,
+      ¬ raftHistEnabled sPre (.returnRead 0 1) ∧
+      ¬ IsLinearizable (raftSeqSpec (⟨0, fun _ v => (v, ())⟩ : SMRSpec ℕ ℕ Unit))
+        sPost.history) := by
+  let rAct : RaftAction (Fin 3) (RaftClientCmd (Fin 2) ℕ) → RaftHistAction (Fin 3) (Fin 2) ℕ :=
+    fun a => .internal (.raft a)
+  let t1 : List (RaftHistAction (Fin 3) (Fin 2) ℕ) :=
+    [rAct (.startElection 0), rAct (.recvRequestVote 1 1 0 0 0),
+     rAct (.recvRequestVoteReply 0 1 1 true), rAct (.becomeLeader 0),
+     .invokeWrite 0 10, .submitWrite 0 0, .submitWrite 0 0, rAct (.sendAppendEntries 0 1 2),
+     rAct (.recvAppendEntries 1 1 0 0 0 [⟨1, .clientOp 0 0 10⟩, ⟨1, .clientOp 0 0 10⟩] 0),
+     rAct (.recvAppendEntriesReply 0 1 1 true 2), rAct (.advanceCommitIndex 0 2),
+     .internal (.applyNext 0)]
+  let t2 : List (RaftHistAction (Fin 3) (Fin 2) ℕ) :=
+    [.internal (.applyNext 0), .returnWrite 0 0, .invokeRead 1, .startRead 0 1,
+     .internal (.confirmReadHeartbeat 0 1 1)]
+  let t3 : List (RaftHistAction (Fin 3) (Fin 2) ℕ) := [.returnRead 0 1]
+  let sMid := t1.foldl (raftHistStep addSpec) (raftHistInitState addSpec)
+  let sTicket := t2.foldl (raftHistStep addSpec) sMid
+  let sEnd := t3.foldl (raftHistStep addSpec) sTicket
+  have hm1 := mTr_of_checkHistStep3 t1 (raftHistInitState addSpec) (by decide)
+  have hm2 := mTr_of_checkHistStep3 t2 sMid (by decide)
+  have hm3 := mTr_of_checkHistStep3 t3 sTicket (by decide)
+  have hmEnd := LTS.MTr.comp _ (LTS.MTr.comp _ hm1 hm2) hm3
+  have hrMid := raftHist_sm_reachable (⟨t1, hm1⟩ : RaftHistReachable addSpec sMid)
+  have hrEnd := raftHist_sm_reachable (⟨_, hmEnd⟩ : RaftHistReachable addSpec sEnd)
+  have hdup := raftSM_dedup_idempotent hrMid (p := 0) (term := 1) (cid := 0) (seq := 0)
+    (lastSeq := 0) (cmd := 10) (out := 10) (by decide) (by decide) (le_refl 0)
+  have _ : (raftSMStep addSpec sMid.sm (.applyNext 0)).lastApplied 0 = 2 :=
+    hdup.1.trans (by decide)
+  have _ : (raftSMStep addSpec sMid.sm (.applyNext 0)).smState 0 = 10 :=
+    hdup.2.1.trans (by decide)
+  obtain ⟨smTr12, hsm12⟩ := raftHist_mTr_sm hm2
+  have hri : (sMid.sm.raft.servers 0).commitIndex ≤ 2 :=
+    raftSM_readIndex_ge_prior_commit hrMid ⟨smTr12, hsm12⟩ 0
+      (L := 0) (cid := 1) (rt := ⟨1, 2, 0, {1, 0}⟩) (by decide) rfl (by decide)
+  obtain ⟨smTrEnd, hsmEnd⟩ := raftHist_mTr_sm hmEnd
+  have _ := raftSM_stateMachineSafety hsmEnd (t₁ := ⟨0, Nat.zero_lt_succ _⟩)
+    (t₂ := ⟨smTrEnd.length, Nat.lt_succ_self _⟩) (p₁ := 0) (p₂ := 0)
+    (by simp [raftSMTraceState, appliedEffectiveLog, raftSMInitState])
+  have hlin := raftSM_isLinearizable addSpec ⟨_, hmEnd⟩
+  obtain ⟨sPre, sPost, _, _, hdis, hnotLin⟩ := exists_stale_read_without_heartbeat
+  exact ⟨⟨sMid, sTicket, sEnd, ⟨_, hmEnd⟩, by decide, by decide, by decide, by decide, hri,
+    raftSM_lastApplied_le_commitIndex hrEnd 0, raftSM_smState_eq_execLog hrEnd 0,
+    hlin, hlin.isSequentiallyConsistent⟩, ⟨sPre, sPost, hdis, hnotLin⟩⟩
+
+/-- Integration test for `FairLiveness` via `Raft.Basic`: combines the `Fin 3` non-vacuity witness
+`exists_fair_raft_omegaExecution` with `exists_max_logUpToDate_in_quorum`,
+`raft_fair_election_liveness`, `raft_fair_commit_liveness`, and `exists_raft_splitVote_livelock`. -/
+example :
+    (∃ (ss : ωSequence (RaftState (Fin 3) Unit)) (xs : ωSequence (RaftAction (Fin 3) Unit))
+      (k_lead k_comm : ℕ),
+      raftLts.OmegaExecution ss xs ∧
+      (∀ k, k_lead ≤ k → ((ss k).servers 0).role = .leader ∧ ((ss k).servers 0).currentTerm = 1) ∧
+      (∀ p ∈ ({0, 1} : Finset (Fin 3)), ∀ k, k_comm ≤ k →
+        AppliedAt (ss k) p (((ss 4).servers 0).log.length + 1) ⟨1, ()⟩)) ∧
+    (∃ (ss : ωSequence (RaftState (Fin 2) Unit)) (xs : ωSequence (RaftAction (Fin 2) Unit)),
+      raftLts.OmegaExecution ss xs ∧ ∀ n p, ((ss n).servers p).role ≠ .leader) := by
+  obtain ⟨ss, xs, h0, hexec, hfair, hreq⟩ := exists_fair_raft_omegaExecution
+  have hr0 : RaftReachable (ss 0) := h0 ▸ ⟨[], LTS.MTr.refl⟩
+  have _ := exists_max_logUpToDate_in_quorum (Q := ({0, 1} : Finset (Fin 3))) (by decide) (ss 0)
+  obtain ⟨k_lead, _, hlead⟩ := raft_fair_election_liveness hr0 hexec hfair
+  obtain ⟨k_comm, _, hcomm⟩ := raft_fair_commit_liveness hr0 hexec hfair (by decide) hreq
+  obtain ⟨ssL, xsL, _, hexecL, _, _, _, _, _, hnoLead, _⟩ := exists_raft_splitVote_livelock
+  exact ⟨⟨ss, xs, k_lead, k_comm, hexec, hlead, hcomm⟩, ⟨ssL, xsL, hexecL, hnoLead⟩⟩
+
+private def timed1Act : ℕ → RaftAction (Fin 1) Unit
+  | 0 => .startElection 0
+  | 1 => .becomeLeader 0
+  | 2 => .clientRequest 0 ()
+  | 3 => .advanceCommitIndex 0 1
+  | _ => .stutter
+
+private def timed1St : ℕ → RaftState (Fin 1) Unit
+  | 0 => raftInitState
+  | n + 1 => raftStep (timed1St n) (timed1Act n)
+
+private lemma timed1St_ge4 : ∀ k, 4 ≤ k → timed1St k = timed1St 4 := by
+  intro k hk
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hk
+  clear hk
+  induction d with
+  | zero => rfl
+  | succ d ih =>
+    have hact : timed1Act (4 + d) = .stutter := by
+      rw [Nat.add_comm]
+      rfl
+    change raftStep (timed1St (4 + d)) (timed1Act (4 + d)) = timed1St 4
+    rw [hact, ih]
+    rfl
+
+/-- Integration test for `TimedLiveness` via `Raft.Basic`: exercises
+`CausalDelayBounded.toMaxDelayBounded`, `raft_timed_postGST_election_bound`,
+`raft_timed_postGST_commit_bound_caughtUp`, and `exists_raft_heartbeat_timeout_violation`. -/
+example :
+    (∃ (k_bl k_comm : ℕ),
+      k_bl ≤ 3 ∧ k_comm ≤ 6 ∧
+      (∀ k, k_bl + 1 ≤ k →
+        ((timed1St k).servers 0).role = .leader ∧ ((timed1St k).servers 0).currentTerm = 1) ∧
+      (∀ k, k_comm + 1 ≤ k → AppliedAt (timed1St k) 0 1 ⟨1, ()⟩)) ∧
+    (∃ (ss : ωSequence (RaftState (Fin 2) Unit)) (xs : ωSequence (RaftAction (Fin 2) Unit))
+      (clock : ωSequence ℕ),
+      MaxDelayBounded ∅ 0 3 (raftTimedTrace ss xs clock) ∧
+      ∃ k, 5 < k ∧ xs k = .startElection 1 ∧ clock k = 5) := by
+  let ss : ωSequence (RaftState (Fin 1) Unit) := ωSequence.mk timed1St
+  let xs : ωSequence (RaftAction (Fin 1) Unit) := ωSequence.mk timed1Act
+  let ck : ωSequence ℕ := ωSequence.mk id
+  have hexec : raftLts.OmegaExecution ss xs := fun n => by
+    refine ⟨?_, rfl⟩
+    match n with
+    | 0 | 1 | 2 | 3 => decide
+    | n + 4 => simp [xs, timed1Act, raftEnabled, raftEnabledCore]
+  have hw : RaftPostStabilizationWindow (Finset.univ : Finset (Fin 1)) 0 1 0 ss xs :=
+    ⟨by decide, Finset.mem_univ _, rfl, by decide,
+      fun p _ => by
+        obtain rfl : p = 0 := Subsingleton.elim p 0
+        decide,
+      fun p _ => by
+        obtain rfl : p = 0 := Subsingleton.elim p 0
+        decide,
+      fun j _ p _ h => by rcases j with _ | _ | _ | _ | j <;> simp [xs, timed1Act] at h,
+      fun j hj p _ h => by rcases j with _ | _ | _ | _ | j <;> simp [xs, timed1Act] at h hj,
+      fun _ _ p _ hp0 => absurd (Subsingleton.elim p 0) hp0,
+      fun j _ _ _ _ _ _ _ h => by rcases j with _ | _ | _ | _ | j <;> simp [xs, timed1Act] at h,
+      fun j _ _ _ _ _ _ h => by rcases j with _ | _ | _ | _ | j <;> simp [xs, timed1Act] at h,
+      fun j _ _ _ _ _ _ _ _ _ h => by rcases j with _ | _ | _ | _ | j <;> simp [xs, timed1Act] at h,
+      fun j _ _ _ _ _ _ _ h => by rcases j with _ | _ | _ | _ | j <;> simp [xs, timed1Act] at h⟩
+  have hc : CausalDelayBounded (Finset.univ \ (Finset.univ : Finset (Fin 1))) 0 1 ss xs ck := by
+    intro k env _ _ hsent
+    rcases k with _ | _ | _ | _ | k <;> simp [xs, timed1Act, RaftActionEvent] at hsent
+  have hmdb := hc.toMaxDelayBounded (fun _ _ h => h)
+  have hr0 : RaftReachable (ss 0) := ⟨[], LTS.MTr.refl⟩
+  obtain ⟨k_bl, _, hck_bl, hlead⟩ := raft_timed_postGST_election_bound hr0 hexec hw
+    (fun _ _ h => h) (le_refl 0) hmdb (c_el := 1) fun k _ hen => by
+      rcases k with _ | _ | _ | _ | k
+      · exact ⟨1, by omega, le_rfl, rfl⟩
+      · exact absurd hen (by decide)
+      · exact absurd hen (by decide)
+      · exact absurd hen (by decide)
+      · rw [show ss (k + 4 + 1) = timed1St 4 from timed1St_ge4 _ (by omega)] at hen
+        exact absurd hen (by decide)
+  have hreact : RaftTimedCommitReacts (Finset.univ : Finset (Fin 1)) 0 0 0 1 ss xs ck :=
+    ⟨fun _ _ _ p _ hp0 => absurd (Subsingleton.elim p 0) hp0, fun k idx _ hadv => by
+      rcases k with _ | _ | _ | _ | k
+      · exact absurd hadv.1 (by decide)
+      · have h1 : 0 < idx := hadv.2.1
+        have h2 : idx ≤ 0 := hadv.2.2.1
+        omega
+      · have hle : idx ≤ 1 := hadv.2.2.1
+        exact ⟨3, by omega, le_rfl, 1, hle, rfl⟩
+      · have h1 : 1 < idx := hadv.2.1
+        have h2 : idx ≤ 1 := hadv.2.2.1
+        omega
+      · rw [show ss (k + 4 + 1) = timed1St 4 from timed1St_ge4 _ (by omega)] at hadv
+        have h1 : 1 < idx := hadv.2.1
+        have h2 : idx ≤ 1 := hadv.2.2.1
+        omega⟩
+  obtain ⟨k_comm, _, hck_comm, happ⟩ := raft_timed_postGST_commit_bound_caughtUp hr0 hexec hw
+    (fun _ _ h => h) (le_refl 0) hc hreact (k_req := 2) (by omega) rfl
+    (fun p _ hp0 => absurd (Subsingleton.elim p 0) hp0)
+  obtain ⟨ssV, xsV, ckV, _, _, _, hmdbV, _, _, _, _, _, hviol⟩ :=
+    exists_raft_heartbeat_timeout_violation 2 3 5 (by decide) (by decide)
+  exact ⟨⟨k_bl, k_comm, hck_bl, hck_comm, hlead, fun k hk => happ 0 (Finset.mem_univ 0) k hk⟩,
+    ⟨ssV, xsV, ckV, hmdbV, ⟨8 + 3, by omega, hviol.1, hviol.2.1⟩⟩⟩
+
+private def reconfigStep5 (initCfg : RaftConfig (Fin 5))
+    (s : RaftState (Fin 5) (ReconfigPayload ℕ (Fin 5))) (a : ReconfigAction (Fin 5) ℕ) :
+    RaftState (Fin 5) (ReconfigPayload ℕ (Fin 5)) :=
+  normFin5State (reconfigStep initCfg s a)
+
+private def checkReconfig5 (initCfg : RaftConfig (Fin 5))
+    (p : Bool × RaftState (Fin 5) (ReconfigPayload ℕ (Fin 5))) (a : ReconfigAction (Fin 5) ℕ) :
+    Bool × RaftState (Fin 5) (ReconfigPayload ℕ (Fin 5)) :=
+  (p.1 && decide (reconfigEnabled initCfg p.2 a), reconfigStep5 initCfg p.2 a)
+
+private lemma mTr_of_checkReconfig5 (initCfg : RaftConfig (Fin 5)) :
+    ∀ (xl : List (ReconfigAction (Fin 5) ℕ))
+      (s : RaftState (Fin 5) (ReconfigPayload ℕ (Fin 5))),
+      (xl.foldl (checkReconfig5 initCfg) (true, s)).1 = true →
+      (reconfigLts initCfg).MTr s xl (xl.foldl (reconfigStep5 initCfg) s)
+  | [], _, _ => LTS.MTr.refl
+  | a :: r, s, hv => by
+    cases hdec : decide (reconfigEnabled initCfg s a)
+    · have hfalse : ∀ (l : List (ReconfigAction (Fin 5) ℕ)) st,
+          (l.foldl (checkReconfig5 initCfg) (false, st)).1 = false :=
+        fun l => l.rec (fun _ => rfl) fun _ _ ih _ => ih _
+      simp [checkReconfig5, hdec, hfalse] at hv
+    · exact LTS.MTr.stepL ⟨of_decide_eq_true hdec, normFin5State_eq _⟩
+        (mTr_of_checkReconfig5 initCfg r (reconfigStep5 initCfg s a)
+          (by simpa [checkReconfig5, hdec] using hv))
+
+/-- Integration test for `Reconfig.*` via `Raft.Basic`: exercises quorum-overlap algebra,
+fixed-cluster conservative embedding (`reconfig_embeds_fixed_raft`), `reconfig_electionSafety`,
+`reconfig_no_disjoint_active_quorums`, `reconfig_leader_stepDown_on_removal`, and the Figure-10
+unsafe direct-switch counterexample (`exists_direct_reconfig_split_brain`). -/
+example :
+    ((({0, 1} : Finset (Fin 5)) ∩ {1, 2} ∩ {0, 1, 2}).Nonempty) ∧
+    ((({0, 1} : Finset (Fin 5)) ∩ {0, 2, 3} ∩ {0, 1, 2}).Nonempty) ∧
+    (∃ sPre sPost : RaftState (Fin 5) (ReconfigPayload ℕ (Fin 5)),
+      ReconfigReachable (.single ({0, 1, 2} : Finset (Fin 5))) sPre ∧
+      (sPost.servers 0).role = .follower ∧
+      ¬ reconfigEnabled (.single ({0, 1, 2} : Finset (Fin 5))) sPost (.startElection 0)) ∧
+    (∃ (s : RaftState (Fin 5) (ReconfigPayload ℕ (Fin 5))) (p₁ p₂ : Fin 5) (t : ℕ),
+      DirectReconfigReachable (.single ({0, 1, 2} : Finset (Fin 5))) s ∧
+      p₁ ≠ p₂ ∧ (s.servers p₁).role = .leader ∧ (s.servers p₁).currentTerm = t ∧
+      (s.servers p₂).role = .leader ∧ (s.servers p₂).currentTerm = t) := by
+  let cOld : Finset (Fin 5) := {0, 1, 2}
+  let cNew : Finset (Fin 5) := {2, 3, 4}
+  let initCfg : RaftConfig (Fin 5) := .single cOld
+  let jointCfg : RaftConfig (Fin 5) := .joint cOld cNew
+  let newCfg : RaftConfig (Fin 5) := .single cNew
+  have hq1 := quorum_inter_single (C := cOld) (Q₁ := {0, 1}) (Q₂ := {1, 2}) (by decide) (by decide)
+  have hq2 := quorum_inter_joint_left (C_old := cOld) (C_new := cNew) (Q₁ := {0, 1})
+    (Q₂ := {0, 2, 3}) (by decide) (by decide)
+  let fixTr : List (RaftAction (Fin 3) ℕ) :=
+    [.startElection 0, .recvRequestVote 1 1 0 0 0, .recvRequestVoteReply 0 1 1 true,
+     .becomeLeader 0]
+  have hfix : ReconfigReachable (.single (Finset.univ : Finset (Fin 3)))
+      (liftState (fixTr.foldl raftStep raftInitState)) :=
+    ReconfigReachable.of_raftReachable ⟨fixTr, mTr_of_checkRaftStep fixTr raftInitState (by decide)⟩
+  have _ := reconfig_electionSafety hfix (LTS.CanReach.refl _ _) (p := 0) (q := 0) (t := 1)
+    ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
+  have _ := reconfig_no_disjoint_active_quorums hfix (p := 0) (q := 0) (t := 1)
+    (by decide) (by decide) (Or.inl (by decide)) (Or.inl (by decide))
+    (Q₁ := {0, 1}) (Q₂ := {1, 2}) (by decide) (by decide)
+  let eJ : LogEntry (ReconfigPayload ℕ (Fin 5)) := ⟨1, .config jointCfg⟩
+  let eN : LogEntry (ReconfigPayload ℕ (Fin 5)) := ⟨1, .config newCfg⟩
+  let migPre : List (ReconfigAction (Fin 5) ℕ) :=
+    [.startElection 0, .recvRequestVote 1 1 0 0 0, .drop (.requestVote 1 0 0 0),
+     .recvRequestVoteReply 0 1 1 true, .drop (.requestVoteReply 1 1 0 true), .becomeLeader 0,
+     .proposeConfig 0 jointCfg, .sendAppendEntries 0 2 1, .recvAppendEntries 2 1 0 0 0 [eJ] 0,
+     .drop (.appendEntries 1 0 2 0 0 [eJ] 0), .recvAppendEntriesReply 0 1 2 true 1,
+     .drop (.appendEntriesReply 1 2 0 true 1), .sendAppendEntries 0 3 1,
+     .recvAppendEntries 3 1 0 0 0 [eJ] 0, .drop (.appendEntries 1 0 3 0 0 [eJ] 0),
+     .recvAppendEntriesReply 0 1 3 true 1, .drop (.appendEntriesReply 1 3 0 true 1),
+     .advanceCommitIndex 0 1, .proposeConfig 0 newCfg, .sendAppendEntries 0 2 1,
+     .recvAppendEntries 2 1 0 1 1 [eN] 1, .drop (.appendEntries 1 0 2 1 1 [eN] 1),
+     .recvAppendEntriesReply 0 1 2 true 2, .drop (.appendEntriesReply 1 2 0 true 2),
+     .sendAppendEntries 0 3 1, .recvAppendEntries 3 1 0 1 1 [eN] 1,
+     .drop (.appendEntries 1 0 3 1 1 [eN] 1), .recvAppendEntriesReply 0 1 3 true 2,
+     .drop (.appendEntriesReply 1 3 0 true 2)]
+  let s0 : RaftState (Fin 5) (ReconfigPayload ℕ (Fin 5)) := normFin5State raftInitState
+  let sPre := migPre.foldl (reconfigStep5 initCfg) s0
+  let sPost := reconfigStep initCfg sPre (.advanceCommitIndex 0 2)
+  have hmPre : (reconfigLts initCfg).MTr raftInitState migPre sPre := by
+    rw [← normFin5State_eq raftInitState]
+    exact mTr_of_checkReconfig5 initCfg migPre s0 (by decide)
+  have hsd := reconfig_leader_stepDown_on_removal ⟨migPre, hmPre⟩
+    (s' := sPost) ⟨by decide, rfl⟩ (by decide) (by decide)
+  obtain ⟨_, _, s2, p1, p2, t, _, _, _, _, _, _, hr2, hl1, ht1, hl2, ht2, hne, _, _⟩ :=
+    exists_direct_reconfig_split_brain
+  exact ⟨hq1, hq2, ⟨sPre, sPost, ⟨migPre, hmPre⟩, hsd.2.1, hsd.2.2.1⟩,
+    ⟨s2, p1, p2, t, hr2, hne, hl1, ht1, hl2, ht2⟩⟩
+
+private def normSnapServer3 (st : SnapServerState (Fin 3) ℕ ℕ) : SnapServerState (Fin 3) ℕ ℕ :=
+  let m0 := st.matchIndex 0
+  let m1 := st.matchIndex 1
+  let m2 := st.matchIndex 2
+  let n0 := st.nextIndex 0
+  let n1 := st.nextIndex 1
+  let n2 := st.nextIndex 2
+  { st with
+    matchIndex := fun | 0 => m0 | 1 => m1 | 2 => m2
+    nextIndex := fun | 0 => n0 | 1 => n1 | 2 => n2 }
+
+private def normSnapState3 (s : SnapState (Fin 3) ℕ ℕ) : SnapState (Fin 3) ℕ ℕ :=
+  let s0 := normSnapServer3 (s.servers 0)
+  let s1 := normSnapServer3 (s.servers 1)
+  let s2 := normSnapServer3 (s.servers 2)
+  { s with servers := fun | 0 => s0 | 1 => s1 | 2 => s2 }
+
+private lemma normSnapState3_eq (s : SnapState (Fin 3) ℕ ℕ) : normSnapState3 s = s := by
+  cases s with
+  | mk msgs servers =>
+    dsimp only [normSnapState3]
+    congr 1
+    funext p
+    have hsrv : ∀ st : SnapServerState (Fin 3) ℕ ℕ, normSnapServer3 st = st := fun st => by
+      cases st
+      dsimp only [normSnapServer3]
+      congr 1 <;> funext q <;> rcases q with ⟨_ | _ | _ | n, hn⟩ <;> first | rfl | omega
+    rcases p with ⟨_ | _ | _ | n, hn⟩ <;> first | exact hsrv _ | omega
+
+private def snapStep3 (s : SnapState (Fin 3) ℕ ℕ) (a : SnapAction (Fin 3) ℕ ℕ) :
+    SnapState (Fin 3) ℕ ℕ :=
+  normSnapState3 (snapStep addSpec s a)
+
+private def checkSnapStep3 (p : Bool × SnapState (Fin 3) ℕ ℕ) (a : SnapAction (Fin 3) ℕ ℕ) :
+    Bool × SnapState (Fin 3) ℕ ℕ :=
+  (p.1 && decide (snapEnabled p.2 a), snapStep3 p.2 a)
+
+private lemma mTr_of_checkSnapStep3 :
+    ∀ (xl : List (SnapAction (Fin 3) ℕ ℕ)) (s : SnapState (Fin 3) ℕ ℕ),
+      (xl.foldl checkSnapStep3 (true, s)).1 = true →
+      (snapLts addSpec).MTr s xl (xl.foldl snapStep3 s)
+  | [], _, _ => LTS.MTr.refl
+  | a :: r, s, hv => by
+    cases hdec : decide (snapEnabled s a)
+    · have hfalse : ∀ (l : List (SnapAction (Fin 3) ℕ ℕ)) st,
+          (l.foldl checkSnapStep3 (false, st)).1 = false :=
+        fun l => l.rec (fun _ => rfl) fun _ _ ih _ => ih _
+      simp [checkSnapStep3, hdec, hfalse] at hv
+    · exact LTS.MTr.stepL ⟨of_decide_eq_true hdec, normSnapState3_eq _⟩
+        (mTr_of_checkSnapStep3 r (snapStep3 s a) (by simpa [checkSnapStep3, hdec] using hv))
+
+/-- Integration test for `Snapshot.*` via `Raft.Basic`: exercises compacted-log accessors,
+`InstallSnapshot` follower catch-up, `snap_snapshotState_eq_execLog`, `snap_electionSafety`,
+`snap_leaderAppendOnly`, `snap_logMatching`, `snap_stateMachineSafety`, `snap_smState_agree`, and
+`snap_restart_replay_equiv`. -/
+example :
+    ∃ s : SnapState (Fin 3) ℕ ℕ,
+      SnapReachable addSpec s ∧
+      compactedLastIndex (s.servers 2).snapshotIndex (s.servers 2).log = 2 ∧
+      compactedLogEntry? (s.servers 2).snapshotIndex (s.servers 2).log 2 = some ⟨1, 20⟩ ∧
+      compactedLogTerm (s.servers 2).snapshotIndex (s.servers 2).snapshotTerm
+        (s.servers 2).log 1 = 1 ∧
+      (s.servers 0).smState = (s.servers 2).smState ∧
+      addSpec.execLogFrom ((snapStep addSpec s (.restart 0)).servers 0).smState
+        ((((snapStep addSpec s (.restart 0)).servers 0).log.take
+          ((s.servers 0).lastApplied -
+            ((snapStep addSpec s (.restart 0)).servers 0).lastApplied)).map LogEntry.cmd) =
+        30 := by
+  let xl : List (SnapAction (Fin 3) ℕ ℕ) :=
+    [.startElection 0, .recvRequestVote 1 1 0 0 0, .recvRequestVoteReply 0 1 1 true,
+     .becomeLeader 0, .clientRequest 0 10, .clientRequest 0 20, .sendAppendEntries 0 1 2,
+     .recvAppendEntries 1 1 0 0 0 [⟨1, 10⟩, ⟨1, 20⟩] 0, .recvAppendEntriesReply 0 1 1 true 2,
+     .advanceCommitIndex 0 2, .applyNext 0, .applyNext 0, .takeSnapshot 0 1,
+     .sendInstallSnapshot 0 2, .recvInstallSnapshot 2 1 0 1 1 10,
+     .recvInstallSnapshotReply 0 1 2 true 1, .sendAppendEntries 0 2 1,
+     .recvAppendEntries 2 1 0 1 1 [⟨1, 20⟩] 2, .applyNext 2]
+  let s := xl.foldl snapStep3 (snapInitState addSpec)
+  have hr : SnapReachable addSpec s :=
+    ⟨xl, mTr_of_checkSnapStep3 xl (snapInitState addSpec) (by decide)⟩
+  have _ := snap_snapshotState_eq_execLog hr 0
+  have _ := snap_electionSafety hr (LTS.CanReach.refl _ _) (p := 0) (q := 0) (t := 1)
+    ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
+  have _ := snap_leaderAppendOnly hr (LTS.CanReach.refl _ _) (p := 0) (t := 1)
+    ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
+  have _ := snap_logMatching hr (LTS.CanReach.refl _ _) (p := 0) (q := 2) (i := 2)
+    (by decide) (by decide) (by decide) (by decide)
+  have _ := snap_stateMachineSafety hr (LTS.CanReach.refl _ _) (p := 0) (q := 2) (i := 2)
+    (e₁ := ⟨1, 20⟩) (e₂ := ⟨1, 20⟩) (by decide) (by decide)
+  have hag := (snap_smState_agree hr (LTS.CanReach.refl _ _) 0 2).2 (by decide)
+  obtain ⟨_, _, _, _, hre, _⟩ := snap_restart_replay_equiv hr 0
+  have h30 : (s.servers 0).smState = 30 := by decide
+  exact ⟨s, hr, by decide, by decide, by decide, hag, hre.trans h30⟩
+
+end BasicSurfaceIntegration
 
 end CslibFrontierTests.Distributed.Raft
