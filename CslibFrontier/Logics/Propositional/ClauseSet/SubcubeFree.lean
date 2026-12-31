@@ -33,7 +33,7 @@ are neighbours (see `CslibFrontier/Logics/Propositional/Parity/DepthThree.lean`)
 ## Main definitions
 
 * `Cslib.Logic.PL.ContainsSubcube`: a set of words contains a subcube of a given dimension.
-* `Cslib.Logic.PL.isolatedDirections`, `Cslib.Logic.PL.ClauseSet.neighbors`.
+* `Cslib.Logic.PL.isolatedDirections`.
 * `Cslib.Logic.PL.ClauseSet.Meets`: whether a clause mentions a variable from a given set.
 
 ## Main results
@@ -78,11 +78,6 @@ def isolatedDirections (S : Finset (BitString N)) (x : BitString N) : Finset (Fi
 
 namespace ClauseSet
 
-/-- The variables `w ≠ u` that share a clause of `ψ` with `u`: the neighbours of `u` in the
-co-occurrence graph. -/
-def neighbors (ψ : ClauseSet (Fin N)) (u : Fin N) : Finset (Fin N) :=
-  {w | w ≠ u ∧ ∃ C ∈ ψ, (∃ l ∈ C, l.1 = u) ∧ ∃ l ∈ C, l.1 = w}
-
 /-- The clause `C` mentions a variable of `T`. -/
 def Meets (C : Finset (Literal (Fin N))) (T : Finset (Fin N)) : Prop :=
   ∃ l ∈ C, l.1 ∈ T
@@ -124,13 +119,6 @@ private theorem flipOn_mem_solutions_of_independent {ψ : ClauseSet (Fin N)} {x 
     (fun C hC j hj j' hj' hne ⟨l, hl, hlj⟩ ⟨l', hl', hlj'⟩ =>
       hind j hj j' hj' hne (mem_filter.mpr ⟨mem_univ _, Ne.symm hne, C, hC,
         ⟨l, hl, mem_singleton.mp hlj⟩, l', hl', mem_singleton.mp hlj'⟩)) hT
-
-/-- Co-occurrence adjacency in `neighbors` is symmetric. -/
-theorem mem_neighbors_comm {ψ : ClauseSet (Fin N)} {u w : Fin N} :
-    w ∈ ψ.neighbors u ↔ u ∈ ψ.neighbors w := by
-  simp only [neighbors, mem_filter, mem_univ, true_and]
-  exact ⟨fun ⟨hne, C, hC, hu, hw⟩ => ⟨hne.symm, C, hC, hw, hu⟩,
-    fun ⟨hne, C, hC, hw, hu⟩ => ⟨hne.symm, C, hC, hu, hw⟩⟩
 
 /-- **Few non-isolated directions**: if every variable has at most `Δ` neighbours and the
 solutions contain no subcube of dimension `D`, every solution has at most `(D - 1)(Δ + 1)`
