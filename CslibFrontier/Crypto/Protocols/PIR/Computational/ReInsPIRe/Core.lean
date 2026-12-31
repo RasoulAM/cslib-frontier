@@ -30,31 +30,35 @@ rank-`1` `moduleLWEModulusSwitch`):
    `modulusSwitch_scaled_add_eq`): parameter validity and exact recovery of `m : ZMod p` from
    `m.val * ⌊q / p⌋ + e`; the `q → (q_a, q_b) → q` rescaling bound
    `B_ms = err(q, q_b) + d * err(q, q_a) * B_s` is `asymModSwitch_phase_error_le`.
-2. **Shared-KSK multi-table `t = 1` protocol & exact correctness** (`reinspireQuery`,
+2. **Shared-KSK multi-table `t = 1` protocol, query switching & exact correctness**
+   (`reinspireQuery`, `ReInsPIReUploadWire`, `reinspireSwitchUpload`, `reinspireRescaleUpload`,
    `reinspireBlockMasks`, `reinspireBlockBodies`, `reinspireAnswer`, `reinspireDecode`,
    `reinspireBlock_slot_phase`, `reinspireQuery_slot_phase`, `reinspireDecode_postPack_of_phase`,
    `reinspireDecode_answer_of_slot_phase`, `abs_rowError_le`, `reinspire_correct`): shares 1
-   InspiRING 2-KSK bundle across `P` tables `N : Fin P → ℕ` of record width `W`, packs `P * W` slots
-   across `⌈(P * W) / d⌉` response ciphertexts, and recovers every target row `D c (idx c)` via
-   `ZMod.modulusSwitch prm.p` whenever
-   `2 * p * (N_max * (p - 1) * B_e + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`.
-3. **Fixed-width wire serialization & exact bit accounting** (`ReInsPIReUploadWire`,
-   `encodeReInsPIReUpload`, `encodeReInsPIReUpload_eq`, `decodeReInsPIReUpload`,
-   `decodeReInsPIReUpload_encode`, `decodeReInsPIReUpload_eq_some_iff`,
-   `encodeReInsPIReDownload`, `encodeReInsPIReDownload_eq`, `decodeReInsPIReDownload`,
-   `decodeReInsPIReDownload_encode`, `decodeReInsPIReDownload_eq_some_iff`,
+   InspiRING 2-KSK bundle across `P` tables `N : Fin P → ℕ` of record width `W`, switches query
+   bodies `q → q_req → q` (adding `B_req = asymModSwitchCoordErr q q_req` to per-row error), packs
+   `P * W` slots across `⌈(P * W) / d⌉` response ciphertexts, and recovers every target row
+   `D c (idx c)` via `ZMod.modulusSwitch prm.p` whenever
+   `2 * p * (N_max * (p - 1) * (B_e + B_req) + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`.
+3. **Fixed-width CRS-model wire serialization & exact bit accounting** (`encodeReInsPIReUpload`,
+   `encodeReInsPIReUpload_eq`, `decodeReInsPIReUpload`, `decodeReInsPIReUpload_encode`,
+   `decodeReInsPIReUpload_eq_some_iff`, `length_encodeReInsPIReUpload`, `encodeReInsPIReDownload`,
+   `encodeReInsPIReDownload_eq`, `decodeReInsPIReDownload`, `decodeReInsPIReDownload_encode`,
+   `decodeReInsPIReDownload_eq_some_iff`, `length_encodeReInsPIReDownload`,
    `reinspire_communication_bits_eq`): uses `BitString.lowBits` / `BitString.lsbValue` for strict
    canonical fixed-width serialization, exact wire-length and `< M` residue validation, and exact
-   bit counts `2 * ℓ * 2 * d * clog 2 q + totalRows * clog 2 q_req` (upload) and
-   `⌈P * W / d⌉ * d * (clog 2 q_a + clog 2 q_b)` (download).
+   CRS-model bit counts `2 * ℓ * 2 * d * clog 2 q + totalRows * clog 2 q_req` (upload, omitting
+   CRS-derived masks `a`) and `⌈P * W / d⌉ * d * (clog 2 q_a + clog 2 q_b)` (download).
 
 ## Scope and modeling boundaries
 
-* **Upload wire modulus `q_req`**: `ReInsPIReUploadWire` serializes online bodies over
-  `ZMod prm.qReq` with strict canonical round-trip decoding (`decodeReInsPIReUpload_encode`,
-  `decodeReInsPIReUpload_eq_some_iff`) and `0 < prm.qReq` in `Valid`; `q → q_req` query modulus
-  switching and query-privacy / `PartitionedCPIR` composition are not formalized in this core
-  module.
+* **CRS-model upload wire & query switching**: `reinspireSwitchUpload` / `reinspireRescaleUpload`
+  switch online query bodies `q → q_req → q` (with rounding error `asymModSwitchCoordErr q q_req`
+  included in `reinspire_correct`), and `encodeReInsPIReUpload` serializes the CRS-model upload
+  wire (1 shared 2-KSK bundle plus `totalRows` switched bodies, omitting CRS-derived masks `a`).
+  `Valid` requires non-degenerate compressing moduli `1 < p` and `1 < q_a, q_b, q_req ≤ q` (so
+  `3 ≤ q` and every wire field has positive bit width). Query privacy and `PartitionedCPIR`
+  composition live in `ReInsPIRe.Security` (where `q_req = q`).
 * **No primary-source internal locators**: Background references below were not inspected for
   internal PDF theorem/section locators, and no `CslibFrontierResults/` entries are claimed.
 
@@ -85,17 +89,18 @@ structure ReInsPIReParams where
   m : ℕ
   /-- Odd ciphertext modulus `q`. -/
   q : ℕ
-  /-- Plaintext modulus `p` (`0 < p`). -/
+  /-- Plaintext modulus `p` (`1 < p`). -/
   p : ℕ
   /-- Base-`2^b_dec` gadget bit-width for InspiRING key-switching. -/
   bDec : ℕ
   /-- Gadget length `ℓ` (`q ≤ 2 ^ (ℓ * b_dec)`). -/
   ℓ : ℕ
-  /-- Response modulus-switch modulus `q_a` for `A` (`0 < q_a`). -/
+  /-- Response modulus-switch modulus `q_a` for `A` (`1 < q_a ≤ q`). -/
   qA : ℕ
-  /-- Response modulus-switch modulus `q_b` for `B` (`0 < q_b`). -/
+  /-- Response modulus-switch modulus `q_b` for `B` (`1 < q_b ≤ q`). -/
   qB : ℕ
-  /-- Query wire modulus `q_req` for online upload accounting. -/
+  /-- Query wire modulus `q_req` (`1 < q_req ≤ q`), active in `reinspire_correct` and online
+  upload wire accounting. -/
   qReq : ℕ
   /-- Number of color partitions `P`. -/
   P : ℕ
@@ -122,22 +127,44 @@ abbrev d (prm : ReInsPIReParams) : ℕ := 2 ^ prm.m
 @[expose] def maxHeight (prm : ReInsPIReParams) : ℕ := Finset.univ.sup prm.N
 
 /-- Well-formedness side conditions for `ReInsPIReParams` correctness and non-degenerate wire
-sizing. -/
+sizing (`1 < p` and compressing moduli `1 < q_a, q_b, q_req ≤ q`, implying `3 ≤ q`). -/
 structure Valid (prm : ReInsPIReParams) : Prop where
   /-- Ring degree exponent `m ≥ 1` (`d = 2^m ≥ 2`). -/
   mPos : 1 ≤ prm.m
   /-- Odd ciphertext modulus `q`. -/
   qOdd : Odd prm.q
-  /-- Positive plaintext modulus `p`. -/
-  pPos : 0 < prm.p
+  /-- Non-degenerate plaintext modulus `1 < p`. -/
+  pGtOne : 1 < prm.p
   /-- Gadget covers `[0, q - 1]`. -/
   qDecomp : prm.q ≤ 2 ^ (prm.ℓ * prm.bDec)
-  /-- Positive response mask modulus `q_a`. -/
-  qAPos : 0 < prm.qA
-  /-- Positive response body modulus `q_b`. -/
-  qBPos : 0 < prm.qB
-  /-- Positive query wire body modulus `q_req`. -/
-  qReqPos : 0 < prm.qReq
+  /-- Non-degenerate response mask modulus `1 < q_a`. -/
+  qAGtOne : 1 < prm.qA
+  /-- Response mask modulus does not exceed `q`. -/
+  qALeQ : prm.qA ≤ prm.q
+  /-- Non-degenerate response body modulus `1 < q_b`. -/
+  qBGtOne : 1 < prm.qB
+  /-- Response body modulus does not exceed `q`. -/
+  qBLeQ : prm.qB ≤ prm.q
+  /-- Non-degenerate query wire body modulus `1 < q_req`. -/
+  qReqGtOne : 1 < prm.qReq
+  /-- Query wire body modulus does not exceed `q`. -/
+  qReqLeQ : prm.qReq ≤ prm.q
+
+/-- Positive plaintext modulus derived from `Valid.pGtOne`. -/
+theorem Valid.pPos {prm : ReInsPIReParams} (h : prm.Valid) : 0 < prm.p :=
+  Nat.zero_lt_of_lt h.pGtOne
+
+/-- Positive response mask modulus derived from `Valid.qAGtOne`. -/
+theorem Valid.qAPos {prm : ReInsPIReParams} (h : prm.Valid) : 0 < prm.qA :=
+  Nat.zero_lt_of_lt h.qAGtOne
+
+/-- Positive response body modulus derived from `Valid.qBGtOne`. -/
+theorem Valid.qBPos {prm : ReInsPIReParams} (h : prm.Valid) : 0 < prm.qB :=
+  Nat.zero_lt_of_lt h.qBGtOne
+
+/-- Positive query wire body modulus derived from `Valid.qReqGtOne`. -/
+theorem Valid.qReqPos {prm : ReInsPIReParams} (h : prm.Valid) : 0 < prm.qReq :=
+  Nat.zero_lt_of_lt h.qReqGtOne
 
 theorem Valid.neZero_q {prm : ReInsPIReParams} (h : prm.Valid) : NeZero prm.q :=
   ⟨by rcases h.qOdd with ⟨k, hk⟩; omega⟩
@@ -243,6 +270,53 @@ structure ReInsPIReQuery (prm : ReInsPIReParams) where
   kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ
   /-- Per-partition encrypted selector bodies `b_c : Fin (N c) → ZMod q`. -/
   bodies : (c : Fin prm.P) → Fin (prm.N c) → ZMod prm.q
+
+/-- Online CRS-model upload payload: 1 shared 2-KSK bundle over `ZMod q` plus `(∑ c, N c)`
+modulus-switched bodies over `ZMod q_req` (CRS-derived masks `a` are omitted). -/
+@[ext]
+structure ReInsPIReUploadWire (prm : ReInsPIReParams) where
+  /-- Shared 2-KSK key bundle over `ZMod q`. -/
+  kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ
+  /-- Per-partition online query bodies over `ZMod q_req`. -/
+  bodies : (c : Fin prm.P) → Fin (prm.N c) → ZMod prm.qReq
+
+/-- Client-side `q → q_req` query-body modulus switching from `ReInsPIReQuery` to
+`ReInsPIReUploadWire`. -/
+@[expose] def reinspireSwitchUpload (prm : ReInsPIReParams) (qry : ReInsPIReQuery prm) :
+    ReInsPIReUploadWire prm where
+  kb := qry.kb
+  bodies c r := ZMod.modulusSwitch prm.qReq (qry.bodies c r)
+
+/-- Server-side `q_req → q` query-body rescaling from `ReInsPIReUploadWire` back to
+`ReInsPIReQuery`. -/
+@[expose] def reinspireRescaleUpload (prm : ReInsPIReParams) (u : ReInsPIReUploadWire prm) :
+    ReInsPIReQuery prm where
+  kb := u.kb
+  bodies c r := ZMod.modulusSwitch prm.q (u.bodies c r)
+
+private theorem modulusSwitch_roundTrip_err {q q' : ℕ} (hq : 0 < q) (hq' : 0 < q') (x : ZMod q) :
+    ∃ δ : ℤ, |δ| ≤ asymModSwitchCoordErr q q' ∧
+      ZMod.modulusSwitch q (ZMod.modulusSwitch q' x) = x + (δ : ZMod q) := by
+  let ct : Ciphertext 1 q := ⟨0, Negacyclic.ofCoeffs fun _ => x⟩
+  obtain ⟨hph, hbd⟩ := asymModSwitch_phase_error_le (d := 1) (q := q) (qA := q) (qB := q')
+    (B_s := 0) hq hq hq' 0 (fun _ => by simp) ct
+  refine ⟨(asymModSwitchPhaseError q q' 0 ct).coeffs 0, ?_, ?_⟩
+  · simpa [asymModSwitchNoiseBound] using hbd 0
+  · have h0 := congrArg (fun p : Negacyclic (ZMod q) 1 => p.coeffs 0) hph
+    simpa [ct, Ciphertext.phase, asymModRescale_body, asymModSwitch_body, polyModSwitch_coeffs,
+      castPoly, map_zero, mul_zero, sub_zero, coeffs_mapPoly] using h0
+
+/-- When `q_req = q` and `0 < q`, query-body switching and rescaling is the identity. -/
+theorem reinspireRescaleUpload_switchUpload_of_eq (prm : ReInsPIReParams) (hq : 0 < prm.q)
+    (heq : prm.qReq = prm.q) (qry : ReInsPIReQuery prm) :
+    reinspireRescaleUpload prm (reinspireSwitchUpload prm qry) = qry := by
+  refine ReInsPIReQuery.ext rfl (funext₂ fun c r => ?_)
+  obtain ⟨δ, hδ, hrt⟩ := modulusSwitch_roundTrip_err hq (heq ▸ hq) (qry.bodies c r)
+  have hδ0 : δ = 0 := by
+    have : asymModSwitchCoordErr prm.q prm.qReq = 0 := by simp [asymModSwitchCoordErr, heq]
+    rw [this] at hδ
+    exact abs_nonpos_iff.mp (by simpa using hδ)
+  simpa [reinspireRescaleUpload, reinspireSwitchUpload, hδ0] using hrt
 
 /-- One-hot ReInsPIRe (`t = 1`) query for batch index `idx : (c : Fin P) → Fin (N c)`. -/
 def reinspireQuery (prm : ReInsPIReParams)
@@ -524,9 +598,12 @@ theorem reinspireDecode_answer_of_slot_phase (prm : ReInsPIReParams) (hval : prm
   simp only [Negacyclic.coeffs_add, Pi.add_apply, coeffs_mapPoly, Int.coe_castRingHom]
   rw [hslot]
 
-/-- **Exact multi-table ReInsPIRe (`t = 1`) correctness**: under valid parameters and
-`2 * p * (N_max * (p - 1) * B_e + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`,
-`reinspireDecode` returns the exact row `D c (idx c)` for every color partition `c : Fin P`. -/
+/-- **Exact multi-table ReInsPIRe (`t = 1`) correctness with `q → q_req → q` query-body switching**:
+under valid parameters and
+`2 * p * (N_max * (p - 1) * (B_e + B_req) + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q` (where
+`B_req = asymModSwitchCoordErr q q_req`), switching `reinspireQuery` to `ReInsPIReUploadWire`,
+rescaling on the server, answering, and calling `reinspireDecode` returns the exact row
+`D c (idx c)` for every color partition `c : Fin P`. -/
 theorem reinspire_correct (prm : ReInsPIReParams) (hval : prm.Valid) (B_s B_ksk B_e : ℕ)
     (s_int : Negacyclic ℤ prm.d) (hs : ∀ i : Fin prm.d, |s_int.coeffs i| ≤ B_s)
     (kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ) (e5 eNeg : Fin prm.ℓ → Negacyclic ℤ prm.d)
@@ -536,19 +613,41 @@ theorem reinspire_correct (prm : ReInsPIReParams) (hval : prm.Valid) (B_s B_ksk 
     (e : (c : Fin prm.P) → Fin (prm.N c) → ℤ) (he : ∀ c r, |e c r| ≤ B_e)
     (idx : (c : Fin prm.P) → Fin (prm.N c))
     (hnoise :
+      let B_req := asymModSwitchCoordErr prm.q prm.qReq
       let B_pack := InspiRING.packNoiseBound prm.m prm.bDec prm.ℓ B_ksk
       let B_ms := asymModSwitchNoiseBound prm.q prm.qA prm.qB prm.d B_s
-      2 * prm.p * (prm.maxHeight * (prm.p - 1) * B_e + B_pack + B_ms) +
+      2 * prm.p * (prm.maxHeight * (prm.p - 1) * (B_e + B_req) + B_pack + B_ms) +
         2 * (prm.p - 1) * (prm.q % prm.p) < prm.q) :
     let s := castPoly (q := prm.q) s_int
-    reinspireDecode prm s (reinspireAnswer prm D a (reinspireQuery prm s kb a e idx)) =
+    let u := reinspireSwitchUpload prm (reinspireQuery prm s kb a e idx)
+    reinspireDecode prm s (reinspireAnswer prm D a (reinspireRescaleUpload prm u)) =
       fun c => D c (idx c) := by
+  let : NeZero prm.q := hval.neZero_q
   let : NeZero prm.p := hval.neZero_p
-  intro s
+  intro s u
+  have hrt : ∀ c r, ∃ δ : ℤ, |δ| ≤ asymModSwitchCoordErr prm.q prm.qReq ∧
+      (reinspireRescaleUpload prm u).bodies c r =
+        (reinspireQuery prm s kb a e idx).bodies c r + (δ : ZMod prm.q) := fun c r =>
+    modulusSwitch_roundTrip_err (NeZero.pos prm.q) hval.qReqPos _
+  choose δ hδ_bd hδ_eq using hrt
+  have hu_eq : reinspireRescaleUpload prm u =
+      reinspireQuery prm s kb a (fun c r => e c r + δ c r) idx := by
+    refine ReInsPIReQuery.ext rfl (funext₂ fun c r => ?_)
+    rw [hδ_eq c r, reinspireQuery_eq, reinspireQuery_eq]
+    dsimp only
+    push_cast
+    ring
+  have he' : ∀ c r, |e c r + δ c r| ≤ (B_e + asymModSwitchCoordErr prm.q prm.qReq : ℕ) :=
+    fun c r => by
+      have h1 := he c r
+      have h2 := hδ_bd c r
+      push_cast
+      exact (abs_add_le _ _).trans (add_le_add h1 h2)
+  rw [hu_eq]
   funext c w
   exact reinspireDecode_answer_of_slot_phase prm hval B_s B_ksk _ s_int hs D a _ e5 eNeg hkb he5
-    heNeg c w (D c (idx c) w) _ (abs_rowError_le prm D e he c w)
-    (reinspireQuery_slot_phase prm D s kb a e idx c w) hnoise
+    heNeg c w (D c (idx c) w) _ (abs_rowError_le prm D _ he' c w)
+    (reinspireQuery_slot_phase prm D s kb a _ idx c w) hnoise
 
 /-! ## Section 3: Fixed-Width Wire Serialization & Exact Communication Accounting -/
 
@@ -647,15 +746,6 @@ private theorem decodeStreamFin_eq_some_iff {α : Type*} {enc : α → List Bool
     refine ⟨(List.ofFn f, rem), ⟨List.length_ofFn, by rw [hflat, hbits]⟩, ?_⟩
     rw [dite_eq_left List.length_ofFn, Option.some.injEq, Prod.mk.injEq]
     exact ⟨funext fun i => by simp, rfl⟩
-
-/-- Online CRS-model upload payload: 1 shared 2-KSK bundle + `(∑ c, N c)` bodies over
-`ZMod q_req`. -/
-@[ext]
-structure ReInsPIReUploadWire (prm : ReInsPIReParams) where
-  /-- Shared 2-KSK key bundle over `ZMod q`. -/
-  kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ
-  /-- Per-partition online query bodies over `ZMod q_req`. -/
-  bodies : (c : Fin prm.P) → Fin (prm.N c) → ZMod prm.qReq
 
 private def encodeFixedKeyBundle {d q ℓ : ℕ} (kb : InspiRING.KeyBundle d q ℓ) : List Bool :=
   (List.finRange 2).flatMap fun k => (List.finRange ℓ).flatMap fun j =>
@@ -853,22 +943,42 @@ theorem decodeReInsPIReDownload_eq_some_iff (prm : ReInsPIReParams) [NeZero prm.
     decodeReInsPIReDownload prm (encodeReInsPIReDownload prm ans) = some ans :=
   (decodeReInsPIReDownload_eq_some_iff prm _ ans).mpr rfl
 
-/-- **Exact ReInsPIRe wire-bit accounting**:
-upload `2 * ℓ * 2 * d * clog 2 q + totalRows * clog 2 q_req` and
-download `⌈P * W / d⌉ * d * (clog 2 q_a + clog 2 q_b)`. -/
-theorem reinspire_communication_bits_eq (prm : ReInsPIReParams) (u : ReInsPIReUploadWire prm)
+/-- Exact bit length of a CRS-model `encodeReInsPIReUpload` bitstream (1 shared 2-KSK bundle over
+`ZMod q` plus `totalRows` bodies over `ZMod q_req`; CRS-derived masks `a` omitted). -/
+@[simp] theorem length_encodeReInsPIReUpload (prm : ReInsPIReParams) (u : ReInsPIReUploadWire prm) :
+    (encodeReInsPIReUpload prm u).length =
+      2 * prm.ℓ * 2 * prm.d * Nat.clog 2 prm.q + prm.totalRows * Nat.clog 2 prm.qReq := by
+  simp only [encodeReInsPIReUpload, length_encodeFixedKeyBundle, List.length_append,
+    List.length_flatMap, length_encodeFixedZModVec, ReInsPIReParams.totalRows]
+  rw [Finset.sum_mul, ← List.ofFn_eq_map, List.sum_ofFn]
+
+/-- Exact bit length of an `encodeReInsPIReDownload` bitstream (`⌈P * W / d⌉` asymmetric RLWE
+ciphertexts over `ZMod q_a × ZMod q_b`). -/
+@[simp] theorem length_encodeReInsPIReDownload (prm : ReInsPIReParams)
     (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB) :
+    (encodeReInsPIReDownload prm ans).length =
+      ((prm.P * prm.W + prm.d - 1) / prm.d) * prm.d *
+        (Nat.clog 2 prm.qA + Nat.clog 2 prm.qB) := by
+  simp only [encodeReInsPIReDownload, List.length_flatMap, length_encodeAsymRLWECt,
+    List.map_const', List.sum_replicate, List.length_finRange, smul_eq_mul,
+    ReInsPIReParams.numBlocks]
+  ring
+
+/-- **Exact CRS-model ReInsPIRe wire-bit accounting** (omitting CRS-derived query masks `a` from
+online upload): switching `qry` via `reinspireSwitchUpload` to `ZMod q_req` and answering the
+rescaled upload `reinspireRescaleUpload` yields upload length
+`2 * ℓ * 2 * d * clog 2 q + totalRows * clog 2 q_req` and download length
+`⌈P * W / d⌉ * d * (clog 2 q_a + clog 2 q_b)`. -/
+theorem reinspire_communication_bits_eq (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
+    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q) (qry : ReInsPIReQuery prm) :
+    let u := reinspireSwitchUpload prm qry
+    let ans := reinspireAnswer prm D a (reinspireRescaleUpload prm u)
     (encodeReInsPIReUpload prm u).length =
       2 * prm.ℓ * 2 * prm.d * Nat.clog 2 prm.q + prm.totalRows * Nat.clog 2 prm.qReq ∧
     (encodeReInsPIReDownload prm ans).length =
       ((prm.P * prm.W + prm.d - 1) / prm.d) * prm.d *
-        (Nat.clog 2 prm.qA + Nat.clog 2 prm.qB) := by
-  refine ⟨?_, by simp only [encodeReInsPIReDownload, List.length_flatMap, length_encodeAsymRLWECt,
-    List.map_const', List.sum_replicate, List.length_finRange, smul_eq_mul,
-    ReInsPIReParams.numBlocks]; ring⟩
-  simp only [encodeReInsPIReUpload, length_encodeFixedKeyBundle, List.length_append,
-    List.length_flatMap, length_encodeFixedZModVec, ReInsPIReParams.totalRows]
-  rw [Finset.sum_mul, ← List.ofFn_eq_map, List.sum_ofFn]
+        (Nat.clog 2 prm.qA + Nat.clog 2 prm.qB) :=
+  ⟨length_encodeReInsPIReUpload prm _, length_encodeReInsPIReDownload prm _⟩
 
 
 end Cslib.Crypto.Protocols.PIR.Computational

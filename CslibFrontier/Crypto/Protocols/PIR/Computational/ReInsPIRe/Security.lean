@@ -49,7 +49,12 @@ Security reduction and `PartitionedCPIR` instantiation layered over
 * **Security model & architecture**: Proofs treat `P` independent single-table `P = 1` instances
   (whereas `ReInsPIRe.Core` also shares a 2-KSK key bundle across all `P` tables) under static
   `PartitionedSecurity` / honest-but-curious server at fixed `(P, N, W)` (or fixed
-  `(P₁, P₂, N₁, N₂, W₁, W₂)`, `D₁`, `(i₁, i₁')`), with `qA = q` for `ηS = none` when `q ≥ 3`.
+  `(P₁, P₂, N₁, N₂, W₁, W₂)`, `D₁`, `(i₁, i₁')`), with lossless `q_req = q` and `qA = q` for
+  `ηS = none` when `q ≥ 3`. `ReInsPIReFamily.IsPolyTime` certifies polytime computability of all
+  family parameters including `qA` and `qB` (bounded by `1 < qA, qB ≤ q` via `ValidMargin`), and
+  `reinspire_isPartitionedCPIR_of_automorphCircularSecure` certifies strict-PPT client query
+  generation (`query`, emitting both client state and server query); uniform polynomial-time TM
+  certificates for server `answer` and client `reconstruct` are not formalized here.
 * **Novel assumption**: `InspiRING.AutomorphCircularSecure` is marked novel; no `References`
   paper-theorem citation, scan-time bound, or `HasCommBound` asymptotic claim is made.
 * **No primary-source internal locators**: Background references below were not inspected for
@@ -81,15 +86,15 @@ structure ReInsPIReFamily where
   m : ℕ → ℕ
   /-- Odd ciphertext modulus `q κ`. -/
   q : ℕ → ℕ
-  /-- Fixed plaintext modulus `p` (`0 < p`). -/
+  /-- Fixed plaintext modulus `p` (`1 < p`). -/
   p : ℕ
   /-- Gadget bit-width `b_dec κ`. -/
   bDec : ℕ → ℕ
   /-- Gadget length `ℓ κ`. -/
   ℓ : ℕ → ℕ
-  /-- Response modulus `q_a κ`. -/
+  /-- Response modulus `q_a κ` (`1 < q_a κ ≤ q κ`). -/
   qA : ℕ → ℕ
-  /-- Response modulus `q_b κ`. -/
+  /-- Response modulus `q_b κ` (`1 < q_b κ ≤ q κ`). -/
   qB : ℕ → ℕ
   /-- Secret-key distribution (`none` = uniform mod `q`, `some η` = `CBD_{η κ}`). -/
   ηS : Option (ℕ → ℕ)
@@ -147,6 +152,10 @@ structure IsPolyTime (F : ReInsPIReFamily) : Prop where
   bDec_poly : ComputableInPolyTime F.bDec encUnary encUnary
   /-- Gadget length `ℓ κ` in unary. -/
   ℓ_poly : ComputableInPolyTime F.ℓ encUnary encUnary
+  /-- Response mask modulus `qA κ` in binary. -/
+  qA_poly : ComputableInPolyTime F.qA encUnary encNat
+  /-- Response body modulus `qB κ` in binary. -/
+  qB_poly : ComputableInPolyTime F.qB encUnary encNat
   /-- KSK noise parameter `ηKsk κ` in unary. -/
   ηKsk_poly : ComputableInPolyTime F.ηKsk encUnary encUnary
   /-- Query noise parameter `ηE κ` in unary. -/
@@ -396,22 +405,14 @@ private theorem isPPTOn_sampleQueriesWord (F : ReInsPIReFamily) (Q : ℕ)
   exact (haL.preprocess (by realize_ppt)).bind_with
     ((heL.preprocess (by realize_ppt)).map_with hpost)
 
-private theorem isPPTOn_reinspireServerQuerySamp (F : ReInsPIReFamily) (Q : ℕ)
+private theorem isPPTOn_reinspireQuerySamp (F : ReInsPIReFamily) (Q : ℕ)
     (msg : (κ : ℕ) → Fin Q → ZMod (F.q κ)) (hF : F.IsPolyTime)
     (hmsg : ComputableInPolyTime (fun κ => InspiRING.msgCoeffs (msg κ)) encUnary (encList encNat)) :
-    IsPPTOn encUnary encBits (fun κ => Prod.snd <$> reinspireQuerySamp F Q msg κ) := by
-  let sampler : ℕ → ProbComp (List Bool) := fun κ => do
-    let sL ← sampleSecretResidues (F.d κ) (F.q κ) κ (F.ηS.map (· κ))
-    let kbW ← sampleKeyBundleWord F κ sL
-    let qW ← sampleQueriesWord F Q msg κ sL
-    return encProd encBits encBits (kbW, qW)
+    IsPPTOn encUnary (encProd encBits encBits) (fun κ => reinspireQuerySamp F Q msg κ) := by
   have := isPPTOn_sampleSecretResidues F hF
   have := isPPTOn_sampleKeyBundleWord F hF
   have := isPPTOn_sampleQueriesWord F Q msg hF hmsg
-  have hsam : IsPPTOn encUnary encBits sampler := by realize_ppt [sampler]
-  exact hsam.congr fun κ => by
-    simp only [sampler, reinspireQuerySamp, ProbComp.eval_map, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+  realize_ppt [reinspireQuerySamp]
 
 private theorem closeTo_uniform_polyMod (d q prec : ℕ) [NeZero q] :
     CloseTo (PMF.uniformOfFintype (Negacyclic (ZMod q) d))
@@ -979,14 +980,23 @@ private theorem isCorrect_reinspireSingleServerCPIR (F : ReInsPIReFamily) (N W :
       (fun r => if r = idx then ((F.q κ / F.p : ℕ) : ZMod (F.q κ)) else 0)).masks) =
       fun _ => a := rfl
   rw [hqry, hmasks]
+  have hrt := reinspireRescaleUpload_switchUpload_of_eq (F.singleParams N W κ)
+    (NeZero.pos (F.q κ)) rfl
+    (reinspireQuery (F.singleParams N W κ) (castPoly (q := F.q κ) s_int) kb
+      (fun _ => a) (fun _ => e) (fun _ => idx))
+  rw [← hrt]
   exact congrFun (reinspire_correct (F.singleParams N W κ) hval (F.secretBound κ) (F.ηKsk κ)
     (F.ηE κ) s_int hs_bd kb e5 eNeg hkb he5 heNeg (fun _ => D) (fun _ => a) (fun _ => e)
-    (fun _ => he_bd) (fun _ => idx) (by rw [hmax]; exact hnoise)) ⟨0, Nat.zero_lt_one⟩
+    (fun _ => he_bd) (fun _ => idx)
+    (by simpa [hmax, asymModSwitchCoordErr] using hnoise))
+    ⟨0, Nat.zero_lt_one⟩
 
 /-- Original `PartitionedCPIR` instantiation of ReInsPIRe (`t = 1`), proved zero-error
-correct and uniform strict-PPT under our novel `InspiRING.AutomorphCircularSecure` assumption and
-rank-1 `DecisionModuleLWEWith` (`P` independent `P = 1` instances; pairwise static `IsCompPrivate`
-for an honest-but-curious server at fixed `(P, N, W)`, with `qA = q` for `ηS = none`, `q ≥ 3`). -/
+correct with strict-PPT query generation (`query`, emitting both client state and server query)
+under our novel `InspiRING.AutomorphCircularSecure` assumption and rank-1 `DecisionModuleLWEWith`
+(`P` independent `P = 1` instances; pairwise static `IsCompPrivate` for an honest-but-curious
+server at fixed `(P, N, W)`, with `qA = q` for `ηS = none`, `q ≥ 3`; server `answer` and client
+`reconstruct` TM runtime certificates are not formalized here). -/
 theorem reinspire_isPartitionedCPIR_of_automorphCircularSecure (F : ReInsPIReFamily)
     [∀ κ, NeZero (F.q κ)] {P : ℕ} (N : Fin P → ℕ) (W : ℕ) (hF : F.IsPolyTime)
     (hmargin : ∀ c : Fin P, F.ValidMargin (N c) W)
@@ -999,7 +1009,7 @@ theorem reinspire_isPartitionedCPIR_of_automorphCircularSecure (F : ReInsPIReFam
     (∀ κ (D : PartitionedDB P (fun c => Fin (N c)) (Fin W → ZMod F.p)) idx,
       ProbComp.eval (batchRun S κ D idx) = PMF.pure (fun c => D c (idx c))) ∧
     (∀ c : Fin P, (S.proto c).IsCompPrivate) ∧
-    (∀ c i, IsPPTOn encUnary encBits (fun κ => (S.proto c).serverQuery κ i)) :=
+    (∀ c i, IsPPTOn encUnary (encProd encBits encBits) (fun κ => (S.proto c).query κ i)) :=
   ⟨isCorrect_partitionedCPIR _ fun c => by
       rw [reinspirePartitionedCPIR_proto]
       exact isCorrect_reinspireSingleServerCPIR F (N c) W (hmargin c),
@@ -1009,10 +1019,9 @@ theorem reinspire_isPartitionedCPIR_of_automorphCircularSecure (F : ReInsPIReFam
      exact reinspireServerQuerySamp_indistinguishable F (N c) _ _ hF
        (computableInPolyTime_oneHotMsg F (N c) hF.q_poly i₀)
        (computableInPolyTime_oneHotMsg F (N c) hF.q_poly i₁) (hcirc c) (hlwe c),
-   fun c i => (isPPTOn_reinspireServerQuerySamp F (N c) _ hF
+   fun c i => (isPPTOn_reinspireQuerySamp F (N c) _ hF
        (computableInPolyTime_oneHotMsg F (N c) hF.q_poly i)).congr fun κ => by
-     rw [reinspirePartitionedCPIR_proto, SingleServerCPIR.serverQuery_eq,
-       reinspireSingleServerCPIR_query]⟩
+     rw [reinspirePartitionedCPIR_proto, reinspireSingleServerCPIR_query]⟩
 
 /-- Original 1-round Palette and 2-round adaptive Palette² privacy under our novel
 `InspiRING.AutomorphCircularSecure` assumption and rank-1 `DecisionModuleLWEWith`, supporting
@@ -1049,12 +1058,20 @@ theorem reinspire_palette_and_palette2_private_with_of_automorphCircularSecure
     reinspire_isPartitionedCPIR_of_automorphCircularSecure F N₁ W₁ hF hmargin₁ hcirc₁ hlwe₁
   obtain ⟨_, hpriv₂, hppt₂⟩ :=
     reinspire_isPartitionedCPIR_of_automorphCircularSecure F N₂ W₂ hF hmargin₂ hcirc₂ hlwe₂
+  have hsq₁ : ∀ c i, IsPPTOn encUnary encBits
+      (fun κ => ((reinspirePartitionedCPIR F N₁ W₁).proto c).serverQuery κ i) := fun c i =>
+    ((hppt₁ c i).map (ComputableInPolyTime.snd encBits encBits)).congr fun κ => by
+      rw [SingleServerCPIR.serverQuery_eq, ProbComp.eval_map]
+  have hsq₂ : ∀ c i, IsPPTOn encUnary encBits
+      (fun κ => ((reinspirePartitionedCPIR F N₂ W₂).proto c).serverQuery κ i) := fun c i =>
+    ((hppt₂ c i).map (ComputableInPolyTime.snd encBits encBits)).congr fun κ => by
+      rw [SingleServerCPIR.serverQuery_eq, ProbComp.eval_map]
   have hc₁ := fun c => isCorrect_reinspireSingleServerCPIR F (N₁ c) W₁ (hmargin₁ c)
-  exact ⟨isCompPrivate_toSingleServerCPIR _ hpriv₁ hppt₁,
+  exact ⟨isCompPrivate_toSingleServerCPIR _ hpriv₁ hsq₁,
     fun κ D₁ D₂ i₁ => twoHopRun_partitionedCPIR_correct _ _ nextIdx hc₁
       (fun c => isCorrect_reinspireSingleServerCPIR F (N₂ c) W₂ (hmargin₂ c)) κ D₁ D₂ i₁,
     fun D₁ i₁ i₁' => isCompPrivate_twoHop_partitionedCPIR _ _ nextIdx hc₁
-      hpriv₁ hpriv₂ hppt₁ hppt₂ D₁ i₁ i₁'⟩
+      hpriv₁ hpriv₂ hsq₁ hsq₂ D₁ i₁ i₁'⟩
 
 /-- Original 1-round Palette and 2-round adaptive Palette² privacy from standard rank-1
 `DecisionModuleLWE` and our novel `InspiRING.AutomorphCircularSecure` assumption

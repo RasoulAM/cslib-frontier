@@ -11,11 +11,10 @@ import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.PianoAvailability
 import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.PianoPRF
 import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.Plinko
 import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.Relocation
-import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.Product.ReplaceAt
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 
 /-!
 # Tests for Single-Server Preprocessing PIR (Piano, Plinko, and Relocation)
@@ -26,8 +25,11 @@ Consolidated concrete witnesses, boundary checks, and choice-free axiom audits:
    probabilistic failure-rate witnesses (`PianoFailure`), adaptive Lemma C.2 / without-replacement
    random-permutation Theorem C.3 witnesses (`PianoAvailability`), and PRF table instantiation,
    correctness transport, and word-channel computational privacy step witnesses (`PianoPRF`).
-2. Invertible PRF negative boundary (`emptyInverseIPRF`) and Plinko `c = 4, w = 2` regular-hint,
-   backup-promotion, cache-hit, and post-promotion database update execution.
+2. Invertible PRF negative boundary (`emptyInverseIPRF`), Plinko `c = 4, w = 2` regular-hint,
+   backup-promotion, cache-hit, and post-promotion database update execution, positive multi-query
+   ideal-iPRF transcript privacy witnesses (`eval_queryTranscript_plinkoScheme_of_nodup`), and an
+   exact `c = 4, w = 1, nReg = 2, nBackup = 1` negative witness (`11 / 24 ≠ 1 / 3`) showing that
+   deterministic smallest-slot `getHint` with end-promotion breaks 2-query privacy.
 3. Wang–Ren Relocation multi-step chain trace (`1 → 3 → 2`), `history.Nodup` violation
    (`not_valid_s₁_dup`), self-selected empty cell (`idealUpdate`), and `realExperiment` support.
 4. Choice-free `[propext]` axiom guards for `Piano.findHint_eq_some` and `Relocation.valid_init`.
@@ -481,7 +483,7 @@ end PianoPRF
 
 section Plinko
 
-open Cslib.Crypto.Protocols.PIR.Preprocessing.Plinko
+open Cslib.Crypto.Protocols.PIR.Preprocessing.Plinko Cslib.Probability
 
 private def emptyInverseIPRF : InvertiblePRF Unit (Fin 2) (Fin 2) where
   gen := pure ()
@@ -494,10 +496,10 @@ example : ¬ emptyInverseIPRF.IsCorrectKey () := fun h => by
 private noncomputable abbrev exampleIPRF4 : InvertiblePRF (Fin 5 → Fin 2) (Fin 5) (Fin 2) :=
   idealInvertiblePRF (Fin 5) (Fin 2)
 
-private theorem getHint_exampleIPRF4 (st : PlinkoState 4 2 3 2 (Fin 5 → Fin 2))
+private theorem matchingHintSlots_exampleIPRF4 (st : PlinkoState 4 2 3 2 (Fin 5 → Fin 2))
     (x : Fin 4 × Fin 2) :
-    getHint exampleIPRF4 st x = getHintScan exampleIPRF4 st x :=
-  getHint_eq_getHintScan st x (isCorrectKey_idealInvertiblePRF _)
+    matchingHintSlots exampleIPRF4 st x = matchingHintSlotsScan exampleIPRF4 st x :=
+  matchingHintSlots_eq_matchingHintSlotsScan st x (isCorrectKey_idealInvertiblePRF _)
 
 private def exampleDB4 (x : Fin 4 × Fin 2) : Bool :=
   ![![true, false], ![false, true], ![true, true], ![false, true]] x.1 x.2
@@ -520,42 +522,456 @@ private theorem exampleState4_valid : exampleState4.Valid exampleIPRF4 exampleDB
 
 private theorem exampleState4_canAnswerSeq :
     exampleState4.CanAnswerSeq exampleIPRF4 exampleDB4 [(0, 0), (3, 0), (0, 0)] := by
-  refine ⟨Or.inr ?_, Or.inr ?_, Or.inl ?_, trivial⟩ <;>
-    simp only [PlinkoState.nextState, getHint_exampleIPRF4] <;> decide
+  have h0 : (0 : Fin 5) ∈ matchingHintSlots exampleIPRF4 exampleState4 (0, 0) := by
+    simp only [matchingHintSlots_exampleIPRF4]
+    decide
+  refine ⟨Or.inr ⟨⟨0, h0⟩, by decide⟩, ?_⟩
+  change ∀ j ∈ matchingHintSlots exampleIPRF4 exampleState4 (0, 0), _
+  intro j hj
+  simp only [matchingHintSlots_exampleIPRF4] at hj
+  have hj02 : j = 0 ∨ j = 2 :=
+    (by decide : ∀ k : Fin 5, k ∈ matchingHintSlotsScan exampleIPRF4 exampleState4 (0, 0) →
+      k = 0 ∨ k = 2) j hj
+  rcases hj02 with rfl | rfl
+  · have h3 : (3 : Fin 5) ∈ matchingHintSlots exampleIPRF4
+        (exampleState4.nextStateAt exampleDB4 (0, 0) (some 0)) (3, 0) := by
+      simp only [matchingHintSlots_exampleIPRF4]
+      decide
+    refine ⟨Or.inr ⟨⟨3, h3⟩, by decide⟩, ?_⟩
+    change ∀ j' ∈ matchingHintSlots exampleIPRF4
+      (exampleState4.nextStateAt exampleDB4 (0, 0) (some 0)) (3, 0), _
+    intro j' hj'
+    simp only [matchingHintSlots_exampleIPRF4] at hj'
+    have hj'3 : j' = 3 :=
+      (by decide : ∀ k : Fin 5, k ∈ matchingHintSlotsScan exampleIPRF4
+        (exampleState4.nextStateAt exampleDB4 (0, 0) (some 0)) (3, 0) → k = 3) j' hj'
+    subst hj'3
+    exact ⟨Or.inl (by decide), trivial⟩
+  · have h3 : (3 : Fin 5) ∈ matchingHintSlots exampleIPRF4
+        (exampleState4.nextStateAt exampleDB4 (0, 0) (some 2)) (3, 0) := by
+      simp only [matchingHintSlots_exampleIPRF4]
+      decide
+    refine ⟨Or.inr ⟨⟨3, h3⟩, by decide⟩, ?_⟩
+    change ∀ j' ∈ matchingHintSlots exampleIPRF4
+      (exampleState4.nextStateAt exampleDB4 (0, 0) (some 2)) (3, 0), _
+    intro j' hj'
+    simp only [matchingHintSlots_exampleIPRF4] at hj'
+    have hj'3 : j' = 3 :=
+      (by decide : ∀ k : Fin 5, k ∈ matchingHintSlotsScan exampleIPRF4
+        (exampleState4.nextStateAt exampleDB4 (0, 0) (some 2)) (3, 0) → k = 3) j' hj'
+    subst hj'3
+    exact ⟨Or.inl (by decide), trivial⟩
 
-/-- Concrete Plinko `c = 4, w = 2` trace: regular hint lookup, backup promotion of slot `3`,
-promoted-hint lookup with effective block set `{0, 2, 3}`, and post-promotion database update. -/
+/-- Concrete Plinko `c = 4, w = 2` trace: regular hint lookup (`getHintAt`, `getHintScan`,
+`matchingHintSlotsScan`), backup promotion of slot `3`, promoted-hint lookup with effective block
+set `{0, 2, 3}`, post-promotion database update, and `Valid.getHintAt_spec` / `nextStateAt_keys`. -/
 example :
-    let st1 := exampleState4.nextState exampleIPRF4 exampleDB4 (0, 0)
+    let st1 := exampleState4.nextStateAt exampleDB4 (0, 0) (some 0)
     let upd := updateHint exampleIPRF4 (updateDB exampleDB4 (0, 0) false).1 st1
     (getHintScan exampleIPRF4 exampleState4 (0, 0)).map MatchedHint.slot = some 0 ∧
+      matchingHintSlotsScan exampleIPRF4 exampleState4 (0, 0) = {0, 2} ∧
+      st1.keys = exampleState4.keys ∧
       st1.cache (0, 0) = some (true, 3) ∧
       (getHintScan exampleIPRF4 st1 (3, 0)).map (fun t => (t.slot, t.blocks)) =
         some (3, {0, 2, 3}) ∧
-      upd.cache (0, 0) = some (false, 3) := by
-  dsimp only [PlinkoState.nextState, updateDB]
-  simp only [getHint_exampleIPRF4]
-  decide
+      upd.cache (0, 0) = some (false, 3) ∧
+      exampleState4.H 0 ≠ none := by
+  refine ⟨by decide, by decide, PlinkoState.nextStateAt_keys _ _ _ _, by decide, by decide,
+    by decide, ?_⟩
+  have hget : getHintAt exampleIPRF4 exampleState4 (0, 0) 0 =
+      some ⟨0, {0, 1, 2}, blockParity exampleDB4 {0, 1, 2} (fun a => exampleKeys4 a 0),
+        fun a => exampleKeys4 a 0⟩ := by
+    simp [getHintAt, extractActiveHint, exampleState4, streamPreprocess, exampleIPRF4,
+      idealInvertiblePRF, exampleRegBlocks4]
+  exact (exampleState4_valid.getHintAt_spec (isCorrectKey_idealInvertiblePRF _)
+    (by decide) hget).1
 
 example :
-    let upd := updateHint exampleIPRF4 (updateDB exampleDB4 (0, 0) false).1
-      (exampleState4.nextState exampleIPRF4 exampleDB4 (0, 0))
+    let st1 := exampleState4.nextStateAt exampleDB4 (0, 0) (some 0)
+    let upd := updateHint exampleIPRF4 (updateDB exampleDB4 (0, 0) false).1 st1
     (plinkoScheme 4 2 3 2 exampleIPRF4).IsCorrectFrom (updateDB exampleDB4 (0, 0) false).2
       upd [(3, 0), (0, 0)] := by
-  have hval := PlinkoState.valid_updateHint (0, 0) false
-    (PlinkoState.valid_nextState exampleState4_valid (isCorrectKey_idealInvertiblePRF _)
-      exampleState4_canAnswerSeq.1)
+  have hst1_val : (exampleState4.nextStateAt exampleDB4 (0, 0) (some 0)).Valid exampleIPRF4
+      exampleDB4 :=
+    PlinkoState.valid_nextStateAt exampleState4_valid
+  have hval := PlinkoState.valid_updateHint (0, 0) false hst1_val
     (by simp [isCorrectKey_idealInvertiblePRF])
   have hcan : (updateHint exampleIPRF4 (updateDB exampleDB4 (0, 0) false).1
-      (exampleState4.nextState exampleIPRF4 exampleDB4 (0, 0))).CanAnswerSeq exampleIPRF4
+      (exampleState4.nextStateAt exampleDB4 (0, 0) (some 0))).CanAnswerSeq exampleIPRF4
       (updateDB exampleDB4 (0, 0) false).2 [(3, 0), (0, 0)] := by
-    refine ⟨(PlinkoState.canAnswer_updateHint_iff _ _ _ _).mpr exampleState4_canAnswerSeq.2.1,
-      Or.inl ?_, trivial⟩
-    dsimp only [PlinkoState.nextState, updateDB]
-    simp only [getHint_exampleIPRF4]
-    decide
+    have h0mem : (0 : Fin 5) ∈ matchingHintSlots exampleIPRF4 exampleState4 (0, 0) := by
+      simp only [matchingHintSlots_exampleIPRF4]
+      decide
+    refine ⟨(PlinkoState.canAnswer_updateHint_iff _ _ _ _).mpr
+      (exampleState4_canAnswerSeq.2 0 h0mem).1, ?_⟩
+    change ∀ j' ∈ matchingHintSlots exampleIPRF4
+      (updateHint exampleIPRF4 (updateDB exampleDB4 (0, 0) false).1
+        (exampleState4.nextStateAt exampleDB4 (0, 0) (some 0))) (3, 0), _
+    intro j' hj'
+    simp only [matchingHintSlots_exampleIPRF4] at hj'
+    have hj'3 : j' = 3 :=
+      (by decide : ∀ k : Fin 5, k ∈ matchingHintSlotsScan exampleIPRF4
+        (updateHint exampleIPRF4 (updateDB exampleDB4 (0, 0) false).1
+          (exampleState4.nextStateAt exampleDB4 (0, 0) (some 0))) (3, 0) → k = 3) j' hj'
+    subst hj'3
+    exact ⟨Or.inl (by decide), trivial⟩
   exact (PlinkoState.isCorrectFrom_plinkoScheme_of_canAnswerSeq hval
     (fun _ => isCorrectKey_idealInvertiblePRF _) hcan).1
+
+/-! #### Plinko multi-query ideal-iPRF privacy witnesses and deterministic-lookup counterexample -/
+
+open scoped ENNReal
+
+local instance : Fact (Even 4) := ⟨by decide⟩
+local instance : Fact (Even 2) := ⟨by decide⟩
+
+/-- Positive instantiation of the public ideal-iPRF privacy milestones
+(`eval_promoteBackupHint_eq_conditioned`, `eval_bind_plinkoTableStep_eq`, and
+`eval_queryTranscript_plinkoScheme_of_nodup`) on both `c = 4, w = 1` and `c = 2, w = 2`, together
+with `Cslib.Probability.PMF.uniform_bind_replaceAt_eq` on `Fin 2 → Bool`. -/
+example (db4 : Fin 4 × Fin 1 → Bool) (db2 : Fin 2 × Fin 2 → Bool) :
+    (PMF.uniformOfFintype (HalfBlocks 4 × (Fin 4 → Fin 1))).map
+        (promoteBackupHint (by decide : Even 4) (0, 0)) =
+      (PMF.uniformOfFintype (RegBlocksContaining 4 0 × OffsetsContaining 4 1 (0, 0))).map
+        (fun m => (⟨m.1.val, m.1.property.1⟩, m.2.val)) ∧
+    (PMF.uniformOfFintype (Fin 2 → RegBlocks 4 × (Fin 4 → Fin 1))).bind
+        (fun active => plinkoTableStep active (0, 0)) =
+      (PMF.uniformOfFintype (Fin 2 → RegBlocks 4 × (Fin 4 → Fin 1))).bind (fun active' =>
+        (ProbComp.eval (plinkoSim 4 1)).map (active', ·)) ∧
+    (PMF.uniformOfFintype (Fin 2 → Bool)).bind (fun f =>
+      let S := Finset.univ.filter fun i : Fin 2 => f i = true
+      if h : S.Nonempty then
+        haveI : Nonempty S := h.to_subtype
+        (PMF.uniformOfFintype S).bind fun i =>
+          (PMF.uniformOfFintype {a : Bool // a = true}).bind fun m =>
+            (PMF.pure ()).map (Function.update f i.val m.val, ·)
+      else (PMF.pure ()).map (f, ·)) =
+      (PMF.uniformOfFintype (Fin 2 → Bool)).bind (fun f => (PMF.pure ()).map (f, ·)) ∧
+    ProbComp.eval ((plinkoScheme 4 1 2 1 (idealInvertiblePRF (Fin 3) (Fin 1))).queryTranscript db4
+        [(0, 0), (1, 0)]) =
+      ProbComp.eval (simTranscript (plinkoSim 4 1) 2) ∧
+    ProbComp.eval ((plinkoScheme 4 1 2 1 (idealInvertiblePRF (Fin 3) (Fin 1))).queryTranscript db4
+        [(2, 0), (1, 0)]) =
+      ProbComp.eval (simTranscript (plinkoSim 4 1) 2) ∧
+    ProbComp.eval ((plinkoScheme 2 2 2 2 (idealInvertiblePRF (Fin 4) (Fin 2))).queryTranscript db2
+        [(0, 0), (1, 0)]) =
+      ProbComp.eval (simTranscript (plinkoSim 2 2) 2) ∧
+    ProbComp.eval ((plinkoScheme 2 2 2 2 (idealInvertiblePRF (Fin 4) (Fin 2))).queryTranscript db2
+        [(0, 1), (1, 0)]) =
+      ProbComp.eval (simTranscript (plinkoSim 2 2) 2) := by
+  have : Nonempty {a : Bool // a = true} := ⟨⟨true, rfl⟩⟩
+  exact ⟨eval_promoteBackupHint_eq_conditioned (0, 0),
+    eval_bind_plinkoTableStep_eq (0, 0),
+    Cslib.Probability.PMF.uniform_bind_replaceAt_eq (fun a : Bool => a = true)
+      (fun _ => PMF.pure ()) (PMF.pure ()) (PMF.bind_const _ _),
+    eval_queryTranscript_plinkoScheme_of_nodup db4 [(0, 0), (1, 0)] (by decide) (by decide),
+    eval_queryTranscript_plinkoScheme_of_nodup db4 [(2, 0), (1, 0)] (by decide) (by decide),
+    eval_queryTranscript_plinkoScheme_of_nodup db2 [(0, 0), (1, 0)] (by decide) (by decide),
+    eval_queryTranscript_plinkoScheme_of_nodup db2 [(0, 1), (1, 0)] (by decide) (by decide)⟩
+
+/-- Broken deterministic-lookup variant of `plinkoScheme 4 1 2 1` using smallest-slot `getHint`
+instead of uniform `sampleHint`, retaining the exact same preprocessing, answer, reconstruction,
+and end-of-table backup promotion (`refreshPlinkoState`). -/
+private noncomputable def detPlinkoScheme :
+    Scheme (Fin 4 × Fin 1) (PlinkoState 4 1 2 1 (Fin 3 → Fin 1))
+      (PlinkoQueryRecord 2 1) (PlinkoQuery 4 1) (Bool × Bool) where
+  preprocess db := (plinkoScheme 4 1 2 1 (idealInvertiblePRF (Fin 3) (Fin 1))).preprocess db
+  query st x := do
+    let b ← ProbComp.uniform Bool
+    let r ← ProbComp.uniform (Fin 1)
+    let qDummy ← plinkoSim 4 1
+    match st.cache x with
+    | some (cachedBit, _) => pure (⟨some cachedBit, none, false, b⟩, qDummy)
+    | none =>
+      match getHint (idealInvertiblePRF (Fin 3) (Fin 1)) st x with
+      | some ⟨j, P, p, o⟩ => pure (⟨none, some j, p, b⟩, buildQuery x P o b r)
+      | none => pure (⟨none, none, false, b⟩, qDummy)
+  answer db q := plinkoAnswer db q
+  reconstruct rec ans :=
+    match rec.cachedBit with
+    | some a => a
+    | none => plinkoReconstruct rec.matchedParity rec.coin ans
+  refresh st x rec a := pure (refreshPlinkoState st x rec a)
+
+/-- Server-observable event on a 2-query transcript: blocks `0` and `1` lie on the same side of the
+second query's half-block set (`0 ∈ q₂.blocks ↔ 1 ∈ q₂.blocks`). -/
+private def sameSideBool : List (PlinkoQuery 4 1) → Bool
+  | [_, q₂] => decide ((0 : Fin 4) ∈ q₂.blocks ↔ (1 : Fin 4) ∈ q₂.blocks)
+  | _ => false
+
+private theorem sameSide_buildQuery_one (P : Finset (Fin 4)) (o : Fin 4 → Fin 1) (b : Bool)
+    (r : Fin 1) :
+    decide ((0 : Fin 4) ∈ (buildQuery (1, 0) P o b r).blocks ↔
+      (1 : Fin 4) ∈ (buildQuery (1, 0) P o b r).blocks) = decide ((0 : Fin 4) ∉ P) := by
+  cases b <;> simp [buildQuery]
+
+private theorem sameSide_plinkoSim_eq :
+    ((ProbComp.eval (plinkoSim 4 1)).map
+      (fun q => decide ((0 : Fin 4) ∈ q.blocks ↔ (1 : Fin 4) ∈ q.blocks))) true = 1 / 3 := by
+  have h1 : (ProbComp.eval (plinkoSim 4 1)).map
+      (fun q => decide ((0 : Fin 4) ∈ q.blocks ↔ (1 : Fin 4) ∈ q.blocks)) =
+      (PMF.uniformOfFintype (HalfBlocks 4)).map
+        (fun S => decide ((0 : Fin 4) ∈ S.val ↔ (1 : Fin 4) ∈ S.val)) := by
+    simp only [plinkoSim, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
+      PMF.map_bind, PMF.pure_map]
+    exact PMF.ext fun b => by
+      simp only [PMF.bind_apply, PMF.map_apply, PMF.pure_apply]
+      refine tsum_congr fun a => ?_
+      by_cases hb : b = decide ((0 : Fin 4) ∈ a.val ↔ (1 : Fin 4) ∈ a.val) <;>
+        simp [hb]
+  rw [h1, PMF.map_apply, tsum_fintype]
+  simp only [PMF.uniformOfFintype_apply, eq_comm (a := true), decide_eq_true_eq,
+    ← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul]
+  have hc : Fintype.card (HalfBlocks 4) = 6 := by decide
+  have hf : (Finset.univ.filter fun S : HalfBlocks 4 =>
+      ((0 : Fin 4) ∈ S.val ↔ (1 : Fin 4) ∈ S.val)).card = 2 := by decide
+  rw [hc, hf, Nat.cast_ofNat, Nat.cast_ofNat, div_eq_mul_inv, one_mul,
+    show (6 : ℝ≥0∞) = 2 * 3 by norm_num,
+    ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num)), ← mul_assoc,
+    ENNReal.mul_inv_cancel (by norm_num) (by norm_num), one_mul]
+
+private theorem sameSide_simTranscript_eq :
+    ((ProbComp.eval (simTranscript (plinkoSim 4 1) 2)).map sameSideBool) true = 1 / 3 := by
+  have h : (ProbComp.eval (simTranscript (plinkoSim 4 1) 2)).map sameSideBool =
+      (ProbComp.eval (plinkoSim 4 1)).map
+        (fun q => decide ((0 : Fin 4) ∈ q.blocks ↔ (1 : Fin 4) ∈ q.blocks)) := by
+    simp only [simTranscript, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.bind_bind,
+      PMF.pure_bind, PMF.pure_map, sameSideBool]
+    simp only [PMF.bind_const]
+    rfl
+  rw [h, sameSide_plinkoSim_eq]
+
+/-- Exact scaled probability (`3 * Pr[sameSide] ∈ {0, 1, 3}`) of `sameSideBool` under
+`detPlinkoScheme` on `[(0, 0), (1, 0)]` for initial regular hints `p0, p1` and backup hint `bk`. -/
+private def detHintWeight (p0 p1 : RegBlocks 4) (bk : HalfBlocks 4) : ℕ :=
+  let bkEff : Finset (Fin 4) :=
+    insert 0 (if (0 : Fin 4) ∈ bk.val then Finset.univ \ bk.val else bk.val)
+  if (0 : Fin 4) ∈ p0.val then
+    if (1 : Fin 4) ∈ p1.val then if (0 : Fin 4) ∉ p1.val then 3 else 0
+    else if (1 : Fin 4) ∈ bkEff then 0 else 1
+  else if (0 : Fin 4) ∈ p1.val then
+    if (1 : Fin 4) ∈ p0.val then if (0 : Fin 4) ∉ p0.val then 3 else 0
+    else if (1 : Fin 4) ∈ bkEff then 0 else 1
+  else
+    if (1 : Fin 4) ∈ p0.val then if (0 : Fin 4) ∉ p0.val then 3 else 0
+    else if (1 : Fin 4) ∈ p1.val then if (0 : Fin 4) ∉ p1.val then 3 else 0 else 1
+
+private theorem sum_detHintWeight :
+    (∑ x : RegBlocks 4 × RegBlocks 4 × HalfBlocks 4, detHintWeight x.1 x.2.1 x.2.2) = 132 := by
+  decide
+
+private theorem eval_detQueryStep2_sameSide (db : Fin 4 × Fin 1 → Bool)
+    (st1 : PlinkoState 4 1 2 1 (Fin 3 → Fin 1)) (hcache : st1.cache (1, 0) = none)
+    (q₁ : PlinkoQuery 4 1) :
+    ((ProbComp.eval (detPlinkoScheme.queryTranscriptFrom db st1 [(1, 0)])).map
+      (fun qs => sameSideBool (q₁ :: qs))) true =
+      match getHint (idealInvertiblePRF (Fin 3) (Fin 1)) st1 (1, 0) with
+      | some m => if (0 : Fin 4) ∉ m.blocks then 1 else 0
+      | none => 1 / 3 := by
+  simp only [Scheme.queryTranscriptFrom, Scheme.queryStep, detPlinkoScheme, hcache,
+    ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, PMF.map_bind, PMF.bind_bind,
+    PMF.pure_bind, PMF.pure_map]
+  cases getHint (idealInvertiblePRF (Fin 3) (Fin 1)) st1 (1, 0) with
+  | none =>
+    simp only [ProbComp.eval_pure, PMF.pure_bind, sameSideBool]
+    simp only [PMF.bind_const]
+    rw [PMF.bind_apply, tsum_fintype, Fintype.sum_bool]
+    have hsim : ((plinkoSim 4 1).eval.bind fun a =>
+        PMF.pure (decide ((0 : Fin 4) ∈ a.blocks ↔ (1 : Fin 4) ∈ a.blocks))) true = 1 / 3 :=
+      sameSide_plinkoSim_eq
+    rw [hsim, ← add_mul]
+    simp [PMF.uniformOfFintype_apply, ENNReal.inv_two_add_inv_two]
+  | some m =>
+    simp only [ProbComp.eval_pure, PMF.pure_bind, sameSideBool, sameSide_buildQuery_one]
+    simp only [PMF.bind_const, PMF.pure_apply]
+    by_cases h0 : (0 : Fin 4) ∉ m.blocks <;> simp [h0]
+
+private theorem eval_detQueryStep2_refresh (db : Fin 4 × Fin 1 → Bool)
+    (regB : Fin 3 → RegBlocks 4) (bakB : Fin 3 → HalfBlocks 4)
+    (p b a : Bool) (q₁ : PlinkoQuery 4 1) :
+    let st0 := streamPreprocess (nReg := 2) (nBackup := 1)
+      (idealInvertiblePRF (Fin 3) (Fin 1)) db (fun _ _ => 0)
+      (fun j => (regB j).val) (fun j => (bakB j).val)
+    let slot := (getHint (idealInvertiblePRF (Fin 3) (Fin 1)) st0 (0, 0)).map MatchedHint.slot
+    ((ProbComp.eval (detPlinkoScheme.queryTranscriptFrom db
+      (refreshPlinkoState st0 (0, 0) ⟨none, slot, p, b⟩ a) [(1, 0)])).map
+      (fun qs => sameSideBool (q₁ :: qs))) true =
+      (detHintWeight (regB 0) (regB 1) (bakB 2) : ℝ≥0∞) / 3 := by
+  intro st0 slot
+  have hget0 : slot = if (0 : Fin 4) ∈ (regB 0).val then some 0
+      else if (0 : Fin 4) ∈ (regB 1).val then some 1 else none := by
+    change (getHint (idealInvertiblePRF (Fin 3) (Fin 1)) st0 (0, 0)).map MatchedHint.slot = _
+    rw [getHint_eq_getHintScan st0 (0, 0) (isCorrectKey_idealInvertiblePRF _)]
+    simp only [getHintScan, findHintSlotScan, slotMatchesBlock, getHintAt, extractActiveHint, st0,
+      streamPreprocess, idealInvertiblePRF, List.finRange_succ, List.finRange_zero,
+      List.find?_cons, Fin.val_zero]
+    by_cases h0 : (0 : Fin 4) ∈ (regB 0).val <;> by_cases h1 : (0 : Fin 4) ∈ (regB 1).val <;>
+      simp [h0, h1]
+  have hcache : (refreshPlinkoState st0 (0, 0) ⟨none, slot, p, b⟩ a).cache (1, 0) = none := by
+    rw [hget0]
+    split_ifs <;> simp [refreshPlinkoState, findBackupSlot, st0, streamPreprocess,
+      List.finRange_succ, List.finRange_zero]
+  rw [eval_detQueryStep2_sameSide db _ hcache q₁,
+    getHint_eq_getHintScan _ (1, 0) (isCorrectKey_idealInvertiblePRF _), hget0]
+  have h3div : (3 : ℝ≥0∞) / 3 = 1 := ENNReal.div_self (by norm_num) (by norm_num)
+  by_cases h0 : (0 : Fin 4) ∈ (regB 0).val
+  · simp only [h0, ↓reduceIte, detHintWeight, getHintScan, findHintSlotScan, slotMatchesBlock,
+      getHintAt, extractActiveHint, refreshPlinkoState, findBackupSlot, st0, streamPreprocess,
+      idealInvertiblePRF, List.finRange_succ, List.finRange_zero, List.find?_cons, Fin.val_zero]
+    by_cases h1 : (1 : Fin 4) ∈ (regB 1).val <;> by_cases h01 : (0 : Fin 4) ∈ (regB 1).val <;>
+      by_cases hbk0 : (0 : Fin 4) ∈ (bakB 2).val <;>
+      by_cases hbk1 : (1 : Fin 4) ∈ (bakB 2).val <;> simp [h1, h01, hbk0, hbk1, h3div]
+  · by_cases h1 : (0 : Fin 4) ∈ (regB 1).val
+    · simp only [h0, h1, ↓reduceIte, detHintWeight, getHintScan, findHintSlotScan,
+        slotMatchesBlock, getHintAt, extractActiveHint, refreshPlinkoState, findBackupSlot, st0,
+        streamPreprocess, idealInvertiblePRF, List.finRange_succ, List.finRange_zero,
+        List.find?_cons, Fin.val_zero]
+      by_cases h10 : (1 : Fin 4) ∈ (regB 0).val <;>
+        by_cases hbk0 : (0 : Fin 4) ∈ (bakB 2).val <;>
+        by_cases hbk1 : (1 : Fin 4) ∈ (bakB 2).val <;> simp [h0, h10, hbk0, hbk1, h3div]
+    · simp only [h0, h1, ↓reduceIte, detHintWeight, getHintScan, findHintSlotScan,
+        slotMatchesBlock, getHintAt, extractActiveHint, refreshPlinkoState, st0, streamPreprocess,
+        idealInvertiblePRF, List.finRange_succ, List.finRange_zero, List.find?_cons, Fin.val_zero]
+      by_cases h10 : (1 : Fin 4) ∈ (regB 0).val <;>
+        by_cases h11 : (1 : Fin 4) ∈ (regB 1).val <;> simp [h0, h1, h10, h11, h3div]
+
+private theorem eval_detTranscriptFrom_sameSide (db : Fin 4 × Fin 1 → Bool)
+    (keys : Fin 4 → Fin 3 → Fin 1) (regB : Fin 3 → RegBlocks 4) (bakB : Fin 3 → HalfBlocks 4) :
+    ((ProbComp.eval (detPlinkoScheme.queryTranscriptFrom db
+      (streamPreprocess (nReg := 2) (nBackup := 1) (idealInvertiblePRF (Fin 3) (Fin 1)) db keys
+        (fun j => (regB j).val) (fun j => (bakB j).val)) [(0, 0), (1, 0)])).map
+      sameSideBool) true =
+      (detHintWeight (regB 0) (regB 1) (bakB 2) : ℝ≥0∞) / 3 := by
+  have hk : keys = fun _ _ => 0 := Subsingleton.elim _ _
+  subst hk
+  set st0 := streamPreprocess (nReg := 2) (nBackup := 1)
+    (idealInvertiblePRF (Fin 3) (Fin 1)) db (fun _ _ => 0)
+    (fun j => (regB j).val) (fun j => (bakB j).val)
+  have hq : detPlinkoScheme.query st0 (0, 0) = (do
+      let b ← ProbComp.uniform Bool
+      let r ← ProbComp.uniform (Fin 1)
+      let qDummy ← plinkoSim 4 1
+      match getHint (idealInvertiblePRF (Fin 3) (Fin 1)) st0 (0, 0) with
+      | some ⟨j, P, p, o⟩ => pure (⟨none, some j, p, b⟩, buildQuery (0, 0) P o b r)
+      | none => pure (⟨none, none, false, b⟩, qDummy)) := rfl
+  rw [Scheme.queryTranscriptFrom, Scheme.queryStep, hq]
+  have href : ∀ rec a, detPlinkoScheme.refresh st0 (0, 0) rec a =
+      pure (refreshPlinkoState st0 (0, 0) rec a) := fun _ _ => rfl
+  simp only [href, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, PMF.map_bind,
+    PMF.bind_bind, PMF.pure_bind, PMF.pure_map]
+  cases hget : getHint (idealInvertiblePRF (Fin 3) (Fin 1)) st0 (0, 0) with
+  | none =>
+    simp only [ProbComp.eval_pure, PMF.pure_bind, PMF.bind_const]
+    exact Cslib.Probability.PMF.bind_apply_of_forall _ fun b =>
+      Cslib.Probability.PMF.bind_apply_of_forall _ fun q₁ => by
+        simpa [st0, hget] using eval_detQueryStep2_refresh db regB bakB false b
+          (detPlinkoScheme.reconstruct ⟨none, none, false, b⟩ (detPlinkoScheme.answer db q₁)) q₁
+  | some m =>
+    simp only [ProbComp.eval_pure, PMF.pure_bind, PMF.bind_const]
+    exact Cslib.Probability.PMF.bind_apply_of_forall _ fun b =>
+      Cslib.Probability.PMF.bind_apply_of_forall _ fun r => by
+        simpa [st0, hget] using eval_detQueryStep2_refresh db regB bakB m.parity b
+          (detPlinkoScheme.reconstruct ⟨none, some m.slot, m.parity, b⟩
+            (detPlinkoScheme.answer db (buildQuery (0, 0) m.blocks m.offsets b r)))
+          (buildQuery (0, 0) m.blocks m.offsets b r)
+
+private theorem detSample_marginal_eq :
+    ((PMF.uniformOfFintype (Fin 3 → RegBlocks 4)).bind fun regB =>
+      (PMF.uniformOfFintype (Fin 3 → HalfBlocks 4)).map fun bakB =>
+        (regB 0, regB 1, bakB 2)) =
+      PMF.uniformOfFintype (RegBlocks 4 × RegBlocks 4 × HalfBlocks 4) := by
+  let e2 : (Fin 2 → RegBlocks 4) ≃ RegBlocks 4 × RegBlocks 4 :=
+    { toFun := fun f => (f 0, f 1)
+      invFun := fun p => ![p.1, p.2]
+      left_inv := fun f => funext fun i => by fin_cases i <;> rfl
+      right_inv := fun _ => rfl }
+  have hreg : (PMF.uniformOfFintype (Fin 3 → RegBlocks 4)).map (fun f => (f 0, f 1)) =
+      PMF.uniformOfFintype (RegBlocks 4 × RegBlocks 4) := by
+    rw [show (fun f : Fin 3 → RegBlocks 4 => (f 0, f 1)) =
+        e2 ∘ (fun f i => f (Fin.castAddEmb 1 i)) from rfl,
+      ← PMF.map_comp, Cslib.Probability.PMF.uniformOfFintype_pi_map_comp_embedding,
+      PMF.uniformOfFintype_map_equiv]
+  have hbak : (PMF.uniformOfFintype (Fin 3 → HalfBlocks 4)).map (fun f => f 2) =
+      PMF.uniformOfFintype (HalfBlocks 4) :=
+    Cslib.Probability.PMF.uniformOfFintype_pi_map_eval (2 : Fin 3)
+  rw [← PMF.uniformOfFintype_map_equiv (Equiv.prodAssoc (RegBlocks 4) (RegBlocks 4) (HalfBlocks 4)),
+    ← PMF.uniformOfFintype_prod, ← hreg, ← hbak, PMF.map_bind, PMF.bind_map]
+  congr 1 with regB : 1
+  dsimp only [Function.comp_apply]
+  rw [PMF.map_comp, PMF.map_comp]
+  rfl
+
+private theorem eval_detTranscript_sameSide (db : Fin 4 × Fin 1 → Bool) :
+    ((ProbComp.eval (detPlinkoScheme.queryTranscript db [(0, 0), (1, 0)])).map sameSideBool) true =
+      11 / 24 := by
+  have hrep : ProbComp.eval (OracleComp.replicateFin 4
+      (idealInvertiblePRF (Fin 3) (Fin 1)).gen) =
+      PMF.uniformOfFintype (Fin 4 → Fin 3 → Fin 1) := by
+    simpa [OracleComp.replicateFin, idealInvertiblePRF] using
+      ProbComp.eval_pi_uniform (α := fun _ : Fin 4 => Fin 3 → Fin 1)
+  have h1 : ((ProbComp.eval (detPlinkoScheme.queryTranscript db [(0, 0), (1, 0)])).map
+      sameSideBool) true =
+      ∑ regB : Fin 3 → RegBlocks 4, (Fintype.card (Fin 3 → RegBlocks 4) : ℝ≥0∞)⁻¹ *
+        ∑ bakB : Fin 3 → HalfBlocks 4, (Fintype.card (Fin 3 → HalfBlocks 4) : ℝ≥0∞)⁻¹ *
+          ((detHintWeight (regB 0) (regB 1) (bakB 2) : ℝ≥0∞) / 3) := by
+    have hpre : detPlinkoScheme.preprocess db =
+        (plinkoScheme 4 1 2 1 (idealInvertiblePRF (Fin 3) (Fin 1))).preprocess db := rfl
+    rw [Scheme.queryTranscript, hpre]
+    simp only [plinkoScheme, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, hrep,
+      PMF.map_bind, PMF.bind_bind, PMF.pure_bind, PMF.bind_apply, PMF.uniformOfFintype_apply,
+      tsum_fintype, eval_detTranscriptFrom_sameSide]
+    rw [Finset.sum_eq_single (fun _ _ => (0 : Fin 1))
+      (fun k _ hk => (hk (Subsingleton.elim k _)).elim) (fun h => (h (Finset.mem_univ _)).elim)]
+    simp [Fintype.card_unique]
+  have hsum_eq : (∑ regB : Fin 3 → RegBlocks 4, (Fintype.card (Fin 3 → RegBlocks 4) : ℝ≥0∞)⁻¹ *
+      ∑ bakB : Fin 3 → HalfBlocks 4, (Fintype.card (Fin 3 → HalfBlocks 4) : ℝ≥0∞)⁻¹ *
+        ((detHintWeight (regB 0) (regB 1) (bakB 2) : ℝ≥0∞) / 3)) =
+      ∑ x : RegBlocks 4 × RegBlocks 4 × HalfBlocks 4,
+        (Fintype.card (RegBlocks 4 × RegBlocks 4 × HalfBlocks 4) : ℝ≥0∞)⁻¹ *
+          ((detHintWeight x.1 x.2.1 x.2.2 : ℝ≥0∞) / 3) := by
+    have hev := congrArg (fun μ : PMF (RegBlocks 4 × RegBlocks 4 × HalfBlocks 4) =>
+      ∑ x, μ x * ((detHintWeight x.1 x.2.1 x.2.2 : ℝ≥0∞) / 3)) detSample_marginal_eq
+    simp only [PMF.bind_apply, PMF.map_apply, PMF.uniformOfFintype_apply, tsum_fintype] at hev
+    symm
+    rw [← hev]
+    simp only [Finset.sum_mul, Finset.mul_sum, mul_assoc]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun regB _ => ?_
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun bakB _ => ?_
+    simp [ite_mul, zero_mul, mul_ite, mul_zero]
+  rw [h1, hsum_eq, ← Finset.mul_sum]
+  simp only [div_eq_mul_inv, ← Finset.sum_mul, ← Nat.cast_sum, sum_detHintWeight]
+  have hcard : Fintype.card (RegBlocks 4 × RegBlocks 4 × HalfBlocks 4) = 96 := by decide
+  rw [hcard, Nat.cast_ofNat, Nat.cast_ofNat, mul_left_comm (96 : ℝ≥0∞)⁻¹,
+    ← ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num)),
+    show (132 : ℝ≥0∞) = 12 * 11 by norm_num, show (96 * 3 : ℝ≥0∞) = 12 * 24 by norm_num,
+    ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num)),
+    show (12 * 11 : ℝ≥0∞) * ((12 : ℝ≥0∞)⁻¹ * 24⁻¹) = ((12 : ℝ≥0∞) * 12⁻¹) * (11 * 24⁻¹) by ring,
+    ENNReal.mul_inv_cancel (by norm_num) (by norm_num), one_mul]
+
+/-- Negative regression witness at `c = 4, w = 1, nReg = 2, nBackup = 1` on `[(0, 0), (1, 0)]`:
+randomized `plinkoScheme` matches `simTranscript (plinkoSim 4 1) 2` exactly (event probability
+`1 / 3`), whereas deterministic smallest-slot `detPlinkoScheme` gives exact probability `11 / 24`,
+refuting multi-query transcript privacy under `idealInvertiblePRF`. -/
+example (db : Fin 4 × Fin 1 → Bool) :
+    ProbComp.eval ((plinkoScheme 4 1 2 1 (idealInvertiblePRF (Fin 3) (Fin 1))).queryTranscript db
+        [(0, 0), (1, 0)]) = ProbComp.eval (simTranscript (plinkoSim 4 1) 2) ∧
+      ((ProbComp.eval (detPlinkoScheme.queryTranscript db [(0, 0), (1, 0)])).map
+        sameSideBool) true = 11 / 24 ∧
+      ((ProbComp.eval (simTranscript (plinkoSim 4 1) 2)).map sameSideBool) true = 1 / 3 ∧
+      ProbComp.eval (detPlinkoScheme.queryTranscript db [(0, 0), (1, 0)]) ≠
+        ProbComp.eval (simTranscript (plinkoSim 4 1) 2) := by
+  refine ⟨eval_queryTranscript_plinkoScheme_of_nodup db [(0, 0), (1, 0)] (by decide) (by decide),
+    eval_detTranscript_sameSide db, sameSide_simTranscript_eq, fun h => ?_⟩
+  have heq : (11 : ℝ≥0∞) / 24 = 1 / 3 := by
+    rw [← eval_detTranscript_sameSide db, h, sameSide_simTranscript_eq]
+  have hmul : (11 : ℝ≥0∞) / 24 * 24 = (1 / 3 : ℝ≥0∞) * 24 := congrArg (· * 24) heq
+  rw [ENNReal.div_mul_cancel (by norm_num) (by norm_num),
+    show (1 / 3 : ℝ≥0∞) * 24 = 8 by
+      rw [div_eq_mul_inv, one_mul, show (24 : ℝ≥0∞) = 3 * 8 by norm_num, ← mul_assoc,
+        ENNReal.inv_mul_cancel (by norm_num) (by norm_num), one_mul]] at hmul
+  norm_num at hmul
 
 end Plinko
 

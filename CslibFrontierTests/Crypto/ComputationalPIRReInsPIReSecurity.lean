@@ -36,6 +36,9 @@ External `module` witnesses (without `import all`) for
      and external defining equations only; they do not instantiate asymptotic hardness.
    - `not_validMargin_unif_lossy_qA`: flipping `witnessFamily` to `ηS = none` with lossy
      `qA = 4096 < 65537` violates `ValidMargin 3 2` (budget `4230734 > 65537`).
+   - `not_isPolyTime_and_not_validMargin_doubleExp_qA`: setting `qA κ = 2 * q κ + 2 ^ (2 ^ κ)`
+     violates both `ValidMargin 3 2` (`qA ≤ q`) and `IsPolyTime` (`qA_poly`), and degenerate
+     `qA = 1` / `qB = 1` violate `ValidMargin 3 2`.
    - `not_decisionModuleLWEWith_witnessFamily`: proves that `DecisionModuleLWEWith` fails
      unconditionally on constant-dimension `witnessFamily` (advantage at least `1 - 243 / 65537`).
 3. **External defining-equation & typed headline-specialization checks**: exercises
@@ -114,14 +117,18 @@ private theorem growingDim_bounds (κ : ℕ) :
 private theorem growing_common_polyTime :
     ComputableInPolyTime growingDim encUnary encUnary ∧
       ComputableInPolyTime growingMod encUnary encNat ∧
-      ComputableInPolyTime (fun κ => Nat.clog 2 (growingMod κ)) encUnary encUnary := by
+      ComputableInPolyTime (fun κ => Nat.clog 2 (growingMod κ)) encUnary encUnary ∧
+      ComputableInPolyTime (fun κ => growingDim κ ^ 6) encUnary encNat ∧
+      ComputableInPolyTime (fun κ => growingDim κ ^ 5) encUnary encNat := by
   have hd : ComputableInPolyTime growingDim encUnary encUnary :=
     ComputableInPolyTime.unary_pow_clog_const
       (ComputableInPolyTime.unary_add' ComputableInPolyTime.id' (.const 4)) 2 2
   have hq_u : ComputableInPolyTime growingMod encUnary encUnary :=
     ComputableInPolyTime.unary_bertrandPrime ((ComputableInPolyTime.unary_pow 8).comp hd)
   exact ⟨hd, ComputableInPolyTime.unary_to_binary.comp hq_u,
-    (ComputableInPolyTime.unary_clog_const 2).comp hq_u⟩
+    (ComputableInPolyTime.unary_clog_const 2).comp hq_u,
+    ComputableInPolyTime.unary_to_binary.comp ((ComputableInPolyTime.unary_pow 6).comp hd),
+    ComputableInPolyTime.unary_to_binary.comp ((ComputableInPolyTime.unary_pow 5).comp hd)⟩
 
 private theorem growing_margin_core (κ : ℕ) :
     1 ≤ Nat.clog 2 (κ + 4) ∧ Odd (growingMod κ) ∧
@@ -204,13 +211,21 @@ private instance instNeZeroGrowingUnifFamily (κ : ℕ) : NeZero (growingUnifFam
 theorem witness_growingFamily_isPolyTime_and_validMargin :
     growingFamily.IsPolyTime ∧ growingFamily.ValidMargin 3 2 ∧
       ∀ κ, κ + 4 ≤ growingFamily.d κ ∧ growingFamily.d κ < 2 * (κ + 4) := by
-  obtain ⟨hd, hq, hℓ⟩ := growing_common_polyTime
-  refine ⟨⟨hd, hq, .const 1, hℓ, hd, hd, fun η hη => by cases hη; exact hd⟩, fun κ => ?_,
-    fun κ => ⟨(growingDim_bounds κ).2.1, (growingDim_bounds κ).2.2.1⟩⟩
+  obtain ⟨hd, hq, hℓ, hqA, hqB⟩ := growing_common_polyTime
+  refine ⟨⟨hd, hq, .const 1, hℓ, hqA, hqB, hd, hd, fun _ hη => Option.some.inj hη ▸ hd⟩,
+    fun κ => ?_, fun κ => ⟨(growingDim_bounds κ).2.1, (growingDim_bounds κ).2.2.1⟩⟩
   obtain ⟨hm1, hq_odd, hq_decomp, hq_pos, hpk, herr5, herr6, hmargin⟩ := growing_margin_core κ
-  have hd_pos : 0 < growingDim κ := by have := (growingDim_bounds κ).2.2.2; omega
+  have hd4 : 4 ≤ growingDim κ := (growingDim_bounds κ).2.2.2
+  have hq_gt : growingDim κ ^ 8 < growingMod κ :=
+    (bertrandPrime_spec (B := growingDim κ ^ 8) (by positivity)).2.1
+  have hd6_gt1 : 1 < growingDim κ ^ 6 := lt_of_lt_of_le (by decide) (Nat.pow_le_pow_left hd4 6)
+  have hd5_gt1 : 1 < growingDim κ ^ 5 := lt_of_lt_of_le (by decide) (Nat.pow_le_pow_left hd4 5)
+  have hd6_le : growingDim κ ^ 6 ≤ growingMod κ :=
+    (Nat.pow_le_pow_right (by omega) (by decide : 6 ≤ 8)).trans hq_gt.le
+  have hd5_le : growingDim κ ^ 5 ≤ growingMod κ :=
+    (Nat.pow_le_pow_right (by omega) (by decide : 5 ≤ 8)).trans hq_gt.le
   refine ⟨⟨hm1, hq_odd, by dsimp [growingFamily]; decide, hq_decomp,
-    by dsimp [growingFamily]; positivity, by dsimp [growingFamily]; positivity, hq_pos⟩, ?_⟩
+    hd6_gt1, hd6_le, hd5_gt1, hd5_le, lt_of_lt_of_le hd6_gt1 hd6_le, le_rfl⟩, ?_⟩
   dsimp only [growingFamily, ReInsPIReFamily.secretBound, ReInsPIReFamily.d]
   change 2 * 2 * (3 * (2 - 1) * growingDim κ +
     InspiRING.packNoiseBound (Nat.clog 2 (κ + 4)) 1 (Nat.clog 2 (growingMod κ)) (growingDim κ) +
@@ -234,13 +249,19 @@ theorem witness_growingUnifFamily_isPolyTime_and_validMargin :
     growingUnifFamily.ηS = none ∧ growingUnifFamily.IsPolyTime ∧
       growingUnifFamily.ValidMargin 3 2 ∧
       ∀ κ, κ + 4 ≤ growingUnifFamily.d κ ∧ growingUnifFamily.d κ < 2 * (κ + 4) := by
-  obtain ⟨hd, hq, hℓ⟩ := growing_common_polyTime
-  refine ⟨rfl, ⟨hd, hq, .const 1, hℓ, hd, hd, fun _ h => by cases h⟩, fun κ => ?_,
+  obtain ⟨hd, hq, hℓ, _, hqB⟩ := growing_common_polyTime
+  refine ⟨rfl, ⟨hd, hq, .const 1, hℓ, hq, hqB, hd, hd, fun _ h => by cases h⟩, fun κ => ?_,
     fun κ => ⟨(growingDim_bounds κ).2.1, (growingDim_bounds κ).2.2.1⟩⟩
   obtain ⟨hm1, hq_odd, hq_decomp, hq_pos, hpk, herr5, _, hmargin⟩ := growing_margin_core κ
-  have hd_pos : 0 < growingDim κ := by have := (growingDim_bounds κ).2.2.2; omega
+  have hd4 : 4 ≤ growingDim κ := (growingDim_bounds κ).2.2.2
+  have hq_gt : growingDim κ ^ 8 < growingMod κ :=
+    (bertrandPrime_spec (B := growingDim κ ^ 8) (by positivity)).2.1
+  have hd5_gt1 : 1 < growingDim κ ^ 5 := lt_of_lt_of_le (by decide) (Nat.pow_le_pow_left hd4 5)
+  have hd5_le : growingDim κ ^ 5 ≤ growingMod κ :=
+    (Nat.pow_le_pow_right (by omega) (by decide : 5 ≤ 8)).trans hq_gt.le
+  have hq_gt1 : 1 < growingMod κ := lt_of_lt_of_le hd5_gt1 hd5_le
   refine ⟨⟨hm1, hq_odd, by dsimp [growingUnifFamily]; decide, hq_decomp,
-    hq_pos, by dsimp [growingUnifFamily]; positivity, hq_pos⟩, ?_⟩
+    hq_gt1, le_rfl, hd5_gt1, hd5_le, hq_gt1, le_rfl⟩, ?_⟩
   dsimp only [growingUnifFamily, ReInsPIReFamily.secretBound, ReInsPIReFamily.d]
   change 2 * 2 * (3 * (2 - 1) * growingDim κ +
     InspiRING.packNoiseBound (Nat.clog 2 (κ + 4)) 1 (Nat.clog 2 (growingMod κ)) (growingDim κ) +
@@ -277,17 +298,18 @@ theorem witness_reinspireFamily_isPolyTime_and_validMargin :
     witnessFamily.IsPolyTime ∧ witnessFamily.ValidMargin 3 2 := by
   have hms : asymModSwitchNoiseBound 65537 4096 1024 4 1 = 64 := by decide
   have hpk : InspiRING.packNoiseBound 2 6 3 1 = 9072 := by decide
-  refine ⟨⟨?_, .const 65537, .const 6, .const 3, .const 1, .const 1, ?_⟩, fun _ => ?_⟩
+  refine ⟨⟨?_, .const 65537, .const 6, .const 3, .const 4096, .const 1024, .const 1, .const 1, ?_⟩,
+    fun _ => ?_⟩
   · change ComputableInPolyTime (fun _ : ℕ => 4) encUnary encUnary
     exact .const 4
   · rintro η hη
     injection hη with hη_eq
     subst hη_eq
     exact .const 1
-  · refine ⟨⟨by dsimp [witnessFamily]; norm_num, ⟨32768, rfl⟩,
-      by dsimp [witnessFamily]; norm_num, by dsimp [witnessFamily]; norm_num,
-      by dsimp [witnessFamily]; norm_num, by dsimp [witnessFamily]; norm_num,
-      by dsimp [witnessFamily]; norm_num⟩, ?_⟩
+  · refine ⟨⟨by norm_num [witnessFamily], ⟨32768, rfl⟩, by norm_num [witnessFamily],
+      by norm_num [witnessFamily], by norm_num [witnessFamily], by norm_num [witnessFamily],
+      by norm_num [witnessFamily], by norm_num [witnessFamily], by norm_num [witnessFamily],
+      by norm_num [witnessFamily]⟩, ?_⟩
     dsimp only [witnessFamily, ReInsPIReFamily.secretBound, ReInsPIReFamily.d]
     norm_num [hms, hpk]
 
@@ -304,16 +326,19 @@ theorem witness_unifWitnessFamily_isPolyTime_and_validMargin :
       unifWitnessFamily.ValidMargin 3 2 := by
   have hms : asymModSwitchNoiseBound 65537 65537 1024 4 32768 = 32 := by decide
   have hpk : InspiRING.packNoiseBound 2 6 3 1 = 9072 := by decide
-  refine ⟨rfl, ⟨?_, .const 65537, .const 6, .const 3, .const 1, .const 1,
+  refine ⟨rfl, ⟨?_, .const 65537, .const 6, .const 3, .const 65537, .const 1024, .const 1, .const 1,
     fun _ h => by cases h⟩, fun _ => ?_⟩
   · change ComputableInPolyTime (fun _ : ℕ => 4) encUnary encUnary
     exact .const 4
-  · refine ⟨⟨by dsimp [unifWitnessFamily, witnessFamily]; norm_num, ⟨32768, rfl⟩,
-      by dsimp [unifWitnessFamily, witnessFamily]; norm_num,
-      by dsimp [unifWitnessFamily, witnessFamily]; norm_num,
-      by dsimp [unifWitnessFamily, witnessFamily]; norm_num,
-      by dsimp [unifWitnessFamily, witnessFamily]; norm_num,
-      by dsimp [unifWitnessFamily, witnessFamily]; norm_num⟩, ?_⟩
+  · refine ⟨⟨by norm_num [unifWitnessFamily, witnessFamily], ⟨32768, rfl⟩,
+      by norm_num [unifWitnessFamily, witnessFamily],
+      by norm_num [unifWitnessFamily, witnessFamily],
+      by norm_num [unifWitnessFamily, witnessFamily],
+      by norm_num [unifWitnessFamily, witnessFamily],
+      by norm_num [unifWitnessFamily, witnessFamily],
+      by norm_num [unifWitnessFamily, witnessFamily],
+      by norm_num [unifWitnessFamily, witnessFamily],
+      by norm_num [unifWitnessFamily, witnessFamily]⟩, ?_⟩
     dsimp only [unifWitnessFamily, witnessFamily, ReInsPIReFamily.secretBound, ReInsPIReFamily.d]
     norm_num [hms, hpk]
 
@@ -328,6 +353,79 @@ theorem not_validMargin_unif_lossy_qA :
   have hpk : InspiRING.packNoiseBound 2 6 3 1 = 9072 := by decide
   dsimp only [witnessFamily, ReInsPIReFamily.secretBound, ReInsPIReFamily.d] at h0
   norm_num [hms, hpk] at h0
+
+private theorem lt_two_pow_bits_length (n : ℕ) : n < 2 ^ n.bits.length := by
+  induction n using Nat.binaryRec with
+  | zero => simp
+  | bit b n ih =>
+    by_cases h : b = false ∧ n = 0
+    · rcases h with ⟨rfl, rfl⟩
+      decide
+    · have hne : n = 0 → b = true := fun hn => by cases b <;> simp_all
+      rw [Nat.bits_append_bit _ _ hne, List.length_cons, pow_succ', Nat.bit_val]
+      cases b <;> simp <;> omega
+
+private theorem not_doubleExp_isPolyTime (f : ℕ → ℕ) (hge : ∀ κ, 2 ^ (2 ^ κ) ≤ f κ) :
+    ¬ ComputableInPolyTime f encUnary encNat := by
+  intro hpoly
+  obtain ⟨c, d, hbd⟩ := hpoly.polyBounded_length.exists_le
+  have hle_exp : ∀ κ, 2 ^ κ ≤ c * (κ + 1) ^ d := fun κ => by
+    have h1 := hbd κ
+    have h2 : 2 ^ (2 ^ κ) < 2 ^ (f κ).bits.length :=
+      lt_of_le_of_lt (hge κ) (lt_two_pow_bits_length (f κ))
+    have h3 : 2 ^ κ < (f κ).bits.length :=
+      (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp h2
+    have hlen : (encNat (f κ)).length = (f κ).bits.length := rfl
+    have hun : (encUnary κ).length = κ := List.length_replicate
+    rw [hlen, hun] at h1
+    omega
+  have hgeom : Negligible (fun κ => ((1 / 2 : ℝ≥0) ^ κ)) := negligible_geometric (by norm_num)
+  have hpb : PolynomiallyBounded (fun κ => c * (κ + 1) ^ d + 1) :=
+    polynomiallyBounded_iff_le.mpr ⟨c + 1, d, fun κ => by
+      have : 1 ≤ (κ + 1) ^ d := Nat.one_le_pow d (κ + 1) (Nat.succ_pos κ)
+      nlinarith⟩
+  obtain ⟨κ, hκ⟩ := (hgeom.eventually_le_inv_polynomial hpb fun _ => Nat.succ_pos _).exists
+  have hpos : (0 : ℝ) < (2 : ℝ) ^ κ := by positivity
+  have hpos2 : (0 : ℝ) < ((c * (κ + 1) ^ d + 1 : ℕ) : ℝ) := by positivity
+  rw [NNReal.coe_pow, NNReal.coe_div, NNReal.coe_one, NNReal.coe_ofNat, one_div_pow,
+    one_div_le_one_div hpos hpos2] at hκ
+  have hlt : c * (κ + 1) ^ d < 2 ^ κ := by
+    have hreal : ((c * (κ + 1) ^ d : ℕ) : ℝ) < (2 : ℝ) ^ κ := by
+      push_cast at hκ ⊢
+      linarith
+    exact_mod_cast hreal
+  exact absurd (hle_exp κ) (not_le.mpr hlt)
+
+private theorem validMargin_qALeQ {F : ReInsPIReFamily} {N W : ℕ}
+    (hv : F.ValidMargin N W) (κ : ℕ) : F.qA κ ≤ F.q κ :=
+  (hv κ).1.qALeQ
+
+/-- Pathological family with double-exponential `qA κ = 2 * q κ + 2 ^ (2 ^ κ)` exceeding `q κ`. -/
+private def doubleExpQAFamily : ReInsPIReFamily :=
+  { growingUnifFamily with qA := fun κ => growingMod κ * 2 + 2 ^ (2 ^ κ) }
+
+/-- Negative boundary checks for response moduli `qA, qB`:
+1. Double-exponential `qA κ = 2 * q κ + 2 ^ (2 ^ κ)` violates both `ValidMargin 3 2` (`qA ≤ q`)
+   and `IsPolyTime` (`qA_poly`, whose encoded binary output length must be polynomially bounded).
+2. Degenerate `qA = 1` and `qB = 1` violate `ValidMargin 3 2`. -/
+theorem not_isPolyTime_and_not_validMargin_doubleExp_qA :
+    ¬ doubleExpQAFamily.ValidMargin 3 2 ∧ ¬ doubleExpQAFamily.IsPolyTime ∧
+    ¬ ({ witnessFamily with qA := fun _ => 1 } : ReInsPIReFamily).ValidMargin 3 2 ∧
+    ¬ ({ witnessFamily with qB := fun _ => 1 } : ReInsPIReFamily).ValidMargin 3 2 := by
+  refine ⟨fun hv => ?_, fun hp => ?_, fun hv => ?_, fun hv => ?_⟩
+  · have hle : ∀ κ : ℕ, ¬ doubleExpQAFamily.qA κ ≤ doubleExpQAFamily.q κ := fun κ => by
+      dsimp only [doubleExpQAFamily, growingUnifFamily]
+      have : 0 < 2 ^ (2 ^ κ) := Nat.pos_of_ne_zero (by positivity)
+      omega
+    exact hle 0 (validMargin_qALeQ hv 0)
+  · exact not_doubleExp_isPolyTime doubleExpQAFamily.qA
+      (fun κ => Nat.le_add_left _ _) hp.qA_poly
+  · have hq := (hv 0).1.qAGtOne
+    dsimp [witnessFamily] at hq
+    omega
+  · have hq := (hv 0).1.qBGtOne
+    dsimp [witnessFamily] at hq
+    omega
 
 private instance instNeZeroWitnessFamily (κ : ℕ) : NeZero (witnessFamily.q κ) :=
   ⟨by simp [witnessFamily]⟩
@@ -493,7 +591,7 @@ example {P : ℕ} (N : Fin P → ℕ) (hN : ∀ c, N c = 3)
     (∀ κ (D : PartitionedDB P (fun c => Fin (N c)) (Fin 2 → ZMod 2)) idx,
       ProbComp.eval (batchRun S κ D idx) = PMF.pure (fun c => D c (idx c))) ∧
     (∀ c : Fin P, (S.proto c).IsCompPrivate) ∧
-    (∀ c i, IsPPTOn encUnary encBits (fun κ => (S.proto c).serverQuery κ i)) :=
+    (∀ c i, IsPPTOn encUnary (encProd encBits encBits) (fun κ => (S.proto c).query κ i)) :=
   reinspire_isPartitionedCPIR_of_automorphCircularSecure growingFamily N 2
     witness_growingFamily_isPolyTime_and_validMargin.1
     (fun c => hN c ▸ witness_growingFamily_isPolyTime_and_validMargin.2.1) hcirc hlwe
@@ -673,8 +771,7 @@ theorem witness_reinspireSingleServerCPIR_failClosed
       have : NeZero (witnessFamily.singleParams 3 2 0).qB := ⟨by decide⟩
       have hlen := congrArg List.length
         ((decodeReInsPIReDownload_eq_some_iff _ [] a).mp ha)
-      have hcomm := (reinspire_communication_bits_eq (witnessFamily.singleParams 3 2 0)
-        ⟨⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩, fun _ _ => 0⟩ a).2
+      have hcomm := length_encodeReInsPIReDownload (witnessFamily.singleParams 3 2 0) a
       rw [hcomm] at hlen
       exact absurd hlen (by decide)
     rw [hnone, Option.elim_none]
@@ -686,10 +783,8 @@ theorem witness_reinspireSingleServerCPIR_failClosed
       have : NeZero (witnessFamily.singleParams 3 2 0).qA := ⟨by decide⟩
       have : NeZero (witnessFamily.singleParams 3 2 0).qB := ⟨by decide⟩
       have hlen := congrArg List.length ((decodeReInsPIReDownload_eq_some_iff _ _ a).mp ha)
-      have hcomm1 := (reinspire_communication_bits_eq (witnessFamily.singleParams 3 2 0)
-        ⟨⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩, fun _ _ => 0⟩ a).2
-      have hcomm2 := (reinspire_communication_bits_eq (witnessFamily.singleParams 3 2 0)
-        ⟨⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩, fun _ _ => 0⟩ ans).2
+      have hcomm1 := length_encodeReInsPIReDownload (witnessFamily.singleParams 3 2 0) a
+      have hcomm2 := length_encodeReInsPIReDownload (witnessFamily.singleParams 3 2 0) ans
       rw [hcomm1, List.length_append, hcomm2] at hlen
       simp at hlen
     rw [hnone, Option.elim_none]
