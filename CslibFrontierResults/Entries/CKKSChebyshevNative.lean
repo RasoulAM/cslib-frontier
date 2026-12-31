@@ -39,12 +39,17 @@ register_result "ckks-chebyshev-native-equiv" where
     encrypt-evaluate-decrypt pipeline from \
     CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean in \
     CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative.lean (eleven accompanying stage \
-    theorems, six *_eq and five PPT, for ckksChebDouble, ckksChebBabyStep, \
+    theorems, six *_eq in \
+    CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative/Core.lean re-exported by \
+    ChebyshevNative.lean and five PPT, for ckksChebDouble, ckksChebBabyStep, \
     ckksChebBabyTableResidues, ckksChebGiantChainResidues, ckksChebCombineStep, and \
     ckksChebBSGSRec_fold_eq remain public in that module). All \
     exactness theorems quantify over P : LeveledParams m (supplying P.q_pos at every level), plus \
-    level-table bounds ℓ + r ≤ top (ckksDropLevelsResidues_eq) and ℓ + b + s + 1 ≤ top \
-    (ckksChebBSGSResidues_eq, ckksChebBSGSDecryptResidues_eq, decode_*). Only the decrypt \
+    level-table bounds guarded on non-trivial output modulus/size: P.q ℓ ≠ 1 → ℓ + r ≤ top when \
+    r ≠ 0 (ckksDropLevelsResidues_eq), P.q ℓ ≠ 1 → ℓ + b + s + 1 ≤ top \
+    (ckksChebBSGSResidues_eq, ckksChebBSGSDecryptResidues_eq), m ≠ 0 → P.q ℓ ≠ 1 → \
+    ℓ + b + s + 1 ≤ top (decode_ckksChebBSGSDecryptResidues_eq_decrypt), and ℓ + b + s + 1 ≤ top \
+    (decode_ckksChebBSGSDecryptResidues_error_le). Only the decrypt \
     pipeline theorems take a signed secret key s_key (reduced modulo both top and output level \
     moduli). decode_ckksChebBSGSDecryptResidues_eq_decrypt and \
     decode_ckksChebBSGSDecryptResidues_error_le chain directly to CKKS.decrypt and \
