@@ -12,7 +12,6 @@ public import CslibFrontier.Foundations.Geometry.Orthogonal.Subdivision
 import CslibFrontier.Foundations.Data.List.ConsecutivePairs
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Convex.Basic
-import Mathlib.Data.List.Nodup
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -380,7 +379,8 @@ theorem nsmul_unit_injective (a d : Point) (hd : UnitVector d) :
   (length_add_nsmul_unit a d i hd).symm.trans
     ((congrArg (length a) hij).trans (length_add_nsmul_unit a d j hd))
 
-private theorem dilated_endpoint {a b : Point} (hab : a.1 = b.1 ∨ a.2 = b.2) (k : ℕ) :
+/-- Dilation scales the endpoint's distance along its axis-aligned ray by the same factor. -/
+theorem dilated_endpoint {a b : Point} (hab : a.1 = b.1 ∨ a.2 = b.2) (k : ℕ) :
     k • b = k • a + (k * length a b) • direction a b := by
   calc
     k • b = k • (a + length a b • direction a b) :=

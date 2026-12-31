@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Foundations.Geometry.Orthogonal
 public import CslibFrontier.Foundations.Geometry.Polygonal.Route
 import CslibFrontier.Foundations.Data.List.ConsecutivePairs
-import Mathlib.Analysis.Complex.Basic
 
 /-!
 # Integer routes as polygonal routes
@@ -75,7 +74,8 @@ private theorem real_eval_toPolygonalRoute (r : Route) (h : 2 ≤ r.length)
     AffineMap.apply_lineMap Complex.equivRealProdCLM.toLinearMap.toAffineMap _ _ t
   rw [he, equivRealProd_complexPoint, equivRealProd_complexPoint]
 
-private theorem segment_mem_toPolygonalRoute (r : Route) (h : 2 ≤ r.length)
+/-- Evaluating a converted segment stays on the corresponding original grid segment. -/
+theorem segment_mem_toPolygonalRoute (r : Route) (h : 2 ≤ r.length)
     (i : Fin (toPolygonalRoute r h).segments) {t : ℝ} (ht : t ∈ Set.Icc 0 1) :
     Complex.equivRealProdCLM ((toPolygonalRoute r h).eval i t) ∈
       segment (r[i.val]'((Nat.lt_succ_self _).trans (toPolygonalRoute_segment_succ_lt r h i)))
@@ -90,6 +90,27 @@ theorem eval_toPolygonalRoute_mem_support (r : Route) (h : 2 ≤ r.length)
   have hic := toPolygonalRoute_segment_succ_lt r h i
   exact Or.inr ⟨(r[i.val]'(by omega), r[i.val + 1]),
     List.getElem_mem_consecutivePairs r i.val hic, segment_mem_toPolygonalRoute r h i ht⟩
+
+/-- The integer route and its converted polygonal route have the same continuous support under
+the real-coordinate identification. -/
+theorem mem_support_toPolygonalRoute (r : Route) (h : 2 ≤ r.length) (p : ℂ) :
+    p ∈ (toPolygonalRoute r h).support ↔ Complex.equivRealProdCLM p ∈ support r := by
+  constructor
+  · intro hp
+    obtain ⟨i, t, ht, rfl⟩ := (Polygonal.Route.mem_support_iff _ _).mp hp
+    exact eval_toPolygonalRoute_mem_support r h i ht
+  · intro hp
+    obtain ⟨⟨a, b⟩, hab, hm⟩ := mem_support_segment h hp
+    obtain ⟨i, hi, ha, hb⟩ := List.mem_consecutivePairs_iff_exists_getElem.mp hab
+    let j : Fin (toPolygonalRoute r h).segments := ⟨i, by
+      change i < r.length - 2 + 1
+      omega⟩
+    change Complex.equivRealProdCLM p ∈ segment a b at hm
+    rw [segment, segment_eq_image_lineMap] at hm
+    obtain ⟨t, ht, he⟩ := hm
+    refine (Polygonal.Route.mem_support_iff _ _).mpr ⟨j, t, ht, ?_⟩
+    apply Complex.equivRealProdCLM.injective
+    rwa [real_eval_toPolygonalRoute, ha, hb]
 
 /-- In a simple polygonal route made from grid points, distinct segments can intersect only at
 grid points. This includes the joint between the last and first segments of a closed route. -/
