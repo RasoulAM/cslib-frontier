@@ -30,6 +30,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Foundations.Data.List.OfFn
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.NatLog
@@ -167,32 +168,6 @@ theorem HittingSetGenerator.hits_of_le (G : HittingSetGenerator) {L n : ℕ} {S 
   rw [P.eval_pad hL hw] at heval
   exact ⟨z, hz, heval⟩
 
-private theorem packBits_spec : ∀ (n : ℕ) (x : Fin n → Bool),
-    let z := ∑ j : Fin n, if x j then 2 ^ j.val else 0
-    z < 2 ^ n ∧ ∀ j : Fin n, z.testBit j.val = x j
-  | 0, _ => ⟨by simp, fun j => j.elim0⟩
-  | n + 1, x => by
-    have ih := packBits_spec n (fun j : Fin n => x j.castSucc)
-    set z₀ := ∑ j : Fin n, if x j.castSucc then 2 ^ j.val else 0
-    have hsum : (∑ j : Fin (n + 1), if x j then 2 ^ j.val else 0) =
-        z₀ + if x (Fin.last n) then 2 ^ n else 0 := by
-      simpa only [Fin.val_castSucc, Fin.val_last] using
-        Fin.sum_univ_castSucc (fun j : Fin (n + 1) => if x j then 2 ^ j.val else 0)
-    rw [hsum]
-    have hlt : z₀ + (if x (Fin.last n) then 2 ^ n else 0) < 2 ^ (n + 1) := by
-      rw [pow_succ']
-      split_ifs <;> omega
-    refine ⟨hlt, fun j => Fin.lastCases ?_ (fun i => ?_) j⟩
-    · cases hx : x (Fin.last n)
-      · simpa only [Fin.val_last, Bool.false_eq_true, ↓reduceIte, Nat.add_zero, hx] using
-          Nat.testBit_lt_two_pow ih.1
-      · simp only [Fin.val_last, ↓reduceIte, Nat.add_comm z₀, Nat.testBit_two_pow_add_eq,
-          Nat.testBit_lt_two_pow ih.1, Bool.not_false]
-    · cases hx : x (Fin.last n)
-      · simpa only [Fin.val_castSucc, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] using ih.2 i
-      · simp only [Fin.val_castSucc, ↓reduceIte, Nat.add_comm z₀, Nat.testBit_two_pow_add_gt i.isLt,
-          ih.2 i]
-
 /-- **Concrete unconditional witness for `HittingSetGenerator`**: the identity generator
 (`seedLen n = n`, `bit ⟨_, z, j⟩ = z.testBit j`, `eps = 0`) enumerating all `2 ^ n` binary strings
 of length `n`. Certifies non-vacuity of `HittingSetGenerator` on native Turing machines. -/
@@ -208,11 +183,8 @@ def identityHSG : HittingSetGenerator where
       encBool fun q => (encHSGBitQuery q).length).mono_le fun _ => Nat.le_add_right _ _
   hits n P hprob := by
     obtain ⟨x, hx⟩ := P.acceptProb_pos_iff.mp hprob
-    obtain ⟨hlt, hbit⟩ := packBits_spec n x
-    refine ⟨∑ j : Fin n, if x j then 2 ^ j.val else 0, hlt, ?_⟩
-    have hfun : (fun j : Fin n => (∑ i : Fin n, if x i then 2 ^ i.val else 0).testBit j.val) = x :=
-      funext hbit
-    rwa [hfun]
+    refine ⟨(BitString.equivFin n x).val, (BitString.equivFin n x).isLt, ?_⟩
+    exact (congrArg P.eval (funext (BitString.testBit_equivFin x))).trans hx
 
 @[simp] theorem identityHSG_seedLen (n : ℕ) : identityHSG.seedLen n = n := by rfl
 
