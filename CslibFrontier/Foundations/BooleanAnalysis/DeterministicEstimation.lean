@@ -23,8 +23,9 @@ import Mathlib.Tactic.Positivity
 
 This module proves the accuracy and query-count steps toward the deterministic
 `poly(n, s, 1/ε)` algorithms of [O'Donnell, Propositions 6.40 and 6.41][ODonnell2014]
-(arXiv:2105.10386v1, §6.4, printed pp. 157–158). The machine implementations and running-time
-bounds remain open on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131).
+(arXiv:2105.10386v1, §6.4, printed pp. 157–158). The corresponding deterministic polynomial-time
+oracle machine implementations and running-time bounds are proved in
+`CslibFrontier.MachineLearning.UniformLearning.DeterministicEstimation`.
 
 A *sample space* `g : σ → ι → Bool` lists the points `g s` of the cube, one for each seed `s` of a
 finite type `σ`. It is `δ`-biased when the image of the uniform distribution on the seeds is

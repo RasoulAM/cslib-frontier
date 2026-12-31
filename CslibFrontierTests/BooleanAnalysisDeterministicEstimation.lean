@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.BooleanAnalysis.DeterministicEstimation
 public import CslibFrontier.Foundations.BooleanAnalysis.SpectralNorm
 public import CslibFrontier.Probability.Fooling
+import CslibFrontier.MachineLearning.UniformLearning.DeterministicEstimation
 import CslibFrontier.Probability.PMF.Expect
 
 /-! # Tests for deterministic estimation from small-bias sample spaces
@@ -124,6 +125,41 @@ theorem exists_nine_div_ten_le_sampleSpaceBucketWeight_chi (T J : Finset (Fin 10
   have hw := sq_fourierCoeff_le_bucketWeight (chi ℝ T) J T
   rw [fourierCoeff_chi, ite_eq_left rfl, one_pow] at hw
   linarith [(abs_le.1 h).1]
+
+-- Proposition 6.40 concrete execution: deterministic Fourier coefficient estimation on 2 bits for
+-- the rational function `f(x) = (sign x₀ + sign x₁) / 2` (exact `f̂({0}) = 1/2`, `‖f̂‖₁ = 1`) at
+-- `s = 1, r = 1` (`16` queries, width `2`, exact error within `1`).
+example :
+    let xs := Cslib.MachineLearning.UniformLearning.detCoeffQueries 2 1 1
+    let f : List Bool → ℚ := fun x =>
+      ((if x.getD 0 false then (-1 : ℚ) else 1) + (if x.getD 1 false then (-1 : ℚ) else 1)) / 2
+    let est := Cslib.MachineLearning.UniformLearning.detCoeffTally [true, false]
+      (xs.map fun x => (x, f x))
+    xs.length = 16 ∧ (∀ x ∈ xs, x.length = 2) ∧ |est - (1 / 2 : ℚ)| ≤ 1 := by
+  have hlen : (Cslib.MachineLearning.UniformLearning.detCoeffQueries 2 1 1).length = 16 := by
+    decide
+  have hwidth : ∀ x ∈ Cslib.MachineLearning.UniformLearning.detCoeffQueries 2 1 1,
+      x.length = 2 := by decide
+  refine ⟨hlen, hwidth, ?_⟩
+  have hval : Cslib.MachineLearning.UniformLearning.detCoeffQueries 2 1 1 =
+      [[false, false], [true, false], [false, false], [true, false],
+       [false, false], [true, true], [false, false], [true, true],
+       [false, false], [true, false], [false, true], [true, true],
+       [false, false], [true, true], [false, true], [true, false]] := by decide
+  dsimp only
+  rw [hval, Cslib.MachineLearning.UniformLearning.detCoeffTally]
+  norm_num [listDot]
+
+-- Proposition 6.41 concrete execution: deterministic bucket-weight aggregation on 1 bit for the
+-- dictator `f(x) = x₀` (`W^{{0} | ∅}[f] = 1`) over the 4-point powering sample space (`4 × 4`
+-- spliced queries, exact estimate `1`).
+example :
+    let xs := Cslib.MachineLearning.UniformLearning.detBucketSample 1 0 0
+    let rows := xs.map fun z =>
+      xs.map fun x =>
+        (x, (Cslib.MachineLearning.UniformLearning.BucketCounter.splice [true] x z).getD 0 false)
+    xs.length = 4 ∧
+      Cslib.MachineLearning.UniformLearning.detBucketTally [true] rows = 1 := by decide
 
 end CslibFrontierTests.BooleanAnalysisDeterministicEstimation
 
