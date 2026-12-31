@@ -58,8 +58,9 @@ lazy samplers (`RandomPermutation.Lazy`):
 * `Cslib.RandomPermutation.abs_sub_uniformPerm_uniformFunc_le`: the ideal-experiment PRP/PRF
   switching lemma ([BonehShoup2023], Section 4.4.3, Attack Game 4.3 and Theorem 4.6).
 * `Cslib.RandomPermutation.uniformPerm_swap_eq_uniform`,
-  `Cslib.RandomPermutation.uniformPerm_map_apply_eq_uniform`: left-swap invariance and marginal
-  uniformity of a uniformly random permutation.
+  `Cslib.RandomPermutation.uniformPerm_map_apply_eq_uniform`,
+  `Cslib.RandomPermutation.toOuterMeasure_perm_twoPoints_eq`: left-swap invariance, marginal
+  uniformity, and exact two-point evaluation probability of a uniformly random permutation.
 
 ## References
 
@@ -391,6 +392,74 @@ theorem uniformPerm_map_apply_eq_uniform (x₀ : α) :
   simp only [PMF.map_comp, Function.comp_def, Equiv.Perm.mul_apply, Equiv.swap_apply_left,
     PMF.bind_const]
   exact PMF.map_id _
+
+omit [Nonempty α] in
+/-- Exact two-point evaluation probability of a uniformly random permutation: for distinct inputs
+`x₀ ≠ x₁` and distinct outputs `y₀ ≠ y₁`, a uniform permutation `π ← Equiv.Perm α` maps
+`(x₀, x₁) ↦ (y₀, y₁)` with probability `(Fintype.card α * (Fintype.card α - 1))⁻¹`. -/
+theorem toOuterMeasure_perm_twoPoints_eq {x₀ x₁ y₀ y₁ : α} (hx : x₀ ≠ x₁) (hy : y₀ ≠ y₁) :
+    (PMF.uniformOfFintype (Equiv.Perm α)).toOuterMeasure {π | π x₀ = y₀ ∧ π x₁ = y₁} =
+      ((Fintype.card α * (Fintype.card α - 1) : ℕ) : ℝ≥0∞)⁻¹ := by
+  classical
+  set N := Fintype.card α
+  let fiber (p : α × α) : Finset (Equiv.Perm α) :=
+    Finset.univ.filter fun π => π x₀ = p.1 ∧ π x₁ = p.2
+  have hfiber_eq : ∀ p q : α × α, p.1 ≠ p.2 → q.1 ≠ q.2 → (fiber p).card = (fiber q).card := by
+    intro p q hp hq
+    let σ₁ : Equiv.Perm α := Equiv.swap p.1 q.1
+    let σ : Equiv.Perm α := σ₁.trans (Equiv.swap (σ₁ p.2) q.2)
+    have hσ1 : σ p.1 = q.1 := by
+      have hne1 : σ₁ p.2 ≠ q.1 := fun h =>
+        hp (σ₁.injective (h.trans (Equiv.swap_apply_left p.1 q.1).symm)).symm
+      simp only [σ, Equiv.trans_apply, σ₁, Equiv.swap_apply_left]
+      exact Equiv.swap_apply_of_ne_of_ne hne1.symm hq
+    have hσ2 : σ p.2 = q.2 := by simp [σ]
+    refine Finset.card_bij (fun π _ => π.trans σ) (fun π hπ => ?_) (fun π₁ _ π₂ _ h => ?_)
+      (fun π hπ => ?_)
+    · have ⟨h1, h2⟩ := (Finset.mem_filter.mp hπ).2
+      simp [fiber, h1, h2, hσ1, hσ2]
+    · ext b
+      exact σ.injective (by simpa [Equiv.trans_apply] using Equiv.congr_fun h b)
+    · have ⟨h1, h2⟩ := (Finset.mem_filter.mp hπ).2
+      refine ⟨π.trans σ.symm, ?_, ?_⟩
+      · simp [fiber, h1, h2, σ.symm_apply_eq.mpr hσ1.symm, σ.symm_apply_eq.mpr hσ2.symm]
+      · ext b
+        simp
+  let pairs := (Finset.univ : Finset α).offDiag
+  have hpart : ∑ p ∈ pairs, (fiber p).card = Fintype.card (Equiv.Perm α) := by
+    rw [← Finset.card_biUnion]
+    · congr 1
+      ext π
+      simp only [pairs, Finset.mem_biUnion, Finset.mem_offDiag, Finset.mem_univ, true_and, fiber,
+        Finset.mem_filter, iff_true]
+      exact ⟨(π x₀, π x₁), π.injective.ne hx, rfl, rfl⟩
+    · intro p _ q _ hpq
+      refine Finset.disjoint_left.mpr fun π hEp hEq => ?_
+      have h1 := (Finset.mem_filter.mp hEp).2
+      have h2 := (Finset.mem_filter.mp hEq).2
+      exact hpq (Prod.ext (h1.1.symm.trans h2.1) (h1.2.symm.trans h2.2))
+  have hmul : (N * (N - 1)) * (fiber (y₀, y₁)).card = Fintype.card (Equiv.Perm α) := by
+    have hconst : ∑ p ∈ pairs, (fiber p).card = pairs.card * (fiber (y₀, y₁)).card := by
+      rw [← smul_eq_mul, ← Finset.sum_const]
+      exact Finset.sum_congr rfl fun p hp =>
+        hfiber_eq p (y₀, y₁) (Finset.mem_offDiag.mp hp).2.2 hy
+    have hpairs : pairs.card = N * (N - 1) := by
+      have hcard := Finset.offDiag_card (s := (Finset.univ : Finset α))
+      rw [Finset.card_univ] at hcard
+      change pairs.card = N * (N - 1)
+      rw [hcard, Nat.mul_sub_left_distrib, mul_one]
+    rw [← hpairs, ← hconst, hpart]
+  have hfib_ne0 : ((fiber (y₀, y₁)).card : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr fun h0 => by
+    rw [h0, mul_zero] at hmul
+    exact Fintype.card_ne_zero hmul.symm
+  have hmulE : ((N * (N - 1) : ℕ) : ℝ≥0∞) * ((fiber (y₀, y₁)).card : ℝ≥0∞) =
+      (Fintype.card (Equiv.Perm α) : ℝ≥0∞) := by exact_mod_cast hmul
+  rw [Probability.PMF.toOuterMeasure_uniformOfFintype, ← hmulE,
+    ENNReal.mul_inv (Or.inr (ENNReal.natCast_ne_top _)) (Or.inr hfib_ne0),
+    mul_comm (((N * (N - 1) : ℕ) : ℝ≥0∞)⁻¹), ← mul_assoc]
+  change ((fiber (y₀, y₁)).card : ℝ≥0∞) * ((fiber (y₀, y₁)).card : ℝ≥0∞)⁻¹ *
+      ((N * (N - 1) : ℕ) : ℝ≥0∞)⁻¹ = _
+  rw [ENNReal.mul_inv_cancel hfib_ne0 (ENNReal.natCast_ne_top _), one_mul]
 
 end Finite
 
