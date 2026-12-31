@@ -36,16 +36,21 @@ threshold for `ρ`; and `σ = ρ / 2`. Every remaining bound is a polynomial in 
 (`eventually_border_resource_le`), a multiple of `R` below the short clock, or a word of at most
 `2048 * (n * R) ^ 2`, which fits `wc` (`NativeVerifier.border_word_estimates`).
 
+`DiagonalScale.diagonalLiterals` reads off from `DiagonalScale` the bounds on the public literals
+of the run, the scalars that the verifier writes into its words.
+
 ## Main definitions
 
 * `DiagonalLayoutFits`: the layout tables, the static store and the verifier's time fit their
   reservations.
 * `diagonalPortWidth`: the input width of a port of the private bucket.
 * `DiagonalScale`: all bounds between the scales of one run.
+* `DiagonalLiterals`: the bounds on the public literals of one run.
 
 ## Main results
 
 * `exists_diagonalScale`: eventually some local clock, suffix and depth satisfy `DiagonalScale`.
+* `DiagonalScale.diagonalLiterals`: the diagonal scales bound the public literals of the run.
 
 ## References
 
@@ -326,5 +331,55 @@ theorem exists_diagonalScale {K D : Type} [Fintype D] (T : BlockTables K D) (car
       (records.depth_le.trans ((Nat.log2_le_self _).trans hmM))) (Nat.le_add_left ..),
       hclock⟩
   · exact hdir
+
+/-- The public literals of one diagonal verifier run fit the word width `wc`: the leaves of the
+literal tape with seven words to spare, the large clock `clockC`, the input length `n`, the `R`
+active words and the border size `sz`. The lane count `h` is below `wc`, and `2 ^ low` is below
+the short clock `clock`. -/
+structure DiagonalLiterals (n R sz wc clock clockC low h : ℕ) : Prop where
+  /-- The leaves of the literal tape, with seven words to spare, fit the word (the form in which
+  `diagonal_job_column` takes them). -/
+  leaves : Fits wc ((NativeVerifier.packedLayout sz n (2 * n - 1) R).leaves + 7)
+  /-- The large clock fits the word. -/
+  largeClock : Fits wc clockC
+  /-- The lane count is below the word width. -/
+  lanes : h < wc
+  /-- `2 ^ low` is below the short clock. -/
+  time : 2 ^ low < clock
+  /-- The input length fits the word. -/
+  input : Fits wc n
+  /-- The number of active words fits the word. -/
+  processors : Fits wc R
+  /-- The border size fits the word. -/
+  size : Fits wc sz
+
+/-- **The public literals at the diagonal scales.** The diagonal scales of a run give its public
+literals at `low = m.log2 / 20` and `h = T.inputLanes r (k + 1)` lanes: the verifier's space
+bounds the literal tape, the input length, the active words and the border size; the literal
+tape and the lane base bound the large clock, and the lane base bounds the lane count; and
+`2 ^ low < m ≤ n ≤ clock`. -/
+theorem DiagonalScale.diagonalLiterals {K D : Type} [Fintype D] {T : BlockTables K D} {card : ℕ}
+    {i t : Params}
+    {per C e rV hdrBound c_loc d_loc n R sz wc clock clockC m r k Rc pad budget : ℕ}
+    (s : DiagonalScale T card i t per C e rV hdrBound c_loc d_loc n R sz wc clock clockC m r k Rc
+      pad budget) :
+    DiagonalLiterals n R sz wc clock clockC (m.log2 / 20) (T.inputLanes r (k + 1)) := by
+  have hm := s.ambient
+  have hspace := s.space
+  have hleaves := (adviceLength_bounds wc sz n (2 * n - 1) R 0).1
+  have hbase := s.base
+  have htape := s.tape
+  rw [pow_add] at htape
+  have hlog : 1 ≤ m.log2 := (Nat.le_log2 (by omega)).mpr (by omega)
+  exact
+    { leaves := by fits
+      largeClock := by fits
+      lanes := (Nat.pow_lt_pow_iff_right (by decide)).mp
+        (show Fits wc (2 ^ T.inputLanes r (k + 1)) by fits)
+      time := (Nat.pow_lt_pow_right (by decide) (by omega)).trans_le
+        ((Nat.log2_self_le (by omega)).trans (s.size.trans s.inputTime))
+      input := by fits
+      processors := by fits
+      size := by fits }
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob
