@@ -200,7 +200,11 @@ def untracked(tree: Path) -> list[str]:
     hidden = git(*local, "ls-files", "--others", "--ignored",
                  "--exclude-per-directory=.gitignore", "--", ":(glob)**/*.lean",
                  f":(exclude){CACHE_DIRECTORY}", cwd=tree)
-    return sorted(set(plain.splitlines()) | set(hidden.splitlines()))
+    # Git can return nested repositories as directory entries despite the Lean
+    # pathspec and cache exclusion. Only skip ignored Lake package directories.
+    sources = {path for path in hidden.splitlines()
+               if not (path.startswith(f"{CACHE_DIRECTORY}/packages/") and path.endswith("/"))}
+    return sorted(set(plain.splitlines()) | sources)
 
 
 def prepare_tree(root: Path, tree: Path, owner: str, name: str, number: int, base: str,
