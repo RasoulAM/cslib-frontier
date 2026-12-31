@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Classes.LWPP.Oracle
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Closure
+import CslibFrontier.Computability.Complexity.Classes.WPP.Lowness
 import CslibFrontier.Computability.Complexity.Classes.WPP.Oracle
 import CslibFrontier.Computability.Complexity.Classes.WPP.TruthTable
 import CslibFrontier.Computability.Complexity.Classes.WPP.TwoSided

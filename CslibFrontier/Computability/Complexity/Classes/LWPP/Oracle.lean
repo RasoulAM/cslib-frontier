@@ -8,10 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle
-public import CslibFrontier.Computability.Complexity.Classes.WPP.Lowness
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
+public import CslibFrontier.Computability.Complexity.Classes.WPP.FixedTarget
 import Cslib.Foundations.Data.Polynomial.Monotone
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Loop
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Closure

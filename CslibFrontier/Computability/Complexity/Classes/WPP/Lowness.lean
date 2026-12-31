@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.AWPP.Lowness
 public import CslibFrontier.Computability.Complexity.Classes.AWPP.WPP
+public import CslibFrontier.Computability.Complexity.Classes.WPP.FixedTarget
 import CslibFrontier.Computability.Complexity.Classes.PP.Characterization
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.SharpP.WeightedReplay
@@ -20,16 +21,10 @@ import CslibFrontier.Tactic.PolyTime
 This module formalizes the oracle lowness hierarchy for the gap-definable counting classes `SPP`,
 `LWPP`, and `WPP` following [Fenner, Fortnow and Kurtz, Section 5][FennerFortnowKurtz1994]:
 
-* **Relativized gap-definable classes (`SPPWithOracle`, `LWPPWithFixedTarget`,
-  `WPPWithFixedTarget`, `CeqPWithOracle`):** `SPPWithOracle` and `CeqPWithOracle` relativize `SPP`
-  and `C=P` via `GapPWithOracle A enc`. For `LWPP` and `WPP`, `LWPPWithFixedTarget` and
-  `WPPWithFixedTarget` relativize the counting gap (`g ∈ GapPWithOracle A enc`) while keeping the
-  target function `f` in unrelativized `FP` (`ComputableInPolyTime f encUnary encIntBin` and
-  `ComputableInPolyTime f enc encIntBin`), matching the fixed-target relativization caveat noted in
-  [Fenner, Fortnow and Kurtz, Section 5 (following Definition 5.13)][FennerFortnowKurtz1994]:
-  eliminating an oracle from the `GapPWithOracle A` gap does not eliminate oracle queries from an
-  `FP^A` target function. Target-relativized `LWPP^A` and `WPP^A` with `FP^A` targets are not
-  defined or claimed here.
+* **Relativized gap-definable classes:** `SPPWithOracle` and `CeqPWithOracle` relativize `SPP`
+  and `C=P` via `GapPWithOracle A enc`. This module re-exports `LWPPWithFixedTarget` and
+  `WPPWithFixedTarget` from `WPP.FixedTarget`. They keep the target function in ordinary `FP`:
+  eliminating oracle queries from the counting gap does not remove them from an `FP^A` target.
 * **`SPP` is low for `GapP` (`GapPWithOracle_eq_GapP_of_mem_SPP`,
   [Fenner–Fortnow–Kurtz, Section 5][FennerFortnowKurtz1994]):** an `SPP` oracle has a `0`/`1`
   characteristic `GapP` function (`D a = 1`), so instantiating
@@ -57,10 +52,6 @@ is claimed.
 ## Main definitions
 
 * `Cslib.Complexity.SPPWithOracle`: `0`/`1` characteristic gaps in `GapPWithOracle`.
-* `Cslib.Complexity.LWPPWithFixedTarget`: wide gaps in `GapPWithOracle` with an unrelativized
-  polynomial-time unary-length target.
-* `Cslib.Complexity.WPPWithFixedTarget`: wide gaps in `GapPWithOracle` with an unrelativized
-  polynomial-time instance-dependent target.
 * `Cslib.Complexity.CeqPWithOracle`: zero sets of `GapPWithOracle` functions.
 
 ## Main results
@@ -112,23 +103,6 @@ function belongs to `GapPWithOracle A enc`
 def SPPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) :=
   {L | ∃ g ∈ GapPWithOracle A enc, (∀ a, g a = 0 ∨ g a = 1) ∧ ∀ a, a ∈ L ↔ g a = 1}
 
-/-- Length-dependent wide-gap polynomial time relative to a language oracle `A` with an
-unrelativized `FP` target: languages witnessed by a `GapPWithOracle A enc` function taking `0` on
-nonmembers and a nonzero polynomial-time unary-length target `f (|enc a|)` (computable without `A`)
-on members [Fenner, Fortnow and Kurtz, Section 5][FennerFortnowKurtz1994]. -/
-def LWPPWithFixedTarget (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) :=
-  {L | ∃ g ∈ GapPWithOracle A enc, ∃ f : ℕ → ℤ, ComputableInPolyTime f encUnary encIntBin ∧
-    (∀ n, f n ≠ 0) ∧ (∀ a, g a = 0 ∨ g a = f (enc a).length) ∧
-    ∀ a, a ∈ L ↔ g a = f (enc a).length}
-
-/-- Wide-gap polynomial time relative to a language oracle `A` with an unrelativized `FP` target:
-languages witnessed by a `GapPWithOracle A enc` function taking `0` on nonmembers and a nonzero
-polynomial-time target `f a` (computable without `A`) on members
-[Fenner, Fortnow and Kurtz, Section 5][FennerFortnowKurtz1994]. -/
-def WPPWithFixedTarget (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) :=
-  {L | ∃ g ∈ GapPWithOracle A enc, ∃ f : α → ℤ, ComputableInPolyTime f enc encIntBin ∧
-    (∀ a, f a ≠ 0) ∧ (∀ a, g a = 0 ∨ g a = f a) ∧ ∀ a, a ∈ L ↔ g a = f a}
-
 /-- Exact counting `C=P` relative to a language oracle `A`: zero sets of `GapPWithOracle A enc`
 functions [Fenner, Fortnow and Kurtz][FennerFortnowKurtz1994]. -/
 def CeqPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) :=
@@ -138,16 +112,6 @@ def CeqPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α)
 theorem SPP_subset_SPPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) :
     SPP enc ⊆ SPPWithOracle A enc := fun _ ⟨g, hg, hr, hL⟩ =>
   ⟨g, GapP_subset_GapPWithOracle A enc hg, hr, hL⟩
-
-/-- Ordinary `LWPP` verifiers can ignore every oracle in `LWPPWithFixedTarget`. -/
-theorem LWPP_subset_LWPPWithFixedTarget (A : Set (List Bool)) (enc : α ↪ List Bool) :
-    LWPP enc ⊆ LWPPWithFixedTarget A enc := fun _ ⟨g, hg, f, hf, hn, hr, hL⟩ =>
-  ⟨g, GapP_subset_GapPWithOracle A enc hg, f, hf, hn, hr, hL⟩
-
-/-- Ordinary `WPP` verifiers can ignore every oracle in `WPPWithFixedTarget`. -/
-theorem WPP_subset_WPPWithFixedTarget (A : Set (List Bool)) (enc : α ↪ List Bool) :
-    WPP enc ⊆ WPPWithFixedTarget A enc := fun _ ⟨g, hg, f, hf, hn, hr, hL⟩ =>
-  ⟨g, GapP_subset_GapPWithOracle A enc hg, f, hf, hn, hr, hL⟩
 
 /-- Ordinary `C=P` verifiers can ignore every oracle. -/
 theorem CeqP_subset_CeqPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) :
