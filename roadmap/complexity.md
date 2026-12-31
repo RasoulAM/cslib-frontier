@@ -13,9 +13,10 @@ Containments, separations, closure properties, complete problems and reductions 
 ### Structure, time and space
 
 - **Context-free languages**: Valiant's subcubic parsing by Boolean matrix multiplication, the pumping lemma with non-context-freeness of `{aⁿbⁿcⁿ}`, and undecidable universality (CFG emptiness in P is formalized in [`cfgEmptiness_mem_P`](../CslibFrontier/Computability/Complexity/Classes/P/CFGEmptiness.lean)).
-- **Abstract (Blum) complexity** ([#2866](https://github.com/cslib-community/cslib-frontier/issues/2866)): uniform graph decidability with an everywhere cost bound (Odifreddi II, Exercise VII.2.14(d)), effective speedup (Blum's pseudo-speedup), and native multitape time and space as Blum measures.
+- **Abstract (Blum) complexity** ([#2866](https://github.com/cslib-community/cslib-frontier/issues/2866)): effective speedup (Blum's pseudo-speedup), and native multitape time and space as Blum measures.
   Effective enumeration of the honest partial functions (Exercise VII.2.14(b)) is formalized in [`exists_computable_enumeration_isHonest`](../CslibFrontier/Computability/BlumComplexity/HonestEnumeration.lean).
   The graph of a single honest partial function is computable by [`computablePred_graph_of_isHonest`](../CslibFrontier/Computability/BlumComplexity/Honesty.lean) (VII.2.14(c)).
+  An everywhere cost bound on a computable presentation gives uniform graph decidability by [`computablePred_graph_of_cost_le`](../CslibFrontier/Computability/BlumComplexity/Honesty.lean) (VII.2.14(d)).
 - **Busy beaver** ([#3314](https://github.com/cslib-community/cslib-frontier/issues/3314)): Radó's `Σ(n)` and `S(n)` for Turing machines counted by states, with a simulation bridge to the `Nat.Partrec.Code` version and the known small values (`S(5) = 47,176,870`, from the bbchallenge Coq proof) as a cross-check.
   Also independence of busy beaver values from ZFC (Aaronson–Yedidia) and the connection to Chaitin's `Ω`.
 - **Post's correspondence problem**: Sipser's computation-history reduction from the acceptance problem of an arbitrary machine, decidability of PCP with two dominoes (Ehrenfeucht–Karhumäki–Rozenberg, 1982), and undecidability with five dominoes (Neary, 2015).

@@ -24,6 +24,7 @@ Checks for `Cslib.BlumComplexity`:
 * partial-recursive recovery from a computable graph with Boolean outputs and an undefined input;
 * one honesty bound with memberwise cutoffs for two Boolean-indexed partial functions: each
   returns its inputs of one parity and diverges on the other (including zero for the odd member);
+* a uniformly decidable graph under one everywhere bound for a zero program and a diverging one;
 * `fuelMeasure.complexityClass id = ∅` while `(· + 1)` and an almost-everywhere bound admit
   `fun _ => 0`;
 * `fuelPlusInput : BlumMeasure` provides a second concrete `BlumMeasure` instance for recursive
@@ -199,6 +200,30 @@ example : ∃ (c : Code) (g : ℕ → ℕ → ℕ),
   · simp [hc, f]
   · intro h
     simpa [hc, f] using (evalWithin_eq_some_iff.1 h).2
+
+example : ∃ h : ℕ → Code,
+    ComputablePred (fun (e, x, z) => z ∈ (h e).eval x) ∧
+      0 ∈ (h 0).eval 0 ∧ ¬((h 1).eval 0).Dom := by
+  have hnone : Partrec (fun _ : ℕ => (Part.none : Part ℕ)) := Partrec.none
+  obtain ⟨loop, hloop⟩ := Code.exists_code.1 (Partrec.nat_iff.1 hnone)
+  let h (e : ℕ) : Code := if e = 0 then Code.zero else loop
+  have hh : Computable h := by
+    have htest : Computable fun e : ℕ => decide (e = 0) :=
+      (ComputablePred.eq Computable.id (Computable.const 0)).decide
+    simpa only [h, Bool.cond_decide] using
+      Computable.cond htest (Computable.const Code.zero) (Computable.const loop)
+  have hg : Computable₂ (fun x (_ : ℕ) => x + 1) :=
+    Computable.succ.comp Computable.fst
+  have hcost (e x z : ℕ) (hz : z ∈ (h e).eval x) (m : ℕ)
+      (hm : m ∈ fuelMeasure.cost (h e) x) : m ≤ x + 1 := by
+    by_cases he : e = 0
+    · have hcode : h e = Code.zero := ite_eq_left he
+      rw [hcode, fuelMeasure_cost, evalnFuel_zero, Part.mem_some_iff] at hm
+      exact hm.le
+    · simp [h, he, hloop] at hz
+  refine ⟨h, fuelMeasure.computablePred_graph_of_cost_le hh hg hcost, ?_, ?_⟩
+  · simpa [h] using mem_eval_zero 0
+  · simp [h, hloop]
 
 example : ∃ h : ℕ → Code, Computable h ∧
     (∃ e : ℕ, (h e).eval = fun n => if n = 0 then Part.some 0 else Part.none) ∧

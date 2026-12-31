@@ -22,6 +22,8 @@ with one computable `g` for all bounds. This file derives that from the naming t
 (`CslibFrontier.Computability.BlumComplexity.Naming`) and the fact that the members of a measured
 family are honest for one computable `g` [Odifreddi1999, Exercise VII.2.14(a)].
 Each `g`-honest partial function has a computable graph [Odifreddi1999, Exercise VII.2.14(c)].
+An effective presentation whose programs satisfy the bound on every defined input has a
+uniformly computable graph [Odifreddi1999, Exercise VII.2.14(d)].
 
 ## Conventions and scope
 
@@ -36,14 +38,18 @@ guarantees that `s e` halts there. The first Blum axiom gives a cost and the sec
 search for its exact value terminate. The source's hint takes a maximum rather than a sum.
 The sum bounds each term, so `s (encode i)` witnesses honesty once `x ≥ encode i`.
 
-Exercise VII.2.14(c) (printed p. 36, author PDF p. 47) assumes total computable `g` as in
-Definition VII.2.13 (printed p. 35, PDF p. 46). Its hint refers to Exercise VII.2.10(b)
+Exercises VII.2.14(c) and (d) (printed p. 36, author PDF p. 47) use a total computable `g`
+as in Definition VII.2.13 (printed p. 35, PDF p. 46). Their hint refers to Exercise VII.2.10(b)
 (printed p. 34, PDF p. 45), whose bounded test may use a different code with the same domain.
-Here the honesty witness is both the code tested within cost `g x z` and the code evaluated.
-The source permits any acceptable numbering; here the numbering is `Nat.Partrec.Code`.
+Here the code tested within cost `g x z` is also the code evaluated. The source permits any
+acceptable numbering; here the numbering is `Nat.Partrec.Code`.
+
+In (c) the code is a witness to an individual function's eventual bound.
 A finite table records the exact optional answers below the cutoff, where the cost test need
 not succeed. This decides the graph of one function, without computing exception tables
-uniformly from indices or deciding the function's domain.
+uniformly from indices or deciding the function's domain. In (d) the supplied codes satisfy
+the bound everywhere, so the same test needs no exception tables and works uniformly on that
+presentation, as in Definition VII.2.9 (printed p. 33, PDF p. 44).
 
 ## Main definitions
 
@@ -55,6 +61,8 @@ uniformly from indices or deciding the function's domain.
   of partial functions `f i`, one computable `g` makes every member `g`-honest.
 * `Cslib.BlumComplexity.BlumMeasure.computablePred_graph_of_isHonest`: an honest partial function
   has a computable graph.
+* `Cslib.BlumComplexity.BlumMeasure.computablePred_graph_of_cost_le`: a computable presentation
+  with an everywhere cost bound on its programs has a uniformly computable graph.
 * `Cslib.BlumComplexity.BlumMeasure.honesty_theorem`: **the honesty theorem**. One computable `g`
   gives every `C_t` of a computable `t` a computable `g`-honest name `t'`, with `C_{t'} = C_t`.
 
@@ -87,6 +95,16 @@ theorem isHonest_iff {g : ℕ → ℕ → ℕ} {f : ℕ →. ℕ} :
       ∃ c : Code, c.eval = f ∧ ∀ᶠ n in atTop, ∀ z ∈ f n, ∀ m ∈ Φ.cost c n, m ≤ g n z :=
   Iff.rfl
 
+variable {Φ} in
+private theorem evalWithin_eq_some_iff_of_cost_le {c : Code} {x b z : ℕ}
+    (hb : z ∈ c.eval x → ∀ m ∈ Φ.cost c x, m ≤ b) :
+    Φ.evalWithin c x b = some z ↔ z ∈ c.eval x := by
+  rw [evalWithin_eq_some_iff]
+  refine ⟨And.right, fun hz => ⟨?_, hz⟩⟩
+  have hd : (c.eval x).Dom := Part.dom_iff_mem.2 ⟨z, hz⟩
+  obtain ⟨m, hm⟩ := Part.dom_iff_mem.1 ((Φ.dom_cost_iff c x).2 hd)
+  exact ⟨m, hm, hb hz m hm⟩
+
 /-- Every `g`-honest partial function has a computable graph
 [Odifreddi1999, Exercise VII.2.14(c)]. The bound `g` is total computable; the finite exceptional
 prefix is recorded separately for each function. This decides whether `f x` has a specified
@@ -116,13 +134,25 @@ theorem computablePred_graph_of_isHonest {g : ℕ → ℕ → ℕ} {f : ℕ →.
   by_cases hn : n < N
   · simp only [ite_eq_left hn, table, List.getElem?_map, List.getElem?_range hn, Option.map_some,
       Option.getD_some, Part.toOption_eq_some_iff]
-  · rw [ite_eq_right hn, evalWithin_eq_some_iff, hc]
-    refine ⟨And.right, fun hz => ⟨?_, hz⟩⟩
-    have hd : (c.eval n).Dom := by
-      rw [hc]
-      exact Part.dom_iff_mem.2 ⟨z, hz⟩
-    obtain ⟨m, hm⟩ := Part.dom_iff_mem.1 ((Φ.dom_cost_iff c n).2 hd)
-    exact ⟨m, hm, hN n (Nat.le_of_not_gt hn) z hz m hm⟩
+  · rw [ite_eq_right hn, ← hc]
+    exact evalWithin_eq_some_iff_of_cost_le fun hz => hN n (Nat.le_of_not_gt hn) z (hc ▸ hz)
+
+/-- An effective presentation with an everywhere cost bound is measured
+[Odifreddi1999, Exercise VII.2.14(d)]. One decider tests the graph uniformly in `e`, `x` and `z`
+for the supplied programs `h e` in `Nat.Partrec.Code`. The total computable budget `g x z`
+must cover the cost of those programs whenever they return `z` at `x`. -/
+theorem computablePred_graph_of_cost_le {h : ℕ → Code} {g : ℕ → ℕ → ℕ}
+    (hh : Computable h) (hg : Computable₂ g)
+    (hcost : ∀ e x, ∀ z ∈ (h e).eval x, ∀ m ∈ Φ.cost (h e) x, m ≤ g x z) :
+    ComputablePred fun (e, x, z) => z ∈ (h e).eval x := by
+  have hx : Computable fun q : ℕ × ℕ × ℕ => q.2.1 :=
+    Computable.fst.comp Computable.snd
+  have hz : Computable fun q : ℕ × ℕ × ℕ => q.2.2 :=
+    Computable.snd.comp Computable.snd
+  have heval := Φ.computable_evalWithin (hh.comp Computable.fst) hx (hg.comp hx hz)
+  refine (ComputablePred.eq heval (Primrec.option_some.to_comp.comp hz)).of_eq ?_
+  rintro ⟨e, x, z⟩
+  exact evalWithin_eq_some_iff_of_cost_le (hcost e x z)
 
 namespace Honesty
 
