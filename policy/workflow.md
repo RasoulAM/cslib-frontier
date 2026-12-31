@@ -52,14 +52,15 @@ adding `>+100L` without deduplication/hub reduction under elevated queue pressur
 
 #### Closing the loop: post-mortems and front-door hardening
 
-After maintenance waves, promote recurring cross-PR helpers into low-fan-out topic modules
-([Placement and reuse](#placement-and-reuse), [Small facts are shared](taste.md#small-facts-are-shared))
-and fold recurring findings into sharper rules or deterministic `scripts/` checks with tests.
+After maintenance waves, promote recurring helpers into low-fan-out topic modules
+([Placement and reuse](#placement-and-reuse), [Small facts are shared](taste.md#small-facts-are-shared)).
 
-**Fencing autonomous hardening loops and meta-directory growth:**
+**Prefer removing the cause.** Before adding a rule or check, explain why a simpler design
+cannot prevent the recurring error. For example, derive totals from item rows. Cover remaining
+risks with precise rules or deterministic checks with tests. When removing a safeguard, show
+in the PR how its guarantee survives.
 
-- **No unbounded hardening loops.** Never run unbounded or multi-round autonomous hardening loops
-  over `scripts/` or `tools/`.
+- Never run unbounded or multi-round autonomous hardening loops over `scripts/` or `tools/`.
 - **Explicit human maintainer scope authorization (#13224, narrowed).** Recorded human maintainer
   authorization in the PR thread or linked issue (a maintainer `APPROVED` review or explicit
   sign-off / `HOLD-RELEASED` comment at the current head) is required before queueing for:
