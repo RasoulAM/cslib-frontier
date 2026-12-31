@@ -21,7 +21,9 @@ Checks for `Cslib.BlumComplexity`:
 * `fuelPlusInput : BlumMeasure` provides a second concrete `BlumMeasure` instance for recursive
   relatedness;
 * the compression theorem at the running time `n + 1` of `fuelMeasure`, where both classes are
-  nonempty, and a computable bound that is not a running time.
+  nonempty, and a computable bound that is not a running time;
+* measured-family honesty with a witnessing program that diverges on evens (including zero) and
+  returns each odd input.
 -/
 
 namespace CslibFrontierTests.BlumComplexity
@@ -110,5 +112,31 @@ example : ∃ t : ℕ → ℕ, Computable t ∧ ∀ i : Code, ¬∀ n, t n ∈ e
     (Computable.const 0)
   exact ⟨t, ht, fun i hi => (H i t hi).not_subset (heq ▸ complexityClass_mono
     (Eventually.of_forall fun n => le_max_right _ _))⟩
+
+private def oddId : ℕ →. ℕ := fun n => cond n.bodd (Part.some n) Part.none
+
+example : ∃ (g : ℕ → ℕ → ℕ) (w : Code), Computable₂ g ∧
+    (∀ᶠ n in atTop, ∀ z ∈ w.eval n, ∀ m ∈ fuelMeasure.cost w n, m ≤ g n z) ∧
+    ∀ n : ℕ, ¬(w.eval (2 * n)).Dom ∧ (2 * n + 1) ∈ w.eval (2 * n + 1) := by
+  have hf : Partrec oddId := Partrec.cond Computable.nat_bodd Partrec.some Partrec.none
+  obtain ⟨c, hc⟩ := Code.exists_code.1 (Partrec.nat_iff.1 hf)
+  have hgraph : ComputablePred (fun q : Code × ℕ × ℕ => q.2.2 ∈ c.eval q.2.1) := by
+    refine (Cslib.ForMathlib.ComputablePred.and
+      (ComputablePred.eq (Computable.nat_bodd.comp (Computable.fst.comp Computable.snd))
+        (Computable.const true))
+      (ComputablePred.eq (Computable.snd.comp Computable.snd)
+        (Computable.fst.comp Computable.snd))).of_eq ?_
+    rintro ⟨_, x, z⟩
+    rw [hc]
+    cases hx : x.bodd <;> simp [oddId, hx]
+  obtain ⟨g, hg, hhon⟩ := fuelMeasure.exists_isHonest_of_measured (h := fun _ => c) hgraph
+  have hhon' : fuelMeasure.IsHonest g oddId := hc ▸ hhon Code.zero
+  obtain ⟨w, hw, hcost⟩ := isHonest_iff.1 hhon'
+  refine ⟨g, w, hg, ?_, fun n => ⟨?_, ?_⟩⟩
+  · simpa only [hw] using hcost
+  · rw [hw, oddId, Nat.bodd_mul, Nat.bodd_two]
+    exact Part.not_none_dom
+  · rw [hw, oddId, Nat.bodd_add, Nat.bodd_mul, Nat.bodd_two, Nat.bodd_one]
+    exact Part.mem_some _
 
 end CslibFrontierTests.BlumComplexity

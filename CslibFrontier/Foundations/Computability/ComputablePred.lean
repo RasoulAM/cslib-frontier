@@ -56,6 +56,8 @@ agrees with `p` on a domain `D`, and find the point in `D`.
 * `rePred_iff_exists_code`: r.e. predicates are the domains of codes.
 * `REPred.exists_computablePred`: an r.e. predicate is the projection of a computable relation.
 * `Partrec.rePred_mem`: the graph of a partial computable function is r.e.
+* `Cslib.ForMathlib.Partrec.of_computablePred_mem`: a partial function with a computable graph is
+  partial recursive.
 * `Cslib.ForMathlib.Computable.of_isLeast`: the least witness of a computable relation is a
   computable function of the parameter (unbounded search).
 * `Cslib.ForMathlib.Nat.Partrec.Code.exists_computable_eval_eq`: programs for a uniformly partial
@@ -322,6 +324,23 @@ theorem Partrec.rePred_mem {α σ : Type*} [Primcodable α] [Primcodable σ] {f 
       simp [hne] at hc
     exact of_decide_eq_true hdec ▸ Part.get_mem hd
   · simp [Part.get_eq_of_mem hq]
+
+namespace Cslib.ForMathlib.Partrec
+
+/-- A partial function with computable graph is partial recursive: search for its unique output
+and diverge if there is no output. -/
+theorem of_computablePred_mem {α : Type*} [Primcodable α] {f : α →. ℕ}
+    (hf : ComputablePred fun q : α × ℕ => q.2 ∈ f q.1) : Partrec f := by
+  obtain ⟨b, hb, hpb⟩ := ComputablePred.computable_iff.1 hf
+  have hp : Partrec₂ fun (a : α) (n : ℕ) => Part.some (b (a, n)) := hb.partrec
+  refine (Partrec.rfind hp).of_eq fun a => Part.ext fun z => Nat.mem_rfind.trans ?_
+  have hmem (w : ℕ) : (b (a, w) = true) = (w ∈ f a) :=
+    (congrFun hpb (a, w)).symm
+  simp only [Part.mem_some_iff, eq_comm (a := true), eq_comm (a := false), Bool.eq_false_iff,
+    ne_eq, hmem]
+  exact ⟨fun hz => hz.1, fun hz => ⟨hz, fun hw hw' => hw.ne (Part.mem_unique hw' hz)⟩⟩
+
+end Cslib.ForMathlib.Partrec
 
 namespace Cslib.ForMathlib.Computable
 

@@ -51,8 +51,8 @@ classes bound the cost almost everywhere. The number and exact wording of the th
   almost-everywhere lower bound, and with the program for `f` computed from `i`.
 * `Cslib.BlumComplexity.BlumMeasure.compression_theorem`: **the compression theorem** for
   complexity classes, `C_{Φ_i} ⊂ C_{n ↦ h n (Φ_i n)}`.
-* `Cslib.BlumComplexity.BlumMeasure.compression_theorem_of_isHonest`: the same for all `g`-honest
-  bounds.
+* `Cslib.BlumComplexity.BlumMeasure.compression_theorem_of_isHonest`: the same for all total
+  `g`-honest bounds.
 * `Cslib.BlumComplexity.BlumMeasure.not_exists_compression_of_computable`: there is no such `h` for
   all computable bounds.
 
@@ -127,24 +127,25 @@ theorem compression_theorem :
     ⟨f, mem_complexityClass.2 ⟨q i, hf, hup⟩, notMem_complexityClass_of_forall_lt hlow⟩
 
 /-- **Compression for honest bounds.** For every computable `g` there is one computable `h` with
-`C_t ⊂ C_{n ↦ h n (t n)}` for every `g`-honest `t`. This variant is derived here and is not
+`C_t ⊂ C_{n ↦ h n (t n)}` for every total `g`-honest `t`. This variant is derived here and is not
 attributed to a source. -/
 theorem compression_theorem_of_isHonest {g : ℕ → ℕ → ℕ} (hg : Computable₂ g) :
-    ∃ h : ℕ → ℕ → ℕ, Computable₂ h ∧ ∀ t : ℕ → ℕ, Φ.IsHonest g t →
+    ∃ h : ℕ → ℕ → ℕ, Computable₂ h ∧ ∀ t : ℕ → ℕ, Φ.IsHonest g (Part.some ∘ t) →
       Φ.complexityClass t ⊂ Φ.complexityClass fun n => h n (t n) := by
   obtain ⟨q, hq, hdom, hdiag⟩ := Φ.exists_computable_arbitrarilyComplex
   obtain ⟨h, hh, -, hbound⟩ := Φ.exists_cost_le_of_dom_iff hq hdom
   refine ⟨fun n y => max y (partialSups (h n) (g n y)), (Primrec.nat_max.to_comp.comp
     Computable.snd ((computable_partialSups hh).comp Computable.fst hg)).to₂, fun t ht => ?_⟩
   obtain ⟨i, hi, hcost⟩ := isHonest_iff.1 ht
-  obtain ⟨f, hf, -, hlow⟩ := hdiag i t hi
+  have heval : ∀ n, t n ∈ i.eval n := fun n => Part.eq_some_iff.1 (congrFun hi n)
+  obtain ⟨f, hf, -, hlow⟩ := hdiag i t heval
   refine (Set.ssubset_iff_of_subset (complexityClass_mono
     (Eventually.of_forall fun n => le_max_left _ _))).2
     ⟨f, mem_complexityClass.2 ⟨q i, hf, ?_⟩, notMem_complexityClass_of_forall_lt hlow⟩
   filter_upwards [hcost, eventually_ge_atTop (encode i)] with n hn hin m hm
-  obtain ⟨k, hk⟩ := Part.dom_iff_mem.1 (Φ.dom_cost_of_total hi n)
+  obtain ⟨k, hk⟩ := Part.dom_iff_mem.1 (Φ.dom_cost_of_total heval n)
   exact (hbound i n hin k hk m hm).trans
-    ((le_partialSups_of_le (h n) (hn k hk)).trans (le_max_right _ _))
+    ((le_partialSups_of_le (h n) (hn _ (Part.mem_some _) k hk)).trans (le_max_right _ _))
 
 /-- Compression fails for the values of arbitrary computable bounds, by the gap theorem
 [Borodin1972]: no computable `h` has `C_t ⊂ C_{n ↦ h n (t n)}` for every computable `t`. -/

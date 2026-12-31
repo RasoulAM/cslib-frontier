@@ -14,22 +14,25 @@ import Mathlib.Algebra.Order.BigOperators.Group.Finset
 /-!
 # The honesty theorem
 
-A function is *`g`-honest* [Odifreddi1999, Definition VII.2.13] when some program computes it with
-cost at most `g n (f n)` for almost all `n`: its cost is bounded by a fixed function of its own
-values. Every complexity class of a computable bound has a `g`-honest name, with one computable `g`
-for all bounds. This file derives that from the naming theorem
+A partial function is *`g`-honest* [Odifreddi1999, Definition VII.2.13] when some program computes
+exactly that partial function and, on all sufficiently large inputs `n` where `f n` is defined,
+has cost at most `g n (f n)`. Every complexity class of a computable bound has a `g`-honest name,
+with one computable `g` for all bounds. This file derives that from the naming theorem
 (`CslibFrontier.Computability.BlumComplexity.Naming`) and the fact that the members of a measured
-family are honest for one computable `g` [Odifreddi1999, Exercise VII.2.14a].
+family are honest for one computable `g` [Odifreddi1999, Exercise VII.2.14(a)].
 
 ## Conventions and scope
 
-`IsHonest g f` is stated for total `f`. The source defines `g`-honesty for partial recursive `φ`
-too, with the bound required only where `φ` is defined. `exists_isHonest_of_measured` accordingly
-concludes honesty only for the total members `φ_{h i}` of the measured family.
+The source presents a measured family by a computable index map. Here the graph decider gives such
+a presentation `s`: search for the unique output at each input, and compile this partial recursive
+search uniformly in the family index. This preserves the functions, not the costs of their
+original codes.
 
-`exists_isHonest_of_measured` takes `g x z = ∑_{e ≤ x} Φ_{h e}(x)`, summed over the `e` with
-`φ_{h e}(x) = z` (a term is `0` otherwise). The source's hint takes the maximum of the same terms.
-The sum is at least the maximum, so it gives the same conclusion.
+`exists_isHonest_of_measured` sums the costs of replacement programs `s e` for indices encoded by
+numbers at most `x` that return `z` at `x`; the other terms are zero. A positive graph answer
+guarantees that `s e` halts there. The first Blum axiom gives a cost and the second makes the
+search for its exact value terminate. The source's hint takes the maximum of the same terms.
+The sum bounds each term, so `s i` witnesses honesty once `x ≥ encode i`.
 
 ## Main definitions
 
@@ -38,7 +41,7 @@ The sum is at least the maximum, so it gives the same conclusion.
 ## Main results
 
 * `Cslib.BlumComplexity.BlumMeasure.exists_isHonest_of_measured`: for a measured family
-  `φ_{h 0}, φ_{h 1}, …`, one computable `g` makes every total member `g`-honest.
+  `φ_{h 0}, φ_{h 1}, …`, one computable `g` makes every member `g`-honest.
 * `Cslib.BlumComplexity.BlumMeasure.honesty_theorem`: **the honesty theorem**. One computable `g`
   gives every `C_t` of a computable `t` a computable `g`-honest name `t'`, with `C_{t'} = C_t`.
 
@@ -54,20 +57,21 @@ namespace Cslib.BlumComplexity.BlumMeasure
 
 open Encodable Denumerable Filter
 open Nat.Partrec (Code)
+open Cslib.ForMathlib.Nat.Partrec.Code (exists_computable_eval_eq)
 
 variable (Φ : BlumMeasure)
 
-/-- A total function `f` is **`g`-honest** [Odifreddi1999, Definition VII.2.13] when some program
-computing `f` has cost at most `g n (f n)` for almost all `n`. The source also defines this for
-partial functions, and requires `g` to be computable; here `g` is arbitrary and the theorems assume
+/-- A partial function `f` is **`g`-honest** [Odifreddi1999, Definition VII.2.13] if some program
+has the same domain and values as `f`, and on all sufficiently large inputs `n` with a value
+`z ∈ f n` its cost is at most `g n z`. Here the predicate accepts any total `g`; theorems impose
 `Computable₂ g` where needed. -/
-def IsHonest (g : ℕ → ℕ → ℕ) (f : ℕ → ℕ) : Prop :=
-  ∃ c : Code, (∀ n, f n ∈ c.eval n) ∧ ∀ᶠ n in atTop, ∀ m ∈ Φ.cost c n, m ≤ g n (f n)
+def IsHonest (g : ℕ → ℕ → ℕ) (f : ℕ →. ℕ) : Prop :=
+  ∃ c : Code, c.eval = f ∧ ∀ᶠ n in atTop, ∀ z ∈ f n, ∀ m ∈ Φ.cost c n, m ≤ g n z
 
 variable {Φ} in
-theorem isHonest_iff {g : ℕ → ℕ → ℕ} {f : ℕ → ℕ} :
+theorem isHonest_iff {g : ℕ → ℕ → ℕ} {f : ℕ →. ℕ} :
     Φ.IsHonest g f ↔
-      ∃ c : Code, (∀ n, f n ∈ c.eval n) ∧ ∀ᶠ n in atTop, ∀ m ∈ Φ.cost c n, m ≤ g n (f n) :=
+      ∃ c : Code, c.eval = f ∧ ∀ᶠ n in atTop, ∀ z ∈ f n, ∀ m ∈ Φ.cost c n, m ≤ g n z :=
   Iff.rfl
 
 namespace Honesty
@@ -122,38 +126,47 @@ end Honesty
 
 open Honesty
 
-/-- The total members of a measured family are honest [Odifreddi1999, Exercise VII.2.14a]
-(attributed there to [Blum1967]). If `h` is a computable map on programs and the predicate
-`φ_{h e} x = z` is decidable, uniformly in `e`, `x` and `z`, then one computable `g` makes every
-total `φ_{h e}` `g`-honest. The source states this for every member, partial or not; `IsHonest`
-covers total functions only. -/
-theorem exists_isHonest_of_measured {h : Code → Code} (hh : Computable h)
+/-- Every member of a measured family is honest [Odifreddi1999, Exercise VII.2.14(a)]
+(attributed there to [Blum1967]). If the graph predicate `z ∈ (h e).eval x` is computable uniformly
+in `e`, `x` and `z`, then one computable `g` makes every partial function `(h e).eval` `g`-honest.
+The input map `h` need not be computable: the proof obtains a computable map to extensionally
+equivalent witnessing programs, whose costs need not agree with the costs of the original codes. -/
+theorem exists_isHonest_of_measured {h : Code → Code}
     (hgr : ComputablePred fun (e, x, z) => z ∈ (h e).eval x) :
-    ∃ g : ℕ → ℕ → ℕ, Computable₂ g ∧
-      ∀ (i : Code) (f : ℕ → ℕ), (∀ n, f n ∈ (h i).eval n) → Φ.IsHonest g f := by
-  refine ⟨bound Φ h, computable_bound Φ hh hgr, fun i f hf => ⟨h i, hf, ?_⟩⟩
-  filter_upwards [eventually_ge_atTop (encode i)] with n hn m hm
-  have hterm := term_mem Φ
-    (show f n ∈ (h (ofNat Code (encode i))).eval n by grind [ofNat_encode])
+    ∃ g : ℕ → ℕ → ℕ, Computable₂ g ∧ ∀ i : Code, Φ.IsHonest g (h i).eval := by
+  have hpart : Partrec₂ fun e x => (h e).eval x :=
+    ForMathlib.Partrec.of_computablePred_mem (f := fun q : Code × ℕ => (h q.1).eval q.2)
+      (hgr.comp ((Computable.fst.comp Computable.fst).pair
+        ((Computable.snd.comp Computable.fst).pair Computable.snd)))
+  obtain ⟨s, hs, heval⟩ := exists_computable_eval_eq hpart
+  have hgr' : ComputablePred fun (e, x, z) => z ∈ (s e).eval x := by
+    refine hgr.of_eq fun ⟨e, x, z⟩ => ?_
+    change z ∈ (h e).eval x ↔ z ∈ (s e).eval x
+    rw [heval]
+  refine ⟨bound Φ s, computable_bound Φ hs hgr', fun i => ⟨s i, funext (heval i), ?_⟩⟩
+  filter_upwards [eventually_ge_atTop (encode i)] with n hn z hz m hm
+  have hz' : z ∈ (s (ofNat Code (encode i))).eval n := by
+    simpa only [ofNat_encode, heval] using hz
+  have hterm := term_mem Φ hz'
   rw [ofNat_encode] at hterm
   rw [Part.mem_unique hm hterm]
-  exact Finset.single_le_sum (f := fun e => term Φ h e n (f n)) (fun _ _ => Nat.zero_le _)
+  exact Finset.single_le_sum (f := fun e => term Φ s e n z) (fun _ _ => Nat.zero_le _)
     (Finset.mem_range.2 (Nat.lt_succ_of_le hn))
 
 /-- **The honesty theorem.** There is one computable `g` such that every complexity class `C_t` of
 a computable bound `t` has a `g`-honest name `t'`: `C_{t'} = C_t`. This combines the naming
-theorem [Odifreddi1999, Theorem VII.3.6] with [Odifreddi1999, Exercise VII.2.14a]. -/
+theorem [Odifreddi1999, Theorem VII.3.6] with [Odifreddi1999, Exercise VII.2.14(a)]. -/
 theorem honesty_theorem :
     ∃ g : ℕ → ℕ → ℕ, Computable₂ g ∧
       ∀ t : ℕ → ℕ, Computable t →
-        ∃ t' : ℕ → ℕ, Computable t' ∧ Φ.IsHonest g t' ∧
+        ∃ t' : ℕ → ℕ, Computable t' ∧ Φ.IsHonest g (Part.some ∘ t') ∧
           Φ.complexityClass t' = Φ.complexityClass t := by
-  obtain ⟨h, hh, hgr, hname⟩ := Φ.naming_theorem
-  obtain ⟨g, hg, hhon⟩ := Φ.exists_isHonest_of_measured hh hgr
+  obtain ⟨h, -, hgr, hname⟩ := Φ.naming_theorem
+  obtain ⟨g, hg, hhon⟩ := Φ.exists_isHonest_of_measured hgr
   refine ⟨g, hg, fun t ht => ?_⟩
   obtain ⟨i, hi⟩ := Code.exists_code.1 (Partrec.nat_iff.1 ht)
   obtain ⟨t', ht', hcls⟩ := hname i t fun n => hi ▸ Part.mem_some _
-  exact ⟨t', Partrec.nat_iff.2 (Code.exists_code.2
-    ⟨h i, funext fun n => Part.eq_some_iff.2 (ht' n)⟩), hhon i t' ht', hcls⟩
+  have heval : (h i).eval = Part.some ∘ t' := funext fun n => Part.eq_some_iff.2 (ht' n)
+  exact ⟨t', Partrec.nat_iff.2 (Code.exists_code.2 ⟨h i, heval⟩), heval ▸ hhon i, hcls⟩
 
 end Cslib.BlumComplexity.BlumMeasure

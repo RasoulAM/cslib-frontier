@@ -103,14 +103,9 @@ theorem forall_mem_cost_iff_exists_of_total {f : ℕ → ℕ} {c : Code} (hc : �
 
 /-- Every complexity measure is partial recursive: the least `m` with `Φ c n = m` is found by
 unbounded search. -/
-theorem partrec_cost : Partrec₂ Φ.cost := by
-  obtain ⟨b, hb, hpb⟩ := ComputablePred.computable_iff.1 Φ.computablePred_mem_cost
-  have hp : Partrec₂ fun (x : Code × ℕ) (m : ℕ) => Part.some (b (x, m)) := hb.partrec
-  refine (Partrec.rfind hp).of_eq fun ⟨c, n⟩ => Part.ext fun k => Nat.mem_rfind.trans ?_
-  have hbm (m : ℕ) : (b ((c, n), m) = true) = (m ∈ Φ.cost c n) := (congrFun hpb ((c, n), m)).symm
-  simp only [Part.mem_some_iff, eq_comm (a := true), eq_comm (a := false), Bool.eq_false_iff,
-    ne_eq, hbm]
-  exact ⟨fun h => h.1, fun h => ⟨h, fun hj hj' => hj.ne (Part.mem_unique hj' h)⟩⟩
+theorem partrec_cost : Partrec₂ Φ.cost :=
+  ForMathlib.Partrec.of_computablePred_mem
+    (f := fun q : Code × ℕ => Φ.cost q.1 q.2) Φ.computablePred_mem_cost
 
 /-- The predicate `Φ c n ≤ b` is computable. In particular, whether `c` halts on `n` within cost
 `b` is decidable. -/
