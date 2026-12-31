@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Quantum.GHZ
 public import CslibFrontier.Foundations.Quantum.LiebRobinson
 public import CslibFrontier.Computability.Circuit.Quantum.LocalLightCone
 public import CslibFrontier.Foundations.Quantum.Pauli
@@ -35,7 +36,6 @@ cones in `CslibFrontier.Computability.Circuit.Quantum.LocalLightCone`.
   `⟨ψ| A B |ψ⟩ - ⟨ψ| A |ψ⟩ ⟨ψ| B |ψ⟩`.
 * `Cslib.Quantum.piProdState`: arbitrary unentangled product state `⨂_{i : Fin n} φ i` on `n`
   qudits or qubits (`Fin n → α`).
-* `Cslib.Quantum.ghzState`: the `n`-qubit GHZ / cat state `(|0^n⟩ + |1^n⟩) / √2`.
 
 ## Main results
 
@@ -496,16 +496,6 @@ end DiscreteDepthLB
 
 section GHZFamily
 
-/-- The `n`-qubit GHZ / cat state `(|0^n⟩ + |1^n⟩) / √2`. -/
-@[expose] noncomputable def ghzState (n : ℕ) : Qubits n :=
-  WithLp.toLp 2 fun x =>
-    if x = (fun _ => false) ∨ x = (fun _ => true) then (((Real.sqrt 2)⁻¹ : ℝ) : ℂ) else 0
-
-@[simp] theorem ghzState_apply (n : ℕ) (x : Fin n → Bool) :
-    (ghzState n).ofLp x =
-      if x = (fun _ => false) ∨ x = (fun _ => true) then (((Real.sqrt 2)⁻¹ : ℝ) : ℂ) else 0 :=
-  rfl
-
 private theorem sum_ghz_pair {α : Type*} [AddCommMonoid α] {n : ℕ} (hn : 1 ≤ n)
     (f : (Fin n → Bool) → α)
     (hf : ∀ x, x ≠ (fun _ => false) → x ≠ (fun _ => true) → f x = 0) :
@@ -514,14 +504,6 @@ private theorem sum_ghz_pair {α : Type*} [AddCommMonoid α] {n : ℕ} (hn : 1 �
       simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hx
       exact hf x hx.1 hx.2,
     Finset.sum_pair fun h => Bool.false_ne_true (congrFun h ⟨0, hn⟩)]
-
-theorem norm_ghzState {n : ℕ} (hn : 1 ≤ n) : ‖ghzState n‖ = 1 := by
-  refine (sq_eq_sq₀ (norm_nonneg _) zero_le_one).mp ?_
-  rw [EuclideanSpace.norm_sq_eq, sum_ghz_pair hn _ fun x h0 h1 => by
-    simp [not_or.mpr ⟨h0, h1⟩]]
-  simp only [ghzState_apply, true_or, or_true, ↓reduceIte, Complex.norm_real, Real.norm_eq_abs,
-    sq_abs, inv_pow, Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
-  norm_num
 
 private theorem singleQubitOp_mulVec_apply {n : ℕ} (i : Fin n) (M : Matrix Bool Bool ℂ)
     (v : (Fin n → Bool) → ℂ) (y : Fin n → Bool) :
