@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Data.Code.AlternantCode
-import Mathlib.Algebra.Polynomial.Div
 public import Mathlib.LinearAlgebra.Lagrange
 import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomonMDS
 import CslibFrontier.Foundations.Algebra.Polynomial.Div
@@ -51,11 +50,11 @@ theorem exists_constant_eval_ne_zero [Fintype F] (p : F[X]) (α : ι → F)
 
 /-- The polynomial check column at a finite locator. Its negative inverts
 `X - C a` modulo `f` when `f.eval a ≠ 0`. -/
-noncomputable def grsResidueColumn (f : F[X]) (a : F) : F[X] :=
+@[expose] noncomputable def grsResidueColumn (f : F[X]) (a : F) : F[X] :=
   C (f.eval a)⁻¹ * (f /ₘ (X - C a))
 
 /-- The sum of residue check columns weighted by the received word. -/
-noncomputable def grsResidueCheck (f : F[X]) (α w : ι → F) : F[X] :=
+@[expose] noncomputable def grsResidueCheck (f : F[X]) (α w : ι → F) : F[X] :=
   ∑ i, C (w i) * grsResidueColumn f (α i)
 
 /-- In the residue field polynomial presentation, the negative check column

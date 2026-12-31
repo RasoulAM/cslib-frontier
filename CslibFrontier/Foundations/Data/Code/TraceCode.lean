@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.Data.Code.AlternantCode
 public import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomonCode
 public import Mathlib.RingTheory.Trace.Defs
+import CslibFrontier.Foundations.Data.Code.Duality
 import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomonMDS
 import Mathlib.RingTheory.Trace.Basic
 
@@ -30,6 +31,10 @@ dual of an alternant code is the trace code of a GRS code (Problem 5.27(4)).
 * `Cslib.Code.orthogonal_subfieldSubcode`: Delsarte's theorem, `(C ∩ F^N)^⊥ = T(C^⊥)`.
 * `Cslib.Code.orthogonal_alternantCode`: the dual of an alternant code is a trace code of a GRS
   code.
+* `Cslib.Code.orthogonal_alternantCode_comp`: deleting coordinates of an alternant code punctures
+  its dual.
+* `Cslib.Code.orthogonal_alternantCode_narrow_eq_shortenLinear`: the dual of a narrow-sense
+  primitive alternant code is a shortened dual of the extended code.
 
 ## References
 
@@ -40,7 +45,7 @@ public section
 
 namespace Cslib.Code
 
-open Finset
+open Finset Polynomial
 
 variable {F E ι : Type*} [Field F] [Field E] [Algebra F E] [Fintype ι]
 
@@ -104,6 +109,65 @@ theorem orthogonal_alternantCode [FiniteDimensional F E] [Algebra.IsSeparable F 
   rw [alternantCode, orthogonal_subfieldSubcode, orthogonal_parityCheckCode,
     range_transpose_grsParityCheck]
 
+/-- Restricting the locators and multipliers of an alternant code along `emb` punctures its dual
+along `emb`. For all locators but `0` and multipliers `1`, the dual of a normalized primitive
+alternant code is the dual of the singly-extended one punctured at the locator `0` [Roth2006],
+Notes to Chapter 5, p. 181. -/
+theorem orthogonal_alternantCode_comp {κ : Type*} [Fintype κ] (α v : ι → E) (D : ℕ)
+    (emb : κ ↪ ι) :
+    Cslib.BitString.orthogonal (alternantCode F (α ∘ emb) (v ∘ emb) D) =
+      punctureLinear (Cslib.BitString.orthogonal (alternantCode F α v D)) emb := by
+  rw [alternantCode_comp, orthogonal_shortenLinear]
+
+/-- The dual of a narrow-sense primitive alternant code is the dual of the singly-extended
+normalized code of designed distance `D + 1`, shortened at the locator `0` [Roth2006], Notes to
+Chapter 5, p. 181. A dual word `Tr(β u(β))` extends by `0`. Conversely, if `Tr(u(0)) = 0` then
+`Tr(u(β)) = Tr(β w(β))` for `u = X w + u(0)`. -/
+theorem orthogonal_alternantCode_narrow_eq_shortenLinear [Fintype E]
+    [DecidableEq E] (D : ℕ) :
+    Cslib.BitString.orthogonal
+        (alternantCode F (Subtype.val : {β : E // β ≠ 0} → E) Subtype.val D) =
+      shortenLinear (Cslib.BitString.orthogonal (alternantCode F (id : E → E) 1 (D + 1)))
+        (Function.Embedding.subtype (· ≠ 0)) := by
+  have : Finite F := Finite.of_injective _ (algebraMap F E).injective
+  have := Fintype.ofFinite F
+  ext c
+  simp only [orthogonal_alternantCode, mem_traceCode, mem_shortenLinear,
+    mem_generalizedReedSolomon, mem_reedSolomon, Nat.add_sub_cancel]
+  constructor
+  · rintro ⟨_, ⟨_, ⟨u, hu, rfl⟩, rfl⟩, rfl⟩
+    refine ⟨_, ⟨_, ⟨X * u, ?_, rfl⟩, rfl⟩, funext fun β => ?_⟩
+    · rcases eq_or_ne u 0 with rfl | hu0
+      · rw [mul_zero, degree_zero]; exact WithBot.bot_lt_coe _
+      rw [← natDegree_lt_iff_degree_lt hu0] at hu
+      rw [← natDegree_lt_iff_degree_lt (mul_ne_zero X_ne_zero hu0), natDegree_X_mul hu0]
+      omega
+    · by_cases hβ : β = 0
+      · subst hβ
+        rw [extend_of_notMem _ _ fun j => j.property]
+        simp
+      · refine Eq.trans ?_ (extend_emb (Function.Embedding.subtype (· ≠ (0 : E))) _ ⟨β, hβ⟩).symm
+        simp
+  · rintro ⟨_, ⟨_, ⟨u, hu, rfl⟩, rfl⟩, h⟩
+    have h0 := congrFun h 0
+    rw [extend_of_notMem _ _ fun j => j.property] at h0
+    refine ⟨_, ⟨_, ⟨u.divX, ?_, rfl⟩, rfl⟩, funext fun β => ?_⟩
+    · rcases eq_or_ne u.divX 0 with h0 | h0
+      · rw [h0, degree_zero]; exact WithBot.bot_lt_coe _
+      have hu0 : u ≠ 0 := fun h => h0 (by rw [h, divX_zero])
+      rw [← natDegree_lt_iff_degree_lt hu0] at hu
+      rw [← natDegree_lt_iff_degree_lt h0, natDegree_divX_eq_natDegree_tsub_one]
+      have : u.natDegree ≠ 0 := fun h => h0 (divX_eq_zero_iff.2 (eq_C_of_natDegree_eq_zero h))
+      omega
+    · have hβ := congrFun h β.val
+      rw [show extend (Function.Embedding.subtype (· ≠ (0 : E))) c β.val = c β from
+        extend_emb _ _ β] at hβ
+      rw [← hβ]
+      have he : u.eval β.val = β.val * u.divX.eval β.val + u.eval 0 := by
+        conv_lhs => rw [← divX_mul_X_add u]
+        simp [mul_comm, coeff_zero_eq_eval_zero]
+      simp only [Pi.one_apply, one_mul, id] at h0 ⊢
+      rw [he, map_add, h0, add_zero]
 
 /-- If exactly one column multiplier has nonzero trace, the dual alternant
 code contains a word of weight one. It is the trace of the GRS word from the

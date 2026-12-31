@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Foundations.Data.Code.LinearConcatenation
 public import CslibFrontier.Foundations.Data.Code.ReedSolomon
 public import Mathlib.Analysis.SpecialFunctions.BinaryEntropy
-import CslibFrontier.Foundations.Data.Code.Concatenation
 import CslibFrontier.Foundations.Data.Code.GilbertVarshamov
 import CslibFrontier.Foundations.Data.Nat.Choose.Entropy
 import Mathlib.FieldTheory.Finite.Extension
@@ -131,10 +130,13 @@ theorem exists_linearConcatCode_zyablov (F : Type*) [Field F] [Fintype F] [Decid
   · rw [hmax, finrank_linearConcatCode (fun _ => hinj), hE, finrank_reedSolomon
       Function.injective_id hK, Nat.cast_mul, mul_comm _ ((n : ℝ) * _), mul_mul_mul_comm]
     exact mul_le_mul (Nat.le_ceil _) (Nat.le_ceil _) hNR.le (by positivity)
-  · have hdist : ∀ a b, a ≠ b → ⌊θ * n⌋₊ + 1 ≤ hammingDist (enc a) (enc b) :=
-      fun a b hab => natCast_lt_minDist_iff.mp hd _ (e a).property _ (e b).property (hinj.ne hab)
-    refine lt_of_lt_of_le ?_ (le_minDist_image_concat
-      (le_minDist_reedSolomon (F := E) Function.injective_id K) hdist)
+  · have hrange : (LinearMap.range enc : Set (Fin n → F)) ⊆ B := by
+      rintro _ ⟨a, rfl⟩
+      exact (e a).property
+    have hInner : ((⌊θ * n⌋₊ + 1 : ℕ) : ℕ∞) ≤ minDist (LinearMap.range enc : Set (Fin n → F)) :=
+      (Order.add_one_le_of_lt hd).trans (minDist_anti hrange)
+    refine lt_of_lt_of_le ?_ (le_minDist_linearConcatCode hinj
+      (le_minDist_reedSolomon (F := E) Function.injective_id K) hInner)
     rw [Nat.cast_lt, Nat.floor_lt (by positivity), Nat.cast_mul, Nat.cast_succ, Nat.cast_sub hK,
       Nat.cast_succ]
     have hD : δ / θ * N < N - (K : ℝ) + 1 := by

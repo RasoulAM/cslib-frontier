@@ -10,7 +10,9 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.McEliece.FiniteOW
 public import CslibFrontier.Crypto.Protocols.McEliece.Goppa.Distance
+public import CslibFrontier.Foundations.Data.Code.AlternantCode
 public import Mathlib.LinearAlgebra.Dimension.Finrank
+import CslibFrontier.Foundations.Data.Code.GRSResidueChecks
 
 /-!
 # `McEliece.FiniteCode` Construction from Binary Goppa Codes
@@ -18,10 +20,9 @@ public import Mathlib.LinearAlgebra.Dimension.Finrank
 This module bridges binary Goppa codes (`CslibFrontier.Crypto.Protocols.McEliece.Goppa`) to the
 exact dual-code package `Cslib.Crypto.Protocols.McEliece.FiniteCode`:
 
-1. **Classic Goppa dimension lower bound (`le_goppaDim_add_mul`)**: expanding each coefficient of
-   `goppaSyndrome P c` (degree `< t`) in a `ZMod 2`-basis of `F` of dimension `m` yields an explicit
-   `(t * m) × n` binary parity-check matrix `goppaExpandedParityMatrix` whose kernel is exactly
-   `goppaCode P`, proving `n ≤ goppaDim P + P.poly.natDegree * m` (`k ≥ n - m * t`).
+1. **Classic Goppa dimension lower bound (`le_goppaDim_add_mul`)**: the Goppa code is the
+   alternant code with multipliers `1 / g(αᵢ)` (`goppaCode_eq_alternantCode`), so the alternant
+   dimension bound gives `n ≤ goppaDim P + P.poly.natDegree * m` (`k ≥ n - m * t`).
 2. **Full-rank dual matrices (`goppaGenMatrix`, `goppaParityMatrix`)**: a `ZMod 2`-basis of
    `goppaCode P` defines `G : Matrix (Fin k) (Fin n) (ZMod 2)`, and a `ZMod 2`-basis of the
    quotient `(Fin n → ZMod 2) ⧸ goppaCode P` defines `H : Matrix (Fin r) (Fin n) (ZMod 2)` with
@@ -47,8 +48,6 @@ polynomial-time decoding.
 
 * `Cslib.Crypto.Protocols.McEliece.Goppa.goppaDim`, `.goppaCodim`: exact dimension `k` and
   co-dimension `r = n - k` of `goppaCode P`.
-* `Cslib.Crypto.Protocols.McEliece.Goppa.goppaExpandedParityMatrix`: `(t * m) × n` binary
-  parity-check matrix induced by a `ZMod 2`-basis of `F`.
 * `Cslib.Crypto.Protocols.McEliece.Goppa.goppaGenMatrix`, `.goppaParityMatrix`: full-rank dual
   matrices `(G, H)` for `goppaCode P`.
 * `Cslib.Crypto.Protocols.McEliece.Goppa.goppaSynDecode`, `.goppaDecode`: unique bounded-distance
@@ -60,6 +59,8 @@ polynomial-time decoding.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.McEliece.Goppa.goppaCode_eq_alternantCode`: a Goppa code is an alternant
+  code.
 * `Cslib.Crypto.Protocols.McEliece.Goppa.le_goppaDim_add_mul`: Goppa dimension lower bound
   `n ≤ k + t * m`.
 * `Cslib.Crypto.Protocols.McEliece.Goppa.parityCheckCode_goppaParityMatrix`,
@@ -73,8 +74,9 @@ polynomial-time decoding.
 ## References
 
 * [F. J. MacWilliams, N. J. A. Sloane, *The Theory of Error-Correcting Codes*]
-  [MacWilliamsSloane1977], Ch. 12, §3 (Goppa dimension bound and binary parity-check expansion;
-  internal page locator not verified).
+  [MacWilliamsSloane1977], Ch. 12, §3 (Goppa dimension bound; internal page locator not verified).
+* [R. M. Roth, *Introduction to Coding Theory*][Roth2006], Notes to Chapter 5, p. 182 (Goppa codes
+  as alternant codes).
 -/
 
 public section
@@ -105,74 +107,31 @@ theorem goppaDim_le (P : GoppaParams F n) : goppaDim P ≤ n := by
 theorem goppaDim_add_codim (P : GoppaParams F n) : goppaDim P + goppaCodim P = n :=
   Nat.add_sub_of_le (goppaDim_le P)
 
-/-! ### Expanded `(t * m) × n` binary parity-check matrix and Goppa dimension bound -/
+/-! ### Goppa codes as alternant codes, and the dimension bound -/
 
-/-- Explicit `(t * m) × n` binary Goppa parity-check matrix obtained by expanding each degree-`< t`
-coefficient of `invLinearMod P i` in a `ZMod 2`-basis `b : Module.Basis (Fin m) (ZMod 2) F`. -/
-@[expose] noncomputable def goppaExpandedParityMatrix [Algebra (ZMod 2) F] {m : ℕ}
-    (P : GoppaParams F n) (b : Module.Basis (Fin m) (ZMod 2) F) :
-    Matrix (Fin P.poly.natDegree × Fin m) (Fin n) (ZMod 2) :=
-  Matrix.of fun jl i => b.equivFun ((invLinearMod P i).coeff jl.fst.val) jl.snd
-
-private theorem smul_eq_zmodTwoHom_mul [Algebra (ZMod 2) F] (a : ZMod 2) (x : F) :
-    a • x = zmodTwoHom F a * x := by
-  have ha : a = 0 ∨ a = 1 := by
-    fin_cases a
-    · exact Or.inl rfl
-    · exact Or.inr rfl
-  rcases ha with rfl | rfl
-  · simp only [zero_smul, zmodTwoHom_zero, zero_mul]
-  · simp only [one_smul, zmodTwoHom_one, one_mul]
-
-/-- The kernel of `goppaExpandedParityMatrix P b` is exactly `goppaCode P`. -/
-theorem parityCheckCode_goppaExpandedParityMatrix [Algebra (ZMod 2) F] {m : ℕ}
-    (P : GoppaParams F n) (b : Module.Basis (Fin m) (ZMod 2) F) :
-    parityCheckCode (goppaExpandedParityMatrix P b) = goppaCode P := by
+/-- A binary Goppa code is the alternant code of designed distance `deg g + 1` whose column
+multipliers are `1 / g(αᵢ)` [Roth2006], Notes to Chapter 5, p. 182. -/
+theorem goppaCode_eq_alternantCode [Algebra (ZMod 2) F] (P : GoppaParams F n) :
+    goppaCode P = alternantCode (ZMod 2) P.support (fun i => (P.poly.eval (P.support i))⁻¹)
+      (P.poly.natDegree + 1) := by
   ext c
-  rw [mem_parityCheckCode_iff_forall_dotProduct, mem_goppaCode]
-  have hcoeff : ∀ (j : Fin P.poly.natDegree) (l : Fin m),
-      goppaExpandedParityMatrix P b (j, l) ⬝ᵥ c =
-        b.equivFun ((goppaSyndrome P c).coeff j.val) l := by
-    intro j l
-    have hsum : (goppaSyndrome P c).coeff j.val =
-        ∑ i : Fin n, c i • (invLinearMod P i).coeff j.val := by
-      rw [goppaSyndrome, ← Polynomial.lcoeff_apply, map_sum]
-      refine Finset.sum_congr rfl fun i _ => ?_
-      rw [Polynomial.lcoeff_apply, Polynomial.coeff_C_mul, smul_eq_zmodTwoHom_mul]
-    rw [hsum, map_sum, Finset.sum_apply]
-    simp only [goppaExpandedParityMatrix, Matrix.of_apply, dotProduct]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [map_smul, Pi.smul_apply, smul_eq_mul, mul_comm]
-  constructor
-  · intro hall
-    ext k
-    rw [Polynomial.coeff_zero]
-    by_cases hk : k < P.poly.natDegree
-    · apply b.equivFun.injective
-      rw [map_zero]
-      ext l
-      rw [Pi.zero_apply, ← hcoeff ⟨k, hk⟩ l]
-      exact hall (⟨k, hk⟩, l)
-    · have hlt := degree_goppaSyndrome_lt P c
-      rcases eq_or_ne (goppaSyndrome P c) 0 with hzero | hne
-      · rw [hzero, Polynomial.coeff_zero]
-      · have hnat : (goppaSyndrome P c).natDegree < P.poly.natDegree := by
-          rw [Polynomial.degree_eq_natDegree hne, Polynomial.degree_eq_natDegree P.poly_ne_zero]
-            at hlt
-          exact WithBot.coe_lt_coe.mp hlt
-        exact Polynomial.coeff_eq_zero_of_natDegree_lt (lt_of_lt_of_le hnat (Nat.le_of_not_lt hk))
-  · intro hzero jl
-    rw [hcoeff jl.fst jl.snd, hzero, Polynomial.coeff_zero, map_zero, Pi.zero_apply]
+  have h : goppaSyndrome P c =
+      -grsResidueCheck P.poly P.support (fun i => algebraMap (ZMod 2) F (c i)) := by
+    simp only [goppaSyndrome, invLinearMod, grsResidueCheck, grsResidueColumn, neg_mul, mul_neg,
+      sum_neg_distrib, Subsingleton.elim (algebraMap (ZMod 2) F) (zmodTwoHom F)]
+  rw [mem_goppaCode, h, neg_eq_zero, mem_alternantCode_iff_residueCheck_eq_zero]
 
 /-- **Classic Goppa dimension lower bound (`k ≥ n - m * t`)**: over a degree-`m` extension `F` of
 `𝔽₂`, `n ≤ goppaDim P + P.poly.natDegree * m`. -/
 theorem le_goppaDim_add_mul [Algebra (ZMod 2) F] {m : ℕ}
     (P : GoppaParams F n) (b : Module.Basis (Fin m) (ZMod 2) F) :
     n ≤ goppaDim P + P.poly.natDegree * m := by
-  have h := Cslib.Code.card_le_finrank_parityCheckCode_add (goppaExpandedParityMatrix P b)
-  rw [parityCheckCode_goppaExpandedParityMatrix, Fintype.card_fin, Fintype.card_prod,
-    Fintype.card_fin, Fintype.card_fin] at h
-  exact h
+  have := b.finiteDimensional_of_finite
+  have h := sub_le_finrank_alternantCode (F := ZMod 2) (D := P.poly.natDegree + 1) P.support
+    fun i => (P.poly.eval (P.support i))⁻¹
+  rw [← goppaCode_eq_alternantCode, ← goppaDim, Module.finrank_eq_card_basis b, Fintype.card_fin,
+    Fintype.card_fin, Nat.add_sub_cancel] at h
+  omega
 
 /-! ### Full-rank generator and parity-check matrices for `goppaCode P` -/
 

@@ -31,6 +31,7 @@ codes whose underlying GRS code is a conventional Reed–Solomon code [Roth2006]
 
 * `Cslib.Code.sub_le_finrank_alternantCode`: `k ≥ N - (D - 1) m`, (5.10), for any locators
   and multipliers.
+* `Cslib.Code.alternantCode_comp`: deleting coordinates shortens an alternant code.
 * `Cslib.Code.le_minDist_alternantCode`: `d ≥ D` for distinct locators and nonzero multipliers.
 * `Cslib.Code.bchCode_eq_parityCheckCode_grsParityCheck`: the BCH code over `E` itself is
   Roth's conventional Reed–Solomon code, [Roth2006], §5.2.
@@ -60,6 +61,13 @@ parity-check matrix (5.1) of `D - 1` rows. The definition imposes no condition o
 @[expose] noncomputable def alternantCode {ι : Type*} [Fintype ι] (α v : ι → E) (D : ℕ) :
     Submodule F (ι → F) :=
   subfieldSubcode F (parityCheckCode (grsParityCheck α v (D - 1)))
+
+/-- Restricting the locators and multipliers of an alternant code along an embedding shortens it. -/
+theorem alternantCode_comp {ι κ : Type*} [Fintype ι] [Fintype κ] (α v : ι → E) (D : ℕ)
+    (emb : κ ↪ ι) :
+    alternantCode F (α ∘ emb) (v ∘ emb) D = shortenLinear (alternantCode F α v D) emb := by
+  rw [alternantCode, alternantCode, shortenLinear_subfieldSubcode, shortenLinear_parityCheckCode]
+  rfl
 
 /-- **Dimension of alternant codes** [Roth2006], (5.10): `k ≥ N - (D - 1) m` with `m = [E : F]`.
 As in Roth, this counts the `(D - 1) m` rows of the expanded parity-check matrix (5.9). No

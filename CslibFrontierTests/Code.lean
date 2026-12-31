@@ -9,11 +9,13 @@ import CslibFrontier.Foundations.Data.Code.BinaryBCH
 import CslibFrontier.Foundations.Data.Code.BinaryCyclicSyndrome
 import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.RoosBCHBounds
 import CslibFrontier.Foundations.Data.Code.CRC
+import CslibFrontier.Foundations.Data.Code.ConcatenatedBursts
 import CslibFrontier.Foundations.Data.Code.CyclicDecodingDistance
 import CslibFrontier.Foundations.Data.Code.CyclicHamming
 import CslibFrontier.Foundations.Data.Code.CyclicReedSolomon
 import CslibFrontier.Foundations.Data.Code.DoubleErrorDecoding
 import CslibFrontier.Foundations.Data.Code.ErasureDistance
+import CslibFrontier.Foundations.Data.Code.ExtendedGRSSystematic
 import CslibFrontier.Foundations.Data.Code.GeneratorMatrix
 import CslibFrontier.Foundations.Data.Code.Hadamard
 import CslibFrontier.Foundations.Data.Code.HammingBound
@@ -63,8 +65,9 @@ with two errors, the largest number it corrects
 at that length and dimension; the bound of `16` words on a binary code of length `8` and
 minimum distance `4`, from the Hamming bound at length `7` through the parity extension; the
 decoder for two errors on a code of length `15`, its failure on three errors, and its need for
-distinct nonzero locators; and an irreducible quadratic and the roots of `X ^ 2 ^ n - X` over
-`GF(2)`.
+distinct nonzero locators; a binary code of length `105`, dimension `44` and distance at least `15`
+by concatenation over `GF(16)`; a systematic row with infinity as its information locator; and an
+irreducible quadratic and the roots of `X ^ 2 ^ n - X` over `GF(2)`.
 -/
 
 namespace CslibFrontierTests.Code
@@ -1156,6 +1159,38 @@ example : ∃ α : FiniteField.Extension (GaloisField 2 2) 2 3, orderOf α = 9 :
   exact exists_orderOf_eq_nine_of_finrank_eq_three (F := GaloisField 2 2)
     (by rw [← Nat.card_eq_fintype_card]; exact GaloisField.card 2 2 (by decide))
     (FiniteField.finrank_extension _ 2 3)
+
+/-- Fifteen elements of `GF(16)` and the `[7, 4, 3]` inner code give a binary code of length `105`,
+dimension `44` and distance at least `15`. -/
+example : ∃ C : Submodule (ZMod 2) (Fin 15 × Fin 7 → ZMod 2),
+    Module.finrank (ZMod 2) C = 44 ∧ (15 : ℕ∞) ≤ minDist (C : Set (Fin 15 × Fin 7 → ZMod 2)) := by
+  have := Fintype.ofFinite (GaloisField 2 4)
+  have hcard : Fintype.card (GaloisField 2 4) = 16 := by
+    rw [← Nat.card_eq_fintype_card, GaloisField.card 2 4 (by decide)]; norm_num
+  obtain ⟨α⟩ := Function.Embedding.nonempty_of_card_le (α := Fin 15) (β := GaloisField 2 4)
+    (by rw [hcard, Fintype.card_fin]; omega)
+  have hE : Module.finrank (ZMod 2) (GaloisField 2 4) = 4 := GaloisField.finrank 2 (by decide)
+  obtain ⟨enc, hinj, hd⟩ := exists_burst_inner_encoder hE (b := 7) (d := 3)
+    (Or.inr (Or.inl ⟨rfl, rfl⟩))
+  obtain ⟨hdim, hdist, -⟩ := concatenated_burst_code_parameters (width := 11) hE α.injective
+    (v := 1) (fun _ => one_ne_zero) (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)) hinj hd
+  exact ⟨_, hdim, hdist⟩
+
+/-- A systematic row whose information position has the locator infinity is an extended Cauchy
+row. -/
+example : ∃ (x : Fin 1 → ZMod 5) (y : Fin 0 → ZMod 5) (s : Fin 1 → ZMod 5) (t : Fin 0 → ZMod 5)
+    (u : ZMod 5), u ≠ 0 ∧ (fun _ _ => 1 : Matrix (Fin 1) (Option (Fin 1 ⊕ Fin 0)) (ZMod 5)) =
+      extendedCauchySystematic x y s t u := by
+  let loc : Option (Fin 1 ⊕ Fin 0) → Option (ZMod 5) := fun j => if j = none then some 0 else none
+  have hG : (fun _ _ => 1 : Matrix (Fin 1) (Option (Fin 1 ⊕ Fin 0)) (ZMod 5)) =
+      grsProjectiveParityCheck loc 1 1 := by
+    ext i j
+    fin_cases i
+    rcases j with _ | j <;> simp [grsProjectiveParityCheck, loc]
+  obtain ⟨x, y, s, t, u, -, -, -, -, -, hu, h⟩ :=
+    exists_extendedCauchy_of_projectiveGRS_systematic (k := 1) (r := 0) (loc := loc) (by decide)
+      (v := 1) (fun _ => one_ne_zero) (fun _ _ => 1) (by decide) (by rw [hG])
+  exact ⟨x, y, s, t, u, hu, h⟩
 
 end RothChapterFive
 

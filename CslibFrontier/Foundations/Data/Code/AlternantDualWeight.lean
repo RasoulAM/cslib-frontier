@@ -204,9 +204,9 @@ theorem le_hammingNorm_of_mem_orthogonal_alternantCode {D : ℕ} {c : E → ZMod
 
 /-- **Narrow-sense primitive case** [Roth2006], Corollary 5.5. For the alternant code over
 `ZMod p` whose locators and multipliers are the nonzero elements of `E`, every nonzero dual word
-`c` satisfies `|(p - 1)|E|/p - w(c)| ≤ D(p - 1)√|E|/p`. A dual word `Tr(β u(β))` extends by `0`
-at `β = 0` to a dual word of the singly-extended code of designed distance `D + 1`, which is not
-constant because it vanishes at `0` and is nonzero. -/
+`c` satisfies `|(p - 1)|E|/p - w(c)| ≤ D(p - 1)√|E|/p`. Its extension by `0` is a dual word of the
+singly-extended code of designed distance `D + 1`, which is not constant because it vanishes at `0`
+and is nonzero. -/
 theorem weight_mem_orthogonal_alternantCode_narrow [DecidableEq E] {D : ℕ}
     {c : {β : E // β ≠ 0} → ZMod p}
     (hc : c ∈ Cslib.BitString.orthogonal
@@ -214,36 +214,13 @@ theorem weight_mem_orthogonal_alternantCode_narrow [DecidableEq E] {D : ℕ}
     (hc0 : c ≠ 0) :
     |((p - 1) * Fintype.card E / p : ℝ) - hammingNorm c| ≤
       D * (p - 1) * Real.sqrt (Fintype.card E) / p := by
-  rw [orthogonal_alternantCode, mem_traceCode] at hc
-  obtain ⟨z, hz, rfl⟩ := hc
-  obtain ⟨x, hx, rfl⟩ := mem_generalizedReedSolomon.1 hz
-  obtain ⟨u, hu, rfl⟩ := mem_reedSolomon.1 hx
-  set c' : E → ZMod p := fun β => Algebra.trace (ZMod p) E ((X * u).eval β)
-  have hc' : c' ∈ Cslib.BitString.orthogonal (alternantCode (ZMod p) (id : E → E) 1 (D + 1)) := by
-    refine (mem_orthogonal_alternantCode_id_one p E).2 ⟨X * u, ?_, rfl⟩
-    by_cases hu0 : u = 0
-    · simp [hu0]
-    rw [degree_mul, degree_X, degree_eq_natDegree hu0] at *
-    have h1 : u.natDegree < D - 1 := by exact_mod_cast hu
-    rw [show D + 1 - 1 = D by omega]
-    exact_mod_cast (by omega : 1 + u.natDegree < D)
-  have hw : hammingNorm c' = hammingNorm (fun β : {β : E // β ≠ 0} =>
-      Algebra.trace (ZMod p) E (β.val * u.eval β.val)) := by
-    simp only [hammingNorm, c', eval_mul, eval_X]
-    refine card_bij' (fun β hβ => ⟨β, fun h => (mem_filter.1 hβ).2 (by simp [h])⟩)
-      (fun β _ => β.val) (by simp) (by simp) (by simp) (by simp)
-  rcases weight_mem_orthogonal_alternantCode p E hc' with ⟨b, hb⟩ | h
-  · refine absurd ?_ hc0
-    have hb0 : b = 0 := by
-      simpa [c'] using (congrFun hb 0).symm
-    funext β
-    have := congrFun hb β.val
-    simp only [c', eval_mul, eval_X, hb0] at this
-    simpa using this
-  · rw [hw] at h
-    push_cast at h
-    convert h using 2
-    ring
+  rw [orthogonal_alternantCode_narrow_eq_shortenLinear, mem_shortenLinear] at hc
+  rcases weight_mem_orthogonal_alternantCode p E hc with ⟨b, hb⟩ | h
+  · have hb0 : b = 0 := (congrFun hb 0).symm.trans (extend_of_notMem _ _ fun j => j.property)
+    refine absurd (funext fun β => ?_) hc0
+    rw [← extend_emb (Function.Embedding.subtype (· ≠ (0 : E))) c β, hb, hb0, Pi.zero_apply]
+  · rw [hammingNorm_extend] at h
+    simpa only [Nat.cast_add, Nat.cast_one, add_sub_cancel_right] using h
 
 /-- The distance form of [Roth2006], Corollary 5.5: take the integer ceiling
 of the lower endpoint of the narrow-sense dual weight interval. -/

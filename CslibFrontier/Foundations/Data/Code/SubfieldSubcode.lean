@@ -27,6 +27,7 @@ parity-check matrix of `C` in coordinates over a basis of `E / F` [Roth2006], (5
 
 ## Main results
 
+* `Cslib.Code.shortenLinear_subfieldSubcode`: shortening commutes with taking subfield subcodes.
 * `Cslib.Code.minDist_le_minDist_subfieldSubcode`: the minimum distance does not decrease.
 * `Cslib.Code.sub_le_finrank_subfieldSubcode`: `N - m (N - K) ≤ dim_F (C ∩ F ^ ι)`.
 * `Cslib.Code.parityCheckCode_basisExpand`: the matrix expanded in a basis of `E / F`
@@ -51,6 +52,17 @@ noncomputable def subfieldSubcode (C : Submodule E (ι → E)) : Submodule F (ι
 
 theorem mem_subfieldSubcode {C : Submodule E (ι → E)} {x : ι → F} :
     x ∈ subfieldSubcode F C ↔ (fun i => algebraMap F E (x i)) ∈ C := Iff.rfl
+
+/-- Shortening commutes with taking the subfield subcode. -/
+theorem shortenLinear_subfieldSubcode {κ : Type*} (C : Submodule E (ι → E)) (emb : κ ↪ ι) :
+    shortenLinear (subfieldSubcode F C) emb = subfieldSubcode F (shortenLinear C emb) := by
+  ext c
+  have h : (fun i => algebraMap F E (extend emb c i)) =
+      extend emb fun k => algebraMap F E (c k) := funext fun i => by
+    rw [extend_eq, Function.apply_extend (algebraMap F E), extend_eq]
+    congr 1
+    exact funext fun _ => map_zero _
+  rw [mem_shortenLinear, mem_subfieldSubcode, mem_subfieldSubcode, h, mem_shortenLinear]
 
 /-- A subfield subcode has at least the minimum distance of the code. -/
 theorem minDist_le_minDist_subfieldSubcode [Fintype ι] [DecidableEq F] [DecidableEq E]

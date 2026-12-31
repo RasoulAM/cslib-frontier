@@ -112,14 +112,8 @@ theorem exists_roth_quaternary_concatenation [Fintype F] [DecidableEq F]
   have hOuter := finrank_minDist_bchCode_self hα 0 (δ := 3) (by decide) (by decide)
   refine ⟨enc, hinj, hrange ▸ hdInner, ?_, ?_⟩
   · rw [finrank_linearConcatCode (fun _ => hinj), hE, hOuter.1]
-  · have hD : (3 : ℕ∞) ≤ minDist (bchCode E 9 α 0 3 : Set (Fin 9 → E)) :=
-      hOuter.2.ge
-    change ((3 * 3 : ℕ) : ℕ∞) ≤
-      minDist (concat enc '' (bchCode E 9 α 0 3 : Set (Fin 9 → E)))
-    refine le_minDist_image_concat hD fun a b hab => ?_
-    have h := (le_minDist_iff.mp hdInner.ge) (enc a) (e a).property (enc b)
-      (e b).property (hinj.ne hab)
-    exact_mod_cast h
+  · exact le_minDist_linearConcatCode (dOut := 3) (dIn := 3) hinj hOuter.2.ge
+      (hrange ▸ hdInner.ge)
 
 
 omit [Field F] [Algebra F E] in
