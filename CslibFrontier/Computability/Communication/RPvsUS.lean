@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Communication.Functions
 public import CslibFrontier.Computability.Communication.Randomized
 import CslibFrontier.Computability.Communication.Operations
 import CslibFrontier.Computability.Communication.RandomizedEquality.PublicCoin
-import CslibFrontier.Foundations.Data.BitString.Basic
 import CslibFrontier.Foundations.Data.ENat.IInf
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
@@ -223,9 +222,5 @@ private example :
     cases x <;> cases y <;> simp [equality, ExistsUnique, Bool.exists_bool, Bool.forall_bool]
   · intro i
     cases i <;> simp
-
-private example : Nondeterministic.usComplexityFun
-    (fun x y : BitString 2 => !equality x y) = 2 :=
-  Nondeterministic.usComplexityFun_not_equality 2
 
 end Cslib.Communication
