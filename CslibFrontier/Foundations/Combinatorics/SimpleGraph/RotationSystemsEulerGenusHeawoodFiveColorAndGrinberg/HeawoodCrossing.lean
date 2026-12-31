@@ -19,7 +19,7 @@ import Mathlib.Tactic.Lemma
 # Combinatorial Crossing-Paths Obstruction for Planar Rotation Systems
 
 Proves the pure rotation-system crossing obstruction underlying Heawood's Planar Five-Color
-Theorem: around a degree-`5` vertex `v` in a planar (`eulerGenus = 0`) rotation system `R`,
+Theorem: around a degree-`5` vertex `v` in a planar (`orientableGenus = 0`) rotation system `R`,
 two vertex-disjoint simple paths connecting opposite pairs `(d0, d2)` and `(d1, d3)` in the
 cyclic rotation order at `v` cannot simultaneously exist (`crossing_kempe_false`).
 
@@ -32,9 +32,9 @@ cyclic rotation order at `v` cannot simultaneously exist (`crossing_kempe_false`
 
 The proof forms the crossing spanning subgraph `crossingSubgraph` from two closed loops
 `v :: (ps ++ [v])` and `v :: (qs ++ [v])`, extracts an order-preserving rotation system `Rc` via
-`exists_rot_of_le`, and computes `eulerGenus Rc = 1` directly (a single face orbit around the four
-alternating spokes, with all vertices outside `{v} ∪ ps ∪ qs` isolated), contradicting genus
-monotonicity from `eulerGenus R = 0`.
+`exists_rot_of_le`, and computes `orientableGenus Rc = 1` directly (a single face orbit around the
+four alternating spokes, with all vertices outside `{v} ∪ ps ∪ qs` isolated), contradicting genus
+monotonicity from `orientableGenus R = 0`.
 -/
 
 public section
@@ -315,8 +315,8 @@ private lemma crossingLoop_rev_orbit (R : GraphRotationSystem H) (v : W) (xs ys 
 
 /-- Pure combinatorial crossing-paths genus-`1` lemma: the crossing subgraph of two
 vertex-disjoint simple paths `ps` and `qs` joined to a hub `v` whose rotation orders the four
-spokes `ps[0] → qs[0] → ps[p-1] → qs[q-1]` has `eulerGenus Rc = 1`. -/
-private lemma crossing_paths_eulerGenus_eq_one (v : W) (ps qs : List W)
+spokes `ps[0] → qs[0] → ps[p-1] → qs[q-1]` has `orientableGenus Rc = 1`. -/
+private lemma crossing_paths_orientableGenus_eq_one (v : W) (ps qs : List W)
     (hp2 : 2 ≤ ps.length) (hq2 : 2 ≤ qs.length)
     (hp_nd : ps.Nodup) (hq_nd : qs.Nodup)
     (hv_not_p : v ∉ ps) (hv_not_q : v ∉ qs) (hdisj : ∀ x ∈ ps, x ∉ qs)
@@ -334,7 +334,7 @@ private lemma crossing_paths_eulerGenus_eq_one (v : W) (ps qs : List W)
     (hrot0 : Rc.rot ⟨(v, ps[0]), hv_p0⟩ = ⟨(v, qs[0]), hv_q0⟩)
     (hrot1 : Rc.rot ⟨(v, qs[0]), hv_q0⟩ = ⟨(v, ps[ps.length - 1]), hv_pl⟩)
     (hrot2 : Rc.rot ⟨(v, ps[ps.length - 1]), hv_pl⟩ = ⟨(v, qs[qs.length - 1]), hv_ql⟩) :
-    eulerGenus Rc = 1 := by
+    orientableGenus Rc = 1 := by
   let Hc := crossingSubgraph (closedLoop v ps) (closedLoop v qs) hp_ne hq_ne
   let d0 : Hc.Dart := ⟨(v, ps[0]), hv_p0⟩
   have hdisj' : ∀ x ∈ qs, x ∉ ps := fun x hq hp => hdisj x hp hq
@@ -462,7 +462,7 @@ private lemma crossingSubgraph_rot_step {Hc : SimpleGraph W} [DecidableRel Hc.Ad
 /-- Standalone contradiction from two crossing vertex-disjoint simple paths joining opposite pairs
 `(d0, R.rot^[2] d0)` and `(R.rot d0, R.rot^[3] d0)` around a degree-`5` vertex `d0.fst` in a planar
 rotation system `R`. -/
-lemma crossing_kempe_false (R : GraphRotationSystem H) (hplan : eulerGenus R = 0)
+lemma crossing_kempe_false (R : GraphRotationSystem H) (hplan : orientableGenus R = 0)
     (d0 : H.Dart) (hp_per : R.rot^[5] d0 = d0)
     (ps qs : List W) (hp_nd : ps.Nodup) (hq_nd : qs.Nodup)
     (hv_not_p : d0.fst ∉ ps) (hv_not_q : d0.fst ∉ qs) (hdisj : ∀ x ∈ ps, x ∉ qs)
@@ -532,7 +532,7 @@ lemma crossing_kempe_false (R : GraphRotationSystem H) (hplan : eulerGenus R = 0
     subst hx
     subst hy
     exact crossingSubgraph_rot_step R Rc hle_c v d0 hfst_i hord_c k hvx hvy
-  have hg1 : eulerGenus Rc = 1 := crossing_paths_eulerGenus_eq_one v ps qs hp2 hq2 hp_nd hq_nd
+  have hg1 := crossing_paths_orientableGenus_eq_one v ps qs hp2 hq2 hp_nd hq_nd
     hv_not_p hv_not_q hdisj _ _ Rc hv_p0 hv_q0 hv_pl hv_ql
     (hstep 0 hp0' hq0' hv_p0 hv_q0) (hstep 1 hq0' hpl' hv_q0 hv_pl)
     (hstep 2 hpl' hql' hv_pl hv_ql)

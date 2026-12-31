@@ -294,7 +294,7 @@ private lemma hamiltonianCycle_edges_subset_and_card {v₀ : V} {w : G.Walk v₀
 /-- Base case of Grinberg's partition: a planar connected Hamiltonian graph with `E = V` (a pure
 `V`-cycle) has exactly two faces, each of length `V`. -/
 private lemma grinberg_partition_hamiltonian_cycle (R : GraphRotationSystem G)
-    (hconn : G.Connected) (hplan : eulerGenus R = 0)
+    (hconn : G.Connected) (hplan : orientableGenus R = 0)
     {v₀ : V} {w : G.Walk v₀ v₀} (hw : w.IsHamiltonianCycle)
     (hE_eq : G.edgeFinset.card = Fintype.card V) :
     ∃ Fin_set Fout_set : Finset (Finset G.Dart),
@@ -514,7 +514,7 @@ private lemma grinberg_partition_lift_face_split (R : GraphRotationSystem G)
 
 private lemma grinberg_partition :
     ∀ k : ℕ, ∀ {G : SimpleGraph V} [DecidableRel G.Adj] (R : GraphRotationSystem G)
-      (_hconn : G.Connected) (_hplan : eulerGenus R = 0)
+      (_hconn : G.Connected) (_hplan : orientableGenus R = 0)
       {v₀ : V} {w : G.Walk v₀ v₀} (_hw : w.IsHamiltonianCycle),
       G.edgeFinset.card - Fintype.card V = k →
       ∃ Fin_set Fout_set : Finset (Finset G.Dart),
@@ -566,8 +566,8 @@ private lemma grinberg_partition :
     have hconn' : G'.Connected := hw'.connected
     have hdel_laws := (euler_poincare_and_deleteEdge_laws R).right.right.right.left huv
     have hE' : G'.edgeFinset.card + 1 = G.edgeFinset.card := hdel_laws.left
-    have hplan' : eulerGenus R' = 0 := by
-      have hle : eulerGenus R' ≤ eulerGenus R := hdel_laws.right.left
+    have hplan' : orientableGenus R' = 0 := by
+      have hle : orientableGenus R' ≤ orientableGenus R := hdel_laws.right.left
       omega
     have hcomp1 : graphCompCount G = 1 := hbasic.right.left.mpr hconn
     have hcomp1' : graphCompCount G' = 1 :=
@@ -577,7 +577,7 @@ private lemma grinberg_partition :
       intro hsame
       have hfc : faceCount R' = faceCount R + 1 := (faceCount_deleteEdgeRot_cases R huv).right hsame
       have heul := (euler_poincare_and_deleteEdge_laws R).right.right.left
-      have heul' : Fintype.card V + faceCount R' + 2 * eulerGenus R' =
+      have heul' : Fintype.card V + faceCount R' + 2 * orientableGenus R' =
           G'.edgeFinset.card + 2 * graphCompCount G' :=
         (euler_poincare_and_deleteEdge_laws R').right.right.left
       omega
@@ -611,7 +611,7 @@ families `Fin_set, Fout_set` satisfying `∑ O ∈ Fin_set, (O.card - 2) = V - 2
 `∑ O ∈ Fout_set, (O.card - 2) = V - 2`, and the signed degree-weighted balance equation
 `∑ k, (k - 2) * (f'_k - f''_k) = 0`. -/
 theorem grinberg_hamiltonian_face_identity (R : GraphRotationSystem G)
-    (hconn : G.Connected) (hplan : eulerGenus R = 0)
+    (hconn : G.Connected) (hplan : orientableGenus R = 0)
     {v₀ : V} {w : G.Walk v₀ v₀} (hw : w.IsHamiltonianCycle) :
     ∃ Fin_set Fout_set : Finset (Finset G.Dart),
       Disjoint Fin_set Fout_set ∧

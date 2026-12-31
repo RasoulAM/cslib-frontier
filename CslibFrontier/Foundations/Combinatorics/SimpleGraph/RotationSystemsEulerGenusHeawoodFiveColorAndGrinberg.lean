@@ -19,14 +19,15 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.RotationSystem
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.RotationSystemsEulerGenusHeawoodFiveColorAndGrinberg.ToroidalAndPlatonic
 
 /-!
-# Combinatorial Rotation Systems, Euler Genus, Platonic Maps, Heawood, and Grinberg
+# Combinatorial Rotation Systems, Orientable and Euler Genus, Platonic Maps, Heawood, and Grinberg
 
 Umbrella module re-exporting the computable (`0` `noncomputable` public declarations), zero-`Real`,
 zero-`Complex`, and zero-topology development of orientable combinatorial map theory on polymorphic
 finite simple graphs `SimpleGraph V`:
 
 * `RotationSystems`: computable permutation orbits, connected components, `GraphRotationSystem`,
-  face orbits (`faceNext`, `dartFaceSet`, `faceCount`), `eulerGenus`, and basic handshake laws.
+  face orbits (`faceNext`, `dartFaceSet`, `faceCount`), `eulerGenus` (`2 c - χ`),
+  `orientableGenus` (`g`), and basic handshake laws.
 * `EulerPoincare`: single-edge deletion (`deleteEdgeRot`) and the unconditional Euler–Poincaré
   identity `V + F + 2 g = E + 2 c` with its edge-deletion trichotomy.
 * `PlanarGenusBounds`: `IsCombPlanar`, edge-closed component splitting, planar and bounded-genus

@@ -132,12 +132,30 @@ def cycle4Multi : FinLoopMultigraph 4 4 where
     | ⟨2, _⟩ => 3
     | ⟨3, _⟩ => 0
 
+/-- Cubic `2`-vertex multigraph with a self-loop at each vertex joined by a bridge edge. -/
+def cubicBridgeLoops : FinLoopMultigraph 2 3 where
+  tail
+    | ⟨0, _⟩ | ⟨2, _⟩ => 0
+    | ⟨1, _⟩ => 1
+  head
+    | ⟨0, _⟩ => 0
+    | ⟨1, _⟩ | ⟨2, _⟩ => 1
+
 /-- Definitional `@[expose]` check for `IsLooplessMulti`. -/
 example : IsLooplessMulti bridgeK2 ↔ ∀ e : Fin 1, bridgeK2.tail e ≠ bridgeK2.head e := Iff.rfl
 
 /-- Definitional `@[expose]` check for `IsMultiForest`. -/
 example : IsMultiForest triangleMulti {0, 1} ↔
     ({0, 1} : Finset (Fin 3)).card + multiCompCount triangleMulti {0, 1} = 3 := Iff.rfl
+
+/-- Definitional `@[expose]` check for `IsProperMultiEdgeColorable`. -/
+example : IsProperMultiEdgeColorable k4Multi 3 ↔
+    IsLooplessMulti k4Multi ∧
+      ∃ col : Fin 6 → Fin 3, ∀ e₁ e₂ : Fin 6, e₁ ≠ e₂ →
+        (k4Multi.tail e₁ = k4Multi.tail e₂ ∨ k4Multi.tail e₁ = k4Multi.head e₂ ∨
+          k4Multi.head e₁ = k4Multi.tail e₂ ∨ k4Multi.head e₁ = k4Multi.head e₂) →
+        col e₁ ≠ col e₂ :=
+  Iff.rfl
 
 /-- Definitional `@[expose]` check for `IsMultiKFactor`. -/
 example : IsMultiKFactor triangleMulti 2 Finset.univ ↔
@@ -362,12 +380,32 @@ theorem witness_tait_and_petersen_snark :
     | ⟨0, _⟩ | ⟨5, _⟩ => 0
     | ⟨1, _⟩ | ⟨4, _⟩ => 1
     | ⟨2, _⟩ | ⟨3, _⟩ => 2
-  have hk4_col : IsProperMultiEdgeColorable k4Multi 3 := ⟨col, by decide⟩
+  have hk4_col : IsProperMultiEdgeColorable k4Multi 3 := ⟨by decide, col, by decide⟩
   have hk4_flow : HasNowhereZeroIntFlow k4Multi 4 :=
-    (tait_cubic_four_flow_iff_three_edge_colorable k4Multi (by decide) (by decide)).mpr hk4_col
+    (tait_cubic_four_flow_iff_three_edge_colorable k4Multi (by decide)).mpr hk4_col
   rcases petersenSnarkMulti_flow_sharpness with
     ⟨hloop, _, h3, _, _, _, hno4, hno3c, h5⟩
   exact ⟨hk4_flow, hloop, h3, hno4, hno3c, h5⟩
+
+/-- Self-loop boundary witnesses for `IsProperMultiEdgeColorable` and Tait's theorem:
+`oneVertOneLoop` (degree `2`) admits no proper edge-coloring for any palette size `c`, and
+`cubicBridgeLoops` (cubic with loops and a bridge) admits neither a proper `2`- or
+`3`-edge-coloring nor a nowhere-zero `4`-flow. -/
+theorem witness_edge_coloring_self_loop_boundaries :
+    multiVertDegree oneVertOneLoop 0 = 2 ∧
+      (∀ c : ℕ, ¬ IsProperMultiEdgeColorable oneVertOneLoop c) ∧
+      (∀ v : Fin 2, multiVertDegree cubicBridgeLoops v = 3) ∧
+      ¬ IsLooplessMulti cubicBridgeLoops ∧
+      ¬ IsProperMultiEdgeColorable cubicBridgeLoops 2 ∧
+      ¬ IsProperMultiEdgeColorable cubicBridgeLoops 3 ∧
+      ¬ HasNowhereZeroIntFlow cubicBridgeLoops 4 := by
+  have hno_loop_one : ¬ IsLooplessMulti oneVertOneLoop := by decide
+  have hno_loop_cubic : ¬ IsLooplessMulti cubicBridgeLoops := by decide
+  have hcubic_deg : ∀ v : Fin 2, multiVertDegree cubicBridgeLoops v = 3 := by decide
+  have hno_col3 : ¬ IsProperMultiEdgeColorable cubicBridgeLoops 3 := fun h => hno_loop_cubic h.1
+  exact ⟨by decide, fun _ h => hno_loop_one h.1, hcubic_deg, hno_loop_cubic,
+    fun h => hno_loop_cubic h.1, hno_col3, fun h4 =>
+      hno_col3 ((tait_cubic_four_flow_iff_three_edge_colorable cubicBridgeLoops hcubic_deg).mp h4)⟩
 
 /-- Petersen's `2`-factorization across `r = 0`, `1`-vertex loops, doubled triangle, and
 disconnected `4`-regular multigraphs with parallel edges and self-loops. -/

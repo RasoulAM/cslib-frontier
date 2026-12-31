@@ -157,7 +157,7 @@ private theorem petersen_not_three_flow : ¬ HasNowhereZeroIntFlow petersenSnark
 
 private theorem petersen_not_three_edge_colorable :
     ¬ IsProperMultiEdgeColorable petersenSnarkMulti 3 := by
-  rintro ⟨col, hcol⟩
+  rintro ⟨-, col, hcol⟩
   let S : Finset (Fin 10) := {0, 1, 2, 3, 4}
   have hcut : colorToV4 (col 5) + (colorToV4 (col 6) + (colorToV4 (col 7) +
       (colorToV4 (col 8) + colorToV4 (col 9)))) = 0 := by
@@ -214,7 +214,7 @@ theorem petersenSnarkMulti_flow_sharpness :
       (petersen_deg_three 0 ▸ (veblen_two_flow_iff_even_degree _).1.mp h2 0),
    petersen_not_three_flow,
    fun h4 => petersen_not_three_edge_colorable
-    ((tait_cubic_four_flow_iff_three_edge_colorable _ petersen_loopless petersen_deg_three).mp h4),
+    ((tait_cubic_four_flow_iff_three_edge_colorable _ petersen_deg_three).mp h4),
    petersen_not_three_edge_colorable,
    ⟨fun v => by fin_cases v <;> decide, fun e => by fin_cases e <;> decide⟩⟩
 

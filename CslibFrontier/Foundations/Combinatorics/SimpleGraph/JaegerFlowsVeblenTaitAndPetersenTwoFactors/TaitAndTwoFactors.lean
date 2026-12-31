@@ -15,13 +15,14 @@ import CslibFrontier.Foundations.Combinatorics.SimpleGraph.JaegerFlowsVeblenTait
 # Tait's Cubic `4`-Flow Equivalence and Petersen's `2`-Factorization Theorem
 
 Proves P. G. Tait's equivalence (1880) between nowhere-zero `4`-flows and proper `3`-edge-colorings
-on loopless cubic multigraphs, and J. Petersen's `2`-factorization theorem (1891) decomposing every
-finite `2 r`-regular multigraph into `r` pairwise edge-disjoint spanning `2`-factors.
+on cubic multigraphs (self-loops rule out both sides), and J. Petersen's `2`-factorization theorem
+(1891) decomposing every finite `2 r`-regular multigraph into `r` pairwise edge-disjoint spanning
+`2`-factors.
 
 ## Main results
 
 * `tait_cubic_four_flow_iff_three_edge_colorable`: Tait's equivalence between nowhere-zero `4`-flows
-  and proper `3`-edge-colorings on loopless cubic multigraphs.
+  and proper `3`-edge-colorings on cubic multigraphs.
 * `petersen_even_regular_two_factorization`: Petersen's `2`-factorization of every `2 r`-regular
   multigraph into `r` pairwise edge-disjoint spanning `2`-factors.
 -/
@@ -36,7 +37,7 @@ namespace Cslib.Combinatorics.SimpleGraph.JaegerFlowsAndTwoFactors
 open scoped BigOperators
 open Internal
 
-/-! ### 1. Tait's equivalence on loopless cubic multigraphs -/
+/-! ### 1. Tait's equivalence on cubic multigraphs -/
 
 private theorem cubic_zmod4_decomp {n m : ℕ} {G : FinLoopMultigraph n m}
     (hreg : ∀ v : Fin n, multiVertDegree G v = 3) (hflow : HasNowhereZeroIntFlow G 4) :
@@ -99,7 +100,7 @@ private theorem proper_coloring_of_three_one_factors {n m : ℕ} {G : FinLoopMul
   have hmem_col (e : Fin m) : e ∈ M (col e) := by
     dsimp only [col]
     split_ifs with h0 h1 <;> [exact h0; exact h1; exact ((hcov e).resolve_left h0).resolve_left h1]
-  refine ⟨col, fun e₁ e₂ hne hinc hcol_eq => ?_⟩
+  refine ⟨hloop, col, fun e₁ e₂ hne hinc hcol_eq => ?_⟩
   have huniq (v : Fin n) (h1 : G.tail e₁ = v ∨ G.head e₁ = v)
       (h2 : G.tail e₂ = v ∨ G.head e₂ = v) : False := by
     have hcard : ((M (col e₁)).filter fun e => G.tail e = v ∨ G.head e = v).card = 1 := by
@@ -113,13 +114,19 @@ private theorem proper_coloring_of_three_one_factors {n m : ℕ} {G : FinLoopMul
     (fun h => huniq _ (.inl rfl) (h.imp Eq.symm Eq.symm))
     (fun h => huniq _ (.inr rfl) (h.imp Eq.symm Eq.symm))
 
-/-- P. G. Tait's theorem (1880): a loopless cubic multigraph has a nowhere-zero `4`-flow iff it is
-properly `3`-edge-colorable. -/
+/-- P. G. Tait's theorem (1880): a cubic multigraph has a nowhere-zero `4`-flow iff it is properly
+`3`-edge-colorable (any self-loop forces a bridge and rules out both sides). -/
 theorem tait_cubic_four_flow_iff_three_edge_colorable {n m : ℕ} (G : FinLoopMultigraph n m)
-    (hloop : IsLooplessMulti G) (hreg : ∀ v : Fin n, multiVertDegree G v = 3) :
+    (hreg : ∀ v : Fin n, multiVertDegree G v = 3) :
     HasNowhereZeroIntFlow G 4 ↔ IsProperMultiEdgeColorable G 3 := by
-  refine ⟨fun hflow => ?_, fun ⟨col, hcol⟩ => exists_int_four_flow_of_zmod2_prod
+  refine ⟨fun hflow => ?_, fun ⟨hloop, col, hcol⟩ => exists_int_four_flow_of_zmod2_prod
     ⟨fun e => colorToV4 (col e), colorToV4_flow_of_cubic_coloring hloop hreg hcol⟩⟩
+  have hloop : IsLooplessMulti G :=
+    let ⟨_, hK, hbd⟩ := hflow
+    isLooplessMulti_of_cubic_groupFlow hreg ⟨hK, fun e h0 => by
+      have h1 := (hbd e).1
+      rw [h0, abs_zero] at h1
+      omega⟩
   rcases cubic_zmod4_decomp hreg hflow with ⟨R, M₀, H, hunion, hlocal⟩
   let G' := flipEdgeOrient G R
   have hH_end (g : Fin m → Fin n)

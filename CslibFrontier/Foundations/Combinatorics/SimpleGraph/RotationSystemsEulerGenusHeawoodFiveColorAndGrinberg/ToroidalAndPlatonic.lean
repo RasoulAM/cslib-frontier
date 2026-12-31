@@ -46,7 +46,7 @@ of all five Platonic regular spherical maps: tetrahedron `{3, 3}`, octahedron `{
 ## Implementation notes
 
 `IsPlatonicSphericalMap` is formulated as a `Prop`-valued `structure` with named fields
-(`connected`, `eulerGenus_eq_zero`, `regular`, `face_card_eq`). All finite map certificates use
+(`connected`, `orientableGenus_eq_zero`, `regular`, `face_card_eq`). All finite map certificates use
 `faceSet_of_cycle_cover` and flat `Bool` checkers so kernel `decide` stays fast.
 -/
 
@@ -63,7 +63,7 @@ universe u
 
 section ToroidalK5K33K7
 
-/-- Explicit toroidal (`eulerGenus = 1`) rotation system for `K_5`
+/-- Explicit toroidal (`orientableGenus = 1`, `eulerGenus = 2`) rotation system for `K_5`
 (`(u, v) ↦ (u, u + 2 * (v - u))`). -/
 def k5ToroidalRot : GraphRotationSystem (⊤ : SimpleGraph (Fin 5)) :=
   rotOfNext
@@ -75,7 +75,7 @@ def k5ToroidalRot : GraphRotationSystem (⊤ : SimpleGraph (Fin 5)) :=
         ∃ k < 4, (fun v => u + 2 * (v - u))^[k] v = w) u v w huv huw
       ⟨k, hk⟩)
 
-/-- Explicit toroidal (`eulerGenus = 1`) rotation system for `K_{3, 3}` on
+/-- Explicit toroidal (`orientableGenus = 1`, `eulerGenus = 2`) rotation system for `K_{3, 3}` on
 `completeBipartiteGraph (Fin 3) (Fin 3)`. -/
 def k33ToroidalRot : GraphRotationSystem (completeBipartiteGraph (Fin 3) (Fin 3)) :=
   rotOfNext
@@ -135,14 +135,14 @@ private lemma uniform_faces_of_cycle_cover {V : Type u} [Fintype V] [DecidableEq
     {k F E Vn g : ℕ} (hlen : ∀ c ∈ faces, c.length = k)
     (hF : faces.length = F) (hE : G.edgeFinset.card = E) (hV : Fintype.card V = Vn)
     (hg : (E + 2 * 1 - (Vn + F)) / 2 = g) :
-    eulerGenus R = g ∧ faceCount R = F ∧ ∀ O ∈ dartFaceSet R, O.card = k := by
+    orientableGenus R = g ∧ faceCount R = F ∧ ∀ O ∈ dartFaceSet R, O.card = k := by
   have hcov := faceSet_of_cycle_cover R facePair hface faces hvalid hadj hcover hsum
   have hfc : faceCount R = F := by
     unfold faceCount
     rw [hcov.orbit_count, hiso, hF]
     omega
   refine ⟨?_, hfc, fun O hO => ?_⟩
-  · unfold eulerGenus
+  · unfold orientableGenus eulerGenus
     rw [hE, hcomp, hfc, hV]
     exact hg
   · obtain ⟨c, hc, -, hclen⟩ := hcov.face_eq O hO
@@ -150,17 +150,17 @@ private lemma uniform_faces_of_cycle_cover {V : Type u} [Fintype V] [DecidableEq
 
 /-- Nonplanarity (`g ≠ 0`) of the Kuratowski graphs `K_5` and `K_{3, 3}` (Kuratowski 1930; here
 proved directly via Euler bounds rather than the full subdivision theorem) and exact minimal
-toroidal genus (`g = 1`) of `K_5` (`5` quadrilateral faces), `K_{3, 3}` (`3` hexagonal faces), and
-`K_7` (`21` edges, `14` triangular faces; Heffter 1891). -/
+toroidal orientable genus (`g = 1`, Euler genus `2`) of `K_5` (`5` quadrilateral faces),
+`K_{3, 3}` (`3` hexagonal faces), and `K_7` (`21` edges, `14` triangular faces; Heffter 1891). -/
 theorem nonplanarity_and_exact_toroidal_genus_k5_k33_k7 :
     ¬ IsCombPlanar (⊤ : SimpleGraph (Fin 5)) ∧
     ¬ IsCombPlanar (completeBipartiteGraph (Fin 3) (Fin 3)) ∧
     ¬ IsCombPlanar (⊤ : SimpleGraph (Fin 7)) ∧
-    eulerGenus k5ToroidalRot = 1 ∧ faceCount k5ToroidalRot = 5 ∧
+    orientableGenus k5ToroidalRot = 1 ∧ faceCount k5ToroidalRot = 5 ∧
     (∀ O ∈ dartFaceSet k5ToroidalRot, O.card = 4) ∧
-    eulerGenus k33ToroidalRot = 1 ∧ faceCount k33ToroidalRot = 3 ∧
+    orientableGenus k33ToroidalRot = 1 ∧ faceCount k33ToroidalRot = 3 ∧
     (∀ O ∈ dartFaceSet k33ToroidalRot, O.card = 6) ∧
-    eulerGenus k7ToroidalRot = 1 ∧ (⊤ : SimpleGraph (Fin 7)).edgeFinset.card = 21 ∧
+    orientableGenus k7ToroidalRot = 1 ∧ (⊤ : SimpleGraph (Fin 7)).edgeFinset.card = 21 ∧
     faceCount k7ToroidalRot = 14 ∧ (∀ O ∈ dartFaceSet k7ToroidalRot, O.card = 3) := by
   -- Edge counts and nonplanarity via planar sparsity bounds.
   have hE5 : (⊤ : SimpleGraph (Fin 5)).edgeFinset.card = 10 := by decide
@@ -214,7 +214,7 @@ theorem nonplanarity_and_exact_toroidal_genus_k5_k33_k7 :
       graphCompCount (⊤ : SimpleGraph (Fin n)) = 1 →
       (∀ f ∈ faces, f.length = k) → faces.length = F →
       (⊤ : SimpleGraph (Fin n)).edgeFinset.card = E → (E + 2 * 1 - (n + F)) / 2 = 1 →
-      eulerGenus R = 1 ∧ faceCount R = F ∧ ∀ O ∈ dartFaceSet R, O.card = k :=
+      orientableGenus R = 1 ∧ faceCount R = F ∧ ∀ O ∈ dartFaceSet R, O.card = k :=
     fun {n} _ _ _ R c faces hf hv ha hc hs hi hco hlen hF hE hg =>
       uniform_faces_of_cycle_cover R (fun p => (p.snd, p.snd + c * (p.fst - p.snd))) hf faces
         hv ha hc hs hi hco hlen hF hE (Fintype.card_fin n) hg
@@ -235,6 +235,19 @@ theorem nonplanarity_and_exact_toroidal_genus_k5_k33_k7 :
   exact ⟨hnot5, hnot33, hnot7, hk5_g, hk5_F, hk5_len, hk33_g, hk33_F, hk33_len,
     hk7_g, hE7, hk7_F, hk7_len⟩
 
+private example :
+    orientableGenus k5ToroidalRot = 1 ∧ orientableGenus k5ToroidalRot ≠ 2 ∧
+    eulerGenus k5ToroidalRot = 2 ∧ eulerGenus k5ToroidalRot ≠ 1 ∧
+    orientableGenus k33ToroidalRot = 1 ∧ eulerGenus k33ToroidalRot = 2 ∧
+    orientableGenus k7ToroidalRot = 1 ∧ eulerGenus k7ToroidalRot = 2 ∧
+    eulerGenus k7ToroidalRot ≠ 1 := by
+  obtain ⟨_, _, _, hk5, _, _, hk33, _, _, hk7, _, _, _⟩ :=
+    nonplanarity_and_exact_toroidal_genus_k5_k33_k7
+  obtain ⟨_, he5, _⟩ := euler_poincare_and_deleteEdge_laws k5ToroidalRot
+  obtain ⟨_, he33, _⟩ := euler_poincare_and_deleteEdge_laws k33ToroidalRot
+  obtain ⟨_, he7, _⟩ := euler_poincare_and_deleteEdge_laws k7ToroidalRot
+  omega
+
 end ToroidalK5K33K7
 
 /-! ### Complete classification (`iff`) and realizations of the five Platonic spherical maps -/
@@ -247,8 +260,8 @@ structure IsPlatonicSphericalMap {V : Type u} [Fintype V] [DecidableEq V]
     (p q : ℕ) (G : SimpleGraph V) [DecidableRel G.Adj] (R : GraphRotationSystem G) : Prop where
   /-- The underlying graph is connected. -/
   connected : G.Connected
-  /-- The rotation system has Euler genus `0`. -/
-  eulerGenus_eq_zero : eulerGenus R = 0
+  /-- The rotation system has orientable genus `0` (equivalently Euler genus `0`). -/
+  orientableGenus_eq_zero : orientableGenus R = 0
   /-- Every vertex has degree `q`. -/
   regular : ∀ v : V, G.degree v = q
   /-- Every dart-face boundary orbit has length `p`. -/
@@ -467,7 +480,7 @@ private lemma platonic_witness_of_table {n p q E F : ℕ} (hn_pos : 0 < n)
   have hcomp1 : graphCompCount G = 1 :=
     (rotationSystem_basic_and_bridge_laws G).right.left.mpr hconnG
   refine ⟨G, inferInstance, R, ⟨hconnG, ?_, hdeg, fun O hO => ?_⟩⟩
-  · unfold eulerGenus
+  · unfold orientableGenus eulerGenus
     rw [hE, hcomp1, hF_eq, Fintype.card_fin]
     omega
   · obtain ⟨c, hc, -, hclen⟩ := hcov.face_eq O hO
