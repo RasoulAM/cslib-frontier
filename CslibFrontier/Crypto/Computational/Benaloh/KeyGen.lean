@@ -24,7 +24,6 @@ import CslibFrontier.Crypto.Computational.Factoring.ResiduosityReduction
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Tactic.NatLog
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Benaloh key generation, word-level algorithms, and decryption correctness
@@ -43,12 +42,14 @@ encryption scheme over prime plaintext block size `r`:
   succeeds with probability at least `4 / 21`, so failure after `4 * (n + 1)` blocks is at most
   `(17 / 21) ^ (4 * (n + 1)) ≤ 1 / 2 ^ (n + 1)` (`closeTo_sampleNonRthResidue`,
   `toOuterMeasure_not_isNonRthResidue_le`).
-* **Word-level scheme (`publicKey`, `secretKey`, `keyGen`, `encryptMsg`, `validMessages`,
-  `decrypt`, `mulCiphertexts`):** uniform strict-PPT key generation (`isPPTOn_keyGen`) and
-  encryption (`isPPTOn_encryptMsg`), polynomial-time message admissibility and ciphertext
-  multiplication, `1 / 2 ^ (n + 1)` closeness of generated public keys to uniform non-`r`-th
-  residues (`closeTo_keyGen_publicKeyLaw`), and deterministic/statistical round-trip decryption
-  correctness and additive homomorphism (`decrypt_encryptMsg_of_isNonRthResidue`,
+* **Word-level scheme (`publicKey`, `secretKey`, `isValidBenalohPK`, `isValidBenalohSK`,
+  `isValidBenalohCiphertext`, `keyGen`, `encryptMsg`, `validMessages`, `decrypt`,
+  `mulCiphertexts`):** uniform strict-PPT key generation (`isPPTOn_keyGen`) and encryption
+  (`isPPTOn_encryptMsg`), polynomial-time message admissibility and ciphertext multiplication,
+  canonical framing and parameter/base validation across encryption, decryption, and homomorphic
+  combination, `1 / 2 ^ (n + 1)` closeness of generated public keys to uniform non-`r`-th residues
+  (`closeTo_keyGen_publicKeyLaw`), and deterministic/statistical round-trip decryption correctness
+  and additive homomorphism (`decrypt_encryptMsg_of_isNonRthResidue`,
   `closeTo_decrypt_encryptMsg_keyGen`, `decrypt_mulCiphertexts`). Decryption searches
   `List.finRange r`; certifying polynomial-time decryption (e.g., for unary `r`) is not
   formalized here and remains tracked in `#5293`.
@@ -62,9 +63,11 @@ encryption scheme over prime plaintext block size `r`:
 * `Cslib.Crypto.Benaloh.isNonRthResidue`, `Cslib.Crypto.Benaloh.sampleNonRthResidue`: Euler test
   and `4 * (n + 1)`-trial strict-PPT non-`r`-th residue sampler.
 * `Cslib.Crypto.Benaloh.publicKey`, `Cslib.Crypto.Benaloh.secretKey`,
-  `Cslib.Crypto.Benaloh.keyGen`, `Cslib.Crypto.Benaloh.encryptMsg`,
-  `Cslib.Crypto.Benaloh.validMessages`, `Cslib.Crypto.Benaloh.decrypt`,
-  `Cslib.Crypto.Benaloh.mulCiphertexts`: word-level Benaloh scheme.
+  `Cslib.Crypto.Benaloh.isValidBenalohPK`, `Cslib.Crypto.Benaloh.isValidBenalohSK`,
+  `Cslib.Crypto.Benaloh.isValidBenalohCiphertext`, `Cslib.Crypto.Benaloh.keyGen`,
+  `Cslib.Crypto.Benaloh.encryptMsg`, `Cslib.Crypto.Benaloh.validMessages`,
+  `Cslib.Crypto.Benaloh.decrypt`, `Cslib.Crypto.Benaloh.mulCiphertexts`: word-level Benaloh scheme
+  with canonical framing, base, and ciphertext validation.
 * `Cslib.Crypto.Benaloh.publicKeyLaw`: ideal uniform non-`r`-th residue public-key law.
 
 ## Main results
@@ -75,6 +78,12 @@ encryption scheme over prime plaintext block size `r`:
   `Cslib.Crypto.Benaloh.computableInPolyTime_validMessages`,
   `Cslib.Crypto.Benaloh.computableInPolyTime_mulCiphertexts`: polynomial-time and strict-PPT
   certificates.
+* `Cslib.Crypto.Benaloh.isValidBenalohPK_of_isNonRthResidue`,
+  `Cslib.Crypto.Benaloh.encryptMsg_eq_pure_nil_of_invalid`,
+  `Cslib.Crypto.Benaloh.isValidBenalohCiphertext_of_mem_support_encryptMsg`,
+  `Cslib.Crypto.Benaloh.decrypt_eq_none_of_invalid`,
+  `Cslib.Crypto.Benaloh.mulCiphertexts_eq_nil_of_invalid`: key/ciphertext validation and
+  fail-closed rejection properties.
 * `Cslib.Crypto.Benaloh.closeTo_keyGen_publicKeyLaw`,
   `Cslib.Crypto.Benaloh.decrypt_encryptMsg_of_isNonRthResidue`,
   `Cslib.Crypto.Benaloh.closeTo_decrypt_encryptMsg_keyGen`,
@@ -574,6 +583,36 @@ theorem toOuterMeasure_not_isNonRthResidue_le (d : PrimeResiduosityDesc) (n : �
 @[simp] theorem skBase_secretKey (N r exp y : ℕ) : skBase (secretKey N r exp y) = y := by
   simp only [skBase, secretKey, dropDelimited_encProd, ofBits_encNat]
 
+/-- Decidable well-formedness check for an encoded Benaloh public key `pk = publicKey N r y`:
+enforces canonical framing `publicKey N r y == pk`, odd block size `2 < r` with `r < N`, and
+nontrivial unit base `1 < y < N - 1` with `Nat.gcd y N = 1` (rejecting malformed keys, `r ≤ 2`,
+even `r`, non-unit bases, and the trivial `r`-th residues `y = 1` and `y = N - 1`). -/
+@[expose] def isValidBenalohPK (pk : List Bool) : Bool :=
+  let N := pkModulus pk
+  let r := pkBlockSize pk
+  let y := pkBase pk
+  (publicKey N r y == pk) && decide (2 < r) && (r % 2 == 1) && decide (r < N) &&
+    decide (1 < y) && decide (y < N - 1) && (Nat.gcd y N == 1)
+
+/-- Decidable well-formedness check for an encoded Benaloh secret key `sk = secretKey N r exp y`:
+enforces canonical framing `secretKey N r exp y == sk`, odd block size `r < N`, even decryption
+exponent `exp`, non-`r`-th residue base `isNonRthResidue N exp y`, and
+`powMod N (powMod N y exp) r = 1` (which together imply `2 < r` and `1 < y < N - 1`). -/
+@[expose] def isValidBenalohSK (sk : List Bool) : Bool :=
+  let N := skModulus sk
+  let r := skBlockSize sk
+  let exp := skDecExp sk
+  let y := skBase sk
+  (secretKey N r exp y == sk) && (r % 2 == 1) && decide (r < N) && (exp % 2 == 0) &&
+    isNonRthResidue N exp y && (powMod N (powMod N y exp) r == 1)
+
+/-- Decidable canonical ciphertext check for `ct` modulo `N`: enforces minimal binary encoding
+`encNat (ofBits ct) == ct`, canonical range `ofBits ct < N`, and unit membership
+`Nat.gcd (ofBits ct) N = 1`. -/
+@[expose] def isValidBenalohCiphertext (ct : List Bool) (N : ℕ) : Bool :=
+  let c := ofBits ct
+  (encNat c == ct) && decide (c < N) && (Nat.gcd c N == 1)
+
 /-- **Benaloh key generation** over a descriptor sampler `gen`: draw `d ← gen n`, sample a
 non-`r`-th residue `y` via `sampleNonRthResidue`, and return `(publicKey N r y, sk)`. -/
 noncomputable def keyGen (gen : ℕ → ProbComp PrimeResiduosityDesc) (n : ℕ) :
@@ -582,50 +621,124 @@ noncomputable def keyGen (gen : ℕ → ProbComp PrimeResiduosityDesc) (n : ℕ)
   let y ← sampleNonRthResidue n d.modulus d.decExp
   return (publicKey d.modulus d.r y, secretKey d.modulus d.r d.decExp y)
 
-/-- **Benaloh encryption** of plaintext `m : ℕ` under public key `pk`: draw `u < N` from `n + |N|`
-fair coins via `ProbComp.sampleModNat`, replace non-units with `1` (`unitOrOne N u`), and output
-`encNat (y ^ m * (unitOrOne N u) ^ r mod N)`. -/
-noncomputable def encryptMsg (n : ℕ) (pk : List Bool) (m : ℕ) : ProbComp (List Bool) := do
+/-- **Benaloh encryption** of plaintext `m : ℕ` under public key `pk`: validates
+`isValidBenalohPK pk` and `m < pkBlockSize pk` (returning `[]` otherwise), draws `u < N` from
+`n + |N|` fair coins via `ProbComp.sampleModNat`, replaces non-units with `1` (`unitOrOne N u`),
+and outputs `encNat (y ^ m * (unitOrOne N u) ^ r mod N)`. -/
+noncomputable def encryptMsg (n : ℕ) (pk : List Bool) (m : ℕ) : ProbComp (List Bool) :=
   let N := pkModulus pk
   let r := pkBlockSize pk
   let y := pkBase pk
-  let u ← ProbComp.sampleModNat (n + (encNat N).length) N
-  return encNat (powMod N y m * powMod N (unitOrOne N u) r % N)
+  if isValidBenalohPK pk && decide (m < r) then do
+    let u ← ProbComp.sampleModNat (n + (encNat N).length) N
+    return encNat (powMod N y m * powMod N (unitOrOne N u) r % N)
+  else
+    return []
 
 /-- Evaluation law of `encryptMsg` in terms of `ProbComp.sampleModNat` and `unitOrOne`. -/
 theorem eval_encryptMsg (n : ℕ) (pk : List Bool) (m : ℕ) :
     ProbComp.eval (encryptMsg n pk m) =
-      (ProbComp.eval (ProbComp.sampleModNat (n + (encNat (pkModulus pk)).length)
-        (pkModulus pk))).map
-        (fun u => encNat (powMod (pkModulus pk) (pkBase pk) m *
-          powMod (pkModulus pk) (unitOrOne (pkModulus pk) u) (pkBlockSize pk) %
-            pkModulus pk)) := by
-  ext c
-  simp only [encryptMsg, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_apply, PMF.bind_apply,
-    PMF.pure_apply, mul_ite, mul_one, mul_zero]
-  refine tsum_congr fun a => ?_
-  split_ifs <;> rfl
+      if isValidBenalohPK pk && decide (m < pkBlockSize pk) then
+        (ProbComp.eval (ProbComp.sampleModNat (n + (encNat (pkModulus pk)).length)
+          (pkModulus pk))).map
+          (fun u => encNat (powMod (pkModulus pk) (pkBase pk) m *
+            powMod (pkModulus pk) (unitOrOne (pkModulus pk) u) (pkBlockSize pk) %
+              pkModulus pk))
+      else
+        PMF.pure [] := by
+  by_cases h : isValidBenalohPK pk && decide (m < pkBlockSize pk)
+  · simp only [encryptMsg, h, ↓reduceIte]
+    ext c
+    simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_apply, PMF.bind_apply,
+      PMF.pure_apply, mul_ite, mul_one, mul_zero]
+    refine tsum_congr fun a => ?_
+    split_ifs <;> rfl
+  · simp only [encryptMsg, h, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
 
-/-- Challenge-pair admissibility for `Encryption.INDCPAOn`: both messages lie strictly below the
-plaintext block size `r = pkBlockSize pk`. -/
+/-- `encryptMsg` fails closed to `pure []` whenever `pk` fails `isValidBenalohPK` or
+`pkBlockSize pk ≤ m`. -/
+theorem encryptMsg_eq_pure_nil_of_invalid (n : ℕ) {pk : List Bool} {m : ℕ}
+    (h : isValidBenalohPK pk = false ∨ pkBlockSize pk ≤ m) :
+    encryptMsg n pk m = pure [] := by
+  rcases h with hpk | hm
+  · simp only [encryptMsg, hpk, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  · simp only [encryptMsg, decide_eq_false (Nat.not_lt_of_ge hm), Bool.and_false,
+      Bool.false_eq_true, ↓reduceIte]
+
+/-- Challenge-pair admissibility for `Encryption.INDCPAOn`: `pk` satisfies `isValidBenalohPK` and
+both messages lie strictly below the plaintext block size `r = pkBlockSize pk`. -/
 @[expose] def validMessages (_n : ℕ) (pk : List Bool) (m₀ m₁ : ℕ) : Bool :=
-  decide (m₀ < pkBlockSize pk ∧ m₁ < pkBlockSize pk)
+  isValidBenalohPK pk && decide (m₀ < pkBlockSize pk ∧ m₁ < pkBlockSize pk)
 
-/-- Bounded discrete-log Benaloh decryption on naturals (`List.finRange r`). -/
+/-- Validated bounded discrete-log Benaloh decryption on naturals (`List.finRange r`): rejects
+invalid key parameters (even `r`, `N ≤ r`, odd `exp`, `¬ isNonRthResidue N exp y`, or
+`powMod N (powMod N y exp) r ≠ 1`) and out-of-range or non-unit ciphertexts (`c ≥ N` or
+`¬ Nat.Coprime c N`), returning `none`. -/
 @[expose] def decryptNat (N r exp y c : ℕ) : Option ℕ :=
   let base := powMod N y exp
-  let target := powMod N c exp
-  ((List.finRange r).find? fun m => decide (powMod N base m.val = target)).map Fin.val
+  if (r % 2 == 1) && decide (r < N) && (exp % 2 == 0) &&
+      isNonRthResidue N exp y && (powMod N base r == 1) &&
+      decide (c < N) && (Nat.gcd c N == 1) then
+    let target := powMod N c exp
+    ((List.finRange r).find? fun m => decide (powMod N base m.val = target)).map Fin.val
+  else
+    none
 
-/-- **Benaloh decryption** on encoded secret key `sk` and ciphertext `ct` via bounded search over
-`List.finRange (skBlockSize sk)`. Decryption efficiency is not certified here (tracked in
-`#5293`). -/
+/-- **Benaloh decryption** on encoded secret key `sk` and ciphertext `ct`: enforces canonical
+secret-key framing `secretKey N r exp y == sk`, canonical ciphertext encoding
+`encNat (ofBits ct) == ct`, and parameter/base/unit checks via `decryptNat`. Decryption efficiency
+is not certified here (tracked in `#5293`). -/
 @[expose] def decrypt (sk ct : List Bool) : Option ℕ :=
-  decryptNat (skModulus sk) (skBlockSize sk) (skDecExp sk) (skBase sk) (ofBits ct)
+  let N := skModulus sk
+  let r := skBlockSize sk
+  let exp := skDecExp sk
+  let y := skBase sk
+  let c := ofBits ct
+  if (secretKey N r exp y == sk) && (encNat c == ct) then
+    decryptNat N r exp y c
+  else
+    none
 
-/-- Homomorphic ciphertext addition: multiply two ciphertexts modulo `N = pkModulus pk`. -/
+/-- `decrypt sk ct` returns `none` whenever `sk` fails `isValidBenalohSK` or `ct` fails
+`isValidBenalohCiphertext ct (skModulus sk)`. -/
+theorem decrypt_eq_none_of_invalid {sk ct : List Bool}
+    (h : isValidBenalohSK sk = false ∨ isValidBenalohCiphertext ct (skModulus sk) = false) :
+    decrypt sk ct = none := by
+  simp only [decrypt, decryptNat]
+  split_ifs with h1 h2
+  · exfalso
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h1 h2
+    rcases h with hsk | hct
+    · simp only [isValidBenalohSK, h1.1, h2.1.1.1.1.1.1, h2.1.1.1.1.1.2, h2.1.1.1.1.2,
+        h2.1.1.1.2, h2.1.1.2, beq_self_eq_true, decide_true, Bool.and_self] at hsk
+      exact Bool.noConfusion hsk
+    · simp only [isValidBenalohCiphertext, h1.2, h2.1.2, h2.2, beq_self_eq_true, decide_true,
+        Bool.and_self] at hct
+      exact Bool.noConfusion hct
+  · rfl
+  · rfl
+
+/-- Homomorphic ciphertext addition: validates `isValidBenalohPK pk` and canonical unit
+ciphertexts `isValidBenalohCiphertext ct₁ (pkModulus pk)` and
+`isValidBenalohCiphertext ct₂ (pkModulus pk)`, multiplying them modulo `N = pkModulus pk` and
+returning `[]` on invalid keys or ciphertexts. -/
 @[expose] def mulCiphertexts (pk ct₁ ct₂ : List Bool) : List Bool :=
-  encNat (ofBits ct₁ * ofBits ct₂ % pkModulus pk)
+  let N := pkModulus pk
+  if isValidBenalohPK pk && isValidBenalohCiphertext ct₁ N && isValidBenalohCiphertext ct₂ N then
+    encNat (ofBits ct₁ * ofBits ct₂ % N)
+  else
+    []
+
+/-- `mulCiphertexts` fails closed to `[]` whenever `pk` fails `isValidBenalohPK` or either
+ciphertext fails `isValidBenalohCiphertext`. -/
+theorem mulCiphertexts_eq_nil_of_invalid {pk ct₁ ct₂ : List Bool}
+    (h : isValidBenalohPK pk = false ∨ isValidBenalohCiphertext ct₁ (pkModulus pk) = false ∨
+      isValidBenalohCiphertext ct₂ (pkModulus pk) = false) :
+    mulCiphertexts pk ct₁ ct₂ = [] := by
+  rcases h with hpk | h1 | h2
+  · simp only [mulCiphertexts, hpk, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  · simp only [mulCiphertexts, h1, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  · simp only [mulCiphertexts, h2, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
 /-- Ideal uniform non-`r`-th residue public-key distribution parameterized by `setup`. -/
 @[expose] noncomputable def publicKeyLaw (setup : ℕ → PMF PrimeResiduosityDesc) (n : ℕ) :
@@ -692,6 +805,22 @@ theorem isPPTOn_keyGen {gen : ℕ → ProbComp PrimeResiduosityDesc}
     realize_ppt [PrimeResiduosityDesc.decExp, PrimeResiduosityDesc.totient]
   realize_ppt [keyGen, publicKey, secretKey]
 
+private theorem computableInPolyTime_isValidBenalohPK :
+    ComputableInPolyTime isValidBenalohPK encBits encBool := by
+  have _ := ComputableInPolyTime.binary_gcd
+  realize_ppt [isValidBenalohPK, pkModulus, pkBlockSize, pkBase]
+
+private theorem computableInPolyTime_isValidBenalohCiphertext :
+    ComputableInPolyTime (fun p : List Bool × ℕ => isValidBenalohCiphertext p.1 p.2)
+      (encProd encBits encNat) encBool := by
+  have _ := ComputableInPolyTime.binary_gcd
+  have _ : ComputableInPolyTime (fun x : ℕ => encNat x) encNat encBits :=
+    ComputableInPolyTime.id'.of_enc_eq fun _ => rfl
+  realize_ppt [isValidBenalohCiphertext]
+
+attribute [local fun_prop] computableInPolyTime_isValidBenalohPK
+  computableInPolyTime_isValidBenalohCiphertext
+
 /-- `encryptMsg` is uniformly strict PPT on `(1ⁿ, pk, m)`. -/
 @[program_certificate]
 theorem isPPTOn_encryptMsg :
@@ -742,10 +871,89 @@ theorem closeTo_keyGen_publicKeyLaw (gen : ℕ → ProbComp PrimeResiduosityDesc
   rw [hlaw_eq]
   exact hmap
 
-private theorem decryptNat_eq_decryptRaw (d : PrimeResiduosityDesc) (y c : (ZMod d.modulus)ˣ) :
+private theorem desc_param_invariants (d : PrimeResiduosityDesc) :
+    d.r % 2 = 1 ∧ d.r < d.modulus ∧ d.decExp % 2 = 0 := by
+  have hr3 := d.three_le_r
+  have hrodd : d.r % 2 = 1 := Nat.odd_iff.mp (d.prime_r.odd_of_ne_two (by omega))
+  have hrp : d.r ≤ d.p - 1 :=
+    Nat.le_of_dvd (Nat.sub_pos_of_lt d.prime_p.one_lt) d.r_dvd_p_sub_one
+  have hq2 := d.two_lt_q
+  have hp7 := d.seven_le_p
+  have hrN : d.r < d.modulus :=
+    lt_of_lt_of_le (by omega) (Nat.le_mul_of_pos_right d.p d.prime_q.pos)
+  have h2q : 2 ∣ d.q - 1 :=
+    Even.two_dvd (Nat.Prime.even_sub_one d.prime_q (Nat.ne_of_gt hq2))
+  have h2exp : 2 ∣ d.decExp := by
+    rw [d.decExp_eq]
+    exact dvd_mul_of_dvd_right h2q _
+  exact ⟨hrodd, hrN, Nat.mod_eq_zero_of_dvd h2exp⟩
+
+/-- Every `PrimeResiduosityDesc` paired with a base `y` passing `isNonRthResidue` yields a valid
+public key `publicKey d.modulus d.r y`. -/
+theorem isValidBenalohPK_of_isNonRthResidue (d : PrimeResiduosityDesc) {y : ℕ}
+    (hy : isNonRthResidue d.modulus d.decExp y = true) :
+    isValidBenalohPK (publicKey d.modulus d.r y) = true := by
+  have : Fact (1 < d.modulus) := ⟨d.one_lt_modulus⟩
+  obtain ⟨hrodd, hrN, hexp2⟩ := desc_param_invariants d
+  have hnr := hy
+  simp only [isNonRthResidue, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne,
+    powMod_of_ne_zero d.modulus_pos.ne'] at hnr
+  obtain ⟨⟨⟨hy0, hyN⟩, hycop⟩, hypow⟩ := hnr
+  have hy_ne_one : y ≠ 1 := by
+    rintro rfl
+    exact hypow (by rw [one_pow, Nat.mod_eq_of_lt d.one_lt_modulus])
+  have hy_ne_sub : y ≠ d.modulus - 1 := by
+    rintro rfl
+    have heven : Even d.decExp := Nat.even_iff.mpr hexp2
+    have hcast : ((d.modulus - 1 : ℕ) : ZMod d.modulus) = -1 := by
+      rw [Nat.cast_sub d.modulus_pos, ZMod.natCast_self, zero_sub, Nat.cast_one]
+    have hz : ((d.modulus - 1 : ℕ) : ZMod d.modulus) ^ d.decExp = 1 := by
+      rw [hcast, heven.neg_one_pow]
+    exact hypow (nat_pow_mod_eq_one_iff_zmod.mpr hz)
+  have hr3 := d.three_le_r
+  simp only [isValidBenalohPK, pkModulus_publicKey, pkBlockSize_publicKey, pkBase_publicKey,
+    beq_self_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, true_and]
+  exact ⟨⟨⟨⟨⟨by omega, hrodd⟩, hrN⟩, by omega⟩, by omega⟩, hycop⟩
+
+/-- Every ciphertext in the support of `encryptMsg n pk m` under a valid public key `pk` and
+in-range plaintext `m < pkBlockSize pk` passes `isValidBenalohCiphertext ct (pkModulus pk)`. -/
+theorem isValidBenalohCiphertext_of_mem_support_encryptMsg {n m : ℕ} {pk ct : List Bool}
+    (hpk : isValidBenalohPK pk = true) (hm : m < pkBlockSize pk)
+    (hct : ct ∈ (ProbComp.eval (encryptMsg n pk m)).support) :
+    isValidBenalohCiphertext ct (pkModulus pk) = true := by
+  have hpk' := hpk
+  simp only [isValidBenalohPK, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpk'
+  have hNpos : 0 < pkModulus pk := by omega
+  have hycop : Nat.Coprime (pkBase pk) (pkModulus pk) := hpk'.2
+  rw [eval_encryptMsg, hpk, decide_eq_true hm, Bool.and_self, ite_eq_left rfl,
+    PMF.mem_support_map_iff] at hct
+  rcases hct with ⟨u, _, rfl⟩
+  have hcop : Nat.Coprime
+      (powMod (pkModulus pk) (pkBase pk) m *
+        powMod (pkModulus pk) (unitOrOne (pkModulus pk) u) (pkBlockSize pk) % pkModulus pk)
+      (pkModulus pk) := by
+    rw [Nat.Coprime, (Nat.mod_modEq _ (pkModulus pk)).gcd_eq]
+    exact (coprime_powMod hycop m).mul_left
+      (coprime_powMod (coprime_unitOrOne (pkModulus pk) u) (pkBlockSize pk))
+  simp only [isValidBenalohCiphertext, ofBits_encNat, beq_self_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq, beq_iff_eq, true_and]
+  exact ⟨Nat.mod_lt _ hNpos, hcop⟩
+
+private theorem decryptNat_eq_decryptRaw (d : PrimeResiduosityDesc) {y : (ZMod d.modulus)ˣ}
+    (hy : y ^ d.decExp ≠ 1) (c : (ZMod d.modulus)ˣ) :
     decryptNat d.modulus d.r d.decExp y.val.val c.val.val =
       decryptRaw y d.r d.decExp c := by
   have hne : d.modulus ≠ 0 := d.modulus_pos.ne'
+  have : Fact (1 < d.modulus) := ⟨d.one_lt_modulus⟩
+  obtain ⟨hrodd, hrN, hexp2⟩ := desc_param_invariants d
+  let params := d.toBenalohParams y hy
+  have hnr : isNonRthResidue d.modulus d.decExp y.val.val = true :=
+    (isNonRthResidue_eq_true_iff d y.val.val).mpr
+      ⟨y, mem_nonRthResidueFinset_iff.mpr params.not_isRthResidue_y, rfl⟩
+  have hord : powMod d.modulus (powMod d.modulus y.val.val d.decExp) d.r = 1 := by
+    rw [powMod_of_ne_zero hne, nat_pow_mod_eq_one_iff_zmod, natCast_powMod hne,
+      ZMod.natCast_zmod_val, ← pow_mul, mul_comm d.decExp d.r, d.r_mul_decExp, d.totient_eq,
+      ← ZMod.card_units_eq_totient, ← Units.val_pow_eq_pow_val, pow_card_eq_one, Units.val_one]
   have hlt (a e : ℕ) : powMod d.modulus a e < d.modulus := by
     rw [powMod_of_ne_zero hne]
     exact Nat.mod_lt _ d.modulus_pos
@@ -760,7 +968,8 @@ private theorem decryptNat_eq_decryptRaw (d : PrimeResiduosityDesc) (y c : (ZMod
       ← ZMod.val_natCast_of_lt (hlt c.val.val d.decExp)]
     simp only [(ZMod.val_injective d.modulus).eq_iff, natCast_powMod hne,
       ZMod.natCast_zmod_val, Units.val_pow_eq_pow_val]
-  simp only [decryptNat, decryptRaw, hpred]
+  simp only [decryptNat, decryptRaw, hrodd, hrN, hexp2, hnr, hord, ZMod.val_lt c.val,
+    ZMod.val_coe_unit_coprime c, beq_self_eq_true, decide_true, Bool.and_self, ↓reduceIte, hpred]
 
 /-- Deterministic decryption correctness whenever `y` passes `isNonRthResidue` and `m < d.r`. -/
 theorem decrypt_encryptMsg_of_isNonRthResidue (d : PrimeResiduosityDesc) {y : ℕ}
@@ -775,10 +984,13 @@ theorem decrypt_encryptMsg_of_isNonRthResidue (d : PrimeResiduosityDesc) {y : �
     change IsRthResidue d.modulus d.r yu ↔ yu ^ d.decExp = 1 at hiff
     exact hiff.not.mp (mem_nonRthResidueFinset_iff.mp hyu_mem)
   let params := d.toBenalohParams yu hyu_pow
-  supp_cases hct [encryptMsg] with ⟨u, _, rfl⟩
-  simp only [pkModulus_publicKey, pkBlockSize_publicKey, pkBase_publicKey, decrypt,
-    skModulus_secretKey, skBlockSize_secretKey, skDecExp_secretKey, skBase_secretKey,
-    ofBits_encNat]
+  have hpk := isValidBenalohPK_of_isNonRthResidue d hy
+  rw [eval_encryptMsg, hpk, pkBlockSize_publicKey, decide_eq_true hm, Bool.and_self,
+    ite_eq_left rfl, PMF.mem_support_map_iff] at hct
+  rcases hct with ⟨u, _, rfl⟩
+  simp only [pkModulus_publicKey, pkBase_publicKey, decrypt, skModulus_secretKey,
+    skBlockSize_secretKey, skDecExp_secretKey, skBase_secretKey, ofBits_encNat, beq_self_eq_true,
+    Bool.and_self, ↓reduceIte]
   let uu : (ZMod d.modulus)ˣ := ZMod.unitOfCoprime (unitOrOne d.modulus u) (coprime_unitOrOne _ _)
   let c : (ZMod d.modulus)ˣ := Benaloh.encrypt params.y params.r m uu
   have hc_val : c.val.val =
@@ -791,7 +1003,7 @@ theorem decrypt_encryptMsg_of_isNonRthResidue (d : PrimeResiduosityDesc) {y : �
         Nat.cast_mul, natCast_powMod d.modulus_pos.ne', ← hyu_val, ZMod.natCast_zmod_val,
         uu, ZMod.coe_unitOfCoprime]
     simpa only [ZMod.val_natCast, Nat.mod_mod] using congrArg ZMod.val hz
-  rw [← hc_val, ← hyu_val, decryptNat_eq_decryptRaw d yu c]
+  rw [← hc_val, ← hyu_val, decryptNat_eq_decryptRaw d hyu_pow c]
   exact params.decrypt_encrypt hm uu
 
 private theorem toOuterMeasure_bad_keyGen_le (gen : ℕ → ProbComp PrimeResiduosityDesc) (n : ℕ) :
@@ -853,38 +1065,50 @@ theorem closeTo_decrypt_encryptMsg_keyGen (gen : ℕ → ProbComp PrimeResiduosi
   · rintro keys _ hnotbad
     simp only [bad, Set.mem_ofPred_eq, not_not] at hnotbad
     obtain ⟨d, hd, y, hy, rfl⟩ := hnotbad
+    dsimp only
     rw [nonpos_iff_eq_zero, PMF.toOuterMeasure_apply, tsum_eq_zero_iff]
     intro out
     by_cases hout : out ∈ ({some m}ᶜ : Set (Option ℕ))
     · rw [Set.indicator_of_mem hout, PMF.apply_eq_zero_iff]
       intro hmem
-      supp_cases hmem with ⟨ct, hct, rfl⟩
-      exact hout (decrypt_encryptMsg_of_isNonRthResidue d hy (hm d hd) hct)
+      rw [ProbComp.eval_bind, PMF.mem_support_bind_iff] at hmem
+      obtain ⟨ct, hct, hout_eq⟩ := hmem
+      rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hout_eq
+      exact hout (hout_eq.trans (decrypt_encryptMsg_of_isNonRthResidue d hy (hm d hd) hct))
     · exact Set.indicator_of_notMem hout _
   · rw [add_zero]
     exact toOuterMeasure_bad_keyGen_le gen n
 
-private theorem decryptNat_eq_decryptRaw_of_cast (d : PrimeResiduosityDesc) {y : ℕ}
-    {yu : (ZMod d.modulus)ˣ} (hyu : yu.val.val = y) {c : ℕ} {cu : (ZMod d.modulus)ˣ}
-    (hcu : (c : ZMod d.modulus) = cu.val) :
-    decryptNat d.modulus d.r d.decExp y c = decryptRaw yu d.r d.decExp cu := by
-  have hne : d.modulus ≠ 0 := d.modulus_pos.ne'
-  have hpow : powMod d.modulus c d.decExp = powMod d.modulus cu.val.val d.decExp := by
-    have hz : ((powMod d.modulus c d.decExp : ℕ) : ZMod d.modulus) =
-        ((powMod d.modulus cu.val.val d.decExp : ℕ) : ZMod d.modulus) := by
-      rw [natCast_powMod hne, natCast_powMod hne, hcu, ZMod.natCast_zmod_val]
-    simpa only [powMod_of_ne_zero hne, ZMod.val_natCast, Nat.mod_mod] using congrArg ZMod.val hz
-  simp only [decryptNat, hpow, ← hyu]
-  exact decryptNat_eq_decryptRaw d yu cu
-
 /-- Additive homomorphism modulo `d.r` for `mulCiphertexts`: multiplying any two ciphertexts
 decrypting to `m₁` and `m₂` yields a ciphertext decrypting to `(m₁ + m₂) % d.r`. -/
 theorem decrypt_mulCiphertexts (d : PrimeResiduosityDesc) {y : ℕ}
-    (hy : isNonRthResidue d.modulus d.decExp y = true) {ct₁ ct₂ : List Bool} {m₁ m₂ : ℕ}
+    {ct₁ ct₂ : List Bool} {m₁ m₂ : ℕ}
     (hdec₁ : decrypt (secretKey d.modulus d.r d.decExp y) ct₁ = some m₁)
     (hdec₂ : decrypt (secretKey d.modulus d.r d.decExp y) ct₂ = some m₂) :
     decrypt (secretKey d.modulus d.r d.decExp y)
       (mulCiphertexts (publicKey d.modulus d.r y) ct₁ ct₂) = some ((m₁ + m₂) % d.r) := by
+  have hsk : isValidBenalohSK (secretKey d.modulus d.r d.decExp y) = true :=
+    Bool.eq_true_of_not_eq_false fun hf => by
+      have := decrypt_eq_none_of_invalid (Or.inl hf) (ct := ct₁)
+      rw [hdec₁] at this
+      exact Option.some_ne_none _ this
+  have hct_valid {ct : List Bool} {m : ℕ}
+      (hdec : decrypt (secretKey d.modulus d.r d.decExp y) ct = some m) :
+      isValidBenalohCiphertext ct d.modulus = true :=
+    Bool.eq_true_of_not_eq_false fun hf => by
+      have hf' : isValidBenalohCiphertext ct
+          (skModulus (secretKey d.modulus d.r d.decExp y)) = false := by
+        rwa [skModulus_secretKey]
+      have := decrypt_eq_none_of_invalid (Or.inr hf')
+      rw [hdec] at this
+      exact Option.some_ne_none _ this
+  have hct₁ := hct_valid hdec₁
+  have hct₂ := hct_valid hdec₂
+  have hy : isNonRthResidue d.modulus d.decExp y = true := by
+    simp only [isValidBenalohSK, skModulus_secretKey, skBlockSize_secretKey, skDecExp_secretKey,
+      skBase_secretKey, Bool.and_eq_true] at hsk
+    exact hsk.1.2
+  have hpk := isValidBenalohPK_of_isNonRthResidue d hy
   obtain ⟨yu, hyu_mem, hyu_val⟩ := (isNonRthResidue_eq_true_iff d y).mp hy
   have hyu_pow : yu ^ d.decExp ≠ 1 := by
     obtain ⟨y0, hy0⟩ := d.exists_nonRthResidue
@@ -892,39 +1116,27 @@ theorem decrypt_mulCiphertexts (d : PrimeResiduosityDesc) {y : ℕ}
     change IsRthResidue d.modulus d.r yu ↔ yu ^ d.decExp = 1 at hiff
     exact hiff.not.mp (mem_nonRthResidueFinset_iff.mp hyu_mem)
   let params := d.toBenalohParams yu hyu_pow
-  have hcop {ct : List Bool} {m : ℕ}
+  have hdec_unit {ct : List Bool} {m : ℕ}
+      (hct : isValidBenalohCiphertext ct d.modulus = true)
       (hdec : decrypt (secretKey d.modulus d.r d.decExp y) ct = some m) :
-      (ofBits ct).Coprime d.modulus := by
-    rw [decrypt, skModulus_secretKey, skBlockSize_secretKey, skDecExp_secretKey,
-      skBase_secretKey] at hdec
-    simp only [decryptNat, Option.map_eq_some_iff] at hdec
-    obtain ⟨mf, hfind, _⟩ := hdec
-    have heq := List.find?_some hfind
-    simp only [decide_eq_true_eq] at heq
-    have hz := congrArg (Nat.cast : ℕ → ZMod d.modulus) heq
-    simp only [natCast_powMod d.modulus_pos.ne', ← hyu_val, ZMod.natCast_zmod_val,
-      ← Units.val_pow_eq_pow_val] at hz
-    have hu : IsUnit ((ofBits ct : ZMod d.modulus) ^ d.decExp) := hz ▸ Units.isUnit _
-    exact (ZMod.isUnit_iff_coprime _ _).mp ((isUnit_pow_iff d.decExp_pos.ne').mp hu)
-  let u₁ : (ZMod d.modulus)ˣ := ZMod.unitOfCoprime (ofBits ct₁) (hcop hdec₁)
-  let u₂ : (ZMod d.modulus)ˣ := ZMod.unitOfCoprime (ofBits ct₂) (hcop hdec₂)
-  have h1 : params.decrypt u₁ = some m₁ := by
-    change decryptRaw yu d.r d.decExp u₁ = some m₁
-    rw [← decryptNat_eq_decryptRaw_of_cast d hyu_val (ZMod.coe_unitOfCoprime _ _).symm]
+      ∃ u : (ZMod d.modulus)ˣ, u.val.val = ofBits ct ∧ params.decrypt u = some m := by
+    simp only [isValidBenalohCiphertext, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hct
+    let u : (ZMod d.modulus)ˣ := ZMod.unitOfCoprime (ofBits ct) hct.2
+    have hu_val : u.val.val = ofBits ct := by
+      rw [ZMod.coe_unitOfCoprime, ZMod.val_natCast_of_lt hct.1.2]
+    refine ⟨u, hu_val, ?_⟩
+    change decryptRaw yu d.r d.decExp u = some m
+    rw [← decryptNat_eq_decryptRaw d hyu_pow u, hu_val, hyu_val]
     simpa only [decrypt, skModulus_secretKey, skBlockSize_secretKey, skDecExp_secretKey,
-      skBase_secretKey] using hdec₁
-  have h2 : params.decrypt u₂ = some m₂ := by
-    change decryptRaw yu d.r d.decExp u₂ = some m₂
-    rw [← decryptNat_eq_decryptRaw_of_cast d hyu_val (ZMod.coe_unitOfCoprime _ _).symm]
-    simpa only [decrypt, skModulus_secretKey, skBlockSize_secretKey, skDecExp_secretKey,
-      skBase_secretKey] using hdec₂
-  have hmul : (((ofBits ct₁ * ofBits ct₂) % d.modulus : ℕ) : ZMod d.modulus) =
-      ((u₁ * u₂ : (ZMod d.modulus)ˣ) : ZMod d.modulus) := by
-    rw [ZMod.natCast_mod, Nat.cast_mul, Units.val_mul,
-      ZMod.coe_unitOfCoprime, ZMod.coe_unitOfCoprime]
-  simp only [decrypt, mulCiphertexts, pkModulus_publicKey, skModulus_secretKey,
-    skBlockSize_secretKey, skDecExp_secretKey, skBase_secretKey, ofBits_encNat]
-  rw [decryptNat_eq_decryptRaw_of_cast d hyu_val hmul]
+      skBase_secretKey, beq_self_eq_true, hct.1.1, Bool.and_self, ↓reduceIte] using hdec
+  obtain ⟨u₁, hu₁, h1⟩ := hdec_unit hct₁ hdec₁
+  obtain ⟨u₂, hu₂, h2⟩ := hdec_unit hct₂ hdec₂
+  have hmul : (u₁ * u₂).val.val = ofBits ct₁ * ofBits ct₂ % d.modulus := by
+    rw [Units.val_mul, ZMod.val_mul, hu₁, hu₂]
+  simp only [decrypt, mulCiphertexts, hpk, pkModulus_publicKey, hct₁, hct₂, Bool.and_self,
+    ↓reduceIte, skModulus_secretKey, skBlockSize_secretKey, skDecExp_secretKey, skBase_secretKey,
+    ofBits_encNat, beq_self_eq_true]
+  rw [← hmul, ← hyu_val, decryptNat_eq_decryptRaw d hyu_pow (u₁ * u₂)]
   exact params.decrypt_mul h1 h2
 
 end Cslib.Crypto.Benaloh
