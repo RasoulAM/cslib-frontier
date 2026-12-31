@@ -23,8 +23,9 @@ import CslibFrontier.Computability.QueryComplexity.Randomized.ZeroError
 
 ## Main results
 
-* `Cslib.QueryComplexity.promiseRandomizedComplexity_gapMajority_le_one`: a uniform coordinate query
-  has error at most `1/3` on the promise.
+* `Cslib.QueryComplexity.promiseRandomizedComplexity_gapMajority_eq_one`: the promise requires
+  exactly one query at error `1/3`. Sampling a uniform coordinate suffices, and without a query
+  the two constant inputs cannot be distinguished.
 * `Cslib.QueryComplexity.div_three_add_one_le_three_mul_randomizedComplexity_of_gapMajority`:
   every total Boolean completion needs at least `(⌊n / 3⌋ + 1) / 3` queries at error `1/3`.
 
@@ -68,13 +69,9 @@ private theorem threshold_solves_gapMajority {n : ℕ} (hn : 0 < n) {k : ℕ}
     rw [threshold_apply, decide_eq_false_iff_not]
     omega
 
-/-- One uniformly sampled bit solves Gap Majority with error at most `1/3` on its promise.
-Use `promiseRandomizedComplexity_eq_of_solvedBy` to express the bound on the restriction of any
-total Boolean completion to the promise. -/
-theorem promiseRandomizedComplexity_gapMajority_le_one {n : ℕ} (hn : 0 < n) :
-    promiseRandomizedComplexity (1 / 3) (gapMajority n hn) ≤ 1 := by
-  have hf := threshold_solves_gapMajority hn (k := n / 3 + 1) (by omega) (by omega)
-  rw [promiseRandomizedComplexity_eq_of_solvedBy _ _ hf]
+private theorem randomizedComplexityOn_gapMajority_le_one {n : ℕ} (hn : 0 < n)
+    {f : BooleanFunction n} (hf : (gapMajority n hn).SolvedBy f) :
+    randomizedComplexityOn (1 / 3) (gapMajority n hn).promise f ≤ 1 := by
   have : Nonempty (Fin n) := ⟨⟨0, hn⟩⟩
   let g (i : Fin n) : DecisionTree (Fin n) Bool := .node i (.leaf false) (.leaf true)
   have he (x : BitString n) (i : Fin n) : (g i).eval x = x i := by simp [g]
@@ -98,6 +95,46 @@ theorem promiseRandomizedComplexity_gapMajority_le_one {n : ℕ} (hn : 0 < n) :
   · refine depth_le_iff.mpr fun t ht => ?_
     obtain ⟨i, rfl⟩ := exists_eq_of_mem_support_uniformMixture ht
     simp [g]
+
+/-- Gap Majority has randomized promise query complexity exactly one at error `1/3`.
+A depth-zero mixture has the same output distribution on the all-zero and all-one inputs,
+which have opposite required answers. Use `promiseRandomizedComplexity_eq_of_solvedBy` to transfer
+the equality to any total Boolean completion restricted to the promise. -/
+theorem promiseRandomizedComplexity_gapMajority_eq_one {n : ℕ} (hn : 0 < n) :
+    promiseRandomizedComplexity (1 / 3) (gapMajority n hn) = 1 := by
+  classical
+  let f := threshold n (n / 3 + 1)
+  have hf : (gapMajority n hn).SolvedBy f := threshold_solves_gapMajority hn (by omega) (by omega)
+  rw [promiseRandomizedComplexity_eq_of_solvedBy _ _ hf]
+  refine le_antisymm (randomizedComplexityOn_gapMajority_le_one hn hf)
+    (Nat.one_le_iff_ne_zero.mpr fun h₀ => ?_)
+  let z : BitString n := fun _ => false
+  let o : BitString n := fun _ => true
+  have hz : z ∈ (gapMajority n hn).no := by
+    change 3 * weight z ≤ n
+    simp [z, weight]
+  have ho : o ∈ (gapMajority n hn).yes := by
+    change 2 * n ≤ 3 * weight o
+    simp only [o, weight, eq_self, Finset.filter_true, Finset.card_univ, Fintype.card_fin]
+    omega
+  obtain ⟨μ, hμ, hd⟩ :=
+    exists_computesOn_depth_eq_randomizedComplexityOn (1 / 3) (gapMajority n hn).promise f
+  have hsum : μ.errorProb f z + μ.errorProb f o = 1 := by
+    calc
+      _ = μ.weights.sum (fun _ w => w) := by
+        simp only [errorProb_eq_sum, Finsupp.sum, ← Finset.sum_add_distrib, hf.2 z hz, hf.1 o ho]
+        refine Finset.sum_congr rfl fun t ht => ?_
+        have ht₀ := (depth_le_depth ht).trans_eq (hd.trans h₀)
+        cases t with
+        | leaf b => cases b <;> simp
+        | node i t₀ t₁ =>
+          simp only [DecisionTree.depth_node] at ht₀
+          omega
+      _ = 1 := μ.total
+  have hzero := hμ z (Or.inr hz)
+  have hone := hμ o (Or.inl ho)
+  norm_num only [NNReal.coe_div, NNReal.coe_one, NNReal.coe_ofNat] at hzero hone
+  linarith
 
 /-- Every total Boolean completion of Gap Majority has randomized query complexity at least
 `(⌊n / 3⌋ + 1) / 3` at error `1/3`. Choose a false input of greatest weight: setting any of
