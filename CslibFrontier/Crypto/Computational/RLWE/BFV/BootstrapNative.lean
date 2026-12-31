@@ -73,12 +73,14 @@ All nine `computableInPolyTime_*` theorems are unconditional. Agreement guards:
 * `bfvHornerCtResidues_eq`, `bfvDigitExtractWithResidues_eq`, `bfvBootstrapDecryptResidues_eq`,
   `bfvPackedBootstrapDecryptResidues_eq`: unconditional for all parameters (including `d = 0`,
   `Q ∈ {0, 1}`, `T ∈ {0, 1}`, `r = 0`, `n₁ = 0`, `n₂ = 0`, and `t_out ≤ 1`).
-* `bfvHomCoeffPhaseResidues_eq`: `Q ≠ 1 → 0 < T` and `1 < T → 0 < Q` (with `T = p ^ (e + r)`).
-* `bfvPackedHomPhaseResidues_eq`: `d ≠ 0 → Q ≠ 1 → 0 < T` and `d ≠ 0 → 1 < T → 0 < Q`
+* `bfvHomCoeffPhaseResidues_eq`: `Q ≠ 1 → Q ≠ 2 → 0 < T` and `1 < T → 0 < Q` (with
+  `T = p ^ (e + r)`).
+* `bfvPackedHomPhaseResidues_eq`: `d ≠ 0 → Q ≠ 1 → Q ≠ 2 → 0 < T` and `d ≠ 0 → 1 < T → 0 < Q`
   (with `T = p ^ (e + r)`).
-* `bfvBootstrapCoeffWithResidues_eq`: `r = 0 → 1 < p ^ (e + r) → 0 < Q`.
-* `bfvBootstrapWithResidues_eq`: `r = 0 → d ≠ 0 → 1 < p ^ (e + r) → 0 < Q`.
-* `bfvPackedBootstrapWithResidues_eq`: `r = 0 → 1 < p ^ (e + r) → n₁ ≠ 0 → n₂ ≠ 0 → 0 < Q`.
+* `bfvBootstrapCoeffWithResidues_eq`: `r = 0 → 1 < q_in → 1 < p ^ (e + r) → 0 < Q`.
+* `bfvBootstrapWithResidues_eq`: `r = 0 → d ≠ 0 → 1 < q_in → 1 < p ^ (e + r) → 0 < Q`.
+* `bfvPackedBootstrapWithResidues_eq`:
+  `r = 0 → 1 < q_in → 1 < p ^ (e + r) → n₁ ≠ 0 → n₂ ≠ 0 → 0 < Q`.
 
 Noise bounds, modulus-switching margins, and computational security reductions live in the
 referenced BFV bootstrapping modules. All 18 public theorems are registered in
@@ -225,7 +227,8 @@ using linear `take`/`drop`/`reverse` row extraction on `ct_ms.1` (returning zero
   if Q = 0 || d ≤ i then zero
   else
     let a := padResidues d T ct_ms.1
-    let row := (a.take (i + 1)).reverse ++ (a.drop (i + 1)).reverse.map fun v => (T - v) % T
+    let row := (a.take (i + 1)).reverse ++
+      (a.drop (i + 1)).reverse.map fun v => if T = 0 then v else (T - v) % T
     let b_i := (ct_ms.2.getD i 0 + h) % T
     let triv := bfvTrivialCtResidues d T Q [(b_i : ℤ) % (T : ℤ)]
     let sum := (row.zip bk).foldl
@@ -329,11 +332,8 @@ private theorem bfvTrivialConst_eq {d T Q : ℕ} (a : ℤ) :
     cases T with
     | zero =>
       refine Prod.ext (by simp [bfvTrivialCtResidues, trivialCt, ctResidues, polyResidues,
-        List.replicate_succ]) ?_
-      refine List.ext_getElem (by simp [bfvTrivialCtResidues, ctResidues, polyResidues])
-        fun k _ _ => ?_
-      simp [bfvTrivialCtResidues, trivialCt, delta, ctResidues, polyResidues,
-        List.replicate_succ]
+        List.replicate_succ]) (by simp [bfvTrivialCtResidues, trivialCt, delta, ctResidues,
+        polyResidues, List.map_const', List.replicate_succ])
     | succ T =>
       have hpl : List.ofFn (plainLift (a : Negacyclic (ZMod (T + 1)) (d + 1))).coeffs =
           (a % ((T + 1 : ℕ) : ℤ)) :: List.replicate d (0 : ℤ) := by
@@ -463,11 +463,10 @@ theorem bfvHornerCtResidues_eq {d T Q : ℕ} (P : LeveledParams Q)
     rw [ite_eq_right (Nat.succ_ne_zero Q)]
     cases ((List.range (f.natDegree + 1)).map f.coeff).reverse with
     | nil =>
-      dsimp only
       rw [show materializeCiphertext (trivialCt T (q := Q + 1)
-            (plainLift ((0 : ℤ) : Negacyclic (ZMod T) d))) = 0 by
-          rw [materializeCiphertext_eq]
-          ext i <;> simp [trivialCt, delta], ctResidues_zero]
+          (plainLift ((0 : ℤ) : Negacyclic (ZMod T) d))) = 0 by
+        rw [materializeCiphertext_eq]
+        ext i <;> simp [trivialCt, delta], ctResidues_zero]
     | cons a rest =>
       have hfold (l : List ℤ) (acc : Ciphertext d (Q + 1)) :
           l.foldl (fun r (c : ℤ) => ctAddResidues (Q + 1)
@@ -483,13 +482,7 @@ theorem bfvHornerCtResidues_eq {d T Q : ℕ} (P : LeveledParams Q)
         | cons c l ih =>
           simp only [List.foldl_cons]
           rw [bfvTrivialConst_eq, bfvMulResidues_eq, ctAddResidues_eq]
-          rw [show materializeCiphertext (trivialCt T (q := Q + 1)
-                (plainLift (c : Negacyclic (ZMod T) d))) + BFV.mul T P.b P.ksLen rlk ct acc =
-              materializeCiphertext (materializeCiphertext (trivialCt T (q := Q + 1)
-                (plainLift (c : Negacyclic (ZMod T) d))) +
-                materializeCiphertext (BFV.mul T P.b P.ksLen rlk ct acc)) by
-              simp only [materializeCiphertext_eq]]
-          exact ih _
+          simpa only [materializeCiphertext_eq] using ih _
       dsimp only
       rw [bfvTrivialConst_eq]
       exact hfold rest (materializeCiphertext (trivialCt T (q := Q + 1)
@@ -545,6 +538,44 @@ private theorem ct_eq_zero_of_T_eq_one {d T : ℕ} (hT1 : T = 1) (ct : Ciphertex
   have : Subsingleton (ZMod T) := hT1 ▸ inferInstanceAs (Subsingleton (ZMod 1))
   ext k <;> exact Subsingleton.elim _ 0
 
+private theorem ctModSwitch_zero_of_le_one {d q_in T : ℕ} (h : q_in ≤ 1 ∨ T ≤ 1)
+    (ct_in : Ciphertext d q_in) : ciphertextModSwitch T ct_in = 0 :=
+  Ciphertext.ext (polyModSwitch_eq_zero_of_le_one h _) (polyModSwitch_eq_zero_of_le_one h _)
+
+private theorem valMinAbsResidue_cast_eq {T Q : ℕ} (h : T = 0 → Q = 2) (z : ZMod T) :
+    (valMinAbsResidue T z.val : ZMod Q) = (z.valMinAbs : ZMod Q) := by
+  by_cases h0 : T = 0
+  · subst h0
+    rw [h rfl]
+    have hv : z.val = z.valMinAbs.natAbs := by
+      rw [ZMod.valMinAbs_def_zero]
+      rfl
+    have hmod : (z.val : ℤ) % 2 = z.valMinAbs % 2 := by
+      rw [hv]
+      rcases Int.natAbs_eq z.valMinAbs with he | he <;> omega
+    simp only [valMinAbsResidue, ↓reduceIte]
+    apply ZMod.val_injective 2
+    apply Nat.cast_injective (R := ℤ)
+    rw [ZMod.val_intCast, ZMod.val_intCast]
+    exact hmod
+  · have : NeZero T := ⟨h0⟩
+    rw [valMinAbsResidue_val]
+
+private theorem bfvTrivialCtResidues_eq_all {d T Q : ℕ}
+    (m : Negacyclic ℤ d) (W : List ℤ)
+    (hW : NeZero T → bfvTrivialCtResidues d T Q W = ctResidues (trivialCt T (q := Q) m)) :
+    bfvTrivialCtResidues d T Q W = ctResidues (trivialCt T (q := Q) m) := by
+  by_cases h0 : T = 0
+  · subst h0
+    simp [bfvTrivialCtResidues, List.map_const', trivialCt, delta,
+      show (⟨0, 0⟩ : Ciphertext d Q) = 0 from rfl, ctResidues_zero]
+  · exact hW ⟨h0⟩
+
+private theorem bfvHomCoeffPhase_zero_of_r_zero {d Q p e : ℕ}
+    (bk : Fin d → Ciphertext d Q) (i : Fin d) :
+    bfvHomCoeffPhase p e 0 bk (0 : Ciphertext d (p ^ (e + 0))) i = 0 := by
+  ext k <;> simp [bfvHomCoeffPhase, rotMatrix, trivialCt]
+
 private theorem bfvHomCoeffPhase_eq_zero_of_T_le_one {d Q p e r : ℕ}
     (hT : p ^ (e + r) ≤ 1) (bk : Fin d → Ciphertext d Q)
     (ct_ms : Ciphertext d (p ^ (e + r))) (hct0 : p ^ (e + r) = 0 → ct_ms = 0) (i : Fin d) :
@@ -565,6 +596,31 @@ private theorem bfvHomCoeffPhase_eq_zero_of_T_le_one {d Q p e r : ℕ}
     exact Ciphertext.ext (Negacyclic.ext <| funext fun _ => by simp)
       (Negacyclic.ext <| funext fun _ => by simp [castPoly])
 
+private theorem rotRowResidues_eq {d T : ℕ} (a : Negacyclic (ZMod T) d) (i : Fin d) :
+    ((padResidues d T (polyResidues a.coeffs)).take (i.val + 1)).reverse ++
+      ((padResidues d T (polyResidues a.coeffs)).drop (i.val + 1)).reverse.map
+        (fun v => if T = 0 then v else (T - v) % T) =
+      List.ofFn fun j : Fin d => (rotMatrix a.coeffs i j).val := by
+  rw [padResidues_polyResidues]
+  refine List.ext_getElem (by simp [polyResidues, Nat.add_sub_of_le i.isLt]) fun j hj _ => ?_
+  have hjd : j < d := by simpa [polyResidues, Nat.add_sub_of_le i.isLt] using hj
+  by_cases hji : j ≤ i.val
+  · rw [List.getElem_append_left (by simp [polyResidues, Nat.lt_succ_of_le hji])]
+    simp only [List.getElem_reverse, List.getElem_take, polyResidues, List.getElem_ofFn,
+      rotMatrix, Matrix.of_apply, hji, ↓reduceDIte]
+    exact congrArg (fun k => (a.coeffs k).val) (Fin.ext (by simp))
+  · rw [List.getElem_append_right (by simpa [polyResidues, i.isLt] using Nat.lt_of_not_ge hji)]
+    simp only [List.getElem_map, List.getElem_reverse, List.getElem_drop, polyResidues,
+      List.getElem_ofFn, List.length_drop, List.length_ofFn, List.length_reverse, List.length_take,
+      Nat.min_eq_left (Nat.succ_le_of_lt i.isLt), rotMatrix, Matrix.of_apply, hji, ↓reduceDIte]
+    rw [show (⟨i.val + 1 + (d - (i.val + 1) - 1 - (j - (i.val + 1))), by omega⟩ : Fin d) =
+        ⟨d + i.val - j, by omega⟩ from
+      Fin.ext (show i.val + 1 + (d - (i.val + 1) - 1 - (j - (i.val + 1))) = d + i.val - j by omega)]
+    rcases eq_or_ne T 0 with rfl | h0
+    · exact (Int.natAbs_neg _).symm
+    · have : NeZero T := ⟨h0⟩
+      simp only [h0, ↓reduceIte, ZMod.neg_val']
+
 private theorem bfvHomCoeffPhaseResidues_zero_of_T_le_one {d Q T h : ℕ}
     (hT : T ≤ 1) (bk : Fin d → Ciphertext d Q) (i : Fin d) :
     bfvHomCoeffPhaseResidues d Q T h (List.ofFn fun j => ctResidues (bk j))
@@ -572,31 +628,24 @@ private theorem bfvHomCoeffPhaseResidues_zero_of_T_le_one {d Q T h : ℕ}
       (List.replicate d 0, List.replicate d 0) := by
   by_cases hQ0 : Q = 0
   · simp [bfvHomCoeffPhaseResidues, hQ0]
-  · simp only [bfvHomCoeffPhaseResidues, hQ0, not_le.mpr i.isLt]
-    have hpad0 : padResidues d T (List.replicate d 0) = List.replicate d 0 :=
-      padResidues_eq_replicate_zero d T _ fun _ hm => List.eq_of_mem_replicate hm
-    have hrow0 : ∀ v ∈ ((padResidues d T (List.replicate d 0)).take (i.val + 1)).reverse ++
-        ((padResidues d T (List.replicate d 0)).drop (i.val + 1)).reverse.map
-          (fun v => (T - v) % T), v = 0 := fun v hv => by
-      simp only [List.mem_append, List.mem_reverse, List.mem_map, hpad0] at hv
-      rcases hv with hm | ⟨w, _, rfl⟩
-      · exact List.eq_of_mem_replicate (List.mem_of_mem_take hm)
-      · rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hT with rfl | rfl
-        · exact (Nat.mod_zero _).trans (Nat.zero_sub w)
-        · exact Nat.mod_one _
+  · have hrow := rotRowResidues_eq (0 : Negacyclic (ZMod T) d) i
+    rw [Negacyclic.coeffs_zero, polyResidues_zero] at hrow
+    simp only [bfvHomCoeffPhaseResidues, hQ0, not_le.mpr i.isLt, decide_false, Bool.false_or,
+      Bool.false_eq_true, ↓reduceIte, hrow]
     rw [foldl_ctScalarMul_zero_q d Q T _ fun x hx => by
       obtain ⟨hx1, hx2⟩ := List.of_mem_zip hx
-      obtain ⟨j, hj⟩ := List.mem_ofFn.mp hx2
-      rw [← hj]
-      exact ⟨Or.inr (hrow0 x.1 hx1), by simp [ctResidues, polyResidues],
+      obtain ⟨j, hj⟩ := List.mem_ofFn.mp hx1
+      obtain ⟨k, hk⟩ := List.mem_ofFn.mp hx2
+      rw [← hj, ← hk]
+      exact ⟨Or.inr (by simp [rotMatrix]), by simp [ctResidues, polyResidues],
         by simp [ctResidues, polyResidues]⟩]
     rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hT with rfl | rfl <;>
       simp [bfvTrivialCtResidues, ctSubResidues, subResidues_replicate_zero]
 
-/-- `bfvHomCoeffPhaseResidues` agrees with `bfvHomCoeffPhase` whenever `Q ≠ 1 → 0 < p ^ (e + r)`
-and `1 < p ^ (e + r) → 0 < Q`. -/
+/-- `bfvHomCoeffPhaseResidues` agrees with `bfvHomCoeffPhase` whenever
+`Q ≠ 1 → Q ≠ 2 → 0 < p ^ (e + r)` and `1 < p ^ (e + r) → 0 < Q`. -/
 theorem bfvHomCoeffPhaseResidues_eq {d Q p e r : ℕ}
-    (hT : Q ≠ 1 → 0 < p ^ (e + r)) (hQ : 1 < p ^ (e + r) → 0 < Q)
+    (hT : Q ≠ 1 → Q ≠ 2 → 0 < p ^ (e + r)) (hQ : 1 < p ^ (e + r) → 0 < Q)
     (bk : Fin d → Ciphertext d Q) (ct_ms : Ciphertext d (p ^ (e + r))) (i : Fin d) :
     bfvHomCoeffPhaseResidues d Q (p ^ (e + r)) ((p ^ r - 1) / 2)
         (List.ofFn fun j => ctResidues (bk j)) (ctResidues ct_ms) i.val =
@@ -606,66 +655,60 @@ theorem bfvHomCoeffPhaseResidues_eq {d Q p e r : ℕ}
     rw [ct_eq_zero_of_T_eq_one rfl (bfvHomCoeffPhase p e r bk ct_ms i), ctResidues_zero]
     simp only [bfvHomCoeffPhaseResidues, Nat.one_ne_zero, not_le.mpr i.isLt, decide_false,
       Bool.false_or, Bool.false_eq_true, ↓reduceIte]
-    rw [foldl_ctScalarMul_zero_q d 1 (p ^ (e + r)) _ fun x hx =>
+    rw [foldl_ctScalarMul_zero_q d 1 _ _ fun x hx =>
       let ⟨_, hj⟩ := List.mem_ofFn.mp (List.of_mem_zip hx).2
       hj ▸ ⟨Or.inl rfl, by simp [ctResidues, polyResidues]⟩]
     exact ctSubResidues_one_eq_zero d _ _ (by simp [bfvTrivialCtResidues]) (by simp)
-  have : NeZero (p ^ (e + r)) := ⟨(hT hQ1).ne'⟩
+  have hQ2 : p ^ (e + r) = 0 → Q = 2 := fun h0 => by_contra fun h2 => (hT hQ1 h2).ne' h0
   by_cases hT1 : p ^ (e + r) = 1
   · rw [ct_eq_zero_of_T_eq_one hT1 ct_ms,
       bfvHomCoeffPhase_eq_zero_of_T_le_one (by omega) bk 0 (fun _ => by omega) i, ctResidues_zero]
     exact (bfvHomCoeffPhaseResidues_zero_of_T_le_one (by omega) bk i).trans ctResidues_zero.symm
-  have : NeZero Q := ⟨(hQ (by omega)).ne'⟩
-  have hrow : ((padResidues d (p ^ (e + r)) (polyResidues ct_ms.mask.coeffs)).take
-      (i.val + 1)).reverse ++ ((padResidues d (p ^ (e + r)) (polyResidues ct_ms.mask.coeffs)).drop
-      (i.val + 1)).reverse.map (fun v => (p ^ (e + r) - v) % (p ^ (e + r))) =
-      List.ofFn fun j : Fin d => (rotMatrix ct_ms.mask.coeffs i j).val := by
-    rw [padResidues_polyResidues]
-    refine List.ext_getElem (by simp [polyResidues, Nat.add_sub_of_le i.isLt]) fun j hj _ => ?_
-    by_cases hji : j ≤ i.val
-    · rw [List.getElem_append_left (by simp [polyResidues, Nat.lt_succ_of_le hji])]
-      simp only [List.getElem_reverse, List.getElem_take, polyResidues, List.getElem_ofFn,
-        rotMatrix, Matrix.of_apply, hji, ↓reduceDIte]
-      exact congrArg (fun k => (ct_ms.mask.coeffs k).val) (Fin.ext (by simp))
-    · rw [List.getElem_append_right (by simpa [polyResidues, i.isLt] using Nat.lt_of_not_ge hji)]
-      simp only [List.getElem_map, List.getElem_reverse, List.getElem_drop, polyResidues,
-        List.getElem_ofFn, rotMatrix, Matrix.of_apply, hji, ↓reduceDIte, ZMod.neg_val']
-      exact congrArg (fun k => (p ^ (e + r) - (ct_ms.mask.coeffs k).val) % (p ^ (e + r)))
-        (Fin.ext (by
-          simp [polyResidues] at hj ⊢
-          omega))
+  have : NeZero Q := ⟨(if h0 : p ^ (e + r) = 0 then hQ2 h0 ▸ Nat.two_pos else hQ (by omega)).ne'⟩
   have hzip : (List.ofFn fun j : Fin d => (rotMatrix ct_ms.mask.coeffs i j).val).zip
       (List.ofFn fun j : Fin d => ctResidues (bk j)) = (List.ofFn fun j : Fin d =>
         ((rotMatrix ct_ms.mask.coeffs i j).val, bk j)).map fun x => (x.1, ctResidues x.2) :=
     List.ext_getElem (by simp) fun _ _ _ => by simp
-  have hbi : ((polyResidues ct_ms.body.coeffs).getD i.val 0 + (p ^ r - 1) / 2) % (p ^ (e + r)) =
-      (ct_ms.body.coeffs i + (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r)))).val := by
-    simp [polyResidues, List.getD_eq_getElem?_getD, i.isLt, ZMod.val_add, ZMod.val_natCast]
+  have htriv := bfvTrivialCtResidues_eq_all (T := p ^ (e + r)) (Q := Q)
+    (plainLift (((ct_ms.body.coeffs i + (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r)))).val : ℤ) :
+      Negacyclic (ZMod (p ^ (e + r))) d))
+    [((((polyResidues ct_ms.body.coeffs).getD i.val 0 + (p ^ r - 1) / 2) % (p ^ (e + r)) : ℕ) :
+      ℤ) % ((p ^ (e + r) : ℕ) : ℤ)] fun _ => by
+      rw [show ((polyResidues ct_ms.body.coeffs).getD i.val 0 + (p ^ r - 1) / 2) % (p ^ (e + r)) =
+        (ct_ms.body.coeffs i + (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r)))).val by
+          simp [polyResidues, List.getD_eq_getElem?_getD, i.isLt, ZMod.val_add, ZMod.val_natCast],
+        bfvTrivialConst_eq, materializeCiphertext_eq]
   rw [bfvHomCoeffPhaseResidues, ite_eq_right (by simp [NeZero.ne Q, not_le.mpr i.isLt])]
   dsimp only
   rw [show (ctResidues ct_ms).1 = polyResidues ct_ms.mask.coeffs from rfl,
-    show (ctResidues ct_ms).2 = polyResidues ct_ms.body.coeffs from rfl, hrow, hzip, hbi,
-    List.foldl_map, (@ctResidues_zero d Q).symm]
-  dsimp only
-  rw [foldl_ctAddResidues_eq (α := ℕ × Ciphertext d Q) _ _ _
-      (fun _ _ => ctScalarMulResidues_eq ..) 0, bfvTrivialConst_eq, ctSubResidues_eq]
-  refine congrArg ctResidues (Ciphertext.ext (by simp [bfvHomCoeffPhase, materializeCiphertext_eq,
-    trivialCt, Function.comp_def, List.sum_ofFn, valMinAbsResidue_val]) ?_)
+    show (ctResidues ct_ms).2 = polyResidues ct_ms.body.coeffs from rfl,
+    rotRowResidues_eq, hzip, List.foldl_map, (@ctResidues_zero d Q).symm,
+    foldl_ctAddResidues_eq (α := ℕ × Ciphertext d Q) _ _ _
+      (fun _ _ => ctScalarMulResidues_eq ..) 0, htriv, ctSubResidues_eq]
+  refine congrArg ctResidues (Ciphertext.ext (by simp [bfvHomCoeffPhase, trivialCt,
+    Function.comp_def, List.sum_ofFn, valMinAbsResidue_cast_eq hQ2]) ?_)
   simp only [bfvHomCoeffPhase, Ciphertext.mask_zero, Ciphertext.body_zero, zero_add, List.map_ofFn,
-    Function.comp_def, List.sum_ofFn, valMinAbsResidue_val, materializeCiphertext_eq,
-    Ciphertext.body_sub, trivialCt]
+    Function.comp_def, List.sum_ofFn, valMinAbsResidue_cast_eq hQ2, Ciphertext.body_sub, trivialCt]
   congr 3
   ext k
   rw [coeffs_plainLift, Negacyclic.coeffs_intCast, Negacyclic.coeffs_smul, Pi.smul_apply,
     Negacyclic.coeffs_one, smul_eq_mul]
-  split_ifs <;> simp
+  split_ifs
+  · exact (Nat.eq_zero_or_pos (p ^ (e + r))).elim (fun h0 => by simp [h0]) fun h0 =>
+      have : NeZero (p ^ (e + r)) := ⟨h0.ne'⟩
+      by rw [mul_one, ZMod.val_intCast, ← Int.natCast_emod, Nat.mod_eq_of_lt (ZMod.val_lt _)]
+  · simp
 
 private theorem bfvPackedHomPhase_eq_zero_of_T_eq_one {d Q p e r : ℕ}
-    (hT1 : p ^ (e + r) = 1) (bk_s : Ciphertext d Q) (ct_ms : Ciphertext d (p ^ (e + r))) :
+    (bk_s : Ciphertext d Q) (ct_ms : Ciphertext d (p ^ (e + r)))
+    (h : p ^ (e + r) = 1 ∨ r = 0 ∧ ct_ms = 0) :
     bfvPackedHomPhase p e r bk_s ct_ms = 0 := by
-  have hz_ms : ct_ms = 0 := ct_eq_zero_of_T_eq_one hT1 ct_ms
-  have : Subsingleton (ZMod (p ^ (e + r))) := hT1 ▸ inferInstanceAs (Subsingleton (ZMod 1))
-  have hb0 : (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r))) = 0 := Subsingleton.elim _ 0
+  have hz_ms : ct_ms = 0 := h.elim (fun h1 => ct_eq_zero_of_T_eq_one h1 ct_ms) And.right
+  have hb0 : (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r))) = 0 := by
+    rcases h with h1 | ⟨rfl, _⟩
+    · have : Subsingleton (ZMod (p ^ (e + r))) := h1 ▸ inferInstanceAs (Subsingleton (ZMod 1))
+      exact Subsingleton.elim _ 0
+    · simp
   unfold bfvPackedHomPhase
   simp only [hz_ms, materializeCiphertext_eq, trivialCt, delta, centerLiftPoly]
   exact Ciphertext.ext (Negacyclic.ext <| funext fun _ => by simp [Ciphertext.mulConst, castPoly,
@@ -675,9 +718,9 @@ private theorem bfvPackedHomPhase_eq_zero_of_T_eq_one {d Q p e r : ℕ}
       show (Int.cast ∘ (0 : Fin d → ℤ)) = (0 : Fin d → ZMod Q) from funext fun _ => by simp])
 
 /-- `bfvPackedHomPhaseResidues` agrees with `bfvPackedHomPhase` whenever
-`d ≠ 0 → Q ≠ 1 → 0 < p ^ (e + r)` and `d ≠ 0 → 1 < p ^ (e + r) → 0 < Q`. -/
+`d ≠ 0 → Q ≠ 1 → Q ≠ 2 → 0 < p ^ (e + r)` and `d ≠ 0 → 1 < p ^ (e + r) → 0 < Q`. -/
 theorem bfvPackedHomPhaseResidues_eq {d Q p e r : ℕ}
-    (hT : d ≠ 0 → Q ≠ 1 → 0 < p ^ (e + r)) (hQ : d ≠ 0 → 1 < p ^ (e + r) → 0 < Q)
+    (hT : d ≠ 0 → Q ≠ 1 → Q ≠ 2 → 0 < p ^ (e + r)) (hQ : d ≠ 0 → 1 < p ^ (e + r) → 0 < Q)
     (bk_s : Ciphertext d Q) (ct_ms : Ciphertext d (p ^ (e + r))) :
     bfvPackedHomPhaseResidues d Q (p ^ (e + r)) ((p ^ r - 1) / 2)
         (ctResidues bk_s) (ctResidues ct_ms) =
@@ -692,10 +735,11 @@ theorem bfvPackedHomPhaseResidues_eq {d Q p e r : ℕ}
         Bool.false_eq_true, ↓reduceIte]
       exact ctSubResidues_one_eq_zero (d + 1) _ _ (by simp [bfvTrivialCtResidues])
         (by simp [ctMulConstResidues, negacyclicMulResidues])
-    have : NeZero (p ^ (e + r)) := ⟨(hT (Nat.succ_ne_zero d) hQ1).ne'⟩
+    have hQ2 : p ^ (e + r) = 0 → Q = 2 :=
+      fun h0 => by_contra fun h2 => (hT (Nat.succ_ne_zero d) hQ1 h2).ne' h0
     by_cases hT1 : p ^ (e + r) = 1
     · have hz_ms : ct_ms = 0 := ct_eq_zero_of_T_eq_one hT1 ct_ms
-      rw [bfvPackedHomPhase_eq_zero_of_T_eq_one hT1 bk_s ct_ms, ctResidues_zero]
+      rw [bfvPackedHomPhase_eq_zero_of_T_eq_one bk_s ct_ms (Or.inl hT1), ctResidues_zero]
       by_cases hQ0 : Q = 0
       · simp [bfvPackedHomPhaseResidues, hQ0]
       · let : NeZero Q := ⟨hQ0⟩
@@ -708,34 +752,39 @@ theorem bfvPackedHomPhaseResidues_eq {d Q p e r : ℕ}
               simpa [ctResidues, polyResidues_zero, Ciphertext.mulConst] using
                 ctMulConstResidues_eq (0 : Negacyclic (ZMod Q) (d + 1)) bk_s,
           show bfvTrivialCtResidues (d + 1) 1 Q (List.replicate (d + 1) 0) =
-            (List.replicate (d + 1) 0, List.replicate (d + 1) 0) from Prod.ext rfl
-            (List.ext_getElem (by simp [bfvTrivialCtResidues])
-              fun _ _ _ => by simp [bfvTrivialCtResidues]), ctSubResidues]
+            (List.replicate (d + 1) 0, List.replicate (d + 1) 0) by
+              simp [bfvTrivialCtResidues, List.map_const'], ctSubResidues]
         simp [subResidues_replicate_zero]
-    have : NeZero Q := ⟨(hQ (Nat.succ_ne_zero d) (by omega)).ne'⟩
-    have hb : (padResidues (d + 1) (p ^ (e + r)) (polyResidues ct_ms.body.coeffs)).map
-        (fun v => valMinAbsResidue (p ^ (e + r)) ((v + (p ^ r - 1) / 2) % (p ^ (e + r)))) =
-        List.ofFn (centerLiftPoly (ct_ms.body + Negacyclic.ofCoeffs fun _ =>
-          (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r))))).coeffs := by
-      rw [padResidues_polyResidues, polyResidues, List.map_ofFn]
-      exact congrArg List.ofFn <| funext fun i => by
-        simp only [Function.comp_apply, coeffs_centerLiftPoly, Negacyclic.coeffs_add, Pi.add_apply]
-        rw [← valMinAbsResidue_val (ct_ms.body.coeffs i +
-          (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r)))), ZMod.val_add, ZMod.val_natCast,
-          Nat.add_mod_mod]
+    have : NeZero Q := ⟨(if h0 : p ^ (e + r) = 0 then hQ2 h0 ▸ Nat.two_pos
+      else hQ (Nat.succ_ne_zero d) (by omega)).ne'⟩
     have ha : (padResidues (d + 1) (p ^ (e + r)) (polyResidues ct_ms.mask.coeffs)).map
         (fun v => (valMinAbsResidue (p ^ (e + r)) v % (Q : ℤ)).toNat) =
         polyResidues (castPoly (q := Q) (centerLiftPoly ct_ms.mask)).coeffs := by
       rw [padResidues_polyResidues, polyResidues, List.map_ofFn, polyResidues]
-      exact congrArg List.ofFn <| funext fun i => by
-        simp only [Function.comp_apply, valMinAbsResidue_val, castPoly, coeffs_mapPoly,
-          Int.coe_castRingHom, coeffs_centerLiftPoly, ← ZMod.val_intCast, Int.toNat_natCast]
+      refine congrArg List.ofFn <| funext fun i => ?_
+      simp only [Function.comp_apply, castPoly, coeffs_mapPoly, Int.coe_castRingHom,
+        coeffs_centerLiftPoly, ← ZMod.val_intCast, valMinAbsResidue_cast_eq hQ2, Int.toNat_natCast]
+    have htriv := bfvTrivialCtResidues_eq_all (T := p ^ (e + r)) (Q := Q)
+      (centerLiftPoly (ct_ms.body + Negacyclic.ofCoeffs fun _ =>
+        (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r)))))
+      ((padResidues (d + 1) (p ^ (e + r)) (polyResidues ct_ms.body.coeffs)).map
+        fun v => valMinAbsResidue (p ^ (e + r)) ((v + (p ^ r - 1) / 2) % (p ^ (e + r)))) fun _ => by
+        rw [show (padResidues (d + 1) (p ^ (e + r)) (polyResidues ct_ms.body.coeffs)).map
+            (fun v => valMinAbsResidue (p ^ (e + r)) ((v + (p ^ r - 1) / 2) % (p ^ (e + r)))) =
+            List.ofFn (centerLiftPoly (ct_ms.body + Negacyclic.ofCoeffs fun _ =>
+              (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r))))).coeffs by
+          rw [padResidues_polyResidues, polyResidues, List.map_ofFn]
+          exact congrArg List.ofFn <| funext fun i => by
+            simp only [Function.comp_apply, coeffs_centerLiftPoly, Negacyclic.coeffs_add,
+              Pi.add_apply]
+            rw [← valMinAbsResidue_val (ct_ms.body.coeffs i +
+              (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r)))), ZMod.val_add, ZMod.val_natCast,
+              Nat.add_mod_mod], bfvTrivialCtResidues_eq]
     dsimp only [bfvPackedHomPhaseResidues, bfvPackedHomPhase]
     rw [ite_eq_right (by simp [NeZero.ne Q]),
       show (ctResidues ct_ms).1 = polyResidues ct_ms.mask.coeffs from rfl,
       show (ctResidues ct_ms).2 = polyResidues ct_ms.body.coeffs from rfl,
-      hb, ha, bfvTrivialCtResidues_eq, ctMulConstResidues_eq, ctSubResidues_eq,
-      materializeCiphertext_eq]
+      htriv, ha, ctMulConstResidues_eq, ctSubResidues_eq, materializeCiphertext_eq]
 
 private theorem bfvHomCoeffPhase_zero_T {d Q p e r : ℕ} (hT0 : p ^ (e + r) = 0)
     (bk : Fin d → Ciphertext d Q) (i : Fin d) :
@@ -748,10 +797,10 @@ private theorem bfvHomCoeffPhase_zero_T {d Q p e r : ℕ} (hT0 : p ^ (e + r) = 0
     ctResidues_zero.symm
 
 /-- `bfvBootstrapCoeffWithResidues` agrees with `bfvBootstrapCoeffWith` whenever
-`r = 0 → 1 < p ^ (e + r) → 0 < Q` (realizing both Halevi–Shoup and Chen–Han
+`r = 0 → 1 < q_in → 1 < p ^ (e + r) → 0 < Q` (realizing both Halevi–Shoup and Chen–Han
 coefficient-level BFV bootstrapping). -/
 theorem bfvBootstrapCoeffWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
-    {d q_in Q p e r : ℕ} (hQ : r = 0 → 1 < p ^ (e + r) → 0 < Q)
+    {d q_in Q p e r : ℕ} (hQ : r = 0 → 1 < q_in → 1 < p ^ (e + r) → 0 < Q)
     (P : LeveledParams Q) (rlk : KeySwitchKey d Q P.ksLen)
     (bk : Fin d → Ciphertext d Q) (ct_in : Ciphertext d q_in) (i : Fin d) :
     bfvBootstrapCoeffWithResidues d
@@ -762,34 +811,33 @@ theorem bfvBootstrapCoeffWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
   dsimp only [bfvBootstrapCoeffWithResidues, bfvBootstrapCoeffWith]
   rw [ctModSwitchResidues_eq]
   by_cases hT0 : p ^ (e + r) = 0
-  · have hms0 : ciphertextModSwitch (p ^ (e + r)) ct_in = 0 :=
-      Ciphertext.ext (polyModSwitch_eq_zero_of_le_one (Or.inr (by omega)) _)
-        (polyModSwitch_eq_zero_of_le_one (Or.inr (by omega)) _)
-    rw [hms0, bfvHomCoeffPhase_zero_T hT0, bfvDigitExtractWithResidues_eq]
+  · rw [ctModSwitch_zero_of_le_one (Or.inr (by omega)), bfvHomCoeffPhase_zero_T hT0,
+      bfvDigitExtractWithResidues_eq]
   · by_cases hQ0 : Q = 0
     · subst hQ0
       by_cases hr0 : r = 0
-      · have hT1 : p ^ (e + r) = 1 := by
-          by_contra hne
-          exact (hQ hr0 (by omega)).ne' rfl
-        rw [bfvHomCoeffPhaseResidues_eq (fun _ => by omega) (fun h => by omega),
-          bfvDigitExtractWithResidues_eq]
-      · rw [show bfvHomCoeffPhaseResidues d 0 (p ^ (e + r)) ((p ^ r - 1) / 2)
-            (List.ofFn fun j => ctResidues (bk j))
-            (ctResidues (ciphertextModSwitch (p ^ (e + r)) ct_in)) i.val =
-            ctResidues (0 : Ciphertext d 0) by
-              simp [bfvHomCoeffPhaseResidues, ctResidues_zero],
+      · subst hr0
+        by_cases hqin : q_in ≤ 1
+        · rw [ctModSwitch_zero_of_le_one (Or.inl hqin), bfvHomCoeffPhase_zero_of_r_zero,
+            show bfvHomCoeffPhaseResidues d 0 _ _ _ _ i.val =
+              ctResidues (0 : Ciphertext d 0) by simp [bfvHomCoeffPhaseResidues, ctResidues_zero],
+            bfvDigitExtractWithResidues_eq]
+        · have hT1 : p ^ (e + 0) = 1 := by_contra fun hne => (hQ rfl (by omega) (by omega)).ne' rfl
+          rw [bfvHomCoeffPhaseResidues_eq (fun _ _ => by omega) (fun h => by omega),
+            bfvDigitExtractWithResidues_eq]
+      · rw [show bfvHomCoeffPhaseResidues d 0 (p ^ (e + r)) ((p ^ r - 1) / 2) _ _ i.val =
+            ctResidues (0 : Ciphertext d 0) by simp [bfvHomCoeffPhaseResidues, ctResidues_zero],
           bfvDigitExtractWithResidues_eq,
           bfvDigitExtractWith_zero_q0 liftPoly r P rlk _ (Or.inl hr0),
           bfvDigitExtractWith_zero_q0 liftPoly r P rlk _ (Or.inl hr0)]
-    · rw [bfvHomCoeffPhaseResidues_eq (fun _ => Nat.pos_of_ne_zero hT0)
+    · rw [bfvHomCoeffPhaseResidues_eq (fun _ _ => Nat.pos_of_ne_zero hT0)
         (fun _ => Nat.pos_of_ne_zero hQ0), bfvDigitExtractWithResidues_eq]
 
 /-- `bfvBootstrapWithResidues` agrees with `bfvBootstrapWith` whenever
-`r = 0 → d ≠ 0 → 1 < p ^ (e + r) → 0 < Q` (realizing both Halevi–Shoup and Chen–Han
+`r = 0 → d ≠ 0 → 1 < q_in → 1 < p ^ (e + r) → 0 < Q` (realizing both Halevi–Shoup and Chen–Han
 full-polynomial BFV bootstrapping). -/
 theorem bfvBootstrapWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
-    {d q_in Q p e r : ℕ} (hQ : r = 0 → d ≠ 0 → 1 < p ^ (e + r) → 0 < Q)
+    {d q_in Q p e r : ℕ} (hQ : r = 0 → d ≠ 0 → 1 < q_in → 1 < p ^ (e + r) → 0 < Q)
     (P : LeveledParams Q) (rlk : KeySwitchKey d Q P.ksLen)
     (bk : Fin d → Ciphertext d Q) (ct_in : Ciphertext d q_in) :
     bfvBootstrapWithResidues d
@@ -805,21 +853,20 @@ theorem bfvBootstrapWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
     refine congrArg ctResidues ?_
     have hterm (i : Fin d) : bfvBootstrapCoeffWith liftPoly p e r P rlk bk ct_in i = 0 := by
       by_cases hr0 : r = 0
-      · have hTle1 : p ^ (e + r) ≤ 1 := by
-          by_contra hgt
-          exact (hQ hr0 (Nat.ne_of_gt i.pos) (by omega)).ne' rfl
-        subst hr0
-        simpa [bfvBootstrapCoeffWith, bfvDigitExtractWith_zero] using
-          bfvHomCoeffPhase_eq_zero_of_T_le_one hTle1 bk (ciphertextModSwitch (p ^ (e + 0)) ct_in)
-            (fun hT0 => Ciphertext.ext (polyModSwitch_eq_zero_of_le_one (Or.inr (by omega)) _)
-              (polyModSwitch_eq_zero_of_le_one (Or.inr (by omega)) _)) i
+      · subst hr0
+        by_cases hqin : q_in ≤ 1
+        · simp [bfvBootstrapCoeffWith, bfvDigitExtractWith_zero,
+            ctModSwitch_zero_of_le_one (Or.inl hqin), bfvHomCoeffPhase_zero_of_r_zero]
+        · have hTle1 : p ^ (e + 0) ≤ 1 := by_contra fun hgt =>
+            (hQ rfl (Nat.ne_of_gt i.pos) (by omega) (by omega)).ne' rfl
+          simpa [bfvBootstrapCoeffWith, bfvDigitExtractWith_zero] using
+            bfvHomCoeffPhase_eq_zero_of_T_le_one hTle1 bk (ciphertextModSwitch (p ^ (e + 0)) ct_in)
+              (fun hT0 => ctModSwitch_zero_of_le_one (Or.inr (by omega)) _) i
       · exact bfvDigitExtractWith_zero_q0 liftPoly r P rlk _ (Or.inl hr0)
     ext k <;> simp [bfvBootstrapWith, hterm, Ciphertext.mulConst]
   · have : NeZero Q := ⟨hQ0⟩
     dsimp only [bfvBootstrapWithResidues]
-    rw [ite_eq_right hQ0,
-      show (List.replicate d 0, List.replicate d 0) = ctResidues (0 : Ciphertext d Q) from
-        ctResidues_zero.symm,
+    rw [ite_eq_right hQ0, (@ctResidues_zero d Q).symm,
       foldl_ctAddResidues_eq (List.range d)
         (fun k => ctMonomialMulResidues d Q k
           (bfvDigitExtractWithResidues d Q P.b P.ksLen (kskResidues rlk)
@@ -833,7 +880,7 @@ theorem bfvBootstrapWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
         (fun k hk => by
           have hk' : k < d := List.mem_range.mp hk
           have hcoeff := bfvBootstrapCoeffWithResidues_eq liftPoly
-            (fun hr ht => hQ hr (Nat.ne_of_gt (by omega)) ht) P rlk bk ct_in ⟨k, hk'⟩
+            (fun hr hqi ht => hQ hr (Nat.ne_of_gt (by omega)) hqi ht) P rlk bk ct_in ⟨k, hk'⟩
           dsimp only [bfvBootstrapCoeffWithResidues] at hcoeff
           simp only [hk', ↓reduceDIte, hcoeff, ctMonomialMulResidues_eq])
         (0 : Ciphertext d Q)]
@@ -842,22 +889,20 @@ theorem bfvBootstrapWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
       rw [show ((List.range d).map fun k => if hk : k < d then f ⟨k, hk⟩ else 0) = List.ofFn f from
         List.ext_getElem (by simp) fun k hk _ => by simp [show k < d by simpa using hk],
         List.sum_ofFn]
-    refine congrArg ctResidues (Ciphertext.ext ?_ ?_)
-    · simpa only [bfvBootstrapWith, Ciphertext.mask_zero, zero_add,
-        apply_dite Ciphertext.mask] using hsum_eq fun i =>
-        (Ciphertext.mulConst (negacyclicMonomial i.val)
-          (bfvBootstrapCoeffWith liftPoly p e r P rlk bk ct_in i)).mask
-    · simpa only [bfvBootstrapWith, Ciphertext.body_zero, zero_add,
-        apply_dite Ciphertext.body] using hsum_eq fun i =>
-        (Ciphertext.mulConst (negacyclicMonomial i.val)
-          (bfvBootstrapCoeffWith liftPoly p e r P rlk bk ct_in i)).body
+    let f (i : Fin d) := Ciphertext.mulConst (negacyclicMonomial i.val)
+      (bfvBootstrapCoeffWith liftPoly p e r P rlk bk ct_in i)
+    refine congrArg ctResidues (Ciphertext.ext
+      (by simpa only [bfvBootstrapWith, Ciphertext.mask_zero, zero_add,
+        apply_dite Ciphertext.mask] using hsum_eq fun i => (f i).mask)
+      (by simpa only [bfvBootstrapWith, Ciphertext.body_zero, zero_add,
+        apply_dite Ciphertext.body] using hsum_eq fun i => (f i).body))
 
 /-- `bfvPackedBootstrapWithResidues` agrees with `bfvPackedBootstrapWith` whenever
-`r = 0 → 1 < p ^ (e + r) → n₁ ≠ 0 → n₂ ≠ 0 → 0 < Q` (realizing both Halevi–Shoup
+`r = 0 → 1 < q_in → 1 < p ^ (e + r) → n₁ ≠ 0 → n₂ ≠ 0 → 0 < Q` (realizing both Halevi–Shoup
 `bfvPackedBootstrap` and Chen–Han `bfvPackedBootstrapChenHan`). -/
 theorem bfvPackedBootstrapWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
     {m p q_in Q : ℕ} (hm : 1 ≤ m) (hpo : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
-    (e r n₁ n₂ : ℕ) (hq : r = 0 → 1 < p ^ (e + r) → n₁ ≠ 0 → n₂ ≠ 0 → 0 < Q)
+    (e r n₁ n₂ : ℕ) (hq : r = 0 → 1 < q_in → 1 < p ^ (e + r) → n₁ ≠ 0 → n₂ ≠ 0 → 0 < Q)
     (P : LeveledParams Q) (rlk : KeySwitchKey (2 ^ m) Q P.ksLen)
     (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) Q P.ksLen)
     (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) Q P.ksLen)
@@ -896,19 +941,18 @@ theorem bfvPackedBootstrapWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
     · subst hQ0
       cases r with
       | zero =>
-        have hT1 : p ^ (e + 0) = 1 := by
-          have hp0 := (pow_pos hpo.pos (e + 0)).ne'
-          by_contra hne
-          exact (hq rfl (by omega) hn₁ hn₂).ne' rfl
+        have hph : p ^ (e + 0) = 1 ∨ 0 = 0 ∧ ciphertextModSwitch (p ^ (e + 0)) ct_in = 0 :=
+          if hqin : q_in ≤ 1 then Or.inr ⟨rfl, ctModSwitch_zero_of_le_one (Or.inl hqin) _⟩
+          else Or.inl <| by_contra fun hne =>
+            (hq rfl (by omega) (Nat.lt_of_le_of_ne (pow_pos hpo.pos _) (Ne.symm hne)) hn₁ hn₂).ne'
+              rfl
         dsimp only [bfvPackedBootstrapWithResidues]
-        simp only [show bfvPackedHomPhaseResidues (2 ^ m) 0 (p ^ (e + 0)) ((p ^ 0 - 1) / 2)
-            (packedBootstrapKeysResidues rlk babyKeys giantKeys swapKey bk_s).bkS
-            (ctModSwitchResidues q_in (p ^ (e + 0)) (ctResidues ct_in)) =
+        simp only [show bfvPackedHomPhaseResidues (2 ^ m) 0 (p ^ (e + 0)) ((p ^ 0 - 1) / 2) _ _ =
             (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0) by
               simp [bfvPackedHomPhaseResidues],
           bfvDigitExtractWithResidues, bfvDigitExtractSteps, List.foldl_nil,
           fullLinearResidues_zero_ct, bfvPackedBootstrapWith_def,
-          bfvPackedHomPhase_eq_zero_of_T_eq_one hT1 bk_s _, bfvDigitExtractWith_zero]
+          bfvPackedHomPhase_eq_zero_of_T_eq_one bk_s _ hph, bfvDigitExtractWith_zero]
         rw [show (0 : Ciphertext (2 ^ m) 0) = ⟨0, 0⟩ from rfl, fullLinear_zero_ct,
           fullLinear_zero_ct]
         exact ctResidues_zero.symm
@@ -922,9 +966,7 @@ theorem bfvPackedBootstrapWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
           generalize bfvDigitExtractSteps liftPoly p e r' = rest
           induction rest with
           | nil => rfl
-          | cons t ts ih =>
-            simp only [List.foldl_cons, bfvHornerCtResidues, ↓reduceIte]
-            exact ih
+          | cons _ _ ih => simpa only [List.foldl_cons, bfvHornerCtResidues, ↓reduceIte] using ih
         dsimp only [bfvPackedBootstrapWithResidues, packedBootstrapKeysResidues]
         rw [hde, fullLinearResidues_zero_ct, bfvPackedBootstrapWith_def,
           bfvDigitExtractWith_zero_q0 liftPoly (r' + 1) P rlk _ (Or.inl (Nat.succ_ne_zero r')),
@@ -934,7 +976,7 @@ theorem bfvPackedBootstrapWithResidues_eq (liftPoly : ℕ → Polynomial ℤ)
       dsimp only [bfvPackedBootstrapWithResidues, packedBootstrapKeysResidues,
         packedBootstrapDiagsResidues, diags]
       rw [bfvPackedBootstrapWith_def, ctModSwitchResidues_eq,
-        bfvPackedHomPhaseResidues_eq (fun _ _ => pow_pos hpo.pos _) (fun _ _ => hQpos),
+        bfvPackedHomPhaseResidues_eq (fun _ _ _ => pow_pos hpo.pos _) (fun _ _ => hQpos),
         fullLinearResidues_eq P.b (fun _ _ => hQpos), bfvDigitExtractWithResidues_eq,
         fullLinearResidues_eq P.b (fun _ _ => hQpos)]
 
@@ -957,7 +999,7 @@ theorem bfvBootstrapDecryptResidues_eq (liftPoly : ℕ → Polynomial ℤ)
       decrypt_eq_zero_of_le_one (Or.inl (Nat.zero_le 1)), Negacyclic.coeffs_zero,
       polyResidues_zero]
   · rw [bfvBootstrapDecryptResidues,
-      bfvBootstrapWithResidues_eq liftPoly (fun _ _ _ => Nat.pos_of_ne_zero hQ0),
+      bfvBootstrapWithResidues_eq liftPoly (fun _ _ _ _ => Nat.pos_of_ne_zero hQ0),
       bfvDecryptResidues_eq]
 
 /-- `bfvPackedBootstrapDecryptResidues` agrees unconditionally with `BFV.decrypt (p ^ e)` applied
@@ -1001,7 +1043,7 @@ theorem bfvPackedBootstrapDecryptResidues_eq (liftPoly : ℕ → Polynomial ℤ)
       polyResidues_zero]
   · rw [bfvPackedBootstrapDecryptResidues,
       bfvPackedBootstrapWithResidues_eq liftPoly hm hpo ζ₀ hζ₀ e r n₁ n₂
-        (fun _ _ _ _ => Nat.pos_of_ne_zero hQ0),
+        (fun _ _ _ _ _ => Nat.pos_of_ne_zero hQ0),
       bfvDecryptResidues_eq]
 
 /-! ### 5. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
@@ -1186,7 +1228,7 @@ theorem computableInPolyTime_bfvHomCoeffPhaseResidues {α : Type} {enc : α ↪ 
           let idx := if d x = 0 then 0 else i x % d x
           let a := padResidues (d x) (T x) (ct_ms x).1
           let row := (a.take (idx + 1)).reverse ++
-            (a.drop (idx + 1)).reverse.map fun v => (T x - v) % T x
+            (a.drop (idx + 1)).reverse.map fun v => if T x = 0 then v else (T x - v) % T x
           ctSubResidues (Q x)
             (bfvTrivialCtResidues (d x) (T x) (Q x) [((((ct_ms x).2.getD idx 0 + h x) % T x) : ℤ) %
               (T x : ℤ)])
@@ -1375,7 +1417,16 @@ theorem computableInPolyTime_bfvPackedBootstrapDecryptResidues {α : Type} {enc 
 
 private theorem testHζ : (2 : ZMod 5) ^ (2 ^ 1) = -1 := by decide
 
-private def testP17 : LeveledParams 17 := ⟨3, 2, 1, 1, by decide⟩
+private abbrev testP0 : LeveledParams 0 := ⟨3, 2, 1, 1, by decide⟩
+private abbrev testP1 : LeveledParams 1 := ⟨3, 2, 1, 1, by decide⟩
+private abbrev testP17 : LeveledParams 17 := ⟨3, 2, 1, 1, by decide⟩
+private abbrev testZKey (Q : ℕ) : KeySwitchKey 2 Q 2 := ⟨fun _ => ⟨0, 0⟩⟩
+private abbrev testBk17 : Fin 2 → Ciphertext 2 17 := fun j =>
+  if j.val = 0 then ⟨.ofCoeffs ![1, 1], .ofCoeffs ![2, 3]⟩
+  else ⟨.ofCoeffs ![2, 0], .ofCoeffs ![1, 4]⟩
+private def testBkS17 : Ciphertext 2 17 := ⟨.ofCoeffs ![1, 2], .ofCoeffs ![3, 5]⟩
+private def testCt23 : Ciphertext 2 17 := ⟨.ofCoeffs ![2, 3], .ofCoeffs ![4, 5]⟩
+private def testCt12 : Ciphertext 2 17 := ⟨.ofCoeffs ![1, 2], .ofCoeffs ![3, 4]⟩
 
 private def testRlk17 : KeySwitchKey 2 17 2 := ⟨fun j =>
   if j.val = 0 then ⟨Negacyclic.ofCoeffs ![1, 2], Negacyclic.ofCoeffs ![3, 4]⟩
@@ -1438,46 +1489,38 @@ private example :
 -- W1b: canonical `*_eq` linkage of all seven W1a operations on the exact same inputs
 -- (`f = 1 + 2 * X - X ^ 2`, `liftPoly := fun _ => X - f`).
 private example :
-    let P : LeveledParams 17 := testP17
     let Pb : BFVCoeffBootstrapParams := ⟨3, 2, 17, 17, 3 ^ (1 + 1), (3 ^ 1 - 1) / 2⟩
-    let rlk : KeySwitchKey 2 17 2 := testRlk17
-    let bk : Fin 2 → Ciphertext 2 17 := fun j =>
-      if j.val = 0 then ⟨Negacyclic.ofCoeffs ![1, 1], Negacyclic.ofCoeffs ![2, 3]⟩
-      else ⟨Negacyclic.ofCoeffs ![2, 0], Negacyclic.ofCoeffs ![1, 4]⟩
-    let bkS : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![1, 2], Negacyclic.ofCoeffs ![3, 5]⟩
-    let ct : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![2, 3], Negacyclic.ofCoeffs ![4, 5]⟩
     let ct9 : Ciphertext 2 (3 ^ (1 + 1)) := ⟨.ofCoeffs ![2, 3], .ofCoeffs ![4, 5]⟩
     let sOut : Negacyclic (ZMod 17) 2 := Negacyclic.ofCoeffs ![1, 0]
     let f : Polynomial ℤ := Polynomial.C 1 + Polynomial.C 2 * Polynomial.X - Polynomial.X ^ 2
     let liftPoly : ℕ → Polynomial ℤ := fun _ => Polynomial.X - f
     let steps := bfvDigitExtractSteps liftPoly 3 1 1
-    kskResidues rlk = [([1, 2], [3, 4]), ([2, 1], [5, 6])] ∧
-      (List.ofFn fun j => ctResidues (bk j)) = [([1, 1], [2, 3]), ([2, 0], [1, 4])] ∧
-      ctResidues bkS = ([1, 2], [3, 5]) ∧ ctResidues ct = ([2, 3], [4, 5]) ∧
+    let r17 := kskResidues testRlk17
+    let b17 := List.ofFn fun j => ctResidues (testBk17 j)
+    r17 = [([1, 2], [3, 4]), ([2, 1], [5, 6])] ∧ b17 = [([1, 1], [2, 3]), ([2, 0], [1, 4])] ∧
+      ctResidues testBkS17 = ([1, 2], [3, 5]) ∧ ctResidues testCt23 = ([2, 3], [4, 5]) ∧
       ctResidues ct9 = ([2, 3], [4, 5]) ∧ polyResidues sOut.coeffs = [1, 0] ∧
       steps = [(9, [1, 2, -1])] ∧
-      bfvHornerCtResidues 2 9 17 3 2 (kskResidues rlk) [1, 2, -1] (ctResidues ct) =
+      bfvHornerCtResidues 2 9 17 3 2 r17 [1, 2, -1] (ctResidues testCt23) =
         ctResidues ((polyEvalCircuit 2 9 f).eval
-          (ctInterpretation P Fin.elim0 rlk Fin.elim0) ![ct] 0) ∧
-      bfvDigitExtractWithResidues 2 17 3 2 (kskResidues rlk) steps (ctResidues ct) =
-        ctResidues (bfvDigitExtractWith liftPoly 2 17 3 1 1 P rlk ct) ∧
-      bfvHomCoeffPhaseResidues 2 17 (3 ^ (1 + 1)) ((3 ^ 1 - 1) / 2)
-          (List.ofFn fun j => ctResidues (bk j)) (ctResidues ct9) 0 =
-        ctResidues (bfvHomCoeffPhase 3 1 1 bk ct9 ⟨0, by omega⟩) ∧
+          (ctInterpretation testP17 Fin.elim0 testRlk17 Fin.elim0) ![testCt23] 0) ∧
+      bfvDigitExtractWithResidues 2 17 3 2 r17 steps (ctResidues testCt23) =
+        ctResidues (bfvDigitExtractWith liftPoly 2 17 3 1 1 testP17 testRlk17 testCt23) ∧
+      bfvHomCoeffPhaseResidues 2 17 (3 ^ (1 + 1)) ((3 ^ 1 - 1) / 2) b17 (ctResidues ct9) 0 =
+        ctResidues (bfvHomCoeffPhase 3 1 1 testBk17 ct9 ⟨0, by omega⟩) ∧
       bfvPackedHomPhaseResidues 2 17 (3 ^ (1 + 1)) ((3 ^ 1 - 1) / 2)
-          (ctResidues bkS) (ctResidues ct9) =
-        ctResidues (bfvPackedHomPhase 3 1 1 bkS ct9) ∧
-      bfvBootstrapCoeffWithResidues 2 Pb (kskResidues rlk)
-          (List.ofFn fun j => ctResidues (bk j)) steps (ctResidues ct) 0 =
-        ctResidues (bfvBootstrapCoeffWith liftPoly 3 1 1 P rlk bk ct ⟨0, by omega⟩) ∧
-      bfvBootstrapWithResidues 2 Pb (kskResidues rlk)
-          (List.ofFn fun j => ctResidues (bk j)) steps (ctResidues ct) =
-        ctResidues (bfvBootstrapWith liftPoly 3 1 1 P rlk bk ct) ∧
-      bfvBootstrapDecryptResidues 2 (3 ^ 1) Pb (kskResidues rlk)
-          (List.ofFn fun j => ctResidues (bk j)) steps (polyResidues sOut.coeffs) (ctResidues ct) =
+          (ctResidues testBkS17) (ctResidues ct9) =
+        ctResidues (bfvPackedHomPhase 3 1 1 testBkS17 ct9) ∧
+      bfvBootstrapCoeffWithResidues 2 Pb r17 b17 steps (ctResidues testCt23) 0 =
+        ctResidues (bfvBootstrapCoeffWith liftPoly 3 1 1 testP17 testRlk17 testBk17 testCt23
+          ⟨0, by omega⟩) ∧
+      bfvBootstrapWithResidues 2 Pb r17 b17 steps (ctResidues testCt23) =
+        ctResidues (bfvBootstrapWith liftPoly 3 1 1 testP17 testRlk17 testBk17 testCt23) ∧
+      bfvBootstrapDecryptResidues 2 (3 ^ 1) Pb r17 b17 steps (polyResidues sOut.coeffs)
+          (ctResidues testCt23) =
         polyResidues (decrypt (3 ^ 1) sOut
-          (bfvBootstrapWith liftPoly 3 1 1 P rlk bk ct)).coeffs := by
-  intro P Pb rlk bk bkS ct ct9 sOut f liftPoly steps
+          (bfvBootstrapWith liftPoly 3 1 1 testP17 testRlk17 testBk17 testCt23)).coeffs := by
+  intro Pb ct9 sOut f liftPoly steps r17 b17
   have hdeg : f.natDegree = 2 := Polynomial.natDegree_eq_of_le_of_coeff_ne_zero
     ((Polynomial.natDegree_sub_le _ _).trans (max_le
       ((Polynomial.natDegree_add_le _ _).trans (max_le (by simp) (by simp))) (by simp)))
@@ -1488,40 +1531,39 @@ private example :
   have hst : steps = [(9, [1, 2, -1])] := by simp [steps, bfvDigitExtractSteps, liftPoly, hfcs]
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
     by decide +kernel, by decide +kernel, hst, ?_,
-    bfvDigitExtractWithResidues_eq liftPoly 1 P rlk ct,
-    bfvHomCoeffPhaseResidues_eq (fun _ => by decide) (fun _ => by omega) bk ct9 ⟨0, by omega⟩,
-    bfvPackedHomPhaseResidues_eq (fun _ _ => by decide) (fun _ _ => by omega) bkS ct9,
-    bfvBootstrapCoeffWithResidues_eq liftPoly (fun _ _ => by omega) P rlk bk ct ⟨0, by omega⟩,
-    bfvBootstrapWithResidues_eq liftPoly (fun _ _ _ => by omega) P rlk bk ct,
-    bfvBootstrapDecryptResidues_eq liftPoly P rlk bk sOut ct⟩
+    bfvDigitExtractWithResidues_eq liftPoly 1 testP17 testRlk17 testCt23,
+    bfvHomCoeffPhaseResidues_eq (fun _ _ => by decide) (fun _ => by omega) testBk17 ct9
+      ⟨0, by omega⟩,
+    bfvPackedHomPhaseResidues_eq (fun _ _ _ => by decide) (fun _ _ => by omega) testBkS17 ct9,
+    bfvBootstrapCoeffWithResidues_eq liftPoly (fun _ _ _ => by omega) testP17 testRlk17 testBk17
+      testCt23 ⟨0, by omega⟩,
+    bfvBootstrapWithResidues_eq liftPoly (fun _ _ _ _ => by omega) testP17 testRlk17 testBk17
+      testCt23,
+    bfvBootstrapDecryptResidues_eq liftPoly testP17 testRlk17 testBk17 sOut testCt23⟩
   rw [← hfcs]
-  exact bfvHornerCtResidues_eq P rlk f ct
+  exact bfvHornerCtResidues_eq testP17 testRlk17 f testCt23
 
 -- W2: active packed SIMD bootstrap + decrypt (`m = 1, d = 2, p = 5, ζ₀ = 2, e = 1, r = 0, T = 5,
 -- h = 0, t_out = 5, Q = 17, qIn = 17, b = 3, ℓ = 2, n₁ = 1, n₂ = 1`) pinning exact nonzero outputs
 -- and linking via `bfvPackedBootstrapWithResidues_eq` and `bfvPackedBootstrapDecryptResidues_eq`.
 private example :
-    let P : LeveledParams 17 := testP17
     let Pb : BFVCoeffBootstrapParams := ⟨3, 2, 17, 17, 5, 0⟩
-    let rlk : KeySwitchKey 2 17 2 := testRlk17
-    let bkS : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![1, 2], Negacyclic.ofCoeffs ![3, 5]⟩
-    let ct : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![2, 3], Negacyclic.ofCoeffs ![4, 5]⟩
     let sOut : Negacyclic (ZMod 17) 2 := Negacyclic.ofCoeffs ![1, 2]
-    let keys := packedBootstrapKeysResidues (n₁ := 1) (n₂ := 1) rlk (fun _ => rlk) (fun _ => rlk)
-      rlk bkS
+    let keys := packedBootstrapKeysResidues (n₁ := 1) (n₂ := 1) testRlk17 (fun _ => testRlk17)
+      (fun _ => testRlk17) testRlk17 testBkS17
     let diags : PackedBootstrapDiagsResidues :=
       ⟨[[[2, -2]]], [[[1, 1]]], [[[2, 2]]], [[[-1, -1]]]⟩
     testPackedDiags 1 0 1 1 = diags ∧
-      bfvPackedBootstrapWithResidues 2 Pb keys diags [] (ctResidues ct) = ([2, 15], [13, 4]) ∧
+      bfvPackedBootstrapWithResidues 2 Pb keys diags [] (ctResidues testCt23) = ([2, 15], [13, 4]) ∧
       bfvPackedBootstrapDecryptResidues 2 5 Pb keys diags [] (polyResidues sOut.coeffs)
-        (ctResidues ct) = [2, 1] ∧
+        (ctResidues testCt23) = [2, 1] ∧
       ([2, 15], [13, 4]) = ctResidues (bfvPackedBootstrapWith (digitLiftPoly 5) (by omega : 1 ≤ 1)
-        (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 P rlk (fun _ => rlk) (fun _ => rlk) rlk bkS
-        ct) ∧
+        (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 testP17 testRlk17 (fun _ => testRlk17)
+        (fun _ => testRlk17) testRlk17 testBkS17 testCt23) ∧
       [2, 1] = polyResidues (decrypt 5 sOut (bfvPackedBootstrapWith (digitLiftPoly 5)
-        (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 P rlk (fun _ => rlk)
-        (fun _ => rlk) rlk bkS ct)).coeffs := by
-  intro P Pb rlk bkS ct sOut keys diags
+        (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 testP17 testRlk17
+        (fun _ => testRlk17) (fun _ => testRlk17) testRlk17 testBkS17 testCt23)).coeffs := by
+  intro Pb sOut keys diags
   obtain ⟨hsif, hsi⟩ := testSlotIndex
   have hdiags : testPackedDiags 1 0 1 1 = diags := by
     simp only [testPackedDiags, packedBootstrapDiagsResidues, primePowerDiagPoly,
@@ -1534,29 +1576,29 @@ private example :
       [[([1, 2], [3, 4]), ([2, 1], [5, 6])]], [[([1, 2], [3, 4]), ([2, 1], [5, 6])]],
       [([1, 2], [3, 4]), ([2, 1], [5, 6])], ([1, 2], [3, 5])⟩ := by
     simp only [keys, packedBootstrapKeysResidues, kskFamilyResidues, kskResidues, ctResidues,
-      polyResidues, rlk, testRlk17, bkS, List.ofFn_succ, List.ofFn_zero, Fin.val_zero, Fin.val_succ,
-      Nat.add_one_ne_zero, ↓reduceIte, Matrix.cons_val_zero, Matrix.cons_val_succ,
+      polyResidues, testRlk17, testBkS17, List.ofFn_succ, List.ofFn_zero, Fin.val_zero,
+      Fin.val_succ, Nat.add_one_ne_zero, ↓reduceIte, Matrix.cons_val_zero, Matrix.cons_val_succ,
       PackedBootstrapKeysResidues.mk.injEq]
     decide +kernel
-  have hct : ctResidues ct = ([2, 3], [4, 5]) := by decide +kernel
+  have hct : ctResidues testCt23 = ([2, 3], [4, 5]) := by decide +kernel
   have hs : polyResidues sOut.coeffs = [1, 2] := by decide +kernel
-  have hpb : bfvPackedBootstrapWithResidues 2 Pb keys diags [] (ctResidues ct) =
+  have hpb : bfvPackedBootstrapWithResidues 2 Pb keys diags [] (ctResidues testCt23) =
       ([2, 15], [13, 4]) := by
     rw [hkeys, hct]
     decide +kernel
   have hdec : bfvPackedBootstrapDecryptResidues 2 5 Pb keys diags [] (polyResidues sOut.coeffs)
-      (ctResidues ct) = [2, 1] := by
+      (ctResidues testCt23) = [2, 1] := by
     rw [hkeys, hct, hs]
     decide +kernel
   refine ⟨hdiags, hpb, hdec, ?_, ?_⟩
   · rw [← hpb, ← hdiags]
     exact bfvPackedBootstrapWithResidues_eq (digitLiftPoly 5) (by omega : 1 ≤ 1)
-      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 (fun _ _ _ _ => by omega) P rlk (fun _ => rlk)
-      (fun _ => rlk) rlk bkS ct
+      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 (fun _ _ _ _ _ => by omega) testP17
+      testRlk17 (fun _ => testRlk17) (fun _ => testRlk17) testRlk17 testBkS17 testCt23
   · rw [← hdec, ← hdiags]
     exact bfvPackedBootstrapDecryptResidues_eq (digitLiftPoly 5) (by omega : 1 ≤ 1)
-      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 P rlk (fun _ => rlk) (fun _ => rlk) rlk bkS
-      sOut ct
+      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 testP17 testRlk17 (fun _ => testRlk17)
+      (fun _ => testRlk17) testRlk17 testBkS17 sOut testCt23
 
 -- W2b: active packed SIMD bootstrap + decrypt with nonempty `steps = [(9, [1, 2])]` pinning exact
 -- nonzero numerical outputs (synthetic diagonals; canonical `primePowerDiagPoly` is linked in W2).
@@ -1576,133 +1618,98 @@ private example :
 -- pinned `bfvHornerCtResidues` (`f = 1 + 2 * X`), `digitLiftPoly 3`, `chenHanLiftPoly 3`, and
 -- packed `chenHanLiftPoly 5` (`m = 1, p = 5, ζ₀ = 2, e = 1, r = 1, n₁ = 1, n₂ = 1`).
 private example :
-    let P : LeveledParams 17 := testP17
-    let rlk : KeySwitchKey 2 17 2 := testRlk17
-    let bk : Fin 2 → Ciphertext 2 17 := fun j =>
-      if j.val = 0 then ⟨Negacyclic.ofCoeffs ![1, 1], Negacyclic.ofCoeffs ![2, 3]⟩
-      else ⟨Negacyclic.ofCoeffs ![2, 0], Negacyclic.ofCoeffs ![1, 4]⟩
-    let bkS : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![1, 2], Negacyclic.ofCoeffs ![3, 5]⟩
-    let ct : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![2, 3], Negacyclic.ofCoeffs ![4, 5]⟩
     let f : Polynomial ℤ := Polynomial.C 1 + Polynomial.C 2 * Polynomial.X
     let sOut : Negacyclic (ZMod 17) 2 := Negacyclic.ofCoeffs ![1, 2]
+    let ch := Cslib.ForMathlib.Polynomial.chenHanLiftPoly
     let diags := testPackedDiags 1 1 1 1
-    bfvHornerCtResidues 2 9 17 3 2 (kskResidues rlk)
-        ((List.range (f.natDegree + 1)).map f.coeff) (ctResidues ct) = ([2, 3], [5, 5]) ∧
+    let keys := packedBootstrapKeysResidues (n₁ := 1) (n₂ := 1) testRlk17 (fun _ => testRlk17)
+      (fun _ => testRlk17) testRlk17 testBkS17
+    bfvHornerCtResidues 2 9 17 3 2 (kskResidues testRlk17)
+        ((List.range (f.natDegree + 1)).map f.coeff) (ctResidues testCt23) = ([2, 3], [5, 5]) ∧
       ([2, 3], [5, 5]) = ctResidues ((polyEvalCircuit 2 9 f).eval
-        (ctInterpretation P Fin.elim0 rlk Fin.elim0) ![ct] 0) ∧
-      bfvDigitExtractWithResidues 2 17 3 2 (kskResidues rlk)
-          (bfvDigitExtractSteps (digitLiftPoly 3) 3 1 1) (ctResidues ct) =
-        ctResidues (bfvDigitExtractWith (digitLiftPoly 3) 2 17 3 1 1 P rlk ct) ∧
+        (ctInterpretation testP17 Fin.elim0 testRlk17 Fin.elim0) ![testCt23] 0) ∧
+      bfvDigitExtractWithResidues 2 17 3 2 (kskResidues testRlk17)
+          (bfvDigitExtractSteps (digitLiftPoly 3) 3 1 1) (ctResidues testCt23) =
+        ctResidues (bfvDigitExtractWith (digitLiftPoly 3) 2 17 3 1 1 testP17 testRlk17 testCt23) ∧
       bfvBootstrapDecryptResidues 2 (3 ^ 1) ⟨3, 2, 17, 17, 3 ^ (1 + 1), (3 ^ 1 - 1) / 2⟩
-          (kskResidues rlk) (List.ofFn fun j => ctResidues (bk j))
-          (bfvDigitExtractSteps (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 3) 3 1 1)
-          (polyResidues sOut.coeffs) (ctResidues ct) =
+          (kskResidues testRlk17) (List.ofFn fun j => ctResidues (testBk17 j))
+          (bfvDigitExtractSteps (ch 3) 3 1 1) (polyResidues sOut.coeffs) (ctResidues testCt23) =
         polyResidues (decrypt (3 ^ 1) sOut
-          (bfvBootstrapWith (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 3) 3 1 1 P rlk bk
-            ct)).coeffs ∧
-      bfvPackedBootstrapWithResidues 2 ⟨3, 2, 17, 17, 5 ^ (1 + 1), (5 ^ 1 - 1) / 2⟩
-          (packedBootstrapKeysResidues (n₁ := 1) (n₂ := 1) rlk (fun _ => rlk) (fun _ => rlk) rlk
-            bkS) diags
-          (bfvDigitExtractSteps (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 5) 5 1 1)
-          (ctResidues ct) =
-        ctResidues (bfvPackedBootstrapWith (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 5)
-          (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5) testHζ 1 1 1 1 P rlk (fun _ => rlk)
-          (fun _ => rlk) rlk bkS ct) ∧
+          (bfvBootstrapWith (ch 3) 3 1 1 testP17 testRlk17 testBk17 testCt23)).coeffs ∧
+      bfvPackedBootstrapWithResidues 2 ⟨3, 2, 17, 17, 5 ^ (1 + 1), (5 ^ 1 - 1) / 2⟩ keys diags
+          (bfvDigitExtractSteps (ch 5) 5 1 1) (ctResidues testCt23) =
+        ctResidues (bfvPackedBootstrapWith (ch 5) (by omega : 1 ≤ 1) (by decide : Odd 5)
+          (2 : ZMod 5) testHζ 1 1 1 1 testP17 testRlk17 (fun _ => testRlk17) (fun _ => testRlk17)
+          testRlk17 testBkS17 testCt23) ∧
       bfvPackedBootstrapDecryptResidues 2 (5 ^ 1) ⟨3, 2, 17, 17, 5 ^ (1 + 1), (5 ^ 1 - 1) / 2⟩
-          (packedBootstrapKeysResidues (n₁ := 1) (n₂ := 1) rlk (fun _ => rlk) (fun _ => rlk) rlk
-            bkS) diags
-          (bfvDigitExtractSteps (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 5) 5 1 1)
-          (polyResidues sOut.coeffs) (ctResidues ct) =
-        polyResidues (decrypt (5 ^ 1) sOut (bfvPackedBootstrapWith
-          (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 5) (by omega : 1 ≤ 1) (by decide : Odd 5)
-          (2 : ZMod 5) testHζ 1 1 1 1 P rlk (fun _ => rlk) (fun _ => rlk) rlk bkS ct)).coeffs := by
-  intro P rlk bk bkS ct f sOut diags
+          keys diags (bfvDigitExtractSteps (ch 5) 5 1 1) (polyResidues sOut.coeffs)
+          (ctResidues testCt23) =
+        polyResidues (decrypt (5 ^ 1) sOut (bfvPackedBootstrapWith (ch 5) (by omega : 1 ≤ 1)
+          (by decide : Odd 5) (2 : ZMod 5) testHζ 1 1 1 1 testP17 testRlk17 (fun _ => testRlk17)
+          (fun _ => testRlk17) testRlk17 testBkS17 testCt23)).coeffs := by
+  intro f sOut ch diags keys
   have hdeg : f.natDegree = 1 := Polynomial.natDegree_eq_of_le_of_coeff_ne_zero
     ((Polynomial.natDegree_add_le _ _).trans (max_le (by simp) (by simp)))
     (by simp [f, Polynomial.coeff_one, Polynomial.coeff_X])
   have hfcs : (List.range (f.natDegree + 1)).map f.coeff = [1, 2] := by
     rw [hdeg]
     simp [f, List.range_succ, Polynomial.coeff_one, Polynomial.coeff_X]
-  have hpin : bfvHornerCtResidues 2 9 17 3 2 (kskResidues rlk)
-      ((List.range (f.natDegree + 1)).map f.coeff) (ctResidues ct) = ([2, 3], [5, 5]) := by
-    rw [hfcs, show kskResidues rlk = [([1, 2], [3, 4]), ([2, 1], [5, 6])] by decide +kernel,
-      show ctResidues ct = ([2, 3], [4, 5]) by decide +kernel]
+  have hpin : bfvHornerCtResidues 2 9 17 3 2 (kskResidues testRlk17)
+      ((List.range (f.natDegree + 1)).map f.coeff) (ctResidues testCt23) = ([2, 3], [5, 5]) := by
+    rw [hfcs, show kskResidues testRlk17 = [([1, 2], [3, 4]), ([2, 1], [5, 6])] by decide +kernel,
+      show ctResidues testCt23 = ([2, 3], [4, 5]) by decide +kernel]
     decide +kernel
-  exact ⟨hpin, hpin.symm.trans (bfvHornerCtResidues_eq P rlk f ct),
-    bfvDigitExtractWithResidues_eq (digitLiftPoly 3) 1 P rlk ct,
-    bfvBootstrapDecryptResidues_eq (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 3)
-      P rlk bk sOut ct,
-    bfvPackedBootstrapWithResidues_eq (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 5)
-      (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5) testHζ 1 1 1 1 (fun _ _ _ _ => by omega)
-      P rlk (fun _ => rlk) (fun _ => rlk) rlk bkS ct,
-    bfvPackedBootstrapDecryptResidues_eq (Cslib.ForMathlib.Polynomial.chenHanLiftPoly 5)
-      (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5) testHζ 1 1 1 1 P rlk (fun _ => rlk)
-      (fun _ => rlk) rlk bkS sOut ct⟩
+  exact ⟨hpin, hpin.symm.trans (bfvHornerCtResidues_eq testP17 testRlk17 f testCt23),
+    bfvDigitExtractWithResidues_eq (digitLiftPoly 3) 1 testP17 testRlk17 testCt23,
+    bfvBootstrapDecryptResidues_eq (ch 3) testP17 testRlk17 testBk17 sOut testCt23,
+    bfvPackedBootstrapWithResidues_eq (ch 5) (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5)
+      testHζ 1 1 1 1 (fun _ _ _ _ _ => by omega) testP17 testRlk17 (fun _ => testRlk17)
+      (fun _ => testRlk17) testRlk17 testBkS17 testCt23,
+    bfvPackedBootstrapDecryptResidues_eq (ch 5) (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5)
+      testHζ 1 1 1 1 testP17 testRlk17 (fun _ => testRlk17) (fun _ => testRlk17) testRlk17 testBkS17
+      sOut testCt23⟩
 
 -- W4a: unpacked boundary witnesses (`d = 0`, `cs = []`, `cs = [2]`, `steps = []`, `Q = 0`,
--- `Q = 1`, `Q = 1 ∧ p = 0`, `T = 0`, `T = 1`, `t_out = 0`, `t_out = 1`) linked via `*_eq`.
+-- `Q = 1`, `Q = 1 ∧ p = 0`, `Q = 2 ∧ p = 0`, `T = 0`, `T = 1`, `t_out = 0`, `t_out = 1`).
 private example :
-    let P17 : LeveledParams 17 := testP17
-    let P1 : LeveledParams 1 := ⟨3, 2, 1, 1, by decide⟩
-    let P0 : LeveledParams 0 := ⟨3, 2, 1, 1, by decide⟩
-    let rlk17 : KeySwitchKey 2 17 2 := ⟨fun _ => ⟨0, 0⟩⟩
-    let rlk1 : KeySwitchKey 2 1 2 := ⟨fun _ => ⟨0, 0⟩⟩
-    let rlk0 : KeySwitchKey 2 0 2 := ⟨fun _ => ⟨0, 0⟩⟩
-    let bk17 : Fin 2 → Ciphertext 2 17 := fun _ => 0
-    let bk1 : Fin 2 → Ciphertext 2 1 := fun _ => 0
-    let bk0 : Fin 2 → Ciphertext 2 0 := fun _ => 0
-    let ct17 : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![1, 2], Negacyclic.ofCoeffs ![3, 4]⟩
+    let bkZ (Q : ℕ) : Fin 2 → Ciphertext 2 Q := fun _ => 0
+    let bkr {Q : ℕ} (bk : Fin 2 → Ciphertext 2 Q) := List.ofFn fun j => ctResidues (bk j)
+    let zk (Q : ℕ) := kskResidues (testZKey Q)
     let lp : ℕ → Polynomial ℤ := fun _ => Polynomial.X - Polynomial.C 1
     let z : Negacyclic (ZMod 17) 2 := 0
     bfvHornerCtResidues 0 9 17 3 2 (kskResidues (⟨fun _ => ⟨0, 0⟩⟩ : KeySwitchKey 0 17 2)) []
-        (ctResidues (0 : Ciphertext 0 17)) =
-        ctResidues ((polyEvalCircuit 0 9 0).eval
-          (ctInterpretation P17 Fin.elim0 ⟨fun _ => ⟨0, 0⟩⟩ Fin.elim0) ![0] 0) ∧
-      bfvHornerCtResidues 2 9 17 3 2 (kskResidues rlk17) [] (ctResidues ct17) = ([0, 0], [0, 0]) ∧
-      bfvHornerCtResidues 2 9 17 3 2 (kskResidues rlk17) [2] (ctResidues ct17) =
+        (ctResidues (0 : Ciphertext 0 17)) = ctResidues ((polyEvalCircuit 0 9 0).eval
+          (ctInterpretation testP17 Fin.elim0 ⟨fun _ => ⟨0, 0⟩⟩ Fin.elim0) ![0] 0) ∧
+      bfvHornerCtResidues 2 9 17 3 2 (zk 17) [] (ctResidues testCt12) = ([0, 0], [0, 0]) ∧
+      bfvHornerCtResidues 2 9 17 3 2 (zk 17) [2] (ctResidues testCt12) =
         ctResidues ((polyEvalCircuit 2 9 (Polynomial.C 2)).eval
-          (ctInterpretation P17 Fin.elim0 rlk17 Fin.elim0) ![ct17] 0) ∧
-      bfvHornerCtResidues 2 9 0 3 2 (kskResidues rlk0) [1, 2]
-        (ctResidues (0 : Ciphertext 2 0)) =
+          (ctInterpretation testP17 Fin.elim0 (testZKey 17) Fin.elim0) ![testCt12] 0) ∧
+      bfvHornerCtResidues 2 9 0 3 2 (zk 0) [1, 2] (ctResidues (0 : Ciphertext 2 0)) =
         ctResidues ((polyEvalCircuit 2 9 (Polynomial.C 1 + Polynomial.C 2 * Polynomial.X)).eval
-          (ctInterpretation P0 Fin.elim0 rlk0 Fin.elim0) ![0] 0) ∧
-      bfvDigitExtractWithResidues 2 17 3 2 (kskResidues rlk17) [] (ctResidues ct17) =
-        ctResidues (bfvDigitExtractWith lp 2 17 3 1 0 P17 rlk17 ct17) ∧
-      bfvBootstrapWithResidues 2 ⟨3, 2, 17, 0, 9, 1⟩ (kskResidues rlk0)
-          (List.ofFn fun j => ctResidues (bk0 j)) (bfvDigitExtractSteps lp 3 1 1)
-          (ctResidues ct17) =
-        ctResidues (bfvBootstrapWith lp 3 1 1 P0 rlk0 bk0 ct17) ∧
-      bfvBootstrapWithResidues 2 ⟨3, 2, 17, 1, 9, 1⟩ (kskResidues rlk1)
-          (List.ofFn fun j => ctResidues (bk1 j)) (bfvDigitExtractSteps lp 3 1 1)
-          (ctResidues ct17) =
-        ctResidues (bfvBootstrapWith lp 3 1 1 P1 rlk1 bk1 ct17) ∧
-      bfvBootstrapWithResidues 2 ⟨3, 2, 17, 17, 0 ^ (1 + 0), (0 ^ 0 - 1) / 2⟩
-          (kskResidues rlk17) (List.ofFn fun j => ctResidues (bk17 j)) [] (ctResidues ct17) =
-        ctResidues (bfvBootstrapWith lp 0 1 0 P17 rlk17 bk17 ct17) ∧
-      bfvBootstrapWithResidues 2 ⟨3, 2, 17, 17, 1 ^ (1 + 0), (1 ^ 0 - 1) / 2⟩
-          (kskResidues rlk17) (List.ofFn fun j => ctResidues (bk17 j)) [] (ctResidues ct17) =
-        ctResidues (bfvBootstrapWith lp 1 1 0 P17 rlk17 bk17 ct17) ∧
+          (ctInterpretation testP0 Fin.elim0 (testZKey 0) Fin.elim0) ![0] 0) ∧
+      bfvDigitExtractWithResidues 2 17 3 2 (zk 17) [] (ctResidues testCt12) =
+        ctResidues (bfvDigitExtractWith lp 2 17 3 1 0 testP17 (testZKey 17) testCt12) ∧
+      bfvBootstrapWithResidues 2 ⟨3, 2, 17, 0, 9, 1⟩ (zk 0) (bkr (bkZ 0))
+          (bfvDigitExtractSteps lp 3 1 1) (ctResidues testCt12) =
+        ctResidues (bfvBootstrapWith lp 3 1 1 testP0 (testZKey 0) (bkZ 0) testCt12) ∧
+      bfvBootstrapWithResidues 2 ⟨3, 2, 17, 1, 9, 1⟩ (zk 1) (bkr (bkZ 1))
+          (bfvDigitExtractSteps lp 3 1 1) (ctResidues testCt12) =
+        ctResidues (bfvBootstrapWith lp 3 1 1 testP1 (testZKey 1) (bkZ 1) testCt12) ∧
+      bfvBootstrapWithResidues 2 ⟨3, 2, 17, 17, 0 ^ (1 + 0), (0 ^ 0 - 1) / 2⟩ (zk 17)
+          (bkr (bkZ 17)) [] (ctResidues testCt12) =
+        ctResidues (bfvBootstrapWith lp 0 1 0 testP17 (testZKey 17) (bkZ 17) testCt12) ∧
+      bfvBootstrapWithResidues 2 ⟨3, 2, 17, 17, 1 ^ (1 + 0), (1 ^ 0 - 1) / 2⟩ (zk 17)
+          (bkr (bkZ 17)) [] (ctResidues testCt12) =
+        ctResidues (bfvBootstrapWith lp 1 1 0 testP17 (testZKey 17) (bkZ 17) testCt12) ∧
       bfvBootstrapDecryptResidues 2 (0 ^ 1) ⟨3, 2, 17, 17, 0 ^ (1 + 0), (0 ^ 0 - 1) / 2⟩
-          (kskResidues rlk17) (List.ofFn fun j => ctResidues (bk17 j)) []
-          (polyResidues z.coeffs) (ctResidues ct17) =
-        polyResidues (decrypt (0 ^ 1) z (bfvBootstrapWith lp 0 1 0 P17 rlk17 bk17 ct17)).coeffs ∧
-      bfvHomCoeffPhaseResidues 2 1 (0 ^ (1 + 0)) ((0 ^ 0 - 1) / 2)
-          (List.ofFn fun j => ctResidues (bk1 j))
-          (ctResidues (0 : Ciphertext 2 (0 ^ (1 + 0)))) 0 =
-        ctResidues (bfvHomCoeffPhase 0 1 0 bk1 0 ⟨0, by omega⟩) ∧
-      bfvPackedHomPhaseResidues 2 1 (0 ^ (1 + 0)) ((0 ^ 0 - 1) / 2)
-          (ctResidues (0 : Ciphertext 2 1)) (ctResidues (0 : Ciphertext 2 (0 ^ (1 + 0)))) =
-        ctResidues (bfvPackedHomPhase 0 1 0 (0 : Ciphertext 2 1) 0) ∧
-      bfvBootstrapDecryptResidues 2 (3 ^ 0) ⟨3, 2, 17, 17, 3 ^ (0 + 0), (3 ^ 0 - 1) / 2⟩
-          (kskResidues rlk17) (List.ofFn fun j => ctResidues (bk17 j)) []
-          (polyResidues z.coeffs) (ctResidues ct17) =
-        polyResidues (decrypt (3 ^ 0) z
-          (bfvBootstrapWith lp 3 0 0 P17 rlk17 bk17 ct17)).coeffs := by
-  intro P17 P1 P0 rlk17 rlk1 rlk0 bk17 bk1 bk0 ct17 lp z
-  have hz0 : bfvHornerCtResidues 2 9 17 3 2 (kskResidues rlk17) [] (ctResidues ct17) =
+          (zk 17) (bkr (bkZ 17)) [] (polyResidues z.coeffs) (ctResidues testCt12) =
+        polyResidues (decrypt (0 ^ 1) z
+          (bfvBootstrapWith lp 0 1 0 testP17 (testZKey 17) (bkZ 17) testCt12)).coeffs := by
+  intro bkZ bkr zk lp z
+  have hz0 : bfvHornerCtResidues 2 9 17 3 2 (zk 17) [] (ctResidues testCt12) =
       ([0, 0], [0, 0]) := by
-    rw [show kskResidues rlk17 = [([0, 0], [0, 0]), ([0, 0], [0, 0])] by decide +kernel,
-      show ctResidues ct17 = ([1, 2], [3, 4]) by decide +kernel]
+    rw [show zk 17 = [([0, 0], [0, 0]), ([0, 0], [0, 0])] by decide +kernel,
+      show ctResidues testCt12 = ([1, 2], [3, 4]) by decide +kernel]
     decide +kernel
   have h1 : (List.range ((Polynomial.C 1 + Polynomial.C 2 * Polynomial.X : Polynomial ℤ).natDegree
       + 1)).map (Polynomial.C 1 + Polynomial.C 2 * Polynomial.X : Polynomial ℤ).coeff = [1, 2] := by
@@ -1713,94 +1720,117 @@ private example :
   refine ⟨by simp [bfvHornerCtResidues, ctResidues, polyResidues], hz0,
     by rw [← show (List.range ((Polynomial.C (2 : ℤ)).natDegree + 1)).map
       (Polynomial.C (2 : ℤ)).coeff = [2] by simp]
-       exact bfvHornerCtResidues_eq P17 rlk17 (Polynomial.C 2) ct17,
+       exact bfvHornerCtResidues_eq testP17 (testZKey 17) (Polynomial.C 2) testCt12,
     by rw [← h1]
-       exact bfvHornerCtResidues_eq P0 rlk0 _ 0,
-    bfvDigitExtractWithResidues_eq lp 0 P17 rlk17 ct17,
-    bfvBootstrapWithResidues_eq lp (fun h => by omega) P0 rlk0 bk0 ct17,
-    bfvBootstrapWithResidues_eq lp (fun _ _ _ => by omega) P1 rlk1 bk1 ct17,
-    bfvBootstrapWithResidues_eq lp (fun _ _ h => by omega) P17 rlk17 bk17 ct17,
-    bfvBootstrapWithResidues_eq lp (fun _ _ h => by omega) P17 rlk17 bk17 ct17,
-    bfvBootstrapDecryptResidues_eq lp P17 rlk17 bk17 z ct17,
-    bfvHomCoeffPhaseResidues_eq (fun h => absurd rfl h) (fun _ => Nat.one_pos) bk1 0 ⟨0, by omega⟩,
+       exact bfvHornerCtResidues_eq testP0 (testZKey 0) _ 0,
+    bfvDigitExtractWithResidues_eq lp 0 testP17 (testZKey 17) testCt12,
+    bfvBootstrapWithResidues_eq lp (fun h => by omega) testP0 (testZKey 0) (bkZ 0) testCt12,
+    bfvBootstrapWithResidues_eq lp (fun _ _ _ _ => by omega) testP1 (testZKey 1) (bkZ 1) testCt12,
+    bfvBootstrapWithResidues_eq lp (fun _ _ _ h => by omega) testP17 (testZKey 17) (bkZ 17)
+      testCt12,
+    bfvBootstrapWithResidues_eq lp (fun _ _ _ h => by omega) testP17 (testZKey 17) (bkZ 17)
+      testCt12,
+    bfvBootstrapDecryptResidues_eq lp testP17 (testZKey 17) (bkZ 17) z testCt12⟩
+
+private example :
+    let lp : ℕ → Polynomial ℤ := fun _ => Polynomial.X - Polynomial.C 1
+    let bkZ (Q : ℕ) : Fin 2 → Ciphertext 2 Q := fun _ => 0
+    let bk2 : Fin 2 → Ciphertext 2 2 := fun _ => ⟨.ofCoeffs ![1, 0], 0⟩
+    let ct02 : Ciphertext 2 (0 ^ (1 + 0)) := ⟨.ofCoeffs ![-1, -3], 0⟩
+    bfvBootstrapWithResidues 2 ⟨3, 2, 1, 0, 3 ^ (1 + 0), (3 ^ 0 - 1) / 2⟩
+        (kskResidues (testZKey 0)) (List.ofFn fun j => ctResidues (bkZ 0 j)) []
+        (ctResidues (0 : Ciphertext 2 1)) =
+        ctResidues (bfvBootstrapWith lp 3 1 0 testP0 (testZKey 0) (bkZ 0) (0 : Ciphertext 2 1)) ∧
+      bfvBootstrapDecryptResidues 2 (3 ^ 0) ⟨3, 2, 17, 17, 3 ^ (0 + 0), (3 ^ 0 - 1) / 2⟩
+        (kskResidues (testZKey 17)) (List.ofFn fun j => ctResidues (bkZ 17 j)) []
+        (polyResidues (0 : Negacyclic (ZMod 17) 2).coeffs) (ctResidues testCt12) =
+        polyResidues (decrypt (3 ^ 0) 0
+          (bfvBootstrapWith lp 3 0 0 testP17 (testZKey 17) (bkZ 17) testCt12)).coeffs ∧
+      bfvHomCoeffPhaseResidues 2 1 (0 ^ (1 + 0)) ((0 ^ 0 - 1) / 2)
+        (List.ofFn fun j => ctResidues (bkZ 1 j))
+        (ctResidues (0 : Ciphertext 2 (0 ^ (1 + 0)))) 0 =
+        ctResidues (bfvHomCoeffPhase 0 1 0 (bkZ 1) 0 ⟨0, by omega⟩) ∧
+      bfvHomCoeffPhaseResidues 2 2 (0 ^ (1 + 0)) ((0 ^ 0 - 1) / 2)
+        (List.ofFn fun j => ctResidues (bk2 j)) (ctResidues ct02) 0 =
+        ctResidues (bfvHomCoeffPhase 0 1 0 bk2 ct02 ⟨0, by omega⟩) ∧
+      bfvPackedHomPhaseResidues 2 1 (0 ^ (1 + 0)) ((0 ^ 0 - 1) / 2)
+        (ctResidues (0 : Ciphertext 2 1)) (ctResidues (0 : Ciphertext 2 (0 ^ (1 + 0)))) =
+        ctResidues (bfvPackedHomPhase 0 1 0 (0 : Ciphertext 2 1) 0) ∧
+      bfvPackedHomPhaseResidues 2 2 (0 ^ (1 + 0)) ((0 ^ 0 - 1) / 2)
+        (ctResidues (bk2 0)) (ctResidues ct02) =
+        ctResidues (bfvPackedHomPhase 0 1 0 (bk2 0) ct02) := by
+  intro lp bkZ bk2 ct02
+  exact ⟨bfvBootstrapWithResidues_eq lp (fun _ _ h => by omega) testP0 (testZKey 0) (bkZ 0) 0,
+    bfvBootstrapDecryptResidues_eq lp testP17 (testZKey 17) (bkZ 17) 0 testCt12,
+    bfvHomCoeffPhaseResidues_eq (fun h => absurd rfl h) (fun _ => Nat.one_pos) (bkZ 1) 0
+      ⟨0, by omega⟩,
+    bfvHomCoeffPhaseResidues_eq (fun _ h => absurd rfl h) (fun _ => by omega) bk2 ct02
+      ⟨0, by omega⟩,
     bfvPackedHomPhaseResidues_eq (fun _ h => absurd rfl h) (fun _ _ => Nat.one_pos) 0 0,
-    bfvBootstrapDecryptResidues_eq lp P17 rlk17 bk17 z ct17⟩
+    bfvPackedHomPhaseResidues_eq (fun _ _ h => absurd rfl h) (fun _ _ => by omega) (bk2 0) ct02⟩
 
 -- W4b: packed boundary witnesses on canonical zero keys, separating `n₁ = 0`, `n₂ = 0`, `Q = 0`
 -- (including `Q = 0, r = 1`), `Q = 1`, `t_out = 0`, and `t_out = 1`, linked via `*_eq`.
 private example :
-    let P17 : LeveledParams 17 := testP17
-    let P1 : LeveledParams 1 := ⟨3, 2, 1, 1, by decide⟩
-    let P0 : LeveledParams 0 := ⟨3, 2, 1, 1, by decide⟩
-    let rlk17 : KeySwitchKey 2 17 2 := ⟨fun _ => ⟨0, 0⟩⟩
-    let rlk1 : KeySwitchKey 2 1 2 := ⟨fun _ => ⟨0, 0⟩⟩
-    let rlk0 : KeySwitchKey 2 0 2 := ⟨fun _ => ⟨0, 0⟩⟩
-    let ct17 : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![1, 2], Negacyclic.ofCoeffs ![3, 4]⟩
-    let keys01 := packedBootstrapKeysResidues (n₁ := 0) (n₂ := 1)
-      rlk17 Fin.elim0 (fun _ => rlk17) rlk17 0
-    let keys10 := packedBootstrapKeysResidues (n₁ := 1) (n₂ := 0)
-      rlk17 (fun _ => rlk17) Fin.elim0 rlk17 0
+    let lp := digitLiftPoly 5
+    let o5 : Odd 5 := by decide
+    let kf (Q : ℕ) : Fin 1 → KeySwitchKey 2 Q 2 := fun _ => testZKey Q
+    let z17 := testZKey 17
+    let keys01 := packedBootstrapKeysResidues (n₁ := 0) (n₂ := 1) z17 Fin.elim0 (kf 17) z17 0
+    let keys10 := packedBootstrapKeysResidues (n₁ := 1) (n₂ := 0) z17 (kf 17) Fin.elim0 z17 0
     let keys0Z : PackedBootstrapKeysResidues :=
       let k := [([0, 0], [0, 0]), ([0, 0], [0, 0])]
       ⟨k, [k], [k], k, ([0, 0], [0, 0])⟩
     bfvPackedBootstrapWithResidues 2 ⟨3, 2, 17, 17, 5, 0⟩ keys01 (testPackedDiags 1 0 0 1) []
-        (ctResidues ct17) =
-        ctResidues (bfvPackedBootstrapWith (digitLiftPoly 5) (by omega : 1 ≤ 1)
-          (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 0 1 P17 rlk17 Fin.elim0 (fun _ => rlk17)
-          rlk17 0 ct17) ∧
+        (ctResidues testCt12) = ctResidues (bfvPackedBootstrapWith lp (le_refl 1) o5 2 testHζ
+          1 0 0 1 testP17 z17 Fin.elim0 (kf 17) z17 0 testCt12) ∧
       bfvPackedBootstrapWithResidues 2 ⟨3, 2, 17, 17, 5, 0⟩ keys10 (testPackedDiags 1 0 1 0) []
-        (ctResidues ct17) =
-        ctResidues (bfvPackedBootstrapWith (digitLiftPoly 5) (by omega : 1 ≤ 1)
-          (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 0 P17 rlk17 (fun _ => rlk17) Fin.elim0
-          rlk17 0 ct17) ∧
+        (ctResidues testCt12) = ctResidues (bfvPackedBootstrapWith lp (le_refl 1) o5 2 testHζ
+          1 0 1 0 testP17 z17 (kf 17) Fin.elim0 z17 0 testCt12) ∧
       bfvPackedBootstrapWithResidues 2 ⟨3, 2, 17, 0, 5, 0⟩ keys0Z ⟨[], [], [], []⟩ []
         ([1, 2], [3, 4]) = ([0, 0], [0, 0]) ∧
       bfvPackedBootstrapDecryptResidues 2 (5 ^ 1) ⟨3, 2, 17, 0, 5, 0⟩ (testZeroKeys 0)
         (testPackedDiags 1 0 1 1) [] (polyResidues (0 : Negacyclic (ZMod 0) 2).coeffs)
-        (ctResidues ct17) =
-        polyResidues (decrypt (5 ^ 1) 0 (bfvPackedBootstrapWith (digitLiftPoly 5)
-          (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 P0 rlk0 (fun _ => rlk0)
-          (fun _ => rlk0) rlk0 0 ct17)).coeffs ∧
+        (ctResidues testCt12) = polyResidues (decrypt (5 ^ 1) 0 (bfvPackedBootstrapWith lp
+          (le_refl 1) o5 2 testHζ 1 0 1 1 testP0 (testZKey 0) (kf 0) (kf 0) (testZKey 0) 0
+          testCt12)).coeffs ∧
+      bfvPackedBootstrapWithResidues 2 ⟨3, 2, 1, 0, 5, 0⟩ (testZeroKeys 0)
+        (testPackedDiags 1 0 1 1) [] (ctResidues (0 : Ciphertext 2 1)) =
+        ctResidues (bfvPackedBootstrapWith lp (le_refl 1) o5 2 testHζ 1 0 1 1 testP0
+          (testZKey 0) (kf 0) (kf 0) (testZKey 0) 0 (0 : Ciphertext 2 1)) ∧
       bfvPackedBootstrapWithResidues 2 ⟨3, 2, 17, 0, 5 ^ (1 + 1), (5 ^ 1 - 1) / 2⟩ (testZeroKeys 0)
-        (testPackedDiags 1 1 1 1) (bfvDigitExtractSteps (digitLiftPoly 5) 5 1 1)
-        (ctResidues ct17) =
-        ctResidues (bfvPackedBootstrapWith (digitLiftPoly 5) (by omega : 1 ≤ 1)
-          (by decide : Odd 5) (2 : ZMod 5) testHζ 1 1 1 1 P0 rlk0 (fun _ => rlk0) (fun _ => rlk0)
-          rlk0 0 ct17) ∧
+        (testPackedDiags 1 1 1 1) (bfvDigitExtractSteps lp 5 1 1) (ctResidues testCt12) =
+        ctResidues (bfvPackedBootstrapWith lp (le_refl 1) o5 2 testHζ 1 1 1 1 testP0
+          (testZKey 0) (kf 0) (kf 0) (testZKey 0) 0 testCt12) ∧
       bfvPackedBootstrapWithResidues 2 ⟨3, 2, 17, 1, 5, 0⟩ (testZeroKeys 1)
-        (testPackedDiags 1 0 1 1) [] (ctResidues ct17) =
-        ctResidues (bfvPackedBootstrapWith (digitLiftPoly 5) (by omega : 1 ≤ 1)
-          (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 P1 rlk1 (fun _ => rlk1) (fun _ => rlk1)
-          rlk1 0 ct17) ∧
+        (testPackedDiags 1 0 1 1) [] (ctResidues testCt12) =
+        ctResidues (bfvPackedBootstrapWith lp (le_refl 1) o5 2 testHζ 1 0 1 1 testP1
+          (testZKey 1) (kf 1) (kf 1) (testZKey 1) 0 testCt12) ∧
       bfvPackedBootstrapDecryptResidues 2 0 ⟨3, 2, 17, 17, 5, 0⟩ keys0Z ⟨[], [], [], []⟩ []
         [0, 0] ([1, 2], [3, 4]) = [0, 0] ∧
       bfvPackedBootstrapDecryptResidues 2 (5 ^ 0) ⟨3, 2, 17, 17, 5 ^ (0 + 0), (5 ^ 0 - 1) / 2⟩
         (testZeroKeys 17) (testPackedDiags 0 0 1 1) []
-        (polyResidues (0 : Negacyclic (ZMod 17) 2).coeffs) (ctResidues ct17) =
-        polyResidues (decrypt (5 ^ 0) 0 (bfvPackedBootstrapWith (digitLiftPoly 5)
-          (by omega : 1 ≤ 1) (by decide : Odd 5) (2 : ZMod 5) testHζ 0 0 1 1 P17 rlk17
-          (fun _ => rlk17) (fun _ => rlk17) rlk17 0 ct17)).coeffs := by
-  intro P17 P1 P0 rlk17 rlk1 rlk0 ct17 keys01 keys10 keys0Z
-  exact ⟨bfvPackedBootstrapWithResidues_eq (digitLiftPoly 5) (by omega : 1 ≤ 1)
-      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 0 1 (fun _ _ h => absurd rfl h) P17 rlk17
-      Fin.elim0 (fun _ => rlk17) rlk17 0 ct17,
-    bfvPackedBootstrapWithResidues_eq (digitLiftPoly 5) (by omega : 1 ≤ 1)
-      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 0 (fun _ _ _ h => absurd rfl h) P17 rlk17
-      (fun _ => rlk17) Fin.elim0 rlk17 0 ct17,
+        (polyResidues (0 : Negacyclic (ZMod 17) 2).coeffs) (ctResidues testCt12) =
+        polyResidues (decrypt (5 ^ 0) 0 (bfvPackedBootstrapWith lp (le_refl 1) o5 2 testHζ
+          0 0 1 1 testP17 z17 (kf 17) (kf 17) z17 0 testCt12)).coeffs := by
+  intro lp o5 kf z17 keys01 keys10 keys0Z
+  exact ⟨bfvPackedBootstrapWithResidues_eq lp (le_refl 1) o5 2 testHζ 1 0 0 1
+      (fun _ _ _ h => absurd rfl h) testP17 z17 Fin.elim0 (kf 17) z17 0 testCt12,
+    bfvPackedBootstrapWithResidues_eq lp (le_refl 1) o5 2 testHζ 1 0 1 0
+      (fun _ _ _ _ h => absurd rfl h) testP17 z17 (kf 17) Fin.elim0 z17 0 testCt12,
     by decide +kernel,
-    bfvPackedBootstrapDecryptResidues_eq (digitLiftPoly 5) (by omega : 1 ≤ 1)
-      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 P0 rlk0 (fun _ => rlk0) (fun _ => rlk0)
-      rlk0 0 0 ct17,
-    bfvPackedBootstrapWithResidues_eq (digitLiftPoly 5) (by omega : 1 ≤ 1)
-      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 1 1 1 (fun h => absurd h (Nat.succ_ne_zero 0)) P0
-      rlk0 (fun _ => rlk0) (fun _ => rlk0) rlk0 0 ct17,
-    bfvPackedBootstrapWithResidues_eq (digitLiftPoly 5) (by omega : 1 ≤ 1)
-      (by decide : Odd 5) (2 : ZMod 5) testHζ 1 0 1 1 (fun _ _ _ _ => by omega) P1 rlk1
-      (fun _ => rlk1) (fun _ => rlk1) rlk1 0 ct17,
+    bfvPackedBootstrapDecryptResidues_eq lp (le_refl 1) o5 2 testHζ 1 0 1 1 testP0
+      (testZKey 0) (kf 0) (kf 0) (testZKey 0) 0 0 testCt12,
+    bfvPackedBootstrapWithResidues_eq lp (le_refl 1) o5 2 testHζ 1 0 1 1
+      (fun _ h => by omega) testP0 (testZKey 0) (kf 0) (kf 0) (testZKey 0) 0 (0 : Ciphertext 2 1),
+    bfvPackedBootstrapWithResidues_eq lp (le_refl 1) o5 2 testHζ 1 1 1 1
+      (fun h => absurd h (Nat.succ_ne_zero 0)) testP0 (testZKey 0) (kf 0) (kf 0) (testZKey 0) 0
+      testCt12,
+    bfvPackedBootstrapWithResidues_eq lp (le_refl 1) o5 2 testHζ 1 0 1 1
+      (fun _ _ _ _ _ => by omega) testP1 (testZKey 1) (kf 1) (kf 1) (testZKey 1) 0 testCt12,
     by decide +kernel,
-    bfvPackedBootstrapDecryptResidues_eq (digitLiftPoly 5) (by omega : 1 ≤ 1)
-      (by decide : Odd 5) (2 : ZMod 5) testHζ 0 0 1 1 P17 rlk17 (fun _ => rlk17) (fun _ => rlk17)
-      rlk17 0 0 ct17⟩
+    bfvPackedBootstrapDecryptResidues_eq lp (le_refl 1) o5 2 testHζ 0 0 1 1 testP17
+      z17 (kf 17) (kf 17) z17 0 0 testCt12⟩
 
 -- W5: isolated `≠` separation for `hT` (`Q = 3 ≠ 1`, `d = 1, p = 0, e = 1, r = 0`) in
 -- `bfvHomCoeffPhaseResidues_eq` and `bfvPackedHomPhaseResidues_eq`.
@@ -1877,20 +1907,17 @@ private example :
       norm_num
     · fin_cases k
       simp [ciphertextModSwitch_body, polyModSwitch_coeffs, ct_in, ct_ms, ZMod.modulusSwitch]
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · intro h
-    have h1 := congrArg (fun p => p.1.headD 0) h
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
+  · have h1 := congrArg (fun p => p.1.headD 0) h
     simp only [bfvHomCoeffPhaseResidues, bfvHomCoeffPhase, ctResidues, polyResidues, bk, ct_ms,
       rotMatrix, trivialCt, delta, List.ofFn_succ, List.ofFn_zero, List.headD_cons] at h1
     exact absurd h1 (by decide)
-  · intro h
-    have h1 := congrArg (fun p => p.1.headD 0) h
+  · have h1 := congrArg (fun p => p.1.headD 0) h
     simp only [bfvPackedHomPhaseResidues, bfvPackedHomPhase, ctResidues, polyResidues, bk, ct_ms,
       materializeCiphertext_eq, trivialCt, delta, centerLiftPoly, castPoly,
       List.ofFn_succ, List.ofFn_zero, List.headD_cons] at h1
     exact absurd h1 (by decide)
-  · intro h
-    have h1 := congrArg (fun p => p.1.headD 0) h
+  · have h1 := congrArg (fun p => p.1.headD 0) h
     simp only [bfvBootstrapCoeffWithResidues, bfvBootstrapCoeffWith, hms,
       bfvDigitExtractWithResidues, bfvDigitExtractWith_zero, bfvHomCoeffPhaseResidues,
       bfvHomCoeffPhase, ctResidues, polyResidues, bk, ct_ms, rotMatrix, trivialCt, delta,
@@ -1898,8 +1925,7 @@ private example :
       Bool.true_or, ↓reduceIte, List.replicate_succ, List.replicate_zero, Fin.sum_univ_one,
       Fin.zero_eta, Nat.zero_div] at h1
     exact absurd h1 (by decide)
-  · intro h
-    have h1 := congrArg (fun p => p.1.headD 0) h
+  · have h1 := congrArg (fun p => p.1.headD 0) h
     simp only [bfvBootstrapWithResidues, bfvBootstrapWith, bfvBootstrapCoeffWith, hms,
       bfvDigitExtractWith_zero, bfvHomCoeffPhase, ctResidues, polyResidues, bk, ct_ms,
       rotMatrix, trivialCt, delta, Ciphertext.mulConst, List.ofFn_succ, List.ofFn_zero,
