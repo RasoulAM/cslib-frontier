@@ -4,8 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 import VersoManual
+import CslibFrontier.Computability.Streaming.Communication
+import CslibFrontier.Computability.Streaming.Distinctness
 import CslibFrontier.DataStructure.CountMin.LinearHash
 import CslibFrontier.DataStructure.CountMin.Program
+import Mathlib.Tactic.NormNum
 
 open Verso.Genre Manual
 open Verso.Genre.Manual.InlineLean
@@ -28,9 +31,15 @@ the stream is a `List (X × ℕ)`. The list describes the input to the correctne
 stored table contains only counters, and {name}`Cslib.DataStructure.CountMin.update` can process
 one new event from the current table.
 
+Two streams with the same counters can disagree about whether every item is distinct. See
+{ref "streaming-duplicates"}[Can a sketch detect duplicates?].
+
 ```
+import CslibFrontier.Computability.Streaming.Communication
+import CslibFrontier.Computability.Streaming.Distinctness
 import CslibFrontier.DataStructure.CountMin.LinearHash
 import CslibFrontier.DataStructure.CountMin.Program
+import Mathlib.Tactic.NormNum
 
 open Cslib.DataStructure.CountMin
 ```
@@ -140,3 +149,105 @@ weights, and a universal-hash accuracy instance.
 
 [count-min]: https://www.cs.ox.ac.uk/people/graham.cormode/pubs/papers/cm-full.pdf
 [examples]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontierTests/CountMin.lean
+
+# Can a sketch detect duplicates?
+%%%
+tag := "streaming-duplicates"
+%%%
+
+Can we tell from the counters alone whether any item occurred at least twice?
+For the two rows in
+{ref "count-min-updates"}[Updates and Queries], the answer is no. Give every update weight one.
+One row counts the low bit, the other the high bit. Compare `0, 1, 2, 3` with `0, 3, 0, 3`.
+Both rows see two zeroes and two ones in each stream. The counters remember how often each
+bit was set. They forget which bits appeared together.
+
+Both tables are `[[2, 2], [2, 2]]`. Any function of this table gives the same answer twice.
+The following Lean proof rules out every possible readout. Here `Nodup` means all items
+are distinct.
+
+```lean
+example :
+    ¬ ∃ readout : Table 2 2 → Bool, ∀ xs : List (Fin 4),
+      readout (run exampleHash (xs.map (fun x => (x, 1)))) =
+        decide xs.Nodup := by
+  rintro ⟨readout, correct⟩
+  have same :
+      run exampleHash [(0, 1), (1, 1), (2, 1), (3, 1)] =
+      run exampleHash [(0, 1), (3, 1), (0, 1), (3, 1)] := by decide
+  have bad : true = false :=
+    (correct [0, 1, 2, 3]).symm.trans
+      ((congrArg readout same).trans (correct [0, 3, 0, 3]))
+  cases bad
+```
+
+This example concerns a fixed pair of hash functions. The randomized Count-Min guarantee
+allows additive error for one fixed point query. Detecting whether *any* item occurs twice
+asks a different question about the whole stream.
+
+## From duplicates to set disjointness
+
+What if we replace the sketch? Even then, an exact deterministic one-pass algorithm needs
+at least `n` bits on an alphabet of `n` items if it must handle up to `2 * n` updates.
+To see why, give Alice and Bob each a subset of that alphabet. Alice feeds her items
+to the algorithm, once each, and sends Bob its memory.
+Bob continues with his items, once each. A repeated item now means that the sets intersect.
+Lean proves this equivalence in {name}`Cslib.Streaming.nodup_positions_append`.
+Split each stream above after two items. The first pair of sets is disjoint.
+The second pair shares both items.
+
+In Frontier, `true` means disjoint. In the communication model Bob also announces the answer.
+Thus `b` bits of memory give a protocol costing at most `b + 1` bits
+({name}`Cslib.Streaming.Algorithm.ecomplexityFun_le_of_spaceLE`).
+For positive `n`, deterministic disjointness costs exactly `n + 1` bits
+({name}`Cslib.Communication.ecomplexity_disjointness`). Subtract the announcement and the
+memory must have at least `n` bits.
+
+Notice the two lengths. The algorithm has to answer correctly on streams of length at most
+`2 * n`. Only states after at most `n` items need to fit in the message, since that is how
+many items Alice can supply. {name}`Cslib.Streaming.Algorithm.SpaceLE` asks for an injective
+encoding of these reachable states, so different states must get different messages.
+With fewer than `n` bits, some stream must fool the algorithm.
+
+```lean
+example {σ : Type} {n b : ℕ} (A : Cslib.Streaming.Algorithm σ (Fin n) Bool)
+    (hs : A.SpaceLE n b) (hb : b < n) :
+    ∃ xs : List (Fin n), xs.length ≤ 2 * n ∧ A.run xs ≠ decide xs.Nodup := by
+  by_contra h
+  apply Nat.not_le.mpr hb
+  refine A.le_of_run_eq_decide_nodup ?_ hs
+  intro xs hlen
+  by_contra hx
+  exact h ⟨xs, hlen, hx⟩
+```
+
+## What changes with randomness?
+
+Let the parties share the random choice of a deterministic algorithm.
+Require error at most `1 / 3` on each input, with the same memory bound on every algorithm
+in the support. The space lower bound is still linear. The explicit estimate is
+`n ≤ 36864 * (b + 1) + 2 ^ 12` ({name}`Cslib.Streaming.le_of_solves_nodup_one_third`).
+
+Now change the output. How accurately could we estimate the largest frequency?
+[Alon, Matias and Szegedy, Proposition 3.1][ams-max] use the same split into two sets.
+On a nonempty stream the largest frequency is one if the items are distinct and at least two
+otherwise. With relative error *strictly below* one third, an estimate below `4 / 3` identifies
+the first case ({name}`Cslib.Streaming.decide_lt_four_thirds_eq`). A maximum of two gives
+more than `4 / 3` because two minus a third of two is `4 / 3`. Allow equality and that
+very estimate can be legal for both one and two.
+
+```lean
+example : ∃ y : ℝ, |y - 1| ≤ 1 / 3 ∧ |y - 2| ≤ 2 / 3 := by
+  refine ⟨4 / 3, ?_⟩
+  constructor <;> rw [abs_le] <;> constructor <;> norm_num
+```
+
+Frontier prefixes one fresh item so that even an empty input becomes nonempty without
+changing the answer to the distinctness question. That accounts for the extra symbol,
+the length limit `2 * n + 1` and the prefix limit `n + 1` in
+{name}`Cslib.Streaming.le_of_solves_maxFreq_one_third`. With failure probability at most
+`1 / 3` per input and relative error strictly below `1 / 3` on success, the same linear
+space bound follows. Including the boundary breaks this particular test. It does not
+give us a smaller algorithm.
+
+[ams-max]: https://theory.stanford.edu/~matias/papers/ams_stoc.pdf
