@@ -13,6 +13,7 @@ public import CslibFrontier.Probability.StatisticalDistance
 public import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 public import Mathlib.InformationTheory.KullbackLeibler.Basic
 import CslibFrontier.Probability.ChangeOfMeasure
+import CslibFrontier.Probability.Entropy.CrossEntropy
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.Pinsker
 import CslibFrontier.Probability.Product
@@ -214,9 +215,10 @@ private theorem sum_mul_log_div_div_log_two {p q : PMF α} (h : p.support ⊆ q.
 /-- **Gibbs' inequality** in entropy form: the entropy of `p` is at most its cross-entropy
 relative to any `q` whose support contains that of `p`. -/
 theorem entropy_le_sum_mul_surprisal {p q : PMF α} (h : p.support ⊆ q.support) :
-    entropy p ≤ ∑ a, (p a).toReal * surprisal q a :=
-  sub_nonneg.1 <| sum_mul_log_div_div_log_two h ▸
-    div_nonneg (sum_mul_log_div_nonneg h) (by positivity)
+    entropy p ≤ ∑ a, (p a).toReal * surprisal q a := by
+  have he := extendedEntropy_le_crossEntropy p q
+  rwa [extendedEntropy_eq_ofReal, crossEntropy_eq_ofReal h, ENNReal.ofReal_le_ofReal_iff
+      (Finset.sum_nonneg fun i _ => mul_nonneg ENNReal.toReal_nonneg (surprisal_nonneg q i))] at he
 
 private theorem sum_surprisal_uniformOfFinset (p : PMF α) {s : Finset α}
     (hs : s.Nonempty) (h : p.support ⊆ s) :

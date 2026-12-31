@@ -10,6 +10,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Probability.BinaryEntropy
 import CslibFrontier.Probability.Divergence
+import CslibFrontier.Probability.Entropy.CrossEntropy
 import CslibFrontier.Probability.Entropy.Infinite
 import CslibFrontier.Probability.Entropy.Submodularity
 import CslibFrontier.Probability.Entropy.SubsetCoupling
@@ -76,6 +77,39 @@ register_result "finite-entropy-uniform-maximum" where
   scope := "A PMF on a finite type supported in a nonempty set s has entropy at most \
     log₂ |s|, with equality exactly for the uniform law on s. Taking s to be the full \
     alphabet gives the stated bound and equality criterion."
+
+register_result "entropy-uniform-divergence" where
+  title := "Entropy as the uniform maximum minus divergence from uniform"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 2.2",
+      locator := "CUP prepublication 2024-08-16, p. 22 (PDF p. 47)" }
+  ]
+  theorems := [Cslib.Probability.PMF.entropy_eq_logb_card_sub_klDiv]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    7b811e07fb72d15934b242607fd36ed30459990f \
+    (https://github.com/cslib-community/cslib-frontier/pull/25264#independent-source-check)."
+  scope := "A finite nonempty discrete alphabet. Entropy is in bits and divergence in nats."
+
+register_result "discrete-cross-entropy-minimum" where
+  title := "The true discrete law minimizes expected logarithmic loss"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Corollary 2.4",
+      locator := "CUP prepublication 2024-08-16, p. 24 (PDF p. 49)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.crossEntropy_self,
+    Cslib.Probability.PMF.extendedEntropy_le_crossEntropy,
+    Cslib.Probability.PMF.crossEntropy_eq_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    7b811e07fb72d15934b242607fd36ed30459990f \
+    (https://github.com/cslib-community/cslib-frontier/pull/25264#independent-source-check)."
+  scope := "Discrete laws with expected loss in bits. The minimizer is unique at finite entropy. \
+    At infinite entropy all models incur infinite loss."
 
 register_result "geometric-entropy" where
   title := "Entropy of the number of failures before a success"
