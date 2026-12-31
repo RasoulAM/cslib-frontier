@@ -33,8 +33,12 @@ register_result "fortnow-two-queries-dichotomy-collapse" where
     (rev 0325a7f45061, SHA-256 bc78b0631e265b66), Section 7.1, Theorem 15 (statement p. 9, proof \
     of (b) => (a) p. 10): PWithOracle_subset_PWithOracleQueries_one and twoQueryHypothesis \
     faithfully formalize (b) => (a) from a Dichotomy pair, with decision-form search, CNF-SAT vs \
-    Circuit-SAT, and omission of (a) => (b) clearly stated in scope. Note: the source is an \
-    unrefereed preprint of December 2026 (AI-assisted by its own account)."
+    Circuit-SAT, and omission of (a) => (b) clearly stated in scope. At commit 571d9d5a69 that \
+    sentence of the scope points to the entry fortnow-two-queries-uniform-characterization, \
+    which formalizes (a) => (b), and names Sections 3 to 6 for Theorem 1; a delta check by a \
+    separate-context Claude Code agent, not the author, passed there \
+    (https://github.com/cslib-community/cslib-frontier/pull/24485#issuecomment-8208168676). \
+    Note: the source is an unrefereed preprint of December 2026 (AI-assisted by its own account)."
   scope := "The pair (D, P) of the paper's condition (b) is a hypothesis, the structure \
     Dichotomy: a polynomial-time search algorithm search (n, z) in decision form (it answers \
     true only for satisfiable z, which is weaker than returning an assignment, so the theorem \
@@ -45,9 +49,9 @@ register_result "fortnow-two-queries-dichotomy-collapse" where
     strings count as unsatisfiable. The theorems say that such a pair gives P^NP ⊆ \
     P^{NP[1]} and so P^{NP[2]} ⊆ P^{NP[1]} (the other inclusion of the paper's (a), \
     P^{NP[1]} ⊆ P^{NP[2]}, is immediate), for the oracle encCNF '' SAT. The implication \
-    (a) ⇒ (b) of Theorem 15 is not formalized: it needs the main Theorem 1 of the paper \
-    (Sections 4 to 6), so the conclusion that P^{NP[1]} = P^{NP[2]} gives a pair is not \
-    proved here. The proof follows the paper: the machine's \
+    (a) ⇒ (b) of Theorem 15, which needs the main Theorem 1 of the paper (Sections 3 to 6), \
+    and the equivalence are the entry fortnow-two-queries-uniform-characterization. The \
+    proof follows the paper: the machine's \
     transcript of queries is answered by search at the scale given by the running time, which \
     is polynomial-time computable (Turing.MultiTapePTM.computableInPolyTime_oracleReplies); in \
     NP one guesses a transcript certified at that scale, with a satisfying assignment for each \
