@@ -7,7 +7,7 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 
 import CslibFrontier.Computability.Complexity.Classes.Space.GeneralizedGeography
-import CslibFrontier.Computability.Complexity.Problems.FeedbackVertexSetGap
+import CslibFrontier.Computability.Complexity.Problems.FeedbackArcSetGap
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.AnyEndpoints
 import CslibFrontier.Computability.Complexity.Problems.SetCover.IncidenceDual
 import CslibFrontier.Computability.Complexity.Problems.XORSAT.Assignment
@@ -19,10 +19,11 @@ import CslibFrontier.Computability.PCP.Approximation.IndependentSet
 
 Minimization gap problems on a concrete objective; the values of small graphs; yes- and
 no-instances of the gap problems of MAX-E3SAT, maximum independent set, maximum clique, minimum
-vertex cover, hitting set, and set cover at the constants of the hardness theorems. Small instances
-of Generalized Geography won and lost by the first player, including
-undeclared targets and revisits; members and non-members of `TQBFCNF`, including a formula with a
-free variable, and their images under the reduction to Generalized Geography.
+vertex cover, hitting set, set cover, and feedback vertex and arc sets at the constants of the
+hardness theorems. Small instances of Generalized Geography won and lost by the first player,
+including undeclared targets and revisits. The fixtures also cover members and non-members of
+`TQBFCNF`, including a formula with a free variable, and their images under the reduction to
+Generalized Geography.
 -/
 
 set_option linter.privateModule false
@@ -153,6 +154,8 @@ example :
     ((∃ x, x ∈ R.yes) ∧ ∃ x, x ∈ R.no) ∧
     ((∃ x, x ∈ (GapFeedbackVertexSet (33 / 32)).yes) ∧
       ∃ x, x ∈ (GapFeedbackVertexSet (33 / 32)).no) ∧
+    ((∃ x, x ∈ (GapFeedbackArcSet (33 / 32)).yes) ∧
+      ∃ x, x ∈ (GapFeedbackArcSet (33 / 32)).no) ∧
     (GapVertexCover 1).no = ∅ := by
   have h := SAT.mapsTo_toVertexCover_gap (s := 15 / 16) (by norm_num)
   rw [show (1 + (1 - 15 / 16) / 2 : ℝ) = 33 / 32 by norm_num] at h
@@ -172,13 +175,22 @@ example :
       (HittingSet.toSetCover (VertexCover.toGapHittingSet x)).system.IsFrequencyTwo :=
     (VertexCover.isTwoUniform_edgeSetSystem x.graph).isFrequencyTwo_incidenceDual hnd
   obtain ⟨hfy, hfn⟩ := VertexCover.mapsTo_toGapFeedbackVertexSet (33 / 32)
+  obtain ⟨hay, han⟩ := FeedbackVertexSet.mapsTo_toFeedbackArcSet_gap (33 / 32)
   refine ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩,
     ⟨⟨_, hsy hyes, VertexCover.isTwoUniform_edgeSetSystem yesCover.graph⟩,
       ⟨_, hsn hno, VertexCover.isTwoUniform_edgeSetSystem noCover.graph⟩⟩,
     ⟨⟨_, hcy hyes, hfreq yesCover (by decide)⟩, ⟨_, hcn hno, hfreq noCover (by decide)⟩⟩,
-    ⟨⟨_, hfy hyes⟩, ⟨_, hfn hno⟩⟩, ?_⟩
+    ⟨⟨_, hfy hyes⟩, ⟨_, hfn hno⟩⟩, ⟨⟨_, hay (hfy hyes)⟩, ⟨_, han (hfn hno)⟩⟩, ?_⟩
   ext x
   simp [GapVertexCover, PromiseProblem.mem_no_gapMin]
+
+-- A graph with no arcs has feasible budget zero.
+example : (⟨[0], []⟩ : Graph).feedbackArcSetNum = 0 := by
+  refine Nat.eq_zero_of_le_zero (mem_FeedbackArcSet_iff_num_le.1 ?_)
+  refine mem_FeedbackArcSet_iff.2 ⟨∅, by simp, by simp, ?_⟩
+  refine Graph.isDirAcyclic_of_rank (f := fun _ => 0) fun u v h => ?_
+  have he : (u, v) ∈ ([] : List (ℕ × ℕ)) := (Graph.dirAdj_deleteArcs.1 h).1.2.2
+  exact (List.not_mem_nil he).elim
 
 -- Repeated declarations do not increase mask cardinality, and adjacent selections fail.
 example :
