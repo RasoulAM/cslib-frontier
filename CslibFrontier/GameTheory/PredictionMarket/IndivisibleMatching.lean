@@ -118,7 +118,7 @@ formulas of `O`, ordered by first occurrence. -/
 
 /-- Polynomial-state-space (`O(log n)` base-event) restriction on the general encoding
 `encOrderList`: the `|E| = (distinctOrderVars O).length` distinct base events yield at most
-`C * (|encOrderList O| + 1) ^ c` truth-value states [PennockSami2007, §26.3.1.3, p. 660]. -/
+`C * (|encOrderList O| + 1) ^ c` truth-value states [PennockSami2007, §26.3.1.3, pp. 660-661]. -/
 @[expose] def LogBoundedEvents (C c : ℕ) (O : List CompoundOrder) : Prop :=
   2 ^ (distinctOrderVars O).length ≤ C * ((encOrderList O).length + 1) ^ c
 

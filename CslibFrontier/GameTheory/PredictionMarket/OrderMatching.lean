@@ -32,7 +32,7 @@ import CslibFrontier.Tactic.SumRing
 This module formalizes compound conditional securities, indivisible and divisible order matching,
 the linear-programming and small-support Farkas dual characterizations, and the native
 `coNP`-completeness of divisible compound order matching from
-[PennockSami2007, §26.3-§26.3.1, pp. 658-661].
+[PennockSami2007, §26.3-§26.3.1, pp. 657-661].
 
 ## Model and conventions
 
@@ -43,7 +43,7 @@ Base events are indexed by natural numbers (`ℕ`), so a state of the world is a
    conditional security `S_{φ|ψ}` specifies arbitrary propositional formulas
    `φ, ψ : Cslib.Logic.PL.Proposition ℕ` (encoded in RPN by `Cslib.Logic.PL.encProposition`, with
    `⊤ := Proposition.imp .falsum .falsum` representing unconditional orders), matching the general
-   Boolean-formula model of [PennockSami2007, §26.3-§26.3.1, pp. 658-661].
+   Boolean-formula model of [PennockSami2007, §26.3-§26.3.1, pp. 657-661].
 2. **CNF specialization (`CompoundOrder`, `encOrderList`)**: each conditional security restricts
    `φ, ψ : Cslib.Logic.PL.CNF ℕ` (encoded by `Cslib.Complexity.encCNF`, with `[] : CNF ℕ`
    representing `⊤`), embedding into `FormulaCompoundOrder` in polynomial time via
@@ -143,7 +143,7 @@ hardness reduction emits only orders with `q = 1 ≠ 0` and `p = 1 / 2 ∈ [0, 1
   `Cslib.GameTheory.PredictionMarket.not_hasDivisibleMatch_iff_exists_small_farkas`,
   `Cslib.GameTheory.PredictionMarket.not_hasDivisibleMatch_iff_exists_small_subset`: at most
   `O.length` (hence `≤ O.length + 1`) states certify infeasibility via a rational Farkas dual
-  [PennockSami2007, Theorem 26.6(ii), p. 661].
+  [PennockSami2007, Theorem 26.6(ii), pp. 660-661].
 * `Cslib.GameTheory.PredictionMarket.polyTimeReducible_DivisibleOrderMatching_Formula`,
   `Cslib.GameTheory.PredictionMarket.polyTimeReducible_UNSAT_FormulaDivisibleOrderMatching`,
   `Cslib.GameTheory.PredictionMarket.FormulaDivisibleOrderMatching_coNPHard`,
@@ -160,7 +160,7 @@ hardness reduction emits only orders with `q = 1 ≠ 0` and `p = 1 / 2 ∈ [0, 1
 ## References
 
 * [D. M. Pennock, R. Sami, *Computational Aspects of Prediction Markets*, Chapter 26 of
-  *Algorithmic Game Theory*, §26.3-§26.3.1, pp. 658-661][PennockSami2007]
+  *Algorithmic Game Theory*, §26.3-§26.3.1, pp. 657-661][PennockSami2007]
 -/
 
 public section
@@ -1089,7 +1089,7 @@ theorem DivisibleOrderMatching_mem_coNP :
   polyTimeReducible_DivisibleOrderMatching_Formula.mem_coNP
     FormulaDivisibleOrderMatching_mem_coNP
 
-/-! ### Native `coNP`-hardness and `coNP`-completeness (Theorem 26.6(ii), p. 661) -/
+/-! ### Native `coNP`-hardness and `coNP`-completeness (Theorem 26.6(ii), pp. 660-661) -/
 
 /-- The single-order reduction `φ ↦ [⟨1, 1 / 2, φ, []⟩]` from `UNSAT` to
 `DivisibleOrderMatching` [PennockSami2007, Theorem 26.6(ii) proof, p. 661]. -/

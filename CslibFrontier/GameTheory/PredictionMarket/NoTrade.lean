@@ -16,9 +16,10 @@ import Mathlib.Tactic.Linarith
 /-!
 # Information Partitions, Agreement, Rational Expectations, and No-Trade
 
-This module formalizes the partition model of knowledge, common knowledge, rational expectations
-equilibria, Aumann's agreement theorem, and the risk-neutral zero-sum Milgrom–Stokey no-trade
-theorem from [PennockSami2007, §26.2, pp. 653–657; §26.7, pp. 671–673].
+This module formalizes the partition model of knowledge, common knowledge, an abstract
+pointwise-clearing rational expectations equilibrium model, Aumann's agreement theorem, and the
+risk-neutral zero-sum Milgrom-Stokey no-trade theorem from
+[PennockSami2007, §26.2, pp. 652-657; §26.7, pp. 671-672].
 
 ## Model and conventions
 
@@ -52,10 +53,12 @@ division-by-zero artifacts on null cells).
   event probability and conditional expectation on finite `Ω`.
 * `Cslib.GameTheory.PredictionMarket.pricePartition`,
   `Cslib.GameTheory.PredictionMarket.infoWithPrice`,
-  `Cslib.GameTheory.PredictionMarket.IsREE`,
-  `Cslib.GameTheory.PredictionMarket.IsFullyRevealingPrice`: price-induced partitions, rational
-  expectations equilibria, and fully revealing price mappings
-  [PennockSami2007, Definition 26.2, pp. 656–657].
+  `Cslib.GameTheory.PredictionMarket.IsAbstractClearingREE`,
+  `Cslib.GameTheory.PredictionMarket.IsFullyRevealingPrice`: price-induced partitions, abstract
+  internal pointwise-clearing rational expectations equilibria (after
+  [PennockSami2007, Definition 26.2, p. 656]; omits quantity-dependent supply-and-demand market
+  clearing and adds explicit Radner pooled-information measurability), and fully revealing price
+  mappings.
 
 ## Main results
 
@@ -71,16 +74,18 @@ division-by-zero artifacts on null cells).
   `Cslib.GameTheory.PredictionMarket.aumann_agreement_at`: **Aumann's Agreement Theorem** — two
   Bayesian agents with a common prior whose posteriors are common knowledge must agree
   (Aumann 1976; [PennockSami2007, §26.2.2.3 & §26.7, pp. 657, 671]).
-* `Cslib.GameTheory.PredictionMarket.IsREE.price_eq_of_condExp_eq`: statewise measurability of REE
-  prices — because `clearPrice : (ι → ℝ) → ℝ` is state-blind and depends only on the state-`ω`
-  posterior valuation profile, states with identical posterior valuations for all agents must clear
-  at the same price.
+* `Cslib.GameTheory.PredictionMarket.IsAbstractClearingREE.unanimous`,
+  `Cslib.GameTheory.PredictionMarket.IsAbstractClearingREE.price_eq_of_condExp_eq`: unanimity
+  derived from internality, and statewise equality of abstract-clearing REE prices whenever all
+  agents hold identical post-price posterior valuations (complementing pooled-information
+  measurability `IsAbstractClearingREE.measurable`).
 * `Cslib.GameTheory.PredictionMarket.condExp_infoWithPrice_eq_omniscient_of_isFullyRevealing`,
-  `Cslib.GameTheory.PredictionMarket.isREE_commonValue_iff_omniscient_of_isFullyRevealing`:
-  for a nonempty trader set (`[Nonempty ι]`) and a fully revealing rational expectations
-  equilibrium (`π_{P*} = π̂`), every agent holds the exact omniscient forecast `E[f | π̂(ω)]`, all
-  agents agree, and a unanimous state-blind common-value clearing operator clears at the omniscient
-  forecast [PennockSami2007, §26.2.2.3, pp. 656–657].
+  `Cslib.GameTheory.PredictionMarket.isAbstractClearingREE_iff_omniscient_of_isFullyRevealing`:
+  for a nonempty trader set (`[Nonempty ι]`) and a fully revealing price mapping (`π_{P*} = π̂`),
+  every agent holds the exact omniscient forecast `E[f | π̂(ω)]`, all agents agree, and an abstract
+  internal state-blind common-value clearing operator forms an `IsAbstractClearingREE` if and only
+  if it clears at the omniscient forecast (after [PennockSami2007, §26.2.2.3, pp. 656-657]; omits
+  supply/demand clearing and assumes zero risk premium under unanimity).
 * `Cslib.GameTheory.PredictionMarket.milgrom_stokey_no_trade`: **Risk-neutral zero-sum
   Milgrom–Stokey No-Trade Theorem** — under a common prior, any interim individually rational
   zero-sum monetary trade (`∑ i, t i ω = 0`) on a common-knowledge event gives every risk-neutral
@@ -94,7 +99,7 @@ division-by-zero artifacts on null cells).
 ## References
 
 * [D. M. Pennock, R. Sami, *Computational Aspects of Prediction Markets*, Chapter 26 of
-  *Algorithmic Game Theory*, §26.2, pp. 653–657, and §26.7, pp. 671–673][PennockSami2007]
+  *Algorithmic Game Theory*, §26.2, pp. 652-657, and §26.7, pp. 671-672][PennockSami2007]
 -/
 
 public section
@@ -223,7 +228,7 @@ theorem eventProb_apply (P : Ω → ℝ) (E : Finset Ω) :
   rfl
 
 /-- Conditional expectation `E_P[f | E] = (∑ ω ∈ E, P ω * f ω) / eventProb P E` of a real-valued
-random variable `f : Ω → ℝ` given event `E` [PennockSami2007, §26.2.1, pp. 653–654]. -/
+random variable `f : Ω → ℝ` given event `E` [PennockSami2007, §26.2.1, pp. 652-654]. -/
 noncomputable def condExp (P : Ω → ℝ) (E : Finset Ω) (f : Ω → ℝ) : ℝ :=
   (∑ ω ∈ E, P ω * f ω) / eventProb P E
 
@@ -354,7 +359,7 @@ theorem aumann_agreement_at {P : Ω → ℝ} (hP : ∀ ω, 0 ≤ P ω) {π : ι 
 
 end Agreement
 
-/-! ### Rational Expectations Equilibrium (§26.2.2.3, Definition 26.2, pp. 656–657) -/
+/-! ### Abstract Pointwise-Clearing REE (after §26.2.2.3, Definition 26.2, pp. 656-657) -/
 
 section REE
 
@@ -400,35 +405,62 @@ theorem infoWithPrice_eq_combinedPartition_of_isFullyRevealing {π : ι → Seto
 
 variable [Fintype Ω]
 
-/-- A pointwise rational expectations equilibrium in the sense of
-[PennockSami2007, Definition 26.2, p. 656] over a nonempty trader set (`[Nonempty ι]`). Here `v i`
-is agent `i`'s state-contingent valuation, `clearPrice : (ι → ℝ) → ℝ` is a state-blind pointwise
-clearing operator mapping the state-`ω` vector of agents' posterior valuations to a market-clearing
-price, and `Pstar` is the proposed price function. The `fixed` field is Definition 26.2's
-fixed-point condition; `prior` and `fullSupport` ensure every conditional expectation is
-well-defined; `unanimous` requires a unanimous valuation profile to clear at its agreed value (which
-requires `[Nonempty ι]` for satisfiability); and taking `clearPrice : (ι → ℝ) → ℝ` prevents
-state-peeking clearing operators that depend on `ω` outside the agents' posterior profile
-(`IsREE.price_eq_of_condExp_eq`). -/
-structure IsREE [Nonempty ι] (P : Ω → ℝ) (π : ι → Setoid Ω) (v : ι → Ω → ℝ)
+/-- An **abstract internal pointwise-clearing rational expectations equilibrium** (after
+[PennockSami2007, Definition 26.2, p. 656]; falls short of Definition 26.2 by replacing
+utility-maximizing, quantity-dependent supply-and-demand market clearing with a caller-supplied
+state-blind pointwise clearing operator `clearPrice : (ι → ℝ) → ℝ` over a nonempty trader set
+`[Nonempty ι]`).
+
+Here `v i` is agent `i`'s state-contingent valuation and `Pstar : Ω → ℝ` is the proposed price
+function:
+* `prior` and `fullSupport` ensure every conditional expectation is well-defined;
+* `internal` requires `clearPrice x` to lie in every closed interval `[a, b]` containing all
+  agents' valuations `x i` (ruling out out-of-range prices such as clearing a `[0, 1]` security at
+  `1000`, implying unanimity `IsAbstractClearingREE.unanimous`, requiring `[Nonempty ι]` for
+  satisfiability, and restricting to zero-risk-premium clearing when traders agree on `v`);
+* `measurable : combinedPartition π ≤ pricePartition Pstar` makes explicit Radner's (1979)
+  pooled-information measurability condition (left implicit in Pennock-Sami 2007 Definition 26.2's
+  `P* : Ω → $`), ruling out self-fulfilling clairvoyant prices that distinguish states
+  indistinguishable under the pooled information `π̂ = combinedPartition π`;
+* `fixed` is the statewise fixed-point equation under the state-blind operator `clearPrice`,
+  ruling out state-peeking sunspot prices (`IsAbstractClearingREE.price_eq_of_condExp_eq`). -/
+structure IsAbstractClearingREE [Nonempty ι] (P : Ω → ℝ) (π : ι → Setoid Ω) (v : ι → Ω → ℝ)
     (clearPrice : (ι → ℝ) → ℝ) (Pstar : Ω → ℝ) : Prop where
   /-- The prior is a probability distribution. -/
   prior : IsMixedStrategy P
   /-- Every state has positive prior probability (full support on the state space). -/
   fullSupport : ∀ ω, 0 < P ω
-  /-- A unanimous posterior valuation profile clears at the agreed price. -/
-  unanimous : ∀ (x : ι → ℝ) (c : ℝ), (∀ i, x i = c) → clearPrice x = c
+  /-- Internality: `clearPrice x` lies in every closed interval `[a, b]` bounding all agents'
+  posterior valuations (in particular ruling out out-of-range prices and implying unanimity). -/
+  internal : ∀ (x : ι → ℝ) (a b : ℝ),
+    (∀ i, a ≤ x i ∧ x i ≤ b) → a ≤ clearPrice x ∧ clearPrice x ≤ b
+  /-- Pooled-information measurability (Radner 1979): `Pstar` is measurable with respect to the
+  agents' combined information partition `combinedPartition π`, ruling out clairvoyant prices that
+  reveal unobserved states. -/
+  measurable : combinedPartition π ≤ pricePartition Pstar
   /-- At each state `ω`, the state-blind clearing operator maps the agents' state-`ω` posterior
   valuations to the proposed price `Pstar ω`. -/
   fixed : ∀ ω : Ω,
     clearPrice (fun i => condExp P (infoCell (infoWithPrice π Pstar i) ω) (v i)) = Pstar ω
 
-/-- **Statewise measurability of REE prices**: because `clearPrice : (ι → ℝ) → ℝ` depends only on
-the agents' state-`ω` posterior valuation vector (and cannot peek at the hidden state `ω`), any two
-states with identical posterior valuations for all agents must have identical equilibrium prices. -/
-theorem IsREE.price_eq_of_condExp_eq [Nonempty ι] {P : Ω → ℝ} {π : ι → Setoid Ω}
+/-- **Unanimity from internality**: in any `IsAbstractClearingREE`, a unanimous posterior valuation
+profile `x i = c` clears at the agreed price `c`. -/
+theorem IsAbstractClearingREE.unanimous [Nonempty ι] {P : Ω → ℝ} {π : ι → Setoid Ω}
     {v : ι → Ω → ℝ} {clearPrice : (ι → ℝ) → ℝ} {Pstar : Ω → ℝ}
-    (hree : IsREE P π v clearPrice Pstar) {ω₁ ω₂ : Ω}
+    (hree : IsAbstractClearingREE P π v clearPrice Pstar) (x : ι → ℝ) (c : ℝ)
+    (hx : ∀ i, x i = c) : clearPrice x = c :=
+  let ⟨hlo, hhi⟩ := hree.internal x c c fun i => ⟨(hx i).ge, (hx i).le⟩
+  le_antisymm hhi hlo
+
+/-- **Post-price statewise determination of abstract-clearing REE prices**: because
+`clearPrice : (ι → ℝ) → ℝ` is state-blind and depends only on the state-`ω` posterior valuation
+vector (already conditioned on `infoWithPrice π Pstar i`), any two states with identical
+post-price posterior valuations for all agents clear at the same price. (Separately,
+`IsAbstractClearingREE.measurable` enforces pooled-information measurability with respect to
+`combinedPartition π` prior to conditioning on `Pstar`.) -/
+theorem IsAbstractClearingREE.price_eq_of_condExp_eq [Nonempty ι] {P : Ω → ℝ} {π : ι → Setoid Ω}
+    {v : ι → Ω → ℝ} {clearPrice : (ι → ℝ) → ℝ} {Pstar : Ω → ℝ}
+    (hree : IsAbstractClearingREE P π v clearPrice Pstar) {ω₁ ω₂ : Ω}
     (hpost : ∀ i, condExp P (infoCell (infoWithPrice π Pstar i) ω₁) (v i) =
       condExp P (infoCell (infoWithPrice π Pstar i) ω₂) (v i)) :
     Pstar ω₁ = Pstar ω₂ :=
@@ -444,25 +476,31 @@ theorem condExp_infoWithPrice_eq_omniscient_of_isFullyRevealing (P : Ω → ℝ)
       condExp P (infoCell (combinedPartition π) ω) f := by
   rw [infoWithPrice_eq_combinedPartition_of_isFullyRevealing hfr i]
 
-/-- **Strong-form efficient market characterization of a fully revealing REE**
-[PennockSami2007, §26.2.2.3, pp. 656–657]: for a nonempty trader set (`[Nonempty ι]`), a
-common-value security `f`, a full-support common prior, and a state-blind pointwise clearing
-operator `clearPrice : (ι → ℝ) → ℝ` that outputs `c` whenever all agents value the security at `c`,
-a fully revealing price mapping `Pstar` is a rational expectations equilibrium if and only if
-`Pstar ω` equals the omniscient forecast `E[f | π̂(ω)]` in every state `ω`. -/
-theorem isREE_commonValue_iff_omniscient_of_isFullyRevealing [Nonempty ι] {P : Ω → ℝ}
-    {π : ι → Setoid Ω} {f : Ω → ℝ} {clearPrice : (ι → ℝ) → ℝ}
+/-- **Fully revealing characterization for an abstract internal clearing operator** (after
+[PennockSami2007, §26.2.2.3, pp. 656-657]; falls short of Pennock-Sami's supply-and-demand REE by
+fixing an abstract state-blind pointwise clearing operator `clearPrice : (ι → ℝ) → ℝ` satisfying
+internality, which assumes zero risk premium under unanimous valuations): for a nonempty trader set
+(`[Nonempty ι]`), a common-value security `f`, a full-support common prior, and an internal
+state-blind clearing operator `clearPrice`, a fully revealing price mapping `Pstar` is an
+`IsAbstractClearingREE` if and only if `Pstar ω` equals the omniscient forecast `E[f | π̂(ω)]` in
+every state `ω`. -/
+theorem isAbstractClearingREE_iff_omniscient_of_isFullyRevealing [Nonempty ι]
+    {P : Ω → ℝ} {π : ι → Setoid Ω} {f : Ω → ℝ} {clearPrice : (ι → ℝ) → ℝ}
     (hprior : IsMixedStrategy P) (hpos : ∀ ω, 0 < P ω)
-    (hunanimous : ∀ (x : ι → ℝ) (c : ℝ), (∀ i, x i = c) → clearPrice x = c)
+    (hinternal : ∀ (x : ι → ℝ) (a b : ℝ),
+      (∀ i, a ≤ x i ∧ x i ≤ b) → a ≤ clearPrice x ∧ clearPrice x ≤ b)
     {Pstar : Ω → ℝ} (hfr : IsFullyRevealingPrice π Pstar) :
-    IsREE P π (fun _ => f) clearPrice Pstar ↔
+    IsAbstractClearingREE P π (fun _ => f) clearPrice Pstar ↔
       ∀ ω, Pstar ω = condExp P (infoCell (combinedPartition π) ω) f := by
+  have hunanimous (x : ι → ℝ) (c : ℝ) (hx : ∀ i, x i = c) : clearPrice x = c :=
+    let ⟨hlo, hhi⟩ := hinternal x c c fun i => ⟨(hx i).ge, (hx i).le⟩
+    le_antisymm hhi hlo
   constructor
   · intro hree ω
     exact (hree.fixed ω).symm.trans (hunanimous _ _ fun i =>
       condExp_infoWithPrice_eq_omniscient_of_isFullyRevealing P hfr f i ω)
   · intro hP
-    exact ⟨hprior, hpos, hunanimous, fun ω => (hunanimous _ _ fun i =>
+    exact ⟨hprior, hpos, hinternal, hfr.symm.le, fun ω => (hunanimous _ _ fun i =>
       condExp_infoWithPrice_eq_omniscient_of_isFullyRevealing P hfr f i ω).trans (hP ω).symm⟩
 
 end REE
