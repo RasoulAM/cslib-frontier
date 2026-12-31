@@ -635,71 +635,90 @@ theorem ExactlyOn.prodDirectSum {s₁ s₂ ℓ : ℕ} {P : CLFun F (Fin s₁) �
   rw [← union_map_castAdd_natAdd s₁ s₂]
   exact (hP.mapEmb _).directSum (hQ.mapEmb _) (disjoint_map_castAdd_natAdd s₁ s₂)
 
-private theorem eval_mapEmb_directSum {ι₁ ι₂ : Type*} [DecidableEq ι₁] [DecidableEq ι₂]
+end CLFun
+
+/-- Restricting `regComplProj` of a disjoint embedded union `S₁.map e₁ ∪ S₂.map e₂` along `e₁`
+and `e₂` recovers `regComplProj S₁` and `regComplProj S₂` on the respective pullbacks. -/
+theorem regComplProj_union_map_comp {F : Type*} [Semiring F]
+    {ι ι₁ ι₂ : Type*} [DecidableEq ι] [DecidableEq ι₁] [DecidableEq ι₂]
     {e₁ : ι₁ ↪ ι} {e₂ : ι₂ ↪ ι} (hdisj : ∀ i j, e₂ j ≠ e₁ i)
-    (P : CLFun F ι₁ ℓ) (Q : CLFun F ι₂ ℓ) (x : ι → F) :
-    (∀ i, ((P.mapEmb e₁).directSum (Q.mapEmb e₂)).eval x (e₁ i) = P.eval (x ∘ e₁) i) ∧
-    (∀ j, ((P.mapEmb e₁).directSum (Q.mapEmb e₂)).eval x (e₂ j) = Q.eval (x ∘ e₂) j) := by
-  induction P generalizing x with
-  | zero => cases Q with | zero => exact ⟨fun _ => rfl, fun _ => rfl⟩
-  | cons S₁ L₁ next₁ ih =>
-    cases Q with
-    | cons S₂ L₂ next₂ =>
-      have hS : Disjoint (S₁.map e₁) (S₂.map e₂) := by
-        rw [Finset.disjoint_left]
-        intro _ h1 h2
-        obtain ⟨i, -, rfl⟩ := Finset.mem_map.mp h1
-        obtain ⟨j, -, heq⟩ := Finset.mem_map.mp h2
-        exact hdisj i j heq
-      have hL₁ : (L₁.mapEmb e₁ x) ∘ e₁ = L₁ (x ∘ e₁) :=
-        funext fun i => L₁.mapEmb_apply_emb e₁ x i
-      have hL₂ : (L₂.mapEmb e₂ x) ∘ e₂ = L₂ (x ∘ e₂) :=
-        funext fun j => L₂.mapEmb_apply_emb e₂ x j
-      have hC₁ : (regComplProj (S₁.map e₁ ∪ S₂.map e₂) x) ∘ e₁ = regComplProj S₁ (x ∘ e₁) := by
-        funext i
-        have hnot : e₁ i ∉ S₂.map e₂ := by
-          simp only [Finset.mem_map, not_exists, not_and]
-          exact fun j _ => hdisj i j
-        simp [hnot]
-      have hC₂ : (regComplProj (S₁.map e₁ ∪ S₂.map e₂) x) ∘ e₂ = regComplProj S₂ (x ∘ e₂) := by
-        funext j
-        have hnot : e₂ j ∉ S₁.map e₁ := by
-          simp only [Finset.mem_map, not_exists, not_and]
-          exact fun i _ => (hdisj i j).symm
-        simp [hnot]
-      have hstep :
-          (((cons S₁ L₁ next₁).mapEmb e₁).directSum ((cons S₂ L₂ next₂).mapEmb e₂)).eval x =
-            L₁.mapEmb e₁ x + L₂.mapEmb e₂ x +
-              (((next₁ (L₁ (x ∘ e₁))).mapEmb e₁).directSum
-                ((next₂ (L₂ (x ∘ e₂))).mapEmb e₂)).eval
-                (regComplProj (S₁.map e₁ ∪ S₂.map e₂) x) := by
-        simp only [CLFun.mapEmb, CLFun.directSum, eval_cons]
-        rw [(L₁.mapEmb e₁).regProj_left_directSum (L₂.mapEmb e₂) hS x,
-          (L₁.mapEmb e₁).regProj_right_directSum (L₂.mapEmb e₂) hS x,
-          hL₁, hL₂, RegLinear.directSum_apply]
-      obtain ⟨ih₁, ih₂⟩ := ih (L₁ (x ∘ e₁)) (next₂ (L₂ (x ∘ e₂)))
-        (regComplProj (S₁.map e₁ ∪ S₂.map e₂) x)
-      refine ⟨fun i => ?_, fun j => ?_⟩
-      · rw [congrFun hstep (e₁ i), Pi.add_apply, Pi.add_apply, L₁.mapEmb_apply_emb,
-          L₂.mapEmb_apply_of_forall_ne e₂ x (hdisj i), add_zero, ih₁ i, hC₁, eval_cons,
-          Pi.add_apply]
-      · rw [congrFun hstep (e₂ j), Pi.add_apply, Pi.add_apply, L₂.mapEmb_apply_emb,
-          L₁.mapEmb_apply_of_forall_ne e₁ x (fun i => (hdisj i j).symm), zero_add, ih₂ j, hC₂,
-          eval_cons, Pi.add_apply]
+    (S₁ : Finset ι₁) (S₂ : Finset ι₂) (x : ι → F) :
+    (regComplProj (S₁.map e₁ ∪ S₂.map e₂) x) ∘ e₁ = regComplProj S₁ (x ∘ e₁) ∧
+    (regComplProj (S₁.map e₁ ∪ S₂.map e₂) x) ∘ e₂ = regComplProj S₂ (x ∘ e₂) :=
+  ⟨funext fun i => by simp [Finset.mem_map, hdisj i],
+    funext fun j => by simp [Finset.mem_map, fun i => (hdisj i j).symm]⟩
+
+namespace CLFun
+
+variable {F : Type u} [Semiring F] {ι : Type v} [DecidableEq ι] {ℓ : ℕ}
+
+/-- Truncated evaluation of a disjoint-embedding direct sum splits into the left and right
+truncated evaluations along `e₁` and `e₂`. -/
+theorem eval_truncate_mapEmb_directSum {ι₁ ι₂ : Type*} [DecidableEq ι₁] [DecidableEq ι₂]
+    {e₁ : ι₁ ↪ ι} {e₂ : ι₂ ↪ ι} (hdisj : ∀ i j, e₂ j ≠ e₁ i)
+    (P : CLFun F ι₁ ℓ) (Q : CLFun F ι₂ ℓ) (k : ℕ) (x : ι → F) :
+    (∀ i, (((P.mapEmb e₁).directSum (Q.mapEmb e₂)).truncate k).eval x (e₁ i) =
+      (P.truncate k).eval (x ∘ e₁) i) ∧
+    (∀ j, (((P.mapEmb e₁).directSum (Q.mapEmb e₂)).truncate k).eval x (e₂ j) =
+      (Q.truncate k).eval (x ∘ e₂) j) := by
+  induction k generalizing ℓ P Q x with
+  | zero => exact ⟨fun _ => rfl, fun _ => rfl⟩
+  | succ k ih =>
+    cases P with
+    | zero =>
+      cases Q with
+      | zero =>
+        exact ⟨fun _ => by simp [CLFun.mapEmb, CLFun.directSum],
+          fun _ => by simp [CLFun.mapEmb, CLFun.directSum]⟩
+    | cons S₁ L₁ next₁ =>
+      cases Q with
+      | cons S₂ L₂ next₂ =>
+        have hS : Disjoint (S₁.map e₁) (S₂.map e₂) :=
+          Finset.disjoint_left.mpr fun _ h1 h2 => by
+            obtain ⟨i, -, rfl⟩ := Finset.mem_map.mp h1
+            obtain ⟨j, -, heq⟩ := Finset.mem_map.mp h2
+            exact hdisj i j heq
+        have hL₁ : (L₁.mapEmb e₁ x) ∘ e₁ = L₁ (x ∘ e₁) := funext (L₁.mapEmb_apply_emb e₁ x)
+        have hL₂ : (L₂.mapEmb e₂ x) ∘ e₂ = L₂ (x ∘ e₂) := funext (L₂.mapEmb_apply_emb e₂ x)
+        obtain ⟨hC₁, hC₂⟩ := regComplProj_union_map_comp hdisj S₁ S₂ x
+        have hstep :
+            ((((cons S₁ L₁ next₁).mapEmb e₁).directSum
+                ((cons S₂ L₂ next₂).mapEmb e₂)).truncate (k + 1)).eval x =
+              L₁.mapEmb e₁ x + L₂.mapEmb e₂ x +
+                ((((next₁ (L₁ (x ∘ e₁))).mapEmb e₁).directSum
+                  ((next₂ (L₂ (x ∘ e₂))).mapEmb e₂)).truncate k).eval
+                  (regComplProj (S₁.map e₁ ∪ S₂.map e₂) x) := by
+          simp only [CLFun.mapEmb, CLFun.directSum, truncate_succ_cons, eval_cons]
+          rw [(L₁.mapEmb e₁).regProj_left_directSum (L₂.mapEmb e₂) hS x,
+            (L₁.mapEmb e₁).regProj_right_directSum (L₂.mapEmb e₂) hS x,
+            hL₁, hL₂, RegLinear.directSum_apply]
+        obtain ⟨ih₁, ih₂⟩ := ih (next₁ (L₁ (x ∘ e₁))) (next₂ (L₂ (x ∘ e₂)))
+          (regComplProj (S₁.map e₁ ∪ S₂.map e₂) x)
+        refine ⟨fun i => ?_, fun j => ?_⟩
+        · rw [congrFun hstep (e₁ i), Pi.add_apply, Pi.add_apply, L₁.mapEmb_apply_emb,
+            L₂.mapEmb_apply_of_forall_ne e₂ x (hdisj i), add_zero, ih₁ i, hC₁,
+            truncate_succ_cons, eval_cons, Pi.add_apply]
+        · rw [congrFun hstep (e₂ j), Pi.add_apply, Pi.add_apply, L₂.mapEmb_apply_emb,
+            L₁.mapEmb_apply_of_forall_ne e₁ x (fun i => (hdisj i j).symm), zero_add, ih₂ j, hC₂,
+            truncate_succ_cons, eval_cons, Pi.add_apply]
 
 /-- Left coordinate evaluation of `prodDirectSum`. -/
 @[simp, scoped grind =]
 theorem eval_prodDirectSum_castAdd {s₁ s₂ ℓ : ℕ} (P : CLFun F (Fin s₁) ℓ)
     (Q : CLFun F (Fin s₂) ℓ) (x : Fin (s₁ + s₂) → F) (i : Fin s₁) :
-    (P.prodDirectSum Q).eval x (Fin.castAdd s₂ i) = P.eval (x ∘ Fin.castAdd s₂) i :=
-  (eval_mapEmb_directSum natAddEmb_ne_castAdd P Q x).1 i
+    (P.prodDirectSum Q).eval x (Fin.castAdd s₂ i) = P.eval (x ∘ Fin.castAdd s₂) i := by
+  have h := (eval_truncate_mapEmb_directSum natAddEmb_ne_castAdd P Q ℓ x).1 i
+  rw [truncate_self, truncate_self] at h
+  exact h
 
 /-- Right coordinate evaluation of `prodDirectSum`. -/
 @[simp, scoped grind =]
 theorem eval_prodDirectSum_natAdd {s₁ s₂ ℓ : ℕ} (P : CLFun F (Fin s₁) ℓ)
     (Q : CLFun F (Fin s₂) ℓ) (x : Fin (s₁ + s₂) → F) (i : Fin s₂) :
-    (P.prodDirectSum Q).eval x (Fin.natAdd s₁ i) = Q.eval (x ∘ Fin.natAdd s₁) i :=
-  (eval_mapEmb_directSum natAddEmb_ne_castAdd P Q x).2 i
+    (P.prodDirectSum Q).eval x (Fin.natAdd s₁ i) = Q.eval (x ∘ Fin.natAdd s₁) i := by
+  have h := (eval_truncate_mapEmb_directSum natAddEmb_ne_castAdd P Q ℓ x).2 i
+  rw [truncate_self, truncate_self] at h
+  exact h
 
 end CLFun
 
