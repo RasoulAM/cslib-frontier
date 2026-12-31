@@ -184,8 +184,8 @@ example :
   dsimp only
   have hspec := honestRawWireMal_spec
   refine ⟨by decide, ?_, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2, ?_, ?_, ?_⟩
-  · have hroot : honestRawProof.root.length ≤ 2 := by decide
-    rw [micaliVerifyRawBoundedPure_enc_eq_of_root_le constTree fixedFS toyVerifier (m := 2) _
+  · have hroot : honestRawProof.root.length = 2 := by decide
+    rw [micaliVerifyRawBoundedPure_enc_eq_of_root_eq constTree fixedFS toyVerifier (m := 2) _
       hroot rfl (fun ρ hρ => by
         simp only [fixedFS, List.mem_cons, List.not_mem_nil, or_false] at hρ
         rcases hρ with rfl | rfl <;> decide)]
@@ -228,17 +228,18 @@ example {State : Type}
     map_fst_runWith_micaliVerifyRawWord_of_ne_enc woracle encBits
       (fun _ _ _ => by simp [toyVerifier]) ⟨2, 2, x⟩ hne s⟩
   rw [evalPure_micaliVerifyRawBounded,
-    micaliVerifyRawBoundedPure_enc_eq_of_root_le constTree fixedFS toyVerifier (m := 2) _
+    micaliVerifyRawBoundedPure_enc_eq_of_root_eq constTree fixedFS toyVerifier (m := 2) _
       (by decide) rfl (fun ρ hρ => by
         simp only [fixedFS, List.mem_cons, List.not_mem_nil, or_false] at hρ
         rcases hρ with rfl | rfl <;> decide)]
   decide
 
-/-! ### 4. Stateful ROM bisimulation invariant and oversized-digest boundary -/
+/-! ### 4. Stateful ROM bisimulation invariant and digest-width boundaries -/
 
 -- Positive witness: `runWith_functionOracle_micaliVerifyRawWord_randomOracle` equates
 -- `micaliVerifyRawWord` and `micaliVerifyRawBounded` on `RandomOracle.answer` from `fun _ => none`;
--- boundary: a cache pre-populated with a `(σ + 1)`-bit `.inl` digest violates the `≤ σ` invariant.
+-- boundary: pre-populated oversized (`σ + 1`) or short (`0`) `.inl` digests violate the `= σ`
+-- invariant.
 example (rawProof : List Bool) :
     ProbOracleComp.runWith
         ((micaliWordCodec encBits).functionOracle
@@ -248,19 +249,24 @@ example (rawProof : List Bool) :
         (micaliVerifyRawBounded toyVerifier 2 2 x rawProof) (fun _ => none) ∧
     (∀ w (d' : List Bool),
       (fun _ : List Bool ⊕ (List Bool × List Bool) => none) (.inl w) = some d' →
-        d'.length ≤ 1) ∧
+        d'.length = 1) ∧
     ¬ (∀ w (d' : List Bool),
       (Function.update (fun _ : List Bool ⊕ (List Bool × List Bool) => none) (.inl [])
-        (some [true, false])) (.inl w) = some d' → d'.length ≤ 1) := by
+        (some [true, false])) (.inl w) = some d' → d'.length = 1) ∧
+    ¬ (∀ w (d' : List Bool),
+      (Function.update (fun _ : List Bool ⊕ (List Bool × List Bool) => none) (.inl [])
+        (some [])) (.inl w) = some d' → d'.length = 1) := by
   refine ⟨runWith_functionOracle_micaliVerifyRawWord_randomOracle
       (V := toyVerifier) (enc := encBits) (c := 1) (d := 1) (σ := 2) (m := 2)
       (fun _ => by simp [toyVerifier]) (fun _ _ _ => by simp [toyVerifier])
       x rawProof (fun _ => none) (fun _ _ h => by simp at h),
-    fun _ _ h => by simp at h, fun h => ?_⟩
-  have hle := h [] [true, false] (by simp)
-  simp at hle
+    fun _ _ h => by simp at h, fun h => ?_, fun h => ?_⟩
+  · have heq := h [] [true, false] (by simp)
+    simp at heq
+  · have heq := h [] [] (by simp)
+    simp at heq
 
-/-- Zero-coin 1-query verifier exhibiting the `σ + 1` oversized-digest bisimulation boundary. -/
+/-- Zero-coin 1-query verifier exhibiting the exact-`σ` digest-width behavior at depth `0`. -/
 private def zeroCoinVerifier : PCPVerifier Bool where
   coins _ := 0
   queries _ := [0]
@@ -278,7 +284,7 @@ private abbrev oversizedRawProof : List Bool := encMicaliProof ⟨[true], [[⟨t
 private theorem runWith_oversized_word :
     ProbOracleComp.runWith ((micaliWordCodec encBool).functionOracle oversizedOracle)
         (micaliVerifyRawWord zeroCoinVerifier encBool 0 1 (⟨1, 1, false⟩, oversizedRawProof)) () =
-      PMF.pure (true, ()) := by
+      PMF.pure (false, ()) := by
   have hfacts :
       oversizedRawProof.take (micaliMaxProofCap zeroCoinVerifier 1 1 1 false + 1) =
         oversizedRawProof ∧
@@ -310,8 +316,10 @@ private theorem runWith_oversized_word :
     (Decoder.list Decoder.bits).decode_enc, show zeroCoinVerifier.coins false = 0 from rfl,
     List.length_cons, List.length_nil, beq_self_eq_true, List.all_cons, List.all_nil,
     Bool.and_self, List.replicate_one, hfacts.2.2.2.2.2.1, hdec, hfacts.2.2.2.2.2.2,
-    kilianVerifyWord, kilianCheckWord, show kilianDepth zeroCoinVerifier false = 0 from by decide,
+    kilianVerifyWord, kilianCheckWord, kilianCheckStructValid,
+    show kilianDepth zeroCoinVerifier false = 0 from by decide,
     show kilianPosition zeroCoinVerifier false 0 = 0 from by decide,
+    show decide (Nat.clog 2 (0 + 1) ≤ 0) = true from by decide,
     show zeroCoinVerifier.queries (false, []) = [0] from rfl, merkleVerifyWord,
     List.zip_cons_cons, List.zip_nil_right, List.mapM_cons, List.mapM_nil, OracleComp.iterate,
     Nat.pow_zero, Nat.zero_lt_one, and_self, hmt_q, ProbOracleComp.runWith_pure, bind_assoc,
@@ -347,26 +355,41 @@ private theorem runWith_oversized_bounded :
     pure_bind]
   rfl
 
--- Negative/boundary witness: when an `.inl` Merkle handler returns a `(σ + 1)`-bit digest
--- (`[true, false]` at `σ = 1`), `micaliVerifyRawWord` silently truncates it via `List.take 1` and
--- accepts (`PMF.pure (true, ())`), while `micaliVerifyRawBounded` rejects (`PMF.pure (false, ())`),
--- showing the `.inl` digest-length `≤ σ` invariant precondition is strictly necessary.
+-- Oversized-digest rejection witness: when an `.inl` Merkle handler returns a `(σ + 1)`-bit digest
+-- (`[true, false]` at `σ = 1`), `micaliVerifyRawWord` reads `σ + 1` bits and rejects without
+-- silent truncation (`PMF.pure (false, ())`), matching `micaliVerifyRawBounded`.
 example :
     ProbOracleComp.runWith ((micaliWordCodec encBool).functionOracle oversizedOracle)
         (micaliVerifyRawWord zeroCoinVerifier encBool 0 1 (⟨1, 1, false⟩, oversizedRawProof)) () =
-      PMF.pure (true, ()) ∧
+      PMF.pure (false, ()) ∧
     OracleComp.runWith oversizedOracle
         (micaliVerifyRawBounded zeroCoinVerifier 1 1 false oversizedRawProof) () =
-      PMF.pure (false, ()) ∧
-    ProbOracleComp.runWith ((micaliWordCodec encBool).functionOracle oversizedOracle)
-        (micaliVerifyRawWord zeroCoinVerifier encBool 0 1 (⟨1, 1, false⟩, oversizedRawProof)) () ≠
-      OracleComp.runWith oversizedOracle
-        (micaliVerifyRawBounded zeroCoinVerifier 1 1 false oversizedRawProof) () := by
-  refine ⟨runWith_oversized_word, runWith_oversized_bounded, ?_⟩
-  rw [runWith_oversized_word, runWith_oversized_bounded]
-  intro h
-  have h1 := congrFun (congrArg DFunLike.coe h) (true, ())
-  simp [PMF.pure_apply] at h1
+      PMF.pure (false, ()) :=
+  ⟨runWith_oversized_word, runWith_oversized_bounded⟩
+
+/-- Stateful handler returning exact 1-bit Merkle digests (`d.length = 1`) while preserving
+`s = true` on `.inl` Merkle queries and falsifying state on unqueried `.inr` Fiat-Shamir queries. -/
+private noncomputable def exactOneBitOracle :
+    (q : List Bool ⊕ (Bool × List Bool)) → StateT Bool PMF (MicaliSpec Bool q)
+  | .inl _, s => PMF.pure ([true], s)
+  | .inr _, _ => PMF.pure ([[]], false)
+
+-- Positive witness exercising `runWith_merkleVerifyWord_eq` on a handler whose invariant `· = true`
+-- holds on `.inl` Merkle queries while failing on unqueried `.inr` Fiat-Shamir queries.
+example :
+    ProbOracleComp.runWith ((micaliWordCodec encBool).functionOracle exactOneBitOracle)
+        (merkleVerifyWord 1 1 [true] 0 [true] [[false]]) true =
+      OracleComp.runWith exactOneBitOracle
+        (OracleComp.liftLeft (spec₂ := MicaliFSSpec Bool)
+          (merkleVerifyProg 1 [true] 0 [true] [[false]])) true :=
+  runWith_merkleVerifyWord_eq exactOneBitOracle (enc := encBool) (· = true)
+    (fun _ _ _ _ hs hmem => by
+      simp only [exactOneBitOracle, PMF.mem_support_pure_iff, Prod.mk.injEq] at hmem
+      exact hmem.2.trans hs)
+    (fun _ _ _ _ _ hmem => by
+      simp only [exactOneBitOracle, PMF.mem_support_pure_iff, Prod.mk.injEq] at hmem
+      simp [hmem.1])
+    1 [true] rfl 0 [true] [[false]] rfl true rfl
 
 /-! ### 5. Randomized `ProbOracleComp` provers for Micali soundness -/
 
@@ -461,5 +484,103 @@ example :
     exact (ProbOracleComp.isCostBounded_sample micaliFSCost (ProbComp.unifFin 1)).bind fun b =>
       (ProbOracleComp.isCostBounded_query (spec := MicaliSpec Bool) micaliFSCost
         (.inr (true, [b.val == 0]))).bind (m := 0) fun _ => OracleComp.IsCostBounded.pure _ 0
+
+/-! ### 6. Exact root width, oracle-reply width, and zero-query prevalidation witnesses -/
+
+/-- Deterministic query-counting interpreter for `FunctionOracleComp MicaliWordOp Bool`. -/
+private def runWordCount (replyFn : MicaliWordOp × List Bool → List Bool)
+    (comp : FunctionOracleComp MicaliWordOp Bool) : Bool × ℕ :=
+  let hUnif : (n : ℕ) → StateM ℕ (Fin (n + 1)) := fun _ => pure 0
+  let hExt : MicaliWordOp × List Bool → StateM ℕ (List Bool) := fun req => do
+    modify (· + 1)
+    return replyFn req
+  (OracleComp.interpret (OracleComp.sumHandler hUnif hExt) comp).run 0
+
+/-- Two-query 1-coin PCP verifier for discriminating `kilianCheckWord` and `kilianVerifyWord`
+structural prevalidation. -/
+private def twoQueryPCP : PCPVerifier Unit where
+  coins _ := 1
+  queries _ := [0, 1]
+  verdict v := v.answers.all id
+
+private abbrev wordRoot4 : List Bool := [true, false, true, false]
+private abbrev wordOpen4 : MerkleOpening Bool :=
+  ⟨true, List.replicate (kilianDepth twoQueryPCP ()) wordRoot4⟩
+private abbrev badSibOpen4 : MerkleOpening Bool :=
+  ⟨true, List.replicate (kilianDepth twoQueryPCP ()) []⟩
+
+-- Discriminating kernel-checked witness for `merkleVerifyWord`, `kilianCheckWord`, and
+-- `kilianVerifyWord`: positive exact-width acceptance, malformed root/sibling/index/count
+-- rejection with zero oracle queries, and rejection of short (`< σ`) and oversized (`> σ`)
+-- `.merkle` oracle replies without silent truncation or trailing oracle queries.
+example :
+    runWordCount (fun _ => wordRoot4)
+      (merkleVerifyWord 4 1 wordRoot4 0 [true] [wordRoot4]) = (true, 2) ∧
+    runWordCount (fun _ => wordRoot4)
+      (kilianCheckWord twoQueryPCP 4 () wordRoot4 [false] [wordOpen4, wordOpen4]) =
+      (true, 2 * (kilianDepth twoQueryPCP () + 1)) ∧
+    runWordCount (fun _ => wordRoot4)
+      (kilianVerifyWord twoQueryPCP 4 () wordRoot4 [[false], [true]]
+        [[wordOpen4, wordOpen4], [wordOpen4, wordOpen4]]) =
+      (true, 4 * (kilianDepth twoQueryPCP () + 1)) ∧
+    runWordCount (fun _ => [])
+      (merkleVerifyWord 128 1 [] 0 [true] [[]]) = (false, 0) ∧
+    runWordCount (fun _ => [true, false])
+      (merkleVerifyWord 4 1 [true, false] 0 [true] [[true, false]]) = (false, 0) ∧
+    runWordCount (fun _ => true :: wordRoot4)
+      (merkleVerifyWord 4 1 (true :: wordRoot4) 0 [true] [true :: wordRoot4]) = (false, 0) ∧
+    runWordCount (fun _ => List.replicate 128 true)
+      (merkleVerifyWord 128 4 (List.replicate 128 true) 0 [true] (List.replicate 4 [])) =
+      (false, 0) ∧
+    runWordCount (fun _ => wordRoot4)
+      (merkleVerifyWord 4 2 wordRoot4 0 [true] [wordRoot4, [true, false]]) = (false, 0) ∧
+    runWordCount (fun _ => wordRoot4)
+      (merkleVerifyWord 4 2 wordRoot4 4 [true] [wordRoot4, wordRoot4]) = (false, 0) ∧
+    runWordCount (fun _ => wordRoot4)
+      (kilianCheckWord twoQueryPCP 4 () wordRoot4 [false] [wordOpen4]) = (false, 0) ∧
+    runWordCount (fun _ => wordRoot4)
+      (kilianCheckWord twoQueryPCP 4 () wordRoot4 [false] [wordOpen4, badSibOpen4]) =
+      (false, 0) ∧
+    runWordCount (fun _ => wordRoot4)
+      (kilianCheckWord twoQueryPCP 4 () [] [false] [wordOpen4, wordOpen4]) = (false, 0) ∧
+    runWordCount (fun _ => wordRoot4)
+      (kilianVerifyWord twoQueryPCP 4 () wordRoot4 [[false], [true]] [[wordOpen4, wordOpen4]]) =
+      (false, 0) ∧
+    runWordCount (fun _ => wordRoot4)
+      (kilianVerifyWord twoQueryPCP 4 () wordRoot4 [[false], [true]]
+        [[wordOpen4, wordOpen4], [wordOpen4]]) = (false, 0) ∧
+    runWordCount (fun q => if q.2 == [true] then [] else wordRoot4)
+      (merkleVerifyWord 4 2 wordRoot4 0 [true] [wordRoot4, wordRoot4]) = (false, 1) ∧
+    runWordCount (fun q => if q.2 == [true] then true :: wordRoot4 else wordRoot4)
+      (merkleVerifyWord 4 2 wordRoot4 0 [true] [wordRoot4, wordRoot4]) = (false, 1) ∧
+    runWordCount (fun _ => wordRoot4 ++ [true])
+      (merkleVerifyWord 4 0 wordRoot4 0 [true] []) = (false, 1) ∧
+    runWordCount (fun _ => [true, false])
+      (merkleVerifyWord 4 0 wordRoot4 0 [true] []) = (false, 1) := by
+  decide +kernel
+
+-- Universal zero-query prevalidation witnesses exercising `undelimit_take_encMicaliProof`
+-- (for strict `< σ`), `micaliHasRootPrefix_encMicaliProof_iff`,
+-- `micaliVerifyRawBounded_eq_pure_false_of_not_rootPrefix`,
+-- `micaliVerifyRawWord_eq_pure_false_of_not_rootPrefix`,
+-- `merkleVerifyWord_eq_pure_false_of_invalid`, `kilianCheckWord_eq_pure_false_of_invalid`, and
+-- `kilianVerifyWord_eq_pure_false_of_invalid`.
+example (prf : MicaliProof) (hshort : prf.root.length ≠ 2) :
+    Cslib.Encoding.undelimit ((encMicaliProof ⟨[true], []⟩).take (2 * 2 + 1)) = [true] ∧
+    micaliHasRootPrefix 2 (encMicaliProof prf) = false ∧
+    micaliVerifyRawBounded toyVerifier 2 2 x (encMicaliProof prf) = pure false ∧
+    micaliVerifyRawWord toyVerifier encBits 1 1 (⟨2, 2, x⟩, encMicaliProof prf) = pure false ∧
+    merkleVerifyWord 128 1 [] 0 [true] [[]] = pure false ∧
+    kilianCheckWord twoQueryPCP 4 () wordRoot4 [false] [wordOpen4] = pure false ∧
+    kilianVerifyWord twoQueryPCP 4 () wordRoot4 [[false], [true]] [[wordOpen4, wordOpen4]] =
+      pure false := by
+  have hhas : micaliHasRootPrefix 2 (encMicaliProof prf) = false := by
+    rw [micaliHasRootPrefix_encMicaliProof_iff, decide_eq_false hshort]
+  refine ⟨undelimit_take_encMicaliProof (σ := 2) ⟨[true], []⟩ (by decide), hhas,
+    micaliVerifyRawBounded_eq_pure_false_of_not_rootPrefix toyVerifier 2 2 x hhas,
+    micaliVerifyRawWord_eq_pure_false_of_not_rootPrefix toyVerifier encBits 1 1 ⟨2, 2, x⟩ hhas,
+    merkleVerifyWord_eq_pure_false_of_invalid (by decide),
+    kilianCheckWord_eq_pure_false_of_invalid twoQueryPCP (by decide),
+    kilianVerifyWord_eq_pure_false_of_invalid twoQueryPCP (by decide)⟩
 
 end CslibFrontierTests.Crypto.Micali
