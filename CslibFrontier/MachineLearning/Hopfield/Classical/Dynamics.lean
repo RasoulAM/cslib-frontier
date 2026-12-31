@@ -382,6 +382,104 @@ theorem countPos_lt_update_false {σ : ι → Bool} {i : ι} (hi : σ i = true) 
     rw [← heq] at hmem
     simp [hi] at hmem
 
+omit [Fintype ι] in
+/-- **Single-spin Lyapunov non-increase for any `signRound`-threshold update:** if flipping neuron
+`i` whenever `signVal (σ i) * field σ i ≤ 0` does not increase `E`, then updating `σ i` to
+`signRound (field σ) i` does not increase `E`. -/
+theorem signRound_asyncStep_le (E : (ι → Bool) → ℝ) (field : (ι → Bool) → ι → ℝ)
+    (σ : ι → Bool) (i : ι)
+    (hflip_le : signVal (σ i) * field σ i ≤ 0 → E (Function.update σ i (!σ i)) ≤ E σ) :
+    E (Function.update σ i (signRound (field σ) i)) ≤ E σ := by
+  by_cases hb : signRound (field σ) i = σ i
+  · rw [hb, Function.update_eq_self]
+  · rw [Bool.eq_not_iff.mpr hb]
+    refine hflip_le ?_
+    by_contra hpos
+    push Not at hpos
+    exact hb (signRound_eq_of_mul_pos hpos)
+
+omit [Fintype ι] in
+/-- **Strict single-spin Lyapunov decrease on any non-tie `signRound` flip:** if flipping neuron `i`
+whenever `signVal (σ i) * field σ i < 0` strictly decreases `E`, then any non-tie flip strictly
+decreases `E`. -/
+theorem signRound_asyncStep_lt_of_ne_zero (E : (ι → Bool) → ℝ) (field : (ι → Bool) → ι → ℝ)
+    (σ : ι → Bool) (i : ι)
+    (hflip_lt : signVal (σ i) * field σ i < 0 → E (Function.update σ i (!σ i)) < E σ)
+    (hflip : Function.update σ i (signRound (field σ) i) ≠ σ) (hne : field σ i ≠ 0) :
+    E (Function.update σ i (signRound (field σ) i)) < E σ := by
+  have hb : signRound (field σ) i ≠ σ i := fun h => hflip (by rw [h, Function.update_eq_self])
+  rw [Bool.eq_not_iff.mpr hb]
+  refine hflip_lt ?_
+  by_contra hge
+  push Not at hge
+  rcases hge.eq_or_lt with h0 | hpos
+  · have hs : signVal (σ i) ≠ 0 := by cases σ i <;> simp
+    exact hne ((mul_eq_zero.mp h0.symm).resolve_left hs)
+  · exact hb (signRound_eq_of_mul_pos hpos)
+
+private theorem signRound_asyncStep_lex_descent (E : (ι → Bool) → ℝ) (field : (ι → Bool) → ι → ℝ)
+    (hflip_le : ∀ σ i, signVal (σ i) * field σ i ≤ 0 → E (Function.update σ i (!σ i)) ≤ E σ)
+    (hflip_lt : ∀ σ i, signVal (σ i) * field σ i < 0 → E (Function.update σ i (!σ i)) < E σ)
+    (σ : ι → Bool) (i : ι) (hflip : Function.update σ i (signRound (field σ) i) ≠ σ) :
+    E (Function.update σ i (signRound (field σ) i)) < E σ ∨
+      (E (Function.update σ i (signRound (field σ) i)) = E σ ∧
+        countPos σ < countPos (Function.update σ i (signRound (field σ) i))) := by
+  by_cases h0 : field σ i = 0
+  · rcases (signRound_asyncStep_le E field σ i (hflip_le σ i)).lt_or_eq with hlt | heq
+    · exact Or.inl hlt
+    · refine Or.inr ⟨heq, ?_⟩
+      have hupd : signRound (field σ) i = false := by simp [signRound_apply, h0]
+      have hsi : σ i = true := by
+        cases hs : σ i
+        · exact (hflip (by rw [hupd, ← hs, Function.update_eq_self])).elim
+        · rfl
+      rw [hupd]
+      exact countPos_lt_update_false hsi
+  · exact Or.inl (signRound_asyncStep_lt_of_ne_zero E field σ i (hflip_lt σ i) hflip h0)
+
+private theorem signRound_asyncOrbit_flips_lt (E : (ι → Bool) → ℝ) (field : (ι → Bool) → ι → ℝ)
+    (hflip_le : ∀ σ i, signVal (σ i) * field σ i ≤ 0 → E (Function.update σ i (!σ i)) ≤ E σ)
+    (hflip_lt : ∀ σ i, signVal (σ i) * field σ i < 0 → E (Function.update σ i (!σ i)) < E σ)
+    (sched : ℕ → ι) (σ₀ : ι → Bool) (T : ℕ) :
+    let step := fun σ i => Function.update σ i (signRound (field σ) i)
+    ((Finset.range T).filter fun t =>
+      asyncOrbit step sched σ₀ (t + 1) ≠ asyncOrbit step sched σ₀ t).card < 2 ^ Fintype.card ι := by
+  intro step
+  have hstep : ∀ t, asyncOrbit step sched σ₀ (t + 1) ≠ asyncOrbit step sched σ₀ t → _ :=
+    fun t hflip => signRound_asyncStep_lex_descent E field hflip_le hflip_lt
+      (asyncOrbit step sched σ₀ t) (sched t) hflip
+  have hcard : Fintype.card (ι → Bool) = 2 ^ Fintype.card ι := by simp
+  rw [← hcard]
+  exact card_filter_lt_of_lex_descent E countPos (asyncOrbit step sched σ₀) _
+    (le_step_of_ne_descent _ _ _ hstep) hstep T
+
+/-- **Flip-count bound and finite-time termination for any `signRound`-threshold asynchronous
+Lyapunov system:** under any fair schedule, the orbit makes strictly fewer than `2 ^ |ι|` flips in
+any prefix `[0, T)`, reaches a fixed point `∀ i, signRound (field σ*) i = σ* i` in finite time,
+and remains constant thereafter. -/
+theorem signRound_asyncOrbit_terminates (E : (ι → Bool) → ℝ) (field : (ι → Bool) → ι → ℝ)
+    (hflip_le : ∀ σ i, signVal (σ i) * field σ i ≤ 0 → E (Function.update σ i (!σ i)) ≤ E σ)
+    (hflip_lt : ∀ σ i, signVal (σ i) * field σ i < 0 → E (Function.update σ i (!σ i)) < E σ)
+    {sched : ℕ → ι} (hfair : IsFairSchedule sched) (σ₀ : ι → Bool) :
+    let step := fun σ i => Function.update σ i (signRound (field σ) i)
+    (∀ T, ((Finset.range T).filter fun t =>
+        asyncOrbit step sched σ₀ (t + 1) ≠ asyncOrbit step sched σ₀ t).card < 2 ^ Fintype.card ι) ∧
+    ∃ T₀ : ℕ, (∀ i : ι, signRound (field (asyncOrbit step sched σ₀ T₀)) i =
+        asyncOrbit step sched σ₀ T₀ i) ∧
+      ∀ t ≥ T₀, asyncOrbit step sched σ₀ t = asyncOrbit step sched σ₀ T₀ := by
+  intro step
+  refine ⟨signRound_asyncOrbit_flips_lt E field hflip_le hflip_lt sched σ₀, ?_⟩
+  have hstep : ∀ t, asyncOrbit step sched σ₀ (t + 1) ≠ asyncOrbit step sched σ₀ t → _ :=
+    fun t hflip => signRound_asyncStep_lex_descent E field hflip_le hflip_lt
+      (asyncOrbit step sched σ₀ t) (sched t) hflip
+  obtain ⟨T₀, hconst⟩ :=
+    eventually_const_of_lex_descent E countPos (asyncOrbit step sched σ₀) hstep
+  refine ⟨T₀, fun i => ?_, hconst⟩
+  obtain ⟨t, ht, hst⟩ := hfair i T₀
+  have h1 := congrFun (hconst (t + 1) (by omega)) i
+  have h2 := hconst t ht
+  simpa only [asyncOrbit_succ, step, h2, hst, Function.update_self] using h1
+
 /-- **Exact single-spin flip energy-change identity** ([Hopfield1982]): for symmetric `J`, flipping
 neuron `i` from `σ i` to `!(σ i)` changes the energy by
 `energy J θ (Function.update σ i (!σ i)) - energy J θ σ =
@@ -468,33 +566,18 @@ theorem energy_asyncStep_lt_of_ne {J : Matrix ι ι ℝ} (hJ : J.IsSymm) (θ : �
     (i : ι) (hdiag : 0 ≤ J i i) (hflip : asyncStep J θ σ i ≠ σ)
     (hne : localField J σ i ≠ θ i) :
     energy J θ (asyncStep J θ σ i) < energy J θ σ := by
-  have hb : updateAt J θ σ i ≠ σ i := fun h => hflip (by simp [asyncStep_def, h])
-  have hmul_neg : signVal (σ i) * (localField J σ i - θ i) < 0 := by
-    by_contra hge
-    push Not at hge
-    rcases hge.eq_or_lt with h0 | hpos
-    · have hs : signVal (σ i) ≠ 0 := by cases σ i <;> simp
-      exact hne (sub_eq_zero.mp ((mul_eq_zero.mp h0.symm).resolve_left hs))
-    · exact hb (signRound_eq_of_mul_pos (g := fun k => localField J σ k - θ k) hpos)
-  have hsub := energy_update_sub hJ θ σ i (updateAt J θ σ i)
-  simp only [hb, ↓reduceIte] at hsub
-  rw [asyncStep_def]
-  linarith
+  rw [asyncStep_def, updateAt_def] at hflip ⊢
+  exact signRound_asyncStep_lt_of_ne_zero (energy J θ) (fun τ k => localField J τ k - θ k) σ i
+    (fun h => by linarith [energy_flip_sub hJ θ σ i]) hflip (sub_ne_zero.mpr hne)
 
 /-- **Energy non-increase under asynchronous update** ([Hopfield1982]): for symmetric `J` with
 `0 ≤ J i i`, `energy J θ (asyncStep J θ σ i) ≤ energy J θ σ` (including on ties). -/
 theorem energy_asyncStep_le {J : Matrix ι ι ℝ} (hJ : J.IsSymm) (θ : ι → ℝ) (σ : ι → Bool) (i : ι)
     (hdiag : 0 ≤ J i i) :
     energy J θ (asyncStep J θ σ i) ≤ energy J θ σ := by
-  by_cases hb : updateAt J θ σ i = σ i
-  · simp [asyncStep_def, hb]
-  · have hmul_le : signVal (σ i) * (localField J σ i - θ i) ≤ 0 := by
-      by_contra hpos; push Not at hpos
-      exact hb (signRound_eq_of_mul_pos (g := fun k => localField J σ k - θ k) hpos)
-    have hsub := energy_update_sub hJ θ σ i (updateAt J θ σ i)
-    simp only [hb, ↓reduceIte] at hsub
-    rw [asyncStep_def]
-    linarith
+  rw [asyncStep_def, updateAt_def]
+  exact signRound_asyncStep_le (energy J θ) (fun τ k => localField J τ k - θ k) σ i
+    (fun h => by linarith [energy_flip_sub hJ θ σ i])
 
 /-- **Strict energy decrease on every flip under the tie-keeping rule:** for symmetric `J` with
 `0 ≤ J i i`, every flip of `asyncStepKeepTie J θ` strictly lowers `energy J θ`. -/
@@ -507,24 +590,11 @@ theorem energy_asyncStepKeepTie_lt {J : Matrix ι ι ℝ} (hJ : J.IsSymm) (θ : 
   · simp only [h0, ↓reduceIte] at hflip ⊢
     exact energy_asyncStep_lt_of_ne hJ θ σ i hdiag hflip h0
 
-private theorem asyncStep_lex_descent {J : Matrix ι ι ℝ} (hJ : J.IsSymm)
-    (hdiag : ∀ i, 0 ≤ J i i) (θ : ι → ℝ) (σ : ι → Bool) (i : ι)
-    (hflip : asyncStep J θ σ i ≠ σ) :
-    energy J θ (asyncStep J θ σ i) < energy J θ σ ∨
-      (energy J θ (asyncStep J θ σ i) = energy J θ σ ∧
-        countPos σ < countPos (asyncStep J θ σ i)) := by
-  by_cases h0 : localField J σ i = θ i
-  · rcases (energy_asyncStep_le hJ θ σ i (hdiag i)).lt_or_eq with hlt | heq
-    · exact Or.inl hlt
-    · refine Or.inr ⟨heq, ?_⟩
-      have hupd : updateAt J θ σ i = false := by simp [updateAt_def, signRound_apply, h0]
-      have hsi : σ i = true := by
-        cases hs : σ i
-        · exact (hflip (by simp [asyncStep_def, hupd, hs])).elim
-        · rfl
-      rw [asyncStep_def, hupd]
-      exact countPos_lt_update_false hsi
-  · exact Or.inl (energy_asyncStep_lt_of_ne hJ θ σ i (hdiag i) hflip h0)
+private theorem asyncStep_eq_signRound (J : Matrix ι ι ℝ) (θ : ι → ℝ) :
+    asyncStep J θ = fun σ i =>
+      Function.update σ i (signRound (fun k => localField J σ k - θ k) i) := by
+  funext σ i
+  rw [asyncStep_def, updateAt_def]
 
 /-- **At most `2 ^ |ι| - 1` flips** occur in any asynchronous Hopfield trajectory for symmetric `J`
 with nonnegative diagonal ([Hopfield1982]). -/
@@ -533,14 +603,10 @@ theorem asyncOrbit_flips_lt {J : Matrix ι ι ℝ} (hJ : J.IsSymm) (hdiag : ∀ 
     ((Finset.range T).filter fun t =>
       asyncOrbit (asyncStep J θ) sched σ₀ (t + 1) ≠
         asyncOrbit (asyncStep J θ) sched σ₀ t).card < 2 ^ Fintype.card ι := by
-  have hcard : Fintype.card (ι → Bool) = 2 ^ Fintype.card ι := by simp
-  rw [← hcard]
-  have hstep : ∀ t, asyncOrbit (asyncStep J θ) sched σ₀ (t + 1) ≠
-      asyncOrbit (asyncStep J θ) sched σ₀ t → _ :=
-    fun t hflip => asyncStep_lex_descent hJ hdiag θ
-      (asyncOrbit (asyncStep J θ) sched σ₀ t) (sched t) hflip
-  exact card_filter_lt_of_lex_descent (energy J θ) countPos (asyncOrbit (asyncStep J θ) sched σ₀)
-    _ (le_step_of_ne_descent _ _ _ hstep) hstep T
+  rw [asyncStep_eq_signRound]
+  exact signRound_asyncOrbit_flips_lt (energy J θ) (fun τ k => localField J τ k - θ k)
+    (fun σ i h => by linarith [energy_flip_sub hJ θ σ i, hdiag i])
+    (fun σ i h => by linarith [energy_flip_sub hJ θ σ i, hdiag i]) sched σ₀ T
 
 /-- **Finite-time convergence to a fixed point** ([Hopfield1982]): for symmetric `J` with
 `∀ i, 0 ≤ J i i`, any threshold vector `θ`, and any fair asynchronous schedule, the orbit reaches a
@@ -550,17 +616,14 @@ theorem asyncOrbit_terminates {J : Matrix ι ι ℝ} (hJ : J.IsSymm) (hdiag : �
     ∃ T₀ : ℕ, asyncOrbit (asyncStep J θ) sched σ₀ T₀ ∈ Function.fixedPoints (syncStep J θ) ∧
       ∀ t ≥ T₀, asyncOrbit (asyncStep J θ) sched σ₀ t =
         asyncOrbit (asyncStep J θ) sched σ₀ T₀ := by
-  obtain ⟨T₀, hconst⟩ := eventually_const_of_lex_descent (energy J θ) countPos
-    (asyncOrbit (asyncStep J θ) sched σ₀)
-    (fun t hflip => asyncStep_lex_descent hJ hdiag θ
-      (asyncOrbit (asyncStep J θ) sched σ₀ t) (sched t) hflip)
+  rw [asyncStep_eq_signRound]
+  obtain ⟨_, T₀, hfix, hconst⟩ := signRound_asyncOrbit_terminates (energy J θ)
+    (fun τ k => localField J τ k - θ k)
+    (fun σ i h => by linarith [energy_flip_sub hJ θ σ i, hdiag i])
+    (fun σ i h => by linarith [energy_flip_sub hJ θ σ i, hdiag i]) hfair σ₀
   refine ⟨T₀, ?_, hconst⟩
   ext i
-  obtain ⟨t, ht, hst⟩ := hfair i T₀
-  have h1 := congrFun (hconst (t + 1) (by omega)) i
-  have h2 := hconst t ht
-  simpa only [asyncOrbit_succ, h2, hst, asyncStep_def, Function.update_self,
-    syncStep_apply] using h1
+  simpa only [syncStep_apply, updateAt_def] using hfix i
 
 /-- **Finite-time convergence under the tie-keeping rule:** for symmetric `J` with `∀ i, 0 ≤ J i i`
 and any fair schedule, the tie-keeping orbit makes `< 2 ^ |ι|` flips and reaches a configuration

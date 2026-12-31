@@ -180,35 +180,17 @@ theorem denseEnergy_flip_sub (F : ℝ → ℝ) (ξ : μ → ι → Bool) (σ : �
 /-- Asynchronous Krotov–Hopfield update never increases `denseEnergy` (for any `F : ℝ → ℝ`). -/
 theorem denseEnergy_asyncStep_le (F : ℝ → ℝ) (ξ : μ → ι → Bool) (σ : ι → Bool) (i : ι) :
     denseEnergy F ξ (denseAsyncStep F ξ σ i) ≤ denseEnergy F ξ σ := by
-  by_cases hb : denseUpdate F ξ σ i = σ i
-  · simp [denseAsyncStep_def, hb]
-  · have hb' : denseUpdate F ξ σ i = !σ i := by
-      cases h1 : denseUpdate F ξ σ i <;> cases h2 : σ i <;> simp_all
-    have hmul : signVal (σ i) * denseField F ξ σ i ≤ 0 := by
-      by_contra hpos
-      push Not at hpos
-      exact hb (by rw [denseUpdate_def]; exact signRound_eq_of_mul_pos hpos)
-    have hsub := denseEnergy_flip_sub F ξ σ i
-    rw [denseAsyncStep_def, hb']
-    linarith
+  rw [denseAsyncStep_def, denseUpdate_def]
+  exact signRound_asyncStep_le (denseEnergy F ξ) (denseField F ξ) σ i fun hle => by
+    linarith [denseEnergy_flip_sub F ξ σ i]
 
 /-- Asynchronous Krotov–Hopfield update strictly decreases `denseEnergy` on every non-tie flip. -/
 theorem denseEnergy_asyncStep_lt_of_ne_zero (F : ℝ → ℝ) (ξ : μ → ι → Bool)
     (σ : ι → Bool) (i : ι) (hflip : denseAsyncStep F ξ σ i ≠ σ) (hne : denseField F ξ σ i ≠ 0) :
     denseEnergy F ξ (denseAsyncStep F ξ σ i) < denseEnergy F ξ σ := by
-  have hb : denseUpdate F ξ σ i ≠ σ i := fun h => hflip (by simp [denseAsyncStep_def, h])
-  have hb' : denseUpdate F ξ σ i = !σ i := by
-    cases h1 : denseUpdate F ξ σ i <;> cases h2 : σ i <;> simp_all
-  have hmul : signVal (σ i) * denseField F ξ σ i < 0 := by
-    by_contra hge
-    push Not at hge
-    rcases hge.eq_or_lt with h0 | hpos
-    · have hs : signVal (σ i) ≠ 0 := by cases σ i <;> simp
-      exact hne ((mul_eq_zero.mp h0.symm).resolve_left hs)
-    · exact hb (by rw [denseUpdate_def]; exact signRound_eq_of_mul_pos hpos)
-  have hsub := denseEnergy_flip_sub F ξ σ i
-  rw [denseAsyncStep_def, hb']
-  linarith
+  rw [denseAsyncStep_def, denseUpdate_def] at hflip ⊢
+  exact signRound_asyncStep_lt_of_ne_zero (denseEnergy F ξ) (denseField F ξ) σ i
+    (fun hlt => by linarith [denseEnergy_flip_sub F ξ σ i]) hflip hne
 
 /-- Under any fair asynchronous schedule, the Krotov–Hopfield orbit makes strictly fewer than
 `2 ^ |ι|` flips and terminates at a fixed point `∀ i, denseUpdate F ξ σ* i = σ* i` (for any
@@ -223,47 +205,16 @@ theorem denseAsyncOrbit_terminates (F : ℝ → ℝ) (ξ : μ → ι → Bool)
           asyncOrbit (denseAsyncStep F ξ) sched σ₀ T₀ i) ∧
       ∀ t ≥ T₀, asyncOrbit (denseAsyncStep F ξ) sched σ₀ t =
         asyncOrbit (denseAsyncStep F ξ) sched σ₀ T₀ := by
-  have hdesc (t : ℕ)
-      (hflip : asyncOrbit (denseAsyncStep F ξ) sched σ₀ (t + 1) ≠
-        asyncOrbit (denseAsyncStep F ξ) sched σ₀ t) :
-      denseEnergy F ξ (asyncOrbit (denseAsyncStep F ξ) sched σ₀ (t + 1)) <
-        denseEnergy F ξ (asyncOrbit (denseAsyncStep F ξ) sched σ₀ t) ∨
-      (denseEnergy F ξ (asyncOrbit (denseAsyncStep F ξ) sched σ₀ (t + 1)) =
-        denseEnergy F ξ (asyncOrbit (denseAsyncStep F ξ) sched σ₀ t) ∧
-        countPos (asyncOrbit (denseAsyncStep F ξ) sched σ₀ t) <
-          countPos (asyncOrbit (denseAsyncStep F ξ) sched σ₀ (t + 1))) := by
-    set σ := asyncOrbit (denseAsyncStep F ξ) sched σ₀ t
-    set i := sched t
-    rw [asyncOrbit_succ] at hflip ⊢
-    change denseAsyncStep F ξ σ i ≠ σ at hflip
-    change denseEnergy F ξ (denseAsyncStep F ξ σ i) < denseEnergy F ξ σ ∨
-      (denseEnergy F ξ (denseAsyncStep F ξ σ i) = denseEnergy F ξ σ ∧
-        countPos σ < countPos (denseAsyncStep F ξ σ i))
-    by_cases h0 : denseField F ξ σ i = 0
-    · rcases (denseEnergy_asyncStep_le F ξ σ i).lt_or_eq with hlt | heq
-      · exact Or.inl hlt
-      · right
-        refine ⟨heq, ?_⟩
-        have hupd : denseUpdate F ξ σ i = false := by
-          simp [denseUpdate_def, signRound, h0]
-        have hsi : σ i = true := by
-          cases hs : σ i
-          · exact (hflip (by simp [denseAsyncStep_def, hupd, hs])).elim
-          · rfl
-        rw [denseAsyncStep_def, hupd]
-        exact countPos_lt_update_false hsi
-    · exact Or.inl (denseEnergy_asyncStep_lt_of_ne_zero F ξ σ i hflip h0)
-  refine ⟨fun T => ?_, ?_⟩
-  · have hcard : Fintype.card (ι → Bool) = 2 ^ Fintype.card ι := by simp
-    rw [← hcard]
-    exact card_filter_lt_of_lex_descent (denseEnergy F ξ) countPos _ _
-      (le_step_of_ne_descent _ _ _ hdesc) hdesc T
-  · obtain ⟨T₀, hconst⟩ := eventually_const_of_lex_descent (denseEnergy F ξ) countPos _ hdesc
-    refine ⟨T₀, fun i => ?_, hconst⟩
-    obtain ⟨t, ht, hst⟩ := hfair i T₀
-    have h1 := congrFun (hconst (t + 1) (by omega)) i
-    have h2 := hconst t ht
-    simpa [asyncOrbit_succ, h2, hst, denseAsyncStep_def] using h1
+  have hstep : denseAsyncStep F ξ = fun σ i =>
+      Function.update σ i (signRound (denseField F ξ σ) i) := by
+    funext σ i
+    rw [denseAsyncStep_def, denseUpdate_def]
+  rw [hstep]
+  obtain ⟨hflips, T₀, hfix, hconst⟩ := signRound_asyncOrbit_terminates (denseEnergy F ξ)
+    (denseField F ξ)
+    (fun σ i hle => by linarith [denseEnergy_flip_sub F ξ σ i])
+    (fun σ i hlt => by linarith [denseEnergy_flip_sub F ξ σ i]) hfair σ₀
+  exact ⟨hflips, T₀, fun i => by simpa only [denseUpdate_def] using hfix i, hconst⟩
 
 /-! ### Non-vacuity witness -/
 
