@@ -64,15 +64,15 @@ open Cslib.Combinatorics.BernoulliSubset
 
 /-! ### Harnik–Raz YES and NO Set Families -/
 
-/-- Fan-in-2 Harnik–Raz YES family at parameter `ℓ`: all padded polynomial graphs
-`padToN (hrN 2 ℓ) (hrGraph 2 ℓ P)` [HarnikRaz2000]. -/
-@[expose] noncomputable def hrYesSet (ℓ : ℕ) : Finset (Finset (Fin (hrN 2 ℓ))) :=
+/-- Fan-in-2 Harnik-Raz YES family at parameter `ℓ`: all padded `BinaryField`-encoded polynomial
+graphs `padToN (hrN 2 ℓ) (hrGraph 2 ℓ P)` [HarnikRaz2000]. -/
+@[expose] def hrYesSet (ℓ : ℕ) : Finset (Finset (Fin (hrN 2 ℓ))) :=
   Finset.univ.image (fun P : Fin (hrD 2 ℓ) → Fin (hrQ 2 ℓ) => padToN (hrN 2 ℓ) (hrGraph 2 ℓ P))
 
-/-- Fan-in-2 Harnik–Raz NO family at parameter `ℓ`: all subsets of `Fin (hrN 2 ℓ)` containing no
-padded polynomial graph `padToN (hrN 2 ℓ) (hrGraph 2 ℓ P)` [HarnikRaz2000]. -/
-@[expose] noncomputable def hrNoSet (ℓ : ℕ) : Finset (Finset (Fin (hrN 2 ℓ))) :=
-  open Classical in
+/-- Fan-in-2 Harnik-Raz NO family at parameter `ℓ`: all subsets of `Fin (hrN 2 ℓ)` containing no
+padded `BinaryField`-encoded polynomial graph `padToN (hrN 2 ℓ) (hrGraph 2 ℓ P)`
+[HarnikRaz2000]. -/
+@[expose] def hrNoSet (ℓ : ℕ) : Finset (Finset (Fin (hrN 2 ℓ))) :=
   Finset.univ.filter (fun y : Finset (Fin (hrN 2 ℓ)) =>
     ∀ P : Fin (hrD 2 ℓ) → Fin (hrQ 2 ℓ), ¬ padToN (hrN 2 ℓ) (hrGraph 2 ℓ P) ⊆ y)
 
@@ -83,7 +83,6 @@ theorem hrYesSet_nonempty (ℓ : ℕ) : (hrYesSet ℓ).Nonempty := by
 
 /-- `hrNoSet ℓ` is nonempty for every `ℓ ≥ 1` (witnessed by `∅`). -/
 theorem hrNoSet_nonempty {ℓ : ℕ} (hℓ : 1 ≤ ℓ) : (hrNoSet ℓ).Nonempty := by
-  classical
   refine ⟨∅, Finset.mem_filter.mpr ⟨Finset.mem_univ ∅, fun P hsub => ?_⟩⟩
   obtain ⟨e, he⟩ := padToN_hrGraph_nonempty (k := 2) (by norm_num) hℓ le_rfl P
   exact Finset.notMem_empty e (hsub he)
@@ -91,7 +90,6 @@ theorem hrNoSet_nonempty {ℓ : ℕ} (hℓ : 1 ≤ ℓ) : (hrNoSet ℓ).Nonempty
 /-- No YES input in `hrYesSet ℓ` is a subset of any NO input in `hrNoSet ℓ`. -/
 theorem hrYesSet_not_subset_hrNoSet (ℓ : ℕ) {x y : Finset (Fin (hrN 2 ℓ))}
     (hx : x ∈ hrYesSet ℓ) (hy : y ∈ hrNoSet ℓ) : ¬ x ⊆ y := by
-  classical
   rcases Finset.mem_image.mp hx with ⟨P, _, rfl⟩
   exact (Finset.mem_filter.mp hy).right P
 

@@ -16,7 +16,7 @@ import CslibFrontier.Probability.KWiseIndependent.Polynomial
 
 Defines column-injective ("valid") subsets `IsValid` of `Fin m × Fin q` and proves exact
 `d`-wise independence of uniform degree-`< d_k` finite-field polynomial graphs `hrGraph k ℓ P`
-via Lagrange interpolation over `GaloisField 2 (hrBits k ℓ)` [HarnikRaz2000].
+via Lagrange interpolation over `BinaryField (hrBits k ℓ)` [HarnikRaz2000].
 
 ## Main definitions
 
@@ -86,7 +86,6 @@ theorem hrPolyProb_subset_hrGraph {k ℓ : ℕ} (hmq : hrCol k ℓ ≤ hrQ k ℓ
     hrPolyProb k ℓ (fun P => T ⊆ hrGraph k ℓ P) = ((hrQ k ℓ : ℝ) ^ T.card)⁻¹ := by
   classical
   let e : Fin (hrQ k ℓ) ≃ _ := gf2Equiv (hrBits k ℓ) (by grind)
-  let _ : Fintype (GaloisField 2 (hrBits k ℓ)) := Fintype.ofEquiv (Fin (hrQ k ℓ)) e
   have hcol_inj : Function.Injective (hrColElem k ℓ) := fun i j hij => Fin.ext <| by
     simpa only [hrColElem, Nat.mod_eq_of_lt (lt_of_lt_of_le i.isLt hmq),
       Nat.mod_eq_of_lt (lt_of_lt_of_le j.isLt hmq)] using congrArg Fin.val hij
@@ -95,10 +94,11 @@ theorem hrPolyProb_subset_hrGraph {k ℓ : ℕ} (hmq : hrCol k ℓ ≤ hrQ k ℓ
     (show (fun P i => e.symm (Cslib.Probability.polynomialHash
         (Equiv.piCongrRight (fun _ => e) P) ((⇑e ∘ hrColElem k ℓ) i))) =
         fun P i => hrPolyEval k ℓ P (hrColElem k ℓ i) from funext fun P => funext fun i => by
-      simp only [hrPolyEval, Cslib.Probability.polynomialHash, Function.comp_apply,
+      rw [hrPolyEval_eq_binaryField]
+      simp only [Cslib.Probability.polynomialHash, Function.comp_apply,
         Equiv.piCongrRight, Equiv.coe_fn_mk, Pi.map, e]
       rfl) ▸ (((Cslib.Probability.isKWiseIndependentHash_polynomialHash
-        (F := GaloisField 2 (hrBits k ℓ)) (hrD k ℓ)).comp_seedEquiv
+        (F := BinaryField (hrBits k ℓ)) (hrD k ℓ)).comp_seedEquiv
         (Equiv.piCongrRight fun _ => e)).comp (e.injective.comp hcol_inj)).map_equiv e.symm
   let S := T.image Prod.fst
   have hScard : S.card = T.card :=
