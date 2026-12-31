@@ -8,11 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DecisionRootClock
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalLocalRoom
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.NativeDiagonalClockBounds
 public import Mathlib.Analysis.SpecialFunctions.Log.Base
 import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.BorderClock
 import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CompressorIssueClock
+import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalScaleMargins
 import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeVisitDimensions
+import CslibFrontier.Foundations.Data.Nat.LogTwoRpow
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import Mathlib.Data.Nat.Size
 
@@ -46,11 +49,23 @@ for the larger clock `U` (`fits_border_clock`), so the issue bound applies at th
 `20 * (wc + 4)`. Every constant multiple of the sum of the reservation `R` and the scaled work then
 eventually fits the shorter clock, which covers the premise `hwork`.
 
+`exists_localRoom_work_schedule` combines this threshold with the schedule of the local jobs,
+`exists_localRoom_schedule`, and discharges every premise of the threshold at the scales of the
+schedule. Its short-clock exponent `b = ε / (4 * divisor + 200)` leaves the margins of
+`diagonal_exponent_margins`. The lane capacity of `Butterfly.laneBits` and
+`m ^ (1 / 20) ≤ 4 * 2 ^ (m.log2 / 20)` give the lane bound, `n ^ ε ≤ 2 * m` gives the savings,
+`DiagonalRecordBounds` bounds the halo, the base and the bits of the input width and of the
+directory words, and `diagonal_record_charge` bounds the payload bits, since the depth saves
+`m ^ (1 / divisor)`.
+
 ## Main results
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.exists_diagonalWork_threshold`: at the
   border clocks, every constant multiple of the sum of the reservation and the scaled work
   eventually fits the shorter clock, for every small reservation exponent.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.exists_localRoom_work_schedule`: the
+  local-room schedule at a fixed short-clock exponent, with every constant multiple of the sum of
+  the reservation and the scaled work at most the shorter clock.
 -/
 
 public section
@@ -61,6 +76,10 @@ open Filter Real
 open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane
 open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeBlock
 open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ButterflyRoot
+open Cslib.WordRAM.RegisterTrace.Compiler Cslib.WordRAM.RegisterTrace.Compiler.Butterfly
+open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.BlockTables
+open Cslib.Circuits.Frontier.ShrinkPacking.Recipe RecordWords.NativeLinked
+open Cslib.ForMathlib.Real (half_mul_rpow_mul_le_rpow)
 
 /-- `positionTicks` grows by `5 + 22 * words` steps per stage bit of the width, where `words`
 counts the packed words per position, so it is at most its value at width `0` plus that slope,
@@ -243,5 +262,121 @@ theorem exists_diagonalWork_threshold {K D : Type} [Fintype D] (T : BlockTables 
     (le_mul_of_one_le_right (by positivity) (Nat.one_le_cast.mpr hc))
   dsimp only [diagonalWork, v]
   gcongr <;> omega
+
+/-- The low lane bits of `m` cover its twentieth root up to a factor `4`:
+`m < 2 ^ (m.log2 + 1) ≤ (4 * 2 ^ (m.log2 / 20)) ^ 20`. -/
+private theorem rpow_le_four_mul_two_pow (m : ℕ) :
+    (m : ℝ) ^ (1 / 20 : ℝ) ≤ 4 * ((2 ^ (m.log2 / 20) : ℕ) : ℝ) := by
+  rw [one_div, Real.rpow_inv_le_iff_of_pos (Nat.cast_nonneg m) (by positivity) (by norm_num),
+    show (20 : ℝ) = ((20 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
+  have hpow : m ≤ (4 * 2 ^ (m.log2 / 20)) ^ 20 := by
+    rw [show 4 = 2 ^ 2 by rfl, ← pow_add, ← pow_mul]
+    exact Nat.lt_log2_self.le.trans (Nat.pow_le_pow_right (by decide) (by omega))
+  exact_mod_cast hpow
+
+/-- **The local-room schedule, with its work on the shorter clock.** Fix the tables `T`, the claim
+length `card`, a `threshold`, the processor constants `c_loc` and `d_loc`, the register count `rV`
+and the header bound `hdrBound` of `exists_localRoom_schedule`, the decision parameters `i`, `t`,
+`d` and `per` and the coefficients `deg` and `adm` of `exists_diagonalWork_threshold`, and a real
+constant `C_en`, and let `ε = 1 / (d_loc + 1)`. There are a constant `C`, a depth divisor, a
+short-clock exponent `0 < b < 1` and `η > 0` such that for every reservation exponent `0 < ρ < η`
+and every constant `k`, every large `n` satisfies the following at the scales of
+`exists_localRoom_schedule` with this `b` and at the shorter clock `clock = ⌊R * n ^ (1 - b)⌋₊`:
+`threshold ≤ m`, the depth is positive, the private bucket has `BorderBucketBounds`, the local
+jobs have room (`DiagonalJobRoom`), the records have the bounds `DiagonalRecordBounds` with the
+constant `C`, and some suffix `r` has `h` input lanes and the work fits the clock there. The work
+is that of `exists_diagonalWork_threshold` with `card` claim words, the directory words `q` of
+`DiagonalRecordBounds.directory`, the base and the halo that `DiagonalRecordBounds` bounds, the
+port width `W` as the initial width, and the payload bits
+`Rc = ⌈h * 2 ^ h * (deg * W + C_en) / 2 ^ depth⌉₊` of `diagonal_record_charge`: `k` times the sum
+of `R` and `1000 * (wc + 1) ^ 4` times `diagonalWork` is at most `clock`. So the conclusion is
+that of `exists_localRoom_schedule` at this `b`, without its saving conjunct, which pays for the
+payload bits, and with its suffix moved into the work clause. -/
+theorem exists_localRoom_work_schedule {K D : Type} [Fintype D] (T : BlockTables K D)
+    (card threshold c_loc d_loc rV hdrBound : ℕ) (i t : Params) (d per deg adm : ℕ) (C_en : ℝ) :
+    let ε : ℝ := 1 / ((d_loc + 1 : ℕ) : ℝ)
+    ∃ C divisor : ℕ, ∃ b : ℝ, 0 < b ∧ b < 1 ∧ ∃ η : ℝ, 0 < η ∧
+      ∀ ρ : ℝ, 0 < ρ → ρ < η → ∀ k : ℕ, ∀ᶠ n : ℕ in atTop,
+        let R : ℕ := 2 ^ ⌈(n : ℝ) ^ ρ⌉₊
+        let wc := ⌈20 * logb 2 ((n : ℝ) * (R : ℝ))⌉₊
+        let m := ⌊(n : ℝ) ^ ε⌋₊
+        let low := m.log2 / 20
+        let depth := ⌈logb 2 (m : ℝ) / (divisor : ℝ)⌉₊
+        let U := ⌈(R : ℝ) * (n : ℝ) ^ (1 + b)⌉₊
+        let clock := ⌊(R : ℝ) * (n : ℝ) ^ (1 - b)⌋₊
+        let h := Butterfly.laneBits (2 * U) low
+        let kBus := RowAdjacency.busWidth 115 wc 0 U
+        let W := PhysicalBucket.inputPortSize h low 115 kBus wc
+        let q := Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1)
+        let Rc := ⌈(((h * 2 ^ h : ℕ) : ℝ) * ((deg : ℝ) * W + C_en)) / (2 : ℝ) ^ depth⌉₊
+        threshold ≤ m ∧ 0 < depth ∧ BorderBucketBounds m h low kBus wc ∧
+          DiagonalJobRoom T card depth W rV wc m hdrBound c_loc d_loc n ∧
+          DiagonalRecordBounds T C n wc m depth h W hdrBound ∧
+          ∃ r, T.inputLanes r depth = h ∧
+            let outB := T.outputBases depth h
+            k * (R + 1000 * (wc + 1) ^ 4 *
+              diagonalWork (outB * 2 ^ r) (outB * deg * 2 ^ r)
+                (guessBitCharge T T.fieldGrowth r depth h W) Rc deg q
+                (diagonalBaseLength T depth W W.size (clockRoot m) m (localPadded T depth W) q
+                  wc hdrBound)
+                (unionLengthBound T T.fieldGrowth depth W) wc card m.log2 (h * 2 ^ h)
+                (DecisionRoot.positionTicks T i t d per W) adm) ≤ clock := by
+  intro ε
+  have hε : 0 < ε := by positivity
+  have hε1 : ε ≤ 1 := div_le_one_of_le₀ (by exact_mod_cast Nat.succ_pos d_loc) (by positivity)
+  obtain ⟨C, divisor, hDiv, η₀, hη₀, hRoom⟩ :=
+    exists_localRoom_schedule T card (max threshold 1) c_loc d_loc rV hdrBound
+  have hDivR : (0 : ℝ) < divisor := Nat.cast_pos.mpr hDiv
+  -- The short-clock exponent leaves the margins that the work threshold asks for.
+  let b : ℝ := ε / (4 * divisor + 200)
+  have hb0 : 0 < b := by positivity
+  have hb1 : b < 1 := (div_lt_one (by positivity)).mpr (by linarith only [hε1, hDivR])
+  obtain ⟨hδ, h80⟩ := diagonal_exponent_margins hε hDivR le_rfl
+  obtain ⟨η₁, hη₁, hWork⟩ := exists_diagonalWork_threshold T i t d per deg card adm C
+    ⌈C_en⌉₊ (ε := ε) (δ := ε / divisor) hb1 (by linarith only [hδ, hb0])
+    (by linarith only [h80, hb0, hε])
+  refine ⟨C, divisor, b, hb0, hb1, min η₀ η₁, lt_min hη₀ hη₁, fun ρ hρ hη k => ?_⟩
+  filter_upwards [hRoom ρ hρ (hη.trans_le (min_le_left ..)),
+    hWork ρ hρ (hη.trans_le (min_le_right ..)) k, eventually_ge_atTop 1] with n hRoom hWork hn
+  intro R wc m low depth U clock h kBus W q Rc
+  obtain ⟨hTh, hDepth, ⟨r, hr⟩, hSav, hProf, jobs, records⟩ := hRoom b hb0.le hb1.le
+  refine ⟨(le_max_left ..).trans hTh, hDepth, hProf, jobs, records, r, hr, ?_⟩
+  have hm1 : 1 ≤ m := (le_max_right ..).trans hTh
+  have hmn : m ≤ n := (floor_rpow_localClock hε.ne' hε1 n).2
+  have hfloor : (n : ℝ) ^ ε ≤ 2 * m := by
+    linarith only [(floor_rpow_localClock hε.ne' hε1 n).1, (Nat.one_le_cast (α := ℝ)).mpr hm1]
+  -- The lanes and one bucket fit in `4 * U`, which bounds `2 ^ h` against `2 ^ low` and `m`.
+  have hnU : n ≤ U := Nat.cast_le.mp <| (Real.self_le_rpow_of_one_le (Nat.one_le_cast.mpr hn)
+    (le_add_of_nonneg_right hb0.le)).trans ((le_mul_of_one_le_left (by positivity)
+      (Nat.one_le_cast.mpr Nat.one_le_two_pow)).trans (Nat.le_ceil _))
+  have hlow : 2 ^ low ≤ m :=
+    (Nat.pow_le_pow_right two_pos (Nat.div_le_self m.log2 20)).trans (Nat.log2_self_le (by omega))
+  have hc := (Butterfly.capacity_laneBits (2 * U) low).2
+  rw [max_eq_left ((hlow.trans (hmn.trans hnU)).trans (Nat.le_mul_of_pos_left _ two_pos)),
+    pow_add, ← Nat.mul_assoc] at hc
+  have hLane : ((2 ^ h : ℕ) : ℝ) ≤ 4 * (U : ℝ) / ((2 ^ low : ℕ) : ℝ) :=
+    (le_div_iff₀ (by positivity)).mpr (by exact_mod_cast hc)
+  have hpos : ((2 ^ h : ℕ) : ℝ) ≤ 16 * (U : ℝ) / (m : ℝ) ^ (1 / 20 : ℝ) := hLane.trans <| by
+    rw [show 4 * (U : ℝ) / ((2 ^ low : ℕ) : ℝ) = 16 * U / (4 * ((2 ^ low : ℕ) : ℝ)) by ring]
+    exact div_le_div_of_nonneg_left (by positivity) (by positivity)
+      (rpow_le_four_mul_two_pow m)
+  -- The depth saves `n ^ (ε / divisor)`, which pays for the payload bits.
+  have hSave : (1 / 2 : ℝ) * (n : ℝ) ^ (ε / divisor) ≤ (m : ℝ) ^ (divisor : ℝ)⁻¹ := by
+    simpa only [div_eq_mul_inv] using half_mul_rpow_mul_le_rpow (Nat.cast_nonneg n) hfloor
+      (by positivity) (inv_le_one_of_one_le₀ (by exact_mod_cast hDiv))
+  have hRc := diagonal_record_charge (Rc := Rc) (deg := deg) (C_en := C_en)
+    (by exact_mod_cast hn) (((Nat.le_add_right h low).trans hProf.clockWidth).trans
+      (by omega : wc + 1 ≤ wc + 6))
+    ((PhysicalBucket.inputPortSize_le hProf.clockWidth hProf.busWidth).trans
+      (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (by norm_num)))) hLane (hSave.trans hSav)
+    le_rfl
+  have h400 : (1 / 2 : ℝ) * (n : ℝ) ^ (7 * ε / 400) ≤ (m : ℝ) ^ (7 / 400 : ℝ) := by
+    simpa only [show 7 * ε / 400 = ε * (7 / 400) by ring] using
+      half_mul_rpow_mul_le_rpow (Nat.cast_nonneg n) hfloor (by norm_num) (by norm_num)
+  have key := hWork (r := r) (depth := depth)
+    (records.directory.trans (Nat.le_mul_of_pos_left _ (by decide))) (hr ▸ hpos) h400
+    records.halo records.base records.size hRc
+  rw [hr] at key
+  exact key
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob

@@ -43,6 +43,13 @@ RFC 9942 SCITT Merkle Mountain Range, and IETF Key Transparency protocol formali
    from any two verified `TLog.verifyInclusion` proofs opening the same `(index, size, root)` to
    distinct leaves `leaf₁ ≠ leaf₂`, without requiring access to the full log leaf list, together
    with a uniform polynomial-time certificate (`computableInPolyTime_extractTwoInclusionCollision`).
+5. **Dependent-digest serialization and `toBytes`-transport
+   (`computableInPolyTime_depDigest_toBytes`, `computableInPolyTime_depDigestList_toBytes`,
+   `exists_poly_length_depToBytes_hash`, `stickyCollisionFold_toBytes`,
+   `extractTwoInclusionCollision_toBytes`):** shared polynomial-time combinators for
+   parameter-indexed digest families `Digest : Param → Type` encoded via `Cslib.Encoding.encSigma`,
+   together with `toBytes`-equivariance lemmas for `Common` collision extractors reused across
+   CT, Key Transparency, and SCITT reductions.
 
 ## Main definitions
 
@@ -79,6 +86,13 @@ RFC 9942 SCITT Merkle Mountain Range, and IETF Key Transparency protocol formali
 * `Cslib.Crypto.Protocols.Transparency.extractTwoInclusionCollision_spec`,
   `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_extractTwoInclusionCollision`:
   soundness and uniform polynomial-time computability of `extractTwoInclusionCollision`.
+* `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_depDigest_toBytes`,
+  `Cslib.Crypto.Protocols.Transparency.computableInPolyTime_depDigestList_toBytes`,
+  `Cslib.Crypto.Protocols.Transparency.exists_poly_length_depToBytes_hash`: shared dependent-digest
+  serialization and polynomial length-bound helpers for parameter-indexed digest families.
+* `Cslib.Crypto.Protocols.Transparency.stickyCollisionFold_toBytes`,
+  `Cslib.Crypto.Protocols.Transparency.extractTwoInclusionCollision_toBytes`: injective
+  `toBytes`-equivariance lemmas for `stickyCollisionFold` and `extractTwoInclusionCollision`.
 -/
 
 public section
@@ -900,5 +914,124 @@ theorem computableInPolyTime_extractTwoInclusionCollision {γ Param D : Type} [D
       have h2 := length_encNat_mono ha2
       simp only [length_encProd]
       omega)
+
+/-! ### Shared dependent-digest polytime and `toBytes`-transport helpers -/
+
+/-- Serialize a parameter-indexed digest `z q : Digest (d q)` via `toBytes (d q)` in polynomial
+time given a polynomial-time encoded digest bit-string `y q = encDigest (d q) (z q)`. -/
+theorem computableInPolyTime_depDigest_toBytes {γ Param : Type} {Digest : Param → Type}
+    {encIn : γ ↪ List Bool} {encParam : Param ↪ List Bool}
+    {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {toBytes : (d : Param) → Digest d → List UInt8}
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    {d : γ → Param} {y : γ → List Bool} {z : ∀ q, Digest (d q)}
+    (hd : ComputableInPolyTime d encIn encParam)
+    (hy : ComputableInPolyTime y encIn encBits)
+    (hzy : ∀ q, y q = encDigest (d q) (z q)) :
+    ComputableInPolyTime (fun q => toBytes (d q) (z q)) encIn encUInt8List :=
+  htoBytes.comp ((hd.prod hy).of_enc_eq
+    (g := fun q => Sigma.mk (d q) (z q)) fun q => by
+      simp only [Cslib.Encoding.encSigma_apply, encProd_apply, encBits_apply, hzy q])
+
+/-- Serialize a list of parameter-indexed digests `ys q : List (Digest (d q))` elementwise via
+`toBytes (d q)` in polynomial time given the encoded bit-string list
+`xs q = (ys q).map (encDigest (d q))`. -/
+theorem computableInPolyTime_depDigestList_toBytes {γ Param : Type} {Digest : Param → Type}
+    {encIn : γ ↪ List Bool} {encParam : Param ↪ List Bool}
+    {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {toBytes : (d : Param) → Digest d → List UInt8}
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    {d : γ → Param} {xs : γ → List (List Bool)} {ys : ∀ q, List (Digest (d q))}
+    (hd : ComputableInPolyTime d encIn encParam)
+    (hxs : ComputableInPolyTime xs encIn (encList encBits))
+    (hxy : ∀ q, xs q = (ys q).map (encDigest (d q))) :
+    ComputableInPolyTime (fun q => (ys q).map (toBytes (d q))) encIn (encList encUInt8List) :=
+  ((ComputableInPolyTime.map htoBytes).comp
+    ((ComputableInPolyTime.mapWith (.id' (encIn := encProd encParam encBits)) hd hxs).of_enc_eq
+      (encD := encList (Cslib.Encoding.encSigma encParam encDigest))
+      (g := fun q => (ys q).map (Sigma.mk (d q))) fun q => by
+        rw [hxy q, encList_eq_encList_bits_map (Cslib.Encoding.encSigma encParam encDigest),
+          encList_eq_encList_bits_map (encProd encParam encBits)]
+        simp only [List.map_map]
+        rfl)).of_enc_eq (encD := encList encUInt8List) fun _ => by
+    simp [List.map_map, Function.comp_def]
+
+/-- If `encDigest d (H d x)` has bit-length bounded by a polynomial in `(encParam d).length` and
+`toBytes` is computable in polynomial time on `encSigma encParam encDigest`, then
+`encUInt8List (toBytes d (H d x))` is also polynomially bounded in `(encParam d).length`. -/
+theorem exists_poly_length_depToBytes_hash {Param : Type} {Digest : Param → Type}
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {H : (d : Param) → List Bool → Digest d}
+    {toBytes : (d : Param) → Digest d → List UInt8}
+    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x,
+      (encDigest d (H d x)).length ≤ poly.eval (encParam d).length)
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List) :
+    ∃ p : Polynomial ℕ,
+      ∀ d x, (encUInt8List (toBytes d (H d x))).length ≤ p.eval (encParam d).length := by
+  obtain ⟨poly, hpoly⟩ := hDlen
+  let sz : Param × List Bool → ℕ := fun q => (encParam q.1).length
+  have hbd : PolyBounded sz (fun q =>
+      (Cslib.Encoding.encSigma encParam encDigest ⟨q.1, H q.1 q.2⟩).length) :=
+    (((PolyBounded.const 2).mul .self).add (.const 1) |>.add
+      (PolyBounded.of_polynomiallyBounded sz
+        (Cslib.PolynomiallyBounded.polynomial_eval poly))).mono fun q => by
+      have := hpoly q.1 q.2
+      simpa [sz, Cslib.Encoding.length_encSigma] using by omega
+  obtain ⟨p, hp⟩ := (htoBytes.polyBounded_length.comp hbd).exists_polynomial
+  exact ⟨p, fun d x => hp (d, x)⟩
+
+/-- Transporting a `stickyCollisionFold` across an injective digest map `toBytes : D → D'`
+(with element map `mapElem : Elem → Elem'`) leaves the extracted byte-string collision unchanged
+whenever the preimage builders are invariant under `(toBytes, mapElem)`. -/
+theorem stickyCollisionFold_toBytes {Aux D D' Elem Elem' : Type} [DecidableEq D] [DecidableEq D']
+    {H : List UInt8 → D} {toBytes : D → D'} (hinj : Function.Injective toBytes)
+    {stop : Aux → Bool} {nextAux : Aux → Aux}
+    {pre₁ pre₂ : Aux → D → Elem → List UInt8}
+    {pre₁' pre₂' : Aux → D' → Elem' → List UInt8}
+    (mapElem : Elem → Elem')
+    (hpre₁ : ∀ aux d e, pre₁' aux (toBytes d) (mapElem e) = pre₁ aux d e)
+    (hpre₂ : ∀ aux d e, pre₂' aux (toBytes d) (mapElem e) = pre₂ aux d e)
+    (initAux : Aux) (u₁ u₂ : List UInt8) (elems : List Elem) :
+    stickyCollisionFold (fun xs => toBytes (H xs)) stop nextAux pre₁' pre₂' initAux u₁ u₂
+        (elems.map mapElem) =
+      stickyCollisionFold H stop nextAux pre₁ pre₂ initAux u₁ u₂ elems := by
+  have hfold : ∀ (es : List Elem) (st : CollisionFoldState Aux D),
+      ((es.map mapElem).foldl (stickyCollisionStep (fun xs => toBytes (H xs)) stop nextAux
+        pre₁' pre₂') ⟨st.aux, toBytes st.d₁, toBytes st.d₂, st.found⟩).found =
+      (es.foldl (stickyCollisionStep H stop nextAux pre₁ pre₂) st).found := by
+    intro es
+    induction es with
+    | nil =>
+      intro _
+      rfl
+    | cons e rest ih =>
+      intro st
+      simp only [List.map_cons, List.foldl_cons, stickyCollisionStep]
+      by_cases hstop : (st.found.isSome || stop st.aux) = true
+      · rw [ite_eq_left hstop, ite_eq_left hstop]
+        exact ih st
+      · rw [ite_eq_right hstop, ite_eq_right hstop]
+        simp only [hpre₁, hpre₂, hinj.eq_iff]
+        exact ih ⟨nextAux st.aux, H (pre₁ st.aux st.d₁ e), H (pre₂ st.aux st.d₂ e), _⟩
+  unfold stickyCollisionFold
+  simp only [hinj.eq_iff]
+  exact hfold elems ⟨initAux, H u₁, H u₂, _⟩
+
+/-- Serializing `H` and proof digests through an injective `toBytes` leaves
+`extractTwoInclusionCollision` unchanged. -/
+theorem extractTwoInclusionCollision_toBytes {D : Type} [DecidableEq D] {H : List UInt8 → D}
+    {toBytes : D → List UInt8} (hinj : Function.Injective toBytes)
+    (index size : ℕ) (leaf₁ leaf₂ : List UInt8) (proof₁ proof₂ : List D) :
+    extractTwoInclusionCollision (fun xs => toBytes (H xs)) id index size leaf₁ leaf₂
+        (proof₁.map toBytes) (proof₂.map toBytes) =
+      extractTwoInclusionCollision H toBytes index size leaf₁ leaf₂ proof₁ proof₂ := by
+  unfold extractTwoInclusionCollision
+  rw [List.zip_map]
+  exact stickyCollisionFold_toBytes hinj (Prod.map toBytes toBytes)
+    (fun _ _ _ => by simp [twoIncPre₁, nodeHashInput])
+    (fun _ _ _ => by simp [twoIncPre₂, nodeHashInput]) _ _ _ _
 
 end Cslib.Crypto.Protocols.Transparency

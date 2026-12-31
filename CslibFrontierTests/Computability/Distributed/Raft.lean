@@ -12,14 +12,18 @@ import CslibFrontier.Computability.Distributed.Raft.Basic
 /-!
 # Raft Consensus Operational Tests
 
-Kernel-checked execution traces and concrete theorem instantiations for the fixed-cluster,
-non-recovery Ongaro-Ousterhout Raft formalization
+Kernel-checked execution traces and concrete theorem instantiations for the fixed-cluster
+crash-recovery Ongaro-Ousterhout Raft formalization
 (`CslibFrontier.Computability.Distributed.Raft.Basic`):
 
 * `Fin 3` computable `decide`-checked two-phase execution (`sMid`, `sEnd`) exercising election,
   client append, replication, packet drop, commit advancement, and heartbeat dissemination, with
-  concrete applications of `raft_leaderAppendOnly`, `raft_logMatching`, `raft_appliedAt_mono`,
+  concrete applications of `raft_leaderAppendOnly`, `raft_logMatching`,
+  `raft_appliedAt_mono_of_noRestart`, `raft_committed_log_durable`,
   `raft_sole_candidate_elects_and_commits`, and `raft_leaderCompleteness`.
+* Crash-recovery `.restart` boundary witness on `Fin 3` showing volatile `commitIndex` resets to
+  `0` (falsifying unconditional `AppliedAt` persistence across restarts) while persistent
+  `(currentTerm, votedFor, log)` and committed entries survive via `raft_committed_log_durable`.
 * Reverse-order (`s₂ ⟶* s₁`) `Fin 5` witness for `raft_leaderCompleteness`.
 * `Fin 3` post-step-down commitment witness showing `CommittedInTrace` and `raft_leaderCompleteness`
   capture a §5.3 commit whose majority `appendEntriesReply` completes after the term-1 leader has
@@ -104,8 +108,9 @@ private def raftStep3 (s : RaftState (Fin 3) ℕ) (a : RaftAction (Fin 3) ℕ) :
   normState3 (raftStep s a)
 
 /-- End-to-end concrete `Fin 3` trace exercising `raft_leaderAppendOnly`, `raft_logMatching`,
-`RaftReachable.trans`, `raft_sole_candidate_elects_and_commits`, `mem_raftTraceMsgs_of_mem_msgs`,
-and `raft_leaderCompleteness` with every premise concretely instantiated. -/
+`raft_appliedAt_mono_of_noRestart`, `raft_committed_log_durable`, `RaftReachable.trans`,
+`raft_sole_candidate_elects_and_commits`, `mem_raftTraceMsgs_of_mem_msgs`, and
+`raft_leaderCompleteness` with every premise concretely instantiated. -/
 example :
     ∃ (sMid sEnd s' : RaftState (Fin 3) ℕ),
       RaftReachable sMid ∧
@@ -113,8 +118,9 @@ example :
       raftLts.CanReach sEnd s' ∧
       AppliedAt sMid 0 1 ⟨1, 100⟩ ∧
       AppliedAt sMid 1 1 ⟨1, 100⟩ ∧
+      AppliedAt sEnd 0 1 ⟨1, 100⟩ ∧
       AppliedAt sEnd 2 2 ⟨1, 200⟩ ∧
-      AppliedAt s' 0 1 ⟨1, 100⟩ ∧
+      logEntry? (s'.servers 0).log 1 = some ⟨1, 100⟩ ∧
       (sMid.servers 0).log <+: (sEnd.servers 0).log ∧
       (sMid.servers 1).log.take 1 = (sEnd.servers 2).log.take 1 ∧
       (s'.servers 2).role = .leader ∧
@@ -150,8 +156,10 @@ example :
     · exact Or.inl rfl
     · rw [Finset.mem_singleton.mp hv1]
       exact Or.inr ⟨1, le_refl 1, mem_raftTraceMsgs_of_mem_msgs hmA (by decide)⟩
-  refine ⟨_, _, s', ⟨phaseA, hmA⟩, ⟨phaseB, hmB⟩, ⟨xl', hmtr'⟩, by decide, by decide, by decide,
-    raft_appliedAt_mono ⟨phaseA, hmA⟩ (raftCanReach_trans ⟨phaseB, hmB⟩ ⟨xl', hmtr'⟩) (by decide),
+  refine ⟨_, _, s', ⟨phaseA, hmA⟩, ⟨phaseB, hmB⟩, ⟨xl', hmtr'⟩, by decide, by decide,
+    raft_appliedAt_mono_of_noRestart ⟨phaseA, hmA⟩ hmB (by decide) (by decide), by decide,
+    raft_committed_log_durable ⟨phaseA, hmA⟩ (raftCanReach_trans ⟨phaseB, hmB⟩ ⟨xl', hmtr'⟩)
+      (by decide),
     raft_leaderAppendOnly ⟨phaseA, hmA⟩ ⟨phaseB, hmB⟩ (t := 1) (by decide) (by decide),
     raft_logMatching ⟨phaseA, hmA⟩ ⟨phaseB, hmB⟩ (i := 1) (e₁ := ⟨1, 100⟩) (e₂ := ⟨1, 100⟩)
       (by decide) (by decide) rfl, hrole, hterm,
@@ -477,5 +485,51 @@ example :
     mTr_of_checkRaftStep traceCommit raftInitState (by decide)
   exact ⟨⟨_, ⟨traceSplit, hmSplit⟩, by decide, by decide, by decide, by decide⟩,
     ⟨_, ⟨traceCommit, hmCommit⟩, by decide, by decide⟩⟩
+
+/-- Crash-recovery `.restart` boundary witness on `Fin 3` (Figure 2, p. 308; §5.5, p. 313): after
+leader `0` commits `⟨1, 100⟩` (`AppliedAt sPre 0 1 ⟨1, 100⟩`), executing `.restart 0` resets all
+volatile state (`role := .follower`, `votesGranted := ∅`, `commitIndex := 0`, `matchIndex := 0`,
+`nextIndex := 1`) so `¬ AppliedAt sPost 0 1 ⟨1, 100⟩` (witnessing why `.restart p ∉ xl` is needed
+in `raft_appliedAt_mono_of_noRestart`) and re-enables `.startElection 0`, while preserving
+persistent `(currentTerm, votedFor, log)` and committed entries via `raft_committed_log_durable`. -/
+example :
+    ∃ (sPre sPost : RaftState (Fin 3) ℕ),
+      RaftReachable sPre ∧
+      raftLts.Tr sPre (.restart 0) sPost ∧
+      AppliedAt sPre 0 1 ⟨1, 100⟩ ∧
+      ¬ raftEnabled sPre (.startElection 0) ∧
+      (sPost.servers 0).role = .follower ∧
+      (sPost.servers 0).votesGranted = ∅ ∧
+      (sPost.servers 0).commitIndex = 0 ∧
+      (sPost.servers 0).matchIndex 0 = 0 ∧
+      (sPost.servers 0).nextIndex 0 = 1 ∧
+      ¬ AppliedAt sPost 0 1 ⟨1, 100⟩ ∧
+      (sPost.servers 0).currentTerm = 1 ∧
+      (sPost.servers 0).votedFor = some 0 ∧
+      (sPost.servers 0).log = [⟨1, 100⟩] ∧
+      logEntry? (sPost.servers 0).log 1 = some ⟨1, 100⟩ ∧
+      raftEnabled sPost (.startElection 0) := by
+  let trace : List (RaftAction (Fin 3) ℕ) :=
+    [.startElection 0, .recvRequestVote 1 1 0 0 0, .recvRequestVoteReply 0 1 1 true,
+     .becomeLeader 0, .clientRequest 0 100, .sendAppendEntries 0 1 1,
+     .recvAppendEntries 1 1 0 0 0 [⟨1, 100⟩] 0, .recvAppendEntriesReply 0 1 1 true 1,
+     .advanceCommitIndex 0 1]
+  let sPre : RaftState (Fin 3) ℕ := trace.foldl raftStep raftInitState
+  let sPost : RaftState (Fin 3) ℕ := raftStep sPre (.restart 0)
+  have hmPre : raftLts.MTr raftInitState trace sPre :=
+    mTr_of_checkRaftStep trace raftInitState (by decide)
+  have htr : raftLts.Tr sPre (.restart 0) sPost := ⟨trivial, rfl⟩
+  have hreach : raftLts.CanReach sPre sPost := ⟨[.restart 0], LTS.MTr.stepL htr LTS.MTr.refl⟩
+  have hApp : AppliedAt sPre 0 1 ⟨1, 100⟩ := by decide
+  refine ⟨sPre, sPost, ⟨trace, hmPre⟩, htr, hApp, by decide,
+    by simp [sPost, raftStep, raftStepCore],
+    by simp [sPost, raftStep, raftStepCore],
+    by simp [sPost, raftStep, raftStepCore],
+    by simp [sPost, raftStep, raftStepCore],
+    by simp [sPost, raftStep, raftStepCore],
+    fun ⟨_, hle, _⟩ => by simp [sPost, raftStep, raftStepCore] at hle,
+    by decide, by decide, by decide,
+    raft_committed_log_durable ⟨trace, hmPre⟩ hreach hApp,
+    by decide⟩
 
 end CslibFrontierTests.Distributed.Raft

@@ -28,6 +28,8 @@ Execution (`ProbOracleComp.run`), simulation (`ProbOracleComp.simulate`), syntac
 
 * `Cslib.OracleComp.evalPure_pi`: deterministic evaluation reads each tuple coordinate.
 * `Cslib.OracleComp.pi_pure`: `OracleComp.pi` of pure coordinate programs is `pure`.
+* `Cslib.OracleComp.pi_single`: `OracleComp.pi` with one active coordinate maps `Function.update`
+  over that program.
 * `Cslib.OracleComp.isCostBounded_pi_sum`, `Cslib.OracleComp.isCostBounded_pi`: heterogeneous
   and uniform cost budgets add along `OracleComp.pi`.
 * `Cslib.ProbOracleComp.run_pi`, `Cslib.ProbOracleComp.run_pi_query`: running `OracleComp.pi`
@@ -69,6 +71,44 @@ theorem pi_pure {m : ℕ} {ι : Type*} {spec : OracleSpec ι} {α : Fin m → Ty
   | succ m ih =>
     rw [OracleComp.pi_succ, pure_bind, ih (fun i => a i.succ), map_pure]
     exact congrArg pure (Fin.cons_self_tail a)
+
+/-- `OracleComp.pi` with a single active coordinate `u` and pure remaining coordinates runs `p`
+and updates coordinate `u` of `a`. -/
+theorem pi_single {ι : Type*} {spec : OracleSpec ι} {α : Type*} :
+    ∀ {m : ℕ} (a : Fin m → α) (u : Fin m) (p : OracleComp spec α),
+      OracleComp.pi (fun i => if i = u then p else pure (a i)) =
+        (fun x => Function.update a u x) <$> p
+  | 0, _, u, _ => u.elim0
+  | m + 1, a, u, p => by
+    refine Fin.cases ?_ (fun u' => ?_) u
+    · rw [OracleComp.pi_succ, ite_eq_left rfl]
+      have htail :
+          (fun i : Fin m => if i.succ = (0 : Fin (m + 1)) then p else pure (a i.succ)) =
+            fun i => pure (a i.succ) :=
+        funext fun i => ite_eq_right (Fin.succ_ne_zero i)
+      rw [htail, OracleComp.pi_pure]
+      simp only [map_eq_pure_bind, pure_bind]
+      refine congrArg (p >>= ·) (funext fun x => congrArg pure (funext fun i => ?_))
+      refine Fin.cases ?_ (fun j => ?_) i
+      · rw [Fin.cons_zero, Function.update_self]
+      · rw [Fin.cons_succ, Function.update_of_ne (Fin.succ_ne_zero j)]
+    · rw [OracleComp.pi_succ, ite_eq_right (Fin.succ_ne_zero u').symm, pure_bind]
+      have htail :
+          (fun i : Fin m => if i.succ = u'.succ then p else pure (a i.succ)) =
+            fun i => if i = u' then p else pure (a i.succ) :=
+        funext fun i => by
+          by_cases hi : i = u'
+          · rw [ite_eq_left (congrArg Fin.succ hi), ite_eq_left hi]
+          · rw [ite_eq_right (mt Fin.succ_inj.mp hi), ite_eq_right hi]
+      rw [htail, pi_single (fun i => a i.succ) u' p, Functor.map_map]
+      refine congrArg (· <$> p) (funext fun x => funext fun i => ?_)
+      refine Fin.cases ?_ (fun j => ?_) i
+      · rw [Fin.cons_zero, Function.update_of_ne (Fin.succ_ne_zero u').symm]
+      · rw [Fin.cons_succ]
+        by_cases hj : j = u'
+        · subst hj
+          rw [Function.update_self, Function.update_self]
+        · rw [Function.update_of_ne hj, Function.update_of_ne (mt Fin.succ_inj.mp hj)]
 
 /-- Heterogeneous budgets add along `OracleComp.pi`: if coordinate program `i` costs at most
 `c i`, the tuple costs at most `∑ i, c i`. -/

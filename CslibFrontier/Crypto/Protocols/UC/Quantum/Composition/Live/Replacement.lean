@@ -77,7 +77,7 @@ theorem Live.absorbHybrid_polyBounded (hd : Disjoint D E)
         (Inside (outside (D ∪ E) owner C) B) (accessOutsideMap (D ∪ E) owner C) (ha k C))).mono
       (by grind)) (hz k z)
   rw [eval_absorbPoly]
-  have hp := isBounded_passRight (QMachine.isBounded_routeCorrupt C
+  have hp := QMachine.isBounded_passRight (QMachine.isBounded_routeCorrupt C
     (isBounded_wrap (Sum.elim (LS k) (L₁ k)) NR₁ (Inside (outside D owner C) (LG k))
       (Inside (outside D owner C) B) (sibling hd owner C) (hρ k C)))
   exact isQueryBounded_host_link (hp.mono (by grind))
@@ -108,7 +108,7 @@ theorem GlobalPort.AuthEmulatesWithin.compose (hd : Disjoint D E)
     ?_, simPolyBound_compSim d pA, ?_⟩
   · intro k C
     simp only [d, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_one]
-    have hb := isBounded_passRight (isBounded_controller (LP k) (LN k) Out NetR
+    have hb := QMachine.isBounded_passRight (isBounded_controller (LP k) (LN k) Out NetR
       (Inside (access (D ∪ E) owner C) (LG k)) (Inside (access (D ∪ E) owner C) B)
       (accessUnionMap D E owner C) ((hs k C).mono (hcost.le_eval_comp k)))
     exact (ha k C).comp (hb.mono (by grind))

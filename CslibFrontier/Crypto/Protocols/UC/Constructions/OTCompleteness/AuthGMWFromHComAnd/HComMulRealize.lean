@@ -18,7 +18,6 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulCorrupt0
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulCorrupt1
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimProps
-import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Polynomial
 
 /-!
 # Unconditional UC Realization of `fHComMul` from `(fHComAnd, fotFixedLen)` and from Bit OT
@@ -70,8 +69,8 @@ instantiates both subroutines (`fHComAnd (mulExtCap cap)` and
   `cap κ * (κ + 2) * 2⁻¹ ^ (κ + 1)` for every `cap : ℕ → ℕ`.
 * `Cslib.Crypto.Protocols.UC.realizes_hComMul`: unconditional asymptotic UC realization
   `Realizes (hComMulProtocol cap) (fHComMul cap)` for `PolynomiallyBounded cap`.
-* `Cslib.Crypto.Protocols.UC.hComMulProtocolOfFot_polyBounded`: explicit polynomial call-budget
-  bound for `hComMulProtocolOfFot cap` when `cap κ ≤ pCap.eval κ`.
+* `Cslib.Crypto.Protocols.UC.hComMulProtocolOfFot_polyBounded`: capacity-independent polynomial
+  call-budget bound for `hComMulProtocolOfFot cap`.
 * `Cslib.Crypto.Protocols.UC.realizes_hComMul_of_fot`: unconditional end-to-end bit-OT-hybrid
   UC realization `Realizes (hComMulProtocolOfFot cap) (fHComMul cap)` for
   `PolynomiallyBounded cap`.
@@ -184,39 +183,20 @@ theorem realizes_hComMul {cap : ℕ → ℕ} (hcap : PolynomiallyBounded cap) :
 abbrev hComMulProtocolOfFot (cap : ℕ → ℕ) :=
   composeHetFamily (hComMulHybrid cap) (hComMulFotSubs cap)
 
-private theorem mulExtCap_le_poly {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) (κ : ℕ) :
-    mulExtCap cap κ ≤ (pCap * (4 * Polynomial.X ^ 2 + 10 * Polynomial.X + 8)).eval κ := by
-  have hc := hcap κ
-  simp only [mulExtCap, mulSlotStride, mulOTLen, mulCheckReps, Polynomial.eval_mul,
-    Polynomial.eval_add, Polynomial.eval_pow, Polynomial.eval_X, Polynomial.eval_ofNat]
-  nlinarith
-
-private theorem mulOTLen_le_poly (κ : ℕ) :
-    mulOTLen κ ≤ (2 * Polynomial.X + 3).eval κ := by
-  simp only [mulOTLen, mulCheckReps, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_X,
-    Polynomial.eval_ofNat]
-  omega
-
-/-- Explicit polynomial call-budget bound for `hComMulProtocolOfFot cap` when
-`cap κ ≤ pCap.eval κ`. -/
-theorem hComMulProtocolOfFot_polyBounded {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) :
-    let pExt := pCap * (4 * Polynomial.X ^ 2 + 10 * Polynomial.X + 8)
-    let pHCom2 :=
-      6 * ((8 * Polynomial.X + 3) * (16 * ((2 * Polynomial.X + 1) * pExt) + 22 * Polynomial.X + 13))
-        + 2
+/-- Capacity-independent polynomial call-budget bound for `hComMulProtocolOfFot cap`. -/
+theorem hComMulProtocolOfFot_polyBounded (cap : ℕ → ℕ) :
+    let pHCom2 : Polynomial ℕ := 240 * Polynomial.X + 86
     let pSub := (3 * Polynomial.X + 5) * (pHCom2 + 1) + pHCom2
     (hComMulProtocolOfFot cap).PolyBounded
       (((4 * Polynomial.X + 8) + 1) * (Polynomial.C 2 * pSub + 1) + Polynomial.C 2 * pSub) := by
-  intro pExt pHCom2 pSub
+  intro pHCom2 pSub
   refine composeHetFamily_polyBounded (hComMulHybrid_polyBounded cap) fun j => ?_
   fin_cases j
-  · exact hComAndProtocolOfFot_polyBounded (mulExtCap_le_poly hcap)
-  · exact (dynStringOTProtocol_polyBounded MulOTSID mulOTLen_le_poly).mono fun κ => by
-      simp only [pSub, pHCom2, pExt, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_pow,
+  · exact hComAndProtocolOfFot_polyBounded (mulExtCap cap)
+  · exact (dynStringOTProtocol_polyBounded MulOTSID mulOTLen).mono fun κ => by
+      simp only [pSub, pHCom2, Polynomial.eval_add, Polynomial.eval_mul,
         Polynomial.eval_X, Polynomial.eval_one, Polynomial.eval_ofNat]
-      nlinarith [Nat.zero_le (16 * ((2 * κ + 1) * (pCap.eval κ * (4 * κ ^ 2 + 10 * κ + 8))))]
+      nlinarith
 
 /-- Unconditional end-to-end UC realization of `fHComMul cap` from bidirectional 1-out-of-2 bit OT
 (`fot Bool` and `(fot Bool).embedPair 1 0 _`), with authenticated-channel wire guards inherited
@@ -224,25 +204,21 @@ from `hComAndProtocolOfFot`, whenever `PolynomiallyBounded cap` (zero computatio
 call-bounded static-corruption pull-only UC model). -/
 theorem realizes_hComMul_of_fot {cap : ℕ → ℕ} (hcap : PolynomiallyBounded cap) :
     Realizes (hComMulProtocolOfFot cap) (fHComMul cap) := by
-  obtain ⟨pCap, hpCap⟩ := hcap.exists_polynomial_le
-  let pExt := pCap * (4 * Polynomial.X ^ 2 + 10 * Polynomial.X + 8)
-  let pHCom2 :=
-    6 * ((8 * Polynomial.X + 3) * (16 * ((2 * Polynomial.X + 1) * pExt) + 22 * Polynomial.X + 13))
-      + 2
+  let pHCom2 : Polynomial ℕ := 240 * Polynomial.X + 86
   let pSub : Fin 2 → Polynomial ℕ
     | 0 => (3 * Polynomial.X + 5) * (pHCom2 + 1) + pHCom2
-    | 1 => 48 * (2 * Polynomial.X + 3) + 66 * Polynomial.X + 41
+    | 1 => 2
   refine Emulates.trans
     (Emulates.composeHetFamily (hComMulHybrid_polyBounded cap) (pπ := pSub)
       (fun j => by
         fin_cases j
-        · exact hComAndProtocolOfFot_polyBounded (mulExtCap_le_poly fun κ => (hpCap κ).2)
-        · exact dynStringOTProtocol_polyBounded MulOTSID mulOTLen_le_poly)
+        · exact hComAndProtocolOfFot_polyBounded (mulExtCap cap)
+        · exact dynStringOTProtocol_polyBounded MulOTSID mulOTLen)
       (hComMulIdealSubs_polyBounded cap)
       (fun j => by
         fin_cases j
         · exact realizes_hComAnd_of_fot (mulExtCap_polynomiallyBounded hcap)
-        · exact realizes_dynStringOT_of_fot MulOTSID mulOTLen_polynomiallyBounded))
+        · exact realizes_dynStringOT_of_fot MulOTSID mulOTLen))
     (realizes_hComMul hcap)
 
 /-! ### Checked boundary and non-vacuity witnesses -/

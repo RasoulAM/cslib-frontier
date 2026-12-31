@@ -150,7 +150,7 @@ register_result "murota-integer-schedule-distance-representation" where
   review := .agentReviewed
   reviewNote := "Independent Codex source check at 4b488a5d2780 against Murota (SIAM, 2003), \
     p. 124 (PDF p. 143), Proposition 5.3, equation (5.8), and its proof. Evidence: \
-    https://github.com/brandonweeks/cslib-frontier/commit/8ae7bec5460aefbeb112205971c95f902ce49ebc."
+    https://github.com/cslib-community/cslib-frontier/commit/8ae7bec5460aefbeb112205971c95f902ce49ebc."
   scope := "For every nonempty family of integer schedules, the least upper bounds of the \
     target-minus-source differences in WithTop ℤ have zero diagonal and satisfy the directed \
     triangle inequality. On a finite vertex type, pointwise min and max closure and uniform \
@@ -171,7 +171,7 @@ register_result "murota-integer-stn-difference-cost" where
   review := .agentReviewed
   reviewNote := "Independent Codex source review at d6c2d62492f0 against Murota (SIAM, 2003), \
     printed pp. 95, 177, 183–184. Evidence \
-    https://github.com/brandonweeks/cslib-frontier/commit/c891aa62fc4eaba44a9a88cfd01421e676b05fbe."
+    https://github.com/cslib-community/cslib-frontier/commit/c891aa62fc4eaba44a9a88cfd01421e676b05fbe."
   scope := "The source correspondence is for finite time-point sets. The hard difference bounds \
     admit an integer schedule. The real penalties are finite everywhere on the integers with \
     nondecreasing first differences. The cost is proper, is \
@@ -199,7 +199,7 @@ register_result "murota-anchored-integer-stn-local-optimality" where
   review := .agentReviewed
   reviewNote := "Independent Codex source review at fb50f0f9ecbf against Murota (SIAM, 2003), \
     printed pp. 178 and 185. Evidence \
-    https://github.com/brandonweeks/cslib-frontier/commit/73a5653e431095eafea5c8e69bca81ebc9428d28."
+    https://github.com/cslib-community/cslib-frontier/commit/73a5653e431095eafea5c8e69bca81ebc9428d28."
   scope := "The reference event is the extra lift coordinate in (7.2), and fixing it to zero \
     gives the L-natural-convex function on the finite free-event set in (7.20). Uniform shift \
     invariance identifies the full cost with the lift of this slice by subtracting the \
@@ -228,6 +228,23 @@ register_result "bounded-integer-stn-difference-cost-descent" where
     chooses a steepest move by minimizing two submodular set functions. The entry records \
     correctness for the executable STN specialization and claims no Murota endpoint, running \
     time, or historical novelty."
+
+register_result "integer-stn-weighted-window-tight-flow" where
+  title := "Flow on tight window arcs certifies weighted widths on integer STNs"
+  topic := "graph algorithms"
+  original := true
+  sources := []
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.weightedWidthFromConstraints_eq_of_tight_flow]
+  review := .recorded
+  reviewNote := "Independent STN formulation and window application. Murota, Discrete Convex \
+    Analysis (SIAM, 2003), Section 7.3, provides background for the difference-cost model."
+  scope := "Balanced real prices between the allowed neighboring slopes certify a \
+    difference-cost optimum. In the window application a feasible endpoint potential and \
+    nonnegative integral flow supported on tight original window arcs certify any returned \
+    weighted width. The certificate uses indexed arcs and can be checked before computing \
+    shortest distances or a transport optimum. Existence of certificates and convex-flow \
+    duality remain separate."
 
 register_result "morris-stn-dispatchability" where
   title := "A simple temporal network is dispatchable iff joined time-points have vee-paths \

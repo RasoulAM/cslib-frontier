@@ -1224,19 +1224,9 @@ theorem exists_scopedSim_goro_offlineCheck_zero_eval_eq (outBits : ℕ) (keyLen 
     ENNReal.coe_div (by positivity), ENNReal.coe_one, ENNReal.coe_pow, ENNReal.coe_ofNat]
   have hroute : routeAccess S κ {0} = zeroCallGlobalSim (GSpec := GOROSpec outBits) outBits :=
     congrArg (Machine.mk _ _) (funext fun _ => funext fun _ => ProbOracleComp.simulate_pure _ _)
-  have henv : goroOfflineCheckEnv outBits = globalOfflineCheckEnv (GSpec := GOROSpec outBits)
-      (fun q => (.environment, .hash () q)) (fun _ => List.ofFn) := by
-    funext _ _
-    simp only [goroOfflineCheckEnv, goroOfflineCheckEnvAuth, bindEnv, rename, globalOfflineCheckEnv,
-      ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample, ProbOracleComp.simulate_query,
-      onRight_inl]
-    refine congrArg _ (funext fun _ => congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
-      congrArg _ (funext fun r => ?_))))
-    rcases r with _ | (((_ | ⟨_, _⟩) | _ | _ | _) | _) <;>
-      simp [ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, onRight_inr]
   change (GlobalExec (goroSetup outBits) (fapakeUniform keyLen).toGlobalProtocol
     (fun _ _ => routeAccess S κ {0}) {0} (goroOfflineCheckEnv outBits) κ z).eval true = _
-  rw [hroute, henv]
+  rw [hroute, goroOfflineCheckEnv_eq]
   refine eval_globalExec_zeroCallSim (goroSetup outBits) keyLen _ _ outBits κ z
     (ObsState.empty : ObsState Unit (GOROVal outBits)) rfl fun q => ?_
   rw [show Machine.closeEval (((goroSetup outBits κ).handle (.environment, .hash () q)).run

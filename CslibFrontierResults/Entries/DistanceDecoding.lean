@@ -27,7 +27,7 @@ register_result "distance-decoding-with-erasures" where
   reviewNote := "Independent agent codex-erasure-source-1 (Codex GPT-6, authoring \
     fleet) checked Roth, Introduction to Coding Theory, Cambridge 2006, corrected reprint \
     2007, §1.5.3, Theorem 1.7, pp. 16–17. See \
-    https://github.com/brandonweeks/cslib-frontier/commit/65a72ebf24fb6ede2d4f552fd6b3f8e2ed4f7e9a"
+    https://github.com/cslib-community/cslib-frontier/commit/65a72ebf24fb6ede2d4f552fd6b3f8e2ed4f7e9a"
   scope := "One decoder works for every number ρ of erasures with 2τ(ρ) + σ(ρ) + ρ below \
     the minimum distance. It returns the transmitted codeword for at most τ(ρ) errors \
     outside the erasures and signals failure for the next σ(ρ) errors. Erased input \

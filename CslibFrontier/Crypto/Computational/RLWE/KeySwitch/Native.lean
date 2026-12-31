@@ -81,6 +81,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.keySwitchWithResidues_zero_q0`: at `q = 0`, `keySwitchWithResidues` returns
+  `(List.replicate d 0, List.replicate d 0)` whenever the padded body is `List.replicate d 0`.
 * `Cslib.Crypto.RLWE.polyDecompResidues_eq`, `Cslib.Crypto.RLWE.ctAddResidues_eq`,
   `Cslib.Crypto.RLWE.ctSubResidues_eq`, `Cslib.Crypto.RLWE.ctNegResidues_eq`,
   `Cslib.Crypto.RLWE.ctScalarMulResidues_eq`,
@@ -112,7 +114,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.computableInPolyTime_rgswCMuxResidues`:
   uniform polynomial-time Turing machine witnesses.
 * `Cslib.Crypto.RLWE.polyResidues_zero`, `Cslib.Crypto.RLWE.ctResidues_zero`,
-  `Cslib.Crypto.RLWE.negResidues_polyResidues`,
+  `Cslib.Crypto.RLWE.ctResidues_one`, `Cslib.Crypto.RLWE.negResidues_polyResidues`,
   `Cslib.Crypto.RLWE.padResidues_polyResidues`, `Cslib.Crypto.RLWE.kskResidues_map_fst`,
   `Cslib.Crypto.RLWE.kskResidues_map_snd`, `Cslib.Crypto.RLWE.negacyclicInnerResidues_castPoly`,
   `Cslib.Crypto.RLWE.galoisAutomorphResidues_mod_polyResidues`: auxiliary residue-list projection,
@@ -322,6 +324,31 @@ theorem polyResidues_zero {d q : ℕ} :
 theorem ctResidues_zero {d q : ℕ} :
     ctResidues (0 : Ciphertext d q) = (List.replicate d 0, List.replicate d 0) :=
   Prod.ext polyResidues_zero polyResidues_zero
+
+/-- At `q = 0`, `keySwitchWithResidues` equals `(List.replicate d 0, List.replicate d 0)` whenever
+the padded body is `List.replicate d 0` (since `subResidues 0` truncates `(0 - v) % 0` to `0`). -/
+theorem keySwitchWithResidues_zero_q0 (d : ℕ) (u : List (List ℕ))
+    (ksk : List (List ℕ × List ℕ)) (ct : List ℕ × List ℕ)
+    (hbody : padResidues d 0 ct.2 = List.replicate d 0) :
+    keySwitchWithResidues d 0 u ksk ct = (List.replicate d 0, List.replicate d 0) := by
+  have hsub (l : List ℕ) (hl : l.length = d) :
+      subResidues 0 (List.replicate d 0) l = List.replicate d 0 :=
+    List.ext_getElem (by simp [subResidues, hl]) fun _ _ _ => by simp [subResidues]
+  dsimp only [keySwitchWithResidues]
+  rw [hbody, hsub _ (by simp [negacyclicInnerResidues]),
+    hsub _ (by simp [negacyclicInnerResidues])]
+
+/-- `ctResidues` maps the unit ciphertext `⟨0, 1⟩` over `ZMod q` to
+`(List.replicate d 0, (1 % q) :: List.replicate (d - 1) 0)` for any nonzero degree `d`. -/
+theorem ctResidues_one {d q : ℕ} (hd : d ≠ 0) :
+    ctResidues (⟨0, 1⟩ : Ciphertext d q) =
+      (List.replicate d 0, (1 % q) :: List.replicate (d - 1) 0) := by
+  refine Prod.ext polyResidues_zero ?_
+  cases d with
+  | zero => exact absurd rfl hd
+  | succ d =>
+    refine List.ext_getElem (by simp [ctResidues, polyResidues]) fun i _ _ => ?_
+    cases i <;> simp [ctResidues, polyResidues, Negacyclic.coeffs_one, ZMod.val_one_eq_one_mod]
 
 /-- Subtracting `polyResidues f` from `List.replicate d 0` modulo `q` equals `polyResidues (-f)`. -/
 theorem negResidues_polyResidues {d q : ℕ} [NeZero q] (f : Fin d → ZMod q) :

@@ -22,7 +22,6 @@ import CslibFrontier.Foundations.Data.MvPolynomial.HessianChainRule
 import CslibFrontier.Foundations.Data.MvPolynomial.IndividualDegreeEval
 import CslibFrontier.Foundations.Data.MvPolynomial.PolynomialEvaluationBounds
 import CslibFrontier.Foundations.Data.Polynomial.Chebyshev
-import CslibFrontier.Foundations.Data.Polynomial.CoeffNorm1
 import CslibFrontier.Foundations.Data.Polynomial.LagrangeEval
 import CslibFrontier.Tactic.FinIndex
 import CslibFrontier.Tactic.NatDegree
@@ -180,35 +179,6 @@ private theorem abs_eval_le_eval_T_of_abs_eval_le_one {d : ℕ} {h : ℝ[X]} (hd
   exact abs_le.mpr ⟨neg_le.mp (by
       simpa only [eval_neg] using bound (-h) (by simpa using hdeg) fun t ht => by
         simpa using hbd t ht), bound h hdeg hbd⟩
-
-/-- `ℓ₁` coefficient norm of the integer Chebyshev polynomial `T_r` is at most `3 ^ r`. -/
-private theorem coeffNorm1_T_le : ∀ r : ℕ, (Polynomial.Chebyshev.T ℤ r).coeffNorm1 ≤ 3 ^ r
-  | 0 => by simp [Polynomial.coeffNorm1_one]
-  | 1 => by
-    rw [Nat.cast_one, Polynomial.Chebyshev.T_one, ← mul_one (X : ℤ[X]),
-      Polynomial.coeffNorm1_X_mul, Polynomial.coeffNorm1_one]
-    omega
-  | m + 2 => by
-    rw [Nat.cast_add, Nat.cast_ofNat, Polynomial.Chebyshev.T_add_two, ← Nat.cast_succ,
-      show (2 : ℤ[X]) * X * Polynomial.Chebyshev.T ℤ ((m + 1 : ℕ) : ℤ) =
-        C 2 * (X * Polynomial.Chebyshev.T ℤ ((m + 1 : ℕ) : ℤ)) by rw [map_ofNat, mul_assoc]]
-    refine (Polynomial.coeffNorm1_sub_le _ _).trans ?_
-    have h1 := Polynomial.coeffNorm1_C_mul_le (2 : ℤ)
-      (X * Polynomial.Chebyshev.T ℤ ((m + 1 : ℕ) : ℤ))
-    rw [Polynomial.coeffNorm1_X_mul] at h1
-    change _ ≤ 2 * _ at h1
-    have := coeffNorm1_T_le (m + 1)
-    have := coeffNorm1_T_le m
-    have : 3 ^ (m + 2) = 3 * 3 ^ (m + 1) := pow_succ' 3 (m + 1)
-    have : 3 ^ m ≤ 3 ^ (m + 1) := Nat.pow_le_pow_right (by omega) (Nat.le_succ m)
-    omega
-
-private theorem abs_coeff_T_le (r k : ℕ) :
-    |(Polynomial.Chebyshev.T ℝ r).coeff k| ≤ (3 : ℝ) ^ r := by
-  rw [← Polynomial.Chebyshev.map_T (Int.castRingHom ℝ) r, Polynomial.coeff_map, Int.coe_castRingHom]
-  simpa only [Nat.cast_natAbs, Int.cast_abs, Nat.cast_pow, Nat.cast_ofNat] using
-    (Nat.cast_le (α := ℝ)).mpr
-      ((Polynomial.natAbs_coeff_le_coeffNorm1 _ k).trans (coeffNorm1_T_le r))
 
 /-- Every real polynomial of degree at most `k` is a real linear combination of `T_0, …, T_k`. -/
 private theorem exists_chebyshev_expansion_poly (k : ℕ) (p : ℝ[X]) (hp : p.natDegree ≤ k) :
@@ -484,7 +454,8 @@ private theorem abs_coeff_tensorChebyshev_le {L d : ℕ} {b : Fin L → Fin (d +
   rw [hcoeff_eq, Finset.abs_prod]
   calc ∏ j : Fin L, |(Polynomial.Chebyshev.T ℝ (b j).val).coeff (a j)|
       ≤ ∏ j : Fin L, (3 : ℝ) ^ (b j).val :=
-        prod_le_prod₀ (fun _ _ => abs_nonneg _) fun j _ => abs_coeff_T_le _ _
+        prod_le_prod₀ (fun _ _ => abs_nonneg _) fun j _ =>
+          Cslib.ForMathlib.Polynomial.Chebyshev.abs_coeff_T_le _ _
     _ = (3 : ℝ) ^ ∑ j : Fin L, (b j).val := Finset.prod_pow_eq_pow_sum _ _ _
     _ ≤ (3 : ℝ) ^ d := pow_le_pow_right₀ (by norm_num) hb
 

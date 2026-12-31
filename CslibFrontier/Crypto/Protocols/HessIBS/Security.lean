@@ -50,7 +50,7 @@ alongside `Pairing.BLSSecurity`).
    equal-index forks automatically share `(id*, msg*, r*)` for a direct reduction to native BLS
    EUF-CMA (`PrimeOrderGroupFamily.CoCDH.eufCma_blsNativeROMScheme`).
 2. **Asymmetric Type-3 pairing with fixed `p₁ = g₀` under `CoCDH`:** formulated over a
-   `DecodablePairingGroupFamily` `(G₀, G₁, GT)` with `p₁ = P.G₀.generator d` and
+   `BiDecodablePairingGroupFamily` `(G₀, G₁, GT)` with `p₁ = P.G₀.generator d` and
    `g₂ = P.G₁.generator d` (`toParams`) under `PrimeOrderGroupFamily.CoCDH`, rather than Hess's
    symmetric `G₁ = G₂` pairing with arbitrary `P₁ ∈ G₁*` under CDH.
 3. **Deterministic polynomial-time group description family:** `CoCDH.hessIBSEufIdCma` fixes a
@@ -58,10 +58,11 @@ alongside `Pairing.BLSSecurity`).
    (`PMF.pure (description n)`), inherited from `CoCDH.eufCma_blsNativeROMScheme` (and used by
    `hessToBlsForger` to compute `description n` from `(n, mpkWord)`), rather than a randomized
    group-generation algorithm.
-4. **Approximate-uniform `sampleExp` key and nonce sampling:** master setup
-   (`hessSetupWord = P.G₁.toFamily.schnorrSigKeyGen`) and signing nonces (`P.G₀.sampleExp n d`)
-   use `sampleExp` (within `1 / 2 ^ n` statistical distance of uniform on `ZMod q`) rather than
-   exact uniform draws on `ZMod q`.
+4. **Approximate-uniform nonzero key and nonce sampling:** master setup
+   (`hessSetupWord = P.G₁.toFamily.nonzeroSigKeyGen`) and signing nonces
+   (`P.G₀.sampleNonzeroExp n d`) draw nonzero exponents in `{1, ..., q - 1}` (within `1 / 2 ^ n`
+   statistical distance of uniform on `(ZMod q)ˣ`, hence `1 / q + 1 / 2 ^ n` of uniform on
+   `ZMod q`), rather than exact uniform draws on `ZMod q`.
 
 ## Proof architecture
 
@@ -159,14 +160,15 @@ private def hessSavedProg (P : PairingGroupFamily) (d : P.G₀.Desc)
     (coins.take (c * (inp.length + 1) ^ e)) inp
 
 /-- Verify `(msg, sigW)` under native BLS and check freshness against `ext`. -/
-private noncomputable def hessBlsVerifyFresh (P : DecodablePairingGroupFamily) (d : P.G₀.Desc)
+private noncomputable def hessBlsVerifyFresh (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     (s : ZMod (P.G₀.order d)) (msg sigW : List Bool) (ext : List (List Bool)) :
     OracleComp (fun _ : List Bool => P.G₀.Carrier d) Bool :=
   (fun ver => ver && !ext.contains msg) <$>
-    (P.blsNativeROMScheme 0 d).verify (P.G₁.encode d (s • P.G₁.generator d)) msg sigW
+    (P.toDecodablePairingGroupFamily.blsNativeROMScheme 0 d).verify
+      (P.G₁.encode d (s • P.G₁.generator d)) msg sigW
 
 /-- Two-pass + BLS-verify `H₁`-only program matching `hessToBlsForger` on ideal banks. -/
-private noncomputable def hessTwoPassH1Prog (P : DecodablePairingGroupFamily) (d : P.G₀.Desc)
+private noncomputable def hessTwoPassH1Prog (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     (s : ZMod (P.G₀.order d)) {B : ℕ} (simA simV : Fin B → ZMod (P.G₀.order d))
     (h2₁ h2₂ : Fin (B + 1) → ZMod (P.G₀.order d))
     (prog : OracleComp (fun _ : HessOracleOp × List Bool => List Bool) (List Bool)) :
@@ -193,7 +195,7 @@ private theorem tag_eq_of_validIndex {B len t : ℕ} {j : Fin (B + 1)}
 /-- **Deterministic fork extraction**: whenever `Probability.Forking.onTapes` succeeds on
 `OracleComp.forkingAlgorithm 0 (B + 1) (hessH2ForkProg ...)`, `hessTwoPassH1Prog` evaluates to
 `true` under `OracleComp.evalPure f`. -/
-private theorem evalPure_hessTwoPassH1Prog_of_fork (P : DecodablePairingGroupFamily)
+private theorem evalPure_hessTwoPassH1Prog_of_fork (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) (s : ZMod (P.G₀.order d)) {B : ℕ}
     (simA simV : Fin B → ZMod (P.G₀.order d)) (f : List Bool → P.G₀.Carrier d)
     (prog : OracleComp (fun _ : HessOracleOp × List Bool => List Bool) (List Bool))
@@ -202,18 +204,13 @@ private theorem evalPure_hessTwoPassH1Prog_of_fork (P : DecodablePairingGroupFam
       (OracleComp.forkingAlgorithm 0 (B + 1)
         (fun _ : Unit => hessH2ForkProg P d s simA simV f prog)) () h2₁ h2₂).isSome = true) :
     OracleComp.evalPure f (hessTwoPassH1Prog P d s simA simV h2₁ h2₂ prog) = true := by
-  obtain ⟨⟨j₀, out₁, out₂⟩, hsome⟩ := Option.isSome_iff_exists.mp hfork
+  obtain ⟨⟨j, out₁, out₂⟩, hsome⟩ := Option.isSome_iff_exists.mp hfork
   dsimp only [Probability.Forking.onTapes, OracleComp.forkingAlgorithm] at hsome
-  cases hidx₁ : OracleComp.validIndex (B + 1) _ _ with
-  | none =>
-      rw [hidx₁] at hsome
-      cases hsome
-  | some j =>
-      rw [hidx₁] at hsome
-      dsimp only at hsome
+  split at hsome
+  · cases hsome
+  next j' hidx₁ =>
       split_ifs at hsome with h3
-      rcases Prod.mk.inj (Option.some.inj hsome) with ⟨rfl, h12⟩
-      rcases Prod.mk.inj h12 with ⟨rfl, rfl⟩
+      obtain ⟨rfl, rfl, rfl⟩ := Option.some.inj hsome
       set h2S := Probability.Forking.splice j h2₁ h2₂ with hh2S
       let o (h2 : Fin (B + 1) → ZMod (P.G₀.order d)) :=
         OracleComp.runWithAnswers 0 (hessH2ForkProg P d s simA simV f prog) (List.ofFn h2)
@@ -229,20 +226,24 @@ private theorem evalPure_hessTwoPassH1Prog_of_fork (P : DecodablePairingGroupFam
         exact tag_eq_of_validIndex hidx
       have htag₁ := htag h2₁ hidx₁
       have htag₂ := htag h2S h3.1
-      obtain ⟨sig₁, msg₁, hdec₁, hver₁, hne₁, hq₁⟩ :=
+      obtain ⟨sig₁, msg₁, rW₁, hdec₁, hrec₁, hver₁, hne₁, hq₁⟩ :=
         (hessH2ForkProg_runWithAnswers_spec P d s simA simV f prog h2₁ rfl).2 j htag₁
-      obtain ⟨sig₂, msg₂, hdec₂, hver₂, hne₂, hq₂⟩ :=
+      obtain ⟨sig₂, msg₂, rW₂, hdec₂, hrec₂, hver₂, hne₂, hq₂⟩ :=
         (hessH2ForkProg_runWithAnswers_spec P d s simA simV f prog h2S rfl).2 j htag₂
       have hqEq : (o h2₁).2[j.val]? = (o h2S).2[j.val]? := by
         simpa only [List.getElem?_take, Nat.lt_succ_self, ↓reduceIte] using
           congrArg (·[j.val]?) htake
-      obtain ⟨hidEq, _, hrec⟩ := encodeHashPoint_eq_iff.mp
+      obtain ⟨hidEq, _, hrEq⟩ := encodeHashPoint_eq_iff.mp
         (Option.some.inj (hq₁.symm.trans (hqEq.trans hq₂)))
-      have hextr := hessExtractKeyWord_of_fork P d s _ hver₁ hver₂
+      obtain ⟨mpk, _, _, _, hmpk₀, hqid₀, hmpkEnc, hqidEnc, _⟩ :=
+        (hessRecoverCommitWord_eq_some_iff P d _ _ _ _ rW₁).mp hrec₁
+      have hs : s ≠ 0 := fun hs0 =>
+        hmpk₀ ((P.G₁.encode_injective d hmpkEnc).symm.trans (by rw [hs0, zero_smul]))
+      have hextr := hessExtractKeyWord_of_fork P d hs (P.G₀.encode_injective d hqidEnc ▸ hqid₀)
+        hver₁ hver₂
         (by
-          rw [hdec₁, hdec₂]
-          rw [← hidEq] at hrec
-          exact hrec)
+          simp only [hdec₁, hdec₂, Params.mpk, toParams, hrec₁, hrEq]
+          rw [hidEq, hrec₂])
         (by simpa [h2S, Probability.Forking.splice] using h3.2)
       rw [hdec₁, hdec₂] at hextr
       have he (h2 : Fin (B + 1) → ZMod (P.G₀.order d)) :
@@ -250,15 +251,14 @@ private theorem evalPure_hessTwoPassH1Prog_of_fork (P : DecodablePairingGroupFam
         dsimp only [o]
         rw [hessPassH1Prog, evalPure_evalH2Tape, hessH2ForkProg, OracleComp.runWithAnswers_map]
       have hfresh : (!((o h2S).1.2.2 ++ (o h2₁).1.2.2).contains (o h2₁).1.2.1.idStar) = true := by
-        dsimp only [o]
-        simp only [Bool.not_eq_true', Bool.eq_false_iff, ne_eq, List.contains_iff_mem,
+        simp only [o, Bool.not_eq_true', Bool.eq_false_iff, ne_eq, List.contains_iff_mem,
           List.mem_append, not_or]
         exact ⟨hidEq ▸ hne₂, hne₁⟩
       simp only [hessTwoPassH1Prog, OracleComp.evalPure_bind, he, htag₁, Nat.succ_pos,
         Nat.add_sub_cancel, j.isLt, and_self, ↓reduceDIte, Fin.eta, ← hh2S, hessBlsVerifyFresh,
         DecodablePairingGroupFamily.blsNativeROMScheme, OracleComp.evalPure_map,
         OracleComp.evalPure_query, hfresh]
-      dsimp only [o]
+      dsimp only [o] at hextr ⊢
       simp only [hextr, P.pairEncoded_encode, map_smul, LinearMap.smul_apply, decide_true,
         Bool.and_true]
       exact P.toDecodableG₀.isElem_encode d _
@@ -273,7 +273,7 @@ private theorem runCoins_probQuery_eq_liftRight {k : ℕ} {Control : Type}
     Turing.MultiTapePTM.interpret_runCoins]
   rfl
 
-private theorem runWith_blsLogged_hessForkLoop_bind (P : DecodablePairingGroupFamily)
+private theorem runWith_blsLogged_hessForkLoop_bind (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)] (s : ZMod (P.G₀.order d)) {B rem : ℕ}
     (n : ℕ) (coins : List Bool)
     (simA simV : Fin B → ZMod (P.G₀.order d)) (h2 : Fin (B + 1) → ZMod (P.G₀.order d))
@@ -290,7 +290,7 @@ private theorem runWith_blsLogged_hessForkLoop_bind (P : DecodablePairingGroupFa
       (((OracleComp.interpret
         (OracleComp.sumHandler
           (fun m => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin m)))
-          (hessForkStep P.toPairingGroupFamily caller))
+          (hessForkStep P caller))
         (OracleComp.liftRight prog)).run st) >>=
         fun p => hessForkFinish P caller p.1 p.2) (pairs, h1)).map
       (fun p => (p.1, p.2.2, p.2.1.map Prod.fst)) =
@@ -299,9 +299,8 @@ private theorem runWith_blsLogged_hessForkLoop_bind (P : DecodablePairingGroupFa
       (fun p => (p.1.1, p.2, p.1.2 ++ base)) := by
   intro caller
   have : NeZero (P.G₀.order d) := ⟨(P.G₀.prime_order d).ne_zero⟩
-  have hval (v : ZMod (P.G₀.order d)) : (v.val % P.G₀.order d).bits = P.G₀.encScalar d v := by
-    rw [Nat.mod_eq_of_lt (ZMod.val_lt v)]
-    rfl
+  have hval (v : ZMod (P.G₀.order d)) : (v.val % P.G₀.order d).bits = P.G₀.encScalar d v :=
+    congrArg Nat.bits (Nat.mod_eq_of_lt v.val_lt)
   simp only [OracleComp.interpret_sumHandler_liftRight]
   induction hb generalizing st pairs h1 with
   | pure out _ =>
@@ -310,17 +309,21 @@ private theorem runWith_blsLogged_hessForkLoop_bind (P : DecodablePairingGroupFa
       rw [evalH2Tape_query_inl_bind]
       simp only [runWith_norm, PairingGroupFamily.blsLoggedWordHandler, rhl_inline]
       peel_binds qh
-      dsimp only [Function.comp_def, Prod.map, id, caller]
+      dsimp only [Function.comp_def, Prod.map, id, caller, hessForkFinishPost]
       rw [List.take_of_length_le (P.G₀.length_encode_le_elemLenBound d qh.1), hlog]
-      dsimp only [hessForkFinishPost]
-      cases hfind : st.h2Table.find? _ with
-      | some e => simp only [evalH2Tape_pure, runWith_norm, rhl_inline]
-      | none =>
-          have hlt : st.h2Count < B + 1 := by omega
-          rw [map_eq_bind_pure_comp, bind_assoc, evalH2Tape_query_inr_bind,
-            List.drop_eq_getElem_cons (by simp [hlt]), List.getElem_ofFn]
-          simp only [List.getElem?_ofFn, hlt, ↓reduceDIte, hval, List.headD_cons, evalH2Tape_pure,
-            runWith_norm, rhl_inline]
+      cases hrec : hessRecoverCommitWord P d (P.G₁.encode d (s • P.G₁.generator d))
+          (P.G₀.encode d qh.1) (hessPairDecoder.decode (hessTripleDecoder.decode out).2.2).1
+          (hessPairDecoder.decode (hessTripleDecoder.decode out).2.2).2 with
+      | none => simp only [evalH2Tape_pure, runWith_norm, rhl_inline]
+      | some rWord =>
+          dsimp only
+          cases hfind : st.h2Table.find? _ with
+          | some e => simp only [evalH2Tape_pure, runWith_norm, rhl_inline]
+          | none =>
+              rw [map_eq_bind_pure_comp, bind_assoc, evalH2Tape_query_inr_bind,
+                List.drop_eq_getElem_cons (by simp; omega), List.getElem_ofFn]
+              simp only [List.getElem?_ofFn, show st.h2Count < B + 1 by omega, ↓reduceDIte, hval,
+                List.headD_cons, evalH2Tape_pure, runWith_norm, rhl_inline]
   | liftBind req k rem _ ih =>
       rcases req with ⟨op, w⟩
       simp only [OracleComp.run_interpret_bind, OracleComp.run_interpret_query, bind_assoc,
@@ -355,7 +358,7 @@ private theorem runWith_blsLogged_hessForkLoop_bind (P : DecodablePairingGroupFa
                     st.extracted, st.signed, st.h2Count + 1, st.used + 1⟩
                   pairs h1 (by dsimp only; omega) hlog
 
-private theorem runWith_blsLogged_hessForkPass (P : DecodablePairingGroupFamily) (d : P.G₀.Desc)
+private theorem runWith_blsLogged_hessForkPass (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] (s : ZMod (P.G₀.order d))
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control HessOracleOp)
     {B c e : ℕ} (n : ℕ) (coins : List Bool)
@@ -380,7 +383,7 @@ private theorem runWith_blsLogged_hessForkPass (P : DecodablePairingGroupFamily)
       (hessSavedProg P.toPairingGroupFamily d machine c e n s coins) hb
       ⟨[], [], [], 0, 0⟩ pairs h1 (pairs.map Prod.fst) (by simp) rfl
 
-private theorem hessForkPass_mod_eq (P : DecodablePairingGroupFamily)
+private theorem hessForkPass_mod_eq (P : BiDecodablePairingGroupFamily)
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control HessOracleOp)
     (c e : ℕ) (caller : HessForkCaller P.toPairingGroupFamily) :
     let q := P.G₀.order caller.groupParameters
@@ -398,8 +401,7 @@ private theorem hessForkPass_mod_eq (P : DecodablePairingGroupFamily)
   have hgetD (l : List ℕ) (i : ℕ) : (l.map (· % q)).getD i 0 % q = l.getD i 0 % q := by
     simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
     cases l[i]? <;> simp
-  have hstep : hessForkStep P.toPairingGroupFamily caller =
-      hessForkStep P.toPairingGroupFamily caller' := by
+  have hstep : hessForkStep P caller = hessForkStep P caller' := by
     funext ⟨op, w⟩ st
     cases op with
     | hashId | extract => rfl
@@ -422,13 +424,19 @@ private theorem hessForkPass_mod_eq (P : DecodablePairingGroupFamily)
     congr 1
     funext qidW
     dsimp only [hessForkFinishPost, caller']
-    cases st.h2Table.find? _ with
-    | some _ => rfl
-    | none => cases h : caller.h2Bank[st.h2Count]? <;> simp [List.getElem?_map, h, q]
+    cases hessRecoverCommitWord P caller.groupParameters caller.mpkWord qidW
+        (hessPairDecoder.decode (hessTripleDecoder.decode outWord).2.2).1
+        (hessPairDecoder.decode (hessTripleDecoder.decode outWord).2.2).2 with
+    | none => rfl
+    | some _ =>
+        dsimp only
+        cases st.h2Table.find? _ with
+        | some _ => rfl
+        | none => cases h : caller.h2Bank[st.h2Count]? <;> simp [List.getElem?_map, h, q]
   simp only [hessForkPass, hessForkPrepare, hstep, hfin, caller']
 
 /-- Ideal-key, ideal-bank BLS game matching `hessTwoPassH1Prog`. -/
-private noncomputable def hessIdealBlsGame (P : DecodablePairingGroupFamily) (d : P.G₀.Desc)
+private noncomputable def hessIdealBlsGame (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] {k : ℕ} {Control : Type}
     (machine : MultiTapePTM k Bool Control HessOracleOp) (c e keyC keyD n : ℕ) : Game :=
   let B := savedCoinBudget c e keyC keyD n
@@ -444,7 +452,7 @@ private noncomputable def hessIdealBlsGame (P : DecodablePairingGroupFamily) (d 
                 []).map Prod.fst
 
 /-- Inner two-pass BLS forging game body under fixed key `s`, coin tape `coins`, and banks. -/
-private noncomputable def hessBlsForgerBody (P : DecodablePairingGroupFamily) (n : ℕ)
+private noncomputable def hessBlsForgerBody (P : BiDecodablePairingGroupFamily) (n : ℕ)
     (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control HessOracleOp)
     (c e : ℕ) (s : ZMod (P.G₀.order d)) (coins : List Bool)
@@ -454,7 +462,8 @@ private noncomputable def hessBlsForgerBody (P : DecodablePairingGroupFamily) (n
     (hessTwoPassForger P machine c e n d mpkWord coins simA simV h2₁ h2₂) ([], [])).bind
     fun out =>
       (OracleComp.runWith (ROMSignature.oracle (P.G₀.Carrier d))
-        ((P.blsNativeROMScheme n d).verify mpkWord out.1.1 out.1.2) out.2.2).map fun v =>
+        ((P.toDecodablePairingGroupFamily.blsNativeROMScheme n d).verify mpkWord out.1.1 out.1.2)
+        out.2.2).map fun v =>
           v.1 && !(out.2.1.map Prod.fst).contains out.1.1
 
 private theorem hessRunCoins_isQueryBounded (P : PairingGroupFamily) (d : P.G₀.Desc)
@@ -469,7 +478,7 @@ private theorem hessRunCoins_isQueryBounded (P : PairingGroupFamily) (d : P.G₀
       rw [mul_one]
       exact (List.length_take_le _ _).trans (clock_le_savedCoinBudget c e keyC keyD n hkeyLen)
 
-private theorem hessBlsForgerBody_eq_twoPass (P : DecodablePairingGroupFamily) (n : ℕ)
+private theorem hessBlsForgerBody_eq_twoPass (P : BiDecodablePairingGroupFamily) (n : ℕ)
     (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control HessOracleOp)
     {B c e : ℕ} (s : ZMod (P.G₀.order d)) (coins : BitString B)
@@ -543,7 +552,7 @@ private theorem hessBlsForgerBody_eq_twoPass (P : DecodablePairingGroupFamily) (
     simp only [hessBlsVerifyFresh, runWith_norm, rhl_inline] at hstep
     exact hstep.symm
 
-private theorem wordEufCmaGame_hessToBlsForger_eq_ideal_banks (P : DecodablePairingGroupFamily)
+private theorem wordEufCmaGame_hessToBlsForger_eq_ideal_banks (P : BiDecodablePairingGroupFamily)
     (description : ℕ → P.G₀.Desc) [∀ n, Fintype (P.G₀.Carrier (description n))]
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control HessOracleOp)
     (c e keyC keyD n : ℕ)
@@ -554,7 +563,8 @@ private theorem wordEufCmaGame_hessToBlsForger_eq_ideal_banks (P : DecodablePair
     let B := savedCoinBudget c e keyC keyD n
     CloseTo
       (hessIdealBlsGame P d machine c e keyC keyD n)
-      (wordEufCmaGame ⟨P.G₀.encode d, P.G₀.encode_injective d⟩ (P.blsNativeROMScheme n d)
+      (wordEufCmaGame ⟨P.G₀.encode d, P.G₀.encode_injective d⟩
+        (P.toDecodablePairingGroupFamily.blsNativeROMScheme n d)
         (hessToBlsForger P description machine c e keyC keyD n))
       ((((4 * B + 3 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   intro d B
@@ -571,12 +581,12 @@ private theorem wordEufCmaGame_hessToBlsForger_eq_ideal_banks (P : DecodablePair
         fun f => List.ofFn fun i => (f i).val)
       ((bank m).map (List.map (· % P.G₀.order d)))
       ((m : ℝ≥0∞) * (((1 : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞)) := by
-    have hiid := ((P.G₀.closeTo_uniform_sampleExp n d).iid m).map
-      fun f => List.ofFn fun i => (f i).val
     simpa only [bank, ProbComp.eval_replicate_iid, Probability.PMF.iid_uniformOfFintype,
-      Probability.PMF.iid_map, rhl_inline, List.map_ofFn, ZMod.val_natCast] using hiid
+      Probability.PMF.iid_map, rhl_inline, List.map_ofFn, ZMod.val_natCast] using
+      ((P.G₀.closeTo_uniform_sampleExp n d).iid m).map fun f => List.ofFn fun i => (f i).val
   have hstep1 : CloseTo midGame
-      (wordEufCmaGame ⟨P.G₀.encode d, P.G₀.encode_injective d⟩ (P.blsNativeROMScheme n d)
+      (wordEufCmaGame ⟨P.G₀.encode d, P.G₀.encode_injective d⟩
+        (P.toDecodablePairingGroupFamily.blsNativeROMScheme n d)
         (hessToBlsForger P description machine c e keyC keyD n))
       (((1 : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
     refine (show midGame = _ from ?_) ▸
@@ -584,7 +594,8 @@ private theorem wordEufCmaGame_hessToBlsForger_eq_ideal_banks (P : DecodablePair
     rw [PrimeOrderGroupFamily.schnorrIdealKeyGen, PMF.bind_map]
     peel_binds s
     dsimp only [Function.comp_def]
-    rw [ROMSignature.eval_world_worldRealize, P.runWith_runLogged_routeWord_blsNativeROMScheme]
+    rw [ROMSignature.eval_world_worldRealize,
+      P.toDecodablePairingGroupFamily.runWith_runLogged_routeWord_blsNativeROMScheme]
     simp only [OracleComp.runWith_eq_run_interpret, hessToBlsForger, runWith_norm,
       BitString.eval_sampleList, rhl_inline, hessBlsForgerBody, bank]
     rfl
@@ -603,17 +614,21 @@ private theorem wordEufCmaGame_hessToBlsForger_eq_ideal_banks (P : DecodablePair
         hessBlsForgerBody P n d machine c e s (List.ofFn coins) a v h₁ h₂ =
         hessBlsForgerBody P n d machine c e s (List.ofFn coins) (a.map (· % P.G₀.order d))
           (v.map (· % P.G₀.order d)) (h₁.map (· % P.G₀.order d)) (h₂.map (· % P.G₀.order d)) := by
-      dsimp only [hessBlsForgerBody, hessTwoPassForger]
-      simp_rw [hessForkPass_mod_eq P machine c e ⟨n, d, _, _, a, v, _⟩,
+      simp_rw [hessBlsForgerBody, hessTwoPassForger,
+        hessForkPass_mod_eq P machine c e ⟨n, d, _, _, a, v, _⟩,
         List.map_append, List.map_take, List.map_drop]
     simp_rw [← hbodyMod] at hcl
-    exact hcl.mono (le_of_eq (by push_cast; ring))
+    refine hcl.mono (le_of_eq ?_)
+    push_cast
+    ring
   refine (hstep2.trans hstep1).mono (le_of_eq ?_)
   rw [← ENNReal.coe_natCast, ← ENNReal.coe_mul, ← ENNReal.coe_add]
-  exact congrArg _ (by push_cast; ring)
+  refine congrArg _ ?_
+  push_cast
+  ring
 
 /-- Saved-coin intermediate Hess game parameterized by the stateful oracle handler `oracle`. -/
-private noncomputable def hessSavedGame (P : DecodablePairingGroupFamily) (d : P.G₀.Desc)
+private noncomputable def hessSavedGame (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] {k : ℕ} {Control : Type}
     (machine : MultiTapePTM k Bool Control HessOracleOp) (c e keyC keyD n : ℕ)
     (oracle : ZMod (P.G₀.order d) →
@@ -631,7 +646,7 @@ via `OracleComp.IsQueryBounded.run_interpret_presample` and `H₂` via
 `runWith_evalH2Tape_eq_presample`, converts lazy `H₁` to an eager uniform function on a finite
 cover via `bind_runWith_h1_eq_uniform`, and applies `Probability.Forking.le_add_sqrt_fork` with
 `evalPure_hessTwoPassH1Prog_of_fork`. -/
-private theorem succProbability_hessSimGame_le_idealBlsGame (P : DecodablePairingGroupFamily)
+private theorem succProbability_hessSimGame_le_idealBlsGame (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control HessOracleOp)
     (c e keyC keyD n : ℕ)
@@ -639,7 +654,7 @@ private theorem succProbability_hessSimGame_le_idealBlsGame (P : DecodablePairin
       (P.G₁.encode d (s • P.G₁.generator d)).length ≤ keyC * (n + 1) ^ keyD) :
     let B := savedCoinBudget c e keyC keyD n
     (Game.succProbability
-      (hessSavedGame P d machine c e keyC keyD n (hessSimOracle P.toPairingGroupFamily d)) : ℝ) ≤
+      (hessSavedGame P d machine c e keyC keyD n (hessSimOracle P d)) : ℝ) ≤
       ((B + 1 : ℕ) : ℝ) / (P.G₀.order d : ℝ) +
         Real.sqrt (((B + 1 : ℕ) : ℝ) *
           (Game.succProbability (hessIdealBlsGame P d machine c e keyC keyD n) : ℝ)) := by
@@ -662,7 +677,7 @@ private theorem succProbability_hessSimGame_le_idealBlsGame (P : DecodablePairin
   let firstPMF := PMF.uniformOfFintype (First × (dom → P.G₀.Carrier d))
   let A := OracleComp.forkingAlgorithm 0 (B + 1) fun st : First × (dom → P.G₀.Carrier d) =>
     hessH2ForkProg P d st.1.1 st.1.2.2.1 st.1.2.2.2 (liftF st.2) (mkProg st.1.1 st.1.2.1)
-  have hacc : hessSavedGame P d machine c e keyC keyD n (hessSimOracle P.toPairingGroupFamily d) =
+  have hacc : hessSavedGame P d machine c e keyC keyD n (hessSimOracle P d) =
       Probability.Forking.accept firstPMF A := by
     simp only [hessSavedGame, Probability.Forking.accept, First, firstPMF,
       ← Probability.PMF.uniformOfFintype_prod, BitString.uniformList, rhl_inline]
@@ -670,7 +685,7 @@ private theorem succProbability_hessSimGame_le_idealBlsGame (P : DecodablePairin
     unfold hessSimOracle
     rw [OracleComp.runWith_eq_run_interpret,
       ← (hqb s coins).run_interpret_presample (PMF.uniformOfFintype _) (0, 0)
-        (hessSimPairOracle P.toPairingGroupFamily d s) ⟨[], [], [], []⟩,
+        (hessSimPairOracle P d s) ⟨[], [], [], []⟩,
       Probability.PMF.iid_uniformOfFintype, PMF.bind_bind]
     relabel_uniform (Equiv.arrowProdEquivProdArrow (Fin B) _ _).symm with p
     rcases p with ⟨simA, simV⟩
@@ -695,8 +710,8 @@ private theorem succProbability_hessSimGame_le_idealBlsGame (P : DecodablePairin
     refine congrArg PMF.pure ?_
     simp only [A, OracleComp.forkingAlgorithm, hessH2ForkProg, OracleComp.forkNamedPosition, liftF,
       evalPure_evalH2Tape, OracleComp.runWithAnswers_map]
-    exact (hessH2ForkProg_tag_bounds P d s simA simV (liftF fDom) (mkProg s coins)
-      (hqb s coins) h2 rfl).2.2.symm
+    exact (hessH2ForkProg_tag_bounds P d s simA simV (liftF fDom)
+      (mkProg s coins) (hqb s coins) h2 rfl).2.2.symm
   have hfrkLe : ((Probability.Forking.fork firstPMF A).map Option.isSome true).toReal ≤
       (Game.succProbability (hessIdealBlsGame P d machine c e keyC keyD n) : ℝ) := by
     rw [Game.coe_succProbability]
@@ -708,9 +723,7 @@ private theorem succProbability_hessSimGame_le_idealBlsGame (P : DecodablePairin
         Probability.PMF.bind_apply_mono_on_support _ _ fun simA _ =>
           Probability.PMF.bind_apply_mono_on_support _ _ fun simV _ => ?_
     conv_rhs =>
-      arg 1
-      arg 2
-      ext h2₁
+      enter [1, 2, h2₁]
       rw [bind_runWith_h1_eq_uniform (PMF.uniformOfFintype H2) dom _ fun h2₂ _ =>
         (OracleComp.queriesSatisfy_queryFinset _).mono fun q hq => Finset.mem_biUnion.mpr
           ⟨((s, coins, simA, simV), h2₁, h2₂), Finset.mem_univ _, Finset.mem_union_right _ hq⟩]
@@ -723,13 +736,13 @@ private theorem succProbability_hessSimGame_le_idealBlsGame (P : DecodablePairin
     | true =>
         dsimp only [Function.comp_def]
         rw [show (fun q => if hq : q ∈ dom then fDom ⟨q, hq⟩ else 0) = liftF fDom from rfl,
-          evalPure_hessTwoPassH1Prog_of_fork P d s simA simV (liftF fDom) (mkProg s coins) h2₁ h2₂
-            hf]
+          evalPure_hessTwoPassH1Prog_of_fork P d s simA simV (liftF fDom)
+            (mkProg s coins) h2₁ h2₂ hf]
   rw [Game.coe_succProbability, hacc]
   exact (ZMod.card (P.G₀.order d) ▸ Probability.Forking.le_add_sqrt_fork firstPMF A).trans
     (add_le_add le_rfl (Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_left hfrkLe (Nat.cast_nonneg _))))
 
-private theorem closeTo_hessIBSEufIdCmaGame_idealGame (P : DecodablePairingGroupFamily)
+private theorem closeTo_hessIBSEufIdCmaGame_idealGame (P : BiDecodablePairingGroupFamily)
     (n : ℕ) (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
     (A : HessIBSForger P.toPairingGroupFamily)
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control HessOracleOp)
@@ -747,23 +760,23 @@ private theorem closeTo_hessIBSEufIdCmaGame_idealGame (P : DecodablePairingGroup
     let B := savedCoinBudget c e keyC keyD n
     CloseTo (hessIBSEufIdCmaGame P n d A)
       (hessSavedGame P d machine c e keyC keyD n (hessIdealOracle P.toPairingGroupFamily d))
-      ((((B + 1 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+      ((((B + 1 : ℕ) : ℝ≥0) / 2 ^ n +
+        ((B + 1 : ℕ) : ℝ≥0) / (P.G₀.order d : ℝ≥0) : ℝ≥0) : ℝ≥0∞) := by
   intro B
   let midGame : Game :=
     (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun s =>
       let mpkWord := P.G₁.encode d (s • P.G₁.generator d)
       (ProbOracleComp.runWith (hessGameOracle P.toPairingGroupFamily n d (P.G₀.encScalar d s))
         (A n d mpkWord) ⟨[], [], [], []⟩).bind fun out => hessGameFinish P d mpkWord out
-  have hstep0 : CloseTo (hessIBSEufIdCmaGame P n d A) midGame (1 / 2 ^ n : ℝ≥0∞) := by
+  have hstep0 : CloseTo (hessIBSEufIdCmaGame P n d A) midGame
+      (((P.G₀.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
     have hbind := (closeTo_hessSetupWord P.toPairingGroupFamily n d).bind_left fun keys =>
       (ProbOracleComp.runWith (hessGameOracle P.toPairingGroupFamily n d keys.2)
         (A n d keys.1) ⟨[], [], [], []⟩).bind fun out => hessGameFinish P d keys.1 out
-    simpa only [hessIBSEufIdCmaGame, midGame, rhl_inline,
-      ENNReal.coe_div (pow_ne_zero n two_ne_zero), ENNReal.coe_one, ENNReal.coe_pow,
-      ENNReal.coe_ofNat] using hbind
+    simpa only [hessIBSEufIdCmaGame, midGame, rhl_inline] using hbind
   have hstep1 : CloseTo midGame
       (hessSavedGame P d machine c e keyC keyD n (hessIdealOracle P.toPairingGroupFamily d))
-      (B * (1 / 2 ^ n : ℝ≥0∞)) := by
+      ((B : ℝ≥0∞) * (((P.G₀.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) : ℝ≥0∞)) := by
     dsimp only [midGame, hessSavedGame]
     peel_binds s
     set mpkWord := P.G₁.encode d (s • P.G₁.generator d)
@@ -780,16 +793,17 @@ private theorem closeTo_hessIBSEufIdCmaGame_idealGame (P : DecodablePairingGroup
     have hqb : ProbOracleComp.IsQueryBounded (OracleComp.liftRight
         (hessSavedProg P.toPairingGroupFamily d machine c e n s coins)) B := by
       rw [OracleComp.liftRight, OracleComp.substitute_eq_interpret]
-      exact (hessRunCoins_isQueryBounded P.toPairingGroupFamily d machine c e keyC keyD n s
-        coins (hkeyLen s)).probOracleComp
+      exact (hessRunCoins_isQueryBounded P.toPairingGroupFamily d machine c e keyC keyD n s coins
+        (hkeyLen s)).probOracleComp
     simpa only [hessSavedProg, ProbOracleComp.runWith_liftRight] using
       (ProbOracleComp.closeTo_runWith_of_isQueryBounded
         (closeTo_hessGameOracle_ideal_step P.toPairingGroupFamily d n s)
         hqb ⟨[], [], [], []⟩).bind_left
         (fun p => hessGameFinish P d mpkWord (hessTripleDecoder.decode p.1, p.2))
   refine (hstep0.trans hstep1).mono (le_of_eq ?_)
-  rw [ENNReal.coe_div (pow_ne_zero n two_ne_zero), ENNReal.coe_natCast, ENNReal.coe_pow,
-    ENNReal.coe_ofNat, div_eq_mul_inv, div_eq_mul_inv]
+  rw [← ENNReal.coe_natCast B, ← ENNReal.coe_mul, ← ENNReal.coe_add]
+  refine congrArg _ ?_
+  simp only [div_eq_mul_inv]
   push_cast
   ring
 
@@ -799,9 +813,10 @@ end Reduction
 for any saved-coin compilation `machine` of a Hess IBS forger `A` with budget
 `B = savedCoinBudget c e keyC keyD n`, the real adaptive EUF-ID-CMA winning probability of `A` is
 bounded in terms of the native BLS EUF-CMA winning probability of `hessToBlsForger` as
-`Pr[HessWin] ≤ (B + 1) / 2^n + B^2 / q + (B + 1) / q + √((B + 1) · (Pr[BLSWin] + (4B + 3) / 2^n))`.
+`Pr[HessWin] ≤ (B + 1) / 2^n + (B + 1) / q + B^2 / q + (B + 1) / q`
+`+ √((B + 1) · (Pr[BLSWin] + (4B + 3) / 2^n))`.
 -/
-theorem succProbability_hessIBSEufIdCmaGame_le_bls (P : DecodablePairingGroupFamily)
+theorem succProbability_hessIBSEufIdCmaGame_le_bls (P : BiDecodablePairingGroupFamily)
     (description : ℕ → P.G₀.Desc) [∀ n, Fintype (P.G₀.Carrier (description n))]
     (A : HessIBSForger P.toPairingGroupFamily)
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control HessOracleOp)
@@ -821,10 +836,11 @@ theorem succProbability_hessIBSEufIdCmaGame_le_bls (P : DecodablePairingGroupFam
     let B := savedCoinBudget c e keyC keyD n
     let blsProb := Game.succProbability (wordEufCmaGame
       ⟨P.G₀.encode d, P.G₀.encode_injective d⟩
-      (P.blsNativeROMScheme n d)
+      (P.toDecodablePairingGroupFamily.blsNativeROMScheme n d)
       (hessToBlsForger P description machine c e keyC keyD n))
     (Game.succProbability (hessIBSEufIdCmaGame P n d A) : ℝ) ≤
-      ((B + 1 : ℕ) : ℝ) / 2 ^ n + ((B * B : ℕ) : ℝ) / (P.G₀.order d : ℝ) +
+      ((B + 1 : ℕ) : ℝ) / 2 ^ n + ((B + 1 : ℕ) : ℝ) / (P.G₀.order d : ℝ) +
+      ((B * B : ℕ) : ℝ) / (P.G₀.order d : ℝ) +
       ((B + 1 : ℕ) : ℝ) / (P.G₀.order d : ℝ) +
       Real.sqrt (((B + 1 : ℕ) : ℝ) *
         ((blsProb : ℝ) + ((4 * B + 3 : ℕ) : ℝ) / 2 ^ n)) := by
@@ -834,12 +850,12 @@ theorem succProbability_hessIBSEufIdCmaGame_le_bls (P : DecodablePairingGroupFam
       (closeTo_hessIBSEufIdCmaGame_idealGame P n d A machine c e keyC keyD hkeyLen hreplayEq)))
   have h12 : CloseTo
       (hessSavedGame P d machine c e keyC keyD n (hessIdealOracle P.toPairingGroupFamily d))
-      (hessSavedGame P d machine c e keyC keyD n (hessSimOracle P.toPairingGroupFamily d))
+      (hessSavedGame P d machine c e keyC keyD n (hessSimOracle P d))
       ((((B * B : ℕ) : ℝ≥0) / (P.G₀.order d : ℝ≥0) : ℝ≥0) : ℝ≥0∞) := by
     rw [ENNReal.coe_div (Nat.cast_ne_zero.mpr (P.G₀.prime_order d).ne_zero), ENNReal.coe_natCast]
     dsimp only [hessSavedGame]
     peel_binds s coins
-    exact (closeTo_runWith_hessIdeal_sim P.toPairingGroupFamily d s
+    exact (closeTo_runWith_hessIdeal_sim P d s
       (hessRunCoins_isQueryBounded P.toPairingGroupFamily d machine c e keyC keyD n s coins
         (hkeyLen s))).bind_left _
   have ha12 := Game.coe_succProbability_le_add_of_advantage_le
@@ -854,8 +870,9 @@ theorem succProbability_hessIBSEufIdCmaGame_le_bls (P : DecodablePairingGroupFam
         (Game.succProbability (hessIdealBlsGame P d machine c e keyC keyD n) : ℝ)) ≤
       Real.sqrt (((B + 1 : ℕ) : ℝ) * ((blsProb : ℝ) + ((4 * B + 3 : ℕ) : ℝ) / 2 ^ n)) :=
     Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_left
-      (by simpa only [blsProb, NNReal.coe_div, NNReal.coe_natCast, NNReal.coe_pow,
-        NNReal.coe_ofNat] using hblsStep)
+      (by
+        simpa only [blsProb, NNReal.coe_div, NNReal.coe_natCast, NNReal.coe_pow,
+          NNReal.coe_ofNat] using hblsStep)
       (Nat.cast_nonneg _))
   cast_linarith [h01, ha12, hfork, hsqrt]
 
@@ -870,7 +887,7 @@ open scoped ENNReal NNReal
 
 /-- **Asymptotic adaptive EUF-ID-CMA security of identity-bound asymmetric word-level Hess IBS
 under co-CDH**: an unregistered identity-bound asymmetric variant / intermediate step structured
-after Florian Hess (SAC 2002 / LNCS 2595, 2003) and Bellare–Namprempre–Neven (2009), **not** a
+after Florian Hess (SAC 2002 / LNCS 2595, 2003) and Bellare-Namprempre-Neven (2009), **not** a
 registered deviations-free theorem for Hess (SAC 2002) Scheme 1 (tracked under `#5293` and `#640`,
 alongside `Pairing.BLSSecurity`).
 
@@ -879,20 +896,20 @@ Definition 15.3, p. 628) holds for a polynomial-time computable sequence of pair
 descriptions `description`, then word-level Hess IBS satisfies `HessIBSEufIdCma` against every
 uniform strict oracle-PPT forger via `hessToBlsForger` (`isOraclePPT_hessToBlsForger`,
 `succProbability_hessIBSEufIdCmaGame_le_bls`) and `CoCDH.eufCma_blsNativeROMScheme`
-([BonehShoup2023], Section 15.5.1, Theorem 15.1, pp. 627–629), with the following deviations from
+([BonehShoup2023], Section 15.5.1, Theorem 15.1, pp. 627-629), with the following deviations from
 Hess (SAC 2002) Scheme 1:
 
 1. **Identity-bound hash `H₂(id, msg, r)`:** `encodeHashPoint` binds `(id, msg, r)` instead of
    Hess's `h(m, r)`, eliminating target-identity guessing and enabling direct forking extraction to
    native BLS EUF-CMA.
 2. **Asymmetric Type-3 pairing with fixed `p₁ = g₀` under `CoCDH`:** uses a
-   `DecodablePairingGroupFamily` with `p₁ = P.G₀.generator d` and `g₂ = P.G₁.generator d` instead
+   `BiDecodablePairingGroupFamily` with `p₁ = P.G₀.generator d` and `g₂ = P.G₁.generator d` instead
    of a symmetric `G₁ = G₂` pairing with arbitrary `P₁ ∈ G₁*` under CDH.
 3. **Deterministic description family:** fixes a deterministic polynomial-time sequence
    `description` (`PMF.pure (description n)`), inherited from `CoCDH.eufCma_blsNativeROMScheme`.
-4. **Approximate-uniform `sampleExp` sampling:** uses `hessSetupWord` (`schnorrSigKeyGen`) and
-   `P.G₀.sampleExp` instead of exact uniform draws on `ZMod q`. -/
-theorem CoCDH.hessIBSEufIdCma (P : DecodablePairingGroupFamily)
+4. **Approximate-uniform nonzero sampling:** uses `hessSetupWord` (`nonzeroSigKeyGen`) and
+   `P.G₀.sampleNonzeroExp` instead of exact uniform draws on `ZMod q`. -/
+theorem CoCDH.hessIBSEufIdCma (P : BiDecodablePairingGroupFamily)
     {description : ℕ → P.G₀.Desc}
     [∀ n, Fintype (P.G₀.Carrier (description n))]
     (hCoCDH : P.G₀.CoCDH P.G₁ fun n => PMF.pure (description n))
@@ -923,10 +940,10 @@ theorem CoCDH.hessIBSEufIdCma (P : DecodablePairingGroupFamily)
   let B : ℕ → ℕ := savedCoinBudget c e keyC keyD
   let blsProb (n : ℕ) : ℝ≥0 := Game.succProbability (wordEufCmaGame
     ⟨P.G₀.encode (description n), P.G₀.encode_injective _⟩
-    (P.blsNativeROMScheme n (description n))
+    (P.toDecodablePairingGroupFamily.blsNativeROMScheme n (description n))
     (hessToBlsForger P description machine c e keyC keyD n))
   have hblsNeg : Negligible blsProb :=
-    (CoCDH.eufCma_blsNativeROMScheme P hCoCDH hdescPoly).negligible
+    (CoCDH.eufCma_blsNativeROMScheme P.toDecodablePairingGroupFamily hCoCDH hdescPoly).negligible
       (hessToBlsForger P description machine c e keyC keyD)
       (isOraclePPT_hessToBlsForger P hdesc machine c e keyC keyD hreplay)
   have hBpoly : PolynomiallyBounded B := polynomiallyBounded_savedCoinBudget c e keyC keyD
@@ -934,6 +951,7 @@ theorem CoCDH.hessIBSEufIdCma (P : DecodablePairingGroupFamily)
     hCoCDH.cdh.negligible_inv_order
   have hneg : Negligible fun n =>
       ((B n + 1 : ℕ) : ℝ≥0) / 2 ^ n +
+      ((B n + 1 : ℕ) : ℝ≥0) * ((P.G₀.order (description n) : ℝ≥0))⁻¹ +
       ((B n * B n : ℕ) : ℝ≥0) * ((P.G₀.order (description n) : ℝ≥0))⁻¹ +
       ((B n + 1 : ℕ) : ℝ≥0) * ((P.G₀.order (description n) : ℝ≥0))⁻¹ +
       NNReal.sqrt (((B n + 1 : ℕ) : ℝ≥0) *

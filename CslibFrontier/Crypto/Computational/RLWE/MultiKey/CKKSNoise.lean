@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.NoiseWitness
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -789,7 +790,7 @@ theorem mkCKKSMulRescale_multiPartial_closeTo_singleHonest
 private abbrev witSlot0 : Fin (2 ^ 2 / 2) := ⟨0, by decide⟩
 private abbrev witSlot1 : Fin (2 ^ 2 / 2) := ⟨1, by decide⟩
 
-private def witSign (b : Bool) : ℤ := if b then 1 else -1
+open NoiseWitness
 
 private theorem witExpBound_B5 : 2 * Real.exp (-18) < (1 / 1000 : ℝ) := by
   have he : (2 : ℝ) < Real.exp 1 := by linarith [Real.add_one_lt_exp (one_ne_zero : (1 : ℝ) ≠ 0)]
@@ -814,8 +815,7 @@ private theorem witCoin_tail_zero {ι β : Type*} [Fintype ι] (φ : (ι → Boo
 -- fair `±1` coin errors (`σ = 1, B = 5`).
 private example :
     let secretLaw := Probability.PMF.uniformOfFintype (Fin 2 → Negacyclic (ZMod 65537) (2 ^ 2))
-    let errLaw := (Probability.PMF.pi fun _ : Fin (2 ^ 2) =>
-      Probability.PMF.uniformOfFintype Bool).map fun ω => Negacyclic.ofCoeffs fun l => witSign (ω l)
+    let errLaw := coinPolyLaw (2 ^ 2)
     let z₁ : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then 1 else -2
     let z₂ : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then 1 / 2 else 1
     let m₁ := encode (m := 2) (by decide) 1000 z₁
@@ -832,9 +832,9 @@ private example :
     split_ifs <;> norm_num
   have hle := succProbability_mkCKKSAddDecodeErrorGame_le_of_subgaussian (B₁ := 5) (B₂ := 5)
     (B_sm := 1) (M₁ := 2) (M₂ := 1) (ε₁ := 2) (ε₂ := 2) (ε_target := 1 / 4) (0 : Fin 2) 1 secretLaw
-    witSign (fun _ => Probability.PMF.uniformOfFintype Bool) 1
+    coinSign (fun _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    witSign (fun _ => Probability.PMF.uniformOfFintype Bool) 1
+    coinSign (fun _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin) m₁ m₂ (by norm_num) z₁ z₂ hM₁ hM₂
     (fun j => (norm_embedInt_encode_sub_le (m := 2) (by decide) _ z₁ j).trans
       (by norm_num))
@@ -854,8 +854,7 @@ private example :
 -- `z₁_bad = ![-1, 2]` vs `z₁ = ![1, -2]` with `z₂ = ![1/2, 1]` and `ε_target = 1/4 < ‖target j‖`.
 private example :
     let secretLaw := Probability.PMF.uniformOfFintype (Fin 2 → Negacyclic (ZMod 65537) (2 ^ 2))
-    let errLaw := (Probability.PMF.pi fun _ : Fin (2 ^ 2) =>
-      Probability.PMF.uniformOfFintype Bool).map fun ω => Negacyclic.ofCoeffs fun l => witSign (ω l)
+    let errLaw := coinPolyLaw (2 ^ 2)
     let z₁ : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then 1 else -2
     let z₁_bad : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then -1 else 2
     let z₂ : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then 1 / 2 else 1
@@ -872,9 +871,9 @@ private example :
     simp only [z₂]
     split_ifs <;> norm_num
   have htail := witCoin_tail_zero
-    (fun ω : Fin (2 ^ 2) → Bool => Negacyclic.ofCoeffs fun l => witSign (ω l))
+    (fun ω : Fin (2 ^ 2) → Bool => Negacyclic.ofCoeffs fun l => coinSign (ω l))
     {e | ¬ ∀ l, |e.coeffs l| ≤ (1 : ℤ)}
-    (fun ω => not_not.mpr fun l => by cases h : ω l <;> simp [witSign, h])
+    (fun ω => not_not.mpr fun l => abs_coinSign_le (ω l))
   exact ⟨by norm_num [z₁, z₂, witSlot0], by norm_num [z₁, z₂, witSlot1],
     succProbability_mkCKKSAddDecodeErrorGame_eq_one (B₁ := 1) (B₂ := 1) (B_sm := 1)
       (M₁ := 2) (M₂ := 1) (ε₁ := 2) (ε₂ := 2) (0 : Fin 2) 1 secretLaw errLaw errLaw m₁ m₂
@@ -897,12 +896,11 @@ private example :
     let q' := 2 ^ 15
     let sLaw := (Probability.PMF.pi fun _ : Fin 2 × Fin (2 ^ 2) =>
       Probability.PMF.uniformOfFintype Bool).map fun ω i =>
-        Negacyclic.ofCoeffs fun l => witSign (ω (i, l))
-    let eLaw := (Probability.PMF.pi fun _ : Fin (2 ^ 2) =>
-      Probability.PMF.uniformOfFintype Bool).map fun ω => Negacyclic.ofCoeffs fun l => witSign (ω l)
+        Negacyclic.ofCoeffs fun l => coinSign (ω (i, l))
+    let eLaw := coinPolyLaw (2 ^ 2)
     let kLaw := (Probability.PMF.pi fun _ : (Fin 2 × Fin 27) × Fin (2 ^ 2) =>
       Probability.PMF.uniformOfFintype Bool).map fun ω i k =>
-        Negacyclic.ofCoeffs fun l => witSign (ω ((i, k), l))
+        Negacyclic.ofCoeffs fun l => coinSign (ω ((i, k), l))
     let z₁ : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then 1 else -2
     let z₂ : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then 1 / 2 else 1
     let m₁ := encode (m := 2) (by decide) (2 ^ 13) z₁
@@ -921,13 +919,13 @@ private example :
     (q := q) (q' := q') (b := 1) (ℓ := 27)
     (B_s := 5) (B_r := 5) (B_b := 5) (B_d := 5) (B_f := 5) (B₁ := 5) (B₂ := 5) (B_sm := 1)
     (M₁ := 2) (M₂ := 1) (ε₁ := 2) (ε₂ := 2) (ε_target := 1 / 4) (by decide) (0 : Fin 2) 1
-    witSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    witSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    witSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    witSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    witSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    witSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    witSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    coinSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    coinSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    coinSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    coinSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    coinSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    coinSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    coinSign _ 1 (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     m₁ m₂ (by norm_num) (by norm_num) z₁ z₂ hM₁ hM₂
     (fun j => (norm_embedInt_encode_sub_le (m := 2) (by decide) _ z₁ j).trans
       (by norm_num))
@@ -965,12 +963,11 @@ private example :
     let q' := 2 ^ 15
     let sLaw := (Probability.PMF.pi fun _ : Fin 2 × Fin (2 ^ 2) =>
       Probability.PMF.uniformOfFintype Bool).map fun ω i =>
-        Negacyclic.ofCoeffs fun l => witSign (ω (i, l))
-    let eLaw := (Probability.PMF.pi fun _ : Fin (2 ^ 2) =>
-      Probability.PMF.uniformOfFintype Bool).map fun ω => Negacyclic.ofCoeffs fun l => witSign (ω l)
+        Negacyclic.ofCoeffs fun l => coinSign (ω (i, l))
+    let eLaw := coinPolyLaw (2 ^ 2)
     let kLaw := (Probability.PMF.pi fun _ : (Fin 2 × Fin 27) × Fin (2 ^ 2) =>
       Probability.PMF.uniformOfFintype Bool).map fun ω i k =>
-        Negacyclic.ofCoeffs fun l => witSign (ω ((i, k), l))
+        Negacyclic.ofCoeffs fun l => coinSign (ω ((i, k), l))
     let z₁ : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then 1 else -2
     let z₁_bad : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then -1 else 2
     let z₂ : Fin (2 ^ 2 / 2) → ℂ := fun j => if j.val = 0 then 1 / 2 else 1
@@ -987,18 +984,19 @@ private example :
     simp only [z₂]
     split_ifs <;> norm_num
   have hts := witCoin_tail_zero
-    (fun ω : Fin 2 × Fin (2 ^ 2) → Bool => fun i => Negacyclic.ofCoeffs fun l => witSign (ω (i, l)))
+    (fun (ω : Fin 2 × Fin (2 ^ 2) → Bool) i =>
+      Negacyclic.ofCoeffs fun l => coinSign (ω (i, l)))
     {s | ¬ ∀ i l, |(s i).coeffs l| ≤ (1 : ℤ)}
-    (fun ω => not_not.mpr fun i l => by cases h : ω (i, l) <;> simp [witSign, h])
+    (fun ω => not_not.mpr fun i l => abs_coinSign_le (ω (i, l)))
   have hte := witCoin_tail_zero
-    (fun ω : Fin (2 ^ 2) → Bool => Negacyclic.ofCoeffs fun l => witSign (ω l))
+    (fun ω : Fin (2 ^ 2) → Bool => Negacyclic.ofCoeffs fun l => coinSign (ω l))
     {e | ¬ ∀ l, |e.coeffs l| ≤ (1 : ℤ)}
-    (fun ω => not_not.mpr fun l => by cases h : ω l <;> simp [witSign, h])
+    (fun ω => not_not.mpr fun l => abs_coinSign_le (ω l))
   have htk := witCoin_tail_zero
     (fun ω : (Fin 2 × Fin 27) × Fin (2 ^ 2) → Bool => fun i k =>
-      Negacyclic.ofCoeffs fun l => witSign (ω ((i, k), l)))
+      Negacyclic.ofCoeffs fun l => coinSign (ω ((i, k), l)))
     {e | ¬ ∀ i k l, |(e i k).coeffs l| ≤ (1 : ℤ)}
-    (fun ω => not_not.mpr fun i k l => by cases h : ω ((i, k), l) <;> simp [witSign, h])
+    (fun ω => not_not.mpr fun i k l => abs_coinSign_le (ω ((i, k), l)))
   exact ⟨by norm_num [z₁, z₂, witSlot0], by norm_num [z₁, z₂, witSlot1],
     succProbability_mkCKKSMulRescaleDecodeErrorGame_eq_one
       (q := q) (q' := q') (b := 1) (ℓ := 27)

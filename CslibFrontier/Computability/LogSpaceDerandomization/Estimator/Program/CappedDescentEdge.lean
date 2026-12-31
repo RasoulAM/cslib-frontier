@@ -276,6 +276,16 @@ theorem CtxRb.write_node {ctx v : ℕ} {g : List ℕ} {x u : ℕ}
   ⟨h.1.write_node hn hc fun hz => hz.2.1 rfl, by rw [getD_write_ne (Ne.symm hr), h.2.1],
     fun j hj => by rw [getD_write_ne fun e : j = node => hX (e ▸ hj), h.2.2 j hj]⟩
 
+/-- **Storing in the cursor register** moves the layout to the stored cursor, if the cursor
+register lies in the layout and is neither the context nor kept. -/
+theorem CtxRb.write_cur {ctx v : ℕ} {g : List ℕ} {x y : ℕ} (h : CtxRb Lg cur node ctx v X f g x)
+    (hcL : cur < Lg) (hr : cur ≠ ctx) (hX : ¬ X cur) :
+    CtxRb Lg cur node ctx v X f (write g cur y) y :=
+  ⟨⟨by rw [length_write_of_lt (h.1.1 ▸ hcL), h.1.1], getD_write_self _ _ _,
+    fun j hj => by rw [getD_write_ne hj.1, h.1.2.2 j hj]⟩,
+    by rw [getD_write_ne (Ne.symm hr), h.2.1],
+    fun j hj => by rw [getD_write_ne fun e : j = cur => hX (e ▸ hj), h.2.2 j hj]⟩
+
 /-- **Writing a kept register** keeps the layout, with the new value of that register. -/
 theorem CtxRb.write_kept {ctx v j u : ℕ} {g : List ℕ} {x : ℕ}
     (h : CtxRb Lg cur node ctx v X f g x) (hj : X j) (hjL : j < Lg) (hc : j ≠ cur)

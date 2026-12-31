@@ -276,20 +276,14 @@ private theorem approxRgswExtProdResidues_ell_zero (d q b : ℕ)
     · rcases h0 with rfl | rfl <;>
         simp [approxKeySwitchResidues, ctNegResidues, padResidues, subResidues]
     · push Not at h0
-      have hpad : padResidues d q (List.replicate d 0) = List.replicate d 0 :=
-        List.ext_getElem (by simp [padResidues]) fun i hi _ => by
-          have hid : i < d := by simpa [padResidues] using hi
-          simp [padResidues, hid]
-      have hsub : subResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-        List.ext_getElem (by simp [subResidues]) fun _ _ _ => by simp [subResidues]
+      have hpad := padResidues_eq_replicate_zero d q (List.replicate d 0) fun _ hx =>
+        List.eq_of_mem_replicate hx
       simp [approxKeySwitchResidues, h0.1, h0.2, polyDecompResidues, ctNegResidues, ctSubResidues,
-        hpad, hsub]
+        hpad, subResidues_replicate_zero]
   rw [approxRgswExtProdResidues]
   dsimp only
   rw [hks, hks]
-  have hadd : addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
-  simp [ctAddResidues, hadd]
+  simp [ctAddResidues, addResidues_replicate_zero]
 
 /-- `approxRgswExtProdResidues` agrees with `approxRgswExtProd` on canonical residue
 representations whenever `d ≠ 0 → ℓ ≠ 0 → 0 < q`, with `hmul` guarded by `d ≠ 0 → ℓ ≠ 0 →`. -/

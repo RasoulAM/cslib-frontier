@@ -27,7 +27,6 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMul
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Simulation
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
-import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Polynomial
 
 /-!
 # Intermediate Synchronous-Barrier Bit-OT UC Composition Steps for Multi-Party Malicious GMW
@@ -56,14 +55,14 @@ Specifically, we compose:
 
 * `Cslib.Crypto.Protocols.UC.MultiHComFotNQ`, `Cslib.Crypto.Protocols.UC.MultiHComFotNR`: network
   query/reply types of `multiHComProtocolOfFot`.
-* `Cslib.Crypto.Protocols.UC.multiHComFotPoly`: explicit polynomial call-bound combinator for
+* `Cslib.Crypto.Protocols.UC.multiHComFotPoly`: capacity-independent polynomial call bound for
   `multiHComProtocolOfFot`.
 * `Cslib.Crypto.Protocols.UC.multiHComProtocolOfFot`: composed `fMultiHCom` protocol over pairwise
   bit OT (`fot Bool`).
 * `Cslib.Crypto.Protocols.UC.AuthGMWFotNQ`, `Cslib.Crypto.Protocols.UC.AuthGMWFotNR`,
   `Cslib.Crypto.Protocols.UC.authGMWFotSubs`: heterogeneous sub-protocol family for composing
   `authGMWHybrid` down to pairwise bit OT (`fot Bool`).
-* `Cslib.Crypto.Protocols.UC.authGMWFotPoly`: explicit polynomial call-bound combinator for
+* `Cslib.Crypto.Protocols.UC.authGMWFotPoly`: capacity-independent polynomial call bound for
   `authGMWProtocolOfFot`.
 * `Cslib.Crypto.Protocols.UC.authGMWProtocolOfFot`: composed `fAuthGMW` protocol over pairwise bit
   OT (`fot Bool`).
@@ -128,11 +127,9 @@ public abbrev MultiHComFotNR :=
             RoutedNetR (OTOutput (List Bool))
               (StringOTNetR ⊕ RoutedNetR (OTOutput Bool) OTBackdoorReply)))
 
-/-- Polynomial call-bound combinator for `multiHComProtocolOfFot n cap` given a bound `pCap` on
-`cap`. -/
-@[expose] public noncomputable def multiHComFotPoly (n : ℕ) (pCap : Polynomial ℕ) : Polynomial ℕ :=
-  let pPair := (Polynomial.C n * (Polynomial.X + 1) + 1) * pCap
-  let pHCom2 := 6 * ((8 * Polynomial.X + 3) * (16 * pPair + 22 * Polynomial.X + 13)) + 2
+/-- Capacity-independent polynomial call bound for `multiHComProtocolOfFot n cap`. -/
+@[expose] public noncomputable def multiHComFotPoly (n : ℕ) : Polynomial ℕ :=
+  let pHCom2 : Polynomial ℕ := 240 * Polynomial.X + 86
   (Polynomial.C (n + 2) + 1) * (Polynomial.C (pairCount n) * pHCom2 + 1) +
     Polynomial.C (pairCount n) * pHCom2
 
@@ -144,30 +141,12 @@ public abbrev MultiHComFotNR :=
     (hCom2ProtocolOfFot (multiHComPairCap n cap)).embedPair
       (pair0 e) (pair1 e) (pair0_ne_pair1 e)
 
-private theorem multiHComPairCap_polyLe (n : ℕ) {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) :
-    ∀ κ, multiHComPairCap n cap κ ≤
-      ((Polynomial.C n * (Polynomial.X + 1) + 1) * pCap).eval κ := by
-  intro κ
-  simp only [multiHComPairCap, Polynomial.eval_mul, Polynomial.eval_add, Polynomial.eval_one,
-    Polynomial.eval_C, Polynomial.eval_X]
-  exact Nat.mul_le_mul (Nat.le_refl _) (hcap κ)
-
-/-- Explicit polynomial bound on `multiHComProtocolOfFot n cap` whenever `cap` is bounded by
-`pCap`. -/
-public theorem multiHComProtocolOfFot_polyBounded {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) (n : ℕ) :
-    (multiHComProtocolOfFot n cap).PolyBounded (multiHComFotPoly n pCap) := by
-  have hpPair := multiHComPairCap_polyLe n hcap
-  have hSub : ∀ e : Fin (pairCount n),
-      ((hCom2ProtocolOfFot (multiHComPairCap n cap)).embedPair
-        (pair0 e) (pair1 e) (pair0_ne_pair1 e)).PolyBounded
-        (6 * ((8 * Polynomial.X + 3) *
-          (16 * ((Polynomial.C n * (Polynomial.X + 1) + 1) * pCap) +
-            22 * Polynomial.X + 13)) + 2) :=
-    fun e => (hCom2ProtocolOfFot_polyBounded hpPair).embedPair
+/-- Capacity-independent polynomial bound on `multiHComProtocolOfFot n cap`. -/
+public theorem multiHComProtocolOfFot_polyBounded (n : ℕ) (cap : ℕ → ℕ) :
+    (multiHComProtocolOfFot n cap).PolyBounded (multiHComFotPoly n) :=
+  composeFamily_polyBounded (multiHComHybrid_polyBounded n cap) fun e =>
+    (hCom2ProtocolOfFot_polyBounded (multiHComPairCap n cap)).embedPair
       (pair0 e) (pair1 e) (pair0_ne_pair1 e)
-  exact composeFamily_polyBounded (multiHComHybrid_polyBounded n cap) hSub
 
 /-- Intermediate step of `#1212` (call-bounded, static-corruption, pull-based UC port model only;
 no `Adversary.IsPPT`, `Computational.EmulatesOn`, or interactive Turing machine UC [Canetti2020]
@@ -179,14 +158,11 @@ non-equivocating authenticated broadcast abstraction `MultiHComHybridState.pub` 
 together with `hComHybrid0`'s authenticated-channel outer-network wire guards. -/
 public theorem realizes_multiHCom_of_fot {n : ℕ} {cap : ℕ → ℕ}
     (hcap : Cslib.PolynomiallyBounded cap) :
-    Realizes (multiHComProtocolOfFot n cap) (fMultiHCom n cap) := by
-  have hPairCap : Cslib.PolynomiallyBounded (multiHComPairCap n cap) :=
-    multiHComPairCap_polynomiallyBounded n hcap
-  obtain ⟨pCap, hpCap⟩ := hcap.exists_polynomial_le
-  exact realizes_multiHCom_of_hCom2 hcap
+    Realizes (multiHComProtocolOfFot n cap) (fMultiHCom n cap) :=
+  realizes_multiHCom_of_hCom2 hcap
     (hCom2ProtocolOfFot (multiHComPairCap n cap))
-    (hCom2ProtocolOfFot_polyBounded (multiHComPairCap_polyLe n fun κ => (hpCap κ).2))
-    (realizes_hCom2_of_fot hPairCap)
+    (hCom2ProtocolOfFot_polyBounded (multiHComPairCap n cap))
+    (realizes_hCom2_of_fot (multiHComPairCap n cap))
 
 /-! ### Composed `fAuthGMW` over pairwise bit OT (`fot`) -/
 
@@ -213,20 +189,12 @@ pairwise `fHComMul` sessions with their bit-OT (`fot`) realizations. -/
       (hComMulProtocolOfFot (authGMWPairCap cap)).embedPair
         (pair0 e) (pair1 e) (pair0_ne_pair1 e)
 
-/-- Polynomial call-bound combinator for `authGMWProtocolOfFot n cap` given a bound `pCap` on
-`cap`. -/
-@[expose] public noncomputable def authGMWFotPoly (n : ℕ) (pCap : Polynomial ℕ) : Polynomial ℕ :=
-  let pMulti :=
-    ((Polynomial.C n + 2) + 3 * (Polynomial.X + 1) +
-      Polynomial.C n * (Polynomial.X + 4) * (Polynomial.X + 1)) * pCap
-  let pPair :=
-    1 + (8 + 3 * (Polynomial.X + 1) + (Polynomial.X + 4) * (Polynomial.X + 1)) * pCap
-  let pExt := pPair * (4 * Polynomial.X ^ 2 + 10 * Polynomial.X + 8)
-  let pHCom2 := 6 * ((8 * Polynomial.X + 3) *
-    (16 * ((2 * Polynomial.X + 1) * pExt) + 22 * Polynomial.X + 13)) + 2
+/-- Capacity-independent polynomial call bound for `authGMWProtocolOfFot n cap`. -/
+@[expose] public noncomputable def authGMWFotPoly (n : ℕ) : Polynomial ℕ :=
+  let pHCom2 : Polynomial ℕ := 240 * Polynomial.X + 86
   let pSub := (3 * Polynomial.X + 5) * (pHCom2 + 1) + pHCom2
   let pMul := ((4 * Polynomial.X + 8) + 1) * (Polynomial.C 2 * pSub + 1) + Polynomial.C 2 * pSub
-  let pAll := multiHComFotPoly n pMulti + pMul
+  let pAll := multiHComFotPoly n + pMul
   (Polynomial.C (authGMWHybridBudget n) + 1) * (Polynomial.C (pairCount n + 1) * pAll + 1) +
     Polynomial.C (pairCount n + 1) * pAll
 
@@ -240,58 +208,28 @@ instantiating `authGMWHybrid` with `multiHComProtocolOfFot` and `hComMulProtocol
         RoutedNetR (AuthGMWSubOut n j) (AuthGMWFotNR n j)) :=
   composeHetFamily (authGMWHybrid n cap) (authGMWFotSubs n cap)
 
-private theorem authGMWMultiCap_polyLe (n : ℕ) {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) :
-    ∀ κ, authGMWMultiCap n cap κ ≤
-      (((Polynomial.C n + 2) + 3 * (Polynomial.X + 1) +
-        Polynomial.C n * (Polynomial.X + 4) * (Polynomial.X + 1)) * pCap).eval κ := by
-  intro κ
-  simp only [authGMWMultiCap, mpGMWMultiStride, Polynomial.eval_mul, Polynomial.eval_add,
-    Polynomial.eval_one, Polynomial.eval_C, Polynomial.eval_X, Polynomial.eval_ofNat]
-  exact Nat.mul_le_mul (Nat.le_refl _) (hcap κ)
-
-private theorem authGMWPairCap_polyLe {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) :
-    ∀ κ, authGMWPairCap cap κ ≤
-      (1 + (8 + 3 * (Polynomial.X + 1) + (Polynomial.X + 4) * (Polynomial.X + 1)) * pCap).eval
-        κ := by
-  intro κ
-  simp only [authGMWPairCap, mpGMWPairStride, Polynomial.eval_add, Polynomial.eval_mul,
-    Polynomial.eval_one, Polynomial.eval_X, Polynomial.eval_ofNat]
-  exact Nat.add_le_add_left (Nat.mul_le_mul (Nat.le_refl _) (hcap κ)) 1
-
-private theorem authGMWFotSubs_polyBounded {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) (n : ℕ) :
-    let pMulti :=
-      ((Polynomial.C n + 2) + 3 * (Polynomial.X + 1) +
-        Polynomial.C n * (Polynomial.X + 4) * (Polynomial.X + 1)) * pCap
-    let pPair :=
-      1 + (8 + 3 * (Polynomial.X + 1) + (Polynomial.X + 4) * (Polynomial.X + 1)) * pCap
-    let pExt := pPair * (4 * Polynomial.X ^ 2 + 10 * Polynomial.X + 8)
-    let pHCom2 := 6 * ((8 * Polynomial.X + 3) *
-      (16 * ((2 * Polynomial.X + 1) * pExt) + 22 * Polynomial.X + 13)) + 2
+private theorem authGMWFotSubs_polyBounded (n : ℕ) (cap : ℕ → ℕ) :
+    let pHCom2 : Polynomial ℕ := 240 * Polynomial.X + 86
     let pSub := (3 * Polynomial.X + 5) * (pHCom2 + 1) + pHCom2
     let pMul := ((4 * Polynomial.X + 8) + 1) * (Polynomial.C 2 * pSub + 1) + Polynomial.C 2 * pSub
     ∀ j : Fin (pairCount n + 1),
-      (authGMWFotSubs n cap j).PolyBounded (multiHComFotPoly n pMulti + pMul) := by
-  intro pMulti pPair pExt pHCom2 pSub pMul j
+      (authGMWFotSubs n cap j).PolyBounded (multiHComFotPoly n + pMul) := by
+  intro pHCom2 pSub pMul j
   refine Fin.cases ?_ ?_ j
-  · exact (multiHComProtocolOfFot_polyBounded (authGMWMultiCap_polyLe n hcap) n).mono fun κ => by
+  · exact (multiHComProtocolOfFot_polyBounded n (authGMWMultiCap n cap)).mono fun κ => by
       conv_rhs => rw [Polynomial.eval_add]
       exact Nat.le_add_right _ _
   · intro e
-    exact ((hComMulProtocolOfFot_polyBounded (authGMWPairCap_polyLe hcap)).embedPair
+    exact ((hComMulProtocolOfFot_polyBounded (authGMWPairCap cap)).embedPair
       (pair0 e) (pair1 e) (pair0_ne_pair1 e)).mono fun κ => by
         conv_rhs => rw [Polynomial.eval_add]
         exact Nat.le_add_left _ _
 
-/-- Explicit polynomial bound on `authGMWProtocolOfFot n cap` whenever `cap` is bounded by
-`pCap`. -/
-public theorem authGMWProtocolOfFot_polyBounded {cap : ℕ → ℕ} {pCap : Polynomial ℕ}
-    (hcap : ∀ κ, cap κ ≤ pCap.eval κ) (n : ℕ) :
-    (authGMWProtocolOfFot n cap).PolyBounded (authGMWFotPoly n pCap) :=
+/-- Capacity-independent polynomial bound on `authGMWProtocolOfFot n cap`. -/
+public theorem authGMWProtocolOfFot_polyBounded (n : ℕ) (cap : ℕ → ℕ) :
+    (authGMWProtocolOfFot n cap).PolyBounded (authGMWFotPoly n) :=
   composeHetFamily_polyBounded (authGMWHybrid_polyBounded n cap)
-    (authGMWFotSubs_polyBounded hcap n)
+    (authGMWFotSubs_polyBounded n cap)
 
 private def authGMWIdealFamily (n : ℕ) (cap : ℕ → ℕ) :
     (j : Fin (pairCount n + 1)) →
@@ -337,7 +275,6 @@ guards. -/
 public theorem realizes_authGMW_of_fot_syncBarrier {n : ℕ} {cap : ℕ → ℕ}
     (hcap : Cslib.PolynomiallyBounded cap) :
     Realizes (authGMWProtocolOfFot n cap) (fAuthGMW n cap) := by
-  obtain ⟨pCap, hpCap⟩ := hcap.exists_polynomial_le
   have hρG :
       Realizes (composeHetFamily (authGMWHybrid n cap)
           fun j => (authGMWIdealFamily n cap j).toProtocol)
@@ -346,7 +283,7 @@ public theorem realizes_authGMW_of_fot_syncBarrier {n : ℕ} {cap : ℕ → ℕ}
     exact realizes_authGMW_of_syncBarrier n hcap
   exact Realizes.composeHetFamily_trans
     (authGMWHybrid_polyBounded n cap)
-    (authGMWFotSubs_polyBounded (fun κ => (hpCap κ).2) n)
+    (authGMWFotSubs_polyBounded n cap)
     (fun j => congrFun (authGMWIdealFamily_toProtocol n cap) j ▸
       authGMWSubFamily_polyBounded n cap j)
     (authGMWFotSubs_realizes_ideal hcap)
@@ -404,13 +341,12 @@ public abbrev maliciousGMWProtocolOfFot (n wIn wOut : ℕ)
 /-- Explicit polynomial bound on `maliciousGMWProtocolOfFot n wIn wOut C`. -/
 public theorem maliciousGMWProtocolOfFot_polyBounded (n wIn wOut : ℕ)
     (C : Cslib.Circuits.Circuit Cslib.Circuits.Boolean.signature (n * wIn) (n * wOut)) :
-    let pAuth := authGMWFotPoly n (Polynomial.C (gmwCapVal n wIn wOut C))
+    let pAuth := authGMWFotPoly n
     (maliciousGMWProtocolOfFot n wIn wOut C).PolyBounded
       ((Polynomial.C (gmwHybridBudget n wIn wOut C) + 1) * (pAuth + 1) + pAuth) :=
   compose_polyBounded
     (maliciousGMWAuthHybrid_polyBounded n wIn wOut C)
-    (authGMWProtocolOfFot_polyBounded
-      (fun κ => by simp only [gmwCap, Polynomial.eval_C, le_refl]) n)
+    (authGMWProtocolOfFot_polyBounded n (gmwCap n wIn wOut C))
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of a distributed, party-local,
 `C`-independent, strict-PPT UC realization, not interactive Turing machine UC [Canetti2020], and
@@ -441,15 +377,13 @@ public theorem realizes_maliciousGMW_of_fot_syncBarrier (n wIn wOut : ℕ)
 /-- Concrete instantiation of `multiHComProtocolOfFot` and `authGMWProtocolOfFot` at `n = 3` and
 `cap κ = κ + 4`. -/
 private example :
-    (multiHComProtocolOfFot 3 (fun κ => κ + 4)).PolyBounded
-        (multiHComFotPoly 3 (Polynomial.X + 4)) ∧
+    (multiHComProtocolOfFot 3 (fun κ => κ + 4)).PolyBounded (multiHComFotPoly 3) ∧
       Realizes (multiHComProtocolOfFot 3 (fun κ => κ + 4)) (fMultiHCom 3 (fun κ => κ + 4)) ∧
-      (authGMWProtocolOfFot 3 (fun κ => κ + 4)).PolyBounded (authGMWFotPoly 3 (Polynomial.X + 4)) ∧
+      (authGMWProtocolOfFot 3 (fun κ => κ + 4)).PolyBounded (authGMWFotPoly 3) ∧
       Realizes (authGMWProtocolOfFot 3 (fun κ => κ + 4)) (fAuthGMW 3 (fun κ => κ + 4)) := by
-  have hle : ∀ κ, κ + 4 ≤ (Polynomial.X + 4 : Polynomial ℕ).eval κ := fun κ => by simp
   have hpb : Cslib.PolynomiallyBounded (fun κ => κ + 4) := by fun_prop
-  exact ⟨multiHComProtocolOfFot_polyBounded hle 3, realizes_multiHCom_of_fot hpb,
-    authGMWProtocolOfFot_polyBounded hle 3, realizes_authGMW_of_fot_syncBarrier hpb⟩
+  exact ⟨multiHComProtocolOfFot_polyBounded 3 _, realizes_multiHCom_of_fot hpb,
+    authGMWProtocolOfFot_polyBounded 3 _, realizes_authGMW_of_fot_syncBarrier hpb⟩
 
 /-- Concrete instantiation of `maliciousGMWProtocolOfHComMul` and `maliciousGMWProtocolOfFot` on a
 2-party Boolean AND circuit. -/

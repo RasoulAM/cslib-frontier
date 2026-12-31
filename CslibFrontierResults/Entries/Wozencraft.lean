@@ -29,7 +29,7 @@ register_result "wozencraft-ensemble" where
   review := .agentReviewed
   reviewNote := "Independent agent source check by codex-woz-source-1 on 2026-12-21 UTC \
     following gmdsrc on 2026-12-18 (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/ff52c1cab6ffb37ec1805fe5c3e9dcefa634ff22"
+    https://github.com/cslib-community/cslib-frontier/commit/ff52c1cab6ffb37ec1805fe5c3e9dcefa634ff22"
   scope := "Count all multipliers, including zero. With l parity symbols retained, at most \
     q^(k−l) indices contain a fixed nonzero word. Multiplying by the number of nonzero \
     words of weight below d bounds the count with distance strictly below d. At d = 0 \

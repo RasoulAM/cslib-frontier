@@ -359,6 +359,9 @@ private inductive ServerStepCases (sh : RaftShadow P V) (act : RaftAction P V) (
   | advanceCommit (k : ℕ) : act = .advanceCommitIndex q k →
       (shadowStep sh act).state.servers q = { sh.state.servers q with commitIndex := k } →
       ServerStepCases sh act q
+  | restart : act = .restart q →
+      (shadowStep sh act).state.servers q = (sh.state.servers q).restartStep →
+      ServerStepCases sh act q
 
 private lemma shadowStep_server_cases (sh : RaftShadow P V) (act : RaftAction P V) (q : P) :
     ServerStepCases sh act q := by
@@ -373,6 +376,7 @@ private lemma shadowStep_server_cases (sh : RaftShadow P V) (act : RaftAction P 
       exact .clientRequest cmd rfl (by simp [shadowStep_state, raftStepCore])
     case advanceCommitIndex k =>
       exact .advanceCommit k rfl (by simp [shadowStep_state, raftStepCore])
+    case restart => exact .restart rfl (by simp [shadowStep_state, raftStepCore])
     case recvRequestVote p term cand idx lt =>
       by_cases hgr : rvGrantPred (sh.state.servers p) term cand idx lt
       · exact .recvRVGrant term cand idx lt rfl hgr
@@ -427,9 +431,9 @@ theorem shadowStep_currentTerm_le (sh : RaftShadow P V) (act : RaftAction P V) (
   rcases shadowStep_server_cases sh act q with
     h | ⟨_, hlt, h⟩ | ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, h⟩ | ⟨_, h⟩ |
     ⟨_, _, h⟩ | ⟨_, _, _, _, _, _, _, hle, _, h⟩ | ⟨_, _, _, _, _, _, _, hle, _, ht, h⟩ |
-    ⟨_, _, _, _, _, _, _, h, _, _⟩ | ⟨_, _, h⟩
+    ⟨_, _, _, _, _, _, _, h, _, _⟩ | ⟨_, _, h⟩ | ⟨_, h⟩
   all_goals simp only [h, ServerState.startElectionStep, ServerState.becomeLeaderStep,
-    ServerState.clientRequestStep]
+    ServerState.clientRequestStep, ServerState.restartStep_currentTerm]
   all_goals first | exact le_rfl | exact (stepTermDown_term_ge _ _).1 | omega
 
 /-! ### Shared `shadowStep` field and message characterizations -/
@@ -450,7 +454,7 @@ theorem shadowStep_log_eq_or (sh : RaftShadow P V) (act : RaftAction P V) (q : P
     h | ⟨_, _, h⟩ | ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, h⟩ | ⟨_, h⟩ |
     ⟨cmd, rfl, h⟩ | ⟨_, _, _, _, _, _, _, _, _, h⟩ |
     ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat, ht, h⟩ |
-    ⟨_, _, _, _, _, _, _, _, _, hlog, _⟩ | ⟨_, _, h⟩
+    ⟨_, _, _, _, _, _, _, _, _, hlog, _⟩ | ⟨_, _, h⟩ | ⟨_, h⟩
   case clientRequest =>
     exact Or.inr (Or.inl ⟨cmd, rfl, by simp [h, ServerState.clientRequestStep]⟩)
   case recvAEAccept =>
@@ -459,8 +463,8 @@ theorem shadowStep_log_eq_or (sh : RaftShadow P V) (act : RaftAction P V) (q : P
   case recvAEReply => exact Or.inl hlog
   all_goals exact Or.inl (by simp [h, ServerState.startElectionStep, ServerState.becomeLeaderStep])
 
-/-- Only `.advanceCommitIndex q k` and an accepting `.recvAppendEntries q ...` ever alter server
-`q`'s `commitIndex`. -/
+/-- Only `.advanceCommitIndex q k`, an accepting `.recvAppendEntries q ...`, and `.restart q` ever
+alter server `q`'s `commitIndex`. -/
 theorem shadowStep_commitIndex_eq_or (sh : RaftShadow P V) (act : RaftAction P V) (q : P) :
     ((shadowStep sh act).state.servers q).commitIndex = (sh.state.servers q).commitIndex ∨
       (∃ k, act = .advanceCommitIndex q k ∧
@@ -471,17 +475,19 @@ theorem shadowStep_commitIndex_eq_or (sh : RaftShadow P V) (act : RaftAction P V
         ((shadowStep sh act).state.servers q).currentTerm = term ∧
         ((shadowStep sh act).state.servers q).commitIndex =
           max (sh.state.servers q).commitIndex (min lc (pi + es.length)) ∧
-        ((shadowStep sh act).state.servers q).log = mergeLog (sh.state.servers q).log pi es) := by
+        ((shadowStep sh act).state.servers q).log = mergeLog (sh.state.servers q).log pi es) ∨
+      (act = .restart q ∧ ((shadowStep sh act).state.servers q).commitIndex = 0) := by
   rcases shadowStep_server_cases sh act q with
     h | ⟨_, _, h⟩ | ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, h⟩ | ⟨_, h⟩ |
     ⟨_, _, h⟩ | ⟨_, _, _, _, _, _, _, _, _, h⟩ |
     ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat, ht, h⟩ |
-    ⟨_, _, _, _, _, _, _, _, _, _, _, hci⟩ | ⟨k, rfl, h⟩
+    ⟨_, _, _, _, _, _, _, _, _, _, _, hci⟩ | ⟨k, rfl, h⟩ | ⟨rfl, h⟩
   case advanceCommit => exact Or.inr (Or.inl ⟨k, rfl, by simp [h]⟩)
   case recvAEAccept =>
-    exact Or.inr (Or.inr ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat,
-      by simp [h, ht], by simp [h], by simp [h]⟩)
+    exact Or.inr (Or.inr (Or.inl ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat,
+      by simp [h, ht], by simp [h], by simp [h]⟩))
   case recvAEReply => exact Or.inl hci
+  case restart => exact Or.inr (Or.inr (Or.inr ⟨rfl, by simp [h]⟩))
   all_goals exact Or.inl (by simp [h, ServerState.startElectionStep, ServerState.becomeLeaderStep,
     ServerState.clientRequestStep])
 
@@ -497,7 +503,8 @@ theorem shadowStep_votedFor_of_same_term {sh : RaftShadow P V} {act : RaftAction
   rcases shadowStep_server_cases sh act v with
     h | ⟨_, hlt, h⟩ | ⟨_, h⟩ | ⟨term, cand, idx, lt, rfl, hgr, h⟩ | ⟨_, _, _, _, _, h⟩ |
     ⟨_, h⟩ | ⟨_, _, h⟩ | ⟨term, _, _, _, _, _, _, _, _, h⟩ |
-    ⟨term, _, _, _, _, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, _, _, hvf, _⟩ | ⟨_, _, h⟩
+    ⟨term, _, _, _, _, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, _, _, hvf, _⟩ | ⟨_, _, h⟩ |
+    ⟨_, h⟩
   case stepDown =>
     simp only [h] at hct
     omega
@@ -525,7 +532,8 @@ theorem shadowStep_votedFor_eq_some {sh : RaftShadow P V} {act : RaftAction P V}
   rcases shadowStep_server_cases sh act v with
     hs | ⟨_, _, hs⟩ | ⟨rfl, hs⟩ | ⟨term, cand, idx, lt, rfl, hgr, hs⟩ | ⟨_, _, _, _, _, hs⟩ |
     ⟨_, hs⟩ | ⟨_, _, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, hs⟩ |
-    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨_, _, _, _, _, _, _, hct, hvf, _⟩ | ⟨_, _, hs⟩
+    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨_, _, _, _, _, _, _, hct, hvf, _⟩ | ⟨_, _, hs⟩ |
+    ⟨_, hs⟩
   case stepDown => simp [hs] at h
   case startElection =>
     simp only [hs, ServerState.startElectionStep, Option.some.injEq] at h
@@ -539,7 +547,8 @@ theorem shadowStep_votedFor_eq_some {sh : RaftShadow P V} {act : RaftAction P V}
     exact Or.inr (Or.inr ⟨by simp [hs, hsd], hv⟩)
   case recvAEReply => exact Or.inr (Or.inr ⟨hct, hvf ▸ h⟩)
   all_goals
-    simp only [hs, ServerState.becomeLeaderStep, ServerState.clientRequestStep] at h
+    simp only [hs, ServerState.becomeLeaderStep, ServerState.clientRequestStep,
+      ServerState.restartStep_votedFor] at h
     exact Or.inr (Or.inr ⟨by simp [hs, ServerState.becomeLeaderStep, ServerState.clientRequestStep],
       h⟩)
 
@@ -675,7 +684,8 @@ theorem shadowStep_role_candidate_cases [Fintype P] {sh : RaftShadow P V} {act :
   rcases shadowStep_server_cases sh act c with
     hs | ⟨_, _, hs⟩ | ⟨rfl, _⟩ | ⟨term, cand, idx, lt, rfl, hgr, hs⟩ |
     ⟨term, voter, rfl, ht, hr, hs⟩ | ⟨_, hs⟩ | ⟨_, rfl, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, hs⟩ |
-    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, _, hrl, _⟩ | ⟨_, _, hs⟩
+    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, _, hrl, _⟩ | ⟨_, _, hs⟩ |
+    ⟨_, hs⟩
   case unchanged =>
     exact Or.inr (Or.inr ⟨hs ▸ hrc, by rw [hs], by rw [hs], by rw [hs], Or.inl (by rw [hs])⟩)
   case startElection => exact Or.inl rfl
@@ -713,7 +723,8 @@ theorem shadowStep_role_leader_cases {sh : RaftShadow P V} {act : RaftAction P V
   rcases shadowStep_server_cases sh act q with
     hs | ⟨_, _, hs⟩ | ⟨_, hs⟩ | ⟨term, cand, idx, lt, rfl, hgr, hs⟩ | ⟨_, _, _, _, hr, hs⟩ |
     ⟨rfl, _⟩ | ⟨cmd, rfl, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, hs⟩ |
-    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨term, f, succ, m, rfl, _, hr, _⟩ | ⟨_, _, hs⟩
+    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨term, f, succ, m, rfl, _, hr, _⟩ | ⟨_, _, hs⟩ |
+    ⟨_, hs⟩
   case unchanged =>
     exact Or.inr (Or.inr (Or.inr ⟨hs ▸ hrl, by rw [hs], by rw [hs], by rw [hs],
       Or.inl (by rw [hs])⟩))

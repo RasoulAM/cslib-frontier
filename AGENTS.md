@@ -83,11 +83,14 @@ whole reviewer after [substantial changes](policy/review.md#fresh-review-after-s
 
 Write-access non-authors queue via `scripts/queue_pr.py` from trusted `main`; authors never queue;
 **all merges to `main` use the merge queue** ([details](policy/review.md#approve-and-queue)).
-Follow the [narrowed `#13224` maintainer sign-off scope](policy/workflow.md#closing-the-loop-post-mortems-and-front-door-hardening)
-(required for CI gate weakening, baseline/allowlist additions, workflow/permission changes,
-`policy/`/`AGENTS.md` relaxations, and non-exempt net-positive meta-directory changes; purely
-additive `tools/viz/`, `scripts/test_*.py`, strictly stricter `scripts/` checks, non-weakening
-broken-CI/tool bug fixes, and non-weakening net-zero/net-negative cleanups are exempt).
+Follow the [narrowed `#13224` maintainer sign-off scope](policy/workflow.md#closing-the-loop-post-mortems-and-front-door-hardening):
+explicit human maintainer scope authorization (scope only, never labeled human diff review unless
+a human read the diff) is required for policy/governance (including `review/rubrics/`),
+workflows/toolchain, queue/review/CI/axiom/soundness-gate enforcement, CI gate weakening, and
+baseline/allowlist additions; routine non-exempt net-positive `scripts/` and `tools/` PRs instead
+require two independent non-author `**APPROVE**` reviews with distinct reviewer IDs; minor
+map/viz/site/doc-presentation tweaks, non-weakening test-only edits, necessary broken-CI/tool
+fixes, and non-overriding net-zero/net-negative cleanups need one review.
 
 ### Verdicts, claims and holds
 
@@ -209,8 +212,9 @@ Lake discovers `CslibFrontier/`, `CslibFrontierResults/`, and `CslibFrontierTest
 Mirror cslib paths/namespaces (`Turing`, `Cslib.*`, `Cslib.ForMathlib.*`; `check_root_namespaces.py`);
 use [file template](policy/build-and-files.md#file-rules) (`module`, `-- upstream:`, Apache header);
 publicly import `CslibFrontier.Init`; search upstream first; bit strings in `Cslib.BitString`
-(`+`, `^^`); `references.bib` key order (`check_hygiene.py`); subtree `AGENTS.md` ≤4 KB (author
-aid only, never review criteria).
+(`+`, `^^`); put new citations and source notes in flat shards (`bib/<area>.bib`,
+`manual/sources/<area>.md`) in key order (`check_hygiene.py`, `check_bib_sources.py`); subtree
+`AGENTS.md` ≤4 KB (author aid only, never review criteria).
 
 ## Staying current with upstream
 

@@ -15,11 +15,13 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNormNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LogisticRegression
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.MatMulNative
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSortNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SoftmaxNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.TransformerBlock
 import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.LiMicciancio
 import CslibFrontier.Crypto.Computational.RLWE.MultiKey.MatMul
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.CKKS
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
@@ -85,6 +87,13 @@ Exercises the CKKS API on concrete parameters:
    `decrypt_ckksTransformerBlock_error_le` with `< 1 / 4` slot error against exact
    `exactRowRmsNorm` and `exactTransformerBlock` (`r_rms = r_exp = r_inv = 1`), reusing
    `Pow2ErrCfg 3`, `argmaxWitKey`, and `argmaxWitNoise`.
+13. Native residue-list CKKS matrix multiplication witnesses (`section MatMulNativeWitnesses`):
+   pins the computed `m = 3`, `r = 2`, `d = 8` output of `ckksMatMulResidues` against
+   `CKKS.ckksMatMul` via `ckksMatMulResidues_eq`, and checks `q_i = 1` individual-level boundaries
+   at `m = 1`, `r = 1`.
+14. Canonical public-key CKKS word decryption witnesses (`section PublicKeyCanonicalCKKSWordTests`):
+   verifies fail-closed rejection (`none`) of malformed or non-canonical ciphertexts, secret keys,
+   and phase words in `ckksPhaseWord` and `ckksDecodePhaseWord` alongside canonical round-trip.
 -/
 
 namespace CslibFrontierTests.Crypto.CKKS
@@ -5719,5 +5728,234 @@ private example :
     exact ⟨⟨e, hisksk, he0⟩, relinKey_ne_dummy_of_isKSK_zero_err hsq1 _ e hisksk (he0 _)⟩
 
 end RelinKeyZeroSecretDummyWitnesses
+
+section MatMulNativeWitnesses
+
+private noncomputable def mmNativeΔ (q : ℕ → ℕ) : ℕ → ℝ
+  | 0 => 1
+  | ℓ + 1 => Real.sqrt (mmNativeΔ q ℓ * (q (ℓ + 1) : ℝ) / (q ℓ : ℝ))
+
+private theorem mmNativeΔ_pos (q : ℕ → ℕ) (hq : ∀ ℓ, 0 < q ℓ) : ∀ ℓ, 0 < mmNativeΔ q ℓ
+  | 0 => by simp [mmNativeΔ]
+  | ℓ + 1 => by
+    have hprev := mmNativeΔ_pos q hq ℓ
+    have h1 : (0 : ℝ) < q (ℓ + 1) := by exact_mod_cast hq (ℓ + 1)
+    have h0 : (0 : ℝ) < q ℓ := by exact_mod_cast hq ℓ
+    exact Real.sqrt_pos.mpr (by positivity)
+
+private noncomputable def mmNativeParams (m : ℕ) (q : ℕ → ℕ) (hq : ∀ ℓ, 0 < q ℓ)
+    (hqb : ∀ ℓ, q ℓ ≤ 64) : LeveledParams m where
+  q := q
+  q_pos := hq
+  Δ := mmNativeΔ q
+  Δ_pos := mmNativeΔ_pos q hq
+  scale_step ℓ := by
+    have hprev := (mmNativeΔ_pos q hq ℓ).le
+    have h1 : (0 : ℝ) < q (ℓ + 1) := by exact_mod_cast hq (ℓ + 1)
+    have h0 : (0 : ℝ) < q ℓ := by exact_mod_cast hq ℓ
+    rw [mmNativeΔ, Real.sq_sqrt (by positivity)]
+    field_simp
+  b := 3
+  ksLen _ := 2
+  q_le_gadget ℓ := by simpa using hqb ℓ
+  kskBound := 0
+  secretBound := 0
+  freshBound := 0
+
+private def mmNativeQ (q3 q2 q1 q0 : ℕ) : ℕ → ℕ
+  | 0 => q0 | 1 => q1 | 2 => q2 | _ => q3
+
+private def mmNativeKskFrom {d q ℓ : ℕ} (ls : List (List ℕ × List ℕ)) : KeySwitchKey d q ℓ :=
+  ⟨fun j => ⟨Negacyclic.ofCoeffs fun i => ((ls.getD j.val ([], [])).1.getD i.val 0 : ZMod q),
+             Negacyclic.ofCoeffs fun i => ((ls.getD j.val ([], [])).2.getD i.val 0 : ZMod q)⟩⟩
+
+private def mmNativePolyZFrom {d : ℕ} (ls : List ℤ) : Negacyclic ℤ d :=
+  Negacyclic.ofCoeffs fun i => ls.getD i.val 0
+
+private def mmNativeCtFrom {d q : ℕ} (p : List ℕ × List ℕ) : Ciphertext d q :=
+  ⟨Negacyclic.ofCoeffs fun i => (p.1.getD i.val 0 : ZMod q),
+   Negacyclic.ofCoeffs fun i => (p.2.getD i.val 0 : ZMod q)⟩
+
+private def mmRotTop : List (List (List ℕ × List ℕ)) :=
+  [ [([1, 2, 3, 4, 5, 6, 7, 8], [2, 4, 6, 8, 1, 3, 5, 7]),
+     ([3, 1, 4, 1, 5, 9, 2, 6], [5, 3, 5, 8, 9, 7, 9, 3])],
+    [([2, 3, 5, 7, 11, 13, 17, 1], [1, 1, 2, 3, 5, 8, 13, 2]),
+     ([4, 6, 8, 10, 12, 14, 16, 18], [3, 6, 9, 12, 15, 18, 2, 5])],
+    [([7, 5, 3, 1, 2, 4, 6, 8], [9, 7, 5, 3, 1, 8, 6, 4]),
+     ([1, 3, 5, 7, 9, 11, 13, 15], [2, 5, 8, 11, 14, 17, 1, 4])],
+    [([6, 2, 8, 4, 10, 12, 14, 16], [11, 9, 7, 5, 3, 1, 13, 15]),
+     ([8, 7, 6, 5, 4, 3, 2, 1], [4, 3, 2, 1, 8, 7, 6, 5])] ]
+
+private def mmRotMid : List (List (List ℕ × List ℕ)) :=
+  [ [([1, 3, 2, 4, 5, 7, 6, 8], [2, 1, 4, 3, 6, 5, 8, 7]),
+     ([9, 8, 7, 6, 5, 4, 3, 2], [1, 4, 7, 10, 13, 16, 2, 5])],
+    [([3, 6, 9, 12, 15, 1, 4, 7], [5, 10, 15, 3, 8, 13, 1, 6]),
+     ([2, 5, 8, 11, 14, 0, 3, 6], [4, 8, 12, 16, 3, 7, 11, 15])],
+    [([1, 2, 4, 8, 16, 15, 13, 9], [3, 5, 9, 1, 2, 4, 8, 16]),
+     ([6, 12, 7, 14, 11, 5, 10, 3], [7, 14, 11, 5, 10, 3, 6, 12])],
+    [([4, 9, 14, 2, 7, 12, 0, 5], [8, 13, 1, 6, 11, 16, 4, 9]),
+     ([10, 5, 0, 12, 7, 2, 14, 9], [1, 5, 9, 13, 0, 4, 8, 12])] ]
+
+private def mmRlk : List (List ℕ × List ℕ) :=
+  [ ([1, 2, 3, 4, 5, 6, 7, 8], [8, 7, 6, 5, 4, 3, 2, 1]),
+    ([2, 4, 6, 8, 10, 12, 1, 3], [3, 5, 7, 9, 11, 0, 2, 4]) ]
+
+private def mmDiags : CKKSMatMulDiagsResidues :=
+  ⟨ [ [1, 0, -1, 2, 0, 1, -1, 0], [0, 1, 1, 0, -1, 2, 0, 1],
+      [-1, 2, 0, 1, 1, 0, 1, -1], [2, -1, 1, 0, 0, 1, -1, 1] ],
+    [ [0, 2, -1, 1, 1, 0, 2, -1], [1, -1, 0, 2, 0, 1, -1, 2],
+      [2, 0, 1, -1, -1, 1, 0, 1], [-1, 1, 2, 0, 1, -1, 2, 0] ],
+    [ [ [1, -1, 2, 0, 1, 0, -1, 1], [0, 1, -1, 2, 0, 1, 1, -1],
+        [2, 0, 1, -1, 1, -1, 0, 1], [-1, 1, 0, 1, 2, 0, 1, -1] ],
+      [ [0, 2, 1, -1, 1, 1, 0, -1], [1, 0, -1, 1, 2, 0, -1, 1],
+        [-1, 1, 2, 0, -1, 1, 1, 0], [2, -1, 0, 1, 0, -1, 1, 1] ] ],
+    [ [ [2, 1, 0, -1, 1, -1, 1, 0], [-1, 0, 1, 2, 0, -1, 1, 1],
+        [1, -1, 2, 1, 0, 1, -1, 0], [0, 1, -1, 0, 2, 1, 0, -1] ],
+      [ [1, 1, -1, 0, 2, 0, 1, -1], [0, -1, 2, 1, -1, 0, 1, 1],
+        [2, 0, -1, 1, 1, -1, 0, 2], [-1, 2, 1, 0, 0, 1, -1, 1] ] ] ⟩
+
+private def mmCtA : List ℕ × List ℕ := ([3, 5, 7, 11, 13, 17, 1, 2], [4, 6, 8, 10, 12, 14, 16, 18])
+private def mmCtB : List ℕ × List ℕ := ([2, 3, 5, 7, 11, 13, 17, 0], [1, 4, 9, 16, 6, 15, 5, 14])
+
+-- Active m = 3, r = 2, d = 8 pinned native output and exact agreement with CKKS.ckksMatMul.
+private example :
+    let wP : CKKSMatMulLevelParams := ⟨3, 19, 17, 13, 11, 2, 2, 2⟩
+    let wKeys : CKKSMatMulKeysResidues := ⟨mmRotTop, mmRotMid, mmRlk⟩
+    let P := mmNativeParams 3 (mmNativeQ 19 17 13 11)
+      (by rintro (_ | _ | _ | _) <;> simp [mmNativeQ])
+      (by rintro (_ | _ | _ | _) <;> simp [mmNativeQ])
+    let keys : MatMulKeys P 0 :=
+      ⟨fun k => mmNativeKskFrom (mmRotTop.getD k.val []),
+       fun k => mmNativeKskFrom (mmRotMid.getD k.val []),
+       mmNativeKskFrom mmRlk⟩
+    let diags : MatMulDiags 3 2 :=
+      ⟨fun δ => mmNativePolyZFrom (mmDiags.diagSigma.getD δ.val []),
+       fun δ => mmNativePolyZFrom (mmDiags.diagTau.getD δ.val []),
+       fun k δ => mmNativePolyZFrom ((mmDiags.diagPhi.getD k.val []).getD δ.val []),
+       fun k δ => mmNativePolyZFrom ((mmDiags.diagPsi.getD k.val []).getD δ.val [])⟩
+    let ctA := mmNativeCtFrom (d := 8) (q := P.q 3) mmCtA
+    let ctB := mmNativeCtFrom (d := 8) (q := P.q 3) mmCtB
+    let out := ([6, 10, 2, 8, 1, 3, 1, 10], [4, 1, 1, 10, 0, 9, 9, 9])
+    ckksMatMulResidues 8 2 wP wKeys mmDiags mmCtA mmCtB = out ∧
+      ctResidues (ckksMatMul P 0 rfl keys diags ctA ctB) = out := by
+  intro wP wKeys P keys diags ctA ctB out
+  have hpin : ckksMatMulResidues 8 2 wP wKeys mmDiags mmCtA mmCtB = out := by decide +kernel
+  have hP : ckksMatMulLevelParams P 0 = wP := rfl
+  have hK : ckksMatMulKeysResidues keys = wKeys :=
+    CKKSMatMulKeysResidues.ext (by decide) (by decide) (by decide)
+  have hD : ckksMatMulDiagsResidues diags = mmDiags :=
+    CKKSMatMulDiagsResidues.ext (by decide) (by decide) (by decide) (by decide)
+  have hA : ctResidues ctA = mmCtA := by decide
+  have hB : ctResidues ctB = mmCtB := by decide
+  refine ⟨hpin, ?_⟩
+  rw [← ckksMatMulResidues_eq P 0 rfl keys diags ctA ctB, hP, hK, hD, hA, hB]
+  exact hpin
+
+-- Boundary agreements for q_i = 1 individually at every level on m = 1, r = 1.
+private example (i : Fin 4) :
+    let q := match i with
+      | 0 => mmNativeQ 1 17 13 11 | 1 => mmNativeQ 19 1 13 11
+      | 2 => mmNativeQ 19 17 1 11 | 3 => mmNativeQ 19 17 13 1
+    let P := mmNativeParams 1 q
+      (fun ℓ => by fin_cases i <;> rcases ℓ with _ | _ | _ | _ <;> simp [q, mmNativeQ])
+      (fun ℓ => by fin_cases i <;> rcases ℓ with _ | _ | _ | _ <;> simp [q, mmNativeQ])
+    let k : MatMulKeys P 0 :=
+      ⟨fun _ => mmNativeKskFrom [], fun _ => mmNativeKskFrom [], mmNativeKskFrom []⟩
+    let d : MatMulDiags 1 1 := ⟨fun _ => 0, fun _ => 0, fun _ _ => 0, fun _ _ => 0⟩
+    ckksMatMulResidues 2 1 (ckksMatMulLevelParams P 0) (ckksMatMulKeysResidues k)
+        (ckksMatMulDiagsResidues d) (ctResidues (0 : Ciphertext 2 (P.q 3)))
+        (ctResidues (0 : Ciphertext 2 (P.q 3))) =
+      ctResidues (ckksMatMul P 0 rfl k d 0 0) := by
+  intro q P k d
+  exact ckksMatMulResidues_eq P 0 rfl k d 0 0
+
+end MatMulNativeWitnesses
+
+/-! ### Public-Key Canonical CKKS Word Decryption Tests -/
+
+section PublicKeyCanonicalCKKSWordTests
+
+open Cslib.Crypto.RLWE.PublicKey Turing.MultiTapeTM
+
+/-- Universal fail-closed rejection of trailing body garbage, unreduced leading body residues,
+empty ciphertexts, and malformed secret keys in `ckksPhaseWord`, plus `none` and invalid phase
+words in `ckksDecodePhaseWord`. -/
+example (d q : ℕ) (hd : 2 ≤ d) (Δ : ℝ) (sk matW : List Bool) (b0 : ℕ)
+    (bs : List ℕ) (g k : ℕ) (hlen : (b0 :: bs).length = d) (hk : 1 ≤ k) :
+    let hd0 : d ≠ 0 := by omega
+    let ctTrail := encProd encBits (encList encNat) (matW, (b0 :: bs) ++ [g])
+    let ctUnred := encProd encBits (encList encNat) (matW, (b0 + k * q) :: bs)
+    ckksPhaseWord d q sk ctTrail = none ∧
+    ckksPhaseWord d q sk ctUnred = none ∧
+    ckksPhaseWord d q sk [] = none ∧
+    ckksPhaseWord d q [] ctTrail = none ∧
+    ckksPhaseWord d q [true] ctTrail = none ∧
+    ckksDecodePhaseWord hd0 q Δ none = none ∧
+    ckksDecodePhaseWord hd0 q Δ (some []) = none ∧
+    ckksDecodePhaseWord hd0 q Δ (some [true]) = none ∧
+    ckksDecodePhaseWord hd0 q Δ (some (encList encNat ((b0 + k * q) :: bs))) = none := by
+  intro hd0 ctTrail ctUnred
+  have hle : q ≤ k * q := by simpa using Nat.mul_le_mul_right q hk
+  have htrail : validPKWord d q ctTrail = false := by
+    simp only [validPKWord, ctTrail, Decoder.decode_enc, Bool.and_eq_false_iff,
+      beq_eq_false_iff_ne]
+    left
+    right
+    simp only [List.length_append, List.length_singleton]
+    omega
+  have hunred : validPKWord d q ctUnred = false := by
+    simp only [validPKWord, ctUnred, Decoder.decode_enc, List.all_cons, Bool.and_eq_false_iff]
+    right
+    left
+    exact decide_eq_false (by omega)
+  have hnil : validMsgWord d q [] = false := by
+    have hdec : (Decoder.list Decoder.nat).decode [] = [] := by simp [Decoder.list, frames_nil]
+    simp only [validMsgWord, hdec, List.length_nil, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    right
+    omega
+  have htrue : validMsgWord d q [true] = false := by
+    have hdec : (Decoder.list Decoder.nat).decode [true] = [0] := by
+      simp [Decoder.list, Decoder.nat, frames_of_ne_nil (by decide : ([true] : List Bool) ≠ []),
+        ofBits]
+    simp only [validMsgWord, hdec, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    left
+    rw [encList_cons, encList_nil, List.append_nil]
+    cases encNat 0 with
+    | nil => decide
+    | cons _ _ => simp [delimit_cons]
+  have hmsgUnred : validMsgWord d q (encList encNat ((b0 + k * q) :: bs)) = false := by
+    simp only [validMsgWord, Decoder.decode_enc, List.all_cons, Bool.and_eq_false_iff]
+    right
+    left
+    exact decide_eq_false (by omega)
+  simp only [ckksPhaseWord_eq_none_iff, ckksDecodePhaseWord_eq_none_iff, validPKWord_nil,
+    htrail, hunred, hnil, htrue, hmsgUnred, or_true, true_or, Option.some.injEq,
+    exists_eq_left', and_self]
+
+/-- Positive canonical round-trip and negative non-canonical rejections for `ckksPhaseWord` and
+`ckksDecodePhaseWord` at `d = 2, q = 307, Δ = 100`. -/
+example (ct : Ciphertext 2 307) :
+    let hd : (2 : ℕ) ≠ 0 := by decide
+    let sk := encList encNat [1, 2]
+    (ckksPhaseWord 2 307 sk (encodeCiphertext ct)).isSome = true ∧
+    ckksDecodePhaseWord hd 307 100 (ckksPhaseWord 2 307 sk (encodeCiphertext ct)) =
+      some (CKKS.decrypt hd 100 (decodePolyResidues 2 307 [1, 2]) ct) ∧
+    ckksDecodePhaseWord hd 307 100 (some (encList encNat [0, 0, 0])) = none := by
+  intro hd sk
+  have hsk : validMsgWord 2 307 sk = true :=
+    validMsgWord_encList (d := 2) (q := 307) rfl (by decide)
+  have hbadLen : validMsgWord 2 307 (encList encNat [0, 0, 0]) = false := by
+    simp only [validMsgWord, Decoder.decode_enc, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    right
+    decide
+  refine ⟨?_, ckksDecodePhaseWord_ckksPhaseWord hd 100 [1, 2] hsk ct, ?_⟩
+  · rw [ckksPhaseWord_eq [1, 2] hsk ct]
+    rfl
+  · exact (ckksDecodePhaseWord_eq_none_iff hd 307 100 _).mpr (.inr ⟨_, rfl, hbadLen⟩)
+
+end PublicKeyCanonicalCKKSWordTests
 
 end CslibFrontierTests.Crypto.CKKS

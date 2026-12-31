@@ -67,6 +67,13 @@ namespace BucketCounter
 @[expose] def splice (w x z : List Bool) : List Bool :=
   (w.zipWith Bool.and x).zipWith Bool.or (w.zipWith (fun a b => !a && b) z)
 
+/-- Splicing two `n`-bit word encodings along `indicatorList J` implements `J.piecewise`. -/
+theorem splice_indicatorList {n : ℕ} (J : Finset (Fin n)) (x z : BitString n) :
+    splice (indicatorList J) (List.ofFn x) (List.ofFn z) = List.ofFn (J.piecewise x z) := by
+  refine List.ext_getElem (by simp [splice]) fun i hi hj => ?_
+  simp only [splice, List.getElem_zipWith, List.getElem_ofFn, indicatorList, Finset.piecewise]
+  split <;> simp_all
+
 /-- Update both counters using the sign of a single vote. -/
 @[expose] def tick (s : BucketCounter) (v : Bool) : BucketCounter :=
   { s with remaining := s.remaining - 1, negatives := if v then s.negatives + 1 else s.negatives }

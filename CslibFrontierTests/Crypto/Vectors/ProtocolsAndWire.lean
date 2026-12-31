@@ -46,11 +46,13 @@ domain-separation tags) with spec-derived multi-byte boundary and layout checks:
    Spec-derived DAP role octets, `"dap-15 input share"` info separation, exact 69-byte
    `InputShareAad` framing (32-byte `TaskID`, 16-byte `ReportID`, and RFC 8446 Section 3.4
    octet-length extension framing), negative wrong-width `ReportID`/`TaskID` splicing and
-   `65536`-octet extension boundary rejections, `BatchSelector`/`acceptReport`/`acceptBatch`
-   transitions under `BatchPolicy.strict 2`, depth-3 VIDPF incremental evaluation over all 24
-   `(x, level)` pairs plus `vidpfVerify` honest acceptance and shared-`pub` tampered rejection, and
-   library-specific positive/negative tests of this library's `masticVDAF` `vidpfClosureQueries`,
-   `vidpfConservationShare`, and control-bit-bound `vidpfNodeProof` checks (not spec-derived from
+   `65536`-octet extension boundary rejections, `HpkeCiphertext.configId` verification in
+   `openLeaderShare`/`openHelperShare`, unified `acceptReport`/`acceptBatch` anti-replay
+   transitions under `BatchPolicy.strict 2` and overlap-ablation policies, depth-3 VIDPF
+   incremental evaluation over all 24 `(x, level)` pairs plus `vidpfVerify` honest acceptance and
+   shared-`pub` tampered rejection, and library-specific positive/negative tests of this
+   library's `masticVDAF` `vidpfClosureQueries`, `vidpfConservationShare`, and control-bit-bound
+   `vidpfNodeProof` checks (not spec-derived from
    `draft-mouris-cfrg-mastic`: honest constant-weight reports across levels `0..2`, tampered
    higher-level `outCW` rejection, level-`0` and depth-`≥ 1` partial-query closure rejection under
    non-cancelling `hProof := id`, and rejection of the equal-seed / zero-`proofCW` control-bit
@@ -368,7 +370,8 @@ theorem dap_metadata_extension_length_boundary :
       Option.bind_none]
 
 /-- `uploadReport`, `openLeaderShare`, and `openHelperShare` reject wrong-width `taskId` and
-`reportId` values automatically through `InputShareAad.encode`. -/
+`reportId` values automatically through `InputShareAad.encode`, and `openLeaderShare` /
+`openHelperShare` reject mismatched `HpkeCiphertext.configId` values before decryption. -/
 theorem dap_upload_and_open_reject_wrong_widths {q : ℕ} {G : Type*} [AddCommGroup G]
     [Module (ZMod q) G] [DecidableEq G]
     (dhkem : Cslib.Crypto.Protocols.HPKE.DHKEMParams q G)
@@ -383,22 +386,170 @@ theorem dap_upload_and_open_reject_wrong_widths {q : ℕ} {G : Type*} [AddCommGr
     let reportOk : DAPReport := ⟨metaOk, [0x01, 0x02], ctL, ctH⟩
     uploadReport dhkem suite label taskId32 cfgL cfgH pkL pkH metaBadRid [0x01, 0x02] ptL ptH
         skEL skEH = none ∧
-    openLeaderShare dhkem suite label taskId32 sk reportBadRid = none ∧
-    openHelperShare dhkem suite label taskId32 sk reportBadRid = none ∧
+    openLeaderShare dhkem suite label taskId32 cfgL sk reportBadRid = none ∧
+    openHelperShare dhkem suite label taskId32 cfgH sk reportBadRid = none ∧
     uploadReport dhkem suite label [0xDE, 0xAD] cfgL cfgH pkL pkH metaOk [0x01, 0x02] ptL ptH
         skEL skEH = none ∧
-    openLeaderShare dhkem suite label [0xDE, 0xAD] sk reportOk = none ∧
-    openHelperShare dhkem suite label [0xDE, 0xAD] sk reportOk = none := by
+    openLeaderShare dhkem suite label [0xDE, 0xAD] cfgL sk reportOk = none ∧
+    openHelperShare dhkem suite label [0xDE, 0xAD] cfgH sk reportOk = none := by
   intro taskId32 rid16 metaOk metaBadRid reportBadRid reportOk
   have hBadRid : (InputShareAad.mk taskId32 metaBadRid [0x01, 0x02]).encode = none := by decide
   have hBadTask : (InputShareAad.mk [0xDE, 0xAD] metaOk [0x01, 0x02]).encode = none := by decide
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [uploadReport, Option.bind_eq_bind, hBadRid, Option.bind_none]
-  · simp only [openLeaderShare, reportBadRid, Option.bind_eq_bind, hBadRid, Option.bind_none]
-  · simp only [openHelperShare, reportBadRid, Option.bind_eq_bind, hBadRid, Option.bind_none]
+  · simp only [openLeaderShare, reportBadRid, Option.bind_eq_bind, hBadRid, Option.bind_none,
+      ite_self]
+  · simp only [openHelperShare, reportBadRid, Option.bind_eq_bind, hBadRid, Option.bind_none,
+      ite_self]
   · simp only [uploadReport, Option.bind_eq_bind, hBadTask, Option.bind_none]
-  · simp only [openLeaderShare, reportOk, Option.bind_eq_bind, hBadTask, Option.bind_none]
-  · simp only [openHelperShare, reportOk, Option.bind_eq_bind, hBadTask, Option.bind_none]
+  · simp only [openLeaderShare, reportOk, Option.bind_eq_bind, hBadTask, Option.bind_none,
+      ite_self]
+  · simp only [openHelperShare, reportOk, Option.bind_eq_bind, hBadTask, Option.bind_none,
+      ite_self]
+
+/-- `draft-ietf-ppm-dap-15` Sections 4.1 and 4.5.2: positive and negative `HpkeCiphertext.configId`
+verification checks in `openLeaderShare` and `openHelperShare` over a concrete `ZMod 7` DHKEM +
+authenticated AEAD suite, confirming honest recovery for matching `configId`s (`0x01`, `0x02`) and
+rejection for mutated (`0xFF`, `0xEE`) or cross-role (`0x02`, `0x01`) `configId`s. -/
+theorem dap_hpke_configId_verification_vectors :
+    let toyKdf : Cslib.Crypto.KDF.ByteKDF :=
+      { digestLen := 2, maxExpandLen := 64
+        extract := fun s i =>
+          [⟨s.length % 256, Nat.mod_lt _ (by decide : 0 < 256)⟩,
+           ⟨i.length % 256, Nat.mod_lt _ (by decide : 0 < 256)⟩]
+        expand := fun prk info L =>
+          if L ≤ 64 then
+            some (List.replicate L
+              (prk.headD 0 + ⟨info.length % 256, Nat.mod_lt _ (by decide : 0 < 256)⟩))
+          else none
+        extract_length := fun _ _ => rfl
+        expand_length := fun _ _ L => by split_ifs <;> simp }
+    let dhkem : Cslib.Crypto.Protocols.HPKE.DHKEMParams 7 (ZMod 7) :=
+      { kemId := 0x0020, kemId_lt := by decide, kdf := toyKdf
+        nSecret := 2, nSecret_lt := by decide, nSecret_le := show 2 ≤ 64 by decide
+        g := (1 : ZMod 7)
+        encode := fun x => [⟨x.val, lt_trans x.val_lt (by decide : 7 < 256)⟩]
+        decode := fun bs => match bs with
+          | [b] => if b.val < 7 then some (b.val : ZMod 7) else none
+          | _ => none
+        decode_encode := fun x => by simp [x.val_lt]
+        encode_of_decode := fun bs x h => by
+          match bs with
+          | [b] =>
+            simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
+            obtain ⟨hb, rfl⟩ := h
+            simp [ZMod.val_natCast_of_lt hb]
+          | [] | _ :: _ :: _ => cases h
+        encodeShared := fun x => [⟨x.val, lt_trans x.val_lt (by decide : 7 < 256)⟩] }
+    let suite : Cslib.Crypto.Protocols.HPKE.HPKESuiteParams :=
+      { kemId := 0x0020, kemId_lt := by decide, kdfId := 0x0001, kdfId_lt := by decide
+        aeadId := 0x0001, aeadId_lt := by decide, kdf := toyKdf
+        nH_lt := show 2 < 65536 by decide, nH_le := show 2 ≤ 64 by decide
+        nK := 2, nK_lt := by decide, nK_le := show 2 ≤ 64 by decide
+        nN := 2, nN_lt := by decide, nN_le := show 2 ≤ 64 by decide
+        aead :=
+          { encrypt := fun key pt aad nonce =>
+              let tag : Cslib.Crypto.Byte :=
+                ⟨(key.length + aad.length + nonce.length) % 256,
+                  Nat.mod_lt _ (by decide : 0 < 256)⟩
+              tag :: pt.map (· + key.headD 0)
+            decrypt := fun key ct aad nonce =>
+              let tag : Cslib.Crypto.Byte :=
+                ⟨(key.length + aad.length + nonce.length) % 256,
+                  Nat.mod_lt _ (by decide : 0 < 256)⟩
+              match ct with
+              | t :: body => if t == tag then some (body.map (· - key.headD 0)) else none
+              | [] => none } }
+    let label := dapInputShareLabel "dap-15"
+    let taskId : List Cslib.Crypto.Byte := List.replicate 32 0x01
+    let meta1 : ReportMetadata := ⟨List.replicate 16 0x11, 42, [⟨0x0001, [0xAA]⟩]⟩
+    let skL : (ZMod 7)ˣ := ⟨2, 4, by decide, by decide⟩
+    let skH : (ZMod 7)ˣ := ⟨3, 5, by decide, by decide⟩
+    let skEL : (ZMod 7)ˣ := ⟨4, 2, by decide, by decide⟩
+    let skEH : (ZMod 7)ˣ := ⟨5, 3, by decide, by decide⟩
+    ∃ r : DAPReport,
+      uploadReport dhkem suite label taskId 0x01 0x02 (dhkem.pkOfSk skL) (dhkem.pkOfSk skH)
+          meta1 [0x01, 0x02] [0xCA, 0xFE] [0xBE, 0xEF] skEL skEH = some r ∧
+      openLeaderShare dhkem suite label taskId 0x01 skL r = some [0xCA, 0xFE] ∧
+      openHelperShare dhkem suite label taskId 0x02 skH r = some [0xBE, 0xEF] ∧
+      openLeaderShare dhkem suite label taskId 0x02 skL r = none ∧
+      openHelperShare dhkem suite label taskId 0x01 skH r = none ∧
+      openLeaderShare dhkem suite label taskId 0x01 skL
+        { r with leaderShare := { r.leaderShare with configId := 0xFF } } = none ∧
+      openHelperShare dhkem suite label taskId 0x02 skH
+        { r with helperShare := { r.helperShare with configId := 0xEE } } = none := by
+  intro toyKdf dhkem suite label taskId meta1 skL skH skEL skEH
+  have hAead : suite.aead.Correct := fun key pt aad nonce => by
+    simp only [suite, beq_self_eq_true, ↓reduceIte, List.map_map, Function.comp_def,
+      add_sub_cancel_right, List.map_id']
+  have haad : (InputShareAad.mk taskId meta1 [0x01, 0x02]).encode.isSome = true := by decide
+  obtain ⟨aadBytes, haadEq⟩ := Option.isSome_iff_exists.mp haad
+  have hg : dhkem.g ≠ 0 := show (1 : ZMod 7) ≠ 0 by decide
+  have hSup : suite.supportsAead = true := by
+    simp only [suite, Cslib.Crypto.Protocols.HPKE.HPKESuiteParams.supportsAead]
+    decide
+  obtain ⟨r, hup, hopenL, hopenH⟩ := dap_open_upload_correct dhkem suite hg hAead hSup rfl label
+    taskId 0x01 0x02 skL skH skEL skEH meta1 [0x01, 0x02] [0xCA, 0xFE] [0xBE, 0xEF] haadEq
+  have hcfg : r.leaderShare.configId = 0x01 ∧ r.helperShare.configId = 0x02 := by
+    simp only [uploadReport, haadEq, Option.bind_eq_bind, Option.pure_def, Option.bind_some,
+      Option.bind_eq_some_iff, Option.some.injEq] at hup
+    rcases hup with ⟨_, _, _, _, rfl⟩
+    exact ⟨rfl, rfl⟩
+  have hneL : r.leaderShare.configId ≠ 0x02 := by
+    rw [hcfg.1]
+    decide
+  have hneH : r.helperShare.configId ≠ 0x01 := by
+    rw [hcfg.2]
+    decide
+  exact ⟨r, hup, hopenL, hopenH,
+    openLeaderShare_eq_none_of_configId_ne dhkem suite label taskId 0x02 skL r hneL,
+    openHelperShare_eq_none_of_configId_ne dhkem suite label taskId 0x01 skH r hneH,
+    openLeaderShare_eq_none_of_configId_ne dhkem suite label taskId 0x01 skL _
+      (show (0xFF : Cslib.Crypto.Byte) ≠ 0x01 by decide),
+    openHelperShare_eq_none_of_configId_ne dhkem suite label taskId 0x02 skH _
+      (show (0xEE : Cslib.Crypto.Byte) ≠ 0x02 by decide)⟩
+
+/-- `draft-ietf-ppm-dap-15` Section 2.3: unified anti-replay enforcement across
+`AggregatorState.acceptReport` and `AggregatorState.acceptBatch` under `BatchPolicy.strict 2`
+(mutual cross-path rejection, recording batch IDs into `seenReportIds`, and synthetic-state
+rejection), alongside the intentional `enforceDisjointBatches = false` double-collection ablation.
+-/
+theorem dap_unified_antireplay_vectors :
+    let rid1 : List Cslib.Crypto.Byte := List.replicate 16 0x11
+    let rid2 : List Cslib.Crypto.Byte := List.replicate 16 0x22
+    let rid3 : List Cslib.Crypto.Byte := List.replicate 16 0x33
+    let strict2 := BatchPolicy.strict 2
+    let overlap2 : BatchPolicy := ⟨2, true, false⟩
+    (match AggregatorState.empty.acceptReport strict2 rid1 with
+      | none => false
+      | some st1 =>
+        (st1.acceptBatch strict2 [rid1, rid2] == none) &&
+        (match st1.acceptBatch strict2 [rid2, rid3] with
+          | none => false
+          | some st2 =>
+            (st2.seenReportIds == [rid2, rid3, rid1]) &&
+            (st2.acceptReport strict2 rid2 == none) &&
+            (st2.acceptReport strict2 rid3 == none))) = true ∧
+    (∃ st1, AggregatorState.empty.acceptBatch strict2 [rid1, rid2] = some st1 ∧
+      st1.seenReportIds = [rid1, rid2] ∧
+      st1.acceptReport strict2 rid1 = none ∧
+      st1.acceptReport strict2 rid2 = none ∧
+      (st1.acceptReport strict2 rid3).isSome = true) ∧
+    (⟨[], [[rid1, rid2]]⟩ : AggregatorState).acceptReport strict2 rid1 = none ∧
+    (⟨[rid1], []⟩ : AggregatorState).acceptBatch strict2 [rid1, rid2] = none ∧
+    (match AggregatorState.empty.acceptBatch overlap2 [rid1, rid2] with
+      | none => false
+      | some st1 =>
+        (st1.acceptBatch overlap2 [rid3, rid1, rid2]).isSome &&
+        (st1.acceptReport overlap2 rid1 == none)) = true := by
+  intro rid1 rid2 rid3 strict2 overlap2
+  have hbatch : AggregatorState.empty.acceptBatch strict2 [rid1, rid2] =
+      some ⟨[rid1, rid2], [[rid1, rid2]]⟩ := rfl
+  refine ⟨by decide, ⟨⟨[rid1, rid2], [[rid1, rid2]]⟩, hbatch,
+      acceptBatch_seenReportIds_eq hbatch, by decide, by decide, by decide⟩,
+    acceptReport_rejects_collected (Or.inl rfl) ⟨[], [[rid1, rid2]]⟩ List.mem_cons_self
+      List.mem_cons_self,
+    acceptBatch_rejects_seen rfl ⟨[rid1], []⟩ List.mem_cons_self List.mem_cons_self, by decide⟩
 
 /-- `draft-mouris-cfrg-mastic` (locator not verified): spec-derived depth-3 Mastic VIDPF vector
 checking exact incremental point-function evaluation over all `8 × 3 = 24` `(x, level)` pairs over

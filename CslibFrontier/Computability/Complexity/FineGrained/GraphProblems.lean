@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Coloring
 public import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.Sparse
 public import CslibFrontier.Computability.Complexity.Problems.IndependentSet.Sparse
 public import CslibFrontier.Computability.Complexity.Problems.VertexCover
+import CslibFrontier.Computability.Complexity.FineGrained.LinearSatisfiabilityTransfer
 
 /-!
 # Fine-grained lower bounds for graph problems
@@ -66,23 +67,13 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL PromiseProblem Turing.MultiTapeTM
 
-private theorem power_lower_bounds_of_linear_graph_reduction
-    {β : Type} {enc : β ↪ List Bool} {B : Set β} {μ : β → ℕ} {f : CNF ℕ → β} {p : ℝ}
-    (hp : 0 < p) (hp₁ : p < 1) (hf : ComputableInPolyTime f encCNF enc)
-    (hmem : ∀ φ, (∀ c ∈ φ, c.length ≤ 3) → (φ ∈ SAT ↔ f φ ∈ B)) {K : ℕ}
-    (hsize : ∀ φ, (∀ c ∈ φ, c.length ≤ 3) → μ (f φ) ≤ K * φ.length + K) :
-    (SH → ¬DecidableInPowerExpTime B enc μ p) ∧
-      (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet B) enc ErrorModel.bounded μ p) :=
-  ⟨fun h => h.not_decidableInPowerExpTime_of_linear_reduction hp hp₁ hf hmem hsize,
-    fun h => h.not_solvesWithErrorInPowerExpTime_of_linear_reduction hp hp₁ hf hmem hsize⟩
-
 private theorem threeColoring_power_lower_bounds {p : ℝ}
     (hp : 0 < p) (hp₁ : p < 1) :
     (SH → ¬DecidableInPowerExpTime ThreeColoring encGraph
       (fun G => G.vertices.length + G.edges.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet ThreeColoring) encGraph ErrorModel.bounded
       (fun G => G.vertices.length + G.edges.length) p) :=
-  power_lower_bounds_of_linear_graph_reduction hp hp₁ SAT.computableInPolyTime_toThreeColoring
+  power_lower_bounds_of_linear_reduction hp hp₁ SAT.computableInPolyTime_toThreeColoring
     (fun φ _ => (SAT.toThreeColoring_mem_iff φ).symm) (K := 93) fun φ hφ => by
       have := SAT.length_toThreeColoring_le hφ
       nlinarith
@@ -93,7 +84,7 @@ private theorem independentSet_power_lower_bounds {p : ℝ}
       (fun x => x.graph.vertices.length + x.graph.edges.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet IndependentSet) encIndependentSetInstance
       ErrorModel.bounded (fun x => x.graph.vertices.length + x.graph.edges.length) p) :=
-  power_lower_bounds_of_linear_graph_reduction hp hp₁
+  power_lower_bounds_of_linear_reduction hp hp₁
     SAT.computableInPolyTime_toSparseIndependentSet
     (fun φ _ => (SAT.toSparseIndependentSet_mem_iff φ).symm) (K := 24) fun φ hφ => by
       have := SAT.length_toSparseIndependentSet_le hφ
@@ -105,7 +96,7 @@ private theorem vertexCover_power_lower_bounds {p : ℝ}
       (fun x => x.graph.vertices.length + x.graph.edges.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet VertexCover) encVertexCoverInstance
       ErrorModel.bounded (fun x => x.graph.vertices.length + x.graph.edges.length) p) :=
-  power_lower_bounds_of_linear_graph_reduction hp hp₁
+  power_lower_bounds_of_linear_reduction hp hp₁
     (IndependentSet.computableInPolyTime_toVertexCover.comp
       SAT.computableInPolyTime_toSparseIndependentSet)
     (fun φ _ => ((IndependentSet.toVertexCover_mem_iff _).trans
@@ -120,7 +111,7 @@ private theorem clique_power_lower_bounds {p : ℝ}
       (fun x => x.graph.vertices.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet Clique) encCliqueInstance ErrorModel.bounded
       (fun x => x.graph.vertices.length) p) :=
-  power_lower_bounds_of_linear_graph_reduction hp hp₁
+  power_lower_bounds_of_linear_reduction hp hp₁
     (computableInPolyTime_independentSetToClique.comp
       SAT.computableInPolyTime_toSparseIndependentSet)
     (fun φ _ => ((independentSetToClique_mem_iff _).trans
@@ -136,7 +127,7 @@ private theorem hamCycle_power_lower_bounds {p : ℝ}
       (fun G => G.vertices.length + G.edges.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet HamCycle) encGraph ErrorModel.bounded
       (fun G => G.vertices.length + G.edges.length) p) :=
-  power_lower_bounds_of_linear_graph_reduction hp hp₁ SAT.computableInPolyTime_toSparseHamCycle
+  power_lower_bounds_of_linear_reduction hp hp₁ SAT.computableInPolyTime_toSparseHamCycle
     (fun φ _ => (SAT.toSparseHamCycle_mem_iff φ).symm) (K := 350) fun φ hφ => by
       have := SAT.length_toSparseHamCycle_le hφ
       omega
@@ -147,7 +138,7 @@ private theorem dirHamCycle_power_lower_bounds {p : ℝ}
       (fun G => G.vertices.length + G.edges.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet DirHamCycle) encGraph ErrorModel.bounded
       (fun G => G.vertices.length + G.edges.length) p) :=
-  power_lower_bounds_of_linear_graph_reduction hp hp₁ SAT.computableInPolyTime_toSparseDirHamCycle
+  power_lower_bounds_of_linear_reduction hp hp₁ SAT.computableInPolyTime_toSparseDirHamCycle
     (fun φ _ => (SAT.toSparseDirHamCycle_mem_iff φ).symm) (K := 70) fun φ hφ => by
       have := SAT.length_toSparseDirHamCycle_le hφ
       omega
@@ -158,7 +149,7 @@ private theorem dirHamPath_power_lower_bounds {p : ℝ}
       (fun x => x.graph.vertices.length + x.graph.edges.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet DirHamPath) encPathInstance ErrorModel.bounded
       (fun x => x.graph.vertices.length + x.graph.edges.length) p) :=
-  power_lower_bounds_of_linear_graph_reduction hp hp₁ SAT.computableInPolyTime_toSparseDirHamPath
+  power_lower_bounds_of_linear_reduction hp hp₁ SAT.computableInPolyTime_toSparseDirHamPath
     (fun φ _ => (SAT.toSparseDirHamPath_mem_iff φ).symm) (K := 70) fun φ hφ => by
       have := SAT.length_sparseDiamondGraph_le hφ
       simp only [SAT.toSparseDirHamPath]
@@ -170,7 +161,7 @@ private theorem hamPath_power_lower_bounds {p : ℝ}
       (fun x => x.graph.vertices.length + x.graph.edges.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet HamPath) encPathInstance ErrorModel.bounded
       (fun x => x.graph.vertices.length + x.graph.edges.length) p) :=
-  power_lower_bounds_of_linear_graph_reduction hp hp₁
+  power_lower_bounds_of_linear_reduction hp hp₁
     (DirHamPath.computableInPolyTime_toHamPath.comp
       SAT.computableInPolyTime_toSparseDirHamPath)
     (fun φ _ => ((DirHamPath.toHamPath_mem_iff _).trans (SAT.toSparseDirHamPath_mem_iff φ)).symm)
@@ -326,8 +317,8 @@ theorem rSH.not_solvesWithErrorInPowerExpTime_HamPath (h : rSH) {p : ℝ}
       (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
   (hamPath_power_lower_bounds hp hp₁).2 h
 
-/-- Under randomized SH, 3-coloring has no bounded-error solver at a positive exponent power below
-one measured in declared vertices. -/
+/-- Under randomized SH, 3-coloring has no bounded-error solver with a fixed power saving below
+one in the exponent measured in the number of declared vertices. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_ThreeColoring_vertices (h : rSH) {p : ℝ}
     (hp : 0 < p) (hp₁ : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet ThreeColoring) encGraph ErrorModel.bounded
@@ -335,8 +326,8 @@ theorem rSH.not_solvesWithErrorInPowerExpTime_ThreeColoring_vertices (h : rSH) {
   fun hFast => h.not_solvesWithErrorInPowerExpTime_ThreeColoring hp hp₁
     (hFast.mono_measure (fun _ => Nat.le_add_right _ _) hp.le)
 
-/-- Under randomized SH, Independent Set has no bounded-error solver at a positive exponent
-power below one measured in declared vertices. -/
+/-- Under randomized SH, Independent Set has no bounded-error solver with a fixed power saving
+below one in the exponent measured in the number of declared vertices. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_IndependentSet_vertices (h : rSH) {p : ℝ}
     (hp : 0 < p) (hp₁ : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet IndependentSet) encIndependentSetInstance

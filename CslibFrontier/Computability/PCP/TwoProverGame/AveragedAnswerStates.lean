@@ -60,6 +60,22 @@ open Classical in
 noncomputable def checkedBob (y : Y) : POVM (C → B) κ :=
   (S.bob y).map fun b i => b i
 
+/-- Alice's checked effect sums her full-answer effects over every completion of the checked
+answers. -/
+theorem checkedAlice_effect [DecidableEq A] (x : X) (a : C → A) :
+    (S.checkedAlice C x).effect a =
+      ∑ aFull with (fun i : C => aFull i) = a, (S.alice x).effect aFull := by
+  rw [checkedAlice]
+  convert POVM.map_effect (S.alice x) (fun a (i : C) => a i) a
+
+/-- Bob's checked effect sums his full-answer effects over every completion of the checked
+answers. -/
+theorem checkedBob_effect [DecidableEq B] (y : Y) (b : C → B) :
+    (S.checkedBob C y).effect b =
+      ∑ bFull with (fun i : C => bFull i) = b, (S.bob y).effect bFull := by
+  rw [checkedBob]
+  convert POVM.map_effect (S.bob y) (fun b (i : C) => b i) b
+
 /-- The law obtained by keeping each player's answers on the checked coordinates. -/
 @[expose] noncomputable def checkedAnswers (x : X) (y : Y) : PMF ((C → A) × (C → B)) :=
   (S.answers x y).map (Prod.map (fun a i => a i) (fun b i => b i))

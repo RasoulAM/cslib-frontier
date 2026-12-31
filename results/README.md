@@ -127,6 +127,8 @@ coverage audit) is not listed in `tools/viz/audits.py`:
 | Jukna (2012 draft), *Boolean Function Complexity* | Circuit complexity | [jukna-2012.md](jukna-2012.md) |
 | Vadhan (2012), *Pseudorandomness* | Pseudorandomness | [vadhan-2012.md](vadhan-2012.md) |
 | Roth (2006), *Introduction to Coding Theory*, Chapter 1 | Coding theory | [roth-2006-chapter-1.md](roth-2006-chapter-1.md) |
+| Roth (2006), *Introduction to Coding Theory*, Chapter 2 | Coding theory | [roth-2006-chapter-2.md](roth-2006-chapter-2.md) |
+| Roth (2006), *Introduction to Coding Theory*, Chapter 3 | Coding theory | [roth-2006-chapter-3.md](roth-2006-chapter-3.md) |
 | Roth (2006), *Introduction to Coding Theory*, Chapter 4 | Coding theory | [roth-2006-chapter-4.md](roth-2006-chapter-4.md) |
 | Roth (2006), *Introduction to Coding Theory*, Chapter 5 | Coding theory | [roth-2006-chapter-5.md](roth-2006-chapter-5.md) |
 | O'Donnell (2014), *Analysis of Boolean Functions* | Boolean analysis | [odonnell-2014.md](odonnell-2014.md) |

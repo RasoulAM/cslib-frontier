@@ -15,6 +15,7 @@ public import CslibFrontier.Crypto.Primitives.ByteString.BigEndian
 public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 public import Mathlib.Data.FinEnum
+import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Primitives.ByteString.Format
 import CslibFrontier.Tactic.GameHop
@@ -44,10 +45,15 @@ core over an additive `ZMod q`-module `G`, following Dowling–Fischlin–Günth
 ## Scope
 
 Single-session 1-RTT server-authenticated ephemeral-DH handshake core at fixed parameters (the
-protocol experiments draw exact `$ᵗ ZMod q` scalars matching `ddhAdvantage`, while every reduction
-and security bound is parameterized by an arbitrary exponent sampler `sampleExp : ProbComp (ZMod q)`
-with `CloseTo` statistical-distance transfer, enabling strict fair-coin PPT realization on odd
-prime-order groups). Omitted from the model: PSK/0-RTT, client certificates, client `Finished`
+protocol experiments `honestRun`, `tls13FSExperiment`, and `tls13TranscriptBindingExperiment` draw
+exact unit scalars `$ᵗ (ZMod q)ˣ` (nonzero for `q ≥ 2`, and all nonzero residues when `q` is prime)
+while `serverRespond` and `clientFinish` reject zero peer ephemeral shares and zero DH shared
+secrets per RFC 8446 §§4.2.8.2, 7.4.2 and RFC 7748 §6.1; `TLS13Mitm.phase2` receives
+`Option (TLS13ServerFlight ...)` so an active MITM can observe server aborts and still deliver a
+candidate flight to the client; every reduction and security bound is parameterized by an arbitrary
+exponent sampler `sampleExp : ProbComp (ZMod q)` with `CloseTo` statistical-distance transfer,
+enabling strict fair-coin PPT realization on odd prime-order groups). Omitted from the model:
+PSK/0-RTT, client certificates, client `Finished`
 and `client_finished_key`, `exporter_master_secret`, `resumption_master_secret`, key updates, and
 multi-session concurrent server oracle queries. `TLS13ServerFlight` models `EE`, `Cert`, `CV`, and
 `Fin` in plaintext rather than AEAD-encrypted under `serverHandshakeTrafficSecret`. RFC 8446
@@ -60,7 +66,10 @@ over `PrimeOrderGroupFamily` live in
 
 ## References
 
-* E. Rescorla, *The Transport Layer Security (TLS) Protocol Version 1.3*, RFC 8446, 2018, §§4, 7.1.
+* E. Rescorla, *The Transport Layer Security (TLS) Protocol Version 1.3*, RFC 8446, 2018, §§4,
+  4.2.8.2, 7.1, 7.4.2.
+* [A. Langley, M. Hamburg and S. Turner, *Elliptic Curves for Security*, RFC 7748,
+  January 2016][LangleyHamburgTurner2016], Section 6.1.
 * B. Dowling, M. Fischlin, F. Günther, D. Stebila, *A Cryptographic Analysis of the TLS 1.3
   Handshake Protocol*, J. Cryptology 34(4):37, 2021.
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], §§4.4, 8.10.1.
@@ -489,40 +498,117 @@ handshake transcript hash `thHs`, and application transcript hash `thAp`. -/
 @[expose] def clientInit (rC : R) (x : ZMod q) : TLS13ClientHello G R :=
   ⟨rC, x • S.g⟩
 
-/-- Honest server 1-RTT response producing `(flight, transcript, keySchedule)`. -/
-@[expose] def serverRespond (sk : SK) (rS : R) (y : ZMod q) (ch : TLS13ClientHello G R) :
-    ProbComp (TLS13ServerFlight G R Aux Sig K × TLS13FullTranscript G R Aux Sig K ×
-      TLS13KeySchedule K) := do
-  let sh : TLS13ServerHello G R := ⟨rS, y • S.g⟩
+/-- Honest server 1-RTT response: validates that the client's ephemeral DH share
+`ch.ephemeralShare`, the server's share `y • S.g`, and the computed DH shared secret
+`y • ch.ephemeralShare` are all nonzero (RFC 8446 §§4.2.8.2, 7.4.2; RFC 7748 §6.1), returning
+`none` on failure and `some (flight, transcript, keySchedule)` otherwise. -/
+@[expose] def serverRespond [DecidableEq G] (sk : SK) (rS : R) (y : ZMod q)
+    (ch : TLS13ClientHello G R) :
+    ProbComp (Option (TLS13ServerFlight G R Aux Sig K × TLS13FullTranscript G R Aux Sig K ×
+      TLS13KeySchedule K)) := do
+  let shShare := y • S.g
   let dh := y • ch.ephemeralShare
-  let thHs := S.hsHash ch sh
-  let tCV : TLS13CVTranscript G R Aux := ⟨ch, sh, S.serverEE, S.serverCert⟩
-  let sig ← S.sigSign sk (S.cvSignMsg tCV)
-  let tFin : TLS13FinTranscript G R Aux Sig := ⟨tCV, sig⟩
-  let hs := S.extractDH S.derivedEarly dh
-  let sHTS := S.expand hs .sHsTraffic thHs
-  let fk := S.deriveFinishedKey sHTS
-  let fin := S.mac fk (S.finHash tFin)
-  let tFull : TLS13FullTranscript G R Aux Sig K := ⟨tFin, fin⟩
-  let ks := S.deriveKeySchedule dh thHs (S.apHash tFull)
-  return (⟨sh, S.serverEE, S.serverCert, sig, fin⟩, tFull, ks)
+  if ch.ephemeralShare = 0 ∨ shShare = 0 ∨ dh = 0 then
+    return none
+  else
+    let sh : TLS13ServerHello G R := ⟨rS, shShare⟩
+    let thHs := S.hsHash ch sh
+    let tCV : TLS13CVTranscript G R Aux := ⟨ch, sh, S.serverEE, S.serverCert⟩
+    let sig ← S.sigSign sk (S.cvSignMsg tCV)
+    let tFin : TLS13FinTranscript G R Aux Sig := ⟨tCV, sig⟩
+    let hs := S.extractDH S.derivedEarly dh
+    let sHTS := S.expand hs .sHsTraffic thHs
+    let fk := S.deriveFinishedKey sHTS
+    let fin := S.mac fk (S.finHash tFin)
+    let tFull : TLS13FullTranscript G R Aux Sig K := ⟨tFin, fin⟩
+    let ks := S.deriveKeySchedule dh thHs (S.apHash tFull)
+    return some (⟨sh, S.serverEE, S.serverCert, sig, fin⟩, tFull, ks)
 
-/-- Honest client verification and key derivation upon receiving `flight`. Returns `none` if
-either `CertificateVerify` or `Finished` fails verification. -/
-@[expose] def clientFinish [DecidableEq K] (pk : PK) (x : ZMod q)
+/-- Honest client verification and key derivation upon receiving `flight`. Returns `none` if the
+server's ephemeral DH share `flight.sh.ephemeralShare` or computed DH shared secret
+`x • flight.sh.ephemeralShare` is `0` (RFC 8446 §§4.2.8.2, 7.4.2; RFC 7748 §6.1), or if either
+`CertificateVerify` or `Finished` fails verification. -/
+@[expose] def clientFinish [DecidableEq G] [DecidableEq K] (pk : PK) (x : ZMod q)
     (ch : TLS13ClientHello G R) (flight : TLS13ServerFlight G R Aux Sig K) :
     Option (TLS13FullTranscript G R Aux Sig K × TLS13KeySchedule K) :=
-  let tCV : TLS13CVTranscript G R Aux := ⟨ch, flight.sh, flight.ee, flight.cert⟩
-  let tFin : TLS13FinTranscript G R Aux Sig := ⟨tCV, flight.certVerify⟩
-  let tFull : TLS13FullTranscript G R Aux Sig K := ⟨tFin, flight.finished⟩
   let dh := x • flight.sh.ephemeralShare
-  let thHs := S.hsHash ch flight.sh
-  let ks := S.deriveKeySchedule dh thHs (S.apHash tFull)
-  if S.sigVerify pk (S.cvSignMsg tCV) flight.certVerify &&
-      decide (flight.finished = S.mac ks.serverFinishedKey (S.finHash tFin)) then
-    some (tFull, ks)
-  else
+  if flight.sh.ephemeralShare = 0 ∨ dh = 0 then
     none
+  else
+    let tCV : TLS13CVTranscript G R Aux := ⟨ch, flight.sh, flight.ee, flight.cert⟩
+    let tFin : TLS13FinTranscript G R Aux Sig := ⟨tCV, flight.certVerify⟩
+    let tFull : TLS13FullTranscript G R Aux Sig K := ⟨tFin, flight.finished⟩
+    let thHs := S.hsHash ch flight.sh
+    let ks := S.deriveKeySchedule dh thHs (S.apHash tFull)
+    if S.sigVerify pk (S.cvSignMsg tCV) flight.certVerify &&
+        decide (flight.finished = S.mac ks.serverFinishedKey (S.finHash tFin)) then
+      some (tFull, ks)
+    else
+      none
+
+/-- `serverRespond` deterministically rejects any input whose DH shared secret
+`y • ch.ephemeralShare` is `0` (including zero or low-order peer shares, or `y = 0`). -/
+theorem serverRespond_eq_none_of_dh_zero [DecidableEq G] (sk : SK) (rS : R) (y : ZMod q)
+    (ch : TLS13ClientHello G R) (hdh : y • ch.ephemeralShare = 0) :
+    S.serverRespond sk rS y ch = pure none := by
+  simp only [serverRespond, hdh, or_true, ↓reduceIte]
+
+/-- Support inversion for an accepting `serverRespond` outcome: client share, server share, and DH
+shared secret are all nonzero, and the emitted flight, full transcript, and key schedule match the
+canonical `serverRespond` formulas for some supported signature `sig`. -/
+private theorem mem_support_serverRespond_some [DecidableEq G] {sk : SK} {rS : R}
+    {y : ZMod q} {ch : TLS13ClientHello G R} {flight : TLS13ServerFlight G R Aux Sig K}
+    {tFull : TLS13FullTranscript G R Aux Sig K} {ks : TLS13KeySchedule K}
+    (hmem : some (flight, tFull, ks) ∈ (ProbComp.eval (S.serverRespond sk rS y ch)).support) :
+    let sh : TLS13ServerHello G R := ⟨rS, y • S.g⟩
+    let dh := y • ch.ephemeralShare
+    let tCV : TLS13CVTranscript G R Aux := ⟨ch, sh, S.serverEE, S.serverCert⟩
+    ch.ephemeralShare ≠ 0 ∧ y • S.g ≠ 0 ∧ dh ≠ 0 ∧
+      ∃ sig ∈ (ProbComp.eval (S.sigSign sk (S.cvSignMsg tCV))).support,
+        let tFin : TLS13FinTranscript G R Aux Sig := ⟨tCV, sig⟩
+        let fin := S.mac (S.deriveFinishedKey (S.expand (S.extractDH S.derivedEarly dh)
+          .sHsTraffic (S.hsHash ch sh))) (S.finHash tFin)
+        let tFull' : TLS13FullTranscript G R Aux Sig K := ⟨tFin, fin⟩
+        flight = ⟨sh, S.serverEE, S.serverCert, sig, fin⟩ ∧
+        tFull = tFull' ∧
+        ks = S.deriveKeySchedule dh (S.hsHash ch sh) (S.apHash tFull') := by
+  dsimp only [serverRespond] at hmem
+  split_ifs at hmem with hbad
+  · simp only [ProbComp.eval_pure, PMF.mem_support_pure_iff, reduceCtorEq] at hmem
+  · obtain ⟨h1, h23⟩ := not_or.mp hbad
+    obtain ⟨h2, h3⟩ := not_or.mp h23
+    supp_cases hmem with ⟨sig, hsig, hEq⟩
+    obtain ⟨rfl, rfl, rfl⟩ := Option.some.inj hEq
+    exact ⟨h1, h2, h3, sig, hsig, rfl, rfl, rfl⟩
+
+/-- Every accepted output of `serverRespond` has nonzero client share, nonzero server share, and
+nonzero DH shared secret. -/
+theorem ephemeralShare_ne_zero_of_mem_serverRespond [DecidableEq G] {sk : SK} {rS : R}
+    {y : ZMod q} {ch : TLS13ClientHello G R} {flight : TLS13ServerFlight G R Aux Sig K}
+    {tFull : TLS13FullTranscript G R Aux Sig K} {ks : TLS13KeySchedule K}
+    (hmem : some (flight, tFull, ks) ∈ (ProbComp.eval (S.serverRespond sk rS y ch)).support) :
+    ch.ephemeralShare ≠ 0 ∧ flight.sh.ephemeralShare ≠ 0 ∧ y • ch.ephemeralShare ≠ 0 := by
+  obtain ⟨h1, h2, h3, _, _, rfl, _, _⟩ := S.mem_support_serverRespond_some hmem
+  exact ⟨h1, h2, h3⟩
+
+/-- `clientFinish` deterministically rejects any server flight whose DH shared secret
+`x • flight.sh.ephemeralShare` is `0` (including zero or low-order peer shares, or `x = 0`). -/
+theorem clientFinish_eq_none_of_dh_zero [DecidableEq G] [DecidableEq K] (pk : PK) (x : ZMod q)
+    (ch : TLS13ClientHello G R) (flight : TLS13ServerFlight G R Aux Sig K)
+    (hdh : x • flight.sh.ephemeralShare = 0) :
+    S.clientFinish pk x ch flight = none := by
+  simp only [clientFinish, hdh, or_true, ↓reduceIte]
+
+/-- Every accepted output of `clientFinish` has nonzero server ephemeral DH share and nonzero DH
+shared secret. -/
+theorem ephemeralShare_ne_zero_of_clientFinish_eq_some [DecidableEq G] [DecidableEq K] {pk : PK}
+    {x : ZMod q} {ch : TLS13ClientHello G R} {flight : TLS13ServerFlight G R Aux Sig K}
+    {res : TLS13FullTranscript G R Aux Sig K × TLS13KeySchedule K}
+    (h : S.clientFinish pk x ch flight = some res) :
+    flight.sh.ephemeralShare ≠ 0 ∧ x • flight.sh.ephemeralShare ≠ 0 := by
+  dsimp only [clientFinish] at h
+  split_ifs at h with hbad
+  exact not_or.mp hbad
 
 /-- Signature verification completeness for `S`. -/
 @[expose] def SigCorrect : Prop :=
@@ -531,42 +617,117 @@ either `CertificateVerify` or `Finished` fails verification. -/
 
 /-- Honest 1-RTT TLS 1.3 execution outcome. -/
 structure HonestRunOutcome (G R Aux Sig K : Type) where
-  /-- Server transcript. -/
-  serverTranscript : TLS13FullTranscript G R Aux Sig K
-  /-- Server key schedule. -/
-  serverKeys : TLS13KeySchedule K
-  /-- Client acceptance output (`none` on verification failure). -/
+  /-- Server acceptance output (`none` on ephemeral DH share validation failure). -/
+  serverOutput : Option (TLS13FullTranscript G R Aux Sig K × TLS13KeySchedule K)
+  /-- Client acceptance output (`none` on validation or verification failure). -/
   clientOutput : Option (TLS13FullTranscript G R Aux Sig K × TLS13KeySchedule K)
 
-/-- Complete honest 1-RTT execution of `S`. -/
-@[expose] noncomputable def honestRun [NeZero q] [Fintype R] [Nonempty R] [DecidableEq K] :
-    ProbComp (HonestRunOutcome G R Aux Sig K) := do
+/-- Complete honest 1-RTT execution of `S`, drawing ephemeral DH unit scalars uniformly from
+`(ZMod q)ˣ` (all nonzero residues `{1, ..., q - 1}` when `q` is prime). -/
+@[expose] noncomputable def honestRun [NeZero q] [DecidableEq G] [Fintype R] [Nonempty R]
+    [DecidableEq K] : ProbComp (HonestRunOutcome G R Aux Sig K) := do
   let (pk, sk) ← S.sigKeyGen
-  let x ← $ᵗ ZMod q
-  let y ← $ᵗ ZMod q
+  let x ← $ᵗ (ZMod q)ˣ
+  let y ← $ᵗ (ZMod q)ˣ
   let rC ← $ᵗ R
   let rS ← $ᵗ R
-  let ch := S.clientInit rC x
-  let (flight, tS, ksS) ← S.serverRespond sk rS y ch
-  return ⟨tS, ksS, S.clientFinish pk x ch flight⟩
+  let ch := S.clientInit rC (x : ZMod q)
+  match ← S.serverRespond sk rS (y : ZMod q) ch with
+  | none => return ⟨none, none⟩
+  | some (flight, tS, ksS) =>
+    return ⟨some (tS, ksS), S.clientFinish pk (x : ZMod q) ch flight⟩
 
-/-- **Exact honest-run key and transcript agreement (`tls13_honest_agreement`)**: under signature
-completeness, every supported honest execution of `S` causes the client to accept with the exact
-same full transcript and full multi-stage `TLS13KeySchedule` as the server. -/
-theorem tls13_honest_agreement [NeZero q] [Fintype R] [Nonempty R] [DecidableEq K]
-    (hcor : S.SigCorrect) :
+/-- Boundary behavior on a degenerate zero generator (`S.g = 0`): `S.honestRun` always rejects
+with `serverOutput = none` and `clientOutput = none`. -/
+theorem honestRun_of_g_zero [NeZero q] [DecidableEq G] [Fintype R] [Nonempty R] [DecidableEq K]
+    (hg : S.g = 0) :
+    ProbComp.eval S.honestRun = PMF.pure ⟨none, none⟩ := by
+  simp only [honestRun, clientInit, hg, smul_zero, serverRespond, true_or, ↓reduceIte,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, PMF.bind_const]
+
+/-- Every accepted `S.honestRun` outcome arises from nonzero ephemeral unit exponents `x, y`
+and a nonzero DH shared secret `((x : ZMod q) * (y : ZMod q)) • S.g ≠ 0`. -/
+theorem honestRun_nonzero_exponents_and_dh [NeZero q] [DecidableEq G] [Fintype R] [Nonempty R]
+    [DecidableEq K] :
     ∀ out ∈ (ProbComp.eval S.honestRun).support,
-      out.clientOutput = some (out.serverTranscript, out.serverKeys) := by
+      ∀ tS ksS, out.serverOutput = some (tS, ksS) →
+        ∃ x y : (ZMod q)ˣ,
+          (x : ZMod q) ≠ 0 ∧ (y : ZMod q) ≠ 0 ∧
+          tS.fin.cv.ch.ephemeralShare = (x : ZMod q) • S.g ∧
+          tS.fin.cv.sh.ephemeralShare = (y : ZMod q) • S.g ∧
+          ((x : ZMod q) * (y : ZMod q)) • S.g ≠ 0 ∧
+          ksS = S.deriveKeySchedule (((x : ZMod q) * (y : ZMod q)) • S.g)
+            (S.hsHash tS.fin.cv.ch tS.fin.cv.sh) (S.apHash tS) := by
+  intro out hout tS ksS hsrvOut
+  dsimp only [honestRun] at hout
+  supp_cases hout with ⟨_, _, x, y, rC, rS, (_ | ⟨_, _, _⟩), hsrv, houtEq⟩
+  · supp_cases houtEq
+    exact nomatch hsrvOut
+  · supp_cases houtEq
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hsrvOut)
+    obtain ⟨hX, hY, hdh, _, _, _, rfl, rfl⟩ := S.mem_support_serverRespond_some hsrv
+    have hcomm : (y : ZMod q) • ((x : ZMod q) • S.g) = ((x : ZMod q) * (y : ZMod q)) • S.g := by
+      rw [smul_smul, mul_comm]
+    exact ⟨x, y, fun h0 => hX (by simp [clientInit, h0]), fun h0 => hY (by simp [h0]),
+      rfl, rfl, hcomm ▸ hdh, by simp only [clientInit, hcomm]⟩
+
+/-- Every accepted server or client transcript in the support of `S.honestRun` carries nonzero
+client and server ephemeral DH shares. -/
+theorem honestRun_ephemeralShare_ne_zero [NeZero q] [DecidableEq G] [Fintype R] [Nonempty R]
+    [DecidableEq K] :
+    ∀ out ∈ (ProbComp.eval S.honestRun).support,
+      (∀ tS ksS, out.serverOutput = some (tS, ksS) →
+        tS.fin.cv.ch.ephemeralShare ≠ 0 ∧ tS.fin.cv.sh.ephemeralShare ≠ 0) ∧
+      (∀ tC ksC, out.clientOutput = some (tC, ksC) →
+        tC.fin.cv.ch.ephemeralShare ≠ 0 ∧ tC.fin.cv.sh.ephemeralShare ≠ 0) := by
   intro out hout
-  unfold honestRun at hout
-  supp_cases hout with ⟨keys, hkeys, x, y, rC, rS, sr, hsr, rfl⟩
-  unfold serverRespond at hsr
-  supp_cases hsr with ⟨sig, hsig, rfl⟩
-  dsimp only [clientFinish, clientInit]
-  have hdh : x • (y • S.g) = y • (x • S.g) := by rw [smul_smul, smul_smul, mul_comm]
-  have hver : S.sigVerify keys.1 (S.cvSignMsg ⟨⟨rC, x • S.g⟩, ⟨rS, y • S.g⟩, S.serverEE,
-      S.serverCert⟩) sig = true := hcor keys hkeys _ sig hsig
-  simp only [hdh, hver, deriveKeySchedule, Bool.true_and, decide_true, ↓reduceIte]
+  have hout' := hout
+  dsimp only [honestRun] at hout'
+  supp_cases hout' with ⟨_, _, x, y, rC, rS, (_ | ⟨fl, tS, ksS⟩), hsrv, houtEq⟩
+  · supp_cases houtEq
+    exact ⟨fun _ _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
+  · supp_cases houtEq
+    obtain ⟨hch, hsh, _⟩ := S.ephemeralShare_ne_zero_of_mem_serverRespond hsrv
+    refine ⟨fun tS' ksS' hEq => ?_, fun tC ksC hcf => ?_⟩
+    · obtain ⟨_, _, _, _, hX, hY, hdh, _⟩ :=
+        S.honestRun_nonzero_exponents_and_dh _ hout tS' ksS' hEq
+      exact ⟨hX ▸ fun h0 => hdh (by rw [mul_comm, mul_smul, h0, smul_zero]),
+        hY ▸ fun h0 => hdh (by rw [mul_smul, h0, smul_zero])⟩
+    · dsimp only [clientFinish] at hcf
+      split_ifs at hcf
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj hcf)
+      exact ⟨hch, hsh⟩
+
+/-- **Exact honest-run key and transcript agreement (`tls13_honest_agreement`)**: for a nonzero
+generator `S.g ≠ 0` and signature completeness, every supported honest execution of `S` causes both
+server and client to accept with the exact same full transcript (carrying nonzero ephemeral DH
+shares) and full multi-stage `TLS13KeySchedule`. -/
+theorem tls13_honest_agreement [NeZero q] [DecidableEq G] [Fintype R] [Nonempty R]
+    [DecidableEq K] (hg : S.g ≠ 0) (hcor : S.SigCorrect) :
+    ∀ out ∈ (ProbComp.eval S.honestRun).support,
+      ∃ tS ksS,
+        out.serverOutput = some (tS, ksS) ∧
+        out.clientOutput = some (tS, ksS) ∧
+        tS.fin.cv.ch.ephemeralShare ≠ 0 ∧
+        tS.fin.cv.sh.ephemeralShare ≠ 0 := by
+  intro out hout
+  simp only [honestRun, ProbComp.eval_bind, ProbComp.eval_uniform, PMF.mem_support_bind_iff,
+    PMF.mem_support_uniformOfFintype, true_and] at hout
+  obtain ⟨keys, hkeys, x, y, rC, rS, srv, hsrv, houtEq⟩ := hout
+  have hnz (u : (ZMod q)ˣ) {v : G} (hv : v ≠ 0) : (u : ZMod q) • v ≠ 0 :=
+    u.isUnit.smul_eq_zero.not.mpr hv
+  simp only [serverRespond, clientInit, hnz x hg, hnz y hg, hnz y (hnz x hg),
+    or_self, ↓reduceIte] at hsrv
+  supp_cases hsrv with ⟨sig, hsig, rfl⟩
+  simp only [ProbComp.eval_pure, PMF.mem_support_pure_iff] at houtEq
+  subst houtEq
+  refine ⟨_, _, rfl, ?_, hnz x hg, hnz y hg⟩
+  have hdh : (x : ZMod q) • ((y : ZMod q) • S.g) = (y : ZMod q) • ((x : ZMod q) • S.g) := by
+    rw [smul_smul, smul_smul, mul_comm]
+  have hver : S.sigVerify keys.1 (S.cvSignMsg ⟨⟨rC, (x : ZMod q) • S.g⟩, ⟨rS, (y : ZMod q) • S.g⟩,
+      S.serverEE, S.serverCert⟩) sig = true := hcor keys hkeys _ sig hsig
+  simp only [clientFinish, clientInit, hnz y hg, hdh, hnz y (hnz x hg), or_self, ↓reduceIte,
+    hver, deriveKeySchedule, Bool.true_and, decide_true]
 
 omit [AddCommGroup G] [Module (ZMod q) G] in
 /-- **Deterministic transcript-binding dichotomy**: if both client and server accept with the
@@ -604,8 +765,9 @@ end Core
 structure TLS13Mitm (G R Aux Sig K PK St₁ St₂ : Type) where
   /-- Given server public key and honest `ClientHello`, deliver `CH'` to server and save `St₁`. -/
   phase1 : PK → TLS13ClientHello G R → ProbComp (TLS13ClientHello G R × St₁)
-  /-- Given `St₁` and honest server flight, deliver candidate `flight*` to client and save `St₂`. -/
-  phase2 : St₁ → TLS13ServerFlight G R Aux Sig K →
+  /-- Given `St₁` and optional honest server flight (`none` if the server aborted on an invalid
+  ephemeral DH share), deliver candidate `flight*` to client and save `St₂`. -/
+  phase2 : St₁ → Option (TLS13ServerFlight G R Aux Sig K) →
     ProbComp (TLS13ServerFlight G R Aux Sig K × St₂)
 
 /-- Active forward-secrecy adversary: extends `TLS13Mitm` with a post-handshake distinguishing
@@ -650,20 +812,21 @@ equal digest. -/
   return decide (pair.1 ≠ pair.2 ∧ S.hash pair.1 = S.hash pair.2)
 
 /-- Active 1-RTT Forward Secrecy experiment (`ideal = false`: real application traffic keys;
-`ideal = true`: independent uniform keys). In both worlds `A.phase3` receives the compromised
-long-term signing key `sk` after the handshake finishes. -/
+`ideal = true`: independent uniform keys). Draws ephemeral DH unit scalars from `(ZMod q)ˣ`, and
+in both worlds `A.phase3` receives the compromised long-term signing key `sk` after the handshake
+finishes. -/
 @[expose] noncomputable def tls13FSExperiment
     (A : TLS13FSAdversary G R Aux Sig K PK SK St₁ St₂) (ideal : Bool) : Experiment := do
   let (pk, sk) ← S.sigKeyGen
-  let x ← $ᵗ ZMod q
-  let y ← $ᵗ ZMod q
+  let x ← $ᵗ (ZMod q)ˣ
+  let y ← $ᵗ (ZMod q)ˣ
   let rC ← $ᵗ R
   let rS ← $ᵗ R
-  let ch := S.clientInit rC x
+  let ch := S.clientInit rC (x : ZMod q)
   let (ch', st₁) ← A.phase1 pk ch
-  let (flightS, _, _) ← S.serverRespond sk rS y ch'
-  let (flightC, st₂) ← A.phase2 st₁ flightS
-  match S.clientFinish pk x ch flightC with
+  let srv ← S.serverRespond sk rS (y : ZMod q) ch'
+  let (flightC, st₂) ← A.phase2 st₁ (srv.map Prod.fst)
+  match S.clientFinish pk (x : ZMod q) ch flightC with
   | none => A.phase3 st₂ sk none
   | some (_, ksC) =>
     if ideal then
@@ -673,22 +836,23 @@ long-term signing key `sk` after the handshake finishes. -/
     else
       A.phase3 st₂ sk (some (ksC.clientAppTrafficSecret, ksC.serverAppTrafficSecret))
 
-/-- Active transcript-binding break experiment: wins when the honest client accepts `flightC`
-on a full transcript distinct from the honest server's full transcript. -/
+/-- Active transcript-binding break experiment: wins when the honest client accepts `flightC` on a
+full transcript that does not match an accepting honest server transcript (including when the
+server aborted on an invalid ephemeral DH share). -/
 @[expose] noncomputable def tls13TranscriptBindingExperiment
     (M : TLS13Mitm G R Aux Sig K PK St₁ St₂) : Experiment := do
   let (pk, sk) ← S.sigKeyGen
-  let x ← $ᵗ ZMod q
-  let y ← $ᵗ ZMod q
+  let x ← $ᵗ (ZMod q)ˣ
+  let y ← $ᵗ (ZMod q)ˣ
   let rC ← $ᵗ R
   let rS ← $ᵗ R
-  let ch := S.clientInit rC x
+  let ch := S.clientInit rC (x : ZMod q)
   let (ch', st₁) ← M.phase1 pk ch
-  let (flightS, tS, _) ← S.serverRespond sk rS y ch'
-  let (flightC, _) ← M.phase2 st₁ flightS
-  match S.clientFinish pk x ch flightC with
+  let srv ← S.serverRespond sk rS (y : ZMod q) ch'
+  let (flightC, _) ← M.phase2 st₁ (srv.map Prod.fst)
+  match S.clientFinish pk (x : ZMod q) ch flightC with
   | none => return false
-  | some (tC, _) => return decide (tC ≠ tS)
+  | some (tC, _) => return decide (srv.map (fun (_, tS, _) => tS) ≠ some tC)
 
 /-- Shared post-handshake continuation for Forward Secrecy (real application keys). -/
 @[expose] def tls13FSCont (A : TLS13FSAdversary G R Aux Sig K PK SK St₁ St₂)
@@ -723,8 +887,9 @@ valid `Finished` tag under `finishedKey`). -/
     decide (inp.clientTranscript.finished =
       S.mac inp.finishedKey (S.finHash inp.clientTranscript.fin)))
 
-/-- **1-time EUF-CMA signature reduction**: runs `M` against one signing oracle query for
-`CertificateVerify` using exponent sampler `sampleExp` and outputs the client's candidate
+/-- **1-time EUF-CMA signature reduction**: runs `M` against at most one signing oracle query for
+`CertificateVerify` (skipping the signing query and passing `none` to `M.phase2` when server DH
+validation fails) using exponent sampler `sampleExp` and outputs the client's candidate
 `(cvSignMsg tCV_C, flightC.certVerify)`. -/
 @[expose] noncomputable def tls13ToSigForger (sampleExp : ProbComp (ZMod q))
     (M : TLS13Mitm G R Aux Sig K PK St₁ St₂)
@@ -735,21 +900,27 @@ valid `Finished` tag under `finishedKey`). -/
   let rS ← ProbOracleComp.sample ($ᵗ R)
   let ch := S.clientInit rC x
   let (ch', st₁) ← ProbOracleComp.sample (M.phase1 pk ch)
-  let sh : TLS13ServerHello G R := ⟨rS, y • S.g⟩
-  let tCV_S : TLS13CVTranscript G R Aux := ⟨ch', sh, S.serverEE, S.serverCert⟩
-  let sig ← ProbOracleComp.query (S.cvSignMsg tCV_S)
-  let tFin_S : TLS13FinTranscript G R Aux Sig := ⟨tCV_S, sig⟩
-  let hs := S.extractDH S.derivedEarly (y • ch'.ephemeralShare)
-  let sHTS := S.expand hs .sHsTraffic (S.hsHash ch' sh)
-  let fk := S.deriveFinishedKey sHTS
-  let fin := S.mac fk (S.finHash tFin_S)
-  let flightS : TLS13ServerFlight G R Aux Sig K := ⟨sh, S.serverEE, S.serverCert, sig, fin⟩
-  let (flightC, _) ← ProbOracleComp.sample (M.phase2 st₁ flightS)
+  let shShare := y • S.g
+  let dh := y • ch'.ephemeralShare
+  let flightOpt ←
+    if ch'.ephemeralShare = 0 ∨ shShare = 0 ∨ dh = 0 then
+      pure none
+    else do
+      let sh : TLS13ServerHello G R := ⟨rS, shShare⟩
+      let tCV_S : TLS13CVTranscript G R Aux := ⟨ch', sh, S.serverEE, S.serverCert⟩
+      let sig ← ProbOracleComp.query (S.cvSignMsg tCV_S)
+      let tFin_S : TLS13FinTranscript G R Aux Sig := ⟨tCV_S, sig⟩
+      let hs := S.extractDH S.derivedEarly dh
+      let sHTS := S.expand hs .sHsTraffic (S.hsHash ch' sh)
+      let fk := S.deriveFinishedKey sHTS
+      let fin := S.mac fk (S.finHash tFin_S)
+      pure (some ⟨sh, S.serverEE, S.serverCert, sig, fin⟩)
+  let (flightC, _) ← ProbOracleComp.sample (M.phase2 st₁ flightOpt)
   let tCV_C : TLS13CVTranscript G R Aux := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
   return (S.cvSignMsg tCV_C, flightC.certVerify)
 
 /-- **CRHF collision finder for `T_cv`**: runs `M` with exponent sampler `sampleExp` and outputs
-`(encodeCV T_cv_C, encodeCV T_cv_S)`. -/
+`(encodeCV T_cv_C, encodeCV T_cv_S)` when the server accepts (and `([], [])` on server abort). -/
 @[expose] noncomputable def tls13ToCVCRHF (sampleExp : ProbComp (ZMod q))
     (M : TLS13Mitm G R Aux Sig K PK St₁ St₂) :
     ProbComp (List Byte × List Byte) := do
@@ -760,14 +931,18 @@ valid `Finished` tag under `finishedKey`). -/
   let rS ← $ᵗ R
   let ch := S.clientInit rC x
   let (ch', st₁) ← M.phase1 pk ch
-  let (flightS, tS, _) ← S.serverRespond sk rS y ch'
-  let (flightC, _) ← M.phase2 st₁ flightS
-  let tCV_C : TLS13CVTranscript G R Aux := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
-  return (S.wire.encodeCVTranscript tCV_C, S.wire.encodeCVTranscript tS.fin.cv)
+  match ← S.serverRespond sk rS y ch' with
+  | none =>
+    let _ ← M.phase2 st₁ none
+    return ([], [])
+  | some (flightS, tS, _) =>
+    let (flightC, _) ← M.phase2 st₁ (some flightS)
+    let tCV_C : TLS13CVTranscript G R Aux := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
+    return (S.wire.encodeCVTranscript tCV_C, S.wire.encodeCVTranscript tS.fin.cv)
 
 /-- **Unified CRHF collision finder for transcript binding**: runs `M` with exponent sampler
-`sampleExp`, outputting `(encodeCV T_cv_C, encodeCV T_cv_S)` when `T_cv_C ≠ T_cv_S` and
-`(encodeFin T_fin_C, encodeFin T_fin_S)` otherwise. -/
+`sampleExp`, outputting `(encodeCV T_cv_C, encodeCV T_cv_S)` when `T_cv_C ≠ T_cv_S`,
+`(encodeFin T_fin_C, encodeFin T_fin_S)` otherwise, and `([], [])` on server abort. -/
 @[expose] noncomputable def tls13ToBindCRHF (sampleExp : ProbComp (ZMod q))
     (M : TLS13Mitm G R Aux Sig K PK St₁ St₂) :
     ProbComp (List Byte × List Byte) := do
@@ -778,14 +953,18 @@ valid `Finished` tag under `finishedKey`). -/
   let rS ← $ᵗ R
   let ch := S.clientInit rC x
   let (ch', st₁) ← M.phase1 pk ch
-  let (flightS, tS, _) ← S.serverRespond sk rS y ch'
-  let (flightC, _) ← M.phase2 st₁ flightS
-  let tCV_C : TLS13CVTranscript G R Aux := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
-  let tFin_C : TLS13FinTranscript G R Aux Sig := ⟨tCV_C, flightC.certVerify⟩
-  if tCV_C ≠ tS.fin.cv then
-    return (S.wire.encodeCVTranscript tCV_C, S.wire.encodeCVTranscript tS.fin.cv)
-  else
-    return (S.wire.encodeFinTranscript tFin_C, S.wire.encodeFinTranscript tS.fin)
+  match ← S.serverRespond sk rS y ch' with
+  | none =>
+    let _ ← M.phase2 st₁ none
+    return ([], [])
+  | some (flightS, tS, _) =>
+    let (flightC, _) ← M.phase2 st₁ (some flightS)
+    let tCV_C : TLS13CVTranscript G R Aux := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
+    let tFin_C : TLS13FinTranscript G R Aux Sig := ⟨tCV_C, flightC.certVerify⟩
+    if tCV_C ≠ tS.fin.cv then
+      return (S.wire.encodeCVTranscript tCV_C, S.wire.encodeCVTranscript tS.fin.cv)
+    else
+      return (S.wire.encodeFinTranscript tFin_C, S.wire.encodeFinTranscript tS.fin)
 
 /-- Common matched-transcript prefix parameterized by `(X, Y, fk, dHS)`. Returns `none`
 immediately whenever `ch' ≠ ch` or `tCV_C ≠ tCV_S`, and `some inp` otherwise. -/
@@ -804,7 +983,7 @@ immediately whenever `ch' ≠ ch` or `tCV_C ≠ tCV_S`, and `some inp` otherwise
     let fin := S.mac fk (S.finHash tFin_S)
     let tFull_S : TLS13FullTranscript G R Aux Sig K := ⟨tFin_S, fin⟩
     let flightS : TLS13ServerFlight G R Aux Sig K := ⟨sh, S.serverEE, S.serverCert, sig, fin⟩
-    let (flightC, st₂) ← M.phase2 st₁ flightS
+    let (flightC, st₂) ← M.phase2 st₁ (some flightS)
     let tCV_C : TLS13CVTranscript G R Aux := ⟨ch, flightC.sh, flightC.ee, flightC.cert⟩
     if tCV_C ≠ tCV_S then
       return none
@@ -965,7 +1144,7 @@ to `tFin_S`, and outputs `S.finHash tFin_S` as the single queried message to tag
     (st : TLS13BindMACState G R Sig St₁) (fin : K) : ProbComp (D × K) := do
   let flightS : TLS13ServerFlight G R Aux Sig K :=
     ⟨st.sh, S.serverEE, S.serverCert, st.sig, fin⟩
-  let (flightC, _) ← M.phase2 st.st₁ flightS
+  let (flightC, _) ← M.phase2 st.st₁ (some flightS)
   let tCV_C : TLS13CVTranscript G R Aux := ⟨st.ch, flightC.sh, flightC.ee, flightC.cert⟩
   let tFin_C : TLS13FinTranscript G R Aux Sig := ⟨tCV_C, flightC.certVerify⟩
   return (S.finHash tFin_C, flightC.finished)
@@ -987,7 +1166,7 @@ private structure TLS13PrefixOut (G : Type) (q : ℕ) (R Aux Sig K PK SK St₂ :
   rC : R
   rS : R
   ch : TLS13ClientHello G R
-  tS : TLS13FullTranscript G R Aux Sig K
+  tS : Option (TLS13FullTranscript G R Aux Sig K)
   flightC : TLS13ServerFlight G R Aux Sig K
   st₂ : St₂
 
@@ -1006,19 +1185,41 @@ private def TLS13PrefixOut.sigForged {G R Aux K D PK SK Sig St₂ : Type} {q : �
     (S : TLS13Scheme G q R Aux K D PK SK Sig)
     (o : TLS13PrefixOut G q R Aux Sig K PK SK St₂) : Bool :=
   S.sigVerify o.pk (S.cvSignMsg o.tCV_C) o.flightC.certVerify &&
-    decide (S.cvSignMsg o.tCV_C ≠ S.cvSignMsg o.tS.fin.cv)
+    match o.tS with
+    | none => true
+    | some tS => decide (S.cvSignMsg o.tCV_C ≠ S.cvSignMsg tS.fin.cv)
+
+/-- Bad `CertificateVerify` transcript indicator (`sigVerify` succeeds without matching `T_cv`). -/
+private def TLS13PrefixOut.badCV {G R Aux K D PK SK Sig St₂ : Type} {q : ℕ}
+    [DecidableEq G] [DecidableEq R] [DecidableEq Aux]
+    (S : TLS13Scheme G q R Aux K D PK SK Sig)
+    (o : TLS13PrefixOut G q R Aux Sig K PK SK St₂) : Bool :=
+  S.sigVerify o.pk (S.cvSignMsg o.tCV_C) o.flightC.certVerify &&
+    match o.tS with
+    | none => true
+    | some tS => decide (o.tCV_C ≠ tS.fin.cv)
+
+/-- `T_cv` hash-collision indicator on a prefix run. -/
+private def TLS13PrefixOut.cvCollision {G R Aux K D PK SK Sig St₂ : Type} {q : ℕ} [DecidableEq D]
+    (S : TLS13Scheme G q R Aux K D PK SK Sig)
+    (o : TLS13PrefixOut G q R Aux Sig K PK SK St₂) : Bool :=
+  match o.tS with
+  | none => false
+  | some tS =>
+      decide (S.wire.encodeCVTranscript o.tCV_C ≠ S.wire.encodeCVTranscript tS.fin.cv ∧
+        S.cvHash o.tCV_C = S.cvHash tS.fin.cv)
 
 /-- Transcript-binding hash-collision indicator on a prefix run (`T_cv` or `T_fin`). -/
 private def TLS13PrefixOut.bindCollision {G R Aux K D PK SK Sig St₂ : Type} {q : ℕ}
     [DecidableEq G] [DecidableEq R] [DecidableEq Aux] [DecidableEq D]
     (S : TLS13Scheme G q R Aux K D PK SK Sig)
     (o : TLS13PrefixOut G q R Aux Sig K PK SK St₂) : Bool :=
-  if o.tCV_C ≠ o.tS.fin.cv then
-    decide (S.wire.encodeCVTranscript o.tCV_C ≠ S.wire.encodeCVTranscript o.tS.fin.cv ∧
-      S.cvHash o.tCV_C = S.cvHash o.tS.fin.cv)
-  else
-    decide (S.wire.encodeFinTranscript o.tFin_C ≠ S.wire.encodeFinTranscript o.tS.fin ∧
-      S.finHash o.tFin_C = S.finHash o.tS.fin)
+  match o.tS with
+  | none => false
+  | some tS =>
+      if o.tCV_C ≠ tS.fin.cv then o.cvCollision S
+      else decide (S.wire.encodeFinTranscript o.tFin_C ≠ S.wire.encodeFinTranscript tS.fin ∧
+        S.finHash o.tFin_C = S.finHash tS.fin)
 
 variable {G R Aux K D PK SK Sig St₁ St₂ : Type}
   {q : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G]
@@ -1026,6 +1227,13 @@ variable {G R Aux K D PK SK Sig St₁ St₂ : Type}
   [Fintype D] [DecidableEq G] [DecidableEq R] [DecidableEq Aux] [DecidableEq Sig]
   [DecidableEq D] [Inhabited Sig]
   (S : TLS13Scheme G q R Aux K D PK SK Sig)
+
+private noncomputable def matchedUnitsGame
+    (M : TLS13Mitm G R Aux Sig K PK St₁ St₂)
+    (cont : TLS13MatchedInput G R Aux Sig K SK St₂ → Experiment) : Experiment := do
+  let x ← Units.val <$> ($ᵗ (ZMod q)ˣ)
+  let y ← Units.val <$> ($ᵗ (ZMod q)ˣ)
+  tls13ToDDH S M cont (x • S.g) (y • S.g) ((x * y) • S.g)
 
 /-- Prefix execution of an active MITM up through `phase2` using exponent sampler `sampleExp`. -/
 private noncomputable def tls13Prefix (sampleExp : ProbComp (ZMod q))
@@ -1038,9 +1246,9 @@ private noncomputable def tls13Prefix (sampleExp : ProbComp (ZMod q))
   let rS ← $ᵗ R
   let ch := S.clientInit rC x
   let (ch', st₁) ← M.phase1 pk ch
-  let (flightS, tS, _) ← S.serverRespond sk rS y ch'
-  let (flightC, st₂) ← M.phase2 st₁ flightS
-  return ⟨pk, sk, x, y, rC, rS, ch, tS, flightC, st₂⟩
+  let srv ← S.serverRespond sk rS y ch'
+  let (flightC, st₂) ← M.phase2 st₁ (srv.map Prod.fst)
+  return ⟨pk, sk, x, y, rC, rS, ch, srv.map (fun r => r.2.1), flightC, st₂⟩
 
 /-- Shared matched-transcript experiment with exponent sampler `sampleExp` and independent uniform
 `(sHTS, dHS)`. -/
@@ -1057,20 +1265,38 @@ private noncomputable def tls13UniformHsStage (sampleExp : ProbComp (ZMod q))
   tls13RunMatchedStage S M cont pk sk rC rS (x • S.g) (y • S.g)
     (S.deriveFinishedKey sHTS) dHS
 
-omit [Fintype G] [Fintype R] [Nonempty R] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D]
-  [DecidableEq G] [DecidableEq R] [DecidableEq Aux] [DecidableEq Sig] [DecidableEq D]
+omit [AddCommGroup G] [Module (ZMod q) G] [Fintype G] [Fintype R] [Nonempty R]
+  [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq G] [DecidableEq R]
+  [DecidableEq Aux] [DecidableEq Sig] [DecidableEq D] [Inhabited Sig] in
+/-- Statistical distance `1 / q` between uniform `ZMod q` and `Units.val <$> $ᵗ (ZMod q)ˣ` for
+prime `q`. -/
+private theorem closeTo_map_units_val [Fact q.Prime] :
+    CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval (Units.val <$> ($ᵗ (ZMod q)ˣ)))
+      (((1 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞)) := by
+  simpa only [ProbComp.eval_map, ProbComp.eval_uniform, one_div,
+    ENNReal.coe_inv (Nat.cast_ne_zero.mpr (NeZero.ne q)), ENNReal.coe_natCast] using
+    closeTo_uniformOfFintype_zmod_units q
+
+omit [Fintype G] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D]
+  [DecidableEq R] [DecidableEq Aux] [DecidableEq Sig] [DecidableEq D]
   [Inhabited Sig] in
-/-- Replacing two exact `$ᵗ ZMod q` exponent draws by `sampleExp` moves `tls13Prefix` by at most
-`2 * δ` in `CloseTo`. -/
-private theorem closeTo_tls13Prefix [Fintype R] [Nonempty R]
+/-- Replacing two exact `$ᵗ (ZMod q)ˣ` unit draws by `sampleExp` (which is `δ`-close to uniform on
+`ZMod q`) moves `tls13Prefix` by at most `2 * δ + 2 / q` in `CloseTo`. -/
+private theorem closeTo_tls13Prefix [Fact q.Prime]
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (M : TLS13Mitm G R Aux Sig K PK St₁ St₂) :
-    CloseTo (ProbComp.eval (tls13Prefix S ($ᵗ ZMod q) M))
-      (ProbComp.eval (tls13Prefix S sampleExp M)) ((2 * δ : ℝ≥0) : ℝ≥0∞) := by
-  simp only [tls13Prefix, ProbComp.eval_bind, ProbComp.eval_uniform]
-  refine CloseTo.bind_right _ fun _ _ => ?_
-  simpa only [two_mul, ENNReal.coe_add] using hExp.bind fun _ _ => hExp.bind_left _
+    CloseTo (ProbComp.eval (tls13Prefix S (Units.val <$> ($ᵗ (ZMod q)ˣ)) M))
+      (ProbComp.eval (tls13Prefix S sampleExp M))
+      (((2 * δ + 2 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞)) := by
+  have hComb : CloseTo (ProbComp.eval (Units.val <$> ($ᵗ (ZMod q)ˣ))) (ProbComp.eval sampleExp)
+      (((δ + 1 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞)) := by
+    simpa only [add_comm, ENNReal.coe_add] using (closeTo_map_units_val (q := q)).symm.trans hExp
+  have hEq : (((δ + 1 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞)) + (((δ + 1 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞)) =
+      (((2 * δ + 2 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞)) :=
+    (ENNReal.coe_add _ _).symm.trans (congrArg ENNReal.ofNNReal (by ring))
+  simp only [tls13Prefix, ProbComp.eval_bind]
+  exact CloseTo.bind_right _ fun _ _ => hEq ▸ hComb.bind fun _ _ => hComb.bind_left _
 
 omit [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [Fintype G] [Fintype R] [Nonempty R]
   [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq Sig] [DecidableEq D]
@@ -1136,7 +1362,7 @@ private theorem eval_tls13UniformHsStage_drop_dHS (sampleExp : ProbComp (ZMod q)
     eval_tls13RunMatchedStage_congr S M cont cont _ _ _ _ _ _ _ dHS S.earlySecret
       fun _ _ _ _ _ _ => hign _ _ _ _ _ _ dHS)).trans (PMF.bind_const _ _)
 
-omit [NeZero q] [Fintype G] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq G]
+omit [NeZero q] [Fintype G] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D]
   [DecidableEq R] [DecidableEq Aux] [DecidableEq Sig] [DecidableEq D] in
 /-- Evaluating `forgeExperiment` on `tls13ToSigForger` couples directly with `tls13Prefix`. -/
 private theorem eval_forgeExperiment_tls13ToSigForger (sampleExp : ProbComp (ZMod q))
@@ -1147,11 +1373,19 @@ private theorem eval_forgeExperiment_tls13ToSigForger (sampleExp : ProbComp (ZMo
   simp only [forgeExperiment, tls13ToSigForger, tls13Prefix, serverRespond,
     TLS13PrefixOut.sigForged, TLS13PrefixOut.tCV_C, ProbOracleComp.runLogWith,
     ProbOracleComp.eval_runState, ProbOracleComp.logOracle, ProbComp.eval_bind,
-    ProbComp.eval_pure, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-    ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, Signer.oneTime_nil,
-    Signer.ofSign_apply, freshMessage, List.nil_append, List.map_cons, List.map_nil,
-    List.mem_singleton, pmf_norm]
-  rfl
+    ProbComp.eval_pure, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, pmf_norm]
+  peel_binds keys x y rC rS p₁
+  rcases p₁ with ⟨ch', st₁⟩
+  split_ifs
+  · simp only [freshMessage, List.map_nil, List.not_mem_nil, not_false_eq_true, decide_true,
+      Option.map_none, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+      ProbOracleComp.runWith_pure, ProbComp.eval_pure, pmf_norm]
+  · simp only [Signer.oneTime_nil, Signer.ofSign_apply, freshMessage, List.nil_append,
+      List.map_cons, List.map_nil, List.mem_singleton, ne_eq, Option.map_some,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
+    peel_binds sig p₂
+    exact congrArg PMF.pure (congrArg _ (decide_eq_decide.mpr Iff.rfl))
 
 omit [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [Fintype G] [Fintype R] [Nonempty R]
   [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq G] [DecidableEq R]
@@ -1166,57 +1400,148 @@ private theorem badCV_dichotomy {tCV_C tCV_S : TLS13CVTranscript G R Aux} (hne :
   · exact Or.inl ⟨fun he => hne (S.wire.encodeCVTranscript_injective he), hh⟩
   · exact Or.inr fun hm => hh (S.digestBytes_injective (certVerifyInput_injective hm))
 
-omit [Fintype G] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq Sig] in
-/-- Probability that `M` causes client `CertificateVerify` to succeed on `tCV_C ≠ tCV_S` under
-exact uniform exponents is bounded by 1-time signature EUF-CMA forgery and `T_cv` hash collision
-under `sampleExp`, plus `2 * δ`. -/
-private theorem badCV_succProbability_le (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
-    (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
-    (M : TLS13Mitm G R Aux Sig K PK St₁ St₂) :
-    Game.succProbability ((ProbComp.eval (tls13Prefix S ($ᵗ ZMod q) M)).bind fun o =>
-      PMF.pure (S.sigVerify o.pk (S.cvSignMsg o.tCV_C) o.flightC.certVerify &&
-        decide (o.tCV_C ≠ o.tS.fin.cv))) ≤
+omit [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [Fintype G] [Fintype R] [Nonempty R]
+  [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq Sig] [Inhabited Sig] in
+/-- Whenever `o.badCV S = true`, either `o.sigForged S = true` or both `o.cvCollision S = true`
+and `o.bindCollision S = true`. -/
+private theorem badCV_imp_sigForged_or_cvCollision
+    {o : TLS13PrefixOut G q R Aux Sig K PK SK St₂} (h : o.badCV S = true) :
+    o.sigForged S = true ∨ (o.cvCollision S = true ∧ o.bindCollision S = true) := by
+  obtain ⟨hs, hne⟩ := (Bool.and_eq_true _ _).mp h
+  cases htS : o.tS with
+  | none => exact Or.inl (by simp only [TLS13PrefixOut.sigForged, htS, hs, Bool.and_self])
+  | some tS =>
+    simp only [htS] at hne
+    have hne' := of_decide_eq_true hne
+    rcases S.badCV_dichotomy hne' with hcol | hmsg
+    · exact Or.inr ⟨by simpa only [TLS13PrefixOut.cvCollision, htS, decide_eq_true_eq] using hcol,
+        by simp [TLS13PrefixOut.bindCollision, TLS13PrefixOut.cvCollision, htS, hne', hcol]⟩
+    · exact Or.inl (by simp [TLS13PrefixOut.sigForged, htS, hs, hmsg])
+
+omit [NeZero q] [Fintype G] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D]
+  [DecidableEq R] [DecidableEq Aux] [DecidableEq Sig] [DecidableEq D] [Inhabited Sig] in
+/-- Prefix-shaped collision finder helper unifying `tls13ToCVCRHF` and `tls13ToBindCRHF`. -/
+private noncomputable def tls13PrefixCRHF (sampleExp : ProbComp (ZMod q))
+    (M : TLS13Mitm G R Aux Sig K PK St₁ St₂)
+    (onSome : TLS13ClientHello G R → TLS13FullTranscript G R Aux Sig K →
+      TLS13ServerFlight G R Aux Sig K → ProbComp (List Byte × List Byte)) :
+    ProbComp (List Byte × List Byte) := do
+  let (pk, sk) ← S.sigKeyGen
+  let x ← sampleExp
+  let y ← sampleExp
+  let rC ← $ᵗ R
+  let rS ← $ᵗ R
+  let ch := S.clientInit rC x
+  let (ch', st₁) ← M.phase1 pk ch
+  match ← S.serverRespond sk rS y ch' with
+  | none =>
+    let _ ← M.phase2 st₁ none
+    return ([], [])
+  | some (flightS, tS, _) =>
+    let (flightC, _) ← M.phase2 st₁ (some flightS)
+    onSome ch tS flightC
+
+omit [Fintype G] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq R]
+  [DecidableEq Aux] [DecidableEq Sig] in
+/-- Shared `2 * δ + 2 / q` sampler transfer, prefix-collision coupling, and 2-way union bound for
+any prefix event `ev` implied by 1-time signature forgery or a prefix-shaped collision finder. -/
+private theorem prefixEvent_le_sigForge_add_crhf [Fact q.Prime] (sampleExp : ProbComp (ZMod q))
+    {δ : ℝ≥0} (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
+    (M : TLS13Mitm G R Aux Sig K PK St₁ St₂)
+    (onSome : TLS13ClientHello G R → TLS13FullTranscript G R Aux Sig K →
+      TLS13ServerFlight G R Aux Sig K → ProbComp (List Byte × List Byte))
+    (ev colPred : TLS13PrefixOut G q R Aux Sig K PK SK St₂ → Bool)
+    (hnone : ∀ pk sk x y rC rS flightC st₂,
+      colPred ⟨pk, sk, x, y, rC, rS, S.clientInit rC x, none, flightC, st₂⟩ = false)
+    (hsome : ∀ pk sk x y rC rS tS flightC st₂,
+      (ProbComp.eval (onSome (S.clientInit rC x) tS flightC)).bind
+          (fun p => PMF.pure (decide (p.1 ≠ p.2 ∧ S.hash p.1 = S.hash p.2))) =
+        PMF.pure (colPred ⟨pk, sk, x, y, rC, rS, S.clientInit rC x, some tS, flightC, st₂⟩))
+    (himp : ∀ o, ev o = true → o.sigForged S = true ∨ colPred o = true) :
+    Game.succProbability ((ProbComp.eval (tls13Prefix S (Units.val <$> ($ᵗ (ZMod q)ˣ)) M)).bind
+      fun o => PMF.pure (ev o)) ≤
     Experiment.succProbability
       (forgeExperiment S.sigKeyGen (Signer.oneTime (Signer.ofSign S.sigSign))
         (fun pk _ m σ => S.sigVerify pk m σ) freshMessage (tls13ToSigForger S sampleExp M)) +
-    Experiment.succProbability (tls13CollisionExperiment S (tls13ToCVCRHF S sampleExp M)) +
-    2 * δ := by
-  have hcrhf : ProbComp.eval (tls13CollisionExperiment S (tls13ToCVCRHF S sampleExp M)) =
-      (ProbComp.eval (tls13Prefix S sampleExp M)).bind fun o =>
-        PMF.pure (decide (S.wire.encodeCVTranscript o.tCV_C ≠
-          S.wire.encodeCVTranscript o.tS.fin.cv ∧ S.cvHash o.tCV_C = S.cvHash o.tS.fin.cv)) := by
-    simp only [tls13CollisionExperiment, tls13ToCVCRHF, tls13Prefix, TLS13PrefixOut.tCV_C,
-      TLS13Scheme.cvHash, pmf_norm]
-    rfl
+    Experiment.succProbability
+      (tls13CollisionExperiment S (tls13PrefixCRHF S sampleExp M onSome)) +
+    2 * δ + 2 / (q : ℝ≥0) := by
+  have hcrhf : ProbComp.eval (tls13CollisionExperiment S (tls13PrefixCRHF S sampleExp M onSome)) =
+      (ProbComp.eval (tls13Prefix S sampleExp M)).bind fun o => PMF.pure (colPred o) := by
+    simp only [tls13CollisionExperiment, tls13PrefixCRHF, tls13Prefix, pmf_norm]
+    peel_binds keys x y rC rS p₁ srv
+    cases srv with
+    | none =>
+      simp only [Option.map_none, ne_eq, not_true_eq_false, false_and, decide_false, pmf_norm]
+      peel_binds p₂
+      exact congrArg PMF.pure (hnone _ _ _ _ _ _ _ _).symm
+    | some r =>
+      simp only [Option.map_some, pmf_norm]
+      peel_binds p₂
+      exact hsome _ _ _ _ _ _ _ _ _
+  rw [add_assoc (_ + _)]
   refine (Game.succProbability_le_add_of_advantage_le
     (Game.advantage_bind_le_of_closeTo (closeTo_tls13Prefix S sampleExp hExp M) _)).trans
     (add_le_add ?_ le_rfl)
   rw [Experiment.succProbability, Experiment.succProbability,
     eval_forgeExperiment_tls13ToSigForger, hcrhf]
-  refine Game.succProbability_bind_pure_le_add _ fun o _ h => ?_
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  rcases S.badCV_dichotomy h.2 with hcol | hmsg
-  · exact Or.inr (decide_eq_true hcol)
-  · exact Or.inl (by simp [TLS13PrefixOut.sigForged, h.1, hmsg])
+  exact Game.succProbability_bind_pure_le_add _ fun o _ h => himp o h
+
+omit [Fintype G] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq Sig] in
+/-- Probability that `M` causes client `CertificateVerify` to succeed without matching `T_cv`
+under uniform unit exponents is bounded by 1-time signature EUF-CMA forgery and `T_cv` hash
+collision under `sampleExp`, plus `2 * δ + 2 / q`. -/
+private theorem badCV_succProbability_le [Fact q.Prime] (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
+    (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
+    (M : TLS13Mitm G R Aux Sig K PK St₁ St₂) :
+    Game.succProbability ((ProbComp.eval (tls13Prefix S (Units.val <$> ($ᵗ (ZMod q)ˣ)) M)).bind
+      fun o => PMF.pure (o.badCV S)) ≤
+    Experiment.succProbability
+      (forgeExperiment S.sigKeyGen (Signer.oneTime (Signer.ofSign S.sigSign))
+        (fun pk _ m σ => S.sigVerify pk m σ) freshMessage (tls13ToSigForger S sampleExp M)) +
+    Experiment.succProbability (tls13CollisionExperiment S (tls13ToCVCRHF S sampleExp M)) +
+    2 * δ + 2 / (q : ℝ≥0) :=
+  prefixEvent_le_sigForge_add_crhf S sampleExp hExp M
+    (fun ch tS fl =>
+      pure (S.wire.encodeCVTranscript ⟨ch, fl.sh, fl.ee, fl.cert⟩,
+        S.wire.encodeCVTranscript tS.fin.cv))
+    (fun o => o.badCV S) (fun o => o.cvCollision S) (fun _ _ _ _ _ _ _ _ => rfl)
+    (fun _ _ _ _ _ _ _ _ _ => by
+      simp only [ProbComp.eval_pure, PMF.pure_bind, TLS13PrefixOut.cvCollision,
+        TLS13PrefixOut.tCV_C, TLS13Scheme.cvHash]
+      exact congrArg PMF.pure (decide_eq_decide.mpr Iff.rfl))
+    fun _ h => (badCV_imp_sigForged_or_cvCollision S h).imp id And.left
 
 omit [DecidableEq K] [DecidableEq Sig] [Inhabited Sig] in
-/-- Shared 3-hop transition from matched real DH (`ddhRealExperiment`) to independent uniform
-`(sHTS, dHS)` under `sampleExp` via DDH + HKDF-Extract + HKDF-Expand, incurring at most `2 * δ`. -/
-private theorem matchedReal_to_uniformHs_adv_le
+/-- Shared transition from `matchedUnitsGame` to independent uniform `(sHTS, dHS)` under
+`sampleExp` via `2 / q` unit-to-uniform transfer + DDH + HKDF-Extract + HKDF-Expand, incurring at
+most `2 * δ + 2 / q`. -/
+private theorem matchedUnits_to_uniformHs_adv_le [Fact q.Prime]
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (M : TLS13Mitm G R Aux Sig K PK St₁ St₂)
     (cont : TLS13MatchedInput G R Aux Sig K SK St₂ → Experiment) :
     Game.advantage
-      (ProbComp.eval (ddhRealExperiment q S.g (tls13ToDDH S M cont)))
+      (ProbComp.eval (matchedUnitsGame S M cont))
       (ProbComp.eval (tls13UniformHsStage S sampleExp M cont)) ≤
     ddhAdvantage q S.g (tls13ToDDH S M cont) +
     KeyDerivation.advantage (PMF.uniformOfFintype G) (fun _ => ())
       (S.extractDH S.derivedEarly) (PMF.uniformOfFintype K)
       (fun _ k => ProbComp.eval (tls13ToHsExtractKDF S sampleExp M cont k)) +
     PRF.advantage (fun k p => S.expand k p.1 p.2) (tls13ToHsExpandPRF S sampleExp M cont) +
-    2 * δ := by
+    2 * δ + 2 / (q : ℝ≥0) := by
+  have hHop0 : Game.advantage (ProbComp.eval (matchedUnitsGame S M cont))
+      (ProbComp.eval (ddhRealExperiment q S.g (tls13ToDDH S M cont))) ≤ 2 / (q : ℝ≥0) := by
+    have hPair := (closeTo_map_units_val (q := q)).symm.bind
+      (f := fun x => (ProbComp.eval (Units.val <$> ($ᵗ (ZMod q)ˣ))).bind fun y =>
+        ProbComp.eval (tls13ToDDH S M cont (x • S.g) (y • S.g) ((x * y) • S.g)))
+      (g := fun x => (PMF.uniformOfFintype (ZMod q)).bind fun y =>
+        ProbComp.eval (tls13ToDDH S M cont (x • S.g) (y • S.g) ((x * y) • S.g)))
+      fun _ _ => (closeTo_map_units_val (q := q)).symm.bind_left _
+    simpa only [matchedUnitsGame, ddhRealExperiment, ProbComp.eval_bind, ProbComp.eval_uniform,
+      div_eq_mul_inv, one_mul, two_mul, ENNReal.coe_add] using
+      Game.closeTo_iff_advantage_le.mp hPair
   have hHop1 : Game.advantage (ProbComp.eval (ddhRandomExperiment q S.g (tls13ToDDH S M cont)))
       (KeyDerivation.realOutput (PMF.uniformOfFintype G) (fun _ => ()) (S.extractDH S.derivedEarly)
         (fun _ k => ProbComp.eval (tls13ToHsExtractKDF S sampleExp M cont k))) ≤ 2 * δ := by
@@ -1251,28 +1576,29 @@ private theorem matchedReal_to_uniformHs_adv_le
       tls13RunMatchedStage S M cont pk.1 pk.2 rC rS (x • S.g) (y • S.g)
         (S.deriveFinishedKey sHTS) dHS
   rw [← hHop3]
-  game_trans [ProbComp.eval (ddhRandomExperiment q S.g (tls13ToDDH S M cont)),
+  game_trans [ProbComp.eval (ddhRealExperiment q S.g (tls13ToDDH S M cont)),
+    ProbComp.eval (ddhRandomExperiment q S.g (tls13ToDDH S M cont)),
     KeyDerivation.realOutput (PMF.uniformOfFintype G) (fun _ => ()) (S.extractDH S.derivedEarly)
       (fun _ k => ProbComp.eval (tls13ToHsExtractKDF S sampleExp M cont k)),
     ProbComp.eval (PRF.realExperiment (fun k p => S.expand k p.1 p.2)
       (tls13ToHsExpandPRF S sampleExp M cont))]
-    using [le_rfl, hHop1, (by rw [← hHop2]), le_rfl]
+    using [hHop0, le_rfl, hHop1, (by rw [← hHop2]), le_rfl]
   exact le_of_eq (by
     simp only [ddhAdvantage, Experiment.advantage, KeyDerivation.advantage, PRF.advantage]
     ac_rfl)
 
 omit [Fintype G] [Fintype K] [Nonempty K] [DecidableEq K] [Fintype D] [DecidableEq Sig]
   [DecidableEq D] [Inhabited Sig] in
-/-- Shared matched-transcript equivalence between `tls13Prefix` (under `$ᵗ ZMod q`) filtered by
-`tCV_C = tCV_S` and `ddhRealExperiment` on `tls13ToDDH S M cont`. -/
-private theorem matchedPrefix_eq_ddhReal
+/-- Shared matched-transcript equivalence between `tls13Prefix` (under uniform unit exponents)
+filtered by `o.tS = some tS ∧ o.tCV_C = tS.fin.cv` and `matchedUnitsGame S M cont`. -/
+private theorem matchedPrefix_eq_unitsReal (hg : S.g ≠ 0)
     (M : TLS13Mitm G R Aux Sig K PK St₁ St₂)
     (cont : TLS13MatchedInput G R Aux Sig K SK St₂ → Experiment)
     (body : TLS13PrefixOut G q R Aux Sig K PK SK St₂ → Game)
-    (hmatch : ∀ pk sk (x y : ZMod q) (rC rS : R) (sig : Sig) (cvC : Sig) (finC : K) (st₂ : St₂),
-      let ch : TLS13ClientHello G R := ⟨rC, x • S.g⟩
-      let sh : TLS13ServerHello G R := ⟨rS, y • S.g⟩
-      let hs := S.extractDH S.derivedEarly ((x * y) • S.g)
+    (hmatch : ∀ pk sk (x y : (ZMod q)ˣ) (rC rS : R) (sig : Sig) (cvC : Sig) (finC : K) (st₂ : St₂),
+      let ch : TLS13ClientHello G R := ⟨rC, (x : ZMod q) • S.g⟩
+      let sh : TLS13ServerHello G R := ⟨rS, (y : ZMod q) • S.g⟩
+      let hs := S.extractDH S.derivedEarly (((x : ZMod q) * (y : ZMod q)) • S.g)
       let sHTS := S.expand hs .sHsTraffic (S.hsHash ch sh)
       let dHS := S.expand hs .derived S.emptyHash
       let fk := S.deriveFinishedKey sHTS
@@ -1281,43 +1607,54 @@ private theorem matchedPrefix_eq_ddhReal
       let tS : TLS13FullTranscript G R Aux Sig K := ⟨tFinS, S.mac fk (S.finHash tFinS)⟩
       let tC : TLS13FullTranscript G R Aux Sig K := ⟨⟨tCV, cvC⟩, finC⟩
       let flightC : TLS13ServerFlight G R Aux Sig K := ⟨sh, S.serverEE, S.serverCert, cvC, finC⟩
-      body ⟨pk, sk, x, y, rC, rS, ch, tS, flightC, st₂⟩ =
+      body ⟨pk, sk, (x : ZMod q), (y : ZMod q), rC, rS, ch, some tS, flightC, st₂⟩ =
         ProbComp.eval (cont ⟨st₂, sk, tS, tC, S.sigVerify pk (S.cvSignMsg tCV) cvC, fk, dHS⟩)) :
-    (ProbComp.eval (tls13Prefix S ($ᵗ ZMod q) M)).bind (fun o =>
-      if decide (o.tCV_C = o.tS.fin.cv) then body o else PMF.pure false) =
-    ProbComp.eval (ddhRealExperiment q S.g (tls13ToDDH S M cont)) := by
-  simp only [tls13Prefix, serverRespond, ddhRealExperiment, tls13ToDDH, tls13RunMatchedStage,
-    tls13RunMatchedInput, TLS13PrefixOut.tCV_C, clientInit, ProbComp.eval_bind,
-    ProbComp.eval_uniform, ProbComp.eval_pure, pmf_norm]
+    (ProbComp.eval (tls13Prefix S (Units.val <$> ($ᵗ (ZMod q)ˣ)) M)).bind (fun o =>
+      if match o.tS with | none => false | some tS => decide (o.tCV_C = tS.fin.cv) then
+        body o
+      else PMF.pure false) =
+    ProbComp.eval (matchedUnitsGame S M cont) := by
+  simp only [tls13Prefix, serverRespond, matchedUnitsGame, tls13ToDDH,
+    tls13RunMatchedStage, tls13RunMatchedInput, TLS13PrefixOut.tCV_C, clientInit,
+    ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_uniform, ProbComp.eval_pure, pmf_norm]
   pmf_swap with x y keys rC rS
   peel_binds p₁
   rcases p₁ with ⟨ch', st₁⟩
-  by_cases hch : ch' = ⟨rC, x • S.g⟩
+  by_cases hch : ch' = ⟨rC, (x : ZMod q) • S.g⟩
   · subst hch
-    have hdh : y • (x • S.g) = (x * y) • S.g := by rw [smul_smul, mul_comm]
-    simp only [ne_eq, not_true_eq_false, ↓reduceIte, hdh, pmf_norm]
+    have hX : (x : ZMod q) • S.g ≠ 0 := x.isUnit.smul_eq_zero.not.mpr hg
+    have hY : (y : ZMod q) • S.g ≠ 0 := y.isUnit.smul_eq_zero.not.mpr hg
+    have hdh : (y : ZMod q) • ((x : ZMod q) • S.g) = ((x : ZMod q) * (y : ZMod q)) • S.g := by
+      rw [smul_smul, mul_comm]
+    have hXY : ((x : ZMod q) * (y : ZMod q)) • S.g ≠ 0 :=
+      (x.isUnit.mul y.isUnit).smul_eq_zero.not.mpr hg
+    simp only [hdh, hX, hY, hXY, or_self, ↓reduceIte, ne_eq, not_true_eq_false, Option.map_some,
+      pmf_norm]
     peel_binds sig p₂
     rcases p₂ with ⟨⟨shC, eeC, certC, cvC, finC⟩, st₂⟩
-    by_cases hcv : (⟨⟨rC, x • S.g⟩, shC, eeC, certC⟩ :
-        TLS13CVTranscript G R Aux) = ⟨⟨rC, x • S.g⟩, ⟨rS, y • S.g⟩, S.serverEE, S.serverCert⟩
+    by_cases hcv : (⟨⟨rC, (x : ZMod q) • S.g⟩, shC, eeC, certC⟩ : TLS13CVTranscript G R Aux) =
+        ⟨⟨rC, (x : ZMod q) • S.g⟩, ⟨rS, (y : ZMod q) • S.g⟩, S.serverEE, S.serverCert⟩
     · simp only [TLS13CVTranscript.mk.injEq] at hcv
       obtain ⟨_, rfl, rfl, rfl⟩ := hcv
       simp only [decide_true, ↓reduceIte, not_true_eq_false, ProbComp.eval_pure, PMF.pure_bind]
       exact hmatch keys.1 keys.2 x y rC rS sig cvC finC st₂
     · simp [hcv, ProbComp.eval_pure, pmf_norm]
   · simp only [ne_eq, hch, not_false_eq_true, ↓reduceIte, ProbComp.eval_pure, pmf_norm]
-    have hcvNe (p₂ : TLS13ServerFlight G R Aux Sig K × St₂) :
-        (⟨⟨rC, x • S.g⟩, p₂.1.sh, p₂.1.ee, p₂.1.cert⟩ : TLS13CVTranscript G R Aux) ≠
-          ⟨ch', ⟨rS, y • S.g⟩, S.serverEE, S.serverCert⟩ :=
-      fun he => hch (congrArg TLS13CVTranscript.ch he).symm
-    simp [hcvNe]
+    split_ifs with h0
+    · simp only [Option.map_none, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, pmf_norm,
+        PMF.bind_const]
+    · have hcvNe (p₂ : TLS13ServerFlight G R Aux Sig K × St₂) :
+          (⟨⟨rC, (x : ZMod q) • S.g⟩, p₂.1.sh, p₂.1.ee, p₂.1.cert⟩ : TLS13CVTranscript G R Aux) ≠
+            ⟨ch', ⟨rS, (y : ZMod q) • S.g⟩, S.serverEE, S.serverCert⟩ :=
+        fun he => hch (congrArg TLS13CVTranscript.ch he).symm
+      simp [Option.map_some, hcvNe, pmf_norm]
 
 omit [NeZero q] [Fintype G] [Fintype R] [Nonempty R] [Fintype K] [Nonempty K] [Fintype D]
-  [DecidableEq G] [DecidableEq R] [DecidableEq Aux] [DecidableEq Sig] [DecidableEq D]
+  [DecidableEq R] [DecidableEq Aux] [DecidableEq Sig] [DecidableEq D]
   [Inhabited Sig] in
-/-- Normal form of `clientFinish` when a flight matches `(ch, sh, ee, cert)`. -/
-private theorem clientFinish_on_matched (pk : PK) (x y : ZMod q) (rC rS : R) (cvC : Sig)
-    (finC : K) :
+/-- Normal form of `clientFinish` when a flight matches `(ch, sh, ee, cert)` with nonzero DH. -/
+private theorem clientFinish_on_matched (pk : PK) {x y : ZMod q}
+    (hsh : y • S.g ≠ 0) (hdh : (x * y) • S.g ≠ 0) (rC rS : R) (cvC : Sig) (finC : K) :
     let ch : TLS13ClientHello G R := ⟨rC, x • S.g⟩
     let sh : TLS13ServerHello G R := ⟨rS, y • S.g⟩
     let hs := S.extractDH S.derivedEarly ((x * y) • S.g)
@@ -1330,10 +1667,9 @@ private theorem clientFinish_on_matched (pk : PK) (x y : ZMod q) (rC rS : R) (cv
       if S.sigVerify pk (S.cvSignMsg tCV) cvC && decide (finC = S.mac fk (S.finHash tFin)) then
         some (tFull, S.deriveKeySchedule ((x * y) • S.g) (S.hsHash ch sh) (S.apHash tFull))
       else none := by
-  have hdhC : x • (y • S.g) = (x * y) • S.g := by rw [smul_smul]
-  simp only [clientFinish, deriveKeySchedule, hdhC]
+  simp only [clientFinish, deriveKeySchedule, smul_smul, hsh, hdh, or_self, ↓reduceIte]
 
-omit [NeZero q] [Fintype G] [Fintype R] [Nonempty R] [Fintype D] [DecidableEq G] [DecidableEq R]
+omit [NeZero q] [Fintype G] [Fintype R] [Nonempty R] [Fintype D] [DecidableEq R]
   [DecidableEq Aux] [DecidableEq Sig] [DecidableEq D] [Inhabited Sig] in
 /-- Post-prefix forward-secrecy phase-3 game on `TLS13PrefixOut`. -/
 private noncomputable def tls13FSFinish (A : TLS13FSAdversary G R Aux Sig K PK SK St₁ St₂)
@@ -1345,16 +1681,17 @@ private noncomputable def tls13FSFinish (A : TLS13FSAdversary G R Aux Sig K PK S
       else A.phase3 o.st₂ o.sk (some (ksC.clientAppTrafficSecret, ksC.serverAppTrafficSecret))
 
 omit [DecidableEq Sig] in
-/-- **Headline Theorem 1 (`tls13_forwardSecrecy_adv_le`) — Active Forward Secrecy of TLS 1.3
+/-- **Headline Theorem 1 (`tls13_forwardSecrecy_adv_le`) - Active Forward Secrecy of TLS 1.3
 1-RTT**: even when the server's long-term signing key `sk` is revealed to `A` after the
 handshake completes, `A`'s real-vs-random distinguishing advantage on the client application
 traffic keys `(cATS, sATS)` is bounded in `ℝ≥0` by 1-time signature EUF-CMA, transcript-hash
 collision resistance, DDH, HKDF-Extract KDF advantage, HKDF-Expand PRF advantage (with every
-reduction drawing exponents via `sampleExp`), plus `6 * δ` statistical-distance transfer.
-Setting `sampleExp = $ᵗ ZMod q` and `δ = 0` recovers the exact fixed-group bound; instantiating
-`sampleExp` with `PrimeOrderGroupFamily.familySampleExp` yields a strict fair-coin PPT reduction on
-any prime-order group. -/
-theorem tls13_forwardSecrecy_adv_le
+reduction drawing exponents via `sampleExp`), plus `6 * δ + 6 / q` statistical-distance transfer
+(accounting for unit-scalar sampling on prime order `q`). Setting `sampleExp = $ᵗ ZMod q` and
+`δ = 0` recovers the exact fixed-group bound up to `6 / q`; instantiating `sampleExp` with
+`PrimeOrderGroupFamily.familySampleExp` yields a strict fair-coin PPT reduction on any prime-order
+group. -/
+theorem tls13_forwardSecrecy_adv_le [Fact q.Prime]
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
@@ -1384,32 +1721,38 @@ theorem tls13_forwardSecrecy_adv_le
            (tls13ToHsExtractKDF S sampleExp A.toTLS13Mitm (tls13FSIdealCont S A) k)) +
        PRF.advantage (fun k p => S.expand k p.1 p.2)
          (tls13ToHsExpandPRF S sampleExp A.toTLS13Mitm (tls13FSIdealCont S A))) +
-      6 * δ := by
-  have hMatched (ideal : Bool) := matchedPrefix_eq_ddhReal S A.toTLS13Mitm
+      6 * δ + 6 / (q : ℝ≥0) := by
+  have hgNe : S.g ≠ 0 := fun h0 => one_ne_zero (hg.1 (by simp [h0]))
+  have hMatched (ideal : Bool) := matchedPrefix_eq_unitsReal S hgNe A.toTLS13Mitm
     (if ideal then tls13FSIdealCont S A else tls13FSCont S A) (tls13FSFinish S A ideal)
-    fun _ _ _ _ _ _ _ _ _ _ => by
+    fun _ _ x y _ _ _ _ _ _ => by
       cases ideal <;> simp only [tls13FSFinish, tls13FSCont, tls13FSIdealCont, Bool.false_eq_true,
-        ↓reduceIte, clientFinish_on_matched] <;> split_ifs <;> simp [deriveKeySchedule]
+        ↓reduceIte, clientFinish_on_matched S _ (y.isUnit.smul_eq_zero.not.mpr hgNe)
+          ((x.isUnit.mul y.isUnit).smul_eq_zero.not.mpr hgNe)] <;>
+        split_ifs <;> simp [deriveKeySchedule]
   have hEq (ideal : Bool) : ProbComp.eval (tls13FSExperiment S A ideal) =
-      (ProbComp.eval (tls13Prefix S ($ᵗ ZMod q) A.toTLS13Mitm)).bind (tls13FSFinish S A ideal) := by
+      (ProbComp.eval (tls13Prefix S (Units.val <$> ($ᵗ (ZMod q)ˣ)) A.toTLS13Mitm)).bind
+        (tls13FSFinish S A ideal) := by
     simp only [tls13FSExperiment, tls13Prefix, tls13FSFinish, ProbComp.eval_bind,
-      ProbComp.eval_pure, pmf_norm]
+      ProbComp.eval_map, ProbComp.eval_uniform, ProbComp.eval_pure, pmf_norm]
   rw [Experiment.advantage, hEq false, hEq true]
-  refine (Game.advantage_bind_split_bad _
-    (bad := fun o => S.sigVerify o.pk (S.cvSignMsg o.tCV_C) o.flightC.certVerify &&
-      decide (o.tCV_C ≠ o.tS.fin.cv)) (good := fun o => decide (o.tCV_C = o.tS.fin.cv)) _ _
+  refine (Game.advantage_bind_split_bad _ (bad := fun o => o.badCV S)
+    (good := fun o => match o.tS with | none => false | some tS => decide (o.tCV_C = tS.fin.cv)) _ _
     fun o hbad hgood => by
-      rw [decide_eq_true (of_decide_eq_false hgood), Bool.and_true, TLS13PrefixOut.tCV_C] at hbad
-      simp [tls13FSFinish, clientFinish, hbad]).trans ?_
+      have hsig : S.sigVerify o.pk (S.cvSignMsg o.tCV_C) o.flightC.certVerify = false := by
+        cases htS : o.tS <;> simp_all [TLS13PrefixOut.badCV]
+      simp only [tls13FSFinish, clientFinish, TLS13PrefixOut.tCV_C] at hsig ⊢
+      simp only [hsig, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ite_self]).trans ?_
   simp only [hMatched, Bool.false_eq_true, ↓reduceIte]
-  rw [show ∀ a b c d₁ d₂ e : ℝ≥0, a + b + c + (d₁ + d₂) + e + 6 * δ =
-      (a + b + 2 * δ) + ((c + 2 * δ) + d₁ + d₂ + (e + 2 * δ)) from fun _ _ _ _ _ _ => by ring]
+  rw [show ∀ a b c d₁ d₂ e : ℝ≥0, a + b + c + (d₁ + d₂) + e + 6 * δ + 6 / (q : ℝ≥0) =
+      (a + b + 2 * δ + 2 / (q : ℝ≥0)) + ((c + 2 * δ + 2 / (q : ℝ≥0)) + d₁ + d₂ +
+        (e + 2 * δ + 2 / (q : ℝ≥0))) from fun _ _ _ _ _ _ => by ring]
   refine add_le_add (badCV_succProbability_le S sampleExp hExp A.toTLS13Mitm) ?_
   game_trans [_,
     KeyDerivation.idealOutput (PMF.uniformOfFintype K) (fun _ => ()) (PMF.uniformOfFintype K)
       (fun _ ms => ProbComp.eval (tls13FSToMsExtractKDF S sampleExp A ms)),
     ProbComp.eval (PRF.idealExperiment (tls13FSToApExpandPRF S sampleExp A))]
-    using [matchedReal_to_uniformHs_adv_le S hg sampleExp hExp A.toTLS13Mitm (tls13FSCont S A),
+    using [matchedUnits_to_uniformHs_adv_le S hg sampleExp hExp A.toTLS13Mitm (tls13FSCont S A),
       _, _, _]
   · refine (congrArg (fun g => Game.advantage g _) ?_).trans_le
       (le_rfl : KeyDerivation.advantage _ (fun _ => ()) S.extractZero _ _ ≤ _)
@@ -1429,7 +1772,7 @@ theorem tls13_forwardSecrecy_adv_le
     · simp [rhl_inline]
     · split_ifs <;> simp [rhl_inline]
   · refine (congrArg (fun g => Game.advantage g _) ?_).trans_le
-      (Game.advantage_comm _ _ ▸ matchedReal_to_uniformHs_adv_le S hg sampleExp hExp _ _)
+      (Game.advantage_comm _ _ ▸ matchedUnits_to_uniformHs_adv_le S hg sampleExp hExp _ _)
     rw [eval_tls13UniformHsStage_drop_dHS S sampleExp _ _ fun _ _ _ _ _ _ _ => rfl]
     simp only [PRF.idealExperiment, tls13FSToApExpandPRF, tls13RunMatchedStage, tls13FSIdealCont,
       rhl_inline, ProbComp.eval_uniform]
@@ -1455,9 +1798,8 @@ private theorem tls13Bind_fkIdeal_le_macForge (sampleExp : ProbComp (ZMod q))
         (fun fk d tag => decide (tag = S.mac fk d))
         (tls13BindToMACChoose S sampleExp M) (tls13BindToMACGuess S M)) := by
   simp only [Experiment.succProbability, KeyDerivation.idealOutput, PMF.bind_const,
-    tls13BindToFkKDF, tls13RunMatchedStage, tls13RunMatchedInput, tls13BindCont,
-    oneTimeForgeExperiment, tls13BindToMACChoose, tls13BindToMACGuess, ProbComp.eval_bind,
-    ProbComp.eval_uniform, ProbComp.eval_pure, pmf_norm]
+    tls13BindToFkKDF, tls13RunMatchedStage, tls13RunMatchedInput, tls13BindCont, pmf_norm,
+    oneTimeForgeExperiment, tls13BindToMACChoose, tls13BindToMACGuess, ProbComp.eval_uniform]
   repeat refine Game.succProbability_bind_mono_on_support _ fun _ _ => ?_
   split_ifs
   · simp [Game.succProbability, ProbComp.eval_pure]
@@ -1472,9 +1814,10 @@ private theorem tls13Bind_fkIdeal_le_macForge (sampleExp : ProbComp (ZMod q))
 
 omit [Fintype G] [Fintype K] [Nonempty K] [Fintype D] in
 /-- Pointwise 3-way split of `tls13TranscriptBindingExperiment` into 1-time signature forgery,
-`T_cv`/`T_fin` hash collision (both under `sampleExp`, incurring `2 * δ`), and matched-`T_cv`
-distinct-`thFin` `Finished`-MAC acceptance. -/
-private theorem tls13Bind_pointSplit (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
+`T_cv`/`T_fin` hash collision (both under `sampleExp`, incurring `2 * δ + 2 / q`), and matched-
+`T_cv` distinct-`thFin` `Finished`-MAC acceptance. -/
+private theorem tls13Bind_pointSplit [Fact q.Prime] (hg : S.g ≠ 0)
+    (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (M : TLS13Mitm G R Aux Sig K PK St₁ St₂) :
     Experiment.succProbability (tls13TranscriptBindingExperiment S M) ≤
@@ -1482,75 +1825,74 @@ private theorem tls13Bind_pointSplit (sampleExp : ProbComp (ZMod q)) {δ : ℝ�
       (forgeExperiment S.sigKeyGen (Signer.oneTime (Signer.ofSign S.sigSign))
         (fun pk _ m σ => S.sigVerify pk m σ) freshMessage (tls13ToSigForger S sampleExp M)) +
      Experiment.succProbability (tls13CollisionExperiment S (tls13ToBindCRHF S sampleExp M)) +
-     2 * δ) +
-    Experiment.succProbability (ddhRealExperiment q S.g (tls13ToDDH S M (tls13BindCont S))) := by
+     2 * δ + 2 / (q : ℝ≥0)) +
+    Experiment.succProbability (matchedUnitsGame S M (tls13BindCont S)) := by
   have hBindEq : ProbComp.eval (tls13TranscriptBindingExperiment S M) =
-      (ProbComp.eval (tls13Prefix S ($ᵗ ZMod q) M)).bind fun o =>
+      (ProbComp.eval (tls13Prefix S (Units.val <$> ($ᵗ (ZMod q)ˣ)) M)).bind fun o =>
         PMF.pure (match S.clientFinish o.pk o.x o.ch o.flightC with
-          | none => false | some (tC, _) => decide (tC ≠ o.tS)) := by
-    simp only [tls13TranscriptBindingExperiment, tls13Prefix, ProbComp.eval_bind,
-      ProbComp.eval_pure, pmf_norm]
+          | none => false | some (tC, _) => decide (o.tS ≠ some tC)) := by
+    simp only [tls13TranscriptBindingExperiment, tls13Prefix, ProbComp.eval_map,
+      ProbComp.eval_uniform, pmf_norm]
     peel_binds _ _ _ _ _ _ _ _
     cases S.clientFinish _ _ _ _ <;> simp [pmf_norm]
-  have hCRHFEq : ProbComp.eval (tls13CollisionExperiment S (tls13ToBindCRHF S sampleExp M)) =
-      (ProbComp.eval (tls13Prefix S sampleExp M)).bind fun o => PMF.pure (o.bindCollision S) := by
-    simp only [tls13CollisionExperiment, tls13ToBindCRHF, tls13Prefix, clientInit,
-      TLS13PrefixOut.bindCollision, TLS13PrefixOut.tCV_C, TLS13PrefixOut.tFin_C,
-      TLS13Scheme.cvHash, TLS13Scheme.finHash, pmf_norm]
-    peel_binds k x y rC rS p₁ sr p₂
-    by_cases h : (⟨⟨rC, x • S.g⟩, p₂.1.sh, p₂.1.ee, p₂.1.cert⟩ : TLS13CVTranscript G R Aux) =
-        sr.2.1.fin.cv <;>
-      simp only [h, ne_eq, not_true_eq_false, not_false_eq_true, ↓reduceIte, ProbComp.eval_pure,
-        pmf_norm]
-    exact congrArg PMF.pure (by grind)
-  have hMatchedBindEq := matchedPrefix_eq_ddhReal S M (tls13BindCont S)
-    (fun o => PMF.pure (match S.clientFinish o.pk o.x o.ch o.flightC with
-      | none => false | some _ => decide (S.finHash o.tFin_C ≠ S.finHash o.tS.fin)))
-    fun pk sk x y rC rS sig cvC finC st₂ => by
+  have hMatchedBindEq := matchedPrefix_eq_unitsReal S hg M (tls13BindCont S)
+    (fun o => PMF.pure (match o.tS, S.clientFinish o.pk o.x o.ch o.flightC with
+      | some tS, some _ => decide (S.finHash o.tFin_C ≠ S.finHash tS.fin) | _, _ => false))
+    fun pk _ x y _ _ _ cvC finC _ => by
       simp only [tls13BindCont, TLS13PrefixOut.tFin_C, TLS13PrefixOut.tCV_C,
-        clientFinish_on_matched, ProbComp.eval_pure]
+        clientFinish_on_matched S _ (y.isUnit.smul_eq_zero.not.mpr hg)
+          ((x.isUnit.mul y.isUnit).smul_eq_zero.not.mpr hg), ProbComp.eval_pure]
       cases S.sigVerify pk _ cvC <;> cases decide (finC = S.mac _ _) <;>
-        simp only [Bool.false_and, Bool.and_false, Bool.true_and, Bool.and_true,
-          Bool.false_eq_true, ↓reduceIte]
-      exact congrArg PMF.pure (by grind)
-  simp only [Experiment.succProbability, hBindEq, eval_forgeExperiment_tls13ToSigForger, hCRHFEq,
-    ← hMatchedBindEq, ← apply_ite PMF.pure]
+        first | rfl | exact congrArg PMF.pure (by grind)
+  simp only [Experiment.succProbability, hBindEq, ← hMatchedBindEq, ← apply_ite PMF.pure]
   let g12 (o : TLS13PrefixOut G q R Aux Sig K PK SK St₂) := o.sigForged S || o.bindCollision S
   refine (Game.succProbability_bind_pure_le_add _ (g₁ := g12) ?_).trans
-    (add_le_add ((Game.succProbability_le_add_of_advantage_le
-      (Game.advantage_bind_le_of_closeTo (closeTo_tls13Prefix S sampleExp hExp M)
-        fun o => PMF.pure (g12 o))).trans
-      (add_le_add (Game.succProbability_bind_pure_le_add _ (f := g12) fun _ _ h =>
-        (Bool.or_eq_true _ _).mp h) le_rfl)) le_rfl)
+    (add_le_add (prefixEvent_le_sigForge_add_crhf S sampleExp hExp M
+      (fun ch tS fl =>
+        let tCV : TLS13CVTranscript G R Aux := ⟨ch, fl.sh, fl.ee, fl.cert⟩
+        if tCV ≠ tS.fin.cv then
+          pure (S.wire.encodeCVTranscript tCV, S.wire.encodeCVTranscript tS.fin.cv)
+        else pure (S.wire.encodeFinTranscript ⟨tCV, fl.certVerify⟩,
+          S.wire.encodeFinTranscript tS.fin))
+      g12 (fun o => o.bindCollision S) (fun _ _ _ _ _ _ _ _ => rfl)
+      (fun _ _ _ _ _ _ _ _ _ => by
+        dsimp only [TLS13PrefixOut.bindCollision, TLS13PrefixOut.cvCollision,
+          TLS13PrefixOut.tCV_C, TLS13PrefixOut.tFin_C, TLS13Scheme.cvHash, TLS13Scheme.finHash]
+        split_ifs <;> simp only [ProbComp.eval_pure, PMF.pure_bind] <;>
+          exact congrArg PMF.pure (by grind))
+      fun _ h => (Bool.or_eq_true _ _).mp h) le_rfl)
   intro o ho htrue
-  unfold tls13Prefix at ho
-  supp_cases ho with ⟨keys, _, x, y, rC, rS, ⟨ch', st₁⟩, _, sr, hsr,
-    ⟨⟨shC, eeC, certC, cvC, finC⟩, st₂⟩, _, rfl⟩
-  unfold serverRespond at hsr
-  supp_cases hsr with ⟨sig, _, rfl⟩
-  dsimp only [TLS13PrefixOut.tCV_C, TLS13PrefixOut.tFin_C, clientFinish] at htrue ⊢
-  split_ifs at htrue with hok
-  obtain ⟨hsig, hfinC⟩ := Bool.and_eq_true _ _ |>.mp hok
-  by_cases hcv : (⟨S.clientInit rC x, shC, eeC, certC⟩ : TLS13CVTranscript G R Aux) =
-      ⟨ch', ⟨rS, y • S.g⟩, S.serverEE, S.serverCert⟩
-  · obtain ⟨rfl, rfl, rfl, rfl⟩ := TLS13CVTranscript.mk.inj hcv
-    rcases S.tls13_transcriptBinding_dichotomy
-        (by simpa only [deriveKeySchedule, clientInit, smul_smul, mul_comm x y] using
-          of_decide_eq_true hfinC)
-        rfl (of_decide_eq_true htrue) with hcol | ⟨hh, _⟩
-    · exact Or.inl (by simp [g12, TLS13PrefixOut.bindCollision, TLS13PrefixOut.tCV_C,
-        TLS13PrefixOut.tFin_C, hcol.1, hcol.2, TLS13Scheme.finHash])
-    · exact Or.inr (by simp [hok, hh])
-  · rcases S.badCV_dichotomy hcv with hcol | hmsg
-    · exact Or.inl (by simp [g12, TLS13PrefixOut.bindCollision, TLS13PrefixOut.tCV_C, hcv, hcol])
-    · exact Or.inl (by simp [g12, TLS13PrefixOut.sigForged, TLS13PrefixOut.tCV_C, hsig, hmsg])
+  by_cases hbad : o.badCV S = true
+  · exact Or.inl <| (Bool.or_eq_true _ _).mpr <|
+      (badCV_imp_sigForged_or_cvCollision S hbad).imp id And.right
+  · dsimp only [tls13Prefix] at ho
+    supp_cases ho with ⟨_, _, _, ⟨ux, rfl⟩, _, ⟨uy, rfl⟩, rC, rS, ⟨ch', _⟩, _, sr, hsr,
+      ⟨⟨shC, eeC, certC, cvC, finC⟩, _⟩, _, rfl⟩
+    dsimp only [TLS13PrefixOut.tCV_C, TLS13PrefixOut.tFin_C, clientFinish] at htrue ⊢
+    split_ifs at htrue with hdh hok
+    obtain ⟨hsig, hfinC⟩ := (Bool.and_eq_true _ _).mp hok
+    rcases sr with _ | ⟨_, _, _⟩
+    · exact absurd (by simp [TLS13PrefixOut.badCV, TLS13PrefixOut.tCV_C, hsig]) hbad
+    · obtain ⟨_, _, _, _, _, _, rfl, _⟩ := S.mem_support_serverRespond_some hsr
+      simp only [TLS13PrefixOut.badCV, TLS13PrefixOut.tCV_C, hsig, Bool.true_and,
+        Option.map_some] at hbad
+      obtain ⟨rfl, rfl, rfl, rfl⟩ :=
+        TLS13CVTranscript.mk.inj (not_ne_iff.mp (mt decide_eq_true hbad))
+      rcases S.tls13_transcriptBinding_dichotomy
+          (by simpa only [deriveKeySchedule, clientInit, smul_smul,
+            mul_comm (ux : ZMod q) (uy : ZMod q)] using of_decide_eq_true hfinC)
+          rfl (fun h => (of_decide_eq_true htrue) (congrArg some h.symm)) with hcol | ⟨hh, _⟩
+      · exact Or.inl (by simp [g12, TLS13PrefixOut.bindCollision, TLS13PrefixOut.tCV_C,
+          TLS13PrefixOut.tFin_C, hcol.1, hcol.2, TLS13Scheme.finHash])
+      · exact Or.inr (by simp [hg, hok, hh])
 
-/-- **Headline Theorem 2 (`tls13_transcriptBinding_adv_le`) — Active Transcript Binding of
+/-- **Headline Theorem 2 (`tls13_transcriptBinding_adv_le`) - Active Transcript Binding of
 TLS 1.3 1-RTT**: any active MITM `M` causing the honest client to accept on a full transcript
-distinct from the honest server's yields an explicit transcript-hash collision, 1-time
-signature forgery, DDH/KDF/PRF distinguisher, or 1-time `Finished` MAC forgery (with every
-reduction drawing exponents via `sampleExp`), plus `4 * δ` statistical-distance transfer. -/
-theorem tls13_transcriptBinding_adv_le
+that does not match an accepting honest server transcript yields an explicit transcript-hash
+collision, 1-time signature forgery, DDH/KDF/PRF distinguisher, or 1-time `Finished` MAC forgery
+(with every reduction drawing exponents via `sampleExp`), plus `4 * δ + 4 / q` statistical-distance
+transfer (accounting for unit-scalar sampling on prime order `q`). -/
+theorem tls13_transcriptBinding_adv_le [Fact q.Prime]
     (hg : Function.Bijective fun c : ZMod q => c • S.g)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
@@ -1573,7 +1915,8 @@ theorem tls13_transcriptBinding_adv_le
         (oneTimeForgeExperiment ($ᵗ K) (fun fk d => pure (S.mac fk d))
           (fun fk d tag => decide (tag = S.mac fk d))
           (tls13BindToMACChoose S sampleExp M) (tls13BindToMACGuess S M)) +
-      4 * δ := by
+      4 * δ + 4 / (q : ℝ≥0) := by
+  have hgNe : S.g ≠ 0 := fun h0 => one_ne_zero (hg.1 (by simp [h0]))
   let gFkReal := KeyDerivation.realOutput (PMF.uniformOfFintype K) (fun _ => ())
     S.deriveFinishedKey
     (fun _ fk => ProbComp.eval (tls13BindToFkKDF S sampleExp M fk))
@@ -1584,13 +1927,14 @@ theorem tls13_transcriptBinding_adv_le
     simp only [gFkReal, KeyDerivation.realOutput, tls13BindToFkKDF, ProbComp.eval_bind,
       ProbComp.eval_uniform]
     pmf_swap
-  rw [show ∀ a b c d e f g : ℝ≥0, a + b + c + d + e + f + g + 4 * δ =
-      (a + b + 2 * δ) + (g + ((c + d + e + 2 * δ) + f)) from fun _ _ _ _ _ _ _ => by ring]
-  refine (tls13Bind_pointSplit S sampleExp hExp M).trans (add_le_add le_rfl ?_)
+  rw [show ∀ a b c d e f g : ℝ≥0, a + b + c + d + e + f + g + 4 * δ + 4 / (q : ℝ≥0) =
+      (a + b + 2 * δ + 2 / (q : ℝ≥0)) + (g + ((c + d + e + 2 * δ + 2 / (q : ℝ≥0)) + f)) from
+      fun _ _ _ _ _ _ _ => by ring]
+  refine (tls13Bind_pointSplit S hgNe sampleExp hExp M).trans (add_le_add le_rfl ?_)
   refine (Game.succProbability_le_add_of_advantage_le (g₁ := gFkIdeal) ?_).trans
     (add_le_add (tls13Bind_fkIdeal_le_macForge S sampleExp M) le_rfl)
   game_trans [gFkReal]
-    using [hFkReal ▸ matchedReal_to_uniformHs_adv_le S hg sampleExp hExp M (tls13BindCont S),
+    using [hFkReal ▸ matchedUnits_to_uniformHs_adv_le S hg sampleExp hExp M (tls13BindCont S),
       le_rfl]
   exact le_of_eq (by simp only [gFkReal, gFkIdeal, KeyDerivation.advantage])
 
@@ -1651,24 +1995,34 @@ private def tls13ZMod7Scheme :
       encodeTag_lt := fun _ => by simp }
 
 /-- Concrete non-vacuity witness on prime-order `G = ZMod 7` (`g = 1`): verifies `SigCorrect`,
-`tls13_honest_agreement`, distinct application traffic keys, and concrete instantiation of
-`tls13_forwardSecrecy_adv_le` and `tls13_transcriptBinding_adv_le`. -/
+`tls13_honest_agreement`, nonzero shares and distinct application traffic keys, zero-share
+rejection, and concrete instantiation of `tls13_forwardSecrecy_adv_le` and
+`tls13_transcriptBinding_adv_le`. -/
 private example :
     let S := tls13ZMod7Scheme
+    let dummyFl : TLS13ServerFlight (ZMod 7) (ZMod 7) Unit (ZMod 7) (ZMod 7) :=
+      ⟨⟨0, 0⟩, (), (), 0, 0⟩
     let A : TLS13Scheme.TLS13FSAdversary (ZMod 7) (ZMod 7) Unit (ZMod 7) (ZMod 7)
         Unit Unit Unit Unit :=
-      ⟨⟨fun _ ch => pure (ch, ()), fun _ fl => pure (fl, ())⟩, fun _ _ _ => pure false⟩
+      ⟨⟨fun _ ch => pure (ch, ()), fun _ flOpt => pure (flOpt.getD dummyFl, ())⟩,
+        fun _ _ _ => pure false⟩
     S.SigCorrect ∧
       (∀ o ∈ (ProbComp.eval S.honestRun).support,
-        o.clientOutput = some (o.serverTranscript, o.serverKeys) ∧
-          o.serverKeys.clientAppTrafficSecret ≠ o.serverKeys.serverAppTrafficSecret) ∧
+        ∃ tS ksS, o.serverOutput = some (tS, ksS) ∧ o.clientOutput = some (tS, ksS) ∧
+          tS.fin.cv.ch.ephemeralShare ≠ 0 ∧ tS.fin.cv.sh.ephemeralShare ≠ 0 ∧
+          ksS.clientAppTrafficSecret ≠ ksS.serverAppTrafficSecret) ∧
+      (S.serverRespond () 0 5 ⟨0, 0⟩ = pure none ∧
+        ∀ fl : TLS13ServerFlight (ZMod 7) (ZMod 7) Unit (ZMod 7) (ZMod 7),
+          fl.sh.ephemeralShare = 0 → S.clientFinish () 3 (S.clientInit 0 3) fl = none) ∧
       (∃ bound : ℝ≥0,
         Experiment.advantage (S.tls13FSExperiment A false) (S.tls13FSExperiment A true) ≤ bound ∧
         Experiment.advantage (S.tls13FSExperiment A false) (S.tls13FSExperiment A true) = 0) ∧
       (∃ bound : ℝ≥0,
         Experiment.succProbability (S.tls13TranscriptBindingExperiment A.toTLS13Mitm) ≤ bound ∧
         Experiment.succProbability (S.tls13TranscriptBindingExperiment A.toTLS13Mitm) = 0) := by
-  intro S A
+  intro S dummyFl A
+  have : Fact (Nat.Prime 7) := ⟨by decide⟩
+  have hgNe : S.g ≠ 0 := by decide
   have hsig : S.SigCorrect := fun _ _ _ _ hσ => by
     simp only [S, tls13ZMod7Scheme, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hσ
     subst hσ
@@ -1679,13 +2033,15 @@ private example :
   have hUnif : CloseTo (PMF.uniformOfFintype (ZMod 7)) (ProbComp.eval ($ᵗ ZMod 7)) (0 : ℝ≥0) := by
     simpa only [ProbComp.eval_uniform, ENNReal.coe_zero] using
       CloseTo.refl (PMF.uniformOfFintype (ZMod 7))
-  refine ⟨hsig, fun o ho => ?_, ⟨_, S.tls13_forwardSecrecy_adv_le hbi ($ᵗ ZMod 7) hUnif A, ?_⟩,
+  refine ⟨hsig, fun o ho => ?_,
+    ⟨S.serverRespond_eq_none_of_dh_zero () 0 5 ⟨0, 0⟩ (smul_zero _),
+      fun fl h0 => S.clientFinish_eq_none_of_dh_zero () 3 _ fl (by rw [h0, smul_zero])⟩,
+    ⟨_, S.tls13_forwardSecrecy_adv_le hbi ($ᵗ ZMod 7) hUnif A, ?_⟩,
     ⟨_, S.tls13_transcriptBinding_adv_le hbi ($ᵗ ZMod 7) hUnif A.toTLS13Mitm, ?_⟩⟩
-  · refine ⟨S.tls13_honest_agreement hsig o ho, ?_⟩
-    unfold TLS13Scheme.honestRun at ho
-    supp_cases ho with ⟨_, _, _, _, _, _, sr, hsr, rfl⟩
-    unfold TLS13Scheme.serverRespond at hsr
-    supp_cases hsr with ⟨_, _, rfl⟩
+  · obtain ⟨tS, ksS, hs, hc, hch, hsh⟩ := S.tls13_honest_agreement hgNe hsig o ho
+    obtain ⟨_, _, _, _, _, _, _, hks⟩ := S.honestRun_nonzero_exponents_and_dh o ho tS ksS hs
+    refine ⟨tS, ksS, hs, hc, hch, hsh, ?_⟩
+    rw [hks]
     exact fun hEq => absurd (add_left_cancel hEq : (5 : ZMod 7) = 6) (by decide)
   · have hconst (b : Bool) : ProbComp.eval (S.tls13FSExperiment A b) = PMF.pure false := by
       simp only [TLS13Scheme.tls13FSExperiment, ProbComp.eval_bind]
@@ -1698,15 +2054,22 @@ private example :
         (ProbComp.eval S.honestRun).bind fun o =>
           match o.clientOutput with
           | none => PMF.pure false
-          | some (tC, _) => PMF.pure (decide (tC ≠ o.serverTranscript)) := by
+          | some (tC, _) => PMF.pure (decide (o.serverOutput.map Prod.fst ≠ some tC)) := by
       simp only [TLS13Scheme.tls13TranscriptBindingExperiment, TLS13Scheme.honestRun, A,
         ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
-      peel_binds _ _ _ _ _ _
-      cases S.clientFinish _ _ _ _ <;> rfl
+      peel_binds _ _ _ _ _ srv
+      cases srv with
+      | none =>
+        simp only [Option.map_none, Option.getD_none,
+          S.clientFinish_eq_none_of_dh_zero _ _ _ dummyFl (smul_zero _), ProbComp.eval_pure,
+          pmf_norm]
+      | some val =>
+        simp only [Option.map_some, Option.getD_some, ProbComp.eval_pure, pmf_norm]
+        cases S.clientFinish _ _ _ _ <;> rfl
     rw [Experiment.succProbability, h0]
     refine le_antisymm ((Game.succProbability_bind_mono_on_support (g := fun _ => PMF.pure false) _
       fun o ho => ?_).trans_eq (by simp [Game.succProbability])) zero_le
-    rw [S.tls13_honest_agreement hsig o ho]
-    simp [Game.succProbability]
+    obtain ⟨tS, ksS, hs, hc, _, _⟩ := S.tls13_honest_agreement hgNe hsig o ho
+    simp [hs, hc, Game.succProbability]
 
 end Cslib.Crypto.Protocols.Handshake

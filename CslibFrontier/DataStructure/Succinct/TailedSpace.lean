@@ -113,8 +113,8 @@ Lemma 4.3(a)–(b) expected bounds, and Word-RAM instruction-count realization�
 ## Implementation notes
 
 * `slotWidth_le`, `TailedSpace.State.readSlot_lt`, `TailedSpace.step_rmw_zero`,
-  `SplitTape.peakBits_call`: thin interface lemmas (`rfl` or direct projections from exposed
-  definitions).
+  `SplitTape.peakBits_call`, `SplitTape.step_rmwBit_bitLen`: thin interface lemmas (`rfl` or
+  direct projections from exposed definitions).
 
 ## References
 
@@ -1040,7 +1040,8 @@ theorem peakBits_bind (wCell : ℕ) {α β : Type} (p : Prog α) (q : α → Pro
           ((spec wCell).clientState s p)) :=
   (spec wCell).clientPeak_bind State.totalBits s p q
 
-private theorem step_rmwBit_bitLen {wCell : ℕ} (s : State wCell) (off m v : ℕ) :
+/-- Stepping `rmwBit` preserves `bitLen`. -/
+theorem step_rmwBit_bitLen {wCell : ℕ} (s : State wCell) (off m v : ℕ) :
     (step wCell s (.rmwBit off m v)).1.bitLen = s.bitLen :=
   write_getD_frontier _ _ _
 

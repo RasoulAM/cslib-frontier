@@ -14,6 +14,7 @@ public import CslibFrontier.Probability.Product
 public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
+import CslibFrontier.Crypto.Computational.RLWE.NoiseWitness
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.BindFailure
@@ -317,14 +318,7 @@ theorem succProbability_expandDecodeErrorGame_noiseShift_eq_one {m m' q Q ℓ B_
 
 /-! ### 3. Concrete Non-Degenerate Witnesses (`m = m' = 2`, `q = 2`, `Q = 2 ^ 24 + 1`) -/
 
-private def witSign (b : Bool) : ℤ := if b then 1 else -1
-
-private noncomputable def witCoinPolyLaw : PMF (Negacyclic ℤ 4) :=
-  (Probability.PMF.pi fun _ : Fin 4 => PMF.uniformOfFintype Bool).map fun ω =>
-    Negacyclic.ofCoeffs fun r => witSign (ω r)
-
-private noncomputable def witSecretLaw : PMF (Negacyclic (ZMod 16777217) 4) :=
-  witCoinPolyLaw.map (castPoly (q := 16777217))
+open NoiseWitness
 
 private def witPlain : Negacyclic (ZMod 2) 4 := Negacyclic.ofCoeffs ![0, 1, 0, 1]
 
@@ -338,16 +332,17 @@ private def witExpected (j : Fin 4) : Negacyclic (ZMod 2) 4 :=
 private example :
     witPlain ≠ 0 ∧
     (expandDecodeErrorGame (m := 2) (m' := 2) (q := 2) (Q := 16777217) le_rfl 3 10
-      witSecretLaw witCoinPolyLaw witCoinPolyLaw witPlain witExpected).succProbability < 1 := by
+      (coinSecretLaw 16777217 4) (coinPolyLaw 4) (coinPolyLaw 4)
+      witPlain witExpected).succProbability < 1 := by
   have hne : witPlain ≠ 0 := fun h => by
     have h1 := congrArg (fun p : Negacyclic (ZMod 2) 4 => p.coeffs 1) h
     exact absurd h1 (by decide)
   have hle := succProbability_expandDecodeErrorGame_le_of_subgaussian
     (m := 2) (m' := 2) (q := 2) (Q := 16777217) (ℓ := 3) (B_ksk := 7) (B_0 := 7)
-    le_rfl ⟨8388608, by decide⟩ 10 (by norm_num) witSecretLaw
-    (fun _ => PMF.uniformOfFintype Bool) witSign 1
+    le_rfl ⟨8388608, by decide⟩ 10 (by norm_num) (coinSecretLaw 16777217 4)
+    (fun _ => PMF.uniformOfFintype Bool) coinSign 1
     (fun _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    (fun _ => PMF.uniformOfFintype Bool) witSign 1
+    (fun _ => PMF.uniformOfFintype Bool) coinSign 1
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     witPlain (fun i hi => absurd hi (not_le.mpr i.isLt)) (by norm_num)
   refine ⟨hne, hle.trans_lt ?_⟩
@@ -375,7 +370,7 @@ private example :
     let δ_poly : Negacyclic ℤ 4 := (2 ^ 21 : ℤ) • 1
     (∀ r : Fin 4, |δ_poly.coeffs r| < (16777217 / 4 : ℕ)) ∧
     (expandDecodeErrorGame (m := 2) (m' := 2) (q := 2) (Q := 16777217) le_rfl 3 10
-      witSecretLaw witCoinPolyLaw (witCoinPolyLaw.map (· + δ_poly))
+      (coinSecretLaw 16777217 4) (coinPolyLaw 4) ((coinPolyLaw 4).map (· + δ_poly))
       witPlain witExpected).succProbability = 1 := by
   intro δ_poly
   have hsmall : ∀ r : Fin 4, |δ_poly.coeffs r| < (16777217 / 4 : ℕ) := fun r => by
@@ -402,18 +397,15 @@ private example :
     rw [hdiff, hqs]
     ext r
     fin_cases r <;> decide
-  have hcoin : ∀ e ∈ witCoinPolyLaw.support, ∀ r : Fin 4, |e.coeffs r| ≤ (1 : ℤ) := fun e he r => by
-    obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he
-    change |witSign (ω r)| ≤ 1
-    cases ω r <;> decide
-  have hksk : witCoinPolyLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤ 0 :=
+  have hksk : (coinPolyLaw 4).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤ 0 :=
     (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-      fun e he => not_not.mpr (hcoin e he)).le
-  have hin : (witCoinPolyLaw.map (· + δ_poly)).toOuterMeasure
+      fun _ he => not_not.mpr (abs_coeffs_le_of_mem_coinPolyLaw he)).le
+  have hin : ((coinPolyLaw 4).map (· + δ_poly)).toOuterMeasure
       {e | ¬ ∀ i, |(e - δ_poly).coeffs i| ≤ (1 : ℤ)} ≤ 0 :=
     (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he => by
       obtain ⟨e₀, he₀, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he
-      simpa only [Set.mem_ofPred_eq, add_sub_cancel_right] using not_not.mpr (hcoin e₀ he₀)).le
+      simpa only [Set.mem_ofPred_eq, add_sub_cancel_right] using
+        not_not.mpr (abs_coeffs_le_of_mem_coinPolyLaw he₀)).le
   have hne : algebraMap (ZMod 2) (Negacyclic (ZMod 2) 4)
       (s_plain'.coeffs (Fin.castLE (Nat.pow_le_pow_right Nat.zero_lt_two (le_refl 2)) 0)) ≠
       witExpected 0 := fun h => by
@@ -421,7 +413,7 @@ private example :
     exact absurd h0 (by decide)
   exact succProbability_expandDecodeErrorGame_noiseShift_eq_one
     (m := 2) (m' := 2) (q := 2) (Q := 16777217) (ℓ := 3) (B_ksk := 1) (B_0 := 1)
-    le_rfl ⟨8388608, by decide⟩ 10 (by norm_num) witSecretLaw witCoinPolyLaw _
+    le_rfl ⟨8388608, by decide⟩ 10 (by norm_num) (coinSecretLaw 16777217 4) (coinPolyLaw 4) _
     witPlain s_plain' witExpected δ_poly (fun i hi => absurd hi (not_le.mpr i.isLt))
     hshift 0 hne (by norm_num) (fun _ => hksk) hin
 

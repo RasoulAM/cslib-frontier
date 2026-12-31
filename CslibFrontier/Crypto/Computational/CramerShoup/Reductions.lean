@@ -55,9 +55,11 @@ Section 12.5.3, Theorem 12.9, printed pp. 488–493][BonehShoup2023]:
    uniformly from $\mathbb{Z}_q$). As library-hardening additions beyond Figure 1 (whose six secret
    exponents and encryption exponent are uniform on $\mathbb{Z}_q$ and whose encryption performs no
    public-key check), key generation conditions the three secret-key pairs so all four public-key
-   elements `(u, h, h₁, h₂)` are non-identity for every prime order `q ≥ 2`, encryption validates
-   canonical public-key framing, canonical group membership (`isElem`), and non-identity
-   components (returning `[]` on failure) and samples a nonzero exponent `b`, and decryption
+   elements `(u, h, h₁, h₂)` are non-identity for every prime order `q ≥ 2`, `cramerShoupValid`
+   checks `isWellFormedCramerShoupPublicKey` together with `isElem` on both challenge messages,
+   encryption validates canonical public-key framing, canonical group membership (`isElem`), and
+   non-identity components on `pk` as well as `isElem` on the plaintext `m` (returning `[]` on
+   failure) and samples a nonzero exponent `b`, and decryption
    validates canonical `skBits` framing, canonical ranges, and non-degeneracy before delegating to
    `decodeCramerShoup`. The algorithms run the word-level
    scheme over the parameters `(d n, hk)` of `F.withKey`, and the hash `H` reads both the group and
@@ -841,13 +843,6 @@ theorem cramerShoupPkHashKey_encodeCramerShoupPublicKey (d : F.Desc) (hk u : Lis
   simp [cramerShoupPkHashKey, encodeCramerShoupPublicKey, encProd_apply, undelimit_delimit_append,
     dropDelimited_delimit_append]
 
-/-- Challenge-pair group-membership admissibility predicate for `Encryption.cca2ADGameOn` and
-`Encryption.cca2GameOn` ([BonehShoup2023], Section 12.5.3 & Exercise 12.27): both challenge words
-`m₀` and `m₁` must belong to the group `F.Carrier (d n)`. -/
-def cramerShoupValid (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc)
-    (n : ℕ) (_pk m₀ m₁ : List Bool) : Bool :=
-  isElem (d n, m₀) && isElem (d n, m₁)
-
 /-- Validate a Cramer-Shoup secret key `sk` for group `d`: every exponent is a canonical
 residue `< F.order d`, and none of the three key pairs `(s, t)`, `(s₁, t₁)`, `(s₂, t₂)` is
 all-zero. -/
@@ -873,6 +868,21 @@ def isWellFormedCramerShoupPublicKey (isElem : F.Desc × List Bool → Bool)
     isElem (d, pkWords.u) && isElem (d, pkWords.h) &&
     isElem (d, pkWords.h₁) && isElem (d, pkWords.h₂) &&
     (pkWords.u != zero) && (pkWords.h != zero) && (pkWords.h₁ != zero) && (pkWords.h₂ != zero)
+
+/-- Challenge-pair admissibility predicate for `Encryption.cca2ADGameOn` and
+`Encryption.cca2GameOn` ([BonehShoup2023], Section 12.5.3 & Exercise 12.27): the public key `pk`
+must satisfy `isWellFormedCramerShoupPublicKey isElem (d n) pk` and both challenge words `m₀` and
+`m₁` must belong to the group `F.Carrier (d n)`. -/
+def cramerShoupValid (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc)
+    (n : ℕ) (pk m₀ m₁ : List Bool) : Bool :=
+  F.isWellFormedCramerShoupPublicKey isElem (d n) pk && isElem (d n, m₀) && isElem (d n, m₁)
+
+/-- `cramerShoupValid` rejects any public key failing `isWellFormedCramerShoupPublicKey`. -/
+theorem cramerShoupValid_eq_false_of_not_wellFormed
+    (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc) (n : ℕ) (pk m₀ m₁ : List Bool)
+    (hpk : F.isWellFormedCramerShoupPublicKey isElem (d n) pk = false) :
+    F.cramerShoupValid isElem d n pk m₀ m₁ = false := by
+  simp only [cramerShoupValid, hpk, Bool.false_and]
 
 /-- When `isElem` accepts exactly the canonical encodings of group elements,
 `isWellFormedCramerShoupPublicKey` holds iff `pk` is canonically framed under `(d, hk)` with four
@@ -1004,21 +1014,22 @@ noncomputable def cramerShoupKeyGenProb (d : ℕ → F.Desc) (keyLen : ℕ → �
 `d : ℕ → F.Desc`, keyed hash `H`, and group-membership predicate `isElem` (after
 [CramerShoup2003], Section 6.1, Figure 1, and [BonehShoup2023], Exercise 12.27): validate
 canonical public-key framing, canonical group membership (`isElem`), and non-identity public-key
-elements via `isWellFormedCramerShoupPublicKey` (returning `[]` on malformed, non-subgroup, or
-degenerate public keys), read the hash key `hk` from the public key, and encrypt over `(d n, hk)`
+elements via `isWellFormedCramerShoupPublicKey` together with canonical plaintext group membership
+`isElem (d n, m)` (returning `[]` on malformed, non-subgroup, or degenerate public keys or
+out-of-group plaintexts), read the hash key `hk` from the public key, and encrypt over `(d n, hk)`
 using a nonzero exponent `b` from `sampleNonzeroExp`. In [CramerShoup2003], Section 6.1, Figure 1
 (which has no associated data; hashing `encAD ad` follows [BonehShoup2023], Exercise 12.27),
-encryption assumes a valid public key, draws the encryption exponent uniformly from
-$\mathbb{Z}_q$, and performs the raw group and keyed-hash operations; validating `pk` with
-`isWellFormedCramerShoupPublicKey`, returning `[]` on malformed, non-subgroup, or degenerate
-public keys, and sampling nonzero `b` via `sampleNonzeroExp` are library-hardening additions. -/
+encryption assumes a valid public key and group plaintext, draws the encryption exponent uniformly
+from $\mathbb{Z}_q$, and performs the raw group and keyed-hash operations; validating `pk` with
+`isWellFormedCramerShoupPublicKey` and `m` with `isElem`, returning `[]` on failure, and sampling
+nonzero `b` via `sampleNonzeroExp` are library-hardening additions. -/
 noncomputable def cramerShoupADEncryptProb
     {AD : Type} (encAD : AD ↪ List Bool)
     (H : F.withKey.Desc × List Bool → List Bool)
     (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc)
     (n : ℕ) (pk m : List Bool) (ad : AD) : ProbComp (List Bool) := do
   let b ← F.withKey.sampleNonzeroExp n (d n, cramerShoupPkHashKey pk)
-  if F.isWellFormedCramerShoupPublicKey isElem (d n) pk then
+  if F.isWellFormedCramerShoupPublicKey isElem (d n) pk && isElem (d n, m) then
     return F.withKey.encodeCramerShoupEncrypt H (d n, cramerShoupPkHashKey pk)
       (decodeCramerShoupPublicKeyWords (dropDelimited pk)) m (encAD ad) b
   else
@@ -1026,19 +1037,58 @@ noncomputable def cramerShoupADEncryptProb
 
 /-- Probabilistic polynomial-time Cramer-Shoup encryption with a keyed hash (associated-data-free
 specialization `ad = []` of `cramerShoupADEncryptProb`), with the same library-hardening additions
-beyond [CramerShoup2003], Section 6.1, Figure 1 (`isWellFormedCramerShoupPublicKey` checking
-canonical framing, `isElem`, and non-identity with `[]` on failure, and nonzero `b` via
-`sampleNonzeroExp`). -/
+beyond [CramerShoup2003], Section 6.1, Figure 1 (`isWellFormedCramerShoupPublicKey` on `pk` and
+`isElem` on `m` with `[]` on failure, and nonzero `b` via `sampleNonzeroExp`). -/
 noncomputable def cramerShoupEncryptProb
     (H : F.withKey.Desc × List Bool → List Bool)
     (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc)
     (n : ℕ) (pk m : List Bool) : ProbComp (List Bool) := do
   let b ← F.withKey.sampleNonzeroExp n (d n, cramerShoupPkHashKey pk)
-  if F.isWellFormedCramerShoupPublicKey isElem (d n) pk then
+  if F.isWellFormedCramerShoupPublicKey isElem (d n) pk && isElem (d n, m) then
     return F.withKey.encodeCramerShoupEncrypt H (d n, cramerShoupPkHashKey pk)
       (decodeCramerShoupPublicKeyWords (dropDelimited pk)) m [] b
   else
     return []
+
+/-- `cramerShoupADEncryptProb` collapses to `PMF.pure []` when `pk` fails
+`isWellFormedCramerShoupPublicKey`. -/
+theorem eval_cramerShoupADEncryptProb_eq_pure_nil_of_not_wellFormed
+    {AD : Type} (encAD : AD ↪ List Bool) (H : F.withKey.Desc × List Bool → List Bool)
+    (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc) (n : ℕ) (pk m : List Bool) (ad : AD)
+    (hpk : F.isWellFormedCramerShoupPublicKey isElem (d n) pk = false) :
+    ProbComp.eval (F.cramerShoupADEncryptProb encAD H isElem d n pk m ad) = PMF.pure [] := by
+  simp only [cramerShoupADEncryptProb, hpk, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+
+/-- `cramerShoupEncryptProb` collapses to `PMF.pure []` when `pk` fails
+`isWellFormedCramerShoupPublicKey`. -/
+theorem eval_cramerShoupEncryptProb_eq_pure_nil_of_not_wellFormed
+    (H : F.withKey.Desc × List Bool → List Bool)
+    (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc) (n : ℕ) (pk m : List Bool)
+    (hpk : F.isWellFormedCramerShoupPublicKey isElem (d n) pk = false) :
+    ProbComp.eval (F.cramerShoupEncryptProb H isElem d n pk m) = PMF.pure [] := by
+  simp only [cramerShoupEncryptProb, hpk, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+
+/-- `cramerShoupADEncryptProb` collapses to `PMF.pure []` on any plaintext `m` failing
+`isElem (d n, m)`. -/
+theorem eval_cramerShoupADEncryptProb_eq_pure_nil_of_not_isElem
+    {AD : Type} (encAD : AD ↪ List Bool) (H : F.withKey.Desc × List Bool → List Bool)
+    (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc) (n : ℕ) (pk m : List Bool) (ad : AD)
+    (hm : isElem (d n, m) = false) :
+    ProbComp.eval (F.cramerShoupADEncryptProb encAD H isElem d n pk m ad) = PMF.pure [] := by
+  simp only [cramerShoupADEncryptProb, hm, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+
+/-- `cramerShoupEncryptProb` collapses to `PMF.pure []` on any plaintext `m` failing
+`isElem (d n, m)`. -/
+theorem eval_cramerShoupEncryptProb_eq_pure_nil_of_not_isElem
+    (H : F.withKey.Desc × List Bool → List Bool)
+    (isElem : F.Desc × List Bool → Bool) (d : ℕ → F.Desc) (n : ℕ) (pk m : List Bool)
+    (hm : isElem (d n, m) = false) :
+    ProbComp.eval (F.cramerShoupEncryptProb H isElem d n pk m) = PMF.pure [] := by
+  simp only [cramerShoupEncryptProb, hm, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
 
 /-- Deterministic polynomial-time Cramer-Shoup decryption with associated data and a keyed hash,
 for `Encryption.cca2ADGameOn`: validate canonical framing of `skBits` and secret-key canonical
@@ -1133,6 +1183,7 @@ theorem computableInPolyTime_cramerShoupValid
     ComputableInPolyTime
       (fun ⟨n, pk, m₀, m₁⟩ => F.cramerShoupValid isElem d n pk m₀ m₁)
       (encProd encUnary (encProd encBits (encProd encBits encBits))) encBool := by
+  have _ := F.computableInPolyTime_isWellFormedCramerShoupPublicKey hisElem
   realize_ppt [cramerShoupValid]
 
 /-- `cramerShoupKeyGenProb` is uniformly strict PPT whenever `d` and `keyLen` are computable in

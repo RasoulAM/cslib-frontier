@@ -25,7 +25,7 @@ register_result "random-linear-code-uniform-image" where
   review := .agentReviewed
   reviewNote := "Independent agent source check by codex-count-source-1 on 2026-12-21 UTC \
     (0 human reviews). Checked the 26 August 2025 draft. \
-    https://github.com/brandonweeks/cslib-frontier/commit/02198fa32a27f6d7509b79ddb35def7f86e5ea6c"
+    https://github.com/cslib-community/cslib-frontier/commit/02198fa32a27f6d7509b79ddb35def7f86e5ea6c"
   scope := "Over a finite division ring of size q, each target word occurs for exactly a \
     fraction 1/q^n of all k by n matrices for a fixed nonzero input. This includes the \
     finite fields of the source."
@@ -41,7 +41,7 @@ register_result "random-linear-code-distance" where
   review := .agentReviewed
   reviewNote := "Independent agent source check by codex-count-source-1 on 2026-12-21 UTC \
     (0 human reviews). Checked the published 2008 edition. \
-    https://github.com/brandonweeks/cslib-frontier/commit/02198fa32a27f6d7509b79ddb35def7f86e5ea6c"
+    https://github.com/cslib-community/cslib-frontier/commit/02198fa32a27f6d7509b79ddb35def7f86e5ea6c"
   scope := "For every admissible choice of k, n, d and t, the fraction of binary generator \
     matrices separating every two distinct messages by at least d exceeds 1 − 2⁻ᵗ. This \
     pointwise bound implies the eventual statement. The entropy condition is multiplied \

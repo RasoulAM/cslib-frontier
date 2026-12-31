@@ -73,8 +73,8 @@ All results are original library constructions.
 
 * `Cslib.Crypto.Protocols.UC.AuthChanSigQ`, `AuthChanSigR`, `authChannelSigProtocol`,
   `authChannelSigSim`, `authChannelSigNetPort`: composed protocol, simulator, and routed port.
-* `Cslib.Crypto.Protocols.UC.authRepeatAdvEnv`, `authSigForgeEnv`: separation environments for
-  fuel-timeout sharpness and insecure-signature forgery.
+* `Cslib.Crypto.Protocols.UC.authSigForgeEnv`: separation environment for insecure-signature
+  forgery.
 
 ## Main results
 
@@ -111,8 +111,8 @@ public section
 namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
-open TypedPush (ucTypedPushSystem ucTypedPushGame ucPullBridgeFuel ucEnvComp ucAdvComp ucProtoComp
-  ucEnvAction PushRole SchedulerState SystemState EnvDelivery EnvOutcome runFrom)
+open TypedPush (ucTypedPushSystem ucTypedPushGame ucPullBridgeFuel repeatPushProbeEnv ucEnvComp
+  ucProtoComp ucEnvAction PushRole SchedulerState SystemState)
 open scoped NNReal
 
 /-! ### Composed protocol, simulator, and routed word port -/
@@ -548,12 +548,6 @@ section Separations
 
 private abbrev SigExecSpec := execSpec 2 AuthInput (List Bool) AuthChanSigQ AuthChanSigR
 
-/-- Environment issuing `bZ` repeated adversary queries `q` and then deciding `true`. -/
-@[expose] def authRepeatAdvEnv (q : AuthChanSigQ) :
-    ℕ → Environment 2 AuthInput (List Bool) AuthChanSigQ AuthChanSigR
-  | 0 => fun _ _ => pure true
-  | k + 1 => fun κ z => ProbOracleComp.query (.inr q) >>= fun _ => authRepeatAdvEnv q k κ z
-
 /-- Eight-query environment attempting to forge delivery of `m` (with candidate signature `σ`) after
 honest sender `0` submits `m₀`, then polling receiver `1` for `some m`. -/
 @[expose] def authSigForgeEnv (m₀ m σ : List Bool) :
@@ -568,109 +562,22 @@ honest sender `0` submits `m₀`, then polling receiver `1` for `some m`. -/
   ProbOracleComp.query (.inl ((1 : Fin 2), .recv)) >>= fun r =>
   pure (r == some m)
 
-private theorem eval_run_eq_pure_none_of_le {Node : Type} [DecidableEq Node] [FinEnum Node]
-    {eSig : TypedPush.PortSig} {nSig : Node → TypedPush.PortSig}
-    (sys : TypedPush.TypedSystem eSig nSig) (z : List Bool) {fuel₁ fuel₂ : ℕ}
-    (hle : fuel₁ ≤ fuel₂) (h : (TypedPush.run sys z fuel₂).eval = PMF.pure none) :
-    (TypedPush.run sys z fuel₁).eval = PMF.pure none := by
-  have ha := TypedPush.eval_run_none_antitone sys z hle
-  rw [h, PMF.pure_apply, ite_eq_left rfl] at ha
-  have hs := (PMF.apply_eq_one_iff _ none).mp (le_antisymm (PMF.coe_le_one _ none) ha)
-  rw [← PMF.map_id (TypedPush.run sys z fuel₁).eval, PMF.map_eq_pure_iff]
-  exact fun x hx => Set.mem_singleton_iff.mp (hs ▸ hx)
-
-private theorem eval_runFrom_repeat_none (D : AuthChanDomains) (S : WordSignatureScheme)
-    (C : Finset (Fin 2)) (q : AuthChanSigQ) (bZ κ : ℕ) (z : List Bool) :
-    ∀ (k : ℕ) (ts : SchedulerState _ _)
-      (st : SystemState (ucTypedPushSystem (authChannelSigProtocol D S) (dummyAdversary 2 _ _) C
-        (authRepeatAdvEnv q bZ) κ)) (d : EnvDelivery _),
-      ts.output = none → ts.halted = ∅ → ts.token = .env d → st.node .adv = .idle () →
-      (ucEnvComp (authRepeatAdvEnv q bZ) κ).handle d st.env =
-        ucEnvAction <$> advance (authRepeatAdvEnv q k κ z) →
-      ((runFrom (ucTypedPushSystem (authChannelSigProtocol D S) (dummyAdversary 2 _ _) C
-        (authRepeatAdvEnv q bZ) κ) (4 * k) ts st).eval).map (fun x => x.1.output) =
-        PMF.pure none := by
-  intro k
-  induction k with
-  | zero =>
-    intro ts st _ ho _ _ _ _
-    simp [TypedPush.runFrom_zero, ho]
-  | succ k ih =>
-    intro ts st d ho hh ht hadv hE
-    let sys := ucTypedPushSystem (authChannelSigProtocol D S) (dummyAdversary 2 _ _) C
-      (authRepeatAdvEnv q bZ) κ
-    let ts₁ := ts.stepEnv sys.wiring (.emit .advQuery q)
-    let ts₂ := ts₁.stepNode sys.wiring .adv (.emit .netQuery q)
-    rw [show 4 * (k + 1) = 4 * k + 1 + 1 + 1 + 1 by omega,
-      TypedPush.runFrom_succ_env_of_pure sys _ ho ht
-        (out := .emit .advQuery q) (e' := some ⟨.inr q, fun _ => authRepeatAdvEnv q k κ z⟩) hE,
-      TypedPush.runFrom_succ_node_of_pure sys _ (ts := ts₁) (i := .adv) (input := ⟨.advQuery, q⟩)
-        ho rfl (by simp [ts₁, hh])
-        (out := .emit .netQuery q) (s' := .waiting fun r => pure (r, ())) (by
-          change (ucAdvComp (dummyAdversary 2 _ _) κ C).handle ⟨.advQuery, q⟩ (st.node .adv) = _
-          rw [hadv]
-          rfl),
-      TypedPush.runFrom_succ_node sys _ (ts := ts₂) (i := .proto) (input := ⟨.netQuery, q⟩)
-        ho rfl (by simp [ts₂, ts₁, hh])]
-    dsimp only [sys, ucTypedPushSystem, TypedPush.execSystem, ucProtoComp]
-    simp only [bind_assoc, pure_bind, ProbComp.eval_bind, PMF.map_bind]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun y _ => ?_
-    let ts₃ := ts₂.stepNode sys.wiring .proto (.emit .netReply y.1)
-    let st₃ : SystemState sys :=
-      (({ env := some ⟨.inr q, fun _ => authRepeatAdvEnv q k κ z⟩,
-          node := st.node } : SystemState sys).updateNode .adv
-        (.waiting fun r => pure (r, ()))).updateNode .proto y.2
-    change ((runFrom sys (4 * k + 1) ts₃ st₃).eval).map (fun x => x.1.output) = PMF.pure none
-    rw [TypedPush.runFrom_succ_node_of_pure sys (4 * k) (ts := ts₃) (st := st₃) (i := .adv)
-      (input := ⟨.netReply, y.1⟩) ho rfl (by simp [ts₃, ts₂, ts₁, hh])
-      (out := .emit .advReply y.1) (s' := .idle ()) rfl]
-    exact ih _ _ (.deliver ⟨.advReply, y.1⟩) ho (by simp [ts₃, ts₂, ts₁, hh]) rfl rfl rfl
-
 /-- Exact single-step sharpness of `ucPullBridgeFuel bZ 1` (`= 4 * bZ + 1`) for
-`authChannelSigProtocol D S` with `dummyAdversary`: `authRepeatAdvEnv q bZ` makes at most `bZ`
+`authChannelSigProtocol D S` with `dummyAdversary`: `repeatPushProbeEnv q bZ` makes at most `bZ`
 calls, times out (`PMF.pure none`) for every `fuel < ucPullBridgeFuel bZ 1`, and outputs
 `PMF.pure (some true)` for every `fuel ≥ ucPullBridgeFuel bZ 1`. -/
 theorem eval_run_authChannelSig_typedPush_fuel_sharp (D : AuthChanDomains)
     (S : WordSignatureScheme) (C : Finset (Fin 2)) (q : AuthChanSigQ) (bZ κ : ℕ) (z : List Bool) :
-    ucWithinCalls κ bZ ⟨C, authRepeatAdvEnv q bZ, z⟩ ∧
+    ucWithinCalls κ bZ
+      ⟨C, (repeatPushProbeEnv q bZ : Environment 2 AuthInput (List Bool) _ AuthChanSigR), z⟩ ∧
     (∀ fuel < ucPullBridgeFuel bZ 1,
       (TypedPush.run (ucTypedPushSystem (authChannelSigProtocol D S) (dummyAdversary 2 _ _) C
-        (authRepeatAdvEnv q bZ) κ) z fuel).eval = PMF.pure none) ∧
+        (repeatPushProbeEnv q bZ) κ) z fuel).eval = PMF.pure none) ∧
     (∀ fuel, ucPullBridgeFuel bZ 1 ≤ fuel →
       (TypedPush.run (ucTypedPushSystem (authChannelSigProtocol D S) (dummyAdversary 2 _ _) C
-        (authRepeatAdvEnv q bZ) κ) z fuel).eval = PMF.pure (some true)) := by
-  have hcalls : OracleComp.IsQueryBounded (authRepeatAdvEnv q bZ κ z) bZ := by
-    induction bZ with
-    | zero => exact .pure _ 0
-    | succ k ih =>
-      exact ((OracleComp.IsCostBounded.query (Sum.inr (Sum.inr q))).bind fun _ => ih).mono
-        (by omega)
-  refine ⟨hcalls, fun fuel hlt => ?_, fun fuel hge => ?_⟩
-  · refine eval_run_eq_pure_none_of_le _ z (fuel₂ := 4 * bZ) (by
-      dsimp only [ucPullBridgeFuel] at hlt
-      omega) ?_
-    rw [TypedPush.eval_run, TypedPush.eval_init_ucTypedPushSystem]
-    simp only [pmf_norm]
-    exact PMF.bind_eq_pure_of_forall_mem_support fun ⟨⟩ _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-        eval_runFrom_repeat_none D S C q bZ κ z bZ _ _ (.start z) rfl rfl rfl rfl rfl
-  · rw [TypedPush.eval_run_ucTypedPushSystem _ (dummyAdversary 2 _ _) C _ κ z
-      (hcalls.of_le fun u => by cases u <;> simp) (Machine.isExtQueryBounded_id _) hge,
-      exec_dummyAdversary, Machine.eval_run_eq_bind_closeEval, PMF.map_bind]
-    have htrue : ∀ k (s : (corruptRouter C (authChannelSigProtocol D S κ C)).State),
-        (Machine.closeEval ((corruptRouter C (authChannelSigProtocol D S κ C)).runFrom
-          (authRepeatAdvEnv q k κ z) s)).map Prod.fst = PMF.pure true := by
-      intro k
-      induction k with
-      | zero => exact fun _ => by simp [authRepeatAdvEnv]
-      | succ k ih =>
-        intro s
-        rw [authRepeatAdvEnv, Machine.closeEval_runFrom, ProbOracleComp.runWith_bind,
-          ProbOracleComp.runWith_query, PMF.map_bind]
-        exact PMF.bind_eq_pure_of_forall_mem_support fun y _ => by
-          simpa only [Machine.closeEval_runFrom] using ih y.2
-    exact PMF.bind_eq_pure_of_forall_mem_support fun s _ => by
-      rw [htrue bZ s, PMF.pure_map]
+        (repeatPushProbeEnv q bZ) κ) z fuel).eval = PMF.pure (some true)) :=
+  ⟨TypedPush.repeatPushProbeEnv_isQueryBounded q bZ κ z,
+    TypedPush.eval_run_repeatPushProbeEnv_dummy (authChannelSigProtocol D S) C q κ z bZ⟩
 
 /-- `authSigForgeEnv m₀ m σ` makes at most `8` total calls (and zero private coin draws). -/
 theorem authSigForgeEnv_withinCalls (m₀ m σ z : List Bool) (C : Finset (Fin 2)) (κ : ℕ) :
@@ -935,15 +842,15 @@ private example (S : WordSignatureScheme) :
     let d := dummyAdversary 2 AuthChanSigQ AuthChanSigR
     let q : AuthChanSigQ := .inl (0, .recv)
     let rExec := fun f => (TypedPush.exec (ucTypedPushSystem
-      (authChannelSigProtocol lenAuthDomains S) d {0} (authRepeatAdvEnv q 1) 0) [] f).eval
+      (authChannelSigProtocol lenAuthDomains S) d {0} (repeatPushProbeEnv q 1) 0) [] f).eval
     let iExec := (TypedPush.exec (ucTypedPushSystem (fauth lenAuthDomains.msg).toProtocol
-      (compSim (authChannelSigSim lenAuthDomains S) d) {0} (authRepeatAdvEnv q 1) 0) [] 15).eval
+      (compSim (authChannelSigSim lenAuthDomains S) d) {0} (repeatPushProbeEnv q 1) 0) [] 15).eval
     (TypedPush.run (ucTypedPushSystem (authChannelSigProtocol lenAuthDomains S)
-      d ∅ (authRepeatAdvEnv q 0) 0) [] 0).eval = PMF.pure none ∧
+      d ∅ (repeatPushProbeEnv q 0) 0) [] 0).eval = PMF.pure none ∧
     (TypedPush.run (ucTypedPushSystem (authChannelSigProtocol lenAuthDomains S)
-      d ∅ (authRepeatAdvEnv q 3) 0) [] 12).eval = PMF.pure none ∧
+      d ∅ (repeatPushProbeEnv q 3) 0) [] 12).eval = PMF.pure none ∧
     (TypedPush.run (ucTypedPushSystem (authChannelSigProtocol lenAuthDomains S)
-      d ∅ (authRepeatAdvEnv q 3) 0) [] 13).eval = PMF.pure (some true) ∧
+      d ∅ (repeatPushProbeEnv q 3) 0) [] 13).eval = PMF.pure (some true) ∧
     Game.advantage (rExec 4) iExec = 1 ∧ Game.advantage (rExec 5) iExec = 0 := by
   let q : AuthChanSigQ := .inl (0, .recv)
   obtain ⟨-, h0, -⟩ := eval_run_authChannelSig_typedPush_fuel_sharp lenAuthDomains S ∅ q 0 0 []
@@ -951,7 +858,7 @@ private example (S : WordSignatureScheme) :
   obtain ⟨hc1, h1lo, h1hi⟩ :=
     eval_run_authChannelSig_typedPush_fuel_sharp lenAuthDomains S {0} q 1 0 []
   have heq := eval_run_authChannelSig_typedPush_of_mem lenAuthDomains S (dummyAdversary 2 _ _)
-    (C := {0}) (by simp) (authRepeatAdvEnv q 1) 0 []
+    (C := {0}) (by simp) (repeatPushProbeEnv q 1) 0 []
     (hc1.of_le fun u => by cases u <;> simp) (Machine.isExtQueryBounded_id _)
     (fuel₁ := 5) (fuel₂ := 15) (by decide) (by decide)
   refine ⟨h0 0 (by decide), h3lo 12 (by decide), h3hi 13 (by decide), ?_, by

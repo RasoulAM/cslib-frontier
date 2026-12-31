@@ -62,6 +62,8 @@ meets.
   meets the selected elements.
 * `Cslib.Complexity.HittingSet.verifier`: the `NP` verifier.
 * `Cslib.Complexity.VertexCover.edgeSetSystem`: the system of two-element edge subsets.
+* `Cslib.Complexity.SetSystem.IsTwoUniform`: every listed subset has exactly two distinct
+  elements from the ground list.
 * `Cslib.Complexity.VertexCover.toHittingSet`: the reduction from `VertexCover`.
 
 ## Main results
@@ -193,6 +195,10 @@ theorem mem_NP : HittingSet ∈ NP encHittingSet :=
 
 end HittingSet
 
+/-- Each listed subset consists of exactly two distinct declared ground elements. -/
+def SetSystem.IsTwoUniform (S : SetSystem) : Prop :=
+  ∀ A ∈ S.sets, A.length = 2 ∧ A.Nodup ∧ A ⊆ S.ground
+
 /-! ### Reduction from vertex covers -/
 
 namespace VertexCover
@@ -201,6 +207,13 @@ namespace VertexCover
 contributes a subset consisting of its two endpoints. -/
 def edgeSetSystem (G : Graph) : SetSystem :=
   ⟨G.vertices, (properEdges G).map fun e => [e.1, e.2]⟩
+
+/-- The edge set system is two-uniform, including on graphs with loops or undeclared endpoints. -/
+theorem isTwoUniform_edgeSetSystem (G : Graph) : (edgeSetSystem G).IsTwoUniform := by
+  intro A hA
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hA
+  obtain ⟨_, hleft, hright, hne⟩ := mem_properEdges.mp he
+  exact ⟨rfl, by simp [hne], by simp [edgeSetSystem, hleft, hright]⟩
 
 /-- Hitting the edge subsets within budget `k` is equivalent to a cover of exactly the capped
 budget. A cover of fewer vertices can be padded up to that cap. -/

@@ -79,9 +79,12 @@ This module is original infrastructure for tracking issue `#13293`, consumed by 
   read agreement.
 * `Cslib.WordRAM.AddressSpace.push_zero_getD`: pushing `0` with `Option.getD` fallback always
   appends a zero cell at `frontier` because `0` fits every cell width.
+* `Cslib.WordRAM.AddressSpaceMode.canGrow_canShrink_of_le_fixed`: modes at or below
+  `.readWrite .fixed` permit neither growth nor shrinking.
 * `Cslib.WordRAM.AddressSpace.slice_eq_dropBank`,
   `Cslib.WordRAM.AddressSpace.slice_prependBank_of_le`,
-  `Cslib.WordRAM.AddressSpace.slice_prependBank_right`: identities relating `slice` to `dropBank`
+  `Cslib.WordRAM.AddressSpace.slice_prependBank_right`,
+  `Cslib.WordRAM.AddressSpace.slice_prependBank_add`: identities relating `slice` to `dropBank`
   and `prependBank`.
 -/
 
@@ -158,6 +161,16 @@ theorem canWrite_of_canShrink {m : AddressSpaceMode} (h : m.canShrink = true) :
   cases m with
   | readOnly => cases h
   | readWrite _ => rfl
+
+/-- No address space mode at or below `.readWrite .fixed` permits growing or shrinking. -/
+theorem canGrow_canShrink_of_le_fixed {m : AddressSpaceMode} (h : m ≤ .readWrite .fixed) :
+    m.canGrow = false ∧ m.canShrink = false := by
+  cases m with
+  | readOnly => exact ⟨rfl, rfl⟩
+  | readWrite rm =>
+    cases rm with
+    | fixed => exact ⟨rfl, rfl⟩
+    | full => exact absurd h (by decide)
 
 end AddressSpaceMode
 
@@ -570,6 +583,18 @@ theorem slice_prependBank_right {r : ℕ} (pre : Fin r → ℕ) {b : AddressSpac
     exact hzero (a - r) (by omega)
   have hf : (prependBank pre b).frontier - r = b.frontier := Nat.add_sub_cancel _ _
   simpa only [hf] using (slice_eq_dropBank r hz).trans (dropBank_prependBank pre b)
+
+/-- Slicing `[r + off, r + off + len)` in `prependBank pre b` recovers `b.slice off len`. -/
+theorem slice_prependBank_add {r : ℕ} (pre : Fin r → ℕ) (b : AddressSpace) (off len : ℕ) :
+    (prependBank pre b).slice (r + off) len = b.slice off len :=
+  AddressSpace.ext rfl (by
+    dsimp only [slice, prependBank]
+    omega) (funext fun i => by
+    dsimp only [slice, prependBank]
+    by_cases hi : i < len ∧ off + i < b.frontier
+    · rw [ite_eq_left ⟨hi.1, by omega⟩, ite_eq_left hi,
+        show r + off + i = off + i + r by omega, prependMem_add]
+    · rw [ite_eq_right (fun ⟨h1, h2⟩ => hi ⟨h1, by omega⟩), ite_eq_right hi])
 
 end AddressSpace
 

@@ -93,10 +93,10 @@ namespace Cslib.BitString
 
 open Finset Filter Topology
 
-/-- For `0 < δ ≤ 1 / 2`, `1 / √⌊1 / δ⌋ ≤ √(3 / 2) √δ`, since `⌊1 / δ⌋ ≥ 2` implies
+/-- For `0 < δ ≤ 1 / 2`, `1 / ⌊1 / δ⌋ ≤ (3 / 2) δ`, since `⌊1 / δ⌋ ≥ 2` implies
 `3 ⌊1 / δ⌋ ≥ 2 (⌊1 / δ⌋ + 1) > 2 / δ` [O'Donnell, Remark 5.36][ODonnell2014]. -/
-theorem inv_sqrt_floor_le_sqrt_three_div_two_mul {δ : ℝ} (hδ : 0 < δ) (hδ' : δ ≤ 1 / 2) :
-    1 / √(⌊δ⁻¹⌋₊ : ℝ) ≤ √(3 / 2) * √δ := by
+theorem inv_floor_le_three_div_two_mul {δ : ℝ} (hδ : 0 < δ) (hδ' : δ ≤ 1 / 2) :
+    (⌊δ⁻¹⌋₊ : ℝ)⁻¹ ≤ 3 / 2 * δ := by
   set m := ⌊δ⁻¹⌋₊
   have h2 : (2 : ℝ) ≤ δ⁻¹ := by
     rw [le_inv_comm₀ two_pos hδ]
@@ -106,9 +106,15 @@ theorem inv_sqrt_floor_le_sqrt_three_div_two_mul {δ : ℝ} (hδ : 0 < δ) (hδ'
   have h1 : 1 < δ * (m + 1) := by
     have := mul_lt_mul_of_pos_left hlt hδ
     rwa [mul_inv_cancel₀ hδ.ne'] at this
-  rw [one_div, ← Real.sqrt_inv, ← Real.sqrt_mul (by norm_num)]
-  refine Real.sqrt_le_sqrt ((inv_le_iff_one_le_mul₀' (by positivity)).2 ?_)
+  refine (inv_le_iff_one_le_mul₀' (by positivity)).2 ?_
   nlinarith
+
+/-- For `0 < δ ≤ 1 / 2`, `1 / √⌊1 / δ⌋ ≤ √(3 / 2) √δ`, since `⌊1 / δ⌋ ≥ 2` implies
+`3 ⌊1 / δ⌋ ≥ 2 (⌊1 / δ⌋ + 1) > 2 / δ` [O'Donnell, Remark 5.36][ODonnell2014]. -/
+theorem inv_sqrt_floor_le_sqrt_three_div_two_mul {δ : ℝ} (hδ : 0 < δ) (hδ' : δ ≤ 1 / 2) :
+    1 / √(⌊δ⁻¹⌋₊ : ℝ) ≤ √(3 / 2) * √δ := by
+  rw [one_div, ← Real.sqrt_inv, ← Real.sqrt_mul (by norm_num)]
+  exact Real.sqrt_le_sqrt (inv_floor_le_three_div_two_mul hδ hδ')
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι]
 

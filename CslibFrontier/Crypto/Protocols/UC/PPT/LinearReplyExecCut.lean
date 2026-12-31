@@ -580,16 +580,14 @@ variable {n : ℕ} {In Out N₁ R₁ N₂ R₂ Q R : Type} {party : WordPort (Fi
   {D : ExecAdversary n In Out N₂ R₂ (RoutedNetQ n In N₁) (RoutedNetR Out R₁)}
   {A : ExecAdversary n In Out N₁ R₁ Q R}
 
-/-- Concrete form of `Computational.Witness.of_dummy_costExecCut`: the dummy-adversary error `ε`
-carries over to `A` at the absorbed `Computational.PPTEnvBudget`, for any `A` with an explicit reply
-bound `boundA`. The eligibility and tester premises of
-`Computational.ConcreteWitness.of_dummy_ppt_of_bound` are discharged. -/
+/-- Concrete form of `Computational.Witness.of_dummy_costExecCut`: given explicit adversary
+absorption constants `(c, d)` and `WithinPPTEnv` transfer `habs` for `A` under reply bound `boundA`
+(obtainable independently of `child`, `D`, `minCapDum`, `Φ`, and `ε` via
+`Computational.WithinPPTEnv.absorbAdversary_of_bound`), the dummy-adversary error `ε` carries over
+to `A` at the absorbed `Computational.PPTEnvBudget`. -/
 theorem Computational.ConcreteWitness.of_dummy_costExecCut {ResDum : Type*}
     {tDum : ConcreteProfile n In Out N₂ R₂ (RoutedNetQ n In N₁) (RoutedNetR Out R₁) ResDum}
     {minCapDum : ℕ → ℕ} {Φ : ℕ → PPTEnvBudget → ResDum} {ε : ℕ → PPTEnvBudget → ℝ≥0}
-    (child : ConcreteWitness (.ofPPTBudget party (WordPort.sum party net₁)
-      (Profile.costExecCut party net₁ (WordPort.sum party net₁) X) minCapDum) tDum X F
-      (dummyAdversary n _ _) D Φ ε)
     (hparty : ComputableInPolyTime (fun w => (party.queryDecoder.decode w).1)
       encBits (encFinite (Fin n)))
     (hF : F.IsPPT party net₂)
@@ -598,28 +596,39 @@ theorem Computational.ConcreteWitness.of_dummy_costExecCut {ResDum : Type*}
     (hDR : Machine.IsRequestReplyBounded D (WordInterface.net (WordPort.sum party net₂))
       (WordInterface.net (WordPort.sum party net₁)))
     (hA : (Profile.costExecCut party net₁ control X).Eligible control A) (boundA : ℕ → ℕ → ℕ)
-    (hAR : ∀ (κ b : ℕ) (C : Finset (Fin n)) (q : (Fin n × In) ⊕ Q)
-      (s : (liftAdversary (A κ C)).State), ∀ x ∈ OracleComp.support (ProbOracleComp.lowerWith
-        (WordInterface.exec party (WordPort.sum party net₁)) b
-          (((liftAdversary (A κ C)).handle q).run s)),
-      ((WordInterface.exec party control).reply q x.1).length ≤ boundA κ b) :
-    ∃ c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧ ∀ minCap minCap' targetCap : ℕ → ℕ,
-      (∀ κ, minCapDum κ ≤ targetCap κ) → (∀ κ, boundA κ (targetCap κ) ≤ minCap κ) →
-      (∀ κ, minCap' κ ≤ minCap κ) →
-      ConcreteWitness
-        (.ofPPTBudget party control (Profile.costExecCut party net₁ control X) minCap)
-        (.ofPPTBudget party control (Profile.costExecCut party net₂ control F) minCap')
-        X F A (compSim D A) (fun _ r => r)
-        (fun κ r => ε κ ⟨gluePoly c d (κ + r.queries + r.reqLen + targetCap κ),
-          gluePoly c d (κ + r.queries + r.reqLen + targetCap κ), targetCap κ, r.auxLen⟩) := by
+    {c d : ℕ}
+    (habs : ∀ {κ rcOut : ℕ} (C : Finset (Fin n)) {b : PPTEnvBudget}
+      {Z : Environment n In Out Q R} {draw : Sampler},
+      boundA κ rcOut ≤ b.replyCap →
+      WithinPPTEnv party control κ b Z draw →
+      WithinPPTEnv party (WordPort.sum party net₁) κ
+        ⟨gluePoly c d (κ + b.queries + b.reqLen + rcOut),
+          gluePoly c d (κ + b.queries + b.reqLen + rcOut), rcOut, b.auxLen⟩
+        (absorbAdversary C A Z) draw)
+    (child : ConcreteWitness (.ofPPTBudget party (WordPort.sum party net₁)
+      (Profile.costExecCut party net₁ (WordPort.sum party net₁) X) minCapDum) tDum X F
+      (dummyAdversary n _ _) D Φ ε)
+    (minCap minCap' targetCap : ℕ → ℕ)
+    (htarg : ∀ κ, minCapDum κ ≤ targetCap κ) (hcapA : ∀ κ, boundA κ (targetCap κ) ≤ minCap κ)
+    (hmin : ∀ κ, minCap' κ ≤ minCap κ) :
+    ConcreteWitness
+      (.ofPPTBudget party control (Profile.costExecCut party net₁ control X) minCap)
+      (.ofPPTBudget party control (Profile.costExecCut party net₂ control F) minCap')
+      X F A (compSim D A) (fun _ r => r)
+      (fun κ r => ε κ ⟨gluePoly c d (κ + r.queries + r.reqLen + targetCap κ),
+        gluePoly c d (κ + r.queries + r.reqLen + targetCap κ), targetCap κ, r.auxLen⟩) := by
   have hS := Profile.eligible_costExecCut_compSim hD hDR hA
-  refine ConcreteWitness.of_dummy_ppt_of_bound child hA.1 boundA hAR hS
-    (fun C Z (hz : (Profile.costExecCut party net₁ control X).tester A C Z) => ?_)
-    fun C Z (hz : (Profile.costExecCut party net₁ control X).tester A C Z) =>
-      ⟨execCap_of_cost party net₂ control hparty hF hS.1 hS.2 C Z hz.2, hz.2⟩
-  refine ⟨⟨adversaryCap_dummy party _ C _, ?_⟩,
-    hasPolyRequestCost_absorbAdversary party _ control hA.2 C Z hz.2⟩
-  simpa only [ProtocolCap, absorbAdversary_dummy] using hz.1.2
+  let Φ_absorb : ℕ → PPTEnvBudget → PPTEnvBudget := fun κ r =>
+    ⟨gluePoly c d (κ + r.queries + r.reqLen + targetCap κ),
+      gluePoly c d (κ + r.queries + r.reqLen + targetCap κ), targetCap κ, r.auxLen⟩
+  refine ConcreteWitness.of_dummy child Φ_absorb (fun _ r => r) hS
+    (fun κ _ C Z _ hp => ⟨⟨⟨adversaryCap_dummy party _ C _, ?_⟩,
+      hasPolyRequestCost_absorbAdversary party _ control hA.2 C Z hp.1.2⟩,
+      htarg κ, habs C ((hcapA κ).trans hp.2.1) hp.2.2⟩)
+    (fun κ _ C Z _ hp _ =>
+      ⟨⟨execCap_of_cost party net₂ control hparty hF hS.1 hS.2 C Z hp.1.2, hp.1.2⟩,
+        (hmin κ).trans hp.2.1, hp.2.2⟩)
+  simpa only [ProtocolCap, absorbAdversary_dummy] using hp.1.1.2
 
 /-- Concrete form of `Computational.Witness.fullCorruptionSim_costExecCut`: covering full corruption
 costs neither error nor budget. -/

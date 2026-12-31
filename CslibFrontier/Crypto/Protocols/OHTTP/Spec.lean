@@ -686,8 +686,9 @@ theorem ohttp_decapsulateRequest_encapsulateRequest {q : ℕ} {G : Type*} [AddCo
     have hpow : 2 ≤ 2 ^ (8 * suite.nN) :=
       (show 2 = 2 ^ 1 by decide).trans_le (Nat.pow_le_pow_right (by decide) (by omega))
     omega
+  obtain ⟨hkey, hnonce, _⟩ := keySchedule_lengths hks
   obtain ⟨ct, ctx', hseal, hopen⟩ := hpkeContext_open_seal suite hAead hSupports
-    (HPKEContext.ofKeySchedule ks) [] request hseq
+    (HPKEContext.ofKeySchedule ks) [] request hkey hnonce hseq
   refine ⟨⟨hdr.toBytes, out.enc, ct⟩, ctx', ?_, ?_⟩
   · simp only [encapsulateRequest, hSupports, hKem, hHdr, beq_self_eq_true, Bool.and_self,
       ↓reduceIte, setupBaseS, Option.bind_eq_bind, Option.pure_def, henc, hks, hseal,

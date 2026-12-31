@@ -554,7 +554,8 @@ private theorem polyTime_checkPrefixGe :
       (encProd encUnary (encProd (encList encNat) (encList encNat))) encBool := by
   have hzip := (zip encNat encNat).comp (snd encUnary (encProd (encList encNat) (encList encNat)))
   have htake := listTakeWithInput hzip (fst _ _)
-  exact allWithInput (test := fun _ (q : ℕ × ℕ) => decide (q.2 ≤ q.1)) htake (by polytime)
+  have _ := allWithInput (test := fun _ (q : ℕ × ℕ) => decide (q.2 ≤ q.1)) htake (by polytime)
+  polytime [checkPrefixGe]
 
 theorem polyTime_evalBndCand :
     ComputableInPolyTime (fun p : EvalParams × BndCand => evalBndCand p.1 p.2)

@@ -647,7 +647,8 @@ private theorem isBounded_gLiftAdversary
   · exact (isQueryBounded_liftNetWithG (h.2 q s)).mono (by omega)
   · exact (ProbOracleComp.isQueryBounded_run_lift_query _ s).mono (by omega)
 
-private theorem isBounded_passRight {ιL ιE ιI : Type} {L : ιL → Type} {E : ιE → Type}
+/-- Forwarding calls to the right oracle preserves an activation budget of at least one. -/
+theorem isBounded_passRight {ιL ιE ιI : Type} {L : ιL → Type} {E : ιE → Type}
     {I : ιI → Type} {M : Machine (L ⊕ₒ I) E} {t : ℕ} (h : M.IsBounded (t + 1)) :
     (passRight M).IsBounded (t + 1) :=
   ⟨h.1, fun q s => match q with

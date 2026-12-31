@@ -963,6 +963,259 @@ theorem PolyTime.toNonAdaptive_of_le_log {enc : α ↪ List Bool} {V : AdaptiveP
 
 end ToNonAdaptivePolyTime
 
+section ToNonAdaptiveImpl
+
+variable {α : Type*}
+
+private structure ReachNode where
+  bits : List Bool
+  assigned : List (ℕ × Bool)
+  pos : ℕ
+
+@[inline]
+private def extendNode (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool) (b : Bool)
+    (node : ReachNode) : Option ReachNode :=
+  let ok :=
+    match node.assigned.lookup node.pos with
+    | none => true
+    | some prev => prev == b
+  if ok then
+    let u' := node.bits ++ [b]
+    match V.nextQuery ⟨a, ρ, u'⟩ with
+    | none => none
+    | some pos' => some ⟨u', (node.pos, b) :: node.assigned, pos'⟩
+  else
+    none
+
+private def expandLevel (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool)
+    (frontier : Array ReachNode) : Array ReachNode :=
+  frontier.filterMap (extendNode V a ρ false) ++ frontier.filterMap (extendNode V a ρ true)
+
+private def collectReachableLoop (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool) :
+    ℕ → Array ReachNode → Array ReachNode → Array ReachNode
+  | 0, _, acc => acc
+  | 1, frontier, acc => acc ++ frontier
+  | rem + 2, frontier, acc =>
+    if frontier.isEmpty then acc
+    else collectReachableLoop V a ρ (rem + 1) (expandLevel V a ρ frontier) (acc ++ frontier)
+
+private def collectReachable (V : AdaptivePCPVerifier α) (limit : ℕ) (a : α) (ρ : List Bool) :
+    Array ReachNode :=
+  if limit = 0 then #[]
+  else
+    let init :=
+      match V.nextQuery ⟨a, ρ, []⟩ with
+      | none => #[]
+      | some pos0 => #[⟨[], [], pos0⟩]
+    collectReachableLoop V a ρ limit init #[]
+
+private def traceStepLoop (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool)
+    (ansArr : Array Bool) (idxMap : Std.HashMap (List Bool) ℕ) (total : ℕ) :
+    ℕ → List Bool → List Bool
+  | 0, cur => cur
+  | rem + 1, cur =>
+    if (V.nextQuery ⟨a, ρ, cur⟩).isSome then
+      let idx := idxMap.getD cur total
+      traceStepLoop V a ρ ansArr idxMap total rem (cur ++ [ansArr.getD idx false])
+    else
+      cur
+
+private def ReachNodeOk (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool) (k : ℕ)
+    (n : ReachNode) : Prop :=
+  n.bits.length = k ∧
+  V.isReachablePrefix a ρ n.bits = true ∧
+  V.nextQuery ⟨a, ρ, n.bits⟩ = some n.pos ∧
+  ∀ q b, n.assigned.lookup q = some b ↔
+    ∃ i < k, V.nextQuery ⟨a, ρ, n.bits.take i⟩ = some q ∧ n.bits.getD i false = b
+
+private def LevelOk (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool) (k : ℕ)
+    (nodes : List ReachNode) : Prop :=
+  (∀ n ∈ nodes, ReachNodeOk V a ρ k n) ∧
+  nodes.map ReachNode.bits = (BitString.enumList k).filter (V.isReachablePrefix a ρ)
+
+private theorem enumList_succ_append : ∀ k,
+    BitString.enumList (k + 1) =
+      (BitString.enumList k).map (· ++ [false]) ++ (BitString.enumList k).map (· ++ [true])
+  | 0 => rfl
+  | k + 1 => by
+    conv_lhs => rw [BitString.enumList_succ, enumList_succ_append k]
+    simp only [List.flatMap_append, List.flatMap_map, List.map_flatMap, List.map_cons,
+      List.map_nil, List.cons_append, BitString.enumList_succ]
+
+private theorem isReachablePrefix_append_singleton (V : AdaptivePCPVerifier α) (a : α)
+    (ρ u : List Bool) (b : Bool) :
+    V.isReachablePrefix a ρ (u ++ [b]) = true ↔
+      u.length + 1 < V.queryLimit (a, ρ) ∧
+      V.isReachablePrefix a ρ u = true ∧
+      (V.nextQuery ⟨a, ρ, u ++ [b]⟩).isSome = true ∧
+      ∀ i < u.length, V.nextQuery ⟨a, ρ, u.take i⟩ = V.nextQuery ⟨a, ρ, u⟩ →
+        u.getD i false = b := by
+  have hlen : (u ++ [b]).length = u.length + 1 := List.length_append
+  simp only [isReachablePrefix, hlen, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    List.mem_range, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+    Nat.forall_lt_succ_right, List.take_left, List.getD_eq_getElem?_getD]
+  grind
+
+private theorem extendNode_spec (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool)
+    {k : ℕ} {n : ReachNode} (hn : ReachNodeOk V a ρ k n)
+    (hlim : k + 1 < V.queryLimit (a, ρ)) (b : Bool) :
+    (extendNode V a ρ b n).map ReachNode.bits =
+      (if V.isReachablePrefix a ρ (n.bits ++ [b]) then some (n.bits ++ [b]) else none) ∧
+    ∀ n', extendNode V a ρ b n = some n' → ReachNodeOk V a ρ (k + 1) n' := by
+  rcases hn with ⟨hlen, hreach, hnq, hmap⟩
+  have hiff := V.isReachablePrefix_append_singleton a ρ n.bits b
+  simp only [extendNode, ReachNodeOk, Nat.exists_lt_succ_right,
+    List.getD_eq_getElem?_getD] at hiff hmap ⊢
+  cases hm : n.assigned.lookup n.pos <;> cases hq' : V.nextQuery ⟨a, ρ, n.bits ++ [b]⟩ <;> grind
+
+private theorem levelOk_expandLevel (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool)
+    {k : ℕ} {frontier : Array ReachNode} (h : LevelOk V a ρ k frontier.toList)
+    (hlim : k + 1 < V.queryLimit (a, ρ)) :
+    LevelOk V a ρ (k + 1) (expandLevel V a ρ frontier).toList := by
+  have hbits (b : Bool) : (frontier.toList.filterMap (extendNode V a ρ b)).map ReachNode.bits =
+      ((BitString.enumList k).map (· ++ [b])).filter (V.isReachablePrefix a ρ) := by
+    trans ((frontier.toList.map ReachNode.bits).map (· ++ [b])).filter (V.isReachablePrefix a ρ)
+    · rw [List.map_filterMap, ← List.filterMap_eq_filter, List.filterMap_map, List.filterMap_map]
+      exact List.filterMap_congr rfl fun n hn => by
+        simpa [Option.guard] using (V.extendNode_spec a ρ (h.1 n hn) hlim b).1
+    · simp only [h.2, List.filter_map, List.filter_filter]
+      exact congrArg _ (List.filter_congr fun u _ => by grind [isReachablePrefix_append_singleton])
+  refine ⟨?_, by simp [expandLevel, hbits, enumList_succ_append, List.filter_append]⟩
+  have := fun b n hn => (V.extendNode_spec a ρ (h.1 n hn) hlim b).2
+  grind [expandLevel]
+
+private theorem filter_enumList_eq_nil_of_le (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool)
+    {k m : ℕ} (hkm : k ≤ m)
+    (hnil : (BitString.enumList k).filter (V.isReachablePrefix a ρ) = []) :
+    (BitString.enumList m).filter (V.isReachablePrefix a ρ) = [] := by
+  induction m, hkm using Nat.le_induction with
+  | base => exact hnil
+  | succ m _ ih =>
+    simp only [List.filter_eq_nil_iff, enumList_succ_append, List.mem_append, List.mem_map] at ih ⊢
+    grind [isReachablePrefix_append_singleton]
+
+private theorem collectReachableLoop_spec (V : AdaptivePCPVerifier α) (a : α) (ρ : List Bool) :
+    ∀ (rem k : ℕ) (frontier acc : Array ReachNode),
+      LevelOk V a ρ k frontier.toList →
+      (∀ n ∈ acc.toList, V.nextQuery ⟨a, ρ, n.bits⟩ = some n.pos) →
+      k + rem ≤ V.queryLimit (a, ρ) →
+      (∀ n ∈ (collectReachableLoop V a ρ rem frontier acc).toList,
+        V.nextQuery ⟨a, ρ, n.bits⟩ = some n.pos) ∧
+      (collectReachableLoop V a ρ rem frontier acc).toList.map ReachNode.bits =
+        acc.toList.map ReachNode.bits ++
+          (List.range' k rem).flatMap fun j =>
+            (BitString.enumList j).filter (V.isReachablePrefix a ρ)
+  | 0, _, _, _, _, hacc, _ => ⟨hacc, by simp [collectReachableLoop]⟩
+  | 1, _, _, _, hlev, hacc, _ =>
+    ⟨by grind [collectReachableLoop, LevelOk, ReachNodeOk], by simp [collectReachableLoop, hlev.2]⟩
+  | rem + 2, k, frontier, acc, hlev, hacc, hlim => by
+    unfold collectReachableLoop
+    split_ifs with hemp
+    · refine ⟨hacc, List.self_eq_append_right.mpr <| List.flatMap_eq_nil_iff.mpr fun j hj =>
+        V.filter_enumList_eq_nil_of_le a ρ (k := k) (by grind [List.mem_range'])
+          (by simpa [Array.isEmpty_iff.mp hemp] using hlev.2.symm)⟩
+    · simpa [hlev.2, List.range'_succ] using V.collectReachableLoop_spec a ρ (rem + 1) (k + 1)
+        (expandLevel V a ρ frontier) (acc ++ frontier) (V.levelOk_expandLevel a ρ hlev (by omega))
+        (by grind [LevelOk, ReachNodeOk]) (by omega)
+
+private theorem collectReachable_spec (V : AdaptivePCPVerifier α) (d : ℕ) (a : α) (ρ : List Bool) :
+    let all := collectReachable V (min d (V.queryLimit (a, ρ))) a ρ
+    (∀ n ∈ all.toList, V.nextQuery ⟨a, ρ, n.bits⟩ = some n.pos) ∧
+    all.toList.map ReachNode.bits = V.reachableQueryPrefixes d a ρ := by
+  set m := min d (V.queryLimit (a, ρ))
+  have hrq : V.reachableQueryPrefixes d a ρ = (List.range' 0 m).flatMap fun j =>
+      (BitString.enumList j).filter (V.isReachablePrefix a ρ) := by
+    rw [reachableQueryPrefixes, queryTreePrefixes, List.filter_flatMap, List.range_eq_range',
+      show d = m + (d - m) by omega, ← List.range'_append, List.flatMap_append]
+    simp only [List.append_right_eq_self, List.flatMap_eq_nil_iff, List.filter_eq_nil_iff]
+    grind [BitString.mem_enumList, isReachablePrefix, List.mem_range']
+  by_cases hm0 : m = 0
+  · simp [collectReachable, hrq, hm0]
+  · simpa [collectReachable, hm0, hrq] using V.collectReachableLoop_spec a ρ m 0 _ #[]
+      (by cases hq0 : V.nextQuery ⟨a, ρ, []⟩ <;>
+        grind [LevelOk, ReachNodeOk, BitString.enumList_zero, isReachablePrefix])
+      (by simp) (by omega)
+
+private theorem foldRev_idxMap_getD (all : Array ReachNode) :
+    ∀ (i : ℕ) (hi : i ≤ all.size) (m : Std.HashMap (List Bool) ℕ),
+      (∀ u, m.getD u all.size = i + ((all.toList.map ReachNode.bits).drop i).idxOf u) →
+      ∀ u, (Nat.foldRev i (fun j hj m => m.insert (all[j]'(Nat.lt_of_lt_of_le hj hi)).bits j)
+          m).getD u all.size =
+        (all.toList.map ReachNode.bits).idxOf u
+  | 0, _, _, hm, u => by simpa using hm u
+  | i + 1, hi, m, hm, u => by
+    refine Nat.foldRev_succ .. ▸ foldRev_idxMap_getD all i (Nat.le_of_succ_le hi) _ (fun v => ?_) u
+    have := List.drop_eq_getElem_cons (l := all.toList.map ReachNode.bits) (i := i) (by grind)
+    grind
+
+private theorem traceAnswers_stop (V : AdaptivePCPVerifier α) {d : ℕ} {a : α}
+    {ρ ans : List Bool} {k m : ℕ} (hkm : k ≤ m)
+    (hstop : V.queryLimit (a, ρ) ≤ k ∨ V.nextQuery ⟨a, ρ, V.traceAnswers d a ρ ans k⟩ = none) :
+    V.traceAnswers d a ρ ans m = V.traceAnswers d a ρ ans k := by
+  induction m, hkm using Nat.le_induction with
+  | base => rfl
+  | succ m _ ih => grind [traceAnswers]
+
+private theorem traceStepLoop_eq (V : AdaptivePCPVerifier α) {d : ℕ} {a : α} {ρ ans : List Bool}
+    (idxMap : Std.HashMap (List Bool) ℕ) (total : ℕ)
+    (hidx : ∀ u, idxMap.getD u total = (V.reachableQueryPrefixes d a ρ).idxOf u)
+    (rem k : ℕ) (hlim : k + rem = min d (V.queryLimit (a, ρ)))
+    (hlen : (V.traceAnswers d a ρ ans k).length = k) :
+    traceStepLoop V a ρ ans.toArray idxMap total rem (V.traceAnswers d a ρ ans k) =
+      V.traceAnswers d a ρ ans d := by
+  induction rem generalizing k with
+  | zero => exact if h : k = d then h ▸ rfl else (V.traceAnswers_stop (by omega) (by omega)).symm
+  | succ rem ih =>
+    cases hq : V.nextQuery ⟨a, ρ, V.traceAnswers d a ρ ans k⟩ with
+    | none => simpa [traceStepLoop, hq] using (V.traceAnswers_stop (by omega) (by grind)).symm
+    | some _ =>
+      have hk : k < V.queryLimit (a, ρ) := by omega
+      simpa [traceStepLoop, traceAnswers, hlen, hk, hq, Array.getD_eq_getD_getElem?,
+        List.getD_eq_getElem?_getD, hidx] using
+          ih (k + 1) (by omega) (by simp [traceAnswers, hlen, hk, hq])
+
+/-- Compiled single-pass top-down BFS and index-map implementation of
+`AdaptivePCPVerifier.toNonAdaptive`. -/
+def toNonAdaptiveImpl (V : AdaptivePCPVerifier α) (depth : α × List Bool → ℕ) :
+    PCPVerifier α where
+  coins := V.coins
+  queries p :=
+    ((collectReachable V (min (depth p) (V.queryLimit p)) p.1 p.2).map ReachNode.pos).toList
+  verdict x :=
+    let d := depth (x.input, x.random)
+    let limit := min d (V.queryLimit (x.input, x.random))
+    let traced :=
+      if limit = 0 ∨ (V.nextQuery ⟨x.input, x.random, []⟩).isNone then []
+      else
+        let all := collectReachable V limit x.input x.random
+        let idxMap :=
+          Nat.foldRev all.size (fun i _ m => m.insert all[i].bits i)
+            (Std.HashMap.emptyWithCapacity all.size)
+        traceStepLoop V x.input x.random x.answers.toArray idxMap all.size limit []
+    V.verdict ⟨x.input, x.random, traced⟩
+
+/-- Unconditional `@[csimp]` replacement of `AdaptivePCPVerifier.toNonAdaptive` by its single-pass
+top-down BFS and index-map implementation `AdaptivePCPVerifier.toNonAdaptiveImpl`. -/
+@[csimp]
+theorem toNonAdaptive_eq_toNonAdaptiveImpl : @toNonAdaptive = @toNonAdaptiveImpl := by
+  funext α V depth
+  refine congrArg₂ (PCPVerifier.mk V.coins) (funext fun p => ?_)
+    (funext fun x => congrArg (fun a => V.verdict ⟨x.input, x.random, a⟩) ?_)
+  · obtain ⟨hpos, hbits⟩ := V.collectReachable_spec (depth p) p.1 p.2
+    simpa only [Array.toList_map, ← hbits, List.map_map] using
+      List.map_congr_left fun n hn => by simp [hpos n hn]
+  · dsimp only
+    split_ifs with hstop
+    · exact if hd : depth (x.input, x.random) = 0 then by simp [hd, traceAnswers]
+      else V.traceAnswers_stop (Nat.zero_le _) (by
+        cases hq : V.nextQuery ⟨x.input, x.random, []⟩ <;> grind [traceAnswers])
+    · obtain ⟨_, hbits⟩ := V.collectReachable_spec (depth (x.input, x.random)) x.input x.random
+      exact (V.traceStepLoop_eq _ _ (fun u => hbits ▸ foldRev_idxMap_getD _ _ le_rfl _
+        (by simp [Std.HashMap.getD_emptyWithCapacity, List.drop_eq_nil_of_le]) u)
+        _ 0 (Nat.zero_add _) rfl).symm
+
+end ToNonAdaptiveImpl
+
 end AdaptivePCPVerifier
 
 /-- Every adaptive PCP verifier specification transfers to `V.toNonAdaptive depth` whenever `depth`

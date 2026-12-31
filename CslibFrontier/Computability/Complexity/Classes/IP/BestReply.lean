@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryOrder
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.WordCode
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.Plain
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatPower
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
@@ -25,7 +26,7 @@ import CslibFrontier.Foundations.Data.List.Append
 
 The optimal prover of `Cslib.Complexity.Interaction.optimalProver` answers with a best reply chosen
 non-constructively. Here the best reply is the first one, in the enumeration of the short words by
-their codes (`Cslib.Complexity.Interaction.decodeWord`, `Cslib.Complexity.Interaction.firstCode`),
+their codes (`Cslib.BitString.decodeWord`, `Cslib.Complexity.Interaction.firstCode`),
 that maximizes the value of the extended history, so that it can be computed by a loop over the
 codes. The loop evaluates the value of each extended history by the explicit-stack evaluator of
 `CslibFrontier.Computability.Complexity.Classes.IP.PSPACE`
@@ -52,7 +53,7 @@ codes. The loop evaluates the value of each extended history by the explicit-sta
 
 namespace Cslib.Complexity.Interaction
 
-open Cslib.BitString (increment)
+open Cslib.BitString (increment decodeWord)
 
 /-! ### The first maximizer -/
 
@@ -237,7 +238,7 @@ private theorem computableInPolySpace_bestReplyEval [Finite Control] [Inhabited 
     ComputableInPolySpace (bestReplyEval enc M fuel) (encReplyInput enc) encBits := by
   have hfuelP : ComputableInPolyTime (fun p : α × History × List Bool => fuel p.1)
       (encReplyInput enc) encUnary := hfuel.comp (fst _ _)
-  have hdec := computableInPolyTime_decodeWord
+  have hdec := bitsDecodeWord
   have hval : ComputableInPolySpace (fun s : BestState α =>
       evalFrom enc M fuel (s.query.1, s.query.2.1 ++ [(s.query.2.2, decodeWord s.code)]))
       (encBestState enc) encNat := by

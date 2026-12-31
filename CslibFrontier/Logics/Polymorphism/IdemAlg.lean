@@ -232,6 +232,15 @@ theorem map_eval {sig : AlgSig.{w}} {α : Type u} {β : Type v}
   (HomClass.realize_term (F := sig.toLanguage.Hom α β)
     ⟨g, hg, fun {n} r => (sig.isAlgebraic n).elim r⟩).symm
 
+/-- Evaluating a ternary term substituted with `![v₀, v₁, v₂]` at `x` applies `A.eval t` to the
+triple of evaluated subterms `![A.eval v₀ x, A.eval v₁ x, A.eval v₂ x]`. -/
+theorem eval_subst_vec3 {sig : AlgSig.{w}} {α : Type u} (A : IdemAlg sig α) {κ : Type*}
+    (t : sig.toLanguage.Term (Fin 3)) (v₀ v₁ v₂ : sig.toLanguage.Term κ) (x : κ → α) :
+    A.eval (t.subst ![v₀, v₁, v₂]) x = A.eval t ![A.eval v₀ x, A.eval v₁ x, A.eval v₂ x] :=
+  let _ := A.toStructure
+  (Term.realize_subst ..).trans <|
+    congrArg (A.eval t) (funext (Fin.cases rfl (Fin.cases rfl (Fin.cases rfl (·.elim0)))))
+
 /-- Star-composition `s * t` of an `m`-ary term `s` and an `n`-ary term `t`, yielding an
 `(m * n)`-ary term `(s * t)(x_{a,b}) = s(t(x_{0,·}), …, t(x_{m-1,·}))` indexed via
 `finProdFinEquiv` [Barto and Kozik][BartoKozik2012], Section 1.2 (p. 4) and Section 2.2

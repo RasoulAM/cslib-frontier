@@ -12,10 +12,8 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.PrimeGSW.Basic
 import CslibFrontier.Computability.Circuit.Boolean.CarrySave.Reduce.PolyTime
 import CslibFrontier.Computability.Circuit.Boolean.Comparison.PolyTime
 import CslibFrontier.Computability.Circuit.Boolean.Simps
-import CslibFrontier.Computability.Circuit.Boolean.WordConstant
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame
-import CslibFrontier.Foundations.Data.BitString.Prefix
+import CslibFrontier.Crypto.Computational.Homomorphic.PrimeGSW.CircuitHelpers
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
@@ -82,7 +80,9 @@ native PPT/polynomial-time certificates needed by `Homomorphic.Leveled`.
 * [S. Arora and B. Barak, *Computational Complexity: A Modern Approach*, Section 6.1][AroraBarak09]
 
 Follows the circuit-packaging conventions of in-repo `Homomorphic.GSW.FullyHomomorphic` and builds
-on `Boolean.CarrySave.Reduce`, `Boolean.CarryLookahead`, and `Boolean.Comparison`.
+on `PrimeGSW.CircuitHelpers`, `Boolean.CarrySave.Reduce`, `Boolean.CarryLookahead`, and
+`Boolean.Comparison` (Samuel Schlesinger), with supporting import `Foundations.Data.List.Lookup`
+(Christian Reitwiessner, Samuel Schlesinger).
 -/
 
 public section
@@ -109,87 +109,6 @@ abbrev inputWidth (k p : ℕ) : ℕ :=
 /-- Modular weight `2 ^ l mod p` for the leading column of the selected row. -/
 private def leadWeight (p l : ℕ) : ℕ :=
   2 ^ l % p
-
-/-- Modular weight `(p - 2 ^ (l + m) mod p) mod p` for a negated product term. -/
-private def prodWeight (p l m : ℕ) : ℕ :=
-  (p - 2 ^ (l + m) % p) % p
-
-private theorem summandCount_mul_lt_pow_accWidth (k p : ℕ) :
-    summandCount k p * p < 2 ^ accWidth k p := by
-  have h1 : p < 2 ^ bitWidth p := lt_pow_bitWidth p
-  have h2 : summandCount k p < 2 ^ Nat.clog 2 (summandCount k p + 1) :=
-    lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_pow_clog (by decide) _)
-  rw [accWidth, pow_add, Nat.mul_comm (2 ^ bitWidth p)]
-  exact Nat.mul_lt_mul_of_lt_of_lt h2 h1
-
-private theorem lt_pow_accWidth_of_lt_p {k p a : ℕ} (ha : a < p) : a < 2 ^ accWidth k p :=
-  lt_of_lt_of_le (lt_trans ha (lt_pow_bitWidth p))
-    (Nat.pow_le_pow_right (by decide) (Nat.le_add_right _ _))
-
-/-! ### Bit-weighted summand circuits -/
-
-/-- A 2-gate circuit outputting `weight` (truncated to `W` bits) when `x sel₁ && x sel₂` holds,
-and `0` otherwise. -/
-private def maskedAndCircuit (n W : ℕ) (sel₁ sel₂ : Fin n) (weight : ℕ) :
-    Circuit signature n W :=
-  (Circuit.wiring signature fun i : Fin W =>
-      if weight.testBit i.val then Fin.natAdd 1 (0 : Fin 1) else Fin.castAdd 1 (0 : Fin 1)).comp
-    ((Circuit.oneGate (Op.const false) Fin.elim0).append
-      (Circuit.oneGate Op.and ![sel₁, sel₂]))
-
-private theorem eval_maskedAndCircuit {n W : ℕ} (sel₁ sel₂ : Fin n) (weight : ℕ)
-    (x : BitString n) :
-    (maskedAndCircuit n W sel₁ sel₂ weight).eval interpretation x =
-      fun i : Fin W => if weight.testBit i.val then (x sel₁ && x sel₂) else false := by
-  funext i
-  simp only [circuit_simps, maskedAndCircuit]
-  split_ifs <;> rfl
-
-private theorem val_eval_maskedAndCircuit {n W : ℕ} (sel₁ sel₂ : Fin n) {weight : ℕ}
-    (hw : weight < 2 ^ W) (x : BitString n) :
-    (BitString.equivFin W
-        ((maskedAndCircuit n W sel₁ sel₂ weight).eval interpretation x) : ℕ) =
-      if x sel₁ && x sel₂ then weight else 0 := by
-  rw [eval_maskedAndCircuit]
-  cases h : (x sel₁ && x sel₂)
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    have : (fun i : Fin W => if weight.testBit i.val then false else false) = fun _ => false := by
-      funext i; split_ifs <;> rfl
-    rw [this, BitString.val_equivFin_false]
-  · simp only [↓reduceIte]
-    have : (fun i : Fin W => if weight.testBit i.val then true else false) =
-        fun i : Fin W => weight.testBit i.val := by
-      funext i; cases weight.testBit i.val <;> rfl
-    rw [this, BitString.val_equivFin_testBit hw]
-
-@[simp] private theorem size_maskedAndCircuit (n W : ℕ) (sel₁ sel₂ : Fin n) (weight : ℕ) :
-    (maskedAndCircuit n W sel₁ sel₂ weight).size = 2 :=
-  rfl
-
-@[circuit_bound]
-private theorem depth_maskedAndCircuit_le (n W : ℕ) (sel₁ sel₂ : Fin n) (weight : ℕ) :
-    (maskedAndCircuit n W sel₁ sel₂ weight).depth ≤ 1 := by
-  circuit_bound [maskedAndCircuit]
-
-/-- Raw code of `maskedAndCircuit`. -/
-private def maskedAndCode (n W sel₁ sel₂ weight : ℕ) : List (Op × List ℕ) × List ℕ :=
-  ([(.const false, []), (.and, [sel₁, sel₂])],
-    (List.range W).map fun i => if weight.testBit i then n + 1 else n)
-
-private theorem maskedAndCode_eq_code {n W : ℕ} (sel₁ sel₂ : Fin n) (weight : ℕ) :
-    maskedAndCode n W sel₁.val sel₂.val weight =
-      (maskedAndCircuit n W sel₁ sel₂ weight).code := by
-  have hw (i : Fin W) :
-      ((maskedAndCircuit n W sel₁ sel₂ weight).outputs i).toNat =
-        if weight.testBit i.val then n + 1 else n := by
-    dsimp only [maskedAndCircuit, Circuit.comp, Circuit.wiring, Function.comp_apply,
-      Program.appendedWire]
-    split_ifs <;> rfl
-  refine Prod.ext rfl ?_
-  apply List.ext_getElem (by simp [maskedAndCode, Circuit.code])
-  intro i hi _
-  simp only [maskedAndCode, List.getElem_map, List.getElem_range, Circuit.code,
-    List.getElem_ofFn, hw]
 
 /-! ### Phase summation via carry-save reduction -/
 
@@ -269,7 +188,7 @@ private def prodLeaves {k p : ℕ} (hp : 2 ≤ p) :
     (List.ofFn fun l : Fin (bitWidth p) =>
       List.ofFn fun m : Fin (bitWidth p) =>
         pairWithZero (maskedAndCircuit (inputWidth k p) (accWidth k p)
-          (ctWire hp j.succ l) (skWire k p j m) (prodWeight p l.val m.val))).flatten).flatten
+          (ctWire hp j.succ l) (skWire k p j m) (negPowWeight p (l.val + m.val)))).flatten).flatten
 
 /-- All `summandCount k p` carry-save summand leaves for the selected-row phase. -/
 private def phaseLeaves {k p : ℕ} (hp : 2 ≤ p) :
@@ -318,7 +237,7 @@ private def phaseLeadSum {k p : ℕ} (hp : 2 ≤ p) (x : BitString (inputWidth k
 
 private def phaseProdSum {k p : ℕ} (hp : 2 ≤ p) (x : BitString (inputWidth k p)) : ℕ :=
   ∑ j : Fin k, ∑ l : Fin (bitWidth p), ∑ m : Fin (bitWidth p),
-    if x (ctWire hp j.succ l) && x (skWire k p j m) then prodWeight p l.val m.val else 0
+    if x (ctWire hp j.succ l) && x (skWire k p j m) then negPowWeight p (l.val + m.val) else 0
 
 private theorem eval_phaseSumCircuit_val {k p : ℕ} (hp : 2 ≤ p)
     (x : BitString (inputWidth k p)) :
@@ -355,16 +274,18 @@ private theorem eval_phaseSumCircuit_val {k p : ℕ} (hp : 2 ≤ p)
     congr 1
     · refine Finset.sum_congr rfl fun l _ => ?_
       have hw : leadWeight p l.val < 2 ^ accWidth k p :=
-        lt_pow_accWidth_of_lt_p (Nat.mod_lt _ hp0)
+        lt_pow_accWidthFor_of_lt (M := summandCount k p) (Nat.mod_lt _ hp0)
       rw [val_eval_maskedAndCircuit _ _ hw, Bool.and_self]
       split_ifs <;> simp [Nat.mod_eq_of_lt hw]
     · refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun l _ =>
         Finset.sum_congr rfl fun m _ => ?_
-      have hw : prodWeight p l.val m.val < 2 ^ accWidth k p :=
-        lt_pow_accWidth_of_lt_p (Nat.mod_lt _ hp0)
+      have hw : negPowWeight p (l.val + m.val) < 2 ^ accWidth k p :=
+        lt_pow_accWidthFor_of_lt (M := summandCount k p) (negPowWeight_lt hp0 _)
       rw [val_eval_maskedAndCircuit _ _ hw]
       split_ifs <;> simp [Nat.mod_eq_of_lt hw]
-  rw [hmap, Nat.mod_eq_of_lt (lt_trans hS_lt (summandCount_mul_lt_pow_accWidth k p))]
+  have hMlt : summandCount k p * p < 2 ^ accWidth k p :=
+    mul_lt_pow_accWidthFor p (summandCount k p)
+  rw [hmap, Nat.mod_eq_of_lt (lt_trans hS_lt hMlt)]
 
 private theorem phaseSum_cast_eq {k p : ℕ} (hp : 2 ≤ p) (x : BitString (inputWidth k p)) :
     ((phaseLeadSum hp x + phaseProdSum hp x : ℕ) : ZMod p) =
@@ -404,10 +325,8 @@ private theorem phaseSum_cast_eq {k p : ℕ} (hp : 2 ≤ p) (x : BitString (inpu
         selectedDigit p * rows k p + (j.val + 1) * bitWidth p + l.val := by unfold rows; ring
     have h2 : (0 * k + j.val) * bitWidth p + m.val = j.val * bitWidth p + m.val := by ring
     rw [h1, h2]
-    have hpw : (prodWeight p l.val m.val : ZMod p) = -((2 : ZMod p) ^ (l.val + m.val)) := by
-      unfold prodWeight
-      rw [ZMod.natCast_mod, Nat.cast_sub (Nat.mod_lt _ hp0).le, ZMod.natCast_self, zero_sub,
-        ZMod.natCast_mod, Nat.cast_pow, Nat.cast_ofNat]
+    have hpw : (negPowWeight p (l.val + m.val) : ZMod p) = -((2 : ZMod p) ^ (l.val + m.val)) :=
+      negPowWeight_cast (l.val + m.val)
     rcases Bool.eq_false_or_eq_true ((List.ofFn (sndBits x)).getD
         (selectedDigit p * rows k p + (j.val + 1) * bitWidth p + l.val) false) with hb1 | hb1 <;>
       rcases Bool.eq_false_or_eq_true ((List.ofFn (fstBits x)).getD
@@ -436,93 +355,6 @@ private theorem eval_phaseSumCircuit_spec {k p : ℕ} (hp : 2 ≤ p)
   rwa [Nat.mod_eq_of_lt hltRes] at hvalEq
 
 /-! ### Logarithmic-depth unsigned constant comparisons and quotient-interval decoding -/
-
-/-- Constant `W`-bit word whose `i`-th bit is `!(c.testBit i)` (ones' complement of `c`). -/
-private def negWordConstCircuit (W c : ℕ) : Circuit signature W W :=
-  wordConstCircuit W (fun i : Fin W => !(c.testBit i.val))
-
-private def negWordConstCode (W c : ℕ) : List (Op × List ℕ) × List ℕ :=
-  ([(.const false, []), (.const true, [])],
-    (List.range W).map fun i => if c.testBit i then W else W + 1)
-
-private theorem negWordConstCode_eq_code (W c : ℕ) :
-    negWordConstCode W c = (negWordConstCircuit W c).code := by
-  have hw (i : Fin W) :
-      ((negWordConstCircuit W c).outputs i).toNat = if c.testBit i.val then W else W + 1 := by
-    dsimp only [negWordConstCircuit, wordConstCircuit, Circuit.comp, Circuit.wiring,
-      Function.comp_apply, Program.appendedWire]
-    by_cases h : c.testBit i.val <;> simp [h] <;> rfl
-  refine Prod.ext rfl ?_
-  apply List.ext_getElem (by simp [negWordConstCode, Circuit.code])
-  intro i hi _
-  simp only [negWordConstCode, List.getElem_map, List.getElem_range, Circuit.code,
-    List.getElem_ofFn, hw]
-
-/-- Test `c ≤ BitString.equivFin W x` via the carry-out bit of `carryLookahead W` on
-`(x, !c, true)`. -/
-private def geConstCircuit (W c : ℕ) : Circuit signature W 1 :=
-  (Circuit.wiring signature fun _ : Fin 1 => Fin.last W).comp
-    ((carryLookahead W).comp
-      (((Circuit.wiring signature id).append (negWordConstCircuit W c)).append
-        (Circuit.oneGate (.const true) Fin.elim0)))
-
-private theorem eval_geConstCircuit {W c : ℕ} (hc : c < 2 ^ W) (x : BitString W) :
-    (geConstCircuit W c).eval interpretation x 0 =
-      decide (c ≤ (BitString.equivFin W x : ℕ)) := by
-  let notC : BitString W := fun i => !(c.testBit i.val)
-  have hadd := val_eval_carryLookahead x notC true
-  have hnot : (BitString.equivFin W notC : ℕ) + c = 2 ^ W - 1 := by
-    have hval := BitString.val_equivFin_not (fun i : Fin W => c.testBit i.val)
-    rw [BitString.val_equivFin_testBit hc] at hval
-    change (BitString.equivFin W notC : ℕ) = 2 ^ W - 1 - c at hval
-    omega
-  have hbit : (geConstCircuit W c).eval interpretation x 0 =
-      ((carryLookahead W).eval interpretation
-        (Fin.append (Fin.append x notC) (fun _ => true))) (Fin.last W) := by
-    simp only [circuit_simps, geConstCircuit, negWordConstCircuit, eval_wordConstCircuit,
-      Function.comp_id, notC]
-    rfl
-  rw [hbit]
-  rw [BitString.val_equivFin_succ] at hadd
-  have hinit := (BitString.equivFin W
-    (Fin.init ((carryLookahead W).eval interpretation
-      (Fin.append (Fin.append x notC) (fun _ => true))))).isLt
-  have hpow : 1 ≤ 2 ^ W := Nat.one_le_pow W 2 (by decide)
-  cases hco : ((carryLookahead W).eval interpretation
-      (Fin.append (Fin.append x notC) (fun _ => true))) (Fin.last W)
-  · simp only [hco, Bool.toNat_false, zero_mul, Nat.add_zero, Bool.toNat_true] at hadd
-    symm; exact decide_eq_false (by omega)
-  · simp only [hco, Bool.toNat_true, one_mul] at hadd
-    symm; exact decide_eq_true (by omega)
-
-@[circuit_bound]
-private theorem depth_geConstCircuit_le (W c : ℕ) :
-    (geConstCircuit W c).depth ≤ 8 + 2 * Nat.clog 2 (W + 1) := by
-  circuit_bound [geConstCircuit, negWordConstCircuit]
-
-private theorem size_geConstCircuit_le (W c : ℕ) :
-    (geConstCircuit W c).size ≤ 20 * (W + 1) ^ 2 + 3 := by
-  have := size_carryLookahead_le W
-  simp only [circuit_simps, geConstCircuit, negWordConstCircuit, size_wordConstCircuit]
-  omega
-
-private def geConstCode (W c : ℕ) : List (Op × List ℕ) × List ℕ :=
-  compCode W ([], [W])
-    (compCode W (carryLookahead W).code
-      (appendCode W (appendCode W ([], List.range W) (negWordConstCode W c))
-        ([(.const true, [])], [W])))
-
-private theorem geConstCode_eq_code (W c : ℕ) :
-    geConstCode W c = (geConstCircuit W c).code := by
-  have hlast : ([], [W]) =
-      (Circuit.wiring signature (fun _ : Fin 1 => Fin.last W)).code := rfl
-  have hid : ([], List.range W) = (Circuit.wiring signature (id : Fin W → Fin W)).code :=
-    (Circuit.code_wiring_id (σ := signature) (n := W)).symm
-  have htrue : ([(.const true, [])], [W]) =
-      (Circuit.oneGate (σ := signature) (n := W) (.const true) Fin.elim0).code := rfl
-  rw [geConstCode, hlast, hid, negWordConstCode_eq_code, htrue, appendCode_code, appendCode_code,
-    compCode_code, compCode_code]
-  rfl
 
 /-- Two-gate combinator `a && !b`. -/
 private def andNotGate : Circuit signature (1 + 1) 1 :=
@@ -574,42 +406,10 @@ private theorem intervalCode_eq_code (W lo hi : ℕ) :
   rw [intervalCode, geConstCode_eq_code, geConstCode_eq_code, appendCode_code, compCode_code]
   rfl
 
-/-- Two-input OR gate used to combine quotient-interval checks. -/
-private def orGate2 : Circuit signature (1 + 1) 1 :=
-  Circuit.oneGate Op.or ![0, 1]
-
-private theorem eval_orGate2 (a b : BitString 1) :
-    orGate2.eval interpretation (Fin.append a b) 0 = (a 0 || b 0) := by
-  simp only [circuit_simps, orGate2, interpretation, Matrix.cons_val_zero, Matrix.cons_val_one]
-  rw [show (0 : Fin (1 + 1)) = Fin.castAdd 1 0 from rfl,
-    show (1 : Fin (1 + 1)) = Fin.natAdd 1 0 from rfl, Fin.append_left, Fin.append_right]
-
-@[circuit_bound]
-private theorem depth_orGate2_le : orGate2.depth ≤ 1 := by
-  circuit_bound [orGate2]
-
-private theorem eval_balanced_orGate2 {n : ℕ} (leaves : List (Circuit signature n 1))
-    (x : BitString n) :
-    (Circuit.balanced orGate2 (Circuit.oneGate (.const false) Fin.elim0) leaves).eval
-        interpretation x 0 = true ↔
-      ∃ C ∈ leaves, C.eval interpretation x 0 = true := by
-  rw [Circuit.eval_balanced]
-  exact List.balancedFold_induction
-    (op := fun u v => orGate2.eval interpretation (Fin.append u v))
-    (e := (Circuit.oneGate (σ := signature) (n := n) (.const false) Fin.elim0).eval
-      interpretation x)
-    (f := fun C => C.eval interpretation x)
-    (p := fun l (v : BitString 1) => v 0 = true ↔ ∃ C ∈ l, C.eval interpretation x 0 = true)
-    (by simp [circuit_simps, interpretation])
-    (fun C => by simp)
-    (fun l₁ l₂ u v _ _ ih₁ ih₂ => by
-      rw [eval_orGate2, Bool.or_eq_true, ih₁, ih₂]
-      simp [or_and_right, exists_or]) leaves
-
 /-- Test whether a `accWidth k p`-bit integer `S < summandCount k p * p` has residue
 `S % p ∈ [decodeLo p, decodeHi p)` via a balanced OR tree over the `summandCount k p` quotients. -/
 private def decodePhaseCircuit (k p : ℕ) : Circuit signature (accWidth k p) 1 :=
-  Circuit.balanced orGate2 (Circuit.oneGate (.const false) Fin.elim0)
+  Circuit.balanced (orWordGate 1) (falseWordCircuit (accWidth k p) 1)
     (List.ofFn fun q : Fin (summandCount k p) =>
       intervalCircuit (accWidth k p) (q.val * p + decodeLo p) (q.val * p + decodeHi p))
 
@@ -620,7 +420,8 @@ private theorem eval_decodePhaseCircuit {k p : ℕ} (hp : 2 ≤ p)
       decodeResidue p (BitString.equivFin (accWidth k p) x : ℕ) := by
   have ⟨hloPos, hloHi, hhiLe⟩ := decodeLo_lt_decodeHi_le hp
   have hp0 : 0 < p := by omega
-  have hMlt := summandCount_mul_lt_pow_accWidth k p
+  have hMlt : summandCount k p * p < 2 ^ accWidth k p :=
+    mul_lt_pow_accWidthFor p (summandCount k p)
   have hbound : ∀ q : Fin (summandCount k p),
       q.val * p + decodeLo p < 2 ^ accWidth k p ∧ q.val * p + decodeHi p < 2 ^ accWidth k p := by
     intro q
@@ -630,7 +431,7 @@ private theorem eval_decodePhaseCircuit {k p : ℕ} (hp : 2 ≤ p)
       omega
     exact ⟨by omega, lt_of_le_of_lt hqhi hMlt⟩
   apply Bool.eq_iff_iff.mpr
-  rw [decodePhaseCircuit, eval_balanced_orGate2, decodeResidue, decide_eq_true_eq]
+  rw [decodePhaseCircuit, eval_balanced_orWordGate, decodeResidue, decide_eq_true_eq]
   constructor
   · rintro ⟨C, hC, htrue⟩
     simp only [List.mem_ofFn] at hC
@@ -722,19 +523,19 @@ theorem depth_circuit_le (k p : ℕ) :
       omega
     have hdec : (decodePhaseCircuit k p).depth ≤
         10 + 2 * Nat.clog 2 (accWidth k p + 1) + Nat.clog 2 (summandCount k p) := by
-      have h := Circuit.depth_balanced_le_max orGate2
-        (Circuit.oneGate (n := accWidth k p) (.const false) Fin.elim0)
+      have h := Circuit.depth_balanced_le_max (orWordGate 1)
+        (falseWordCircuit (accWidth k p) 1)
         (l := List.ofFn fun q : Fin (summandCount k p) =>
           intervalCircuit (accWidth k p) (q.val * p + decodeLo p) (q.val * p + decodeHi p))
         (D := 10 + 2 * Nat.clog 2 (accWidth k p + 1))
         (fun C hC => by
           obtain ⟨q, rfl⟩ := List.mem_ofFn.mp hC
           exact depth_intervalCircuit_le ..)
-      have hor : orGate2.depth ≤ 1 := depth_orGate2_le
-      have hunit : (Circuit.oneGate (σ := signature) (n := accWidth k p) (.const false)
-          Fin.elim0).depth ≤ 1 := by simp
+      have hor : (orWordGate 1).depth ≤ 1 := depth_orWordGate_le 1
+      have hunit : (falseWordCircuit (accWidth k p) 1).depth ≤ 1 :=
+        depth_falseWordCircuit_le ..
       simp only [List.length_ofFn] at h
-      have hmul : orGate2.depth * Nat.clog 2 (summandCount k p) ≤
+      have hmul : (orWordGate 1).depth * Nat.clog 2 (summandCount k p) ≤
           Nat.clog 2 (summandCount k p) := by
         simpa using Nat.mul_le_mul_right (Nat.clog 2 (summandCount k p)) hor
       unfold decodePhaseCircuit
@@ -780,12 +581,11 @@ theorem size_circuit_le (k p : ℕ) :
       calc _ ≤ _ := List.sum_le_length_nsmul _ _ hle
         _ = summandCount k p * (40 * (accWidth k p + 1) ^ 2 + 8) := by
             simp only [smul_eq_mul, List.length_map, List.length_ofFn]
-    have hdec := Circuit.size_balanced_le orGate2
-      (Circuit.oneGate (n := accWidth k p) (.const false) Fin.elim0)
+    have hdec := Circuit.size_balanced_le (orWordGate 1)
+      (falseWordCircuit (accWidth k p) 1)
       (List.ofFn fun q : Fin (summandCount k p) =>
         intervalCircuit (accWidth k p) (q.val * p + decodeLo p) (q.val * p + decodeHi p))
-    have horSz : orGate2.size = 1 := rfl
-    simp only [Circuit.size_oneGate, horSz, List.length_ofFn, mul_one] at hdec
+    simp only [size_falseWordCircuit, size_orWordGate, List.length_ofFn, mul_one] at hdec
     rw [Circuit.size_comp]
     unfold phaseSumCircuit decodePhaseCircuit
     nlinarith
@@ -811,7 +611,7 @@ private def phaseLeavesCode (k p : ℕ) : List (List (Op × List ℕ) × List �
       (List.range w).map fun m =>
         pairWithZeroCode n W
           (maskedAndCode n W (base + (j + 1) * w + l) (j * w + m)
-            (prodWeight p l m))).flatten).flatten
+            (negPowWeight p (l + m)))).flatten).flatten
   lead ++ prod
 
 private theorem phaseLeavesCode_eq_map {k p : ℕ} (hp : 2 ≤ p) :
@@ -831,14 +631,12 @@ private theorem phaseLeavesCode_eq_map {k p : ℕ} (hp : 2 ≤ p) :
 
 private def decodePhaseCode (k p : ℕ) : List (Op × List ℕ) × List ℕ :=
   let W := accWidth k p
-  balancedCode W orGate2.code ([(.const false, [])], [W])
+  balancedCode W (orWordGateCode 1) (falseWordCode W 1)
     ((List.range (summandCount k p)).map fun q =>
       intervalCode W (q * p + decodeLo p) (q * p + decodeHi p))
 
 private theorem decodePhaseCode_eq_code (k p : ℕ) :
     decodePhaseCode k p = (decodePhaseCircuit k p).code := by
-  have hunit : ([(.const false, [])], [accWidth k p]) =
-      (Circuit.oneGate (σ := signature) (n := accWidth k p) (.const false) Fin.elim0).code := rfl
   have hmap : ((List.range (summandCount k p)).map fun q =>
       intervalCode (accWidth k p) (q * p + decodeLo p) (q * p + decodeHi p)) =
       (List.ofFn fun q : Fin (summandCount k p) =>
@@ -849,7 +647,7 @@ private theorem decodePhaseCode_eq_code (k p : ℕ) :
     exact intervalCode_eq_code ..
   unfold decodePhaseCode decodePhaseCircuit
   dsimp only
-  rw [hunit, hmap, balancedCode_eq_code]
+  rw [orWordGateCode_eq_code, falseWordCode_eq_code, hmap, balancedCode_eq_code]
 
 /-- Raw circuit code generator for `circuit k p`. -/
 def code (k p : ℕ) : List (Op × List ℕ) × List ℕ :=
@@ -882,9 +680,8 @@ private theorem computableInPolyTime_summandCount {k p : α → ℕ}
 @[local fun_prop]
 private theorem computableInPolyTime_accWidth {k p : α → ℕ}
     (hk : ComputableInPolyTime k enc encUnary) (hp : ComputableInPolyTime p enc encNat) :
-    ComputableInPolyTime (fun a => accWidth (k a) (p a)) enc encUnary := by
-  have _ := computableInPolyTime_bitWidth hp
-  unfold accWidth; fun_prop
+    ComputableInPolyTime (fun a => accWidth (k a) (p a)) enc encUnary :=
+  computableInPolyTime_accWidthFor hp (computableInPolyTime_summandCount hk hp)
 
 @[local fun_prop]
 private theorem computableInPolyTime_decodeLo {p : α → ℕ}
@@ -905,31 +702,6 @@ private theorem computableInPolyTime_decodeHi {p : α → ℕ}
     (binary_mul' (const 3) hpow) (const 2)).of_enc_eq fun _ => by simp [decodeHi]
 
 @[local fun_prop]
-private theorem computableInPolyTime_maskedAndCode {n W sel₁ sel₂ weight : α → ℕ}
-    (hn : ComputableInPolyTime n enc encNat) (hW : ComputableInPolyTime W enc encUnary)
-    (hs₁ : ComputableInPolyTime sel₁ enc encNat) (hs₂ : ComputableInPolyTime sel₂ enc encNat)
-    (hwt : ComputableInPolyTime weight enc encNat) :
-    ComputableInPolyTime (fun a => maskedAndCode (n a) (W a) (sel₁ a) (sel₂ a) (weight a))
-      enc encCode := by
-  polytime [maskedAndCode]
-
-@[local fun_prop]
-private theorem computableInPolyTime_negWordConstCode {W c : α → ℕ}
-    (hW : ComputableInPolyTime W enc encUnary) (hc : ComputableInPolyTime c enc encNat) :
-    ComputableInPolyTime (fun a => negWordConstCode (W a) (c a)) enc encCode := by
-  polytime [negWordConstCode]
-
-@[local fun_prop]
-private theorem computableInPolyTime_geConstCode {W c : α → ℕ}
-    (hW : ComputableInPolyTime W enc encUnary) (hc : ComputableInPolyTime c enc encNat) :
-    ComputableInPolyTime (fun a => geConstCode (W a) (c a)) enc encCode := by
-  have hrange : ComputableInPolyTime (fun a => List.range (W a)) enc (encList encNat) :=
-    range_binary.comp hW
-  have hcla : ComputableInPolyTime (fun a => (carryLookahead (W a)).code) enc encCode :=
-    computableInPolyTime_carryLookahead.comp hW
-  polytime [geConstCode]
-
-@[local fun_prop]
 private theorem computableInPolyTime_intervalCode {W lo hi : α → ℕ}
     (hW : ComputableInPolyTime W enc encUnary) (hlo : ComputableInPolyTime lo enc encNat)
     (hhi : ComputableInPolyTime hi enc encNat) :
@@ -941,13 +713,6 @@ private theorem computableInPolyTime_leadWeight {p l : α → ℕ}
     (hp : ComputableInPolyTime p enc encNat) (hl : ComputableInPolyTime l enc encUnary) :
     ComputableInPolyTime (fun a => leadWeight (p a) (l a)) enc encNat :=
   binary_mod' (binary_pow' (const 2) hl) hp
-
-@[local fun_prop]
-private theorem computableInPolyTime_prodWeight {p l m : α → ℕ}
-    (hp : ComputableInPolyTime p enc encNat) (hl : ComputableInPolyTime l enc encUnary)
-    (hm : ComputableInPolyTime m enc encUnary) :
-    ComputableInPolyTime (fun a => prodWeight (p a) (l a) (m a)) enc encNat :=
-  binary_mod' (binary_sub' hp (binary_mod' (binary_pow' (const 2) (unary_add' hl hm)) hp)) hp
 
 private theorem computableInPolyTime_phaseLeavesCode :
     ComputableInPolyTime (fun q : ℕ × ℕ => phaseLeavesCode q.1 q.2)

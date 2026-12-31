@@ -31,6 +31,10 @@ External `module` witnesses (without `import all`) for
    with negative noise.
 5. **External defining-equation check**: exercises all non-exposed defining equations without
    `import all`.
+6. **Canonical wire decoding positive and negative regression checks**: verifies exact round-trip
+   and canonical bijection characterizations (`decodeReInsPIReUpload_eq_some_iff`,
+   `decodeReInsPIReDownload_eq_some_iff`) and rejects empty, truncated, overlong/trailing-bit,
+   non-canonical `>= M` residue, and zero-modulus upload and download bitstreams.
 -/
 
 set_option linter.privateModule false
@@ -121,7 +125,8 @@ theorem witness_reinspire_d4_p2
       asymModSwitchNoiseBound 65537 4096 1024 4 1 = 64 ∧
       InspiRING.packNoiseBound 2 6 3 1 = 9072) ∧
     (reinspireDecode prm s ans = fun c => D c (idx c)) ∧
-    (decodeReInsPIReUpload prm (encodeReInsPIReUpload prm u) = u ∧
+    (decodeReInsPIReUpload prm (encodeReInsPIReUpload prm u) = some u ∧
+      decodeReInsPIReDownload prm (encodeReInsPIReDownload prm ans) = some ans ∧
       (encodeReInsPIReUpload prm u).length = 901 ∧
       (encodeReInsPIReDownload prm ans).length = 88) := by
   extract_lets prm s kb qry ans u
@@ -144,9 +149,11 @@ theorem witness_reinspire_d4_p2
     rw [reinspireWitness_hms, reinspireWitness_hpk]; decide
   · have : NeZero prm.q := ⟨by decide⟩
     have : NeZero prm.qReq := ⟨by decide⟩
+    have : NeZero prm.qA := ⟨by decide⟩
+    have : NeZero prm.qB := ⟨by decide⟩
     obtain ⟨hu, hd⟩ := reinspire_communication_bits_eq prm u ans
     rw [hu, hd, htot]
-    refine ⟨decodeReInsPIReUpload_encode prm u, ?_⟩
+    refine ⟨decodeReInsPIReUpload_encode prm u, decodeReInsPIReDownload_encode prm ans, ?_⟩
     dsimp only [prm, reinspireWitnessParams, ReInsPIReParams.d]
     rw [hclog_q, hclog_a, hclog_b]; decide
 
@@ -347,5 +354,188 @@ theorem witness_vReinsPIRe_verify_boundary :
       vReinsPIReVerify H γ yBad zCheat = true := by
   extract_lets D M γ iStar H yBad zHonest zCheat
   exact ⟨by decide, by decide, by decide⟩
+
+/-! ### Canonical Wire Validation Positive & Negative Regression Tests -/
+
+/-- Small non-power-of-two parameter bundle (`q = qReq = qA = 5, qB = 3, d = 4, ℓ = 2, P = 1,
+N = ![2], W = 2`) with `102`-bit upload wire (`96` KSK bits + `6` body bits) and `20`-bit download
+wire (`12` mask bits + `8` body bits). -/
+private def wireSmallParams : ReInsPIReParams where
+  m := 2
+  q := 5
+  p := 2
+  bDec := 2
+  ℓ := 2
+  qA := 5
+  qB := 3
+  qReq := 5
+  P := 1
+  N := fun _ => 2
+  W := 2
+
+/-- Universal canonical wire rejection: any upload or download bitstream whose length differs from
+the exact canonical bit count (including `[]`, truncated, and trailing-bit bitstreams) is rejected
+with `none`, and any accepted bitstream uniquely re-encodes to itself. -/
+theorem witness_reinspire_wire_canonical_universal (prm : ReInsPIReParams)
+    [NeZero prm.q] [NeZero prm.qReq] [NeZero prm.qA] [NeZero prm.qB]
+    (u : ReInsPIReUploadWire prm) (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB)
+    (extra : List Bool) (hextra : extra ≠ []) :
+    (∀ bits u', decodeReInsPIReUpload prm bits = some u' →
+      encodeReInsPIReUpload prm u' = bits) ∧
+    (∀ bits ans', decodeReInsPIReDownload prm bits = some ans' →
+      encodeReInsPIReDownload prm ans' = bits) ∧
+    decodeReInsPIReUpload prm (encodeReInsPIReUpload prm u ++ extra) = none ∧
+    decodeReInsPIReDownload prm (encodeReInsPIReDownload prm ans ++ extra) = none := by
+  refine ⟨fun bits u' h => (decodeReInsPIReUpload_eq_some_iff prm bits u').mp h,
+    fun bits ans' h => (decodeReInsPIReDownload_eq_some_iff prm bits ans').mp h, ?_, ?_⟩
+  · rw [Option.eq_none_iff_forall_ne_some]
+    intro u' hu'
+    have heq := (decodeReInsPIReUpload_eq_some_iff prm _ u').mp hu'
+    have hlen := congrArg List.length heq
+    rw [(reinspire_communication_bits_eq prm u' ans).1, List.length_append,
+      (reinspire_communication_bits_eq prm u ans).1] at hlen
+    exact hextra (List.eq_nil_of_length_eq_zero (by omega))
+  · rw [Option.eq_none_iff_forall_ne_some]
+    intro ans' hans'
+    have heq := (decodeReInsPIReDownload_eq_some_iff prm _ ans').mp hans'
+    have hlen := congrArg List.length heq
+    rw [(reinspire_communication_bits_eq prm u ans').2, List.length_append,
+      (reinspire_communication_bits_eq prm u ans).2] at hlen
+    exact hextra (List.eq_nil_of_length_eq_zero (by omega))
+
+/-- Concrete discriminating regression tests for `decodeReInsPIReUpload` at non-power-of-two
+moduli (`q = qReq = 5`, `102`-bit upload wire): canonical all-zero upload decodes (`isSome = true`),
+while empty (`[]`), 1-bit-truncated, 1-bit-overlong, non-canonical key-bundle chunk
+`5 = [true, false, true] >= q`, and non-canonical body chunk `5 >= q_req` all decode to `none`. -/
+theorem witness_reinspire_upload_wire_discriminating :
+    let prm := wireSmallParams
+    let zeroUp := List.replicate 102 false
+    let badKbChunk := [true, false, true] ++ List.replicate 99 false
+    let badBodyChunk := List.replicate 96 false ++ [true, false, true, false, false, false]
+    (decodeReInsPIReUpload prm zeroUp).isSome = true ∧
+    decodeReInsPIReUpload prm [] = none ∧
+    decodeReInsPIReUpload prm (List.replicate 101 false) = none ∧
+    decodeReInsPIReUpload prm (List.replicate 103 false) = none ∧
+    decodeReInsPIReUpload prm badKbChunk = none ∧
+    decodeReInsPIReUpload prm badBodyChunk = none := by
+  extract_lets prm zeroUp badKbChunk badBodyChunk
+  have : NeZero prm.q := ⟨by decide⟩
+  have : NeZero prm.qReq := ⟨by decide⟩
+  have hc5 : Nat.clog 2 5 = 3 := by decide
+  have hupLen (bits : List Bool) (h : bits.length ≠ 102) : decodeReInsPIReUpload prm bits = none :=
+    Option.eq_none_iff_forall_ne_some.mpr fun u hu => h <| by
+      have hlen := congrArg List.length ((decodeReInsPIReUpload_eq_some_iff prm bits u).mp hu)
+      have hcomm := (reinspire_communication_bits_eq prm u (fun _ => ⟨0, 0⟩)).1
+      have h102 : 2 * prm.ℓ * 2 * prm.d * Nat.clog 2 prm.q +
+          prm.totalRows * Nat.clog 2 prm.qReq = 102 := by
+        dsimp only [prm, wireSmallParams, ReInsPIReParams.d, ReInsPIReParams.totalRows]
+        simp [hc5]
+      omega
+  have hno5 : ∀ x : ZMod 5, (List.range 3).map x.val.testBit ≠ [true, false, true] := by decide
+  have hfr2 : List.finRange 2 = [⟨0, by decide⟩, ⟨1, by decide⟩] := by decide
+  have hfr4 : List.finRange (2 ^ 2) =
+      [⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩, ⟨3, by decide⟩] := by decide
+  refine ⟨?_, hupLen _ (by decide), hupLen _ (by decide), hupLen _ (by decide), ?_, ?_⟩
+  · have hzero : encodeReInsPIReUpload prm
+        ⟨⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩, fun _ _ => 0⟩ = zeroUp := by
+      rw [encodeReInsPIReUpload_eq]
+      decide
+    rw [← hzero, decodeReInsPIReUpload_encode]
+    rfl
+  · refine Option.eq_none_iff_forall_ne_some.mpr fun u hu => ?_
+    have htake := congrArg (List.take 3)
+      ((encodeReInsPIReUpload_eq prm u).symm.trans
+        ((decodeReInsPIReUpload_eq_some_iff prm _ u).mp hu))
+    simp only [prm, wireSmallParams, ReInsPIReParams.d, badKbChunk, hc5, hfr2, hfr4,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc] at htake
+    rw [List.take_left' (by simp), List.take_left' (by decide)] at htake
+    exact hno5 (InspiRING.keyBundleArray u.kb ⟨0, by decide⟩ ⟨0, by decide⟩ ⟨0, by decide⟩
+      ⟨0, by decide⟩) htake
+  · refine Option.eq_none_iff_forall_ne_some.mpr fun u hu => ?_
+    have hslice := congrArg (fun l => (l.drop 96).take 3)
+      ((encodeReInsPIReUpload_eq prm u).symm.trans
+        ((decodeReInsPIReUpload_eq_some_iff prm _ u).mp hu))
+    have hkbLen : ((List.finRange 2).flatMap fun k => (List.finRange prm.ℓ).flatMap fun j =>
+        (List.finRange 2).flatMap fun c => (List.finRange prm.d).flatMap fun i =>
+          (List.range (Nat.clog 2 prm.q)).map
+            (InspiRING.keyBundleArray u.kb k j c i).val.testBit).length = 96 := by
+      dsimp only [prm, wireSmallParams, ReInsPIReParams.d]
+      simp [hc5, List.length_flatMap]
+    have hfr1 : List.finRange 1 = [⟨0, by decide⟩] := by decide
+    rw [List.drop_left' hkbLen] at hslice
+    simp only [prm, wireSmallParams, badBodyChunk, hc5, hfr1, hfr2,
+      List.drop_left' (List.length_replicate), List.flatMap_cons, List.flatMap_nil,
+      List.append_nil] at hslice
+    rw [List.take_left' (by simp)] at hslice
+    exact hno5 (u.bodies ⟨0, by decide⟩ ⟨0, by decide⟩) hslice
+
+/-- Concrete discriminating regression tests for `decodeReInsPIReDownload` at non-power-of-two
+moduli (`qA = 5, qB = 3`, `20`-bit download wire): canonical all-zero download decodes
+(`isSome = true`), while empty (`[]`), 1-bit-truncated, 1-bit-overlong, non-canonical mask chunk
+`5 = [true, false, true] >= q_a`, and non-canonical body chunk `3 = [true, true] >= q_b` all
+decode to `none`. -/
+theorem witness_reinspire_download_wire_discriminating :
+    let prm := wireSmallParams
+    let zeroDown := List.replicate 20 false
+    let badMaskChunk := [true, false, true] ++ List.replicate 17 false
+    let badDlBodyChunk := List.replicate 12 false ++ [true, true] ++ List.replicate 6 false
+    (decodeReInsPIReDownload prm zeroDown).isSome = true ∧
+    decodeReInsPIReDownload prm [] = none ∧
+    decodeReInsPIReDownload prm (List.replicate 19 false) = none ∧
+    decodeReInsPIReDownload prm (List.replicate 21 false) = none ∧
+    decodeReInsPIReDownload prm badMaskChunk = none ∧
+    decodeReInsPIReDownload prm badDlBodyChunk = none := by
+  extract_lets prm zeroDown badMaskChunk badDlBodyChunk
+  have : NeZero prm.qA := ⟨by decide⟩
+  have : NeZero prm.qB := ⟨by decide⟩
+  have hc5 : Nat.clog 2 5 = 3 := by decide
+  have hc3 : Nat.clog 2 3 = 2 := by decide
+  have hdlLen (bits : List Bool) (h : bits.length ≠ 20) : decodeReInsPIReDownload prm bits = none :=
+    Option.eq_none_iff_forall_ne_some.mpr fun a ha => h <| by
+      have hlen := congrArg List.length ((decodeReInsPIReDownload_eq_some_iff prm bits a).mp ha)
+      have hcomm := (reinspire_communication_bits_eq prm
+        ⟨⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩, fun _ _ => 0⟩ a).2
+      have h20 : ((prm.P * prm.W + prm.d - 1) / prm.d) * prm.d *
+          (Nat.clog 2 prm.qA + Nat.clog 2 prm.qB) = 20 := by
+        dsimp only [prm, wireSmallParams, ReInsPIReParams.d]
+        simp [hc5, hc3]
+      omega
+  have hno5 : ∀ x : ZMod 5, (List.range 3).map x.val.testBit ≠ [true, false, true] := by decide
+  have hno3 : ∀ x : ZMod 3, (List.range 2).map x.val.testBit ≠ [true, true] := by decide
+  have hfrNb : List.finRange prm.numBlocks = [⟨0, by decide⟩] := by decide
+  have hfr4 : List.finRange (2 ^ 2) =
+      [⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩, ⟨3, by decide⟩] := by decide
+  refine ⟨?_, hdlLen _ (by decide), hdlLen _ (by decide), hdlLen _ (by decide), ?_, ?_⟩
+  · have hzero : encodeReInsPIReDownload prm (fun _ => ⟨0, 0⟩) = zeroDown := by
+      rw [encodeReInsPIReDownload_eq]
+      decide
+    rw [← hzero, decodeReInsPIReDownload_encode]
+    rfl
+  · refine Option.eq_none_iff_forall_ne_some.mpr fun a ha => ?_
+    have htake := congrArg (List.take 3)
+      ((encodeReInsPIReDownload_eq prm a).symm.trans
+        ((decodeReInsPIReDownload_eq_some_iff prm _ a).mp ha))
+    rw [hfrNb] at htake
+    simp only [prm, wireSmallParams, ReInsPIReParams.d, badMaskChunk, hc5, hfr4,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc] at htake
+    rw [List.take_left' (by simp), List.take_left' (by decide)] at htake
+    exact hno5 ((a ⟨0, by decide⟩).mask.coeffs ⟨0, by decide⟩) htake
+  · refine Option.eq_none_iff_forall_ne_some.mpr fun a ha => ?_
+    have hslice := congrArg (fun l => (l.drop 12).take 2)
+      ((encodeReInsPIReDownload_eq prm a).symm.trans
+        ((decodeReInsPIReDownload_eq_some_iff prm _ a).mp ha))
+    have hmaskLen : ((List.finRange prm.d).flatMap fun i =>
+        (List.range (Nat.clog 2 prm.qA)).map
+          ((a ⟨0, by decide⟩).mask.coeffs i).val.testBit).length = 12 := by
+      dsimp only [prm, wireSmallParams, ReInsPIReParams.d]
+      simp [hc5, List.length_flatMap]
+    rw [hfrNb] at hslice
+    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hslice
+    rw [List.drop_left' hmaskLen] at hslice
+    simp only [prm, wireSmallParams, ReInsPIReParams.d, badDlBodyChunk, hc3, hfr4,
+      List.append_assoc, List.drop_left' (List.length_replicate), List.flatMap_cons,
+      List.flatMap_nil, List.append_nil] at hslice
+    rw [List.take_left' (by simp), List.take_left' (by decide)] at hslice
+    exact hno3 ((a ⟨0, by decide⟩).body.coeffs ⟨0, by decide⟩) hslice
 
 end CslibFrontierTests.Crypto.ComputationalPIRReInsPIRe

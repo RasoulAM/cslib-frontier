@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.RingTheory.Polynomial.Chebyshev
+import CslibFrontier.Foundations.Data.Polynomial.CoeffSumBounds
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -39,6 +40,12 @@ Properties of the Chebyshev polynomials `T_n` of the first kind (`Polynomial.Che
 
 * `Cslib.ForMathlib.Polynomial.Chebyshev.one_add_sq_mul_le_eval_T`:
   `T_n(1 + μ) ≥ 1 + n² μ` for `μ ≥ 0`.
+* `Cslib.ForMathlib.Polynomial.Chebyshev.two_pow_le_eval_T`,
+  `Cslib.ForMathlib.Polynomial.Chebyshev.two_pow_le_eval_T_mul_sqrt`:
+  `2 ^ t ≤ T_t(y)` for `y ≥ 2`, and `2 ^ u ≤ T_{(⌊√k⌋ + 1) * u}(1 + 2 / (k - 1))` for `k ≥ 2`.
+* `Cslib.ForMathlib.Polynomial.Chebyshev.sum_abs_coeff_T_le`,
+  `Cslib.ForMathlib.Polynomial.Chebyshev.abs_coeff_T_le`: the `ℓ₁` coefficient norm (and every
+  coefficient) of `T_r` over `ℝ` is bounded by `3 ^ r`.
 * `Cslib.ForMathlib.Polynomial.Chebyshev.eval_T_mul_T`: product-to-sum identity
   `2 * T_m(x) * T_k(x) = T_{m + k}(x) + T_{m - k}(x)` over any commutative ring.
 * `Cslib.ForMathlib.Polynomial.Chebyshev.eval_T_three`: explicit cubic identity
@@ -77,6 +84,77 @@ theorem one_add_sq_mul_le_eval_T (n : ℕ) {μ : ℝ} (hμ : 0 ≤ μ) :
     have ha : μ ≤ μ * a (k + 1) := by nlinarith
     rw [hrec]
     cast_nlinarith
+
+/-- For `y ≥ 2`, the Chebyshev polynomial `T_t` grows at least as fast as `2 ^ t`. -/
+theorem two_pow_le_eval_T (t : ℕ) {y : ℝ} (hy : 2 ≤ y) :
+    (2 : ℝ) ^ t ≤ (T ℝ t).eval y := by
+  suffices h : ∀ k : ℕ,
+      (2 : ℝ) ^ k ≤ (T ℝ k).eval y ∧ 2 * (T ℝ k).eval y ≤ (T ℝ (k + 1 : ℕ)).eval y from (h t).1
+  intro k
+  induction k with
+  | zero => simp [hy]
+  | succ k ih =>
+    obtain ⟨h₁, h₂⟩ := ih
+    have hpow : (2 : ℝ) ^ (k + 1) ≤ (T ℝ (k + 1 : ℕ)).eval y := by
+      rw [pow_succ']
+      linarith
+    refine ⟨hpow, ?_⟩
+    have hrec : (T ℝ (k + 2 : ℕ)).eval y =
+        2 * y * (T ℝ (k + 1 : ℕ)).eval y - (T ℝ k).eval y := by
+      rw [show ((k + 2 : ℕ) : ℤ) = (k : ℤ) + 2 by omega, T_add_two]
+      simp [show ((k + 1 : ℕ) : ℤ) = (k : ℤ) + 1 by omega]
+    have hpos : 0 ≤ (T ℝ (k + 1 : ℕ)).eval y := (by positivity : (0 : ℝ) ≤ 2 ^ (k + 1)).trans hpow
+    nlinarith
+
+/-- Chebyshev amplification at `1 + 2 / (k - 1)`: for `k ≥ 2` and any `u : ℕ`,
+`2 ^ u ≤ T_{(⌊√k⌋ + 1) * u}(1 + 2 / (k - 1))`. -/
+theorem two_pow_le_eval_T_mul_sqrt {k : ℕ} (hk : 2 ≤ k) (u : ℕ) :
+    (2 : ℝ) ^ u ≤ (T ℝ ((Nat.sqrt k + 1) * u : ℕ)).eval (1 + 2 / ((k : ℝ) - 1)) := by
+  set m : ℕ := Nat.sqrt k + 1
+  have hsub : (0 : ℝ) < (k : ℝ) - 1 := by cast_linarith
+  have hkm : (k : ℝ) < (m : ℝ) ^ 2 := by
+    exact_mod_cast (by simpa only [pow_two] using Nat.lt_succ_sqrt k : k < m ^ 2)
+  have hTm : (2 : ℝ) ≤ (T ℝ m).eval (1 + 2 / ((k : ℝ) - 1)) := by
+    have h1 := one_add_sq_mul_le_eval_T m (μ := 2 / ((k : ℝ) - 1)) (by positivity)
+    have h2 : (1 : ℝ) ≤ (m : ℝ) ^ 2 * (2 / ((k : ℝ) - 1)) := by
+      rw [mul_div_assoc', le_div_iff₀ hsub]
+      nlinarith
+    linarith
+  rw [Nat.cast_mul, mul_comm (m : ℤ), T_mul, eval_comp]
+  exact two_pow_le_eval_T u hTm
+
+/-- The `ℓ₁` coefficient norm of the real Chebyshev polynomial `T_r` is at most `3 ^ r`. -/
+theorem sum_abs_coeff_T_le : ∀ r : ℕ, ((T ℝ r).sum fun _ a => |a|) ≤ (3 : ℝ) ^ r
+  | 0 => by
+    rw [Nat.cast_zero, T_zero, ← C_1, sum_C_index abs_zero]
+    norm_num
+  | 1 => by
+    rw [Nat.cast_one, T_one, ← mul_one (X : ℝ[X]),
+      Cslib.ForMathlib.Polynomial.sum_X_mul_eq abs_zero, ← C_1, sum_C_index abs_zero]
+    norm_num
+  | m + 2 => by
+    rw [Nat.cast_add, Nat.cast_ofNat, T_add_two, ← Nat.cast_succ,
+      show (2 : ℝ[X]) * X * T ℝ ((m + 1 : ℕ) : ℤ) =
+        C 2 * (X * T ℝ ((m + 1 : ℕ) : ℤ)) by rw [map_ofNat, mul_assoc]]
+    have hsub := Cslib.ForMathlib.Polynomial.sum_sub_le_of_subadditive
+      abs_zero abs_neg abs_add_le (C 2 * (X * T ℝ ((m + 1 : ℕ) : ℤ))) (T ℝ (m : ℤ))
+    have hmul := Cslib.ForMathlib.Polynomial.sum_C_mul_le_of_submultiplicative
+      abs_zero abs_add_le (fun a b => (abs_mul a b).le) (2 : ℝ) (X * T ℝ ((m + 1 : ℕ) : ℤ))
+    rw [Cslib.ForMathlib.Polynomial.sum_X_mul_eq abs_zero, abs_of_pos (by norm_num : (0 : ℝ) < 2)]
+      at hmul
+    have hm1 := sum_abs_coeff_T_le (m + 1)
+    have hm := sum_abs_coeff_T_le m
+    have hpow : (3 : ℝ) ^ m ≤ (3 : ℝ) ^ (m + 1) :=
+      pow_le_pow_right₀ (by norm_num) (Nat.le_succ m)
+    have h3 : (3 : ℝ) ^ (m + 2) = 3 * (3 : ℝ) ^ (m + 1) := pow_succ' 3 (m + 1)
+    linarith
+
+/-- Every coefficient of the real Chebyshev polynomial `T_r` has absolute value at most `3 ^ r`. -/
+theorem abs_coeff_T_le (r k : ℕ) : |(T ℝ r).coeff k| ≤ (3 : ℝ) ^ r := by
+  by_cases hk : k ∈ (T ℝ r).support
+  · exact (Finset.single_le_sum (fun _ _ => abs_nonneg _) hk).trans (sum_abs_coeff_T_le r)
+  · rw [notMem_support_iff.mp hk, abs_zero]
+    positivity
 
 /-- Product-to-sum identity for evaluated Chebyshev polynomials of the first kind:
 `2 * T_m(x) * T_k(x) = T_{m + k}(x) + T_{m - k}(x)`. -/

@@ -207,6 +207,7 @@ open Classical in
 /-- At a mask of positive probability, the conditional decoding error
 probability averaged over the dimension-`k` codes is below
 `q^k / q^(n−|J|)`. The chosen transmitted word may vary with the code.
+There are no codes when `k > n`, and the average is then `0 / 0 = 0`.
 This is [Roth2006], Problem 4.33(2), p. 135. -/
 theorem average_uniqueErasureDecode_failure_given_mask_lt
     (k : ℕ) (η : I) (J : Finset (Fin n))
@@ -343,6 +344,7 @@ private theorem average_uniqueErasureDecode_failure_lt_two_mul_exp
 between the erasure probability and one minus the rate that solves the
 exponent equation. The average block error over all dimension-`k` codes is
 strictly below twice the binomial relative-entropy tail at this threshold.
+At length zero the rate `k / n` is read as `0`.
 This is [Roth2006], Problem 4.33(3), p. 136. -/
 theorem existsUnique_average_uniqueErasureDecode_failure_lt_two_mul_exp
     (η : I) (hη : η.val ∈ Set.Ioo (0 : ℝ) 1) (hR : (k : ℝ) / n < η.val)

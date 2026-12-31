@@ -45,6 +45,8 @@ form a circuit, that every output wire exists, and that output `i` agrees with c
 
 ## Main results
 
+* `Cslib.MultiMCSP.exists_circuit_of_accepts`: soundness of `accepts` for arbitrary gate and
+  output-wire lists.
 * `Cslib.MultiMCSP.exists_circuit_of_booleanVerifier`,
   `Cslib.MultiMCSP.booleanVerifier_multiCertificate_append`: soundness and completeness of the
   verifier over the basis with constants.
@@ -83,11 +85,11 @@ and at most `s` gates: `m` fields of `n + s` bits, each read as its number of on
 def readOutputs (n m s : ℕ) (w : List Bool) : List ℕ :=
   (BitString.listRows m (n + s) (w.drop (certLength n s))).map (List.count true)
 
-/-- Whether the gates `gates` and output wires `outs` describe a circuit on `n` inputs whose output
-`i` agrees with row `i` of `bits` on all inputs; the rows have `2 ^ n` bits, in the order of
-`MCSP.truthTable`. -/
+/-- Whether the gates `gates` and `m` output wires `outs` (`outs.length = m`) describe a circuit
+on `n` inputs whose output `i` agrees with row `i` of `bits` on all inputs; the rows have `2 ^ n`
+bits, in the order of `MCSP.truthTable`. -/
 def accepts (n m : ℕ) (bits : List Bool) (gates : List (Op × List ℕ)) (outs : List ℕ) : Bool :=
-  codeCheck signature n gates && outs.all (· < n + gates.length) &&
+  codeCheck signature n gates && decide (outs.length = m) && outs.all (· < n + gates.length) &&
     (BitString.enumList (testArity n m)).all fun y =>
       ((BitString.listRows m (2 ^ testArity n m) bits).zip outs).all fun r =>
         evalOutput y gates r.2 == MCSP.tableValue r.1 y
@@ -125,19 +127,15 @@ theorem listRows_tableBits (x : Instance) :
 
 /-! ### Soundness -/
 
-/-- **Soundness over the basis with constants.** An accepted certificate describes a circuit with
-at most `threshold` gates that computes the function of the instance, and its gate list is the one
-read from the certificate. -/
-theorem exists_circuit_of_booleanVerifier {x : Instance} {w : List Bool}
-    (hw : booleanVerifier (x, w) = true) :
-    ∃ c : Circuit signature x.arity x.outputs, c.Computes interpretation x.function ∧
-      c.size ≤ x.threshold ∧ c.code.1 = (readCertificate x.arity x.threshold w).1 := by
-  set gates := (readCertificate x.arity x.threshold w).1
-  set outs := readOutputs x.arity x.outputs x.threshold w
-  have hlen : outs.length = x.outputs := by simp [outs, readOutputs]
-  simp only [booleanVerifier, accepts, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq,
-    codeCheck_eq_true_iff, beq_iff_eq] at hw
-  obtain ⟨⟨hcode, hout⟩, hall⟩ := hw
+/-- **Soundness of `accepts`.** Any gate list and output-wire list accepted by `accepts` on an
+instance's table bits form a circuit with `x.outputs` outputs computing `x.function`. -/
+theorem exists_circuit_of_accepts {x : Instance} {gates : List (Op × List ℕ)} {outs : List ℕ}
+    (h : accepts x.arity x.outputs x.tableBits gates outs = true) :
+    ∃ c : Circuit signature x.arity x.outputs,
+      c.Computes interpretation x.function ∧ c.code = (gates, outs) := by
+  simp only [accepts, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq,
+    codeCheck_eq_true_iff, beq_iff_eq] at h
+  obtain ⟨⟨⟨hcode, hlen⟩, hout⟩, hall⟩ := h
   change Program.IsCodeFrom signature x.arity 0 gates at hcode
   have hsome : (Circuit.ofCode x.arity x.outputs (gates, outs) :
       Option (Circuit signature _ _)).isSome :=
@@ -145,23 +143,39 @@ theorem exists_circuit_of_booleanVerifier {x : Instance} {w : List Bool}
   set c : Circuit signature x.arity x.outputs :=
     (Circuit.ofCode x.arity x.outputs (gates, outs)).get hsome
   have hc : c.code = (gates, outs) := Circuit.code_of_ofCode_eq_some (Option.some_get _).symm
-  refine ⟨c, fun y => funext fun i => ?_, ?_, by rw [hc]⟩
-  · have hi : (i : ℕ) < outs.length := by rw [hlen]; exact i.isLt
-    have houtput : (c.outputs i).toNat = outs[i] := by
-      have h₁ : c.code.2[(i : ℕ)]? = some (c.outputs i).toNat := by simp [Circuit.code]
-      simp only [hc] at h₁
-      rw [List.getElem?_eq_getElem hi] at h₁
-      exact (Option.some.inj h₁).symm
-    have hk : testArity x.arity x.outputs = x.arity := testArity_of_pos (Fin.pos i)
-    have hmem : (List.ofFn (x.table i), outs[i]) ∈
-        (BitString.listRows x.outputs (2 ^ testArity x.arity x.outputs) x.tableBits).zip outs := by
-      rw [hk, listRows_tableBits]
-      exact List.mem_iff_getElem.2 ⟨i, by simp [hlen], by simp⟩
-    have := hall (List.ofFn y) (by rw [hk]; exact BitString.mem_enumList.2 List.length_ofFn) _ hmem
-    rw [Circuit.eval_eq_evalOutput, houtput, show c.code.1 = gates by rw [hc], this]
-    exact MCSP.getD_boundedBinaryValue_reverse_ofFn (x.table i) y false
-  · calc c.size = gates.length := by rw [← Circuit.length_code_fst, hc]
-      _ ≤ x.threshold := length_readCertificate_le _ _ _
+  refine ⟨c, fun y => funext fun i => ?_, hc⟩
+  have hi : (i : ℕ) < outs.length := by
+    rw [hlen]
+    exact i.isLt
+  have houtput : (c.outputs i).toNat = outs[i] := by
+    have h₁ : c.code.2[(i : ℕ)]? = some (c.outputs i).toNat := by simp [Circuit.code]
+    simp only [hc] at h₁
+    rw [List.getElem?_eq_getElem hi] at h₁
+    exact (Option.some.inj h₁).symm
+  have hk : testArity x.arity x.outputs = x.arity := testArity_of_pos (Fin.pos i)
+  have hmem : (List.ofFn (x.table i), outs[i]) ∈
+      (BitString.listRows x.outputs (2 ^ testArity x.arity x.outputs) x.tableBits).zip outs := by
+    rw [hk, listRows_tableBits]
+    exact List.mem_iff_getElem.2 ⟨i, by simp [hlen], by simp⟩
+  have hy : List.ofFn y ∈ BitString.enumList (testArity x.arity x.outputs) := by
+    rw [hk]
+    exact BitString.mem_enumList.2 List.length_ofFn
+  have := hall (List.ofFn y) hy _ hmem
+  rw [Circuit.eval_eq_evalOutput, houtput, show c.code.1 = gates by rw [hc], this]
+  exact MCSP.getD_boundedBinaryValue_reverse_ofFn (x.table i) y false
+
+/-- **Soundness over the basis with constants.** An accepted certificate describes a circuit with
+at most `threshold` gates that computes the function of the instance, and its gate list is the one
+read from the certificate. -/
+theorem exists_circuit_of_booleanVerifier {x : Instance} {w : List Bool}
+    (hw : booleanVerifier (x, w) = true) :
+    ∃ c : Circuit signature x.arity x.outputs, c.Computes interpretation x.function ∧
+      c.size ≤ x.threshold ∧ c.code.1 = (readCertificate x.arity x.threshold w).1 := by
+  obtain ⟨c, hc, hcode⟩ := exists_circuit_of_accepts hw
+  refine ⟨c, hc, ?_, by rw [hcode]⟩
+  calc c.size = (readCertificate x.arity x.threshold w).1.length := by
+        rw [← Circuit.length_code_fst, hcode]
+    _ ≤ x.threshold := length_readCertificate_le _ _ _
 
 /-! ### Completeness -/
 
@@ -223,8 +237,9 @@ theorem booleanVerifier_multiCertificate_append {x : Instance}
   simp only [booleanVerifier, readCertificate_multiCertificate_append c hs,
     readOutputs_multiCertificate_append c hs, accepts, Bool.and_eq_true, List.all_eq_true,
     decide_eq_true_eq, codeCheck_eq_true_iff, beq_iff_eq]
-  refine ⟨⟨c.isCodeFrom_code, fun o ho => by
-    rw [Circuit.length_code_fst]; exact (le_of_mem_code_snd hs ho).1⟩, fun y hy r hr => ?_⟩
+  refine ⟨⟨⟨c.isCodeFrom_code, by simp [Circuit.code]⟩, fun o ho => ?_⟩, fun y hy r hr => ?_⟩
+  · rw [Circuit.length_code_fst]
+    exact (le_of_mem_code_snd hs ho).1
   rcases Nat.eq_zero_or_pos x.outputs with hm | hm
   · have hnil : BitString.listRows x.outputs (2 ^ testArity x.arity x.outputs) x.tableBits = [] :=
       List.eq_nil_of_length_eq_zero (by simp [hm])

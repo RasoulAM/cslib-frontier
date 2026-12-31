@@ -48,3 +48,30 @@ example (n : ℕ) :
       (poweringMasks n 6).length ≤ 4 * (6 * n + 1) ^ 2 := by
   refine ⟨isSmallBias_poweringMasks n (by decide), ?_⟩
   simpa only [Nat.mul_comm n 6] using (poweringMasks_size n 6).2.1
+
+-- Real-parameter Theorem 6.30 bound: `≤ 16 (n / ε)^2` rows and `ε`-bias for `n ≥ 1`, `0 < ε ≤ 2`.
+example {n : ℕ} (hn : 1 ≤ n) {ε : ℝ} (hε0 : 0 < ε) (hε2 : ε ≤ 2) :
+    ((poweringMasks n ⌈1 / ε⌉₊).length : ℝ) ≤ 16 * (n / ε) ^ 2 ∧
+      IsSmallBias (ι := Fin n) ε
+        ((PMF.uniformOfFintype (Fin (poweringMasks n ⌈1 / ε⌉₊).length)).map
+          fun i : Fin (poweringMasks n ⌈1 / ε⌉₊).length =>
+          ofList n ((poweringMasks n ⌈1 / ε⌉₊).getD i [])) :=
+  ⟨poweringMasks_ceil_length_le hn hε0 hε2, isSmallBias_poweringMasks_ceil n hε0⟩
+
+-- Exercise 6.22: single-bit square-and-multiply evaluation agrees with `poweringWord` across seeds
+-- and indices (including `i = 0` and `i = 10 ≥ 2^3`) for a supplied degree-3 irreducible modulus.
+example :
+    let tab := Cslib.BinaryField.powerMulTable [true, true, false, true]
+    (enumList 3).all (fun x =>
+      (enumList 3).all (fun y =>
+        [0, 1, 2, 5, 10].all (fun i =>
+          poweringBit tab x y i == (poweringWord tab 11 x y).getD i false))) = true := by decide
+
+-- Fixing a degree-3 irreducible modulus gives a polytime single-bit evaluator in `(x, y, i)`.
+example :
+    ComputableInPolyTime
+      (fun p : List Bool × List Bool × ℕ =>
+        poweringBit (Cslib.BinaryField.powerMulTable [true, true, false, true]) p.1 p.2.1 p.2.2)
+      (encProd encBits (encProd encBits encNat)) encBool :=
+  poweringBit_powerMulTable_polyTime.comp
+    ((ComputableInPolyTime.const [true, true, false, true]).prod ComputableInPolyTime.id')

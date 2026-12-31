@@ -393,6 +393,25 @@ theorem decodeFastP256Uncomp_encode (x : FastP256) :
   simp only [↓reduceIte]
   exact congrArg some (FastElem.ofCarrier_toCarrier x)
 
+theorem encodeFastP256Uncomp_of_decode (bs : List Byte) (x : FastP256)
+    (h : decodeFastP256Uncomp bs = some x) :
+    encodeFastP256Uncomp x = bs := by
+  dsimp only [decodeFastP256Uncomp] at h
+  cases hdec : P256.decodeSEC1 bs with
+  | none =>
+    rw [hdec, Option.bind_none] at h
+    cases h
+  | some P =>
+    rw [hdec, Option.bind_some] at h
+    split_ifs at h with heq
+    cases h
+    have htc :
+        (FastElem.ofCarrier (F := P256.p256DecodableGroupFamily) (d := p256Desc)
+          ⟨P, P256.mem_zmultiples_G P⟩).toCarrier =
+        (⟨P, P256.mem_zmultiples_G P⟩ : P256.p256DecodableGroupFamily.Carrier p256Desc) :=
+      FastElem.toCarrier_ofCarrier _
+    exact (congrArg (fun c => P256.encodeUncompressed c.val) htc).trans heq.symm
+
 def encodeFastR255 (x : FastR255) : List Byte :=
   Ristretto255.encode x.toCarrier
 
@@ -1140,6 +1159,7 @@ def p256DhkemParams (kdf : KDF.ByteKDF) (hnLe : 32 ≤ kdf.maxExpandLen) :
   encode := encodeFastP256Uncomp
   decode := decodeFastP256Uncomp
   decode_encode := decodeFastP256Uncomp_encode
+  encode_of_decode := encodeFastP256Uncomp_of_decode
   encodeShared := fun P => (P256.encodeXCoord P.toCarrier.val).getD []
 
 def byteKDFSHA512 : KDF.ByteKDF where
@@ -1473,12 +1493,13 @@ def evalRow (cols : List String) : Except FailureRecord String :=
     let enc := Protocols.SFrame.encodeHeader h
     let dec := Protocols.SFrame.decodeHeader (hexToBytes encH)
     let stream := Protocols.SFrame.parseHeader (hexToBytes encH ++ [0xaa])
-    if bytesToHex enc == encH && dec == some h && stream == some (h, [0xaa]) then
+    if enc.map bytesToHex == some encH && dec == some h && stream == some (h, [0xaa]) then
       .ok "rfc9605_sframe"
     else
       .error ⟨"rfc9605_sframe", "header_ok", cid,
         "CslibFrontier/Crypto/Protocols/SFrame/Spec.lean",
-        "Cslib.Crypto.Protocols.SFrame.encodeHeader", 335, encH, bytesToHex enc⟩
+        "Cslib.Crypto.Protocols.SFrame.encodeHeader", 380, encH,
+        match enc with | some b => bytesToHex b | none => "none"⟩
 
   | "rfc9605_sframe" :: "header_reject" :: cid :: badH :: _ =>
     let dec := Protocols.SFrame.decodeHeader (hexToBytes badH)
@@ -1533,7 +1554,8 @@ def evalRow (cols : List String) : Except FailureRecord String :=
           some ⟨hexToBytes sfKeyH, sfSalt⟩ &&
         Protocols.SFrame.deriveNonce suite.nonceLen sfSalt ctr ==
           some (hexToBytes nonceH) &&
-        Protocols.SFrame.frameAAD (Protocols.SFrame.encodeHeader h) metaB == hexToBytes aadH &&
+        ((Protocols.SFrame.encodeHeader h).map fun hdr =>
+          Protocols.SFrame.frameAAD hdr metaB) == some (hexToBytes aadH) &&
         (Protocols.SFrame.ratchetBaseKey suite baseK).length == suite.hashLen
       let frameOk :=
         if suite.isCtrHmac then

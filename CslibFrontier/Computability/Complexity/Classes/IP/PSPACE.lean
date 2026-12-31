@@ -11,12 +11,14 @@ public import CslibFrontier.Computability.Complexity.Classes.IP.GameTree
 public import CslibFrontier.Computability.Complexity.Classes.IP.Simulation
 public import CslibFrontier.Computability.Complexity.Classes.Space
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+public import CslibFrontier.Foundations.Data.BitString.List.WordCode
 import CslibFrontier.Computability.Complexity.Classes.Inclusions
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryOrder
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.WordCode
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatPower
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.Plain
 import CslibFrontier.Foundations.Analysis.ENNRealNatDiv
@@ -75,8 +77,8 @@ The converse inclusion `PSPACE ⊆ IP` (`Cslib.Complexity.PSPACE_subset_IP`), an
 
 ## Main definitions
 
-* `Cslib.Complexity.Interaction.decodeWord`, `Cslib.Complexity.Interaction.firstCode`,
-  `Cslib.Complexity.Interaction.lastCode`: the codes of the short words.
+* `Cslib.Complexity.Interaction.firstCode`, `Cslib.Complexity.Interaction.lastCode`: the first
+  and the last code of the short words (`Cslib.BitString.encodeWord`).
 * `Cslib.Complexity.Interaction.leafValue`: the leaf values, the accepting programs.
 * `Cslib.Complexity.Interaction.evalStepWith`, `Cslib.Complexity.Interaction.evaluateWith`: the
   evaluation of a game tree with given leaf values.
@@ -114,36 +116,13 @@ The converse inclusion `PSPACE ⊆ IP` (`Cslib.Complexity.PSPACE_subset_IP`), an
 namespace Cslib.Complexity.Interaction
 
 open Finset
-open Cslib.BitString (increment lsbValue)
+open Cslib.BitString (increment lsbValue decodeWord encodeWord decodeWord_encodeWord
+  length_encodeWord length_decodeWord_le)
 
 /-! ### Enumerating the short words -/
 
-/-- The word coded by `u`: what follows its first `true`. -/
-def decodeWord (u : List Bool) : List Bool := u.drop (u.idxOf true + 1)
-
-/-- The code of a word `w` of length at most `L` among the words of length `L + 1`: `L - |w|`
-zeros, a one, then `w`. -/
-def encodeWord (L : ℕ) (w : List Bool) : List Bool :=
-  List.replicate (L - w.length) false ++ true :: w
-
-/-- Decoding inverts coding. -/
-theorem decodeWord_encodeWord (L : ℕ) (w : List Bool) : decodeWord
-    (encodeWord L w) = w := by
-  simp [decodeWord, encodeWord, List.idxOf_true_replicate_false_append, List.drop_append]
-
-/-- The code of a word of length at most `L` has length `L + 1`. -/
-theorem length_encodeWord {L : ℕ} {w : List Bool} (hw : w.length ≤ L) :
-    (encodeWord L w).length = L + 1 := by
-  enc_len [encodeWord]
-
 private theorem true_mem_encodeWord (L : ℕ) (w : List Bool) : true ∈ encodeWord L w := by
   simp [encodeWord]
-
-/-- Any word decoded from a code of length `L + 1` has length at most `L`. -/
-theorem length_decodeWord_le {L : ℕ} {u : List Bool} (hu : u.length = L + 1) :
-    (decodeWord u).length ≤ L := by
-  simp only [decodeWord, List.length_drop]
-  lia
 
 /-- A word with a `true` is its first `true` preceded by zeros and followed by its decoding. -/
 private theorem eq_replicate_append_decodeWord {u : List Bool} (ht : true ∈ u) :
@@ -212,7 +191,7 @@ theorem image_decodeWord_iterate_firstCode :
       BitString.shortWords L := by
   ext w
   simp only [mem_image, mem_range, BitString.mem_shortWords]
-  refine ⟨fun ⟨i, hi, hw⟩ => hw ▸ length_decodeWord_le (lsbValue_iterate_firstCode hi).2,
+  refine ⟨fun ⟨i, hi, hw⟩ => hw ▸ length_decodeWord_le (lsbValue_iterate_firstCode hi).2.le,
     fun hw => ?_⟩
   have hlen := length_encodeWord hw
   have hlt := hlen ▸ BitString.lsbValue_lt (encodeWord L w)
@@ -325,15 +304,10 @@ section PolyTime
 
 open _root_.Turing _root_.Turing.MultiTapeTM ComputableInPolyTime
 
-/-- Decoding a word is polynomial-time. -/
-theorem computableInPolyTime_decodeWord :
-    ComputableInPolyTime decodeWord encBits encBits := by
-  fun_prop [decodeWord]
-
 /-- Decoding a history is polynomial-time. -/
 private theorem computableInPolyTime_decodeHistory :
     ComputableInPolyTime decodeHistory (encList (encProd encBits encBits)) encHistory := by
-  have hd := computableInPolyTime_decodeWord
+  have hd := bitsDecodeWord
   fun_prop [decodeHistory]
 
 end PolyTime

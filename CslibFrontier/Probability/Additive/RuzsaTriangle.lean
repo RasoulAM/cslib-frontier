@@ -14,12 +14,6 @@ public import Mathlib.Algebra.Group.Subgroup.Defs
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.RealExpect
-import CslibFrontier.Tactic.PMFSwap
-import CslibFrontier.Tactic.SumRing
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Data.Fintype.BigOperators
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Entropic Ruzsa Distance and the Entropic Ruzsa Triangle Inequality
@@ -114,70 +108,63 @@ section BasicRuzsa
 
 variable {G : Type*} [AddGroup G] [Finite G]
 
+private theorem entropy_sub_comm (p q : PMF G) :
+    entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) =
+      entropy ((q.bind fun b => p.map (b, ·)).map fun yx => yx.1 - yx.2) := by
+  rw [← entropy_map_of_injective _ neg_injective]
+  congr 1
+  simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, neg_sub]
+  exact PMF.bind_comm p q fun a b => PMF.pure (b - a)
+
 /-- Symmetry of the entropic Ruzsa distance over any finite additive group:
 `d[X; Y] = d[Y; X]`. -/
 theorem ruzsaDist_symm (p q : PMF G) : ruzsaDist p q = ruzsaDist q p := by
-  have hsub : entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) =
-      entropy ((q.bind fun b => p.map (b, ·)).map fun yx => yx.1 - yx.2) := by
-    rw [← entropy_map_of_injective
-      ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) neg_injective]
-    congr 1
-    simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, neg_sub]
-    exact PMF.bind_comm p q (fun a b => PMF.pure (b - a))
-  rw [ruzsaDist, ruzsaDist, hsub, add_comm (entropy p) (entropy q)]
+  rw [ruzsaDist, ruzsaDist, entropy_sub_comm, add_comm (entropy p)]
 
 /-- Lower bound `H(X) ≤ H(X - Y)` for independent group-valued random variables. -/
 theorem entropy_le_entropy_sub_left (p q : PMF G) :
     entropy p ≤ entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) := by
-  have h1 : entropy p + entropy q = entropy (p.bind fun a => q.map (a, ·)) :=
-    (entropy_prod p q).symm
-  have h2 : entropy (p.bind fun a => q.map (a, ·)) =
-      entropy ((p.bind fun a => q.map (a, ·)).map fun xy => (xy.2, xy.1 - xy.2)) := by
-    refine (entropy_map_of_injective (p.bind fun a => q.map (a, ·))
-      (f := fun xy => (xy.2, xy.1 - xy.2)) ?_).symm
-    intro ⟨x₁, y₁⟩ ⟨x₂, y₂⟩ h
-    simp only [Prod.mk.injEq] at h
-    rcases h with ⟨rfl, hsub⟩
+  let j := (p.bind fun a => q.map (a, ·)).map fun xy => (xy.2, xy.1 - xy.2)
+  have hinj : Function.Injective fun xy : G × G => (xy.2, xy.1 - xy.2) := by
+    rintro ⟨x₁, y₁⟩ ⟨x₂, y₂⟩ h
+    obtain ⟨rfl, hsub⟩ := Prod.mk.inj h
     exact Prod.ext (sub_left_inj.mp hsub) rfl
-  have h3 := entropy_le_entropy_map_fst_add_entropy_map_snd
-    ((p.bind fun a => q.map (a, ·)).map fun xy => (xy.2, xy.1 - xy.2))
-  have hfst :
-      ((p.bind fun a => q.map (a, ·)).map fun xy => (xy.2, xy.1 - xy.2)).map Prod.fst = q := by
-    pmf_swap
-  simp only [hfst, PMF.map_comp, Function.comp_def] at h3
-  linarith
+  have hfst : j.map Prod.fst = q := by
+    simp only [j, PMF.map_comp, PMF.map_bind, Function.comp_def, PMF.bind_const]
+    exact PMF.map_id q
+  have hsubadd := entropy_le_entropy_map_fst_add_entropy_map_snd j
+  rw [hfst, entropy_map_of_injective _ hinj, entropy_prod, add_comm (entropy p)] at hsubadd
+  simpa only [j, PMF.map_comp, Function.comp_def] using le_of_add_le_add_left hsubadd
 
 /-- Lower bound `H(Y) ≤ H(X - Y)` for independent group-valued random variables. -/
 theorem entropy_le_entropy_sub_right (p q : PMF G) :
-    entropy q ≤ entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) := by
-  have hsym : entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) =
-      entropy ((q.bind fun a => p.map (a, ·)).map fun yx => yx.1 - yx.2) := by
-    have hr := ruzsaDist_symm p q
-    simp only [ruzsaDist] at hr
-    linarith
-  rw [hsym]
-  exact entropy_le_entropy_sub_left q p
+    entropy q ≤ entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) :=
+  (entropy_sub_comm p q).symm ▸ entropy_le_entropy_sub_left q p
 
 /-- Nonnegativity of the entropic Ruzsa distance: `0 ≤ d[X; Y]`. -/
-theorem ruzsaDist_nonneg (p q : PMF G) : 0 ≤ ruzsaDist p q := by
-  rw [ruzsaDist]
-  linarith [entropy_le_entropy_sub_left p q, entropy_le_entropy_sub_right p q]
+theorem ruzsaDist_nonneg (p q : PMF G) : 0 ≤ ruzsaDist p q :=
+  sub_nonneg.mpr <| (div_le_iff₀ zero_lt_two).mpr <| by
+    rw [mul_two]
+    exact add_le_add (entropy_le_entropy_sub_left p q) (entropy_le_entropy_sub_right p q)
 
 /-- Entropy difference bound: `|H(X) - H(Y)| ≤ 2 * d[X; Y]`. -/
 theorem abs_entropy_sub_le_two_mul_ruzsaDist (p q : PMF G) :
     |entropy p - entropy q| ≤ 2 * ruzsaDist p q := by
-  rw [ruzsaDist, abs_le]
-  constructor <;> linarith [entropy_le_entropy_sub_left p q, entropy_le_entropy_sub_right p q]
+  have hL := sub_nonneg.mpr (entropy_le_entropy_sub_left p q)
+  have hR := sub_nonneg.mpr (entropy_le_entropy_sub_right p q)
+  rw [← sub_sub_sub_cancel_left (entropy q) (entropy p)
+    (entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2)),
+    abs_sub_comm]
+  refine (abs_sub _ _).trans_eq ?_
+  rw [abs_of_nonneg hL, abs_of_nonneg hR, ruzsaDist, mul_sub, mul_div_cancel₀ _ two_ne_zero,
+    two_mul, sub_add_sub_comm]
 
 /-- Point-mass Ruzsa distance on the left: `d[g; Y] = H(Y) / 2`. -/
 @[simp] theorem ruzsaDist_pure_left (g : G) (q : PMF G) :
     ruzsaDist (PMF.pure g) q = entropy q / 2 := by
-  have hmap : ((PMF.pure g).bind fun a => q.map (a, ·)).map (fun xy => xy.1 - xy.2) =
-      q.map (g - ·) := by
-    pmf_swap
-  rw [ruzsaDist, hmap, entropy_pure, zero_add,
-    entropy_map_of_injective q (fun y₁ y₂ h => sub_right_inj.mp h)]
-  ring
+  simp only [ruzsaDist, PMF.pure_bind, PMF.map_comp, Function.comp_def]
+  rw [entropy_map_of_injective q (fun _ _ h => sub_right_inj.mp h), entropy_pure, zero_add,
+    sub_half]
 
 /-- Point-mass Ruzsa distance on the right: `d[X; g] = H(X) / 2`. -/
 @[simp] theorem ruzsaDist_pure_right (p : PMF G) (g : G) :
@@ -194,12 +181,8 @@ theorem ruzsaDist_bitString_add_eq {n : ℕ} (p q : PMF (BitString n)) :
     ruzsaDist p q =
       entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 + xy.2) -
         (entropy p + entropy q) / 2 := by
-  have hsub : (fun xy : BitString n × BitString n => xy.1 - xy.2) =
-      fun xy => xy.1 + xy.2 := by
-    funext ⟨x, y⟩
-    funext i
-    simp only [Pi.sub_apply, Pi.add_apply]
-    cases x i <;> cases y i <;> rfl
+  have hsub : (fun xy : BitString n × BitString n => xy.1 - xy.2) = fun xy => xy.1 + xy.2 :=
+    funext fun ⟨x, y⟩ => funext fun i => by cases x i <;> cases y i <;> rfl
   rw [ruzsaDist, hsub]
 
 /-- Ruzsa distance to the full uniform distribution on a nonempty finite additive group equals
@@ -208,101 +191,45 @@ theorem ruzsaDist_uniformOfFintype_right [Fintype G] [Nonempty G] (p : PMF G) :
     ruzsaDist p (PMF.uniformOfFintype G) = (Real.logb 2 (Fintype.card G) - entropy p) / 2 := by
   have hconv : (p.bind fun a => (PMF.uniformOfFintype G).map (a, ·)).map (fun xy => xy.1 - xy.2) =
       PMF.uniformOfFintype G := by
-    classical
-    ext z
-    rw [PMF.map_apply, tsum_fintype, Fintype.sum_prod_type]
-    have hrow : ∀ x : G,
-        (∑ y : G, if z = x - y then
-            (p.bind fun a => (PMF.uniformOfFintype G).map (a, ·)) (x, y) else 0) =
-          p x * (Fintype.card G : ℝ≥0∞)⁻¹ := by
-      intro x
-      have hxz : x - (-z + x) = z := by
-        rw [sub_eq_add_neg, neg_add_rev, neg_neg, add_neg_cancel_left]
-      rw [Finset.sum_eq_single (-z + x)]
-      · simp only [hxz, ↓reduceIte, bind_map_prodMk_apply, PMF.uniformOfFintype_apply]
-      · intro y _ hy
-        rw [ite_eq_right]
-        intro hzx
-        exact False.elim (hy (by rw [eq_add_of_sub_eq hzx.symm, neg_add_cancel_left]))
-      · intro hmem
-        exact False.elim (hmem (Finset.mem_univ _))
-    rw [Finset.sum_congr rfl fun x _ => hrow x, ← Finset.sum_mul]
-    have hsum : ∑ x : G, p x = 1 := by simpa only [tsum_fintype] using p.tsum_coe
-    rw [hsum, one_mul, PMF.uniformOfFintype_apply]
-  rw [ruzsaDist, hconv, entropy_uniform]
-  ring
+    simp only [PMF.map_bind, PMF.map_comp, Function.comp_def]
+    have hshift (a : G) : (PMF.uniformOfFintype G).map (a - ·) = PMF.uniformOfFintype G := by
+      ext z
+      rw [show (fun x => a - x) = (Equiv.subLeft a) from rfl, map_equiv_apply,
+        PMF.uniformOfFintype_apply, PMF.uniformOfFintype_apply]
+    simp only [hshift, PMF.bind_const]
+  rw [ruzsaDist, hconv, entropy_uniform, add_comm (entropy p), add_div, sub_add_eq_sub_sub,
+    sub_half, ← sub_div]
 
 /-- Uniform distribution on any finite subgroup has self-Ruzsa distance `0`. -/
 theorem ruzsaDist_uniformOfFinset_subgroup (H : AddSubgroup G)
     (s : Finset G) (hs : (s : Set G) = (H : Set G)) (hne : s.Nonempty) :
     ruzsaDist (PMF.uniformOfFinset s hne) (PMF.uniformOfFinset s hne) = 0 := by
   classical
-  have hmem_iff : ∀ g : G, g ∈ s ↔ g ∈ H := fun g => by
-    rw [← Finset.mem_coe, hs, SetLike.mem_coe]
+  have hmem (g : G) : g ∈ s ↔ g ∈ H := by rw [← Finset.mem_coe, hs, SetLike.mem_coe]
   let u := PMF.uniformOfFinset s hne
   have hconv : (u.bind fun a => u.map (a, ·)).map (fun xy => xy.1 - xy.2) = u := by
-    let := Fintype.ofFinite G
+    simp only [PMF.map_bind, PMF.map_comp, Function.comp_def]
     ext z
-    rw [PMF.map_apply, tsum_fintype, Fintype.sum_prod_type]
-    by_cases hz : z ∈ s
-    · have hzH : z ∈ H := (hmem_iff z).mp hz
-      have hrow : ∀ x : G,
-          (∑ y : G, if z = x - y then (u.bind fun a => u.map (a, ·)) (x, y) else 0) =
-            if x ∈ s then (s.card : ℝ≥0∞)⁻¹ * (s.card : ℝ≥0∞)⁻¹ else 0 := by
-        intro x
-        have hxz_eq : x - (-z + x) = z := by
-          rw [sub_eq_add_neg, neg_add_rev, neg_neg, add_neg_cancel_left]
-        rw [Finset.sum_eq_single (-z + x)]
-        · by_cases hx : x ∈ s
-          · have hxz : -z + x ∈ s :=
-              (hmem_iff _).mpr (H.add_mem (H.neg_mem hzH) ((hmem_iff x).mp hx))
-            simp only [hxz_eq, ↓reduceIte, bind_map_prodMk_apply, u, PMF.uniformOfFinset_apply, hx,
-              hxz]
-          · simp only [hxz_eq, ↓reduceIte, bind_map_prodMk_apply, u, PMF.uniformOfFinset_apply, hx,
-              zero_mul]
-        · intro y _ hy
-          rw [ite_eq_right]
-          intro hzx
-          exact False.elim (hy (by rw [eq_add_of_sub_eq hzx.symm, neg_add_cancel_left]))
-        · intro hmem
-          exact False.elim (hmem (Finset.mem_univ _))
-      rw [Finset.sum_congr rfl fun x _ => hrow x]
-      simp only [Finset.sum_ite_mem, Finset.univ_inter, Finset.sum_const, nsmul_eq_mul,
-        ← mul_assoc]
-      rw [ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr hne.card_ne_zero) (ENNReal.natCast_ne_top _),
-        one_mul, PMF.uniformOfFinset_apply, ite_eq_left hz]
-    · have hzH : z ∉ H := fun h => hz ((hmem_iff z).mpr h)
-      have hzero : ∀ x y : G, (if z = x - y then (u.bind fun a => u.map (a, ·)) (x, y) else 0) =
-          0 := by
-        intro x y
-        split_ifs with hzx
-        · simp only [bind_map_prodMk_apply, u, PMF.uniformOfFinset_apply]
-          by_cases hx : x ∈ s
-          · have hy : y ∉ s := fun hy =>
-              hzH (hzx ▸ H.sub_mem ((hmem_iff x).mp hx) ((hmem_iff y).mp hy))
-            simp only [hy, ↓reduceIte, mul_zero]
-          · simp only [hx, ↓reduceIte, zero_mul]
-        · rfl
-      rw [Finset.sum_congr rfl fun x _ => Finset.sum_congr rfl fun y _ => hzero x y]
-      simp only [Finset.sum_const_zero, u, PMF.uniformOfFinset_apply, ite_eq_right hz]
-  rw [ruzsaDist, hconv]
-  ring
+    rw [PMF.bind_apply]
+    have hterm (a : G) : u a * (u.map (a - ·)) z = u a * u z := by
+      by_cases ha : a ∈ s
+      · congr 1
+        rw [show (fun x => a - x) = (Equiv.subLeft a) from rfl, map_equiv_apply]
+        have haH : a ∈ H := (hmem a).mp ha
+        have hiff : (Equiv.subLeft a).symm z ∈ s ↔ z ∈ s := by
+          rw [hmem, hmem]
+          exact ⟨fun h => (Equiv.subLeft a).apply_symm_apply z ▸ H.sub_mem haH h,
+            fun hz => H.add_mem (H.neg_mem hz) haH⟩
+        simp only [u, PMF.uniformOfFinset_apply, hiff]
+      · simp only [u, PMF.uniformOfFinset_apply, ha, ↓reduceIte, zero_mul]
+    rw [tsum_congr hterm, ENNReal.tsum_mul_right, u.tsum_coe, one_mul]
+  rw [ruzsaDist, hconv, add_div, add_halves, sub_self]
 
 end BasicRuzsa
 
 section TriangleInequality
 
 variable {G : Type*} [AddGroup G] [Finite G]
-
-omit [AddGroup G] [Finite G] in
-private theorem bind_pair_assoc_marginals (p q r : PMF G) :
-    (p.bind fun a => (q.bind fun b => r.map (b, ·)).map (a, ·)).map (fun t => (t.1, t.2.2)) =
-        (p.bind fun a => r.map (a, ·)) ∧
-      (p.bind fun a => (q.bind fun b => r.map (b, ·)).map (a, ·)).map (fun t => (t.1, t.2.1)) =
-        (p.bind fun a => q.map (a, ·)) ∧
-      (p.bind fun a => (q.bind fun b => r.map (b, ·)).map (a, ·)).map (fun t => (t.2.1, t.2.2)) =
-        (q.bind fun b => r.map (b, ·)) :=
-  ⟨by pmf_swap, by pmf_swap, by pmf_swap⟩
 
 /-- Submodularity entropy inequality for independent random variables `X ~ p, Y ~ q, Z ~ r`
 over any finite additive group: `H(X - Z) + H(Y) ≤ H(X - Y) + H(Y - Z)`. -/
@@ -311,78 +238,59 @@ theorem entropy_sub_add_entropy_le (p q r : PMF G) :
       entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) +
         entropy ((q.bind fun a => r.map (a, ·)).map fun yz => yz.1 - yz.2) := by
   let ν : PMF (G × G × G) := p.bind fun a => (q.bind fun b => r.map (b, ·)).map (a, ·)
-  obtain ⟨hmap_pr, hmap_pq, hmap_qr⟩ := bind_pair_assoc_marginals p q r
-  have hcond := conditionalEntropy_map_fst_ge
-    (ν.map fun t => ((t.1, t.2.2), t.1 - t.2.1))
-    (fun xz : G × G => xz.1 - xz.2)
-  have h1 : entropy (ν.map fun t => (t.1, t.2.2)) = entropy p + entropy r := by
-    rw [hmap_pr, entropy_prod]
-  have h2 : entropy (ν.map fun t => ((t.1, t.2.2), t.1 - t.2.1)) =
-      entropy p + entropy r + entropy q := by
-    have heinj : Function.Injective (fun t : G × G × G => ((t.1, t.2.2), t.1 - t.2.1)) := by
-      intro ⟨x₁, y₁, z₁⟩ ⟨x₂, y₂, z₂⟩ h
-      simp only [Prod.mk.injEq] at h
-      rcases h with ⟨⟨rfl, rfl⟩, hsub⟩
-      exact Prod.ext rfl (Prod.ext (sub_right_inj.mp hsub) rfl)
-    have htriple : entropy ν = entropy p + entropy q + entropy r := by
-      rw [show ν = p.bind fun a => (q.bind fun b => r.map (b, ·)).map (a, ·) from rfl,
-        entropy_prod, entropy_prod]
-      ring
-    rw [entropy_map_of_injective ν heinj, htriple]
-    ring
+  have hmap_pr : ν.map (fun t => (t.1, t.2.2)) = p.bind fun a => r.map (a, ·) := by
+    simp only [ν, PMF.map_bind, PMF.map_comp, Function.comp_def, PMF.bind_const]
+  have hmap_pq : ν.map (fun t => (t.1, t.2.1)) = p.bind fun a => q.map (a, ·) :=
+    (PMF.map_bind _ _ _).trans <| congrArg (PMF.bind p) <| funext fun a =>
+      (PMF.map_comp _ _ _).trans <|
+        (PMF.map_comp Prod.fst _ (a, ·)).symm.trans (congrArg _ (map_fst_bind_pair _ _))
+  have hmap_qr : ν.map (fun t => (t.2.1, t.2.2)) = q.bind fun b => r.map (b, ·) := by
+    simp only [ν, PMF.map_bind, PMF.map_comp, Function.comp_def, PMF.bind_const]
+  have heinj : Function.Injective fun t : G × G × G => ((t.1, t.2.2), t.1 - t.2.1) := by
+    rintro ⟨x₁, y₁, z₁⟩ ⟨x₂, y₂, z₂⟩ h
+    obtain ⟨hxz, hsub⟩ := Prod.mk.inj h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj hxz
+    exact Prod.ext rfl (Prod.ext (sub_right_inj.mp hsub) rfl)
+  have hpair_inj : Function.Injective fun uv : G × G => (uv.1 + uv.2, uv.1) := by
+    rintro ⟨u₁, v₁⟩ ⟨u₂, v₂⟩ h
+    obtain ⟨hadd, rfl⟩ := Prod.mk.inj h
+    exact Prod.ext rfl (add_left_cancel hadd)
   have h3 : entropy (ν.map fun t => (t.1 - t.2.2, t.1 - t.2.1)) ≤
       entropy ((p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2) +
         entropy ((q.bind fun a => r.map (a, ·)).map fun yz => yz.1 - yz.2) := by
-    let e : G × G ≃ G × G :=
-      { toFun := fun uv => (uv.1 + uv.2, uv.1)
-        invFun := fun wu => (wu.2, -wu.2 + wu.1)
-        left_inv := fun ⟨u, v⟩ => by simp only [neg_add_cancel_left]
-        right_inv := fun ⟨w, u⟩ => by simp only [add_neg_cancel_left] }
     have hmap_eq : (ν.map fun t => (t.1 - t.2.2, t.1 - t.2.1)) =
-        (ν.map fun t => (t.1 - t.2.1, t.2.1 - t.2.2)).map e := by
+        (ν.map fun t => (t.1 - t.2.1, t.2.1 - t.2.2)).map fun uv => (uv.1 + uv.2, uv.1) := by
       rw [PMF.map_comp]
-      congr 1
-      funext ⟨x, y, z⟩
-      exact Prod.ext (sub_add_sub_cancel x y z).symm rfl
-    have hsubadd := entropy_le_entropy_map_fst_add_entropy_map_snd
-      (ν.map fun t => (t.1 - t.2.1, t.2.1 - t.2.2))
-    have hfst_pq : (ν.map fun t => (t.1 - t.2.1, t.2.1 - t.2.2)).map Prod.fst =
-        (p.bind fun a => q.map (a, ·)).map fun xy => xy.1 - xy.2 := by
-      rw [← hmap_pq, PMF.map_comp, PMF.map_comp]; rfl
-    have hsnd_qr : (ν.map fun t => (t.1 - t.2.1, t.2.1 - t.2.2)).map Prod.snd =
-        (q.bind fun a => r.map (a, ·)).map fun yz => yz.1 - yz.2 := by
-      rw [← hmap_qr, PMF.map_comp, PMF.map_comp]; rfl
-    rw [hmap_eq, entropy_map_of_injective _ e.injective]
-    rw [hfst_pq, hsnd_qr] at hsubadd
-    exact hsubadd
-  have h4 : ν.map (fun t => t.1 - t.2.2) =
-      (p.bind fun a => r.map (a, ·)).map fun xz => xz.1 - xz.2 := by
-    rw [← hmap_pr, PMF.map_comp]; rfl
+      exact congrArg (PMF.map · ν)
+        (funext fun ⟨x, y, z⟩ => Prod.ext (sub_add_sub_cancel x y z).symm rfl)
+    rw [hmap_eq, entropy_map_of_injective _ hpair_inj]
+    simpa only [← hmap_pq, ← hmap_qr, PMF.map_comp, Function.comp_def] using
+      entropy_le_entropy_map_fst_add_entropy_map_snd
+        (ν.map fun t => (t.1 - t.2.1, t.2.1 - t.2.2))
+  have hcond := conditionalEntropy_map_fst_ge
+    (ν.map fun t => ((t.1, t.2.2), t.1 - t.2.1)) (fun xz : G × G => xz.1 - xz.2)
   simp only [conditionalEntropy, PMF.map_comp, Function.comp_def] at hcond
-  rw [h1, h2, h4] at hcond
-  linarith
+  rw [entropy_map_of_injective ν heinj, hmap_pr, entropy_prod, entropy_prod, entropy_prod,
+    add_left_comm (entropy p), add_sub_cancel_right] at hcond
+  rw [← hmap_pr, PMF.map_comp]
+  exact le_sub_iff_add_le'.mp (hcond.trans (sub_le_sub_right h3 _))
 
 /-- **Entropic Ruzsa triangle inequality:** for any independent distributions `p, q, r : PMF G`
 over a finite additive group, `d[X; Z] ≤ d[X; Y] + d[Y; Z]`. -/
 theorem ruzsaDist_triangle (p q r : PMF G) :
     ruzsaDist p r ≤ ruzsaDist p q + ruzsaDist q r := by
-  simp only [ruzsaDist]
-  linarith [entropy_sub_add_entropy_le p q r]
+  have halg (a b x y z : ℝ) :
+      (a - (x + y) / 2) + (b - (y + z) / 2) = a + b - y - (x + z) / 2 := by
+    rw [sub_add_sub_comm, ← add_div, add_comm y z, add_add_add_comm, add_div, add_div y,
+      add_halves, sub_add_eq_sub_sub, sub_right_comm]
+  exact (sub_le_sub_right (le_sub_iff_add_le.mpr (entropy_sub_add_entropy_le p q r))
+    ((entropy p + entropy r) / 2)).trans_eq (halg _ _ _ _ _).symm
 
 end TriangleInequality
 
 section ConditionalRuzsa
 
 variable {α β γ G : Type*}
-
-private theorem condRuzsaDist_map_eq_bind [Sub G]
-    (j₁ : PMF (α × G)) (j₂ : PMF (β × G)) :
-    ((j₁.bind fun a => j₂.map (a, ·)).map fun ((u, x), (v, y)) => ((u, v), x - y)) =
-      ((j₁.map Prod.fst).bind fun a => (j₂.map Prod.fst).map (a, ·)).bind fun uv =>
-        (((conditionalSnd j₁ uv.1).bind fun a => (conditionalSnd j₂ uv.2).map (a, ·)).map
-          fun xy => xy.1 - xy.2).map (uv, ·) := by
-  conv_lhs => rw [← bind_conditionalSnd j₁, ← bind_conditionalSnd j₂]
-  pmf_swap
 
 /-- Conditional Ruzsa distance equals the expectation over `(u, v)` of the pairwise Ruzsa
 distances of the conditional fibers `(X | U = u)` and `(Y | V = v)`. -/
@@ -392,24 +300,38 @@ theorem condRuzsaDist_eq_sum [Fintype α] [Fintype β] [Sub G] [Finite G]
       ∑ u : α, ((j₁.map Prod.fst) u).toReal *
         ∑ v : β, ((j₂.map Prod.fst) v).toReal *
           ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₂ v) := by
-  rw [condRuzsaDist, condRuzsaDist_map_eq_bind, conditionalEntropy_bind_pair, Fintype.sum_prod_type]
-  simp only [bind_map_prodMk_apply, ENNReal.toReal_mul, mul_assoc]
-  rw [conditionalEntropy_eq_sum j₁, conditionalEntropy_eq_sum j₂]
-  simp only [ruzsaDist, mul_sub, Finset.sum_sub_distrib, ← Finset.mul_sum]
-  have hleft :
-      ∑ u : α, ((j₁.map Prod.fst) u).toReal *
-          ∑ v : β, ((j₂.map Prod.fst) v).toReal *
-            ((entropy (conditionalSnd j₁ u) + entropy (conditionalSnd j₂ v)) / 2) =
-        (∑ u : α, ((j₁.map Prod.fst) u).toReal * entropy (conditionalSnd j₁ u) +
-          ∑ v : β, ((j₂.map Prod.fst) v).toReal * entropy (conditionalSnd j₂ v)) / 2 := by
-    conv_rhs =>
-      enter [1, 1]
-      rw [← mul_one (∑ u, _), ← sum_toReal (j₂.map Prod.fst)]
-    conv_rhs =>
-      enter [1, 2]
-      rw [← mul_one (∑ v, _), ← sum_toReal (j₁.map Prod.fst)]
-    sum_ring
-  rw [hleft]
+  have hbind :
+      ((j₁.bind fun a => j₂.map (a, ·)).map fun ((u, x), (v, y)) => ((u, v), x - y)) =
+        ((j₁.map Prod.fst).bind fun a => (j₂.map Prod.fst).map (a, ·)).bind fun uv =>
+          (((conditionalSnd j₁ uv.1).bind fun a => (conditionalSnd j₂ uv.2).map (a, ·)).map
+            fun xy => xy.1 - xy.2).map (uv, ·) := by
+    classical
+    let := Fintype.ofFinite G
+    ext ⟨uv, z⟩
+    rw [bind_map_prodMk_apply, bind_map_prodMk_apply, PMF.map_apply,
+      PMF.map_apply (f := fun xy : G × G => xy.1 - xy.2),
+      ← (Equiv.prodProdProdComm α β G G).tsum_eq,
+      ← ENNReal.tsum_mul_left, tsum_fintype, tsum_fintype, Fintype.sum_prod_type]
+    rw [Finset.sum_eq_single uv
+      (fun _ _ h => by
+        simp only [Equiv.prodProdProdComm_apply, Prod.mk.injEq, h.symm, false_and,
+          ↓reduceIte, Finset.sum_const_zero])
+      (absurd (Finset.mem_univ uv))]
+    refine Finset.sum_congr rfl fun xy _ => ?_
+    simp only [Equiv.prodProdProdComm_apply, Prod.mk.injEq, true_and,
+      bind_map_prodMk_apply, mul_ite, mul_zero]
+    rw [mul_mul_mul_comm, marginal_mul_conditionalSnd, marginal_mul_conditionalSnd]
+  rw [condRuzsaDist, hbind, conditionalEntropy_bind_pair, Fintype.sum_prod_type,
+    conditionalEntropy_eq_sum j₁, conditionalEntropy_eq_sum j₂]
+  simp only [bind_map_prodMk_apply, ENNReal.toReal_mul, mul_assoc, ← Finset.mul_sum]
+  conv_rhs =>
+    enter [2, u]
+    rw [Finset.sum_congr rfl fun v _ => by rw [ruzsaDist, mul_sub], Finset.sum_sub_distrib,
+      mul_sub]
+  rw [Finset.sum_sub_distrib]
+  congr 1
+  simp only [add_div, mul_add, Finset.sum_add_distrib, sum_toReal_mul_const, Finset.sum_div,
+    mul_div_assoc]
 
 /-- Symmetry of conditional Ruzsa distance: `d[X | U; Y | V] = d[Y | V; X | U]`. -/
 theorem condRuzsaDist_symm [Finite α] [Finite β] [AddGroup G] [Finite G]
@@ -418,10 +340,10 @@ theorem condRuzsaDist_symm [Finite α] [Finite β] [AddGroup G] [Finite G]
   let := Fintype.ofFinite α
   let := Fintype.ofFinite β
   rw [condRuzsaDist_eq_sum, condRuzsaDist_eq_sum]
-  conv_lhs =>
-    enter [2, u, 2, 2, v, 2]
-    rw [ruzsaDist_symm]
-  sum_ring
+  simp only [Finset.mul_sum]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by
+    rw [mul_left_comm, ruzsaDist_symm]
 
 /-- Nonnegativity of conditional Ruzsa distance. -/
 theorem condRuzsaDist_nonneg [Finite α] [Finite β] [AddGroup G] [Finite G]
@@ -441,52 +363,15 @@ theorem condRuzsaDist_triangle [Finite α] [Finite β] [Finite γ] [AddGroup G] 
   let := Fintype.ofFinite β
   let := Fintype.ofFinite γ
   rw [condRuzsaDist_eq_sum, condRuzsaDist_eq_sum, condRuzsaDist_eq_sum]
-  have htri :
-      ∑ u : α, ((j₁.map Prod.fst) u).toReal *
-        ∑ v : β, ((j₂.map Prod.fst) v).toReal *
-          ∑ w : γ, ((j₃.map Prod.fst) w).toReal *
-            ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₃ w) ≤
-      ∑ u : α, ((j₁.map Prod.fst) u).toReal *
-        ∑ v : β, ((j₂.map Prod.fst) v).toReal *
-          ∑ w : γ, ((j₃.map Prod.fst) w).toReal *
-            (ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₂ v) +
-              ruzsaDist (conditionalSnd j₂ v) (conditionalSnd j₃ w)) := by
-    refine Finset.sum_le_sum fun u _ => mul_le_mul_of_nonneg_left ?_ ENNReal.toReal_nonneg
-    refine Finset.sum_le_sum fun v _ => mul_le_mul_of_nonneg_left ?_ ENNReal.toReal_nonneg
-    refine Finset.sum_le_sum fun w _ => mul_le_mul_of_nonneg_left ?_ ENNReal.toReal_nonneg
-    exact ruzsaDist_triangle _ _ _
-  have hlhs :
-      ∑ u : α, ((j₁.map Prod.fst) u).toReal *
-        ∑ v : β, ((j₂.map Prod.fst) v).toReal *
-          ∑ w : γ, ((j₃.map Prod.fst) w).toReal *
-            ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₃ w) =
-      ∑ u : α, ((j₁.map Prod.fst) u).toReal *
-        ∑ w : γ, ((j₃.map Prod.fst) w).toReal *
-          ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₃ w) :=
-    Finset.sum_congr rfl fun _ _ => by rw [sum_toReal_mul_const]
-  have hrhs :
-      ∑ u : α, ((j₁.map Prod.fst) u).toReal *
-        ∑ v : β, ((j₂.map Prod.fst) v).toReal *
-          ∑ w : γ, ((j₃.map Prod.fst) w).toReal *
-            (ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₂ v) +
-              ruzsaDist (conditionalSnd j₂ v) (conditionalSnd j₃ w)) =
-      (∑ u : α, ((j₁.map Prod.fst) u).toReal *
-        ∑ v : β, ((j₂.map Prod.fst) v).toReal *
-          ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₂ v)) +
-      (∑ v : β, ((j₂.map Prod.fst) v).toReal *
-        ∑ w : γ, ((j₃.map Prod.fst) w).toReal *
-          ruzsaDist (conditionalSnd j₂ v) (conditionalSnd j₃ w)) := by
-    have hinner (u : α) (v : β) :
-        ∑ w : γ, ((j₃.map Prod.fst) w).toReal *
-          (ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₂ v) +
-            ruzsaDist (conditionalSnd j₂ v) (conditionalSnd j₃ w)) =
-        ruzsaDist (conditionalSnd j₁ u) (conditionalSnd j₂ v) +
-          ∑ w : γ, ((j₃.map Prod.fst) w).toReal *
-            ruzsaDist (conditionalSnd j₂ v) (conditionalSnd j₃ w) := by
-      simp only [mul_add, Finset.sum_add_distrib, sum_toReal_mul_const]
-    simp_rw [hinner]
-    simp only [mul_add, Finset.sum_add_distrib, sum_toReal_mul_const]
-  linarith
+  refine (Finset.sum_congr rfl fun _ _ =>
+    congrArg _ (sum_toReal_mul_const (j₂.map Prod.fst) _).symm).trans_le ?_
+  refine (Finset.sum_le_sum fun _ _ => mul_le_mul_of_nonneg_left
+    (Finset.sum_le_sum fun v _ => mul_le_mul_of_nonneg_left
+      (Finset.sum_le_sum fun _ _ => mul_le_mul_of_nonneg_left
+        (ruzsaDist_triangle _ (conditionalSnd j₂ v) _) ENNReal.toReal_nonneg)
+      ENNReal.toReal_nonneg)
+    ENNReal.toReal_nonneg).trans_eq ?_
+  simp only [mul_add, Finset.sum_add_distrib, sum_toReal_mul_const]
 
 /-- Conditioning can increase Ruzsa distance by at most half the mutual information revealed
 about the two variables: `d[X | U; Y | V] ≤ d[X; Y] + (I(U; X) + I(V; Y)) / 2`. -/
@@ -495,23 +380,18 @@ theorem condRuzsaDist_le_ruzsaDist_add_half_mutualInfo [Finite α] [Finite β] [
     condRuzsaDist j₁ j₂ ≤
       ruzsaDist (j₁.map Prod.snd) (j₂.map Prod.snd) +
         (mutualInfo j₁ + mutualInfo j₂) / 2 := by
-  have hcond_le :
-      conditionalEntropy
-          ((j₁.bind fun a => j₂.map (a, ·)).map fun ((u, x), (v, y)) => ((u, v), x - y)) ≤
-        entropy
-          (((j₁.map Prod.snd).bind fun a => (j₂.map Prod.snd).map (a, ·)).map
-            fun xy => xy.1 - xy.2) := by
-    have h1 := conditionalEntropy_le_entropy_map_snd
-      ((j₁.bind fun a => j₂.map (a, ·)).map fun ((u, x), (v, y)) => ((u, v), x - y))
-    have hmap : ((j₁.bind fun a => j₂.map (a, ·)).map
-          fun ((u, x), (v, y)) => ((u, v), x - y)).map Prod.snd =
-        ((j₁.map Prod.snd).bind fun a => (j₂.map Prod.snd).map (a, ·)).map
-          fun xy => xy.1 - xy.2 := by
-      simp only [PMF.map_bind, PMF.bind_map, PMF.map_comp, Function.comp_def]
-    rwa [hmap] at h1
+  have hcond_le := conditionalEntropy_le_entropy_map_snd
+    ((j₁.bind fun a => j₂.map (a, ·)).map fun ((u, x), (v, y)) => ((u, v), x - y))
+  have hmap : ((j₁.bind fun a => j₂.map (a, ·)).map
+        fun ((u, x), (v, y)) => ((u, v), x - y)).map Prod.snd =
+      ((j₁.map Prod.snd).bind fun a => (j₂.map Prod.snd).map (a, ·)).map
+        fun xy => xy.1 - xy.2 := by
+    simp only [PMF.map_bind, PMF.bind_map, PMF.map_comp, Function.comp_def]
+  rw [hmap] at hcond_le
   rw [condRuzsaDist, ruzsaDist, mutualInfo_eq_entropy_map_snd_sub_conditionalEntropy j₁,
-    mutualInfo_eq_entropy_map_snd_sub_conditionalEntropy j₂]
-  linarith
+    mutualInfo_eq_entropy_map_snd_sub_conditionalEntropy j₂, sub_add_sub_comm, sub_div,
+    sub_add_sub_cancel]
+  exact sub_le_sub_right hcond_le _
 
 /-- Symmetry of shared-condition Ruzsa distance when both joint laws share the first marginal. -/
 theorem sameCondRuzsaDist_symm [Fintype α] [AddGroup G] [Finite G]

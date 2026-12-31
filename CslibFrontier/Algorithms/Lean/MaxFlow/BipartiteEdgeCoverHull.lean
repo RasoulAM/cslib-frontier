@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteDegreeCoverHull
 import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
-import CslibFrontier.Foundations.Analysis.Convex.GeneratorOptimum
 import Mathlib.Data.Matrix.Basic
 
 /-!
@@ -18,8 +17,9 @@ import Mathlib.Data.Matrix.Basic
 
 This independent formulation describes the convex hull of bipartite edge-cover indicators
 by support constraints, bounds in `[0, 1]`, and lower bounds on the row and column sums.
-The unit-demand specialization of the degree-cover hull gives the hull of edge-cover
-indicators and supports the feasibility and signed optimization results below.
+The unit-demand specialization of the degree-cover region gives both the convex hull and
+the exact extreme points. Every real linear objective on a nonempty region attains its
+minimum at an edge-cover indicator that is an extreme point.
 
 ## Main definitions
 
@@ -30,13 +30,16 @@ indicators and supports the feasibility and signed optimization results below.
 
 * `matchingIndicator_mem_edgeCoverPolytope_iff` characterizes feasible indicators.
 * `edgeCoverPolytope_eq_convexHull` identifies the region with the hull of edge-cover indicators.
+* `extremePoints_edgeCoverPolytope` identifies the extreme points with edge-cover indicators.
 * `edgeCoverPolytope_nonempty_iff` characterizes feasibility by the absence of isolated vertices.
+* `exists_edgeCover_extremePoint_isLeast` gives an extreme-point minimizer for a signed objective.
 * `exists_edgeCover_isLeast_iff` characterizes integral attainment for signed linear objectives.
 
 ## References
 
-* `degreeCoverPolytope_eq_convexHull` and `matchingIndicator_mem_degreeCoverPolytope_iff`
-  in `BipartiteDegreeCoverHull.lean`.
+* `degreeCoverPolytope_eq_convexHull`, `extremePoints_degreeCoverPolytope` and
+  `matchingIndicator_mem_degreeCoverPolytope_iff` in `BipartiteDegreeCoverHull.lean`.
+* `exists_degreeCover_extremePoint_isLeast` for linear attainment in the degree-cover region.
 -/
 
 public section
@@ -89,6 +92,13 @@ theorem edgeCoverPolytope_eq_convexHull (G : L × R → Bool) :
   simpa only [edgeCoverPolytope, isDegreeCover_one_iff] using
     degreeCoverPolytope_eq_convexHull G (fun _ => 1) (fun _ => 1)
 
+/-- The extreme points of the unit-box bipartite edge-cover polytope are exactly the
+indicators of edge covers. -/
+theorem extremePoints_edgeCoverPolytope (G : L × R → Bool) :
+    (edgeCoverPolytope G).extremePoints ℝ = matchingIndicator '' {M | IsEdgeCover G M} := by
+  simpa only [edgeCoverPolytope, isDegreeCover_one_iff] using
+    extremePoints_degreeCoverPolytope G (fun _ => 1) (fun _ => 1)
+
 omit [Fintype L] [Fintype R] [DecidableEq L] [DecidableEq R] in
 private theorem exists_edgeCover_iff [Finite L] [Finite R] (G : L × R → Bool) :
     (∃ M, IsEdgeCover G M) ↔ (∀ i, ∃ j, G (i, j) = true) ∧ (∀ j, ∃ i, G (i, j) = true) := by
@@ -115,6 +125,17 @@ theorem edgeCoverPolytope_nonempty_iff (G : L × R → Bool) :
   rw [edgeCoverPolytope_eq_convexHull, convexHull_nonempty_iff, Set.image_nonempty]
   exact exists_edgeCover_iff G
 
+/-- On a nonempty edge-cover region, a real linear objective attains its minimum at an
+edge-cover indicator that is an extreme point. The coefficients may have any sign. -/
+theorem exists_edgeCover_extremePoint_isLeast (G : L × R → Bool)
+    (objective : Matrix L R ℝ →ₗ[ℝ] ℝ) (hne : (edgeCoverPolytope G).Nonempty) :
+    ∃ M, IsEdgeCover G M ∧ matchingIndicator M ∈ (edgeCoverPolytope G).extremePoints ℝ ∧
+      IsLeast (objective '' edgeCoverPolytope G) (objective (matchingIndicator M)) := by
+  obtain ⟨M, hvertex, hmin⟩ :=
+    exists_degreeCover_extremePoint_isLeast G (fun _ => 1) (fun _ => 1) objective hne
+  exact ⟨M, (matchingIndicator_mem_edgeCoverPolytope_iff G M).mp (extremePoints_subset hvertex),
+    hvertex, hmin⟩
+
 /-- Every real linear objective has a minimum on the unit-box region at an edge-cover indicator
 exactly when the graph has no isolated vertices. The objective coefficients may have any sign. -/
 theorem exists_edgeCover_isLeast_iff (G : L × R → Bool)
@@ -122,15 +143,11 @@ theorem exists_edgeCover_isLeast_iff (G : L × R → Bool)
     (∃ M, IsEdgeCover G M ∧
       IsLeast (objective '' edgeCoverPolytope G) (objective (matchingIndicator M))) ↔
       (∀ i, ∃ j, G (i, j) = true) ∧ (∀ j, ∃ i, G (i, j) = true) := by
-  rw [← exists_edgeCover_iff G]
-  refine ⟨fun ⟨M, hM, _⟩ => ⟨M, hM⟩, ?_⟩
+  refine ⟨fun ⟨M, hM, _⟩ => (exists_edgeCover_iff G).mp ⟨M, hM⟩, ?_⟩
   intro h
-  obtain ⟨M, hM, hmin⟩ := Cslib.ForMathlib.exists_minimizing_index_convexHull
-    (Set.toFinite {M | IsEdgeCover G M}) h matchingIndicator objective
-  refine ⟨M, hM, ⟨⟨_, (matchingIndicator_mem_edgeCoverPolytope_iff G M).mpr hM, rfl⟩, ?_⟩⟩
-  rintro _ ⟨x, hx, rfl⟩
-  rw [edgeCoverPolytope_eq_convexHull] at hx
-  exact hmin x hx
+  obtain ⟨M, hM, _, hmin⟩ :=
+    exists_edgeCover_extremePoint_isLeast G objective ((edgeCoverPolytope_nonempty_iff G).mpr h)
+  exact ⟨M, hM, hmin⟩
 
 -- Both edges are forced by the two leaves of the star, and together share the center.
 private example :
@@ -151,6 +168,17 @@ private example :
     unfold IsEdgeCover
     decide
 
+-- A sparse graph consists of a two-leaf star and a separate single edge.
+private example :
+    let G : Bool × Fin 3 → Bool := fun e => if e.1 then e.2 == 2 else e.2 != 2
+    matchingIndicator ({(false, 0), (false, 1), (true, 2)} : Finset (Bool × Fin 3)) ∈
+      (edgeCoverPolytope G).extremePoints ℝ := by
+  intro G
+  rw [extremePoints_edgeCoverPolytope]
+  refine ⟨_, ?_, rfl⟩
+  unfold IsEdgeCover
+  decide
+
 -- Two disconnected edges cover the graph. A positive entry between components is forbidden.
 private example :
     let G : Bool × Bool → Bool := fun e => e.1 == e.2
@@ -166,12 +194,25 @@ private example :
   · intro h
     exact one_ne_zero (h.2.1 false true rfl)
 
+-- The midpoint of the two perfect matching indicators in the complete two-by-two graph.
+private example :
+    let G : Bool × Bool → Bool := fun _ => true
+    let x : Matrix Bool Bool ℝ := of fun _ _ => 1 / 2
+    x ∈ edgeCoverPolytope G ∧ x ∉ (edgeCoverPolytope G).extremePoints ℝ := by
+  intro G x
+  refine ⟨by norm_num [edgeCoverPolytope, degreeCoverPolytope, G, x, Fintype.sum_bool], ?_⟩
+  rw [extremePoints_edgeCoverPolytope]
+  rintro ⟨M, _, hM⟩
+  have hentry := congrArg (fun y : Matrix Bool Bool ℝ => y false false) hM
+  by_cases he : (false, false) ∈ M <;> norm_num [matchingIndicator, x, he] at hentry
+
 -- The complete two-by-two graph attains the signed minimum at a three-edge cover.
 private example :
     let G : Bool × Bool → Bool := fun _ => true
     let M : Finset (Bool × Bool) := {(false, true), (true, false), (true, true)}
     let objective := entryLinearMap ℝ ℝ false false - entryLinearMap ℝ ℝ true true
-    IsEdgeCover G M ∧ objective (matchingIndicator M) = -1 ∧
+    IsEdgeCover G M ∧ matchingIndicator M ∈ (edgeCoverPolytope G).extremePoints ℝ ∧
+      objective (matchingIndicator M) = -1 ∧
       IsLeast (objective '' edgeCoverPolytope G) (-1) := by
   intro G M objective
   have hM : IsEdgeCover G M := by
@@ -180,7 +221,10 @@ private example :
   have hval : objective (matchingIndicator M) = -1 := by
     change matchingIndicator M false false - matchingIndicator M true true = -1
     norm_num [matchingIndicator, M]
-  refine ⟨hM, hval, ⟨⟨_, (matchingIndicator_mem_edgeCoverPolytope_iff G M).mpr hM, hval⟩, ?_⟩⟩
+  have hvertex : matchingIndicator M ∈ (edgeCoverPolytope G).extremePoints ℝ := by
+    rw [extremePoints_edgeCoverPolytope]
+    exact ⟨M, hM, rfl⟩
+  refine ⟨hM, hvertex, hval, ⟨⟨_, extremePoints_subset hvertex, hval⟩, ?_⟩⟩
   rintro _ ⟨x, hx, rfl⟩
   change -1 ≤ x false false - x true true
   simpa only [zero_sub] using sub_le_sub (hx.1 false false).1 (hx.1 true true).2
@@ -192,17 +236,23 @@ private example : edgeCoverPolytope (fun _ : Unit × Fin 0 => false) = ∅ := by
   exact fun h => isEmptyElim (h.1 ()).choose
 
 -- The right vertex `true` is isolated although every left vertex has a neighbor.
-private example : ¬ (edgeCoverPolytope fun e : Bool × Bool => !e.2).Nonempty := by
-  rw [edgeCoverPolytope_nonempty_iff]
-  rintro ⟨_, hr⟩
-  obtain ⟨i, hi⟩ := hr true
-  cases hi
+private example :
+    let G : Bool × Bool → Bool := fun e => !e.2
+    ¬ (edgeCoverPolytope G).Nonempty ∧ (edgeCoverPolytope G).extremePoints ℝ = ∅ := by
+  intro G
+  have h : ¬ (edgeCoverPolytope G).Nonempty := by
+    rw [edgeCoverPolytope_nonempty_iff]
+    rintro ⟨_, hr⟩
+    obtain ⟨i, hi⟩ := hr true
+    cases hi
+  exact ⟨h, by rw [Set.not_nonempty_iff_eq_empty.mp h, extremePoints_empty]⟩
 
 -- With neither side inhabited, the empty cover supplies the unique matrix.
 private example :
     matchingIndicator (∅ : Finset (Fin 0 × Fin 0)) ∈
-      edgeCoverPolytope (fun _ => false) := by
-  rw [matchingIndicator_mem_edgeCoverPolytope_iff]
+      (edgeCoverPolytope (fun _ => false)).extremePoints ℝ := by
+  rw [extremePoints_edgeCoverPolytope]
+  refine ⟨∅, ?_, rfl⟩
   unfold IsEdgeCover
   decide
 

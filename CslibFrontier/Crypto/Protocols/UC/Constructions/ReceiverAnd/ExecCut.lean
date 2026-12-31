@@ -119,6 +119,8 @@ uniform strict-PPT auxiliary-input samplers rather than non-uniform advice.
 * `Cslib.Crypto.Protocols.UC.ReceiverAnd.execCutSource_eligible_dummy`,
   `Cslib.Crypto.Protocols.UC.ReceiverAnd.composedExecCutSource_eligible_dummy`: dummy-adversary
   eligibility under `execCutSource` and `composedExecCutSource`.
+* `Cslib.Crypto.Protocols.UC.ReceiverAnd.exists_pure_compose_inOT_fot_handle`: every activation of
+  `compose inOT (fot Bool).toProtocol` reduces to a single `pure` value for every `κ`.
 
 ## Main results
 
@@ -151,6 +153,7 @@ uniform strict-PPT auxiliary-input samplers rather than non-uniform advice.
   `Cslib.Crypto.Protocols.UC.ReceiverAnd.isPPT_real_exec_execCut`: closed strict-PPT output laws.
 * `Cslib.Crypto.Protocols.UC.ReceiverAnd.execCap_compose_inOT_of_cost`,
   `Cslib.Crypto.Protocols.UC.ReceiverAnd.isPPT_real_exec_compose_inOT_of_cost`,
+  `Cslib.Crypto.Protocols.UC.ReceiverAnd.close_compose_inOT_execCut_dummy_of_fot`,
   `Cslib.Crypto.Protocols.UC.ReceiverAnd.execCut_dummy_witness_of_fot`,
   `Cslib.Crypto.Protocols.UC.ReceiverAnd.execCut_emulatesOn_admissible_of_fot`,
   `Cslib.Crypto.Protocols.UC.ReceiverAnd.boundedEmulation_of_fot_of_boundedState`: execution caps,
@@ -482,9 +485,9 @@ theorem compose_inOT_isPPT {NQ NR : Type}
       rw [hq]
       exact Nat.add_le_add_right ((Nat.le_succ _).trans (Nat.le_add_left _ _)) 1
 
-private theorem exists_pure_fot_routed (C : Finset (Fin 2))
+private theorem exists_pure_fot_routed (κ : ℕ) (C : Finset (Fin 2))
     (q : (Fin 2 × OTInput Bool) ⊕ RoutedNetQ 2 (OTInput Bool) OTBackdoor) (s : OTState Bool) :
-    ∃ v, ((corruptRouter C ((fot Bool).toProtocol 0 C)).handle q).run s = pure v := by
+    ∃ v, ((corruptRouter C ((fot Bool).toProtocol κ C)).handle q).run s = pure v := by
   have hIn (i : Fin 2) (x : OTInput Bool) : ∃ v, (fot Bool).onInput i x s = pure v := by
     fin_cases i <;> cases x <;> dsimp only [fot] <;> split_ifs <;> exact ⟨_, rfl⟩
   have hBk (b : OTBackdoor) : ∃ v, (fot Bool).onBackdoor b s = pure v := by
@@ -507,6 +510,41 @@ private theorem exists_pure_fot_routed (C : Finset (Fin 2))
   · obtain ⟨⟨r, s'⟩, hv⟩ := hBk b
     exact ⟨(.inr r, s'), (StateT.run_map _ _ _).trans (hmap Sum.inr hv)⟩
 
+/-- Every activation of `compose inOT (fot Bool).toProtocol κ C` is deterministic and reduces to a
+single `pure` result with no oracle or sampling calls. -/
+theorem exists_pure_compose_inOT_fot_handle (κ : ℕ) (C : Finset (Fin 2))
+    (q : (Fin 2 × SFEInput Bool) ⊕ ProtocolNetQ) (s : Option Bool × OTState Bool) :
+    ∃ v, ((compose inOT (fot Bool).toProtocol κ C).handle q).run s = pure v := by
+  rcases s with ⟨s₁, s₂⟩
+  let K := corruptRouter C ((fot Bool).toProtocol κ C)
+  let sK : K.State := s₂
+  change ∃ v, Equiv.prodAssoc _ _ _ <$>
+    K.runFrom (((hybridWrap (inOT κ C)).handle q).run s₁) sK = pure v
+  rcases q with ⟨i, x⟩ | (⟨⟩ | sq)
+  · rw [hybridWrap_handle_inl (inOT κ C) (i, x) s₁]
+    rcases inOT_handle_cases κ C (.inl (i, x)) s₁ with ⟨r, hr⟩ | ⟨⟨j, y⟩, f, s₁', hf⟩
+    · rw [hr]
+      exact ⟨(r, (s₁, s₂)), rfl⟩
+    · obtain ⟨⟨o, s₂'⟩, hK⟩ := exists_pure_fot_routed κ C (.inl (j, y)) s₂
+      have hK' : (K.handle (.inl (j, y))).run sK = pure (o, s₂') := hK
+      have hrun : K.runFrom (ProbOracleComp.query (.inl (j, y)) >>= fun o => pure (f o, s₁')) sK =
+          pure ((f o, s₁'), s₂') := by
+        rw [Machine.runFrom_bind, Machine.runFrom_query, hK']
+        rfl
+      rw [hf]
+      exact ⟨(f o, (s₁', s₂')),
+        (congrArg (Equiv.prodAssoc _ _ _ <$> ·) hrun).trans (map_pure _ _)⟩
+  · exact ⟨(.inl (), (s₁, s₂)), rfl⟩
+  · obtain ⟨⟨r, s₂'⟩, hK⟩ := exists_pure_fot_routed κ C (.inr sq) s₂
+    have hK' : (K.handle (.inr sq)).run sK = pure (r, s₂') := hK
+    have hrun : K.runFrom ((fun u => (Sum.inr (α := Unit) u, s₁)) <$>
+        ProbOracleComp.query (.inr sq)) sK = pure ((Sum.inr r, s₁), s₂') := by
+      rw [Machine.runFrom_map, Machine.runFrom_query, hK']
+      rfl
+    rw [hybridWrap_handle_inr_inr (inOT κ C) sq s₁]
+    exact ⟨(.inr r, (s₁, s₂')),
+      (congrArg (Equiv.prodAssoc _ _ _ <$> ·) hrun).trans (map_pure _ _)⟩
+
 /-- The OT-hybrid protocol `compose inOT (fot Bool).toProtocol` is uniform strict PPT over
 arbitrary polynomial-time-decodable party and unrouted network word ports (not restricted to a
 `WordPort.sum` decomposition of `realNet`). -/
@@ -521,40 +559,10 @@ theorem compose_inOT_fot_isPPT
     (fun C q => (compose inOT (fot Bool).toProtocol 0 C).handle q) decS
     (Nat.card (Option Bool × OTState Bool))
     (fun s => Nat.le_of_lt (length_encFinite_lt s))
-    (fun C q ⟨s₁, s₂⟩ => ?_)⟩
+    (fun C q s => ?_)⟩
   let Out := protocolSpec 2 (SFEInput Bool) (SFEOutput Bool) ProtocolNetQ ProtocolNetR q ×
     (Option Bool × OTState Bool)
-  have hpure : ∃ v : Out,
-      (compose inOT (fot Bool).toProtocol 0 C).handle q (s₁, s₂) = pure v := by
-    let K := corruptRouter C ((fot Bool).toProtocol 0 C)
-    let sK : K.State := s₂
-    change ∃ v : Out, Equiv.prodAssoc _ _ _ <$>
-      K.runFrom (((hybridWrap (inOT 0 C)).handle q).run s₁) sK = pure v
-    rcases q with ⟨i, x⟩ | (⟨⟩ | sq)
-    · rw [hybridWrap_handle_inl (inOT 0 C) (i, x) s₁]
-      rcases inOT_handle_cases 0 C (.inl (i, x)) s₁ with ⟨r, hr⟩ | ⟨⟨j, y⟩, f, s₁', hf⟩
-      · rw [hr]
-        exact ⟨(r, (s₁, s₂)), rfl⟩
-      · obtain ⟨⟨o, s₂'⟩, hK⟩ := exists_pure_fot_routed C (.inl (j, y)) s₂
-        have hK' : (K.handle (.inl (j, y))).run sK = pure (o, s₂') := hK
-        have hrun : K.runFrom (ProbOracleComp.query (.inl (j, y)) >>= fun o => pure (f o, s₁')) sK =
-            pure ((f o, s₁'), s₂') := by
-          rw [Machine.runFrom_bind, Machine.runFrom_query, hK']
-          rfl
-        rw [hf]
-        exact ⟨(f o, (s₁', s₂')),
-          (congrArg (Equiv.prodAssoc _ _ _ <$> ·) hrun).trans (map_pure _ _)⟩
-    · exact ⟨(.inl (), (s₁, s₂)), rfl⟩
-    · obtain ⟨⟨r, s₂'⟩, hK⟩ := exists_pure_fot_routed C (.inr sq) s₂
-      have hK' : (K.handle (.inr sq)).run sK = pure (r, s₂') := hK
-      have hrun : K.runFrom ((fun u => (Sum.inr (α := Unit) u, s₁)) <$>
-          ProbOracleComp.query (.inr sq)) sK = pure ((Sum.inr r, s₁), s₂') := by
-        rw [Machine.runFrom_map, Machine.runFrom_query, hK']
-        rfl
-      rw [hybridWrap_handle_inr_inr (inOT 0 C) sq s₁]
-      exact ⟨(.inr r, (s₁, s₂')),
-        (congrArg (Equiv.prodAssoc _ _ _ <$> ·) hrun).trans (map_pure _ _)⟩
-  obtain ⟨v, hv⟩ := hpure
+  obtain ⟨v, hv⟩ := exists_pure_compose_inOT_fot_handle 0 C q s
   let encOut (r : Out) : List Bool × List Bool :=
     ((WordInterface.protocol party realNet).reply q r.1, encFinite (Option Bool × OTState Bool) r.2)
   exact (ComputableInPolyTime.const (encIn := encUnary) (encOut := encProd encBits encBits)
@@ -1032,6 +1040,53 @@ private theorem execCut_tests_innerTester {NQ NR Q R : Type}
   exact repliesFitOn_runFrom_inOT party raw otParty subNet (fun r => hcR ⟨r, rfl⟩) e.secParam C
     (corruptRouter C (π e.secParam C)) o (hreach e _ o sO (none, sK) hinit)
 
+/-- Dummy-adversary `Computational.Close` composition transfer for `compose inOT π` from any
+`Computational.Profile.execCut`-source witness `child` for `fot Bool` into an arbitrary child target
+profile `pf` (only `child.close` is used, so neither a backdoor word port nor a `pf.network`
+equality is required). -/
+theorem close_compose_inOT_execCut_dummy_of_fot {NQ NR : Type}
+    (party : WordPort (Fin 2 × SFEInput Bool) (Option (SFEOutput Bool)))
+    (raw : WordPort Unit Unit)
+    (otParty : WordPort (Fin 2 × OTInput Bool) (Option (OTOutput Bool)))
+    (subNet : WordPort NQ NR)
+    {π : Protocol 2 (OTInput Bool) (OTOutput Bool) NQ NR}
+    {pf : Computational.Profile 2 (OTInput Bool) (OTOutput Bool) OTBackdoor OTBackdoorReply
+      (RoutedNetQ 2 (OTInput Bool) NQ) (RoutedNetR (OTOutput Bool) NR)}
+    {S : ExecAdversary 2 (OTInput Bool) (OTOutput Bool) OTBackdoor OTBackdoorReply
+      (RoutedNetQ 2 (OTInput Bool) NQ) (RoutedNetR (OTOutput Bool) NR)}
+    (hπ : π.IsPPT otParty subNet)
+    (child : Computational.Witness otParty (WordPort.sum otParty subNet)
+      (Computational.Profile.execCut otParty subNet (WordPort.sum otParty subNet) π) pf
+      π (fot Bool).toProtocol (dummyAdversary 2 _ _) S)
+    (C : Finset (Fin 2))
+    (Z : Environment 2 (SFEInput Bool) (SFEOutput Bool)
+      (RoutedNetQ 2 (SFEInput Bool) (Unit ⊕ RoutedNetQ 2 (OTInput Bool) NQ))
+      (RoutedNetR (SFEOutput Bool) (Unit ⊕ RoutedNetR (OTOutput Bool) NR)))
+    (hZ : (composedExecCutSource party raw otParty subNet
+        (Computational.outerNetPort party raw otParty subNet)).Tests party
+      (Computational.outerNetPort party raw otParty subNet) (dummyAdversary 2 _ _) C Z) :
+    Computational.Close
+      (exec (compose inOT π) (dummyAdversary 2 _ _) C Z)
+      (exec functionality.toProtocol (compSim simulator (hybridSim S)) C Z) := by
+  let outer := Computational.outerNetPort party raw otParty subNet
+  obtain ⟨hDppt, hDsteady⟩ := composedExecCutSource_eligible_dummy party raw otParty subNet
+  obtain ⟨hZppt, _, hZcost⟩ := hZ
+  have hT := execCut_tests_innerTester party raw otParty subNet outer hDppt C hZppt
+    (execCap_compose_inOT_of_cost party raw otParty subNet outer hπ hDppt
+      hDsteady.requestCostBounded C hZcost)
+  rw [Computational.innerTester, absorbAdversary_dummy] at hT
+  have hc := child.close C (absorbHybrid C inOT Z) hT
+  refine (Computational.Close.of_eval_eq fun κ z =>
+      congrArg ProbComp.eval (exec_compose_dummy inOT π C Z κ z)).trans
+    (hc.trans (Computational.Close.of_eval_eq fun κ z => ?_))
+  have hsimEq : exec (compose inOT (fot Bool).toProtocol) (hybridSim S) C Z κ z =
+      exec functionality.toProtocol (compSim simulator (hybridSim S)) C Z κ z :=
+    (exec_eq_exec_dummy _ (hybridSim S) C Z κ z).trans
+      ((exec_inOT_eq C (absorbAdversary C (hybridSim S) Z) κ z).trans
+        (exec_compSim _ simulator (hybridSim S) C Z κ z).symm)
+  exact (eval_exec_compose_hybridSim inOT (fot Bool).toProtocol S C Z κ z).symm.trans
+    (congrArg ProbComp.eval hsimEq)
+
 /-- Designated dummy-adversary `Profile.execCut` composition transfer for `ReceiverAnd` (`#10521`,
 `#1212`; two-party, single-session, static-corruption, pull-based word-port model, not ITM UC
 [Canetti2020]; testers restricted to `HasPolyRequestCost` via `composedExecCutSource`). Given any
@@ -1070,20 +1125,10 @@ theorem execCut_dummy_witness_of_fot {NQ NR : Type}
       S).IsPPT (WordPort.sum party midNet) outer :=
     hS.hybridSim party raw
   have hsim := strictSimulation (WordPort.sum party back) (WordPort.sum party midNet) outer hHS
-  have hD := composedExecCutSource_eligible_dummy party raw otParty subNet
-  refine ⟨⟨hsim.1, trivial⟩,
-    fun C Z hZ => ⟨hZ.1, execCap_functionality_of_cost party back outer hsim.1 C hZ.2.2⟩,
-    fun C Z hZ => ?_⟩
-  have hT := execCut_tests_innerTester party raw otParty subNet outer hD.1 C hZ.1
-    (execCap_compose_inOT_of_cost party raw otParty subNet outer hπ hD.1
-      hD.2.requestCostBounded C hZ.2.2)
-  rw [Computational.innerTester, absorbAdversary_dummy] at hT
-  have hc := child.close C (absorbHybrid C inOT Z) hT
-  exact (Computational.Close.of_eval_eq fun κ z =>
-      congrArg ProbComp.eval (exec_compose_dummy inOT π C Z κ z)).trans
-    (hc.trans (Computational.Close.of_eval_eq fun κ z =>
-      (eval_exec_compose_hybridSim inOT (fot Bool).toProtocol S C Z κ z).symm.trans
-        (congrArg ProbComp.eval (hsim.2 C Z κ z))))
+  exact ⟨⟨hsim.1, trivial⟩,
+    fun C Z ⟨hZppt, _, hZcost⟩ =>
+      ⟨hZppt, execCap_functionality_of_cost party back outer hsim.1 C hZcost⟩,
+    close_compose_inOT_execCut_dummy_of_fot party raw otParty subNet hπ child⟩
 
 /-- General `Profile.execCut` composition transfer for `ReceiverAnd` (computational analog of
 `realizes_of_realizes_fot`, `#10521`, `#1212`; two-party, single-session, static-corruption,

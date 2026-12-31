@@ -52,6 +52,8 @@ realize unmodified `fapakeUniform` for any `outBits ≥ 1` (and both choices of 
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.PAKEtoAPAKE.goroOfflineCheckEnv_eq`: `goroOfflineCheckEnv outBits` is
+  the direct `globalOfflineCheckEnv` issuing `(.environment, .hash () q)`.
 * `Cslib.Crypto.Protocols.UC.PAKEtoAPAKE.eval_globalExec_pakeToApakeGORO_offlineCheck`: real-world
   acceptance probability is `1`.
 * `Cslib.Crypto.Protocols.UC.PAKEtoAPAKE.eval_globalExec_fapake_goro_offlineCheck_le`: ideal-world
@@ -105,7 +107,7 @@ abbrev goroOfflineCheckEnv (outBits : ℕ) :
 
 /-- `goroOfflineCheckEnv outBits` equals the direct `globalOfflineCheckEnv` issuing
 `(.environment, .hash () q)`. -/
-private theorem goroOfflineCheckEnv_eq (outBits : ℕ) :
+theorem goroOfflineCheckEnv_eq (outBits : ℕ) :
     goroOfflineCheckEnv outBits =
       globalOfflineCheckEnv (GSpec := GOROSpec outBits)
         (fun q => (.environment, .hash () q)) (fun _ => List.ofFn) := by

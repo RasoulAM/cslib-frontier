@@ -9,7 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.ConcreteCalls
 public import CslibFrontier.Crypto.Protocols.UC.DynamicMultiSession
+public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
+import CslibFrontier.Languages.Probabilistic.QueryCount.StateT
 
 /-!
 # Concrete `Game.IndistinguishableWithin` dynamic multi-session UC composition
@@ -45,6 +48,10 @@ oracle query and private random sample** on every execution path (unlike
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.isCostBounded_liftDynParty_const`,
+  `Cslib.Crypto.Protocols.UC.isExtQueryBounded_liftDynSubNet`,
+  `Cslib.Crypto.Protocols.UC.dynHybridSim_isExtQueryBounded`: constant-cost transport through
+  `liftDynParty`, and external-query budgets for `liftDynSubNet` and `dynHybridSim`.
 * `Cslib.Crypto.Protocols.UC.isQueryBounded_absorbDynHybrid_concrete`,
   `Cslib.Crypto.Protocols.UC.isQueryBounded_dynSessionHopEnv_concrete`: pointwise concrete
   call-budget transfers for `absorbDynHybrid` and `dynSessionHopEnv`.
@@ -72,6 +79,53 @@ open scoped NNReal
 
 variable {n : ℕ} {In Out NetQ NetR AdvQ AdvR BackQ BackR : Type}
   {SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
+
+/-! ### Program lifts and external-query budget of `dynHybridSim` -/
+
+/-- Lifting a dynamic-SID party program through `liftDynParty` preserves cost budgets charging every
+private sample `a` and every subroutine call `c`. -/
+theorem isCostBounded_liftDynParty_const {SID α : Type} {a c t : ℕ}
+    {program : ProbOracleComp (dynPartySpec SID n SubIn SubOut) α}
+    (h : OracleComp.IsCostBounded (Sum.elim (fun _ => a) (fun _ => c)) program t) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => a) (fun _ => c))
+      (liftDynParty (NQ := NQ₁) (NR := NR₁) program) t :=
+  h.interpret fun
+    | .inl _ => OracleComp.IsCostBounded.query _
+    | .inr _ => OracleComp.IsCostBounded.query _
+
+/-- Lifting a session program through `liftDynSubNet` preserves its external-only
+`ProbOracleComp.IsQueryBounded` query budget with zero overhead. -/
+theorem isExtQueryBounded_liftDynSubNet {SID α : Type} (sid : SID)
+    {program : ProbOracleComp (netSpec (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)) α}
+    {t : ℕ} (h : ProbOracleComp.IsQueryBounded program t) :
+    ProbOracleComp.IsQueryBounded
+      (liftDynSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) sid program) t :=
+  h.interpret fun
+    | .inl _ => OracleComp.IsCostBounded.query _
+    | .inr _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)
+
+/-- Dynamic-SID counterpart of `hybridSim_isExtQueryBounded`: `dynHybridSim S` makes at most
+`max tS 1` external queries per activation. Lazily initializing a session draws only private coins,
+so it adds no external query. -/
+theorem dynHybridSim_isExtQueryBounded {SID : Type} [DecidableEq SID]
+    {S : Adversary n (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)
+      (RoutedNetQ n SubIn NQ₂) (RoutedNetR SubOut NR₂)}
+    {κ tS : ℕ} {C : Finset (Fin n)} (hS : (S κ C).IsExtQueryBounded tS) :
+    (dynHybridSim (SID := SID) (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR)
+      S κ C).IsExtQueryBounded (max tS 1) := by
+  rintro (_ | _ | ⟨sid, q⟩) s
+  · exact ((OracleComp.isCostBounded_run_lift_map s).mpr
+      (ProbOracleComp.IsQueryBounded.query _)).mono (le_max_right tS 1)
+  · exact ((OracleComp.isCostBounded_run_lift_map s).mpr
+      (ProbOracleComp.IsQueryBounded.query _)).mono (le_max_right tS 1)
+  · have hbody (st : (S κ C).State) := (isExtQueryBounded_liftDynSubNet (In := In) (Out := Out)
+      (NetQ := NetQ) (NetR := NetR) sid ((OracleComp.isCostBounded_map_iff
+        (fun x => ((Sum.inr (Sum.inr x.1) : RoutedNetR Out (NetR ⊕ RoutedNetR SubOut NR₁)),
+          Function.update s sid (some x.2))) _ _).mpr (hS q st))).mono (le_max_left tS 1)
+    dsimp only [dynHybridSim, dynHybridSimMachine, StateT.run]
+    cases s sid with
+    | none => exact (ProbOracleComp.IsQueryBounded.sample _).bind_zero_left hbody
+    | some _ => exact (OracleComp.IsCostBounded.pure _ 0).bind_zero_left hbody
 
 /-! ### Dynamic-router call predicate and concrete call-budget formulas -/
 

@@ -29,7 +29,7 @@ register_result "convolutional-generator-cycles" where
   review := .agentReviewed
   reviewNote := "Independent agent cycle14_source checked Roth (2006) on 2026-12-21 \
     (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/193bd6fa4df3a2a11d3a9e172f9b69a805dc2269"
+    https://github.com/cslib-community/cslib-frontier/commit/193bd6fa4df3a2a11d3a9e172f9b69a805dc2269"
   scope := "Assume every state is reachable from zero. Over a finite commutative ring, \
     absence of catastrophic cycles is equivalent both to a uniform input weight bound \
     at each bounded output weight and to the absence of an infinite-weight input with \

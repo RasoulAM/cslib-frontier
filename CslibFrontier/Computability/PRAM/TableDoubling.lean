@@ -14,8 +14,12 @@ public import CslibFrontier.Computability.PRAM.TableStage
 # Terms for pointer doubling on tables
 
 `TableTerm.doubleValue` combines the values at a row and its successor.
-The minimum operation selects an existing word, so it preserves safety
-without an extra condition on the word width.
+
+## Main results
+
+`TableTerm.den_min` identifies the smaller value of two terms.
+`TableTerm.safe_min` shows that taking the minimum of two safe terms
+needs no extra condition on the word width.
 -/
 
 public section

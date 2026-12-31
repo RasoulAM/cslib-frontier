@@ -11,7 +11,6 @@ import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Computational.ElGamal.Homomorphism
 import CslibFrontierTests.Crypto.PrimeOrderGroupFixture
 import Mathlib.Tactic.NormNum.Prime
-import CslibFrontier.Crypto.Computational.CramerShoup.Reductions
 import CslibFrontier.Crypto.Computational.ElGamal.Malleability
 import CslibFrontier.Crypto.Computational.ElGamal.OneWay
 import CslibFrontier.Tactic.RealizePPT
@@ -219,14 +218,14 @@ example :
   decide
 
 -- Group-element ElGamal fails 1CCA security under the group-membership admissibility predicate
--- `cramerShoupValid`, under which Cramer–Shoup is CCA secure.
+-- requiring both challenge messages to encode elements of `F.Carrier (d n)`.
 example {F : PrimeOrderGroupFamily} {isElem : F.Desc × List Bool → Bool} {d : ℕ → F.Desc}
     (hd : ComputableInPolyTime d encUnary F.encDesc)
     (hmem : ∀ d x, isElem (d, x) = true ↔ x ∈ Set.range (F.encode d)) :
-    ¬ INDCCA2On (F.cramerShoupValid isElem d) encBits encBits (F.elGamalKeyGenProb d)
-      (F.elGamalEncryptProb (fun _ m => m) d) (F.elGamalDecryptOpt d) :=
+    ¬ INDCCA2On (fun n _ m₀ m₁ => isElem (d n, m₀) && isElem (d n, m₁)) encBits encBits
+      (F.elGamalKeyGenProb d) (F.elGamalEncryptProb (fun _ m => m) d) (F.elGamalDecryptOpt d) :=
   F.not_indcca2On_elGamalGroupEncryptProb hd fun n _ => by
-    rw [cramerShoupValid, Bool.and_eq_true, hmem, hmem]
+    rw [Bool.and_eq_true, hmem, hmem]
     exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
 
 end CslibFrontierTests.Crypto.ElGamalMalleability

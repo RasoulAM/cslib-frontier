@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.BSGS.PolyEvalNative
 public import CslibFrontier.Init
 
 import CslibFrontier.Tactic.RealizePPT
-import Mathlib.Data.List.GetD
 
 /-!
 # Native Residue Arithmetic for Homomorphic BFV BSGS Polynomial Evaluation
@@ -123,48 +122,6 @@ with `bfvMulResidues` and unit constant `q / t * (1 % t)`. -/
 
 /-! ### 2. Exact Semantic Equivalences -/
 
-private theorem ctResidues_trivialCt_zero {d t q : ℕ} :
-    trivialCt t (q := q) (0 : Negacyclic ℤ d) = 0 := by
-  ext i <;> simp [trivialCt]
-
-private theorem ctResidues_trivialCt_one {d t q : ℕ} (hd : d ≠ 0) :
-    ctResidues (trivialCt t (q := q) (plainLift (1 : Negacyclic (ZMod t) d))) =
-      (List.replicate d 0, (q / t * (1 % t) % q) :: List.replicate (d - 1) 0) := by
-  have hval1 : ((1 : ZMod t).val : ℤ) = (1 % t : ℕ) := by
-    simp [ZMod.val_one_eq_one_mod]
-  have hpl : List.ofFn (plainLift (1 : Negacyclic (ZMod t) d)).coeffs =
-      ((1 % t : ℕ) : ℤ) :: List.replicate (d - 1) (0 : ℤ) := by
-    cases d with
-    | zero => exact absurd rfl hd
-    | succ d =>
-      refine List.ext_getElem (by simp) fun i _ _ => ?_
-      cases i with
-      | zero => simp [coeffs_plainLift, Negacyclic.coeffs_one, hval1]
-      | succ i => simp [coeffs_plainLift, Negacyclic.coeffs_one, List.getElem_cons_succ]
-  rw [← bfvTrivialCtResidues_eq, hpl]
-  refine Prod.ext rfl ?_
-  cases d with
-  | zero => exact absurd rfl hd
-  | succ d =>
-    refine List.ext_getElem (by simp [bfvTrivialCtResidues]) fun i _ _ => ?_
-    cases i with
-    | zero =>
-      simp only [bfvTrivialCtResidues, List.getElem_map, List.getElem_range, List.getElem_cons_zero,
-        List.getD_cons_zero]
-      rw [← Int.natCast_mul, ← Int.natCast_emod, Int.toNat_natCast]
-    | succ i =>
-      simp [bfvTrivialCtResidues, List.getD_eq_getElem?_getD,
-        List.getElem?_getD_replicate_default_eq]
-
-private theorem bfvMul_zero_q0 {d t b ℓ : ℕ} (rlk : KeySwitchKey d 0 ℓ) (x y : Ciphertext d 0) :
-    mul t b ℓ rlk x y = 0 := by
-  have h0 (p : Negacyclic ℤ d) : castPoly (q := 0) (roundScalePoly t 0 p) = 0 :=
-    Negacyclic.ext <| funext fun _ => by simp [castPoly, coeffs_mapPoly, coeffs_roundScalePoly]
-  have hpd (j : Fin ℓ) : polyDecomp b ℓ (0 : Negacyclic (ZMod 0) d) j = 0 :=
-    Negacyclic.ext <| funext fun _ => by simp [polyDecomp]
-  ext i <;> simp [mul, tensorMul, tensorMulInt, QuadCiphertext.map, relin, keySwitch,
-    keySwitchWith, h0, hpd]
-
 /-- `bfvBabyPowersResidues` agrees with `(polyEvalBSGSWith.babyOf ...).map ctResidues` on
 canonical residue projections for all `d, t, q, b, ℓ, n : ℕ` with `d ≠ 0 → n ≠ 0 → 0 < q`. -/
 theorem bfvBabyPowersResidues_eq {d t q ℓ : ℕ} (b n : ℕ) (hq : d ≠ 0 → n ≠ 0 → 0 < q)
@@ -231,7 +188,7 @@ theorem bfvPolyEvalBSGSResidues_eq {d t q ℓ : ℕ} (b k r : ℕ) (hq : d ≠ 0
     (rlk : KeySwitchKey d q ℓ) (cs : ℕ → ℤ) (ct : Ciphertext d q) :
     bfvPolyEvalBSGSResidues d t q b ℓ (kskResidues rlk) (bsgsCoeffBlocks k r cs) (ctResidues ct) =
       ctResidues (bfvPolyEvalBSGS t b ℓ rlk k r cs ct) := by
-  rw [bfvPolyEvalBSGS_eq, ctResidues_trivialCt_zero]
+  rw [bfvPolyEvalBSGS_eq, trivialCt_zero]
   by_cases hd : d = 0
   · subst hd
     simp [bfvPolyEvalBSGSResidues, polyEvalBSGSWithResidues, ctResidues, polyResidues]
@@ -495,14 +452,14 @@ private example (rlk : KeySwitchKey 1 0 0) :
       bfvScalarMul 1 ct1) = ct1
     ext i <;> simp [bfvScalarMul, materializeCiphertext_eq, ct1]
   have hr0 : bfvPolyEvalBSGS 5 0 0 rlk 2 0 (fun _ => 1) ct1 = ct1 := by
-    rw [bfvPolyEvalBSGS_eq, ctResidues_trivialCt_zero]
+    rw [bfvPolyEvalBSGS_eq, trivialCt_zero]
     have hb1 : polyEvalBSGSWith.babyOf (fun x y => materializeCiphertext (mul 5 0 0 rlk x y))
         (0 : Ciphertext 1 0) ct1 1 = [ct1, 0] := rfl
     rw [polyEvalBSGSWith, ite_eq_right (by decide : (2 : ℕ) ≠ 0), ite_eq_left rfl, h1,
       show 2 - 1 = 1 by rfl, hb1]
     exact hch
   have hr1 : bfvPolyEvalBSGS 5 0 0 rlk 2 1 (fun _ => 1) ct1 = ct1 := by
-    rw [bfvPolyEvalBSGS_eq, ctResidues_trivialCt_zero]
+    rw [bfvPolyEvalBSGS_eq, trivialCt_zero]
     have hb2 : polyEvalBSGSWith.babyOf (fun x y => materializeCiphertext (mul 5 0 0 rlk x y))
         0 ct1 2 = [0, ct1, 0] := by
       change materializeCiphertext (mul 5 0 0 rlk ct1 ct1) :: [ct1, 0] = [0, ct1, 0]

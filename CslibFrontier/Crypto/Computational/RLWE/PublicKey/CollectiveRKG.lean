@@ -34,19 +34,21 @@ polynomial-time word-level protocol using shared helpers from
 [FanVercauteren2012], [LyubashevskyPeikertRegev2010]):
 
 1. **Word-level 2-round `RKG` combiners and named-field record encodings** (`sumKSKWord`,
-   `rkgRound1ShareWord`, `rkgRound2ShareWord`, `RKGPartyInput`, `encRKGParty`,
-   `collectiveRKGWord`, `RKGRoundCoins`, `encRKGRoundCoins`, `RKGCoins`, `encRKGCoins`,
-   `CorruptRKGView`, `encCorruptRKGView`): fail-closed combiners for both RKG rounds matching
-   `ThresholdFHE.sumKeySwitchKeys`, `ThresholdFHE.rkgRound1Share`, and
-   `ThresholdFHE.rkgRound2Share`, with exact `*_eq` and uniform `@[fun_prop]`
-   `ComputableInPolyTime` certificates.
+   `RKGPartyInput`, `encRKGParty`, `collectiveRKGWord`, `RKGRoundCoins`, `encRKGRoundCoins`,
+   `RKGCoins`, `encRKGCoins`, `CorruptRKGView`, `encCorruptRKGView`): fail-closed combiners for
+   relin-key aggregation and Round-2 evaluation delegating directly to
+   `ThresholdFHE.sumKeySwitchKeysResidues` and `ThresholdFHE.rkgRound2ShareResidues`, matching
+   `ThresholdFHE.sumKeySwitchKeys` and `ThresholdFHE.rkgRound2Share`, with exact `*_eq` and uniform
+   `@[fun_prop]` `ComputableInPolyTime` certificates.
 2. **Collective key generation, conditional `IND-CPA` step, and BGV multiplication decryption**
    (`passiveCollectiveKeyGenWithRKG`, `idealRKGView`,
    `passiveCollectiveWithRKG_indCPAOn_of_keyIndistinguishable`,
-   `collective_rkg_bgv_mul_decrypt_eq`): static-passive `(m κ + 1)`-party key generator exposing
-   corrupt shares/randomness, Round-1 broadcast `h0`, Round-2 relinearization key `rlk`, and
-   `pk_agg`, conditional composition step deriving `Encryption.INDCPAOn F.validMessages` from an
-   open indistinguishability hypothesis against `idealRKGView` (already uniform
+   `collective_rkg_bgv_mul_decrypt_eq`): static-passive `(m κ + 1)`-party key generator (using
+   `ThresholdFHE.rkgRound1ShareResidues` and `ThresholdFHE.rkgRound2ShareResidues` via its private
+   `combineRKGViewWord`, matching `ThresholdFHE.rkgRound1Share` and `ThresholdFHE.rkgRound2Share`)
+   exposing corrupt shares/randomness, Round-1 broadcast `h0`, Round-2 relinearization key `rlk`,
+   and `pk_agg`, conditional composition step deriving `Encryption.INDCPAOn F.validMessages` from
+   an open indistinguishability hypothesis against `idealRKGView` (already uniform
    `(h0_u, rlk_u, pk_u)` plus corrupt view via three-layer shift relabeling) and rank-1 two-sample
    `DecisionModuleLWEWith`, and collective BGV `mulRelin` with 1-round threshold decryption.
 
@@ -77,16 +79,16 @@ collective evaluation-key decryption wrappers, and `IND-CPA^D` partial-decryptio
 outside scope. The BGV multiplication decryption theorem weakens `[NeZero t]` to `d ≠ 0 → t ≠ 0`,
 the gadget bound `hq` to `d ≠ 0 → t ≠ 1 → n * B_s ≠ 0 → q ≤ 2 ^ (ℓ * b)`, and `hdec` to
 `d ≠ 0 → t ≠ 1 →`, and guards `hu₁, hu₂` on `n * B_e ≠ 0 →`, `he₀₁, he₀₂` on `n * B_s ≠ 0 →`,
-`huK, he₀K, he₁K, he₂K` on `B_s ≠ 0 →`, and `hrK` on `B_e ≠ 0 →`. Word combiner `*_eq` theorems
-guard `[NeZero q]` as `d ≠ 0 → ℓ ≠ 0 → q ≠ 0`.
+`huK, he₀K, he₁K, he₂K` on `B_s ≠ 0 →`, and `hrK` on `B_e ≠ 0 →`. `sumKSKWord_eq` guards
+`[NeZero q]` as `d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0`, and `collectiveRKGWord_eq` as
+`d ≠ 0 → ℓ ≠ 0 → q ≠ 0`.
 
-No `CslibFrontierResults/` entry is claimed.
+Registered in the result registry entry `threshold-collective-rkg-rlwe`
+(`CslibFrontierResults.Entries.ThresholdCollectiveRLWE`).
 
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.PublicKey.sumKSKWord`,
-  `Cslib.Crypto.RLWE.PublicKey.rkgRound1ShareWord`,
-  `Cslib.Crypto.RLWE.PublicKey.rkgRound2ShareWord`,
   `Cslib.Crypto.RLWE.PublicKey.RKGPartyInput`,
   `Cslib.Crypto.RLWE.PublicKey.encRKGParty`,
   `Cslib.Crypto.RLWE.PublicKey.collectiveRKGWord`,
@@ -106,10 +108,6 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.PublicKey.sumKSKWord_nil`,
   `Cslib.Crypto.RLWE.PublicKey.sumKSKWord_eq`,
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_sumKSKWord`,
-  `Cslib.Crypto.RLWE.PublicKey.rkgRound1ShareWord_eq`,
-  `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_rkgRound1ShareWord`,
-  `Cslib.Crypto.RLWE.PublicKey.rkgRound2ShareWord_eq`,
-  `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_rkgRound2ShareWord`,
   `Cslib.Crypto.RLWE.PublicKey.collectiveRKGWord_nil_left`,
   `Cslib.Crypto.RLWE.PublicKey.collectiveRKGWord_nil_right`,
   `Cslib.Crypto.RLWE.PublicKey.collectiveRKGWord_eq`,
@@ -166,19 +164,47 @@ private def kskAddEquiv {d q ℓ : ℕ} (δ : KeySwitchKey d q ℓ) :
     Ciphertext.ext (sub_add_cancel (ksk.entries j).mask (δ.entries j).mask)
       (sub_add_cancel (ksk.entries j).body (δ.entries j).body))
 
-private def encryptDetRes (d q η : ℕ) (pk : List ℕ × List ℕ) (u e₀ e₁ m : List ℕ) :
-    List ℕ × List ℕ :=
-  (mulAddRes d q η (padResidues d q pk.1) u e₀,
-    addResidues q (mulAddRes d q η (padResidues d q pk.2) u e₁) (padResidues d q m))
+private theorem rkg1_decode_eq {d q ℓ : ℕ} [NeZero q] (η b : ℕ) (pk : Ciphertext d q)
+    (s : List ℕ) (u e₀ e₁ : List (List ℕ)) :
+    ThresholdFHE.rkgRound1ShareResidues d q η b (ctResidues pk) s
+        (padPolyVec ℓ u) (padPolyVec ℓ e₀) (padPolyVec ℓ e₁) =
+      kskResidues (ThresholdFHE.rkgRound1Share (ℓ := ℓ) η b pk (decodePolyResidues d q s)
+        (fun j => decodePolyResidues d q (u.getD j.val []))
+        (fun j => decodePolyResidues d q (e₀.getD j.val []))
+        (fun j => decodePolyResidues d q (e₁.getD j.val []))) := by
+  have hself : ThresholdFHE.rkgRound1ShareResidues d q η b (ctResidues pk) s
+      (padPolyVec ℓ u) (padPolyVec ℓ e₀) (padPolyVec ℓ e₁) =
+      ThresholdFHE.rkgRound1ShareResidues d q η b (ctResidues pk) (padResidues d q s)
+        ((padPolyVec ℓ u).map (padResidues d q)) ((padPolyVec ℓ e₀).map (padResidues d q))
+        ((padPolyVec ℓ e₁).map (padResidues d q)) := by
+    refine List.ext_getElem (by simp [ThresholdFHE.rkgRound1ShareResidues, padPolyVec_length])
+      fun j _ _ => ?_
+    simp only [ThresholdFHE.rkgRound1ShareResidues, List.getElem_map, List.getElem_zip,
+      List.getElem_range, padResidues_eq_polyResidues, decodePolyResidues_polyResidues]
+  rw [hself, padPolyVec_map_padResidues, padPolyVec_map_padResidues, padPolyVec_map_padResidues,
+    padResidues_eq_polyResidues]
+  exact ThresholdFHE.rkgRound1ShareResidues_eq (fun _ _ => NeZero.pos q) η b pk _ _ _ _
 
-private theorem encryptDetRes_eq {d q : ℕ} [NeZero q] (η : ℕ) (pk : Ciphertext d q)
-    (u e₀ e₁ m : List ℕ) :
-    encryptDetRes d q η (ctResidues pk) u e₀ e₁ m =
-      ctResidues (encryptDet η pk (decodePolyResidues d q u) (decodePolyResidues d q e₀)
-        (decodePolyResidues d q e₁) (decodePolyResidues d q m)) := by
-  simp only [encryptDetRes, ctResidues, padResidues_eq_polyResidues,
-    decodePolyResidues_polyResidues, mulAddRes_eq, addResidues_polyResidues, encryptDet,
-    coeffs_add]
+private theorem rkg2_decode_eq {d q ℓ : ℕ} [NeZero q] (η : ℕ) (pk : Ciphertext d q)
+    (h0 : KeySwitchKey d q ℓ) (s : List ℕ) (r e₂ e₃ : List (List ℕ)) :
+    ThresholdFHE.rkgRound2ShareResidues d q η (ctResidues pk) (kskResidues h0) s
+        (padPolyVec ℓ r) (padPolyVec ℓ e₂) (padPolyVec ℓ e₃) =
+      kskResidues (ThresholdFHE.rkgRound2Share η pk h0 (decodePolyResidues d q s)
+        (fun j => decodePolyResidues d q (r.getD j.val []))
+        (fun j => decodePolyResidues d q (e₂.getD j.val []))
+        (fun j => decodePolyResidues d q (e₃.getD j.val []))) := by
+  have hself : ThresholdFHE.rkgRound2ShareResidues d q η (ctResidues pk) (kskResidues h0) s
+      (padPolyVec ℓ r) (padPolyVec ℓ e₂) (padPolyVec ℓ e₃) =
+      ThresholdFHE.rkgRound2ShareResidues d q η (ctResidues pk) (kskResidues h0)
+        (padResidues d q s) ((padPolyVec ℓ r).map (padResidues d q))
+        ((padPolyVec ℓ e₂).map (padResidues d q)) ((padPolyVec ℓ e₃).map (padResidues d q)) := by
+    refine List.ext_getElem (by simp [ThresholdFHE.rkgRound2ShareResidues, kskResidues,
+        padPolyVec_length]) fun j _ _ => ?_
+    simp only [ThresholdFHE.rkgRound2ShareResidues, List.getElem_map, List.getElem_zip,
+      padResidues_eq_polyResidues, decodePolyResidues_polyResidues]
+  rw [hself, padPolyVec_map_padResidues, padPolyVec_map_padResidues, padPolyVec_map_padResidues,
+    padResidues_eq_polyResidues]
+  exact ThresholdFHE.rkgRound2ShareResidues_eq (fun _ _ => NeZero.pos q) η pk h0 _ _ _ _
 
 private theorem ksk_add_uniform_relabel {d q ℓ : ℕ}
     [Fintype (KeySwitchKey d q ℓ)] [Nonempty (KeySwitchKey d q ℓ)] (δ : KeySwitchKey d q ℓ) :
@@ -208,9 +234,7 @@ returning `none` when `shares` is empty. -/
 @[expose] def sumKSKWord (d q ℓ : ℕ)
     (shares : List (List (List ℕ × List ℕ))) : Option (List (List ℕ × List ℕ)) :=
   if shares.isEmpty then none
-  else some ((List.range ℓ).map fun j =>
-    (sumResidues d q (shares.map fun sh => (sh.getD j ([], [])).1),
-      sumResidues d q (shares.map fun sh => (sh.getD j ([], [])).2)))
+  else some (ThresholdFHE.sumKeySwitchKeysResidues d q ℓ shares)
 
 /-- `sumKSKWord` rejects an empty share list with `none`. -/
 theorem sumKSKWord_nil (d q ℓ : ℕ) :
@@ -218,25 +242,16 @@ theorem sumKSKWord_nil (d q ℓ : ℕ) :
   simp [sumKSKWord]
 
 /-- `sumKSKWord` agrees with `some ∘ kskResidues ∘ ThresholdFHE.sumKeySwitchKeys` on non-empty
-canonical `kskResidues` share vectors (`[NeZero n]`, `d ≠ 0 → ℓ ≠ 0 → q ≠ 0`). -/
-theorem sumKSKWord_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → q ≠ 0) [NeZero n]
+canonical `kskResidues` share vectors (`[NeZero n]`, `d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0`). -/
+theorem sumKSKWord_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0) [NeZero n]
     (shares : Fin n → KeySwitchKey d q ℓ) :
     sumKSKWord d q ℓ (List.ofFn fun i => kskResidues (shares i)) =
       some (kskResidues (ThresholdFHE.sumKeySwitchKeys shares)) := by
   have hne : (List.ofFn fun i => kskResidues (shares i)).isEmpty = false := by
     simp [NeZero.ne n]
   rw [sumKSKWord, hne]
-  refine congrArg some (List.ext_getElem (by simp [kskResidues]) fun j hj _ => ?_)
-  have hjℓ : j < ℓ := by simpa using hj
-  cases d with
-  | zero =>
-    simp [ctResidues, kskResidues, sumResidues, polyResidues]
-  | succ d =>
-    have : NeZero q := ⟨hq (Nat.succ_ne_zero d) (by omega)⟩
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, ctResidues,
-      kskResidues, ThresholdFHE.sumKeySwitchKeys, sumResidues_eq, List.map_ofFn, Function.comp_def,
-      List.getD_eq_getElem?_getD, List.getElem?_ofFn, hjℓ, ↓reduceDIte, Option.getD_some,
-      decodePolyResidues_polyResidues, List.sum_ofFn]
+  exact congrArg some (ThresholdFHE.sumKeySwitchKeysResidues_eq
+    (fun hd hℓ hn => Nat.pos_of_ne_zero (hq hd hℓ hn)) shares)
 
 /-- `sumKSKWord` is computable in uniform polynomial time for unary `d, ℓ` and binary `q`. -/
 @[fun_prop]
@@ -247,134 +262,8 @@ theorem computableInPolyTime_sumKSKWord {α : Type} {enc : α ↪ List Bool}
     (hsh : ComputableInPolyTime shares enc (encList encKeySwitchKeyResidues)) :
     ComputableInPolyTime (fun x => sumKSKWord (d x) (q x) (ℓ x) (shares x))
       enc (encOption encKeySwitchKeyResidues) := by
-  realize_ppt [sumKSKWord, sumResidues]
-
-/-- Word-level Round-1 share of 2-round collective relinearization key generation: encrypts
-`2^(j * b) • s` under `pk` for each gadget position `j < ℓ`. -/
-@[expose] def rkgRound1ShareWord (d q η b ℓ : ℕ) (pk : List ℕ × List ℕ) (s : List ℕ)
-    (u e₀ e₁ : List (List ℕ)) : List (List ℕ × List ℕ) :=
-  let sPad := padResidues d q s
-  let a := padResidues d q pk.1
-  let bPk := padResidues d q pk.2
-  (List.range ℓ).map fun j =>
-    (mulAddRes d q η a (u.getD j []) (e₀.getD j []),
-      addResidues q (mulAddRes d q η bPk (u.getD j []) (e₁.getD j []))
-        (padResidues d q (scaleResidues q (powMod q 2 (j * b)) sPad)))
-
-/-- `rkgRound1ShareWord` agrees with `kskResidues ∘ ThresholdFHE.rkgRound1Share`
-(`d ≠ 0 → ℓ ≠ 0 → q ≠ 0`). -/
-theorem rkgRound1ShareWord_eq {d q ℓ : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → q ≠ 0) (η b : ℕ)
-    (pk : Ciphertext d q) (s : List ℕ) (u e₀ e₁ : List (List ℕ)) :
-    rkgRound1ShareWord d q η b ℓ (ctResidues pk) s u e₀ e₁ =
-      kskResidues (ThresholdFHE.rkgRound1Share (ℓ := ℓ) η b pk (decodePolyResidues d q s)
-        (fun j => decodePolyResidues d q (u.getD j.val []))
-        (fun j => decodePolyResidues d q (e₀.getD j.val []))
-        (fun j => decodePolyResidues d q (e₁.getD j.val []))) := by
-  unfold rkgRound1ShareWord kskResidues
-  refine List.ext_getElem (by simp) fun j hj _ => ?_
-  have hjℓ : j < ℓ := by simpa using hj
-  cases d with
-  | zero =>
-    simp [ctResidues, mulAddRes, padResidues, addResidues, scaleResidues, polyResidues]
-  | succ d =>
-    have : NeZero q := ⟨hq (Nat.succ_ne_zero d) (by omega)⟩
-    have heq := encryptDetRes_eq η pk (u.getD j []) (e₀.getD j []) (e₁.getD j [])
-      (scaleResidues q (powMod q 2 (j * b)) (padResidues (d + 1) q s))
-    simp only [encryptDetRes, ctResidues, padResidues_eq_polyResidues, scaleResidues_polyResidues,
-      powMod_of_ne_zero (NeZero.ne q), ZMod.natCast_mod, decodePolyResidues_polyResidues,
-      Nat.cast_pow, Nat.cast_ofNat] at heq
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn,
-      ThresholdFHE.rkgRound1Share, ctResidues, padResidues_eq_polyResidues,
-      scaleResidues_polyResidues, powMod_of_ne_zero (NeZero.ne q), ZMod.natCast_mod,
-      decodePolyResidues_polyResidues, Nat.cast_pow, Nat.cast_ofNat, ← coeffs_smul]
-    exact heq
-
-/-- `rkgRound1ShareWord` is computable in uniform polynomial time for unary `d, ℓ` and binary
-`q, η, b`. -/
-@[fun_prop]
-theorem computableInPolyTime_rkgRound1ShareWord {α : Type} {enc : α ↪ List Bool}
-    {d q η b ℓ : α → ℕ} {pk : α → List ℕ × List ℕ} {s : α → List ℕ}
-    {u e₀ e₁ : α → List (List ℕ)}
-    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
-    (hη : ComputableInPolyTime η enc encNat) (hb : ComputableInPolyTime b enc encNat)
-    (hℓ : ComputableInPolyTime ℓ enc encUnary) (hpk : ComputableInPolyTime pk enc encCtResidues)
-    (hs : ComputableInPolyTime s enc (encList encNat))
-    (hu : ComputableInPolyTime u enc encPolyVecResidues)
-    (he₀ : ComputableInPolyTime e₀ enc encPolyVecResidues)
-    (he₁ : ComputableInPolyTime e₁ enc encPolyVecResidues) :
-    ComputableInPolyTime
-      (fun x => rkgRound1ShareWord (d x) (q x) (η x) (b x) (ℓ x) (pk x) (s x) (u x) (e₀ x) (e₁ x))
-      enc encKeySwitchKeyResidues := by
-  have hpow : ∀ {β : Type} {eβ : β ↪ List Bool} {M e : β → ℕ},
-      ComputableInPolyTime M eβ encNat → ComputableInPolyTime e eβ encNat →
-      ComputableInPolyTime (fun x => powMod (M x) 2 (e x)) eβ encNat :=
-    fun hM he => computableInPolyTime_powMod hM (ComputableInPolyTime.const 2) he
-  realize_ppt [rkgRound1ShareWord, mulAddRes]
-
-/-- Word-level Round-2 share of 2-round collective relinearization key generation: multiplies the
-aggregated Round-1 key `h0` by `s` and adds a fresh encryption of `0` under `pk`. -/
-@[expose] def rkgRound2ShareWord (d q η ℓ : ℕ) (pk : List ℕ × List ℕ)
-    (h0 : List (List ℕ × List ℕ)) (s : List ℕ) (r e₂ e₃ : List (List ℕ)) :
-    List (List ℕ × List ℕ) :=
-  let sPad := padResidues d q s
-  let a := padResidues d q pk.1
-  let bPk := padResidues d q pk.2
-  (List.range ℓ).map fun j =>
-    ctAddResidues q (ctMulConstResidues d q sPad (h0.getD j ([], [])))
-      (mulAddRes d q η a (r.getD j []) (e₂.getD j []),
-        addResidues q (mulAddRes d q η bPk (r.getD j []) (e₃.getD j []))
-          (padResidues d q (List.replicate d 0)))
-
-/-- `rkgRound2ShareWord` agrees with `kskResidues ∘ ThresholdFHE.rkgRound2Share`
-(`d ≠ 0 → ℓ ≠ 0 → q ≠ 0`). -/
-theorem rkgRound2ShareWord_eq {d q ℓ : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → q ≠ 0) (η : ℕ)
-    (pk : Ciphertext d q) (h0 : KeySwitchKey d q ℓ) (s : List ℕ) (r e₂ e₃ : List (List ℕ)) :
-    rkgRound2ShareWord d q η ℓ (ctResidues pk) (kskResidues h0) s r e₂ e₃ =
-      kskResidues (ThresholdFHE.rkgRound2Share η pk h0 (decodePolyResidues d q s)
-        (fun j => decodePolyResidues d q (r.getD j.val []))
-        (fun j => decodePolyResidues d q (e₂.getD j.val []))
-        (fun j => decodePolyResidues d q (e₃.getD j.val []))) := by
-  unfold rkgRound2ShareWord kskResidues
-  refine List.ext_getElem (by simp) fun j hj _ => ?_
-  have hjℓ : j < ℓ := by simpa using hj
-  cases d with
-  | zero =>
-    simp [ctResidues, ctAddResidues, ctMulConstResidues, mulAddRes, padResidues, addResidues,
-      negacyclicMulResidues, polyResidues]
-  | succ d =>
-    have : NeZero q := ⟨hq (Nat.succ_ne_zero d) (by omega)⟩
-    have hzero : decodePolyResidues (d + 1) q (List.replicate (d + 1) 0) = 0 := by
-      ext i
-      simp [decodePolyResidues, i.isLt]
-    have heq := encryptDetRes_eq η pk (r.getD j []) (e₂.getD j []) (e₃.getD j [])
-      (List.replicate (d + 1) 0)
-    rw [hzero] at heq
-    unfold encryptDetRes at heq
-    rw [List.getElem_map, List.getElem_range, List.getElem_ofFn,
-      List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hjℓ, Option.getD_some]
-    dsimp only [ThresholdFHE.rkgRound2Share]
-    rw [← ctAddResidues_eq]
-    refine congrArg₂ (ctAddResidues q) ?_ heq
-    rw [padResidues_eq_polyResidues, ctMulConstResidues_eq]
-
-/-- `rkgRound2ShareWord` is computable in uniform polynomial time for unary `d, ℓ` and binary
-`q, η`. -/
-@[fun_prop]
-theorem computableInPolyTime_rkgRound2ShareWord {α : Type} {enc : α ↪ List Bool}
-    {d q η ℓ : α → ℕ} {pk : α → List ℕ × List ℕ}
-    {h0 : α → List (List ℕ × List ℕ)} {s : α → List ℕ} {r e₂ e₃ : α → List (List ℕ)}
-    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
-    (hη : ComputableInPolyTime η enc encNat) (hℓ : ComputableInPolyTime ℓ enc encUnary)
-    (hpk : ComputableInPolyTime pk enc encCtResidues)
-    (hh0 : ComputableInPolyTime h0 enc encKeySwitchKeyResidues)
-    (hs : ComputableInPolyTime s enc (encList encNat))
-    (hr : ComputableInPolyTime r enc encPolyVecResidues)
-    (he₂ : ComputableInPolyTime e₂ enc encPolyVecResidues)
-    (he₃ : ComputableInPolyTime e₃ enc encPolyVecResidues) :
-    ComputableInPolyTime
-      (fun x => rkgRound2ShareWord (d x) (q x) (η x) (ℓ x) (pk x) (h0 x) (s x) (r x) (e₂ x) (e₃ x))
-      enc encKeySwitchKeyResidues := by
-  realize_ppt [rkgRound2ShareWord, mulAddRes]
+  have _ := @ThresholdFHE.computableInPolyTime_sumKeySwitchKeysResidues
+  realize_ppt [sumKSKWord]
 
 /-- One party's Round-2 RKG inputs as named-field residue lists. -/
 @[ext]
@@ -393,15 +282,16 @@ enc_structure encRKGParty : RKGPartyInput where
   s : (encList encNat), r : encPolyVecResidues, e₂ : encPolyVecResidues, e₃ : encPolyVecResidues
 
 /-- Fail-closed word-level 2-round collective relinearization key combiner: aggregates Round-1
-shares via `sumKSKWord` to obtain `h0`, evaluates `rkgRound2ShareWord` for every Round-2 party
-against `(pk, h0)`, and aggregates the Round-2 shares via `sumKSKWord` (returning `none` if either
-share list is empty). -/
+shares via `sumKSKWord` to obtain `h0`, evaluates `ThresholdFHE.rkgRound2ShareResidues` for every
+Round-2 party against `(pk, h0)`, and aggregates the Round-2 shares via `sumKSKWord` (returning
+`none` if either share list is empty). -/
 @[expose] def collectiveRKGWord (d q η ℓ : ℕ) (pk : List ℕ × List ℕ)
     (r1Shares : List (List (List ℕ × List ℕ))) (r2Parties : List RKGPartyInput) :
     Option (List (List ℕ × List ℕ)) :=
   (sumKSKWord d q ℓ r1Shares).bind fun h0 =>
     sumKSKWord d q ℓ (r2Parties.map fun p =>
-      rkgRound2ShareWord d q η ℓ pk h0 p.s p.r p.e₂ p.e₃)
+      ThresholdFHE.rkgRound2ShareResidues d q η pk h0 p.s
+        (padPolyVec ℓ p.r) (padPolyVec ℓ p.e₂) (padPolyVec ℓ p.e₃))
 
 /-- `collectiveRKGWord` rejects an empty Round-1 share list with `none`. -/
 theorem collectiveRKGWord_nil_left (d q η ℓ : ℕ) (pk : List ℕ × List ℕ)
@@ -429,17 +319,51 @@ theorem collectiveRKGWord_eq {d q ℓ n₁ n₂ : ℕ} (hq : d ≠ 0 → ℓ ≠
           (fun j => decodePolyResidues d q ((r i).getD j.val []))
           (fun j => decodePolyResidues d q ((e₂ i).getD j.val []))
           (fun j => decodePolyResidues d q ((e₃ i).getD j.val [])))) := by
-  rw [collectiveRKGWord, sumKSKWord_eq hq, Option.bind_some, List.map_ofFn]
-  have hcomp : ((fun p : RKGPartyInput => rkgRound2ShareWord d q η ℓ (ctResidues pk)
-        (kskResidues (ThresholdFHE.sumKeySwitchKeys r1Shares)) p.s p.r p.e₂ p.e₃) ∘
-        fun i => ⟨s i, r i, e₂ i, e₃ i⟩) =
-      fun i => kskResidues (ThresholdFHE.rkgRound2Share η pk
-        (ThresholdFHE.sumKeySwitchKeys r1Shares) (decodePolyResidues d q (s i))
-        (fun j => decodePolyResidues d q ((r i).getD j.val []))
-        (fun j => decodePolyResidues d q ((e₂ i).getD j.val []))
-        (fun j => decodePolyResidues d q ((e₃ i).getD j.val []))) :=
-    funext fun i => rkgRound2ShareWord_eq hq η pk _ (s i) (r i) (e₂ i) (e₃ i)
-  rw [hcomp, sumKSKWord_eq hq]
+  by_cases hd : d = 0
+  · subst hd
+    rw [collectiveRKGWord, sumKSKWord_eq (fun h _ _ => (h rfl).elim), Option.bind_some,
+      List.map_ofFn]
+    have hcomp : ((fun p : RKGPartyInput =>
+          ThresholdFHE.rkgRound2ShareResidues 0 q η (ctResidues pk)
+            (kskResidues (ThresholdFHE.sumKeySwitchKeys r1Shares)) p.s
+            (padPolyVec ℓ p.r) (padPolyVec ℓ p.e₂) (padPolyVec ℓ p.e₃)) ∘
+          fun i => ⟨s i, r i, e₂ i, e₃ i⟩) =
+        fun i => kskResidues (ThresholdFHE.rkgRound2Share η pk
+          (ThresholdFHE.sumKeySwitchKeys r1Shares) (decodePolyResidues 0 q (s i))
+          (fun j => decodePolyResidues 0 q ((r i).getD j.val []))
+          (fun j => decodePolyResidues 0 q ((e₂ i).getD j.val []))
+          (fun j => decodePolyResidues 0 q ((e₃ i).getD j.val []))) :=
+      funext fun i => List.ext_getElem (by simp [kskResidues, ThresholdFHE.rkgRound2ShareResidues,
+          padPolyVec_length]) fun _ _ _ => by
+        simp [kskResidues, ctResidues, polyResidues, ThresholdFHE.rkgRound2ShareResidues,
+          ctAddResidues, addResidues, ctMulConstResidues, negacyclicMulResidues,
+          padResidues, scaleResidues]
+    rw [hcomp, sumKSKWord_eq (fun h _ _ => (h rfl).elim)]
+  · by_cases hℓ : ℓ = 0
+    · subst hℓ
+      have hfold (l : List (List (List ℕ × List ℕ))) :
+          l.foldl (fun acc sh => (acc.zip sh).map fun (c₁, c₂) => ctAddResidues q c₁ c₂) [] =
+            [] := by
+        induction l with
+        | nil => rfl
+        | cons _ _ ih => exact ih
+      simp [collectiveRKGWord, sumKSKWord, ThresholdFHE.sumKeySwitchKeysResidues, kskResidues,
+        NeZero.ne n₁, NeZero.ne n₂, hfold]
+    · have : NeZero q := ⟨hq hd hℓ⟩
+      rw [collectiveRKGWord, sumKSKWord_eq (fun hd hℓ _ => hq hd hℓ), Option.bind_some,
+        List.map_ofFn]
+      have hcomp : ((fun p : RKGPartyInput =>
+            ThresholdFHE.rkgRound2ShareResidues d q η (ctResidues pk)
+              (kskResidues (ThresholdFHE.sumKeySwitchKeys r1Shares)) p.s
+              (padPolyVec ℓ p.r) (padPolyVec ℓ p.e₂) (padPolyVec ℓ p.e₃)) ∘
+            fun i => ⟨s i, r i, e₂ i, e₃ i⟩) =
+          fun i => kskResidues (ThresholdFHE.rkgRound2Share η pk
+            (ThresholdFHE.sumKeySwitchKeys r1Shares) (decodePolyResidues d q (s i))
+            (fun j => decodePolyResidues d q ((r i).getD j.val []))
+            (fun j => decodePolyResidues d q ((e₂ i).getD j.val []))
+            (fun j => decodePolyResidues d q ((e₃ i).getD j.val []))) :=
+        funext fun i => rkg2_decode_eq η pk _ (s i) (r i) (e₂ i) (e₃ i)
+      rw [hcomp, sumKSKWord_eq (fun hd hℓ _ => hq hd hℓ)]
 
 /-- `collectiveRKGWord` is computable in uniform polynomial time for unary `d, ℓ` and binary
 `q, η`. -/
@@ -457,8 +381,8 @@ theorem computableInPolyTime_collectiveRKGWord {α : Type} {enc : α ↪ List Bo
       (fun x => collectiveRKGWord (d x) (q x) (η x) (ℓ x) (pk x) (r1Shares x) (r2Parties x))
       enc (encOption encKeySwitchKeyResidues) := by
   have _ := @computableInPolyTime_sumKSKWord
-  have _ := @computableInPolyTime_rkgRound2ShareWord
-  realize_ppt [collectiveRKGWord]
+  have _ := @ThresholdFHE.computableInPolyTime_rkgRound2ShareResidues
+  realize_ppt [collectiveRKGWord, padPolyVec]
 
 /-- Length-`ℓ` randomness and error polynomial vectors for one round of collective `RKG`. -/
 @[ext]
@@ -547,33 +471,33 @@ private theorem sumKSKWord_cons_map_eq {d q ℓ m : ℕ} [NeZero q]
     rw [List.ofFn_succ]
     refine congrArg (kskResidues k_h :: ·) (List.ext_getElem (by simp) fun i _ _ => ?_)
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, Fin.cons_succ, hw]
-  rw [hlist, sumKSKWord_eq (fun _ _ => NeZero.ne q), Option.getD_some, sum_ksk_fin_cons]
+  rw [hlist, sumKSKWord_eq (fun _ _ _ => NeZero.ne q), Option.getD_some, sum_ksk_fin_cons]
 
 private theorem rkg1_word_agg_eq {d q ℓ m : ℕ} [NeZero q] (η b : ℕ) (pkAgg : Ciphertext d q)
     (r1_h : KeySwitchKey d q ℓ) (corrPK : List (List ℕ × List ℕ)) (corrCoins : List RKGCoins)
     (hlen : corrPK.length = m) :
     (sumKSKWord d q ℓ (kskResidues r1_h :: (List.range corrPK.length).map fun i =>
         let c := (corrCoins.getD i emptyRKGCoins).round1
-        rkgRound1ShareWord d q η b ℓ (ctResidues pkAgg) (corrPK.getD i ([], [])).1
-          c.u c.e₀ c.e₁)).getD []
+        ThresholdFHE.rkgRound1ShareResidues d q η b (ctResidues pkAgg)
+          (corrPK.getD i ([], [])).1 (padPolyVec ℓ c.u) (padPolyVec ℓ c.e₀)
+          (padPolyVec ℓ c.e₁))).getD []
       = kskResidues (kskAdd r1_h (ThresholdFHE.sumKeySwitchKeys fun i : Fin m =>
         corrR1ShareF (ℓ := ℓ) η b pkAgg corrPK corrCoins i.val)) := by
   rw [hlen]
-  exact sumKSKWord_cons_map_eq r1_h _ _ fun i =>
-    rkgRound1ShareWord_eq (fun _ _ => NeZero.ne q) η b pkAgg _ _ _ _
+  exact sumKSKWord_cons_map_eq r1_h _ _ fun i => rkg1_decode_eq η b pkAgg _ _ _ _
 
 private theorem rkg2_word_agg_eq {d q ℓ m : ℕ} [NeZero q] (η : ℕ) (pkAgg : Ciphertext d q)
     (h0 r2_h : KeySwitchKey d q ℓ) (corrPK : List (List ℕ × List ℕ)) (corrCoins : List RKGCoins)
     (hlen : corrPK.length = m) :
     (sumKSKWord d q ℓ (kskResidues r2_h :: (List.range corrPK.length).map fun i =>
         let c := (corrCoins.getD i emptyRKGCoins).round2
-        rkgRound2ShareWord d q η ℓ (ctResidues pkAgg) (kskResidues h0) (corrPK.getD i ([], [])).1
-          c.u c.e₀ c.e₁)).getD [] =
+        ThresholdFHE.rkgRound2ShareResidues d q η (ctResidues pkAgg) (kskResidues h0)
+          (corrPK.getD i ([], [])).1 (padPolyVec ℓ c.u) (padPolyVec ℓ c.e₀)
+          (padPolyVec ℓ c.e₁))).getD [] =
       kskResidues (kskAdd r2_h (ThresholdFHE.sumKeySwitchKeys fun i : Fin m =>
         corrR2ShareF (ℓ := ℓ) η pkAgg h0 corrPK corrCoins i.val)) := by
   rw [hlen]
-  exact sumKSKWord_cons_map_eq r2_h _ _ fun i =>
-    rkgRound2ShareWord_eq (fun _ _ => NeZero.ne q) η pkAgg h0 _ _ _ _
+  exact sumKSKWord_cons_map_eq r2_h _ _ fun i => rkg2_decode_eq η pkAgg h0 _ _ _ _
 
 private def combineRKGViewWord (d q η b ℓ : ℕ) (pk_h : List Bool)
     (r1_h r2_h : List (List ℕ × List ℕ)) (corr : CorruptRKGView) : List Bool :=
@@ -582,11 +506,13 @@ private def combineRKGViewWord (d q η b ℓ : ℕ) (pk_h : List Bool)
   let pkAgg : List ℕ × List ℕ := (padResidues d q (aRaw.headD []), padResidues d q (bRaw.headD []))
   let corrR1 := (List.range corr.pkShares.length).map fun i =>
     let c := (corr.coins.getD i emptyRKGCoins).round1
-    rkgRound1ShareWord d q η b ℓ pkAgg (corr.pkShares.getD i ([], [])).1 c.u c.e₀ c.e₁
+    ThresholdFHE.rkgRound1ShareResidues d q η b pkAgg (corr.pkShares.getD i ([], [])).1
+      (padPolyVec ℓ c.u) (padPolyVec ℓ c.e₀) (padPolyVec ℓ c.e₁)
   let h0 := (sumKSKWord d q ℓ (r1_h :: corrR1)).getD []
   let corrR2 := (List.range corr.pkShares.length).map fun i =>
     let c := (corr.coins.getD i emptyRKGCoins).round2
-    rkgRound2ShareWord d q η ℓ pkAgg h0 (corr.pkShares.getD i ([], [])).1 c.u c.e₀ c.e₁
+    ThresholdFHE.rkgRound2ShareResidues d q η pkAgg h0 (corr.pkShares.getD i ([], [])).1
+      (padPolyVec ℓ c.u) (padPolyVec ℓ c.e₀) (padPolyVec ℓ c.e₁)
   let rlk := (sumKSKWord d q ℓ (r2_h :: corrR2)).getD []
   let aux := encProd encBits encBits
     (encProd encBits encBits (encCorruptRKGView corr, encKeySwitchKeyResidues h0),
@@ -630,15 +556,18 @@ noncomputable def passiveCollectiveKeyGenWithRKG (F : Family) (m b ℓ : ℕ →
   let (aRaw, bRaw) := decodeRLWEBatchResidues 1 (F.d κ) pkAggW
   let pkAgg : List ℕ × List ℕ :=
     (padResidues (F.d κ) (F.q κ) (aRaw.headD []), padResidues (F.d κ) (F.q κ) (bRaw.headD []))
-  let r1_h := rkgRound1ShareWord (F.d κ) (F.q κ) (F.η κ) (b κ) (ℓ κ) pkAgg s_h
-    cH.round1.u cH.round1.e₀ cH.round1.e₁
+  let r1_h := ThresholdFHE.rkgRound1ShareResidues (F.d κ) (F.q κ) (F.η κ) (b κ) pkAgg s_h
+    (padPolyVec (ℓ κ) cH.round1.u) (padPolyVec (ℓ κ) cH.round1.e₀)
+    (padPolyVec (ℓ κ) cH.round1.e₁)
   let corrR1 := (List.range corr.pkShares.length).map fun i =>
     let c := (corr.coins.getD i emptyRKGCoins).round1
-    rkgRound1ShareWord (F.d κ) (F.q κ) (F.η κ) (b κ) (ℓ κ) pkAgg
-      (corr.pkShares.getD i ([], [])).1 c.u c.e₀ c.e₁
+    ThresholdFHE.rkgRound1ShareResidues (F.d κ) (F.q κ) (F.η κ) (b κ) pkAgg
+      (corr.pkShares.getD i ([], [])).1 (padPolyVec (ℓ κ) c.u) (padPolyVec (ℓ κ) c.e₀)
+      (padPolyVec (ℓ κ) c.e₁)
   let h0 := (sumKSKWord (F.d κ) (F.q κ) (ℓ κ) (r1_h :: corrR1)).getD []
-  let r2_h := rkgRound2ShareWord (F.d κ) (F.q κ) (F.η κ) (ℓ κ) pkAgg h0 s_h
-    cH.round2.u cH.round2.e₀ cH.round2.e₁
+  let r2_h := ThresholdFHE.rkgRound2ShareResidues (F.d κ) (F.q κ) (F.η κ) pkAgg h0 s_h
+    (padPolyVec (ℓ κ) cH.round2.u) (padPolyVec (ℓ κ) cH.round2.e₀)
+    (padPolyVec (ℓ κ) cH.round2.e₁)
   let pkView := combineRKGViewWord (F.d κ) (F.q κ) (F.η κ) (b κ) (ℓ κ) pk_h r1_h r2_h corr
   let sk_agg := encList encNat (sumResidues (F.d κ) (F.q κ) (s_h :: corr.pkShares.map Prod.fst))
   return (pkView, sk_agg)
@@ -769,9 +698,9 @@ theorem eval_passiveCollectiveKeyGenWithRKG (F : Family) (m b ℓ : ℕ → ℕ)
     refine congrArg PMF.pure (Prod.ext ?_ (congrArg (encList encNat)
       (sum_sShares_eq s_h corrPK hlen)))
     rw [combinePKWord_encodeCiphertext (fun _ => NeZero.ne (F.q κ)), decode_pk_ctResidues,
-      rkgRound1ShareWord_eq (fun _ _ => NeZero.ne (F.q κ)),
+      rkg1_decode_eq (F.η κ) (b κ),
       rkg1_word_agg_eq (F.η κ) (b κ) _ _ corrPK corrCoins hlen,
-      rkgRound2ShareWord_eq (fun _ _ => NeZero.ne (F.q κ)),
+      rkg2_decode_eq (F.η κ),
       combineRKGViewWord_enc (F.η κ) (b κ) _ _ _ corrPK corrCoins hlen,
       show (keyGenDet (F.η κ) (decodePolyResidues (F.d κ) (F.q κ) s_h)
         (decodePolyResidues (F.d κ) (F.q κ) aL)
@@ -822,11 +751,11 @@ theorem isPPTOn_passiveCollectiveKeyGenWithRKG {F : Family} {m b ℓ : ℕ → �
   have _ := Family.isPPTOn_keyGen hd hq hη hS hEPk
   have _ := isPPTOn_sampleCorruptRKGView hm hℓ hS hEPk hU hE0 hE1
   have _ := isPPTOn_sampleRKGCoins hℓ hU hE0 hE1
-  have _ := @computableInPolyTime_rkgRound1ShareWord
-  have _ := @computableInPolyTime_rkgRound2ShareWord
+  have _ := @ThresholdFHE.computableInPolyTime_rkgRound1ShareResidues
+  have _ := @ThresholdFHE.computableInPolyTime_rkgRound2ShareResidues
   have _ := @computableInPolyTime_sumKSKWord
   realize_ppt [passiveCollectiveKeyGenWithRKG, combineRKGViewWord, combinePKWord,
-    sumResidues, ctWord, mulAddRes]
+    sumResidues, ctWord, mulAddRes, padPolyVec]
 
 /-- Idealized-honest-share view for 2-round collective `RKG`: replaces the honest party's shares
 `(pk_h, r1_h, r2_h)` by independent uniform `(pk_u, r1_u, r2_u)` and runs the exact same
@@ -841,7 +770,8 @@ noncomputable def idealRKGView (F : Family) (m b ℓ : ℕ → ℕ) (κ : ℕ) :
 
 /-- Uniform-honest-share characterization of `idealRKGView` strictly over public symbols: expands
 `sampleCorruptRKGView` into `sampleCorruptShares` plus `OracleComp.replicate` and runs
-`combinePKWord`, `rkgRound1ShareWord`, `rkgRound2ShareWord`, and `sumKSKWord` on independent
+`combinePKWord`, `ThresholdFHE.rkgRound1ShareResidues`, `ThresholdFHE.rkgRound2ShareResidues`, and
+`sumKSKWord` on independent
 uniform honest shares `(pk_u, r1_u, r2_u)`. -/
 theorem idealRKGView_eq (F : Family) (m b ℓ : ℕ → ℕ) (κ : ℕ) :
     let d := F.d κ
@@ -867,13 +797,15 @@ theorem idealRKGView_eq (F : Family) (m b ℓ : ℕ → ℕ) (κ : ℕ) :
                   (padResidues d q (aRaw.headD []), padResidues d q (bRaw.headD []))
                 let corrR1 := (List.range corrPK.length).map fun i =>
                   let c := (corrCoins.getD i emptyC).round1
-                  rkgRound1ShareWord d q η (b κ) (ℓ κ) pkAgg (corrPK.getD i ([], [])).1
-                    c.u c.e₀ c.e₁
+                  ThresholdFHE.rkgRound1ShareResidues d q η (b κ) pkAgg
+                    (corrPK.getD i ([], [])).1
+                    (padPolyVec (ℓ κ) c.u) (padPolyVec (ℓ κ) c.e₀) (padPolyVec (ℓ κ) c.e₁)
                 let h0 := (sumKSKWord d q (ℓ κ) (kskResidues r1_u :: corrR1)).getD []
                 let corrR2 := (List.range corrPK.length).map fun i =>
                   let c := (corrCoins.getD i emptyC).round2
-                  rkgRound2ShareWord d q η (ℓ κ) pkAgg h0 (corrPK.getD i ([], [])).1
-                    c.u c.e₀ c.e₁
+                  ThresholdFHE.rkgRound2ShareResidues d q η pkAgg h0
+                    (corrPK.getD i ([], [])).1
+                    (padPolyVec (ℓ κ) c.u) (padPolyVec (ℓ κ) c.e₀) (padPolyVec (ℓ κ) c.e₁)
                 let rlk := (sumKSKWord d q (ℓ κ) (kskResidues r2_u :: corrR2)).getD []
                 let aux := encProd encBits encBits
                   (encProd encBits encBits
@@ -1321,10 +1253,10 @@ private example :
       sumKSKWord 0 0 0 (List.ofFn fun _ : Fin 1 => kskResidues (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0))
         = some (kskResidues (ThresholdFHE.sumKeySwitchKeys
           (fun _ : Fin 1 => (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0)))) ∧
-      rkgRound1ShareWord 0 0 1 1 0 (ctResidues (0 : Ciphertext 0 0)) [] [] [] [] =
+      ThresholdFHE.rkgRound1ShareResidues 0 0 1 1 (ctResidues (0 : Ciphertext 0 0)) [] [] [] [] =
         kskResidues (ThresholdFHE.rkgRound1Share (ℓ := 0) 1 1 (0 : Ciphertext 0 0) 0
           (fun _ => 0) (fun _ => 0) (fun _ => 0)) ∧
-      rkgRound2ShareWord 0 0 1 0 (ctResidues (0 : Ciphertext 0 0))
+      ThresholdFHE.rkgRound2ShareResidues 0 0 1 (ctResidues (0 : Ciphertext 0 0))
         (kskResidues (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0)) [] [] [] [] =
         kskResidues (ThresholdFHE.rkgRound2Share 1 (0 : Ciphertext 0 0)
           (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0) 0 (fun _ => 0) (fun _ => 0) (fun _ => 0)) ∧
@@ -1384,9 +1316,11 @@ private example :
           0)).support := by
   intro F0
   refine ⟨sumKSKWord_nil 0 17 0, collectiveRKGWord_nil_left 0 17 1 0 ([], []) [], rfl, rfl,
-    sumKSKWord_eq (fun h _ => (h rfl).elim) _,
-    rkgRound1ShareWord_eq (fun h _ => (h rfl).elim) 1 1 0 [] [] [] [],
-    rkgRound2ShareWord_eq (fun h _ => (h rfl).elim) 1 0 ⟨fun _ => 0⟩ [] [] [] [],
+    sumKSKWord_eq (fun h _ _ => (h rfl).elim) _,
+    ThresholdFHE.rkgRound1ShareResidues_eq (fun h _ => (h rfl).elim) 1 1 0 0 Fin.elim0 Fin.elim0
+      Fin.elim0,
+    ThresholdFHE.rkgRound2ShareResidues_eq (fun h _ => (h rfl).elim) 1 0 ⟨fun _ => 0⟩ 0 Fin.elim0
+      Fin.elim0 Fin.elim0,
     collectiveRKGWord_eq (fun h _ => (h rfl).elim) 1 0 _ _ _ _ _,
     fun m₁ m₂ => collective_rkg_bgv_mul_decrypt_eq (B_s := 0) (B_e := 0) (B_u := 0) (B_e' := 0)
       (B_u1 := 0) (B_e1 := 0) (B_r := 0) (B_e2 := 0) (B_sm := 0)
@@ -1442,5 +1376,12 @@ private example :
 
 -- Non-degenerate growing-family and concrete support witnesses live in
 -- `CslibFrontierTests/Crypto/RLWEAutomorphismKeySwitch.lean`.
+
+private example :
+    let sh1 : Fin 1 → KeySwitchKey 1 0 1 :=
+      ![⟨![⟨Negacyclic.ofCoeffs ![-1], Negacyclic.ofCoeffs ![-1]⟩]⟩]
+    sumKSKWord 1 0 1 (List.ofFn fun i => kskResidues (sh1 i)) =
+      some (kskResidues (ThresholdFHE.sumKeySwitchKeys sh1)) :=
+  sumKSKWord_eq (fun _ _ hn => (Nat.lt_irrefl 1 hn).elim) _
 
 end Cslib.Crypto.RLWE.PublicKey

@@ -30,7 +30,7 @@ register_result "cyclic-burst-limit" where
   reviewNote := "Independent agent codex-burst-source-1 (Codex GPT-6, authoring fleet) checked \
     Roth, Introduction to Coding Theory, Cambridge 2006, corrected reprint 2007, Problem 8.4, \
     p. 257, and the detection and recovery conventions. See the statement comparison at \
-    https://github.com/brandonweeks/cslib-frontier/commit/c7e43370ebfc82cc514e4d3b1d56259700dcf705"
+    https://github.com/cslib-community/cslib-frontier/commit/c7e43370ebfc82cc514e4d3b1d56259700dcf705"
   scope := "For a cyclic linear code of length n and dimension k over any field and 0 ≤ t \
     ≤ n, every nonzero error within a nonwrapping interval of length at most t is \
     detected iff t ≤ n - k. The same threshold gives unique recovery from a known \

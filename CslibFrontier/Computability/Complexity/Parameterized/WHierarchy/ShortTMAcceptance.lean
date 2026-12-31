@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.ShortTMAcceptance.Defs
 public import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.ShortTMAcceptance.Membership
 import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.Clique
+import CslibFrontier.Computability.Complexity.Problems.Graph.FastAdj
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Tactic.Ring
 
 /-!
 # `W[1]`-completeness of `ShortTMAcceptance`
@@ -144,15 +144,6 @@ def toShortTMAcceptance (x : CliqueInstance) : ShortTMAcceptanceInstance :=
     ⟨cliqueMachine x.graph k, [], (k + 1) * (k + 2)⟩
   else noShortTM
 
-private def indexDistinctAux :
-    List ℕ → ℕ → Std.HashMap ℕ ℕ → ℕ × Std.HashMap ℕ ℕ
-  | [], n, m => (n, m)
-  | v :: vs, n, m =>
-    if m.contains v then
-      indexDistinctAux vs n m
-    else
-      indexDistinctAux vs (n + 1) (m.insert v n)
-
 private def insertScanEdge (posMap : Std.HashMap ℕ ℕ)
     (s : Std.HashSet (ℕ × ℕ)) (e : ℕ × ℕ) : Std.HashSet (ℕ × ℕ) :=
   if e.1 == e.2 then s
@@ -166,7 +157,8 @@ private def insertScanEdge (posMap : Std.HashMap ℕ ℕ)
 into deduplicated sorted scan transitions without repeated `distinctVertices` or `adjBool`
 scans. -/
 def toShortTMAcceptanceImpl (x : CliqueInstance) : ShortTMAcceptanceInstance :=
-  let (n, posMap) := indexDistinctAux x.graph.vertices 0 ∅
+  let posMap := Graph.indexVerts x.graph.vertices
+  let n := posMap.size
   if decide (x.m ≤ n) then
     let k := min n x.m
     let writes := (List.range k).flatMap fun i =>
@@ -189,67 +181,6 @@ def toShortTMAcceptanceImpl (x : CliqueInstance) : ShortTMAcceptanceInstance :=
     ⟨⟨qWrite 0, [qAcc], writes ++ picks ++ scans ++ scanDone ++ rets ++ fixed⟩, [],
       (k + 1) * (k + 2)⟩
   else noShortTM
-
-private theorem indexDistinctAux_spec :
-    ∀ (l acc : List ℕ) (m : Std.HashMap ℕ ℕ),
-      acc.Nodup →
-      (∀ v i, m[v]? = some i ↔ i < acc.length ∧ acc.getD i 0 = v) →
-      let res := indexDistinctAux l acc.length m
-      let full := acc ++ (l.filter (!m.contains ·)).eraseDups
-      res.1 = full.length ∧
-        ∀ v i, res.2[v]? = some i ↔ i < full.length ∧ full.getD i 0 = v
-  | [], acc, m, _, hm => by
-    simp only [indexDistinctAux, List.filter_nil, List.eraseDups_nil, List.append_nil]
-    exact ⟨trivial, hm⟩
-  | v :: vs, acc, m, hnd, hm => by
-    dsimp only [indexDistinctAux]
-    split_ifs with hv
-    · have hflt : ((v :: vs).filter (!m.contains ·)) = vs.filter (!m.contains ·) :=
-        List.filter_cons_of_neg (by simp [hv])
-      simpa only [hflt] using indexDistinctAux_spec vs acc m hnd hm
-    · have hvF : (!m.contains v) = true := by simp [hv]
-      have hvNot : v ∉ acc := by
-        intro hmem
-        have hi : acc.idxOf v < acc.length := List.idxOf_lt_length_of_mem hmem
-        have hget : acc.getD (acc.idxOf v) 0 = v := by
-          rw [List.getD_eq_getElem _ _ hi, List.getElem_idxOf hi]
-        have hsome : m[v]? = some (acc.idxOf v) := (hm v (acc.idxOf v)).mpr ⟨hi, hget⟩
-        exact hv (Std.HashMap.contains_eq_isSome_getElem?.trans (by simp [hsome]))
-      have hnd' : (acc ++ [v]).Nodup := by
-        rw [List.nodup_append]
-        exact ⟨hnd, List.nodup_singleton v, fun a ha b hb heq =>
-          hvNot (List.mem_singleton.mp hb ▸ heq ▸ ha)⟩
-      have hm' : ∀ w i, (m.insert v acc.length)[w]? = some i ↔
-          i < (acc ++ [v]).length ∧ (acc ++ [v]).getD i 0 = w := by
-        intro w i
-        rw [Std.HashMap.getElem?_insert, List.length_append, List.length_singleton]
-        by_cases hvw : v = w
-        · subst hvw
-          simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq]
-          refine ⟨fun h => h ▸ ⟨Nat.lt_succ_self _, by simp [List.getD_eq_getElem?_getD]⟩,
-            fun ⟨hlt, hget⟩ => (Nat.lt_succ_iff_lt_or_eq.mp hlt).elim (fun hi => ?_) Eq.symm⟩
-          rw [List.getD_eq_getElem _ _ (by simp; omega), List.getElem_append_left hi] at hget
-          exact absurd (hget ▸ List.getElem_mem hi) hvNot
-        · simp only [beq_eq_false_iff_ne.mpr hvw, Bool.false_eq_true, ↓reduceIte, hm w i,
-            List.getD_eq_getElem?_getD]
-          refine ⟨fun ⟨hi, hg⟩ => ⟨Nat.lt_succ_of_lt hi, by rwa [List.getElem?_append_left hi]⟩,
-            fun ⟨hlt, hg⟩ => (Nat.lt_succ_iff_lt_or_eq.mp hlt).elim
-              (fun hi => ⟨hi, by rwa [List.getElem?_append_left hi] at hg⟩) fun hi => ?_⟩
-          simp only [hi, List.getElem?_append_right le_rfl, Nat.sub_self,
-            List.getElem?_cons_zero, Option.getD_some] at hg
-          exact absurd hg hvw
-      have hflt : vs.filter (!(m.insert v acc.length).contains ·) =
-          (vs.filter (!m.contains ·)).filter (fun b => !(b == v)) := by
-        rw [List.filter_filter]
-        refine List.filter_congr fun y _ => ?_
-        rw [Std.HashMap.contains_insert, Bool.not_or, BEq.comm]
-      have hfull : (acc ++ [v]) ++ (vs.filter (!(m.insert v acc.length).contains ·)).eraseDups =
-          acc ++ ((v :: vs).filter (!m.contains ·)).eraseDups := by
-        rw [hflt, List.append_assoc, List.singleton_append,
-          List.filter_cons_of_pos (p := (!m.contains ·)) hvF, List.eraseDups_cons]
-      have hlen : (acc ++ [v]).length = acc.length + 1 := by simp
-      simpa only [hlen, hfull] using
-        indexDistinctAux_spec vs (acc ++ [v]) (m.insert v acc.length) hnd' hm'
 
 private theorem mem_foldl_insertScanEdge (posMap : Std.HashMap ℕ ℕ)
     (edges : List (ℕ × ℕ)) (s : Std.HashSet (ℕ × ℕ)) (p : ℕ × ℕ) :
@@ -322,12 +253,13 @@ private theorem scanPairs_eq (G : Graph) (posMap : Std.HashMap ℕ ℕ)
 theorem toShortTMAcceptance_eq_toShortTMAcceptanceImpl :
     @toShortTMAcceptance = @toShortTMAcceptanceImpl := by
   funext ⟨G, m⟩
-  have hnil : G.vertices.filter (!(∅ : Std.HashMap ℕ ℕ).contains ·) = G.vertices :=
-    List.filter_eq_self.mpr fun _ _ => by simp only [Std.HashMap.contains_empty, Bool.not_false]
-  have hspec := indexDistinctAux_spec G.vertices [] ∅ List.nodup_nil (fun _ _ => by simp)
-  rw [List.length_nil, List.nil_append, hnil, ← selectDistinct_replicate_eq_eraseDups,
-    ← Graph.distinctVertices] at hspec
-  obtain ⟨hlen, hpos⟩ := hspec
+  have hlen : (Graph.indexVerts G.vertices).size = G.distinctVertices.length :=
+    Graph.size_indexVerts_distinctVertices G
+  have hpos : ∀ (v i : ℕ), (Graph.indexVerts G.vertices)[v]? = some i ↔
+      i < G.distinctVertices.length ∧ G.distinctVertices.getD i 0 = v := fun v i => by
+    rw [Graph.indexVerts_distinctVertices_getElem?_eq_some_iff G v i, List.getElem?_eq_some_iff]
+    exact ⟨fun ⟨hi, hv⟩ => ⟨hi, by rwa [List.getD_eq_getElem _ _ hi]⟩,
+      fun ⟨hi, hv⟩ => ⟨hi, by rwa [List.getD_eq_getElem _ _ hi] at hv⟩⟩
   simp only [toShortTMAcceptance, toShortTMAcceptanceImpl, hlen]
   split_ifs with hm
   · simp only [cliqueMachine, cliqueTransitions]

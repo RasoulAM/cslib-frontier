@@ -182,18 +182,18 @@ private theorem bytesToBitsBE_xorBytes (xs ys : List Byte) :
         byteBitsBE_xorByte, ih]
 
 /-- Exact bit-level bridge between `chunkNonceWord` and byte-level `chunkNonceTotal` from
-`CslibFrontier.Crypto.Protocols.OHTTP.Chunked`. -/
+`CslibFrontier.Crypto.Protocols.OHTTP.Chunked` whenever `baseNonce.length = nN`. -/
 theorem chunkNonceWord_bytesToBitsBE {nN : ℕ} {baseNonce : List Byte} {i : ℕ}
-    (hi : i < 2 ^ (8 * nN)) :
+    (hlen : baseNonce.length = nN) (hi : i < 2 ^ (8 * nN)) :
     chunkNonceWord (8 * nN) (bytesToBitsBE baseNonce) i =
       bytesToBitsBE (chunkNonceTotal nN baseNonce i) := by
   have hi256 : i < 256 ^ nN := by
     simpa only [show (256 : ℕ) ^ nN = 2 ^ (8 * nN) by rw [Nat.pow_mul]] using hi
   have hi2osp : i2osp nN i = some (natToFixedBytesBE nN i).toList :=
     i2osp_eq_natToFixedBytesBE hi256
-  simp only [chunkNonceWord, chunkNonceTotal, HPKE.computeNonce, hi2osp, Option.map_some,
-    Option.getD_some, bytesToBitsBE_xorBytes, bytesToBitsBE_natToFixedBytesBE,
-    Nat.mod_eq_of_lt hi]
+  simp only [chunkNonceWord, chunkNonceTotal, HPKE.computeNonce, hlen, beq_self_eq_true,
+    ↓reduceIte, hi2osp, Option.map_some, Option.getD_some, bytesToBitsBE_xorBytes,
+    bytesToBitsBE_natToFixedBytesBE, Nat.mod_eq_of_lt hi]
 
 /-! ### 2. Word-level Single-Stream AEAD-Layer CPA (`ohttpChunkedCPAGame`) -/
 

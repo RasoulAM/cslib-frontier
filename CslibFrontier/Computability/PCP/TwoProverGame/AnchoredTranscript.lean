@@ -80,6 +80,13 @@ def winsOnRest (j : Free) : Set (Rest j) :=
     (r.answers i).1 (r.answers i).2}
 
 omit [Fintype X] [Fintype Y] [Fintype A] [Fintype B] in
+/-- A remaining transcript wins on the checked coordinates iff every checked pair is accepted. -/
+@[simp] theorem mem_winsOnRest_iff (j : Free) (r : Rest j) :
+    r ∈ winsOnRest G α C j ↔
+      ∀ i : C, (G.anchored α).accepts (r.questions i).1 (r.questions i).2
+        (r.answers i).1 (r.answers i).2 := by rfl
+
+omit [Fintype X] [Fintype Y] [Fintype A] [Fintype B] in
 theorem preimage_winsOnRest (j : Free) :
     restTranscript C j ⁻¹' winsOnRest G α C j = winsOnChecked (A := A) (B := B) G α C := by
   ext ⟨⟨t, v⟩, u⟩
@@ -157,6 +164,22 @@ def omitMessage (j : Free) (t : Info) : Saved j :=
 def restQuestions (j : Free) (r : Rest j) : Saved j :=
   ⟨r.questions, r.halves⟩
 
+omit [Fintype X] [Fintype Y] [Fintype A] [Fintype B] in
+/-- Recovering the question and message fields of `restQuestions`. -/
+@[simp] theorem restQuestions_mk (j : Free) (qs : C → PairQ)
+    (hs : {i : Free // i ≠ j} → Option X ⊕ Option Y) (ans : C → A × B) :
+    restQuestions C j ⟨qs, hs, ans⟩ = ⟨qs, hs⟩ := by rfl
+
+omit [Fintype X] [Fintype Y] [Fintype A] [Fintype B] in
+/-- The checked questions of `restQuestions` agree with those of the remaining transcript. -/
+@[simp] theorem restQuestions_questions (j : Free) (r : Rest j) :
+    (restQuestions C j r).questions = r.questions := by rfl
+
+omit [Fintype X] [Fintype Y] [Fintype A] [Fintype B] in
+/-- The retained noisy messages of `restQuestions` agree with those of the remaining transcript. -/
+@[simp] theorem restQuestions_halves (j : Free) (r : Rest j) :
+    (restQuestions C j r).halves = r.halves := by rfl
+
 /-- Restore the full checked transcript by inserting the selected noisy message. -/
 @[expose] def restoreCheckedTranscript (j : Free) (r : Rest j) (msg : Option X ⊕ Option Y) :
     Info × ((C → A) × (C → B)) :=
@@ -193,6 +216,11 @@ theorem restQuestions_answers_injective (j : Free) :
 /-- The retained question information has a distribution independent of the selected pair. -/
 noncomputable def restQuestionsLaw (j : Free) : PMF (Saved j) :=
   (infoLaw G α C).map (omitMessage C j)
+
+omit [Fintype A] [Fintype B] in
+/-- The retained question law is the pushforward of `infoLaw` forgetting the selected message. -/
+theorem restQuestionsLaw_eq (j : Free) :
+    restQuestionsLaw G α C j = (infoLaw G α C).map (omitMessage C j) := by rfl
 
 /-- Reconstruct the full question tuples from the retained information and a fixed selected
 pair. Other free coordinates are filled in from their own noisy messages. -/

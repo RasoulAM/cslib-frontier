@@ -24,8 +24,10 @@ to a hub module. This script scans `import` headers across `CslibFrontier/` and 
 invocation needed), computes direct importer counts and Lake 5 transitive rebuild counts for each
 modified library module relative to `--base` (in the working tree, or at a committed `--ref`), and
 also flags newly added cross-topic `public import`s of low-fan-in heavy-leaf modules whose
-incremental transitive public library dependency footprint reaches `--heavy-leaf-deps`. It prints
-an advisory summary and never fails the job on findings.
+incremental transitive public library dependency footprint reaches `--heavy-leaf-deps`, and emits
+a non-blocking advisory when a PR adds brand-new entries to monolithic `references.bib` or
+`manual/sources.md` instead of a flat shard (`bib/<area>.bib`, `manual/sources/<area>.md`). It
+prints an advisory summary and never fails the job on findings.
 """
 
 from __future__ import annotations
@@ -56,11 +58,15 @@ except ModuleNotFoundError:
     )
 
 try:
+    from scripts.bib_loader import BIB_ENTRY_RE, SKIP_TYPES as BIB_SKIP_TYPES
+    from scripts.github_actions import escape_github
     from scripts.lean_source import masks
 except ModuleNotFoundError:
     _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
     if _SCRIPTS_DIR not in sys.path:
         sys.path.insert(0, _SCRIPTS_DIR)
+    from bib_loader import BIB_ENTRY_RE, SKIP_TYPES as BIB_SKIP_TYPES
+    from github_actions import escape_github
     from lean_source import masks
 
 
@@ -69,6 +75,16 @@ DEFAULT_THRESHOLD = 500
 HIGH_THRESHOLD = 2000
 DEFAULT_HEAVY_LEAF_DEPS = 100
 HEAVY_LEAF_MAX_IMPORTERS = 2
+MONOLITH_SHARDS: tuple[tuple[str, str, str], ...] = (
+    ("references.bib", "bib/<area>.bib", "BibTeX key"),
+    ("manual/sources.md", "manual/sources/<area>.md", "source entry"),
+)
+_MONOLITH_META: dict[str, tuple[str, str]] = {
+    rel: (shard, kind) for rel, shard, kind in MONOLITH_SHARDS
+}
+_MONOLITH_PATHS: tuple[str, ...] = tuple(rel for rel, _, _ in MONOLITH_SHARDS)
+_SOURCE_ANCHOR_RE = re.compile(r'^<a id="([^"]+)"></a>\s*$')
+_SOURCE_HEADING_RE = re.compile(r"^##\s+(\S[^\n]*?)\s*$")
 
 _IMPORT_HEADER_RE = re.compile(r"\s*(?:module\b\s*)?(?:prelude\b\s*)?")
 _IMPORT_LINE_RE = re.compile(
@@ -616,6 +632,149 @@ def heavy_leaf_public_imports(
     return hits
 
 
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def _extract_bib_entries(text: str) -> list[tuple[str, str, int]]:
+    """Extract `(key, casefolded_key, line_no)` for BibTeX entries in `O(n)` time."""
+    entries: list[tuple[str, str, int]] = []
+    seen: set[str] = set()
+    line_no, prev_pos = 1, 0
+    for m in BIB_ENTRY_RE.finditer(text):
+        if m.group(1).lower() in BIB_SKIP_TYPES:
+            continue
+        line_no += text.count("\n", prev_pos, m.start())
+        prev_pos = m.start()
+        key = m.group(2)
+        folded = key.casefold()
+        if folded not in seen:
+            seen.add(folded)
+            entries.append((key, folded, line_no))
+    return entries
+
+
+def _extract_source_entries(text: str) -> list[tuple[str, str, int]]:
+    """Extract `(key, casefolded_key, line_no)` for `<a id="...">` and `## ...` source entries."""
+    entries: list[tuple[str, str, int]] = []
+    seen: set[str] = set()
+    fence: str | None = None
+    for idx, line in enumerate(text.splitlines(), start=1):
+        fm = _FENCE_RE.match(line)
+        if fence is not None:
+            if fm and fm.group(1)[0] == fence[0] and len(fm.group(1)) >= len(fence):
+                fence = None
+            continue
+        if fm:
+            fence = fm.group(1)
+            continue
+        am = _SOURCE_ANCHOR_RE.match(line)
+        if am:
+            key = am.group(1).strip()
+            folded = key.casefold()
+            if key and folded not in seen:
+                seen.add(folded)
+                entries.append((key, folded, idx))
+            continue
+        hm = _SOURCE_HEADING_RE.match(line)
+        if hm:
+            key = hm.group(1).strip()
+            folded = key.casefold()
+            if key and folded not in seen:
+                seen.add(folded)
+                entries.append((key, folded, idx))
+    return entries
+
+
+def added_monolith_entries(
+    root: Path,
+    base: str,
+    *,
+    ref: str | None = None,
+    _cmp_base: str | None = None,
+) -> list[tuple[str, str, str, list[tuple[str, int]]]]:
+    """Return `[(rel, shard_hint, kind, [(key, line), ...])]` for brand-new keys/headings
+    added to monolithic `references.bib` or `manual/sources.md` relative to `base`."""
+    cmp_base = _cmp_base if _cmp_base else _comparison_base(root, base, ref=ref)
+    touched: list[str] = []
+    commit: str | None = None
+    if ref is None:
+        diff = subprocess.run(
+            ["git", "diff", "--no-ext-diff", "--no-renames", "--diff-filter=AM", "--name-only",
+             "-z", cmp_base, "--", *_MONOLITH_PATHS],
+            cwd=root, text=True, capture_output=True, check=True,
+        )
+        seen = {p for p in diff.stdout.split("\0") if p in _MONOLITH_META}
+        untracked = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "-z", "--", *_MONOLITH_PATHS],
+            cwd=root, text=True, capture_output=True, check=True,
+        )
+        seen.update(p for p in untracked.stdout.split("\0") if p in _MONOLITH_META)
+        touched = [
+            rel for rel in _MONOLITH_PATHS
+            if rel in seen and (root / rel).is_file() and not (root / rel).is_symlink()
+        ]
+    else:
+        commit = _resolve_commit(root, ref)
+        diff = subprocess.run(
+            ["git", "diff", "--no-ext-diff", "--no-renames", "--diff-filter=AM", "--raw", "-z",
+             cmp_base, commit, "--", *_MONOLITH_PATHS],
+            cwd=root, text=True, capture_output=True, check=True,
+        )
+        fields = [f for f in diff.stdout.split("\0") if f]
+        seen_commit: set[str] = set()
+        for meta, rel in zip(fields[0::2], fields[1::2]):
+            parts = meta.lstrip(":").split()
+            if len(parts) >= 5 and rel in _MONOLITH_META and parts[1] != "120000":
+                seen_commit.add(rel)
+        touched = [rel for rel in _MONOLITH_PATHS if rel in seen_commit]
+
+    if not touched:
+        return []
+
+    base_blobs = _read_git_batch(root, [f"{cmp_base}:{rel}" for rel in touched])
+    if commit is not None:
+        cur_blobs = _read_git_batch(root, [f"{commit}:{rel}" for rel in touched])
+    else:
+        cur_blobs = [
+            (root / rel).read_text(encoding="utf-8", errors="replace") for rel in touched
+        ]
+
+    hits: list[tuple[str, str, str, list[tuple[str, int]]]] = []
+    for rel, base_text, cur_text in zip(touched, base_blobs, cur_blobs):
+        if cur_text is None:
+            continue
+        extract = _extract_bib_entries if rel == "references.bib" else _extract_source_entries
+        base_keys = {folded for _, folded, _ in extract(base_text)} if base_text else set()
+        added = [(key, line) for key, folded, line in extract(cur_text) if folded not in base_keys]
+        if added:
+            shard, kind = _MONOLITH_META[rel]
+            hits.append((rel, shard, kind, added))
+    return hits
+
+
+def _format_sample_keys(added: list[tuple[str, int]], limit: int = 5) -> str:
+    shown = ", ".join(f"`{key}`" for key, _ in added[:limit])
+    extra = len(added) - limit
+    return f"{shown} (+{extra} more)" if extra > 0 else shown
+
+
+def format_monolith_markdown(hits: list[tuple[str, str, str, list[tuple[str, int]]]]) -> str:
+    lines = [
+        "### New entries in monolithic bibliography/sources files (advisory)",
+        "",
+        "This change adds brand-new entries to a high-churn monolithic metadata file instead of a "
+        "flat topic shard. Existing entries may still be edited in place, but placing new entries "
+        "in `bib/<area>.bib` and `manual/sources/<area>.md` avoids merge conflicts and merge-queue "
+        "evictions (see `policy/build-and-files.md`, *File rules*).",
+        "",
+        "| File | New entries | Recommended shard | Sample keys |",
+        "| --- | ---: | --- | --- |",
+    ]
+    for rel, shard, _kind, added in hits:
+        lines.append(f"| `{rel}` | {len(added):,} | `{shard}` | {_format_sample_keys(added)} |")
+    return "\n".join(lines) + "\n"
+
+
 def format_markdown(hits: list[tuple[str, int, int]], total: int, threshold: int) -> str:
     lines = [
         "### High-fan-in module impact (advisory)",
@@ -739,10 +898,13 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             hits, total, heavy_hits = [], 0, []
+        monolith_hits = added_monolith_entries(
+            args.root, args.base, ref=args.ref, _cmp_base=cmp_base or None,
+        )
     except (subprocess.SubprocessError, OSError) as error:
         print(f"Hub-impact check skipped: {error}")
         return 0
-    if not hits and not heavy_hits:
+    if not hits and not heavy_hits and not monolith_hits:
         print(f"No modified library modules exceed {args.threshold} transitive importers.")
         return 0
     for rel, direct, trans in hits:
@@ -763,6 +925,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"heavy-leaf-import: {msg}")
         if args.github:
             print(f"::notice file={rel},title=Cross-topic heavy-leaf public import::{msg}")
+    for rel, shard, kind, added in monolith_hits:
+        sample = _format_sample_keys(added)
+        first_line = added[0][1]
+        msg = (
+            f"{rel} adds {len(added):,} new {kind}(s) ({sample}). "
+            f"Place new entries in a flat shard `{shard}` instead of growing `{rel}` "
+            "(existing entries may still be edited in place)."
+        )
+        print(f"monolith-growth: {msg}")
+        if args.github:
+            title = f"New entries in monolithic {rel}"
+            print(
+                f"::notice file={escape_github(rel, prop=True)},line={first_line},"
+                f"title={escape_github(title, prop=True)}::{escape_github(msg)}"
+            )
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if args.github and summary:
         with Path(summary).open("a", encoding="utf-8") as handle:
@@ -775,6 +952,8 @@ def main(argv: list[str] | None = None) -> int:
                         heavy_hits, args.heavy_leaf_deps, args.heavy_leaf_max_importers
                     )
                 )
+            if monolith_hits:
+                handle.write("\n" + format_monolith_markdown(monolith_hits))
     return 0
 
 

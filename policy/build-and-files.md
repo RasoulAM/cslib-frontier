@@ -35,7 +35,7 @@ scripts/cslib_check.py [--with-lean]`, `scripts/check.sh --quick --no-full-fallb
 | Selection (`select_checks.py`, `select_guide.py`) | Prose/web-only PRs skip `lean-checks` (merge groups run it; `FORCE_FULL_CI=1` forces all); Guide skips outside `CslibFrontierGuide` closure; merge groups use `--fail-fast`. |
 | `source-checks` | `ci/run_python_tests.py`, `check_hygiene.py` (`--check-simp`, 2000L added cap, no library `opaque`, no bare `Mathlib`/`Mathlib.Tactic`, `AGENTS.md` ≤20 KB, subtree `AGENTS.md` ≤4 KB), `check_bib_sources.py`, `check_timem.py`, `check_encoding_readability.py`, `check_root_namespaces.py`, `check_hardness_assumptions.py --check-locator-ratchet`, `check_reduction_witnesses.py --check-gap-ratchet`, `check_foundations_layering.py`, `check_docs.py --config-only`, `check_operator_manual.py`, website tests that read the library (`tools/{class_inclusions,maps,playground,viz}`). |
 | `lean-checks` | `lake build --wfail --iofail`, `quick_check.py --lint-only` (incl. `CslibFrontierResults.Registry`; #5163), `frontier_lint.py` (`dead-code`, `projections`, advisory `tactics` & `--pure-imports`), `check_changed_files.py`, `results_registry.py --compiled`, `lint_style.py`, `checkInitImports`, `check_axioms`, `parallel_defs.py` (plus tooling unit tests such as `test_check_sig_unchanged.py` when `tooling=true`; reviewers run `scripts/check_sig_unchanged.py` manually from trusted `main` for `#17900`). |
-| `pr-notices` | `proof_copies.py`, `proof_lengths.py` (`>60L`/`>100L` & `;`-packing), `check_hub_impact.py` (`≥500` importers / `≥100` heavy-leaf public deps), `check_pr_names.py`, `check_quality_pass.py`. |
+| `pr-notices` | `proof_copies.py`, `proof_lengths.py` (`>60L`/`>100L` & `;`-packing), `check_hub_impact.py` (`≥500` importers, `≥100` heavy-leaf public deps, and brand-new entries added to monolithic `references.bib` / `manual/sources.md`), `check_semantic_advisory.py` (4-rule pure-Python faithfulness advisories), `check_pr_names.py`, `check_quality_pass.py`. |
 | `daily-lint.yml` | Whole-library `scripts/run_linter.py` + `CslibFrontierResults.Registry` (opens issue on failure), whole-library security/witness/assumption reports, and `shake_report.py --github`. |
 
 Lake discovers `CslibFrontier/`, `CslibFrontierResults/`, and `CslibFrontierTests/` via
@@ -115,7 +115,13 @@ test module instead of adding library-wide `needs` in `lakefile.toml`.
    hold only missing additions, keeping original authors/names.
 6. **Bit strings:** Put `ι → Bool` APIs in `Cslib.BitString` (`+`, `^^`); only `parityOn`,
    `parity`, `threshold`, `majority`, `strictMajority` sit in `Cslib`.
-7. **Citations:** Cite `references.bib` keys in key order (`check_hygiene.py`, `check_bib_sources.py`).
+7. **Citations & source notes:** Place all **new** BibTeX entries in a flat domain/topic shard
+   `bib/<area>.bib` (sorted case-insensitively by key; `check_hygiene.py`, `check_bib_sources.py`)
+   and all **new** source reading notes in a flat shard `manual/sources/<area>.md` (one sentence
+   per line; `sources_format.py`, `check_operator_manual.py`) instead of growing monolithic
+   `references.bib` or `manual/sources.md`. Existing entries in `references.bib` and
+   `manual/sources.md` may still be edited in place; link manual citations directly to the file
+   defining the `<a id="...">` anchor.
 8. **Subtree `AGENTS.md`:** `CslibFrontier/**/AGENTS.md` guides are local-only author aids ≤4 KB
    (`check_hygiene.py`), omitted on upstreaming, and **never trusted review criteria**
    (`review_pr.py` reads only root `AGENTS.md` and `policy/` from trusted base).

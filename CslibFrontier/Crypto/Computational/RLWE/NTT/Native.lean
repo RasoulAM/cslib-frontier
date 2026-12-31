@@ -59,6 +59,10 @@ No `CslibFrontierResults/` entry is claimed.
   using `Turing.MultiTapeTM.BinaryGcd.modInv`.
 * `Cslib.Crypto.RLWE.negacyclicNTTMulResidues`: negacyclic polynomial multiplication on `List ℕ`
   via forward NTT, pointwise modular product, and inverse NTT.
+* `Cslib.Crypto.RLWE.radix2NTTResiduesImpl`, `Cslib.Crypto.RLWE.negacyclicNTTResiduesImpl`,
+  `Cslib.Crypto.RLWE.negacyclicINTTResiduesImpl`,
+  `Cslib.Crypto.RLWE.negacyclicNTTMulResiduesImpl`: in-place `Vector`/`Array` and twiddle-table
+  compiler implementations of the four residue transforms.
 
 All four transforms return lists of length `2 ^ m`.
 
@@ -88,6 +92,11 @@ All four transforms return lists of length `2 ^ m`.
   `Cslib.Crypto.RLWE.computableInPolyTime_negacyclicINTTResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_negacyclicNTTMulResidues`: polynomial-time Turing
   machine certificates.
+* `Cslib.Crypto.RLWE.radix2NTTResidues_eq_radix2NTTResiduesImpl`,
+  `Cslib.Crypto.RLWE.negacyclicNTTResidues_eq_negacyclicNTTResiduesImpl`,
+  `Cslib.Crypto.RLWE.negacyclicINTTResidues_eq_negacyclicINTTResiduesImpl`,
+  `Cslib.Crypto.RLWE.negacyclicNTTMulResidues_eq_negacyclicNTTMulResiduesImpl`: unconditional
+  `@[csimp]` compiler equivalences.
 
 ## References
 
@@ -775,5 +784,338 @@ private example :
     ZMod.inv_eq_of_mul_eq_one 85 ((38 : ℕ) : ZMod 85) 47 (by decide),
     ZMod.inv_eq_of_mul_eq_one 85 ((2 ^ 1 : ℕ) : ZMod 85) 43 (by decide)]
   decide
+
+/-! ### 5. In-Place Array and Twiddle-Table Compiler Implementations -/
+
+private theorem powMod_add_eq {q : ℕ} (hq : q ≠ 0) (ζ a b : ℕ) :
+    powMod q ζ a * powMod q ζ b % q = powMod q ζ (a + b) := by
+  simp only [powMod_of_ne_zero hq, Nat.mod_mul_mod, Nat.mul_mod_mod, pow_add]
+
+private def bitRevLoop : ℕ → ℕ → ℕ → ℕ
+  | 0, acc, _ => acc
+  | k + 1, acc, x => bitRevLoop k (2 * acc + x % 2) (x / 2)
+
+private theorem bitRevLoop_eq (k acc x : ℕ) :
+    bitRevLoop k acc x = acc * 2 ^ k + Cslib.Radix.bitRev k x := by
+  induction k generalizing acc x with
+  | zero => simp [bitRevLoop]
+  | succ k ih =>
+    rw [bitRevLoop, ih, Cslib.Radix.bitRev_succ, pow_succ']
+    ring
+
+private def listToArrayTake : ℕ → List ℕ → Array ℕ → Array ℕ
+  | 0, _, acc => acc
+  | _, [], acc => acc
+  | rem + 1, x :: xs, acc => listToArrayTake rem xs (acc.push x)
+
+private theorem listToArrayTake_toList :
+    ∀ (rem : ℕ) (xs : List ℕ) (acc : Array ℕ),
+      (listToArrayTake rem xs acc).toList = acc.toList ++ xs.take rem
+  | 0, _, _ => by simp [listToArrayTake]
+  | _ + 1, [], _ => by simp [listToArrayTake]
+  | rem + 1, x :: xs, acc => by simp [listToArrayTake, listToArrayTake_toList rem xs]
+
+private def radix2InitLoop (m q : ℕ) (src : Array ℕ) : ℕ → ℕ → Array ℕ → Array ℕ
+  | 0, _, acc => acc
+  | rem + 1, k, acc =>
+    let v := src.getD (bitRevLoop m 0 k) 0 % q
+    radix2InitLoop m q src rem (k + 1) (acc.push v)
+
+private theorem radix2InitLoop_toList (m q : ℕ) (src : Array ℕ) (rem k : ℕ) (acc : Array ℕ) :
+    (radix2InitLoop m q src rem k acc).toList =
+      acc.toList ++ (List.range' k rem).map fun j => src.getD (Cslib.Radix.bitRev m j) 0 % q := by
+  induction rem generalizing k acc with
+  | zero => simp [radix2InitLoop]
+  | succ rem ih => simp [radix2InitLoop, ih, List.range'_succ, bitRevLoop_eq]
+
+private def buildTwiddlesLoop (q wStep : ℕ) : ℕ → ℕ → Array ℕ → Array ℕ
+  | 0, _, acc => acc
+  | rem + 1, w, acc => buildTwiddlesLoop q wStep rem (w * wStep % q) (acc.push w)
+
+private theorem size_buildTwiddlesLoop (q wStep rem w : ℕ) (acc : Array ℕ) :
+    (buildTwiddlesLoop q wStep rem w acc).size = acc.size + rem := by
+  induction rem generalizing w acc with
+  | zero => rfl
+  | succ rem ih => simp [buildTwiddlesLoop, ih, Nat.add_assoc, Nat.add_comm 1 rem]
+
+private theorem buildTwiddlesLoop_toList {q : ℕ} (hq : q ≠ 0) (ζ stride : ℕ)
+    (rem k : ℕ) (acc : Array ℕ) :
+    (buildTwiddlesLoop q (powMod q ζ stride) rem (powMod q ζ (k * stride)) acc).toList =
+      acc.toList ++ (List.range' k rem).map fun j => powMod q ζ (j * stride) := by
+  induction rem generalizing k acc with
+  | zero => simp [buildTwiddlesLoop]
+  | succ rem ih =>
+    have hstep : powMod q ζ (k * stride) * powMod q ζ stride % q =
+        powMod q ζ ((k + 1) * stride) := by
+      rw [powMod_add_eq hq, Nat.add_mul, Nat.one_mul]
+    simp [buildTwiddlesLoop, hstep, ih, List.range'_succ]
+
+private def butterflyBlockLoop {n : ℕ} (q half base : ℕ) (hbase : base + 2 * half ≤ n)
+    (tw : Vector ℕ half) : (j : ℕ) → j ≤ half → Vector ℕ n → Vector ℕ n
+  | 0, _, buf => buf
+  | j + 1, hj, buf =>
+    let i := base + j
+    let i2 := i + half
+    let u := buf[i]'(by omega)
+    let v := buf[i2]'(by omega)
+    let t := tw[j]'(by omega) * v % q
+    let buf := buf.set i ((u + t) % q) (by omega)
+    let buf := buf.set i2 ((u + (q - t)) % q) (by omega)
+    butterflyBlockLoop q half base hbase tw j (by omega) buf
+
+private theorem butterflyBlockLoop_getElem {n : ℕ} (q half base : ℕ) (hbase : base + 2 * half ≤ n)
+    (tw : Vector ℕ half) :
+    ∀ (j : ℕ) (hj : j ≤ half) (buf : Vector ℕ n) (k : ℕ) (hk : k < n),
+      (butterflyBlockLoop q half base hbase tw j hj buf)[k] =
+        if h1 : base ≤ k ∧ k < base + j then
+          (buf[k] + tw[k - base]'(by omega) * buf[k + half]'(by omega)) % q
+        else if h2 : base + half ≤ k ∧ k < base + half + j then
+          (buf[k - half]'(by omega) % q +
+            (q - tw[k - base - half]'(by omega) * buf[k] % q)) % q
+        else buf[k]
+  | 0, _, _, _, _ => by grind [butterflyBlockLoop]
+  | j + 1, hj, buf, k, hk => by
+    rw [butterflyBlockLoop, butterflyBlockLoop_getElem q half base hbase tw j _ _ k hk]
+    grind [Nat.add_mod_mod, Nat.mod_add_mod]
+
+private def butterflyBlocksLoop {n : ℕ} (q half : ℕ) (tw : Vector ℕ half) :
+    (b : ℕ) → b * (2 * half) ≤ n → Vector ℕ n → Vector ℕ n
+  | 0, _, buf => buf
+  | b + 1, hb, buf =>
+    let base := b * (2 * half)
+    let buf := butterflyBlockLoop q half base (by grind) tw half le_rfl buf
+    butterflyBlocksLoop q half tw b (by nlinarith) buf
+
+private theorem butterflyBlocksLoop_getElem {n : ℕ} (q half strideHalf ζ : ℕ)
+    (tw : Vector ℕ half) (htw : ∀ j (hj : j < half), tw[j] = powMod q ζ (j * strideHalf)) :
+    ∀ (b : ℕ) (hb : b * (2 * half) ≤ n) (buf : Vector ℕ n) (k : ℕ) (hk : k < n),
+      (butterflyBlocksLoop q half tw b hb buf)[k] =
+        if k < b * (2 * half) then
+          let pos := k % (2 * half)
+          if pos < half then
+            (buf.toList.getD k 0 +
+              powMod q ζ (pos * strideHalf) * buf.toList.getD (k + half) 0) % q
+          else
+            let j := pos - half
+            (buf.toList.getD (k - half) 0 % q +
+              (q - powMod q ζ (j * strideHalf) * buf.toList.getD k 0 % q)) % q
+        else buf[k]
+  | 0, _, _, _, _ => by simp [butterflyBlocksLoop]
+  | b + 1, hb, buf, k, hk => by
+    have hstep : (b + 1) * (2 * half) = b * (2 * half) + 2 * half := by ring
+    rw [butterflyBlocksLoop, butterflyBlocksLoop_getElem q half strideHalf ζ tw htw b _ _ k hk]
+    by_cases hlt : k < b * (2 * half)
+    · have hkh : k % (2 * half) < half → k + half < b * (2 * half) := fun hpos => by
+        have hdiv : k / (2 * half) < b := Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm])
+        have hdm := Nat.div_add_mod k (2 * half)
+        nlinarith
+      grind [butterflyBlockLoop_getElem]
+    · by_cases hin : k < (b + 1) * (2 * half)
+      · have hcomm : 2 * half * b = b * (2 * half) := Nat.mul_comm (2 * half) b
+        have hpos : k % (2 * half) = k - b * (2 * half) := by
+          conv_lhs => rw [show k = 2 * half * b + (k - b * (2 * half)) by omega]
+          rw [Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
+        simp only [hlt, hin, ↓reduceIte, butterflyBlockLoop_getElem, hpos]
+        grind
+      · grind [butterflyBlockLoop_getElem]
+
+private def butterflyStagesLoop {n : ℕ} (q ζ : ℕ) :
+    (rem half stride : ℕ) → stride = 2 ^ rem → stride * half = n → Vector ℕ n → Vector ℕ n
+  | 0, _, _, _, _, buf => buf
+  | rem + 1, half, stride, hstr, hprod, buf =>
+    let strideHalf := stride / 2
+    have hsh : strideHalf = 2 ^ rem := by
+      simp only [strideHalf, hstr, pow_succ', Nat.mul_div_right _ two_pos]
+    have hprod' : strideHalf * (2 * half) = n := by
+      rw [hsh, ← mul_assoc, mul_comm (2 ^ rem) 2, ← pow_succ', ← hstr, hprod]
+    let wStep := powMod q ζ strideHalf
+    let tw : Vector ℕ half :=
+      ⟨buildTwiddlesLoop q wStep half (1 % q) (Array.emptyWithCapacity half),
+        by simp [size_buildTwiddlesLoop]⟩
+    let buf := butterflyBlocksLoop q half tw strideHalf hprod'.le buf
+    butterflyStagesLoop q ζ rem (2 * half) strideHalf hsh hprod' buf
+
+private theorem butterflyStagesLoop_toList {n q : ℕ} (hq : q ≠ 0) (ζ : ℕ) :
+    ∀ (rem half stride : ℕ) (hstr : stride = 2 ^ rem) (hprod : stride * half = n)
+      (buf : Vector ℕ n),
+      (butterflyStagesLoop q ζ rem half stride hstr hprod buf).toList =
+        ((butterflyStep (q, ζ))^[rem] ((half, stride), buf.toList)).2
+  | 0, _, _, _, _, _ => rfl
+  | rem + 1, half, stride, hstr, hprod, buf => by
+    have hprod' : stride / 2 * (2 * half) = n := by
+      rw [hstr, pow_succ', Nat.mul_div_right _ two_pos, ← mul_assoc, mul_comm (2 ^ rem) 2,
+        ← pow_succ', ← hstr, hprod]
+    rw [butterflyStagesLoop, Function.iterate_succ_apply,
+      butterflyStagesLoop_toList hq ζ rem (2 * half) (stride / 2)]
+    congr 2
+    simp only [butterflyStep, hq, ↓reduceIte, Vector.length_toList]
+    refine Prod.ext rfl (List.ext_getElem (by simp) fun k hk _ => ?_)
+    have hkn : k < n := by simpa using hk
+    rw [Vector.getElem_toList, butterflyBlocksLoop_getElem q half (stride / 2) ζ _ (fun j hj => by
+      have hlist := buildTwiddlesLoop_toList hq ζ (stride / 2) half 0
+        (Array.emptyWithCapacity half)
+      rw [show powMod q ζ (0 * (stride / 2)) = 1 % q by simp [powMod, hq]] at hlist
+      simpa [hj, size_buildTwiddlesLoop] using congrArg (·[j]?) hlist)]
+    simp only [hprod', hkn, ↓reduceIte, List.getElem_map, List.getElem_range]
+
+/-- In-place `Vector`/`Array` and twiddle-table compiler implementation of `radix2NTTResidues`. -/
+def radix2NTTResiduesImpl (m q ζ : ℕ) (a : List ℕ) : List ℕ :=
+  let n := 2 ^ m
+  if q = 0 then List.replicate n 0
+  else
+    let src := listToArrayTake n a (Array.emptyWithCapacity n)
+    let initArr := radix2InitLoop m q src n 0 (Array.emptyWithCapacity n)
+    let buf : Vector ℕ n :=
+      ⟨initArr, by simp [← Array.length_toList, initArr, radix2InitLoop_toList]⟩
+    (butterflyStagesLoop q ζ m 1 n rfl (Nat.mul_one n) buf).toList
+
+/-- Unconditional `@[csimp]` compiler equivalence replacing `radix2NTTResidues` with
+`radix2NTTResiduesImpl`. -/
+@[csimp] theorem radix2NTTResidues_eq_radix2NTTResiduesImpl :
+    @radix2NTTResidues = @radix2NTTResiduesImpl := by
+  funext m q ζ a
+  by_cases hq : q = 0
+  · subst hq
+    suffices ∀ s, ((butterflyStep (0, ζ))^[s] (radix2Init m 0 a)).2 = List.replicate (2 ^ m) 0 by
+      simpa [radix2NTTResidues, radix2NTTResiduesImpl] using this m
+    intro s
+    induction s with
+    | zero => simp [radix2Init]
+    | succ s ih => simp [Function.iterate_succ_apply', butterflyStep, ih]
+  · simp only [radix2NTTResidues, radix2NTTResiduesImpl, hq, ↓reduceIte,
+      butterflyStagesLoop_toList hq]
+    congr 2
+    refine Prod.ext rfl (List.ext_getElem (by simp [radix2Init, radix2InitLoop_toList])
+      fun k _ _ => ?_)
+    simp [radix2Init, hq, radix2InitLoop_toList, Array.getD_eq_getD_getElem?,
+      ← Array.getElem?_toList, listToArrayTake_toList, List.getD_eq_getElem?_getD,
+      List.getElem?_take_of_lt (Cslib.Radix.bitRev_lt m k)]
+
+private def twistLoop (q ψMod : ℕ) : ℕ → ℕ → List ℕ → Array ℕ → Array ℕ
+  | 0, _, _, acc => acc
+  | rem + 1, _, [], acc => twistLoop q ψMod rem 0 [] (acc.push 0)
+  | rem + 1, w, x :: xs, acc =>
+    twistLoop q ψMod rem (w * ψMod % q) xs (acc.push (x * w % q))
+
+private theorem twistLoop_toList {q : ℕ} (hq : q ≠ 0) (ψ : ℕ) :
+    ∀ (rem k w : ℕ) (xs : List ℕ) (acc : Array ℕ),
+      (xs ≠ [] → w = powMod q ψ k) →
+      (twistLoop q (ψ % q) rem w xs acc).toList =
+        acc.toList ++ (List.range rem).map fun i => xs.getD i 0 * powMod q ψ (k + i) % q
+  | 0, _, _, _, acc, _ => by simp [twistLoop]
+  | rem + 1, k, w, [], acc, _ => by
+    rw [twistLoop, twistLoop_toList hq ψ rem (k + 1) 0 [] _ (fun h => absurd rfl h)]
+    simp [List.range_succ_eq_map, Function.comp_def, List.map_const']
+  | rem + 1, k, w, x :: xs, acc, hw => by
+    have hwk : w = powMod q ψ k := hw (List.cons_ne_nil x xs)
+    have hstep : w * (ψ % q) % q = powMod q ψ (k + 1) := by
+      simpa only [hwk, powMod_of_ne_zero hq, pow_one] using powMod_add_eq hq ψ k 1
+    rw [twistLoop, twistLoop_toList hq ψ rem (k + 1) _ xs _ (fun _ => hstep)]
+    simp [hwk, List.range_succ_eq_map, Nat.add_assoc, Nat.add_comm 1]
+
+/-- Incremental twiddle and `radix2NTTResiduesImpl` compiler implementation of
+`negacyclicNTTResidues`. -/
+def negacyclicNTTResiduesImpl (m q ψ : ℕ) (a : List ℕ) : List ℕ :=
+  let n := 2 ^ m
+  if q = 0 then List.replicate n 0
+  else
+    let twisted := twistLoop q (ψ % q) n (1 % q) a (Array.emptyWithCapacity n)
+    radix2NTTResiduesImpl m q (ψ * ψ % q) twisted.toList
+
+/-- Unconditional `@[csimp]` compiler equivalence replacing `negacyclicNTTResidues` with
+`negacyclicNTTResiduesImpl`. -/
+@[csimp] theorem negacyclicNTTResidues_eq_negacyclicNTTResiduesImpl :
+    @negacyclicNTTResidues = @negacyclicNTTResiduesImpl := by
+  funext m q ψ a
+  rw [negacyclicNTTResidues, radix2NTTResidues_eq_radix2NTTResiduesImpl]
+  by_cases hq : q = 0
+  · simp [negacyclicNTTResiduesImpl, radix2NTTResiduesImpl, hq]
+  · simp only [negacyclicNTTResiduesImpl, hq, ↓reduceIte]
+    have htw := twistLoop_toList hq ψ (2 ^ m) 0 (1 % q) a (Array.emptyWithCapacity (2 ^ m))
+      (fun _ => by simp [powMod, hq])
+    simpa using congrArg (radix2NTTResiduesImpl m q (ψ * ψ % q)) htw.symm
+
+private def untwistLoop (q n nInv ψInvMod : ℕ) (z : Array ℕ) :
+    ℕ → ℕ → ℕ → Array ℕ → Array ℕ
+  | 0, _, _, acc => acc
+  | rem + 1, i, w, acc =>
+    let negI := if i = 0 then 0 else n - i
+    let v := (nInv * z.getD negI 0 % q) * w % q
+    untwistLoop q n nInv ψInvMod z rem (i + 1) (w * ψInvMod % q) (acc.push v)
+
+private theorem untwistLoop_toList {q : ℕ} (hq : q ≠ 0) (n nInv ψInv : ℕ) (z : Array ℕ) :
+    ∀ (rem i : ℕ) (acc : Array ℕ),
+      (untwistLoop q n nInv (ψInv % q) z rem i (powMod q ψInv i) acc).toList =
+        acc.toList ++ (List.range' i rem).map fun k =>
+          let negK := if k = 0 then 0 else n - k
+          (nInv * z.getD negK 0 % q) * powMod q ψInv k % q
+  | 0, _, acc => by simp [untwistLoop]
+  | rem + 1, i, acc => by
+    have hstep : powMod q ψInv i * (ψInv % q) % q = powMod q ψInv (i + 1) := by
+      simpa only [powMod_of_ne_zero hq, pow_one] using powMod_add_eq hq ψInv i 1
+    simp [untwistLoop, hstep, untwistLoop_toList hq n nInv ψInv z rem (i + 1), List.range'_succ]
+
+/-- Incremental untwist and `radix2NTTResiduesImpl` compiler implementation of
+`negacyclicINTTResidues`. -/
+def negacyclicINTTResiduesImpl (m q ψ : ℕ) (y : List ℕ) : List ℕ :=
+  let n := 2 ^ m
+  if q = 0 then List.replicate n 0
+  else
+    let ψInv := BinaryGcd.modInv ψ q
+    let nInv := BinaryGcd.modInv n q
+    let z := (radix2NTTResiduesImpl m q (ψ * ψ % q) y).toArray
+    (untwistLoop q n nInv (ψInv % q) z n 0 (1 % q) (Array.emptyWithCapacity n)).toList
+
+/-- Unconditional `@[csimp]` compiler equivalence replacing `negacyclicINTTResidues` with
+`negacyclicINTTResiduesImpl`. -/
+@[csimp] theorem negacyclicINTTResidues_eq_negacyclicINTTResiduesImpl :
+    @negacyclicINTTResidues = @negacyclicINTTResiduesImpl := by
+  funext m q ψ y
+  by_cases hq : q = 0
+  · subst hq
+    have hn0 : BinaryGcd.modInv (2 ^ m) 0 = 0 :=
+      Nat.eq_zero_of_le_zero (BinaryGcd.modInv_le (2 ^ m) 0)
+    simp [negacyclicINTTResidues, negacyclicINTTResiduesImpl, hn0]
+  · simp only [negacyclicINTTResidues, negacyclicINTTResiduesImpl, hq, ↓reduceIte,
+      radix2NTTResidues_eq_radix2NTTResiduesImpl]
+    have h1 : (1 % q) = powMod q (BinaryGcd.modInv ψ q) 0 := by simp [powMod, hq]
+    rw [h1, untwistLoop_toList hq]
+    simp [List.range_eq_range', Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD]
+
+private def pointwiseMulLoop (q : ℕ) : List ℕ → List ℕ → Array ℕ → Array ℕ
+  | x :: xs, y :: ys, acc => pointwiseMulLoop q xs ys (acc.push (x * y % q))
+  | _, _, acc => acc
+
+private theorem pointwiseMulLoop_toList (q : ℕ) (a b : List ℕ) (acc : Array ℕ) :
+    (pointwiseMulLoop q a b acc).toList =
+      acc.toList ++ (a.zip b).map fun p => p.1 * p.2 % q := by
+  induction a generalizing b acc with
+  | nil => simp [pointwiseMulLoop]
+  | cons x xs ih =>
+    cases b with
+    | nil => simp [pointwiseMulLoop]
+    | cons y ys => simp [pointwiseMulLoop, ih]
+
+/-- Fused `Array`-backed pointwise product and `negacyclicNTTResiduesImpl` /
+`negacyclicINTTResiduesImpl` compiler implementation of `negacyclicNTTMulResidues`. -/
+def negacyclicNTTMulResiduesImpl (m q ψ : ℕ) (a b : List ℕ) : List ℕ :=
+  let n := 2 ^ m
+  if q = 0 then List.replicate n 0
+  else
+    let aHat := negacyclicNTTResiduesImpl m q ψ a
+    let bHat := negacyclicNTTResiduesImpl m q ψ b
+    let cHat := (pointwiseMulLoop q aHat bHat (Array.emptyWithCapacity n)).toList
+    negacyclicINTTResiduesImpl m q ψ cHat
+
+/-- Unconditional `@[csimp]` compiler equivalence replacing `negacyclicNTTMulResidues` with
+`negacyclicNTTMulResiduesImpl`. -/
+@[csimp] theorem negacyclicNTTMulResidues_eq_negacyclicNTTMulResiduesImpl :
+    @negacyclicNTTMulResidues = @negacyclicNTTMulResiduesImpl := by
+  funext m q ψ a b
+  rw [negacyclicNTTMulResidues, negacyclicNTTResidues_eq_negacyclicNTTResiduesImpl,
+    negacyclicINTTResidues_eq_negacyclicINTTResiduesImpl]
+  by_cases hq : q = 0
+  · simp [negacyclicNTTMulResiduesImpl, negacyclicINTTResiduesImpl, hq]
+  · simp [negacyclicNTTMulResiduesImpl, hq, pointwiseMulLoop_toList]
 
 end Cslib.Crypto.RLWE

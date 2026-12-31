@@ -663,9 +663,8 @@ theorem ciPackResidues_zero (n q : ℕ) (l : List ℕ) (hl : ∀ x ∈ l, x = 0)
   intro x hx
   obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
   have hget (j : ℕ) : l[j]?.getD 0 = 0 := by
-    cases h : l[j]? with
-    | none => simp
-    | some y => simp [hl y (List.mem_of_getElem? h)]
+    rw [← List.getD_eq_getElem?_getD]
+    exact (List.getD_mem_or l j 0).elim (hl _) id
   simp [hget]
 
 /-- At `q = 0`, `ciRotateResidues` preserves the all-zero entry invariant on both components
@@ -679,11 +678,9 @@ theorem ciRotateResidues_zero_q0 (n b ℓ r : ℕ) (rk : List (List ℕ × List 
       (ciPackResidues n 0 ct.2)) = List.replicate (n * 2) 0 :=
     padResidues_eq_replicate_zero (n * 2) 0 _
       (galoisAutomorphResidues_zero (n * 2) 0 k _ (ciPackResidues_zero n 0 ct.2 h2))
-  dsimp only [ciRotateResidues, keySwitchWithResidues, ciToRLWEResidues]
-  rw [hpad2]
-  constructor <;> intro _ hx <;>
-    obtain ⟨⟨u, _⟩, huv, rfl⟩ := List.mem_map.mp (List.mem_of_mem_take hx) <;>
-    simp [List.eq_of_mem_replicate (List.of_mem_zip huv).1]
+  dsimp only [ciRotateResidues, ciToRLWEResidues]
+  rw [keySwitchWithResidues_zero_q0 (n * 2) _ _ _ hpad2]
+  constructor <;> intro _ hx <;> exact List.eq_of_mem_replicate (List.mem_of_mem_take hx)
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 

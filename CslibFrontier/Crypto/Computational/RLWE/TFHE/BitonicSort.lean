@@ -13,6 +13,7 @@ public import CslibFrontier.Init
 
 import Batteries.Data.Vector.Lemmas
 import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Correctness
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -162,12 +163,8 @@ theorem isNegacyclicLUT_tfheReluLUT (d q S B r : ℕ) :
   · simp [tfheReluLUT]
   · have : NeZero (2 * d) := ⟨by omega⟩
     have hk : k.val < 2 * d := ZMod.val_lt k
-    have hadd : (k + (d : ZMod (2 * d))).val = if k.val < d then k.val + d else k.val - d := by
-      rw [ZMod.val_add, ZMod.val_natCast_of_lt (by omega), Nat.add_mod_eq_ite]
-      rw [Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt (by omega : d < 2 * d)]
-      split_ifs <;> omega
     dsimp only [tfheReluLUT]
-    rw [hadd]
+    rw [Cslib.ForMathlib.ZMod.val_add_half]
     by_cases hlt : k.val < d
     · simp only [hlt, ↓reduceIte, show ¬ (k.val + d < d) by omega, Nat.add_sub_cancel]
       split_ifs <;> simp

@@ -128,6 +128,10 @@ class MirrorFixture(unittest.TestCase):
                     self.send_error(501)
                     return
                 if self.path.endswith(".jsonl"):
+                    if "/always-503/" in self.path or (
+                            "/recovering-503/" in self.path and fixture.requests.count(self.path) <= 2):
+                        self.send_error(503)
+                        return
                     if "/by-rev/" in self.path or "/by-rev-403/" in self.path:
                         rev = self.path.rsplit("/", 1)[-1].removesuffix(".jsonl")
                         data = fixture.revision_mappings.get(rev)
@@ -197,6 +201,10 @@ class MirrorFixture(unittest.TestCase):
 @unittest.skipUnless(os.name == "posix" and shutil.which("curl") and shutil.which("git"),
                      "mirror integration requires POSIX, curl and git")
 class MirrorTests(MirrorFixture):
+    def mapping_requests(self):
+        return [(path.split("/", 2)[1], Path(path).stem)
+                for path in self.requests if path.endswith(".jsonl")]
+
     def test_cold_hosted_pr_retries_one_transient_origin_after_fallback(self):
         self.check_cold_retry("server-error")
 
@@ -492,6 +500,49 @@ class MirrorTests(MirrorFixture):
                 self.assertIn("No usable cached mapping among 3 revisions", result.stdout)
                 self.assertIn("last lookup HTTP 403", result.stdout)
                 self.assertEqual(self.events()[-1]["endpoint"], self.base + "/fallback/a0")
+
+    def test_mapping_lookup_recovers_after_two_503s(self):
+        work = self.root / "work"
+        work.mkdir()
+        # A stale valid mapping lists only the first artifact; the recovered mapping lists both.
+        (work / "map.jsonl").write_bytes(
+            b'"2026-03-17"\n["0000000000000001","0000000000000001.ltar"]\n')
+        waits = []
+        with patch.dict(os.environ, self.env, clear=True), patch.object(restore, "time", wraps=time) as clock:
+            clock.sleep.side_effect = lambda delay: waits.append((delay, len(self.requests)))
+            self.assertEqual(restore.one_origin(self.root, self.base + "/recovering-503", work, False), 0)
+
+        self.assertEqual(waits, [(1, 1), (2, 2)])
+        self.assertEqual(self.mapping_requests(), [("recovering-503", self.env["MIRROR_REVISION"])] * 3)
+        self.assertEqual({path.name: path.read_bytes() for path in self.artifacts.iterdir()},
+                         self.artifact_payloads)
+
+    def test_mapping_lookup_exhausts_503_retries_before_switching_origins(self):
+        for message in ("intermediate ancestor", "latest revision"):
+            self.git("commit", "--allow-empty", "-qm", message)
+        head = self.git("rev-parse", "HEAD")
+
+        # The default fixture timeout is shorter than the two backoff delays combined.
+        result = self.fetch("/always-503", "/fallback", COMPLEXITYLIB_CACHE_ORIGIN_TIMEOUT="15")
+
+        self.assertEqual(self.mapping_requests(), [("always-503", head)] * 3 + [("fallback", head)])
+        self.assertIn("last lookup HTTP 503", result.stdout)
+        self.assertIn(f"cache origin 1/2: failed (exit {restore.TRANSIENT_LOOKUP})", result.stdout)
+        self.assertIn("cache origin 2/2: completed", result.stdout)
+        self.assertEqual([event["endpoint"] for event in self.events()], [self.base + "/fallback/a0"])
+
+    def test_mapping_lookup_does_not_retry_404_before_trying_an_ancestor(self):
+        ancestor = self.env["MIRROR_REVISION"]
+        self.revision_mappings[ancestor] = (
+            b'"2026-03-17"\n["0000000000000001","0000000000000001.ltar"]\n')
+        self.git("commit", "--allow-empty", "-qm", "unpublished tip")
+        head = self.git("rev-parse", "HEAD")
+
+        result = self.fetch("/by-rev", "/fallback")
+
+        self.assertEqual(self.mapping_requests(), [("by-rev", head), ("by-rev", ancestor)])
+        self.assertIn(f"Remote cache: {ancestor}", result.stdout)
+        self.assertIn("cache origin 1/2: completed", result.stdout)
 
     def test_5xx_and_transport_errors_fail_fast_without_probing_every_ancestor(self):
         for i in range(4):

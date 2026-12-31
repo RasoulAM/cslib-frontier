@@ -56,6 +56,8 @@ agrees with `p` on a domain `D`, and find the point in `D`.
 * `rePred_iff_exists_code`: r.e. predicates are the domains of codes.
 * `REPred.exists_computablePred`: an r.e. predicate is the projection of a computable relation.
 * `Partrec.rePred_mem`: the graph of a partial computable function is r.e.
+* `Cslib.ForMathlib.Computable.of_isLeast`: the least witness of a computable relation is a
+  computable function of the parameter (unbounded search).
 * `Cslib.ForMathlib.Nat.Partrec.Code.exists_computable_eval_eq`: programs for a uniformly partial
   recursive family can be computed from the parameter.
 -/
@@ -320,6 +322,23 @@ theorem Partrec.rePred_mem {α σ : Type*} [Primcodable α] [Primcodable σ] {f 
       simp [hne] at hc
     exact of_decide_eq_true hdec ▸ Part.get_mem hd
   · simp [Part.get_eq_of_mem hq]
+
+namespace Cslib.ForMathlib.Computable
+
+/-- If `f a` is the least `m` with `F a m` for every `a`, and `F` is a computable relation, then
+`f` is computable: `f a` is found by unbounded search (`Nat.rfind`). -/
+theorem of_isLeast {α : Type*} [Primcodable α] {F : α → ℕ → Prop}
+    (hF : ComputablePred (Function.uncurry F)) {f : α → ℕ}
+    (hf : ∀ a, IsLeast {m | F a m} (f a)) : Computable f := by
+  obtain ⟨c, hc, hcF⟩ := ComputablePred.computable_iff.1 hF
+  have e : ∀ a m, c (a, m) = true ↔ F a m := fun a m => (iff_of_eq (congrFun hcF (a, m))).symm
+  refine Partrec.of_eq_tot (Partrec.rfind hc.to₂.partrec₂) fun a => Nat.mem_rfind.2 ⟨?_, ?_⟩
+  · simpa using (e a (f a)).2 (hf a).1
+  · intro m hm
+    have : ¬c (a, m) = true := fun h => absurd ((hf a).2 ((e a m).1 h)) (not_le.2 hm)
+    simpa using this
+
+end Cslib.ForMathlib.Computable
 
 namespace Cslib.ForMathlib.Nat.Partrec.Code
 

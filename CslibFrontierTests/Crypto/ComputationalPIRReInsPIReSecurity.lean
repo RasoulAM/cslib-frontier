@@ -46,6 +46,11 @@ External `module` witnesses (without `import all`) for
 4. **Non-degenerate `vReinsPIReCheatGame` witness (`witness_vReinsPIRe_cheatGame_p2_tight`)**:
    evaluates `vReinsPIReVerify` inside `vReinsPIReCheatGame` (`p = 2, κ = 1`, `yBad2 ≠ D2 0`)
    across all `(M, γ)` and attains exact cheating probability `1 / 2 < 1`.
+5. **Fail-closed canonical wire regression checks**
+   (`witness_reinspireSingleServerCPIR_failClosed`): verifies that
+   `reinspireSingleServerCPIR.answer` rejects empty query words (`[]`) to `[]` and that
+   `reinspireSingleServerCPIR.reconstruct` rejects empty/non-canonical state words and
+   empty/trailing-bit download words to `0`.
 -/
 
 set_option linter.privateModule false
@@ -467,9 +472,9 @@ example {P : ℕ} (N : Fin P → ℕ) (W κ : ℕ) (c : Fin P)
             (fun _ => qs.masks) ⟨kb, fun _ => qs.bodies⟩) ∧
       (reinspireSingleServerCPIR witnessFamily (N c) W).reconstruct κ idx
           (encList encNat (polyResidues s.coeffs)) aWord =
-        reinspireDecode (witnessFamily.singleParams (N c) W κ) s
-          (decodeReInsPIReDownload (witnessFamily.singleParams (N c) W κ) aWord)
-          ⟨0, Nat.zero_lt_one⟩ := by
+        (decodeReInsPIReDownload (witnessFamily.singleParams (N c) W κ) aWord).elim 0 fun ans =>
+          reinspireDecode (witnessFamily.singleParams (N c) W κ) s ans
+            ⟨0, Nat.zero_lt_one⟩ := by
   exact ⟨reinspirePartitionedCPIR_proto witnessFamily N W c,
     reinspireSingleServerCPIR_answer_encode witnessFamily (N c) W κ D kb qs,
     reinspireSingleServerCPIR_reconstruct_encode witnessFamily (N c) W κ idx s aWord⟩
@@ -608,5 +613,85 @@ theorem witness_vReinsPIRe_cheatGame_p2_tight :
   rw [Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const, nsmul_eq_mul, hcnt]
   simp only [Nat.cast_ofNat, ENNReal.toReal_mul, ENNReal.toReal_ofNat, ENNReal.toReal_inv]
   norm_num
+
+/-! ### Fail-Closed Canonical Wire Validation Regression Tests -/
+
+/-- Regression test for `reinspireSingleServerCPIR` fail-closed decoding:
+1. Empty query words (`[]`) fail closed in `answer` to `[]`.
+2. Empty (`[]`) and non-canonical (`65537 = q`) client state words fail closed in `reconstruct` to
+   `0`.
+3. Empty (`[]`) and trailing-bit download words fail closed in `reconstruct` to `0` even with a
+   valid client state word. -/
+theorem witness_reinspireSingleServerCPIR_failClosed
+    (D : Fin 3 → Fin 2 → ZMod witnessFamily.p) (idx : Fin 3)
+    (s : Negacyclic (ZMod (witnessFamily.q 0)) (witnessFamily.d 0))
+    (ans : Fin (witnessFamily.singleParams 3 2 0).numBlocks →
+      AsymRLWECt (witnessFamily.singleParams 3 2 0).d (witnessFamily.singleParams 3 2 0).qA
+        (witnessFamily.singleParams 3 2 0).qB)
+    (aWord : List Bool) :
+    (reinspireSingleServerCPIR witnessFamily 3 2).answer 0 D [] = [] ∧
+    (reinspireSingleServerCPIR witnessFamily 3 2).reconstruct 0 idx [] aWord = 0 ∧
+    (reinspireSingleServerCPIR witnessFamily 3 2).reconstruct 0 idx
+      (encList encNat [65537, 0, 0, 0]) aWord = 0 ∧
+    (reinspireSingleServerCPIR witnessFamily 3 2).reconstruct 0 idx
+      (encList encNat (polyResidues s.coeffs)) [] = 0 ∧
+    (reinspireSingleServerCPIR witnessFamily 3 2).reconstruct 0 idx
+      (encList encNat (polyResidues s.coeffs))
+      (encodeReInsPIReDownload (witnessFamily.singleParams 3 2 0) ans ++ [false]) = 0 := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · refine reinspireSingleServerCPIR_answer_eq_nil_of_forall_ne witnessFamily 3 2 0 D [] ?_
+    intro kb qs h
+    have hne : (InspiRING.encodeClientView (kb, qs)).length ≠ 0 := by
+      simp [InspiRING.encodeClientView, encProd, delimit]
+    exact hne (congrArg List.length h)
+  · refine reinspireSingleServerCPIR_reconstruct_eq_zero_of_forall_ne_state witnessFamily 3 2 0
+      idx [] aWord ?_
+    intro s' h
+    have h4 : (polyResidues s'.coeffs).length = 4 := by
+      simp [polyResidues, ReInsPIReFamily.d, witnessFamily]
+    cases hxs : polyResidues s'.coeffs with
+    | nil => simp [hxs] at h4
+    | cons x xs =>
+      rw [hxs, encList_cons] at h
+      have hne : (delimit (encNat x) ++ encList encNat xs).length ≠ 0 := by simp [delimit]
+      exact hne (congrArg List.length h)
+  · refine reinspireSingleServerCPIR_reconstruct_eq_zero_of_forall_ne_state witnessFamily 3 2 0
+      idx (encList encNat [65537, 0, 0, 0]) aWord ?_
+    intro s' h
+    have hlist := (encList encNat).injective h
+    have h0 := congrArg (fun l => l.getD 0 0) hlist
+    have hlt : (s'.coeffs ⟨0, by decide⟩).val < 65537 := ZMod.val_lt _
+    simp only [polyResidues, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
+      show 0 < witnessFamily.d 0 by decide, ↓reduceDIte, Option.getD_some,
+      List.getElem?_cons_zero] at h0
+    omega
+  · rw [reinspireSingleServerCPIR_reconstruct_encode]
+    have hnone : decodeReInsPIReDownload (witnessFamily.singleParams 3 2 0) [] = none := by
+      rw [Option.eq_none_iff_forall_ne_some]
+      intro a ha
+      have : NeZero (witnessFamily.singleParams 3 2 0).qA := ⟨by decide⟩
+      have : NeZero (witnessFamily.singleParams 3 2 0).qB := ⟨by decide⟩
+      have hlen := congrArg List.length
+        ((decodeReInsPIReDownload_eq_some_iff _ [] a).mp ha)
+      have hcomm := (reinspire_communication_bits_eq (witnessFamily.singleParams 3 2 0)
+        ⟨⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩, fun _ _ => 0⟩ a).2
+      rw [hcomm] at hlen
+      exact absurd hlen (by decide)
+    rw [hnone, Option.elim_none]
+  · rw [reinspireSingleServerCPIR_reconstruct_encode]
+    have hnone : decodeReInsPIReDownload (witnessFamily.singleParams 3 2 0)
+        (encodeReInsPIReDownload (witnessFamily.singleParams 3 2 0) ans ++ [false]) = none := by
+      rw [Option.eq_none_iff_forall_ne_some]
+      intro a ha
+      have : NeZero (witnessFamily.singleParams 3 2 0).qA := ⟨by decide⟩
+      have : NeZero (witnessFamily.singleParams 3 2 0).qB := ⟨by decide⟩
+      have hlen := congrArg List.length ((decodeReInsPIReDownload_eq_some_iff _ _ a).mp ha)
+      have hcomm1 := (reinspire_communication_bits_eq (witnessFamily.singleParams 3 2 0)
+        ⟨⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩, fun _ _ => 0⟩ a).2
+      have hcomm2 := (reinspire_communication_bits_eq (witnessFamily.singleParams 3 2 0)
+        ⟨⟨⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩, fun _ _ => 0⟩ ans).2
+      rw [hcomm1, List.length_append, hcomm2] at hlen
+      simp at hlen
+    rw [hnone, Option.elim_none]
 
 end CslibFrontierTests.Crypto.ComputationalPIRReInsPIReSecurity

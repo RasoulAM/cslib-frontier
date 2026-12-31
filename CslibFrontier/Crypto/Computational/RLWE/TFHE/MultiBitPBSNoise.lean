@@ -13,6 +13,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Probability.IID.Fintype
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.NoiseWitness
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.CircuitBootstrap
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
@@ -433,17 +434,7 @@ theorem succProbability_multiBitPBSDecodeErrorGame_halfModulus_eq_one {d q ℓ �
 
 /-! ### 3. Concrete Non-Degenerate Witnesses -/
 
-private def witSign (b : Bool) : ℤ := if b then 1 else -1
-
-private theorem abs_witSign_le (b : Bool) : |witSign b| ≤ (1 : ℤ) := by
-  cases b <;> decide
-
-private noncomputable def witBitLaw : PMF ℤ :=
-  (PMF.uniformOfFintype Bool).map witSign
-
-private theorem witBit_supp {e : ℤ} (h : e ∈ witBitLaw.support) : |e| ≤ (1 : ℤ) := by
-  obtain ⟨b, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact abs_witSign_le b
+open NoiseWitness
 
 private theorem constSignLUT_flat {d q r : ℕ} (m : ℕ) (hm : r ≤ m) (hmd : m + r ≤ d)
     (hr : 1 ≤ r) (B : ℚ) (hB : B < 1 / 2) {δ : ℤ}
@@ -509,15 +500,15 @@ private example :
     let bkLaw : Fin 2 → (Fin 2 → Bool) →
         PMF ((Fin 8 → Negacyclic ℤ 8) × (Fin 8 → Negacyclic ℤ 8)) :=
       fun _ _ => (Probability.PMF.pi fun _ : RGSWCoeffIdx 8 8 => PMF.uniformOfFintype Bool).map
-        fun ω => (rgswErrPoly₀ witSign ω, rgswErrPoly₁ witSign ω)
+        fun ω => (rgswErrPoly₀ coinSign ω, rgswErrPoly₁ coinSign ω)
     let kskLaw : PMF (Fin 8 → Fin 8 → ℤ) :=
       (Probability.PMF.pi fun _ : Fin 8 × Fin 8 => PMF.uniformOfFintype Bool).map
-        fun ω j r => witSign (ω (j, r))
+        fun ω j r => coinSign (ω (j, r))
     S ≠ 0 ∧ BitString.block sIn 0 ≠ BitString.block sIn 1 ∧
-    (multiBitPBSDecodeErrorGame 4 4 (PMF.pure sIn) (PMF.pure S) witBitLaw bkLaw kskLaw
+    (multiBitPBSDecodeErrorGame 4 4 (PMF.pure sIn) (PMF.pure S) coinLaw bkLaw kskLaw
       lut 4 (1 : ZMod 4)).succProbability < 1 ∧
     (multiBitPBSDecodeErrorGame 4 4 (PMF.pure sIn) (PMF.pure S)
-      (witBitLaw.map (· + ((q / 2 : ℕ) : ℤ))) bkLaw kskLaw lut 4 (1 : ZMod 4)).succProbability
+      (coinLaw.map (· + ((q / 2 : ℕ) : ℤ))) bkLaw kskLaw lut 4 (1 : ZMod 4)).succProbability
       = 1 := by
   intro q sIn S lut bkLaw kskLaw
   have hflat (B : ℚ) (hB : B ≤ 16 / (2 ^ 32 : ℚ)) (δ : ℤ)
@@ -527,9 +518,9 @@ private example :
   refine ⟨by decide, by decide, ?_, ?_⟩
   · refine (succProbability_multiBitPBSDecodeErrorGame_le_of_subgaussian
       (d := 8) (q := q) (ℓ := 8) (ℓ_ks := 8) (k := 2) (β := 2) (p := 4)
-      4 4 1 100 100 (PMF.pure sIn) (PMF.pure S) witSign (PMF.uniformOfFintype Bool) 1
-      witSign (fun _ _ _ => PMF.uniformOfFintype Bool) 1
-      witSign (fun _ => PMF.uniformOfFintype Bool) 1
+      4 4 1 100 100 (PMF.pure sIn) (PMF.pure S) coinSign (PMF.uniformOfFintype Bool) 1
+      coinSign (fun _ _ _ => PMF.uniformOfFintype Bool) 1
+      coinSign (fun _ => PMF.uniformOfFintype Bool) 1
       Probability.PMF.hasSubgaussianMGF_fairBoolCoin
       (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
@@ -542,14 +533,14 @@ private example :
       (witSubgaussian_lt_one 2 2 8 (by decide))
   · exact succProbability_multiBitPBSDecodeErrorGame_halfModulus_eq_one
       (d := 8) (q := q) (ℓ := 8) (ℓ_ks := 8) (k := 2) (β := 2) (p := 4)
-      4 4 1 100 100 (PMF.pure sIn) (PMF.pure S) witBitLaw bkLaw kskLaw
-      (fun _ => by norm_num [q]) (by norm_num [q]) (fun _ h => witBit_supp h)
+      4 4 1 100 100 (PMF.pure sIn) (PMF.pure S) coinLaw bkLaw kskLaw
+      (fun _ => by norm_num [q]) (by norm_num [q]) (fun _ => abs_le_of_mem_coinLaw)
       (fun _ _ _ h _ _ => by
         obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-        exact ⟨(abs_witSign_le _).trans (by norm_num), (abs_witSign_le _).trans (by norm_num)⟩)
+        exact ⟨(abs_coinSign_le _).trans (by norm_num), (abs_coinSign_le _).trans (by norm_num)⟩)
       (fun _ h _ _ => by
         obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-        exact (abs_witSign_le _).trans (by norm_num))
+        exact (abs_coinSign_le _).trans (by norm_num))
       lut (isNegacyclicLUT_constSignLUT _) 4 1
       (by norm_num [lut, constSignLUT, q, show (4 : ZMod 16).val = 4 from rfl,
         show (1 : ZMod 4).val = 1 from rfl])
@@ -568,15 +559,15 @@ private example :
     let bkLaw : Fin 2 → (Fin 1 → Bool) →
         PMF ((Fin 8 → Negacyclic ℤ 4) × (Fin 8 → Negacyclic ℤ 4)) :=
       fun _ _ => (Probability.PMF.pi fun _ : RGSWCoeffIdx 4 8 => PMF.uniformOfFintype Bool).map
-        fun ω => (rgswErrPoly₀ witSign ω, rgswErrPoly₁ witSign ω)
+        fun ω => (rgswErrPoly₀ coinSign ω, rgswErrPoly₁ coinSign ω)
     let kskLaw : PMF (Fin 4 → Fin 8 → ℤ) :=
       (Probability.PMF.pi fun _ : Fin 4 × Fin 8 => PMF.uniformOfFintype Bool).map
-        fun ω j r => witSign (ω (j, r))
+        fun ω j r => coinSign (ω (j, r))
     S ≠ 0 ∧ BitString.block sIn 0 ≠ BitString.block sIn 1 ∧
-    (multiBitPBSDecodeErrorGame 4 4 (PMF.pure sIn) (PMF.pure S) witBitLaw bkLaw kskLaw
+    (multiBitPBSDecodeErrorGame 4 4 (PMF.pure sIn) (PMF.pure S) coinLaw bkLaw kskLaw
       lut 2 (1 : ZMod 4)).succProbability < 1 ∧
     (multiBitPBSDecodeErrorGame 4 4 (PMF.pure sIn) (PMF.pure S)
-      (witBitLaw.map (· + ((q / 2 : ℕ) : ℤ))) bkLaw kskLaw lut 2 (1 : ZMod 4)).succProbability
+      (coinLaw.map (· + ((q / 2 : ℕ) : ℤ))) bkLaw kskLaw lut 2 (1 : ZMod 4)).succProbability
       = 1 := by
   intro q sIn S lut bkLaw kskLaw
   have hflat (B : ℚ) (hB : B ≤ 8 / (2 ^ 32 : ℚ)) (δ : ℤ)
@@ -586,9 +577,9 @@ private example :
   refine ⟨by decide, by decide, ?_, ?_⟩
   · refine (succProbability_multiBitPBSDecodeErrorGame_le_of_subgaussian
       (d := 4) (q := q) (ℓ := 8) (ℓ_ks := 8) (k := 2) (β := 1) (p := 4)
-      4 4 1 100 100 (PMF.pure sIn) (PMF.pure S) witSign (PMF.uniformOfFintype Bool) 1
-      witSign (fun _ _ _ => PMF.uniformOfFintype Bool) 1
-      witSign (fun _ => PMF.uniformOfFintype Bool) 1
+      4 4 1 100 100 (PMF.pure sIn) (PMF.pure S) coinSign (PMF.uniformOfFintype Bool) 1
+      coinSign (fun _ _ _ => PMF.uniformOfFintype Bool) 1
+      coinSign (fun _ => PMF.uniformOfFintype Bool) 1
       Probability.PMF.hasSubgaussianMGF_fairBoolCoin
       (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
@@ -601,14 +592,14 @@ private example :
       (witSubgaussian_lt_one 2 1 4 (by decide))
   · exact succProbability_multiBitPBSDecodeErrorGame_halfModulus_eq_one
       (d := 4) (q := q) (ℓ := 8) (ℓ_ks := 8) (k := 2) (β := 1) (p := 4)
-      4 4 1 100 100 (PMF.pure sIn) (PMF.pure S) witBitLaw bkLaw kskLaw
-      (fun _ => by norm_num [q]) (by norm_num [q]) (fun _ h => witBit_supp h)
+      4 4 1 100 100 (PMF.pure sIn) (PMF.pure S) coinLaw bkLaw kskLaw
+      (fun _ => by norm_num [q]) (by norm_num [q]) (fun _ => abs_le_of_mem_coinLaw)
       (fun _ _ _ h _ _ => by
         obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-        exact ⟨(abs_witSign_le _).trans (by norm_num), (abs_witSign_le _).trans (by norm_num)⟩)
+        exact ⟨(abs_coinSign_le _).trans (by norm_num), (abs_coinSign_le _).trans (by norm_num)⟩)
       (fun _ h _ _ => by
         obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-        exact (abs_witSign_le _).trans (by norm_num))
+        exact (abs_coinSign_le _).trans (by norm_num))
       lut (isNegacyclicLUT_constSignLUT _) 2 1
       (by norm_num [lut, constSignLUT, q, show (2 : ZMod 8).val = 2 from rfl,
         show (1 : ZMod 4).val = 1 from rfl])

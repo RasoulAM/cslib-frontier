@@ -16,7 +16,6 @@ public import CslibFrontier.Crypto.Protocols.Transparency.Common
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Degree.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.PPT.PairCapture
-import CslibFrontier.Crypto.Protocols.TLog.Security
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
@@ -47,11 +46,12 @@ rather than a wire-format transcription. It combines:
 3. **Directory binding & equivocation-free lookup reductions (`ktDirectoryEquivocationGame`,
    `KTDirectoryBinding`, `vrfUniquenessGame`):**
    * **General computational two-event reduction (`succProbability_ktDirectoryEquivocationGame_le`,
-     `ktDirectoryBinding_of_vrfUniqueness_and_collisionResistant`):** any adversary producing two
-     verified `KTLookupReceipt`s for the same `(vrfPK, label, epoch, numEpochs, logRoot)` with
-     differing outcomes `value₁ ≠ value₂` is reduced via explicit certified uniform strict-PPT
-     reductions `ktEquivocatorToVRFUniquenessBreaker` and `ktEquivocatorToCollisionFinder` to VRF
-     uniqueness + `Cslib.Crypto.CollisionResistantForOn`.
+     `ktDirectoryBinding_of_vrfUniqueness_and_collisionResistant`):** for a parameter-indexed
+     digest family `Digest : Param → Type`, any adversary producing two verified `KTLookupReceipt`s
+     for the same `(vrfPK, label, epoch, numEpochs, logRoot)` with differing outcomes
+     `value₁ ≠ value₂` is reduced via explicit certified uniform strict-PPT reductions
+     `ktEquivocatorToVRFUniquenessBreaker` and `ktEquivocatorToCollisionFinder` to VRF uniqueness +
+     `Cslib.Crypto.CollisionResistantForOn`.
    * **Perfect VRF uniqueness specialization
      (`ktDirectoryBinding_of_uniqueVRF_and_collisionResistant`):**
      when the VRF satisfies `Cslib.Crypto.VRF.UniqueOn`, VRF-index equivocation has probability `0`,
@@ -731,10 +731,55 @@ enc_structure encKTDirectoryEquivocationOutput
   receipt₁ : (encKTLookupReceipt D encD VRFProof encVRFProof),
   receipt₂ : (encKTLookupReceipt D encD VRFProof encVRFProof)
 
+private def mapKTLookupReceipt {D₁ D₂ VRFProof : Type} (f : D₁ → D₂)
+    (r : KTLookupReceipt D₁ VRFProof) : KTLookupReceipt D₂ VRFProof :=
+  ⟨r.vrfIndex, r.vrfProof, f r.epochTreeRoot, r.epochLogProof.map f, r.prefixSiblings.map f⟩
+
+private def mapKTOutput {D₁ D₂ PK VRFProof : Type} (f : D₁ → D₂)
+    (out : KTDirectoryEquivocationOutput D₁ PK VRFProof) :
+    KTDirectoryEquivocationOutput D₂ PK VRFProof :=
+  ⟨out.vrfPK, out.label, out.epoch, out.numEpochs, f out.logRoot, out.value₁, out.value₂,
+    mapKTLookupReceipt f out.receipt₁, mapKTLookupReceipt f out.receipt₂⟩
+
+private theorem ktOutputView_polyTime {Param : Type} {Digest : Param → Type} {PK VRFProof : Type}
+    (encParam : Param ↪ List Bool) (encDigest : (d : Param) → Digest d ↪ List Bool)
+    (encPK : PK ↪ List Bool) (encVRFProof : VRFProof ↪ List Bool) :
+    ComputableInPolyTime
+      (fun q : (ℕ × Param) × (Σ d : Param, KTDirectoryEquivocationOutput (Digest d) PK VRFProof) =>
+        (q.2.1, mapKTOutput (encDigest q.2.1) q.2.2))
+      (encProd (encProd encUnary encParam) (Cslib.Encoding.encSigma encParam fun d =>
+        encKTDirectoryEquivocationOutput (Digest d) (encDigest d) PK encPK VRFProof encVRFProof))
+      (encProd encParam (encKTDirectoryEquivocationOutput (List Bool) encBits
+        PK encPK VRFProof encVRFProof)) :=
+  (ComputableInPolyTime.snd _ _).of_enc_eq fun q => by
+    simp only [Cslib.Encoding.encSigma_apply, encProd_apply, mapKTOutput, mapKTLookupReceipt,
+      encKTDirectoryEquivocationOutput_apply, encKTDirectoryEquivocationOutputFields,
+      encKTLookupReceipt_apply, encKTLookupReceiptFields, encBits_apply,
+      encList_eq_encList_bits_map (encDigest q.2.1)]
+
+private theorem extractKTEquivocationCollision_toBytes {D VRFProof : Type} [DecidableEq D]
+    {H : List UInt8 → D} {toBytes : D → List UInt8} (hinj : Function.Injective toBytes)
+    (epoch numEpochs : ℕ) (value₁ value₂ : Option (List UInt8))
+    (receipt₁ receipt₂ : KTLookupReceipt D VRFProof) :
+    extractKTEquivocationCollision (fun xs => toBytes (H xs)) id epoch numEpochs value₁ value₂
+        (mapKTLookupReceipt toBytes receipt₁) (mapKTLookupReceipt toBytes receipt₂) =
+      extractKTEquivocationCollision H toBytes epoch numEpochs value₁ value₂ receipt₁ receipt₂ := by
+  have hpre : extractPrefixCollision (fun xs => toBytes (H xs)) id receipt₁.vrfIndex value₁ value₂
+        (receipt₁.prefixSiblings.map toBytes) (receipt₂.prefixSiblings.map toBytes) =
+      extractPrefixCollision H toBytes receipt₁.vrfIndex value₁ value₂
+        receipt₁.prefixSiblings receipt₂.prefixSiblings := by
+    unfold extractPrefixCollision
+    rw [List.zip_map, List.zip_map_right]
+    exact stickyCollisionFold_toBytes hinj (Prod.map id (Prod.map toBytes toBytes))
+      (fun _ _ _ => by simp [ptColPre₁, ptNodeInput])
+      (fun _ _ _ => by simp [ptColPre₂, ptNodeInput]) _ _ _ _
+  simp only [extractKTEquivocationCollision, mapKTLookupReceipt, id_eq, hinj.ne_iff,
+    extractTwoInclusionCollision_toBytes hinj, hpre]
+
 /-- A Key Transparency directory-equivocation adversary receives `(n, d)` and outputs a
-`KTDirectoryEquivocationOutput D PK VRFProof`. -/
-abbrev KTDirectoryEquivocator (Param D PK VRFProof : Type) :=
-  ℕ → Param → ProbComp (KTDirectoryEquivocationOutput D PK VRFProof)
+`KTDirectoryEquivocationOutput (Digest d) PK VRFProof`. -/
+abbrev KTDirectoryEquivocator (Param : Type) (Digest : Param → Type) (PK VRFProof : Type) :=
+  (n : ℕ) → (d : Param) → ProbComp (KTDirectoryEquivocationOutput (Digest d) PK VRFProof)
 
 /-- Winning condition for the Key Transparency directory-binding / lookup-uniqueness game. -/
 @[expose] def isKTDirectoryEquivocation {D PK VRFProof : Type} [DecidableEq D]
@@ -764,22 +809,28 @@ theorem isKTDirectoryEquivocation_eq_true_iff {D PK VRFProof : Type} [DecidableE
 
 /-- **Key Transparency directory-binding & equivocation-free lookup game**: draw `d ← setup n`,
 run `adversary n d`, and accept when it equivocates on a single `(vrfPK, label, epoch, logRoot)`. -/
-@[expose] noncomputable def ktDirectoryEquivocationGame {Param D PK VRFProof : Type} [DecidableEq D]
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8) (depth : ℕ)
+@[expose] noncomputable def ktDirectoryEquivocationGame {Param : Type} {Digest : Param → Type}
+    {PK VRFProof : Type} [∀ d, DecidableEq (Digest d)]
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8) (depth : ℕ)
     (vrfValidPK : Param → PK → Bool)
     (vrfVerify : Param → PK → List UInt8 → List Bool → VRFProof → Bool)
-    (adversary : KTDirectoryEquivocator Param D PK VRFProof) (n : ℕ) : Game :=
+    (adversary : KTDirectoryEquivocator Param Digest PK VRFProof) (n : ℕ) : Game :=
   Game.withSetup (setup n) fun d => do
     let out ← adversary n d
-    return isKTDirectoryEquivocation (byteHash H d) toBytes depth (vrfValidPK d) (vrfVerify d) out
+    return isKTDirectoryEquivocation (fun xs => H d (encUInt8List xs)) (toBytes d) depth
+      (vrfValidPK d) (vrfVerify d) out
 
-/-- Asymptotic Key Transparency directory binding (equivocation-free lookup): every uniform strict
-PPT `KTDirectoryEquivocator` (with binary-encoded `epoch` and `numEpochs`) wins
+/-- Asymptotic Key Transparency directory binding (equivocation-free lookup) for a
+parameter-indexed digest family `Digest : Param → Type`: every uniform strict PPT
+`KTDirectoryEquivocator` (with binary-encoded `epoch` and `numEpochs`) wins
 `ktDirectoryEquivocationGame` with negligible probability. -/
-abbrev KTDirectoryBinding {Param D PK VRFProof : Type} [DecidableEq D]
-    (encParam : Param ↪ List Bool) (encD : D ↪ List Bool) (encPK : PK ↪ List Bool)
-    (encVRFProof : VRFProof ↪ List Bool)
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8) (depth : ℕ)
+abbrev KTDirectoryBinding {Param : Type} {Digest : Param → Type} {PK VRFProof : Type}
+    [∀ d, DecidableEq (Digest d)]
+    (encParam : Param ↪ List Bool) (encDigest : (d : Param) → Digest d ↪ List Bool)
+    (encPK : PK ↪ List Bool) (encVRFProof : VRFProof ↪ List Bool)
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8) (depth : ℕ)
     (vrfValidPK : Param → PK → Bool)
     (vrfVerify : Param → PK → List UInt8 → List Bool → VRFProof → Bool) : Prop :=
   Game.Indistinguishable
@@ -787,13 +838,15 @@ abbrev KTDirectoryBinding {Param D PK VRFProof : Type} [DecidableEq D]
     (fun _ _ => PMF.pure false)
     (fun adversary =>
       IsPPTOn (encProd encUnary encParam)
-        (encKTDirectoryEquivocationOutput D encD PK encPK VRFProof encVRFProof)
-        (fun p => adversary p.1 p.2))
+        (Cslib.Encoding.encSigma encParam fun d =>
+          encKTDirectoryEquivocationOutput (Digest d) (encDigest d) PK encPK VRFProof encVRFProof)
+        (fun p => Sigma.mk p.2 <$> adversary p.1 p.2))
 
 /-- Explicit VRF-uniqueness reduction from a `KTDirectoryEquivocator`: project the two VRF index
 and proof pairs from the adversary's equivocating lookup receipts. -/
-def ktEquivocatorToVRFUniquenessBreaker {Param D PK VRFProof : Type}
-    (adversary : KTDirectoryEquivocator Param D PK VRFProof) :
+def ktEquivocatorToVRFUniquenessBreaker {Param : Type} {Digest : Param → Type}
+    {PK VRFProof : Type}
+    (adversary : KTDirectoryEquivocator Param Digest PK VRFProof) :
     VRFUniquenessBreaker Param PK VRFProof :=
   fun n d => do
     let out ← adversary n d
@@ -801,26 +854,32 @@ def ktEquivocatorToVRFUniquenessBreaker {Param D PK VRFProof : Type}
              index₁ := out.receipt₁.vrfIndex, proof₁ := out.receipt₁.vrfProof,
              index₂ := out.receipt₂.vrfIndex, proof₂ := out.receipt₂.vrfProof }
 
-/-- Explicit CRHF collision-finding reduction from a `KTDirectoryEquivocator`: run `adversary n d`
-and invoke `extractKTEquivocationCollision`. -/
-def ktEquivocatorToCollisionFinder {Param D PK VRFProof : Type} [DecidableEq D]
-    (H : Param → List Bool → D) (toBytes : D → List UInt8)
-    (adversary : KTDirectoryEquivocator Param D PK VRFProof) : CollisionFinderFor Param :=
+/-- Explicit CRHF collision-finding reduction from a `KTDirectoryEquivocator`: run `adversary n d`,
+serialize digests via `toBytes d`, and invoke `extractKTEquivocationCollision`. -/
+def ktEquivocatorToCollisionFinder {Param : Type} {Digest : Param → Type} {PK VRFProof : Type}
+    (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8)
+    (adversary : KTDirectoryEquivocator Param Digest PK VRFProof) : CollisionFinderFor Param :=
   fun n d => do
     let out ← adversary n d
-    return unwrapCollisionPair (extractKTEquivocationCollision (byteHash H d) toBytes
-      out.epoch out.numEpochs out.value₁ out.value₂ out.receipt₁ out.receipt₂)
+    return unwrapCollisionPair (extractKTEquivocationCollision
+      (fun xs => toBytes d (H d (encUInt8List xs))) id
+      out.epoch out.numEpochs out.value₁ out.value₂
+      (mapKTLookupReceipt (toBytes d) out.receipt₁)
+      (mapKTLookupReceipt (toBytes d) out.receipt₂))
 
 /-- **Concrete two-event Key Transparency directory-binding bound**: for every security parameter
 `n` and adversary, the directory-equivocation probability is bounded by the sum of the VRF
 uniqueness-breaking probability and the hash collision-finding probability. -/
-theorem succProbability_ktDirectoryEquivocationGame_le {Param D PK VRFProof : Type} [DecidableEq D]
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8)
+theorem succProbability_ktDirectoryEquivocationGame_le {Param : Type} {Digest : Param → Type}
+    {PK VRFProof : Type} [∀ d, DecidableEq (Digest d)]
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8)
     (valid : ℕ → Param → List Bool → Bool) (depth : ℕ)
     (vrfValidPK : Param → PK → Bool)
     (vrfVerify : Param → PK → List UInt8 → List Bool → VRFProof → Bool)
-    (hpair : ∀ d, DigestPairInjective (byteHash H d) toBytes)
-    (adversary : KTDirectoryEquivocator Param D PK VRFProof) (n : ℕ)
+    (hpair : ∀ d, DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d))
+    (adversary : KTDirectoryEquivocator Param Digest PK VRFProof) (n : ℕ)
     (hvalid : ∀ d ∈ (setup n).support, ∀ xs : List UInt8, valid n d (encUInt8List xs) = true) :
     Game.succProbability
         (ktDirectoryEquivocationGame setup H toBytes depth vrfValidPK vrfVerify adversary n) ≤
@@ -828,7 +887,7 @@ theorem succProbability_ktDirectoryEquivocationGame_le {Param D PK VRFProof : Ty
         (vrfUniquenessGame setup vrfValidPK vrfVerify
           (ktEquivocatorToVRFUniquenessBreaker adversary) n) +
       Game.succProbability
-        (collisionGameFor (Digest := fun _ => D) setup H valid
+        (collisionGameFor setup H valid
           (ktEquivocatorToCollisionFinder H toBytes adversary) n) := by
   rw [← ENNReal.coe_le_coe, ENNReal.coe_add]
   simp only [Game.succProbability, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _)]
@@ -845,14 +904,17 @@ theorem succProbability_ktDirectoryEquivocationGame_le {Param D PK VRFProof : Ty
     refine tsum_le_tsum fun out => ?_
     rw [← mul_add]
     gcongr
-    cases hwin : isKTDirectoryEquivocation (byteHash H d) toBytes depth (vrfValidPK d)
-        (vrfVerify d) out
+    cases hwin : isKTDirectoryEquivocation (fun xs => H d (encUInt8List xs)) (toBytes d) depth
+        (vrfValidPK d) (vrfVerify d) out
     · simp
     · obtain ⟨hpk, hne, hk1, hk2⟩ := isKTDirectoryEquivocation_eq_true_iff.mp hwin
       by_cases hidx : out.receipt₁.vrfIndex = out.receipt₂.vrfIndex
-      · have hcol := isCollisionFor_unwrapCollisionPair (H := H) (valid := valid) (n := n) (d := d)
-          (hvalid d hd_supp) (extractKTEquivocationCollision_spec (hpair d) hidx hne hk1 hk2)
-        simp [hcol]
+      · obtain ⟨u, v, hcol, huv, hHeq⟩ :=
+          extractKTEquivocationCollision_spec (hpair d) hidx hne hk1 hk2
+        rw [← extractKTEquivocationCollision_toBytes
+          (injective_toBytes_of_digestPairInjective (hpair d))] at hcol
+        simp [hcol, unwrapCollisionPair, isCollisionFor, hvalid d hd_supp,
+          encUInt8List.injective.ne huv, hHeq]
       · have hvrf_win : isVRFUniquenessBreak (vrfValidPK d) (vrfVerify d)
             { vrfPK := out.vrfPK, label := out.label,
               index₁ := out.receipt₁.vrfIndex, proof₁ := out.receipt₁.vrfProof,
@@ -865,81 +927,117 @@ theorem succProbability_ktDirectoryEquivocationGame_le {Param D PK VRFProof : Ty
 /-- **PPT efficiency witness for `ktEquivocatorToVRFUniquenessBreaker`**: uniform strict PPT
 whenever `adversary` is uniform strict PPT. -/
 @[program_certificate]
-theorem isPPTOn_ktEquivocatorToVRFUniquenessBreaker {Param D PK VRFProof : Type}
-    {encParam : Param ↪ List Bool} {encD : D ↪ List Bool} {encPK : PK ↪ List Bool}
-    {encVRFProof : VRFProof ↪ List Bool}
-    {adversary : KTDirectoryEquivocator Param D PK VRFProof}
+theorem isPPTOn_ktEquivocatorToVRFUniquenessBreaker {Param : Type} {Digest : Param → Type}
+    {PK VRFProof : Type}
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {encPK : PK ↪ List Bool} {encVRFProof : VRFProof ↪ List Bool}
+    {adversary : KTDirectoryEquivocator Param Digest PK VRFProof}
     (hAdv : IsPPTOn (encProd encUnary encParam)
-      (encKTDirectoryEquivocationOutput D encD PK encPK VRFProof encVRFProof)
-      (fun p => adversary p.1 p.2)) :
+      (Cslib.Encoding.encSigma encParam fun d =>
+        encKTDirectoryEquivocationOutput (Digest d) (encDigest d) PK encPK VRFProof encVRFProof)
+      (fun p => Sigma.mk p.2 <$> adversary p.1 p.2)) :
     IsPPTOn (encProd encUnary encParam) (encVRFUniquenessOutput PK encPK VRFProof encVRFProof)
       (fun p => ktEquivocatorToVRFUniquenessBreaker adversary p.1 p.2) := by
-  exact hAdv.map_pair
-    (second := fun p : (ℕ × Param) × KTDirectoryEquivocationOutput D PK VRFProof =>
-      ({ vrfPK := p.2.vrfPK, label := p.2.label,
-         index₁ := p.2.receipt₁.vrfIndex, proof₁ := p.2.receipt₁.vrfProof,
-         index₂ := p.2.receipt₂.vrfIndex, proof₂ := p.2.receipt₂.vrfProof } :
-        VRFUniquenessOutput PK VRFProof))
-    (by realize_ppt)
+  have hview := ktOutputView_polyTime encParam encDigest encPK encVRFProof
+  have hr₁ := encKTDirectoryEquivocationOutput_receipt₁_polyTime
+    (List Bool) encBits PK encPK VRFProof encVRFProof hview.snd'
+  have hr₂ := encKTDirectoryEquivocationOutput_receipt₂_polyTime
+    (List Bool) encBits PK encPK VRFProof encVRFProof hview.snd'
+  have hstep : ComputableInPolyTime
+      (fun q : (ℕ × Param) × (Σ d : Param, KTDirectoryEquivocationOutput (Digest d) PK VRFProof) =>
+        ({ vrfPK := q.2.2.vrfPK, label := q.2.2.label,
+           index₁ := q.2.2.receipt₁.vrfIndex, proof₁ := q.2.2.receipt₁.vrfProof,
+           index₂ := q.2.2.receipt₂.vrfIndex, proof₂ := q.2.2.receipt₂.vrfProof } :
+          VRFUniquenessOutput PK VRFProof))
+      (encProd (encProd encUnary encParam) (Cslib.Encoding.encSigma encParam fun d =>
+        encKTDirectoryEquivocationOutput (Digest d) (encDigest d) PK encPK VRFProof encVRFProof))
+      (encVRFUniquenessOutput PK encPK VRFProof encVRFProof) :=
+    encVRFUniquenessOutput_mk_polyTime PK encPK VRFProof encVRFProof
+      (encKTDirectoryEquivocationOutput_vrfPK_polyTime _ _ _ _ _ _ hview.snd')
+      (encKTDirectoryEquivocationOutput_label_polyTime _ _ _ _ _ _ hview.snd')
+      (encKTLookupReceipt_vrfIndex_polyTime _ _ _ _ hr₁)
+      (encKTLookupReceipt_vrfProof_polyTime _ _ _ _ hr₁)
+      (encKTLookupReceipt_vrfIndex_polyTime _ _ _ _ hr₂)
+      (encKTLookupReceipt_vrfProof_polyTime _ _ _ _ hr₂)
+  exact (hAdv.map_pair hstep).congr fun p => by
+    simp [ktEquivocatorToVRFUniquenessBreaker, pmf_norm]
 
 /-- **PPT efficiency witness for `ktEquivocatorToCollisionFinder`**: uniform strict PPT whenever
 `H` and `toBytes` are polynomial-time with polynomially bounded encoded digests and `adversary` is
 uniform strict PPT. -/
 @[program_certificate]
-theorem isPPTOn_ktEquivocatorToCollisionFinder {Param D PK VRFProof : Type} [DecidableEq D]
-    {encParam : Param ↪ List Bool} {encD : D ↪ List Bool} {encPK : PK ↪ List Bool}
-    {encVRFProof : VRFProof ↪ List Bool}
-    {H : Param → List Bool → D} {toBytes : D → List UInt8}
-    (hH : ComputableInPolyTime (fun p : Param × List Bool => H p.1 p.2)
-      (encProd encParam encBits) encD)
-    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ poly.eval (encParam d).length)
-    (htoBytes : ComputableInPolyTime toBytes encD encUInt8List)
-    {adversary : KTDirectoryEquivocator Param D PK VRFProof}
+theorem isPPTOn_ktEquivocatorToCollisionFinder {Param : Type} {Digest : Param → Type}
+    {PK VRFProof : Type}
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {encPK : PK ↪ List Bool} {encVRFProof : VRFProof ↪ List Bool}
+    {H : (d : Param) → List Bool → Digest d}
+    {toBytes : (d : Param) → Digest d → List UInt8}
+    (hH : ComputableInPolyTime (fun p : Param × List Bool => encDigest p.1 (H p.1 p.2))
+      (encProd encParam encBits) encBits)
+    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x,
+      (encDigest d (H d x)).length ≤ poly.eval (encParam d).length)
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    {adversary : KTDirectoryEquivocator Param Digest PK VRFProof}
     (hAdv : IsPPTOn (encProd encUnary encParam)
-      (encKTDirectoryEquivocationOutput D encD PK encPK VRFProof encVRFProof)
-      (fun p => adversary p.1 p.2)) :
+      (Cslib.Encoding.encSigma encParam fun d =>
+        encKTDirectoryEquivocationOutput (Digest d) (encDigest d) PK encPK VRFProof encVRFProof)
+      (fun p => Sigma.mk p.2 <$> adversary p.1 p.2)) :
     IsPPTOn (encProd encUnary encParam) (encProd encBits encBits)
       (fun p => ktEquivocatorToCollisionFinder H toBytes adversary p.1 p.2) := by
-  refine hAdv.map_pair (computableInPolyTime_unwrapCollisionPair.comp
-    (g := fun p : (ℕ × Param) × KTDirectoryEquivocationOutput D PK VRFProof =>
-      extractKTEquivocationCollision (byteHash H p.1.2) toBytes
-        p.2.epoch p.2.numEpochs p.2.value₁ p.2.value₂ p.2.receipt₁ p.2.receipt₂) ?_)
-  let encStep := encProd (encProd encUnary encParam)
-    (encKTDirectoryEquivocationOutput D encD PK encPK VRFProof encVRFProof)
-  have hto1 : ComputableInPolyTime
-      (fun p : (ℕ × Param) × KTDirectoryEquivocationOutput D PK VRFProof =>
-        toBytes p.2.receipt₁.epochTreeRoot) encStep encUInt8List :=
-    htoBytes.comp (by realize_ppt)
-  have hto2 : ComputableInPolyTime
-      (fun p : (ℕ × Param) × KTDirectoryEquivocationOutput D PK VRFProof =>
-        toBytes p.2.receipt₂.epochTreeRoot) encStep encUInt8List :=
-    htoBytes.comp (by realize_ppt)
-  have htwo := computableInPolyTime_extractTwoInclusionCollision
-    (encIn := encProd (encProd encUnary encParam)
-      (encKTDirectoryEquivocationOutput D encD PK encPK VRFProof encVRFProof))
-    hH hDlen htoBytes (d := fun p => p.1.2) (index := fun p => p.2.epoch)
-    (size := fun p => p.2.numEpochs) (leaf₁ := fun p => toBytes p.2.receipt₁.epochTreeRoot)
-    (leaf₂ := fun p => toBytes p.2.receipt₂.epochTreeRoot)
-    (proof₁ := fun p => p.2.receipt₁.epochLogProof) (proof₂ := fun p => p.2.receipt₂.epochLogProof)
-    (by realize_ppt) (by realize_ppt) (by realize_ppt) hto1 hto2 (by realize_ppt) (by realize_ppt)
-  have hpre := computableInPolyTime_extractPrefixCollision
-    (encIn := encProd (encProd encUnary encParam)
-      (encKTDirectoryEquivocationOutput D encD PK encPK VRFProof encVRFProof))
-    hH hDlen htoBytes (d := fun p => p.1.2) (idx := fun p => p.2.receipt₁.vrfIndex)
-    (res₁ := fun p => p.2.value₁) (res₂ := fun p => p.2.value₂)
-    (sibs₁ := fun p => p.2.receipt₁.prefixSiblings) (sibs₂ := fun p => p.2.receipt₂.prefixSiblings)
-    (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-    (by realize_ppt) (by realize_ppt)
-  realize_ppt [extractKTEquivocationCollision]
+  have hHBytes :=
+    computableInPolyTime_depDigest_toBytes htoBytes (.fst encParam encBits) hH fun _ => rfl
+  have hDlenBytes := exists_poly_length_depToBytes_hash hDlen htoBytes
+  let encStep := encProd (encProd encUnary encParam) (Cslib.Encoding.encSigma encParam fun d =>
+    encKTDirectoryEquivocationOutput (Digest d) (encDigest d) PK encPK VRFProof encVRFProof)
+  have hview := ktOutputView_polyTime encParam encDigest encPK encVRFProof
+  have hd := hview.fst'
+  have hr₁ := encKTDirectoryEquivocationOutput_receipt₁_polyTime _ _ _ _ _ _ hview.snd'
+  have hr₂ := encKTDirectoryEquivocationOutput_receipt₂_polyTime _ _ _ _ _ _ hview.snd'
+  have hroot₁ := computableInPolyTime_depDigest_toBytes htoBytes hd
+    (z := fun q => q.2.2.receipt₁.epochTreeRoot)
+    (encKTLookupReceipt_epochTreeRoot_polyTime _ _ _ _ hr₁) fun _ => rfl
+  have hroot₂ := computableInPolyTime_depDigest_toBytes htoBytes hd
+    (z := fun q => q.2.2.receipt₂.epochTreeRoot)
+    (encKTLookupReceipt_epochTreeRoot_polyTime _ _ _ _ hr₂) fun _ => rfl
+  have _ := computableInPolyTime_extractTwoInclusionCollision (encIn := encStep) hHBytes hDlenBytes
+    .id' hd (encKTDirectoryEquivocationOutput_epoch_polyTime _ _ _ _ _ _ hview.snd')
+    (encKTDirectoryEquivocationOutput_numEpochs_polyTime _ _ _ _ _ _ hview.snd') hroot₁ hroot₂
+    (computableInPolyTime_depDigestList_toBytes htoBytes hd
+      (encKTLookupReceipt_epochLogProof_polyTime _ _ _ _ hr₁) fun _ => rfl)
+    (computableInPolyTime_depDigestList_toBytes htoBytes hd
+      (encKTLookupReceipt_epochLogProof_polyTime _ _ _ _ hr₂) fun _ => rfl)
+  have _ := computableInPolyTime_extractPrefixCollision (encIn := encStep) hHBytes hDlenBytes
+    .id' hd (encKTLookupReceipt_vrfIndex_polyTime _ _ _ _ hr₁)
+    (encKTDirectoryEquivocationOutput_value₁_polyTime _ _ _ _ _ _ hview.snd')
+    (encKTDirectoryEquivocationOutput_value₂_polyTime _ _ _ _ _ _ hview.snd')
+    (computableInPolyTime_depDigestList_toBytes htoBytes hd
+      (encKTLookupReceipt_prefixSiblings_polyTime _ _ _ _ hr₁) fun _ => rfl)
+    (computableInPolyTime_depDigestList_toBytes htoBytes hd
+      (encKTLookupReceipt_prefixSiblings_polyTime _ _ _ _ hr₂) fun _ => rfl)
+  have hstep : ComputableInPolyTime
+      (fun q : (ℕ × Param) × (Σ d : Param, KTDirectoryEquivocationOutput (Digest d) PK VRFProof) =>
+        unwrapCollisionPair (extractKTEquivocationCollision
+          (byteHash (fun d x => toBytes d (H d x)) q.2.1) id q.2.2.epoch q.2.2.numEpochs
+          q.2.2.value₁ q.2.2.value₂ (mapKTLookupReceipt (toBytes q.2.1) q.2.2.receipt₁)
+          (mapKTLookupReceipt (toBytes q.2.1) q.2.2.receipt₂)))
+      encStep (encProd encBits encBits) :=
+    computableInPolyTime_unwrapCollisionPair.comp
+      (by realize_ppt [extractKTEquivocationCollision, mapKTLookupReceipt])
+  exact (hAdv.map_pair hstep).congr fun p => by
+    simp only [ktEquivocatorToCollisionFinder, pmf_norm]
+    rfl
 
 /-- **Asymptotic Key Transparency directory binding from computational VRF uniqueness + CRHF**:
-combining computational VRF uniqueness (`Game.Indistinguishable (vrfUniquenessGame ...)`) and
-`CollisionResistantForOn` yields `KTDirectoryBinding`. -/
+for a parameter-indexed digest family `Digest : Param → Type`, combining computational VRF
+uniqueness (`Game.Indistinguishable (vrfUniquenessGame ...)`) and `CollisionResistantForOn` yields
+`KTDirectoryBinding`. -/
 theorem ktDirectoryBinding_of_vrfUniqueness_and_collisionResistant
-    {Param D PK VRFProof : Type} [DecidableEq D]
-    {encParam : Param ↪ List Bool} {encD : D ↪ List Bool}
+    {Param : Type} {Digest : Param → Type} {PK VRFProof : Type} [∀ d, DecidableEq (Digest d)]
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
     {encPK : PK ↪ List Bool} {encVRFProof : VRFProof ↪ List Bool}
-    {setup : ℕ → PMF Param} {H : Param → List Bool → D} {toBytes : D → List UInt8}
+    {setup : ℕ → PMF Param} {H : (d : Param) → List Bool → Digest d}
+    {toBytes : (d : Param) → Digest d → List UInt8}
     {valid : ℕ → Param → List Bool → Bool} {depth : ℕ}
     {vrfValidPK : Param → PK → Bool}
     {vrfVerify : Param → PK → List UInt8 → List Bool → VRFProof → Bool}
@@ -950,15 +1048,17 @@ theorem ktDirectoryBinding_of_vrfUniqueness_and_collisionResistant
         IsPPTOn (encProd encUnary encParam)
           (encVRFUniquenessOutput PK encPK VRFProof encVRFProof)
           (fun p => breaker p.1 p.2)))
-    (hCR : CollisionResistantForOn (Digest := fun _ => D) encParam setup H valid)
-    (hH : ComputableInPolyTime (fun p : Param × List Bool => H p.1 p.2)
-      (encProd encParam encBits) encD)
-    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ poly.eval (encParam d).length)
-    (htoBytes : ComputableInPolyTime toBytes encD encUInt8List)
-    (hpair : ∀ d, DigestPairInjective (byteHash H d) toBytes)
+    (hCR : CollisionResistantForOn encParam setup H valid)
+    (hH : ComputableInPolyTime (fun p : Param × List Bool => encDigest p.1 (H p.1 p.2))
+      (encProd encParam encBits) encBits)
+    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x,
+      (encDigest d (H d x)).length ≤ poly.eval (encParam d).length)
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    (hpair : ∀ d, DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d))
     (hvalid : ∀ᶠ n in Filter.atTop, ∀ d ∈ (setup n).support, ∀ xs : List UInt8,
       valid n d (encUInt8List xs) = true) :
-    KTDirectoryBinding encParam encD encPK encVRFProof setup H toBytes depth
+    KTDirectoryBinding encParam encDigest encPK encVRFProof setup H toBytes depth
       vrfValidPK vrfVerify := by
   refine Game.Indistinguishable.of_negligible_succProbability fun adversary hAdv => ?_
   have hneg1 := Game.Indistinguishable.negligible_succProbability hVRF
@@ -971,26 +1071,30 @@ theorem ktDirectoryBinding_of_vrfUniqueness_and_collisionResistant
       vrfVerify hpair adversary n hn)
 
 /-- **Asymptotic Key Transparency directory binding from perfect `VRF.UniqueOn` + CRHF**:
-when every parameter's VRF satisfies `Cslib.Crypto.VRF.UniqueOn`, `CollisionResistantForOn` alone
-implies `KTDirectoryBinding` with zero VRF-uniqueness loss. -/
+for a parameter-indexed digest family `Digest : Param → Type`, when every parameter's VRF satisfies
+`Cslib.Crypto.VRF.UniqueOn`, `CollisionResistantForOn` alone implies `KTDirectoryBinding` with zero
+VRF-uniqueness loss. -/
 theorem ktDirectoryBinding_of_uniqueVRF_and_collisionResistant
-    {Param D PK SK VRFProof : Type} [DecidableEq D]
-    {encParam : Param ↪ List Bool} {encD : D ↪ List Bool}
+    {Param : Type} {Digest : Param → Type} {PK SK VRFProof : Type} [∀ d, DecidableEq (Digest d)]
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
     {encPK : PK ↪ List Bool} {encVRFProof : VRFProof ↪ List Bool}
-    {setup : ℕ → PMF Param} {H : Param → List Bool → D} {toBytes : D → List UInt8}
+    {setup : ℕ → PMF Param} {H : (d : Param) → List Bool → Digest d}
+    {toBytes : (d : Param) → Digest d → List UInt8}
     {valid : ℕ → Param → List Bool → Bool} {depth : ℕ}
     {vrf : Param → VRF PK SK (List UInt8) (List Bool) VRFProof}
     {vrfValidPK : Param → PK → Bool}
     (hUnique : ∀ d, (vrf d).UniqueOn (fun pk => vrfValidPK d pk = true))
-    (hCR : CollisionResistantForOn (Digest := fun _ => D) encParam setup H valid)
-    (hH : ComputableInPolyTime (fun p : Param × List Bool => H p.1 p.2)
-      (encProd encParam encBits) encD)
-    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ poly.eval (encParam d).length)
-    (htoBytes : ComputableInPolyTime toBytes encD encUInt8List)
-    (hpair : ∀ d, DigestPairInjective (byteHash H d) toBytes)
+    (hCR : CollisionResistantForOn encParam setup H valid)
+    (hH : ComputableInPolyTime (fun p : Param × List Bool => encDigest p.1 (H p.1 p.2))
+      (encProd encParam encBits) encBits)
+    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x,
+      (encDigest d (H d x)).length ≤ poly.eval (encParam d).length)
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    (hpair : ∀ d, DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d))
     (hvalid : ∀ᶠ n in Filter.atTop, ∀ d ∈ (setup n).support, ∀ xs : List UInt8,
       valid n d (encUInt8List xs) = true) :
-    KTDirectoryBinding encParam encD encPK encVRFProof setup H toBytes depth vrfValidPK
+    KTDirectoryBinding encParam encDigest encPK encVRFProof setup H toBytes depth vrfValidPK
       (fun d => (vrf d).verify) := by
   have hVRF0 : Game.Indistinguishable
       (vrfUniquenessGame setup vrfValidPK (fun d => (vrf d).verify))

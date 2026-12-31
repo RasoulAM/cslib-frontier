@@ -23,9 +23,10 @@ import CslibFrontier.Tactic.RealizePPT
 /-!
 # Multiplicative Cramer–Shoup Encryption Scheme and Adaptive Projective-Hash Rejection
 
-This module formalizes the **Multiplicative Cramer–Shoup public-key encryption scheme**
-($\mathcal{E}_{\mathrm{MCS}}$, [Boneh and Shoup, Section 12.5.3, Section 12.7, and Exercise 12.27,
-printed pp. 488–493, 501–502, 521–522][BonehShoup2023], over an arbitrary associated-data type
+This module formalizes the **Multiplicative Cramer-Shoup public-key encryption scheme**
+($\mathcal{E}_{\mathrm{MCS}}$, [Boneh and Shoup, Section 12.5.3 (printed pp. 488-493), Section 12.7,
+Definition 12.7 (printed pp. 501-502; Section 12.7 spans pp. 501-503), and Exercise 12.27 (printed
+pp. 521-522)][BonehShoup2023], over an arbitrary associated-data type
 `AD : Type`) over a `PrimeOrderGroupFamily`, proves its algebraic and word-level
 decryption correctness and polynomial-time computability certificates, and establishes the
 **adaptive Lemma 12.8 projective-hash rejection bound** and **Lemma 12.6 one-time group-mask

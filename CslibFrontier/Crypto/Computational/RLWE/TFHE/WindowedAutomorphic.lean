@@ -12,9 +12,6 @@ public import CslibFrontier.Init
 public import Mathlib.Algebra.Order.Floor.Div
 
 import CslibFrontier.Foundations.Data.ZMod.NatCast
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 /-!
 # Windowed Automorphic Blind Rotation and Empty-Bucket Skipping
@@ -339,7 +336,7 @@ private def applyJumpVec {w m q ℓ_ak : ℕ} (b_ak : ℕ)
     let s := min δ w
     have hs : s - 1 < w := by omega
     let k := Nat.powMod 5 s (2 * 2 ^ m)
-    let ct' := automorphKeySwitchVec (Nat.two_pow_pos m) b_ak k akVec[s - 1] ct
+    let ct' := automorphKeySwitchVec b_ak k akVec[s - 1] ct
     applyJumpVec b_ak akVec (δ - s) ct'
   else ct
 termination_by δ
@@ -358,8 +355,7 @@ private theorem vecToCt_applyJumpVec {w m q ℓ_ak : ℕ} (b_ak : ℕ)
       set s := min δ w
       have hs_lt : s - 1 < w := by omega
       rw [ih (δ - s) (by omega), Vector.getElem_ofFn,
-        vecToCt_automorphKeySwitchVec (Nat.two_pow_pos m) b_ak
-          (Nat.powMod 5 s (2 * 2 ^ m)) (odd_powMod_five m s)]
+        vecToCt_automorphKeySwitchVec b_ak (Nat.powMod 5 s (2 * 2 ^ m)) (odd_powMod_five m s)]
       congr 1
       simp only [s, automorphKeySwitch, Ciphertext.mapAut, galoisAutomorph_powMod_five]
     · rw [dite_eq_right h, dite_eq_right h]
@@ -398,33 +394,31 @@ def windowedAutBlindRotateImpl {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
     (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
     (a : Fin n → ZMod (2 * 2 ^ m)) (b : ZMod (2 * 2 ^ m))
     (tv : Negacyclic (ZMod q) (2 ^ m)) : Ciphertext (2 ^ m) q :=
-  let hd : 0 < 2 ^ m := Nat.two_pow_pos m
   let h := 2 ^ m / 2
   let aVec := Vector.ofFn a
   let akVec := Vector.ofFn fun r : Fin w => kskToVec (wbk.ak r)
   let tvVec := polyToVec tv
   let negs := activeIndices a (negCosetTarget m)
   let poss := activeIndices a (posCosetTarget m)
-  let accNeg : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) := match negs with
+  let accNeg : CtVec (2 ^ m) q := match negs with
     | [] => (Vector.replicate (2 ^ m) 0, tvVec)
     | r₀ :: rs =>
-      let initTv := galoisAutomorphVec hd (Nat.powMod 5 r₀ (2 * 2 ^ m))
-        (galoisAutomorphVec hd (2 * 2 ^ m - 1) tvVec)
+      let initTv := galoisAutomorphVec (Nat.powMod 5 r₀ (2 * 2 ^ m))
+        (galoisAutomorphVec (2 * 2 ^ m - 1) tvVec)
       let c := walkActiveVec b_g b_ak wbk.bk akVec aVec (negCosetTarget m) h r₀ rs
         (mulBucketVec b_g wbk.bk aVec (negCosetTarget m r₀) (Vector.replicate (2 ^ m) 0, initTv))
-      automorphKeySwitchVec hd b_ak (2 * 2 ^ m - 1) (kskToVec wbk.akNeg) c
-  let accPos : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) := match poss with
+      conjKeySwitchVec b_ak (kskToVec wbk.akNeg) c
+  let accPos : CtVec (2 ^ m) q := match poss with
     | [] => accNeg
     | p₀ :: ps =>
-      let pre : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) :=
+      let pre : CtVec (2 ^ m) q :=
         if negs.isEmpty then
           (Vector.replicate (2 ^ m) 0,
-            galoisAutomorphVec hd (Nat.powMod 5 (p₀ + 1) (2 * 2 ^ m)) tvVec)
+            galoisAutomorphVec (Nat.powMod 5 (p₀ + 1) (2 * 2 ^ m)) tvVec)
         else applyJumpVec b_ak akVec (p₀ + 1) accNeg
       walkActiveVec b_g b_ak wbk.bk akVec aVec (posCosetTarget m) (h - 1) p₀ ps
         (mulBucketVec b_g wbk.bk aVec (posCosetTarget m p₀) pre)
-  let mono := polyToVec (negacyclicMonomial (R := ZMod q) (d := 2 ^ m) (2 * 2 ^ m - b.val))
-  vecToCt (negacyclicMulVec mono accPos.1, negacyclicMulVec mono accPos.2)
+  vecToCt (ctVecMulMonomial (2 * 2 ^ m - b.val) accPos)
 
 /-- Compiled code replaces `windowedAutBlindRotate` with `windowedAutBlindRotateImpl`, preventing
 exponential closure nesting across consecutive automorphism key-switches and reducing `5 ^ e`
@@ -433,13 +427,8 @@ modulo `2 * 2 ^ m` via `Nat.powMod`. -/
     @windowedAutBlindRotate = @windowedAutBlindRotateImpl := by
   funext w m q ℓ_g ℓ_ak n b_g b_ak wbk a b tv
   unfold windowedAutBlindRotate windowedAutBlindRotateImpl
-  have hmul (c : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)) :
-      vecToCt (negacyclicMulVec (polyToVec (negacyclicMonomial (2 * 2 ^ m - b.val))) c.1,
-        negacyclicMulVec (polyToVec (negacyclicMonomial (2 * 2 ^ m - b.val))) c.2) =
-        (vecToCt c).mulConst (negacyclicMonomial (2 * 2 ^ m - b.val)) := by
-    simp only [Ciphertext.mulConst, vecToCt, vecToPoly_negacyclicMulVec, vecToPoly_polyToVec]
   dsimp only
-  rw [hmul]
+  rw [vecToCt_ctVecMulMonomial]
   congr 1
   cases activeIndices a (negCosetTarget m) with
   | nil =>
@@ -450,29 +439,29 @@ modulo `2 * 2 ^ m` via `Nat.powMod`. -/
       simp only [List.isEmpty_nil, ↓reduceIte]
       rw [vecToCt_walkActiveVec, vecToCt_mulBucketVec]
       simp only [vecToCt, vecToPoly_replicate_zero,
-        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_powMod_five m (p₀ + 1)),
+        vecToPoly_galoisAutomorphVec _ (odd_powMod_five m (p₀ + 1)),
         galoisAutomorph_powMod_five, vecToPoly_polyToVec]
   | cons r₀ rs =>
     cases activeIndices a (posCosetTarget m) with
     | nil =>
       dsimp only
-      rw [vecToCt_automorphKeySwitchVec (Nat.two_pow_pos m) b_ak (2 * 2 ^ m - 1)
-          (odd_two_mul_two_pow_sub_one m), vecToCt_walkActiveVec, vecToCt_mulBucketVec]
+      rw [vecToCt_conjKeySwitchVec b_ak (odd_two_mul_two_pow_sub_one m),
+        vecToCt_walkActiveVec, vecToCt_mulBucketVec]
       simp only [vecToCt, vecToPoly_replicate_zero,
-        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_powMod_five m r₀),
+        vecToPoly_galoisAutomorphVec _ (odd_powMod_five m r₀),
         galoisAutomorph_powMod_five,
-        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_two_mul_two_pow_sub_one m),
+        vecToPoly_galoisAutomorphVec _ (odd_two_mul_two_pow_sub_one m),
         vecToPoly_polyToVec]
     | cons p₀ ps =>
       dsimp only
       simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
       rw [vecToCt_walkActiveVec, vecToCt_mulBucketVec, vecToCt_applyJumpVec,
-        vecToCt_automorphKeySwitchVec (Nat.two_pow_pos m) b_ak (2 * 2 ^ m - 1)
-          (odd_two_mul_two_pow_sub_one m), vecToCt_walkActiveVec, vecToCt_mulBucketVec]
+        vecToCt_conjKeySwitchVec b_ak (odd_two_mul_two_pow_sub_one m),
+        vecToCt_walkActiveVec, vecToCt_mulBucketVec]
       simp only [vecToCt, vecToPoly_replicate_zero,
-        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_powMod_five m r₀),
+        vecToPoly_galoisAutomorphVec _ (odd_powMod_five m r₀),
         galoisAutomorph_powMod_five,
-        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_two_mul_two_pow_sub_one m),
+        vecToPoly_galoisAutomorphVec _ (odd_two_mul_two_pow_sub_one m),
         vecToPoly_polyToVec]
 
 /-- End-to-end windowed automorphic TFHE programmable bootstrapping for arbitrary integer LWE

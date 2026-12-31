@@ -1474,7 +1474,8 @@ theorem cramerShoupWordPKEScheme_correct (F : DecodablePrimeOrderGroupFamily)
   have ha0 : (a : ZMod (F.order (d n))) ≠ 0 :=
     F.toPrimeOrderGroupFamily.withKey.natCast_ne_zero_of_mem_sampleNonzeroExp n _ ha
   supp_cases hc [DecodablePrimeOrderGroupFamily.cramerShoupEncryptProb,
-    PrimeOrderGroupFamily.cramerShoupEncryptProb, hpkWF, ↓reduceIte] with ⟨b, hb, rfl⟩
+    PrimeOrderGroupFamily.cramerShoupEncryptProb, hpkWF, F.isElem_encode, Bool.and_self,
+    ↓reduceIte] with ⟨b, hb, rfl⟩
   have hb0 : (b : ZMod (F.order (d n))) ≠ 0 :=
     F.toPrimeOrderGroupFamily.withKey.natCast_ne_zero_of_mem_sampleNonzeroExp n _ hb
   simp only [DecodablePrimeOrderGroupFamily.cramerShoupDecryptOpt,
@@ -1540,8 +1541,9 @@ private theorem cramerShoupWordPKEScheme_outputBounded {F : DecodablePrimeOrderG
   · intro κ pk m c _ hc
     dsimp only [cramerShoupWordPKEScheme,
       DecodablePrimeOrderGroupFamily.cramerShoupEncryptProb] at hc
-    by_cases hpk : F.isWellFormedCramerShoupPublicKey (d κ) pk = true
-    · supp_cases hc [PrimeOrderGroupFamily.cramerShoupEncryptProb, hpk, ↓reduceIte] with ⟨b, -, rfl⟩
+    by_cases hok : (F.toPrimeOrderGroupFamily.isWellFormedCramerShoupPublicKey F.isElem (d κ) pk &&
+        F.isElem (d κ, m)) = true
+    · supp_cases hc [PrimeOrderGroupFamily.cramerShoupEncryptProb, hok, ↓reduceIte] with ⟨b, -, rfl⟩
       suffices ∀ u1 u2 e v : List Bool, u1.length ≤ opBound (d κ) → u2.length ≤ opBound (d κ) →
           e.length ≤ opBound (d κ) → v.length ≤ opBound (d κ) →
           (PrimeOrderGroupFamily.encCramerShoupCiphertextWords ⟨u1, u2, e, v⟩).length ≤
@@ -1551,7 +1553,7 @@ private theorem cramerShoupWordPKEScheme_outputBounded {F : DecodablePrimeOrderG
       rw [show PrimeOrderGroupFamily.encCramerShoupCiphertextWords ⟨u1, u2, e, v⟩ =
           encProd encBits (encProd encBits (encProd encBits encBits)) (u1, u2, e, v) from rfl]
       enc_len
-    · supp_cases hc [PrimeOrderGroupFamily.cramerShoupEncryptProb, hpk, Bool.false_eq_true,
+    · supp_cases hc [PrimeOrderGroupFamily.cramerShoupEncryptProb, hok, Bool.false_eq_true,
         ↓reduceIte] with ⟨_, _, rfl⟩
       exact Nat.zero_le _
   · intro κ _ c m _ hdec
@@ -1581,6 +1583,34 @@ theorem schnorrDecodableGroups_cramerShoup_outputBounded
     (fun desc a x => length_encNat_mono <|
       (Nat.powMod_def ..).symm ▸ (Nat.mod_lt _ desc.prime_modulus.pos).le)
 
+/-- Transfer `INDCCA2On` from `F.cramerShoupValid d` to `(cramerShoupWordPKEScheme F H d
+keyLen).validPair` using support agreement on `F.cramerShoupKeyGenProb d keyLen`. -/
+private theorem cramerShoupWordPKEScheme_indcca2On {F : DecodablePrimeOrderGroupFamily}
+    {H : (F.Desc × List Bool) × List Bool → List Bool} {d : ℕ → F.Desc} {keyLen : ℕ → ℕ}
+    (hCCA : Encryption.INDCCA2On (F.cramerShoupValid d) encBits encBits
+      (F.cramerShoupKeyGenProb d keyLen) (F.cramerShoupEncryptProb H d)
+      (F.cramerShoupDecryptOpt H d)) :
+    let E := cramerShoupWordPKEScheme F H d keyLen
+    Encryption.INDCCA2On E.validPair encBits encBits E.keyGen E.encrypt E.decrypt := by
+  intro E adversary hA
+  have hgame (bit : Bool) (n : ℕ) :
+      ProbComp.eval (Encryption.cca2GameOn E.validPair encBits E.keyGen E.encrypt E.decrypt
+          adversary bit n) =
+        ProbComp.eval (Encryption.cca2GameOn (F.cramerShoupValid d) encBits
+          (F.cramerShoupKeyGenProb d keyLen) (F.cramerShoupEncryptProb H d)
+          (F.cramerShoupDecryptOpt H d) adversary bit n) := by
+    simp only [Encryption.cca2GameOn, E, cramerShoupWordPKEScheme, ProbComp.eval_bind]
+    refine PMF.bind_congr_on_support _ _ _ fun keys hkeys => ?_
+    supp_cases hkeys [PrimeOrderGroupFamily.cramerShoupKeyGenProb] with ⟨hk, -, a, ha, sk, hsk, rfl⟩
+    have hpkWF := F.toPrimeOrderGroupFamily.isWellFormedCramerShoupPublicKey_of_mem_support
+      F.isElem_eq_true_iff ha hsk
+    congr 1
+    funext choiceOut
+    simp only [WordPKEScheme.validPair, DecodablePrimeOrderGroupFamily.cramerShoupValid,
+      PrimeOrderGroupFamily.cramerShoupValid, hpkWF, beq_self_eq_true, Bool.true_and,
+      Bool.and_true]
+  simpa only [hgame] using hCCA adversary hA
+
 /-- Original library theorem in `cslib-frontier`'s pull-based strict-PPT UC model (no ITM UC
 theorem is claimed): designated simulator witness instantiating `witness_pkeProtocol` with
 multiplicative Cramer-Shoup over any `DecodablePrimeOrderGroupFamily` under DDH and keyed-hash
@@ -1606,19 +1636,15 @@ theorem witness_cramerShoup {F : DecodablePrimeOrderGroupFamily}
       (pkeTargetProfile Q R) (pkeProtocol E)
       (fpke (fun n x => F.isElem (d n, x))
         (fun n _ => F.encode (d n) (F.generator (d n)))).toProtocol A (compSim (pkeSim E) A) := by
-  let E := cramerShoupWordPKEScheme F H d keyLen
   have hinv : Negligible fun n => (1 / F.order (d n) : ℝ≥0) := by
     simpa only [one_div] using hDDH.negligible_inv_order
   have hCCA := DecodablePrimeOrderGroupFamily.DDH.indcca2On_cramerShoup
     hH hd hkeyLen hDDH hCR (fun n => (F.prime_order (d n)).pos) (fun _ => le_rfl) hinv
-  have hval : E.validPair = F.cramerShoupValid d := by
-    funext n pk m₀ m₁
-    simp [WordPKEScheme.validPair, E, cramerShoupWordPKEScheme,
-      DecodablePrimeOrderGroupFamily.cramerShoupValid, PrimeOrderGroupFamily.cramerShoupValid]
   exact witness_pkeProtocol
     (cramerShoupWordPKEScheme_isPPT hH hd hkeyLen)
     (cramerShoupWordPKEScheme_leakagePPT H keyLen hd)
-    (cramerShoupWordPKEScheme_correct F H d keyLen) (hval ▸ hCCA) control A hA
+    (cramerShoupWordPKEScheme_correct F H d keyLen)
+    (cramerShoupWordPKEScheme_indcca2On hCCA) control A hA
 
 /-- Original library theorem in `cslib-frontier`'s pull-based strict-PPT UC model (no ITM UC
 theorem is claimed): standard-model instantiation of `emulatesOn_pkeProtocol_admissibleTesters`
@@ -1713,21 +1739,16 @@ theorem boundedEmulation_cramerShoup
       (fpke (fun n x => schnorrDecodableGroups.isElem (d n, x))
         (fun n _ => schnorrDecodableGroups.encode (d n)
           (schnorrDecodableGroups.generator (d n)))).toProtocol := by
-  let E := cramerShoupWordPKEScheme schnorrDecodableGroups H d keyLen
   have hinv : Negligible fun n => (1 / schnorrDecodableGroups.order (d n) : ℝ≥0) := by
     simpa only [one_div] using hDDH.negligible_inv_order
   have hCCA := DecodablePrimeOrderGroupFamily.DDH.indcca2On_cramerShoup
     hH hd hkeyLen hDDH hCR
     (fun n => (schnorrDecodableGroups.prime_order (d n)).pos) (fun _ => le_rfl) hinv
-  have hval : E.validPair = schnorrDecodableGroups.cramerShoupValid d := by
-    funext n pk m₀ m₁
-    simp [WordPKEScheme.validPair, E, cramerShoupWordPKEScheme,
-      DecodablePrimeOrderGroupFamily.cramerShoupValid, PrimeOrderGroupFamily.cramerShoupValid]
   exact boundedEmulation_pkeProtocol_of_outputBounded
     (cramerShoupWordPKEScheme_isPPT hH hd hkeyLen)
     (cramerShoupWordPKEScheme_leakagePPT H keyLen hd)
     (cramerShoupWordPKEScheme_correct schnorrDecodableGroups H d keyLen)
     (schnorrDecodableGroups_cramerShoup_outputBounded hd hkeyLen)
-    (hval ▸ hCCA) control
+    (cramerShoupWordPKEScheme_indcca2On hCCA) control
 
 end Cslib.Crypto.Protocols.UC

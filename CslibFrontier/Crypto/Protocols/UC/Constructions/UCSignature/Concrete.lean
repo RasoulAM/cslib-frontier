@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSignature.ConverseEnv
-import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
+public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
@@ -20,10 +20,12 @@ import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 Original library infrastructure (no cited theorem) establishing query-preservation bounds for the
 bidirectional `sigProtocol S` / `fsig` reductions and the unconditional corrupt-signer UC security
 bound in this library's static-corruption, single-session, pull-based word-port UC model
-(`#11047`, `#6043`, `#4088`), built additively on `UCSignature` and `UCSignature.ConverseEnv`:
+(`#11047`, `#4088`), built additively on `UCSignature` and `UCSignature.ConverseEnv`:
 
 * `isQueryBounded_ucForger`: `1:1` signing-query upper bound (`q ↦ q`) from any UC
   environment to `ucForger`.
+* `isQueryBounded_ucForger_absorbAdversary`: `max tA 1 * bZ` signing-query upper bound for
+  `ucForger` run on the absorbed environment `absorbAdversary C A Z`.
 * `sigForgerEnv_isQueryBounded`: `3 * q + 6` UC-query upper bound for `sigForgerEnv forger` from a
   `q`-signing-query `Forger` (`3` queries for key generation, `3` per signing query through
   `sigForgerSignHandler`, and `3` for verification).
@@ -33,6 +35,8 @@ bound in this library's static-corruption, single-session, pull-based word-port 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.isQueryBounded_ucForger`: `1:1` query upper bound for `ucForger`.
+* `Cslib.Crypto.Protocols.UC.isQueryBounded_ucForger_absorbAdversary`: `max tA 1 * bZ` query upper
+  bound for `ucForger` on an absorbed adversary.
 * `Cslib.Crypto.Protocols.UC.sigForgerEnv_isQueryBounded`: `3 * q + 6` UC-query upper bound for
   `sigForgerEnv`.
 * `Cslib.Crypto.Protocols.UC.sig_corrupt_indistinguishableWithin`: unconditional `0`-error
@@ -104,6 +108,20 @@ theorem isQueryBounded_ucForger (S : WordSignatureScheme) (C : Finset (Fin 2))
   have hrun := Machine.isExtQueryBounded_runFrom
     (sigForgeMachine_isExtQueryBounded_one S pk) hlink {}
   simpa only [Nat.one_mul] using hrun.bind_pure
+
+/-- Absorbed-adversary form of `isQueryBounded_ucForger`: if `Z κ z` makes at most `bZ` UC queries
+for every `z ∈ (draw κ).eval.support` and each activation of `A κ C` makes at most `tA` external
+queries, then `ucForger S C (absorbAdversary C A Z) draw κ pk` makes at most `max tA 1 * bZ`
+signing queries. -/
+theorem isQueryBounded_ucForger_absorbAdversary (S : WordSignatureScheme) {Q R : Type}
+    (A : ExecAdversary 2 SigInput SigOutput SigNetQ Unit Q R) (C : Finset (Fin 2))
+    (Z : Environment 2 SigInput SigOutput Q R) (draw : Computational.Sampler) (κ bZ tA : ℕ)
+    (pk : List Bool) (hZ : ∀ z ∈ (draw κ).eval.support, (Z κ z).IsQueryBounded bZ)
+    (hA : (A κ C).IsExtQueryBounded tA) :
+    (ucForger S C (absorbAdversary C A Z) draw κ pk).IsQueryBounded (max tA 1 * bZ) :=
+  isQueryBounded_ucForger S C (absorbAdversary C A Z) draw κ _ pk fun z hz =>
+    Machine.isExtQueryBounded_link
+      (Machine.isExtQueryBounded_liftRight (partySpec 2 SigInput SigOutput) hA) (hZ z hz)
 
 private theorem isQueryBounded_three_bind {ι α : Type} {spec : ι → Type}
     {q₁ q₂ q₃ : ι} {k : spec q₃ → ProbOracleComp spec α} {n : ℕ}

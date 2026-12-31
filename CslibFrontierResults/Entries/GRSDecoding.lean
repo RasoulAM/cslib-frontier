@@ -32,7 +32,7 @@ register_result "generalized-reed-solomon-key-equation" where
   review := .agentReviewed
   reviewNote := "Independent agent weighted6_source checked Roth (2006) on 2026-12-21 \
     (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/4df8251b4357fa0728f1e99868f492be12307645"
+    https://github.com/cslib-community/cslib-frontier/commit/4df8251b4357fa0728f1e99868f492be12307645"
   scope := "Over any field with distinct nonzero points and nonzero check multipliers, \
     assume twice the error weight is at most the number r of check rows. Within the \
     separate bounds deg λ ≤ floor(r/2) and deg γ < ceil(r/2), solutions are precisely \
@@ -55,7 +55,7 @@ register_result "generalized-reed-solomon-decoding" where
   review := .agentReviewed
   reviewNote := "Independent agent weighted6_source checked Roth (2006) on 2026-12-21 \
     (0 human reviews). \
-    https://github.com/brandonweeks/cslib-frontier/commit/4df8251b4357fa0728f1e99868f492be12307645"
+    https://github.com/cslib-community/cslib-frontier/commit/4df8251b4357fa0728f1e99868f492be12307645"
   scope := "For distinct nonzero points and nonzero check multipliers over a field, both \
     programs recover the error word from the received word when twice its error weight t \
     is at most the redundancy r. At length n, the syndrome and Forney passes use at most \

@@ -14,11 +14,13 @@ import CslibFrontier.Tactic.PolyTime
 
 Merkle signatures over Lamport's one-time scheme on the identity function, with a toy truncating
 hash and two leaves: an honest signature at each leaf verifies, and changing the message, the
-leaf, or naming an index outside the tree is rejected. The indexed signing oracle signs at a fresh
-leaf and refuses a repeated leaf or one outside the tree. The capacity hypothesis holds for constant
-depth and for depth `Nat.clog 2 (n + 1)`, whose capacity grows linearly. Counter-stateful
-verification accepts canonical `encProd encUnary encBits` signature words and rejects non-canonical
-unary framing and malformed empty or single-bit words.
+leaf, naming an index outside the tree, altering the path length or digest width, or breaking
+canonical `encProd encBits encBits` public-key or `encodeSignature` framing is rejected. The
+indexed signing oracle signs at a fresh leaf and refuses a repeated leaf or one outside the tree.
+The capacity hypothesis holds for constant depth and for depth `Nat.clog 2 (n + 1)`, whose
+capacity grows linearly. Counter-stateful verification accepts canonical
+`encProd encUnary encBits` signature words and rejects non-canonical unary framing, non-canonical
+inner Merkle signature framing, and malformed empty or single-bit words.
 -/
 
 namespace CslibFrontierTests.Crypto.MerkleSignature
@@ -117,6 +119,186 @@ example : signWith lamportId truncHash key keys 0 msg = pure (sigAt 0 sk₀) := 
     List.length_range, length_truncHash, sk₀]
   rfl
 
+/-! ### Canonical signature and public-key framing regressions -/
+
+/-- Replace the terminating `false` of `delimit w` with `true`: strictly distinct from
+`delimit w` yet decoded identically by `undelimit`, `dropDelimited`, and `frames`. -/
+def delimitTrailingTrue : List Bool → List Bool
+  | [] => [true]
+  | b :: w => true :: b :: delimitTrailingTrue w
+
+private theorem delimitTrailingTrue_ne_delimit :
+    ∀ w : List Bool, delimitTrailingTrue w ≠ delimit w
+  | [] => by decide
+  | b :: w => fun h => by
+    simp only [delimitTrailingTrue, delimit_cons, List.cons.injEq, true_and] at h
+    exact delimitTrailingTrue_ne_delimit w h
+
+private theorem undelimit_delimitTrailingTrue :
+    ∀ w : List Bool, undelimit (delimitTrailingTrue w) = w
+  | [] => rfl
+  | b :: w => by
+    simp only [delimitTrailingTrue, undelimit_true_cons_cons, undelimit_delimitTrailingTrue w]
+
+private theorem dropDelimited_delimitTrailingTrue :
+    ∀ w : List Bool, dropDelimited (delimitTrailingTrue w) = []
+  | [] => rfl
+  | b :: w => by
+    simp only [delimitTrailingTrue, dropDelimited_true_cons_cons,
+      dropDelimited_delimitTrailingTrue w]
+
+/-- Replace the final frame terminator `false` of `encodeSignature vk ots path` with `true`
+(on `path`'s last element when `path ≠ []`, or on `ots` when `path = []`). -/
+def nonCanonicalSig (vk ots : List Bool) (path : List (List Bool)) : List Bool :=
+  match h : path with
+  | [] => delimit vk ++ delimitTrailingTrue ots
+  | _ :: _ =>
+    delimit vk ++ delimit ots ++ encList encBits path.dropLast ++
+      delimitTrailingTrue (path.getLast (by simp [h]))
+
+/-- On canonical `encProd encBits encBits` public keys and canonical `encodeSignature` words,
+`verify` delegates directly to `merkleVerify` and `S.verify`. -/
+theorem verify_canonical_eq (S : SignatureScheme) (H : List Bool → List Bool → List Bool)
+    (depth : ℕ → ℕ) (k root : List Bool) (u : ℕ) (msg vk ots : List Bool)
+    (path : List (List Bool)) :
+    verify S H depth (encProd encBits encBits (k, root)) u msg (encodeSignature vk ots path) =
+      (merkleVerify H k (depth k.length) root u vk path && S.verify vk (H k msg) ots) := by
+  simp only [verify, encodeSignature, signatureDecoder.decode_enc, beq_self_eq_true]
+  simp only [encProd_apply, encBits_apply, undelimit_delimit_append, dropDelimited_delimit_append,
+    beq_self_eq_true, Bool.true_and]
+
+/-- Across every `S`, `H`, `depth`, `pk`, `u`, `msg`, and `(vk, ots, path)`, replacing the final
+frame terminator `false` with `true` yields a distinct word that decodes identically under
+`signatureDecoder` yet is unconditionally rejected by `verify`. -/
+theorem verify_nonCanonicalSig_eq_false (S : SignatureScheme)
+    (H : List Bool → List Bool → List Bool) (depth : ℕ → ℕ)
+    (pk : List Bool) (u : ℕ) (msg vk ots : List Bool) (path : List (List Bool)) :
+    let sig := encodeSignature vk ots path
+    let sig' := nonCanonicalSig vk ots path
+    sig' ≠ sig ∧
+      signatureDecoder.decode sig' = (vk, ots, path) ∧
+      verify S H depth pk u msg sig' = false := by
+  have hne : nonCanonicalSig vk ots path ≠ encodeSignature vk ots path := by
+    cases path with
+    | nil =>
+      simp only [nonCanonicalSig, encodeSignature, encProd_apply, encBits_apply, encList_nil,
+        List.append_nil]
+      intro h
+      exact delimitTrailingTrue_ne_delimit ots (List.append_cancel_left h)
+    | cons x xs =>
+      have hcons : (x :: xs) ≠ [] := List.cons_ne_nil x xs
+      have hsplit : (x :: xs) = (x :: xs).dropLast ++ [(x :: xs).getLast hcons] :=
+        (List.dropLast_append_getLast hcons).symm
+      have henc : encList encBits (x :: xs) =
+          encList encBits (x :: xs).dropLast ++ delimit ((x :: xs).getLast hcons) := by
+        conv_lhs => rw [hsplit]
+        simp only [encList_append, encList_cons, encList_nil, encBits_apply, List.append_nil]
+      simp only [nonCanonicalSig, encodeSignature, encProd_apply, encBits_apply, henc,
+        List.append_assoc]
+      intro h
+      exact delimitTrailingTrue_ne_delimit _
+        (List.append_cancel_left (List.append_cancel_left (List.append_cancel_left h)))
+  have hdec : signatureDecoder.decode (nonCanonicalSig vk ots path) = (vk, ots, path) := by
+    have hframes : ∀ (pre : List (List Bool)) (last : List Bool),
+        frames (encList encBits pre ++ delimitTrailingTrue last) = pre ++ [last] := by
+      intro pre last
+      induction pre with
+      | nil =>
+        have hnonempty : delimitTrailingTrue last ≠ [] := by
+          cases last <;> simp [delimitTrailingTrue]
+        simp only [encList_nil, List.nil_append, frames_of_ne_nil hnonempty,
+          undelimit_delimitTrailingTrue, dropDelimited_delimitTrailingTrue, frames_nil]
+      | cons a as ih =>
+        rw [encList_cons, List.append_assoc, frames_delimit_append, ih, List.cons_append]
+        rfl
+    cases path with
+    | nil =>
+      simp only [nonCanonicalSig, signatureDecoder, Decoder.pair, Decoder.bits, Decoder.list,
+        undelimit_delimit_append, dropDelimited_delimit_append, undelimit_delimitTrailingTrue,
+        dropDelimited_delimitTrailingTrue, frames_nil, List.map_nil, id_eq]
+    | cons x xs =>
+      have hcons : (x :: xs) ≠ [] := List.cons_ne_nil x xs
+      have hsplit : (x :: xs).dropLast ++ [(x :: xs).getLast hcons] = x :: xs :=
+        List.dropLast_append_getLast hcons
+      simp only [nonCanonicalSig, signatureDecoder, Decoder.pair, Decoder.bits, Decoder.list,
+        List.append_assoc, undelimit_delimit_append, dropDelimited_delimit_append, hframes,
+        List.map_id_fun, id_eq, hsplit]
+  refine ⟨hne, hdec, ?_⟩
+  simp only [verify, hdec, beq_eq_false_iff_ne.mpr hne.symm, Bool.and_false, Bool.false_and]
+
+/-- Empty, single-bit, and incomplete-frame public keys are unconditionally rejected by `verify`
+across every `S`, `H`, `depth`, `u`, `msg`, and `sig`. -/
+theorem verify_nonCanonicalPk_eq_false (S : SignatureScheme)
+    (H : List Bool → List Bool → List Bool) (depth : ℕ → ℕ)
+    (k : List Bool) (u : ℕ) (msg sig : List Bool) :
+    verify S H depth [] u msg sig = false ∧
+      verify S H depth [true] u msg sig = false ∧
+      verify S H depth (delimitTrailingTrue k) u msg sig = false := by
+  refine ⟨rfl, rfl, ?_⟩
+  have hne : delimit k ≠ delimitTrailingTrue k := (delimitTrailingTrue_ne_delimit k).symm
+  simp only [verify, encProd_apply, encBits_apply, undelimit_delimitTrailingTrue,
+    dropDelimited_delimitTrailingTrue, List.append_nil, beq_eq_false_iff_ne.mpr hne, Bool.false_and]
+
+-- Depth-0 discrimination: canonical `[false] = encProd encBits encBits ([], [])` accepts the
+-- canonical empty signature, whereas malformed `[]` and `[true]` public keys and the
+-- trailing-`true` non-canonical signature are rejected.
+example :
+    verify lamportId truncHash (fun _ => 0) [false] 0 [] (encodeSignature [] [] []) = true ∧
+    verify lamportId truncHash (fun _ => 0) [] 0 [] (encodeSignature [] [] []) = false ∧
+    verify lamportId truncHash (fun _ => 0) [true] 0 [] (encodeSignature [] [] []) = false ∧
+    verify lamportId truncHash (fun _ => 0) [false] 0 [] (nonCanonicalSig [] [] []) = false := by
+  decide +kernel
+
+-- Concrete leaf-0 and leaf-1 signatures with the final `false` terminator flipped to `true`
+-- decode identically under `signatureDecoder` yet are rejected by `verify`.
+example :
+    let vk₀ := (keys.getD 0 ([], [])).1
+    let path₀ := merklePath truncHash key (keys.map Prod.fst) 0
+    let sig' := nonCanonicalSig vk₀ (otsOn sk₀ msg) path₀
+    sig' ≠ sigAt 0 sk₀ ∧
+      signatureDecoder.decode sig' = (vk₀, otsOn sk₀ msg, path₀) ∧
+      verify lamportId truncHash (fun _ => 1) (publicKey truncHash key keys) 0 msg sig' =
+        false := by
+  decide +kernel
+
+example :
+    let vk₁ := (keys.getD 1 ([], [])).1
+    let path₁ := merklePath truncHash key (keys.map Prod.fst) 1
+    let sig' := nonCanonicalSig vk₁ (otsOn sk₁ msg) path₁
+    sig' ≠ sigAt 1 sk₁ ∧
+      signatureDecoder.decode sig' = (vk₁, otsOn sk₁ msg, path₁) ∧
+      verify lamportId truncHash (fun _ => 1) (publicKey truncHash key keys) 1 msg sig' =
+        false := by
+  decide +kernel
+
+-- Malformed empty, single-bit, and trailing-bit signatures, plus wrong path length and wrong
+-- sibling digest width, are all rejected by `verify`.
+example :
+    let pk := publicKey truncHash key keys
+    let vk₀ := (keys.getD 0 ([], [])).1
+    let ots₀ := otsOn sk₀ msg
+    let path₀ := merklePath truncHash key (keys.map Prod.fst) 0
+    verify lamportId truncHash (fun _ => 1) pk 0 msg [] = false ∧
+    verify lamportId truncHash (fun _ => 1) pk 0 msg [true] = false ∧
+    verify lamportId truncHash (fun _ => 1) pk 0 msg [false] = false ∧
+    verify lamportId truncHash (fun _ => 1) pk 0 msg (sigAt 0 sk₀ ++ [true]) = false ∧
+    verify lamportId truncHash (fun _ => 1) pk 0 msg (sigAt 0 sk₀ ++ [false]) = false ∧
+    verify lamportId truncHash (fun _ => 1) pk 0 msg (encodeSignature vk₀ ots₀ []) = false ∧
+    verify lamportId truncHash (fun _ => 1) pk 0 msg
+      (encodeSignature vk₀ ots₀ (path₀ ++ path₀)) = false ∧
+    verify lamportId truncHash (fun _ => 1) pk 0 msg (encodeSignature vk₀ ots₀ [[]]) = false := by
+  decide +kernel
+
+-- Malformed public keys (empty, single-bit, and incomplete key frames) reject an honest signature.
+example :
+    verify lamportId truncHash (fun _ => 1) [] 0 msg (sigAt 0 sk₀) = false ∧
+    verify lamportId truncHash (fun _ => 1) [true] 0 msg (sigAt 0 sk₀) = false ∧
+    verify lamportId truncHash (fun _ => 1) (delimitTrailingTrue key) 0 msg (sigAt 0 sk₀) = false ∧
+    verify lamportId truncHash (fun _ => 1)
+      (delimitTrailingTrue key ++ merkleRoot truncHash key (keys.map Prod.fst)) 0 msg
+      (sigAt 0 sk₀) = false := by
+  decide +kernel
+
 /-! ### The indexed signing oracle -/
 
 /-- Merkle signatures with two leaves. -/
@@ -210,9 +392,13 @@ example : delimit (List.replicate 1 false) ++ sigAt 1 sk₁ ≠ counterSigAt 1 s
       (delimit (List.replicate 1 false) ++ sigAt 1 sk₁) = false := by
   decide +kernel
 
--- Malformed empty and single-bit signature words are rejected by `counterVerify`.
+-- Malformed empty and single-bit signature words, and a valid counter envelope wrapping a
+-- non-canonical inner Merkle signature, are rejected by `counterVerify`.
 example : twoLeaves.counterVerify (publicKey truncHash key keys) msg [] = false ∧
-    twoLeaves.counterVerify (publicKey truncHash key keys) msg [true] = false := by
+    twoLeaves.counterVerify (publicKey truncHash key keys) msg [true] = false ∧
+    twoLeaves.counterVerify (publicKey truncHash key keys) msg
+      (encProd encUnary encBits (0, nonCanonicalSig (keys.getD 0 ([], [])).1 (otsOn sk₀ msg)
+        (merklePath truncHash key (keys.map Prod.fst) 0))) = false := by
   decide +kernel
 
 -- Completeness, as a theorem instance: the counter word of any supported signature at a leaf below

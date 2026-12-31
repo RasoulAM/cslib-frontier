@@ -12,10 +12,8 @@ public import CslibFrontier.Computability.Circuit.Boolean.CarrySave.PolyTime
 public import CslibFrontier.Computability.Circuit.Boolean.CarryLookahead.PolyTime
 public import CslibFrontier.Computability.Circuit.Boolean.BalancedCode
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
+import CslibFrontier.Computability.Circuit.Boolean.WordConstant.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 
 /-!
 # Native generation of carry-save reductions
@@ -34,6 +32,12 @@ Input counts and references are binary, word widths unary, and all supplied leaf
 * `Cslib.Circuits.Boolean.computableInPolyTime_sumPairsCode`: uniform native generation.
 * `Cslib.Circuits.Boolean.computableInPolyTime_pairWithZero`,
   `Cslib.Circuits.Boolean.computableInPolyTime_sumPairs`: typed `@[fun_prop]` `(·.code)` rules.
+
+## References
+
+* Builds on in-repo `Computability.Circuit.Boolean.WordConstant.PolyTime` (Samuel Schlesinger) and
+  `Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat` (Christian Reitwiessner,
+  Samuel Schlesinger).
 -/
 
 public section
@@ -44,18 +48,6 @@ open Turing.MultiTapeTM ComputableInPolyTime
 
 local notation "Code" => List (Op × List ℕ) × List ℕ
 
-/-- One shared false gate with a complete repeated-output word. -/
-private def falseWordCode (n w : ℕ) : Code := ([(.const false, [])], List.replicate w n)
-
-private theorem falseWordCode_eq (n w : ℕ) :
-    falseWordCode n w =
-      ((Circuit.wiring signature (fun _ : Fin w => (0 : Fin 1))).comp
-        (Circuit.oneGate (n := n) (.const false) Fin.elim0)).code := by
-  apply Prod.ext
-  · rfl
-  change List.replicate w n = List.ofFn (fun _ : Fin w => n)
-  simp
-
 /-- Add the shared zero word to any supplied raw leaf code. -/
 def pairWithZeroCode (n w : ℕ) (C : Code) : Code :=
   appendCode n C (falseWordCode n w)
@@ -63,7 +55,7 @@ def pairWithZeroCode (n w : ℕ) (C : Code) : Code :=
 /-- Exact carry-save representation of the original leaf. -/
 theorem pairWithZeroCode_eq_code {n w : ℕ} (C : Circuit signature n w) :
     pairWithZeroCode n w C.code = (pairWithZero C).code := by
-  rw [pairWithZeroCode, falseWordCode_eq, appendCode_code]
+  rw [pairWithZeroCode, falseWordCode_eq_code, appendCode_code]
   rfl
 
 /-- Generate the entire balanced sum and final carry-lookahead adder. -/
@@ -74,18 +66,8 @@ def sumPairsCode (n w : ℕ) (leaves : List Code) : Code :=
 /-- The raw generator preserves every original gate, fallback and output selector. -/
 theorem sumPairsCode_eq_code {n w : ℕ} (cs : List (Circuit signature n (w + w))) :
     sumPairsCode n w (cs.map Circuit.code) = (sumPairs n w cs).code := by
-  rw [sumPairsCode, falseWordCode_eq, balancedCode_eq_code, compCode_code]
+  rw [sumPairsCode, falseWordCode_eq_code, balancedCode_eq_code, compCode_code]
   rfl
-
-/-- Shared zero words are generated in time polynomial in unary output width and binary arity. -/
-private theorem computableInPolyTime_falseWordCode
-    {α : Type} {enc : α ↪ List Bool} {n w : α → ℕ}
-    (hn : ComputableInPolyTime n enc encNat)
-    (hw : ComputableInPolyTime w enc encUnary) :
-    ComputableInPolyTime (fun a => falseWordCode (n a) (w a)) enc encCode := by
-  have hrep : ComputableInPolyTime (fun a => List.replicate (w a) (n a)) enc (encList encNat) := by
-    fun_prop
-  exact (const (encOut := encList encGate) [(Op.const false, [])]).prod hrep
 
 /-- Pair generation charges all supplied leaf code. -/
 @[fun_prop] theorem computableInPolyTime_pairWithZeroCode

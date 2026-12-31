@@ -52,6 +52,8 @@ homogeneous `parFinLazy` to `Fin (b + 1)` before invoking `run_parFinLazy_eq_par
 * `Cslib.Crypto.Protocols.SSP.dynSessionSpec`: dynamically indexed session interface over `SID`.
 * `Cslib.Crypto.Protocols.SSP.parFinLazy`: lazy first-touch parallel package runner over any
   `[DecidableEq SID]`.
+* `Cslib.Crypto.Protocols.SSP.tagDynSessionHandler`: oracle handler tagging a single-session
+  program's external queries with a fixed `sid : SID`.
 * `Cslib.Crypto.Protocols.SSP.touchedSessions`: `Finset SID` of session identifiers queried along a
   transcript (characterized by `Cslib.Crypto.Protocols.SSP.mem_touchedSessions`).
 * `Cslib.Crypto.Protocols.SSP.allocMachine`: first-touch slot allocator reindexing dynamic `SID`
@@ -67,6 +69,8 @@ homogeneous `parFinLazy` to `Fin (b + 1)` before invoking `run_parFinLazy_eq_par
   sessions are queried or initialized along any `b`-bounded execution.
 * `Cslib.Crypto.Protocols.SSP.run_parFinLazy_eq_parFin`: lazy first-touch initialization agrees
   in distribution with eager `SSP.parFin` initialization over `Fin m`.
+* `Cslib.Crypto.Protocols.SSP.eval_run_parFinLazy_tagDynSessionProg`: running `parFinLazy M` on a
+  program tagged with `sid` agrees in distribution with running `M sid` directly.
 * `Cslib.Crypto.Protocols.SSP.isQueryBounded_link_allocMachine`: linking through `allocMachine`
   preserves the query bound `b`.
 * `Cslib.Crypto.Protocols.SSP.eval_run_parFinLazy_eq_parFin_alloc`: finite first-touch reindexing
@@ -537,5 +541,68 @@ theorem eval_run_parFinLazy_eq_parFin_alloc {SID : Type} [DecidableEq SID]
     (hprog.of_le fun q => by cases q <;> simp)
 
 end Allocator
+
+/-- Oracle handler routing every external query `q` of `E` into session `sid` of
+`dynSessionSpec SID E` while forwarding private coin draws unchanged. -/
+abbrev tagDynSessionHandler (SID : Type) {ιE : Type} (E : ιE → Type) (sid : SID) :=
+  sumHandler
+    (fun k => OracleComp.query (spec := probOracleSpec (dynSessionSpec SID E)) (.inl k))
+    fun q => ProbOracleComp.query (spec := dynSessionSpec SID E) (sid, q)
+
+/-- Running `parFinLazy M` on a single-session program tagged with `sid` via
+`tagDynSessionHandler` produces the same output distribution as running `M sid` directly. -/
+theorem eval_run_parFinLazy_tagDynSessionProg {SID : Type} [DecidableEq SID]
+    {ιE : Type} {E : ιE → Type} {α : Type} (sid : SID)
+    (M : SID → Machine OracleSpec.empty E) (prog : ProbOracleComp E α) :
+    ((parFinLazy M).run
+      (OracleComp.interpret (tagDynSessionHandler SID E sid) prog)).eval =
+      ((M sid).run prog).eval := by
+  have hrun : ∀ (p : ProbOracleComp E α) (s : (j : SID) → Option (M j).State),
+      (Machine.closeEval ((parFinLazy M).runFrom
+        (OracleComp.interpret (tagDynSessionHandler SID E sid) p) (toLazyState M s))).map Prod.fst =
+      ((s sid).elim (M sid).init.eval PMF.pure).bind fun sM =>
+        (Machine.closeEval ((M sid).runFrom p sM)).map Prod.fst := by
+    intro p
+    induction p using OracleComp.induction with
+    | pure _ =>
+      intro s
+      cases s sid <;> simp [Machine.runFrom_pure, Machine.closeEval_pure]
+    | query_bind u cont ih =>
+      intro s
+      rw [PFunctor.FreeM.bind_eq_bind, OracleComp.interpret_bind, OracleComp.interpret_query]
+      rcases u with k | e
+      · rw [show tagDynSessionHandler SID E sid (Sum.inl k) =
+            OracleComp.query (spec := probOracleSpec (dynSessionSpec SID E)) (Sum.inl k) from rfl,
+          runFrom_query_inl_bind, Machine.closeEval_bind, Machine.closeEval_sample, PMF.map_bind]
+        conv_rhs =>
+          arg 2
+          ext sM
+          rw [runFrom_query_inl_bind, Machine.closeEval_bind, Machine.closeEval_sample,
+            PMF.map_bind]
+        pmf_swap with a
+        exact ih a s
+      · rw [show tagDynSessionHandler SID E sid (Sum.inr e) =
+            OracleComp.query (spec := probOracleSpec (dynSessionSpec SID E))
+              (Sum.inr (sid, e)) from rfl,
+          runFrom_query_inr_bind, parFinLazy_handle_toLazy]
+        conv_rhs =>
+          arg 2
+          ext sM
+          rw [runFrom_query_inr_bind]
+        simp only [bind_assoc, pure_bind, Machine.closeEval_bind, PMF.map_bind, StateT.run]
+        cases hs : s sid with
+        | none =>
+          simp only [Option.elim_none, Machine.closeEval_sample]
+          refine congrArg (PMF.bind _) (funext fun _ => congrArg (PMF.bind _) (funext fun x => ?_))
+          simpa only [Function.update_self, Option.elim_some, PMF.pure_bind] using
+            ih x.1 (Function.update s sid (some x.2))
+        | some sM =>
+          simp only [Option.elim_some, Machine.closeEval_pure, PMF.pure_bind]
+          refine congrArg (PMF.bind _) (funext fun x => ?_)
+          simpa only [Function.update_self, Option.elim_some, PMF.pure_bind] using
+            ih x.1 (Function.update s sid (some x.2))
+  rw [Machine.eval_run_eq_bind_closeEval, Machine.eval_run_eq_bind_closeEval,
+    show (parFinLazy M).init.eval = PMF.pure (toLazyState M fun _ => none) from rfl]
+  exact (PMF.pure_bind _ _).trans (hrun prog (fun _ => none))
 
 end Cslib.Crypto.Protocols.SSP

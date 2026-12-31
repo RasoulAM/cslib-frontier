@@ -8,25 +8,30 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.BooleanAnalysis.Influence
-public import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThreshold
+public import CslibFrontier.Foundations.BooleanAnalysis.Peres
 public import CslibFrontier.Foundations.Data.BitString.Sign.Rounding
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import CslibFrontier.Foundations.BooleanAnalysis.Decomposition
 import CslibFrontier.Foundations.BooleanAnalysis.InfluenceBasic
 import CslibFrontier.Foundations.BooleanAnalysis.InfluenceIdentities
+import CslibFrontier.Foundations.BooleanAnalysis.NoiseSensitivityInfluence
 import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThresholdSignRound
 import CslibFrontier.Foundations.Data.Finset.Expect
+import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Elementary total-influence bound for polynomial threshold functions
+# Elementary total-influence and noise-sensitivity bounds for polynomial threshold functions
 
 Every degree-`k` polynomial threshold function `f : (ι → Bool) → Bool` on `n = |ι|` bits has total
-influence at most `2 * n ^ (1 - 1 / 2 ^ k)` (`BitString.IsPTF.totalInfluence_le_two_mul_rpow`)
-[O'Donnell, Exercise 5.45][ODonnell2014] (Diakonikolas–Harsha–Klivans–Meka–Raghavendra–Servedio–Tan,
-2010).
+influence at most `2 * n ^ (1 - 1 / 2 ^ k)` (`BitString.IsPTF.totalInfluence_le_two_mul_rpow`) and
+noise sensitivity at most `3 * δ ^ (1 / 2 ^ k)` for all `0 ≤ δ ≤ 1 / 2`
+(`BitString.IsPTF.noiseSensitivity_le_three_mul_rpow`), so the class of degree-`k` PTFs is
+uniformly noise-stable (`BitString.isUniformlyNoiseStable_isPTF`)
+[O'Donnell, Exercise 5.45][ODonnell2014]
+(Diakonikolas–Harsha–Klivans–Meka–Raghavendra–Servedio–Tan, 2010).
 
 For `k = 0`, `f` is constant and has total influence `0`. For `k > 0`, writing `f = sgn(p)` with
 `p` of Fourier degree at most `k`, each coordinate influence equals the correlation
@@ -36,7 +41,10 @@ For `k = 0`, `f` is constant and has total influence `0`. For `k > 0`, writing `
 [O'Donnell, Exercise 2.19][ODonnell2014] (`expect_chi_mul_chi_mul_eq_expect_derivative_mul`) and
 AM–GM to `I[f] ≤ √(n + ∑ᵢ I[sgn(Dᵢ p)])` (part (d)). Because each `sgn(Dᵢ p)` is a degree-`(k - 1)`
 PTF by `isPTF_iff_exists_signRound_weak`, induction on `k` yields `2 * n ^ (1 - 1 / 2 ^ k)`
-(part (e)).
+(part (e)). Applying [O'Donnell, Theorem 5.35][ODonnell2014]
+(`noiseSensitivity_le_div_of_totalInfluence_le`) together with `IsPTF.comp_add_comp` yields
+`NS_δ[f] ≤ 3 * δ ^ (1 / 2 ^ k)` for `0 ≤ δ ≤ 1 / 2` and uniform noise stability of degree-`k` PTFs
+(part (f)).
 
 ## Main results
 
@@ -46,10 +54,14 @@ PTF by `isPTF_iff_exists_signRound_weak`, induction on `k` yields `2 * n ^ (1 - 
 * `Cslib.BitString.totalInfluence_le_sqrt_card_add_sum_totalInfluence_derivative`: Exercise 5.45(d).
 * `Cslib.BitString.IsPTF.totalInfluence_le_two_mul_rpow`: Exercise 5.45(e),
   `I[f] ≤ 2 * n ^ (1 - 1 / 2 ^ k)`.
+* `Cslib.BitString.IsPTF.noiseSensitivity_le_three_mul_rpow`,
+  `Cslib.BitString.isUniformlyNoiseStable_isPTF`: Exercise 5.45(f),
+  `NS_δ[f] ≤ 3 * δ ^ (1 / 2 ^ k)` for `0 ≤ δ ≤ 1 / 2` and uniform noise stability of degree-`k`
+  PTFs.
 
 ## References
 
-* [R. O'Donnell, *Analysis of Boolean Functions*][ODonnell2014], §5.6, Exercise 5.45, p. 139.
+* [R. O'Donnell, *Analysis of Boolean Functions*][ODonnell2014], §5.6, Exercise 5.45, pp. 139–140.
 -/
 
 public section
@@ -288,5 +300,49 @@ theorem IsPTF.totalInfluence_le_two_mul_rpow {k : ℕ} {f : (ι → Bool) → Bo
       refine Real.sqrt_le_sqrt ?_
       rw [hsq_eq]
       linarith [hsum_le, hmul_rpow, hn_le_rpow]
+
+/-- **Exercise 5.45(f)** [ODonnell2014]: every degree-`k` polynomial threshold function `f` on any
+finite Boolean cube satisfies `NS_δ[f] ≤ 3 * δ ^ (1 / 2 ^ k)` for all `0 ≤ δ ≤ 1 / 2`. -/
+theorem IsPTF.noiseSensitivity_le_three_mul_rpow {k : ℕ} {f : (ι → Bool) → Bool} (hf : IsPTF k f)
+    {δ : ℝ} (hδ : 0 ≤ δ) (hδ' : δ ≤ 1 / 2) :
+    noiseSensitivity δ f ≤ 3 * δ ^ (1 / (2 : ℝ) ^ k) := by
+  rcases hδ.eq_or_lt with rfl | hδ
+  · rw [noiseSensitivity_zero, Real.zero_rpow (by positivity), mul_zero]
+  set m := ⌊δ⁻¹⌋₊
+  have hm2 : 2 ≤ m := Nat.le_floor (by rw [Nat.cast_ofNat, le_inv_comm₀ two_pos hδ]; linarith)
+  have hmpos : (0 : ℝ) < m := by exact_mod_cast (show 0 < m by omega)
+  have hns : noiseSensitivity δ f ≤ (2 * (m : ℝ) ^ (1 - 1 / (2 : ℝ) ^ k)) / (m : ℝ) :=
+    noiseSensitivity_le_div_of_totalInfluence_le hδ hδ' f fun z π => by
+      simpa only [Fintype.card_fin] using (hf.comp_add_comp z π).totalInfluence_le_two_mul_rpow
+  have hinv_le : (m : ℝ)⁻¹ ≤ (3 / 2 : ℝ) * δ := inv_floor_le_three_div_two_mul hδ hδ'
+  have hexp_pos : (0 : ℝ) ≤ 1 / (2 : ℝ) ^ k := by positivity
+  have hexp_le : 1 / (2 : ℝ) ^ k ≤ 1 :=
+    div_le_one_of_le₀ (one_le_pow₀ (by norm_num : (1 : ℝ) ≤ 2)) (by positivity)
+  have h32 : (3 / 2 : ℝ) ^ (1 / (2 : ℝ) ^ k) ≤ 3 / 2 := by
+    simpa only [Real.rpow_one] using
+      Real.rpow_le_rpow_of_exponent_le (by norm_num : (1 : ℝ) ≤ 3 / 2) hexp_le
+  calc noiseSensitivity δ f
+      ≤ (2 * (m : ℝ) ^ (1 - 1 / (2 : ℝ) ^ k)) / (m : ℝ) := hns
+    _ = 2 * ((m : ℝ)⁻¹) ^ (1 / (2 : ℝ) ^ k) := by
+      rw [mul_div_assoc, ← Real.rpow_sub_one hmpos.ne',
+        show 1 - 1 / (2 : ℝ) ^ k - 1 = -(1 / (2 : ℝ) ^ k) by ring, Real.rpow_neg hmpos.le,
+        Real.inv_rpow hmpos.le]
+    _ ≤ 2 * ((3 / 2 : ℝ) * δ) ^ (1 / (2 : ℝ) ^ k) := by gcongr
+    _ = 2 * (3 / 2 : ℝ) ^ (1 / (2 : ℝ) ^ k) * δ ^ (1 / (2 : ℝ) ^ k) := by
+      rw [Real.mul_rpow (by positivity) hδ.le, mul_assoc]
+    _ ≤ 2 * (3 / 2 : ℝ) * δ ^ (1 / (2 : ℝ) ^ k) := by gcongr
+    _ = 3 * δ ^ (1 / (2 : ℝ) ^ k) := by ring
+
+/-- **Degree-`k` PTFs are uniformly noise-stable** [O'Donnell, Exercise 5.45(f)][ODonnell2014]:
+for every `k : ℕ`, the class `IsPTF k` is uniformly noise-stable with modulus
+`ε(δ) = 3 * δ ^ (1 / 2 ^ k)`. -/
+theorem isUniformlyNoiseStable_isPTF (k : ℕ) : IsUniformlyNoiseStable fun _ => IsPTF k := by
+  refine ⟨fun δ => 3 * δ ^ (1 / (2 : ℝ) ^ k), ?_, fun δ hδ _ _ hf =>
+    hf.noiseSensitivity_le_three_mul_rpow hδ.1.le hδ.2⟩
+  have h : Filter.Tendsto (fun δ : ℝ => 3 * δ ^ (1 / (2 : ℝ) ^ k))
+      (nhds 0) (nhds (3 * (0 : ℝ) ^ (1 / (2 : ℝ) ^ k))) :=
+    (continuous_const.mul (Real.continuous_rpow_const (by positivity))).tendsto 0
+  rw [Real.zero_rpow (by positivity), mul_zero] at h
+  exact h.mono_left nhdsWithin_le_nhds
 
 end Cslib.BitString

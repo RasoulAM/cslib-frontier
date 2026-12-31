@@ -12,12 +12,15 @@ import CslibFrontier.Foundations.Data.Code.CRC
 import CslibFrontier.Foundations.Data.Code.CyclicDecodingDistance
 import CslibFrontier.Foundations.Data.Code.CyclicHamming
 import CslibFrontier.Foundations.Data.Code.CyclicReedSolomon
+import CslibFrontier.Foundations.Data.Code.DoubleErrorDecoding
 import CslibFrontier.Foundations.Data.Code.ErasureDistance
+import CslibFrontier.Foundations.Data.Code.GeneratorMatrix
 import CslibFrontier.Foundations.Data.Code.Hadamard
 import CslibFrontier.Foundations.Data.Code.HammingBound
 import CslibFrontier.Foundations.Data.Code.HammingCode
 import CslibFrontier.Foundations.Data.Code.HardDecision
 import CslibFrontier.Foundations.Data.Code.LinearConcatenation
+import CslibFrontier.Foundations.Data.Code.ParityCheckMinors
 import CslibFrontier.Foundations.Data.Code.ReedMuller
 import CslibFrontier.Foundations.Data.Code.ReedSolomonLayout.Transmission
 import CslibFrontier.Foundations.Data.Code.ShortenedReedSolomon
@@ -28,7 +31,10 @@ import CslibFrontier.Foundations.Data.Code.Trellis.ForwardBackward
 import CslibFrontier.Foundations.Data.Code.Trellis.Scoring
 import CslibFrontier.Foundations.Data.Code.WeightedChecks
 import CslibFrontier.Foundations.Data.Code.Wozencraft
+import CslibFrontier.Foundations.FieldTheory.Finite.BinaryQuadratic
+import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusFixedField
 import Mathlib.FieldTheory.Finite.GaloisField
+import Mathlib.FieldTheory.IsAlgClosed.AlgebraicClosure
 
 /-!
 # Tests: algebraic codes
@@ -52,8 +58,11 @@ one erasure and one error over
 effect of shifting its first root; the distance of a Reed–Muller code over `ZMod 3`; and a
 shortened Berlekamp–Welch example over `ZMod 5`; a complete decoding over `ZMod 7`
 with two errors, the largest number it corrects
-at that length and dimension; and the bound of `16` words on a binary code of length `8` and
-minimum distance `4`, from the Hamming bound at length `7` through the parity extension.
+at that length and dimension; the bound of `16` words on a binary code of length `8` and
+minimum distance `4`, from the Hamming bound at length `7` through the parity extension; the
+decoder for two errors on a code of length `15`, its failure on three errors, and its need for
+distinct nonzero locators; and an irreducible quadratic and the roots of `X ^ 2 ^ n - X` over
+`GF(2)`.
 -/
 
 namespace CslibFrontierTests.Code
@@ -315,6 +324,40 @@ example :
     have := congrFun (congrArg e h) 1
     simp [b] at this
 
+/-! ### Generator and parity-check matrices -/
+
+/-- The unit-minor test over a ring is not necessary: over `ZMod 6` this code has minimum distance
+three, so any two columns are independent, but no `2 × 2` submatrix in the last three columns has
+an invertible determinant. -/
+example :
+    let H : Matrix (Fin 3) (Fin 4) (ZMod 6) := !![1, 0, 3, 3; 1, 0, 2, 2; 0, 1, 1, 0]
+    minDist (parityCheckCode H : Set (Fin 4 → ZMod 6)) = 3 ∧
+      LinearIndepOn (ZMod 6) H.col (({2, 3} : Finset (Fin 4)) : Set (Fin 4)) ∧
+      ∀ (r : Fin 2 → Fin 3) (c : Fin 2 → Fin 4), (∀ j, c j ≠ 0) →
+        ¬ IsUnit (H.submatrix r c).det := by
+  intro H
+  have hlow : ((3 : ℕ) : ℕ∞) ≤ minDist (parityCheckCode H : Set (Fin 4 → ZMod 6)) := by
+    refine (le_minDist_iff_hammingNorm _).mpr fun x hx hx0 => Nat.cast_le.mpr ?_
+    revert x
+    simp only [mem_parityCheckCode]
+    decide +kernel
+  refine ⟨le_antisymm ?_ hlow, (le_minDist_parityCheckCode_iff_linearIndepOn H).mp hlow _
+    (by decide), ?_⟩
+  · exact (le_minDist_iff_hammingNorm (parityCheckCode H)).mp le_rfl ![0, 5, 1, 5]
+      (mem_parityCheckCode.mpr (by decide +kernel)) (by decide +kernel)
+  · simp only [Matrix.det_fin_two, Matrix.submatrix_apply]
+    decide +kernel
+
+/-- The matrix `[I | -1]` generates the parity code. -/
+example {F : Type*} [Field F] (n : ℕ) (x : Fin n ⊕ Fin 1 → F) :
+    x ∈ LinearMap.range (Matrix.fromCols (1 : Matrix (Fin n) (Fin n) F)
+      (-Matrix.replicateCol (Fin 1) (1 : Fin n → F))).vecMulLinear ↔ ∑ i, x i = 0 := by
+  rw [range_fromCols_one_eq_parityCheckCode, ← mem_parityCheckCode_replicateRow_one]
+  congr! 2
+  ext i (j | j)
+  · simp
+  · simp [Subsingleton.elim i j]
+
 /-! ### The binary Hamming code -/
 
 open Cslib.Code.SystematicBinary in
@@ -379,6 +422,55 @@ example : ∃ α : GaloisField 3 2, orderOf α = 4 ∧
   refine ⟨α, ho, ?_⟩
   rw [three_le_minDist_cyclicCodeOfGen_minpoly_iff (ZMod 3) (by decide) ho, ZMod.card]
   decide
+
+/-! ### Double-error correction and finite fields of characteristic two -/
+
+-- The nonzero elements of `GF(16)` give a code of length 15 and dimension at least 7 whose decoder
+-- finds all patterns of two errors.
+open Classical in
+example : ∃ α : Fin 15 → GaloisField 2 4,
+    7 ≤ Module.finrank (ZMod 2) (alternantCode (ZMod 2) α α 5) ∧
+      ∀ c ∈ alternantCode (ZMod 2) α α 5, ∀ e, hammingNorm e ≤ 2 →
+        doubleErrorDecode α (c + e) = some e := by
+  have : Fintype (GaloisField 2 4)ˣ := Fintype.ofFinite _
+  have hc : Fintype.card (GaloisField 2 4)ˣ = 15 := by
+    rw [Fintype.card_eq_nat_card, Nat.card_units, GaloisField.card 2 4 (by decide)]
+    decide
+  let u := (Fintype.equivFinOfCardEq hc).symm
+  refine ⟨fun i => u i, ?_, fun c hc e he => doubleErrorDecode_add
+    (Units.val_injective.comp u.injective) (fun i => (u i).ne_zero) hc he⟩
+  have h := sub_le_finrank_alternantCode_binary_narrow (fun i => (u i : GaloisField 2 4)) 5
+  rwa [GaloisField.finrank 2 (by decide), Fintype.card_fin] at h
+
+-- Three errors at the nonzero elements `1`, `ω` and `ω + 1` of `GF(4)` make the decoder fail.
+example {E : Type*} [Field E] [Algebra (ZMod 2) E] [DecidableEq E] {ω : E}
+    (h : ω ^ 2 + ω + 1 = 0) : doubleErrorDecode ![1, ω, ω + 1] 1 = none := by
+  have : CharP E 2 := charP_of_injective_algebraMap (algebraMap (ZMod 2) E).injective 2
+  have h3 : (1 : E) + ω ^ 3 + (ω + 1) ^ 3 = 1 := by linear_combination (2 * ω + 1) * h
+  refine doubleErrorDecode_eq_none ?_ ?_
+  · simp only [powerSyndrome, Fin.sum_univ_three, Pi.one_apply, map_one, one_mul, pow_one,
+      Matrix.cons_val]
+    linear_combination (ω + 1) * CharTwo.two_eq_zero (R := E)
+  · simp [powerSyndrome, Fin.sum_univ_three, h3]
+
+-- With a zero locator or a repeated locator, the decoder misses an error pattern.
+example : doubleErrorDecode (![0] : Fin 1 → ZMod 2) ![1] = some 0 ∧
+    doubleErrorDecode (![1, 1] : Fin 2 → ZMod 2) ![1, 1] = some 0 := by
+  decide
+
+-- With a repeated locator, the decoder can fail on a word at distance one from the zero codeword.
+example : doubleErrorDecode (![1, 1] : Fin 2 → ZMod 2) ![1, 0] = none := by
+  decide
+
+-- The trace test on the irreducible quadratic over `GF(2)`.
+example : Irreducible (X ^ 2 + C 1 * X + C 1 : (ZMod 2)[X]) :=
+  (Cslib.irreducible_X_sq_add_C_mul_X_add_C_iff_trace 1 1).mpr (by simp)
+
+-- In an algebraic closure of `GF(2)`, the roots of `X ^ 2 ^ n - X` form a field of degree `n`.
+example {n : ℕ} (hn : n ≠ 0) : ∃ K : IntermediateField (ZMod 2) (AlgebraicClosure (ZMod 2)),
+    Module.finrank (ZMod 2) K = n :=
+  (Cslib.exists_intermediateField_mem_iff_pow_card_pow_eq hn (IsAlgClosed.splits _)).imp
+    fun _ h => h.2
 
 /-! ### Reed–Solomon codes over `ZMod 5` -/
 

@@ -49,6 +49,12 @@ and Fourier-analytic theory of Gowers uniformity norms over finite abelian group
 
 * `Cslib.Fourier.gowersInner_const`: diagonal agreement
   `gowersInner d (fun _ => f) = gowersNormPow d f`.
+* `Cslib.Fourier.gowersInner_succ_eq_expect_mul_conj`,
+  `Cslib.Fourier.gowersInner_update_eq_ofReal_norm`,
+  `Cslib.Fourier.norm_gowersInner_le_sqrt_mul_sqrt_update`: coordinate splitting, nonnegative real
+  duplicated faces, and one-step Cauchy–Schwarz for `gowersInner`.
+* `Cslib.Fourier.gowersInner_one`, `Cslib.Fourier.gowersInner_two`: off-diagonal `U^1` and `U^2`
+  Gowers inner product formulas.
 * `Cslib.Fourier.norm_gowersInner_le_prod_gowersNorm`: general Cauchy–Schwarz–Gowers inequality.
 * `Cslib.Fourier.gowersNorm_add_le`: Gowers triangle inequality for all `d : ℕ`.
 * `Cslib.Fourier.gowersNorm_eq_zero_iff`: non-degeneracy `gowersNorm d f = 0 ↔ f = 0` for `2 ≤ d`.
@@ -65,6 +71,7 @@ and Fourier-analytic theory of Gowers uniformity norms over finite abelian group
 ## References
 
 * [W. T. Gowers, *A New Proof of Szemerédi's Theorem*][Gowers2001]
+* [R. O'Donnell, *Analysis of Boolean Functions*][ODonnell2014]
 -/
 
 public section
@@ -188,6 +195,18 @@ private theorem dupCoord_funSplitAt_symm {d : ℕ} (k : Fin d) (b b' : Bool)
   refine congrArg f (funext fun j => ?_)
   by_cases hj : j = k <;> simp [Equiv.funSplitAt, hj]
 
+/-- Duplicating the `b`-face along coordinate `k` evaluates to the real expectation of squared
+slice-average norms. -/
+private theorem gowersInner_dupCoord_eq_ofReal_expect {d : ℕ} (k : Fin d) (b : Bool)
+    (f : (Fin d → Bool) → V → ℂ) :
+    gowersInner d (dupCoord k b f) =
+      ((𝔼 h' : {j : Fin d // j ≠ k} → V, ‖𝔼 x : V, sliceProd k b f h' x‖ ^ 2 : ℝ) : ℂ) := by
+  rw [gowersInner_eq_expect_slice k]
+  have hslice (b' : Bool) (h' : {j : Fin d // j ≠ k} → V) (y : V) :
+      sliceProd k b' (dupCoord k b f) h' y = sliceProd k b f h' y :=
+    Finset.prod_congr rfl fun _ _ => by rw [dupCoord_funSplitAt_symm]
+  simp_rw [hslice, Complex.mul_conj, Complex.normSq_eq_norm_sq, ← Complex.ofReal_expect]
+
 /-- One-coordinate Cauchy–Schwarz step for `gowersInner`. -/
 private theorem norm_gowersInner_sq_le_dupCoord {d : ℕ} (k : Fin d)
     (f : (Fin d → Bool) → V → ℂ) :
@@ -199,12 +218,8 @@ private theorem norm_gowersInner_sq_le_dupCoord {d : ℕ} (k : Fin d)
     exact (RCLike.norm_expect_le (K := ℝ)).trans_eq <|
       Finset.expect_congr rfl fun _ _ => by simp only [S, norm_mul, RCLike.norm_conj]
   have hdup (b : Bool) : ‖gowersInner d (dupCoord k b f)‖ = 𝔼 h', ‖S b h'‖ ^ 2 := by
-    rw [gowersInner_eq_expect_slice k]
-    have hslice (b' : Bool) (h' : {j : Fin d // j ≠ k} → V) (y : V) :
-        sliceProd k b' (dupCoord k b f) h' y = sliceProd k b f h' y :=
-      Finset.prod_congr rfl fun _ _ => by rw [dupCoord_funSplitAt_symm]
-    simp_rw [hslice, Complex.mul_conj, Complex.normSq_eq_norm_sq, ← Complex.ofReal_expect]
-    rw [Complex.norm_real, Real.norm_of_nonneg (Finset.expect_nonneg fun _ _ => sq_nonneg _)]
+    rw [gowersInner_dupCoord_eq_ofReal_expect, Complex.norm_real,
+      Real.norm_of_nonneg (Finset.expect_nonneg fun _ _ => sq_nonneg _)]
   rw [hdup false, hdup true]
   exact (pow_le_pow_left₀ (norm_nonneg _) hle 2).trans (Finset.expect_mul_sq_le_sq_mul_sq _ _ _)
 
@@ -314,13 +329,111 @@ private theorem norm_gowersInner_le_of_prefix {d : ℕ} :
         (norm_gowersInner_le_of_prefix m (Nat.le_of_succ_le hm) _ (hdep_dup true))
         (norm_nonneg _) (Finset.prod_nonneg fun _ _ => gowersNorm_nonneg _ _)
 
-/-- **General Cauchy–Schwarz–Gowers inequality** [Gowers2001, Lemma 3.9]:
+/-- **General Cauchy–Schwarz–Gowers inequality** [Gowers2001, Lemma 3.9]
+[O'Donnell, Exercise 6.34(f), eq. (6.10)][ODonnell2014]:
 `‖⟨(f_ω)⟩_{U^d}‖ ≤ ∏_{ω ∈ {0,1}^d} ‖f_ω‖_{U^d}` for every `d : ℕ` and every finite abelian group
 `V`. -/
 theorem norm_gowersInner_le_prod_gowersNorm (d : ℕ) (f : (Fin d → Bool) → V → ℂ) :
     ‖gowersInner d f‖ ≤ ∏ ω : Fin d → Bool, gowersNorm d (f ω) :=
   norm_gowersInner_le_of_prefix d le_rfl f fun _ _ h =>
     congrArg f (funext fun i => h i i.isLt)
+
+/-- **Duplicated-face Gowers inner products are nonnegative reals**
+[O'Donnell, Exercise 6.34(e)][ODonnell2014]: duplicating either face along coordinate `k` yields
+a nonnegative real inner product embedded in `ℂ`, hence equal to
+`(‖gowersInner d (fun ω => f (Function.update ω k b))‖ : ℂ)`. -/
+theorem gowersInner_update_eq_ofReal_norm {d : ℕ} (k : Fin d) (b : Bool)
+    (f : (Fin d → Bool) → V → ℂ) :
+    gowersInner d (fun ω => f (Function.update ω k b)) =
+      (‖gowersInner d (fun ω => f (Function.update ω k b))‖ : ℂ) := by
+  change gowersInner d (dupCoord k b f) = (‖gowersInner d (dupCoord k b f)‖ : ℂ)
+  rw [gowersInner_dupCoord_eq_ofReal_expect, Complex.norm_real,
+    Real.norm_of_nonneg (Finset.expect_nonneg fun _ _ => sq_nonneg _)]
+
+/-- **One-coordinate Cauchy–Schwarz step for the Gowers inner product**
+[O'Donnell, Exercise 6.34(e)][ODonnell2014]: duplicating the `false`-face and `true`-face along any
+coordinate `k` bounds `‖⟨(f_ω)⟩_{U^d}‖` by the geometric mean of the two nonnegative real
+duplicated inner products (see `gowersInner_update_eq_ofReal_norm`). -/
+theorem norm_gowersInner_le_sqrt_mul_sqrt_update {d : ℕ} (k : Fin d)
+    (f : (Fin d → Bool) → V → ℂ) :
+    ‖gowersInner d f‖ ≤
+      Real.sqrt ‖gowersInner d (fun ω => f (Function.update ω k false))‖ *
+        Real.sqrt ‖gowersInner d (fun ω => f (Function.update ω k true))‖ := by
+  rw [← Real.sqrt_mul (norm_nonneg _)]
+  exact Real.le_sqrt_of_sq_le (norm_gowersInner_sq_le_dupCoord k f)
+
+/-- **Last-coordinate splitting of the Gowers inner product**
+[O'Donnell, Exercise 6.34(c), eq. (6.9)][ODonnell2014]: splitting off the last direction factors
+`⟨(f_ω)⟩_{U^{d+1}}` as the expectation over `h : Fin d → V` of the product of the `false`-slice
+average and the conjugate `true`-slice average. -/
+theorem gowersInner_succ_eq_expect_mul_conj (d : ℕ) (f : (Fin (d + 1) → Bool) → V → ℂ) :
+    gowersInner (d + 1) f =
+      𝔼 h : Fin d → V,
+        (𝔼 x : V, ∏ ω : Fin d → Bool,
+          if Odd (Finset.univ.filter fun i : Fin d => ω i = true).card then
+            starRingEnd ℂ (f (Fin.snoc ω false) (x + ∑ i : Fin d, if ω i then h i else 0))
+          else
+            f (Fin.snoc ω false) (x + ∑ i : Fin d, if ω i then h i else 0)) *
+        starRingEnd ℂ (𝔼 x' : V, ∏ ω : Fin d → Bool,
+          if Odd (Finset.univ.filter fun i : Fin d => ω i = true).card then
+            starRingEnd ℂ (f (Fin.snoc ω true) (x' + ∑ i : Fin d, if ω i then h i else 0))
+          else
+            f (Fin.snoc ω true) (x' + ∑ i : Fin d, if ω i then h i else 0)) := by
+  let e : Fin d ≃ {j : Fin (d + 1) // j ≠ Fin.last d} :=
+    { toFun := fun i => ⟨i.castSucc, Fin.castSucc_ne_last i⟩
+      invFun := fun j => j.val.castPred j.property
+      left_inv := fun i => Fin.castPred_castSucc
+      right_inv := fun j => Subtype.ext (Fin.castSucc_castPred j.val j.property) }
+  have hsnoc (b : Bool) (ω : Fin d → Bool) :
+      (Equiv.funSplitAt (Fin.last d) Bool).symm (b, ω ∘ e.symm) = Fin.snoc ω b := by
+    funext i
+    refine Fin.lastCases ?_ (fun j => ?_) i
+    · simp [Equiv.funSplitAt, Fin.snoc]
+    · have hne : j.castSucc ≠ Fin.last d := Fin.castSucc_ne_last j
+      simp [Equiv.funSplitAt, hne, e, Fin.snoc]
+  have hslice (b : Bool) (h : Fin d → V) (y : V) :
+      sliceProd (Fin.last d) b f (h ∘ e.symm) y =
+        ∏ ω : Fin d → Bool,
+          if Odd (Finset.univ.filter fun i : Fin d => ω i = true).card then
+            starRingEnd ℂ (f (Fin.snoc ω b) (y + ∑ i : Fin d, if ω i then h i else 0))
+          else
+            f (Fin.snoc ω b) (y + ∑ i : Fin d, if ω i then h i else 0) := by
+    unfold sliceProd
+    rw [← (Equiv.arrowCongr e (Equiv.refl Bool)).prod_comp]
+    refine Finset.prod_congr rfl fun ω _ => ?_
+    have hcard : (Finset.univ.filter fun j : {j : Fin (d + 1) // j ≠ Fin.last d} =>
+        (ω ∘ e.symm) j = true).card =
+        (Finset.univ.filter fun i : Fin d => ω i = true).card := by
+      simp only [Finset.card_filter]
+      exact Fintype.sum_equiv e.symm _ _ fun _ => rfl
+    have hsum : (∑ j : {j : Fin (d + 1) // j ≠ Fin.last d},
+        if (ω ∘ e.symm) j then (h ∘ e.symm) j else 0) =
+        ∑ i : Fin d, if ω i then h i else 0 :=
+      Fintype.sum_equiv e.symm _ _ fun _ => rfl
+    change conjIfOdd (Finset.univ.filter fun j => (ω ∘ e.symm) j = true).card
+        (f ((Equiv.funSplitAt (Fin.last d) Bool).symm (b, ω ∘ e.symm))
+          (y + ∑ j, if (ω ∘ e.symm) j then (h ∘ e.symm) j else 0)) = _
+    rw [hcard, hsum, hsnoc]
+    dsimp only [conjIfOdd]
+    split_ifs <;> rfl
+  rw [gowersInner_eq_expect_slice (Fin.last d) f]
+  refine (Fintype.expect_equiv (Equiv.arrowCongr e (Equiv.refl V)) _ _ fun h => ?_).symm
+  change (𝔼 x : V, _) * starRingEnd ℂ (𝔼 x' : V, _) =
+    (𝔼 x : V, sliceProd (Fin.last d) false f (h ∘ e.symm) x) *
+      starRingEnd ℂ (𝔼 x' : V, sliceProd (Fin.last d) true f (h ∘ e.symm) x')
+  simp_rw [hslice]
+
+/-- **`U^1` Gowers inner product** [O'Donnell, Exercise 6.34(a)][ODonnell2014]:
+`⟨f₀, f₁⟩_{U^1} = (𝔼 f₀) · conj (𝔼 f₁)`. -/
+theorem gowersInner_one (f : (Fin 1 → Bool) → V → ℂ) :
+    gowersInner 1 f =
+      (𝔼 x : V, f (fun _ => false) x) * starRingEnd ℂ (𝔼 x : V, f (fun _ => true) x) := by
+  rw [gowersInner_succ_eq_expect_mul_conj 0 f, Fintype.expect_unique]
+  have hsnoc (b : Bool) (ω : Fin 0 → Bool) : Fin.snoc ω b = fun _ => b :=
+    funext fun i => by
+      rw [Fin.eq_zero i]
+      rfl
+  simp [hsnoc]
 
 end GowersInnerAndCSG
 
@@ -638,20 +751,65 @@ theorem gowersNorm_two_pow_four_eq_expect_mulDeriv (f : V → ℂ) :
     gowersNormPow_two_eq_expect_mulDeriv, Complex.norm_real,
     Real.norm_of_nonneg (Finset.expect_nonneg fun _ _ => sq_nonneg _)]
 
+/-- **Off-diagonal `U^2` Gowers inner product via the Fourier transform**
+[O'Donnell, Exercise 6.34(b)][ODonnell2014]: for any four functions on a finite abelian group `V`,
+`⟨f₀₀, f₁₀, f₀₁, f₁₁⟩_{U^2} = ∑ χ, f̂₀₀(χ) · conj (f̂₁₀(χ)) · conj (f̂₀₁(χ)) · f̂₁₁(χ)`. -/
+theorem gowersInner_two (f : (Fin 2 → Bool) → V → ℂ) :
+    gowersInner 2 f =
+      ∑ χ : AddChar V ℂ,
+        fourierCoeff (f ![false, false]) χ *
+          starRingEnd ℂ (fourierCoeff (f ![true, false]) χ) *
+          starRingEnd ℂ (fourierCoeff (f ![false, true]) χ) *
+          fourierCoeff (f ![true, true]) χ := by
+  let g₁ (h : V) : ℂ := 𝔼 x : V, f ![false, false] x * starRingEnd ℂ (f ![true, false] (x + h))
+  let g₂ (h : V) : ℂ := 𝔼 x : V, f ![false, true] x * starRingEnd ℂ (f ![true, true] (x + h))
+  have hinner : gowersInner 2 f = 𝔼 h : V, g₁ h * starRingEnd ℂ (g₂ h) := by
+    rw [gowersInner_succ_eq_expect_mul_conj 1 f]
+    refine Fintype.expect_equiv (Equiv.funUnique (Fin 1) V) _ _ fun h => ?_
+    have hprod (b : Bool) (y : V) :
+        (∏ ω : Fin 1 → Bool,
+          if Odd (Finset.univ.filter fun i : Fin 1 => ω i = true).card then
+            starRingEnd ℂ (f (Fin.snoc ω b) (y + ∑ i : Fin 1, if ω i then h i else 0))
+          else
+            f (Fin.snoc ω b) (y + ∑ i : Fin 1, if ω i then h i else 0)) =
+        f ![false, b] y * starRingEnd ℂ (f ![true, b] (y + h 0)) := by
+      rw [← (Equiv.funUnique (Fin 1) Bool).symm.prod_comp, Fintype.prod_bool, mul_comm]
+      have h0 : Fin.snoc (uniqueElim (α := fun _ : Fin 1 => Bool) false) b = ![false, b] := by
+        funext i
+        fin_cases i <;> rfl
+      have h1 : Fin.snoc (uniqueElim (α := fun _ : Fin 1 => Bool) true) b = ![true, b] := by
+        funext i
+        fin_cases i <;> rfl
+      simp [Equiv.funUnique, h0, h1]
+    simp only [g₁, g₂, Equiv.funUnique_apply, Fin.eq_zero default]
+    simp_rw [hprod]
+  have hcoeff (a b : V → ℂ) (χ : AddChar V ℂ) :
+      fourierCoeff (fun h : V => 𝔼 x : V, a x * starRingEnd ℂ (b (x + h))) χ =
+        fourierCoeff a (-χ) * starRingEnd ℂ (fourierCoeff b (-χ)) := by
+    have hfun : (fun h : V => 𝔼 x : V, a x * starRingEnd ℂ (b (x + h))) =
+        fun h => ∑ ψ : AddChar V ℂ,
+          (fourierCoeff a (-ψ) * starRingEnd ℂ (fourierCoeff b (-ψ))) * ψ h := funext fun h => by
+      rw [← sum_fourierCoeff_mul_conj a (fun x => b (x + h))]
+      refine (Fintype.sum_equiv (Equiv.neg (AddChar V ℂ)) _ _ fun ψ => ?_).symm
+      rw [Equiv.neg_apply, fourierCoeff_translate, map_mul, AddChar.neg_apply,
+        AddChar.map_neg_eq_conj, Complex.conj_conj]
+      ring
+    rw [hfun, fourierCoeff_sum_mul_char]
+  rw [hinner, ← sum_fourierCoeff_mul_conj g₁ g₂]
+  refine (Fintype.sum_equiv (Equiv.neg (AddChar V ℂ)) _ _ fun χ => ?_).symm
+  rw [Equiv.neg_apply, hcoeff, hcoeff, neg_neg, map_mul, Complex.conj_conj]
+  ring
+
 /-- **Exact `U^2` = Fourier `L^4` identity** over any finite abelian group `V` (`ℂ`-valued form):
 `gowersNormPow 2 f = ∑_{χ ∈ V̂} ‖f̂(χ)‖⁴`. -/
 theorem gowersNormPow_two_eq_sum_fourier_pow_four (f : V → ℂ) :
     gowersNormPow 2 f = ((∑ χ : AddChar V ℂ, ‖fourierCoeff f χ‖ ^ 4 : ℝ) : ℂ) := by
-  rw [gowersNormPow_two_eq_expect_mulDeriv,
-    ← sum_norm_sq_fourierCoeff (fun h => 𝔼 x, mulDeriv h f x)]
-  congr 1
+  rw [← gowersInner_const, gowersInner_two, Complex.ofReal_sum]
   refine Finset.sum_congr rfl fun χ _ => ?_
-  have hg : (fun h : V => 𝔼 x : V, mulDeriv h f x) =
-      fun h => ∑ ψ : AddChar V ℂ, ((‖fourierCoeff f ψ‖ ^ 2 : ℝ) : ℂ) * ψ h := funext fun h => by
-    simpa only [mulDeriv_apply, add_zero, AddChar.map_zero_eq_one, map_one, mul_one] using
-      expect_translate_mul_conj f h 0
-  rw [hg, fourierCoeff_sum_mul_char, Complex.norm_real, Real.norm_of_nonneg (sq_nonneg _)]
-  ring
+  have hmul : fourierCoeff f χ * starRingEnd ℂ (fourierCoeff f χ) *
+      starRingEnd ℂ (fourierCoeff f χ) * fourierCoeff f χ =
+      (fourierCoeff f χ * starRingEnd ℂ (fourierCoeff f χ)) ^ 2 := by ring
+  rw [hmul, Complex.mul_conj, Complex.normSq_eq_norm_sq, ← Complex.ofReal_pow, ← pow_mul]
 
 /-- Real-valued exact `U^2` = Fourier `L^4` identity:
 `‖f‖_{U^2}^4 = ∑_{χ ∈ V̂} ‖f̂(χ)‖⁴`. -/

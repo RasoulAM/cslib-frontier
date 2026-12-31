@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 -- upstream: candidate
 
+import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.BoxSign
 import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.TotalIsolation
 import CslibFrontier.Computability.Complexity.RealAlgebraic.RootIsolation
 import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.Isolation
@@ -86,6 +87,29 @@ example :
          { lower := 5 / 4, upper := 3 / 2 }] ∧
       evalCoeffList (1 : ℚ) [2, -2, -1, 1] = 0 ∧
       evalCoeffList (5 / 4 : ℚ) [2, -2, -1, 1] * evalCoeffList (3 / 2 : ℚ) [2, -2, -1, 1] < 0 := by
+  decide +kernel
+
+/-! ### Sign certificates can reject true inequalities -/
+
+-- An interior tangency defeats the univariate check.
+example : nonnegOn [0, 0, 1] (-1) (some 1) = false := by decide +kernel
+
+-- The half-line example in BoxSign has a uniform positive lower bound.
+example (u κ : ℝ) : 1 ≤ biEval [[2], [0, -2], [0, 0, 1]] u κ := by
+  have h : biEval [[2], [0, -2], [0, 0, 1]] u κ = 1 + (κ * u - 1) ^ 2 := by
+    simp only [biEval_cons, biEval_nil, ofCoeffList_cons, ofCoeffList_nil, map_add, map_mul,
+      map_zero, aeval_C, aeval_X, eq_ratCast]
+    norm_num
+    ring
+  rw [h]
+  exact le_add_of_nonneg_right (sq_nonneg _)
+
+-- The same polynomial passes on a bounded band but fails on the half-line even after a split.
+example :
+    let P : List (List ℚ) := [[2], [0, -2], [0, 0, 1]]
+    posBox P .leaf 0 1 0 (some 1) = true ∧
+      posBox P .leaf 0 1 0 none = false ∧
+      nonnegBox P (.splitK (1 / 2) .leaf .leaf) 0 1 0 none = false := by
   decide +kernel
 
 /-! ### Nonvacuous theorem instantiations -/

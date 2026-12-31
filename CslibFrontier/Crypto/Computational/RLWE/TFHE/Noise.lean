@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Encoding
 public import CslibFrontier.Crypto.Game
 
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -418,12 +419,11 @@ theorem exists_halfModulus_scaled_eq {d q : ℕ} [NeZero q] (hdq : 2 * d ∣ q)
     Nat.pos_of_ne_zero fun h => NeZero.ne q (zero_dvd_iff.mp (by simpa [h] using hdq))
   have : NeZero (2 * d) := ⟨(Nat.mul_pos two_pos hdpos).ne'⟩
   obtain ⟨c, rfl⟩ := hdq
-  obtain ⟨K, hK⟩ : ∃ K : ℕ, (m + (d : ZMod (2 * d))).val + 2 * d * K = m.val + d := by
-    rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (lt_mul_of_one_lt_left hdpos one_lt_two)]
-    exact ⟨_, Nat.mod_add_div _ _⟩
+  obtain ⟨K, hK⟩ : ∃ K : ℕ, m.val + d = (m + (d : ZMod (2 * d))).val + 2 * d * K :=
+    (ZMod.natCast_eq_iff _ _ _).mp (by rw [Nat.cast_add, ZMod.natCast_zmod_val])
   have hKq : ((m + (d : ZMod (2 * d))).val : ℚ) + (K : ℚ) * (2 * d : ℚ) = (m.val : ℚ) + d := by
-    have hKq' : ((m + (d : ZMod (2 * d))).val : ℚ) + 2 * d * K = m.val + d := by exact_mod_cast hK
-    simpa [mul_comm (K : ℚ)] using hKq'
+    rw [mul_comm (K : ℚ)]
+    exact_mod_cast hK.symm
   have hq0 : ((2 * d * c : ℕ) : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr (NeZero.ne (2 * d * c))
   refine ⟨K, ?_⟩
   rw [Nat.mul_div_cancel_left _ (Nat.mul_pos two_pos hdpos),
@@ -449,22 +449,13 @@ theorem exists_halfModulus_scaled_le {d q B_in : ℕ} [NeZero q]
   rcases Nat.eq_zero_or_pos d with rfl | hd
   · refine ⟨0, ?_⟩
     simp [hq_pos.ne']
-  have : NeZero (2 * d) := ⟨by omega⟩
-  have hm_lt : m.val < 2 * d := ZMod.val_lt m
   refine ⟨if m.val < d then 0 else 1, ?_⟩
   have hm_eq : ((m + (d : ZMod (2 * d))).val : ℚ) +
       ((if m.val < d then (0 : ℤ) else 1 : ℤ) : ℚ) * (2 * d : ℚ) = (m.val : ℚ) + d := by
-    have h := ZMod.val_add m (d : ZMod (2 * d))
-    have hd_mod : (d : ZMod (2 * d)).val = d := by
-      rw [ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d)]
-    rw [hd_mod] at h
+    rw [Cslib.ForMathlib.ZMod.val_add_half]
     split_ifs with hlt
-    · simp only [h, Nat.mod_eq_of_lt (by omega : m.val + d < 2 * d), Int.cast_zero, zero_mul,
-        add_zero, Nat.cast_add]
-    · have hsub : (m.val + d) % (2 * d) = m.val + d - 2 * d := by
-        rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-      simp only [h, hsub, Int.cast_one, one_mul, Nat.cast_sub (by omega : 2 * d ≤ m.val + d),
-        Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]
+    · simp only [Int.cast_zero, zero_mul, add_zero, Nat.cast_add]
+    · simp only [Int.cast_one, one_mul, Nat.cast_sub (Nat.le_of_not_gt hlt)]
       ring
   have hdiv : (2 * (d : ℚ)) * ((q / (2 * d) : ℕ) : ℚ) = (q : ℚ) - ((q % (2 * d) : ℕ) : ℚ) :=
     eq_sub_of_add_eq (by exact_mod_cast Nat.div_add_mod q (2 * d))

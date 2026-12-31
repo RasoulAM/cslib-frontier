@@ -87,6 +87,20 @@ private theorem Encodes.card_mergedList_le (h : Encodes top pres succ thr ends l
   exact (Finset.card_le_card hsub).trans
     (Finset.card_image_le.trans_eq ((Finset.card_univ).trans (Fintype.card_fin _)))
 
+/-- Once a window covers the physical table, increasing its exponent cannot
+change the decision on any merged list. -/
+theorem Encodes.step_min (h : Encodes top pres succ thr ends lv rv σ)
+    {R R₀ c : ℕ} {w : Fin m → ℕ} {I : Set (Fin m)} (size : 2 * m ≤ 2 ^ R₀) :
+    Algorithms.ChongHanLam.step ends w σ I (2 ^ min R R₀) c =
+      Algorithms.ChongHanLam.step ends w σ I (2 ^ R) c := by
+  apply step_congr_test
+  intro u
+  rcases Nat.le_total R R₀ with le | le
+  · rw [Nat.min_eq_left le]
+  rw [Nat.min_eq_right le]
+  have fits := (h.card_mergedList_le I u).trans size
+  exact iff_of_true fits (fits.trans (Nat.pow_le_pow_right (by decide) le))
+
 /-- **Reading the output of a state.** An edge belongs to `output` exactly when one of
 its entries is stored with a threshold above its weight. We need the weight bound only
 if the edge has a stored entry. -/
@@ -117,30 +131,41 @@ private theorem card_lighterAt_lt (ends : Fin m → Sym2 (Fin n)) (w : Fin m →
 
 /-- **The lists storing every edge.** Every entry of an edge of `S` is stored, its
 successor is the next entry at its vertex, and no list has a threshold. -/
-theorem encodes_initial {inS left right : ℕ → ℕ} {R : ℕ} (hR : 2 * m ≤ 2 ^ R)
+theorem encodes_initial_of_lt {k : ℕ}
+    (hK : ∀ x e, e ∈ S → x ∈ ends e → #(lighterAt ends w S x e) < k)
+    {inS left right : ℕ → ℕ} {R : ℕ} (hR : 2 * m ≤ 2 ^ R)
     (hends : ∀ j, ends j = s(lv j, rv j)) (hleft : ∀ j : Fin m, left j = lv j)
     (hright : ∀ j : Fin m, right j = rv j) (hS : ∀ j : Fin m, inS j ≠ 0 ↔ j ∈ S)
     (hloop : ∀ e ∈ S, ¬(ends e).IsDiag) :
     Encodes top (fun d => inS (d / 2)) (ForestLabels.nxt m R left right inS) (fun _ => top)
-      ends lv rv (initial ends w S (m + 1)) := by
+      ends lv rv (initial ends w S k) := by
   obtain ⟨p, hp, hlist⟩ :=
     ForestLabels.exists_listing_nxt (ends := ends) (mark := inS) hR hleft hright
-  have hK := card_lighterAt_lt ends w S
   have hent := isEntries_edgeOf hends
   refine ⟨⟨p, hp, ⟨?_, fun d => ?_, fun {e x} hx => ?_⟩⟩, fun d _ => ?_, fun d hd heq => ?_⟩
   · rw [group_initial]
     exact hlist
-  · rw [mem_darts_initial_of_lt (fun _ _ => hK _ _),
+  · rw [mem_darts_initial_of_lt (hK _ _),
       and_iff_left (hent.ends_edge d ▸ Sym2.mem_mk_left _ _)]
     exact (hS ⟨d.val / 2, (edgeOf d).isLt⟩).symm
   · have hxe := (mem_darts_initial.1 hx).2.1
     rw [hends, Sym2.mem_iff] at hxe
     rcases hxe with rfl | rfl
     exacts [(exists_entry lv rv e).1, (exists_entry lv rv e).2]
-  · rw [threshold_initial_eq_top (fun _ _ _ => hK _ _), decode_of_le le_rfl]
+  · rw [threshold_initial_eq_top (hK _), decode_of_le le_rfl]
   · refine hloop (edgeOf d) ((hS ⟨d.val / 2, (edgeOf d).isLt⟩).1 hd) ?_
     rw [hent.ends_edge d]
     exact Sym2.mk_isDiag_iff.2 heq.symm
+
+/-- A cutoff of `m + 1` suffices to store every edge of `S`. -/
+theorem encodes_initial {inS left right : ℕ → ℕ} {R : ℕ} (hR : 2 * m ≤ 2 ^ R)
+    (hends : ∀ j, ends j = s(lv j, rv j)) (hleft : ∀ j : Fin m, left j = lv j)
+    (hright : ∀ j : Fin m, right j = rv j) (hS : ∀ j : Fin m, inS j ≠ 0 ↔ j ∈ S)
+    (hloop : ∀ e ∈ S, ¬(ends e).IsDiag) :
+    Encodes top (fun d => inS (d / 2)) (ForestLabels.nxt m R left right inS) (fun _ => top)
+      ends lv rv (initial ends w S (m + 1)) :=
+  encodes_initial_of_lt (fun x e _ _ => card_lighterAt_lt ends w S x e)
+    hR hends hleft hright hS hloop
 
 /-- The inputs to the phases of thread `i`. For Phase 0, run the phase code from `pres0`
 and `succ0` with no thresholds or incoming edges, using `R0` rounds. Phase `j + 1` takes the
@@ -221,18 +246,7 @@ theorem encodes_run {wt pres0 succ0 : ℕ → ℕ} {R0 : ℕ} {inI : ℕ → ℕ
     have hstep := Encodes.step (a := run m top wt pres0 succ0 R0 inI i (j + 1)) ih hends
       (fun d hd => hI j j.lt_succ_self _ (hmem d hd)) (fun d hd => hwt _ (hmem d hd))
       fun _ he _ _ hxy => not_joins_of_mem_full_lists hf he hxy
-    rw [lists_succ, ← step_congr_test fun u => ?_]
-    · exact hstep
-    · -- The two length tests agree: no list has more than `2 * m ≤ 2 ^ R0` entries.
-      change _ ≤ 2 ^ min (2 * (i / 2 ^ j)) R0 ↔ _
-      rw [hsq]
-      rcases Nat.le_total (2 * (i / 2 ^ j)) R0 with hle | hle
-      · rw [Nat.min_eq_left hle]
-      · rw [Nat.min_eq_right hle]
-        have hu := ih.card_mergedList_le
-          (between (report ends (fun j : Fin m => wt j) S lengthTest) (reach i j)
-            (reach i (j + 1))) u
-        have hpow : 2 ^ R0 ≤ 2 ^ (2 * (i / 2 ^ j)) := Nat.pow_le_pow_right (by decide) hle
-        exact iff_of_true (by omega) (by omega)
+    rw [lists_succ, hsq, ← ih.step_min hR0]
+    exact hstep
 
 end Cslib.PRAM.ComponentLabeling.ListPhase

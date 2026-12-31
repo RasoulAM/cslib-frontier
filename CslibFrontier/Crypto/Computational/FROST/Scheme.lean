@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Polynomial.Modular
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
+public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Interpolation
 public import CslibFrontier.Computability.Probabilistic.Oracle
 public import CslibFrontier.Crypto.Computational.SchnorrProtocol
@@ -40,12 +41,33 @@ Shamir-threshold completeness bridges for **FROST** (Komlo and Goldberg, SAC 202
   `lagrangeWeightNat` in `CslibFrontier.Crypto.Computational.DiscreteLog.Interpolation`.
 * Here `threshold` denotes the minimum quorum size (`1 ≤ threshold ≤ parties`), so the Shamir
   sharing polynomial has degree `< threshold` (that is, `threshold - 1` in `Shamir.Params`).
+* Honest key generation (`frostKeyGen`) draws the secret constant term and (for `threshold ≥ 2`)
+  the leading Shamir coefficient via `PrimeOrderGroupFamily.sampleNonzeroExp` (nonzero scalars in
+  `{1, ..., q - 1}`, approximately uniform up to the `1 / 2 ^ n` modular-reduction bias quantified
+  by `PrimeOrderGroupFamily.closeTo_sampleNonzeroExp_units`), draws the `threshold - 2` middle
+  coefficients via `PrimeOrderGroupFamily.sampleExp` (approximately uniform in `{0, ..., q - 1}` up
+  to `1 / 2 ^ n` bias), and draws the fallback public key on invalid parameters via
+  `PrimeOrderGroupFamily.nonzeroSigKeyGen`. Forcing `c_{t-1} ≠ 0` departs from unconstrained Shamir
+  secret sharing (RFC 9591, Appendix C.1), trading exact `(threshold - 1)`-secrecy for exact degree
+  `threshold - 1` at a `1 / q` statistical-distance cost.
+* Honest signing nonces `(d_i, e_i)` in `frostSignSession` are drawn via
+  `PrimeOrderGroupFamily.sampleNonzeroExp` in the same way (nonzero scalars in `{1, ..., q - 1}`,
+  within statistical distance `1 / 2 ^ n` of uniform units).
 * Random-oracle queries `H_bind` and `H_sig` are multiplexed onto a single shared word random
   oracle via explicit domain-separation tags `false` (`frostBindPayload`) and `true`
   (`frostSigPayload`).
-* Incoming corrupted round-1 commitments in a signing session are validated using an external
-  polynomial-time group-membership predicate `isElem : F.Desc × List Bool → Bool` characterizing
-  `Set.range (F.encode d)`.
+* Incoming corrupted round-1 commitments in a signing session and individual shares in
+  `frostVerifyShareWord` are validated using an external polynomial-time group-membership predicate
+  `isElem : F.Desc × List Bool → Bool` characterizing `Set.range (F.encode d)`.
+* Aggregate verification (`frostVerifyWord`, RFC 9591 Section 6 / Appendix B with Section 3.1
+  canonical scalar validation) does not yet take an `isElem` predicate: callers must supply a
+  canonical public key `pk ∈ Set.range (F.encode d)` because `pk != F.encode d 0` rejects only the
+  canonical identity word, not trailing-zero aliases, `[]`, or non-subgroup encodings (adding an
+  `isElem (d, pk)` parameter to `frostVerifyWord` is tracked under `#5293`). Both
+  `vk = F.encode d 0` (in `frostVerifyShareWord`) and `R = F.encode d 0` (in `frostVerifyWord`)
+  remain accepted because both occur in honest support (`f(i + 1) = 0` and
+  `∑ (D_i + ρ_i • E_i) = 0`), preserving probability-1 completeness (unlike RFC 9591 Section 3.1
+  `SerializeElement`/`DeserializeElement`).
 * The signing oracle `frostSignSession` models a **single-round, session-scoped non-concurrent**
   trusted-dealer FROST signing query `(quorum, msg, corruptCommits)` returning all honest partial
   commitments and partial signatures at once. Static-corruption single-round EUF-CMA security
@@ -56,13 +78,13 @@ Shamir-threshold completeness bridges for **FROST** (Komlo and Goldberg, SAC 202
 ## Main definitions
 
 * `Cslib.Crypto.PrimeOrderGroupFamily.FROSTCommitWord`, `FROSTSignReq`, `FROSTShareReply`,
-  `decFROSTCommitWord`, `decFROSTSignReq`: word-level wire and interface types with encodings and
-  total decoders.
+  `decFROSTCommitWord`, `decFROSTSignReq`, `encFROSTSignReply`: word-level wire and interface types
+  with encodings and total decoders.
 * `Cslib.Crypto.PrimeOrderGroupFamily.frostBindPayload`, `frostSigPayload`: domain-separated
   and injective random-oracle inputs for binding factors and signature challenges.
 * `Cslib.Crypto.PrimeOrderGroupFamily.frostLagrangeWeight`: word-level Shamir Lagrange weights.
-* `Cslib.Crypto.PrimeOrderGroupFamily.frostKeyGen`, `frostCommitPair`,
-  `frostBoundCommitWord`, `frostGroupCommitWord`, `frostPartialSignWord`,
+* `Cslib.Crypto.PrimeOrderGroupFamily.frostParamsValid`, `frostKeyGen`, `frostCommitPair`,
+  `frostCommitValid`, `frostBoundCommitWord`, `frostGroupCommitWord`, `frostPartialSignWord`,
   `frostVerifyShareWord`, `frostAggregateWord`, `frostVerifyWord`, `frostSignSession`: word-level
   FROST algorithms and certificates.
 
@@ -72,6 +94,16 @@ Shamir-threshold completeness bridges for **FROST** (Komlo and Goldberg, SAC 202
   `Cslib.Crypto.PrimeOrderGroupFamily.isOraclePPTOn_frostVerifyWord`,
   `Cslib.Crypto.PrimeOrderGroupFamily.isOraclePPTOn_frostSignSession`: native strict PPT /
   oracle-PPT certificates.
+* `Cslib.Crypto.PrimeOrderGroupFamily.frostKeyGen_pk_ne_zero`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.frostKeyGen_invalid_params_empty_shares`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.frostKeyGen_not_constant_shares`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.frostVerifyShareWord_eq_false_of_noncanonical_scalar`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.frostVerifyShareWord_eq_false_of_invalid_commit`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.frostVerifyWord_noncanonical_eq_false`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.frostSignSession_rejects_malformed_req`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.frostSignSession_honest_commits_nonidentity`:
+  canonical scalar/framing rejection, non-identity commitment and public-key invariants, and
+  parameter-validity / non-constant sharing guarantees.
 * `Cslib.Crypto.PrimeOrderGroupFamily.frost_honest_completeness`: honest key generation,
   quorum signing, aggregation, and aggregate verification accept with probability `1` against the
   lazy shared ROM.
@@ -81,7 +113,9 @@ Shamir-threshold completeness bridges for **FROST** (Komlo and Goldberg, SAC 202
 * C. Komlo, I. Goldberg, *FROST: Flexible Round-Optimized Schnorr Threshold Signatures*, SAC 2020
   (§§2.1, 4 for quorum and Shamir interpolation setup; §6.1 for correctness).
 * RFC 9591, *The Flexible Round-Optimized Schnorr Threshold (FROST) Protocol for Two-Round
-  Schnorr Signatures*, Section 5 (<https://www.rfc-editor.org/rfc/rfc9591.html#section-5>).
+  Schnorr Signatures*, Section 3.1 (prime-order group serialization), Section 5 (two-round signing
+  protocol), Section 6 and Appendix B (prime-order Schnorr signature verification), and Appendix C.1
+  (Shamir secret sharing) (<https://www.rfc-editor.org/rfc/rfc9591.html>).
 * D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*, Version 0.6, Section 22.1.
 -/
 
@@ -150,6 +184,11 @@ structure FROSTShareReply where
 /-- Framing encoding of `FROSTShareReply`. -/
 enc_structure encFROSTShareReply : FROSTShareReply where
   party : encNat, commit : encFROSTCommitWord, response : encBits
+
+/-- Framing encoding of an optional list of honest `FROSTShareReply` values returned by
+`frostSignSession`: wire layout `none ↦ []`, `some rs ↦ true :: encList encFROSTShareReply rs`. -/
+abbrev encFROSTSignReply : Option (List FROSTShareReply) ↪ List Bool :=
+  encSilentOption (encList encFROSTShareReply)
 
 variable (F : PrimeOrderGroupFamily)
 
@@ -230,25 +269,138 @@ theorem shamirNodes_nodup_zmod {q : ℕ} {nodes : List ℕ}
 
 /-! ### 3. Word-level FROST algorithms and certificates -/
 
-/-- Honest Shamir-threshold FROST key generation on `(n, d, parties, threshold)`: samples
-`threshold` coefficients via `sampleExp` to define a sharing polynomial `f` of degree
-`< threshold`, and returns `(pk, vks, shares)` with `pk = f(0) • g`,
-`shares = [f(1), …, f(parties)]`, and `vks = [f(1) • g, …, f(parties) • g]`. -/
+/-- Parameter validity predicate for word-level FROST key generation and signing: requires
+`1 ≤ threshold ≤ parties < F.order d` so the threshold is positive, the quorum size is feasible,
+and party evaluation points `1, …, parties` stay distinct from `0` modulo `F.order d`. -/
+def frostParamsValid (d : F.Desc) (parties threshold : ℕ) : Bool :=
+  decide (1 ≤ threshold) && decide (threshold ≤ parties) && decide (parties < F.order d)
+
+/-- `frostParamsValid` holds iff `1 ≤ threshold ≤ parties < F.order d`. -/
+theorem frostParamsValid_iff (d : F.Desc) (parties threshold : ℕ) :
+    F.frostParamsValid d parties threshold = true ↔
+      1 ≤ threshold ∧ threshold ≤ parties ∧ parties < F.order d := by
+  simp only [frostParamsValid, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+
+/-- `frostParamsValid` is computable in polynomial time from unary `parties`, `threshold`. -/
+@[fun_prop]
+theorem computableInPolyTime_frostParamsValid {α : Type} {enc : α ↪ List Bool}
+    {d : α → F.Desc} {parties threshold : α → ℕ}
+    (hd : ComputableInPolyTime d enc F.encDesc)
+    (hp : ComputableInPolyTime parties enc encUnary)
+    (ht : ComputableInPolyTime threshold enc encUnary) :
+    ComputableInPolyTime (fun a => F.frostParamsValid (d a) (parties a) (threshold a))
+      enc encBool := by
+  have _ : ComputableInPolyTime (fun a => decide (1 ≤ threshold a)) enc encBool :=
+    ComputableInPolyTime.unary_le' (.const 1) ht
+  have _ : ComputableInPolyTime (fun a => decide (threshold a ≤ parties a)) enc encBool :=
+    ComputableInPolyTime.unary_le' ht hp
+  have _ : ComputableInPolyTime (fun a => decide (parties a < F.order (d a))) enc encBool :=
+    ComputableInPolyTime.binary_lt'
+      (ComputableInPolyTime.unary_to_binary.comp hp) (F.computableInPolyTime_order.comp hd)
+  realize_ppt [frostParamsValid]
+
+/-- Honest Shamir-threshold FROST key generation on `(n, d, parties, threshold)`: when
+`F.frostParamsValid d parties threshold` (`1 ≤ threshold ≤ parties < F.order d`), samples a
+nonzero master secret `c₀ ∈ {1, …, q - 1}` via `F.sampleNonzeroExp` and, for `threshold ≥ 2`,
+`threshold - 2` approximately uniform (up to `1 / 2 ^ n` bias) middle coefficients via
+`F.sampleExp` together with a nonzero leading coefficient `c_{t-1} ∈ {1, …, q - 1}` via
+`F.sampleNonzeroExp` so `sk ≠ 0` and the sharing polynomial `f` has exact degree `threshold - 1`
+(never constant when `2 ≤ threshold`), returning `(pk, vks, shares)` with `pk = f(0) • g`,
+`shares = [f(1), …, f(parties)]`, and `vks = [f(1) • g, …, f(parties) • g]`.
+On invalid parameters (`threshold = 0`, `parties < threshold`, or `F.order d ≤ parties`), draws a
+fresh nonzero `pk` via `F.nonzeroSigKeyGen` with empty `vks = []` and `shares = []` so neither
+`pk = encode d 0` nor wraparound share leakage occurs. -/
 noncomputable def frostKeyGen (n : ℕ) (d : F.Desc) (parties threshold : ℕ) :
     ProbComp (List Bool × List (List Bool) × List ℕ) := do
-  let coeffs ← OracleComp.replicate threshold (F.sampleExp n d)
-  let sk := coeffs.headD 0 % F.order d
-  let pk := F.smul (d, sk, F.encode d (F.generator d))
-  let shares := (List.range parties).map fun i =>
-    Polynomial.evalCoeffListMod (F.order d) (i + 1) coeffs
-  let vks := shares.map fun s => F.smul (d, s, F.encode d (F.generator d))
-  return (pk, vks, shares)
+  if F.frostParamsValid d parties threshold then
+    let c0 ← F.sampleNonzeroExp n d
+    let coeffs ←
+      (if threshold = 1 then
+        pure [c0]
+      else do
+        let mid ← OracleComp.replicate (threshold - 2) (F.sampleExp n d)
+        let cLast ← F.sampleNonzeroExp n d
+        pure (c0 :: (mid ++ [cLast])))
+    let sk := coeffs.headD 0 % F.order d
+    let pk := F.smul (d, sk, F.encode d (F.generator d))
+    let shares := (List.range parties).map fun i =>
+      Polynomial.evalCoeffListMod (F.order d) (i + 1) coeffs
+    let vks := shares.map fun s => F.smul (d, s, F.encode d (F.generator d))
+    return (pk, vks, shares)
+  else
+    let (pk, _) ← F.nonzeroSigKeyGen n d
+    return (pk, [], [])
 
 theorem isPPTOn_frostKeyGen :
     IsPPTOn (encProd encUnary (encProd F.encDesc (encProd encUnary encUnary)))
       (encProd encBits (encProd (encList encBits) (encList encNat)))
       (fun p : ℕ × F.Desc × ℕ × ℕ => F.frostKeyGen p.1 p.2.1 p.2.2.1 p.2.2.2) := by
-  realize_ppt [frostKeyGen]
+  let E := encProd encUnary (encProd F.encDesc (encProd encUnary encUnary))
+  unfold frostKeyGen
+  refine IsPPTOn.ite (by realize_ppt) ?_ ?_
+  · refine (F.isPPTOn_sampleNonzeroExp (encIn := E) (by fun_prop) (by fun_prop)).bind_with ?_
+    let E1 := encProd E encNat
+    have hcoeffs : IsPPTOn E1 (encList encNat) (fun s : (ℕ × F.Desc × ℕ × ℕ) × ℕ =>
+        if s.1.2.2.2 = 1 then pure [s.2]
+        else do
+          let mid ← OracleComp.replicate (s.1.2.2.2 - 2) (F.sampleExp s.1.1 s.1.2.1)
+          let cLast ← F.sampleNonzeroExp s.1.1 s.1.2.1
+          pure (s.2 :: (mid ++ [cLast]))) := by
+      have hcond : ComputableInPolyTime (fun s : (ℕ × F.Desc × ℕ × ℕ) × ℕ =>
+          decide (s.1.2.2.2 = 1)) E1 encBool :=
+        ComputableInPolyTime.decide_eq' (encA := E1) (encB := encUnary) (by fun_prop) (.const 1)
+      refine IsPPTOn.ite hcond (by realize_ppt) ?_
+      have hsub : ComputableInPolyTime (fun s : (ℕ × F.Desc × ℕ × ℕ) × ℕ => s.1.2.2.2 - 2)
+          E1 encUnary :=
+        ComputableInPolyTime.unary_sub' (by fun_prop) (.const 2)
+      have hrep : IsPPTOn E1 (encList encNat)
+          (fun s : (ℕ × F.Desc × ℕ × ℕ) × ℕ =>
+            OracleComp.replicate (s.1.2.2.2 - 2) (F.sampleExp s.1.1 s.1.2.1)) :=
+        IsPPTOn.replicate (F.isPPTOn_sampleExp (by fun_prop) (by fun_prop)) hsub
+      refine hrep.bind_with ?_
+      refine (F.isPPTOn_sampleNonzeroExp (by fun_prop) (by fun_prop)).bind_with ?_
+      realize_ppt
+    refine hcoeffs.bind_with ?_
+    realize_ppt
+  · realize_ppt
+
+/-- Every public key in the support of `frostKeyGen` is non-identity (`pk ≠ F.encode d 0`),
+including on invalid `(parties, threshold)` inputs such as `threshold = 0`. -/
+theorem frostKeyGen_pk_ne_zero (n : ℕ) (d : F.Desc) (parties threshold : ℕ)
+    {pk : List Bool} {vks : List (List Bool)} {shares : List ℕ}
+    (hkey : (pk, vks, shares) ∈ (ProbComp.eval (F.frostKeyGen n d parties threshold)).support) :
+    pk ≠ F.encode d 0 := by
+  by_cases hpv : F.frostParamsValid d parties threshold = true
+  · supp_cases hkey [frostKeyGen, hpv, ↓reduceIte]
+    rename_i c0 hc0 coeffs hcoeffs
+    have hlt := (F.mem_support_sampleNonzeroExp n d hc0).2
+    have hhead : coeffs.headD 0 = c0 := by
+      split_ifs at hcoeffs
+      · supp_cases hcoeffs
+        rfl
+      · supp_cases hcoeffs
+        rfl
+    rw [hhead, Nat.mod_eq_of_lt hlt, F.smul_encode]
+    exact fun h => F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hc0
+      (F.smul_generator_injective d ((F.encode_injective d h).trans (zero_smul _ _).symm))
+  · supp_cases hkey [frostKeyGen, Bool.eq_false_iff.mpr hpv, Bool.false_eq_true, ↓reduceIte]
+    rename_i p hp
+    obtain ⟨α, hα, hpk, -⟩ := F.mem_support_eval_nonzeroSigKeyGen n d hp
+    rw [hpk]
+    exact fun h => hα
+      (F.smul_generator_injective d ((F.encode_injective d h).trans (zero_smul _ _).symm))
+
+/-- On invalid parameters (`F.frostParamsValid d parties threshold = false`, e.g., `threshold = 0`,
+`parties < threshold`, or `F.order d ≤ parties`), `frostKeyGen` emits no shares or verification
+keys and never emits the identity public key. -/
+theorem frostKeyGen_invalid_params_empty_shares (n : ℕ) (d : F.Desc) (parties threshold : ℕ)
+    (hinv : F.frostParamsValid d parties threshold = false)
+    {pk : List Bool} {vks : List (List Bool)} {shares : List ℕ}
+    (hkey : (pk, vks, shares) ∈ (ProbComp.eval (F.frostKeyGen n d parties threshold)).support) :
+    pk ≠ F.encode d 0 ∧ vks = [] ∧ shares = [] := by
+  refine ⟨F.frostKeyGen_pk_ne_zero n d parties threshold hkey, ?_⟩
+  supp_cases hkey [frostKeyGen, hinv, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨rfl, rfl⟩
 
 /-- Word-level round-1 commitment pair `(d • g, e • g)`. -/
 def frostCommitPair (d : F.Desc) (dNonce eNonce : ℕ) : FROSTCommitWord :=
@@ -270,6 +422,35 @@ theorem computableInPolyTime_frostCommitPair {α : Type} {enc : α ↪ List Bool
       enc encFROSTCommitWord := by
   realize_ppt [frostCommitPair]
 
+/-- Validate that a FROST round-1 commitment pair `(D_i, E_i)` consists of canonical non-identity
+group-element encodings accepted by `isElem`. -/
+def frostCommitValid (isElem : F.Desc × List Bool → Bool) (d : F.Desc)
+    (cp : FROSTCommitWord) : Bool :=
+  isElem (d, cp.D) && (cp.D != F.encode d 0) &&
+    isElem (d, cp.E) && (cp.E != F.encode d 0)
+
+/-- On canonical encoded commitments, `frostCommitValid` holds iff both elements are
+non-identity. -/
+theorem frostCommitValid_encode_iff {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
+    (d : F.Desc) (cp : CommitPair (F.Carrier d)) :
+    F.frostCommitValid isElem d ⟨F.encode d cp.D, F.encode d cp.E⟩ = true ↔
+      cp.D ≠ 0 ∧ cp.E ≠ 0 := by
+  simp only [frostCommitValid, Bool.and_eq_true, (hmem d _).mpr ⟨cp.D, rfl⟩,
+    (hmem d _).mpr ⟨cp.E, rfl⟩, true_and, and_true, bne_iff_ne, ne_eq,
+    (F.encode_injective d).eq_iff]
+
+/-- `frostCommitValid` is computable in polynomial time when `isElem` is. -/
+@[fun_prop]
+theorem computableInPolyTime_frostCommitValid {α : Type} {enc : α ↪ List Bool}
+    {isElem : F.Desc × List Bool → Bool}
+    (hisElem : ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool)
+    {d : α → F.Desc} {cp : α → FROSTCommitWord}
+    (hd : ComputableInPolyTime d enc F.encDesc)
+    (hcp : ComputableInPolyTime cp enc encFROSTCommitWord) :
+    ComputableInPolyTime (fun a => F.frostCommitValid isElem (d a) (cp a)) enc encBool := by
+  realize_ppt [frostCommitValid]
+
 /-- Word-level bound commitment `D + rho • E`. -/
 def frostBoundCommitWord (d : F.Desc) (cp : FROSTCommitWord) (rho : ℕ) : List Bool :=
   F.add (d, cp.D, F.smul (d, rho, cp.E))
@@ -279,9 +460,10 @@ theorem frostBoundCommitWord_encode (d : F.Desc) (cp : CommitPair (F.Carrier d))
       F.encode d (boundCommit cp (rho : ZMod (F.order d))) := by
   simp [frostBoundCommitWord, boundCommit, F.smul_encode, F.add_encode]
 
-/-- Aggregate group commitment word `∑ (D_i + rho_i • E_i)` over pairs `(commit, rho)`.
+/-- Totalized aggregate group commitment word `∑ (D_i + rho_i • E_i)` over pairs `(commit, rho)`.
 Guards every step with `isElem` so `ComputableInPolyTime` holds on arbitrary input words while
-matching exact group addition on canonical inputs. -/
+matching exact group addition on canonical inputs; non-canonical pairs are skipped (treated as `0`)
+and must be rejected upfront by `frostCorruptCommitsValid` / `frostVerifyShareWord`. -/
 def frostGroupCommitWord (isElem : F.Desc × List Bool → Bool) (d : F.Desc)
     (items : List (FROSTCommitWord × ℕ)) : List Bool :=
   items.foldl (fun acc (cp, rho) =>
@@ -363,19 +545,56 @@ theorem frostPartialSignWord_encode (d : F.Desc) (dNonce eNonce rho lam share c 
   simp only [frostPartialSignWord, encScalar, Function.Embedding.coeFn_mk, encNat_apply,
     partialSign, effectiveNonce, ← ZMod.val_natCast, Nat.cast_add, Nat.cast_mul]
 
-/-- Word-level individual share verification reusing `F.encodeSchnorrVerify`: checks
+/-- Word-level individual share verification reusing `F.encodeSchnorrVerify`: checks that
+`(cp.D, cp.E)` are canonical non-identity group elements (`frostCommitValid`), `vk` is a canonical
+group element (`isElem`), `zWord` is a canonical scalar encoding below `F.order d`, and
 `boundCommit cp rho = z • g - (c * lam) • vk`. -/
-def frostVerifyShareWord (d : F.Desc) (cp : FROSTCommitWord) (rho lam c : ℕ)
-    (vk zWord : List Bool) : Bool :=
-  F.encodeSchnorrVerify d vk (F.frostBoundCommitWord d cp rho) ((c * lam).bits) zWord
+def frostVerifyShareWord (isElem : F.Desc × List Bool → Bool) (d : F.Desc)
+    (cp : FROSTCommitWord) (rho lam c : ℕ) (vk zWord : List Bool) : Bool :=
+  F.frostCommitValid isElem d cp && isElem (d, vk) &&
+    ((ofBits zWord % F.order d).bits == zWord) &&
+    F.encodeSchnorrVerify d vk (F.frostBoundCommitWord d cp rho) ((c * lam).bits) zWord
 
-theorem frostVerifyShareWord_encode_iff (d : F.Desc) (cp : CommitPair (F.Carrier d))
+theorem frostVerifyShareWord_encode_iff {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d))
+    (d : F.Desc) (cp : CommitPair (F.Carrier d))
     (rho lam c : ℕ) (vk : F.Carrier d) (z : ZMod (F.order d)) :
-    F.frostVerifyShareWord d ⟨F.encode d cp.D, F.encode d cp.E⟩ rho lam c (F.encode d vk)
+    F.frostVerifyShareWord isElem d ⟨F.encode d cp.D, F.encode d cp.E⟩ rho lam c (F.encode d vk)
         z.val.bits = true ↔
-      verifyShare (F.generator d) cp rho lam c vk z := by
-  simp [frostVerifyShareWord, frostBoundCommitWord_encode, (F.encode_injective d).eq_iff,
-    ofBits_bits, verifyShare, eq_sub_iff_add_eq, eq_comm]
+      cp.D ≠ 0 ∧ cp.E ≠ 0 ∧ verifyShare (F.generator d) cp rho lam c vk z := by
+  have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
+  simp only [frostVerifyShareWord, Bool.and_eq_true, F.frostCommitValid_encode_iff hmem,
+    (hmem d _).mpr ⟨vk, rfl⟩, and_true, ofBits_bits, Nat.mod_eq_of_lt z.val_lt, beq_self_eq_true,
+    frostBoundCommitWord_encode, F.encodeSchnorrVerify_encode, decide_eq_true_eq,
+    (F.encode_injective d).eq_iff, ZMod.natCast_zmod_val, Nat.cast_mul, verifyShare,
+    eq_sub_iff_add_eq, and_assoc]
+  exact and_congr_right fun _ => and_congr_right fun _ => eq_comm
+
+/-- `frostVerifyShareWord` rejects any share response `zWord` whose binary value is not in
+`{0, …, F.order d - 1}` or is not canonically encoded without trailing zeros. -/
+theorem frostVerifyShareWord_eq_false_of_noncanonical_scalar
+    (isElem : F.Desc × List Bool → Bool) (d : F.Desc) (cp : FROSTCommitWord) (rho lam c : ℕ)
+    (vk zWord : List Bool) (hbad : F.order d ≤ ofBits zWord ∨ (ofBits zWord).bits ≠ zWord) :
+    F.frostVerifyShareWord isElem d cp rho lam c vk zWord = false := by
+  have hne : ((ofBits zWord % F.order d).bits == zWord) = false := by
+    refine beq_false_of_ne fun h => ?_
+    rcases hbad with hge | hnc
+    · have hval := congrArg ofBits h
+      rw [ofBits_bits] at hval
+      have hlt : ofBits zWord % F.order d < F.order d := Nat.mod_lt _ (F.prime_order d).pos
+      omega
+    · have hval := congrArg ofBits h
+      rw [ofBits_bits] at hval
+      exact hnc (hval ▸ h)
+  simp only [frostVerifyShareWord, hne, Bool.and_false, Bool.false_and]
+
+/-- `frostVerifyShareWord` rejects any commitment pair failing `frostCommitValid` (non-canonical,
+non-subgroup, or identity commitments). -/
+theorem frostVerifyShareWord_eq_false_of_invalid_commit
+    (isElem : F.Desc × List Bool → Bool) (d : F.Desc) (cp : FROSTCommitWord) (rho lam c : ℕ)
+    (vk zWord : List Bool) (hbad : F.frostCommitValid isElem d cp = false) :
+    F.frostVerifyShareWord isElem d cp rho lam c vk zWord = false := by
+  simp only [frostVerifyShareWord, hbad, Bool.false_and]
 
 /-- Word-level aggregate signature `(R, (∑ z_i) % q)` encoded as `encProd encBits encBits`. -/
 def frostAggregateWord (d : F.Desc) (R : List Bool) (zs : List (List Bool)) : List Bool :=
@@ -396,22 +615,40 @@ theorem frostAggregateWord_encode (d : F.Desc) (R : F.Carrier d) (zs : List (ZMo
       simp [ofBits_bits, add_assoc]
   simp [frostAggregateWord, encScalar, encNat_apply, hfold 0 (F.prime_order d).pos]
 
-/-- Word-level FROST verification in the ROM: decodes `(R, z)` via the total pair decoder, queries
-`H_sig(R, pk, msg)` truncated to `width` bits, and checks `F.encodeSchnorrVerify`. -/
+/-- Word-level FROST verification in the ROM (RFC 9591, Section 6 and Appendix B for prime-order
+Schnorr verification; Section 3.1 for canonical scalar encoding): checks `pk != F.encode d 0`,
+canonical framing `encProd encBits encBits (R, z)`, and canonical scalar `z < F.order d`, then
+queries `H_sig(R, pk, msg)` truncated to `width` bits and checks `F.encodeSchnorrVerify`.
+Callers must supply a canonical public key `pk ∈ Set.range (F.encode d)`: the guard
+`pk != F.encode d 0` rejects only the canonical identity word (not trailing-zero aliases, `[]`, or
+non-subgroup keys; adding an `isElem (d, pk)` parameter to `frostVerifyWord` is tracked under
+`#5293`). Both `vk = F.encode d 0` (in `frostVerifyShareWord`) and `R = F.encode d 0` (here) remain
+accepted because both occur in honest support (`f(i + 1) = 0` and `∑ (D_i + ρ_i • E_i) = 0`),
+preserving probability-1 completeness (unlike RFC 9591 Section 3.1
+`SerializeElement`/`DeserializeElement`). -/
 def frostVerifyWord (d : F.Desc) (width : ℕ) (pk msg sig : List Bool) :
     FunctionOracleComp Unit Bool := do
   let tz := (Decoder.bits.pair Decoder.bits).decode sig
-  let c ← List.take width <$> ProbOracleComp.query ((), F.frostSigPayload d tz.1 pk msg)
-  return F.encodeSchnorrVerify d pk tz.1 c tz.2
+  if pk != F.encode d 0 && encProd encBits encBits tz == sig &&
+      ((ofBits tz.2 % F.order d).bits == tz.2) then
+    let c ← List.take width <$> ProbOracleComp.query ((), F.frostSigPayload d tz.1 pk msg)
+    return F.encodeSchnorrVerify d pk tz.1 c tz.2
+  else
+    return false
 
 theorem isOraclePPTOn_frostVerifyWord :
     IsOraclePPTOn
       (encProd F.encDesc (encProd encUnary (encProd encBits (encProd encBits encBits))))
       encBool (fun p : F.Desc × ℕ × List Bool × List Bool × List Bool =>
         F.frostVerifyWord p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2) := by
-  realize_ppt [frostVerifyWord]
+  have _ : ComputableInPolyTime
+      (fun w : List Bool => encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode w))
+      encBits encBits :=
+    (Decoder.bits.pair Decoder.bits).computableInPolyTime.encoding_comp
+  unfold frostVerifyWord
+  exact IsOraclePPTOn.ite (by realize_ppt) (by realize_ppt) (by realize_ppt)
 
-theorem frostVerifyWord_encode_eq (d : F.Desc) (width : ℕ) (pk : F.Carrier d)
+theorem frostVerifyWord_encode_eq (d : F.Desc) (width : ℕ) (pk : F.Carrier d) (hpk : pk ≠ 0)
     (msg : List Bool) (sig : Sig (F.Carrier d) (F.order d)) {Store : Type}
     (handler : Unit × List Bool → StateT Store PMF (List Bool)) (st : Store)
     (cBits : List Bool) (store' : Store)
@@ -427,24 +664,69 @@ theorem frostVerifyWord_encode_eq (d : F.Desc) (width : ℕ) (pk : F.Carrier d)
               (ofBits (cBits.take width) : ZMod (F.order d))
             else 0)
           pk msg sig), store') := by
-  simp only [frostVerifyWord, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
-    ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hdet, _root_.PMF.pure_map,
-    _root_.PMF.pure_bind, (Decoder.bits.pair Decoder.bits).decode_enc, encScalar,
-    Function.Embedding.coeFn_mk, encNat_apply]
+  have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
+  have hpkNe : (F.encode d pk != F.encode d 0) = true :=
+    bne_iff_ne.mpr fun h => hpk (F.encode_injective d h)
+  simp only [frostVerifyWord, (Decoder.bits.pair Decoder.bits).decode_enc, encScalar,
+    Function.Embedding.coeFn_mk, encNat_apply, hpkNe, beq_self_eq_true, ofBits_bits,
+    Nat.mod_eq_of_lt sig.z.val_lt, Bool.and_self, ↓reduceIte, ProbOracleComp.runWith_bind,
+    ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hdet,
+    _root_.PMF.pure_map, _root_.PMF.pure_bind, Prod.map, id_eq]
   congr 2
-  simp [(F.encode_injective d).eq_iff, ofBits_bits, verify, eq_sub_iff_add_eq, eq_comm]
+  simp only [F.encodeSchnorrVerify_encode, (F.encode_injective d).eq_iff, ofBits_bits,
+    ZMod.natCast_zmod_val, verify, ↓reduceIte, and_self, eq_sub_iff_add_eq, eq_comm]
+
+/-- `frostVerifyWord` short-circuits to `false` (without querying the random oracle) whenever `pk`
+is the group identity, `sig` is not canonically framed as `encProd encBits encBits`, or its decoded
+scalar fails the canonical `< F.order d` check. -/
+theorem frostVerifyWord_noncanonical_eq_false (d : F.Desc) (width : ℕ) (pk msg sig : List Bool)
+    {Store : Type} (handler : Unit × List Bool → StateT Store PMF (List Bool)) (st : Store)
+    (hbad :
+      let tz := (Decoder.bits.pair Decoder.bits).decode sig
+      pk = F.encode d 0 ∨ encProd encBits encBits tz ≠ sig ∨
+        F.order d ≤ ofBits tz.2 ∨ (ofBits tz.2).bits ≠ tz.2) :
+    ProbOracleComp.runWith handler (F.frostVerifyWord d width pk msg sig) st =
+      PMF.pure (false, st) := by
+  have hcond :
+      (let tz := (Decoder.bits.pair Decoder.bits).decode sig
+       pk != F.encode d 0 && encProd encBits encBits tz == sig &&
+         ((ofBits tz.2 % F.order d).bits == tz.2)) = false := by
+    dsimp only at hbad ⊢
+    rcases hbad with rfl | hframe | hge | hnc
+    · simp only [bne_self_eq_false, Bool.false_and]
+    · simp only [beq_false_of_ne hframe, Bool.and_false, Bool.false_and]
+    · have hne : ((ofBits ((Decoder.bits.pair Decoder.bits).decode sig).2 % F.order d).bits ==
+          ((Decoder.bits.pair Decoder.bits).decode sig).2) = false := by
+        refine beq_false_of_ne fun h => ?_
+        have hval := congrArg ofBits h
+        rw [ofBits_bits] at hval
+        have hlt := Nat.mod_lt (ofBits ((Decoder.bits.pair Decoder.bits).decode sig).2)
+          (F.prime_order d).pos
+        omega
+      simp only [hne, Bool.and_false]
+    · have hne : ((ofBits ((Decoder.bits.pair Decoder.bits).decode sig).2 % F.order d).bits ==
+          ((Decoder.bits.pair Decoder.bits).decode sig).2) = false := by
+        refine beq_false_of_ne fun h => ?_
+        have hval := congrArg ofBits h
+        rw [ofBits_bits] at hval
+        exact hnc (hval ▸ h)
+      simp only [hne, Bool.and_false]
+  simp only [frostVerifyWord]
+  dsimp only at hcond
+  simp only [hcond, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.runWith_pure]
 
 /-! ### 4. Session-scoped non-concurrent signing oracle and completeness -/
 
-/-- Check that `quorum` has no duplicates, every index lies below `parties`, and its size is in
-`[threshold, parties]`. -/
+/-- Check that `1 ≤ threshold`, `quorum` has no duplicates, every index lies below `parties`, and
+its size is in `[threshold, parties]`. -/
 def frostQuorumValid (parties threshold : ℕ) (quorum : List ℕ) : Bool :=
-  quorum.all (fun i => decide (quorum.count i = 1) && decide (i < parties)) &&
+  decide (1 ≤ threshold) &&
+    quorum.all (fun i => decide (quorum.count i = 1) && decide (i < parties)) &&
     decide (threshold ≤ quorum.length) && decide (quorum.length ≤ parties)
 
 theorem frostQuorumValid_iff (parties threshold : ℕ) (quorum : List ℕ) :
     frostQuorumValid parties threshold quorum = true ↔
-      quorum.Nodup ∧ (∀ i ∈ quorum, i < parties) ∧
+      1 ≤ threshold ∧ quorum.Nodup ∧ (∀ i ∈ quorum, i < parties) ∧
         threshold ≤ quorum.length ∧ quorum.length ≤ parties := by
   simp only [frostQuorumValid, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq,
     List.nodup_iff_count_eq_one, forall_and, and_assoc]
@@ -471,14 +753,14 @@ theorem computableInPolyTime_frostLookupCommit {α : Type} {enc : α ↪ List Bo
     ComputableInPolyTime (fun a => frostLookupCommit (cc a) (i a)) enc encFROSTCommitWord := by
   realize_ppt [frostLookupCommit]
 
-/-- Validate that every corrupted party `i ∈ quorum` (`corrupt.contains i`) has a canonical group
-commitment pair in `corruptCommits` accepted by `isElem`. -/
+/-- Validate that every corrupted party `i ∈ quorum` (`corrupt.contains i`) has a canonical
+non-identity group commitment pair in `corruptCommits` accepted by `frostCommitValid`. -/
 def frostCorruptCommitsValid (isElem : F.Desc × List Bool → Bool) (d : F.Desc)
     (corrupt quorum : List ℕ) (corruptCommits : List (ℕ × FROSTCommitWord)) : Bool :=
   quorum.all fun i =>
     if corrupt.contains i then
       match corruptCommits.lookup i with
-      | some cp => isElem (d, cp.D) && isElem (d, cp.E)
+      | some cp => F.frostCommitValid isElem d cp
       | none => false
     else true
 
@@ -552,23 +834,27 @@ theorem computableInPolyTime_frostSessionReplies {α : Type} {enc : α ↪ List 
   realize_ppt
 
 /-- Non-concurrent single-call FROST signing session oracle:
-decodes `(quorum, msg, corruptCommits)` via `decFROSTSignReq`, validates the quorum and
-corrupted commitments, samples fresh nonces for honest parties `i ∈ quorum \ corrupt`, queries
-`H_bind` for every participant in `quorum`, queries `H_sig`, and returns honest
-`(i, (D_i, E_i), z_i)` replies wrapped in `encSilentOption`. -/
+decodes `(quorum, msg, corruptCommits)` via `decFROSTSignReq`, checks canonical `encFROSTSignReq`
+framing, parameter validity (`1 ≤ threshold ≤ parties < F.order d`), non-identity canonical `pk`,
+quorum validity, and non-identity canonical corrupted commitments, samples fresh nonzero nonces in
+`{1, …, F.order d - 1}` for honest parties `i ∈ quorum \ corrupt`, queries `H_bind` for every
+participant in `quorum`, queries `H_sig`, and returns honest `(i, (D_i, E_i), z_i)` replies
+wrapped in `encSilentOption`. -/
 noncomputable def frostSignSession (isElem : F.Desc × List Bool → Bool)
     (n : ℕ) (d : F.Desc) (parties threshold width : ℕ) (pk : List Bool)
     (corrupt : List ℕ) (shares : List ℕ) (reqWord : List Bool) :
     FunctionOracleComp Unit (List Bool) := do
   let req := decFROSTSignReq.decode reqWord
-  if frostQuorumValid parties threshold req.quorum &&
+  if encFROSTSignReq req == reqWord && F.frostParamsValid d parties threshold &&
+      isElem (d, pk) && (pk != F.encode d 0) &&
+      frostQuorumValid parties threshold req.quorum &&
       F.frostCorruptCommitsValid isElem d corrupt req.quorum req.corruptCommits then
     let honest := req.quorum.filter fun i => !corrupt.contains i
     let honestNonces ← ProbOracleComp.sample
       (honest.mapM fun i => do
-        let dN ← F.sampleExp n d
-        let eN ← F.sampleExp n d
-        return (i, dN % F.order d, eN % F.order d))
+        let dN ← F.sampleNonzeroExp n d
+        let eN ← F.sampleNonzeroExp n d
+        return (i, dN, eN))
     let commitsB := F.frostSessionCommitsB d req.quorum corrupt req.corruptCommits honestNonces
     let rhoBits ← req.quorum.mapM fun i =>
       List.take width <$> ProbOracleComp.query
@@ -601,20 +887,24 @@ theorem isOraclePPTOn_frostSignSession {α : Type} {enc : α ↪ List Bool}
     IsOraclePPTOn enc encBits (fun a =>
       F.frostSignSession isElem (n a) (d a) (parties a) (threshold a) (width a)
         (pk a) (corrupt a) (shares a) (reqWord a)) := by
+  have _ : ComputableInPolyTime (fun w : List Bool => encFROSTSignReq (decFROSTSignReq.decode w))
+      encBits encBits :=
+    decFROSTSignReq.computableInPolyTime.encoding_comp
   unfold frostSignSession
   refine IsOraclePPTOn.ite (by realize_ppt) ?_ (by realize_ppt)
   let E₃ := encProd enc (encList (encProd encNat (encProd encNat encNat)))
   have hsamp : IsPPTOn enc (encList (encProd encNat (encProd encNat encNat)))
       (fun a => ((decFROSTSignReq.decode (reqWord a)).quorum.filter
         fun i => !(corrupt a).contains i).mapM fun i => do
-          let dN ← F.sampleExp (n a) (d a)
-          let eN ← F.sampleExp (n a) (d a)
-          return (i, dN % F.order (d a), eN % F.order (d a))) := by
-    have _ : IsPPTOn (encProd enc encNat) encNat (fun x : α × ℕ => F.sampleExp (n x.1) (d x.1)) :=
-      F.isPPTOn_sampleExp (hn.comp (by fun_prop)) (hd.comp (by fun_prop))
-    have _ : IsPPTOn (encProd (encProd enc encNat) encNat) encNat
-        (fun x : (α × ℕ) × ℕ => F.sampleExp (n x.1.1) (d x.1.1)) :=
-      F.isPPTOn_sampleExp (hn.comp (by fun_prop)) (hd.comp (by fun_prop))
+          let dN ← F.sampleNonzeroExp (n a) (d a)
+          let eN ← F.sampleNonzeroExp (n a) (d a)
+          return (i, dN, eN)) := by
+    have _ : IsPPTOn (encProd enc encNat) encNat (fun x : α × ℕ =>
+        F.sampleNonzeroExp (n x.1) (d x.1)) :=
+      F.isPPTOn_sampleNonzeroExp (hn.comp (by fun_prop)) (hd.comp (by fun_prop))
+    have _ : IsPPTOn (encProd (encProd enc encNat) encNat) encNat (fun x : (α × ℕ) × ℕ =>
+        F.sampleNonzeroExp (n x.1.1) (d x.1.1)) :=
+      F.isPPTOn_sampleNonzeroExp (hn.comp (by fun_prop)) (hd.comp (by fun_prop))
     realize_ppt
   refine hsamp.isOraclePPTOn.bind_with ?_
   have hbind : ComputableInPolyTime (fun s : α × List (ℕ × ℕ × ℕ) =>
@@ -631,24 +921,123 @@ theorem isOraclePPTOn_frostSignSession {α : Type} {enc : α ↪ List Bool}
     F.computableInPolyTime_frostGroupCommitWord hisElem hmem (by fun_prop) (by fun_prop)
   realize_ppt
 
-/-- Completeness helper: key tuple support characterization for `frostKeyGen`. -/
+/-- `frostSignSession` rejects any request word that is not canonically framed by `encFROSTSignReq`
+with zero random-oracle queries. -/
+theorem frostSignSession_rejects_malformed_req (isElem : F.Desc × List Bool → Bool)
+    (n : ℕ) (d : F.Desc) (parties threshold width : ℕ) (pk : List Bool)
+    (corrupt shares : List ℕ) (reqWord : List Bool)
+    {Store : Type} (handler : Unit × List Bool → StateT Store PMF (List Bool)) (st : Store)
+    (hbad : encFROSTSignReq (decFROSTSignReq.decode reqWord) ≠ reqWord) :
+    ProbOracleComp.runWith handler
+        (F.frostSignSession isElem n d parties threshold width pk corrupt shares reqWord) st =
+      PMF.pure (encFROSTSignReply none, st) := by
+  simp only [frostSignSession, beq_false_of_ne hbad, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte, ProbOracleComp.runWith_pure]
+
+/-- Completeness helper: key tuple support characterization for `frostKeyGen` on valid inputs. -/
 private theorem frostKeyGen_mem_support {n : ℕ} {d : F.Desc} {parties threshold : ℕ}
+    (hpv : F.frostParamsValid d parties threshold = true)
     {pk : List Bool} {vks : List (List Bool)} {shares : List ℕ}
     (hkey : (pk, vks, shares) ∈ (ProbComp.eval (F.frostKeyGen n d parties threshold)).support) :
     ∃ coeffs : List ℕ, coeffs.length = threshold ∧
       let f : Polynomial (ZMod (F.order d)) := Polynomial.ofCoeffList (coeffs.map Nat.cast)
+      (2 ≤ threshold → f.coeff (threshold - 1) ≠ 0) ∧
       pk = F.encode d (f.eval 0 • F.generator d) ∧
       shares.length = parties ∧
       (∀ i < parties, (shares.getD i 0 : ZMod (F.order d)) = f.eval (i + 1 : ZMod (F.order d))) ∧
       vks = shares.map fun (s : ℕ) => F.encode d ((s : ZMod (F.order d)) • F.generator d) := by
   have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
-  supp_cases hkey [frostKeyGen]
-  rename_i coeffs hcoeffs
-  refine ⟨coeffs, ((ProbComp.mem_support_replicate_iff _ _ _).mp hcoeffs).1, ?_, by simp,
+  obtain ⟨h1t, -, -⟩ := (F.frostParamsValid_iff d parties threshold).mp hpv
+  supp_cases hkey [frostKeyGen, hpv, ↓reduceIte]
+  rename_i c0 _ coeffs hcoeffs
+  have hspec : coeffs.length = threshold ∧
+      (2 ≤ threshold → (coeffs.getD (threshold - 1) 0 : ZMod (F.order d)) ≠ 0) := by
+    split_ifs at hcoeffs with ht1
+    · supp_cases hcoeffs
+      exact ⟨by simp [ht1], fun h2 => absurd ht1 (by omega)⟩
+    · supp_cases hcoeffs
+      rename_i mid hmid cLast hcLast
+      have hmidLen := ((ProbComp.mem_support_replicate_iff _ _ _).mp hmid).1
+      refine ⟨by simp only [List.length_cons, List.length_append, List.length_nil, hmidLen]
+                 omega, fun h2 => ?_⟩
+      have hidx : threshold - 1 = mid.length + 1 := by omega
+      have hget : (c0 :: (mid ++ [cLast])).getD (threshold - 1) 0 = cLast := by
+        rw [hidx, List.getD_eq_getElem?_getD, List.getElem?_cons_succ,
+          List.getElem?_append_right (le_refl _), Nat.sub_self]
+        rfl
+      rw [hget]
+      exact F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hcLast
+  obtain ⟨hlen, hlead⟩ := hspec
+  refine ⟨coeffs, hlen, ?_, ?_, by simp,
     fun i hi => by simp [List.getD_eq_getElem?_getD, hi, Polynomial.natCast_evalCoeffListMod],
     by simp [F.smul_encode]⟩
-  rw [Polynomial.ofCoeffList_eq_C_headD_add_X_mul_tail]
-  cases coeffs <;> simp [F.smul_encode]
+  · intro h2
+    rw [Polynomial.coeff_ofCoeffList, List.getD_eq_getElem?_getD, List.getElem?_map]
+    have hlt : threshold - 1 < coeffs.length := by omega
+    simpa only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.map_some,
+      Option.getD_some] using hlead h2
+  · rw [Polynomial.ofCoeffList_eq_C_headD_add_X_mul_tail]
+    cases coeffs with
+    | nil =>
+      simp only [List.length_nil] at hlen
+      omega
+    | cons a as => simp [F.smul_encode]
+
+/-- For valid thresholds `2 ≤ threshold ≤ parties < F.order d`, `frostKeyGen` never outputs a
+constant share vector `List.replicate parties a` (ruling out constant sharing polynomials that
+would leak the master secret to a single party, by sampling `c_{t-1} ∈ {1, …, q - 1}` at a
+`1 / q` statistical-distance departure from unconstrained Shamir sharing in RFC 9591
+Appendix C.1). -/
+theorem frostKeyGen_not_constant_shares (n : ℕ) (d : F.Desc) (parties threshold : ℕ)
+    (ht2 : 2 ≤ threshold) (htp : threshold ≤ parties) (hp : parties < F.order d)
+    (pk : List Bool) (vks : List (List Bool)) (a : ℕ) :
+    (pk, vks, List.replicate parties a) ∉
+      (ProbComp.eval (F.frostKeyGen n d parties threshold)).support := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  intro hkey
+  have hpv : F.frostParamsValid d parties threshold = true :=
+    (F.frostParamsValid_iff d parties threshold).mpr ⟨by omega, htp, hp⟩
+  obtain ⟨coeffs, hlen, hlead, -, -, hsh, -⟩ := F.frostKeyGen_mem_support hpv hkey
+  set f : Polynomial (ZMod (F.order d)) := Polynomial.ofCoeffList (coeffs.map Nat.cast)
+  set g : Polynomial (ZMod (F.order d)) := f - Polynomial.C (a : ZMod (F.order d))
+  have hg_ne : g ≠ 0 := by
+    intro hg0
+    have hcoeff : g.coeff (threshold - 1) = f.coeff (threshold - 1) := by
+      simp only [g, Polynomial.coeff_sub, Polynomial.coeff_C,
+        show threshold - 1 ≠ 0 by omega, ↓reduceIte, sub_zero]
+    rw [hg0, Polynomial.coeff_zero] at hcoeff
+    exact hlead ht2 hcoeff.symm
+  have hdeg : g.natDegree ≤ threshold - 1 := by
+    have hfdeg : f.natDegree ≤ threshold - 1 := by
+      have hnd := Polynomial.natDegree_ofCoeffList_le
+        (coeffs.map (Nat.cast : ℕ → ZMod (F.order d)))
+      rw [List.length_map, hlen] at hnd
+      exact hnd
+    exact (Polynomial.natDegree_sub_le f (Polynomial.C _)).trans
+      (max_le hfdeg (by simp))
+  let pts : List (ZMod (F.order d)) :=
+    ((List.range parties).map (· + 1)).map (Nat.cast : ℕ → ZMod (F.order d))
+  have hnodup : pts.Nodup :=
+    shamirNodes_nodup_zmod List.nodup_range fun j hj => (List.mem_range.mp hj).trans hp
+  have hroot : ∀ x ∈ pts, x ∈ g.roots := by
+    intro x hx
+    rw [Polynomial.mem_roots hg_ne, Polynomial.IsRoot]
+    simp only [pts, List.map_map, List.mem_map, List.mem_range, Function.comp_apply] at hx
+    rcases hx with ⟨i, hi, rfl⟩
+    have hsi := hsh i hi
+    rw [List.getD_eq_getElem?_getD, List.getElem?_replicate,
+      ite_eq_left_iff.mpr fun h => absurd hi h, Option.getD_some] at hsi
+    simp only [g, Polynomial.eval_sub, Polynomial.eval_C, Nat.cast_add, Nat.cast_one, ← hsi,
+      sub_self]
+  have hcard : parties ≤ g.roots.card := by
+    have hle : pts.toFinset.card ≤ g.roots.toFinset.card :=
+      Finset.card_le_card fun x hx => Multiset.mem_toFinset.mpr (hroot x (List.mem_toFinset.mp hx))
+    have hpts : pts.toFinset.card = parties := by
+      rw [List.toFinset_card_of_nodup hnodup]
+      simp [pts]
+    exact hpts ▸ hle.trans (Multiset.toFinset_card_le g.roots)
+  have hbound : g.roots.card ≤ g.natDegree := Polynomial.card_roots' g
+  omega
 
 private theorem sum_lagrange_shares_eq_sk (d : F.Desc) {parties threshold : ℕ}
     (hp : parties < F.order d) {coeffs : List ℕ} (hlen : coeffs.length = threshold)
@@ -658,16 +1047,14 @@ private theorem sum_lagrange_shares_eq_sk (d : F.Desc) {parties threshold : ℕ}
         (Polynomial.ofCoeffList (coeffs.map (Nat.cast : ℕ → ZMod (F.order d)))).eval
           (i + 1 : ZMod (F.order d))).sum =
       (Polynomial.ofCoeffList (coeffs.map (Nat.cast : ℕ → ZMod (F.order d)))).eval 0 := by
-  obtain ⟨hnodup, hlt, hthresh, _⟩ := (frostQuorumValid_iff parties threshold quorum).mp hq
+  obtain ⟨_, hnodup, hlt, hthresh, _⟩ := (frostQuorumValid_iff parties threshold quorum).mp hq
   have hdeg : (Polynomial.ofCoeffList (coeffs.map (Nat.cast : ℕ → ZMod (F.order d)))).degree <
       (quorum.map (· + 1)).length := by
     rcases coeffs with _ | ⟨c, cs⟩
     · simp
     · have hnd := Polynomial.natDegree_ofCoeffList_le
         ((c :: cs).map (Nat.cast : ℕ → ZMod (F.order d)))
-      rw [List.length_map, hlen] at hnd
-      rw [List.length_map]
-      simp only [List.length_cons] at hlen
+      simp only [List.length_map, List.length_cons] at hnd hlen ⊢
       exact lt_of_le_of_lt Polynomial.degree_le_natDegree (Nat.cast_lt.mpr (by omega))
   simpa only [Nat.cast_zero, List.map_map, Function.comp_def, frostLagrangeWeight, Nat.cast_add,
     Nat.cast_one] using
@@ -700,41 +1087,96 @@ private theorem runWith_mapM_query_spec {width : ℕ} {α : Type} (qs : List α)
     supp_cases h [List.mapM_cons, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
       ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, frostLazyROM, Prod.map, id_eq]
     rename_i p₁ hb p₂ hrest
-    rcases p₂ with ⟨anws', st₂⟩
     obtain ⟨hlq, hpres₁, -⟩ := Cslib.RandomOracle.mem_support_memoize_lookup _ _ hb
-    obtain ⟨bs, rfl, hlen, hlkp, hpres₂⟩ := ih hrest
-    refine ⟨p₁.1 :: bs, by simp [List.take_of_length_le], congrArg Nat.succ hlen,
-      fun p hp => ?_, fun k v hk => hpres₂ k v (hpres₁ k v hk)⟩
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact hpres₂ _ _ hlq
-    · exact hlkp p hp
+    obtain ⟨bs, hbs, hlen, hlkp, hpres₂⟩ := ih hrest
+    refine ⟨p₁.1 :: bs, by simp [hbs, List.take_of_length_le], congrArg Nat.succ hlen,
+      fun p hp => (List.mem_cons.mp hp).elim (fun h => h.symm ▸ hpres₂ _ _ hlq) (hlkp p),
+      fun k v hk => hpres₂ k v (hpres₁ k v hk)⟩
 
 private theorem honestNonces_lookup_mem {n : ℕ} {d : F.Desc} {qs : List ℕ} (hnodup : qs.Nodup)
     {nonces : List (ℕ × ℕ × ℕ)}
     (h : nonces ∈ (ProbComp.eval (qs.mapM fun i => do
-      let dN ← F.sampleExp n d
-      let eN ← F.sampleExp n d
-      return (i, dN % F.order d, eN % F.order d))).support) :
-    ∀ i ∈ qs, ∃ de, nonces.lookup i = some de := by
+      let dN ← F.sampleNonzeroExp n d
+      let eN ← F.sampleNonzeroExp n d
+      return (i, dN, eN))).support) :
+    ∀ i ∈ qs, ∃ dN eN, nonces.lookup i = some (dN, eN) ∧
+      (dN : ZMod (F.order d)) ≠ 0 ∧ (eN : ZMod (F.order d)) ≠ 0 := by
   induction qs generalizing nonces with
   | nil => simp
   | cons q qs ih =>
     supp_cases h [List.mapM_cons]
-    rename_i dN _ eN _ rest hrest
+    rename_i dN hdN eN heN rest hrest
     rintro i hi
     rcases List.mem_cons.mp hi with rfl | hi
-    · exact ⟨(dN % F.order d, eN % F.order d), by simp [List.lookup]⟩
+    · exact ⟨dN, eN, by simp [List.lookup],
+        F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hdN,
+        F.natCast_ne_zero_of_mem_sampleNonzeroExp n d heN⟩
     · have hne : (i == q) = false :=
         beq_false_of_ne fun heq => (List.nodup_cons.mp hnodup).1 (heq ▸ hi)
       simpa [List.lookup, hne] using ih (List.nodup_cons.mp hnodup).2 hrest i hi
 
-private theorem frostSession_commits_replies_spec (d : F.Desc) {parties : ℕ}
+/-- Every honest reply emitted by `frostSignSession` carries non-identity commitments `(D_i, E_i)`
+(ruling out zero nonces `(0, 0)` and identity commitment aliasing in honest signing support). -/
+theorem frostSignSession_honest_commits_nonidentity {isElem : F.Desc × List Bool → Bool}
+    (n : ℕ) (d : F.Desc) (parties threshold width : ℕ) (pk : List Bool)
+    (corrupt shares : List ℕ) (reqWord : List Bool)
+    {Store : Type} (handler : Unit × List Bool → StateT Store PMF (List Bool))
+    {st st' : Store} {replies : List FROSTShareReply}
+    (hsig : (encFROSTSignReply (some replies), st') ∈
+      (ProbOracleComp.runWith handler
+        (F.frostSignSession isElem n d parties threshold width pk corrupt shares reqWord)
+        st).support) :
+    ∀ r ∈ replies, r.commit.D ≠ F.encode d 0 ∧ r.commit.E ≠ F.encode d 0 := by
+  dsimp only [frostSignSession] at hsig
+  split_ifs at hsig with hguard
+  · have hq :
+        frostQuorumValid parties threshold (decFROSTSignReq.decode reqWord).quorum = true := by
+      simp only [Bool.and_eq_true] at hguard
+      exact hguard.1.2
+    have hnodup : ((decFROSTSignReq.decode reqWord).quorum.filter
+        fun i => !corrupt.contains i).Nodup :=
+      ((frostQuorumValid_iff ..).mp hq).2.1.filter _
+    supp_cases hsig [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+      ProbOracleComp.runWith_map, ProbOracleComp.runWith_pure]
+    rename_i nonces hnonces _ _ _ _ hrepEq
+    have hrep := Option.some.inj (encFROSTSignReply.injective hrepEq)
+    subst hrep
+    have hlk := honestNonces_lookup_mem F hnodup hnonces
+    intro r hr
+    simp only [frostSessionReplies, List.mem_map, List.mem_filter] at hr
+    rcases hr with ⟨⟨⟨i, cp⟩, rho⟩, ⟨hmemZip, hnotCorr⟩, rfl⟩
+    have hmemB := List.of_mem_zip hmemZip
+    simp only [frostSessionCommitsB, List.mem_map] at hmemB
+    rcases hmemB.1 with ⟨j, hjq, hjEq⟩
+    have hjNotCorr : corrupt.contains j = false := by
+      by_cases hc : corrupt.contains j = true
+      · simp only [hc, ↓reduceIte, Prod.mk.injEq] at hjEq
+        rw [← hjEq.1, hc] at hnotCorr
+        cases hnotCorr
+      · exact Bool.eq_false_iff.mpr hc
+    have hjHon : j ∈ (decFROSTSignReq.decode reqWord).quorum.filter
+        fun k => !corrupt.contains k :=
+      List.mem_filter.mpr ⟨hjq, by simp only [hjNotCorr, Bool.not_false]⟩
+    obtain ⟨dN, eN, hlj, hdNe, heNe⟩ := hlk j hjHon
+    simp only [hjNotCorr, Bool.false_eq_true, ↓reduceIte, hlj, Option.elim_some,
+      Prod.mk.injEq] at hjEq
+    rcases hjEq with ⟨rfl, rfl⟩
+    simp only [hlj, Option.elim_some, frostCommitPair_encode, commitNonces, ne_eq,
+      (F.encode_injective d).eq_iff]
+    exact ⟨fun h => hdNe (F.smul_generator_injective d (h.trans (zero_smul _ _).symm)),
+      fun h => heNe (F.smul_generator_injective d (h.trans (zero_smul _ _).symm))⟩
+  · supp_cases hsig [ProbOracleComp.runWith_pure]
+
+private theorem frostSession_commits_replies_spec {isElem : F.Desc × List Bool → Bool}
+    (hmem : ∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d)) (d : F.Desc) {parties : ℕ}
     (quorum fullQuorum shares : List ℕ) (vks : List (List Bool)) (coeffs : List ℕ)
     (hvks : vks = shares.map fun (s : ℕ) => F.encode d ((s : ZMod (F.order d)) • F.generator d))
     (hshLen : shares.length = parties) (hlt : ∀ i ∈ quorum, i < parties)
     (hsh : ∀ i < parties, (shares.getD i 0 : ZMod (F.order d)) =
       (Polynomial.ofCoeffList (coeffs.map Nat.cast)).eval (i + 1 : ZMod (F.order d)))
-    (nonces : List (ℕ × ℕ × ℕ)) (hnonces : ∀ i ∈ quorum, ∃ de, nonces.lookup i = some de)
+    (nonces : List (ℕ × ℕ × ℕ))
+    (hnonces : ∀ i ∈ quorum, ∃ dN eN, nonces.lookup i = some (dN, eN) ∧
+      (dN : ZMod (F.order d)) ≠ 0 ∧ (eN : ZMod (F.order d)) ≠ 0)
     (rhoNats : List ℕ) (hlen : rhoNats.length = quorum.length) (cNat : ℕ) :
     let f : Polynomial (ZMod (F.order d)) := Polynomial.ofCoeffList (coeffs.map Nat.cast)
     let aggCommits := (quorum.zip rhoNats).map fun p =>
@@ -751,7 +1193,7 @@ private theorem frostSession_commits_replies_spec (d : F.Desc) {parties : ℕ}
       (commitsB.map Prod.snd).zip rhoNats =
         aggCommits.map (fun p => ((⟨F.encode d p.1.D, F.encode d p.1.E⟩ : FROSTCommitWord), p.2)) ∧
       replies.map FROSTShareReply.response = partials.map (fun z => z.val.bits) ∧
-      (∀ p ∈ replies.zip rhoNats, F.frostVerifyShareWord d p.1.commit p.2
+      (∀ p ∈ replies.zip rhoNats, F.frostVerifyShareWord isElem d p.1.commit p.2
         (frostLagrangeWeight (F.order d) fullQuorum p.1.party) cNat
         (vks.getD p.1.party []) p.1.response = true) ∧
       partials.sum • F.generator d =
@@ -764,7 +1206,7 @@ private theorem frostSession_commits_replies_spec (d : F.Desc) {parties : ℕ}
   | cons q qs ih =>
     rcases rhoNats with _ | ⟨rho, rs⟩
     · simp at hlen
-    · obtain ⟨⟨dN, eN⟩, hq⟩ := hnonces q List.mem_cons_self
+    · obtain ⟨dN, eN, hq, hdNe, heNe⟩ := hnonces q List.mem_cons_self
       obtain ⟨ihp, ihcB, ih₁, ih₂, ih₃, ih₄⟩ := ih (fun i hi => hlt i (List.mem_cons_of_mem _ hi))
         (fun i hi => hnonces i (List.mem_cons_of_mem _ hi)) rs (Nat.succ.inj hlen)
       simp only [frostSessionCommitsB, frostSessionReplies, List.map_cons, List.contains_nil,
@@ -778,8 +1220,10 @@ private theorem frostSession_commits_replies_spec (d : F.Desc) {parties : ℕ}
         rw [show vks.getD q [] =
               F.encode d ((shares.getD q 0 : ZMod (F.order d)) • F.generator d) by
           simp [hvks, List.getD_eq_getElem?_getD, hshLen, hlt q List.mem_cons_self]]
-        exact (F.frostVerifyShareWord_encode_iff d _ rho _ cNat _ _).mpr
-          (verifyShare_partialSign _ (⟨dN, eN⟩ : NoncePair (F.order d)) rho _ _ cNat)
+        exact (F.frostVerifyShareWord_encode_iff hmem d _ rho _ cNat _ _).mpr
+          ⟨fun h => hdNe (F.smul_generator_injective d (h.trans (zero_smul _ _).symm)),
+            fun h => heNe (F.smul_generator_injective d (h.trans (zero_smul _ _).symm)),
+            verifyShare_partialSign _ (⟨dN, eN⟩ : NoncePair (F.order d)) rho _ _ cNat⟩
       · rw [ih₄]
         simp only [hsh q (hlt q List.mem_cons_self), partialSign, effectiveNonce, commitNonces,
           boundCommit, add_smul, ← mul_smul]
@@ -813,7 +1257,7 @@ theorem frost_honest_completeness {isElem : F.Desc × List Bool → Bool}
         store'.lookup
             (F.frostBindPayload d pk p.1.party msg
               (replies.map fun r => (r.party, r.commit))) = some p.2 ∧
-          F.frostVerifyShareWord d p.1.commit (ofBits (List.ofFn p.2))
+          F.frostVerifyShareWord isElem d p.1.commit (ofBits (List.ofFn p.2))
             (frostLagrangeWeight (F.order d) quorum p.1.party)
             (ofBits (List.ofFn c)) (vks.getD p.1.party []) p.1.response = true) ∧
       F.encode d R = F.frostGroupCommitWord isElem d
@@ -824,14 +1268,17 @@ theorem frost_honest_completeness {isElem : F.Desc × List Bool → Bool}
             (F.frostAggregateWord d (F.encode d R)
               (replies.map FROSTShareReply.response))) store' =
         PMF.pure (true, store') := by
-  obtain ⟨coeffs, hclen, rfl, hshLen, hsh, hvks⟩ := F.frostKeyGen_mem_support hkey
-  obtain ⟨hnodup, hlt, _, _⟩ := (frostQuorumValid_iff parties threshold quorum).mp hq
-  have hcv : F.frostCorruptCommitsValid isElem d [] quorum [] = true := by
-    simp [frostCorruptCommitsValid]
-  supp_cases hsig [frostSignSession, decFROSTSignReq.decode_enc, hq, hcv, List.contains_nil,
-    Bool.not_false, List.filter_true, Bool.and_self, ↓reduceIte, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_sample, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
-    ProbOracleComp.runWith_pure, frostLazyROM, Prod.map, id_eq]
+  obtain ⟨h1t, hnodup, hlt, hthresh, hqlen⟩ := (frostQuorumValid_iff parties threshold quorum).mp hq
+  have hpv := (F.frostParamsValid_iff d parties threshold).mpr ⟨h1t, hthresh.trans hqlen, hp⟩
+  have hpkNe' := F.frostKeyGen_pk_ne_zero n d parties threshold hkey
+  obtain ⟨coeffs, hclen, -, rfl, hshLen, hsh, hvks⟩ := F.frostKeyGen_mem_support hpv hkey
+  dsimp only [frostSignSession] at hsig
+  supp_cases hsig [decFROSTSignReq.decode_enc, beq_self_eq_true, hpv, (hmem d _).mpr ⟨_, rfl⟩,
+    bne_iff_ne.mpr hpkNe', hq,
+    show F.frostCorruptCommitsValid isElem d [] quorum [] = true by simp [frostCorruptCommitsValid],
+    List.contains_nil, ↓reduceIte, Bool.not_false, List.filter_true, Bool.and_self,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_map,
+    ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, frostLazyROM, Prod.map, id_eq]
   rename_i nonces hnonces' p₁ hrho p₂ hc
   rcases p₁ with ⟨rhoRaw, st₁⟩
   rcases p₂ with ⟨c, stRaw'⟩
@@ -840,9 +1287,10 @@ theorem frost_honest_completeness {isElem : F.Desc × List Bool → Bool}
   obtain ⟨rhoBits, rfl, hrhoLen, hlkpBind, -⟩ := runWith_mapM_query_spec quorum _ hrho
   have htake : List.take width (List.ofFn c) = List.ofFn c := List.take_of_length_le (by simp)
   rw [htake]
-  set rhoNats := (rhoBits.map List.ofFn).map ofBits
+  set rhoNats := rhoBits.map (ofBits ∘ List.ofFn)
+  have hrhoEq : (rhoBits.map List.ofFn).map ofBits = rhoNats := List.map_map
   obtain ⟨hparties, hcommitsB, hcB, hrp, hverShares, hsum⟩ :=
-    F.frostSession_commits_replies_spec d quorum quorum shares vks coeffs hvks hshLen hlt hsh
+    F.frostSession_commits_replies_spec hmem d quorum quorum shares vks coeffs hvks hshLen hlt hsh
       nonces (honestNonces_lookup_mem F hnodup hnonces') rhoNats (by simp [rhoNats, hrhoLen])
       (ofBits (List.ofFn c))
   set replies := F.frostSessionReplies d quorum [] shares
@@ -856,25 +1304,22 @@ theorem frost_honest_completeness {isElem : F.Desc × List Bool → Bool}
       F.encode d R := by
     rw [hcB, frostGroupCommitWord_encode F hmem]
     simp [R, List.map_map, Function.comp_def]
-  rw [hRword] at hlookSig
-  refine ⟨replies, rhoBits, R, c, rfl, hparties, by rw [hrhoLen, ← hparties, List.length_map],
-    fun p hp => ⟨?_, ?_⟩, ?_, hlookSig, ?_⟩
+  rw [hrhoEq, hRword] at hlookSig
+  refine ⟨replies, rhoBits, R, c, by rw [hrhoEq], hparties,
+    by rw [hrhoLen, ← hparties, List.length_map], fun p hp => ⟨?_, ?_⟩, ?_, hlookSig, ?_⟩
   · rw [hcommitsB]
     refine hpresSig _ _ (hlkpBind (p.1.party, p.2) ?_)
     rw [← hparties, List.zip_map_left]
     exact List.mem_map.mpr ⟨p, hp, rfl⟩
   · refine hverShares (p.1, ofBits (List.ofFn p.2)) ?_
-    rw [show rhoNats = rhoBits.map (ofBits ∘ List.ofFn) by simp [rhoNats, List.map_map],
-      List.zip_map_right]
+    rw [List.zip_map_right]
     exact List.mem_map.mpr ⟨p, hp, rfl⟩
-  · rw [← hRword]
-    congr 1
-    rw [← hcommitsB, List.map_map, show rhoNats = rhoBits.map (ofBits ∘ List.ofFn) by
-      simp [rhoNats, List.map_map], List.zip_map_left, List.zip_map_right, List.map_map]
+  · rw [← hRword, ← hcommitsB, List.map_map, List.zip_map_left, List.zip_map_right, List.map_map]
     rfl
-  · rw [hrp, frostAggregateWord_encode, F.frostVerifyWord_encode_eq d width _ msg ⟨R, _⟩
-      (frostLazyROM width) stRaw' (List.ofFn c) stRaw'
-      (by simp [frostLazyROM, Cslib.memoize_of_some _ _ _ c hlookSig])]
+  · rw [hrp, frostAggregateWord_encode,
+      F.frostVerifyWord_encode_eq d width _ (fun h => hpkNe' (congrArg (F.encode d) h)) msg ⟨R, _⟩
+        (frostLazyROM width) stRaw' (List.ofFn c) stRaw'
+        (by simp [frostLazyROM, Cslib.memoize_of_some _ _ _ c hlookSig])]
     dsimp only at hsum
     rw [sum_lagrange_shares_eq_sk F d hp hclen hq] at hsum
     congr 2

@@ -345,7 +345,8 @@ theorem bgvDecryptResidues_eq {d t q k : ℕ} (hq : d ≠ 0 → t ≠ 1 → (k �
               simp [subResidues, polyResidues]
           dsimp only [bgvDecryptResidues, BGV.bgvDecryptResidues, combineResidues, ctResidues]
           rw [hpad0,
-            negacyclicMulResidues_zero_left d 0 _ _ fun _ hx => List.eq_of_mem_replicate hx,
+            negacyclicMulResidues_zero_of_or d 0 _ _
+              (Or.inl fun _ hx => List.eq_of_mem_replicate hx),
             List.ofFn_zero, List.foldl_nil, hpad_b, hsub, hpad_b, hsub]
           refine List.ext_getElem (by simp [polyResidues]) fun i hi _ => ?_
           have hid : i < d := by simpa [polyResidues] using hi

@@ -39,18 +39,22 @@ rank-`1` `moduleLWEModulusSwitch`):
    `ZMod.modulusSwitch prm.p` whenever
    `2 * p * (N_max * (p - 1) * B_e + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`.
 3. **Fixed-width wire serialization & exact bit accounting** (`ReInsPIReUploadWire`,
-   `encodeReInsPIReUpload`, `decodeReInsPIReUpload`, `decodeReInsPIReUpload_encode`,
-   `encodeReInsPIReDownload`, `decodeReInsPIReDownload`, `decodeReInsPIReDownload_encode`,
-   `reinspire_communication_bits_eq`): uses `BitString.lowBits` / `BitString.lsbValue` for exact
-   round-trip serialization and bit counts `2 * ℓ * 2 * d * clog 2 q + totalRows * clog 2 q_req`
-   (upload) and `⌈P * W / d⌉ * d * (clog 2 q_a + clog 2 q_b)` (download).
+   `encodeReInsPIReUpload`, `encodeReInsPIReUpload_eq`, `decodeReInsPIReUpload`,
+   `decodeReInsPIReUpload_encode`, `decodeReInsPIReUpload_eq_some_iff`,
+   `encodeReInsPIReDownload`, `encodeReInsPIReDownload_eq`, `decodeReInsPIReDownload`,
+   `decodeReInsPIReDownload_encode`, `decodeReInsPIReDownload_eq_some_iff`,
+   `reinspire_communication_bits_eq`): uses `BitString.lowBits` / `BitString.lsbValue` for strict
+   canonical fixed-width serialization, exact wire-length and `< M` residue validation, and exact
+   bit counts `2 * ℓ * 2 * d * clog 2 q + totalRows * clog 2 q_req` (upload) and
+   `⌈P * W / d⌉ * d * (clog 2 q_a + clog 2 q_b)` (download).
 
 ## Scope and modeling boundaries
 
 * **Upload wire modulus `q_req`**: `ReInsPIReUploadWire` serializes online bodies over
-  `ZMod prm.qReq` with round-trip decoding (`decodeReInsPIReUpload_encode`) and `0 < prm.qReq` in
-  `Valid`; `q → q_req` query modulus switching and query-privacy / `PartitionedCPIR` composition
-  are not formalized in this core module.
+  `ZMod prm.qReq` with strict canonical round-trip decoding (`decodeReInsPIReUpload_encode`,
+  `decodeReInsPIReUpload_eq_some_iff`) and `0 < prm.qReq` in `Valid`; `q → q_req` query modulus
+  switching and query-privacy / `PartitionedCPIR` composition are not formalized in this core
+  module.
 * **No primary-source internal locators**: Background references below were not inspected for
   internal PDF theorem/section locators, and no `CslibFrontierResults/` entries are claimed.
 
@@ -551,57 +555,98 @@ theorem reinspire_correct (prm : ReInsPIReParams) (hval : prm.Valid) (B_s B_ksk 
 private def encodeFixedZModVec {n M : ℕ} (v : Fin n → ZMod M) : List Bool :=
   (List.finRange n).flatMap fun i => BitString.lowBits (Nat.clog 2 M) (v i).val
 
-private def decodeFixedZModVec (n M : ℕ) (bits : List Bool) : Fin n → ZMod M :=
-  let w := Nat.clog 2 M
-  fun i => (BitString.lsbValue ((bits.drop (i.val * w)).take w) : ZMod M)
-
 @[simp] private theorem length_encodeFixedZModVec {n M : ℕ} (v : Fin n → ZMod M) :
     (encodeFixedZModVec v).length = n * Nat.clog 2 M := by
   simp [encodeFixedZModVec, List.length_flatMap]
 
-private theorem drop_flatMap_at {n : ℕ} (f : Fin n → List Bool) (i : Fin n) :
-    ((List.finRange n).flatMap f).drop
-        (((List.finRange n).take i.val).map fun x => (f x).length).sum =
-      f i ++ ((List.finRange n).drop (i.val + 1)).flatMap f := by
-  have h1 := (List.take_append_drop i.val (List.finRange n)).symm
-  rw [List.drop_eq_getElem_cons (by simp [i.isLt])] at h1
-  have hflat : (List.finRange n).flatMap f =
-      ((List.finRange n).take i.val).flatMap f ++
-        (f i ++ ((List.finRange n).drop (i.val + 1)).flatMap f) := by
-    conv_lhs => rw [h1]
-    simp only [List.flatMap_append, List.flatMap_cons, List.getElem_finRange, Fin.cast_mk, Fin.eta]
-  rw [hflat, ← List.length_flatMap, List.drop_left]
+private def decodeFixedZMod (M : ℕ) (bits : List Bool) : Option (ZMod M × List Bool) :=
+  let w := Nat.clog 2 M
+  let (chunk, rest) := bits.splitAt w
+  if chunk.length = w then
+    let v := BitString.lsbValue chunk
+    if v < M then some ((v : ZMod M), rest) else none
+  else none
 
-private theorem drop_flatMap_fixed {n w : ℕ} (f : Fin n → List Bool)
-    (hf : ∀ i, (f i).length = w) (i : Fin n) :
-    ((List.finRange n).flatMap f).drop (i.val * w) =
-      f i ++ ((List.finRange n).drop (i.val + 1)).flatMap f := by
-  have hlen : (((List.finRange n).take i.val).map fun x => (f x).length).sum = i.val * w := by
-    rw [List.map_congr_left (fun x _ => hf x), List.map_const', List.sum_replicate,
-      List.length_take, List.length_finRange, Nat.min_eq_left i.isLt.le, smul_eq_mul]
-  rw [← hlen]; exact drop_flatMap_at f i
+private theorem decodeFixedZMod_eq_some_iff {M : ℕ} [NeZero M] (bits : List Bool)
+    (x : ZMod M) (rem : List Bool) :
+    decodeFixedZMod M bits = some (x, rem) ↔
+      BitString.lowBits (Nat.clog 2 M) x.val ++ rem = bits := by
+  simp only [decodeFixedZMod, List.splitAt_eq]
+  constructor
+  · intro h
+    split_ifs at h with hlen hv
+    · cases Option.some.inj h
+      have hchunk := BitString.lowBits_lsbValue (bits.take (Nat.clog 2 M))
+      rw [hlen] at hchunk
+      rw [ZMod.val_natCast_of_lt hv, hchunk, List.take_append_drop]
+  · rintro rfl
+    have hlen : (BitString.lowBits (Nat.clog 2 M) x.val).length = Nat.clog 2 M :=
+      BitString.length_lowBits _ _
+    have hlt : x.val < 2 ^ Nat.clog 2 M :=
+      lt_of_lt_of_le (ZMod.val_lt x) (Nat.le_pow_clog (by decide) M)
+    rw [List.take_left' hlen, List.drop_left' hlen, hlen, BitString.lsbValue_lowBits hlt]
+    simp [ZMod.val_lt x]
 
-private theorem drop_flatMap_fixed_append {n w : ℕ} (f : Fin n → List Bool)
-    (hf : ∀ i, (f i).length = w) (i : Fin n) (rest : List Bool) :
-    ((List.finRange n).flatMap f ++ rest).drop (i.val * w) =
-      f i ++ ((List.finRange n).drop (i.val + 1)).flatMap f ++ rest := by
-  have hle : i.val * w ≤ ((List.finRange n).flatMap f).length := by
-    rw [List.length_flatMap, List.map_congr_left (fun x _ => hf x), List.map_const',
-      List.sum_replicate, List.length_finRange, smul_eq_mul]
-    exact Nat.mul_le_mul_right _ i.isLt.le
-  rw [List.drop_append_of_le_length hle, drop_flatMap_fixed f hf i, List.append_assoc]
+private def decodeStreamVec {α : Type*} (dec : List Bool → Option (α × List Bool)) :
+    (n : ℕ) → List Bool → Option (List α × List Bool)
+  | 0, bits => some ([], bits)
+  | n + 1, bits =>
+    (dec bits).bind fun ⟨a, rest⟩ =>
+      (decodeStreamVec dec n rest).bind fun ⟨as, rem⟩ =>
+        some (a :: as, rem)
 
-private theorem decodeFixedZModVec_encodeFixedZModVec {n M : ℕ} [NeZero M] (v : Fin n → ZMod M)
-    (rest : List Bool) : decodeFixedZModVec n M (encodeFixedZModVec v ++ rest) = v := by
-  funext i; dsimp only [decodeFixedZModVec]
-  have hle : i.val * Nat.clog 2 M ≤ (encodeFixedZModVec v).length := by
-    rw [length_encodeFixedZModVec]; exact Nat.mul_le_mul_right _ i.isLt.le
-  rw [List.drop_append_of_le_length hle, encodeFixedZModVec,
-    drop_flatMap_fixed _ (fun _ => BitString.length_lowBits _ _) i, List.append_assoc,
-    List.take_append_of_le_length (BitString.length_lowBits _ _).ge,
-    List.take_of_length_le (BitString.length_lowBits _ _).le,
-    BitString.lsbValue_lowBits (lt_of_lt_of_le (ZMod.val_lt (v i)) (Nat.le_pow_clog (by decide) M)),
-    ZMod.natCast_zmod_val]
+private theorem decodeStreamVec_eq_some_iff {α : Type*} {enc : α → List Bool}
+    {dec : List Bool → Option (α × List Bool)}
+    (hdec : ∀ bits a rem, dec bits = some (a, rem) ↔ enc a ++ rem = bits) :
+    ∀ (n : ℕ) (bits : List Bool) (as : List α) (rem : List Bool),
+      decodeStreamVec dec n bits = some (as, rem) ↔
+        as.length = n ∧ as.flatMap enc ++ rem = bits
+  | 0, bits, as, rem => by
+    cases as <;> simp [decodeStreamVec, eq_comm]
+  | n + 1, bits, as, rem => by
+    simp only [decodeStreamVec, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq,
+      hdec, decodeStreamVec_eq_some_iff hdec n]
+    constructor
+    · rintro ⟨⟨a, rest⟩, hhead, ⟨bs, rem'⟩, ⟨hlen, htail⟩, rfl, rfl⟩
+      exact ⟨by simp [hlen], by rw [List.flatMap_cons, List.append_assoc, htail, hhead]⟩
+    · rintro ⟨hlen, hbits⟩
+      cases as with
+      | nil => simp at hlen
+      | cons a bs =>
+        refine ⟨(a, bs.flatMap enc ++ rem), ?_, (bs, rem), ⟨by simpa using hlen, rfl⟩, rfl, rfl⟩
+        simpa [List.flatMap_cons, List.append_assoc] using hbits
+
+private def decodeStreamFin {α : Type*} (dec : List Bool → Option (α × List Bool))
+    (n : ℕ) (bits : List Bool) : Option ((Fin n → α) × List Bool) :=
+  (decodeStreamVec dec n bits).bind fun ⟨as, rem⟩ =>
+    if hlen : as.length = n then
+      let arr := as.toArray
+      some (fun i : Fin n => arr[i.val]'(by simp [arr, hlen]), rem)
+    else none
+
+private theorem decodeStreamFin_eq_some_iff {α : Type*} {enc : α → List Bool}
+    {dec : List Bool → Option (α × List Bool)}
+    (hdec : ∀ bits a rem, dec bits = some (a, rem) ↔ enc a ++ rem = bits)
+    (n : ℕ) (bits : List Bool) (f : Fin n → α) (rem : List Bool) :
+    decodeStreamFin dec n bits = some (f, rem) ↔
+      (List.finRange n).flatMap (fun i => enc (f i)) ++ rem = bits := by
+  have hflat : (List.ofFn f).flatMap enc = (List.finRange n).flatMap (fun i => enc (f i)) := by
+    rw [List.ofFn_eq_map, List.flatMap_map]
+  simp only [decodeStreamFin, Option.bind_eq_some_iff, decodeStreamVec_eq_some_iff hdec]
+  constructor
+  · rintro ⟨⟨as, rem'⟩, ⟨hlen, hbits⟩, hsome⟩
+    rw [dite_eq_left hlen, Option.some.injEq, Prod.mk.injEq] at hsome
+    rcases hsome with ⟨hf, rfl⟩
+    subst hf
+    have has : List.ofFn (fun i : Fin n => as.toArray[i.val]'(by simp [hlen])) = as := by
+      apply List.ext_getElem (by simp [hlen])
+      intro i hi _
+      simp
+    rw [← hflat, has, hbits]
+  · intro hbits
+    refine ⟨(List.ofFn f, rem), ⟨List.length_ofFn, by rw [hflat, hbits]⟩, ?_⟩
+    rw [dite_eq_left List.length_ofFn, Option.some.injEq, Prod.mk.injEq]
+    exact ⟨funext fun i => by simp, rfl⟩
 
 /-- Online CRS-model upload payload: 1 shared 2-KSK bundle + `(∑ c, N c)` bodies over
 `ZMod q_req`. -/
@@ -616,129 +661,197 @@ private def encodeFixedKeyBundle {d q ℓ : ℕ} (kb : InspiRING.KeyBundle d q �
   (List.finRange 2).flatMap fun k => (List.finRange ℓ).flatMap fun j =>
     (List.finRange 2).flatMap fun c => encodeFixedZModVec (InspiRING.keyBundleArray kb k j c)
 
-private def decodeFixedKeyBundle (d q ℓ : ℕ) (bits : List Bool) :
-    InspiRING.KeyBundle d q ℓ :=
-  let vecBits := d * Nat.clog 2 q
-  let ctBits := 2 * vecBits
-  let kskBits := ℓ * ctBits
-  let getPoly (k : Fin 2) (j : Fin ℓ) (c : Fin 2) : Negacyclic (ZMod q) d :=
-    Negacyclic.ofCoeffs (decodeFixedZModVec d q
-      (bits.drop (k.val * kskBits + j.val * ctBits + c.val * vecBits)))
-  { ksk5 := ⟨fun j => ⟨getPoly 0 j 0, getPoly 0 j 1⟩⟩
-    kskNeg := ⟨fun j => ⟨getPoly 1 j 0, getPoly 1 j 1⟩⟩ }
-
 private theorem length_encodeFixedKeyBundle {d q ℓ : ℕ} (kb : InspiRING.KeyBundle d q ℓ) :
     (encodeFixedKeyBundle kb).length = 2 * ℓ * 2 * d * Nat.clog 2 q := by
   simp [encodeFixedKeyBundle, List.length_flatMap]
   ring
 
-private theorem decodeFixedKeyBundle_encode {d q ℓ : ℕ} [NeZero q]
-    (kb : InspiRING.KeyBundle d q ℓ) (rest : List Bool) :
-    decodeFixedKeyBundle d q ℓ (encodeFixedKeyBundle kb ++ rest) = kb := by
-  have hget (k : Fin 2) (j : Fin ℓ) (c : Fin 2) :
-      Negacyclic.ofCoeffs (decodeFixedZModVec d q
-        ((encodeFixedKeyBundle kb ++ rest).drop
-          (k.val * (ℓ * (2 * (d * Nat.clog 2 q))) + j.val * (2 * (d * Nat.clog 2 q)) +
-            c.val * (d * Nat.clog 2 q)))) =
-        Negacyclic.ofCoeffs (InspiRING.keyBundleArray kb k j c) := by
-    rw [List.drop_append_of_le_length (by
-      rw [length_encodeFixedKeyBundle]
-      have hk := k.isLt; have hj := j.isLt; have hc := c.isLt
-      calc k.val * (ℓ * (2 * (d * Nat.clog 2 q))) + j.val * (2 * (d * Nat.clog 2 q)) +
-              c.val * (d * Nat.clog 2 q)
-          ≤ k.val * (ℓ * (2 * (d * Nat.clog 2 q))) + j.val * (2 * (d * Nat.clog 2 q)) +
-              1 * (d * Nat.clog 2 q) := by gcongr; omega
-        _ ≤ k.val * (ℓ * (2 * (d * Nat.clog 2 q))) + (ℓ - 1) * (2 * (d * Nat.clog 2 q)) +
-              1 * (d * Nat.clog 2 q) := by gcongr; omega
-        _ ≤ 1 * (ℓ * (2 * (d * Nat.clog 2 q))) + (ℓ - 1) * (2 * (d * Nat.clog 2 q)) +
-              1 * (d * Nat.clog 2 q) := by gcongr; omega
-        _ ≤ 2 * ℓ * 2 * d * Nat.clog 2 q := by
-              cases ℓ with
-              | zero => exact absurd hj (Nat.not_lt_zero _)
-              | succ m =>
-                simp only [Nat.succ_sub_one]
-                have : 1 * ((m + 1) * (2 * (d * Nat.clog 2 q))) +
-                    m * (2 * (d * Nat.clog 2 q)) + 1 * (d * Nat.clog 2 q) ≤
-                    2 * (m + 1) * 2 * d * Nat.clog 2 q := by
-                  nlinarith [Nat.zero_le (d * Nat.clog 2 q)]
-                exact this)]
-    rw [encodeFixedKeyBundle, ← List.drop_drop, ← List.drop_drop,
-      drop_flatMap_fixed _ (fun _ => by
-        simp only [List.length_flatMap, length_encodeFixedZModVec, List.map_const',
-          List.sum_replicate, List.length_finRange, smul_eq_mul]) k,
-      drop_flatMap_fixed_append _ (fun _ => by
-        simp only [List.length_flatMap, length_encodeFixedZModVec, List.map_const',
-          List.sum_replicate, List.length_finRange, smul_eq_mul]) j,
-      List.append_assoc,
-      drop_flatMap_fixed_append _ (fun _ => length_encodeFixedZModVec _) c,
-      List.append_assoc, List.append_assoc, decodeFixedZModVec_encodeFixedZModVec]
-  dsimp only [decodeFixedKeyBundle]
-  refine InspiRING.KeyBundle.ext ?_ ?_ <;>
-    · refine congrArg KeySwitchKey.mk (funext fun j => ?_)
-      apply Ciphertext.ext <;> simp only [hget] <;> rfl
+private def decodeFixedKeyBundleStream (d q ℓ : ℕ) (bits : List Bool) :
+    Option (InspiRING.KeyBundle d q ℓ × List Bool) :=
+  (decodeStreamFin
+    (decodeStreamFin (decodeStreamFin (decodeStreamFin (decodeFixedZMod q) d) 2) ℓ) 2 bits).bind
+    fun ⟨arr, rem⟩ => some ((InspiRING.keyBundleArrayEquiv d q ℓ).symm arr, rem)
+
+private theorem decodeFixedKeyBundleStream_eq_some_iff {d q ℓ : ℕ} [NeZero q]
+    (bits : List Bool) (kb : InspiRING.KeyBundle d q ℓ) (rem : List Bool) :
+    decodeFixedKeyBundleStream d q ℓ bits = some (kb, rem) ↔
+      encodeFixedKeyBundle kb ++ rem = bits := by
+  have h1 := decodeStreamFin_eq_some_iff (decodeFixedZMod_eq_some_iff (M := q)) d
+  have h2 := decodeStreamFin_eq_some_iff h1 2
+  have h3 := decodeStreamFin_eq_some_iff h2 ℓ
+  have h4 := decodeStreamFin_eq_some_iff h3 2
+  simp only [decodeFixedKeyBundleStream, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq]
+  constructor
+  · rintro ⟨⟨arr, rem'⟩, harr, rfl, rfl⟩
+    have hkb := (h4 bits arr rem').mp harr
+    have happ : InspiRING.keyBundleArray ((InspiRING.keyBundleArrayEquiv d q ℓ).symm arr) = arr :=
+      (InspiRING.keyBundleArrayEquiv d q ℓ).apply_symm_apply arr
+    simpa only [encodeFixedKeyBundle, encodeFixedZModVec, happ] using hkb
+  · intro h
+    refine ⟨(InspiRING.keyBundleArray kb, rem), (h4 bits _ rem).mpr h, ?_, rfl⟩
+    exact (InspiRING.keyBundleArrayEquiv d q ℓ).symm_apply_apply kb
+
+private def decodeBodiesStream (M : ℕ) :
+    (P : ℕ) → (N : Fin P → ℕ) → List Bool →
+      Option (((c : Fin P) → Fin (N c) → ZMod M) × List Bool)
+  | 0, _, bits => some (fun c => Fin.elim0 c, bits)
+  | P + 1, N, bits =>
+    (decodeStreamFin (decodeFixedZMod M) (N 0) bits).bind fun ⟨head, r1⟩ =>
+      (decodeBodiesStream M P (fun c => N c.succ) r1).bind fun ⟨tail, r2⟩ =>
+        some (Fin.cons head tail, r2)
+
+private theorem decodeBodiesStream_eq_some_iff {M : ℕ} [NeZero M] :
+    ∀ (P : ℕ) (N : Fin P → ℕ) (bits : List Bool)
+      (bodies : (c : Fin P) → Fin (N c) → ZMod M) (rem : List Bool),
+      decodeBodiesStream M P N bits = some (bodies, rem) ↔
+        ((List.finRange P).flatMap fun c => encodeFixedZModVec (bodies c)) ++ rem = bits
+  | 0, N, bits, bodies, rem => by
+    simp only [decodeBodiesStream, Option.some.injEq, Prod.mk.injEq, List.finRange_zero,
+      List.flatMap_nil, List.nil_append]
+    exact ⟨fun ⟨_, h⟩ => h.symm, fun h => ⟨funext fun c => Fin.elim0 c, h.symm⟩⟩
+  | P + 1, N, bits, bodies, rem => by
+    have hhead := decodeStreamFin_eq_some_iff (decodeFixedZMod_eq_some_iff (M := M)) (N 0)
+    simp only [decodeBodiesStream, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq,
+      Prod.exists, hhead, decodeBodiesStream_eq_some_iff P (fun c => N c.succ), List.finRange_succ,
+      List.flatMap_cons, List.flatMap_map]
+    constructor
+    · rintro ⟨hd, r1, h1, tl, r2, h2, rfl, rfl⟩
+      rw [List.append_assoc]
+      simp only [Fin.cons_zero, Fin.cons_succ]
+      rw [h2]
+      exact h1
+    · intro hbits
+      refine ⟨bodies 0, ((List.finRange P).flatMap fun c =>
+          encodeFixedZModVec (bodies c.succ)) ++ rem, ?_,
+        fun c => bodies c.succ, rem, rfl, ?_, rfl⟩
+      · simpa only [encodeFixedZModVec, List.append_assoc] using hbits
+      · funext c
+        cases c using Fin.cases <;> rfl
 
 /-- Fixed-width serialization of a `ReInsPIReUploadWire`. -/
 def encodeReInsPIReUpload (prm : ReInsPIReParams) (u : ReInsPIReUploadWire prm) : List Bool :=
   encodeFixedKeyBundle u.kb ++
     (List.finRange prm.P).flatMap fun c => encodeFixedZModVec (u.bodies c)
 
-/-- Fixed-width deserialization of a `ReInsPIReUploadWire`. -/
-def decodeReInsPIReUpload (prm : ReInsPIReParams) (bits : List Bool) : ReInsPIReUploadWire prm where
-  kb := decodeFixedKeyBundle prm.d prm.q prm.ℓ bits
-  bodies c :=
-    let kbBits := 2 * prm.ℓ * 2 * prm.d * Nat.clog 2 prm.q
-    let off := (((List.finRange prm.P).take c.val).map fun c' =>
-      prm.N c' * Nat.clog 2 prm.qReq).sum
-    decodeFixedZModVec (prm.N c) prm.qReq (bits.drop (kbBits + off))
+/-- Unfolding equation for `encodeReInsPIReUpload`. -/
+theorem encodeReInsPIReUpload_eq (prm : ReInsPIReParams) (u : ReInsPIReUploadWire prm) :
+    encodeReInsPIReUpload prm u =
+      ((List.finRange 2).flatMap fun k => (List.finRange prm.ℓ).flatMap fun j =>
+        (List.finRange 2).flatMap fun c => (List.finRange prm.d).flatMap fun i =>
+          (List.range (Nat.clog 2 prm.q)).map
+            (InspiRING.keyBundleArray u.kb k j c i).val.testBit) ++
+      ((List.finRange prm.P).flatMap fun c => (List.finRange (prm.N c)).flatMap fun r =>
+        (List.range (Nat.clog 2 prm.qReq)).map (u.bodies c r).val.testBit) := by rfl
+
+/-- Strict canonical fixed-width deserialization of a `ReInsPIReUploadWire`: rejects short,
+overlong, or trailing-bit bitstreams and any non-canonical residue `≥ q` or `≥ q_req`. -/
+def decodeReInsPIReUpload (prm : ReInsPIReParams) (bits : List Bool) :
+    Option (ReInsPIReUploadWire prm) :=
+  (decodeFixedKeyBundleStream prm.d prm.q prm.ℓ bits).bind fun ⟨kb, r1⟩ =>
+    (decodeBodiesStream prm.qReq prm.P prm.N r1).bind fun ⟨bodies, r2⟩ =>
+      if r2.isEmpty then some ⟨kb, bodies⟩ else none
+
+/-- Canonical bijection characterization for `decodeReInsPIReUpload`: decoding succeeds with
+`some u` iff `bits` is the exact canonical encoding `encodeReInsPIReUpload prm u`. -/
+theorem decodeReInsPIReUpload_eq_some_iff (prm : ReInsPIReParams) [NeZero prm.q] [NeZero prm.qReq]
+    (bits : List Bool) (u : ReInsPIReUploadWire prm) :
+    decodeReInsPIReUpload prm bits = some u ↔ encodeReInsPIReUpload prm u = bits := by
+  simp only [decodeReInsPIReUpload, Option.bind_eq_some_iff, Prod.exists,
+    decodeFixedKeyBundleStream_eq_some_iff, decodeBodiesStream_eq_some_iff, encodeReInsPIReUpload]
+  constructor
+  · rintro ⟨kb, r1, hkb, bodies, r2, hbod, hres⟩
+    split_ifs at hres with hemp
+    cases Option.some.inj hres
+    rw [List.isEmpty_iff.mp hemp, List.append_nil] at hbod
+    rw [hbod, hkb]
+  · intro hbits
+    refine ⟨u.kb, (List.finRange prm.P).flatMap fun c => encodeFixedZModVec (u.bodies c), hbits,
+      u.bodies, [], by simp, by simp⟩
 
 /-- Exact round-trip decoding for `encodeReInsPIReUpload`. -/
-theorem decodeReInsPIReUpload_encode (prm : ReInsPIReParams) [NeZero prm.q] [NeZero prm.qReq]
-    (u : ReInsPIReUploadWire prm) :
-    decodeReInsPIReUpload prm (encodeReInsPIReUpload prm u) = u := by
-  refine ReInsPIReUploadWire.ext (decodeFixedKeyBundle_encode u.kb _) (funext fun c => ?_)
-  dsimp only [decodeReInsPIReUpload, encodeReInsPIReUpload]
-  rw [← length_encodeFixedKeyBundle u.kb, ← List.drop_drop, List.drop_left,
-    show (((List.finRange prm.P).take c.val).map fun c' => prm.N c' * Nat.clog 2 prm.qReq) =
-      ((List.finRange prm.P).take c.val).map fun c' => (encodeFixedZModVec (u.bodies c')).length
-      from List.map_congr_left fun _ _ => (length_encodeFixedZModVec _).symm,
-    drop_flatMap_at _ c, decodeFixedZModVec_encodeFixedZModVec]
+@[simp] theorem decodeReInsPIReUpload_encode (prm : ReInsPIReParams) [NeZero prm.q]
+    [NeZero prm.qReq] (u : ReInsPIReUploadWire prm) :
+    decodeReInsPIReUpload prm (encodeReInsPIReUpload prm u) = some u :=
+  (decodeReInsPIReUpload_eq_some_iff prm _ u).mpr rfl
 
 private def encodeAsymRLWECt {d qA qB : ℕ} (ct : AsymRLWECt d qA qB) : List Bool :=
   encodeFixedZModVec ct.mask.coeffs ++ encodeFixedZModVec ct.body.coeffs
-
-private def decodeAsymRLWECt (d qA qB : ℕ) (bits : List Bool) : AsymRLWECt d qA qB where
-  mask := Negacyclic.ofCoeffs (decodeFixedZModVec d qA bits)
-  body := Negacyclic.ofCoeffs (decodeFixedZModVec d qB (bits.drop (d * Nat.clog 2 qA)))
 
 private theorem length_encodeAsymRLWECt {d qA qB : ℕ} (ct : AsymRLWECt d qA qB) :
     (encodeAsymRLWECt ct).length = d * (Nat.clog 2 qA + Nat.clog 2 qB) := by
   simp only [encodeAsymRLWECt, List.length_append, length_encodeFixedZModVec]
   ring
 
+private def decodeAsymRLWECtStream (d qA qB : ℕ) (bits : List Bool) :
+    Option (AsymRLWECt d qA qB × List Bool) :=
+  (decodeStreamFin (decodeFixedZMod qA) d bits).bind fun ⟨mask, r1⟩ =>
+    (decodeStreamFin (decodeFixedZMod qB) d r1).bind fun ⟨body, r2⟩ =>
+      some (⟨Negacyclic.ofCoeffs mask, Negacyclic.ofCoeffs body⟩, r2)
+
+private theorem decodeAsymRLWECtStream_eq_some_iff {d qA qB : ℕ} [NeZero qA] [NeZero qB]
+    (bits : List Bool) (ct : AsymRLWECt d qA qB) (rem : List Bool) :
+    decodeAsymRLWECtStream d qA qB bits = some (ct, rem) ↔
+      encodeAsymRLWECt ct ++ rem = bits := by
+  have hm := decodeStreamFin_eq_some_iff (decodeFixedZMod_eq_some_iff (M := qA)) d
+  have hb := decodeStreamFin_eq_some_iff (decodeFixedZMod_eq_some_iff (M := qB)) d
+  simp only [decodeAsymRLWECtStream, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq,
+    hm, hb, encodeAsymRLWECt, encodeFixedZModVec]
+  constructor
+  · rintro ⟨⟨mask, r1⟩, h1, ⟨body, r2⟩, h2, rfl, rfl⟩
+    simpa only [List.append_assoc, Negacyclic.coeffs_ofCoeffs, h2] using h1
+  · intro hbits
+    refine ⟨(ct.mask.coeffs, (List.finRange d).flatMap
+        (fun i => BitString.lowBits (Nat.clog 2 qB) (ct.body.coeffs i).val) ++ rem),
+      by simpa only [List.append_assoc] using hbits,
+      (ct.body.coeffs, rem), rfl,
+      AsymRLWECt.ext (Negacyclic.ofCoeffs_coeffs _) (Negacyclic.ofCoeffs_coeffs _), rfl⟩
+
 /-- Fixed-width serialization of a ReInsPIRe server response (`numBlocks` asymmetric RLWE cts). -/
 def encodeReInsPIReDownload (prm : ReInsPIReParams)
     (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB) : List Bool :=
   (List.finRange prm.numBlocks).flatMap fun blk => encodeAsymRLWECt (ans blk)
 
-/-- Fixed-width deserialization of a ReInsPIRe server response. -/
+/-- Unfolding equation for `encodeReInsPIReDownload`. -/
+theorem encodeReInsPIReDownload_eq (prm : ReInsPIReParams)
+    (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB) :
+    encodeReInsPIReDownload prm ans =
+      (List.finRange prm.numBlocks).flatMap fun blk =>
+        ((List.finRange prm.d).flatMap fun i =>
+          (List.range (Nat.clog 2 prm.qA)).map ((ans blk).mask.coeffs i).val.testBit) ++
+        ((List.finRange prm.d).flatMap fun i =>
+          (List.range (Nat.clog 2 prm.qB)).map ((ans blk).body.coeffs i).val.testBit) := by rfl
+
+/-- Strict canonical fixed-width deserialization of a ReInsPIRe server response: rejects short,
+overlong, or trailing-bit bitstreams and any non-canonical residue `≥ q_a` or `≥ q_b`. -/
 def decodeReInsPIReDownload (prm : ReInsPIReParams) (bits : List Bool) :
-    Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB :=
-  let blkBits := prm.d * (Nat.clog 2 prm.qA + Nat.clog 2 prm.qB)
-  fun blk => decodeAsymRLWECt prm.d prm.qA prm.qB (bits.drop (blk.val * blkBits))
+    Option (Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB) :=
+  (decodeStreamFin (decodeAsymRLWECtStream prm.d prm.qA prm.qB) prm.numBlocks bits).bind
+    fun ⟨ans, rem⟩ => if rem.isEmpty then some ans else none
+
+/-- Canonical bijection characterization for `decodeReInsPIReDownload`: decoding succeeds with
+`some ans` iff `bits` is the exact canonical encoding `encodeReInsPIReDownload prm ans`. -/
+theorem decodeReInsPIReDownload_eq_some_iff (prm : ReInsPIReParams) [NeZero prm.qA]
+    [NeZero prm.qB] (bits : List Bool)
+    (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB) :
+    decodeReInsPIReDownload prm bits = some ans ↔ encodeReInsPIReDownload prm ans = bits := by
+  have hdec := decodeStreamFin_eq_some_iff
+    (decodeAsymRLWECtStream_eq_some_iff (d := prm.d) (qA := prm.qA) (qB := prm.qB)) prm.numBlocks
+  simp only [decodeReInsPIReDownload, Option.bind_eq_some_iff, Prod.exists, hdec,
+    encodeReInsPIReDownload]
+  constructor
+  · rintro ⟨a, rem, hbits, hres⟩
+    split_ifs at hres with hemp
+    cases Option.some.inj hres
+    rw [List.isEmpty_iff.mp hemp, List.append_nil] at hbits
+    exact hbits
+  · intro hbits
+    exact ⟨ans, [], by simpa using hbits, by simp⟩
 
 /-- Exact round-trip decoding for `encodeReInsPIReDownload`. -/
-theorem decodeReInsPIReDownload_encode (prm : ReInsPIReParams) [NeZero prm.qA] [NeZero prm.qB]
-    (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB) :
-    decodeReInsPIReDownload prm (encodeReInsPIReDownload prm ans) = ans := by
-  funext blk
-  simp only [decodeReInsPIReDownload, encodeReInsPIReDownload]
-  rw [drop_flatMap_fixed (fun b => encodeAsymRLWECt (ans b)) (fun _ => length_encodeAsymRLWECt _)
-    blk]
-  refine AsymRLWECt.ext (by simp only [decodeAsymRLWECt, encodeAsymRLWECt, List.append_assoc,
-    decodeFixedZModVec_encodeFixedZModVec, Negacyclic.ofCoeffs_coeffs]) ?_
-  simp only [decodeAsymRLWECt, encodeAsymRLWECt, List.append_assoc]
-  rw [← length_encodeFixedZModVec (ans blk).mask.coeffs, List.drop_left,
-    decodeFixedZModVec_encodeFixedZModVec, Negacyclic.ofCoeffs_coeffs]
+@[simp] theorem decodeReInsPIReDownload_encode (prm : ReInsPIReParams) [NeZero prm.qA]
+    [NeZero prm.qB] (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB) :
+    decodeReInsPIReDownload prm (encodeReInsPIReDownload prm ans) = some ans :=
+  (decodeReInsPIReDownload_eq_some_iff prm _ ans).mpr rfl
 
 /-- **Exact ReInsPIRe wire-bit accounting**:
 upload `2 * ℓ * 2 * d * clog 2 q + totalRows * clog 2 q_req` and

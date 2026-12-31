@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.ExplicitObstructions.Basic
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.IndicatorBits
 
 import CslibFrontier.Computability.Circuit.Boolean.Khrapchenko
 import CslibFrontier.Computability.Circuit.FanIn
@@ -34,7 +35,6 @@ Boolean circuit (`n`) sharp thresholds:
 ## Main definitions
 
 * `Cslib.Complexity.incTuples`: strictly increasing `k`-tuples of indices `< n`.
-* `Cslib.Complexity.indicatorBits`: `n`-bit indicator vector of an index list.
 * `Cslib.Complexity.hammingLayerObstruction`: unconditional Hamming-layer obstruction generator.
 * `Cslib.Complexity.orSensitivityObstruction`: unconditional `OR`-sensitivity obstruction generator.
 
@@ -58,10 +58,6 @@ open BitString Circuits Circuits.Boolean Filter Turing.MultiTapeTM
   | k + 1, n =>
     (incTuples k n).flatMap fun s =>
       ((List.range n).filter fun i => s.all fun j => decide (j < i)).map fun i => s ++ [i]
-
-/-- Indicator bit list of length `n` for an index list `s`. -/
-@[expose] def indicatorBits (n : ℕ) (s : List ℕ) : List Bool :=
-  (List.range n).map fun i => s.any fun j => decide (j = i)
 
 /-- Unconditional Hamming-layer obstruction generator: assigns `false` to every weight-`c` string
 and `true` to every weight-`(c + 1)` string of length `n`. -/
@@ -112,27 +108,13 @@ private theorem nodup_incTuples : ∀ k n, (incTuples k n).Nodup
         List.dropLast_singleton, List.append_nil] at hpref
       exact hne hpref.symm
 
-@[local simp]
-private theorem indicatorBits_length (n : ℕ) (s : List ℕ) : (indicatorBits n s).length = n := by
-  simp [indicatorBits]
-
-private theorem indicatorBits_getElem {n i : ℕ} (hi : i < n) (s : List ℕ) :
-    (indicatorBits n s)[i]'(by simp [hi]) = decide (i ∈ s) := by
-  simp only [indicatorBits, List.getElem_map, List.getElem_range]
-  exact Bool.eq_iff_iff.mpr <| by
-    simp only [List.any_eq_true, decide_eq_true_eq]
-    exact ⟨fun ⟨_, hj, hji⟩ => hji ▸ hj, fun h => ⟨i, h, rfl⟩⟩
-
 private theorem indicatorBits_count_true {n : ℕ} {s : List ℕ}
     (hpw : s.Pairwise (· < ·)) (hbd : ∀ i ∈ s, i < n) :
     (indicatorBits n s).count true = s.length := by
   rw [indicatorBits, List.count_eq_countP, List.countP_map, List.countP_eq_length_filter]
-  have hfilt : ((List.range n).filter
-      ((fun b => b == true) ∘ fun i => s.any fun j => decide (j = i))) =
+  have hfilt : ((List.range n).filter ((fun b => b == true) ∘ fun i => s.contains i)) =
       ((List.range n).filter fun i => decide (i ∈ s)) :=
-    List.filter_congr fun i _ => Bool.eq_iff_iff.mpr <| by
-      simp only [Function.comp_apply, beq_true, List.any_eq_true, decide_eq_true_eq]
-      exact ⟨fun ⟨_, hj, hji⟩ => hji ▸ hj, fun h => ⟨i, h, rfl⟩⟩
+    List.filter_congr fun i _ => by simp
   rw [hfilt, ← List.toFinset_card_of_nodup (List.nodup_range.filter _),
     ← List.toFinset_card_of_nodup (hpw.imp ne_of_lt)]
   congr 1
@@ -149,7 +131,7 @@ private theorem eq_of_indicatorBits_eq {n : ℕ} {s₁ s₂ : List ℕ}
     by_cases hi : i < n
     · have h := congrArg (fun l => l.getD i false) heq
       rw [List.getD_eq_getElem _ _ (by simp [hi]), List.getD_eq_getElem _ _ (by simp [hi]),
-        indicatorBits_getElem hi, indicatorBits_getElem hi] at h
+        getElem_indicatorBits, getElem_indicatorBits] at h
       simpa using h
     · exact ⟨fun h => absurd (hb₁ i h) hi, fun h => absurd (hb₂ i h) hi⟩
   exact ((List.perm_ext_iff_of_nodup (hp₁.imp ne_of_lt) (hp₂.imp ne_of_lt)).mpr hmem).eq_of_pairwise
@@ -167,7 +149,7 @@ theorem isValid_hammingLayerObstruction (c n : ℕ) :
     IsValidObstructionTable n (hammingLayerObstruction c n) := by
   refine ⟨fun p hp => ?_, ?_⟩
   · simp only [hammingLayerObstruction, List.mem_append, List.mem_map] at hp
-    rcases hp with ⟨s, _, rfl⟩ | ⟨s, _, rfl⟩ <;> exact indicatorBits_length n s
+    rcases hp with ⟨s, _, rfl⟩ | ⟨s, _, rfl⟩ <;> exact length_indicatorBits n s
   · simp only [hammingLayerObstruction, List.map_append, List.map_map, Function.comp_def,
       List.nodup_append]
     refine ⟨nodup_map_indicatorBits c n, nodup_map_indicatorBits (c + 1) n, ?_⟩
@@ -191,9 +173,9 @@ theorem mem_hammingLayerObstruction {c n : ℕ} {x : List Bool} {b : Bool} :
     simp only [hammingLayerObstruction, List.mem_append, List.mem_map, Prod.mk.injEq] at hmem
     rcases hmem with ⟨s, hs, rfl, rfl⟩ | ⟨s, hs, rfl, rfl⟩
     · obtain ⟨hlen, hpw, hbd⟩ := (incTuples_spec c n s).mp hs
-      exact ⟨indicatorBits_length n s, by rw [indicatorBits_count_true hpw hbd, hlen]; rfl⟩
+      exact ⟨length_indicatorBits n s, by rw [indicatorBits_count_true hpw hbd, hlen]; rfl⟩
     · obtain ⟨hlen, hpw, hbd⟩ := (incTuples_spec (c + 1) n s).mp hs
-      exact ⟨indicatorBits_length n s, by rw [indicatorBits_count_true hpw hbd, hlen]; rfl⟩
+      exact ⟨length_indicatorBits n s, by rw [indicatorBits_count_true hpw hbd, hlen]; rfl⟩
   · rintro ⟨hxlen, hcnt⟩
     let s : List ℕ := (List.range n).filter fun i => if h : i < n then x[i]'(hxlen ▸ h) else false
     have hpw : s.Pairwise (· < ·) := List.pairwise_lt_range.filter _
@@ -201,7 +183,7 @@ theorem mem_hammingLayerObstruction {c n : ℕ} {x : List Bool} {b : Bool} :
     have hind : indicatorBits n s = x := by
       refine List.ext_getElem (by simp [hxlen]) fun i hi _ => ?_
       have hin : i < n := by simpa using hi
-      rw [indicatorBits_getElem hin]
+      rw [getElem_indicatorBits]
       exact Bool.eq_iff_iff.mpr (by simp [s, hin])
     have hlen : s.length = if b then c + 1 else c := by
       rw [← indicatorBits_count_true hpw hbd, hind, hcnt]
@@ -250,13 +232,6 @@ theorem computableInPolyTime_incTuples : ∀ k : ℕ,
       exact ComputableInPolyTime.flatMapWithInput ih
         (ComputableInPolyTime.mapWithInput hfilt (by polytime))
 
-/-- Constructing the `n`-bit indicator vector of an index list is computable in polynomial
-time. -/
-theorem computableInPolyTime_indicatorBits :
-    ComputableInPolyTime (fun p : ℕ × List ℕ => indicatorBits p.1 p.2)
-      (encProd encUnary (encList encUnary)) encBits := by
-  polytime [indicatorBits]
-
 /-- For each constant `c : ℕ`, `hammingLayerObstruction c` is computable in polynomial time. -/
 theorem computableInPolyTime_hammingLayerObstruction (c : ℕ) :
     ComputableInPolyTime (hammingLayerObstruction c) encUnary encObstruction := by
@@ -291,12 +266,11 @@ theorem exists_explicitFormulaObstructionAE_linear (c : ℕ) :
 private theorem orSensitivityObstruction_eq_hammingLayer (n : ℕ) :
     orSensitivityObstruction n = hammingLayerObstruction 0 n := by
   simp only [orSensitivityObstruction, hammingLayerObstruction, incTuples, indicatorBits,
-    List.any_nil, List.map_const', List.length_range, List.all_nil, List.filter_true,
+    List.contains_nil, List.map_const', List.length_range, List.all_nil, List.filter_true,
     List.nil_append, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.map_cons,
-    List.map_nil, List.cons_append, List.map_map, Function.comp_def, List.any_cons, Bool.or_false]
+    List.map_nil, List.cons_append, List.map_map, Function.comp_def, List.contains_cons,
+    Bool.or_false]
   congr 1
-  refine List.map_congr_left fun i _ => congrArg (·, true) ?_
-  exact List.map_congr_left fun j _ => by simp [eq_comm]
 
 /-- **Unconditional essential-input circuit obstruction**: `orSensitivityObstruction n` is a valid
 circuit obstruction against every gate-count bound `S` with `S + 1 < n`. -/

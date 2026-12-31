@@ -44,6 +44,8 @@ Karp's set-system problems).
   `Cslib.Complexity.SetSystem.isCoverListImpl`, `Cslib.Complexity.SetSystem.optCoverSize`:
   covering predicates, the executable index-list cover check and its hash-set compiler
   implementation, and minimum cover cardinality on coverable set systems.
+* `Cslib.Complexity.SetSystem.IsFrequencyTwo`: each ground element belongs to exactly two
+  candidate entries.
 * `Cslib.Complexity.SetCoverInstance`, `Cslib.Complexity.encSetCover`,
   `Cslib.Complexity.SetCover`: unweighted Set Cover instances, their encoding, and the decision
   problem.
@@ -112,6 +114,11 @@ attribute [fun_prop] encSetCover_system_polyTime encSetCover_budget_polyTime
   encSetCover_mk_polyTime
 
 namespace SetSystem
+
+/-- Every declared ground element belongs to exactly two candidate entries. Equal candidate
+lists at different indices count separately. -/
+@[expose] def IsFrequencyTwo (S : SetSystem) : Prop :=
+  ∀ u ∈ S.ground, S.sets.countP (fun A => decide (u ∈ A)) = 2
 
 /-- A selection of indices `C` covers `S` when every element of `S.ground` belongs to `S.sets[i]`
 for some `i ∈ C`. -/

@@ -14,7 +14,9 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Crypto.Protocols.SSP.Basic
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
+import CslibFrontier.Languages.Probabilistic.QueryCount.StateT
 
 /-!
 # Concrete UC machine-linking query-budget algebra
@@ -66,14 +68,19 @@ closeness-through-linking transfers are original library infrastructure building
   `Cslib.Crypto.Protocols.UC.Machine.liftLeft_comp`,
   `Cslib.Crypto.Protocols.UC.Machine.isBounded_liftLeft`,
   `Cslib.Crypto.Protocols.UC.Machine.isBounded_liftRight_max`,
-  `Cslib.Crypto.Protocols.UC.Machine.IsBounded.of_map_state`: algebra, tight `max t 1` call
-  budgets for left- and right-port lifting, and call-budget pullback along a state projection.
-* `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_runFrom`,
+  `Cslib.Crypto.Protocols.UC.Machine.IsBounded.of_map_state`,
+  `Cslib.Crypto.Protocols.UC.Machine.isBounded_comp_of_cost`: algebra, tight `max t 1` call
+  budgets for left- and right-port lifting, call-budget pullback along a state projection, and
+  composed call budgets that charge each subroutine query its actual cost.
+* `Cslib.Crypto.Protocols.UC.Machine.isCostBounded_runFrom`,
+  `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_runFrom`,
   `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_link`,
   `Cslib.Crypto.Protocols.UC.Machine.IsExtQueryBounded.comp`,
+  `Cslib.Crypto.Protocols.UC.Machine.IsExtQueryBounded.of_map_state`,
   `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_liftLeft`,
-  `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_liftRight`: exact multiplicative `qM * qZ`
-  external-query budget algebra for machine runs, links, composition, and port lifting.
+  `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_liftRight`: weighted cost preservation for
+  `runFrom`, exact multiplicative `qM * qZ` external-query budget algebra for machine runs, links,
+  composition, and port lifting, and external-query pullback along a state projection.
 * `Cslib.Crypto.Protocols.UC.Machine.link_comp_assoc`,
   `Cslib.Crypto.Protocols.UC.Machine.run_comp_assoc`,
   `Cslib.Crypto.Protocols.UC.Machine.run_id_comp`,
@@ -302,9 +309,52 @@ theorem IsBounded.of_map_state {M₁ M₂ : Machine I E} {t : ℕ} (h : M₂.IsB
   ⟨(OracleComp.isCostBounded_map_iff _ _ _).mp (hinit ▸ h.1), fun q s =>
     (OracleComp.isCostBounded_map_iff _ _ _).mp (hstep q s ▸ h.2 q (rep s))⟩
 
+/-- Pull back an external-query budget `Machine.IsExtQueryBounded` along a state projection `rep`
+commuting with every activation. -/
+theorem IsExtQueryBounded.of_map_state {M₁ M₂ : Machine I E} {t : ℕ} (h : M₂.IsExtQueryBounded t)
+    (rep : M₁.State → M₂.State)
+    (hstep : ∀ q s, (M₂.handle q).run (rep s) = Prod.map _root_.id rep <$> (M₁.handle q).run s) :
+    M₁.IsExtQueryBounded t := fun q s =>
+  (OracleComp.isCostBounded_map_iff _ _ _).mp (hstep q s ▸ h q (rep s))
+
+/-- Total-call budget of a composed machine when each subroutine activation makes at most `c` calls:
+`A.comp P` is `t`-bounded as soon as every activation of `A` costs at most `t` with private samples
+charged `1` and subroutine queries charged `c` (so for `c = 0` only the private samples count). -/
+theorem isBounded_comp_of_cost {A : Machine J E} {P : Machine I J} {a p c t : ℕ}
+    (hAi : OracleComp.IsQueryBounded A.init a) (hPi : OracleComp.IsQueryBounded P.init p)
+    (hinit : p + a ≤ t) (hPh : ∀ j s, OracleComp.IsQueryBounded ((P.handle j).run s) c)
+    (hAh : ∀ e s, OracleComp.IsCostBounded (Sum.elim (fun _ => 1) (fun _ => c))
+      ((A.handle e).run s) t) :
+    (A.comp P).IsBounded t := by
+  refine ⟨(hPi.bind fun _ => hAi.bind_pure).mono hinit, ?_⟩
+  rintro e ⟨sA, sP⟩
+  refine (OracleComp.isCostBounded_map_iff _ _ _).mpr
+    (OracleComp.IsCostBounded.run_interpret (fun q s => ?_) (hAh e sA) sP)
+  cases q with
+  | inl k =>
+    exact (OracleComp.isCostBounded_run_lift s).mpr
+      (Machine.isQueryBounded_sample (OracleComp.IsCostBounded.query k))
+  | inr j => exact hPh j s
+
 /-- The forwarding machine makes one external query per activation. -/
 theorem isExtQueryBounded_id (E : ιE → Type) : (Machine.id E).IsExtQueryBounded 1 :=
   (isBounded_id E).isExtQueryBounded
+
+/-- Running a program against `M` preserves any weighted cost budget that charges each private
+sample `ProbComp.unifFin m` by `cCoin m` on both sides and each external query `q` of `J` by an
+upper bound `cJ q` on the cost of `M.handle q` under `Sum.elim cCoin cI`. -/
+theorem isCostBounded_runFrom {M : Machine I J} {cCoin : ℕ → ℕ} {cI : ιI → ℕ} {cJ : ιJ → ℕ}
+    {b : ℕ}
+    (hM : ∀ q s, OracleComp.IsCostBounded (Sum.elim cCoin cI) ((M.handle q).run s) (cJ q))
+    {program : ProbOracleComp J α}
+    (hprog : OracleComp.IsCostBounded (Sum.elim cCoin cJ) program b) (s : M.State) :
+    OracleComp.IsCostBounded (Sum.elim cCoin cI) (M.runFrom program s) b :=
+  OracleComp.IsCostBounded.run_interpret (fun
+    | .inl m, st => by
+      refine (OracleComp.isCostBounded_run_lift st).mpr ?_
+      rw [ProbOracleComp.sample_unifFin]
+      exact OracleComp.IsCostBounded.query (Sum.inl m)
+    | .inr q, st => hM q st) hprog s
 
 /-- Running a `qZ`-query program against a `qM`-query machine makes at most `qM * qZ` external
 queries (exact multiplicative scaling, with zero private-coin overhead). -/

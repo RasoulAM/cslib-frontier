@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Polynomial.Modular
+public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Decodable
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Interpolation
 public import CslibFrontier.Crypto.Computational.DiscreteLog.WordSub
@@ -213,11 +214,14 @@ theorem computableInPolyTime_dealKeySharesWord (F : PrimeOrderGroupFamily) {α :
   have _ := F.computableInPolyTime_encodeElGamalPublicKey
   realize_ppt [dealKeySharesWord]
 
-/-- Probabilistic `(t, n)` threshold key generation using `F.sampleExp`. -/
+/-- Probabilistic `(t, n)` threshold key generation drawing a nonzero secret scalar via
+`F.sampleNonzeroExp` (excluding the identity joint key `0`) and `(params n).threshold - 1`
+Shamir polynomial tail coefficients via `F.sampleExp`. -/
 @[expose] noncomputable def thresholdKeyGenWord (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
     (params : ℕ → ThresholdParams) (n : ℕ) : ProbComp (KeyBundle F.Desc) := do
-  let coeffs ← OracleComp.replicate (params n).threshold (F.sampleExp n (d n))
-  pure (dealKeySharesWord F (d n) (params n) coeffs)
+  let sk ← F.sampleNonzeroExp n (d n)
+  let tail ← OracleComp.replicate ((params n).threshold - 1) (F.sampleExp n (d n))
+  pure (dealKeySharesWord F (d n) (params n) (sk :: tail))
 
 /-- `thresholdKeyGenWord` is uniform strict PPT whenever `d` and `params` are polynomial-time. -/
 @[fun_prop]

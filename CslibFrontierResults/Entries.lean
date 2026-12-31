@@ -11369,7 +11369,7 @@ register_result "cramer-shoup-ddh-cca" where
   sources := [
     { paper := BonehShoup2023, theorem := "Exercise 12.27",
       locator := "Section 12.11, pp. 521–522; proof method of Theorem 12.9, Section 12.5.3, \
-        p. 489; Theorem 12.1, p. 468, and its extension to associated data, p. 502" }
+        pp. 489-493; Theorem 12.1, p. 468, and its extension to associated data, p. 502" }
   ]
   theorems := [
     Cslib.Crypto.DecodablePrimeOrderGroupFamily.DDH.indcca2ADOn_cramerShoup_bitStringAD,
@@ -11401,17 +11401,22 @@ register_result "cramer-shoup-ddh-cca" where
     sampleNonzeroExp (nonzero modulo q, each within statistical distance 1/q + 1/2^n of \
     uniform on Z_q) and sample the three secret-key pairs with sampleCramerShoupNonzeroSK \
     (each pair within 1/q + 2/2^n of uniform on Z_q^2, ensuring non-identity public-key \
-    elements u, h, h₁, h₂ for every prime order q ≥ 2), encryption validates canonical \
-    public-key framing, canonical group membership (F.isElem) of u, h, h₁, h₂, and \
-    non-identity components via isWellFormedCramerShoupPublicKey (returning [] on malformed, \
-    non-subgroup, or degenerate public keys), and deterministic polynomial-time \
+    elements u, h, h₁, h₂ for every prime order q ≥ 2), encryption (cramerShoupADEncryptProb and \
+    cramerShoupEncryptProb) validates both the public key (canonical framing, canonical group \
+    membership F.isElem of u, h, h₁, h₂, and non-identity components via \
+    isWellFormedCramerShoupPublicKey) and plaintext membership (F.isElem), returning [] on \
+    malformed, non-subgroup, or degenerate public keys or out-of-group plaintexts, and \
+    deterministic polynomial-time \
     decryption checks canonical secret-key framing, canonical ranges and non-degeneracy \
     (isValidCramerShoupSK), ciphertext framing, group membership of v, w and e, and \
     non-identity v and w. The premises 0 < m n ≤ q(d n) with 1/m n negligible add no \
     assumption: DDH implies that 1/q(d n) is negligible (DDH.cdh and \
-    CDH.negligible_inv_order), so m n = q(d n) meets them. A challenge \
-    pair is admissible when both words encode group \
-    elements (cramerShoupValid); an inadmissible pair makes both experiments output false. \
+    CDH.negligible_inv_order), so m n = q(d n) meets them. A challenge pair is admissible when \
+    cramerShoupValid holds, checking isWellFormedCramerShoupPublicKey on pk alongside F.isElem \
+    on both challenge plaintexts (always true on cramerShoupKeyGenProb.support, so admissible \
+    pairs on honest keys are unchanged while cramerShoupValid itself rejects malformed, \
+    non-subgroup, or degenerate pk words); an inadmissible pair makes both experiments output \
+    false. \
     Notions, all against uniform strict oracle-PPT adversaries reading 1^n: \
     indcca2ADOn_cramerShoup_bitStringAD is 1CCA security with associated data in {0,1}* \
     (Definition 12.7, pp. 501–502, one challenge), the exercise's statement in the one-challenge \

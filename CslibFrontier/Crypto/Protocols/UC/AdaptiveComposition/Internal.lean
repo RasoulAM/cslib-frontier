@@ -86,7 +86,9 @@ abbrev SubRouterSt (σ : SubP n SubIn SubOut NQ NR View₁) (κ : ℕ) :=
 
 /-! ### Initial corruptions and router-state relations -/
 
-private theorem foldl_corruptRouterState {S View : Type} (C₀ : Finset (Fin n))
+/-- Folding conditional initial corruptions over a duplicate-free list of parties updates the
+inner state by the same fold, adds `C₀.filter (· ∈ l)` to `corrupted`, and preserves `trace`. -/
+theorem foldl_corruptRouterState {S View : Type} (C₀ : Finset (Fin n))
     (step : Fin n → S → S) (l : List (Fin n)) (hl : l.Nodup)
     (s : AdaptiveRouterState S View n) (hdisj : ∀ x ∈ l, x ∉ s.corrupted) :
     l.foldl (fun acc i => if i ∈ C₀ then
@@ -160,7 +162,8 @@ theorem RouterStateRel.corruptionReport (v : S → View) (i : Fin n)
 
 end RouterStateRelLemmas
 
-private theorem foldl_ite_invariant {S View : Type} (C₀ : Finset (Fin n))
+/-- A projection invariant under every `step j` is preserved by folding conditional steps. -/
+theorem foldl_ite_invariant {S View : Type} (C₀ : Finset (Fin n))
     (step : Fin n → S → S) (v : S → View) (hstep : ∀ j s, v (step j s) = v s)
     (l : List (Fin n)) (s : S) :
     v (l.foldl (fun acc i => if i ∈ C₀ then step i acc else acc) s) = v s := by

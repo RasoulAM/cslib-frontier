@@ -25,6 +25,8 @@ support of private `ProbComp` samples and leading external queries.
   query cost, so the continuation's cost budget is needed only on the sample's support.
 * `Cslib.ProbOracleComp.isQueryBounded_sample_bind_on_support`: unit-cost specialization of
   `isCostBounded_sample_bind_on_support` for `IsQueryBounded`.
+* `Cslib.ProbOracleComp.isQueryBounded_sample_bind_iff`: `sample s >>= next` is `n`-query bounded
+  if and only if `next a` is `n`-query bounded for every `a ∈ s.eval.support`.
 -/
 
 public section
@@ -60,5 +62,25 @@ theorem isQueryBounded_sample_bind_on_support {s : ProbComp α}
     (hnext : ∀ a ∈ s.eval.support, (next a).IsQueryBounded n) :
     (sample s >>= next).IsQueryBounded n :=
   isCostBounded_sample_bind_on_support hnext
+
+/-- A private sample carries no external query cost: `sample s >>= next` is `n`-query bounded if
+and only if `next a` is `n`-query bounded for every supported outcome `a ∈ s.eval.support`. -/
+theorem isQueryBounded_sample_bind_iff {s : ProbComp α}
+    {next : α → ProbOracleComp spec β} {n : ℕ} :
+    (sample s >>= next).IsQueryBounded n ↔ ∀ a ∈ s.eval.support, (next a).IsQueryBounded n := by
+  refine ⟨fun h => ?_, isQueryBounded_sample_bind_on_support⟩
+  induction s using OracleComp.induction with
+  | pure a =>
+    intro b hb
+    rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hb
+    subst hb
+    exact h
+  | query_bind k cont ih =>
+    intro b hb
+    rw [PFunctor.FreeM.bind_eq_bind, ProbComp.eval_bind, PMF.mem_support_bind_iff] at hb
+    obtain ⟨i, -, hi⟩ := hb
+    have h' := (OracleComp.IsCostBounded.liftBind_iff.mp h).2 i
+    rw [Sum.elim_inl, Nat.sub_zero] at h'
+    exact ih i h' b hi
 
 end Cslib.ProbOracleComp

@@ -91,10 +91,13 @@ or HMAC-SHA-256; computational security reductions live in sibling modules `Hybr
 * `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.HybridNamedGroup.codepoint_injective`,
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.decodeClientKeyShare_encodeClientKeyShare`,
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.decodeServerKeyShare_encodeServerKeyShare`,
+  `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.decodeClientKeyShare_isSome_iff`,
+  `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.decodeServerKeyShare_isSome_iff`,
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.combineSharedSecret_injective`,
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.encodeKeyShareEntry_isSome_iff`,
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.encodeKeyShareEntry_append_inj`: exact wire
-  round-trips, domain bounds, prefix-free injectivity, and secret-concatenation injectivity.
+  round-trips, exact-length rejection, domain bounds, prefix-free injectivity, and
+  secret-concatenation injectivity.
 * `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.encodeHkdfLabel_append_inj`,
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.encodeHkdfLabel_injective`,
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.length_tls13DeriveSecretSHA256`: prefix-free
@@ -356,6 +359,24 @@ def combineSharedSecret (g : HybridNamedGroup) (ssPQ ssTrad : List Byte) : List 
   cases hpf : g.pqFirst <;>
     simp [decodeServerKeyShare, encodeServerKeyShare, HybridNamedGroup.serverShareLen,
       h.pqCT_length, h.tradShare_length, hpf, Nat.add_comm]
+
+/-- `decodeClientKeyShare` succeeds iff `bs` has exact RFC 10024 §4.1 length `g.clientShareLen`.
+-/
+@[simp, scoped grind =] theorem decodeClientKeyShare_isSome_iff
+    (g : HybridNamedGroup) (bs : List Byte) :
+    (decodeClientKeyShare g bs).isSome ↔ bs.length = g.clientShareLen := by
+  by_cases h : bs.length = g.clientShareLen
+  · cases hpf : g.pqFirst <;> simp [decodeClientKeyShare, h, hpf]
+  · simp [decodeClientKeyShare, h]
+
+/-- `decodeServerKeyShare` succeeds iff `bs` has exact RFC 10024 §4.2 length `g.serverShareLen`.
+-/
+@[simp, scoped grind =] theorem decodeServerKeyShare_isSome_iff
+    (g : HybridNamedGroup) (bs : List Byte) :
+    (decodeServerKeyShare g bs).isSome ↔ bs.length = g.serverShareLen := by
+  by_cases h : bs.length = g.serverShareLen
+  · cases hpf : g.pqFirst <;> simp [decodeServerKeyShare, h, hpf]
+  · simp [decodeServerKeyShare, h]
 
 /-- Injectivity of `combineSharedSecret` on inputs with matching component lengths. -/
 theorem combineSharedSecret_injective {g : HybridNamedGroup}
@@ -722,10 +743,14 @@ length 32 bytes, and `none` otherwise. -/
     (tls13HybridKeyScheduleSHA256_lengths h).2.2.2
 
 private example (g : HybridNamedGroup) (k s l c psk ssPQ ssTrad thHs thAp : List Byte)
+    (cBs sBs : List Byte) (hcBs : cBs.length = g.clientShareLen)
+    (hsBs : sBs.length = g.serverShareLen)
     (hk₁ : 1 ≤ k.length) (hk₂ : k.length < 256 ^ 2)
     (hl₁ : 1 ≤ l.length) (hl₂ : l.length < 250) (hc : c.length = 32)
     (hpq : ssPQ.length = g.pqSsLen) (htrad : ssTrad.length = g.tradSsLen)
     (hHs : thHs.length = 32) (hAp : thAp.length = 32) :
+    (decodeClientKeyShare g cBs).isSome ∧
+    (decodeServerKeyShare g sBs).isSome ∧
     (encodeKeyShareEntry g k).isSome ∧
     (tls13DeriveSecretSHA256 s l c).map List.length = some 32 ∧
     (tls13HybridKeyScheduleSHA256 g psk ssPQ ssTrad thHs thAp).map

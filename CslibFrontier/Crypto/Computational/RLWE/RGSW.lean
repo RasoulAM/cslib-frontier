@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch
 
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Vec
 import CslibFrontier.Foundations.Data.Fin.FoldSum
 
 /-!
@@ -144,132 +145,59 @@ def rgswExternalProduct {d q : ℕ} (b ℓ : ℕ) (C : RGSWCiphertext d q ℓ)
     body := ∑ j : Fin ℓ, castPoly (u₀ j) * (C.maskPart j).body +
       ∑ j : Fin ℓ, castPoly (u₁ j) * (C.bodyPart j).body }
 
-private def polyToVec {d q : ℕ} (p : Negacyclic (ZMod q) d) : Vector (ZMod q) d :=
-  Vector.ofFn p.coeffs
-
-private def vecToPoly {d q : ℕ} (v : Vector (ZMod q) d) : Negacyclic (ZMod q) d :=
-  Negacyclic.ofCoeffs fun i => v[i.val]
-
-private theorem vecToPoly_polyToVec {d q : ℕ} (p : Negacyclic (ZMod q) d) :
-    vecToPoly (polyToVec p) = p := by
-  ext i
-  simp only [vecToPoly, polyToVec, Negacyclic.coeffs_ofCoeffs, Vector.getElem_ofFn]
-
-private theorem vecToPoly_replicate_zero {d q : ℕ} :
-    vecToPoly (Vector.replicate d (0 : ZMod q)) = 0 := by
-  ext i
-  simp only [vecToPoly, Vector.getElem_replicate, Negacyclic.coeffs_ofCoeffs,
-    Negacyclic.coeffs_zero, Pi.zero_apply]
-
-private def negacyclicMulAddVec {d q : ℕ} (acc a b : Vector (ZMod q) d) : Vector (ZMod q) d :=
-  Vector.ofFn fun i : Fin d =>
-    Fin.foldl d (fun s k =>
-      s + (if h : k.val ≤ i.val then a[i.val - k.val]'(by omega)
-        else -a[d + i.val - k.val]'(by omega)) * b[k.val]) acc[i.val]
-
-private theorem vecToPoly_negacyclicMulAddVec {d q : ℕ}
-    (acc a b : Vector (ZMod q) d) :
-    vecToPoly (negacyclicMulAddVec acc a b) = vecToPoly acc + vecToPoly a * vecToPoly b := by
-  ext i
-  simp only [vecToPoly, negacyclicMulAddVec, Negacyclic.coeffs_ofCoeffs, Vector.getElem_ofFn,
-    Cslib.ForMathlib.Fin.foldl_add, Negacyclic.coeffs_add, Pi.add_apply,
-    Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct, rotMatrix,
-    Matrix.of_apply]
-
 private def materializeRGSW {d q ℓ : ℕ} (C : RGSWCiphertext d q ℓ) :
-    Vector ((Vector (ZMod q) d × Vector (ZMod q) d) ×
-      (Vector (ZMod q) d × Vector (ZMod q) d)) ℓ :=
-  Vector.ofFn fun j =>
-    ((polyToVec (C.maskPart j).mask, polyToVec (C.maskPart j).body),
-     (polyToVec (C.bodyPart j).mask, polyToVec (C.bodyPart j).body))
+    Vector (CtVec d q × CtVec d q) ℓ :=
+  Vector.ofFn fun j => (ctToVec (C.maskPart j), ctToVec (C.bodyPart j))
 
 private def rgswExternalProductVec {d q ℓ : ℕ} (b : ℕ)
-    (entries : Vector ((Vector (ZMod q) d × Vector (ZMod q) d) ×
-      (Vector (ZMod q) d × Vector (ZMod q) d)) ℓ)
-    (ctMask ctBody : Vector (ZMod q) d) :
-    Vector (ZMod q) d × Vector (ZMod q) d :=
-  let maskB := 2 ^ b - 1
+    (entries : Vector (CtVec d q × CtVec d q) ℓ)
+    (ctMask ctBody : Vector (ZMod q) d) : CtVec d q :=
   Fin.foldl ℓ (fun acc j =>
     let shift := j.val * b
-    let u₀ : Vector (ZMod q) d :=
-      Vector.ofFn fun i : Fin d => (((ctMask[i.val].val >>> shift) &&& maskB : ℕ) : ZMod q)
-    let u₁ : Vector (ZMod q) d :=
-      Vector.ofFn fun i : Fin d => (((ctBody[i.val].val >>> shift) &&& maskB : ℕ) : ZMod q)
+    let u₀ := polyDigitVec b shift ctMask
+    let u₁ := polyDigitVec b shift ctBody
     let entry := entries[j.val]
-    (negacyclicMulAddVec (negacyclicMulAddVec acc.1 u₀ entry.1.1) u₁ entry.2.1,
-     negacyclicMulAddVec (negacyclicMulAddVec acc.2 u₀ entry.1.2) u₁ entry.2.2))
-    (Vector.replicate d 0, Vector.replicate d 0)
-
-private theorem foldl_vecPair_add {d q n : ℕ}
-    (step : Fin n → Vector (ZMod q) d × Vector (ZMod q) d → Vector (ZMod q) d × Vector (ZMod q) d)
-    (g₁ g₂ : Fin n → Negacyclic (ZMod q) d)
-    (hstep : ∀ j acc,
-      vecToPoly (step j acc).1 = vecToPoly acc.1 + g₁ j ∧
-      vecToPoly (step j acc).2 = vecToPoly acc.2 + g₂ j)
-    (init : Vector (ZMod q) d × Vector (ZMod q) d) :
-    vecToPoly (Fin.foldl n (fun acc j => step j acc) init).1 =
-      vecToPoly init.1 + ∑ j : Fin n, g₁ j ∧
-    vecToPoly (Fin.foldl n (fun acc j => step j acc) init).2 =
-      vecToPoly init.2 + ∑ j : Fin n, g₂ j := by
-  induction n with
-  | zero => simp only [Fin.foldl_zero, Fin.sum_univ_zero, add_zero, and_self]
-  | succ k ih =>
-    rw [Fin.foldl_succ_last]
-    have hk := ih (fun j => step j.castSucc) (fun j => g₁ j.castSucc) (fun j => g₂ j.castSucc)
-      (fun j acc => hstep j.castSucc acc)
-    have hlast := hstep (Fin.last k) (Fin.foldl k (fun acc j => step j.castSucc acc) init)
-    rw [hlast.1, hlast.2, hk.1, hk.2, Fin.sum_univ_castSucc, Fin.sum_univ_castSucc,
-      add_assoc, add_assoc]
-    exact ⟨rfl, rfl⟩
+    ctVecMulAdd (ctVecMulAdd acc u₀ entry.1) u₁ entry.2)
+    (ctVecZero d q)
 
 private theorem rgswExternalProductVec_eq {d q ℓ : ℕ} (b : ℕ)
     (C : RGSWCiphertext d q ℓ) (ctMask ctBody : Vector (ZMod q) d) :
-    let res := rgswExternalProductVec b (materializeRGSW C) ctMask ctBody
-    (⟨vecToPoly res.1, vecToPoly res.2⟩ : Ciphertext d q) =
-      rgswExternalProduct b ℓ C ⟨vecToPoly ctMask, vecToPoly ctBody⟩ := by
-  have hdig (a : Vector (ZMod q) d) (j : Fin ℓ) :
-      vecToPoly (Vector.ofFn fun i : Fin d =>
-        (((a[i.val].val >>> (j.val * b)) &&& (2 ^ b - 1) : ℕ) : ZMod q)) =
-      castPoly (polyDecomp b ℓ (vecToPoly a) j) := by
-    ext i
-    simp only [vecToPoly, castPoly, coeffs_mapPoly, coeffs_polyDecomp, Negacyclic.coeffs_ofCoeffs,
-      Vector.getElem_ofFn, Int.coe_castRingHom, Int.cast_natCast, Nat.shiftRight_eq_div_pow,
-      Nat.and_two_pow_sub_one_eq_mod]
-  have hfold := foldl_vecPair_add
-    (step := fun (j : Fin ℓ) acc =>
-      let u₀ : Vector (ZMod q) d :=
-        Vector.ofFn fun i : Fin d =>
-          (((ctMask[i.val].val >>> (j.val * b)) &&& (2 ^ b - 1) : ℕ) : ZMod q)
-      let u₁ : Vector (ZMod q) d :=
-        Vector.ofFn fun i : Fin d =>
-          (((ctBody[i.val].val >>> (j.val * b)) &&& (2 ^ b - 1) : ℕ) : ZMod q)
+    vecToCt (rgswExternalProductVec b (materializeRGSW C) ctMask ctBody) =
+      rgswExternalProduct b ℓ C (vecToCt (ctMask, ctBody)) := by
+  have hfold := Cslib.ForMathlib.Fin.map_foldl_add
+    (M := Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)
+    (fun c : CtVec d q => ((vecToCt c).mask, (vecToCt c).body))
+    (fun acc j =>
       let entry := (materializeRGSW C)[j.val]
-      (negacyclicMulAddVec (negacyclicMulAddVec acc.1 u₀ entry.1.1) u₁ entry.2.1,
-       negacyclicMulAddVec (negacyclicMulAddVec acc.2 u₀ entry.1.2) u₁ entry.2.2))
-    (g₁ := fun j =>
-      castPoly (polyDecomp b ℓ (vecToPoly ctMask) j) * (C.maskPart j).mask +
-        castPoly (polyDecomp b ℓ (vecToPoly ctBody) j) * (C.bodyPart j).mask)
-    (g₂ := fun j =>
-      castPoly (polyDecomp b ℓ (vecToPoly ctMask) j) * (C.maskPart j).body +
-        castPoly (polyDecomp b ℓ (vecToPoly ctBody) j) * (C.bodyPart j).body)
-    (fun j acc => by
-      simp only [vecToPoly_negacyclicMulAddVec, hdig, materializeRGSW, Vector.getElem_ofFn,
-        vecToPoly_polyToVec, add_assoc, and_self])
-    (Vector.replicate d 0, Vector.replicate d 0)
-  dsimp only
+      ctVecMulAdd (ctVecMulAdd acc (polyDigitVec b (j.val * b) ctMask) entry.1)
+        (polyDigitVec b (j.val * b) ctBody) entry.2)
+    (fun j =>
+      (castPoly (polyDecomp b ℓ (vecToPoly ctMask) j) * (C.maskPart j).mask +
+        castPoly (polyDecomp b ℓ (vecToPoly ctBody) j) * (C.bodyPart j).mask,
+       castPoly (polyDecomp b ℓ (vecToPoly ctMask) j) * (C.maskPart j).body +
+        castPoly (polyDecomp b ℓ (vecToPoly ctBody) j) * (C.bodyPart j).body))
+    (fun acc j => by
+      dsimp only
+      rw [vecToCt_ctVecMulAdd, vecToCt_ctVecMulAdd]
+      simp only [materializeRGSW, Vector.getElem_ofFn, Fin.eta, vecToCt_ctToVec,
+        vecToPoly_polyDigitVec, Ciphertext.mask_add, Ciphertext.body_add, Ciphertext.mulConst,
+        Prod.mk_add_mk, add_assoc])
+    (ctVecZero d q)
+  rw [vecToCt_ctVecZero] at hfold
   apply Ciphertext.ext
-  · simpa only [rgswExternalProductVec, rgswExternalProduct, vecToPoly_replicate_zero, zero_add,
-      Finset.sum_add_distrib] using hfold.1
-  · simpa only [rgswExternalProductVec, rgswExternalProduct, vecToPoly_replicate_zero, zero_add,
-      Finset.sum_add_distrib] using hfold.2
+  · simpa only [rgswExternalProductVec, rgswExternalProduct, vecToCt,
+      Ciphertext.mask_zero, Prod.fst_add, Prod.fst_sum, zero_add, Finset.sum_add_distrib] using
+      congrArg Prod.fst hfold
+  · simpa only [rgswExternalProductVec, rgswExternalProduct, vecToCt,
+      Ciphertext.body_zero, Prod.snd_add, Prod.snd_sum, zero_add, Finset.sum_add_distrib] using
+      congrArg Prod.snd hfold
 
 /-- Materialized `Vector`-backed compiler implementation of `rgswExternalProduct`, evaluating
 `ct.mask`, `ct.body`, the base-`2^b` gadget digits `u₀`, `u₁`, the RGSW entries, and the output
 `(mask, body)` polynomials into flat `Vector (ZMod q) d` buffers once per call. -/
 def rgswExternalProductImpl {d q : ℕ} (b ℓ : ℕ) (C : RGSWCiphertext d q ℓ)
     (ct : Ciphertext d q) : Ciphertext d q :=
-  let res := rgswExternalProductVec b (materializeRGSW C) (polyToVec ct.mask) (polyToVec ct.body)
-  ⟨vecToPoly res.1, vecToPoly res.2⟩
+  vecToCt (rgswExternalProductVec b (materializeRGSW C) (polyToVec ct.mask) (polyToVec ct.body))
 
 /-- Compiled code replaces `rgswExternalProduct` with `rgswExternalProductImpl`, preventing
 exponential `Negacyclic` and `polyDecomp` closure blowup across chained external products. -/
@@ -277,7 +205,7 @@ exponential `Negacyclic` and `polyDecomp` closure blowup across chained external
     @rgswExternalProduct = @rgswExternalProductImpl := by
   funext d q b ℓ C ct
   have h := rgswExternalProductVec_eq b C (polyToVec ct.mask) (polyToVec ct.body)
-  simpa only [rgswExternalProductImpl, vecToPoly_polyToVec] using h.symm
+  simpa only [rgswExternalProductImpl, vecToCt, vecToPoly_polyToVec] using h.symm
 
 theorem rgswExternalProduct_eq {d q : ℕ} (b ℓ : ℕ) (C : RGSWCiphertext d q ℓ)
     (ct : Ciphertext d q) :
@@ -336,42 +264,23 @@ def rgswCMux {d q : ℕ} (b ℓ : ℕ) (C : RGSWCiphertext d q ℓ)
   ct₀ + rgswExternalProduct b ℓ C (ct₁ - ct₀)
 
 private def rgswCMuxVec {d q ℓ : ℕ} (b : ℕ)
-    (entries : Vector ((Vector (ZMod q) d × Vector (ZMod q) d) ×
-      (Vector (ZMod q) d × Vector (ZMod q) d)) ℓ)
+    (entries : Vector (CtVec d q × CtVec d q) ℓ)
     (ct₀ ct₁ : Ciphertext d q) : Ciphertext d q :=
-  let m₀ := polyToVec ct₀.mask
-  let b₀ := polyToVec ct₀.body
-  let m₁ := polyToVec ct₁.mask
-  let b₁ := polyToVec ct₁.body
-  let dm : Vector (ZMod q) d := Vector.ofFn fun i : Fin d => m₁[i.val] - m₀[i.val]
-  let db : Vector (ZMod q) d := Vector.ofFn fun i : Fin d => b₁[i.val] - b₀[i.val]
-  let ext := rgswExternalProductVec b entries dm db
-  ⟨vecToPoly (Vector.ofFn fun i : Fin d => m₀[i.val] + ext.1[i.val]),
-   vecToPoly (Vector.ofFn fun i : Fin d => b₀[i.val] + ext.2[i.val])⟩
+  let c₀ := ctToVec ct₀
+  let c₁ := ctToVec ct₁
+  let dm : Vector (ZMod q) d := Vector.ofFn fun i : Fin d => c₁.1[i.val] - c₀.1[i.val]
+  let db : Vector (ZMod q) d := Vector.ofFn fun i : Fin d => c₁.2[i.val] - c₀.2[i.val]
+  vecToCt (ctVecAdd c₀ (rgswExternalProductVec b entries dm db))
 
 private theorem rgswCMuxVec_eq {d q ℓ : ℕ} (b : ℕ) (C : RGSWCiphertext d q ℓ)
     (ct₀ ct₁ : Ciphertext d q) :
     rgswCMuxVec b (materializeRGSW C) ct₀ ct₁ = rgswCMux b ℓ C ct₀ ct₁ := by
-  let dm : Vector (ZMod q) d :=
-    Vector.ofFn fun i : Fin d => (polyToVec ct₁.mask)[i.val] - (polyToVec ct₀.mask)[i.val]
-  let db : Vector (ZMod q) d :=
-    Vector.ofFn fun i : Fin d => (polyToVec ct₁.body)[i.val] - (polyToVec ct₀.body)[i.val]
-  have hext := rgswExternalProductVec_eq b C dm db
-  have hdiff : (⟨vecToPoly dm, vecToPoly db⟩ : Ciphertext d q) = ct₁ - ct₀ := by
-    ext i <;> simp only [dm, db, vecToPoly, polyToVec, Vector.getElem_ofFn,
-      Negacyclic.coeffs_ofCoeffs, Ciphertext.mask_sub, Ciphertext.body_sub,
-      Negacyclic.coeffs_sub, Pi.sub_apply]
-  dsimp only at hext
-  rw [hdiff] at hext
-  ext i
-  · have hm := congrArg (fun c => c.mask.coeffs i) hext
-    simpa only [rgswCMuxVec, rgswCMux, Ciphertext.mask_add, vecToPoly, Negacyclic.coeffs_ofCoeffs,
-      Vector.getElem_ofFn, Negacyclic.coeffs_add, Pi.add_apply, dm, db, polyToVec] using
-      congrArg (ct₀.mask.coeffs i + ·) hm
-  · have hb := congrArg (fun c => c.body.coeffs i) hext
-    simpa only [rgswCMuxVec, rgswCMux, Ciphertext.body_add, vecToPoly, Negacyclic.coeffs_ofCoeffs,
-      Vector.getElem_ofFn, Negacyclic.coeffs_add, Pi.add_apply, dm, db, polyToVec] using
-      congrArg (ct₀.body.coeffs i + ·) hb
+  simp only [rgswCMuxVec, rgswCMux, vecToCt_ctVecAdd, vecToCt_ctToVec,
+    rgswExternalProductVec_eq]
+  congr 2
+  ext i <;> simp only [vecToCt, vecToPoly, ctToVec, polyToVec, vecGetFn_apply,
+    Vector.getElem_ofFn, Negacyclic.coeffs_ofCoeffs, Ciphertext.mask_sub, Ciphertext.body_sub,
+    Negacyclic.coeffs_sub, Pi.sub_apply]
 
 /-- Materialized `Vector`-backed compiler implementation of `rgswCMux`, evaluating `ct₀`, `ct₁`,
 `C`, and the output ciphertext polynomials into flat `Vector (ZMod q) d` buffers once per call. -/

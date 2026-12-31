@@ -1202,6 +1202,20 @@ class SiteShellTests(unittest.TestCase):
                 site_shell.load_bibliography_keys(docs, repo),
                 {"DocsKey2020", "ShardKey2026"},
             )
+            # Without `docs/references.bib`, shard keys still load directly from `repo/bib/*.bib`.
+            (docs / "references.bib").unlink()
+            self.assertEqual(
+                site_shell.load_bibliography_keys(docs, repo),
+                {"ShardKey2026"},
+            )
+            # With `docs/references.bib` and no `repo/bib/` directory, no error or missing key.
+            (repo / "bib" / "shard.bib").unlink()
+            (repo / "bib").rmdir()
+            (docs / "references.bib").write_text("@book{OnlyDocs2021,\n}\n", encoding="utf-8")
+            self.assertEqual(
+                site_shell.load_bibliography_keys(docs, repo),
+                {"OnlyDocs2021"},
+            )
 
 
 if __name__ == "__main__":

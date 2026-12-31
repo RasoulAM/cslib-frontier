@@ -57,6 +57,8 @@ every scale as a power of `z = m ^ (1 / 800)`.
 * `NativeLocalJob.DiagonalJobRoom`: the room of the local jobs at one depth, width and clock.
 * `NativeLocalJob.DiagonalRecordBounds`: the bounds on the base records, the halos and the copies
   that the static tables use.
+* `NativeLocalJob.DiagonalDirectoryFits`: the word bounds for decoding a layout of record-bounded
+  tables and checking its directory.
 
 ## Main results
 
@@ -64,6 +66,8 @@ every scale as a power of `z = m ^ (1 / 800)`.
   `localPadded T depth W` hidden bits.
 * `NativeLocalJob.exists_localPadded_le`: the witness cap is at most a constant of the tables
   times `(T.growthBase ^ depth) ^ 4 * (W + 1)`.
+* `NativeLocalJob.DiagonalRecordBounds.diagonalDirectoryFits`: the directory of record-bounded
+  tables fits one word.
 * `NativeLocalJob.exists_localRoom_schedule`: the choice of the constant, the depth divisor and the
   scales, with room for the local jobs, the records and the private bucket.
 -/
@@ -185,6 +189,175 @@ structure DiagonalRecordBounds {K D : Type} [Fintype D] (T : BlockTables K D)
     2 ^ (depth * T.degrees.length) * T.outputBases depth h *
         (diagonalBaseLength T depth W W.size (clockRoot m) m (localPadded T depth W) q wc
           hdrBound + unionLengthBound T T.fieldGrowth depth W) ≤ (wc + 1) * n
+
+namespace DiagonalRecordBounds
+
+variable {K D : Type} [Fintype D] {T : BlockTables K D} {C n wc m depth h W hdrBound : ℕ}
+
+/-- The input width has at most `m.log2 + 1` bits, since `W < (T.fieldGrowth + 1) ^ depth * (W + 1)
+≤ m`. -/
+theorem size (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) :
+    W.size ≤ m.log2 + 1 :=
+  Nat.size_le.mpr (((Nat.lt_succ_self W).trans_le ((Nat.le_mul_of_pos_left _
+    (Nat.pow_pos (Nat.succ_pos _))).trans records.width)).trans Nat.lt_log2_self)
+
+/-- The directory words have at most `m.log2 + 1` bits: their width
+`Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1)` is at most the bits of the propagated width. -/
+theorem directory (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) :
+    Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1) ≤ m.log2 + 1 :=
+  (Nat.clog_le_iff_le_pow Nat.one_lt_two).mpr (Nat.succ_le_of_lt (((Nat.mul_le_mul_right _
+    (Nat.pow_le_pow_left (Nat.le_succ _) depth)).trans records.width).trans_lt Nat.lt_log2_self))
+
+/-- The depth is at most `m.log2`, since `2 ^ depth ≤ (T.fieldGrowth + 1) ^ depth * (W + 1) ≤ m`. -/
+theorem depth_le (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) :
+    depth ≤ m.log2 := by
+  have hfg : 0 < T.fieldGrowth := by
+    unfold fieldGrowth
+    positivity
+  have hm : 2 ^ depth ≤ m := ((Nat.pow_le_pow_left (by omega) depth).trans
+    (Nat.le_mul_of_pos_right _ (Nat.succ_pos W))).trans records.width
+  exact (Nat.le_log2 ((Nat.two_pow_pos depth).trans_le hm).ne').mpr hm
+
+/-- The output bases number at most `n`: every output base holds a base record of more than `wc`
+words, and the records of all outputs fit `(wc + 1) * n`. -/
+theorem outputBases_le (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) :
+    T.outputBases depth h ≤ n := by
+  have hBase : wc + 1 ≤ diagonalBaseLength T depth W W.size (clockRoot m) m (localPadded T depth W)
+      (Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1)) wc hdrBound := by
+    unfold diagonalBaseLength
+    omega
+  refine (Nat.le_mul_of_pos_left _ (Nat.two_pow_pos (depth * T.degrees.length))).trans
+    (Nat.le_of_mul_le_mul_right (((Nat.mul_le_mul_left _ (hBase.trans (Nat.le_add_right ..))).trans
+      records.tables).trans_eq (Nat.mul_comm _ _)) (Nat.succ_pos wc))
+
+end DiagonalRecordBounds
+
+/-! ### The directory words -/
+
+section DirectoryFits
+
+open Cslib.WordRAM (Fits)
+
+variable {K D : Type} [Fintype D] {T : BlockTables K D}
+
+/-- The word bounds for decoding a layout of the tables `T` and checking its directory, at depth
+`depth`, `h` lanes, input width `W`, suffix `r` and degree `deg`, with word width `wc`, local
+clock `m`, input length `n`, `R` active words and an admission work of constant `adm` and
+exponent `e`. -/
+structure DiagonalDirectoryFits (T : BlockTables K D) (adm e n R wc m depth h W r deg : ℕ) :
+    Prop where
+  /-- The packing stage fits the word. -/
+  stage : stageBits T.fieldGrowth W + depth * Nat.clog 2 (T.fieldGrowth + 1) + 2 ≤ wc
+  /-- The admission work of the decision tree fits the word. -/
+  decision : Fits wc (adm * (n * R * (wc + 1) ^ 2 + 1) *
+    (h + depth + (T.fieldGrowth + 1) ^ depth * (W + 1) + T.outputBases depth h + 10) ^ e)
+  /-- The scan over the `T.outputBases depth h * deg * 2 ^ r` arcs fits the word. -/
+  arcs : Fits wc (T.outputBases depth h * deg * 2 ^ r *
+    2 ^ Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1))
+  /-- The scan over the `T.outputBases depth h * 2 ^ r` numbered positions fits the word. -/
+  totals : Fits wc (T.outputBases depth h * 2 ^ r * 2 ^ m.log2)
+
+/-- The packing stage of record-bounded tables takes `O(log m)` bits, so it fits a word that
+holds `4 * (2 * (m + 1)) ^ (g + 1)` for the growth bits `g = Nat.clog 2 (T.fieldGrowth + 1)`. -/
+private theorem DiagonalRecordBounds.stage_le {C n wc m depth h W hdrBound : ℕ}
+    (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) (hm0 : m ≠ 0)
+    (hroom : Fits wc (4 * (2 * (m + 1)) ^ (Nat.clog 2 (T.fieldGrowth + 1) + 1))) :
+    stageBits T.fieldGrowth W + depth * Nat.clog 2 (T.fieldGrowth + 1) + 2 ≤ wc := by
+  have hW : Nat.clog 2 (W + 1) ≤ m.log2 + 1 :=
+    (Nat.clog_le_of_le_pow (Nat.lt_size_self W)).trans records.size
+  have hd : depth * Nat.clog 2 (T.fieldGrowth + 1) ≤ m.log2 * Nat.clog 2 (T.fieldGrowth + 1) :=
+    Nat.mul_le_mul_right _ records.depth_le
+  have hexp : (m.log2 + 1) * (Nat.clog 2 (T.fieldGrowth + 1) + 1) =
+      m.log2 * Nat.clog 2 (T.fieldGrowth + 1) + m.log2 + Nat.clog 2 (T.fieldGrowth + 1) + 1 := by
+    ring
+  have hL : 2 ^ (m.log2 + 1) ≤ 2 * (m + 1) := by
+    rw [pow_succ']
+    exact Nat.mul_le_mul_left 2 ((Nat.log2_self_le hm0).trans (Nat.le_succ m))
+  refine (hroom.lt_of_pow_le ?_).le
+  calc
+    _ ≤ 2 ^ (2 + (m.log2 + 1) * (Nat.clog 2 (T.fieldGrowth + 1) + 1)) :=
+      Nat.pow_le_pow_right (by decide) (by unfold stageBits; omega)
+    _ ≤ _ := by
+      rw [pow_add, pow_mul]
+      exact Nat.mul_le_mul_left 4 (Nat.pow_le_pow_left hL _)
+
+/-- The admission work of record-bounded tables is at most `(n * R) ^ 2`: its size factor is at
+most `5 * n`, and `R` pays for the constant, the size polynomial and the word factor. -/
+private theorem DiagonalRecordBounds.admission_le {C n wc m depth h W hdrBound adm e R : ℕ}
+    (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) (hn : 10 ≤ n) (hm : m ≤ n)
+    (hR : adm * (5 * n) ^ e * ((wc + 1) ^ 2 + 1) ≤ R) :
+    adm * (n * R * (wc + 1) ^ 2 + 1) *
+      (h + depth + (T.fieldGrowth + 1) ^ depth * (W + 1) + T.outputBases depth h + 10) ^ e ≤
+        (n * R) ^ 2 := by
+  rcases Nat.eq_zero_or_pos adm with rfl | hadm
+  · simp
+  have hR1 : 1 ≤ R := le_trans (Nat.one_le_iff_ne_zero.mpr
+    (Nat.mul_ne_zero (Nat.mul_ne_zero hadm.ne' (pow_ne_zero _ (by omega))) (by positivity))) hR
+  have hS : h + depth + (T.fieldGrowth + 1) ^ depth * (W + 1) + T.outputBases depth h + 10 ≤
+      5 * n := by
+    have := records.depth_le
+    have := records.width
+    have := records.outputBases_le
+    have := T.le_outputBases depth h
+    have := Nat.log2_le_self m
+    omega
+  have hnR : 1 ≤ n * R := Nat.one_le_iff_ne_zero.mpr (Nat.mul_ne_zero (by omega) (by omega))
+  calc
+    _ ≤ adm * (n * R * ((wc + 1) ^ 2 + 1)) * (5 * n) ^ e := by
+      gcongr
+      rw [Nat.mul_add, Nat.mul_one]
+      omega
+    _ = (n * R) * (adm * (5 * n) ^ e * ((wc + 1) ^ 2 + 1)) := by ring
+    _ ≤ (n * R) * (n * R) := Nat.mul_le_mul_left _ (hR.trans (Nat.le_mul_of_pos_left R (by omega)))
+    _ = (n * R) ^ 2 := (sq _).symm
+
+/-- **The directory of record-bounded tables fits one word.** Let `wc ≤ n` and `m ≤ n`, and let
+`R` pay for the stage polynomial `4 * (2 * (n + 1)) ^ (g + 1)` of the growth bits
+`g = Nat.clog 2 (T.fieldGrowth + 1)`, the degree `deg` and the admission polynomial
+`adm * (5 * n) ^ e * ((n + 1) ^ 2 + 1)`. If the jobs `T.outputBases depth h * 2 ^ r` number at
+most `n * R` and `2 * (n * R) ^ 2` fits `wc`, then the packing stage, the admission work and both
+directory scans fit `wc`. The stage has `O(log m)` bits, the size factor of the admission work is
+at most `5 * n`, and every directory word is at most `2 * (n * R) ^ 2`. -/
+theorem DiagonalRecordBounds.diagonalDirectoryFits
+    {C n wc m depth h W hdrBound adm e R r deg : ℕ}
+    (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) (hwc : wc ≤ n) (hm : m ≤ n)
+    (hpay : 4 * (2 * (n + 1)) ^ (Nat.clog 2 (T.fieldGrowth + 1) + 1) + deg +
+      adm * (5 * n) ^ e * ((n + 1) ^ 2 + 1) ≤ R)
+    (hjobs : T.outputBases depth h * 2 ^ r ≤ n * R) (hfit : Fits wc (2 * (n * R) ^ 2)) :
+    DiagonalDirectoryFits T adm e n R wc m depth h W r deg := by
+  have hm0 : m ≠ 0 := Nat.pos_iff_ne_zero.mp
+    ((Nat.mul_pos (Nat.pow_pos (Nat.succ_pos _)) (Nat.succ_pos W)).trans_le records.width)
+  have h4 : 2 * (n + 1) ≤ (2 * (n + 1)) ^ (Nat.clog 2 (T.fieldGrowth + 1) + 1) :=
+    Nat.le_self_pow (by omega) _
+  have hsq := Nat.le_self_pow (by decide : 2 ≠ 0) (n * R)
+  have hRnR : R ≤ n * R := Nat.le_mul_of_pos_left R (by omega)
+  -- `R ≥ 16` and `hfit` give `9 < wc`, so `10 ≤ n`.
+  have hn : 10 ≤ n := by
+    have h16 : 16 ≤ n * R := (by omega : 16 ≤ R).trans hRnR
+    have h256 := Nat.pow_le_pow_left h16 2
+    have := hfit.lt_of_pow_le (k := 9) (by omega)
+    omega
+  have hstage : 4 * (2 * (m + 1)) ^ (Nat.clog 2 (T.fieldGrowth + 1) + 1) ≤
+      4 * (2 * (n + 1)) ^ (Nat.clog 2 (T.fieldGrowth + 1) + 1) := by
+    gcongr
+  have hR : adm * (5 * n) ^ e * ((wc + 1) ^ 2 + 1) ≤ adm * (5 * n) ^ e * ((n + 1) ^ 2 + 1) := by
+    gcongr
+  have hdig : 2 ^ m.log2 ≤ n := (Nat.log2_self_le hm0).trans hm
+  have hq : 2 ^ Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1) ≤ n * 2 := by
+    refine (Nat.pow_le_pow_right (by decide) records.directory).trans ?_
+    rw [pow_succ]
+    exact Nat.mul_le_mul_right _ hdig
+  have harcs : T.outputBases depth h * deg * 2 ^ r *
+      2 ^ Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1) ≤ 2 * (n * R) ^ 2 := by
+    rw [Nat.mul_right_comm (T.outputBases depth h)]
+    exact (Nat.mul_le_mul (Nat.mul_le_mul hjobs (by omega : deg ≤ R)) hq).trans_eq (by ring)
+  have htotals : T.outputBases depth h * 2 ^ r * 2 ^ m.log2 ≤ (n * R) ^ 2 :=
+    sq (n * R) ▸ Nat.mul_le_mul hjobs (hdig.trans (Nat.le_mul_of_pos_right n (by omega)))
+  exact ⟨records.stage_le hm0 (hfit.of_le (hstage.trans (by omega))),
+    hfit.of_le ((records.admission_le hn hm (hR.trans (by omega))).trans (by omega)),
+    hfit.of_le harcs, hfit.of_le (htotals.trans (by omega))⟩
+
+end DirectoryFits
 
 /-! ### Structural growth -/
 

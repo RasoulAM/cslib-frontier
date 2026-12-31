@@ -13,6 +13,7 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Base
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Logb
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Sqrt
 import CslibFrontier.Foundations.Data.Nat.Choose
+import CslibFrontier.Foundations.Data.Nat.Choose.Central
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Analysis.Complex.ExponentialBounds
@@ -50,6 +51,8 @@ generating-function bound, motivated by the geometric thresholds in Appendix A.3
   `Cslib.logb_choose_sub_logb_choose_sub_le`,
   `Cslib.logb_choose_sub_logb_sub_three_mul_choose_sub_le`: power and base-2 logarithm bounds for
   individual binomial coefficients and binomial differences.
+* `Cslib.choose_two_mul_div_four_pow_le_inv_sqrt`: central binomial bound
+  `C(2m, m) / 4 ^ m ≤ 1 / √(2m + 1)`.
 * `Cslib.log_add_choose_le_two_mul_sqrt`: `log C(m + n, n) ≤ 2 √(m n)` in natural logarithms, a
   step in the proof of Theorem 4.1 of [KhannaPuttermanSong2026], proved as
   `Cslib.Query.exists_msf_program_countQueries_le` (the paper's Fact 2.1, §2, p. 11).
@@ -302,6 +305,27 @@ theorem logb_choose_sub_logb_sub_three_mul_choose_sub_le {U n m : ℕ}
       (Nat.choose_le_three_mul_div_pow U m)
   rw [Real.logb, Real.logb, Real.logb]
   real_log [h1, habs, div_pow_le_choose hmn, hc_Um, (by norm_num : (3 : ℝ) ≤ 4)]
+
+/-- Elementary central binomial bound `C(2m, m) / 4 ^ m ≤ 1 / √(2m + 1)` derived from
+`Nat.centralBinom_sq_mul_le`. -/
+theorem choose_two_mul_div_four_pow_le_inv_sqrt (m : ℕ) :
+    ((2 * m).choose m : ℝ) / (4 : ℝ) ^ m ≤ 1 / Real.sqrt (2 * (m : ℝ) + 1) := by
+  have hpos : (0 : ℝ) < 2 * (m : ℝ) + 1 := by positivity
+  have hnat : ((2 * m).choose m : ℝ) ^ 2 * (2 * (m : ℝ) + 1) ≤ ((4 : ℝ) ^ m) ^ 2 := by
+    have h := Nat.centralBinom_sq_mul_le m
+    rw [Nat.centralBinom_eq_two_mul_choose] at h
+    have hreal : ((2 * m).choose m : ℝ) ^ 2 * (2 * (m : ℝ) + 1) ≤ (16 : ℝ) ^ m := by
+      exact_mod_cast h
+    have h16 : (16 : ℝ) ^ m = ((4 : ℝ) ^ m) ^ 2 := by
+      rw [← pow_mul, mul_comm, pow_mul]
+      norm_num
+    exact h16 ▸ hreal
+  have hsq :
+      ((((2 * m).choose m : ℝ) / (4 : ℝ) ^ m) * Real.sqrt (2 * (m : ℝ) + 1)) ^ 2 ≤ 1 ^ 2 := by
+    rw [mul_pow, div_pow, Real.sq_sqrt hpos.le, div_mul_eq_mul_div, one_pow,
+      div_le_one (by positivity)]
+    exact hnat
+  exact (le_div_iff₀ (Real.sqrt_pos.mpr hpos)).mpr (le_of_sq_le_sq hsq zero_le_one)
 
 end Cslib
 

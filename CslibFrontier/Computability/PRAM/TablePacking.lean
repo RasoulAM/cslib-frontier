@@ -20,6 +20,7 @@ block. Repeated names waste space but do not invalidate the packing.
 
 * `packed` realizes a table layout in a block of the sum of the lengths.
 * `packed_subset` keeps writes to any of these tables within the block.
+* `indexed` tabulates the same layout for repeated lookup during code generation.
 -/
 
 public section
@@ -95,5 +96,43 @@ theorem packed_subset (len : ι → ℕ) (all : ∀ a, a ∈ names)
   change space.base + offset len names a + len a ≤ _
   rw [Nat.add_assoc]
   exact Nat.add_le_add_left (offset_add_le (all a)) _
+
+section Index
+
+omit [DecidableEq ι]
+variable [BEq ι] [Hashable ι] [LawfulBEq ι]
+
+private def blocks (T : Tables len M) (keys : List ι) :
+    Std.DHashMap ι (fun a => Block (len a) M) :=
+  keys.foldr (fun a t => t.insert a (T.block a)) ∅
+
+private theorem blocks_hit (T : Tables len M) {keys : List ι} {a : ι} (ha : a ∈ keys) :
+    (blocks T keys).get? a = some (T.block a) := by
+  induction keys with
+  | nil => cases ha
+  | cons b l ih =>
+    change ((blocks T l).insert b (T.block b)).get? a = _
+    by_cases h : b = a
+    · subst b
+      exact Std.DHashMap.get?_insert_self
+    · rw [Std.DHashMap.get?_insert, dite_eq_right (mt eq_of_beq h)]
+      exact ih ((List.mem_cons.1 ha).resolve_left (Ne.symm h))
+
+/-- Compute the block addresses once for use by the program generator. -/
+def indexed (T : Tables len M) (keys : List ι) (all : ∀ a, a ∈ keys) : Tables len M :=
+  let dict := blocks T keys
+  have hit (a : ι) : ∃ h : a ∈ dict, dict.get a h = T.block a :=
+    Std.DHashMap.get?_eq_some_iff.1 (blocks_hit T (all a))
+  { block := fun a => dict.get a (hit a).choose
+    disjoint := by
+      intro a b h
+      rw [(hit a).choose_spec, (hit b).choose_spec]
+      exact T.disjoint h }
+
+theorem indexed_block (T : Tables len M) (keys : List ι) (all : ∀ a, a ∈ keys) (a : ι) :
+    (T.indexed keys all).block a = T.block a :=
+  (Std.DHashMap.get?_eq_some_iff.1 (blocks_hit T (all a))).choose_spec
+
+end Index
 
 end Cslib.PRAM.Tables

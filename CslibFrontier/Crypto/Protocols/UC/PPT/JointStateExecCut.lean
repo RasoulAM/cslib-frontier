@@ -8,9 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.JointState
-public import CslibFrontier.Crypto.Protocols.UC.MultiSessionPorts
+public import CslibFrontier.Crypto.Protocols.UC.JointStatePorts
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiSession
+public import CslibFrontier.Crypto.Protocols.UC.PPT.JointStatePortMap
 public import CslibFrontier.Crypto.Protocols.UC.RuntimeCompositionConcrete
 public import CslibFrontier.Crypto.Protocols.UC.SubSessionPorts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
@@ -34,13 +35,13 @@ and any `SSID` with `DecidableEq` for `Machine.IsReplyBounded.multiSessionProtoc
 `protocolCap_multiSessionProtocol_iff`), fixed-party (`n ≥ 1`), static-corruption, pull-only,
 uniform strict-PPT word-port UC model (no ITM UC equivalence with [Canetti2020] or
 [CanettiRabin2003] is claimed); `jointDemuxRelay` is an `@[expose]` `PUnit` relay with matching
-reply encodings since `jointDemux` is non-exposed.
+reply encodings since `jointDemux` is non-exposed. Canonical joint-state word ports and
+`toJointPortMap` are re-exported from `JointStatePorts` and `PPT.JointStatePortMap`.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.UC.jointSubPartyPort`, `Cslib.Crypto.Protocols.UC.jointSubBackPort`,
-  `Cslib.Crypto.Protocols.UC.jointHybridNetPort`, `Cslib.Crypto.Protocols.UC.jointMultiNetPort`,
-  `Cslib.Crypto.Protocols.UC.jointRealNetPort`, `Cslib.Crypto.Protocols.UC.jointDemuxRelay`.
+* `Cslib.Crypto.Protocols.UC.jointDemuxRelay`,
+  `Cslib.Crypto.Protocols.UC.PPTCertificate.toJoint`.
 
 ## Main results
 
@@ -75,35 +76,11 @@ namespace Cslib.Crypto.Protocols.UC
 open Cslib Cslib.Crypto Cslib.Probability Cslib.Probability.ControlTime Turing.MultiTapeTM
 open scoped NNReal
 
-/-! ### 1. Canonical JUC word ports and exposed stateless relay -/
+/-! ### 1. Exposed stateless relay -/
 
 section Ports
-variable {In Out NetQ NetR SubIn SubOut BackQ BackR NQ NR : Type}
+variable {In Out NetQ NetR SubIn SubOut BackQ BackR : Type}
 
-/-- Canonical party port for `F.multiSession (Fin m)` and `F.multiSessionProtocol (Fin m)`. -/
-abbrev jointSubPartyPort (m n : ℕ) [NeZero m] [NeZero n] (subIn : WordPort SubIn SubOut) :
-    WordPort (Fin n × SubSessionInput (Fin m) SubIn) (Option SubOut) :=
-  WordPort.party (n := n) (subSessionInputPort (WordPort.finDecoder m) subIn)
-/-- Canonical backdoor port for `F.multiSession (Fin m)` and `F.multiSessionProtocol (Fin m)`. -/
-abbrev jointSubBackPort (m : ℕ) [NeZero m] (back : WordPort BackQ BackR) :
-    WordPort (SubSessionBackdoor (Fin m) BackQ) BackR :=
-  subSessionBackdoorPort (WordPort.finDecoder m) back
-/-- Canonical unrouted network port for `compose ρ.toJoint (F.multiSession (Fin m)).toProtocol`. -/
-abbrev jointHybridNetPort (m n : ℕ) [NeZero m] [NeZero n] (raw : WordPort NetQ NetR)
-    (subIn : WordPort SubIn SubOut) (back : WordPort BackQ BackR) : WordPort (NetQ ⊕ RoutedNetQ n
-      (SubSessionInput (Fin m) SubIn) (SubSessionBackdoor (Fin m) BackQ))
-      (NetR ⊕ RoutedNetR SubOut BackR) :=
-  WordPort.sum raw (WordPort.sum (jointSubPartyPort m n subIn) (jointSubBackPort m back))
-/-- Canonical unrouted network port for `composeMulti ρ F.toProtocol` (matching reply encoding). -/
-abbrev jointMultiNetPort (m n : ℕ) [NeZero n] (raw : WordPort NetQ NetR)
-    (subIn : WordPort SubIn SubOut) (back : WordPort BackQ BackR) : WordPort
-      (MultiNetQ m NetQ (RoutedNetQ n SubIn BackQ)) (NetR ⊕ RoutedNetR SubOut BackR) :=
-  WordPort.multiNet m raw (WordPort.sum (WordPort.party (n := n) subIn) back)
-/-- Canonical unrouted network port for `compose ρ.toJoint ρHat`. -/
-abbrev jointRealNetPort (m n : ℕ) [NeZero m] [NeZero n] (raw : WordPort NetQ NetR)
-    (subIn : WordPort SubIn SubOut) (subNet : WordPort NQ NR) : WordPort
-      (NetQ ⊕ RoutedNetQ n (SubSessionInput (Fin m) SubIn) NQ) (NetR ⊕ RoutedNetR SubOut NR) :=
-  WordPort.sum raw (WordPort.sum (jointSubPartyPort m n subIn) subNet)
 /-- Exposed stateless demux relay mapping `compose ρ.toJoint F̂` queries to `composeMulti ρ F`. -/
 @[expose] def jointDemuxRelay {m n : ℕ} : Adversary n (RoutedNetQ n In (NetQ ⊕ RoutedNetQ n
     (SubSessionInput (Fin m) SubIn) (SubSessionBackdoor (Fin m) BackQ)))
@@ -191,37 +168,6 @@ theorem isReplyBounded_jointDemuxRelay (party : WordPort (Fin n × In) (Option O
     (by simpa only [jointDemuxRelay, StateT.run, StateT.lift, queryNet, bind_pure_comp] using hx)
   exact hw ▸ hle p (demuxNetQuery q) w
 
-/-- Port map transporting a fixed-`m` multi-session party interface to `jointSubPartyPort`. -/
-@[expose] noncomputable def toJointPortMap (subIn : WordPort SubIn SubOut) : WordInterface.PortMap
-    (hetMultiPartyInterface (m := m) fun _ : Fin m => WordPort.party (n := n) subIn)
-    (WordInterface.net (jointSubPartyPort m n subIn)) where
-  queryMap c := (c.party, ⟨c.session, c.input⟩)
-  replyBack _ r := r
-  channelMap _ := ()
-  wordMap j w := delimit (undelimit w) ++ (delimit (encFinEnum (Fin m) j) ++ dropDelimited w)
-  replyMap _ w := w
-  channelMap_channel _ := rfl
-  wordMap_request c := by
-    simp only [hetMultiPartyInterface, jointSubPartyPort, WordPort.party, subSessionInputPort,
-      encSubSessionInput, WordInterface.net, encProd_apply, undelimit_delimit_append,
-      dropDelimited_delimit_append]
-    rfl
-  decodeReply_replyMap _ _ := rfl
-  wordMap_poly := by
-    have _ : ComputableInPolyTime (encFinEnum (Fin m)) (encFinite (Fin m)) encBits := .of_finite _
-    realize_ppt
-  replyMap_poly := by realize_ppt
-
-private theorem adapt_toJointPortMap {α : Type} (subIn : WordPort SubIn SubOut)
-    (prog : ProbOracleComp (multiPartySpec m n SubIn SubOut) α) :
-    (toJointPortMap (m := m) (n := n) subIn).adapt prog = OracleComp.interpret
-      (OracleComp.sumHandler (fun k => OracleComp.query (spec := probOracleSpec (partySpec n
-        (SubSessionInput (Fin m) SubIn) SubOut)) (.inl k)) fun c => ProbOracleComp.query (spec :=
-        partySpec n (SubSessionInput (Fin m) SubIn) SubOut) (c.party, ⟨c.session, c.input⟩))
-      prog := by
-  rw [WordInterface.PortMap.adapt, ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
-  exact congrArg (OracleComp.interpret · prog) (funext fun | .inl _ => rfl | .inr _ => id_map _)
-
 /-- Transport a `PPTCertificate` on a fixed-`m` `MultiHybridProtocol` along `toJoint`. -/
 @[expose] noncomputable def PPTCertificate.toJoint
     {ρ : MultiHybridProtocol m n In Out NetQ NetR SubIn SubOut}
@@ -241,12 +187,8 @@ private theorem adapt_toJointPortMap {α : Type} (subIn : WordPort SubIn SubOut)
       p.replyBound w) ch _root_.id ComputableInPolyTime.id' (fun _ _ => le_rfl)).congr
       fun p _ w st => by
         dsimp only [wordHandle, MultiHybridProtocol.toJoint, StateT.run, id_eq]
-        rw [WordInterface.PortMap.adapt, ProbOracleComp.simulate,
-          OracleComp.substitute_eq_interpret]
-        exact congrArg (fun f => _ <$> ProbOracleComp.lowerWith _ p.replyBound f)
-          (congrArg (OracleComp.interpret · _) (funext fun
-            | .inl _ => rfl
-            | .inr _ => (id_map _).symm))
+        rw [adapt_toJointPortMap]
+        rfl
   ⟨cert.codec, cert.init, hstep.ppt, cert.normalize, cert.growth, cert.growth_poly,
     fun p req s res hr => hstep.preserve p req.1 req.2 s res hr⟩
 
@@ -581,55 +523,97 @@ theorem emulatesOn_execCut_compose_toJoint_of_replyBounded {pf : Computational.P
           (protocolCap_composeMulti_of_replyBounded hρR hFR _ C Z)⟩)⟩
   exact h1.trans (emulatesOn_execCut_toJoint_multiSession party raw subIn back ρ F control)
 
-/-- Concrete factor-`1` `PPTEnvBudget` `Profile.execCut` JUC composition (no `m` factor). -/
-theorem concreteWitness_execCut_compose_toJoint_pptBudget {ResChild₂ : Type*}
-    {pf : Computational.ConcreteProfile n (SubSessionInput (Fin m) SubIn) SubOut
-      (SubSessionBackdoor (Fin m) BackQ) BackR (RoutedNetQ n (SubSessionInput (Fin m) SubIn) NQ)
-      (RoutedNetR SubOut NR) ResChild₂} {minCapChild : ℕ → ℕ}
-    {Φ_child : ℕ → Computational.PPTEnvBudget → ResChild₂}
-    {ε_child : ℕ → Computational.PPTEnvBudget → ℝ≥0}
-    (child : Computational.ConcreteWitness (Computational.ConcreteProfile.ofPPTBudget
-      (jointSubPartyPort m n subIn) (WordPort.sum (jointSubPartyPort m n subIn) subNet)
-      (Computational.Profile.execCut (jointSubPartyPort m n subIn) subNet
-        (WordPort.sum (jointSubPartyPort m n subIn) subNet) ρHat) minCapChild)
-      pf ρHat (F.multiSession (Fin m)).toProtocol (dummyAdversary n _ _) S_D Φ_child ε_child)
-    (A : ExecAdversary n In Out (NetQ ⊕ RoutedNetQ n (SubSessionInput (Fin m) SubIn) NQ)
-      (NetR ⊕ RoutedNetR SubOut NR) AdvQ AdvR)
-    (hA : A.IsPPT (WordPort.sum party (jointRealNetPort m n raw subIn subNet)) control)
-    (hAR : Machine.IsReplyBounded A (WordInterface.net (WordPort.sum party
-      (jointRealNetPort m n raw subIn subNet))) (WordInterface.net control))
-    (hA_cost : AdversaryRequestCostBounded
-      (WordPort.sum party (jointRealNetPort m n raw subIn subNet)) control A) :
-    ∃ cA dA cRA dRA cP dP cRP dRP : ℕ, 1 ≤ cA ∧ 1 ≤ dA ∧ 1 ≤ cRA ∧ 1 ≤ dRA ∧ 1 ≤ cP ∧ 1 ≤ dP ∧
-      1 ≤ cRP ∧ 1 ≤ dRP ∧ ∀ (minCap minCap' rcMid : ℕ → ℕ), (∀ κ, minCap' κ ≤ minCap κ) →
-        (∀ κ, gluePoly cRA dRA (2 * κ + 2 * rcMid κ + Nat.card (Finset (Fin n)) + 2) ≤ minCap κ) →
-        (∀ κ, gluePoly cRP dRP (2 * κ + 2 * minCapChild κ + Nat.card (Finset (Fin n)) + 2) ≤
-          rcMid κ) → Computational.ConcreteWitness (Computational.ConcreteProfile.ofPPTBudget party
-            control (Computational.Profile.execCut party (jointRealNetPort m n raw subIn subNet)
-              control (compose ρ.toJoint ρHat)) minCap) (Computational.ConcreteProfile.ofPPTBudget
-            party control (Computational.Profile.execCut party (jointMultiNetPort m n raw subIn
-              back) control (composeMulti ρ F.toProtocol)) minCap') (compose ρ.toJoint ρHat)
-          (composeMulti ρ F.toProtocol) A (compSim jointDemuxRelay (compSim (hybridSim S_D) A))
-          (fun _ r => r) (fun κ r => let mid := gluePoly cA dA (κ + r.queries + r.reqLen + rcMid κ)
-            ε_child κ ⟨gluePoly cP dP (κ + mid + mid + minCapChild κ), gluePoly cP dP
-              (κ + mid + mid + minCapChild κ), minCapChild κ, r.auxLen⟩) := by
+omit hFR hSD hSD_R hρHatR in
+/-- Concrete factor-`1` `PPTEnvBudget` `Profile.execCut` JUC composition (no `m` factor): extracts
+existentially quantified hybrid-absorption constants `(cP, dP, cRP, dRP)` from `(hparty, hρ, hρR)`
+ahead of `A`, and adversary-absorption constants `(cA, dA, cRA, dRA)` from `(hA, hAR)` ahead of
+`F`, `ρHat`, `S_D`, `child`, `minCapChild`, `Φ_child`, and `ε_child`. -/
+theorem concreteWitness_execCut_compose_toJoint_pptBudget.{u} :
+    ∃ cP dP cRP dRP : ℕ, 1 ≤ cP ∧ 1 ≤ dP ∧ 1 ≤ cRP ∧ 1 ≤ dRP ∧
+      ∀ (A : ExecAdversary n In Out (NetQ ⊕ RoutedNetQ n (SubSessionInput (Fin m) SubIn) NQ)
+          (NetR ⊕ RoutedNetR SubOut NR) AdvQ AdvR),
+        A.IsPPT (WordPort.sum party (jointRealNetPort m n raw subIn subNet)) control →
+        Machine.IsReplyBounded A (WordInterface.net (WordPort.sum party
+          (jointRealNetPort m n raw subIn subNet))) (WordInterface.net control) →
+        ∃ cA dA cRA dRA : ℕ, 1 ≤ cA ∧ 1 ≤ dA ∧ 1 ≤ cRA ∧ 1 ≤ dRA ∧
+          ∀ {ResChild₂ : Type u}
+            {F : IdealFunctionality n SubIn SubOut BackQ BackR}
+            {ρHat : Protocol n (SubSessionInput (Fin m) SubIn) SubOut NQ NR}
+            {S_D : Adversary n (RoutedNetQ n (SubSessionInput (Fin m) SubIn) NQ)
+              (RoutedNetR SubOut NR)
+              (RoutedNetQ n (SubSessionInput (Fin m) SubIn) (SubSessionBackdoor (Fin m) BackQ))
+              (RoutedNetR SubOut BackR)}
+            {pf : Computational.ConcreteProfile n (SubSessionInput (Fin m) SubIn) SubOut
+              (SubSessionBackdoor (Fin m) BackQ) BackR
+              (RoutedNetQ n (SubSessionInput (Fin m) SubIn) NQ)
+              (RoutedNetR SubOut NR) ResChild₂}
+            {minCapChild : ℕ → ℕ}
+            {Φ_child : ℕ → Computational.PPTEnvBudget → ResChild₂}
+            {ε_child : ℕ → Computational.PPTEnvBudget → ℝ≥0},
+            AdversaryRequestCostBounded (WordPort.sum party
+              (jointRealNetPort m n raw subIn subNet)) control A →
+            Machine.IsReplyBounded F.toProtocol WordInterface.empty
+              (WordInterface.protocol (WordPort.party (n := n) subIn) back) →
+            S_D.IsPPT (WordPort.sum (jointSubPartyPort m n subIn) (jointSubBackPort m back))
+              (WordPort.sum (jointSubPartyPort m n subIn) subNet) →
+            Machine.IsReplyBounded S_D (WordInterface.net (WordPort.sum (jointSubPartyPort m n
+              subIn) (jointSubBackPort m back))) (WordInterface.net (WordPort.sum
+              (jointSubPartyPort m n subIn) subNet)) →
+            Machine.IsReplyBounded ρHat WordInterface.empty
+              (WordInterface.protocol (jointSubPartyPort m n subIn) subNet) →
+            Computational.ConcreteWitness (Computational.ConcreteProfile.ofPPTBudget
+              (jointSubPartyPort m n subIn) (WordPort.sum (jointSubPartyPort m n subIn) subNet)
+              (Computational.Profile.execCut (jointSubPartyPort m n subIn) subNet
+                (WordPort.sum (jointSubPartyPort m n subIn) subNet) ρHat) minCapChild)
+              pf ρHat (F.multiSession (Fin m)).toProtocol (dummyAdversary n _ _) S_D
+              Φ_child ε_child →
+            ∀ (minCap minCap' rcMid : ℕ → ℕ), (∀ κ, minCap' κ ≤ minCap κ) →
+              (∀ κ, gluePoly cRA dRA (2 * κ + 2 * rcMid κ + Nat.card (Finset (Fin n)) + 2) ≤
+                minCap κ) →
+              (∀ κ, gluePoly cRP dRP
+                (2 * κ + 2 * minCapChild κ + Nat.card (Finset (Fin n)) + 2) ≤ rcMid κ) →
+              Computational.ConcreteWitness (Computational.ConcreteProfile.ofPPTBudget party
+                control (Computational.Profile.execCut party
+                  (jointRealNetPort m n raw subIn subNet) control (compose ρ.toJoint ρHat)) minCap)
+                (Computational.ConcreteProfile.ofPPTBudget party control
+                  (Computational.Profile.execCut party (jointMultiNetPort m n raw subIn back)
+                    control (composeMulti ρ F.toProtocol)) minCap') (compose ρ.toJoint ρHat)
+                (composeMulti ρ F.toProtocol) A
+                (compSim jointDemuxRelay (compSim (hybridSim S_D) A)) (fun _ r => r)
+                (fun κ r => let mid := gluePoly cA dA (κ + r.queries + r.reqLen + rcMid κ)
+                  ε_child κ ⟨gluePoly cP dP (κ + mid + mid + minCapChild κ), gluePoly cP dP
+                    (κ + mid + mid + minCapChild κ), minCapChild κ, r.auxLen⟩) := by
+  obtain ⟨cP, dP, cRP, dRP, hcP, hdP, hcRP, hdRP, habsP⟩ :=
+    Computational.WithinPPTEnv.absorbHybrid (nq := subNet) hparty hρ.toJoint hρR.toJoint
+  refine ⟨cP, dP, cRP, dRP, hcP, hdP, hcRP, hdRP, fun A hA hAR => ?_⟩
+  obtain ⟨cA, dA, cRA, dRA, hcA, hdA, hcRA, hdRA, habsA⟩ :=
+    Computational.WithinPPTEnv.absorbAdversary (party := party) hA hAR
+  refine ⟨cA, dA, cRA, dRA, hcA, hdA, hcRA, hdRA,
+    fun {ResChild₂ F ρHat S_D pf minCapChild Φ_child ε_child}
+      hA_cost hFR hSD hSD_R hρHatR child minCap minCap' rcMid hmin hcapA hcapP => ?_⟩
   obtain ⟨budget, hpoly, hsends⟩ := hA_cost
   have hSimJ := hA.comp_of_replyBounded_cost (hSD.hybridSim party raw) (hSD_R.hybridSim party raw)
     budget hpoly fun p req s => hsends p req.2 s
   let pHyb := Computational.Profile.execCut party (jointHybridNetPort m n raw subIn back) control
     (compose ρ.toJoint (F.multiSession (Fin m)).toProtocol)
-  obtain ⟨cA, dA, cRA, dRA, cP, dP, cRP, dRP, hcA, hdA, hcRA, hdRA, hcP, hdP, hcRP, hdRP, hw1⟩ :=
-    Computational.concreteOneChildWitness_ppt ρ.toJoint ρHat (F.multiSession (Fin m)).toProtocol S_D
-      child A hparty hρ.toJoint hρR.toJoint hA hAR (p := Computational.Profile.execCut party
-        (jointRealNetPort m n raw subIn subNet) control (compose ρ.toJoint ρHat)) (t := pHyb)
-      ⟨hSimJ, trivial⟩ (fun C _ _ => ⟨Computational.adversaryCap_dummy _ _ C _,
-        Computational.ReplyCap.of_global _ C hρHatR.routeCorrupt⟩) (fun C Z h =>
-        ⟨Computational.adversaryCap_compSim (hSD_R.hybridSim party raw) h.1,
-        (protocolCap_compose_toJoint_multiSession_iff party raw subIn back ρ F _ C Z).mpr
-          (protocolCap_composeMulti_of_replyBounded hρR hFR _ C Z)⟩)
-  refine ⟨cA, dA, cRA, dRA, cP, dP, cRP, dRP, hcA, hdA, hcRA, hdRA, hcP, hdP, hcRP, hdRP,
-    fun minCap minCap' rcMid hmin hcapA hcapP => ?_⟩
-  have ht := (hw1 minCap minCap' rcMid hmin hcapA hcapP).trans
+  let Φ_absorb : ℕ → Computational.PPTEnvBudget → Computational.PPTEnvBudget := fun κ r =>
+    let mid := gluePoly cA dA (κ + r.queries + r.reqLen + rcMid κ)
+    ⟨gluePoly cP dP (κ + mid + mid + minCapChild κ),
+      gluePoly cP dP (κ + mid + mid + minCapChild κ), minCapChild κ, r.auxLen⟩
+  have hw1 := Computational.concreteOneChildWitness ρ.toJoint ρHat
+    (F.multiSession (Fin m)).toProtocol S_D child A Φ_absorb (fun _ r => r)
+    (p := Computational.ConcreteProfile.ofPPTBudget party control
+      (Computational.Profile.execCut party (jointRealNetPort m n raw subIn subNet) control
+        (compose ρ.toJoint ρHat)) minCap)
+    (t := Computational.ConcreteProfile.ofPPTBudget party control pHyb minCap')
+    ⟨hSimJ, trivial⟩
+    (fun κ _ C _ _ hp => ⟨⟨Computational.adversaryCap_dummy _ _ C _,
+      Computational.ReplyCap.of_global _ C hρHatR.routeCorrupt⟩, le_rfl,
+      habsP C (hcapP κ) (habsA C ((hcapA κ).trans hp.2.1) hp.2.2)⟩)
+    (fun κ _ C Z _ hp _ => ⟨⟨Computational.adversaryCap_compSim (hSD_R.hybridSim party raw) hp.1.1,
+      (protocolCap_compose_toJoint_multiSession_iff party raw subIn back ρ F _ C Z).mpr
+        (protocolCap_composeMulti_of_replyBounded hρR hFR _ C Z)⟩, (hmin κ).trans hp.2.1, hp.2.2⟩)
+  have ht := hw1.trans
     (Computational.ConcreteWitness.of_eval_eq (p := Computational.ConcreteProfile.ofPPTBudget party
         control pHyb minCap') (t := Computational.ConcreteProfile.ofPPTBudget party control
         (Computational.Profile.execCut party (jointMultiNetPort m n raw subIn back) control

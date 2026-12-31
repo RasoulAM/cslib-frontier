@@ -22,12 +22,16 @@ the circuit ignores its input and includes both gates even at zero output width.
 ## Main definitions
 
 * `Cslib.Circuits.Boolean.wordConstCircuit`: a word of shared Boolean constants.
+* `Cslib.Circuits.Boolean.falseWordCircuit`: a one-gate all-`false` constant word.
 
 ## Main results
 
 * `Cslib.Circuits.Boolean.eval_wordConstCircuit`: every input gives the specified word.
 * `Cslib.Circuits.Boolean.size_wordConstCircuit`: the exact gate count is two.
 * `Cslib.Circuits.Boolean.depth_wordConstCircuit_le`: depth is at most one.
+* `Cslib.Circuits.Boolean.eval_falseWordCircuit`, `Cslib.Circuits.Boolean.size_falseWordCircuit`,
+  `Cslib.Circuits.Boolean.depth_falseWordCircuit_le`: evaluation, size `1`, and depth `≤ 1` for
+  `falseWordCircuit`.
 
 Extracted unchanged from the threshold-circuit construction, preserving its source credit.
 -/
@@ -63,5 +67,25 @@ output bit `i` to the corresponding constant gate. -/
 theorem depth_wordConstCircuit_le (n : ℕ) (y : BitString w) :
     (wordConstCircuit n y).depth ≤ 1 := by
   circuit_bound [wordConstCircuit]
+
+/-- Constant `w`-bit all-`false` circuit on `n` inputs using one shared constant gate. -/
+@[expose] def falseWordCircuit (n w : ℕ) : Circuit signature n w :=
+  (Circuit.wiring signature fun _ : Fin w => (0 : Fin 1)).comp
+    (Circuit.oneGate (Op.const false) Fin.elim0)
+
+/-- `falseWordCircuit n w` evaluates to all `false` on every input. -/
+@[simp] theorem eval_falseWordCircuit (n w : ℕ) (x : BitString n) :
+    (falseWordCircuit n w).eval interpretation x = fun _ => false := by
+  funext i
+  simp [falseWordCircuit, circuit_simps, interpretation]
+
+/-- `falseWordCircuit n w` uses `1` gate. -/
+@[simp] theorem size_falseWordCircuit (n w : ℕ) : (falseWordCircuit n w).size = 1 :=
+  rfl
+
+/-- `falseWordCircuit n w` has depth at most `1`. -/
+@[circuit_bound]
+theorem depth_falseWordCircuit_le (n w : ℕ) : (falseWordCircuit n w).depth ≤ 1 := by
+  circuit_bound [falseWordCircuit]
 
 end Cslib.Circuits.Boolean

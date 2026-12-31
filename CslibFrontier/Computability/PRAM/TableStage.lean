@@ -19,8 +19,10 @@ A `TableTerm` computes with constants, lookups, binary operations, comparisons a
 conditionals. Its value `TableTerm.den` depends only on the table view, independently
 of the placement of the tables in memory.
 
-`Tables.Holds.evaluates` proves that for any layout of the tables, a safe term
-evaluates to this value within its instruction and register bounds.
+## Main results
+
+`Tables.Holds.evaluates` proves that a safe term evaluates to its denotation
+on any addressable layout holding the view, within its step and register bounds.
 -/
 
 public section

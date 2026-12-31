@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.InnerProduct
 public import CslibFrontier.Foundations.BooleanAnalysis.Regularity
 public import CslibFrontier.Foundations.Data.BitString.Support.Equiv
 public import Mathlib.Data.Matrix.Mul
+import CslibFrontier.Foundations.BooleanAnalysis.CharacterProjection
 import CslibFrontier.Foundations.BooleanAnalysis.FourierBitVal
 import CslibFrontier.Foundations.BooleanAnalysis.GranularDegree
 import CslibFrontier.Foundations.BooleanAnalysis.Subspace
@@ -151,30 +152,6 @@ private theorem IsBent.comp_arrowCongr {f : (κ → Bool) → Bool} (hf : IsBent
   rw [fourierCoeff_comp_arrowCongr e (fun y => signVal (f y)) S, hf, Fintype.card_congr e]
 
 /-! ### Proposition 6.27: Direct sums of bent functions -/
-
-omit [Fintype ι] [DecidableEq ι] [Fintype κ] [DecidableEq κ] in
-/-- The character on `ι ⊕ κ` splits as the product of the characters on the left and right
-preimages. -/
-private theorem chi_sum_elim (S : Finset (ι ⊕ κ)) (x : ι → Bool) (y : κ → Bool) :
-    chi ℝ S (Sum.elim x y) =
-      chi ℝ (S.preimage Sum.inl Sum.inl_injective.injOn) x *
-        chi ℝ (S.preimage Sum.inr Sum.inr_injective.injOn) y := by
-  classical
-  have hunion : S = (S.preimage Sum.inl Sum.inl_injective.injOn).map Function.Embedding.inl ∪
-      (S.preimage Sum.inr Sum.inr_injective.injOn).map Function.Embedding.inr := by
-    ext p
-    cases p <;> simp
-  have hdisj : Disjoint
-      ((S.preimage Sum.inl Sum.inl_injective.injOn).map Function.Embedding.inl)
-      ((S.preimage Sum.inr Sum.inr_injective.injOn).map Function.Embedding.inr) :=
-    disjoint_left.2 fun p hp1 hp2 => by
-      simp only [mem_map, Function.Embedding.inl_apply, Function.Embedding.inr_apply] at hp1 hp2
-      obtain ⟨_, _, rfl⟩ := hp1
-      obtain ⟨_, _, h⟩ := hp2
-      exact Sum.inr_ne_inl h
-  conv_lhs => rw [hunion]
-  rw [chi_union hdisj]
-  simp [chi, prod_map]
 
 /-- **Direct sum of bent functions** [O'Donnell, Proposition 6.27][ODonnell2014]: if
 `f : (ι → Bool) → Bool` and `g : (κ → Bool) → Bool` are bent, then their XOR direct sum

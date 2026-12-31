@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.ExecCut
 public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.Concrete
+import CslibFrontier.Crypto.Protocols.UC.ComposeStepConcrete
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Sampling.F4
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Statically Typed Pull-to-Push (`UC.TypedPush`) Lift for Feldman VSS (`UCVSS`)
@@ -52,20 +52,16 @@ quantitative theorem), mirroring `TypedPush.PullBridgeConcrete` and `TypedPush.C
   `TypedPush`).
   `vss_execCut_dummy_typedPush_close` extracts a polytime-computable `bZ` from `HasPolyRequestCost`;
   general `A` takes a request-uniform `Machine.IsExtQueryBounded` bound `tA` and derives `tA * 2`.
-* **Sharpness & `fvssHiding` separation.** On `vssProbeEnv`, `ucPullBridgeFuel bZ 1 = 4 * bZ + 1` is
-  single-step sharp for `(vssProtocol, dummyAdversary)`, while `(fvssCommitted, vssSim)` decides at
-  `2 * bZ + 1` (advantage `1` on `2 * bZ + 1 ≤ f < 4 * bZ + 1`, `0` at `4 * bZ + 1`).
-  `ucPullBridgeFuel bZ 2` is not claimed tight from init; `not_vssSim_isExtQueryBounded_one` shows
-  `vssSim`'s per-activation bound `2` is tight when some party is honest. Against `fvssHiding`,
-  `commitLeakEnv` (`C = ∅`, `3` external queries, `1` coin) gives exact advantage `1 / 2` for any
-  `Machine.IsExtQueryBounded` simulator at sufficient real and ideal fuel, and refutes
-  `Game.IndistinguishableWithin` (at sufficient real fuel) and `Computational.Close` (at eventually
-  sufficient real fuel) for arbitrary simulators (no `Machine.IsExtQueryBounded` bound) and
-  arbitrary ideal fuel schedules.
-
-## Main definitions
-
-* `Cslib.Crypto.Protocols.UC.UCVSS.vssProbeEnv`: `bZ`-query `.commitB .poll` probe environment.
+* **Sharpness & `fvssHiding` separation.** On `repeatPushProbeEnv` at `.commitB .poll`,
+  `ucPullBridgeFuel bZ 1 = 4 * bZ + 1` is single-step sharp for `(vssProtocol, dummyAdversary)`,
+  while `(fvssCommitted, vssSim)` decides at `2 * bZ + 1` (advantage `1` on `2 * bZ + 1 ≤ f < 4 * bZ
+  + 1`, `0` at `4 * bZ + 1`). `ucPullBridgeFuel bZ 2` is not claimed tight from init;
+  `not_vssSim_isExtQueryBounded_one` shows `vssSim`'s per-activation bound `2` is tight when some
+  party is honest. Against `fvssHiding`, `commitLeakEnv` (`C = ∅`, `3` external queries, `1` coin)
+  gives exact advantage `1 / 2` for any `Machine.IsExtQueryBounded` simulator at sufficient real and
+  ideal fuel, and refutes `Game.IndistinguishableWithin` (at sufficient real fuel) and
+  `Computational.Close` (at eventually sufficient real fuel) for arbitrary simulators (no
+  `Machine.IsExtQueryBounded` bound) and arbitrary ideal fuel schedules.
 
 ## Main results
 
@@ -85,10 +81,6 @@ quantitative theorem), mirroring `TypedPush.PullBridgeConcrete` and `TypedPush.C
   `not_vssProtocol_fvssHiding_typedPush_indistinguishableWithin`,
   `not_vssProtocol_fvssHiding_typedPush_close`, `vss_typedPush_fuel_sharpness`,
   `not_vssSim_isExtQueryBounded_one`.
-
-## Interface lemmas
-
-* `Cslib.Crypto.Protocols.UC.UCVSS.vssProbeEnv_isQueryBounded`: total-call budget `bZ`.
 
 ## References
 
@@ -210,36 +202,9 @@ theorem vssProtocol_compose_typedPush_indistinguishableWithin
           (compSim (hybridSim (vssSim n dealer F G params g codec)) A) fuel₂)
         Within (fun _ _ => 0) := by
   have hS κ C : (compSim (hybridSim (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR)
-      (vssSim n dealer F G params g codec)) A κ C).IsExtQueryBounded (tA κ * 2) := by
-    refine (hA κ C).comp fun q s => ?_
-    have hfwd (rq : RoutedNetQ n In (NetQ ⊕ RoutedNetQ n (VSSInput F) (VSSBackQ n F))) :
-        ProbOracleComp.IsQueryBounded
-          ((StateT.lift (outerReply (OuterR₁ := RoutedNetR (VSSOutput F)
-            (VSSFullNetR n F G params.threshold)) <$>
-            queryNet (NetR := RoutedNetR Out
-              (NetR ⊕ RoutedNetR (VSSOutput F) (VSSBackR n F G))) rq)).run s) 2 := by
-      simp only [StateT.run_lift, bind_pure_comp, Functor.map_map,
-        OracleComp.isCostBounded_map_iff]
-      exact (ProbOracleComp.IsQueryBounded.query rq).mono (by omega)
-    rcases q with p | q | q
-    · exact hfwd (.inl p)
-    · exact hfwd (.inr (.inl q))
-    · let S₀ := vssSim n dealer F G params g codec κ C
-      let emb : RoutedNetR (VSSOutput F) (VSSFullNetR n F G params.threshold) →
-          RoutedNetR Out (NetR ⊕ RoutedNetR (VSSOutput F) (VSSFullNetR n F G params.threshold)) :=
-        fun r => .inr (.inr r)
-      have hmap : liftSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR)
-          ((emb <$> S₀.handle q).run s) =
-          (fun p => (emb p.1, p.2)) <$> liftSubNet ((S₀.handle q).run s) :=
-        (congrArg liftSubNet (StateT.run_map _ _ _)).trans (OracleComp.interpret_map _ _ _)
-      change ProbOracleComp.IsQueryBounded (liftSubNet ((emb <$> S₀.handle q).run s)) 2
-      rw [hmap]
-      refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
-      exact ((vssSim_isBounded n dealer F G params g codec κ C).isExtQueryBounded q s).interpret
-        fun
-          | .inl _ => OracleComp.IsCostBounded.query _
-          | .inr _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr
-              (ProbOracleComp.IsQueryBounded.query _)
+      (vssSim n dealer F G params g codec)) A κ C).IsExtQueryBounded (tA κ * 2) :=
+    (hA κ C).comp (hybridSim_isExtQueryBounded
+      (vssSim_isBounded n dealer F G params g codec κ C).isExtQueryBounded)
   exact ⟨hS, ucTypedPushGame_indistinguishableWithin
     ((vssProtocol_compose_indistinguishableWithin n dealer F G params hg codec ρ A).of_within
       (fun _ r => r) hAdm)
@@ -356,10 +321,6 @@ end GeneralAdv
 end CommittedRealization
 
 /-! ### 4. Execution-capped (`vssExecCutSource` / `Profile.execCut`) lifts -/
-
-private theorem ucPullBridgeFuel_mono_right (bZ : ℕ) {t₁ t₂ : ℕ} (h : t₁ ≤ t₂) :
-    ucPullBridgeFuel bZ t₁ ≤ ucPullBridgeFuel bZ t₂ :=
-  Nat.add_le_add_right (Nat.mul_le_mul_left (2 * bZ) (Nat.add_le_add_right h 1)) 1
 
 private theorem sampled_typedPush_eq_on_support {n : ℕ} {I O NQ NR Q R : Type}
     (π : Protocol n I O NQ NR) (A : ExecAdversary n I O NQ NR Q R) (C : Finset (Fin n))
@@ -478,7 +439,7 @@ theorem vss_execCut_dummy_typedPush_close (hg : g ≠ 0)
     fun {bZ _} hZext hfuel => typedPush_of_close (w.close C Z hTest) hZext
       (fun _ => Machine.isExtQueryBounded_id _)
       (fun κ => (vssSim_isBounded n dealer F G params g codec κ C).isExtQueryBounded)
-      (fun κ z => (ucPullBridgeFuel_mono_right (bZ κ z) (by omega : 1 ≤ 2)).trans (hfuel κ z))
+      (fun κ z => (ucPullBridgeFuel_mono le_rfl (by omega : 1 ≤ 2)).trans (hfuel κ z))
       hfuel⟩
 
 end Dummy
@@ -539,7 +500,7 @@ theorem vss_execCut_typedPush_close
   have w := vss_execCut_witness n dealer params hg codec decF decG hdec hdyad control hA
   exact ⟨w.eligible, w.carry C Z hTest, typedPush_of_close (w.close C Z hTest) hZext hAext
       (fun κ => (hAext κ).comp (vssSim_isBounded n dealer F G params g codec κ C).isExtQueryBounded)
-      (fun κ z => (ucPullBridgeFuel_mono_right (bZ κ z) (by omega : tA κ ≤ tA κ * 2)).trans
+      (fun κ z => (ucPullBridgeFuel_mono le_rfl (by omega : tA κ ≤ tA κ * 2)).trans
         (hfuel κ z)) hfuel⟩
 
 end General
@@ -753,88 +714,21 @@ end HidingSeparation
 
 /-! ### 6. Exact fuel-timeout sharpness separation and `vssSim` query-bound tightness -/
 
-/-- Deterministic probe environment issuing `bZ` `.commitB .poll` queries, then `true`. -/
-@[expose] def vssProbeEnv (n : ℕ) (F G : Type) (t : ℕ) : ℕ →
-    Environment n (VSSInput F) (VSSOutput F) (RoutedNetQ n (VSSInput F) (VSSFullNetQ n F G t))
-      (RoutedNetR (VSSOutput F) (VSSFullNetR n F G t))
-  | 0 => fun _ _ => pure true
-  | k + 1 => fun κ z => do
-    let _ ← queryAdv (.inr (.inr (.inr (.commitB .poll))))
-    vssProbeEnv n F G t k κ z
-
-/-- `vssProbeEnv n F G t bZ` makes at most `bZ` total calls (hence `≤ bZ` external queries). -/
-theorem vssProbeEnv_isQueryBounded (n : ℕ) (F G : Type) (t bZ κ : ℕ) (z : List Bool) :
-    OracleComp.IsQueryBounded (vssProbeEnv n F G t bZ κ z) bZ := by
-  induction bZ with
-  | zero => exact .pure true 0
-  | succ k ih =>
-    dsimp only [vssProbeEnv, queryAdv, ProbOracleComp.query]
-    exact ((OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind fun _ => ih).mono (by omega)
-
-private theorem eval_run_probe {n t bZ κ : ℕ} {F G NQ NR : Type}
-    (π : Protocol n (VSSInput F) (VSSOutput F) NQ NR)
-    (A : ExecAdversary n (VSSInput F) (VSSOutput F) NQ NR
-      (RoutedNetQ n (VSSInput F) (VSSFullNetQ n F G t))
-      (RoutedNetR (VSSOutput F) (VSSFullNetR n F G t)))
-    (C : Finset (Fin n)) (z : List Bool) (m : ℕ) (done : Bool)
-    (hround : let S := ucTypedPushSystem π A C (vssProbeEnv n F G t bZ) κ
-      let q : RoutedNetQ n (VSSInput F) (VSSFullNetQ n F G t) := .inr (.inr (.inr (.commitB .poll)))
-      ∀ (ts : SchedulerState (ucEnvSig n (VSSInput F) (VSSOutput F) _ _)
-          (ucNodeSig n (VSSInput F) (VSSOutput F) NQ NR _ _))
-        (st : SystemState S) (sA : (A κ C).State),
-        ts.output = none → ts.halted = ∅ → ts.token = .node PushRole.adv ⟨PushAdvIn.advQuery, q⟩ →
-        st.node .adv = .idle sA → ∀ x ∈ (runFrom S m ts st).eval.support,
-          x.1.output = none ∧ x.1.halted = ∅ ∧ x.2.env = st.env ∧
-            (∃ r, x.1.token = .env (.deliver ⟨PushEnvIn.advReply, r⟩)) ∧
-            ∃ sA', x.2.node .adv = .idle sA') :
-    (TypedPush.run (ucTypedPushSystem π A C (vssProbeEnv n F G t bZ) κ) z
-      ((m + 1) * bZ + done.toNat)).eval = PMF.pure (if done then some true else none) := by
-  let S := ucTypedPushSystem π A C (vssProbeEnv n F G t bZ) κ
-  let q : RoutedNetQ n (VSSInput F) (VSSFullNetQ n F G t) := .inr (.inr (.inr (.commitB .poll)))
-  have hloop : ∀ (k : ℕ) (ts : SchedulerState _ _) (st : SystemState S) (d : EnvDelivery _)
-      (sA : (A κ C).State), ts.output = none → ts.halted = ∅ → ts.token = .env d →
-      S.env.handle d st.env = ucEnvAction <$> UC.advance (vssProbeEnv n F G t k κ z) →
-      st.node .adv = .idle sA →
-      (runFrom S ((m + 1) * k + done.toNat) ts st).eval.map (fun x => x.1.output) =
-        PMF.pure (if done then some true else none) := by
-    intro k
-    induction k with
-    | zero =>
-      intro ts st d _ ho _ ht hE _
-      cases done
-      · simp [runFrom_zero, ho]
-      · rw [Nat.mul_zero, Nat.zero_add, Bool.toNat_true, runFrom_succ_env_of_pure S 0 ho ht hE,
-          runFrom_zero]
-        simp [typed_push_simps]
-    | succ k ih =>
-      intro ts st d sA ho hh ht hE hA
-      let e' : S.env.State := some ⟨.inr q, fun _ => vssProbeEnv n F G t k κ z⟩
-      rw [show (m + 1) * (k + 1) + done.toNat = (m + ((m + 1) * k + done.toNat)) + 1 by ring,
-        runFrom_succ_env_of_pure S _ (out := .emit .advQuery q) (e' := e') ho ht hE,
-        TypedPush.runFrom_add, ProbComp.eval_bind, PMF.map_bind]
-      refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure _) fun x hx => ?_).trans
-        (PMF.bind_const _ _)
-      obtain ⟨ho', hh', he', ⟨r, ht'⟩, sA', hA'⟩ :=
-        hround (ts.stepEnv S.wiring (.emit .advQuery q)) { st with env := e' } sA
-          ho (by simp [hh]) rfl hA x hx
-      exact ih x.1 x.2 _ sA' ho' hh' ht' ((congrArg _ he').trans rfl) hA'
-  simp only [eval_run, eval_init_ucTypedPushSystem, pmf_norm, Function.comp_def]
-  drop_uniform with sA
-  drop_uniform with sP
-  exact hloop bZ (SchedulerState.initial z) _ (.start z) sA rfl rfl rfl rfl rfl
-
-/-- **Exact fuel-timeout sharpness:** on `vssProbeEnv` (all `bZ, C, g`), real times out for
-`f < ucPullBridgeFuel bZ 1` (`4 * bZ + 1`) and outputs `some true` at `4 * bZ + 1`; ideal outputs
-`some true` for `f ≥ ucPullBridgeFuel bZ 0` (`2 * bZ + 1`), giving advantage `1` on
-`2 * bZ + 1 ≤ f < 4 * bZ + 1`, `0` at `4 * bZ + 1` (`ucPullBridgeFuel bZ 2` not claimed tight). -/
+/-- **Exact fuel-timeout sharpness:** on `repeatPushProbeEnv` at `.commitB .poll` (all `bZ, C, g`),
+real times out for `f < ucPullBridgeFuel bZ 1` (`4 * bZ + 1`) and outputs `some true` at
+`4 * bZ + 1`; ideal outputs `some true` for `f ≥ ucPullBridgeFuel bZ 0` (`2 * bZ + 1`), giving
+advantage `1` on `2 * bZ + 1 ≤ f < 4 * bZ + 1`, `0` at `4 * bZ + 1` (`ucPullBridgeFuel bZ 2` not
+claimed tight). -/
 theorem vss_typedPush_fuel_sharpness (n : ℕ) (dealer : Fin n) (F G : Type)
     [Field F] [Fintype F] [AddCommGroup G] [Module F G] [DecidableEq G]
     (params : Shamir.Params F (Fin n)) (g : G) (codec : ShareCodec F)
     (C : Finset (Fin n)) (κ : ℕ) (z : List Bool) (bZ : ℕ) :
+    let q : RoutedNetQ n (VSSInput F) (VSSFullNetQ n F G params.threshold) :=
+      .inr (.inr (.inr (.commitB .poll)))
     let Sr := ucTypedPushSystem (vssProtocol n dealer F G params g codec)
-      (dummyAdversary n _ _) C (vssProbeEnv n F G params.threshold bZ) κ
+      (dummyAdversary n _ _) C (repeatPushProbeEnv q bZ) κ
     let Si := ucTypedPushSystem (fvssCommitted n dealer F G g).toProtocol
-      (vssSim n dealer F G params g codec) C (vssProbeEnv n F G params.threshold bZ) κ
+      (vssSim n dealer F G params g codec) C (repeatPushProbeEnv q bZ) κ
     (∀ f, f < ucPullBridgeFuel bZ 1 → (TypedPush.run Sr z f).eval = PMF.pure none) ∧
       (TypedPush.run Sr z (ucPullBridgeFuel bZ 1)).eval = PMF.pure (some true) ∧
       (∀ f, ucPullBridgeFuel bZ 0 ≤ f → (TypedPush.run Si z f).eval = PMF.pure (some true)) ∧
@@ -842,61 +736,17 @@ theorem vss_typedPush_fuel_sharpness (n : ℕ) (dealer : Fin n) (F G : Type)
         Game.advantage (typedPushGame Sr z f) (typedPushGame Si z f) = 1) ∧
       Game.advantage (typedPushGame Sr z (ucPullBridgeFuel bZ 1))
         (typedPushGame Si z (ucPullBridgeFuel bZ 1)) = 0 := by
-  intro Sr Si
-  let q : RoutedNetQ n (VSSInput F) (VSSFullNetQ n F G params.threshold) :=
-    .inr (.inr (.inr (.commitB .poll)))
-  have hR (done : Bool) : (TypedPush.run Sr z (4 * bZ + done.toNat)).eval =
-      PMF.pure (if done then some true else none) :=
-    eval_run_probe _ (dummyAdversary n _ _) C z 3 done fun ts st ⟨⟩ ho hh ht hA x hx => by
-      let s₁ : (Sr.comp .adv).State := .waiting fun r => pure (r, PUnit.unit)
-      let ts₁ := ts.stepNode Sr.wiring .adv (.emit .netQuery q)
-      have hA₁ : (Sr.comp .adv).handle ⟨.advQuery, q⟩ (st.node .adv) =
-          pure (.emit .netQuery q, s₁) := (congrArg _ hA).trans rfl
-      let p (sP : (Sr.comp .proto).State) : ProbComp (RoutedNetR (VSSOutput F)
-          (VSSFullNetR n F G params.threshold) × (Sr.comp .proto).State) := Machine.closeProgram
-        (((corruptRouter C (vssProtocol n dealer F G params g codec κ C)).handle (.inr q)).run sP)
-      have hP (sP : (Sr.comp .proto).State) : (Sr.comp .proto).handle ⟨.netQuery, q⟩ sP =
-          (p sP >>= fun y => pure (.emit .netReply y.1, y.2)) := rfl
-      have hx' : x ∈ (runFrom Sr 3 ts st).eval.support := hx
-      rw [runFrom_succ_node_of_pure Sr 2 ho ht (by simp [hh]) hA₁,
-        runFrom_succ_node Sr 1 (ts := ts₁) (i := .proto) (input := ⟨.netQuery, q⟩)
-          ho rfl (by simp [ts₁, hh]), hP, bind_assoc, ProbComp.eval_bind,
-        PMF.mem_support_bind_iff] at hx'
-      obtain ⟨y, _, hy⟩ := hx'
-      have hA₂ : (Sr.comp .adv).handle ⟨.netReply, y.1⟩ s₁ =
-          pure (.emit .advReply y.1, .idle PUnit.unit) := rfl
-      rw [pure_bind, runFrom_succ_node Sr 0 (ts := ts₁.stepNode Sr.wiring .proto
-          (.emit .netReply y.1)) (i := .adv) (input := ⟨.netReply, y.1⟩) ho rfl (by simp [ts₁, hh]),
-        SystemState.updateNode_node_ne _ (by decide : PushRole.adv ≠ .proto),
-        SystemState.updateNode_node_self, hA₂, pure_bind, runFrom_zero,
-        ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hy
-      subst hy
-      exact ⟨ho, by simp [ts₁, hh], rfl, ⟨y.1, rfl⟩, ⟨(), SystemState.updateNode_node_self _ _ _⟩⟩
-  have hI : (TypedPush.run Si z (2 * bZ + 1)).eval = PMF.pure (some true) :=
-    eval_run_probe _ (vssSim n dealer F G params g codec) C z 1 true
-      fun ts st sA ho hh ht hA x hx => by
-        obtain ⟨r, sA', hA₁⟩ : ∃ r sA', (Si.comp .adv).handle ⟨.advQuery, q⟩ (st.node .adv) =
-            pure (.emit .advReply r, .idle sA') := ⟨_, _, (congrArg _ hA).trans rfl⟩
-        have hx' : x ∈ (runFrom Si 1 ts st).eval.support := hx
-        rw [runFrom_succ_node_of_pure Si 0 ho ht (by simp [hh]) hA₁, runFrom_zero,
-          ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hx'
-        subst hx'
-        exact ⟨ho, by simp [hh], rfl, ⟨r, rfl⟩, ⟨sA', SystemState.updateNode_node_self _ _ _⟩⟩
-  have hf : ucPullBridgeFuel bZ 1 = 4 * bZ + 1 ∧ ucPullBridgeFuel bZ 0 = 2 * bZ + 1 := by
+  intro q Sr Si
+  obtain ⟨hRlt, hRge⟩ := eval_run_repeatPushProbeEnv_dummy
+    (vssProtocol n dealer F G params g codec) C q κ z bZ
+  obtain ⟨_, hIge⟩ := eval_run_repeatPushProbeEnv_of_reply (fvssCommitted n dealer F G g).toProtocol
+    (vssSim n dealer F G params g codec) C q κ z bZ fun _ => ⟨_, _, rfl⟩
+  have hle : ucPullBridgeFuel bZ 0 ≤ ucPullBridgeFuel bZ 1 := by
     dsimp only [ucPullBridgeFuel]
     omega
-  have hRlt f (h : f < ucPullBridgeFuel bZ 1) : (TypedPush.run Sr z f).eval = PMF.pure none := by
-    have h1 : (TypedPush.run Sr z f).eval none = 1 := le_antisymm (PMF.coe_le_one _ _)
-      (by simpa [show (TypedPush.run Sr z (4 * bZ)).eval = PMF.pure none from hR false] using
-        eval_run_none_antitone Sr z (by omega : f ≤ 4 * bZ))
-    ext (_ | b)
-    · simpa using h1
-    · simpa using (PMF.apply_eq_zero_iff _ _).mpr (by simp [(PMF.apply_eq_one_iff _ _).mp h1])
-  have hIge f (h : ucPullBridgeFuel bZ 0 ≤ f) : (TypedPush.run Si z f).eval = .pure (some true) :=
-    (eval_run_eq_of_none_eq_zero Si z (fuel₀ := 2 * bZ + 1) (by simp [hI]) (by omega)).trans hI
-  refine ⟨hRlt, hf.1 ▸ hR true, hIge, fun f hlo hhi => ?_, ?_⟩
-  · simp [typedPushGame, eval_exec, hRlt f hhi, hIge f hlo, Game.advantage, Game.succProbability]
-  · simp [typedPushGame, eval_exec, hf.1 ▸ hR true, hIge (ucPullBridgeFuel bZ 1) (by omega)]
+  exact ⟨hRlt, hRge _ le_rfl, hIge, fun f hlo hhi =>
+    (advantage_typedPushGame_of_eval_run_eq_pure (hRlt f hhi) (hIge f hlo)).trans rfl,
+    (advantage_typedPushGame_of_eval_run_eq_pure (hRge _ le_rfl) (hIge _ hle)).trans rfl⟩
 
 /-- Tightness of `vssSim`'s per-activation external-query bound `2` whenever `i ∉ C` (with abort
 delivered to `i`, reachable in two `commitB` queries when `dealer ∈ C`, `.stepFinishDeal i` emits
@@ -1022,7 +872,8 @@ private example :
 private example :
     let π := vssProtocol 3 0 ExF4 ExF4 exParamsF4 1 exCodecF4
     let S := vssSim 3 0 ExF4 ExF4 exParamsF4 1 exCodecF4
-    let Zp := vssProbeEnv 3 ExF4 ExF4 exParamsF4.threshold 1
+    let Zp := repeatPushProbeEnv (.inr (.inr (.inr (.commitB .poll))) :
+      RoutedNetQ 3 (VSSInput ExF4) (VSSFullNetQ 3 ExF4 ExF4 exParamsF4.threshold)) 1
     let Sr := ucTypedPushSystem π (dummyAdversary 3 _ _) ∅ Zp 0
     let Si := ucTypedPushSystem (fvssCommitted 3 0 ExF4 ExF4 (1 : ExF4)).toProtocol S ∅ Zp 0
     let t := commitLeakTest 3 0 ExF4 ExF4 exParamsF4.threshold 1

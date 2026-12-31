@@ -251,6 +251,28 @@ accepted coefficients) and applying `invNttPoly` (FIPS 203 Algorithm 10) so the 
     invNttPoly h fun coeff =>
       ((matrixAcceptedPrefix rho row col bufBytes).getD coeff.val 0 : ZMod P.q)
 
+private theorem matrixXofInput_toList (rho : Seed32) (row col : Byte) :
+    (matrixXofInput rho row col).toList = rho.toList ++ [col, row] := by
+  refine (List.ofFn_fin_append rho _).trans (congrArg (rho.toList ++ ·) ?_)
+  simp only [List.ofFn_succ, List.ofFn_zero, Fin.val_zero, Fin.val_succ, Nat.zero_add,
+    Nat.one_ne_zero, ↓reduceIte]
+
+/-- **FIPS 203 Algorithm 13, line 5 matrix index-order law**: in the NTT domain, entry `(i, j)`
+of `matrixFromSeedPrefix bufBytes P h rho` equals the zero-padded `sampleNTTPrefix` parse of
+`Keccak.shake128 (rho.toList ++ [col, row]) bufBytes`, absorbing the column byte `j` before the
+row byte `i`. -/
+theorem nttPoly_matrixFromSeedPrefix (bufBytes : ℕ) (P : Params) (h : P.IsStandard)
+    (rho : Seed32) (i j : Fin P.k) (coeff : Fin P.n) :
+    let row : Byte :=
+      ⟨i.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans i.isLt (by decide)⟩
+    let col : Byte :=
+      ⟨j.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans j.isLt (by decide)⟩
+    nttPoly h (matrixFromSeedPrefix bufBytes P h rho i j) coeff =
+      ((sampleNTTPrefix (Keccak.shake128 (rho.toList ++ [col, row]) bufBytes)).getD
+        coeff.val 0 : ZMod P.q) := by
+  simp only [matrixFromSeedPrefix, nttPoly_invNttPoly, matrixAcceptedPrefix, matrixXofBytes,
+    matrixXofInput_toList]
+
 /-- Canonical FIPS 203 byte-oracle instantiation wired directly to `Keccak.sha3512`,
 `Keccak.sha3256`, `Keccak.shake256`, `SeedExpansion.prf`, and `Native.cbdResidues`, parameterized
 by `expandMatrix`. -/
@@ -847,6 +869,72 @@ private example :
   · simp only [mlkem768ComponentKEM, mlkemByteComponentKEM, mlkemEncaps]
     rw [show (1184 : ℕ) = ekByteLength mlkem768 mlkem768_isStandard from rfl,
       decodeEncapsKeyBytes_replicate_allFF mlkem768_isStandard]
+
+/-- Off-diagonal FIPS 203 matrix-orientation boundary witness:
+1. The 34-byte XOF inputs `(matrixXofInput z32 0 1).toList` (`z32 ‖ 1 ‖ 0`) and
+   `(matrixXofInput z32 1 0).toList` (`z32 ‖ 0 ‖ 1`) are distinct.
+2. On an asymmetric `ML-KEM-768` matrix `A` (`A 0 1 = 1`, all other entries `0`),
+   `mlkemKeyGenInternal` produces a strictly different wire encapsulation key under `A` than under
+   `A.transpose`. -/
+private example :
+    let z32 : Seed32 := fun _ => 0
+    let unitPoly : Fin mlkem768.n → ZMod mlkem768.q := fun j => if j.val = 0 then 1 else 0
+    let asymA : Matrix (Fin mlkem768.k) (Fin mlkem768.k) (Fin mlkem768.n → ZMod mlkem768.q) :=
+      fun i j => if i.val = 0 ∧ j.val = 1 then unitPoly else 0
+    let mkO (A : Matrix (Fin mlkem768.k) (Fin mlkem768.k) (Fin mlkem768.n → ZMod mlkem768.q)) :
+        MLKEMByteOracles mlkem768 mlkem768_isStandard :=
+      { expandKeySeed := fun _ => (z32, z32)
+        hashEK := fun _ => z32
+        deriveKeyCoins := fun _ _ => (z32, z32)
+        rejectKey := fun _ _ => z32
+        expandMatrix := fun _ => A
+        expandKeyNoise := fun _ => (fun i => if i.val = 1 then unitPoly else 0, 0)
+        expandEncNoise := fun _ => (0, 0, 0) }
+    let seed : MLKEMSeed := ⟨z32, z32⟩
+    (matrixXofInput z32 0 1).toList ≠ (matrixXofInput z32 1 0).toList ∧
+    (mlkemKeyGenInternal (mkO asymA) seed).1 ≠
+      (mlkemKeyGenInternal (mkO asymA.transpose) seed).1 := by
+  intro z32 unitPoly asymA mkO seed
+  refine ⟨?_, ?_⟩
+  · rw [matrixXofInput_toList, matrixXofInput_toList]
+    intro hEq
+    have htail := List.append_cancel_left hEq
+    exact absurd (List.cons.inj htail).1 (by decide)
+  · intro hEk
+    have hdec := congrArg (decodeEncapsKeyBytes mlkem768_isStandard) hEk
+    simp only [decodeEncapsKeyBytes_mlkemKeyGenInternal, Option.some.injEq] at hdec
+    have ht := congrFun (congrFun (congrArg EncapsKey.t hdec) ⟨0, by decide⟩) ⟨0, by decide⟩
+    dsimp only at ht
+    have hA : (mlkemKeyGenInternal (mkO asymA) seed).2.pk.2 ⟨0, by decide⟩ =
+        negacyclicMul unitPoly unitPoly := by
+      simp only [mlkemKeyGenInternal, mkO, moduleLWEKeyGen, moduleSISMap, add_zero]
+      rw [Finset.sum_eq_single (⟨1, by decide⟩ : Fin mlkem768.k)]
+      · simp only [asymA, ↓reduceIte, and_self]
+      · intro x _ hx
+        have hne : x.val ≠ 1 := fun h => hx (Fin.ext h)
+        simp only [hne, ↓reduceIte, negacyclicMul_zero]
+      · intro hmem
+        exact absurd (Finset.mem_univ _) hmem
+    have hAT : (mlkemKeyGenInternal (mkO asymA.transpose) seed).2.pk.2 ⟨0, by decide⟩ = 0 := by
+      simp only [mlkemKeyGenInternal, mkO, moduleLWEKeyGen, moduleSISMap, add_zero]
+      refine Finset.sum_eq_zero fun x _ => ?_
+      change negacyclicMul (if x.val = 0 ∧ (0 : ℕ) = 1 then unitPoly else 0) _ = 0
+      simp only [show (0 : ℕ) ≠ 1 by decide, and_false, ↓reduceIte, zero_negacyclicMul]
+    rw [hA, hAT] at ht
+    have h1 : nttPoly mlkem768_isStandard (negacyclicMul unitPoly unitPoly) ⟨0, by decide⟩ = 1 := by
+      refine (congrFun (nttPoly_eq_ntt mlkem768_isStandard _) ⟨0, by decide⟩).trans ?_
+      refine (congrFun (ntt_negacyclicMul unitPoly unitPoly) ⟨0, by decide⟩).trans ?_
+      have hu0 : ntt unitPoly ⟨0, by decide⟩ = 1 := (ntt_unitPoly ⟨0, by decide⟩).trans rfl
+      have hu1 : ntt unitPoly ⟨1, by decide⟩ = 0 := (ntt_unitPoly ⟨1, by decide⟩).trans rfl
+      simp only [mulNTTs, Nat.zero_div, Nat.zero_mod, mul_zero, Nat.zero_add, ↓reduceIte,
+        hu0, hu1, mul_one, zero_mul, add_zero]
+      rfl
+    have h0 : nttPoly mlkem768_isStandard (0 : Fin mlkem768.n → ZMod mlkem768.q) ⟨0, by decide⟩ =
+        0 :=
+      (congrFun (nttPoly_eq_ntt mlkem768_isStandard _) ⟨0, by decide⟩).trans
+        (congrFun ntt_zero ⟨0, by decide⟩)
+    rw [h1, h0] at ht
+    exact absurd ht (by decide)
 
 end BoundaryWitnesses
 

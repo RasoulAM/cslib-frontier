@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE
 public import CslibFrontier.Init
 
 import CslibFrontier.Foundations.Data.Nat.Radix.Digit
+import CslibFrontier.Foundations.Data.ZMod.Addition
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -681,12 +682,7 @@ private theorem fhewWit_isNegLUT_quarter {q : ℕ} (hq : 4 ∣ q) :
       if x.val < 6 then ((3 * (q / 4) : ℕ) : ZMod q) else ((1 * (q / 4) : ℕ) : ZMod q)) := by
   intro x
   have hx : x.val < 12 := ZMod.val_lt x
-  have hadd : (x + ((6 : ℕ) : ZMod (2 * 6))).val = if x.val < 6 then x.val + 6 else x.val - 6 := by
-    rw [ZMod.val_add, show ((6 : ℕ) : ZMod (2 * 6)).val = 6 by decide]
-    split_ifs with h
-    · exact Nat.mod_eq_of_lt (by omega)
-    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-      omega
+  have hadd := Cslib.ForMathlib.ZMod.val_add_half (d := 6) x
   have hsum : ((3 * (q / 4) : ℕ) : ZMod q) + ((1 * (q / 4) : ℕ) : ZMod q) = 0 := by
     rw [← Nat.cast_add, show 3 * (q / 4) + 1 * (q / 4) = 4 * (q / 4) by ring,
       Nat.mul_div_cancel' hq, ZMod.natCast_self]

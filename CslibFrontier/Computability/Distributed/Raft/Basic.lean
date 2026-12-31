@@ -15,7 +15,7 @@ public import CslibFrontier.Computability.Distributed.Raft.Liveness
 /-!
 # Ongaro-Ousterhout Raft Consensus Algorithm
 
-Barrel module re-exporting the fixed-cluster, non-recovery intermediate formalization steps toward
+Barrel module re-exporting the fixed-cluster crash-recovery intermediate formalization steps toward
 [OngaroOusterhout2014]: the ghost-free operational Raft state machine
 (`CslibFrontier.Computability.Distributed.Raft.Defs`), all five safety properties
 (`CslibFrontier.Computability.Distributed.Raft.Safety`), the paired Figure-8 counterexample
@@ -25,16 +25,17 @@ sole-candidate election-and-commit finite reachability witness
 simulation and stratified inductive invariant (`LogLemmas`, `Shadow`, `TermInvariant`,
 `LogReplInvariant`, `CoreInvariant`) internal.
 
-**Model scope and conventions (`#23389`):** Fixed-cluster, non-recovery intermediate formalization
+**Model scope and conventions (`#23389`):** Fixed-cluster crash-recovery intermediate formalization
 steps toward [OngaroOusterhout2014] (Figure 2, p. 308; Figure 3 and Figure 4, p. 309; Figure 8,
-p. 312; §§5.2-5.4.3, pp. 309-313) over a fixed finite cluster `P` reusing strict-majority quorum
+p. 312; §§5.2-5.5, pp. 309-313) over a fixed finite cluster `P` reusing strict-majority quorum
 intersection directly from `CslibFrontier.Computability.Distributed.Paxos.Quorums`
 (`Paxos.majorityQuorums`). The asynchronous `Cslib.LTS` allows arbitrary message reordering,
-duplication, packet loss (`.drop`), and stuttering (`.stutter`), restricts `.startElection` to
-followers and candidates (`role ≠ .leader`, matching Figure 2 and Figure 4), and includes an
-explicit `matchIdx` field in `RaftMsg.appendEntriesReply`. `AppliedAt` models local commitment at
-`1 ≤ i ≤ commitIndex` without an explicit `lastApplied` counter or client state-machine execution
-transition. Volatile-memory crash-recovery restarts, client state-machine execution
+duplication, packet loss (`.drop`), stuttering (`.stutter`), and volatile crash-recovery restarts
+(`.restart`, preserving persistent `currentTerm`, `votedFor`, and `log` while resetting volatile
+fields), restricts `.startElection` to followers and candidates (`role ≠ .leader`, matching
+Figure 2 and Figure 4), and includes an explicit `matchIdx` field in `RaftMsg.appendEntriesReply`.
+`AppliedAt` models local commitment at `1 ≤ i ≤ commitIndex` without an explicit `lastApplied`
+counter or client state-machine execution transition. Client state-machine execution
 (`lastApplied`), universal fair-execution / timed post-GST liveness (§5.6, pp. 313-314), dynamic
 cluster membership changes (§6, pp. 314-315), and log compaction / snapshotting (extended technical
 report [29] §7; USENIX ATC 2014 §7 on p. 315 is a 6-line omission stub pointing to [29]) remain
@@ -64,9 +65,12 @@ open under `#23389`.
   §5.4.3, p. 313).
 * `Cslib.Distributed.Raft.raft_stateMachineSafety`: **State Machine Safety** (Figure 3, p. 309;
   §5.4.3, p. 313).
-* `Cslib.Distributed.Raft.raft_appliedAt_mono`: **Local Commit / Application Persistence**
-  (persistence of a single committed/applied log entry once `i ≤ commitIndex` along continuations,
-  yielding `commitIndex` monotonicity at `i = commitIndex`).
+* `Cslib.Distributed.Raft.raft_committed_log_durable`: **Committed Log Durability** (a locally
+  committed log entry remains in the server's persistent log across arbitrary continuations,
+  including `.restart`).
+* `Cslib.Distributed.Raft.raft_appliedAt_mono_of_noRestart`: **Restart-Free Local Commit
+  Persistence** (persistence of `AppliedAt` along continuations without `.restart p`, yielding
+  restart-free `commitIndex` monotonicity at `i = commitIndex`).
 * `Cslib.Distributed.Raft.exists_raft_figure8_safety_violation`: explicit `Fin 5` Figure-8
   counterexample showing State Machine Safety fails without the current-term commit guard (§5.4.2,
   Figure 8, p. 312).
@@ -79,6 +83,6 @@ open under `#23389`.
 
 * [D. Ongaro and J. Ousterhout, *In Search of an Understandable Consensus Algorithm*,
   USENIX ATC 2014][OngaroOusterhout2014], pp. 305-319 (Figure 2, p. 308; Figure 3 and Figure 4,
-  p. 309; §§5.2-5.4.3, pp. 309-313; Figure 8, p. 312; §5.6, pp. 313-314; §6, pp. 314-315; §7
+  p. 309; §§5.2-5.5, pp. 309-313; Figure 8, p. 312; §5.6, pp. 313-314; §6, pp. 314-315; §7
   omission stub, p. 315)
 -/

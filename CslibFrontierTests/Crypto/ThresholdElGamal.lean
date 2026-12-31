@@ -325,14 +325,191 @@ section Concrete
 open Cslib Cslib.Probability Turing.MultiTapeTM
 open scoped NNReal
 
--- Concrete `< 1` regime (`4 * 2 < 2 ^ 4` and `2 * (1 / 8) + 4 * 2 / 2 ^ 4 < 1`) and fixed-group
--- `d23` (`order = 11`) `Game.IndistinguishableWithin` refutation at `n = 6`.
+-- Positive and negative `isWellFormedThresholdView` checks on `d23` (`(23, 11, 2)`):
+-- accepts honest dealt views and rejects trailing suffix `[false]`, mismatched `vks` length,
+-- and non-subgroup `vk`.
 example :
-    ThresholdElGamal.thresholdElGamalIdealSlack 2 4 < 1 ∧
-      ThresholdElGamal.thresholdElGamalConcreteSlack 2 4 < 1 ∧
-      ThresholdElGamal.thresholdElGamalConcreteError ((1 : ℝ≥0) / 8) 2 4 < 1 := by
-  refine ⟨ThresholdElGamal.thresholdElGamalIdealSlack_lt_one (by decide),
-    ThresholdElGamal.thresholdElGamalConcreteSlack_lt_one (by decide), ?_⟩
+    let params : ThresholdElGamal.ThresholdParams := ⟨2, 3⟩
+    let bundle := ThresholdElGamal.dealKeySharesWord schnorrGroups d23 params [5, 7]
+    let goodView : ThresholdElGamal.AdversaryView schnorrGroups.Desc := ⟨bundle.publicKey, []⟩
+    let goodWord := ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc
+      goodView
+    let shortVksView : ThresholdElGamal.AdversaryView schnorrGroups.Desc :=
+      ⟨⟨d23, params, bundle.publicKey.jointKey, bundle.publicKey.verifyKeys.take 2⟩, []⟩
+    let badVkView : ThresholdElGamal.AdversaryView schnorrGroups.Desc :=
+      ⟨⟨d23, params, bundle.publicKey.jointKey,
+        [(22 : ℕ).bits, (2 : ℕ).bits, (4 : ℕ).bits]⟩, []⟩
+    ThresholdElGamal.isWellFormedThresholdView schnorrGroups schnorrDecodableGroups.isElem
+        d23 goodWord = true ∧
+      ThresholdElGamal.isWellFormedThresholdView schnorrGroups schnorrDecodableGroups.isElem d23
+        (goodWord ++ [false]) = false ∧
+      ThresholdElGamal.isWellFormedThresholdView schnorrGroups schnorrDecodableGroups.isElem d23
+        (ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc
+          shortVksView) = false ∧
+      ThresholdElGamal.isWellFormedThresholdView schnorrGroups schnorrDecodableGroups.isElem d23
+        (ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc
+          badVkView) = false := by
+  intro params bundle goodView goodWord shortVksView badVkView
+  have hiff := ThresholdElGamal.isWellFormedThresholdView_eq_true_iff schnorrGroups
+    schnorrDecodableGroups.isElem_eq_true_iff d23
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · refine (hiff _).mpr ?_
+    let g := schnorrGroups.generator d23
+    have h5 : ((5 : ℕ) : ZMod (schnorrGroups.order d23)) ≠ 0 := by decide
+    refine ⟨params, ((5 : ℕ) : ZMod (schnorrGroups.order d23)) • g,
+      ((List.range 3).map (· + 1)).map (fun p =>
+        (Polynomial.evalCoeffListMod (schnorrGroups.order d23) p [5, 7] :
+          ZMod (schnorrGroups.order d23)) • g),
+      [], smul_ne_zero h5 (schnorrGroups.generator_ne_zero d23), by simp [params], ?_⟩
+    exact congrArg (ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc)
+      (ThresholdElGamal.AdversaryView.ext
+        (ThresholdElGamal.PublicKey.ext rfl rfl
+          (by simp [goodView, bundle, ThresholdElGamal.dealKeySharesWord,
+            schnorrGroups.encodeElGamalPublicKey_eq_encode, g])
+          (by simp [goodView, bundle, params, ThresholdElGamal.dealKeySharesWord, List.map_map,
+            Function.comp_def, schnorrGroups.encodeElGamalPublicKey_eq_encode, g]))
+        rfl)
+  · rw [Bool.eq_false_iff]
+    intro hwf
+    obtain ⟨params', u, vks, cs, _, _, heq⟩ := (hiff _).mp hwf
+    have hdrop := congrArg dropDelimited heq
+    simp only [goodWord, goodView, ThresholdElGamal.encAdversaryView_apply, encProd_apply,
+      List.append_assoc, dropDelimited_delimit_append] at hdrop
+    cases cs with
+    | nil => cases hdrop
+    | cons sh tl =>
+      have hne : ThresholdElGamal.encPartyShare sh ≠ [] := by
+        simp only [ThresholdElGamal.encPartyShare_apply, encProd_apply]
+        exact fun h => delimit_ne_nil _ (List.append_eq_nil_iff.mp h).1
+      rcases List.exists_cons_of_ne_nil hne with ⟨b, l, hsh⟩
+      change [false] = delimit (ThresholdElGamal.encPartyShare sh) ++ _ at hdrop
+      rw [hsh] at hdrop
+      cases hdrop
+  · rw [Bool.eq_false_iff]
+    intro hwf
+    obtain ⟨params', u, vks, cs, _, hlen, heq⟩ := (hiff _).mp hwf
+    have hinj :=
+      (ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc).injective heq
+    have hp : params = params' := congrArg (fun v => v.publicKey.params) hinj
+    have hv : bundle.publicKey.verifyKeys.take 2 = vks.map (schnorrGroups.encode d23) :=
+      congrArg (fun v => v.publicKey.verifyKeys) hinj
+    have hlen' := congrArg List.length hv
+    simp [bundle, ThresholdElGamal.dealKeySharesWord, hlen, ← hp, params] at hlen'
+  · rw [Bool.eq_false_iff]
+    intro hwf
+    obtain ⟨params', u, vks, cs, _, _, heq⟩ := (hiff _).mp hwf
+    have hv : [(22 : ℕ).bits, (2 : ℕ).bits, (4 : ℕ).bits] = vks.map (schnorrGroups.encode d23) :=
+      congrArg (fun v => v.publicKey.verifyKeys)
+        ((ThresholdElGamal.encAdversaryView schnorrGroups.Desc schnorrGroups.encDesc).injective heq)
+    have hmem : (22 : ℕ).bits ∈ vks.map (schnorrGroups.encode d23) := hv ▸ List.mem_cons_self
+    obtain ⟨y, _, hy⟩ := List.mem_map.mp hmem
+    have htrue := (schnorrDecodableGroups.isElem_eq_true_iff d23 (22 : ℕ).bits).mpr ⟨y, hy⟩
+    have hfalse := schnorrDecodableGroups_isElem_modulus_sub_one_false d23 (by decide)
+    exact Bool.false_ne_true (hfalse.symm.trans htrue)
+
+-- Negative regression (zero randomness, identity/twist joint key, malformed view, and out-of-group
+-- plaintext): `thresholdElGamalEncryptProb` never emits zero-randomness cleartext, strictly masks
+-- well-formed plaintexts, and fails closed to `pure []` on identity `jointKey`, Schnorr order-2
+-- twist `(p - 1).bits`, empty/suffixed `viewWord`, and out-of-group plaintexts.
+example (d : ℕ → schnorrDecodableGroups.Desc) (n : ℕ) (hq : 2 < (d n).order)
+    (params : ThresholdElGamal.ThresholdParams) (vks : List (List Bool))
+    (shares : List ThresholdElGamal.PartyShare) (m : schnorrDecodableGroups.Carrier (d n)) :
+    let F := schnorrDecodableGroups.toPrimeOrderGroupFamily
+    let idView : ThresholdElGamal.AdversaryView F.Desc :=
+      ⟨⟨d n, params, F.encode (d n) 0, vks⟩, shares⟩
+    let twistView : ThresholdElGamal.AdversaryView F.Desc :=
+      ⟨⟨d n, params, ((d n).modulus - 1).bits, vks⟩, shares⟩
+    let mWord := F.encode (d n) m
+    (∀ vw ct, ct ∈ (ProbComp.eval (ThresholdElGamal.thresholdElGamalEncryptProb F
+        schnorrDecodableGroups.isElem (fun _ x => x) d n vw mWord)).support →
+        ct ≠ ThresholdElGamal.encCiphertext ⟨F.encode (d n) 0, mWord⟩ ∧
+          (ThresholdElGamal.isWellFormedThresholdView F schnorrDecodableGroups.isElem (d n) vw =
+            true → undelimit ct ≠ F.encode (d n) 0 ∧ dropDelimited ct ≠ mWord)) ∧
+      ThresholdElGamal.thresholdElGamalEncryptProb F schnorrDecodableGroups.isElem (fun _ x => x)
+        d n (ThresholdElGamal.encAdversaryView F.Desc F.encDesc idView) mWord = pure [] ∧
+      ThresholdElGamal.thresholdElGamalEncryptProb F schnorrDecodableGroups.isElem (fun _ x => x)
+        d n (ThresholdElGamal.encAdversaryView F.Desc F.encDesc twistView) mWord = pure [] ∧
+      ThresholdElGamal.thresholdElGamalEncryptProb F schnorrDecodableGroups.isElem (fun _ x => x)
+        d n [] mWord = pure [] ∧
+      (∀ vw, ThresholdElGamal.thresholdElGamalEncryptProb F schnorrDecodableGroups.isElem
+        (fun _ x => x) d n vw ((d n).modulus - 1).bits = pure []) := by
+  intro F idView twistView mWord
+  have hidFalse : ThresholdElGamal.isWellFormedThresholdView F schnorrDecodableGroups.isElem (d n)
+      (ThresholdElGamal.encAdversaryView F.Desc F.encDesc idView) = false := by
+    rw [Bool.eq_false_iff]
+    intro hwf
+    obtain ⟨_, u, _, _, hu0, _, heq⟩ :=
+      (ThresholdElGamal.isWellFormedThresholdView_eq_true_iff F
+        schnorrDecodableGroups.isElem_eq_true_iff (d n) _).mp hwf
+    have hinj := (ThresholdElGamal.encAdversaryView F.Desc F.encDesc).injective heq
+    have hjk : F.encode (d n) 0 = F.encode (d n) u :=
+      congrArg (fun v => v.publicKey.jointKey) hinj
+    exact hu0 ((F.encode_injective (d n) hjk).symm)
+  have htwistElem : schnorrDecodableGroups.isElem (d n, ((d n).modulus - 1).bits) = false :=
+    schnorrDecodableGroups_isElem_modulus_sub_one_false (d n) hq
+  have htwistFalse : ThresholdElGamal.isWellFormedThresholdView F schnorrDecodableGroups.isElem
+      (d n) (ThresholdElGamal.encAdversaryView F.Desc F.encDesc twistView) = false := by
+    rw [Bool.eq_false_iff]
+    intro hwf
+    obtain ⟨_, u, _, _, _, _, heq⟩ :=
+      (ThresholdElGamal.isWellFormedThresholdView_eq_true_iff F
+        schnorrDecodableGroups.isElem_eq_true_iff (d n) _).mp hwf
+    have hjk : ((d n).modulus - 1).bits = F.encode (d n) u :=
+      congrArg (fun v => v.publicKey.jointKey)
+        ((ThresholdElGamal.encAdversaryView F.Desc F.encDesc).injective heq)
+    have htrue := (schnorrDecodableGroups.isElem_eq_true_iff (d n) _).mpr ⟨u, hjk.symm⟩
+    simp [htwistElem] at htrue
+  have hnilFalse : ThresholdElGamal.isWellFormedThresholdView F schnorrDecodableGroups.isElem
+      (d n) [] = false := by
+    rw [Bool.eq_false_iff]
+    intro hwf
+    obtain ⟨_, _, _, _, _, _, heq⟩ :=
+      (ThresholdElGamal.isWellFormedThresholdView_eq_true_iff F
+        schnorrDecodableGroups.isElem_eq_true_iff (d n) []).mp hwf
+    exact delimit_ne_nil _ (List.append_eq_nil_iff.mp heq.symm).1
+  refine ⟨fun vw ct hct => ?_,
+    ThresholdElGamal.thresholdElGamalEncryptProb_of_invalid F _ _ d n _ _ (Or.inl hidFalse),
+    ThresholdElGamal.thresholdElGamalEncryptProb_of_invalid F _ _ d n _ _ (Or.inl htwistFalse),
+    ThresholdElGamal.thresholdElGamalEncryptProb_of_invalid F _ _ d n [] _ (Or.inl hnilFalse),
+    fun vw => ThresholdElGamal.thresholdElGamalEncryptProb_of_invalid F _ _ d n vw _
+      (Or.inr htwistElem)⟩
+  have hne := ThresholdElGamal.thresholdElGamalEncryptProb_ne_cleartext F
+    schnorrDecodableGroups.isElem_eq_true_iff (fun _ x => x) d n vw mWord hct
+  exact ⟨hne.1, fun hv => hne.2 m hv rfl⟩
+
+-- Concrete PPT, `< 1` slack regime (`q = 11`, `t = 2`, `n = 5`), and fixed-group `d23`
+-- `Game.IndistinguishableWithin` and asymptotic `Encryption.INDCPA` refutations.
+example :
+    (ThresholdElGamal.unitEphemeralBitAdversary schnorrGroups d23).IsPPT ∧
+      (∀ n : ℕ, (schnorrGroups.order d23 : ℝ≥0)⁻¹ ≤
+        Game.advantage
+          (ProbComp.eval (Encryption.game
+            (ThresholdElGamal.thresholdElGamalKeyGenProb schnorrGroups (fun _ => d23)
+              (fun _ => ⟨2, 3⟩) (fun _ => []))
+            (ThresholdElGamal.thresholdElGamalEncryptProb schnorrGroups
+              schnorrDecodableGroups.isElem schnorrGroups.encodeBit (fun _ => d23))
+            (ThresholdElGamal.unitEphemeralBitAdversary schnorrGroups d23) false n))
+          (ProbComp.eval (Encryption.game
+            (ThresholdElGamal.thresholdElGamalKeyGenProb schnorrGroups (fun _ => d23)
+              (fun _ => ⟨2, 3⟩) (fun _ => []))
+            (ThresholdElGamal.thresholdElGamalEncryptProb schnorrGroups
+              schnorrDecodableGroups.isElem schnorrGroups.encodeBit (fun _ => d23))
+            (ThresholdElGamal.unitEphemeralBitAdversary schnorrGroups d23) true n)) + 1 / 2 ^ n) ∧
+      ThresholdElGamal.thresholdElGamalIdealSlack 2 4 < 1 ∧
+      ThresholdElGamal.thresholdElGamalConcreteSlack 11 2 4 < 1 ∧
+      ThresholdElGamal.thresholdElGamalConcreteError ((1 : ℝ≥0) / 8) 11 2 5 < 1 ∧
+      ¬ Encryption.INDCPA
+        (ThresholdElGamal.thresholdElGamalKeyGenProb schnorrGroups (fun _ => d23)
+          (fun _ => ⟨2, 3⟩) (fun _ => []))
+        (ThresholdElGamal.thresholdElGamalEncryptProb schnorrGroups
+          schnorrDecodableGroups.isElem schnorrGroups.encodeBit (fun _ => d23)) := by
+  refine ⟨ThresholdElGamal.isPPT_unitEphemeralBitAdversary schnorrGroups d23,
+    ThresholdElGamal.inv_order_le_advantage_unitEphemeral_add schnorrGroups
+      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ [],
+    ThresholdElGamal.thresholdElGamalIdealSlack_lt_one (by decide),
+    ThresholdElGamal.thresholdElGamalConcreteSlack_lt_one (by decide), ?_,
+    ThresholdElGamal.not_thresholdINDCPA_const schnorrGroups
+      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ []⟩
   simp only [ThresholdElGamal.thresholdElGamalConcreteError,
     ThresholdElGamal.thresholdElGamalConcreteSlack]
   rw [← NNReal.coe_lt_coe]
@@ -345,16 +522,19 @@ example :
         (ThresholdElGamal.thresholdElGamalKeyGenProb schnorrGroups (fun _ => d23)
           (fun _ => ⟨2, 3⟩) (fun _ => []))
         (ThresholdElGamal.thresholdElGamalEncryptProb schnorrGroups
-          schnorrGroups.encodeBit (fun _ => d23)) adversary false m))
+          schnorrDecodableGroups.isElem schnorrGroups.encodeBit (fun _ => d23))
+        adversary false m))
       (fun adversary m => ProbComp.eval (Encryption.game
         (ThresholdElGamal.thresholdElGamalKeyGenProb schnorrGroups (fun _ => d23)
           (fun _ => ⟨2, 3⟩) (fun _ => []))
         (ThresholdElGamal.thresholdElGamalEncryptProb schnorrGroups
-          schnorrGroups.encodeBit (fun _ => d23)) adversary true m))
+          schnorrDecodableGroups.isElem schnorrGroups.encodeBit (fun _ => d23))
+        adversary true m))
       (Encryption.WithinStageControl encBool) (fun _ _ => (1 / 32 : ℝ≥0)) := by
   have hord : schnorrGroups.order d23 = 11 := by decide
   obtain ⟨B, _, _, adv, hBA, hadv⟩ :=
-    ThresholdElGamal.exists_withinStageControl_const_advantage_ge schnorrGroups d23 ⟨2, 3⟩ []
+    ThresholdElGamal.exists_withinStageControl_const_advantage_ge schnorrGroups
+      schnorrDecodableGroups.isElem_eq_true_iff d23 ⟨2, 3⟩ []
   refine Game.IndistinguishableWithin.not_of_lt 6 B adv (hBA 6) ?_
   have h6 := hadv 6
   rw [hord, ← NNReal.coe_le_coe] at h6

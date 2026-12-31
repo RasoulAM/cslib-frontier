@@ -133,6 +133,19 @@ theorem natAbs_threshold_lt_two_pow_ltfBits (L : IntLTFCode) :
   (Nat.lt_size_self _).trans_le (Nat.pow_le_pow_right (by decide)
     (le_trans (Nat.le_succ _) (le_max_left _ _)))
 
+/-- `ltfAbsSum n L` is below `(n + 1) * 2 ^ ltfBits L`: the threshold and each of the `n`
+weights have absolute value below `2 ^ ltfBits L`. -/
+theorem ltfAbsSum_lt_succ_mul_two_pow_ltfBits (n : ℕ) (L : IntLTFCode) :
+    ltfAbsSum n L < (n + 1) * 2 ^ ltfBits L := by
+  have hth := natAbs_threshold_lt_two_pow_ltfBits L
+  have hsum : ((List.range n).map fun i => (L.weights.getD i 0).natAbs).sum ≤
+      n * 2 ^ ltfBits L :=
+    (List.sum_le_sum fun i _ => (natAbs_getD_lt_two_pow_ltfBits L i).le).trans_eq
+      (by rw [List.map_const', List.sum_replicate, smul_eq_mul, List.length_range])
+  unfold ltfAbsSum
+  rw [Nat.add_one_mul]
+  omega
+
 /-- Bound on `|(∑ i, if x i then w_i else 0) - t|` by `ltfAbsSum n L`. -/
 theorem natAbs_ltfMargin_le_ltfAbsSum (n : ℕ) (L : IntLTFCode) (x : Fin n → Bool) :
     ((∑ i : Fin n, if x i then L.weights.getD i.val 0 else 0) - L.threshold).natAbs ≤

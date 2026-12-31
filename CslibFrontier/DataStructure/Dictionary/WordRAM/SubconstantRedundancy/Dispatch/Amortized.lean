@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Dispatch.Ops
 import CslibFrontier.DataStructure.StateTransition.ExpectedAmortized
-import CslibFrontier.Languages.Probabilistic.SupportEval
 import CslibFrontier.Probability.PMF.SupportTsum
 import Mathlib.Tactic.Ring
 
@@ -336,40 +335,10 @@ private theorem rehashSqCost_le_expectedCost {P : TreeSchedule}
       exact ⟨_, rfl, @Nat.find_spec _ _ hbad⟩
     obtain ⟨ℓ₀, hm_eq, hℓ₀, w_bad, hw_bad⟩ := hm
     rw [ite_eq_left (hm_eq.le.trans hℓ₀), hm_eq, Nat.cast_pow]
-    have hone : (1 : ℝ≥0∞) ≤ expectedCost hl (P.levelQueryCost ℓ₀)
-        (P.stepIdealTrunc (ℓ₀ + 1) (Nat.succ_le_succ hℓ₀) S' (P.truncOfSeeds (ℓ₀ + 1) g)) := by
-      rw [TreeSchedule.expectedCost_stepIdealTrunc_self hl hℓ₀ hS']
-      refine PMF.le_tsum_mul_of_support _ fun res hres => ?_
-      obtain ⟨hgood, hanc⟩ := TreeSchedule.mem_support_stepIdealTrunc (ℓ₀ + 1)
-        (Nat.succ_le_succ hℓ₀) S' hS' (P.truncOfSeeds (ℓ₀ + 1) g)
-        (mem_support_of_mem_support_evalWith hres)
-      have hreh : res.rehashed (Nat.succ_pos ℓ₀) w_bad = true := by
-        cases hval : res.rehashed (Nat.succ_pos ℓ₀) w_bad with
-        | true => rfl
-        | false =>
-          exfalso
-          have hseed : res.seeds.seed ℓ₀ (Nat.lt_succ_self ℓ₀) hℓ₀ (P.ancestorAt le_rfl w_bad) =
-              g.seed ℓ₀ hℓ₀ (P.ancestorAt le_rfl w_bad) :=
-            hanc (Nat.succ_pos ℓ₀) w_bad hval ℓ₀ le_rfl
-          rw [P.ancestorAt_refl] at hseed
-          have hprim : res.seeds.toFull.primSetAt S' ℓ₀ hℓ₀ w_bad =
-              g.primSetAt S' ℓ₀ hℓ₀ w_bad :=
-            TreeSchedule.SeedAssignment.primSetAt_congr_ancestors S' hℓ₀ w_bad fun j hj => by
-              rw [res.seeds.toFull_seed (Nat.lt_succ_of_lt hj) (hj.le.trans hℓ₀)]
-              exact hanc (Nat.succ_pos ℓ₀) w_bad hval j hj.le
-          have hok := hgood.2 ℓ₀ (Nat.lt_succ_self ℓ₀) hℓ₀ w_bad
-          rw [hseed, hprim] at hok
-          exact hw_bad hok
-      rw [← Nat.cast_one (R := ℝ≥0∞)]
-      refine Nat.cast_le.mpr (le_trans (le_of_eq ?_)
-        (Finset.single_le_sum (fun _ _ => Nat.zero_le _) (Finset.mem_univ w_bad)))
-      rw [ite_eq_left hreh]
-    have hpref := hone.trans (TreeSchedule.expectedCost_stepIdealTrunc_mono_prefix hl
-      (P.levelQueryCost ℓ₀) S' g (Nat.succ_le_succ hℓ₀) le_rfl)
-    rw [TreeSchedule.expectedCost_sqQueryCost_eq]
-    refine le_trans ?_ (Finset.single_le_sum (fun _ _ => zero_le)
-      (Finset.mem_range.mpr (Nat.lt_succ_of_le hℓ₀)))
-    exact (mul_one _).symm.trans_le (mul_le_mul_of_nonneg_left hpref zero_le)
+    refine TreeSchedule.nFloor_sq_le_expectedCost_of_bad hl le_rfl
+      (P.truncOfSeeds (P.depth + 1) g) hS' (Nat.lt_succ_of_le hℓ₀) w_bad ?_
+    rw [TreeSchedule.toFull_truncOfSeeds]
+    exact hw_bad
   · have hm : minBadLevel P g S' = P.depth + 1 := by
       dsimp only [minBadLevel]
       exact dite_eq_right hbad

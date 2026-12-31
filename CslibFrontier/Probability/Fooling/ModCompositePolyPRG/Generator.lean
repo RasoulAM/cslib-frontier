@@ -279,7 +279,7 @@ theorem modulus_reduction_foolsPhase {m p m' : ℕ} [NeZero m] [NeZero p] [NeZer
       rw [Complex.star_def, ← AddChar.map_neg_eq_conj, ← AddChar.map_add_eq_mul, ← sub_eq_add_neg]
       congr 1
       simp only [iterAddDeriv_succ, Fin.cons_zero, Fin.cons_succ, fwdDiff, add_right_comm]
-    have hY0 : ∀ G ∈ ℱ 0, FoolsPhase Y (16 * lam) G := by
+    have hY0 : ∀ G ∈ ℱ 0, FoolsPhase Y ((4 : ℝ) ^ 2 * lam) G := by
       rintro _ ⟨k, hk, y, z, rfl⟩
       obtain rfl : k = d := by simpa using hk
       obtain ⟨c, R, hR, hReq⟩ := iterDeriv_eq_const_add_mul_modLowDegree hm hp hmp hP y z
@@ -300,11 +300,11 @@ theorem modulus_reduction_foolsPhase {m p m' : ℕ} [NeZero m] [NeZero p] [NeZer
         exact congrArg₂ (· - ·) (sum_congr rfl fun _ _ => by ring) rfl
       rw [hpull, norm_mul, AddChar.norm_apply, one_mul]
       exact (hY R hR).trans (by dsimp only [lam]; linarith [show (0 : ℝ) ≤ lam by positivity])
-    have hres := viola_iter_foolsPhase d ℱ hnorm hshift hderiv Y S hY0 hS _
+    have hres := viola_iter_foolsPhase 4 (by norm_num) d ℱ hnorm hshift hderiv Y S hY0 hS _
       ⟨0, by simp, Fin.elim0, 0, funext fun x => by rw [iterAddDeriv_zero, add_zero]⟩
     refine hres.mono (le_of_eq ?_)
     dsimp only [lam]
-    rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+    rw [show (4 : ℝ) ^ 2 = 16 by norm_num, ← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
     have hexp : (((K + 4) * 2 ^ d : ℕ) : ℝ) * (1 / 2 : ℝ) ^ d = (K + 4 : ℕ) := by
       push_cast
       rw [mul_assoc, ← mul_pow]

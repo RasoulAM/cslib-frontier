@@ -94,6 +94,9 @@ claimed.
   its uniform-mask ideal law), and the word-level scheme.
 * `Family.rankOneLaw`, `Family.secretLaw`, `Family.pkErrorLaw`, `Family.ephemLaw`,
   `Family.encErrorLaw`: the Module-LWE secret and error laws induced by the samplers.
+* `Cslib.Crypto.RLWE.PublicKey.encryptDetResidues` (`encryptDetResidues_eq`,
+  `computableInPolyTime_encryptDetResidues`): residue-list deterministic encryption reusing
+  `mulAddRes`.
 * `Cslib.Crypto.RLWE.PublicKey.encryptWithAuxKey` (interface lemmas `encryptWithAuxKey_encProd`,
   `encryptWithAuxKey_of_not_canonical_epk`): encryption under a framed `(aux, pk)` word.
 
@@ -258,6 +261,74 @@ theorem mulAddRes_eq {d q : ℕ} [NeZero q] (c : ℕ) (a : Negacyclic (ZMod q) d
     (List.ofFn fun i => ((decodePolyResidues d q u).coeffs i).val)) _ = _
   rw [negacyclicMulResidues_ofFn (NeZero.pos q)]
   exact addResidues_polyResidues _ _
+
+/-- Native residue-list realization of `encryptDet`, reusing `mulAddRes` on the padded public-key
+mask and body. -/
+@[expose] def encryptDetResidues (d q η : ℕ) (pk : List ℕ × List ℕ) (u e₀ e₁ m : List ℕ) :
+    List ℕ × List ℕ :=
+  (mulAddRes d q η (padResidues d q pk.1) u e₀,
+    addResidues q (mulAddRes d q η (padResidues d q pk.2) u e₁) (padResidues d q m))
+
+/-- `encryptDetResidues` agrees with `encryptDet` on canonical public-key residue pairs. -/
+theorem encryptDetResidues_eq {d q : ℕ} [NeZero q] (η : ℕ) (pk : Ciphertext d q)
+    (u e₀ e₁ m : List ℕ) :
+    encryptDetResidues d q η (polyResidues pk.mask.coeffs, polyResidues pk.body.coeffs) u e₀ e₁ m =
+      (polyResidues (encryptDet η pk (decodePolyResidues d q u) (decodePolyResidues d q e₀)
+          (decodePolyResidues d q e₁) (decodePolyResidues d q m)).mask.coeffs,
+        polyResidues (encryptDet η pk (decodePolyResidues d q u) (decodePolyResidues d q e₀)
+          (decodePolyResidues d q e₁) (decodePolyResidues d q m)).body.coeffs) := by
+  simp only [encryptDetResidues, padResidues_eq_polyResidues, decodePolyResidues_polyResidues,
+    mulAddRes_eq, addResidues_polyResidues, encryptDet, coeffs_add]
+
+private theorem computableInPolyTime_mulAddRes {α : Type} {enc : α ↪ List Bool}
+    {d q η : α → ℕ} {a u e : α → List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hη : ComputableInPolyTime η enc encNat)
+    (ha : ComputableInPolyTime a enc (encList encNat))
+    (hu : ComputableInPolyTime u enc (encList encNat))
+    (he : ComputableInPolyTime e enc (encList encNat)) :
+    ComputableInPolyTime (fun x => mulAddRes (d x) (q x) (η x) (a x) (u x) (e x))
+      enc (encList encNat) := by
+  have hpU : ComputableInPolyTime (fun x => padResidues (d x) (q x) (u x))
+      enc (encList encNat) := by realize_ppt
+  have hpE : ComputableInPolyTime (fun x => padResidues (d x) (q x) (e x))
+      enc (encList encNat) := by realize_ppt
+  have hmul : ComputableInPolyTime (fun x => negacyclicMulResidues (d x) (q x) (a x)
+      (padResidues (d x) (q x) (u x))) enc (encList encNat) := by realize_ppt
+  have hsc : ComputableInPolyTime (fun x => scaleResidues (q x) (η x)
+      (padResidues (d x) (q x) (e x))) enc (encList encNat) := by realize_ppt
+  unfold mulAddRes
+  realize_ppt
+
+/-- `encryptDetResidues` is computable in uniform polynomial time with unary `d` and binary
+`q, η, pk, u, e₀, e₁, m`. -/
+@[fun_prop]
+theorem computableInPolyTime_encryptDetResidues {α : Type} {enc : α ↪ List Bool}
+    {d q η : α → ℕ} {pk : α → List ℕ × List ℕ} {u e₀ e₁ m : α → List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hη : ComputableInPolyTime η enc encNat)
+    (hpk : ComputableInPolyTime pk enc (encProd (encList encNat) (encList encNat)))
+    (hu : ComputableInPolyTime u enc (encList encNat))
+    (he₀ : ComputableInPolyTime e₀ enc (encList encNat))
+    (he₁ : ComputableInPolyTime e₁ enc (encList encNat))
+    (hm : ComputableInPolyTime m enc (encList encNat)) :
+    ComputableInPolyTime
+      (fun x => encryptDetResidues (d x) (q x) (η x) (pk x) (u x) (e₀ x) (e₁ x) (m x))
+      enc (encProd (encList encNat) (encList encNat)) := by
+  have hp1 : ComputableInPolyTime (fun x => padResidues (d x) (q x) (pk x).1)
+      enc (encList encNat) := by realize_ppt
+  have hp2 : ComputableInPolyTime (fun x => padResidues (d x) (q x) (pk x).2)
+      enc (encList encNat) := by realize_ppt
+  have h0 := computableInPolyTime_mulAddRes hd hq hη hp1 hu he₀
+  have h1a := computableInPolyTime_mulAddRes hd hq hη hp2 hu he₁
+  have hpm : ComputableInPolyTime (fun x => padResidues (d x) (q x) (m x))
+      enc (encList encNat) := by realize_ppt
+  have h1 : ComputableInPolyTime (fun x => addResidues (q x)
+      (mulAddRes (d x) (q x) (η x) (padResidues (d x) (q x) (pk x).2) (u x) (e₁ x))
+      (padResidues (d x) (q x) (m x))) enc (encList encNat) := by realize_ppt
+  exact h0.prod h1
 
 /-- Coefficientwise sum modulo `q` of residue lists, padded with `0` or truncated to length `d`. -/
 @[expose] def sumResidues (d q : ℕ) (bodies : List (List ℕ)) : List ℕ :=

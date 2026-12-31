@@ -622,20 +622,18 @@ example :
       decide,
     wordProtocolFinalize_voprf_eq_none_of_bad_proof rfl _ _ _ _ _ _ _ (fun _ h => by cases h),
     wordProtocolFinalize_poprf_eq_none_of_tpk_wordCheckNonzero_false rfl _ _ _ rfl _ _ _ (by
-      simp only [WordPPT.wordCheckNonzero, WordPPT.wordPoprfTweakedPK,
+      simp only [WordPPT.wordPoprfTweakedPK, WordPPT.wordCheckNonzero,
         schnorrDecodableGroups_isElem]
       decide),
-    wordProtocolFinalize_poprf_eq_none_of_bad_proof rfl _ _ _ rfl _ _ _ (fun _ h => by
+    wordProtocolFinalize_poprf_eq_none_of_bad_proof rfl _ _ _ rfl _ _ _ (fun _ tpk h _ => by
       cases h
       cases hv : wordDleqVerifyProof schnorrDecodableGroups d23 (d23Cfg .poprf) d23H
-          (WordPPT.wordPoprfTweakedPK schnorrDecodableGroups.toPrimeOrderGroupFamily d23
-            [false, true] 3) [[false, true]] [[false, true]] ⟨0, 0⟩ with
+          tpk [[false, true]] [[false, true]] ⟨0, 0⟩ with
       | false => rfl
       | true =>
         exfalso
         cases hcomp : wordComputeCompositesWithWire schnorrDecodableGroups d23 (d23Cfg .poprf) d23H
-            (WordPPT.wordPoprfTweakedPK schnorrDecodableGroups.toPrimeOrderGroupFamily d23
-              [false, true] 3) [[false, true]] [[false, true]]
+            tpk [[false, true]] [[false, true]]
         · simp [wordDleqVerifyProof, hcomp] at hv
         · simp only [wordDleqVerifyProof, hcomp] at hv
           obtain ⟨_, _, _, _, _, _, _, hchal⟩ :=
@@ -644,24 +642,23 @@ example :
           obtain ⟨_, -, hchal⟩ := hchal
           exact absurd hchal (show 3 % schnorrDecodableGroups.order d23 ≠ 0 by decide))⟩
 
-/-- Concrete `d23` `.poprf` invalid and identity `pkWord` rejection probes (single and batch):
-non-canonical `[false, true, false]` (`ofBits = 2`), out-of-range `(25 : ℕ).bits` (`25 ≡ 2 mod 23`),
-and identity `[true]` (`encode d23 0`) all yield nonzero `wordPoprfTweakedPK` under `h3 = 3`, yet
-are rejected by `wordProtocolFinalize` and `wordProtocolFinalizeBatch`. -/
+/-- Concrete `d23` `.poprf` invalid, identity, and zero-tweak `pkWord` rejection probes (single
+and batch): non-canonical `[false, true, false]` (`ofBits = 2`), out-of-range `(25 : ℕ).bits`
+(`25 ≡ 2 mod 23`), identity `[true]` (`encode d23 0`), and zero-tweak `tpkZeroPk = 8 • g`
+(`8 + 3 ≡ 0 mod 11`) are all rejected with `none` by `WordPPT.wordPoprfTweakedPK`, and the invalid
+or identity public keys are rejected by `wordProtocolFinalize` and
+`wordProtocolFinalizeBatch`. -/
 example (prfOpt : Option WordDleqProof) :
     let okSt : OPRF1BlindState := ⟨1, [false, true]⟩
     let badTrail : List Bool := [false, true, false]
     let badRange : List Bool := (25 : ℕ).bits
     let idPk : List Bool := [true]
-    WordPPT.wordCheckNonzero schnorrDecodableGroups d23
-        (WordPPT.wordPoprfTweakedPK schnorrDecodableGroups.toPrimeOrderGroupFamily d23
-          badTrail 3) = true ∧
-      WordPPT.wordCheckNonzero schnorrDecodableGroups d23
-        (WordPPT.wordPoprfTweakedPK schnorrDecodableGroups.toPrimeOrderGroupFamily d23
-          badRange 3) = true ∧
-      WordPPT.wordCheckNonzero schnorrDecodableGroups d23
-        (WordPPT.wordPoprfTweakedPK schnorrDecodableGroups.toPrimeOrderGroupFamily d23
-          idPk 3) = true ∧
+    let tpkZeroPk : List Bool :=
+      schnorrDecodableGroups.encode d23 ((8 : ZMod 11) • schnorrDecodableGroups.generator d23)
+    WordPPT.wordPoprfTweakedPK schnorrDecodableGroups d23 badTrail 3 = none ∧
+      WordPPT.wordPoprfTweakedPK schnorrDecodableGroups d23 badRange 3 = none ∧
+      WordPPT.wordPoprfTweakedPK schnorrDecodableGroups d23 idPk 3 = none ∧
+      WordPPT.wordPoprfTweakedPK schnorrDecodableGroups d23 tpkZeroPk 3 = none ∧
       wordProtocolFinalize schnorrDecodableGroups d23 (d23Cfg .poprf) d23H badTrail [1] [1, 2]
         okSt [false, true] prfOpt = none ∧
       wordProtocolFinalizeBatch schnorrDecodableGroups d23 (d23Cfg .poprf) d23H badTrail [[1]]
@@ -676,16 +673,19 @@ example (prfOpt : Option WordDleqProof) :
         [okSt] [[false, true]] prfOpt = none := by
   have hchk (pk : List Bool)
       (hbad : WordPPT.wordCheckNonzero schnorrDecodableGroups d23 pk = false) :
+      WordPPT.wordPoprfTweakedPK schnorrDecodableGroups d23 pk 3 = none ∧
       wordProtocolFinalize schnorrDecodableGroups d23 (d23Cfg .poprf) d23H pk [1] [1, 2]
         ⟨1, [false, true]⟩ [false, true] prfOpt = none ∧
       wordProtocolFinalizeBatch schnorrDecodableGroups d23 (d23Cfg .poprf) d23H pk [[1]] [1, 2]
         [⟨1, [false, true]⟩] [[false, true]] prfOpt = none := by
+    have h0 := (WordPPT.wordPoprfTweakedPK_eq_none_iff schnorrDecodableGroups d23 pk 3).mpr
+      (Or.inl hbad)
     have h1 := wordProtocolFinalize_poprf_eq_none_of_pk_wordCheckNonzero_false
       (cfg := d23Cfg .poprf) rfl d23H [1] [1, 2] ⟨1, [false, true]⟩ [false, true] prfOpt hbad
     have h2 := wordProtocolFinalizeBatch_singleton schnorrDecodableGroups d23 (d23Cfg .poprf) d23H
       pk [1] [1, 2] ⟨1, [false, true]⟩ [false, true] prfOpt
     rw [h1] at h2
-    exact ⟨h1, h2⟩
+    exact ⟨h0, h1, h2⟩
   have h1 := hchk [false, true, false] (by
     simp only [WordPPT.wordCheckNonzero, schnorrDecodableGroups_isElem]
     decide)
@@ -695,10 +695,13 @@ example (prfOpt : Option WordDleqProof) :
   have h3 := hchk [true] (by
     simp only [WordPPT.wordCheckNonzero, schnorrDecodableGroups_isElem]
     decide)
-  refine ⟨?_, ?_, ?_, h1.1, h1.2, h2.1, h2.2, h3.1, h3.2⟩ <;>
-    · simp only [WordPPT.wordCheckNonzero, WordPPT.wordPoprfTweakedPK,
-        schnorrDecodableGroups_isElem]
-      decide
+  have hzero : WordPPT.wordPoprfTweakedPK schnorrDecodableGroups d23
+      (schnorrDecodableGroups.encode d23 ((8 : ZMod 11) • schnorrDecodableGroups.generator d23))
+      3 = none := by
+    simp only [WordPPT.wordPoprfTweakedPK, WordPPT.wordCheckNonzero,
+      schnorrDecodableGroups_isElem]
+    decide
+  exact ⟨h1.1, h2.1, h3.1, hzero, h1.2.1, h1.2.2, h2.2.1, h2.2.2, h3.2.1, h3.2.2⟩
 
 /-- Concrete `d23` `Spec.evaluate` / `Spec.poprfEvaluate` bridges and `wordProtocolBlind`
 request blindness (`2 / 2 ^ 4`). -/
@@ -1156,10 +1159,12 @@ example :
     simp only [chalIn, hb, Option.getD_some]
   have hresp : WordPPT.wordDleqRespond schnorrDecodableGroups.toPrimeOrderGroupFamily d23
       1 st.nonce 0 = 0 := by decide
+  have hlt0 : 0 < schnorrDecodableGroups.order d23 := by decide
   have hrec : WordPPT.wordDleqReconstruct schnorrDecodableGroups d23 pkW comp 0 0 =
       some st.commitment := by
     have h0 := WordPPT.wordDleqReconstruct_encode schnorrDecodableGroups d23 g g g 0 0
-    simpa only [Nat.cast_zero, zero_smul, add_zero, pkW, idW, comp, st] using h0
+    simpa only [hlt0, and_self, ↓reduceIte, Nat.cast_zero, zero_smul, add_zero, pkW, idW, comp,
+      st] using h0
   let _ : BEq (List Byte × List Byte) := instBEqOfDecidableEq
   have hlV : cache.lookup (cfgV.hashToScalarDST, chalIn) =
       some (0 : ZMod (schnorrDecodableGroups.order d23)) := by
@@ -1178,7 +1183,6 @@ example :
     simp only [cache, List.lookup, hne1, hne2, beq_self_eq_true]
   have htrP : wireChallengeTranscript cfgP pkW comp st.commitment = some chalIn := htrV
   have htr384 : wireChallengeTranscript cfg384 pkW comp st.commitment = some chalIn := htrV
-  have hlt0 : 0 < schnorrDecodableGroups.order d23 := by decide
   have h0val : ((0 : ZMod (schnorrDecodableGroups.order d23))).val = 0 := by decide
   have h1val : ((1 : ZMod (schnorrDecodableGroups.order d23))).val = 1 := by decide
   have h2val : ((2 : ZMod (schnorrDecodableGroups.order d23))).val = 2 := by decide
@@ -1204,12 +1208,20 @@ example :
         ⟨schnorrDecodableGroups.encode d23 t, schnorrDecodableGroups.encode d23 t⟩ 4 5 = true) ∧
       WordPPT.wordDleqVerify schnorrDecodableGroups d23 (schnorrDecodableGroups.encode d23 pk)
         ⟨schnorrDecodableGroups.encode d23 g, schnorrDecodableGroups.encode d23 z⟩
-        ⟨schnorrDecodableGroups.encode d23 t, schnorrDecodableGroups.encode d23 t⟩ 4 5 = true := by
-  refine ⟨wordDleq_chaumPedersen_accepts_iff schnorrDecodableGroups d23 _ _ _ _ _ 4 5, ?_⟩
-  refine (wordDleq_chaumPedersen_accepts_iff schnorrDecodableGroups d23 _ _ _ _ _ 4 5).mp ?_
-  simp only [Nat.cast_ofNat, chaumPedersen_accepts_iff, Function.Embedding.coeFn_mk,
-    Equiv.neg_apply, neg_smul, and_self]
-  exact (add_neg_cancel_right _ _).symm
+        ⟨schnorrDecodableGroups.encode d23 t, schnorrDecodableGroups.encode d23 t⟩ 4 5 = true ∧
+      WordPPT.wordDleqVerify schnorrDecodableGroups d23 (schnorrDecodableGroups.encode d23 pk)
+        ⟨schnorrDecodableGroups.encode d23 g, schnorrDecodableGroups.encode d23 z⟩
+        ⟨schnorrDecodableGroups.encode d23 t, schnorrDecodableGroups.encode d23 t⟩ 4 16 =
+          false := by
+  refine ⟨wordDleq_chaumPedersen_accepts_iff schnorrDecodableGroups d23 _ _ _ _ _ 4 5
+      (by decide), ?_, ?_⟩
+  · refine (wordDleq_chaumPedersen_accepts_iff schnorrDecodableGroups d23 _ _ _ _ _ 4 5
+      (by decide)).mp ?_
+    simp only [Nat.cast_ofNat, chaumPedersen_accepts_iff, Function.Embedding.coeFn_mk,
+      Equiv.neg_apply, neg_smul, and_self]
+    exact (add_neg_cancel_right _ _).symm
+  · exact (WordPPT.wordDleqVerify_encode schnorrDecodableGroups d23 _ _ _ _ _ 4 16).trans
+      (by decide)
 
 /-- Concrete `schnorrGroups` / `d23` (`PrimeOrderGroupFamily`, order `11`) instantiation of
 non-adaptive uniform-weight batch Chaum–Pedersen Fiat–Shamir ROM wrong-output soundness. -/

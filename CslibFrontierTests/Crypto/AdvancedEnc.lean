@@ -12,8 +12,9 @@ public import CslibFrontier.Crypto.Computational.AdvancedEnc.IPFE
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.BroadcastAndWitness
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
-import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE.BGG14.SampleRight
+import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE.BGG14.Security
 import CslibFrontier.Languages.Probabilistic.CenteredBinomial.Split
+import CslibFrontier.Probability.PMF.BlockFold
 import Mathlib.NumberTheory.LucasPrimality
 
 /-! # Tests for Functional Encryption, IPFE, KP/CP-ABE, Broadcast & Witness Encryption
@@ -26,9 +27,13 @@ negative `ipfeDecryptWord` subgroup-membership and vector-length regressions on
 `schnorrDecodableGroups` and arbitrary `DecodablePrimeOrderGroupFamily`, and a closed concrete
 `ZMod 3` witness exercising BGG+14 homomorphic matrix, ciphertext, error, and simulation-trapdoor
 evaluation (`evalPk`, `evalCt`, `evalErr`, `evalSim`, `evalPkExec`, `evalCtExec`,
-`evalSimExec`), a kernel-verified 53-bit prime BGG+14 KP-ABE correctness and compactness witness,
-a tight positive/negative `decodeBit` boundary, and closed concrete witnesses for `pptSampleRight`,
-`CenteredBinomial.Split`, and general-modulus `Trapdoor.Regularity`. -/
+`evalSimExec`), a kernel-verified 53-bit prime BGG+14 KP-ABE correctness, compactness, and 5-hop
+static selective security witness (`bgg14StatErr < 1`, `BGG14GaussianRegime`,
+`staticSelectiveINDCPA_concrete_stat_closeTo`, `hybrid6_false_eq_true`), tight positive/negative
+`decodeBit` and `bgg14StatErr` boundaries, closed concrete witnesses for `pptSampleRight`,
+`CenteredBinomial.Split`, general-modulus `Trapdoor.Regularity`, `PMF.piFin_succ_last`, and
+`LWE.publicMatrixLaw_succ_split`, plus an explicit-exponent `WithExp` usability witness for
+`BGG14/Reduction.lean` and `BGG14/Security.lean`. -/
 
 public section
 
@@ -632,6 +637,244 @@ example :
   obtain ⟨k, hk⟩ := PMF.support_nonempty (ProbComp.eval (pptSampleRight inp))
   exact ⟨k, hk, mem_support_pptSampleRight_syndrome (by omega) (by norm_num) bggA bggTrapR
     ![1] 100 10 2 8 4 hk⟩
+
+/-! ### Concrete BGG+14 static selective security (`Hybrids`) and negative boundary witnesses -/
+
+open Cslib.ForMathlib.ZLattice
+
+private theorem concreteParams_statErr_lt_one :
+    (bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20) : ℝ) < 1 := by
+  have hmp12 : mp12SamplePreError concreteParams.n concreteParams.mA concreteParams.width
+      concreteParams.tail concreteParams.prec concreteParams.maxTrials
+      ((1 / 2 : ℝ) ^ 20) ((1 / 2 : ℝ) ^ 20) ((1 / 2 : ℝ) ^ 20) ≤ 1 / 8 := by
+    have hlin := mp12SamplePreError_le_linear (n := concreteParams.n) (mbar := concreteParams.mA)
+      (w := concreteParams.width) (tail := concreteParams.tail) (prec := concreteParams.prec)
+      (maxTrials := concreteParams.maxTrials) (κ := 20)
+      (by decide) (by norm_num [concreteParams]) (by decide)
+      (by norm_num [concreteParams])
+    exact hlin.trans (by simp only [concreteParams, BGG14Params.mA]; norm_num)
+  have hmp12_nn : (Real.toNNReal (mp12SamplePreError concreteParams.n concreteParams.mA
+      concreteParams.width concreteParams.tail concreteParams.prec concreteParams.maxTrials
+      ((1 / 2 : ℝ) ^ 20) ((1 / 2 : ℝ) ^ 20) ((1 / 2 : ℝ) ^ 20)) : ℝ) ≤ 1 / 8 := by
+    rw [Real.coe_toNNReal']; exact max_le hmp12 (by norm_num)
+  have hlhl : (primeLhlBound concreteParams.n concreteParams.mbar concreteParams.mG
+      concreteParams.modulus : ℝ) ≤ 1 / 64 := by
+    have hnn : primeLhlBound concreteParams.n concreteParams.mbar concreteParams.mG
+        concreteParams.modulus ≤ 1 / 64 := by
+      have hsq : NNReal.sqrt ((concretePrime : ℝ≥0) ^ 1 / (2 : ℝ≥0) ^ 76) ≤ 1 / 2048 := by
+        rw [← NNReal.sqrt_sq (1 / 2048 : ℝ≥0), NNReal.sqrt_le_sqrt, ← NNReal.coe_le_coe]
+        push_cast; norm_num [concretePrime]
+      simp only [primeLhlBound, concreteParams, BGG14Params.mG]
+      calc ((1 * 53 : ℕ) : ℝ≥0) * NNReal.sqrt ((concretePrime : ℝ≥0) ^ 1 / (2 : ℝ≥0) ^ 76) / 2
+          ≤ ((1 * 53 : ℕ) : ℝ≥0) * (1 / 2048) / 2 := by gcongr
+        _ ≤ 1 / 64 := by rw [← NNReal.coe_le_coe]; push_cast; norm_num
+    exact_mod_cast hnn
+  have hlhl1 : (primeLhlBound concreteParams.n concreteParams.mbar
+      (concreteParams.attrLen * concreteParams.mG) concreteParams.modulus : ℝ) ≤ 1 / 64 := by
+    simpa only [concreteParams, one_mul] using hlhl
+  simp only [bgg14StatErr, NNReal.coe_add, NNReal.coe_mul, NNReal.coe_div, NNReal.coe_natCast,
+    NNReal.coe_pow, NNReal.coe_ofNat, mul_zero, add_zero]
+  have hrest :
+      ((concreteParams.n * concreteParams.mbar +
+          concreteParams.attrLen * (concreteParams.n * concreteParams.mG) +
+          concreteParams.n + concreteParams.n : ℕ) : ℝ) *
+        ((concreteParams.modulus : ℝ) /
+          (2 : ℝ) ^ (concreteParams.width + concreteParams.uniformPrec)) +
+      ((concreteParams.attrLen * concreteParams.mG : ℕ) : ℝ) *
+        (((2 * concreteParams.smudgeBound + 1 : ℕ) : ℝ) / (2 : ℝ) ^ concreteParams.smudgeWidth) +
+      ((concreteParams.attrLen * concreteParams.mG : ℕ) : ℝ) *
+        (((concreteParams.mbar * 1 : ℕ) : ℝ) / ((2 * concreteParams.smudgeBound + 1 : ℕ) : ℝ)) <
+      1 / 2 := by
+    simp only [concreteParams, BGG14Params.mG, concretePrime]; norm_num
+  linarith
+
+-- Non-vacuous simultaneous witness on the 53-bit prime `concreteParams` with centered-binomial
+-- noise `B_1`: zero-error `toKPABE_correct` holds, `staticSelectiveINDCPA_concrete_stat_closeTo`
+-- bounds the 5-hop distance `H0 -> H5` by `bgg14StatErr < 1`, `bgg14StatErr_le_mul_one` holds at
+-- `Q = 0` and `Q = 5`, and `hybrid6` hides the challenge bit.
+example (msg : Bool) :
+    (toKPABE concreteParams concreteNoise).Correct
+        (fun C x => C.val.eval Boolean.interpretation x 0) ∧
+      CloseTo
+        (ProbComp.eval (selectiveViewReal concreteParams concreteNoise ![true] [notCircuit] msg))
+        (hybrid5 concreteParams (ProbComp.eval concreteNoise) ![true] [notCircuit] msg)
+        (bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20)) ∧
+      (bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20) : ℝ) < 1 ∧
+      bgg14StatErr concreteParams 0 1 0 ((1 / 2 : ℝ) ^ 20) ≤
+        ((0 + 1 : ℕ) : ℝ≥0) * bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20) ∧
+      bgg14StatErr concreteParams 5 1 0 ((1 / 2 : ℝ) ^ 20) ≤
+        ((5 + 1 : ℕ) : ℝ≥0) * bgg14StatErr concreteParams 1 1 0 ((1 / 2 : ℝ) ^ 20) ∧
+      hybrid6 concreteParams ![true] [notCircuit] false =
+        hybrid6 concreteParams ![true] [notCircuit] true := by
+  have hcorr : (toKPABE concreteParams concreteNoise).Correct
+      (fun C x => C.val.eval Boolean.interpretation x 0) :=
+    toKPABE_correct (P := concreteParams) (sampleNoise := concreteNoise) (noiseBound := 1)
+      (keyBound := 6000000) (s := 80000) (sG := 12) (by decide) concreteNoise_support_bounded
+      (by norm_num) (by norm_num) (by norm_num [concreteParams]) (by norm_num [concreteParams])
+      concreteParams_keyGap (by decide)
+  have hηG : Real.sqrt 5 * ZLattice.smoothingParameter ZLattice.intLatticeReal ((1 / 2 : ℝ) ^ 20) ≤
+      Real.sqrt (concreteParams.sGSq : ℝ) := by
+    have hsm : ZLattice.smoothingParameter ZLattice.intLatticeReal ((1 / 2 : ℝ) ^ 20) ≤ 24 / 5 :=
+      (smoothingParameter_intLatticeReal_halfPow_le 20).trans
+        ((Real.sqrt_le_left (by norm_num)).mpr (by norm_num))
+    have hs5 : Real.sqrt 5 ≤ 5 / 2 := (Real.sqrt_le_left (by norm_num)).mpr (by norm_num)
+    have h12 : Real.sqrt (concreteParams.sGSq : ℝ) = 12 := by
+      simp only [concreteParams]; rw [show ((144 : ℚ) : ℝ) = 12 ^ 2 by norm_num,
+        Real.sqrt_sq (by norm_num)]
+    rw [h12]
+    exact (mul_le_mul hs5 hsm (ZLattice.smoothingParameter_nonneg _ _) (by norm_num)).trans
+      (by norm_num)
+  have hreg : BGG14GaussianRegime concreteParams ((1 / 2 : ℝ) ^ 20) :=
+    { hqw := by decide
+      hη := by decide
+      htb := by decide
+      hprec := by norm_num [concreteParams]
+      hε0 := by positivity
+      hε_half := by norm_num
+      hδG := by simp only [concreteParams]; norm_num
+      hsG5 := by norm_num [concreteParams]
+      hηG := hηG
+      hdouble := by simp only [concreteParams, BGG14Params.mA, BGG14Params.mG]; norm_num }
+  have hstat := staticSelectiveINDCPA_concrete_stat_closeTo (P := concreteParams)
+    (εG := (1 / 2 : ℝ) ^ 20) (noiseBound := 1) (noiseTvErr := 0) hreg (CloseTo.refl _)
+    concreteNoise_support_bounded ![true] [notCircuit]
+    (fun C hC => by rcases List.mem_singleton.mp hC with rfl; exact ⟨by decide, by decide⟩) msg
+  exact ⟨hcorr, hstat, concreteParams_statErr_lt_one,
+    bgg14StatErr_le_mul_one concreteParams 0 1 0 ((1 / 2 : ℝ) ^ 20),
+    bgg14StatErr_le_mul_one concreteParams 5 1 0 ((1 / 2 : ℝ) ^ 20),
+    hybrid6_false_eq_true concreteParams ![true] [notCircuit]⟩
+
+-- Negative boundary witness for `bgg14StatErr`: shrinking `smudgeBound` to `10` makes the
+-- smudging term exceed `1`, so `1 <= (bgg14StatErr badParams 1 1 0 (2 ^ -20) : ℝ)`.
+example :
+    let badParams : BGG14Params := { concreteParams with smudgeBound := 10 }
+    (1 : ℝ) ≤ (bgg14StatErr badParams 1 1 0 ((1 / 2 : ℝ) ^ 20) : ℝ) := by
+  intro badParams
+  have hsm : (1 : ℝ) ≤ ((badParams.attrLen * badParams.mG : ℕ) : ℝ) *
+      (((badParams.mbar * 1 : ℕ) : ℝ) / ((2 * badParams.smudgeBound + 1 : ℕ) : ℝ)) := by
+    simp only [badParams, concreteParams, BGG14Params.mG]; norm_num
+  have hle : (((badParams.attrLen * badParams.mG : ℕ) : ℝ≥0) *
+      (((badParams.mbar * 1 : ℕ) : ℝ≥0) / ((2 * badParams.smudgeBound + 1 : ℕ) : ℝ≥0))) ≤
+      bgg14StatErr badParams 1 1 0 ((1 / 2 : ℝ) ^ 20) := le_add_of_nonneg_left zero_le
+  exact hsm.trans (by exact_mod_cast hle)
+
+/-! ### `PMF.piFin_succ_last`, `LWE.publicMatrixLaw_succ_split`, and `WithExp` usability -/
+
+-- Smoke test for `PMF.piFin_succ_last` (non-constant family on an infinite type) and
+-- `LWE.publicMatrixLaw_succ_split`.
+example (f : Fin 3 → PMF ℕ) (ν : PMF (ZMod 5)) :
+    (PMF.piFin f =
+      (PMF.piFin fun i : Fin 2 => f i.castSucc).bind fun v =>
+        (f (Fin.last 2)).map (Fin.snoc v)) ∧
+    LWE.publicMatrixLaw 1 3 ν =
+      (PMF.uniformOfFintype (_root_.Matrix (Fin 1) (Fin 2) (ZMod 5))).bind fun A =>
+        (PMF.uniformOfFintype (Fin 1 → ZMod 5)).bind fun u =>
+          (PMF.uniformOfFintype (Fin 1 → ZMod 5)).bind fun s =>
+            (PMF.piFin fun _ : Fin 2 => ν).bind fun e0 =>
+              ν.map fun eu =>
+                LWE.publicMatrix ((LWE.splitPubRowEquiv 1 2 (ZMod 5)).symm (A, u)) s
+                  (Fin.lastCases eu e0) :=
+  ⟨PMF.piFin_succ_last 2 f, LWE.publicMatrixLaw_succ_split 1 2 ν⟩
+
+-- Visibility and usability check for the explicit-exponent `WithExp` BGG+14 bridge: exercises
+-- `polynomiallyBounded_mA_succ`, `subExpWithExp_hybrid5_hybrid6_of_subExpPrimeDecisionLWE`,
+-- `staticSelectiveINDCPA_subExpWithExp_of_subExpPrimeDecisionLWE`, and
+-- `staticSelectiveINDCPA_uniform_subExpWithExp_of_subExpPrimeDecisionLWE`.
+example (P : ℕ → BGG14Params) [∀ κ, Fact (Nat.Prime (P κ).modulus)]
+    (noise : PrimeLWE.BoundedPrimeNoise fun κ => (P κ).modulus)
+    (hP_poly : PolynomiallyBounded fun κ => (BGG14Params.enc (P κ)).length)
+    {εG : ℕ → ℝ} (hreg : ∀ κ, BGG14GaussianRegime (P κ) (εG κ))
+    {dLWE : ℕ} {wIn : ℕ → ℕ} (hwIn : PolynomiallyBounded wIn)
+    (hLWE : SubExpCircuitIndistinguishableWithExp dLWE wIn
+      (PrimeLWE.realEnsemble (fun κ => (P κ).n) (fun κ => (P κ).mA + 1)
+        (fun κ => (P κ).modulus) noise.law)
+      (PrimeLWE.uniformEnsemble (fun κ => (P κ).n) (fun κ => (P κ).mA + 1)
+        (fun κ => (P κ).modulus)))
+    {εLWE : ℝ}
+    (hLWEFull : PrimeLWE.SubExpPrimeDecisionLWE (fun κ => (P κ).modulus) (fun κ => (P κ).n)
+      noise εLWE)
+    {dStat : ℕ}
+    (hstat : ∀ᶠ κ in Filter.atTop, ∀ m : ℕ, m ^ dStat ≤ κ →
+      bgg14StatErr (P κ) 1 (noise.bound κ) (noise.tvErr κ) (εG κ) ≤ ((2 : ℝ≥0) ^ m)⁻¹) :
+    PolynomiallyBounded (fun κ => (P κ).mA + 1) ∧
+      (∀ (xStar : (κ : ℕ) → Fin (P κ).attrLen → Bool)
+        (circuits : (κ : ℕ) → List (Circuit Boolean.signature (P κ).attrLen 1)),
+        PolynomiallyBounded (fun κ =>
+          (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length) →
+        (∀ κ, ∀ C ∈ circuits κ,
+          C.depth ≤ (P κ).maxDepth ∧ C.eval Boolean.interpretation (xStar κ) 0 = false) →
+        SubExpCircuitIndistinguishableWithExp (dLWE + 1)
+          (fun κ => viewMaxLen (P κ)
+            (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length)
+          (fun κ => (hybrid5 (P κ) (noise.law κ) (xStar κ) (circuits κ) false).map
+            SelectiveView.enc)
+          (fun κ => (hybrid6 (P κ) (xStar κ) (circuits κ) false).map SelectiveView.enc)) ∧
+      (∀ (xStar : (κ : ℕ) → Fin (P κ).attrLen → Bool)
+        (circuits : (κ : ℕ) → List (Circuit Boolean.signature (P κ).attrLen 1)),
+        PolynomiallyBounded (fun κ =>
+          (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length) →
+        (∀ κ, ∀ C ∈ circuits κ,
+          C.depth ≤ (P κ).maxDepth ∧ C.eval Boolean.interpretation (xStar κ) 0 = false) →
+        SubExpCircuitIndistinguishableWithExp (max (dStat + 1) (dLWE + 1) + 2)
+          (fun κ => viewMaxLen (P κ)
+            (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length)
+          (selectiveEnsemble P noise.sample xStar circuits false)
+          (selectiveEnsemble P noise.sample xStar circuits true)) ∧
+      (∃ dBGG : ℕ, 0 < dBGG ∧
+        ∀ (xStar : (κ : ℕ) → Fin (P κ).attrLen → Bool)
+          (circuits : (κ : ℕ) → List (Circuit Boolean.signature (P κ).attrLen 1)),
+          PolynomiallyBounded (fun κ =>
+            (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length) →
+          (∀ κ, ∀ C ∈ circuits κ,
+            C.depth ≤ (P κ).maxDepth ∧ C.eval Boolean.interpretation (xStar κ) 0 = false) →
+          SubExpCircuitIndistinguishableWithExp dBGG
+            (fun κ => viewMaxLen (P κ)
+              (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length)
+            (selectiveEnsemble P noise.sample xStar circuits false)
+            (selectiveEnsemble P noise.sample xStar circuits true)) :=
+  ⟨polynomiallyBounded_mA_succ hP_poly,
+   fun xStar circuits hC_poly hC_valid =>
+     subExpWithExp_hybrid5_hybrid6_of_subExpPrimeDecisionLWE hwIn hLWE xStar circuits hP_poly
+       hC_poly hC_valid (fun κ => (hreg κ).hqw) (fun κ => (hreg κ).hsG5) (fun κ => (hreg κ).hdouble)
+       false,
+   fun xStar circuits hC_poly hC_valid =>
+     staticSelectiveINDCPA_subExpWithExp_of_subExpPrimeDecisionLWE P noise xStar circuits hP_poly
+       hC_poly hC_valid hreg hwIn hLWE hstat,
+   staticSelectiveINDCPA_uniform_subExpWithExp_of_subExpPrimeDecisionLWE P noise hP_poly hreg
+     hLWEFull hstat⟩
+
+-- Smoke test for `staticSelectiveINDCPA_subExp_of_subExpPrimeDecisionLWE` without `0 < dStat`
+-- (exercising `dStat = 0`) and `subExp_hybrid5_hybrid6_of_subExpPrimeDecisionLWE`.
+example (P : ℕ → BGG14Params) [∀ κ, Fact (Nat.Prime (P κ).modulus)]
+    (noise : PrimeLWE.BoundedPrimeNoise fun κ => (P κ).modulus)
+    (xStar : (κ : ℕ) → Fin (P κ).attrLen → Bool)
+    (circuits : (κ : ℕ) → List (Circuit Boolean.signature (P κ).attrLen 1))
+    (hP_poly : PolynomiallyBounded fun κ => (BGG14Params.enc (P κ)).length)
+    (hC_poly : PolynomiallyBounded fun κ =>
+      (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length)
+    (hC_valid : ∀ κ, ∀ C ∈ circuits κ,
+      C.depth ≤ (P κ).maxDepth ∧ C.eval Boolean.interpretation (xStar κ) 0 = false)
+    {εG : ℕ → ℝ} (hreg : ∀ κ, BGG14GaussianRegime (P κ) (εG κ))
+    {εLWE : ℝ}
+    (hLWE : PrimeLWE.SubExpPrimeDecisionLWE (fun κ => (P κ).modulus) (fun κ => (P κ).n)
+      noise εLWE)
+    (hstat0 : ∀ᶠ κ in Filter.atTop, ∀ m : ℕ, m ^ 0 ≤ κ →
+      bgg14StatErr (P κ) (circuits κ).length (noise.bound κ) (noise.tvErr κ) (εG κ) ≤
+        ((2 : ℝ≥0) ^ m)⁻¹) :
+    SubExpCircuitIndistinguishable
+      (fun κ => viewMaxLen (P κ)
+        (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length)
+      (selectiveEnsemble P noise.sample xStar circuits false)
+      (selectiveEnsemble P noise.sample xStar circuits true) ∧
+    SubExpCircuitIndistinguishable
+      (fun κ => viewMaxLen (P κ)
+        (encList boolCircuit1Enc ((circuits κ).map fun C => ⟨(P κ).attrLen, C⟩)).length)
+      (fun κ => (hybrid5 (P κ) (noise.law κ) (xStar κ) (circuits κ) false).map SelectiveView.enc)
+      (fun κ => (hybrid6 (P κ) (xStar κ) (circuits κ) false).map SelectiveView.enc) :=
+  ⟨staticSelectiveINDCPA_subExp_of_subExpPrimeDecisionLWE P noise xStar circuits hP_poly hC_poly
+      hC_valid hreg hLWE hstat0,
+   subExp_hybrid5_hybrid6_of_subExpPrimeDecisionLWE hLWE xStar circuits hP_poly hC_poly hC_valid
+      (fun κ => (hreg κ).hqw) (fun κ => (hreg κ).hsG5) (fun κ => (hreg κ).hdouble) false⟩
 
 end BGG14
 

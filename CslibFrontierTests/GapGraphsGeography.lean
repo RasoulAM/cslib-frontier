@@ -126,6 +126,39 @@ example :
   exact ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩, ⟨⟨_, hy hyes⟩, ⟨_, hn hno⟩⟩,
     ⟨_, hcy hyes⟩, ⟨_, hcn hno⟩⟩
 
+-- The sharper transfer has both promise sides at ε = 1/16. At ε = 1/8 the ratio reaches one.
+example :
+    let Q := (GapHittingSet (33 / 32)).restrict {x | x.system.IsTwoUniform}
+    let R := (GapSetCover (33 / 32)).restrict {x | x.system.IsFrequencyTwo}
+    ((∃ x, x ∈ (GapVertexCover (33 / 32)).yes) ∧
+      ∃ x, x ∈ (GapVertexCover (33 / 32)).no) ∧
+    ((∃ x, x ∈ Q.yes) ∧ ∃ x, x ∈ Q.no) ∧
+    ((∃ x, x ∈ R.yes) ∧ ∃ x, x ∈ R.no) ∧
+    (GapVertexCover 1).no = ∅ := by
+  have h := SAT.mapsTo_toVertexCover_gap (s := 15 / 16) (by norm_num)
+  rw [show (1 + (1 - 15 / 16) / 2 : ℝ) = 33 / 32 by norm_num] at h
+  have hy : satFormula ∈ (GapExactThreeSAT (15 / 16)).yes := by
+    simpa only [yes_GapExactThreeSAT] using satFormula_mem_yes
+  have hn : GapExactThreeSAT.contradiction ∈ (GapExactThreeSAT (15 / 16)).no := by
+    obtain ⟨hw, _⟩ := (mem_no_GapExactThreeSAT (by norm_num [s₀])).mp contradiction_mem_no
+    exact (mem_no_GapExactThreeSAT (by norm_num)).mpr
+      ⟨hw, by norm_num [GapExactThreeSAT.unsatVal_contradiction]⟩
+  let yesCover := IndependentSet.toVertexCover (SAT.toIndependentSet satFormula)
+  let noCover := IndependentSet.toVertexCover (SAT.toIndependentSet GapExactThreeSAT.contradiction)
+  have hyes : yesCover ∈ (GapVertexCover (33 / 32)).yes := h.1 hy
+  have hno : noCover ∈ (GapVertexCover (33 / 32)).no := h.2 hn
+  obtain ⟨hsy, hsn⟩ := VertexCover.mapsTo_toGapHittingSet (33 / 32)
+  obtain ⟨hcy, hcn⟩ := VertexCover.mapsTo_toSetCover_gap (33 / 32)
+  have hfreq (x : VertexCoverInstance) (hnd : x.graph.vertices.Nodup) :
+      (HittingSet.toSetCover (VertexCover.toGapHittingSet x)).system.IsFrequencyTwo :=
+    (VertexCover.isTwoUniform_edgeSetSystem x.graph).isFrequencyTwo_incidenceDual hnd
+  refine ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩,
+    ⟨⟨_, hsy hyes, VertexCover.isTwoUniform_edgeSetSystem yesCover.graph⟩,
+      ⟨_, hsn hno, VertexCover.isTwoUniform_edgeSetSystem noCover.graph⟩⟩,
+    ⟨⟨_, hcy hyes, hfreq yesCover (by decide)⟩, ⟨_, hcn hno, hfreq noCover (by decide)⟩⟩, ?_⟩
+  ext x
+  simp [GapVertexCover, PromiseProblem.mem_no_gapMin]
+
 -- Repeated declarations do not increase mask cardinality, and adjacent selections fail.
 example :
     let G : Graph := ⟨[0, 0, 1], [(0, 1)]⟩

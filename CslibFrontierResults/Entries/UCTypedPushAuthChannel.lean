@@ -78,7 +78,7 @@ register_result "uc-typedpush-auth-channel" where
     explicit external-query and fuel bounds, and assumption-free closed uniform strict-PPT \
     IsPPT encBool output laws for both real and ideal ucTypedPushSystem runs; and (5) sharpness \
     and boundary separations in ucTypedPushSystem: single-step sharpness of ucPullBridgeFuel bZ 1 \
-    for every bZ : ℕ (authRepeatAdvEnv), and insecure-signature forgery \
+    for every bZ : ℕ (TypedPush.repeatPushProbeEnv), and insecure-signature forgery \
     separation with advantage = 1 against every (even unbounded) simulator and every ideal fuel \
     budget when both parties are honest and S accepts a forged pair (m, σ) with m ≠ m₀ \
     (authSigForgeEnv). \

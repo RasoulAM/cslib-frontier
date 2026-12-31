@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.Classes.IP
 public import CslibFrontier.Computability.Complexity.Classes.IP.Games.PolyRounds
 
 import CslibFrontier.Computability.Complexity.Classes.IP.PSPACE
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.WordCode
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
 import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Foundations.Analysis.ENNRealNatDiv
@@ -167,8 +168,8 @@ chunk starts with `false` or fewer than `2 * t + 3` bits remain. -/
 private def extractStep (t : ℕ) (st : ExtractState) : ExtractState :=
   let ⟨rem, hist, ok⟩ := st
   if ok && decide (2 * t + 3 ≤ rem.length) && rem.getD 0 false then
-    let m := Interaction.decodeWord ((rem.take (t + 2)).drop 1)
-    let y := Interaction.decodeWord ((rem.drop (t + 2)).take (t + 1))
+    let m := BitString.decodeWord ((rem.take (t + 2)).drop 1)
+    let y := BitString.decodeWord ((rem.drop (t + 2)).take (t + 1))
     ⟨rem.drop (2 * t + 3), hist ++ [(m, y)], true⟩
   else
     ⟨rem, hist, false⟩
@@ -185,7 +186,7 @@ private theorem computableInPolyTime_extractHistory {γ : Type} {encIn : γ ↪ 
     (hp : ComputableInPolyTime p encIn encBits) :
     ComputableInPolyTime (fun x => extractHistory (t x) (p x))
       encIn Interaction.encHistory := by
-  have hdec := Interaction.computableInPolyTime_decodeWord
+  have hdec := ComputableInPolyTime.bitsDecodeWord
   have hspec := ComputableInPolyTime.foldlWith_spec
     (encP := encUnary) (encB := encExtractState) (encA := encBool) (encL := encBits)
     (par := t) (list := fun x => List.replicate (p x).length false)
@@ -199,7 +200,7 @@ private theorem computableInPolyTime_extractHistory {γ : Type} {encIn : γ ↪ 
       dsimp only [extractStep]
       split_ifs with hif
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at hif
-        enc_len [Interaction.encHistory, encList_append, List.append_nil, Interaction.decodeWord,
+        enc_len [Interaction.encHistory, encList_append, List.append_nil, BitString.decodeWord,
           List.length_drop, List.length_take] at *
       · exact hs)
     (((PolyBounded.const 12).mul hp.polyBounded_length).add (.const 6))
@@ -227,7 +228,7 @@ private theorem foldl_extractStep_append (t k : ℕ) (v w rest : List Bool)
       ⟨v ++ w ++ rest, hist, true⟩).hist =
       if v.headD false then
         ((List.replicate (k - 1) false).foldl (fun st _ => extractStep t st)
-          ⟨rest, hist ++ [(Interaction.decodeWord (v.drop 1), Interaction.decodeWord w)],
+          ⟨rest, hist ++ [(BitString.decodeWord (v.drop 1), BitString.decodeWord w)],
             true⟩).hist
       else hist := by
   cases k with
@@ -391,7 +392,7 @@ private noncomputable def simMsg (enc : α ↪ List Bool) {k : ℕ} {Control : T
   let h := extractHistory (t n) x.2.2.2
   let s := Interaction.aliveRun (fun _ _ => true) id MUnit (enc x.1) x.2.1 h
   if s.live then List.replicate (t n + 2) false
-  else [true] ++ Interaction.encodeWord (t n) (s.config.channels ()).1
+  else [true] ++ BitString.encodeWord (t n) (s.config.channels ()).1
 
 private noncomputable def simDec (enc : α ↪ List Bool) {k : ℕ} {Control : Type}
     (MUnit : Turing.MultiTapePTM k Bool Control Unit) (t : ℕ → ℕ)
@@ -410,7 +411,7 @@ private theorem computableInPolyTime_simMsg {enc : α ↪ List Bool} {k : ℕ} {
     (by polytime [IPGame.encMsgInput]) (by polytime [IPGame.encMsgInput])
   have halive := Interaction.computableInPolyTime_aliveRun (fun _ _ => true) id MUnit
     (encEntry := encProd encBits encBits) (fun _ => .const true) .id'
-  polytime [simMsg, IPGame.encMsgInput, Interaction.encodeWord]
+  polytime [simMsg, IPGame.encMsgInput, BitString.encodeWord]
 
 private theorem computableInPolyTime_simDec {enc : α ↪ List Bool} {k : ℕ} {Control : Type}
     [Finite Control] (MUnit : Turing.MultiTapePTM k Bool Control Unit) {t : ℕ → ℕ}
@@ -449,7 +450,7 @@ private theorem histLive_append_true {t : ℕ} {p v w : List Bool} {h : Interact
     (hp : HistLive t p h) (hv : v.length = t + 2) (hw : w.length = t + 1)
     (htr : v.headD false = true) :
     HistLive t (p ++ v ++ w)
-      (h ++ [(Interaction.decodeWord (v.drop 1), Interaction.decodeWord w)]) := fun rem => by
+      (h ++ [(BitString.decodeWord (v.drop 1), BitString.decodeWord w)]) := fun rem => by
   rw [List.append_assoc p v w, List.append_assoc, hp]
   have h1 := foldl_extractStep_append t (v ++ w ++ rem).length v w rem h hv hw
     (by simp only [List.length_append, hv, hw]; omega)
@@ -473,7 +474,7 @@ private theorem simMsg_of_outcome_ask {enc : α ↪ List Bool} {k : ℕ} {Contro
     (hout : Interaction.outcome (Interaction.coinFamily MUnit (t (enc a).length) (enc a) c) h =
       .ask m) :
     simMsg enc MUnit t (a, List.ofFn c, j, p) =
-      [true] ++ Interaction.encodeWord (t (enc a).length) m := by
+      [true] ++ BitString.encodeWord (t (enc a).length) m := by
   have hc := Interaction.outcome_coinProgram MUnit (t (enc a).length) (enc a) (List.ofFn c) h
   rw [show Interaction.coinProgram _ _ _ _ = Interaction.coinFamily _ _ _ _ from rfl, hout] at hc
   rcases hs : Interaction.simulate MUnit (t (enc a).length) (enc a) (List.ofFn c) h with
@@ -530,10 +531,10 @@ private theorem trace_sim_eq {enc : α ↪ List Bool} {k : ℕ} {Control : Type}
     (hstep : ∀ j p h s m, Match j p h s → HistLive (t (enc a).length) p h →
       Interaction.outcome (Interaction.coinFamily MUnit (t (enc a).length) (enc a) c) h =
         .ask m →
-      let v := [true] ++ Interaction.encodeWord (t (enc a).length) m
+      let v := [true] ++ BitString.encodeWord (t (enc a).length) m
       let w := List.ofFn (BitString.ofList (t (enc a).length + 1) (PGame (j + 1) (p ++ v)))
-      ∃ s', PUnit.respond ((), m) s = PMF.pure (Interaction.decodeWord w, s') ∧
-        Match (j + 2) (p ++ v ++ w) (h ++ [(m, Interaction.decodeWord w)]) s') :
+      ∃ s', PUnit.respond ((), m) s = PMF.pure (BitString.decodeWord w, s') ∧
+        Match (j + 2) (p ++ v ++ w) (h ++ [(m, BitString.decodeWord w)]) s') :
     ∀ (rem : ℕ) (j : ℕ) (p : List Bool) (h : Interaction.History) (s : PUnit.State),
       ((Match j p h s ∧ HistLive (t (enc a).length) p h ∧ h.length + rem = D ∧
           Interaction.outcome (Interaction.coinFamily MUnit (t (enc a).length) (enc a) c) h ≠
@@ -580,19 +581,19 @@ private theorem trace_sim_eq {enc : α ↪ List Bool} {k : ℕ} {Control : Type}
         exact ih (j + 2) _ h s (Or.inr
           ⟨histLive_append_false hl List.length_replicate List.length_ofFn rfl, b, ho⟩)
       | ask m =>
-        set v := [true] ++ Interaction.encodeWord t_n m
+        set v := [true] ++ BitString.encodeWord t_n m
         have hvlen : v.length = t_n + 2 := by
           simp only [v, t_n, List.length_append, List.length_singleton,
-            Interaction.length_encodeWord (hF.message c h m ho)]; omega
+            BitString.length_encodeWord (hF.message c h m ho)]; omega
         set w := List.ofFn (BitString.ofList (t_n + 1) (PGame (j + 1) (p ++ v)))
         obtain ⟨s', hresp, hm'⟩ := hstep j p h s m hm hl ho
-        have hl' : HistLive t_n (p ++ v ++ w) (h ++ [(m, Interaction.decodeWord w)]) := by
+        have hl' : HistLive t_n (p ++ v ++ w) (h ++ [(m, BitString.decodeWord w)]) := by
           simpa only [v, List.singleton_append, List.drop_succ_cons, List.drop_zero,
-            Interaction.decodeWord_encodeWord] using
+            BitString.decodeWord_encodeWord] using
               histLive_append_true hl hvlen List.length_ofFn rfl
         obtain ⟨cont, hah⟩ := after_eq_liftBind_of_outcome_ask ho
-        have hafter : Interaction.after (F c) (h ++ [(m, Interaction.decodeWord w)]) =
-            some (cont (Interaction.decodeWord w)) := by
+        have hafter : Interaction.after (F c) (h ++ [(m, BitString.decodeWord w)]) =
+            some (cont (BitString.decodeWord w)) := by
           rw [Interaction.after_append, hah]
           exact (ite_eq_left rfl).trans (Interaction.after_nil _)
         rw [hah, show (PFunctor.FreeM.liftBind ((), m) cont : WordQueryComp Unit Bool) =
@@ -600,10 +601,10 @@ private theorem trace_sim_eq {enc : α ↪ List Bool} {k : ℕ} {Control : Type}
           OracleComp.interpret_bind, OracleComp.interpret_query, StateT.run_bind, StateT.run,
           hresp, Probability.PMF.monad_bind_eq_bind, PMF.map_bind, PMF.pure_bind,
           hrunCons (simMsg_of_outcome_ask MUnit t a c j hex ho) hvlen]
-        have hih := ih (j + 2) (p ++ v ++ w) (h ++ [(m, Interaction.decodeWord w)]) s'
+        have hih := ih (j + 2) (p ++ v ++ w) (h ++ [(m, BitString.decodeWord w)]) s'
           (Or.inl ⟨hm', hl', by simp only [List.length_append, List.length_singleton]; omega, by
             rw [Interaction.outcome, hafter]
-            cases cont (Interaction.decodeWord w) <;> simp⟩)
+            cases cont (BitString.decodeWord w) <;> simp⟩)
         rwa [hafter] at hih
     · rw [hrunCons (simMsg_of_outcome_done MUnit t a c j (by simpa using hs []) hb)
         List.length_replicate]
@@ -615,9 +616,9 @@ private noncomputable def proverOfGame (t_n : ℕ) (PGame : ℕ → List Bool �
   State := SimState
   init := SimState.mk 0 []
   respond q st :=
-    let v := [true] ++ Interaction.encodeWord t_n q.2
+    let v := [true] ++ BitString.encodeWord t_n q.2
     let w := List.ofFn (BitString.ofList (t_n + 1) (PGame (st.round + 1) (st.transcript ++ v)))
-    PMF.pure (Interaction.decodeWord w, SimState.mk (st.round + 2) (st.transcript ++ v ++ w))
+    PMF.pure (BitString.decodeWord w, SimState.mk (st.round + 2) (st.transcript ++ v ++ w))
 
 private noncomputable def gameProverOfOptimal {R : Type} [Fintype R]
     (F : R → WordQueryComp Unit Bool) (t_n D : ℕ) (_j : ℕ) (q_str : List Bool) : List Bool :=
@@ -625,9 +626,9 @@ private noncomputable def gameProverOfOptimal {R : Type} [Fintype R]
   let v := q_str.drop (q_str.length - (t_n + 2))
   let h_pre := extractHistory t_n p_pre
   if v.headD false then
-    Interaction.encodeWord t_n
+    BitString.encodeWord t_n
       (Interaction.bestReply F t_n (D - h_pre.length - 1) h_pre
-        (Interaction.decodeWord (v.drop 1)))
+        (BitString.decodeWord (v.drop 1)))
   else List.replicate (t_n + 1) false
 
 private theorem sim_bestCount_eq_value {enc : α ↪ List Bool} {k : ℕ} {Control : Type}
@@ -649,10 +650,10 @@ private theorem sim_bestCount_eq_value {enc : α ↪ List Bool} {k : ℕ} {Contr
       (hinit : Match 0 [] [] PUnit.init)
       (hstep : ∀ c j p h s m, Match j p h s → HistLive t_n p h →
         Interaction.outcome (F c) h = .ask m →
-        let v := [true] ++ Interaction.encodeWord t_n m
+        let v := [true] ++ BitString.encodeWord t_n m
         let w := List.ofFn (BitString.ofList (t_n + 1) (PGame (j + 1) (p ++ v)))
-        ∃ s', PUnit.respond ((), m) s = PMF.pure (Interaction.decodeWord w, s') ∧
-          Match (j + 2) (p ++ v ++ w) (h ++ [(m, Interaction.decodeWord w)]) s') :
+        ∃ s', PUnit.respond ((), m) s = PMF.pure (BitString.decodeWord w, s') ∧
+          Match (j + 2) (p ++ v ++ w) (h ++ [(m, BitString.decodeWord w)]) s') :
       (∑ c : BitString t_n, Interaction.acceptFrom PUnit PUnit.init (some (F c))) =
         (#(univ.filter fun c : BitString t_n =>
           sd c (IPGame.run (sm c) PGame (simGameShape t_n D) 0 []) = true) : ENNReal) := by
@@ -671,21 +672,21 @@ private theorem sim_bestCount_eq_value {enc : α ↪ List Bool} {k : ℕ} {Contr
   · let PGame := gameProverOfOptimal F t_n D
     have hsum := hsumOf PGame (Interaction.optimalProver F t_n D) (fun _ _ h st => st = h) rfl
       fun c j p h s m hm hl ho => by
-        set v := [true] ++ Interaction.encodeWord t_n m
+        set v := [true] ++ BitString.encodeWord t_n m
         set y := Interaction.bestReply F t_n (D - h.length - 1) h m
-        have hdecy : Interaction.decodeWord
+        have hdecy : BitString.decodeWord
             (List.ofFn (BitString.ofList (t_n + 1) (PGame (j + 1) (p ++ v)))) = y := by
-          rw [show PGame (j + 1) (p ++ v) = Interaction.encodeWord t_n y by
+          rw [show PGame (j + 1) (p ++ v) = BitString.encodeWord t_n y by
               dsimp only [PGame, gameProverOfOptimal]
               rw [show (p ++ v).length - (t_n + 2) = p.length by
                   simp only [v, t_n, List.length_append, List.length_singleton,
-                    Interaction.length_encodeWord (hF.message c h m ho)]; omega,
+                    BitString.length_encodeWord (hF.message c h m ho)]; omega,
                 List.take_left, List.drop_left, histLive_extract hl]
               simp only [v, List.singleton_append, List.headD_cons, List.drop_succ_cons,
-                List.drop_zero, Interaction.decodeWord_encodeWord, ↓reduceIte, y],
-            BitString.ofFn_ofList (Interaction.length_encodeWord
+                List.drop_zero, BitString.decodeWord_encodeWord, ↓reduceIte, y],
+            BitString.ofFn_ofList (BitString.length_encodeWord
               (BitString.mem_shortWords.1 (Interaction.bestReply_mem F t_n _ h m))),
-            Interaction.decodeWord_encodeWord]
+            BitString.decodeWord_encodeWord]
         refine ⟨h ++ [(m, y)], ?_, hdecy ▸ rfl⟩
         rw [hm]
         exact (congrArg (fun z => PMF.pure (z, h ++ [(m, y)])) hdecy).symm

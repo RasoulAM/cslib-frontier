@@ -15,8 +15,6 @@ import CslibFrontier.Foundations.Data.Code.Puncturing
 import CslibFrontier.Foundations.Data.Code.Singleton
 import CslibFrontier.Foundations.Data.Hamming
 import Mathlib.FieldTheory.Finiteness
-import Mathlib.LinearAlgebra.Dimension.Constructions
-import Mathlib.LinearAlgebra.Dimension.Finite
 
 /-!
 # Least block lengths in the Griesmer bound
@@ -47,14 +45,7 @@ private theorem exists_code_fin_of_code {ι F : Type*} [Fintype ι] [Field F] [D
   let e := Fintype.equivFin ι
   let L := LinearEquiv.funCongrLeft F F e.symm
   let D := C.map L.toLinearMap
-  refine ⟨D, LinearEquiv.finrank_map_eq L C, (le_minDist_iff_hammingNorm D).mpr ?_⟩
-  rintro _ ⟨x, hx, rfl⟩ hx₀
-  have hxne : x ≠ 0 := fun h => hx₀ (h ▸ L.map_zero)
-  have hweight : hammingNorm (L x) = hammingNorm x :=
-    Cslib.ForMathlib.hammingNorm_comp_equiv e.symm x
-  change (d : ℕ∞) ≤ hammingNorm (L x)
-  rw [hweight]
-  exact (le_minDist_iff_hammingNorm C).mp hd x hx hxne
+  exact ⟨D, LinearEquiv.finrank_map_eq L C, hd.trans_eq (minDist_map_funCongrLeft e.symm C).symm⟩
 
 /-- The shortest-length problem is inhabited for all dimensions and distances:
 repeating each message coordinate `max d 1` times produces an eligible code. -/

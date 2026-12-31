@@ -77,14 +77,8 @@ theorem polyModSwitch_coeffs {d q : ℕ} (q' : ℕ) (p : Negacyclic (ZMod q) d) 
 theorem polyModSwitch_eq_zero_of_le_one {d q q' : ℕ} (h : q ≤ 1 ∨ q' ≤ 1)
     (p : Negacyclic (ZMod q) d) : polyModSwitch q' p = 0 := by
   ext i
-  rw [polyModSwitch_coeffs]
-  rcases h with hq | hq'
-  · interval_cases q
-    · simp [ZMod.modulusSwitch]
-    · simp [Subsingleton.elim (p.coeffs i) 0, ZMod.modulusSwitch]
-  · interval_cases q'
-    · simp [ZMod.modulusSwitch]
-    · exact Subsingleton.elim _ 0
+  rw [polyModSwitch_coeffs, Cslib.ForMathlib.ZMod.modulusSwitch_eq_zero_of_le_one h]
+  rfl
 
 /-- Symmetric coefficientwise modulus switch of a `Ciphertext` from `ZMod q` to `ZMod q'` via
 `polyModSwitch`. -/

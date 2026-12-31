@@ -74,8 +74,8 @@ register_result "uc-typedpush-vss" where
     sufficient real fuel) for arbitrary simulators (with no Machine.IsExtQueryBounded hypothesis) \
     and arbitrary ideal fuel schedules. \
     vss_typedPush_fuel_sharpness proves exact single-step sharpness of the real-side threshold \
-    ucPullBridgeFuel bZ 1 = 4 * bZ + 1 on vssProbeEnv and advantage 1 against (fvssCommitted, \
-    vssSim) for all 2 * bZ + 1 ≤ fuel < 4 * bZ + 1 (0 at 4 * bZ + 1); the ideal-side sufficient \
-    bound ucPullBridgeFuel bZ 2 is not claimed tight from init, while \
+    ucPullBridgeFuel bZ 1 = 4 * bZ + 1 on repeatPushProbeEnv (commitB poll) and advantage 1 \
+    against (fvssCommitted, vssSim) for all 2 * bZ + 1 ≤ fuel < 4 * bZ + 1 (0 at 4 * bZ + 1); \
+    the ideal-side sufficient bound ucPullBridgeFuel bZ 2 is not claimed tight from init, while \
     not_vssSim_isExtQueryBounded_one shows vssSim's per-activation bound 2 is tight whenever \
     some party is honest."

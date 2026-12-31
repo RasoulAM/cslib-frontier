@@ -11,10 +11,10 @@ public import CslibFrontier.Languages.Probabilistic.Oracle
 public import CslibFrontier.Languages.Probabilistic.QueryCount
 
 /-!
-# Query budgets for `StateT.lift`
+# Query budgets for `StateT.lift` and `StateT.map`
 
 Running a lifted `OracleComp` (or `ProbOracleComp`) computation inside `StateT` preserves its cost
-and query budgets.
+and query budgets, and so does mapping the output of a stateful computation.
 
 ## Main results
 
@@ -22,6 +22,8 @@ and query budgets.
 * `Cslib.OracleComp.isCostBounded_run_lift`: lifting a program into `StateT` preserves
   `IsCostBounded`.
 * `Cslib.OracleComp.isCostBounded_run_lift_map`: lifting a mapped program into `StateT` preserves
+  `IsCostBounded`.
+* `Cslib.OracleComp.isCostBounded_run_map`: mapping the output of a `StateT` computation preserves
   `IsCostBounded`.
 * `Cslib.ProbOracleComp.isQueryBounded_run_lift_query`: lifting a single external query into
   `StateT` has query bound `1`.
@@ -64,6 +66,12 @@ theorem isCostBounded_run_lift_map {cost : ι → ℕ} {f : α → β} {program 
     IsCostBounded cost ((StateT.lift (σ := σ) (f <$> program)).run s) n ↔
       IsCostBounded cost program n := by
   rw [StateT.run_lift_map, isCostBounded_map_iff]
+
+/-- Mapping the output of a stateful computation leaves its cost budget unchanged. -/
+theorem isCostBounded_run_map {cost : ι → ℕ} {σ : Type v} (f : α → β)
+    {x : StateT σ (OracleComp spec) α} {s : σ} {n : ℕ} :
+    IsCostBounded cost ((f <$> x).run s) n ↔ IsCostBounded cost (x.run s) n := by
+  rw [StateT.run_map, isCostBounded_map_iff]
 
 end OracleComp
 

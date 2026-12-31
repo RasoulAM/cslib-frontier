@@ -222,27 +222,27 @@ class SyntheticPartitionTests(unittest.TestCase):
 
         # Verify tightened batch caps for OOM headroom (#21808).
         cc_spec = shard_runner.SHARD_BY_NAME["computability-complexity-classes"]
-        self.assertEqual(cc_spec.max_batch_modules, 250)
-        self.assertEqual(cc_spec.paranoid_max_batch_modules, 220)
-        self.assertEqual(cc_spec.effective_max_batch_modules(paranoid=False), 250)
-        self.assertEqual(cc_spec.effective_max_batch_modules(paranoid=True), 220)
+        self.assertEqual(cc_spec.max_batch_modules, 180)
+        self.assertEqual(cc_spec.paranoid_max_batch_modules, 150)
+        self.assertEqual(cc_spec.effective_max_batch_modules(paranoid=False), 180)
+        self.assertEqual(cc_spec.effective_max_batch_modules(paranoid=True), 150)
 
         pcp_games_spec = shard_runner.SHARD_BY_NAME["computability-pcp-games"]
         self.assertEqual(pcp_games_spec.max_batch_modules, 300)
         self.assertEqual(pcp_games_spec.paranoid_max_batch_modules, 250)
 
         comm_pcp_spec = shard_runner.SHARD_BY_NAME["computability-comm-pcp"]
-        self.assertEqual(comm_pcp_spec.max_batch_modules, 400)
+        self.assertEqual(comm_pcp_spec.max_batch_modules, 240)
 
         quantum_spec = shard_runner.SHARD_BY_NAME["foundations-quantum"]
         self.assertEqual(quantum_spec.max_batch_modules, 350)
         self.assertEqual(quantum_spec.paranoid_max_batch_modules, 250)
 
         crypto_other_spec = shard_runner.SHARD_BY_NAME["crypto-protocols-other"]
-        self.assertEqual(crypto_other_spec.max_batch_modules, 320)
-        self.assertEqual(crypto_other_spec.paranoid_max_batch_modules, 240)
-        self.assertEqual(crypto_other_spec.effective_max_batch_modules(paranoid=False), 320)
-        self.assertEqual(crypto_other_spec.effective_max_batch_modules(paranoid=True), 240)
+        self.assertEqual(crypto_other_spec.max_batch_modules, 220)
+        self.assertEqual(crypto_other_spec.paranoid_max_batch_modules, 180)
+        self.assertEqual(crypto_other_spec.effective_max_batch_modules(paranoid=False), 220)
+        self.assertEqual(crypto_other_spec.effective_max_batch_modules(paranoid=True), 180)
 
     def test_chunk_modules_balances_batches(self):
         mods = [f"M{i}" for i in range(10)]
@@ -337,7 +337,7 @@ class CliPlumbingTests(unittest.TestCase):
         self.assertEqual(len(synth_def), math.ceil(len(synth_uc) / def_cap))
         self.assertEqual(len(synth_par), math.ceil(len(synth_uc) / par_cap))
         self.assertEqual(len(synth_ovr), 2)
-        self.assertEqual([len(ms) for _, ms, _ in synth_par], [234, 234, 233])
+        self.assertEqual([len(ms) for _, ms, _ in synth_par], [176, 175, 175, 175])
         self.assertEqual([len(ms) for _, ms, _ in synth_ovr], [351, 350])
         for planned, cap in (
             (synth_def, def_cap),

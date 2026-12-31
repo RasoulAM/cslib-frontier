@@ -21,12 +21,13 @@ WORKFLOWS = ['README.md', 'quickstart.md', 'workflows/index.md', 'workflows/gett
              'workflows/deterministic-workflows.md',
              'workflows/probabilistic-workflows.md', 'workflows/uc-tcb-audit.md',
              'workflows/finding-results.md', 'workflows/troubleshooting.md',
-             'workflows/contributing.md', 'preflight-checklist.md', 'COMMANDS.md']
+             'workflows/participant-interviews.md', 'workflows/contributing.md',
+             'preflight-checklist.md', 'COMMANDS.md']
 REFERENCE = [f'{s}/{n}.md' for s, names in base.ORDER[:-1] for n in names]
 HISTORY = [f'history/{n}.md' for n in base.ORDER[-1][1]]
 APPENDICES = ['tactic-cookbook.md', 'model-map.md', 'upstream-ready.md', 'MAINTAINING.md',
               'BUILD.md', 'workflows/agent-operations.md', 'workflows/multi-angle-review.md',
-              'index.md']
+              'workflows/audit-review-admission.md', 'index.md']
 FILES = WORKFLOWS + REFERENCE + HISTORY + APPENDICES
 STEM = 'cslib-frontier-operators-manual'
 AGENT_STEM = 'cslib-frontier-agent-operators-manual'

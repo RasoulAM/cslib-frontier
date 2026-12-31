@@ -108,12 +108,9 @@ Mathlib's standard linter set already enforces the mechanical part; reviews enfo
    ([what reviewers check](policy/review.md#review-record)). For proactive maintenance, rank
    existing large proofs in an area with
    `python3 scripts/proof_lengths.py --path CslibFrontier/<Area> --top 30`, run a read-only triage
-   pass to separate substantial incidental length from essential or API-blocked length, and
-   refactor only those long for bad reasons
-   ([targeting long proofs](policy/workflow.md#targeting-long-proofs)); after a batch of
-   improvement PRs lands, review recurring findings and repeated helpers to upstream shared
-   combinators and harden front-door checks
-   ([closing the loop](policy/workflow.md#closing-the-loop-post-mortems-and-front-door-hardening)).
+   pass to separate substantial incidental length from essential or API-blocked length.
+   [Refactor only the former](policy/workflow.md#targeting-long-proofs). After each batch,
+   [share helpers and address recurring errors at their source](policy/workflow.md#closing-the-loop-post-mortems-and-front-door-hardening).
    Do not copy a proof block into another proof. When a proof you add or change needs an
    argument that another proof makes, first look for an existing lemma in this library, CSLib,
    Mathlib or core. If there is none and a lemma would make both proofs clearer, state it once and

@@ -22,15 +22,15 @@ which starts a fresh term `t` strictly above all terms in `Q`, there exists an e
 every server in `Q` commits (`AppliedAt`) the entry `⟨t, v⟩` at index
 `(s₀.servers L).log.length + 1`.
 
-**Scope and limitations (`#23389`):** This is an intermediate fixed-cluster, non-recovery progress
+**Scope and limitations (`#23389`):** This is an intermediate fixed-cluster crash-recovery progress
 witness (`∃ s', raftLts.CanReach s₀ s' ∧ ...`), **not** a universal fair-execution or timed
 post-GST termination theorem. Universal fair-execution / timed post-GST liveness (§5.6,
-pp. 313-314), volatile-memory crash-recovery restarts, explicit client state-machine execution
-(`lastApplied`), dynamic cluster membership changes (§6, pp. 314-315), and log compaction/snapshots
-(extended technical report [29] §7; USENIX ATC 2014 §7 on p. 315 is a 6-line omission stub pointing
-to [29]) remain open under `#23389`. Following Figure 2 (p. 308) and Figure 4 (p. 309),
-`.startElection L` requires `(s₀.servers L).role ≠ .leader`, which Phase 1 uses to advance `L` from
-`(s₀.servers L).currentTerm` to `t`.
+pp. 313-314), explicit client state-machine execution (`lastApplied`), dynamic cluster membership
+changes (§6, pp. 314-315), and log compaction/snapshots (extended technical report [29] §7; USENIX
+ATC 2014 §7 on p. 315 is a 6-line omission stub pointing to [29]) remain open under `#23389`.
+Following Figure 2 (p. 308) and Figure 4 (p. 309), `.startElection L` requires
+`(s₀.servers L).role ≠ .leader`, which Phase 1 uses to advance `L` from `(s₀.servers L).currentTerm`
+to `t`.
 
 ## Main results
 
@@ -481,14 +481,14 @@ end ReachabilityHelpers
 
 /-- **Constructive Sole-Candidate Election and Commit Reachability Witness**
 ([OngaroOusterhout2014], Figure 2, p. 308; Figure 4, p. 309; §§5.2-5.3, pp. 309-311): from any
-reachable Raft state `s₀` in the fixed-cluster, non-recovery model where a strict-majority quorum
+reachable Raft state `s₀` in the fixed-cluster crash-recovery model where a strict-majority quorum
 `Q` has a non-leader server `L ∈ Q` (`(s₀.servers L).role ≠ .leader`) whose log is at least as
 up-to-date as every server in `Q` and which starts a fresh term `t` strictly above every server's
 term in `Q`, there exists an explicit finite `raftLts` execution reaching a state `s'` in which `L`
 is leader in term `t`, has appended `⟨t, v⟩` at index `(s₀.servers L).log.length + 1`, and every
 server in `Q` has committed (`AppliedAt`) that entry.
 
-Note: this proves constructive existential finite reachability in the fixed-cluster, non-recovery
+Note: this proves constructive existential finite reachability in the fixed-cluster crash-recovery
 model, not universal fair-execution or timed post-GST liveness (§5.6, pp. 313-314, tracked in
 `#23389`). -/
 theorem raft_sole_candidate_elects_and_commits {P V : Type*}

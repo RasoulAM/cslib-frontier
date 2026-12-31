@@ -1080,6 +1080,27 @@ class ReviewRecordTests(unittest.TestCase):
                 p = post(text, "2026-11-25T04:20:00Z", "fp")
                 self.assertEqual(self.check(approve(), p), ([], []))
 
+    def test_not_a_reason_to_hold_is_not_an_advisory(self) -> None:
+        for text in (
+            "Worth a docstring line so the next reader does not redo this search; "
+            "not a reason to hold the PR.",
+            f"**APPROVE** at {SHA} by rev-a\n\n**Strength:** not a reason to **hold** the PR.",
+        ):
+            with self.subTest(text=text):
+                p = post(text, "2026-11-25T04:20:00Z", "negated")
+                self.assertEqual(self.check(approve(), p), ([], []))
+
+    def test_not_a_reason_to_hold_keeps_a_separate_directive(self) -> None:
+        negated = "not a reason to hold the PR"
+        directive = "please hold off until CI finishes."
+        for text, excerpt in (
+            (f"{negated}; {directive}", f"{negated}; {directive}"),
+            (f"{negated}.\n{directive}", directive),
+        ):
+            with self.subTest(text=text):
+                p = post(text, "2026-11-25T04:20:00Z", "mixed")
+                self.assertEqual(self.check(approve(), p), ([], [f"mixed: {excerpt}"]))
+
     def test_verdict_sections_and_claims_exclude_prose_but_keep_explicit_holds(self) -> None:
         verdict = post(
             f"**APPROVE** at {SHA} by rev-a\n\n"
@@ -2681,6 +2702,98 @@ class HubImpactQueueTests(unittest.TestCase):
             self.assertEqual(seen, [(sentinel, "CslibFrontier.Hub")])
             self.assertEqual(len(notices), 1)
             self.assertIn("650 transitive importers", notices[0])
+
+
+class FailedChecksEjectionTests(unittest.TestCase):
+    def test_refuses_requeue_after_failed_checks_ejection_without_new_commit(self) -> None:
+        ejected = pr(
+            check_run(),
+            committed="2026-12-24T10:30:00Z",
+            mergeQueueRemovals={"nodes": [{"createdAt": "2026-12-24T10:50:24Z", "reason": "failed_checks"}]},
+            headForcePushes={"nodes": []},
+        )
+        status, reasons = queue_pr.assess(ejected, SHA)
+        self.assertEqual(status, "refused")
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("2026-12-24T10:50:24Z", reasons[0])
+        self.assertIn("merge `main`", reasons[0])
+        self.assertIn("--after-ejection", reasons[0])
+
+    def test_new_commit_pushed_date_force_push_or_manual_removal_clears_refusal(self) -> None:
+        # 1. Newer commit after ejection
+        newer_commit = pr(
+            check_run(),
+            committed="2026-12-24T11:50:13Z",
+            mergeQueueRemovals={"nodes": [{"createdAt": "2026-12-24T10:50:24Z", "reason": "failed_checks"}]},
+        )
+        self.assertEqual(queue_pr.assess(newer_commit, SHA), ("ready", []))
+
+        # 2. Newer pushedDate after ejection
+        newer_push = pr(
+            check_run(),
+            committed="2026-12-24T10:30:00Z",
+            mergeQueueRemovals={"nodes": [{"createdAt": "2026-12-24T10:50:24Z", "reason": "failed_checks"}]},
+        )
+        newer_push["commits"]["nodes"][0]["commit"]["pushedDate"] = "2026-12-24T11:10:00Z"
+        self.assertEqual(queue_pr.assess(newer_push, SHA), ("ready", []))
+
+        # 3. Newer HeadRefForcePushedEvent matching current head SHA
+        newer_fp = pr(
+            check_run(),
+            committed="2026-12-24T10:30:00Z",
+            mergeQueueRemovals={"nodes": [{"createdAt": "2026-12-24T10:50:24Z", "reason": "failed_checks"}]},
+            headForcePushes={"nodes": [{"createdAt": "2026-12-24T11:53:49Z", "afterCommit": {"oid": SHA}}]},
+        )
+        self.assertEqual(queue_pr.assess(newer_fp, SHA), ("ready", []))
+
+        # 4. Force-push for a different commit SHA does NOT clear the refusal
+        stale_fp = pr(
+            check_run(),
+            committed="2026-12-24T10:30:00Z",
+            mergeQueueRemovals={"nodes": [{"createdAt": "2026-12-24T10:50:24Z", "reason": "failed_checks"}]},
+            headForcePushes={"nodes": [{"createdAt": "2026-12-24T11:53:49Z", "afterCommit": {"oid": "b" * 40}}]},
+        )
+        self.assertEqual(queue_pr.assess(stale_fp, SHA)[0], "refused")
+
+        # 5. Manual removal does not block requeueing
+        manual = pr(
+            check_run(),
+            committed="2026-12-24T10:30:00Z",
+            mergeQueueRemovals={"nodes": [{"createdAt": "2026-12-24T12:27:13Z", "reason": "manual"}]},
+        )
+        self.assertEqual(queue_pr.assess(manual, SHA), ("ready", []))
+
+    def test_after_ejection_override_allows_enqueue_and_prints_reason(self) -> None:
+        ejected = pr(
+            check_run(),
+            committed="2026-12-24T10:30:00Z",
+            mergeQueueRemovals={"nodes": [{"createdAt": "2026-12-24T10:50:24Z", "reason": "failed_checks"}]},
+        )
+        # Blank override is rejected by argument parser
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            queue_pr.main(["12", SHA, "--after-ejection", "   "])
+
+        # Without override, main refuses with exit 1 and prints ejection time
+        out_ref = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr", return_value=ejected), \
+             contextlib.redirect_stdout(out_ref), contextlib.redirect_stderr(out_ref):
+            rc_ref = queue_pr.main(["12", SHA])
+        self.assertEqual(rc_ref, 1)
+        self.assertIn("2026-12-24T10:50:24Z", out_ref.getvalue())
+        self.assertIn("merge `main`", out_ref.getvalue())
+
+        # With explicit --after-ejection REASON, main prints the reason and enqueues
+        out_ok = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr", return_value=ejected), \
+             patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql", return_value={
+                 "enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}), \
+             contextlib.redirect_stdout(out_ok), contextlib.redirect_stderr(out_ok):
+            rc_ok = queue_pr.main(["12", SHA, "--after-ejection", "shared post-build infra outage"])
+        self.assertEqual(rc_ok, 0, out_ok.getvalue())
+        self.assertIn("shared post-build infra outage", out_ok.getvalue())
+        self.assertIn("2026-12-24T10:50:24Z", out_ok.getvalue())
+        self.assertIn("#12 queued at", out_ok.getvalue())
 
 
 if __name__ == "__main__":

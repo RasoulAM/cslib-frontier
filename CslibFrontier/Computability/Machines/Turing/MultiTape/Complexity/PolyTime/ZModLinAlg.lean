@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+public import Mathlib.LinearAlgebra.Dimension.Finrank
 public import Mathlib.LinearAlgebra.Span.Basic
 public import Mathlib.Data.ZMod.Basic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
@@ -20,6 +21,8 @@ import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.List.GetD
 import Mathlib.Data.List.Zip
+import Mathlib.LinearAlgebra.Dimension.Constructions
+import Mathlib.LinearAlgebra.FreeModule.StrongRankCondition
 import Mathlib.Tactic.Ring
 
 /-!
@@ -59,11 +62,21 @@ the pivot-basis invariant, updates the span by adjoining `toZModVec p N v`, keep
   for a prime modulus `p` and length-`N` vector.
 * `Cslib.Complexity.ZModLinAlg.IsPivotBasis.length_le`: every pivot basis of dimension `N` has at
   most `N` rows.
+* `Cslib.Complexity.ZModLinAlg.linearIndependent_pivotBasis`,
+  `Cslib.Complexity.ZModLinAlg.finrank_spanOfBasis`: linear independence of pivot-basis rows over
+  `ZMod p` and exact `Module.finrank` equality for `spanOfBasis p N B` when `ZMod p` is nontrivial.
 * `Cslib.Complexity.ZModLinAlg.computableInPolyTime_reduceVec`,
   `Cslib.Complexity.ZModLinAlg.computableInPolyTime_insertBasis`,
   `Cslib.Complexity.ZModLinAlg.computableInPolyTime_inSpanBool`,
   `Cslib.Complexity.ZModLinAlg.computableInPolyTime_vecListInsert`: polynomial-time Turing machine
   certificates.
+
+## References
+
+* `linearIndependent_pivotBasis` and `finrank_spanOfBasis` were relocated from
+  `CslibFrontier/Crypto/Protocols/McEliece/GF2LinAlg.lean` (authored by Phillipp Schoppmann in
+  https://github.com/cslib-community/cslib-frontier, commit
+  `47ccf9fecd6cfcb98b4370e710808b3d66ef0280`, Apache-2.0) and generalized beyond prime moduli.
 -/
 
 public section
@@ -516,6 +529,37 @@ theorem IsPivotBasis.length_le {p N : ℕ} {B : PivotBasis} (hB : IsPivotBasis p
     rcases List.mem_map.mp (List.mem_toFinset.mp hi) with ⟨pr, hpr, rfl⟩
     exact Finset.mem_range.mpr (hB.1 pr hpr).1
   simpa [List.toFinset_card_of_nodup hnodup] using Finset.card_le_card hsub
+
+/-- The rows of a valid pivot basis `B` are linearly independent over `ZMod p`. -/
+theorem linearIndependent_pivotBasis {p N : ℕ} {B : PivotBasis}
+    (hB : IsPivotBasis p N B) :
+    LinearIndependent (ZMod p) (fun i : Fin B.length => toZModVec p N B[i.val].row) := by
+  rw [Fintype.linearIndependent_iff]
+  intro c hc i
+  induction h : i.val using Nat.strong_induction_on generalizing i with
+  | _ k ih =>
+    subst h
+    have h0 := congrFun hc ⟨B[i.val].index, (hB.1 _ (List.getElem_mem i.isLt)).1⟩
+    rw [Finset.sum_apply, Finset.sum_eq_single i] at h0
+    · simpa only [Pi.smul_apply, smul_eq_mul, Pi.zero_apply, toZModVec_apply,
+        (hB.1 _ (List.getElem_mem i.isLt)).2.2.2, Nat.cast_one, mul_one] using h0
+    · intro j _ hji
+      rcases lt_or_gt_of_ne (Fin.val_ne_of_ne hji) with hlt | hgt
+      · simp [ih j.val hlt j rfl]
+      · simp only [Pi.smul_apply, smul_eq_mul, toZModVec_apply,
+          (List.pairwise_iff_getElem.mp hB.2 _ _ i.isLt j.isLt hgt).2, Nat.cast_zero, mul_zero]
+    · exact fun hi => (hi (Finset.mem_univ i)).elim
+
+/-- The `ZMod p`-submodule spanned by a valid pivot basis `B` over any nontrivial ring `ZMod p`
+(i.e. `p ≠ 1`) has `finrank` equal to `B.length`. -/
+theorem finrank_spanOfBasis {p N : ℕ} [Nontrivial (ZMod p)] {B : PivotBasis}
+    (hB : IsPivotBasis p N B) :
+    Module.finrank (ZMod p) (spanOfBasis p N B) = B.length := by
+  rw [show spanOfBasis p N B =
+      Submodule.span (ZMod p) (Set.range fun i : Fin B.length => toZModVec p N B[i.val].row) from
+      congrArg (Submodule.span (ZMod p)) (Set.ext fun w => by
+        simp [List.mem_iff_getElem, Fin.exists_iff, eq_comm]),
+    finrank_span_eq_card (linearIndependent_pivotBasis hB), Fintype.card_fin]
 
 /-- Encoded bit-length bound for any valid pivot basis of dimension `N` modulo `p`. -/
 theorem IsPivotBasis.enc_length_le {p N : ℕ} {B : PivotBasis} (hB : IsPivotBasis p N B) :

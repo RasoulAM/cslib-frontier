@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Execution
+import CslibFrontier.Foundations.Data.List.GetElemSet
 import CslibFrontier.Foundations.Data.List.SumBounds
 import CslibFrontier.Foundations.Data.List.ZipIdxFind
 
@@ -193,6 +194,8 @@ guarantee.
   (`totalSpent + totalOutstanding = totalGranted`), separate `(V4)` range preservation on every
   live note, unique note handles, and immediate single-use consumption + conflicting-spend
   resolution at issuer acceptance across all transitions and static corruption sets `C`.
+* `Cslib.Crypto.Protocols.UC.ACTState.noteOf_eq_some_iff`: exact characterization of
+  `ACTState.noteOf` under unique note handles.
 * `Cslib.Crypto.Protocols.UC.factOnBackdoor_poll_mapSpendPrivate`,
   `Cslib.Crypto.Protocols.UC.factOnInput_zero_pollPendingSpend_mapSpendPrivate`,
   `Cslib.Crypto.Protocols.UC.factOnInput_zero_spendRefund_none_mapSpendPrivate`,
@@ -443,6 +446,25 @@ when no matching live credential exists, distinguishing absence from a zero-bala
     (ctx : List Bool) : Option (ACTNote n) :=
   (findACTNoteIdx s.notes noteId (actOwnerOf s.corrupt i) ctx).map Prod.fst
 
+/-- Under unique note handles, `ACTState.noteOf` returns `some note` iff `note` is a delivered
+member of `s.notes` matching `noteId`, `actOwnerOf s.corrupt i`, and `ctx`. -/
+theorem ACTState.noteOf_eq_some_iff {n : ℕ} {s : ACTState n} (hnd : (s.notes.map ACTNote.id).Nodup)
+    {i : Fin (n + 1)} {noteId : ℕ} {ctx : List Bool} {note : ACTNote n} :
+    s.noteOf i noteId ctx = some note ↔ note ∈ s.notes ∧ note.delivered = true ∧
+      note.id = noteId ∧ note.owner = actOwnerOf s.corrupt i ∧ note.ctx = ctx := by
+  refine ⟨fun h => ?_, fun ⟨hmem, hdel, hid, hown, hctx⟩ => ?_⟩
+  · obtain ⟨⟨_, _⟩, hf, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨hget, hdel, hid, hown, hctx⟩ := findACTNoteIdx_eq_some_spec hf
+    exact ⟨List.mem_of_getElem? hget, hdel, hid, hown, hctx⟩
+  · obtain ⟨_, _, hf, -⟩ := Cslib.List.exists_find?_zipIdx_of_any s.notes
+      (fun x => x.delivered && x.id == noteId && x.owner == actOwnerOf s.corrupt i &&
+        x.ctx == ctx)
+      (List.any_eq_true.mpr ⟨note, hmem, by simp [hdel, hid, hown, hctx]⟩)
+    obtain ⟨hget, -, hid', -, -⟩ := findACTNoteIdx_eq_some_spec hf
+    have hEq :=
+      List.inj_on_of_nodup_map hnd (List.mem_of_getElem? hget) hmem (hid'.trans hid.symm)
+    exact congrArg (Option.map Prod.fst) (hEq ▸ hf)
+
 /-- Total outstanding credit (`credit + refund`) across all notes (including undelivered change
 notes awaiting `deliverSpend`), matching `Credit.Ledger.outstanding`. -/
 @[expose] def ACTState.totalOutstanding {n : ℕ} (s : ACTState n) : ℕ :=
@@ -668,11 +690,6 @@ private theorem not_mem_set_of_nodup {α : Type} {l : List α} {idx : ℕ} {old 
   · exact hne (by simpa [hlt] using hjeq)
   · rw [List.getElem_set_ne (Ne.symm hji)] at hjeq
     exact hji ((List.Nodup.getElem_inj_iff hnd).mp hjeq)
-
-private theorem getElem?_append_of_eq_some {α : Type} {l xs : List α} {idx : ℕ} {e : α}
-    (h : l[idx]? = some e) : (l ++ xs)[idx]? = some e := by
-  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]
-  exact h
 
 private theorem entry_prop_preserved_of_set {α : Type*} {P : α → Prop} {l : List α} {idx k : ℕ}
     {e₀ e₁ : α} (hget : l[idx]? = some e₀) (hnot : ¬ P e₀)
@@ -933,10 +950,10 @@ theorem ACTState.Inv.onInput {n : ℕ} {maxCredit ctxBound : ℕ → ℕ} {s : A
   · exact hs.symm ▸ inv_set_pendingSpend h he ⟨nid, ctx, d, rfl⟩
   · exact hs.symm ▸ ⟨h.conserves, h.bounded, h.nodupIds,
       fun r hr => let ⟨e, nid?, he, hph⟩ := h.issuedFinalized r hr
-        ⟨e, nid?, getElem?_append_of_eq_some he, hph⟩, h.changeNotPending⟩
+        ⟨e, nid?, Cslib.ForMathlib.List.getElem?_append_of_eq_some he, hph⟩, h.changeNotPending⟩
   · exact hs.symm ▸ ⟨h.conserves, h.bounded, h.nodupIds, h.issuedFinalized,
       fun sid hsid => let ⟨e, he, hnp⟩ := h.changeNotPending sid hsid
-        ⟨e, getElem?_append_of_eq_some he, hnp⟩⟩
+        ⟨e, Cslib.ForMathlib.List.getElem?_append_of_eq_some he, hnp⟩⟩
 
 /-- Marking a note at index `idx` delivered preserves `notes.map ACTNote.id`. -/
 theorem ACTNote.map_id_set_delivered {n : ℕ} {notes : List (ACTNote n)} {idx : ℕ} {chg : ACTNote n}

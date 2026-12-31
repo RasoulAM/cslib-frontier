@@ -29,8 +29,8 @@ as after `¬x_i`. So it is not correct at that equilibrium on both questions, al
 (Section 3.2).
 
 **This module proves a step of that theorem**: its conclusion for a given graph with the properties
-of Section 3.6. The source also proves that such graphs exist, for `N ≥ 2000` (its Appendix A);
-that is not formalized here, and the unconditional theorem stays open under #17396.
+of Section 3.6. For `N ≥ 2000`, `exists_cubic` in `CubicExistence` supplies such a graph
+(Appendix A). The unconditional protocol theorem stays open under #17396.
 
 A protocol has *perfect information* (`Protocol.IsPerfectInformation`, Section 2.1) when every
 debater it asks is shown the whole programmatic transcript, through an injective encoding in the
@@ -846,7 +846,7 @@ private theorem exists_iso_treeFrom [Fintype κ] [∀ j h, Nonempty (Act N Msg S
         ⟨rfl, rfl, hhead, fun z => hbound (.chance c z)⟩
     | stop r rep => exact isoThrough_stop _ _ _ r rep rfl
 
-/-- A step toward #17396 for a given strategy. The graph existence proof remains to be formalized.
+/-- A step toward #17396 for a given strategy.
 
 **The subgame trees after `x_i` and after `¬x_i` are isomorphic**
 (after [HeckettCostaWaldchen2026, Sections 3.3 and 3.4]): given a Duplicator strategy `S`
@@ -1036,8 +1036,8 @@ private theorem Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_t
 
 /-- **Perfect information protocols cannot tell `x_i` from `¬x_i` at equilibrium, for a given
 graph.** A step of the theorem of [HeckettCostaWaldchen2026, Section 3], conditional on a graph `G`
-with the properties of its Section 3.6: that such graphs exist (the source's Appendix A, for
-`N ≥ 2000`) is not formalized here, and the unconditional theorem stays open under #17396. If
+with the properties of its Section 3.6. For `N ≥ 2000`, see `exists_cubic` in `CubicExistence`
+(Appendix A). The unconditional protocol theorem stays open under #17396. If
 `1 ≤ r`, no set of at most `r` constraints of `G` has an odd boundary of exactly one variable, every
 set of more than `r` and at most `2 r` constraints has an odd boundary of at least `L` variables,
 and the debates of a perfect information protocol after `x_i` have at most `L` arguments, then for
@@ -1179,7 +1179,7 @@ private theorem mulVec_parityCoeffMatrix_eq_one_iff {V : Type*} [Fintype V]
     decide_eq_true_iff]
 
 omit [DecidableEq ι] in
-/-- A step toward #17396 for a given graph. The graph existence proof remains to be formalized.
+/-- A step toward #17396 for a given graph.
 
 **Truth is certain** (after [HeckettCostaWaldchen2026, Section 3.2]): if every constraint
 touches an odd number of variables (three, for the source's three-regular graph) and the biadjacency
@@ -1205,7 +1205,7 @@ theorem eval_parityCNF_true_iff_of_det_ne_zero {V : Type*} [Fintype V] [Decidabl
   cases hxv : x v <;> simp_all
 
 omit [DecidableEq ι] in
-/-- A step toward #17396 for a given graph. The graph existence proof remains to be formalized.
+/-- A step toward #17396 for a given graph.
 
 **An odd number of perfect matchings** (after [HeckettCostaWaldchen2026, Section 3.2]):
 the biadjacency matrix of `G` is invertible over `ZMod 2` exactly when `G` has an odd number of
@@ -1405,8 +1405,8 @@ satisfiability only): with no constraints on `N = 101` variables and `r = 1`, th
 `stopAtOnce` has perfect information, its debates after `x_0` consist of the target alone, of length
 `1 < 101 / 100`, and every profile is a behavior Nash equilibrium of its game, since it pays
 nothing. The instance has no content. For `N < 200` the bound on debate lengths admits no argument
-after the target; an instance with content needs the graphs of [HeckettCostaWaldchen2026, Section 3]
-at large `N`, whose existence is not formalized here. -/
+after the target. For graphs as in [HeckettCostaWaldchen2026, Section 3] at `N ≥ 2000`,
+see `exists_cubic` in `CubicExistence`. -/
 example : (1 : ℕ) ≤ 1 ∧
     (∀ C : Finset Empty, #C ≤ 1 → #(parityBoundary (fun c => {i | noConstraint c i}) C) ≠ 1) ∧
     (∀ C : Finset Empty, 1 < #C → #C ≤ 2 * 1 →
