@@ -68,7 +68,9 @@ Containments, separations, closure properties, complete problems and reductions 
 - **Another Solution Problem (ASP) framework:** ASP reductions with certified polynomial-time forward and inverse witness maps, starting from the parsimonious reductions to positive exact-one SAT and its planar three-occurrence variants.
   Exact count preservation alone does not supply the ASP runtime certificates.
 - **Exact counting by determinants** ([#3081](https://github.com/cslib-community/cslib-frontier/issues/3081)): Kasteleyn's Pfaffian method for counting perfect matchings of planar graphs in polynomial time, in contrast with permanent #P-completeness.
-- **Target-relativized counting classes:** [`WPP^A`](../CslibFrontier/Computability/Complexity/Classes/WPP/Oracle.lean) with an input-dependent `FP^A` target is defined and closed under complement in the verifier model. Target-relativized `LWPP^A`, adaptive WPP closure, and UP-oracle containment remain open in the library.
+- **Target-relativized counting classes:** [`WPP^A`](../CslibFrontier/Computability/Complexity/Classes/WPP/Oracle.lean) with an input-dependent `FP^A` target is defined and closed under complement in the verifier model.
+  **Milestone completed:** [`LWPP^A`](../CslibFrontier/Computability/Complexity/Classes/LWPP/Oracle.lean) is defined with a signed, nonzero `FP^A` target on unary input length and is closed under ordinary polynomial-time many-one reductions in the encoded oracle-verifier model.
+  Adaptive WPP closure and UP-oracle containment remain open in the library.
 - **Native oracle counting machines:** efficient encoded oracle checking, response-access costs and oracle-machine characterizations, with resource bounds uniform over admissible oracles.
 
 ### Interactive proofs
