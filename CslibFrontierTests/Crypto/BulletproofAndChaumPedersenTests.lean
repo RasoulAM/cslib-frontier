@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.BulletproofIPA.Concrete
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontierTests.Crypto.PrimeFieldGroups
 import Mathlib.NumberTheory.Bertrand
@@ -764,7 +763,7 @@ example :
 /-! ### Concrete finite-control bounds, sharpness, and small-order impossibility -/
 
 /-- Explicit `< 1` slack witnesses for `ipaStepSlack` and `ipaRound1Slack`. -/
-example : ipaStepSlack 10 2 (fun _ => 2) < 1 ∧ ipaRound1Slack 4 25 < 1 := by
+example : ipaStepSlack 10 257 (fun _ => 2) < 1 ∧ ipaRound1Slack 4 25 < 1 := by
   rw [← NNReal.coe_lt_coe, ← NNReal.coe_lt_coe]
   simp only [ipaStepSlack, ipaRound1Slack]
   push_cast
@@ -824,23 +823,49 @@ example (setup : ℕ → PMF schnorrGroups.Desc) {m : ℕ → ℕ}
   rcases hvec with ⟨k, s, c, d, hc, hd, h⟩
   exact ⟨k, s, c, d, hc, hd, fun n => h n Bvec Avec (hAvec n)⟩
 
-/-- Unconditional collision lower bound and constant-budget refutation on `d23` (`order = 11`,
-`n = 10`, where `1 / 121 - 5 / 1024 > 1 / 300`). -/
+/-- Zero-generator attack rejection, bounded-order nonzero distinct-generator attack, and
+constant-budget refutation on `d23` (`order = 11`, `n = 10`). -/
 example :
-    ((1 / 121 - 5 / 1024 : ℝ) ≤ Game.succProbability
+    Game.succProbability
         (schnorrGroups.ipaStepSoundGame (fun _ => PMF.pure d23) (fun _ => 0)
-          schnorrGroups.zeroGensStepAdversary 10)) ∧
+          schnorrGroups.zeroGensStepAdversary 10) = 0 ∧
+      Game.succProbability
+        (schnorrGroups.ipaStepSoundGame (fun _ => PMF.pure d23) (fun _ => 0)
+          (schnorrGroups.smallOrderStepAdversary 11) 10) = 1 ∧
       ¬ Game.SuccWithin (schnorrGroups.ipaStepSoundGame (fun _ => PMF.pure d23) (fun _ => 0))
         (WithinIPAStepControl schnorrGroups) (fun _ _ => ((1 : ℝ≥0) / 300)) := by
-  have hq11 : ∀ d ∈ (PMF.pure d23).support, 11 ≤ schnorrGroups.order d := by
-    intro d hd; rw [PMF.support_pure, Set.mem_singleton_iff] at hd; subst hd; decide
-  have hM : ∀ d ∈ (PMF.pure d23).support, schnorrGroups.order d ≤ 11 := by
-    intro d hd; rw [PMF.support_pure, Set.mem_singleton_iff] at hd; subst hd; decide
-  have hbd := schnorrGroups.inv_sq_sub_le_succProbability_ipaStepSoundGame
-    (fun _ => PMF.pure d23) (n := 10) (M := 11) hq11 hM
-  have hlt : (((1 : ℝ≥0) / 300 : ℝ≥0) : ℝ) < (11 : ℝ)⁻¹ ^ 2 - 5 / (2 : ℝ) ^ 10 := by norm_num
-  refine ⟨by norm_num at hbd ⊢; exact hbd,
-    schnorrGroups.not_ipaStepSound_succWithin_const (fun _ => PMF.pure d23) hq11 hM hlt⟩
+  have hq11 : ∀ d ∈ (PMF.pure d23).support, 11 ≤ schnorrGroups.order d := fun d hd => by
+    rw [PMF.support_pure, Set.mem_singleton_iff] at hd
+    subst hd
+    decide
+  have hM : ∀ d ∈ (PMF.pure d23).support, schnorrGroups.order d ≤ 11 := fun d hd => by
+    rw [PMF.support_pure, Set.mem_singleton_iff] at hd
+    subst hd
+    decide
+  have hlt : ((1 : ℝ≥0) / 300 : ℝ≥0) < 1 := by norm_num
+  exact ⟨schnorrGroups.succProbability_ipaStepSoundGame_zeroGensStepAdversary_eq_zero _ 10,
+    schnorrGroups.succProbability_ipaStepSoundGame_smallOrderStepAdversary _ 11 hq11 hM,
+    schnorrGroups.not_ipaStepSound_succWithin_const (fun _ => PMF.pure d23) (n := 10) hq11 hM hlt⟩
+
+/-- Fail-closed small-order generator sampling, nonzero/distinct/non-base generator support, and
+canonical-scalar rejection in `IsVectorRelation`. -/
+example :
+    primeFields.vectorSampleGensWord 4 ⟨5, by decide⟩ 4 = pure [] ∧
+      (∀ gw ∈ (ProbComp.eval (primeFields.vectorSampleGensWord 4 ⟨7, by decide⟩ 4)).support,
+        ∃ gens : Fin 4 → primeFields.Carrier ⟨7, by decide⟩,
+          gw = (List.ofFn fun j => primeFields.encode ⟨7, by decide⟩ (gens j)) ∧
+            (∀ j, gens j ≠ 0) ∧
+            (∀ j, gens j ≠ primeFields.generator ⟨7, by decide⟩) ∧
+            Function.Injective gens) ∧
+      ¬ primeFields.IsVectorRelation ⟨7, by decide⟩ (fun _ : Fin 1 => (2 : ZMod 7)) ⟨7, [0]⟩ ∧
+      ¬ primeFields.IsVectorRelation ⟨7, by decide⟩ (fun _ : Fin 1 => (2 : ZMod 7)) ⟨0, [7]⟩ := by
+  refine ⟨primeFields.vectorSampleGensWord_of_lt 4 ⟨5, by decide⟩ (by decide),
+    fun gw hgw => primeFields.mem_support_vectorSampleGensWord 4 ⟨7, by decide⟩ 4 (by decide) hgw,
+    fun h => ?_, fun h => ?_⟩
+  · have hlt : 7 < 7 := h.2.1
+    omega
+  · have hlt : 7 < 7 := h.2.2.1 7 (List.mem_singleton_self 7)
+    omega
 
 /-- Unconditional `q = 7` impossibility witness: `ipaTreeExtractSuccGame` succeeds with
 probability `0`. -/
@@ -948,57 +973,34 @@ private lemma prob_sampleGens_g0_ne_zero_ge :
         fun gw => PMF.pure (open Classical in decide
           (∃ gens : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
             gens.toWord primeFields d257 = gw ∧ gens.g 0 ≠ 0))) := by
-  classical
-  have : Fact (primeFields.order d257).Prime := ⟨d257.property⟩
-  let cont (gw : IPAGensWord) : Game :=
-    PMF.pure (decide (∃ gens : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
-      gens.toWord primeFields d257 = gw ∧ gens.g 0 ≠ 0))
-  let ideal : Game :=
-    ((primeFields.ipaIdealGensLaw d257 2).map (IPAGens.toWord primeFields d257)).bind cont
-  have hclose : CloseTo ideal
-      ((ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)).bind cont)
-      ((5 : ℝ≥0) / 2 ^ 10 : ℝ≥0) := by
-    rw [show ((5 : ℝ≥0) / 2 ^ 10 : ℝ≥0) = ((2 * (2 : ℕ) + 1 : ℝ≥0) / 2 ^ 10 : ℝ≥0) by norm_num]
-    exact (primeFields.closeTo_ipaSampleGensWord 10 d257 2).bind_left cont
-  have hpt := hclose {true}
-  simp only [PMF.toOuterMeasure_apply_singleton] at hpt
-  have hsub : (Game.succProbability ideal : ℝ) - 5 / (2 : ℝ) ^ 10 ≤
-      Game.succProbability
-        ((ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)).bind cont) := by
-    have htr := ENNReal.toReal_mono
-      (ENNReal.add_ne_top.mpr ⟨PMF.apply_ne_top _ _, ENNReal.coe_ne_top⟩) hpt
-    rw [ENNReal.toReal_add (PMF.apply_ne_top _ _) ENNReal.coe_ne_top, ENNReal.coe_toReal] at htr
-    push_cast [Game.coe_succProbability] at htr ⊢
-    linarith
-  let f : (Fin 5 → ZMod (primeFields.order d257)) →+ ZMod (primeFields.order d257) :=
-    ⟨⟨fun e => e 0, rfl⟩, fun _ _ => rfl⟩
-  have hmap := Probability.PMF.uniformOfFintype_map_addHom f fun a => ⟨fun _ => a, rfl⟩
-  have hideal_false : ideal false = (257 : ENNReal)⁻¹ := by
-    have heq : ideal = ((PMF.uniformOfFintype (Fin 5 → ZMod (primeFields.order d257))).map f).bind
-        fun a => PMF.pure (decide (a ≠ 0)) := by
-      simp only [ideal, PrimeOrderGroupFamily.ipaIdealGensLaw, PMF.bind_map, cont,
-        Function.comp_def]
-      congr 1
-      funext e
-      refine congrArg PMF.pure (Bool.eq_iff_iff.mpr ?_)
-      simp only [f, AddMonoidHom.coe_mk, ZeroHom.coe_mk, decide_eq_true_eq]
-      refine ⟨fun ⟨gens, hg, hne⟩ => ?_, fun hne => ⟨primeFields.ipaGensOfExps d257 2 e, rfl, ?_⟩⟩
-      · rw [primeFields.toWord_injective d257 2 hg] at hne
-        simpa [PrimeOrderGroupFamily.ipaGensOfExps] using hne
-      · simpa [PrimeOrderGroupFamily.ipaGensOfExps] using hne
-    rw [heq, hmap, PMF.bind_apply, tsum_eq_single 0 fun a ha => by simp [ha]]
-    simp only [ne_eq, not_true_eq_false, decide_false, PMF.pure_apply_self, mul_one,
-      Probability.PMF.uniformOfFintype_apply, ZMod.card]
-    rfl
-  have hideal_true : (Game.succProbability ideal : ℝ) = 1 - 1 / (257 : ℝ) := by
-    have hsum := PMF.tsum_coe ideal
-    rw [tsum_bool, hideal_false] at hsum
-    have htr := congrArg ENNReal.toReal hsum
-    rw [ENNReal.toReal_add (by simp) (PMF.apply_ne_top _ _), ENNReal.toReal_one,
-      ENNReal.toReal_inv, ENNReal.toReal_ofNat] at htr
-    rw [Game.coe_succProbability]
-    linarith
-  linarith
+  have h1 : Game.succProbability ((ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)).bind
+      fun gw => PMF.pure (open Classical in decide
+        (∃ gens : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
+          gens.toWord primeFields d257 = gw ∧ gens.g 0 ≠ 0))) = 1 := by
+    apply ENNReal.coe_injective
+    rw [Game.coe_succProbability_ennreal, ENNReal.coe_one, PMF.bind_apply]
+    have hcongr : ∀ gw,
+        (ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)) gw *
+          (PMF.pure (open Classical in decide
+            (∃ gens : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
+              gens.toWord primeFields d257 = gw ∧ gens.g 0 ≠ 0))) true =
+          (ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)) gw := fun gw => by
+      by_cases hgw : gw ∈ (ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)).support
+      · obtain ⟨gens, rfl, hg, _⟩ :=
+          primeFields.mem_support_ipaSampleGensWord 10 d257 2 (by decide) hgw
+        have ht : (open Classical in decide
+            (∃ gens_1 : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
+              gens_1.toWord primeFields d257 = gens.toWord primeFields d257 ∧ gens_1.g 0 ≠ 0)) =
+            true := by
+          classical
+          exact decide_eq_true ⟨gens, rfl, (hg 0).1⟩
+        rw [ht, PMF.pure_apply_self, mul_one]
+      · rw [PMF.mem_support_iff, not_not] at hgw
+        rw [hgw, zero_mul]
+    simp_rw [hcongr]
+    exact PMF.tsum_coe _
+  rw [h1, NNReal.coe_one]
+  norm_num
 
 private lemma fixedTargetP_accept_ge (Q : primeFields.Desc → IPAGensWord → List Bool → Prop)
     (hQ : ∀ gw, Q d257 gw (fixedTargetWord d257)) :
@@ -1700,7 +1702,10 @@ private example :
           (Game.succProbability
             (primeFields.ipaKExtractFailGame setup 1 (primeFields.honestIPAKProver 1) 5) : ℝ) := by
   intro setup gens w t Ptarget
-  obtain ⟨hacc, hbound⟩ := primeFields.honestIPAKProver_completeness setup 1 5
+  obtain ⟨hacc, hbound⟩ := primeFields.honestIPAKProver_completeness setup 1 5 fun d hd => by
+    rw [PMF.mem_support_pure_iff] at hd
+    subst hd
+    decide
   have h19 := hbound (m := 19) (by decide) fun d hd => by
     rw [PMF.mem_support_pure_iff] at hd
     subst hd

@@ -36,8 +36,8 @@ protocol to the discrete-logarithm assumption `Cslib.Crypto.PrimeOrderGroupFamil
    uniform strict PPT step adversary wins `ipaStepSoundGame` (producing four verified
    distinct-square folded transcripts for a valid target without a consistent folded preimage
    witness) with probability bounded concretely by the discrete-logarithm advantage of
-   `ipaStepToDLAdversary` plus `1 / m + 3 * (2 * 2 ^ (k n + 1) + 1) / 2 ^ n`, hence negligibly
-   under `DiscreteLog`.
+   `ipaStepToDLAdversary` plus `((len * (len + 3) / 2 + 1) / m + 3 * len / 2 ^ n)` (where
+   `len = 2 * 2 ^ (k n + 1) + 1`), hence negligibly under `DiscreteLog`.
 2. **1-round (`2 → 1`) interactive prover and tree-forking extractor (`IPARound1Prover`,
    `ipaRound1AcceptGameOn`, `ipaRound1AcceptGame`, `ipaTreeExtract`, `ipaExtractSuccGame`,
    `ipaTreeExtractSuccGame`, `ipaTreeExtractFailGame`, `proverToStepAdversary`):**
@@ -345,32 +345,44 @@ private theorem ipaStepSoundGame_le_vectorRelationGame (setup : ℕ → PMF F.De
       gens.toWord F d = ipaGensFromList (2 ^ (k n + 1)) gw ∧
       F.ipaStepTranscriptsProp d (k n) gens tr ∧ (F.trExtractWord d tr).relation?.isSome
   · obtain ⟨gens, hgens, ⟨P, rnd, x, hx, _, _, _, _, hch, hws, hver⟩, hrel⟩ := hwin
-    obtain ⟨v, rfl⟩ := F.mem_support_vectorSampleGensWord n d (2 * 2 ^ (k n + 1) + 1) hgw
-    obtain rfl : gens = F.ipaGensOfVec d (2 ^ (k n + 1)) v := F.toWord_injective d _
-      (hgens.trans (F.ipaGensFromList_ofFn d _ v))
-    cases hext : F.trExtractWord d tr with
-    | witness _ => simp [hext, IPAExtractResultWord.relation?] at hrel
-    | relation relWord =>
-      obtain ⟨rel, rfl⟩ := F.ipaExtractStepWord_relation_spec d _ P rnd x hx _ hver
-        ((F.ipaExtractStepWord_wordToWitness_tr d x tr hch hws).symm.trans hext)
-      exact (PMF.coe_le_one _ true).trans_eq (by
-        rw [decide_eq_true ⟨v, rfl, by
-          simpa [ipaStepRelWord?, hext, IPAExtractResultWord.relation?] using
-            F.isVectorRelation_ipaDecompWordToVectorRel d (2 ^ (k n + 1)) v rfl⟩,
-        PMF.pure_apply_self])
+    by_cases hord : 2 * 2 ^ (k n + 1) + 1 + 2 ≤ F.order d
+    · obtain ⟨v, rfl, _, _, _⟩ :=
+        F.mem_support_vectorSampleGensWord n d (2 * 2 ^ (k n + 1) + 1) hord hgw
+      obtain rfl : gens = F.ipaGensOfVec d (2 ^ (k n + 1)) v := F.toWord_injective d _
+        (hgens.trans (F.ipaGensFromList_ofFn d _ v))
+      cases hext : F.trExtractWord d tr with
+      | witness _ => simp [hext, IPAExtractResultWord.relation?] at hrel
+      | relation relWord =>
+        obtain ⟨rel, rfl⟩ := F.ipaExtractStepWord_relation_spec d _ P rnd x hx _ hver
+          ((F.ipaExtractStepWord_wordToWitness_tr d x tr hch hws).symm.trans hext)
+        exact (PMF.coe_le_one _ true).trans_eq (by
+          rw [decide_eq_true ⟨v, rfl, by
+            simpa [ipaStepRelWord?, hext, IPAExtractResultWord.relation?] using
+              F.isVectorRelation_ipaDecompWordToVectorRel d (2 ^ (k n + 1)) v rfl⟩,
+          PMF.pure_apply_self])
+    · rw [F.vectorSampleGensWord_of_lt n d (by omega),
+        ProbComp.eval_pure, PMF.mem_support_pure_iff] at hgw
+      subst hgw
+      have hlen := congrArg (fun w => w.g.length) hgens
+      simp only [IPAGens.toWord, ipaGensFromList, List.length_ofFn, List.take_nil,
+        List.length_nil] at hlen
+      exact absurd hlen (Nat.ne_of_gt (Nat.two_pow_pos _))
   · simp only [trExtractWord] at hwin
-    simp only [decide_eq_false hwin, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, zero_le]
+    rw [decide_eq_false hwin, PMF.pure_apply]
+    simp only [Bool.true_eq_false, ↓reduceIte, zero_le]
 
 /-- Concrete single-step 4-transcript computational soundness bound: `succProbability` of
 `ipaStepSoundGame setup k A n` is at most the discrete-log success probability of
-`ipaStepToDLAdversary k A` plus `1 / m + 3 * (2 * 2 ^ (k n + 1) + 1) / 2 ^ n` whenever every
-supported group at `n` has order at least `m > 0`. -/
+`ipaStepToDLAdversary k A` plus
+`((len * (len + 3) / 2 + 1) / m + 3 * len / 2 ^ n)` (where `len = 2 * 2 ^ (k n + 1) + 1`) whenever
+every supported group at `n` has order at least `m > 0`. -/
 theorem succProbability_ipaStepSoundGame_le (setup : ℕ → PMF F.Desc) (k : ℕ → ℕ)
     (A : F.IPAStepAdversary) (n m : ℕ) (hm0 : 0 < m)
     (hm : ∀ d ∈ (setup n).support, m ≤ F.order d) :
     (Game.succProbability (F.ipaStepSoundGame setup k A n) : ℝ) ≤
       Game.succProbability (F.discreteLogGame setup (F.ipaStepToDLAdversary k A) n) +
-        1 / m + 3 * (2 * 2 ^ (k n + 1) + 1 : ℝ) / 2 ^ n := by
+        (((2 * 2 ^ (k n + 1) + 1) * (2 * 2 ^ (k n + 1) + 4) / 2 + 1 : ℕ) : ℝ) / m +
+        3 * (2 * 2 ^ (k n + 1) + 1 : ℝ) / 2 ^ n := by
   have h1 : (Game.succProbability (F.ipaStepSoundGame setup k A n) : ℝ) ≤
       Game.succProbability (F.vectorRelationGame setup (fun n => 2 * 2 ^ (k n + 1) + 1)
         (F.ipaStepToVectorRelAdversary k A) n) :=
@@ -380,6 +392,8 @@ theorem succProbability_ipaStepSoundGame_le (setup : ℕ → PMF F.Desc) (k : �
   rw [show F.ipaStepToDLAdversary k A =
     F.vectorRelationToDLAdversary (fun n => 2 * 2 ^ (k n + 1) + 1)
       (F.ipaStepToVectorRelAdversary k A) from rfl]
+  have hadd : 2 * 2 ^ (k n + 1) + 1 + 3 = 2 * 2 ^ (k n + 1) + 4 := by omega
+  rw [hadd] at h2
   simpa only [Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one] using
     h1.trans h2
 
@@ -513,29 +527,40 @@ theorem ipaRound1AcceptGame_eq_ipaVerifyWord (cm : CanonicalElemMembership F)
         F.ipaVerifyWord cm d gensWord targetWord [x.val.val]
           ⟨[roundWord], wWord.a.getD 0 0 % F.order d, wWord.b.getD 0 0 % F.order d⟩ := by
   refine PMF.bind_congr_on_support _ _ _ fun d _ =>
-    PMF.bind_congr_on_support _ _ _ fun gensWord hgw => ?_
-  obtain ⟨gens, rfl⟩ := F.mem_support_ipaSampleGensWord n d 2 hgw
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨targetWord, roundWord, st⟩ _ =>
-    PMF.bind_congr_on_support _ _ _ fun x _ =>
-      PMF.bind_congr_on_support _ _ _ fun wWord _ => ?_
+    PMF.bind_congr_on_support _ _ _ fun gensWord hgw =>
+      PMF.bind_congr_on_support _ _ _ fun ⟨targetWord, roundWord, st⟩ _ =>
+        PMF.bind_congr_on_support _ _ _ fun x _ =>
+          PMF.bind_congr_on_support _ _ _ fun wWord _ => ?_
   congr 1
-  have hiff : (True ∧ ∃ g : IPAGens (ZMod (F.order d)) (F.Carrier d) 2,
-      g.toWord F d = gens.toWord F d ∧
-      F.ipaRound1AcceptProp d g targetWord roundWord x wWord) ↔
-      (wWord.a.length = 1 ∧ wWord.b.length = 1) ∧
-        F.ipaVerifyWord cm d (gens.toWord F d) targetWord [x.val.val]
-          ⟨[roundWord], wWord.a.getD 0 0 % F.order d, wWord.b.getD 0 0 % F.order d⟩ = true := by
-    constructor
-    · rintro ⟨_, g, hg, hacc⟩
-      rw [F.toWord_injective d 2 hg] at hacc
-      obtain ⟨ha, hb, hv⟩ := (F.ipaRound1AcceptProp_iff_ipaVerifyWord cm d gens targetWord roundWord
-        x wWord).mp hacc
-      exact ⟨⟨ha, hb⟩, hv⟩
-    · rintro ⟨⟨ha, hb⟩, hv⟩
-      exact ⟨trivial, gens, rfl, (F.ipaRound1AcceptProp_iff_ipaVerifyWord cm d gens targetWord
-        roundWord x wWord).mpr ⟨ha, hb, hv⟩⟩
-  rw [Bool.eq_iff_iff]
-  simpa only [decide_eq_true_eq, Bool.and_eq_true] using hiff
+  by_cases h7 : 7 ≤ F.order d
+  · obtain ⟨gens, hgens, _⟩ := F.mem_support_ipaSampleGensWord n d 2 h7 hgw
+    rw [hgens]
+    have hiff : (True ∧ ∃ g : IPAGens (ZMod (F.order d)) (F.Carrier d) 2,
+        g.toWord F d = gens.toWord F d ∧
+        F.ipaRound1AcceptProp d g targetWord roundWord x wWord) ↔
+        (wWord.a.length = 1 ∧ wWord.b.length = 1) ∧
+          F.ipaVerifyWord cm d (gens.toWord F d) targetWord [x.val.val]
+            ⟨[roundWord], wWord.a.getD 0 0 % F.order d, wWord.b.getD 0 0 % F.order d⟩ = true := by
+      constructor
+      · rintro ⟨_, g, hg, hacc⟩
+        rw [F.toWord_injective d 2 hg] at hacc
+        obtain ⟨ha, hb, hv⟩ := (F.ipaRound1AcceptProp_iff_ipaVerifyWord cm d gens targetWord
+          roundWord x wWord).mp hacc
+        exact ⟨⟨ha, hb⟩, hv⟩
+      · rintro ⟨⟨ha, hb⟩, hv⟩
+        exact ⟨trivial, gens, rfl, (F.ipaRound1AcceptProp_iff_ipaVerifyWord cm d gens targetWord
+          roundWord x wWord).mpr ⟨ha, hb, hv⟩⟩
+    rw [Bool.eq_iff_iff]
+    simpa only [decide_eq_true_eq, Bool.and_eq_true] using hiff
+  · simp only [F.eval_ipaSampleGensWord,
+      F.vectorSampleGensWord_of_lt n d (len := 2 * 2 + 1) (by omega),
+      ProbComp.eval_pure, PMF.mem_support_map_iff, PMF.mem_support_pure_iff,
+      exists_eq_left] at hgw
+    rw [← hgw, F.ipaVerifyWord_eq_false_of_g_nil cm d _ _ _ _ rfl, Bool.and_false,
+      decide_eq_false_iff_not]
+    rintro ⟨_, g, hg, _⟩
+    have hlen := congrArg (fun w => w.g.length) hg
+    simp [IPAGens.toWord, ipaGensFromList] at hlen
 
 /-- Single-step adversary obtained from a 1-round prover `P` by running `P.commit` once and
 forking `P.respond` across four canonicalized fair-coin nonzero challenges sampled with
@@ -1507,6 +1532,7 @@ theorem isPPT_honestRound1Prover {witness : ℕ → F.Desc × IPAGensWord → IP
 
 private lemma honestRound1Prover_round1Accept_succ (setup : ℕ → PMF F.Desc)
     (witness : ℕ → F.Desc × IPAGensWord → IPAWitnessWord) (n : ℕ)
+    (h7 : ∀ d ∈ (setup n).support, 7 ≤ F.order d)
     (hw : ∀ d ∈ (setup n).support,
       ∀ gw ∈ (ProbComp.eval (F.ipaSampleGensWord n d 2)).support,
       ∃ w : IPAWitness (ZMod (F.order d)) 2, witness n (d, gw) = w.toWord) :
@@ -1514,7 +1540,7 @@ private lemma honestRound1Prover_round1Accept_succ (setup : ℕ → PMF F.Desc)
   refine Game.succProbability_eq_one_of_support fun b hb => ?_
   supp_cases hb [ipaRound1AcceptGame, ipaRound1AcceptGameOn, honestRound1Prover] with
     ⟨d, hd, gw, hgw, x, rfl⟩
-  obtain ⟨gens, rfl⟩ := F.mem_support_ipaSampleGensWord n d 2 hgw
+  obtain ⟨gens, rfl, _⟩ := F.mem_support_ipaSampleGensWord n d 2 (h7 d hd) hgw
   obtain ⟨w, hwW⟩ := hw d hd _ hgw
   have hfw : ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val =
       (ipaFoldWitness (k := 0) w x).toWord := by
@@ -1532,25 +1558,26 @@ private lemma honestRound1Prover_round1Accept_succ (setup : ℕ → PMF F.Desc)
   rw [hw1]
   exact ipaCommit_fold (k := 0) gens w x
 
-/-- On an honest length-`2` witness oracle, `ipaRound1AcceptGame` succeeds with probability `1`
-and `ipaTreeExtractFailGame` succeeds with probability `0`, so `ipaTreeExtractSuccGame` succeeds
-with probability at least `1 - 12 / (m - 1) - 4 / 2 ^ n`. -/
+/-- On an honest length-`2` witness oracle over groups of order `≥ m ≥ 7`, `ipaRound1AcceptGame`
+succeeds with probability `1` and `ipaTreeExtractFailGame` succeeds with probability `0`, so
+`ipaTreeExtractSuccGame` succeeds with probability at least `1 - 12 / (m - 1) - 4 / 2 ^ n`. -/
 theorem honestRound1Prover_completeness (setup : ℕ → PMF F.Desc)
     (witness : ℕ → F.Desc × IPAGensWord → IPAWitnessWord) (n m : ℕ)
     (hw : ∀ d ∈ (setup n).support, ∀ gw ∈ (ProbComp.eval (F.ipaSampleGensWord n d 2)).support,
       ∃ w : IPAWitness (ZMod (F.order d)) 2, witness n (d, gw) = w.toWord)
-    (hm1 : 1 < m) (hm : ∀ d ∈ (setup n).support, m ≤ F.order d) :
+    (hm7 : 7 ≤ m) (hm : ∀ d ∈ (setup n).support, m ≤ F.order d) :
     Game.succProbability (F.ipaRound1AcceptGame setup (F.honestRound1Prover witness) n) = 1 ∧
       Game.succProbability (F.ipaTreeExtractFailGame setup (F.honestRound1Prover witness) n) = 0 ∧
       1 - (12 / ((m : ℝ) - 1) + 4 / 2 ^ n) ≤
         Game.succProbability (F.ipaTreeExtractSuccGame setup (F.honestRound1Prover witness) n) := by
-  have hacc := F.honestRound1Prover_round1Accept_succ setup witness n hw
+  have hacc := F.honestRound1Prover_round1Accept_succ setup witness n
+    (fun d hd => hm7.trans (hm d hd)) hw
   have hfail := F.ipaTreeExtractFailGame_eq_zero_of_respond_foldWitness setup
     (F.honestRound1Prover witness) n fun d hd gw hgw =>
       let ⟨w, hwW⟩ := hw d hd gw hgw
       ⟨w, fun _ _ => hwW ▸ rfl⟩
   have hbound := F.pow_four_succProbability_ipaRound1AcceptGame_le setup
-    (F.honestRound1Prover witness) n m hm1 hm
+    (F.honestRound1Prover witness) n m (lt_of_lt_of_le (by decide : 1 < 7) hm7) hm
   rw [hacc, hfail] at hbound
   simp only [NNReal.coe_one, one_pow, NNReal.coe_zero, add_zero] at hbound
   exact ⟨hacc, hfail, by linarith⟩

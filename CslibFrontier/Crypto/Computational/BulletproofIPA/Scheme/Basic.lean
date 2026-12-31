@@ -47,7 +47,7 @@ single-step witness folding for the Bulletproofs inner-product argument (IPA) fr
 
 * `Cslib.Crypto.PrimeOrderGroupFamily.isPPTOn_ipaSampleGensWord`,
   `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_ipaSampleGensWord`: uniform strict PPT certificate
-  and statistical closeness `(2 * len + 1) / 2 ^ n` to `ipaIdealGensLaw`.
+  and statistical closeness to `ipaIdealGensLaw`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.ipaCommitWord_toWord`,
   `Cslib.Crypto.PrimeOrderGroupFamily.computableInPolyTime_ipaCommitWord_on`: exact algebraic
   bridge and polynomial-time certificate for word-level commitments.
@@ -273,7 +273,9 @@ theorem ipaGensFromList_ofFn (d : F.Desc) (len : ℕ) (gens : Fin (2 * len + 1) 
     rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn,
       dite_eq_left (by omega : 2 * len < 2 * len + 1), Option.getD_some]
 
-/-- Sample `2 * len + 1` exponents with `F.sampleExp n d` and build encoded IPA generators. -/
+/-- Sample `2 * len + 1` pairwise distinct non-identity, non-base encoded IPA generators with
+`F.vectorSampleGensWord n d (2 * len + 1)` (failing closed to empty lists when
+`F.order d < 2 * len + 3`). -/
 noncomputable def ipaSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) :
     ProbComp IPAGensWord := do
   let gw ← F.vectorSampleGensWord n d (2 * len + 1)
@@ -292,15 +294,41 @@ theorem isPPTOn_ipaSampleGensWord :
   have _ := F.isPPTOn_vectorSampleGensWord
   realize_ppt [ipaSampleGensWord, ipaGensFromList]
 
-/-- Every supported word vector output of `ipaSampleGensWord` is a valid `IPAGens.toWord`
-of length `len`. -/
-theorem mem_support_ipaSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) {gw : IPAGensWord}
+/-- Every supported word vector output of `ipaSampleGensWord` when `2 * len + 3 ≤ F.order d` is a
+valid `IPAGens.toWord` of length `len` whose generators are all nonzero, distinct from
+`F.generator d`, and pairwise distinct across `g`, `h`, and `u`. -/
+theorem mem_support_ipaSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ)
+    (hord : 2 * len + 3 ≤ F.order d) {gw : IPAGensWord}
     (hgw : gw ∈ (ProbComp.eval (F.ipaSampleGensWord n d len)).support) :
-    ∃ gens : IPAGens (ZMod (F.order d)) (F.Carrier d) len, gw = gens.toWord F d := by
+    ∃ gens : IPAGens (ZMod (F.order d)) (F.Carrier d) len,
+      gw = gens.toWord F d ∧
+        (∀ i, gens.g i ≠ 0 ∧ gens.g i ≠ F.generator d) ∧
+        (∀ i, gens.h i ≠ 0 ∧ gens.h i ≠ F.generator d) ∧
+        gens.u ≠ 0 ∧ gens.u ≠ F.generator d ∧
+        Function.Injective gens.g ∧ Function.Injective gens.h ∧
+        (∀ i j, gens.g i ≠ gens.h j) ∧ (∀ i, gens.g i ≠ gens.u) ∧
+        (∀ i, gens.h i ≠ gens.u) := by
   rw [F.eval_ipaSampleGensWord, PMF.mem_support_map_iff] at hgw
   obtain ⟨v, hv, rfl⟩ := hgw
-  obtain ⟨gens, rfl⟩ := F.mem_support_vectorSampleGensWord n d (2 * len + 1) hv
-  exact ⟨F.ipaGensOfVec d len gens, F.ipaGensFromList_ofFn d len gens⟩
+  obtain ⟨gens, rfl, hnz, hnb, hinj⟩ :=
+    F.mem_support_vectorSampleGensWord n d (2 * len + 1) (by omega) hv
+  refine ⟨F.ipaGensOfVec d len gens, F.ipaGensFromList_ofFn d len gens,
+    fun i => ⟨hnz _, hnb _⟩, fun i => ⟨hnz _, hnb _⟩, hnz _, hnb _,
+    fun i j h => Fin.ext (by
+      have hv : i.val = j.val := Fin.mk.inj (hinj h)
+      exact hv),
+    fun i j h => Fin.ext (by
+      have hv : len + i.val = len + j.val := Fin.mk.inj (hinj h)
+      omega),
+    fun i j h => by
+      have hv : i.val = len + j.val := Fin.mk.inj (hinj h)
+      omega,
+    fun i h => by
+      have hv : i.val = 2 * len := Fin.mk.inj (hinj h)
+      omega,
+    fun i h => by
+      have hv : len + i.val = 2 * len := Fin.mk.inj (hinj h)
+      omega⟩
 
 /-- Exact independent uniform IPA generator law over `F.Carrier d`. -/
 @[expose] noncomputable def ipaIdealGensLaw (d : F.Desc) (len : ℕ) :
@@ -308,12 +336,14 @@ theorem mem_support_ipaSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) {gw : I
   (PMF.uniformOfFintype (Fin (2 * len + 1) → ZMod (F.order d))).map (F.ipaGensOfExps d len)
 
 open Classical in
-/-- Fair-coin `ipaSampleGensWord` is within statistical distance `(2 * len + 1) / 2 ^ n` of the
-exact uniform `ipaIdealGensLaw`. -/
+/-- Fair-coin without-replacement `ipaSampleGensWord` is within statistical distance
+`((2 * len + 1) * (2 * len + 4) / 2) / F.order d + (2 * len + 1) / 2 ^ n` of the exact uniform
+`ipaIdealGensLaw`. -/
 theorem closeTo_ipaSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) :
     CloseTo ((F.ipaIdealGensLaw d len).map (fun gens => gens.toWord F d))
       (ProbComp.eval (F.ipaSampleGensWord n d len))
-      ((2 * len + 1 : ℝ≥0) / 2 ^ n : ℝ≥0) := by
+      ((((2 * len + 1) * (2 * len + 4) / 2 : ℕ) : ℝ≥0) / (F.order d : ℝ≥0) +
+        (2 * len + 1 : ℝ≥0) / 2 ^ n : ℝ≥0) := by
   have hmap : ((F.vectorIdealGensLaw d (2 * len + 1)).map
       fun gens => List.ofFn fun j => F.encode d (gens j)).map (ipaGensFromList len) =
       (F.ipaIdealGensLaw d len).map (fun gens => gens.toWord F d) := by
@@ -321,7 +351,8 @@ theorem closeTo_ipaSampleGensWord (n : ℕ) (d : F.Desc) (len : ℕ) :
       F.ipaGensFromList_ofFn]
     rfl
   rw [F.eval_ipaSampleGensWord, ← hmap]
-  simpa only [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, Nat.cast_one] using
+  simpa only [show 2 * len + 1 + 3 = 2 * len + 4 by omega,
+    Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, Nat.cast_one] using
     (F.closeTo_vectorSampleGensWord n d (2 * len + 1)).map (ipaGensFromList len)
 
 /-! ## Word-level commitments and witness folding -/

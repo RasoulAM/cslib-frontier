@@ -147,24 +147,32 @@ private example (bit : Bool) (n : ℕ) :
       decide
 
 private example :
-    ¬ Game.SuccWithin (primeFields.rangeTreeSoundGame (fun _ => PMF.pure ⟨7, by norm_num⟩)
+    Game.succProbability (primeFields.rangeTreeSoundGame (fun _ => PMF.pure ⟨7, by norm_num⟩)
+        (fun _ => 0) primeFields.rangeZeroHCollisionAdversary 4) = 0 ∧
+      Game.succProbability (primeFields.rangeTreeSoundGame (fun _ => PMF.pure ⟨7, by norm_num⟩)
+        (fun _ => 0) (primeFields.rangeSmallOrderCollisionAdversary 7) 4) = 1 ∧
+      ¬ Game.SuccWithin (primeFields.rangeTreeSoundGame (fun _ => PMF.pure ⟨7, by norm_num⟩)
         (fun _ => 0)) primeFields.WithinRangeTreeControl (fun _ _ => 0) := by
-  intro hs
+  have h6 : ∀ d ∈ (PMF.pure (⟨7, by norm_num⟩ : PrimeDesc)).support,
+      6 ≤ primeFields.order d := fun d hd => by
+    have hd' : d = ⟨7, by norm_num⟩ := by simpa using hd
+    subst hd'
+    decide
+  have h7 : ∀ d ∈ (PMF.pure (⟨7, by norm_num⟩ : PrimeDesc)).support,
+      primeFields.order d ≤ 7 := fun d hd => by
+    have hd' : d = ⟨7, by norm_num⟩ := by simpa using hd
+    subst hd'
+    decide
+  have hzero := primeFields.succProbability_rangeTreeSoundGame_zeroHCollision_eq_zero
+    (fun _ => PMF.pure ⟨7, by norm_num⟩) 4
+  have hone := primeFields.succProbability_rangeTreeSoundGame_smallOrderCollision
+    (fun _ => PMF.pure ⟨7, by norm_num⟩) 7 (n := 4) h6 h7
+  refine ⟨hzero, hone, fun hs => ?_⟩
   obtain ⟨B, _, hw⟩ :=
-    exists_withinControlProfile_of_isPPTOn primeFields.isPPT_rangeZeroHCollisionAdversary
-  have hlb := primeFields.le_succProbability_rangeTreeSoundGame_zeroHCollision
-    (fun _ => PMF.pure ⟨7, by norm_num⟩) (n := 4) (M := 7)
-    (fun d hd => by
-      have hd' : d = ⟨7, by norm_num⟩ := by simpa using hd
-      subst hd'
-      decide)
-    (fun d hd => by
-      have hd' : d = ⟨7, by norm_num⟩ := by simpa using hd
-      subst hd'
-      decide)
-  have hwin := hs 4 B primeFields.rangeZeroHCollisionAdversary (hw 4)
-  have h0 : (0 : ℝ≥0) < (7 : ℝ≥0)⁻¹ - (1 : ℝ≥0) / 2 ^ 4 := by norm_num
-  exact h0.not_ge (hlb.trans hwin)
+    exists_withinControlProfile_of_isPPTOn (primeFields.isPPT_rangeSmallOrderCollisionAdversary 7)
+  have hwin := hs 4 B (primeFields.rangeSmallOrderCollisionAdversary 7) (hw 4)
+  rw [hone] at hwin
+  exact not_le.mpr zero_lt_one hwin
 
 end ConcreteSecurity
 

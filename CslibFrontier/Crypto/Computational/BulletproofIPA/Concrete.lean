@@ -9,10 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Computational.BulletproofIPA.Security
 import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
-import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.Uniform
-import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -25,8 +23,9 @@ asymptotic recovery, and unconditional/complexity-theoretic tightness witnesses 
 `F : PrimeOrderGroupFamily`:
 
 1. **Concrete slack quantities (`ipaStepSlack`, `ipaRound1Slack`):**
-   * `ipaStepSlack n m k = m⁻¹ + 3 * (2 * 2 ^ (k n + 1) + 1) / 2 ^ n` (strictly below `1` in
-     concrete regimes such as `2 ≤ m` and `6 * (2 * 2 ^ (k n + 1) + 1) < 2 ^ n`).
+   * `ipaStepSlack n m k = ((len * (len + 3) / 2 + 1) / m + 3 * len / 2 ^ n)` where
+     `len = 2 * 2 ^ (k n + 1) + 1` (strictly below `1` when `m` is large compared to `len^2` and
+     `2 ^ n` is large compared to `len`).
    * `ipaRound1Slack n m = 12 / (m - 1) + 4 / 2 ^ n` (strictly below `1` in concrete regimes such
      as `25 ≤ m` and `4 ≤ n`).
 2. **Finite-control admissibility and single-step reduction (`WithinIPAStepControl`,
@@ -43,11 +42,14 @@ asymptotic recovery, and unconditional/complexity-theoretic tightness witnesses 
    `P.respond` with fixed finite-control overheads, yielding explicit target-predicated and
    unpredicated 4th-power concrete extraction bounds and asymptotic recovery.
 4. **Sharpness and impossibility witnesses:**
-   * `zeroGensStepAdversary`, `inv_sq_sub_le_succProbability_ipaStepSoundGame`,
-     `not_ipaStepSound_succWithin_const`: unconditional constant-profile attack outputting `P = 0`,
-     `(L, R) = (0, 0)`, challenges `[1, 2, 3, 4]`, and witnesses `([1], [0]), ([2], [0]),
-     ([3], [0]), ([0], [0])`, winning whenever the first two sampled `g`-generators collide to `0`
-     (probability at least `M⁻² - 5 / 2 ^ n` for primes `11 ≤ q ≤ M`).
+   * `zeroGensStepAdversary`, `succProbability_ipaStepSoundGame_zeroGensStepAdversary_eq_zero`:
+     under without-replacement non-identity generator sampling, the degenerate zero-generator
+     transcript attack always fails (`succProbability = 0` on every setup).
+   * `smallOrderStepAdversary`, `succProbability_ipaStepSoundGame_smallOrderStepAdversary`,
+     `not_ipaStepSound_succWithin_const`: uniform strict-PPT bounded-order discrete-log attack
+     winning `ipaStepSoundGame` with probability `1` on every setup with prime orders in `[11, M]`,
+     refuting any constant soundness budget `ε < 1` over bounded-order setups even with nonzero,
+     pairwise distinct generators.
    * `ipaExtractSuccGame_eq_zero_of_order_le_seven`,
      `ipaTreeExtractSuccGame_eq_zero_of_order_le_seven`: unconditional impossibility showing that
      for every setup producing groups of order at most `7`, no prover ever succeeds in
@@ -66,7 +68,9 @@ asymptotic recovery, and unconditional/complexity-theoretic tightness witnesses 
 * `Cslib.Crypto.PrimeOrderGroupFamily.ipaStepToDLSteps`,
   `ipaStepToDLControlProfile`, `proverToStepSteps`, `proverToStepControlProfile`,
   `ipaTreeExtractControlProfile`: lifted finite-control profiles.
-* `Cslib.Crypto.PrimeOrderGroupFamily.zeroGensStepAdversary`: unconditional collision witness.
+* `Cslib.Crypto.PrimeOrderGroupFamily.zeroGensStepAdversary`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.smallOrderStepAdversary`: rejected degenerate-generator
+  witness and bounded-order discrete-log witness.
 
 ## Main results
 
@@ -77,7 +81,9 @@ asymptotic recovery, and unconditional/complexity-theoretic tightness witnesses 
   `.pow_four_ipaRound1Accept_le_of_control`,
   `.succProbability_ipaRound1AcceptOn_pow_four_of_controlWithin`,
   `.succProbability_ipaRound1Accept_pow_four_of_controlWithin`.
-* `Cslib.Crypto.PrimeOrderGroupFamily.inv_sq_sub_le_succProbability_ipaStepSoundGame`,
+* `Cslib.Crypto.PrimeOrderGroupFamily`:
+  `succProbability_ipaStepSoundGame_zeroGensStepAdversary_eq_zero`,
+  `succProbability_ipaStepSoundGame_smallOrderStepAdversary`,
   `.not_ipaStepSound_succWithin_const`, `.ipaExtractSuccGame_eq_zero_of_order_le_seven`,
   `.ipaTreeExtractSuccGame_eq_zero_of_order_le_seven`.
 -/
@@ -92,9 +98,11 @@ open scoped ENNReal NNReal BigOperators
 /-! ## Concrete slack definitions -/
 
 /-- Concrete single-step 4-transcript IPA soundness slack
-`1 / m + 3 * (2 * 2 ^ (k n + 1) + 1) / 2 ^ n` against group-order lower bound `m`. -/
+`((len * (len + 3) / 2 + 1) / m + 3 * len / 2 ^ n)` (where `len = 2 * 2 ^ (k n + 1) + 1`) against
+group-order lower bound `m`. -/
 @[expose] noncomputable def ipaStepSlack (n m : ℕ) (k : ℕ → ℕ) : ℝ≥0 :=
-  (m : ℝ≥0)⁻¹ + 3 * ((2 * 2 ^ (k n + 1) + 1 : ℕ) : ℝ≥0) / 2 ^ n
+  let len := 2 * 2 ^ (k n + 1) + 1
+  ((len * (len + 3) / 2 + 1 : ℕ) : ℝ≥0) / (m : ℝ≥0) + 3 * (len : ℝ≥0) / 2 ^ n
 
 /-- Concrete 1-round (`2 → 1`) tree-forking challenge-collision slack
 `12 / (m - 1) + 4 / 2 ^ n` against group-order lower bound `m`. -/
@@ -302,12 +310,13 @@ theorem ipaStepSound_succWithin_of_control {setup : ℕ → PMF F.Desc}
   have hdl := NNReal.coe_le_coe.mpr (hdlog n _ (F.ipaStepToDLAdversary k A) (hlift n B A hA))
   rw [← NNReal.coe_le_coe]
   have hslack : (ipaStepSlack n (m n) k : ℝ) =
-      (m n : ℝ)⁻¹ + 3 * (2 * (2 : ℝ) ^ (k n + 1) + 1) / (2 : ℝ) ^ n := by
-    simp only [ipaStepSlack]
+      (((2 * 2 ^ (k n + 1) + 1) * (2 * 2 ^ (k n + 1) + 4) / 2 + 1 : ℕ) : ℝ) / (m n : ℝ) +
+        3 * (2 * (2 : ℝ) ^ (k n + 1) + 1) / (2 : ℝ) ^ n := by
+    have hadd : 2 * 2 ^ (k n + 1) + 1 + 3 = 2 * 2 ^ (k n + 1) + 4 := by omega
+    simp only [ipaStepSlack, hadd]
     push_cast
     rfl
   rw [NNReal.coe_add, hslack]
-  rw [one_div] at hbd
   linarith
 
 /-- Recover asymptotic single-step 4-transcript soundness from `WithinDiscreteLogControl`
@@ -515,11 +524,15 @@ theorem ipaTreeExtractFail_succWithin_of_control {setup : ℕ → PMF F.Desc}
     (F.proverToStepAdversary P) n (m n) (hm0 n) (hm n)
   have hdl := NNReal.coe_le_coe.mpr (hdlog n _ _ hdlCtrl)
   rw [← NNReal.coe_le_coe, NNReal.coe_add]
-  have hslack : (ipaStepSlack n (m n) (fun _ => 0) : ℝ) = (m n : ℝ)⁻¹ + 15 / (2 : ℝ) ^ n := by
-    simp only [ipaStepSlack]; norm_num
-  have hpow : (1 : ℝ) / m n + 3 * (2 * (2 : ℝ) ^ (0 + 1) + 1) / (2 : ℝ) ^ n =
-      (m n : ℝ)⁻¹ + 15 / (2 : ℝ) ^ n := by
-    rw [one_div]; norm_num
+  have hslack : (ipaStepSlack n (m n) (fun _ => 0) : ℝ) =
+      (21 : ℝ) / (m n : ℝ) + 15 / (2 : ℝ) ^ n := by
+    simp only [ipaStepSlack]
+    norm_num
+  have hpow :
+      (((2 * 2 ^ (0 + 1) + 1) * (2 * 2 ^ (0 + 1) + 4) / 2 + 1 : ℕ) : ℝ) / (m n : ℝ) +
+        3 * (2 * (2 : ℝ) ^ (0 + 1) + 1) / (2 : ℝ) ^ n =
+      (21 : ℝ) / (m n : ℝ) + 15 / (2 : ℝ) ^ n := by
+    norm_num
   rw [hslack]
   linarith
 
@@ -640,175 +653,253 @@ private lemma zeroGensStep_sq_pairwise {q : ℕ} [Fact q.Prime] (hq11 : 11 ≤ q
     rw [ZMod.natCast_eq_zero_iff] at h0
     have := Nat.le_of_dvd (by omega) h0; omega
 
-private lemma zeroGensStep_verifies (d : F.Desc) (hq11 : 11 ≤ F.order d)
-    (gens : IPAGens (ZMod (F.order d)) (F.Carrier d) 2)
-    (hg0 : gens.g 0 = 0) (hg1 : gens.g 1 = 0) :
+/-- Under without-replacement non-identity generator sampling, `F.zeroGensStepAdversary` never
+wins `ipaStepSoundGame` (`succProbability = 0` on every setup and every security parameter `n`). -/
+theorem succProbability_ipaStepSoundGame_zeroGensStepAdversary_eq_zero (setup : ℕ → PMF F.Desc)
+    (n : ℕ) :
+    Game.succProbability (F.ipaStepSoundGame setup (fun _ => 0) F.zeroGensStepAdversary n) = 0 := by
+  classical
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [ipaStepSoundGame, zeroGensStepAdversary] with ⟨d, _, gw, hgw, rfl⟩
+  rw [decide_eq_false_iff_not]
+  rintro ⟨gens, hgens, ⟨P, rnd, x, hx, hP, hR, _, _, hch, _, hver⟩, _⟩
+  by_cases h11 : 11 ≤ F.order d
+  · have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+    obtain ⟨gens', hgens', hg, _⟩ := F.mem_support_ipaSampleGensWord n d 2 (by omega) hgw
+    obtain rfl : gens = gens' := F.toWord_injective d 2 (hgens.trans hgens')
+    have hP0 : P = 0 := (F.encode_injective d hP).symm
+    have hL0 : rnd.L = 0 := (F.encode_injective d (congrArg IPARoundWord.leftCommit hR)).symm
+    have hR0 : rnd.R = 0 := (F.encode_injective d (congrArg IPARoundWord.rightCommit hR)).symm
+    have hx0 : ((x 0 : (ZMod (F.order d))ˣ) : ZMod (F.order d)) = 1 := by
+      simpa using (hch 0).symm
+    have hx1 : ((x 1 : (ZMod (F.order d))ˣ) : ZMod (F.order d)) = 2 := by
+      simpa using (hch 1).symm
+    have h2nz : (2 : ZMod (F.order d)) ≠ 0 := by
+      simpa [zeroGensStepChallenges] using (zeroGensStepChallenges (F.order d) h11 1).ne_zero
+    have h3nz : (3 : ZMod (F.order d)) ≠ 0 := by
+      simpa [zeroGensStepChallenges] using (zeroGensStepChallenges (F.order d) h11 2).ne_zero
+    have heq0 : gens.g 0 + gens.g 1 = 0 := by
+      simpa [ipaCommit, dotProduct, Fin.sum_univ_one, ipaFoldGenerators, ipaFoldTarget, hP0, hL0,
+        hR0, leftHalf, rightHalf, leftIdx, rightIdx, wordToWitness, Units.val_inv_eq_inv_val,
+        hx0] using hver 0
+    have heq1 : gens.g 0 + (4 : ZMod (F.order d)) • gens.g 1 = 0 := by
+      have h1' : (2 : ZMod (F.order d)) • ((2 : ZMod (F.order d))⁻¹ • gens.g 0 +
+          (2 : ZMod (F.order d)) • gens.g 1) = 0 := by
+        simpa [ipaCommit, dotProduct, Fin.sum_univ_one, ipaFoldGenerators, ipaFoldTarget, hP0, hL0,
+          hR0, leftHalf, rightHalf, leftIdx, rightIdx, wordToWitness, Units.val_inv_eq_inv_val,
+          hx1] using hver 1
+      rw [smul_add, smul_smul, smul_smul, mul_inv_cancel₀ h2nz, one_smul] at h1'
+      simpa [show (2 : ZMod (F.order d)) * 2 = 4 by norm_num] using h1'
+    have h3g1 : (3 : ZMod (F.order d)) • gens.g 1 = 0 := by
+      have hsub := congrArg₂ (· - ·) heq1 heq0
+      rw [sub_self, add_sub_add_left_eq_sub] at hsub
+      have hsub' : ((4 : ZMod (F.order d)) - 1) • gens.g 1 = 0 := by
+        rwa [sub_smul, one_smul]
+      simpa [show (4 : ZMod (F.order d)) - 1 = 3 by norm_num] using hsub'
+    exact (hg 1).1 (by
+      have h := congrArg ((3 : ZMod (F.order d))⁻¹ • ·) h3g1
+      rwa [smul_smul, inv_mul_cancel₀ h3nz, one_smul, smul_zero] at h)
+  · have hle7 : F.order d ≤ 7 := by
+      by_contra hgt
+      have hp := F.prime_order d
+      rcases (by omega : F.order d = 8 ∨ F.order d = 9 ∨ F.order d = 10) with h | h | h <;>
+        exact absurd (h ▸ hp) (by decide)
+    exact four_distinct_sq_false_of_prime_le_seven (F.prime_order d) hle7 x hx
+
+private def smallOrderA3 (q η υ : ℕ) : ℕ :=
+  if (η + υ) % q = 0 then 2 else 1
+
+private def smallOrderB3 (d : F.Desc) (γ η υ : ℕ) : ℕ :=
+  let q := F.order d
+  if (η + υ) % q = 0 then ((q - (2 * γ) % q) * invModNat q υ) % q
+  else ((q - γ) * invModNat q ((η + υ) % q)) % q
+
+private def smallOrderStepTranscript (M : ℕ) (d : F.Desc) (gw : IPAGensWord) :
+    IPAStepTranscriptWord :=
+  let q := F.order d
+  let eg0 := ofBits (F.findExpAux d (gw.g.getD 0 []) M)
+  let eg1 := ofBits (F.findExpAux d (gw.g.getD 1 []) M)
+  let eh0 := ofBits (F.findExpAux d (gw.h.getD 0 []) M)
+  let eh1 := ofBits (F.findExpAux d (gw.h.getD 1 []) M)
+  let eu := ofBits (F.findExpAux d gw.u M)
+  let γ := (invModNat q 4 * eg0 + 4 * eg1) % q
+  let η := (4 * eh0 + invModNat q 4 * eh1) % q
+  let υ := eu % q
+  let zero := F.encode d 0
+  ⟨zero, ⟨zero, zero⟩, [1, 2, 3, 4],
+    [⟨[0], [0]⟩, ⟨[0], [0]⟩, ⟨[0], [0]⟩, ⟨[smallOrderA3 q η υ], [F.smallOrderB3 d γ η υ]⟩]⟩
+
+/-- Bounded-order single-step IPA soundness adversary: recovers discrete logarithms of the sampled
+generators up to order `M` and forges an inconsistent 4-transcript fork on `(P, L, R) = (0, 0, 0)`
+with challenges `[1, 2, 3, 4]`. -/
+def smallOrderStepAdversary (M : ℕ) (_ : ℕ) (input : F.Desc × IPAGensWord) :
+    ProbComp IPAStepTranscriptWord :=
+  return F.smallOrderStepTranscript M input.1 input.2
+
+/-- `F.smallOrderStepAdversary M` is uniform strict PPT for every fixed bound `M : ℕ`. -/
+theorem isPPT_smallOrderStepAdversary (M : ℕ) :
+    IPAStepAdversary.IsPPT F (F.smallOrderStepAdversary M) := by
+  let EIn := encProd encUnary (encProd F.encDesc encIPAGensWord)
+  have hd : ComputableInPolyTime (fun p : ℕ × F.Desc × IPAGensWord => p.2.1) EIn F.encDesc := by
+    dsimp only [EIn]
+    realize_ppt
+  have ha3 : ComputableInPolyTime (fun x : ℕ × ℕ × ℕ => smallOrderA3 x.1 x.2.1 x.2.2)
+      (encProd encNat (encProd encNat encNat)) encNat := by
+    realize_ppt [smallOrderA3]
+  have hb3 : ComputableInPolyTime
+      (fun x : F.Desc × ℕ × ℕ × ℕ => F.smallOrderB3 x.1 x.2.1 x.2.2.1 x.2.2.2)
+      (encProd F.encDesc (encProd encNat (encProd encNat encNat))) encNat := by
+    realize_ppt [smallOrderB3]
+  have hγ : ComputableInPolyTime (fun p : ℕ × F.Desc × IPAGensWord =>
+      (invModNat (F.order p.2.1) 4 * ofBits (F.findExpAux p.2.1 (p.2.2.g.getD 0 []) M) +
+        4 * ofBits (F.findExpAux p.2.1 (p.2.2.g.getD 1 []) M)) % F.order p.2.1) EIn encNat := by
+    dsimp only [EIn]
+    realize_ppt
+  have hη : ComputableInPolyTime (fun p : ℕ × F.Desc × IPAGensWord =>
+      (4 * ofBits (F.findExpAux p.2.1 (p.2.2.h.getD 0 []) M) +
+        invModNat (F.order p.2.1) 4 * ofBits (F.findExpAux p.2.1 (p.2.2.h.getD 1 []) M)) %
+        F.order p.2.1) EIn encNat := by
+    dsimp only [EIn]
+    realize_ppt
+  have hυ : ComputableInPolyTime (fun p : ℕ × F.Desc × IPAGensWord =>
+      ofBits (F.findExpAux p.2.1 p.2.2.u M) % F.order p.2.1) EIn encNat := by
+    dsimp only [EIn]
+    realize_ppt
+  have _ := ha3.comp ((by dsimp only [EIn]; realize_ppt : ComputableInPolyTime
+    (fun p : ℕ × F.Desc × IPAGensWord => F.order p.2.1) EIn encNat).prod (hη.prod hυ))
+  have _ := hb3.comp (hd.prod (hγ.prod (hη.prod hυ)))
+  dsimp only [IPAStepAdversary.IsPPT, smallOrderStepAdversary, smallOrderStepTranscript]
+  realize_ppt
+
+private lemma smallOrderStep_verifies (d : F.Desc) {M : ℕ} (hq11 : 11 ≤ F.order d)
+    (hM : F.order d ≤ M) (gens : IPAGens (ZMod (F.order d)) (F.Carrier d) 2)
+    (hu : gens.u ≠ 0) :
+    let : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+    let trW := F.smallOrderStepTranscript M d (gens.toWord F d)
+    ((wordToWitness (F.order d) 1 (trW.witnesses.getD 3 ⟨[], []⟩)).a 0 ≠ 0) ∧
     ∀ j : Fin 4,
-      letI : Fact (F.order d).Prime := ⟨F.prime_order d⟩
       ipaCommit (ipaFoldGenerators (k := 0) gens (zeroGensStepChallenges (F.order d) hq11 j))
-        (wordToWitness (F.order d) 1
-          (([⟨[1], [0]⟩, ⟨[2], [0]⟩, ⟨[3], [0]⟩, ⟨[0], [0]⟩] : List IPAWitnessWord).getD
-            j.val ⟨[], []⟩)) =
+        (wordToWitness (F.order d) 1 (trW.witnesses.getD j.val ⟨[], []⟩)) =
         ipaFoldTarget (0 : F.Carrier d) ⟨0, 0⟩ (zeroGensStepChallenges (F.order d) hq11 j) := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  intro j
-  have hgl : (⟨(0 : Fin (2 ^ 0)).val, by decide⟩ : Fin 2) = 0 := rfl
-  have hgr : (⟨2 ^ 0 + (0 : Fin (2 ^ 0)).val, by decide⟩ : Fin 2) = 1 := rfl
-  have hb0 : (wordToWitness (F.order d) 1
-      (([⟨[1], [0]⟩, ⟨[2], [0]⟩, ⟨[3], [0]⟩, ⟨[0], [0]⟩] : List IPAWitnessWord).getD
-        j.val ⟨[], []⟩)).b 0 = 0 := by fin_cases j <;> simp [wordToWitness]
-  simp only [ipaCommit, dotProduct, show (Finset.univ : Finset (Fin (2 ^ 0))) = {0} from by decide,
-    Finset.sum_singleton, ipaFoldGenerators, leftHalf, rightHalf, leftIdx, rightIdx, hgl, hgr,
-    hg0, hg1, hb0, zero_smul, smul_zero, add_zero, mul_zero, ipaFoldTarget]
+  let f (w : List Bool) := ofBits (F.findExpAux d w M)
+  set gw := gens.toWord F d
+  have hget (i : Fin 2) : gw.g.getD i.val [] = F.encode d (gens.g i) ∧
+      gw.h.getD i.val [] = F.encode d (gens.h i) := by fin_cases i <;> simp [gw, IPAGens.toWord]
+  have hdl (x) : (f (F.encode d x) : ZMod (F.order d)) • F.generator d = x := by
+    obtain ⟨α, rfl⟩ := F.smul_generator_surjective d x
+    rw [F.ofBits_findExpAux_eq d α M (le_trans (ZMod.val_lt α).le hM)]
+  have hinv4 : (invModNat (F.order d) 4 : ZMod (F.order d)) = (4 : ZMod (F.order d))⁻¹ := by
+    simpa only [Nat.cast_ofNat] using invModNat_cast (q := F.order d) (x := 4)
+      (by simpa [zeroGensStepChallenges] using (zeroGensStepChallenges (F.order d) hq11 3).ne_zero)
+  have huυ : ((f gw.u % F.order d : ℕ) : ZMod (F.order d)) ≠ 0 := fun h =>
+    hu ((hdl _).symm.trans (by simpa [gw, IPAGens.toWord] using congrArg (· • F.generator d) h))
+  refine ⟨?_, fun j => ?_⟩
+  · simp only [smallOrderStepTranscript, wordToWitness, smallOrderA3, Fin.val_zero,
+      List.getD_cons_succ, List.getD_cons_zero]
+    split_ifs
+    · simpa [zeroGensStepChallenges] using (zeroGensStepChallenges (F.order d) hq11 1).ne_zero
+    · simp
+  · rcases eq_or_ne j 3 with rfl | hj
+    · simp only [smallOrderStepTranscript, ipaCommit, dotProduct, Fin.sum_univ_one,
+        ipaFoldGenerators, leftHalf, rightHalf, leftIdx, rightIdx, wordToWitness, ipaFoldTarget,
+        Fin.val_zero, show (3 : Fin 4).val = 3 from rfl, Nat.pow_zero, zeroGensStepChallenges,
+        Units.val_inv_eq_inv_val, Units.val_mk0, smul_zero, add_zero, Fin.mk_zero, Fin.mk_one,
+        List.getD_cons_succ, List.getD_cons_zero]
+      rw [← hdl (gens.g 0), ← hdl (gens.g 1), ← hdl (gens.h 0), ← hdl (gens.h 1), ← hdl gens.u,
+        ← (hget 0).1, ← (hget 1).1, ← (hget 0).2, ← (hget 1).2]
+      simp only [smul_smul, ← add_smul]
+      refine (zero_smul (ZMod (F.order d)) (F.generator d)) ▸ congrArg (· • F.generator d) ?_
+      set γ := (invModNat (F.order d) 4 * f (gw.g.getD 0 []) + 4 * f (gw.g.getD 1 [])) % F.order d
+      set η := (4 * f (gw.h.getD 0 []) + invModNat (F.order d) 4 * f (gw.h.getD 1 [])) % F.order d
+      set υ := f gw.u % F.order d
+      have hcast : (γ : ZMod (F.order d)) = (4 : ZMod (F.order d))⁻¹ * f (gw.g.getD 0 []) +
+            4 * f (gw.g.getD 1 []) ∧
+          (η : ZMod (F.order d)) = 4 * f (gw.h.getD 0 []) +
+            (4 : ZMod (F.order d))⁻¹ * f (gw.h.getD 1 []) ∧
+          (υ : ZMod (F.order d)) = f (F.encode d gens.u) := by
+        simp [γ, η, υ, gw, IPAGens.toWord, ZMod.natCast_mod, hinv4]
+      rw [show ((3 + 1 : ℕ) : ZMod (F.order d)) = 4 by norm_num, Fin.val_zero, Fin.val_one,
+        ← hcast.1, ← hcast.2.1, ← hcast.2.2]
+      dsimp only [smallOrderA3, smallOrderB3]
+      split_ifs with hsum0
+      · simp only [ZMod.natCast_mod, Nat.cast_mul, Nat.cast_sub (Nat.mod_lt _
+            (F.prime_order d).pos).le, ZMod.natCast_self, zero_sub, invModNat_cast huυ,
+          Nat.cast_ofNat, eq_neg_of_add_eq_zero_left (by rw [← Nat.cast_add, ← ZMod.natCast_mod,
+            hsum0, Nat.cast_zero] : (η : ZMod (F.order d)) + υ = 0)]
+        field_simp [huυ]
+        ring
+      · have hηυ : (((η + υ) % F.order d : ℕ) : ZMod (F.order d)) ≠ 0 := fun h => hsum0
+          (Nat.mod_eq_zero_of_dvd ((ZMod.natCast_eq_zero_iff _ _).mp (ZMod.natCast_mod _ _ ▸ h)))
+        simp only [ZMod.natCast_mod, Nat.cast_mul,
+          Nat.cast_sub (m := γ) (Nat.mod_lt _ (F.prime_order d).pos).le, ZMod.natCast_self,
+          zero_sub, invModNat_cast hηυ, Nat.cast_add, Nat.cast_one]
+        field_simp [show (η : ZMod (F.order d)) + υ ≠ 0 by simpa [ZMod.natCast_mod] using hηυ]
+        ring
+    · fin_cases j <;> first | exact absurd rfl hj | simp only [smallOrderStepTranscript, ipaCommit,
+        dotProduct, Nat.pow_zero, Fin.sum_univ_one, wordToWitness, ipaFoldTarget, Fin.val_zero,
+        List.getD_cons_succ, List.getD_cons_zero, Nat.cast_zero, zero_smul, smul_zero, add_zero,
+        mul_zero]
 
-private lemma zeroGensStep_no_witness (d : F.Desc) (hq11 : 11 ≤ F.order d) :
-    ¬ ∃ w : IPAWitness (ZMod (F.order d)) 2,
-      ∀ j : Fin 4,
-        letI : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-        wordToWitness (F.order d) 1
-          (([⟨[1], [0]⟩, ⟨[2], [0]⟩, ⟨[3], [0]⟩, ⟨[0], [0]⟩] : List IPAWitnessWord).getD
-            j.val ⟨[], []⟩) =
-          ipaFoldWitness (k := 0) w (zeroGensStepChallenges (F.order d) hq11 j) := by
-  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  rintro ⟨w, hw⟩
-  have hnz (j : Fin 4) : ((j.val + 1 : ℕ) : ZMod (F.order d)) ≠ 0 := by
-    simpa [zeroGensStepChallenges] using (zeroGensStepChallenges (F.order d) hq11 j).ne_zero
-  have heq (j : Fin 4) :
-      ((j.val + 1 : ℕ) : ZMod (F.order d)) ^ 2 * w.a 0 + w.a 1 =
-        ((j.val + 1 : ℕ) : ZMod (F.order d)) *
-          (([1, 2, 3, 0] : List ℕ).getD j.val 0 : ZMod (F.order d)) := by
-    have hj := congrArg (fun u => ((j.val + 1 : ℕ) : ZMod (F.order d)) * u.a 0) (hw j).symm
-    simp only [ipaFoldWitness, leftHalf, rightHalf, leftIdx, rightIdx,
-      zeroGensStepChallenges, Units.val_inv_eq_inv_val, Units.val_mk0] at hj
-    rw [mul_add, ← mul_assoc, ← mul_assoc, mul_inv_cancel₀ (hnz j), one_mul] at hj
-    fin_cases j <;> simp [wordToWitness] at hj ⊢ <;> linear_combination hj
-  have h0 : w.a 0 + w.a 1 = 1 := by simpa using heq 0
-  have h1 : 4 * w.a 0 + w.a 1 = 4 := by have h := heq 1; norm_num at h; exact h
-  have h3 : 16 * w.a 0 + w.a 1 = 0 := by have h := heq 3; norm_num at h; exact h
-  have ha0 : w.a 0 = 1 := sub_eq_zero.mp ((mul_eq_zero.mp (by
-    linear_combination h1 - h0 : 3 * (w.a 0 - 1) = 0)).resolve_left (by simpa using hnz 2))
-  exact pow_ne_zero 4 (by simpa using hnz 1) (by
-    linear_combination h3 - h0 - 15 * ha0 : (2 : ZMod (F.order d)) ^ 4 = 0)
-
-private lemma zeroGensStep_wins_of_g01_eq_zero (d : F.Desc) (hq11 : 11 ≤ F.order d)
-    (gens : IPAGens (ZMod (F.order d)) (F.Carrier d) 2)
-    (hg0 : gens.g 0 = 0) (hg1 : gens.g 1 = 0) :
-    F.ipaStepTranscriptsProp d 0 gens
-        ⟨F.encode d 0, ⟨F.encode d 0, F.encode d 0⟩, [1, 2, 3, 4],
-          [⟨[1], [0]⟩, ⟨[2], [0]⟩, ⟨[3], [0]⟩, ⟨[0], [0]⟩]⟩ ∧
-      (F.ipaExtractStepWord d 1 2 3 4
-        ⟨[1], [0]⟩ ⟨[2], [0]⟩ ⟨[3], [0]⟩ ⟨[0], [0]⟩).relation?.isSome = true := by
-  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  let tr : IPAStepTranscriptWord := ⟨F.encode d 0, ⟨F.encode d 0, F.encode d 0⟩, [1, 2, 3, 4],
-    [⟨[1], [0]⟩, ⟨[2], [0]⟩, ⟨[3], [0]⟩, ⟨[0], [0]⟩]⟩
-  have hsq := zeroGensStep_sq_pairwise hq11
-  have hch : ∀ j : Fin 4, (tr.challenges.getD j.val 0 : ZMod (F.order d)) =
-      (zeroGensStepChallenges (F.order d) hq11 j).val := fun j => by
-    fin_cases j <;> simp [tr, zeroGensStepChallenges]
-  have hws : ∀ j : Fin 4,
-      (tr.witnesses.getD j.val ⟨[], []⟩).a.length = 2 ^ 0 ∧
-      (tr.witnesses.getD j.val ⟨[], []⟩).b.length = 2 ^ 0 := fun j => by fin_cases j <;> simp [tr]
-  have hver := F.zeroGensStep_verifies d hq11 gens hg0 hg1
-  refine ⟨⟨0, ⟨0, 0⟩, zeroGensStepChallenges (F.order d) hq11, hsq, rfl, rfl, rfl, rfl,
-    hch, hws, hver⟩, ?_⟩
-  rw [show (F.ipaExtractStepWord d 1 2 3 4 ⟨[1], [0]⟩ ⟨[2], [0]⟩ ⟨[3], [0]⟩ ⟨[0], [0]⟩) =
-    F.ipaExtractStepWord d (tr.challenges.getD 0 0) (tr.challenges.getD 1 0)
-      (tr.challenges.getD 2 0) (tr.challenges.getD 3 0)
-      (tr.witnesses.getD 0 ⟨[], []⟩) (tr.witnesses.getD 1 ⟨[], []⟩)
-      (tr.witnesses.getD 2 ⟨[], []⟩) (tr.witnesses.getD 3 ⟨[], []⟩) from rfl,
-    F.ipaStepSound_relation_iff_not_exists_witness d gens 0 ⟨0, 0⟩ _ hsq tr hch hws hver]
-  rintro ⟨w, _, hw⟩
-  exact F.zeroGensStep_no_witness d hq11 ⟨w, hw⟩
-
-private lemma prob_idealGens_g01_zero (d : F.Desc) :
-    ((F.ipaIdealGensLaw d 2).bind fun gens =>
-        PMF.pure (decide (gens.g 0 = 0 ∧ gens.g 1 = 0))) true =
-      ((F.order d : ℝ≥0∞) ^ 2)⁻¹ := by
-  classical
-  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  let f : (Fin 5 → ZMod (F.order d)) →+ (ZMod (F.order d) × ZMod (F.order d)) :=
-    ⟨⟨fun e => (e 0, e 1), by simp⟩, fun a b => by simp⟩
-  have hmap := Probability.PMF.uniformOfFintype_map_addHom f fun ⟨a, b⟩ =>
-    ⟨fun i => if i = 0 then a else if i = 1 then b else 0, by simp [f]⟩
-  have hinj : ∀ s : ZMod (F.order d), s • F.generator d = 0 ↔ s = 0 := fun s => by
-    simpa [zero_smul] using (F.smul_generator_injective d).eq_iff (a := s) (b := 0)
-  have h_eq : ((F.ipaIdealGensLaw d 2).bind fun gens =>
-        PMF.pure (decide (gens.g 0 = 0 ∧ gens.g 1 = 0))) =
-      ((PMF.uniformOfFintype (Fin 5 → ZMod (F.order d))).map f).bind fun p =>
-        PMF.pure (decide (p = (0, 0))) := by
-    simp only [ipaIdealGensLaw, PMF.bind_map, Function.comp_def, ipaGensOfExps]
-    congr 1 with e; simp [f, hinj]
-  rw [h_eq, hmap, PMF.bind_apply, tsum_eq_single (0, 0) fun p hp => by simp [hp]]
-  simp [Probability.PMF.uniformOfFintype_apply, ZMod.card, sq]
-
-/-- **Unconditional single-step collision lower bound:** on any setup generating prime orders in
-`[11, M]`, `F.zeroGensStepAdversary` wins `F.ipaStepSoundGame setup (fun _ => 0)` with
-probability at least `(M : ℝ)⁻¹ ^ 2 - 5 / 2 ^ n`. -/
-theorem inv_sq_sub_le_succProbability_ipaStepSoundGame (setup : ℕ → PMF F.Desc) {n M : ℕ}
-    (hq11 : ∀ d ∈ (setup n).support, 11 ≤ F.order d)
+/-- **Bounded-order single-step IPA attack:** on any setup generating prime orders in `[11, M]`,
+`F.smallOrderStepAdversary M` wins `F.ipaStepSoundGame setup (fun _ => 0)` with probability `1`
+even over without-replacement nonzero distinct generators. -/
+theorem succProbability_ipaStepSoundGame_smallOrderStepAdversary (setup : ℕ → PMF F.Desc) (M : ℕ)
+    {n : ℕ} (hq11 : ∀ d ∈ (setup n).support, 11 ≤ F.order d)
     (hM : ∀ d ∈ (setup n).support, F.order d ≤ M) :
-    ((M : ℝ)⁻¹ ^ 2 - 5 / (2 : ℝ) ^ n : ℝ) ≤
-      Game.succProbability (F.ipaStepSoundGame setup (fun _ => 0) F.zeroGensStepAdversary n) := by
+    Game.succProbability (F.ipaStepSoundGame setup (fun _ => 0)
+      (F.smallOrderStepAdversary M) n) = 1 := by
   classical
-  let cont : F.Desc → IPAGensWord → Game := fun d gw => do
-    let tr ← ProbComp.eval (F.zeroGensStepAdversary n (d, gw))
-    return decide (∃ gens' : IPAGens (ZMod (F.order d)) (F.Carrier d) (2 ^ (0 + 1)),
-      gens'.toWord F d = gw ∧ F.ipaStepTranscriptsProp d 0 gens' tr ∧
-      (F.ipaExtractStepWord d (tr.challenges.getD 0 0) (tr.challenges.getD 1 0)
-        (tr.challenges.getD 2 0) (tr.challenges.getD 3 0) (tr.witnesses.getD 0 ⟨[], []⟩)
-        (tr.witnesses.getD 1 ⟨[], []⟩) (tr.witnesses.getD 2 ⟨[], []⟩)
-        (tr.witnesses.getD 3 ⟨[], []⟩)).relation?.isSome)
-  let idealGame : Game := (setup n).bind fun d => (F.ipaIdealGensLaw d 2).bind fun gens =>
-    cont d (gens.toWord F d)
-  have hclose : CloseTo idealGame
-      (F.ipaStepSoundGame setup (fun _ => 0) F.zeroGensStepAdversary n)
-      (((5 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) := by
-    refine CloseTo.bind_right (setup n) fun d _ => ?_
-    rw [show (((5 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) = (2 * ((2 : ℕ) : ℝ≥0) + 1) / 2 ^ n by norm_num]
-    simpa [idealGame, cont, ipaStepSoundGame, PMF.map_bind, PMF.bind_map, Function.comp_def]
-      using (F.closeTo_ipaSampleGensWord n d 2).bind_left (cont d)
-  have hsub : (Game.succProbability idealGame : ℝ) - 5 / (2 : ℝ) ^ n ≤
-      Game.succProbability (F.ipaStepSoundGame setup (fun _ => 0) F.zeroGensStepAdversary n) := by
-    have hpt := hclose {true}
-    simp only [PMF.toOuterMeasure_apply_singleton] at hpt
-    ennreal_to_real at hpt
-    push_cast [Game.coe_succProbability] at hpt ⊢; linarith
-  have hideal : ((M : ℝ≥0∞) ^ 2)⁻¹ ≤ idealGame true := by
-    refine Cslib.Probability.PMF.le_bind_apply_on_support _ fun d hd => ?_
-    have hinv : ((M : ℝ≥0∞) ^ 2)⁻¹ ≤ ((F.order d : ℝ≥0∞) ^ 2)⁻¹ :=
-      ENNReal.inv_le_inv.mpr (pow_le_pow_left₀ zero_le (Nat.cast_le.mpr (hM d hd)) 2)
-    refine hinv.trans ((F.prob_idealGens_g01_zero d).symm.trans_le ?_)
-    simp only [cont, PMF.bind_apply, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
-      zeroGensStepAdversary, ProbComp.eval_pure, PMF.pure_bind]
-    refine tsum_le_tsum fun gens => mul_le_mul_of_nonneg_left ?_ zero_le
-    by_cases hg : gens.g 0 = 0 ∧ gens.g 1 = 0
-    · obtain ⟨htr, hrel⟩ := F.zeroGensStep_wins_of_g01_eq_zero d (hq11 d hd) gens hg.1 hg.2
-      have hwin : ∃ gens' : IPAGens (ZMod (F.order d)) (F.Carrier d) 2,
-          gens'.toWord F d = gens.toWord F d ∧ F.ipaStepTranscriptsProp d 0 gens' _ ∧
-          (F.ipaExtractStepWord d 1 2 3 4 ⟨[1], [0]⟩ ⟨[2], [0]⟩ ⟨[3], [0]⟩
-            ⟨[0], [0]⟩).relation?.isSome = true := ⟨gens, rfl, htr, hrel⟩
-      simp [hg, hwin]
-    · simp [hg]
-  ennreal_to_real at hideal
-  rw [← Game.coe_succProbability] at hideal; rw [inv_pow]; linarith
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [ipaStepSoundGame, smallOrderStepAdversary] with ⟨d, hd, gw, hgw, rfl⟩
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  obtain ⟨gens, rfl, _, _, hu, _⟩ :=
+    F.mem_support_ipaSampleGensWord n d 2 (Nat.le_trans (by decide) (hq11 d hd)) hgw
+  obtain ⟨ha3, hver⟩ := F.smallOrderStep_verifies d (hq11 d hd) (hM d hd) gens hu
+  set trW := F.smallOrderStepTranscript M d (gens.toWord F d)
+  have hch (j : Fin 4) : (trW.challenges.getD j.val 0 : ZMod (F.order d)) =
+      (zeroGensStepChallenges (F.order d) (hq11 d hd) j).val := by
+    fin_cases j <;> simp [trW, smallOrderStepTranscript, zeroGensStepChallenges]
+  have hws (j : Fin 4) : (trW.witnesses.getD j.val ⟨[], []⟩).a.length = 2 ^ 0 ∧
+      (trW.witnesses.getD j.val ⟨[], []⟩).b.length = 2 ^ 0 := by
+    fin_cases j <;> simp [trW, smallOrderStepTranscript]
+  refine decide_eq_true ⟨gens, rfl, ⟨0, ⟨0, 0⟩, zeroGensStepChallenges (F.order d) (hq11 d hd),
+    zeroGensStep_sq_pairwise (hq11 d hd), rfl, rfl, rfl, rfl, hch, hws, hver⟩, ?_⟩
+  rw [F.ipaStepSound_relation_iff_not_exists_witness d gens 0 ⟨0, 0⟩ _
+    (zeroGensStep_sq_pairwise (hq11 d hd)) trW hch hws hver]
+  rintro ⟨w, _, hw⟩
+  have hnz (j : Fin 4) : ((j.val + 1 : ℕ) : ZMod (F.order d)) ≠ 0 := by
+    simpa [zeroGensStepChallenges] using (zeroGensStepChallenges (F.order d) (hq11 d hd) j).ne_zero
+  have heq (j : Fin 4) : ((j.val + 1 : ℕ) : ZMod (F.order d)) ^ 2 * w.a 0 + w.a 1 =
+      ((j.val + 1 : ℕ) : ZMod (F.order d)) *
+        (wordToWitness (F.order d) 1 (trW.witnesses.getD j.val ⟨[], []⟩)).a 0 := by
+    have hj := congrArg (fun u => ((j.val + 1 : ℕ) : ZMod (F.order d)) * u.a 0) (hw j).symm
+    simp only [ipaFoldWitness, leftHalf, rightHalf, leftIdx, rightIdx, zeroGensStepChallenges,
+      Units.val_inv_eq_inv_val, Units.val_mk0, Fin.val_zero, Nat.pow_zero, add_zero, Fin.mk_zero,
+      Fin.mk_one, mul_add, ← mul_assoc, mul_inv_cancel₀ (hnz j), one_mul] at hj
+    linear_combination hj
+  obtain ⟨h0, h1, h3⟩ : _ ∧ _ ∧ _ := ⟨heq 0, heq 1, heq 3⟩
+  simp only [trW, smallOrderStepTranscript, wordToWitness, Fin.val_zero, Fin.val_one,
+    List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+    Nat.cast_zero, mul_zero] at h0 h1
+  simp only [show (3 : Fin 4).val = 3 from rfl] at h3
+  have ha0 : w.a 0 = 0 := (mul_eq_zero.mp (by linear_combination h1 - h0 :
+    (3 : ZMod (F.order d)) * w.a 0 = 0)).resolve_left (by simpa using hnz 2)
+  exact ha3 ((mul_eq_zero.mp (by linear_combination -h3 + h0 + 15 * ha0 :
+    (4 : ZMod (F.order d)) * _ = 0)).resolve_left (by simpa using hnz 3))
 
-/-- **Constant-budget refutation for single-step IPA soundness:** when
-`ε < (M : ℝ)⁻¹ ^ 2 - 5 / 2 ^ n` for a setup with orders in `[11, M]`, `ipaStepSoundGame`
-cannot satisfy `Game.SuccWithin ... (fun _ _ => ε)`. -/
+/-- **Constant-budget refutation for single-step IPA soundness:** over any setup whose supported
+groups have prime order in `[11, M]`, `ipaStepSoundGame` cannot satisfy
+`Game.SuccWithin ... (fun _ _ => ε)` for any `ε < 1`. -/
 theorem not_ipaStepSound_succWithin_const (setup : ℕ → PMF F.Desc) {n M : ℕ}
     (hq11 : ∀ d ∈ (setup n).support, 11 ≤ F.order d)
-    (hM : ∀ d ∈ (setup n).support, F.order d ≤ M) {ε : ℝ≥0}
-    (hlt : (ε : ℝ) < (M : ℝ)⁻¹ ^ 2 - 5 / (2 : ℝ) ^ n) :
+    (hM : ∀ d ∈ (setup n).support, F.order d ≤ M) {ε : ℝ≥0} (hlt : ε < 1) :
     ¬ Game.SuccWithin (F.ipaStepSoundGame setup (fun _ => 0)) (WithinIPAStepControl F)
         (fun _ _ => ε) := by
   intro hsucc
-  obtain ⟨B, _, hB⟩ := F.isPPT_zeroGensStepAdversary.exists_withinIPAStepControl
-  have hbd := F.inv_sq_sub_le_succProbability_ipaStepSoundGame setup hq11 hM
-  have hlt_nn : ε < Game.succProbability
-      (F.ipaStepSoundGame setup (fun _ => 0) F.zeroGensStepAdversary n) := by
-    rw [← NNReal.coe_lt_coe]
-    exact hlt.trans_le hbd
-  exact hsucc.not_of_lt n B F.zeroGensStepAdversary (hB n) hlt_nn
+  obtain ⟨B, _, hB⟩ := (F.isPPT_smallOrderStepAdversary M).exists_withinIPAStepControl
+  have h1 := F.succProbability_ipaStepSoundGame_smallOrderStepAdversary setup M hq11 hM
+  exact hsucc.not_of_lt n B (F.smallOrderStepAdversary M) (hB n) (h1 ▸ hlt)
 
 /-- **Unconditional small-order target-predicated 1-round impossibility:** whenever every supported
 group at `n` has prime order `q ≤ 7`, at most `3` nonzero squares exist modulo `q`, so no 1-round
