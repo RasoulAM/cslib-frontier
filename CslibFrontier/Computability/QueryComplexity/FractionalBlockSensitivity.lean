@@ -134,6 +134,12 @@ theorem sum_le_fractionalBlockSensitivityAt {f : BooleanFunction n} {x : BitStri
   le_ciSup (f := fun w : {w : Block n → ℝ // IsFractionalBlockPacking f x w} => ∑ B, w.val B)
     (bddAbove_range_sum f x) ⟨w, hw⟩
 
+/-- A uniform upper bound on the total weight of feasible packings bounds `fbs_x(f)`. -/
+theorem fractionalBlockSensitivityAt_le {f : BooleanFunction n} {x : BitString n} {c : ℝ}
+    (h : ∀ w : Block n → ℝ, IsFractionalBlockPacking f x w → ∑ B, w B ≤ c) :
+    fractionalBlockSensitivityAt f x ≤ c :=
+  ciSup_le fun w => h w.val w.property
+
 /-- `fbs_x(f)` is nonnegative. -/
 theorem fractionalBlockSensitivityAt_nonneg (f : BooleanFunction n) (x : BitString n) :
     0 ≤ fractionalBlockSensitivityAt f x := by
@@ -158,12 +164,12 @@ theorem blockSensitivityAt_le_fractionalBlockSensitivityAt (f : BooleanFunction 
 theorem fractionalBlockSensitivityAt_le_certificateComplexityAt (f : BooleanFunction n)
     (x : BitString n) : fractionalBlockSensitivityAt f x ≤ certificateComplexityAt f x := by
   obtain ⟨S, hS, hcard⟩ := exists_isCertificate_card_eq f x
-  exact hcard ▸ ciSup_le fun w => sum_le_card_of_isCertificate w.property hS
+  exact hcard ▸ fractionalBlockSensitivityAt_le fun _ hw => sum_le_card_of_isCertificate hw hS
 
 /-- `fbs_x(f)` is at most the number of coordinates. -/
 theorem fractionalBlockSensitivityAt_le_card (f : BooleanFunction n) (x : BitString n) :
     fractionalBlockSensitivityAt f x ≤ n :=
-  ciSup_le fun w => sum_le_card_of_isFractionalBlockPacking w.property
+  fractionalBlockSensitivityAt_le fun _ hw => sum_le_card_of_isFractionalBlockPacking hw
 
 /-- The fractional block sensitivity of `f`, `fbs(f) = max_x fbs_x(f)`
 ([BrownCohenIrvingPiliourasChenLiXun2026, Definition A.6]). -/
@@ -201,8 +207,9 @@ theorem one_le_fractionalBlockSensitivityAt {f : BooleanFunction n} {x : BitStri
 theorem fractionalBlockSensitivityAt_eq_zero_iff (f : BooleanFunction n) (x : BitString n) :
     fractionalBlockSensitivityAt f x = 0 ↔ ∀ B : Block n, ¬ IsSensitiveBlock f x B := by
   refine ⟨fun h B hB => by linarith [one_le_fractionalBlockSensitivityAt hB], fun h => ?_⟩
-  refine le_antisymm (ciSup_le fun w => ?_) (fractionalBlockSensitivityAt_nonneg f x)
-  simp [w.property.2.1 _ (h _)]
+  refine le_antisymm (fractionalBlockSensitivityAt_le fun _ hw => ?_)
+    (fractionalBlockSensitivityAt_nonneg f x)
+  simp [hw.2.1 _ (h _)]
 
 /-- `p ∈ D_ε(z)` of [BrownCohenIrvingPiliourasChenLiXun2026, Definition 5.3]: under `p`, each
 coordinate differs from the one of `z` with probability at most `ε`. -/
@@ -277,7 +284,7 @@ theorem isMarginallyStableAt_iff_fractionalBlockSensitivityAt_le {ρ : ℝ≥0} 
     {z : BitString n} : IsMarginallyStableAt ρ f z ↔ fractionalBlockSensitivityAt f z ≤ ρ := by
   constructor
   · intro h
-    refine ciSup_le fun ⟨w, hw⟩ => ?_
+    refine fractionalBlockSensitivityAt_le fun w hw => ?_
     rcases (Finset.sum_nonneg fun B _ => hw.1 B : 0 ≤ ∑ B, w B).eq_or_lt with h0 | hpos
     · exact h0 ▸ ρ.coe_nonneg
     set W := ∑ B, w B
