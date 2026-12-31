@@ -201,6 +201,12 @@ Import `CslibFrontier.Algorithms.Lean.MaxFlow.Hungarian` ([CslibFrontier/Algorit
 
 Egerváry's theorem is available without running the word-RAM machine. `exists_isMinCostPerfectMatching_potential_eq` gives the integral form. `isMinCostPerfectMatching_iff_exists_potential` gives the min–max form, and `exists_perm_assignment` the permutation form. The weak-duality and complementary-slackness lemmas in [CslibFrontier/Algorithms/Lean/MaxFlow/WeightedMatching.lean](https://github.com/cslib-community/cslib-frontier/blob/e7168f55f5272bdf089624018a5d170962e6e878/CslibFrontier/Algorithms/Lean/MaxFlow/WeightedMatching.lean) are stated for arbitrary graphs and arbitrary matchings, for reuse by minimum-cost flow. The [checked client](https://github.com/cslib-community/cslib-frontier/blob/e7168f55f5272bdf089624018a5d170962e6e878/CslibFrontierTests/Hungarian.lean) evaluates complete pure and word-RAM runs, including an instance where greedy fails and one with negative costs requiring dual adjustments, checks the optimum against all permutations of a `3 × 3` instance, verifies the dual certificates independently, and exercises `executesList_assignment` and `executes_minCost`.
 
+For the [tropical determinant](../sources/tropical-geometry.md#maclagansturmfels2014), import [Assignment/Tropical.lean](../../CslibFrontier/Algorithms/Lean/Assignment/Tropical.lean) and open `Cslib.Algorithms.Lean.Assignment`.
+The entry at row `i` and column `j` of `tropicalCostMatrix c` is the finite cost `c (i, j)` in the min-plus semiring.
+For integer costs, `permanent_eq_hungarian` identifies its permanent with the cost returned by the Hungarian method.
+By `isTropicallySingular_iff_hungarian`, a second perfect matching with the same cost certifies singularity.
+The solver supplies one optimum and does not decide uniqueness.
+
 ## General matching: Berge's lemma and the Tutte–Berge formula
 
 These results are about matchings in arbitrary finite graphs, not necessarily bipartite. They are stated on Mathlib's `SimpleGraph` and `SimpleGraph.Subgraph.IsMatching`, not on the bipartite `L × R → Bool` model above. This mathematical layer is complemented by the native unweighted endpoint below.
