@@ -27,8 +27,9 @@ catalytic-step model of `CatalyticSpace.lean`, following [KouckyMertzPyneSami202
   sequence of length `≥ T` halts (absolute halting on all branches, matching
   `Cslib.Complexity.BPL`), every halted branch restores tape `Fin.last k` identically to
   `catalyticTape τ`, and the fraction of accepting coin strings satisfies `≥ 2/3` vs `≤ 1/3`.
-- `CBPSPACE` enforces the addressability side condition `∀ n, c n ≤ 2 ^ s n` of
-  [KouckyMertzPyneSami2025] (arXiv:2504.08444v1, §2, Definition 1), matching `CSPACE`.
+- `CBPSPACE` enforces `Cslib.Complexity.AdmissibleCatalystBound s c` (`∀ n, c n ≤ 2 ^ s n`
+  together with `O(s)`-space computability of `c`, [KouckyMertzPyneSami2025], arXiv:2504.08444v1,
+  §2, Definition 1), closing the non-uniform endmarker advice channel and matching `CSPACE`.
 - Establishes the foundational inclusions `CSPACE ⊆ CBPSPACE`, `CL ⊆ CBPL`, and `BPL ⊆ CBPL` (by
   composing `BPL_subset_CL` with `CL_subset_CBPL`). The reverse collapse `CL = CBPL` is proved in
   `CslibFrontier.Computability.Complexity.Classes.CatalyticSpace.CompressOrCompute`.
@@ -90,8 +91,10 @@ to `catalyticTape τ`. -/
   (∀ coins : List Bool, (M.stepCoins coins c0).Halted →
     (M.stepCoins coins c0).workTapes (Fin.last k) = catalyticTape τ)
 
-/-- Bounded two-sided-error (`≥ 2/3` vs `≤ 1/3`) randomized catalytic decidability on native
-`MultiTapePTM` ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §2, Definitions 1–2). -/
+/-- Low-level bounded two-sided-error (`≥ 2/3` vs `≤ 1/3`) randomized catalytic decidability on
+native `MultiTapePTM` ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §2, Definitions 1-2). Because
+`catalyticTape` marks cells outside `[0, c a)` with blank (`none`) endmarkers, uniformity of `c` is
+enforced at the class level via `Cslib.Complexity.AdmissibleCatalystBound`. -/
 @[expose] def DecidesCatalyticallyBP {α : Type} {k : ℕ} {State : Type}
     (M : MultiTapePTM (k + 1) Bool State) (enc : α ↪ List Bool) (A : Set α)
     (s c : α → ℕ) : Prop :=
@@ -106,10 +109,11 @@ namespace Cslib.Complexity
 
 open CatalyticStep _root_.Turing _root_.Turing.MultiTapeTM
 
-/-- Bounded two-sided-error randomized catalytic space `CBPSPACE(s, c)` with the `c ≤ 2^s`
-addressability bound ([KouckyMertzPyneSami2025], arXiv:2504.08444v1, §2, Definitions 1–3). -/
+/-- Bounded two-sided-error randomized catalytic space `CBPSPACE(s, c)` with
+`AdmissibleCatalystBound s c` (`∀ n, c n ≤ 2 ^ s n` and `O(s)`-space computability of `c`,
+[KouckyMertzPyneSami2025], arXiv:2504.08444v1, §2, Definitions 1-3). -/
 @[expose] def CBPSPACE {α : Type} (enc : α ↪ List Bool) (s c : ℕ → ℕ) : Set (Set α) :=
-  {A | (∀ n, c n ≤ 2 ^ s n) ∧
+  {A | AdmissibleCatalystBound s c ∧
     ∃ (k : ℕ) (State : Type) (_ : Finite State) (M : MultiTapePTM (k + 1) Bool State),
       DecidesCatalyticallyBP M enc A (fun a => s (enc a).length) (fun a => c (enc a).length)}
 
@@ -125,7 +129,7 @@ Every branch halts within a finite bound `T` (absolute halting, matching
 private example {α : Type} {enc : α ↪ List Bool} :
     CBPSPACE enc (fun _ => 0) (fun _ => 2) = ∅ :=
   Set.eq_empty_iff_forall_notMem.mpr fun _ h => by
-    have : 2 ≤ 2 ^ 0 := h.1 0
+    have : 2 ≤ 2 ^ 0 := h.1.addr 0
     omega
 
 /-! ### Foundational inclusions (`CSPACE ⊆ CBPSPACE`, `CL ⊆ CBPL`, `BPL ⊆ CBPL`) -/

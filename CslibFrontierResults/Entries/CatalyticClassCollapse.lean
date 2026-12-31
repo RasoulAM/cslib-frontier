@@ -24,20 +24,18 @@ register_result "kmps-catalytic-savitch" where
         §3.1 derivation (printed pp. 4–5 / PDF pp. 5–6)" }
   ]
   theorems := [Cslib.Complexity.CNSPACE_subset_CSPACE_sq]
-  review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet primary-source check PASS by codex-source-edemaine-18671 \
-    (under edemaine) at commit 1953c736cafe81295202de183e78c4507db4bca4 against \
-    KouckyMertzPyneSami2025 (arXiv:2504.08444v1); \
-    https://github.com/cslib-community/cslib-frontier/pull/18671#pullrequestreview-6428648718. \
-    Agent review is not human review."
+  review := .recorded
   scope := "Native finite-state binary-alphabet multi-tape catalytic classes CNSPACE and CSPACE \
     over any injective encoding enc : α ↪ List Bool (specializing to binary languages at \
     enc = id), with arbitrary initial binary catalyst of length c(n), universal branchwise halting \
-    and exact bit-for-bit catalyst restoration, and c(n) ≤ 2 ^ s(n) supplied by CNSPACE \
-    membership. Holds for all s, c : ℕ → ℕ with Nat.log2 n ≤ s n ≤ c n without any \
-    space-constructibility assumption, yielding deterministic CSPACE bounds D * (s n + 1) ^ 2 \
-    clean space and D_c * (c n + 1) catalyst space (additive +1 handles n = 0, 1). Derived via \
-    CNSPACE_subset_CPrSPACE composed with CPrSPACE_subset_CSPACE_sq."
+    and exact bit-for-bit catalyst restoration, and AdmissibleCatalystBound s c (addressability \
+    c(n) ≤ 2 ^ s(n) and O(s)-space computability of c, closing the non-uniform endmarker advice \
+    channel) supplied by CNSPACE membership. Holds for all s, c : ℕ → ℕ with \
+    Nat.log2 n ≤ s n ≤ c n without any space-constructibility assumption on s, yielding \
+    deterministic CSPACE bounds D * (s n + 1) ^ 2 clean space and D_c * (c n + 1) catalyst space \
+    (additive +1 handles n = 0, 1; larger admissible catalysts follow via \
+    CNSPACE_subset_CSPACE_sq_of_le). Derived via CNSPACE_subset_CPrSPACE composed with \
+    CPrSPACE_subset_CSPACE_sq."
 
 register_result "kmps-catalytic-immerman-szelepcsenyi" where
   title := "Catalytic Immerman–Szelepcsényi theorem: coCNSPACE(s, c) ⊆ CNSPACE(O(s), O(c))"
@@ -50,20 +48,17 @@ register_result "kmps-catalytic-immerman-szelepcsenyi" where
   ]
   theorems := [Cslib.Complexity.coCNSPACE_subset_CNSPACE]
   corollaries := [Cslib.Complexity.CNSPACE_subset_coCNSPACE]
-  review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet primary-source check PASS by codex-source-edemaine-18671 \
-    (under edemaine) at commit 1953c736cafe81295202de183e78c4507db4bca4 against \
-    KouckyMertzPyneSami2025 (arXiv:2504.08444v1); \
-    https://github.com/cslib-community/cslib-frontier/pull/18671#pullrequestreview-6428648718. \
-    Agent review is not human review."
+  review := .recorded
   scope := "Native finite-state binary-alphabet multi-tape nondeterministic catalytic classes \
     coCNSPACE and CNSPACE over any injective encoding enc : α ↪ List Bool, with arbitrary initial \
     binary catalyst of length c(n), universal branchwise halting and exact bit-for-bit catalyst \
-    restoration on every nondeterministic path, and c(n) ≤ 2 ^ s(n) supplied by input class \
-    membership. Holds for all s, c : ℕ → ℕ with Nat.log2 n ≤ s n ≤ c n without any \
-    space-constructibility assumption, yielding clean space D * (s n + 1) and catalyst space \
-    D_c * (c n + 1). Corollary CNSPACE_subset_coCNSPACE obtains the reverse containment by \
-    applying Theorem 4 to Aᶜ."
+    restoration on every nondeterministic path, and AdmissibleCatalystBound s c (addressability \
+    c(n) ≤ 2 ^ s(n) and O(s)-space computability of c, closing the non-uniform endmarker advice \
+    channel) supplied by input class membership. Holds for all s, c : ℕ → ℕ with \
+    Nat.log2 n ≤ s n ≤ c n without any space-constructibility assumption on s, yielding clean \
+    space D * (s n + 1) and catalyst space D_c * (c n + 1) (larger admissible catalysts follow via \
+    coCNSPACE_subset_CNSPACE_of_le and CNSPACE_subset_coCNSPACE_of_le). Corollary \
+    CNSPACE_subset_coCNSPACE obtains the reverse containment by applying Theorem 4 to Aᶜ."
 
 register_result "kmps-catalytic-bcp" where
   title := "Catalytic Borodin–Cook–Pippenger theorem: CPrSPACE(s, c) ⊆ CSPACE(O(s^2), O(c))"
@@ -75,19 +70,17 @@ register_result "kmps-catalytic-bcp" where
         §3.1 derivation (printed pp. 4–5 / PDF pp. 5–6)" }
   ]
   theorems := [Cslib.Complexity.CPrSPACE_subset_CSPACE_sq]
-  review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet primary-source check PASS by codex-source-edemaine-18671 \
-    (under edemaine) at commit 1953c736cafe81295202de183e78c4507db4bca4 against \
-    KouckyMertzPyneSami2025 (arXiv:2504.08444v1); \
-    https://github.com/cslib-community/cslib-frontier/pull/18671#pullrequestreview-6428648718. \
-    Agent review is not human review."
+  review := .recorded
   scope := "Native finite-state binary-alphabet multi-tape unbounded-error randomized catalytic \
     class CPrSPACE and deterministic CSPACE over any injective encoding enc : α ↪ List Bool, \
     with arbitrary initial binary catalyst of length c(n), universal branchwise halting and exact \
-    bit-for-bit catalyst restoration, and c(n) ≤ 2 ^ s(n) supplied by CPrSPACE membership. Holds \
-    for all s, c : ℕ → ℕ with Nat.log2 n ≤ s n ≤ c n without any space-constructibility \
-    assumption, yielding deterministic clean space D * (s n + 1) ^ 2 and catalyst space \
-    D_c * (c n + 1). Tie-rule convention: CPrSPACE (CPrL.lean) uses strict acceptance probability \
-    p > 1/2 on yes instances and p ≤ 1/2 on no instances (ties reject), whereas KMPS §2 \
-    Definition 2 requires strict > 1/2 correctness probability on both sides; Lean's larger \
-    admitted class makes the inclusion into CSPACE(O(s^2), O(c)) at least as strong."
+    bit-for-bit catalyst restoration, and AdmissibleCatalystBound s c (addressability \
+    c(n) ≤ 2 ^ s(n) and O(s)-space computability of c, closing the non-uniform endmarker advice \
+    channel) supplied by CPrSPACE membership. Holds for all s, c : ℕ → ℕ with \
+    Nat.log2 n ≤ s n ≤ c n without any space-constructibility assumption on s, yielding \
+    deterministic clean space D * (s n + 1) ^ 2 and catalyst space D_c * (c n + 1) (larger \
+    admissible catalysts follow via CPrSPACE_subset_CSPACE_sq_of_le). Tie-rule convention: \
+    CPrSPACE (CPrL.lean) uses strict acceptance probability p > 1/2 on yes instances and p ≤ 1/2 \
+    on no instances (ties reject), whereas KMPS §2 Definition 2 requires strict > 1/2 correctness \
+    probability on both sides; Lean's larger admitted class makes the inclusion into \
+    CSPACE(O(s^2), O(c)) at least as strong."

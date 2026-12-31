@@ -8,8 +8,12 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Catalytic.TransparentProgram
+import CslibFrontier.Computability.Complexity.Classes.CatalyticSpace.BCP
+import CslibFrontier.Computability.Complexity.Classes.CatalyticSpace.ImmermanSzelepcsenyi
 import CslibFrontier.Computability.Complexity.Classes.CatalyticSpace.MatrixPowering
 import CslibFrontier.Computability.Complexity.Problems.STCON
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 
 /-!
 # Catalytic Space Concrete Witnesses
@@ -311,3 +315,79 @@ example : ¬ IsBinaryCatalytic 1 (catalyticTape [true, false]) 0 := by
   simp [catalyticTape] at h1
 
 end CslibFrontierTests.Computability.Complexity.Classes.CatalyticSpace.StepModel
+
+namespace CslibFrontierTests.Computability.Complexity.Classes.CatalyticSpace.CatalystMonotonicity
+
+open Cslib.Complexity Cslib.Complexity.CatalyticStep Turing Turing.MultiTapeTM
+
+private theorem empty_mem_CSPACE_of_admissible {s c : ℕ → ℕ}
+    (hc : AdmissibleCatalystBound s c) : (∅ : Set (List Bool)) ∈ CSPACE encBits s c := by
+  let tm : MultiTapeTM 0 Bool Unit :=
+    MultiTapeTM.ofTr () fun _ _ _ => ⟨0, Fin.elim0, some false, none⟩
+  refine mem_CSPACE_of_decidableInTimeAndSpace (t := fun _ => 1) hc
+    ⟨0, Unit, inferInstance, tm, fun w => ?_⟩
+  have hstep : tm.step (tm.initCfg w) = { tm.initCfg w with state := none, output := [false] } := by
+    rw [step_of_state rfl, tr_ofTr]
+    exact Cfg.ext rfl (by simp [Action.apply, MultiTapeNTM.initCfg]) (funext fun i => i.elim0)
+      (funext fun i => i.elim0) rfl
+  refine computesInTimeAndSpace_iff_exists_runPath.mpr
+    ⟨.ofDeterministic tm (tm.initCfg w) 1, rfl, ?_, ?_, le_rfl, ?_⟩
+  · change (tm.step (tm.initCfg w)).Halted
+    rw [hstep]
+  · change (tm.step (tm.initCfg w)).output = [MultiTapeTM.indicator (∅ : Set (List Bool)) w]
+    rw [hstep]
+    simp [MultiTapeTM.indicator]
+  · simp [MultiTapeNTM.RunPath.space]
+
+/-- Concrete monotonicity and larger-catalyst collapse witnesses: exercises `CNSPACE_mono_catalyst`,
+`CPrSPACE_subset_CSPACE_sq_of_le`, `CNSPACE_subset_CSPACE_sq_of_le`,
+`coCNSPACE_subset_CNSPACE_of_le`, and `CNSPACE_subset_coCNSPACE_of_le` on the inhabited witness
+`∅ ∈ CSPACE encBits (fun n => n + 1) (fun n => 2 ^ n)`, including direct instantiation at a
+strictly larger admissible catalyst `(D_c + 1) * (2 ^ n + 1)`. -/
+example :
+    (∃ D : ℕ, (∅ : Set (List Bool)) ∈ CNSPACE encBits (fun n => D * (n + 2)) (fun n => 2 ^ n)) ∧
+    (∃ D D_c : ℕ, (∅ : Set (List Bool)) ∈
+      CSPACE encBits (fun n => D * (n + 2) ^ 2) (fun n => (D_c + 1) * (2 ^ n + 1))) ∧
+    (∃ D D_c : ℕ, (∅ : Set (List Bool)) ∈
+      CSPACE encBits (fun n => D * (n + 2) ^ 2) (fun n => (D_c + 2) * (2 ^ n + 1))) ∧
+    (∃ D D_c : ℕ, (∅ : Set (List Bool)) ∈
+      CNSPACE encBits (fun n => D * (n + 2)) (fun n => (D_c + 1) * (2 ^ n + 1))) ∧
+    (∃ D D_c : ℕ, (∅ : Set (List Bool)) ∈
+      coCNSPACE encBits (fun n => D * (n + 2)) (fun n => (D_c + 1) * (2 ^ n + 1))) := by
+  have h2pow : AdmissibleCatalystBound (fun n => n + 1) (fun n => 2 ^ n) :=
+    ⟨fun n => Nat.pow_le_pow_right (by decide) (Nat.le_succ n),
+      ComputableInSpaceWithOutput.budget_twoPow
+        ((inputLength_inSpace encBits).mono_le fun x =>
+          Nat.add_le_add_right (Nat.log2_le_self x.length) 1)
+        (BigOLe.of_le fun x => Nat.le_succ x.length)⟩
+  have hlog : ∀ n, Nat.log2 n ≤ n + 1 := fun n => (Nat.log2_le_self n).trans (Nat.le_succ n)
+  have hsc : ∀ n, n + 1 ≤ 2 ^ n := fun _ => Nat.lt_two_pow_self
+  have hbase : (∅ : Set (List Bool)) ∈ CNSPACE encBits (fun n => n + 1) (fun _ => 1) :=
+    CSPACE_subset_CNSPACE (empty_mem_CSPACE_of_admissible
+      (AdmissibleCatalystBound.const fun _ => Nat.one_le_two_pow))
+  have htwo : (∅ : Set (List Bool)) ∈ CSPACE encBits (fun n => n + 1) (fun n => 2 ^ n) :=
+    empty_mem_CSPACE_of_admissible h2pow
+  obtain ⟨D, hmono⟩ := CNSPACE_mono_catalyst (enc := encBits) (s := fun n => n + 1)
+    (c₁ := fun _ => 1) (c₂ := fun n => 2 ^ n) (fun _ => Nat.one_le_two_pow) h2pow
+  obtain ⟨Dc1, hof1⟩ := CPrSPACE_subset_CSPACE_sq_of_le hlog hsc
+    (CNSPACE_subset_CPrSPACE (CSPACE_subset_CNSPACE htwo))
+  obtain ⟨D1, hmem1⟩ := hof1 (Dc1 + 3) (fun n => (Dc1 + 1) * (2 ^ n + 1))
+    (fun n => Nat.mul_le_mul_right _ (Nat.le_succ Dc1))
+    (h2pow.affine_succ fun n =>
+      Nat.mul_le_mul_left (Dc1 + 3) (by nlinarith : n + 2 ≤ (n + 2) ^ 2))
+  obtain ⟨Dc2, hof2⟩ := CNSPACE_subset_CSPACE_sq_of_le hlog hsc (CSPACE_subset_CNSPACE htwo)
+  obtain ⟨D2, hmem2⟩ := hof2 (Dc2 + 4) (fun n => (Dc2 + 2) * (2 ^ n + 1))
+    (fun n => Nat.mul_le_mul_right _ (by omega))
+    (h2pow.affine_succ fun n =>
+      Nat.mul_le_mul_left (Dc2 + 4) (by nlinarith : n + 2 ≤ (n + 2) ^ 2))
+  obtain ⟨Dc3, hof3⟩ := coCNSPACE_subset_CNSPACE_of_le hlog hsc (CSPACE_subset_coCNSPACE htwo)
+  obtain ⟨D3, hmem3⟩ := hof3 (Dc3 + 3) (fun n => (Dc3 + 1) * (2 ^ n + 1))
+    (fun n => Nat.mul_le_mul_right _ (Nat.le_succ Dc3))
+    (h2pow.affine_succ fun _ => le_rfl)
+  obtain ⟨Dc4, hof4⟩ := CNSPACE_subset_coCNSPACE_of_le hlog hsc (CSPACE_subset_CNSPACE htwo)
+  obtain ⟨D4, hmem4⟩ := hof4 (Dc4 + 3) (fun n => (Dc4 + 1) * (2 ^ n + 1))
+    (fun n => Nat.mul_le_mul_right _ (Nat.le_succ Dc4))
+    (h2pow.affine_succ fun _ => le_rfl)
+  exact ⟨⟨D, hmono hbase⟩, ⟨D1, Dc1, hmem1⟩, ⟨D2, Dc2, hmem2⟩, ⟨D3, Dc3, hmem3⟩, ⟨D4, Dc4, hmem4⟩⟩
+
+end CslibFrontierTests.Computability.Complexity.Classes.CatalyticSpace.CatalystMonotonicity

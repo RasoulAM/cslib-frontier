@@ -760,7 +760,7 @@ theorem kmpsExtMachine_mem_CSPACE {α Extra : Type} {enc : α ↪ List Bool}
           (mach.initCfg (enc a) τ)
           { state := none, out := some (open scoped Classical in decide (a ∈ A)),
             inPos := inP, catTape := catalyticTape τ, catPos := (catP : ℤ) }) :
-    ∃ D : ℕ, ∀ (sSim : ℕ → ℕ), (∀ n, D * (L n + 1) ≤ sSim n) → (∀ n, cTot n ≤ 2 ^ sSim n) →
+    ∃ D : ℕ, ∀ (sSim : ℕ → ℕ), (∀ n, D * (L n + 1) ≤ sSim n) → AdmissibleCatalystBound sSim cTot →
       A ∈ CSPACE enc sSim cTot := by
   obtain ⟨D, _, _, _, K, State, hFin, tm, htm⟩ :=
     mach.exists_decider_in_time_and_space (encS := encProd eKMPSState encEx) hstep
@@ -781,7 +781,7 @@ theorem kmpsExtMachine_mem_CSPACE {α Extra : Type} {enc : α ↪ List Bool}
 theorem kmpsExtMachine_mem_CSPACE_sq {α Extra : Type} {enc : α ↪ List Bool}
     (encEx : Extra ↪ List Bool) (mach : CatalyticStepMachine (KMPSState × Extra))
     {A : Set α} {s c L : ℕ → ℕ} {D_c A_L : ℕ}
-    (haddr : ∀ n, c n ≤ 2 ^ s n)
+    (haddr : AdmissibleCatalystBound s c)
     (hL : ∀ n, L n + 1 ≤ A_L * (s n + 1) ^ 2)
     (hstep : ComputableInSpaceWithOutput mach.step
       (encStepInput (encProd eKMPSState encEx)) (encStepAction (encProd eKMPSState encEx))
@@ -797,11 +797,14 @@ theorem kmpsExtMachine_mem_CSPACE_sq {α Extra : Type} {enc : α ↪ List Bool}
   obtain ⟨D0, hD0⟩ := kmpsExtMachine_mem_CSPACE (enc := enc) (A := A) (L := L)
     (cTot := fun n => D_c * (c n + 1)) encEx mach hstep hreach
   let D_final := D0 * A_L + D_c + 2
-  refine ⟨D_final, hD0 (fun n => D_final * (s n + 1) ^ 2) (fun n => ?_) (fun n => ?_)⟩
-  · have := hL n; dsimp only [D_final]; nlinarith
+  refine ⟨D_final, hD0 (fun n => D_final * (s n + 1) ^ 2) (fun n => ?_)
+    (haddr.affine_succ fun n => ?_)⟩
+  · have := hL n
+    dsimp only [D_final]
+    nlinarith
   · have hsq : s n + 1 ≤ (s n + 1) ^ 2 := by nlinarith
-    have hexp : (D_c + 2) * (s n + 1) ≤ D_final * (s n + 1) ^ 2 :=
-      Nat.mul_le_mul (by dsimp only [D_final]; omega) hsq
-    exact (kmpsGenCatFactor_addr D_c haddr n).trans (Nat.pow_le_pow_right (by decide) hexp)
+    exact Nat.mul_le_mul (by
+      dsimp only [D_final]
+      omega) hsq
 
 end Cslib.Complexity.CatalyticStep

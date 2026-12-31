@@ -7,18 +7,27 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Complexity.Classes.CatalyticSpace
-import Mathlib.Tactic.NormNum
+import CslibFrontier.Computability.Complexity.Classes.CatalyticSpace.CPrL
+import CslibFrontier.Computability.Complexity.Classes.CatalyticSpace.StepMachine
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 
 /-!
-# Checked catalytic runs and addressability boundary witnesses
+# Checked catalytic runs, admissibility, and boundary witnesses
 
-Tests the canonical `Cslib.Complexity.{CSPACE, CL}` and `Cslib.Complexity.CatalyticStep` model:
+Tests the canonical `Cslib.Complexity.{CSPACE, CL, CNSPACE, CPrSPACE}` and
+`Cslib.Complexity.CatalyticStep` model:
 * active catalyst mutation and restoration (`flipRestore`) at the tight `c = 1 = 2 ^ 0` boundary,
 * failure when restoration is omitted (`flipNoRestore`),
 * separation at the `c ≤ 2 ^ s` addressability boundary (`trivialReject` satisfies
   `DecidesCatalytically` at `(s = 0, c = 2)`, yet `CSPACE` is empty whenever `c n > 2 ^ s n`
-  while nonempty at the tight holding boundaries `(s = 0, c = 1)` and `(s = 1, c = 2)`), and
+  while nonempty at the tight holding boundaries `(s = 0, c = 1)` and `(s = 1, c = 2)`),
+* positive admissibility and soundness witnesses (polynomial and exponential `2 ^ n` catalyst
+  bounds, `CSPACE_subset_DSPACE`, and `CSPACE_mono_catalyst`),
+* negative separation witnesses showing non-`O(s)`-space-computable catalyst lengths yield empty
+  `CSPACE`, `CNSPACE`, and `CPrSPACE` classes (including an unconditional Cantor diagonalization
+  witness `H : ℕ → Bool` whose bound satisfies `2 * (n + 3) + (H n).toNat ≤ 2 ^ (n + 3)` and
+  `DecidesCatalytically` yet yields empty catalytic classes), and
 * cell-occupancy boundaries of `catalyticTape`.
 -/
 
@@ -118,7 +127,8 @@ private theorem flipRestore_iter (a b : Bool) :
 `{b : Bool | b = true}` at the tight `c = 1 = 2 ^ 0` addressability boundary. -/
 private theorem flipRestore_mem_CSPACE :
     {b : Bool | b = true} ∈ CSPACE encBool (fun _ => 0) (fun _ => 1) := by
-  refine ⟨fun _ => by norm_num, 0, Option Bool, inferInstance, flipRestore, fun a τ hτ => ?_⟩
+  refine ⟨AdmissibleCatalystBound.const (fun _ => by norm_num),
+    0, Option Bool, inferInstance, flipRestore, fun a τ hτ => ?_⟩
   obtain ⟨b, rfl⟩ := List.length_eq_one_iff.mp hτ
   refine ⟨fun _ i => Fin.elim0 i, fun t => ?_, 2, ?_, ?_, ?_⟩
   · change IsBinaryCatalytic 1
@@ -252,15 +262,196 @@ example :
       (∅ : Set (List Bool)) ∈ CSPACE encBits (fun _ => 1) (fun _ => 2) := by
   have hempty : CSPACE encBits (fun _ => 0) (fun _ => 2) = ∅ :=
     Set.eq_empty_iff_forall_notMem.mpr fun _ h => by
-      have : 2 ≤ 2 ^ 0 := h.1 0
+      have : 2 ≤ 2 ^ 0 := h.1.addr 0
       omega
   refine ⟨trivialReject_decides _ _, ?_, hempty, ?_, ?_⟩
   · rw [hempty]
     exact Set.notMem_empty _
-  · exact ⟨fun _ => by norm_num, 0, Unit, inferInstance, trivialReject,
-      trivialReject_decides _ _⟩
-  · exact ⟨fun _ => by norm_num, 0, Unit, inferInstance, trivialReject,
-      trivialReject_decides _ _⟩
+  · exact ⟨AdmissibleCatalystBound.const (fun _ => by norm_num), 0, Unit, inferInstance,
+      trivialReject, trivialReject_decides _ _⟩
+  · exact ⟨AdmissibleCatalystBound.const (fun _ => by norm_num), 0, Unit, inferInstance,
+      trivialReject, trivialReject_decides _ _⟩
+
+/-- Exponential catalyst admissibility witness: `c(n) = 2 ^ n` is admissible for clean space
+`s(n) = n + 1`. -/
+private theorem admissible_twoPow :
+    AdmissibleCatalystBound (fun n => n + 1) (fun n => 2 ^ n) := by
+  refine ⟨fun n => Nat.pow_le_pow_right (by decide) (Nat.le_succ n), ?_⟩
+  have hlen : ComputableInSpaceWithOutput (fun x : List Bool => x.length) encBits encNat
+      (fun x => x.length + 1) :=
+    (inputLength_inSpace encBits).mono_le fun x =>
+      Nat.add_le_add_right (Nat.log2_le_self x.length) 1
+  exact ComputableInSpaceWithOutput.budget_twoPow hlen (BigOLe.of_le fun x => Nat.le_succ x.length)
+
+/-- Positive admissibility and soundness witnesses: polynomial (`n ^ 2 + 1`) and exponential
+(`2 ^ n`) catalysts are admissible, `CSPACE_subset_DSPACE` places `flipRestore`'s language into
+`DSPACE`, and `CSPACE_mono_catalyst` lifts `∅` from a 1-bit catalyst to a `2 ^ n`-bit catalyst. -/
+example :
+    (∃ d : ℕ, (∅ : Set (List Bool)) ∈
+      CSPACE encBits (fun n => d * (Nat.log2 n + 1)) (fun n => n ^ 2 + 1)) ∧
+    (∅ : Set (List Bool)) ∈ CSPACE encBits (fun n => n + 1) (fun n => 2 ^ n) ∧
+    ({b : Bool | b = true} ∈ DSPACE encBool (fun _ => 0 + 1)) ∧
+    (∃ D : ℕ, (∅ : Set (List Bool)) ∈ CSPACE encBits (fun n => D * (n + 2)) (fun n => 2 ^ n)) := by
+  obtain ⟨d, hpoly⟩ := AdmissibleCatalystBound.of_poly_log (Polynomial.X ^ 2 + 1)
+  have hbase : (∅ : Set (List Bool)) ∈ CSPACE encBits (fun n => n + 1) (fun _ => 1) :=
+    ⟨AdmissibleCatalystBound.const (fun _ => Nat.one_le_two_pow), 0, Unit, inferInstance,
+      trivialReject, trivialReject_decides _ _⟩
+  obtain ⟨D, hmono⟩ := CSPACE_mono_catalyst (enc := encBits) (s := fun n => n + 1)
+    (c₁ := fun _ => 1) (c₂ := fun n => 2 ^ n) (fun _ => Nat.one_le_two_pow) admissible_twoPow
+  refine ⟨⟨d, ?_, 0, Unit, inferInstance, trivialReject, trivialReject_decides _ _⟩,
+    ⟨admissible_twoPow, 0, Unit, inferInstance, trivialReject, trivialReject_decides _ _⟩,
+    CSPACE_subset_DSPACE flipRestore_mem_CSPACE, ⟨D, hmono hbase⟩⟩
+  simpa only [Polynomial.eval_add, Polynomial.eval_pow, Polynomial.eval_X, Polynomial.eval_one]
+    using hpoly
+
+/-- Negative uniformity check: whenever `c` is not `O(s)`-space computable, `DecidesCatalytically`
+still holds for `trivialReject`, yet `CSPACE`, `CNSPACE`, and `CPrSPACE` are all empty. -/
+example (s c : ℕ → ℕ)
+    (hnc : ¬ ComputableInSpaceWithOutput (fun x : List Bool => c x.length) encBits encNat
+      (fun x => s x.length)) :
+    DecidesCatalytically trivialReject encBits ∅ (fun w => s w.length) (fun w => c w.length) ∧
+      CSPACE encBits s c = ∅ ∧ CNSPACE encBits s c = ∅ ∧ CPrSPACE encBits s c = ∅ :=
+  ⟨trivialReject_decides _ _,
+    Set.eq_empty_iff_forall_notMem.mpr fun _ h => hnc h.1.computable,
+    Set.eq_empty_iff_forall_notMem.mpr fun _ h => hnc h.1.computable,
+    Set.eq_empty_iff_forall_notMem.mpr fun _ h => hnc h.1.computable⟩
+
+private def signToFin : SignType → Fin 3
+  | .neg => 0
+  | .zero => 1
+  | .pos => 2
+
+private theorem signToFin_injective : Function.Injective signToFin := by
+  rintro (_ | _ | _) (_ | _ | _) h <;> first | rfl | exact absurd h (by decide)
+
+private noncomputable def tmKey {k m : ℕ} (tm : MultiTapeTM k Bool (Fin m)) :
+    Fin m × (Fin m → Option Bool → (Fin k → Option Bool) →
+      Fin 3 × (Fin k → Option (Option Bool) × Fin 3) × Option Bool × Option (Fin m)) :=
+  (tm.q₀, fun q inp work =>
+    let a := tm.tr q inp work
+    (signToFin a.inputTape, fun i => ((a.workTapes i).1, signToFin (a.workTapes i).2),
+      a.output, a.state))
+
+private theorem tmKey_injective {k m : ℕ} : Function.Injective (@tmKey k m) := by
+  rintro ⟨⟨q₁, Tr₁⟩, hdet₁⟩ ⟨⟨q₂, Tr₂⟩, hdet₂⟩ h
+  have hq : q₁ = q₂ := congrArg Prod.fst h
+  have htr : ∀ q inp work,
+      MultiTapeTM.tr ⟨⟨q₁, Tr₁⟩, hdet₁⟩ q inp work =
+      MultiTapeTM.tr ⟨⟨q₂, Tr₂⟩, hdet₂⟩ q inp work := by
+    intro q inp work
+    have ha := congrFun (congrFun (congrFun (congrArg Prod.snd h) q) inp) work
+    rcases h1 : MultiTapeTM.tr ⟨⟨q₁, Tr₁⟩, hdet₁⟩ q inp work with ⟨i₁, w₁, o₁, s₁⟩
+    rcases h2 : MultiTapeTM.tr ⟨⟨q₂, Tr₂⟩, hdet₂⟩ q inp work with ⟨i₂, w₂, o₂, s₂⟩
+    simp only [tmKey, h1, h2, Prod.mk.injEq] at ha
+    rcases ha with ⟨hi, hw, rfl, rfl⟩
+    have hi' : i₁ = i₂ := signToFin_injective hi
+    have hw' : w₁ = w₂ := funext fun j => by
+      have hj := congrFun hw j
+      simp only [Prod.mk.injEq] at hj
+      exact Prod.ext hj.1 (signToFin_injective hj.2)
+    subst hi'
+    subst hw'
+    rfl
+  have hTr : Tr₁ = Tr₂ := funext fun q => funext fun inp => funext fun work => funext fun act =>
+    propext ((MultiTapeTM.tr_iff (tm := ⟨⟨q₁, Tr₁⟩, hdet₁⟩)).trans
+      ((by rw [htr] : _ ↔ _).trans (MultiTapeTM.tr_iff (tm := ⟨⟨q₂, Tr₂⟩, hdet₂⟩)).symm))
+  subst hq
+  subst hTr
+  rfl
+
+private noncomputable def diagBit (c : Σ k m : ℕ, MultiTapeTM k Bool (Fin m)) (n : ℕ) : Bool :=
+  open scoped Classical in
+  decide (¬ ∃ t, (c.2.2.runFrom (c.2.2.initCfg (List.replicate n false)) t).Halted ∧
+    (c.2.2.runFrom (c.2.2.initCfg (List.replicate n false)) t).output.headI = true)
+
+private theorem diagBit_not_computable {e : ℕ → Σ k m : ℕ, MultiTapeTM k Bool (Fin m)}
+    (he : Function.Surjective e) :
+    ¬ ComputableInSpaceWithOutput
+      (fun x : List Bool => 2 * (x.length + 3) + (diagBit (e x.length) x.length).toNat)
+      encBits encNat (fun x => x.length + 3) := by
+  classical
+  rintro ⟨_, _, ⟨k, State, hFin, tm, htm⟩, _⟩
+  let _ : Fintype State := Fintype.ofFinite State
+  let eS : State ≃ Fin (Fintype.card State) := Fintype.equivFin State
+  let tm' : MultiTapeTM k Bool (Fin (Fintype.card State)) := tm.relabel eS
+  obtain ⟨n, hn⟩ := he ⟨k, Fintype.card State, tm'⟩
+  have hcomp : tm.Computes (List.replicate n false)
+      (encNat (2 * (n + 3) + (diagBit (e n) n).toNat)) := by
+    simpa [encBits, List.length_replicate] using (htm (List.replicate n false)).1
+  obtain ⟨t, htH, htOut⟩ := hcomp
+  have hrun : tm'.runFrom (tm'.initCfg (List.replicate n false)) t =
+      (tm.runFrom (tm.initCfg (List.replicate n false)) t).mapState (Option.map eS) :=
+    runFrom_relabel tm eS (tm.initCfg (List.replicate n false)) t
+  have htH' : (tm'.runFrom (tm'.initCfg (List.replicate n false)) t).Halted := by
+    rw [hrun]
+    simpa [Cfg.Halted, Cfg.mapState] using htH
+  have htOut' : (tm'.runFrom (tm'.initCfg (List.replicate n false)) t).output =
+      encNat (2 * (n + 3) + (diagBit (e n) n).toNat) := by
+    rw [hrun]
+    simpa [Cfg.mapState] using htOut
+  have hhead : (encNat (2 * (n + 3) + (diagBit (e n) n).toNat)).headI = diagBit (e n) n := by
+    rw [encNat_apply, ← Nat.bodd_eq_bits_head]
+    cases diagBit (e n) n <;> simp
+  have huniq : ∀ t', (tm'.runFrom (tm'.initCfg (List.replicate n false)) t').Halted →
+      (tm'.runFrom (tm'.initCfg (List.replicate n false)) t').output =
+        encNat (2 * (n + 3) + (diagBit (e n) n).toNat) := fun t' ht' => by
+    rcases le_total t t' with hle | hle
+    · rw [runFrom_eq_of_halt tm' _ hle htH', htOut']
+    · rw [← runFrom_eq_of_halt tm' _ hle ht', htOut']
+  have hdef : diagBit (e n) n = decide (¬ ∃ t',
+      (tm'.runFrom (tm'.initCfg (List.replicate n false)) t').Halted ∧
+      (tm'.runFrom (tm'.initCfg (List.replicate n false)) t').output.headI = true) := by
+    rw [hn]
+    rfl
+  cases hHn : diagBit (e n) n
+  · obtain ⟨t', ht', htrue⟩ : ∃ t',
+        (tm'.runFrom (tm'.initCfg (List.replicate n false)) t').Halted ∧
+        (tm'.runFrom (tm'.initCfg (List.replicate n false)) t').output.headI = true := by
+      simpa [hHn] using hdef
+    rw [huniq t' ht', hhead, hHn] at htrue
+    exact Bool.false_ne_true htrue
+  · have hfalse : (tm'.runFrom (tm'.initCfg (List.replicate n false)) t).output.headI = false :=
+      (by simpa [hHn] using hdef : ∀ t',
+        (tm'.runFrom (tm'.initCfg (List.replicate n false)) t').Halted →
+        (tm'.runFrom (tm'.initCfg (List.replicate n false)) t').output.headI = false) t htH'
+    rw [htOut', hhead, hHn] at hfalse
+    exact Bool.false_ne_true hfalse.symm
+
+/-- Unconditional Cantor diagonalization separation: there exists `H : ℕ → Bool` such that the
+catalyst bound `c(n) = 2 * (n + 3) + (H n).toNat` satisfies the addressability bound
+`c(n) ≤ 2 ^ (n + 3)` and `DecidesCatalytically`, yet `CSPACE`, `CNSPACE`, and `CPrSPACE` at
+`(s(n) = n + 3, c)` are all empty because `c` is not computable. -/
+example :
+    ∃ H : ℕ → Bool,
+      (∀ n, 2 * (n + 3) + (H n).toNat ≤ 2 ^ (n + 3)) ∧
+      DecidesCatalytically trivialReject encBits ∅
+        (fun w => w.length + 3) (fun w => 2 * (w.length + 3) + (H w.length).toNat) ∧
+      CSPACE encBits (fun n => n + 3) (fun n => 2 * (n + 3) + (H n).toNat) = ∅ ∧
+      CNSPACE encBits (fun n => n + 3) (fun n => 2 * (n + 3) + (H n).toNat) = ∅ ∧
+      CPrSPACE encBits (fun n => n + 3) (fun n => 2 * (n + 3) + (H n).toNat) = ∅ := by
+  have : ∀ k m, Finite (MultiTapeTM k Bool (Fin m)) := fun k m => by
+    have : DecidableEq (Fin k → Option Bool) := Fintype.decidablePiFintype
+    have : Fintype ((Fin k → Option Bool) →
+        Fin 3 × (Fin k → Option (Option Bool) × Fin 3) × Option Bool × Option (Fin m)) :=
+      inferInstance
+    exact @Finite.of_injective _ _ (Finite.of_fintype _) (@tmKey k m) tmKey_injective
+  have : Nonempty (Σ k m : ℕ, MultiTapeTM k Bool (Fin m)) :=
+    ⟨⟨0, 1, MultiTapeTM.ofTr 0 fun _ _ _ => ⟨0, Fin.elim0, none, none⟩⟩⟩
+  obtain ⟨e, he⟩ := exists_surjective_nat (Σ k m : ℕ, MultiTapeTM k Bool (Fin m))
+  have hnc := diagBit_not_computable he
+  refine ⟨fun n => diagBit (e n) n, fun n => ?_, trivialReject_decides _ _,
+    Set.eq_empty_iff_forall_notMem.mpr fun _ h => hnc h.1.computable,
+    Set.eq_empty_iff_forall_notMem.mpr fun _ h => hnc h.1.computable,
+    Set.eq_empty_iff_forall_notMem.mpr fun _ h => hnc h.1.computable⟩
+  dsimp only
+  have hpow : 2 * (n + 3) + 1 ≤ 2 ^ (n + 3) := by
+    induction n with
+    | zero => decide
+    | succ n ih =>
+      rw [Nat.add_right_comm, pow_succ]
+      omega
+  have hbit : (diagBit (e n) n).toNat ≤ 1 := by cases diagBit (e n) n <;> decide
+  omega
 
 /-- Boundary check: an empty catalyst has no occupied cells, while a one-bit catalyst occupies
 cell `0` and leaves the boundary cells `-1` and `1` blank. -/

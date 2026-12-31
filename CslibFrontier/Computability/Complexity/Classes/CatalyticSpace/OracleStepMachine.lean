@@ -1358,7 +1358,8 @@ private theorem CatalyticOracleStepMachine.exists_native_machine {σ : Type} {en
     by simp [hfin_eq, loopCfg, oracleLoopCfg, cfgWithState, oracleCatCfg, catCfg, Cfg.withState]⟩
 
 /-- **Compiling a `CatalyticOracleStepMachine` into `CSPACEWithPromiseOracle`**: if `M.step` runs
-in space linear in `encOracleStepInput`, `c n ≤ 2 ^ (D₀ * (L n + 1))`, and for every admissible
+in space linear in `encOracleStepInput`, `AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c`,
+and for every admissible
 oracle solving `Q` the run halts deciding `A` within state-encoding length `L`, catalytic head in
 `[-1, c]`, and query buffer length `≤ qLen` while restoring the catalytic tape identically, then
 `A ∈ CSPACEWithPromiseOracle enc (fun n => D * (L n + 1)) c qLen Q`. -/
@@ -1368,7 +1369,7 @@ theorem CatalyticOracleStepMachine.mem_CSPACEWithPromiseOracle {α σ : Type} {e
     (hstep : ComputableInSpaceWithOutput M.step (encOracleStepInput encS) (encOracleStepAction encS)
       fun x => (encOracleStepInput encS x).length)
     (L c qLen : ℕ → ℕ)
-    (haddr : ∃ D₀ : ℕ, ∀ n, c n ≤ 2 ^ (D₀ * (L n + 1)))
+    (haddr : ∃ D₀ : ℕ, AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c)
     (hrun : ∀ (a : α) (τ : List Bool), τ.length = c (enc a).length →
       ∀ oracle : List Bool → Bool, Q.SolvedBy oracle →
         ∃ T,
@@ -1387,8 +1388,7 @@ theorem CatalyticOracleStepMachine.mem_CSPACEWithPromiseOracle {α σ : Type} {e
     ∃ D : ℕ, A ∈ CSPACEWithPromiseOracle enc (fun n => D * (L n + 1)) c qLen Q := by
   obtain ⟨D₀, hD₀⟩ := haddr
   obtain ⟨D, K, State, hFin, tm, htm⟩ := M.exists_native_machine hstep
-  refine ⟨max D D₀, fun n => (hD₀ n).trans (Nat.pow_le_pow_right (by omega)
-      (Nat.mul_le_mul_right _ (le_max_right D D₀))),
+  refine ⟨max D D₀, hD₀.mono_space fun n => Nat.mul_le_mul_right _ (le_max_right D D₀),
     K, State, hFin, tm, fun a τ hτ oracle hadm => ?_⟩
   obtain ⟨T, hpre, hpos, hqbuf, hhalt, hrest, hout⟩ := hrun a τ hτ oracle hadm
   obtain ⟨hclean, hcat, hq, hans, Ttm, _, hTtm, hcatT, houtT⟩ :=
@@ -1404,7 +1404,7 @@ theorem CatalyticOracleStepMachine.mem_CSPACEWithSinglePromiseOracleQuery {α σ
     (hstep : ComputableInSpaceWithOutput M.step (encOracleStepInput encS) (encOracleStepAction encS)
       fun x => (encOracleStepInput encS x).length)
     (L c qLen : ℕ → ℕ)
-    (haddr : ∃ D₀ : ℕ, ∀ n, c n ≤ 2 ^ (D₀ * (L n + 1)))
+    (haddr : ∃ D₀ : ℕ, AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c)
     (hrun : ∀ (a : α) (τ : List Bool), τ.length = c (enc a).length →
       ∀ oracle : List Bool → Bool,
         ∃ T,
@@ -1425,8 +1425,7 @@ theorem CatalyticOracleStepMachine.mem_CSPACEWithSinglePromiseOracleQuery {α σ
     ∃ D : ℕ, A ∈ CSPACEWithSinglePromiseOracleQuery enc (fun n => D * (L n + 1)) c qLen Q := by
   obtain ⟨D₀, hD₀⟩ := haddr
   obtain ⟨D, K, State, hFin, tm, htm⟩ := M.exists_native_machine hstep
-  refine ⟨max D D₀, fun n => (hD₀ n).trans (Nat.pow_le_pow_right (by omega)
-      (Nat.mul_le_mul_right _ (le_max_right D D₀))),
+  refine ⟨max D D₀, hD₀.mono_space fun n => Nat.mul_le_mul_right _ (le_max_right D D₀),
     K, State, hFin, tm, fun a τ hτ oracle => ?_⟩
   obtain ⟨T, hpre, hpos, hqbuf, hq1, hhalt, hrest, hout⟩ := hrun a τ hτ oracle
   obtain ⟨hclean, hcat, hq, hans, Ttm, hqc, hTtm, hcatT, houtT⟩ :=

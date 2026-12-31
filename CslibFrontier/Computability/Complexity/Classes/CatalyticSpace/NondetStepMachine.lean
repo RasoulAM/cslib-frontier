@@ -560,7 +560,8 @@ private theorem nondetCatLoop_dispatch_complete {σ : Type} {encS : σ ↪ List 
         by simp [RelSeries.head_cons], by simpa using hp2_l⟩
 
 /-- **Compiling a `CatalyticNondetStepMachine` into `CNSPACE`**: if both transition branches
-(`false` and `true`) run in space linear in `encStepInput`, `c n ≤ 2 ^ (D₀ * (L n + 1))`, and on
+(`false` and `true`) run in space linear in `encStepInput`,
+`AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c`, and on
 every `(a, τ)` every nondeterministic branch stays within encoding length `L |enc a|` and catalytic
 head bounds `[-1, c |enc a|]`, halts within `T` macro-steps restoring `catalyticTape τ`, and some
 branch halts with output `true` iff `a ∈ A`, then `A ∈ CNSPACE enc (fun n => D * (L n + 1)) c`. -/
@@ -570,7 +571,7 @@ theorem CatalyticNondetStepMachine.mem_CNSPACE {α σ : Type} {enc : α ↪ List
       (encStepInput encS) (encStepAction encS) fun x => (encStepInput encS x).length)
     (hT : ComputableInSpaceWithOutput (fun x => M.step x true)
       (encStepInput encS) (encStepAction encS) fun x => (encStepInput encS x).length)
-    (L c : ℕ → ℕ) (D₀ : ℕ) (haddr : ∀ n, c n ≤ 2 ^ (D₀ * (L n + 1)))
+    (L c : ℕ → ℕ) (D₀ : ℕ) (haddr : AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c)
     (hrun : ∀ (a : α) (τ : List Bool), τ.length = c (enc a).length →
       ∃ T : ℕ,
         (∀ (bs : List Bool), bs.length ≤ T →
@@ -588,8 +589,8 @@ theorem CatalyticNondetStepMachine.mem_CNSPACE {α σ : Type} {enc : α ↪ List
     hif, hInit, hRound⟩ :=
     exists_catInit_and_dualRounds M.init (fun x => M.step x false) (fun x => M.step x true) hF hT
   let ntm := nondetCatLoop flagT initTM roundF roundT
-  refine ⟨max D1 D₀, fun n => (haddr n).trans (Nat.pow_le_pow_right (by decide)
-    (Nat.mul_le_mul_right _ (le_max_right D1 D₀))), K, _, inferInstance, ntm, fun a τ hlen => ?_⟩
+  refine ⟨max D1 D₀, haddr.mono_space fun n => Nat.mul_le_mul_right _ (le_max_right D1 D₀),
+    K, _, inferInstance, ntm, fun a τ hlen => ?_⟩
   let w := enc a
   let Ln := L w.length
   let cb := c w.length
@@ -810,8 +811,7 @@ theorem CNSPACE_mono_space {α : Type} {enc : α ↪ List Bool} {s₁ s₂ c : �
     (h : ∀ n, s₁ n ≤ s₂ n) :
     CNSPACE enc s₁ c ⊆ CNSPACE enc s₂ c := by
   rintro A ⟨haddr, k, State, hFin, ntm, hdec⟩
-  refine ⟨fun n => (haddr n).trans (Nat.pow_le_pow_right (by decide) (h n)),
-    k, State, hFin, ntm, fun a τ hlen => ?_⟩
+  refine ⟨haddr.mono_space h, k, State, hFin, ntm, fun a τ hlen => ?_⟩
   obtain ⟨h1, h2, h3, h4, h5⟩ := hdec a τ hlen
   exact ⟨fun p hp cfg hcfg =>
     ⟨fun i => (h1 p hp cfg hcfg).1 i |>.trans (by exact_mod_cast h _), (h1 p hp cfg hcfg).2⟩,

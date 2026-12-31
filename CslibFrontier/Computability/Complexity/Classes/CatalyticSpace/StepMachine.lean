@@ -20,6 +20,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import Cslib.Computability.Machines.Turing.MultiTape.Combinators.AlmostConstant
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 import CslibFrontier.Tactic.Space
 import CslibFrontier.Tactic.UpdateSimp
 import CslibFrontier.Foundations.Data.List.Lookup
@@ -32,8 +33,8 @@ import Mathlib.Tactic.FinCases
 
 This module provides two reusable abstractions compiling directly into native deterministic
 catalytic multi-tape Turing machines (`Cslib.Complexity.CSPACE` and `Cslib.Complexity.CL`,
-defined in `CslibFrontier.Computability.Complexity.Classes.CatalyticSpace` with the `c ≤ 2 ^ s`
-addressability bound).
+defined in `CslibFrontier.Computability.Complexity.Classes.CatalyticSpace` with
+`Cslib.Complexity.AdmissibleCatalystBound`).
 
 1. **`Cslib.Complexity.CatalyticStepMachine`**: an abstract two-way machine with clean state `σ`
    whose macro-step inspects `(state, inSym, catSym)` and either halts with a Boolean answer or
@@ -1608,8 +1609,22 @@ theorem CatalyticStepMachine.exists_decider_in_time_and_space {σ : Type}
     by simpa [hfin_eq, loopCfg, stepMachineLoopCfg, catCfg, Cfg.withState, w] using hrest,
     by simp [hfin_eq, loopCfg, stepMachineLoopCfg, catCfg, Cfg.withState, w, hout]⟩
 
+/-- Any polynomial catalyst length `p.eval n` is admissible for logarithmic clean space
+`d₀ * (Nat.log2 n + 1)` for a suitable constant `d₀`. -/
+theorem AdmissibleCatalystBound.of_poly_log (p : Polynomial ℕ) :
+    ∃ d₀ : ℕ, AdmissibleCatalystBound (fun n => d₀ * (Nat.log2 n + 1)) (fun n => p.eval n) := by
+  obtain ⟨d₀, hd₀⟩ := (Cslib.PolynomiallyBounded.polynomial_eval p).exists_clog_le_mul_log
+  have hlen : ComputableInSpaceWithOutput (fun x : List Bool => x.length) encBits encNat
+      fun x => Nat.log2 x.length + 1 :=
+    Turing.MultiTapeTM.inputLength_inSpace encBits
+  refine ⟨max d₀ 1, fun n =>
+      ((Nat.clog_le_iff_le_pow one_lt_two).1 (Nat.log2_eq_log_two ▸ hd₀ n)).trans
+        (Nat.pow_le_pow_right two_pos (Nat.mul_le_mul_right _ (le_max_left d₀ 1))),
+    (budget_polyEval p hlen).mono_le fun x =>
+      Nat.le_mul_of_pos_left _ (Nat.lt_of_lt_of_le Nat.zero_lt_one (le_max_right d₀ 1))⟩
+
 /-- **Compiling a `CatalyticStepMachine` into `CSPACE`**: if `M.step` runs in space linear in
-`encStepInput`, the catalyst length satisfies `c n ≤ 2 ^ (D₀ * (L n + 1))` for some `D₀`,
+`encStepInput`, `c` satisfies `AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c` for some `D₀`,
 reachable states have encodings of length `≤ L |enc a|`, catalytic head stays in
 `[-1, c |enc a|]`, and `M` halts deciding `A` while restoring the catalytic tape identically, then
 `A ∈ CSPACE enc (fun n => D * (L n + 1)) c` for an explicit constant `D`. -/
@@ -1618,7 +1633,7 @@ theorem CatalyticStepMachine.mem_CSPACE {α σ : Type} {enc : α ↪ List Bool}
     (hstep : ComputableInSpaceWithOutput M.step (encStepInput encS) (encStepAction encS)
       fun x => (encStepInput encS x).length)
     (L c : ℕ → ℕ)
-    (haddr : ∃ D₀ : ℕ, ∀ n, c n ≤ 2 ^ (D₀ * (L n + 1)))
+    (haddr : ∃ D₀ : ℕ, AdmissibleCatalystBound (fun n => D₀ * (L n + 1)) c)
     (hrun : ∀ (a : α) (τ : List Bool), τ.length = c (enc a).length →
       ∃ T,
         (∀ t < T, ∃ st, ((M.macroStep (enc a))^[t] (M.initCfg (enc a) τ)).state = some st ∧
@@ -1634,8 +1649,7 @@ theorem CatalyticStepMachine.mem_CSPACE {α σ : Type} {enc : α ↪ List Bool}
     ∃ D : ℕ, A ∈ CSPACE enc (fun n => D * (L n + 1)) c := by
   obtain ⟨D₀, hD₀⟩ := haddr
   obtain ⟨D, _, _, _, K, State, hFin, tm, htm⟩ := M.exists_decider_in_time_and_space hstep
-  refine ⟨max D D₀, fun n => (hD₀ n).trans (Nat.pow_le_pow_right (by omega)
-      (Nat.mul_le_mul_right _ (le_max_right D D₀))),
+  refine ⟨max D D₀, hD₀.mono_space fun n => Nat.mul_le_mul_right _ (le_max_right D D₀),
     K, State, hFin, tm, fun a τ hlen => ?_⟩
   obtain ⟨T, hpre, hpos, _, hrest, hout⟩ := hrun a τ hlen
   obtain ⟨hclean, hcat, Ttm, _, hTtm⟩ := htm (A := A) L c a τ hlen T
@@ -1665,10 +1679,11 @@ theorem CatalyticStepMachine.mem_CL {α σ : Type} {enc : α ↪ List Bool}
         ((M.macroStep (enc a))^[T] (M.initCfg (enc a) τ)).out =
           some (open scoped Classical in decide (a ∈ A))) :
     A ∈ CL enc := by
-  obtain ⟨d₀, hd₀⟩ := (Cslib.PolynomiallyBounded.polynomial_eval p).exists_clog_le_mul_log
-  have haddr : ∃ D₀ : ℕ, ∀ n, p.eval n ≤ 2 ^ (D₀ * ((cL + 1) * (Nat.log2 n + 1) + 1)) :=
-    ⟨d₀, fun n => ((Nat.clog_le_iff_le_pow one_lt_two).1 (Nat.log2_eq_log_two ▸ hd₀ n)).trans
-      (Nat.pow_le_pow_right two_pos (Nat.mul_le_mul_left d₀ (by nlinarith)))⟩
+  obtain ⟨d₀, hd₀⟩ := AdmissibleCatalystBound.of_poly_log p
+  have haddr : ∃ D₀ : ℕ,
+      AdmissibleCatalystBound (fun n => D₀ * ((cL + 1) * (Nat.log2 n + 1) + 1))
+        (fun n => p.eval n) :=
+    ⟨d₀, hd₀.mono_space fun n => Nat.mul_le_mul_left d₀ (by nlinarith)⟩
   obtain ⟨D, hA⟩ := M.mem_CSPACE hstep (fun n => (cL + 1) * (Nat.log2 n + 1))
     (fun n => p.eval n) haddr fun a τ hτ => by
       obtain ⟨T, hpre, hpos, hhalt, hrest, hout⟩ := hrun a τ hτ
