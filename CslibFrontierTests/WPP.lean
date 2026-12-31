@@ -7,8 +7,10 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Closure
 import CslibFrontier.Computability.Complexity.Classes.WPP
 import CslibFrontier.Computability.Complexity.Classes.WPP.Lowness
+import CslibFrontier.Computability.Complexity.Classes.WPP.Oracle
 import CslibFrontier.Computability.Complexity.Classes.WPP.Robustness
 import CslibFrontier.Computability.Complexity.Classes.WPP.TruthTable
 import CslibFrontier.Computability.Complexity.Classes.WPP.TwoSided
@@ -18,7 +20,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Probability.AdaptiveWeights
 
-/-! Concrete nonvacuous clients for `WPP` and `LWPP` (targets, lowness, robustness,
+/-! Concrete nonvacuous clients for `WPP` and `LWPP` (targets, oracle targets, lowness, robustness,
 truth-table reductions, bounded quantifiers, two-sided targets) and the `[propext]` axiom guard
 for `AdaptiveWeights.map_acceptWeight_exact`. -/
 
@@ -107,6 +109,39 @@ example :
 /-- info: 'Cslib.Probability.AdaptiveWeights.map_acceptWeight_exact' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in
 #print axioms Cslib.Probability.AdaptiveWeights.map_acceptWeight_exact
+
+/-! ### Oracle-dependent signed targets -/
+
+private def oracleTarget (b : Bool) : ℤ := if b then -2 else -1
+private def oracleGap (b : Bool) : ℤ := if b then -2 else 0
+
+private theorem oracle_mem_WPPWithOracle (A : Set (List Bool)) : A ∈ WPPWithOracle A encBits := by
+  classical
+  have hq := computableInPolyTimeWithOracle_mem A
+  have hg := hq.map (ComputableInPolyTime.of_finite (encOut := encIntBin) oracleGap)
+  have ht := hq.map (ComputableInPolyTime.of_finite (encOut := encIntBin) oracleTarget)
+  refine ⟨_, mem_GapPWithOracle_of_polyTime hg, _, ht, ?_, ?_, ?_⟩
+  · intro w
+    by_cases hw : w ∈ A <;> simp [oracleTarget, hw]
+  · intro w
+    by_cases hw : w ∈ A <;> simp [oracleTarget, oracleGap, hw]
+  · intro w
+    by_cases hw : w ∈ A <;> simp [oracleTarget, oracleGap, hw]
+
+private def oneBitOracle : Set (List Bool) := {[true]}
+
+open Classical in
+example :
+    oneBitOracle ∈ WPPWithOracle oneBitOracle encBits ∧
+    oneBitOracleᶜ ∈ WPPWithOracle oneBitOracle encBits ∧
+    [true] ∈ oneBitOracle ∧ [false] ∉ oneBitOracle ∧
+    oracleTarget (decide ([true] ∈ oneBitOracle)) = -2 ∧
+    oracleTarget (decide ([false] ∈ oneBitOracle)) = -1 ∧
+    oracleTarget (decide ([true] ∈ oneBitOracle)) - oracleGap (decide ([true] ∈ oneBitOracle)) = 0 ∧
+    oracleTarget (decide ([false] ∈ oneBitOracle)) -
+      oracleGap (decide ([false] ∈ oneBitOracle)) = -1 := by
+  refine ⟨oracle_mem_WPPWithOracle _, compl_mem_WPPWithOracle (oracle_mem_WPPWithOracle _), ?_⟩
+  simp [oneBitOracle, oracleTarget, oracleGap]
 
 /-! ### Robustness: growing signed and indexed target lists -/
 
