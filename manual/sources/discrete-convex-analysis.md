@@ -10,3 +10,8 @@ The formalization proves price stability and symmetric exchange for maximizing b
 For the single-exchange optimality criterion, the same file specializes Proposition 6.23, (6.50), §6.6, pp. 146–147, and Theorem 6.26(1), (6.56), §6.7, p. 148.
 On basis indicators, minimizing the negative score corresponds to maximizing the valuation.
 The positive and negative supports of the indicator difference select the outgoing and incoming elements of an improving exchange.
+
+[Ascent.lean](../../CslibFrontier/Algorithms/Lean/Matroid/Ascent.lean) implements the basis case of the steepest descent algorithm in §10.1.1, printed p. 281, starting with a supplied basis and negating the objective.
+The distance bound in Proposition 10.1 on p. 282 is half the ℓ¹ distance between basis indicators.
+For bases the proof also works with multiple optima, allowing the comparison optimum to change after each improving swap.
+The implementation breaks ties by scan order and makes no claim about the time bound in Proposition 10.2.

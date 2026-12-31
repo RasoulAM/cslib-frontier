@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
+import CslibFrontier.Algorithms.Lean.Matroid.Ascent
 import CslibFrontier.Algorithms.Lean.Matroid.Greedy
 import CslibFrontier.Algorithms.Lean.Query.Matroid.Greedy
 import CslibFrontier.Algorithms.Lean.Query.Matroid.LowerBound
@@ -45,6 +46,22 @@ private def u24Weights : Fin 4 → ℤ
 
 section U24Checks
 set_option linter.hashCommand false
+
+-- From the worst basis to the best. One step only replaces the lightest element.
+private def u24Ascent := steepestAscent [0, 1, 2, 3] (fun S => S.card == 2)
+  (fun S => S.sum u24Weights)
+
+#guard u24Ascent 0 {0, 2} == {0, 2}
+#guard u24Ascent 1 {0, 2} == {1, 2}
+#guard u24Ascent 2 {0, 2} == {1, 3}
+
+-- A unit reward for covering {1, 3} gives tied optima. Accept the first
+-- improvement in scan order, then stop even with spare fuel.
+private def coverageAscent (xs : List (Fin 4)) :=
+  steepestAscent xs (fun S => S.card == 2) (fun S => if 1 ∈ S ∨ 3 ∈ S then 1 else (0 : ℤ))
+
+#guard coverageAscent [0, 1, 2, 3] 3 {0, 2} == {1, 2}
+#guard coverageAscent [3, 2, 1, 0] 3 {0, 2} == {0, 3}
 
 -- Maximum-weight basis picks {1, 3} of weight 10 + 7 = 17 in 4 queries.
 #guard (matroidGreedyMaxBasis u24Weights [0, 1, 2, 3]).eval u24Oracle == {1, 3}

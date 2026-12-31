@@ -7,6 +7,7 @@ Authors: Brandon Weeks
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Algorithms.Lean.Matroid.Ascent
 import CslibFrontier.Algorithms.Lean.Matroid.Valuation
 
 register_result "murota-valuated-matroid-exchange" where
@@ -52,3 +53,26 @@ register_result "murota-valuated-matroid-optimality" where
     In (6.56) unchanged moves are ties and infeasible moves cannot improve. \
     Lean works directly on bases, allowing linearly ordered additive commutative groups. \
     General lattice domains, Theorem 6.26(2) and algorithmic bounds are outside scope."
+
+register_result "murota-valuated-matroid-ascent" where
+  title := "Steepest ascent on valuated matroids within the initial distance to an optimum"
+  topic := "combinatorial optimization"
+  sources := [
+    { paper := Murota2003,
+      theorem := "Steepest descent algorithm and Proposition 10.1, basis indicator case",
+      locator := "Section 10.1.1, steps S0–S3 on p. 281 and Proposition 10.1 on p. 282" }
+  ]
+  theorems := [
+    Cslib.Algorithms.Lean.Matroid.IsBasisValuation.steepestAscent_of_distance,
+    Cslib.Algorithms.Lean.Matroid.IsBasisValuation.steepestAscent_optimal
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent Codex agent checked 58d3b134ede8043989d3b1b429482a3d12555515 \
+    against Murota, Discrete Convex Analysis (SIAM, 2003), pp. 281–282 (PDF 298–299)."
+  scope := "Given a starting basis, a list covering the ground and a correct basis test, \
+    maximize scores in a linearly ordered additive commutative group. For negative scores \
+    on basis indicators this is steepest descent. Half the initial ℓ¹ distance to any \
+    optimum counts its elements missing from the start. This much fuel suffices for \
+    accepted swaps, so the starting cardinality also suffices. Proposition 10.1 assumes \
+    uniqueness. For bases the proof extends to tied optima and scan-order tie breaking. \
+    No initial basis search, general lattice result or Proposition 10.2 time bound is claimed."
