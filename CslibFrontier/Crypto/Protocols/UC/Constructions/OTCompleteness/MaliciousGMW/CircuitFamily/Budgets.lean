@@ -19,7 +19,8 @@ Original library infrastructure (no cited external theorem) supporting `#1212` a
 per-query external-query weights and bounds for the `n`-party uniform straight-line simulator
 `maliciousGMWCircuitFamilySim`, together with the single-query `liftSubNet` unfolding and
 `DenseAuthState` pre-state helpers shared by downstream `UC.TypedPush` budget and sharpness proofs
-(such as `RandSFE.TypedPushOfBitOT.Budgets` and `TypedPushPolyTimeSFETwoParty.Budgets`).
+(such as `RandSFE.HonestSimBudgets`, `RandSFE.TypedPushOfBitOT.Budgets`,
+`RandSFE.TypedPushPolyTimeTwoParty.Budgets`, and `TypedPushPolyTimeSFETwoParty.Budgets`).
 
 ## Model and scope
 
@@ -55,6 +56,8 @@ authenticated-GMW simulators can reuse it without case-splitting on full corrupt
 * `Cslib.Crypto.Protocols.UC.witnessDense_valid`: capacity validity of `witnessDense`.
 * `Cslib.Crypto.Protocols.UC.DenseAuthState.syncHonest_false_eq`: `DenseAuthState.syncHonest` is the
   identity on `Valid M` states when no party has submitted.
+* `Cslib.Crypto.Protocols.UC.DenseAuthState.setRow_update_getD_self`: setting party `r`'s flag to
+  `true` in an in-bounds row via `DenseAuthState.setRow` reads back `true` at `(w, r)`.
 
 ## References
 
@@ -210,5 +213,16 @@ theorem DenseAuthState.syncHonest_false_eq {n : ℕ} (M wIn : ℕ) (spec : List 
     exact List.ext_getElem
       (by simp [hs.inputVal_length, hs.wireCmd_length, hs.openVote_length]) fun i _ hi => by
         simp [List.getD_eq_getElem?_getD, hi]
+
+/-- Setting party `r`'s flag to `true` in row `w < opd.length` via `DenseAuthState.setRow` reads
+back `true` at `(w, r)`. -/
+theorem DenseAuthState.setRow_update_getD_self {n : ℕ} {opd : List (Fin n → Bool)} {w : ℕ}
+    (hw : w < opd.length) (r : Fin n) :
+    (DenseAuthState.setRow opd w (Function.update (opd.getD w (fun _ => false)) r true)).getD
+      w (fun _ => false) r = true := by
+  simp only [DenseAuthState.setRow, List.getD_eq_getElem?_getD, List.getElem?_set_self hw,
+    Option.getD_some]
+  change (Vector.ofFn (Function.update (opd[w]?.getD fun _ => false) r true))[r.val] = true
+  rw [Vector.getElem_ofFn, Fin.eta, Function.update_self]
 
 end Cslib.Crypto.Protocols.UC
