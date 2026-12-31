@@ -110,6 +110,8 @@ No `CslibFrontierResults/` entry is claimed.
   uniform polynomial-time Turing machine witnesses.
 * `Cslib.Crypto.RLWE.TFHE.rgswExternalProductResidues_bounds`:
   length and residue-bound invariant for polynomial-time blind-rotation folds.
+* `Cslib.Crypto.RLWE.TFHE.lweCtResidues_injective`:
+  injectivity of `lweCtResidues` modulo nonzero `q`.
 
 ## References
 
@@ -981,6 +983,15 @@ theorem computableInPolyTime_pbsResidues {α : Type} {enc : α ↪ List Bool}
         (bk x) (ksk x) (lut x) (ct x))
       enc encLWECtResidues := by
   realize_ppt [pbsResidues]
+
+/-- `lweCtResidues` is injective modulo nonzero `q`. -/
+theorem lweCtResidues_injective {n q : ℕ} [NeZero q] :
+    Function.Injective (lweCtResidues (n := n) (q := q)) := by
+  intro ct₁ ct₂ h
+  refine LWECiphertext.ext (funext fun i => ZMod.val_injective q ?_)
+    (ZMod.val_injective q (congrArg Prod.snd h))
+  have hm := congrArg (fun p : List ℕ × ℕ => p.1.getD i.val 0) h
+  simpa [lweCtResidues, polyResidues, i.isLt] using hm
 
 /-! ### 5. Concrete Nonzero and Boundary Witnesses -/
 
