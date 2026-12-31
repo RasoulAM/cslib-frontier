@@ -235,17 +235,20 @@ theorem shamirShareWord_eq {d q k n : ℕ} [Fact q.Prime] (hkn : k < n) (hnq : n
           ((i.val + 1 : ℕ) : ZMod q) = _
   rw [Shamir.Polynomial.eval_tailPolynomial]
 
-/-- `shamirShareWord` is computable in uniform polynomial time for unary `(d, k)` and binary
-`(q, i)` and residue lists `(s, rsFlat)`. -/
-theorem computableInPolyTime_shamirShareWord {d q k : ℕ → ℕ}
-    (hd : ComputableInPolyTime d encUnary encUnary)
-    (hq : ComputableInPolyTime q encUnary encNat)
-    (hk : ComputableInPolyTime k encUnary encUnary) :
+/-- `shamirShareWord` is computable in uniform polynomial time for any encoding `enc` with unary
+`(d, k)` and binary `(q, i)` and residue lists `(s, rsFlat)`. -/
+@[fun_prop]
+theorem computableInPolyTime_shamirShareWord {α : Type} {enc : α ↪ List Bool}
+    {d q k i : α → ℕ} {s rsFlat : α → List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hk : ComputableInPolyTime k enc encUnary)
+    (hs : ComputableInPolyTime s enc (encList encNat))
+    (hrs : ComputableInPolyTime rsFlat enc (encList encNat))
+    (hi : ComputableInPolyTime i enc encNat) :
     ComputableInPolyTime
-      (fun p : ℕ × List ℕ × List ℕ × ℕ =>
-        shamirShareWord (d p.1) (q p.1) (k p.1) p.2.1 p.2.2.1 p.2.2.2)
-      (encProd encUnary (encProd (encList encNat) (encProd (encList encNat) encNat)))
-      (encList encNat) := by
+      (fun x => shamirShareWord (d x) (q x) (k x) (s x) (rsFlat x) (i x))
+      enc (encList encNat) := by
   realize_ppt [shamirShareWord]
 
 /-- Bit-string encoding of a list of static-passive corrupt Shamir shares: framed list (`encList`)
@@ -318,7 +321,13 @@ theorem isPPTOn_passiveShamirKeyGen {F : Family} {k : ℕ → ℕ} {C : ℕ → 
     (hEPk : IsPPTOn encUnary (encList encNat) F.sampleEPk) :
     IsPPTOn encUnary (encProd encBits encBits) (passiveShamirKeyGen F k C) := by
   have _ := Family.isPPTOn_keyGen hd hq hη hS hEPk
-  have _ := computableInPolyTime_shamirShareWord hd hq hk
+  have _ : ComputableInPolyTime
+      (fun p : ℕ × List ℕ × List ℕ × ℕ =>
+        shamirShareWord (F.d p.1) (F.q p.1) (k p.1) p.2.1 p.2.2.1 p.2.2.2)
+      (encProd encUnary (encProd (encList encNat) (encProd (encList encNat) encNat)))
+      (encList encNat) :=
+    computableInPolyTime_shamirShareWord (hd.comp (by fun_prop)) (hq.comp (by fun_prop))
+      (hk.comp (by fun_prop)) (by fun_prop) (by fun_prop) (by fun_prop)
   have hkd : ComputableInPolyTime (fun κ => k κ * F.d κ) encUnary encUnary := by realize_ppt
   have _ : IsPPTOn encUnary encNat
       (fun κ => ProbComp.sampleModNat (κ + k κ * F.d κ + (F.q κ).size) (F.q κ)) :=
