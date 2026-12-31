@@ -188,6 +188,16 @@ example :
       Clique.verifier (⟨G.compl, 1⟩, [true, true, false]) = true ∧
       Clique.verifier (⟨G.compl, 2⟩, [true, true, true]) = false := by decide
 
+-- Deleting the shared endpoint breaks both bidirected edges. Deleting only a leaf leaves a cycle.
+example :
+    let G : Graph := ⟨[0, 1, 2], [(0, 1), (1, 2)]⟩
+    ((VertexCover.bidirect G).deleteVerts ([1] : List ℕ).toFinset).IsDirAcyclic ∧
+      ¬ ((VertexCover.bidirect G).deleteVerts ([0] : List ℕ).toFinset).IsDirAcyclic := by
+  intro G
+  simpa only [VertexCover.isDirAcyclic_deleteVerts_bidirect_iff, List.mem_toFinset,
+    ← VertexCover.isCover_eq_true_iff] using
+      (by decide : VertexCover.isCover G [1] = true ∧ ¬ VertexCover.isCover G [0] = true)
+
 -- Repeated candidate values and repeated subsets keep separate incidence indices.
 example : (⟨[7, 7, 8], [[7], [8], [7]]⟩ : SetSystem).incidenceDual =
     ⟨[0, 1, 2], [[0, 2], [0, 2], [1]]⟩ := rfl

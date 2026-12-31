@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearchPowerTime
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.FeedbackVertexSetGap
 import CslibFrontier.Computability.Complexity.FineGrained.GapVertexCover
@@ -19,12 +20,23 @@ Bidirection preserves the optimum and the declared vertex list, so the Vertex Co
 the native and sharper ratios transfer to directed Feedback Vertex Set. The arc list is included
 in the polynomial overhead in the encoding length.
 
+A deletion list for the bidirected graph covers the original edges. The search transfer keeps
+the same list of declared vertices and the same approximation factor.
+
+## Main definitions
+
+* `Cslib.Complexity.ApproximatesFeedbackVertexSetInPowerExpTime`: a time bound for returning an
+  approximate feedback vertex set.
+
 ## Main results
 
 * `Cslib.Complexity.gapFeedbackVertexSet_power_lower_bounds`: the native gap at every positive
   power below one in the declared vertex count.
 * `Cslib.Complexity.exists_gapFeedbackVertexSet_power_lower_bounds`: ratios approaching
   `17/16` with a gap-dependent range of powers.
+* `Cslib.Complexity.feedbackVertexSet_approximation_power_lower_bounds` and
+  `Cslib.Complexity.exists_feedbackVertexSet_approximation_power_lower_bounds`: the corresponding
+  search bounds for returning a deletion list from the graph alone.
 
 ## References
 
@@ -87,5 +99,59 @@ theorem exists_gapFeedbackVertexSet_power_lower_bounds {ε : ℝ} (hε : 0 < ε)
         (fun x => x.graph.vertices.length) p) := by
   obtain ⟨d, hd, hlower⟩ := exists_gapVertexCover_power_lower_bounds hε hε1
   exact ⟨d, hd, fun p hp hdp => gapFeedbackVertexSet_bounds_of_gap hp.le (hlower p hp hdp)⟩
+
+/-- Given a directed graph, return a list of declared vertices whose deletion leaves an acyclic
+graph, with length at most `ρ` times the least deletion budget. The clock measures declared
+vertex entries, includes seed preparation, and bounds every seed. -/
+@[expose] def ApproximatesFeedbackVertexSetInPowerExpTime (ρ ε p : ℝ) : Prop :=
+  SearchesWithErrorInPowerExpTime Set.univ
+    (fun (G : Graph) (R : List ℕ) =>
+      (G.deleteVerts R.toFinset).IsDirAcyclic ∧ R ⊆ G.vertices ∧
+        (R.length : ℝ) ≤ ρ * G.feedbackVertexSetNum)
+    encGraph (encList encNat) ε (fun G => G.vertices.length) p
+
+private theorem ApproximatesFeedbackVertexSetInPowerExpTime.approximatesVertexCover {ρ ε p : ℝ}
+    (h : ApproximatesFeedbackVertexSetInPowerExpTime ρ ε p) :
+    ApproximatesVertexCoverInPowerExpTime ρ ε p := by
+  have hsearch := SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing
+    (μ := fun G : Graph => G.vertices.length) VertexCover.computableInPolyTime_bidirect
+    (K := 1) (fun G => by
+      change G.vertices.length ≤ 1 * G.vertices.length + 1
+      rw [one_mul]
+      exact Nat.le_add_right _ 1) h
+  have hvertices (G : Graph) : (VertexCover.bidirect G).vertices = G.vertices := rfl
+  simpa only [Set.preimage_univ, ApproximatesFeedbackVertexSetInPowerExpTime,
+    ApproximatesVertexCoverInPowerExpTime, VertexCover.isDirAcyclic_deleteVerts_bidirect_iff,
+    List.mem_toFinset, hvertices, VertexCover.isCover_eq_true_iff,
+    Graph.feedbackVertexSetNum_bidirect] using hsearch
+
+private theorem feedbackVertexSet_approximation_bounds_of_vertexCover {ρ p : ℝ}
+    (hsource : (SH → ¬ApproximatesVertexCoverInPowerExpTime ρ 0 p) ∧
+      (rSH → ¬ApproximatesVertexCoverInPowerExpTime ρ (1 / 3) p)) :
+    (SH → ¬ApproximatesFeedbackVertexSetInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesFeedbackVertexSetInPowerExpTime ρ (1 / 3) p) :=
+  ⟨fun hSH h => hsource.1 hSH h.approximatesVertexCover,
+    fun hrSH h => hsource.2 hrSH h.approximatesVertexCover⟩
+
+/-- Under SH and randomized SH, deterministic and bounded-error algorithms, respectively, cannot
+return a `ρ`-approximate deletion list at any positive power below one in the declared vertex
+count when `ρ < 1 + 1 / (3 * 2 ^ 78)`. -/
+theorem feedbackVertexSet_approximation_power_lower_bounds {ρ p : ℝ}
+    (hρ : ρ < 1 + 1 / (3 * 2 ^ 78)) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesFeedbackVertexSetInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesFeedbackVertexSetInPowerExpTime ρ (1 / 3) p) :=
+  feedbackVertexSet_approximation_bounds_of_vertexCover
+    (vertexCover_approximation_power_lower_bounds hρ hp hp')
+
+/-- For each factor `ρ < 17/16`, there is a positive integer `d` such that SH and randomized SH
+exclude deterministic and bounded-error algorithms, respectively, for returning a
+`ρ`-approximate deletion list at every power `0 < p < 1/d` of the declared vertex count. -/
+theorem exists_feedbackVertexSet_approximation_power_lower_bounds {ρ : ℝ} (hρ : ρ < 17 / 16) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬ApproximatesFeedbackVertexSetInPowerExpTime ρ 0 p) ∧
+      (rSH → ¬ApproximatesFeedbackVertexSetInPowerExpTime ρ (1 / 3) p) := by
+  obtain ⟨d, hd, hlower⟩ := exists_vertexCover_approximation_power_lower_bounds hρ
+  exact ⟨d, hd, fun p hp hdp =>
+    feedbackVertexSet_approximation_bounds_of_vertexCover (hlower p hp hdp)⟩
 
 end Cslib.Complexity

@@ -51,6 +51,8 @@ declared vertices, such targets are mapped to a fixed graph without feedback ver
 * `Cslib.Complexity.mem_FeedbackVertexSet_iff_forall_isDirCycle`: the removed vertices meet every
   directed cycle.
 * `Cslib.Complexity.FeedbackVertexSet.mem_NP`: `FeedbackVertexSet ∈ NP encFeedbackVertexSet`.
+* `Cslib.Complexity.VertexCover.isDirAcyclic_deleteVerts_bidirect_iff`: deleting a vertex set
+  from the bidirected graph leaves an acyclic graph exactly when the set meets every edge.
 * `Cslib.Complexity.VertexCover.bidirect_mem_FeedbackVertexSet_iff`: the capped-budget
   correspondence between feedback vertex sets of the bidirected graph and vertex covers.
 * `Cslib.Complexity.VertexCover.toFeedbackVertexSet_mem_iff`,
@@ -256,6 +258,26 @@ theorem dirAdj_bidirect {G : Graph} {u v : ℕ} :
     · exact ⟨hu, hv, Or.inl ⟨he, hne⟩⟩
     · exact ⟨hu, hv, Or.inr ⟨v, u, ⟨he, Ne.symm hne⟩, rfl, rfl⟩⟩
 
+/-- A set of vertices makes the bidirected graph acyclic exactly when it meets each edge. -/
+theorem isDirAcyclic_deleteVerts_bidirect_iff {G : Graph} {R : Finset ℕ} :
+    ((bidirect G).deleteVerts R).IsDirAcyclic ↔
+      ∀ u ∈ G.vertices, ∀ v ∈ G.vertices, G.toSimpleGraph.Adj u v → u ∈ R ∨ v ∈ R := by
+  constructor
+  · intro hacyc u hu v hv huv
+    by_contra h
+    push Not at h
+    refine hacyc [u, v] (isDirCycle_iff.2 ⟨List.cons_ne_nil _ _, by simpa using huv.ne, ?_⟩)
+    rw [Cycle.chain_coe_cons]
+    simp only [List.cons_append, List.nil_append, List.isChain_cons_cons,
+      List.isChain_singleton, and_true]
+    exact ⟨dirAdj_deleteVerts.2 ⟨dirAdj_bidirect.2 ⟨hu, hv, huv⟩, h.1, h.2⟩,
+      dirAdj_deleteVerts.2 ⟨dirAdj_bidirect.2 ⟨hv, hu, huv.symm⟩, h.2, h.1⟩⟩
+  · intro hR
+    refine isDirAcyclic_of_rank (f := fun _ => 0) fun u v huv => ?_
+    rw [dirAdj_deleteVerts, dirAdj_bidirect] at huv
+    obtain ⟨⟨hu, hv, hadj⟩, huR, hvR⟩ := huv
+    exact ((hR u hu v hv hadj).elim huR hvR).elim
+
 /-- **Karp's reduction from `VertexCover`**: keep the target and make every edge two opposite
 arcs, or produce a self-loop with target `0` when the target exceeds the number of distinct
 declared vertices. -/
@@ -272,21 +294,10 @@ theorem bidirect_mem_FeedbackVertexSet_iff {G : Graph} {k : ℕ} :
   constructor
   · rintro ⟨R, hRV, hcard, hacyc⟩
     have hsub : R ⊆ G.vertices.toFinset := fun v hv => List.mem_toFinset.2 (hRV v hv)
-    refine ⟨min_le_right _ _, R, hRV, fun u hu v hv huv => by_contra fun h => ?_,
+    exact ⟨min_le_right _ _, R, hRV, isDirAcyclic_deleteVerts_bidirect_iff.1 hacyc,
       le_min hcard (Finset.card_le_card hsub)⟩
-    push Not at h
-    refine hacyc [u, v] (isDirCycle_iff.2 ⟨List.cons_ne_nil _ _, by simpa using huv.ne, ?_⟩)
-    rw [Cycle.chain_coe_cons]
-    simp only [List.cons_append, List.nil_append, List.isChain_cons_cons,
-      List.isChain_singleton, and_true]
-    exact ⟨dirAdj_deleteVerts.2 ⟨dirAdj_bidirect.2 ⟨hu, hv, huv⟩, h.1, h.2⟩,
-      dirAdj_deleteVerts.2 ⟨dirAdj_bidirect.2 ⟨hv, hu, huv.symm⟩, h.2, h.1⟩⟩
   · rintro ⟨-, S, hSV, hS, hcard⟩
-    refine ⟨S, hSV, hcard.trans (min_le_left _ _),
-      isDirAcyclic_of_rank (f := fun _ => 0) fun u v huv => ?_⟩
-    rw [dirAdj_deleteVerts, dirAdj_bidirect] at huv
-    obtain ⟨⟨hu, hv, hadj⟩, huS, hvS⟩ := huv
-    exact ((hS u hu v hv hadj).elim huS hvS).elim
+    exact ⟨S, hSV, hcard.trans (min_le_left _ _), isDirAcyclic_deleteVerts_bidirect_iff.2 hS⟩
 
 /-- **Vertex covers are feedback vertex sets of the bidirected graph.** -/
 theorem toFeedbackVertexSet_mem_iff (x : VertexCoverInstance) :
