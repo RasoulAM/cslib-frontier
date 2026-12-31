@@ -136,6 +136,42 @@ example (b : Bool) :
   rw [hrun]
   simp [Game.succProbability]
 
+/-- Regression check for `challengeLoopOracle` invalid-response abort: even when `finalizeChallenge`
+returns an invalid signature (`badRefund = false`) or an out-of-range refund (`badRefund = true`),
+the experiment still runs `adv.guess resp.st` rather than returning a hardcoded `false`, so a
+non-hiding commitment (`testCom`) yields advantage `1` on distinct balances `t₀ = 3 ≠ t₁ = 4`. -/
+private def abortGuessUnlinkAdversary (badRefund : Bool) :
+    UnlinkAdversary Unit Unit ℕ (CommitMsg ℕ ℕ × (Fin 1 → ZMod 2)) ℕ Unit
+      ((CommitMsg ℕ ℕ × (Fin 1 → ZMod 2)) × ℕ) Bool 0 1 where
+  init _ := pure ⟨(), 1, 3, 4, false⟩
+  issue _ c0 _ c1 _ := pure ⟨(c0, 0), (c1, 0), false⟩
+  choosePre i _ := nomatch i
+  finalizePre i _ _ _ _ _ := nomatch i
+  chooseChallenge _ _ := pure ⟨1, false⟩
+  finalizeChallenge _ _ _ _ cPrime _ :=
+    let ref := if badRefund then 10 else 0
+    let sig := if badRefund then (cPrime, 10) else (cPrime, 1)
+    pure ⟨ref, sig, decide (cPrime.1.bal = 3)⟩
+  guess st := pure st
+
+example (badRefund : Bool) :
+    Game.advantage
+      (unlinkabilityExperiment testCom (pure 0) testTag testSig 10 testSys
+        (abortGuessUnlinkAdversary badRefund) false)
+      (unlinkabilityExperiment testCom (pure 0) testTag testSig 10 testSys
+        (abortGuessUnlinkAdversary badRefund) true) = 1 := by
+  have hrun (b : Bool) :
+      unlinkabilityExperiment testCom (pure 0) testTag testSig 10 testSys
+        (abortGuessUnlinkAdversary badRefund) b = PMF.pure b := by
+    cases badRefund <;> cases b <;>
+      simp [unlinkabilityExperiment, unlinkOracleProgram, abortGuessUnlinkAdversary, testCom,
+        testTag, testSig, testSys, preLoopOracle, challengeLoopOracle, realProofOracle,
+        validStatement, spendAdmissible, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
+        ProbOracleComp.run_query, ProbOracleComp.run_pure, ProbComp.eval_bind,
+        ProbComp.eval_uniform, PMF.map, Function.comp_def, PMF.bind_const]
+  rw [hrun false, hrun true, Game.advantage_pure_false_left]
+  simp [Game.succProbability]
+
 /-- `balancePartitionInitAdversary` breaks `unguardedUnlinkabilityExperiment` with advantage `1`
 for `bound = 5`, while `unlinkabilityExperiment` neutralizes it to advantage `0`. -/
 example :
@@ -524,30 +560,99 @@ example
     norm_num at hge
     exact hge
 
-/-- Witness-order repair (`r`-first): unqueried CRT mask views are identical across distinct
-metadata (`rFirstCRTMaskView_eq`), while a witness-knowing distinguisher given `r` still achieves
-advantage `≥ 15 / 16` (`rFirst_breaks_witnessKnowingZK`). -/
+/-- Witness-order repair (`r`-first): unqueried CRT mask views are `2⁻¹ ^ 4`-close in total
+variation (`rFirstCRTMaskView_closeTo_decoupled`, `rFirstCRTMaskView_closeTo`), while a
+witness-knowing distinguisher given `r` still distinguishes the unprogrammed uniform simulator
+with advantage `≥ 15 / 16` (`rFirst_distinguishes_uniformSim`). -/
 example
     (L0 : Fin 6 → Fin 4 → ZMod 2) (active : Fin 6 → Bool)
     (maskInputMeta : Bool → Fin 2 → Fin 4 → ZMod 2)
     (uPrefix r : Fin 4 → ZMod 2) :
-    rFirstCRTMaskView (0 : Fin 2) L0 active testF6 maskInputMeta false =
-        (uniformOfFintype (Fin 4 → ZMod 2)).bind (fun u =>
-          rFirstDecoupledView (0 : Fin 2) (fun e => if active e then L0 e + u else L0 e)) ∧
-      rFirstCRTMaskView (0 : Fin 2) L0 active testF6 maskInputMeta false =
-        rFirstCRTMaskView (0 : Fin 2) L0 active testF6 maskInputMeta true ∧
+    CloseTo
+      (rFirstCRTMaskView (0 : Fin 2) L0 active testF6 maskInputMeta false)
+      ((uniformOfFintype (Fin 4 → ZMod 2)).bind fun u =>
+        rFirstDecoupledView (0 : Fin 2) (fun e => if active e then L0 e + u else L0 e))
+      (((2 : ℝ≥0)⁻¹ ^ 4 : ℝ≥0)) ∧
+      CloseTo
+        (rFirstCRTMaskView (0 : Fin 2) L0 active testF6 maskInputMeta false)
+        (rFirstCRTMaskView (0 : Fin 2) L0 active testF6 maskInputMeta true)
+        (((2 : ℝ≥0)⁻¹ ^ 4 : ℝ≥0)) ∧
       (15 / 16 : ℝ) ≤
         (Game.advantage
           (witnessKnowingRealGame (Function.Embedding.refl (Fin 6)) testH6 (0 : Fin 2) L0 uPrefix r
             active testF6 (maskInputMeta false))
-          (witnessKnowingSimGame 2 (Function.Embedding.refl (Fin 6)) testH6 (0 : Fin 2) L0 uPrefix r
-            active) : ℝ) := by
-  refine ⟨rFirstCRTMaskView_eq_decoupled (0 : Fin 2) L0 active testF6 maskInputMeta false,
-    rFirstCRTMaskView_eq (0 : Fin 2) L0 active testF6 maskInputMeta false true, ?_⟩
-  have hge := rFirst_breaks_witnessKnowingZK (Function.Embedding.refl (Fin 6)) testH6 testF6
+          (witnessKnowingUniformSimGame 2 (Function.Embedding.refl (Fin 6)) testH6 (0 : Fin 2) L0
+            uPrefix r active) : ℝ) := by
+  refine ⟨rFirstCRTMaskView_closeTo_decoupled (0 : Fin 2) L0 active testF6 maskInputMeta false,
+    rFirstCRTMaskView_closeTo (0 : Fin 2) L0 active testF6 maskInputMeta false true, ?_⟩
+  have hge := rFirst_distinguishes_uniformSim (Function.Embedding.refl (Fin 6)) testH6 testF6
     testH6_mul_sub_testF6 testH6_surjective (0 : Fin 2) L0 uPrefix r active (maskInputMeta false)
   norm_num at hge
   exact hge
+
+/-- Sharpness regression check for `rFirstCRTMaskView_closeTo`: at `lam = 1`, `nMult = 1`,
+`nMask = 1`, the `u = 0` offset collision cancels the two `H5` terms in `honestCRTMaskTable`,
+leaking `maskInput metaData 0 0` with `0` `H5` queries and achieving exact distinguishing
+advantage `1 / 2 = 2⁻¹ ^ 1` (so the two `rFirstCRTMaskView` distributions are distinct). -/
+example :
+    let F1 : Matrix (Fin 1) (Fin 1) (ZMod 2) := !![1]
+    let maskMeta : Bool → Fin 1 → Fin 1 → ZMod 2 := fun m _ _ => if m then 1 else 0
+    let v (m : Bool) :=
+      rFirstCRTMaskView () (0 : Fin 1 → Fin 1 → ZMod 2) (fun _ => false) F1 maskMeta m
+    let dist (tbl : CRTMaskTable Unit 1 1 1) : Bool := decide (tbl.cmult 0 0 = 1)
+    v false ≠ v true ∧
+      (Game.advantage ((v false).map dist) ((v true).map dist) : ℝ) = 1 / 2 := by
+  intro F1 maskMeta v dist
+  let u1 : Fin 1 → ZMod 2 := fun _ => 1
+  have hpair : (Finset.univ : Finset (Fin 1 → ZMod 2)) = {0, u1} := by
+    ext f
+    simp only [Finset.mem_univ, Finset.mem_insert, Finset.mem_singleton, true_iff]
+    rcases (by decide : ∀ x : ZMod 2, x = 0 ∨ x = 1) (f 0) with h0 | h1
+    · exact Or.inl (funext fun j => Subsingleton.elim j 0 ▸ h0)
+    · exact Or.inr (funext fun j => Subsingleton.elim j 0 ▸ h1)
+  have h01 : (0 : Fin 1 → ZMod 2) ≠ u1 := fun h => by simpa [u1] using congrFun h 0
+  let eH : (H5Query Unit 1 1 → Fin 1 → ZMod 2) ≃ (ZMod 2 × ZMod 2) :=
+    { toFun := fun h => (h ⟨(), 0, 0⟩ 0, h ⟨(), 0, u1⟩ 0)
+      invFun := fun p q _ => if q.label 0 = 0 then p.1 else p.2
+      left_inv := fun h => funext fun ⟨⟨⟩, i, lbl⟩ => funext fun k => by
+        rcases Finset.mem_insert.mp (hpair ▸ Finset.mem_univ lbl) with rfl | h1
+        · simp [Subsingleton.elim k 0, Subsingleton.elim i 0]
+        · simp [Finset.mem_singleton.mp h1, u1, Subsingleton.elim k 0, Subsingleton.elim i 0]
+      right_inv := fun ⟨a, b⟩ => by simp [u1] }
+  have hv (m : Bool) : ((v m).map dist) true = if m then 2⁻¹ + 2⁻¹ * 2⁻¹ else 2⁻¹ * 2⁻¹ := by
+    have hcm (u r : Fin 1 → ZMod 2) (h5 : H5Query Unit 1 1 → Fin 1 → ZMod 2) :
+        (honestCRTMaskTable () (0 : Fin 1 → Fin 1 → ZMod 2) u r (fun _ => false) F1
+          (maskMeta m) h5).cmult 0 0 =
+          h5 ⟨(), 0, 0⟩ 0 + h5 ⟨(), 0, u⟩ 0 + (if m then 1 else 0) := by
+      simp [honestCRTMaskTable, F1, maskMeta, Matrix.mulVec, dotProduct]
+    simp only [v, dist, rFirstCRTMaskView, bind, pure, PMF.map, Function.comp_def, PMF.bind_bind,
+      PMF.pure_bind, hcm, PMF.bind_const]
+    rw [PMF.bind_apply, tsum_fintype, hpair, Finset.sum_pair h01]
+    have h0 : ((uniformOfFintype (H5Query Unit 1 1 → Fin 1 → ZMod 2)).bind fun h5 =>
+        PMF.pure (decide (h5 ⟨(), 0, 0⟩ 0 + h5 ⟨(), 0, 0⟩ 0 + (if m then 1 else 0) = 1))) true =
+        if m then 1 else 0 := by
+      have hself : ∀ a : ZMod 2, a + a = 0 := by decide
+      cases m <;> simp [hself, PMF.bind_const]
+    have h1 : ((uniformOfFintype (H5Query Unit 1 1 → Fin 1 → ZMod 2)).bind fun h5 =>
+        PMF.pure (decide (h5 ⟨(), 0, 0⟩ 0 + h5 ⟨(), 0, u1⟩ 0 + (if m then 1 else 0) = 1))) true =
+        2⁻¹ := by
+      have hmap := Probability.PMF.uniformOfFintype_map_equiv eH
+      have hz2 : (Finset.univ : Finset (ZMod 2)) = {0, 1} ∧ (1 : ZMod 2) + 1 = 0 := by decide
+      change ((uniformOfFintype _).map ((fun p : ZMod 2 × ZMod 2 =>
+          decide (p.1 + p.2 + (if m then 1 else 0) = 1)) ∘ eH)) true = 2⁻¹
+      rw [← PMF.map_comp, hmap, PMF.map_apply, tsum_fintype]
+      cases m <;>
+        simpa [Probability.PMF.uniformOfFintype_apply, ZMod.card, Fintype.sum_prod_type,
+          hz2.1, hz2.2] using
+          congrArg ((↑) : ℝ≥0 → ℝ≥0∞) (by norm_num : (4 : ℝ≥0)⁻¹ + 4⁻¹ = 2⁻¹)
+    rw [h0, h1]
+    cases m <;> simp [Probability.PMF.uniformOfFintype_apply, ZMod.card]
+  have hadv : (Game.advantage ((v false).map dist) ((v true).map dist) : ℝ) = 1 / 2 := by
+    rw [Game.coe_advantage]
+    simp only [Game.coe_succProbability, hv, ↓reduceIte, Bool.false_eq_true]
+    rw [ENNReal.toReal_add (by simp) (ENNReal.mul_ne_top (by simp) (by simp)), ENNReal.toReal_mul]
+    norm_num
+  exact ⟨fun heq => by simp [heq] at hadv, hadv⟩
 
 -- Strict-module `rfl` unfolding check for `@[expose]` CRT statement defs under ordinary `import`.
 example
@@ -569,14 +674,23 @@ example
         (uniformOfFintype (H5Query (Fin 2) 6 4 → Fin 2 → ZMod 2)).bind fun h =>
           runOnHonestCRTTable sub (0 : Fin 2) L0 uP wP active testF6 maskInput h
             (fun t hA => crtPrefixTest sub testH6 t hA wP)) ∧
-      (witnessKnowingSimGame 2 sub testH6 (0 : Fin 2) L0 uP wP active =
+      (witnessKnowingUniformSimGame 2 sub testH6 (0 : Fin 2) L0 uP wP active =
         (uniformOfFintype (Fin 2 → Fin 6 → ZMod 2)).bind fun cmultSim =>
           (uniformOfFintype (Fin 4 → ZMod 2)).bind fun dSim =>
             (uniformOfFintype (H5Query (Fin 2) 6 4 → Fin 2 → ZMod 2)).bind fun h =>
               let actL : Fin 6 → Fin 4 → ZMod 2 := fun g => if active g then L0 g + uP else L0 g
               ProbComp.eval ((crtPrefixTest sub testH6 ⟨0, actL, dSim, cmultSim⟩
-                (fun i => h ⟨0, sub i, actL (sub i)⟩) wP).run fun q => pure (h q))) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+                (fun i => h ⟨0, sub i, actL (sub i)⟩) wP).run fun q => pure (h q))) ∧
+      (rFirstCRTMaskView (0 : Fin 2) L0 active testF6 (fun _ : Unit => maskInput) () =
+        (uniformOfFintype (Fin 4 → ZMod 2)).bind fun r =>
+          (uniformOfFintype (Fin 4 → ZMod 2)).bind fun u =>
+            (uniformOfFintype (H5Query (Fin 2) 6 4 → Fin 2 → ZMod 2)).bind fun h =>
+              PMF.pure (honestCRTMaskTable (0 : Fin 2) L0 u r active testF6 maskInput h)) ∧
+      (rFirstDecoupledView (0 : Fin 2) L0 =
+        (uniformOfFintype (Fin 4 → ZMod 2)).bind fun d =>
+          (uniformOfFintype (Fin 2 → Fin 6 → ZMod 2)).bind fun cmult =>
+            PMF.pure ⟨0, L0, d, cmult⟩) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end CslibFrontierTests.Crypto.AnonymousTokenUnlinkability
 

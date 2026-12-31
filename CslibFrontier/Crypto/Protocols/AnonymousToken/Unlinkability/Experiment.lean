@@ -195,7 +195,9 @@ variable (Com : OpeningCommitment CommitKey (CommitMsg Nullifier Context) C O)
 variable (nfGen : ProbComp Nullifier) (tag : C → ℕ → Target)
 variable (S : Signature.Scheme PK SK Target Sig) (bound : ℕ)
 
-/-- Challenge-spend loop inside `ProbOracleComp (ProofSpec ...) Bool`. -/
+/-- Challenge-spend loop inside `ProbOracleComp (ProofSpec ...) Bool`. An invalid refund or
+invalid issuer signature in `finalizeChallenge` terminates the loop by sampling `adv.guess resp.st`
+so the adversary's guess is not suppressed after observing the challenge spend. -/
 @[expose] def challengeLoopOracle {preRounds challengeSpends : ℕ}
     (adv : UnlinkAdversary CommitKey PK Context C Nullifier Proof Sig State
       preRounds challengeSpends)
@@ -229,7 +231,7 @@ variable (S : Signature.Scheme PK SK Target Sig) (bound : ℕ)
           let resp ← ProbOracleComp.sample
             (adv.finalizeChallenge j choice.st noteAct.nf choice.debit cPrime pi)
           if !(resp.refund < bound && S.verify pk (tag cPrime resp.refund) resp.sig) then
-            return false
+            ProbOracleComp.sample (adv.guess resp.st)
           else
             let noteNext : ClientNote Nullifier C O Sig :=
               ⟨nfPrime, tPrime, rPrime, cPrime, resp.refund, resp.sig⟩
@@ -385,7 +387,7 @@ private lemma challengeLoopOracle_isQueryBounded {preRounds challengeSpends : �
       | some pi =>
         refine ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
         split_ifs
-        · exact .pure _ _
+        · exact (ProbOracleComp.IsQueryBounded.sample _).mono (Nat.zero_le _)
         · exact ih (by omega) _ _ _ _
 
 /-- Query bound for `preLoopOracle`: at most `rem + challengeSpends` queries. -/

@@ -100,14 +100,14 @@ private def simPauseResMax (pkLen ctxLen nfCap noteMax balCap refCap stMax round
   12 * ctxLen + 4 * pkLen + 12 * nfCap + 6 * noteMax + 8 * balCap + 2 * refCap +
     2 * stMax + roundMax + 80
 
-private theorem encWordPauseResult_done_false_le {dummyNf ctx pk ctxInit : List Bool}
+private theorem encWordPauseResult_done_le {dummyNf ctx pk ctxInit : List Bool}
     {nfCap noteMax balCap refCap stMax roundMax : ℕ}
-    (hctx : ctx.length = ctxInit.length) (hdn : dummyNf.length ≤ nfCap) :
-    (encWordPauseResult ⟨⟨dummyNf, ctx, 0⟩, ⟨dummyNf, ctx, 0⟩, .done false⟩).length ≤
+    (hctx : ctx.length = ctxInit.length) (hdn : dummyNf.length ≤ nfCap) (g : Bool) :
+    (encWordPauseResult ⟨⟨dummyNf, ctx, 0⟩, ⟨dummyNf, ctx, 0⟩, .done g⟩).length ≤
       simPauseResMax pk.length ctxInit.length nfCap noteMax balCap refCap stMax roundMax := by
   have hdm := length_encCommitMsg_zero_le dummyNf ctx
-  have htot := length_encWordPauseResult_le ⟨dummyNf, ctx, 0⟩ ⟨dummyNf, ctx, 0⟩ (.done false)
-  have hdl := length_encWordSimContinuation_done_le false
+  have htot := length_encWordPauseResult_le ⟨dummyNf, ctx, 0⟩ ⟨dummyNf, ctx, 0⟩ (.done g)
+  have hdl := length_encWordSimContinuation_done_le g
   dsimp only [simPauseResMax]
   omega
 
@@ -116,26 +116,26 @@ private theorem pauseStepBody_invariant {State Choice : Type}
     {nfComp : ProbComp (List Bool)} {hitCutoff : Prop} [Decidable hitCutoff]
     {pauseRes : Choice → List Bool → WordPauseResult}
     {openComp : ProbComp (List Bool)}
-    {afterOpen : Choice → List Bool → List Bool → ProbComp (Option State)}
-    {doneFalse : WordPauseResult}
-    {merge : Option State → State ⊕ WordPauseResult}
+    {afterOpen : Choice → List Bool → List Bool → ProbComp (State ⊕ Bool)}
+    {doneOf : Bool → WordPauseResult}
+    {merge : State ⊕ Bool → State ⊕ WordPauseResult}
     {stateP : State → Prop} {resP : WordPauseResult → Prop}
     {next : State ⊕ WordPauseResult}
     (hnext : next ∈ (ProbComp.eval do
       let choice ← chooseComp
       if !guard choice then
-        return .inr doneFalse
+        return .inr (doneOf false)
       else
         let nfPrime ← nfComp
         if hitCutoff then
           return .inr (pauseRes choice nfPrime)
         else
           let rPrime ← openComp
-          let next? ← afterOpen choice nfPrime rPrime
-          pure (merge next?)).support)
-    (hmergeNone : merge none = .inr doneFalse)
-    (hmergeSome : ∀ s, merge (some s) = .inl s)
-    (hdone : resP doneFalse)
+          let next ← afterOpen choice nfPrime rPrime
+          pure (merge next)).support)
+    (hmergeInr : ∀ g, merge (.inr g) = .inr (doneOf g))
+    (hmergeInl : ∀ s, merge (.inl s) = .inl s)
+    (hdone : ∀ g, resP (doneOf g))
     (hpause : ∀ choice ∈ (ProbComp.eval chooseComp).support, guard choice = true →
       ∀ nfPrime ∈ (ProbComp.eval nfComp).support,
         hitCutoff → resP (pauseRes choice nfPrime))
@@ -143,7 +143,7 @@ private theorem pauseStepBody_invariant {State Choice : Type}
       ∀ nfPrime ∈ (ProbComp.eval nfComp).support,
         ¬ hitCutoff →
         ∀ rPrime ∈ (ProbComp.eval openComp).support,
-        ∀ nextSt, some nextSt ∈ (ProbComp.eval (afterOpen choice nfPrime rPrime)).support →
+        ∀ nextSt, Sum.inl nextSt ∈ (ProbComp.eval (afterOpen choice nfPrime rPrime)).support →
           stateP nextSt) :
     Sum.elim stateP resP next := by
   simp only [pmf_norm, PMF.mem_support_bind_iff] at hnext
@@ -152,7 +152,7 @@ private theorem pauseStepBody_invariant {State Choice : Type}
   | false =>
     simp only [hguard, Bool.not_false, ↓reduceIte, pmf_norm, PMF.mem_support_pure_iff] at hnext
     subst hnext
-    exact hdone
+    exact hdone false
   | true =>
     simp only [hguard, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hnext
     simp only [pmf_norm, PMF.mem_support_bind_iff] at hnext
@@ -162,16 +162,16 @@ private theorem pauseStepBody_invariant {State Choice : Type}
       subst hnext
       exact hpause choice hch hguard nfPrime hnfP hcut
     · simp only [hcut, ↓reduceIte, pmf_norm, PMF.mem_support_bind_iff] at hnext
-      rcases hnext with ⟨rPrime, hrP, next?, hnext?, hmatch⟩
-      cases next? with
-      | none =>
-        rw [hmergeNone, PMF.mem_support_pure_iff] at hmatch
+      rcases hnext with ⟨rPrime, hrP, next, hnext, hmatch⟩
+      cases next with
+      | inr g =>
+        rw [hmergeInr, PMF.mem_support_pure_iff] at hmatch
         subst hmatch
-        exact hdone
-      | some nextSt =>
-        rw [hmergeSome, PMF.mem_support_pure_iff] at hmatch
+        exact hdone g
+      | inl nextSt =>
+        rw [hmergeInl, PMF.mem_support_pure_iff] at hmatch
         subst hmatch
-        exact hcont choice hch hguard nfPrime hnfP hcut rPrime hrP nextSt hnext?
+        exact hcont choice hch hguard nfPrime hnfP hcut rPrime hrP nextSt hnext
 
 private theorem isPPTOn_pauseLoop {Args State : Type}
     {encArgs : Args ↪ List Bool} {encState : State ↪ List Bool}
@@ -286,11 +286,11 @@ private noncomputable def simPauseStepBody (a : WordSimLoopArgs) (s : WordSimLoo
       return .inr ⟨⟨nfPrime, s.ctx, tPrime⟩, dummyMsg, cont⟩
     else
       let rPrime ← Com.openSample a.n
-      let next? ← simLoopStepAfterOpen isChal preRounds Com tag S bound sys adv
+      let next ← simLoopStepAfterOpen isChal preRounds Com tag S bound sys adv
         ⟨a, s, choice, nfPrime, rPrime⟩
-      pure (match next? with
-      | none => doneFalse
-      | some nextSt => .inl nextSt)
+      pure (match next with
+      | .inr g => .inr ⟨dummyMsg, dummyMsg, .done g⟩
+      | .inl nextSt => .inl nextSt)
 
 private theorem isPPTOn_simPauseStepBody
     (hpreRounds : ComputableInPolyTime preRounds encUnary encUnary)
@@ -351,8 +351,8 @@ private theorem isPPTOn_runSimPauseWord
     have hspend := (hcaps a).step_bounds idx s hidx hs
     obtain ⟨hpk, hctx, hround, hn0, hn1, hst⟩ := hs
     dsimp only [simPauseStepBody] at hnext
-    refine pauseStepBody_invariant hnext rfl (fun _ => rfl)
-      (encWordPauseResult_done_false_le (congrArg List.length hctx) (hcaps a).dummyNf_le)
+    refine pauseStepBody_invariant hnext (fun _ => rfl) (fun _ => rfl)
+      (encWordPauseResult_done_le (congrArg List.length hctx) (hcaps a).dummyNf_le)
       (fun choiceWord hchW hguard nfPrime hnfP _ => ?_)
       (fun choiceWord hchW hguard nfPrime hnfP _ rPrime hrP nextSt hnext =>
         (hspend choiceWord hchW hguard nfPrime hnfP).next_within rPrime hrP nextSt hnext)
@@ -533,12 +533,12 @@ private theorem eval_simPause_notCutoff_eq (isChal : Bool)
     let dummyMsg : CommitMsg (List Bool) (List Bool) := ⟨dummyNf, ctx, 0⟩
     (ProbComp.eval (Com.openSample n)).bind (fun rPrime =>
       (ProbComp.eval (simLoopStepAfterOpen isChal preRounds Com tag S bound sys adv
-        ⟨args, args.init, choice, nfPrime, rPrime⟩)).bind (fun next? =>
+        ⟨args, args.init, choice, nfPrime, rPrime⟩)).bind (fun next =>
         (ProbComp.eval (OracleComp.iterate rem'
           (simPauseStepWord isChal preRounds Com tag S bound sys nfGen adv args)
-          (match next? with
-          | none => .inr ⟨dummyMsg, dummyMsg, .done false⟩
-          | some nextSt => .inl nextSt))).bind fun s =>
+          (match next with
+          | .inr g => .inr ⟨dummyMsg, dummyMsg, .done g⟩
+          | .inl nextSt => .inl nextSt))).bind fun s =>
           ProbComp.eval (match s with | .inr res => pure res | .inl st' => finish args st'))) =
     (ProbComp.eval (Com.openSample n)).bind (fun rPrime =>
       let tPrime := noteSel.bal + noteSel.ref - choice.debit
@@ -560,7 +560,11 @@ private theorem eval_simPause_notCutoff_eq (isChal : Bool)
                 else if choice.client then noteUpdated else note1
               (ProbComp.eval (if !(resp.refund < bound n &&
                   (S.toScheme n).verify pk (tag n cPrime resp.refund) resp.sig) then
-                pure ⟨dummyMsg, dummyMsg, .done false⟩
+                if isChal then
+                  (adv.toTyped (preRounds n) (challengeSpends n) n).guess resp.st >>= fun g =>
+                    pure ⟨dummyMsg, dummyMsg, .done g⟩
+                else
+                  pure ⟨dummyMsg, dummyMsg, .done false⟩
               else typedPauseLoop
                 (wordSimEnv Com tag S bound sys nfGen n ck dummyNf)
                 (adv.toTyped (preRounds n) (challengeSpends n) n) pk ctx b cutoff rem' isChal hrem'
@@ -582,7 +586,11 @@ private theorem eval_simPause_notCutoff_eq (isChal : Bool)
   | false =>
     dsimp only [resp, cPrime, idx, noteSel, sel1] at hok ⊢
     simp only [hok, WordSignatureScheme.toScheme_verify, Bool.not_false, ↓reduceIte]
-    simp [hfix, PauseResult.toWord, SimContinuation.toWord, pmf_norm]
+    cases isChal
+    · simp [hfix, PauseResult.toWord, SimContinuation.toWord, pmf_norm]
+    · simp only [↓reduceIte, WordUnlinkAdversary.toTyped, pmf_norm]
+      peel_binds g
+      simp [hfix, PauseResult.toWord, SimContinuation.toWord, pmf_norm]
   | true =>
     dsimp only [resp, cPrime, idx, noteSel, sel1] at hok ⊢
     simp only [hok, WordSignatureScheme.toScheme_verify, Bool.not_true, Bool.false_eq_true,
