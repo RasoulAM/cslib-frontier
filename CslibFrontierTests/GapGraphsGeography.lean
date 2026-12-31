@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 
 import CslibFrontier.Computability.Complexity.Classes.Space.GeneralizedGeography
+import CslibFrontier.Computability.Complexity.Problems.ChromaticNumber
 import CslibFrontier.Computability.Complexity.Problems.FeedbackArcSetGap
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.AnyEndpoints
 import CslibFrontier.Computability.Complexity.Problems.SetCover.IncidenceDual
@@ -207,6 +208,13 @@ example :
   · refine Graph.isDirAcyclic_of_rank (f := fun _ => 0) fun u v h => ?_
     have hnil : ((FeedbackVertexSet.splitVertices G).deleteArcs S.toFinset).edges = [] := by decide
     exact (List.not_mem_nil (hnil ▸ h.2.2)).elim
+
+-- A color equal to the bound and a monochromatic edge each make the check reject.
+example :
+    let x : ChromaticNumberInstance := ⟨⟨[0, 1], [(0, 1)]⟩, 3⟩
+    ChromaticNumber.checkColoring (x, [0, 2]) = true ∧
+      ChromaticNumber.checkColoring (x, [0, 3]) = false ∧
+      ChromaticNumber.checkColoring (x, [1, 1]) = false := by decide
 
 -- Repeated declarations do not increase mask cardinality, and adjacent selections fail.
 example :

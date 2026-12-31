@@ -8,8 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Coloring
+public import CslibFrontier.Computability.Complexity.Problems.Graph.VertexColors
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
-import CslibFrontier.Computability.Complexity.Problems.Graph.VertexColors
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
@@ -42,6 +42,7 @@ colors (`Cslib.Complexity.polyTimeReducible_KColoring_ChromaticNumber`).
 * `Cslib.Complexity.encChromaticNumber`: polynomial-time encoding of
   `ChromaticNumberInstance`.
 * `Cslib.Complexity.ChromaticNumber`: graphs with a number of colors that suffices.
+* `Cslib.Complexity.ChromaticNumber.checkColoring`: validate a list of colors at the given bound.
 
 ## Main results
 
@@ -103,22 +104,26 @@ namespace ChromaticNumber
 
 /-- The check of a list of colors: every declared vertex gets a color below the bound, and
 adjacent declared vertices get different colors. -/
-private def check (x : ChromaticNumberInstance × List ℕ) : Bool :=
+@[expose]
+def checkColoring (x : ChromaticNumberInstance × List ℕ) : Bool :=
   x.1.graph.vertices.all fun u => decide (colorOf x.1.graph x.2 u < x.1.colors) &&
     x.1.graph.vertices.all fun v =>
       !(x.1.graph.adjBool u v && decide (colorOf x.1.graph x.2 u = colorOf x.1.graph x.2 v))
 
-private theorem computableInPolyTime_check :
-    ComputableInPolyTime check (encProd encChromaticNumber (encList encNat)) encBool := by
-  unfold check
+/-- Checking a list of colors takes polynomial time in the encoded input. -/
+@[fun_prop]
+theorem computableInPolyTime_checkColoring :
+    ComputableInPolyTime checkColoring (encProd encChromaticNumber (encList encNat)) encBool := by
+  unfold checkColoring
   fun_prop
 
-private theorem check_iff (x : ChromaticNumberInstance × List ℕ) :
-    check x = true ↔ (∀ v ∈ x.1.graph.vertices, colorOf x.1.graph x.2 v < x.1.colors) ∧
+/-- The check accepts exactly when the assigned colors are bounded and proper. -/
+theorem checkColoring_iff (x : ChromaticNumberInstance × List ℕ) :
+    checkColoring x = true ↔ (∀ v ∈ x.1.graph.vertices, colorOf x.1.graph x.2 v < x.1.colors) ∧
       ∀ u ∈ x.1.graph.vertices, ∀ v ∈ x.1.graph.vertices, x.1.graph.toSimpleGraph.Adj u v →
         colorOf x.1.graph x.2 u ≠ colorOf x.1.graph x.2 v := by
-  simp only [check, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
-    Bool.and_eq_false_iff, Graph.adjBool_eq_false_iff, decide_eq_false_iff_not]
+  simp only [checkColoring, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    Bool.not_eq_true', Bool.and_eq_false_iff, Graph.adjBool_eq_false_iff, decide_eq_false_iff_not]
   exact ⟨fun h => ⟨fun v hv => (h v hv).1, fun u hu v hv huv =>
       ((h u hu).2 v hv).resolve_left (not_not.2 huv)⟩,
     fun ⟨hlt, hadj⟩ u hu => ⟨hlt u hu, fun v hv =>
@@ -130,11 +135,11 @@ is written in binary. -/
 theorem mem_NP : ChromaticNumber ∈ NP encChromaticNumber := by
   have hcert : ∀ (G : Graph) (k : ℕ), (⟨G, k⟩ : ChromaticNumberInstance) ∈ ChromaticNumber →
       ∃ g : ℕ → ℕ, (∀ v ∈ G.vertices, g v ≤ G.vertices.length) ∧
-        check (⟨G, k⟩, G.vertices.map g) = true := by
+        checkColoring (⟨G, k⟩, G.vertices.map g) = true := by
     intro G k h
     obtain ⟨c, hc, hadj⟩ := mem_KColoring_iff.1 h
     refine ⟨fun v => if k ≤ G.vertices.length then c v else G.vertices.idxOf v, fun v hv => ?_,
-      (check_iff _).2 ⟨fun v hv => ?_, fun u hu v hv huv => ?_⟩⟩
+      (checkColoring_iff _).2 ⟨fun v hv => ?_, fun u hu v hv huv => ?_⟩⟩
     · split
       · exact (hc v hv).le.trans ‹_›
       · exact (List.idxOf_lt_length_iff.2 hv).le
@@ -146,10 +151,10 @@ theorem mem_NP : ChromaticNumber ∈ NP encChromaticNumber := by
       split
       · exact hadj u hu v hv huv
       · exact fun heq => huv.ne ((List.idxOf_inj hu).1 heq)
-  refine mem_NP_of_colorOf ChromaticNumberInstance.graph computableInPolyTime_check
+  refine mem_NP_of_colorOf ChromaticNumberInstance.graph computableInPolyTime_checkColoring
     (fun ⟨G, k⟩ => (encChromaticNumber_apply ⟨G, k⟩).symm ▸
       G.length_vertices_le_encGraph.trans (length_le_encProd_left _ _ (G, k)))
-    (fun ⟨G, k⟩ cs h => mem_KColoring_iff.2 ⟨colorOf G cs, (check_iff (⟨G, k⟩, cs)).1 h⟩)
+    (fun ⟨G, k⟩ cs h => mem_KColoring_iff.2 ⟨colorOf G cs, (checkColoring_iff (⟨G, k⟩, cs)).1 h⟩)
     fun ⟨G, k⟩ => hcert G k
 
 end ChromaticNumber
