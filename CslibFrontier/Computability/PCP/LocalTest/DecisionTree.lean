@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.DecisionTree.Basic
-public import CslibFrontier.Computability.PCP.LocalTest.Repetition
+public import CslibFrontier.Foundations.Data.LocalTest
 public import Mathlib.Data.FinEnum
 
 /-!
@@ -35,6 +35,8 @@ acceptance predicate is free in this decision-tree model.
 ## References
 
 * [S. Arora, B. Barak, *Computational Complexity: A Modern Approach*][AroraBarak09]
+* Directly imports `CslibFrontier/Foundations/Data/LocalTest.lean` (Bolton Bailey, Samuel
+  Schlesinger).
 -/
 
 @[expose] public section
