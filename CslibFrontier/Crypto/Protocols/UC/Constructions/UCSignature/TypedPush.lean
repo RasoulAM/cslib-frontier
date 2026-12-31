@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSignature.Converse
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Typed-Push Lift for `UCSignature` (`sigProtocol` vs. `fsig`)
@@ -103,37 +102,6 @@ theorem isExtQueryBounded_compSim_sigSim (S : WordSignatureScheme) {Q R : Type}
     (κ qA : ℕ) (C : Finset (Fin 2)) (hA : (A κ C).IsExtQueryBounded qA) :
     ((compSim (sigSim S) A) κ C).IsExtQueryBounded (2 * qA) := by
   simpa only [compSim, Nat.mul_comm] using hA.comp (sigSim_isExtQueryBounded_two S κ C)
-
-private theorem sigProtocol_isBounded (S : WordSignatureScheme) (κ qK qS : ℕ) (C : Finset (Fin 2))
-    (hK : (S.keyGen κ).IsQueryBounded qK) (hS : ∀ sk msg, (S.sign sk msg).IsQueryBounded qS) :
-    (sigProtocol S κ C).IsBounded (max qK qS) := by
-  refine ⟨?_, fun q ⟨slots, ⟨pk, sk⟩, reg⟩ => ?_⟩
-  · have hinit : OracleComp.IsQueryBounded
-        ((fun keys => (({} : SigSlots), keys, false)) <$> S.keyGen κ) qK :=
-      (OracleComp.isCostBounded_map_iff _ _ _).mpr hK
-    exact ((show (sigProtocol S κ C).init =
-        (fun keys => (({} : SigSlots), keys, false)) <$> S.keyGen κ by
-      simp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
-        sigHybrid, sigResource, Machine.comp, map_eq_bind_pure_comp, bind_assoc, pure_bind]
-      rfl) ▸ hinit).mono (le_max_left qK qS)
-  · rcases q with ⟨i, x⟩ | (_ | _ | _)
-    · exact OracleComp.IsCostBounded.pure _ _
-    · dsimp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
-        sigHybrid, sigResource, Machine.comp, StateT.run]
-      split_ifs <;> exact OracleComp.IsCostBounded.pure _ _
-    · cases hps : slots.pendingSign <;> cases reg <;>
-        simp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
-          sigHybrid, sigResource, Machine.comp, StateT.run, hps, ↓reduceIte,
-          Machine.runFrom_bind, Machine.runFrom_query, Machine.runFrom_pure,
-          map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def, Bool.false_eq_true]
-      · exact OracleComp.IsCostBounded.pure _ _
-      · exact OracleComp.IsCostBounded.pure _ _
-      · exact OracleComp.IsCostBounded.pure _ _
-      · exact ((Machine.isQueryBounded_sample (hS sk _)).bind
-          fun _ => OracleComp.IsCostBounded.pure _ 0).mono (le_max_right qK qS)
-    · dsimp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
-        sigHybrid, sigResource, Machine.comp, StateT.run]
-      cases slots.pendingVerify <;> exact OracleComp.IsCostBounded.pure _ _
 
 /-- Total sampling-call budget for a `fuel`-step `ucTypedPushSystem` run of `sigProtocol S`,
 given per-call sampling bounds `qK` on `S.keyGen κ` and `qS` on `S.sign`. -/
@@ -347,24 +315,9 @@ theorem sig_typedPush_advantage_sigForgerEnv_eq (S : WordSignatureScheme)
       (sigForgerEnv forger) κ z (eval_exec_fsig_sigForgerEnv sim forger κ z) fuel₂,
     eval_exec_sigProtocol_sigForgerEnv S forger κ z, Game.advantage_pure_false]
 
-private def truncForger (K : ℕ → ℕ) (forger : Forger) : Forger :=
-  fun κ pk => if pk.length ≤ K κ then forger κ pk else pure ([], [])
-
-private theorem isOraclePPT_truncForger {K : ℕ → ℕ}
-    (hK : ComputableInPolyTime K encUnary encUnary) {forger : Forger}
-    (hforger : IsOraclePPT (encProd encBits encBits) forger) :
-    IsOraclePPT (encProd encBits encBits) (truncForger K forger) := by
-  have hcond : ComputableInPolyTime (fun p : ℕ × List Bool => decide (p.2.length ≤ K p.1))
-      (encProd encUnary encBits) encBool := by realize_ppt
-  have hite := IsOraclePPTOn.ite hcond hforger
-    (ComputableInPolyTime.const ([], [])).isPPTOn.isOraclePPTOn
-  rwa [show (fun p : ℕ × List Bool => if p.2.length ≤ K p.1 then forger p.1 p.2
-      else ProbOracleComp.sample (pure ([], []))) = fun p => truncForger K forger p.1 p.2 from
-    funext fun _ => by simp only [truncForger, ProbOracleComp.sample_pure]] at hite
-
 /-- Necessity of `S.EUFCMA` from embedded typed-push dummy-adversary closeness against any
 simulator `sim` (no query or runtime bound) and any per-forger ideal fuel schedule `fuel₂`, with
-uniform `pk`-independent forger query bounds (truncating keys outside `S.keyGen`'s length bound). -/
+uniform `pk`-independent forger query bounds (via `exists_uniformQueryBounded_forger`). -/
 theorem eufCma_of_typedPush_dummy (S : WordSignatureScheme)
     (sim : ExecAdversary 2 SigInput SigOutput SigBackQ SigBackR
       (RoutedNetQ 2 SigInput SigNetQ) (RoutedNetR SigOutput Unit))
@@ -378,39 +331,16 @@ theorem eufCma_of_typedPush_dummy (S : WordSignatureScheme)
           (fun κ z => exec (ucTypedPushSystem fsig.toProtocol sim
             ∅ (sigForgerEnv forger) κ) z (fuel₂ κ z))) :
     S.EUFCMA := by
-  obtain ⟨ck, dk, hkeyLen⟩ := S.keyGen_ppt.length_le
-  let K : ℕ → ℕ := fun κ => ck * (κ + 1) ^ dk
-  have hK : ComputableInPolyTime K encUnary encUnary := by
-    dsimp only [K]
-    fun_prop
   refine WordSignatureScheme.EUFCMA.of_negligible fun forger hforger => ?_
-  obtain ⟨cq, dq, hqBound⟩ := hforger.query_bounds
-  let qF : ℕ → ℕ := fun κ => cq * (κ + K κ + 2) ^ dq
-  have htruncQB : ∀ κ pk, ProbOracleComp.IsQueryBounded (truncForger K forger κ pk) (qF κ) := by
-    intro κ pk
-    dsimp only [truncForger]
-    split_ifs with hlen
-    · have hb : (forger κ pk).IsQueryBounded (cq * (κ + pk.length + 2) ^ dq) := by
-        simpa only [length_encProd, encUnary_apply, List.length_replicate, encBits_apply] using
-          (hqBound κ pk).1
-      exact (hb.of_le fun q => by cases q <;> simp).mono
-        (Nat.mul_le_mul_left cq (Nat.pow_le_pow_left (by omega) dq))
-    · exact OracleComp.IsCostBounded.pure _ _
-  obtain ⟨fuel₂, hcl₀⟩ := hclose (truncForger K forger) (isOraclePPT_truncForger hK hforger)
-    qF htruncQB
+  obtain ⟨forger', qF, hppt, hqb, hagree⟩ := exists_uniformQueryBounded_forger S hforger
+  obtain ⟨fuel₂, hcl₀⟩ := hclose forger' hppt qF hqb
   have hcl := hcl₀ (fun _ => pure []) (ComputableInPolyTime.const []).isPPTOn
   refine negligible_of_le hcl fun κ => ?_
-  have heval : (S.eufCmaGame (truncForger K forger) κ).eval = (S.eufCmaGame forger κ).eval := by
+  have heval : (S.eufCmaGame forger' κ).eval = (S.eufCmaGame forger κ).eval := by
     simp only [WordSignatureScheme.eufCmaGame, ProbComp.eval_bind]
-    refine PMF.bind_congr_on_support _ _ _ fun keys hkeys => ?_
-    have hk := hkeyLen κ keys hkeys
-    simp only [length_encProd, encUnary_apply, List.length_replicate, encBits_apply] at hk
-    have hpk : keys.1.length ≤ K κ := by
-      dsimp only [K]
-      omega
-    simp only [truncForger, hpk, ↓reduceIte]
-  have hadv := sig_typedPush_advantage_sigForgerEnv_eq S sim (truncForger K forger) κ (qF κ)
-    _ (fuel₂ κ []) [] (htruncQB κ) le_rfl
+    exact PMF.bind_congr_on_support _ _ _ fun keys hkeys => by rw [hagree κ keys hkeys]
+  have hadv := sig_typedPush_advantage_sigForgerEnv_eq S sim forger' κ (qF κ)
+    _ (fuel₂ κ []) [] (hqb κ) le_rfl
   rw [heval] at hadv
   simpa only [Computational.sampled, ProbComp.eval_pure, PMF.pure_bind, hadv] using
     (le_rfl : Game.succProbability (S.eufCmaGame forger κ).eval ≤ _)
