@@ -11,6 +11,7 @@ import CslibFrontier.Crypto.Protocols.MPC.CDM.Multiplicative
 import CslibFrontier.Crypto.Protocols.MPC.CDM.PolyTime
 import CslibFrontier.Crypto.Protocols.SecretSharing.AsmuthBloom
 import CslibFrontier.Crypto.Protocols.SecretSharing.BenalohLeichterConcrete
+meta import CslibFrontier.Crypto.Protocols.SecretSharing.BenalohLeichter
 import CslibFrontier.Crypto.Protocols.SecretSharing.BlakleyConcrete
 import CslibFrontier.Crypto.Protocols.SecretSharing.BlundoKPS
 import CslibFrontier.Crypto.Protocols.SecretSharing.Compartment
@@ -315,6 +316,79 @@ theorem tree5_zmod2_witness :
   simp only [AccessStructure.viewDistOf, PMF.pure_map, PMF.pure_apply_self,
     PMF.pure_apply_of_ne _ _ hv] at h1
   exact one_ne_zero h1
+
+/-- Independent reference preorder flattener for `Randomness G F` matching the recursive `and`-gate
+traversal order. -/
+private def refPreorderRand {n : ℕ} {G : Type*} : {F : PosFormula n} → Randomness G F → List G
+  | .var _, _ => []
+  | .and _ _, (g, rL, rR) => g :: (refPreorderRand rL ++ refPreorderRand rR)
+  | .or _ _, (rL, rR) => refPreorderRand rL ++ refPreorderRand rR
+
+/-- Universal preorder parity: `List.ofFn (randomnessEquiv G F r)` matches `refPreorderRand r` for
+every positive Boolean formula `F`. -/
+theorem ofFn_randomnessEquiv_eq_refPreorderRand {n : ℕ} (G : Type*) :
+    ∀ (F : PosFormula n) (r : Randomness G F),
+      List.ofFn (randomnessEquiv G F r) = refPreorderRand r
+  | .var _, _ => by
+      rw [ofFn_randomnessEquiv_var]
+      rfl
+  | .and L R, (g, rL, rR) => by
+      rw [ofFn_randomnessEquiv_and, ofFn_randomnessEquiv_eq_refPreorderRand G L rL,
+        ofFn_randomnessEquiv_eq_refPreorderRand G R rR]
+      rfl
+  | .or L R, (rL, rR) => by
+      rw [ofFn_randomnessEquiv_or, ofFn_randomnessEquiv_eq_refPreorderRand G L rL,
+        ofFn_randomnessEquiv_eq_refPreorderRand G R rR]
+      rfl
+
+/-- Concrete preorder parity and round-trip witnesses for `randomnessEquiv` on `maj3Formula` and
+`tree5Formula`. -/
+theorem randomnessEquiv_preorder_parity_witness :
+    let rMaj : Randomness (ZMod 7) maj3Formula :=
+      ((2, PUnit.unit, PUnit.unit), ((3, PUnit.unit, PUnit.unit), (4, PUnit.unit, PUnit.unit)))
+    let rTree : Randomness (ZMod 2) tree5Formula :=
+      ((1, PUnit.unit, (PUnit.unit, PUnit.unit)), (0, PUnit.unit, PUnit.unit))
+    List.ofFn (randomnessEquiv (ZMod 7) maj3Formula rMaj) = [2, 3, 4] ∧
+    (randomnessEquiv (ZMod 7) maj3Formula).symm (randomnessEquiv (ZMod 7) maj3Formula rMaj) =
+      rMaj ∧
+    List.ofFn (randomnessEquiv (ZMod 2) tree5Formula rTree) = [1, 0] ∧
+    (randomnessEquiv (ZMod 2) tree5Formula).symm (randomnessEquiv (ZMod 2) tree5Formula rTree) =
+      rTree := by
+  exact ⟨ofFn_randomnessEquiv_eq_refPreorderRand (ZMod 7) maj3Formula _,
+    (randomnessEquiv _ _).symm_apply_apply _,
+    ofFn_randomnessEquiv_eq_refPreorderRand (ZMod 2) tree5Formula _,
+    (randomnessEquiv _ _).symm_apply_apply _⟩
+
+/-- Right-nested chain of `k` `and` gates over `2` parties, exercising deep nesting in
+`randomnessEquiv`. -/
+private meta def rightAndChain : ℕ → PosFormula 2
+  | 0 => .var 0
+  | k + 1 => .and (.var 0) (rightAndChain k)
+
+private meta def mkChainRand : (k : ℕ) → Randomness (Fin 17) (rightAndChain k)
+  | 0 => PUnit.unit
+  | k + 1 => (⟨k % 17, Nat.mod_lt _ (by decide)⟩, PUnit.unit, mkChainRand k)
+
+private meta def checkRightAndChainEquiv (k : ℕ) : Bool :=
+  let f := rightAndChain k
+  let r := mkChainRand k
+  let e := randomnessEquiv (Fin 17) f
+  let vec := e.toFun r
+  let r' := e.invFun vec
+  let vec' := e.toFun r'
+  let n := f.numAnd
+  (n == k) &&
+    (List.finRange n).all fun i =>
+      let exp := (k - 1 - i.val) % 17
+      (vec i).val == exp && (vec' i).val == exp
+
+/-- info: true -/
+#guard_msgs in
+#eval checkRightAndChainEquiv 30
+
+/-- info: true -/
+#guard_msgs in
+#eval checkRightAndChainEquiv 64
 
 section ConcreteBenalohLeichter
 

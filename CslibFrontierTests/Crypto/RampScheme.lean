@@ -36,7 +36,8 @@ Concrete non-vacuity and sharpness witnesses for
    * `zmod11_strict_intermediate_profile`: verifies two distinct intermediate coalitions (`|A| = 2`
      and `|A| = 3`, strictly between `t = 1` and `r = 4`) matching exact linear fractions
      `(2/3) H(S)` and `(1/3) H(S)` with strict chain `0 < H(S | V_{0,1,2}) < H(S | V_{0,1}) < H(S)`.
-3. **Degenerate-threshold rejection regressions (`r ≤ t`)**:
+3. **Degenerate-threshold and vacuous-reconstruction rejection regressions (`r ≤ t` and
+   `r > |Party|`):**
    * `rampScheme_zero_gap_unguarded_collapse_rejected`: witnesses that on a constant secret
      (`H(S) = 0`) at `t = r = 2`, the unguarded reconstruction, privacy, and `0 / 0 = 0` linear
      interpolation equations all hold, yet both `IsRampScheme 2 2` and `IsLinearRampScheme 2 2`
@@ -45,6 +46,14 @@ Concrete non-vacuity and sharpness witnesses for
      `IsLinearRampScheme` reject `r ≤ t` (both `r = t` and `r < t`), preventing vacuous
      satisfaction and `0 / 0` collapse on constant-secret (`H(S) = 0`), high-threshold
      (`|Party| < r = t`), and concrete packed-Shamir instances.
+   * `zmod5_threshold22_isLinearRampScheme`: positive `r = |Party|` boundary witness (`t = 1`,
+     `r = n = 2` over `ZMod 5`).
+   * `rampScheme_vacuous_reconstruction_unguarded_rejected` and
+     `rampScheme_rejects_vacuous_reconstruction`: witnesses that for `Party := Fin n`, `t = n`,
+     `r = n + 1` with `Unit` shares and uniform `Bool` secret, all unguarded equations
+     (`threshold_lt`, `reconstruct`, `privacy`, `linear`) hold vacuously, yet `IsRampScheme` and
+     `IsLinearRampScheme` reject `r > |Party|` (including `(2, 3)` on `Fin 2`, `(0, 1)` on `Empty`,
+     and the `d₁ = 0` nested-code case `(0, 3)` on `Fin 2`).
 4. **Nested Linear-Code Wiretap II witness over `ZMod 2`, `Fin 3`** (`C₂ = span {111} ≤ C₁ = ⊤`,
    so `C₂⊥` is the `[3, 2, 2]` single-parity-check code):
    * `wiretap3_isRampScheme`: `IsRampScheme 1 3` from `minDist (C₂⊥) ≥ 2` and `minDist ⊤ ≥ 1`.
@@ -149,14 +158,14 @@ theorem zmod7_yamamoto_sharp (i : Fin 4) :
         PMF.entropy
             ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map
               fun p => packShare params7 p.1 p.2 j) := by
-    simpa using yamamoto_max_shareEntropy_ge (by decide) zmod7_isLinearRampScheme.toIsRampScheme
+    simpa using yamamoto_max_shareEntropy_ge zmod7_isLinearRampScheme.toIsRampScheme
   have hS_card :
       PMF.entropy
           ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map Prod.snd) =
         Real.logb 2 (Fintype.card (Fin 2 → ZMod 7)) := by
     rw [packedShamir_entropy_secret params7, Fintype.card_fun, Nat.cast_pow, Real.logb_pow]
   have hcard : ∃ _j : Fin 4, Fintype.card (Fin 2 → ZMod 7) ≤ Fintype.card (ZMod 7) ^ 2 :=
-    yamamoto_card_secret_le_pow (by decide) zmod7_isLinearRampScheme.toIsRampScheme hS_card
+    yamamoto_card_secret_le_pow zmod7_isLinearRampScheme.toIsRampScheme hS_card
   exact ⟨hsharp.1, hsharp.2, hmax, hcard⟩
 
 /-- Non-uniform, positive-entropy secret prior on `Fin 2 → ZMod 7`: puts probability `1/3` on
@@ -366,6 +375,88 @@ theorem rampScheme_rejects_degenerate_thresholds :
    fun h => absurd h.threshold_lt (by decide),
    fun h => absurd h.threshold_lt (by decide)⟩
 
+/-! ### 3b. Positive `r = |Party|` Boundary and Vacuous-Reconstruction Rejection (`r > |Party|`) -/
+
+local instance : Fact (Nat.Prime 5) := ⟨by decide⟩
+
+/-- Tight `(t = 1, d = 1, r = 2, n = 2, ℓ = 1)` packed Shamir parameters over `ZMod 5` realizing
+the exact `r = |Party|` boundary. -/
+@[expose] def params5Threshold22 : PackedParams (ZMod 5) (Fin 1) (Fin 2) where
+  privacyThreshold := 1
+  degree := 1
+  privacyThreshold_add_card_le := by decide
+  degree_lt_card := by decide
+  secretPoint := ![0]
+  secretPoint_injective := by decide
+  partyPoint i := (i.val + 1 : ZMod 5)
+  partyPoint_injective := by decide
+  disjoint_points := by decide
+
+theorem zmod5_threshold22_isLinearRampScheme :
+    IsLinearRampScheme 1 2
+      (Prod.snd : PackedRandomness params5Threshold22 × (Fin 1 → ZMod 5) → (Fin 1 → ZMod 5))
+      (fun i p => packShare params5Threshold22 p.1 p.2 i)
+      (PMF.uniformOfFintype (PackedRandomness params5Threshold22 × (Fin 1 → ZMod 5))) :=
+  packedShamir_isLinearRampScheme params5Threshold22 (by decide) (by decide)
+
+theorem rampScheme_vacuous_reconstruction_unguarded_rejected (n : ℕ) :
+    let S : Bool → Bool := id
+    let V : ∀ _ : Fin n, Bool → Unit := fun _ _ => ()
+    let P : PMF Bool := PMF.uniformOfFintype Bool
+    n < n + 1 ∧
+    (∀ A : Finset (Fin n), n + 1 ≤ A.card →
+      PMF.conditionalEntropy (P.map fun ω => (fun i : A => V i ω, S ω)) = 0) ∧
+    (∀ A : Finset (Fin n), A.card ≤ n →
+      PMF.conditionalEntropy (P.map fun ω => (fun i : A => V i ω, S ω)) =
+        PMF.entropy (P.map S)) ∧
+    (∀ A : Finset (Fin n), n ≤ A.card → A.card ≤ n + 1 →
+      PMF.conditionalEntropy (P.map fun ω => (fun i : A => V i ω, S ω)) =
+        ((n + 1 - A.card : ℕ) : ℝ) / ((n + 1 - n : ℕ) : ℝ) * PMF.entropy (P.map S)) ∧
+    ¬ IsRampScheme n (n + 1) S V P ∧
+    ¬ IsLinearRampScheme n (n + 1) S V P := by
+  intro S V P
+  have hcond (A : Finset (Fin n)) :
+      PMF.conditionalEntropy (P.map fun ω => (fun i : A => V i ω, S ω)) =
+        PMF.entropy (P.map S) := by
+    have hfst : (P.map fun ω => (fun i : A => V i ω, S ω)).map Prod.fst =
+        PMF.pure (fun _ : A => ()) := by
+      rw [PMF.map_comp]
+      exact PMF.map_const P (fun _ : A => ())
+    have hpair : PMF.entropy (P.map fun ω => (fun i : A => V i ω, S ω)) =
+        PMF.entropy (P.map S) := by
+      refine PMF.entropy_map_eq_of_comp P (e := fun s => (fun _ : A => (), s))
+        (fun _ _ h => congrArg Prod.snd h) (fun _ _ => rfl)
+    rw [PMF.conditionalEntropy, hpair, hfst, PMF.entropy_pure, sub_zero]
+  have hnot : ¬ IsRampScheme n (n + 1) S V P := fun h => by
+    obtain ⟨A, hA⟩ := h.exists_reconstruct
+    have hle : A.card ≤ n := by simpa using Finset.card_le_univ A
+    omega
+  refine ⟨Nat.lt_succ_self n, fun A hA => ?_, fun A _ => hcond A, fun A hlo _ => ?_, hnot,
+    fun h => hnot h.toIsRampScheme⟩
+  · have hle : A.card ≤ n := by simpa using Finset.card_le_univ A
+    omega
+  · have hle : A.card ≤ n := by simpa using Finset.card_le_univ A
+    have hcard : A.card = n := Nat.le_antisymm hle hlo
+    rw [hcond A, hcard]
+    simp
+
+theorem rampScheme_rejects_vacuous_reconstruction :
+    (¬ IsRampScheme 2 3 (id : Bool → Bool) (fun (_ : Fin 2) _ => ())
+      (PMF.uniformOfFintype Bool)) ∧
+    (¬ IsLinearRampScheme 2 3 (id : Bool → Bool) (fun (_ : Fin 2) _ => ())
+      (PMF.uniformOfFintype Bool)) ∧
+    (¬ IsRampScheme 0 1 (id : Bool → Bool) (fun (_ : Empty) _ => ())
+      (PMF.uniformOfFintype Bool)) ∧
+    (¬ IsLinearRampScheme 0 1 (id : Bool → Bool) (fun (_ : Empty) _ => ())
+      (PMF.uniformOfFintype Bool)) := by
+  have h2 := rampScheme_vacuous_reconstruction_unguarded_rejected 2
+  have h0 : ¬ IsRampScheme 0 1 (id : Bool → Bool) (fun (_ : Empty) _ => ())
+      (PMF.uniformOfFintype Bool) := fun h => by
+    obtain ⟨A, hA⟩ := h.exists_reconstruct
+    have hle : A.card ≤ 0 := by simpa using Finset.card_le_univ A
+    omega
+  exact ⟨h2.2.2.2.2.1, h2.2.2.2.2.2, h0, fun h => h0 h.toIsRampScheme⟩
+
 /-! ### 4. Nested Linear-Code Wiretap II Witness over `ZMod 2`, `Fin 3` -/
 
 local instance : Fact (Nat.Prime 2) := ⟨by decide⟩
@@ -457,7 +548,7 @@ theorem wiretap3_isRampScheme :
       (fun (i : Fin 3) (x : (⊤ : Submodule (ZMod 2) (Fin 3 → ZMod 2))) => (x : Fin 3 → ZMod 2) i)
       (PMF.uniformOfFintype (⊤ : Submodule (ZMod 2) (Fin 3 → ZMod 2))) :=
   nestedCode_isRampScheme (C₂ := repCode3) (C₁ := ⊤) le_top
-    one_le_minDist_top3 two_le_minDist_orthogonal_repCode3 (by decide)
+    one_le_minDist_top3 two_le_minDist_orthogonal_repCode3 (by decide) (by decide) (by decide)
 
 theorem wiretap3_equivocation_profile :
     PMF.entropy
@@ -512,5 +603,21 @@ theorem wiretap3_not_isRampScheme_boundaries :
   · have h1 := h.reconstruct {0, 1} (by decide)
     rw [hmid] at h1
     norm_num at h1
+
+/-- Trivial decidability of membership in `⊤ : Submodule (ZMod 2) (Fin 2 → ZMod 2)`. -/
+local instance instDecidablePredMemTop2 :
+    DecidablePred (· ∈ (⊤ : Submodule (ZMod 2) (Fin 2 → ZMod 2))) :=
+  fun _ => isTrue trivial
+
+theorem nestedCode_rejects_vacuous_d1_zero :
+    ¬ IsRampScheme 0 3
+      (nestedCodeSecret (⊥ : Submodule (ZMod 2) (Fin 2 → ZMod 2))
+        (⊤ : Submodule (ZMod 2) (Fin 2 → ZMod 2)))
+      (fun (i : Fin 2) (x : (⊤ : Submodule (ZMod 2) (Fin 2 → ZMod 2))) => (x : Fin 2 → ZMod 2) i)
+      (PMF.uniformOfFintype (⊤ : Submodule (ZMod 2) (Fin 2 → ZMod 2))) := by
+  intro h
+  obtain ⟨A, hA⟩ := h.exists_reconstruct
+  have hle : A.card ≤ 2 := by simpa using Finset.card_le_univ A
+  omega
 
 end CslibFrontierTests.Crypto.RampScheme

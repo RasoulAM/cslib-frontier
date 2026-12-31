@@ -10,9 +10,8 @@ module
 import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Bivariate
 import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Interpolation
 import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Packed
-import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Proactive
+import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Proactive.Concrete
 import CslibFrontier.Foundations.Data.Polynomial.LagrangeEval
-import Mathlib.Algebra.Field.ZMod
 
 /-!
 # Shamir secret-sharing interpolation, bivariate, packed, and proactive tests
@@ -494,11 +493,18 @@ Concrete verification of `CslibFrontier/Crypto/Protocols/SecretSharing/Shamir/Pr
      epoch `0` and `{1}` in epoch `1` collects an authorized set of shares of the same polynomial,
      deterministically recovers `a` via Lagrange reconstruction, and distinguishes `a₀ = 2` from
      `a₁ = 5`.
+4. **Multiparty Update-Phase Privacy and Negative Witnesses (`mobilePartyAdversaryView`):**
+   - Positive witness over `ZMod 7` (`n = 4, t = 2, E = 1`) with non-empty update-phase corruptions
+     `R 0 = {1}` disjoint from `I 0 = {0}` and `I 1 = {2}` and honest refreshing party `h 0 = 3`.
+   - Negative witnesses with exact distinguishing advantage `= 1`: corrupted refreshing party
+     `h 0 ∈ R 0`, honest-`h` single-refresh sub-share straddling (`|R 0 ∪ I 1| = t + 1`), and
+     honest-`h` two-refresh straddling (`|R 0 ∪ I 1 ∪ R 1| = t + 1`) where every pairwise overlap
+     `I k ∪ R k` and `R k ∪ I (k + 1)` still has size `≤ t`.
 -/
 
 namespace CslibFrontierTests.Crypto.ShamirProactive
 
-open Cslib Cslib.Probability Cslib.Crypto.Protocols.SecretSharing
+open Cslib Cslib.Crypto Cslib.Probability Cslib.Crypto.Protocols.SecretSharing
 open Cslib.Crypto.Protocols.SecretSharing.Shamir
 
 private instance : Fact (Nat.Prime 7) := ⟨by decide⟩
@@ -622,5 +628,186 @@ theorem eval_staticMobileView_two_ne_five :
   rw [eval_staticMobileView_attack_eq_pure 2, eval_staticMobileView_attack_eq_pure 5] at happ
   simp only [PMF.pure_apply] at happ
   exact absurd (by simpa using happ) (by decide : (2 : ZMod 7) ≠ 5)
+
+/-! ### 4. Multiparty update-phase privacy and negative witnesses -/
+
+/-- `(n = 4, t = 2)` Shamir parameters over `ZMod 7` with evaluation points `1, 2, 3, 4`. -/
+private def params4_7 : Params (ZMod 7) (Fin 4) where
+  threshold := 2
+  threshold_lt_card := by decide
+  point i := ((i.val + 1 : ℕ) : ZMod 7)
+  point_injective := by decide
+  point_nonzero := by decide
+
+private def posEpochSchedule4 : Fin 2 → Finset (Fin 4)
+  | 0 => {0}
+  | 1 => {2}
+
+private def posRefreshSchedule4 : Fin 1 → Finset (Fin 4)
+  | 0 => {1}
+
+/-- Positive multiparty witness (`n = 4, t = 2, E = 1`): even with non-empty update-phase
+corruption `R 0 = {1}` (so `I 0 ∪ R 0 ∪ I 1 = {0, 1, 2}` has size `3 > t`), both effective epoch
+corruptions `{0, 1}` and `{1, 2}` stay `≤ 2` and `h 0 = 3 ∉ R 0`, giving identical full
+`MobilePartyTranscript` distributions and `0` concrete distinguishing advantage. -/
+theorem eval_mobilePartyAdversaryView_pos_eq :
+    ProbComp.eval
+        (mobilePartyAdversaryView params4_7 1 posEpochSchedule4 posRefreshSchedule4
+          (fun _ => 3) (fun _ _ => 0) (2 : ZMod 7)) =
+      ProbComp.eval
+        (mobilePartyAdversaryView params4_7 1 posEpochSchedule4 posRefreshSchedule4
+          (fun _ => 3) (fun _ _ => 0) (5 : ZMod 7)) ∧
+      Game.IndistinguishableWithin
+        (proactiveMobilePartyGame (fun _ => params4_7) (fun _ => 1) (fun _ => posEpochSchedule4)
+          (fun _ => posRefreshSchedule4) (fun _ _ => 3) (fun _ _ _ => 0) (fun _ => (2 : ZMod 7)))
+        (proactiveMobilePartyGame (fun _ => params4_7) (fun _ => 1) (fun _ => posEpochSchedule4)
+          (fun _ => posRefreshSchedule4) (fun _ _ => 3) (fun _ _ _ => 0) (fun _ => (5 : ZMod 7)))
+        (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => 0) := by
+  have hBud : ∀ e : Fin 2,
+      (effectiveEpochCorruptions posEpochSchedule4 posRefreshSchedule4 e).card ≤
+        params4_7.threshold := by
+    intro e
+    fin_cases e <;> decide
+  have hh : ∀ k : Fin 1, (3 : Fin 4) ∉ posRefreshSchedule4 k := by
+    intro k
+    fin_cases k
+    decide
+  exact ⟨eval_mobilePartyAdversaryView_eq params4_7 1 posEpochSchedule4 posRefreshSchedule4
+      hBud (fun _ => 3) hh (fun _ _ => 0) 2 5,
+    proactiveMobileParty_indistinguishableWithin (fun _ => params4_7) (fun _ => 1)
+      (fun _ => posEpochSchedule4) (fun _ => posRefreshSchedule4) (fun _ => hBud)
+      (fun _ _ => 3) (fun _ => hh) (fun _ _ _ => 0) (fun _ => 2) (fun _ => 5) _⟩
+
+private theorem eval_mobilePartyAdversaryView_ne_of_adv_one {F Party : Type*} [Field F] [Fintype F]
+    [Fintype Party] [DecidableEq Party] (params : Params F Party) (E : ℕ)
+    (I : Fin (E + 1) → Finset Party) (R : Fin E → Finset Party) (h : Fin E → Party)
+    (advZero : Fin E → Party → Randomness params) (a₀ a₁ : F)
+    (D : MobilePartyAdversary (fun _ => F) (fun _ => Party) (fun _ => params)
+      (fun _ => E) (fun _ => I) (fun _ => R))
+    (hadv : Game.advantage
+      (proactiveMobilePartyGame (fun _ => params) (fun _ => E) (fun _ => I) (fun _ => R)
+        (fun _ => h) (fun _ => advZero) (fun _ => a₀) D 0)
+      (proactiveMobilePartyGame (fun _ => params) (fun _ => E) (fun _ => I) (fun _ => R)
+        (fun _ => h) (fun _ => advZero) (fun _ => a₁) D 0) = 1) :
+    ProbComp.eval (mobilePartyAdversaryView params E I R h advZero a₀) ≠
+      ProbComp.eval (mobilePartyAdversaryView params E I R h advZero a₁) := by
+  intro heq
+  have hgame :
+      proactiveMobilePartyGame (fun _ => params) (fun _ => E) (fun _ => I) (fun _ => R)
+        (fun _ => h) (fun _ => advZero) (fun _ => a₀) D 0 =
+      proactiveMobilePartyGame (fun _ => params) (fun _ => E) (fun _ => I) (fun _ => R)
+        (fun _ => h) (fun _ => advZero) (fun _ => a₁) D 0 := by
+    simp only [proactiveMobilePartyGame, heq]
+  rw [hgame, Game.advantage_self] at hadv
+  exact zero_ne_one hadv
+
+private def corruptRefreshSchedule3 : Fin 1 → Finset (Fin 3)
+  | 0 => {0}
+
+/-- **Negative witness 1 (`h 0 ∈ R 0`):** on `(n = 3, t = 1)` over `ZMod 7` with `I 0 = {0}`,
+`I 1 = {1}`, `R 0 = {0}`, and `h 0 = 0 ∈ R 0`, reading `h 0`'s exposed refresh coin recovers the
+secret with exact advantage `1`, refuting transcript indistinguishability. -/
+theorem mobileParty_honestCorrupt_breaks_privacy :
+    let D := proactivePartyHonestCorruptDistinguisher (fun _ => params3_7) (fun _ => 1)
+      (fun _ => mobileSchedule2) (fun _ => corruptRefreshSchedule3) (fun _ _ => 0)
+      (fun _ _ _ => 0) (fun _ => 0) (fun _ => (2 : ZMod 7))
+    Game.advantage
+        (proactiveMobilePartyGame (fun _ => params3_7) (fun _ => 1) (fun _ => mobileSchedule2)
+          (fun _ => corruptRefreshSchedule3) (fun _ _ => 0) (fun _ _ _ => 0)
+          (fun _ => (2 : ZMod 7)) D 0)
+        (proactiveMobilePartyGame (fun _ => params3_7) (fun _ => 1) (fun _ => mobileSchedule2)
+          (fun _ => corruptRefreshSchedule3) (fun _ _ => 0) (fun _ _ _ => 0)
+          (fun _ => (5 : ZMod 7)) D 0) = 1 ∧
+      ProbComp.eval
+          (mobilePartyAdversaryView params3_7 1 mobileSchedule2 corruptRefreshSchedule3
+            (fun _ => 0) (fun _ _ => 0) (2 : ZMod 7)) ≠
+        ProbComp.eval
+          (mobilePartyAdversaryView params3_7 1 mobileSchedule2 corruptRefreshSchedule3
+            (fun _ => 0) (fun _ _ => 0) (5 : ZMod 7)) := by
+  have hadv := advantage_proactiveMobileParty_honestCorrupt (fun _ => params3_7) (fun _ => 1)
+    (fun _ => mobileSchedule2) (fun _ => corruptRefreshSchedule3) (fun _ _ => 0) (fun _ _ _ => 0)
+    (fun _ => 0) (fun _ => (2 : ZMod 7)) (fun _ => (5 : ZMod 7)) (n := 0)
+    (by decide) (by decide) (by decide)
+  exact ⟨hadv, eval_mobilePartyAdversaryView_ne_of_adv_one _ _ _ _ _ _ _ _ _ hadv⟩
+
+/-- **Negative witness 2 (honest `h 0 ∉ R 0`, update-phase sub-share leak):** even when the
+refreshing party `h 0 = 2` is honest (`2 ∉ R 0 = {0}`), combining `I 0 ∩ R 0 = {0}`'s received
+`partyRefresh` sub-shares with `I 1 = {1}` yields an authorized epoch-1 set `{0, 1}` of size
+`2 = t + 1`, giving exact advantage `1` and distinct transcripts. -/
+theorem mobileParty_straddleUpdate_breaks_privacy :
+    let D := proactivePartyStraddleDistinguisher (fun _ => params3_7) (fun _ => 1)
+      (fun _ => mobileSchedule2) (fun _ => corruptRefreshSchedule3) (fun _ => (1 : Fin 2))
+      (fun _ => (2 : ZMod 7))
+    ((2 : Fin 3) ∉ corruptRefreshSchedule3 0) ∧
+      Game.advantage
+          (proactiveMobilePartyGame (fun _ => params3_7) (fun _ => 1) (fun _ => mobileSchedule2)
+            (fun _ => corruptRefreshSchedule3) (fun _ _ => 2) (fun _ _ _ => 0)
+            (fun _ => (2 : ZMod 7)) D 0)
+          (proactiveMobilePartyGame (fun _ => params3_7) (fun _ => 1) (fun _ => mobileSchedule2)
+            (fun _ => corruptRefreshSchedule3) (fun _ _ => 2) (fun _ _ _ => 0)
+            (fun _ => (5 : ZMod 7)) D 0) = 1 ∧
+      ProbComp.eval
+          (mobilePartyAdversaryView params3_7 1 mobileSchedule2 corruptRefreshSchedule3
+            (fun _ => 2) (fun _ _ => 0) (2 : ZMod 7)) ≠
+        ProbComp.eval
+          (mobilePartyAdversaryView params3_7 1 mobileSchedule2 corruptRefreshSchedule3
+            (fun _ => 2) (fun _ _ => 0) (5 : ZMod 7)) := by
+  have hadv := advantage_proactiveMobileParty_straddleUpdate (fun _ => params3_7) (fun _ => 1)
+    (fun _ => mobileSchedule2) (fun _ => corruptRefreshSchedule3) (fun _ _ => 2) (fun _ _ _ => 0)
+    (fun _ => (1 : Fin 2)) (fun _ => (2 : ZMod 7)) (fun _ => (5 : ZMod 7)) (n := 0)
+    (by decide) (by decide)
+  exact ⟨by decide, hadv, eval_mobilePartyAdversaryView_ne_of_adv_one _ _ _ _ _ _ _ _ _ hadv⟩
+
+private def straddleEpochSchedule4 : Fin 3 → Finset (Fin 4)
+  | 0 => {0, 1}
+  | 1 => {2}
+  | 2 => {3}
+
+private def straddleRefreshSchedule4 : Fin 2 → Finset (Fin 4)
+  | 0 => {1}
+  | 1 => {3}
+
+/-- **Negative witness 3 (`E = 2, t = 2` two-sided straddling):** every pairwise overlap
+`I k ∪ R k` and `R k ∪ I (k + 1)` has size `≤ 2` and `h k = 0 ∉ R k` for all `k`, yet epoch `1`'s
+three-way effective corruption set `R 0 ∪ I 1 ∪ R 1 = {1, 2, 3}` has size `3 = t + 1`, yielding
+exact advantage `1` via forward and backward sub-share propagation. -/
+theorem mobileParty_twoRefresh_straddle_breaks_privacy :
+    let D := proactivePartyStraddleDistinguisher (fun _ => params4_7) (fun _ => 2)
+      (fun _ => straddleEpochSchedule4) (fun _ => straddleRefreshSchedule4) (fun _ => (1 : Fin 3))
+      (fun _ => (2 : ZMod 7))
+    (∀ k : Fin 2, (0 : Fin 4) ∉ straddleRefreshSchedule4 k) ∧
+      (∀ k : Fin 2,
+        (straddleEpochSchedule4 k.castSucc ∪ straddleRefreshSchedule4 k).card ≤
+          params4_7.threshold ∧
+        (straddleRefreshSchedule4 k ∪ straddleEpochSchedule4 k.succ).card ≤
+          params4_7.threshold) ∧
+      Game.advantage
+          (proactiveMobilePartyGame (fun _ => params4_7) (fun _ => 2)
+            (fun _ => straddleEpochSchedule4) (fun _ => straddleRefreshSchedule4)
+            (fun _ _ => 0) (fun _ _ _ => 0) (fun _ => (2 : ZMod 7)) D 0)
+          (proactiveMobilePartyGame (fun _ => params4_7) (fun _ => 2)
+            (fun _ => straddleEpochSchedule4) (fun _ => straddleRefreshSchedule4)
+            (fun _ _ => 0) (fun _ _ _ => 0) (fun _ => (5 : ZMod 7)) D 0) = 1 ∧
+      ProbComp.eval
+          (mobilePartyAdversaryView params4_7 2 straddleEpochSchedule4 straddleRefreshSchedule4
+            (fun _ => 0) (fun _ _ => 0) (2 : ZMod 7)) ≠
+        ProbComp.eval
+          (mobilePartyAdversaryView params4_7 2 straddleEpochSchedule4 straddleRefreshSchedule4
+            (fun _ => 0) (fun _ _ => 0) (5 : ZMod 7)) := by
+  have hh : ∀ k : Fin 2, (0 : Fin 4) ∉ straddleRefreshSchedule4 k := by
+    intro k
+    fin_cases k <;> decide
+  have hpair : ∀ k : Fin 2,
+      (straddleEpochSchedule4 k.castSucc ∪ straddleRefreshSchedule4 k).card ≤
+        params4_7.threshold ∧
+      (straddleRefreshSchedule4 k ∪ straddleEpochSchedule4 k.succ).card ≤
+        params4_7.threshold := by
+    intro k
+    fin_cases k <;> decide
+  have hadv := advantage_proactiveMobileParty_straddleUpdate (fun _ => params4_7) (fun _ => 2)
+    (fun _ => straddleEpochSchedule4) (fun _ => straddleRefreshSchedule4) (fun _ _ => 0)
+    (fun _ _ _ => 0) (fun _ => (1 : Fin 3)) (fun _ => (2 : ZMod 7)) (fun _ => (5 : ZMod 7))
+    (n := 0) (by decide) (by decide)
+  exact ⟨hh, hpair, hadv, eval_mobilePartyAdversaryView_ne_of_adv_one _ _ _ _ _ _ _ _ _ hadv⟩
 
 end CslibFrontierTests.Crypto.ShamirProactive
