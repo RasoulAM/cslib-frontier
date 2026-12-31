@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Classes.AWPP
+public import CslibFrontier.Computability.Complexity.Classes.CeqP
 public import CslibFrontier.Computability.Complexity.Classes.PP
 public import CslibFrontier.Computability.Complexity.Classes.SBP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
@@ -32,6 +33,7 @@ taking one less than twice its threshold gives the inclusion of SBP.
 
 * `Cslib.Complexity.SBP_subset_A0PP`, `Cslib.Complexity.A0PP_subset_PP`: `SBP ⊆ A₀PP ⊆ PP`.
 * `Cslib.Complexity.AWPP_subset_A0PP`: `AWPP ⊆ A₀PP`.
+* `Cslib.Complexity.coCeqP_subset_A0PP`: `coC=P ⊆ A₀PP`.
 
 ## References
 
@@ -97,5 +99,23 @@ theorem AWPP_subset_A0PP : AWPP enc ⊆ A0PP enc := by
   · intro ha
     have := hn ha
     omega
+
+/-- **coC=P ⊆ A₀PP** [Vyalyi][Vyalyi2003], §1, pp. 3–4, following Definition 2.
+Doubling the squared verifier-count gap puts every nonzero gap strictly above the constant
+signed binary threshold `1`. -/
+theorem coCeqP_subset_A0PP : coCeqP enc ⊆ A0PP enc := by
+  intro L hL
+  obtain ⟨g, hg, hL⟩ := mem_coCeqP_iff_exists_GapP.mp hL
+  have hg_sq := GapP.mul_mem hg hg
+  refine ⟨_, GapP.add_mem hg_sq hg_sq, fun _ => 1, .const 1, fun a => ?_⟩
+  simp only [Pi.add_apply, Pi.mul_apply]
+  refine ⟨fun ha => ?_, fun ha => ?_⟩
+  · have hs : 0 < g a * g a := by
+      simpa only [pow_two] using sq_pos_iff.mpr ((hL a).mp ha)
+    omega
+  · have hz : g a = 0 := by
+      by_contra hn
+      exact ha ((hL a).mpr hn)
+    simp [hz]
 
 end Cslib.Complexity

@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.Classes.A0PP
 import CslibFrontier.Computability.Complexity.Classes.APP
 import CslibFrontier.Computability.Complexity.Classes.BPP.Oracle
 import CslibFrontier.Computability.Complexity.Classes.BPPpath.ApproximateCounting
@@ -121,6 +122,18 @@ register_result "a0pp-subset-pp" where
     d4daccdf5635c732)."
   scope := "The GapP value exceeds the polynomial-time threshold on members and lies in \
     [0, T(x)/2) on nonmembers. Subtracting the threshold gives the sign test for PP."
+
+register_result "coceqp-subset-a0pp" where
+  title := "coC₌P is contained in A₀PP"
+  topic := "counting complexity"
+  sources := [
+    { paper := Vyalyi2003, theorem := "Observation following Definition 2",
+      locator := "ECCC TR03-021 (3 April 2003), §1, p. 3; doubled-square witness on p. 4" }
+  ]
+  theorems := [Cslib.Complexity.coCeqP_subset_A0PP]
+  scope := "For every injective input encoding, a nonzero test of a difference of two verifier \
+    counts becomes the strict A₀PP threshold test. The doubled squared gap is zero on \
+    nonmembers and at least two on members, with constant signed binary threshold one."
 
 register_result "nqp-eq-coceqp" where
   title := "NQP equals coC₌P"

@@ -14910,6 +14910,7 @@ Mikhail N. Vyalyi.
 Electronic Colloquium on Computational Complexity, TR03-021, 2003. https://eccc.weizmann.ac.il/report/2003/021/ (bibliography key `Vyalyi2003`).
 The [3 April 2003 manuscript](https://web.archive.org/web/20260927085922id_/https://eccc.weizmann.ac.il/report/2003/021/download/) states `AWPP ⊆ A₀PP` in §1, p. 3, immediately after Definition 2; the argument is on p. 4 ([independent agent source check](https://github.com/cslib-community/cslib-frontier/pull/24446#pullrequestreview-6553609434)).
 In [A0PP.lean](../CslibFrontier/Computability/Complexity/Classes/A0PP.lean), `AWPP_subset_A0PP` uses the library's dyadic denominator `N`, scaling the gap to `3g` and the threshold to `2N` rather than rounding `2N/3`.
+The same manuscript states `coC=P ⊆ A₀PP` in §1, p. 3, and gives the gap `2g²` and threshold `1` on p. 4, as used in [`coCeqP_subset_A0PP`](../CslibFrontier/Computability/Complexity/Classes/A0PP.lean).
 Cited in [QMA/RealifiedTrace.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/RealifiedTrace.lean), [QMA/A0PPContainment.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/A0PPContainment.lean), and [QMA/Collapse.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/Collapse.lean) for `QMA ⊆ A₀PP`.
 
 <a id="vyaswilliams2023"></a>
