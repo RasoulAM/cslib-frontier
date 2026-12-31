@@ -396,15 +396,6 @@ theorem sum_abs_dualComp {m n : ℕ} {Ψ : BitString m → ℝ} {ψ : Fin m → 
     norm_num
   simpa [hfac, hΨ] using h
 
-private theorem chi_eq_prod_tribePart {m n : ℕ} (T : Finset (Fin (m * n)))
-    (x : BitString (m * n)) :
-    chi ℝ T x = ∏ i : Fin m, chi ℝ (tribePart T i) (fun j => x (finProdFinEquiv (i, j))) := by
-  rw [chi_eq_prod_univ, ← Fintype.prod_equiv finProdFinEquiv _ _ fun _ => rfl,
-    Fintype.prod_prod_type]
-  refine prod_congr rfl fun i _ => ?_
-  rw [chi_eq_prod_univ]
-  simp only [mem_tribePart]
-
 /-- **Exact pure high degree of `dualComp`**
 ([Bun and Thaler, Section 3.2, eq. (15) and Appendix A.2][BunThaler2015]): if `Ψ` is orthogonal to
 all characters of degree `≤ D` and every `ψ i` is orthogonal to all characters of degree `≤ d`,

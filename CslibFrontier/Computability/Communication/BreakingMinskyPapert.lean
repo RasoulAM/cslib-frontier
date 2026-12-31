@@ -320,19 +320,6 @@ private theorem norComp_eq_true_iff {m n : ℕ} {f : BooleanFunction n} {x : Bit
   simp only [norComp, orComp, Bool.not_eq_true', decide_eq_false_iff_not, not_exists]
   exact forall_congr' fun i => by change ¬ f (block x i) = true ↔ _; cases f (block x i) <;> decide
 
-/-- Fourier coefficients of a tensor product of block functions factor over the `m` blocks via
-`tribePart` and `expect_prod_tribe`. -/
-private theorem fourierCoeff_prod_block {m n : ℕ} (g : Fin m → BitString n → ℝ)
-    (S : Finset (Fin (m * n))) :
-    fourierCoeff (fun x : BitString (m * n) => ∏ i : Fin m, g i (block x i)) S =
-      ∏ i : Fin m, fourierCoeff (g i) (tribePart S i) := by
-  have hchi (x : BitString (m * n)) :
-      chi ℝ S x = ∏ i : Fin m, chi ℝ (tribePart S i) (block x i) := by
-    simp only [chi_eq_prod_univ, ← Equiv.prod_comp finProdFinEquiv, Fintype.prod_prod_type]
-    exact prod_congr rfl fun i _ => prod_congr rfl fun j _ => by simp [mem_tribePart, block]
-  simp only [fourierCoeff, hchi, ← prod_mul_distrib]
-  exact expect_prod_tribe fun i z => g i z * chi ℝ (tribePart S i) z
-
 /-- If `a - b` is orthogonal to degree `< d₁`, then `a^⊗m - b^⊗m` is orthogonal to degree `< d₁`
 on `BitString (m * n)`. -/
 private theorem fourierCoeff_prod_sub_prod_eq_zero {m n d₁ : ℕ} {a b : BitString n → ℝ}
@@ -341,7 +328,11 @@ private theorem fourierCoeff_prod_sub_prod_eq_zero {m n d₁ : ℕ} {a b : BitSt
     fourierCoeff
       (fun x : BitString (m * n) => (∏ i : Fin m, a (block x i)) - ∏ i : Fin m, b (block x i))
       S = 0 := by
-  rw [fourierCoeff_sub, fourierCoeff_prod_block, fourierCoeff_prod_block]
+  rw [fourierCoeff_sub, show (fun x => ∏ i : Fin m, a (block x i)) =
+      fun x => ∏ i : Fin m, a (fun j => x (finProdFinEquiv (i, j))) from rfl,
+    show (fun x => ∏ i : Fin m, b (block x i)) =
+      fun x => ∏ i : Fin m, b (fun j => x (finProdFinEquiv (i, j))) from rfl,
+    fourierCoeff_prod_tribe, fourierCoeff_prod_tribe]
   refine sub_eq_zero.2 (prod_congr rfl fun i _ => sub_eq_zero.1 ?_)
   have hle := (single_le_sum (f := fun j : Fin m => #(tribePart S j))
     (fun _ _ => Nat.zero_le _) (mem_univ i)).trans_eq (card_eq_sum_card_tribePart S).symm
@@ -354,7 +345,7 @@ private theorem fourierCoeff_prod_eq_zero_of_orth {m n d₀ : ℕ} {σ : BitStri
     fourierCoeff (fun x : BitString (m * n) => ∏ i : Fin m, σ (block x i)) S = 0 := by
   obtain ⟨i₀, _, hi₀⟩ := exists_lt_of_sum_lt (s := univ) (f := fun i : Fin m => #(tribePart S i))
     (g := fun _ => d₀) (by simpa [← card_eq_sum_card_tribePart] using hS)
-  exact (fourierCoeff_prod_block ..).trans (prod_eq_zero (mem_univ i₀) (hσ _ hi₀))
+  exact (fourierCoeff_prod_tribe (fun _ => σ) S).trans (prod_eq_zero (mem_univ i₀) (hσ _ hi₀))
 
 /-- **Sherstov's explicit three-term sign dual for `NOR_m ∘ f`** [Sherstov2018Breaking]:
 given any `(d₀, d₁)`-dual pair `(ψ₀, ψ₁)` for `f` with `1 ≤ d₀` and `1 ≤ d₁`, for every `m ≥ 1`
