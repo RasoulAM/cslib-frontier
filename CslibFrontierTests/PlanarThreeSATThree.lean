@@ -5,7 +5,7 @@ Authors: Erik Demaine
 -/
 
 import CslibFrontier.Computability.Complexity.Problems.PlanarPositiveOneInThreeSAT
-import CslibFrontier.Computability.Complexity.Problems.PlanarThreeSATThree
+import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.WitnessReadback
 
 namespace CslibFrontierTests.PlanarThreeSATThree
 
@@ -48,6 +48,21 @@ example : (toPlanarThreeSAT [[(7, true)]]).Satisfiable := by
 example : (toPlanarThreeSAT [[(7, false)]]).Satisfiable := by
   apply (satisfiable_toPlanarThreeSAT_iff _).2
   exact ⟨by decide, ⟨fun _ => false, rfl⟩⟩
+
+example : ThreeSAT.modelWitness [] (ofPlanarWitness ([], [])) := by
+  have hFormula : toPlanarThreeSAT ([] : CNF ℕ) = [] := by decide +kernel
+  have hWord : PlanarThreeSATThree.modelWitness (toPlanarThreeSAT []) [] := by
+    refine PlanarThreeSATThree.modelWitness_iff.mpr ⟨?_, ?_, _,
+      isPlanarOrthogonalDrawing_toDrawnPlanarThreeSAT []⟩
+    · rw [hFormula]
+      exact ⟨rfl, rfl, rfl⟩
+    · simp [hFormula, CNF.vars]
+  exact modelWitness_ofPlanarWitness (PlanarThreeSATThree.modelWitness_iff.mp hWord).1
+
+-- The model-word readback fixture has a genuine crossing after occurrence splitting.
+set_option linter.hashCommand false in
+#guard (SAT.PlanarCompile.crossingSites
+  (toThreeSATThree [[(2 ^ 100, true), (7, true), (2 ^ 100, true)]])).contains (10, 58)
 
 example : ¬(toPlanarThreeSAT [[(7, true)], [(7, false)]]).Satisfiable := by
   intro h

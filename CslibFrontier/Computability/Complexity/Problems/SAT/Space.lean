@@ -73,10 +73,9 @@ theorem acceptCount_distinctVerifier (φ : CNF ℕ) :
       exact List.idxOf_lt_length_iff.2 hmem
     have hcon := congrFun h ⟨vs.idxOf v, hlt⟩
     simpa only [List.getElem_idxOf] using hcon
-  · refine ⟨fun v => (List.ofFn w).getD (vs.idxOf v) false, hw, funext fun i => ?_⟩
+  · refine ⟨readAssignment vs (List.ofFn w), hw, funext fun i => ?_⟩
     have hlt : i.val < vs.length := by rw [hlen]; exact i.isLt
-    dsimp only
-    rw [hnd.idxOf_getElem i.val hlt]
+    rw [readAssignment, hnd.idxOf_getElem i.val hlt]
     simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, i.isLt, ↓reduceDIte,
         Option.getD_some]
   · rintro ⟨σ, hσ, rfl⟩
@@ -85,7 +84,7 @@ theorem acceptCount_distinctVerifier (φ : CNF ℕ) :
     have hltvs : vs.idxOf v < vs.length := List.idxOf_lt_length_iff.2 hmem
     have hlt : φ.distinctVars.idxOf v < φ.numVars := by rwa [← hlen]
     dsimp only
-    rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn]
+    rw [readAssignment, List.getD_eq_getElem?_getD, List.getElem?_ofFn]
     simp only [hlt, ↓reduceDIte, Option.getD_some]
     exact congrArg σ (List.getElem_idxOf hltvs)
 
