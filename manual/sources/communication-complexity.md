@@ -7,3 +7,8 @@ Checked against the [NSF-hosted copy](https://par.nsf.gov/servlets/purl/10090758
 [RPvsUS.lean](../../CslibFrontier/Computability/Communication/RPvsUS.lean) proves the separation on total two-party Boolean families, which already suffices for the source's separation allowing partial functions.
 The `US` rectangle condition rejects inputs hit zero or at least twice, not just inputs hit zero times as required by a partition of the true entries.
 The rank argument uses rational coefficients instead of real coefficients, and the bound on witness length is exact for every input length.
+
+For nondeterministic covers and weakly-unbounded error, Definition B.1 (p. 44) indexes rectangles by `k` bits and charges `k`, while Definition B.23 (p. 50) uses uniformly random shared bits and charges their number plus the maximum deterministic communication.
+[Nondeterministic/WeaklyUnbounded.lean](../../CslibFrontier/Computability/Communication/Nondeterministic/WeaklyUnbounded.lean) gives a direct argument on total functions: its construction uses `k + 2` shared bits and at most two communicated bits.
+Thus the construction has cost at most `k + 4` under Definition B.23, whereas Lean's `k + 3` bound charges `log₂(1 / (2γ))` for bias `γ`, not the number of shared bits.
+The equality separation is assembled from existing finite-cost equality theorems in the native measure; it does not bound the number of shared random bits in that equality protocol.
