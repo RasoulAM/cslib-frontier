@@ -3747,7 +3747,15 @@ Each child uses the prefix of reports required for its own interval.
 The trace starts with the lists of a simple graph whose edge numbers give weight ranks.
 Once the report count suffices for each component, the nonzero entries mark the minimum spanning forest.
 This schedule has its own deadlines and does not reproduce the supersteps in §3.2.
-Not formalized: the running times stated in §2 (p. 301), the supersteps at which the phases of §3.2 run, the pointers and the `O(1)` time of the merging of §3.3 with its remark on missing mates, and the time and processor bounds of §6.
+[MinimumSpanningForest.lean](../CslibFrontier/Algorithms/PRAM/MinimumSpanningForest.lean) proves a bounded-word CREW result for undirected edge records with distinct unsigned weights.
+It sorts the records by digits, marks the original forest edges and labels the components in one execution.
+For simple graphs its time and processor bounds have the orders of Corollary 6.1 (p. 318).
+The program also handles loops, parallel records and disconnected graphs, with the logarithm taken in the combined input size.
+The paper allows real weights and uses only comparisons on the weights (pp. 299–300).
+[Identify.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ShortLists/Identify.lean) exchanges successors in one batch for incoming edges whose two entries are present (§3.3, p. 304).
+The separate §3.3 claim about merging all the lists of a tree in constant time and the remark about failure when a mate is missing remain outside this formalization.
+Other gaps are the running times in §2 (p. 301) and the supersteps of §3.2.
+The §6 bounds for the paper’s comparison model and the linear-processor EREW result of Theorem 6.1 (p. 320) also remain open here.
 Cited in [SpanningForestAndPRAM.lean](../CslibFrontier/Computability/Circuit/Boolean/UniformNC/SpanningForestAndPRAM.lean) as context for the intermediate `O(log n)`-round parallel pointer-jumping forest-flattening step (Chong–Han–Lam's `O(log n)`-time `EREW` PRAM optimal MST algorithm is not formalized there).
 
 <a id="choukumarsolomon2019"></a>

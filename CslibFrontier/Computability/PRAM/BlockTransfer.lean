@@ -16,6 +16,7 @@ import CslibFrontier.Computability.PRAM.BlockWrite
 
 A gather reads the indices and source values before the stage writes.
 Indices may repeat, and the destination may overlap either input.
+For the reverse transfer, a permutation guarantees exclusive writes.
 -/
 
 public section
@@ -48,6 +49,15 @@ theorem Has.indexed {x : Expr} {i : Fin n} {r u : ℕ} (h : a.Has s f)
   rw [← h i]
   exact idx.readIndexed (addr := a.cell i) rfl (Fin.val_lt_of_le _ width)
 
+/-- Copy a whole block. -/
+def copy (b a : Block n M) : Program P := .stage (b.write a.atSlot)
+
+/-- Copy the original values even when the two blocks overlap. -/
+theorem copy_spec (lanes : n ≤ P) (width : M ≤ 2 ^ w) (h : a.Has s f) (b : Block n M) :
+    (b.copy a : Program P).FramedSpec .crew s (Set.range b.cell)
+      ⟨5, 1 + n * 4, M + n * 2⟩ (fun t => b.Has t f) :=
+  b.write_spec lanes (fun _ => Fin.val_lt_of_le _ width) (h.eval width) .crew
+
 /-- Copy records from positions supplied in an index block. -/
 def gather (b : Block k M) (a : Block n M) (idx : Block k M) : Program P :=
   .stage (b.write fun i => .readIndexed a.base (idx.atSlot i))
@@ -60,5 +70,20 @@ theorem gather_spec {idx : Block k M} {p : Fin k → Fin n}
       ⟨8, 1 + k * 7, M + k * 3⟩ (fun t => b.Has t (f ∘ p)) :=
   b.write_spec lanes (fun _ => Fin.val_lt_of_le _ width)
     (fun i => h.indexed width (source.eval width i)) .crew
+
+/-- Move records back through a permutation. -/
+def restore (b a idx : Block n M) : Program P :=
+  .stage (b.scatter idx.atSlot a.atSlot)
+
+/-- Restore the original order of records stored in permutation order. -/
+theorem restore_spec {idx : Block n M} {p : Equiv.Perm (Fin n)}
+    (lanes : n ≤ P) (width : M ≤ 2 ^ w) (h : a.Has s (f ∘ p))
+    (dest : idx.Has s fun i => (p i).val) (b : Block n M) :
+    (b.restore a idx : Program P).FramedSpec .crew s (Set.range b.cell)
+      ⟨8, 1 + n * 7, M + n * 2⟩ (fun t => b.Has t f) := by
+  refine (b.scatter_spec lanes (fun i => Fin.val_lt_of_le (b.cell i) width)
+    p.injective (dest.eval width) (h.eval width) .crew).map ?_
+  intro _ done i
+  simpa only [Function.comp_apply, Equiv.apply_symm_apply] using done (p.symm i)
 
 end Cslib.PRAM.Block
