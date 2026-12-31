@@ -58,6 +58,33 @@ private theorem coordinate_add (z w : Fin d → ℤ) (i : ℕ) :
   · simp only [coordinate, hi, ↓reduceDIte, Pi.add_apply]
   · simp only [coordinate, hi, ↓reduceDIte, add_zero]
 
+/-- The first two coordinates of a cell address, with zero in a missing coordinate. -/
+def cellCoordinates (z : Fin d → ℤ) : Point :=
+  (coordinate z 0, coordinate z 1)
+
+/-- A local lattice displacement projects to zero or to one cardinal step in the plane. -/
+theorem cellCoordinates_local {z : Fin d → ℤ} (hz : (∑ i, (z i).natAbs) ≤ 1) :
+    cellCoordinates z = 0 ∨ UnitVector (cellCoordinates z) := by
+  have hb (i : Fin d) : (z i).natAbs ≤ 1 :=
+    (Finset.single_le_sum (fun j _ => Nat.zero_le (z j).natAbs) (Finset.mem_univ i)).trans hz
+  by_cases h₀ : 0 < d
+  · by_cases h₁ : 1 < d
+    · have hsum : (z ⟨0, h₀⟩).natAbs + (z ⟨1, h₁⟩).natAbs ≤ 1 := by
+        calc
+          _ = ∑ i ∈ ({⟨0, h₀⟩, ⟨1, h₁⟩} : Finset (Fin d)), (z i).natAbs := by
+            simp [Fin.ext_iff]
+          _ ≤ ∑ i, (z i).natAbs := Finset.sum_le_sum_of_subset (Finset.subset_univ _)
+          _ ≤ 1 := hz
+      simp only [cellCoordinates, coordinate, h₀, h₁, ↓reduceDIte, UnitVector,
+        Prod.zero_eq_mk, Prod.mk.injEq]
+      omega
+    · have h := hb ⟨0, h₀⟩
+      simp [cellCoordinates, coordinate, h₀, h₁, UnitVector, Prod.zero_eq_mk]
+      omega
+  · have h₁ : ¬1 < d := by omega
+    left
+    simp [cellCoordinates, coordinate, h₀, h₁]
+
 /-- The lower-left corner of a cell. A missing coordinate of the period vector is zero. -/
 def cellOffset (z : Fin d → ℤ) : Point :=
   ((D.gridSize : ℤ) * coordinate z 0, (D.gridSize : ℤ) * coordinate z 1)
@@ -66,6 +93,13 @@ def cellOffset (z : Fin d → ℤ) : Point :=
 theorem cellOffset_eq_of_gridSize_eq {D D' : PeriodicDrawing G} (h : D.gridSize = D'.gridSize)
     (z : Fin d → ℤ) : D.cellOffset z = D'.cellOffset z := by
   simp only [cellOffset, h]
+
+/-- The cell corner is obtained by multiplying the address coordinates by the grid period. -/
+theorem cellOffset_eq_cellCoordinates (z : Fin d → ℤ) :
+    D.cellOffset z = ((D.gridSize : ℤ) * (cellCoordinates z).1,
+      (D.gridSize : ℤ) * (cellCoordinates z).2) := by
+  unfold cellOffset cellCoordinates
+  rfl
 
 @[simp] theorem cellOffset_zero : D.cellOffset 0 = 0 := by
   simp [cellOffset, coordinate_zero, Prod.zero_eq_mk]
