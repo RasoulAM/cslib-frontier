@@ -47,11 +47,16 @@ size test. The search algorithm receives only the set system.
 * `Cslib.Complexity.gapSetCover_frequencyTwo_power_lower_bounds` and
   `Cslib.Complexity.setCover_frequencyTwo_approximation_power_lower_bounds`: the bounds when
   each ground element belongs to exactly two candidate entries.
+* `Cslib.Complexity.exists_gapSetCover_frequencyTwo_power_lower_bounds` and
+  `Cslib.Complexity.exists_setCover_frequencyTwo_approximation_power_lower_bounds`: the
+  frequency-two bounds approaching ratio `17/16` with a gap-dependent range of powers.
 
 ## References
 
 * [R. M. Karp, *Reducibility among combinatorial problems*][Karp1972], p. 98, for the Node Cover
   to Set Covering incidence reduction.
+* [J. Håstad, *Some optimal inapproximability results*][Hastad2001], Theorem 6.5, for the
+  perfect-completeness Max-E3SAT gap behind the sharper Hitting Set bounds.
 * [MIT Hardness Group, *ETH is Dead, Long Live SH*][MITHardnessGroup2026SH], v2, Corollary 5.1
   and Theorem 7.1(b), for the Max-3SAT gap and its randomized transfer framework.
 -/
@@ -110,15 +115,18 @@ private theorem exists_mem_HittingSet_of_twoUniform {S : SetSystem} (h : S.IsTwo
   obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil A (List.ne_nil_of_length_pos hpos)
   exact ⟨u, List.mem_toFinset.mpr (hsub hu), hu⟩
 
-/-- Gap Set Cover has the same candidate-count lower bounds when every ground element belongs
-to exactly two candidate entries. -/
-theorem gapSetCover_frequencyTwo_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
-    let Q := (GapSetCover (1 + 1 / (3 * 2 ^ 78))).restrict {x | x.system.IsFrequencyTwo}
+private theorem gapSetCover_frequencyTwo_bounds_of_gap {r p : ℝ} (hp : 0 ≤ p)
+    (hsource :
+      let R := (GapHittingSet r).restrict {x | x.system.IsTwoUniform}
+      (SH → ¬SolvesWithErrorInPowerExpTime R encHittingSet ErrorModel.deterministic
+        (fun x => x.system.ground.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime R encHittingSet ErrorModel.bounded
+        (fun x => x.system.ground.length) p)) :
+    let Q := (GapSetCover r).restrict {x | x.system.IsFrequencyTwo}
     (SH → ¬SolvesWithErrorInPowerExpTime Q encSetCover ErrorModel.deterministic
       (fun x => x.system.sets.length) p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime Q encSetCover ErrorModel.bounded
       (fun x => x.system.sets.length) p) := by
-  let r : ℝ := 1 + 1 / (3 * 2 ^ 78)
   let Q := (GapSetCover r).restrict {x | x.system.IsFrequencyTwo}
   let R := (GapHittingSet r).restrict {x | x.system.IsTwoUniform}
   have hfreq {x : HittingSetInstance} (hx : x.system.IsTwoUniform) :
@@ -139,9 +147,31 @@ theorem gapSetCover_frequencyTwo_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' 
     h.of_polyTime_linear_promiseReduction (HittingSet.computableInPolyTime_toSetCover.comp
       computableInPolyTime_dedupGround) hy hn (K := 1) (fun x => by
         simpa [HittingSet.toSetCover, SetSystem.incidenceDual, dedupGround] using
-          (List.dedup_sublist x.system.ground).length_le.trans (Nat.le_succ _)) hp.le
-  obtain ⟨hdet, hrand⟩ := gapHittingSet_twoUniform_power_lower_bounds hp hp'
-  exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
+          (List.dedup_sublist x.system.ground).length_le.trans (Nat.le_succ _)) hp
+  exact ⟨fun hSH h => hsource.1 hSH (pullback h), fun hrSH h => hsource.2 hrSH (pullback h)⟩
+
+/-- Gap Set Cover has the same candidate-count lower bounds when every ground element belongs
+to exactly two candidate entries. -/
+theorem gapSetCover_frequencyTwo_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
+    let Q := (GapSetCover (1 + 1 / (3 * 2 ^ 78))).restrict {x | x.system.IsFrequencyTwo}
+    (SH → ¬SolvesWithErrorInPowerExpTime Q encSetCover ErrorModel.deterministic
+      (fun x => x.system.sets.length) p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime Q encSetCover ErrorModel.bounded
+      (fun x => x.system.sets.length) p) :=
+  gapSetCover_frequencyTwo_bounds_of_gap hp.le (gapHittingSet_twoUniform_power_lower_bounds hp hp')
+
+/-- For each `ε ∈ (0, 1/8)`, frequency-two Set Cover at gap ratio `17/16 - ε/2` has
+deterministic and bounded-error lower bounds under SH and randomized SH, respectively. One
+positive integer `d` works for all powers `0 < p < 1/d` of the candidate-list length. -/
+theorem exists_gapSetCover_frequencyTwo_power_lower_bounds {ε : ℝ} (hε : 0 < ε) (hε1 : ε < 1 / 8) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      let Q := (GapSetCover (17 / 16 - ε / 2)).restrict {x | x.system.IsFrequencyTwo}
+      (SH → ¬SolvesWithErrorInPowerExpTime Q encSetCover ErrorModel.deterministic
+        (fun x => x.system.sets.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime Q encSetCover ErrorModel.bounded
+        (fun x => x.system.sets.length) p) := by
+  obtain ⟨d, hd, hlower⟩ := exists_gapHittingSet_twoUniform_power_lower_bounds hε hε1
+  exact ⟨d, hd, fun p hp hdp => gapSetCover_frequencyTwo_bounds_of_gap hp.le (hlower p hp hdp)⟩
 
 /-- On each system in `D`, return a list of binary candidate indices that covers the system
 and has length at most `ρ` times optimum. The default domain is the coverable systems. The time
@@ -236,20 +266,50 @@ theorem setCover_approximation_power_lower_bounds {ρ p : ℝ}
   exact ⟨fun hSH h => hdet hSH (h.solves_gap hρ),
     fun hSH h => hrand hSH (h.solves_gap hρ)⟩
 
+private theorem setCover_frequencyTwo_approximation_bounds_of_gap {ρ r p : ℝ} (hρ : ρ < r)
+    (hsource :
+      let Q := (GapSetCover r).restrict {x | x.system.IsFrequencyTwo}
+      (SH → ¬SolvesWithErrorInPowerExpTime Q encSetCover ErrorModel.deterministic
+        (fun x => x.system.sets.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime Q encSetCover ErrorModel.bounded
+        (fun x => x.system.sets.length) p)) :
+    let D : Set SetSystem := {S | S.IsFrequencyTwo}
+    (SH → ¬ApproximatesSetCoverInPowerExpTime ρ 0 p D) ∧
+    (rSH → ¬ApproximatesSetCoverInPowerExpTime ρ (1 / 3) p D) := by
+  have solve {E : ErrorModel}
+      (h : ApproximatesSetCoverInPowerExpTime ρ E.yesErr p {S | S.IsFrequencyTwo}) :
+      SolvesWithErrorInPowerExpTime
+        ((GapSetCover r).restrict {x | x.system.IsFrequencyTwo})
+        encSetCover E (fun x => x.system.sets.length) p :=
+    h.solves_gap_of_subset (fun _ hx => hx.1) (fun _ hx => hx.1) (fun _ hx => hx.2) hρ
+  exact ⟨fun hSH h => hsource.1 hSH (solve h), fun hrSH h => hsource.2 hrSH (solve h)⟩
+
 /-- The Set Cover search lower bounds hold when the guarantee is needed only on systems where
 each ground element belongs to exactly two candidate entries. -/
 theorem setCover_frequencyTwo_approximation_power_lower_bounds {ρ p : ℝ}
     (hρ : ρ < 1 + 1 / (3 * 2 ^ 78)) (hp : 0 < p) (hp' : p < 1) :
     let D : Set SetSystem := {S | S.IsFrequencyTwo}
     (SH → ¬ApproximatesSetCoverInPowerExpTime ρ 0 p D) ∧
-    (rSH → ¬ApproximatesSetCoverInPowerExpTime ρ (1 / 3) p D) := by
-  obtain ⟨hdet, hrand⟩ := gapSetCover_frequencyTwo_power_lower_bounds hp hp'
-  have solve {E : ErrorModel}
-      (h : ApproximatesSetCoverInPowerExpTime ρ E.yesErr p {S | S.IsFrequencyTwo}) :
-      SolvesWithErrorInPowerExpTime
-        ((GapSetCover (1 + 1 / (3 * 2 ^ 78))).restrict {x | x.system.IsFrequencyTwo})
-        encSetCover E (fun x => x.system.sets.length) p :=
-    h.solves_gap_of_subset (fun _ hx => hx.1) (fun _ hx => hx.1) (fun _ hx => hx.2) hρ
-  exact ⟨fun hSH h => hdet hSH (solve h), fun hrSH h => hrand hrSH (solve h)⟩
+    (rSH → ¬ApproximatesSetCoverInPowerExpTime ρ (1 / 3) p D) :=
+  setCover_frequencyTwo_approximation_bounds_of_gap hρ (gapSetCover_frequencyTwo_power_lower_bounds
+    hp hp')
+
+/-- For each factor `ρ < 17/16`, some positive integer `d` gives deterministic and bounded-error
+lower bounds under SH and randomized SH for returning a `ρ`-approximate cover on frequency-two
+systems. The bounds hold at every power `0 < p < 1/d` of the candidate-list length. -/
+theorem exists_setCover_frequencyTwo_approximation_power_lower_bounds {ρ : ℝ} (hρ : ρ < 17 / 16) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      let D : Set SetSystem := {S | S.IsFrequencyTwo}
+      (SH → ¬ApproximatesSetCoverInPowerExpTime ρ 0 p D) ∧
+      (rSH → ¬ApproximatesSetCoverInPowerExpTime ρ (1 / 3) p D) := by
+  let ε := min (1 / 16 : ℝ) (17 / 16 - ρ)
+  have hε : 0 < ε := lt_min (by norm_num) (sub_pos.mpr hρ)
+  have hε1 : ε < 1 / 8 := (min_le_left _ _).trans_lt (by norm_num)
+  have hgap : ρ < 17 / 16 - ε / 2 := by
+    have hεle : ε ≤ 17 / 16 - ρ := min_le_right _ _
+    linarith
+  obtain ⟨d, hd, hlower⟩ := exists_gapSetCover_frequencyTwo_power_lower_bounds hε hε1
+  exact ⟨d, hd, fun p hp hdp => setCover_frequencyTwo_approximation_bounds_of_gap hgap
+    (hlower p hp hdp)⟩
 
 end Cslib.Complexity
