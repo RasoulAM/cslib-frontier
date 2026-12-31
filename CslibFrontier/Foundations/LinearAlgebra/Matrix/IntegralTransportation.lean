@@ -34,6 +34,11 @@ network, with one arc directed from its row to its column for each entry.
   `Cslib.ForMathlib.Matrix.signedIncidence_mulVec`.
 * `Cslib.Matrix.exists_integral_transportation_layers` decomposes a matrix with scaled bounds
   and margins into layers with the original bounds and margins.
+
+## References
+
+* [A. Schrijver, *Combinatorial Optimization: Polyhedra and Efficiency*][Schrijver2003], Vol. A,
+  §20.1a, p. 322, for background on regular bipartite edge coloring.
 -/
 
 public section
@@ -190,5 +195,37 @@ private example :
       (∀ i, ∑ j, y i j = 0) ∧ (∀ j, ∑ i, y i j = 0) := by
   exact exists_integral_transportation (fun _ _ => 0) (fun _ _ => 1) (fun _ => 0)
     (fun _ => 0) (fun _ _ => 0) (fun i => Fin.elim0 i) (fun i => Fin.elim0 i) (by simp)
+
+-- A rectangular multiplicity matrix with prescribed margins and a forbidden entry.
+private example :
+    let x : Matrix (Fin 2) (Fin 4) ℤ := !![2, 2, 2, 2; 2, 2, 2, 0]
+    ∃ y : Fin 2 → Matrix (Fin 2) (Fin 4) ℤ, (∀ i j, ∑ k, y k i j = x i j) ∧
+      ∀ k, (∀ i j, 0 ≤ y k i j) ∧ 1 ≤ y k 0 0 ∧ y k 0 1 = 1 ∧ y k 1 3 = 0 ∧
+        (∀ i, ∑ j, y k i j = ![4, 3] i) ∧ (∀ j, ∑ i, y k i j = ![2, 2, 2, 1] j) := by
+  intro x
+  let lower : Matrix (Fin 2) (Fin 4) ℤ := !![1, 0, 0, 0; 0, 0, 0, 0]
+  let upper : Matrix (Fin 2) (Fin 4) ℤ := !![2, 1, 2, 2; 2, 2, 2, 0]
+  obtain ⟨y, hsum, hy⟩ := exists_integral_transportation_layers 2 lower upper x
+    ![4, 3] ![2, 2, 2, 1] (by intro i j; fin_cases i <;> fin_cases j <;> decide)
+    (by decide) (by decide)
+  have recombine (i : Fin 2) (j : Fin 4) : (∑ k, y k i j) = x i j := by
+    simpa only [_root_.Matrix.sum_apply] using congrFun (congrFun hsum i) j
+  have cap (k : Fin 2) : y k 0 1 ≤ 1 := ((hy k).1 0 1).2
+  have total : y 0 0 1 + y 1 0 1 = 2 := calc
+    _ = x 0 1 := by simpa only [Fin.sum_univ_two] using recombine 0 1
+    _ = 2 := by decide
+  have saturated (k : Fin 2) : y k 0 1 = 1 := by
+    have h₀ := cap 0
+    have h₁ := cap 1
+    fin_cases k
+    · change y 0 0 1 = 1
+      omega
+    · change y 1 0 1 = 1
+      omega
+  have nonneg (i : Fin 2) (j : Fin 4) : 0 ≤ lower i j := by
+    fin_cases i <;> fin_cases j <;> decide
+  refine ⟨y, recombine, fun k => ⟨fun i j => (nonneg i j).trans ((hy k).1 i j).1,
+    ((hy k).1 0 0).1, saturated k, ?_, (hy k).2⟩⟩
+  exact le_antisymm ((hy k).1 1 3).2 ((hy k).1 1 3).1
 
 end Cslib.Matrix
