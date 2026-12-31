@@ -13,7 +13,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Words
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PPT
@@ -29,17 +28,18 @@ with:
 
 * asymptotic `INDCPAOn (validMessages k)` recovery from any concrete Rabin parity-prediction
   schedule (`indcpaOn_blumGoldwasserGL_fixedLen_of_rabinParityWithin`);
-* an explicit `advantage = 1` fixed-modulus key-recovery break refuting constant/fixed-modulus key
+* an explicit fixed-modulus key-recovery break refuting constant/fixed-modulus key
   generation (`fixedModulusAdv`); and
-* an exact `finalState = 1` partial-leakage distinguisher on the unablated `encrypt` scheme
-  (`partialStateOneAdv`).
+* a zero-advantage verification showing `partialStateOneAdv` never recovers plaintext via
+  `finalState = 1` under the validated `encrypt` scheme.
 
 ## Main definitions
 
 * `Cslib.Crypto.BlumGoldwasser.fixedModulusAdv`: uniform strict-PPT key-recovery distinguisher
   against any fixed Blum modulus `d : BlumDesc`.
-* `Cslib.Crypto.BlumGoldwasser.partialStateOneAdv`: uniform strict-PPT partial-leakage adversary
-  for `1`-bit messages that exploits `finalState = 1` on the unablated `encrypt` scheme.
+* `Cslib.Crypto.BlumGoldwasser.partialStateOneAdv`: uniform strict-PPT distinguisher for `1`-bit
+  messages that tests for `finalState = 1` (achieving zero advantage on the validated `encrypt`
+  scheme).
 
 ## Main results
 
@@ -49,11 +49,11 @@ with:
   polynomial schedule.
 * `Cslib.Crypto.BlumGoldwasser.advantage_gameOn_fixedModulusAdv` and
   `Cslib.Crypto.BlumGoldwasser.not_indcpaOn_blumGoldwasserGL_fixedLen_fixedModulus`:
-  `advantage = 1` break for any fixed Blum modulus `d : BlumDesc` (`1 ≤ k`), refuting
-  `INDCPAOn (validMessages k)` for constant-modulus key generation `keyGen fun _ => pure d` on
-  the fixed-length Goldreich–Levin variant.
-* `Cslib.Crypto.BlumGoldwasser.advantage_gameOn_partialStateOneAdv`: exact `finalState = 1`
-  leakage formula for `partialStateOneAdv` on the unablated scheme.
+  `1 - 1 / 2 ^ (n + 2)` lower-bound break for any fixed Blum modulus `d : BlumDesc` (`1 ≤ k`),
+  refuting `INDCPAOn (validMessages k)` for constant-modulus key generation
+  `keyGen fun _ => pure d` on the fixed-length Goldreich-Levin variant.
+* `Cslib.Crypto.BlumGoldwasser.advantage_gameOn_partialStateOneAdv`: exact zero-advantage
+  characterization showing `partialStateOneAdv` never succeeds on the validated `encrypt` scheme.
 
 ## References
 
@@ -113,7 +113,7 @@ modulus `d : BlumDesc` and recovering bit `0` of any `k`-bit challenge plaintext
     pure
       { msg₀ := List.replicate k false, msg₁ := List.replicate k true,
         state := encProd encNat encNat (d.p, d.q) }
-  guess := fun _ sk ct => pure ((decrypt sk ct).headD false)
+  guess := fun _ sk ct => pure (((decrypt sk ct).getD []).headD false)
 
 attribute [local fun_prop] computableInPolyTime_decrypt
 
@@ -122,50 +122,96 @@ theorem isPPT_fixedModulusAdv (d : BlumDesc) (k : ℕ) : (fixedModulusAdv d k).I
   choose := (ComputableInPolyTime.const _).isPPTOn
   guess := by ppt [fixedModulusAdv]
 
-/-- Exact evaluation of `gameOn` for `fixedModulusAdv d k` under constant key generator `pure d`:
-when `1 ≤ k`, the experiment always outputs `bit`. -/
-theorem eval_gameOn_fixedModulusAdv {d : BlumDesc} {k : ℕ} (hk : 1 ≤ k) (bit : Bool) (n : ℕ) :
+/-- On `bit = false`, `fixedModulusAdv d k` always outputs `false` under constant key generation
+`pure d` (whether encryption succeeds or aborts). -/
+private theorem eval_gameOn_fixedModulusAdv_false (d : BlumDesc) (k n : ℕ) :
     ProbComp.eval (gameOn (validMessages k) (keyGen fun _ => pure d) encrypt
-      (fixedModulusAdv d k) bit n) = PMF.pure bit := by
-  have hsupp : ∀ b ∈ (ProbComp.eval (gameOn (validMessages k) (keyGen fun _ => pure d) encrypt
-      (fixedModulusAdv d k) bit n)).support, b = bit := by
-    intro b hb
-    supp_cases hb [gameOn, keyGen, fixedModulusAdv, validMessages, List.length_replicate,
-      and_self, decide_true] with ⟨ct, hct, rfl⟩
-    have hk' : (encNat d.modulus, encProd encNat encNat (d.p, d.q)) ∈
+      (fixedModulusAdv d k) false n) = PMF.pure false := by
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [gameOn, keyGen, fixedModulusAdv, validMessages, List.length_replicate,
+    and_self, decide_true] with ⟨ct, hct, rfl⟩
+  by_cases hne : ct = []
+  · subst hne
+    simp
+  · have hk' : (encNat d.modulus, encProd encNat encNat (d.p, d.q)) ∈
         (ProbComp.eval (keyGen (fun _ => pure d) n)).support := by simp [keyGen]
-    rw [decrypt_encrypt hk' _ hct]
+    rw [decrypt_encrypt hk' _ hct hne]
+    cases k with
+    | zero => rfl
+    | succ k => simp [List.replicate_succ]
+
+/-- On `bit = true` with `1 ≤ k`, `fixedModulusAdv d k` succeeds on every non-aborted ciphertext
+emitted by `encrypt n (encNat d.modulus) (List.replicate k true)`. -/
+private theorem eval_gameOn_fixedModulusAdv_true {d : BlumDesc} {k : ℕ} (hk : 1 ≤ k) (n : ℕ) :
+    ProbComp.eval (gameOn (validMessages k) (keyGen fun _ => pure d) encrypt
+      (fixedModulusAdv d k) true n) =
+      (ProbComp.eval (encrypt n (encNat d.modulus) (List.replicate k true))).map
+        fun ct => !(ct == []) := by
+  rw [eval_gameOn]
+  simp only [keyGen, fixedModulusAdv, validMessages, ProbComp.eval_bind, ProbComp.eval_pure,
+    PMF.pure_bind, PMF.pure_map]
+  simp only [Bind.bind, PMF.map, Function.comp_def, PMF.pure_bind, List.length_replicate,
+    and_self, decide_true, ↓reduceIte]
+  rw [← PMF.bindOnSupport_eq_bind, ← PMF.bindOnSupport_eq_bind]
+  congr 1
+  funext ct hct
+  by_cases hne : ct = []
+  · subst hne
+    simp
+  · have hk' : (encNat d.modulus, encProd encNat encNat (d.p, d.q)) ∈
+        (ProbComp.eval (keyGen (fun _ => pure d) n)).support := by simp [keyGen]
+    rw [decrypt_encrypt hk' _ hct hne]
     cases k with
     | zero => omega
-    | succ k => cases bit <;> simp [List.replicate_succ]
-  cases bit
-  · exact Game.succProbability_eq_zero_iff.mp (Game.succProbability_eq_zero_of_support hsupp)
-  · exact Game.succProbability_eq_one_iff.mp (Game.succProbability_eq_one_of_support hsupp)
+    | succ k => simp [List.replicate_succ, beq_false_of_ne hne]
 
-/-- Exact `advantage = 1` for `fixedModulusAdv d k` against constant key generation `pure d`
-(`1 ≤ k`). Callers obtain `Game.IndistinguishableWithin` refutations directly via
-`Game.IndistinguishableWithin.not_of_lt`. -/
+/-- Lower bound `1 - 1 / 2 ^ (n + 2)` on the advantage of `fixedModulusAdv d k` against constant
+key generation `pure d` (`1 ≤ k`). -/
 theorem advantage_gameOn_fixedModulusAdv {d : BlumDesc} {k : ℕ} (hk : 1 ≤ k) (n : ℕ) :
-    Encryption.advantage (gameOn (validMessages k) (keyGen fun _ => pure d) encrypt
-      (fixedModulusAdv d k)) n = 1 := by
-  rw [Encryption.advantage, eval_gameOn_fixedModulusAdv hk false n,
-    eval_gameOn_fixedModulusAdv hk true n, Game.advantage_comm, Game.advantage_pure_false]
-  simp [Game.succProbability]
+    1 - 1 / 2 ^ (n + 2) ≤
+      Encryption.advantage (gameOn (validMessages k) (keyGen fun _ => pure d) encrypt
+        (fixedModulusAdv d k)) n := by
+  rw [Encryption.advantage, eval_gameOn_fixedModulusAdv_false,
+    eval_gameOn_fixedModulusAdv_true hk, Game.advantage_comm, Game.advantage_pure_false]
+  have hnot : (ProbComp.eval (encrypt n (encNat d.modulus) (List.replicate k true))).map
+      (fun ct => !(ct == [])) =
+      ((ProbComp.eval (encrypt n (encNat d.modulus) (List.replicate k true))).map
+        (· == [])).map Bool.not := by
+    rw [PMF.map_comp]
+    rfl
+  rw [hnot, Game.succProbability_not, Game.failProbability_eq]
+  exact tsub_le_tsub_left (encrypt_abort_prob_le d n (List.replicate k true)) 1
 
 /-- **Failure of constant / fixed-modulus key generation** on the fixed-length (`k`-bit)
-Goldreich–Levin Blum–Goldwasser variant: for any fixed `d : BlumDesc` and `1 ≤ k`,
+Goldreich-Levin Blum-Goldwasser variant: for any fixed `d : BlumDesc` and `1 ≤ k`,
 `INDCPAOn (validMessages k) encBits (keyGen fun _ => pure d) encrypt` is false. -/
 theorem not_indcpaOn_blumGoldwasserGL_fixedLen_fixedModulus {d : BlumDesc} {k : ℕ} (hk : 1 ≤ k) :
-    ¬ INDCPAOn (validMessages k) encBits (keyGen fun _ => pure d) encrypt :=
-  fun hind => not_negligible_const one_ne_zero
-    (by simpa only [advantage_gameOn_fixedModulusAdv hk] using
-      hind (fixedModulusAdv d k) (isPPT_fixedModulusAdv d k))
+    ¬ INDCPAOn (validMessages k) encBits (keyGen fun _ => pure d) encrypt := by
+  intro hind
+  have hneg : Negligible fun _ : ℕ => (3 / 4 : ℝ≥0) :=
+    negligible_of_le (hind (fixedModulusAdv d k) (isPPT_fixedModulusAdv d k)) fun n => by
+      have hge := advantage_gameOn_fixedModulusAdv (d := d) hk n
+      have hle : (1 / 2 ^ (n + 2) : ℝ≥0) ≤ 1 / 4 := by
+        rw [show (4 : ℝ≥0) = 2 ^ 2 by norm_num]
+        exact div_le_div_of_nonneg_left zero_le_one (by positivity)
+          (pow_le_pow_right₀ (by norm_num) (by omega))
+      have h34 : (3 / 4 : ℝ≥0) ≤ 1 - 1 / 2 ^ (n + 2) := by
+        have h14 : (1 / 4 : ℝ≥0) ≤ 1 := by
+          rw [← NNReal.coe_le_coe]
+          norm_num
+        rw [← NNReal.coe_le_coe, NNReal.coe_sub (hle.trans h14)]
+        have hle' : ((1 / 2 ^ (n + 2) : ℝ≥0) : ℝ) ≤ (1 / 4 : ℝ) := by exact_mod_cast hle
+        rw [NNReal.coe_div, NNReal.coe_ofNat, NNReal.coe_ofNat, NNReal.coe_one,
+          show (3 / 4 : ℝ) = 1 - 1 / 4 by norm_num]
+        exact sub_le_sub_left hle' 1
+      exact h34.trans hge
+  exact not_negligible_const (by norm_num : (3 / 4 : ℝ≥0) ≠ 0) hneg
 
-/-! ### 3. Partial-leakage witness on the unablated scheme -/
+/-! ### 3. Zero-advantage check for `partialStateOneAdv` on the validated scheme -/
 
-/-- Uniform strict-PPT partial-leakage adversary for `1`-bit challenges against the unablated
-`encrypt` scheme: checks whether `finalState = 1` and recovers `m[0] = ctBits[0] ^^ mask[0]`
-whenever that event occurs, outputting `false` otherwise. -/
+/-- Uniform strict-PPT distinguisher for `1`-bit challenges that tests whether `finalState = 1`
+and attempts to recover `m[0] = ctBits[0] ^^ mask[0]`, outputting `false` otherwise. -/
 @[expose] def partialStateOneAdv : WordAdversary where
   choose := fun _ _ => pure { msg₀ := [false], msg₁ := [true], state := [] }
   guess := fun _ _ ct =>
@@ -182,107 +228,49 @@ theorem isPPT_partialStateOneAdv : partialStateOneAdv.IsPPT where
     have := ComputableInPolyTime.bitsToNat
     ppt [partialStateOneAdv]
 
-private theorem eval_partialStateOne_ct (d : BlumDesc) (s₀ : ℕ) (hcop : s₀.Coprime d.modulus)
-    (mask : List Bool) (hmask : mask ∈ (BitString.uniformList (encNat d.modulus).length).support)
-    (bit : Bool) :
-    let res := bgStream d.modulus mask (powMod d.modulus s₀ 2) [bit]
-    (if res.1 == 1 then res.2.headD false ^^ mask.headD false else false) =
-      (bit && decide (powMod d.modulus s₀ 2 = 1)) := by
-  have h1lt : 1 < d.modulus := lt_of_lt_of_le (by decide) d.twentyOne_le_modulus
-  have hsq_eq_one : powMod d.modulus (powMod d.modulus s₀ 2) 2 = 1 →
-      powMod d.modulus s₀ 2 = 1 := by
-    intro h4
-    have : NeZero d.modulus := ⟨d.modulus_pos.ne'⟩
-    have : Fact (1 < d.modulus) := ⟨h1lt⟩
-    let u₀ : (ZMod d.modulus)ˣ := ZMod.unitOfCoprime s₀ hcop
-    have hu2 : (bgState d.modulus u₀ 2 : (ZMod d.modulus)ˣ) = 1 := by
-      apply Units.ext
-      apply ZMod.val_injective
-      have hval : ((bgState d.modulus u₀ 2 : (ZMod d.modulus)ˣ) : ZMod d.modulus).val =
-          powMod d.modulus (powMod d.modulus s₀ 2) 2 := by
-        simp only [bgState, powMod_of_ne_zero d.modulus_pos.ne', Units.val_pow_eq_pow_val,
-          ← ZMod.val_natCast, Nat.cast_pow, ZMod.natCast_zmod_val, u₀, ZMod.coe_unitOfCoprime]
-      rw [hval, h4]
-      exact (ZMod.val_one d.modulus).symm
-    have hrec := bgState_recover_s1 (k := 1) ⟨⟨d.hp, d.hp3⟩, ⟨d.hq, d.hq3⟩, d.hpq⟩ u₀
-    rw [hu2, one_pow] at hrec
-    have hval1 : ((bgState d.modulus u₀ 1 : (ZMod d.modulus)ˣ) : ZMod d.modulus).val =
-        powMod d.modulus s₀ 2 := by
-      simp only [bgState, powMod_of_ne_zero d.modulus_pos.ne', Units.val_pow_eq_pow_val,
-        ← ZMod.val_natCast, Nat.cast_pow, u₀, ZMod.coe_unitOfCoprime]
-    rw [← hval1, ← hrec, Units.val_one, ZMod.val_one]
-  have hmask_ne : mask ≠ [] := by
-    intro hnil
-    have hlen := BitString.length_of_mem_support_uniformList hmask
-    have hpos : 0 < d.modulus.size := Nat.size_pos.mpr d.modulus_pos
-    rw [hnil, List.length_nil, encNat_apply, Nat.size_eq_bits_len] at hlen
-    omega
-  have hdot : listDot mask [true] = mask.headD false := by
-    cases mask with
-    | nil => exact absurd rfl hmask_ne
-    | cons m0 ms =>
-      simp only [listDot, List.zipWith_cons_cons, List.zipWith_nil_right, List.foldl_cons,
-        List.foldl_nil, List.headD_cons]
-      cases m0 <;> rfl
-  have hbits1 : (1 : ℕ).bits = [true] := rfl
-  simp only [bgStream_cons, bgStream_nil]
-  by_cases hs : powMod d.modulus s₀ 2 = 1
-  · have hpow1 : powMod d.modulus 1 2 = 1 := by
-      rw [powMod_of_ne_zero d.modulus_pos.ne', one_pow, Nat.mod_eq_of_lt h1lt]
-    rw [hs, hpow1]
-    simp only [beq_self_eq_true, ↓reduceIte, List.headD_cons, hbits1, hdot, decide_true,
-      Bool.and_true]
-    cases bit <;> cases mask.headD false <;> rfl
-  · have hne : powMod d.modulus (powMod d.modulus s₀ 2) 2 ≠ 1 := fun h4 => hs (hsq_eq_one h4)
-    have hbeq : (powMod d.modulus (powMod d.modulus s₀ 2) 2 == 1) = false := by simp [hne]
-    have hdec : decide (powMod d.modulus s₀ 2 = 1) = false := by simp [hs]
-    rw [hbeq, hdec]
-    simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_false]
+private theorem partialStateOne_guess_eq_false (d : BlumDesc) (n : ℕ) (m ct : List Bool)
+    (hct : ct ∈ (ProbComp.eval (encrypt n (encNat d.modulus) m)).support) :
+    (let rest := dropDelimited ct
+     let finalState := ofBits (undelimit rest)
+     if finalState == 1 then
+       (dropDelimited rest).headD false ^^ (undelimit ct).headD false
+     else false) = false := by
+  by_cases hne : ct = []
+  · subst hne
+    decide
+  · obtain ⟨r, mask, _, _, hsq, _, _, hct_eq⟩ := exists_of_mem_support_encrypt hct hne
+    have hfinal_ne := bgStream_fst_ne_one ⟨⟨d.hp, d.hp3⟩, ⟨d.hq, d.hq3⟩, d.hpq⟩ mask hsq m
+    rw [hct_eq]
+    simp only [dropDelimited_encProd, undelimit_encProd, ofBits_encNat, encBits_apply]
+    simp [beq_false_of_ne hfinal_ne]
 
-/-- On the `bit = false` challenge (`m = [false]`), `partialStateOneAdv` never outputs `true` for
-any `gen` and `n`, so `eval` is `PMF.pure false`. -/
+/-- On the `bit = false` challenge (`m = [false]`), `partialStateOneAdv` always outputs `false`. -/
 theorem eval_gameOn_partialStateOneAdv_false (gen : ℕ → ProbComp BlumDesc) (n : ℕ) :
     ProbComp.eval (gameOn (validMessages 1) (keyGen gen) encrypt partialStateOneAdv false n) =
       PMF.pure false := by
   refine Game.succProbability_eq_zero_iff.mp <|
     Game.succProbability_eq_zero_of_support fun b hb => ?_
-  supp_cases hb [gameOn, keyGen, partialStateOneAdv, validMessages, encrypt,
-    BitString.eval_sampleList, List.length_singleton, and_self, decide_true,
-    Bool.false_eq_true] with ⟨_, ⟨d, _, rfl⟩, _, ⟨r, _, mask, hmask, rfl⟩, rfl⟩
-  simp only [ofBits_encNat] at hmask
-  simpa only [Bool.false_and, dropDelimited_encProd, undelimit_encProd, encBits_apply,
-    ofBits_encNat] using
-    eval_partialStateOne_ct d (unitOrOne d.modulus r) (coprime_unitOrOne d.modulus r) mask hmask
-      false
+  supp_cases hb [gameOn, keyGen, partialStateOneAdv, validMessages, List.length_singleton,
+    and_self, decide_true] with ⟨_, ⟨d, _, rfl⟩, ct, hct, rfl⟩
+  exact partialStateOne_guess_eq_false d n [false] ct hct
 
-/-- Exact evaluation of `partialStateOneAdv` on `bit = true`: outputs `true` iff the initial
-squared unit `powMod d.modulus (unitOrOne d.modulus r) 2` equals `1`. -/
+/-- On the `bit = true` challenge (`m = [true]`), `partialStateOneAdv` always outputs `false`
+because validated `encrypt` never emits `finalState = 1`. -/
 theorem eval_gameOn_partialStateOneAdv_true (gen : ℕ → ProbComp BlumDesc) (n : ℕ) :
     ProbComp.eval (gameOn (validMessages 1) (keyGen gen) encrypt partialStateOneAdv true n) =
-      (ProbComp.eval (gen n)).bind fun d =>
-        (ProbComp.eval (ProbComp.sampleModNat (n + (encNat d.modulus).length) d.modulus)).map
-          fun r => decide (powMod d.modulus (unitOrOne d.modulus r) 2 = 1) := by
-  rw [eval_gameOn_blumGoldwasser]
-  peel_binds d
-  simp only [partialStateOneAdv, ProbComp.eval_pure, PMF.pure_bind]
-  have hvm : validMessages 1 n (encNat d.modulus) [false] [true] = true := by simp [validMessages]
-  simp only [hvm, ↓reduceIte, PMF.map, Function.comp_def]
-  peel_binds r
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun mask hmask => ?_
-  have hev := eval_partialStateOne_ct d (unitOrOne d.modulus r) (coprime_unitOrOne d.modulus r)
-    mask (by simpa [encNat_apply] using hmask) true
-  simp only [dropDelimited_encProd, undelimit_encProd, encBits_apply, ofBits_encNat]
-  simpa only [Bool.true_and] using congrArg PMF.pure hev
+      PMF.pure false := by
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [gameOn, keyGen, partialStateOneAdv, validMessages, List.length_singleton,
+    and_self, decide_true] with ⟨_, ⟨d, _, rfl⟩, ct, hct, rfl⟩
+  exact partialStateOne_guess_eq_false d n [true] ct hct
 
-/-- **Partial-leakage advantage on the unablated scheme:** `partialStateOneAdv` achieves exact
-IND-CPA advantage equal to the probability that `powMod d.modulus (unitOrOne d.modulus r) 2 = 1`
-in `sampleModNat (n + |N|) N`. -/
+/-- **Zero advantage for `partialStateOneAdv` on the validated scheme:** `finalState = 1` never
+occurs in the support of `encrypt`, so `partialStateOneAdv` has IND-CPA advantage `0`. -/
 theorem advantage_gameOn_partialStateOneAdv (gen : ℕ → ProbComp BlumDesc) (n : ℕ) :
     Encryption.advantage (gameOn (validMessages 1) (keyGen gen) encrypt partialStateOneAdv) n =
-      Game.succProbability ((ProbComp.eval (gen n)).bind fun d =>
-        (ProbComp.eval (ProbComp.sampleModNat (n + (encNat d.modulus).length) d.modulus)).map
-          fun r => decide (powMod d.modulus (unitOrOne d.modulus r) 2 = 1)) := by
+      0 := by
   rw [Encryption.advantage, eval_gameOn_partialStateOneAdv_false,
-    eval_gameOn_partialStateOneAdv_true, Game.advantage_comm, Game.advantage_pure_false]
+    eval_gameOn_partialStateOneAdv_true, Game.advantage_self]
 
 end Cslib.Crypto.BlumGoldwasser

@@ -70,14 +70,14 @@ example :
     let mask := [true, false, true, false, true]
     let m := [true, false, true, true]
     let res := bgStream 21 mask (powMod 21 2 2) m
-    decryptNat 3 7 mask res.1 res.2 = m := by
+    decryptNat 3 7 mask res.1 res.2 = some m := by
   decide
 
 /-- Empty-message round-trip for `N = 21 = 3 * 7`. -/
 example :
     let mask := [true, false, true, false, true]
     let res := bgStream 21 mask (powMod 21 5 2) []
-    decryptNat 3 7 mask res.1 res.2 = [] := by
+    decryptNat 3 7 mask res.1 res.2 = some [] := by
   decide
 
 /-- Multi-bit Goldreich–Levin Blum–Goldwasser stream round-trip for `N = 77 = 7 * 11`. -/
@@ -85,7 +85,7 @@ example :
     let mask := [true, true, false, true, false, false, true]
     let m := [false, true, true]
     let res := bgStream 77 mask (powMod 77 3 2) m
-    decryptNat 7 11 mask res.1 res.2 = m := by
+    decryptNat 7 11 mask res.1 res.2 = some m := by
   decide
 
 /-- Admissibility predicate `validMessages 4` accepts 4-bit pairs and rejects mismatched lengths. -/
@@ -118,12 +118,16 @@ theorem mem_support_keyGen_constGen (n : ℕ) :
     PMF.support_pure, Set.mem_singleton_iff]
   rfl
 
-/-- Every encryption of a multi-bit message under `N = 21` decrypts back to the message. -/
+/-- Every non-aborted encryption of a multi-bit message under `N = 21` decrypts back to the
+message. -/
 example (n : ℕ) {ct : List Bool}
-    (hct : ct ∈ (ProbComp.eval (encrypt n (encNat 21) [true, false, true, true])).support) :
-    decrypt (encProd encNat encNat (3, 7)) ct = [true, false, true, true] :=
-  decrypt_encrypt (gen := constGen) (keys := (encNat 21, encProd encNat encNat (3, 7)))
-    (mem_support_keyGen_constGen n) [true, false, true, true] hct
+    (hct : ct ∈ (ProbComp.eval (encrypt n (encNat 21) [true, false, true, true])).support)
+    (hne : ct ≠ []) :
+    decrypt (encProd encNat encNat (3, 7)) ct = some [true, false, true, true] := by
+  have h := decrypt_encrypt (gen := constGen) (keys := (encNat 21, encProd encNat encNat (3, 7)))
+    (mem_support_keyGen_constGen n) [true, false, true, true] (ct := ct)
+  dsimp only at h
+  exact h hct hne
 
 /-- Concrete uniform strict-PPT word adversary choosing two 4-bit messages. -/
 noncomputable def constAdversary : WordAdversary where
