@@ -16,22 +16,46 @@ import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# Concrete Security Bounds and Threshold Separations for Damgård–Nielsen MPC
+# Concrete Security Bounds and Threshold Separations for Passive Damgård-Nielsen MPC
 
-This module lifts the Damgård–Nielsen double-sharing, Vandermonde extraction, and 1-round online
-multiplication guarantees of `CslibFrontier.Crypto.Protocols.MPC.DamgardNielsen` to concrete,
-resource-parameterized `Game.IndistinguishableWithin` and `Game.SuccWithin` statements over
-arbitrary `{Resource : Type*}` and `{Within}`, together with matching lower bounds and sharp
-threshold-violation breaks.
+This module lifts the Damgård-Nielsen double-sharing, Vandermonde extraction, and passive
+(semi-honest) static 1-round online multiplication guarantees of
+`CslibFrontier.Crypto.Protocols.MPC.DamgardNielsen` to concrete, resource-parameterized
+`Game.IndistinguishableWithin` and `Game.SuccWithin` statements over arbitrary `{Resource : Type*}`
+and `{Within}`, together with matching lower bounds, sharp threshold-violation breaks, and an
+active-deviation break showing why the multiplication security statements require passive
+(semi-honest) static corruptions.
 
 ## Scope and gaps
 
+* **Passive (semi-honest) static corruption for `dn07MulProtocol`:**
+  All positive concrete multiplication privacy and reconstruction-correctness statements
+  (`dn07Mul_of_shares_semiHonestStatic_indistinguishableWithin`,
+  `dn07Mul_semiHonestStatic_indistinguishableWithin`,
+  `dn07MulSharedInput_sim_semiHonestStatic_indistinguishableWithin`,
+  `dn07MulSharedInput_semiHonestStatic_indistinguishableWithin`, and
+  `dn07MulReconFailure_semiHonest_succWithin`) hold only under passive (semi-honest) static
+  corruptions (and honest execution for reconstruction). Because `dn07MulFinish` interpolates all
+  `m` broadcast values without degree-`2t` verification or dispute control, even a single actively
+  corrupted party below threshold shifting its broadcast by `δ ≠ 0` corrupts output reconstruction
+  and breaks active simulation with probability `1`
+  (`succProbability_dn07MulActiveShiftFailureGame_eq_one`, `advantage_dn07MulActiveShift_eq_one`).
 * **Ideal-oracle hybrid model and uncertified simulator:**
-  The positive `dn07MulProtocol` privacy statements run in the ideal `doubleShareWorld` oracle
-  model with the uncertified `noncomputable` `ProbComp` simulators `dn07MulSim` and
-  `dn07MulSharedInputSim`, and the concrete guessing/indistinguishability bounds hold
-  information-theoretically against arbitrary (including unbounded) `Within`-admissible
+  The positive passive (semi-honest) static `dn07MulProtocol` privacy statements run in the ideal
+  `doubleShareWorld` oracle model with the uncertified `noncomputable` `ProbComp` simulators
+  `dn07MulSim` and `dn07MulSharedInputSim`, and the concrete guessing/indistinguishability bounds
+  hold information-theoretically against arbitrary (including unbounded) `Within`-admissible
   adversaries (`#5285`).
+* **Dealing-phase corruption model:**
+  `vandermondeExtract_indistinguishableWithin` lifts `eval_map_vandermondeExtract_dealWithCorrupt`
+  on extracted shares for static deterministic valid dealings (`dealWithCorrupt`) without modeling
+  dealing-phase views. `vandermondeExtractDealingView_indistinguishableWithin` and
+  `vandermondeExtractCoordGuess_succWithin` strengthen this to rushing probabilistic valid
+  dealings (`dealWithRushingCorrupt`) and expose the full coalition view `RushingDealingView`
+  (`honView`, complete corrupt `DealtDoubleShare` dealings `corr`, and arbitrary adversary
+  state/coins `advState : Aux`, deterministically projecting via `dealingTranscript` to
+  `fun j : Fin (m κ) => (I κ).restrict (dealt j)`, still assuming corrupted dealers supply valid
+  `DealtDoubleShare` instances rather than an interactive complaint/dispute VSS subprotocol).
 
 ## Main definitions
 
@@ -42,23 +66,31 @@ threshold-violation breaks.
   and secret-guessing concrete games.
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.sampleDoubleShareBatchRealJointGame`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.sampleDoubleShareBatchUniformJointGame`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtractDealingViewRealGame`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtractDealingViewIdealGame`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtractCoordGuessGame`: batched
-  double-sharing and Vandermonde-extraction games.
+  double-sharing and full-coalition-view rushing Vandermonde-extraction games.
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulOutputDist`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulSharedInputRealGame`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulSharedInputOutputSimGame`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulSharedInputSim`,
-  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulReconFailureGame`: DN07 multiplication games.
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulReconFailureGame`: passive (semi-honest)
+  static DN07 multiplication games.
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.doubleShareReconstructGuesser`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.doubleShareJointReconstructTest`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtractReconstructGuesser`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtractDealingViewReconstructTest`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulInput2ReconstructTest`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulPlaintextLeakGame`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulPlaintextLeakTest`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulActiveShiftFailureGame`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulActiveShiftJointGame`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulOutputCheckTest`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.paramsTwoOne`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.zeroDoubleShareWorld`,
-  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulTwoOneFailureGame`: threshold-violation
-  and below-threshold plaintext-leakage distinguishers, guessers, and `m = 2, t = 1` failure
-  witness.
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulTwoOneFailureGame`: threshold-violation,
+  below-threshold plaintext-leakage, active broadcast-shift, and `m = 2, t = 1` failure
+  witnesses.
 
 ## Main results
 
@@ -69,23 +101,34 @@ threshold-violation breaks.
   `I.card ≤ threshold`.
 * `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtract_indistinguishableWithin`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.sampleDoubleShareBatch_indistinguishableWithin`,
-`Cslib.Crypto.Protocols.MPC.DamgardNielsen.succProbability_vandermondeExtractCoordGuessGame_eq_inv`
-  and `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtractCoordGuess_succWithin`:
-  `0`-error batch extraction equivalence and exact `(Fintype.card (F κ) : ℝ≥0)⁻¹` per-coordinate
-  guessing bounds after Vandermonde extraction.
-* `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07Mul_of_shares_indistinguishableWithin`,
-  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07Mul_indistinguishableWithin`,
-  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulSharedInput_sim_indistinguishableWithin`,
-  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulSharedInput_indistinguishableWithin`,
-  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulReconFailure_succWithin`: `0`-error DN07
-  privacy and `0`-error output reconstruction when `2 * threshold < m`.
-* Threshold-violation lower bounds (`Shamir.authorized`, `threshold + 1 ≤ I.card`, giving `1`
-  guessing probability, `1 - |F|⁻¹` view-simulation advantage, and `1` shared-input separation; and
-  `2 * threshold ≥ m` at `t = 1, m = 2`, giving failure probability `1`):
-`Cslib.Crypto.Protocols.MPC.DamgardNielsen.succProbability_doubleShareGuessGame_reconstruct_eq_one`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtractDealingView_indistinguishableWithin`,
+  `succProbability_vandermondeExtractCoordGuessGame_eq_inv`, and
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.vandermondeExtractCoordGuess_succWithin`:
+  `0`-error batch extraction equivalence, `0`-error rushing full-coalition-view joint
+  indistinguishability, and exact `(Fintype.card (F κ) : ℝ≥0)⁻¹` per-coordinate guessing bounds
+  given the full coalition view `RushingDealingView`.
+* `dn07Mul_of_shares_semiHonestStatic_indistinguishableWithin`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07Mul_semiHonestStatic_indistinguishableWithin`,
+  `dn07MulSharedInput_sim_semiHonestStatic_indistinguishableWithin`,
+  `dn07MulSharedInput_semiHonestStatic_indistinguishableWithin`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.dn07MulReconFailure_semiHonest_succWithin`:
+  `0`-error passive (semi-honest) static DN07 privacy and `0`-error honest output reconstruction
+  when `2 * threshold < m`.
+* Threshold-violation and active-deviation lower bounds (`Shamir.authorized`,
+  `threshold + 1 ≤ I.card`, giving `1` guessing probability on `sampleDoubleShare` and
+  `vandermondeExtract`, `1 - |F|⁻¹` view-simulation advantage, and `1` shared-input separation;
+  active broadcast shift `δ ≠ 0` by a single party giving failure probability `1` and active
+  simulation advantage `1`; and `2 * threshold ≥ m` at `t = 1, m = 2` giving failure probability
+  `1`):
+  `succProbability_doubleShareGuessGame_reconstruct_eq_one`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.advantage_doubleShareJoint_reconstruct_of_authorized`,
+  `succProbability_vandermondeExtractCoordGuessGame_reconstruct_eq_one`,
+  `advantage_vandermondeExtractDealingView_reconstruct_of_authorized`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.advantage_dn07MulSharedInputReal_eq_one`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.exists_advantage_dn07MulPlaintextLeak_ge`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.reconstruct_dn07MulFinish_activeShift`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.succProbability_dn07MulActiveShiftFailureGame_eq_one`,
+  `Cslib.Crypto.Protocols.MPC.DamgardNielsen.advantage_dn07MulActiveShift_eq_one`,
   `Cslib.Crypto.Protocols.MPC.DamgardNielsen.succProbability_dn07MulTwoOneFailureGame_eq_one`.
 -/
 
@@ -282,88 +325,174 @@ theorem sampleDoubleShareBatch_indistinguishableWithin {Resource : Type*}
     rhl_inline]
   exact (Game.advantage_self _).le
 
-/-- End-to-end guessing game for slot `l₀ κ` of `vandermondeExtract (dealWithCorrupt ...)`. -/
-@[expose] noncomputable def vandermondeExtractCoordGuessGame
-    {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+/-- Real joint `(extracted secrets, full rushing coalition view)` experiment for
+`dealWithRushingCorrupt` followed by `vandermondeExtract`, handing `D κ` the full
+`RushingDealingView` (`honView`, complete corrupt dealings `corr`, and `advState : Aux κ`). -/
+@[expose] noncomputable def vandermondeExtractDealingViewRealGame
+    {F Aux : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
     (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
     (I : ∀ κ, Finset (Fin (m κ)))
-    (adv : ∀ κ, I κ → DealtDoubleShare (params κ)
-      ((Fintype.card_fin (m κ)).symm ▸ h2t κ))
-    (l₀ : ∀ κ, Fin (m κ - (params κ).threshold))
-    (D : ∀ κ, (Fin (m κ - (params κ).threshold) → I κ → DoubleShare (F κ)) → ProbComp (F κ))
+    (adv : ∀ κ, HonestDealingView (F κ) (I κ) →
+      ProbComp (((i : I κ) → DealtDoubleShare (params κ)
+        ((Fintype.card_fin (m κ)).symm ▸ h2t κ)) × Aux κ))
+    (D : ∀ κ, (Fin (m κ - (params κ).threshold) → F κ) ×
+      RushingDealingView (params κ) (h2t κ) (I κ) (Aux κ) → ProbComp Bool)
     (κ : ℕ) : Game :=
-  ((dealWithCorrupt (params κ) (h2t κ) (I κ) (adv κ)).eval.map
-    (vandermondeExtract (params κ))).bind fun sh =>
-      (D κ (fun l => (I κ).restrict (sh l))).eval.map fun guess =>
-        decide (guess = Shamir.Polynomial.reconstruct (params κ).point (degTShares (sh (l₀ κ))))
+  (dealWithRushingCorrupt (params κ) (h2t κ) (I κ) (adv κ)).eval.bind fun res =>
+    let sh := vandermondeExtract (params κ) res.1
+    (D κ (fun l => Shamir.Polynomial.reconstruct (params κ).point (degTShares (sh l)),
+      res.2)).eval
 
-private theorem eval_map_coord_and_restrict_batch {F : Type} [Field F] [Fintype F]
-    {m k : ℕ} (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
-    (l₀ : Fin k) (I : Finset (Fin m)) (hI : I.card ≤ params.threshold) :
-    ((sampleDoubleShareBatch params h2t k).eval.map fun sh =>
-      (Shamir.Polynomial.reconstruct params.point (degTShares (sh l₀)),
-        fun l => I.restrict (sh l))) =
-      PMF.uniformOfFintype (F × (Fin k → I → DoubleShare F)) := by
-  rw [← PMF.uniformOfFintype_prod F (Fin k → I → DoubleShare F),
-    ← PMF.uniformOfFintype_pi_map_eval (π := fun _ : Fin k => F) l₀,
-    show ((sampleDoubleShareBatch params h2t k).eval.map _) =
-        ((sampleDoubleShareBatch params h2t k).eval.map fun sh =>
-          (fun l => Shamir.Polynomial.reconstruct params.point (degTShares (sh l)),
-            fun l => I.restrict (sh l))).map fun p => (p.1 l₀, p.2) by simp only [rhl_inline],
-    eval_map_secrets_and_restrict_sampleDoubleShareBatch params h2t I hI,
-    ← PMF.uniformOfFintype_prod]
-  simp only [rhl_inline]
-
-/-- End-to-end exact guessing probability `(Fintype.card (F κ) : ℝ≥0)⁻¹` for slot `l₀ κ` of
-`vandermondeExtract (dealWithCorrupt ...)` when `(I κ).card ≤ (params κ).threshold`. -/
-theorem succProbability_vandermondeExtractCoordGuessGame_eq_inv
-    {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+/-- Ideal joint `(uniform extracted secrets, simulated full rushing coalition view)` experiment
+for `dealWithRushingCorrupt` using `dealWithRushingCorruptView`. -/
+@[expose] noncomputable def vandermondeExtractDealingViewIdealGame
+    {F Aux : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
     (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
     (I : ∀ κ, Finset (Fin (m κ)))
-    (adv : ∀ κ, I κ → DealtDoubleShare (params κ)
-      ((Fintype.card_fin (m κ)).symm ▸ h2t κ))
-    (l₀ : ∀ κ, Fin (m κ - (params κ).threshold))
-    (D : ∀ κ, (Fin (m κ - (params κ).threshold) → I κ → DoubleShare (F κ)) → ProbComp (F κ))
-    (κ : ℕ) (hI : (I κ).card ≤ (params κ).threshold) :
-    Game.succProbability (vandermondeExtractCoordGuessGame params h2t I adv l₀ D κ) =
-      (Fintype.card (F κ) : ℝ≥0)⁻¹ := by
-  rw [vandermondeExtractCoordGuessGame,
-    eval_map_vandermondeExtract_dealWithCorrupt (params κ) (h2t κ) (I κ) hI (adv κ)]
-  exact eval_bind_uniformProd_guess_eq_inv
-    (sampleDoubleShareBatch (params κ) (h2t κ) (m κ - (params κ).threshold)).eval
-    (fun sh => (Shamir.Polynomial.reconstruct (params κ).point (degTShares (sh (l₀ κ))),
-      fun l => (I κ).restrict (sh l)))
-    (eval_map_coord_and_restrict_batch (params κ) (h2t κ) (l₀ κ) (I κ) hI) (D κ)
+    (adv : ∀ κ, HonestDealingView (F κ) (I κ) →
+      ProbComp (((i : I κ) → DealtDoubleShare (params κ)
+        ((Fintype.card_fin (m κ)).symm ▸ h2t κ)) × Aux κ))
+    (D : ∀ κ, (Fin (m κ - (params κ).threshold) → F κ) ×
+      RushingDealingView (params κ) (h2t κ) (I κ) (Aux κ) → ProbComp Bool)
+    (κ : ℕ) : Game :=
+  (ProbComp.eval do
+    let secrets ← ProbComp.uniform (Fin (m κ - (params κ).threshold) → F κ)
+    let view ← dealWithRushingCorruptView (params κ) (h2t κ) (I κ) (adv κ)
+    return (secrets, view)).bind fun p => (D κ p).eval
 
-/-- **Concrete `|F κ|⁻¹` guessing security after Vandermonde extraction:** for
-`I.card ≤ threshold`, no `Within`-admissible adversary guesses any extracted double-share secret
-with probability exceeding `(Fintype.card (F κ) : ℝ≥0)⁻¹`. -/
-theorem vandermondeExtractCoordGuess_succWithin {Resource : Type*}
-    {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+/-- **Concrete `0`-error joint privacy of rushing Vandermonde extraction with full coalition
+view:** when `I.card ≤ threshold`, the `m - threshold` extracted secrets and the full rushing
+coalition view `RushingDealingView` (`honView`, complete corrupt dealings `corr`, and `advState`)
+are `0`-indistinguishable from independent uniform secrets paired with `dealWithRushingCorruptView`
+over arbitrary `{Resource, Within}`. -/
+theorem vandermondeExtractDealingView_indistinguishableWithin {Resource : Type*}
+    {F Aux : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
     (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
     (I : ∀ κ, Finset (Fin (m κ))) (hI : ∀ κ, (I κ).card ≤ (params κ).threshold)
-    (adv : ∀ κ, I κ → DealtDoubleShare (params κ)
-      ((Fintype.card_fin (m κ)).symm ▸ h2t κ))
+    (adv : ∀ κ, HonestDealingView (F κ) (I κ) →
+      ProbComp (((i : I κ) → DealtDoubleShare (params κ)
+        ((Fintype.card_fin (m κ)).symm ▸ h2t κ)) × Aux κ))
+    (Within : ℕ → Resource →
+      (∀ κ, (Fin (m κ - (params κ).threshold) → F κ) ×
+        RushingDealingView (params κ) (h2t κ) (I κ) (Aux κ) → ProbComp Bool) → Prop) :
+    Game.IndistinguishableWithin
+      (vandermondeExtractDealingViewRealGame params h2t I adv)
+      (vandermondeExtractDealingViewIdealGame params h2t I adv)
+      Within (fun _ _ => 0) := by
+  intro κ _ D _
+  rw [vandermondeExtractDealingViewRealGame, vandermondeExtractDealingViewIdealGame]
+  have hmap :
+      ((dealWithRushingCorrupt (params κ) (h2t κ) (I κ) (adv κ)).eval.bind fun res =>
+        let sh := vandermondeExtract (params κ) res.1
+        (D κ (fun l => Shamir.Polynomial.reconstruct (params κ).point (degTShares (sh l)),
+          res.2)).eval) =
+      ((dealWithRushingCorrupt (params κ) (h2t κ) (I κ) (adv κ)).eval.map fun res =>
+        (fun l => Shamir.Polynomial.reconstruct (params κ).point
+            (degTShares (vandermondeExtract (params κ) res.1 l)),
+          res.2)).bind fun p => (D κ p).eval := by
+    simp only [rhl_inline]
+  rw [hmap, eval_map_secrets_and_dealingView_dealWithRushingCorrupt
+    (params κ) (h2t κ) (I κ) (hI κ) (adv κ)]
+  simp only [bind_pure_comp, ProbComp.eval_uniform, rhl_inline]
+  exact (Game.advantage_self _).le
+
+/-- End-to-end guessing game for extracted slot `l₀ κ` of `vandermondeExtract` under
+`dealWithRushingCorrupt`: adversary `D κ` observes the full rushing coalition view
+`RushingDealingView` (all raw honest-to-corrupt shares `honView`, complete corrupt dealings `corr`
+with secrets, polynomials, and outgoing shares, and adversary state/coins `advState : Aux κ`) and
+tries to guess the reconstructed degree-`t` secret of `sh (l₀ κ)`. -/
+@[expose] noncomputable def vandermondeExtractCoordGuessGame
+    {F Aux : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
+    (I : ∀ κ, Finset (Fin (m κ)))
+    (adv : ∀ κ, HonestDealingView (F κ) (I κ) →
+      ProbComp (((i : I κ) → DealtDoubleShare (params κ)
+        ((Fintype.card_fin (m κ)).symm ▸ h2t κ)) × Aux κ))
+    (l₀ : ∀ κ, Fin (m κ - (params κ).threshold))
+    (D : ∀ κ, RushingDealingView (params κ) (h2t κ) (I κ) (Aux κ) → ProbComp (F κ))
+    (κ : ℕ) : Game :=
+  (dealWithRushingCorrupt (params κ) (h2t κ) (I κ) (adv κ)).eval.bind fun res =>
+    let sh := vandermondeExtract (params κ) res.1
+    (D κ res.2).eval.map fun guess =>
+      decide (guess = Shamir.Polynomial.reconstruct (params κ).point
+        (degTShares (sh (l₀ κ))))
+
+/-- End-to-end exact guessing probability `(Fintype.card (F κ) : ℝ≥0)⁻¹` for slot `l₀ κ` of
+`vandermondeExtract` under `dealWithRushingCorrupt` given the full coalition view
+`RushingDealingView` when `(I κ).card ≤ (params κ).threshold`. -/
+theorem succProbability_vandermondeExtractCoordGuessGame_eq_inv
+    {F Aux : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
+    (I : ∀ κ, Finset (Fin (m κ)))
+    (adv : ∀ κ, HonestDealingView (F κ) (I κ) →
+      ProbComp (((i : I κ) → DealtDoubleShare (params κ)
+        ((Fintype.card_fin (m κ)).symm ▸ h2t κ)) × Aux κ))
+    (l₀ : ∀ κ, Fin (m κ - (params κ).threshold))
+    (D : ∀ κ, RushingDealingView (params κ) (h2t κ) (I κ) (Aux κ) → ProbComp (F κ))
+    (κ : ℕ) (hI : (I κ).card ≤ (params κ).threshold) :
+    Game.succProbability (vandermondeExtractCoordGuessGame params h2t I adv l₀ D κ) =
+      (Fintype.card (F κ) : ℝ≥0)⁻¹ := by
+  refine (congrArg Game.succProbability ?_).trans
+    (Game.succProbability_bind_uniformOfFintype_decide_eq
+      (dealWithRushingCorruptView (params κ) (h2t κ) (I κ) (adv κ)).eval
+      fun v => (D κ v).eval)
+  have hmap :
+      vandermondeExtractCoordGuessGame params h2t I adv l₀ D κ =
+      ((dealWithRushingCorrupt (params κ) (h2t κ) (I κ) (adv κ)).eval.map fun res =>
+        (fun l => Shamir.Polynomial.reconstruct (params κ).point
+            (degTShares (vandermondeExtract (params κ) res.1 l)),
+          res.2)).bind fun p =>
+        (D κ p.2).eval.map fun guess => decide (guess = p.1 (l₀ κ)) := by
+    simp only [vandermondeExtractCoordGuessGame, rhl_inline]
+  rw [hmap, eval_map_secrets_and_dealingView_dealWithRushingCorrupt
+    (params κ) (h2t κ) (I κ) hI (adv κ)]
+  have hproj :
+      (((PMF.uniformOfFintype (Fin (m κ - (params κ).threshold) → F κ)).bind fun secrets =>
+        (dealWithRushingCorruptView (params κ) (h2t κ) (I κ) (adv κ)).eval.map (secrets, ·)).bind
+          fun p => (D κ p.2).eval.map fun guess => decide (guess = p.1 (l₀ κ))) =
+      ((PMF.uniformOfFintype (Fin (m κ - (params κ).threshold) → F κ)).map
+        fun secrets => secrets (l₀ κ)).bind fun s =>
+          (dealWithRushingCorruptView (params κ) (h2t κ) (I κ) (adv κ)).eval.bind fun v =>
+            (D κ v).eval.map fun guess => decide (guess = s) := by
+    simp only [rhl_inline]
+  rw [hproj,
+    PMF.uniformOfFintype_pi_map_eval (π := fun _ : Fin (m κ - (params κ).threshold) => F κ)
+      (l₀ κ), PMF.bind_comm]
+
+/-- **Concrete `|F κ|⁻¹` guessing security after rushing Vandermonde extraction:** for
+`I.card ≤ threshold`, no `Within`-admissible adversary given the full rushing coalition view
+`RushingDealingView` guesses any extracted double-share secret with probability exceeding
+`(Fintype.card (F κ) : ℝ≥0)⁻¹`. -/
+theorem vandermondeExtractCoordGuess_succWithin {Resource : Type*}
+    {F Aux : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
+    (I : ∀ κ, Finset (Fin (m κ))) (hI : ∀ κ, (I κ).card ≤ (params κ).threshold)
+    (adv : ∀ κ, HonestDealingView (F κ) (I κ) →
+      ProbComp (((i : I κ) → DealtDoubleShare (params κ)
+        ((Fintype.card_fin (m κ)).symm ▸ h2t κ)) × Aux κ))
     (l₀ : ∀ κ, Fin (m κ - (params κ).threshold))
     (Within : ℕ → Resource →
-      (∀ κ, (Fin (m κ - (params κ).threshold) → I κ → DoubleShare (F κ)) → ProbComp (F κ)) →
-        Prop) :
+      (∀ κ, RushingDealingView (params κ) (h2t κ) (I κ) (Aux κ) → ProbComp (F κ)) → Prop) :
     Game.SuccWithin (vandermondeExtractCoordGuessGame params h2t I adv l₀) Within
       (fun κ _ => (Fintype.card (F κ) : ℝ≥0)⁻¹) := fun κ _ D _ =>
   (succProbability_vandermondeExtractCoordGuessGame_eq_inv
     params h2t I adv l₀ D κ (hI κ)).le
 
-/-! ### 3. DN07 Online Multiplication (`dn07MulProtocol`) concrete security -/
+/-! ### 3. Passive (semi-honest) static DN07 Online Multiplication (`dn07MulProtocol`) security -/
 
-/-- **Concrete `0`-error privacy of `dn07MulProtocol` on degree-`t` shares:** whenever
-`2 * (params κ).threshold < m κ` and inputs are degree-`t` Shamir sharings of `(a κ, b κ)`,
-the ideal joint execution with `dn07MulSim` and real joint execution in `doubleShareWorld` are
-`0`-indistinguishable for every static coalition `I κ` (no threshold bound on `I κ` needed) over
-arbitrary `{Resource, Within}`. -/
-theorem dn07Mul_of_shares_indistinguishableWithin {Resource : Type*}
+/-- **Concrete `0`-error passive (semi-honest) static privacy of `dn07MulProtocol` on degree-`t`
+shares:** whenever `2 * (params κ).threshold < m κ` and inputs are degree-`t` Shamir sharings of
+`(a κ, b κ)`, the ideal joint execution with `dn07MulSim` and the passive real joint execution in
+`doubleShareWorld` are `0`-indistinguishable for every static coalition `I κ` (no threshold bound
+on `I κ` needed) over arbitrary `{Resource, Within}`. Holds only under passive (semi-honest) static
+corruption. -/
+theorem dn07Mul_of_shares_semiHonestStatic_indistinguishableWithin {Resource : Type*}
     {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
     (h2t : ∀ κ, 2 * (params κ).threshold < m κ) (I : ∀ κ, Finset (Fin (m κ)))
@@ -386,10 +515,11 @@ theorem dn07Mul_of_shares_indistinguishableWithin {Resource : Type*}
   simp only [ProbComp.eval_bind, idealJoint_eq_realJoint_dn07MulProtocol_of_shares]
   exact (Game.advantage_self _).le
 
-/-- **Concrete `0`-error privacy of `dn07MulProtocol` at `2 * threshold + 1 = m`:** for arbitrary
-inputs `xy` and coalitions `I κ`, the ideal and real joint distributions are `0`-indistinguishable
-over arbitrary `{Resource, Within}`. -/
-theorem dn07Mul_indistinguishableWithin {Resource : Type*}
+/-- **Concrete `0`-error passive (semi-honest) static privacy of `dn07MulProtocol` at
+`2 * threshold + 1 = m`:** for arbitrary inputs `xy` and passive static coalitions `I κ`, the
+ideal and passive real joint distributions are `0`-indistinguishable over arbitrary
+`{Resource, Within}`. -/
+theorem dn07Mul_semiHonestStatic_indistinguishableWithin {Resource : Type*}
     {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
     (h2t1 : ∀ κ, 2 * (params κ).threshold + 1 = m κ)
@@ -417,8 +547,8 @@ degree-`t` Shamir randomness. -/
     (params : Shamir.Params F (Fin m)) (prod : F) : PMF (Fin m → F) :=
   (PMF.uniformOfFintype (Shamir.Randomness params)).map fun rOut => Shamir.share params rOut prod
 
-/-- Real joint execution of `dn07MulProtocol` on freshly sampled degree-`t` Shamir sharings of
-secret inputs `(a κ, b κ)`. -/
+/-- Passive (semi-honest) static real joint execution (`Protocol.realJoint`) of `dn07MulProtocol`
+on freshly sampled degree-`t` Shamir sharings of secret inputs `(a κ, b κ)`. -/
 @[expose] noncomputable def dn07MulSharedInputRealGame
     {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
@@ -432,8 +562,8 @@ secret inputs `(a κ, b κ)`. -/
         (Shamir.share (params κ) r₁ (a κ) j, Shamir.share (params κ) r₂ (b κ) j)).bind
     fun res => (D κ res).eval
 
-/-- Secret-level simulation game against a coalition simulator `S κ` receiving only the corrupted
-coalition's ideal output shares `(I κ).restrict out` for
+/-- Secret-level passive (semi-honest) static simulation game against a coalition simulator `S κ`
+receiving only the corrupted coalition's ideal output shares `(I κ).restrict out` for
 `out ← dn07MulOutputDist (params κ) (a κ * b κ)`. -/
 @[expose] noncomputable def dn07MulSharedInputOutputSimGame
     {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
@@ -471,9 +601,9 @@ private theorem realJoint_dn07Mul_sharedInput_eq_ideal {F : Type} [Field F] [Fin
   simp only [rhl_inline]
   rhl_swap left x to_front
 
-/-- Canonical secret-level coalition simulator when `(I κ).card ≤ (params κ).threshold`: given
-only the coalition's ideal output shares `outI : I → F`, samples uniform coalition input shares
-`(xI, yI)` and delegates to `dn07MulSim`. -/
+/-- Canonical secret-level passive (semi-honest) static coalition simulator when
+`(I κ).card ≤ (params κ).threshold`: given only the coalition's ideal output shares
+`outI : I → F`, samples uniform coalition input shares `(xI, yI)` and delegates to `dn07MulSim`. -/
 @[expose] noncomputable def dn07MulSharedInputSim {F : Type} [Field F] [Fintype F] {m : ℕ}
     (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
     (I : Finset (Fin m)) (outI : I → F) :
@@ -483,10 +613,11 @@ only the coalition's ideal output shares `outI : I → F`, samples uniform coali
   let yI ← ProbComp.uniform (I → F)
   dn07MulSim params h2t I (fun i => (xI i, yI i)) outI
 
-/-- **Concrete `0`-error simulation below threshold for secret-shared DN07 multiplication:**
-when `2 * threshold < m` and `I.card ≤ threshold`, `dn07MulSharedInputSim` achieves `0`-error
-indistinguishability over arbitrary `{Resource, Within}`. -/
-theorem dn07MulSharedInput_sim_indistinguishableWithin {Resource : Type*}
+/-- **Concrete `0`-error passive (semi-honest) static simulation below threshold for secret-shared
+DN07 multiplication:** when `2 * threshold < m` and `I.card ≤ threshold`, `dn07MulSharedInputSim`
+achieves `0`-error indistinguishability against passive static corruptions over arbitrary
+`{Resource, Within}`. -/
+theorem dn07MulSharedInput_sim_semiHonestStatic_indistinguishableWithin {Resource : Type*}
     {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
     (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
@@ -505,11 +636,11 @@ theorem dn07MulSharedInput_sim_indistinguishableWithin {Resource : Type*}
     dn07MulSharedInputSim, ProbComp.eval_uniform, rhl_inline]
   exact (Game.advantage_self _).le
 
-/-- **Concrete `0`-error shared-input indistinguishability below threshold:** for
-`I.card ≤ threshold`, `2 * threshold < m`, and any input pairs `(a₀, b₀)` and `(a₁, b₁)` with
-`a₀ κ * b₀ κ = a₁ κ * b₁ κ`, the real shared-input executions have `0` distinguishing
-advantage. -/
-theorem dn07MulSharedInput_indistinguishableWithin {Resource : Type*}
+/-- **Concrete `0`-error passive (semi-honest) static shared-input indistinguishability below
+threshold:** for a static passive coalition `I` with `I.card ≤ threshold`, `2 * threshold < m`,
+and any input pairs `(a₀, b₀)` and `(a₁, b₁)` with `a₀ κ * b₀ κ = a₁ κ * b₁ κ`, the passive real
+shared-input executions have `0` distinguishing advantage. -/
+theorem dn07MulSharedInput_semiHonestStatic_indistinguishableWithin {Resource : Type*}
     {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
     (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
@@ -526,8 +657,8 @@ theorem dn07MulSharedInput_indistinguishableWithin {Resource : Type*}
     realJoint_dn07Mul_sharedInput_eq_ideal (params κ) (h2t κ) (I κ) (hI κ), hprod κ]
   exact (Game.advantage_self _).le
 
-/-- Reconstruction-failure game for `dn07MulProtocol` on degree-`t` input shares `(a, b)`:
-succeeds (`true`) iff the reconstructed output does not equal `a * b`. -/
+/-- Passive (semi-honest) reconstruction-failure game for `dn07MulProtocol` on degree-`t` input
+shares `(a, b)`: succeeds (`true`) iff the reconstructed output does not equal `a * b`. -/
 @[expose] noncomputable def dn07MulReconFailureGame
     {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
@@ -537,10 +668,11 @@ succeeds (`true`) iff the reconstructed output does not equal `a * b`. -/
     (Shamir.share (params κ) (r₁ κ) (a κ) j, Shamir.share (params κ) (r₂ κ) (b κ) j)).map
     fun res => decide (Shamir.Polynomial.reconstruct (params κ).point res.2 ≠ a κ * b κ)
 
-/-- **Concrete `0`-error reconstruction correctness (`Game.SuccWithin` bound `0` on failure):**
-when `2 * (params κ).threshold < m κ`, `dn07MulReconFailureGame` succeeds with probability `0` over
-arbitrary `{Resource, Within}`. -/
-theorem dn07MulReconFailure_succWithin {Resource : Type*}
+/-- **Concrete `0`-error passive (semi-honest) reconstruction correctness (`Game.SuccWithin` bound
+`0` on failure):** when `2 * (params κ).threshold < m κ` and all parties execute `dn07MulProtocol`
+honestly, `dn07MulReconFailureGame` succeeds with probability `0` over arbitrary
+`{Resource, Within}`. -/
+theorem dn07MulReconFailure_semiHonest_succWithin {Resource : Type*}
     {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
     {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
     (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
@@ -620,6 +752,143 @@ theorem advantage_doubleShareJoint_reconstruct_of_authorized
     simp only [doubleShareIdealJointGame, doubleShareJointReconstructTest, rhl_inline,
       ProbComp.eval_uniform]
     rhl_swap left view to_front
+  have hle : (Fintype.card (F κ) : ℝ≥0)⁻¹ ≤ 1 :=
+    inv_le_one_of_one_le₀ (Nat.one_le_cast.mpr Fintype.card_pos)
+  simp [Game.advantage, hreal, hideal, NNReal.nnDist_eq, tsub_eq_zero_of_le hle]
+
+/-- Reconstructing guesser for `vandermondeExtractCoordGuessGame`: projects the full coalition
+view `view : RushingDealingView params h2t I Aux` via `view.dealingTranscript`, linearly combines
+the `m`-dealer shares using row `l₀` of `vandermondeExtractMatrix`, and interpolates the resulting
+degree-`t` shares across an authorized coalition `I`. -/
+@[expose] noncomputable def vandermondeExtractReconstructGuesser
+    {F Aux : Type} [Field F] {m : ℕ}
+    (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+    (I : Finset (Fin m)) (l₀ : Fin (m - params.threshold)) :
+    RushingDealingView params h2t I Aux → ProbComp F :=
+  fun view => pure (Shamir.reconstruct params I fun i =>
+    (∑ j : Fin m, vandermondeExtractMatrix params l₀ j • view.dealingTranscript j i).degT)
+
+/-- **Exact probability-`1` recovery above threshold for `vandermondeExtractCoordGuessGame`:**
+whenever `Shamir.authorized (params κ) (I κ)` (`threshold + 1 ≤ card`),
+`vandermondeExtractReconstructGuesser` recovers slot `l₀ κ`'s extracted secret from the coalition's
+full rushing view `RushingDealingView` with probability `1` against any rushing adversary `adv`. -/
+theorem succProbability_vandermondeExtractCoordGuessGame_reconstruct_eq_one
+    {F Aux : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
+    (I : ∀ κ, Finset (Fin (m κ)))
+    (adv : ∀ κ, HonestDealingView (F κ) (I κ) →
+      ProbComp (((i : I κ) → DealtDoubleShare (params κ)
+        ((Fintype.card_fin (m κ)).symm ▸ h2t κ)) × Aux κ))
+    (l₀ : ∀ κ, Fin (m κ - (params κ).threshold)) (κ : ℕ)
+    (hI : Shamir.authorized (params κ) (I κ)) :
+    Game.succProbability
+      (vandermondeExtractCoordGuessGame params h2t I adv l₀
+        (fun κ' => vandermondeExtractReconstructGuesser
+          (params κ') (h2t κ') (I κ') (l₀ κ')) κ) = 1 := by
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [vandermondeExtractCoordGuessGame, dealWithRushingCorrupt,
+    vandermondeExtractReconstructGuesser] with ⟨_, ⟨hon, ca, _, rfl⟩, rfl⟩
+  let d : Fin (m κ) → DealtDoubleShare (params κ) ((Fintype.card_fin (m κ)).symm ▸ h2t κ) :=
+    fun j => if hj : j ∈ I κ then ca.1 ⟨j, hj⟩ else hon ⟨j, Finset.mem_compl.mpr hj⟩
+  have hdealt (j : Fin (m κ)) :
+      (if hj : j ∈ I κ then (ca.1 ⟨j, hj⟩).deal
+        else (hon ⟨j, Finset.mem_compl.mpr hj⟩).deal) = (d j).deal := by
+    dsimp only [d]
+    split_ifs <;> rfl
+  have htr (j : Fin (m κ)) :
+      (⟨fun k => (I κ).restrict (hon k).deal, ca.1, ca.2⟩ :
+        RushingDealingView (params κ) (h2t κ) (I κ) (Aux κ)).dealingTranscript j =
+      (I κ).restrict (d j).deal := by
+    by_cases hj : j ∈ I κ <;> simp [d, hj]
+  set comb : DealtDoubleShare (params κ) ((Fintype.card_fin (m κ)).symm ▸ h2t κ) :=
+    ∑ j : Fin (m κ), vandermondeExtractMatrix (params κ) (l₀ κ) j • d j
+  have hex : vandermondeExtract (params κ) (fun j => (d j).deal) (l₀ κ) = comb.deal :=
+    vandermondeExtract_deal (params κ) (h2t κ) d (l₀ κ)
+  have hsh : (fun i : I κ =>
+      (∑ j : Fin (m κ), vandermondeExtractMatrix (params κ) (l₀ κ) j •
+        (I κ).restrict (d j).deal i).degT) =
+      fun i : I κ => Shamir.share (params κ) comb.randT comb.secret i.val := funext fun i => by
+    have hpt := congrFun hex i.val
+    simpa [vandermondeExtract, Finset.restrict, DealtDoubleShare.deal_degT] using
+      congrArg DoubleShare.degT hpt
+  simp only [hdealt, hex, DealtDoubleShare.reconstruct_degT_deal, htr, hsh,
+    Shamir.reconstruct_share_eq_secret (params κ) comb.randT comb.secret hI, decide_true]
+
+/-- Joint-distribution test for `vandermondeExtractDealingViewRealGame`: projects the full
+coalition view via `view.dealingTranscript`, linearly combines row `l₀` of
+`vandermondeExtractMatrix`, interpolates the degree-`t` shares across `I`, and compares against
+`secrets l₀`. -/
+@[expose] noncomputable def vandermondeExtractDealingViewReconstructTest
+    {F Aux : Type} [Field F] [DecidableEq F] {m : ℕ}
+    (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+    (I : Finset (Fin m)) (l₀ : Fin (m - params.threshold)) :
+    (Fin (m - params.threshold) → F) × RushingDealingView params h2t I Aux → ProbComp Bool :=
+  fun (secrets, view) =>
+    pure (decide (Shamir.reconstruct params I (fun i =>
+      (∑ j : Fin m, vandermondeExtractMatrix params l₀ j • view.dealingTranscript j i).degT) =
+      secrets l₀))
+
+/-- **Exact advantage `1 - |F|⁻¹` separation above threshold for
+`vandermondeExtractDealingViewRealGame`:** whenever `Shamir.authorized (params κ) (I κ)`
+(`threshold + 1 ≤ card`), `vandermondeExtractDealingViewReconstructTest` separates
+`vandermondeExtractDealingViewRealGame` from `vandermondeExtractDealingViewIdealGame` with exact
+advantage `1 - |F κ|⁻¹` against any rushing adversary `adv`. -/
+theorem advantage_vandermondeExtractDealingView_reconstruct_of_authorized
+    {F Aux : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
+    (I : ∀ κ, Finset (Fin (m κ)))
+    (adv : ∀ κ, HonestDealingView (F κ) (I κ) →
+      ProbComp (((i : I κ) → DealtDoubleShare (params κ)
+        ((Fintype.card_fin (m κ)).symm ▸ h2t κ)) × Aux κ))
+    (l₀ : ∀ κ, Fin (m κ - (params κ).threshold)) (κ : ℕ)
+    (hI : Shamir.authorized (params κ) (I κ)) :
+    Game.advantage
+      (vandermondeExtractDealingViewRealGame params h2t I adv
+        (fun κ' => vandermondeExtractDealingViewReconstructTest
+          (params κ') (h2t κ') (I κ') (l₀ κ')) κ)
+      (vandermondeExtractDealingViewIdealGame params h2t I adv
+        (fun κ' => vandermondeExtractDealingViewReconstructTest
+          (params κ') (h2t κ') (I κ') (l₀ κ')) κ) =
+      1 - (Fintype.card (F κ) : ℝ≥0)⁻¹ := by
+  have hreal : Game.succProbability (vandermondeExtractDealingViewRealGame params h2t I adv
+      (fun κ' => vandermondeExtractDealingViewReconstructTest
+        (params κ') (h2t κ') (I κ') (l₀ κ')) κ) = 1 :=
+    (congrArg Game.succProbability (by
+      simp only [vandermondeExtractDealingViewRealGame,
+        vandermondeExtractDealingViewReconstructTest, vandermondeExtractCoordGuessGame,
+        vandermondeExtractReconstructGuesser, rhl_inline])).trans
+      (succProbability_vandermondeExtractCoordGuessGame_reconstruct_eq_one
+        params h2t I adv l₀ κ hI)
+  have hideal : Game.succProbability (vandermondeExtractDealingViewIdealGame params h2t I adv
+      (fun κ' => vandermondeExtractDealingViewReconstructTest
+        (params κ') (h2t κ') (I κ') (l₀ κ')) κ) =
+      (Fintype.card (F κ) : ℝ≥0)⁻¹ := by
+    refine (congrArg Game.succProbability ?_).trans
+      (Game.succProbability_bind_uniformOfFintype_decide_eq
+        (dealWithRushingCorruptView (params κ) (h2t κ) (I κ) (adv κ)).eval
+        fun v => PMF.pure (Shamir.reconstruct (params κ) (I κ) fun i =>
+          (∑ j : Fin (m κ),
+            vandermondeExtractMatrix (params κ) (l₀ κ) j • v.dealingTranscript j i).degT))
+    have hproj :
+        vandermondeExtractDealingViewIdealGame params h2t I adv
+          (fun κ' => vandermondeExtractDealingViewReconstructTest
+            (params κ') (h2t κ') (I κ') (l₀ κ')) κ =
+        ((PMF.uniformOfFintype (Fin (m κ - (params κ).threshold) → F κ)).map
+          fun secrets => secrets (l₀ κ)).bind fun s =>
+            (dealWithRushingCorruptView (params κ) (h2t κ) (I κ) (adv κ)).eval.bind fun v =>
+              PMF.pure (decide (Shamir.reconstruct (params κ) (I κ) (fun i =>
+                (∑ j : Fin (m κ),
+                  vandermondeExtractMatrix (params κ) (l₀ κ) j •
+                    v.dealingTranscript j i).degT) = s)) := by
+      simp only [vandermondeExtractDealingViewIdealGame,
+        vandermondeExtractDealingViewReconstructTest, bind_pure_comp, ProbComp.eval_uniform,
+        rhl_inline]
+    rw [hproj,
+      PMF.uniformOfFintype_pi_map_eval (π := fun _ : Fin (m κ - (params κ).threshold) => F κ)
+        (l₀ κ), PMF.bind_comm]
+    simp only [rhl_inline]
   have hle : (Fintype.card (F κ) : ℝ≥0)⁻¹ ≤ 1 :=
     inv_le_one_of_one_le₀ (Nat.one_le_cast.mpr Fintype.card_pos)
   simp [Game.advantage, hreal, hideal, NNReal.nnDist_eq, tsub_eq_zero_of_le hle]
@@ -737,6 +1006,143 @@ theorem exists_advantage_dn07MulPlaintextLeak_ge
     simp [PMF.map_apply, tsum_fintype]
   rw [hreal aFam, Game.advantage_pure_true_left, Game.failProbability_eq, hsucc]
   exact tsub_le_tsub_left hle 1
+
+/-- Active broadcast-shift algebraic law for `dn07MulFinish`: if all honest parties follow
+`dn07MulStep` on degree-`t` Shamir inputs `(a, b)` with a valid `DealtDoubleShare`, while party
+`i₀` shifts its broadcast message by `δ`, all-party Lagrange reconstruction of the outputs yields
+`a * b + Shamir.Polynomial.lagrangeWeightAtZero params.point i₀ * δ`. -/
+theorem reconstruct_dn07MulFinish_activeShift {F : Type} [Field F] {m : ℕ}
+    (params : Shamir.Params F (Fin m)) (h2t : 2 * params.threshold < m)
+    (r₁ r₂ : Shamir.Randomness params) (a b : F)
+    (d : DealtDoubleShare params ((Fintype.card_fin m).symm ▸ h2t))
+    (i₀ : Fin m) (δ : F) :
+    let xy : Fin m → F × F := fun j => (Shamir.share params r₁ a j, Shamir.share params r₂ b j)
+    let msgs : Fin m → F := fun j =>
+      dn07MulStep (xy j) (d.deal j).deg2T + if j = i₀ then δ else 0
+    let out : Fin m → F := fun i => dn07MulFinish params msgs (d.deal i).degT
+    Shamir.Polynomial.reconstruct params.point out =
+      a * b + Shamir.Polynomial.lagrangeWeightAtZero params.point i₀ * δ := by
+  intro xy msgs out
+  let dp := doubleParams params ((Fintype.card_fin m).symm ▸ h2t)
+  have hhon : (fun j => dn07MulStep (xy j) (d.deal j).deg2T) =
+      Shamir.share dp (Shamir.mulTailCoeffs a r₁ b r₂ - d.rand2T) (a * b - d.secret) := by
+    funext j
+    simp only [dn07MulStep, xy, DealtDoubleShare.deal_deg2T,
+      (Shamir.eval_sharingPolynomial_mul params r₁ r₂ a b j).symm]
+    exact (Shamir.share_sub dp _ d.rand2T (a * b) d.secret j).symm
+  have hrecMsgs : Shamir.Polynomial.reconstruct params.point msgs =
+      (a * b - d.secret) + Shamir.Polynomial.lagrangeWeightAtZero params.point i₀ * δ := by
+    rw [Shamir.Polynomial.reconstruct_eq_sum_lagrangeWeightAtZero]
+    simp only [msgs, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul,
+      Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte, mul_comm δ]
+    rw [← Shamir.Polynomial.reconstruct_eq_sum_lagrangeWeightAtZero, hhon,
+      Shamir.Polynomial.reconstruct_share_eq_secret dp]
+  have hout : out = Shamir.share params d.randT
+      (a * b + Shamir.Polynomial.lagrangeWeightAtZero params.point i₀ * δ) := by
+    funext i
+    simp only [out, dn07MulFinish, hrecMsgs, DealtDoubleShare.deal_degT]
+    rw [add_comm, ← Shamir.share_add_const params d.randT d.secret]
+    congr 1
+    ring
+  rw [hout]
+  exact Shamir.Polynomial.reconstruct_share_eq_secret params d.randT _
+
+/-- Active-deviation reconstruction-failure game for `dn07MulProtocol`: party `i₀ κ` shifts its
+broadcast `dn07MulStep` message by `δ κ`, and the game succeeds (`true`) iff the reconstructed
+output differs from `a κ * b κ`. -/
+@[expose] noncomputable def dn07MulActiveShiftFailureGame
+    {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
+    (r₁ r₂ : ∀ κ, Shamir.Randomness (params κ)) (a b : ∀ κ, F κ)
+    (i₀ : ∀ κ, Fin (m κ)) (δ : ∀ κ, F κ) (κ : ℕ) : Game :=
+  (sampleDoubleShare (params κ) ((Fintype.card_fin (m κ)).symm ▸ h2t κ)).eval.map fun sh =>
+    let xy : Fin (m κ) → F κ × F κ := fun j =>
+      (Shamir.share (params κ) (r₁ κ) (a κ) j, Shamir.share (params κ) (r₂ κ) (b κ) j)
+    let msgs : Fin (m κ) → F κ := fun j =>
+      dn07MulStep (xy j) (sh j).deg2T + if j = i₀ κ then δ κ else 0
+    let out : Fin (m κ) → F κ := fun i => dn07MulFinish (params κ) msgs (sh i).degT
+    decide (Shamir.Polynomial.reconstruct (params κ).point out ≠ a κ * b κ)
+
+/-- **Exact probability-`1` active-deviation output corruption for `dn07MulProtocol`:** even when
+`2 * (params κ).threshold < m κ` and only a single party `i₀ κ` deviates by adding `δ κ ≠ 0` to
+its broadcast `dn07MulStep` message, the reconstructed output disagrees with `a κ * b κ` with
+probability `1`. -/
+theorem succProbability_dn07MulActiveShiftFailureGame_eq_one
+    {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ)
+    (r₁ r₂ : ∀ κ, Shamir.Randomness (params κ)) (a b : ∀ κ, F κ)
+    (i₀ : ∀ κ, Fin (m κ)) (δ : ∀ κ, F κ) (κ : ℕ) (hδ : δ κ ≠ 0) :
+    Game.succProbability (dn07MulActiveShiftFailureGame params h2t r₁ r₂ a b i₀ δ κ) = 1 := by
+  refine Game.succProbability_eq_one_of_support fun out hout => ?_
+  supp_cases hout [dn07MulActiveShiftFailureGame, sampleDoubleShare] with ⟨_, ⟨dd, rfl⟩, rfl⟩
+  rw [reconstruct_dn07MulFinish_activeShift (params κ) (h2t κ) (r₁ κ) (r₂ κ) (a κ) (b κ) dd
+    (i₀ κ) (δ κ)]
+  have hne : Shamir.Polynomial.lagrangeWeightAtZero (params κ).point (i₀ κ) * δ κ ≠ 0 :=
+    mul_ne_zero (Shamir.Polynomial.lagrangeWeightAtZero_ne_zero (params κ).point_injective
+      (params κ).point_nonzero (i₀ κ)) hδ
+  simp [hne]
+
+/-- Active-deviation joint execution of `dn07MulProtocol` on freshly sampled degree-`t` Shamir
+sharings of `(a κ, b κ)` in which party `i₀ κ` shifts its broadcast `dn07MulStep` message by
+`δ κ`. -/
+@[expose] noncomputable def dn07MulActiveShiftJointGame
+    {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ) (I : ∀ κ, Finset (Fin (m κ)))
+    (a b : ∀ κ, F κ) (i₀ : ∀ κ, Fin (m κ)) (δ : ∀ κ, F κ)
+    (D : ∀ κ, ((i : I κ) → PartyView (fun _ => F κ × F κ) (fun _ => Unit)
+      (dn07MulSchedule (F κ) (m κ)) i) × (Fin (m κ) → F κ) → ProbComp Bool) (κ : ℕ) : Game :=
+  ((PMF.uniformOfFintype (Shamir.Randomness (params κ))).bind fun r₁ =>
+    (PMF.uniformOfFintype (Shamir.Randomness (params κ))).bind fun r₂ =>
+      (sampleDoubleShare (params κ) ((Fintype.card_fin (m κ)).symm ▸ h2t κ)).eval.map fun sh =>
+        let xy : Fin (m κ) → F κ × F κ := fun j =>
+          (Shamir.share (params κ) r₁ (a κ) j, Shamir.share (params κ) r₂ (b κ) j)
+        let msgs : Fin (m κ) → F κ := fun j =>
+          dn07MulStep (xy j) (sh j).deg2T + if j = i₀ κ then δ κ else 0
+        (fun i : I κ => oracleBroadcastView (spec := doubleShareSpec (F κ) (m κ)) ()
+           i.val (xy i.val) (sh i.val) msgs,
+         fun i => dn07MulFinish (params κ) msgs (sh i).degT)).bind
+    fun res => (D κ res).eval
+
+/-- Distinguisher checking whether the reconstructed output shares differ from `target`. -/
+@[expose] noncomputable def dn07MulOutputCheckTest
+    {F : Type} [Field F] [DecidableEq F] {m : ℕ}
+    (params : Shamir.Params F (Fin m)) (I : Finset (Fin m)) (target : F) :
+    ((i : I) → PartyView (fun _ => F × F) (fun _ => Unit) (dn07MulSchedule F m) i) ×
+      (Fin m → F) → ProbComp Bool :=
+  fun res => pure (decide (Shamir.Polynomial.reconstruct params.point res.2 ≠ target))
+
+/-- **Exact advantage-`1` active-simulation break for `dn07MulProtocol`:** whenever
+`2 * (params κ).threshold < m κ` and party `i₀ κ` shifts its broadcast message by `δ κ ≠ 0`,
+`dn07MulOutputCheckTest` distinguishes `dn07MulActiveShiftJointGame` from
+`dn07MulSharedInputOutputSimGame` against every ideal simulator `S` with advantage `1`. -/
+theorem advantage_dn07MulActiveShift_eq_one
+    {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
+    (h2t : ∀ κ, 2 * (params κ).threshold < m κ) (I : ∀ κ, Finset (Fin (m κ)))
+    (S : ∀ κ, (I κ → F κ) → ProbComp ((i : I κ) → PartyView (fun _ => F κ × F κ)
+      (fun _ => Unit) (dn07MulSchedule (F κ) (m κ)) i))
+    (a b : ∀ κ, F κ) (i₀ : ∀ κ, Fin (m κ)) (δ : ∀ κ, F κ) (κ : ℕ) (hδ : δ κ ≠ 0) :
+    Game.advantage
+      (dn07MulActiveShiftJointGame params h2t I a b i₀ δ
+        (fun κ' => dn07MulOutputCheckTest (params κ') (I κ') (a κ' * b κ')) κ)
+      (dn07MulSharedInputOutputSimGame params I S a b
+        (fun κ' => dn07MulOutputCheckTest (params κ') (I κ') (a κ' * b κ')) κ) = 1 := by
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b' hb' => ?_)
+    fun b' hb' => ?_
+  · supp_cases hb' [dn07MulActiveShiftJointGame, sampleDoubleShare, dn07MulOutputCheckTest] with
+      ⟨_, ⟨r₁, r₂, _, ⟨dd, rfl⟩, rfl⟩, rfl⟩
+    rw [reconstruct_dn07MulFinish_activeShift (params κ) (h2t κ) r₁ r₂ (a κ) (b κ) dd
+      (i₀ κ) (δ κ)]
+    have hne : Shamir.Polynomial.lagrangeWeightAtZero (params κ).point (i₀ κ) * δ κ ≠ 0 :=
+      mul_ne_zero (Shamir.Polynomial.lagrangeWeightAtZero_ne_zero (params κ).point_injective
+        (params κ).point_nonzero (i₀ κ)) hδ
+    simp [hne]
+  · supp_cases hb' [dn07MulSharedInputOutputSimGame, dn07MulOutputDist,
+      dn07MulOutputCheckTest] with ⟨_, ⟨_, ⟨rOut, rfl⟩, _, _, rfl⟩, rfl⟩
+    simp [Shamir.Polynomial.reconstruct_share_eq_secret (params κ) rOut (a κ * b κ)]
 
 /-- Minimal `(m = 2, t = 1)` Shamir parameter instance violating `2 * t < m`, over any field
 `F` of characteristic different from `2` (`h2 : (2 : F) ≠ 0`). -/

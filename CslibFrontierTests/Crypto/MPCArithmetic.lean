@@ -21,9 +21,11 @@ import CslibFrontier.Crypto.Protocols.MPC.Replicated3PC
 Concrete evaluations and negative/boundary witnesses for:
 1. Beaver squaring, SPDZ `AuthSquare` sacrifice, odd-prime `randBitOfSquare` fibers, and negative
    boundaries at `q = 2` (characteristic 2 collapse) and `r = 0`.
-2. Damgård–Nielsen corrupted mismatched double-sharing witness (`3 ≠ 6` in `ZMod 7`), concrete
-   protocol evaluation, `WithinViewTime` `1/7` guessing tightness, and `threshold + 1` /
-   `2 * t ≥ m` impossibility separations (`DamgardNielsenConcrete`).
+2. Damgård-Nielsen corrupted mismatched double-sharing witness (`3 ≠ 6` in `ZMod 7`), concrete
+   protocol evaluation, `WithinViewTime` `1/7` guessing tightness (including rushing `m = 5, t = 2`
+   and probabilistic rushing `m = 3, t = 1` full coalition views `RushingDealingView`, plus a
+   broken-extractor exposure witness), `threshold + 1` / `2 * t ≥ m` impossibility separations, and
+   `m = 3, t = 1` active broadcast-shift corruption (`DamgardNielsenConcrete`).
 3. Replicated 3PC share reconstruction and multiplication over `ZMod 7` and zero-divisor `ZMod 8`.
 4. `DaBit`/`EdaBit` positive/negative support witnesses and `a2bMasked` prime-wrap vs ring-wrap.
 5. Bar-Ilan–Beaver inversion and division over `ZMod 7`: zero-sum input boundary on `invProtocol`
@@ -457,8 +459,105 @@ private def constGuesser7 :
   fun _ => pure 0
 
 private def constBatchGuesser7 :
-    (Fin 2 → smallCoalition → DoubleShare (ZMod 7)) → ProbComp (ZMod 7) :=
+    RushingDealingView params3 h2t3 smallCoalition Unit → ProbComp (ZMod 7) :=
   fun _ => pure 0
+
+private def params5 : Params (ZMod 7) (Fin 5) where
+  threshold := 2
+  threshold_lt_card := by decide
+  point i := (i.val + 1 : ZMod 7)
+  point_injective := by decide
+  point_nonzero := by decide
+
+private theorem h2t5 : 2 * params5.threshold < 5 := by decide
+
+private def smallCoalition5 : Finset (Fin 5) := {0}
+private theorem hSmall5 : smallCoalition5.card ≤ params5.threshold := by decide
+
+private def authCoalition5 : Finset (Fin 5) := {0, 1, 2}
+private theorem hAuth5 : Shamir.authorized params5 authCoalition5 := by
+  simp only [Shamir.authorized, params5, authCoalition5]
+  decide
+
+private noncomputable def rushingAdv5 :
+    HonestDealingView (ZMod 7) smallCoalition5 →
+    ProbComp (((i : smallCoalition5) →
+      DealtDoubleShare params5 ((Fintype.card_fin 5).symm ▸ h2t5)) × ZMod 7) :=
+  fun honView => pure
+    (fun _ =>
+      { secret := (honView ⟨1, by decide⟩ ⟨0, by decide⟩).degT +
+          (honView ⟨4, by decide⟩ ⟨0, by decide⟩).deg2T
+        randT := ![1, 2]
+        rand2T := ![3, 4, 5, 6] },
+     (honView ⟨2, by decide⟩ ⟨0, by decide⟩).degT)
+
+private noncomputable def rushingAdvAuth5 :
+    HonestDealingView (ZMod 7) authCoalition5 →
+    ProbComp (((i : authCoalition5) →
+      DealtDoubleShare params5 ((Fintype.card_fin 5).symm ▸ h2t5)) × Unit) :=
+  fun honView => pure
+    (fun _ =>
+      { secret := (honView ⟨3, by decide⟩ ⟨0, by decide⟩).degT
+        randT := ![1, 2]
+        rand2T := ![3, 4, 5, 6] },
+     ())
+
+private noncomputable def rawShareGuesser5 :
+    RushingDealingView params5 h2t5 smallCoalition5 (ZMod 7) → ProbComp (ZMod 7) :=
+  fun view => pure (
+    (view.dealingTranscript 1 ⟨0, by decide⟩).degT +
+    (view.dealingTranscript 2 ⟨0, by decide⟩).deg2T +
+    (view.dealingTranscript 3 ⟨0, by decide⟩).degT +
+    (view.dealingTranscript 4 ⟨0, by decide⟩).deg2T +
+    (view.corr ⟨0, by decide⟩).secret + view.advState)
+
+private noncomputable def probRushingAdv3 :
+    HonestDealingView (ZMod 7) smallCoalition →
+    ProbComp (((i : smallCoalition) →
+      DealtDoubleShare params3 ((Fintype.card_fin 3).symm ▸ h2t3)) × ZMod 7) :=
+  fun honView => do
+    let corr ← ProbComp.uniform ((i : smallCoalition) →
+      DealtDoubleShare params3 ((Fintype.card_fin 3).symm ▸ h2t3))
+    let coin ← ProbComp.uniform (ZMod 7)
+    return (corr, coin + (honView ⟨1, by decide⟩ ⟨0, by decide⟩).degT)
+
+private noncomputable def fullViewGuesser3 :
+    RushingDealingView params3 h2t3 smallCoalition (ZMod 7) → ProbComp (ZMod 7) :=
+  fun view => pure (
+    (view.honView ⟨1, by decide⟩ ⟨0, by decide⟩).degT +
+    (view.corr ⟨0, by decide⟩).secret +
+    ((view.corr ⟨0, by decide⟩).deal 1).deg2T +
+    view.advState)
+
+private def badExtract3 (dealt : Fin 3 → Fin 3 → DoubleShare (ZMod 7)) (_ : Fin 2) :
+    Fin 3 → DoubleShare (ZMod 7) :=
+  dealt 0
+
+private def corrSecretGuesser3 :
+    RushingDealingView params3 h2t3 smallCoalition (ZMod 7) → ProbComp (ZMod 7) :=
+  fun view => pure (view.corr ⟨0, by decide⟩).secret
+
+private def corrSecretDist3 :
+    (Fin 2 → ZMod 7) × RushingDealingView params3 h2t3 smallCoalition (ZMod 7) →
+    ProbComp Bool :=
+  fun (secrets, view) => pure (decide ((view.corr ⟨0, by decide⟩).secret = secrets 0))
+
+private noncomputable def badExtractGuessGame3
+    (D : ∀ _ : ℕ, RushingDealingView params3 h2t3 smallCoalition (ZMod 7) → ProbComp (ZMod 7))
+    (_ : ℕ) : Game :=
+  (dealWithRushingCorrupt params3 h2t3 smallCoalition probRushingAdv3).eval.bind fun res =>
+    let sh := badExtract3 res.1
+    (D 0 res.2).eval.map fun guess =>
+      decide (guess = Shamir.Polynomial.reconstruct params3.point (degTShares (sh 0)))
+
+private noncomputable def badExtractRealGame3
+    (D : ∀ _ : ℕ, (Fin 2 → ZMod 7) ×
+      RushingDealingView params3 h2t3 smallCoalition (ZMod 7) → ProbComp Bool)
+    (_ : ℕ) : Game :=
+  (dealWithRushingCorrupt params3 h2t3 smallCoalition probRushingAdv3).eval.bind fun res =>
+    let sh := badExtract3 res.1
+    (D 0 (fun l => Shamir.Polynomial.reconstruct params3.point (degTShares (sh l)),
+      res.2)).eval
 
 -- Non-vacuous step predicate and live protocol evaluation via `evalWith_dn07MulProtocol`.
 example (r₁ r₂ : Shamir.Randomness params3) (a b : ZMod 7) :
@@ -507,15 +606,16 @@ example (ε : ℝ≥0) (hε : ε < (7 : ℝ≥0)⁻¹) :
         (fun _ _ => ε) ∧
       ¬ Game.SuccWithin
           (vandermondeExtractCoordGuessGame (fun _ => params3) (fun _ => h2t3)
-            (fun _ => smallCoalition) (fun _ _ => corruptShare3) (fun _ => (0 : Fin 2)))
-          (WithinViewTime (encFinite (Fin 2 → smallCoalition → DoubleShare (ZMod 7)))
+            (fun _ => smallCoalition) (fun _ _ => pure (fun _ => corruptShare3, ()))
+            (fun _ => (0 : Fin 2)))
+          (WithinViewTime (encFinite (RushingDealingView params3 h2t3 smallCoalition Unit))
             (encFinite (ZMod 7)))
           (fun _ _ => ε) := by
   obtain ⟨c₁, hc₁⟩ := withinViewTime_of_finite
     (encFinite (smallCoalition → DoubleShare (ZMod 7))) (encFinite (ZMod 7))
     (fun _ => constGuesser7) (fun _ => (0 : ZMod 7)) (fun _ _ => rfl)
   obtain ⟨c₂, hc₂⟩ := withinViewTime_of_finite
-    (encFinite (Fin 2 → smallCoalition → DoubleShare (ZMod 7))) (encFinite (ZMod 7))
+    (encFinite (RushingDealingView params3 h2t3 smallCoalition Unit)) (encFinite (ZMod 7))
     (fun _ => constBatchGuesser7) (fun _ => (0 : ZMod 7)) (fun _ _ => rfl)
   refine ⟨Game.SuccWithin.not_of_lt 0 c₁ (fun _ => constGuesser7) (hc₁ 0) ?_,
     Game.SuccWithin.not_of_lt 0 c₂ (fun _ => constBatchGuesser7) (hc₂ 0) ?_⟩
@@ -528,12 +628,258 @@ example (ε : ℝ≥0) (hε : ε < (7 : ℝ≥0)⁻¹) :
     exact hε
   · rw [show Game.succProbability
         (vandermondeExtractCoordGuessGame (fun _ => params3) (fun _ => h2t3)
-          (fun _ => smallCoalition) (fun _ _ => corruptShare3) (fun _ => (0 : Fin 2))
-          (fun _ => constBatchGuesser7) 0) = (7 : ℝ≥0)⁻¹ by
+          (fun _ => smallCoalition) (fun _ _ => pure (fun _ => corruptShare3, ()))
+          (fun _ => (0 : Fin 2)) (fun _ => constBatchGuesser7) 0) = (7 : ℝ≥0)⁻¹ by
       simpa using succProbability_vandermondeExtractCoordGuessGame_eq_inv
-        (fun _ => params3) (fun _ => h2t3) (fun _ => smallCoalition) (fun _ _ => corruptShare3)
-        (fun _ => (0 : Fin 2)) (fun _ => constBatchGuesser7) 0 hSmall]
+        (fun _ => params3) (fun _ => h2t3) (fun _ => smallCoalition)
+        (fun _ _ => pure (fun _ => corruptShare3, ())) (fun _ => (0 : Fin 2))
+        (fun _ => constBatchGuesser7) 0 hSmall]
     exact hε
+
+-- Positive `m = 5, t = 2, |I| = 1` rushing Vandermonde full coalition-view witness reading all
+-- `4` honest-to-corrupt `dealingTranscript` shares (`j ∈ {1, 2, 3, 4}`), `corr.secret`, and
+-- `advState`, plus exact `1/7` tightness.
+example (ε : ℝ≥0) (hε : ε < (7 : ℝ≥0)⁻¹) :
+    Game.IndistinguishableWithin
+        (vandermondeExtractDealingViewRealGame (fun _ => params5) (fun _ => h2t5)
+          (fun _ => smallCoalition5) (fun _ => rushingAdv5))
+        (vandermondeExtractDealingViewIdealGame (fun _ => params5) (fun _ => h2t5)
+          (fun _ => smallCoalition5) (fun _ => rushingAdv5))
+        (WithinViewTime
+          (encFinite ((Fin 3 → ZMod 7) ×
+            RushingDealingView params5 h2t5 smallCoalition5 (ZMod 7)))
+          encBool)
+        (fun _ _ => 0) ∧
+      Game.SuccWithin
+        (vandermondeExtractCoordGuessGame (fun _ => params5) (fun _ => h2t5)
+          (fun _ => smallCoalition5) (fun _ => rushingAdv5) (fun _ => (0 : Fin 3)))
+        (WithinViewTime (encFinite (RushingDealingView params5 h2t5 smallCoalition5 (ZMod 7)))
+          (encFinite (ZMod 7)))
+        (fun _ _ => (7 : ℝ≥0)⁻¹) ∧
+      ¬ Game.SuccWithin
+          (vandermondeExtractCoordGuessGame (fun _ => params5) (fun _ => h2t5)
+            (fun _ => smallCoalition5) (fun _ => rushingAdv5) (fun _ => (0 : Fin 3)))
+          (WithinViewTime (encFinite (RushingDealingView params5 h2t5 smallCoalition5 (ZMod 7)))
+            (encFinite (ZMod 7)))
+          (fun _ _ => ε) := by
+  obtain ⟨c, hc⟩ := withinViewTime_of_finite
+    (encFinite (RushingDealingView params5 h2t5 smallCoalition5 (ZMod 7))) (encFinite (ZMod 7))
+    (fun _ => rawShareGuesser5)
+    (fun view =>
+      (view.dealingTranscript 1 ⟨0, by decide⟩).degT +
+      (view.dealingTranscript 2 ⟨0, by decide⟩).deg2T +
+      (view.dealingTranscript 3 ⟨0, by decide⟩).degT +
+      (view.dealingTranscript 4 ⟨0, by decide⟩).deg2T +
+      (view.corr ⟨0, by decide⟩).secret + view.advState)
+    (fun _ _ => rfl)
+  refine ⟨vandermondeExtractDealingView_indistinguishableWithin (fun _ => params5) (fun _ => h2t5)
+      (fun _ => smallCoalition5) (fun _ => hSmall5) (fun _ => rushingAdv5) _,
+    ?_,
+    Game.SuccWithin.not_of_lt 0 c (fun _ => rawShareGuesser5) (hc 0) ?_⟩
+  · simpa using vandermondeExtractCoordGuess_succWithin (fun _ => params5) (fun _ => h2t5)
+      (fun _ => smallCoalition5) (fun _ => hSmall5) (fun _ => rushingAdv5) (fun _ => (0 : Fin 3))
+      (WithinViewTime (encFinite (RushingDealingView params5 h2t5 smallCoalition5 (ZMod 7)))
+        (encFinite (ZMod 7)))
+  · rw [show Game.succProbability
+        (vandermondeExtractCoordGuessGame (fun _ => params5) (fun _ => h2t5)
+          (fun _ => smallCoalition5) (fun _ => rushingAdv5) (fun _ => (0 : Fin 3))
+          (fun _ => rawShareGuesser5) 0) = (7 : ℝ≥0)⁻¹ by
+      simpa using succProbability_vandermondeExtractCoordGuessGame_eq_inv
+        (fun _ => params5) (fun _ => h2t5) (fun _ => smallCoalition5) (fun _ => rushingAdv5)
+        (fun _ => (0 : Fin 3)) (fun _ => rawShareGuesser5) 0 hSmall5]
+    exact hε
+
+-- Positive probabilistic rushing `m = 3, t = 1, |I| = 1` witness (`probRushingAdv3` sampling
+-- uniform corrupted dealings and random coins): `0`-error full-view privacy and exact `1/7`
+-- guessing tightness even when `D` reads `honView`, `corr.secret`, outgoing `corr.deal 1`, and
+-- `advState`.
+example (ε : ℝ≥0) (hε : ε < (7 : ℝ≥0)⁻¹) :
+    Game.IndistinguishableWithin
+        (vandermondeExtractDealingViewRealGame (fun _ => params3) (fun _ => h2t3)
+          (fun _ => smallCoalition) (fun _ => probRushingAdv3))
+        (vandermondeExtractDealingViewIdealGame (fun _ => params3) (fun _ => h2t3)
+          (fun _ => smallCoalition) (fun _ => probRushingAdv3))
+        (WithinViewTime
+          (encFinite ((Fin 2 → ZMod 7) ×
+            RushingDealingView params3 h2t3 smallCoalition (ZMod 7)))
+          encBool)
+        (fun _ _ => 0) ∧
+      Game.SuccWithin
+        (vandermondeExtractCoordGuessGame (fun _ => params3) (fun _ => h2t3)
+          (fun _ => smallCoalition) (fun _ => probRushingAdv3) (fun _ => (0 : Fin 2)))
+        (WithinViewTime (encFinite (RushingDealingView params3 h2t3 smallCoalition (ZMod 7)))
+          (encFinite (ZMod 7)))
+        (fun _ _ => (7 : ℝ≥0)⁻¹) ∧
+      ¬ Game.SuccWithin
+          (vandermondeExtractCoordGuessGame (fun _ => params3) (fun _ => h2t3)
+            (fun _ => smallCoalition) (fun _ => probRushingAdv3) (fun _ => (0 : Fin 2)))
+          (WithinViewTime (encFinite (RushingDealingView params3 h2t3 smallCoalition (ZMod 7)))
+            (encFinite (ZMod 7)))
+          (fun _ _ => ε) := by
+  obtain ⟨c, hc⟩ := withinViewTime_of_finite
+    (encFinite (RushingDealingView params3 h2t3 smallCoalition (ZMod 7))) (encFinite (ZMod 7))
+    (fun _ => fullViewGuesser3)
+    (fun view =>
+      (view.honView ⟨1, by decide⟩ ⟨0, by decide⟩).degT +
+      (view.corr ⟨0, by decide⟩).secret +
+      ((view.corr ⟨0, by decide⟩).deal 1).deg2T +
+      view.advState)
+    (fun _ _ => rfl)
+  refine ⟨vandermondeExtractDealingView_indistinguishableWithin (fun _ => params3) (fun _ => h2t3)
+      (fun _ => smallCoalition) (fun _ => hSmall) (fun _ => probRushingAdv3) _,
+    ?_,
+    Game.SuccWithin.not_of_lt 0 c (fun _ => fullViewGuesser3) (hc 0) ?_⟩
+  · simpa using vandermondeExtractCoordGuess_succWithin (fun _ => params3) (fun _ => h2t3)
+      (fun _ => smallCoalition) (fun _ => hSmall) (fun _ => probRushingAdv3)
+      (fun _ => (0 : Fin 2))
+      (WithinViewTime (encFinite (RushingDealingView params3 h2t3 smallCoalition (ZMod 7)))
+        (encFinite (ZMod 7)))
+  · rw [show Game.succProbability
+        (vandermondeExtractCoordGuessGame (fun _ => params3) (fun _ => h2t3)
+          (fun _ => smallCoalition) (fun _ => probRushingAdv3) (fun _ => (0 : Fin 2))
+          (fun _ => fullViewGuesser3) 0) = (7 : ℝ≥0)⁻¹ by
+      simpa using succProbability_vandermondeExtractCoordGuessGame_eq_inv
+        (fun _ => params3) (fun _ => h2t3) (fun _ => smallCoalition) (fun _ => probRushingAdv3)
+        (fun _ => (0 : Fin 2)) (fun _ => fullViewGuesser3) 0 hSmall]
+    exact hε
+
+private theorem badExtractGuessGame3_eq_pure_true :
+    badExtractGuessGame3 (fun _ => corrSecretGuesser3) 0 = PMF.pure true := by
+  dsimp only [badExtractGuessGame3, badExtract3, corrSecretGuesser3, dealWithRushingCorrupt]
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_map, PMF.bind_bind, PMF.pure_bind]
+  simp [smallCoalition, PMF.bind_const]
+
+-- Broken-extractor guessing exposure witness at `m = 3, t = 1, |I| = 1` under probabilistic
+-- rushing `probRushingAdv3`: `badExtract3 dealt _ := dealt 0` lets `D` recover slot `0`'s secret
+-- with probability `1` because `RushingDealingView` exposes `corr`.
+example :
+    Game.succProbability (badExtractGuessGame3 (fun _ => corrSecretGuesser3) 0) = 1 ∧
+      ¬ Game.SuccWithin badExtractGuessGame3
+          (WithinViewTime (encFinite (RushingDealingView params3 h2t3 smallCoalition (ZMod 7)))
+            (encFinite (ZMod 7)))
+          (fun _ _ => (9 / 10 : ℝ≥0)) := by
+  obtain ⟨c, hc⟩ := withinViewTime_of_finite
+    (encFinite (RushingDealingView params3 h2t3 smallCoalition (ZMod 7))) (encFinite (ZMod 7))
+    (fun _ => corrSecretGuesser3) (fun view => (view.corr ⟨0, by decide⟩).secret) (fun _ _ => rfl)
+  have hguess :
+      Game.succProbability (badExtractGuessGame3 (fun _ => corrSecretGuesser3) 0) = 1 := by
+    simp [badExtractGuessGame3_eq_pure_true, Game.succProbability]
+  refine ⟨hguess, Game.SuccWithin.not_of_lt 0 c _ (hc 0) ?_⟩
+  rw [hguess, ← NNReal.coe_lt_coe]
+  push_cast
+  norm_num
+
+-- Broken-extractor distinguishing exposure witness at `m = 3, t = 1, |I| = 1` under probabilistic
+-- rushing `probRushingAdv3`: `badExtract3 dealt _ := dealt 0` yields exact advantage `1 - 1/7`
+-- (`6/7 > 4/5`) against `vandermondeExtractDealingViewIdealGame` because `D` sees `corr`.
+example :
+    Game.advantage (badExtractRealGame3 (fun _ => corrSecretDist3) 0)
+        (vandermondeExtractDealingViewIdealGame (fun _ => params3) (fun _ => h2t3)
+          (fun _ => smallCoalition) (fun _ => probRushingAdv3)
+          (fun _ => corrSecretDist3) 0) = 1 - (7 : ℝ≥0)⁻¹ ∧
+      ¬ Game.IndistinguishableWithin badExtractRealGame3
+          (vandermondeExtractDealingViewIdealGame (fun _ => params3) (fun _ => h2t3)
+            (fun _ => smallCoalition) (fun _ => probRushingAdv3))
+          (WithinViewTime
+            (encFinite ((Fin 2 → ZMod 7) ×
+              RushingDealingView params3 h2t3 smallCoalition (ZMod 7)))
+            encBool)
+          (fun _ _ => (4 / 5 : ℝ≥0)) := by
+  obtain ⟨c, hc⟩ := withinViewTime_of_finite
+    (encFinite ((Fin 2 → ZMod 7) × RushingDealingView params3 h2t3 smallCoalition (ZMod 7)))
+    encBool (fun _ => corrSecretDist3)
+    (fun (secrets, view) => decide ((view.corr ⟨0, by decide⟩).secret = secrets 0)) (fun _ _ => rfl)
+  have hreal : Game.succProbability (badExtractRealGame3 (fun _ => corrSecretDist3) 0) = 1 := by
+    have heq : badExtractRealGame3 (fun _ => corrSecretDist3) 0 = PMF.pure true := by
+      simpa only [badExtractRealGame3, badExtractGuessGame3, corrSecretDist3, corrSecretGuesser3,
+        ProbComp.eval_pure, PMF.pure_map] using badExtractGuessGame3_eq_pure_true
+    simp [heq, Game.succProbability]
+  have hideal : Game.succProbability (vandermondeExtractDealingViewIdealGame
+      (fun _ => params3) (fun _ => h2t3) (fun _ => smallCoalition) (fun _ => probRushingAdv3)
+      (fun _ => corrSecretDist3) 0) = (7 : ℝ≥0)⁻¹ := by
+    have hlaw := congrArg (·.bind fun p =>
+        PMF.pure (decide ((p.2.corr ⟨0, by decide⟩).secret = p.1 (0 : Fin 2))))
+      (eval_map_secrets_and_dealingView_dealWithRushingCorrupt
+        params3 h2t3 smallCoalition hSmall probRushingAdv3).symm
+    simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def] at hlaw
+    rw [show vandermondeExtractDealingViewIdealGame (fun _ => params3) (fun _ => h2t3)
+        (fun _ => smallCoalition) (fun _ => probRushingAdv3) (fun _ => corrSecretDist3) 0 =
+        vandermondeExtractCoordGuessGame (fun _ => params3) (fun _ => h2t3)
+          (fun _ => smallCoalition) (fun _ => probRushingAdv3) (fun _ => (0 : Fin 2))
+          (fun _ => corrSecretGuesser3) 0 by
+      simpa only [vandermondeExtractDealingViewIdealGame, vandermondeExtractCoordGuessGame,
+        corrSecretDist3, corrSecretGuesser3, bind_pure_comp, ProbComp.eval_bind, ProbComp.eval_map,
+        ProbComp.eval_pure, ProbComp.eval_uniform, PMF.pure_map, PMF.bind_bind, PMF.bind_map,
+        Function.comp_def] using hlaw]
+    simpa using succProbability_vandermondeExtractCoordGuessGame_eq_inv
+      (fun _ => params3) (fun _ => h2t3) (fun _ => smallCoalition) (fun _ => probRushingAdv3)
+      (fun _ => (0 : Fin 2)) (fun _ => corrSecretGuesser3) 0 hSmall
+  have hadv : Game.advantage (badExtractRealGame3 (fun _ => corrSecretDist3) 0)
+      (vandermondeExtractDealingViewIdealGame (fun _ => params3) (fun _ => h2t3)
+        (fun _ => smallCoalition) (fun _ => probRushingAdv3) (fun _ => corrSecretDist3) 0) =
+      1 - (7 : ℝ≥0)⁻¹ := by
+    simp [Game.advantage, hreal, hideal, NNReal.nnDist_eq,
+      tsub_eq_zero_of_le (inv_le_one_of_one_le₀ (by norm_num : (1 : ℝ≥0) ≤ 7))]
+  refine ⟨hadv, Game.IndistinguishableWithin.not_of_lt 0 c _ (hc 0) ?_⟩
+  rw [hadv, ← NNReal.coe_lt_coe, NNReal.coe_sub (inv_le_one_of_one_le₀ (by norm_num))]
+  push_cast
+  norm_num
+
+-- Negative `m = 5, t = 2, |I| = t + 1 = 3` authorized witness recovering extracted secret slot `0`
+-- from the full coalition view with probability `1` and distinguishing real from ideal dealing
+-- view with advantage `1 - 1/7 = 6/7`.
+example :
+    Game.succProbability
+        (vandermondeExtractCoordGuessGame (fun _ => params5) (fun _ => h2t5)
+          (fun _ => authCoalition5) (fun _ => rushingAdvAuth5) (fun _ => (0 : Fin 3))
+          (fun _ => vandermondeExtractReconstructGuesser
+            params5 h2t5 authCoalition5 (0 : Fin 3)) 0) = 1 ∧
+      ¬ Game.SuccWithin
+          (vandermondeExtractCoordGuessGame (fun _ => params5) (fun _ => h2t5)
+            (fun _ => authCoalition5) (fun _ => rushingAdvAuth5) (fun _ => (0 : Fin 3)))
+          (WithinViewTime (encFinite (RushingDealingView params5 h2t5 authCoalition5 Unit))
+            (encFinite (ZMod 7)))
+          (fun _ _ => (9 / 10 : ℝ≥0)) ∧
+      ¬ Game.IndistinguishableWithin
+          (vandermondeExtractDealingViewRealGame (fun _ => params5) (fun _ => h2t5)
+            (fun _ => authCoalition5) (fun _ => rushingAdvAuth5))
+          (vandermondeExtractDealingViewIdealGame (fun _ => params5) (fun _ => h2t5)
+            (fun _ => authCoalition5) (fun _ => rushingAdvAuth5))
+          (WithinViewTime
+            (encFinite ((Fin 3 → ZMod 7) ×
+              RushingDealingView params5 h2t5 authCoalition5 Unit))
+            encBool)
+          (fun _ _ => (4 / 5 : ℝ≥0)) := by
+  classical
+  obtain ⟨c₁, hc₁⟩ := withinViewTime_of_finite
+    (encFinite (RushingDealingView params5 h2t5 authCoalition5 Unit)) (encFinite (ZMod 7))
+    (fun _ => vandermondeExtractReconstructGuesser params5 h2t5 authCoalition5 (0 : Fin 3))
+    (fun view => Shamir.reconstruct params5 authCoalition5 fun i =>
+      (∑ j : Fin 5, vandermondeExtractMatrix params5 (0 : Fin 3) j •
+        view.dealingTranscript j i).degT)
+    (fun _ _ => rfl)
+  obtain ⟨c₂, hc₂⟩ := withinViewTime_of_finite
+    (encFinite ((Fin 3 → ZMod 7) × RushingDealingView params5 h2t5 authCoalition5 Unit)) encBool
+    (fun _ => vandermondeExtractDealingViewReconstructTest params5 h2t5 authCoalition5 (0 : Fin 3))
+    (fun (secrets, view) => decide (Shamir.reconstruct params5 authCoalition5 (fun i =>
+      (∑ j : Fin 5, vandermondeExtractMatrix params5 (0 : Fin 3) j •
+        view.dealingTranscript j i).degT) = secrets (0 : Fin 3)))
+    (fun _ _ => rfl)
+  have h1 := succProbability_vandermondeExtractCoordGuessGame_reconstruct_eq_one
+    (fun _ => params5) (fun _ => h2t5) (fun _ => authCoalition5) (fun _ => rushingAdvAuth5)
+    (fun _ => (0 : Fin 3)) 0 hAuth5
+  refine ⟨h1, Game.SuccWithin.not_of_lt 0 c₁ _ (hc₁ 0) ?_,
+    Game.IndistinguishableWithin.not_of_lt 0 c₂ _ (hc₂ 0) ?_⟩
+  · rw [h1, ← NNReal.coe_lt_coe]
+    push_cast
+    norm_num
+  · rw [show Game.advantage _ _ = 1 - (7 : ℝ≥0)⁻¹ by
+      simpa using advantage_vandermondeExtractDealingView_reconstruct_of_authorized
+        (fun _ => params5) (fun _ => h2t5) (fun _ => authCoalition5) (fun _ => rushingAdvAuth5)
+        (fun _ => (0 : Fin 3)) 0 hAuth5,
+      ← NNReal.coe_lt_coe, NNReal.coe_sub (inv_le_one_of_one_le₀ (by norm_num))]
+    push_cast
+    norm_num
 
 -- Above-threshold `I.card = t + 1` separations on `sampleDoubleShare`.
 example (S : ProbComp (authCoalition → DoubleShare (ZMod 7))) :
@@ -692,8 +1038,8 @@ example (a b : ZMod 7)
       · dsimp only [Round.Received]; exact ⟨fun _ => 0⟩
   let dummyView : MulJointView smallCoalition :=
     (fun i => ⟨(0, 0), (), Classical.choice (hneRecv i)⟩, fun _ => 0)
-  refine ⟨dn07MulSharedInput_sim_indistinguishableWithin (fun _ => params3) (fun _ => h2t3)
-      (fun _ => smallCoalition) (fun _ => hSmall) (fun _ => a) (fun _ => b) _,
+  refine ⟨dn07MulSharedInput_sim_semiHonestStatic_indistinguishableWithin (fun _ => params3)
+      (fun _ => h2t3) (fun _ => smallCoalition) (fun _ => hSmall) (fun _ => a) (fun _ => b) _,
     not_withinViewTime_zero_bool (encFinite (MulJointView smallCoalition))
       (fun _ => dn07MulPlaintextLeakTest params3 smallCoalition i₀) dummyView,
     fun hall => ?_⟩
@@ -707,6 +1053,94 @@ example (a b : ZMod 7)
     NNReal.coe_sub (inv_le_one_of_one_le₀ (by norm_num))] at hbound
   push_cast at hbound
   norm_num at hbound
+
+-- Positive passive (semi-honest) static DN07 multiplication bounds at `m = 3, t = 1` (`2*t+1 = 3`).
+example (r₁ r₂ : Shamir.Randomness params3) (xy : Fin 3 → ZMod 7 × ZMod 7) :
+    Game.IndistinguishableWithin
+        (fun D κ => ProbComp.eval (idealJoint (dn07MulFunctionality params3) smallCoalition
+          (dn07MulSim params3 h2t3 smallCoalition) (fun j =>
+            (Shamir.share params3 r₁ 2 j, Shamir.share params3 r₂ 3 j)) >>= D κ))
+        (fun D κ => ((dn07MulProtocol params3).realJoint (doubleShareWorld params3 h2t3)
+          smallCoalition fun j =>
+            (Shamir.share params3 r₁ 2 j, Shamir.share params3 r₂ 3 j)).bind
+          fun res => (D κ res).eval)
+        (WithinViewTime (encFinite (MulJointView smallCoalition)) encBool) (fun _ _ => 0) ∧
+      Game.IndistinguishableWithin
+        (fun D κ => ProbComp.eval (idealJoint (dn07MulFunctionality params3) smallCoalition
+          (dn07MulSim params3 h2t3 smallCoalition) xy >>= D κ))
+        (fun D κ => ((dn07MulProtocol params3).realJoint (doubleShareWorld params3 h2t3)
+          smallCoalition xy).bind fun res => (D κ res).eval)
+        (WithinViewTime (encFinite (MulJointView smallCoalition)) encBool) (fun _ _ => 0) ∧
+      Game.IndistinguishableWithin
+        (dn07MulSharedInputRealGame (fun _ => params3) (fun _ => h2t3) (fun _ => smallCoalition)
+          (fun _ => 2) (fun _ => 3))
+        (dn07MulSharedInputRealGame (fun _ => params3) (fun _ => h2t3) (fun _ => smallCoalition)
+          (fun _ => 1) (fun _ => 6))
+        (WithinViewTime (encFinite (MulJointView smallCoalition)) encBool) (fun _ _ => 0) ∧
+      Game.SuccWithin
+        (fun _ κ => dn07MulReconFailureGame (fun _ => params3) (fun _ => h2t3)
+          (fun _ => r₁) (fun _ => r₂) (fun _ => 2) (fun _ => 3) κ)
+        positiveSteps (fun _ _ => 0) :=
+  ⟨dn07Mul_of_shares_semiHonestStatic_indistinguishableWithin (fun _ => params3) (fun _ => h2t3)
+      (fun _ => smallCoalition) (fun _ => r₁) (fun _ => r₂) (fun _ => 2) (fun _ => 3) _,
+    dn07Mul_semiHonestStatic_indistinguishableWithin (fun _ => params3) (fun _ => by decide)
+      (fun _ => smallCoalition) (fun _ => xy) _,
+    dn07MulSharedInput_semiHonestStatic_indistinguishableWithin (fun _ => params3) (fun _ => h2t3)
+      (fun _ => smallCoalition) (fun _ => hSmall) (fun _ => 2) (fun _ => 3)
+      (fun _ => 1) (fun _ => 6) (fun _ => by decide) _,
+    dn07MulReconFailure_semiHonest_succWithin (fun _ => params3) (fun _ => h2t3)
+      (fun _ => r₁) (fun _ => r₂) (fun _ => 2) (fun _ => 3) positiveSteps⟩
+
+-- Negative active-deviation witness at `m = 3, t = 1` (`|I| = 1 ≤ t`): shifting party `0`'s
+-- broadcast by `δ = 1 ≠ 0` shifts the reconstructed product by `lagrangeWeightAtZero 0 * 1 ≠ 0`,
+-- corrupting reconstruction and breaking active simulation against every simulator with prob `1`.
+example (r₁ r₂ : Shamir.Randomness params3)
+    (S : (smallCoalition → ZMod 7) → ProbComp ((i : smallCoalition) →
+      PartyView (fun _ => ZMod 7 × ZMod 7) (fun _ => Unit) (dn07MulSchedule (ZMod 7) 3) i)) :
+    (let xy : Fin 3 → ZMod 7 × ZMod 7 := fun j =>
+       (Shamir.share params3 r₁ 2 j, Shamir.share params3 r₂ 3 j)
+     let msgs : Fin 3 → ZMod 7 := fun j =>
+       dn07MulStep (xy j) (corruptShare3.deal j).deg2T + if j = 0 then (1 : ZMod 7) else 0
+     let out : Fin 3 → ZMod 7 := fun i => dn07MulFinish params3 msgs (corruptShare3.deal i).degT
+     Shamir.Polynomial.reconstruct params3.point out =
+       (2 : ZMod 7) * 3 + Shamir.Polynomial.lagrangeWeightAtZero params3.point 0 * 1 ∧
+     Shamir.Polynomial.reconstruct params3.point out ≠ (2 : ZMod 7) * 3) ∧
+      ¬ Game.SuccWithin
+          (fun _ κ => dn07MulActiveShiftFailureGame (fun _ => params3) (fun _ => h2t3)
+            (fun _ => r₁) (fun _ => r₂) (fun _ => 2) (fun _ => 3) (fun _ => 0) (fun _ => 1) κ)
+          positiveSteps (fun _ _ => (9 / 10 : ℝ≥0)) ∧
+      ¬ Game.IndistinguishableWithin
+          (dn07MulActiveShiftJointGame (fun _ => params3) (fun _ => h2t3)
+            (fun _ => smallCoalition) (fun _ => 2) (fun _ => 3) (fun _ => 0) (fun _ => 1))
+          (dn07MulSharedInputOutputSimGame (fun _ => params3) (fun _ => smallCoalition)
+            (fun _ => S) (fun _ => 2) (fun _ => 3))
+          (WithinViewTime (encFinite (MulJointView smallCoalition)) encBool)
+          (fun _ _ => (9 / 10 : ℝ≥0)) := by
+  classical
+  have hshift := reconstruct_dn07MulFinish_activeShift params3 h2t3 r₁ r₂ 2 3 corruptShare3 0 1
+  have hne : Shamir.Polynomial.lagrangeWeightAtZero params3.point 0 * (1 : ZMod 7) ≠ 0 :=
+    mul_ne_zero (Shamir.Polynomial.lagrangeWeightAtZero_ne_zero
+      params3.point_injective params3.point_nonzero 0) (by decide)
+  obtain ⟨c, hc⟩ := withinViewTime_of_finite
+    (encFinite (MulJointView smallCoalition)) encBool
+    (fun _ => dn07MulOutputCheckTest params3 smallCoalition ((2 : ZMod 7) * 3))
+    (fun res => decide (Shamir.Polynomial.reconstruct params3.point res.2 ≠ (2 : ZMod 7) * 3))
+    (fun _ _ => rfl)
+  refine ⟨⟨hshift, ?_⟩,
+    Game.SuccWithin.not_of_lt 0 1 () positiveSteps_nonvacuous.1 ?_,
+    Game.IndistinguishableWithin.not_of_lt 0 c _ (hc 0) ?_⟩
+  · rw [hshift]
+    exact fun h => hne (add_left_cancel (h.trans (add_zero _).symm))
+  · rw [succProbability_dn07MulActiveShiftFailureGame_eq_one (fun _ => params3) (fun _ => h2t3)
+      (fun _ => r₁) (fun _ => r₂) (fun _ => 2) (fun _ => 3) (fun _ => 0) (fun _ => 1) 0
+      (by decide), ← NNReal.coe_lt_coe]
+    push_cast
+    norm_num
+  · rw [advantage_dn07MulActiveShift_eq_one (fun _ => params3) (fun _ => h2t3)
+      (fun _ => smallCoalition) (fun _ => S) (fun _ => 2) (fun _ => 3) (fun _ => 0) (fun _ => 1) 0
+      (by decide), ← NNReal.coe_lt_coe]
+    push_cast
+    norm_num
 
 -- Honest-majority violation (`2 * t ≥ m`, `m = 2, t = 1`) failure witness over `ZMod 5`.
 example :

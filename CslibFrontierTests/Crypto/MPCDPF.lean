@@ -28,8 +28,9 @@ Concrete evaluations and negative boundary witnesses for:
 4. Concrete DPF/PIR exact boundaries, parameter regimes, and separations, plus positive and
    negative `hconv` witnesses for `treeDPF_privacy_eq` and `treeDPF_privacy_le`.
 5. Concrete DCF/DIF polynomial-time bounds, non-CI / finite-control separations, and `< 1` regimes.
-6. Executable `#guard` regression checks at depths `32` and `64` and `@[csimp]` agreement checks
-   for `dpfEvalPrefix`, `dpfGenTail`, `dcfGenCWs`, `dcfEval`, and `decodeDCFKey`.
+6. Executable `#guard` regression checks at depths `22`, `28`, `32`, and `64` (positive round-trip
+   and evaluation plus negative tampered-CW checks) and `@[csimp]` agreement checks for
+   `dpfEvalPrefix`, `dpfGenTail`, `dcfGenCWs`, `dcfEval`, and `decodeDCFKey`.
 -/
 
 set_option linter.privateModule false
@@ -494,7 +495,7 @@ example {G : List Bool → List Bool} (hG : ComputableInPolyTime G encBits encBi
 
 end DCFConcreteSecurity
 
-/-! ### 5. High-depth (`32`-bit and `64`-bit) executable `#guard` and `@[csimp]` checks -/
+/-! ### 5. High-depth (`22`..`64`-bit) executable `#guard` and `@[csimp]` checks -/
 
 private def checkHighDepthDPF (n : ℕ) (hn : 0 < n) : Bool :=
   let α : Fin n → Bool := fun i => i.val % 2 == 1
@@ -545,12 +546,20 @@ private def checkHighDepthDCFAndDIF (d : ℕ) (hd : 1 < d) : Bool :=
   let difAtAlpha := difEval prg conv leaf dk₀ α + difEval prg conv leaf dk₁ α
   let difAtLt := difEval prg conv leaf dk₀ xLt + difEval prg conv leaf dk₁ xLt
   let difAtGt := difEval prg conv leaf dk₀ xGt + difEval prg conv leaf dk₁ xGt
+  let badCWs : Fin d → DCFCW 4 (ZMod (2 ^ 8)) := fun i =>
+    if i.val + 1 == d then { k₀Dec.cws i with valCW := (k₀Dec.cws i).valCW + 1 } else k₀Dec.cws i
+  let k₀Bad : DCFKey 4 d (ZMod (2 ^ 8)) := { k₀Dec with cws := badCWs }
+  let k₁Bad : DCFKey 4 d (ZMod (2 ^ 8)) := { k₁Dec with cws := badCWs }
+  let sumBad := dcfEval prg conv leaf k₀Bad xLt + dcfEval prg conv leaf k₁Bad xLt
   have hlast : d - 1 < d := by omega
   (k₀Dec == k₀) && (k₁Dec == k₁) &&
     (k₀Dec.cws ⟨d - 1, hlast⟩ == k₀.cws ⟨d - 1, hlast⟩) &&
     (sumLt == β) && (sumEq == 0) && (sumGt == 0) &&
-    (difAtAlpha == β) && (difAtLt == 0) && (difAtGt == 0)
+    (difAtAlpha == β) && (difAtLt == 0) && (difAtGt == 0) &&
+    (k₀Bad != k₀) && (sumBad != β)
 
+#guard checkHighDepthDCFAndDIF 22 (by decide)
+#guard checkHighDepthDCFAndDIF 28 (by decide)
 #guard checkHighDepthDCFAndDIF 32 (by decide)
 #guard checkHighDepthDCFAndDIF 64 (by decide)
 
