@@ -132,20 +132,16 @@ theorem exists_forall_complexity_le_card_agree_lt {n : ℕ} (hn : 400 ≤ n) :
     have h2 := Real.two_pow_le_exp L
     real_log [h2]
   have hfin := (computableFunctions n S).toFinite
-  let bad : Finset (BooleanFunction n) := hfin.toFinset.biUnion fun g =>
-    {f | (2 : ℝ) ^ n / 2 + t ≤ #{x | g x = f x}}
+  let bad : Finset (BooleanFunction n) :=
+    {f | ∃ g ∈ hfin.toFinset, (2 : ℝ) ^ n / 2 + t ≤ #{x | g x = f x}}
   have hbad : (#bad : ℝ) < 2 ^ 2 ^ n := by
-    have hU : #bad ≤ ∑ g ∈ hfin.toFinset,
-        #{f : BooleanFunction n | (2 : ℝ) ^ n / 2 + t ≤ #{x | g x = f x}} := card_biUnion_le
-    calc (#bad : ℝ) ≤ ∑ g ∈ hfin.toFinset,
-          (#{f : BooleanFunction n | (2 : ℝ) ^ n / 2 + t ≤ #{x | g x = f x}} : ℝ) := by
-          exact_mod_cast hU
-      _ ≤ ∑ _g ∈ hfin.toFinset, (2 : ℝ) ^ 2 ^ n * exp (-(2 * t ^ 2 / 2 ^ n)) :=
-          sum_le_sum fun g _ => by
-            simpa only [BitString, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
-              Nat.cast_pow, Nat.cast_ofNat] using BitString.card_filter_add_le_card_agree_le g ht
-      _ = ((computableFunctions n S).ncard : ℝ) * (2 ^ 2 ^ n * exp (-(2 * t ^ 2 / 2 ^ n))) := by
-          rw [sum_const, nsmul_eq_mul, Set.ncard_eq_toFinset_card _ hfin]
+    have h := BitString.card_le_of_agreement_cover hfin.toFinset id ht (A := bad)
+    simp only [BitString, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
+      Nat.cast_pow, Nat.cast_ofNat] at h
+    calc (#bad : ℝ) ≤ ((computableFunctions n S).ncard : ℝ) *
+          (2 ^ 2 ^ n * exp (-(2 * t ^ 2 / 2 ^ n))) := by
+          rw [Set.ncard_eq_toFinset_card _ hfin]
+          exact h fun _ hf => (mem_filter.mp hf).2
       _ ≤ (2 : ℝ) ^ L * (2 ^ 2 ^ n * exp (-(2 * t ^ 2 / 2 ^ n))) := by
           gcongr
           exact_mod_cast card_computableFunctions_le_two_pow n S
@@ -162,7 +158,7 @@ theorem exists_forall_complexity_le_card_agree_lt {n : ℕ} (hn : 400 ≤ n) :
   have hgmem : g ∈ hfin.toFinset :=
     hfin.mem_toFinset.mpr (mem_computableFunctions_iff_complexity_le.mpr hg)
   have hnot : ¬ (2 : ℝ) ^ n / 2 + t ≤ #{x | g x = f x} := fun h =>
-    hf (mem_biUnion.mpr ⟨g, hgmem, by simpa using h⟩)
+    hf (mem_filter.mpr ⟨mem_univ _, g, hgmem, h⟩)
   rw [div_lt_iff₀ hN]
   have : (1 / 2 + 1 / (S : ℝ)) * 2 ^ n = 2 ^ n / 2 + t := by
     simp only [t]

@@ -43,25 +43,23 @@ private theorem exists_low_agreement {N M : ℕ} (hM : 0 < M) {γ : ℝ} (hγ : 
   classical
   have hm : (0 : ℝ) < M := Nat.cast_pos.mpr hM
   let _ : Nonempty (Fin M) := ⟨⟨0, hM⟩⟩
-  let bad (z : Fin N → Bool) := univ.filter fun b : Fin M → Bool =>
-    (M : ℝ) / 2 + γ * M ≤ (#{i | F z i = b i} : ℝ)
-  have hbad (z) : (#(bad z) : ℝ) ≤ 2 ^ M * exp (-(2 * γ ^ 2 * M)) := by
-    have hs : 2 * (γ * M) ^ 2 / (M : ℝ) = 2 * γ ^ 2 * M := by field_simp
-    simpa only [bad, Fintype.card_fin, hs] using
-      BitString.card_filter_add_le_card_agree_le (F z) (mul_pos hγ hm).le
+  let bad : Finset (Fin M → Bool) := {b | ∃ z, (M : ℝ) / 2 + γ * M ≤ #{i | F z i = b i}}
   have htwo : (2 : ℝ) ≤ exp 1 := by simpa only [one_add_one_eq_two] using Real.add_one_le_exp 1
   have hsmall : (2 : ℝ) ^ N < exp (2 * γ ^ 2 * M) := by
     refine (pow_le_pow_left₀ zero_le_two htwo N).trans_lt ?_
     rw [← exp_natCast_mul, mul_one]
     exact exp_lt_exp.mpr hsize
-  have htotal : (#(univ.biUnion bad) : ℝ) < (Fintype.card (Fin M → Bool) : ℝ) := by
+  have htotal : (#bad : ℝ) < (Fintype.card (Fin M → Bool) : ℝ) := by
+    have hs : 2 * (γ * M) ^ 2 / (M : ℝ) = 2 * γ ^ 2 * M := by field_simp
+    have h := BitString.card_le_of_agreement_cover univ F (mul_pos hγ hm).le (A := bad)
+    simp only [card_univ, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
+      Nat.cast_pow, Nat.cast_ofNat, hs] at h
     calc
-      _ ≤ ∑ z, (#(bad z) : ℝ) := by
-        have hh : #(univ.biUnion bad) ≤ ∑ z, #(bad z) := card_biUnion_le
-        exact_mod_cast hh
-      _ ≤ ∑ _z : Fin N → Bool, (2 : ℝ) ^ M * exp (-(2 * γ ^ 2 * M)) :=
-        sum_le_sum fun z _ => hbad z
-      _ = (2 : ℝ) ^ N * (2 ^ M * exp (-(2 * γ ^ 2 * M))) := by simp
+      _ ≤ (2 : ℝ) ^ N * (2 ^ M * exp (-(2 * γ ^ 2 * M))) := by
+        apply h
+        intro b hb
+        obtain ⟨z, hz⟩ := (mem_filter.mp hb).2
+        exact ⟨z, mem_univ _, hz⟩
       _ < exp (2 * γ ^ 2 * M) * (2 ^ M * exp (-(2 * γ ^ 2 * M))) :=
         mul_lt_mul_of_pos_right hsmall (by positivity)
       _ = _ := by
@@ -70,8 +68,8 @@ private theorem exists_low_agreement {N M : ℕ} (hM : 0 < M) {γ : ℝ} (hγ : 
   rw [← card_univ] at htotal
   obtain ⟨b, _, hb⟩ := exists_mem_notMem_of_card_lt_card (Nat.cast_lt.mp htotal)
   refine ⟨b, fun z => ?_⟩
-  have hz : b ∉ bad z := fun hn => hb (mem_biUnion.mpr ⟨z, mem_univ _, hn⟩)
-  simp only [bad, mem_filter, mem_univ, true_and, not_le] at hz
+  have hz : (#{i | F z i = b i} : ℝ) < (M : ℝ) / 2 + γ * M :=
+    lt_of_not_ge fun hn => hb (mem_filter.mpr ⟨mem_univ _, z, hn⟩)
   rw [Fintype.expect_eq_sum_div_card, sum_boole, Fintype.card_fin]
   exact (div_le_iff₀ hm).mpr (by linarith)
 

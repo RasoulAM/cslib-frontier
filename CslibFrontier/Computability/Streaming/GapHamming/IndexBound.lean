@@ -29,11 +29,10 @@ dec : BitString b → BitString ℓ)` whose average coordinate Hamming mismatch 
 `(x, i) ∈ {0, 1}^ℓ × Fin ℓ` is at most `1 / 2 - 2 * η` satisfies
 `2 * η * Real.exp (2 * η ^ 2 * ℓ) ≤ 2 ^ b`.
 
-The proof transports Hoeffding's inequality on the binary hypercube
-(`Cslib.BitString.card_filter_le_card_filter_sub_half_le`) by coordinate XOR to bound the size
-of every Hamming ball of radius `ℓ / 2 - t`, and then Markov-averages the good strings with
-decoding mismatch at most `(1 / 2 - η) * ℓ`. This directly supports constant error `δ = 1 / 3`
-without repetition amplification.
+The decoder gives a family of at most `2 ^ b` predictions. Markov averaging gives a lower
+bound on the number of strings with decoding mismatch at most `(1 / 2 - η) * ℓ`. The covering
+bound `Cslib.BitString.card_le_of_agreement_cover` gives the matching upper estimate.
+This directly supports constant error `δ = 1 / 3` without repetition amplification.
 
 ## Main results
 
@@ -47,50 +46,6 @@ namespace Cslib.Streaming
 
 open Finset
 open scoped BigOperators
-
-private theorem card_filter_xor_false_add_hammingDist {ℓ : ℕ} (x y : BitString ℓ) :
-    #{i ∈ (univ : Finset (Fin ℓ)) | xor (x i) (y i) = false} + hammingDist x y = ℓ := by
-  have hcomp : #{i ∈ (univ : Finset (Fin ℓ)) | xor (x i) (y i) = false} =
-      #{i : Fin ℓ | x i = y i} := by
-    congr 1
-    ext i
-    cases x i <;> cases y i <;> simp
-  rw [hcomp]
-  simpa only [Fintype.card_fin] using card_filter_eq_add_hammingDist x y
-
-/-- Hoeffding upper bound on the binary Hamming ball around any `y : BitString ℓ` of radius
-`ℓ / 2 - t`, transporting `Cslib.BitString.card_filter_le_card_filter_sub_half_le` via coordinate
-XOR. -/
-private theorem card_hammingBall_le_exp {ℓ : ℕ} (hℓ : 0 < ℓ) (y : BitString ℓ) {t : ℝ}
-    (ht : 0 ≤ t) :
-    (#{x : BitString ℓ | (hammingDist x y : ℝ) ≤ (ℓ : ℝ) / 2 - t} : ℝ) ≤
-      2 ^ ℓ * Real.exp (-(2 * t ^ 2 / ℓ)) := by
-  have heq : #{x : BitString ℓ | (hammingDist x y : ℝ) ≤ (ℓ : ℝ) / 2 - t} =
-      #{z : BitString ℓ | t ≤ (#{i ∈ (univ : Finset (Fin ℓ)) | z i = false} : ℝ) -
-        (#(univ : Finset (Fin ℓ)) : ℝ) / 2} := by
-    refine card_bij (fun x _ => fun i => xor (x i) (y i)) ?_ ?_ ?_
-    · intro x hx
-      simp only [mem_filter, mem_univ, true_and, card_univ, Fintype.card_fin] at hx ⊢
-      cast_linarith [card_filter_xor_false_add_hammingDist x y]
-    · intro x₁ _ x₂ _ h
-      funext i
-      have hi := congrFun h i
-      cases hx1 : x₁ i <;> cases hx2 : x₂ i <;> cases hy : y i <;> simp_all
-    · intro z hz
-      refine ⟨fun i => xor (z i) (y i), ?_, ?_⟩
-      · simp only [mem_filter, mem_univ, true_and, card_univ, Fintype.card_fin] at hz ⊢
-        have hxor : ∀ i, xor (xor (z i) (y i)) (y i) = z i := fun i => by
-          cases z i <;> cases y i <;> rfl
-        have h := card_filter_xor_false_add_hammingDist (fun i => xor (z i) (y i)) y
-        simp only [hxor] at h
-        cast_linarith [h]
-      · funext i
-        dsimp only
-        cases z i <;> cases y i <;> rfl
-  rw [heq]
-  simpa only [Fintype.card_fin, card_univ] using
-    BitString.card_filter_le_card_filter_sub_half_le (univ : Finset (Fin ℓ))
-      (card_pos.mp (by simpa only [card_univ, Fintype.card_fin] using hℓ)) false ht
 
 private theorem card_good_ge_of_avg_hamming_le {ℓ b : ℕ} {η : ℝ} (hℓ : 0 < ℓ) (hη0 : 0 ≤ η)
     (enc : BitString ℓ → BitString b) (dec : BitString b → BitString ℓ)
@@ -148,27 +103,19 @@ theorem oneWay_index_lower_bound_exp {ℓ b : ℕ} {η : ℝ} (hη0 : 0 ≤ η) 
     univ.filter fun x => (hammingDist x (dec (enc x)) : ℝ) ≤ (1 / 2 - η) * ℓ
   have hG_lo : 2 * η * 2 ^ ℓ ≤ (#G : ℝ) := card_good_ge_of_avg_hamming_le hℓ hη0 enc dec herr
   have hG_hi : (#G : ℝ) ≤ 2 ^ b * (2 ^ ℓ * Real.exp (-(2 * η ^ 2 * ℓ))) := by
-    have hpart : G ⊆ univ.biUnion fun m : BitString b =>
-        univ.filter fun x : BitString ℓ => (hammingDist x (dec m) : ℝ) ≤ (ℓ : ℝ) / 2 - η * ℓ := by
-      intro x hx
-      refine mem_biUnion.2 ⟨enc x, mem_univ _, mem_filter.2 ⟨mem_univ _, ?_⟩⟩
-      have hx' := (mem_filter.1 hx).2
-      linarith
-    have hcard : (#G : ℝ) ≤
-        ∑ m : BitString b,
-          (#{x : BitString ℓ | (hammingDist x (dec m) : ℝ) ≤ (ℓ : ℝ) / 2 - η * ℓ} : ℝ) := by
-      exact_mod_cast (card_le_card hpart).trans card_biUnion_le
-    have hexp_eq : 2 * (η * ℓ) ^ 2 / (ℓ : ℝ) = 2 * η ^ 2 * ℓ := by
-      field_simp
-    calc (#G : ℝ)
-        ≤ ∑ m : BitString b,
-            (#{x : BitString ℓ | (hammingDist x (dec m) : ℝ) ≤ (ℓ : ℝ) / 2 - η * ℓ} : ℝ) := hcard
-      _ ≤ ∑ _m : BitString b, (2 ^ ℓ * Real.exp (-(2 * (η * ℓ) ^ 2 / ℓ))) :=
-          sum_le_sum fun m _ => card_hammingBall_le_exp hℓ (dec m) (by positivity)
-      _ = 2 ^ b * (2 ^ ℓ * Real.exp (-(2 * η ^ 2 * ℓ))) := by
-          rw [sum_const, card_univ, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
-            nsmul_eq_mul, hexp_eq]
-          norm_cast
+    let _ : Nonempty (Fin ℓ) := ⟨⟨0, hℓ⟩⟩
+    have hexp_eq : 2 * (η * ℓ) ^ 2 / (ℓ : ℝ) = 2 * η ^ 2 * ℓ := by field_simp
+    have h := BitString.card_le_of_agreement_cover univ dec (t := η * ℓ)
+      (by positivity) (A := G)
+    simp only [card_univ, BitString, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
+      Nat.cast_pow, Nat.cast_ofNat, hexp_eq] at h
+    apply h
+    intro x hx
+    refine ⟨enc x, mem_univ _, ?_⟩
+    have hx' := (mem_filter.mp hx).2
+    have ha := card_filter_eq_add_hammingDist (dec (enc x)) x
+    rw [hammingDist_comm, Fintype.card_fin] at ha
+    cast_linarith [ha]
   rcases hη0.eq_or_lt with rfl | hηpos
   · simp only [mul_zero, zero_mul]
     positivity
