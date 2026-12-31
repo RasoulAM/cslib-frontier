@@ -130,6 +130,9 @@ The zero-length path makes a tuple reachable from itself even when the body is f
 Parameters stay fixed along the path. Width-zero closure is meaningful on an empty domain,
 because there is still one empty tuple.
 
+Why add a closure operator at all? {ref "reachability"}[Reachability] compares two long paths
+to show where first-order formulas using just equality and adjacency fall short.
+
 {name}`Cslib.Logic.FO.TC.pair` concatenates the endpoints; `TC.left` and `TC.right` recover them.
 The semantic API proves reflexivity, inclusion of body edges, and composition of paths.
 {name}`Cslib.Logic.FO.Ordered.TCDefinable.encodedLanguage_mem_NL` gives the easy half of

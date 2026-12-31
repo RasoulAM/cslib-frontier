@@ -113,6 +113,9 @@ example {α : Type} (enc : α ↪ List Bool) : L enc ⊆ EXP enc :=
     P_subset_NP.trans <| NP_subset_PSPACE.trans PSPACE_subset_EXP
 ```
 
+What if the input also tells us how many steps we may take? See
+{ref "reachability"}[Reachability] for how a distance limit can encode a directed graph problem.
+
 # Randomness: RP, ZPP, BPP and Sipser–Lautemann
 %%%
 tag := "randomized-complexity"
