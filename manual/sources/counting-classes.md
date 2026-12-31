@@ -1,3 +1,10 @@
+## Arora-Barak on oracle machines and counting
+
+In the [January 2007 web draft](../sources.md#arorabarak07), Definition 3.6 (§3.5, printed p. 70, PDF p. 86) defines oracle Turing machines and their unit-time membership-query step.
+Definition 9.2 (§9.1, printed p. 172, PDF p. 188) defines `#P` by counting fixed-length witnesses accepted by a polynomial-time predicate.
+Remark 9.3 on the same page gives the nondeterministic accepting-path formulation.
+[NativeReplay.lean](../../CslibFrontier/Computability/Complexity/Classes/SharpP/Oracle/NativeReplay.lean) uses these passages as background for a library-specific bridge, without attributing its exact native model or uniform resource certificate to the book.
+
 <a id="fennerfortnowkurtz1994"></a>
 ## fennerfortnowkurtz1994
 

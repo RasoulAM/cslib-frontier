@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
+import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.NativeReplay
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Certificate
 import Mathlib.Tactic.FinCases
 
@@ -134,5 +135,23 @@ example (fuel : ℕ) :
   cases h with
   | halt h => cases h
   | step h _ => exact h rfl
+
+private def acceptsNegativeReply : MultiTapeMachine 0 Bool Bool Unit List where
+  initial := false
+  tr state _ _ reply :=
+    if state then
+      [.step {
+        inputTape := 0
+        workTapes := Fin.elim0
+        output := some (reply () == some false)
+        state := none } (fun _ => none) (fun _ => 0)]
+    else [.query () true]
+
+-- An importing client can evaluate the public count without unfolding a private runner.
+-- The empty language still supplies a real false reply on the Unit channel.
+example : acceptsNegativeReply.languageAcceptCount ∅ 2 [] = 1 := by
+  rw [MultiTapeMachine.languageAcceptCount_eq_countP_interpret]
+  simp only [Cslib.Complexity.languageOracle_apply, Set.notMem_empty, decide_false]
+  decide +kernel
 
 end CslibFrontierTests.CountingBranches

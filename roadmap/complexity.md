@@ -74,6 +74,7 @@ Containments, separations, closure properties, complete problems and reductions 
   **Milestone completed:** [UP with a fixed WPP oracle is contained in `coC=P`](../CslibFrontier/Computability/Complexity/Classes/WPP/NonzeroGap.lean) in the encoded verifier model.
   Adaptive WPP closure remains open in the library.
 - **Native oracle counting machines:** efficient encoded oracle checking, response-access costs and oracle-machine characterizations, with resource bounds uniform over admissible oracles.
+  **Milestone completed:** [native List-machine accepting occurrence counts](../CslibFrontier/Computability/Complexity/Classes/SharpP/Oracle/NativeReplay.lean) with a polynomial clock are in `#P^A`. The existing threshold theorem then gives their binary-threshold languages in `PP^A`. One verifier works for every language oracle and is certified under arbitrary replies. The reverse verifier-to-machine direction remains open.
 
 ### Interactive proofs
 

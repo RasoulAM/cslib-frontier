@@ -987,6 +987,7 @@ Sanjeev Arora and Boaz Barak.
 Web draft dated 2007-01-08 (bibliography key `AroraBarak07`). https://theory.cs.princeton.edu/complexity/book.pdf (489 PDF pages, SHA-256 `da0881782a35bde6a0779a2eb1a8d480f39fbddf70bbb92824d1dc5550a033b2`).
 Checked directly on 2026-12-07 UTC against the web draft PDF for Chapter 16–17 hardness-versus-randomness tradeoffs: Corollary 16.6 (§16.1, printed p. 285, PDF p. 301), Theorem 16.10 (§16.2, printed p. 287, PDF p. 303, Nisan–Wigderson consequences `BPP = P`, `BPP ⊆ QuasiP`, `BPP ⊆ SUBEXP`), Corollary 17.25 (§17.6, printed p. 341, PDF p. 357, worst-case `E` hardness `2 ^ (n ^ Ω(1))` and `n ^ ω(1)` implying `BPP ⊆ QuasiP` and `BPP ⊆ SUBEXP`), and Theorem 17.31 (§17.8, printed p. 346, PDF p. 362, worst-case to strong average-case hardness amplification), formalized in [HardnessTradeoffs.lean](../CslibFrontier/Computability/Complexity/Classes/BPP/HardnessTradeoffs.lean).
 Also checked firsthand on 2026-12-11 UTC for §2.5 Theorem 2.19 (SAT downward self-reducibility, printed pp. 55–56, PDF pp. 71–72), §7.3 Definitions 7.6–7.7 & Theorem 7.8 (`RP`, `coRP`, `ZPP = RP ∩ coRP`, printed pp. 120–121, PDF pp. 136–137), and §7.4 Theorem 7.12 (`RP` error reduction, printed p. 122, PDF p. 138); the web draft does not state `SAT ∈ coRP ⇒ NP = ZPP`.
+For the native language-oracle replay bridge, see the [counting-classes reading note](sources/counting-classes.md#arora-barak-on-oracle-machines-and-counting).
 
 <a id="aroraraovazirani2009"></a>
 ## aroraraovazirani2009
