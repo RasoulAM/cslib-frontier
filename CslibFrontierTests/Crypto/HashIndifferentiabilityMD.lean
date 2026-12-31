@@ -89,19 +89,19 @@ private def concreteStopBitDistinguisher :
   return decide (h = y₂)
 
 private theorem concreteStopBitDistinguisher_budgets :
-    IndiffDistinguisher.CostBounded mdIndiffCountH concreteStopBitDistinguisher 1 ∧
+    IndiffDistinguisher.CostBounded indiffCountH concreteStopBitDistinguisher 1 ∧
       ProbOracleComp.QueriesSatisfy (mdIndiffPayloadLenLe 2) concreteStopBitDistinguisher ∧
-      IndiffDistinguisher.CostBounded mdIndiffCountP concreteStopBitDistinguisher 2 := by
+      IndiffDistinguisher.CostBounded indiffCountP concreteStopBitDistinguisher 2 := by
   let spec := IndiffSpec {m : List (BitString 7) // m ≠ []} (BitString 8)
     (BitString 8 × BitString 8) (BitString 8)
   unfold concreteStopBitDistinguisher indiffQueryH indiffQueryP IndiffDistinguisher.CostBounded
   refine ⟨?_, ?_, ?_⟩
   · refine .mono ?_ (by decide : 1 + (0 + (0 + 0)) ≤ 1)
-    exact (ProbOracleComp.isCostBounded_query (spec := spec) mdIndiffCountH
+    exact (ProbOracleComp.isCostBounded_query (spec := spec) indiffCountH
       (.inl ⟨[(0 : BitString 7), 1], by decide⟩)).bind fun _ =>
-        (ProbOracleComp.isCostBounded_query (spec := spec) mdIndiffCountH
+        (ProbOracleComp.isCostBounded_query (spec := spec) indiffCountH
           (.inr (0, Fin.snoc (0 : BitString 7) false))).bind fun y₁ =>
-          (ProbOracleComp.isCostBounded_query (spec := spec) mdIndiffCountH
+          (ProbOracleComp.isCostBounded_query (spec := spec) indiffCountH
             (.inr (y₁, Fin.snoc (1 : BitString 7) true))).bind fun _ => .pure _ 0
   · refine OracleComp.QueriesSatisfy.bind (ProbOracleComp.QueriesSatisfy.query (spec := spec)
       (by simp [mdIndiffPayloadLenLe])) fun _ => ?_
@@ -110,11 +110,11 @@ private theorem concreteStopBitDistinguisher_budgets :
     refine OracleComp.QueriesSatisfy.bind (ProbOracleComp.QueriesSatisfy.query (spec := spec)
       (by simp [mdIndiffPayloadLenLe])) fun _ => OracleComp.QueriesSatisfy.pure _
   · refine .mono ?_ (by decide : 0 + (1 + (1 + 0)) ≤ 2)
-    exact (ProbOracleComp.isCostBounded_query (spec := spec) mdIndiffCountP
+    exact (ProbOracleComp.isCostBounded_query (spec := spec) indiffCountP
       (.inl ⟨[(0 : BitString 7), 1], by decide⟩)).bind fun _ =>
-        (ProbOracleComp.isCostBounded_query (spec := spec) mdIndiffCountP
+        (ProbOracleComp.isCostBounded_query (spec := spec) indiffCountP
           (.inr (0, Fin.snoc (0 : BitString 7) false))).bind fun y₁ =>
-          (ProbOracleComp.isCostBounded_query (spec := spec) mdIndiffCountP
+          (ProbOracleComp.isCostBounded_query (spec := spec) indiffCountP
             (.inr (y₁, Fin.snoc (1 : BitString 7) true))).bind fun _ => .pure _ 0
 
 /-- Concrete prefix-free Merkle–Damgård upper bound: with `stopBitEncode` on 7-bit payload blocks

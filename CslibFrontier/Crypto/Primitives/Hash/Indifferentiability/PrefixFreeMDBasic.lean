@@ -15,7 +15,7 @@ public import CslibFrontier.Crypto.Primitives.PRF.PrefixFreeEncoding
 
 This module defines the prefix-free Merkle–Damgård construction (`prefixFreeMDConstruction`), its
 explicit tree-tracking simulator (`MDIndiffSimState`, `simPrefixFreeMD`), the compression-call cost
-model (`mdIndiffCost`, `mdIndiffCountH`, `mdIndiffCountP`, `mdIndiffPayloadLenLe`), and the
+model (`mdIndiffCost`, `mdIndiffPayloadLenLe`), and the
 simulator per-call query bound (`simPrefixFreeMD_queryBounded`).
 
 ## Scope
@@ -37,8 +37,7 @@ simulator per-call query bound (`simPrefixFreeMD_queryBounded`).
 * `Cslib.Crypto.MDIndiffSimState`, `Cslib.Crypto.simPrefixFreeMD`: tree-tracking simulator.
 * `Cslib.Crypto.mdIndiffCost`: compression-call cost model
   (`H(m) ↦ (pf m).length`, `P(h, b) ↦ 1`).
-* `Cslib.Crypto.mdIndiffCountH`, `Cslib.Crypto.mdIndiffCountP`,
-  `Cslib.Crypto.mdIndiffPayloadLenLe`: hash/primitive query counters and block-length predicate.
+* `Cslib.Crypto.mdIndiffPayloadLenLe`: block-length predicate.
 
 ## Main results
 
@@ -129,16 +128,6 @@ each `H(m)` call costs `(pf m).length` compression calls, and each `P(h, b)` cal
   | .inr _ => 1
 
 /-! ### Instantiation with `Cslib.Crypto.PRF.stopBitEncode` -/
-
-/-- Cost function counting hash queries (`H`) in an indifferentiability distinguisher. -/
-@[expose] def mdIndiffCountH {HQuery PQuery : Type} : HQuery ⊕ PQuery → ℕ
-  | .inl _ => 1
-  | .inr _ => 0
-
-/-- Cost function counting primitive queries (`P`) in an indifferentiability distinguisher. -/
-@[expose] def mdIndiffCountP {HQuery PQuery : Type} : HQuery ⊕ PQuery → ℕ
-  | .inl _ => 0
-  | .inr _ => 1
 
 /-- Query predicate bounding the block length of every nonempty payload hash query by `L`. -/
 @[expose] def mdIndiffPayloadLenLe {n : ℕ} {PQuery : Type} (L : ℕ) :

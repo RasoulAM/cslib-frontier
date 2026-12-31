@@ -50,6 +50,8 @@ from an ideal primitive `P` and an ideal functionality with a stateful simulator
 * `Cslib.Crypto.IndiffConstruction`, `Cslib.Crypto.IndiffSimulator`,
   `Cslib.Crypto.IndiffDistinguisher`: constructions, stateful simulators querying `F`, and adaptive
   distinguishers with private randomness.
+* `Cslib.Crypto.IndiffDistinguisher.CostBounded`, `Cslib.Crypto.indiffCountH`,
+  `Cslib.Crypto.indiffCountP`: distinguisher query budgets and H/P query counters.
 * `Cslib.Crypto.indiffRealGame`, `Cslib.Crypto.indiffIdealGame`, `Cslib.Crypto.indiffAdvantage`
   (and unfolding lemma `Cslib.Crypto.indiffAdvantage_eq`): real and ideal execution games and
   the indifferentiability distinguishing advantage.
@@ -59,9 +61,11 @@ from an ideal primitive `P` and an ideal functionality with a stateful simulator
 * `Cslib.Crypto.indiffRealGame_eagerOracle`: simplifies `indiffRealGame` against an eager
   ideal oracle to sampling `impl ← μ` and running `indiffRealFixed`.
 * `Cslib.Crypto.indiffCoupledFrom_map_fst`, `Cslib.Crypto.indiffCoupled_bad_le`,
-  `Cslib.Crypto.indiffCoupled_weighted`, `Cslib.Crypto.indiffAdvantage_le_of_coupled`:
+  `Cslib.Crypto.indiffCoupled_weighted`, `Cslib.Crypto.indiffAdvantage_le_of_coupled_bound`,
+  `Cslib.Crypto.indiffAdvantage_le_of_coupled`:
   shared two-phase coupling marginal, quadratic bad-event, weighted consistency, and
-  indifferentiability advantage lemmas reused across prefix-free Merkle–Damgård and Sponge.
+  indifferentiability advantage lemmas reused across prefix-free Merkle–Damgård, HAIFA, and
+  Sponge.
 
 ## References
 
@@ -136,6 +140,16 @@ cost to private uniform draws. -/
     (cost : HQuery ⊕ PQuery → ℕ)
     (D : IndiffDistinguisher HQuery HDigest PQuery PResp) (Q : ℕ) : Prop :=
   IsCostBounded (Sum.elim (fun _ => 0) cost) D Q
+
+/-- Cost function counting hash queries (`H`) in an indifferentiability distinguisher. -/
+@[expose] def indiffCountH {HQuery PQuery : Type} : HQuery ⊕ PQuery → ℕ
+  | .inl _ => 1
+  | .inr _ => 0
+
+/-- Cost function counting primitive queries (`P`) in an indifferentiability distinguisher. -/
+@[expose] def indiffCountP {HQuery PQuery : Type} : HQuery ⊕ PQuery → ℕ
+  | .inl _ => 0
+  | .inr _ => 1
 
 /-! ### Standard ideal oracles -/
 
@@ -522,16 +536,17 @@ theorem indiffCoupled_weighted {HQuery HDigest PQuery PResp σ : Type}
           rw [hy1]
 
 open scoped Classical in
-/-- Derive the `Q² / card` indifferentiability bound from a coupled execution `pCoupled` whose
+/-- Derive a finite indifferentiability bound `B.toReal` from a coupled execution `pCoupled` whose
 marginal matches the ideal game, whose good supported states extend with weight `w`, and whose
 weighted sum is dominated by `indiffRealFixed`. -/
-theorem indiffAdvantage_le_of_coupled {Impl HQuery HDigest PQuery PResp σ : Type}
+-- game-spelling: exempt[ennreal-in-signature] (PMF coupling bridge generalizing Basic bound)
+theorem indiffAdvantage_le_of_coupled_bound {Impl HQuery HDigest PQuery PResp σ : Type}
     (C : IndiffConstruction HQuery HDigest PQuery PResp)
     (μ : PMF Impl) (eval : Impl → PQuery → PResp)
     (F : IndiffOracle HQuery HDigest) (S : IndiffSimulator HQuery HDigest PQuery PResp)
     (D : IndiffDistinguisher HQuery HDigest PQuery PResp)
     (pCoupled : PMF (Bool × σ)) (bad : σ → Prop) (agrees Consistent : Impl → σ → Prop)
-    (w : σ → ℝ≥0∞) {Q card : ℕ} (hcard : 0 < card)
+    (w : σ → ℝ≥0∞) {B : ℝ≥0∞} (hB : B ≠ ⊤)
     (hmarg : pCoupled.map Prod.fst = indiffIdealGame F S D)
     (hext : ∀ b s, (b, s) ∈ pCoupled.support → ¬bad s →
       1 ≤ w s * μ.toOuterMeasure {f | agrees f s})
@@ -539,8 +554,8 @@ theorem indiffAdvantage_le_of_coupled {Impl HQuery HDigest PQuery PResp σ : Typ
     (hweight : ∀ f b,
       Probability.PMF.weightedSupportSum pCoupled (fun x => x.1 = b ∧ Consistent f x.2)
         (fun x => w x.2) ≤ indiffRealFixed C (eval f) D b)
-    (hbad : pCoupled.toOuterMeasure {x | bad x.2} ≤ ((Q ^ 2 : ℕ) : ℝ≥0∞) * (card : ℝ≥0∞)⁻¹) :
-    indiffAdvantage C (indiffEagerOracle μ eval) F S D ≤ (Q : ℝ) ^ 2 / card := by
+    (hbad : pCoupled.toOuterMeasure {x | bad x.2} ≤ B) :
+    indiffAdvantage C (indiffEagerOracle μ eval) F S D ≤ B.toReal := by
   rw [indiffAdvantage_eq, indiffRealGame_eagerOracle]
   have hdom (b : Bool) :
       pCoupled.toOuterMeasure {x | x.1 = b ∧ ¬bad x.2} ≤
@@ -560,11 +575,34 @@ theorem indiffAdvantage_le_of_coupled {Impl HQuery HDigest PQuery PResp σ : Typ
       · rw [(PMF.apply_eq_zero_iff _ _).mpr hsupp]; simp
     · intro c hc
       exact tsum_eq_zero_iff.mpr fun s => by simp [hc]
-  have hdiff := Probability.PMF.abs_sub_le_of_good_le _ _ pCoupled bad hmarg hdom
+  exact (Probability.PMF.abs_sub_le_of_good_le _ _ pCoupled bad hmarg hdom).trans
+    (ENNReal.toReal_mono hB hbad)
+
+open scoped Classical in
+/-- Derive the `Q² / card` indifferentiability bound from a coupled execution `pCoupled` whose
+marginal matches the ideal game, whose good supported states extend with weight `w`, and whose
+weighted sum is dominated by `indiffRealFixed`. -/
+theorem indiffAdvantage_le_of_coupled {Impl HQuery HDigest PQuery PResp σ : Type}
+    (C : IndiffConstruction HQuery HDigest PQuery PResp)
+    (μ : PMF Impl) (eval : Impl → PQuery → PResp)
+    (F : IndiffOracle HQuery HDigest) (S : IndiffSimulator HQuery HDigest PQuery PResp)
+    (D : IndiffDistinguisher HQuery HDigest PQuery PResp)
+    (pCoupled : PMF (Bool × σ)) (bad : σ → Prop) (agrees Consistent : Impl → σ → Prop)
+    (w : σ → ℝ≥0∞) {Q card : ℕ} (hcard : 0 < card)
+    (hmarg : pCoupled.map Prod.fst = indiffIdealGame F S D)
+    (hext : ∀ b s, (b, s) ∈ pCoupled.support → ¬bad s →
+      1 ≤ w s * μ.toOuterMeasure {f | agrees f s})
+    (hcons : ∀ b s f, (b, s) ∈ pCoupled.support → ¬bad s → agrees f s → Consistent f s)
+    (hweight : ∀ f b,
+      Probability.PMF.weightedSupportSum pCoupled (fun x => x.1 = b ∧ Consistent f x.2)
+        (fun x => w x.2) ≤ indiffRealFixed C (eval f) D b)
+    (hbad : pCoupled.toOuterMeasure {x | bad x.2} ≤ ((Q ^ 2 : ℕ) : ℝ≥0∞) * (card : ℝ≥0∞)⁻¹) :
+    indiffAdvantage C (indiffEagerOracle μ eval) F S D ≤ (Q : ℝ) ^ 2 / card := by
   have hc0 : (card : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr hcard.ne'
-  ennreal_to_real at hbad
-  push_cast at hbad
-  rw [← div_eq_mul_inv] at hbad
-  exact hdiff.trans hbad
+  have hB : ((Q ^ 2 : ℕ) : ℝ≥0∞) * (card : ℝ≥0∞)⁻¹ ≠ ⊤ :=
+    ENNReal.mul_ne_top (ENNReal.natCast_ne_top _) (ENNReal.inv_ne_top.mpr hc0)
+  have h := indiffAdvantage_le_of_coupled_bound C μ eval F S D pCoupled bad agrees Consistent w
+    hB hmarg hext hcons hweight hbad
+  simpa [ENNReal.toReal_mul, ENNReal.toReal_inv, div_eq_mul_inv] using h
 
 end Cslib.Crypto
