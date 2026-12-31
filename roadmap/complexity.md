@@ -65,8 +65,9 @@ Containments, separations, closure properties, complete problems and reductions 
 
 ### Counting and modular classes
 
-- **Another Solution Problem (ASP) framework:** ASP reductions with certified polynomial-time forward and inverse witness maps, starting from the parsimonious reductions to positive exact-one SAT and its planar three-occurrence variants.
-  Exact count preservation alone does not supply the ASP runtime certificates.
+- **Another Solution Problem (ASP) framework:**
+  **Milestone completed:** The [nonplanar positive exact-three compiler](../CslibFrontier/Computability/Complexity/Problems/OneInThreeSAT/WitnessBijection.lean) has certified polynomial-time forward and inverse maps on model witnesses, with at most three occurrences per target variable.
+  The general framework and the corresponding witness maps for the planar variants remain open. Exact count preservation alone does not supply the runtime certificates.
 - **Exact counting by determinants** ([#3081](https://github.com/cslib-community/cslib-frontier/issues/3081)): Kasteleyn's Pfaffian method for counting perfect matchings of planar graphs in polynomial time, in contrast with permanent #P-completeness.
 - **Target-relativized counting classes:** [`WPP^A`](../CslibFrontier/Computability/Complexity/Classes/WPP/Oracle.lean) with an input-dependent `FP^A` target is defined and closed under complement in the verifier model.
   **Milestone completed:** [`LWPP^A`](../CslibFrontier/Computability/Complexity/Classes/LWPP/Oracle.lean) is defined with a signed, nonzero `FP^A` target on unary input length and is closed under ordinary polynomial-time many-one reductions in the encoded oracle-verifier model.

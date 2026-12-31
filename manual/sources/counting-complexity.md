@@ -11,3 +11,14 @@ Section 4, Proposition 4.7, pp. 13–14, concerns lowness; its proof derives `PH
 [AmpMP.lean](../../CslibFrontier/Computability/Complexity/Classes/AmpMP.lean) defines the class and proves this containment using Toda's arbitrary-error parity representation on the unary-padded input and Toda's counting test.
 The carry is read from the residue of the shifted count `F + d`, where `d = 2 ^ (R − (m+2))` and `R` is the padded draw width.
 The error bound `2 ^ (−(m+2))` leaves strict room below the zero block at the nonmember equality boundary.
+
+<a id="yato2003masterthesis"></a>
+## yato2003masterthesis
+
+Takayuki Yato, *Complexity and Completeness of Finding Another Solution and Its Application to Puzzles*, master's thesis, The University of Tokyo, January 2003 ([PDF](https://www.cs.umd.edu/users/gasarch/BLOGPAPERS/msasp.pdf), bibliography key `Yato2003MasterThesis`).
+Locators use the 43-page PDF (SHA-256 `b499bcc92f5914ac27ad325271d3dd75b9f67096f9a8b967156234010fb9932a`).
+Definitions 2.4–2.5 (printed p. 9, PDF p. 15) remove a given set of solutions and require a polynomial-time instance map and a polynomial-time forward bijection of solution sets.
+They do not require a separate polynomial-time inverse.
+Theorem 2.9 (printed pp. 12–13, PDF pp. 18–19) concerns ASP-completeness of signed 1-in-3 SAT.
+[WitnessBijection.lean](../../CslibFrontier/Computability/Complexity/Problems/OneInThreeSAT/WitnessBijection.lean) instead proves a direct result for the existing nonplanar compiler to positive exact-three exact-one SAT with at most three occurrences: both directions on canonical finite model words are polynomial-time.
+It does not formalize Theorem 2.9.
