@@ -7,15 +7,13 @@ Authors: Samuel Schlesinger, Karn Seth, Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Protocols.MPC.DDHOT
-import CslibFrontier.Crypto.Protocols.MPC.DDHOT.Family
 import CslibFrontier.Crypto.Protocols.MPC.DDHOT.Simulators
+import CslibFrontier.Probability.StatisticalDistance.Filter
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Crypto.Protocols.MPC.IKNP.Family
 import CslibFrontier.Crypto.Computational.CorrelationRobust.Concrete
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Tactic.PPT
-import CslibFrontier.Init
 import CslibFrontier.Crypto.Protocols.MPC.KOS15.Concrete
 import CslibFrontier.Foundations.FieldTheory.Finite.BinaryField
 import Mathlib.FieldTheory.Finite.GaloisField
@@ -66,7 +64,7 @@ example (x : (i : Fin 2) → OTIn (ZMod 5) i)
       ((i : Fin 2) → OTOut (ZMod 5) i)}
     (hr : r ∈ ((ddhOTProtocol (1 : ZMod 5) 5).evalWith noOracleWorld x).support) :
     r.2 = otOutputs x :=
-  ddhOTProtocolWith_output_of_mem_support (1 : ZMod 5) 5 x hr
+  ddhOTProtocol_output_of_mem_support (1 : ZMod 5) 5 x hr
 
 -- Perfect privacy against a corrupted sender over ZMod 5.
 example (x : (i : Fin 2) → OTIn (ZMod 5) i) :
@@ -101,6 +99,77 @@ example (b₀ b₁ : ZMod 5) (S : ProbComp (Bool × (ZMod 5 → ProbComp (ZMod 5
         (ProbComp.eval (ddhOTUncheckedIdealGame S)) : ℝ) := by
   simpa [zmod5_card] using
     ddhOTUnchecked_malicious_receiver_advantage (1 : ZMod 5) 5 b₀ b₁ S
+
+-- Non-degenerate sender-coin sampling excludes `a = 0` and `rᵢ + a * sᵢ = 0` with probability `1`
+-- for every modulus `1 < q`.
+example {q : ℕ} [NeZero q] (hq : 1 < q) :
+    ((ProbComp.eval (sampleDDHOTSenderCoins q)).map DDHOTSenderCoins.exponent) 0 = 0 ∧
+    ((ProbComp.eval (sampleDDHOTSenderCoins q)).map
+      fun c => c.coinR₀ + c.exponent * c.coinS₀) 0 = 0 ∧
+    ((ProbComp.eval (sampleDDHOTSenderCoins q)).map
+      fun c => c.coinR₁ + c.exponent * c.coinS₁) 0 = 0 := by
+  refine ⟨(PMF.apply_eq_zero_iff _ _).2 fun h => ?_,
+    (PMF.apply_eq_zero_iff _ _).2 fun h => ?_,
+    (PMF.apply_eq_zero_iff _ _).2 fun h => ?_⟩
+  · obtain ⟨c, hc, hc0⟩ := (PMF.mem_support_map_iff _ _ _).1 h
+    exact ((mem_support_sampleDDHOTSenderCoins.1 hc).resolve_left (by omega)).1 hc0
+  · obtain ⟨c, hc, hc0⟩ := (PMF.mem_support_map_iff _ _ _).1 h
+    exact ((mem_support_sampleDDHOTSenderCoins.1 hc).resolve_left (by omega)).2.1 hc0
+  · obtain ⟨c, hc, hc0⟩ := (PMF.mem_support_map_iff _ _ _).1 h
+    exact ((mem_support_sampleDDHOTSenderCoins.1 hc).resolve_left (by omega)).2.2 hc0
+
+-- `sampleNonzeroZMod q` lies within statistical distance `1 / q` of `PMF.uniformOfFintype (ZMod q)`
+-- for `1 < q`, directly via `Probability.PMF.closeTo_uniformOfFintype_map_of_injective`.
+example {q : ℕ} [NeZero q] (hq : 1 < q) :
+    CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval (sampleNonzeroZMod q))
+      ((1 : ENNReal) / q) := by
+  have hinj : Function.Injective fun i : Fin (q - 2 + 1) => ((i.val + 1 : ℕ) : ZMod q) := by
+    intro i j hij
+    have hval := congrArg ZMod.val hij
+    rw [ZMod.val_natCast_of_lt (by omega), ZMod.val_natCast_of_lt (by omega)] at hval
+    exact Fin.ext (by omega)
+  have hclose := Probability.PMF.closeTo_uniformOfFintype_map_of_injective hinj
+  have hsub : Fintype.card (ZMod q) - Fintype.card (Fin (q - 2 + 1)) = 1 := by
+    rw [ZMod.card, Fintype.card_fin]
+    omega
+  rw [hsub, ZMod.card, Nat.cast_one] at hclose
+  simpa only [sampleNonzeroZMod, ProbComp.eval_map, ProbComp.eval_unifFin] using hclose
+
+-- Fail-closed Round 3 defense: `ddhOTSenderReply` returns `((0, 0), (0, 0))` whenever `1 < q` and
+-- either `c.exponent = 0` (blocking both the `u = 0` check bypass `(b₀ • g, (-b₀) • g)` and passive
+-- both-message recovery) or `c.coinR₀ + c.exponent * c.coinS₀ = 0` (blocking passive plaintext
+-- exposure even when `c.exponent ≠ 0`).
+example {G : Type} [AddCommGroup G] [DecidableEq G] {q : ℕ} [Module (ZMod q) G]
+    (hq : 1 < q) (g : G) (m : G × G) (c : DDHOTSenderCoins q) (w : G × G)
+    (hbad : c.exponent = 0 ∨ c.coinR₀ + c.exponent * c.coinS₀ = 0 ∨
+      c.coinR₁ + c.exponent * c.coinS₁ = 0) :
+    ddhOTSenderReply g m c w = ((0, 0), (0, 0)) := by
+  refine ddhOTSenderReply_eq_zero_of_invalid g m c w fun hvalid => ?_
+  rcases hvalid.resolve_left (by omega) with ⟨ha, hk₀, hk₁⟩
+  rcases hbad with h | h | h
+  · exact ha h
+  · exact hk₀ h
+  · exact hk₁ h
+
+-- Concrete `ZMod 5` witnesses: both `cZero = ⟨0, 1, 2, 3, 4⟩` and the all-nonzero degenerate tuple
+-- `cNonzero = ⟨2, 3, 1, 4, 2⟩` (`3 + 2 * 1 = 0`) lie outside the support of
+-- `sampleDDHOTSenderCoins 5` and cause `ddhOTSenderReply` to fail closed to `((0, 0), (0, 0))`.
+example :
+    let cZero : DDHOTSenderCoins 5 := ⟨0, 1, 2, 3, 4⟩
+    let cNonzero : DDHOTSenderCoins 5 := ⟨2, 3, 1, 4, 2⟩
+    cZero ∉ (ProbComp.eval (sampleDDHOTSenderCoins 5)).support ∧
+    cNonzero ∉ (ProbComp.eval (sampleDDHOTSenderCoins 5)).support ∧
+    ddhOTSenderReply (1 : ZMod 5) (3, 4) cZero
+      (ddhOTAttackMsg (1 : ZMod 5) (2 : ZMod 5) (3 : ZMod 5)) = ((0, 0), (0, 0)) ∧
+    ddhOTSenderReply (1 : ZMod 5) (3, 4) cZero
+      (ddhOTReceiverMsg (1 : ZMod 5) false (2 : ZMod 5) (cZero.exponent • (1 : ZMod 5))) =
+      ((0, 0), (0, 0)) ∧
+    ddhOTSenderReply (1 : ZMod 5) (3, 4) cNonzero
+      (ddhOTReceiverMsg (1 : ZMod 5) true (1 : ZMod 5) (cNonzero.exponent • (1 : ZMod 5))) =
+      ((0, 0), (0, 0)) := by
+  refine ⟨fun h => ?_, fun h => ?_, by decide, by decide, by decide⟩
+  · exact absurd (mem_support_sampleDDHOTSenderCoins.1 h) (by decide)
+  · exact absurd (mem_support_sampleDDHOTSenderCoins.1 h) (by decide)
 
 end CslibFrontierTests.Crypto.DDHOT
 

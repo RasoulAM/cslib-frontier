@@ -8,6 +8,8 @@ module
 -- upstream: local-only (test)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
+import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
+import CslibFrontier.Crypto.Computational.DiffieHellman.WithKey.ControlConcrete
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Protocols.MPC.DDHOT.Concrete
 import CslibFrontier.Crypto.Protocols.MPC.EmptyCoalitionConcrete
@@ -31,10 +33,14 @@ hypotheses (zero `False` or uninstantiated computational assumptions):
    `compareEnvironment`.
 2. Explicit finite-group (`ZMod 7`) and Schnorr-group (`schnorrDecodableGroups`, `d23`) checks for
    `ddhOT_sender_indistinguishableWithin`, `ddhOT_receiver_indistinguishableWithin_of_reduction`,
+   `ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction` (with a fair-coin
+   `SampleNonzeroExp` approximate reduction over prime order `11`),
    `ddhOTUnchecked_malicious_not_indistinguishableWithin` (at `5 / 6 < 1 - 1 / 7`), and all four
    static coalitions (`∅`, `{0}`, `{1}`, `Finset.univ`) of `ddhOTProbFamily` (showing concrete
-   `≤ 1 / 4` at `n = 3` for `{0}` and `≤ 7 / 8` at `n = 4` for `{1}` against environments that
-   ignore DDH `candidateShared`).
+   `≤ 1 / 4` at `n = 3` for `{0}`, `≤ 7 / 8` at `n = 4` for `{1}`, and a genuine strict-PPT /
+   finite-control `WithinDDHControl` `hMap` witness for
+   `ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction` and
+   `ddhOTProbFamily_receiver_semiHonestWithin_of_reduction`).
 3. Discharged concrete `IKNP` security for `fun xs => xs.headD false` with `m _ = 1` at
    `1 ≤ k` (proving `CorrelationRobust.advantage = 0` for all distinguishers when `1 ≤ k`,
    contrast at `k = 0` with advantage `1 / 2`, finite-control `WithinCRControl` /
@@ -130,8 +136,9 @@ private theorem not_semiHonestWithin_send_false :
 
 /-! ### 2. Discharged concrete `DDHOT` bounds & malicious separation -/
 
-/-- `0`-error sender privacy of `ddhOTProtocol` on `(ZMod 7, 1, 7)` against a concrete
-non-constant distinguisher inspecting the sender's second input message. -/
+/-- `0`-error receiver privacy (security against a semi-honest corrupted sender `{0}`) of
+`ddhOTProtocol` on `(ZMod 7, 1, 7)` against a concrete non-constant distinguisher inspecting the
+sender's second input message. -/
 private theorem ddhOT_zmod7_sender_concrete :
     let x : ∀ _ : ℕ, (i : Fin 2) → OTIn (ZMod 7) i :=
       fun _ => Fin.cases ((1, 2) : ZMod 7 × ZMod 7) (fun _ => false)
@@ -165,6 +172,49 @@ private def ignoresUnchosenOTBranch
     D k (singletonView (ddhOTReceiverViewWith (x k 1) b u (p₀, p₁)), otOutputs (x k)) =
       D k (singletonView (ddhOTReceiverViewWith (x k 1) b u modReply), otOutputs (x k))
 
+/-- Any fixed-group DDH distinguisher ignoring the third input `w` has `0` DDH advantage. -/
+private theorem ddh_fixed_indistinguishableWithin_ignoreShared {G : Type} [AddCommGroup G]
+    (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G] :
+    Game.IndistinguishableWithin
+      (fun (A : ℕ → G → G → G → ProbComp Bool) k => ProbComp.eval (ddhRealExperiment q g (A k)))
+      (fun A k => ProbComp.eval (ddhRandomExperiment q g (A k)))
+      (fun _ (_ : Unit) A => ∀ k a₁ a₂ w₁ w₂, A k a₁ a₂ w₁ = A k a₁ a₂ w₂) (fun _ _ => 0) := by
+  intro n _ A hA
+  have heq : ProbComp.eval (ddhRealExperiment q g (A n)) =
+      ProbComp.eval (ddhRandomExperiment q g (A n)) := by
+    simp only [ddhRealExperiment, ddhRandomExperiment, ProbComp.eval_bind, ProbComp.eval_uniform]
+    refine congrArg (PMF.bind _) (funext fun a => congrArg (PMF.bind _) (funext fun b => ?_))
+    have hinner : (fun c : ZMod q => ProbComp.eval (A n (a • g) (b • g) (c • g))) =
+        fun _ => ProbComp.eval (A n (a • g) (b • g) 0) :=
+      funext fun c => congrArg ProbComp.eval (hA n (a • g) (b • g) (c • g) 0)
+    rw [hinner, PMF.bind_const, hA n (a • g) (b • g) ((a * b) • g) 0]
+  change Game.advantage (ProbComp.eval (ddhRealExperiment q g (A n)))
+    (ProbComp.eval (ddhRandomExperiment q g (A n))) ≤ 0
+  rw [heq, Game.advantage_self]
+
+/-- Any `PrimeOrderGroupFamily` DDH distinguisher ignoring `candidateShared` on `(setup n).support`
+has `0` DDH advantage. -/
+private theorem ddh_family_indistinguishableWithin_ignoreShared {Resource : Type*}
+    (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
+    (Within : ℕ → Resource → F.DDHDistinguisher → Prop)
+    (hign : ∀ n r D, Within n r D →
+      ∀ d, d ∈ (setup n).support → ∀ a₁ a₂ w₁ w₂, D n d a₁ a₂ w₁ = D n d a₁ a₂ w₂) :
+    Game.IndistinguishableWithin (F.ddhRealGame setup) (F.ddhRandomGame setup)
+      Within (fun _ _ => 0) := by
+  intro n r D hD
+  have heq : F.ddhRealGame setup D n = F.ddhRandomGame setup D n := by
+    simp only [ddhRealGame_eq, ddhRandomGame_eq, Game.withSetup, eval_ddhRealExperiment,
+      eval_ddhRandomExperiment]
+    refine PMF.bind_congr_on_support (setup n) _ _ fun d hd =>
+      congrArg (PMF.bind _) (funext fun a => congrArg (PMF.bind _) (funext fun b => ?_))
+    have hinner :
+        (fun c : ZMod (F.order d) =>
+          ProbComp.eval (D n d (a • F.generator d) (b • F.generator d) (c • F.generator d))) =
+        fun _ => ProbComp.eval (D n d (a • F.generator d) (b • F.generator d) 0) :=
+      funext fun c => congrArg ProbComp.eval (hign n r D hD d hd _ _ _ 0)
+    rw [hinner, PMF.bind_const, hign n r D hD d hd _ _ _ 0]
+  rw [heq, Game.advantage_self]
+
 /-- Discharged `ddhOT_receiver_indistinguishableWithin_of_reduction` on `(ZMod 7, 1, 7)` for every
 distinguisher satisfying `ignoresUnchosenOTBranch`, together with a non-constant witness reading the
 receiver's received public element `u`. -/
@@ -175,7 +225,7 @@ private theorem ddhOT_zmod7_receiver_discharged :
         ((i : ({1} : Finset (Fin 2))) →
           PartyView (OTIn (ZMod 7)) (DDHOTCoins 7) (ddhOTSchedule (ZMod 7)) i) ×
         ((i : Fin 2) → OTOut (ZMod 7) i) → ProbComp Bool :=
-      fun _ r => pure (decide ((r.1 ⟨1, Finset.mem_singleton_self 1⟩).received.1 rfl = 0))
+      fun _ r => pure (decide ((r.1 ⟨1, Finset.mem_singleton_self 1⟩).received.1 rfl = 1))
     ignoresUnchosenOTBranch x 0 () D₀ ∧
       Game.IndistinguishableWithin
         (composeOuterIdealGame (fun _ => otFunctionality (ZMod 7)) (fun _ => {1})
@@ -187,41 +237,24 @@ private theorem ddhOT_zmod7_receiver_discharged :
   refine ⟨fun k b u p₀ p₁ c' => by
     dsimp only [D₀, singletonView, ddhOTReceiverViewWith]
     rfl, ?_⟩
-  let WithinDDH : ℕ → Unit → (∀ _ : ℕ, ZMod 7 → ZMod 7 → ZMod 7 → ProbComp Bool) → Prop :=
-    fun _ _ A => ∀ k a₁ a₂ w₁ w₂, A k a₁ a₂ w₁ = A k a₁ a₂ w₂
-  have hDDH :
-      Game.IndistinguishableWithin
-        (fun A k => ProbComp.eval (ddhRealExperiment 7 (1 : ZMod 7) (A k)))
-        (fun A k => ProbComp.eval (ddhRandomExperiment 7 (1 : ZMod 7) (A k)))
-        WithinDDH (fun _ _ => 0) := by
-    intro n _ A hA
-    have heq :
-        ProbComp.eval (ddhRealExperiment 7 (1 : ZMod 7) (A n)) =
-          ProbComp.eval (ddhRandomExperiment 7 (1 : ZMod 7) (A n)) := by
-      simp only [ddhRealExperiment, ddhRandomExperiment, ProbComp.eval_bind,
-        ProbComp.eval_uniform]
-      refine congrArg (PMF.bind _) (funext fun a => congrArg (PMF.bind _) (funext fun b => ?_))
-      have hinner :
-          (fun c : ZMod 7 => ProbComp.eval (A n (a • 1) (b • 1) (c • 1))) =
-            fun _ => ProbComp.eval (A n (a • 1) (b • 1) 0) :=
-        funext fun c => congrArg ProbComp.eval (hA n (a • 1) (b • 1) (c • 1) 0)
-      rw [hinner, PMF.bind_const, hA n (a • 1) (b • 1) ((a * b) • 1) 0]
-    change Game.advantage (ProbComp.eval (ddhRealExperiment 7 1 (A n)))
-      (ProbComp.eval (ddhRandomExperiment 7 1 (A n))) ≤ 0
-    rw [heq, Game.advantage_self]
   refine ddhOT_receiver_indistinguishableWithin_of_reduction (fun _ => ZMod 7) (fun _ => 1)
-    (fun _ => 7) (fun _ y => ⟨y, by simp⟩) x (ignoresUnchosenOTBranch x) WithinDDH
-    (fun _ r => r) (fun _ _ => 0) hDDH fun n _ D hD k a₁ a₂ w₁ w₂ => ?_
-  simp only [ddhOTReduction, ddhOTReductionOf, ddhOTReductionWithCoinsOf]
-  refine congrArg (Bind.bind _) (funext fun b => congrArg (Bind.bind _) (funext fun r =>
-    congrArg (Bind.bind _) (funext fun s => ?_)))
+    (fun _ => 7) (fun _ y => ⟨y, by simp⟩) x (ignoresUnchosenOTBranch x)
+    (fun _ (_ : Unit) A => ∀ k a₁ a₂ w₁ w₂, A k a₁ a₂ w₁ = A k a₁ a₂ w₂)
+    (fun _ r => r) (fun _ _ => 0) (ddh_fixed_indistinguishableWithin_ignoreShared (1 : ZMod 7) 7)
+    fun n _ D hD k a₁ a₂ w₁ w₂ => ?_
+  simp only [ddhOTReduction, ddhOTReductionWithCoinsOf]
+  refine congrArg (Bind.bind _) (funext fun s₁ => congrArg (Bind.bind _) (funext fun s₂ =>
+    congrArg (Bind.bind _) (funext fun b => congrArg (Bind.bind _) (funext fun k_ch => ?_))))
+  let u₁ : ZMod 7 := a₁ + s₁ • (1 : ZMod 7)
+  let u'₁ : ZMod 7 := a₂ + s₂ • (1 : ZMod 7)
+  let e : ZMod 7 := k_ch • (1 : ZMod 7) + (0 : ZMod 7) • u₁
   cases hσ : x k 1
-  · let e : ZMod 7 := r • 1 + s • a₁
-    simpa [hσ, e] using hD k b a₁ (e, b • e + (x k 0).1) (a₂, w₁ - b • a₂ + (x k 0).2)
-      (w₂ - b • a₂ + (x k 0).2)
-  · let e : ZMod 7 := r • 1 + s • a₁
-    simpa [hσ, e] using hD k b a₁ (a₂, w₁ - b • a₂ + (x k 0).1) (e, b • e + (x k 0).2)
-      (w₂ - b • a₂ + (x k 0).1)
+  · simpa [hσ, u₁, u'₁, e] using hD k b u₁ (e, b • e + (x k 0).1)
+      (u'₁, w₁ + s₁ • a₂ + s₂ • u₁ - b • u'₁ + (x k 0).2)
+      (w₂ + s₁ • a₂ + s₂ • u₁ - b • u'₁ + (x k 0).2)
+  · simpa [hσ, u₁, u'₁, e] using hD k b u₁
+      (u'₁, w₁ + s₁ • a₂ + s₂ • u₁ - b • u'₁ + (x k 0).1) (e, b • e + (x k 0).2)
+      (w₂ + s₁ • a₂ + s₂ • u₁ - b • u'₁ + (x k 0).1)
 
 /-- `ddhOTUncheckedProtocol` over `ZMod 7` separates every malicious simulator below
 `5 / 6 < 1 - (7 : ℝ)⁻¹` (concrete instance `(b₀, b₁) = (1, 2)` and fixed dummy simulator). -/
@@ -288,22 +321,8 @@ private theorem ddhOTProbFamily_d23_all_coalitions :
     sg.ddhOTProbFamily_univ_semiHonestWithin setup (fun _ _ _ => True), ?_⟩
   let WithinDDH : ℕ → Unit → sg.DDHDistinguisher → Prop :=
     fun _ _ D => ∀ n d, d ∈ (setup n).support → ∀ a₁ a₂ w₁ w₂, D n d a₁ a₂ w₁ = D n d a₁ a₂ w₂
-  have hDDH : Game.IndistinguishableWithin (sg.ddhRealGame setup) (sg.ddhRandomGame setup)
-      WithinDDH (fun _ _ => 0) := by
-    intro n _ D hD
-    have heq : sg.ddhRealGame setup D n = sg.ddhRandomGame setup D n := by
-      simp only [ddhRealGame_eq, ddhRandomGame_eq, Game.withSetup, eval_ddhRealExperiment,
-        eval_ddhRandomExperiment]
-      refine PMF.bind_congr_on_support (setup n) _ _ fun d hd =>
-        congrArg (PMF.bind _) (funext fun a =>
-          congrArg (PMF.bind _) (funext fun b => ?_))
-      have hinner :
-          (fun c : ZMod (sg.order d) =>
-            ProbComp.eval (D n d (a • sg.generator d) (b • sg.generator d) (c • sg.generator d))) =
-          fun _ => ProbComp.eval (D n d (a • sg.generator d) (b • sg.generator d) 0) :=
-        funext fun c => congrArg ProbComp.eval (hD n d hd _ _ _ 0)
-      rw [hinner, PMF.bind_const, hD n d hd _ _ _ 0]
-    rw [heq, Game.advantage_self]
+  have hDDH := ddh_family_indistinguishableWithin_ignoreShared sg setup WithinDDH
+    fun n _ D hD => hD n
   have hrecv := sg.ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction setup
     (WithinOT := fun _ (_ : Unit) Z => Z = constRecvEnv) (WithinDDH := WithinDDH)
     (fun _ r => r) hDDH fun _ _ Z hZ k d hd a₁ a₂ w₁ w₂ => by
@@ -311,6 +330,162 @@ private theorem ddhOTProbFamily_d23_all_coalitions :
       simp only [ddhOTReceiverToDDHDistinguisher, hd, ↓reduceDIte, ddhOTReductionWithCoinsOf,
         constRecvEnv]
   exact ⟨sg.ddhOTReceiverSimProb, (hrecv 4 () constRecvEnv rfl).trans (by norm_num)⟩
+
+/-- For a prime-order group `sg.Carrier d`, `sampleNonzeroZMod (sg.order d)` has the exact law of
+uniform units `(ZMod (sg.order d))ˣ` cast into `ZMod (sg.order d)`. -/
+private theorem eval_sampleNonzeroZMod_eq_units (d : sg.Desc) :
+    ProbComp.eval (sampleNonzeroZMod (sg.order d)) =
+      (PMF.uniformOfFintype (ZMod (sg.order d))ˣ).map Units.val := by
+  have hprime : (sg.order d).Prime := sg.prime_order d
+  have : Fact (sg.order d).Prime := ⟨hprime⟩
+  ext k
+  rw [eval_sampleNonzeroZMod_apply hprime.one_lt, PMF.map_apply]
+  by_cases hk : k = 0
+  · subst hk
+    simp only [↓reduceIte]
+    exact (tsum_eq_zero_iff.mpr fun u => ite_eq_right fun h => u.ne_zero h.symm).symm
+  · rw [ite_eq_right hk, tsum_eq_single (Units.mk0 k hk)]
+    · simp only [Units.val_mk0, ↓reduceIte, PMF.uniformOfFintype_apply, ZMod.card_units_eq_totient,
+        Nat.totient_prime hprime]
+    · intro u hu
+      exact ite_eq_right fun h => hu (Units.ext h.symm)
+
+/-- In a prime-order group `sg.Carrier d`, `a • sg.generator d = 0` holds iff `a = 0`, so
+`ddhOTRerandShift` draws directly from `sampleNonzeroZMod` when `u = 0` and returns `0` otherwise.
+-/
+private theorem eval_ddhOTRerandShift_prime (d : sg.Desc) (u : sg.Carrier d) :
+    ProbComp.eval (ddhOTRerandShift (sg.generator d) (sg.order d) u) =
+      if u = 0 then ProbComp.eval (sampleNonzeroZMod (sg.order d)) else PMF.pure 0 := by
+  have h1 : 1 < sg.order d := (sg.prime_order d).one_lt
+  by_cases hu : u = 0
+  · simp only [ddhOTRerandShift, h1, hu, and_self, ↓reduceIte, ProbComp.eval_bind,
+      ProbComp.eval_uniform]
+    have hsub : ∀ t : {a : ZMod (sg.order d) // a • sg.generator d = 0}, t.val = 0 := fun t =>
+      sg.smul_generator_injective d (t.property.trans (zero_smul _ _).symm)
+    have hconst : (fun t : {a : ZMod (sg.order d) // a • sg.generator d = 0} =>
+        ProbComp.eval (if t.val = 0 then sampleNonzeroZMod (sg.order d) else pure 0)) =
+        fun _ => ProbComp.eval (sampleNonzeroZMod (sg.order d)) :=
+      funext fun t => by simp only [hsub t, ↓reduceIte]
+    rw [hconst, PMF.bind_const]
+  · simp only [ddhOTRerandShift, h1, hu, and_false, ↓reduceIte, ProbComp.eval_pure]
+
+-- Discharged `ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction` on `(sg.Carrier d23,
+-- sg.generator d23, sg.order d23)` (non-power-of-two prime order `11`) using a fair-coin
+-- approximate reduction built from `sg.familySampleNonzeroExp` and `sg.sampleExp`, giving concrete
+-- error `≤ 8 / 2 ^ n` (`≤ 1 / 2` at `n = 4`).
+example :
+    let G := sg.Carrier d23
+    let g := sg.generator d23
+    let q := sg.order d23
+    let x : ∀ _ : ℕ, (i : Fin 2) → OTIn G i :=
+      fun _ => Fin.cases (0, g) (fun _ => false)
+    let D₀ : ∀ _ : ℕ,
+        ((i : ({1} : Finset (Fin 2))) →
+          PartyView (OTIn G) (DDHOTCoins q) (ddhOTSchedule G) i) ×
+        ((i : Fin 2) → OTOut G i) → ProbComp Bool :=
+      fun _ r => pure (decide ((r.1 ⟨1, Finset.mem_singleton_self 1⟩).received.1 rfl = g))
+    Game.advantage
+      (composeOuterIdealGame (fun _ => otFunctionality G) (fun _ => {1})
+        (fun _ => ddhOTReceiverSim g q) x D₀ 4)
+      (composeOuterRealGame (fun _ => ddhOTProtocol g q) (fun _ => noOracleWorld)
+        (fun _ => {1}) x D₀ 4) ≤ 1 / 2 := by
+  intro G g q x D₀
+  let approxShift (k : ℕ) (u : G) : ProbComp (ZMod q) :=
+    if u = 0 then sg.familySampleNonzeroExp k d23 else pure 0
+  let red
+      (D : ∀ _ : ℕ,
+        ((i : ({1} : Finset (Fin 2))) →
+          PartyView (OTIn G) (DDHOTCoins q) (ddhOTSchedule G) i) ×
+        ((i : Fin 2) → OTOut G i) → ProbComp Bool)
+      (k : ℕ) (u u' w_ddh : G) : ProbComp Bool := do
+    let s₁ ← approxShift k u
+    let s₂ ← approxShift k u'
+    let b ← (Nat.cast : ℕ → ZMod q) <$> sg.sampleExp k d23
+    let k_ch ← sg.familySampleNonzeroExp k d23
+    ddhOTReductionWithCoinsOf g id (x k) (D k) b k_ch 0 (u + s₁ • g) (u' + s₂ • g)
+      (w_ddh + s₁ • u' + s₂ • (u + s₁ • g))
+  have hnzClose (n : ℕ) : Probability.CloseTo (ProbComp.eval (sg.familySampleNonzeroExp n d23))
+      (ProbComp.eval (sampleNonzeroZMod q)) (1 / 2 ^ n : ℝ≥0) :=
+    (eval_sampleNonzeroZMod_eq_units d23).symm ▸ (sg.closeTo_familySampleNonzeroExp n d23).symm
+  have hshiftClose (n : ℕ) (u : G) : Probability.CloseTo (ProbComp.eval (approxShift n u))
+      (ProbComp.eval (ddhOTRerandShift g q u)) (1 / 2 ^ n : ℝ≥0) := by
+    rw [eval_ddhOTRerandShift_prime d23 u]
+    by_cases hu : u = 0
+    · simpa only [approxShift, hu, ↓reduceIte] using hnzClose n
+    · simpa only [approxShift, hu, ↓reduceIte, ProbComp.eval_pure] using
+        (Probability.CloseTo.refl (PMF.pure (0 : ZMod q))).mono zero_le
+  have hbClose (n : ℕ) (f : ZMod q → Game) :
+      Probability.CloseTo ((ProbComp.eval ((Nat.cast : ℕ → ZMod q) <$> sg.sampleExp n d23)).bind f)
+        ((PMF.uniformOfFintype (ZMod q)).bind f) (1 / 2 ^ n : ℝ≥0) := by
+    rw [Game.closeTo_iff_advantage_le, ProbComp.eval_map, PMF.bind_map]
+    exact sg.advantage_bind_sampleExp_le n d23 f
+  have hClose : ∀ n (_ : Unit) D, D = D₀ → ∀ u v z,
+      Probability.CloseTo (ProbComp.eval (red D n u v z))
+        (ProbComp.eval ((ddhOTReduction g q (x n) (D n)) u v z)) (4 / 2 ^ n : ℝ≥0) := by
+    intro n _ D _ u v z
+    simp only [red, ddhOTReduction, ProbComp.eval_bind, ProbComp.eval_uniform]
+    have h4 : (4 / 2 ^ n : ℝ≥0) = 1 / 2 ^ n + (1 / 2 ^ n + (1 / 2 ^ n + 1 / 2 ^ n)) := by ring
+    rw [h4, ENNReal.coe_add, ENNReal.coe_add, ENNReal.coe_add]
+    refine (hshiftClose n u).bind fun s₁ _ => (hshiftClose n v).bind fun s₂ _ => ?_
+    exact (hbClose n _).trans (Probability.CloseTo.bind_right _ fun _ _ => (hnzClose n).bind_left _)
+  have hbound := ddhOT_receiver_indistinguishableWithin_of_closeTo_reduction
+    (fun _ => G) (fun _ => g) (fun _ => q) (fun _ => sg.smul_generator_surjective d23) x
+    (fun _ (_ : Unit) D => D = D₀)
+    (fun _ (_ : Unit) A => ∀ k a₁ a₂ w₁ w₂, A k a₁ a₂ w₁ = A k a₁ a₂ w₂)
+    red (fun _ r => r) (fun _ _ => 0) (fun n _ => 4 / 2 ^ n)
+    (ddh_fixed_indistinguishableWithin_ignoreShared g q)
+    (fun _ _ D hD k a₁ a₂ w₁ w₂ => by
+      subst hD
+      simp only [red, ddhOTReductionWithCoinsOf, D₀, singletonView, ddhOTReceiverViewWith]
+      rfl)
+    hClose
+  exact (hbound 4 () D₀ rfl).trans (by norm_num)
+
+/-- `constRecvEnv` is uniform strict PPT under `sg.ddhOTEncoding`. -/
+private theorem constRecvEnv_isPPT :
+    constRecvEnv.IsPPT sg.ddhOTEncoding where
+  choose := by
+    refine (isPPTOn_encSupportedDesc_of_total (ComputableInPolyTime.isPPTOn
+      (f := fun p : ℕ × sg.Desc =>
+        ((fun i => sg.ddhOTEncoding.input.rep p.1 p.2 i
+          (Fin.cases (motive := fun i => OTIn (sg.Carrier p.2) i)
+            (0, sg.generator p.2) (fun _ => false) i)), ([] : List Bool)))
+      ((ComputableInPolyTime.dpi fun i => ?_).prod (.const [])))).congr fun _ => rfl
+    refine Fin.cases ?_ (fun j => Fin.cases ?_ (fun k => k.elim0) j) i
+    · exact (computableInPolyTime_encode_zero (d := fun p : ℕ × sg.Desc => p.2) (by fun_prop)).prod
+        (computableInPolyTime_encode_generator (d := fun p : ℕ × sg.Desc => p.2) (by fun_prop))
+    · exact ComputableInPolyTime.const false
+  guess := (ComputableInPolyTime.const true).isPPTOn
+
+-- Genuine fair-coin strict-PPT / finite-control `WithinDDHControl` `hMap` witness discharging
+-- both `ddhOTProbFamily_receiver_indistinguishableWithin_of_reduction` and
+-- `ddhOTProbFamily_receiver_semiHonestWithin_of_reduction` over `(sg, d23)` with a real
+-- polynomially bounded `ControlTime.ControlProfile` (reusing
+-- `sg.isPPT_ddhOTReceiverToDDHDistinguisher` and
+-- `ControlTime.exists_withinControlProfile_of_isPPTOn`).
+example :
+    let setup : ℕ → PMF sg.Desc := fun _ => PMF.pure d23
+    ∃ B : ControlTime.ControlProfile, PolynomiallyBounded B.profile ∧
+      (∀ n, WithinDDHControl sg n B (sg.ddhOTReceiverToDDHDistinguisher setup constRecvEnv)) ∧
+      sg.ddhOTProbFamily.SemiHonestWithin (fun _ _ => noOracleWorld)
+        (fun _ d => otFunctionality (sg.Carrier d)) setup {1} sg.ddhOTEncoding
+        (fun _ (_ : Unit) Z => Z = constRecvEnv) (fun n _ => 14 / 2 ^ n) := by
+  intro setup
+  obtain ⟨B, hpoly, hB⟩ := ControlTime.exists_withinControlProfile_of_isPPTOn
+    (sg.isPPT_ddhOTReceiverToDDHDistinguisher constRecvEnv_isPPT)
+  let WithinDDH : ℕ → ControlTime.ControlProfile → sg.DDHDistinguisher → Prop :=
+    fun n b D => WithinDDHControl sg n b D ∧
+      ∀ d, d ∈ (setup n).support → ∀ a₁ a₂ w₁ w₂, D n d a₁ a₂ w₁ = D n d a₁ a₂ w₂
+  have hDDH := ddh_family_indistinguishableWithin_ignoreShared sg setup WithinDDH
+    fun _ _ _ hD => hD.2
+  have hSH := sg.ddhOTProbFamily_receiver_semiHonestWithin_of_reduction setup
+    (WithinOT := fun _ (_ : Unit) Z => Z = constRecvEnv) (WithinDDH := WithinDDH)
+    (fun _ _ => B) hDDH fun n _ Z hZ => by
+      subst hZ
+      refine ⟨hB n, fun d hd a₁ a₂ w₁ w₂ => ?_⟩
+      simp only [ddhOTReceiverToDDHDistinguisher, hd, ↓reduceDIte, ddhOTReductionWithCoinsOf,
+        constRecvEnv]
+  exact ⟨B, hpoly, hB, by simpa only [zero_add] using hSH⟩
 
 /-! ### 3. Discharged concrete `IKNP` bounds and `k = 0` vs `1 ≤ k` threshold -/
 

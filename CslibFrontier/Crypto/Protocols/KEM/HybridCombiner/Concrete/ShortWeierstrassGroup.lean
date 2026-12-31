@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Primitives.Curves.ShortWeierstrassRaw
 public import CslibFrontier.Crypto.Primitives.Curves.ShortWeierstrassSEC1
 public import CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.NominalGroup
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+public import CslibFrontier.Probability.Uniform.NonzeroZMod
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PowMod
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.RealizePPT
@@ -25,9 +26,10 @@ This module provides curve-independent building blocks shared by the concrete NI
 NIST P-384 `NominalGroup` and `EncodedGapDH` adapters ([ConnollyBarnes2026], Section 3.1.1;
 [ConnollyBarnesGrubbs2026], PR `#130` Sections 4.2 and 6.1.3):
 
-* **Computable uniform nonzero-scalar sampling**: `sampleNonzeroZMod` (avoiding `Fintype`
-  enumeration on 256/384-bit `ZMod` moduli), complementing `FixedBytes.sample` /
-  `FixedBytes.sampleList` in `CslibFrontier.Crypto.Primitives.ByteString.Uniform`.
+* **Computable uniform nonzero-scalar sampling**: reuses `Cslib.Probability.sampleNonzeroZMod`
+  from `CslibFrontier.Probability.Uniform.NonzeroZMod` (avoiding `Fintype` enumeration on
+  256/384-bit `ZMod` moduli), complementing `FixedBytes.sample` / `FixedBytes.sampleList` in
+  `CslibFrontier.Crypto.Primitives.ByteString.Uniform`.
 * **Unified `k`-chunk big-endian rejection sampling**: `tryScalarChunk`, `rejectSampleChunks`, and
   `rejectSample k m n` (instantiated at `k = 1, m = 48` for P-384 and `k = 4, m = 32` for P-256),
   with exact failure probability `((256 ^ m - (n - 1)) / 256 ^ m) ^ k` (`rejectSample_pmf_none`)
@@ -43,8 +45,6 @@ NIST P-384 `NominalGroup` and `EncodedGapDH` adapters ([ConnollyBarnes2026], Sec
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.sampleNonzeroZMod`: computable uniform
-  nonzero `ZMod` sampler.
 * `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.tryScalarChunk`,
   `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.rejectSampleChunks`,
   `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.rejectSample`: `k`-chunk big-endian
@@ -56,9 +56,6 @@ NIST P-384 `NominalGroup` and `EncodedGapDH` adapters ([ConnollyBarnes2026], Sec
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.eval_sampleNonzeroZMod_apply`,
-  `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.mem_support_sampleNonzeroZMod_iff`:
-  exact point-mass and support laws for nonzero-scalar sampling.
 * `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.rejectSample_pmf_none`,
   `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.closeTo_rejectSample`,
   `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.ratio_lt_inv_two_pow`: exact `k`-chunk
@@ -87,64 +84,6 @@ namespace Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete
 open Cslib Cslib.Crypto Cslib.Crypto.ShortWeierstrassRaw Cslib.Crypto.ShortWeierstrassSEC1
 open Cslib.Probability Turing.MultiTapeTM
 open scoped ENNReal NNReal
-
-/-! ### Computable Uniform Nonzero-Scalar Sampler -/
-
-/-- Computable uniform sampler for nonzero scalars in `ZMod n` (`1 ≤ k < n`), built directly from
-`ProbComp.unifFin (n - 2)` so large moduli never enumerate `ZMod.fintype`. -/
-@[expose] def sampleNonzeroZMod (n : ℕ) : ProbComp (ZMod n) :=
-  (fun i : Fin (n - 2 + 1) => ((i.val + 1 : ℕ) : ZMod n)) <$> ProbComp.unifFin (n - 2)
-
-private theorem natCast_succ_ne_zero {n : ℕ} {i : Fin (n - 2 + 1)} (hn : 1 < n) :
-    ((i.val + 1 : ℕ) : ZMod n) ≠ 0 := by
-  have _ : NeZero n := ⟨by omega⟩
-  intro hz
-  have hval := congrArg ZMod.val hz
-  rw [ZMod.val_natCast_of_lt (by omega), ZMod.val_zero] at hval
-  omega
-
-/-- Exact point-mass probability of `sampleNonzeroZMod n` on `ZMod n` (for `1 < n`):
-`0` at `0` and `(n - 1)⁻¹` on every nonzero scalar. -/
-theorem eval_sampleNonzeroZMod_apply {n : ℕ} (hn : 1 < n) (k : ZMod n) :
-    (ProbComp.eval (sampleNonzeroZMod n) k).toNNReal =
-      if k = 0 then 0 else ((n - 1 : ℕ) : ℝ≥0)⁻¹ := by
-  have _ : NeZero n := ⟨by omega⟩
-  have henn : ProbComp.eval (sampleNonzeroZMod n) k =
-      if k = 0 then 0 else ((n - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
-    simp only [sampleNonzeroZMod, ProbComp.eval_map, ProbComp.eval_unifFin, PMF.map_apply,
-      PMF.uniformOfFintype_apply, Fintype.card_fin]
-    split_ifs with hk
-    · subst hk
-      exact tsum_eq_zero_iff.mpr fun i => ite_eq_right_iff.mpr fun h =>
-        absurd h.symm (natCast_succ_ne_zero hn)
-    · have hkpos : 0 < k.val := Nat.pos_of_ne_zero (mt (ZMod.val_eq_zero k).mp hk)
-      have hklt : k.val < n := ZMod.val_lt k
-      let i₀ : Fin (n - 2 + 1) := ⟨k.val - 1, by omega⟩
-      rw [tsum_eq_single i₀]
-      · have hi₀ : k = ((i₀.val + 1 : ℕ) : ZMod n) := by
-          simp only [i₀, Nat.sub_add_cancel hkpos, ZMod.natCast_zmod_val]
-        rw [ite_eq_left_iff.mpr (fun h => absurd hi₀ h), show n - 2 + 1 = n - 1 by omega]
-      · intro i hi
-        refine ite_eq_right_iff.mpr fun heq => absurd (Fin.ext ?_) hi
-        have hval := congrArg ZMod.val heq
-        rw [ZMod.val_natCast_of_lt (by omega)] at hval
-        dsimp only [i₀]
-        omega
-  rw [henn]
-  split_ifs
-  · rfl
-  · ennreal_to_nnreal
-
-/-- The support of `sampleNonzeroZMod n` consists of all nonzero elements of `ZMod n`
-(for `1 < n`). -/
-theorem mem_support_sampleNonzeroZMod_iff {n : ℕ} (hn : 1 < n) (k : ZMod n) :
-    k ∈ (ProbComp.eval (sampleNonzeroZMod n)).support ↔ k ≠ 0 := by
-  rw [PMF.mem_support_iff, ← ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
-    eval_sampleNonzeroZMod_apply hn]
-  split_ifs with hk
-  · simp [hk]
-  · exact ⟨fun _ => hk, fun _ =>
-      ENNReal.coe_ne_zero.mpr (inv_ne_zero (Nat.cast_ne_zero.mpr (by omega)))⟩
 
 /-! ### Unified `k`-Chunk Big-Endian Rejection Sampling and `CloseTo` Bounds -/
 
@@ -430,13 +369,11 @@ private theorem closeTo_of_le_some_and_none {n : ℕ} (hn : 1 < n)
       | some k =>
         rw [ProbComp.eval_map, PMF.map_apply, tsum_eq_single k (fun _ hx => by simp [Ne.symm hx])]
         simp only [↓reduceIte]
-        rw [← ENNReal.coe_toNNReal (PMF.apply_ne_top (ProbComp.eval (sampleNonzeroZMod n)) k),
-          eval_sampleNonzeroZMod_apply hn]
+        rw [eval_sampleNonzeroZMod_apply hn]
         split_ifs with hz
         · subst hz
-          simp [h0]
-        · rw [ENNReal.coe_inv (Nat.cast_ne_zero.mpr (by omega)), ENNReal.coe_natCast]
-          exact hk k hz
+          simp only [h0, le_refl]
+        · exact hk k hz
   rw [PMF.toOuterMeasure_apply_singleton] at hc
   exact hc.mono hnone
 

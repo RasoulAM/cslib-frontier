@@ -173,7 +173,7 @@ theorem advantage_bind_ddhOTReceiverSimProb_le (n : ℕ) (d : F.Desc)
   pmf_hoist (occ := 3) (ProbComp.eval (F.sampleExpBits n d))
   peel_binds bBits
   rw [Game.advantage_comm]
-  simpa only [sampleDDHOTSenderBitCoins, DDHOTSenderBitCoins.toSenderCoins, sampleDDHOTSenderCoins,
+  simpa only [sampleDDHOTSenderBitCoins, DDHOTSenderBitCoins.toSenderCoins,
     sampleDDHOTSenderCoinsWith, ProbComp.eval_uniform, pmf_norm] using
     F.advantage_bind_sampleDDHOTSenderBitCoins_le n d fun ⟨a, r, s, k', c⟩ =>
       k (ddhOTReceiverSimWithCoinsOf (C₀ := DDHOTSenderBitCoins) (F.generator d)
@@ -466,12 +466,12 @@ theorem idealJoint_ddhOTProb_univ (n : ℕ) (d : F.Desc)
 
 /-! ### Security -/
 
-/-- **Concrete statistical sender security of `ddhOTProbFamily`**: against a corrupted sender
-(`{0}`), every environment `Z`—with no running-time bound and no computational assumption—has
-advantage at most `2 / 2 ^ n` between the fair-coin real game and the ideal game with
-`ddhOTSenderSimProb` (`1 / 2 ^ n` from the honest receiver's `sampleExpBits` draw plus `1 / 2 ^ n`
-from the simulator's `bBits` draw, while the sender's five raw bit strings are drawn from the exact
-same law in both games). -/
+/-- **Concrete statistical receiver privacy (security against a corrupted sender `{0}`) of
+`ddhOTProbFamily`**: against a corrupted sender (`{0}`), every environment `Z` (with no
+running-time bound and no computational assumption) has advantage at most `2 / 2 ^ n` between the
+fair-coin real game and the ideal game with `ddhOTSenderSimProb` (`1 / 2 ^ n` from the honest
+receiver's `sampleExpBits` draw plus `1 / 2 ^ n` from the simulator's `bBits` draw, while the
+sender's five raw bit strings are drawn from the exact same law in both games). -/
 theorem advantage_ddhOTProbSenderGame_le (setup : ℕ → PMF F.Desc)
     (Z : Environment F.ddhOTProbFamily setup {0}) (n : ℕ) :
     Game.advantage (F.ddhOTProbFamily.realGame (fun _ _ => noOracleWorld) setup {0} Z n)
@@ -638,8 +638,9 @@ theorem idealJoint_ddhOTProbSimAll_eq_realJoint_of_ne (F : PrimeOrderGroupFamily
     rw [ddhOTProbSimAll_empty]
     exact F.idealJoint_ddhOTProb_empty n d x
 
-/-- Pointwise statistical sender privacy of `F.ddhOTProbProtocol n d` (`≤ 2 / 2 ^ n`), derived
-directly from `F.advantage_ddhOTProbSenderGame_le`. -/
+/-- Pointwise statistical receiver privacy (security against a corrupted sender `{0}`) of
+`F.ddhOTProbProtocol n d` (`≤ 2 / 2 ^ n`), derived directly from
+`F.advantage_ddhOTProbSenderGame_le`. -/
 theorem semiHonestAdvantage_ddhOTProb_sender_le (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
     (x : (i : Fin 2) → OTIn (F.Carrier d) i)
     (D : ((i : ({0} : Finset (Fin 2))) →

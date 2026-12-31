@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.Finite
 public import CslibFrontier.Crypto.Protocols.MPC.Advantage
 public import CslibFrontier.Crypto.Protocols.MPC.BatchOT
 public import CslibFrontier.Crypto.Protocols.MPC.TwoParty
+public import CslibFrontier.Probability.Uniform.NonzeroZMod
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform.Translate
 import CslibFrontier.Tactic.GameHop
@@ -29,17 +30,18 @@ public element `g`, expressed as a two-party protocol `ddhOTProtocol` in
 Section 23.5.7, Figure 23.17; DDH-based oblivious transfer of this kind goes back to
 [NaorPinkas2001]. Its rounds are:
 
-1. **Round 1 (`.message 0 1 G`):** The sender (party `0`) samples `a : ZMod q` and sends
-   `u = a • g` to the receiver (party `1`).
+1. **Round 1 (`.message 0 1 G`):** The sender (party `0`) samples `a : ZMod q` (nonzero when
+   `1 < q`, via `sampleDDHOTSenderCoins`) and sends `u = a • g` to the receiver (party `1`).
 2. **Round 2 (`.message 1 0 (G × G)`):** The receiver samples `b : ZMod q`, sets `v = b • g`,
    and sends `(w₀, w₁) = if σ then (u - v, v) else (v, u - v)` so that the chosen branch key
    `w_σ = v` has known discrete logarithm `b`, the unchosen branch key `w_{1-σ} = u - v` has
    unknown discrete logarithm, and `w₀ + w₁ = u`.
-3. **Round 3 (`.message 0 1 ((G × G) × (G × G))`):** The sender checks `w₀ + w₁ = u`. If the check
-   holds, it encrypts each branch `i ∈ {0, 1}` with fresh randomization coins
+3. **Round 3 (`.message 0 1 ((G × G) × (G × G))`):** The sender checks `w₀ + w₁ = u` and sender
+   coin non-degeneracy (`ddhOTValidSenderCoins c`, i.e., `a ≠ 0` and `rᵢ + a * sᵢ ≠ 0` for
+   `1 < q`). If both hold, it encrypts each branch `i ∈ {0, 1}` with fresh randomization coins
    `(rᵢ, sᵢ) : ZMod q × ZMod q` via `ddhOTEncryptBranch g u wᵢ mᵢ rᵢ sᵢ a` (since the sender holds
    `a` with `u = a • g`, this equals ElGamal encryption under `wᵢ` with exponent `rᵢ + a * sᵢ`;
-   if the check fails, the sender sends zeros). The receiver decrypts its chosen ciphertext
+   if either check fails, the sender sends zeros). The receiver decrypts its chosen ciphertext
    `(e_σ, c_σ)` as `c_σ - b • e_σ`.
 
 ## Differences from Figure 23.17
@@ -52,9 +54,10 @@ Section 23.5.7, Figure 23.17; DDH-based oblivious transfer of this kind goes bac
 * Figure 23.17 has no check. Here the sender checks `w₀ + w₁ = u`, the additive form of the check
   in [BonehShoup2023], Section 23.5.7.3, Remark 23.6, and sends zeros instead of aborting when the
   check fails. `ddhOTUncheckedProtocol` omits the check.
-* The honest parties of `ddhOTProtocol` draw exact uniform exponents in `ZMod q`
-  (`sampleDDHOTSenderCoins` and the receiver's `ProbComp.uniform (ZMod q)`), and their views hold
-  these exponents. The source requires the parties' only random objects to be random bit strings,
+* The honest parties of `ddhOTProtocol` draw exact uniform non-degenerate sender coins
+  (`sampleDDHOTSenderCoins`, with `a ≠ 0` and `rᵢ + a * sᵢ ≠ 0` for `1 < q`) and exact uniform
+  receiver exponents (`ProbComp.uniform (ZMod q)`), and their views hold these exponents. The source
+  requires the parties' only random objects to be random bit strings,
   from which they derive values statistically indistinguishable from uniform ([BonehShoup2023],
   Section 23.5.7.2, "Further assumptions about randomness", p. 1059). No bounded-time fair-coin
   machine draws an exact uniform element of `ZMod q` when `q` is not a power of two;
@@ -69,45 +72,55 @@ Section 23.5.7, Figure 23.17; DDH-based oblivious transfer of this kind goes bac
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.MPC.DDHOTSenderCoins`,
-  `Cslib.Crypto.Protocols.MPC.sampleDDHOTSenderCoins`: the sender's five `ZMod q` coins and their
-  uniform sampler.
+  `Cslib.Crypto.Protocols.MPC.ddhOTValidSenderCoins`,
+  `Cslib.Crypto.Protocols.MPC.sampleDDHOTSenderCoins`: the sender's five `ZMod q` coins, the
+  non-degeneracy predicate (`a ≠ 0` and `rᵢ + a * sᵢ ≠ 0` for `1 < q`), and their uniform
+  non-degenerate sampler.
 * `Cslib.Crypto.Protocols.MPC.ddhOTSchedule`: the three-message point-to-point schedule.
 * `Cslib.Crypto.Protocols.MPC.ddhOTProtocolWith`, `Cslib.Crypto.Protocols.MPC.ddhOTProtocol`: the
   checked three-message DDH OT protocol, parameterized by party coin samplers and exponent
-  projections and specialized to exact uniform coins.
+  projections and specialized to non-degenerate sender coins (`sampleDDHOTSenderCoins`) with the
+  full checked reply `ddhOTSenderReply`.
 * `Cslib.Crypto.Protocols.MPC.ddhOTViewsWith`, `Cslib.Crypto.Protocols.MPC.ddhOTViews`: the pair of
-  party views produced by a run of `ddhOTProtocolWith` on given inputs and coins.
+  party views produced by a run of `ddhOTProtocolWith` or `ddhOTProtocol` on given inputs and coins.
 * `Cslib.Crypto.Protocols.MPC.ddhOTUncheckedProtocol`: the variant omitting the `w₀ + w₁ = u`
   check.
 * `Cslib.Crypto.Protocols.MPC.ddhOTSenderReplyOf`: the honest sender's Round 3 reply in a protocol
   along `ddhOTSchedule G`, for an arbitrary Round 2 message.
 * `Cslib.Crypto.Protocols.MPC.ddhOTSenderSim`, `Cslib.Crypto.Protocols.MPC.ddhOTReceiverSim`: the
-  semi-honest simulators for a corrupted sender (`{0}`) and a corrupted receiver (`{1}`), which
-  draw uniform coins and return `Cslib.Crypto.Protocols.MPC.ddhOTSenderSimWithCoins` and
+  semi-honest simulators for a corrupted sender (`{0}`) and a corrupted receiver (`{1}`), returning
+  `Cslib.Crypto.Protocols.MPC.ddhOTSenderSimWithCoins` and
   `Cslib.Crypto.Protocols.MPC.ddhOTReceiverSimWithCoins`.
-* `Cslib.Crypto.Protocols.MPC.ddhOTReductionWithCoins`, `Cslib.Crypto.Protocols.MPC.ddhOTReduction`:
-  the DDH reduction induced by a receiver distinguisher, on given coins and on uniform coins.
+* `Cslib.Crypto.Protocols.MPC.DDHOTExpSampler`,
+  `Cslib.Crypto.Protocols.MPC.ddhOTReductionWithCoins`, `Cslib.Crypto.Protocols.MPC.ddhOTReduction`:
+  the DDH reduction induced by a receiver distinguisher, on given coins and on non-degenerate coins
+  (via exact zero-loss DDH rerandomization when `sampleExp` is `DDHOTExpSampler.nondegenerate`, or
+  using an explicit raw exponent sampler `s` when `DDHOTExpSampler.raw s` is supplied).
 * `Cslib.Crypto.Protocols.MPC.ddhOTUncheckedRealGame`,
   `Cslib.Crypto.Protocols.MPC.ddhOTUncheckedIdealGame`: the real and ideal games for a malicious
   receiver against `ddhOTUncheckedProtocol`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.evalWith_ddhOTProtocolWith`,
-  `Cslib.Crypto.Protocols.MPC.ddhOTProtocolWith_output_of_mem_support`: **execution law and
-  correctness** — for any party coin samplers and exponent projections, every execution of
-  `ddhOTProtocolWith` produces `ddhOTViewsWith` and outputs `m_σ` for the receiver and `()` for the
-  sender.
+* `Cslib.Crypto.Protocols.MPC.mem_support_sampleDDHOTSenderCoins`,
+  `Cslib.Crypto.Protocols.MPC.evalWith_ddhOTProtocolWith`,
+  `Cslib.Crypto.Protocols.MPC.ddhOTProtocolWith_output_of_mem_support`,
+  `Cslib.Crypto.Protocols.MPC.evalWith_ddhOTProtocol`,
+  `Cslib.Crypto.Protocols.MPC.ddhOTProtocol_output_of_mem_support`: **non-degenerate coin support,
+  execution law, and correctness** - every execution of `ddhOTProtocol` draws valid non-degenerate
+  sender coins, produces `ddhOTViews`, and outputs `m_σ` for the receiver and `()` for the sender.
 * `Cslib.Crypto.Protocols.MPC.idealJoint_ddhOT_sender_with`,
   `Cslib.Crypto.Protocols.MPC.idealJoint_ddhOT_sender`,
-  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_ddhOT_sender`: **perfect sender privacy** — when
-  the honest receiver's exponent is uniform, the ideal joint distribution equals the real one for
-  any sender coin sampler, so in `ddhOTProtocol` every distinguisher has advantage zero.
+  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_ddhOT_sender`: **perfect receiver privacy
+  (security against a semi-honest corrupted sender `{0}`)** - when the honest receiver's exponent
+  is uniform, the ideal joint distribution equals the real one for any sender coin sampler, so in
+  `ddhOTProtocol` every distinguisher against `{0}` has advantage zero.
 * `Cslib.Crypto.Protocols.MPC.real_receiver_eq_ddhRealExperiment_of`,
   `Cslib.Crypto.Protocols.MPC.ideal_receiver_eq_ddhRandomExperiment_of`,
-  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_ddhOT_receiver_eq`: **receiver privacy as a
-  per-instance equality** — when `g` generates `G`, a corrupted receiver's distinguishing
-  advantage equals `Cslib.Crypto.ddhAdvantage q g (ddhOTReduction g q x D)`, the fixed-group DDH
+  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_ddhOT_receiver_eq`: **sender privacy (security
+  against a semi-honest corrupted receiver `{1}`) as a per-instance equality** - when `g` generates
+  `G`, a corrupted receiver's distinguishing advantage equals
+  `Cslib.Crypto.ddhAdvantage q g (ddhOTReduction g q x D)`, the fixed-group DDH
   advantage of `CslibFrontier/Crypto/Computational/DiffieHellman/Finite.lean`. There is no
   security parameter and no efficiency certificate for `ddhOTReduction`, so this is not a
   computational privacy theorem. `CslibFrontier/Crypto/Protocols/MPC/DDHOT/Family.lean` runs the
@@ -121,10 +134,11 @@ Section 23.5.7, Figure 23.17; DDH-based oblivious transfer of this kind goes bac
   (`Cslib.Crypto.PrimeOrderGroupFamily.DDH.ddhOTProbFamily_semiHonestSecure`).
 * `Cslib.Crypto.Protocols.MPC.ddhOTSenderReply_eq_unchecked_of_add`,
   `Cslib.Crypto.Protocols.MPC.ddhOTSenderReply_eq_zero_of_add_ne`,
+  `Cslib.Crypto.Protocols.MPC.ddhOTSenderReply_eq_zero_of_invalid`,
   `Cslib.Crypto.Protocols.MPC.ddhOTAttackBothMessages_eq`,
   `Cslib.Crypto.Protocols.MPC.succProbability_ddhOTUncheckedIdealGame_le`,
   `Cslib.Crypto.Protocols.MPC.ddhOTUnchecked_malicious_receiver_advantage`: **malicious-receiver
-  attack on the unchecked variant** — a malicious receiver that sends `(b₀ • g, b₁ • g)` in
+  attack on the unchecked variant** - a malicious receiver that sends `(b₀ • g, b₁ • g)` in
   Round 2 of `ddhOTUncheckedProtocol` recovers both `(m₀, m₁)` from one run. A simulator that
   chooses one query bit `τ` and receives only `m_τ` outputs both messages with probability at most
   `(Fintype.card G : ℝ)⁻¹`, so the advantage against every such simulator is at least
@@ -204,6 +218,29 @@ deriving DecidableEq
 abbrev DDHOTCoins (q : ℕ) : Fin 2 → Type :=
   TwoPartyFamily (DDHOTSenderCoins q) (ZMod q)
 
+/-- Non-degeneracy predicate on sender coins `c : DDHOTSenderCoins q`: for `1 < q`, requires a
+nonzero Round 1 exponent `c.exponent ≠ 0` (preventing the `u = 0` check bypass and passive
+both-message recovery) and nonzero effective branch exponents `c.coinR₀ + c.exponent * c.coinS₀ ≠ 0`
+and `c.coinR₁ + c.exponent * c.coinS₁ ≠ 0` (preventing passive plaintext exposure `(0, mᵢ)`). -/
+@[expose] def ddhOTValidSenderCoins {q : ℕ} (c : DDHOTSenderCoins q) : Prop :=
+  q ≤ 1 ∨
+    (c.exponent ≠ 0 ∧ c.coinR₀ + c.exponent * c.coinS₀ ≠ 0 ∧
+      c.coinR₁ + c.exponent * c.coinS₁ ≠ 0)
+
+instance {q : ℕ} (c : DDHOTSenderCoins q) : Decidable (ddhOTValidSenderCoins c) :=
+  inferInstanceAs (Decidable (q ≤ 1 ∨
+    (c.exponent ≠ 0 ∧ c.coinR₀ + c.exponent * c.coinS₀ ≠ 0 ∧
+      c.coinR₁ + c.exponent * c.coinS₁ ≠ 0)))
+
+private theorem mem_support_sampleNonzeroZMod {q : ℕ} [NeZero q] {x : ZMod q} :
+    x ∈ (ProbComp.eval (sampleNonzeroZMod q)).support ↔ q ≤ 1 ∨ x ≠ 0 := by
+  by_cases hq : 1 < q
+  · rw [mem_support_sampleNonzeroZMod_iff hq]
+    exact ⟨Or.inr, fun h => h.resolve_left (by omega)⟩
+  · have hq1 : q = 1 := Nat.le_antisymm (Nat.not_lt.mp hq) NeZero.one_le
+    subst hq1
+    simp only [eval_sampleNonzeroZMod_one, PMF.mem_support_uniformOfFintype, le_refl, true_or]
+
 /-- Sample the sender's five exponents independently from `sampleExp`. -/
 @[expose] noncomputable def sampleDDHOTSenderCoinsWith {q : ℕ}
     (sampleExp : ProbComp (ZMod q)) : ProbComp (DDHOTSenderCoins q) := do
@@ -214,10 +251,40 @@ abbrev DDHOTCoins (q : ℕ) : Fin 2 → Type :=
   let s₁ ← sampleExp
   return ⟨a, r₀, s₀, r₁, s₁⟩
 
-/-- Sample the sender's five exponents uniformly from `ZMod q`. -/
+/-- Sample the sender's five `ZMod q` coins uniformly over non-degenerate tuples satisfying
+`ddhOTValidSenderCoins`: draws `a, k₀, k₁ ← sampleNonzeroZMod q` and independent
+`s₀, s₁ ← ProbComp.uniform (ZMod q)`, setting `rᵢ := kᵢ - a * sᵢ` so that `a ≠ 0` and
+`rᵢ + a * sᵢ = kᵢ ≠ 0` whenever `1 < q`. -/
 @[expose] noncomputable def sampleDDHOTSenderCoins (q : ℕ) [NeZero q] :
-    ProbComp (DDHOTSenderCoins q) :=
-  sampleDDHOTSenderCoinsWith (ProbComp.uniform (ZMod q))
+    ProbComp (DDHOTSenderCoins q) := do
+  let a ← sampleNonzeroZMod q
+  let k₀ ← sampleNonzeroZMod q
+  let s₀ ← ProbComp.uniform (ZMod q)
+  let k₁ ← sampleNonzeroZMod q
+  let s₁ ← ProbComp.uniform (ZMod q)
+  return ⟨a, k₀ - a * s₀, s₀, k₁ - a * s₁, s₁⟩
+
+/-- The support of `sampleDDHOTSenderCoins q` is exactly the set of non-degenerate sender coins
+satisfying `ddhOTValidSenderCoins`. -/
+theorem mem_support_sampleDDHOTSenderCoins {q : ℕ} [NeZero q] {c : DDHOTSenderCoins q} :
+    c ∈ (ProbComp.eval (sampleDDHOTSenderCoins q)).support ↔ ddhOTValidSenderCoins c := by
+  constructor
+  · intro hc
+    supp_cases hc [sampleDDHOTSenderCoins] with ⟨a, ha, k₀, hk₀, s₀, k₁, hk₁, s₁, rfl⟩
+    rw [mem_support_sampleNonzeroZMod] at ha hk₀ hk₁
+    by_cases hq : q ≤ 1
+    · exact Or.inl hq
+    · refine Or.inr ⟨ha.resolve_left hq, ?_, ?_⟩
+      · simpa only [sub_add_cancel] using hk₀.resolve_left hq
+      · simpa only [sub_add_cancel] using hk₁.resolve_left hq
+  · intro hc
+    rcases c with ⟨a, r₀, s₀, r₁, s₁⟩
+    simp only [sampleDDHOTSenderCoins, ProbComp.eval_bind, ProbComp.eval_uniform,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_uniformOfFintype,
+      PMF.mem_support_pure_iff, mem_support_sampleNonzeroZMod, true_and]
+    refine ⟨a, hc.imp_right fun h => h.1, r₀ + a * s₀, hc.imp_right fun h => h.2.1, s₀,
+      r₁ + a * s₁, hc.imp_right fun h => h.2.2, s₁, ?_⟩
+    ext <;> simp only [add_sub_cancel_right]
 
 /-- Three-message point-to-point schedule for the DDH OT protocol: sender to receiver (`G`),
 receiver to sender (`G × G`), and sender to receiver (`(G × G) × (G × G)`). -/
@@ -352,32 +419,292 @@ theorem ddhOTAttackBothMessages_eq {q : ℕ} [Module (ZMod q) G] (g : G) (m : G 
   exact Prod.ext (ddhOTReceiverOutput_encryptBranch g m₀ c₀.exponent b₀ c₀.coinR₀ c₀.coinS₀)
     (ddhOTReceiverOutput_encryptBranch g m₁ c₀.exponent b₁ c₀.coinR₁ c₀.coinS₁)
 
+/-- Single-coordinate kernel rerandomization shift: when `1 < q` and `u = 0`, with probability
+`1 / |{a : ZMod q // a • g = 0}|` draws a fresh `sampleNonzeroZMod q`, and otherwise returns `0`.
+Adding `s • g` to `u` (and `s • other` to `w`) transforms a uniform `ZMod q` exponent into
+`sampleNonzeroZMod q` with zero statistical loss for any `g : G` and positive `q`. -/
+@[expose] noncomputable def ddhOTRerandShift (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    (u : G) : ProbComp (ZMod q) :=
+  open scoped Classical in
+  if 1 < q ∧ u = 0 then
+    letI : Nonempty {a : ZMod q // a • g = 0} := ⟨⟨0, zero_smul _ _⟩⟩
+    do
+      let t ← ProbComp.uniform {a : ZMod q // a • g = 0}
+      if t.val = 0 then sampleNonzeroZMod q else pure 0
+  else pure 0
+
+/-- Evaluating the kernel sum inside `bind_uniform_rerand_kernel`. -/
+private theorem sum_kernel_rerand (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    [DecidablePred fun a : ZMod q => a • g = 0]
+    {α : Type} (Φ : ZMod q → PMF α) (hconst : ∀ a : ZMod q, a • g = 0 → Φ a = Φ 0) (y : α) :
+    (∑ t : {a : ZMod q // a • g = 0},
+        if t.val = 0 then ((ProbComp.eval (sampleNonzeroZMod q)).bind Φ) y else Φ 0 y) =
+      ((ProbComp.eval (sampleNonzeroZMod q)).bind Φ) y +
+        ∑ a ∈ Finset.univ.filter (fun a : ZMod q => a • g = 0 ∧ a ≠ 0), Φ a y := by
+  let H := {a : ZMod q // a • g = 0}
+  rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (⟨0, zero_smul _ _⟩ : H)), ite_eq_left rfl]
+  refine congrArg (_ + ·) (Finset.sum_bij (fun t _ => t.val)
+    (fun t ht => Finset.mem_filter.mpr
+      ⟨Finset.mem_univ _, t.property, fun h => (Finset.mem_erase.mp ht).1 (Subtype.ext h)⟩)
+    (fun _ _ _ _ h => Subtype.ext h)
+    (fun a ha => let ⟨_, h1, h2⟩ := Finset.mem_filter.mp ha
+      ⟨⟨a, h1⟩, Finset.mem_erase.mpr ⟨fun h => h2 (congrArg Subtype.val h), Finset.mem_univ _⟩,
+        rfl⟩)
+    (fun t ht => by
+      rw [ite_eq_right (fun h => (Finset.mem_erase.mp ht).1 (Subtype.ext h)),
+        hconst t.val t.property]))
+
+/-- Core zero-loss rerandomization identity on the kernel `{a : ZMod q // a • g = 0}`: replacing
+the `a = 0` atom inside the kernel with a fresh `sampleNonzeroZMod q` draw transforms a uniform
+`ZMod q` draw into `sampleNonzeroZMod q` for any continuation `Φ` constant on the kernel. -/
+private theorem bind_uniform_rerand_kernel (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    {α : Type} (Φ : ZMod q → PMF α)
+    (hconst : ∀ a : ZMod q, a • g = 0 → Φ a = Φ 0) :
+    open scoped Classical in
+    let H := {a : ZMod q // a • g = 0}
+    letI : Nonempty H := ⟨⟨0, zero_smul _ _⟩⟩
+    ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+      if a • g = 0 then
+        (PMF.uniformOfFintype H).bind fun t =>
+          if t.val = 0 then (ProbComp.eval (sampleNonzeroZMod q)).bind Φ else Φ a
+      else Φ a) =
+    (ProbComp.eval (sampleNonzeroZMod q)).bind Φ := by
+  classical
+  by_cases hq : 1 < q
+  · let H := {a : ZMod q // a • g = 0}
+    have : Nonempty H := ⟨⟨0, zero_smul _ _⟩⟩
+    have hq0 : (q : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+    have hqm10 : ((q - 1 : ℕ) : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+    have hK0 : (Fintype.card H : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+    let F0nz := Finset.univ.filter fun a : ZMod q => a • g = 0 ∧ a ≠ 0
+    let Fnz := Finset.univ.filter fun a : ZMod q => a ≠ 0
+    ext y
+    have hnz : ((ProbComp.eval (sampleNonzeroZMod q)).bind Φ) y =
+        ((q - 1 : ℕ) : ℝ≥0∞)⁻¹ * ∑ a ∈ Fnz, Φ a y := by
+      simp only [PMF.bind_apply, tsum_fintype, eval_sampleNonzeroZMod_apply hq, ite_mul, mul_ite,
+        zero_mul, mul_zero, Finset.mul_sum, Finset.sum_filter, Fnz, ite_not]
+    have hmerge : (∑ a ∈ F0nz, Φ a y) +
+        (∑ a ∈ Finset.univ.filter (fun a : ZMod q => ¬ a • g = 0), Φ a y) =
+        ∑ a ∈ Fnz, Φ a y := by
+      rw [← Finset.sum_union (Finset.disjoint_filter.mpr fun _ _ h1 h2 => h2 h1.1)]
+      refine Finset.sum_congr (Finset.ext fun a => ?_) (fun _ _ => rfl)
+      simp only [Fnz, Finset.mem_union, Finset.mem_filter, Finset.mem_univ, true_and]
+      exact ⟨fun h => h.elim (fun h => h.2) (fun h ha => h (ha ▸ zero_smul _ _)),
+        fun h => by by_cases hg : a • g = 0 <;> [exact Or.inl ⟨hg, h⟩; exact Or.inr hg]⟩
+    have hsum1 : ∑ a ∈ Finset.univ.filter (fun a : ZMod q => a • g = 0),
+        (if a • g = 0 then (PMF.uniformOfFintype H).bind fun t =>
+          if t.val = 0 then (ProbComp.eval (sampleNonzeroZMod q)).bind Φ else Φ a else Φ a) y =
+        ∑ _a ∈ Finset.univ.filter (fun a : ZMod q => a • g = 0), (Fintype.card H : ℝ≥0∞)⁻¹ *
+          (((ProbComp.eval (sampleNonzeroZMod q)).bind Φ) y + ∑ a ∈ F0nz, Φ a y) := by
+      refine Finset.sum_congr rfl fun a ha => ?_
+      have ha0 : a • g = 0 := (Finset.mem_filter.mp ha).2
+      simp only [ha0, ↓reduceIte, hconst a ha0]
+      rw [PMF.bind_apply, tsum_fintype]
+      simp only [PMF.uniformOfFintype_apply, ← Finset.mul_sum, apply_ite (fun p : PMF α => p y)]
+      exact congrArg _ (sum_kernel_rerand g q Φ hconst y)
+    have hsum2 : ∑ a ∈ Finset.univ.filter (fun a : ZMod q => ¬ a • g = 0),
+        (if a • g = 0 then (PMF.uniformOfFintype H).bind fun t =>
+          if t.val = 0 then (ProbComp.eval (sampleNonzeroZMod q)).bind Φ else Φ a else Φ a) y =
+        ∑ a ∈ Finset.univ.filter (fun a : ZMod q => ¬ a • g = 0), Φ a y :=
+      Finset.sum_congr rfl fun _ ha => by simp only [(Finset.mem_filter.mp ha).2, ↓reduceIte]
+    conv_lhs =>
+      simp only [PMF.bind_apply, PMF.uniformOfFintype_apply, ZMod.card, tsum_fintype,
+        ← Finset.mul_sum]
+    rw [← Finset.sum_filter_add_sum_filter_not (Finset.univ : Finset (ZMod q)) (fun a => a • g = 0),
+      hsum1, hsum2, Finset.sum_const, nsmul_eq_mul, ← mul_assoc,
+      show (Finset.univ.filter (fun a : ZMod q => a • g = 0)).card = Fintype.card H from
+        (Fintype.card_subtype _).symm,
+      ENNReal.mul_inv_cancel hK0 (ENNReal.natCast_ne_top _), one_mul, add_assoc, hmerge, hnz,
+      ← add_one_mul, ← mul_assoc, show ((q - 1 : ℕ) : ℝ≥0∞)⁻¹ + 1 =
+        (q : ℝ≥0∞) * ((q - 1 : ℕ) : ℝ≥0∞)⁻¹ by
+        rw [show (q : ℝ≥0∞) = 1 + ((q - 1 : ℕ) : ℝ≥0∞) by
+          rw [← Nat.cast_one, ← Nat.cast_add, Nat.add_sub_of_le (by omega)],
+          add_mul, one_mul, ENNReal.mul_inv_cancel hqm10 (ENNReal.natCast_ne_top _)],
+      ← mul_assoc, ENNReal.inv_mul_cancel hq0 (ENNReal.natCast_ne_top _), one_mul]
+  · have hq1 : q = 1 := Nat.le_antisymm (Nat.not_lt.mp hq) NeZero.one_le
+    subst hq1
+    have h0 : ∀ x : ZMod 1, x = 0 := fun x => Subsingleton.elim x 0
+    simp only [h0, zero_smul, ↓reduceIte, PMF.bind_const]
+
+/-- Single-coordinate rerandomization in the real DDH world: turns uniform `a : ZMod q` into
+`sampleNonzeroZMod q` while preserving `(a • g, (a * k) • g)`. -/
+private theorem bind_uniform_ddhOTRerandShift_real (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    {α : Type} (k : ZMod q) (f : G → G → PMF α) :
+    ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+      (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind fun s =>
+        f (a • g + s • g) ((a * k) • g + s • (k • g))) =
+    (ProbComp.eval (sampleNonzeroZMod q)).bind fun a => f (a • g) ((a * k) • g) := by
+  classical
+  by_cases hq : 1 < q
+  · have hcongr : ∀ a : ZMod q,
+        (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind
+          (fun s => f (a • g + s • g) ((a * k) • g + s • (k • g))) =
+        if a • g = 0 then
+          have : Nonempty {x : ZMod q // x • g = 0} := ⟨⟨0, zero_smul _ _⟩⟩
+          (PMF.uniformOfFintype {x : ZMod q // x • g = 0}).bind fun t =>
+            if t.val = 0 then (ProbComp.eval (sampleNonzeroZMod q)).bind fun a' =>
+              f (a' • g) ((a' * k) • g)
+            else f (a • g) ((a * k) • g)
+        else f (a • g) ((a * k) • g) := fun a => by
+      by_cases ha : a • g = 0
+      · have h0 : (a * k) • g = 0 := by rw [mul_comm, mul_smul, ha, smul_zero]
+        simp only [ddhOTRerandShift, hq, ha, and_self, ↓reduceIte, pmf_norm, ProbComp.eval_uniform]
+        refine congrArg (PMF.bind _) (funext fun t => ?_)
+        by_cases ht : t.val = 0
+        · simp only [ht, ↓reduceIte, pmf_norm, h0, zero_add, ← mul_smul]
+        · simp only [ht, ↓reduceIte, pmf_norm, zero_smul, add_zero]
+      · simp only [ddhOTRerandShift, hq, ha, and_false, ↓reduceIte, pmf_norm, zero_smul, add_zero]
+    simp_rw [hcongr]
+    exact bind_uniform_rerand_kernel g q (fun a => f (a • g) ((a * k) • g)) fun a ha => by
+      have h0 : (a * k) • g = 0 := by rw [mul_comm, mul_smul, ha, smul_zero]
+      simp only [ha, h0, zero_smul, zero_mul]
+  · have hq1 : q = 1 := Nat.le_antisymm (Nat.not_lt.mp hq) NeZero.one_le
+    subst hq1
+    simp only [ddhOTRerandShift, lt_self_iff_false, false_and, ↓reduceIte, pmf_norm,
+      zero_smul, add_zero, eval_sampleNonzeroZMod_one]
+
+/-- Single-coordinate rerandomization of `a • g` alone: turns uniform `a : ZMod q` into
+`sampleNonzeroZMod q`. -/
+private theorem bind_uniform_ddhOTRerandShift (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    {α : Type} (f : G → PMF α) :
+    ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+      (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind fun s => f (a • g + s • g)) =
+    (ProbComp.eval (sampleNonzeroZMod q)).bind fun a => f (a • g) := by
+  simpa only [zero_smul, mul_zero, smul_zero, add_zero] using
+    bind_uniform_ddhOTRerandShift_real g q 0 fun u _ => f u
+
+/-- Applying `ddhOTRerandShift` on both DDH coordinates inside `ddhRealExperiment` yields exact
+independent `sampleNonzeroZMod q` exponents `(a, k)`. -/
+private theorem bind_ddhReal_rerandShift (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    {α : Type} (f : G → G → G → PMF α) :
+    ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+      (PMF.uniformOfFintype (ZMod q)).bind fun k =>
+        (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind fun s₁ =>
+          (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+            let u₁ := a • g + s₁ • g
+            f u₁ (k • g + s₂ • g) ((a * k) • g + s₁ • (k • g) + s₂ • u₁)) =
+    (ProbComp.eval (sampleNonzeroZMod q)).bind fun a =>
+      (ProbComp.eval (sampleNonzeroZMod q)).bind fun k =>
+        f (a • g) (k • g) ((a * k) • g) := by
+  rw [PMF.bind_comm]
+  have h1 : ∀ k : ZMod q,
+      ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+        (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind fun s₁ =>
+          (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+            f (a • g + s₁ • g) (k • g + s₂ • g)
+              ((a * k) • g + s₁ • (k • g) + s₂ • (a • g + s₁ • g))) =
+      (ProbComp.eval (sampleNonzeroZMod q)).bind fun a =>
+        (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+          f (a • g) (k • g + s₂ • g) ((k * a) • g + s₂ • (a • g)) := fun k => by
+    simpa only [mul_comm k] using
+      bind_uniform_ddhOTRerandShift_real g q k fun u₁ w₁ =>
+        (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+          f u₁ (k • g + s₂ • g) (w₁ + s₂ • u₁)
+  simp_rw [h1]
+  rw [PMF.bind_comm]
+  peel_binds a
+  simpa only [mul_comm a] using
+    bind_uniform_ddhOTRerandShift_real g q a fun u'₁ w₂ => f (a • g) u'₁ w₂
+
+/-- Applying `ddhOTRerandShift` on both DDH coordinates inside `ddhRandomExperiment` yields exact
+independent `sampleNonzeroZMod q` exponents `(a, k)` and uniform `c : ZMod q`. -/
+private theorem bind_ddhRandom_rerandShift (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    {α : Type} (f : G → G → G → PMF α) :
+    ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+      (PMF.uniformOfFintype (ZMod q)).bind fun k =>
+        (PMF.uniformOfFintype (ZMod q)).bind fun c =>
+          (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind fun s₁ =>
+            (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+              let u₁ := a • g + s₁ • g
+              f u₁ (k • g + s₂ • g) (c • g + s₁ • (k • g) + s₂ • u₁)) =
+    (ProbComp.eval (sampleNonzeroZMod q)).bind fun a =>
+      (ProbComp.eval (sampleNonzeroZMod q)).bind fun k =>
+        (PMF.uniformOfFintype (ZMod q)).bind fun c =>
+          f (a • g) (k • g) (c • g) := by
+  have hshift : ∀ a k s₁ s₂ : ZMod q,
+      ((PMF.uniformOfFintype (ZMod q)).bind fun c =>
+        f (a • g + s₁ • g) (k • g + s₂ • g)
+          (c • g + s₁ • (k • g) + s₂ • (a • g + s₁ • g))) =
+      (PMF.uniformOfFintype (ZMod q)).bind fun c =>
+        f (a • g + s₁ • g) (k • g + s₂ • g) (c • g) := fun a k s₁ s₂ => by
+    have heq (c : ZMod q) :
+        c • g + s₁ • (k • g) + s₂ • (a • g + s₁ • g) = (c + (s₁ * k + s₂ * (a + s₁))) • g := by
+      module
+    simp_rw [heq]
+    exact PMF.uniformOfFintype_bind_add_right (s₁ * k + s₂ * (a + s₁)) fun c =>
+      f (a • g + s₁ • g) (k • g + s₂ • g) (c • g)
+  have hinner : ∀ a k : ZMod q,
+      ((PMF.uniformOfFintype (ZMod q)).bind fun c =>
+        (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind fun s₁ =>
+          (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+            f (a • g + s₁ • g) (k • g + s₂ • g)
+              (c • g + s₁ • (k • g) + s₂ • (a • g + s₁ • g))) =
+      (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind fun s₁ =>
+        (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+          (PMF.uniformOfFintype (ZMod q)).bind fun c =>
+            f (a • g + s₁ • g) (k • g + s₂ • g) (c • g) := fun a k => by
+    rw [PMF.bind_comm]
+    peel_binds s₁
+    rw [PMF.bind_comm]
+    peel_binds s₂
+    exact hshift a k s₁ s₂
+  simp_rw [hinner]
+  rw [PMF.bind_comm]
+  have h1 : ∀ k : ZMod q,
+      ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+        (ProbComp.eval (ddhOTRerandShift g q (a • g))).bind fun s₁ =>
+          (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+            (PMF.uniformOfFintype (ZMod q)).bind fun c =>
+              f (a • g + s₁ • g) (k • g + s₂ • g) (c • g)) =
+      (ProbComp.eval (sampleNonzeroZMod q)).bind fun a =>
+        (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+          (PMF.uniformOfFintype (ZMod q)).bind fun c =>
+            f (a • g) (k • g + s₂ • g) (c • g) := fun k =>
+    bind_uniform_ddhOTRerandShift g q fun u₁ =>
+      (ProbComp.eval (ddhOTRerandShift g q (k • g))).bind fun s₂ =>
+        (PMF.uniformOfFintype (ZMod q)).bind fun c => f u₁ (k • g + s₂ • g) (c • g)
+  simp_rw [h1]
+  rw [PMF.bind_comm]
+  peel_binds a
+  exact bind_uniform_ddhOTRerandShift g q fun u'₁ =>
+    (PMF.uniformOfFintype (ZMod q)).bind fun c => f (a • g) u'₁ (c • g)
+
 variable [DecidableEq G]
 
-/-- Round 3 sender reply in the checked protocol: verifies `w.1 + w.2 = c.exponent • g` before
-encrypting `(m.1, m.2)`. -/
+/-- Round 3 sender reply in the checked protocol: verifies both `w.1 + w.2 = c.exponent • g` and
+sender-coin non-degeneracy (`ddhOTValidSenderCoins c`) before encrypting `(m.1, m.2)`, failing
+closed to `((0, 0), (0, 0))` otherwise. -/
 @[expose] def ddhOTSenderReply {q : ℕ} [Module (ZMod q) G] (g : G) (m : G × G)
     (c : DDHOTSenderCoins q) (w : G × G) : (G × G) × (G × G) :=
   let u := c.exponent • g
-  if w.1 + w.2 = u then
+  if w.1 + w.2 = u ∧ ddhOTValidSenderCoins c then
     (ddhOTEncryptBranch g u w.1 m.1 c.coinR₀ c.coinS₀ c.exponent,
       ddhOTEncryptBranch g u w.2 m.2 c.coinR₁ c.coinS₁ c.exponent)
   else
     ((0, 0), (0, 0))
 
-/-- When the receiver's Round 2 message satisfies `w.1 + w.2 = c.exponent • g`, the checked sender
-reply `ddhOTSenderReply` coincides with `ddhOTSenderReplyUnchecked`. -/
+/-- When the receiver's Round 2 message satisfies `w.1 + w.2 = c.exponent • g` and the sender's
+coins are non-degenerate (`ddhOTValidSenderCoins c`), the checked sender reply `ddhOTSenderReply`
+coincides with `ddhOTSenderReplyUnchecked`. -/
 theorem ddhOTSenderReply_eq_unchecked_of_add {q : ℕ} [Module (ZMod q) G] (g : G) (m : G × G)
-    (c : DDHOTSenderCoins q) (w : G × G) (hw : w.1 + w.2 = c.exponent • g) :
+    (c : DDHOTSenderCoins q) (w : G × G) (hw : w.1 + w.2 = c.exponent • g)
+    (hc : ddhOTValidSenderCoins c) :
     ddhOTSenderReply g m c w = ddhOTSenderReplyUnchecked g m c w := by
-  simp only [ddhOTSenderReply, ddhOTSenderReplyUnchecked, hw, ↓reduceIte]
+  simp only [ddhOTSenderReply, ddhOTSenderReplyUnchecked, hw, hc, and_self, ↓reduceIte]
 
 /-- When the receiver's Round 2 message violates `w.1 + w.2 = c.exponent • g`, the checked sender
 reply `ddhOTSenderReply` aborts to `((0, 0), (0, 0))`. -/
 theorem ddhOTSenderReply_eq_zero_of_add_ne {q : ℕ} [Module (ZMod q) G] (g : G) (m : G × G)
     (c : DDHOTSenderCoins q) (w : G × G) (hw : w.1 + w.2 ≠ c.exponent • g) :
     ddhOTSenderReply g m c w = ((0, 0), (0, 0)) := by
-  simp only [ddhOTSenderReply, hw, ↓reduceIte]
+  simp only [ddhOTSenderReply, hw, false_and, ↓reduceIte]
+
+/-- When the sender's coins fail `ddhOTValidSenderCoins`, the checked sender reply
+`ddhOTSenderReply` aborts to `((0, 0), (0, 0))`. -/
+theorem ddhOTSenderReply_eq_zero_of_invalid {q : ℕ} [Module (ZMod q) G] (g : G) (m : G × G)
+    (c : DDHOTSenderCoins q) (w : G × G) (hc : ¬ ddhOTValidSenderCoins c) :
+    ddhOTSenderReply g m c w = ((0, 0), (0, 0)) := by
+  simp only [ddhOTSenderReply, hc, and_false, ↓reduceIte]
 
 /-- **Three-message DDH 1-out-of-2 Oblivious Transfer protocol with given coin samplers and
 projections**: a variant of [BonehShoup2023], Section 23.5.7, Figure 23.17, with the check
@@ -395,15 +722,26 @@ encrypts each branch with its own coins `(rᵢ, sᵢ)`; the module docstring lis
   steps :=
     .message (fun (_, raw₀) => (proj₀ raw₀).exponent • g)
       (.message (fun ((σ, raw₁), u) => ddhOTReceiverMsg g σ (proj₁ raw₁) (u rfl))
-        (.message (fun (((m, raw₀), _), w) => ddhOTSenderReply g m (proj₀ raw₀) (w rfl))
+        (.message (fun (((m, raw₀), _), w) =>
+            let c₀ := proj₀ raw₀
+            if (w rfl).1 + (w rfl).2 = c₀.exponent • g then
+              ddhOTSenderReplyUnchecked g m c₀ (w rfl)
+            else ((0, 0), (0, 0)))
           (.done (ddhOTOutputWith proj₁))))
 
-/-- **Three-message DDH 1-out-of-2 Oblivious Transfer protocol with exact uniform coins**:
-`ddhOTProtocolWith` specialized to `sampleDDHOTSenderCoins q`, `ProbComp.uniform (ZMod q)`, and
-identity projections. -/
-noncomputable abbrev ddhOTProtocol (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G] :
-    Protocol 2 noOracleSpec (ddhOTSchedule G) (OTIn G) (DDHOTCoins q) (OTOut G) :=
-  ddhOTProtocolWith g q (sampleDDHOTSenderCoins q) (ProbComp.uniform (ZMod q)) id id
+/-- **Three-message DDH 1-out-of-2 Oblivious Transfer protocol with non-degenerate sender coins**:
+draws sender coins from `sampleDDHOTSenderCoins q` (excluding `a = 0` and `rᵢ + a * sᵢ = 0` for
+`1 < q`), draws the receiver's exponent uniformly from `ZMod q`, and answers Round 3 via the full
+checked reply `ddhOTSenderReply`. -/
+@[expose] noncomputable def ddhOTProtocol (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G] :
+    Protocol 2 noOracleSpec (ddhOTSchedule G) (OTIn G) (DDHOTCoins q) (OTOut G) where
+  sampleCoins i := Fin.cases (motive := fun i => ProbComp (DDHOTCoins q i))
+    (sampleDDHOTSenderCoins q) (fun _ => ProbComp.uniform (ZMod q)) i
+  steps :=
+    .message (fun (_, c) => c.exponent • g)
+      (.message (fun ((σ, b), u) => ddhOTReceiverMsg g σ b (u rfl))
+        (.message (fun (((m, c), _), w) => ddhOTSenderReply g m c (w rfl))
+          (.done (ddhOTOutputWith id))))
 
 /-! ### Party views and execution characterization -/
 
@@ -470,7 +808,7 @@ private def ddhOTReceivedWith {q : ℕ} [Module (ZMod q) G] {C₀ C₁ : Type} (
   let c₀ := proj₀ raw₀
   let u := c₀.exponent • g
   let w := ddhOTReceiverMsg g σ (proj₁ raw₁) u
-  let reply := ddhOTSenderReply g m c₀ w
+  let reply := if w.1 + w.2 = u then ddhOTSenderReplyUnchecked g m c₀ w else ((0, 0), (0, 0))
   (Round.deliverMessage u i, (Round.deliverMessage w i, (Round.deliverMessage reply i, ())))
 
 /-- The steps of `ddhOTProtocolWith` are deterministic once the coins are fixed. -/
@@ -480,7 +818,8 @@ private theorem evalWith_ddhOTSteps (g : G) (q : ℕ) [Module (ZMod q) G]
     (st : (i : Fin 2) → OTIn G i × TwoPartyFamily C₀ C₁ i) :
     (ddhOTProtocolWith g q sample₀ sample₁ proj₀ proj₁).steps.evalWith noOracleWorld st =
       PMF.pure (ddhOTReceivedWith g proj₀ proj₁ st) := by
-  simp only [ddhOTProtocolWith, Steps.evalWith_message, Steps.evalWith_done, PMF.pure_map]; rfl
+  simp only [ddhOTProtocolWith, Steps.evalWith_message, Steps.evalWith_done, PMF.pure_map]
+  rfl
 
 /-- Independent coin sampling draws the sender's and receiver's coins. -/
 private theorem eval_pi_ddhOTSampleCoins (g : G) (q : ℕ) [Module (ZMod q) G]
@@ -504,7 +843,9 @@ private theorem ddhOTReceivedWith_one {q : ℕ} [Module (ZMod q) G] {C₀ C₁ :
         PartyView (OTIn G) (TwoPartyFamily C₀ C₁) (ddhOTSchedule G) 1) =
       let u := (proj₀ raw₀).exponent • g
       let w := ddhOTReceiverMsg g (x 1) (proj₁ raw₁) u
-      ddhOTReceiverViewWith (x 1) raw₁ u (ddhOTSenderReply g (x 0) (proj₀ raw₀) w) := by
+      ddhOTReceiverViewWith (x 1) raw₁ u
+        (if w.1 + w.2 = u then ddhOTSenderReplyUnchecked g (x 0) (proj₀ raw₀) w
+          else ((0, 0), (0, 0))) := by
   exact PartyView.ext rfl rfl (Prod.ext (Round.received_message_ext fun _ => rfl)
     (Prod.ext (Round.received_message_eq_of_ne (by decide) _ _)
       (Prod.ext (Round.received_message_ext fun _ => rfl) rfl)))
@@ -535,10 +876,12 @@ private theorem outputOfView_ddhOT_one (g : G) (q : ℕ) [Module (ZMod q) G]
       otOutputs x 1 := by
   let c := proj₀ raw₀
   let σ : Bool := x 1
+  let w := ddhOTReceiverMsg g σ (proj₁ raw₁) (c.exponent • g)
   change ddhOTReceiverOutput σ (proj₁ raw₁)
-    (ddhOTSenderReply g (x 0) c (ddhOTReceiverMsg g σ (proj₁ raw₁) (c.exponent • g))) =
+    (if w.1 + w.2 = c.exponent • g then ddhOTSenderReplyUnchecked g (x 0) c w
+      else ((0, 0), (0, 0))) =
     if σ then (x 0).2 else (x 0).1
-  simp only [ddhOTSenderReply, ddhOTReceiverMsg_add, ↓reduceIte, ddhOTReceiverOutput]
+  simp only [w, ddhOTReceiverMsg_add, ↓reduceIte, ddhOTReceiverOutput, ddhOTSenderReplyUnchecked]
   cases σ <;> simp only [Bool.false_eq_true, ↓reduceIte, ddhOTReceiverMsg]
   · exact ddhOTReceiverOutput_encryptBranch g (x 0).1 c.exponent (proj₁ raw₁) c.coinR₀ c.coinS₀
   · exact ddhOTReceiverOutput_encryptBranch g (x 0).2 c.exponent (proj₁ raw₁) c.coinR₁ c.coinS₁
@@ -562,9 +905,12 @@ theorem evalWith_ddhOTProtocolWith (g : G) (q : ℕ) [Module (ZMod q) G]
     fin_cases i
     · exact ddhOTReceivedWith_zero g proj₀ proj₁ x raw₀ raw₁
     · refine (ddhOTReceivedWith_one g proj₀ proj₁ x raw₀ raw₁).trans ?_
-      simp only [ddhOTViewsWith,
-        ddhOTSenderReply_eq_unchecked_of_add g (x 0) (proj₀ raw₀) _
-          (ddhOTReceiverMsg_add g (x 1) (proj₁ raw₁) _)]
+      have hadd :
+          (ddhOTReceiverMsg g (x 1) (proj₁ raw₁) ((proj₀ raw₀).exponent • g)).1 +
+            (ddhOTReceiverMsg g (x 1) (proj₁ raw₁) ((proj₀ raw₀).exponent • g)).2 =
+          (proj₀ raw₀).exponent • g :=
+        ddhOTReceiverMsg_add g (x 1) (proj₁ raw₁) _
+      simp only [ddhOTViewsWith, hadd, ↓reduceIte]
       rfl
   · funext i
     fin_cases i
@@ -583,6 +929,64 @@ theorem ddhOTProtocolWith_output_of_mem_support (g : G) (q : ℕ) [Module (ZMod 
       ((ddhOTProtocolWith g q sample₀ sample₁ proj₀ proj₁).evalWith noOracleWorld x).support) :
     r.2 = otOutputs x := by
   supp_cases hr [evalWith_ddhOTProtocolWith]
+  rfl
+
+/-- **Execution law of `ddhOTProtocol`**: because every coin tuple in the support of
+`sampleDDHOTSenderCoins q` satisfies `ddhOTValidSenderCoins`, `ddhOTSenderReply` agrees with
+`ddhOTSenderReplyUnchecked` on every honest run, so `evalWith` produces
+`(ddhOTViews g x c₀ b, otOutputs x)`. -/
+theorem evalWith_ddhOTProtocol (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    (x : (i : Fin 2) → OTIn G i) :
+    (ddhOTProtocol g q).evalWith noOracleWorld x = do
+      let c₀ ← ProbComp.eval (sampleDDHOTSenderCoins q)
+      let b ← ProbComp.eval (ProbComp.uniform (ZMod q))
+      return (ddhOTViews g x c₀ b, otOutputs x) := by
+  have hpi :
+      ProbComp.eval (OracleComp.pi (ddhOTProtocol g q).sampleCoins) =
+        (ProbComp.eval (sampleDDHOTSenderCoins q)).bind fun c₀ =>
+          (ProbComp.eval (ProbComp.uniform (ZMod q))).map fun b => twoPartyTuple c₀ b :=
+    eval_pi_ddhOTSampleCoins g q (sampleDDHOTSenderCoins q) (ProbComp.uniform (ZMod q)) id id
+  rw [Protocol.evalWith_eq, hpi]
+  simp only [ddhOTProtocol, Steps.evalWith_message, Steps.evalWith_done, pmf_norm]
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun c₀ hc₀ => ?_
+  have hvalid : ddhOTValidSenderCoins c₀ := mem_support_sampleDDHOTSenderCoins.mp hc₀
+  peel_binds b
+  have hrep : ddhOTSenderReply g (x 0) c₀ (ddhOTReceiverMsg g (x 1) b (c₀.exponent • g)) =
+      ddhOTSenderReplyUnchecked g (x 0) c₀ (ddhOTReceiverMsg g (x 1) b (c₀.exponent • g)) :=
+    ddhOTSenderReply_eq_unchecked_of_add g (x 0) c₀ _ (ddhOTReceiverMsg_add _ _ _ _) hvalid
+  refine congrArg PMF.pure (Prod.ext ?_ ?_)
+  · funext i
+    fin_cases i
+    · exact PartyView.ext rfl rfl (Prod.ext (Round.received_message_eq_of_ne (by decide) _ _)
+        (Prod.ext (Round.received_message_ext fun _ => rfl)
+          (Prod.ext (Round.received_message_eq_of_ne (by decide) _ _) rfl)))
+    · refine (PartyView.ext rfl rfl (Prod.ext (Round.received_message_ext fun _ => rfl)
+        (Prod.ext (Round.received_message_eq_of_ne (by decide) _ _)
+          (Prod.ext (Round.received_message_ext fun _ => hrep) rfl))))
+  · funext i
+    fin_cases i
+    · rfl
+    · let σ : Bool := x 1
+      have hrep' : ddhOTSenderReply g (x 0) c₀ (ddhOTReceiverMsg g σ b (c₀.exponent • g)) =
+          ddhOTSenderReplyUnchecked g (x 0) c₀ (ddhOTReceiverMsg g σ b (c₀.exponent • g)) := hrep
+      change ddhOTReceiverOutput σ b
+        (ddhOTSenderReply g (x 0) c₀ (ddhOTReceiverMsg g σ b (c₀.exponent • g))) =
+        if σ then (x 0).2 else (x 0).1
+      rw [hrep']
+      cases σ <;> simp only [Bool.false_eq_true, ↓reduceIte,
+        ddhOTReceiverOutput, ddhOTSenderReplyUnchecked, ddhOTReceiverMsg]
+      · exact ddhOTReceiverOutput_encryptBranch g (x 0).1 c₀.exponent b c₀.coinR₀ c₀.coinS₀
+      · exact ddhOTReceiverOutput_encryptBranch g (x 0).2 c₀.exponent b c₀.coinR₁ c₀.coinS₁
+
+/-- **Correctness of `ddhOTProtocol`**: in every execution of `ddhOTProtocol`, the sender outputs
+`()` and the receiver outputs `if x 1 then (x 0).2 else (x 0).1`. -/
+theorem ddhOTProtocol_output_of_mem_support (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
+    (x : (i : Fin 2) → OTIn G i)
+    {r : ((i : Fin 2) → PartyView (OTIn G) (DDHOTCoins q) (ddhOTSchedule G) i) ×
+      ((i : Fin 2) → OTOut G i)}
+    (hr : r ∈ ((ddhOTProtocol g q).evalWith noOracleWorld x).support) :
+    r.2 = otOutputs x := by
+  supp_cases hr [evalWith_ddhOTProtocol]
   rfl
 
 /-! ### Perfect privacy against a corrupted sender -/
@@ -650,10 +1054,10 @@ theorem realJoint_ddhOT_sender (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
       return (singletonView
         (ddhOTSenderView (x 0) c₀ (ddhOTReceiverMsg g (x 1) b (c₀.exponent • g))),
         otOutputs x) := by
-  rw [Protocol.realJoint, evalWith_ddhOTProtocolWith]
-  simp only [pmf_norm, ProbComp.eval_uniform]
+  rw [Protocol.realJoint, evalWith_ddhOTProtocol]
+  simp only [pmf_norm, ProbComp.eval_uniform, Prod.map, id, restrict_singleton]
   peel_binds c₀ b
-  simp [Prod.map, restrict_singleton, ddhOTViewsWith]
+  simp [ddhOTViews, ddhOTViewsWith]
 
 /-- **Perfect privacy against a corrupted sender**: the ideal joint distribution with
 `ddhOTSenderSim` equals the real joint distribution. -/
@@ -679,10 +1083,10 @@ theorem semiHonestAdvantage_ddhOT_sender (g : G) (q : ℕ) [NeZero q] [Module (Z
 
 /-! ### Computational privacy against a corrupted receiver under DDH -/
 
-/-- The DDH reduction for receiver privacy on a fixed receiver coin object `raw₁` (projected via
-`proj₁`) and chosen-branch coins `(r, s)`: embeds `(u, u', w_ddh)` into the unchosen branch,
-encrypts the chosen branch with `b := proj₁ raw₁`, records `raw₁` unreduced in the receiver's
-`PartyView.coins`, and runs `D`. -/
+/-- The DDH reduction for sender privacy (against a corrupted receiver `{1}`) on a fixed receiver
+coin object `raw₁` (projected via `proj₁`) and chosen-branch coins `(r, s)`: embeds `(u, u', w_ddh)`
+into the unchosen branch, encrypts the chosen branch with `b := proj₁ raw₁`, records `raw₁`
+unreduced in the receiver's `PartyView.coins`, and runs `D`. -/
 @[expose] def ddhOTReductionWithCoinsOf {q : ℕ} [Module (ZMod q) G] {C₀ C₁ : Type} (g : G)
     (proj₁ : C₁ → ZMod q) (x : (i : Fin 2) → OTIn G i)
     (D : ((i : ({1} : Finset (Fin 2))) →
@@ -699,7 +1103,8 @@ encrypts the chosen branch with `b := proj₁ raw₁`, records `raw₁` unreduce
   let reply := if σ then ((u', c_other), (e_σ, c_σ)) else ((e_σ, c_σ), (u', c_other))
   D (singletonView (ddhOTReceiverViewWith σ raw₁ u reply), otOutputs x)
 
-/-- The DDH reduction for receiver privacy on fixed `ZMod q` coins. -/
+/-- The DDH reduction for sender privacy (against a corrupted receiver `{1}`) on fixed `ZMod q`
+coins. -/
 abbrev ddhOTReductionWithCoins {q : ℕ} [Module (ZMod q) G] (g : G)
     (x : (i : Fin 2) → OTIn G i)
     (D : ((i : ({1} : Finset (Fin 2))) →
@@ -708,9 +1113,10 @@ abbrev ddhOTReductionWithCoins {q : ℕ} [Module (ZMod q) G] (g : G)
     (b r s : ZMod q) (u u' w_ddh : G) : ProbComp Bool :=
   ddhOTReductionWithCoinsOf g id x D b r s u u' w_ddh
 
-/-- DDH reduction for receiver privacy under receiver coin sampler `sample₁`, projection `proj₁`,
-and chosen-branch exponent sampler `sampleExp` (defaulting to exact uniform on `ZMod q`): draws
-`raw₁ ← sample₁` and `r, s ← sampleExp`, then runs `ddhOTReductionWithCoinsOf`. -/
+/-- DDH reduction for sender privacy (against a corrupted receiver `{1}`) under receiver coin
+sampler `sample₁`, projection `proj₁`, and chosen-branch exponent sampler `sampleExp` (defaulting
+to exact uniform on `ZMod q`): draws `raw₁ ← sample₁` and `r, s ← sampleExp`, then runs
+`ddhOTReductionWithCoinsOf`. -/
 @[expose] noncomputable def ddhOTReductionOf (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
     {C₀ C₁ : Type} (sample₁ : ProbComp C₁) (proj₁ : C₁ → ZMod q)
     (x : (i : Fin 2) → OTIn G i)
@@ -725,16 +1131,41 @@ and chosen-branch exponent sampler `sampleExp` (defaulting to exact uniform on `
     let s ← sampleExp
     ddhOTReductionWithCoinsOf g proj₁ x D raw₁ r s u u' w_ddh
 
-/-- DDH reduction for receiver privacy under exponent sampler `sampleExp` (defaulting to exact
-uniform `ZMod q` coins). -/
+/-- Exponent sampler mode for `ddhOTReduction` and its fixed-group composition wrappers:
+`.nondegenerate` (the default) applies the zero-loss DDH rerandomization matching `ddhOTProtocol`,
+while `.raw sample` uses an arbitrary exponent sampler `sample : ProbComp (ZMod q)`. -/
+inductive DDHOTExpSampler (q : ℕ) where
+  /-- Zero-loss rerandomization matching `ddhOTProtocol`'s non-degenerate sender coins. -/
+  | nondegenerate
+  /-- Raw exponent sampler `sample : ProbComp (ZMod q)` via `ddhOTReductionOf`. -/
+  | raw (sample : ProbComp (ZMod q))
+
+instance {q : ℕ} : Coe (ProbComp (ZMod q)) (DDHOTExpSampler q) := ⟨DDHOTExpSampler.raw⟩
+
+omit [DecidableEq G] in
+/-- DDH reduction for sender privacy (against a corrupted receiver `{1}`): when `sampleExp` is
+`.nondegenerate` (the default for `ddhOTProtocol`), rerandomizes zero DDH inputs via
+`ddhOTRerandShift` and samples `b ← ProbComp.uniform (ZMod q)` and `k_ch ← sampleNonzeroZMod q`;
+when `.raw s` is supplied (via the coercion from `ProbComp (ZMod q)`), runs
+`ddhOTReductionOf g q s id x D s`. -/
 noncomputable abbrev ddhOTReduction (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
     (x : (i : Fin 2) → OTIn G i)
     (D : ((i : ({1} : Finset (Fin 2))) →
         PartyView (OTIn G) (DDHOTCoins q) (ddhOTSchedule G) i) ×
       ((i : Fin 2) → OTOut G i) → ProbComp Bool)
-    (sampleExp : ProbComp (ZMod q) := ProbComp.uniform (ZMod q)) :
+    (sampleExp : DDHOTExpSampler q := .nondegenerate) :
     G → G → G → ProbComp Bool :=
-  ddhOTReductionOf g q sampleExp id x D sampleExp
+  match sampleExp with
+  | .nondegenerate => fun u u' w_ddh => do
+      let s₁ ← ddhOTRerandShift g q u
+      let s₂ ← ddhOTRerandShift g q u'
+      let u₁ := u + s₁ • g
+      let u'₁ := u' + s₂ • g
+      let w₁ := w_ddh + s₁ • u' + s₂ • u₁
+      let b ← ProbComp.uniform (ZMod q)
+      let k_ch ← sampleNonzeroZMod q
+      ddhOTReductionWithCoinsOf g id x D b k_ch 0 u₁ u'₁ w₁
+  | .raw s => ddhOTReductionOf g q s id x D s
 
 /-- For independent uniform `r, s : ZMod q`, `r + a * s` is uniform on `ZMod q`. -/
 private theorem uniform_bind_add_mul {q : ℕ} [NeZero q] {α : Type} (a : ZMod q)
@@ -778,7 +1209,8 @@ private theorem uniform_bind_branch {q : ℕ} [NeZero q] {C₁ α : Type} (p₁ 
 
 omit [DecidableEq G] in
 /-- For any receiver coin sampler `sample₁` and projection `proj₁`, when the honest sender's five
-exponents are drawn uniformly via `sampleDDHOTSenderCoins q`, the corrupted receiver's real view
+exponents are drawn independently and uniformly via
+`sampleDDHOTSenderCoinsWith (ProbComp.uniform (ZMod q))`, the corrupted receiver's real view
 distribution equals `ddhRealExperiment q g` run on `ddhOTReductionOf`. -/
 theorem real_receiver_eq_ddhRealExperiment_of (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
     {C₀ C₁ : Type} (sample₁ : ProbComp C₁) (proj₁ : C₁ → ZMod q)
@@ -787,13 +1219,13 @@ theorem real_receiver_eq_ddhRealExperiment_of (g : G) (q : ℕ) [NeZero q] [Modu
         PartyView (OTIn G) (TwoPartyFamily C₀ C₁) (ddhOTSchedule G) i) ×
       ((i : Fin 2) → OTOut G i) → ProbComp Bool) :
     (do
-      let c₀ ← ProbComp.eval (sampleDDHOTSenderCoins q)
+      let c₀ ← ProbComp.eval (sampleDDHOTSenderCoinsWith (ProbComp.uniform (ZMod q)))
       let raw₁ ← ProbComp.eval sample₁
       ProbComp.eval (D (singletonView (ddhOTReceiverViewWith (x 1) raw₁ (c₀.exponent • g)
         (ddhOTSenderReplyUnchecked g (x 0) c₀
           (ddhOTReceiverMsg g (x 1) (proj₁ raw₁) (c₀.exponent • g)))), otOutputs x))) =
       ProbComp.eval (ddhRealExperiment q g (ddhOTReductionOf g q sample₁ proj₁ x D)) := by
-  simp only [pmf_norm, sampleDDHOTSenderCoins, sampleDDHOTSenderCoinsWith, ddhRealExperiment,
+  simp only [pmf_norm, sampleDDHOTSenderCoinsWith, ddhRealExperiment,
     ddhOTReductionOf, ProbComp.eval_uniform]
   congr 1 with a : 1
   refine Eq.trans ?_ (uniform_bind_branch (ProbComp.eval sample₁) a (x 1) fun raw₁ r s k =>
@@ -811,10 +1243,42 @@ theorem real_receiver_eq_ddhRealExperiment (g : G) (q : ℕ) [NeZero q] [Module 
       ((i : Fin 2) → OTOut G i) → ProbComp Bool) :
     ((ddhOTProtocol g q).realJoint noOracleWorld {1} x).bind (fun r => ProbComp.eval (D r)) =
       ProbComp.eval (ddhRealExperiment q g (ddhOTReduction g q x D)) := by
-  rw [Protocol.realJoint, evalWith_ddhOTProtocolWith]
-  simp only [pmf_norm, Prod.map, id, restrict_singleton]
-  exact real_receiver_eq_ddhRealExperiment_of (C₀ := DDHOTSenderCoins q) g q
-    (ProbComp.uniform (ZMod q)) id x D
+  rw [Protocol.realJoint, evalWith_ddhOTProtocol]
+  simp only [ddhRealExperiment, ddhOTReduction, ProbComp.eval_bind, ProbComp.eval_uniform]
+  rw [bind_ddhReal_rerandShift g q fun u u' w_ddh =>
+    (PMF.uniformOfFintype (ZMod q)).bind fun b =>
+      (ProbComp.eval (sampleNonzeroZMod q)).bind fun k_ch =>
+        ProbComp.eval (ddhOTReductionWithCoinsOf g id x D b k_ch 0 u u' w_ddh)]
+  have hview (c₀ : DDHOTSenderCoins q) (b : ZMod q) :
+      ddhOTViews g x c₀ b 1 =
+        ddhOTReceiverView (x 1) b (c₀.exponent • g)
+          (ddhOTSenderReplyUnchecked g (x 0) c₀ (ddhOTReceiverMsg g (x 1) b (c₀.exponent • g))) :=
+    rfl
+  simp only [sampleDDHOTSenderCoins, pmf_norm, Prod.map, id, restrict_singleton, hview]
+  congr 1 with a : 1
+  have hrhs : ∀ k₀ k₁ s₀ s₁ b : ZMod q,
+      let c₀ : DDHOTSenderCoins q := ⟨a, k₀ - a * s₀, s₀, k₁ - a * s₁, s₁⟩
+      ddhOTSenderReplyUnchecked g (x 0) c₀ (ddhOTReceiverMsg g (x 1) b (a • g)) =
+        let σ : Bool := x 1
+        let k_ch := if σ then k₁ else k₀
+        let k_un := if σ then k₀ else k₁
+        let e_σ := k_ch • g
+        let c_σ := b • e_σ + if σ then (x 0).2 else (x 0).1
+        let u' := k_un • g
+        let c_un := (a * k_un) • g - b • u' + if σ then (x 0).1 else (x 0).2
+        if σ then ((u', c_un), (e_σ, c_σ)) else ((e_σ, c_σ), (u', c_un)) := by
+    intro k₀ k₁ s₀ s₁ b
+    cases hσ : x 1 <;> simp only [ddhOTSenderReplyUnchecked, ddhOTReceiverMsg,
+      Bool.false_eq_true, ↓reduceIte, chosen_branch_eq, unchosen_branch_eq, sub_add_cancel]
+    · have h1 : (k₀ - a * s₀) • g + s₀ • (a • g) = k₀ • g := by module
+      simp only [h1]
+    · have h1 : (k₁ - a * s₁) • g + s₁ • (a • g) = k₁ • g := by module
+      simp only [h1]
+  simp_rw [hrhs]
+  cases hσ : x 1 <;> simp only [hσ, Bool.false_eq_true, ↓reduceIte, PMF.bind_const,
+    ddhOTReductionWithCoinsOf, ddhOTReceiverView, zero_smul, add_zero, id]
+  · pmf_swap
+  · pmf_swap
 
 /-- The simulated view of a corrupted receiver (`{1}`) on receiver coin object `raw₁` (projected
 via `proj₁`) and exponents `a, r, s, k, c`: given choice bit `σ` and ideal output `m_σ`, records
@@ -860,10 +1324,19 @@ projection `proj₁`: draws `raw₁ ← sample₁` and uniform `a, r, s, k, c : 
     let c ← ProbComp.uniform (ZMod q)
     return ddhOTReceiverSimWithCoinsOf g proj₁ a raw₁ r s k c xI yI
 
-/-- Simulator for a corrupted receiver (`{1}`) with uniform `ZMod q` coins. -/
-noncomputable abbrev ddhOTReceiverSim (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G] :
+omit [DecidableEq G] in
+/-- Simulator for a corrupted receiver (`{1}`) in `ddhOTProtocol`: draws non-degenerate
+`a, k, k_ch ← sampleNonzeroZMod q` and uniform `b, c ← ProbComp.uniform (ZMod q)`, returning
+`ddhOTReceiverSimWithCoins g a b k_ch 0 k c xI yI`. -/
+@[expose] noncomputable def ddhOTReceiverSim (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G] :
     CoalitionSimulator (ddhOTSchedule G) (OTIn G) (DDHOTCoins q) (OTOut G) {1} :=
-  ddhOTReceiverSimOf g q (ProbComp.uniform (ZMod q)) id
+  fun xI yI => do
+    let a ← sampleNonzeroZMod q
+    let k ← sampleNonzeroZMod q
+    let b ← ProbComp.uniform (ZMod q)
+    let k_ch ← sampleNonzeroZMod q
+    let c ← ProbComp.uniform (ZMod q)
+    return ddhOTReceiverSimWithCoins g a b k_ch 0 k c xI yI
 
 omit [DecidableEq G] in
 /-- For any receiver coin sampler `sample₁` and projection `proj₁`, when `g` generates `G`, the
@@ -907,9 +1380,33 @@ theorem ideal_receiver_eq_ddhRandomExperiment (g : G) (q : ℕ) [NeZero q] [Modu
         PartyView (OTIn G) (DDHOTCoins q) (ddhOTSchedule G) i) ×
       ((i : Fin 2) → OTOut G i) → ProbComp Bool) :
     ProbComp.eval (idealJoint (otFunctionality G) {1} (ddhOTReceiverSim g q) x >>= D) =
-      ProbComp.eval (ddhRandomExperiment q g (ddhOTReduction g q x D)) :=
-  ideal_receiver_eq_ddhRandomExperiment_of (C₀ := DDHOTSenderCoins q) g q hgen
-    (ProbComp.uniform (ZMod q)) id x D
+      ProbComp.eval (ddhRandomExperiment q g (ddhOTReduction g q x D)) := by
+  simp only [ddhRandomExperiment, ddhOTReduction, ProbComp.eval_bind, ProbComp.eval_uniform]
+  rw [bind_ddhRandom_rerandShift g q fun u u' w_ddh =>
+    (PMF.uniformOfFintype (ZMod q)).bind fun b =>
+      (ProbComp.eval (sampleNonzeroZMod q)).bind fun k_ch =>
+        ProbComp.eval (ddhOTReductionWithCoinsOf g id x D b k_ch 0 u u' w_ddh)]
+  simp only [idealJoint, otFunctionality, Functionality.ofDeterministic, ddhOTReceiverSim,
+    ddhOTReceiverSimWithCoins, ddhOTReceiverSimWithCoinsOf, ddhOTReductionWithCoinsOf,
+    pmf_norm, ProbComp.eval_uniform, zero_smul, add_zero, id]
+  peel_binds a k
+  conv_rhs =>
+    rw [PMF.bind_comm]
+    enter [2, b]
+    rw [PMF.bind_comm]
+  peel_binds b k_ch
+  have hshift (c : ZMod q) (m : G) : c • g - b • k • g + m = c • g + (m - b • k • g) := by abel
+  conv_rhs =>
+    arg 2
+    ext c
+    simp only [hshift]
+  let σ : Bool := x 1
+  let e_σ := k_ch • g
+  let c_σ := b • e_σ + if σ then (x 0).2 else (x 0).1
+  exact (uniformOfFintype_bind_smul_add hgen
+    ((if σ then (x 0).1 else (x 0).2) - b • k • g)
+    fun w => ProbComp.eval (D (singletonView (ddhOTReceiverViewWith σ b (a • g)
+      (if σ then ((k • g, w), (e_σ, c_σ)) else ((e_σ, c_σ), (k • g, w)))), otOutputs x))).symm
 
 /-- **Privacy against a corrupted receiver, as a per-instance equality**: for a fixed group, input
 and distinguisher, the distinguisher's advantage between the ideal joint distribution with
