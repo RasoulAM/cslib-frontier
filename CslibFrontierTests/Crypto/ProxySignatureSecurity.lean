@@ -22,9 +22,12 @@ import Mathlib.Tactic.NormNum.Prime
 Exercises the public theorems and explicit reductions of
 `CslibFrontier.Crypto.Computational.ProxySignature.{Scheme, ForkPass, Security, Concrete}`:
 
-* Concrete `d23` (`q = 11`, `m = 3`) completeness (`eval_proxyVerifyROM_honest_eq_one`),
+* Concrete `d23` (`q = 11`, `m = 3`) completeness (`eval_proxyVerifyROM_honest`),
   malformed commitment rejection (`proxyVerifyWord`), and two-fork original-signer secret
   extraction (`proxyExtractOriginalSk`).
+* Nonzero delegation/signing nonce support, nonzero key generation support, universal rejection of
+  identity original keys and zero warrant hashes modulo `q`, and concrete `d23` accept/reject
+  discrimination.
 * Malicious-proxy warrant EUF-CMA (`ProxyWarrantEUFCMA`) for `schnorrDecodableGroups` via
   `DiscreteLog.warrantEufCma_proxyNativeROMScheme` and an explicit strict oracle-PPT forger
   querying both random oracles.
@@ -56,23 +59,24 @@ private def d23 : schnorrDecodableGroups.Desc :=
 
 example : 2 ^ 3 ≤ schnorrDecodableGroups.order d23 := by decide
 
--- Honest delegation + derived proxy signing + native ROM verification accepts with probability 1.
-example (d : schnorrDecodableGroups.Desc)
-    (xO xP : ZMod (schnorrDecodableGroups.order d)) :
+-- Honest delegation + derived proxy signing + native ROM verification accepts with exact
+-- probability `1 - 1 / 2 ^ 3` for every nonzero original secret `xO ≠ 0` when `2 ^ 3 ≤ order d`.
+example (d : schnorrDecodableGroups.Desc) (hm : 2 ^ 3 ≤ schnorrDecodableGroups.order d)
+    (xO xP : ZMod (schnorrDecodableGroups.order d)) (hxO : xO ≠ 0) :
     let pkO := schnorrDecodableGroups.encode d (xO • schnorrDecodableGroups.generator d)
     let skO := schnorrDecodableGroups.toPrimeOrderGroupFamily.encScalar d xO
     let pkP := schnorrDecodableGroups.encode d (xP • schnorrDecodableGroups.generator d)
     let skP := schnorrDecodableGroups.toPrimeOrderGroupFamily.encScalar d xP
     let reply : Unit × List Bool → StateT (List (List Bool × BitString 3)) PMF (List Bool) :=
       fun q cache => ((oracle (BitString 3) q.2).run cache).map (Prod.map List.ofFn id)
-    ((ProbOracleComp.runWith reply (do
+    Game.succProbability ((ProbOracleComp.runWith reply (do
       let delWord ← schnorrDecodableGroups.proxyDelegateROM 5 d 3 skO pkP [true]
       let del := decodeWordDelegation.decode delWord
       let skProxy := schnorrDecodableGroups.proxyDeriveSkWord (d, skP, del)
       let sigWord ← schnorrDecodableGroups.proxySignROM 5 d 3 skProxy del [false, true]
       schnorrDecodableGroups.proxyVerifyROM d 3 pkO pkP [false, true] sigWord) []).map
-      Prod.fst) true = 1 :=
-  schnorrDecodableGroups.eval_proxyVerifyROM_honest_eq_one 5 d 3 xO xP [true] [false, true]
+      Prod.fst) = 1 - (1 / 2 ^ 3 : ℝ≥0) :=
+  schnorrDecodableGroups.eval_proxyVerifyROM_honest 5 d 3 hm xO xP hxO [true] [false, true]
 
 -- Non-canonical group word `Nat.bits 32` is rejected cleanly by `proxyVerifyWord`.
 example (pkO pkP : List Bool) (hwOut hmOut : List Bool) :
@@ -241,7 +245,7 @@ example :
         Negligible fun n => Game.succProbability
           (schnorrDecodableGroups.wordProxyProtectionGame d23 3 n (forger n))) :=
   schnorrDecodableGroups.not_proxyProtected_unweighted
-    (ComputableInPolyTime.const d23) (ComputableInPolyTime.const 3)
+    (ComputableInPolyTime.const d23) (ComputableInPolyTime.const 3) (fun _ => by omega)
 
 /-! ### Concrete security regime, finite-control transfers, and challenge-width necessity -/
 
@@ -365,28 +369,27 @@ example (keysWord : List Bool) :
   exact OracleComp.IsCostBounded.pure _ _
 
 example :
-    (1 / 8 : ℝ≥0) ≤ Game.succProbability (wordProxyWarrantEufCmaGame (encBitString 3)
+    (1 / 16 : ℝ≥0) ≤ Game.succProbability (wordProxyWarrantEufCmaGame (encBitString 3)
       (schnorrDecodableGroups.proxyWarrantNativeROMScheme 8 d23 3)
       (schnorrDecodableGroups.zeroChallengeWarrantForger d23)) := by
   have h :=
     schnorrDecodableGroups.inv_two_pow_le_succProbability_wordProxyWarrantEufCmaGame_zeroChallenge
-      d23 3 8
+      d23 3 8 (by omega)
   norm_num at h ⊢
   exact h
 
+-- At width `m = 0`, every `Hw` output is `[]` (`ofBits [] = 0`), so `proxyVerifyWord` rejects
+-- unconditionally and the cancellation forger succeeds with probability `0`.
 example :
-    Game.succProbability (wordProxyWarrantEufCmaGame (encBitString 0)
-      (schnorrDecodableGroups.proxyWarrantNativeROMScheme 8 d23 0)
-      (schnorrDecodableGroups.zeroChallengeWarrantForger d23)) = 1 :=
-  le_antisymm (Game.succProbability_le_one _) (by
-    simpa using
-      schnorrDecodableGroups.inv_two_pow_le_succProbability_wordProxyWarrantEufCmaGame_zeroChallenge
-        d23 0 8)
+    Game.succProbability (schnorrDecodableGroups.wordProxyProtectionGame d23 0 8
+      (schnorrDecodableGroups.originalSignerCancellationForger d23 0)) = 0 := by
+  rw [schnorrDecodableGroups.succProbability_originalSignerCancellation d23 0 8 (by decide)]
+  norm_num
 
 example :
     ¬ schnorrDecodableGroups.ProxyWarrantEUFCMA (fun _ => d23) (fun _ => 3) := by
   refine schnorrDecodableGroups.not_proxyWarrantEUFCMA_of_not_negligible
-    (ComputableInPolyTime.const d23) fun hneg => ?_
+    (ComputableInPolyTime.const d23) (fun _ => by omega) fun hneg => ?_
   have hev := (hneg 0).eventually (gt_mem_nhds (by norm_num : (0 : ℝ≥0) < 1 / 8))
   obtain ⟨N, hN⟩ := hev.exists_forall_of_atTop
   have hlt := hN N le_rfl
@@ -398,12 +401,130 @@ example (keysWord : List Bool) :
         (Sum.elim (fun _ => True) (fun q : Bool × List Bool => q.1 = true))
         (schnorrDecodableGroups.originalSignerCancellationForger d23 3 keysWord) ∧
       ¬ (Game.succProbability (schnorrDecodableGroups.wordProxyProtectionGame d23 3 8
-          (schnorrDecodableGroups.originalSignerCancellationForger d23 3)) ≤ (9 / 10 : ℝ≥0)) :=
+          (schnorrDecodableGroups.originalSignerCancellationForger d23 3)) ≤ (4 / 5 : ℝ≥0)) :=
   let hq := schnorrDecodableGroups.isQueryBounded_originalSignerCancellationForger d23 3 keysWord
   ⟨hq.1, hq.2, by
-    rw [schnorrDecodableGroups.succProbability_originalSignerCancellation_eq_one]
+    rw [schnorrDecodableGroups.succProbability_originalSignerCancellation d23 3 8 (by decide)]
     norm_num⟩
 
 end ConcreteTests
+
+/-! ### Nonzero nonce, nonzero key, and verifier rejection regressions -/
+
+-- Native scheme delegation coins exclude `0 : ZMod (F.order d)` unconditionally.
+example (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ)
+    (sk w : List Bool) :
+    (0 : ZMod (F.order d)) ∉
+      ((F.proxyWarrantNativeROMScheme n d m).signCoins sk w).support := by
+  intro h0
+  change (0 : ZMod (F.order d)) ∈
+    ((ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)).map Nat.cast).support at h0
+  rw [PMF.mem_support_map_iff] at h0
+  obtain ⟨k, hk, hkz⟩ := h0
+  exact F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hk hkz
+
+-- `proxyDelegateROM` never outputs the identity delegation commitment `F.encode d 0`.
+example (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ)
+    (skO pkP warrant c : List Bool) :
+    ∀ delWord ∈ ((ProbOracleComp.runWith (fun _ _ => PMF.pure (c, ()))
+      (F.proxyDelegateROM n d m skO pkP warrant) ()).map Prod.fst).support,
+      (decodeWordDelegation.decode delWord).commitK ≠ F.encode d 0 := by
+  intro delWord hmem hzero
+  simp only [proxyDelegateROM, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+    ProbOracleComp.runWith_query, ProbOracleComp.runWith_map, ProbOracleComp.runWith_pure,
+    pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
+  obtain ⟨k, hk, rfl⟩ := hmem
+  simp only [decodeWordDelegation.decode_enc, proxyDelegateCoins] at hzero
+  have hne := F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hk
+  have hcast : (ofBits (k % F.order d).bits : ZMod (F.order d)) = (k : ZMod (F.order d)) := by
+    simp [ofBits_bits]
+  have hsmul : ((k : ZMod (F.order d)) • F.generator d) = 0 :=
+    F.encode_injective d (by simpa [PrimeOrderGroupFamily.schnorrCommitBits, F.smul_encode, hcast]
+      using hzero)
+  exact (smul_eq_zero.mp hsmul).elim hne (F.generator_ne_zero d)
+
+-- `proxySignROM` never outputs the identity signing commitment `F.encode d 0`.
+example (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ)
+    (skProxy : List Bool) (del : WordDelegation) (msg c : List Bool) :
+    ∀ sigWord ∈ ((ProbOracleComp.runWith (fun _ _ => PMF.pure (c, ()))
+      (F.proxySignROM n d m skProxy del msg) ()).map Prod.fst).support,
+      (decodeWordProxySig.decode sigWord).sigR ≠ F.encode d 0 := by
+  intro sigWord hmem hzero
+  simp only [proxySignROM, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+    ProbOracleComp.runWith_query, ProbOracleComp.runWith_map, ProbOracleComp.runWith_pure,
+    pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
+  obtain ⟨r, hr, rfl⟩ := hmem
+  simp only [decodeWordProxySig.decode_enc, proxySignCoins] at hzero
+  have hne := F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hr
+  have hcast : (ofBits (r % F.order d).bits : ZMod (F.order d)) = (r : ZMod (F.order d)) := by
+    simp [ofBits_bits]
+  have hsmul : ((r : ZMod (F.order d)) • F.generator d) = 0 :=
+    F.encode_injective d (by simpa [PrimeOrderGroupFamily.schnorrCommitBits, F.smul_encode, hcast]
+      using hzero)
+  exact (smul_eq_zero.mp hsmul).elim hne (F.generator_ne_zero d)
+
+-- `proxyWarrantNativeKeyGen` never outputs an identity original or proxy public key.
+example (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) :
+    ∀ keys ∈ (ProbComp.eval (F.proxyWarrantNativeKeyGen n d)).support,
+      (decodeProxyWarrantKeys.decode keys.1).pkO ≠ F.encode d 0 ∧
+      (decodeProxyWarrantKeys.decode keys.1).pkP ≠ F.encode d 0 := by
+  intro keys hmem
+  simp only [proxyWarrantNativeKeyGen, ProbComp.eval_bind, ProbComp.eval_pure,
+    PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
+  obtain ⟨⟨o1, o2⟩, ho, ⟨p1, p2⟩, hp, rfl⟩ := hmem
+  obtain ⟨xO, hxO, rfl, -⟩ := F.toPrimeOrderGroupFamily.mem_support_eval_nonzeroSigKeyGen n d ho
+  obtain ⟨xP, hxP, rfl, -⟩ := F.toPrimeOrderGroupFamily.mem_support_eval_nonzeroSigKeyGen n d hp
+  simp only [decodeProxyWarrantKeys.decode_enc]
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · exact (smul_eq_zero.mp (F.encode_injective d h)).elim hxO (F.generator_ne_zero d)
+  · exact (smul_eq_zero.mp (F.encode_injective d h)).elim hxP (F.generator_ne_zero d)
+
+-- Both `proxyVerifyDelegationWord` and `proxyVerifyWord` unconditionally reject identity `pkO`
+-- and any warrant hash `hwOut` congruent to `0` modulo `F.order d`.
+example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (pkO pkP : List Bool)
+    (del : WordDelegation) (sig : WordProxySig) (hwOut hmOut : List Bool)
+    (hhw : (ofBits hwOut : ZMod (F.order d)) = 0) :
+    F.proxyVerifyDelegationWord (d, F.encode d 0, del, hwOut) = false ∧
+    F.proxyVerifyWord (d, F.encode d 0, pkP, sig, hwOut, hmOut) = false ∧
+    F.proxyVerifyDelegationWord (d, pkO, del, hwOut) = false ∧
+    F.proxyVerifyWord (d, pkO, pkP, sig, hwOut, hmOut) = false := by
+  have hmod : ofBits hwOut % F.order d = 0 :=
+    Nat.dvd_iff_mod_eq_zero.mp ((ZMod.natCast_eq_zero_iff _ _).mp hhw)
+  simp [proxyVerifyDelegationWord, proxyVerifyWord, hmod]
+
+-- Concrete `d23` (`q = 11`) accept/reject discrimination: valid nonzero key and nonzero warrant
+-- hash accept, while identity `pkO`, empty `hwOut`, and `hwOut = Nat.bits 11` (`11 ≡ 0 mod 11`)
+-- all reject.
+example :
+    let xO : ZMod (schnorrDecodableGroups.order d23) := 3
+    let xP : ZMod (schnorrDecodableGroups.order d23) := 5
+    let pkO := schnorrDecodableGroups.encode d23 (xO • schnorrDecodableGroups.generator d23)
+    let skO := schnorrDecodableGroups.toPrimeOrderGroupFamily.encScalar d23 xO
+    let pkP := schnorrDecodableGroups.encode d23 (xP • schnorrDecodableGroups.generator d23)
+    let skP := schnorrDecodableGroups.toPrimeOrderGroupFamily.encScalar d23 xP
+    let k : ZMod (schnorrDecodableGroups.order d23) := 4
+    let r : ZMod (schnorrDecodableGroups.order d23) := 2
+    let del := schnorrDecodableGroups.proxyDelegateCoins
+      (d23, skO, [true], schnorrDecodableGroups.toPrimeOrderGroupFamily.encScalar d23 k,
+        Nat.bits 7)
+    let skProxy := schnorrDecodableGroups.proxyDeriveSkWord (d23, skP, del)
+    let sig := schnorrDecodableGroups.proxySignCoins
+      (d23, skProxy, del, schnorrDecodableGroups.toPrimeOrderGroupFamily.encScalar d23 r,
+        Nat.bits 6)
+    schnorrDecodableGroups.proxyVerifyWord
+      (d23, pkO, pkP, sig, Nat.bits 7, Nat.bits 6) = true ∧
+    schnorrDecodableGroups.proxyVerifyWord
+      (d23, schnorrDecodableGroups.encode d23 0, pkP, sig, Nat.bits 7, Nat.bits 6) = false ∧
+    schnorrDecodableGroups.proxyVerifyWord
+      (d23, pkO, pkP, sig, [], Nat.bits 6) = false ∧
+    schnorrDecodableGroups.proxyVerifyWord
+      (d23, pkO, pkP, sig, Nat.bits 11, Nat.bits 6) = false := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact (schnorrDecodableGroups.proxyVerifyWord_honest d23 3 5 4 2 [true]
+      (Nat.bits 7) (Nat.bits 6) (by decide) (by decide)).2
+  · simp [proxyVerifyWord]
+  · simp [proxyVerifyWord, ofBits]
+  · have hmod : ofBits (Nat.bits 11) % schnorrDecodableGroups.order d23 = 0 := by decide
+    simp only [proxyVerifyWord, hmod, bne_self_eq_false, Bool.and_false, Bool.false_and]
 
 end CslibFrontierTests.Crypto.ProxySignatureSecurity

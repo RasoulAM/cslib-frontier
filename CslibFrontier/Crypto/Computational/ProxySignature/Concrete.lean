@@ -47,14 +47,14 @@ cheating in `(k, |Control|)` is excluded:
   `ProxyWarrantEUFCMA` from finite-control `WithinDiscreteLogControl` bounds via
   `PrimeOrderGroupFamily.discreteLog_of_controlWithin`.
 * `isQueryBounded_originalSignerCancellationForger` and
-  `succProbability_originalSignerCancellation_eq_one`: unconditional `≤ 2`-RO-query (`0`
-  delegation query), probability-`1` concrete refutation of proxy protection for the unweighted
-  two-Schnorr variant.
+  `succProbability_originalSignerCancellation`: unconditional `≤ 2`-RO-query (`0`
+  delegation query), probability-`1 - 1 / 2 ^ m` concrete refutation of proxy protection for the
+  unweighted two-Schnorr variant.
 * `zeroChallengeWarrantForger`,
   `inv_two_pow_le_succProbability_wordProxyWarrantEufCmaGame_zeroChallenge`,
   and `not_proxyWarrantEUFCMA_of_not_negligible`: explicit `0`-query strict-PPT forger achieving
-  success probability at least `1 / 2 ^ m` (`= 1` at `m = 0`), proving that negligible challenge
-  width `1 / 2 ^ width n` is necessary for `ProxyWarrantEUFCMA`.
+  success probability at least `1 / 2 ^ (m + 1)` for every `m ≥ 1`, proving that negligible
+  challenge width `1 / 2 ^ width n` is necessary for `ProxyWarrantEUFCMA` on positive widths.
 
 ## Main definitions
 
@@ -101,7 +101,7 @@ private-coin/step clock `clock`, group order `qOrd`, scalar-sampling parameter `
 `m`, and discrete-logarithm advantage `wDL`. -/
 @[expose] noncomputable def proxyConcreteError (clock qOrd n m : ℕ) (wDL : ℝ≥0) : ℝ≥0 :=
   let Q : ℕ := clock + 2
-  ((clock * (2 * clock) : ℕ) : ℝ≥0) / (qOrd : ℝ≥0) +
+  ((clock * (2 * clock) + Q : ℕ) : ℝ≥0) / (qOrd : ℝ≥0) +
     ((3 * clock + 2 : ℕ) : ℝ≥0) / (2 ^ n : ℝ≥0) +
     (Q : ℝ≥0) / (2 ^ m : ℝ≥0) +
     2 * (Q : ℝ≥0) ^ 2 / (2 ^ m : ℝ≥0) +
@@ -111,7 +111,7 @@ private-coin/step clock `clock`, group order `qOrd`, scalar-sampling parameter `
 
 private theorem coe_proxyConcreteError (clock qOrd n m : ℕ) (wDL : ℝ≥0) :
     (proxyConcreteError clock qOrd n m wDL : ℝ) =
-      ((clock * (2 * clock) : ℕ) : ℝ) / qOrd +
+      ((clock * (2 * clock) + (clock + 2) : ℕ) : ℝ) / qOrd +
         ((3 * clock + 2 : ℕ) : ℝ) / 2 ^ n +
         ((clock + 2 : ℕ) : ℝ) / 2 ^ m +
         2 * ((clock + 2 : ℕ) : ℝ) ^ 2 / 2 ^ m +
@@ -194,16 +194,16 @@ private theorem proxyConcreteError_w_bounds (clock n : ℕ) (wDL : ℝ≥0)
 discrete-logarithm advantage `wDL` satisfy explicit polynomial margins relative to `clock`,
 `proxyConcreteError clock qOrd n m wDL < 1`. -/
 theorem proxyConcreteError_lt_one (clock qOrd n m : ℕ) (wDL : ℝ≥0)
-    (hord : 12 * clock ^ 2 < qOrd)
+    (hord : 6 * (2 * clock ^ 2 + clock + 2) < qOrd)
     (hm : 18 * (clock + 2) ^ 3 < 2 ^ m)
     (hw : (wDL : ℝ) + 1 / (2 ^ n : ℝ) < 1 / (1944 * ((clock + 2 : ℕ) : ℝ) ^ 6)) :
     proxyConcreteError clock qOrd n m wDL < 1 := by
   rw [← NNReal.coe_lt_coe, coe_proxyConcreteError, NNReal.coe_one]
   set Q : ℝ := ((clock + 2 : ℕ) : ℝ)
   have hqpos : (0 : ℝ) < qOrd := by exact_mod_cast (by omega : 0 < qOrd)
-  have ht1 : ((clock * (2 * clock) : ℕ) : ℝ) / qOrd < 1 / 6 := by
+  have ht1 : ((clock * (2 * clock) + (clock + 2) : ℕ) : ℝ) / qOrd < 1 / 6 := by
     rw [div_lt_div_iff₀ hqpos (by norm_num)]
-    exact_mod_cast (by nlinarith : (clock * (2 * clock)) * 6 < 1 * qOrd)
+    exact_mod_cast (by nlinarith : (clock * (2 * clock) + (clock + 2)) * 6 < 1 * qOrd)
   obtain ⟨ht34, ht6_sub1⟩ := proxyConcreteError_m_bounds clock m hm
   obtain ⟨ht2, ht5, ht6_sub2⟩ := proxyConcreteError_w_bounds clock n wDL hw
   have ht6 : √(Q ^ 3 / 2 ^ m + Q ^ 2 * √(6 * Q ^ 2 * ((wDL : ℝ) + 1 / 2 ^ n))) < 1 / 3 := by
@@ -409,8 +409,8 @@ theorem isQueryBounded_originalSignerCancellationForger (d : F.Desc) (m : ℕ)
 
 /-- **Zero-query challenge-collision warrant forger**: sets `warrant = []`,
 `commitK = 0 - pkP`, `sigR = 0`, `sigS = []`, making `0` queries (`IsQueryBounded 0`). Whenever
-the verifier's lazy oracle maps `Hw([], pkP, commitK)` to all-false bits (`0`), verification passes
-for every `Hm` response. -/
+the verifier's lazy oracle maps `Hw([], pkP, commitK)` to a nonzero residue modulo `q` and maps
+`Hm([], commitK, [], 0)` to all-false bits (`0`), verification passes. -/
 @[expose] def zeroChallengeWarrantForger (d : F.Desc) (keysWord : List Bool) :
     FunctionOracleComp Bool (List Bool × List Bool) :=
   let keys := decodeProxyWarrantKeys.decode keysWord
@@ -434,58 +434,53 @@ theorem isOraclePPT_zeroChallengeWarrantForger {description : ℕ → F.Desc}
   have := F.isOraclePPTOn_zeroChallengeWarrantForger
   ppt
 
-private theorem proxyVerifyWord_zeroChallenge_true (d : F.Desc) (m : ℕ)
-    (uO uP : F.Carrier d) (eM : BitString m) :
+private theorem proxyVerifyWord_zeroHm_true (d : F.Desc) (m : ℕ)
+    {uO : F.Carrier d} (huO : uO ≠ 0) (uP : F.Carrier d)
+    {cW : BitString m} (hcW : ofBits (List.ofFn cW) % F.order d ≠ 0) :
     F.proxyVerifyWord (d, F.encode d uO, F.encode d uP,
       ⟨[], F.encode d (-uP), F.encode d 0, []⟩,
-      List.ofFn (fun _ : Fin m => false), List.ofFn eM) = true := by
-  have hw0 : (ofBits (List.ofFn (fun _ : Fin m => false)) : ZMod (F.order d)) = 0 := by
-    have hfalse : List.ofFn (fun _ : Fin m => false) = List.replicate m false := by
-      apply List.ext_getElem <;> simp
-    rw [hfalse]
-    suffices ∀ k : ℕ, ofBits (List.replicate k false) = 0 by simp [this]
-    intro k
-    induction k with
-    | zero => rfl
-    | succ k _ => simp [List.replicate_succ, ofBits]
+      List.ofFn cW, List.replicate m false) = true := by
+  have hhw : (ofBits (List.ofFn cW) : ZMod (F.order d)) ≠ 0 := by
+    rwa [ne_eq, ZMod.natCast_eq_zero_iff, Nat.dvd_iff_mod_eq_zero]
   rw [F.proxyVerifyWord_encode]
-  refine ⟨-uP, 0, rfl, rfl, ?_⟩
-  have hnil : (ofBits [] : ZMod (F.order d)) = 0 := by simp [ofBits]
-  simp only [hw0, hnil, zero_smul, add_zero, neg_add_cancel, smul_zero]
+  refine ⟨huO, hhw, -uP, 0, rfl, rfl, ?_⟩
+  simp [ofBits]
 
 private theorem mem_support_proxyWarrantNativeKeyGen (d : F.Desc) (n : ℕ)
     {keys : List Bool × List Bool}
     (hkeys : keys ∈ (ProbComp.eval (F.proxyWarrantNativeKeyGen n d)).support) :
-    ∃ kO kP : ℕ,
-      keys = (encProxyWarrantKeys ⟨F.encode d ((kO : ZMod (F.order d)) • F.generator d),
-        F.encode d ((kP : ZMod (F.order d)) • F.generator d),
-        F.toPrimeOrderGroupFamily.encScalar d (kP : ZMod (F.order d))⟩,
-        encProd encBits encBits (F.toPrimeOrderGroupFamily.encScalar d kO,
-          F.encode d ((kP : ZMod (F.order d)) • F.generator d))) := by
-  dsimp only [proxyWarrantNativeKeyGen, PrimeOrderGroupFamily.schnorrSigKeyGen] at hkeys
-  supp_cases hkeys with ⟨_, ⟨kO, _, rfl⟩, _, ⟨kP, _, rfl⟩, rfl⟩
-  have hsk (k : ℕ) : (k % F.order d).bits =
-      F.toPrimeOrderGroupFamily.encScalar d (k : ZMod (F.order d)) := by
-    simp [PrimeOrderGroupFamily.encScalar, encNat_apply, ZMod.val_natCast]
-  exact ⟨kO, kP, by simp only [F.smul_encode, hsk]⟩
+    ∃ xO xP : ZMod (F.order d), xO ≠ 0 ∧ xP ≠ 0 ∧
+      keys = (encProxyWarrantKeys ⟨F.encode d (xO • F.generator d),
+        F.encode d (xP • F.generator d),
+        F.toPrimeOrderGroupFamily.encScalar d xP⟩,
+        encProd encBits encBits (F.toPrimeOrderGroupFamily.encScalar d xO,
+          F.encode d (xP • F.generator d))) := by
+  dsimp only [proxyWarrantNativeKeyGen] at hkeys
+  supp_cases hkeys with ⟨⟨o1, o2⟩, ho, ⟨p1, p2⟩, hp, rfl⟩
+  obtain ⟨xO, hxO, rfl, rfl⟩ := F.toPrimeOrderGroupFamily.mem_support_eval_nonzeroSigKeyGen n d ho
+  obtain ⟨xP, hxP, rfl, rfl⟩ := F.toPrimeOrderGroupFamily.mem_support_eval_nonzeroSigKeyGen n d hp
+  exact ⟨xO, xP, hxO, hxP, rfl⟩
 
-/-- **Concrete `1 / 2 ^ m` challenge-collision lower bound**: the `0`-query forger
+/-- **Concrete `1 / 2 ^ (m + 1)` challenge-collision lower bound**: the `0`-query forger
 `zeroChallengeWarrantForger` wins `wordProxyWarrantEufCmaGame` with probability at least
-`1 / 2 ^ m` for every `(n, d, m)`. -/
+`1 / 2 ^ (m + 1)` for every `(n, d)` and positive challenge width `1 ≤ m`. -/
 theorem inv_two_pow_le_succProbability_wordProxyWarrantEufCmaGame_zeroChallenge
-    (d : F.Desc) (m n : ℕ) :
-    (1 / 2 ^ m : ℝ≥0) ≤
+    (d : F.Desc) (m n : ℕ) (hm : 1 ≤ m) :
+    (1 / 2 ^ (m + 1) : ℝ≥0) ≤
       Game.succProbability (wordProxyWarrantEufCmaGame (encBitString m)
         (F.proxyWarrantNativeROMScheme n d m) (F.zeroChallengeWarrantForger d)) := by
   classical
   refine Game.le_succProbability_iff_le_apply_true.mpr ?_
-  have hpow : (((1 / 2 ^ m : ℝ≥0) : ℝ≥0∞)) = (Fintype.card (BitString m) : ℝ≥0∞)⁻¹ := by
-    simp [one_div]
+  have hpow : ((1 / 2 ^ (m + 1) : ℝ≥0) : ℝ≥0∞) =
+      ((2⁻¹ : ℝ≥0) : ℝ≥0∞) * (Fintype.card (BitString m) : ℝ≥0∞)⁻¹ := by
+    rw [one_div, pow_succ', ENNReal.coe_inv (by positivity), ENNReal.coe_mul,
+      ENNReal.mul_inv (Or.inl (by simp)) (Or.inl ENNReal.coe_ne_top)]
+    simp [Fintype.card_bool, Fintype.card_fin]
   rw [hpow]
   unfold wordProxyWarrantEufCmaGame worldGame
   simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, eval_world_worldRealize]
   refine Probability.PMF.le_bind_apply_on_support _ fun keys hkeys => ?_
-  obtain ⟨kO, kP, rfl⟩ := F.mem_support_proxyWarrantNativeKeyGen d n hkeys
+  obtain ⟨xO, xP, hxO, -, rfl⟩ := F.mem_support_proxyWarrantNativeKeyGen d n hkeys
   simp only [zeroChallengeWarrantForger, decodeProxyWarrantKeys.decode_enc,
     ROMSignature.runWith_runLogged_routeWordProgram, ProbOracleComp.runWith_pure, PMF.pure_map,
     PMF.pure_bind, List.map_nil, List.contains_nil, Bool.not_false, Bool.and_true,
@@ -495,41 +490,47 @@ theorem inv_two_pow_le_succProbability_wordProxyWarrantEufCmaGame_zeroChallenge
   have hzero : F.toPrimeOrderGroupFamily.schnorrCommitBits (d, []) = F.encode d 0 := by
     simp [PrimeOrderGroupFamily.schnorrCommitBits, F.smul_encode, ofBits]
   have hneg : F.add (d, F.encode d 0,
-      F.smul (d, F.order d - 1, F.encode d ((kP : ZMod (F.order d)) • F.generator d))) =
-      F.encode d (-((kP : ZMod (F.order d)) • F.generator d)) := by
+      F.smul (d, F.order d - 1, F.encode d (xP • F.generator d))) =
+      F.encode d (-(xP • F.generator d)) := by
     simp only [F.smul_encode, F.add_encode, zero_add]
     rw [Nat.cast_sub (F.prime_order d).pos, ZMod.natCast_self, zero_sub, Nat.cast_one,
       neg_one_smul]
   rw [hzero, hneg]
   simp only [decodeWordProxySig.decode_enc]
-  let uO := (kO : ZMod (F.order d)) • F.generator d
-  let uP := (kP : ZMod (F.order d)) • F.generator d
-  let qW := proxyHwPoint ([], F.encode d uP, F.encode d (-uP))
-  let qM := proxyHmPoint ([], F.encode d (-uP), [], F.encode d 0)
-  let c0 : BitString m := fun _ => false
-  let verify (c e : BitString m) := F.proxyVerifyWord (d, F.encode d uO, F.encode d uP,
-    ⟨[], F.encode d (-uP), F.encode d 0, []⟩, List.ofFn c, List.ofFn e)
-  let runHm (c : BitString m) (cache : List (List Bool × BitString m)) : ℝ≥0∞ :=
-    (((oracle (BitString m) qM).run cache).bind fun eRes => PMF.pure (verify c eRes.1)) true
-  have hinner : runHm c0 [(qW, c0)] = 1 := by
-    simp only [runHm, verify, c0, F.proxyVerifyWord_zeroChallenge_true]
-    simp
-  calc (Fintype.card (BitString m) : ℝ≥0∞)⁻¹
-      = (oracle (BitString m) qW).run [] (c0, [(qW, c0)]) * 1 := by
-        simp [oracle, memoize, StateT.run]
-    _ = (oracle (BitString m) qW).run [] (c0, [(qW, c0)]) * runHm c0 [(qW, c0)] := by
-        rw [hinner]
-    _ ≤ _ := by
-        conv_rhs => rw [PMF.bind_apply]
-        exact le_tsum (α := ℝ≥0∞)
-          (fun a => ((oracle (BitString m) qW).run [] a) * runHm a.1 a.2) (c0, [(qW, c0)])
+  set uO := xO • F.generator d
+  set uP := xP • F.generator d
+  have huO : uO ≠ 0 := fun h => (smul_eq_zero.mp h).elim hxO (F.generator_ne_zero d)
+  have hlu (c : BitString m) :
+      @List.lookup _ _ instBEqOfDecidableEq
+        (proxyHmPoint ([], F.encode d (-uP), [], F.encode d 0))
+        [(proxyHwPoint ([], F.encode d uP, F.encode d (-uP)), c)] = none := by
+    have hneq : @BEq.beq _ instBEqOfDecidableEq
+        (proxyHmPoint ([], F.encode d (-uP), [], F.encode d 0))
+        (proxyHwPoint ([], F.encode d uP, F.encode d (-uP))) = false :=
+      decide_eq_false (proxyHwPoint_ne_proxyHmPoint _ _).symm
+    simp only [List.lookup_cons, List.lookup_nil, hneq]
+  simp only [oracle, memoize, StateT.run, List.lookup_nil, PMF.monad_bind_eq_bind,
+    PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind, hlu]
+  refine (mul_le_mul_of_nonneg_right
+    (Game.le_succProbability_iff_le_apply_true.mp
+      (half_le_uniform_ofBits_mod_ne_zero hm (F.prime_order d).two_le)) zero_le).trans ?_
+  rw [PMF.map_apply, ← ENNReal.tsum_mul_right, PMF.bind_apply]
+  refine Summable.tsum_le_tsum (fun c => ?_) CompleteLattice.summable CompleteLattice.summable
+  by_cases hc : ofBits (List.ofFn c) % F.order d ≠ 0
+  · simp only [decide_eq_true hc, eq_self, ↓reduceIte]
+    refine mul_le_mul_of_nonneg_left ?_ zero_le
+    rw [PMF.bind_apply]
+    refine le_trans ?_ (le_tsum (α := ℝ≥0∞) _ (fun _ : Fin m => false))
+    simp [PMF.uniformOfFintype_apply, F.proxyVerifyWord_zeroHm_true d m huO uP hc]
+  · simp only [decide_eq_false hc, Bool.true_eq_false, ↓reduceIte, zero_mul, zero_le]
 
 /-- **Necessity of the challenge-width condition in `warrantEufCma_proxyNativeROMScheme`**: if
-`description` is computable in polynomial time and `1 / 2 ^ width n` is not negligible, then
-`proxyWarrantNativeROMScheme` unconditionally fails `ProxyWarrantEUFCMA` (proved by the `0`-query
-PPT witness `zeroChallengeWarrantForger`). -/
+`description` is computable in polynomial time, `1 ≤ width n` for every `n`, and `1 / 2 ^ width n`
+is not negligible, then `proxyWarrantNativeROMScheme` unconditionally fails `ProxyWarrantEUFCMA`
+(proved by the `0`-query PPT witness `zeroChallengeWarrantForger`). -/
 theorem not_proxyWarrantEUFCMA_of_not_negligible {description : ℕ → F.Desc}
     (hdesc : ComputableInPolyTime description encUnary F.encDesc) {width : ℕ → ℕ}
+    (hpos : ∀ n, 1 ≤ width n)
     (hnot : ¬ Negligible fun n => (1 / 2 ^ width n : ℝ≥0)) :
     ¬ F.ProxyWarrantEUFCMA description width := by
   intro heuf
@@ -537,9 +538,15 @@ theorem not_proxyWarrantEUFCMA_of_not_negligible {description : ℕ → F.Desc}
   have hneg := Game.Indistinguishable.negligible_succProbability heuf
     (fun n keysWord => F.zeroChallengeWarrantForger (description n) keysWord)
     (F.isOraclePPT_zeroChallengeWarrantForger hdesc)
-  exact negligible_of_le hneg fun n =>
-    F.inv_two_pow_le_succProbability_wordProxyWarrantEufCmaGame_zeroChallenge
-      (description n) (width n) n
+  have hhalf : Negligible fun n => (1 / 2 ^ (width n + 1) : ℝ≥0) :=
+    negligible_of_le hneg fun n =>
+      F.inv_two_pow_le_succProbability_wordProxyWarrantEufCmaGame_zeroChallenge
+        (description n) (width n) n (hpos n)
+  refine negligible_of_le (hhalf.const_mul 2) fun n => ?_
+  rw [pow_succ]
+  have h : (2 : ℝ≥0) * (1 / (2 ^ width n * 2)) = 1 / 2 ^ width n := by
+    field_simp
+  exact h.ge
 
 end Refutations
 

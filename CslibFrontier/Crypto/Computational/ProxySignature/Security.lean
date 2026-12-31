@@ -454,7 +454,8 @@ theorem succProbability_wordProxyWarrantEufCmaGame_of_closeTo
       (typedProxyWarrantEufCmaGame (F.proxyWarrantWordROMScheme (description n) (width n))
         (F.proxyWarrantDecodedForger (description n)
           (savedCoinForger machine (encBitString (width n)) c e keyC keyD n)))
-      ((savedCoinBudget c e keyC keyD n + 2 : ℕ) * (1 / 2 ^ n : ℝ≥0))) :
+      ((savedCoinBudget c e keyC keyD n + 2 : ℕ) *
+        ((F.order (description n) : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0))) :
     let d := description n
     let m := width n
     let B := savedCoinBudget c e keyC keyD n
@@ -464,7 +465,7 @@ theorem succProbability_wordProxyWarrantEufCmaGame_of_closeTo
       (F.proxyForkingAdversary machine c e keyC keyD width) n) : ℝ)
     (Game.succProbability (wordProxyWarrantEufCmaGame (encBitString m)
       (F.proxyWarrantNativeROMScheme n d m) adv) : ℝ) ≤
-      (B * (2 * B) : ℝ) / F.order d + (3 * B + 2 : ℝ) / 2 ^ n +
+      ((B * (2 * B) + Q : ℕ) : ℝ) / F.order d + (3 * B + 2 : ℝ) / 2 ^ n +
         (Q : ℝ) / 2 ^ m + 2 * (Q : ℝ) ^ 2 / 2 ^ m +
         (Q : ℝ) * √(6 * (wDL + 1 / 2 ^ n)) +
         √((Q : ℝ) ^ 3 / 2 ^ m + (Q : ℝ) ^ 2 * √(6 * (Q : ℝ) ^ 2 * (wDL + 1 / 2 ^ n))) := by
@@ -477,7 +478,9 @@ theorem succProbability_wordProxyWarrantEufCmaGame_of_closeTo
   have hdl : (Game.succProbability (proxyForkKeyGame ctx
       (F.toPrimeOrderGroupFamily.schnorrIdealKeyGen d)) : ℝ) ≤ wDL + 1 / 2 ^ n :=
     ideal_proxyForkKeyGame_le_discreteLogGame ctx width rfl
-  have hδ : ((((B + 2 : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) : ℝ) = ((B : ℝ) + 2) / 2 ^ n := by
+  have hδ : ((((B + 2 : ℕ) : ℝ≥0) * ((F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) : ℝ≥0) : ℝ) =
+      (Q : ℝ) / F.order d + ((B : ℝ) + 2) / 2 ^ n := by
+    dsimp only [Q]
     push_cast
     ring
   have hmono : (Q : ℝ) * √(6 * (Game.succProbability (proxyForkKeyGame ctx
@@ -489,8 +492,12 @@ theorem succProbability_wordProxyWarrantEufCmaGame_of_closeTo
       √((Q : ℝ) ^ 3 / 2 ^ m + (Q : ℝ) ^ 2 * √(6 * (Q : ℝ) ^ 2 * (wDL + 1 / 2 ^ n))) := by
     gcongr
   rw [hδ] at hworld
+  have hord : (B * (2 * B) : ℝ) / F.order d + (Q : ℝ) / F.order d =
+      ((B * (2 * B) + Q : ℕ) : ℝ) / F.order d := by
+    push_cast
+    ring
   have hpow : (2 * B : ℝ) / 2 ^ n + ((B : ℝ) + 2) / 2 ^ n = (3 * B + 2 : ℝ) / 2 ^ n := by ring
-  linarith [hworld, hideal, hmono, hpow]
+  linarith [hworld, hideal, hmono, hord, hpow]
 
 /-- **Concrete word-ROM EUF-CMA reduction bound** for `proxyWarrantNativeROMScheme`:
 every uniform oracle-PPT word forger `program` has a concrete Turing-machine discrete-log
@@ -515,7 +522,7 @@ theorem succProbability_wordProxyWarrantEufCmaGame_le
           (F.proxyForkingAdversary machine c e keyC keyD width) n) : ℝ)
         (Game.succProbability (wordProxyWarrantEufCmaGame (encBitString m)
           (F.proxyWarrantNativeROMScheme n d m) (program n)) : ℝ) ≤
-          (B * (2 * B) : ℝ) / F.order d + (3 * B + 2 : ℝ) / 2 ^ n +
+          ((B * (2 * B) + Q : ℕ) : ℝ) / F.order d + (3 * B + 2 : ℝ) / 2 ^ n +
             (Q : ℝ) / 2 ^ m + 2 * (Q : ℝ) ^ 2 / 2 ^ m +
             (Q : ℝ) * √(6 * (wDL + 1 / 2 ^ n)) +
             √((Q : ℝ) ^ 3 / 2 ^ m + (Q : ℝ) ^ 2 * √(6 * (Q : ℝ) ^ 2 * (wDL + 1 / 2 ^ n))) := by
@@ -565,7 +572,8 @@ theorem DiscreteLog.warrantEufCma_proxyNativeROMScheme
   have hbound : ∀ n, (Game.advantage (wordProxyWarrantEufCmaGame (encBitString (width n))
       (F.proxyWarrantNativeROMScheme n (description n) (width n)) (program n))
       (PMF.pure false) : ℝ) ≤
-      savedCoinBudget c e keyC keyD n * (2 * savedCoinBudget c e keyC keyD n) / 2 ^ width n +
+      (savedCoinBudget c e keyC keyD n * (2 * savedCoinBudget c e keyC keyD n) +
+        (savedCoinBudget c e keyC keyD n + 2)) / 2 ^ width n +
         (3 * savedCoinBudget c e keyC keyD n + 2) / 2 ^ n +
         (savedCoinBudget c e keyC keyD n + 2) / 2 ^ width n +
         2 * (savedCoinBudget c e keyC keyD n + 2) ^ 2 / 2 ^ width n +
@@ -580,10 +588,17 @@ theorem DiscreteLog.warrantEufCma_proxyNativeROMScheme
     intro n
     rw [Game.advantage_pure_false]
     have hstep := hbound0 n (hwq n)
-    have hq : (savedCoinBudget c e keyC keyD n *
-        (2 * savedCoinBudget c e keyC keyD n) : ℝ) / F.order (description n) ≤
-        savedCoinBudget c e keyC keyD n * (2 * savedCoinBudget c e keyC keyD n) / 2 ^ width n :=
-      div_le_div_of_nonneg_left (by positivity) (by positivity) (by exact_mod_cast hwq n)
+    have hq : ((savedCoinBudget c e keyC keyD n * (2 * savedCoinBudget c e keyC keyD n) +
+        (savedCoinBudget c e keyC keyD n + 2) : ℕ) : ℝ) / F.order (description n) ≤
+        (savedCoinBudget c e keyC keyD n * (2 * savedCoinBudget c e keyC keyD n) +
+          (savedCoinBudget c e keyC keyD n + 2)) / 2 ^ width n := by
+      have hdiv := div_le_div_of_nonneg_left (by positivity :
+        (0 : ℝ) ≤ ((savedCoinBudget c e keyC keyD n * (2 * savedCoinBudget c e keyC keyD n) +
+          (savedCoinBudget c e keyC keyD n + 2) : ℕ) : ℝ))
+        (by positivity : (0 : ℝ) < 2 ^ width n)
+        (by exact_mod_cast hwq n : (2 ^ width n : ℝ) ≤ F.order (description n))
+      push_cast at hdiv ⊢
+      exact hdiv
     cast_linarith [hstep, hq]
   negligible using hbound
 
