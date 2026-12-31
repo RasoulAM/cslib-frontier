@@ -14,3 +14,20 @@ These are manuscript, not journal, page numbers.
 [WPP/Oracle.lean](../../CslibFrontier/Computability/Complexity/Classes/WPP/Oracle.lean) follows that target convention using verifier-based `GapPWithOracle` and strict polynomial-time oracle computation on encoded inputs, without claiming native oracle-machine equivalence.
 Definition 2.4 of [Hemaspaandra et al.](../sources.md#hemaspaandraetal2018) (MFCS 2018, p. 51:3) confirms the signed nonzero target convention for ordinary `WPP`.
 Complement closure in the verifier model is proved directly, not attributed to either passage.
+
+<a id="spakowskithakurtripathi2005"></a>
+## spakowskithakurtripathi2005
+
+Holger Spakowski, Mayur Thakur and Rahul Tripathi.
+"Quantum and Classical Complexity Classes: Separations, Collapses, and Closure Properties."
+*Information and Computation* 200(1), 1–34, 2005 (bibliography key `SpakowskiThakurTripathi2005`).
+The [October 2004 revision of Rochester TR 801](https://hdl.handle.net/1802/518) (SHA-256 `a1b1e33dab2050a297c628467589fbf6681a788f2bbc071c778ca7c04105a01d`) uses a word-dependent FP target with range excluding zero for `WPP` (Definition 2.2(7), p. 5).
+Definition 5.2 (p. 22) requires at most one accepting path with the specified oracle `B`, not with every oracle.
+Definition 5.3 takes the union over the allowed oracles.
+Theorem 5.6(b) (p. 24) puts `UP^WPP` in `coC=P`.
+These are report pages, not journal pages.
+[WPP/NonzeroGap.lean](../../CslibFrontier/Computability/Complexity/Classes/WPP/NonzeroGap.lean) proves the fixed-oracle containment for encoded verifiers.
+[CeqP/Oracle.lean](../../CslibFrontier/Computability/Complexity/Classes/CeqP/Oracle.lean) separately proves the `NP` containment for oracles in `C=P ∩ coC=P` by squaring the query-local reply factors.
+This direct result is not attributed to Theorem 5.6(b), and `WPP ⊆ C=P ∩ coC=P` supplies the oracle premise for the sourced UP specialization.
+This is not closure of `WPP` under adaptive reductions.
+Theorem 5.9 (pp. 25–27) gives a relativized obstruction to such closure.

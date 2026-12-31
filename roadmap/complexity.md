@@ -70,7 +70,8 @@ Containments, separations, closure properties, complete problems and reductions 
 - **Exact counting by determinants** ([#3081](https://github.com/cslib-community/cslib-frontier/issues/3081)): Kasteleyn's Pfaffian method for counting perfect matchings of planar graphs in polynomial time, in contrast with permanent #P-completeness.
 - **Target-relativized counting classes:** [`WPP^A`](../CslibFrontier/Computability/Complexity/Classes/WPP/Oracle.lean) with an input-dependent `FP^A` target is defined and closed under complement in the verifier model.
   **Milestone completed:** [`LWPP^A`](../CslibFrontier/Computability/Complexity/Classes/LWPP/Oracle.lean) is defined with a signed, nonzero `FP^A` target on unary input length and is closed under ordinary polynomial-time many-one reductions in the encoded oracle-verifier model.
-  Adaptive WPP closure and UP-oracle containment remain open in the library.
+  **Milestone completed:** [UP with a fixed WPP oracle is contained in `coC=P`](../CslibFrontier/Computability/Complexity/Classes/WPP/NonzeroGap.lean) in the encoded verifier model.
+  Adaptive WPP closure remains open in the library.
 - **Native oracle counting machines:** efficient encoded oracle checking, response-access costs and oracle-machine characterizations, with resource bounds uniform over admissible oracles.
 
 ### Interactive proofs
