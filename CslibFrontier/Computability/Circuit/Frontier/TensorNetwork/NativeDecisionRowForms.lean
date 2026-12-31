@@ -30,8 +30,8 @@ a layout expression in those fourteen registers. That is the premise under which
 writing the row.
 
 The registers of a visit are the banks of its levels, then the refresh admission and the writer
-of the refreshed network. The child bank of a terminal level is an expression in the node count,
-the lane span, the graph addresses and the cursor base, and
+of the refreshed network. The child bank of a terminal level is an expression in the volume in its
+lanes, the lane span, the graph addresses and the cursor base, and
 `NativeBlock.RegisterForms.interiorBank` extends it to an interior level. The refresh banks are
 `NativeBlock.RegisterForms.terminalAdmissionBank` and `NativeBlock.RegisterForms.portBank`. A
 linked row adds the banks of the graph link into the next block,
@@ -47,8 +47,8 @@ linked row adds the banks of the graph link into the next block,
 * `NativeDecidingGraph.Block.laneSpan`, `NativeDecidingGraph.Block.shrinkSpan`: the lane span of
   a block, and of one shrink, is a fixed multiple of the span of its suffix.
 * `NativeDecidingGraph.Block.initialState_forms`: the registers of a visit are words of any
-  `WordModule R A` closed under addition, once its base count is a word of `R` and its other
-  inputs are words of `A`.
+  `WordModule R A` closed under addition, once its base count, its volume in the suffix lanes and
+  its other inputs are words of `A`.
 * `NativeDecidingGraph.Block.visit_forms`: every word of `visitWords` is a layout expression in
   `NativeBlock.Visit.inputs`.
 -/
@@ -79,45 +79,51 @@ theorem shrinkSpan [WordModule R A] (next : ℕ) {tail : α → ℕ}
   simp only [shrinkBits, pow_add]
   exact (Word.literal _).mul_left ((Word.literal _).mul_left ((Word.literal _).mul_left ht))
 
+/-- A fixed multiple of the volume `n * 2 ^ r` is a word. -/
+private theorem volume_mul [WordModule R A] {n r f : α → ℕ} (hv : Word A fun x => n x * 2 ^ r x)
+    (k : ℕ) (hf : ∀ x, f x = n x * 2 ^ r x * k) : Word A f := by
+  rw [funext hf]
+  exact hv.mul_right (Word.literal k)
+
 /-- The child bank of a terminal level, both dart passes and both scatters, is an expression in
-the node count, the lane span, the graph addresses and the cursor base. -/
+the volume `n * 2 ^ r`, the lane span, the graph addresses and the cursor base. -/
 private theorem terminalChild [AddMemClass σ (α → ℕ)] [WordModule R A]
     (k₁ k₂ j out : ℕ) (flag : Bool) {G : α → Tables}
-    {n r base : α → ℕ} (hg : GraphData (A := A) G) (hn : Word R n)
+    {n r base : α → ℕ} (hg : GraphData (A := A) G) (hv : Word A fun x => n x * 2 ^ r x)
     (lanes : Word A fun x => 2 ^ r x) (hb : Word A base) :
     Columns A fun x =>
       NativeTerminalChild.arenaRegs k₁ k₂ (n x) j (r x) out (base x) (G x) flag := by
-  have a := arenaData j out (n := n) (r := r) (hn.mul_left lanes) hb
+  have a := arenaData j out (n := n) (r := r) hv hb
   have count : Word A _ := a.count
   have widths : Word A _ := a.widths
   have routes : Word A _ := a.routes
   have slots : Word A _ := a.slots
   have v : Word A fun x => n x * 2 ^ tagBits (2 ^ j) * 2 ^ r x :=
-    (hn.mul (Word.literal _)).mul_left lanes
+    volume_mul hv _ fun _ => Nat.mul_right_comm ..
   have src := (dartAddresses a.ranks v count).2
   have second := src.add count
   have dst := (dartAddresses second v count).2
   have field := slots.add (Word.literal 5)
   dsimp only [NativeTerminalChild.arenaRegs, Data.banks]
   refine Columns.append (Columns.append ?_ ?_) (Columns.append ?_ ?_)
-  · exact dartBank k₁ j out flag (fun _ _ => 0) hg hn lanes v count slots a.desc a.ranks
-  · exact dartBank k₂ j out flag (fun _ _ => 0) hg hn lanes v count slots a.desc second
+  · exact dartBank k₁ j out flag (fun _ _ => 0) hg hv lanes v count slots a.desc a.ranks
+  · exact dartBank k₂ j out flag (fun _ _ => 0) hg hv lanes v count slots a.desc second
   all_goals
     dsimp only [StridedScatter.initial]
     repeat' first | assumption | apply Word.literal | apply Columns.constant | apply Columns.cons
 
-/-- The arguments of one slot orientation are expressions in the node count, the lane span and
-the three table addresses. -/
+/-- The arguments of one slot orientation are expressions in the volume `n * 2 ^ r` and the three
+table addresses. -/
 private theorem slotBank [AddMemClass σ (α → ℕ)] [WordModule R A]
     (j out : ℕ) (first : Bool) {n r wb table dst : α → ℕ}
-    (hn : Word R n) (lanes : Word A fun x => 2 ^ r x) (hw : Word A wb) (ht : Word A table)
+    (hv : Word A fun x => n x * 2 ^ r x) (hw : Word A wb) (ht : Word A table)
     (hd : Word A dst) :
     Columns A fun x =>
       NativeSlotTable.arguments (n x) j (r x) out first (wb x) (table x) (dst x) := by
   have m : Word A fun x => bundleCount (n x) j (r x) * (3 * quarter (2 ^ j)) :=
-    (((hn.mul (Word.literal _)).mul (Word.literal _)).mul_left lanes).mul_right (Word.literal _)
+    volume_mul hv (2 ^ j * 2 ^ tagBits (2 ^ j) * (3 * quarter (2 ^ j))) fun _ => by ring
   have v : Word A fun x => n x * 2 ^ tagBits (2 ^ j) * 2 ^ r x :=
-    (hn.mul (Word.literal _)).mul_left lanes
+    volume_mul hv _ fun _ => Nat.mul_right_comm ..
   intro i
   by_cases inside : i.val - 29 < 9
   · simp only [NativeSlotTable.arguments, inside, ↓reduceDIte]
@@ -139,81 +145,88 @@ private theorem prefix_forms [AddMemClass σ (α → ℕ)] [WordModule R A]
     {K : Type} (S : ShrinkGrid K) (k j out : ℕ) {c : α → Cursor}
     {n r shapes : α → ℕ} (hg : GraphData (A := A) fun x => (c x).graph)
     (hb : Word A fun x => (c x).base) (hw : Word A fun x => (c x).widths)
-    (hq : Word A fun x => (c x).guesses) (hn : Word R n) (lanes : Word A fun x => 2 ^ r x)
-    (hs : Word A shapes) :
+    (hq : Word A fun x => (c x).guesses) (hv : Word A fun x => n x * 2 ^ r x)
+    (lanes : Word A fun x => 2 ^ r x) (hs : Word A shapes) :
     Columns A fun x => (initial k S (c x) (n x) j (r x) out (shapes x) (fun _ => 0)).regs := by
-  have a := arenaData j out (n := n) (r := r) (hn.mul_left lanes) hb
+  have a := arenaData j out (n := n) (r := r) hv hb
   have motifs : Word A _ := a.motifs
   have wb := Word.add a.desc (motifs.mul_right (Word.literal 4))
   have table := wb.add (motifs.mul_right (Word.literal 8))
   have m : Word A fun x => bundleCount (n x) j (r x) * (3 * quarter (2 ^ j)) :=
-    (((hn.mul (Word.literal _)).mul (Word.literal _)).mul_left lanes).mul_right (Word.literal _)
+    volume_mul hv (2 ^ j * 2 ^ tagBits (2 ^ j) * (3 * quarter (2 ^ j))) fun _ => by ring
   dsimp only [initial, NativeDecidingSlots.start, NativeSelectedSlots.initial, Data.banks]
-  refine Columns.append (graphAdmissionBank S k j out (fun _ _ => 0) hg hn lanes hb hw hq hs)
+  refine Columns.append (graphAdmissionBank S k j out (fun _ _ => 0) hg hv lanes hb hw hq hs)
     (Columns.append (Columns.append (Columns.append ?_ ?_) ?_)
       (Columns.append (a := 39) (b := 39) ?_ ?_))
   · exact Columns.constant _
   · exact Columns.cons wb (Columns.cons m (Columns.constant _))
   · exact Columns.cons table (Columns.constant _)
-  all_goals exact slotBank j out _ hn lanes wb table a.slots
+  all_goals exact slotBank j out _ hv wb table a.slots
 
 /-- The banks of all levels of a block are expressions in the node count, the span of the suffix
-lanes, the shape table and the cursor. -/
+lanes, the volume in those lanes, the shape table and the cursor. -/
 private theorem args_forms [AddMemClass σ (α → ℕ)] [WordModule R A]
     {K : Type} (S : ShrinkGrid K) (i t : Params) (port : ℕ)
     (js : List ℕ) (j : ℕ) {c : α → Cursor} {n suffix shapes : α → ℕ}
-    (hc : CursorData (A := A) c) (hn : Word R n) (lanes : Word A fun x => 2 ^ suffix x)
-    (hs : Word A shapes) :
+    (hc : CursorData (A := A) c) (hn : Word A n) (hv : Word A fun x => n x * 2 ^ suffix x)
+    (lanes : Word A fun x => 2 ^ suffix x) (hs : Word A shapes) :
     Columns A fun x => args S i t port (suffix x) (shapes x) js (n x) j (c x) := by
   induction js generalizing c n j with
   | nil =>
     have span : Word A fun x => 2 ^ (port + suffix x) := by
       simp only [pow_add]
       exact (Word.literal _).mul_left lanes
-    have bank (flag : Bool) := terminalChild t.left t.right j (2 ^ port) flag hc.graph hn span
+    have volume : Word A fun x => n x * 2 ^ (port + suffix x) :=
+      volume_mul hv (2 ^ port) fun _ => by
+        rw [pow_add]
+        ring
+    have bank (flag : Bool) := terminalChild t.left t.right j (2 ^ port) flag hc.graph volume span
       hc.base
     simp only [args, Terminal.state, Data.banks]
     exact Columns.append
-      (prefix_forms S t.k j _ hc.graph hc.base hc.widths hc.guesses hn span hs)
+      (prefix_forms S t.k j _ hc.graph hc.base hc.widths hc.guesses volume span hs)
       (Columns.append (bank false) (bank true))
   | cons next js ih =>
     have span := shrinkSpan next (laneSpan port js lanes)
-    have volume := hn.mul_left span
-    have nodes : Word A n := by
-      simpa only [Nat.mul_one] using hn.mul_left (Word.literal (A := A) 1)
-    have adv := advanceData S.fieldFactor j next nodes volume hc.base hc.guesses hc.widthBound
+    have volume : Word A fun x => n x * 2 ^ shrinkBits next (laneBits port (suffix x) js) :=
+      volume_mul hv (2 ^ shrinkBits next (laneBits port 0 js)) fun x => by
+        rw [laneBits_eq port (suffix x)]
+        simp only [shrinkBits, pow_add]
+        ring
+    have adv := advanceData S.fieldFactor j next hn volume hc.base hc.guesses hc.widthBound
     have bank (flag : Bool) := interiorBank i.left i.right j next (fun x => (c x).graph)
-      (fun _ => flag) (hn.mul_left (Word.literal _))
-      (terminalChild i.left i.right j (2 ^ next) flag hc.graph hn span hc.base)
+      (fun _ => flag) (hn.mul_right (Word.literal _))
+      (terminalChild i.left i.right j (2 ^ next) flag hc.graph volume span hc.base)
     simp only [args, Interior.state, Data.banks]
     exact Columns.append (Columns.append
-      (prefix_forms S i.k j _ hc.graph hc.base hc.widths hc.guesses hn span hs)
-      (Columns.append (bank false) (bank true))) (ih next adv (hn.mul (Word.literal _)))
+      (prefix_forms S i.k j _ hc.graph hc.base hc.widths hc.guesses volume span hs)
+      (Columns.append (bank false) (bank true))) (ih next adv (hn.mul_right (Word.literal _))
+        (volume_mul hv (2 ^ tagBits (2 ^ j)) fun _ => Nat.mul_right_comm ..))
 
 variable {K D : Type} [Fintype D] (T : BlockTables K D)
 
 /-- The registers of a visit with empty memory are expressions in the frame's base count, span of
-the suffix lanes, refresh index, shape table and cursor. The base count is a word of `R`, and the
-other inputs and the registers are words of `A`. -/
+the suffix lanes, volume in those lanes, refresh index, shape table and cursor. -/
 theorem initialState_forms [AddMemClass σ (α → ℕ)] [WordModule R A]
     (i t : Params) {f : α → FrameLayout}
-    (n : Word R fun x => (f x).n) (lanes : Word A fun x => 2 ^ (f x).suffix)
+    (n : Word A fun x => (f x).n) (volume : Word A fun x => (f x).n * 2 ^ (f x).suffix)
+    (lanes : Word A fun x => 2 ^ (f x).suffix)
     (raw : Word A fun x => (f x).raw) (shapes : Word A fun x => (f x).shapes)
     (c : CursorData (A := A) fun x => (f x).cursor) :
     Columns A fun x => (initialState T i t (f x) (fun _ => 0)).regs := by
-  obtain ⟨nodes, arena⟩ := finalArenaData T.port (T.degrees.headD T.port) T.degrees.tail n
-    (n.mul_left lanes) c.base
+  obtain ⟨-, regions, arena⟩ := finalArenaData T.port (T.degrees.headD T.port) T.degrees.tail n
+    volume c.base
   have limit : Word A fun x => middleBound T (f x) := by
     dsimp only [middleBound]
     exact (Word.literal _).mul_left (c.widthBound.add (Word.literal 1))
   dsimp only [initialState, Data.banks]
   refine Columns.append (Columns.append (args_forms T.grid i t T.port T.degrees.tail
-    (T.degrees.headD T.port) c n lanes shapes) ?_) ?_
+    (T.degrees.headD T.port) c n volume lanes shapes) ?_) ?_
   · exact terminalAdmissionBank T.port (T.degrees.headD T.port) T.degrees.tail T.resolution
       T.power (2 ^ T.degrees.headD T.port) T.portCharge (Fintype.card D) T.portRate
-      (fun _ _ => 0) n lanes c.base limit raw
+      (fun _ _ => 0) n volume lanes c.base limit raw
   · exact portBank T.port (2 ^ T.degrees.headD T.port) (Fintype.card D) T.resolution T.power
-      (T.slots (.inl ())).val (fun _ _ => 0) (Word.mul_left nodes lanes) lanes arena.widths
+      (T.slots (.inl ())).val (fun _ _ => 0) regions lanes arena.widths
       arena.routes raw
 
 end Forms
@@ -246,7 +259,7 @@ theorem visit_forms (i t : Params) (link : Bool) : Bank Visit.inputs (visitWords
   have core (h : Visit.State → ℕ) (hs : Scalar Visit.inputs h) : Bank Visit.inputs
       fun s => (initialState T i t (Visit.layout T s (h s)) (fun _ => 0)).regs :=
     initialState_forms (A := scalars Visit.inputs) (f := fun s => Visit.layout T s (h s)) T i t n
-      (inputLanes_forms T h hs).pow2 (read 11) (read 2) c
+      (n.mul (inputLanes_forms T h hs).pow2) (inputLanes_forms T h hs).pow2 (read 11) (read 2) c
   unfold visitWords
   cases link with
   | false =>

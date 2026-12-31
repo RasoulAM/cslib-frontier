@@ -207,13 +207,12 @@ private theorem volume_word : Word Lin (fun p => lanesAt T p * 2 ^ lanesAt T p) 
   linear.of_le_volume fun _ =>
     (Nat.le_mul_of_pos_right _ (Nat.succ_pos _)).trans (Nat.le_add_left ..)
 
-/-- The depth, the input lanes, the field-width factor and the output bases of a layout are at
-most the small scale `S`. -/
+/-- The depth, the input lanes and the field-width factor of a layout are at most the small scale
+`S`. -/
 private theorem scale_terms : PolyBounded (scaleAt T) (fun p => p.k + 1) ∧
     PolyBounded (scaleAt T) (lanesAt T) ∧
-    PolyBounded (scaleAt T) (fun p => (T.fieldGrowth + 1) ^ (p.k + 1) * (p.W + 1)) ∧
-    PolyBounded (scaleAt T) (fun p => T.outputBases (p.k + 1) (lanesAt T p)) := by
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> exact PolyBounded.self.mono fun _ => by dsimp only [scaleAt]; omega
+    PolyBounded (scaleAt T) (fun p => (T.fieldGrowth + 1) ^ (p.k + 1) * (p.W + 1)) := by
+  refine ⟨?_, ?_, ?_⟩ <;> exact PolyBounded.self.mono fun _ => by dsimp only [scaleAt]; omega
 
 /-- The address, the guess words and the shape table of the first visit are linear words. -/
 private theorem start_words :
@@ -257,7 +256,7 @@ private theorem cursor_words :
         (startAt T i t p).cursor (startAt T i t p).raw) := by
   have hPos (p : Layout) : 0 < lanesAt T p :=
     p.k.succ_pos.trans_le (T.depth_le_inputLanes p.r (p.k + 1))
-  obtain ⟨-, hH, hF, -⟩ := scale_terms T
+  obtain ⟨-, hH, hF⟩ := scale_terms T
   have hLanes : Word Lin (fun p => 2 ^ lanesAt T p) :=
     linear.of_le (volume_word T) fun p => Nat.le_mul_of_pos_left _ (hPos p)
   obtain ⟨-, -, hShapes⟩ := start_words T i t
@@ -283,12 +282,12 @@ an exponent `e` such that at every layout the envelope `shiftedBound` and every 
 most `diagonalAdmissionBound T C e workBase r k W`, and a position has at most `C` guess rows. -/
 theorem exists_diagonalAdmission : ∃ C e : ℕ, DiagonalAdmission T i t C e := by
   have hVol := volume_word T
-  obtain ⟨-, -, hFields, hBases⟩ := scale_terms T
+  obtain ⟨-, -, hFields⟩ := scale_terms T
   obtain ⟨hBase, hGuesses, hShapes⟩ := start_words T i t
   obtain ⟨hGraph, hTables⟩ := cursor_words T i t
   have hRows : Word Lin (fun p => writerCapacity T i t (startAt T i t p)) :=
-    writerCapacity_mem_linear T i t hBases hTables hGraph (hShapes.add (Word.literal _)) hGuesses
-      hShapes hBase
+    writerCapacity_mem_linear T i t hTables hGraph (hShapes.add (Word.literal _)) hGuesses hShapes
+      hBase
   have hShifted : Word Lin (fun p => shiftedBound T i t p.workBase p.r p.k p.W) :=
     linear.sup (Columns.cons (linear.of_polynomial (.const _)) (Columns.cons hRows
       (Columns.cons hTables (Columns.constant _))))

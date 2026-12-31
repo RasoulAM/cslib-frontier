@@ -49,16 +49,7 @@ theorem linkedData (p j next edges : ℕ) (js : List ℕ) (raw : α → ℕ)
       GraphData (A := A) (fun x => (output (graph x) (count x) next (labels x)).toTables) ∧
       Word A (fun x => linkedBase p (r x) js (n x) j next edges (base x)) := by
   intro a mid work count darts arcs graph labels
-  obtain ⟨middle, arena⟩ := finalArenaData p j js nodes volume start
-  have regions : Word A fun x => mid x * 2 ^ r x := by
-    have eq : (fun x => mid x * 2 ^ r x) = fun x =>
-        n x * 2 ^ r x * beforeRefresh (j :: js) 1 := by
-      funext x
-      have scale := beforeRefresh_scale (j :: js) (n x) 1
-      rw [Nat.mul_one] at scale
-      exact (congrArg (· * 2 ^ r x) scale).trans (Nat.mul_right_comm ..)
-    rw [eq]
-    exact volume.mul (Word.literal _)
+  obtain ⟨middle, regions, arena⟩ := finalArenaData p j js nodes volume start
   have refreshed := refreshOutputs p (2 ^ next) edges (fun x => (a x).widths) raw
     regions arena.routes
   have size := Word.mul middle (Word.literal (2 ^ p))
