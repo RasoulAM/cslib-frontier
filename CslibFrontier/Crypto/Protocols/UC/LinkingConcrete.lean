@@ -72,14 +72,15 @@ closeness-through-linking transfers are original library infrastructure building
   `Cslib.Crypto.Protocols.UC.Machine.isBounded_comp_of_cost`: algebra, tight `max t 1` call
   budgets for left- and right-port lifting, call-budget pullback along a state projection, and
   composed call budgets that charge each subroutine query its actual cost.
-* `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_runFrom`,
+* `Cslib.Crypto.Protocols.UC.Machine.isCostBounded_runFrom`,
+  `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_runFrom`,
   `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_link`,
   `Cslib.Crypto.Protocols.UC.Machine.IsExtQueryBounded.comp`,
   `Cslib.Crypto.Protocols.UC.Machine.IsExtQueryBounded.of_map_state`,
   `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_liftLeft`,
-  `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_liftRight`: exact multiplicative `qM * qZ`
-  external-query budget algebra for machine runs, links, composition, and port lifting, and
-  external-query pullback along a state projection.
+  `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_liftRight`: weighted cost preservation for
+  `runFrom`, exact multiplicative `qM * qZ` external-query budget algebra for machine runs, links,
+  composition, and port lifting, and external-query pullback along a state projection.
 * `Cslib.Crypto.Protocols.UC.Machine.link_comp_assoc`,
   `Cslib.Crypto.Protocols.UC.Machine.run_comp_assoc`,
   `Cslib.Crypto.Protocols.UC.Machine.run_id_comp`,
@@ -338,6 +339,22 @@ theorem isBounded_comp_of_cost {A : Machine J E} {P : Machine I J} {a p c t : �
 /-- The forwarding machine makes one external query per activation. -/
 theorem isExtQueryBounded_id (E : ιE → Type) : (Machine.id E).IsExtQueryBounded 1 :=
   (isBounded_id E).isExtQueryBounded
+
+/-- Running a program against `M` preserves any weighted cost budget that charges each private
+sample `ProbComp.unifFin m` by `cCoin m` on both sides and each external query `q` of `J` by an
+upper bound `cJ q` on the cost of `M.handle q` under `Sum.elim cCoin cI`. -/
+theorem isCostBounded_runFrom {M : Machine I J} {cCoin : ℕ → ℕ} {cI : ιI → ℕ} {cJ : ιJ → ℕ}
+    {b : ℕ}
+    (hM : ∀ q s, OracleComp.IsCostBounded (Sum.elim cCoin cI) ((M.handle q).run s) (cJ q))
+    {program : ProbOracleComp J α}
+    (hprog : OracleComp.IsCostBounded (Sum.elim cCoin cJ) program b) (s : M.State) :
+    OracleComp.IsCostBounded (Sum.elim cCoin cI) (M.runFrom program s) b :=
+  OracleComp.IsCostBounded.run_interpret (fun
+    | .inl m, st => by
+      refine (OracleComp.isCostBounded_run_lift st).mpr ?_
+      rw [ProbOracleComp.sample_unifFin]
+      exact OracleComp.IsCostBounded.query (Sum.inl m)
+    | .inr q, st => hM q st) hprog s
 
 /-- Running a `qZ`-query program against a `qM`-query machine makes at most `qM * qZ` external
 queries (exact multiplicative scaling, with zero private-coin overhead). -/
