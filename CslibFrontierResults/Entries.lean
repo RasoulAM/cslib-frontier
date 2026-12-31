@@ -176,6 +176,7 @@ import CslibFrontier.Computability.Complexity.Classes.IP.Shamir
 import CslibFrontier.Computability.Complexity.Classes.Ladner.Density
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.Complement
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder
+import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.BitFreeCapture
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.DeterministicTransitiveClosure
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.DeterministicTransitiveClosure.Converse
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.Ordered
@@ -221,7 +222,9 @@ import CslibFrontier.Computability.Complexity.FineGrained.Schoening
 import CslibFrontier.Computability.Complexity.FineGrained.SchoeningMachine
 import CslibFrontier.Computability.Complexity.FineGrained.Sparsification
 import CslibFrontier.Computability.Complexity.Gradel
+import CslibFrontier.Computability.Complexity.Gradel.OrderOnly
 import CslibFrontier.Computability.Complexity.ImmermanVardi
+import CslibFrontier.Computability.Complexity.ImmermanVardi.OrderOnly
 import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.XP
 import CslibFrontier.Computability.Complexity.Problems.BoundedTermination
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.AnyEndpoints
@@ -5133,45 +5136,88 @@ are not registered.
 -/
 
 register_result "immerman-vardi" where
-  title := "Immerman–Vardi: FO(LFP) captures polynomial time on ordered structures"
+  title := "Immerman-Vardi: FO(LFP) and FO(IFP) capture polynomial time on ordered structures"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1986, theorem := "Theorem 1", locator := "Section 3" }
+    { paper := Immerman1986, theorem := "Theorem 1", locator := "Section 3, pp. 6-8" },
+    { paper := Gradel2007, theorem := "Theorem 3.3.16 (LFP) and Proposition 3.3.46 (IFP)",
+      locator := "Section 3.3.2, p. 157 and Section 3.3.8, p. 174" }
   ]
   theorems := [
+    Cslib.Logic.FO.Ordered.orderLFPDefinable_iff_encodedLanguage_mem_P,
+    Cslib.Logic.FO.Ordered.orderIFPDefinable_iff_encodedLanguage_mem_P
+  ]
+  corollaries := [
     Cslib.Logic.FO.Ordered.lfpDefinable_iff_encodedLanguage_mem_P,
     Cslib.Logic.FO.Ordered.LFPDefinable.of_encodedLanguage_mem_P
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI 6-point primary-source check (Gemini, 2026-12-30, \
+    commit 6318b7d710c1, #23185 / #23641; 0 human reviews, not human review) against Immerman1986 \
+    (query.pdf, Section 3, Theorem 1, pp. 6-8) and Gradel2007 (FMTbook-Chapter3.pdf, Section \
+    3.3.2 Theorem 3.3.16 p. 157 and Section 3.3.8 Proposition 3.3.46 p. 174): faithful. Verified \
+    OrderLFPDefinable (positivity-checked LFP.Formula) and OrderIFPDefinable (unrestricted \
+    IFP.Formula, no positivity check) over pure orderLanguage L = (L, <=) with zero hidden BIT, \
+    succ, 0, 1, or max, capturing native P under source-only encStructure. Historical credit to \
+    Vardi1982 (STOC 1982, pp. 137-146; scanned stoc82.pdf without text layer, locator unverified) \
+    and GurevichShelah1986 (paywalled, locator unverified) is kept outside sources. Pinned \
+    sources: Immerman1986 query.pdf (https://people.cs.umass.edu/~immerman/pub/query.pdf, \
+    SHA-256 f47e9e244634); Gradel2007 FMTbook-Chapter3.pdf \
+    (https://www.logic.rwth-aachen.de/pub/graedel/FMTbook-Chapter3.pdf, SHA-256 33a61c7dfe37)."
   scope := "Queries over a finite relational vocabulary on canonically ordered structures Fin n \
-    with n ≥ 2. Order, BIT, 0, 1 and max are canonical numeric symbols computed from n, not \
-    input tables. A query is defined by one checked FO(LFP) sentence iff its language is in \
-    native P under encStructure (unary cardinality, then framed truth tables); malformed \
-    table shapes and universes below two are rejected."
+    with n ≥ 2. OrderLFPDefinable uses one positivity-checked FO(LFP) sentence (LFP.Formula), \
+    whereas OrderIFPDefinable uses one unrestricted FO(IFP) sentence (IFP.Formula, without a \
+    positivity check), both over the BIT-free order-only vocabulary orderLanguage L = (L, <=) \
+    (adjoining only weak linear order <=, without built-in BIT, 0, 1, max, or succ); \
+    orderLFPDefinable_iff_encodedLanguage_mem_P and orderIFPDefinable_iff_encodedLanguage_mem_P \
+    capture native P under source-only encStructure (unary cardinality, then framed truth \
+    tables; historical credit to Vardi1982 and GurevichShelah1986). The corollaries \
+    lfpDefinable_iff_encodedLanguage_mem_P and LFPDefinable.of_encodedLanguage_mem_P retain the \
+    equivalent full numeric-vocabulary form over Ordered.language L (with canonical <=, BIT, 0, \
+    1, and max computed from n, not supplied as input tables). Malformed table shapes and \
+    universes below two are rejected."
 
 register_result "gradel-so-horn-captures-p" where
-  title := "Grädel (BIT-proviso form): SO∃-Horn with canonical numeric symbols captures P on \
-    ordered structures"
+  title := "Grädel: SO∃-Horn captures P on ordered structures"
   topic := "descriptive complexity"
-  original := true
   sources := [
-    { paper := Gradel2007, theorem := "Theorems 3.2.17-3.2.18 and Exercise 3.2.20 (background)",
-      locator := "Section 3.2.3, pp. 147-148" },
-    { paper := Gradel1992, theorem := unverified, locator := unverified }
+    { paper := Gradel2007, theorem := "Theorem 3.2.18 (Sigma^1_1-HORN) and Exercise 3.2.20",
+      locator := "Section 3.2.3, p. 148" }
   ]
   theorems := [
+    Cslib.Logic.FO.Ordered.succHornDefinable_iff_encodedLanguage_mem_P,
+    Cslib.Logic.FO.Ordered.orderHornDefinable_iff_encodedLanguage_mem_P
+  ]
+  corollaries := [
     Cslib.Logic.FO.Ordered.hornDefinable_iff_encodedLanguage_mem_P,
     Cslib.Logic.FO.Ordered.HornDefinable.encodedLanguage_mem_P,
     Cslib.Logic.FO.Ordered.HornDefinable.of_encodedLanguage_mem_P
   ]
-  scope := "BIT-proviso formulation for queries over a finite relational vocabulary on canonically \
-    ordered structures Fin n with n ≥ 2. HornDefinable asks for one SO∃-Horn sentence with \
-    quantifier-free guards over language (succLanguage L), retaining primitive non-wrapping \
-    successor alongside the canonical numeric symbols (order, BIT, 0, 1 and max); \
-    hornDefinable_iff_exists_sentence identifies this fragment with arbitrary first-order guards \
-    over language L (which also retain built-in BIT). A query is HornDefinable iff its language \
-    is in native P under encStructure; malformed table shapes and universes below two are \
-    rejected. The BIT-free endpoints of Gradel2007 (Theorem 3.2.18 over FO[<] without BIT and \
-    Exercise 3.2.20 over {succ, 0, max} without BIT) and Gradel1992 remain open."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI 6-point primary-source check (Gemini, 2026-12-30, \
+    commit 6318b7d710c1, #23185 / #23641; 0 human reviews, not human review) against Gradel2007 \
+    (FMTbook-Chapter3.pdf, Section 3.2.3, Theorem 3.2.18 and Exercise 3.2.20, p. 148): faithful \
+    for the existential fragment Sigma^1_1-HORN (ESO.Horn.Sentence). Verified SuccHornDefinable \
+    over pure succEndpointLanguage L = (L, succ, 0, max) (IsQF guards, DNF-equivalent to Exercise \
+    3.2.20 literal conjunctions, zero hidden BIT, <=, or 1) and OrderHornDefinable over pure \
+    orderLanguage L = (L, <=) (arbitrary FO guards, zero hidden BIT, succ, or constants), both \
+    capturing native P under source-only encStructure. Historical credit to Gradel1992 (paywalled, \
+    abstract-only consultation, locator unverified) is kept outside sources. Pinned source: \
+    Gradel2007 FMTbook-Chapter3.pdf \
+    (https://www.logic.rwth-aachen.de/pub/graedel/FMTbook-Chapter3.pdf, SHA-256 33a61c7dfe37)."
+  scope := "Queries over a finite relational vocabulary on canonically ordered structures Fin n \
+    with n ≥ 2, capturing native P under source-only encStructure (unary cardinality, then \
+    framed truth tables; malformed table shapes and universes below two are rejected). Lean \
+    formalizes the existential fragment Sigma^1_1-HORN (ESO.Horn.Sentence, without universal \
+    second-order quantifiers of full SO-HORN). Both BIT-free endpoints are formalized: \
+    SuccHornDefinable uses one SO∃-Horn sentence with quantifier-free guards (IsQF guards, \
+    equivalent via DNF clause splitting to Exercise 3.2.20's literal conjunctions) over \
+    succEndpointLanguage L = (L, succ, 0, max) (no built-in BIT, <=, or 1; Gradel2007 Exercise \
+    3.2.20, historical credit to Gradel1992), and OrderHornDefinable uses one SO∃-Horn sentence \
+    with arbitrary first-order guards over orderLanguage L = (L, <=) (no built-in BIT, succ, or \
+    constants; Gradel2007 Theorem 3.2.18). The corollaries retain the equivalent HornDefinable \
+    formulation with quantifier-free guards over language (succLanguage L) (canonical <=, BIT, 0, \
+    1, max, and non-wrapping succ)."
 
 register_result "fo-tc-nl" where
   title := "FO(TC) is contained in NL on ordered structures"
@@ -5209,18 +5255,41 @@ register_result "immerman-nl-capture" where
   title := "Immerman: FO(TC) and FO(positive TC) capture NL on ordered structures"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1987, theorem := "Theorem 3.1", locator := unverified },
-    { paper := Immerman1988, theorem := "Corollary 3", locator := unverified }
+    { paper := Immerman1987, theorem := "Theorem 3.1 and Lemma 3.2",
+      locator := "Section 3, pp. 6-7" },
+    { paper := Immerman1988, theorem := "Corollary 3(1)", locator := "p. 4" }
   ]
   theorems := [
+    Cslib.Logic.FO.Ordered.succTCDefinable_iff_encodedLanguage_mem_NL,
+    Cslib.Logic.FO.Ordered.succPosTCDefinable_iff_encodedLanguage_mem_NL,
+    Cslib.Logic.FO.Ordered.succTCDefinable_iff_succPosTCDefinable
+  ]
+  corollaries := [
     Cslib.Logic.FO.Ordered.tcDefinable_iff_encodedLanguage_mem_NL,
     Cslib.Logic.FO.Ordered.posTCDefinable_iff_encodedLanguage_mem_NL
   ]
-  scope := "Canonically ordered finite structures over a finite relational vocabulary, with \
-    universes Fin n, n ≥ 2, and numeric symbols order, BIT, zero, one and maximum computed \
-    from the size. One FO(TC) sentence defines the query iff its source-only encoded language \
-    (encStructure) is in native NL; positive closures suffice. Malformed table shapes and \
-    universes below two are rejected."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI 6-point primary-source check (Gemini, 2026-12-30, \
+    commit 6318b7d710c1, #23185 / #23641; 0 human reviews, not human review) against Immerman1987 \
+    (capture.pdf, Section 3, Theorem 3.1 and Lemma 3.2, pp. 6-7) and Immerman1988 (space.pdf, \
+    Corollary 3(1), p. 4): faithful. Verified SuccTCDefinable and SuccPosTCDefinable over pure \
+    non-wrapping succLanguage L = (L, succ) with zero hidden BIT, <=, 0, 1, or max, capturing \
+    native NL under source-only encStructure (Corollary 3(2) single-TC normal form is not \
+    formalized here). Pinned sources: Immerman1987 capture.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/capture.pdf, SHA-256 d3790a48e149); Immerman1988 \
+    space.pdf (https://people.cs.umass.edu/~immerman/pub/space.pdf, SHA-256 c4c9cbffb1dd)."
+  scope := "Canonically ordered finite structures over a finite relational vocabulary with \
+    universes Fin n, n ≥ 2, under source-only encStructure (malformed table shapes and universes \
+    below two are rejected). SuccTCDefinable and SuccPosTCDefinable formalize the BIT-free \
+    capture over the pure non-wrapping successor vocabulary succLanguage L = (L, succ) with no \
+    built-in BIT, <=, 0, 1, or max (eliminating numeric symbols via Immerman1987 Lemma 3.2 and \
+    BitReachability, and omitting 0 and max since both are FO-definable from successor on Fin n, \
+    n ≥ 2): one FO(TC) or positive FO(TC) sentence over succLanguage L defines the query iff its \
+    encoded language is in native NL, and positive closures suffice \
+    (succTCDefinable_iff_succPosTCDefinable; Immerman1988 Corollary 3(2)'s single quantifier-free \
+    TC normal form is not formalized here). The corollaries retain the equivalent full \
+    numeric-vocabulary capture over Ordered.language L (with canonical <=, BIT, 0, 1, and max \
+    computed from n)."
 
 register_result "immerman-reach-nl-complete" where
   title := "Immerman: REACH is NL-complete under ordered first-order reductions"
@@ -5286,17 +5355,37 @@ register_result "immerman-l-capture" where
   title := "Immerman: FO(DTC) captures L on ordered structures"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1987, theorem := "Theorem 4.2", locator := unverified }
+    { paper := Immerman1987, theorem := "Theorem 4.2(1) and Lemma 3.2",
+      locator := "Section 4, p. 11 (Theorem 4.2(1), proof p. 12) and Section 3, pp. 6-7 \
+        (Lemma 3.2)" }
   ]
   theorems := [
+    Cslib.Logic.FO.Ordered.succDTCDefinable_iff_encodedLanguage_mem_L
+  ]
+  corollaries := [
     Cslib.Logic.FO.Ordered.dtcDefinable_iff_encodedLanguage_mem_L
   ]
-  scope := "Canonically ordered finite structures over a finite relational vocabulary, with \
-    universes Fin n, n ≥ 2, and numeric symbols order, BIT, zero, one and maximum computed \
-    from the size. One FO(DTC) sentence defines the query iff its source-only encoded \
-    language (encStructure) is in native L. Deterministic closure is reflexive transitive \
-    closure of the deterministic reduct on tuples of fixed width. Malformed table shapes and \
-    universes below two are rejected."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI 6-point primary-source check (Gemini, 2026-12-30, \
+    commit 6318b7d710c1, #23185 / #23641; 0 human reviews, not human review) against Immerman1987 \
+    (capture.pdf, Section 4 Theorem 4.2(1) p. 11, proof p. 12, and Section 3 Lemma 3.2 pp. 6-7): \
+    faithful. Verified SuccDTCDefinable over pure non-wrapping succLanguage L = (L, succ) with \
+    zero hidden BIT, <=, 0, 1, or max and DTC.interpretation matching phi_d / TC(phi_d) verbatim, \
+    capturing native L under source-only encStructure (Theorem 4.2(2) 1GAP FO-completeness is not \
+    formalized here). Pinned source: Immerman1987 capture.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/capture.pdf, SHA-256 d3790a48e149)."
+  scope := "Canonically ordered finite structures over a finite relational vocabulary with \
+    universes Fin n, n ≥ 2, under source-only encStructure (malformed table shapes and universes \
+    below two are rejected). SuccDTCDefinable formalizes the BIT-free capture over the pure \
+    non-wrapping successor vocabulary succLanguage L = (L, succ) with no built-in BIT, <=, 0, 1, \
+    or max (eliminating numeric symbols via Immerman1987 Lemma 3.2 and BitReachability, and \
+    omitting 0 and max since both are FO-definable from successor on Fin n, n ≥ 2): one FO(DTC) \
+    sentence over succLanguage L defines the query iff its encoded language is in native L \
+    (Immerman1987 Theorem 4.2(1); Theorem 4.2(2)'s 1GAP first-order completeness is not \
+    formalized here). Deterministic closure is reflexive transitive closure of the deterministic \
+    reduct on tuples of fixed width. The corollary dtcDefinable_iff_encodedLanguage_mem_L retains \
+    the equivalent full numeric-vocabulary capture over Ordered.language L (with canonical <=, \
+    BIT, 0, 1, and max computed from n)."
 
 register_result "ordered-projection-reducibility" where
   title := "Immerman-Landau: ordered FO and QF projections compose and refine FO reductions"
