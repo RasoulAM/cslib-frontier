@@ -20,7 +20,8 @@ The geometric law has finite entropy, whereas the law with weights `1/(n log² n
 `n ≥ 2` has infinite entropy. Cauchy condensation shows that the weights sum to a finite
 value but their products with `log n` do not. Dropping an extra fair bit explains the
 finiteness hypothesis in `extendedEntropy_map_eq_iff`. The unrestricted equality criterion in
-[PolyanskiyWu2025], Theorem 1.4(f) (p. 12), fails for infinite entropy.
+[PolyanskiyWu2025], Theorem 1.4(f) (p. 12), fails for infinite entropy. Observing that
+bit refutes the analogous equality criterion for conditioning in part (d) (p. 11).
 -/
 
 public section
@@ -170,5 +171,39 @@ theorem exists_extendedEntropy_map_eq_not_injOn :
       ⟨b, by simp, rfl⟩⟩
   intro hi
   exact Bool.false_ne_true (congrArg Prod.snd (hi (hs false) (hs true) rfl))
+
+/-- Revealing a supported bit of a pair with infinite entropy can leave infinite conditional
+entropy even though the observation and pair are dependent. This refutes the unrestricted
+equality criterion in [PolyanskiyWu2025], Theorem 1.4(d), p. 11. -/
+theorem exists_extendedConditionalEntropy_eq_not_independent :
+    ∃ p : PMF (Bool × ℕ × Bool),
+      extendedConditionalEntropy p = extendedEntropy (p.map Prod.snd) ∧
+        p ≠ (p.map Prod.fst).bind fun a => (p.map Prod.snd).map (a, ·) := by
+  obtain ⟨q, he, hn⟩ := exists_extendedEntropy_map_eq_not_injOn
+  have hq : extendedEntropy q = ⊤ := by
+    by_contra hf
+    exact hn ((extendedEntropy_map_eq_iff q Prod.fst (he ▸ hf)).mp he)
+  let p := q.map fun x => (x.2, x)
+  have hs : p.map Prod.snd = q := by
+    unfold p
+    rw [PMF.map_comp]
+    exact PMF.map_id q
+  have hp : extendedEntropy p = ⊤ :=
+    top_unique (by simpa only [hs, hq] using extendedEntropy_map_le p Prod.snd)
+  refine ⟨p, (extendedConditionalEntropy_eq_iff p).mpr (Or.inl ?_), ?_⟩
+  · rw [extendedEntropy_chain_rule p, extendedEntropy_eq_ofReal, ENNReal.add_eq_top] at hp
+    exact hp.resolve_left ENNReal.ofReal_ne_top
+  intro hi
+  apply hn
+  intro x hx y hy hxy
+  have hmem : (x.2, y) ∈ p.support := by
+    have hx' : x.2 ∈ (p.map Prod.fst).support :=
+      (PMF.mem_support_map_iff ..).mpr ⟨(x.2, x),
+        (PMF.mem_support_map_iff ..).mpr ⟨x, hx, rfl⟩, rfl⟩
+    rw [hi]
+    exact (PMF.mem_support_bind_iff ..).mpr ⟨x.2, hx',
+      (PMF.mem_support_map_iff ..).mpr ⟨y, by rwa [hs], rfl⟩⟩
+  obtain ⟨z, _, hz⟩ := (PMF.mem_support_map_iff ..).mp hmem
+  exact Prod.ext hxy ((congrArg Prod.fst hz).symm.trans (congrArg Prod.snd (congrArg Prod.snd hz)))
 
 end Cslib.Probability.PMF

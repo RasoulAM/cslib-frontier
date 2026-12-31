@@ -14,8 +14,10 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.Marginal
-import CslibFrontier.Probability.PMF.RealExpect
 import CslibFrontier.Probability.PMF.ToReal
+import CslibFrontier.Probability.PMF.SupportTsum
+import CslibFrontier.Probability.PMF.ToMeasure
+import Mathlib.Analysis.Convex.Integral
 
 /-!
 # Discrete Shannon entropy
@@ -63,6 +65,8 @@ entropy identity alone makes no claim about computational indistinguishability.
   and Theorem 1.4(a,c,e). We use the law itself, including product laws, and base two.
   For (e), the first coordinate is observed and the second is predicted. The chain rule
   and subadditivity both hold without any finiteness premise.
+  Part (d) for discrete observations has an extra equality case at infinity, as shown
+  in `CslibFrontier.Probability.Entropy.Infinite`.
   For the equality criterion in (f), we require finite observed entropy since equality at
   infinity alone need not imply injectivity.
 
@@ -256,40 +260,46 @@ theorem entropy_map_of_injective [Finite α] [Finite β] (p : PMF α) {f : α �
     (hf : Function.Injective f) : entropy (p.map f) = entropy p :=
   (entropy_map_eq_iff p f).2 hf.injOn
 
-open Filter in
+open Filter MeasureTheory in
 private theorem negMulLog_bind (p : PMF α) (k : α → PMF β) (b : β) :
-    (∑' a, p a * ENNReal.ofReal (Real.negMulLog (k a b).toReal)) ≤
-      ENNReal.ofReal (Real.negMulLog (p.bind k b).toReal) := by
+    let lhs := ∑' a, p a * ENNReal.ofReal (Real.negMulLog (k a b).toReal)
+    let rhs := ENNReal.ofReal (Real.negMulLog (p.bind k b).toReal)
+    lhs ≤ rhs ∧ (lhs = rhs → ∀ a ∈ p.support, k a b = p.bind k b) := by
+  let : MeasurableSpace α := ⊤
   let f := fun a => (k a b).toReal
-  have hf : Summable fun a => (p a).toReal * f a :=
-    summable_toReal_mul_of_abs_le p f (C := 1) fun a _ =>
-      (abs_of_nonneg ENNReal.toReal_nonneg).trans_le (toReal_apply_le_one _ _)
-  have hg : Summable fun a => (p a).toReal * Real.negMulLog (f a) :=
-    summable_toReal_mul_of_abs_le p _ (C := 1) fun a _ =>
-      (abs_of_nonneg (Real.negMulLog_nonneg ENNReal.toReal_nonneg
-        (toReal_apply_le_one _ _))).trans_le
-        ((Real.negMulLog_le_one_sub_self ENNReal.toReal_nonneg).trans
+  have hf : Integrable f p.toMeasure :=
+    Integrable.of_bound (show Measurable f from fun _ _ => trivial).aestronglyMeasurable 1
+      (Eventually.of_forall fun a => by
+        rw [Real.norm_eq_abs, abs_of_nonneg ENNReal.toReal_nonneg]
+        exact toReal_apply_le_one _ _)
+  have hg : Integrable (Real.negMulLog ∘ f) p.toMeasure :=
+    Integrable.of_bound (show Measurable (Real.negMulLog ∘ f) from fun _ _ =>
+      trivial).aestronglyMeasurable 1 (Eventually.of_forall fun a => by
+        rw [Real.norm_eq_abs, Function.comp_apply, abs_of_nonneg
+          (Real.negMulLog_nonneg ENNReal.toReal_nonneg (toReal_apply_le_one _ _))]
+        exact (Real.negMulLog_le_one_sub_self ENNReal.toReal_nonneg).trans
           (sub_le_self _ ENNReal.toReal_nonneg))
-  have hnonneg (a : α) : 0 ≤ (p a).toReal * Real.negMulLog (f a) :=
-    mul_nonneg ENNReal.toReal_nonneg
-      (Real.negMulLog_nonneg ENNReal.toReal_nonneg (toReal_apply_le_one _ _))
-  refine le_trans (le_of_eq ?_) (ENNReal.ofReal_le_ofReal (p :=
-    ∑' a, (p a).toReal * Real.negMulLog (f a)) ?_)
-  · rw [ENNReal.ofReal_tsum_of_nonneg hnonneg hg]
-    simp only [f, ENNReal.ofReal_mul ENNReal.toReal_nonneg,
-      ENNReal.ofReal_toReal (PMF.apply_ne_top _ _)]
-  rw [bind_apply_toReal_tsum]
-  refine le_of_tendsto_of_tendsto hg.hasSum
-    (Real.continuous_negMulLog.continuousAt.tendsto.comp hf.hasSum) ?_
-  -- Put the uncounted mass at zero so the finite Jensen weights sum to one.
-  refine Eventually.of_forall fun s => ?_
-  have hv := (summable_toReal p).sum_le_tsum s (fun _ _ => ENNReal.toReal_nonneg)
-  rw [tsum_toReal] at hv
-  simpa only [smul_eq_mul, Real.negMulLog_zero, mul_zero, zero_add, Function.comp_apply] using
-    Real.concaveOn_negMulLog.map_add_sum_le (p := f) (q := 0) (t := s)
-      (w := fun a => (p a).toReal) (fun _ _ => ENNReal.toReal_nonneg)
-      (sub_add_cancel 1 _) (fun _ _ => ENNReal.toReal_nonneg) (sub_nonneg.mpr hv)
-      (Set.mem_Ici.mpr le_rfl)
+  have h := Real.strictConcaveOn_negMulLog.ae_eq_const_or_lt_map_average
+    Real.continuous_negMulLog.continuousOn isClosed_Ici
+    (Eventually.of_forall fun _ => ENNReal.toReal_nonneg) hf hg
+  have he : (⨍ a, f a ∂p.toMeasure) = (p.bind k b).toReal := by
+    rw [average_eq_integral, integral_toMeasure_eq_tsum p hf, bind_apply_toReal_tsum]
+  rw [he] at h
+  rcases h with h | h
+  · have hc : ∀ a ∈ p.support, k a b = p.bind k b := by
+      rw [Filter.EventuallyEq, ae_iff, p.toMeasure_apply_eq_zero_iff (by trivial)] at h
+      intro a ha
+      exact (ENNReal.toReal_eq_toReal_iff' (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp
+        (of_not_not fun hn => Set.disjoint_left.mp h ha hn)
+    exact ⟨(tsum_mul_eq_const_of_support p fun a ha => by rw [hc a ha]).le, fun _ => hc⟩
+  · have hn : 0 ≤ᵐ[p.toMeasure] Real.negMulLog ∘ f :=
+      Eventually.of_forall fun a =>
+        Real.negMulLog_nonneg ENNReal.toReal_nonneg (toReal_apply_le_one _ _)
+    rw [average_eq_integral] at h
+    have hl := (ENNReal.ofReal_lt_ofReal_iff ((integral_nonneg_of_ae hn).trans_lt h)).mpr h
+    rw [ofReal_integral_eq_lintegral_ofReal (f := fun a => Real.negMulLog (f a)) hg hn,
+      PMF.lintegral_toMeasure p (fun _ _ => trivial)] at hl
+    exact ⟨hl.le, fun heq => (hl.ne heq).elim⟩
 
 private theorem extendedEntropy_eq_negMulLog (p : PMF α) :
     extendedEntropy p = (∑' a, ENNReal.ofReal (Real.negMulLog (p a).toReal)) /
@@ -306,7 +316,35 @@ theorem tsum_mul_extendedEntropy_le_extendedEntropy_bind (p : PMF α) (k : α �
   simp only [extendedEntropy_eq_negMulLog, div_eq_mul_inv, ← mul_assoc,
     ENNReal.tsum_mul_right, ← ENNReal.tsum_mul_left]
   rw [tsum_comm]
-  exact mul_le_mul_left (tsum_le_tsum (negMulLog_bind p k)) _
+  exact mul_le_mul_left (tsum_le_tsum (fun b => (negMulLog_bind p k b).1)) _
+
+/-- Equality in the entropy bound for a discrete mixture with finite entropy forces every
+positive-weight component to be the mixture itself. -/
+theorem tsum_mul_extendedEntropy_eq_iff (p : PMF α) (k : α → PMF β) :
+    (∑' a, p a * extendedEntropy (k a)) = extendedEntropy (p.bind k) ↔
+      (∑' a, p a * extendedEntropy (k a)) = ⊤ ∨ ∀ a ∈ p.support, k a = p.bind k := by
+  constructor
+  · intro he
+    refine or_iff_not_imp_left.mpr fun hfin a ha => ?_
+    simp only [extendedEntropy_eq_negMulLog, div_eq_mul_inv, ← mul_assoc,
+      ENNReal.tsum_mul_right, ← ENNReal.tsum_mul_left] at he hfin
+    rw [tsum_comm] at he hfin
+    have hc : ENNReal.ofReal (Real.log 2) ≠ 0 :=
+      (ENNReal.ofReal_pos.mpr (Real.log_pos one_lt_two)).ne'
+    ext b
+    refine (negMulLog_bind p k b).2 ?_ a ha
+    by_contra hne
+    apply he.not_lt
+    apply ENNReal.mul_lt_mul_left (ENNReal.inv_ne_zero.mpr ENNReal.ofReal_ne_top)
+      (ENNReal.inv_ne_top.mpr hc)
+    refine ENNReal.tsum_lt_tsum (i := b) ?_ (fun j => (negMulLog_bind p k j).1)
+      (lt_of_le_of_ne (negMulLog_bind p k b).1 hne)
+    intro htop
+    rw [htop, ENNReal.top_mul (ENNReal.inv_ne_zero.mpr ENNReal.ofReal_ne_top)] at hfin
+    exact hfin rfl
+  · rintro (ht | h)
+    · exact (tsum_mul_extendedEntropy_le_extendedEntropy_bind p k).antisymm (ht ▸ le_top)
+    exact tsum_mul_eq_const_of_support p fun a ha => congrArg extendedEntropy (h a ha)
 
 /-- Mixing finite distributions cannot lower their average entropy. -/
 theorem sum_mul_entropy_le_entropy_bind [Fintype α] [Finite β]
@@ -447,6 +485,27 @@ theorem extendedConditionalEntropy_le_extendedEntropy_map_snd (joint : PMF (α �
   have h := tsum_mul_extendedEntropy_le_extendedEntropy_bind
     (joint.map Prod.fst) (conditionalSnd joint)
   rwa [← map_snd_bind_pair, bind_conditionalSnd] at h
+
+/-- Equality in the discrete conditioning bound holds exactly for independent coordinates
+or infinite conditional entropy. The second case corrects the unrestricted equality claim
+for discrete observations in [PolyanskiyWu2025], Theorem 1.4(d), p. 11. -/
+theorem extendedConditionalEntropy_eq_iff (joint : PMF (α × β)) :
+    extendedConditionalEntropy joint = extendedEntropy (joint.map Prod.snd) ↔
+      extendedConditionalEntropy joint = ⊤ ∨
+        joint = (joint.map Prod.fst).bind fun a => (joint.map Prod.snd).map (a, ·) := by
+  have hm : (joint.map Prod.fst).bind (conditionalSnd joint) = joint.map Prod.snd := by
+    rw [← map_snd_bind_pair, bind_conditionalSnd]
+  have h := tsum_mul_extendedEntropy_eq_iff (joint.map Prod.fst) (conditionalSnd joint)
+  rw [hm] at h
+  rw [extendedConditionalEntropy, h]
+  apply or_congr_right
+  constructor
+  · intro he
+    exact (bind_conditionalSnd joint).symm.trans
+      (bind_congr_on_support _ _ _ fun a ha => congrArg (PMF.map (a, ·)) (he a ha))
+  · intro he a ha
+    exact (congrArg (fun p => conditionalSnd p a) he).trans
+      (conditionalSnd_bind_pair _ _ a ha)
 
 /-- Joint entropy is subadditive, including for infinite discrete alphabets. -/
 theorem extendedEntropy_le_add_marginals (joint : PMF (α × β)) :

@@ -127,6 +127,43 @@ register_result "discrete-entropy-chain-rule" where
   scope := "For any joint PMF, H(X,Y) = H(X) + H(Y|X) ≤ H(X) + H(Y) in bits. Entropies may \
     be infinite. Both variables are discrete and neither independence nor full support is assumed."
 
+register_result "discrete-conditional-entropy-equality" where
+  title := "Equality cases for conditioning discrete entropy"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 1.4(d), corrected discrete case",
+      locator := "CUP prepublication 2024-08-16, pp. 11–12 (PDF pp. 36–37)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.extendedConditionalEntropy_le_extendedEntropy_map_snd,
+    Cslib.Probability.PMF.extendedConditionalEntropy_eq_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked the correction at commit \
+    5e3a924c1db1fd91158943d3df88cf1f84769b04 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25239#independent-source-check)."
+  scope := "For pairs of discrete variables the observation comes first. The inequality holds \
+    without finiteness assumptions. Independence characterizes equality when conditional \
+    entropy is finite. Infinite conditional entropy always gives equality. Arbitrary \
+    nondiscrete observations remain outside this result."
+
+register_result "conditioning-dependent-infinite-entropy" where
+  title := "Dependent discrete variables can attain equality in the conditioning bound"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 1.4(d) (counterexample to equality claim)",
+      locator := "CUP prepublication 2024-08-16, pp. 10–11 (PDF pp. 35–36), Example 1.3" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.exists_extendedConditionalEntropy_eq_not_independent
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked the counterexample at commit \
+    5e3a924c1db1fd91158943d3df88cf1f84769b04 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25239#independent-source-check)."
+  scope := "Original counterexample using a logarithmic tail and an independent fair bit. \
+    Both entropies are infinite even though the pair determines its observed bit."
+
 register_result "discrete-entropy-submodularity" where
   title := "Discrete entropy is submodular on finite coordinate selections"
   topic := "probability"
