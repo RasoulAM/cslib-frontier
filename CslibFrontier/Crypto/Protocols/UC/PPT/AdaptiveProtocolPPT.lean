@@ -236,7 +236,9 @@ private theorem inv_foldl_onCorrupt {n : ℕ} {S : Type} (onC : Fin n → S → 
     · exact ih (hC i s hs)
     · exact ih hs
 
-private theorem reply_le_of_mem_lowerWith_query {ι : Type} {E : ι → Type}
+/-- Bound the encoded length of any reply in the support of a `replyBound`-lowered oracle query
+from a uniform length bound on decoded truncated reply words. -/
+theorem reply_le_of_mem_lowerWith_query {ι : Type} {E : ι → Type}
     (iE : WordInterface E) {b : PPTParam 0 → ℕ}
     (hle : ∀ (p : PPTParam 0) (q : ι) (w : List Bool),
       (iE.reply q (iE.decodeReply q (w.take p.replyBound))).length ≤ b p)
