@@ -69,9 +69,13 @@ the index). All definitions and results are original library infrastructure.
   `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.satSub`: general-work and zero-work
   exact-basis realizations of `forRangeFold` and `satSubProg`.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeWire`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.storePureUnit`,
   `Cslib.DataStructure.WordRAM.AddressSpace.Store.storePureConst`,
-  `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeBind₀`: generic zero-work `Store.Realizes`
-  wiring, constant, and sequencing combinators over `WordEncoding`.
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeBind₀`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeCallWith`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeBranchLt`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeBranchEqConst`: generic zero-work
+  `Store.Realizes` wiring, pure, sequencing, and branching combinators over `WordEncoding`.
 
 ## Implementation notes
 
@@ -1095,6 +1099,13 @@ theorem storeWire {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
       (fun w e s => safe w (fn e) s) (fun _ _ => 0) :=
   h.reindex fn WordEncoding.encode wf.ix wf.encode_eq
 
+/-- Zero-work `Store.Realizes` for `pure ()` in any `WordEncoding` environment. -/
+theorem storePureUnit {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {ε : Type} [WordEncoding ε] :
+    Realizes σ .exact (fun _ : ε => (pure () : Prog σ Unit))
+      WordEncoding.encode WordEncoding.encode (fun _ _ _ => True) (fun _ _ => 0) :=
+  Realizes.of_pure_bounded Wire.pureUnitBounded
+
 /-- Zero-work `Store.Realizes` for returning a compile-time constant `c`. -/
 theorem storePureConst {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
     {ε : Type} [WordEncoding ε] (c : ℕ) :
@@ -1117,6 +1128,81 @@ theorem storeBind₀ {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
           ((spec σ 0).clientState s (p d)))
       (fun _ _ => 0) :=
   (hP.bind hQ).mono_mul 1 fun _ _ => by omega
+
+/-- Zero-work `Store.Realizes` sequencing a wired argument adapter into an operation `op`. -/
+theorem storeCallWith {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {Ctx P A Arg Out : Type} [WordEncoding Ctx] [WordEncoding P] [WordEncoding A]
+    [WordEncoding Arg] [WordEncoding Out]
+    {argFn : P → A} {ctxFn : P → Ctx}
+    {argProg : A → Prog σ Arg} {preArg : ℕ → A → AddressSpaceStore ι → Prop}
+    {op : Ctx × Arg → Prog σ Out} {preOp : ℕ → Ctx × Arg → AddressSpaceStore ι → Prop}
+    (wA : Wire argFn)
+    (hArg : Realizes σ .exact argProg WordEncoding.encode WordEncoding.encode preArg
+      (fun _ _ => 0))
+    (wCtx : Wire ctxFn)
+    (hOp : Realizes σ .exact op WordEncoding.encode WordEncoding.encode preOp
+      (fun _ _ => 0)) :
+    Realizes σ .exact
+      (fun p => do
+        let c ← argProg (argFn p)
+        op (ctxFn p, c))
+      WordEncoding.encode WordEncoding.encode
+      (fun w p s => preArg w (argFn p) s ∧
+        preOp w (ctxFn p, (spec σ 0).clientResult s (argProg (argFn p)))
+          ((spec σ 0).clientState s (argProg (argFn p))))
+      (fun _ _ => 0) :=
+  (storeBind₀ (storeWire wA hArg) (storeWire ((wCtx.comp Wire.fst).prod Wire.snd) hOp)).congr
+    fun _ => by simp only [PFunctor.FreeM.bind_eq_bind]
+
+private theorem storeBranch {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {ε α : Type} [WordEncoding ε] [WordEncoding α]
+    {a b : ε → ℕ} (wa : Wire a) (wb : Wire b)
+    (c : Cond (WordEncoding.width ε)) (rel : ℕ → ℕ → Prop)
+    [∀ x y, Decidable (rel x y)]
+    (hc : ∀ v, test c v ↔ rel (v (wa.ix 0)) (v (wb.ix 0)))
+    {pos neg : ε → Prog σ α} {safePos safeNeg : ℕ → ε → AddressSpaceStore ι → Prop}
+    (hp : Realizes σ .exact pos WordEncoding.encode WordEncoding.encode safePos (fun _ _ => 0))
+    (hn : Realizes σ .exact neg WordEncoding.encode WordEncoding.encode safeNeg (fun _ _ => 0)) :
+    Realizes σ .exact (fun e => if rel (a e) (b e) then pos e else neg e)
+      WordEncoding.encode WordEncoding.encode
+      (fun w e s => if rel (a e) (b e) then safePos w e s else safeNeg w e s) (fun _ _ => 0) := by
+  have htest (e : ε) : test c (WordEncoding.encode e) ↔ rel (a e) (b e) := by
+    rw [hc, wa.encode_word, wb.encode_word]
+  exact ((Realizes.branch₀ c hp hn).congr
+    (fun e => if_congr (htest e) rfl rfl)).consequence_valid
+    (fun _ e _ _ _ _ h => by simpa only [htest e] using h)
+
+/-- Conditional `Store.Realizes` on `a e < b e` between wired `ℕ` registers. -/
+theorem storeBranchLt {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {ε α : Type} [WordEncoding ε] [WordEncoding α]
+    {a b : ε → ℕ} (wa : Wire a) (wb : Wire b)
+    {pos neg : ε → Prog σ α} {safePos safeNeg : ℕ → ε → AddressSpaceStore ι → Prop}
+    (hp : Realizes σ .exact pos WordEncoding.encode WordEncoding.encode safePos (fun _ _ => 0))
+    (hn : Realizes σ .exact neg WordEncoding.encode WordEncoding.encode safeNeg (fun _ _ => 0)) :
+    Realizes σ .exact (fun e => if a e < b e then pos e else neg e)
+      WordEncoding.encode WordEncoding.encode
+      (fun w e s => if a e < b e then safePos w e s else safeNeg w e s) (fun _ _ => 0) :=
+  storeBranch wa wb (.lt (wa.ix 0) (wb.ix 0)) LT.lt (fun _ => Iff.rfl) hp hn
+
+/-- Conditional `Store.Realizes` on `a e = c` for a wired `ℕ` register and constant `c`. -/
+theorem storeBranchEqConst {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {ε α : Type} [WordEncoding ε] [WordEncoding α]
+    {a : ε → ℕ} (wa : Wire a) (c : ℕ)
+    {pos neg : ε → Prog σ α} {safePos safeNeg : ℕ → ε → AddressSpaceStore ι → Prop}
+    (hp : Realizes σ .exact pos WordEncoding.encode WordEncoding.encode safePos (fun _ _ => 0))
+    (hn : Realizes σ .exact neg WordEncoding.encode WordEncoding.encode safeNeg (fun _ _ => 0)) :
+    Realizes σ .exact (fun e => if a e = c then pos e else neg e)
+      WordEncoding.encode WordEncoding.encode
+      (fun w e s => Fits w c ∧ if a e = c then safePos w e s else safeNeg w e s) (fun _ _ => 0) :=
+  Realizes.consequence_valid
+    ((storeBind₀ (storePureConst (σ := σ) (ε := ε) c)
+      (storeBranch (wa.comp Wire.fst) Wire.snd
+        (.eq ((wa.comp Wire.fst).ix 0) (Wire.snd.ix 0)) Eq (fun _ => Iff.rfl)
+        (storeWire Wire.fst hp) (storeWire Wire.fst hn))).congr
+      (fun _ => rfl))
+    (fun _ e s _ _ _ ⟨hc, hs⟩ => by
+      rw [StateTransitionSpec.clientResult_pure, StateTransitionSpec.clientState_pure]
+      exact ⟨hc, hs⟩)
 
 /-- Boundary witness at `w = 0` and `n = 0`: `forRangeFold` is safe even under a `False` body
 precondition and returns the initial accumulator at zero store cost. -/
