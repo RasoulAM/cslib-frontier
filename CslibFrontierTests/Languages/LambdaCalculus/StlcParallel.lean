@@ -7,15 +7,13 @@ Authors: Win Wang
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.ContextRows
-import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.ParallelCREW
-import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.ParallelMinCRCW
+import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.PrincipalCREW
 import Mathlib.Tactic.FinCases
 
 /-!
 # STLC inference with shuffled rows and shared assumptions
 
-The same two inputs exercise the public specifications of both machines. They include
+The same two inputs exercise the public specifications of all three machines. They include
 a nonzero root, a variable before its binder, and nonzero initial scratch.
 Open applications exercise rigid atoms and shared unknowns in the row equations.
 -/
@@ -28,7 +26,7 @@ namespace CslibFrontierTests.StlcParallel
 open Cslib Cslib.PRAM Cslib.LambdaCalculus.LocallyNameless
 open Stlc Stlc.IndexedTypeGraph Untyped TermRewriting.RankedTermGraph.Parallel
 
-variable {rule : WriteRule} {M P w : ℕ}
+variable {rule : WriteRule} {M P w logPower : ℕ}
 
 private def input (data : Array ℕ) : Memory M w :=
   fun i => ⟨(data[i.val]?.getD 37) % _, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
@@ -54,7 +52,7 @@ private theorem covers : source.preorder.Perm (List.finRange 5) := by decide
 
 private def mem : Memory M w := input #[0, 2, 0, 0, 4, 0, 1, 0, 0, 2, 2, 1, 1, 3, 0]
 
-private theorem encodes (solver : ClosedSolver rule 5 M P w) (hw : 4 < 2 ^ w) :
+private theorem encodes (solver : ClosedSolver rule 5 M P w logPower) (hw : 4 < 2 ^ w) :
     solver.layout.compiler.Encodes (mem (w := w)) rows := by
   intro i j
   fin_cases i <;> fin_cases j <;>
@@ -79,7 +77,7 @@ private theorem depth : principalDepth term = 1 := by
 
 -- The root's original port 8 holds an identity arrow over the binder type at 9.
 -- The result of the application at 6 and the bound occurrence at 0 agree with 9.
-private def Success (solver : ClosedSolver rule 5 M P w) : Prop :=
+private def Success (solver : ClosedSolver rule 5 M P w logPower) : Prop :=
     let layout := solver.layout
     solver.program.FramedSpec rule (mem (w := w)) (solver.layout.writes solver.kernels)
       (solver.limit 2) (fun m =>
@@ -94,7 +92,7 @@ private def Success (solver : ClosedSolver rule 5 M P w) : Prop :=
           read 8 = .arrow (read 9) (read 9) ∧ read 8 = read 4 ∧
             read 6 = read 9 ∧ read 0 = read 9)
 
-private theorem shuffled_success (solver : ClosedSolver rule 5 M P w) (hw : 4 < 2 ^ w) :
+private theorem shuffled_success (solver : ClosedSolver rule 5 M P w logPower) (hw : 4 < 2 ^ w) :
     Success solver := by
   unfold Success
   refine (solver.of_principalDepth source covers mem (encodes solver hw) Unit (D := 1) depth).map ?_
@@ -131,12 +129,12 @@ private def badSource : ResolvedLayout badRows [] 2 bad :=
 
 private def badMem : Memory M w := input #[0, 2, 0, 0, 2, 0, 1, 3, 0, 2, 1, 0]
 
-private def Rejection (solver : ClosedSolver rule 4 M P w) : Prop :=
+private def Rejection (solver : ClosedSolver rule 4 M P w logPower) : Prop :=
     solver.program.FramedSpec rule (badMem (w := w)) (solver.layout.writes solver.kernels)
       (solver.limit 13)
       (fun m => ¬solver.layout.Accepts m ∧ principalDepth bad = ⊤)
 
-private theorem shuffled_rejection (solver : ClosedSolver rule 4 M P w) (hw : 3 < 2 ^ w) :
+private theorem shuffled_rejection (solver : ClosedSolver rule 4 M P w logPower) (hw : 3 < 2 ^ w) :
     Rejection solver := by
   unfold Rejection
   have encoded : solver.layout.compiler.Encodes (badMem (w := w)) badRows := by
@@ -172,6 +170,18 @@ example : Success (crewSolver (crewWorkspaceWords_le 5) (crewWidth 5)) :=
 -- width allowed by the bound on the 32 packed proposal keys.
 example : Rejection (crewSolver (n := 4) (M := 738) (w := 13) (by decide) (by decide)) :=
   shuffled_rejection _ (by decide)
+
+example : Success (CHL.closedSolver 5) := shuffled_success _ (by decide)
+
+example : ∃ out : Result (CHL.shared 5) (CHL.bits 5),
+    (CHL.closedSolver 5).program.run .crew mem = some out ∧
+    out.usage.time ≤ 5138368 * Nat.clog 2 5 := by
+  have valid := encodes (CHL.closedSolver 5) (by decide)
+  obtain ⟨out, ran, _⟩ := (CHL.closed Unit source covers).run mem valid
+  refine ⟨out, ran, ?_⟩
+  simpa only [Nat.mul_one] using CHL.closed_time source covers valid ran (D := 1) depth
+
+example : Rejection (CHL.closedSolver 4) := shuffled_rejection _ (by decide)
 
 namespace OpenApplication
 
