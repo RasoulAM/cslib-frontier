@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.GateSweep.Steiner
 public import Mathlib.Analysis.Real.Sqrt
 import CslibFrontier.Computability.Circuit.Frontier.Layouts.Scores
+import CslibFrontier.Foundations.Data.Finset.Expect.Bounds
 import CslibFrontier.Foundations.Data.Set.Card
 import CslibFrontier.Foundations.Probability.EfronStein
 import CslibFrontier.Tactic.LinarithCast
@@ -177,18 +178,6 @@ private theorem expect_neither_all {κ α : Type*} [Fintype κ] [DecidableEq κ]
       norm_num
   simp_rw [hpwise, Finset.expect_sub_distrib, Fintype.expect_const, expect_all_apply S p,
     expect_all_apply S q]
-
-/-- Uniform probability on `Fin M` of falling strictly below `j ≤ M`. -/
-private theorem expect_fin_lt {M j : ℕ} (hj : j ≤ M) :
-    (𝔼 a : Fin M, if (a : ℕ) < j then (1 : ℝ) else 0) = (j : ℝ) / M := by
-  rw [Fintype.expect_eq_sum_div_card, Finset.sum_boole, Fintype.card_fin]
-  suffices h : (Finset.univ.filter fun a : Fin M => (a : ℕ) < j).card = j by rw [h]
-  conv_rhs => rw [← Finset.card_range j]
-  exact Finset.card_bij (fun a _ => a.val)
-    (fun _ ha => Finset.mem_range.mpr (Finset.mem_filter.mp ha).2)
-    (fun _ _ _ _ h => Fin.ext h) fun k hk =>
-      ⟨⟨k, (Finset.mem_range.mp hk).trans_le hj⟩,
-        Finset.mem_filter.mpr ⟨Finset.mem_univ _, Finset.mem_range.mp hk⟩, rfl⟩
 
 /-- Updating coordinate `u` of `ω` changes `# {x | P x ω}` by at most `# {x | u ∈ S x}` whenever
 `P x` depends only on `S x`. -/
@@ -408,7 +397,8 @@ theorem exists_layout_signalWidth_of_piece (c : Circuit σ n m) {r : ℕ} (hfan 
     have hgt : (𝔼 x : Fin M, if j.val < (x : ℕ) then (1 : ℝ) else 0) = b := by
       have h (x : Fin M) : (if j.val < (x : ℕ) then (1 : ℝ) else 0) =
           1 - if (x : ℕ) < j.val + 1 then 1 else 0 := by split_ifs <;> first | omega | norm_num
-      simp_rw [h, Finset.expect_sub_distrib, Fintype.expect_const, expect_fin_lt j.isLt]
+      simp_rw [h, Finset.expect_sub_distrib, Fintype.expect_const,
+        Cslib.ForMathlib.Fin.expect_fin_lt j.isLt]
       rfl
     have hinc : ∑ w : ActiveSignal c, ((P w).card : ℝ) ≤ (r + 1) * Nat.card (Node c) := by
       rw [show ∑ w : ActiveSignal c, ((P w).card : ℝ) = ∑ u : κ, ((T u).card : ℝ) by
@@ -422,7 +412,8 @@ theorem exists_layout_signalWidth_of_piece (c : Circuit σ n m) {r : ℕ} (hfan 
       rw [Finset.sum_add_distrib, ← Finset.sum_div]
       linarith [div_le_div_of_nonneg_right hinc (Nat.cast_nonneg M)]
     rw [expect_neither_all (hP_ne w) (fun x : Fin M => (x : ℕ) < j.val)
-      (fun x : Fin M => j.val < (x : ℕ)) (fun _ ⟨h1, h2⟩ => by omega), expect_fin_lt j.isLt.le, hgt]
+      (fun x : Fin M => j.val < (x : ℕ)) (fun _ ⟨h1, h2⟩ => by omega),
+      Cslib.ForMathlib.Fin.expect_fin_lt j.isLt.le, hgt]
     linarith [hdiff (P w).card, one_sub_pow_add_pow_le
       (α := (j.val : ℝ) / M) (by positivity) hj1 (Finset.card_pos.mpr (hP_ne w))]
   obtain ⟨ω, hω⟩ := Fintype.exists_forall_abs_sub_expect_le f (fun _ u => ((T u).card : ℝ))

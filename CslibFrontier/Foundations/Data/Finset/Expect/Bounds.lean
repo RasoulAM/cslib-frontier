@@ -120,4 +120,16 @@ theorem expect_univ_insertNth {n : ℕ} {α : Fin (n + 1) → Type*} [∀ j, Fin
   rw [← Fintype.expect_equiv (Fin.insertNthEquiv α i) (fun p ↦ f (i.insertNth p.1 p.2)) f
     (fun _ ↦ rfl), Fintype.expect_prod_type]
 
+/-- Uniform probability on `Fin q` of falling strictly below `a ≤ q`. -/
+theorem expect_fin_lt {q a : ℕ} (ha : a ≤ q) :
+    (𝔼 d : Fin q, if (d : ℕ) < a then (1 : ℝ) else 0) = (a : ℝ) / q := by
+  rw [Fintype.expect_eq_sum_div_card, Finset.sum_boole, Fintype.card_fin]
+  suffices h : (Finset.univ.filter fun d : Fin q => (d : ℕ) < a).card = a by rw [h]
+  conv_rhs => rw [← Finset.card_range a]
+  exact Finset.card_bij (fun d _ => d.val)
+    (fun _ hd => Finset.mem_range.mpr (Finset.mem_filter.mp hd).2)
+    (fun _ _ _ _ h => Fin.ext h) fun k hk =>
+      ⟨⟨k, (Finset.mem_range.mp hk).trans_le ha⟩,
+        Finset.mem_filter.mpr ⟨Finset.mem_univ _, Finset.mem_range.mp hk⟩, rfl⟩
+
 end Cslib.ForMathlib.Fin

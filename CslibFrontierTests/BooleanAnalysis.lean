@@ -31,6 +31,7 @@ import CslibFrontier.Foundations.BooleanAnalysis.Tribes
 import CslibFrontier.Foundations.BooleanAnalysis.Unate
 import CslibFrontier.Foundations.BooleanAnalysis.UncertaintyPrinciple
 import CslibFrontier.Foundations.Data.BitString.Threshold
+import CslibFrontier.Logics.Propositional.CSP.DictatorVsNoNotablesTransforms
 import CslibFrontier.Logics.Propositional.CSP.E3SatTest
 import CslibFrontier.Logics.Propositional.CSP.HastadTest
 import CslibFrontier.MachineLearning.UniformLearning.ExactLowDegree
@@ -50,6 +51,8 @@ Consolidated concrete boundary checks, counterexamples, and axiom guards for
   literal, so `-1 < ρ` is necessary;
 * Exact low-degree learning on balanced and unbalanced 1-bit dictator samples;
 * Håstad's Dictator-vs.-No-Notables test: empty test and noiseless Odd BLR (`δ = 0`) fail soundness;
+* Dictator-vs.-No-Notables test transforms: concrete `foldTest` (collapsing constant `1` to
+  `oddPart = 0`) and `smoothTest` evaluations, and Max-E3-Lin perfect-completeness impossibility;
 * PTF degree/sparsity boundaries for inner product and parity (`n = 0`, `p = 0`, strict bounds);
 * Linearity vs. affinity testing separation (`negParity₂` has BLR acceptance `0` and affinity `1`);
 * Unateness and LTF separations (`notAnd`, `parity₂`);
@@ -732,6 +735,66 @@ example :
     isPCPP_affineSubspacePcppTest (⊥ : Submodule Bool (Fin 2 → Bool)) ![true, false]⟩
 
 end PCPPSystems
+
+section DvNNTransforms
+
+open Cslib.Logic.PL Cslib.Logic.PL.CSP
+
+private def e3LinNegRel (b : Bool) (m : List Bool) : Bool :=
+  m.foldl Bool.xor b
+
+private theorem paritySem_e3LinNegRel (r : Bool) (m xs : List Bool)
+    (hm : m.length = e3LinArity r) (hxs : xs.length = e3LinArity r) :
+    paritySem (e3LinNegRel r m) xs = paritySem r (List.zipWith Bool.xor m xs) := by
+  rcases m with _ | ⟨m0, _ | ⟨m1, _ | ⟨m2, _ | _⟩⟩⟩
+  all_goals simp only [e3LinArity, List.length_nil, List.length_cons] at hm
+  all_goals try omega
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | _⟩⟩⟩
+  all_goals simp only [e3LinArity, List.length_nil, List.length_cons] at hxs
+  all_goals try omega
+  cases r <;> cases m0 <;> cases m1 <;> cases m2 <;>
+    cases x0 <;> cases x1 <;> cases x2 <;> rfl
+
+-- Folding a 3-XOR check `[0, 0, 0] = false` evaluates constant `+1` at `oddPart 1 = 0`,
+-- giving acceptance `1 / 2` (whereas the unfolded check accepts constant `+1` with prob `1`).
+example :
+    (foldTest e3LinNegRel 3
+      ([⟨false, [0, 0, 0]⟩] : CSP Bool (Fin 1 → Bool))).expectedSatFraction paritySem (fun _ => 1) =
+      1 / 2 := by
+  have hwf : CSP.WellFormed e3LinArity ([⟨false, [0, 0, 0]⟩] : CSP Bool (Fin 1 → Bool)) :=
+    fun c hc => List.mem_singleton.1 hc ▸ rfl
+  rw [expectedSatFraction_foldTest paritySem e3LinNegRel 3 paritySem_e3LinNegRel
+    (fun _ => le_rfl) hwf]
+  have hodd : oddPart (fun _ : Fin 1 → Bool => (1 : ℝ)) = 0 := by
+    funext x
+    simp [oddPart_apply]
+  rw [hodd, expectedSatFraction_of_ne_nil _ _ (by simp)]
+  simp [satProb_paritySem]
+
+-- Smoothing `[false, false, false] = false` at flip rate `1 / 4` (`δ = 1 / 2`) evaluates the
+-- 1-bit dictator at `noiseOp (1 / 2) d₀ = (1 / 2) d₀`, giving acceptance `1 / 2 + 1 / 16 = 9 / 16`.
+example :
+    (smoothTest 1 4 3
+      ([⟨false, [fun _ => false, fun _ => false, fun _ => false]⟩] :
+        CSP Bool (Fin 1 → Bool))).expectedSatFraction
+      paritySem (fun x => signVal (x 0)) = 9 / 16 := by
+  rw [expectedSatFraction_smoothTest (by norm_num) (by norm_num) paritySem (by simp)]
+  have hnoise : noiseOp (1 - 2 * (1 : ℕ) / (4 : ℕ)) (fun x : Fin 1 → Bool => signVal (x 0)) =
+      fun x => (1 / 2 : ℝ) * signVal (x 0) := by
+    funext x
+    have hchi : (fun y : Fin 1 → Bool => signVal (y 0)) = chi ℝ {0} := by
+      funext y
+      simp [chi_eq_prod_signVal]
+    rw [hchi, noiseOp_chi]
+    norm_num [chi_eq_prod_signVal]
+  rw [hnoise, expectedSatFraction_of_ne_nil _ _ (by simp)]
+  norm_num [satProb_paritySem]
+
+-- Exercise 7.7 rules out the noiseless Håstad test (`a = 0`) as a `(1 / 2, 1)`-DvNN test.
+example : ¬ IsDictatorVsNoNotables e3LinArity paritySem (1 / 2) 1 (hastadTest 0 1) :=
+  not_isDictatorVsNoNotables_e3Lin_one (hastadTest 0 1)
+
+end DvNNTransforms
 
 section AxiomGuards
 
