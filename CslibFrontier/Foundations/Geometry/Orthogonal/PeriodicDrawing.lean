@@ -62,6 +62,11 @@ private theorem coordinate_add (z w : Fin d → ℤ) (i : ℕ) :
 def cellOffset (z : Fin d → ℤ) : Point :=
   ((D.gridSize : ℤ) * coordinate z 0, (D.gridSize : ℤ) * coordinate z 1)
 
+/-- The same grid size gives the same period offsets, independently of the routes. -/
+theorem cellOffset_eq_of_gridSize_eq {D D' : PeriodicDrawing G} (h : D.gridSize = D'.gridSize)
+    (z : Fin d → ℤ) : D.cellOffset z = D'.cellOffset z := by
+  simp only [cellOffset, h]
+
 @[simp] theorem cellOffset_zero : D.cellOffset 0 = 0 := by
   simp [cellOffset, coordinate_zero, Prod.zero_eq_mk]
 
