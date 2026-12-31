@@ -81,47 +81,9 @@ the current-term check (`requireCurrentTerm = false`; [OngaroOusterhout2014], Fi
 
 /-! ### Flat closure-normalizing trace checker on `Fin 5` -/
 
-private def normServer (st : ServerState (Fin 5) ℕ) : ServerState (Fin 5) ℕ :=
-  let m0 := st.matchIndex 0
-  let m1 := st.matchIndex 1
-  let m2 := st.matchIndex 2
-  let m3 := st.matchIndex 3
-  let m4 := st.matchIndex 4
-  let n0 := st.nextIndex 0
-  let n1 := st.nextIndex 1
-  let n2 := st.nextIndex 2
-  let n3 := st.nextIndex 3
-  let n4 := st.nextIndex 4
-  { st with
-    matchIndex := fun | 0 => m0 | 1 => m1 | 2 => m2 | 3 => m3 | 4 => m4
-    nextIndex := fun | 0 => n0 | 1 => n1 | 2 => n2 | 3 => n3 | 4 => n4 }
-
-private def normState (s : RaftState (Fin 5) ℕ) : RaftState (Fin 5) ℕ :=
-  let s0 := normServer (s.servers 0)
-  let s1 := normServer (s.servers 1)
-  let s2 := normServer (s.servers 2)
-  let s3 := normServer (s.servers 3)
-  let s4 := normServer (s.servers 4)
-  { s with servers := fun | 0 => s0 | 1 => s1 | 2 => s2 | 3 => s3 | 4 => s4 }
-
-private lemma fin5_funext {α : Type*} {f g : Fin 5 → α}
-    (h0 : f 0 = g 0) (h1 : f 1 = g 1) (h2 : f 2 = g 2) (h3 : f 3 = g 3) (h4 : f 4 = g 4) :
-    f = g := by
-  funext q
-  rcases q with ⟨_ | _ | _ | _ | _ | _, _⟩
-  exacts [h0, h1, h2, h3, h4, by omega]
-
-private lemma normServer_eq (st : ServerState (Fin 5) ℕ) : normServer st = st :=
-  ServerState.ext rfl rfl rfl rfl rfl rfl
-    (fin5_funext rfl rfl rfl rfl rfl) (fin5_funext rfl rfl rfl rfl rfl)
-
-private lemma normState_eq (s : RaftState (Fin 5) ℕ) : normState s = s :=
-  RaftState.ext rfl (fin5_funext (normServer_eq _) (normServer_eq _) (normServer_eq _)
-    (normServer_eq _) (normServer_eq _))
-
 private def raftStepNorm (s : RaftState (Fin 5) ℕ) (act : RaftAction (Fin 5) ℕ) :
     RaftState (Fin 5) ℕ :=
-  normState (raftStep s act)
+  normFin5State (raftStep s act)
 
 private def validBuggyTrace (s : RaftState (Fin 5) ℕ) : List (RaftAction (Fin 5) ℕ) → Bool
   | [] => true
@@ -138,7 +100,7 @@ private lemma mTr_of_validBuggyTrace (s : RaftState (Fin 5) ℕ) (xl : List (Raf
   | nil => exact LTS.MTr.refl
   | cons act rest ih =>
     simp only [validBuggyTrace, Bool.and_eq_true, decide_eq_true_eq] at hv
-    exact LTS.MTr.stepL ⟨hv.1, normState_eq _⟩ (ih (raftStepNorm s act) hv.2)
+    exact LTS.MTr.stepL ⟨hv.1, normFin5State_eq _⟩ (ih (raftStepNorm s act) hv.2)
 
 /-! ### Explicit Figure-8 execution witness on `Fin 5` (`0 = S1 .. 4 = S5`) -/
 
@@ -291,7 +253,7 @@ private def fig8PhaseD2Actions : List (RaftAction (Fin 5) ℕ) :=
   , .drop (.appendEntriesReply 5 2 4 true 3)
   , .advanceCommitIndex 4 3 ]
 
-private def fig8State0 : RaftState (Fin 5) ℕ := normState raftInitState
+private def fig8State0 : RaftState (Fin 5) ℕ := normFin5State raftInitState
 private def fig8State1 : RaftState (Fin 5) ℕ := runBuggyTrace fig8State0 fig8SetupActions
 private def fig8State1Val : RaftState (Fin 5) ℕ where
   msgs := ∅
@@ -396,7 +358,7 @@ theorem exists_raft_figure8_safety_violation :
       e₁ ≠ e₂ ∧
       e₁.cmd ≠ e₂.cmd := by
   have hm1 : RaftNoCurrentTermCommit.MTr raftInitState fig8SetupActions fig8State1Val := by
-    rw [← normState_eq raftInitState, ← fig8State1_eq]
+    rw [← normFin5State_eq raftInitState, ← fig8State1_eq]
     exact mTr_of_validBuggyTrace fig8State0 fig8SetupActions (by decide)
   have hmB : RaftNoCurrentTermCommit.MTr fig8StateA fig8PhaseBActions fig8StateBVal := by
     rw [← fig8StateB_eq]
@@ -410,7 +372,7 @@ theorem exists_raft_figure8_safety_violation :
     (mTr_of_validBuggyTrace fig8StateCVal fig8PhaseD1Actions (by decide))
     (mTr_of_validBuggyTrace fig8StateD1 fig8PhaseD2Actions (by decide))
   exact ⟨fig8PreC, fig8StateCVal, fig8StateD, 0, 4, 2, ⟨2, 20⟩, ⟨3, 30⟩,
-    ⟨_, hmPre⟩, ⟨by decide, fig8StateC_eq.symm.trans (normState_eq _)⟩,
+    ⟨_, hmPre⟩, ⟨by decide, fig8StateC_eq.symm.trans (normFin5State_eq _)⟩,
     fun ⟨_, _, _, hct, _⟩ => absurd (hct rfl) (by decide), ⟨_, hmD⟩,
     by decide, by decide, by decide, by decide,
     ⟨by decide, by decide, by decide⟩, ⟨by decide, by decide, by decide⟩,

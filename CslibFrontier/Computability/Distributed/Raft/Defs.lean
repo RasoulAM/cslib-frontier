@@ -70,6 +70,9 @@ in `CslibFrontier.Computability.Distributed.Raft.Figure8Counterexample`.
   `Cslib.Distributed.Raft.AppliedAt`: current-term majority commitment (including indirect prefixes
   and post-step-down majority reply completion) and local server commit/application at
   `commitIndex`.
+* `Cslib.Distributed.Raft.normFin5Server`, `Cslib.Distributed.Raft.normFin5State`: polymorphic
+  flat 5-way closure normalizers on `Fin 5` server and global states for concrete `decide` trace
+  checks.
 
 ## Main results
 
@@ -81,6 +84,8 @@ in `CslibFrontier.Computability.Distributed.Raft.Figure8Counterexample`.
 * `Cslib.Distributed.Raft.RaftReachable.trans`: transitivity of Raft reachability.
 * `Cslib.Distributed.Raft.CommittedAt.toCommittedInTrace`: lifting a final-state `CommittedAt`
   witness to `CommittedInTrace`.
+* `Cslib.Distributed.Raft.normFin5Server_eq`, `Cslib.Distributed.Raft.normFin5State_eq`:
+  extensional identity lemmas for the `Fin 5` closure normalizers.
 
 ## References
 
@@ -852,5 +857,52 @@ index `i` in state `s` when `1 ≤ i ≤ commitIndex` and `logEntry? (s.servers 
 instance instDecidableAppliedAt {P V : Type*} [DecidableEq V]
     (s : RaftState P V) (p : P) (i : ℕ) (e : LogEntry V) : Decidable (AppliedAt s p i e) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+
+/-! ### Flat closure normalizer on `Fin 5` -/
+
+/-- Flattens the `matchIndex` and `nextIndex` closures of a `Fin 5` server state into 5-way
+pattern matches so concrete `decide` trace checks do not accumulate nested `Function.update`
+chains. -/
+@[expose] def normFin5Server {V : Type*} (st : ServerState (Fin 5) V) : ServerState (Fin 5) V :=
+  let m0 := st.matchIndex 0
+  let m1 := st.matchIndex 1
+  let m2 := st.matchIndex 2
+  let m3 := st.matchIndex 3
+  let m4 := st.matchIndex 4
+  let n0 := st.nextIndex 0
+  let n1 := st.nextIndex 1
+  let n2 := st.nextIndex 2
+  let n3 := st.nextIndex 3
+  let n4 := st.nextIndex 4
+  { st with
+    matchIndex := fun | 0 => m0 | 1 => m1 | 2 => m2 | 3 => m3 | 4 => m4
+    nextIndex := fun | 0 => n0 | 1 => n1 | 2 => n2 | 3 => n3 | 4 => n4 }
+
+/-- Flattens a `Fin 5` `RaftState` by normalizing the `servers` map and each server's `matchIndex`
+and `nextIndex` closures into 5-way pattern matches. -/
+@[expose] def normFin5State {V : Type*} (s : RaftState (Fin 5) V) : RaftState (Fin 5) V :=
+  let s0 := normFin5Server (s.servers 0)
+  let s1 := normFin5Server (s.servers 1)
+  let s2 := normFin5Server (s.servers 2)
+  let s3 := normFin5Server (s.servers 3)
+  let s4 := normFin5Server (s.servers 4)
+  { s with servers := fun | 0 => s0 | 1 => s1 | 2 => s2 | 3 => s3 | 4 => s4 }
+
+/-- `normFin5Server` is extensionally the identity on `ServerState (Fin 5) V`. -/
+@[simp, scoped grind =]
+theorem normFin5Server_eq {V : Type*} (st : ServerState (Fin 5) V) : normFin5Server st = st :=
+  ServerState.ext rfl rfl rfl rfl rfl rfl
+    (funext fun | 0 => rfl | 1 => rfl | 2 => rfl | 3 => rfl | 4 => rfl)
+    (funext fun | 0 => rfl | 1 => rfl | 2 => rfl | 3 => rfl | 4 => rfl)
+
+/-- `normFin5State` is extensionally the identity on `RaftState (Fin 5) V`. -/
+@[simp, scoped grind =]
+theorem normFin5State_eq {V : Type*} (s : RaftState (Fin 5) V) : normFin5State s = s :=
+  RaftState.ext rfl (funext fun
+    | 0 => normFin5Server_eq _
+    | 1 => normFin5Server_eq _
+    | 2 => normFin5Server_eq _
+    | 3 => normFin5Server_eq _
+    | 4 => normFin5Server_eq _)
 
 end Cslib.Distributed.Raft
