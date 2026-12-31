@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.WordRAM.LayoutColumns
 public import Mathlib.Algebra.Module.Submodule.Defs
 public import Mathlib.Algebra.Ring.Subsemiring.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 
 /-!
 # Layout words linear in a volume
@@ -38,9 +37,11 @@ lanes it addresses is linear in the volume: such a width is a
   for constants `C` and `e`.
 * `linear.of_polynomial`, `linear.of_le_volume` and `linear.of_le`: words polynomial in the scale,
   words below the volume and words below a linear word are linear.
-* `linear.mul_left`, `linear.mul_right`, `linear.max` and `linear.sup`: products with polynomial
-  words, maxima and the largest register of a bank stay linear.
-* `Dimension.const_add`: a fixed number of extra index bits keeps a dimension.
+* `linear.max` and `linear.sup`: maxima and the largest register of a bank stay linear.
+
+The linear words are a `WordModule` over the polynomial words, so `Word.mul_left`,
+`Word.mul_right`, `Dimension.const_add` and the register forms of
+`CslibFrontier.Computability.Circuit.Frontier.TensorNetwork` apply to them.
 -/
 
 public section
@@ -65,6 +66,11 @@ pointwise. -/
     rintro ⟨r, hr⟩ f ⟨p, hp, hf⟩
     exact ⟨r * p, mul_mem hr hp, fun x => (Nat.mul_le_mul_left (r x) (hf x)).trans_eq
       (Nat.mul_left_comm ..)⟩
+
+/-- The linear words contain one and are closed under products with polynomial words. -/
+instance {volume scale : α → ℕ} : WordModule (polynomial scale) (linear volume scale) where
+  one_mem := ⟨1, one_mem _, fun _ => by simp⟩
+  mul_mem hf hg := (linear volume scale).smul_mem ⟨_, hf⟩ hg
 
 variable {volume scale f g : α → ℕ}
 
@@ -103,16 +109,6 @@ theorem of_polynomial (hf : PolyBounded scale f) : Word (linear volume scale) f 
 theorem of_le_volume (h : ∀ x, f x ≤ volume x) : Word (linear volume scale) f :=
   ⟨1, one_mem _, fun x => by simpa using (h x).trans (Nat.le_succ _)⟩
 
-/-- The product of a polynomial word with a linear word is linear. -/
-theorem mul_left (hf : PolyBounded scale f) (hg : Word (linear volume scale) g) :
-    Word (linear volume scale) (fun x => f x * g x) :=
-  (linear volume scale).smul_mem (⟨f, hf⟩ : polynomial scale) hg
-
-/-- The product of a linear word with a polynomial word is linear. -/
-theorem mul_right (hf : Word (linear volume scale) f) (hg : PolyBounded scale g) :
-    Word (linear volume scale) (fun x => f x * g x) := by
-  simpa only [Nat.mul_comm] using mul_left hg hf
-
 /-- The larger of two linear words is linear. -/
 theorem max (hf : Word (linear volume scale) f) (hg : Word (linear volume scale) g) :
     Word (linear volume scale) (fun x => max (f x) (g x)) :=
@@ -126,14 +122,5 @@ theorem sup {ι : Type*} [Fintype ι] {f : α → ι → ℕ} (h : Columns (line
   exact Finset.sup_le fun i hi => Finset.single_le_sum (fun _ _ => Nat.zero_le _) hi
 
 end linear
-
-/-- Adding a fixed number `v` of index bits keeps a dimension whose width is polynomial and
-whose span is linear (the span grows by the factor `2 ^ v`). -/
-theorem Dimension.const_add (v : ℕ)
-    (hf : Dimension (polynomial scale) (linear volume scale) f) :
-    Dimension (polynomial scale) (linear volume scale) (fun x => v + f x) := by
-  have value : PolyBounded scale f := hf.value
-  refine ⟨(by growth_poly : PolyBounded scale fun x => v + f x), ?_⟩
-  simpa only [pow_add] using linear.mul_left (f := fun _ => 2 ^ v) (by growth_poly) hf.span
 
 end Cslib.WordRAM.LayoutExpression

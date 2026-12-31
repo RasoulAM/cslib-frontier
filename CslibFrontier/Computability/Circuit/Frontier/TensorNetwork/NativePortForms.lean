@@ -32,11 +32,11 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression RefreshNumbering
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] {R : Subsemiring (α → ℕ)} {A : σ}
 
 /-- Both template destinations and the subsequent register banks belong
 to the same arithmetic as the incoming addresses and dimensions. -/
-theorem portBank
+theorem portBank [AddMemClass σ (α → ℕ)] [WordModule R A]
     (p d edges B s external : ℕ) (mem : α → ℕ → ℕ)
     {n r widths routes raw : α → ℕ}
     (regions : Word A fun x => n x * 2 ^ r x) (lanes : Word A fun x => 2 ^ r x)

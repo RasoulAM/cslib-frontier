@@ -15,8 +15,10 @@ public import CslibFrontier.Computability.WordRAM.LayoutGrowth
 A register bank of a fixed program assigns to each input `x` the contents `f x i` of its
 registers `i`. A layout calculation shows that every register is built from known words by
 addition, multiplication and fixed vector assembly. The statements on literals and products
-hold for an arbitrary subsemiring `A` of natural-valued functions, like `scalars` and `polynomial`
-in `CslibFrontier.Computability.WordRAM.LayoutGrowth`. Fixed vector assembly needs no arithmetic,
+hold for a class `A` of words that contains one and is closed under products with the words of a
+subsemiring `R`, a `WordModule R A`. Every subsemiring, like `scalars` and `polynomial` in
+`CslibFrontier.Computability.WordRAM.LayoutGrowth`, is one over itself, and the words linear in a
+volume are one over the polynomial words. Fixed vector assembly needs no arithmetic,
 so its statements hold for any class of words, such as a class closed only under addition. At
 `scalars env` they say that fixed native expressions compute the bank.
 
@@ -24,9 +26,13 @@ so its statements hold for any class of words, such as a class closed only under
 
 * `Word`: a layout word belongs to the chosen class of words.
 * `Columns`: every register of a bank belongs to the chosen class of words.
+* `WordModule R A`: the words of `A` contain one and are closed under products with words of `R`.
 
 ## Main results
 
+* `Word.mul_left`, `Word.mul_right`, `Word.literal`, `Dimension.const_add` and
+  `Columns.constant`: products with words of `R`, constants and fixed extra index bits stay in
+  the class.
 * `Columns.cons`, `Columns.snoc`, `Columns.append` and `Columns.update`: fixed vector assembly
   keeps every register in the class.
 
@@ -52,32 +58,70 @@ abbrev Word (A : σ) (f : α → ℕ) : Prop := f ∈ A
 theorem Word.add [AddMemClass σ (α → ℕ)] {A : σ} {f g : α → ℕ} (hf : Word A f)
     (hg : Word A g) : Word A (fun x => f x + g x) := add_mem hf hg
 
+/-- The words of `A` contain the constant one and are closed under products with the words of
+`R`. A subsemiring is such a class over itself; the words linear in a volume form one over the
+words polynomial in the scale (`CslibFrontier.Computability.WordRAM.LayoutVolume`). The class `A`
+determines `R`. -/
+class WordModule (R : outParam (Subsemiring (α → ℕ))) (A : σ) : Prop where
+  /-- The constant word one. -/
+  one_mem : Word A fun _ => 1
+  /-- The product of a word of `R` with a word of `A`. -/
+  mul_mem {f g : α → ℕ} : Word R f → Word A g → Word A fun x => f x * g x
+
+/-- A subsemiring is closed under products with its own words. -/
+instance (A : Subsemiring (α → ℕ)) : WordModule A A :=
+  ⟨one_mem A, fun hf hg => mul_mem hf hg⟩
+
+section Module
+
+variable {R : Subsemiring (α → ℕ)} {A : σ}
+
+namespace Word
+
+/-- The product of a word of `R` with a word of `A` is a word of `A`. -/
+theorem mul_left [WordModule R A] {f g : α → ℕ} (hf : Word R f) (hg : Word A g) :
+    Word A (fun x => f x * g x) := WordModule.mul_mem hf hg
+
+/-- The product of a word of `A` with a word of `R` is a word of `A`. -/
+theorem mul_right [WordModule R A] {f g : α → ℕ} (hf : Word A f) (hg : Word R g) :
+    Word A (fun x => f x * g x) := by
+  simpa only [Nat.mul_comm] using mul_left hg hf
+
+/-- A constant word belongs to every `WordModule`. -/
+theorem literal [WordModule R A] (v : ℕ) : Word A (fun _ => v) := by
+  simpa only [Pi.natCast_apply, Nat.cast_id, Nat.mul_one] using
+    mul_left (natCast_mem R v) (WordModule.one_mem (A := A))
+
+end Word
+
+/-- Adding a fixed number `v` of index bits keeps a dimension (the span grows by the factor
+`2 ^ v`). -/
+theorem Dimension.const_add [WordModule R A] (v : ℕ) {f : α → ℕ} (hf : Dimension R A f) :
+    Dimension R A (fun x => v + f x) := by
+  refine ⟨add_mem (Word.literal v) hf.value, ?_⟩
+  simpa only [pow_add] using Word.mul_left (Word.literal (2 ^ v)) hf.span
+
+namespace Columns
+
+/-- A bank that does not depend on the input has its registers in every `WordModule`. -/
+theorem constant [WordModule R A] (f : ι → ℕ) : Columns A (fun _ => f) :=
+  fun i => Word.literal (f i)
+
+end Columns
+
+end Module
+
 section Subsemiring
 
 variable {A : Subsemiring (α → ℕ)}
 
-namespace Word
-
-/-- A constant word belongs to every arithmetic. -/
-theorem literal (v : ℕ) : Word A (fun _ => v) := by
-  simpa only [Pi.natCast_def, Nat.cast_id] using natCast_mem A v
-
 /-- The pointwise product of two words is a word. -/
-theorem mul {f g : α → ℕ} (hf : Word A f) (hg : Word A g) :
+theorem Word.mul {f g : α → ℕ} (hf : Word A f) (hg : Word A g) :
     Word A (fun x => f x * g x) := A.mul_mem hf hg
-
-end Word
 
 /-- A constant number of index bits is a dimension of every arithmetic. -/
 theorem Dimension.literal (v : ℕ) : Dimension A A (fun _ => v) :=
   ⟨Word.literal _, Word.literal _⟩
-
-namespace Columns
-
-/-- A bank that does not depend on the input has its registers in every arithmetic. -/
-theorem constant (f : ι → ℕ) : Columns A (fun _ => f) := fun i => Word.literal (f i)
-
-end Columns
 
 end Subsemiring
 

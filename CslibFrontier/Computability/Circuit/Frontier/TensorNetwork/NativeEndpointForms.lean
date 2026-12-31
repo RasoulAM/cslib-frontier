@@ -24,13 +24,13 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] {R : Subsemiring (α → ℕ)} {A : σ}
 
 open ShrinkVertexStep
 
 /-- Both orientations of the endpoint scan use the graph addresses,
 the lane span and the physical slot and descriptor layout. -/
-theorem endpointBank (j : ℕ) (flag : Bool) (mem : α → ℕ → ℕ)
+theorem endpointBank [WordModule R A] (j : ℕ) (flag : Bool) (mem : α → ℕ → ℕ)
     {T : α → Tables} {r arcs slots desc base : α → ℕ}
     (colors : Word A fun x => (T x).colors) (offsets : Word A fun x => (T x).offsets)
     (targets : Word A fun x => (T x).targets) (shifts : Word A fun x => (T x).shifts)
@@ -40,7 +40,7 @@ theorem endpointBank (j : ℕ) (flag : Bool) (mem : α → ℕ → ℕ)
       (slots x) (desc x) (base x) (mem x)).regs := by
   have span : Word A fun x => 2 ^ shrinkBits j (r x) := by
     simp only [shrinkBits, pow_add]
-    exact (Word.literal _).mul ((Word.literal _).mul ((Word.literal _).mul lanes))
+    exact (Word.literal _).mul_left ((Word.literal _).mul_left ((Word.literal _).mul_left lanes))
   have query : Columns A fun x => (NativeOwner.queryInitial (T x) j (r x) flag 0 (mem x)).regs := by
     dsimp only [NativeOwner.queryInitial]
     refine Columns.update _ (Columns.update _ ?_ (Word.literal _)) (Word.literal _)

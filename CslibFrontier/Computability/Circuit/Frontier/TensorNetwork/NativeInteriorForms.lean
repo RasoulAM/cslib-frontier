@@ -29,13 +29,14 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] {R : Subsemiring (α → ℕ)} {A : σ}
 
 open Geometry ShrinkVertexStep ForbiddenRows NativeNextLabels
 
 /-- With the child graph immediately after the route tape, the terminal
 bank and the number of child nodes determine all interior registers. -/
-theorem interiorBank (l h j next : ℕ) {n tail base : α → ℕ} (T : α → Tables) (flag : α → Bool)
+theorem interiorBank [AddMemClass σ (α → ℕ)] [WordModule R A] (l h j next : ℕ)
+    {n tail base : α → ℕ} (T : α → Tables) (flag : α → Bool)
     (count : Word A fun x => n x * 2 ^ tagBits (2 ^ j))
     (terminal : Columns A fun x => NativeTerminalChild.arenaRegs l h (n x) j
       (shrinkBits next (tail x)) (2 ^ next) (base x) (T x) (flag x)) :
@@ -59,7 +60,7 @@ theorem interiorBank (l h j next : ℕ) {n tail base : α → ℕ} (T : α → T
   have arcs : Word A fun x => (a x).count := by
     simpa only [rank, scatter, NativeTerminalChild.arenaRegs, Data.banks, Fin.addCases_right,
       StridedScatter.initial] using! terminal (scatter 1)
-  have darts := count.mul (Word.literal (2 ^ next))
+  have darts := count.mul_right (Word.literal (2 ^ next))
   have targets := routes.add arcs
   have shifts := targets.add darts
   have link := routeBank (G := graph) next count lanes routes targets shifts

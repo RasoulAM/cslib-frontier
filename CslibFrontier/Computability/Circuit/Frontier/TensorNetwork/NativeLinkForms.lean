@@ -25,17 +25,18 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression ForbiddenRows NativeNextLabels
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)} {G : α → Arrays} {n : α → ℕ}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] [AddMemClass σ (α → ℕ)]
+  {R : Subsemiring (α → ℕ)} {A : σ} {G : α → Arrays} {n : α → ℕ}
 
 /-- Owner labeling uses only the three graph addresses, the node count and
 the start of its own workspace. Input color and offset pointers are ignored. -/
-theorem labelBank (j : ℕ) {base : α → ℕ} (mem : α → ℕ → ℕ)
+theorem labelBank [WordModule R A] (j : ℕ) {base : α → ℕ} (mem : α → ℕ → ℕ)
     (nodes : Word A n) (start : Word A base)
     (targets : Word A fun x => (G x).targets) (shifts : Word A fun x => (G x).shifts)
     (inverse : Word A fun x => (G x).inverse) :
     Columns A (fun x => (initial (G x) (n x) j (base x) (mem x)).regs) := by
-  have darts := nodes.mul (Word.literal (2 ^ j))
-  have colors := start.add ((Word.literal 2).mul darts)
+  have darts := nodes.mul_right (Word.literal (2 ^ j))
+  have colors := start.add ((Word.literal 2).mul_left darts)
   have offsets := colors.add nodes
   have scratch := offsets.add nodes
   dsimp only [initial, Data.banks, NativeIncidences.initial, NativeBaseColors.initial,
@@ -45,12 +46,12 @@ theorem labelBank (j : ℕ) {base : α → ℕ} (mem : α → ℕ → ℕ)
 
 /-- The routed link also needs the route pointer and the number of lanes per
 dart. No expression for the logarithm of this lane count is needed. -/
-theorem routeBank (j : ℕ) {r routes : α → ℕ} (nodes : Word A n)
+theorem routeBank [WordModule R A] (j : ℕ) {r routes : α → ℕ} (nodes : Word A n)
     (lanes : Word A fun x => 2 ^ shrinkBits j (r x)) (tape : Word A routes)
     (targets : Word A fun x => (G x).targets) (shifts : Word A fun x => (G x).shifts)
     (inverse : Word A fun x => (G x).inverse) :
     Columns A (fun x => routeRegs (G x) (n x) j (r x) (routes x)) := by
-  have darts := nodes.mul (Word.literal (2 ^ j))
+  have darts := nodes.mul_right (Word.literal (2 ^ j))
   dsimp only [routeRegs, Data.banks]
   refine Columns.append ?_ (labelBank j (fun _ => 0) nodes (inverse.add darts)
     targets shifts inverse)

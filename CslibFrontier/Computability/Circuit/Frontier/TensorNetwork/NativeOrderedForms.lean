@@ -33,24 +33,25 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.Native
 
 open WordRAM LayoutExpression ShrinkVertexStep
 
-variable {α : Type*} {A : Subsemiring (α → ℕ)}
+variable {α σ : Type*} [SetLike σ (α → ℕ)] [AddMemClass σ (α → ℕ)]
+  {R : Subsemiring (α → ℕ)} {A : σ}
 
 /-- The registers for both arc scans, the sort, scatter and descriptor pass
 depend on the lane count but require no expression for its logarithm. -/
-private theorem pieceBank (k j : ℕ) (mem : α → ℕ → ℕ)
+private theorem pieceBank [WordModule R A] (k j : ℕ) (mem : α → ℕ → ℕ)
     {T : α → Tables} {n r base wb : α → ℕ}
-    (hg : GraphData (A := A) T) (hn : Word A n) (lanes : Word A fun x => 2 ^ r x)
+    (hg : GraphData (A := A) T) (hn : Word R n) (lanes : Word A fun x => 2 ^ r x)
     (hb : Word A base) (hw : Word A wb) :
     Columns A fun x => (NativePieceTable.initial k (T x) (n x) j (r x)
       (base x) (wb x) (mem x)).regs := by
   have span : Word A fun x => 2 ^ shrinkBits j (r x) := by
     simp only [shrinkBits, pow_add]
-    exact (Word.literal _).mul ((Word.literal _).mul ((Word.literal _).mul lanes))
+    exact (Word.literal _).mul_left ((Word.literal _).mul_left ((Word.literal _).mul_left lanes))
   have src : Word A fun x => arcCount (n x) j (r x) :=
-    (hn.mul (Word.literal _)).mul span
+    (hn.mul (Word.literal _)).mul_left span
   have dst : Word A fun x => bundleCount (n x) j (r x) :=
-    ((hn.mul (Word.literal _)).mul (Word.literal _)).mul lanes
-  have pair := (Word.literal 2).mul src
+    ((hn.mul (Word.literal _)).mul (Word.literal _)).mul_left lanes
+  have pair := (Word.literal 2).mul_left src
   have table := (hb.add pair).add dst
   have cache := table.add pair
   have order := cache.add src
@@ -77,9 +78,9 @@ private theorem pieceBank (k j : ℕ) (mem : α → ℕ → ℕ)
 
 /-- Compose the descriptor pass with the admission registers at the addresses
 allocated by the shrinking arena. Memory contents may vary freely. -/
-theorem graphAdmissionBank {K : Type} (S : ShrinkGrid K) (k j out : ℕ)
+theorem graphAdmissionBank [WordModule R A] {K : Type} (S : ShrinkGrid K) (k j out : ℕ)
     (mem : α → ℕ → ℕ) {T : α → Tables} {n r base wb guesses shapes : α → ℕ}
-    (hg : GraphData (A := A) T) (hn : Word A n) (lanes : Word A fun x => 2 ^ r x)
+    (hg : GraphData (A := A) T) (hn : Word R n) (lanes : Word A fun x => 2 ^ r x)
     (hb : Word A base) (hw : Word A wb) (hguess : Word A guesses) (hshape : Word A shapes) :
     Columns A fun x =>
       let a := arena (n x) j (r x) out (base x)
@@ -87,10 +88,10 @@ theorem graphAdmissionBank {K : Type} (S : ShrinkGrid K) (k j out : ℕ)
         ⟨a.desc, guesses x, shapes x, a.desc + a.motifs * 4⟩
       ((NativePieceTable.initial k (T x) (n x) j (r x) (base x) (wb x) (mem x)).banks
         (NativeGraphAdmission.regs S a.motifs layout)).regs := by
-  have a := arenaData j out (r := r) (n := n) (hn.mul lanes) hb
+  have a := arenaData j out (r := r) (n := n) (hn.mul_left lanes) hb
   have count : Word A _ := a.motifs
   have desc : Word A _ := a.desc
-  have widths := desc.add (count.mul (Word.literal 4))
+  have widths := desc.add (count.mul_right (Word.literal 4))
   refine Columns.append (pieceBank k j mem hg hn lanes hb hw) ?_
   intro i
   by_cases inside : i.val - 38 < 11
