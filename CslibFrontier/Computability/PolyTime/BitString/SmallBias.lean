@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Data.BitString.Enumeration
 public import CslibFrontier.Foundations.Data.BitString.List.Dot
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.Dot
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.OfFn
 import Mathlib.Data.List.GetD
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
@@ -175,19 +176,11 @@ private theorem poweringMasks_eq_ofFn (n k : ℕ) :
         (List.ofFn ((equivFin w).symm (finProdFinEquiv.symm j).1))
         (List.ofFn ((equivFin w).symm (finProdFinEquiv.symm j).2)) := by
   dsimp only
-  rw [List.ofFn_mul]
   simp only [poweringMasks, enumList_eq_ofFn, List.flatMap, List.map_ofFn, Function.comp_def]
-  apply congrArg List.flatten
-  apply congrArg List.ofFn
-  funext i
-  apply congrArg List.ofFn
-  funext j
-  have hpair : (⟨i * 2 ^ smallBiasDegree n k + j, by nlinarith [i.isLt, j.isLt]⟩ :
-      Fin (2 ^ smallBiasDegree n k * 2 ^ smallBiasDegree n k)) = finProdFinEquiv (i, j) := by
-    apply Fin.ext
-    change (i : ℕ) * 2 ^ smallBiasDegree n k + j = j + 2 ^ smallBiasDegree n k * i
-    ring
-  rw [hpair, Equiv.symm_apply_apply]
+  exact Cslib.ForMathlib.List.flatten_ofFn_ofFn fun i j =>
+    poweringWord (fieldTable (smallBiasDegree n k)) n
+      (List.ofFn ((equivFin (smallBiasDegree n k)).symm i))
+      (List.ofFn ((equivFin (smallBiasDegree n k)).symm j))
 
 /-- Under a uniform seed pair, the explicitly evaluated family is `1/k`-biased. The uniform
 seed order is exactly the double enumeration used by `poweringMasks`. -/

@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 102 | 0 | 18 | 0 | 16 | **75.0%** | 68.0% |
-| Theorem | 309 | 9 | 2.9% | 300 | 191 | 7 | 43 | 0 | 59 | **66.0%** | 64.1% |
+| Theorem | 309 | 9 | 2.9% | 300 | 193 | 7 | 43 | 0 | 57 | **66.7%** | 64.7% |
 | Lemma | 142 | 76 | 53.5% | 66 | 48 | 1 | 4 | 0 | 13 | **74.2%** | 34.5% |
 | Exercise | 440 | 115 | 26.1% | 325 | 179 | 7 | 24 | 1 | 114 | **57.2%** | 42.3% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **520** | **15** | **89** | **1** | **202** | **64.7%** | **51.4%** |
+| **All** | **1041** | **214** | **20.6%** | **827** | **522** | **15** | **89** | **1** | **200** | **64.9%** | **51.6%** |
 
 ### Rationale for non-reusable items
 
@@ -36,7 +36,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 62 | 3 | 1 | 0 | 1 | **97.0%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 65 | 5 | 1 | 1 | 5 | **90.9%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 67 | 5 | 1 | 1 | 3 | **93.5%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 31 | 1 | 12 | 0 | 20 | **50.0%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **65 covered** (97.0% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **70 covered** (90.9% of formalizable; 65 direct, 5 source corrected), 1 partial, 1 source issue, 5 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **72 covered** (93.5% of formalizable; 67 direct, 5 source corrected), 1 partial, 1 source issue, 3 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -547,8 +547,8 @@ Audited 87 items (77 formalizable, 10 not reusable): **70 covered** (90.9% of fo
 | 6.39, Corollary 6.39 (ε-biased density fools f^2 up to ‖f̂‖_1^2 ε) | Theorem | 157 | **Covered.** `Cslib.BitString.IsSmallBias.fools_sq` in [Fooling.lean](../CslibFrontier/Probability/Fooling.lean) (registered `odonnell-small-bias-fools-spectral-norm`). |
 | 6.40, Proposition 6.40 (Deterministic polynomial-time estimation of a Fourier coefficient) | Theorem | 157 | **Covered.** `Cslib.MachineLearning.UniformLearning.detCoeffQueries_polyTime`, `detCoeffQueries_length_le`, `detCoeffTally_polyTime`, `isOraclePPTOn_detCoeffOracle`, `run_detCoeffOracle`, and `detCoeffOracle_accuracy` in [UniformLearning/DeterministicEstimation.lean](../CslibFrontier/MachineLearning/UniformLearning/DeterministicEstimation.lean) (registered `odonnell-deterministic-fourier-coeff-estimation`), built on [BooleanAnalysis/DeterministicEstimation.lean](../CslibFrontier/Foundations/BooleanAnalysis/DeterministicEstimation.lean) and [PolyTime/BitString/SmallBias.lean](../CslibFrontier/Computability/PolyTime/BitString/SmallBias.lean), certify a zero-coin deterministic `poly(n, L, 1/ε, cap)` query algorithm (hence `poly(n, L, 1/ε)` for polynomial-length replies) estimating `f̂(U)` to within `ε` for rational-valued `f : BitString n → ℚ` with `‖f̂‖₁ ≤ L` and reply bit length at most `cap`. |
 | 6.41, Proposition 6.41 (Deterministic polynomial-time estimation of a bucket weight) | Theorem | 158 | **Covered.** `Cslib.MachineLearning.UniformLearning.detBucketSample_polyTime`, `detBucketSample_length_le`, `detBucketTally_polyTime`, `isOraclePPTOn_detBucketOracle`, `run_detBucketOracle`, and `detBucketOracle_accuracy` in [UniformLearning/DeterministicEstimation.lean](../CslibFrontier/MachineLearning/UniformLearning/DeterministicEstimation.lean) (registered `odonnell-deterministic-bucket-weight-estimation`), built on [BooleanAnalysis/DeterministicEstimation.lean](../CslibFrontier/Foundations/BooleanAnalysis/DeterministicEstimation.lean) and [PolyTime/BitString/SmallBias.lean](../CslibFrontier/Computability/PolyTime/BitString/SmallBias.lean), certify a zero-coin deterministic `poly(n, L, 1/ε)` query algorithm estimating `W^{S | J̄}[f]` to within `ε` for `f : BooleanFunction n` with `‖f̂‖₁ ≤ L`. |
-| 6.42, Theorem 6.42 (Deterministic query learning of bounded spectral 1-norm) | Theorem | 158 | **Not located.** Deterministic Kushilevitz–Mansour learning algorithm is not located. |
-| 6.43, Theorem 6.43 (Deterministic exact query learning of sparse functions) | Theorem | 159 | **Not located.** Deterministic exact learning for Fourier-sparse functions is not located. |
+| 6.42, Theorem 6.42 (Deterministic query learning of bounded spectral 1-norm) | Theorem | 158 | **Covered.** `Cslib.MachineLearning.UniformLearning.detKMTriples_polyTime`, `isOraclePPTOn_detKMCode`, `detKMCode_learns_spectralNorm`, and `detKMCode_learns_decisionTree` in [KushilevitzMansour/DeterministicLearning.lean](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour/DeterministicLearning.lean) (registered `odonnell-deterministic-km-spectral-norm`) certify a zero-coin deterministic `poly(n, L, 1/ε)` membership-query algorithm outputting a circuit of uniform error at most `ε` for every `f : BooleanFunction n` with `‖f̂‖₁ ≤ L` (and in particular size-`s` decision trees). |
+| 6.43, Theorem 6.43 (Deterministic exact query learning of sparse functions) | Theorem | 159 | **Covered.** `Cslib.MachineLearning.UniformLearning.isOraclePPTOn_detKMCode`, `detKMCode_learns_sparse`, `detKMCode_learns_depth`, and `detKMCode_learns_junta` in [KushilevitzMansour/DeterministicLearning.lean](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour/DeterministicLearning.lean) (registered `odonnell-deterministic-km-sparse`) certify a zero-coin deterministic `poly(n, s)` (hence `poly(n, 2^k)` for `s = 2^{O(k)}`) exact (`0`-error) membership-query algorithm for every `s`-Fourier-sparse Boolean function, depth-`k` decision tree, and `k`-junta. |
 | 6 §6.4 (Derand BLR), Derandomized BLR Test | Definition | 159 | **Covered.** `Cslib.BitString.derandomizedBLRAcceptance` and `Cslib.BitString.derandomizedBLRAcceptance_def` in [DerandomizedBLR.lean](../CslibFrontier/Foundations/BooleanAnalysis/DerandomizedBLR.lean). |
 | 6.44, Theorem 6.44 (Soundness of the Derandomized BLR Test) | Theorem | 159 | **Covered.** `Cslib.BitString.exists_two_mul_derandomizedBLRAcceptance_sub_one_sq_sub_le_fourierCoeff_sq`, `Cslib.BitString.exists_le_abs_fourierCoeff_of_le_derandomizedBLRAcceptance`, and `Cslib.BitString.exists_hammingDist_xor_parityOn_le_of_le_derandomizedBLRAcceptance` in [DerandomizedBLR.lean](../CslibFrontier/Foundations/BooleanAnalysis/DerandomizedBLR.lean) (registered `odonnell-derandomized-blr-test`). |
 | 6.45, Remark 6.45 (Derandomized BLR near-1 acceptance regime) | Lemma | 159 | **Covered.** `Cslib.BitString.exists_hammingDist_xor_parityOn_le_of_one_sub_le_derandomizedBLRAcceptance` in [DerandomizedBLR.lean](../CslibFrontier/Foundations/BooleanAnalysis/DerandomizedBLR.lean) (registered `odonnell-derandomized-blr-test`). |

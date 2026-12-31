@@ -40,8 +40,9 @@ other keys may repeat. The key order need only be a partial order.
 * `List.Perm.apply_ofFn_eq_of_rank`: identify an entire entry at its sorted position.
 * `Cslib.ForMathlib.List.drop_ofFn_finSumFinEquiv`,
   `Cslib.ForMathlib.List.take_drop_ofFn_finSumFinEquiv`,
-  `Cslib.ForMathlib.List.getD_ofFn_finProd`: dropping prefixes, extracting contiguous blocks, and
-  reading row-major entries from `List.ofFn` via `finSumFinEquiv` and `finProdFinEquiv`.
+  `Cslib.ForMathlib.List.getD_ofFn_finProd`, `Cslib.ForMathlib.List.flatten_ofFn_ofFn`:
+  dropping prefixes, extracting contiguous blocks, reading row-major entries, and flattening nested
+  `List.ofFn` via `finSumFinEquiv` and `finProdFinEquiv`.
 
 ## References
 
@@ -200,6 +201,24 @@ theorem getD_ofFn_finProd {α : Type*} {a b : ℕ} (f : Fin a × Fin b → α) (
     omega
   simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, hidx, ↓reduceDIte, Option.getD_some]
   rw [show (⟨i * b + j, hidx⟩ : Fin (a * b)) = finProdFinEquiv (⟨i, hi⟩, ⟨j, hj⟩) from
+      Fin.ext (by simp [finProdFinEquiv, Nat.mul_comm, Nat.add_comm]),
+    finProdFinEquiv.symm_apply_apply]
+
+/-- Flattening a nested `List.ofFn` over `Fin m` and `Fin n` equals a single `List.ofFn` over
+`Fin (m * n)` indexed via `finProdFinEquiv.symm`. -/
+theorem flatten_ofFn_ofFn {α : Type*} {m n : ℕ} (f : Fin m → Fin n → α) :
+    (List.ofFn fun i : Fin m => List.ofFn (f i)).flatten =
+      List.ofFn fun k : Fin (m * n) =>
+        f (finProdFinEquiv.symm k).1 (finProdFinEquiv.symm k).2 := by
+  symm
+  rw [List.ofFn_mul]
+  refine congrArg List.flatten (congrArg List.ofFn (funext fun i =>
+    congrArg List.ofFn (funext fun j => ?_)))
+  have hlt : i.val * n + j.val < m * n := by
+    have h1 : (i.val + 1) * n ≤ m * n := Nat.mul_le_mul_right n i.isLt
+    rw [Nat.add_one_mul] at h1
+    omega
+  rw [show (⟨i.val * n + j.val, hlt⟩ : Fin (m * n)) = finProdFinEquiv (i, j) from
       Fin.ext (by simp [finProdFinEquiv, Nat.mul_comm, Nat.add_comm]),
     finProdFinEquiv.symm_apply_apply]
 
