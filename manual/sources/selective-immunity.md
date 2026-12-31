@@ -1,3 +1,15 @@
+<a id="hemaspaandratorenvliet1994optimaladvice"></a>
+## hemaspaandratorenvliet1994optimaladvice
+
+Lane A. Hemaspaandra and Leen Torenvliet, [*Optimal Advice*](https://hdl.handle.net/1802/622), University of Rochester Computer Science Department technical report 527, July 1994 (bibliography key `HemaspaandraTorenvliet1994OptimalAdvice`).
+Locators use the printed pages of the [repository PostScript](https://urresearch.rochester.edu/fileDownloadForInstitutionalItem.action?itemId=473&itemFileId=575), SHA-256 `214b577f50ca792af83604327c40f763203cb829f1b7cc3cf3cf71ad0cfd133e`.
+Definition 2.1 in §2, p. 3, makes the advice length exactly `f(n)` for all inputs of length `n`, paired with the input first.
+Corollary 3.2 in §3, p. 4, states that P-selective binary languages lie in `NP/(n+1) ∩ coNP/(n+1)`.
+[LinearAdvice.lean](../../CslibFrontier/Computability/Complexity/Classes/Selective/LinearAdvice.lean) gives both inclusions with identity-encoded binary words and advice-first framing in `WithAdvice`, using separate advice families for `NP` and `coNP`.
+The NP verifier checks a flag and two comparisons from the input through an `n`-bit witness toward a length-`n` member, with the opposite edge convention to the report's paths of at most `n` edges.
+The report's lower bounds (Theorem 3.4 and Corollary 3.5) are not formalized here.
+The [1996 journal version](https://doi.org/10.1016/0304-3975(95)00076-3) was not inspected.
+
 <a id="hemaspaandratorenvliet2005onebit"></a>
 ## hemaspaandratorenvliet2005onebit
 
