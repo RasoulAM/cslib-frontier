@@ -5,6 +5,7 @@ Authors: Samuel Schlesinger
 -/
 
 import CslibFrontier.Algorithms.Lean.Matroid.Intersection.Konig
+import CslibFrontier.Algorithms.Lean.Matroid.TropicalPlucker
 import CslibFrontier.Probability.OptimalStopping.MatroidProphet
 import CslibFrontier.Probability.OptimalStopping.ProphetSecretary
 
@@ -31,6 +32,31 @@ open Cslib.Probability.OptimalStopping.Prophet
 open Cslib.Probability.OptimalStopping.MatroidProphet
 open Cslib.Probability.OptimalStopping.ProphetSecretary
 open scoped ENNReal NNReal
+
+-- On U₂,₄ additive weights tie all three pairings. A bonus just for {0, 1}
+-- instead gives a unique maximum and violates the min-plus relations after negation.
+example : SatisfiesTropicalPlucker (uniformMatroid (Fin 4) 2)
+    (-(fun S : Finset (Fin 4) => S.sum fun i => (i.val : ℤ))) :=
+  (isBasisValuation_sum _ _).tropicalPlucker
+
+example : ¬ SatisfiesTropicalPlucker (uniformMatroid (Fin 4) 2)
+    (-(fun S : Finset (Fin 4) => if S = {0, 1} then (1 : ℤ) else 0)) := by
+  have base : ∀ S : Finset (Fin 4), S.card = 2 →
+      (uniformMatroid (Fin 4) 2).IsBase S := by
+    intro S hs
+    apply (uniformMatroid_indep_finset_iff.mpr hs.le).isBase_of_forall_insert
+    intro e he
+    rw [← Finset.coe_insert, uniformMatroid_indep_finset_iff,
+      Finset.card_insert_of_notMem he.2, hs]
+    decide
+  have pairs : ∀ S : Finset (Fin 4), (uniformMatroid (Fin 4) 2).IsBase S ↔ S.card = 2 := by
+    intro S
+    refine ⟨fun hs => ?_, base S⟩
+    simpa using hs.ncard_eq_ncard_of_isBase (base {0, 1} (by decide))
+  intro hp
+  have h := (isBasisValuation_iff_fourPoint pairs).mp
+    (isBasisValuation_iff_tropicalPlucker.mpr hp) 0 1 2 3 (by decide)
+  exact (by decide : ¬ (1 : ℤ) + 0 ≤ max (0 + 0) (0 + 0)) h
 
 private theorem inv_two : (2 : ℝ≥0∞)⁻¹ = ((2⁻¹ : ℝ≥0) : ℝ≥0∞) := by
   rw [ENNReal.coe_inv (by norm_num), ENNReal.coe_ofNat]
