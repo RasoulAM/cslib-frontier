@@ -41,8 +41,9 @@ Sections 13.3–13.4):
 
 ## Main definitions
 
-* `Cslib.Probability.MarkovChain.IsWalk`, `Cslib.Probability.MarkovChain.walkWeightedLen`:
-  head-to-tail connectivity and `w`-weighted length for directed edge lists `List (S × S)`.
+* `Cslib.Probability.MarkovChain.IsWalk`, `Cslib.Probability.MarkovChain.walkVertices`,
+  `Cslib.Probability.MarkovChain.walkWeightedLen`: head-to-tail connectivity, visited vertex list,
+  and `w`-weighted length for directed edge lists `List (S × S)`.
 * `Cslib.Probability.MarkovChain.indepChain`: the independent (complete-graph) Markov chain
   `x ↦ π`.
 * `Cslib.Probability.MarkovChain.pathCongestion`, `Cslib.Probability.MarkovChain.flowCongestion`:
@@ -50,7 +51,13 @@ Sections 13.3–13.4):
 
 ## Main results
 
-* `Cslib.Probability.MarkovChain.sub_eq_sum_of_isWalk`: telescoping identity along a directed walk.
+* `Cslib.Probability.MarkovChain.isWalk_append`,
+  `Cslib.Probability.MarkovChain.isWalk_reverse_edges`,
+  `Cslib.Probability.MarkovChain.nodup_of_walkVertices_nodup`,
+  `Cslib.Probability.MarkovChain.forall_mem_walkVertices`,
+  `Cslib.Probability.MarkovChain.exists_simple_walk_of_isWalk`,
+  `Cslib.Probability.MarkovChain.sub_eq_sum_of_isWalk`: walk concatenation, reversal,
+  visited-vertex invariants, loop-erasure to simple walks, and telescoping along a directed walk.
 * `Cslib.Probability.MarkovChain.isReversible_indepChain`,
   `Cslib.Probability.MarkovChain.isStationary_indepChain`,
   `Cslib.Probability.MarkovChain.dirichletForm_indepChain`,
@@ -85,6 +92,8 @@ Sections 13.3–13.4):
   pp. 201-208; specifically Lemma 13.18 and Remark 13.19 on p. 187 / PDF p. 203, Theorem 13.20 and
   Corollary 13.21 statements on p. 188 / PDF p. 204 and proofs on p. 189 / PDF p. 205, and
   Corollary 13.23 on p. 190 / PDF p. 206).
+* Builds on discrete probability infrastructure in `CslibFrontier.Probability.PMF` authored by
+  Karn Seth, Davide Paglieri, Edward Lockhart, Phillipp Schoppmann, and Samuel Schlesinger.
 -/
 
 public section
@@ -106,10 +115,140 @@ variable {S : Type*}
   | [], x, y => x = y
   | (u, v) :: es, x, y => u = x ∧ IsWalk es v y
 
-@[simp] theorem isWalk_nil (x y : S) : IsWalk [] x y ↔ x = y := Iff.rfl
+@[simp, scoped grind =]
+theorem isWalk_nil (x y : S) : IsWalk [] x y ↔ x = y := Iff.rfl
 
-@[simp] theorem isWalk_cons (u v : S) (es : List (S × S)) (x y : S) :
+@[simp, scoped grind =]
+theorem isWalk_cons (u v : S) (es : List (S × S)) (x y : S) :
     IsWalk ((u, v) :: es) x y ↔ u = x ∧ IsWalk es v y := Iff.rfl
+
+/-- Concatenating a walk from `a` to `b` with a walk from `b` to `c` yields a walk from `a` to
+`c`. -/
+theorem isWalk_append {l₁ l₂ : List (S × S)} {a b c : S}
+    (h1 : IsWalk l₁ a b) (h2 : IsWalk l₂ b c) :
+    IsWalk (l₁ ++ l₂) a c := by
+  induction l₁ generalizing a with
+  | nil => exact h1 ▸ h2
+  | cons q l₁ ih => exact ⟨h1.1, ih h1.2⟩
+
+/-- Reversing a walk from `x` to `y` and swapping each edge's endpoints yields a walk from `y` to
+`x`. -/
+theorem isWalk_reverse_edges {es : List (S × S)} {x y : S} (h : IsWalk es x y) :
+    IsWalk (es.reverse.map Prod.swap) y x := by
+  induction es generalizing x with
+  | nil => simpa [isWalk_nil] using h.symm
+  | cons p es ih =>
+    rcases p with ⟨u, v⟩
+    rcases h with ⟨rfl, htail⟩
+    simpa only [List.reverse_cons, List.map_append, List.map_cons, List.map_nil, Prod.swap_prod_mk]
+      using isWalk_append (ih htail) (by simp [isWalk_cons])
+
+/-- Sequence of vertices visited by a directed edge list `es` starting from `x`. -/
+@[expose] def walkVertices (x : S) : List (S × S) → List S
+  | [] => [x]
+  | e :: es => e.1 :: walkVertices e.2 es
+
+/-- An empty edge list visits only its starting vertex. -/
+@[simp, scoped grind =]
+theorem walkVertices_nil (x : S) : walkVertices x [] = [x] := rfl
+
+/-- Vertex list of a non-empty directed edge list. -/
+@[simp, scoped grind =]
+theorem walkVertices_cons (x : S) (e : S × S) (es : List (S × S)) :
+    walkVertices x (e :: es) = e.1 :: walkVertices e.2 es := rfl
+
+/-- The vertex list of `es` starting at `x` has length `es.length + 1`. -/
+@[simp, scoped grind =]
+theorem length_walkVertices (x : S) (es : List (S × S)) :
+    (walkVertices x es).length = es.length + 1 := by
+  induction es generalizing x with
+  | nil => rfl
+  | cons e es ih => simp [ih]
+
+/-- Every walk starts at a vertex belonging to its visited vertex list. -/
+theorem start_mem_walkVertices {l : List (S × S)} {a b : S} (hw : IsWalk l a b) :
+    a ∈ walkVertices a l := by
+  cases l with
+  | nil => exact List.mem_singleton_self a
+  | cons e es => exact hw.1 ▸ List.mem_cons_self
+
+/-- A simple walk (duplicate-free `walkVertices`) traverses no self-loops. -/
+theorem edge_ne_of_walkVertices_nodup {l : List (S × S)} {a b : S} (hw : IsWalk l a b)
+    (hnd : (walkVertices a l).Nodup) {e : S × S} (he : e ∈ l) : e.1 ≠ e.2 := by
+  induction l generalizing a with
+  | nil => cases he
+  | cons q l ih =>
+    rcases hw with ⟨rfl, htail⟩
+    rw [walkVertices_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.mp he with rfl | he'
+    · intro h
+      apply hnd.1
+      rw [h]
+      exact start_mem_walkVertices htail
+    · exact ih htail hnd.2 he'
+
+/-- If the visited vertex list `walkVertices a l` has no duplicates, then the edge list `l` has
+no duplicates. -/
+theorem nodup_of_walkVertices_nodup {a : S} {l : List (S × S)}
+    (hnd : (walkVertices a l).Nodup) : l.Nodup := by
+  have hfst : ∀ {l' : List (S × S)} {s : S} {e : S × S},
+      e ∈ l' → e.1 ∈ walkVertices s l' := by
+    intro l'
+    induction l' with
+    | nil => exact fun hm => nomatch hm
+    | cons q l' ih =>
+      exact fun hm => (List.mem_cons.mp hm).elim (· ▸ List.mem_cons_self)
+        (fun h => List.mem_cons_of_mem _ (ih h))
+  induction l generalizing a with
+  | nil => exact List.nodup_nil
+  | cons e l ih =>
+    rw [walkVertices_cons, List.nodup_cons] at hnd
+    exact List.nodup_cons.mpr ⟨fun hm => hnd.1 (hfst hm), ih hnd.2⟩
+
+/-- If a vertex predicate `Q` holds on `a` and on both endpoints of every edge in `l`, then `Q`
+holds on every vertex of `walkVertices a l`. -/
+theorem forall_mem_walkVertices {Q : S → Prop} {a : S} {l : List (S × S)}
+    (ha : Q a) (hQ : ∀ e ∈ l, Q e.1 ∧ Q e.2) :
+    ∀ v ∈ walkVertices a l, Q v := by
+  induction l generalizing a with
+  | nil => exact fun v hv => (List.mem_singleton.mp hv) ▸ ha
+  | cons e l ih =>
+    have he := hQ e List.mem_cons_self
+    exact fun v hv => (List.mem_cons.mp hv).elim (· ▸ he.1)
+      (ih he.2 (fun q hq => hQ q (List.mem_cons_of_mem _ hq)) v)
+
+/-- Loop erasure: any walk from `x` to `y` whose edges satisfy `P` can be shortened to a simple
+walk (duplicate-free `walkVertices`) from `x` to `y` whose edges still satisfy `P`. -/
+theorem exists_simple_walk_of_isWalk {P : S × S → Prop} {x y : S}
+    (hex : ∃ es : List (S × S), IsWalk es x y ∧ ∀ e ∈ es, P e) :
+    ∃ es : List (S × S), IsWalk es x y ∧ (∀ e ∈ es, P e) ∧ (walkVertices x es).Nodup := by
+  classical
+  have hdrop : ∀ {u : S} {l₁ : List (S × S)} {s t : S},
+      IsWalk l₁ s t → (∀ q ∈ l₁, P q) → (walkVertices s l₁).Nodup →
+      u ∈ walkVertices s l₁ → ∃ l₂ : List (S × S), IsWalk l₂ u t ∧
+        (∀ q ∈ l₂, P q) ∧ (walkVertices u l₂).Nodup := by
+    intro u l₁
+    induction l₁ with
+    | nil =>
+      exact fun hw1 _ _ hm =>
+        ⟨[], (List.mem_singleton.mp hm) ▸ hw1, by simp, List.nodup_singleton u⟩
+    | cons q l₁ ih1 =>
+      rintro s t ⟨rfl, ht1⟩ hP1 hnd1 hm
+      rcases List.mem_cons.mp hm with rfl | hm'
+      · exact ⟨q :: l₁, ⟨rfl, ht1⟩, hP1, hnd1⟩
+      · exact ih1 ht1 (fun r hr => hP1 r (List.mem_cons_of_mem _ hr))
+          (List.nodup_cons.mp hnd1).2 hm'
+  obtain ⟨l, hw, hp⟩ := hex
+  induction l generalizing x with
+  | nil => exact ⟨[], hw, hp, List.nodup_singleton x⟩
+  | cons e l ih =>
+    rcases hw with ⟨rfl, htail⟩
+    obtain ⟨es, hw', hP', hnd'⟩ := ih htail fun r hr => hp r (List.mem_cons_of_mem _ hr)
+    by_cases hmem : e.1 ∈ walkVertices e.2 es
+    · exact hdrop hw' hP' hnd' hmem
+    · exact ⟨e :: es, ⟨rfl, hw'⟩, fun r hr =>
+        (List.mem_cons.mp hr).elim (· ▸ hp e List.mem_cons_self) (hP' r),
+        List.nodup_cons.mpr ⟨hmem, hnd'⟩⟩
 
 /-- **Telescoping along a walk**: `f x - f y` equals the sum of edge increments `f u - f v`. -/
 theorem sub_eq_sum_of_isWalk {es : List (S × S)} {x y : S} (h : IsWalk es x y) (f : S → ℝ) :
