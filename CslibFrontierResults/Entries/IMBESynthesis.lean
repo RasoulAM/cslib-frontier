@@ -8,6 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.SynthesisPhases
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.UnvoicedSynthesis
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.VoicedSynthesis
 
@@ -51,6 +52,35 @@ register_result "imbe-voiced-synthesis" where
     outside Lean. The samples are real numbers. The phases are parameters, so the noise \
     sequence (141) is not included, and neither are the unvoiced synthesis and the enhancement \
     of the amplitudes."
+
+register_result "imbe-synthesis-phases" where
+  title := "A steady voice in the Project 25 IMBE vocoder is synthesized as one periodic function"
+  topic := "signal processing"
+  original := true
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "Equations (127) to (141); Annex A (definitions)",
+      locator := "Section 11.3, pp. 60-62; Annex A, p. 64" }
+  ]
+  theorems := [
+    Cslib.IMBE.voicedSpeech_withPhases
+  ]
+  corollaries := [
+    Cslib.IMBE.steadyPhase_eq_mul,
+    Cslib.IMBE.abs_freqShift_withPhases_le
+  ]
+  review := .recorded
+  scope := "The phases of the harmonics in the decoder, which the sender does not transmit. The \
+    definitions are those of the standard, which does not state the results. The theorem is about \
+    frames that all have the same fundamental frequency, number of harmonics and amplitudes, and \
+    only voiced harmonics. It says that the voiced signals of these frames are samples of one sum \
+    of cosines, with the multiples of the fundamental as frequencies and the multiples of one \
+    phase as phases. The frames before them and the noise are arbitrary. The other results are \
+    for any frames: the steady phases (139) are multiples of that of the first harmonic, and the \
+    correction (138) moves the phase over a frame by at most half a turn times the sum of the \
+    unvoiced parts of the two frames. The parameters and samples are real numbers. The noise \
+    samples are parameters, below 53125 in the last result, so the noise sequence (117) is not \
+    part of the statements. The unvoiced synthesis is not included."
 
 register_result "imbe-unvoiced-synthesis" where
   title := "The energy of a frame of unvoiced speech in the Project 25 IMBE vocoder"

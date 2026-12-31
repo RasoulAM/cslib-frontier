@@ -27,7 +27,8 @@ This file proves that the correction does this, that no smaller one does, and th
 of one frame continues into that of the next, in whichever way each harmonic is made.
 
 The parameters and samples are real numbers. The phases of the current frame are given, as the
-standard makes them in part from a noise sequence. The unvoiced part of the speech is not included.
+standard makes them in part from a noise sequence. `SynthesisPhases.lean` defines them. The unvoiced
+part of the speech is not included.
 
 ## Main definitions
 
