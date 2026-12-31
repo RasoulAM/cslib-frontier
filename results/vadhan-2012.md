@@ -6,17 +6,13 @@ Snapshot verified against `origin/main` commit `979cf21b13b7668c4f636d86fedee7f1
 
 ## Coverage summary by kind
 
-| Kind | Total | Formalizable | Covered | Partial | Source issue | Not located | Not reusable | Covered % (of formalizable) | Covered % (of total) | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 112 | 108 | 59 | 4 | 0 | 45 | 4 | 54.6% | 52.7% | 3.6% |
-| Theorem | 119 | 118 | 35 | 18 | 0 | 65 | 1 | 29.7% | 29.4% | 0.8% |
-| Lemma | 35 | 31 | 24 | 0 | 0 | 7 | 4 | 77.4% | 68.6% | 11.4% |
-| Exercise | 98 | 55 | 11 | 1 | 0 | 43 | 43 | 20.0% | 11.2% | 43.9% |
-| **Total** | **364** | **312** | **129** | **23** | **0** | **160** | **52** | **41.3%** | **35.4%** | **14.3%** |
+The [Books page](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=vadhan) computes
+coverage by kind from the item rows below. Update the rows here. The published totals reflect
+the latest site build.
 
 ### Rationale for non-reusable items
 
-Of the 364 numbered items across Chapters 2–8, **52 (14.3%)** are classified as **Not reusable** and excluded from the formalizable denominator (312 items):
+The following items are marked **Not reusable** and excluded from the formalizable denominator.
 
 1. **Unsolved Open Problems (36 items, classified under `Exercise`):** Vadhan explicitly numbers 36 `Open Problem` entries (e.g., `P = BPP`, `RL = L`, explicit optimal lossless expanders, explicit optimal extractors, derandomizing `#DNF`, explicit universal traversal sequences). Open conjectures are not proved theorems and cannot be formalized as library results.
 2. **Duplicate restatements, duplicate proof-exercises, Mathlib background reviews, and pedagogical examples (16 items):** Computational Problem 2.2 (trivial `f - g = 0` restatement of 2.1), Computational Problem 3.15 & Algorithm 3.16 (explicitly labeled rephrasings of 2.38 & 2.39), proof-exercises duplicating body theorems (`Ex. 2.1` = Lemma 2.4, `Ex. 2.3` = Fact 2.16, `Ex. 2.7` = Theorem 2.21, `Ex. 6.1` = Lemma 6.3/6.8, `Ex. 6.9` = Lemma 6.37), Mathlib linear-algebra reviews (Theorem 2.54 Spectral Theorem, Definition 4.32 tensor products, Remark 3.25 finite fields), proof-internal Claim 7.6, illustrative examples (Examples 3.6, 3.8), and recreational/model-sanity exercises (`Ex. 2.2`, `Ex. 5.7`).
