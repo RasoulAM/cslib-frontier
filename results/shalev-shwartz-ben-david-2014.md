@@ -8,11 +8,11 @@ Snapshot verified against `origin/main` commit `979cf21b13b7668c4f636d86fedee7f1
 
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered % (of formalizable) | Covered % (of total) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 39 | 5 | 12.8% | 34 | 27 | 0 | 4 | 0 | 3 | 79.4% | 69.2% |
-| Theorem | 87 | 2 | 2.3% | 85 | 36 | 2 | 21 | 1 | 25 | 44.7% | 43.7% |
-| Lemma | 88 | 13 | 14.8% | 75 | 33 | 0 | 11 | 0 | 31 | 44.0% | 37.5% |
+| Definition | 39 | 5 | 12.8% | 34 | 25 | 0 | 6 | 0 | 3 | 73.5% | 64.1% |
+| Theorem | 87 | 2 | 2.3% | 85 | 35 | 2 | 22 | 1 | 25 | 43.5% | 42.5% |
+| Lemma | 88 | 13 | 14.8% | 75 | 32 | 0 | 12 | 0 | 31 | 42.7% | 36.4% |
 | Exercise | 122 | 46 | 37.7% | 76 | 11 | 0 | 7 | 0 | 58 | 14.5% | 9.0% |
-| **Total** | **336** | **66** | **19.6%** | **270** | **107** | **2** | **43** | **1** | **117** | **40.4%** | **32.4%** |
+| **Total** | **336** | **66** | **19.6%** | **270** | **103** | **2** | **47** | **1** | **117** | **38.9%** | **31.2%** |
 
 ### Rationale for `Not reusable` classifications
 
@@ -63,12 +63,24 @@ Expository introductory prose, taxonomy of learning paradigms, and notation over
 
 ## Chapter 4: Learning via Uniform Convergence
 
+Items 4.1–4.4 allow a general loss function (equations (3.3)–(3.4), pp. 48–49).
+[Basic.lean](../CslibFrontier/MachineLearning/LossMinimization/Basic.lean) defines `trueRisk` and
+`empiricalRisk` for general losses. The PAC results below use misclassification counts and
+probabilities throughout, leaving the general-loss statements open.
+
+To check the distinction, take one input and constant predictors `0` and `1/2`.
+Let the label be uniform on `{1/4, 1}` and take a single observation with label `1`.
+Both predictors always misclassify, so the sample is exactly representative and both minimize
+empirical 0-1 loss. Under squared loss their empirical risks are `1` and `1/4`, and their
+population risks are `17/32` and `5/32`. The sample fails `1/4`-representativeness and only
+`1/2` minimizes empirical squared loss.
+
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
-| 4.1, Definition 4.1 (ε-representative sample) | Definition | 54 | **Covered.** `Cslib.MachineLearning.PACLearning.IsRepresentative` in [UniformConvergence.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergence.lean) formalizes `0 < m ∧ IsProbabilityMeasure D ∧ ∀ h ∈ C, abs(empiricalError - trueError) ≤ ε` for 0-1 classification loss. |
-| 4.2, Lemma 4.2 (ERM on an (ε / 2)-representative sample achieves excess risk at most ε) | Lemma | 54 | **Covered.** `Cslib.MachineLearning.PACLearning.IsRepresentative.error_le_optimalError_add` in [UniformConvergence.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergence.lean). |
-| 4.3, Definition 4.3 (Uniform Convergence property) | Definition | 55 | **Covered.** `Cslib.MachineLearning.PACLearning.HasUniformConvergence` in [UniformConvergenceProperty.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergenceProperty.lean) (and rate-explicit `Cslib.MachineLearning.PACLearning.HasUniformConvergenceRate` in [SRM.lean](../CslibFrontier/MachineLearning/PACLearning/SRM.lean)). |
-| 4.4, Corollary 4.4 (Uniform convergence implies agnostic PAC learnability by ERM) | Theorem | 55 | **Covered.** `Cslib.MachineLearning.PACLearning.HasUniformConvergence.isERMLearnable` and `Cslib.MachineLearning.PACLearning.IsERMLearnable.isPACLearnable` in [UniformConvergenceProperty.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergenceProperty.lean) (plus quantitative ERM sample complexity in [AgnosticFiniteClass.lean](../CslibFrontier/MachineLearning/PACLearning/AgnosticFiniteClass.lean) and [AgnosticVCSharp.lean](../CslibFrontier/MachineLearning/PACLearning/AgnosticVCSharp.lean)). |
+| 4.1, Definition 4.1 (ε-representative sample) | Definition | 54 | **Partial.** `Cslib.MachineLearning.PACLearning.IsRepresentative` in [UniformConvergence.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergence.lean) formalizes `0 < m ∧ IsProbabilityMeasure D ∧ ∀ h ∈ C, abs(empiricalError - trueError) ≤ ε` for 0-1 classification loss. |
+| 4.2, Lemma 4.2 (ERM on an (ε / 2)-representative sample achieves excess risk at most ε) | Lemma | 54 | **Partial.** `Cslib.MachineLearning.PACLearning.IsRepresentative.error_le_optimalError_add` in [UniformConvergence.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergence.lean) bounds excess classification error for every minimizer of the empirical miscount. |
+| 4.3, Definition 4.3 (Uniform Convergence property) | Definition | 55 | **Partial.** `Cslib.MachineLearning.PACLearning.HasUniformConvergence` in [UniformConvergenceProperty.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergenceProperty.lean) uses the same 0-1 loss for every sample size at or above the threshold (see also the rate formulation `Cslib.MachineLearning.PACLearning.HasUniformConvergenceRate` in [SRM.lean](../CslibFrontier/MachineLearning/PACLearning/SRM.lean)). |
+| 4.4, Corollary 4.4 (Uniform convergence implies agnostic PAC learnability by ERM) | Theorem | 55 | **Partial.** `Cslib.MachineLearning.PACLearning.HasUniformConvergence.isERMLearnable` and `Cslib.MachineLearning.PACLearning.IsERMLearnable.isPACLearnable` in [UniformConvergenceProperty.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergenceProperty.lean) give the 0-1 loss implication. The proof uses the uniform convergence threshold at `(ε / 2, δ)` for every ERM. See also the class-specific bounds in [AgnosticFiniteClass.lean](../CslibFrontier/MachineLearning/PACLearning/AgnosticFiniteClass.lean) and [AgnosticVCSharp.lean](../CslibFrontier/MachineLearning/PACLearning/AgnosticVCSharp.lean). |
 | 4.5, Lemma 4.5 (Hoeffding's Inequality) | Lemma | 56 | **Covered.** `Cslib.Probability.PMF.pi_abs_sum_div_sub_sum_mul_ge_le` in [Concentration.lean](../CslibFrontier/Probability/Concentration.lean) (discrete `PMF` form) and Mathlib `ProbabilityTheory.HasSubgaussianMGF.measure_sum_ge_le_of_iIndepFun` / `hasSubgaussianMGF_of_mem_Icc` (used in `Cslib.MachineLearning.PACLearning.measure_pi_le_abs_empiricalMiscount_div_sub_error` in [UniformConvergence.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergence.lean)). |
 | 4.6, Corollary 4.6 (Finite classes have uniform convergence and are agnostic PAC learnable) | Theorem | 57 | **Partial.** `Cslib.MachineLearning.PACLearning.measure_pi_not_isRepresentative_le_of_log_le` ([UniformConvergence.lean](../CslibFrontier/MachineLearning/PACLearning/UniformConvergence.lean), requiring `0 < m`, since for `H = ∅` at `m = 0` the log premise holds via `Real.log 0 = 0` while the failure event has mass `1`, exceeding `δ` for `0 < δ < 1`) and `Cslib.MachineLearning.PACLearning.sampleComplexity_univ_le_of_finite` / `Cslib.MachineLearning.PACLearning.isPACLearnable_univ_of_finite` ([AgnosticFiniteClass.lean](../CslibFrontier/MachineLearning/PACLearning/AgnosticFiniteClass.lean)) prove the exact bounds for the 0-1 classification loss; arbitrary `[0, 1]`-valued losses `ℓ : H × Z → [0, 1]` are covered for finite `PMF` domains via Rademacher/Hoeffding in [Concentration.lean](../CslibFrontier/Probability/Concentration.lean) rather than a single general-loss `IsPACLearnable` statement. |
 | Ex. 4.1, Equivalence of (ε, δ)-convergence and convergence in expectation for bounded losses | Exercise | 58 | **Not located.** Equivalence between high-probability `(ε, δ)` excess-risk convergence and `lim_{m→∞} E[L_D(A(S))] = inf L_D` for bounded losses was not located as a standalone theorem. |
