@@ -29,6 +29,8 @@ import CslibFrontierTests.Crypto.MLKEMFixture
    `indCPA_kpkePRF_of_decisionModuleLWEWith` at modulus `1`.
 5. Compiled `@[csimp]` executable regressions for full 256-coefficient FIPS 203 NTT products
    (`ntt`, `invNtt`, `mulNTTs`, `nttPoly`, `invNttPoly`) and large-exponent `powMod3329`.
+6. Word-level fail-closed framing, compression-range, dimension, and non-zero secret key
+   regressions for `encDetWord`, `decWord`, and `keyGenWord`.
 -/
 
 set_option linter.privateModule false
@@ -237,5 +239,134 @@ private def nttPolyX255 : Fin 256 → ZMod 3329 := fun i => if i.val = 255 then 
 #guard powMod3329 17 (10 ^ 12) == 1
 #guard powMod3329 2 3328 == 1
 #guard powMod3329 2 10000000 == 102
+
+/-! ### 6. Word-level canonical framing, range, dimension, and non-zero secret regressions -/
+
+-- Honest word-level round-trip and non-empty canonical encryption on `toy`.
+example :
+    decWord toy (encodeSecretKey toyS)
+      (encodeCiphertext (encrypt toy toyPK toyM (toyR, toyE₁, toyE₂))) =
+      some (List.ofFn toyM) := by
+  rw [decWord_encode]
+  exact congrArg (some ∘ List.ofFn) (funext (by decide))
+
+example (coins : List Bool) (hc : coins.length = coinLength toy) :
+    encDetWord toy (encodePublicKey toyPK) [true, false] coins ≠ [] :=
+  encDetWord_ne_nil_of_valid toy (isValidPublicKeyWord_encodePublicKey toy toyPK) rfl hc
+
+-- Empty ciphertext and empty secret key rejection.
+example (P : Params) (sk : List Bool) : decWord P sk [] = none :=
+  decWord_nil P sk
+
+example (P : Params) (hk : 0 < P.k) (ct : List Bool) : decWord P [] ct = none := by
+  have hdec : (Decoder.list (Decoder.list Decoder.nat)).decode [] = [] := by
+    simpa using (Decoder.list (Decoder.list Decoder.nat)).decode_enc []
+  simp [decWord, isValidSecretKeyWord, isValidPolyVecResidues, hdec, Nat.ne_of_lt hk]
+
+-- Same-length non-canonical wire-framing rejection (flipping the trailing `false` delimiter bit).
+example (P : Params) (sk : List Bool) (ctVal : Ciphertext P) :
+    let ct := encodeCiphertext ctVal
+    let ct' := ct.dropLast ++ [true]
+    ct' ≠ ct ∧ ct'.length = ct.length ∧ decWord P sk ct' = none := by
+  have hdel : ∀ w : List Bool, (delimit w).getLast? = some false := fun w => by
+    induction w with
+    | nil => rfl
+    | cons b w ih =>
+      rw [delimit_cons]
+      cases h : delimit w with
+      | nil => simp [h] at ih
+      | cons c cs =>
+        rw [h] at ih
+        simpa using ih
+  have hlist : ∀ xs : List ℕ,
+      (encList encNat xs).getLast? = none ∨ (encList encNat xs).getLast? = some false := by
+    intro xs
+    induction xs with
+    | nil => exact Or.inl rfl
+    | cons x xs ih =>
+      rw [encList_cons, List.getLast?_append]
+      rcases ih with h | h
+      · exact Or.inr (by simp [h, hdel])
+      · exact Or.inr (by simp [h])
+  have hctLast : ∀ p : List (List ℕ) × List ℕ, (encCiphertextResidues p).getLast? = some false := by
+    rintro ⟨c₁, c₂⟩
+    rw [encCiphertextResidues, encProd_apply, List.getLast?_append]
+    rcases hlist c₂ with h | h
+    · simp [h, hdel]
+    · simp [h]
+  dsimp only
+  have hct : (encodeCiphertext ctVal).getLast? = some false := hctLast _
+  have hne : encodeCiphertext ctVal ≠ [] := fun h => by simp [h] at hct
+  have hlen : 0 < (encodeCiphertext ctVal).length := List.length_pos_iff.mpr hne
+  refine ⟨fun h => ?_, by
+      rw [List.length_append, List.length_dropLast, List.length_singleton, Nat.sub_add_cancel hlen],
+    decWord_eq_none_of_noncanonical_ct P sk _ fun h => ?_⟩
+  · have := congrArg List.getLast? h
+    simp [hct] at this
+  · have := congrArg List.getLast? h
+    rw [hctLast, List.getLast?_append] at this
+    simp at this
+
+-- Out-of-range compressed coefficients (`+ 2^dv` in `c₂`, `+ 2^du` in `c₁`) are rejected.
+example (P : Params) (sk : List Bool) (c₁ : List (List ℕ)) (x : ℕ) (xs : List ℕ)
+    (y : ℕ) (ys : List ℕ) (c₁Tail : List (List ℕ)) (c₂ : List ℕ) :
+    decWord P sk (encCiphertextResidues (c₁, (x + 2 ^ P.dv) :: xs)) = none ∧
+    decWord P sk (encCiphertextResidues (((y + 2 ^ P.du) :: ys) :: c₁Tail, c₂)) = none :=
+  ⟨decWord_eq_none_of_ct_c2_ge P sk c₁ ((x + 2 ^ P.dv) :: xs) List.mem_cons_self
+     (Nat.le_add_left _ _),
+   decWord_eq_none_of_ct_c1_ge P sk (((y + 2 ^ P.du) :: ys) :: c₁Tail) c₂ List.mem_cons_self
+     List.mem_cons_self (Nat.le_add_left _ _)⟩
+
+-- Trailing `c₂` coefficients and wrong `c₁` vector lengths are rejected.
+example (P : Params) (sk : List Bool) (c₁ : List (List ℕ)) (c₂ extra : List ℕ)
+    (hc₂ : c₂.length = P.n) (hextra : extra ≠ []) :
+    decWord P sk (encCiphertextResidues (c₁, c₂ ++ extra)) = none :=
+  decWord_eq_none_of_ct_c2_length_ne P sk c₁ (c₂ ++ extra) (by
+    have hpos : 0 < extra.length := List.length_pos_iff.mpr hextra
+    simp [hc₂]
+    omega)
+
+example (P : Params) (sk : List Bool) (c₁ : List (List ℕ)) (c₂ : List ℕ) (row : List ℕ)
+    (hc₁ : c₁.length = P.k) :
+    decWord P sk (encCiphertextResidues (row :: c₁, c₂)) = none :=
+  decWord_eq_none_of_ct_c1_length_ne P sk (row :: c₁) c₂ (by simp [hc₁])
+
+-- Fail-closed `encDetWord` rejection on overlong/short messages, bad coins, and malformed `pk`.
+example (P : Params) (pk m tail coins : List Bool) (hm : m.length = P.n) (htail : tail ≠ []) :
+    encDetWord P pk (m ++ tail) coins = [] := by
+  simp [encDetWord, hm, htail]
+
+example (P : Params) (hn : 0 < P.n) (pk coins : List Bool) :
+    encDetWord P pk [] coins = [] := by
+  simp [encDetWord, Nat.ne_of_lt hn]
+
+example (P : Params) (hc : 0 < coinLength P) (pk m : List Bool) :
+    encDetWord P pk m [] = [] := by
+  simp [encDetWord, Nat.ne_of_lt hc]
+
+example (P : Params) (hk : 0 < P.k) (m coins : List Bool) :
+    encDetWord P [] m coins = [] ∧ encDetWord P [false] m coins = [] := by
+  have hdec : publicKeyDecoder.decode [false] = ([], []) := by
+    simp [publicKeyDecoder, Decoder.pair, Decoder.list, Decoder.nat, undelimit, dropDelimited,
+      frames_nil]
+  have hbad : isValidPublicKeyWord P [false] = false := by
+    simp [isValidPublicKeyWord, isValidPolyVecResidues, hdec, Nat.ne_of_lt hk]
+  exact ⟨by simp [encDetWord], by simp [encDetWord, hbad]⟩
+
+-- All-zero secret key exclusion in honest `keyGenWord` support for FIPS 203 and `toy` parameters.
+example {P : Params} (hstd : P.IsStandard) (precision : ℕ) (pk : List Bool) :
+    (pk, encodeSecretKey (P := P) 0) ∉ (ProbComp.eval (keyGenWord P precision)).support := by
+  rcases hstd with rfl | rfl | rfl
+  · exact keyGenWord_not_mem_support_zero_secret mlkem512 (by decide) (by decide) (by decide)
+      (by decide) precision pk
+  · exact keyGenWord_not_mem_support_zero_secret mlkem768 (by decide) (by decide) (by decide)
+      (by decide) precision pk
+  · exact keyGenWord_not_mem_support_zero_secret mlkem1024 (by decide) (by decide) (by decide)
+      (by decide) precision pk
+
+example (precision : ℕ) (pk : List Bool) :
+    (pk, encodeSecretKey (P := toy) 0) ∉ (ProbComp.eval (keyGenWord toy precision)).support :=
+  keyGenWord_not_mem_support_zero_secret toy (by decide) (by decide) (by decide) (by decide)
+    precision pk
 
 end CslibFrontierTests.Crypto.MLKEM
