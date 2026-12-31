@@ -219,15 +219,16 @@ non-empty canonical `kskResidues` share vectors (`[NeZero n]`, `d ≠ 0 → ℓ 
 theorem collectiveAutKeyWord_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0) [NeZero n]
     (a : Fin ℓ → Negacyclic (ZMod q) d) (shares : Fin n → KeySwitchKey d q ℓ) :
     collectiveAutKeyWord d q ℓ (List.ofFn fun j => polyResidues (a j).coeffs)
-        (List.ofFn fun i => kskResidues (shares i)) =
+        (kskFamilyResidues shares) =
       some (kskResidues (ThresholdFHE.collectiveAutKey a shares)) := by
-  have hne : (List.ofFn fun i => kskResidues (shares i)).isEmpty = false := by
-    simp [NeZero.ne n]
-  have hsh : (List.ofFn fun i => kskResidues (shares i)).map
+  have hne : (kskFamilyResidues shares).isEmpty = false := by
+    simp [kskFamilyResidues, NeZero.ne n]
+  have hsh : (kskFamilyResidues shares).map
       (fun sh => sh.take ℓ ++ List.replicate (ℓ - sh.length) ([], [])) =
-      List.ofFn fun i => kskResidues (shares i) := by
-    simp only [List.map_ofFn, Function.comp_def, kskResidues, List.length_ofFn, Nat.sub_self,
-      List.replicate_zero, List.append_nil, List.take_of_length_le (List.length_ofFn.le)]
+      kskFamilyResidues shares := by
+    simp only [kskFamilyResidues, List.map_ofFn, Function.comp_def, kskResidues, List.length_ofFn,
+      Nat.sub_self, List.replicate_zero, List.append_nil,
+      List.take_of_length_le (List.length_ofFn.le)]
   rw [collectiveAutKeyWord, hne]
   dsimp only
   rw [show padPolyVec ℓ (List.ofFn fun j => polyResidues (a j).coeffs) =
@@ -394,9 +395,8 @@ private theorem combineAutViewWord_enc {d q ℓ m : ℕ} [NeZero q] (η b k : �
         ThresholdFHE.collectiveAutKeyShareResidues d q η b k
           (List.ofFn fun j => polyResidues (aAut j).coeffs)
           (corrPK.getD i ([], [])).1 (padPolyVec ℓ (corrAutE.getD i []))) =
-      List.ofFn fun i : Fin (m + 1) =>
-        kskResidues (Fin.cons (α := fun _ => KeySwitchKey d q ℓ) autk_h corrAutShares i) := by
-    rw [List.ofFn_succ, hlenPK]
+      kskFamilyResidues (Fin.cons (α := fun _ => KeySwitchKey d q ℓ) autk_h corrAutShares) := by
+    rw [kskFamilyResidues, List.ofFn_succ, hlenPK]
     refine congrArg (kskResidues autk_h :: ·) (List.ext_getElem (by simp) fun i hi _ => ?_)
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, Fin.cons_succ,
       corrAutShares]
@@ -1350,7 +1350,7 @@ private example :
     let ctAut := automorphKeySwitch 1 9 3 (by decide) autk ct
     s 0 ≠ s 1 ∧
       collectiveAutKeyWord 2 257 9 (List.ofFn fun j => polyResidues (aAut j).coeffs)
-        (List.ofFn fun i => kskResidues (autShares i)) = some (kskResidues autk) ∧
+        (kskFamilyResidues autShares) = some (kskResidues autk) ∧
       automorphKeySwitchResidues 2 257 1 9 3 (kskResidues autk) (ctResidues ct) = ctResidues ctAut ∧
       ThresholdFHE.bgvDecrypt 2 Finset.univ ctAut
         (fun i => ThresholdFHE.bgvPartial 2 ctAut (castPoly (s i)) (eSm i)) =
@@ -1387,7 +1387,7 @@ private example :
       collectiveAutKeyWord 0 17 0 [] [[]] = some [] ∧
       collectiveAutKeyWord 0 0 0
         (List.ofFn fun _ : Fin 0 => polyResidues ((0 : Negacyclic (ZMod 0) 0).coeffs))
-        (List.ofFn fun _ : Fin 1 => kskResidues (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0)) =
+        (kskFamilyResidues (fun _ : Fin 1 => (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0))) =
         some (kskResidues (ThresholdFHE.collectiveAutKey (fun _ : Fin 0 => 0)
           (fun _ : Fin 1 => (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0)))) ∧
       (∀ (m : Negacyclic (ZMod 0) 0),
@@ -1550,7 +1550,7 @@ private example :
     let a1 : Fin 1 → Negacyclic (ZMod 0) 1 := ![Negacyclic.ofCoeffs ![-1]]
     let sh1 : Fin 1 → KeySwitchKey 1 0 1 := ![⟨![⟨0, Negacyclic.ofCoeffs ![-1]⟩]⟩]
     collectiveAutKeyWord 1 0 1 (List.ofFn fun j => polyResidues (a1 j).coeffs)
-        (List.ofFn fun i => kskResidues (sh1 i)) =
+        (kskFamilyResidues sh1) =
       some (kskResidues (ThresholdFHE.collectiveAutKey a1 sh1)) :=
   collectiveAutKeyWord_eq (fun _ _ hn => (Nat.lt_irrefl 1 hn).elim) _ _
 

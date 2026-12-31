@@ -15,7 +15,6 @@ public import CslibFrontier.Init
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.PolyTime.Int.ExactDiv
-import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -162,8 +161,8 @@ theorem homBenesLayerResidues_eq {m q ℓ : ℕ} (b : ℕ) (hq : 0 < q)
     (rotFwd rotBwd : Fin (m - 1) → KeySwitchKey (2 ^ m) q ℓ)
     (E : BenesEncodedLayer m) (ct : Ciphertext (2 ^ m) q) :
     homBenesLayerResidues (2 ^ m) q b ℓ
-        (List.ofFn fun i => kskResidues (rotFwd i))
-        (List.ofFn fun i => kskResidues (rotBwd i))
+        (kskFamilyResidues rotFwd)
+        (kskFamilyResidues rotBwd)
         (benesEncodedLayerResidues E) (ctResidues ct) =
       ctResidues (homBenesLayer b rotFwd rotBwd E ct) := by
   let : NeZero q := ⟨hq.ne'⟩
@@ -178,8 +177,8 @@ theorem homBenesLayerResidues_eq {m q ℓ : ℕ} (b : ℕ) (hq : 0 < q)
   rw [homBenesLayerResidues, ite_eq_right hq.ne']
   dsimp only [benesEncodedLayerResidues]
   rw [Nat.min_eq_left hbit_le, hhalf,
-    List.getD_ofFn_of_lt (fun i : Fin (m - 1) => kskResidues (rotFwd i)) E.bit.isLt [],
-    List.getD_ofFn_of_lt (fun i : Fin (m - 1) => kskResidues (rotBwd i)) E.bit.isLt [],
+    kskFamilyResidues_getD rotFwd E.bit.isLt [],
+    kskFamilyResidues_getD rotBwd E.bit.isLt [],
     rotStepResidues_eq b (2 ^ E.bit.val) (fun _ => hq) (rotFwd E.bit) ct,
     rotStepResidues_eq b (2 ^ (m - 1) - 2 ^ E.bit.val) (fun _ => hq) (rotBwd E.bit) ct,
     intResidues_castPoly (fun _ => hq) E.stayPt,
@@ -195,8 +194,8 @@ theorem homBenesPermResidues_eq {m q ℓ : ℕ} (b : ℕ) (enc : List (BenesEnco
     (hq : enc ≠ [] → 0 < q)
     (rotFwd rotBwd : Fin (m - 1) → KeySwitchKey (2 ^ m) q ℓ) (ct : Ciphertext (2 ^ m) q) :
     homBenesPermResidues (2 ^ m) q b ℓ
-        (List.ofFn fun i => kskResidues (rotFwd i))
-        (List.ofFn fun i => kskResidues (rotBwd i))
+        (kskFamilyResidues rotFwd)
+        (kskFamilyResidues rotBwd)
         (enc.map benesEncodedLayerResidues) (ctResidues ct) =
       ctResidues (homBenesPerm b rotFwd rotBwd enc ct) := by
   cases enc with
@@ -206,8 +205,8 @@ theorem homBenesPermResidues_eq {m q ℓ : ℕ} (b : ℕ) (enc : List (BenesEnco
     have aux (xs : List (BenesEncodedLayer m)) (acc : Ciphertext (2 ^ m) q) :
         (xs.map benesEncodedLayerResidues).foldl
             (fun a L => homBenesLayerResidues (2 ^ m) q b ℓ
-              (List.ofFn fun i => kskResidues (rotFwd i))
-              (List.ofFn fun i => kskResidues (rotBwd i)) L a) (ctResidues acc) =
+              (kskFamilyResidues rotFwd)
+              (kskFamilyResidues rotBwd) L a) (ctResidues acc) =
           ctResidues (xs.foldl (fun a L => homBenesLayer b rotFwd rotBwd L a) acc) := by
       induction xs generalizing acc with
       | nil => rfl
@@ -368,8 +367,8 @@ private def witBenesCt : Ciphertext (2 ^ 2) 17 :=
 -- Active non-degenerate `m = 2` (`d = 4, q = 17, b = 3, ℓ = 2`, 2-layer `enc`) witness pinning
 -- exact computed outputs for both `homBenesLayerResidues` and `homBenesPermResidues`.
 private example :
-    let rf := List.ofFn fun i => kskResidues (witBenesRotFwd i)
-    let rb := List.ofFn fun i => kskResidues (witBenesRotBwd i)
+    let rf := kskFamilyResidues witBenesRotFwd
+    let rb := kskFamilyResidues witBenesRotBwd
     let enc := [witBenesLayer0, witBenesLayer1]
     let rfLit := [[([1, 2, 0, 3], [4, 1, 2, 0]), ([5, 0, 1, 2], [3, 6, 0, 1])]]
     let rbLit := [[([2, 3, 1, 0], [6, 2, 0, 4]), ([1, 4, 2, 3], [0, 5, 3, 2])]]
@@ -398,27 +397,27 @@ private example :
     let rf1 : Fin (2 - 1) → KeySwitchKey (2 ^ 2) 1 1 := fun _ => ⟨fun _ => 0⟩
     let ct1 : Ciphertext (2 ^ 2) 1 := 0
     homBenesPermResidues (2 ^ 2) 0 3 1
-        (List.ofFn fun i => kskResidues (rf0 i))
-        (List.ofFn fun i => kskResidues (rf0 i)) [] (ctResidues ct0) =
+        (kskFamilyResidues rf0)
+        (kskFamilyResidues rf0) [] (ctResidues ct0) =
       ctResidues (homBenesPerm 3 rf0 rf0 [] ct0) ∧
     homBenesLayerResidues (2 ^ 2) 1 3 1
-        (List.ofFn fun i => kskResidues (rf1 i))
-        (List.ofFn fun i => kskResidues (rf1 i))
+        (kskFamilyResidues rf1)
+        (kskFamilyResidues rf1)
         (benesEncodedLayerResidues witBenesLayer0) (ctResidues ct1) =
       ctResidues (homBenesLayer 3 rf1 rf1 witBenesLayer0 ct1) ∧
     homBenesPermResidues (2 ^ 2) 1 3 1
-        (List.ofFn fun i => kskResidues (rf1 i))
-        (List.ofFn fun i => kskResidues (rf1 i))
+        (kskFamilyResidues rf1)
+        (kskFamilyResidues rf1)
         ([witBenesLayer0].map benesEncodedLayerResidues) (ctResidues ct1) =
       ctResidues (homBenesPerm 3 rf1 rf1 [witBenesLayer0] ct1) ∧
     homBenesLayerResidues (2 ^ 2) 0 3 1
-        (List.ofFn fun i => kskResidues (rf0 i))
-        (List.ofFn fun i => kskResidues (rf0 i))
+        (kskFamilyResidues rf0)
+        (kskFamilyResidues rf0)
         (benesEncodedLayerResidues witBenesLayer0) (ctResidues ct0) ≠
       ctResidues (homBenesLayer 3 rf0 rf0 witBenesLayer0 ct0) ∧
     homBenesPermResidues (2 ^ 2) 0 3 1
-        (List.ofFn fun i => kskResidues (rf0 i))
-        (List.ofFn fun i => kskResidues (rf0 i))
+        (kskFamilyResidues rf0)
+        (kskFamilyResidues rf0)
         ([witBenesLayer0].map benesEncodedLayerResidues) (ctResidues ct0) ≠
       ctResidues (homBenesPerm 3 rf0 rf0 [witBenesLayer0] ct0) := by
   intro rf0 ct0 rf1 ct1

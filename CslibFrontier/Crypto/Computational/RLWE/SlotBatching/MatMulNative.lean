@@ -232,7 +232,7 @@ theorem slotSparseDiagLinearResidues_eq {m q ℓ : ℕ} (b : ℕ) (S : Finset (F
     (ct : Ciphertext (2 ^ m) q) :
     slotSparseDiagLinearResidues (2 ^ m) q b ℓ
         (List.ofFn fun δ => decide (δ ∈ S))
-        (List.ofFn fun δ => kskResidues (rotKeys δ))
+        (kskFamilyResidues rotKeys)
         (List.ofFn fun δ => List.ofFn (diagPt δ).coeffs)
         (ctResidues ct) =
       ctResidues (slotSparseDiagLinear b S rotKeys diagPt ct) := by
@@ -255,11 +255,11 @@ theorem slotSparseDiagLinearResidues_eq {m q ℓ : ℕ} (b : ℕ) (S : Finset (F
       List.ext_getElem (by simp) fun _ _ _ => by simp
     have hzip :
         (((List.range (2 ^ m / 2)).zip (List.ofFn fun δ => decide (δ ∈ S))).zip
-          ((List.ofFn fun δ => kskResidues (rotKeys δ)).zip
+          ((kskFamilyResidues rotKeys).zip
             (List.ofFn fun δ => List.ofFn (diagPt δ).coeffs))) =
         List.ofFn fun δ : Fin (2 ^ m / 2) =>
           ((δ.val, decide (δ ∈ S)), (kskResidues (rotKeys δ), List.ofFn (diagPt δ).coeffs)) := by
-      rw [hrange, Cslib.ForMathlib.List.zip_ofFn, Cslib.ForMathlib.List.zip_ofFn,
+      rw [hrange, kskFamilyResidues, Cslib.ForMathlib.List.zip_ofFn, Cslib.ForMathlib.List.zip_ofFn,
         Cslib.ForMathlib.List.zip_ofFn]
     rw [slotSparseDiagLinearResidues, ite_eq_right hqz, hzip, List.foldl_ofFn,
       slotSparseDiagLinear]
@@ -328,7 +328,7 @@ theorem slotMatMulStageResidues_eq {m t q ℓ r : ℕ} [Fact t.Prime] (hm : 1 �
     (hperm : ∀ (j : ℕ) (hj : j < r * r), perm j = (π ⟨j, hj⟩).val)
     (ct : Ciphertext (2 ^ m) q) :
     slotMatMulStageResidues t q b ℓ r ζ.val act perm
-        (List.ofFn fun δ => kskResidues (rotKeys δ)) (ctResidues ct) =
+        (kskFamilyResidues rotKeys) (ctResidues ct) =
       ctResidues (slotSparseDiagLinear b (castDiags hr S) rotKeys
         (slotSparseDiagPt hm ζ hprim (castMat hr (rowSelectMatrix π))) ct) := by
   have hd : 2 * (r * r) = 2 ^ m := hr ▸ Nat.mul_div_cancel' (dvd_pow_self 2 (by omega))
@@ -380,7 +380,7 @@ theorem slotMatMulStageResidues_eq {m t q ℓ r : ℕ} [Fact t.Prime] (hm : 1 �
     hq ⟨y, hy⟩
   rw [slotMatMulStageResidues]
   dsimp only
-  rw [hd, hact_eq, hS,
+  rw [hd, hact_eq, hS, kskFamilyResidues,
     slotSparseDiagLinearResidues_congr_ofFn (2 ^ m) q b ℓ rfl _ _ _
       (fun δ => List.ofFn (slotSparseDiagPt hm ζ hprim (castMat hr (rowSelectMatrix π)) δ).coeffs)
       (ctResidues ct) (fun δ ha => by simp [of_decide_eq_true ha])]
@@ -429,7 +429,7 @@ private theorem slotMatMulWithResidues_eq {m t q ℓ r : ℕ} [Fact t.Prime] (hm
     (hmul : ∀ c₁ c₂, mulRes (ctResidues c₁) (ctResidues c₂) = ctResidues (mulOp c₁ c₂))
     (ctA ctB : Ciphertext (2 ^ m) q) :
     slotMatMulWithResidues mulRes t q b ℓ r ζ.val
-        (List.ofFn fun δ => kskResidues (rotKeys δ)) (ctResidues ctA) (ctResidues ctB) =
+        (kskFamilyResidues rotKeys) (ctResidues ctA) (ctResidues ctB) =
       ctResidues
         (let a0 := slotSparseDiagLinear b (castDiags hr (sigmaDiags r)) rotKeys
             (slotSparseDiagPt hm ζ hprim (castMat hr (matSigma r))) ctA
@@ -443,7 +443,7 @@ private theorem slotMatMulWithResidues_eq {m t q ℓ r : ℕ} [Fact t.Prime] (hm
            materializeCiphertext (acc + mulOp ak bk)) 0) := by
   let : NeZero q := ⟨hq.ne'⟩
   have hd : 2 * (r * r) = 2 ^ m := hr ▸ Nat.mul_div_cancel' (dvd_pow_self 2 (by omega))
-  let rk := List.ofFn fun δ => kskResidues (rotKeys δ)
+  let rk := kskFamilyResidues rotKeys
   let a0 := slotSparseDiagLinear b (castDiags hr (sigmaDiags r)) rotKeys
     (slotSparseDiagPt hm ζ hprim (castMat hr (matSigma r))) ctA
   let b0 := slotSparseDiagLinear b (castDiags hr (tauDiags r)) rotKeys
@@ -507,7 +507,7 @@ theorem slotMatMulBGVResidues_eq {m t q ℓ r : ℕ} [Fact t.Prime] (hm : 1 ≤ 
     (b : ℕ) (rotKeys : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
     (rlk : KeySwitchKey (2 ^ m) q ℓ) (ctA ctB : Ciphertext (2 ^ m) q) :
     slotMatMulBGVResidues t q b ℓ r ζ.val
-        (List.ofFn fun δ => kskResidues (rotKeys δ)) (kskResidues rlk)
+        (kskFamilyResidues rotKeys) (kskResidues rlk)
         (ctResidues ctA) (ctResidues ctB) =
       ctResidues (slotMatMulBGV hm hr ζ hprim b rotKeys rlk ctA ctB) := by
   let : NeZero q := ⟨hq.ne'⟩
@@ -525,7 +525,7 @@ theorem slotMatMulBFVResidues_eq {m t q ℓ r : ℕ} [Fact t.Prime] (hm : 1 ≤ 
     (b : ℕ) (rotKeys : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
     (rlk : KeySwitchKey (2 ^ m) q ℓ) (ctA ctB : Ciphertext (2 ^ m) q) :
     slotMatMulBFVResidues t q b ℓ r ζ.val
-        (List.ofFn fun δ => kskResidues (rotKeys δ)) (kskResidues rlk)
+        (kskFamilyResidues rotKeys) (kskResidues rlk)
         (ctResidues ctA) (ctResidues ctB) =
       ctResidues (slotMatMulBFV hm hr ζ hprim b rotKeys rlk ctA ctB) := by
   have hd : 2 * (r * r) = 2 ^ m := hr ▸ Nat.mul_div_cancel' (dvd_pow_self 2 (by omega))
@@ -984,7 +984,7 @@ private example :
   intro _ hprim rot0 rot1 rot2 rot3 rlk ctA ctB rotL rlkL ctAL ctBL M
   let : Fact (Nat.Prime 17) := ⟨by decide⟩
   obtain ⟨hd0, hd1, hd2, hd3, hd4, hd5⟩ := wit_diag_17_3
-  have hrotEq : (List.ofFn fun δ : Fin (2 ^ 3 / 2) => kskResidues (![rot0, rot1, rot2, rot3] δ)) =
+  have hrotEq : kskFamilyResidues (![rot0, rot1, rot2, rot3] : Fin (2 ^ 3 / 2) → _) =
       rotL := by decide
   have hrlkEq : kskResidues rlk = rlkL := by decide
   have hctAEq : ctResidues ctA = ctAL := by decide
@@ -1062,7 +1062,7 @@ private example :
     decide +kernel
   · have h := slotMatMulBGVResidues_eq (m := 1) (r := 1) le_rfl rfl (by decide) 2 hprim 2
       ![rot7] rlk7 ctA7 ctB7
-    have hrotEq : (List.ofFn fun δ : Fin (2 ^ 1 / 2) => kskResidues (![rot7] δ)) =
+    have hrotEq : kskFamilyResidues (![rot7] : Fin (2 ^ 1 / 2) → _) =
         [[([1, 0], [2, 1]), ([0, 1], [1, 3])]] := by decide
     rw [show (2 : ZMod 5).val = 2 from rfl, hrotEq,
       show kskResidues rlk7 = [([1, 2], [3, 1]), ([2, 0], [1, 4])] by decide,
@@ -1071,7 +1071,7 @@ private example :
     exact h
   · have h := slotMatMulBFVResidues_eq (m := 1) (r := 1) le_rfl rfl 2 hprim 2
       ![rot7] rlk7 ctA7 ctB7
-    have hrotEq : (List.ofFn fun δ : Fin (2 ^ 1 / 2) => kskResidues (![rot7] δ)) =
+    have hrotEq : kskFamilyResidues (![rot7] : Fin (2 ^ 1 / 2) → _) =
         [[([1, 0], [2, 1]), ([0, 1], [1, 3])]] := by decide
     rw [show (2 : ZMod 5).val = 2 from rfl, hrotEq,
       show kskResidues rlk7 = [([1, 2], [3, 1]), ([2, 0], [1, 4])] by decide,
@@ -1104,7 +1104,7 @@ private example :
       (fun ⟨_, hm⟩ => (Finset.notMem_empty _ hm).elim) ![rot0] (fun _ => 0) ct0
     simpa [show (List.ofFn fun δ : Fin (2 ^ 1 / 2) => decide (δ ∈ (∅ : Finset _))) = [false] by
         decide,
-      show (List.ofFn fun δ => kskResidues (![rot0] δ)) = [[]] by decide,
+      show kskFamilyResidues (![rot0] : Fin (2 ^ 1 / 2) → _) = [[]] by decide,
       show (List.ofFn fun _ : Fin (2 ^ 1 / 2) =>
         List.ofFn (0 : Negacyclic ℤ (2 ^ 1)).coeffs) = [[0, 0]] by decide,
       slotSparseDiagLinearResidues] using h
@@ -1112,7 +1112,7 @@ private example :
       (fun ⟨_, hm⟩ => (Finset.notMem_empty _ hm).elim) id (fun _ => false) id (by simp)
       (fun _ _ => rfl) ct0
     rw [show (2 : ZMod 5).val = 2 from rfl,
-      show (List.ofFn fun δ : Fin (2 ^ 1 / 2) => kskResidues (![rot0] δ)) = [[]] by decide,
+      show kskFamilyResidues (![rot0] : Fin (2 ^ 1 / 2) → _) = [[]] by decide,
       show ctResidues ct0 = ([0, 0], [1, 0]) by decide] at h
     exact h
 

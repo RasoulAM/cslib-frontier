@@ -216,7 +216,7 @@ theorem ckksToLWEResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → 0 < q) (b : ℕ)
     (diagLo diagHi : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ctLo ctHi : Ciphertext (2 ^ m) q) :
     ckksToLWEResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (List.ofFn fun j => List.ofFn (diagLo j).coeffs)
         (List.ofFn fun j => List.ofFn (diagHi j).coeffs)
         (ctResidues ctLo) (ctResidues ctHi) =
@@ -246,7 +246,7 @@ theorem lweToCKKSHalfResidues_eq {m q ℓ_pk ℓ_c2s : ℕ} (hodd : m ≠ 0 → 
     (cts : Fin (2 ^ m) → LWECiphertext (2 ^ m) q) :
     lweToCKKSHalfResidues (2 ^ m) q b_pk b_c2s ℓ_pk ℓ_c2s
         (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (kskResidues ck)
         (List.ofFn fun j => List.ofFn (diagPt j).coeffs)
         (List.ofFn fun r => lweCtResidues (cts r)) =
@@ -293,7 +293,7 @@ theorem lweToCKKSResidues_eq {m q ℓ_pk ℓ_c2s : ℕ} (hodd : m ≠ 0 → Odd 
     let out := lweToCKKS b_pk b_c2s kb rotPow ck diagLo diagHi cts
     lweToCKKSResidues (2 ^ m) q b_pk b_c2s ℓ_pk ℓ_c2s
         (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rotPow j))
+        (kskFamilyResidues rotPow)
         (kskResidues ck)
         (List.ofFn fun j => List.ofFn (diagLo j).coeffs)
         (List.ofFn fun j => List.ofFn (diagHi j).coeffs)
@@ -336,12 +336,12 @@ theorem ckksEvalLUTResidues_eq {m q ℓ_s2c ℓ_g ℓ_ks ℓ_pk ℓ_c2s n : ℕ}
     let out := ckksEvalLUT b_s2c b_g b_ks b_pk b_c2s rotS2C diagLoS2C diagHiS2C bk ksk f kb
       rotC2S ck diagLoC2S diagHiC2S ctLo ctHi
     ckksEvalLUTResidues (2 ^ m) q b_s2c b_g b_ks b_pk b_c2s ℓ_s2c ℓ_g ℓ_ks ℓ_pk ℓ_c2s
-        (List.ofFn fun j => kskResidues (rotS2C j))
+        (kskFamilyResidues rotS2C)
         (List.ofFn fun j => List.ofFn (diagLoS2C j).coeffs)
         (List.ofFn fun j => List.ofFn (diagHiS2C j).coeffs)
         (bkResidues bk) (lweKSKResidues ksk) (polyResidues (testPoly f).coeffs)
         (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rotC2S j))
+        (kskFamilyResidues rotC2S)
         (kskResidues ck)
         (List.ofFn fun j => List.ofFn (diagLoC2S j).coeffs)
         (List.ofFn fun j => List.ofFn (diagHiC2S j).coeffs)
@@ -370,7 +370,7 @@ theorem ckksEvalLUTResidues_eq {m q ℓ_s2c ℓ_g ℓ_ks ℓ_pk ℓ_c2s n : ℕ}
     simpa only [Function.comp_def] using (congrArg
       (lweToCKKSResidues (2 ^ m) q b_pk b_c2s ℓ_pk ℓ_c2s
         (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rotC2S j)) (kskResidues ck)
+        (kskFamilyResidues rotC2S) (kskResidues ck)
         (List.ofFn fun j => List.ofFn (diagLoC2S j).coeffs)
         (List.ofFn fun j => List.ofFn (diagHiC2S j).coeffs)) hmap).trans
       (lweToCKKSResidues_eq hodd b_pk b_c2s kb rotC2S ck diagLoC2S diagHiC2S _)
@@ -545,7 +545,7 @@ private example :
     let lksk : LWEKeySwitchKey 2 1 17 2 := ⟨![![⟨![1], 2⟩, ⟨![3], 4⟩], ![⟨![5], 6⟩, ⟨![7], 8⟩]]⟩
     let f : ZMod (2 * 2) → ZMod 17 := ![3, 6, 14, 11]
     let tv := polyResidues (testPoly f).coeffs
-    let rotR := List.ofFn fun j => kskResidues (rotPow j)
+    let rotR := kskFamilyResidues rotPow
     let dLoR := List.ofFn fun j => List.ofFn (diagLo j).coeffs
     let dHiR := List.ofFn fun j => List.ofFn (diagHi j).coeffs
     ckksToLWEResidues 2 17 3 2 rotR dLoR dHiR (ctResidues ctLo) (ctResidues ctHi) =
@@ -641,7 +641,7 @@ private example :
     let d1 : Fin (2 ^ 1 / 2) → Negacyclic ℤ (2 ^ 1) := ![Negacyclic.ofCoeffs ![1, 0]]
     let ctP : Ciphertext (2 ^ 1) 0 := ⟨0, Negacyclic.ofCoeffs ![1, 0]⟩
     ∃ ctHi : Ciphertext (2 ^ 1) 0,
-      ckksToLWEResidues 2 0 0 0 (List.ofFn fun j => kskResidues (rot j))
+      ckksToLWEResidues 2 0 0 0 (kskFamilyResidues rot)
           (List.ofFn fun j => List.ofFn (d1 j).coeffs)
           (List.ofFn fun j => List.ofFn (d1 j).coeffs)
           (ctResidues ctP) (ctResidues ctHi) ≠
@@ -676,24 +676,24 @@ private example :
     let ct0 : Ciphertext (2 ^ 1) 0 := ⟨0, 0⟩
     let out := ckksEvalLUT 0 0 0 0 0 rot d1 d1 bk lk f kb rot ck d1 d1 ct0 ct0
     ckksEvalLUTResidues 2 0 0 0 0 0 0 0 0 0 0 0
-        (List.ofFn fun j => kskResidues (rot j))
+        (kskFamilyResidues rot)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (bkResidues bk) (lweKSKResidues lk) (polyResidues (testPoly f).coeffs)
         (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rot j)) (kskResidues ck)
+        (kskFamilyResidues rot) (kskResidues ck)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (ctResidues ct0) (ctResidues ct0) ≠
       (ctResidues out.1, ctResidues out.2) := by
   intro rot ck kb d1 bk lk f ct0 out h
   have hL : (ckksEvalLUTResidues 2 0 0 0 0 0 0 0 0 0 0 0
-      (List.ofFn fun j => kskResidues (rot j))
+      (kskFamilyResidues rot)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (bkResidues bk) (lweKSKResidues lk) (polyResidues (testPoly f).coeffs)
       (InspiRING.keyBundleResidues kb)
-      (List.ofFn fun j => kskResidues (rot j)) (kskResidues ck)
+      (kskFamilyResidues rot) (kskResidues ck)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (ctResidues ct0) (ctResidues ct0)).1.2.getD 0 0 = 0 := by
@@ -734,12 +734,12 @@ private example :
     let cts : Fin (2 ^ 1) → LWECiphertext (2 ^ 1) 2 := ![⟨![1, 0], 0⟩, ⟨![0, 0], 0⟩]
     let out := lweToCKKS 1 1 kb rot ck d1 d1 cts
     lweToCKKSHalfResidues 2 2 1 1 1 1 (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rot j)) (kskResidues ck)
+        (kskFamilyResidues rot) (kskResidues ck)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (List.ofFn fun r => lweCtResidues (cts r)) ≠
       ctResidues (lweToCKKSHalf 1 1 kb rot ck d1 cts) ∧
     lweToCKKSResidues 2 2 1 1 1 1 (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rot j)) (kskResidues ck)
+        (kskFamilyResidues rot) (kskResidues ck)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (List.ofFn fun r => lweCtResidues (cts r)) ≠
@@ -751,13 +751,13 @@ private example :
   have hinv2 : (2 : ZMod 2)⁻¹ = 0 := by
     rw [show (2 : ZMod 2) = 0 by decide, ZMod.inv_zero]
   have hsep : lweToCKKSHalfResidues 2 2 1 1 1 1 (InspiRING.keyBundleResidues kb)
-      (List.ofFn fun j => kskResidues (rot j)) (kskResidues ck)
+      (kskFamilyResidues rot) (kskResidues ck)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (List.ofFn fun r => lweCtResidues (cts r)) ≠
       ctResidues (lweToCKKSHalf 1 1 kb rot ck d1 cts) := by
     intro h
     have hL : (lweToCKKSHalfResidues 2 2 1 1 1 1 (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rot j)) (kskResidues ck)
+        (kskFamilyResidues rot) (kskResidues ck)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (List.ofFn fun r => lweCtResidues (cts r))).1.getD 0 0 = 1 := by
       rw [lweToCKKSHalfResidues, InspiRING.preprocessPackResidues]
@@ -807,12 +807,12 @@ private example :
     let ctHi : Ciphertext (2 ^ 2) 4 := ⟨0, 0⟩
     let out := ckksEvalLUT 2 2 2 2 2 rot d1 d1 bk lk f kb rot k0 d1 d1 ctLo ctHi
     ckksEvalLUTResidues 4 4 2 2 2 2 2 1 1 1 1 1
-        (List.ofFn fun j => kskResidues (rot j))
+        (kskFamilyResidues rot)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (bkResidues bk) (lweKSKResidues lk) (polyResidues (testPoly f).coeffs)
         (InspiRING.keyBundleResidues kb)
-        (List.ofFn fun j => kskResidues (rot j)) (kskResidues k0)
+        (kskFamilyResidues rot) (kskResidues k0)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (List.ofFn fun j => List.ofFn (d1 j).coeffs)
         (ctResidues ctLo) (ctResidues ctHi) ≠
@@ -824,12 +824,12 @@ private example :
   have hinv4 : (2 ^ 2 : ZMod 4)⁻¹ = 0 := by
     rw [show (2 ^ 2 : ZMod 4) = 0 by decide, ZMod.inv_zero]
   have hL : (ckksEvalLUTResidues 4 4 2 2 2 2 2 1 1 1 1 1
-      (List.ofFn fun j => kskResidues (rot j))
+      (kskFamilyResidues rot)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (bkResidues bk) (lweKSKResidues lk) (polyResidues (testPoly f).coeffs)
       (InspiRING.keyBundleResidues kb)
-      (List.ofFn fun j => kskResidues (rot j)) (kskResidues k0)
+      (kskFamilyResidues rot) (kskResidues k0)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (List.ofFn fun j => List.ofFn (d1 j).coeffs)
       (ctResidues ctLo) (ctResidues ctHi)).1.1.getD 2 0 = 2 := by

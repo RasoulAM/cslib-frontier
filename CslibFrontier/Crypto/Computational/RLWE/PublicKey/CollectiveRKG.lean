@@ -245,10 +245,10 @@ theorem sumKSKWord_nil (d q ℓ : ℕ) :
 canonical `kskResidues` share vectors (`[NeZero n]`, `d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0`). -/
 theorem sumKSKWord_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0) [NeZero n]
     (shares : Fin n → KeySwitchKey d q ℓ) :
-    sumKSKWord d q ℓ (List.ofFn fun i => kskResidues (shares i)) =
+    sumKSKWord d q ℓ (kskFamilyResidues shares) =
       some (kskResidues (ThresholdFHE.sumKeySwitchKeys shares)) := by
-  have hne : (List.ofFn fun i => kskResidues (shares i)).isEmpty = false := by
-    simp [NeZero.ne n]
+  have hne : (kskFamilyResidues shares).isEmpty = false := by
+    simp [kskFamilyResidues, NeZero.ne n]
   rw [sumKSKWord, hne]
   exact congrArg some (ThresholdFHE.sumKeySwitchKeysResidues_eq
     (fun hd hℓ hn => Nat.pos_of_ne_zero (hq hd hℓ hn)) shares)
@@ -311,7 +311,7 @@ theorem collectiveRKGWord_nil_right (d q η ℓ : ℕ) (pk : List ℕ × List �
 theorem collectiveRKGWord_eq {d q ℓ n₁ n₂ : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → q ≠ 0) [NeZero n₁]
     [NeZero n₂] (η : ℕ) (pk : Ciphertext d q) (r1Shares : Fin n₁ → KeySwitchKey d q ℓ)
     (s : Fin n₂ → List ℕ) (r e₂ e₃ : Fin n₂ → List (List ℕ)) :
-    collectiveRKGWord d q η ℓ (ctResidues pk) (List.ofFn fun i => kskResidues (r1Shares i))
+    collectiveRKGWord d q η ℓ (ctResidues pk) (kskFamilyResidues r1Shares)
         (List.ofFn fun i => ⟨s i, r i, e₂ i, e₃ i⟩) =
       some (kskResidues (ThresholdFHE.sumKeySwitchKeys fun i =>
         ThresholdFHE.rkgRound2Share η pk (ThresholdFHE.sumKeySwitchKeys r1Shares)
@@ -338,7 +338,8 @@ theorem collectiveRKGWord_eq {d q ℓ n₁ n₂ : ℕ} (hq : d ≠ 0 → ℓ ≠
         simp [kskResidues, ctResidues, polyResidues, ThresholdFHE.rkgRound2ShareResidues,
           ctAddResidues, addResidues, ctMulConstResidues, negacyclicMulResidues,
           padResidues, scaleResidues]
-    rw [hcomp, sumKSKWord_eq (fun h _ _ => (h rfl).elim)]
+    rw [hcomp]
+    exact sumKSKWord_eq (fun h _ _ => (h rfl).elim) _
   · by_cases hℓ : ℓ = 0
     · subst hℓ
       have hfold (l : List (List (List ℕ × List ℕ))) :
@@ -347,8 +348,8 @@ theorem collectiveRKGWord_eq {d q ℓ n₁ n₂ : ℕ} (hq : d ≠ 0 → ℓ ≠
         induction l with
         | nil => rfl
         | cons _ _ ih => exact ih
-      simp [collectiveRKGWord, sumKSKWord, ThresholdFHE.sumKeySwitchKeysResidues, kskResidues,
-        NeZero.ne n₁, NeZero.ne n₂, hfold]
+      simp [collectiveRKGWord, sumKSKWord, ThresholdFHE.sumKeySwitchKeysResidues,
+        kskFamilyResidues, kskResidues, NeZero.ne n₁, NeZero.ne n₂, hfold]
     · have : NeZero q := ⟨hq hd hℓ⟩
       rw [collectiveRKGWord, sumKSKWord_eq (fun hd hℓ _ => hq hd hℓ), Option.bind_some,
         List.map_ofFn]
@@ -363,7 +364,8 @@ theorem collectiveRKGWord_eq {d q ℓ n₁ n₂ : ℕ} (hq : d ≠ 0 → ℓ ≠
             (fun j => decodePolyResidues d q ((e₂ i).getD j.val []))
             (fun j => decodePolyResidues d q ((e₃ i).getD j.val []))) :=
         funext fun i => rkg2_decode_eq η pk _ (s i) (r i) (e₂ i) (e₃ i)
-      rw [hcomp, sumKSKWord_eq (fun hd hℓ _ => hq hd hℓ)]
+      rw [hcomp]
+      exact sumKSKWord_eq (fun hd hℓ _ => hq hd hℓ) _
 
 /-- `collectiveRKGWord` is computable in uniform polynomial time for unary `d, ℓ` and binary
 `q, η`. -/
@@ -466,9 +468,9 @@ private theorem sumKSKWord_cons_map_eq {d q ℓ m : ℕ} [NeZero q]
     (sumKSKWord d q ℓ (kskResidues k_h :: (List.range m).map wF)).getD [] =
       kskResidues (kskAdd k_h (ThresholdFHE.sumKeySwitchKeys fun i : Fin m => kF i.val)) := by
   have hlist : kskResidues k_h :: (List.range m).map wF =
-      List.ofFn fun i : Fin (m + 1) =>
-        kskResidues (Fin.cons (α := fun _ => KeySwitchKey d q ℓ) k_h (fun j => kF j.val) i) := by
-    rw [List.ofFn_succ]
+      kskFamilyResidues
+        (Fin.cons (n := m) (α := fun _ => KeySwitchKey d q ℓ) k_h (fun j : Fin m => kF j.val)) := by
+    rw [kskFamilyResidues, List.ofFn_succ]
     refine congrArg (kskResidues k_h :: ·) (List.ext_getElem (by simp) fun i _ _ => ?_)
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, Fin.cons_succ, hw]
   rw [hlist, sumKSKWord_eq (fun _ _ _ => NeZero.ne q), Option.getD_some, sum_ksk_fin_cons]
@@ -1190,7 +1192,7 @@ private example :
     let rlk32 := ThresholdFHE.sumKeySwitchKeys fun i : Fin 2 =>
       ThresholdFHE.rkgRound2Share 3 pk32 h0_32 (castPoly (s i))
         (fun j => castPoly (uK32 i j)) (fun j => castPoly (uK32 i j)) (fun j => castPoly (uK32 i j))
-    collectiveRKGWord 2 257 2 9 (ctResidues pk) (List.ofFn fun i => kskResidues (r1Shares i))
+    collectiveRKGWord 2 257 2 9 (ctResidues pk) (kskFamilyResidues r1Shares)
         (List.ofFn fun i =>
           ⟨polyResidues (castPoly (q := 257) (s i)).coeffs,
             List.ofFn fun j => polyResidues (castPoly (q := 257) (rK i j)).coeffs,
@@ -1216,7 +1218,7 @@ private example :
     (fun i r => by fin_cases i <;> fin_cases r <;> simp [e])
     (fun _ _ => by norm_num [pkNoiseBound, ThresholdFHE.rkgNoiseBound])
   have hrkg_w : collectiveRKGWord 2 257 2 9 (ctResidues pk)
-      (List.ofFn fun i => kskResidues (r1Shares i))
+      (kskFamilyResidues r1Shares)
       (List.ofFn fun i =>
         ⟨polyResidues (castPoly (q := 257) (s i)).coeffs,
           List.ofFn fun j => polyResidues (castPoly (q := 257) (rK i j)).coeffs,
@@ -1250,7 +1252,7 @@ private example :
       collectiveRKGWord 0 17 1 0 ([], []) [] [] = none ∧
       sumKSKWord 0 17 0 [[]] = some [] ∧
       collectiveRKGWord 0 17 1 0 ([], []) [[]] [⟨[], [], [], []⟩] = some [] ∧
-      sumKSKWord 0 0 0 (List.ofFn fun _ : Fin 1 => kskResidues (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0))
+      sumKSKWord 0 0 0 (kskFamilyResidues (fun _ : Fin 1 => (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0)))
         = some (kskResidues (ThresholdFHE.sumKeySwitchKeys
           (fun _ : Fin 1 => (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0)))) ∧
       ThresholdFHE.rkgRound1ShareResidues 0 0 1 1 (ctResidues (0 : Ciphertext 0 0)) [] [] [] [] =
@@ -1261,7 +1263,7 @@ private example :
         kskResidues (ThresholdFHE.rkgRound2Share 1 (0 : Ciphertext 0 0)
           (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0) 0 (fun _ => 0) (fun _ => 0) (fun _ => 0)) ∧
       collectiveRKGWord 0 0 1 0 (ctResidues (0 : Ciphertext 0 0))
-        (List.ofFn fun _ : Fin 1 => kskResidues (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0))
+        (kskFamilyResidues (fun _ : Fin 1 => (⟨fun _ => 0⟩ : KeySwitchKey 0 0 0)))
         (List.ofFn fun _ : Fin 1 => ⟨[], [], [], []⟩) =
         some (kskResidues (ThresholdFHE.sumKeySwitchKeys fun _ : Fin 1 =>
           ThresholdFHE.rkgRound2Share 1 (0 : Ciphertext 0 0)
@@ -1380,7 +1382,7 @@ private example :
 private example :
     let sh1 : Fin 1 → KeySwitchKey 1 0 1 :=
       ![⟨![⟨Negacyclic.ofCoeffs ![-1], Negacyclic.ofCoeffs ![-1]⟩]⟩]
-    sumKSKWord 1 0 1 (List.ofFn fun i => kskResidues (sh1 i)) =
+    sumKSKWord 1 0 1 (kskFamilyResidues sh1) =
       some (kskResidues (ThresholdFHE.sumKeySwitchKeys sh1)) :=
   sumKSKWord_eq (fun _ _ hn => (Nat.lt_irrefl 1 hn).elim) _
 

@@ -141,7 +141,7 @@ abbrev encCircuitBootKeyResidues :
 /-- Canonical residue pair `(maskKeys, bodyKey)` of a `PrivFuncKSKey`. -/
 @[expose] def privFuncKSKResidues {n d q ℓ : ℕ} (ksk : PrivFuncKSKey n d q ℓ) :
     List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ) :=
-  (List.ofFn fun i => kskResidues (ksk.maskKeys i), kskResidues ksk.bodyKey)
+  (kskFamilyResidues ksk.maskKeys, kskResidues ksk.bodyKey)
 
 /-- Canonical residue triple `(bk, pfksMask, pfksBody)` of a `CircuitBootKey`. -/
 @[expose] def circuitBootKeyResidues {n d q ℓ_br ℓ_pf : ℕ} (cbk : CircuitBootKey n d q ℓ_br ℓ_pf) :
@@ -335,7 +335,7 @@ theorem privFuncKeySwitchResidues_eq {n d q ℓ : ℕ} (b : ℕ)
                 let e := row.getD r ([], [])
                 dig * ((if isMask then e.1 else e.2).getD c' 0 % q) % q).sum % q).map
             fun l => l.getD c 0).sum % q) = polyResidues pM.coeffs := by
-        rw [privFuncKSKResidues, lweCtResidues, polyResidues,
+        rw [privFuncKSKResidues, kskFamilyResidues, lweCtResidues, polyResidues,
           Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn]
         apply List.ext_getElem (by simp [polyResidues]) fun c hc _ => ?_
         have hcd : c < d := by simpa using hc
@@ -912,8 +912,8 @@ private example :
       ([([0, 0], [0, 0])], [([0, 0], [0, 0])]) := by
     have h := circuitBootstrapResidues_eq (n := 0) (d := 2) (q := 1) 1 1 1 1
       (fun _ _ _ => ⟨0, by decide⟩) cbk1 ⟨Fin.elim0, 0⟩
-    simp only [circuitBootKeyResidues, bkResidues, privFuncKSKResidues, kskResidues,
-      lweCtResidues, polyResidues, List.ofFn_zero, cbk1, rgswResidues, ctResidues,
+    simp only [circuitBootKeyResidues, bkResidues, privFuncKSKResidues, kskFamilyResidues,
+      kskResidues, lweCtResidues, polyResidues, List.ofFn_zero, cbk1, rgswResidues, ctResidues,
       Subsingleton.elim _ (0 : ZMod 1)] at h ⊢
     exact h
   have hfd1 : fullDomainPBSResidues 2 1 1 1 1 1 1 0 0 1
@@ -921,8 +921,8 @@ private example :
     let ksk1 : LWEKeySwitchKey 2 0 1 0 := ⟨fun _ _ => ⟨Fin.elim0, 0⟩⟩
     have h := fullDomainPBSResidues_eq (n := 0) (d := 2) (q := 1) 1 1 1 1 1
       (fun _ _ _ _ => ⟨0, by decide⟩) cbk1 ksk1 (fun _ => 0) ⟨Fin.elim0, 0⟩
-    simp only [circuitBootKeyResidues, bkResidues, privFuncKSKResidues, kskResidues,
-      lweKSKResidues, lweCtResidues, polyResidues, List.ofFn_zero, cbk1, ksk1,
+    simp only [circuitBootKeyResidues, bkResidues, privFuncKSKResidues, kskFamilyResidues,
+      kskResidues, lweKSKResidues, lweCtResidues, polyResidues, List.ofFn_zero, cbk1, ksk1,
       show lutResidues (d := 2) (q := 1) (fun _ => 0) = [0, 0, 0, 0] by decide,
       Subsingleton.elim _ (0 : ZMod 1)] at h ⊢
     exact h
@@ -934,16 +934,19 @@ private example :
     have h := fullDomainPBSResidues_eq (n := 0) (d := 2) (q := 2) (ℓ_ks := 0) 1 1 1 1 0
       (fun h => absurd rfl h) cbk2 ⟨fun _ _ => ⟨Fin.elim0, 0⟩⟩
       (fun i => if i.val = 1 ∨ i.val = 3 then 1 else 0) ⟨Fin.elim0, 1⟩
-    simp only [circuitBootKeyResidues, bkResidues, privFuncKSKResidues, kskResidues,
-      lweKSKResidues, lweCtResidues, polyResidues, List.ofFn_succ, List.ofFn_zero, cbk2,
+    simp only [circuitBootKeyResidues, bkResidues, privFuncKSKResidues, kskFamilyResidues,
+      kskResidues, lweKSKResidues, lweCtResidues, polyResidues, List.ofFn_succ, List.ofFn_zero,
+      cbk2,
       show lutResidues (d := 2) (q := 2) (fun i => if i.val = 1 ∨ i.val = 3 then 1 else 0) =
         [0, 1, 0, 1] by decide] at h ⊢
     simpa only [show ((1 : ZMod 2).val) = 1 by decide] using h
   refine ⟨by decide, by decide, hcb1, hfd2, hfd1, ?_, ?_, ?_, ?_, ?_⟩
-  · simpa [privFuncKSKResidues, kskResidues, lweCtResidues, polyResidues, ctResidues,
+  · simpa [privFuncKSKResidues, kskFamilyResidues, kskResidues, lweCtResidues, polyResidues,
+      ctResidues,
       privFuncKeySwitch] using privFuncKeySwitchResidues_eq (n := 0) (d := 1) (q := 0) (ℓ := 0) 1
         (fun _ h => absurd rfl h) ⟨fun _ => ⟨Fin.elim0⟩, ⟨Fin.elim0⟩⟩ ⟨Fin.elim0, 0⟩
-  · simpa [privFuncKSKResidues, kskResidues, lweCtResidues, polyResidues, ctResidues,
+  · simpa [privFuncKSKResidues, kskFamilyResidues, kskResidues, lweCtResidues, polyResidues,
+      ctResidues,
       privFuncKeySwitch, Radix.digit] using privFuncKeySwitchResidues_eq (n := 0) (d := 1)
         (q := 0) (ℓ := 1) 0 (fun _ _ h => absurd rfl h)
         ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩ ⟨Fin.elim0, 0⟩

@@ -702,17 +702,17 @@ theorem bgvSlotPipelineDecryptResidues_eq {m t q ell r height width kH kW n₁ n
     (s : Negacyclic (ZMod q) (2 ^ m))
     (ct ctB ctRef : Ciphertext (2 ^ m) q) :
     let keys : PackedBGVSlotKeys := {
-      convRotKeys := List.ofFn fun dr => List.ofFn fun dc => kskResidues (convRotKeys dr dc)
+      convRotKeys := List.ofFn fun dr => kskFamilyResidues (convRotKeys dr)
       convMasks := List.ofFn fun dr => List.ofFn fun dc => List.ofFn (convMasks dr dc).coeffs
-      invBabyKeys := List.ofFn fun j => kskResidues (invBabyKeys j)
-      giantKeys := List.ofFn fun i => kskResidues (giantKeys i)
+      invBabyKeys := kskFamilyResidues invBabyKeys
+      giantKeys := kskFamilyResidues giantKeys
       diagPts := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPts i j).coeffs
-      rotFwd := List.ofFn fun i => kskResidues (rotFwd i)
-      rotBwd := List.ofFn fun i => kskResidues (rotBwd i)
+      rotFwd := kskFamilyResidues rotFwd
+      rotBwd := kskFamilyResidues rotBwd
       layers := layers.map benesEncodedLayerResidues
-      mmRotKeys := List.ofFn fun δ => kskResidues (mmRotKeys δ)
+      mmRotKeys := kskFamilyResidues mmRotKeys
       rlk := kskResidues rlk
-      ipRotKeys := List.ofFn fun j => kskResidues (ipRotKeys j)
+      ipRotKeys := kskFamilyResidues ipRotKeys
       swapKey := kskResidues swapKey
     }
     bgvSlotPipelineDecryptResidues ⟨t, q, b, ell, r, ζ.val, height, width⟩ keys
@@ -747,8 +747,8 @@ theorem bgvDoubleHoistedDecryptResidues_eq {m Q t b ell P n₁ n₂ : ℕ}
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (s : Negacyclic (ZMod Q) (2 ^ m)) (ct : Ciphertext (2 ^ m) Q) :
     bgvDoubleHoistedDecryptResidues ⟨2 ^ m, t, b, ell, P, Q⟩
-        (List.ofFn fun j => kskResidues (invBabyKeys j))
-        (List.ofFn fun i => kskResidues (giantKeys i))
+        (kskFamilyResidues invBabyKeys)
+        (kskFamilyResidues giantKeys)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
         (polyResidues s.coeffs) (ctResidues ct) =
       polyResidues (BGV.decrypt t s
@@ -763,8 +763,8 @@ theorem bgvDoubleHoistedDecryptResidues_eq {m Q t b ell P n₁ n₂ : ℕ}
     · have hspec : doubleHoistedHybridBsgsDiag t b ell P n₁ n₂ invBabyKeys giantKeys diagPt ct =
           0 := by rcases h0 with rfl | rfl <;> simp [doubleHoistedHybridBsgsDiag]
       have hnat : doubleHoistedHybridBsgsDiagResidues (2 ^ m) t b ell P Q
-          (List.ofFn fun j => kskResidues (invBabyKeys j))
-          (List.ofFn fun i => kskResidues (giantKeys i))
+          (kskFamilyResidues invBabyKeys)
+          (kskFamilyResidues giantKeys)
           (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
           (ctResidues ct) = ctResidues (0 : Ciphertext (2 ^ m) Q) := by
         rcases h0 with rfl | rfl <;>
@@ -784,7 +784,7 @@ theorem bfvSlotMatMulDecryptResidues_eq {m t q ell r : ℕ} [Fact t.Prime] (hm :
     (rlk : KeySwitchKey (2 ^ m) q ell) (s : Negacyclic (ZMod q) (2 ^ m))
     (ctA ctB : Ciphertext (2 ^ m) q) :
     bfvSlotMatMulDecryptResidues t q b ell r ζ.val
-        (List.ofFn fun δ => kskResidues (rotKeys δ)) (kskResidues rlk)
+        (kskFamilyResidues rotKeys) (kskResidues rlk)
         (polyResidues s.coeffs) (ctResidues ctA) (ctResidues ctB) =
       polyResidues (BFV.decrypt t s
         (slotMatMulBFV hm hr ζ hprim b rotKeys rlk ctA ctB)).coeffs := by
@@ -804,7 +804,7 @@ theorem ckksInnerProductDecryptResidues_eq {m q q' ell : ℕ} (b : ℕ)
     (rotKeys : Fin (m - 1) → KeySwitchKey (2 ^ m) q' ell)
     (s : Negacyclic (ZMod q') (2 ^ m)) (ct₁ ct₂ : Ciphertext (2 ^ m) q) :
     ckksInnerProductDecryptResidues (2 ^ m) q q' b ell (kskResidues rlk)
-        (List.ofFn fun r => kskResidues (rotKeys r))
+        (kskFamilyResidues rotKeys)
         (polyResidues s.coeffs) (ctResidues ct₁) (ctResidues ct₂) =
       List.ofFn (centerLiftPoly ((ckksInnerProduct b ell rlk rotKeys ct₁ ct₂).phase s)).coeffs := by
   dsimp only [ckksInnerProductDecryptResidues]
@@ -838,8 +838,8 @@ theorem bfvEvalLUTDecryptResidues_eq {m t q ell n₁ n₂ ellG ellKs ellPk n : �
     (diagSameC2S diagCrossC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (s : Negacyclic (ZMod q) (2 ^ m)) (ct : Ciphertext (2 ^ m) q) :
     let keys : PackedEvalLUTKeys := {
-      babyKeys := List.ofFn fun j => kskResidues (babyKeys j)
-      giantKeys := List.ofFn fun i => kskResidues (giantKeys i)
+      babyKeys := kskFamilyResidues babyKeys
+      giantKeys := kskFamilyResidues giantKeys
       swapKey := kskResidues swapKey
       diagSameS2C := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagSameS2C i j).coeffs
       diagCrossS2C := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagCrossS2C i j).coeffs
@@ -884,8 +884,8 @@ theorem bgvEvalLUTDecryptResidues_eq {m t q ell n₁ n₂ ellG ellKs ellPk n : �
     (diagSameC2S diagCrossC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (s : Negacyclic (ZMod q) (2 ^ m)) (ct : Ciphertext (2 ^ m) q) :
     let keys : PackedEvalLUTKeys := {
-      babyKeys := List.ofFn fun j => kskResidues (babyKeys j)
-      giantKeys := List.ofFn fun i => kskResidues (giantKeys i)
+      babyKeys := kskFamilyResidues babyKeys
+      giantKeys := kskFamilyResidues giantKeys
       swapKey := kskResidues swapKey
       diagSameS2C := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagSameS2C i j).coeffs
       diagCrossS2C := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagCrossS2C i j).coeffs
@@ -1316,7 +1316,7 @@ private def witEvalLUTKeys {q n₁ n : ℕ} (inv : Fin n₁ → KeySwitchKey 2 q
     (ksk : TFHE.LWEKeySwitchKey 2 n q 2) (exp : CoeffExpansion.ExpandKey 1 1 q 2)
     (f : ZMod 4 → ZMod q) : PackedEvalLUTKeys :=
   let ds := List.ofFn fun i => List.ofFn fun j => List.ofFn (diag i j).coeffs
-  ⟨List.ofFn fun j => kskResidues (inv j), List.ofFn fun i => kskResidues (gia i),
+  ⟨kskFamilyResidues inv, kskFamilyResidues gia,
     kskResidues swap, ds, ds, TFHE.bkResidues bk, TFHE.lweKSKResidues ksk,
     polyResidues (TFHE.testPoly (d := 2) (q := q) f).coeffs,
     CoeffExpansion.expandKeyResidues exp, ds, ds⟩
@@ -1487,7 +1487,7 @@ private example :
       polyResidues (BFV.rnsDecrypt B5 3 4 s5
         (BFV.rnsMul B5 B7 11 3 4 rlk5 (BFV.rnsEncrypt 3 B5 s5 a5 0 m1) ct5)).coeffs = [2, 2] ∧
       ckksInnerProductDecryptResidues 2 17 7 3 2 (kskResidues rlkCK)
-        (List.ofFn fun r => kskResidues (rotCK r)) (polyResidues (p2 7 1 0).coeffs)
+        (kskFamilyResidues rotCK) (polyResidues (p2 7 1 0).coeffs)
         (ctResidues ctC1) (ctResidues ctC2) = [1, 3] ∧
       List.ofFn (centerLiftPoly
         ((ckksInnerProduct (m := 1) 3 2 rlkCK rotCK ctC1 ctC2).phase (p2 7 1 0))).coeffs =
@@ -1507,7 +1507,7 @@ private example :
       (List.ofFn (0 : Negacyclic ℤ 2).coeffs) (polyResidues m1.coeffs) (rnsCtResidues B5 ct5) =
       [2, 2] := by decide +kernel
   have h3 : ckksInnerProductDecryptResidues 2 17 7 3 2 (kskResidues rlkCK)
-      (List.ofFn fun r => kskResidues (rotCK r)) (polyResidues (p2 7 1 0).coeffs)
+      (kskFamilyResidues rotCK) (polyResidues (p2 7 1 0).coeffs)
       (ctResidues ctC1) (ctResidues ctC2) = [1, 3] := by decide +kernel
   exact ⟨h1, hrnsG.symm.trans h1, h2, hrnsF.symm.trans h2, h3, hck.symm.trans h3⟩
 -- W1c: Active pinned outputs + agreement for BGV slot pipeline and double-hoisted BSGS.
@@ -1524,9 +1524,9 @@ private example :
     let ctDH : Ciphertext 2 7 := ⟨Negacyclic.ofCoeffs ![1, 2], Negacyclic.ofCoeffs ![3, 4]⟩
     let sDH : Negacyclic (ZMod 7) 2 := Negacyclic.ofCoeffs ![2, 1]
     let rot0 : Fin 0 → KeySwitchKey 2 37 2 := fun i => Fin.elim0 i
-    let kL := List.ofFn fun _ : Fin 1 => kskResidues witKsk37
+    let kL := kskFamilyResidues (fun _ : Fin 1 => witKsk37)
     let dL := List.ofFn fun i : Fin 1 => List.ofFn fun j : Fin 1 => List.ofFn (witDiag1 i j).coeffs
-    let zL := List.ofFn fun i : Fin 0 => kskResidues (rot0 i)
+    let zL := kskFamilyResidues rot0
     let keys : PackedBGVSlotKeys :=
       ⟨[kL], [List.ofFn fun _ : Fin 1 => List.ofFn (witDiag1 0 0).coeffs], kL, kL, dL, zL, zL, [],
         kL, kskResidues witKsk37, zL, kskResidues witKsk37⟩
@@ -1540,8 +1540,8 @@ private example :
                 (slotConv2D 3 2 1 1 (fun _ _ => witKsk37) witDiag1 witCtA37))) witCtB37)
           ctRef)).coeffs = [0, 4] ∧
       bgvDoubleHoistedDecryptResidues ⟨2, 3, 3, 2, 5, 7⟩
-        (List.ofFn fun _ : Fin 2 => kskResidues ksk35)
-        (List.ofFn fun _ : Fin 1 => kskResidues ksk35)
+        (kskFamilyResidues (fun _ : Fin 2 => ksk35))
+        (kskFamilyResidues (fun _ : Fin 1 => ksk35))
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagDH i j).coeffs)
         (polyResidues sDH.coeffs) (ctResidues ctDH) = [1, 0] ∧
       polyResidues (BGV.decrypt 3 sDH
@@ -1563,7 +1563,8 @@ private example :
       [0, 4] := by
     rw [show keys = ⟨[[witKsk37Res]], [[[1, 0]]], [witKsk37Res], [witKsk37Res], [[[1, 0]]],
         [], [], [], [witKsk37Res], witKsk37Res, [], witKsk37Res⟩ by
-          simp [keys, kL, dL, zL, hk37, List.ofFn_succ, List.ofFn_zero, witDiag1],
+          simp [keys, kL, dL, zL, kskFamilyResidues, hk37, List.ofFn_succ, List.ofFn_zero,
+            witDiag1],
       show polyResidues s10.coeffs = [1, 0] by decide +kernel,
       show ctResidues witCtA37 = ([1, 0], [3, 1]) by decide +kernel,
       show ctResidues witCtB37 = ([2, 1], [5, 2]) by decide +kernel,
@@ -1574,8 +1575,8 @@ private example :
       List.foldl_nil, Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, Nat.reduceLT, decide_true, hsp]
     decide +kernel
   have h2 : bgvDoubleHoistedDecryptResidues ⟨2, 3, 3, 2, 5, 7⟩
-      (List.ofFn fun _ : Fin 2 => kskResidues ksk35)
-      (List.ofFn fun _ : Fin 1 => kskResidues ksk35)
+      (kskFamilyResidues (fun _ : Fin 2 => ksk35))
+      (kskFamilyResidues (fun _ : Fin 1 => ksk35))
       (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagDH i j).coeffs)
       (polyResidues sDH.coeffs) (ctResidues ctDH) = [1, 0] := by decide +kernel
   exact ⟨h1, hslot.symm.trans h1, h2, hdh.symm.trans h2⟩
@@ -1586,7 +1587,7 @@ private example :
     let s12 : Negacyclic (ZMod 37) 2 := Negacyclic.ofCoeffs ![1, 2]
     let ctMA : Ciphertext 2 37 := ⟨Negacyclic.ofCoeffs ![10, 5], Negacyclic.ofCoeffs ![13, 7]⟩
     let ctMB : Ciphertext 2 37 := ⟨Negacyclic.ofCoeffs ![11, 6], Negacyclic.ofCoeffs ![17, 3]⟩
-    bfvSlotMatMulDecryptResidues 5 37 3 2 1 2 (List.ofFn fun _ : Fin 1 => kskResidues witKsk37)
+    bfvSlotMatMulDecryptResidues 5 37 3 2 1 2 (kskFamilyResidues (fun _ : Fin 1 => witKsk37))
         (kskResidues witKsk37) (polyResidues s12.coeffs) (ctResidues ctMA) (ctResidues ctMB) =
         [2, 3] ∧
       polyResidues (BFV.decrypt 5 s12
@@ -1598,10 +1599,10 @@ private example :
   have hk37 : kskResidues witKsk37 = witKsk37Res := by decide +kernel
   have hsp := slotSparseDiagPtResidues_5_2_one hprim
   have h3 : bfvSlotMatMulDecryptResidues 5 37 3 2 1 2
-      (List.ofFn fun _ : Fin 1 => kskResidues witKsk37) (kskResidues witKsk37)
+      (kskFamilyResidues (fun _ : Fin 1 => witKsk37)) (kskResidues witKsk37)
       (polyResidues s12.coeffs) (ctResidues ctMA) (ctResidues ctMB) = [2, 3] := by
-    rw [show List.ofFn (fun _ : Fin 1 => kskResidues witKsk37) = [witKsk37Res] by
-          simp [hk37, List.ofFn_succ],
+    rw [show kskFamilyResidues (fun _ : Fin 1 => witKsk37) = [witKsk37Res] by
+          simp [kskFamilyResidues, hk37, List.ofFn_succ],
       hk37, show polyResidues s12.coeffs = [1, 2] by decide +kernel,
       show ctResidues ctMA = ([10, 5], [13, 7]) by decide +kernel,
       show ctResidues ctMB = ([11, 6], [17, 3]) by decide +kernel]
@@ -1649,7 +1650,7 @@ private example :
       mkK f = ⟨[witKsk37Res], [witKsk37Res], witKsk37Res, [[[1, 0]]], [[[1, 0]]],
         [(witKsk37Res, witKsk37Res)], [[([1], 2), ([0], 3)], [([1], 2), ([0], 3)]], tv,
         [witKsk37Res], [[[1, 0]]], [[[1, 0]]]⟩ := by
-    simp [mkK, witEvalLUTKeys, witKsk37Res,
+    simp [mkK, witEvalLUTKeys, witKsk37Res, kskFamilyResidues,
       show kskResidues ksk17 = witKsk37Res by decide +kernel,
       show TFHE.bkResidues bk17 = [(witKsk37Res, witKsk37Res)] by decide +kernel,
       show TFHE.lweKSKResidues lweKsk17 = [[([1], 2), ([0], 3)], [([1], 2), ([0], 3)]]
@@ -1741,25 +1742,25 @@ private example (rlk2 : KeySwitchKey 2 0 2) (ct2 : Ciphertext 2 0) (s0 : Negacyc
     let hprim : IsPrimitiveRoot (2 : ZMod 5) (2 * 2 ^ 1) :=
       negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) rfl
     (bgvDoubleHoistedDecryptResidues ⟨2, 3, 3, 2, 5, 0⟩
-        (List.ofFn fun j => kskResidues (inv0 j)) (List.ofFn fun i => kskResidues (gia1 i))
+        (kskFamilyResidues inv0) (kskFamilyResidues gia1)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diag0 i j).coeffs)
         (polyResidues s0.coeffs) (ctResidues ct2) =
         polyResidues (BGV.decrypt 3 s0
           (doubleHoistedHybridBsgsDiag (m := 1) (Q := 0) 3 3 2 5 0 1 inv0 gia1 diag0 ct2)).coeffs) ∧
       (bgvDoubleHoistedDecryptResidues ⟨2, 1, 3, 2, 5, 0⟩
-        (List.ofFn fun j => kskResidues (inv1 j)) (List.ofFn fun i => kskResidues (gia1 i))
+        (kskFamilyResidues inv1) (kskFamilyResidues gia1)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diag1 i j).coeffs)
         (polyResidues s0.coeffs) (ctResidues ct2) =
         polyResidues (BGV.decrypt 1 s0
           (doubleHoistedHybridBsgsDiag (m := 1) (Q := 0) 1 3 2 5 1 1 inv1 gia1 diag1 ct2)).coeffs) ∧
       (bfvSlotMatMulDecryptResidues 5 0 3 2 1 2
-        (List.ofFn fun δ => kskResidues (rotMM δ)) (kskResidues rlk2)
+        (kskFamilyResidues rotMM) (kskResidues rlk2)
         (polyResidues s0.coeffs) (ctResidues ct2) (ctResidues ct2) =
         polyResidues (BFV.decrypt 5 s0
           (slotMatMulBFV (m := 1) (r := 1) (by decide) (by decide) (2 : ZMod 5)
             hprim 3 rotMM rlk2 ct2 ct2)).coeffs) ∧
       (ckksInnerProductDecryptResidues 2 0 0 3 2 (kskResidues rlk2)
-        (List.ofFn fun r => kskResidues (rot0 r)) (polyResidues s0.coeffs)
+        (kskFamilyResidues rot0) (polyResidues s0.coeffs)
         (ctResidues ct2) (ctResidues ct2) =
         List.ofFn (centerLiftPoly
           ((ckksInnerProduct (m := 1) 3 2 rlk2 rot0 ct2 ct2).phase s0)).coeffs) := by
@@ -1904,7 +1905,7 @@ private example :
     let s2 : Negacyclic (ZMod 0) 2 := 0
     let ct2 : Ciphertext 2 0 := ⟨0, 1⟩
     bgvDoubleHoistedDecryptResidues ⟨2, 3, 0, 0, 5, 0⟩
-        (List.ofFn fun j => kskResidues (inv1 j)) (List.ofFn fun i => kskResidues (gia1 i))
+        (kskFamilyResidues inv1) (kskFamilyResidues gia1)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diag1 i j).coeffs)
         (polyResidues s2.coeffs) (ctResidues ct2) ≠
         polyResidues (BGV.decrypt 3 s2
@@ -1913,7 +1914,7 @@ private example :
   intro inv1 gia1 diag1 s2 ct2 h
   have h0 := congrArg (fun l : List ℕ => l[0]?) h
   rw [show (bgvDoubleHoistedDecryptResidues ⟨2, 3, 0, 0, 5, 0⟩
-      (List.ofFn fun j => kskResidues (inv1 j)) (List.ofFn fun i => kskResidues (gia1 i))
+      (kskFamilyResidues inv1) (kskFamilyResidues gia1)
       (List.ofFn fun i => List.ofFn fun j => List.ofFn (diag1 i j).coeffs)
       (polyResidues s2.coeffs) (ctResidues ct2))[0]? = some 0 by decide +kernel] at h0
   have hrhs : (polyResidues (BGV.decrypt 3 s2

@@ -418,17 +418,8 @@ private theorem approxRgswCMuxResidues_bounds (d q b ℓ : ℕ) (hq : q ≠ 0)
     let out := approxRgswCMuxResidues d q b ℓ mulRes C ct₀ ct₁
     out.1.length ≤ d ∧ out.2.length ≤ d ∧
       (∀ r ∈ out.1, r < q) ∧ (∀ r ∈ out.2, r < q) := by
-  have hadd (l₁ l₂ : List ℕ) (h₁ : l₁.length ≤ d) :
-      (addResidues q l₁ l₂).length ≤ d ∧ ∀ r ∈ addResidues q l₁ l₂, r < q :=
-    ⟨by simp only [addResidues, List.length_map, List.length_zip]
-        exact (Nat.min_le_left _ _).trans h₁,
-     fun r hr => by
-       rcases List.mem_map.mp hr with ⟨_, _, rfl⟩
-       exact Nat.mod_lt _ (Nat.pos_of_ne_zero hq)⟩
-  let ext := approxRgswExtProdResidues d q b ℓ mulRes C (ctSubResidues q ct₁ ct₀)
-  have h1 := hadd ct₀.1 ext.1 h₀.1
-  have h2 := hadd ct₀.2 ext.2 h₀.2
-  exact ⟨h1.1, h2.1, h1.2, h2.2⟩
+  exact ctAddResidues_bounds d q (fun _ => hq) ct₀
+    (approxRgswExtProdResidues d q b ℓ mulRes C (ctSubResidues q ct₁ ct₀)) h₀
 
 /-- `approxKeySwitchResidues` is computable in polynomial time with unary `d` and binary `q`, `b`,
 `ℓ`, `ksk`, and `ct`, for any polynomial-time integer polynomial multiplier `mulRes`. -/

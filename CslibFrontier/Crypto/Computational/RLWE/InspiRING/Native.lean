@@ -339,17 +339,13 @@ theorem computableInPolyTime_fiveChainStepsResidues {α : Type} {enc : α ↪ Li
       by_cases hqx : q x = 0
       · exact Or.inr (by simp [step, par, hqx])
       · refine Or.inr ?_
-        have hadd (l₁ l₂ : List ℕ) (hl : l₂.length ≤ d x) :
-            (addResidues (q x) l₁ l₂).length ≤ d x ∧ ∀ r ∈ addResidues (q x) l₁ l₂, r < q x :=
-          ⟨by simpa [addResidues] using (Nat.min_le_right l₁.length l₂.length).trans hl, fun _ hr =>
-            let ⟨_, _, e⟩ := List.mem_map.mp hr
-            e ▸ Nat.mod_lt _ (Nat.pos_of_ne_zero hqx)⟩
-        let r := automorphKeySwitchResidues (d x) (q x) (b x) (ℓ x) 5 (ksk5 x) acc
-        have h1 := hadd (ct x).1 r.1 (by simp [r, automorphKeySwitchResidues, keySwitchResidues,
-          keySwitchWithResidues, subResidues, negacyclicInnerResidues])
-        have h2 := hadd (ct x).2 r.2 (by simp [r, automorphKeySwitchResidues, keySwitchResidues,
-          keySwitchWithResidues, subResidues, negacyclicInnerResidues])
-        simpa only [step, par, hqx, ↓reduceIte, ctAddResidues] using ⟨h1.1, h2.1, h1.2, h2.2⟩)
+        have hr := automorphKeySwitchResidues_bounds (d x) (q x) (b x) (ℓ x) 5 (fun _ => hqx)
+          (ksk5 x) acc
+        have hlen (u v : List ℕ) (hv : v.length ≤ d x) :=
+          (length_addResidues (q x) u v).trans_le ((Nat.min_le_right _ _).trans hv)
+        have hlt (u v : List ℕ) := (addResidues_bounds u.length (q x) (fun _ => hqx) u v le_rfl).2
+        simpa only [step, par, hqx, ↓reduceIte, ctAddResidues] using
+          ⟨hlen _ _ hr.1, hlen _ _ hr.2.1, hlt _ _, hlt _ _⟩)
     (size := fun x =>
       (encCtResidues (ct x)).length + (3 * (d x * (2 * (encNat (q x)).length + 1)) + 1))
     (by growth_poly) (fun x acc hinv => by

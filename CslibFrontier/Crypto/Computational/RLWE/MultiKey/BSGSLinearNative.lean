@@ -386,7 +386,7 @@ theorem mkRotStepResidues_eq {n m q ℓ : ℕ} (b r : ℕ)
     (hq : r ≠ 0 →
       ((n ≠ 0 ∧ b ≠ 0 ∧ ℓ ≠ 0) ∨ (1 < 2 ^ m ∧ Nat.powMod 5 r (2 * 2 ^ m) ≠ 1)) → 0 < q)
     (rotKeys : Fin n → KeySwitchKey (2 ^ m) q ℓ) (ct : MKCiphertext n (2 ^ m) q) :
-    mkRotStepResidues (2 ^ m) q b ℓ r (List.ofFn fun i => kskResidues (rotKeys i))
+    mkRotStepResidues (2 ^ m) q b ℓ r (kskFamilyResidues rotKeys)
         (mkCtResidues ct) =
       mkCtResidues (mkRotStep b ℓ r rotKeys ct) := by
   by_cases hr : r = 0
@@ -407,8 +407,8 @@ theorem mkBsgsDiagResidues_eq {n m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ �
     (giantKeys : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (ct : MKCiphertext n (2 ^ m) q) :
     mkBsgsDiagResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => List.ofFn fun p => kskResidues (babyKeys j p))
-        (List.ofFn fun i => List.ofFn fun p => kskResidues (giantKeys i p))
+        (List.ofFn fun j => kskFamilyResidues (babyKeys j))
+        (List.ofFn fun i => kskFamilyResidues (giantKeys i))
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
         (mkCtResidues ct) =
       mkCtResidues (mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct) := by
@@ -422,7 +422,7 @@ theorem mkBsgsDiagResidues_eq {n m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ �
     let : NeZero q := ⟨(hq hn₁ hn₂).ne'⟩
     let babyFn (j : Fin n₁) := mkRotStep b ℓ j.val (babyKeys j) ct
     have hbaby : (((List.range n₁).zip
-        (List.ofFn fun j => List.ofFn fun p => kskResidues (babyKeys j p))).map fun p =>
+        (List.ofFn fun j => kskFamilyResidues (babyKeys j))).map fun p =>
         mkRotStepResidues (2 ^ m) q b ℓ p.1 p.2 (mkCtResidues ct)) =
         List.ofFn fun j => mkCtResidues (babyFn j) :=
       List.ext_getElem (by simp) fun j hj _ => by
@@ -442,7 +442,7 @@ theorem mkBsgsDiagResidues_eq {n m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ �
           List.length_ofFn, Nat.sub_self, List.replicate_zero, List.append_nil]
         rw [intResidues_castPoly (fun _ => hq hn₁ hn₂), mkMulConstResidues_eq (fun _ => hq hn₁ hn₂)]
     have hgiants : (((List.range n₂).zip
-        ((List.ofFn fun i => List.ofFn fun p => kskResidues (giantKeys i p)).zip
+        ((List.ofFn fun i => kskFamilyResidues (giantKeys i)).zip
           (dpL ++ List.replicate (n₂ - dpL.length) []))).map fun p =>
         mkRotStepResidues (2 ^ m) q b ℓ (p.1 * n₁) p.2.1
           ⟨((termsOf p.2.2).map MKCtResidues.masks).foldl
@@ -461,8 +461,8 @@ theorem mkBsgsDiagResidues_eq {n m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ �
         exact mkRotStepResidues_eq b (i * n₁) (fun _ _ => hq hn₁ hn₂) (giantKeys ⟨i, hin⟩) _
     rw [mkBsgsDiagResidues]
     dsimp only
-    rw [show (List.ofFn fun j => List.ofFn fun p => kskResidues (babyKeys j p)).length = n₁ by simp,
-      show (List.ofFn fun i => List.ofFn fun p => kskResidues (giantKeys i p)).length = n₂ by simp,
+    rw [show (List.ofFn fun j => kskFamilyResidues (babyKeys j)).length = n₁ by simp,
+      show (List.ofFn fun i => kskFamilyResidues (giantKeys i)).length = n₂ by simp,
       show (mkCtResidues ct).masks.length = n by simp [mkCtResidues, polyVecResidues],
       ite_eq_right hn₁, hbaby]
     dsimp only [termsOf, dpL] at hgiants
@@ -471,7 +471,7 @@ theorem mkBsgsDiagResidues_eq {n m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ �
 
 private theorem mkTotalSumsCtResidues_foldl_eq {n m q ℓ k : ℕ} [NeZero q] (b : ℕ)
     (rotKeys : Fin k → Fin n → KeySwitchKey (2 ^ m) q ℓ) (ct : MKCiphertext n (2 ^ m) q) :
-    ((List.ofFn fun r => List.ofFn fun p => kskResidues (rotKeys r p)).foldl
+    ((List.ofFn fun r => kskFamilyResidues (rotKeys r)).foldl
       (fun (acc : MKCtResidues × ℕ) ksks =>
         (mkAddResidues q acc.1 (mkAutomorphKeySwitchResidues (2 ^ m) q b ℓ acc.2 ksks acc.1),
           (acc.2 * acc.2) % (2 * 2 ^ m)))
@@ -485,7 +485,7 @@ private theorem mkTotalSumsCtResidues_foldl_eq {n m q ℓ k : ℕ} [NeZero q] (b
     have hstep :
         mkAddResidues q (mkCtResidues (mkTotalSumsCt b ℓ (fun r => rotKeys r.castSucc) ct))
           (mkAutomorphKeySwitchResidues (2 ^ m) q b ℓ (Nat.powMod 5 (2 ^ k) (2 * 2 ^ m))
-            (List.ofFn fun p => kskResidues (rotKeys (Fin.last k) p))
+            (kskFamilyResidues (rotKeys (Fin.last k)))
             (mkCtResidues (mkTotalSumsCt b ℓ (fun r => rotKeys r.castSucc) ct))) =
           mkCtResidues (mkTotalSumsCt b ℓ rotKeys ct) := by
       rw [mkAutomorphKeySwitchResidues_eq (fun _ _ => NeZero.pos q) (odd_powMod_five m (2 ^ k)),
@@ -503,7 +503,7 @@ private theorem mkTotalSumsCtResidues_foldl_eq {n m q ℓ k : ℕ} [NeZero q] (b
 theorem mkTotalSumsCtResidues_eq {n m q ℓ k : ℕ} (b : ℕ) (hq : k ≠ 0 → 0 < q)
     (rotKeys : Fin k → Fin n → KeySwitchKey (2 ^ m) q ℓ) (ct : MKCiphertext n (2 ^ m) q) :
     mkTotalSumsCtResidues (2 ^ m) q b ℓ
-        (List.ofFn fun r => List.ofFn fun p => kskResidues (rotKeys r p)) (mkCtResidues ct) =
+        (List.ofFn fun r => kskFamilyResidues (rotKeys r)) (mkCtResidues ct) =
       mkCtResidues (mkTotalSumsCt b ℓ rotKeys ct) := by
   by_cases hk : k = 0
   · subst hk
@@ -521,8 +521,8 @@ theorem mkTotalSumResidues_eq {n m q ℓ : ℕ} (b : ℕ)
     (rotKeys : Fin (m - 1) → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (swapKey : Fin n → KeySwitchKey (2 ^ m) q ℓ) (ct : MKCiphertext n (2 ^ m) q) :
     mkTotalSumResidues (2 ^ m) q b ℓ
-        (List.ofFn fun r => List.ofFn fun p => kskResidues (rotKeys r p))
-        (List.ofFn fun p => kskResidues (swapKey p)) (mkCtResidues ct) =
+        (List.ofFn fun r => kskFamilyResidues (rotKeys r))
+        (kskFamilyResidues swapKey) (mkCtResidues ct) =
       mkCtResidues (mkTotalSum b ℓ rotKeys swapKey ct) := by
   by_cases hpos : 0 < q
   · rw [mkTotalSumResidues]
@@ -593,7 +593,7 @@ theorem mkRotStepBGVDecryptResidues_eq {n m t q ℓ : ℕ} (b r : ℕ)
       (r ≠ 0 ∧ 1 < 2 ^ m ∧ Nat.powMod 5 r (2 * 2 ^ m) ≠ 1) ∨ 2 < t) → 0 < q)
     (rotKeys : Fin n → KeySwitchKey (2 ^ m) q ℓ) (ct : MKCiphertext n (2 ^ m) q)
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m)) :
-    mkRotStepBGVDecryptResidues (2 ^ m) t q b ℓ r (List.ofFn fun i => kskResidues (rotKeys i))
+    mkRotStepBGVDecryptResidues (2 ^ m) t q b ℓ r (kskFamilyResidues rotKeys)
         (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues (bgvDecrypt t (mkRotStep b ℓ r rotKeys ct)
@@ -638,8 +638,8 @@ theorem mkBsgsDiagCombineResidues_eq {n m q ℓ n₁ n₂ : ℕ} (η b : ℕ)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (ct : MKCiphertext n (2 ^ m) q)
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m)) :
     mkBsgsDiagCombineResidues (2 ^ m) q η b ℓ
-        (List.ofFn fun j => List.ofFn fun p => kskResidues (babyKeys j p))
-        (List.ofFn fun i => List.ofFn fun p => kskResidues (giantKeys i p))
+        (List.ofFn fun j => kskFamilyResidues (babyKeys j))
+        (List.ofFn fun i => kskFamilyResidues (giantKeys i))
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
         (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
@@ -709,8 +709,8 @@ theorem mkBsgsDiagBFVDecryptResidues_eq {n m t q ℓ n₁ n₂ : ℕ} (b : ℕ)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (ct : MKCiphertext n (2 ^ m) q)
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m)) :
     mkBsgsDiagBFVDecryptResidues (2 ^ m) t q b ℓ
-        (List.ofFn fun j => List.ofFn fun p => kskResidues (babyKeys j p))
-        (List.ofFn fun i => List.ofFn fun p => kskResidues (giantKeys i p))
+        (List.ofFn fun j => kskFamilyResidues (babyKeys j))
+        (List.ofFn fun i => kskFamilyResidues (giantKeys i))
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
         (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
@@ -740,8 +740,8 @@ theorem mkBsgsDiagBGVDecryptResidues_eq {n m t q ℓ n₁ n₂ : ℕ} (b : ℕ)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (ct : MKCiphertext n (2 ^ m) q)
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m)) :
     mkBsgsDiagBGVDecryptResidues (2 ^ m) t q b ℓ
-        (List.ofFn fun j => List.ofFn fun p => kskResidues (babyKeys j p))
-        (List.ofFn fun i => List.ofFn fun p => kskResidues (giantKeys i p))
+        (List.ofFn fun j => kskFamilyResidues (babyKeys j))
+        (List.ofFn fun i => kskFamilyResidues (giantKeys i))
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
         (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
@@ -780,7 +780,7 @@ theorem mkTotalSumsCombineResidues_eq {n m q ℓ k : ℕ} (η b : ℕ)
     (rotKeys : Fin k → Fin n → KeySwitchKey (2 ^ m) q ℓ) (ct : MKCiphertext n (2 ^ m) q)
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m)) :
     mkTotalSumsCombineResidues (2 ^ m) q η b ℓ
-        (List.ofFn fun r => List.ofFn fun p => kskResidues (rotKeys r p))
+        (List.ofFn fun r => kskFamilyResidues (rotKeys r))
         (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues (mkCombine (mkTotalSumsCt b ℓ rotKeys ct)
@@ -809,8 +809,8 @@ theorem mkTotalSumBFVDecryptResidues_eq {n m t q ℓ : ℕ} (b : ℕ)
     (swapKey : Fin n → KeySwitchKey (2 ^ m) q ℓ) (ct : MKCiphertext n (2 ^ m) q)
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m)) :
     mkTotalSumBFVDecryptResidues (2 ^ m) t q b ℓ
-        (List.ofFn fun r => List.ofFn fun p => kskResidues (rotKeys r p))
-        (List.ofFn fun p => kskResidues (swapKey p))
+        (List.ofFn fun r => kskFamilyResidues (rotKeys r))
+        (kskFamilyResidues swapKey)
         (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues (bfvDecrypt t (mkTotalSum b ℓ rotKeys swapKey ct)
@@ -836,8 +836,8 @@ theorem mkTotalSumBGVDecryptResidues_eq {n m t q ℓ : ℕ} (b : ℕ)
     (swapKey : Fin n → KeySwitchKey (2 ^ m) q ℓ) (ct : MKCiphertext n (2 ^ m) q)
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m)) :
     mkTotalSumBGVDecryptResidues (2 ^ m) t q b ℓ
-        (List.ofFn fun r => List.ofFn fun p => kskResidues (rotKeys r p))
-        (List.ofFn fun p => kskResidues (swapKey p))
+        (List.ofFn fun r => kskFamilyResidues (rotKeys r))
+        (kskFamilyResidues swapKey)
         (mkCtResidues ct) (polyVecResidues fun i => (s i).coeffs)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues (bgvDecrypt t (mkTotalSum b ℓ rotKeys swapKey ct)
@@ -1262,16 +1262,16 @@ private def witLinRotKeys : Fin 1 → Fin 2 → KeySwitchKey (2 ^ 2) 17 2 :=
 -- Active `n = 2, m = 2, d = 4, n₁ = n₂ = 2, k = 1, r = 1, q = 17, b = 2, ℓ = 2` pinned outputs.
 private example :
     let ctL := mkCtResidues witLinCt
-    let bL := List.ofFn fun j => List.ofFn fun p => kskResidues (witLinBabyKeys j p)
-    let gL := List.ofFn fun i => List.ofFn fun p => kskResidues (witLinGiantKeys i p)
-    let rL := List.ofFn fun r => List.ofFn fun p => kskResidues (witLinRotKeys r p)
-    let swL := List.ofFn fun p => kskResidues (witLinSwapKey p)
+    let bL := List.ofFn fun j => kskFamilyResidues (witLinBabyKeys j)
+    let gL := List.ofFn fun i => kskFamilyResidues (witLinGiantKeys i)
+    let rL := List.ofFn fun r => kskFamilyResidues (witLinRotKeys r)
+    let swL := kskFamilyResidues witLinSwapKey
     let dL := List.ofFn fun i => List.ofFn fun j => List.ofFn (witLinDiag i j).coeffs
     let rotOut : MKCtResidues := ⟨[[1, 12, 15, 10], [4, 11, 2, 9]], [11, 15, 9, 7]⟩
     let bsgsOut : MKCtResidues := ⟨[[14, 6, 13, 11], [11, 7, 0, 13]], [9, 2, 8, 6]⟩
     let tsOut : MKCtResidues := ⟨[[4, 0, 5, 4], [8, 12, 10, 12]], [13, 11, 10, 13]⟩
     let totOut : MKCtResidues := ⟨[[7, 9, 0, 10], [7, 1, 11, 10]], [14, 13, 5, 13]⟩
-    mkRotStepResidues 4 17 2 2 1 (List.ofFn fun p => kskResidues (witLinBabyKeys 1 p)) ctL =
+    mkRotStepResidues 4 17 2 2 1 (kskFamilyResidues (witLinBabyKeys 1)) ctL =
         rotOut ∧
       mkCtResidues (mkRotStep 2 2 1 (witLinBabyKeys 1) witLinCt) = rotOut ∧
       mkBsgsDiagResidues 4 17 2 2 bL gL dL ctL = bsgsOut ∧
@@ -1283,7 +1283,7 @@ private example :
       mkCtResidues (mkTotalSum 2 2 witLinRotKeys witLinSwapKey witLinCt) = totOut := by
   intro ctL bL gL rL swL dL rotOut bsgsOut tsOut totOut
   have h1 : mkRotStepResidues 4 17 2 2 1
-      (List.ofFn fun p => kskResidues (witLinBabyKeys 1 p)) ctL = rotOut :=
+      (kskFamilyResidues (witLinBabyKeys 1)) ctL = rotOut :=
     MKCtResidues.ext (by decide +kernel) (by decide +kernel)
   have h2 : mkBsgsDiagResidues 4 17 2 2 bL gL dL ctL = bsgsOut :=
     MKCtResidues.ext (by decide +kernel) (by decide +kernel)
@@ -1299,10 +1299,10 @@ private example :
 -- Active pipeline witnesses (`t = 5, η = 2`) chaining pinned outputs through `*_eq`.
 private example :
     let ctL := mkCtResidues witLinCt
-    let bL := List.ofFn fun j => List.ofFn fun p => kskResidues (witLinBabyKeys j p)
-    let gL := List.ofFn fun i => List.ofFn fun p => kskResidues (witLinGiantKeys i p)
-    let rL := List.ofFn fun r => List.ofFn fun p => kskResidues (witLinRotKeys r p)
-    let swL := List.ofFn fun p => kskResidues (witLinSwapKey p)
+    let bL := List.ofFn fun j => kskFamilyResidues (witLinBabyKeys j)
+    let gL := List.ofFn fun i => kskFamilyResidues (witLinGiantKeys i)
+    let rL := List.ofFn fun r => kskFamilyResidues (witLinRotKeys r)
+    let swL := kskFamilyResidues witLinSwapKey
     let dL := List.ofFn fun i => List.ofFn fun j => List.ofFn (witLinDiag i j).coeffs
     let sL := polyVecResidues fun i => (witLinS i).coeffs
     let eL := List.ofFn fun i => List.ofFn (witLinEsm i).coeffs
@@ -1310,7 +1310,7 @@ private example :
     let bsgs := mkBsgsDiag 2 2 2 2 witLinBabyKeys witLinGiantKeys witLinDiag witLinCt
     let ts := mkTotalSumsCt 2 2 witLinRotKeys witLinCt
     let tot := mkTotalSum 2 2 witLinRotKeys witLinSwapKey witLinCt
-    mkRotStepBGVDecryptResidues 4 5 17 2 2 1 (List.ofFn fun p => kskResidues (witLinBabyKeys 1 p))
+    mkRotStepBGVDecryptResidues 4 5 17 2 2 1 (kskFamilyResidues (witLinBabyKeys 1))
         ctL sL eL = [3, 2, 0, 1] ∧
       polyResidues (bgvDecrypt 5 rot1 fun i => mkPartial 5 rot1 i (witLinS i) (witLinEsm i)).coeffs
         = [3, 2, 0, 1] ∧
@@ -1334,7 +1334,7 @@ private example :
         = [4, 2, 3, 0] := by
   intro ctL bL gL rL swL dL sL eL rot1 bsgs ts tot
   have h5 : mkRotStepBGVDecryptResidues 4 5 17 2 2 1
-      (List.ofFn fun p => kskResidues (witLinBabyKeys 1 p)) ctL sL eL = [3, 2, 0, 1] := by
+      (kskFamilyResidues (witLinBabyKeys 1)) ctL sL eL = [3, 2, 0, 1] := by
     decide +kernel
   have h6 : mkBsgsDiagCombineResidues 4 17 2 2 2 bL gL dL ctL sL eL = [14, 7, 10, 3] := by
     decide +kernel
@@ -1369,11 +1369,11 @@ private example :
     let rk02 : Fin 0 → KeySwitchKey (2 ^ 1) 0 0 := Fin.elim0
     let s1 : Fin 1 → Negacyclic (ZMod 0) (2 ^ 0) := ![Negacyclic.ofCoeffs ![1]]
     let e1 : Fin 1 → Negacyclic ℤ (2 ^ 0) := ![Negacyclic.ofCoeffs ![-1]]
-    mkRotStepResidues 1 0 1 1 0 (List.ofFn fun p => kskResidues (rk11 p)) (mkCtResidues ct10) =
+    mkRotStepResidues 1 0 1 1 0 (kskFamilyResidues rk11) (mkCtResidues ct10) =
         mkCtResidues (mkRotStep 1 1 0 rk11 ct10) ∧
-      mkRotStepResidues 2 0 0 0 1 (List.ofFn fun p => kskResidues (rk02 p)) (mkCtResidues ct02) =
+      mkRotStepResidues 2 0 0 0 1 (kskFamilyResidues rk02) (mkCtResidues ct02) =
         mkCtResidues (mkRotStep 0 0 1 rk02 ct02) ∧
-      mkRotStepResidues 1 0 0 1 1 (List.ofFn fun p => kskResidues (rk11 p)) (mkCtResidues ct10) =
+      mkRotStepResidues 1 0 0 1 1 (kskFamilyResidues rk11) (mkCtResidues ct10) =
         mkCtResidues (mkRotStep 0 1 1 rk11 ct10) ∧
       mkBsgsDiagResidues 1 0 0 0 [] [[]] [[]] (mkCtResidues ct01) =
         mkCtResidues (mkBsgsDiag 0 0 0 1 Fin.elim0 (fun _ => rk01) (fun _ => Fin.elim0) ct01) ∧
@@ -1382,9 +1382,9 @@ private example :
       mkTotalSumsCtResidues 2 0 0 0 [] (mkCtResidues ct02) =
         mkCtResidues (mkTotalSumsCt (m := 1) 0 0 (Fin.elim0 : Fin 0 → Fin 0 →
           KeySwitchKey (2 ^ 1) 0 0) ct02) ∧
-      mkTotalSumResidues 1 0 0 1 [] (List.ofFn fun p => kskResidues (rk11 p)) (mkCtResidues ct10) =
+      mkTotalSumResidues 1 0 0 1 [] (kskFamilyResidues rk11) (mkCtResidues ct10) =
         mkCtResidues (mkTotalSum (m := 0) 0 1 Fin.elim0 rk11 ct10) ∧
-      mkTotalSumResidues 1 0 1 0 [] (List.ofFn fun p => kskResidues (rk10 p)) (mkCtResidues ct10) =
+      mkTotalSumResidues 1 0 1 0 [] (kskFamilyResidues rk10) (mkCtResidues ct10) =
         mkCtResidues (mkTotalSum (m := 0) 1 0 Fin.elim0 rk10 ct10) ∧
       mkBsgsDiagBGVDecryptResidues 1 3 0 0 0 [] [[[]]] [[]] (mkCtResidues ct10)
           (polyVecResidues fun i => (s1 i).coeffs) (List.ofFn fun i => List.ofFn (e1 i).coeffs) =
@@ -1396,7 +1396,7 @@ private example :
       mkTotalSumBGVDecryptResidues 1 2 0 0 0 [] [] (mkCtResidues ct01) [] [] =
         polyResidues (bgvDecrypt 2 (mkTotalSum (m := 0) 0 0 Fin.elim0 rk01 ct01)
           Fin.elim0).coeffs ∧
-      mkTotalSumBGVDecryptResidues 1 1 0 1 1 [] (List.ofFn fun p => kskResidues (rk11 p))
+      mkTotalSumBGVDecryptResidues 1 1 0 1 1 [] (kskFamilyResidues rk11)
           (mkCtResidues ct10) (polyVecResidues fun i => (s1 i).coeffs)
           (List.ofFn fun i => List.ofFn (e1 i).coeffs) =
         polyResidues (bgvDecrypt 1 (mkTotalSum (m := 0) 1 1 Fin.elim0 rk11 ct10)
@@ -1406,10 +1406,10 @@ private example :
   exact ⟨mkRotStepResidues_eq 1 0 (by simp) rk11 ct10,
     mkRotStepResidues_eq 0 1 (by decide) rk02 ct02,
     mkRotStepResidues_eq 0 1 (by decide) rk11 ct10,
-    by simpa [List.ofFn_zero, List.ofFn_succ] using
+    by simpa [kskFamilyResidues, List.ofFn_zero, List.ofFn_succ] using
       mkBsgsDiagResidues_eq (n₁ := 0) (n₂ := 1) 0 (fun h _ => absurd rfl h)
         Fin.elim0 (fun _ => rk01) (fun _ => Fin.elim0) ct01,
-    by simpa [List.ofFn_zero, List.ofFn_succ] using
+    by simpa [kskFamilyResidues, List.ofFn_zero, List.ofFn_succ] using
       mkBsgsDiagResidues_eq (n₁ := 1) (n₂ := 0) 0 (fun _ h => absurd rfl h)
         (fun _ => rk01) Fin.elim0 Fin.elim0 ct01,
     by simpa [List.ofFn_zero] using
@@ -1423,13 +1423,13 @@ private example :
       have h := mkBsgsDiagBGVDecryptResidues_eq (n := 1) (m := 0) (t := 3) (q := 0) (ℓ := 0)
         (n₁ := 0) (n₂ := 1) 0 (fun _ h _ => absurd rfl h)
         Fin.elim0 (fun _ => rk10) (fun _ => Fin.elim0) ct10 s1 e1
-      simpa only [pow_zero, List.ofFn_zero, List.ofFn_succ, Fin.isValue,
+      simpa only [pow_zero, kskFamilyResidues, List.ofFn_zero, List.ofFn_succ, Fin.isValue,
         show kskResidues (rk10 0) = [] from rfl] using h,
     by
       have h := mkTotalSumBGVDecryptResidues_eq (n := 0) (m := 0) (t := 2) (q := 0) (ℓ := 0) 0
         (fun _ h => by rcases h with h | h | h <;> omega)
         Fin.elim0 rk01 ct01 Fin.elim0 Fin.elim0
-      simpa only [pow_zero, List.ofFn_zero, polyVecResidues,
+      simpa only [pow_zero, kskFamilyResidues, List.ofFn_zero, polyVecResidues,
         show (fun i : Fin 0 => mkPartial 2 (mkTotalSum (m := 0) 0 0 Fin.elim0 rk01 ct01)
           i i.elim0 i.elim0) = Fin.elim0 from funext fun i => i.elim0] using h,
     by
@@ -1450,17 +1450,17 @@ private example :
     let rk02 : Fin 0 → KeySwitchKey (2 ^ 1) 0 0 := Fin.elim0
     let rk04 : Fin 0 → KeySwitchKey (2 ^ 2) 0 0 := Fin.elim0
     let dNeg : Fin 1 → Fin 1 → Negacyclic ℤ (2 ^ 0) := fun _ _ => Negacyclic.ofCoeffs ![-1]
-    mkRotStepResidues 1 0 1 1 1 (List.ofFn fun p => kskResidues (rk11 p)) (mkCtResidues ct1m) ≠
+    mkRotStepResidues 1 0 1 1 1 (kskFamilyResidues rk11) (mkCtResidues ct1m) ≠
         mkCtResidues (mkRotStep 1 1 1 rk11 ct1m) ∧
-      mkRotStepResidues 4 0 0 0 1 (List.ofFn fun p => kskResidues (rk04 p)) (mkCtResidues ct04) ≠
+      mkRotStepResidues 4 0 0 0 1 (kskFamilyResidues rk04) (mkCtResidues ct04) ≠
         mkCtResidues (mkRotStep 0 0 1 rk04 ct04) ∧
       mkBsgsDiagResidues 1 0 0 0 [[]] [[]] [[[-1]]] (mkCtResidues ct01) ≠
         mkCtResidues (mkBsgsDiag 0 0 1 1 (fun _ => rk01) (fun _ => rk01) dNeg ct01) ∧
       mkTotalSumsCtResidues 1 0 0 0 [[]] (mkCtResidues ct01) ≠
         mkCtResidues (mkTotalSumsCt 0 0 (fun _ : Fin 1 => rk01) ct01) ∧
-      mkTotalSumResidues 1 0 1 1 [] (List.ofFn fun p => kskResidues (rk11 p)) (mkCtResidues ct1m) ≠
+      mkTotalSumResidues 1 0 1 1 [] (kskFamilyResidues rk11) (mkCtResidues ct1m) ≠
         mkCtResidues (mkTotalSum (m := 0) 1 1 Fin.elim0 rk11 ct1m) ∧
-      mkTotalSumResidues 2 0 0 0 [] (List.ofFn fun p => kskResidues (rk02 p)) (mkCtResidues ct02) ≠
+      mkTotalSumResidues 2 0 0 0 [] (kskFamilyResidues rk02) (mkCtResidues ct02) ≠
         mkCtResidues (mkTotalSum (m := 1) 0 0 Fin.elim0 rk02 ct02) :=
   ⟨fun h => absurd (congrArg MKCtResidues.masks h) (by decide),
     fun h => absurd (congrArg MKCtResidues.body h) (by decide),
@@ -1489,22 +1489,22 @@ private example :
     let e1 : Fin 1 → Negacyclic ℤ (2 ^ 0) := ![Negacyclic.ofCoeffs ![-1]]
     let e1p : Fin 1 → Negacyclic ℤ (2 ^ 0) := ![Negacyclic.ofCoeffs ![1]]
     let dNeg : Fin 1 → Fin 1 → Negacyclic ℤ (2 ^ 0) := fun _ _ => Negacyclic.ofCoeffs ![-1]
-    mkRotStepBGVDecryptResidues 1 2 0 0 0 1 (List.ofFn fun p => kskResidues (rk10 p))
+    mkRotStepBGVDecryptResidues 1 2 0 0 0 1 (kskFamilyResidues rk10)
         (mkCtResidues ct1b) (polyVecResidues fun i => (s1 i).coeffs)
         (List.ofFn fun i => List.ofFn (e1p i).coeffs) ≠
       polyResidues (bgvDecrypt 2 (mkRotStep 0 0 1 rk10 ct1b)
         fun i => mkPartial 2 (mkRotStep 0 0 1 rk10 ct1b) i (s1 i) (e1p i)).coeffs ∧
-    mkRotStepBGVDecryptResidues 1 0 0 0 0 0 (List.ofFn fun p => kskResidues (rk10 p))
+    mkRotStepBGVDecryptResidues 1 0 0 0 0 0 (kskFamilyResidues rk10)
         (mkCtResidues ct1m) (polyVecResidues fun i => (s1 i).coeffs)
         (List.ofFn fun i => List.ofFn (e0 i).coeffs) ≠
       polyResidues (bgvDecrypt 0 (mkRotStep 0 0 0 rk10 ct1m)
         fun i => mkPartial 0 (mkRotStep 0 0 0 rk10 ct1m) i (s1 i) (e0 i)).coeffs ∧
-    mkRotStepBGVDecryptResidues 1 0 0 1 1 1 (List.ofFn fun p => kskResidues (rk11 p))
+    mkRotStepBGVDecryptResidues 1 0 0 1 1 1 (kskFamilyResidues rk11)
         (mkCtResidues ct1m) (polyVecResidues fun i => (s1 i).coeffs)
         (List.ofFn fun i => List.ofFn (e0 i).coeffs) ≠
       polyResidues (bgvDecrypt 0 (mkRotStep 1 1 1 rk11 ct1m)
         fun i => mkPartial 0 (mkRotStep 1 1 1 rk11 ct1m) i (s1 i) (e0 i)).coeffs ∧
-    mkRotStepBGVDecryptResidues 4 0 0 0 0 1 (List.ofFn fun p => kskResidues (rk04 p))
+    mkRotStepBGVDecryptResidues 4 0 0 0 0 1 (kskFamilyResidues rk04)
         (mkCtResidues ct04) [] [] ≠
       polyResidues (bgvDecrypt 0 (mkRotStep 0 0 1 rk04 ct04) Fin.elim0).coeffs ∧
     mkRotStepBGVDecryptResidues 1 3 0 0 0 0 [] (mkCtResidues ct01n) [] [] ≠
@@ -1526,17 +1526,17 @@ private example :
         (polyVecResidues fun i => (s1 i).coeffs) (List.ofFn fun i => List.ofFn (e0 i).coeffs) ≠
       polyResidues (mkCombine (mkTotalSumsCt 0 0 Fin.elim0 ct1m)
         fun i => mkPartial 0 (mkTotalSumsCt 0 0 Fin.elim0 ct1m) i (s1 i) (e0 i)).coeffs ∧
-    mkTotalSumBGVDecryptResidues 1 0 0 0 0 [] (List.ofFn fun p => kskResidues (rk10 p))
+    mkTotalSumBGVDecryptResidues 1 0 0 0 0 [] (kskFamilyResidues rk10)
         (mkCtResidues ct1m) (polyVecResidues fun i => (s1 i).coeffs)
         (List.ofFn fun i => List.ofFn (e0 i).coeffs) ≠
       polyResidues (bgvDecrypt 0 (mkTotalSum (m := 0) 0 0 Fin.elim0 rk10 ct1m)
         fun i => mkPartial 0 (mkTotalSum (m := 0) 0 0 Fin.elim0 rk10 ct1m)
           i (s1 i) (e0 i)).coeffs ∧
-    mkTotalSumBGVDecryptResidues 2 0 0 0 0 [] (List.ofFn fun p => kskResidues (rk02 p))
+    mkTotalSumBGVDecryptResidues 2 0 0 0 0 [] (kskFamilyResidues rk02)
         (mkCtResidues ct02) [] [] ≠
       polyResidues (bgvDecrypt 0 (mkTotalSum (m := 1) 0 0 Fin.elim0 rk02 ct02)
         Fin.elim0).coeffs ∧
-    mkTotalSumBGVDecryptResidues 1 3 0 0 0 [] (List.ofFn fun p => kskResidues (rk01 p))
+    mkTotalSumBGVDecryptResidues 1 3 0 0 0 [] (kskFamilyResidues rk01)
         (mkCtResidues ct01n) [] [] ≠
       polyResidues (bgvDecrypt 3 (mkTotalSum (m := 0) 0 0 Fin.elim0 rk01 ct01n)
         Fin.elim0).coeffs := by

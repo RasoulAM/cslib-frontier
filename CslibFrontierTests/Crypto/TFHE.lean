@@ -2122,9 +2122,10 @@ private theorem wit17_cbk_eq : circuitBootKeyResidues wit17CBK = wit17CBK_R := b
       Nat.cast_one, Fin.val_eq_zero, Nat.reduceMul, wit17_one, mul_zero, wit17BK_R, wit17CBK]
     decide
   have hpm : privFuncKSKResidues wit17CBK.pfksMask = wit17CBK_R.2.1 := by
-    simp only [privFuncKSKResidues, kskResidues, ctResidues, polyResidues, List.ofFn_succ,
-      Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_succ, Matrix.cons_val_fin_one,
-      List.ofFn_zero, coeffs_mapPoly, eq_intCast, smul_neg, Negacyclic.coeffs_add,
+    simp only [privFuncKSKResidues, kskFamilyResidues, kskResidues, ctResidues, polyResidues,
+      List.ofFn_succ, Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_succ,
+      Matrix.cons_val_fin_one, List.ofFn_zero, coeffs_mapPoly, eq_intCast, smul_neg,
+      Negacyclic.coeffs_add,
       Nat.succ_eq_add_one, Nat.reduceAdd,
       wit17_mapE, Pi.add_apply, add_zero, Fin.coe_ofNat_eq_mod, Nat.zero_mod,
       Nat.cast_zero, zero_add, zero_mul, pow_zero, one_mul, Fin.val_succ, Nat.cast_add,
@@ -2133,9 +2134,10 @@ private theorem wit17_cbk_eq : circuitBootKeyResidues wit17CBK = wit17CBK_R := b
       wit17CBK_R, wit17CBK]
     repeat' (first | refine ⟨?_, ?_⟩ | decide)
   have hpb : privFuncKSKResidues wit17CBK.pfksBody = wit17CBK_R.2.2 := by
-    simp only [privFuncKSKResidues, kskResidues, ctResidues, polyResidues, List.ofFn_succ,
-      Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_succ, Matrix.cons_val_fin_one,
-      List.ofFn_zero, coeffs_mapPoly, eq_intCast, Negacyclic.coeffs_add, Negacyclic.coeffs_smul,
+    simp only [privFuncKSKResidues, kskFamilyResidues, kskResidues, ctResidues, polyResidues,
+      List.ofFn_succ, Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_succ,
+      Matrix.cons_val_fin_one, List.ofFn_zero, coeffs_mapPoly, eq_intCast, Negacyclic.coeffs_add,
+      Negacyclic.coeffs_smul,
       wit17_one, Nat.succ_eq_add_one, Nat.reduceAdd, Matrix.smul_cons, smul_eq_mul, mul_one,
       mul_zero, Matrix.smul_empty, wit17_mapE, Pi.add_apply, add_zero, ZMod.val_zero,
       Fin.coe_ofNat_eq_mod, Nat.zero_mod, Nat.cast_zero, zero_add, zero_mul, pow_zero, one_mul,

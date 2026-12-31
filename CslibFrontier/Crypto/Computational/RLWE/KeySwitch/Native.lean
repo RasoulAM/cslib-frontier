@@ -64,8 +64,9 @@ No `CslibFrontierResults/` entry is claimed.
   framed binary residue encodings for ciphertexts, quadratic ciphertexts, key-switching keys, and
   RGSW ciphertexts.
 * `Cslib.Crypto.RLWE.ctResidues`, `Cslib.Crypto.RLWE.quadCtResidues`,
-  `Cslib.Crypto.RLWE.kskResidues`, `Cslib.Crypto.RLWE.rgswResidues`:
-  canonical residue-list projections of the algebraic records.
+  `Cslib.Crypto.RLWE.kskResidues`, `Cslib.Crypto.RLWE.kskFamilyResidues`,
+  `Cslib.Crypto.RLWE.rgswResidues`:
+  canonical residue-list projections of the algebraic records and key-switching key families.
 * `Cslib.Crypto.RLWE.polyDecompResidues`: native base-`2^b` gadget decomposition modulo `q`.
 * `Cslib.Crypto.RLWE.ctAddResidues`, `Cslib.Crypto.RLWE.ctSubResidues`,
   `Cslib.Crypto.RLWE.ctNegResidues`, `Cslib.Crypto.RLWE.ctScalarMulResidues`,
@@ -114,12 +115,16 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.computableInPolyTime_mulRelinResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_automorphKeySwitchResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_rgswExternalProductResidues`,
-  `Cslib.Crypto.RLWE.computableInPolyTime_rgswCMuxResidues`:
+  `Cslib.Crypto.RLWE.computableInPolyTime_rgswCMuxResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_minSizeSubOne`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_powMinSize`:
   uniform polynomial-time Turing machine witnesses.
 * `Cslib.Crypto.RLWE.polyResidues_zero`, `Cslib.Crypto.RLWE.ctResidues_zero`,
   `Cslib.Crypto.RLWE.ctResidues_one`, `Cslib.Crypto.RLWE.negResidues_polyResidues`,
   `Cslib.Crypto.RLWE.padResidues_polyResidues`, `Cslib.Crypto.RLWE.kskResidues_map_fst`,
-  `Cslib.Crypto.RLWE.kskResidues_map_snd`, `Cslib.Crypto.RLWE.negacyclicInnerResidues_castPoly`,
+  `Cslib.Crypto.RLWE.kskResidues_map_snd`, `Cslib.Crypto.RLWE.kskFamilyResidues_length`,
+  `Cslib.Crypto.RLWE.kskFamilyResidues_getD`, `Cslib.Crypto.RLWE.kskFamilyResidues_succ'`,
+  `Cslib.Crypto.RLWE.negacyclicInnerResidues_castPoly`,
   `Cslib.Crypto.RLWE.galoisAutomorphResidues_mod_polyResidues`: auxiliary residue-list projection,
   inner-product, and reduced-exponent automorphism lemmas reused by key-switching realizations.
 * `Cslib.Crypto.RLWE.padResidues_bounds`,
@@ -186,6 +191,29 @@ abbrev encRGSWResidues : (List (List ℕ × List ℕ) × List (List ℕ × List 
 /-- Canonical residue-list vector of a base-`2^b` key-switching key, in gadget digit order. -/
 @[expose] def kskResidues {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ) : List (List ℕ × List ℕ) :=
   List.ofFn fun j => ctResidues (ksk.entries j)
+
+/-- Canonical residue-list vector of a family of `n` base-`2^b` key-switching keys. -/
+@[expose] def kskFamilyResidues {d q ℓ n : ℕ} (f : Fin n → KeySwitchKey d q ℓ) :
+    List (List (List ℕ × List ℕ)) :=
+  List.ofFn fun i => kskResidues (f i)
+
+/-- `kskFamilyResidues` preserves the family length `n`. -/
+@[simp] theorem kskFamilyResidues_length {d q ℓ n : ℕ} (f : Fin n → KeySwitchKey d q ℓ) :
+    (kskFamilyResidues f).length = n := by
+  simp [kskFamilyResidues]
+
+/-- Looking up an in-bounds index `i < n` in `kskFamilyResidues f` returns
+`kskResidues (f ⟨i, hi⟩)`. -/
+theorem kskFamilyResidues_getD {d q ℓ n : ℕ} (f : Fin n → KeySwitchKey d q ℓ)
+    {i : ℕ} (hi : i < n) (dflt : List (List ℕ × List ℕ)) :
+    (kskFamilyResidues f).getD i dflt = kskResidues (f ⟨i, hi⟩) := by
+  simp [kskFamilyResidues, List.getD_eq_getElem?_getD, hi]
+
+/-- Splitting the last key off `kskFamilyResidues f` for `n + 1` keys. -/
+theorem kskFamilyResidues_succ' {d q ℓ n : ℕ} (f : Fin (n + 1) → KeySwitchKey d q ℓ) :
+    kskFamilyResidues f =
+      kskFamilyResidues (fun i => f i.castSucc) ++ [kskResidues (f (Fin.last n))] := by
+  rw [kskFamilyResidues, kskFamilyResidues, List.ofFn_succ', List.concat_eq_append]
 
 /-- Canonical residue-list pair `(maskPart, bodyPart)` of an RGSW ciphertext. -/
 @[expose] def rgswResidues {d q ℓ : ℕ} (C : RGSWCiphertext d q ℓ) :
@@ -755,25 +783,9 @@ theorem ctAddResidues_bounds (d q : ℕ) (hq : d ≠ 0 → q ≠ 0) (c₁ c₂ :
       (ctAddResidues q c₁ c₂).2.length ≤ d ∧
       (∀ r ∈ (ctAddResidues q c₁ c₂).1, r < q) ∧
       (∀ r ∈ (ctAddResidues q c₁ c₂).2, r < q) := by
-  by_cases hd : d = 0
-  · subst hd
-    have h1a : c₁.1 = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp h₁.1)
-    have h1b : c₁.2 = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp h₁.2)
-    simp [ctAddResidues, addResidues, h1a, h1b]
-  have hpos : 0 < q := Nat.pos_of_ne_zero (hq hd)
-  refine ⟨by
-      have := h₁.1
-      simp only [ctAddResidues, addResidues, List.length_map, List.length_zip]
-      omega,
-    by
-      have := h₁.2
-      simp only [ctAddResidues, addResidues, List.length_map, List.length_zip]
-      omega,
-    ?_, ?_⟩ <;>
-  · intro r hr
-    simp only [ctAddResidues, addResidues, List.mem_map] at hr
-    obtain ⟨_, _, rfl⟩ := hr
-    exact Nat.mod_lt _ hpos
+  have hb1 := addResidues_bounds d q hq c₁.1 c₂.1 h₁.1
+  have hb2 := addResidues_bounds d q hq c₁.2 c₂.2 h₁.2
+  exact ⟨hb1.1, hb2.1, hb1.2, hb2.2⟩
 
 /-- `relinResidues d q b ℓ rlk qct` produces residue lists of length `≤ d` with entries `< q`
 whenever `d ≠ 0 → q ≠ 0`. -/
@@ -1017,6 +1029,25 @@ theorem computableInPolyTime_rgswCMuxResidues {α : Type} {enc : α ↪ List Boo
       (fun x => rgswCMuxResidues (d x) (q x) (b x) (ℓ x) (C x) (ct₀ x) (ct₁ x))
       enc encCtResidues := by
   realize_ppt [rgswCMuxResidues]
+
+/-- `fun x => min (r x) ((d x).size - 1)` is computable in polynomial time with unary `d` and
+binary `r`, keeping the result in unary (`encUnary`). -/
+theorem computableInPolyTime_minSizeSubOne {α : Type} {enc : α ↪ List Bool}
+    {d r : α → ℕ} (hd : ComputableInPolyTime d enc encUnary)
+    (hr : ComputableInPolyTime r enc encNat) :
+    ComputableInPolyTime (fun x => min (r x) ((d x).size - 1)) enc encUnary := by
+  have hs : ComputableInPolyTime (fun x => (d x).size) enc encUnary :=
+    ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp hd)
+  have hsub : ComputableInPolyTime (fun x => (d x).size - 1) enc encUnary := by realize_ppt
+  simpa only [Nat.min_comm] using ComputableInPolyTime.binary_min_unary' hsub hr
+
+/-- `fun x => 2 ^ min (r x) ((d x).size - 1)` is computable in polynomial time with unary `d` and
+binary `r`, keeping the exponent bounded by `d.size - 1`. -/
+theorem computableInPolyTime_powMinSize {α : Type} {enc : α ↪ List Bool}
+    {d r : α → ℕ} (hd : ComputableInPolyTime d enc encUnary)
+    (hr : ComputableInPolyTime r enc encNat) :
+    ComputableInPolyTime (fun x => 2 ^ min (r x) ((d x).size - 1)) enc encNat :=
+  ComputableInPolyTime.binary_two_pow.comp (computableInPolyTime_minSizeSubOne hd hr)
 
 /-! ### Concrete Nonzero and Boundary Witnesses -/
 

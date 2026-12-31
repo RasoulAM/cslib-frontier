@@ -13,7 +13,6 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -99,7 +98,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
 /-- Canonical residue-table projection of an `ExpandKey` as a list of `m` key-switching keys. -/
 @[expose] def expandKeyResidues {m m' Q ℓ : ℕ} (ksks : ExpandKey m m' Q ℓ) :
     List (List (List ℕ × List ℕ)) :=
-  List.ofFn fun r => kskResidues (ksks.keys r)
+  kskFamilyResidues ksks.keys
 
 /-- Native single-level butterfly step `(even, odd)` at level `r` modulo `Q`, clamping `r` to
 `d'.size - 1` so `2 ^ r'` remains bounded by `d'`, and failing closed to `(([], []), ([], []))`
@@ -219,7 +218,7 @@ private theorem foldl_expandLayer_ofFn {m m' Q ℓ : ℕ} (hm : m ≤ m') (b : �
         omega)
     have hlayer : expandLayerResidues (2 ^ m') Q b ℓ r.val ((expandKeyResidues ksks).getD r.val [])
         (List.ofFn fun i => ctResidues (f i)) = List.ofFn fun i => ctResidues (g i) := by
-      rw [expandKeyResidues, List.getD_ofFn_of_lt (fun s => kskResidues (ksks.keys s)) r.isLt [],
+      rw [expandKeyResidues, kskFamilyResidues_getD ksks.keys r.isLt [],
         expandLayerResidues_eq hm b r (ksks.keys r) f (fun _ => hQ)]
       refine List.ext_getElem (by simp [pow_succ, mul_two]) fun idx _ _ => ?_
       rw [List.getElem_append, List.getElem_ofFn]
@@ -262,7 +261,7 @@ theorem expandResidues_eq {m m' Q ℓ : ℕ} (hm : m ≤ m') (b : ℕ)
     expandResidues (2 ^ m') Q b ℓ (expandKeyResidues ksks) (ctResidues ct) =
       List.ofFn fun j => ctResidues (expand hm b ksks ct j) := by
   have hm_min : min (expandKeyResidues ksks).length ((2 ^ m').size - 1) = m := by
-    rw [expandKeyResidues, List.length_ofFn, Nat.size_pow]
+    rw [expandKeyResidues, kskFamilyResidues_length, Nat.size_pow]
     exact Nat.min_eq_left (by omega)
   by_cases hm0 : m = 0
   · subst hm0
@@ -289,17 +288,19 @@ private theorem expandStepResidues_bounds (d' Q b ℓ r : ℕ)
   by_cases hQ : Q = 0
   · subst hQ
     simp [expandStepResidues]
-  have hQpos : 0 < Q := Nat.pos_of_ne_zero hQ
   have hQne : (Q == 0) = false := beq_false_of_ne hQ
   have hak := automorphKeySwitchResidues_bounds d' Q b ℓ (d' >>> min r (d'.size - 1) + 1)
     (fun _ => hQ) ksk_r ct
-  have hadd_len {u v : List ℕ} (hv : v.length ≤ d') : (addResidues Q u v).length ≤ d' := by
-    simp only [addResidues, List.length_map, List.length_zip]
-    exact (Nat.min_le_right _ _).trans hv
-  have hadd_lt {u v : List ℕ} : ∀ w ∈ addResidues Q u v, w < Q := by
-    intro w hw
-    rcases List.mem_map.mp hw with ⟨_, _, rfl⟩
-    exact Nat.mod_lt _ hQpos
+  have h1l := (length_addResidues Q ct.1
+    (automorphKeySwitchResidues d' Q b ℓ (d' >>> min r (d'.size - 1) + 1) ksk_r ct).1).trans_le
+    ((Nat.min_le_right _ _).trans hak.1)
+  have h2l := (length_addResidues Q ct.2
+    (automorphKeySwitchResidues d' Q b ℓ (d' >>> min r (d'.size - 1) + 1) ksk_r ct).2).trans_le
+    ((Nat.min_le_right _ _).trans hak.2.1)
+  have h1r := (addResidues_bounds ct.1.length Q (fun _ => hQ) ct.1
+    (automorphKeySwitchResidues d' Q b ℓ (d' >>> min r (d'.size - 1) + 1) ksk_r ct).1 le_rfl).2
+  have h2r := (addResidues_bounds ct.2.length Q (fun _ => hQ) ct.2
+    (automorphKeySwitchResidues d' Q b ℓ (d' >>> min r (d'.size - 1) + 1) ksk_r ct).2 le_rfl).2
   have hmon1 := monomialMulResidues_bounds d' Q (2 * d' - 2 ^ min r (d'.size - 1)) (fun _ => hQ)
     (ctSubResidues Q ct (automorphKeySwitchResidues d' Q b ℓ
       (d' >>> min r (d'.size - 1) + 1) ksk_r ct)).1
@@ -308,7 +309,7 @@ private theorem expandStepResidues_bounds (d' Q b ℓ r : ℕ)
       (d' >>> min r (d'.size - 1) + 1) ksk_r ct)).2
   dsimp only [expandStepResidues]
   rw [hQne]
-  exact ⟨⟨hadd_len hak.1, hadd_len hak.2.1, hadd_lt, hadd_lt⟩,
+  exact ⟨⟨h1l, h2l, h1r, h2r⟩,
     ⟨hmon1.1, hmon2.1, hmon1.2, hmon2.2⟩⟩
 
 /-- `expandStepResidues` is computable in uniform polynomial time with unary `d'` and binary
@@ -328,19 +329,12 @@ theorem computableInPolyTime_expandStepResidues {α : Type} {enc : α ↪ List B
       enc (encProd encCtResidues encCtResidues) := by
   have hd'_bin : ComputableInPolyTime d' enc encNat :=
     ComputableInPolyTime.unary_to_binary.comp hd'
-  have hr' : ComputableInPolyTime (fun x => min (r x) ((d' x).size - 1)) enc encUnary := by
-    have hcomm : (fun x => min (r x) ((d' x).size - 1)) = fun x => min ((d' x).size - 1) (r x) :=
-      funext fun _ => Nat.min_comm _ _
-    rw [hcomm]
-    exact ComputableInPolyTime.binary_min_unary'
-      (by
-        have hsz : ComputableInPolyTime (fun x => (d' x).size) enc encUnary :=
-          ComputableInPolyTime.binary_size.comp hd'_bin
-        realize_ppt) hr
+  have hr' : ComputableInPolyTime (fun x => min (r x) ((d' x).size - 1)) enc encUnary :=
+    computableInPolyTime_minSizeSubOne hd' hr
   have hr'_bin : ComputableInPolyTime (fun x => min (r x) ((d' x).size - 1)) enc encNat :=
     ComputableInPolyTime.unary_to_binary.comp hr'
   have hpow : ComputableInPolyTime (fun x => 2 ^ min (r x) ((d' x).size - 1)) enc encNat :=
-    ComputableInPolyTime.binary_two_pow.comp hr'
+    computableInPolyTime_powMinSize hd' hr
   have hrot : ComputableInPolyTime
       (fun x => automorphKeySwitchResidues (d' x) (Q x) (b x) (ℓ x)
         (d' x >>> min (r x) ((d' x).size - 1) + 1) (ksk_r x) (ct x))
@@ -400,11 +394,8 @@ theorem computableInPolyTime_expandResidues {α : Type} {enc : α ↪ List Bool}
   let step (p : (ℕ × ℕ) × ((ℕ × ℕ) × List (List (List ℕ × List ℕ))))
       (acc : List (List ℕ × List ℕ)) (r : ℕ) :=
     expandLayerResidues p.1.1 p.1.2 p.2.1.1 p.2.1.2 r (p.2.2.getD r []) acc
-  have hm : ComputableInPolyTime (fun x => min (ksks x).length ((d' x).size - 1)) enc encUnary := by
-    have _ := ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp hd')
-    rw [show (fun x => min (ksks x).length ((d' x).size - 1)) =
-      fun x => min ((d' x).size - 1) (ksks x).length from funext fun _ => Nat.min_comm _ _]
-    exact ComputableInPolyTime.binary_min_unary' (by realize_ppt) (by realize_ppt)
+  have hm : ComputableInPolyTime (fun x => min (ksks x).length ((d' x).size - 1)) enc encUnary :=
+    computableInPolyTime_minSizeSubOne hd' (by realize_ppt)
   have _ : PolyBounded (fun x => (enc x).length) d' := by
     simpa only [encUnary_apply, List.length_replicate] using hd'.polyBounded_length
   have _ := hQ.polyBounded_length
@@ -510,7 +501,7 @@ private example :
     decide +kernel
   · change expandLayerResidues 4 17 2 2 0 (ksksR.getD 0 []) [ctR] = _
     rw [show ksksR.getD 0 [] = kskResidues (witExpKey.keys 0) from
-      List.getD_ofFn_of_lt (fun r => kskResidues (witExpKey.keys r)) (by decide : 0 < 2) []]
+      kskFamilyResidues_getD witExpKey.keys (by decide : 0 < 2) []]
     simpa [List.ofFn_succ] using
       expandLayerResidues_eq (p := 1) le_rfl 2 (0 : Fin 2) (witExpKey.keys 0) (fun _ => witExpCt)
         (fun _ => by decide)
@@ -561,9 +552,9 @@ private example :
   · intro h
     have hlen := congrArg (fun l => (l.getD 0 ([], [])).1.length) h
     have hmin : min 1 ((2 : ℕ).size - 1) = 1 := by decide
-    simp only [expandResidues, expandKeyResidues, List.length_ofFn, hmin, List.range_one,
-      List.foldl_cons, List.foldl_nil, expandLayerResidues, List.map_cons, List.map_nil,
-      List.cons_append, List.nil_append, List.getD_cons_zero, expandStepResidues,
+    simp only [expandResidues, expandKeyResidues, kskFamilyResidues, List.length_ofFn, hmin,
+      List.range_one, List.foldl_cons, List.foldl_nil, expandLayerResidues, List.map_cons,
+      List.map_nil, List.cons_append, List.nil_append, List.getD_cons_zero, expandStepResidues,
       beq_self_eq_true, ↓reduceIte, List.length_nil] at hlen
     simp [ctResidues, polyResidues] at hlen
 

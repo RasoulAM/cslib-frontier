@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.WindowedAutomorphic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -116,13 +115,13 @@ abbrev encWindowedAutBootKeyResidues :
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ))) ↪ List Bool :=
   encProd encBKResidues (encProd (encList encKeySwitchKeyResidues) encKeySwitchKeyResidues)
 
-/-- Canonical residue projection `(bkResidues wbk.bk, (List.ofFn fun r => kskResidues (wbk.ak r),
+/-- Canonical residue projection `(bkResidues wbk.bk, (kskFamilyResidues wbk.ak,
 kskResidues wbk.akNeg))` of a `WindowedAutBootKey`. -/
 @[expose] def windowedAutBootKeyResidues {w m q ℓ_g ℓ_ak n : ℕ}
     (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n) :
     List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) :=
-  (bkResidues wbk.bk, (List.ofFn fun r => kskResidues (wbk.ak r), kskResidues wbk.akNeg))
+  (bkResidues wbk.bk, (kskFamilyResidues wbk.ak, kskResidues wbk.akNeg))
 
 /-- Native strictly ascending active-bucket filter over `List.range (d / 2)`. When `neg = true`,
 targets `-5^(d / 2 - r) mod (2 * d)`; when `neg = false`, targets `5^(d / 2 - 1 - r) mod (2 * d)`.
@@ -249,27 +248,28 @@ theorem activeIndicesResidues_eq {m n : ℕ} (a : Fin n → ZMod (2 * 2 ^ m)) (n
 theorem applyJumpResidues_eq {w m q ℓ_ak : ℕ} (b_ak δ : ℕ)
     (hq : w ≠ 0 → δ ≠ 0 → 0 < q)
     (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak) (ct : Ciphertext (2 ^ m) q) :
-    applyJumpResidues (2 ^ m) q b_ak ℓ_ak (List.ofFn fun r => kskResidues (ak r)) δ
+    applyJumpResidues (2 ^ m) q b_ak ℓ_ak (kskFamilyResidues ak) δ
         (ctResidues ct) =
       ctResidues (applyJump w b_ak ak δ ct) := by
   rw [applyJump_eq_div_mod]
   by_cases h0 : w = 0 ∨ δ = 0
-  · rcases h0 with rfl | rfl <;> simp [applyJumpResidues]
+  · rcases h0 with rfl | rfl <;> simp [applyJumpResidues, kskFamilyResidues]
   obtain ⟨hw0, hδ0⟩ := not_or.mp h0
   have hw : 0 < w := Nat.pos_of_ne_zero hw0
   have : NeZero q := ⟨(hq hw0 hδ0).ne'⟩
   have hstep (s : ℕ) (hs : s - 1 < w) (c : Ciphertext (2 ^ m) q) :
       automorphKeySwitchResidues (2 ^ m) q b_ak ℓ_ak
         (if 2 ^ m = 0 then 0 else powMod (2 * 2 ^ m) 5 s)
-        ((List.ofFn fun r => kskResidues (ak r)).getD (s - 1) []) (ctResidues c) =
+        ((kskFamilyResidues ak).getD (s - 1) []) (ctResidues c) =
       ctResidues (automorphKeySwitch b_ak ℓ_ak (5 ^ s) odd_five.pow (ak ⟨s - 1, hs⟩) c) := by
     rw [ite_eq_right (Nat.two_pow_pos m).ne', powMod_of_ne_zero (by positivity), ← Nat.powMod_def,
-      List.getD_ofFn_of_lt _ hs [], automorphKeySwitchResidues_eq b_ak _ (odd_powMod_five m s)]
+      kskFamilyResidues_getD ak hs [],
+      automorphKeySwitchResidues_eq b_ak _ (odd_powMod_five m s)]
     simp only [automorphKeySwitch, Ciphertext.mapAut, galoisAutomorph_powMod_five]
   have hfull (k : ℕ) : (List.range k).foldl
       (fun c _ => automorphKeySwitchResidues (2 ^ m) q b_ak ℓ_ak
         (if 2 ^ m = 0 then 0 else powMod (2 * 2 ^ m) 5 w)
-        ((List.ofFn fun r => kskResidues (ak r)).getD (w - 1) []) c) (ctResidues ct) =
+        ((kskFamilyResidues ak).getD (w - 1) []) c) (ctResidues ct) =
       ctResidues (Fin.foldl k (fun x _ =>
         automorphKeySwitch b_ak ℓ_ak (5 ^ w) odd_five.pow (ak ⟨w - 1, by omega⟩) x) ct) := by
     induction k with
@@ -277,7 +277,7 @@ theorem applyJumpResidues_eq {w m q ℓ_ak : ℕ} (b_ak δ : ℕ)
     | succ k ih =>
       rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
         Fin.foldl_succ_last, ih, hstep w (by omega)]
-  rw [applyJumpResidues, List.length_ofFn, ite_eq_right (by simp [hw0, hδ0]),
+  rw [applyJumpResidues, kskFamilyResidues_length, ite_eq_right (by simp [hw0, hδ0]),
     ite_eq_right (NeZero.ne q), dite_eq_left hw]
   dsimp only
   rw [hfull]
@@ -312,7 +312,7 @@ private theorem walkActiveResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : �
         (r, mulBucketResidues (2 ^ m) q b_g ℓ_g (bkResidues wbk.bk) (polyResidues a)
           (if neg then (2 * 2 ^ m - powMod (2 * 2 ^ m) 5 (2 ^ m / 2 - r)) % (2 * 2 ^ m)
            else powMod (2 * 2 ^ m) 5 (2 ^ m / 2 - 1 - r))
-          (applyJumpResidues (2 ^ m) q b_ak ℓ_ak (List.ofFn fun j => kskResidues (wbk.ak j))
+          (applyJumpResidues (2 ^ m) q b_ak ℓ_ak (kskFamilyResidues wbk.ak)
             (r - st.1) st.2))) (p, ctResidues c) =
       let st := l.foldl (fun st r =>
         (r, mulBucket b_g wbk.bk a ((if neg then negCosetTarget m else posCosetTarget m) r)
@@ -836,7 +836,7 @@ private example :
     activeIndicesResidues 4 [7, 5, 1] true = [0] ∧
     activeIndicesResidues 4 [7, 5, 1] false = [0, 1] ∧
     lweModSwitchOddResidues 8 17 (lweCtResidues ct_in) = ([7, 5, 1], 5) ∧
-    applyJumpResidues 4 17 3 2 (List.ofFn fun r => kskResidues (wbk.ak r)) 3
+    applyJumpResidues 4 17 3 2 (kskFamilyResidues wbk.ak) 3
       (ctResidues ⟨p 1 0 2 3, p 4 1 0 2⟩) = ([7, 1, 5, 16], [8, 10, 7, 0]) ∧
     windowedAutPBSResidues (2 ^ 2) 17 3 3 3 2 2 2 (windowedAutBootKeyResidues wbk)
         (lweKSKResidues ksk) (polyResidues (testPoly f).coeffs) (lweCtResidues ct_in) =
@@ -874,7 +874,7 @@ private example :
        ctResidues (windowedAutBlindRotate 0 0 wbk0 Fin.elim0 0 tv)) ∧
     (let ct0 : Ciphertext (2 ^ 0) 0 := ⟨0, 0⟩
      let ak1 : Fin 1 → KeySwitchKey (2 ^ 0) 0 1 := fun _ => ⟨fun _ => ⟨0, 0⟩⟩
-     applyJumpResidues (2 ^ 0) 0 2 1 (List.ofFn fun r => kskResidues (ak1 r)) 1 (ctResidues ct0) ≠
+     applyJumpResidues (2 ^ 0) 0 2 1 (kskFamilyResidues ak1) 1 (ctResidues ct0) ≠
        ctResidues (automorphKeySwitch 2 1 (5 ^ 1) odd_five.pow (ak1 0) ct0)) ∧
     (let wbk0 : WindowedAutBootKey 0 0 0 0 0 0 := ⟨Fin.elim0, Fin.elim0, ⟨Fin.elim0⟩⟩
      let tv : Negacyclic (ZMod 0) (2 ^ 0) := 1
@@ -899,7 +899,7 @@ private example :
     ?_, ?_, ?_⟩
   · intro ct0 ak1 h
     have := congrArg (fun p => p.1.length) h
-    simp [applyJumpResidues, ctResidues, polyResidues] at this
+    simp [applyJumpResidues, kskFamilyResidues, ctResidues, polyResidues] at this
   · intro wbk0 tv h
     have := congrArg (fun p => p.1.length) h
     simp [windowedAutBlindRotateResidues, ctResidues, polyResidues] at this

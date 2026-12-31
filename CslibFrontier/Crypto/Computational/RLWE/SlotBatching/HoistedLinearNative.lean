@@ -225,7 +225,7 @@ private theorem hoisted_baby_eq {m q_ext ℓ n₁ : ℕ} [NeZero q_ext]
     (u : Fin ℓ → Negacyclic ℤ (2 ^ m)) (digits : List (List ℕ))
     (hdig : 1 < n₁ → digits = polyVecResidues fun k => (castPoly (q := q_ext) (u k)).coeffs)
     (tgt : Ciphertext (2 ^ m) q_ext) :
-    let ibkL := List.ofFn fun j => kskResidues (invBabyKeys j)
+    let ibkL := kskFamilyResidues invBabyKeys
     let babyFn (j : Fin n₁) : Ciphertext (2 ^ m) q_ext :=
       if j.val = 0 then tgt
       else materializeCiphertext ((keySwitchWith (invBabyKeys j)
@@ -250,7 +250,7 @@ private theorem hoisted_baby_eq {m q_ext ℓ n₁ : ℕ} [NeZero q_ext]
     have hsw : keySwitchWithResidues (2 ^ m) q_ext digits (ibkL.getD j []) (ctResidues tgt) =
         ctResidues (keySwitchWith (invBabyKeys ⟨j, hjn⟩) u tgt) := by
       rw [hdig (by omega), show ibkL.getD j [] = kskResidues (invBabyKeys ⟨j, hjn⟩) from
-        List.getD_ofFn_of_lt (fun r => kskResidues (invBabyKeys r)) hjn []]
+        kskFamilyResidues_getD invBabyKeys hjn []]
       exact keySwitchWithResidues_eq _ _ _
     rw [ite_eq_right hj0, ite_eq_right (Nat.two_pow_pos m).ne', hpow, hsw]
     simp only [hj0, ↓reduceIte, materializeCiphertext_eq, ctResidues,
@@ -266,8 +266,8 @@ theorem hoistedBsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n�
     (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) q) :
     hoistedBsgsDiagResidues (2 ^ m) q b ℓ
-        (List.ofFn fun j => kskResidues (invBabyKeys j))
-        (List.ofFn fun i => kskResidues (giantKeys i))
+        (kskFamilyResidues invBabyKeys)
+        (kskFamilyResidues giantKeys)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
         (ctResidues ct) =
       ctResidues (hoistedBsgsDiag b ℓ n₁ n₂ invBabyKeys giantKeys diagPt ct) := by
@@ -276,8 +276,8 @@ theorem hoistedBsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n�
       simp [hoistedBsgsDiagResidues, hoistedBsgsDiag, ctResidues, ← polyResidues_zero (q := q)]
   obtain ⟨hn2, hn1⟩ := not_or.mp h0
   have : NeZero q := ⟨(hq hn1 hn2).ne'⟩
-  let ibkL := List.ofFn fun j => kskResidues (invBabyKeys j)
-  let gkL := List.ofFn fun i => kskResidues (giantKeys i)
+  let ibkL := kskFamilyResidues invBabyKeys
+  let gkL := kskFamilyResidues giantKeys
   let dpL := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs
   let babyFn (j : Fin n₁) : Ciphertext (2 ^ m) q :=
     if j.val = 0 then ct
@@ -289,7 +289,7 @@ theorem hoistedBsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n�
     (fun h1lt => by
       have hcap : (ibkL.getD 1 []).length = ℓ := by
         rw [show ibkL.getD 1 [] = kskResidues (invBabyKeys ⟨1, h1lt⟩) from
-          List.getD_ofFn_of_lt (fun r => kskResidues (invBabyKeys r)) h1lt []]
+          kskFamilyResidues_getD invBabyKeys h1lt []]
         simp [kskResidues]
       rw [hcap, Nat.min_self, ctResidues, polyDecompResidues_eq]) ct
   have hgiants : ((List.range n₂).map fun i =>
@@ -317,12 +317,12 @@ theorem hoistedBsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n�
             List.getD_ofFn_of_lt _ hjn ([], [])]
           rw [intResidues_castPoly (fun _ => hq hn1 hn2), ctMulConstResidues_eq]
       simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, hterms,
-        foldl_addResidues_ctOfFn (fun _ _ => hq hn1 hn2), gkL, List.getD_ofFn_of_lt _ hin [],
-        foldl_materializeCt_add, Vector.get_ofFn]
+        foldl_addResidues_ctOfFn (fun _ _ => hq hn1 hn2), gkL,
+        kskFamilyResidues_getD giantKeys hin [], foldl_materializeCt_add, Vector.get_ofFn]
       exact rotStepResidues_eq b (i * n₁) (fun _ => hq hn1 hn2) (giantKeys ⟨i, hin⟩) _
   rw [hoistedBsgsDiagResidues]
   dsimp only
-  simp only [List.length_ofFn, hn2, hn1, or_self, ↓reduceIte]
+  simp only [kskFamilyResidues_length, hn2, hn1, or_self, ↓reduceIte]
   rw [hbaby, hgiants, foldl_addResidues_ctOfFn (fun _ _ => hq hn1 hn2), hoistedBsgsDiag,
     ite_eq_right (by omega : ¬ (n₂ = 0 ∨ n₁ = 0))]
   exact congrArg ctResidues (by rw [foldl_materializeCt_add])
@@ -460,7 +460,7 @@ private theorem doubleHoisted_giant_eq {m Q t b ℓ P n₁ n₂ : ℕ} [NeZero Q
         ((List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs).getD i []) =
       ctResidues (doubleHoistedBabyModDown t P n₁ babyExt (diagPt ⟨i, hin⟩))) :
     let dpL := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs
-    let gkL := List.ofFn fun i => kskResidues (giantKeys i)
+    let gkL := kskFamilyResidues giantKeys
     let row := dpL.getD i []
     let bodyTerms := (List.range n₁).map fun j =>
       negacyclicMulResidues (2 ^ m) Q ((row.getD j []).map fun x => (x % (Q : ℤ)).toNat)
@@ -501,7 +501,7 @@ private theorem doubleHoisted_giant_eq {m Q t b ℓ P n₁ n₂ : ℕ} [NeZero Q
       Vector.get_ofFn] using (Cslib.ForMathlib.Fin.foldl_add (fun j : Fin n₁ =>
         castPoly (diagPt ⟨i, hin⟩ j) * bodyRotFn j) 0).trans (zero_add _),
     show gkL.getD i [] = kskResidues (giantKeys ⟨i, hin⟩) from
-      List.getD_ofFn_of_lt (fun r => kskResidues (giantKeys r)) hin [], materializeCiphertext_eq]
+      kskFamilyResidues_getD giantKeys hin [], materializeCiphertext_eq]
   exact hybridRotStepResidues_eq (fun _ => hQ) (fun hgin hQ1 hP hℓ hb ht => hcop_t (Or.inr
     ((Nat.succ_le_of_lt (Nat.pos_of_ne_zero (left_ne_zero_of_mul hgin))).trans_lt hin))
     hQ1 hP hℓ hb ht) (giantKeys ⟨i, hin⟩) _
@@ -518,8 +518,8 @@ theorem doubleHoistedHybridBsgsDiagResidues_eq {m Q t b ℓ P n₁ n₂ : ℕ}
     (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) (Q * P) ℓ)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) Q) :
     doubleHoistedHybridBsgsDiagResidues (2 ^ m) t b ℓ P Q
-        (List.ofFn fun j => kskResidues (invBabyKeys j))
-        (List.ofFn fun i => kskResidues (giantKeys i))
+        (kskFamilyResidues invBabyKeys)
+        (kskFamilyResidues giantKeys)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs)
         (ctResidues ct) =
       ctResidues (doubleHoistedHybridBsgsDiag t b ℓ P n₁ n₂ invBabyKeys giantKeys diagPt ct) := by
@@ -536,7 +536,8 @@ theorem doubleHoistedHybridBsgsDiagResidues_eq {m Q t b ℓ P n₁ n₂ : ℕ}
     materializePoly (galoisAutomorph _ (odd_powMod_five m j.val) ct.body)
   let babyExtL := if P = 0 ∨ ℓ = 0 ∨ b = 0 then [] else List.ofFn fun j => ctResidues (babyExtFn j)
   let dpL := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs
-  simp only [doubleHoistedHybridBsgsDiagResidues, List.length_ofFn, hn2, hn1, or_self, ↓reduceIte]
+  simp only [doubleHoistedHybridBsgsDiagResidues, kskFamilyResidues_length, hn2, hn1, or_self,
+    ↓reduceIte]
   rw [show (List.range n₁).map (fun j => if j = 0 then (ctResidues ct).2 else
       galoisAutomorphResidues (2 ^ m) Q (if 2 ^ m = 0 then 0 else powMod (2 * 2 ^ m) 5 j)
         (ctResidues ct).2) = List.ofFn fun j => polyResidues (bodyRotFn j).coeffs from
@@ -549,7 +550,7 @@ theorem doubleHoistedHybridBsgsDiagResidues_eq {m Q t b ℓ P n₁ n₂ : ℕ}
       simp only [show (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0) = ctResidues
         (0 : Ciphertext (2 ^ m) (Q * P)) by simp [ctResidues, ← polyResidues_zero (q := Q * P)]]
       exact hoisted_baby_eq invBabyKeys (polyDecomp b ℓ ct.mask) _ (fun h1lt => by
-        simpa [h1lt, kskResidues, ctResidues] using polyDecompResidues_cast_eq
+        simpa [h1lt, kskFamilyResidues, kskResidues, ctResidues] using polyDecompResidues_cast_eq
           (fun _ _ _ _ => NeZero.pos Q)
           (fun _ _ _ _ => Nat.le_mul_of_pos_right Q (Nat.pos_of_ne_zero h0p.1)) ct.mask) 0]
   have hmd (i : ℕ) (hin : i < n₂) : doubleHoistedBabyModDownResidues (2 ^ m) t P Q babyExtL
@@ -884,10 +885,10 @@ private example :
     let dp : Fin 2 → Fin 2 → Negacyclic ℤ (2 ^ 2) :=
       ![![Negacyclic.ofCoeffs ![1, -2, 3, 0], Negacyclic.ofCoeffs ![2, 1, -1, 4]],
         ![Negacyclic.ofCoeffs ![-3, 1, 0, 2], Negacyclic.ofCoeffs ![4, -1, 2, -3]]]
-    let ibkQr := List.ofFn fun j => kskResidues (ibkQ j)
-    let gkQr := List.ofFn fun i => kskResidues (gkQ i)
-    let ibkQPr := List.ofFn fun j => kskResidues (ibkQP j)
-    let gkQPr := List.ofFn fun i => kskResidues (gkQP i)
+    let ibkQr := kskFamilyResidues ibkQ
+    let gkQr := kskFamilyResidues gkQ
+    let ibkQPr := kskFamilyResidues ibkQP
+    let gkQPr := kskFamilyResidues gkQP
     let dpr := List.ofFn fun i => List.ofFn fun j => List.ofFn (dp i j).coeffs
     let bext : Vector (Ciphertext (2 ^ 2) (17 * 5)) 2 :=
       Vector.ofFn fun j =>
@@ -962,13 +963,13 @@ private example :
       doubleHoistedBabyModDownResidues 1 2 0 2 (List.ofFn fun j => ctResidues (bext2_0.get j))
           (List.ofFn fun _ : Fin 2 => [0]) =
         ctResidues (doubleHoistedBabyModDown 2 0 2 bext2_0 (fun _ => 0)) ∧
-      doubleHoistedHybridBsgsDiagResidues 1 2 1 0 6 2 (List.ofFn fun _ : Fin 2 => kskResidues k2_0ℓ)
-          (List.ofFn fun _ : Fin 1 => kskResidues k2_0ℓ)
+      doubleHoistedHybridBsgsDiagResidues 1 2 1 0 6 2 (kskFamilyResidues (fun _ : Fin 2 => k2_0ℓ))
+          (kskFamilyResidues (fun _ : Fin 1 => k2_0ℓ))
           (List.ofFn fun _ : Fin 1 => List.ofFn fun _ : Fin 2 => [0]) (ctResidues ct2) =
         ctResidues (doubleHoistedHybridBsgsDiag 2 1 0 6 2 1 (fun _ => k2_0ℓ) (fun _ => k2_0ℓ)
           (fun _ _ => 0) ct2) ∧
-      doubleHoistedHybridBsgsDiagResidues 1 2 1 1 0 2 (List.ofFn fun _ : Fin 1 => kskResidues k20)
-          (List.ofFn fun _ : Fin 1 => kskResidues k20)
+      doubleHoistedHybridBsgsDiagResidues 1 2 1 1 0 2 (kskFamilyResidues (fun _ : Fin 1 => k20))
+          (kskFamilyResidues (fun _ : Fin 1 => k20))
           (List.ofFn fun _ : Fin 1 => List.ofFn fun _ : Fin 1 => [0]) (ctResidues ct2) =
         ctResidues (doubleHoistedHybridBsgsDiag 2 1 1 0 1 1 (fun _ => k20) (fun _ => k20)
           dp1 ct2) := by
@@ -1074,8 +1075,8 @@ private example :
     let dpDH : Fin 1 → Fin 2 → Negacyclic ℤ (2 ^ 0) :=
       ![![(0 : Negacyclic ℤ (2 ^ 0)), Negacyclic.ofCoeffs ![1]]]
     doubleHoistedHybridBsgsDiagResidues 1 3 1 1 3 2
-        (List.ofFn fun j => kskResidues (ibk23 j))
-        (List.ofFn fun i => kskResidues (gk23 i))
+        (kskFamilyResidues ibk23)
+        (kskFamilyResidues gk23)
         (List.ofFn fun i => List.ofFn fun j => List.ofFn (dpDH i j).coeffs) (ctResidues ct2) ≠
       ctResidues (doubleHoistedHybridBsgsDiag 3 1 1 3 2 1 ibk23 gk23 dpDH ct2) := by
   intro ct2 k23 ibk23 gk23 dpDH h
@@ -1107,7 +1108,7 @@ private example :
       show (polyDecomp 1 1 ct2.mask 0).coeffs 0 = 1 by simp [coeffs_polyDecomp, ct2, ZMod.val_one]]
     decide
   have hl : (doubleHoistedHybridBsgsDiagResidues 1 3 1 1 3 2
-      (List.ofFn fun j => kskResidues (ibk23 j)) (List.ofFn fun i => kskResidues (gk23 i))
+      (kskFamilyResidues ibk23) (kskFamilyResidues gk23)
       (List.ofFn fun i => List.ofFn fun j => List.ofFn (dpDH i j).coeffs)
       (ctResidues ct2)).1 = [1] := by decide +kernel
   have hr : (ctResidues (doubleHoistedHybridBsgsDiag 3 1 1 3 2 1 ibk23 gk23 dpDH ct2)).1 = [0] :=
