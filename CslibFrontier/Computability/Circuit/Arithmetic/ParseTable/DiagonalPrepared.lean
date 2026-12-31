@@ -141,6 +141,12 @@ structure DiagonalPrepared (T : BlockTables K D) (i t : Params) (extra per rCart
   /-- The start registers of the run fit the word. -/
   registers : ∀ j, Fits (w + 1)
     (diagonalStartRegs (w + 1) a H colL rg.toDiagonalLayout (callerRegs rg) j)
+  /-- The index bound `2 * H` fits the word. -/
+  index : 2 * H < 2 ^ (w + 1)
+  /-- The field dimension `a` is at most `2 ^ (w + 1)`. -/
+  dimension : a ≤ 2 ^ (w + 1)
+  /-- The exponent bound `colL` fits the word. -/
+  exponent : colL < 2 ^ (w + 1)
   /-- The Cartier entry's bits and scratch end within the word. -/
   cartierEnd : Fits (w + 1) (rg.tier3Base + TorusEntryInput.span c Ie Me (Nat.clog 2 a) +
     entryReservation rg.pinsGuess.length (sd rg.pinsGuess.length) (U rg.pinsGuess.length)
@@ -230,9 +236,9 @@ set_option hygiene false in
 /-- The guess pins of the run's Cartier entry. -/
 local notation "guesses" => (region).pinsGuess.length
 
-/-- The run at the static region is prepared once its run bounds hold and its start registers
-fit: the Cartier entry and the sorter fit the word, the packed region fits its padding and the
-word, and every window record has its room. -/
+/-- The run at the static region is prepared once its run bounds hold, its start registers fit
+and `2 * H`, `a` and `colL` are bounded by `2 ^ (w + 1)`: the Cartier entry and the sorter fit the
+word, the packed region fits its padding and the word, and every window record has its room. -/
 private theorem region_fits {per C eDir hdrBound c_loc d_loc budget entryT : ℕ}
     (room : tally.Room (w + 1) budget) (hscale : scaled)
     (run : DiagonalRunBounds T i t extra per layout k Wd (w + 1) baseLen m.log2 entryT clock n)
@@ -244,7 +250,8 @@ private theorem region_fits {per C eDir hdrBound c_loc d_loc budget entryT : ℕ
     {regs : Fin rV → ℕ} {adv : AdviceList} {hfit : WriterFits rV (w + 1) n clock}
     (hVert : Fits (w + 1) (PairSweep.checkerVertexCount (augmentedGraphCircuit emit addr sel cmp
       family alu w n clock p ⟨0, regs⟩ adv dst hfit)))
-    (hlen : adv.length = (layout).adviceLen) (hL : colL < 2 ^ (w + 1))
+    (hlen : adv.length = (layout).adviceLen)
+    (hH : 2 * H < 2 ^ (w + 1)) (ha : a ≤ 2 ^ (w + 1)) (hL : colL < 2 ^ (w + 1))
     (hSpan : TorusEntryInput.span c Ie Me (Nat.clog 2 a) ≤ budget)
     (hRes : entryReservation guesses (sd guesses) (U guesses) (se (U guesses)) ≤ budget)
     (hreg : ∀ j, Fits (w + 1) (diagonalStartRegs (w + 1) a H colL layout (callerRegs layout) j)) :
@@ -308,7 +315,7 @@ private theorem region_fits {per C eDir hdrBound c_loc d_loc budget entryT : ℕ
       (Nat.mul_pos (hk.trans_le (T.le_outputBases _ _)) (Nat.two_pow_pos _))).trans
         (Nat.le_add_left ..))))
     hw (by simpa only [diagonalBaseInput, diagonalLayout] using hadm.1) hadm.2 htally harg hgate
-  exact ⟨hreg, hend, hlen', hfits, run, hd, hwin⟩
+  exact ⟨hreg, hH, ha, hL, hend, hlen', hfits, run, hd, hwin⟩
 
 /-- **Preparing the diagonal verifier.** Let the scales of a run satisfy `DiagonalScale` with the
 register count of the admission and a Cartier bank of `rCartier` registers, let the admission be
@@ -357,6 +364,6 @@ theorem diagonal_prepared {per C eDir hdrBound c_loc d_loc budget entryT : ℕ}
     Nat.zero_lt_two.trans_le (T.inputLanes_two_le v.degrees_ne_nil r (k + 1) k.succ_pos)
   exact region_fits e scalar fixed rep checker innerProcessor tally startRow emit addr sel cmp
     family alu n clock p dst R sz topPtr pad graphAdvLen Rc param axes B u S W Ie Me V seed circuit
-    sd se U room hscale run hW hcheck hproc hhead hk hVert hlen hL hSpan hRes hreg
+    sd se U room hscale run hW hcheck hproc hhead hk hVert hlen hH ha hL hSpan hRes hreg
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob
