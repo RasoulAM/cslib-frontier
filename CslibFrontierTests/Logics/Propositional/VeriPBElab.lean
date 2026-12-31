@@ -467,6 +467,92 @@ conclusion NONE;
 end pseudo-Boolean proof;
 " == some .noClaim
 
+/-! ### Guards for `is_deleted`, `deld`/`delc` core checks, and `f N` formula size -/
+
+/-- Whether elaborating `pbp` against OPB text `opb` fails with an error containing `msg`. -/
+def elabFailsWith (opb pbp msg : String) : Bool :=
+  let N := Text.opbNames opb
+  match Text.parseOPBLabelled N opb with
+  | some (I, L) =>
+    match elaborate I.constraints I.objective I.preserved pbp N L with
+    | .ok _ => false
+    | .error e => (e.splitOn msg).length >= 2
+  | none => false
+
+/-- A minimal version 3.0 proof wrapping `body` with header `f {n};` and `conclusion NONE;`. -/
+def bodyProof (n : ℕ) (body : String) : String := s!"pseudo-Boolean proof version 3.0
+f {n};
+{body}
+output NONE;
+conclusion NONE;
+end pseudo-Boolean proof;
+"
+
+-- `is_deleted` accepts never-added constraints and deleted constraints (via `del id`, `deld`, or
+-- `del spec`), and strictly rejects still-live formula, derived, or partially-deleted constraints.
+#guard checkAugmented php32 (bodyProof 5 "is_deleted 1 x1 >= 1 ;") == some .noClaim
+#guard checkAugmented php32
+  (bodyProof 5 "del id 1;\nis_deleted 1 x1 1 x2 >= 1 ;") == some .noClaim
+#guard checkAugmented php32
+  (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\ndeld 6;\nis_deleted 1 ~x1 1 ~x3 >= 1 ;") == some .noClaim
+#guard checkAugmented php32 (bodyProof 5 "is_deleted 1 x1 1 x2 >= 1 ;") == none
+#guard elabFailsWith php32 (bodyProof 5 "is_deleted 1 x1 1 x2 >= 1 ;") "is_deleted: not deleted"
+#guard checkAugmented php32
+  (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\nis_deleted 1 ~x1 1 ~x3 >= 1 ;") == none
+#guard elabFailsWith php32
+  (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\nis_deleted 1 ~x1 1 ~x3 >= 1 ;")
+  "is_deleted: not deleted"
+#guard checkAugmented php32
+  (bodyProof 5
+    "rup 1 ~x1 1 ~x3 >= 1 ;\nrup 1 ~x1 1 ~x3 >= 1 ;\ndel spec 1 ~x1 1 ~x3 >= 1 ;\n\
+    is_deleted 1 ~x1 1 ~x3 >= 1 ;") == none
+#guard elabFailsWith php32
+  (bodyProof 5
+    "rup 1 ~x1 1 ~x3 >= 1 ;\nrup 1 ~x1 1 ~x3 >= 1 ;\ndel spec 1 ~x1 1 ~x3 >= 1 ;\n\
+    is_deleted 1 ~x1 1 ~x3 >= 1 ;")
+  "is_deleted: not deleted"
+#guard checkAugmented php32
+  (bodyProof 5
+    "rup 1 ~x1 1 ~x3 >= 1 ;\nrup 1 ~x1 1 ~x3 >= 1 ;\ndel spec 1 ~x1 1 ~x3 >= 1 ;\n\
+    del spec 1 ~x1 1 ~x3 >= 1 ;\nis_deleted 1 ~x1 1 ~x3 >= 1 ;") == some .noClaim
+
+-- `deld` deletes derived constraints and strictly rejects core constraints (initial, promoted via
+-- `core id`, in mixed lists, or by relative reference); `delc` accepts core and rejects derived.
+#guard checkAugmented php32 (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\ndeld 6;") == some .noClaim
+#guard checkAugmented php32 (bodyProof 5 "delc 1;") == some .noClaim
+#guard checkAugmented php32 (bodyProof 5 "deld 1;") == none
+#guard elabFailsWith php32 (bodyProof 5 "deld 1;") "deld: constraint 1 is a core constraint"
+#guard checkAugmented php32
+  (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\ncore id 6;\ndeld 6;") == none
+#guard elabFailsWith php32
+  (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\ncore id 6;\ndeld 6;")
+  "deld: constraint 6 is a core constraint"
+#guard checkAugmented php32 (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\ndeld 6 1;") == none
+#guard elabFailsWith php32 (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\ndeld 6 1;")
+  "deld: constraint 1 is a core constraint"
+#guard checkAugmented x1Only (bodyProof 1 "deld -1;") == none
+#guard elabFailsWith x1Only (bodyProof 1 "deld -1;") "deld: constraint 1 is a core constraint"
+#guard checkAugmented php32 (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\ndelc 6;") == none
+#guard elabFailsWith php32 (bodyProof 5 "rup 1 ~x1 1 ~x3 >= 1 ;\ndelc 6;")
+  "delc: constraint 6 is a derived constraint"
+
+-- `f N;` verifies that `N` equals the formula constraint count (both OPB and DIMACS), while
+-- omitting the count (`f;`) remains accepted.
+#guard checkAugmented php32 "pseudo-Boolean proof version 3.0\nf;\noutput NONE;\n\
+conclusion NONE;\nend pseudo-Boolean proof;\n" == some .noClaim
+#guard (elaborate [] none none (bodyProof 0 "")).toOption.isSome
+#guard checkAugmented php32 (bodyProof 4 "") == none
+#guard elabFailsWith php32 (bodyProof 4 "") "f 4: the formula has 5 constraints"
+#guard checkAugmented php32 (bodyProof 6 "") == none
+#guard elabFailsWith php32 (bodyProof 6 "") "f 6: the formula has 5 constraints"
+#guard checkAugmented php32 (php32Proof.replace "f 5;" "f 4;") == none
+#guard checkAugmented php32 (php32Proof.replace "f 5;" "f 6;") == none
+#guard match elaborate [] none none (bodyProof 1 "") with
+  | .ok _ => false
+  | .error e => (e.splitOn "f 1: the formula has 0 constraints").length >= 2
+#guard checkAugmentedDIMACS php32cnf (php32cnfProof.replace "f 9;" "f 8;") == none
+#guard checkAugmentedDIMACS php32cnf (php32cnfProof.replace "f 9;" "f 10;") == none
+
 end CslibFrontierTests.Logics.Propositional.VeriPBElab
 end
 
@@ -523,6 +609,8 @@ def isBounds (lb ub : ℤ) : Option Conclusion → Bool
   | _ => false
 
 #guard isBounds 3 3 (checkAugmented tiny tinyLog)
+#guard checkAugmented tiny (tinyLog.replace "f 3\n" "f 2\n") == none
+#guard checkAugmented tiny (tinyLog.replace "f 3\n" "f 4\n") == none
 #guard isBounds 3 3 (checkAugmented tiny (tinyLog.replace "p 2 10 +\n" "p 2 10 + \n"))
 -- With the bound `4`, which the proof does not derive, the log is rejected.
 #guard checkAugmented tiny (tinyLog.replace "BOUNDS 3 3" "BOUNDS 4 4") == none

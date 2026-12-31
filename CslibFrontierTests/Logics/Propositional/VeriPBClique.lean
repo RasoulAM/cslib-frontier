@@ -9,7 +9,8 @@ module
 
 import CslibFrontier.Logics.Propositional.PseudoBoolean.Graph.Clique
 import CslibFrontier.Logics.Propositional.PseudoBoolean.Graph.SubgraphIso
-import Mathlib.Combinatorics.SimpleGraph.CycleGraph
+meta import CslibFrontier.Logics.Propositional.PseudoBoolean.Graph.Clique
+meta import CslibFrontier.Logics.Propositional.PseudoBoolean.Graph.SubgraphIso
 import Mathlib.Combinatorics.SimpleGraph.Hasse
 
 /-! # Tests for VeriPB clique, subgraph isomorphism, and Glasgow solver proofs -/
@@ -112,15 +113,23 @@ open Cslib.Logic.PL Cslib.Logic.PL.VeriPB Cslib.Logic.PL.VeriPB.Text Cslib.Logic
 
 example : parseDIMACSGraph c5Text = some c5 := by decide +kernel
 
--- Comments, blank lines, `p col`, a loop and a repeated edge (in the other direction).
-example : parseDIMACSGraph "c x\n\np col 3 9\nc y\ne 1 1\ne 1 2\n\ne 2 1\n" =
+-- Comments, blank lines, `p col`, a loop and a repeated edge (in the other direction), with
+-- matching declared edge count `3`.
+example : parseDIMACSGraph "c x\n\np col 3 3\nc y\ne 1 1\ne 1 2\n\ne 2 1\n" =
     some ⟨3, [(0, 0), (0, 1), (1, 0)]⟩ := by decide +kernel
--- The edge count of the header is not checked; a graph may have no edges, or no vertices.
-example : parseDIMACSGraph "p edge 2 7" = some ⟨2, []⟩ := by decide +kernel
+-- A graph may have no edges, or no vertices, when the header declares `0` edges.
+example : parseDIMACSGraph "p edge 2 0" = some ⟨2, []⟩ := by decide +kernel
 example : parseDIMACSGraph emptyText = some ⟨0, []⟩ := by decide +kernel
 
--- Rejected: vertices `0` and `n + 1`, no header, an edge before the header, a second header, a
--- malformed edge line and a malformed header.
+-- Rejected: mismatched header edge count (too few or too many edges), vertices `0` and `n + 1`,
+-- no header, an edge before the header, a second header, a malformed edge line and a malformed
+-- header.
+example : parseDIMACSGraph "p edge 3 50\n" = none := by decide +kernel
+example : parseDIMACSGraph "p edge 2 7" = none := by decide +kernel
+example : parseDIMACSGraph "p edge 3 0\ne 1 2\ne 2 3\n" = none := by decide +kernel
+example : parseDIMACSGraph "p edge 3 1\ne 1 2\ne 2 3\n" = none := by decide +kernel
+example : parseDIMACSGraph "c x\n\np col 3 9\nc y\ne 1 1\ne 1 2\n\ne 2 1\n" = none := by
+  decide +kernel
 example : parseDIMACSGraph "p edge 3 1\ne 0 1\n" = none := by decide +kernel
 example : parseDIMACSGraph "p edge 3 1\ne 1 4\n" = none := by decide +kernel
 example : parseDIMACSGraph "c only a comment\n" = none := by decide +kernel
@@ -128,6 +137,23 @@ example : parseDIMACSGraph "e 1 2\np edge 3 1\n" = none := by decide +kernel
 example : parseDIMACSGraph "p edge 3 1\np edge 3 1\n" = none := by decide +kernel
 example : parseDIMACSGraph "p edge 3 1\ne 1 2 3\n" = none := by decide +kernel
 example : parseDIMACSGraph "p cnf 3 1\n" = none := by decide +kernel
+
+section
+set_option linter.hashCommand false
+
+-- Compiled runtime checks for `parseDIMACSGraph` on valid and edge-count-mismatched inputs.
+#guard parseDIMACSGraph c5Text == some c5
+#guard parseDIMACSGraph "c x\n\np col 3 3\nc y\ne 1 1\ne 1 2\n\ne 2 1\n" ==
+  some ⟨3, [(0, 0), (0, 1), (1, 0)]⟩
+#guard parseDIMACSGraph "p edge 2 0" == some ⟨2, []⟩
+#guard parseDIMACSGraph emptyText == some ⟨0, []⟩
+#guard parseDIMACSGraph "p edge 3 50\n" == none
+#guard parseDIMACSGraph "p edge 2 7" == none
+#guard parseDIMACSGraph "p edge 3 0\ne 1 2\ne 2 3\n" == none
+#guard parseDIMACSGraph "p edge 3 1\ne 1 2\ne 2 3\n" == none
+#guard parseDIMACSGraph "c x\n\np col 3 9\nc y\ne 1 1\ne 1 2\n\ne 2 1\n" == none
+
+end
 
 /-! ### The encoding -/
 
@@ -190,9 +216,20 @@ theorem k3p_accepted : checkClique k3pText k3pProof = some (3, 3) := by decide +
 example : ∃ g, parseDIMACSGraph k3pText = some g ∧ g.graph.cliqueNum = 3 :=
   cliqueNum_eq_of_checkClique k3p_accepted
 
--- A proof with another conclusion gives no bounds.
+-- A proof with another conclusion gives no bounds, and a graph with a mismatched header edge count
+-- is rejected even with a valid proof for its edges.
 example : checkClique k3pText "pseudo-Boolean proof version 3.0\nf 2;\noutput NONE;\n\
     conclusion NONE;\nend pseudo-Boolean proof;\n" = none := by decide +kernel
+example : checkClique "p edge 4 5\ne 1 2\ne 2 3\ne 1 3\ne 3 4\n" k3pProof = none := by
+  decide +kernel
+
+section
+set_option linter.hashCommand false
+
+#guard checkClique k3pText k3pProof == some (3, 3)
+#guard checkClique "p edge 4 5\ne 1 2\ne 2 3\ne 1 3\ne 3 4\n" k3pProof == none
+
+end
 
 /-! ### Boundaries -/
 
@@ -255,6 +292,9 @@ example : (⟨2, [[1]]⟩ : LADGraph).graph.Adj 1 0 := by decide
 example {s : String} {g : LADGraph} (h : parseLAD s = some g) (u v : Fin g.n)
     (huv : g.graph.Adj u v) : v ∈ g.nbrs.getD u.val [] :=
   (adj_iff_of_parseLAD h u v).1 huv
+example {s : String} {g : LADGraph} (h : parseLAD s = some g) (u : Fin g.n) :
+    (g.nbrs.getD u.val []).Nodup :=
+  nodup_nbrs_of_parseLAD h u
 
 -- `p3` has the same simple graph as Mathlib's path.
 example : p3.graph = SimpleGraph.pathGraph 3 := by
@@ -371,12 +411,11 @@ def k3Text : String := "3\n2 1 2\n2 0 2\n2 0 1\n"
 example : parseLAD k2Text = some ⟨2, [[1], [0]]⟩ := by decide +kernel
 example : parseLAD p3Text = some ⟨3, [[1], [0, 2], [1]]⟩ := by decide +kernel
 
--- Accepted: no final newline; spaces, tabs and carriage returns; leading zeros; a repeated
--- neighbour; fewer vertex lines than vertices; no vertex at all.
+-- Accepted: no final newline; spaces, tabs and carriage returns; leading zeros; fewer vertex lines
+-- than vertices; no vertex at all.
 example : parseLAD "2\n1 1\n1 0" = some ⟨2, [[1], [0]]⟩ := by decide +kernel
 example : parseLAD "  2 \n\t1  1\r\n1 0\n" = some ⟨2, [[1], [0]]⟩ := by decide +kernel
 example : parseLAD "02\n1 01\n1 0\n" = some ⟨2, [[1], [0]]⟩ := by decide +kernel
-example : parseLAD "2\n2 1 1\n1 0\n" = some ⟨2, [[1, 1], [0]]⟩ := by decide +kernel
 example : parseLAD "3\n1 1\n1 0\n" = some ⟨3, [[1], [0]]⟩ := by decide +kernel
 example : parseLAD "0\n" = some ⟨0, []⟩ := by decide +kernel
 
@@ -393,8 +432,28 @@ example : parseLAD "2 0\n1 1\n1 0\n" = none := by decide +kernel
 example : parseLAD "2\n1 1_0\n1 0\n" = none := by decide +kernel
 example : parseLAD "" = none := by decide +kernel
 
--- Rejected here, accepted by CakePB: the loop on `0`.
+-- Rejected here, accepted by CakePB: loops and duplicate neighbours in an adjacency list.
 example : parseLAD "2\n2 0 1\n1 0\n" = none := by decide +kernel
+example : parseLAD "2\n2 1 1\n1 0\n" = none := by decide +kernel
+example : parseLAD "2\n5 1 1 1 1 1\n1 0\n" = none := by decide +kernel
+example : parseLAD "3\n1 1\n3 0 2 0\n1 1\n" = none := by decide +kernel
+example : parseLAD "2\n1 1\n2 0 0\n" = none := by decide +kernel
+
+section
+set_option linter.hashCommand false
+
+-- Compiled runtime checks for `parseLAD` on valid and duplicate-neighbour / loop inputs.
+#guard parseLAD k2Text == some ⟨2, [[1], [0]]⟩
+#guard parseLAD p3Text == some ⟨3, [[1], [0, 2], [1]]⟩
+#guard parseLAD "3\n1 1\n1 0\n" == some ⟨3, [[1], [0]]⟩
+#guard parseLAD "0\n" == some ⟨0, []⟩
+#guard parseLAD "2\n2 1 1\n1 0\n" == none
+#guard parseLAD "2\n5 1 1 1 1 1\n1 0\n" == none
+#guard parseLAD "3\n1 1\n3 0 2 0\n1 1\n" == none
+#guard parseLAD "2\n1 1\n2 0 0\n" == none
+#guard parseLAD "2\n2 0 1\n1 0\n" == none
+
+end
 
 /-! ### The encoding -/
 
@@ -513,8 +572,18 @@ example : checkSubgraphIso k2Text p3Text "pseudo-Boolean proof version 3.0\nf 13
 example : checkSubgraphIso k2Text p3Text k2e2Proof = none := by decide +kernel
 
 -- A text the reader rejects gives no answer, even with a proof that would be accepted for the
--- graph with its loop dropped.
+-- graph with its loop or duplicate neighbour dropped.
 example : checkSubgraphIso "2\n2 0 1\n1 0\n" p3Text k2p3Proof = none := by decide +kernel
+example : checkSubgraphIso "2\n2 1 1\n1 0\n" p3Text k2p3Proof = none := by decide +kernel
+
+section
+set_option linter.hashCommand false
+
+#guard checkSubgraphIso k2Text p3Text k2p3Proof == some true
+#guard checkSubgraphIso "2\n2 1 1\n1 0\n" p3Text k2p3Proof == none
+#guard checkSubgraphIso "2\n5 1 1 1 1 1\n1 0\n" p3Text k2p3Proof == none
+
+end
 
 end CslibFrontierTests.Logics.Propositional.VeriPBSubgraphIsoDecide
 end
