@@ -30,13 +30,15 @@ the same updates but returns only the last row with nonzero remainder.
 ## Main results
 
 * `bezout` and `degree_identity` give the Bézout and degree identities.
-* `exists_approximation` recovers reduced solutions up to a common nonzero scalar.
-* `existsUnique_crossing` and `approximation_at_half` justify stopping at half the
-  degree of the modulus, including for odd degrees and a zero numerator.
+* `exists_mul_approximation` writes every solution of small degree as a multiple of a row, and
+  `exists_approximation` recovers reduced solutions up to a common nonzero scalar.
+* `approximation_at_cutoff` recovers them at any admissible cutoff. `approximation_at_half`
+  is the cutoff at half the degree of the modulus, including odd degrees and a zero numerator.
 
 ## References
 
-* [Roth2006], §6.4, Figure 6.1, Lemma 6.2 and Propositions 6.3–6.4, pp. 191–194.
+* [Roth2006], §6.4, Figure 6.1, Lemma 6.2 and Propositions 6.3–6.4, pp. 191–194, and
+  Problem 6.10, p. 207.
 -/
 
 public section
@@ -207,6 +209,83 @@ theorem sum_degree_drop_le (hab : b.degree < a.degree) (hi : (row a b i).r ≠ 0
   have := degree_drop hab hi
   omega
 
+/-- The two coefficients of every row are coprime, also after the remainder vanishes. -/
+private theorem isCoprime_coefficients (a b : F[X]) (i : ℕ) :
+    IsCoprime (row a b i).s (row a b i).t := by
+  have bez {x y z w : F[X]} (h : IsUnit (x * w - z * y)) : IsCoprime x y := by
+    obtain ⟨u, hu⟩ := h
+    refine ⟨↑u⁻¹ * w, -(↑u⁻¹ * z), ?_⟩
+    linear_combination u.inv_mul - (↑u⁻¹ : F[X]) * hu
+  suffices h : IsUnit ((row a b i).s * (row a b (i + 1)).t -
+      (row a b (i + 1)).s * (row a b i).t) ∨ IsCoprime (row a b i).s (row a b i).t ∧
+        (row a b (i + 1)).r = 0 ∧ row a b i = row a b (i + 1) by
+    exact h.elim bez And.left
+  induction i with
+  | zero => left; simp [row]
+  | succ i ih =>
+    by_cases h0 : (row a b (i + 1)).r = 0
+    · right
+      have he : row a b (i + 1 + 1) = row a b (i + 1) := by rw [row]; simp [h0]
+      rw [he]
+      refine ⟨?_, h0, rfl⟩
+      rcases ih with h | h
+      · exact bez (w := -(row a b i).t) (z := -(row a b i).s) (by convert h using 1; ring)
+      · exact h.2.2 ▸ h.1
+    · left
+      rcases ih with h | h
+      · have hs : (row a b (i + 1 + 1)) = ⟨(row a b i).r % (row a b (i + 1)).r,
+            (row a b i).s - (row a b i).r / (row a b (i + 1)).r * (row a b (i + 1)).s,
+            (row a b i).t - (row a b i).r / (row a b (i + 1)).r * (row a b (i + 1)).t⟩ := by
+          rw [row]; simp [h0]
+        rw [hs]
+        convert h.neg using 1
+        ring
+      · exact (h0 h.2.1).elim
+
+/-- [Roth2006], Problem 6.10, p. 207. Without coprimality, every solution of small degree is a
+common polynomial multiple of one row. The hypothesis `hab` is the convention of Figure 6.1.
+The hypothesis `hra` follows from `hs` when `t ≠ 0`. It is
+needed, since `t = 0` and `r = a` satisfy the other conditions. -/
+theorem exists_mul_approximation (hab : b.degree < a.degree) (hra : r.degree < a.degree)
+    (hs : t.degree + r.degree < a.degree) (hd : a ∣ t * b - r) :
+    ∃ i, (row a b (i + 1)).r.degree ≤ r.degree ∧ r.degree < (row a b i).r.degree ∧
+      ∃ c : F[X], t = c * (row a b (i + 1)).t ∧ r = c * (row a b (i + 1)).r := by
+  obtain ⟨i, hle, hlt⟩ : ∃ i, (row a b (i + 1)).r.degree ≤ r.degree ∧
+      r.degree < (row a b i).r.degree := by
+    by_cases hr : r = 0
+    · obtain ⟨i, hi, hi'⟩ := (existsUnique_crossing hab (Nat.zero_le _)).exists
+      refine ⟨i, ?_, ?_⟩
+      · have h0 : (row a b (i + 1)).r = 0 := by
+          by_contra h0
+          exact (zero_le_degree_iff.mpr h0).not_gt (by simpa using hi)
+        rw [h0, degree_zero]; exact bot_le
+      · rw [hr, degree_zero]; exact (WithBot.bot_lt_coe 0).trans_le hi'
+    · obtain ⟨i, hlo, hhi⟩ :=
+        (existsUnique_crossing hab (Nat.succ_le_of_lt (natDegree_lt_natDegree hr hra))).exists
+      refine ⟨i, ?_, (degree_eq_natDegree hr).trans_lt
+        ((WithBot.coe_lt_coe.mpr (Nat.lt_succ_self _)).trans_le hhi)⟩
+      rw [degree_eq_natDegree hr]
+      exact degree_le_of_natDegree_le (natDegree_le_pred_of_degree_lt hlo)
+  refine ⟨i, hle, hlt, ?_⟩
+  obtain ⟨he, ht'⟩ := degree_identity hab (ne_zero_of_degree_gt hlt)
+  obtain ⟨s, hs'⟩ := hd
+  have hcross : t * (row a b (i + 1)).r = (row a b (i + 1)).t * r := by
+    apply sub_eq_zero.mp
+    apply eq_zero_of_dvd_of_degree_lt (p := a)
+    · refine ⟨t * (row a b (i + 1)).s + (row a b (i + 1)).t * s, ?_⟩
+      linear_combination -t * bezout a b (i + 1) + (row a b (i + 1)).t * hs'
+    · apply (degree_sub_le _ _).trans_lt
+      rw [degree_mul, degree_mul]
+      exact max_lt ((add_le_add_right hle _).trans_lt hs)
+        ((WithBot.add_lt_add_left (ne_bot_of_gt ht') hlt).trans_eq he)
+  have hcoef : t * (row a b (i + 1)).s = (row a b (i + 1)).t * -s := by
+    apply mul_right_cancel₀ (ne_zero_of_degree_gt hab)
+    linear_combination t * bezout a b (i + 1) + hcross - (row a b (i + 1)).t * hs'
+  obtain ⟨c, hc⟩ := (isCoprime_coefficients a b (i + 1)).symm.dvd_of_dvd_mul_right
+    (Dvd.intro _ hcoef.symm)
+  refine ⟨c, by rw [hc, mul_comm], mul_left_cancel₀ (ne_zero_of_degree_gt ht') ?_⟩
+  rw [← hcross, hc]; ring
+
 /-- [Roth2006], Proposition 6.3, pp. 192–193, including the zero numerator case on
 p. 193. Coprimality, the strict sum of degrees and divisibility are (C1)–(C3).
 The index also satisfies the two inequalities of (6.14). -/
@@ -214,57 +293,21 @@ theorem exists_approximation (hab : b.degree < a.degree) (ht : t ≠ 0) (hc : Is
     (hs : t.degree + r.degree < a.degree) (hd : a ∣ t * b - r) :
     ∃ i, (row a b (i + 1)).r.degree ≤ r.degree ∧ r.degree < (row a b i).r.degree ∧
       ∃ c : F, c ≠ 0 ∧ t = C c * (row a b (i + 1)).t ∧ r = C c * (row a b (i + 1)).r := by
-  by_cases hr : r = 0
-  · subst r
-    rw [sub_zero] at hd
-    have hu := isCoprime_zero_right.mp hc
-    have hb := eq_zero_of_dvd_of_degree_lt (hu.dvd_mul_left.mp hd) hab
-    obtain ⟨c, hc, he⟩ := Polynomial.isUnit_iff.mp hu
-    subst b
-    exact ⟨0, le_rfl, hab, c, hc.ne_zero, by simpa [row] using he.symm, by simp [row]⟩
   have hra : r.degree < a.degree := by
-    rw [← degree_mul, mul_comm] at hs
-    exact (degree_le_mul_left r ht).trans_lt hs
-  obtain ⟨i, hlo, hhi⟩ :=
-    (existsUnique_crossing hab (Nat.succ_le_of_lt (natDegree_lt_natDegree hr hra))).exists
-  have hle : (row a b (i + 1)).r.degree ≤ r.degree := by
-    rw [degree_eq_natDegree hr]
-    exact degree_le_of_natDegree_le (natDegree_le_pred_of_degree_lt hlo)
-  have hlt : r.degree < (row a b i).r.degree :=
-    (degree_eq_natDegree hr).trans_lt ((WithBot.coe_lt_coe.mpr (Nat.lt_succ_self _)).trans_le hhi)
-  refine ⟨i, hle, hlt, ?_⟩
-  obtain ⟨he, ht'⟩ := degree_identity hab (ne_zero_of_degree_gt hlt)
-  have hcross : t * (row a b (i + 1)).r = (row a b (i + 1)).t * r := by
-    apply sub_eq_zero.mp
-    apply eq_zero_of_dvd_of_degree_lt (p := a)
-    · obtain ⟨s, hs⟩ := hd
-      refine ⟨t * (row a b (i + 1)).s + (row a b (i + 1)).t * s, ?_⟩
-      linear_combination -t * bezout a b (i + 1) + (row a b (i + 1)).t * hs
-    · apply (degree_sub_le _ _).trans_lt
-      rw [degree_mul, degree_mul]
-      exact max_lt ((add_le_add_right hle _).trans_lt hs)
-        ((WithBot.add_lt_add_left (ne_bot_of_gt ht') hlt).trans_eq he)
-  have hne : (row a b (i + 1)).r ≠ 0 :=
-    right_ne_zero_of_mul (hcross ▸ mul_ne_zero (ne_zero_of_degree_gt ht') hr)
-  have hdvd : r ∣ (row a b (i + 1)).r :=
-    hc.symm.dvd_of_dvd_mul_left (hcross.symm ▸ dvd_mul_left r _)
-  obtain ⟨u, hu⟩ := (associated_of_dvd_of_natDegree_le hdvd hne (natDegree_le_natDegree hle)).symm
-  obtain ⟨c, hcu, hce⟩ := Polynomial.isUnit_iff.mp u.isUnit
-  have hcr : r = C c * (row a b (i + 1)).r := by rw [hce, mul_comm, hu]
-  refine ⟨c, hcu.ne_zero, mul_right_cancel₀ hne ?_, hcr⟩
-  rw [hcross, hcr, mul_left_comm, mul_assoc]
+    have h := hs
+    rw [← degree_mul, mul_comm] at h
+    exact (degree_le_mul_left r ht).trans_lt h
+  obtain ⟨i, hle, hlt, c, hct, hcr⟩ := exists_mul_approximation hab hra hs hd
+  obtain ⟨u, hu, rfl⟩ := Polynomial.isUnit_iff.mp
+    (hc.isUnit_of_dvd' (hct ▸ dvd_mul_right _ _) (hcr ▸ dvd_mul_right _ _))
+  exact ⟨i, hle, hlt, u, hu.ne_zero, hct, hcr⟩
 
-/-- [Roth2006], Proposition 6.4, pp. 193–194. The half-degree inequalities mean
-`deg t ≤ ⌊deg a / 2⌋` and `deg r < ⌈deg a / 2⌉`. The unique crossing given by
-`existsUnique_crossing` and selected by `stopIndex_spec` recovers both polynomials.
-The result includes the zero numerator. -/
-theorem approximation_at_half (hab : b.degree < a.degree) (hc : IsCoprime t r)
-    (hd : a ∣ t * b - r) (htd : t.natDegree ≤ a.natDegree / 2)
-    (hrd : r.degree < ↑((a.natDegree + 1) / 2)) :
-    ∃ c : F, c ≠ 0 ∧
-      t = C c * (row a b (stopIndex a b ((a.natDegree + 1) / 2) + 1)).t ∧
-      r = C c * (row a b (stopIndex a b ((a.natDegree + 1) / 2) + 1)).r := by
-  set k := (a.natDegree + 1) / 2
+/-- Stop at any cutoff `k` with `deg t + k ≤ deg a` and `deg r < k`. The row selected by
+`stopIndex_spec` recovers both polynomials, including a zero numerator. -/
+theorem approximation_at_cutoff (hab : b.degree < a.degree) (hc : IsCoprime t r)
+    (hd : a ∣ t * b - r) (htd : t.natDegree + k ≤ a.natDegree) (hrd : r.degree < ↑k) :
+    ∃ c : F, c ≠ 0 ∧ t = C c * (row a b (stopIndex a b k + 1)).t ∧
+      r = C c * (row a b (stopIndex a b k + 1)).r := by
   have hk : k ≤ a.natDegree := by omega
   have ht : t ≠ 0 := by
     rintro rfl
@@ -276,7 +319,7 @@ theorem approximation_at_half (hab : b.degree < a.degree) (hc : IsCoprime t r)
     apply (WithBot.add_lt_add_left (degree_ne_bot.mpr ht) hrd).trans_le
     rw [degree_eq_natDegree ht, degree_eq_natDegree (ne_zero_of_degree_gt hab),
       ← Nat.cast_add, Nat.cast_le]
-    omega
+    exact htd
   obtain ⟨i, _, hprev, c, hc, hct, hcr⟩ := exists_approximation hab ht hc hs hd
   have hlt : (row a b (i + 1)).r.degree < ↑k := by
     rwa [hcr, degree_C_mul hc] at hrd
@@ -288,6 +331,18 @@ theorem approximation_at_half (hab : b.degree < a.degree) (hc : IsCoprime t r)
     omega
   rw [(existsUnique_crossing hab hk).unique (stopIndex_spec hab hk) ⟨hlt, hge⟩]
   exact ⟨c, hc, hct, hcr⟩
+
+/-- [Roth2006], Proposition 6.4, pp. 193–194. The half-degree inequalities mean
+`deg t ≤ ⌊deg a / 2⌋` and `deg r < ⌈deg a / 2⌉`. The unique crossing given by
+`existsUnique_crossing` and selected by `stopIndex_spec` recovers both polynomials.
+The result includes the zero numerator. -/
+theorem approximation_at_half (hab : b.degree < a.degree) (hc : IsCoprime t r)
+    (hd : a ∣ t * b - r) (htd : t.natDegree ≤ a.natDegree / 2)
+    (hrd : r.degree < ↑((a.natDegree + 1) / 2)) :
+    ∃ c : F, c ≠ 0 ∧
+      t = C c * (row a b (stopIndex a b ((a.natDegree + 1) / 2) + 1)).t ∧
+      r = C c * (row a b (stopIndex a b ((a.natDegree + 1) / 2) + 1)).r :=
+  approximation_at_cutoff hab hc hd (by omega) hrd
 
 -- Equality at the cutoff continues the loop. A zero remainder stops it even at cutoff zero.
 private example {k : ℕ} (hk : k ≤ 2) : stopIndex (X ^ 3 : F[X]) (X ^ 2) k = 1 := by

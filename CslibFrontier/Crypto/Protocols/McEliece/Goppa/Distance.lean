@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Data.Code.Basic
 public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.FieldTheory.Perfect
 public import Mathlib.RingTheory.AdjoinRoot
+import CslibFrontier.Foundations.Algebra.Polynomial.CharTwo
 import CslibFrontier.Foundations.Data.Code.Linear
 import CslibFrontier.Foundations.Data.Code.SyndromeDecoding
 import Mathlib.Algebra.CharP.Algebra
@@ -27,7 +28,8 @@ characteristic-`2` fields [MacWilliamsSloane1977], establishes unique bounded-di
 decoding up to weight `t`, and provides two concrete defensive counterexamples certifying sharpness
 of both the decoding radius and the square-freeness hypothesis:
 
-1. **Characteristic-2 derivative doubling (`derivative_derivative_eq_zero`,
+1. **Characteristic-2 derivative doubling
+   (`Cslib.ForMathlib.Polynomial.derivative_derivative_eq_zero`,
    `sq_dvd_derivative_of_dvd_of_separable`)**: over any commutative ring of characteristic `2`, the
    second formal derivative vanishes identically (`derivative (derivative p) = 0`). Consequently,
    if `g` is separable (`IsCoprime g (derivative g)`) and `g ∣ derivative p`, differentiating
@@ -84,23 +86,6 @@ open Polynomial Finset Cslib.Code
 
 /-! ### Characteristic-2 derivative doubling -/
 
-/-- Over any commutative ring of characteristic `2`, the second formal derivative of every
-polynomial vanishes identically. -/
-theorem derivative_derivative_eq_zero {R : Type*} [CommRing R] [CharP R 2] (p : R[X]) :
-    derivative (derivative p) = 0 := by
-  ext k
-  simp only [Polynomial.coeff_derivative, Polynomial.coeff_zero]
-  have heven : 2 ∣ (k + 1) * (k + 2) :=
-    even_iff_two_dvd.mp (Nat.even_mul_succ_self (k + 1))
-  have hcast : (((k + 1) * (k + 2) : ℕ) : R) = 0 :=
-    (CharP.cast_eq_zero_iff R 2 _).mpr heven
-  calc
-    p.coeff (k + 1 + 1) * ((k + 1 : ℕ) + 1 : R) * ((k : R) + 1)
-        = p.coeff (k + 1 + 1) * (((k + 1) * (k + 2) : ℕ) : R) := by
-          push_cast
-          ring
-    _ = 0 := by rw [hcast, mul_zero]
-
 /-- **Characteristic-2 separable divisor doubling**: if `g` is separable over a characteristic-`2`
 field and `g ∣ derivative p`, then `g ^ 2 ∣ derivative p`. -/
 theorem sq_dvd_derivative_of_dvd_of_separable {F : Type*} [Field F] [CharP F 2]
@@ -108,7 +93,8 @@ theorem sq_dvd_derivative_of_dvd_of_separable {F : Type*} [Field F] [CharP F 2]
     g ^ 2 ∣ derivative p := by
   obtain ⟨q, hq⟩ := hdvd
   have hzero : derivative g * q + g * derivative q = 0 := by
-    rw [← Polynomial.derivative_mul, ← hq, derivative_derivative_eq_zero]
+    rw [← Polynomial.derivative_mul, ← hq,
+      Cslib.ForMathlib.Polynomial.derivative_derivative_eq_zero]
   have hdvd_mul : g ∣ derivative g * q := by
     refine ⟨-derivative q, ?_⟩
     have heq := eq_neg_of_add_eq_zero_left hzero

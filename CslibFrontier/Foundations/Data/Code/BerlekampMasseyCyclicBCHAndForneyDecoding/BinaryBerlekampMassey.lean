@@ -331,10 +331,7 @@ theorem binaryBerlekampMasseyRun_eq_locator [CharP F 2] {n : ℕ} (loc : Fin n �
   rw [binaryBerlekampMasseyRun_congr hsyn]
   have hrel : ∀ j < t, (∑ i, (c + e) i * loc i ^ (1 + (2 * j + 1))) =
       (∑ i, (c + e) i * loc i ^ (1 + j)) ^ 2 := fun j _ => by
-    rw [CharTwo.sum_sq]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [mul_pow, hbin, ← pow_mul]
-    ring
+    rw [← sum_mul_pow_two_mul hbin, show 1 + (2 * j + 1) = 2 * (1 + j) by ring]
   rw [binaryBerlekampMasseyRun_eq hrel]
   obtain ⟨h1, h2, -⟩ :=
     berlekampMassey_eq_locator_evaluator loc hloc_ne hloc_inj 1 t hc he fun _ _ => rfl

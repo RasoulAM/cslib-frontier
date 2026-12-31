@@ -11,6 +11,8 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.BerlekampMassey
 public import Mathlib.Algebra.Polynomial.FieldDivision
 import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
+import CslibFrontier.Foundations.Data.Polynomial.RationalReconstruction
+import Mathlib.Tactic.LinearCombination
 
 /-!
 # Polynomial recurrences and Berlekamp–Massey synthesis
@@ -27,7 +29,8 @@ in the update is explicit as `DecidableEq F`, which exists classically for every
 ## Main results
 
 * `RecurrencePair.IsMinimal.isCoprime` and `RecurrencePair.IsMinimal.lt_order_of_ne`
-  give coprimality and uniqueness through half the prefix length.
+  give coprimality and uniqueness through half the prefix length. The second follows from
+  `RecurrencePair.IsRecurrence.eq_of_order_add_le` for any two coprime recurrences.
 * `RecurrencePair.minimum_order_lower_bound` gives the initial order, monotonicity and the
   lower bound when any minimizer fails to extend.
 * `RecurrencePair.IsMinimal.order_eq_length` identifies minimum order with LFSR length.
@@ -308,28 +311,51 @@ theorem run_order_succ (b : F[X]) (i : ℕ) :
   exact (order_update_eq hp he hq hbound).2
 
 omit [DecidableEq F] in
+/-- Two coprime recurrences whose orders sum to at most the prefix length are equal. -/
+theorem IsRecurrence.eq_of_order_add_le (hp : P.IsRecurrence b n) (hq : Q.IsRecurrence b n)
+    (hcp : IsCoprime P.σ P.ω) (hcq : IsCoprime Q.σ Q.ω) (h : P.order + Q.order ≤ n) :
+    P = Q := by
+  have hdeg (P Q : RecurrencePair F) (h : P.order + Q.order ≤ n) :
+      (P.σ * Q.ω).degree < n := by
+    by_cases h0 : P.σ * Q.ω = 0
+    · rw [h0, degree_zero]; exact WithBot.bot_lt_coe _
+    have h1 := left_ne_zero_of_mul h0
+    have h2 := right_ne_zero_of_mul h0
+    have h3 : P.σ.natDegree ≤ P.order := le_max_left _ _
+    have h4 : (X * Q.ω).natDegree ≤ Q.order := le_max_right _ _
+    rw [natDegree_X_mul h2] at h4
+    rw [← natDegree_lt_iff_degree_lt h0, natDegree_mul h1 h2]
+    omega
+  have hcross : P.σ * Q.ω = Q.σ * P.ω := by
+    have h1 := hdeg P Q h
+    have h2 := hdeg Q P (by omega)
+    rw [← degree_X_pow (R := F), degree_mul, add_comm] at h1 h2
+    have := Cslib.ForMathlib.Polynomial.PolyRat.mul_eq_mul_of_dvd_sub_of_degree_lt
+      (p := ⟨P.ω, P.σ⟩) (q := ⟨Q.ω, Q.σ⟩) (dvd_sub_comm.mp hp.2) (dvd_sub_comm.mp hq.2) h2 h1
+    linear_combination -this
+  have h1 : P.σ ∣ Q.σ := hcp.dvd_of_dvd_mul_right (hcross ▸ dvd_mul_right _ _)
+  have h2 : Q.σ ∣ P.σ := hcq.dvd_of_dvd_mul_right (hcross ▸ dvd_mul_right _ _)
+  have hne : P.σ ≠ 0 := fun e => by simpa [e] using hp.1
+  obtain ⟨c, hc⟩ := h1
+  have hu : IsUnit c := by
+    obtain ⟨d, hd⟩ := h2
+    refine IsUnit.of_mul_eq_one d (mul_left_cancel₀ hne ?_)
+    rw [← mul_assoc, ← hc, ← hd, mul_one]
+  obtain ⟨u, -, rfl⟩ := Polynomial.isUnit_iff.mp hu
+  have h1 : u = 1 := by
+    have := hq.1
+    rwa [hc, mul_coeff_zero, hp.1, coeff_C_zero, one_mul] at this
+  have hσ : Q.σ = P.σ := by rw [hc, h1, map_one, mul_one]
+  exact RecurrencePair.ext hσ.symm (mul_left_cancel₀ hne (by rw [hcross, hσ]))
+
+omit [DecidableEq F] in
 /-- [Roth2006], Proposition 6.6(ii), p. 197. If twice the minimum order is at most
 the prefix length, every other recurrence has strictly larger order. -/
 theorem IsMinimal.lt_order_of_ne (h : P.IsMinimal b n) (hshort : 2 * P.order ≤ n)
     (hq : Q.IsRecurrence b n) (hne : Q ≠ P) : P.order < Q.order := by
-  classical
   by_contra! hle
-  have he := h.order_eq_length
-  have heq := (le_antisymm hle (h.2 _ hq)).trans he
-  have hu := (berlekampMasseyLFSR_unique_iff b.coeff n).mpr (he ▸ hshort)
-  have hσ : Q.σ = P.σ := by
-    ext j
-    exact (hu _ heq hq.generates j).trans (hu _ he h.1.generates j).symm
-  apply hne
-  refine RecurrencePair.ext hσ ?_
-  ext j
-  by_cases hj : j < n
-  · have h₁ := X_pow_dvd_iff.mp hq.2 j hj
-    have h₂ := X_pow_dvd_iff.mp h.1.2 j hj
-    rw [hσ, coeff_sub, sub_eq_zero] at h₁
-    rw [coeff_sub, sub_eq_zero] at h₂
-    exact h₁.symm.trans h₂
-  rw [coeff_ω_eq_zero (P := P) (by omega), coeff_ω_eq_zero (P := Q) (by omega)]
+  have hQ : Q.IsMinimal b n := ⟨hq, fun R hR => hle.trans (h.2 R hR)⟩
+  exact hne (hq.eq_of_order_add_le h.1 hQ.isCoprime h.isCoprime (by omega))
 
 -- The initial comparison leaves the connection polynomial unchanged at the first jump.
 private example (F : Type*) [Field F] [DecidableEq F] :

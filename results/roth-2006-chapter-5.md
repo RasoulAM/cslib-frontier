@@ -86,10 +86,11 @@ gives the weight-one word when exactly one multiplier has nonzero trace.
 
 `orthogonal_alternantCode_comp` gives the dual of a non-extended normalized primitive
 alternant code as a punctured code, and `orthogonal_alternantCode_narrow_eq_shortenLinear`
-gives the narrow-sense dual as a shortened code (p. 181). `goppaCode_eq_alternantCode`
-identifies binary Goppa codes as alternant codes with multipliers `1 / g(αᵢ)` (p. 182). Over
-any base field, `mem_alternantCode_iff_residueCheck_eq_zero` gives the syndrome test for the
-alternant code with these multipliers.
+gives the narrow-sense dual as a shortened code (p. 181).
+`Cslib.Crypto.Protocols.McEliece.Goppa.goppaCode_eq_alternantCode` identifies binary Goppa
+codes as alternant codes with multipliers `1 / g(αᵢ)` (p. 182). Over any base field,
+`mem_alternantCode_iff_residueCheck_eq_zero` gives the syndrome test for the alternant code
+with these multipliers.
 
 These remarks in the notes have no Lean statement: the cited theorem that finding the minimum
 distance of a code is NP-complete (p. 177), the operation counts cited for fast

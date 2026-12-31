@@ -16,6 +16,8 @@ import CslibFrontier.Foundations.Data.Code.CyclicReedSolomon
 import CslibFrontier.Foundations.Data.Code.DoubleErrorDecoding
 import CslibFrontier.Foundations.Data.Code.ErasureDistance
 import CslibFrontier.Foundations.Data.Code.ExtendedGRSSystematic
+import CslibFrontier.Foundations.Data.Code.GRSBinaryErrors
+import CslibFrontier.Foundations.Data.Code.GRSErrorErasureEuclid
 import CslibFrontier.Foundations.Data.Code.GeneratorMatrix
 import CslibFrontier.Foundations.Data.Code.Hadamard
 import CslibFrontier.Foundations.Data.Code.HammingBound
@@ -66,8 +68,10 @@ at that length and dimension; the bound of `16` words on a binary code of length
 minimum distance `4`, from the Hamming bound at length `7` through the parity extension; the
 decoder for two errors on a code of length `15`, its failure on three errors, and its need for
 distinct nonzero locators; a binary code of length `105`, dimension `44` and distance at least `15`
-by concatenation over `GF(16)`; a systematic row with infinity as its information locator; and an
-irreducible quadratic and the roots of `X ^ 2 ^ n - X` over `GF(2)`.
+by concatenation over `GF(16)`; the syndrome, locator and evaluator of two errors over `GF(16)`;
+an error and an erasure located by Euclid's algorithm over `ZMod 7`; a systematic row with
+infinity as its information locator; and an irreducible quadratic and the roots of
+`X ^ 2 ^ n - X` over `GF(2)`.
 -/
 
 namespace CslibFrontierTests.Code
@@ -639,9 +643,10 @@ example :
     intro j hj
     interval_cases j <;> decide +kernel
   have hd : hammingDist w loc = 3 := by decide +kernel
-  exact ⟨hd, (bchSyndromePrefix_eq_zero_iff hn hi hc hd.le).not.mpr (by decide +kernel),
+  exact ⟨hd, (bchSyndromePrefix_eq_zero_iff (fun i _ => .inl (hn i)) hi.injOn hc hd.le).not.mpr
+      (by decide +kernel),
     by decide +kernel,
-    by rw [(bchSyndromePrefix_eq_zero_iff hn hi hc (w := loc) (by simp)).mpr rfl]
+    by rw [(bchSyndromePrefix_eq_zero_iff (w := loc) (by simp) hi.injOn hc (by simp)).mpr rfl]
        simp [bchSyndromePrefix]⟩
 
 section BinaryRoots
@@ -1193,5 +1198,104 @@ example : ∃ (x : Fin 1 → ZMod 5) (y : Fin 0 → ZMod 5) (s : Fin 1 → ZMod 
   exact ⟨x, y, s, t, u, hu, h⟩
 
 end RothChapterFive
+
+section RothChapterSix
+
+open Polynomial Finset BerlekampMasseyBCHForney
+
+/-- Roth, Problem 6.2, with `a` a root of `X ^ 4 + X + 1`. The received word `y` and the word `e` of
+weight two have the same four syndrome entries, so `e` is the error, and its locator and evaluator
+are as shown. -/
+example {F : Type*} [Field F] [DecidableEq F] [CharP F 2] {a : F} (ha : a ^ 4 = 1 + a) :
+    let x : Fin 15 → F := fun i => a ^ (i : ℕ)
+    let y : Fin 15 → F := ![a, a, a ^ 2, a ^ 2, a ^ 4, a ^ 5, a ^ 6, a ^ 7, a ^ 8, a ^ 9, a ^ 10,
+      a ^ 11, a ^ 12, a ^ 13, a ^ 14]
+    let e : Fin 15 → F := Pi.single 0 (1 + a) + Pi.single 3 (a ^ 2 + a ^ 3)
+    let S : Fin 4 → F := ![1 + a + a ^ 2 + a ^ 3, 1 + a ^ 3, a ^ 2 + a ^ 3, a]
+    (∀ j : Fin 4, ∑ i, y i * x i ^ (j : ℕ) = S j ∧ ∑ i, e i * x i ^ (j : ℕ) = S j) ∧
+      grsErrorPair x 1 e =
+        ⟨1 + C (1 + a ^ 3) * X + C (a ^ 3) * X ^ 2,
+          C (1 + a + a ^ 2 + a ^ 3) + C (1 + a + a ^ 2) * X⟩ := by
+  intro x y e S
+  have h2 : (2 : F) = 0 := CharTwo.two_eq_zero
+  have h5 : a ^ 5 = a + a ^ 2 := by linear_combination a * ha
+  have h6 : a ^ 6 = a ^ 2 + a ^ 3 := by linear_combination a ^ 2 * ha
+  have h7 : a ^ 7 = 1 + a + a ^ 3 := by linear_combination (a ^ 3 + 1) * ha
+  have h8 : a ^ 8 = 1 + a ^ 2 := by linear_combination a * h7 + ha + a * h2
+  have h9 : a ^ 9 = a + a ^ 3 := by linear_combination a * h8
+  have h10 : a ^ 10 = 1 + a + a ^ 2 := by linear_combination a * h9 + ha
+  have h11 : a ^ 11 = a + a ^ 2 + a ^ 3 := by linear_combination a * h10
+  have h12 : a ^ 12 = 1 + a + a ^ 2 + a ^ 3 := by linear_combination a * h11 + ha
+  have h13 : a ^ 13 = 1 + a ^ 2 + a ^ 3 := by linear_combination a * h12 + ha + a * h2
+  have h14 : a ^ 14 = 1 + a ^ 3 := by linear_combination a * h13 + ha + a * h2
+  have h15 : a ^ 15 = 1 := by linear_combination a * h14 + ha + a * h2
+  have hm (n : ℕ) (h : 15 ≤ n) : a ^ n = a ^ (n - 15) := by
+    rw [← Nat.sub_add_cancel h, pow_add, h15, mul_one, Nat.add_sub_cancel]
+  refine ⟨fun j => ⟨?_, ?_⟩, ?_⟩
+  · fin_cases j <;> simp [y, x, S, Fin.sum_univ_succ, ← pow_mul, ← pow_add] <;>
+      simp (disch := decide) only [hm, Nat.reduceSub, pow_zero, pow_one, ha, h5, h6, h7, h8, h9,
+        h10, h11, h12, h13, h14]
+    · linear_combination (3 + 4 * a + 4 * a ^ 2 + 3 * a ^ 3) * h2
+    · linear_combination (3 + 5 * a + 4 * a ^ 2 + 3 * a ^ 3) * h2
+    · linear_combination (3 + 3 * a + 3 * a ^ 2 + 5 * a ^ 3) * h2
+    · linear_combination (3 + 4 * a + 4 * a ^ 2 + 4 * a ^ 3) * h2 + ha
+  · have he : ∑ i, e i * x i ^ (j : ℕ) = (1 + a) + (a ^ 2 + a ^ 3) * (a ^ 3) ^ (j : ℕ) := by
+      simp [e, x, add_mul, sum_add_distrib, Pi.single_apply]
+    rw [he]
+    fin_cases j <;> simp [S]
+    · ring
+    · linear_combination h5 + h6 + (a + a ^ 2) * h2
+    · linear_combination h8 + h9 + (1 + a) * h2
+    · linear_combination h11 + h12 + (1 + a + a ^ 2 + a ^ 3) * h2
+  · have h0 : a ≠ 0 := fun h => by simp [h] at h15
+    have e0 : e 0 = 1 + a := by simp [e]
+    have e3 : e 3 = a ^ 2 + a ^ 3 := by simp [e]
+    have h1 : 1 + a ≠ 0 := ha ▸ pow_ne_zero 4 h0
+    have h3 : a ^ 2 + a ^ 3 ≠ 0 := h6 ▸ pow_ne_zero 6 h0
+    have hs : (univ.filter fun i => e i ≠ 0) = {0, 3} := by
+      ext i
+      fin_cases i <;> simp [e, h1, h3]
+    simp only [grsErrorPair, bchErrorLocator, bchErrorEvaluator, mul_one, hs, bchEvaluatorOn,
+      bchLocatorOn, RecurrencePair.mk.injEq]
+    have x3 : x 3 = a ^ 3 := rfl
+    have x0 : x 0 = 1 := pow_zero a
+    constructor
+    · rw [prod_pair (by decide), x0, x3]
+      simp only [map_add, map_one, CharTwo.sub_eq_add]
+      ring
+    · rw [sum_pair (by decide), show ({0, 3} : Finset (Fin 15)).erase 0 = {3} by decide,
+        show ({0, 3} : Finset (Fin 15)).erase 3 = {0} by decide, prod_singleton, prod_singleton,
+        e0, e3, x0, x3]
+      have hC := congrArg C h6
+      have hC4 := congrArg C ha
+      have h2C : (2 : F[X]) = 0 := CharTwo.two_eq_zero
+      simp only [map_add, map_one, map_pow, pow_zero, mul_one, CharTwo.sub_eq_add] at hC hC4 ⊢
+      linear_combination X * hC4 + (C a ^ 3 * X) * h2C
+
+-- One error at position 0 and an erasure at position 1 that carries the correct value: Euclid's
+-- algorithm finds the locator of the error from three checks.
+example :
+    let loc : Fin 4 → ZMod 7 := ![1, 2, 3, 4]
+    let S := (bchLocatorOn loc {1} * bchSyndromePrefix loc 0 3 ![5, 0, 0, 0]) %ₘ (X ^ 3)
+    let z := Cslib.PolynomialEuclid.row (X ^ 3) S
+      (Cslib.PolynomialEuclid.stopIndex (X ^ 3) S 2 + 1)
+    ∃ a : ZMod 7, a ≠ 0 ∧ 1 - X = C a * z.t := by
+  intro loc S z
+  obtain ⟨-, a, ha, h, -⟩ := grs_errorErasure_euclid (loc := loc) (v := 1) (c := 0)
+    (e := ![5, 0, 0, 0]) (r := 3) (J := {0}) (K := {1})
+    (Function.Injective.injOn (by decide))
+    (Submodule.zero_mem _) (by decide) (by decide) (by decide) (by decide) (by decide)
+  refine ⟨a, ha, ?_⟩
+  simpa [loc, bchLocatorOn, S, z] using h
+
+-- The modified syndrome detects an error at a zero locator, whatever positions are erased.
+example (K : Finset (Fin 3)) :
+    (bchLocatorOn ![0, 1, 2] K *
+      bchSyndromePrefix ![0, 1, 2] 0 1 ((0 + ![3, 0, 0]) * 1)) %ₘ (X ^ 1) ≠ (0 : (ZMod 7)[X]) :=
+  fun h => absurd ((grs_modifiedSyndrome_eq_zero_iff
+    (Function.Injective.injOn (by decide)) (by simp)
+    (Submodule.zero_mem _) K (by decide)).mp h) (by decide)
+
+end RothChapterSix
 
 end CslibFrontierTests.Code
