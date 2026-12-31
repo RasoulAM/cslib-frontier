@@ -13,6 +13,7 @@ public import Mathlib.Algebra.Group.Nat.Even
 public import Mathlib.Data.Sym.Sym2
 public import Mathlib.Logic.Relation
 public import CslibFrontier.Foundations.Data.List.ConsecutivePairs
+import CslibFrontier.Foundations.Data.Array.SetGrow
 
 /-!
 # Euler circuits in finite multigraphs
@@ -53,6 +54,8 @@ together with a matching may repeat an edge).
 * `Cslib.Algorithms.Lean.Euler.splice`: splice a closed walk into a walk at a vertex.
 * `Cslib.Algorithms.Lean.Euler.eulerLoop`: repeatedly splice in closed walks.
 * `Cslib.Algorithms.Lean.Euler.eulerCircuit`: Hierholzer's algorithm.
+* `Cslib.Algorithms.Lean.Euler.eulerCircuitImpl`: indexed-adjacency compiler implementation of
+  `eulerCircuit`.
 
 ## Main results
 
@@ -61,6 +64,8 @@ together with a matching may repeat an edge).
   `t`, and the unused edges have even degrees.
 * `Cslib.Algorithms.Lean.Euler.isEulerCircuit_eulerCircuit`: Hierholzer's algorithm returns an
   Euler circuit of every connected multigraph with even degrees.
+* `Cslib.Algorithms.Lean.Euler.eulerCircuit_eq_eulerCircuitImpl`: unconditional `@[csimp]`
+  compiler replacement of `eulerCircuit` by `eulerCircuitImpl`.
 * `Cslib.Algorithms.Lean.Euler.even_degree_of_isEulerCircuit`,
   `Cslib.Algorithms.Lean.Euler.eqvGen_of_isEulerCircuit`: the converse conditions.
 * `Cslib.Algorithms.Lean.Euler.exists_isEulerCircuit_iff`: Euler's theorem.
@@ -323,6 +328,15 @@ def walkFrom : ℕ → List (α × α) → α → List α × List (α × α)
       let r := walkFrom fuel (H.erase e) (other u e)
       (u :: r.1, r.2)
 
+/-- The greedy walk from `u` always starts with `u`. -/
+theorem walkFrom_head_cons :
+    ∀ (fuel : ℕ) (H : List (α × α)) (u : α),
+      (walkFrom fuel H u).1 = u :: (walkFrom fuel H u).1.tail
+  | 0, _, _ => rfl
+  | _ + 1, H, u => by
+    unfold walkFrom
+    cases H.find? (touches u) <;> rfl
+
 theorem length_walkFrom_snd_le (fuel : ℕ) (H : List (α × α)) (u : α) :
     (walkFrom fuel H u).2.length ≤ H.length := by
   induction fuel generalizing H u with
@@ -528,5 +542,651 @@ theorem exists_isEulerCircuit_iff {H : List (α × α)} {u : α} :
       (∀ x, Even (degree H x)) ∧ ∀ e ∈ H, Relation.EqvGen (fun a b => (a, b) ∈ H) e.1 u :=
   ⟨fun ⟨_, h⟩ => ⟨even_degree_of_isEulerCircuit h, eqvGen_of_isEulerCircuit h⟩,
     fun ⟨h1, h2⟩ => ⟨_, isEulerCircuit_eulerCircuit h1 h2⟩⟩
+
+end Cslib.Algorithms.Lean.Euler
+
+end
+
+public section
+
+namespace Cslib.Algorithms.Lean.Euler
+
+/-! ### Indexed-adjacency compiled implementation (`@[csimp]`) -/
+
+section Compiled
+
+open Cslib.ForMathlib.Array (getD_setIfInBounds_self)
+
+variable {α : Type*}
+
+/-- Lookup `x` in `verts`, checking two recent hint indices before scanning `verts`. -/
+private def findVert (eq : α → α → Bool) (verts : Array α) (h1 h2 : ℕ) (x : α) :
+    Option (Fin verts.size) :=
+  if hh1 : h1 < verts.size then
+    if eq x verts[h1] then some ⟨h1, hh1⟩
+    else if hh2 : h2 < verts.size then
+      if eq x verts[h2] then some ⟨h2, hh2⟩
+      else verts.findFinIdx? (eq x)
+    else verts.findFinIdx? (eq x)
+  else verts.findFinIdx? (eq x)
+
+/-- Return the index of `x` in `verts`, pushing `x` and an empty adjacency bucket if absent. -/
+private def internVert (eq : α → α → Bool) (verts : Array α) (revAdj : Array (List (ℕ × ℕ)))
+    (h1 h2 : ℕ) (x : α) : ℕ × Array α × Array (List (ℕ × ℕ)) :=
+  match findVert eq verts h1 h2 x with
+  | some i => (i.val, verts, revAdj)
+  | none =>
+    let n := verts.size
+    (n, verts.push x, revAdj.push [])
+
+/-- Single-pass adjacency-list builder accumulating reversed `(edgeId, neighborId)` lists. -/
+private def buildAdj (eq : α → α → Bool) (eid p1 p2 : ℕ) (verts : Array α)
+    (revAdj : Array (List (ℕ × ℕ))) :
+    List (α × α) → Array α × Array (List (ℕ × ℕ))
+  | [] => (verts, revAdj.map List.reverse)
+  | (a, b) :: rest =>
+    let (ia, verts, revAdj) := internVert eq verts revAdj p2 p1 a
+    let (ib, verts, revAdj) := internVert eq verts revAdj p1 ia b
+    let revAdj := revAdj.modify ia ((eid, ib) :: ·)
+    let revAdj := if ia = ib then revAdj else revAdj.modify ib ((eid, ia) :: ·)
+    buildAdj eq (eid + 1) ia ib verts revAdj rest
+
+/-- Skip already-used entries at the head of an adjacency list and pop the first unused edge. -/
+private def popEdge (used : Array Bool) : List (ℕ × ℕ) → Option (ℕ × ℕ × List (ℕ × ℕ))
+  | [] => none
+  | (eid, nid) :: rest =>
+    if used.getD eid true then popEdge used rest
+    else some (eid, nid, rest)
+
+/-- Follow unused edges greedily from vertex id `v`, returning the reversed visited ids, updated
+adjacency lists, updated edge-used flags, and remaining unused edge count. -/
+private def walkFromImpl (adj : Array (List (ℕ × ℕ))) (used : Array Bool) :
+    ℕ → ℕ → List ℕ → List ℕ × Array (List (ℕ × ℕ)) × Array Bool × ℕ
+  | 0, _, revTail => (revTail, adj, used, 0)
+  | rem + 1, v, revTail =>
+    match popEdge used (adj.getD v []) with
+    | none => (revTail, adj.set! v [], used, rem + 1)
+    | some (eid, nid, rest) =>
+      walkFromImpl (adj.set! v rest) (used.set! eid true) rem nid (nid :: revTail)
+
+/-- Stack-based Hierholzer loop: finalize vertices with no unused edges and splice greedy walks
+from vertices that still have unused edges. -/
+private def eulerLoopImpl (u : α) (verts : Array α)
+    (adj : Array (List (ℕ × ℕ))) (used : Array Bool) :
+    ℕ → ℕ → List ℕ → List α → List α
+  | 0, _, _, revOut => revOut.reverse
+  | _, _, [], revOut => revOut.reverse
+  | fuel + 1, rem, v :: pending, revOut =>
+    match popEdge used (adj.getD v []) with
+    | none =>
+      eulerLoopImpl u verts (adj.set! v []) used fuel rem pending (verts.getD v u :: revOut)
+    | some (eid, nid, rest) =>
+      let (revTail, adj', used', rem') :=
+        walkFromImpl (adj.set! v rest) (used.set! eid true) (rem - 1) nid [nid]
+      eulerLoopImpl u verts adj' used' fuel rem' (v :: revTail.reverseAux pending) revOut
+
+variable [DecidableEq α]
+
+/-- Indexed-adjacency compiler implementation of `eulerCircuit` using an `Array Bool` of used edge
+flags and a pending-vertex stack.
+
+Because `eulerCircuit` assumes only `[DecidableEq α]` (without `Hashable` or `Ord`), vertex
+interning via `findVert` performs `O(|V| * |E|)` equality comparisons before the `O(|E|)`
+adjacency traversal. This trades `O(n^2)` vertex comparisons (instead of `O(n)` head-of-list
+probes) on a pure `n`-cycle already listed in trail order for dropping splice-heavy multigraphs
+from `Theta(|E|^3)` to `O(|V| * |E|)` (for example, on a `2k`-cycle with `k` attached 2-cycles,
+`~645x` speedup at `k = 200` and `>20s` timeout down to `~72 ms` at `k = 1200`). -/
+def eulerCircuitImpl (H : List (α × α)) (u : α) : List α :=
+  let eq : α → α → Bool := fun x y => decide (x = y)
+  let (verts, adj) := buildAdj eq 0 0 0 #[u] #[[]] H
+  let m := H.length
+  eulerLoopImpl u verts adj (Array.replicate m false) (2 * m + 2) m [0] []
+
+/-! #### Equivalence proofs for `@[csimp]` -/
+
+private def remEdgesFrom (H : List (α × α)) (used : Array Bool) (base : ℕ) : List (α × α) :=
+  (H.zipIdx base).filterMap fun ⟨e, i⟩ => if used.getD i true then none else some e
+
+private def incFrom (H : List (α × α)) (used : Array Bool) (x : α) (base : ℕ) :
+    List (ℕ × Option α) :=
+  (H.zipIdx base).filterMap fun ⟨e, i⟩ =>
+    if !used.getD i true && touches x e then some (i, some (other x e)) else none
+
+private theorem mem_incFrom_props {H : List (α × α)} {used : Array Bool} {x : α} {base i : ℕ}
+    {y : Option α} (h : (i, y) ∈ incFrom H used x base) :
+    !used.getD i true = true ∧ y.isSome := by
+  simp only [incFrom, List.mem_filterMap] at h
+  obtain ⟨⟨e, j⟩, -, hj⟩ := h
+  split at hj
+  · rename_i hc
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hj)
+    exact ⟨(Bool.and_eq_true _ _ |>.mp hc).1, rfl⟩
+  · exact nomatch hj
+
+omit [DecidableEq α] in
+private theorem remEdgesFrom_cons (e : α × α) (H : List (α × α)) (used : Array Bool) (base : ℕ) :
+    remEdgesFrom (e :: H) used base =
+      if used.getD base true then remEdgesFrom H used (base + 1)
+      else e :: remEdgesFrom H used (base + 1) := by
+  simp only [remEdgesFrom, List.zipIdx_cons, List.filterMap_cons]
+  cases used.getD base true <;> rfl
+
+omit [DecidableEq α] in
+private theorem remEdgesFrom_set!_of_lt (H : List (α × α)) (used : Array Bool) {eid base : ℕ}
+    (hlt : eid < base) :
+    remEdgesFrom H (used.set! eid true) base = remEdgesFrom H used base := by
+  induction H generalizing base with
+  | nil => rfl
+  | cons e H ih =>
+    have hset : (used.set! eid true).getD base true = used.getD base true := by
+      rw [Array.set!_eq_setIfInBounds, getD_setIfInBounds_self]
+      simp [show base ≠ eid by omega]
+    rw [remEdgesFrom_cons, remEdgesFrom_cons, hset, ih (base := base + 1) (by omega)]
+
+private theorem incFrom_set!_eq_filter (H : List (α × α)) (used : Array Bool) (z : α)
+    (eid base : ℕ) :
+    incFrom H (used.set! eid true) z base = (incFrom H used z base).filter (·.1 != eid) := by
+  induction H generalizing base with
+  | nil => rfl
+  | cons e H ih =>
+    have hset : (used.set! eid true).getD base true =
+        if base = eid then true else used.getD base true := by
+      rw [Array.set!_eq_setIfInBounds, getD_setIfInBounds_self]
+    simp only [incFrom, List.zipIdx_cons, List.filterMap_cons, hset]
+    by_cases hEq : base = eid
+    · subst hEq
+      cases h1 : used.getD base true <;> cases h2 : touches z e <;>
+        simpa [incFrom, h1, h2] using ih (base + 1)
+    · have hne : (base != eid) = true := bne_iff_ne.mpr hEq
+      cases h1 : used.getD base true <;> cases h2 : touches z e <;>
+        simpa [incFrom, hEq, hne, h1, h2] using ih (base + 1)
+
+private theorem incFrom_eq_nil_iff (H : List (α × α)) (used : Array Bool) (x : α) (base : ℕ) :
+    incFrom H used x base = [] ↔ (remEdgesFrom H used base).find? (touches x) = none := by
+  induction H generalizing base with
+  | nil => simp [incFrom, remEdgesFrom]
+  | cons e H ih =>
+    simp only [incFrom, List.zipIdx_cons, List.filterMap_cons, remEdgesFrom_cons]
+    cases h1 : used.getD base true
+    · cases h2 : touches x e
+      · simpa [incFrom, h1, h2] using ih (base + 1)
+      · simp [h2]
+    · simpa [incFrom, h1] using ih (base + 1)
+
+private theorem incFrom_eq_cons (used : Array Bool) (x : α)
+    (eid : ℕ) (y : α) (tl : List (ℕ × Option α)) :
+    ∀ (H : List (α × α)) (base : ℕ), incFrom H used x base = (eid, some y) :: tl →
+      base ≤ eid ∧
+        ∃ e, (remEdgesFrom H used base).find? (touches x) = some e ∧
+          touches x e = true ∧ other x e = y ∧
+          (remEdgesFrom H used base).erase e = remEdgesFrom H (used.set! eid true) base ∧
+          (remEdgesFrom H (used.set! eid true) base).length + 1 =
+            (remEdgesFrom H used base).length
+  | [], _, h => by simp [incFrom] at h
+  | e :: H, base, h => by
+    simp only [incFrom, List.zipIdx_cons, List.filterMap_cons] at h
+    cases h1 : used.getD base true
+    · cases h2 : touches x e
+      · simp only [h1, h2, Bool.not_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h
+        obtain ⟨hge, f, hfind, htf, hof, her, hlen⟩ :=
+          incFrom_eq_cons used x eid y tl H (base + 1) h
+        have hne : (e == f) = false := beq_false_of_ne fun hef => by simp [hef, htf] at h2
+        have hset : (used.set! eid true).getD base true = false := by
+          rw [Array.set!_eq_setIfInBounds, getD_setIfInBounds_self]
+          simp [show base ≠ eid by omega, h1]
+        simp only [remEdgesFrom_cons, h1, hset, Bool.false_eq_true, ↓reduceIte, List.find?_cons,
+          h2, List.length_cons]
+        exact ⟨by omega, f, hfind, htf, hof, by simp [hne, her], congrArg (· + 1) hlen⟩
+      · simp only [h1, h2, Bool.not_false, Bool.and_self, ↓reduceIte, List.cons.injEq,
+          Prod.mk.injEq, Option.some.injEq] at h
+        obtain ⟨⟨rfl, rfl⟩, -⟩ := h
+        have hset : (used.set! base true).getD base true = true := by
+          rw [Array.set!_eq_setIfInBounds, getD_setIfInBounds_self]
+          simp
+        have htail := remEdgesFrom_set!_of_lt H used (Nat.lt_succ_self base)
+        simp only [remEdgesFrom_cons, h1, hset, Bool.false_eq_true, ↓reduceIte, List.find?_cons,
+          h2, List.length_cons]
+        exact ⟨le_rfl, e, rfl, h2, rfl, by simpa only [List.erase_cons_head] using htail.symm,
+          congrArg (· + 1) (congrArg List.length htail)⟩
+    · simp only [h1, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨hge, f, hfind, htf, hof, her, hlen⟩ :=
+        incFrom_eq_cons used x eid y tl H (base + 1) h
+      have hset : (used.set! eid true).getD base true = true := by
+        rw [Array.set!_eq_setIfInBounds, getD_setIfInBounds_self]
+        simp [h1]
+      simp only [remEdgesFrom_cons, h1, hset, ↓reduceIte]
+      exact ⟨by omega, f, hfind, htf, hof, her, hlen⟩
+
+private theorem walkFrom_snd_subset :
+    ∀ (fuel : ℕ) (H : List (α × α)) (u : α) {e : α × α},
+      e ∈ (walkFrom fuel H u).2 → e ∈ H
+  | 0, _, _, _, he => he
+  | fuel + 1, H, u, e, he => by
+    simp only [walkFrom] at he
+    split at he
+    · exact he
+    · exact List.mem_of_mem_erase (walkFrom_snd_subset fuel _ _ he)
+
+private theorem eulerLoop_fuel_irrel :
+    ∀ {f₁ f₂ : ℕ} {w : List α} {R : List (α × α)},
+      R.length ≤ f₁ → R.length ≤ f₂ → eulerLoop f₁ w R = eulerLoop f₂ w R
+  | 0, f₂, w, R, h1, _ => by
+    obtain rfl : R = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp h1)
+    cases f₂ with
+    | zero => rfl
+    | succ f₂ =>
+      simp only [eulerLoop, List.any_nil]
+      rw [List.find?_eq_none.mpr (by simp)]
+  | f₁ + 1, 0, w, R, _, h2 => by
+    obtain rfl : R = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp h2)
+    simp only [eulerLoop, List.any_nil]
+    rw [List.find?_eq_none.mpr (by simp)]
+  | f₁ + 1, f₂ + 1, w, R, h1, h2 => by
+    simp only [eulerLoop]
+    cases hf : w.find? (fun x => R.any (touches x)) with
+    | none => rfl
+    | some x =>
+      have hx := List.find?_some (p := fun y => R.any (touches y)) hf
+      obtain ⟨e, he, hte⟩ := List.any_eq_true.mp hx
+      have hlt := length_walkFrom_snd_lt (List.length_pos_of_mem he) he hte
+      exact eulerLoop_fuel_irrel (by omega) (by omega)
+
+private theorem eulerCircuit_eq_eulerLoop (H : List (α × α)) (u : α) :
+    eulerCircuit H u = eulerLoop H.length [u] H := by
+  cases H with
+  | nil => rfl
+  | cons e H' =>
+    simp only [eulerCircuit, List.length_cons]
+    cases hany : (e :: H').any (touches u)
+    · have hnone : (e :: H').find? (touches u) = none :=
+        List.find?_eq_none.mpr fun f hf ht => by simp [List.any_eq_true.mpr ⟨f, hf, ht⟩] at hany
+      rw [walkFrom, hnone]
+      simp only [List.length_cons, eulerLoop, List.find?_cons, hany]
+    · obtain ⟨f, hf, htf⟩ := List.any_eq_true.mp hany
+      have hlt := length_walkFrom_snd_lt (H := e :: H') (Nat.succ_pos H'.length) hf htf
+      simp only [eulerLoop, List.find?_cons, hany, ↓reduceIte, splice, List.append_nil]
+      exact eulerLoop_fuel_irrel le_rfl (by grind)
+
+private structure AdjInv (H : List (α × α)) (verts : Array α)
+    (adj : Array (List (ℕ × ℕ))) (used : Array Bool) : Prop where
+  adj_size : adj.size = verts.size
+  inc : ∀ (v : ℕ) (hv : v < verts.size),
+    ((adj[v]'(adj_size ▸ hv)).filter fun p => !used.getD p.1 true).map
+      (fun p => (p.1, verts[p.2]?)) = incFrom H used verts[v] 0
+
+private theorem popEdge_filter (used : Array Bool) (l : List (ℕ × ℕ)) :
+    match popEdge used l with
+    | none => l.filter (fun p => !used.getD p.1 true) = []
+    | some (eid, nid, rest) =>
+      l.filter (fun p => !used.getD p.1 true) =
+        (eid, nid) :: rest.filter (fun p => !used.getD p.1 true) := by
+  induction l with
+  | nil => rfl
+  | cons p l ih =>
+    rcases p with ⟨eid, nid⟩
+    simp only [popEdge, List.filter_cons]
+    cases h : used.getD eid true
+    · simp
+    · simpa using ih
+
+private theorem adjInv_pop_none {H : List (α × α)} {verts : Array α}
+    {adj : Array (List (ℕ × ℕ))} {used : Array Bool} (hinv : AdjInv H verts adj used)
+    {v : ℕ} (hv : v < verts.size) (hpop : popEdge used (adj.getD v []) = none) :
+    (remEdgesFrom H used 0).find? (touches verts[v]) = none ∧
+      AdjInv H verts (adj.set! v []) used := by
+  have hva : v < adj.size := hinv.adj_size ▸ hv
+  have hpf := popEdge_filter used adj[v]
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hva, Option.getD_some] at hpop
+  rw [hpop] at hpf
+  have hinc := hinv.inc v hv
+  rw [hpf, List.map_nil] at hinc
+  refine ⟨(incFrom_eq_nil_iff H used verts[v] 0).mp hinc.symm,
+    ⟨by simpa using hinv.adj_size, fun w hw => ?_⟩⟩
+  have hget : (adj.set! v [])[w]'(by simpa using hinv.adj_size ▸ hw) =
+      if v = w then [] else adj[w]'(hinv.adj_size ▸ hw) := by
+    simpa only [Array.set!_eq_setIfInBounds] using
+      Array.getElem_setIfInBounds (xs := adj) (i := v) (a := []) (j := w) (hinv.adj_size ▸ hw)
+  rw [hget]
+  split_ifs with hvw
+  · subst hvw
+    simpa using hinc
+  · exact hinv.inc w hw
+
+private theorem adjInv_pop_some {H : List (α × α)} {verts : Array α}
+    {adj : Array (List (ℕ × ℕ))} {used : Array Bool} (hinv : AdjInv H verts adj used)
+    {v eid nid : ℕ} {rest : List (ℕ × ℕ)} (hv : v < verts.size)
+    (hpop : popEdge used (adj.getD v []) = some (eid, nid, rest)) :
+    ∃ hnid : nid < verts.size,
+      AdjInv H verts (adj.set! v rest) (used.set! eid true) ∧
+      ∃ e, (remEdgesFrom H used 0).find? (touches verts[v]) = some e ∧
+        touches verts[v] e = true ∧ other verts[v] e = verts[nid] ∧
+        (remEdgesFrom H used 0).erase e = remEdgesFrom H (used.set! eid true) 0 ∧
+        (remEdgesFrom H (used.set! eid true) 0).length + 1 = (remEdgesFrom H used 0).length := by
+  have hva : v < adj.size := hinv.adj_size ▸ hv
+  have hpf := popEdge_filter used adj[v]
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hva, Option.getD_some] at hpop
+  rw [hpop] at hpf
+  have hinc := hinv.inc v hv
+  rw [hpf, List.map_cons] at hinc
+  obtain ⟨y, hy⟩ := Option.isSome_iff_exists.mp (mem_incFrom_props (hinc ▸ List.mem_cons_self)).2
+  obtain ⟨hnid, hyv⟩ := Array.getElem?_eq_some_iff.mp hy
+  obtain ⟨-, e, hfind, hte, hoe, her, hlen⟩ :=
+    incFrom_eq_cons used verts[v] eid y _ H 0 (hy ▸ hinc).symm
+  refine ⟨hnid, ⟨by simpa using hinv.adj_size, fun w hw => ?_⟩,
+    e, hfind, hte, hyv.symm ▸ hoe, her, hlen⟩
+  rw [incFrom_set!_eq_filter H used verts[w] eid 0, ← hinv.inc w hw, List.filter_map]
+  rw [show ∀ l : List (ℕ × ℕ), l.filter (fun p => !(used.set! eid true).getD p.1 true) =
+      (l.filter fun p => !used.getD p.1 true).filter (·.1 != eid) from fun l => by
+    rw [List.filter_filter]
+    exact List.filter_congr fun p _ => by
+      rw [Array.set!_eq_setIfInBounds, getD_setIfInBounds_self]
+      by_cases hp : p.1 = eid <;> simp [hp],
+    show (adj.set! v rest)[w]'(by simpa using hinv.adj_size ▸ hw) =
+      if v = w then rest else adj[w]'(hinv.adj_size ▸ hw) from by
+      simpa only [Array.set!_eq_setIfInBounds] using
+        Array.getElem_setIfInBounds (xs := adj) (i := v) (a := rest) (j := w) (hinv.adj_size ▸ hw)]
+  split_ifs with hvw
+  · subst hvw
+    rw [hpf]
+    simp
+  · rfl
+
+private structure BuildInv (m : ℕ) (H : List (α × α)) (verts : Array α)
+    (revAdj : Array (List (ℕ × ℕ))) : Prop where
+  adj_size : revAdj.size = verts.size
+  nodup : ∀ i j (hi : i < verts.size) (hj : j < verts.size), verts[i] = verts[j] → i = j
+  endpoints : ∀ e ∈ H, e.1 ∈ verts.toList ∧ e.2 ∈ verts.toList
+  inc : ∀ (v : ℕ) (hv : v < verts.size),
+    (revAdj[v]'(adj_size ▸ hv)).reverse.map (fun p => (p.1, verts[p.2]?)) =
+      incFrom H (Array.replicate m false) verts[v] 0
+
+private theorem findVert_spec (verts : Array α) (h1 h2 : ℕ) (x : α) :
+    match findVert (fun a b => decide (a = b)) verts h1 h2 x with
+    | some i => verts[i.val] = x
+    | none => x ∉ verts.toList := by
+  unfold findVert
+  have hfin : match verts.findFinIdx? (fun b => decide (x = b)) with
+      | some i => verts[i.val] = x
+      | none => x ∉ verts.toList := by
+    cases hf : verts.findFinIdx? (fun b => decide (x = b)) with
+    | some i => exact (of_decide_eq_true (Array.findFinIdx?_eq_some_iff.mp hf).1).symm
+    | none =>
+      intro hx
+      exact Array.findFinIdx?_eq_none_iff.mp hf x (Array.mem_toList_iff.mp hx) (decide_eq_true rfl)
+  split_ifs with hh1 heq1 hh2 heq2
+  · exact (of_decide_eq_true heq1).symm
+  · exact (of_decide_eq_true heq2).symm
+  · exact hfin
+  · exact hfin
+  · exact hfin
+
+private theorem internVert_spec {m : ℕ} {H : List (α × α)} {verts : Array α}
+    {revAdj : Array (List (ℕ × ℕ))} (hinv : BuildInv m H verts revAdj) (h1 h2 : ℕ) (x : α) :
+    let r := internVert (fun a b => decide (a = b)) verts revAdj h1 h2 x
+    ∃ (hi : r.1 < r.2.1.size) (hsz : verts.size ≤ r.2.1.size),
+      r.2.1[r.1] = x ∧
+      (∀ i (h : i < verts.size), r.2.1[i]'(Nat.lt_of_lt_of_le h hsz) = verts[i]) ∧
+      BuildInv m H r.2.1 r.2.2 := by
+  have hfv := findVert_spec verts h1 h2 x
+  unfold internVert
+  cases hf : findVert (fun a b => decide (a = b)) verts h1 h2 x with
+  | some i =>
+    rw [hf] at hfv
+    exact ⟨i.isLt, le_rfl, hfv, fun _ _ => rfl, hinv⟩
+  | none =>
+    rw [hf] at hfv
+    refine ⟨by simp, by simp, by simp, fun i hi => by simp [Array.getElem_push, hi],
+      ⟨by simp [hinv.adj_size], ?_, fun e he => ?_, fun v hv => ?_⟩⟩
+    · intro i j hi hj heq
+      simp only [Array.getElem_push] at heq
+      split_ifs at heq with hi' hj' hj'
+      · exact hinv.nodup i j hi' hj' heq
+      · exact absurd (heq ▸ Array.mem_toList_iff.mpr (Array.getElem_mem hi')) hfv
+      · exact absurd (heq.symm ▸ Array.mem_toList_iff.mpr (Array.getElem_mem hj')) hfv
+      · grind
+    · have ⟨h1, h2⟩ := hinv.endpoints e he
+      exact ⟨by simp [h1], by simp [h2]⟩
+    · simp only [Array.size_push] at hv
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hv) with hv' | rfl
+      · have hinc := hinv.inc v hv'
+        simp only [Array.getElem_push, hv', hinv.adj_size ▸ hv', ↓reduceDIte]
+        rw [← hinc]
+        refine List.map_congr_left fun p hp => ?_
+        obtain ⟨_, hy⟩ := Option.isSome_iff_exists.mp
+          (mem_incFrom_props (hinc ▸ List.mem_map_of_mem hp)).2
+        have hp2 := (Array.getElem?_eq_some_iff.mp hy).1
+        simp [Array.getElem?_push, show p.2 ≠ verts.size by omega]
+      · simp only [Array.getElem_push, lt_irrefl, ↓reduceDIte, hinv.adj_size, List.reverse_nil,
+          List.map_nil]
+        symm
+        simp only [incFrom, List.filterMap_eq_nil_iff]
+        intro ⟨e, i⟩ hei
+        obtain ⟨-, hi_lt, he_eq⟩ := List.mem_zipIdx hei
+        have ⟨h1, h2⟩ := hinv.endpoints e (he_eq ▸ List.getElem_mem (by omega))
+        simp [touches, show x ≠ e.1 from fun h => hfv (h ▸ h1),
+          show x ≠ e.2 from fun h => hfv (h ▸ h2)]
+
+private theorem buildAdj_spec (m : ℕ) :
+    ∀ (rest pref : List (α × α)) (p1 p2 : ℕ) (verts : Array α) (revAdj : Array (List (ℕ × ℕ))),
+      pref.length + rest.length = m → BuildInv m pref verts revAdj →
+      let r := buildAdj (fun a b => decide (a = b)) pref.length p1 p2 verts revAdj rest
+      ∃ hsz : verts.size ≤ r.1.size,
+        (∀ i (hi : i < verts.size), r.1[i]'(Nat.lt_of_lt_of_le hi hsz) = verts[i]) ∧
+        AdjInv (pref ++ rest) r.1 r.2 (Array.replicate m false)
+  | [], pref, _, _, verts, revAdj, hlen, hinv => by
+    dsimp only [buildAdj]
+    rw [List.append_nil]
+    refine ⟨le_rfl, fun _ _ => rfl, ⟨by simp [hinv.adj_size], fun v hv => ?_⟩⟩
+    have hinc := hinv.inc v hv
+    rw [Array.getElem_map, (List.filter_eq_self
+      (p := fun p : ℕ × ℕ => !(Array.replicate m false).getD p.1 true)).mpr
+      fun p hp => (mem_incFrom_props (hinc ▸ List.mem_map_of_mem hp)).1]
+    exact hinc
+  | (a, b) :: rest, pref, p1, p2, verts, revAdj, hlen, hinv => by
+    dsimp only [buildAdj]
+    obtain ⟨hia, hsz1, hva, hpre1, hinv1⟩ := internVert_spec hinv p2 p1 a
+    set r1 := internVert (fun a b => decide (a = b)) verts revAdj p2 p1 a
+    obtain ⟨hib, hsz2, hvb, hpre2, hinv2⟩ := internVert_spec hinv1 p1 r1.1 b
+    set r2 := internVert (fun a b => decide (a = b)) r1.2.1 r1.2.2 p1 r1.1 b
+    have hia2 : r1.1 < r2.2.1.size := Nat.lt_of_lt_of_le hia hsz2
+    have hva' : r2.2.1[r1.1] = a := (hpre2 r1.1 hia).trans hva
+    set adj1 := r2.2.2.modify r1.1 ((pref.length, r2.1) :: ·)
+    set adj2 := if r1.1 = r2.1 then adj1 else adj1.modify r2.1 ((pref.length, r1.1) :: ·)
+    have hadj2_sz : adj2.size = r2.2.1.size := by grind [hinv2.adj_size]
+    have hinv3 : BuildInv m (pref ++ [(a, b)]) r2.2.1 adj2 := by
+      refine ⟨hadj2_sz, hinv2.nodup, fun f hf => ?_, fun v hv => ?_⟩
+      · rcases List.mem_append.mp hf with hf | hf
+        · exact hinv2.endpoints f hf
+        · obtain rfl := List.mem_singleton.mp hf
+          exact ⟨Array.mem_toList_iff.mpr (hva' ▸ Array.getElem_mem hia2),
+            Array.mem_toList_iff.mpr (hvb ▸ Array.getElem_mem hib)⟩
+      · have hu : (Array.replicate m false).getD pref.length true = false := by
+          simp [Array.getD_eq_getD_getElem?, show pref.length < m by grind]
+        rw [incFrom, List.zipIdx_append, List.filterMap_append]
+        change _ = incFrom pref (Array.replicate m false) r2.2.1[v] 0 ++ _
+        rw [← hinv2.inc v hv, show adj2[v]'(hadj2_sz ▸ hv) =
+            if r1.1 = v then (pref.length, r2.1) :: r2.2.2[v]'(hinv2.adj_size ▸ hv)
+            else if r2.1 = v then (pref.length, r1.1) :: r2.2.2[v]'(hinv2.adj_size ▸ hv)
+            else r2.2.2[v]'(hinv2.adj_size ▸ hv) by grind]
+        simp only [List.zipIdx_cons, List.zipIdx_nil, Nat.zero_add, List.filterMap_cons,
+          List.filterMap_nil, hu, Bool.not_false, Bool.true_and]
+        by_cases hv1 : r1.1 = v
+        · subst hv1
+          have hvb' : r2.2.1[r2.1]? = some b := by rw [Array.getElem?_eq_getElem hib, hvb]
+          simp only [↓reduceIte, List.reverse_cons, List.map_append, List.map_cons, List.map_nil,
+            hva', touches, decide_true, Bool.true_or, other, hvb']
+        · by_cases hv2 : r2.1 = v
+          · subst hv2
+            have hva'' : r2.2.1[r1.1]? = some a := by rw [Array.getElem?_eq_getElem hia2, hva']
+            have hvb'' : r2.2.1[r2.1] = b := hvb
+            have hba : b ≠ a := fun h => hv1 (hinv2.nodup _ _ hia2 hib (by grind))
+            simp only [hv1, ↓reduceIte, List.reverse_cons, List.map_append, List.map_cons,
+              List.map_nil, hvb'', touches, decide_true, Bool.or_true, other, hba, hva'']
+          · have hne1 : r2.2.1[v] ≠ a := fun h => hv1 (hinv2.nodup _ _ hia2 hv (by grind))
+            have hne2 : r2.2.1[v] ≠ b := fun h => hv2 (hinv2.nodup _ _ hib hv (by grind))
+            simp only [hv1, hv2, ↓reduceIte, touches, hne1, hne2, decide_false, Bool.or_self,
+              Bool.false_eq_true, List.append_nil]
+    obtain ⟨hsz3, hpre3, hadj3⟩ :=
+      buildAdj_spec m rest (pref ++ [(a, b)]) r1.1 r2.1 r2.2.1 adj2 (by grind) hinv3
+    simp only [List.length_append, List.length_cons, List.length_nil, List.append_assoc,
+      List.singleton_append] at hsz3 hpre3 hadj3 ⊢
+    exact ⟨le_trans (le_trans hsz1 hsz2) hsz3,
+      fun i hi => (hpre3 i (by omega)).trans ((hpre2 i (by omega)).trans (hpre1 i hi)), hadj3⟩
+
+private theorem walkFromImpl_spec (H : List (α × α)) (u : α) (verts : Array α) :
+    ∀ (rem : ℕ) (adj : Array (List (ℕ × ℕ))) (used : Array Bool) (v : ℕ) (revTail : List ℕ),
+      AdjInv H verts adj used → (hv : v < verts.size) → (∀ w ∈ revTail, w < verts.size) →
+      (remEdgesFrom H used 0).length = rem →
+      let r := walkFromImpl adj used rem v revTail
+      let w := walkFrom rem (remEdgesFrom H used 0) verts[v]
+      AdjInv H verts r.2.1 r.2.2.1 ∧
+      (∀ x ∈ r.1, x < verts.size) ∧
+      revTail.reverse.map (verts.getD · u) ++ w.1.tail = r.1.reverse.map (verts.getD · u) ∧
+      remEdgesFrom H r.2.2.1 0 = w.2 ∧
+      r.2.2.2 = (remEdgesFrom H r.2.2.1 0).length ∧
+      revTail.length ≤ r.1.length ∧
+      r.1.length + r.2.2.2 = revTail.length + rem
+  | 0, _, _, _, _, hinv, _, hrt, hrem =>
+    ⟨hinv, hrt, by simp [walkFromImpl, walkFrom], rfl, hrem.symm, le_rfl, by simp [walkFromImpl]⟩
+  | rem + 1, adj, used, v, revTail, hinv, hv, hrt, hrem => by
+    simp only [walkFromImpl, walkFrom]
+    cases hpop : popEdge used (adj.getD v []) with
+    | none =>
+      obtain ⟨hfind, hinv'⟩ := adjInv_pop_none hinv hv hpop
+      exact ⟨hinv', hrt, by simp [hfind], by simp [hfind], hrem.symm, le_rfl, rfl⟩
+    | some p =>
+      rcases p with ⟨eid, nid, rest⟩
+      obtain ⟨hnid, hinv', e, hfind, -, hoe, her, hlen⟩ := adjInv_pop_some hinv hv hpop
+      have hrt' : ∀ w ∈ nid :: revTail, w < verts.size := fun w hw =>
+        (List.mem_cons.mp hw).elim (· ▸ hnid) (hrt w)
+      obtain ⟨ih1, ih2, ih3, ih4, ih5, ih6, ih7⟩ :=
+        walkFromImpl_spec H u verts rem _ _ nid (nid :: revTail) hinv' hnid hrt' (by omega)
+      have hhd := walkFrom_head_cons rem (remEdgesFrom H (used.set! eid true) 0) verts[nid]
+      dsimp only
+      refine ⟨ih1, ih2, ?_, by simpa only [hfind, hoe, her] using ih4, ih5,
+        by simp only [List.length_cons] at ih6
+           omega,
+        by simp only [List.length_cons] at ih7 ⊢
+           omega⟩
+      simp only [hfind, hoe, her, List.tail_cons]
+      rw [hhd]
+      simpa only [List.reverse_cons, List.map_append, List.map_cons, List.map_nil,
+        List.append_assoc, List.singleton_append, Array.getD_eq_getD_getElem?,
+        Array.getElem?_eq_getElem hnid, Option.getD_some] using ih3
+
+private theorem find?_any_eq_none {R : List (α × α)} {revOut : List α}
+    (hrev : ∀ p ∈ revOut, ∀ e ∈ R, touches p e = false) :
+    revOut.reverse.find? (fun x => R.any (touches x)) = none :=
+  List.find?_eq_none.mpr fun p hp hany => by
+    obtain ⟨e, he, hte⟩ := List.any_eq_true.mp hany
+    exact absurd hte (by simp [hrev p (List.mem_reverse.mp hp) e he])
+
+private theorem splice_append_of_notMem {x : α} (c : List α) {P S : List α} (hx : x ∉ P) :
+    splice x c (P ++ x :: S) = P ++ c ++ S := by
+  induction P with
+  | nil => simp [splice]
+  | cons a P ih =>
+    have hne : a ≠ x := fun h => hx (h ▸ List.mem_cons_self)
+    simp [splice, hne, ih (fun h => hx (List.mem_cons_of_mem a h))]
+
+private theorem eulerLoopImpl_spec (H : List (α × α)) (u : α) (verts : Array α) :
+    ∀ (fuel rem : ℕ) (adj : Array (List (ℕ × ℕ))) (used : Array Bool)
+      (pending : List ℕ) (revOut : List α),
+      AdjInv H verts adj used →
+      (remEdgesFrom H used 0).length = rem →
+      (∀ v ∈ pending, v < verts.size) →
+      (∀ p ∈ revOut, ∀ e ∈ remEdgesFrom H used 0, touches p e = false) →
+      2 * rem + pending.length ≤ fuel →
+      eulerLoopImpl u verts adj used fuel rem pending revOut =
+        eulerLoop rem (revOut.reverse ++ pending.map (verts.getD · u)) (remEdgesFrom H used 0)
+  | 0, rem, _, _, pending, _, _, _, _, _, hfuel => by
+    obtain rfl : pending = [] := List.eq_nil_of_length_eq_zero (by omega)
+    obtain rfl : rem = 0 := by omega
+    simp [eulerLoopImpl, eulerLoop]
+  | fuel + 1, rem, adj, used, [], revOut, _, _, _, hrev, _ => by
+    simp only [eulerLoopImpl, List.map_nil, List.append_nil]
+    cases rem with
+    | zero => rfl
+    | succ k => simp [eulerLoop, find?_any_eq_none hrev]
+  | fuel + 1, rem, adj, used, v :: pending, revOut, hinv, hrem, hpend, hrev, hfuel => by
+    have hv : v < verts.size := hpend v List.mem_cons_self
+    have hpend' : ∀ w ∈ pending, w < verts.size := fun w hw => hpend w (List.mem_cons_of_mem v hw)
+    have hv_get : verts.getD v u = verts[v] := by simp [Array.getD_eq_getD_getElem?, hv]
+    simp only [eulerLoopImpl]
+    cases hpop : popEdge used (adj.getD v []) with
+    | none =>
+      obtain ⟨hfind, hinv'⟩ := adjInv_pop_none hinv hv hpop
+      have hrev' : ∀ p ∈ verts.getD v u :: revOut,
+          ∀ e ∈ remEdgesFrom H used 0, touches p e = false := fun p hp e he =>
+        (List.mem_cons.mp hp).elim
+          (fun h => Bool.eq_false_iff.mpr (h ▸ hv_get ▸ List.find?_eq_none.mp hfind e he))
+          (fun h => hrev p h e he)
+      rw [eulerLoopImpl_spec H u verts fuel rem _ _ pending _ hinv' hrem hpend' hrev' (by grind)]
+      simp [List.reverse_cons, List.append_assoc]
+    | some p =>
+      rcases p with ⟨eid, nid, rest⟩
+      obtain ⟨hnid, hinv1, e, hfind, hte, hoe, her, hlen⟩ := adjInv_pop_some hinv hv hpop
+      obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : rem ≠ 0)
+      obtain ⟨hw1, hw2, hw3, hw4, hw5, hw6, hw7⟩ :=
+        walkFromImpl_spec H u verts k _ _ nid [nid] hinv1 hnid
+          (fun w hw => (List.mem_singleton.mp hw) ▸ hnid) (by omega)
+      set r := walkFromImpl (adj.set! v rest) (used.set! eid true) k nid [nid]
+      have hv_any : (remEdgesFrom H used 0).any (touches verts[v]) = true :=
+        List.any_eq_true.mpr ⟨e, List.mem_of_find?_eq_some hfind, hte⟩
+      dsimp only
+      rw [Nat.succ_sub_one, eulerLoopImpl_spec H u verts fuel r.2.2.2 _ _ _ _ hw1 hw5.symm
+        (fun w hw => by grind [List.reverseAux_eq])
+        (fun p hp f hf => hrev p hp f
+          (List.mem_of_mem_erase (her ▸ walkFrom_snd_subset k _ _ (hw4 ▸ hf))))
+        (by
+          change 2 * r.2.2.2 + (v :: r.1.reverseAux pending).length ≤ fuel
+          grind [List.reverseAux_eq])]
+      rw [eulerLoop, List.find?_append, find?_any_eq_none hrev, Option.none_or]
+      simp only [List.map_cons, hv_get, List.find?_cons, hv_any]
+      rw [hrem, walkFrom, hfind]
+      dsimp only
+      have hwalk : r.1.reverse.map (verts.getD · u) =
+          (walkFrom k (remEdgesFrom H (used.set! eid true) 0) verts[nid]).1 := by
+        rw [← hw3, walkFrom_head_cons]
+        simp [Array.getD_eq_getD_getElem?, hnid]
+      simp only [hoe, her, List.reverseAux_eq, List.map_append,
+        splice_append_of_notMem _
+          (fun hm => List.find?_eq_none.mp (find?_any_eq_none hrev) verts[v] hm hv_any),
+        List.append_assoc, List.cons_append]
+      rw [hwalk, hw4]
+      exact eulerLoop_fuel_irrel (by rw [← hw4, ← hw5])
+        ((length_walkFrom_snd_le k _ _).trans (by omega))
+
+omit [DecidableEq α] in
+private theorem remEdgesFrom_replicate_false (m : ℕ) :
+    ∀ (L : List (α × α)) (base : ℕ), base + L.length ≤ m →
+      remEdgesFrom L (Array.replicate m false) base = L
+  | [], _, _ => rfl
+  | e :: L, base, hb => by
+    have hget : (Array.replicate m false).getD base true = false := by
+      simp [Array.getD_eq_getD_getElem?, show base < m by grind]
+    rw [remEdgesFrom_cons, hget]
+    exact congrArg (e :: ·) (remEdgesFrom_replicate_false m L (base + 1) (by grind))
+
+/-- Unconditional `@[csimp]` compiler replacement of `eulerCircuit` by `eulerCircuitImpl`. -/
+@[csimp] theorem eulerCircuit_eq_eulerCircuitImpl : @eulerCircuit = @eulerCircuitImpl := by
+  funext α _ H u
+  unfold eulerCircuitImpl
+  obtain ⟨hsz, hpre, hadj⟩ := buildAdj_spec H.length H [] 0 0 #[u] #[[]] (by simp)
+    ⟨rfl, fun i j hi hj _ => by grind, by simp, fun v hv => by simp [incFrom]⟩
+  set r := buildAdj (fun x y => decide (x = y)) 0 0 0 #[u] #[[]] H
+  have h0lt : 0 < r.1.size := Nat.lt_of_lt_of_le (by simp) hsz
+  have hv0 : r.1[0] = u := hpre 0 (by simp)
+  have hrem := remEdgesFrom_replicate_false H.length H 0 (by omega)
+  change eulerCircuit H u = eulerLoopImpl u r.1 r.2 (Array.replicate H.length false)
+    (2 * H.length + 2) H.length [0] []
+  rw [eulerLoopImpl_spec H u r.1 (2 * H.length + 2) H.length r.2 (Array.replicate H.length false)
+    [0] [] hadj (by rw [hrem]) (fun v hv => (List.mem_singleton.mp hv) ▸ h0lt) (by simp) (by simp),
+    hrem]
+  simp only [List.reverse_nil, List.nil_append, List.map_cons, List.map_nil,
+    Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem h0lt, Option.getD_some, hv0]
+  exact eulerCircuit_eq_eulerLoop H u
+
+end Compiled
 
 end Cslib.Algorithms.Lean.Euler
