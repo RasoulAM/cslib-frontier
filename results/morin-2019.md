@@ -10,23 +10,7 @@ Pat Morin, *Open Data Structures*, bibliography key `Morin2019ODS`. This audit p
 
 ## Numbered results by chapter
 
-| Chapter | Covered | Partial | Missing |
-|---|---:|---:|---:|
-| 1. Introduction | 0 | 0 | 0 |
-| 2. Array-Based Lists | 0 | 4 | 4 |
-| 3. Linked Lists | 0 | 2 | 2 |
-| 4. Skiplists | 0 | 1 | 8 |
-| 5. Hash Tables | 5 | 4 | 1 |
-| 6. Binary Trees | 0 | 1 | 0 |
-| 7. Random Binary Search Trees | 0 | 0 | 4 |
-| 8. Scapegoat Trees | 0 | 0 | 4 |
-| 9. Red-Black Trees | 2 | 2 | 5 |
-| 10. Heaps | 0 | 2 | 2 |
-| 11. Sorting Algorithms | 3 | 6 | 1 |
-| 12. Graphs | 0 | 5 | 0 |
-| 13. Data Structures for Integers | 0 | 1 | 3 |
-| 14. External Memory Searching | 0 | 2 | 1 |
-| **Total** | **10** | **30** | **35** |
+The dispositions live in the item rows below. [Derive this narrower breakdown from those rows](README.md#numbered-result-counts-by-chapter).
 
 ## Full inventory by chapter
 
@@ -34,7 +18,6 @@ The [Books page](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=ods
 [exercises](morin-2019-exercises.md) by chapter. It groups algorithms under Definition and
 unnumbered claims under Lemma. Routine examples and traces (**Not reusable**) are excluded
 from the denominator. A problem with the printed specification counts as a **Source issue**.
-The table above counts only numbered results.
 
 ## Chapter 1. Introduction
 

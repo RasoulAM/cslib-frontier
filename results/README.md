@@ -179,6 +179,20 @@ for key in ("arora-barak", "goldreich"):
         print(ch, s["partial"] + s["not_located"], s["covered"], s["source_issue"])'
 ```
 
+### Numbered-result counts by chapter
+
+```sh
+python3 -c 'from pathlib import Path
+from tools.viz import audits
+p = audits.BOOKS_BY_KEY["ods"].path
+rows, chapters = audits.parse_with_chapters(Path(p).read_text(encoding="utf-8"), book="ods", source_path=p)
+rows = [r for r in rows if r.raw_kind in {"Theorem", "Lemma", "Property", "Corollary"}]
+for ch in sorted(chapters, key=audits.chapter_sort_key):
+    s = audits.summarize_stats(r for r in rows if r.chapter == ch)
+    print(ch, s["covered"], s["partial"], s["not_located"])
+print("total", *(audits.summarize_stats(rows)[k] for k in ("covered", "partial", "not_located")))'
+```
+
 ## Authoring
 
 For example, an entry records the source paper's theorem name or number separately from its
