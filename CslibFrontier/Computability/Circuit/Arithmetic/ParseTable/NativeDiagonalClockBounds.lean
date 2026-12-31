@@ -17,7 +17,8 @@ public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 `diagonalPositionCost` bounds fixed work per position. `diagonalIssueCost` collects
 the width-dependent coefficients of the record and position terms. `diagonalWork` is the work
-that the common clock multiplier `1000 * (wc + 1) ^ 4` scales.
+that the common clock multiplier `1000 * (wc + 1) ^ 4` scales. `diagonalRecordCharge` is the
+number of payload bits of the records.
 
 ## Main results
 
@@ -57,6 +58,11 @@ directory words of `qDir + 1` bits and `Kcard` claim words of `digits + 1` bits;
   J * (base + halo + (wc + 1) + (deg + 1) * (qDir + 1) + Kcard * (digits + 1) + 1) +
     volume * (tpp + adm + wc + 1) + G + Rc + E * qDir + 1
 
+/-- The payload bits of the records at `h` lanes, input width `W`, degree `deg`, depth `depth` and
+an extent constant `C_en`: `⌈h * 2 ^ h * (deg * W + C_en) / 2 ^ depth⌉₊`. -/
+@[expose] noncomputable def diagonalRecordCharge (h W deg depth : ℕ) (C_en : ℝ) : ℕ :=
+  ⌈(((h * 2 ^ h : ℕ) : ℝ) * ((deg : ℝ) * W + C_en)) / (2 : ℝ) ^ depth⌉₊
+
 /-- The low bits in the width cancel the low bits in the number of positions.
 The resulting bound has a depth-dependent factor and one rounding word. -/
 theorem diagonal_record_charge
@@ -66,7 +72,7 @@ theorem diagonal_record_charge
     (hW0_cube : W0 ≤ 257 * 2 ^ low * (wc + 6) ^ 3)
     (h2h_real : ((2 ^ h : ℕ) : ℝ) ≤ 4 * (U : ℝ) / ((2 ^ low : ℕ) : ℝ))
     (hdepth : (1 / 2 : ℝ) * (n : ℝ) ^ δ ≤ (2 : ℝ) ^ depth)
-    (hRc : Rc ≤ ⌈(((h * 2 ^ h : ℕ) : ℝ) * ((deg : ℝ) * W0 + C_en)) / (2 : ℝ) ^ depth⌉₊) :
+    (hRc : Rc ≤ diagonalRecordCharge h W0 deg depth C_en) :
     (Rc : ℝ) ≤ 1 + (U : ℝ) * (n : ℝ) ^ (-δ) *
       ((8 * (wc + 6) ^ 4 * (257 * deg + ⌈C_en⌉₊) : ℕ) : ℝ) := by
   have hW : (W0 : ℝ) ≤ 257 * (((2 ^ low : ℕ) : ℝ) * ((wc + 6 : ℕ) : ℝ) ^ 3) := by
