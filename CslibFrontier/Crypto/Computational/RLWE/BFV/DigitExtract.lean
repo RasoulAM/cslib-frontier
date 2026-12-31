@@ -95,6 +95,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Polynomial.eval₂ (Int.castRingHom _) (x 0) f` under `plainInterpretation`.
 * `Cslib.Crypto.RLWE.BFV.eval_polyEvalCircuit_noise`: `polyEvalCircuit` evaluates to
   `hornerNoise d t q P (B 0) f.natDegree` under `noiseInterpretation`.
+* `Cslib.Crypto.RLWE.BFV.eval_polyEvalCircuit_ct`: `polyEvalCircuit` evaluates under
+  `ctInterpretation` as a reverse Horner `List.foldl` over the coefficient list of `f`.
 * `Cslib.Crypto.RLWE.BFV.hornerNoise_mono`: `hornerNoise` is monotone in its degree argument.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_zero`: zero-step identity equation for
   `bfvDigitExtractWith`.
@@ -319,6 +321,47 @@ theorem eval_polyEvalCircuit_noise {d t q : ℕ} (P : LeveledParams q) (f : Poly
       hornerNoise d t q P (B 0) f.natDegree := by
   rw [polyEvalCircuit, Formula.eval_toCircuit, List.range_succ_eq_map, List.map_cons,
     eval_hornerFormula_noise, List.length_map, List.length_map, List.length_range]
+
+private theorem eval_hornerFormula_ct {d t q : ℕ} (P : LeveledParams q)
+    (rlk : KeySwitchKey d q P.ksLen) (cs : List ℤ) (ct : Ciphertext d q) :
+    let c (a : ℤ) := materializeCiphertext (trivialCt t (plainLift (a : Negacyclic (ZMod t) d)))
+    let step (acc : Ciphertext d q) (a : ℤ) :=
+      materializeCiphertext (c a + materializeCiphertext (BFV.mul t P.b P.ksLen rlk ct acc))
+    (hornerFormula d t cs).eval (ctInterpretation P Fin.elim0 rlk Fin.elim0) ![ct] =
+      match cs.reverse with
+      | [] => c 0
+      | a :: rest => rest.foldl step (c a) := by
+  intro c step
+  induction cs with
+  | nil => simp [hornerFormula, ctInterpretation, c]
+  | cons a cs ih =>
+    cases cs with
+    | nil => simp [hornerFormula, ctInterpretation, c]
+    | cons b cs' =>
+      have hrev : ∃ last rest, (b :: cs').reverse = last :: rest := by
+        cases h : (b :: cs').reverse with
+        | nil => exact absurd (List.reverse_eq_nil_iff.mp h) (List.cons_ne_nil b cs')
+        | cons last rest => exact ⟨last, rest, rfl⟩
+      obtain ⟨last, rest, hlast⟩ := hrev
+      rw [hlast] at ih
+      simp only [hornerFormula, Formula.eval, ctInterpretation, Matrix.cons_val_zero,
+        Matrix.cons_val_one, Matrix.cons_val_fin_one, List.reverse_cons, hlast, List.cons_append,
+        List.foldl_append, List.foldl_cons, List.foldl_nil, c, step] at ih ⊢
+      rw [ih]
+
+/-- Under `ctInterpretation`, `polyEvalCircuit d t f` evaluates as a left fold over the reversed
+coefficient list of `f` using `trivialCt`, addition, and `BFV.mul`. -/
+theorem eval_polyEvalCircuit_ct {d t q : ℕ} (P : LeveledParams q)
+    (rlk : KeySwitchKey d q P.ksLen) (f : Polynomial ℤ) (ct : Ciphertext d q) :
+    let c (a : ℤ) := materializeCiphertext (trivialCt t (plainLift (a : Negacyclic (ZMod t) d)))
+    let step (acc : Ciphertext d q) (a : ℤ) :=
+      materializeCiphertext (c a + materializeCiphertext (BFV.mul t P.b P.ksLen rlk ct acc))
+    (polyEvalCircuit d t f).eval (ctInterpretation P Fin.elim0 rlk Fin.elim0) ![ct] 0 =
+      match ((List.range (f.natDegree + 1)).map f.coeff).reverse with
+      | [] => c 0
+      | a :: rest => rest.foldl step (c a) := by
+  rw [polyEvalCircuit, Formula.eval_toCircuit]
+  exact eval_hornerFormula_ct P rlk _ ct
 
 private theorem hornerNoise_le_succ {d t q : ℕ} (P : LeveledParams q) (B : ℕ) :
     ∀ n : ℕ, hornerNoise d t q P B n ≤ hornerNoise d t q P B (n + 1)

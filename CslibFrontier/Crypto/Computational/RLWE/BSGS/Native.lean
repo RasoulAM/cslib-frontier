@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PowMod
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.RLWE.BSGS
 public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Native
+public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
@@ -47,7 +49,9 @@ rotate-and-sum engine in `CslibFrontier/Crypto/Computational/RLWE/BSGS.lean` ove
 
 All operations reuse `encCtResidues` and `encKeySwitchKeyResidues` from
 `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean` together with `encIntPolyList`
-(`encList (encList encIntBin)`). Only the ring degree `d` uses unary `encUnary`; the
+(`encList (encList encIntBin)`), `encLiftStepsResidues`, `PackedBootstrapKeysResidues`, and
+`PackedBootstrapDiagsResidues` (shared across BFV and BGV packed bootstrapping native modules).
+Only the ring degree `d` uses unary `encUnary`; the
 modulus `q`, gadget bit-width `b`, gadget length `ℓ`, and rotation shift `r` use binary `encNat`,
 and the step counts `n₁`, `n₂`, and `k` come from the lengths of the explicit `babyKeys`,
 `giantKeys`, and `rotKeys` lists. Missing entries in `diagPts` default to the zero polynomial via
@@ -64,6 +68,16 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.encIntPolyList`: binary encoding for a list of signed integer polynomial
   coefficient lists (`encList (encList encIntBin)`), mirroring `Cslib.encIntTable`.
+* `Cslib.Crypto.RLWE.encLiftStepsResidues`: binary encoding of digit-extraction step lists
+  `(T_j, coeffs (X - liftPoly j))`.
+* `Cslib.Crypto.RLWE.PackedBootstrapKeysResidues`,
+  `Cslib.Crypto.RLWE.encPackedBootstrapKeysResidues`,
+  `Cslib.Crypto.RLWE.packedBootstrapKeysResidues`: scheme-agnostic packed bootstrapping key bundle
+  (reusing `kskFamilyResidues`), binary `enc_structure` encoding, and canonical projection.
+* `Cslib.Crypto.RLWE.PackedBootstrapDiagsResidues`,
+  `Cslib.Crypto.RLWE.encPackedBootstrapDiagsResidues`,
+  `Cslib.Crypto.RLWE.packedBootstrapDiagsResidues`: scheme-agnostic C2S/S2C diagonal table bundle,
+  binary `enc_structure` encoding, and canonical projection.
 * `Cslib.Crypto.RLWE.rotStepResidues`: native residue-list realization of `rotStep`.
 * `Cslib.Crypto.RLWE.bsgsDiagResidues`: native residue-list realization of `bsgsDiag`, sharing
   the `babyKeys.length` baby steps across all giant steps.
@@ -110,6 +124,67 @@ open Cslib Cslib.Crypto Turing.MultiTapeTM
 `encList (encList encIntBin)` framing (matching `Cslib.encIntTable`). -/
 abbrev encIntPolyList : List (List ℤ) ↪ List Bool :=
   encList (encList encIntBin)
+
+/-- Binary encoding of digit-extraction step lists `(T_j, coeffs (X - liftPoly j))`. -/
+abbrev encLiftStepsResidues : List (ℕ × List ℤ) ↪ List Bool :=
+  encList (encProd encNat (encList encIntBin))
+
+/-- Residue-list bundle of evaluation keys for packed SIMD bootstrapping (scheme-agnostic twin of
+`PackedBootstrapKeys`). -/
+@[ext] structure PackedBootstrapKeysResidues where
+  /-- Relinearization key at modulus `Q`. -/
+  rlk : List (List ℕ × List ℕ)
+  /-- Baby-step Galois rotation keys using `kskFamilyResidues`. -/
+  babyKeys : List (List (List ℕ × List ℕ))
+  /-- Giant-step Galois rotation keys using `kskFamilyResidues`. -/
+  giantKeys : List (List (List ℕ × List ℕ))
+  /-- Row-swap Galois rotation key at exponent `2 * d - 1`. -/
+  swapKey : List (List ℕ × List ℕ)
+  /-- Packed bootstrapping ciphertext encrypting `s_in` under `s_out`. -/
+  bkS : List ℕ × List ℕ
+  deriving DecidableEq
+
+/-- Binary encoding of `PackedBootstrapKeysResidues` via `enc_structure`. -/
+enc_structure encPackedBootstrapKeysResidues : PackedBootstrapKeysResidues where
+  rlk : encKeySwitchKeyResidues, babyKeys : (encList encKeySwitchKeyResidues),
+  giantKeys : (encList encKeySwitchKeyResidues), swapKey : encKeySwitchKeyResidues,
+  bkS : encCtResidues
+
+/-- Canonical residue projection of packed bootstrapping keys via `kskFamilyResidues`. -/
+@[expose] def packedBootstrapKeysResidues {d Q ℓ n₁ n₂ : ℕ}
+    (rlk : KeySwitchKey d Q ℓ)
+    (babyKeys : Fin n₁ → KeySwitchKey d Q ℓ)
+    (giantKeys : Fin n₂ → KeySwitchKey d Q ℓ)
+    (swapKey : KeySwitchKey d Q ℓ)
+    (bkS : Ciphertext d Q) : PackedBootstrapKeysResidues :=
+  ⟨kskResidues rlk, kskFamilyResidues babyKeys, kskFamilyResidues giantKeys,
+    kskResidues swapKey, ctResidues bkS⟩
+
+/-- Signed integer diagonal table bundle for `CoeffToSlot` and `SlotToCoeff`. -/
+@[ext] structure PackedBootstrapDiagsResidues where
+  /-- Same-row diagonals for `CoeffToSlot`. -/
+  dSameC2S : List (List (List ℤ))
+  /-- Cross-row diagonals for `CoeffToSlot`. -/
+  dCrossC2S : List (List (List ℤ))
+  /-- Same-row diagonals for `SlotToCoeff`. -/
+  dSameS2C : List (List (List ℤ))
+  /-- Cross-row diagonals for `SlotToCoeff`. -/
+  dCrossS2C : List (List (List ℤ))
+  deriving DecidableEq
+
+/-- Binary encoding of `PackedBootstrapDiagsResidues` via `enc_structure`. -/
+enc_structure encPackedBootstrapDiagsResidues : PackedBootstrapDiagsResidues where
+  dSameC2S : (encList encIntPolyList), dCrossC2S : (encList encIntPolyList),
+  dSameS2C : (encList encIntPolyList), dCrossS2C : (encList encIntPolyList)
+
+/-- Canonical signed integer-coefficient projection of C2S and S2C diagonal families. -/
+@[expose] def packedBootstrapDiagsResidues {d n₁ n₂ : ℕ}
+    (dSameC2S dCrossC2S dSameS2C dCrossS2C : Fin n₂ → Fin n₁ → Negacyclic ℤ d) :
+    PackedBootstrapDiagsResidues :=
+  ⟨List.ofFn fun i => List.ofFn fun j => List.ofFn (dSameC2S i j).coeffs,
+   List.ofFn fun i => List.ofFn fun j => List.ofFn (dCrossC2S i j).coeffs,
+   List.ofFn fun i => List.ofFn fun j => List.ofFn (dSameS2C i j).coeffs,
+   List.ofFn fun i => List.ofFn fun j => List.ofFn (dCrossS2C i j).coeffs⟩
 
 /-- Native residue-list realization of `rotStep`, returning `ct` unchanged when `r = 0` and
 applying `automorphKeySwitchResidues` at exponent `powMod (2 * d) 5 r` when `r ≠ 0`. -/
