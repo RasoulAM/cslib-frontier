@@ -23,7 +23,7 @@ Schnorr signatures, interleaved CCA equivalence, and Rabin/square-root factoring
 -/
 
 register_result "boneh-franklin-basicident-selective-rom-security" where
-  title := "Selective-ID ROM security of target-group Boneh–Franklin BasicIdent from Decision BDH"
+  title := "Selective-ID ROM security of target-group Boneh-Franklin BasicIdent from Decision BDH"
   topic := "cryptography"
   original := true
   sources := []
@@ -33,17 +33,17 @@ register_result "boneh-franklin-basicident-selective-rom-security" where
   ]
   review := .recorded
   scope := "Library-original selective-ID, target-group-message variant of word-level \
-    Boneh–Franklin BasicIdent over any PairingGroupFamily P, polynomial-time canonical \
+    Boneh-Franklin BasicIdent over any BiDecodablePairingGroupFamily P, polynomial-time canonical \
     target-group membership predicate cm : CanonicalElemMembership P.GT.toFamily, and \
     group-parameter generator setupGen : ℕ → ProbComp P.G₀.Desc. Proves \
-    BFSelectiveROMSecure P cm setupGen (pre-setup target commitment, single exact lazy oracle \
-    H₁ : ID → G₁, canonical target-group message admissibility without an equal-word-length \
-    restriction, and P.G₀.sampleExp exponent sampling) directly under \
-    PairingGroupFamily.DecisionBDH via certified uniform strict-PPT reduction \
-    bfDBDHDistinguisher; concrete bound advantage_bfSelectiveROMGame_dbdhReal_le gives \
-    (B + 2) / 2 ^ n whenever Q₁ (n + L) + Q₂ (n + L) ≤ B * 2 ^ L. Distinct from \
-    Boneh–Franklin (2003) §4.1 Theorem 4.1 (adaptive IND-ID-CPA under CBDH with two ROs) and \
-    Boneh–Shoup (v0.6) Theorem 15.6."
+    BFSelectiveROMSecure P cm setupGen (pre-setup target commitment, single exact lazy nonzero \
+    oracle H₁ : ID → G₁ \\ {0}, canonical G₀/G₁/GT subgroup, non-identity, and pair-framing \
+    validation without an equal-word-length restriction, and P.G₀.sampleNonzeroExp nonzero \
+    master-secret and encryption-coin sampling) directly under PairingGroupFamily.DecisionBDH via \
+    certified uniform strict-PPT reduction bfDBDHDistinguisher; concrete bound \
+    advantage_bfSelectiveROMGame_dbdhReal_le gives (B + 2) / 2 ^ n + 3 * E[1 / q] whenever \
+    Q₁ (n + L) + Q₂ (n + L) ≤ B * 2 ^ L. Distinct from Boneh-Franklin (2003) §4.1 Theorem 4.1 \
+    (adaptive IND-ID-CPA under CBDH with two ROs) and Boneh-Shoup (v0.6) Theorem 15.6."
 
 section
 open Cslib.Crypto.PrimeOrderGroupFamily
