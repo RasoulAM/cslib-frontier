@@ -43,14 +43,14 @@ closure of [Selman1982] (Definition 3, Theorem 6(iii)) to arbitrary encodings wi
 decoder assumptions. For binary languages the stronger positive adaptive Turing result is in
 `CslibFrontier/Computability/Complexity/Classes/Selective/PositiveTuring.lean`
 (`Cslib.Complexity.PolyTimePositiveTuringReducible.exists_one_query` and
-`Cslib.Complexity.PolyTimePositiveTuringReducible.mem_PSel`). Its many-one corollary follows
-the proof of Theorem 1 in [BuhrmanTorenvlietVanEmdeBoas1995], which requires a member and a
-nonmember of the target for that conversion, not the unqualified theorem sentence. Combined with
-`Cslib.Complexity.SAT.mem_P_of_mem_PSel` [Selman1979] and Cook–Levin, no `P`-selective set is
-`≤ₚₜₜᵖ`-hard (or `≤_dtt^p`-hard or `≤_ctt^p`-hard) for `NP` unless `P = NP` ([Selman1982],
-Theorem 6(iv), pp. 43–44, printed for a `≤ₚₜₜᵖ`-complete set in `NP` while its proof uses only a
-positive truth-table reduction from `SAT` to the selective target; cf.
-[BuhrmanTorenvlietVanEmdeBoas1993], Corollary 7 for positive adaptive Turing reductions).
+`Cslib.Complexity.PolyTimePositiveTuringReducible.mem_PSel`). The proof of the adaptive collapse
+in [BuhrmanTorenvlietVanEmdeBoas1995], §3, Theorem 1 (pp. 3–5), requires a member and a nonmember
+of the target for conversion to a many-one reduction, a qualification missing from the theorem
+statement. The truth-table closure, `Cslib.Complexity.SAT.mem_P_of_mem_PSel` [Selman1979], and
+Cook–Levin show that no `P`-selective set is `≤ₚₜₜᵖ`-hard (or `≤_dtt^p`-hard or `≤_ctt^p`-hard)
+for `NP` unless `P = NP` ([Selman1982], Theorem 6(iv), pp. 43–44). That theorem is printed for a
+`≤ₚₜₜᵖ`-complete set in `NP`, but its proof uses only a positive truth-table reduction from `SAT`
+to the selective target.
 
 ## Main definitions
 
@@ -81,7 +81,7 @@ positive truth-table reduction from `SAT` to the selective target; cf.
 * [A. L. Selman, *Analogues of Semirecursive Sets and Effective Reducibilities to the Study of NP
   Complexity*][Selman1982]
 * [H. Buhrman, L. Torenvliet, and P. van Emde Boas, *Twenty Questions to a
-  P-Selector*][BuhrmanTorenvlietVanEmdeBoas1993]
+  P-Selector*, author-hosted revision (1995)][BuhrmanTorenvlietVanEmdeBoas1995]
 -/
 
 public section
@@ -425,8 +425,8 @@ theorem SAT.mem_P_of_polyTimePTTReducible_mem_PSel {β : Type} {encB : β ↪ Li
 Cook–Levin: while Theorem 6(iv) is printed for a positive truth-table complete set in `NP`, its
 proof on pp. 43–44 uses only a positive truth-table reduction from `SAT` to the selective target,
 which directly supports this hardness formulation (`P_eq_NP_of_mem_PSel_of_ptt`) and its encoded
-Cook–Levin corollary (cf. [BuhrmanTorenvlietVanEmdeBoas1993], Corollary 7, p. 204, for positive
-adaptive Turing hardness). -/
+Cook–Levin corollary. For the related positive adaptive collapse, see
+[BuhrmanTorenvlietVanEmdeBoas1995], §3, the proof of Theorem 1 (pp. 3–5). -/
 theorem P_eq_NP_of_mem_PSel_of_ptt {β : Type} {encB : β ↪ List Bool} {B : Set β}
     (hred : PolyTimePTTReducible encCNF encB SAT B) (hB : B ∈ PSel encB)
     {α : Type} (enc : α ↪ List Bool) :
