@@ -19,7 +19,8 @@ hold for bilateral sequences by reindexing alone, including with the zero conven
 nonsummable sums. They do not assert convergence or runtime bounds.
 
 See [Oppenheim and Schafer, third edition][OppenheimSchafer2026], §4.6.2, (4.85), and
-§4.7.1, Figures 4.31 and 4.32 (pp. 194–195). We use cycles per sample.
+§4.7.1, Figures 4.31 and 4.32 (pp. 194–195). Problem 4.38 (p. 251) asks when the
+two rate changes commute without filtering. We use cycles per sample.
 -/
 
 public section
@@ -79,5 +80,40 @@ theorem expand_convolution :
   · have hd (k : ℤ) : ¬ (M : ℤ) ∣ n - M * k :=
       fun hd => hn ((dvd_sub_left (dvd_mul_right _ k)).mp hd)
     simp [expand, hn, hd]
+
+omit hM in
+/-- For positive expansion rate `L`, the two orders agree on every input iff the rates are
+coprime. If the rates share a factor, at output index `L / gcd M L` one order sees a unit
+impulse and the other inserts zero. -/
+theorem decimate_expand_eq_expand_decimate_iff {L : ℕ} (hL : L ≠ 0) :
+    (∀ x : ℤ → ℂ, decimate M (expand L x) = expand L (decimate M x)) ↔
+      M.Coprime L := by
+  constructor
+  · intro h
+    by_contra hc
+    have hg := Nat.gcd_pos_of_pos_right M (Nat.pos_of_ne_zero hL)
+    have hne : M.gcd L ≠ 1 := hc
+    have hlt := Nat.div_lt_self (Nat.pos_of_ne_zero hL) (show 1 < M.gcd L by omega)
+    have hp := Nat.div_pos (Nat.le_of_dvd (Nat.pos_of_ne_zero hL) (Nat.gcd_dvd_right M L)) hg
+    have hn : ¬ (L : ℤ) ∣ ↑(L / M.gcd L) := by
+      rw [Int.natCast_dvd_natCast]
+      exact fun hd => hlt.not_ge (Nat.le_of_dvd hp hd)
+    have hd : (L : ℤ) ∣ M * ↑(L / M.gcd L) := by
+      rw [← Nat.cast_mul, Int.natCast_dvd_natCast, ← Nat.mul_div_assoc M (Nat.gcd_dvd_right M L),
+        mul_comm M L, Nat.mul_div_assoc L (Nat.gcd_dvd_left M L)]
+      exact dvd_mul_right _ _
+    let n : ℤ := ↑(L / M.gcd L)
+    have he := congrFun (h (Pi.single (M * n / L) 1)) n
+    dsimp only [n] at he
+    simp only [decimate, expand, ite_eq_left hd, ite_eq_right hn,
+      Pi.single_eq_same, one_ne_zero] at he
+  · intro hc x
+    funext n
+    by_cases hd : (L : ℤ) ∣ n
+    · obtain ⟨k, rfl⟩ := hd
+      rw [expand_mul hL, decimate, mul_left_comm, expand_mul hL, decimate]
+    · have hn : ¬ (L : ℤ) ∣ M * n :=
+        fun h => hd ((Nat.isCoprime_iff_coprime.mpr hc.symm).dvd_of_dvd_mul_left h)
+      simp [expand, decimate, hn, hd]
 
 end Cslib.DiscreteTime
