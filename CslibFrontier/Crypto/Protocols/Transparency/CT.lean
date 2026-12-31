@@ -13,8 +13,6 @@ public import CslibFrontier.Crypto.Protocols.Transparency.Common
 import CslibFrontier.Computability.Probabilistic.PPT.PairCapture
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Crypto.Protocols.TLog.PolyTime
-import CslibFrontier.Crypto.Protocols.TLog.Security
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
@@ -38,14 +36,16 @@ This module stacks directly on `CslibFrontier.Crypto.Protocols.TLog.MerkleLog` a
    * Cryptographic transitivity under CRHF: if `verifyConsistency` accepts `(L₁, L₂, p₁₂)` and
      `(L₂, L₃, p₂₃)`, then either `L₁ <+: L₃` (with a verifying consistency proof) or
      `extractTransitivityCollision` outputs an explicit `H`-collision. Lifted to the probabilistic
-     game `ctTransitivityGame` with zero-loss, uniform strict-PPT reduction
-     `ctTransitivityBreakerToCollisionFinder` to `Cslib.Crypto.CollisionResistantForOn`.
+     game `ctTransitivityGame` over a parameter-indexed digest family `Digest : Param → Type` with
+     zero-loss, uniform strict-PPT reduction `ctTransitivityBreakerToCollisionFinder` to
+     `Cslib.Crypto.CollisionResistantForOn`.
 3. **Leaf-level non-equivocation across consistent snapshots (`extractLeafEquivocationCollision`,
    `ctLeafEquivocationGame`, `CTLeafEquivocationFree`):** if two log snapshots `(L₁, L₂)` carry a
    verifying `SUBPROOF` consistency proof while opening the same index `i < L₁.length` via
    `verifyInclusion` to differing leaves `leaf₁ ≠ leaf₂`, `extractLeafEquivocationCollision`
    outputs an explicit `H`-collision. Lifted to the probabilistic game `ctLeafEquivocationGame`
-   with zero-loss, uniform strict-PPT reduction `ctLeafEquivocatorToCollisionFinder` to
+   over a parameter-indexed digest family `Digest : Param → Type` with zero-loss, uniform
+   strict-PPT reduction `ctLeafEquivocatorToCollisionFinder` to
    `Cslib.Crypto.CollisionResistantForOn`.
 
 ## Main definitions
@@ -312,9 +312,9 @@ enc_structure encCTTransitivityOutput (D : Type) (encD : D ↪ List Bool) :
   thirdLeaves : (encList encUInt8List), proof₁₂ : (encList encD), proof₂₃ : (encList encD)
 
 /-- A CT consistency-transitivity adversary receives `(n, d)` and outputs a
-`CTTransitivityOutput D`. -/
-abbrev CTTransitivityBreaker (Param D : Type) :=
-  ℕ → Param → ProbComp (CTTransitivityOutput D)
+`CTTransitivityOutput (Digest d)`. -/
+abbrev CTTransitivityBreaker (Param : Type) (Digest : Param → Type) :=
+  (n : ℕ) → (d : Param) → ProbComp (CTTransitivityOutput (Digest d))
 
 /-- Winning condition for the CT consistency-transitivity game: `verifyConsistency` accepts both
 `(L₁, L₂, proof₁₂)` and `(L₂, L₃, proof₂₃)`, yet `L₁` is not a prefix of `L₃`. -/
@@ -339,119 +339,328 @@ theorem isCTTransitivityBreak_eq_true_iff {D : Type} [DecidableEq D] {H : List U
   simp only [isCTTransitivityBreak, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
 
 /-- **CT append-only consistency transitivity game**: draw `d ← setup n`, run `adversary n d`, and
-accept when its output satisfies `isCTTransitivityBreak` under `byteHash H d`. -/
-@[expose] noncomputable def ctTransitivityGame {Param D : Type} [DecidableEq D]
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8)
-    (adversary : CTTransitivityBreaker Param D) (n : ℕ) : Game :=
+accept when its output satisfies `isCTTransitivityBreak` under `fun xs => H d (encUInt8List xs)`. -/
+@[expose] noncomputable def ctTransitivityGame {Param : Type} {Digest : Param → Type}
+    [∀ d, DecidableEq (Digest d)]
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8)
+    (adversary : CTTransitivityBreaker Param Digest) (n : ℕ) : Game :=
   Game.withSetup (setup n) fun d => do
     let out ← adversary n d
-    return isCTTransitivityBreak (byteHash H d) toBytes out
+    return isCTTransitivityBreak (fun xs => H d (encUInt8List xs)) (toBytes d) out
 
-/-- Asymptotic append-only consistency transitivity of RFC 9162 CT v2 logs: every uniform strict
-PPT `CTTransitivityBreaker` wins `ctTransitivityGame` with negligible probability. -/
-abbrev CTTransitivitySound {Param D : Type} [DecidableEq D]
-    (encParam : Param ↪ List Bool) (encD : D ↪ List Bool)
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8) : Prop :=
+/-- Asymptotic append-only consistency transitivity of RFC 9162 CT v2 logs for a parameter-indexed
+digest family `Digest : Param → Type`: every uniform strict PPT `CTTransitivityBreaker` wins
+`ctTransitivityGame` with negligible probability. -/
+abbrev CTTransitivitySound {Param : Type} {Digest : Param → Type} [∀ d, DecidableEq (Digest d)]
+    (encParam : Param ↪ List Bool) (encDigest : (d : Param) → Digest d ↪ List Bool)
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8) : Prop :=
   Game.Indistinguishable
     (ctTransitivityGame setup H toBytes)
     (fun _ _ => PMF.pure false)
     (fun adversary =>
-      IsPPTOn (encProd encUnary encParam) (encCTTransitivityOutput D encD)
-        (fun p => adversary p.1 p.2))
+      IsPPTOn (encProd encUnary encParam)
+        (Cslib.Encoding.encSigma encParam fun d =>
+          encCTTransitivityOutput (Digest d) (encDigest d))
+        (fun p => Sigma.mk p.2 <$> adversary p.1 p.2))
 
-/-- Explicit collision-finding reduction from a `CTTransitivityBreaker`: run `adversary n d` and
-invoke `extractTransitivityCollision`. -/
-def ctTransitivityBreakerToCollisionFinder {Param D : Type} [DecidableEq D]
-    (H : Param → List Bool → D) (toBytes : D → List UInt8)
-    (adversary : CTTransitivityBreaker Param D) : CollisionFinderFor Param :=
+/-- Explicit collision-finding reduction from a `CTTransitivityBreaker`: run `adversary n d`,
+serialize digests via `toBytes d`, and invoke `extractTransitivityCollision`. -/
+def ctTransitivityBreakerToCollisionFinder {Param : Type} {Digest : Param → Type}
+    (H : (d : Param) → List Bool → Digest d) (toBytes : (d : Param) → Digest d → List UInt8)
+    (adversary : CTTransitivityBreaker Param Digest) : CollisionFinderFor Param :=
   fun n d => do
     let out ← adversary n d
-    return unwrapCollisionPair (extractTransitivityCollision (byteHash H d) toBytes
-      out.firstLeaves out.middleLeaves out.thirdLeaves out.proof₁₂ out.proof₂₃)
+    return unwrapCollisionPair (extractTransitivityCollision
+      (fun xs => toBytes d (H d (encUInt8List xs))) id
+      out.firstLeaves out.middleLeaves out.thirdLeaves
+      (out.proof₁₂.map (toBytes d)) (out.proof₂₃.map (toBytes d)))
+
+/-! ### Private `TLog` `toBytes`-transport and extractor-equivariance helpers -/
+
+private theorem mth_toBytes {D : Type*} (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (leaves : List (List UInt8)) :
+    mth (fun xs => toBytes (H xs)) id leaves = toBytes (mth H toBytes leaves) := by
+  induction hn : leaves.length using Nat.strong_induction_on generalizing leaves with
+  | ind n ih =>
+    match leaves with
+    | [] => simp [mth_nil]
+    | [x] => simp [mth_singleton, leafHash, leafHashInput]
+    | x :: y :: rest =>
+      have h2 : 2 ≤ (x :: y :: rest).length := by simp
+      rw [mth_of_two_le _ _ h2, mth_of_two_le _ _ h2]
+      have hlt₁ := length_take_largestPowerOfTwoLt_lt (l := x :: y :: rest) (by omega)
+      have hlt₂ := length_drop_largestPowerOfTwoLt_lt (l := x :: y :: rest) h2
+      rw [ih _ (hn ▸ hlt₁) _ rfl, ih _ (hn ▸ hlt₂) _ rfl]
+      rfl
+
+private theorem foldConsistency_toBytes {D : Type*} (H : List UInt8 → D)
+    (toBytes : D → List UInt8) (fn sn : ℕ) (fr sr : D) (proof : List D) :
+    foldConsistency (fun xs => toBytes (H xs)) id fn sn (toBytes fr) (toBytes sr)
+        (proof.map toBytes) =
+      (foldConsistency H toBytes fn sn fr sr proof).map (Prod.map toBytes toBytes) := by
+  induction proof generalizing fn sn fr sr with
+  | nil =>
+    simp only [List.map_nil, foldConsistency]
+    split_ifs <;> rfl
+  | cons c rest ih =>
+    simp only [List.map_cons, foldConsistency]
+    split_ifs
+    · rfl
+    · exact ih _ _ _ _
+    · exact ih _ _ _ _
+
+private theorem foldInclusion_toBytes {D : Type*} (H : List UInt8 → D)
+    (toBytes : D → List UInt8) (fn sn : ℕ) (r : D) (proof : List D) :
+    foldInclusion (fun xs => toBytes (H xs)) id fn sn (toBytes r) (proof.map toBytes) =
+      (foldInclusion H toBytes fn sn r proof).map toBytes := by
+  rw [foldInclusion_eq_map_snd_foldConsistency (fr := toBytes r),
+    foldInclusion_eq_map_snd_foldConsistency (fr := r),
+    foldConsistency_toBytes, Option.map_map, Option.map_map]
+  rfl
+
+private theorem evalConsistency_toBytes {D : Type*} (H : List UInt8 → D)
+    (toBytes : D → List UInt8) (first second : ℕ) (complete : Bool)
+    (firstRoot : D) (proof : List D) :
+    evalConsistency (fun xs => toBytes (H xs)) id first second complete
+        (toBytes firstRoot) (proof.map toBytes) =
+      (evalConsistency H toBytes first second complete firstRoot proof).map
+        (Prod.map toBytes toBytes) := by
+  unfold evalConsistency
+  split_ifs
+  · rfl
+  · cases proof <;> rfl
+  · rcases proof with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> rfl
+  · exact foldConsistency_toBytes H toBytes _ _ firstRoot firstRoot proof
+  · cases proof with
+    | nil => rfl
+    | cons c rest => exact foldConsistency_toBytes H toBytes _ _ c c rest
+
+private theorem extractMthCollision_toBytes {D : Type*} [DecidableEq D] {H : List UInt8 → D}
+    {toBytes : D → List UInt8} (hinj : Function.Injective toBytes)
+    (L₁ L₂ : List (List UInt8)) :
+    extractMthCollision (fun xs => toBytes (H xs)) id L₁ L₂ =
+      extractMthCollision H toBytes L₁ L₂ := by
+  have hmthIn : ∀ L, mthInput (fun xs => toBytes (H xs)) id L = mthInput H toBytes L := by
+    rintro (_ | ⟨_, _ | ⟨_, _⟩⟩) <;> simp [mthInput, mth_toBytes, nodeHashInput]
+  induction hn : L₁.length using Nat.strong_induction_on generalizing L₁ L₂ with
+  | ind n ih =>
+    rw [extractMthCollision_eq, extractMthCollision_eq]
+    simp only [mth_toBytes, hinj.ne_iff, hmthIn]
+    split_ifs <;> try rfl
+    match L₁, L₂ with
+    | _ :: _ :: _, _ :: _ :: _ =>
+      dsimp only
+      split_ifs
+      · exact ih _ (hn ▸ length_take_largestPowerOfTwoLt_lt (by simp)) _ _ rfl
+      · exact ih _ (hn ▸ length_drop_largestPowerOfTwoLt_lt (by simp)) _ _ rfl
+    | [], _ | [_], _ | _ :: _ :: _, [] | _ :: _ :: _, [_] => rfl
+
+private theorem extractInclusionCollision_toBytes {D : Type*} [DecidableEq D] {H : List UInt8 → D}
+    {toBytes : D → List UInt8} (hinj : Function.Injective toBytes)
+    (leaves : List (List UInt8)) (index : ℕ) (leaf' : List UInt8) (proof : List D) :
+    extractInclusionCollision (fun xs => toBytes (H xs)) id leaves index leaf'
+        (proof.map toBytes) =
+      extractInclusionCollision H toBytes leaves index leaf' proof := by
+  induction hn : leaves.length using Nat.strong_induction_on generalizing leaves index proof with
+  | ind n ih =>
+    rw [extractInclusionCollision_eq, extractInclusionCollision_eq]
+    refine ite_congr rfl (fun _ => rfl) fun _ => ?_
+    match leaves with
+    | [] => rfl
+    | [x] => exact ite_congr (by simp only [leafHash, hinj.eq_iff]) (fun _ => rfl) (fun _ => rfl)
+    | x :: y :: rest =>
+      dsimp only
+      rw [← List.map_reverse]
+      cases proof.reverse with
+      | nil => rfl
+      | cons sib revRest =>
+        simp only [List.map_cons, ← List.map_reverse, mth_toBytes, nodeHashInput, id_eq]
+        refine ite_congr rfl (fun _ => ?_) (fun _ => ?_)
+        · rw [show leafHash (fun xs => toBytes (H xs)) leaf' = toBytes (leafHash H leaf') from rfl,
+            foldInclusion_toBytes]
+          cases foldInclusion H toBytes index (largestPowerOfTwoLt (x :: y :: rest).length - 1)
+              (leafHash H leaf') revRest.reverse
+          · rfl
+          · simp only [Option.map_some, hinj.eq_iff]
+            exact ite_congr rfl (fun _ => ite_congr rfl (fun _ => rfl) (fun _ => rfl))
+              (fun _ => ih _ (hn ▸ length_take_largestPowerOfTwoLt_lt (by simp)) _ _ _ rfl)
+        · rw [show leafHash (fun xs => toBytes (H xs)) leaf' = toBytes (leafHash H leaf') from rfl,
+            foldInclusion_toBytes]
+          cases foldInclusion H toBytes (index - largestPowerOfTwoLt (x :: y :: rest).length)
+              ((x :: y :: rest).length - largestPowerOfTwoLt (x :: y :: rest).length - 1)
+              (leafHash H leaf') revRest.reverse
+          · rfl
+          · simp only [Option.map_some, hinj.eq_iff]
+            exact ite_congr rfl (fun _ => ite_congr rfl (fun _ => rfl) (fun _ => rfl))
+              (fun _ => ih _ (hn ▸ length_drop_largestPowerOfTwoLt_lt (by simp)) _ _ _ rfl)
+
+private theorem extractConsistencySubproofCollision_toBytes {D : Type*} [DecidableEq D]
+    {H : List UInt8 → D} {toBytes : D → List UInt8} (hinj : Function.Injective toBytes)
+    (first : ℕ) (leaves : List (List UInt8)) (complete : Bool)
+    (firstRoot : D) (proof : List D) :
+    extractConsistencySubproofCollision (fun xs => toBytes (H xs)) id first leaves complete
+        (toBytes firstRoot) (proof.map toBytes) =
+      extractConsistencySubproofCollision H toBytes first leaves complete firstRoot proof := by
+  induction hn : leaves.length using Nat.strong_induction_on
+      generalizing first leaves complete firstRoot proof with
+  | ind n ih =>
+    rw [extractConsistencySubproofCollision_eq, extractConsistencySubproofCollision_eq]
+    refine ite_congr rfl (fun _ => rfl) fun hbad => ?_
+    dsimp only
+    rw [← List.map_reverse]
+    cases proof.reverse with
+    | nil => rfl
+    | cons sib revRest =>
+      simp only [List.map_cons, ← List.map_reverse, mth_toBytes, nodeHashInput, id_eq]
+      refine ite_congr rfl (fun _ => ?_) (fun _ => ?_)
+      · rw [evalConsistency_toBytes]
+        cases evalConsistency H toBytes first (largestPowerOfTwoLt leaves.length) complete
+            firstRoot revRest.reverse
+        · rfl
+        · simp only [Option.map_some, hinj.eq_iff]
+          exact ite_congr rfl (fun _ => ite_congr rfl (fun _ => rfl) (fun _ => rfl))
+            (fun _ => ih _ (hn ▸ length_take_largestPowerOfTwoLt_lt (by omega)) _ _ _ _ _ rfl)
+      · rw [evalConsistency_toBytes]
+        cases evalConsistency H toBytes (first - largestPowerOfTwoLt leaves.length)
+            (leaves.length - largestPowerOfTwoLt leaves.length) false firstRoot revRest.reverse
+        · rfl
+        · simp only [Option.map_some, hinj.eq_iff]
+          exact ite_congr rfl (fun _ => ite_congr rfl (fun _ => rfl) (fun _ => rfl))
+            (fun _ => ih _ (hn ▸ length_drop_largestPowerOfTwoLt_lt (by omega)) _ _ _ _ _ rfl)
+
+private theorem extractConsistencyCollision_toBytes {D : Type*} [DecidableEq D]
+    {H : List UInt8 → D} {toBytes : D → List UInt8} (hinj : Function.Injective toBytes)
+    (L₁ L₂ : List (List UInt8)) (proof : List D) :
+    extractConsistencyCollision (fun xs => toBytes (H xs)) id L₁ L₂ (proof.map toBytes) =
+      extractConsistencyCollision H toBytes L₁ L₂ proof := by
+  simp only [extractConsistencyCollision_eq, mth_toBytes, hinj.eq_iff,
+    extractConsistencyRootCollision_eq, extractMthCollision_toBytes hinj,
+    extractConsistencySubproofCollision_toBytes hinj]
 
 /-- **Zero-loss CT consistency-transitivity reduction**: for every security parameter `n` and
 adversary, the transitivity-breaking probability is at most the `collisionGameFor` probability of
 `ctTransitivityBreakerToCollisionFinder`. -/
 theorem succProbability_ctTransitivityGame_le_collisionGameFor
-    {Param D : Type} [DecidableEq D]
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8)
+    {Param : Type} {Digest : Param → Type} [∀ d, DecidableEq (Digest d)]
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8)
     (valid : ℕ → Param → List Bool → Bool)
-    (hpair : ∀ d, DigestPairInjective (byteHash H d) toBytes)
-    (adversary : CTTransitivityBreaker Param D) (n : ℕ)
+    (hpair : ∀ d, DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d))
+    (adversary : CTTransitivityBreaker Param Digest) (n : ℕ)
     (hvalid : ∀ d ∈ (setup n).support, ∀ xs : List UInt8, valid n d (encUInt8List xs) = true) :
     Game.succProbability (ctTransitivityGame setup H toBytes adversary n) ≤
-      Game.succProbability (collisionGameFor (Digest := fun _ => D) setup H valid
+      Game.succProbability (collisionGameFor setup H valid
         (ctTransitivityBreakerToCollisionFinder H toBytes adversary) n) := by
   apply Game.succProbability_mono
   simp only [ctTransitivityGame, collisionGameFor, Game.withSetup, collisionExperiment,
     ctTransitivityBreakerToCollisionFinder, pmf_norm]
   refine PMF.bind_apply_mono_on_support _ _ fun d hd =>
     PMF.bind_apply_mono_on_support _ _ fun out _ => ?_
-  cases hwin : isCTTransitivityBreak (byteHash H d) toBytes out
+  cases hwin : isCTTransitivityBreak (fun xs => H d (encUInt8List xs)) (toBytes d) out
   · simp
   · obtain ⟨hne, h12, h23⟩ := isCTTransitivityBreak_eq_true_iff.mp hwin
-    have hcol := isCollisionFor_unwrapCollisionPair (H := H) (valid := valid) (n := n) (d := d)
-      (hvalid d hd) (extractTransitivityCollision_spec (hpair d) h12 h23 hne)
-    simp [hcol]
+    obtain ⟨u, v, hcol, huv, hHeq⟩ := extractTransitivityCollision_spec (hpair d) h12 h23 hne
+    have hcol' : extractTransitivityCollision (fun xs => toBytes d (H d (encUInt8List xs))) id
+        out.firstLeaves out.middleLeaves out.thirdLeaves
+        (out.proof₁₂.map (toBytes d)) (out.proof₂₃.map (toBytes d)) = some (u, v) := by
+      simpa only [extractTransitivityCollision,
+        extractConsistencyCollision_toBytes (injective_toBytes_of_digestPairInjective (hpair d))]
+        using hcol
+    simp [hcol', unwrapCollisionPair, isCollisionFor, hvalid d hd,
+      encUInt8List.injective.ne huv, hHeq]
+
+private theorem ctTransitivityView_polyTime {Param : Type} {Digest : Param → Type}
+    (encParam : Param ↪ List Bool) (encDigest : (d : Param) → Digest d ↪ List Bool) :
+    ComputableInPolyTime
+      (fun q : (ℕ × Param) × (Σ d : Param, CTTransitivityOutput (Digest d)) =>
+        (q.2.1, (⟨q.2.2.firstLeaves, q.2.2.middleLeaves, q.2.2.thirdLeaves,
+          q.2.2.proof₁₂.map (encDigest q.2.1),
+          q.2.2.proof₂₃.map (encDigest q.2.1)⟩ : CTTransitivityOutput (List Bool))))
+      (encProd (encProd encUnary encParam) (Cslib.Encoding.encSigma encParam fun d =>
+        encCTTransitivityOutput (Digest d) (encDigest d)))
+      (encProd encParam (encCTTransitivityOutput (List Bool) encBits)) :=
+  (ComputableInPolyTime.snd _ _).of_enc_eq fun q => by
+    simp only [Cslib.Encoding.encSigma_apply, encProd_apply, encCTTransitivityOutput_apply,
+      encCTTransitivityOutputFields, encList_eq_encList_bits_map (encDigest q.2.1)]
 
 /-- **PPT efficiency witness for `ctTransitivityBreakerToCollisionFinder`**: uniform strict PPT
 whenever `H` and `toBytes` are polynomial-time with polynomially bounded encoded digests and
 `adversary` is uniform strict PPT. -/
 @[program_certificate]
-theorem isPPTOn_ctTransitivityBreakerToCollisionFinder {Param D : Type} [DecidableEq D]
-    {encParam : Param ↪ List Bool} {encD : D ↪ List Bool}
-    {H : Param → List Bool → D} {toBytes : D → List UInt8}
-    (hH : ComputableInPolyTime (fun p : Param × List Bool => H p.1 p.2)
-      (encProd encParam encBits) encD)
-    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ poly.eval (encParam d).length)
-    (htoBytes : ComputableInPolyTime toBytes encD encUInt8List)
-    {adversary : CTTransitivityBreaker Param D}
-    (hAdv : IsPPTOn (encProd encUnary encParam) (encCTTransitivityOutput D encD)
-      (fun p => adversary p.1 p.2)) :
+theorem isPPTOn_ctTransitivityBreakerToCollisionFinder {Param : Type} {Digest : Param → Type}
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {H : (d : Param) → List Bool → Digest d} {toBytes : (d : Param) → Digest d → List UInt8}
+    (hH : ComputableInPolyTime (fun p : Param × List Bool => encDigest p.1 (H p.1 p.2))
+      (encProd encParam encBits) encBits)
+    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x,
+      (encDigest d (H d x)).length ≤ poly.eval (encParam d).length)
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    {adversary : CTTransitivityBreaker Param Digest}
+    (hAdv : IsPPTOn (encProd encUnary encParam)
+      (Cslib.Encoding.encSigma encParam fun d =>
+        encCTTransitivityOutput (Digest d) (encDigest d))
+      (fun p => Sigma.mk p.2 <$> adversary p.1 p.2)) :
     IsPPTOn (encProd encUnary encParam) (encProd encBits encBits)
       (fun p => ctTransitivityBreakerToCollisionFinder H toBytes adversary p.1 p.2) := by
-  refine hAdv.map_pair (computableInPolyTime_unwrapCollisionPair.comp
-    (g := fun p : (ℕ × Param) × CTTransitivityOutput D =>
-      extractTransitivityCollision (byteHash H p.1.2) toBytes
-        p.2.firstLeaves p.2.middleLeaves p.2.thirdLeaves p.2.proof₁₂ p.2.proof₂₃) ?_)
-  let encP := encProd (encProd encUnary encParam) (encCTTransitivityOutput D encD)
-  have hcons := fun {L₁ L₂ : ((ℕ × Param) × CTTransitivityOutput D) → List (List UInt8)}
-      {pr : ((ℕ × Param) × CTTransitivityOutput D) → List D}
-      (h1 : ComputableInPolyTime L₁ encP (encList encUInt8List))
-      (h2 : ComputableInPolyTime L₂ encP (encList encUInt8List))
-      (hpr : ComputableInPolyTime pr encP (encList encD)) =>
-    computableInPolyTime_extractConsistencyCollision (encIn := encP) hH hDlen htoBytes
-      (d := fun p => p.1.2) (L₁ := L₁) (L₂ := L₂) (proof := pr) (by realize_ppt) h1 h2 hpr
-  have _ := hcons (L₁ := fun p => p.2.firstLeaves) (L₂ := fun p => p.2.middleLeaves)
-    (pr := fun p => p.2.proof₁₂) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-  have _ := hcons (L₁ := fun p => p.2.middleLeaves) (L₂ := fun p => p.2.thirdLeaves)
-    (pr := fun p => p.2.proof₂₃) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-  realize_ppt [extractTransitivityCollision]
+  have hview := ctTransitivityView_polyTime encParam encDigest
+  have hL₁ := encCTTransitivityOutput_firstLeaves_polyTime (List Bool) encBits hview.snd'
+  have hL₂ := encCTTransitivityOutput_middleLeaves_polyTime (List Bool) encBits hview.snd'
+  have hL₃ := encCTTransitivityOutput_thirdLeaves_polyTime (List Bool) encBits hview.snd'
+  have hHBytes :=
+    computableInPolyTime_depDigest_toBytes htoBytes (.fst encParam encBits) hH fun _ => rfl
+  have hDlenBytes := exists_poly_length_depToBytes_hash hDlen htoBytes
+  have _ := computableInPolyTime_extractConsistencyCollision hHBytes hDlenBytes .id' hview.fst'
+    hL₁ hL₂ (computableInPolyTime_depDigestList_toBytes htoBytes hview.fst'
+      (encCTTransitivityOutput_proof₁₂_polyTime _ _ hview.snd') fun _ => rfl)
+  have _ := computableInPolyTime_extractConsistencyCollision hHBytes hDlenBytes .id' hview.fst'
+    hL₂ hL₃ (computableInPolyTime_depDigestList_toBytes htoBytes hview.fst'
+      (encCTTransitivityOutput_proof₂₃_polyTime _ _ hview.snd') fun _ => rfl)
+  have hstep : ComputableInPolyTime
+      (fun q : (ℕ × Param) × (Σ d : Param, CTTransitivityOutput (Digest d)) =>
+        unwrapCollisionPair (extractTransitivityCollision
+          (byteHash (fun d x => toBytes d (H d x)) q.2.1) id
+          q.2.2.firstLeaves q.2.2.middleLeaves q.2.2.thirdLeaves
+          (q.2.2.proof₁₂.map (toBytes q.2.1)) (q.2.2.proof₂₃.map (toBytes q.2.1))))
+      (encProd (encProd encUnary encParam) (Cslib.Encoding.encSigma encParam fun d =>
+        encCTTransitivityOutput (Digest d) (encDigest d)))
+      (encProd encBits encBits) :=
+    computableInPolyTime_unwrapCollisionPair.comp (by realize_ppt [extractTransitivityCollision])
+  exact (hAdv.map_pair hstep).congr fun p => by
+    simp only [ctTransitivityBreakerToCollisionFinder, pmf_norm]
+    rfl
 
 /-- **Asymptotic CT consistency transitivity from collision resistance**: if `H` is
-`CollisionResistantForOn` under `setup` on a domain eventually containing all byte-aligned inputs,
-`H` and `toBytes` are polynomial-time with polynomially bounded encoded digests, and
-`DigestPairInjective (byteHash H d) toBytes` holds for all `d`, then RFC 9162 consistency proofs
-are asymptotically transitive (`CTTransitivitySound`). -/
-theorem ctTransitivitySound_of_collisionResistantForOn {Param D : Type} [DecidableEq D]
-    {encParam : Param ↪ List Bool} {encD : D ↪ List Bool}
-    {setup : ℕ → PMF Param} {H : Param → List Bool → D} {toBytes : D → List UInt8}
+`CollisionResistantForOn` for a parameter-indexed digest family `Digest : Param → Type` under
+`setup` on a domain eventually containing all byte-aligned inputs, `H` and `toBytes` are
+polynomial-time with polynomially bounded encoded digests, and
+`DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d)` holds for all `d`, then
+RFC 9162 consistency proofs are asymptotically transitive (`CTTransitivitySound`). -/
+theorem ctTransitivitySound_of_collisionResistantForOn {Param : Type} {Digest : Param → Type}
+    [∀ d, DecidableEq (Digest d)]
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {setup : ℕ → PMF Param} {H : (d : Param) → List Bool → Digest d}
+    {toBytes : (d : Param) → Digest d → List UInt8}
     {valid : ℕ → Param → List Bool → Bool}
-    (hCR : CollisionResistantForOn (Digest := fun _ => D) encParam setup H valid)
-    (hH : ComputableInPolyTime (fun p : Param × List Bool => H p.1 p.2)
-      (encProd encParam encBits) encD)
-    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ poly.eval (encParam d).length)
-    (htoBytes : ComputableInPolyTime toBytes encD encUInt8List)
-    (hpair : ∀ d, DigestPairInjective (byteHash H d) toBytes)
+    (hCR : CollisionResistantForOn encParam setup H valid)
+    (hH : ComputableInPolyTime (fun p : Param × List Bool => encDigest p.1 (H p.1 p.2))
+      (encProd encParam encBits) encBits)
+    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x,
+      (encDigest d (H d x)).length ≤ poly.eval (encParam d).length)
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    (hpair : ∀ d, DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d))
     (hvalid : ∀ᶠ n in Filter.atTop, ∀ d ∈ (setup n).support, ∀ xs : List UInt8,
       valid n d (encUInt8List xs) = true) :
-    CTTransitivitySound encParam encD setup H toBytes :=
+    CTTransitivitySound encParam encDigest setup H toBytes :=
   hCR.of_eventually_succProbability_reduction
     (ctTransitivityBreakerToCollisionFinder H toBytes)
     (fun _ hAdv => isPPTOn_ctTransitivityBreakerToCollisionFinder hH hDlen htoBytes hAdv)
     fun adversary _ => hvalid.mono fun n hn =>
-      succProbability_ctTransitivityGame_le_collisionGameFor setup H toBytes valid hpair
-        adversary n hn
+      succProbability_ctTransitivityGame_le_collisionGameFor setup H toBytes valid
+        hpair adversary n hn
 
 /-! ### Leaf-level non-equivocation across consistent CT snapshots -/
 
@@ -537,9 +746,9 @@ enc_structure encCTLeafEquivocationOutput (D : Type) (encD : D ↪ List Bool) :
   consProof : (encList encD), incProof₁ : (encList encD), incProof₂ : (encList encD)
 
 /-- A CT leaf-equivocation adversary receives `(n, d)` and outputs a
-`CTLeafEquivocationOutput D`. -/
-abbrev CTLeafEquivocator (Param D : Type) :=
-  ℕ → Param → ProbComp (CTLeafEquivocationOutput D)
+`CTLeafEquivocationOutput (Digest d)`. -/
+abbrev CTLeafEquivocator (Param : Type) (Digest : Param → Type) :=
+  (n : ℕ) → (d : Param) → ProbComp (CTLeafEquivocationOutput (Digest d))
 
 /-- Winning condition for the CT leaf-level non-equivocation game: `index < firstLeaves.length`,
 `leaf₁ ≠ leaf₂`, `verifyConsistency` accepts `(firstLeaves, secondLeaves, consProof)`, and
@@ -570,126 +779,175 @@ theorem isCTLeafEquivocation_eq_true_iff {D : Type} [DecidableEq D] {H : List UI
   simp only [isCTLeafEquivocation, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
 
 /-- **CT leaf-level non-equivocation game**: draw `d ← setup n`, run `adversary n d`, and accept
-when its output satisfies `isCTLeafEquivocation` under `byteHash H d`. -/
-@[expose] noncomputable def ctLeafEquivocationGame {Param D : Type} [DecidableEq D]
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8)
-    (adversary : CTLeafEquivocator Param D) (n : ℕ) : Game :=
+when its output satisfies `isCTLeafEquivocation` under `fun xs => H d (encUInt8List xs)`. -/
+@[expose] noncomputable def ctLeafEquivocationGame {Param : Type} {Digest : Param → Type}
+    [∀ d, DecidableEq (Digest d)]
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8)
+    (adversary : CTLeafEquivocator Param Digest) (n : ℕ) : Game :=
   Game.withSetup (setup n) fun d => do
     let out ← adversary n d
-    return isCTLeafEquivocation (byteHash H d) toBytes out
+    return isCTLeafEquivocation (fun xs => H d (encUInt8List xs)) (toBytes d) out
 
-/-- Asymptotic leaf-level non-equivocation of RFC 9162 CT v2 logs: every uniform strict PPT
-`CTLeafEquivocator` wins `ctLeafEquivocationGame` with negligible probability. -/
-abbrev CTLeafEquivocationFree {Param D : Type} [DecidableEq D]
-    (encParam : Param ↪ List Bool) (encD : D ↪ List Bool)
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8) : Prop :=
+/-- Asymptotic leaf-level non-equivocation of RFC 9162 CT v2 logs for a parameter-indexed digest
+family `Digest : Param → Type`: every uniform strict PPT `CTLeafEquivocator` wins
+`ctLeafEquivocationGame` with negligible probability. -/
+abbrev CTLeafEquivocationFree {Param : Type} {Digest : Param → Type} [∀ d, DecidableEq (Digest d)]
+    (encParam : Param ↪ List Bool) (encDigest : (d : Param) → Digest d ↪ List Bool)
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8) : Prop :=
   Game.Indistinguishable
     (ctLeafEquivocationGame setup H toBytes)
     (fun _ _ => PMF.pure false)
     (fun adversary =>
-      IsPPTOn (encProd encUnary encParam) (encCTLeafEquivocationOutput D encD)
-        (fun p => adversary p.1 p.2))
+      IsPPTOn (encProd encUnary encParam)
+        (Cslib.Encoding.encSigma encParam fun d =>
+          encCTLeafEquivocationOutput (Digest d) (encDigest d))
+        (fun p => Sigma.mk p.2 <$> adversary p.1 p.2))
 
-/-- Explicit collision-finding reduction from a `CTLeafEquivocator`: run `adversary n d` and invoke
-`extractLeafEquivocationCollision`. -/
-def ctLeafEquivocatorToCollisionFinder {Param D : Type} [DecidableEq D]
-    (H : Param → List Bool → D) (toBytes : D → List UInt8)
-    (adversary : CTLeafEquivocator Param D) : CollisionFinderFor Param :=
+/-- Explicit collision-finding reduction from a `CTLeafEquivocator`: run `adversary n d`, serialize
+digests via `toBytes d`, and invoke `extractLeafEquivocationCollision`. -/
+def ctLeafEquivocatorToCollisionFinder {Param : Type} {Digest : Param → Type}
+    (H : (d : Param) → List Bool → Digest d) (toBytes : (d : Param) → Digest d → List UInt8)
+    (adversary : CTLeafEquivocator Param Digest) : CollisionFinderFor Param :=
   fun n d => do
     let out ← adversary n d
-    return unwrapCollisionPair (extractLeafEquivocationCollision (byteHash H d) toBytes
+    return unwrapCollisionPair (extractLeafEquivocationCollision
+      (fun xs => toBytes d (H d (encUInt8List xs))) id
       out.firstLeaves out.secondLeaves out.index out.leaf₁ out.leaf₂
-      out.consProof out.incProof₁ out.incProof₂)
+      (out.consProof.map (toBytes d)) (out.incProof₁.map (toBytes d))
+      (out.incProof₂.map (toBytes d)))
 
 /-- **Zero-loss CT leaf-level non-equivocation reduction**: for every security parameter `n` and
 adversary, the leaf-equivocation probability is at most the `collisionGameFor` probability of
 `ctLeafEquivocatorToCollisionFinder`. -/
 theorem succProbability_ctLeafEquivocationGame_le_collisionGameFor
-    {Param D : Type} [DecidableEq D]
-    (setup : ℕ → PMF Param) (H : Param → List Bool → D) (toBytes : D → List UInt8)
+    {Param : Type} {Digest : Param → Type} [∀ d, DecidableEq (Digest d)]
+    (setup : ℕ → PMF Param) (H : (d : Param) → List Bool → Digest d)
+    (toBytes : (d : Param) → Digest d → List UInt8)
     (valid : ℕ → Param → List Bool → Bool)
-    (hpair : ∀ d, DigestPairInjective (byteHash H d) toBytes)
-    (adversary : CTLeafEquivocator Param D) (n : ℕ)
+    (hpair : ∀ d, DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d))
+    (adversary : CTLeafEquivocator Param Digest) (n : ℕ)
     (hvalid : ∀ d ∈ (setup n).support, ∀ xs : List UInt8, valid n d (encUInt8List xs) = true) :
     Game.succProbability (ctLeafEquivocationGame setup H toBytes adversary n) ≤
-      Game.succProbability (collisionGameFor (Digest := fun _ => D) setup H valid
+      Game.succProbability (collisionGameFor setup H valid
         (ctLeafEquivocatorToCollisionFinder H toBytes adversary) n) := by
   apply Game.succProbability_mono
   simp only [ctLeafEquivocationGame, collisionGameFor, Game.withSetup, collisionExperiment,
     ctLeafEquivocatorToCollisionFinder, pmf_norm]
   refine PMF.bind_apply_mono_on_support _ _ fun d hd =>
     PMF.bind_apply_mono_on_support _ _ fun out _ => ?_
-  cases hwin : isCTLeafEquivocation (byteHash H d) toBytes out
+  cases hwin : isCTLeafEquivocation (fun xs => H d (encUInt8List xs)) (toBytes d) out
   · simp
   · obtain ⟨hi, hne, hcons, hinc₁, hinc₂⟩ := isCTLeafEquivocation_eq_true_iff.mp hwin
-    have hcol := isCollisionFor_unwrapCollisionPair (H := H) (valid := valid) (n := n) (d := d)
-      (hvalid d hd) (extractLeafEquivocationCollision_spec (hpair d) hi hne hcons hinc₁ hinc₂)
-    simp [hcol]
+    obtain ⟨u, v, hcol, huv, hHeq⟩ :=
+      extractLeafEquivocationCollision_spec (hpair d) hi hne hcons hinc₁ hinc₂
+    have hinj := injective_toBytes_of_digestPairInjective (hpair d)
+    have hcol' : extractLeafEquivocationCollision (fun xs => toBytes d (H d (encUInt8List xs))) id
+        out.firstLeaves out.secondLeaves out.index out.leaf₁ out.leaf₂
+        (out.consProof.map (toBytes d)) (out.incProof₁.map (toBytes d))
+        (out.incProof₂.map (toBytes d)) = some (u, v) := by
+      simpa only [extractLeafEquivocationCollision, extractInclusionCollision_toBytes hinj,
+        extractConsistencyCollision_toBytes hinj] using hcol
+    simp [hcol', unwrapCollisionPair, isCollisionFor, hvalid d hd,
+      encUInt8List.injective.ne huv, hHeq]
+
+private theorem ctLeafEquivocationView_polyTime {Param : Type} {Digest : Param → Type}
+    (encParam : Param ↪ List Bool) (encDigest : (d : Param) → Digest d ↪ List Bool) :
+    ComputableInPolyTime
+      (fun q : (ℕ × Param) × (Σ d : Param, CTLeafEquivocationOutput (Digest d)) =>
+        (q.2.1, (⟨q.2.2.firstLeaves, q.2.2.secondLeaves, q.2.2.index, q.2.2.leaf₁, q.2.2.leaf₂,
+          q.2.2.consProof.map (encDigest q.2.1), q.2.2.incProof₁.map (encDigest q.2.1),
+          q.2.2.incProof₂.map (encDigest q.2.1)⟩ : CTLeafEquivocationOutput (List Bool))))
+      (encProd (encProd encUnary encParam) (Cslib.Encoding.encSigma encParam fun d =>
+        encCTLeafEquivocationOutput (Digest d) (encDigest d)))
+      (encProd encParam (encCTLeafEquivocationOutput (List Bool) encBits)) :=
+  (ComputableInPolyTime.snd _ _).of_enc_eq fun q => by
+    simp only [Cslib.Encoding.encSigma_apply, encProd_apply, encCTLeafEquivocationOutput_apply,
+      encCTLeafEquivocationOutputFields, encList_eq_encList_bits_map (encDigest q.2.1)]
 
 /-- **PPT efficiency witness for `ctLeafEquivocatorToCollisionFinder`**: uniform strict PPT whenever
 `H` and `toBytes` are polynomial-time with polynomially bounded encoded digests and `adversary` is
 uniform strict PPT. -/
 @[program_certificate]
-theorem isPPTOn_ctLeafEquivocatorToCollisionFinder {Param D : Type} [DecidableEq D]
-    {encParam : Param ↪ List Bool} {encD : D ↪ List Bool}
-    {H : Param → List Bool → D} {toBytes : D → List UInt8}
-    (hH : ComputableInPolyTime (fun p : Param × List Bool => H p.1 p.2)
-      (encProd encParam encBits) encD)
-    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ poly.eval (encParam d).length)
-    (htoBytes : ComputableInPolyTime toBytes encD encUInt8List)
-    {adversary : CTLeafEquivocator Param D}
-    (hAdv : IsPPTOn (encProd encUnary encParam) (encCTLeafEquivocationOutput D encD)
-      (fun p => adversary p.1 p.2)) :
+theorem isPPTOn_ctLeafEquivocatorToCollisionFinder {Param : Type} {Digest : Param → Type}
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {H : (d : Param) → List Bool → Digest d} {toBytes : (d : Param) → Digest d → List UInt8}
+    (hH : ComputableInPolyTime (fun p : Param × List Bool => encDigest p.1 (H p.1 p.2))
+      (encProd encParam encBits) encBits)
+    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x,
+      (encDigest d (H d x)).length ≤ poly.eval (encParam d).length)
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    {adversary : CTLeafEquivocator Param Digest}
+    (hAdv : IsPPTOn (encProd encUnary encParam)
+      (Cslib.Encoding.encSigma encParam fun d =>
+        encCTLeafEquivocationOutput (Digest d) (encDigest d))
+      (fun p => Sigma.mk p.2 <$> adversary p.1 p.2)) :
     IsPPTOn (encProd encUnary encParam) (encProd encBits encBits)
       (fun p => ctLeafEquivocatorToCollisionFinder H toBytes adversary p.1 p.2) := by
-  refine hAdv.map_pair (computableInPolyTime_unwrapCollisionPair.comp
-    (g := fun p : (ℕ × Param) × CTLeafEquivocationOutput D =>
-      extractLeafEquivocationCollision (byteHash H p.1.2) toBytes
-        p.2.firstLeaves p.2.secondLeaves p.2.index p.2.leaf₁ p.2.leaf₂
-        p.2.consProof p.2.incProof₁ p.2.incProof₂) ?_)
-  let encP := encProd (encProd encUnary encParam) (encCTLeafEquivocationOutput D encD)
-  have hinc := fun {L : ((ℕ × Param) × CTLeafEquivocationOutput D) → List (List UInt8)}
-      {lf : ((ℕ × Param) × CTLeafEquivocationOutput D) → List UInt8}
-      {pr : ((ℕ × Param) × CTLeafEquivocationOutput D) → List D}
-      (hL : ComputableInPolyTime L encP (encList encUInt8List))
-      (hlf : ComputableInPolyTime lf encP encUInt8List)
-      (hpr : ComputableInPolyTime pr encP (encList encD)) =>
-    computableInPolyTime_extractInclusionCollision (encIn := encP) hH hDlen htoBytes
-      (d := fun p => p.1.2) (leaves := L) (index := fun p => p.2.index)
-      (forgedLeaf := lf) (proof := pr) (by realize_ppt) hL (by realize_ppt) hlf hpr
-  have _ := hinc (L := fun p => p.2.firstLeaves) (lf := fun p => p.2.leaf₁)
-    (pr := fun p => p.2.incProof₁) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-  have _ := hinc (L := fun p => p.2.secondLeaves) (lf := fun p => p.2.leaf₂)
-    (pr := fun p => p.2.incProof₂) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-  have _ := computableInPolyTime_extractConsistencyCollision (encIn := encP) hH hDlen htoBytes
-    (d := fun p => p.1.2) (L₁ := fun p => p.2.firstLeaves) (L₂ := fun p => p.2.secondLeaves)
-    (proof := fun p => p.2.consProof) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-    (by realize_ppt)
-  realize_ppt [extractLeafEquivocationCollision]
+  have hview := ctLeafEquivocationView_polyTime encParam encDigest
+  have hDlenBytes := exists_poly_length_depToBytes_hash hDlen htoBytes
+  have hHBytes :=
+    computableInPolyTime_depDigest_toBytes htoBytes (.fst encParam encBits) hH fun _ => rfl
+  have hL₁ := encCTLeafEquivocationOutput_firstLeaves_polyTime (List Bool) encBits hview.snd'
+  have hL₂ := encCTLeafEquivocationOutput_secondLeaves_polyTime (List Bool) encBits hview.snd'
+  have hidx := encCTLeafEquivocationOutput_index_polyTime (List Bool) encBits hview.snd'
+  have hlf₁ := encCTLeafEquivocationOutput_leaf₁_polyTime (List Bool) encBits hview.snd'
+  have hlf₂ := encCTLeafEquivocationOutput_leaf₂_polyTime (List Bool) encBits hview.snd'
+  have _ := computableInPolyTime_extractInclusionCollision hHBytes hDlenBytes .id' hview.fst'
+    hL₁ hidx hlf₁ (computableInPolyTime_depDigestList_toBytes htoBytes hview.fst'
+      (encCTLeafEquivocationOutput_incProof₁_polyTime _ _ hview.snd') fun _ => rfl)
+  have _ := computableInPolyTime_extractInclusionCollision hHBytes hDlenBytes .id' hview.fst'
+    hL₂ hidx hlf₂ (computableInPolyTime_depDigestList_toBytes htoBytes hview.fst'
+      (encCTLeafEquivocationOutput_incProof₂_polyTime _ _ hview.snd') fun _ => rfl)
+  have _ := computableInPolyTime_extractConsistencyCollision hHBytes hDlenBytes .id' hview.fst'
+    hL₁ hL₂ (computableInPolyTime_depDigestList_toBytes htoBytes hview.fst'
+      (encCTLeafEquivocationOutput_consProof_polyTime _ _ hview.snd') fun _ => rfl)
+  have hstep : ComputableInPolyTime
+      (fun q : (ℕ × Param) × (Σ d : Param, CTLeafEquivocationOutput (Digest d)) =>
+        unwrapCollisionPair (extractLeafEquivocationCollision
+          (byteHash (fun d x => toBytes d (H d x)) q.2.1) id
+          q.2.2.firstLeaves q.2.2.secondLeaves q.2.2.index q.2.2.leaf₁ q.2.2.leaf₂
+          (q.2.2.consProof.map (toBytes q.2.1)) (q.2.2.incProof₁.map (toBytes q.2.1))
+          (q.2.2.incProof₂.map (toBytes q.2.1))))
+      (encProd (encProd encUnary encParam) (Cslib.Encoding.encSigma encParam fun d =>
+        encCTLeafEquivocationOutput (Digest d) (encDigest d)))
+      (encProd encBits encBits) :=
+    computableInPolyTime_unwrapCollisionPair.comp
+      (by realize_ppt [extractLeafEquivocationCollision])
+  exact (hAdv.map_pair hstep).congr fun p => by
+    simp only [ctLeafEquivocatorToCollisionFinder, pmf_norm]
+    rfl
 
 /-- **Asymptotic CT leaf-level non-equivocation from collision resistance**: if `H` is
-`CollisionResistantForOn` under `setup` on a domain eventually containing all byte-aligned inputs,
-`H` and `toBytes` are polynomial-time with polynomially bounded encoded digests, and
-`DigestPairInjective (byteHash H d) toBytes` holds for all `d`, then RFC 9162 logs are
-asymptotically leaf-equivocation-free (`CTLeafEquivocationFree`). -/
-theorem ctLeafEquivocationFree_of_collisionResistantForOn {Param D : Type} [DecidableEq D]
-    {encParam : Param ↪ List Bool} {encD : D ↪ List Bool}
-    {setup : ℕ → PMF Param} {H : Param → List Bool → D} {toBytes : D → List UInt8}
+`CollisionResistantForOn` for a parameter-indexed digest family `Digest : Param → Type` under
+`setup` on a domain eventually containing all byte-aligned inputs, `H` and `toBytes` are
+polynomial-time with polynomially bounded encoded digests, and
+`DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d)` holds for all `d`, then
+RFC 9162 logs are asymptotically leaf-equivocation-free (`CTLeafEquivocationFree`). -/
+theorem ctLeafEquivocationFree_of_collisionResistantForOn {Param : Type} {Digest : Param → Type}
+    [∀ d, DecidableEq (Digest d)]
+    {encParam : Param ↪ List Bool} {encDigest : (d : Param) → Digest d ↪ List Bool}
+    {setup : ℕ → PMF Param} {H : (d : Param) → List Bool → Digest d}
+    {toBytes : (d : Param) → Digest d → List UInt8}
     {valid : ℕ → Param → List Bool → Bool}
-    (hCR : CollisionResistantForOn (Digest := fun _ => D) encParam setup H valid)
-    (hH : ComputableInPolyTime (fun p : Param × List Bool => H p.1 p.2)
-      (encProd encParam encBits) encD)
-    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ poly.eval (encParam d).length)
-    (htoBytes : ComputableInPolyTime toBytes encD encUInt8List)
-    (hpair : ∀ d, DigestPairInjective (byteHash H d) toBytes)
+    (hCR : CollisionResistantForOn encParam setup H valid)
+    (hH : ComputableInPolyTime (fun p : Param × List Bool => encDigest p.1 (H p.1 p.2))
+      (encProd encParam encBits) encBits)
+    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x,
+      (encDigest d (H d x)).length ≤ poly.eval (encParam d).length)
+    (htoBytes : ComputableInPolyTime (fun p : Σ d : Param, Digest d => toBytes p.1 p.2)
+      (Cslib.Encoding.encSigma encParam encDigest) encUInt8List)
+    (hpair : ∀ d, DigestPairInjective (fun xs => H d (encUInt8List xs)) (toBytes d))
     (hvalid : ∀ᶠ n in Filter.atTop, ∀ d ∈ (setup n).support, ∀ xs : List UInt8,
       valid n d (encUInt8List xs) = true) :
-    CTLeafEquivocationFree encParam encD setup H toBytes :=
+    CTLeafEquivocationFree encParam encDigest setup H toBytes :=
   hCR.of_eventually_succProbability_reduction
     (ctLeafEquivocatorToCollisionFinder H toBytes)
     (fun _ hAdv => isPPTOn_ctLeafEquivocatorToCollisionFinder hH hDlen htoBytes hAdv)
     fun adversary _ => hvalid.mono fun n hn =>
-      succProbability_ctLeafEquivocationGame_le_collisionGameFor setup H toBytes valid hpair
-        adversary n hn
+      succProbability_ctLeafEquivocationGame_le_collisionGameFor setup H toBytes valid
+        hpair adversary n hn
 
 end Cslib.Crypto.Protocols.Transparency
