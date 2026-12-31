@@ -14,7 +14,6 @@ public import Cslib.Foundations.Data.BitString
 public import Cslib.Probability.PMF
 import CslibFrontier.Foundations.Data.List.RowMajor
 import CslibFrontier.Probability.PMF.Event
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
@@ -95,10 +94,6 @@ theorem discrepancy_method {ι : Type u} [DecidableEq ι] {X : ι → Type v}
     (part : ∀ i : Fin K, X i → List α) (x : ∀ i, X i) : List α :=
   (List.finRange K).flatMap fun i => part i (x i)
 
-private theorem prefix_flatMap_take {α β : Type*} (f : α → List β) (l : List α) (m : ℕ) :
-    (l.take m).flatMap f <+: l.flatMap f :=
-  ⟨(l.drop m).flatMap f, by rw [← List.flatMap_append, List.take_append_drop]⟩
-
 private noncomputable def simTurns {σ α β : Type*} {K : ℕ} {X : Fin K → Type*}
     (A : Cslib.Streaming.MultiPass σ α β) (p M b : ℕ) (enc : σ → Cslib.BitString b)
     (hK : 0 < K) (part : ∀ i : Fin K, X i → List α) (dec : β → Bool) :
@@ -155,93 +150,48 @@ private theorem run_simTurns {σ α β : Type*} {K : ℕ} {X : Fin K → Type*}
         (((List.finRange K).take (t % K)).flatMap fun j => part j (x j)))).run view x =
       dec (A.run p (fullStream part x)) := by
   set s := fullStream part x
+  let prefixStream (k : ℕ) := ((List.finRange K).take k).flatMap fun j => part j (x j)
+  change (simTurns A p M b enc hK part dec rem t
+    (A.stateFrom (A.passes s (t / K)) (prefixStream (t % K)))).run view x = _
+  have prefix_step {k : ℕ} (hk : k < K) :
+      prefixStream k ++ part ⟨k, hk⟩ (x ⟨k, hk⟩) = prefixStream (k + 1) := by
+    simp [prefixStream, List.take_succ_finRange hk]
+  have prefix_full : prefixStream K = s := by
+    simp [prefixStream, s, fullStream, List.take_of_length_le]
+  have wrap (t : ℕ) : t % K + 1 = K ↔ (t + 1) % K = 0 := by
+    obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero hK.ne'
+    rw [hk, Nat.succ_eq_add_one, Nat.add_right_cancel_iff, Nat.succ_mod_succ_eq_zero_iff]
+  have nextPass (t : ℕ) (h : t % K + 1 = K) :
+      A.endPass (A.stateFrom (A.passes s (t / K)) (prefixStream (t % K + 1))) =
+        A.passes s ((t + 1) / K) := by
+    rw [h, prefix_full, Nat.succ_div_of_mod_eq_zero ((wrap t).mp h), A.passes_succ,
+      Cslib.Streaming.MultiPass.pass]
   induction rem generalizing t with
   | zero =>
     have ht_eq : t + 1 = p * K := by omega
-    have hmod : t % K + 1 = K := by
-      have h1 : (t + 1) % K = 0 := by rw [ht_eq, Nat.mul_mod_left]
-      have h2 : t % K < K := Nat.mod_lt t hK
-      have h3 : (t % K + 1) % K = 0 := by rw [Nat.add_mod, Nat.mod_mod, ← Nat.add_mod]; exact h1
-      by_contra hne
-      have hlt : t % K + 1 < K := by omega
-      rw [Nat.mod_eq_of_lt hlt] at h3
-      omega
-    have hdiv : t / K + 1 = p := by
-      have h1 := Nat.div_add_mod t K
-      have h2 : K * (t / K + 1) = K * p := by nlinarith
-      exact Nat.eq_of_mul_eq_mul_left hK h2
-    have hstep :
-        A.stateFrom (A.stateFrom (A.passes s (t / K))
-          (((List.finRange K).take (t % K)).flatMap fun j => part j (x j)))
-          (part ⟨t % K, Nat.mod_lt t hK⟩ (x ⟨t % K, Nat.mod_lt t hK⟩)) =
-        A.stateFrom (A.passes s (t / K)) s := by
-      rw [← A.stateFrom_append]
-      congr 1
-      have htake : ((List.finRange K).take (t % K)).flatMap (fun j => part j (x j)) ++
-            part ⟨t % K, Nat.mod_lt t hK⟩ (x ⟨t % K, Nat.mod_lt t hK⟩) =
-          ((List.finRange K).take (t % K + 1)).flatMap fun j => part j (x j) := by
-        rw [List.take_succ_finRange (Nat.mod_lt t hK), List.flatMap_append]
-        simp
-      rw [htake, hmod, List.take_of_length_le (by simp)]
-      rfl
-    simp only [simTurns, ViewProtocol.run_speak, ViewProtocol.run_output, view_apply]
-    rw [hstep, ← Cslib.Streaming.MultiPass.pass, ← Cslib.Streaming.MultiPass.passes_succ,
-      hdiv, ← Cslib.Streaming.MultiPass.run]
-    cases dec (A.run p s) <;> rfl
+    have hwrap : t % K + 1 = K := (wrap t).mpr (by rw [ht_eq, Nat.mul_mod_left])
+    simp only [simTurns, ViewProtocol.run_speak, ViewProtocol.run_output, view_apply,
+      ← A.stateFrom_append, prefix_step (Nat.mod_lt t hK), nextPass t hwrap,
+      ht_eq, Nat.mul_div_left p hK, Cslib.Streaming.MultiPass.run]
+    cases dec (A.output (A.passes s p)) <;> rfl
   | succ rem ih =>
-    simp only [simTurns, ViewProtocol.run_sendBits, view_apply]
-    have ht_lt : t < p * K := by omega
-    have hdiv_lt : t / K < p := Nat.div_lt_of_lt_mul (by rwa [mul_comm])
-    have hstep :
-        A.stateFrom (A.stateFrom (A.passes s (t / K))
-          (((List.finRange K).take (t % K)).flatMap fun j => part j (x j)))
-          (part ⟨t % K, Nat.mod_lt t hK⟩ (x ⟨t % K, Nat.mod_lt t hK⟩)) =
-        A.stateFrom (A.passes s (t / K))
-          (((List.finRange K).take (t % K + 1)).flatMap fun j => part j (x j)) := by
-      rw [← A.stateFrom_append]
-      congr 1
-      rw [List.take_succ_finRange (Nat.mod_lt t hK), List.flatMap_append]
-      simp
-    rw [hstep]
-    by_cases hmod : t % K + 1 = K
-    · rw [ite_eq_left_iff.mpr fun h => absurd hmod h]
-      have htake_full :
-          ((List.finRange K).take (t % K + 1)).flatMap (fun j => part j (x j)) = s := by
-        rw [hmod, List.take_of_length_le (by simp)]; rfl
-      rw [htake_full, ← Cslib.Streaming.MultiPass.pass, ← Cslib.Streaming.MultiPass.passes_succ]
-      have hdiv_succ : (t + 1) / K = t / K + 1 := by
-        have h1 := Nat.div_add_mod t K
-        have h2 : t + 1 = K * (t / K + 1) := by linarith
-        rw [h2, Nat.mul_div_right _ hK]
-      have hmod_succ : (t + 1) % K = 0 := by
-        have h1 := Nat.div_add_mod t K
-        have h2 : t + 1 = K * (t / K + 1) := by linarith
-        rw [h2, Nat.mul_mod_right]
-      have hdiv_next_lt : t / K + 1 < p := by
-        have h1 := Nat.div_add_mod t K
-        have h2 : t + 1 < p * K := by omega
-        nlinarith
-      rw [A.decode_enc henc (A.passes_mem_reachable hm hdiv_next_lt)]
-      have hrec := ih (t + 1) (by omega)
-      rw [hdiv_succ, hmod_succ] at hrec
-      simpa using hrec
-    · rw [ite_eq_right_iff.mpr fun h => absurd h hmod]
-      have hmod_lt : t % K + 1 < K := by have := Nat.mod_lt t hK; omega
-      have hdiv_same : (t + 1) / K = t / K := by
-        have h1 := Nat.div_add_mod t K
-        have h2 : t + 1 = K * (t / K) + (t % K + 1) := by omega
-        rw [h2, Nat.mul_add_div hK, Nat.div_eq_of_lt hmod_lt, add_zero]
-      have hmod_same : (t + 1) % K = t % K + 1 := by
-        have h1 := Nat.div_add_mod t K
-        have h2 : t + 1 = K * (t / K) + (t % K + 1) := by omega
-        rw [h2, Nat.mul_add_mod, Nat.mod_eq_of_lt hmod_lt]
-      have hpref :
-          ((List.finRange K).take (t % K + 1)).flatMap (fun j => part j (x j)) <+: s :=
-        prefix_flatMap_take (fun j => part j (x j)) (List.finRange K) (t % K + 1)
-      rw [A.decode_enc henc (A.stateFrom_mem_reachable hm hdiv_lt hpref)]
-      have hrec := ih (t + 1) (by omega)
-      rw [hdiv_same, hmod_same] at hrec
-      exact hrec
+    simp only [simTurns, ViewProtocol.run_sendBits, view_apply, ← A.stateFrom_append,
+      prefix_step (Nat.mod_lt t hK)]
+    let q := A.stateFrom (A.passes s (t / K)) (prefixStream (t % K + 1))
+    have hnext : (if t % K + 1 = K then A.endPass q else q) =
+        A.stateFrom (A.passes s ((t + 1) / K)) (prefixStream ((t + 1) % K)) := by
+      by_cases h : t % K + 1 = K
+      · simp only [ite_eq_left h, q, nextPass t h, (wrap t).mp h, prefixStream, List.take_zero,
+          List.flatMap_nil, Cslib.Streaming.Algorithm.stateFrom_nil]
+      · have hlt : t % K + 1 < K := lt_of_le_of_ne (Nat.mod_lt t hK) h
+        have hmod : (t + 1) % K = t % K + 1 := by
+          rw [← Nat.mod_add_mod t K 1, Nat.mod_eq_of_lt hlt]
+        have hdiv := Nat.succ_div_of_mod_ne_zero (show (t + 1) % K ≠ 0 by simp [hmod])
+        rw [ite_eq_right h, hdiv, hmod]
+    have hlt : (t + 1) / K < p := (Nat.div_lt_iff_lt_mul hK).mpr (by omega)
+    have hpref : prefixStream ((t + 1) % K) <+: s := (List.take_prefix _ _).flatMap _
+    rw [hnext, A.decode_enc henc (A.stateFrom_mem_reachable hm hlt hpref)]
+    exact ih (t + 1) (by omega)
 
 /-- Exact correctness of `toNIHProtocol`: whenever `enc` is injective on `A.reachable p M` and
 `fullStream part x` has length at most `M`, the `K`-player simulation outputs
