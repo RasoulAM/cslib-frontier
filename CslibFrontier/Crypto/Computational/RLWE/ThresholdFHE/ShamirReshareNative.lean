@@ -69,8 +69,8 @@ protocols in `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirReshare
   - `shamirFHERefreshResidues_eq` and `shamirFHEEpochSharesResidues_eq`: unconditional given
     `[Fact q.Prime]`, `hkn : k < n`, `hnq : n < q` (including `d = 0` and `deltas = []`).
   - `shamirReshareResidues_eq_zero`: holds unconditionally for all `d, q, n, k', n'` (no primality,
-    degree, or modulus guard) whenever `d = 0` or every capped coalition index lies past both
-    `shares.length` and `rNewFlats.length`.
+    degree, or modulus guard) whenever `n' = 0`, `d = 0`, `q ≤ 1`, or every capped coalition index
+    lies past `shares.length` and either `k' = 0` or it lies past `rNewFlats.length`.
   - `shamirReshareResidues_eq`: given `[Fact q.Prime]`, `hkn' : k' < n'`, `hnq' : n' < q`, gates
     `hnodup`/`hbound` on `d ≠ 0 → S.Nonempty →` and `hS` on `d ≠ 0 →` (including `d = 0`, `S = ∅`,
     `n = 0`, and `q ≤ n`).
@@ -82,9 +82,9 @@ protocols in `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirReshare
     guards gated on `d ≠ 0 → 1 < t →` (BFV) or `d ≠ 0 → t ≠ 1 →` (BGV), and old-committee guards
     further gated on `S'.Nonempty →` (with `S.Nonempty` on `hnodup`/`hbound`).
   - All four `*_correct` corollaries inherit their spec noise budgets and coprimality hypotheses,
-    gating coalition guards on `d ≠ 0 → 1 < t →` (BFV) or `d ≠ 0 → t ≠ 1 →` (BGV); `S.Nonempty`,
-    `S'.Nonempty`, and `0 < q` follow from `k + 1 ≤ S.card`, `k' + 1 ≤ S'.card`, `hkn`, `hnq`,
-    and `[Fact q.Prime]`.
+    gating coalition guards on `d ≠ 0 → 1 < t →` (BFV) or `d ≠ 0 → t ≠ 1 →` (BGV); derived
+    parameters `k < n`, `k' < n'`, `n < q` (epoch), and `n' < q` (re-share) are omitted from the
+    public statements (old-committee `n < q` remains on both re-share theorems).
 * The four end-to-end pipelines are single-machine composites that take the secret `s` and all
   dealers' randomness (not a per-party distributed protocol). All definitions are computable, and
   all seven `ComputableInPolyTime` witnesses are unconditional. Statistical privacy,
@@ -417,11 +417,12 @@ theorem shamirFHEEpochSharesResidues_eq {d q k n : ℕ} [Fact q.Prime]
     rw [hlast, hprev]
 
 /-- `shamirReshareResidues` collapses to `List.replicate n' (List.replicate d 0)` with no primality,
-degree, or modulus guard whenever `d = 0` or every capped coalition index lies past both
-`shares.length` and `rNewFlats.length`. -/
+degree, or modulus guard whenever `n' = 0`, `d = 0`, `q ≤ 1`, or every capped coalition index lies
+past `shares.length` and either `k' = 0` or it lies past `rNewFlats.length`. -/
 theorem shamirReshareResidues_eq_zero {d q n k' n' : ℕ} {coalition : List ℕ}
     {rNewFlats shares : List (List ℕ)}
-    (h : d = 0 ∨ ∀ i ∈ coalition, shares.length ≤ min i n ∧ rNewFlats.length ≤ min i n) :
+    (h : n' = 0 ∨ d = 0 ∨ q ≤ 1 ∨
+      ∀ i ∈ coalition, shares.length ≤ min i n ∧ (k' = 0 ∨ rNewFlats.length ≤ min i n)) :
     shamirReshareResidues d q n k' n' coalition rNewFlats shares =
       List.replicate n' (List.replicate d 0) := by
   dsimp only [shamirReshareResidues]
@@ -444,11 +445,27 @@ theorem shamirReshareResidues_eq_zero {d q n k' n' : ℕ} {coalition : List ℕ}
       exact ih fun u hu => hls u (List.mem_cons_of_mem _ hu)
   refine hfold _ fun _ ht => ?_
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ht
-  rcases h with rfl | hoob
+  rcases h with rfl | rfl | hq1 | hoob
+  · rfl
   · exact List.ext_getElem (by simp) fun _ _ _ => by simp [shamirShareWord]
-  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (hoob i hi).1, Option.getD_none,
-      List.getD_eq_getElem?_getD, List.getElem?_eq_none (hoob i hi).2, Option.getD_none]
-    exact shamirReshareTerm_zero _
+  · refine List.ext_getElem (by simp) fun j _ _ => List.ext_getElem (by simp [shamirShareWord])
+      fun c _ _ => ?_
+    simp only [List.getElem_map, List.getElem_range, List.getElem_replicate, shamirShareWord]
+    have hlt := Polynomial.evalCoeffListMod_lt q (j + 1)
+      ((scaleResidues q (BinaryGcd.modInv (Nat.factorial n % q) q *
+          (lagrangeIntList n (coalition.map fun u => min u n) (min i n) % (q : ℤ)).toNat % q)
+        (padResidues d q (shares.getD (min i n) []))).getD c 0 ::
+        (List.range k').map fun m => (rNewFlats.getD (min i n) []).getD (m * d + c) 0)
+    omega
+  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (hoob i hi).1, Option.getD_none]
+    rcases (hoob i hi).2 with rfl | hr
+    · exact List.ext_getElem (by simp) fun j _ _ =>
+        List.ext_getElem (by simp [shamirShareWord]) fun c hc _ => by
+          have hc' : c < d := by simpa [shamirShareWord] using hc
+          simp [shamirShareWord, scaleResidues, padResidues, Polynomial.evalCoeffListMod,
+            List.getD_eq_getElem?_getD, hc']
+    · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none hr, Option.getD_none]
+      exact shamirReshareTerm_zero _
 
 /-- `shamirReshareResidues` agrees with `ThresholdFHE.shamirReshare` on canonical residue lists
 under `[Fact q.Prime]`, `k' < n'`, and `n' < q`, with `hnodup`/`hbound` gated on
@@ -467,7 +484,7 @@ theorem shamirReshareResidues_eq {d q n k' n' : ℕ} [Fact q.Prime]
           (fun i => decodeShamirRand d q k' (rNewFlats i) hkn' hnq') shares j).coeffs := by
   have : NeZero q := ⟨(Fact.out : q.Prime).ne_zero⟩
   by_cases hd : d = 0
-  · exact hd ▸ by simp [shamirReshareResidues_eq_zero (Or.inl rfl), polyResidues]
+  · exact hd ▸ by simp [shamirReshareResidues_eq_zero (Or.inr (Or.inl rfl)), polyResidues]
   · by_cases hne : S.Nonempty
     · let cFin : List (Fin n) := coalition.attach.map fun x => ⟨x.val, hbound hd hne _ x.property⟩
       let termFn (i : Fin n) (j : Fin n') := shamirShare hkn' hnq'
@@ -505,8 +522,8 @@ theorem shamirReshareResidues_eq {d q n k' n' : ℕ} [Fact q.Prime]
               congrArg (fun p : Negacyclic (ZMod q) d => polyResidues p.coeffs)
                 (congrFun ((List.sum_toFinset termFn hcFin_nd).symm.trans (by rw [hcFin_eq]))
                   ⟨j, by simpa using hj⟩)))
-    · rw [shamirReshareResidues_eq_zero (Or.inr fun i hi => by
-        simp [le_min (not_lt.mp fun hlt => hne ⟨⟨i, hlt⟩, (hS hd ⟨i, hlt⟩).mpr hi⟩) le_rfl])]
+    · rw [shamirReshareResidues_eq_zero (Or.inr (Or.inr (Or.inr fun i hi => by
+        simp [le_min (not_lt.mp fun hlt => hne ⟨⟨i, hlt⟩, (hS hd ⟨i, hlt⟩).mpr hi⟩) le_rfl])))]
       simp [shamirReshare, Finset.not_nonempty_iff_eq_empty.mp hne, polyResidues_zero]
 
 private theorem shamirReshareResidues_length {d q n k' n' : ℕ} (coalition : List ℕ)
@@ -603,10 +620,11 @@ theorem shamirBfvReshareDecryptResidues_eq {d t q k n k' n' : ℕ} [Fact q.Prime
         (fun j => shamirPartial n' 1 ct (newShares j) (e_sm j))).coeffs := by
   intro newShares
   by_cases hsmall : d = 0 ∨ t ≤ 1
-  · rw [shamirBfvReshareDecryptResidues, shamirBfvDecryptResidues_eq_zero hsmall,
+  · have hsmall' : d = 0 ∨ q ≤ 1 ∨ t ≤ 1 := hsmall.imp_right Or.inr
+    rw [shamirBfvReshareDecryptResidues, shamirBfvDecryptResidues_eq_zero hsmall',
       ← shamirBfvDecryptResidues_eq_zero (q := q) (n := n') (coalition := coalition')
         (ct := ctResidues ct) (partials := List.ofFn fun j =>
-          polyResidues (shamirPartial n' 1 ct (newShares j) (e_sm j)).coeffs) hsmall]
+          polyResidues (shamirPartial n' 1 ct (newShares j) (e_sm j)).coeffs) hsmall']
     exact shamirBfvDecryptResidues_eq hcop'
       (fun hd ht _ _ => by rcases hsmall with rfl | _ <;> omega)
       (fun hd ht _ _ => by rcases hsmall with rfl | _ <;> omega)
@@ -659,10 +677,11 @@ theorem shamirBgvReshareDecryptResidues_eq {d t q k n k' n' : ℕ} [Fact q.Prime
         (fun j => shamirPartial n' (t : ℤ) ct (newShares j) (e_sm j))).coeffs := by
   intro newShares
   by_cases hsmall : d = 0 ∨ t = 1
-  · rw [shamirBgvReshareDecryptResidues, shamirBgvDecryptResidues_eq_zero hsmall,
+  · have hsmall' : d = 0 ∨ q = 1 ∨ t = 1 := hsmall.imp_right Or.inr
+    rw [shamirBgvReshareDecryptResidues, shamirBgvDecryptResidues_eq_zero hsmall',
       ← shamirBgvDecryptResidues_eq_zero (q := q) (n := n') (coalition := coalition')
         (ct := ctResidues ct) (partials := List.ofFn fun j =>
-          polyResidues (shamirPartial n' (t : ℤ) ct (newShares j) (e_sm j)).coeffs) hsmall]
+          polyResidues (shamirPartial n' (t : ℤ) ct (newShares j) (e_sm j)).coeffs) hsmall']
     exact shamirBgvDecryptResidues_eq hcop' (fun _ _ _ => (Fact.out : q.Prime).pos)
       (fun hd ht _ _ => by rcases hsmall with rfl | rfl <;> contradiction)
       (fun hd ht _ _ => by rcases hsmall with rfl | rfl <;> contradiction)
@@ -693,10 +712,127 @@ theorem shamirBgvReshareDecryptResidues_eq {d t q k n k' n' : ℕ} [Fact q.Prime
 
 /-! ### 4. End-to-End Exact Plaintext Recovery Corollaries -/
 
+private theorem polyResidues_mod_one {d : ℕ} (m : Negacyclic (ZMod 1) d) :
+    List.replicate d 0 = polyResidues m.coeffs :=
+  List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
+    simp [polyResidues, Subsingleton.elim _ (0 : ZMod 1)]
+
+private theorem two_le_of_coprime_ne_one {t q n : ℕ} [Fact q.Prime]
+    (hcop : Nat.Coprime (Nat.factorial n) t) (ht1 : t ≠ 1) (hle : q ≤ n) : 2 ≤ t := by
+  rcases Nat.eq_zero_or_pos t with rfl | _
+  · have h1 : n.factorial = 1 := Nat.coprime_zero_right _ |>.mp hcop
+    have : n ≤ 1 := by
+      by_contra hn
+      have hge2 : 2 ≤ n.factorial := Nat.le_of_dvd (Nat.factorial_pos _)
+        (Nat.factorial_dvd_factorial (show 2 ≤ n by omega))
+      omega
+    have := (Fact.out : q.Prime).two_le
+    omega
+  · omega
+
+private theorem bfv_lt_of_coprime_of_bound {t q n B_e B_sm c : ℕ} [Fact q.Prime]
+    (ht : 1 < t) (hcop : Nat.Coprime (Nat.factorial n) t)
+    (hq : 2 * (t * (Nat.factorial n ^ 2 * B_e + c * Nat.factorial n ^ 2 * B_sm) +
+      (q % t) * (Nat.factorial n ^ 2 * (t - 1))) < q) : n < q := by
+  by_contra hle
+  have hqd : q ∣ Nat.factorial n := (Nat.Prime.dvd_factorial Fact.out).mpr (not_lt.mp hle)
+  have hntd : ¬ t ∣ q := fun hd =>
+    not_le_of_gt ht ((hcop.symm.eq_one_of_dvd (Nat.dvd_trans hd hqd)) ▸ le_rfl)
+  have hmod_pos : 1 ≤ q % t := Nat.pos_of_ne_zero fun h0 => hntd (Nat.dvd_of_mod_eq_zero h0)
+  have hfac_ge : q ≤ Nat.factorial n ^ 2 :=
+    (not_lt.mp hle).trans ((Nat.self_le_factorial n).trans (by nlinarith))
+  have hterm : q ≤ (q % t) * (Nat.factorial n ^ 2 * (t - 1)) :=
+    hfac_ge.trans ((Nat.le_mul_of_pos_right _ (by omega)).trans
+      (Nat.le_mul_of_pos_left _ hmod_pos))
+  omega
+
+private theorem shamirBfv_correct_of_eq {d t q n B_e B_sm c : ℕ} [Fact q.Prime] [NeZero t]
+    (hcop : Nat.Coprime (Nat.factorial n) t) {coalition : List ℕ} {ct : List ℕ × List ℕ}
+    {shares : List (List ℕ)} {m : Negacyclic (ZMod t) d} {lhs : List ℕ}
+    (hlhs : t = 1 → lhs = shamirBfvDecryptResidues d t q n coalition ct shares)
+    (hrest : 1 < t → n < q → lhs = polyResidues m.coeffs)
+    (hq : 2 * (t * (Nat.factorial n ^ 2 * B_e + c * Nat.factorial n ^ 2 * B_sm) +
+      (q % t) * (Nat.factorial n ^ 2 * (t - 1))) < q) :
+    lhs = polyResidues m.coeffs := by
+  by_cases ht1 : t = 1
+  · subst ht1
+    rw [hlhs rfl, shamirBfvDecryptResidues_eq_zero (Or.inr (Or.inr le_rfl))]
+    exact polyResidues_mod_one m
+  · have ht : 1 < t := Nat.one_lt_iff_ne_zero_and_ne_one.mpr ⟨NeZero.ne t, ht1⟩
+    exact hrest ht (bfv_lt_of_coprime_of_bound ht hcop hq)
+
+private theorem shamirBgvDecryptResidues_eq_of_dvd {d t q n B_v B_sm : ℕ} [Fact q.Prime]
+    (hcop : Nat.Coprime (Nat.factorial n) t) (ht : 2 ≤ t)
+    (hle : q ≤ n) {coalition : List ℕ} {S : Finset (Fin n)} (hS_ne : S.Nonempty)
+    (hnodup : coalition.Nodup) (hbound : ∀ i ∈ coalition, i < n)
+    (hS : ∀ i : Fin n, i ∈ S ↔ i.val ∈ coalition)
+    (ct : Ciphertext d q) (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)
+    (shares : List (List ℕ)) (hsh : shares.length = n) (e_sm : Fin n → Negacyclic ℤ d)
+    (hmod : castPoly (q := t) v = m)
+    (hv : ∀ j : Fin d, |v.coeffs j| ≤ (B_v : ℤ))
+    (hsm : ∀ i ∈ S, ∀ j : Fin d, |(e_sm i).coeffs j| ≤ (B_sm : ℤ))
+    (hq : 2 * (Nat.factorial n ^ 2 * B_v + S.card * Nat.factorial n ^ 2 * t * B_sm) < q) :
+    shamirBgvDecryptResidues d t q n coalition (ctResidues ct)
+        (shamirPartialsZip d q n (t : ℤ) (ctResidues ct) shares
+          (List.ofFn fun i => List.ofFn (e_sm i).coeffs)) =
+      polyResidues m.coeffs := by
+  have hqd : q ∣ Nat.factorial n := (Nat.Prime.dvd_factorial Fact.out).mpr hle
+  have hmod0 : Nat.factorial n % q = 0 := Nat.mod_eq_zero_of_dvd hqd
+  have hfac_ge : q ≤ Nat.factorial n ^ 2 :=
+    hle.trans ((Nat.self_le_factorial n).trans (by nlinarith))
+  have hcard_pos : 1 ≤ S.card := S.card_pos.mpr hS_ne
+  have hBv : B_v = 0 := by
+    by_contra h0
+    have : q ≤ Nat.factorial n ^ 2 * B_v := hfac_ge.trans (Nat.le_mul_of_pos_right _ (by omega))
+    omega
+  have hBsm : B_sm = 0 := by
+    by_contra h0
+    have htb : 1 ≤ t * B_sm := Nat.mul_pos (by omega) (Nat.pos_of_ne_zero h0)
+    have : q ≤ S.card * Nat.factorial n ^ 2 * t * B_sm := by
+      have := Nat.mul_le_mul (Nat.mul_le_mul hcard_pos hfac_ge) htb
+      nlinarith
+    omega
+  have hv0 : v = 0 := by
+    ext j
+    exact abs_nonpos_iff.mp (by simpa [hBv] using hv j)
+  have hm0 : m = 0 := by
+    rw [← hmod, hv0]
+    simp [castPoly]
+  have he0 : ∀ i ∈ S, e_sm i = 0 := fun i hi => by
+    ext j
+    exact abs_nonpos_iff.mp (by simpa [hBsm] using hsm i hi j)
+  have hzip : shamirPartialsZip d q n (t : ℤ) (ctResidues ct) shares
+      (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
+      shamirPartialsZip d q n (t : ℤ) (ctResidues ct)
+        (List.ofFn fun _ : Fin n => polyResidues (0 : Negacyclic (ZMod q) d).coeffs)
+        (List.ofFn fun i => List.ofFn (e_sm i).coeffs) := by
+    have hpad : ∀ m : ℕ, padResidues d q (List.replicate m 0) = List.replicate d 0 := fun m =>
+      List.ext_getElem (by simp [padResidues]) fun k _ _ => by
+        by_cases hkm : k < m
+        · simp [padResidues, List.getD_eq_getElem?_getD, hkm]
+        · simp [padResidues, List.getD_eq_getElem?_getD, hkm]
+    refine List.ext_getElem (by simp [shamirPartialsZip, hsh]) fun i hi _ => ?_
+    simp only [shamirPartialsZip, List.getElem_map, List.getElem_zip, shamirPartialResidues,
+      hmod0, partialScaledResidues, scaleResidues, hsh, List.length_ofFn, Nat.zero_mul,
+      Nat.zero_mod, List.map_const', hpad, Nat.sub_self, List.replicate_zero, List.append_nil,
+      List.getElem_ofFn]
+  rw [hzip, shamirPartialsZip_eq (t : ℤ) (fun _ _ _ => (Fact.out : q.Prime).pos) ct _ e_sm,
+    shamirBgvDecryptResidues_eq hcop (fun _ _ _ => (Fact.out : q.Prime).pos)
+      (fun _ _ _ _ => hnodup) (fun _ _ _ _ => hbound) (fun _ _ _ => hS) ct _, hm0]
+  have hcomb : shamirCombine S ct (fun i => shamirPartial n (t : ℤ) ct 0 (e_sm i)) = 0 := by
+    have hfn : (Nat.factorial n : ZMod q) = 0 := (ZMod.natCast_eq_zero_iff _ _).mpr hqd
+    have hsum : (∑ i ∈ S, (Protocols.ThresholdRSA.lagrangeInt n S i : ZMod q) •
+        shamirPartial n (t : ℤ) ct 0 (e_sm i)) = 0 :=
+      Finset.sum_eq_zero fun i hi => by
+        simp [shamirPartial, partialScaled, hfn, he0 i hi]
+    simp [shamirCombine, combine, hfn, hsum]
+  simp [shamirBgvDecrypt, hcomb, BGV.decrypt, Ciphertext.phase, centerLiftPoly, mapPoly,
+    polyResidues, Function.comp_def]
+
 /-- Exact plaintext recovery for native proactive multi-epoch Shamir BFV decryption. -/
 theorem shamirBfvEpochDecryptResidues_correct {d t q k n B_e B_sm : ℕ}
     [Fact q.Prime] [NeZero t]
-    (hkn : k < n) (hnq : n < q) (hcop : Nat.Coprime (Nat.factorial n) t)
+    (hcop : Nat.Coprime (Nat.factorial n) t)
     {coalition : List ℕ} {S : Finset (Fin n)} (hcard : k + 1 ≤ S.card)
     (hnodup : d ≠ 0 → 1 < t → coalition.Nodup)
     (hbound : d ≠ 0 → 1 < t → ∀ i ∈ coalition, i < n)
@@ -712,6 +848,9 @@ theorem shamirBfvEpochDecryptResidues_correct {d t q k n B_e B_sm : ℕ}
     shamirBfvEpochDecryptResidues d t q k n coalition (ctResidues ct)
         (polyResidues s.coeffs) r0Flat deltas (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues m.coeffs := by
+  have hkn : k < n :=
+    Nat.lt_of_lt_of_le (Nat.lt_succ_self k) (hcard.trans (by simpa using S.card_le_univ))
+  refine shamirBfv_correct_of_eq hcop (fun _ => rfl) (fun _ hnq => ?_) hq
   rw [shamirBfvEpochDecryptResidues_eq hkn hnq hcop (fun hd ht _ => hnodup hd ht)
     (fun hd ht _ => hbound hd ht) hS ct s r0Flat deltas e_sm,
     shamirBfvDecrypt_epoch_correct hkn hnq hcop _ _ s (Fin.last deltas.length) S hcard ct m err
@@ -719,7 +858,7 @@ theorem shamirBfvEpochDecryptResidues_correct {d t q k n B_e B_sm : ℕ}
 
 /-- Exact plaintext recovery for native proactive multi-epoch Shamir BGV decryption. -/
 theorem shamirBgvEpochDecryptResidues_correct {d t q k n B_v B_sm : ℕ} [Fact q.Prime]
-    (hkn : k < n) (hnq : n < q) (hcop : Nat.Coprime (Nat.factorial n) t)
+    (hcop : Nat.Coprime (Nat.factorial n) t)
     {coalition : List ℕ} {S : Finset (Fin n)} (hcard : k + 1 ≤ S.card)
     (hnodup : d ≠ 0 → t ≠ 1 → coalition.Nodup)
     (hbound : d ≠ 0 → t ≠ 1 → ∀ i ∈ coalition, i < n)
@@ -734,17 +873,42 @@ theorem shamirBgvEpochDecryptResidues_correct {d t q k n B_v B_sm : ℕ} [Fact q
     shamirBgvEpochDecryptResidues d t q k n coalition (ctResidues ct)
         (polyResidues s.coeffs) r0Flat deltas (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues m.coeffs := by
-  rw [shamirBgvEpochDecryptResidues_eq hkn hnq hcop (fun hd ht _ => hnodup hd ht)
-    (fun hd ht _ => hbound hd ht) hS ct s r0Flat deltas e_sm,
-    shamirBgvDecrypt_epoch_correct hkn hnq hcop _ _ s (Fin.last deltas.length) S hcard ct v m
-      e_sm hphase hmod hv hsm hq]
+  have hkn : k < n :=
+    Nat.lt_of_lt_of_le (Nat.lt_succ_self k) (hcard.trans (by simpa using S.card_le_univ))
+  by_cases hd : d = 0
+  · subst hd
+    simp [shamirBgvEpochDecryptResidues, shamirBgvDecryptResidues_eq_zero (Or.inl rfl),
+      polyResidues]
+  · by_cases ht1 : t = 1
+    · subst ht1
+      rw [shamirBgvEpochDecryptResidues,
+        shamirBgvDecryptResidues_eq_zero (Or.inr (Or.inr rfl))]
+      exact polyResidues_mod_one m
+    · by_cases hnq : n < q
+      · rw [shamirBgvEpochDecryptResidues_eq hkn hnq hcop (fun hd ht _ => hnodup hd ht)
+          (fun hd ht _ => hbound hd ht) hS ct s r0Flat deltas e_sm,
+          shamirBgvDecrypt_epoch_correct hkn hnq hcop _ _ s (Fin.last deltas.length) S hcard ct v m
+            e_sm hphase hmod hv hsm hq]
+      · have hsh : (shamirFHEEpochSharesResidues d q k n (polyResidues s.coeffs) r0Flat
+            deltas).length = n := by
+          dsimp only [shamirFHEEpochSharesResidues]
+          induction deltas using List.reverseRecOn with
+          | nil => simp
+          | append_singleton ds rRef _ =>
+            rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+            simp only [shamirFHERefreshResidues, List.length_map, List.length_zip,
+              List.length_range, List.length_append, List.length_replicate]
+            omega
+        exact shamirBgvDecryptResidues_eq_of_dvd hcop
+          (two_le_of_coprime_ne_one hcop ht1 (not_lt.mp hnq)) (not_lt.mp hnq)
+          (Finset.card_pos.mp (by omega)) (hnodup hd ht1) (hbound hd ht1) (hS hd ht1) ct v m _
+          hsh e_sm hmod hv hsm hq
 
 /-- Exact plaintext recovery for native dynamic-committee `(k, n) → (k', n')` Shamir BFV
 re-sharing and decryption. -/
 theorem shamirBfvReshareDecryptResidues_correct {d t q k n k' n' B_e B_sm : ℕ}
     [Fact q.Prime] [NeZero t]
-    (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
-    (hcop' : Nat.Coprime (Nat.factorial n') t)
+    (hnq : n < q) (hcop' : Nat.Coprime (Nat.factorial n') t)
     {coalition coalition' : List ℕ} {S : Finset (Fin n)} {S' : Finset (Fin n')}
     (hcard : k + 1 ≤ S.card) (hcard' : k' + 1 ≤ S'.card)
     (hnodup : d ≠ 0 → 1 < t → coalition.Nodup)
@@ -765,6 +929,11 @@ theorem shamirBfvReshareDecryptResidues_correct {d t q k n k' n' B_e B_sm : ℕ}
         (polyResidues s.coeffs) r0Flat (List.ofFn rNewFlats)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues m.coeffs := by
+  have hkn : k < n :=
+    Nat.lt_of_lt_of_le (Nat.lt_succ_self k) (hcard.trans (by simpa using S.card_le_univ))
+  have hkn' : k' < n' :=
+    Nat.lt_of_lt_of_le (Nat.lt_succ_self k') (hcard'.trans (by simpa using S'.card_le_univ))
+  refine shamirBfv_correct_of_eq hcop' (fun _ => rfl) (fun _ hnq' => ?_) hq
   rw [shamirBfvReshareDecryptResidues_eq hkn hnq hkn' hnq' hcop'
     (fun hd ht _ _ => hnodup hd ht) (fun hd ht _ _ => hbound hd ht) (fun hd ht _ => hS hd ht)
     (fun hd ht _ => hnodup' hd ht) (fun hd ht _ => hbound' hd ht) hS' ct s r0Flat rNewFlats e_sm,
@@ -774,8 +943,7 @@ theorem shamirBfvReshareDecryptResidues_correct {d t q k n k' n' B_e B_sm : ℕ}
 /-- Exact plaintext recovery for native dynamic-committee `(k, n) → (k', n')` Shamir BGV
 re-sharing and decryption. -/
 theorem shamirBgvReshareDecryptResidues_correct {d t q k n k' n' B_v B_sm : ℕ} [Fact q.Prime]
-    (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
-    (hcop' : Nat.Coprime (Nat.factorial n') t)
+    (hnq : n < q) (hcop' : Nat.Coprime (Nat.factorial n') t)
     {coalition coalition' : List ℕ} {S : Finset (Fin n)} {S' : Finset (Fin n')}
     (hcard : k + 1 ≤ S.card) (hcard' : k' + 1 ≤ S'.card)
     (hnodup : d ≠ 0 → t ≠ 1 → coalition.Nodup)
@@ -795,11 +963,30 @@ theorem shamirBgvReshareDecryptResidues_correct {d t q k n k' n' B_v B_sm : ℕ}
         (polyResidues s.coeffs) r0Flat (List.ofFn rNewFlats)
         (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues m.coeffs := by
-  rw [shamirBgvReshareDecryptResidues_eq hkn hnq hkn' hnq' hcop'
-    (fun hd ht _ _ => hnodup hd ht) (fun hd ht _ _ => hbound hd ht) (fun hd ht _ => hS hd ht)
-    (fun hd ht _ => hnodup' hd ht) (fun hd ht _ => hbound' hd ht) hS' ct s r0Flat rNewFlats e_sm,
-    shamirBgvDecrypt_reshare_correct hkn hnq hkn' hnq' hcop' S hcard _ _ s S' hcard' ct v m
-      e_sm hphase hmod hv hsm hq]
+  have hkn : k < n :=
+    Nat.lt_of_lt_of_le (Nat.lt_succ_self k) (hcard.trans (by simpa using S.card_le_univ))
+  have hkn' : k' < n' :=
+    Nat.lt_of_lt_of_le (Nat.lt_succ_self k') (hcard'.trans (by simpa using S'.card_le_univ))
+  by_cases hd : d = 0
+  · subst hd
+    simp [shamirBgvReshareDecryptResidues, shamirBgvDecryptResidues_eq_zero (Or.inl rfl),
+      polyResidues]
+  · by_cases ht1 : t = 1
+    · subst ht1
+      rw [shamirBgvReshareDecryptResidues,
+        shamirBgvDecryptResidues_eq_zero (Or.inr (Or.inr rfl))]
+      exact polyResidues_mod_one m
+    · by_cases hnq' : n' < q
+      · rw [shamirBgvReshareDecryptResidues_eq hkn hnq hkn' hnq' hcop'
+          (fun hd ht _ _ => hnodup hd ht) (fun hd ht _ _ => hbound hd ht) (fun hd ht _ => hS hd ht)
+          (fun hd ht _ => hnodup' hd ht) (fun hd ht _ => hbound' hd ht) hS' ct s r0Flat rNewFlats
+          e_sm,
+          shamirBgvDecrypt_reshare_correct hkn hnq hkn' hnq' hcop' S hcard _ _ s S' hcard' ct v m
+            e_sm hphase hmod hv hsm hq]
+      · exact shamirBgvDecryptResidues_eq_of_dvd hcop'
+          (two_le_of_coprime_ne_one hcop' ht1 (not_lt.mp hnq')) (not_lt.mp hnq')
+          (Finset.card_pos.mp (by omega)) (hnodup' hd ht1) (hbound' hd ht1) (hS' hd ht1) ct v m _
+          (shamirReshareResidues_length _ _ _) e_sm hmod hv hsm hq
 
 /-! ### 5. Uniform `@[fun_prop]` Polynomial-Time Turing Machine Witnesses -/
 
@@ -1142,14 +1329,14 @@ private example :
   intro s m a bBfv ctBfv v ctBgv e1 eL
   have h1 := shamirBfvEpochDecryptResidues_correct (d := 2) (t := 5) (q := 4621)
     (k := 1) (n := 3) (B_e := 0) (B_sm := 1) (coalition := [0, 2]) (S := {0, 2})
-    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide)
     (fun _ _ => by decide) (fun _ _ => by decide)
     (fun _ _ i => by fin_cases i <;> decide) ctBfv s m 0 wR0 wDeltas e1
     (by simp [ctBfv, bBfv, Ciphertext.phase]) (fun _ => by simp)
     (fun i _ j => by fin_cases i <;> fin_cases j <;> decide) (by decide)
   have h2 := shamirBgvEpochDecryptResidues_correct (d := 2) (t := 5) (q := 4621)
     (k := 1) (n := 3) (B_v := 2) (B_sm := 1) (coalition := [0, 2]) (S := {0, 2})
-    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide)
     (fun _ _ => by decide) (fun _ _ => by decide)
     (fun _ _ i => by fin_cases i <;> decide) ctBgv s v m wR0 wDeltas e1
     (by simp [ctBgv, Ciphertext.phase]) (by
@@ -1181,7 +1368,7 @@ private example :
   have h1 := shamirBfvReshareDecryptResidues_correct (d := 2) (t := 5) (q := 21911)
     (k := 1) (n := 3) (k' := 2) (n' := 4) (B_e := 0) (B_sm := 1)
     (coalition := [0, 2]) (coalition' := [0, 1, 3]) (S := {0, 2}) (S' := {0, 1, 3})
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
     (fun _ _ => by decide) (fun _ _ => by decide) (fun _ _ i => by fin_cases i <;> decide)
     (fun _ _ => by decide) (fun _ _ => by decide) (fun _ _ i => by fin_cases i <;> decide)
     ctBfv s m 0 wR0 wRNew e1 (by simp [ctBfv, bBfv, Ciphertext.phase]) (fun _ => by simp)
@@ -1189,7 +1376,7 @@ private example :
   have h2 := shamirBgvReshareDecryptResidues_correct (d := 2) (t := 5) (q := 21911)
     (k := 1) (n := 3) (k' := 2) (n' := 4) (B_v := 2) (B_sm := 1)
     (coalition := [0, 2]) (coalition' := [0, 1, 3]) (S := {0, 2}) (S' := {0, 1, 3})
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
     (fun _ _ => by decide) (fun _ _ => by decide) (fun _ _ i => by fin_cases i <;> decide)
     (fun _ _ => by decide) (fun _ _ => by decide) (fun _ _ i => by fin_cases i <;> decide)
     ctBgv s v m wR0 wRNew e1 (by simp [ctBgv, Ciphertext.phase])
@@ -1200,13 +1387,17 @@ private example :
   exact ⟨h1.trans (by decide +kernel), h2.trans (by decide +kernel)⟩
 
 -- Boundary witnesses linked via `shamirReshareResidues_eq_zero` and `*_eq` (`d = 0`, `q = 0`,
--- out-of-bounds `shares`/`rNewFlats`, `deltas = []`, `coalition = []`, `n' = 0`, `q = n = 3`,
--- `t = 0` BFV, `t = 1` BGV, and `S' = ∅` with malformed old coalition `[0, 0, 99]`).
+-- `q = 1`, `k' = 0`, out-of-bounds `shares`/`rNewFlats`, `deltas = []`, `coalition = []`,
+-- `n' = 0`, `q = n = 3`, `t = 0` BFV, `t = 1` BGV, and `S' = ∅` with malformed old coalition
+-- `[0, 0, 99]`).
 private example :
     haveI : Fact (Nat.Prime 17) := ⟨by decide⟩
     haveI : Fact (Nat.Prime 3) := ⟨by decide⟩
     shamirReshareResidues 0 17 3 2 4 [0, 2] (List.ofFn wRNew) wSh0L = [[], [], [], []] ∧
-    shamirReshareResidues 2 0 3 1 2 [99] [[2, 1]] [[1, 0]] = [[0, 0], [0, 0]] ∧
+    shamirReshareResidues 2 0 3 1 2 [0] [[2, 1]] [[1, 0]] = [[0, 0], [0, 0]] ∧
+    shamirReshareResidues 2 1 3 1 2 [0] [[2, 1]] [[1, 0]] = [[0, 0], [0, 0]] ∧
+    shamirReshareResidues 2 17 3 0 2 [0] [[2, 1]] [] = [[0, 0], [0, 0]] ∧
+    shamirReshareResidues 2 17 3 1 2 [99] [[2, 1]] [[1, 0]] = [[0, 0], [0, 0]] ∧
     shamirReshareResidues 2 17 3 2 4 [] (List.ofFn wRNew) [[1, 0], [2, 0], [3, 0]] =
       List.replicate 4 [0, 0] ∧
     shamirReshareResidues 2 17 3 0 0 [0, 2] (List.ofFn wRNew) [[1, 0], [2, 0], [3, 0]] = [] ∧
@@ -1214,10 +1405,13 @@ private example :
       [[1, 2], [2, 1]] := by
   let : Fact (Nat.Prime 17) := ⟨by decide⟩
   let : Fact (Nat.Prime 3) := ⟨by decide⟩
-  refine ⟨shamirReshareResidues_eq_zero (Or.inl rfl),
-    shamirReshareResidues_eq_zero (Or.inr fun _ hi => by simp_all),
-    shamirReshareResidues_eq_zero (Or.inr fun _ hi => by simp at hi),
-    by decide +kernel, ?_⟩
+  refine ⟨shamirReshareResidues_eq_zero (Or.inr (Or.inl rfl)),
+    shamirReshareResidues_eq_zero (Or.inr (Or.inr (Or.inl (by decide)))),
+    shamirReshareResidues_eq_zero (Or.inr (Or.inr (Or.inl (by decide)))),
+    shamirReshareResidues_eq_zero (Or.inr (Or.inr (Or.inr fun _ hi => by simp_all))),
+    shamirReshareResidues_eq_zero (Or.inr (Or.inr (Or.inr fun _ hi => by simp_all))),
+    shamirReshareResidues_eq_zero (Or.inr (Or.inr (Or.inr fun _ hi => by simp at hi))),
+    shamirReshareResidues_eq_zero (Or.inl rfl), ?_⟩
   let sh3 : Fin 3 → Negacyclic (ZMod 3) 2 :=
     ![Negacyclic.ofCoeffs ![1, 0], Negacyclic.ofCoeffs ![0, 1], Negacyclic.ofCoeffs ![1, 2]]
   have hsh3 : List.ofFn (fun i => polyResidues (sh3 i).coeffs) = [[1, 0], [0, 1], [1, 2]] := by
@@ -1244,8 +1438,8 @@ private example :
   let : Fact (Nat.Prime 17) := ⟨by decide⟩
   refine ⟨by decide +kernel, by decide +kernel,
     shamirBfvDecryptResidues_eq_zero (Or.inl rfl),
-    shamirBfvDecryptResidues_eq_zero (Or.inr (by decide)),
-    shamirBgvDecryptResidues_eq_zero (Or.inr rfl), ?_⟩
+    shamirBfvDecryptResidues_eq_zero (Or.inr (Or.inr (by decide))),
+    shamirBgvDecryptResidues_eq_zero (Or.inr (Or.inr rfl)), ?_⟩
   let ct : Ciphertext 2 17 := ⟨Negacyclic.ofCoeffs ![1, 0], Negacyclic.ofCoeffs ![2, 0]⟩
   have hct : ctResidues ct = ([1, 0], [2, 0]) := by decide +kernel
   have he : shamirBfvReshareDecryptResidues 2 5 17 1 3 2 4 [0, 0, 99] [99] (ctResidues ct)

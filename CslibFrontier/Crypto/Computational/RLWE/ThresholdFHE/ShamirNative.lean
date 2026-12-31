@@ -95,9 +95,10 @@ registered under `shamir-threshold-native` in the results registry.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirBfvDecryptResidues_eq_zero`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirBgvDecryptResidues_eq_zero`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirBfvDecryptResidues_eq`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBgvDecryptResidues_eq`: collapse lemmas at `d = 0` or
-  `t ≤ 1` (BFV) / `t = 1` (BGV), no-modulus-guard BFV agreement (coalition guards gated on
-  `1 < t`), and BGV agreement under `d ≠ 0 → t ≠ 1 → (S.Nonempty ∨ 2 < t) → 0 < q`.
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBgvDecryptResidues_eq`: collapse lemmas at
+  `d = 0 ∨ q ≤ 1 ∨ t ≤ 1` (BFV) / `d = 0 ∨ q = 1 ∨ t = 1` (BGV), no-modulus-guard BFV agreement
+  (coalition guards gated on `1 < t` and `1 < q`), and BGV agreement under
+  `d ≠ 0 → t ≠ 1 → (S.Nonempty ∨ 2 < t) → 0 < q`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirPartialResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirPartialsZip`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_lagrangeWeightCapped`,
@@ -468,28 +469,16 @@ theorem shamirCombineResidues_eq {d q n : ℕ} {coalition : List ℕ} {S : Finse
           addResidues_polyResidues, zero_add, subResidues_polyResidues,
           ← Negacyclic.coeffs_smul, ← Negacyclic.coeffs_sub]
 
-/-- `shamirBfvDecryptResidues` collapses to `List.replicate d 0` for any `partials` when `d = 0`
-or `t ≤ 1`. -/
+/-- `shamirBfvDecryptResidues` collapses to `List.replicate d 0` for any `partials` when `d = 0`,
+`q ≤ 1`, or `t ≤ 1`. -/
 theorem shamirBfvDecryptResidues_eq_zero {d t q n : ℕ} {coalition : List ℕ}
-    {ct : List ℕ × List ℕ} {partials : List (List ℕ)} (h : d = 0 ∨ t ≤ 1) :
+    {ct : List ℕ × List ℕ} {partials : List (List ℕ)} (h : d = 0 ∨ q ≤ 1 ∨ t ≤ 1) :
     shamirBfvDecryptResidues d t q n coalition ct partials = List.replicate d 0 := by
-  rcases h with rfl | ht
+  rcases h with rfl | hqt
   · simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirCombineResidues,
       subResidues, padResidues, scaleResidues]
-  · rcases (show t = 0 ∨ t = 1 by omega) with rfl | rfl
-    · have hqdiv : (q : ℤ) / (2 * (q : ℤ)) = 0 := by
-        rcases Nat.eq_zero_or_pos q with rfl | hqp
-        · simp
-        · exact Int.ediv_eq_zero_of_lt (by omega) (by omega)
-      exact List.ext_getElem (by
-        simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirCombineResidues,
-          subResidues, padResidues, scaleResidues]) fun _ _ _ => by
-        simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, ZMod.modulusSwitchResidue,
-          scaleResidues, hqdiv]
-    · exact List.ext_getElem (by
-        simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirCombineResidues,
-          subResidues, padResidues, scaleResidues]) fun _ _ _ => by
-        simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, scaleResidues, Nat.mod_one]
+  · rw [shamirBfvDecryptResidues, BFV.bfvDecryptResidues_eq_replicate_zero hqt]
+    simp [scaleResidues]
 
 /-- No-modulus-guard agreement between `shamirBfvDecryptResidues` and `shamirBfvDecrypt` (including
 `d = 0`, `t = 0`, `t = 1`, `q = 0`, `q = 1`, `n = 0`, and `S = ∅`), with coalition hypotheses gated
@@ -507,58 +496,45 @@ theorem shamirBfvDecryptResidues_eq {d t q n : ℕ} {coalition : List ℕ} {S : 
   · subst hd
     rw [shamirBfvDecryptResidues_eq_zero (Or.inl rfl)]
     simp [polyResidues]
-  · by_cases ht : t ≤ 1
-    · rw [shamirBfvDecryptResidues_eq_zero (Or.inr ht)]
-      rcases (show t = 0 ∨ t = 1 by omega) with rfl | rfl
-      · exact List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
-          simp [shamirBfvDecrypt, BFV.decrypt, ZMod.modulusSwitch, polyResidues]
-      · exact List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
-          simp [polyResidues, Subsingleton.elim _ (0 : ZMod 1)]
+  · by_cases hqt : q ≤ 1 ∨ t ≤ 1
+    · rw [shamirBfvDecryptResidues_eq_zero (Or.inr hqt)]
+      refine List.ext_getElem (by simp [polyResidues]) fun _ _ _ => ?_
+      simp only [List.getElem_replicate, List.getElem_ofFn, shamirBfvDecrypt, BFV.decrypt,
+        polyResidues]
+      rcases hqt with hq | ht
+      · rcases (show q = 0 ∨ q = 1 by omega) with rfl | rfl
+        · simp [ZMod.modulusSwitch]
+        · simp [ZMod.modulusSwitch, Subsingleton.elim _ (0 : ZMod 1)]
+      · rcases (show t = 0 ∨ t = 1 by omega) with rfl | rfl
+        · simp [ZMod.modulusSwitch]
+        · simp [Subsingleton.elim _ (0 : ZMod 1)]
     · have ht1 : 1 < t := by omega
-      by_cases hq : q = 0 ∨ q = 1
-      · rcases hq with rfl | rfl
-        · refine List.ext_getElem
-            (by simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirCombineResidues,
-              subResidues, padResidues, scaleResidues, polyResidues]) fun _ _ _ =>
-              ?_
-          simp [shamirBfvDecryptResidues, BFV.bfvDecryptResidues, shamirBfvDecrypt, BFV.decrypt,
-            ZMod.modulusSwitchResidue, ZMod.modulusSwitch, scaleResidues, polyResidues]
-        · rw [shamirBfvDecryptResidues, shamirCombineResidues_q1,
-            show (List.replicate d 0, List.replicate d 0) =
-              ctResidues (⟨0, shamirCombine S ct partials⟩ : Ciphertext d 1) from
-              Prod.ext polyResidues_zero.symm
-                (List.ext_getElem (by simp [ctResidues, polyResidues]) fun _ _ _ => by
-                  simp [ctResidues, polyResidues, Subsingleton.elim _ (0 : ZMod 1)]),
-            show List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod 1) d).coeffs from
-              polyResidues_zero.symm,
-            BFV.bfvDecryptResidues_eq 0 ⟨0, shamirCombine S ct partials⟩]
-          exact scaleResidues_inv_factorial_sq hcop _
-      · have hgt1 : 1 < q := by omega
-        have hpos : 0 < q := by omega
-        have : NeZero q := ⟨hpos.ne'⟩
-        rw [shamirBfvDecryptResidues,
-          shamirCombineResidues_eq (fun _ _ => hpos) (fun _ _ hne => hnodup hd ht1 hgt1 hne)
-            (fun _ _ hne => hbound hd ht1 hgt1 hne) (fun _ _ => hS hd ht1 hgt1),
-          show (List.replicate d 0, polyResidues (shamirCombine S ct partials).coeffs) =
-            ctResidues (⟨0, shamirCombine S ct partials⟩ : Ciphertext d q) from
-            Prod.ext polyResidues_zero.symm rfl,
-          show List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod q) d).coeffs from
-            polyResidues_zero.symm,
-          BFV.bfvDecryptResidues_eq 0 ⟨0, shamirCombine S ct partials⟩]
-        exact scaleResidues_inv_factorial_sq hcop _
+      have hgt1 : 1 < q := by omega
+      have hpos : 0 < q := by omega
+      have : NeZero q := ⟨hpos.ne'⟩
+      rw [shamirBfvDecryptResidues,
+        shamirCombineResidues_eq (fun _ _ => hpos) (fun _ _ hne => hnodup hd ht1 hgt1 hne)
+          (fun _ _ hne => hbound hd ht1 hgt1 hne) (fun _ _ => hS hd ht1 hgt1),
+        show (List.replicate d 0, polyResidues (shamirCombine S ct partials).coeffs) =
+          ctResidues (⟨0, shamirCombine S ct partials⟩ : Ciphertext d q) from
+          Prod.ext polyResidues_zero.symm rfl,
+        show List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod q) d).coeffs from
+          polyResidues_zero.symm,
+        BFV.bfvDecryptResidues_eq 0 ⟨0, shamirCombine S ct partials⟩]
+      exact scaleResidues_inv_factorial_sq hcop _
 
-/-- `shamirBgvDecryptResidues` collapses to `List.replicate d 0` for any `partials` when `d = 0`
-or `t = 1`. -/
+/-- `shamirBgvDecryptResidues` collapses to `List.replicate d 0` for any `partials` when `d = 0`,
+`q = 1`, or `t = 1`. -/
 theorem shamirBgvDecryptResidues_eq_zero {d t q n : ℕ} {coalition : List ℕ}
-    {ct : List ℕ × List ℕ} {partials : List (List ℕ)} (h : d = 0 ∨ t = 1) :
+    {ct : List ℕ × List ℕ} {partials : List (List ℕ)} (h : d = 0 ∨ q = 1 ∨ t = 1) :
     shamirBgvDecryptResidues d t q n coalition ct partials = List.replicate d 0 := by
-  rcases h with rfl | rfl
+  rcases h with rfl | rfl | rfl
   · simp [shamirBgvDecryptResidues, BGV.bgvDecryptResidues, shamirCombineResidues,
       subResidues, padResidues, scaleResidues]
-  · exact List.ext_getElem (by
-      simp [shamirBgvDecryptResidues, BGV.bgvDecryptResidues, shamirCombineResidues,
-        subResidues, padResidues, scaleResidues]) fun _ _ _ => by
-      simp [shamirBgvDecryptResidues, BGV.bgvDecryptResidues, scaleResidues]
+  · rw [shamirBgvDecryptResidues, shamirCombineResidues_q1]
+    simp [BGV.bgvDecryptResidues, padResidues, subResidues, valMinAbsResidue, scaleResidues]
+  · rw [shamirBgvDecryptResidues, BGV.bgvDecryptResidues_t_one]
+    simp [scaleResidues]
 
 /-- `shamirBgvDecryptResidues` agrees with `shamirBgvDecrypt` whenever
 `d ≠ 0 → t ≠ 1 → (S.Nonempty ∨ 2 < t) → 0 < q`, with `hnodup`/`hbound` gated on `1 < q` and
@@ -579,7 +555,7 @@ theorem shamirBgvDecryptResidues_eq {d t q n : ℕ} {coalition : List ℕ} {S : 
     simp [polyResidues]
   · by_cases ht : t = 1
     · subst ht
-      rw [shamirBgvDecryptResidues_eq_zero (Or.inr rfl)]
+      rw [shamirBgvDecryptResidues_eq_zero (Or.inr (Or.inr rfl))]
       exact List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
         simp [polyResidues, Subsingleton.elim _ (0 : ZMod 1)]
     · by_cases hq0 : q = 0 ∧ ¬ S.Nonempty ∧ (t = 0 ∨ t = 2)
