@@ -7,8 +7,9 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Classes.AWPP.Lowness
+public import CslibFrontier.Computability.Complexity.Classes.PP.Oracle
 public import CslibFrontier.Computability.Complexity.Classes.WPP.FixedTarget
+import CslibFrontier.Computability.Complexity.Classes.AWPP.Lowness
 import CslibFrontier.Computability.Complexity.Classes.AWPP.WPP
 import CslibFrontier.Computability.Complexity.Classes.SharpP.WeightedReplay
 import CslibFrontier.Tactic.PolyTime
