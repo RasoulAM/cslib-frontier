@@ -343,57 +343,18 @@ theorem bfvMulResidues_eq {d t q b ℓ : ℕ} (rlk : KeySwitchKey d q ℓ)
   | zero =>
     have h0 (p : Negacyclic ℤ d) : castPoly (q := 0) (roundScalePoly t 0 p) = 0 :=
       Negacyclic.ext <| funext fun _ => by simp [castPoly, coeffs_mapPoly, coeffs_roundScalePoly]
-    have hrep0 : polyResidues (0 : Fin d → ZMod 0) = List.replicate d 0 :=
-      List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
-    have hget0 (i : ℕ) : (List.replicate d 0)[i]?.getD 0 = 0 := by
-      simp only [List.getElem?_replicate]
-      split_ifs <;> rfl
-    have hpad0 : padResidues d 0 (List.replicate d 0) = List.replicate d 0 :=
-      List.ext_getElem (by simp [padResidues]) fun _ _ _ => by simp [padResidues, hget0]
-    have hsub0 : subResidues 0 (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-      List.ext_getElem (by simp [subResidues]) fun _ _ _ => by simp [subResidues]
-    have hmul0 (a : List ℕ) : negacyclicMulResidues d 0 (List.replicate d 0) a =
-        List.replicate d 0 := by
-      have hz :
-          Polynomial.ofCoeffList ((List.replicate d 0).map Int.ofNat) = (0 : Polynomial ℤ) := by
-        ext k
-        rw [Polynomial.coeff_ofCoeffList, Polynomial.coeff_zero, List.map_replicate,
-          List.getD_eq_getElem?_getD, List.getElem?_replicate]
-        split_ifs <;> rfl
-      refine List.ext_getElem (by simp) fun i hi _ => ?_
-      have hid : i < d := by simpa using hi
-      simp only [negacyclicMulResidues, List.getElem_map, List.getElem_range, List.take_replicate,
-        Nat.min_self, List.getElem_replicate, ← Polynomial.coeff_ofCoeffList,
-        coeff_ofCoeffList_mulZJet (by omega : i < 2 * d),
-        coeff_ofCoeffList_mulZJet (by omega : d + i < 2 * d), hz, zero_mul,
-        Polynomial.coeff_zero, sub_self, Nat.cast_zero, Int.emod_zero, Int.toNat_zero]
+    have hpad0 := padResidues_eq_replicate_zero d 0 (List.replicate d 0) fun _ hx =>
+      List.eq_of_mem_replicate hx
     have hks : keySwitchResidues d 0 b ℓ (kskResidues rlk)
-        (List.replicate d 0, List.replicate d 0) = (List.replicate d 0, List.replicate d 0) := by
-      have hdec : polyDecompResidues d 0 b (min (kskResidues rlk).length ℓ) (List.replicate d 0) =
-          List.replicate (min (kskResidues rlk).length ℓ) (List.replicate d 0) :=
-        List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ =>
-          List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ => by
-            simp [polyDecompResidues, hget0]
-      have hin (v : List (List ℕ)) :
-          negacyclicInnerResidues d 0 (List.replicate (min (kskResidues rlk).length ℓ)
-            (List.replicate d 0)) v = List.replicate d 0 :=
-        List.ext_getElem (by simp [negacyclicInnerResidues]) fun i hi _ => by
-          have hid : i < d := by simpa [negacyclicInnerResidues] using hi
-          simp only [negacyclicInnerResidues, List.getElem_map, List.getElem_range,
-            List.getElem_replicate, Nat.mod_zero]
-          refine List.sum_eq_zero fun x hx => ?_
-          simp only [List.mem_map, Prod.exists] at hx
-          obtain ⟨_, ⟨p1, p2, hp, rfl⟩, rfl⟩ := hx
-          rw [List.eq_of_mem_replicate (List.of_mem_zip hp).1, hmul0]
-          simp [List.getD_eq_getElem?_getD, hid]
-      simp only [keySwitchResidues, keySwitchWithResidues, hdec, hin, hpad0, hsub0]
+        (List.replicate d 0, List.replicate d 0) = (List.replicate d 0, List.replicate d 0) :=
+      keySwitchWithResidues_zero_q0 d _ _ _ hpad0
     have hpd0 (j : Fin ℓ) : polyDecomp b ℓ (0 : Negacyclic (ZMod 0) d) j = 0 :=
       Negacyclic.ext <| funext fun _ => by simp [polyDecomp]
     rw [bfvMulResidues, bfvTensorMulResidues_eq]
-    simp only [quadCtResidues, tensorMul, tensorMulInt, QuadCiphertext.map, h0, hrep0,
-      relinResidues, hks, ctSubResidues, hpad0, hsub0, mul, relin, keySwitch, keySwitchWith,
-      hpd0, map_zero, zero_mul, Finset.sum_const_zero, Ciphertext.mask_sub, Ciphertext.body_sub,
-      neg_zero, sub_zero, ctResidues, Negacyclic.coeffs_zero]
+    simp only [quadCtResidues, tensorMul, tensorMulInt, QuadCiphertext.map, h0, polyResidues_zero,
+      relinResidues, hks, ctSubResidues, hpad0, subResidues_replicate_zero, mul, relin, keySwitch,
+      keySwitchWith, hpd0, map_zero, zero_mul, Finset.sum_const_zero, Ciphertext.mask_sub,
+      Ciphertext.body_sub, neg_zero, sub_zero, ctResidues, Negacyclic.coeffs_zero]
   | succ q =>
     rw [bfvMulResidues, bfvTensorMulResidues_eq, relinResidues_eq, mul]
 

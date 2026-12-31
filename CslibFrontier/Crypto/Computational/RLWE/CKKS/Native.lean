@@ -75,10 +75,12 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.ckksEncryptResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.decode_ckksDecryptIntResidues_eq_decrypt`,
+  `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_zero_q`,
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksSparseDiagLinearResidues_eq`,
-  `Cslib.Crypto.RLWE.CKKS.ckksDiagLinearResidues_eq`: exact algebraic agreement theorems and
-  `CKKS.decrypt` bridge.
+  `Cslib.Crypto.RLWE.CKKS.ckksDiagLinearResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_zero_ct`: exact algebraic agreement theorems,
+  zero-input collapse lemma, and `CKKS.decrypt` bridge.
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncryptResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDecryptIntResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksMulRescaleResidues`,
@@ -232,6 +234,23 @@ theorem decode_ckksDecryptIntResidues_eq_decrypt {d q : ℕ} (hd : d ≠ 0) (Δ 
     have hlt : d / 2 = 0 := by omega
     exact Fin.elim0 (hlt ▸ j)
 
+/-- `ckksMulRescaleResidues` collapses to `(List.replicate d 0, List.replicate d 0)` at `q = 0`
+for all `d, q', b, ℓ : ℕ` and arbitrary residue-list inputs. -/
+theorem ckksMulRescaleResidues_zero_q (d q' b ℓ : ℕ) (rlk : List (List ℕ × List ℕ))
+    (ct₁ ct₂ : List ℕ × List ℕ) :
+    ckksMulRescaleResidues d 0 q' b ℓ rlk ct₁ ct₂ =
+      (List.replicate d 0, List.replicate d 0) := by
+  have hlen (l : List ℕ) (hl : l.length = d) :
+      l.map (fun r : ℕ => ZMod.modulusSwitchResidue 0 q' (r : ℤ)) = List.replicate d 0 := by
+    refine List.ext_getElem (by simp [hl]) fun _ _ _ => ?_
+    simp [ZMod.modulusSwitchResidue]
+  have hmul_len : (mulRelinResidues d 0 b ℓ rlk ct₁ ct₂).1.length = d ∧
+      (mulRelinResidues d 0 b ℓ rlk ct₁ ct₂).2.length = d := by
+    simp [mulRelinResidues, relinResidues, ctSubResidues, keySwitchResidues,
+      keySwitchWithResidues, ctTensorResidues, subResidues, padResidues,
+      negacyclicMulResidues, negacyclicInnerResidues]
+  exact Prod.ext (hlen _ hmul_len.1) (hlen _ hmul_len.2)
+
 /-- `ckksMulRescaleResidues` computes `ctResidues (CKKS.rescale q q' (mulRelin b ℓ rlk ct₁ ct₂))`
 (and hence `CKKS.mulRescaleWith`) unconditionally for all `d, q, q', b, ℓ : ℕ` (including `d = 0`,
 `q = 0`, and `q' = 0`). -/
@@ -241,24 +260,11 @@ theorem ckksMulRescaleResidues_eq {d q q' ℓ : ℕ} (b : ℕ) (rlk : KeySwitchK
       ctResidues (rescale q q' (mulRelin b ℓ rlk ct₁ ct₂)) := by
   cases q with
   | zero =>
-    have hlen (l : List ℕ) (hl : l.length = d) :
-        l.map (fun r : ℕ => ZMod.modulusSwitchResidue 0 q' (r : ℤ)) = List.replicate d 0 := by
-      refine List.ext_getElem (by simp [hl]) fun _ _ _ => ?_
-      simp [ZMod.modulusSwitchResidue]
-    have hmul_len : (mulRelinResidues d 0 b ℓ (kskResidues rlk)
-        (ctResidues ct₁) (ctResidues ct₂)).1.length = d ∧
-        (mulRelinResidues d 0 b ℓ (kskResidues rlk)
-          (ctResidues ct₁) (ctResidues ct₂)).2.length = d := by
-      simp [mulRelinResidues, relinResidues, ctSubResidues, keySwitchResidues,
-        keySwitchWithResidues, ctTensorResidues, subResidues, padResidues,
-        negacyclicMulResidues, negacyclicInnerResidues]
-    refine Prod.ext ?_ ?_
-    · rw [ckksMulRescaleResidues, ctModSwitchResidues, hlen _ hmul_len.1]
+    rw [ckksMulRescaleResidues_zero_q]
+    refine Prod.ext ?_ ?_ <;>
       exact List.ext_getElem (by simp [ctResidues, polyResidues]) fun _ _ _ => by
-        simp [ctResidues, polyResidues, rescale_mask_coeffs, ZMod.modulusSwitch]
-    · rw [ckksMulRescaleResidues, ctModSwitchResidues, hlen _ hmul_len.2]
-      exact List.ext_getElem (by simp [ctResidues, polyResidues]) fun _ _ _ => by
-        simp [ctResidues, polyResidues, rescale_body_coeffs, ZMod.modulusSwitch]
+        simp [ctResidues, polyResidues, rescale_mask_coeffs, rescale_body_coeffs,
+          ZMod.modulusSwitch]
   | succ q =>
     have : NeZero (q + 1) := ⟨Nat.succ_ne_zero q⟩
     rw [ckksMulRescaleResidues, mulRelinResidues_eq, ctModSwitchResidues_eq]
@@ -392,6 +398,18 @@ theorem ckksDiagLinearResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → q ≠ 0)
     (fun _ k => ⟨fun hk => ⟨List.mem_range.mp hk, Finset.mem_univ _⟩,
       fun ⟨hk, _⟩ => List.mem_range.mpr hk⟩)
     rotPow diagPt ct
+
+/-- `ckksDecryptIntResidues` returns `List.replicate d 0` whenever both ciphertext components have
+only zero entries. -/
+theorem ckksDecryptIntResidues_zero_ct (d Q : ℕ) (s' : List ℕ) (ct : List ℕ × List ℕ)
+    (h1 : ∀ x ∈ ct.1, x = 0) (h2 : ∀ x ∈ ct.2, x = 0) :
+    ckksDecryptIntResidues d Q s' ct = List.replicate d 0 := by
+  have hp1 := padResidues_eq_replicate_zero d Q ct.1 h1
+  have hp2 := padResidues_eq_replicate_zero d Q ct.2 h2
+  have hmul : negacyclicMulResidues d Q (List.replicate d 0) (padResidues d Q s') =
+      List.replicate d 0 :=
+    negacyclicMulResidues_zero_of_or d Q _ _ (Or.inl fun _ hx => List.eq_of_mem_replicate hx)
+  simp [ckksDecryptIntResidues, hp1, hp2, hmul, subResidues, valMinAbsResidue]
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 

@@ -425,33 +425,10 @@ theorem circuitBootstrapResidues_eq {n d q ℓ_br ℓ_pf : ℕ} [NeZero d]
       rw [hrow ⟨j, hjℓ⟩]
       exact privFuncKeySwitchResidues_eq b_pf (fun _ _ _ => hodd.pos) cbk.pfksBody _
 
-private theorem negacyclicMulResidues_replicate_zero (d q : ℕ) (b : List ℕ) :
-    negacyclicMulResidues d q (List.replicate d 0) b = List.replicate d 0 :=
-  have hz : Polynomial.ofCoeffList (List.replicate d (0 : ℤ)) = 0 :=
-    AddMonoidAlgebra.ext (Finsupp.ext fun k => (Polynomial.coeff_ofCoeffList _ k).trans (by
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]
-      split_ifs <;> rfl))
-  have hm (k : ℕ) (hk : k < 2 * d) :
-      (mulZJet (2 * d) (List.replicate d (0 : ℤ)) ((b.take d).map Int.ofNat)).getD k 0 = 0 := by
-    rw [← Polynomial.coeff_ofCoeffList, coeff_ofCoeffList_mulZJet hk, hz, zero_mul]
-    exact Polynomial.coeff_zero k
-  List.ext_getElem (by simp [negacyclicMulResidues]) fun i hi _ => by
-    have hid : i < d := by simpa [negacyclicMulResidues] using hi
-    simp only [negacyclicMulResidues, List.take_replicate, Nat.min_self, List.map_replicate,
-      List.getElem_map, List.getElem_range, List.getElem_replicate,
-      show Int.ofNat 0 = (0 : ℤ) from rfl, hm i (by omega), hm (d + i) (by omega), sub_self]
-    simp
-
 private theorem negacyclicInnerResidues_replicate_zero (d q m : ℕ) (r : List (List ℕ)) :
     negacyclicInnerResidues d q (List.replicate m (List.replicate d 0)) r = List.replicate d 0 :=
-  List.ext_getElem (by simp [negacyclicInnerResidues]) fun i hi _ => by
-    have hid : i < d := by simpa [negacyclicInnerResidues] using hi
-    simp only [negacyclicInnerResidues, List.getElem_map, List.getElem_range, List.map_map,
-      Function.comp_def]
-    rw [List.map_congr_left (g := fun _ => 0) fun x hx => by
-      simp [List.eq_of_mem_replicate (List.of_mem_zip hx).1, negacyclicMulResidues_replicate_zero,
-        hid]]
-    simp
+  negacyclicInnerResidues_zero_left d q _ r fun _ hp _ hx =>
+    List.eq_of_mem_replicate (List.eq_of_mem_replicate hp ▸ hx)
 
 private theorem rgswCMuxResidues_b_zero_eq {d q ℓ : ℕ} [NeZero q]
     (C : List (List ℕ × List ℕ) × List (List ℕ × List ℕ))
@@ -475,16 +452,13 @@ private theorem rgswCMuxResidues_zero_ct (d q b ℓ : ℕ)
     (C : List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) :
     let z := (List.replicate d 0, List.replicate d 0)
     rgswCMuxResidues d q b ℓ C z z = z := by
-  have hsub : subResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [subResidues]) fun _ _ _ => by simp [subResidues]
-  have hadd : addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
   have hdec (m : ℕ) : polyDecompResidues d q b m (List.replicate d 0) =
       List.replicate m (List.replicate d 0) :=
     List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ => by
       simp [polyDecompResidues]
   simp only [rgswCMuxResidues, ctSubResidues, ctAddResidues, rgswExternalProductResidues,
-    hsub, hdec, negacyclicInnerResidues_replicate_zero, hadd]
+    subResidues_replicate_zero, hdec, negacyclicInnerResidues_replicate_zero,
+    addResidues_replicate_zero]
 
 /-- `fullDomainPBSResidues` agrees with `TFHE.fullDomainPBS` whenever
 `ℓ_out ≠ 0 → b_out ≠ 0 → ℓ_pf ≠ 0 → b_pf ≠ 0 → Odd q` (requiring only `[NeZero d]` and `[NeZero q]`

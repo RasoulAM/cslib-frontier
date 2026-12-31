@@ -311,21 +311,6 @@ theorem bfvDecryptResidues_eq {d t q k : ℕ} (ct : Ciphertext d q)
         polyResidues_zero.symm]
     exact BFV.bfvDecryptResidues_eq 0 ⟨0, combine Finset.univ ct partials⟩
 
-private theorem negacyclicMulResidues_zero_q0 (d : ℕ) :
-    negacyclicMulResidues d 0 (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 := by
-  have hz : Polynomial.ofCoeffList
-      ((((List.replicate d 0).take d).map Int.ofNat).take (2 * d)) = 0 :=
-    AddMonoidAlgebra.ext (Finsupp.ext fun j => by
-      rw [Polynomial.coeff_ofCoeffList, Polynomial.coeff_zero]
-      simp only [List.getD_eq_getElem?_getD, List.take_replicate, List.map_replicate,
-        List.getElem?_replicate]
-      split_ifs <;> rfl)
-  refine List.ext_getElem (by simp [negacyclicMulResidues]) fun j hj _ => ?_
-  have hjd : j < d := by simpa [negacyclicMulResidues] using hj
-  simp only [negacyclicMulResidues, List.getElem_map, List.getElem_range, List.getElem_replicate]
-  rw [getD_mulZJet_of_lt (by omega : j < 2 * d), getD_mulZJet_of_lt (by omega : d + j < 2 * d), hz]
-  simp
-
 /-- `ThresholdFHE.bgvDecryptResidues` agrees with `ThresholdFHE.bgvDecrypt` over `Finset.univ`
 whenever `d ≠ 0 → t ≠ 1 → (k ≠ 0 ∨ 2 < t) → 0 < q` (holding unconditionally when `d = 0`,
 `t = 1`, or `q = 0` with `k = 0` and `t ∈ {0, 2}`). -/
@@ -346,11 +331,8 @@ theorem bgvDecryptResidues_eq {d t q k : ℕ} (hq : d ≠ 0 → t ≠ 1 → (k �
         Subsingleton.elim _ (0 : ZMod 1)]
     · by_cases hq0 : q = 0 ∧ k = 0 ∧ (t = 0 ∨ t = 2)
       · rcases hq0 with ⟨rfl, rfl, rfl | rfl⟩ <;>
-        · have hpad0 : padResidues d 0 (List.replicate d 0) = List.replicate d 0 :=
-            List.ext_getElem (by simp [padResidues]) fun _ _ _ => by
-              simp only [padResidues, List.getElem_map, List.getElem_range, List.getElem_replicate,
-                Nat.mod_zero, List.getD_eq_getElem?_getD, List.getElem?_replicate]
-              split_ifs <;> rfl
+        · have hpad0 := padResidues_eq_replicate_zero d 0 (List.replicate d 0)
+            fun _ hx => List.eq_of_mem_replicate hx
           have hpad_b : padResidues d 0 (polyResidues ct.body.coeffs) =
               polyResidues ct.body.coeffs :=
             List.ext_getElem (by simp [padResidues, polyResidues]) fun j hj _ => by
@@ -362,8 +344,10 @@ theorem bgvDecryptResidues_eq {d t q k : ℕ} (hq : d ≠ 0 → t ≠ 1 → (k �
             List.ext_getElem (by simp [subResidues, polyResidues]) fun j _ _ => by
               simp [subResidues, polyResidues]
           dsimp only [bgvDecryptResidues, BGV.bgvDecryptResidues, combineResidues, ctResidues]
-          rw [hpad0, negacyclicMulResidues_zero_q0, List.ofFn_zero, List.foldl_nil,
-            hpad_b, hsub, hpad_b, hsub]
+          rw [hpad0,
+            negacyclicMulResidues_zero_of_or d 0 _ _
+              (Or.inl fun _ hx => List.eq_of_mem_replicate hx),
+            List.ofFn_zero, List.foldl_nil, hpad_b, hsub, hpad_b, hsub]
           refine List.ext_getElem (by simp [polyResidues]) fun i hi _ => ?_
           have hid : i < d := by simpa [polyResidues] using hi
           simp only [bgvDecrypt, BGV.decrypt, combine, Finset.univ_eq_empty, Finset.sum_empty,

@@ -39,6 +39,8 @@ uses the asymmetric step.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.polyModSwitch_eq_zero_of_le_one`: `polyModSwitch` collapses to `0` whenever
+  `q ≤ 1 ∨ q' ≤ 1`.
 * `Cslib.Crypto.RLWE.asymModSwitch_phase_error_le`: phase identity and `ℓ_∞` error bound.
 * `Cslib.Crypto.RLWE.ciphertextModSwitch_phase_error_le`: symmetric phase identity and rational
   `ℓ_∞` rounding-error bound for `ciphertextModSwitch`.
@@ -70,6 +72,13 @@ def polyModSwitch {d q : ℕ} (q' : ℕ) (p : Negacyclic (ZMod q) d) : Negacycli
 /-- Coefficientwise unfolding equation for `polyModSwitch`. -/
 theorem polyModSwitch_coeffs {d q : ℕ} (q' : ℕ) (p : Negacyclic (ZMod q) d) (i : Fin d) :
     (polyModSwitch q' p).coeffs i = ZMod.modulusSwitch q' (p.coeffs i) := by rfl
+
+/-- `polyModSwitch q' p` collapses identically to `0` whenever `q ≤ 1` or `q' ≤ 1`. -/
+theorem polyModSwitch_eq_zero_of_le_one {d q q' : ℕ} (h : q ≤ 1 ∨ q' ≤ 1)
+    (p : Negacyclic (ZMod q) d) : polyModSwitch q' p = 0 := by
+  ext i
+  rw [polyModSwitch_coeffs, Cslib.ForMathlib.ZMod.modulusSwitch_eq_zero_of_le_one h]
+  rfl
 
 /-- Symmetric coefficientwise modulus switch of a `Ciphertext` from `ZMod q` to `ZMod q'` via
 `polyModSwitch`. -/

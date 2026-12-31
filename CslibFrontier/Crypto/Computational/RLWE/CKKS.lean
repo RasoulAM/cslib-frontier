@@ -70,6 +70,8 @@ encryption scheme [CheonKimKimSong2017] over `Negacyclic (ZMod q) (2 ^ m)` (`1 �
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.rescale_eq_zero_of_le_one`: `rescale` collapses to `⟨0, 0⟩` whenever
+  `q ≤ 1 ∨ q' ≤ 1`.
 * `Cslib.Crypto.RLWE.CKKS.rescale_eq_rescaleImpl`, `Cslib.Crypto.RLWE.CKKS.rotate_eq_rotateImpl`,
   `Cslib.Crypto.RLWE.CKKS.mulRescale_eq_mulRescaleImpl`,
   `Cslib.Crypto.RLWE.CKKS.Circuit.evalCt_eq_evalCtImpl`: `@[csimp]` compiler-replacement equalities
@@ -285,6 +287,12 @@ polynomials into flat `Vector (ZMod q') d` buffers. -/
 @[simp] theorem rescale_body_coeffs {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) (i : Fin d) :
     (rescale q q' ct).body.coeffs i = ZMod.modulusSwitch q' (ct.body.coeffs i) :=
   polyModSwitch_coeffs q' ct.body i
+
+/-- `CKKS.rescale q q' ct` collapses identically to `⟨0, 0⟩` whenever `q ≤ 1` or `q' ≤ 1`. -/
+theorem rescale_eq_zero_of_le_one {d q q' : ℕ} (h : q ≤ 1 ∨ q' ≤ 1)
+    (ct : Ciphertext d q) : rescale q q' ct = ⟨0, 0⟩ := by
+  rw [rescale]
+  exact Ciphertext.ext (polyModSwitch_eq_zero_of_le_one h _) (polyModSwitch_eq_zero_of_le_one h _)
 
 /-- CKKS rescaling phase and `ℓ₁`-sharp error bound, derived from
 `ciphertextModSwitch_phase_error_le`: rescaling `ct` from `q` to `q'` maps phase `v` to

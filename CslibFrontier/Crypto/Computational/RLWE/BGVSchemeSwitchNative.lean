@@ -190,53 +190,26 @@ private theorem sampleExtractAtResidues_zero_ct (d q r l₁ l₂ : ℕ) :
     simp [sampleExtractAtResidues, List.getElem?_getD_replicate_default_eq]
   · simp [sampleExtractAtResidues, List.getElem?_getD_replicate_default_eq]
 
-private theorem negacyclicMulResidues_zero_of_or (d q n : ℕ) (a b : List ℕ)
-    (h : a = List.replicate n 0 ∨ b = List.replicate n 0) :
-    negacyclicMulResidues d q a b = List.replicate d 0 := by
-  have hz : mulZJet (2 * d) ((a.take d).map Int.ofNat) ((b.take d).map Int.ofNat) =
-      List.replicate (2 * d) 0 :=
-    List.ext_getElem (by simp [mulZJet, ForMathlib.Polynomial.CoeffList.mulJet]) fun _ _ _ => by
-      rcases h with rfl | rfl <;>
-        simp [mulZJet, ForMathlib.Polynomial.CoeffList.mulJet,
-          ForMathlib.Polynomial.CoeffList.cauchyCoeff, List.take_replicate,
-          List.getElem?_getD_replicate_default_eq]
-  unfold negacyclicMulResidues
-  dsimp only
-  rw [hz]
-  exact List.ext_getElem (by simp) fun _ _ _ => by
-    simp [List.getElem?_getD_replicate_default_eq]
-
 private theorem automorphKeySwitchResidues_zero_ct (d q b ℓ k l₁ l₂ : ℕ)
     (ksk : List (List ℕ × List ℕ)) :
     automorphKeySwitchResidues d q b ℓ k ksk (List.replicate l₁ 0, List.replicate l₂ 0) =
       (List.replicate d 0, List.replicate d 0) := by
   have hgal (k' n : ℕ) :
-      galoisAutomorphResidues d q k' (List.replicate n 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [galoisAutomorphResidues]) fun _ _ _ => by
-      simp [galoisAutomorphResidues, List.getElem?_getD_replicate_default_eq]
-  have hinner (rs : List (List ℕ)) (n : ℕ) :
-      negacyclicInnerResidues d q (polyDecompResidues d q b n (List.replicate d 0)) rs =
-        List.replicate d 0 :=
-    List.ext_getElem (by simp [negacyclicInnerResidues]) fun _ _ _ => by
-      simp only [negacyclicInnerResidues, List.getElem_map, List.getElem_range,
-        List.getElem_replicate]
-      refine Nat.eq_zero_of_le_zero ((Nat.mod_le _ _).trans ?_)
-      refine le_of_eq (List.sum_eq_zero fun _ hx => ?_)
-      obtain ⟨_, hy, rfl⟩ := List.mem_map.mp hx
-      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
-      obtain ⟨_, _, hpu⟩ := List.mem_map.mp (List.of_mem_zip hp).1
-      have hp1 : p.1 = List.replicate d 0 :=
-        hpu.symm.trans <| List.ext_getElem (by simp) fun _ _ _ => by
-          simp [List.getElem?_getD_replicate_default_eq]
-      rw [negacyclicMulResidues_zero_of_or d q d p.1 p.2 (Or.inl hp1)]
-      simp [List.getElem?_getD_replicate_default_eq]
-  have hpad (n : ℕ) : padResidues d q (List.replicate n 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [padResidues]) fun _ _ _ => by
-      simp [padResidues, List.getElem?_getD_replicate_default_eq]
-  have hsub : subResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [subResidues]) fun _ _ _ => by simp [subResidues]
-  simp [automorphKeySwitchResidues, keySwitchResidues, keySwitchWithResidues, hgal, hinner,
-    hpad, hsub]
+      ∀ x ∈ galoisAutomorphResidues d q k' (List.replicate n 0), x = 0 :=
+    galoisAutomorphResidues_zero d q k' _ fun _ hx => List.eq_of_mem_replicate hx
+  have hdec (k' n : ℕ) :
+      ∀ p ∈ polyDecompResidues d q b n (galoisAutomorphResidues d q k' (List.replicate l₁ 0)),
+        ∀ x ∈ p, x = 0 := fun p hp x hx => by
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+    have hgi : (galoisAutomorphResidues d q k' (List.replicate l₁ 0)).getD i 0 = 0 :=
+      (List.getD_mem_or _ i 0).elim (hgal k' l₁ _) id
+    rw [hgi]
+    simp
+  dsimp only [automorphKeySwitchResidues, keySwitchResidues, keySwitchWithResidues]
+  rw [padResidues_eq_replicate_zero d q _ (hgal _ l₂),
+    negacyclicInnerResidues_zero_left d q _ _ (hdec _ _),
+    negacyclicInnerResidues_zero_left d q _ _ (hdec _ _), subResidues_replicate_zero]
 
 private theorem fullLinearResidues_zero_ct (d q b ℓ l₁ l₂ : ℕ)
     (babyKeys giantKeys : List (List (List ℕ × List ℕ)))
@@ -274,8 +247,11 @@ private theorem fullLinearResidues_zero_ct (d q b ℓ l₁ l₂ : ℕ)
           List.getElem_map, List.getElem_range, hrot]
         simp only [ctMulConstResidues]
         split_ifs <;>
-          exact Prod.ext (negacyclicMulResidues_zero_of_or _ _ _ _ _ (Or.inr rfl))
-            (negacyclicMulResidues_zero_of_or _ _ _ _ _ (Or.inr rfl))]
+          exact Prod.ext
+            (negacyclicMulResidues_zero_of_or _ _ _ _
+              (Or.inr fun _ hx => List.eq_of_mem_replicate hx))
+            (negacyclicMulResidues_zero_of_or _ _ _ _
+              (Or.inr fun _ hx => List.eq_of_mem_replicate hx))]
       simp [hrot]
   simp [fullLinearResidues, hbsgs, automorphKeySwitchResidues_zero_ct, ctAddResidues,
     addResidues_replicate_zero]

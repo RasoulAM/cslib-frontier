@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKS.ModRaiseNative
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -76,9 +77,13 @@ No `CslibFrontierResults/` entry is claimed.
   `fftStageDiags m s` for every `m` and `s : Fin (m - 1)`.
 * `Cslib.Crypto.RLWE.CKKS.fftStageEvalResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.slotToCoeffFFTResidues_eq`,
-  `Cslib.Crypto.RLWE.CKKS.coeffToSlotHalfFFTResidues_eq`: exact semantic agreement on canonical
-  residue projections (with `stages ≠ [] → q ≠ 0` on `fftStageEvalResidues_eq` and `q ≠ 0` on
-  `slotToCoeffFFTResidues_eq` and `coeffToSlotHalfFFTResidues_eq`).
+  `Cslib.Crypto.RLWE.CKKS.coeffToSlotHalfFFTResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.slotToCoeffFFTResidues_zero_Q0`,
+  `Cslib.Crypto.RLWE.CKKS.coeffToSlotHalfFFTResidues_zero_Q0`: exact semantic agreement and
+  `q = 0` collapse lemmas on canonical residue projections (with `stages ≠ [] → q ≠ 0` on
+  `fftStageEvalResidues_eq`, `q ≠ 0` on `slotToCoeffFFTResidues_eq` and
+  `coeffToSlotHalfFFTResidues_eq`, and zero-input hypotheses gated on `d.size ≤ 2 →` on the
+  `q = 0` collapse lemmas).
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_fftStageOffsetsResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_fftStageEvalResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_slotToCoeffFFTResidues`,
@@ -295,6 +300,80 @@ theorem coeffToSlotHalfFFTResidues_eq {m q ℓ : ℕ} (hq : q ≠ 0) (hi : Bool)
   · simp only [↓reduceIte, materializeCiphertext_eq, ctMonomialMulResidues_eq,
       negacyclicMonomial_add_d]
     rw [conjugateResidues_eq (pow_ne_zero m two_ne_zero) hq b ck, ctAddResidues_eq]
+
+private theorem conjugateResidues_zero_Q0 (d b ℓ : ℕ) (ck : List (List ℕ × List ℕ))
+    (u : List ℕ × List ℕ) (hu2 : ∀ x ∈ u.2, x = 0) :
+    (∀ x ∈ (conjugateResidues d 0 b ℓ ck u).1, x = 0) ∧
+    (∀ x ∈ (conjugateResidues d 0 b ℓ ck u).2, x = 0) := by
+  set k' := if d = 0 then 0 else (2 * d - 1) % (2 * d)
+  have hpad2 : padResidues d 0 (galoisAutomorphResidues d 0 k' u.2) = List.replicate d 0 :=
+    padResidues_eq_replicate_zero d 0 _ (galoisAutomorphResidues_zero d 0 k' u.2 hu2)
+  dsimp only [conjugateResidues, automorphKeySwitchResidues, keySwitchResidues]
+  rw [keySwitchWithResidues_zero_q0 d _ _ _ hpad2]
+  exact ⟨fun _ hx => List.eq_of_mem_replicate hx, fun _ hx => List.eq_of_mem_replicate hx⟩
+
+private theorem fftStageEvalResidues_zero_Q0 (d b ℓ : ℕ)
+    (rotPows : List (List (List ℕ × List ℕ))) (st : List ℕ) (ds : List (List (List ℤ)))
+    (u : List ℕ × List ℕ) (h1 : st.isEmpty = true → ∀ x ∈ u.1, x = 0)
+    (h2 : st.isEmpty = true → ∀ x ∈ u.2, x = 0) :
+    (∀ x ∈ (fftStageEvalResidues d 0 b ℓ rotPows st ds u).1, x = 0) ∧
+    (∀ x ∈ (fftStageEvalResidues d 0 b ℓ rotPows st ds u).2, x = 0) := by
+  by_cases hst : st.isEmpty = true
+  · simpa [fftStageEvalResidues, hst] using ⟨h1 hst, h2 hst⟩
+  · simp [fftStageEvalResidues, hst]
+
+private theorem ctAddResidues_zero_Q0 (u v : List ℕ × List ℕ)
+    (hu : (∀ x ∈ u.1, x = 0) ∧ (∀ x ∈ u.2, x = 0))
+    (hv : (∀ x ∈ v.1, x = 0) ∧ (∀ x ∈ v.2, x = 0)) :
+    (∀ x ∈ (ctAddResidues 0 u v).1, x = 0) ∧ (∀ x ∈ (ctAddResidues 0 u v).2, x = 0) := by
+  constructor <;> intro x hx <;> obtain ⟨⟨a, c⟩, hm, rfl⟩ := List.mem_map.mp hx
+  · simp [hu.1 a (List.of_mem_zip hm).1, hv.1 c (List.of_mem_zip hm).2]
+  · simp [hu.2 a (List.of_mem_zip hm).1, hv.2 c (List.of_mem_zip hm).2]
+
+private theorem ctMonomialMulResidues_zero_Q0 (d e : ℕ) (u : List ℕ × List ℕ)
+    (hu : (∀ x ∈ u.1, x = 0) ∧ (∀ x ∈ u.2, x = 0)) :
+    (∀ x ∈ (ctMonomialMulResidues d 0 e u).1, x = 0) ∧
+    (∀ x ∈ (ctMonomialMulResidues d 0 e u).2, x = 0) := by
+  have hget : ∀ {l : List ℕ}, (∀ x ∈ l, x = 0) → ∀ i : ℕ, l.getD i 0 = 0 :=
+    fun hl i => (List.getD_mem_or _ i 0).elim (hl _) id
+  constructor <;> intro x hx <;> obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx <;>
+    simp only [hget hu.1, hget hu.2, Nat.mod_zero] <;> simp
+
+/-- At `Q = 0`, `coeffToSlotHalfFFTResidues` yields all-zero entries on both components
+(requiring zero inputs only when `d.size ≤ 2`, where the stage list is empty). -/
+theorem coeffToSlotHalfFFTResidues_zero_Q0 (hi : Bool) (d b ℓ : ℕ)
+    (rotPows : List (List (List ℕ × List ℕ))) (ck : List (List ℕ × List ℕ))
+    (diagC2S : List (List (List ℤ))) (ct : List ℕ × List ℕ)
+    (h1 : d.size ≤ 2 → ∀ x ∈ ct.1, x = 0) (h2 : d.size ≤ 2 → ∀ x ∈ ct.2, x = 0) :
+    (∀ x ∈ (coeffToSlotHalfFFTResidues hi d 0 b ℓ rotPows ck diagC2S ct).1, x = 0) ∧
+    (∀ x ∈ (coeffToSlotHalfFFTResidues hi d 0 b ℓ rotPows ck diagC2S ct).2, x = 0) := by
+  have hst : (List.range (d.size - 2)).isEmpty = true → d.size ≤ 2 := fun h => by
+    simp only [List.isEmpty_iff, List.range_eq_nil] at h
+    omega
+  have hu0 := fftStageEvalResidues_zero_Q0 d b ℓ rotPows (List.range (d.size - 2)) diagC2S ct
+    (fun h => h1 (hst h)) (fun h => h2 (hst h))
+  cases hi
+  · exact ctAddResidues_zero_Q0 _ _ hu0 (conjugateResidues_zero_Q0 d b ℓ ck _ hu0.2)
+  · have hm := ctMonomialMulResidues_zero_Q0 d (d / 2 + d) _ hu0
+    exact ctAddResidues_zero_Q0 _ _ hm (conjugateResidues_zero_Q0 d b ℓ ck _ hm.2)
+
+/-- At `Q = 0`, `slotToCoeffFFTResidues` yields all-zero entries on both components (requiring
+zero inputs only when `d.size ≤ 2`, where the stage list is empty). -/
+theorem slotToCoeffFFTResidues_zero_Q0 (d b ℓ : ℕ)
+    (rotPows : List (List (List ℕ × List ℕ))) (diagS2C : List (List (List ℤ)))
+    (ctLo ctHi : List ℕ × List ℕ)
+    (hlo : d.size ≤ 2 → (∀ x ∈ ctLo.1, x = 0) ∧ (∀ x ∈ ctLo.2, x = 0))
+    (hhi : d.size ≤ 2 → (∀ x ∈ ctHi.1, x = 0) ∧ (∀ x ∈ ctHi.2, x = 0)) :
+    (∀ x ∈ (slotToCoeffFFTResidues d 0 b ℓ rotPows diagS2C ctLo ctHi).1, x = 0) ∧
+    (∀ x ∈ (slotToCoeffFFTResidues d 0 b ℓ rotPows diagS2C ctLo ctHi).2, x = 0) := by
+  have hst : (List.range (d.size - 2)).reverse.isEmpty = true → d.size ≤ 2 := fun h => by
+    simp only [List.isEmpty_iff, List.reverse_eq_nil_iff, List.range_eq_nil] at h
+    omega
+  have h1 := fftStageEvalResidues_zero_Q0 d b ℓ rotPows (List.range (d.size - 2)).reverse
+    diagS2C ctLo (fun h => (hlo (hst h)).1) (fun h => (hlo (hst h)).2)
+  have h2 := fftStageEvalResidues_zero_Q0 d b ℓ rotPows (List.range (d.size - 2)).reverse
+    diagS2C ctHi (fun h => (hhi (hst h)).1) (fun h => (hhi (hst h)).2)
+  exact ctAddResidues_zero_Q0 _ _ h1 (ctMonomialMulResidues_zero_Q0 d (d / 2) _ h2)
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 
