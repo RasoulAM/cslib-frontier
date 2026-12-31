@@ -13,14 +13,11 @@ public import Mathlib.Data.Fintype.CardEmbedding
 import CslibFrontier.Foundations.Data.Nat.Choose
 import CslibFrontier.Foundations.Data.Nat.DescFactorial
 import CslibFrontier.Probability.PMF.UniformImage
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.StatisticalDistance.ClosedForm
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Combinatorics.Enumerative.DoubleCounting
-import Mathlib.Logic.Embedding.Basic
-import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -510,10 +507,9 @@ theorem uniform_embedding_two_sameBin_prob {m e : ℕ} (hm : 1 ≤ m) (he : e �
   rw [Nat.cast_mul, Nat.cast_mul, Nat.cast_mul, Nat.cast_sub h1B, Nat.cast_sub h1K, Nat.cast_one]
   have hQB_r : (Q : ℝ) * (B : ℝ) = (K : ℝ) := by exact_mod_cast hQB
   have hK_ne : (K : ℝ) ≠ 0 := by positivity
-  have hK1_ne : (K : ℝ) - 1 ≠ 0 := sub_ne_zero.mpr (by exact_mod_cast (by omega : K ≠ 1))
   calc ((Q : ℝ) * ((B : ℝ) * ((B : ℝ) - 1))) / ((K : ℝ) * ((K : ℝ) - 1))
       = ((K : ℝ) * ((B : ℝ) - 1)) / ((K : ℝ) * ((K : ℝ) - 1)) := by rw [← mul_assoc, hQB_r]
-    _ = ((B : ℝ) - 1) / ((K : ℝ) - 1) := by field_simp [hK_ne, hK1_ne]
+    _ = ((B : ℝ) - 1) / ((K : ℝ) - 1) := mul_div_mul_left _ _ hK_ne
     _ = ((2 ^ e : ℝ) - 1) / ((2 ^ m : ℝ) - 1) := by
         dsimp only [B, K]
         push_cast
