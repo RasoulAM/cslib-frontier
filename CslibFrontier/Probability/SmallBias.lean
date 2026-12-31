@@ -274,6 +274,13 @@ variable {k : ℕ} {ε : ℝ} {X : PMF (ι → Bool)}
 theorem mono (hX : IsKWiseSmallBias k ε X) {k' : ℕ} (hk : k' ≤ k) : IsKWiseSmallBias k' ε X :=
   fun S hS hSk => hX S hS (hSk.trans hk)
 
+/-- Pulling back a `k`-wise `ε`-biased distribution along an embedding `e : κ ↪ ι` preserves
+`k`-wise `ε`-bias (and in particular `k`-wise independence). -/
+theorem map_comp_embedding {κ : Type*} [Fintype κ] [DecidableEq κ]
+    (hX : IsKWiseSmallBias k ε X) (e : κ ↪ ι) :
+    IsKWiseSmallBias k ε (X.map fun x => x ∘ e) := fun S hS hSk =>
+  bias_map_comp_embedding X e S ▸ hX _ hS.map (by simpa only [card_map] using hSk)
+
 /-- The marginal of a `k`-wise `ε`-biased distribution on a set of at most `k` coordinates is
 `ε`-biased. -/
 theorem isSmallBias_map_restrict (hX : IsKWiseSmallBias k ε X) {T : Finset ι} (hT : #T ≤ k) :

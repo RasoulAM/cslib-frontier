@@ -154,7 +154,8 @@ theorem update_eq_of_coordDiff_eq_zero {i : ι} (h : coordDiff i f = 0) (x : ι 
     _ = f (update x i (x i)) := by cases b <;> cases x i <;> simp [e]
     _ = _ := by rw [update_eq_self]
 
-private theorem monomial_update {S : Finset ι} {i : ι} (hi : i ∉ S)
+/-- Updating a coordinate outside `S` does not change `monomial R S`. -/
+theorem monomial_update_of_notMem {S : Finset ι} {i : ι} (hi : i ∉ S)
     (x : ι → Bool) (b : Bool) : monomial R S (update x i b) = monomial R S x := by
   unfold monomial
   apply prod_congr rfl
@@ -175,7 +176,7 @@ theorem coordDiff_mem_lowDegree (h : f ∈ lowDegree R ι d) (i : ι) :
         funext x
         have aux (b : Bool) : monomial R S (update x i b) =
             bitVal R b * monomial R (S.erase i) x := by
-          rw [← monomial_update (notMem_erase i S) x b]
+          rw [← monomial_update_of_notMem (notMem_erase i S) x b]
           unfold monomial
           rw [← mul_prod_erase S _ hi, update_self]
         simp [coordDiff, aux]
@@ -186,7 +187,7 @@ theorem coordDiff_mem_lowDegree (h : f ∈ lowDegree R ι d) (i : ι) :
         omega)⟩
     · have e : coordDiff i (monomial R S) = 0 := by
         funext x
-        simp [coordDiff, monomial_update hi]
+        simp [coordDiff, monomial_update_of_notMem hi]
       rw [e]
       exact ⟨fun _ _ => rfl, Submodule.zero_mem _⟩
   | zero =>
