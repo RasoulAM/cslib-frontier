@@ -11,6 +11,7 @@ module
 
 import CslibFrontier.Computability.DecisionTree.Leaves
 import CslibFrontier.Computability.PolyTime.CSP.Derandomize
+import CslibFrontier.Computability.PropertyTesting.LocalTesterExercises
 import CslibFrontier.Foundations.BooleanAnalysis.Affinity
 import CslibFrontier.Foundations.BooleanAnalysis.CorrelationImmunity
 import CslibFrontier.Foundations.BooleanAnalysis.Degree
@@ -567,6 +568,56 @@ example : neqSelf.optVal neqSem = 0 := by
   simp [neqSelf, Constraint.eval, neqSem]
 
 end CSPDerandomize
+
+section LocalTesterExercises
+
+-- Exercise 7.2: matching-halves sharpness witness on `Fin 2` (1 disagreeing pair out of 2 gives
+-- acceptance probability `1 / 2 = 1 - 2 * (1 / 4)`, matching the sharp rejection rate `2`).
+example :
+    (matchingHalvesTest (Fin 2)).acceptProb
+        (Sum.elim ![true, false] ![false, false]) = 1 / 2 ∧
+      (matchingHalvesTest (Fin 2)).IsLocalTester (matchingHalves (Fin 2)) 2 := by
+  refine ⟨?_, isLocalTester_matchingHalvesTest_two⟩
+  rw [acceptProb_matchingHalvesTest]
+  have hcard : #{i : Fin 2 |
+      Sum.elim ![true, false] ![false, false] (.inl i) ≠
+        Sum.elim ![true, false] ![false, false] (.inr i)} = 1 := by decide
+  rw [hcard, Fintype.card_fin]
+  norm_num
+
+-- Exercise 7.5: on `Fin 2`, `false` is at Hamming distance `1` from `oddWeightStrings`, and no
+-- 1-query test can be a local tester for `oddWeightStrings (Fin 2)`.
+example (T : PCP.LocalTest (Fin 2) (Fin 1) (Fin 1) Bool) :
+    (∃ w ∈ oddWeightStrings (Fin 2), hammingDist (fun _ : Fin 2 => false) w = 1) ∧
+      ¬T.IsLocalTester (oddWeightStrings (Fin 2)) 1 :=
+  ⟨(exists_hammingDist_oddWeightStrings_eq_one (v := fun _ : Fin 2 => false) (by
+      change ¬Odd (weight (fun _ : Fin 2 => false))
+      simp [weight])).2,
+    not_isLocalTester_oddWeightStrings_of_card_lt T (by decide) 1⟩
+
+-- Exercise 7.6: on `Fin 3`, no 2-query test can be a local tester for dictators.
+example (T : PCP.LocalTest (Fin 3 → Bool) (Fin 1) (Fin 2) Bool) :
+    ¬T.IsLocalTester (Set.range (longCode (ι := Fin 3))) (1 / 10) :=
+  not_isLocalTester_dictators_of_card_le_two T (by decide) (by decide) (1 / 10)
+
+-- Exercise 7.8(a)-(b): exact AND-homomorphism acceptance probabilities on parities of sizes
+-- `0, 1, 2, 3` (`1, 1, 5/8, 5/8`) and non-vacuous 3-query Odd-BLR + AND-homomorphism tester.
+example :
+    (andHomTest (Fin 3)).acceptProb (parityOn (∅ : Finset (Fin 3))) = 1 ∧
+    (andHomTest (Fin 3)).acceptProb (parityOn ({0} : Finset (Fin 3))) = 1 ∧
+    (andHomTest (Fin 3)).acceptProb (parityOn ({0, 1} : Finset (Fin 3))) = 5 / 8 ∧
+    (andHomTest (Fin 3)).acceptProb (parityOn (univ : Finset (Fin 3))) = 5 / 8 ∧
+    (oddBlrPlusAndHomTest (Fin 3)).IsLocalTester
+      (Set.range (longCode (ι := Fin 3))) (1 / 40) := by
+  refine ⟨acceptProb_andHomTest_parityOn_empty, ?_, ?_, ?_, isLocalTester_oddBlrPlusAndHomTest⟩
+  · rw [acceptProb_andHomTest_parityOn]
+    norm_num
+  · rw [acceptProb_andHomTest_parityOn]
+    norm_num
+  · rw [acceptProb_andHomTest_parityOn]
+    norm_num
+
+end LocalTesterExercises
 
 section AxiomGuards
 

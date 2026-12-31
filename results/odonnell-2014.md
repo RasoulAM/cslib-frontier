@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 102 | 0 | 18 | 0 | 16 | **75.0%** | 68.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 190 | 7 | 44 | 0 | 59 | **65.7%** | 63.8% |
 | Lemma | 142 | 76 | 53.5% | 66 | 48 | 1 | 4 | 0 | 13 | **74.2%** | 34.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 168 | 7 | 28 | 1 | 121 | **53.8%** | 39.8% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **508** | **15** | **94** | **1** | **209** | **63.2%** | **50.2%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 172 | 7 | 28 | 1 | 117 | **55.1%** | 40.7% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **512** | **15** | **94** | **1** | **205** | **63.7%** | **50.6%** |
 
 ### Rationale for non-reusable items
 
@@ -37,7 +37,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 62 | 3 | 1 | 0 | 1 | **97.0%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 65 | 5 | 1 | 1 | 5 | **90.9%** |
-| Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 27 | 1 | 12 | 0 | 24 | **43.8%** |
+| Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 31 | 1 | 12 | 0 | 20 | **50.0%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
 | Chapter 10 | Advanced hypercontractivity | 102 | 34 (33.3%) | 68 | 3 | 1 | 15 | 0 | 49 | **5.9%** |
@@ -595,7 +595,7 @@ Audited 87 items (77 formalizable, 10 not reusable): **70 covered** (90.9% of fo
 
 ## Chapter 7: Property testing, PCPPs, and CSPs
 
-Audited 84 items (64 formalizable, 20 not reusable): **28 covered** (43.8% of formalizable; 27 direct, 1 source corrected), 12 partial, 24 not located.
+Audited 84 items (64 formalizable, 20 not reusable): **32 covered** (50.0% of formalizable; 31 direct, 1 source corrected), 12 partial, 20 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -653,13 +653,13 @@ Audited 84 items (64 formalizable, 20 not reusable): **28 covered** (43.8% of fo
 | 7.46, Proposition 7.46 (Acceptance probability of Odd BLR Test) | Theorem | 193 | **Covered (source corrected).** `Cslib.BitString.oddBlrAcceptance_eq_sum` and `Cslib.BitString.oddBlrAcceptance_le_of_fourierCoeff_le` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean) (registered `odonnell-odd-blr-test`). Source correction: the upper bound `1/2 + (1/2) max_{card S odd} f̂(S)` requires the maximum to be nonnegative (counterexample: 2-bit NAND, accepted with probability `3/8`); the formalized theorem requires a nonnegative bound `M`. |
 | 7 §7.4 (Håstad_δ Test), Håstad_δ Test | Definition | 194 | **Covered.** `Cslib.BitString.hastadAcceptance`, `Cslib.BitString.hastadValue` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean), and `Cslib.Logic.PL.CSP.hastadTest` in [CSP/HastadTest.lean](../CslibFrontier/Logics/Propositional/CSP/HastadTest.lean). |
 | Ex. 7.1, Amplifying a local tester by O(log(1/δ)/(λε)) repetitions | Exercise | 195 | **Covered.** `Cslib.PCP.LocalTest.IsLocalTester.acceptProb_repeatAll_eq_one`, `Cslib.PCP.LocalTest.IsLocalTester.acceptProb_repeatAll_le_of_far`, and `Cslib.PCP.LocalTest.IsLocalTester.exists_repeatAll_amplified` in [PCP/LocalTest/Property.lean](../CslibFrontier/Computability/PCP/LocalTest/Property.lean) (registered `odonnell-local-tester-amplification`), building on `Cslib.PCP.LocalTest.repeatAll` in [Foundations/Data/LocalTest.lean](../CslibFrontier/Foundations/Data/LocalTest.lean). |
-| Ex. 7.2, 2-query local tester for matching halves (x = y) | Exercise | 195 | **Not located.** 2-query string-equality local tester is not located. |
+| Ex. 7.2, 2-query local tester for matching halves (x = y) | Exercise | 195 | **Covered.** `Cslib.BitString.matchingHalves`, `Cslib.BitString.matchingHalvesTest`, `Cslib.BitString.acceptProb_matchingHalvesTest`, `Cslib.BitString.isLocalTester_matchingHalvesTest_two`, and `Cslib.BitString.isLocalTester_matchingHalvesTest` in [PropertyTesting/LocalTesterExercises.lean](../CslibFrontier/Computability/PropertyTesting/LocalTesterExercises.lean) (registered `odonnell-matching-halves-local-tester`). |
 | Ex. 7.3, Reduce odd-parity PCPP proof length from n-1 to n-2 | Exercise | 195 | **Not reusable.** Minor 1-bit optimization drill on toy Example 7.15 with no general reusable theorem. |
 | Ex. 7.4, Verify the 2-query tester for all-equal strings | Exercise | 195 | **Not reusable.** Routine verification drill for the toy 2-query example in Example 7.12. |
-| Ex. 7.5, Any local tester for odd-weight strings requires n queries | Exercise | 196 | **Not located.** `n`-query lower bound for testing odd Hamming weight is not located. |
-| Ex. 7.6, No 2-query local tester for dictators (n > 2) | Exercise | 196 | **Not located.** 2-query impossibility for dictatorship testing is not located. |
+| Ex. 7.5, Any local tester for odd-weight strings requires n queries | Exercise | 196 | **Covered.** `Cslib.BitString.oddWeightStrings`, `Cslib.BitString.exists_hammingDist_oddWeightStrings_eq_one`, `Cslib.BitString.acceptProb_eq_one_of_card_lt_oddWeightStrings`, and `Cslib.BitString.not_isLocalTester_oddWeightStrings_of_card_lt` in [PropertyTesting/LocalTesterExercises.lean](../CslibFrontier/Computability/PropertyTesting/LocalTesterExercises.lean) (registered `odonnell-odd-weight-query-lower-bound`). |
+| Ex. 7.6, No 2-query local tester for dictators (n > 2) | Exercise | 196 | **Covered.** `Cslib.BitString.acceptProb_strictMajorityOn_eq_one_of_card_le_two` and `Cslib.BitString.not_isLocalTester_dictators_of_card_le_two` in [PropertyTesting/LocalTesterExercises.lean](../CslibFrontier/Computability/PropertyTesting/LocalTesterExercises.lean) (registered `odonnell-dictator-no-two-query-tester`). |
 | Ex. 7.7, No (α, 1)-Dictator-vs.-No-Notables test using Max-E3-Lin | Exercise | 196 | **Not located.** Impossibility of perfect completeness for E3-Lin DvNN tests is not located. |
-| Ex. 7.8, 3-query AND-homomorphism dictator test | Exercise | 196 | **Not located.** AND-homomorphism test `f(x) ∧ f(y) = f(x ∧ y)` analysis is not located. |
+| Ex. 7.8, 3-query AND-homomorphism dictator test | Exercise | 196 | **Covered.** `Cslib.BitString.andHomTest`, `Cslib.BitString.acceptProb_andHomTest_parityOn`, `Cslib.BitString.acceptProb_andHomTest_parityOn_le`, `Cslib.BitString.expect_andHom_parityOn_le`, `Cslib.BitString.acceptProb_andHomTest_le_add_two_mul_hammingDist`, `Cslib.BitString.oddBlrPlusAndHomTest`, and `Cslib.BitString.isLocalTester_oddBlrPlusAndHomTest` in [PropertyTesting/LocalTesterExercises.lean](../CslibFrontier/Computability/PropertyTesting/LocalTesterExercises.lean) (registered `odonnell-and-homomorphism-dictator-tester`). |
 | Ex. 7.9, Optimize rejection rate constant in Theorem 7.7 | Exercise | 196 | **Not reusable.** Open-ended constant-tuning exercise without a single fixed target theorem. |
 | Ex. 7.10, (α, β)-approximation vs (α, β)-distinguishing and search-to-decision | Exercise | 196 | **Not located.** Equivalence between `(α, β)`-approximation and distinguishing for CSPs is not located. |
 | Ex. 7.11, Splitting wide CNF clauses into width-3 / exact-width-3 clauses | Exercise | 196 | **Partial.** `Cslib.Complexity.polyTimeReducible_SAT_ThreeSAT` in [Problems/ThreeSAT.lean](../CslibFrontier/Computability/Complexity/Problems/ThreeSAT.lean) and `Cslib.Complexity.ExactThreeSAT.padClause` / `Cslib.Complexity.toExactThreeSAT` in [Problems/ExactThreeSAT.lean](../CslibFrontier/Computability/Complexity/Problems/ExactThreeSAT.lean) formalize 3-CNF and exact-3-CNF reductions, without Exercise 7.11(a)'s explicit `(w - 2)s` clause and `(w - 3)s` auxiliary-variable bounds, and `padClause` repeats literals rather than enforcing distinct variables per clause (Definition 7.24). |
