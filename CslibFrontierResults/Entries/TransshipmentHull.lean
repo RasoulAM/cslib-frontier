@@ -17,10 +17,12 @@ register_result "schrijver-bounded-transshipment-hull" where
       locator := "Section 13.2c, printed pp. 207–208, display (13.24)" }
   ]
   theorems := [Cslib.Matrix.TotalUnimodularity.bounded_transshipment_eq_convexHull]
-  scope := "This is a signed-bound generalization of Theorem 13.11. The printed theorem \
-    quantifies over integral bounds and balances. Restricting both bounds to be nonnegative, \
-    as in the source setup, gives the feasible set in (13.24). The equality says that \
-    this is an integer polytope. \
+  scope := "This generalizes Theorem 13.11 to signed bounds and arbitrary ambient vertices \
+    with finitely many arc indices. When balances away from the endpoints vanish, the proof \
+    reduces the balance equations to the finite subtype of endpoints. A nonzero balance \
+    elsewhere makes both feasible sets empty. The printed theorem quantifies over integral \
+    bounds and balances. Specializing to the source's finite vertex set and nonnegative bounds \
+    gives the feasible set in (13.24), and the equality asserts that it is an integer polytope. \
     Section 5.15, printed p. 74, defines integer polyhedra by the convex hull of their integer \
     vectors. Section 3.2 describes arcs as a family of ordered pairs. Lean \
     uses a finite arc index with separate endpoint functions to retain parallel arcs. The \

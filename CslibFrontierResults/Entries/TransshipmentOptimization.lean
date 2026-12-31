@@ -23,9 +23,10 @@ register_result "schrijver-bounded-transshipment-integral-optimum" where
   scope := "Theorem 13.11 supplies integrality of the bounded transshipment polytope. Lean \
     uses its signed-bound generalization, allowing negative integral lower and upper bounds \
     in place of the nonnegative bounds in the source setup. The source uses a finite vertex \
-    set. Lean allows arbitrary ambient vertices with finitely many arc indices by applying the \
-    hull theorem to the finite subtype of arc endpoints. A real feasible flow forces zero \
-    balance at all other vertices. Separate endpoint maps retain parallel arcs, and passing \
-    the head before the tail to signedIncidence gives net inflow, with zero incidence for a loop. \
+    set. Lean applies the hull theorem on arbitrary ambient vertices with finitely many arc \
+    indices. The hull proof reduces to the finite subtype of arc endpoints. A real feasible flow \
+    forces zero balance at all other vertices. Separate endpoint maps retain parallel arcs, \
+    and passing the head before the tail to signedIncidence gives net inflow, with zero incidence \
+    for a loop. \
     As in Section 5.15, a minimum among the finitely many integral feasible flows also minimizes \
     the real linear objective over their convex hull."

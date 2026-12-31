@@ -23,9 +23,10 @@ import Mathlib.Tactic.NormNum
 
 This is a corollary of [Schrijver2003] Theorem 13.11 (§13.2c, (13.24)) and §5.15.
 The source uses a finite vertex set and nonnegative bounds in (13.24). Lean uses the
-signed-bound hull `bounded_transshipment_eq_convexHull` on the finite subtype of arc
-endpoints. The real feasible flow forces zero balance at all other vertices. As in §5.15,
-the hull description yields an integral minimizer for any real linear objective.
+signed-bound hull theorem `bounded_transshipment_eq_convexHull` on the ambient vertex type.
+The hull proof restricts the balance equations to the finite subtype of arc
+endpoints when all other balances vanish. As in §5.15, the hull description yields an
+integral minimizer for any real linear objective.
 
 ## Main results
 
@@ -44,8 +45,8 @@ open scoped _root_.Matrix
 integral feasible flow whose real cast attains the minimum of any real linear objective.
 The arc indices are finite and allow parallel arcs. Taking the head before the tail in
 `signedIncidence` gives net inflow with zero contribution from loops. The proof uses the
-signed-bound version of [Schrijver2003] Theorem 13.11 and §5.15 on the finite subtype of
-arc endpoints, allowing an arbitrary ambient vertex type. -/
+signed-bound hull theorem for arbitrary ambient vertices derived from [Schrijver2003] Theorem 13.11.
+As in §5.15, minimizing over integral generators also minimizes over their convex hull. -/
 theorem exists_integral_minimizer_bounded_transshipment {V E : Type*}
     [Fintype E] [DecidableEq V]
     (tail head : E → V) (l u : E → ℤ) (b : V → ℤ)
@@ -60,51 +61,22 @@ theorem exists_integral_minimizer_bounded_transshipment {V E : Type*}
         (signedIncidence ℝ head tail *ᵥ z = fun v => (b v : ℝ)) →
         objective (fun e => (y e : ℝ)) ≤ objective z := by
   classical
-  let S := Finset.univ.image tail ∪ Finset.univ.image head
-  let tail' (e : E) : ↥S :=
-    ⟨tail e, Finset.mem_union_left _ (Finset.mem_image_of_mem tail (Finset.mem_univ e))⟩
-  let head' (e : E) : ↥S :=
-    ⟨head e, Finset.mem_union_right _ (Finset.mem_image_of_mem head (Finset.mem_univ e))⟩
-  have hrow {R : Type} [Ring R] (f : E → R) (v : ↥S) :
-      (signedIncidence R head' tail' *ᵥ f) v = (signedIncidence R head tail *ᵥ f) v := by
-    simp only [signedIncidence_mulVec, Subtype.ext_iff, head', tail']
-  have hrow_zero {R : Type} [Ring R] (f : E → R) {v : V} (hv : v ∉ S) :
-      (signedIncidence R head tail *ᵥ f) v = 0 := by
-    have ht (e : E) : v ≠ tail e := fun h => hv (h ▸ (tail' e).property)
-    have hh (e : E) : v ≠ head e := fun h => hv (h ▸ (head' e).property)
-    exact signedIncidence_mulVec_eq_zero_of_ne head tail f v hh ht
-  have hb_zero {v : V} (hv : v ∉ S) : b v = 0 := by
-    simpa only [Int.cast_eq_zero] using (congrFun hbal v).symm.trans (hrow_zero x hv)
-  have extendBalance {R : Type} [Ring R] {f : E → R} {d : V → R}
-      (hd : ∀ v ∉ S, d v = 0)
-      (hf : signedIncidence R head' tail' *ᵥ f = fun v : ↥S => d v) :
-      signedIncidence R head tail *ᵥ f = d := by
-    funext v
-    by_cases hv : v ∈ S
-    · exact (hrow f ⟨v, hv⟩).symm.trans (congrFun hf ⟨v, hv⟩)
-    · exact (hrow_zero f hv).trans (hd v hv).symm
-  let b' (v : ↥S) := b v
   let I := {y : E → ℤ | (∀ e, l e ≤ y e ∧ y e ≤ u e) ∧
-    signedIncidence ℤ head' tail' *ᵥ y = b'}
+    signedIncidence ℤ head tail *ᵥ y = b}
   let P := {z : E → ℝ | (∀ e, (l e : ℝ) ≤ z e ∧ z e ≤ (u e : ℝ)) ∧
-    signedIncidence ℝ head' tail' *ᵥ z = fun v => (b' v : ℝ)}
+    signedIncidence ℝ head tail *ᵥ z = fun v => (b v : ℝ)}
   let toReal (y : E → ℤ) (e : E) : ℝ := y e
   have hhull : P = convexHull ℝ (toReal '' I) :=
-    bounded_transshipment_eq_convexHull tail' head' l u b'
-  have restrictFeasible (z : E → ℝ) (hz : ∀ e, (l e : ℝ) ≤ z e ∧ z e ≤ (u e : ℝ))
-      (hzb : signedIncidence ℝ head tail *ᵥ z = fun v => (b v : ℝ)) : z ∈ P :=
-    ⟨hz, funext fun v => (hrow z v).trans (congrFun hzb v)⟩
+    bounded_transshipment_eq_convexHull tail head l u b
   have hne : I.Nonempty := by
     rw [← image_nonempty (f := toReal), ← convexHull_nonempty_iff (𝕜 := ℝ), ← hhull]
-    exact ⟨x, restrictFeasible x hx hbal⟩
+    exact ⟨x, hx, hbal⟩
   have hfinite : I.Finite :=
     (finite_Icc l u).subset fun _ hy => ⟨fun e => (hy.1 e).1, fun e => (hy.1 e).2⟩
   obtain ⟨y, hy, hmin⟩ :=
     Cslib.ForMathlib.exists_minimizing_index_convexHull hfinite hne toReal objective
   have hcast : toReal y ∈ P := hhull ▸ subset_convexHull ℝ _ (mem_image_of_mem toReal hy)
-  refine ⟨y, hy.1, extendBalance (fun _ hv => hb_zero hv) hy.2, hcast.1, ?_,
-    fun z hz hzb => hmin z (hhull ▸ restrictFeasible z hz hzb)⟩
-  exact extendBalance (fun _ hv => Int.cast_eq_zero.mpr (hb_zero hv)) hcast.2
+  exact ⟨y, hy.1, hy.2, hcast.1, hcast.2, fun z hz hzb => hmin z (hhull ▸ ⟨hz, hzb⟩)⟩
 
 -- On ℕ, two parallel arcs with costs 0 and 1 strictly improve on the split (1/3, 2/3).
 private example :
