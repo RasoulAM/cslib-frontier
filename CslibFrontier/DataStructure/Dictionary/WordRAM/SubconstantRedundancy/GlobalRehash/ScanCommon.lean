@@ -247,7 +247,7 @@ private theorem grBridgeDegLe :
     trinomialDeg (P.routerRightUniv 0) (bridgeStepBits P) ≤
         3 * Nat.clog 2 (max P.paddedUniv 2) ∧
       trinomialDeg (P.routerRightUniv 0) (bridgeStepBits P) ≤ 3 * (Nat.log 2 n) ^ 2 :=
-  grTriDegLe h (routerRightUniv_le_paddedUniv (canonicalSchedule h) (Nat.zero_le _))
+  grTriDegLe h ((canonicalSchedule h).routerRightUniv_le_paddedUniv (Nat.zero_le _))
     ((canonical_bridgeStepBits_lt_log h).le.trans (grLogLeClogPad h))
 
 private theorem grKDegZeroLe :
@@ -1451,7 +1451,7 @@ private theorem grIdCostLe {ℓ : ℕ} (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ (canonic
   have hup : U ≤ P.paddedUniv := grUnivLePad h
   have hidℓ : 2 * 2 ^ P.idBits ℓ < U := two_mul_two_pow_idBits_lt_univ h h1 hℓ
   have hL := log_n_ge_2560000 h
-  exact grTriCostLe hL (grTwoHalfLimbsLe h (idCompRightUniv_le_paddedUniv P h1 hℓ)
+  exact grTriCostLe hL (grTwoHalfLimbsLe h (P.idCompRightUniv_le_paddedUniv hℓ)
     (grExpLeClogPad P (show 2 ^ P.idBits ℓ ≤ P.paddedUniv by omega)))
     (show 2 ≤ 8 * Nat.log 2 n by omega)
 
@@ -1498,7 +1498,7 @@ private theorem grRouterCostLe {ℓ : ℕ} (hℓ : ℓ < (canonicalSchedule h).d
     have hk : 2 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ) ≤ 8 * Nat.log 2 n := by
       rw [FeistelPerm.childRouterHalfInd_eq]
       omega
-    exact grTriCostLe hL (grTwoHalfLimbsLe h (routerRightUniv_le_paddedUniv P hℓ.le)
+    exact grTriCostLe hL (grTwoHalfLimbsLe h (P.routerRightUniv_le_paddedUniv hℓ.le)
       (grExpLeClogPad P (show 2 ^ P.branchBits ℓ ≤ P.paddedUniv by omega))) hk
 
 private theorem grStepUpCostLe {j : ℕ} (h1 : 1 ≤ j) (hj : j ≤ (canonicalSchedule h).depth) :
@@ -1658,7 +1658,7 @@ theorem scanFilteredCost_le :
     (Nat.le_mul_of_pos_left (L ^ 7) (by omega : 0 < n))
   have hN1 : P.numNodes 1 ≤ n := canonical_numNodes_le_n h (Nat.one_le_of_lt P.two_le_depth)
   have hbr : bridgeEvalCost P ≤ L ^ 6 :=
-    grTriCostLe hL (grTwoHalfLimbsLe h (routerRightUniv_le_paddedUniv P (Nat.zero_le _))
+    grTriCostLe hL (grTwoHalfLimbsLe h (P.routerRightUniv_le_paddedUniv (Nat.zero_le _))
       ((canonical_bridgeStepBits_lt_log h).le.trans (grLogLeClogPad h))) (grKDegZeroLe h)
   have hr0 : routerRoundCostBound P 0 P.cap ≤ L ^ 6 :=
     grRouterCostLe h (Nat.zero_lt_two.trans_le P.two_le_depth)

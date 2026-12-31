@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.DeleteOps.NodeOps
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.PathCheck.Delete
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.StepCost
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.LoopGeom
 import CslibFrontier.Foundations.Data.Nat.Power
@@ -22,11 +23,11 @@ Sections 5.3 and 5.5). Provides the staged-path scratch writer, pure collision-p
 rehash-budget lemmas, and early-exit backward collision walk consumed by `PathCheck.Insert` when
 dispatching between normal insertion (Section 5.3) and rehashing (Section 5.5, Algorithm 4):
 
-1. **Edge-cost peak, budget, and collision propagation (`maxEdgeCost`, `edgeCost_le_maxEdgeCost`,
-   `sq_diff_le_nFloor`, `SameNodeId`, `SameNodeId.mono_up`)**: defines the peak single-edge routing
-   and ID-compression cost across `0 ≤ j < depth`, proves `(depth - ℓ₀ + 1) ^ 2 ≤ nFloor ℓ₀` so
-   quadratic backward walks are absorbed into a level-`ℓ₀` subtree rehash, and proves that
-   `(nodeAt, idAt)` agreement propagates downward independently of quotients.
+1. **Walk budget and collision propagation (`sq_diff_le_nFloor`, `SameNodeId`,
+   `SameNodeId.mono_up`)**: re-exports `maxEdgeCost` and `edgeCost_le_maxEdgeCost` from
+   `StepCost`, proves `(depth - ℓ₀ + 1) ^ 2 ≤ nFloor ℓ₀` so quadratic backward walks are absorbed
+   into a level-`ℓ₀` subtree rehash, and proves that `(nodeAt, idAt)` agreement propagates downward
+   independently of quotients.
 2. **Path-pair scratch staging (`InsPathOk`, `insWritePathPairGenProg`, `InsWritePathPairPre`,
    `insWritePathPair_spec`)**: because `idBits ℓ ≤ descFieldBits P` for every `1 ≤ ℓ ≤ depth`
    (`canonical_idBits_le_descFieldBits`), stages both `nodeAt m x` and `idAt m x` in fields `0` and
@@ -45,8 +46,6 @@ dispatching between normal insertion (Section 5.3) and rehashing (Section 5.5, A
 
 ## Main definitions
 
-* `PathCheck.maxEdgeCost`: peak single-edge `routerRoundCostBound + idCompressorCostBound` across
-  `0 ≤ j < P.depth`.
 * `PathCheck.SameNodeId`: agreement of `x` and `y` on `(nodeAt j, idAt j)` at a valid level
   `1 ≤ j ≤ P.depth`.
 * `PathCheck.InsPathOk`: invariant asserting that `(nodeAt j x, idAt j x)` is staged in
@@ -60,9 +59,8 @@ dispatching between normal insertion (Section 5.3) and rehashing (Section 5.5, A
 
 ## Main results
 
-* `PathCheck.edgeCost_le_maxEdgeCost`, `PathCheck.sq_diff_le_nFloor`,
-  `PathCheck.SameNodeId.mono_up`: per-edge bound against `maxEdgeCost`, quadratic walk budget
-  `(depth - ℓ₀ + 1) ^ 2 ≤ nFloor ℓ₀`, and downward propagation of `SameNodeId`.
+* `PathCheck.sq_diff_le_nFloor`, `PathCheck.SameNodeId.mono_up`: quadratic walk budget
+  `(depth - ℓ₀ + 1) ^ 2 ≤ nFloor ℓ₀` and downward propagation of `SameNodeId`.
 * `PathCheck.readBitsAt_of_scratch_modifies`: preservation of `readBitsAt` on any pre-forest
   bitstream slice (`off + width ≤ forestBitOffOf P`) across scratch-only modifications.
 * `PathCheck.InsPathOk.zero`, `PathCheck.InsPathOk.of_read_ge_workPath`,
@@ -93,25 +91,12 @@ open Cslib.DataStructure.Dictionary.SubconstantRedundancy
 open Cslib.DataStructure.Dictionary.WordRAM.BitPackedArray
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.DeleteOps
-open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.DfsCoordSpec
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.PrimStepCoordProg
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample
 
-/-! ## Section 1: Edge-Cost Peak, Walk Budget, and Collision Propagation -/
-
-/-- Peak single-edge routing plus ID-compression memory-cost bound across `0 ≤ j < P.depth`. -/
-@[expose] def maxEdgeCost (P : TreeSchedule) : ℕ :=
-  (Finset.range P.depth).sup fun j =>
-    routerRoundCostBound P j P.cap + idCompressorCostBound P (j + 1) P.cap
-
-/-- Every edge `j < P.depth` has routing plus ID-compression cost at most `maxEdgeCost P`. -/
-theorem edgeCost_le_maxEdgeCost (P : TreeSchedule) {j : ℕ} (hj : j < P.depth) :
-    routerRoundCostBound P j P.cap + idCompressorCostBound P (j + 1) P.cap ≤ maxEdgeCost P :=
-  Finset.le_sup (f := fun j =>
-    routerRoundCostBound P j P.cap + idCompressorCostBound P (j + 1) P.cap)
-    (Finset.mem_range.mpr hj)
+/-! ## Section 1: Walk Budget and Collision Propagation -/
 
 /-- Across `canonicalSchedule h`, `(depth - ℓ₀ + 1) ^ 2 ≤ nFloor ℓ₀` for every `ℓ₀ ≤ depth`,
 absorbing the quadratic backward collision-walk count into the level-`ℓ₀` subtree rehash budget. -/

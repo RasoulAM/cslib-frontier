@@ -44,9 +44,8 @@ preconditions and readiness certificates needed by downstream Word-RAM dictionar
   `canonical_seedEvalReady_forest`, `canonical_rootForestEnvValid`, `canonical_levelDescFieldsLt`,
   `canonical_dfs_bit_bounds`, `canonical_dfsProbePre`: canonical Word-RAM readiness certificates
   and level-3 DFS bit/offset bounds over `canonicalSchedule h` and `canonicalTreeLayout`.
-* `canonical_two_mul_clmulChunkBits_lt_w`, `canonical_numNodes_le_n`,
-  `idCompRightUniv_le_paddedUniv`: carryless-multiplication chunk-width, per-level node-count,
-  and ID-compressor right-factor bounds.
+* `canonical_two_mul_clmulChunkBits_lt_w`, `canonical_numNodes_le_n`: carryless-multiplication
+  chunk-width and per-level node-count bounds.
 
 ## References
 
@@ -131,31 +130,6 @@ theorem canonical_branchBits_le_log {U V n R p_min q_min p_max q_max ℓ : ℕ}
     exact hB.trans (canonical_numNodes_le_n h hℓ)
   have hn2 := h.two_le_n
   exact (Nat.le_log_iff_pow_le Nat.one_lt_two (by omega)).mpr h2pow
-
-/-- Every positive level `1 ≤ ℓ ≤ depth` has ID-compressor right-factor size at most
-`P.paddedUniv`. -/
-theorem idCompRightUniv_le_paddedUniv (P : TreeSchedule) {ℓ : ℕ}
-    (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ P.depth) :
-    P.idCompRightUniv ℓ ≤ P.paddedUniv := by
-  dsimp only [TreeSchedule.idCompRightUniv]
-  by_cases hle1 : ℓ ≤ 1
-  · obtain rfl : ℓ = 1 := by omega
-    rw [ite_eq_left le_rfl]
-    have heq := P.numNodes_mul_idUniv_mul_quotUniv le_rfl hℓ
-    dsimp only [TreeSchedule.quotUniv] at heq
-    have hpos : 1 ≤ P.numNodes 1 * 2 ^ P.idBits 1 :=
-      Nat.mul_pos (P.numNodes_pos 1) (Nat.two_pow_pos _)
-    exact heq ▸ Nat.le_mul_of_pos_left _ hpos
-  · rw [ite_eq_right hle1]
-    have h2pow : 2 ^ P.remBits (ℓ - 1) ≤ P.quotUniv ℓ := by
-      have hq := P.quotUniv_succ_of_pos (by omega : 1 ≤ ℓ - 1)
-      rw [show ℓ - 1 + 1 = ℓ by omega] at hq
-      rw [hq]
-      exact Nat.le_mul_of_pos_left _ (P.quotUniv_pos _)
-    have heq := P.numNodes_mul_idUniv_mul_quotUniv h1 hℓ
-    have hpos : 1 ≤ P.numNodes ℓ * 2 ^ P.idBits ℓ :=
-      Nat.mul_pos (P.numNodes_pos ℓ) (Nat.two_pow_pos _)
-    exact h2pow.trans (heq ▸ Nat.le_mul_of_pos_left _ hpos)
 
 private theorem canonical_four_mul_idUniv1_le_univ {U V n R p_min q_min p_max q_max : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) :
@@ -431,7 +405,7 @@ private theorem canonical_idTri_bounds {U V n R p_min q_min p_max q_max ℓ : �
             (canonicalSchedule h).quotUniv ℓ := by ring
       _ = (canonicalSchedule h).paddedUniv := hc
   exact canonical_trinomial_bounds h
-    (idCompRightUniv_le_paddedUniv (canonicalSchedule h) h1 hℓ) hid_pow
+    ((canonicalSchedule h).idCompRightUniv_le_paddedUniv hℓ) hid_pow
 
 private theorem canonical_rtTri_bounds {U V n R p_min q_min p_max q_max ℓ : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max)
@@ -456,7 +430,7 @@ private theorem canonical_rtTri_bounds {U V n R p_min q_min p_max q_max ℓ : �
             (canonicalSchedule h).quotUniv (ℓ + 1) := by ring
       _ = (canonicalSchedule h).paddedUniv := hc
   exact canonical_trinomial_bounds h
-    (routerRightUniv_le_paddedUniv (canonicalSchedule h) hlt.le) hbr_pow
+    ((canonicalSchedule h).routerRightUniv_le_paddedUniv hlt.le) hbr_pow
 
 private theorem canonical_scratchSafeAt {U V n R p_min q_min p_max q_max w base t_step : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) {s : Memory.State}
