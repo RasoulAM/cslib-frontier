@@ -8,6 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.Classes.A0PP
+import CslibFrontier.Computability.Complexity.Classes.AmpMP
 import CslibFrontier.Computability.Complexity.Classes.APP
 import CslibFrontier.Computability.Complexity.Classes.BPP.Oracle
 import CslibFrontier.Computability.Complexity.Classes.BPPpath.ApproximateCounting
@@ -36,6 +37,20 @@ register_result "few-subset-spp" where
     differences have existing native counting-machine characterizations. The deterministic \
     predicate reads a binary count; the proof uses unary candidate indices and an \
     alternating-binomial indicator in place of the source's product of two binomial coefficients."
+
+register_result "ph-subset-ampmp" where
+  title := "The polynomial hierarchy is contained in AmpMP"
+  topic := "counting complexity"
+  sources := [
+    { paper := GreenKoblerReganSchwentickToran1995,
+      theorem := "PH containment in the proof of Proposition 4.7",
+      locator := "Author-hosted manuscript, §4, p. 14; carry from Proposition 4.2, p. 10" }
+  ]
+  theorems := [Cslib.Complexity.PH_subset_AmpMP]
+  review := .recorded
+  scope := "For every input encoding, Toda's arbitrary-error parity representation on the \
+    unary-padded input gives one #P function and one FP offset that isolate the decision bit \
+    between m zero slots on each side. This proves the containment, not lowness."
 
 register_result "qma-subset-a0pp" where
   title := "QMA is contained in A₀PP"
