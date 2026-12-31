@@ -6,17 +6,11 @@ Snapshot verified against `origin/main` commit `979cf21b13b7668c4f636d86fedee7f1
 
 ## Summary by Kind
 
-| Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered % (of formalizable) | Covered % (of total) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 75 | 21 | 28.0% | 54 | 25 | 0 | 12 | 0 | 17 | 46.3% | 33.3% |
-| Theorem | 149 | 9 | 6.0% | 140 | 45 | 2 | 24 | 0 | 69 | 33.6% | 31.5% |
-| Lemma | 26 | 4 | 15.4% | 22 | 8 | 1 | 3 | 0 | 10 | 40.9% | 34.6% |
-| Exercise | 169 | 59 | 34.9% | 110 | 8 | 0 | 7 | 0 | 95 | 7.3% | 4.7% |
-| **Total** | **419** | **93** | **22.2%** | **326** | **86** | **3** | **46** | **0** | **191** | **27.3%** | **21.2%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=mohri) · latest site build
 
 ### Rationale for `Not reusable` classifications
 
-Of the 419 audited items across Chapters 1–17 and Appendices A–E, **93 (22.2%)** are classified as **Not reusable** and excluded from the 326-item formalizable denominator (breakdown by kind: Definitions 21/75 = 28.0%, Theorems 9/149 = 6.0%, Lemmas 4/26 = 15.4%, Exercises 59/169 = 34.9%). Every excluded row falls into one of four transparent categories:
+Items marked **Not reusable** are excluded from the formalizable denominator.
 
 1. **Routine algebraic/computational drills, toy examples, and proof-internal helpers (46 items: Lemma 11.12, Proposition B.33; Exercises 2.4–2.5, 2.14, 3.7, 3.10, 3.12, 3.15–3.16, 4.5, 5.3–5.4, 6.1–6.2, 6.6–6.9, 6.12, 7.4, 7.6, 7.9, 8.2–8.5, 8.9, 9.6, 10.4, 10.6, 10.10, 11.5–11.7, 11.10–11.11, 12.2, 14.1, 15.5, 16.6, B.1–B.2, C.1, D.2, D.5):** Fixed small numerical/toy exercises (e.g., 8×8 AdaBoost matrix in Ex. 7.9, 4-string reversible-automata trace in Ex. 16.6, 'find Gertrude's bug' in Ex. 2.4, 'refute Professor Jesetoo' in Ex. 3.12), one-line kernel/conjugate checks, and routine Lagrangian/pseudocode transcription exercises.
 2. **Elementary undergraduate math prerequisites already standard in pinned Mathlib (34 items: Theorem 3.13 [Radon]; Appendix A Definitions A.1–A.2, A.7, Proposition A.4 [Hölder], Corollary A.5 [Cauchy–Schwarz]; Appendix B Definitions B.1–B.2, B.4, B.6–B.7, Theorem B.3 [Fermat], Lemmas B.5, B.14, B.16, Theorem B.20 [Jensen]; Appendix C Definitions C.1–C.4, C.6–C.10, C.12, C.16–C.17, C.19, Theorems C.13–C.14 [Chebyshev, WLLN]; Exercises 6.11, 11.3, C.2):** Appendices A–C are explicitly undergraduate linear-algebra, convex-calculus, and probability review chapters whose standard definitions and theorems already live in pinned Mathlib (`Convex`, `ConvexOn`, `InnerProductSpace`, `Matrix.PosSemidef`, `radon_partition`, `inner_le_Lp_mul_Lq`, `meas_ge_le_variance_div_sq`, `strong_law_ae`). Substantive `CslibFrontier` developments in Appendices B–E (first-order convexity, Donsker–Varadhan relative-entropy conjugate, Markov, Hoeffding, Chernoff, Azuma, McDiarmid, Khintchine–Kahane, entropy, KL, Pinsker, mutual information, Bregman divergences) remain in the formalizable set.

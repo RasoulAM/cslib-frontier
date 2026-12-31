@@ -30,25 +30,11 @@ Pat Morin, *Open Data Structures*, bibliography key `Morin2019ODS`. This audit p
 
 ## Full inventory by chapter
 
-The table includes algorithms, definitions, prose claims, numbered results and exercises. A routine example or trace counts under **Not reusable**. A row whose primary obstacle is the printed specification counts under **Source issue**. The viewer excludes the 46 routine items from its coverage denominator, leaving 552 of the 598 entries. It groups algorithms under Definition and unnumbered claims under Lemma. The preceding table counts only the 75 numbered results.
-
-| Chapter | Covered | Partial | Missing | Not reusable | Source issue | Total |
-|---|---:|---:|---:|---:|---:|---:|
-| 1. Introduction | 10 | 10 | 5 | 7 | 0 | 32 |
-| 2. Array-Based Lists | 2 | 13 | 60 | 2 | 1 | 78 |
-| 3. Linked Lists | 0 | 12 | 37 | 3 | 1 | 53 |
-| 4. Skiplists | 0 | 1 | 37 | 5 | 0 | 43 |
-| 5. Hash Tables | 12 | 21 | 12 | 5 | 1 | 51 |
-| 6. Binary Trees | 6 | 16 | 20 | 2 | 0 | 44 |
-| 7. Random Binary Search Trees | 3 | 6 | 24 | 2 | 1 | 36 |
-| 8. Scapegoat Trees | 0 | 0 | 24 | 2 | 0 | 26 |
-| 9. Red-Black Trees | 3 | 10 | 29 | 5 | 1 | 48 |
-| 10. Heaps | 6 | 7 | 17 | 4 | 0 | 34 |
-| 11. Sorting Algorithms | 9 | 20 | 12 | 3 | 1 | 45 |
-| 12. Graphs | 3 | 22 | 14 | 3 | 1 | 43 |
-| 13. Data Structures for Integers | 0 | 6 | 19 | 0 | 1 | 26 |
-| 14. External Memory Searching | 1 | 21 | 14 | 3 | 0 | 39 |
-| **Total** | 55 | 165 | 324 | 46 | 8 | 598 |
+The [Books page](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=ods) groups the item rows and
+[exercises](morin-2019-exercises.md) by chapter. It groups algorithms under Definition and
+unnumbered claims under Lemma. Routine examples and traces (**Not reusable**) are excluded
+from the denominator. A problem with the printed specification counts as a **Source issue**.
+The table above counts only numbered results.
 
 ## Chapter 1. Introduction
 

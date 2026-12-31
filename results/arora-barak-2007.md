@@ -27,19 +27,14 @@ cannot express by pointing at a theorem. A nearby theorem is not counted as full
 ## Coverage summary
 
 Snapshot: `979cf21b13` (`origin/main`, 2026-11-29), with rows 3.1, 6.14, 16.24, 16.26 and exercises 3 §7, 6 §3 and 7 §5 since reclassified
-as Covered, and rows 1.8, 16.21, 16.23, and 16.25 and exercise 1 §5 reclassified as Partial (restricted-model coverage). Counts refreshed on 2026-12-21 across `results/arora-barak-2007.md` and `results/arora-barak-2007-exercises.md` by `tools/viz/audits.py`:
+as Covered, and rows 1.8, 16.21, 16.23, and 16.25 and exercise 1 §5 reclassified as Partial (restricted-model coverage). The scorecard includes the
+[exercise inventory](arora-barak-2007-exercises.md).
 
-| Kind | Total | Formalizable | Covered | Source-corrected | Partial | Source issue | Not located | Not reusable | Covered (% formalizable) | Not reusable (%) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 124 | 123 | 99 | 3 | 13 | 0 | 8 | 1 | 82.9% | 0.8% |
-| Theorem | 154 | 154 | 78 | 12 | 43 | 5 | 15 | 0 | 58.4% | 0.0% |
-| Lemma | 97 | 97 | 49 | 3 | 35 | 5 | 5 | 0 | 53.6% | 0.0% |
-| Exercise | 265 | 226 | 123 | 0 | 23 | 41 | 39 | 39 | 54.4% | 14.7% |
-| **All** | **640** | **600** | **349** | **18** | **114** | **51** | **67** | **40** | **61.2%** | **6.2%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=arora-barak) · latest site build
 
 *(Note: 1 item is classified `Other` / `Unverified` — row 21.2, whose draft statement is literally "To be written.")*
 
-**Why 6.2% (40/640) is classified `Not reusable`:** Of the 40 items classified `Not reusable`, 39 are routine end-of-chapter practice exercises (`R` in [arora-barak-2007-exercises.md](arora-barak-2007-exercises.md)) — comprising calculus/asymptotic drills, informal puzzles or essay prompts (e.g., 1 §3 sculpture riddle, 2 §6 ZF proof essay, 13 §5 composite-modulus essay, 17 §5 discussion prompt), open research prompts with no fixed endpoint (12 §8(b), 12 §12(b)), fixed small-matrix drills (20 §2), and worked examples or trivial definitional unfoldings not reused by the theory — plus 1 informal motivating definition (`Definition 6.18`, "efficient parallel algorithms" on an unspecified parallel computer, immediately replaced by formal `NC` in `Definition 6.21`). Every `Not reusable` item carries an explicit rationale; all theorems (0.0% not reusable) and lemmas (0.0% not reusable) remain in the formalizable denominator.
+**Exclusions.** The `Not reusable` items include routine end-of-chapter practice exercises (`R` in [arora-barak-2007-exercises.md](arora-barak-2007-exercises.md)) — comprising calculus/asymptotic drills, informal puzzles or essay prompts (e.g., 1 §3 sculpture riddle, 2 §6 ZF proof essay, 13 §5 composite-modulus essay, 17 §5 discussion prompt), open research prompts with no fixed endpoint (12 §8(b), 12 §12(b)), fixed small-matrix drills (20 §2), and worked examples or trivial definitional unfoldings not reused by the theory — and one informal motivating definition (`Definition 6.18`, "efficient parallel algorithms" on an unspecified parallel computer, immediately replaced by formal `NC` in `Definition 6.21`). Every `Not reusable` item carries an explicit rationale. All theorems and lemmas remain in the formalizable denominator.
 
 ## Chapter 1: the computational model
 

@@ -8,13 +8,7 @@ Chapter 1 was checked again against the same draft and now includes the chapter-
 
 ## Coverage summary by kind
 
-| Kind | Total | Formalizable | Covered | Partial | Source issue | Not located | Not reusable | Covered % (of formalizable) | Covered % (of total) | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 185 | 168 | 55 | 3 | 0 | 110 | 17 | 32.7% | 29.7% | 9.2% |
-| Theorem | 139 | 129 | 32 | 11 | 0 | 86 | 10 | 24.8% | 23.0% | 7.2% |
-| Lemma | 119 | 96 | 23 | 4 | 0 | 69 | 23 | 24.0% | 19.3% | 19.3% |
-| Exercise | 353 | 253 | 24 | 3 | 3 | 223 | 100 | 9.5% | 6.8% | 28.3% |
-| **Total** | **796** | **646** | **134** | **21** | **3** | **488** | **150** | **20.7%** | **16.8%** | **18.8%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=guruswami-rudra-sudan) · latest site build
 
 ### Rationale for non-reusable items
 

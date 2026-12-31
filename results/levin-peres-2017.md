@@ -8,17 +8,11 @@ Because Levin & Peres defines most core concepts inline in numbered subsections 
 
 ## Summary by Kind
 
-| Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered % (of formalizable) | Covered % (of total) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 61 | 0 | 0.0% | 61 | 12 | 0 | 13 | 0 | 36 | 19.7% | 19.7% |
-| Theorem | 176 | 0 | 0.0% | 176 | 10 | 0 | 10 | 0 | 156 | 5.7% | 5.7% |
-| Lemma | 262 | 143 | 54.6% | 119 | 12 | 0 | 7 | 0 | 100 | 10.1% | 4.6% |
-| Exercise | 224 | 75 | 33.5% | 149 | 6 | 0 | 5 | 0 | 138 | 4.0% | 2.7% |
-| **Total** | **723** | **218** | **30.2%** | **505** | **40** | **0** | **35** | **0** | **430** | **7.9%** | **5.5%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=levin-peres) · latest site build
 
 ### Rationale for `Not reusable` classifications
 
-Of the 723 audited items across Chapters 1–26 and Appendices A–C, 218 (30.2%) are classified as **Not reusable** and excluded from the 505-item formalizable denominator:
+Items marked **Not reusable** are excluded from the formalizable denominator.
 
 - **Expository, notational, and bibliographic remarks (71 items):** Levin & Peres numbers prose remarks in the same sequence as theorems; 71 of the 83 remarks are purely notational conventions, cross-references, informal intuition, or external literature pointers without standalone theorems (the 12 remarks stating real mathematical identities or corollaries—such as Remarks 4.3, 4.4, 4.8, and 13.8—are kept in the formalizable denominator).
 - **Pedagogical worked examples (64 items):** Small toy illustrations (e.g., the two-lily-pad frog of Examples 1.1 and 4.1, trivial 2-state chains, or plugging earlier numbers into a bound) that add no reusable library API beyond the general theorems; canonical Markov-chain models and nontrivial example bounds (46 examples, e.g., `n`-cycle, hypercube, `q`-colorings, hardcore, Ising, exclusion, `ℤ²`/`ℤ³` walks) remain in the formalizable denominator.

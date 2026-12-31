@@ -10,17 +10,14 @@ The counts include that update.
 
 ## Coverage summary by kind
 
-| Kind | Total | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Not reusable | Covered % (of formalizable) | Covered % (of total) | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 296 | 267 | 149 | 1 | 43 | 0 | 74 | 29 | 56.2% | 50.7% | 9.8% |
-| Theorem | 205 | 205 | 93 | 4 | 44 | 3 | 61 | 0 | 47.3% | 47.3% | 0.0% |
-| Lemma | 35 | 33 | 25 | 2 | 2 | 0 | 4 | 2 | 81.8% | 77.1% | 5.7% |
-| Exercise | 476 | 414 | 36 | 0 | 47 | 4 | 327 | 62 | 8.7% | 7.6% | 13.0% |
-| **Total** | **1012** | **919** | **303** | **7** | **136** | **7** | **466** | **93** | **33.7%** | **30.6%** | **9.2%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=boneh-shoup) · latest site build
 
 ### Rationale for non-reusable items
 
-Of the **1012** audited items across Chapters 1–23 and Appendices A–D (all 964 numbered Definitions, Attack Games, Theorems, Corollaries, Lemmas, Facts, and Exercises in v0.6 plus major named constructions and explicitly titled engineering case-study sections), **93 (9.2%)** are classified as **Not reusable** and excluded from the formalizable denominator (**919** items). Every excluded row carries a concrete item-specific rationale and falls into one of four principled categories under [policy/taste.md](../policy/taste.md):
+The audit covers all 964 numbered Definitions, Attack Games, Theorems, Corollaries, Lemmas, Facts,
+and Exercises in v0.6, plus major named constructions and explicitly titled engineering case studies.
+Each **Not reusable** row explains its exclusion from the formalizable denominator under
+[policy/taste.md](../policy/taste.md).
 
 1. **Applied standards, historical cryptanalysis case studies, hardware side channels, and legal/policy prose (29 Definitions / engineering sections, 2 legacy RC4 bias lemmas):** Boneh–Shoup is titled *A Graduate Course in **Applied** Cryptography*, and a substantial portion of the text comprises wire-format specifications and engineering commentary (DES/AES S-box specifications and DES hardware challenges §4.2.1–4.2.4; Salsa/ChaCha ARX specs §3.6; OS entropy pools §3.10; hardware timing/power/fault-injection attacks §4.3.2–4.3.3; TLS 1.0/1.3 record & handshake specs §5.4.4, §9.8, §21.10; SSH streaming bug §9.9; ANSI CBC-MAC/HKDF/ECDSA/PKCS#1 prose §6.9, §8.10.5, §12.8.2–12.8.3, §13.6, §19.3; X.509/PKI governance & signature law §13.8–13.9; standardized curve parameter tables §15.3.1–15.3.3; GNFS/factoring record tables §16.2; password policy & phishing prose §18.4.5, §21.11.1; legacy broken RC4 biases Lemmas 3.8–3.9). Formalizing ad-hoc legacy byte layouts or non-mathematical prose adds no reusable theory to `cslib-frontier`.
 2. **Informal textbook shorthand definitions lacking formal machine semantics (Definitions 2.11, 2.12, 18.4, 18.5):** Informal interactive-machine / "elementary wrapper" prose (§2.3.3, explicitly excluded in #5651) and informal PBKDF/ASIC memory-hardness prose (§18.4.3–18.4.4); `cslib-frontier` instead certifies explicit reductions directly via `IsPPTOn`/`IsOraclePPT` and UC machine semantics.
