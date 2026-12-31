@@ -23,8 +23,10 @@ Provides the `assumptions.md`-linked non-vacuity tests (`test_not_feSelectiveSim
 `test_feSelectiveSimSecure_constWordFE`, `test_not_extractable_cleartextWE`), concrete parameter
 instantiations (`ipfeConcreteSlack_lt_one` at `n = 3`, `ZMod 7` CP-ABE 2-key collusion attack,
 BGW punctured-key clamping, `witnessHolder_advantage_eq_one` at `x = 4, w = 2`), positive and
-negative `ipfeDecryptWord` subgroup-membership and vector-length regressions on
-`schnorrDecodableGroups` and arbitrary `DecodablePrimeOrderGroupFamily`, and a closed concrete
+negative `ipfeDecryptWord` subgroup-membership and vector-length regressions plus `ipfeSetup`,
+`ipfeEncrypt`, `ipfeEncryptWith`, `ipfeKeyGen`, `decodeIPFEVec`, `ipfeValidPair`, and
+`ipfeSelectiveKeyOracle` nonzero-exponent, length, and canonical range regressions on
+`schnorrDecodableGroups` and arbitrary `PrimeOrderGroupFamily`, and a closed concrete
 `ZMod 3` witness exercising BGG+14 homomorphic matrix, ciphertext, error, and simulation-trapdoor
 evaluation (`evalPk`, `evalCt`, `evalErr`, `evalSim`, `evalPkExec`, `evalCtExec`,
 `evalSimExec`), a kernel-verified 53-bit prime BGG+14 KP-ABE correctness, compactness, and 5-hop
@@ -104,7 +106,7 @@ end
 namespace CslibFrontierTests.Crypto.AdvancedEnc
 
 open Cslib Cslib.Probability Cslib.Crypto Cslib.Crypto.AdvancedEnc Turing.MultiTapeTM
-open scoped PrimeOrderGroupFamily
+open scoped PrimeOrderGroupFamily Cslib.Crypto.AdvancedEnc
 
 /-! ### IPFE `ipfeDecryptWord` subgroup-membership and length-validation regressions -/
 
@@ -122,13 +124,13 @@ private noncomputable def schnorrDesc31 : schnorrGroups.Desc where
 -- `2^4 = 16` and identity `⟨[2, 1], [2, 1]⟩ = 0` giving `1`), `FE.Correct`, and polytime
 -- decryption on `schnorrDecodableGroups`.
 example :
-    ipfeDecryptWord schnorrDecodableGroups schnorrDesc31
-        (ipfeKeyGen schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [2, 1])
-        (ipfeEncryptWith schnorrGroups (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]) [1, 2] 2) =
+    (ipfeKeyGen schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [2, 1]).bind (fun sk =>
+      (ipfeEncryptWith schnorrGroups (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]) [1, 2] 2).bind
+        (fun ct => ipfeDecryptWord schnorrDecodableGroups schnorrDesc31 sk ct)) =
       some (16 : ℕ).bits ∧
-    ipfeDecryptWord schnorrDecodableGroups schnorrDesc31
-        (ipfeKeyGen schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [2, 1])
-        (ipfeEncryptWith schnorrGroups (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]) [2, 1] 2) =
+    (ipfeKeyGen schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [2, 1]).bind (fun sk =>
+      (ipfeEncryptWith schnorrGroups (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]) [2, 1] 2).bind
+        (fun ct => ipfeDecryptWord schnorrDecodableGroups schnorrDesc31 sk ct)) =
       some (schnorrGroups.encode schnorrDesc31 0) ∧
     (ipfeFE schnorrDecodableGroups schnorrDesc31 2 3).Correct
       (ipfeFunctionality schnorrGroups schnorrDesc31 2) ∧
@@ -155,13 +157,34 @@ example :
     have hdot : (PrimeOrderGroupFamily.dotProductNat (schnorrGroups.order schnorrDesc31)
         [2, 1] [2, 1] : ZMod (schnorrGroups.order schnorrDesc31)) = 0 := by decide
     rw [hdot, zero_smul]
+  have hs_nz : ∀ si ∈ ([3, 4] : List ℕ),
+      (si : ZMod (schnorrDecodableGroups.order schnorrDesc31)) ≠ 0 := by
+    intro si hsi
+    rcases List.mem_cons.mp hsi with rfl | hsi
+    · decide
+    · rcases List.mem_singleton.mp hsi with rfl
+      decide
+  have hx1_lt : ∀ xi ∈ ([1, 2] : List ℕ), xi < schnorrDecodableGroups.order schnorrDesc31 := by
+    intro xi hxi
+    rcases List.mem_cons.mp hxi with rfl | hxi
+    · decide
+    · rcases List.mem_singleton.mp hxi with rfl
+      decide
+  have hx2_lt : ∀ xi ∈ ([2, 1] : List ℕ), xi < schnorrDecodableGroups.order schnorrDesc31 := by
+    intro xi hxi
+    rcases List.mem_cons.mp hxi with rfl | hxi
+    · decide
+    · rcases List.mem_singleton.mp hxi with rfl
+      decide
   refine ⟨?_, ?_, ipfeFE_correct schnorrDecodableGroups schnorrDesc31 2 3,
     computableInPolyTime_ipfeDecryptWord schnorrDecodableGroups (by fun_prop) (by fun_prop)
       (by fun_prop)⟩
   · exact (ipfeDecryptWord_ipfeEncryptWith schnorrDecodableGroups schnorrDesc31
-      (ℓ := 2) (s := [3, 4]) (x := [1, 2]) (y := [2, 1]) rfl rfl rfl 2).trans (congrArg some h16)
+      (ℓ := 2) (s := [3, 4]) (x := [1, 2]) (y := [2, 1]) rfl rfl rfl hs_nz hx1_lt hx2_lt
+      (by decide) (by decide)).trans (congrArg some h16)
   · exact (ipfeDecryptWord_ipfeEncryptWith schnorrDecodableGroups schnorrDesc31
-      (ℓ := 2) (s := [3, 4]) (x := [2, 1]) (y := [2, 1]) rfl rfl rfl 2).trans (congrArg some h0)
+      (ℓ := 2) (s := [3, 4]) (x := [2, 1]) (y := [2, 1]) rfl rfl rfl hs_nz hx2_lt hx2_lt
+      (by decide) (by decide)).trans (congrArg some h0)
 
 -- Negative IPFE regression (Schnorr `d31` order-3 `c0Word` twist, order-2 `cWords` twist at first
 -- or second coordinate, and universal Schnorr zero-residue `c0Word = []` bypass): every malformed
@@ -234,6 +257,194 @@ example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (sk : IPFESk) (ct : IP
     rw [hcs, List.mem_map] at hw
     rcases hw with ⟨c, _, rfl⟩
     exact F.isElem_encode d c
+
+-- Universal positive and negative IPFE regression on `ipfeSetup`: every honest `ipfeSetup` secret
+-- coordinate lies in `{1, ..., F.order d - 1}`, excluding the length-`ℓ` single-zero-coordinate
+-- vector `0 :: List.replicate (ℓ - 1) 1` and identity public-key slots, while `allOnes` lies in
+-- support.
+example (F : PrimeOrderGroupFamily) (d : F.Desc) (ℓ n : ℕ) (hℓ : 1 ≤ ℓ) :
+    let zeroFirst := 0 :: List.replicate (ℓ - 1) 1
+    let allOnes := List.replicate ℓ 1
+    zeroFirst.length = ℓ ∧
+    (ipfeMpkOf F d ℓ allOnes, ⟨ℓ, allOnes⟩) ∈ (ProbComp.eval (ipfeSetup F d ℓ n)).support ∧
+    (ipfeMpkOf F d ℓ zeroFirst, ⟨ℓ, zeroFirst⟩) ∉ (ProbComp.eval (ipfeSetup F d ℓ n)).support ∧
+    (∀ mp ms, (mp, ms) ∈ (ProbComp.eval (ipfeSetup F d ℓ n)).support →
+      (∀ s ∈ ms.skExps, 1 ≤ s ∧ s < F.order d) ∧ F.encode d 0 ∉ mp.pkWords) := by
+  intro zeroFirst allOnes
+  have h1lt : 1 < F.order d := (F.prime_order d).one_lt
+  have hlen : zeroFirst.length = ℓ := by
+    simp only [zeroFirst, List.length_cons, List.length_replicate]
+    omega
+  refine ⟨hlen, ?_, ?_, ?_⟩
+  · simp only [ipfeSetup, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff]
+    refine ⟨allOnes, (ProbComp.mem_support_replicate_iff _ _ _).mpr ⟨List.length_replicate, ?_⟩,
+      rfl⟩
+    intro s hs
+    rw [(List.mem_replicate.mp hs).2]
+    exact (F.mem_support_sampleNonzeroExp_iff (n + ℓ) d).mpr ⟨le_rfl, h1lt⟩
+  · intro hmem
+    simp only [ipfeSetup, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff] at hmem
+    rcases hmem with ⟨sk, hrep, heq⟩
+    have hsk : sk = zeroFirst := congrArg (fun p => p.2.skExps) heq.symm
+    subst hsk
+    have h0 := F.mem_support_sampleNonzeroExp (n + ℓ) d
+      (((ProbComp.mem_support_replicate_iff _ _ _).mp hrep).2 0 List.mem_cons_self)
+    omega
+  · intro mp ms hmem
+    simp only [ipfeSetup, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff] at hmem
+    rcases hmem with ⟨sk, hrep, heq⟩
+    rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
+    have hrep' := (ProbComp.mem_support_replicate_iff _ _ _).mp hrep
+    refine ⟨fun s hs => F.mem_support_sampleNonzeroExp (n + ℓ) d (hrep'.2 s hs), ?_⟩
+    intro h0
+    rcases List.mem_map.mp h0 with ⟨s, hs, hsmul⟩
+    have hne := F.natCast_ne_zero_of_mem_sampleNonzeroExp (n + ℓ) d (hrep'.2 s hs)
+    rw [F.smul_encode] at hsmul
+    exact hne (F.smul_generator_injective d (by simpa using (F.encode_injective d hsmul)))
+
+-- Universal negative IPFE regression on `ipfeEncryptWith` and `ipfeEncrypt`: identity public-key
+-- slots, `r = 0`, and `r = F.order mpk.desc` fail closed to `none`, and every supported `some ct`
+-- from `ipfeEncrypt` has nonzero `c0Word ≠ F.encode mpk.desc 0`.
+example (F : PrimeOrderGroupFamily) (d : F.Desc) (ℓ n : ℕ)
+    (mpk : IPFEMpk F) (x : List ℕ) (r : ℕ) :
+    let zeroFirst := 0 :: List.replicate (ℓ - 1) 1
+    ipfeEncryptWith F (ipfeMpkOf F d ℓ zeroFirst) x r = none ∧
+    ipfeEncryptWith F mpk x 0 = none ∧
+    ipfeEncryptWith F mpk x (F.order mpk.desc) = none ∧
+    (∀ ct, some ct ∈ (ProbComp.eval (ipfeEncrypt F n mpk x)).support →
+      ct.c0Word ≠ F.encode mpk.desc 0) := by
+  intro zeroFirst
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · cases h : ipfeEncryptWith F (ipfeMpkOf F d ℓ zeroFirst) x r with
+    | none => rfl
+    | some ct =>
+      have hnz := ((ipfeEncryptWith_eq_some_iff _ _ _ _ _).mp h).2.2.2.1
+      have h0mem : F.encode d 0 ∈ (ipfeMpkOf F d ℓ zeroFirst).pkWords := by
+        refine List.mem_map.mpr ⟨0, List.mem_cons_self, ?_⟩
+        simp [F.smul_encode]
+      exact (hnz _ h0mem rfl).elim
+  · cases h : ipfeEncryptWith F mpk x 0 <;> grind
+  · cases h : ipfeEncryptWith F mpk x (F.order mpk.desc) <;> grind
+  · intro ct hct
+    simp only [ipfeEncrypt, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff] at hct
+    rcases hct with ⟨r', hr', heq⟩
+    have hct_eq := ((ipfeEncryptWith_eq_some_iff _ _ _ _ _).mp heq.symm).2.2.2.2.2.2
+    rw [hct_eq, F.smul_encode, (F.encode_injective mpk.desc).ne_iff]
+    intro h0
+    exact F.natCast_ne_zero_of_mem_sampleNonzeroExp n mpk.desc hr'
+      (F.smul_generator_injective mpk.desc (by simpa using h0))
+
+-- Universal negative IPFE regression on length validation (no silent `List.zip` truncation) and
+-- canonical `< F.order d` range validation across `ipfeEncryptWith`, `ipfeKeyGen`,
+-- `decodeIPFEVec`, `ipfeValidPair`, `ipfeSelectiveKeyOracle`, and `ipfeFunctionality`.
+example (F : PrimeOrderGroupFamily) (d : F.Desc) (mpk : IPFEMpk F) (msk : IPFEMsk)
+    (hdesc : mpk.desc = d) (x y tail xShort yShort : List ℕ)
+    (hx : x.length = mpk.dim) (hy : y.length = msk.dim) (htail : tail ≠ [])
+    (hxShort : xShort.length < mpk.dim) (hyShort : yShort.length < msk.dim)
+    (skExps : List ℕ) (r : ℕ) :
+    ipfeEncryptWith F mpk (x ++ tail) r = none ∧
+    ipfeEncryptWith F mpk xShort r = none ∧
+    ipfeKeyGen F d msk (y ++ tail) = none ∧
+    ipfeKeyGen F d msk yShort = none ∧
+    ipfeValidPair (F.order d) 1 ⟨[0], [F.order d]⟩ = false ∧
+    decodeIPFEVec (F.order d) 1 (encList encNat [F.order d]) = none ∧
+    ipfeKeyGen F d ⟨1, skExps⟩ [F.order d] = none ∧
+    ipfeEncryptWith F mpk [F.order d] r = none ∧
+    ipfeSelectiveKeyOracle F d 1 skExps ⟨[0], [1]⟩ ((), encList encNat [F.order d]) = pure [] ∧
+    (ipfeFunctionality F d 1).eval [F.order d] [0] = none ∧
+    (ipfeFunctionality F d 1).eval [0] [F.order d] = none := by
+  have hpos : 0 < tail.length := List.length_pos_iff.mpr htail
+  have hdecNone : decodeIPFEVec (F.order d) 1 (encList encNat [F.order d]) = none := by
+    cases h : decodeIPFEVec (F.order d) 1 (encList encNat [F.order d]) with
+    | none => rfl
+    | some v =>
+      obtain ⟨hv, _, hlt⟩ := decodeIPFEVec_eq_some_iff.mp h
+      have hv_eq : v = [F.order d] := (encList encNat).injective hv
+      subst hv_eq
+      exact (lt_irrefl _ (hlt _ List.mem_cons_self)).elim
+  refine ⟨?_, ?_, ?_, ?_, ?_, hdecNone, ?_, ?_, ?_, ?_, ?_⟩
+  · cases h : ipfeEncryptWith F mpk (x ++ tail) r <;> grind
+  · cases h : ipfeEncryptWith F mpk xShort r <;> grind
+  · cases h : ipfeKeyGen F d msk (y ++ tail) <;> grind
+  · cases h : ipfeKeyGen F d msk yShort <;> grind
+  · simp [ipfeValidPair]
+  · cases h : ipfeKeyGen F d ⟨1, skExps⟩ [F.order d] <;> grind
+  · cases h : ipfeEncryptWith F mpk [F.order d] r <;> grind
+  · simp only [ipfeSelectiveKeyOracle, hdecNone, Option.elim_none]
+  · simp [ipfeFunctionality]
+  · simp [ipfeFunctionality]
+
+-- Concrete positive vs negative discrimination on `schnorrDesc31` (`q = 5`): canonical inputs
+-- succeed across `ipfeValidPair`, `decodeIPFEVec`, `ipfeKeyGen`, `ipfeEncryptWith`, and
+-- `ipfeSelectiveKeyOracle`, while unreduced (`5`), overlong (`[1, 2, 0]`), and zero-randomness
+-- (`r = 0`) inputs fail closed.
+example :
+    ipfeValidPair (schnorrGroups.order schnorrDesc31) 2 ⟨[0, 1], [1, 0]⟩ = true ∧
+    ipfeValidPair (schnorrGroups.order schnorrDesc31) 2 ⟨[0, 1], [5, 0]⟩ = false ∧
+    decodeIPFEVec (schnorrGroups.order schnorrDesc31) 2 (encList encNat [2, 1]) = some [2, 1] ∧
+    decodeIPFEVec (schnorrGroups.order schnorrDesc31) 2 (encList encNat [5, 1]) = none ∧
+    (ipfeKeyGen schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [2, 1]).isSome = true ∧
+    ipfeKeyGen schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [2, 1, 0] = none ∧
+    (ipfeEncryptWith schnorrGroups
+      (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]) [1, 2] 2).isSome = true ∧
+    ipfeEncryptWith schnorrGroups
+      (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]) [1, 2, 0] 2 = none ∧
+    ipfeEncryptWith schnorrGroups
+      (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]) [1, 2] 0 = none ∧
+    ipfeSelectiveKeyOracle schnorrGroups schnorrDesc31 2 [3, 4] ⟨[0, 1], [1, 0]⟩
+      ((), encList encNat [1, 1]) = pure (encIPFESk ⟨[1, 1], 2⟩) ∧
+    ipfeSelectiveKeyOracle schnorrGroups schnorrDesc31 2 [3, 4] ⟨[0, 1], [1, 0]⟩
+      ((), encList encNat [5, 1]) = pure [] := by
+  have hlt21 : ∀ vi ∈ ([2, 1] : List ℕ), vi < schnorrGroups.order schnorrDesc31 := by decide
+  have hlt12 : ∀ xi ∈ ([1, 2] : List ℕ), xi < schnorrGroups.order schnorrDesc31 := by decide
+  have hlt11 : ∀ vi ∈ ([1, 1] : List ℕ), vi < schnorrGroups.order schnorrDesc31 := by decide
+  have hnz34 : ∀ w ∈ (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]).pkWords,
+      w ≠ schnorrGroups.encode schnorrDesc31 0 := by
+    intro w hw
+    rcases List.mem_map.mp hw with ⟨si, hsi, rfl⟩
+    rw [schnorrGroups.smul_encode, (schnorrGroups.encode_injective schnorrDesc31).ne_iff]
+    intro h0
+    have hsi0 : (si : ZMod (schnorrGroups.order schnorrDesc31)) = 0 :=
+      schnorrGroups.smul_generator_injective schnorrDesc31 (by simpa using h0)
+    rcases List.mem_cons.mp hsi with rfl | hsi
+    · exact absurd hsi0 (by decide)
+    · rcases List.mem_singleton.mp hsi with rfl
+      exact absurd hsi0 (by decide)
+  have hsk := (ipfeKeyGen_eq_some_iff schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [2, 1] _).mpr
+    ⟨rfl, rfl, hlt21, rfl⟩
+  have hsk11 : ipfeKeyGen schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [1, 1] = some ⟨[1, 1], 2⟩ :=
+    (ipfeKeyGen_eq_some_iff schnorrGroups schnorrDesc31 ⟨2, [3, 4]⟩ [1, 1] ⟨[1, 1], 2⟩).mpr
+      ⟨rfl, rfl, hlt11, congrArg (IPFESk.mk [1, 1]) (by decide)⟩
+  have hct := (ipfeEncryptWith_eq_some_iff schnorrGroups
+    (ipfeMpkOf schnorrGroups schnorrDesc31 2 [3, 4]) [1, 2] 2 _).mpr
+    ⟨rfl, rfl, hlt12, hnz34, by decide, by decide, rfl⟩
+  have hdec51 : decodeIPFEVec (schnorrGroups.order schnorrDesc31) 2 (encList encNat [5, 1]) =
+      none := by
+    cases h : decodeIPFEVec (schnorrGroups.order schnorrDesc31) 2 (encList encNat [5, 1]) with
+    | none => rfl
+    | some v =>
+      obtain ⟨hv, _, hlt⟩ := decodeIPFEVec_eq_some_iff.mp h
+      have hv_eq : v = [5, 1] := (encList encNat).injective hv
+      subst hv_eq
+      exact absurd (hlt 5 List.mem_cons_self) (by decide)
+  have hdec11 : decodeIPFEVec (schnorrGroups.order schnorrDesc31) 2 (encList encNat [1, 1]) =
+      some [1, 1] := decodeIPFEVec_encList rfl hlt11
+  have hadm11 : PrimeOrderGroupFamily.dotProductNat (schnorrGroups.order schnorrDesc31) [1, 1]
+      [0, 1] = PrimeOrderGroupFamily.dotProductNat (schnorrGroups.order schnorrDesc31) [1, 1]
+      [1, 0] := by decide
+  refine ⟨by decide, by decide, decodeIPFEVec_encList rfl hlt21, hdec51, ?_, by decide,
+    ?_, by decide, by decide, ?_, ?_⟩
+  · rw [hsk]
+    rfl
+  · rw [hct]
+    rfl
+  · simp only [ipfeSelectiveKeyOracle, hdec11, Option.elim_some, hadm11, decide_true, ↓reduceIte,
+      hsk11]
+  · simp only [ipfeSelectiveKeyOracle, hdec51, Option.elim_none]
 
 section BGG14
 
