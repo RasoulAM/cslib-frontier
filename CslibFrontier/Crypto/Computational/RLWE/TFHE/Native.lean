@@ -86,6 +86,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.lweModSwitchResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweKeySwitchResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweKeySwitchResidues_zero_ct`,
+  `Cslib.Crypto.RLWE.TFHE.lweKeySwitchResidues_bks_zero`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateAccWithResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateAccResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateResidues_eq`,
@@ -503,15 +504,14 @@ theorem lweKeySwitchResidues_eq {d n q ℓ_ks : ℕ} [NeZero q] (b_ks : ℕ)
     simp [lweCtResidues, lweKeySwitch_body, Nat.mod_eq_of_lt (ZMod.val_lt _),
       ZMod.toNat_emod_eq_val]
 
-/-- `lweKeySwitchResidues` maps the zero ciphertext `(List.replicate d 0, 0)` to
-`(List.replicate n 0, 0)` for arbitrary key, parameters, and modulus `q`. -/
-theorem lweKeySwitchResidues_zero_ct (d n q b_ks ℓ_ks : ℕ)
-    (ksk : List (List (List ℕ × ℕ))) :
-    lweKeySwitchResidues d n q b_ks ℓ_ks ksk (List.replicate d 0, 0) =
-      (List.replicate n 0, 0) := by
+private theorem lweKeySwitchResidues_zero_of_digits (d n q b_ks ℓ_ks : ℕ)
+    (ksk : List (List (List ℕ × ℕ))) (m : List ℕ)
+    (hdig : ∀ j r, (((m.getD j 0 % q) >>> (r * b_ks)) % 2 ^ min (m.getD j 0 % q).size b_ks) % q =
+      0) :
+    lweKeySwitchResidues d n q b_ks ℓ_ks ksk (m, 0) = (List.replicate n 0, 0) := by
   let es := ((List.range (min ksk.length d)).map fun j =>
     let row := ksk.getD j []
-    let v := (List.replicate d 0).getD j 0 % q
+    let v := m.getD j 0 % q
     (List.range (min row.length ℓ_ks)).map fun r =>
       (((v >>> (r * b_ks)) % 2 ^ min v.size b_ks) % q, row.getD r ([], 0))).flatten
   have he : ∀ x ∈ es, x.1 = 0 := fun x hx => by
@@ -520,31 +520,42 @@ theorem lweKeySwitchResidues_zero_ct (d n q b_ks ℓ_ks : ℕ)
     dsimp only at hx
     obtain ⟨r, _, hr⟩ := List.mem_map.mp hx
     rw [← hr]
-    simp
+    exact hdig j r
   have hsum (f : ℕ × (List ℕ × ℕ) → ℕ) (hf : ∀ x ∈ es, x.1 = 0 → f x = 0) :
       (es.map f).sum = 0 :=
     List.sum_eq_zero fun y hy => by
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
       exact hf x hx (he x hx)
-  have hmask : ∀ i, (es.map fun (dig, emask, _) => dig * (emask.getD i 0 % q) % q).sum = 0 :=
-    fun i => hsum _ fun ⟨dig, _, _⟩ _ h0 => by
-      dsimp only at h0
-      subst h0
-      simp
-  have hbody : (es.map fun (dig, _, ebody) => dig * (ebody % q) % q).sum = 0 :=
-    hsum _ fun ⟨dig, _, _⟩ _ h0 => by
-      dsimp only at h0
-      subst h0
-      simp
   unfold lweKeySwitchResidues
   dsimp only
   apply Prod.ext
   · refine List.ext_getElem (by simp) fun i _ _ => ?_
     simp only [List.getElem_map, List.getElem_range, List.getElem_replicate]
-    rw [show _ = 0 from hmask i]
+    rw [show _ = 0 from hsum _ fun ⟨dig, _, _⟩ _ h0 => by
+      dsimp only at h0
+      subst h0
+      simp]
     simp
-  · rw [show _ = 0 from hbody]
+  · rw [show _ = 0 from hsum _ fun ⟨dig, _, _⟩ _ h0 => by
+      dsimp only at h0
+      subst h0
+      simp]
     simp
+
+/-- `lweKeySwitchResidues` maps the zero ciphertext `(List.replicate d 0, 0)` to
+`(List.replicate n 0, 0)` for arbitrary key, parameters, and modulus `q`. -/
+theorem lweKeySwitchResidues_zero_ct (d n q b_ks ℓ_ks : ℕ)
+    (ksk : List (List (List ℕ × ℕ))) :
+    lweKeySwitchResidues d n q b_ks ℓ_ks ksk (List.replicate d 0, 0) =
+      (List.replicate n 0, 0) :=
+  lweKeySwitchResidues_zero_of_digits d n q b_ks ℓ_ks ksk (List.replicate d 0) fun _ _ => by simp
+
+/-- `lweKeySwitchResidues` collapses any zero-body ciphertext to `(List.replicate n 0, 0)` when the
+decomposition base width `b_ks` is `0`. -/
+theorem lweKeySwitchResidues_bks_zero (d n q ℓ_ks : ℕ)
+    (ksk : List (List (List ℕ × ℕ))) (m : List ℕ) :
+    lweKeySwitchResidues d n q 0 ℓ_ks ksk (m, 0) = (List.replicate n 0, 0) :=
+  lweKeySwitchResidues_zero_of_digits d n q 0 ℓ_ks ksk m fun _ _ => by simp [Nat.mod_one]
 
 /-- `blindRotateAccWithResidues` agrees with `blindRotateAccWith` on canonical residue lists,
 guarding `0 < q` on `d ≠ 0 →` (holding unconditionally when `d = 0`). -/

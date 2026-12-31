@@ -189,13 +189,9 @@ private theorem automorphKeySwitchResidues_zero_ct (d q b ℓ k l₁ l₂ : ℕ)
     galoisAutomorphResidues_zero d q k' _ fun _ hx => List.eq_of_mem_replicate hx
   have hdec (k' n : ℕ) :
       ∀ p ∈ polyDecompResidues d q b n (galoisAutomorphResidues d q k' (List.replicate l₁ 0)),
-        ∀ x ∈ p, x = 0 := fun p hp x hx => by
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
-    obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
-    have hgi : (galoisAutomorphResidues d q k' (List.replicate l₁ 0)).getD i 0 = 0 :=
-      (List.getD_mem_or _ i 0).elim (hgal k' l₁ _) id
-    rw [hgi]
-    simp
+        ∀ x ∈ p, x = 0 := fun _ hp _ hx => by
+    rw [polyDecompResidues_eq_replicate_zero d q b n _ (Or.inr (Or.inr (hgal k' l₁)))] at hp
+    exact List.eq_of_mem_replicate (List.eq_of_mem_replicate hp ▸ hx)
   dsimp only [automorphKeySwitchResidues, keySwitchResidues, keySwitchWithResidues]
   rw [padResidues_eq_replicate_zero d q _ (hgal _ l₂),
     negacyclicInnerResidues_zero_left d q _ _ (hdec _ _),

@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.Tensor
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.Nat.Radix.Digit
 import CslibFrontier.Tactic.RealizePPT
 
@@ -83,6 +84,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.keySwitchWithResidues_zero_q0`: at `q = 0`, `keySwitchWithResidues` returns
   `(List.replicate d 0, List.replicate d 0)` whenever the padded body is `List.replicate d 0`.
+* `Cslib.Crypto.RLWE.polyDecompResidues_eq_replicate_zero`: `polyDecompResidues` collapses to
+  `List.replicate ℓ (List.replicate d 0)` whenever `b = 0`, `ℓ = 0`, or every entry of `p` is `0`.
 * `Cslib.Crypto.RLWE.polyDecompResidues_eq`, `Cslib.Crypto.RLWE.ctAddResidues_eq`,
   `Cslib.Crypto.RLWE.ctSubResidues_eq`, `Cslib.Crypto.RLWE.ctNegResidues_eq`,
   `Cslib.Crypto.RLWE.ctScalarMulResidues_eq`,
@@ -412,6 +415,19 @@ theorem polyDecompResidues_eq {d q : ℕ} (b ℓ : ℕ) (a : Negacyclic (ZMod q)
     rw [Nat.mod_zero]
     exact (Int.natAbs_natCast _).symm
   | succ q => simp [ZMod.val_natCast]
+
+/-- `polyDecompResidues` returns `List.replicate ℓ (List.replicate d 0)` whenever `b = 0`, `ℓ = 0`,
+or every entry of `p` is `0`. -/
+theorem polyDecompResidues_eq_replicate_zero (d q b ℓ : ℕ) (p : List ℕ)
+    (h : b = 0 ∨ ℓ = 0 ∨ ∀ x ∈ p, x = 0) :
+    polyDecompResidues d q b ℓ p = List.replicate ℓ (List.replicate d 0) :=
+  List.ext_getElem (by simp [polyDecompResidues]) fun _ hj _ => by
+    simp only [polyDecompResidues, List.getElem_map, List.getElem_range, List.getElem_replicate]
+    rcases h with rfl | rfl | hp
+    · simp [Nat.mod_one, List.map_const']
+    · simp [polyDecompResidues] at hj
+    · exact List.ext_getElem (by simp) fun i _ _ => by
+        simp [-List.getD_eq_getElem?_getD, (List.getD_mem_or p i 0).elim (hp _) id]
 
 /-- `ctAddResidues` agrees with `Ciphertext` addition on canonical residue lists. -/
 theorem ctAddResidues_eq {d q : ℕ} [NeZero q] (ct₁ ct₂ : Ciphertext d q) :
