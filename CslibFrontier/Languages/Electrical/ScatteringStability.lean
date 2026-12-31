@@ -39,11 +39,12 @@ nothing here uses the equivalence `μ > 1 ⇔ μ′ > 1` of the paper, nor the c
 
 ## Margins
 
-`Cslib.Electrical.TwoPort.StableWithin q S` states `|S₁₁| < 1`, `|S₂₂| < 1` and `μ, μ′ ≥ 1 / q`
-without the division, `|S₂₂ - Δ conj S₁₁| + |S₁₂ S₂₁| ≤ q (1 - |S₁₁|²)` and its mirror, so that it
-also covers the case where a denominator of `μ` vanishes (there `μ = ∞`, while Lean's `μ` is
-`0`). It gives `|Γ_in| ≤ q` and `|Γ_out| ≤ q` for every passive termination, and `μ, μ′ ≥ 1 / q`
-when `S₁₂ S₂₁ ≠ 0`.
+`Cslib.Electrical.TwoPort.StableWithin q S` states `q ≤ 1`, `|S₁₁| < 1`, `|S₂₂| < 1` and
+`μ, μ′ ≥ 1 / q` without the division, `|S₂₂ - Δ conj S₁₁| + |S₁₂ S₂₁| ≤ q (1 - |S₁₁|²)` and its
+mirror, so that it also covers the case where a denominator of `μ` vanishes (there `μ = ∞`, while
+Lean's `μ` is `0`). Requiring `q ≤ 1` ensures `|Γ_in| ≤ q ≤ 1` and `|Γ_out| ≤ q ≤ 1` for every
+passive termination (matching the unconditional stability definition above), and `μ, μ′ ≥ 1 / q`
+when `S₁₂ S₂₁ ≠ 0`; in particular `q < 1` gives strict `|Γ_in|, |Γ_out| < 1` and `μ, μ′ > 1`.
 
 ## Enclosed data
 
@@ -233,9 +234,13 @@ theorem norm_terminate_lt_one_of_one_lt_muPrime (S : Matrix (Fin 2) (Fin 2) ℂ)
   exact ⟨h, div_lt_one_of_one_lt (by nlinarith [norm_nonneg (S 1 1)])
     (norm_terminate_le S h hΓ) hμ⟩
 
-/-- **Unconditional stability with margin `q`**: `|S₁₁| < 1`, `|S₂₂| < 1`, and `μ ≥ 1 / q` and
-`μ′ ≥ 1 / q` written without the division. -/
+/-- **Unconditional stability with margin `q ≤ 1`**: `q ≤ 1`, `|S₁₁| < 1`, `|S₂₂| < 1`, and
+`μ ≥ 1 / q` and `μ′ ≥ 1 / q` written without the division (so `|Γ_in|, |Γ_out| ≤ q ≤ 1` for every
+passive termination, and when `q < 1`, strict `|Γ_in|, |Γ_out| < 1`, plus `μ, μ′ > 1` whenever the
+denominators are nonzero, e.g. `S₁₂ S₂₁ ≠ 0`). -/
 structure StableWithin (q : ℝ) (S : Matrix (Fin 2) (Fin 2) ℂ) : Prop where
+  /-- The margin is passive: `q ≤ 1` (so `|Γ_in|, |Γ_out| ≤ q ≤ 1`). -/
+  q_le_one : q ≤ 1
   /-- `|S₁₁| < 1`. -/
   norm_s11_lt : ‖S 0 0‖ < 1
   /-- `|S₂₂| < 1`. -/
@@ -346,31 +351,35 @@ private theorem add_le_of_sq {x y e p m : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (hx
     (sq_le_sq₀ (by positivity) hR).1 (by nlinarith)
   exact (sq_le_sq₀ (by positivity) hm).1 (by nlinarith)
 
-/-- The margin test of one port: with `m = q (1 - h)`, `0 < 1 - h`, `0 ≤ q`, `0 ≤ m² - e - p`
-and `4 e p ≤ (m² - e - p)²`. -/
+/-- The margin test of one port: with `m = q (1 - h)`, `0 < 1 - h`, `0 ≤ q ≤ 1`,
+`0 ≤ m² - e - p` and `4 e p ≤ (m² - e - p)²`. Requiring `q ≤ 1` ensures passive reflections
+(`|Γ_in|, |Γ_out| ≤ q ≤ 1`); `q < 1` gives strict `< 1`, and `μ, μ′ > 1` whenever the denominators
+are nonzero (e.g. `S₁₂ S₂₁ ≠ 0`). -/
 @[expose] def marginOk (q h e p : ℚ) : Bool :=
-  decide (0 < 1 - h) && decide (0 ≤ q) && decide (0 ≤ (q * (1 - h)) ^ 2 - e - p) &&
+  decide (0 < 1 - h) && decide (0 ≤ q) && decide (q ≤ 1) &&
+    decide (0 ≤ (q * (1 - h)) ^ 2 - e - p) &&
     decide (4 * e * p ≤ ((q * (1 - h)) ^ 2 - e - p) ^ 2)
 
-/-- **The stability check with margin `q`** on a matrix of boxes: with `D` the box of
-`Δ = S₁₁ S₂₂ - S₁₂ S₂₁` and `P` that of `S₁₂ S₂₁`, it decides at each port `i` (the other being
-`j`) that `1 - |S_ii|² > 0` and `|S_jj - Δ conj S_ii| + |S₁₂ S₂₁| ≤ q (1 - |S_ii|²)`, from the
-upper bounds `normSqHi` on the squared moduli (`Cslib.Electrical.TwoPort.marginOk`), exactly
-over `ℚ`. -/
+/-- **The stability check with margin `q ≤ 1`** on a matrix of boxes: with `D` the box of
+`Δ = S₁₁ S₂₂ - S₁₂ S₂₁` and `P` that of `S₁₂ S₂₁`, it decides `0 ≤ q ≤ 1` and, at each port `i`
+(the other being `j`), `1 - |S_ii|² > 0` and `|S_jj - Δ conj S_ii| + |S₁₂ S₂₁| ≤ q (1 - |S_ii|²)`,
+from the upper bounds `normSqHi` on the squared moduli (`Cslib.Electrical.TwoPort.marginOk`),
+exactly over `ℚ`. Values `q < 1` certify strict `|Γ_in|, |Γ_out| < 1`, and `μ, μ′ > 1` whenever
+the denominators are nonzero (e.g. `S₁₂ S₂₁ ≠ 0`). -/
 @[expose] def stabilityCheck (q : ℚ) (B : Matrix (Fin 2) (Fin 2) ComplexBox) : Bool :=
   let D := B 0 0 * B 1 1 + -(B 0 1 * B 1 0)
   let p := (B 0 1 * B 1 0).normSqHi
   marginOk q (B 0 0).normSqHi (B 1 1 + -(D * (B 0 0).conj)).normSqHi p &&
     marginOk q (B 1 1).normSqHi (B 0 0 + -(D * (B 1 1).conj)).normSqHi p
 
-/-- One port of `stabilityCheck`: the decided inequalities give the margin for every point of the
-boxes. -/
+/-- One port of `stabilityCheck`: the decided inequalities give `q ≤ 1` and the margin for every
+point of the boxes. -/
 private theorem port_sound {a c d p : ComplexBox} {x y δ b : ℂ} {q : ℚ} (hx : a.Mem x)
     (hy : c.Mem y) (hδ : d.Mem δ) (hb : p.Mem b)
     (h : marginOk q c.normSqHi (a + -(d * c.conj)).normSqHi p.normSqHi = true) :
-    ‖y‖ < 1 ∧ ‖x - δ * conj y‖ + ‖b‖ ≤ q * (1 - ‖y‖ ^ 2) := by
+    (q : ℝ) ≤ 1 ∧ ‖y‖ < 1 ∧ ‖x - δ * conj y‖ + ‖b‖ ≤ q * (1 - ‖y‖ ^ 2) := by
   simp only [marginOk, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨h1, hq⟩, hR⟩, h4⟩ := h
+  obtain ⟨⟨⟨⟨h1, hq⟩, hq1⟩, hR⟩, h4⟩ := h
   have hy2 := hy.normSq_mem.2
   have hE := (hx.add (hδ.mul hy.conj).neg).normSq_mem.2
   rw [← sub_eq_add_neg] at hE
@@ -384,7 +393,7 @@ private theorem port_sound {a c d p : ComplexBox} {x y δ b : ℂ} {q : ℚ} (hx
   push_cast at hR' h4'
   have hsum := add_le_of_sq (norm_nonneg _) (norm_nonneg _) hE hb.normSq_mem.2
     (mul_nonneg hq' h1'.le) hR' h4'
-  refine ⟨by nlinarith [norm_nonneg y], hsum.trans ?_⟩
+  refine ⟨by exact_mod_cast hq1, by nlinarith [norm_nonneg y], hsum.trans ?_⟩
   exact mul_le_mul_of_nonneg_left (by linarith) hq'
 
 /-- The box of `Δ` contains `det S`. -/
@@ -394,18 +403,19 @@ private theorem mem_det {B : Matrix (Fin 2) (Fin 2) ComplexBox} {S : Matrix (Fin
   exact ((hS 0 0).mul (hS 1 1)).add ((hS 0 1).mul (hS 1 0)).neg
 
 /-- **Soundness of the stability check**: every matrix in the boxes is unconditionally stable
-with margin `q`. -/
+with margin `q ≤ 1` (strictly so when `q < 1`). -/
 theorem stableWithin_of_stabilityCheck {q : ℚ} {B : Matrix (Fin 2) (Fin 2) ComplexBox}
     (h : stabilityCheck q B = true) {S : Matrix (Fin 2) (Fin 2) ℂ}
     (hS : ComplexBox.MemMatrix B S) : StableWithin q S := by
   simp only [stabilityCheck, Bool.and_eq_true] at h
   have hP := (hS 0 1).mul (hS 1 0)
-  obtain ⟨a1, a2⟩ := port_sound (hS 1 1) (hS 0 0) (mem_det hS) hP h.1
-  obtain ⟨b1, b2⟩ := port_sound (hS 0 0) (hS 1 1) (mem_det hS) hP h.2
-  exact ⟨a1, b1, a2, b2⟩
+  obtain ⟨hq1, a1, a2⟩ := port_sound (hS 1 1) (hS 0 0) (mem_det hS) hP h.1
+  obtain ⟨-, b1, b2⟩ := port_sound (hS 0 0) (hS 1 1) (mem_det hS) hP h.2
+  exact ⟨hq1, a1, b1, a2, b2⟩
 
 /-- **Between two points**: if the check passes on the hulls of the boxes of two points, every
-real/imaginary linear interpolant between them is unconditionally stable with margin `q`. -/
+real/imaginary linear interpolant between them is unconditionally stable with margin `q ≤ 1`
+(strictly so when `q < 1`). -/
 theorem stableWithin_riInterp_of_stabilityCheck {q : ℚ}
     {B₀ B₁ : Matrix (Fin 2) (Fin 2) ComplexBox}
     (h : stabilityCheck q (Matrix.of fun i j => (B₀ i j).hull (B₁ i j)) = true)
@@ -459,6 +469,24 @@ theorem lt_norm_terminate_of_unstableLoad {B : Matrix (Fin 2) (Fin 2) ComplexBox
       ring
     rw [e, norm_div, one_lt_div (norm_pos_iff.2 hne)]
     exact hlt
+
+/-- Negative witness: `q > 1` is rejected by `stabilityCheck` and `StableWithin`, even when the
+margin inequality holds for `q = 2` on the unstable matrix `!![0, 2; 1, 0]`. -/
+private example :
+    let B : Matrix (Fin 2) (Fin 2) ComplexBox :=
+      !![⟨0, 0, 0, 0⟩, ⟨2, 2, 0, 0⟩; ⟨1, 1, 0, 0⟩, ⟨0, 0, 0, 0⟩]
+    stabilityCheck 2 B = false ∧ unstableLoad B 1 = true := by
+  decide +kernel
+
+private example : ¬ StableWithin 2 (!![0, 2; 1, 0] : Matrix (Fin 2) (Fin 2) ℂ) := fun h => by
+  linarith [h.q_le_one]
+
+/-- Positive witness: a symmetric attenuator `!![0, 1/2; 1/2, 0]` passes at margin `q = 1/4`. -/
+private example :
+    let B : Matrix (Fin 2) (Fin 2) ComplexBox :=
+      !![⟨0, 0, 0, 0⟩, ⟨1 / 2, 1 / 2, 0, 0⟩; ⟨1 / 2, 1 / 2, 0, 0⟩, ⟨0, 0, 0, 0⟩]
+    stabilityCheck (1 / 4) B = true := by
+  decide +kernel
 
 end TwoPort
 

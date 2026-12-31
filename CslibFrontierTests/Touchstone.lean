@@ -368,6 +368,11 @@ theorem osc_unstable :
     1 < ‖TwoPort.terminate (oscFile.sParam 0) (toComplex ⟨4 / 5, 3 / 5⟩)‖ :=
   (TwoPort.lt_norm_terminate_of_unstableLoad osc_checks.2 (File.memMatrix_boxes _ _ _)).2
 
+/-- In particular, `oscFile.sParam 0` is not unconditionally stable at any margin `q`. -/
+theorem osc_not_stableWithin (q : ℝ) : ¬ TwoPort.StableWithin q (oscFile.sParam 0) := fun h => by
+  have hu := TwoPort.lt_norm_terminate_of_unstableLoad osc_checks.2 (File.memMatrix_boxes _ _ _)
+  linarith [h.norm_terminate_le hu.1, h.q_le_one, hu.2]
+
 /-! ### The format -/
 
 /-- Comments, case, an option word attached to `#`, a leading `.`, and reordered options. -/

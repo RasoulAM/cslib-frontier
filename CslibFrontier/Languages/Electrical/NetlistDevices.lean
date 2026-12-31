@@ -48,9 +48,12 @@ relative to the models the netlist carries, the same trust as a SPICE simulation
 
 Model and device lines may appear anywhere before `.end`; the other lines form a linear netlist
 read exactly as by `Cslib.Electrical.Text.parse` (or `parseHier`), so its probes can name only
-its own nodes and elements. In the hierarchical reader, model and device lines are read at the
-top level and in included files; inside a `.subckt` definition they are rejected (by the linear
-reader, as unsupported lines). Device names must differ, up to case, from each other and from
+its own nodes and elements. In the hierarchical reader (`Cslib.Electrical.Text.parseHierDevices`),
+model and device lines are read at the top level and in included files; inside a `.subckt`
+definition they are rejected (by the linear reader, as unsupported lines). When the top level
+contains a subcircuit call (`X`), top-level device names and terminal nodes may not contain `.`
+(matching `Cslib.Electrical.Text.checkDeck`), preventing top-level devices from capturing qualified
+internal subcircuit nodes `Xname.n`. Device names must differ, up to case, from each other and from
 the linear elements' names, and all node names must be distinct up to case.
 
 **Nodes.** The nodes of the linear netlist keep their numbers; the nodes that only devices name
@@ -72,6 +75,9 @@ default `27 °C`, which is also the parameters' nominal temperature) and the sim
 * `Cslib.Electrical.Text.parseDevices_printDevices`: the round trip.
 * `Cslib.Electrical.Text.parseDevices_eq_parse`: on a text without model and device lines,
   `parseDevices` is `parse`.
+* `Cslib.Electrical.Text.devices_dotFree_of_parseHierDevices`: re-exported from
+  `CslibFrontier.Languages.Electrical.NetlistDevices.Core`; certifies top-level device dot-hygiene
+  whenever the hierarchical deck contains a top-level subcircuit call.
 
 ## References
 
@@ -460,5 +466,35 @@ theorem parseDevices_eq_parse (s : String)
   cases parse s <;> simp [readDevices, devCards, checkDevices, Except.map]
 
 end RoundTrip
+
+/-- Applying `devices_dotFree_of_parseHierDevices` and `qualNode_ne_dotFree` to a hierarchical
+netlist with a subcircuit call certifies that no top-level device node can equal an internal
+qualified node `X1.mid`. -/
+private example :
+    let s := "title\n.model md d\n.subckt s a\nR1 a mid 1k\nR2 mid 0 1k\n.ends\n\
+      X1 in s\nD1 in 0 md\n.end\n"
+    ∃ P : ParsedDeviceNetlist, parseHierDevices [] s = .ok P ∧
+      ∀ c ∈ P.devices, ∀ n ∈ c.nodes, n ≠ "X1".toList ++ '.' :: "mid".toList := by
+  intro s
+  cases hP : parseHierDevices [] s with
+  | error e =>
+    have hok : (parseHierDevices [] s).toBool = true := by decide +kernel
+    simp [hP, Except.toBool] at hok
+  | ok P =>
+    refine ⟨P, rfl, ?_⟩
+    obtain ⟨ls, hs, d, hinc, hh, hg, hdf⟩ := devices_dotFree_of_parseHierDevices hP
+    simp only [List.map_nil, List.length_nil] at hinc
+    have hinst : d.top.any HItem.isInst = true := by
+      have hbool : (match expandIncludes ([] : List (List Char)) 0 []
+          (lines s.toList).tail with
+        | .ok ls' => match hcards ((splitDev false ls').2.map mapGnd) with
+          | .ok hs' => match group none hs' with
+            | .ok d' => d'.top.any HItem.isInst
+            | .error _ => false
+          | .error _ => false
+        | .error _ => false) = true := by decide +kernel
+      simp only [hinc, hh, hg] at hbool
+      exact hbool
+    exact fun c hc n hn => qualNode_ne_dotFree ((hdf hinst c hc).2 n hn) _ _
 
 end Cslib.Electrical.Text

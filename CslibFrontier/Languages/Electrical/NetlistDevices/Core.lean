@@ -56,6 +56,11 @@ modelled (nominal `27 °C`, `GMIN = 10⁻¹²`).
 * `Cslib.Electrical.Text.ParsedDeviceNetlist.devicesOf`,
   `Cslib.Electrical.Text.ParsedDeviceNetlist.circuit`: resolved devices and nonlinear circuit.
 
+## Main statements
+
+* `Cslib.Electrical.Text.devices_dotFree_of_parseHierDevices`: when the grouped top-level linear
+  deck has a subcircuit call, every parsed top-level device name and terminal node is dot-free.
+
 ## References
 
 * [Vogt2026]: H. Vogt, G. Atkinson, D. Warning, P. Nenzi, *Ngspice User's Manual, Version 46*,
@@ -368,6 +373,43 @@ matching `Cslib.Electrical.Text.checkDeck`. -/
                 .error "`.` in a name of a netlist with subcircuit calls"
               else .ok P
 
+/-- **Hierarchical device dot-hygiene**: whenever `parseHierDevices` succeeds, its parsed
+top-level linear deck `d` satisfies that if `d` contains a subcircuit call (`X`), every top-level
+device name and terminal node is dot-free (so by `Cslib.Electrical.Text.qualNode_ne_dotFree`, no
+top-level device node can capture a qualified internal node `x.m` of a subcircuit instance). -/
+theorem devices_dotFree_of_parseHierDevices {files : List (List Char × String)} {s : String}
+    {P : ParsedDeviceNetlist} (hP : parseHierDevices files s = .ok P) :
+    ∃ ls hs d,
+      expandIncludes (files.map (·.1)) files.length files (lines s.toList).tail = .ok ls ∧
+      hcards ((splitDev false ls).2.map mapGnd) = .ok hs ∧
+      group none hs = .ok d ∧
+      (d.top.any HItem.isInst = true →
+        ∀ c ∈ P.devices, isDotFree c.name = true ∧ ∀ n ∈ c.nodes, isDotFree n = true) := by
+  unfold parseHierDevices at hP
+  rcases hinc : expandIncludes (files.map (·.1)) files.length files (lines s.toList).tail with
+    e | ls
+  · simp [hinc] at hP
+  rcases hh : hcards ((splitDev false ls).2.map mapGnd) with e | hs
+  · simp [hinc, hh] at hP
+  rcases hg : group none hs with e | d
+  · simp [hinc, hh, hg] at hP
+  refine ⟨ls, hs, d, hinc, hh, hg, fun hinst => ?_⟩
+  simp only [hinc, hh, hg] at hP
+  rcases hc : checkDeck d with e | u
+  · simp [hc] at hP
+  rcases hexp : expand (d.defs.map (lower ·.name)) (d.defs.length + 1) d.defs Env.top d.top with
+    e | cs
+  · simp [hc, hexp] at hP
+  rcases hrd : readDevices (resolve cs) ((splitDev false ls).1.map mapDevGnd) with e | Q
+  · simp [hc, hexp, hrd] at hP
+  simp only [hc, hexp, hrd, hinst, Bool.true_and] at hP
+  by_cases hall : Q.devices.all (fun c => isDotFree c.name && c.nodes.all isDotFree) = true
+  · simp only [hall, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at hP
+    subst hP
+    intro c hcQ
+    simpa only [Bool.and_eq_true, List.all_eq_true] using List.all_eq_true.1 hall c hcQ
+  · simp [hall] at hP
+
 /-! ### The circuit -/
 
 namespace ParsedDeviceNetlist
@@ -479,6 +521,28 @@ private example :
 private example :
     (parseHierDevices []
       "t\n.model dm d\n.subckt s a\nR1 a p 100\n.ends\nD.1 a.b 0 dm\n.end\n").toBool = true := by
+  decide +kernel
+
+/-- Negative witnesses matching subcircuit internal-node capture and dotted device names. -/
+private example :
+    (match parseHierDevices []
+      "title\n.model md d\n.subckt s a\nR1 a mid 1k\nR2 mid 0 1k\n.ends\n\
+      X1 in s\nD1 X1.mid 0 md\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true ∧
+    (match parseHierDevices []
+      "title\n.model md d\n.subckt s a\nR1 a mid 1k\nR2 mid 0 1k\n.ends\n\
+      X1 in s\nD1.a in 0 md\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+/-- Positive witness: an `X` line inside an uncalled `.subckt` does not trigger top-level
+dot rejection on `D.1 a.b 0 dm`. -/
+private example :
+    (parseHierDevices []
+      "t\n.model dm d\n.subckt inner a\nR1 a p 100\n.ends\n\
+      .subckt outer a\nX2 a inner\n.ends\nD.1 a.b 0 dm\n.end\n").toBool = true := by
   decide +kernel
 
 end Cslib.Electrical.Text
