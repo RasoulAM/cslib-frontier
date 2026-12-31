@@ -370,7 +370,8 @@ Here is the tree, with the reduction for each edge and the completeness theorem 
   arcs ({name}`polyTimeReducible_VertexCover_FeedbackVertexSet`,
   {name}`FeedbackVertexSet_npComplete`), which reduces to feedback arc set by splitting every
   vertex into an arc ({name}`polyTimeReducible_FeedbackVertexSet_FeedbackArcSet`,
-  {name}`FeedbackArcSet_npComplete`).
+  {name}`FeedbackArcSet_npComplete`). See which approximation guarantees survive the
+  {ref "vertex-cover-gap"}[reduction from vertex cover].
 * Vertex cover reduces to dominating set through a hub adjacent to a copy of every vertex, a
   pendant on the hub, and a vertex for every edge adjacent to the copies of its endpoints
   ({name}`polyTimeReducible_VertexCover_DominatingSet`, {name}`DominatingSet_npComplete`).

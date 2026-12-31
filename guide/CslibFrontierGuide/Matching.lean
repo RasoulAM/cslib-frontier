@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: OpenAI
 -/
 import VersoManual
+import Mathlib.Tactic.NormNum
+import CslibFrontier.Computability.Complexity.Problems.FeedbackVertexSetGap
 import CslibFrontier.Computability.Complexity.Problems.Graph.Matching.Endpoint
 import CslibFrontier.Computability.Complexity.Problems.VertexCover.Approximation
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Crown
@@ -143,6 +145,8 @@ Here are both orders from the
 These imports and namespaces let you try the examples on their own.
 
 ```
+import Mathlib.Tactic.NormNum
+import CslibFrontier.Computability.Complexity.Problems.FeedbackVertexSetGap
 import CslibFrontier.Computability.Complexity.Problems.Graph.Matching.Endpoint
 import CslibFrontier.Computability.Complexity.Problems.VertexCover.Approximation
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.GallaiMilgramGallaiRoyRobbinsAndKonig.GallaiKonig
@@ -184,7 +188,8 @@ two. Returning two proves that two suffice. The key step is checking that reorde
 edges leaves adjacency unchanged, so both bounds apply to the same graph.
 
 ```lean
-example : path4.vertexCoverNum = 2 ∧ path4Mid.vertexCoverNum = 2 := by
+theorem path4_optima :
+    path4.vertexCoverNum = 2 ∧ path4Mid.vertexCoverNum = 2 := by
   have same : path4.toSimpleGraph = path4Mid.toSimpleGraph := by
     ext u v
     simp only [Graph.toSimpleGraph_adj, path4, path4Mid, List.mem_cons]
@@ -242,3 +247,123 @@ For the unrestricted decision problem, see the {ref "catalogue"}[NP-completeness
 There the target means *exactly* `k` declared vertices. A smaller cover can be padded only
 when there are at least `k` distinct declared names
 ({name}`Cslib.Complexity.mem_VertexCover_iff_vertexCoverNum_le`).
+What can the returned list tell you about a budget? Try the
+{ref "vertex-cover-gap"}[factor-two gap].
+
+# Can a factor-two approximation decide a factor-two gap?
+%%%
+tag := "vertex-cover-gap"
+%%%
+
+Can you tell whether one vertex suffices or at least two are needed? The list returned
+by the {ref "matching-vertex-cover"}[matching scan] can be identical in both cases.
+Try these two graphs on the same four vertices. Scan the edge from `1` to `2` first.
+
+* Keep only that edge. The scan returns `[1, 2]`. Vertex `1` alone would do.
+* Restore the outer edges of the path. The scan still returns `[1, 2]`. Now the two
+  disjoint outer edges force every cover to have at least two vertices.
+
+These inputs land on opposite sides of {name}`GapVertexCover` at ratio two. A *promise*
+specifies the cases in which the answer matters. For budget `k` and ratio `r`, answer yes
+if the minimum is at most `k`. Answer no if the minimum is at least `r * k` and
+`k < r * k`. That last condition matters at budget zero. A positive minimum is
+then outside the promise.
+
+Here Lean checks the identical output and the two promise memberships. The first graph
+has a one-vertex cover. For the second we reuse the path calculation.
+
+```lean
+def middleEdge : Graph := ⟨path4Mid.vertices, [(1, 2)]⟩
+
+example :
+    approxCover middleEdge = approxCover path4Mid ∧
+    (⟨middleEdge, 1⟩ : VertexCoverInstance) ∈ (GapVertexCover 2).yes ∧
+    (⟨path4Mid, 1⟩ : VertexCoverInstance) ∈ (GapVertexCover 2).no := by
+  refine ⟨by decide +kernel, ?_, ?_⟩
+  · rw [mem_yes_GapVertexCover_iff, mem_VertexCover_iff_mk]
+    refine ⟨{1}, by simp [middleEdge, path4Mid], ?_, by decide⟩
+    intro u _ v _ h
+    simp only [Graph.toSimpleGraph_adj, middleEdge, List.mem_singleton,
+      Prod.mk.injEq, Finset.mem_singleton] at h ⊢
+    tauto
+  · norm_num [GapVertexCover, PromiseProblem.mem_no_gapMin, path4_optima.2]
+```
+
+*Change one inequality.* Suppose the no case requires *more than* twice the budget.
+Now the length alone suffices. In the yes case the scan returns at most `2 * k`
+vertices. In the no case even the best cover needs more. This test works
+for any ratio strictly larger than two on promised inputs.
+
+```lean
+example (G : Graph) (k : ℕ)
+    (promise : G.vertexCoverNum ≤ k ∨ 2 * k < G.vertexCoverNum) :
+    (approxCover G).length ≤ 2 * k ↔ G.vertexCoverNum ≤ k := by
+  have lower := vertexCoverNum_le_of_mem_VertexCover
+    (approxCover_mem_VertexCover G)
+  have upper := length_approxCover_le_two_mul_vertexCoverNum G
+  omega
+```
+
+## Which guarantees survive a reduction?
+
+Compare [minimum vertex cover][vc-entry] and [minimum feedback vertex set][fvs-entry]
+in the *Compendium of NP Optimization Problems*, edited by Pierluigi Crescenzi and
+Viggo Kann. The second problem asks for the fewest vertices whose deletion breaks
+every directed cycle. How much does that change our example?
+
+Replace each undirected edge with two opposite arcs. An uncovered edge leaves a
+directed cycle of length two. Conversely, deleting a cover leaves no arcs at all.
+The feasible sets of declared vertices and their sizes agree exactly. The
+path now has three two-cycles. Deleting `1, 2` breaks them all. Delete only `1`
+and the cycle between `2` and `3` survives.
+
+[Karp, p. 98][karp-map] gives this construction. He credits Cornell’s Algorithms
+Seminar [on p. 100][karp-credit]. In Frontier, {name}`bidirect` drops loops and
+{name}`dirAdj_bidirect` requires both endpoints to be declared. The next proof
+uses the correspondence for every deletion set
+({name}`isDirAcyclic_deleteVerts_bidirect_iff`) and equality of the minima
+({name}`Graph.feedbackVertexSetNum_bidirect`). It certifies the actual list
+returned by the scan on the original graph.
+
+```lean
+example (G : Graph) :
+    (∀ v ∈ (approxCover G).toFinset, v ∈ (bidirect G).vertices) ∧
+    ((bidirect G).deleteVerts (approxCover G).toFinset).IsDirAcyclic ∧
+    (approxCover G).toFinset.card ≤ 2 * (bidirect G).feedbackVertexSetNum := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro v hv
+    exact mem_vertices_of_mem_approxCover (G := G) (List.mem_toFinset.mp hv)
+  · apply isDirAcyclic_deleteVerts_bidirect_iff.mpr
+    intro u hu v hv huv
+    exact (isCover_approxCover G u hu v hv huv).imp
+      List.mem_toFinset.mpr List.mem_toFinset.mpr
+  · rw [Graph.feedbackVertexSetNum_bidirect,
+      List.toFinset_card_of_nodup (nodup_approxCover G)]
+    exact length_approxCover_le_two_mul_vertexCoverNum G
+```
+
+This gives a factor of two on graphs produced this way. Forgetting directions
+on an arbitrary digraph can fail even on a single arc between distinct vertices.
+The arc needs no deletion, while the undirected edge needs a cover of size one.
+
+We can also read the proof backwards. A solver with a fixed approximation factor
+for directed feedback vertex set gives the same factor for vertex cover.
+Build the two-way arcs in polynomial time ({name}`computableInPolyTime_bidirect`),
+run that algorithm and return its vertices unchanged. Both the solution cost
+and the minimum stay the same.
+
+*Which budget travels with the graph?* For the gap problem the polynomial-time map
+({name}`computableInPolyTime_toGapFeedbackVertexSet`) keeps `k` and preserves both
+promise sides at every ratio ({name}`mapsTo_toGapFeedbackVertexSet`). For example,
+the two graphs above still give opposite answers after the transformation.
+
+Try a budget of five on our four vertices. An at-most-five cover exists. The vertex cover
+{ref "catalogue"}[decision problem] in Frontier asks for *exactly* five distinct
+declared vertices, which is impossible. For such oversized targets the decision
+map {name}`toFeedbackVertexSet` instead outputs a self-loop with budget zero.
+It takes one deletion to break that cycle.
+
+[vc-entry]: https://www.csc.kth.se/tcs/compendium/node10.html
+[fvs-entry]: https://www.csc.kth.se/tcs/compendium/node19.html
+[karp-map]: https://www.cs.umd.edu/~gasarch/BLOGPAPERS/Karp.pdf#page=18
+[karp-credit]: https://www.cs.umd.edu/~gasarch/BLOGPAPERS/Karp.pdf#page=20
