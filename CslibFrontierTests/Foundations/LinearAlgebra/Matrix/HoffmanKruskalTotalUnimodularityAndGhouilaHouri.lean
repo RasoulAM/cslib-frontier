@@ -204,7 +204,7 @@ example :
     (∀ (l u c d : Fin 2 → ℤ) (x : Fin 2 → ℚ),
       IsBoxPolyhedronExtremePt tuBoxMat l u c d x → IsIntegralVec x) ∧
     (∃ z : Fin 2 → ℤ,
-      inRatBoxPolyhedron tuBoxMat ![0, 0] ![1, 1] ![1, 0] ![2, 1] (fun j => (z j : ℚ))) := by
+      inBoxPolyhedron tuBoxMat ![0, 0] ![1, 1] ![1, 0] ![2, 1] (fun j => (z j : ℚ))) := by
   have hk := hoffman_kruskal_integral_polyhedra_iff tuBoxMat
   refine ⟨hk.left.mp tuBoxMat_tu, hk.right.left.mp tuBoxMat_tu,
     hk.right.right tuBoxMat_tu ![0, 0] ![1, 1] ![1, 0] ![2, 1] ?_⟩

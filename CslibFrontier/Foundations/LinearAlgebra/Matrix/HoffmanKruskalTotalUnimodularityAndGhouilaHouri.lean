@@ -27,8 +27,8 @@ instances); all 7 main theorems depend only on `[propext, Classical.choice, Quot
   closure algebra, and involutive `±1` Gaussian/Schur pivot invariance (`tuPivot`,
   `det_cons_tuPivot`, `isTotallyUnimodular_closure_and_pivot`).
 * `CslibFrontier.Foundations.LinearAlgebra.Matrix.TotalUnimodularity.HoffmanKruskal`: standard and
-  two-sided rational box polyhedra (`inRatPolyhedron`, `IsPolyhedronExtremePt`,
-  `inRatBoxPolyhedron`, `IsBoxPolyhedronExtremePt`, `IsIntegralVec`) and A. J. Hoffman and
+  two-sided box polyhedra over `ℚ` (`inRatPolyhedron`, `IsPolyhedronExtremePt`,
+  `inBoxPolyhedron`, `IsBoxPolyhedronExtremePt`, `IsIntegralVec`) and A. J. Hoffman and
   J. B. Kruskal's (1956) / A. F. Veinott and G. B. Dantzig's (1968) integral polyhedra theorem
   (`hoffman_kruskal_integral_polyhedra_iff`).
 * `CslibFrontier.Foundations.LinearAlgebra.Matrix.TotalUnimodularity.GhouilaHouriCamion`:

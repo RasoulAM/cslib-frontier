@@ -115,7 +115,7 @@ private theorem ghouila_houri_row_fwd {m n : ℕ} {A : Matrix (Fin m) (Fin n) �
   let σ : Fin n → ℤ := fun j => ∑ a : Fin R.card, B j a
   let c : Fin n → ℤ := fun j => σ j / 2
   let d : Fin n → ℤ := fun j => σ j / 2 + σ j % 2
-  have hfeas : ∃ y : Fin R.card → ℚ, inRatBoxPolyhedron B (fun _ => 0) (fun _ => 1) c d y := by
+  have hfeas : ∃ y : Fin R.card → ℚ, inBoxPolyhedron B (fun _ => 0) (fun _ => 1) c d y := by
     refine ⟨fun _ => (1 / 2 : ℚ), fun _ => by grind, fun j => ?_⟩
     rw [show (B.map (Int.cast : ℤ → ℚ)).mulVec (fun _ => (1 / 2 : ℚ)) j = (1 / 2 : ℚ) * σ j by
       sum_ring [σ, Matrix.mulVec, dotProduct, Matrix.map_apply, Int.cast_sum]]
