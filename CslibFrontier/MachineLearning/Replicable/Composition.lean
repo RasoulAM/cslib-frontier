@@ -49,7 +49,7 @@ algorithms:
 * `Cslib.MachineLearning.Replicable.iid_map_splitSample`,
   `Cslib.MachineLearning.Replicable.iid_bind_splitSample`,
   `Cslib.MachineLearning.Replicable.iid_bind_piFin_block`: independent block decompositions of
-  `iid` (via `Cslib.Probability.PMF.iid_map_block`).
+  `iid` (via `Cslib.Probability.PMF.iid_map_split`, `iid_bind_split`, and `iid_map_block`).
 * `Cslib.MachineLearning.Replicable.IsReplicableFor.pad`,
   `Cslib.MachineLearning.Replicable.IsAccurateFor.pad`: padding invariance.
 * `Cslib.MachineLearning.Replicable.Algorithm.disagreeProb_seqPair_eq`,
@@ -100,13 +100,8 @@ variable {X : Type u}
 theorem iid_map_splitSample (D : PMF X) (m₁ m₂ : ℕ) :
     (Probability.PMF.iid D (m₁ + m₂)).map (splitSample m₁ m₂) =
       (Probability.PMF.iid D m₁).bind fun S₁ =>
-        (Probability.PMF.iid D m₂).map fun S₂ => (S₁, S₂) := by
-  ext ⟨S₁, S₂⟩
-  change ((Probability.PMF.iid D (m₁ + m₂)).map (splitSampleEquiv m₁ m₂ X)) (S₁, S₂) = _
-  rw [Probability.PMF.map_equiv_apply, Probability.PMF.iid_apply]
-  simp only [splitSampleEquiv, Equiv.coe_fn_symm_mk, Fin.prod_univ_add, Fin.append_left,
-    Fin.append_right]
-  rw [Probability.PMF.bind_map_prodMk_apply, Probability.PMF.iid_apply, Probability.PMF.iid_apply]
+        (Probability.PMF.iid D m₂).map fun S₂ => (S₁, S₂) :=
+  Probability.PMF.iid_map_split D m₁ m₂
 
 /-- Binding `m₁ + m₂` i.i.d. draws along `splitSample m₁ m₂` factors into two independent
 i.i.d. draws of sizes `m₁` and `m₂`. -/
@@ -115,12 +110,8 @@ theorem iid_bind_splitSample {β : Type*} (D : PMF X) (m₁ m₂ : ℕ)
     ((Probability.PMF.iid D (m₁ + m₂)).bind fun S =>
       f (splitSample m₁ m₂ S).1 (splitSample m₁ m₂ S).2) =
       (Probability.PMF.iid D m₁).bind fun S₁ =>
-        (Probability.PMF.iid D m₂).bind fun S₂ => f S₁ S₂ := by
-  have hm := (PMF.bind_map (Probability.PMF.iid D (m₁ + m₂)) (splitSample m₁ m₂)
-    (fun p => f p.1 p.2)).symm
-  dsimp only [Function.comp_def] at hm
-  rw [hm, iid_map_splitSample]
-  simp only [pmf_norm]
+        (Probability.PMF.iid D m₂).bind fun S₂ => f S₁ S₂ :=
+  Probability.PMF.iid_bind_split D m₁ m₂ f
 
 /-- Binding `k * m` i.i.d. draws into a `PMF.piFin` product over `k` blocks of size `m` factors
 into the `PMF.piFin` product of `k` independent `iid D m` binds. -/
