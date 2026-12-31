@@ -57,11 +57,15 @@ indexing are pure code and uncharged).
   `FreeM (LEQuery (WithTop ℤ))`.
 * `Cslib.Query.fredmanAPSP`: APSP via Kleene block recursion with `fredmanMinPlus` and
   comparison-counted matrix addition.
+* `Cslib.Query.minVecQImpl`, `Cslib.Query.fredmanMinPlusImpl`: compiled polynomial-time
+  implementations of `Cslib.Query.minVecQ` and `Cslib.Query.fredmanMinPlus`.
 
 ## Main results
 
 * `Cslib.Query.eval_fredmanMinPlus`, `Cslib.Query.countQueries_fredmanMinPlus_le`
 * `Cslib.Query.isShortestDistances_fredmanAPSP`, `Cslib.Query.countQueries_fredmanAPSP_le`
+* `Cslib.Query.minVecQ_eq_minVecQImpl`, `Cslib.Query.fredmanMinPlus_eq_fredmanMinPlusImpl`:
+  `@[csimp]` equalities wiring the compiled implementations.
 
 ## References
 
@@ -229,6 +233,48 @@ private lemma countQueries_minVecQ_le (oracle : {ι : Type} → LEQuery (WithTop
     simpa [minVecQ, LEQuery.ask, add_comm] using
       Nat.add_le_add_right (countQueries_minVecQ_le oracle fun i : Fin q => v i.succ) 1
 
+private def minVecQGo {q : ℕ} (v : Fin q → MinTropical (WithTop ℤ)) :
+    (k : ℕ) → k ≤ q → MinTropical (WithTop ℤ) →
+      FreeM (LEQuery (WithTop ℤ)) (MinTropical (WithTop ℤ))
+  | 0, _, acc => pure acc
+  | k + 1, hk, acc =>
+    let x := v ⟨k, hk⟩
+    .liftBind (.le (untrop x) (untrop acc)) fun b =>
+      minVecQGo v k (Nat.le_of_succ_le hk) (if b then x else acc)
+
+/-- Right-associated compiled implementation of `Cslib.Query.minVecQ` that indexes `v` directly
+without `Fin.succ` shift-closure chains, evaluates each `v k` once, and avoids left-nested
+`FreeM.bind`. -/
+def minVecQImpl {q : ℕ} (v : Fin q → MinTropical (WithTop ℤ)) :
+    FreeM (LEQuery (WithTop ℤ)) (MinTropical (WithTop ℤ)) :=
+  minVecQGo v q le_rfl 0
+
+private theorem minVecQ_bind_go {q : ℕ} (v : Fin q → MinTropical (WithTop ℤ)) :
+    ∀ (m k : ℕ) (hkm : k + m = q),
+      (minVecQ (fun i : Fin m => v ⟨k + i.val, by omega⟩) >>=
+        minVecQGo v k (by omega)) =
+        minVecQGo v q le_rfl 0
+  | 0, k, hkm => by
+    cases hkm
+    rfl
+  | m + 1, k, hkm => by
+    simp only [minVecQ, LawfulMonad.bind_assoc, LawfulMonad.pure_bind]
+    have h0 : (⟨k + (0 : Fin (m + 1)).val, by omega⟩ : Fin q) = ⟨k, by omega⟩ :=
+      Fin.ext (Nat.add_zero k)
+    have hsucc : (fun i : Fin m => v ⟨k + i.succ.val, by omega⟩) =
+        (fun i : Fin m => v ⟨k + 1 + i.val, by omega⟩) :=
+      funext fun i => congrArg v (Fin.ext (Nat.add_right_comm k i.val 1))
+    rw [h0, hsucc]
+    exact minVecQ_bind_go v m (k + 1) (by omega)
+
+/-- Unconditional `@[csimp]` replacement of `Cslib.Query.minVecQ` by `Cslib.Query.minVecQImpl`. -/
+@[csimp] theorem minVecQ_eq_minVecQImpl : @minVecQ = @minVecQImpl := by
+  funext q v
+  have hfn : (fun i : Fin q => v ⟨0 + i.val, by omega⟩) = v :=
+    funext fun i => congrArg v (Fin.ext (Nat.zero_add i.val))
+  rw [minVecQImpl, ← minVecQ_bind_go v q 0 (Nat.zero_add q), hfn]
+  exact (FreeM.bind_pure (minVecQ v)).symm
+
 /-- Pure zero-comparison rank tournament on block `b` (using the pre-sorted difference lists
 `sorted r s` for `r < s` and finiteness flags `finA, finB`). -/
 @[expose]
@@ -282,6 +328,233 @@ def fredmanMinPlus (n : ℕ)
         if hr : b.val * d + r.val < n then
           A i ⟨b.val * d + r.val, hr⟩ * B ⟨b.val * d + r.val, hr⟩ j
         else 0
+
+private def tagPos {n : ℕ} : Fin n ⊕ Fin n → ℕ
+  | .inl i => i.val
+  | .inr j => n + j.val
+
+private lemma tagPos_lt {n : ℕ} (q : Fin n ⊕ Fin n) : tagPos q < 2 * n := by
+  cases q <;> simp only [tagPos] <;> omega
+
+private def fillRanksGo {n : ℕ} (len : ℕ) :
+    List ((Fin n ⊕ Fin n) × WithTop ℤ) → ℕ → (arr : Array ℕ) → arr.size = 2 * n →
+      { a : Array ℕ // a.size = 2 * n }
+  | [], _, arr, h => ⟨arr, h⟩
+  | (k, _) :: tl, idx, arr, h =>
+    let pos := tagPos k
+    have hpos : pos < arr.size := h.symm ▸ tagPos_lt k
+    let arr' := if arr[pos] == len then arr.set pos idx else arr
+    fillRanksGo len tl (idx + 1) arr' (by
+      dsimp only [arr']
+      split <;> simp [h])
+
+private def rankTable (n : ℕ) (xs : List ((Fin n ⊕ Fin n) × WithTop ℤ)) : Array ℕ :=
+  match xs with
+  | [] => #[]
+  | _ :: _ =>
+    (fillRanksGo xs.length xs 0 (Array.replicate (2 * n) xs.length) Array.size_replicate).val
+
+private lemma fillRanksGo_get {n : ℕ} (len : ℕ) :
+    ∀ (tl : List ((Fin n ⊕ Fin n) × WithTop ℤ)) (idx : ℕ) (_ : idx + tl.length = len)
+      (arr : Array ℕ) (h : arr.size = 2 * n) (q : Fin n ⊕ Fin n),
+      let res := fillRanksGo len tl idx arr h
+      res.val[tagPos q]'(res.property.symm ▸ tagPos_lt q) =
+        if arr[tagPos q]'(h.symm ▸ tagPos_lt q) = len then
+          idx + tl.findIdx (fun x => decide (x.1 = q))
+        else arr[tagPos q]'(h.symm ▸ tagPos_lt q)
+  | [], idx, hlen, arr, h, q => by
+    simp only [fillRanksGo, List.length_nil, Nat.add_zero] at hlen ⊢
+    simp [hlen]
+  | (k, v) :: tl, idx, hlen, arr, h, q => by
+    simp only [fillRanksGo, List.length_cons] at hlen ⊢
+    rw [fillRanksGo_get len tl (idx + 1) (by omega) _ _ q]
+    have hpos_inj : tagPos k = tagPos q ↔ k = q := by
+      rcases k with a | a <;> rcases q with b | b <;>
+        simp only [tagPos, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq, iff_false, Fin.ext_iff]
+      all_goals omega
+    by_cases hkq : k = q
+    · subst hkq
+      by_cases hcur : arr[tagPos k]'(h.symm ▸ tagPos_lt k) = len
+      · simp [hcur, List.findIdx_cons, Nat.ne_of_lt (by omega : idx < len)]
+      · simp [hcur]
+    · have hne : tagPos k ≠ tagPos q := fun he => hkq (hpos_inj.1 he)
+      have hget : (if arr[tagPos k]'(h.symm ▸ tagPos_lt k) == len then
+          arr.set (tagPos k) idx (h.symm ▸ tagPos_lt k) else arr)[tagPos q]'(by
+            split <;> simp only [Array.size_set, h, tagPos_lt]) =
+          arr[tagPos q]'(h.symm ▸ tagPos_lt q) := by
+        split
+        · rw [Array.getElem_set, ite_eq_right hne]
+        · rfl
+      rw [hget, List.findIdx_cons]
+      simp only [decide_eq_true_eq, hkq, ↓reduceIte]
+      split_ifs <;> omega
+
+private lemma rankTable_getD (n : ℕ) (xs : List ((Fin n ⊕ Fin n) × WithTop ℤ))
+    (q : Fin n ⊕ Fin n) :
+    (rankTable n xs).getD (tagPos q) 0 = xs.findIdx (fun x => decide (x.1 = q)) := by
+  cases xs with
+  | nil => simp [rankTable]
+  | cons hd tl =>
+    let res := fillRanksGo (hd :: tl).length (hd :: tl) 0
+      (Array.replicate (2 * n) (hd :: tl).length) Array.size_replicate
+    have hlt : tagPos q < res.val.size := res.property.symm ▸ tagPos_lt q
+    rw [rankTable, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt, Option.getD_some]
+    rw [fillRanksGo_get _ _ 0 (Nat.zero_add _) _ Array.size_replicate q]
+    simp
+
+private lemma tabulate_map {Q : Type → Type} {α β : Type} (g : α → β) :
+    ∀ (n : ℕ) (f : Fin n → FreeM Q α),
+      FreeM.tabulate n (fun i => g <$> f i) = (fun v i => g (v i)) <$> FreeM.tabulate n f
+  | 0, _ => by
+    simp only [FreeM.tabulate, map_pure]
+    congr 1
+    funext i
+    exact i.elim0
+  | n + 1, f => by
+    simp only [FreeM.tabulate, tabulate_map g n, bind_map_left, map_bind, map_pure]
+    congr 1
+    funext a
+    congr 1
+    funext rest
+    congr 1
+    funext i
+    exact Fin.cases rfl (fun _ => rfl) i
+
+private def blockBestIdxRanks {n d : ℕ} (b : ℕ)
+    (finAi : Vector Bool n) (finB : Vector (Vector Bool n) n)
+    (ranks : Vector (Vector (Array ℕ) d) d)
+    (i j : Fin n) : Option (Fin d) :=
+  Fin.foldl d (fun cur r =>
+    if hr : b * d + r.val < n then
+      let kr := b * d + r.val
+      if !finAi[kr] && !finB[kr][j.val] then
+        match cur with
+        | none => some r
+        | some best =>
+          let tbl := ranks[best.val][r.val]
+          if tbl.getD i.val 0 ≤ tbl.getD (n + j.val) 0 then
+            some best
+          else
+            some r
+      else cur
+    else cur) none
+
+private lemma blockBestIdxRanks_eq {n d : ℕ} (b : ℕ)
+    (finA finB : Matrix (Fin n) (Fin n) Bool)
+    (sorted : Matrix (Fin d) (Fin d) (List ((Fin n ⊕ Fin n) × WithTop ℤ))) (i j : Fin n) :
+    blockBestIdxRanks b
+        (Vector.ofFn fun k : Fin n => finA i k)
+        (Vector.ofFn fun k : Fin n => Vector.ofFn fun c : Fin n => finB k c)
+        (Vector.ofFn fun r : Fin d => Vector.ofFn fun s : Fin d => rankTable n (sorted r s))
+        i j =
+      blockBestIdx b finA finB sorted i j := by
+  unfold blockBestIdxRanks blockBestIdx
+  congr 1
+  funext cur r
+  by_cases hr : b * d + r.val < n
+  · simp only [hr, ↓reduceDIte, Vector.getElem_ofFn, Fin.eta]
+    cases cur with
+    | none => rfl
+    | some best =>
+      have hL := rankTable_getD n (sorted best r) (Sum.inl i)
+      have hR := rankTable_getD n (sorted best r) (Sum.inr j)
+      simp only [tagPos] at hL hR
+      simp only [hL, hR]
+  · simp only [hr, ↓reduceDIte]
+
+private def blockRankCell {n d : ℕ}
+    (A B : Matrix (Fin n) (Fin n) (MinTropical (WithTop ℤ)))
+    (finA finB : Matrix (Fin n) (Fin n) Bool) (b : ℕ) (r s : Fin d) :
+    FreeM (LEQuery (WithTop ℤ)) (Array ℕ) :=
+  if r.val < s.val then
+    if hr : b * d + r.val < n then
+      if hs : b * d + s.val < n then
+        rankTable n <$>
+          List.mergeSortM (diffList A B finA finB ⟨b * d + r.val, hr⟩ ⟨b * d + s.val, hs⟩)
+            comparePairLe
+      else pure #[]
+    else pure #[]
+  else pure #[]
+
+/-- Compiled polynomial-time implementation of `Cslib.Query.fredmanMinPlus` using precomputed
+`O(1)` rank tables for block tournaments, right-associated `minVecQImpl`, and
+`Vector`-materialized matrices. -/
+def fredmanMinPlusImpl (n : ℕ)
+    (A B : Matrix (Fin n) (Fin n) (MinTropical (WithTop ℤ))) :
+    FreeM (LEQuery (WithTop ℤ)) (Matrix (Fin n) (Fin n) (MinTropical (WithTop ℤ))) := do
+  let d := fredmanBlockSize n
+  let q := fredmanNumBlocks n
+  let matA := Vector.ofFn fun i : Fin n => Vector.ofFn fun k : Fin n => A i k
+  let matB := Vector.ofFn fun k : Fin n => Vector.ofFn fun j : Fin n => B k j
+  let A' : Matrix (Fin n) (Fin n) (MinTropical (WithTop ℤ)) :=
+    Matrix.of fun i k => matA[i.val][k.val]
+  let B' : Matrix (Fin n) (Fin n) (MinTropical (WithTop ℤ)) :=
+    Matrix.of fun k j => matB[k.val][j.val]
+  let finA ← FreeM.tabulateMatrix n n fun i k => LEQuery.ask ⊤ (untrop matA[i.val][k.val])
+  let finB ← FreeM.tabulateMatrix n n fun k j => LEQuery.ask ⊤ (untrop matB[k.val][j.val])
+  let blockRanks ← FreeM.tabulate q fun b =>
+    FreeM.tabulateMatrix d d fun r s => blockRankCell A' B' finA finB b.val r s
+  let finAVec := Vector.ofFn fun i : Fin n => Vector.ofFn fun k : Fin n => finA i k
+  let finBVec := Vector.ofFn fun k : Fin n => Vector.ofFn fun j : Fin n => finB k j
+  let ranksVec := Vector.ofFn fun b : Fin q =>
+    Vector.ofFn fun r : Fin d => Vector.ofFn fun s : Fin d => blockRanks b r s
+  FreeM.tabulateMatrix n n fun i j =>
+    let finAi := finAVec[i.val]
+    let matAi := matA[i.val]
+    minVecQImpl fun b : Fin q =>
+      match blockBestIdxRanks b.val finAi finBVec ranksVec[b.val] i j with
+      | none => 0
+      | some r =>
+        if hr : b.val * d + r.val < n then
+          matAi[b.val * d + r.val] * matB[b.val * d + r.val][j.val]
+        else 0
+
+/-- Unconditional `@[csimp]` replacement of `Cslib.Query.fredmanMinPlus` by
+`Cslib.Query.fredmanMinPlusImpl`. -/
+@[csimp] theorem fredmanMinPlus_eq_fredmanMinPlusImpl :
+    @fredmanMinPlus = @fredmanMinPlusImpl := by
+  funext n A B
+  rw [fredmanMinPlus, fredmanMinPlusImpl]
+  dsimp only
+  simp only [Vector.getElem_ofFn, Fin.eta]
+  congr 1
+  funext finA
+  congr 1
+  funext finB
+  set d := fredmanBlockSize n
+  set q := fredmanNumBlocks n
+  let cell (b : Fin q) (r s : Fin d) :=
+    if r.val < s.val then
+      if hr : b.val * d + r.val < n then
+        if hs : b.val * d + s.val < n then
+          List.mergeSortM
+            (diffList A B finA finB ⟨b.val * d + r.val, hr⟩ ⟨b.val * d + s.val, hs⟩)
+            comparePairLe
+        else pure []
+      else pure []
+    else pure []
+  have hcell (b : Fin q) (r s : Fin d) :
+      blockRankCell (Matrix.of fun i k => A i k) (Matrix.of fun k j => B k j) finA finB b.val r s =
+        rankTable n <$> cell b r s := by
+    unfold blockRankCell
+    dsimp only [cell]
+    split_ifs <;> rfl
+  have hmat (b : Fin q) :
+      FreeM.tabulateMatrix d d (fun r s => rankTable n <$> cell b r s) =
+        (fun M => Matrix.of fun r s => rankTable n (M r s)) <$>
+          FreeM.tabulateMatrix d d (cell b) := by
+    simp only [FreeM.tabulateMatrix, tabulate_map, ← comp_map]
+    rfl
+  change FreeM.tabulate q (fun b => FreeM.tabulateMatrix d d (fun r s => cell b r s)) >>= _ = _
+  simp only [hcell, hmat, tabulate_map, bind_map_left]
+  congr 1
+  funext blockSorted
+  congr 1
+  funext i j
+  rw [← minVecQ_eq_minVecQImpl]
+  congr 1
+  funext b
+  simp only [Matrix.of_apply, blockBestIdxRanks_eq]
 
 /-- Comparing the sorted positions of `inl i` and `inr j` in the sorted Fredman difference list
 decides whether `A i k₁ * B k₁ j ≤ A i k₂ * B k₂ j` or the reverse. -/
