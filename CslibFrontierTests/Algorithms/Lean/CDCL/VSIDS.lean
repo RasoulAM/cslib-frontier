@@ -34,6 +34,25 @@ example : ((Activity.init 4).bump [2]).pick ⟨#[]⟩ [0, 1, 2, 3] = some 2 := b
 /-- A variable met twice in one analysis is bumped once. -/
 example : ((Activity.init 4).bump [2, 2]).get 2 = ((Activity.init 4).bump [2]).get 2 := by decide
 
+/-- Out-of-range variables are filtered before deduplication, so a huge variable ID does not
+allocate an array sized by the variable number. -/
+example : ((Activity.init 4).bump [8000000]).score = Array.replicate 4 0 ∧
+    ((Activity.init 4).bump [8000000]).inc = 2 ^ 40 + 2 ^ 40 / 19 := by
+  decide +kernel
+
+/-- Out-of-range variables mixed with duplicated in-range variables bump each in-range variable
+once without allocating by variable magnitude. -/
+example : ((Activity.init 4).bump [400000000, 2, 8000000, 2, 1, 400000000]).score =
+    ((Activity.init 4).bump [2, 1]).score := by
+  decide +kernel
+
+/-- `dedupVarsBelow` keeps first occurrences below the bound and skips large out-of-range
+entries, including `bound = 0` and `bound = 1` on lists of length `> 1`. -/
+example : dedupVarsBelow 4 [400000000, 3, 8000000, 1, 3, 4, 1, 0] = [3, 1, 0] ∧
+    dedupVarsBelow 0 [0, 1, 400000000] = [] ∧
+    dedupVarsBelow 1 [400000000, 0, 1, 0] = [0] := by
+  decide +kernel
+
 /-- Decay: a later bump outweighs an earlier one. -/
 example : (((Activity.init 4).bump [1]).bump [3]).pick ⟨#[]⟩ [0, 1, 2, 3] = some 3 := by decide
 
@@ -109,6 +128,44 @@ example : (VarOrder.bump ⟨#[0, 2 ^ 60 - 1, 3, 0], 1⟩ order [1]).1.score = #[
     (VarOrder.pop (VarOrder.bump ⟨#[0, 2 ^ 60 - 1, 3, 0], 1⟩ order [1]).1 ⟨#[]⟩ every 10
       (VarOrder.bump ⟨#[0, 2 ^ 60 - 1, 3, 0], 1⟩ order [1]).2).var = some 1 ∧
     (VarOrder.bump ⟨#[0, 2 ^ 60 - 1, 3, 0], 1⟩ order [1]).2.heap.size = 4 := by
+  decide +kernel
+
+/-- Out-of-range variables in `VarOrder.bump` leave scores, heap, and positions unchanged without
+allocating by variable magnitude. -/
+example : (VarOrder.bump act order [8000000]).1.score = act.score ∧
+    (VarOrder.bump act order [8000000]).2.heap = order.heap ∧
+    (VarOrder.bump act order [8000000]).2.pos = order.pos := by
+  decide +kernel
+
+/-- Mixed out-of-range and repeated variables in `VarOrder.bump` bump each in-range variable once
+and keep the variable order consistent. -/
+example : (VarOrder.pop (VarOrder.bump ⟨#[0, 5, 3, 0], 9⟩ order
+      [400000000, 3, 8000000, 3]).1 ⟨#[]⟩ every 10
+    (VarOrder.bump ⟨#[0, 5, 3, 0], 9⟩ order [400000000, 3, 8000000, 3]).2).var = some 3 ∧
+    (VarOrder.bump ⟨#[0, 5, 3, 0], 9⟩ order [400000000, 3, 8000000, 3]).1.score =
+      #[0, 5, 3, 9] := by
+  decide +kernel
+
+/-- Rescaling still triggers identically when mixed with duplicates and huge out-of-range IDs. -/
+example : (VarOrder.bump ⟨#[0, 2 ^ 60 - 1, 3, 0], 1⟩ order
+      [400000000, 1, 8000000, 1]).1.score = #[0, 2 ^ 40, 0, 0] ∧
+    (VarOrder.bump ⟨#[0, 2 ^ 60 - 1, 3, 0], 1⟩ order
+      [400000000, 1, 8000000, 1]).2.heap.size = 4 := by
+  decide +kernel
+
+/-- Repeated bumps with huge out-of-range variable IDs run in `O(1)` per call without allocating by
+variable magnitude. -/
+private def repeatOutOfRangeBumps (n : ℕ) : Activity × VarOrder :=
+  let rec go : ℕ → Activity → VarOrder → Activity × VarOrder
+    | 0, A, H => (A, H)
+    | k + 1, A, H =>
+      let A' := A.bump [400000000, 8000000]
+      let r := VarOrder.bump A' H [8000000, 400000000]
+      go k r.1 r.2
+  go n (Activity.init 4) ((VarOrder.empty 4).addAll (Activity.init 4) [0, 1, 2, 3])
+
+example : (repeatOutOfRangeBumps 100).1.score = Array.replicate 4 0 ∧
+    (repeatOutOfRangeBumps 100).2.heap.size = 4 := by
   decide +kernel
 
 /-- Putting back the variables `0` and `1` after popping `1` inserts `1` only. -/

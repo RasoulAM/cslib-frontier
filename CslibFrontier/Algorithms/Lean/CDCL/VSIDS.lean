@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Algorithms.Lean.CDCL.Assign
 public import CslibFrontier.Algorithms.Lean.CDCL.Heap
 public import Mathlib.Data.List.MinMax
+import Std.Data.TreeSet.Lemmas
 
 /-! # VSIDS: variable activities for the CDCL solver
 
@@ -127,11 +128,27 @@ def Activity.bumpVar (A : Activity) (v : ℕ) : Activity :=
   if score.getD v 0 >>> 60 != 0 then ⟨score.map (· >>> 20), A.inc >>> 20⟩
   else ⟨score, A.inc⟩
 
+/-- **Removing repeated and out-of-range variables** from `vs`, keeping the first occurrence of each
+variable below `bound`. Uses a balanced tree (`Std.TreeSet`) with fast paths for `[]` and `[v]`,
+performing `O(1 + n * log(2 + min(n, bound)))` comparisons and using `O(1 + min(n, bound))` extra
+tree slots (for `n = vs.length`), so allocation scales with retained variables (`≤ min(n, bound)`),
+independent of the magnitude of variable numbers in `vs`. -/
+def dedupVarsBelow (bound : ℕ) : List ℕ → List ℕ
+  | [] => []
+  | [v] => if v < bound then [v] else []
+  | vs =>
+    (vs.foldl (fun (st : Std.TreeSet ℕ × List ℕ) v =>
+      if v < bound then
+        let (seen, acc) := st
+        let (has, seen') := seen.containsThenInsert v
+        if has then (seen', acc) else (seen', v :: acc)
+      else st) (∅, [])).2.reverse
+
 /-- **After a conflict**: bump each variable met by the analysis once, then set the increment to
 `inc + inc / decay`, with integer division (by default `decay = 19`): at most the factor
 `1 + 1 / decay` (`1 / 0.95` by default), and less by the truncation. -/
 def Activity.bump (A : Activity) (vs : List ℕ) (decay : ℕ := 19) : Activity :=
-  let A := (dedupVars vs).foldl Activity.bumpVar A
+  let A := (dedupVarsBelow A.score.size vs).foldl Activity.bumpVar A
   ⟨A.score, A.inc + A.inc / decay⟩
 
 /-- **Bumping each index of `is`**, which has no repetitions, then growing the increment as
@@ -188,10 +205,116 @@ theorem Activity.get_foldl_bumpVar_le {v : ℕ} :
     (Activity.get_foldl_bumpVar_le fun h => hv (.tail _ h)).trans
       (Activity.get_bumpVar_le fun h => hv (h ▸ .head _))
 
+private theorem dedupVarsBelow_foldl_eq (bound : ℕ) :
+    ∀ (vs : List ℕ) (seen : Std.TreeSet ℕ) (acc : List ℕ) (m : Array Bool) (accKey : List ℕ),
+      (∀ x ∈ vs, x < m.size) →
+      (∀ y, y < bound → seen.contains y = m.getD y false) →
+      acc = accKey.filter (fun x => decide (x < bound)) →
+      (vs.foldl (fun (st : Std.TreeSet ℕ × List ℕ) v =>
+        if v < bound then
+          let (seen, acc) := st
+          let (has, seen') := seen.containsThenInsert v
+          if has then (seen', acc) else (seen', v :: acc)
+        else st) (seen, acc)).2.reverse =
+        (dedupKeyGo id vs m accKey).1.filter (fun x => decide (x < bound))
+  | [], _, _, _, _, _, _, hacc => by
+    simp [dedupKeyGo, hacc, List.filter_reverse]
+  | v :: vs, seen, acc, m, accKey, hsize, hseen, hacc => by
+    have hvsize : v < m.size := hsize v List.mem_cons_self
+    have hsize' : ∀ x ∈ vs, x < m.size := fun x hx => hsize x (List.mem_cons_of_mem _ hx)
+    simp only [List.foldl_cons, dedupKeyGo, id]
+    by_cases hvb : v < bound
+    · rw [ite_eq_left hvb, Std.TreeSet.containsThenInsert_fst, Std.TreeSet.containsThenInsert_snd,
+        hseen v hvb]
+      cases hmem : m.getD v false
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        refine dedupVarsBelow_foldl_eq bound vs (seen.insert v) (v :: acc)
+          (m.setIfInBounds v true) (v :: accKey) (fun x hx => by simpa using hsize' x hx)
+          (fun y hy => ?_) (by simp [hacc, hvb])
+        rw [Std.TreeSet.contains_insert, hseen y hy]
+        by_cases hvy : v = y
+        · simp [← hvy, Array.getD_eq_getD_getElem?, hvsize]
+        · simp [Array.getD_eq_getD_getElem?, hvy]
+      · simp only [↓reduceIte]
+        refine dedupVarsBelow_foldl_eq bound vs (seen.insert v) acc m accKey hsize'
+          (fun y hy => ?_) hacc
+        rw [Std.TreeSet.contains_insert, hseen y hy]
+        by_cases hvy : v = y
+        · simp [← hvy, hmem]
+        · simp [hvy]
+    · rw [ite_eq_right hvb]
+      cases hmem : m.getD v false
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        refine dedupVarsBelow_foldl_eq bound vs seen acc (m.setIfInBounds v true) (v :: accKey)
+          (fun x hx => by simpa using hsize' x hx) (fun y hy => ?_) (by simp [hacc, hvb])
+        simpa [Array.getD_eq_getD_getElem?, show v ≠ y from fun h => hvb (h ▸ hy)] using hseen y hy
+      · simp only [↓reduceIte]
+        exact dedupVarsBelow_foldl_eq bound vs seen acc m accKey hsize' hseen hacc
+
+/-- `dedupVarsBelow bound vs` equals `dedupVars vs` filtered to variables strictly below `bound`. -/
+theorem dedupVarsBelow_eq_filter_dedupVars (bound : ℕ) (vs : List ℕ) :
+    dedupVarsBelow bound vs = (dedupVars vs).filter (fun x => decide (x < bound)) := by
+  have hgo : (vs.foldl (fun (st : Std.TreeSet ℕ × List ℕ) v =>
+        if v < bound then
+          let (seen, acc) := st
+          let (has, seen') := seen.containsThenInsert v
+          if has then (seen', acc) else (seen', v :: acc)
+        else st) (∅, [])).2.reverse =
+      (dedupVars vs).filter (fun x => decide (x < bound)) :=
+    dedupVarsBelow_foldl_eq bound vs ∅ []
+      (Array.replicate (vs.foldl (fun a x => max a x) 0 + 1) false) []
+      (fun x hx => by
+        rw [Array.size_replicate]
+        exact Nat.lt_succ_of_le (List.le_max_of_mem (List.mem_cons_of_mem 0 hx)))
+      (fun y _ => by
+        simp only [Std.TreeSet.contains_emptyc, Array.getD_eq_getD_getElem?,
+          Array.getElem?_replicate]
+        split <;> simp) rfl
+  match vs with
+  | [] => simpa [dedupVarsBelow] using hgo
+  | [v] =>
+    rw [dedupVars, dedupKey_of_nodup Function.injective_id (List.nodup_singleton v)]
+    by_cases h : v < bound <;> simp [dedupVarsBelow, h]
+  | _ :: _ :: _ => exact hgo
+
+private theorem modify_of_ge {a : Array ℕ} {v : ℕ} (f : ℕ → ℕ) (hv : a.size ≤ v) :
+    a.modify v f = a :=
+  Array.ext (by simp) fun i hi _ => by simp [Array.getElem_modify, show v ≠ i by omega]
+
+private theorem Activity.size_bumpVar (A : Activity) (v : ℕ) :
+    (A.bumpVar v).score.size = A.score.size := by
+  simp only [Activity.bumpVar]
+  split_ifs <;> simp
+
+private theorem Activity.bumpVar_of_ge {A : Activity} {v : ℕ} (hv : A.score.size ≤ v) :
+    A.bumpVar v = A := by
+  simp [Activity.bumpVar, modify_of_ge _ hv, Array.getD_eq_getD_getElem?, Array.getElem?_eq_none hv]
+
+private theorem Activity.foldl_bumpVar_filter :
+    ∀ (vs : List ℕ) (A : Activity),
+      (vs.filter (fun x => decide (x < A.score.size))).foldl Activity.bumpVar A =
+        vs.foldl Activity.bumpVar A
+  | [], _ => rfl
+  | v :: vs, A => by
+    by_cases hv : v < A.score.size
+    · simp only [List.filter_cons, decide_eq_true hv, ↓reduceIte, List.foldl_cons]
+      simpa only [Activity.size_bumpVar A v] using Activity.foldl_bumpVar_filter vs (A.bumpVar v)
+    · simp only [List.filter_cons, decide_eq_false hv, Bool.false_eq_true, ↓reduceIte,
+        List.foldl_cons, Activity.bumpVar_of_ge (Nat.le_of_not_lt hv)]
+      exact Activity.foldl_bumpVar_filter vs A
+
+/-- `Activity.bump` agrees exactly with folding `Activity.bumpVar` over `dedupVars vs`. -/
+private theorem Activity.bump_eq_dedupVars (A : Activity) (vs : List ℕ) (decay : ℕ) :
+    A.bump vs decay =
+      let A' := (dedupVars vs).foldl Activity.bumpVar A
+      ⟨A'.score, A'.inc + A'.inc / decay⟩ := by
+  simp only [Activity.bump, dedupVarsBelow_eq_filter_dedupVars, Activity.foldl_bumpVar_filter]
+
 /-- **Bumping does not raise the activity of the variables not bumped.** -/
 theorem Activity.get_bump_le {A : Activity} {vs : List ℕ} {d : ℕ} {v : ℕ} (hv : v ∉ vs) :
-    (A.bump vs d).get v ≤ A.get v :=
-  Activity.get_foldl_bumpVar_le fun h => hv ((mem_dedupKey Function.injective_id).1 h)
+    (A.bump vs d).get v ≤ A.get v := by
+  rw [Activity.bump_eq_dedupVars]
+  exact Activity.get_foldl_bumpVar_le fun h => hv ((mem_dedupKey Function.injective_id).1 h)
 
 /-! ### The variable order -/
 
@@ -745,26 +868,71 @@ theorem VarOrder.bumpAll_spec : ∀ (vs : List ℕ) {A : Activity} {H : VarOrder
     have h₁ := VarOrder.bumpVar_spec v hwf hp
     exact h₁.trans (VarOrder.bumpAll_spec vs h₁.wf h₁.pos)
 
+private theorem VarOrder.size_insert_pos (A : Activity) (H : VarOrder) (v : ℕ) :
+    (H.insert A v).pos.size = H.pos.size := by
+  simp only [VarOrder.insert]
+  split_ifs <;> simp [VarOrder.siftUp_size]
+
+private theorem VarOrder.size_bumpVar_pos (A : Activity) (H : VarOrder) (v : ℕ) :
+    (VarOrder.bumpVar A H v).2.pos.size = H.pos.size := by
+  simp only [VarOrder.bumpVar]
+  split_ifs
+  · exact Array.foldl_induction (motive := fun _ (H₀ : VarOrder) => H₀.pos.size = H.pos.size)
+      (by simp [VarOrder.empty]) (fun _ _ h => (VarOrder.size_insert_pos ..).trans h)
+  · simp only [VarOrder.increase]
+    split_ifs <;> simp [VarOrder.siftUp_size]
+
+private theorem VarOrder.bumpVar_of_ge {A : Activity} {H : VarOrder} {v : ℕ}
+    (hA : A.score.size ≤ v) (hH : H.pos.size ≤ v) :
+    VarOrder.bumpVar A H v = (A, H) := by
+  simp [VarOrder.bumpVar, VarOrder.increase, modify_of_ge _ hA, Array.getD_eq_getD_getElem?,
+    Array.getElem?_eq_none hA, Array.getElem?_eq_none hH]
+
+private theorem VarOrder.bumpAll_filter :
+    ∀ (vs : List ℕ) (A : Activity) (H : VarOrder),
+      VarOrder.bumpAll (vs.filter (fun x => decide (x < max A.score.size H.pos.size))) A H =
+        VarOrder.bumpAll vs A H
+  | [], _, _ => rfl
+  | v :: vs, A, H => by
+    by_cases hv : v < max A.score.size H.pos.size
+    · simp only [List.filter_cons, decide_eq_true hv, ↓reduceIte, VarOrder.bumpAll]
+      have hA : (VarOrder.bumpVar A H v).1.score.size = A.score.size :=
+        VarOrder.bumpVar_fst A H v ▸ Activity.size_bumpVar A v
+      simpa only [hA, VarOrder.size_bumpVar_pos A H v] using
+        VarOrder.bumpAll_filter vs (VarOrder.bumpVar A H v).1 (VarOrder.bumpVar A H v).2
+    · have hge : A.score.size ≤ v ∧ H.pos.size ≤ v := by omega
+      simp only [List.filter_cons, decide_eq_false hv, Bool.false_eq_true, ↓reduceIte,
+        VarOrder.bumpAll, VarOrder.bumpVar_of_ge hge.1 hge.2]
+      exact VarOrder.bumpAll_filter vs A H
+
 /-- **After a conflict**: bump each variable met by the analysis once, in the activities and in
 the order, then grow the increment, as `Activity.bump` does. -/
 def VarOrder.bump (A : Activity) (H : VarOrder) (vs : List ℕ) (decay : ℕ := 19) :
     Activity × VarOrder :=
-  let r := VarOrder.bumpAll (dedupVars vs) A H
+  let r := VarOrder.bumpAll (dedupVarsBelow (max A.score.size H.pos.size) vs) A H
   (⟨r.1.score, r.1.inc + r.1.inc / decay⟩, r.2)
+
+/-- `VarOrder.bump` agrees exactly with calling `VarOrder.bumpAll` on `dedupVars vs`. -/
+private theorem VarOrder.bump_eq_dedupVars (A : Activity) (H : VarOrder) (vs : List ℕ)
+    (decay : ℕ) :
+    VarOrder.bump A H vs decay =
+      let r := VarOrder.bumpAll (dedupVars vs) A H
+      (⟨r.1.score, r.1.inc + r.1.inc / decay⟩, r.2) := by
+  simp only [VarOrder.bump, dedupVarsBelow_eq_filter_dedupVars, VarOrder.bumpAll_filter]
 
 theorem VarOrder.bump_fst (A : Activity) (H : VarOrder) (vs : List ℕ) (decay : ℕ) :
     (VarOrder.bump A H vs decay).1 = A.bump vs decay := by
-  simp only [VarOrder.bump, Activity.bump, VarOrder.bumpAll_fst]
+  simp only [VarOrder.bump_eq_dedupVars, Activity.bump_eq_dedupVars, VarOrder.bumpAll_fst]
 
 theorem VarOrder.bump_spec {A : Activity} {H : VarOrder} (vs : List ℕ) (decay : ℕ) (hwf : H.WF A)
     (hp : VarOrder.PosOK H.heap H.pos) :
     VarOrder.Kept H (VarOrder.bump A H vs decay).1 (VarOrder.bump A H vs decay).2 := by
-  have h := VarOrder.bumpAll_spec (dedupVars vs) hwf hp
+  have h := VarOrder.bumpAll_spec (dedupVarsBelow (max A.score.size H.pos.size) vs) hwf hp
   exact ⟨h.wf.congr fun _ _ => rfl, h.pos, h.size, h.mem⟩
 
-/-- **Bumping variables listed once each**: `VarOrder.bump` without removing repetitions, which
-costs an array as large as the greatest variable. The solver bumps the variables met by an
-analysis, which lists each once (`Cslib.Algorithms.Lean.CDCL.Learned.seen_nodup`). -/
+/-- **Bumping variables listed once each**: `VarOrder.bump` without removing repetitions, avoiding
+deduplication overhead. The solver bumps the variables met by an analysis, which lists each once
+(`Cslib.Algorithms.Lean.CDCL.Learned.seen_nodup`). -/
 def VarOrder.bumpDistinct (A : Activity) (H : VarOrder) (vs : List ℕ) (decay : ℕ := 19) :
     Activity × VarOrder :=
   let r := VarOrder.bumpAll vs A H
@@ -772,7 +940,8 @@ def VarOrder.bumpDistinct (A : Activity) (H : VarOrder) (vs : List ℕ) (decay :
 
 theorem VarOrder.bumpDistinct_eq (A : Activity) (H : VarOrder) {vs : List ℕ} (h : vs.Nodup)
     (decay : ℕ) : VarOrder.bumpDistinct A H vs decay = VarOrder.bump A H vs decay := by
-  simp only [VarOrder.bumpDistinct, VarOrder.bump, dedupKey_of_nodup Function.injective_id h]
+  simp only [VarOrder.bumpDistinct, VarOrder.bump_eq_dedupVars, dedupVars,
+    dedupKey_of_nodup Function.injective_id h]
 
 
 /-! #### The invariant and popping -/
