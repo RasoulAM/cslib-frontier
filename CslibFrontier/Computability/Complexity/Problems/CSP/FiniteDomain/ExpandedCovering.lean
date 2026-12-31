@@ -352,7 +352,7 @@ theorem isLocallyNonempty_of_solutionSet_nonempty {d : ℕ} {I : MultiSortedCSP}
 /-! ### Internal helpers: simultaneous domain restriction -/
 
 /-- Well-formedness and domain-set specification of `restrictAllDoms`. -/
-theorem restrictAllDoms_spec {d : ℕ} {I : MultiSortedCSP} (hwf : I.WellFormed d)
+public theorem restrictAllDoms_spec {d : ℕ} {I : MultiSortedCSP} (hwf : I.WellFormed d)
     (D : Fin I.numVars → Set (Fin d)) :
     let R := restrictAllDoms d I D
     R.WellFormed d ∧

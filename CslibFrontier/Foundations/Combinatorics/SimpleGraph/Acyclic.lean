@@ -248,3 +248,13 @@ theorem eq_of_preconnected_parentTree (h0 : p 0 = 0) (hlt : ∀ i, i ≠ 0 → p
 end ParentArray
 
 end SimpleGraph
+
+namespace Cslib.ForMathlib.SimpleGraph.IsTree
+
+/-- On a simple path `Walk.cons huw q` ending at `r` in a tree `hT`, `hT.parent r u = w`. -/
+theorem parent_eq_of_cons {ι : Type*} {T : SimpleGraph ι} (hT : T.IsTree) (r : ι)
+    {u w : ι} {huw : T.Adj u w} {q : T.Walk w r}
+    (hp : (SimpleGraph.Walk.cons huw q).IsPath) : hT.parent r u = w := by
+  rw [SimpleGraph.IsTree.parent, ← hT.eq_pathTo r hp, SimpleGraph.Walk.snd_cons]
+
+end Cslib.ForMathlib.SimpleGraph.IsTree

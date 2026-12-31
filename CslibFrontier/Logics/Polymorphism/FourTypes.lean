@@ -77,6 +77,11 @@ Definitions are provided by `CslibFrontier.Logics.Polymorphism.Absorption.Binary
   binary-absorption-free left factor equals `Set.univ`.
 * `Cslib.Logic.Polymorphism.IdemAlg.zhuk_four_types_of_specialWNU`: four-type structure theorem
   for finite nontrivial special-WNU algebras.
+* `Cslib.Logic.Polymorphism.IdemAlg.central_inter`,
+  `Cslib.Logic.Polymorphism.IdemAlg.common_ternary`,
+  `Cslib.Logic.Polymorphism.IdemAlg.central_image`,
+  `Cslib.Logic.Polymorphism.IdemAlg.step_central_pair`: intersection, common ternary absorption,
+  forward relational image, and pair-intersection stepping for central subuniverses.
 
 ## References
 
@@ -329,6 +334,241 @@ theorem zhuk_four_types_of_specialWNU {α : Type*} [Finite α] {m : ℕ} [NeZero
     obtain ⟨hne, hneU⟩ := hpre hBne hBneU
     exact Or.inl ⟨_, hne, hneU,
       hB.preimage (Quotient.mk hσ.setoid) fun f x => (hσ.quotAlg_op_mk f x).symm⟩
+
+end
+
+/-! ### Central subuniverse intersection, common ternary term, forward image, and pair stepping -/
+
+public section
+
+/-- The full carrier `Set.univ` is a central subuniverse of every idempotent algebra. -/
+theorem central_univ {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) :
+    A.IsCentralSubalg Set.univ :=
+  ⟨⟨1, .var 0, isSubalg_univ A, isSubalg_univ A, Set.Subset.rfl, fun _ _ _ _ => trivial⟩,
+    fun _ h => (h trivial).elim⟩
+
+/-- The intersection of two central subuniverses of an idempotent algebra is central. -/
+theorem central_inter {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {C₁ C₂ : Set α} (h₁ : A.IsCentralSubalg C₁) (h₂ : A.IsCentralSubalg C₂) :
+    A.IsCentralSubalg (C₁ ∩ C₂) := by
+  refine ⟨isAbsorbingIn_inter h₁.1 h₂.1, fun a ha hmem => ?_⟩
+  have hmono {C : Set α} (hsub : C₁ ∩ C₂ ⊆ C) :
+      (a, a) ∈ (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a})) := by
+    refine subgen_subset (isSubalg_subgen (A.prod A) (({a} ×ˢ C) ∪ (C ×ˢ {a}))) ?_ hmem
+    rintro ⟨x, y⟩ (⟨h1, h2⟩ | ⟨h1, h2⟩)
+    · exact mem_subgen (Or.inl ⟨h1, hsub h2⟩)
+    · exact mem_subgen (Or.inr ⟨hsub h1, h2⟩)
+  by_cases ha₁ : a ∈ C₁
+  · exact h₂.2 a (fun ha₂ => ha ⟨ha₁, ha₂⟩) (hmono Set.inter_subset_right)
+  · exact h₁.2 a ha₁ (hmono Set.inter_subset_left)
+
+/-- Any finite intersection of central subuniverses of an idempotent algebra is central. -/
+theorem central_biInter {sig : AlgSig} {α ι : Type*} {A : IdemAlg sig α} (s : Finset ι)
+    {S : ι → Set α} (hS : ∀ i ∈ s, A.IsCentralSubalg (S i)) :
+    A.IsCentralSubalg (⋂ i ∈ s, S i) := by
+  classical
+  refine Finset.induction_on
+    (motive := fun s => (∀ i ∈ s, A.IsCentralSubalg (S i)) → A.IsCentralSubalg (⋂ i ∈ s, S i)) s
+    (fun _ => by simpa only [Finset.notMem_empty, Set.iInter_false, Set.iInter_univ] using
+      central_univ A)
+    (fun a s _ ih hS => by
+      simpa only [Finset.mem_insert, Set.iInter_iInter_eq_or_left] using
+        central_inter (hS a (Finset.mem_insert_self a s))
+          (ih fun i hi => hS i (Finset.mem_insert_of_mem hi))) hS
+
+/-- Any two central subuniverses `C` of `A` and `D` of `B` on finite idempotent algebras over the
+same signature share a common ternary absorbing term `t`. -/
+theorem common_ternary {sig : AlgSig} {α β : Type*} [Finite α] [Finite β]
+    {A : IdemAlg sig α} {B : IdemAlg sig β}
+    {C : Set α} {D : Set β} (hC : A.IsCentralSubalg C) (hD : B.IsCentralSubalg D) :
+    ∃ t : sig.toLanguage.Term (Fin 3),
+      A.IsAbsorbingInBy t C Set.univ ∧ B.IsAbsorbingInBy t D Set.univ := by
+  rcases C.eq_empty_or_nonempty with rfl | ⟨c₀, hc₀⟩
+  · obtain ⟨t, ht⟩ := exists_ternary_absorbing_of_isCentralSubalg B hD
+    exact ⟨t, ⟨hC.1.choose_spec.choose_spec.1, isSubalg_univ A, Set.empty_subset _,
+      fun x j _ hx => by
+        obtain ⟨i, hi⟩ : ∃ i : Fin 3, i ≠ j := by
+          fin_cases j
+          · exact ⟨1, by decide⟩
+          · exact ⟨0, by decide⟩
+          · exact ⟨0, by decide⟩
+        exact (hx i hi).elim⟩, ht⟩
+  rcases D.eq_empty_or_nonempty with rfl | ⟨d₀, hd₀⟩
+  · obtain ⟨t, ht⟩ := exists_ternary_absorbing_of_isCentralSubalg A hC
+    exact ⟨t, ht, ⟨hD.1.choose_spec.choose_spec.1, isSubalg_univ B, Set.empty_subset _,
+      fun x j _ hx => by
+        obtain ⟨i, hi⟩ : ∃ i : Fin 3, i ≠ j := by
+          fin_cases j
+          · exact ⟨1, by decide⟩
+          · exact ⟨0, by decide⟩
+          · exact ⟨0, by decide⟩
+        exact (hx i hi).elim⟩⟩
+  have hCD : (A.prod B).IsCentralSubalg (C ×ˢ D) := by
+    have heq : (C ×ˢ D : Set (α × β)) = (Prod.fst ⁻¹' C) ∩ (Prod.snd ⁻¹' D) := rfl
+    rw [heq]
+    exact central_inter (hC.preimage Prod.fst fun _ _ => rfl) (hD.preimage Prod.snd fun _ _ => rfl)
+  obtain ⟨t, ht⟩ := exists_ternary_absorbing_of_isCentralSubalg (A.prod B) hCD
+  refine ⟨t, ⟨hC.1.choose_spec.choose_spec.1, isSubalg_univ A, Set.subset_univ _,
+      fun x j _ hx => ?_⟩,
+    ⟨hD.1.choose_spec.choose_spec.1, isSubalg_univ B, Set.subset_univ _,
+      fun y j _ hy => ?_⟩⟩
+  · have h := ht.2.2.2 (fun i => (x i, d₀)) j (fun _ => trivial) fun i hi => ⟨hx i hi, hd₀⟩
+    rw [eval_prod] at h
+    exact h.1
+  · have h := ht.2.2.2 (fun i => (c₀, y i)) j (fun _ => trivial) fun i hi => ⟨hc₀, hy i hi⟩
+    rw [eval_prod] at h
+    exact h.2
+
+end
+
+/-- If `S` is a nonempty subalgebra and `C` is a central subuniverse of a finite idempotent
+algebra `A` such that every nonempty intersection `U ∩ S` with a subalgebra `U ⊇ C` admits some
+`a ∈ U ∩ S` whose cross subalgebra `(A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a}))` meets
+`(U ∩ S) ×ˢ (U ∩ S)`, then `(S ∩ C).Nonempty`. -/
+theorem meets_of_cross {sig : AlgSig} {α : Type*} [Finite α]
+    {A : IdemAlg sig α} {S C : Set α}
+    (hS : A.IsSubalg S) (hSne : S.Nonempty) (hC : A.IsCentralSubalg C)
+    (hcross : ∀ U : Set α, A.IsSubalg U → C ⊆ U → (U ∩ S).Nonempty →
+      ∃ a ∈ U ∩ S, ∃ x ∈ U ∩ S, ∃ y ∈ U ∩ S,
+        (x, y) ∈ (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a}))) :
+    (S ∩ C).Nonempty := by
+  classical
+  have hex : ∃ n : ℕ, ∃ U : Set α, A.IsSubalg U ∧ C ⊆ U ∧ (U ∩ S).Nonempty ∧
+      (U ∩ S).ncard = n :=
+    ⟨(Set.univ ∩ S).ncard, Set.univ, isSubalg_univ A, Set.subset_univ C,
+      by rwa [Set.univ_inter], rfl⟩
+  obtain ⟨U, hU, hCU, hUSne, hUcard⟩ := Nat.find_spec hex
+  let S' : Set α := U ∩ S
+  have hS'sub : A.IsSubalg S' := hU.inter hS
+  have hmin : ∀ V : Set α, A.IsSubalg V → C ⊆ V → (V ∩ S').Nonempty → S' ⊆ V := by
+    intro V hV hCV hVS'
+    by_contra hnot
+    have hUVne : ((U ∩ V) ∩ S).Nonempty :=
+      let ⟨z, hzV, hzU, hzS⟩ := hVS'; ⟨z, ⟨hzU, hzV⟩, hzS⟩
+    have hss : (U ∩ V) ∩ S ⊂ S' := Set.ssubset_iff_subset_ne.mpr
+      ⟨fun _ ⟨⟨hzU, _⟩, hzS⟩ => ⟨hzU, hzS⟩, fun heq => hnot fun z hz =>
+        (show z ∈ (U ∩ V) ∩ S from heq.symm ▸ hz).1.2⟩
+    exact Nat.find_min hex (hUcard ▸ Set.ncard_lt_ncard hss (Set.toFinite _))
+      ⟨U ∩ V, hU.inter hV, Set.subset_inter hCU hCV, hUVne, rfl⟩
+  obtain ⟨a, haS', x, hxS', y, hyS', hxy⟩ := hcross U hU hCU hUSne
+  have haa := mem_cross_diag_of_min hS'sub hmin haS' hxS' hyS' hxy
+  exact ⟨a, haS'.2, by_contra fun haC => hC.2 a haC haa⟩
+
+/-- Every nonempty binary absorbing subalgebra of a finite idempotent algebra meets every nonempty
+central subuniverse. -/
+theorem bin_meets_central {sig : AlgSig} {α : Type*} [Finite α]
+    {A : IdemAlg sig α} {B C : Set α}
+    (hB : A.IsBinAbsorbing B) (hBne : B.Nonempty)
+    (hC : A.IsCentralSubalg C) (hCne : C.Nonempty) :
+    (B ∩ C).Nonempty := by
+  obtain ⟨s, hs⟩ := hB
+  obtain ⟨c, hc⟩ := hCne
+  refine meets_of_cross hs.1 hBne hC fun U hU hCU ⟨a, haU, haB⟩ => ?_
+  let x := A.eval s ![a, c]
+  let y := A.eval s ![c, a]
+  have hxy : (x, y) ∈ (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a})) := by
+    have h := (isSubalg_subgen (A.prod A) (({a} ×ˢ C) ∪ (C ×ˢ {a}))).eval_mem s
+      (x := ![(a, c), (c, a)]) (fun i => by
+        fin_cases i
+        · exact mem_subgen (Or.inl ⟨rfl, hc⟩)
+        · exact mem_subgen (Or.inr ⟨hc, rfl⟩))
+    simpa only [eval_prod, x, y, show Prod.fst ∘ ![(a, c), (c, a)] = ![a, c] from
+        funext fun i => by fin_cases i <;> rfl,
+      show Prod.snd ∘ ![(a, c), (c, a)] = ![c, a] from
+        funext fun i => by fin_cases i <;> rfl] using h
+  refine ⟨a, ⟨haU, haB⟩, x, ⟨hU.eval_mem s fun i => by fin_cases i <;> [exact haU; exact hCU hc],
+      hs.2.2.2 ![a, c] 1 (fun _ => trivial) fun i hi => by
+        fin_cases i
+        · exact haB
+        · exact absurd rfl hi⟩,
+    y, ⟨hU.eval_mem s fun i => by fin_cases i <;> [exact hCU hc; exact haU],
+      hs.2.2.2 ![c, a] 0 (fun _ => trivial) fun i hi => by
+        fin_cases i
+        · exact absurd rfl hi
+        · exact haB⟩, hxy⟩
+
+public section
+
+/-- The forward image of a central subuniverse along a right-total subalgebra relation from a
+finite idempotent algebra is a central subuniverse of the codomain. -/
+theorem central_image {sig : AlgSig} {α β : Type*} [Finite α]
+    {A : IdemAlg sig α} {B : IdemAlg sig β}
+    {R : SetRel α β} (hR : (A.prod B).IsSubalg R) (hR2 : ∀ b : β, ∃ a : α, (a, b) ∈ R)
+    {C : Set α} (hC : A.IsCentralSubalg C) :
+    B.IsCentralSubalg {b : β | ∃ c ∈ C, (c, b) ∈ R} := by
+  let D : Set β := {b : β | ∃ c ∈ C, (c, b) ∈ R}
+  refine ⟨isAbsorbing_image_right hR hR2 hC.1, fun b₀ hb₀ hdiag => ?_⟩
+  let S : Set α := {a : α | (a, b₀) ∈ R}
+  have hS : A.IsSubalg S := fun _ f x hx => by
+    simpa only [S, Set.mem_ofPred_eq, prod_op, Function.comp_def, B.op_idem] using
+      hR.op_mem f (fun i => (x i, b₀)) hx
+  obtain ⟨a₀, ha₀S, ha₀C⟩ := meets_of_cross hS (hR2 b₀) hC fun U hU hCU ⟨a, haU, haS⟩ => by
+    let : sig.toLanguage.Structure (β × β) := (B.prod B).toStructure
+    have hlift : ∀ p ∈ (B.prod B).Subgen (({b₀} ×ˢ D) ∪ (D ×ˢ {b₀})),
+        ∃ x₁ x₂ : α, x₁ ∈ U ∧ x₂ ∈ U ∧ (x₁, p.1) ∈ R ∧ (x₂, p.2) ∈ R ∧
+          (x₁, x₂) ∈ (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a})) := fun p hp => by
+      refine Substructure.closure_induction
+        (p := fun q => ∃ x₁ x₂ : α, x₁ ∈ U ∧ x₂ ∈ U ∧ (x₁, q.1) ∈ R ∧ (x₂, q.2) ∈ R ∧
+          (x₁, x₂) ∈ (A.prod A).Subgen (({a} ×ˢ C) ∪ (C ×ˢ {a})))
+        hp ?_ fun {k} g z ih => ?_
+      · rintro ⟨_, _⟩ (⟨rfl, c, hcC, hcR⟩ | ⟨⟨c, hcC, hcR⟩, rfl⟩)
+        · exact ⟨a, c, haU, hCU hcC, haS, hcR, mem_subgen (Or.inl ⟨rfl, hcC⟩)⟩
+        · exact ⟨c, a, hCU hcC, haU, hcR, haS, mem_subgen (Or.inr ⟨hcC, rfl⟩)⟩
+      · choose x₁ x₂ hx₁U hx₂U hx₁R hx₂R hxR using ih
+        exact ⟨A.op g x₁, A.op g x₂, hU.op_mem g x₁ hx₁U, hU.op_mem g x₂ hx₂U,
+          hR.op_mem g (fun i => (x₁ i, (z i).1)) hx₁R,
+          hR.op_mem g (fun i => (x₂ i, (z i).2)) hx₂R,
+          (isSubalg_subgen _ _).op_mem g (fun i => (x₁ i, x₂ i)) hxR⟩
+    obtain ⟨x₁, x₂, hx₁U, hx₂U, hx₁R, hx₂R, hxR⟩ := hlift (b₀, b₀) hdiag
+    exact ⟨a, ⟨haU, haS⟩, x₁, ⟨hx₁U, hx₁R⟩, x₂, ⟨hx₂U, hx₂R⟩, hxR⟩
+  exact hb₀ ⟨a₀, ha₀C, ha₀S⟩
+
+/-- Pair-step lemma for a central terminal subuniverse `C` of `A`: if `f₁, f₂ : X → A` are
+homomorphisms from a finite idempotent algebra `X`, `S ⊆ X` either binary-absorbs `X` or shares a
+ternary absorbing term with `C`, `S` hits every `c ∈ C` under both `f₁` and `f₂`, and some
+`x : γ` lands in `C ×ˢ C`, then some `x ∈ S` lands in `C ×ˢ C`. -/
+theorem step_central_pair {sig : AlgSig} {α γ : Type*} [Finite γ]
+    {A : IdemAlg sig α} {X : IdemAlg sig γ}
+    (f₁ f₂ : γ → α)
+    (hf₁ : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (u : Fin n → γ),
+      f₁ (X.op g u) = A.op g (f₁ ∘ u))
+    (hf₂ : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (u : Fin n → γ),
+      f₂ (X.op g u) = A.op g (f₂ ∘ u))
+    {C : Set α} (hC : A.IsCentralSubalg C)
+    {S : Set γ}
+    (hS : X.IsBinAbsorbing S ∨
+      ∃ t : sig.toLanguage.Term (Fin 3),
+        X.IsAbsorbingInBy t S Set.univ ∧ A.IsAbsorbingInBy t C Set.univ)
+    (hcov₁ : ∀ c ∈ C, ∃ x ∈ S, f₁ x = c)
+    (hcov₂ : ∀ c ∈ C, ∃ x ∈ S, f₂ x = c)
+    (hpair : ∃ x : γ, f₁ x ∈ C ∧ f₂ x ∈ C) :
+    ∃ x ∈ S, f₁ x ∈ C ∧ f₂ x ∈ C := by
+  obtain ⟨x₀, hx₀1, hx₀2⟩ := hpair
+  rcases hS with hSbin | ⟨t, hSt, hCt⟩
+  · obtain ⟨x₁, hx₁S, _⟩ := hcov₁ (f₁ x₀) hx₀1
+    have hC' : X.IsCentralSubalg ((f₁ ⁻¹' C) ∩ (f₂ ⁻¹' C)) :=
+      central_inter (hC.preimage f₁ hf₁) (hC.preimage f₂ hf₂)
+    obtain ⟨x, hxS, hx1, hx2⟩ := bin_meets_central hSbin ⟨x₁, hx₁S⟩ hC' ⟨x₀, hx₀1, hx₀2⟩
+    exact ⟨x, hxS, hx1, hx2⟩
+  · obtain ⟨x₁, hx₁S, hx₁eq⟩ := hcov₁ (f₁ x₀) hx₀1
+    obtain ⟨x₂, hx₂S, hx₂eq⟩ := hcov₂ (f₂ x₀) hx₀2
+    refine ⟨X.eval t ![x₁, x₂, x₀], hSt.2.2.2 ![x₁, x₂, x₀] 2 (fun _ => trivial) fun i hi => by
+        fin_cases i
+        · exact hx₁S
+        · exact hx₂S
+        · exact absurd rfl hi, ?_, ?_⟩
+    · rw [map_eval f₁ hf₁]
+      refine hCt.2.2.2 (f₁ ∘ ![x₁, x₂, x₀]) 1 (fun _ => trivial) fun i hi => by
+        fin_cases i
+        · exact show f₁ x₁ ∈ C from hx₁eq.symm ▸ hx₀1
+        · exact absurd rfl hi
+        · exact hx₀1
+    · rw [map_eval f₂ hf₂]
+      refine hCt.2.2.2 (f₂ ∘ ![x₁, x₂, x₀]) 0 (fun _ => trivial) fun i hi => by
+        fin_cases i
+        · exact absurd rfl hi
+        · exact show f₂ x₂ ∈ C from hx₂eq.symm ▸ hx₀2
+        · exact hx₀2
 
 end
 
