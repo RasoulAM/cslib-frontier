@@ -443,40 +443,131 @@ private def blockRepCode (k : ℕ) : FiniteCode k (2 * k) (3 * k) where
   hdec := blockRepCode_hdec k
   hsyn := blockRepCode_hsyn k
 
-/-- Inline `q = 1` full-RHS `< 1` non-vacuity witness on the `[24, 8, 3]` binary code
-`blockRepCode 8` (`k = 8, t = 1, 2^k = 256`): for a `1`-query adversary querying
-`FOQromQuery.hashG 0`, both `foQromFindProb` and `foQromOwCpaExtractProb` equal `1 / 256 > 0`,
-the semi-classical bound RHS equals `3 / 8 < 1`, the OW-CPA extraction bound RHS equals
-`1 / 2 < 1`, and `mcEliecePKE_indCpa_advantage_one` simultaneously exhibits IND-CPA advantage `1`
-on the same code. -/
+private noncomputable def respMcElieceBoolEquivZMod (n t : ℕ) :
+    FOQromResp (McElieceError n t) Bool ≃
+      ZMod (Fintype.card (FOQromResp (McElieceError n t) Bool)) :=
+  letI : Nonempty (FOQromResp (McElieceError n t) Bool) := ⟨.respH false⟩
+  letI : NeZero (Fintype.card (FOQromResp (McElieceError n t) Bool)) :=
+    ⟨Fintype.card_ne_zero⟩
+  (Fintype.equivFin (FOQromResp (McElieceError n t) Bool)).trans
+    (ZMod.finEquiv (Fintype.card (FOQromResp (McElieceError n t) Bool))).toEquiv
+
+private noncomputable local instance (n t : ℕ) :
+    AddGroup (FOQromResp (McElieceError n t) Bool) :=
+  letI : Nonempty (FOQromResp (McElieceError n t) Bool) := ⟨.respH false⟩
+  letI : NeZero (Fintype.card (FOQromResp (McElieceError n t) Bool)) :=
+    ⟨Fintype.card_ne_zero⟩
+  Equiv.addGroup (respMcElieceBoolEquivZMod n t)
+
+private theorem advantage_foQrom_hashH_zero {PK SK M R CT : Type}
+    [Fintype M] [Nonempty M] [Fintype CT] [DecidableEq M] [DecidableEq CT]
+    [Fintype R] [DecidableEq R] [AddGroup (FOQromResp R Bool)]
+    (S : Scheme PK SK M R CT Bool) (m₀ : M)
+    (hmsg : ProbComp.eval S.sampleMsg = PMF.uniformOfFintype M)
+    (hkey : ProbComp.eval S.sampleKey = PMF.uniformOfFintype Bool) :
+    let A : FOQromAdversary PK M CT (FOQromResp R Bool) Unit Bool :=
+      { alg := fun ch =>
+          { queries := 1
+            init := ket (FOQromQuery.hashH m₀ ch.ct, (0 : FOQromResp R Bool), ())
+            unitary := fun _ => LinearIsometry.id }
+        acc := fun ch => {(FOQromQuery.hashH m₀ ch.ct, FOQromResp.respH ch.key, ())}
+        queryBound := 1
+        queries_le := fun _ => le_rfl
+        norm_init := fun _ => norm_ket _ }
+    (Game.advantage (foQromRealGame S addStep A) (foQromIdealGame S addStep A) : ℝ) =
+      (2 * (Fintype.card M : ℝ))⁻¹ := by
+  intro A
+  have hpeel {α : Type} (p : PMF α) (f : α → Game) (c : ℝ) (hc : 0 ≤ c)
+      (hf : ∀ a, (f a true).toReal = c) : ((p.bind f) true).toReal = c := by
+    have hconst : ∀ a, f a true = ENNReal.ofReal c := fun a => by
+      rw [← hf a, ENNReal.ofReal_toReal (PMF.apply_ne_top _ _)]
+    simp only [PMF.bind_apply, hconst, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul,
+      ENNReal.toReal_ofReal hc]
+  have hstep (ch : KEM.Challenge PK CT Bool) (O : FOQromQuery M CT → FOQromResp R Bool) :
+      (fixedOracleGame addStep (A.alg ch) (A.norm_init ch).le O (A.acc ch) true).toReal =
+        if O (FOQromQuery.hashH m₀ ch.ct) = FOQromResp.respH ch.key then 1 else 0 := by
+    simp only [← Game.coe_succProbability, fixedOracleGame, succProbability_stateQromGame,
+      QuantumOracleAlg.run, QuantumOracleAlg.runAt, runValue, A, LinearIsometry.id_apply,
+      valueOracle_addStep_ket, zero_add, measureProb, Finset.sum_singleton, ket_apply,
+      Prod.mk.injEq, true_and, and_true, eq_comm]
+    split_ifs <;> simp
+  have hpair (m : M) (c : CT) (hm : m ≠ m₀) :
+      ∑ H : M × CT → Bool, (PMF.uniformOfFintype (M × CT → Bool) H).toReal *
+        (if H (m₀, c) = H (m, c) then (1 : ℝ) else 0) = 1 / 2 := by
+    have hupd := (congrArg (fun p : PMF Bool => (p true).toReal)
+      ((Cslib.Probability.PMF.bind_uniformOfFintype_update (m₀, c)
+        (fun H : M × CT → Bool => PMF.pure (decide (H (m₀, c) = H (m, c))))).trans
+        (PMF.bind_comm ..))).trans (hpeel _ _ (1 / 2) (by positivity) fun H => by
+          simp [Function.update_self, Function.update_of_ne (show (m, c) ≠ (m₀, c) by simp [hm]),
+            PMF.pure_apply, Cslib.Probability.PMF.uniformOfFintype_apply, eq_comm (a := true)])
+    simpa only [Cslib.Probability.PMF.bind_apply_toReal, PMF.pure_apply, eq_comm (a := true),
+      decide_eq_true_eq, apply_ite ENNReal.toReal, ENNReal.toReal_one, ENNReal.toReal_zero]
+      using hupd
+  have hreal : (Game.succProbability (foQromRealGame S addStep A) : ℝ) =
+      1 / 2 + (2 * (Fintype.card M : ℝ))⁻¹ := by
+    rw [Game.coe_succProbability]
+    refine hpeel _ _ _ (by positivity) fun ⟨pk, dk⟩ => hpeel _ _ _ (by positivity) fun G => ?_
+    simp only [Bool.false_eq_true, ↓reduceIte, Cslib.Probability.PMF.bind_apply_toReal, hstep,
+      foRealOracle, FOQromResp.respH.injEq, hmsg, Scheme.keyTable, hkey,
+      Cslib.Probability.PMF.pi_uniformOfFintype, ← Finset.sum_mul, Cslib.Probability.PMF.sum_toReal,
+      one_mul]
+    simp_rw [Finset.mul_sum]
+    rw [Finset.sum_comm, ← Finset.add_sum_erase _ _ (Finset.mem_univ m₀),
+      Finset.sum_congr (g := fun m => (PMF.uniformOfFintype M m).toReal * (1 / 2)) rfl fun m hm =>
+        by simp_rw [mul_left_comm (PMF.uniformOfFintype (M × CT → Bool) _).toReal, ← Finset.mul_sum,
+          hpair m _ (Finset.ne_of_mem_erase hm)]]
+    simp only [↓reduceIte, mul_one, ← Finset.sum_mul, Finset.sum_erase_eq_sub (Finset.mem_univ m₀),
+      Cslib.Probability.PMF.sum_toReal, one_mul]
+    rw [Cslib.Probability.PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast]
+    ring
+  have hideal : (Game.succProbability (foQromIdealGame S addStep A) : ℝ) = 1 / 2 := by
+    rw [Game.coe_succProbability]
+    refine hpeel _ _ _ (by positivity) fun ⟨pk, dk⟩ => hpeel _ _ _ (by positivity) fun G =>
+      hpeel _ _ _ (by positivity) fun H => hpeel _ _ _ (by positivity) fun mStar => ?_
+    simp only [↓reduceIte, Cslib.Probability.PMF.bind_apply_toReal, hstep, foRealOracle,
+      FOQromResp.respH.injEq, hkey, Cslib.Probability.PMF.uniformOfFintype_apply,
+      Fintype.card_bool, Nat.cast_ofNat, ENNReal.toReal_inv, ENNReal.toReal_ofNat, mul_ite,
+      mul_one, mul_zero, Finset.sum_ite_eq, Finset.mem_univ]
+    norm_num
+  rw [Game.coe_advantage, hreal, hideal, add_sub_cancel_left, abs_of_nonneg (by positivity)]
+
+/-- Inline `q = 1` `addStep` non-vacuity witness on the `[24, 8, 3]` binary code `blockRepCode 8`
+(`k = 8, t = 1, 2^k = 256`): for a `1`-query adversary querying `FOQromQuery.hashH 0 ch.ct` via
+`step := addStep` on `V = FOQromResp (McElieceError 24 code.t) Bool` and testing `respH ch.key`,
+the real/ideal `Game.advantage` is strictly positive (`1 / 512 > 0`), both `foQromFindProb` and
+`foQromOwCpaExtractProb` equal `1 / 256 > 0`, the semi-classical bound RHS equals `3 / 8 < 1`, the
+OW-CPA extraction bound RHS equals `1 / 2 < 1`, and `mcEliecePKE_indCpa_advantage_one`
+simultaneously exhibits IND-CPA advantage `1` on the same code. -/
 private example :
-    let code := blockRepCode 8
+    let code : FiniteCode 8 16 24 := blockRepCode 8
     have ht : code.t ≤ 24 := by decide
     let S := mcElieceFOScheme code ht Bool
-    let step : FOQromResp (McElieceError 24 code.t) Bool →
-        (EuclideanSpace ℂ Unit ≃ₗᵢ[ℂ] EuclideanSpace ℂ Unit) :=
-      fun _ => LinearIsometryEquiv.refl ℂ (EuclideanSpace ℂ Unit)
     let A : FOQromAdversary (McEliecePK 8 24) (Fin 8 → ZMod 2) (Fin 24 → ZMod 2)
-        Unit Unit Bool :=
-      { alg := fun _ =>
+        (FOQromResp (McElieceError 24 code.t) Bool) Unit Bool :=
+      { alg := fun ch =>
           { queries := 1
-            init := ket (FOQromQuery.hashG (0 : Fin 8 → ZMod 2), (), ())
+            init := ket (FOQromQuery.hashH (0 : Fin 8 → ZMod 2) ch.ct,
+              (0 : FOQromResp (McElieceError 24 code.t) Bool), ())
             unitary := fun _ => LinearIsometry.id }
-        acc := fun _ => {(FOQromQuery.hashG (0 : Fin 8 → ZMod 2), (), ())}
+        acc := fun ch =>
+          {(FOQromQuery.hashH (0 : Fin 8 → ZMod 2) ch.ct, FOQromResp.respH ch.key, ())}
         queryBound := 1
         queries_le := fun _ => le_rfl
         norm_init := fun _ => norm_ket _ }
     let rhsSC :=
       4 * (A.queryBound : ℝ) / Real.sqrt ((2 : ℝ) ^ (8 : ℕ)) +
-        2 * Real.sqrt ((A.queryBound : ℝ) * foQromFindProb S step A)
+        2 * Real.sqrt ((A.queryBound : ℝ) * foQromFindProb S addStep A)
     let rhsOW :=
       4 * (A.queryBound : ℝ) / Real.sqrt ((2 : ℝ) ^ (8 : ℕ)) +
-        4 * (A.queryBound : ℝ) * Real.sqrt (foQromOwCpaExtractProb S step A)
-    ((Game.advantage (foQromRealGame S step A) (foQromIdealGame S step A) : ℝ) ≤ rhsSC ∧
+        4 * (A.queryBound : ℝ) * Real.sqrt (foQromOwCpaExtractProb S addStep A)
+    (0 < (Game.advantage (foQromRealGame S addStep A) (foQromIdealGame S addStep A) : ℝ) ∧
+      (Game.advantage (foQromRealGame S addStep A) (foQromIdealGame S addStep A) : ℝ) =
+        (512 : ℝ)⁻¹) ∧
+    ((Game.advantage (foQromRealGame S addStep A) (foQromIdealGame S addStep A) : ℝ) ≤ rhsSC ∧
       rhsSC = 3 / 8 ∧ rhsSC < 1) ∧
-    ((Game.advantage (foQromRealGame S step A) (foQromIdealGame S step A) : ℝ) ≤ rhsOW ∧
+    ((Game.advantage (foQromRealGame S addStep A) (foQromIdealGame S addStep A) : ℝ) ≤ rhsOW ∧
       rhsOW = 1 / 2 ∧ rhsOW < 1) ∧
-    foQromOwCpaExtractProb S step A = (256 : ℝ)⁻¹ ∧
+    foQromOwCpaExtractProb S addStep A = (256 : ℝ)⁻¹ ∧
     (let m₁ : Fin 8 → ZMod 2 := Pi.single ⟨0, by decide⟩ 1
      let B : TwoStage (McEliecePK 8 24) (MessagePair (Fin 8 → ZMod 2))
          (Fin 24 → ZMod 2) Bool (McEliecePK 8 24) :=
@@ -485,46 +576,39 @@ private example :
      Experiment.advantage
        ((mcEliecePKE code ht).toPKE.cpaExperiment (fun _ _ _ => true) B false)
        ((mcEliecePKE code ht).toPKE.cpaExperiment (fun _ _ _ => true) B true) = 1) := by
-  intro code ht S step A rhsSC rhsOW
-  have hproj (m : Fin 8 → ZMod 2) :
+  intro code ht S A rhsSC rhsOW
+  have hadv : (Game.advantage (foQromRealGame S addStep A) (foQromIdealGame S addStep A) : ℝ) =
+      (512 : ℝ)⁻¹ := by
+    have h := advantage_foQrom_hashH_zero S 0 (by simp [S, mcElieceFOScheme])
+      (by simp [S, mcElieceFOScheme])
+    rw [Fintype.card_fun, ZMod.card, Fintype.card_fin] at h
+    exact h.trans (by norm_num)
+  have hproj (c : Fin 24 → ZMod 2) (m : Fin 8 → ZMod 2) :
       ‖setQueryProj (foTargetSet (CT := Fin 24 → ZMod 2) m)
-        (ket (FOQromQuery.hashG (0 : Fin 8 → ZMod 2), (), ()))‖ ^ 2 =
+        (ket (FOQromQuery.hashH (0 : Fin 8 → ZMod 2) c,
+          (0 : FOQromResp (McElieceError 24 code.t) Bool), ()))‖ ^ 2 =
       if m = 0 then (1 : ℝ) else 0 := by
     rw [norm_sq_setQueryProj_eq_measureProb, measureProb_ket]
     simp [eq_comm]
-  have hsc (ch) (O) (m : Fin 8 → ZMod 2) :
-      semiClassicalFindProb step (A.alg ch) O (foTargetSet m) = if m = 0 then (1 : ℝ) else 0 := by
-    simp only [semiClassicalFindProb, A, Finset.range_one, Finset.sum_singleton, runPunctured,
-      LinearIsometry.id_apply, hproj]
-  have hext (ch) (O) (m : Fin 8 → ZMod 2) :
-      extractProb step (A.alg ch) O (foTargetSet m) = if m = 0 then (1 : ℝ) else 0 := by
-    simp only [extractProb, A, one_ne_zero, ↓reduceIte, Nat.cast_one, inv_one, one_mul,
-      Finset.range_one, Finset.sum_singleton, QuantumOracleAlg.runAt, runValue,
-      LinearIsometry.id_apply, hproj]
-  have hsum_zero :
-      ∑ m : Fin 8 → ZMod 2,
-        (ProbComp.eval S.sampleMsg m).toReal * (if m = 0 then (1 : ℝ) else 0) = (256 : ℝ)⁻¹ := by
-    rw [Finset.sum_eq_single (0 : Fin 8 → ZMod 2) (fun _ _ hm => by simp [hm])
-      (fun h => absurd (Finset.mem_univ _) h)]
+  have hsum_zero : ∑ m : Fin 8 → ZMod 2,
+      (ProbComp.eval S.sampleMsg m).toReal * (if m = 0 then (1 : ℝ) else 0) = (256 : ℝ)⁻¹ := by
     simp [S, mcElieceFOScheme, Cslib.Probability.PMF.uniformOfFintype_apply]
-  have hfind : foQromFindProb S step A = (256 : ℝ)⁻¹ := by
-    unfold foQromFindProb foQromKeylessFindProbAt
-    simp_rw [hsc, ← Finset.sum_mul, Cslib.Probability.PMF.sum_toReal, one_mul, hsum_zero]
-  have how : foQromOwCpaExtractProb S step A = (256 : ℝ)⁻¹ := by
-    unfold foQromOwCpaExtractProb
-    simp_rw [hext, ← Finset.sum_mul, Cslib.Probability.PMF.sum_toReal, one_mul, hsum_zero]
-  have hsqrt256 : Real.sqrt ((2 : ℝ) ^ (8 : ℕ)) = 16 := by
-    rw [show (2 : ℝ) ^ (8 : ℕ) = 16 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
-  have hsqrt_inv : Real.sqrt ((256 : ℝ)⁻¹) = (16 : ℝ)⁻¹ := by
-    rw [Real.sqrt_inv, show (256 : ℝ) = 16 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
-  have hrhsSC : rhsSC = 3 / 8 := by
-    simp only [rhsSC, A, hfind, hsqrt256, Nat.cast_one, mul_one, one_mul, hsqrt_inv]
-    norm_num
-  have hrhsOW : rhsOW = 1 / 2 := by
-    simp only [rhsOW, A, how, hsqrt256, Nat.cast_one, mul_one, hsqrt_inv]
-    norm_num
-  exact ⟨⟨mcEliece_foQrom_advantage_le_semiclassical code ht step A, hrhsSC, by norm_num [hrhsSC]⟩,
-    ⟨mcEliece_foQrom_advantage_le_owCpa code ht step A, hrhsOW, by norm_num [hrhsOW]⟩, how,
+  have hfind : foQromFindProb S addStep A = (256 : ℝ)⁻¹ := by
+    simp only [foQromFindProb, foQromKeylessFindProbAt, semiClassicalFindProb, A, Finset.range_one,
+      Finset.sum_singleton, runPunctured, LinearIsometry.id_apply, hproj, ← Finset.sum_mul,
+      Cslib.Probability.PMF.sum_toReal, one_mul, hsum_zero]
+  have how : foQromOwCpaExtractProb S addStep A = (256 : ℝ)⁻¹ := by
+    simp only [foQromOwCpaExtractProb, extractProb, A, one_ne_zero, ↓reduceIte, Nat.cast_one,
+      inv_one, one_mul, Finset.range_one, Finset.sum_singleton, QuantumOracleAlg.runAt, runValue,
+      LinearIsometry.id_apply, hproj, ← Finset.sum_mul, Cslib.Probability.PMF.sum_toReal,
+      hsum_zero]
+  have h16 : Real.sqrt (256 : ℝ) = 16 := by
+    rw [show (256 : ℝ) = 16 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have hrhsSC : rhsSC = 3 / 8 := by norm_num [rhsSC, A, hfind, h16]
+  have hrhsOW : rhsOW = 1 / 2 := by norm_num [rhsOW, A, how, h16]
+  exact ⟨⟨by norm_num [hadv], hadv⟩,
+    ⟨mcEliece_foQrom_advantage_le_semiclassical code ht addStep A, hrhsSC, by norm_num [hrhsSC]⟩,
+    ⟨mcEliece_foQrom_advantage_le_owCpa code ht addStep A, hrhsOW, by norm_num [hrhsOW]⟩, how,
     mcEliecePKE_indCpa_advantage_one code ht (by decide)⟩
 
 end Cslib.Crypto.Protocols.McEliece
