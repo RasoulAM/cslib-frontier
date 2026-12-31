@@ -12,9 +12,8 @@ public import CslibFrontier.Crypto.Protocols.BCS.QueryAccounting
 public import CslibFrontier.Crypto.Protocols.BCS.ROM
 public import CslibFrontier.Crypto.Protocols.WHIR.ConstrainedRS
 import CslibFrontier.Probability.PMF.UniformBound
-import Mathlib.Tactic.IntervalCases
+import Mathlib.Algebra.Field.ZMod -- shake: keep
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Multi-Round WHIR as a Public-Coin Interactive Oracle Proof

@@ -13,7 +13,7 @@ public import CslibFrontier.Crypto.Protocols.WHIR.ConstrainedRS
 
 import CslibFrontier.Foundations.Algebra.Polynomial.RootCount
 import CslibFrontier.Probability.PMF.UniformBound
-import Mathlib.Tactic.IntervalCases
+import Mathlib.Algebra.Field.ZMod -- shake: keep
 
 /-!
 # Out-of-Domain Sampling, Shift Queries, and Constraint Combination for WHIR
