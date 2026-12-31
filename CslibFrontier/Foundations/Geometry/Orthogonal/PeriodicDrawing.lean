@@ -10,7 +10,9 @@ module
 public import CslibFrontier.Foundations.Combinatorics.PeriodicGraph
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Macrocell
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Polygonal
+public import CslibFrontier.Foundations.Geometry.Orthogonal.Trim
 public import Mathlib.Data.Finset.Defs
+import CslibFrontier.Foundations.Data.List.ConsecutivePairs
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -366,6 +368,185 @@ theorem isPlanar_iff_bounded_contacts (hD : D.IsDrawing) (hlocal : D.IsLocal) :
     (hs _ (by simpa only [hes] using he)) (hs _ (by simpa only [hfs] using hf))
   simpa only [hes, hfs, hq] using hqEnd.translate e.cell
 
+/-- Multiply all grid coordinates and the period size by the same factor. Protoedges and their
+lattice offsets retain their identities. -/
+@[expose] def dilate (k : ℕ) : PeriodicDrawing G where
+  gridSize := k * D.gridSize
+  vertexPosition v := k • D.vertexPosition v
+  protoRoute e := dilateRoute k (D.protoRoute e)
+
+/-- The period vector scales by the same factor as the drawing. -/
+theorem cellOffset_dilate (k : ℕ) (z : Fin d → ℤ) :
+    (D.dilate k).cellOffset z = k • D.cellOffset z := by
+  simp only [cellOffset, dilate, Nat.cast_mul, Prod.smul_mk, Int.nsmul_eq_mul, mul_assoc]
+
+/-- Dilation of the stored positions and period dilates every lifted vertex placement. -/
+theorem liftPoint_dilate (k : ℕ) (v : PeriodicGraph.VertexCopy V d) :
+    (D.dilate k).liftPoint v = k • D.liftPoint v := by
+  rw [liftPoint, cellOffset_dilate]
+  exact (smul_add k (D.vertexPosition v.vertex) (D.cellOffset v.cell)).symm
+
+/-- Dilation commutes with lifting edge routes. -/
+theorem liftRoute_dilate (k : ℕ) (e : G.EdgeCopy) :
+    (D.dilate k).liftRoute e = dilateRoute k (D.liftRoute e) := by
+  rw [liftRoute, cellOffset_dilate]
+  simp only [dilate, liftRoute, dilateRoute, Orthogonal.translate, List.map_map,
+    Function.comp_def, smul_add]
+
+/-- A dilated drawing keeps the endpoint agreement of its input. -/
+theorem HasEndpoints.dilate {D : PeriodicDrawing G} (hD : D.HasEndpoints) (k : ℕ) :
+    (D.dilate k).HasEndpoints := by
+  intro i
+  obtain ⟨h₁, h₂⟩ := hD i
+  constructor
+  · change (dilateRoute k (D.protoRoute i)).head? =
+      some (k • D.vertexPosition G.edges[i].source)
+    rw [dilateRoute, List.head?_map, h₁, Option.map_some]
+  · change (dilateRoute k (D.protoRoute i)).getLast? =
+      some (k • D.vertexPosition G.edges[i].target + (D.dilate k).cellOffset G.edges[i].offset)
+    rw [cellOffset_dilate, dilateRoute, List.getLast?_map, h₂, Option.map_some, smul_add]
+
+/-- Positive dilation preserves proper orthogonality of all edge routes. -/
+theorem IsOrthogonal.dilate {D : PeriodicDrawing G} (hD : D.IsOrthogonal) {k : ℕ} (hk : k ≠ 0) :
+    (D.dilate k).IsOrthogonal :=
+  fun i => (isOrthogonal_dilateRoute_iff hk (D.protoRoute i)).2 (hD i)
+
+private theorem mem_dilated_cellBox {z : Fin d → ℤ} {p : ℝ × ℝ} {k : ℕ}
+    (hp : p ∈ D.cellBox z) : (k : ℝ) • p ∈ (D.dilate k).cellBox z := by
+  rw [cellBox, Set.mem_ofPred_eq] at hp ⊢
+  rw [cellOffset_dilate, realPoint_nsmul]
+  change (k : ℝ) * (realPoint (D.cellOffset z)).1 ≤ (k : ℝ) * p.1 ∧
+    (k : ℝ) * p.1 ≤ (k : ℝ) * (realPoint (D.cellOffset z)).1 + ((k * D.gridSize : ℕ) : ℝ) ∧
+    (k : ℝ) * (realPoint (D.cellOffset z)).2 ≤ (k : ℝ) * p.2 ∧
+    (k : ℝ) * p.2 ≤ (k : ℝ) * (realPoint (D.cellOffset z)).2 + ((k * D.gridSize : ℕ) : ℝ)
+  simp only [Nat.cast_mul, ← mul_add]
+  have hk : (0 : ℝ) ≤ k := Nat.cast_nonneg k
+  exact ⟨mul_le_mul_of_nonneg_left hp.1 hk, mul_le_mul_of_nonneg_left hp.2.1 hk,
+    mul_le_mul_of_nonneg_left hp.2.2.1 hk, mul_le_mul_of_nonneg_left hp.2.2.2 hk⟩
+
+/-- Each dilated edge stays in its scaled endpoint cells if the input drawing is local. -/
+theorem IsLocal.dilate {D : PeriodicDrawing G} (hD : D.IsLocal) (k : ℕ) :
+    (D.dilate k).IsLocal := by
+  refine ⟨hD.1, ?_⟩
+  intro i p hp
+  change p ∈ support (dilateRoute k (D.protoRoute i)) at hp
+  rw [support_dilateRoute] at hp
+  obtain ⟨q, hq, rfl⟩ := hp
+  exact (hD.2 i hq).imp (D.mem_dilated_cellBox) (D.mem_dilated_cellBox)
+
+private theorem complexPoint_nsmul (k : ℕ) (p : Point) :
+    complexPoint (k • p) = (k : ℝ) • complexPoint p := by
+  apply Complex.equivRealProdCLM.injective
+  rw [equivRealProd_complexPoint, map_smul, equivRealProd_complexPoint, realPoint_nsmul]
+
+private theorem isSimple_toPolygonalRoute_dilate {r : Route} {k : ℕ} (hk : k ≠ 0)
+    (hr : 2 ≤ r.length) (hs : (toPolygonalRoute r hr).IsSimple) :
+    (toPolygonalRoute (dilateRoute k r) (by simpa [dilateRoute] using hr)).IsSimple := by
+  let P := toPolygonalRoute r hr
+  let Q : Polygonal.Route := { P with point := fun i => (k : ℝ) • P.point i }
+  have routeEq (A B : Polygonal.Route) (h : A.bends = B.bends)
+      (hp : ∀ i, A.point i = B.point (i.cast (congrArg (· + 2) h))) : A = B := by
+    cases A
+    cases B
+    cases h
+    congr 1
+    exact funext hp
+  have heq : toPolygonalRoute (dilateRoute k r) (by simpa [dilateRoute] using hr) = Q := by
+    refine routeEq _ _ (by simp [P, Q, toPolygonalRoute, dilateRoute]) ?_
+    intro i
+    simp only [P, Q, toPolygonalRoute, dilateRoute, List.getElem_map, complexPoint_nsmul]
+    rfl
+  rw [heq]
+  have heval (i : Fin P.segments) (t : ℝ) : Q.eval i t = (k : ℝ) • P.eval i t := by
+    simp only [Polygonal.Route.eval, Q, AffineMap.lineMap_apply_module, smul_add,
+      smul_comm t (k : ℝ), smul_comm (1 - t) (k : ℝ)]
+  intro i j s t hi hj h
+  rw [heval, heval] at h
+  exact hs i j s t hi hj (smul_right_injective ℂ (Nat.cast_ne_zero.mpr hk) h)
+
+/-- Positive dilation preserves the entire drawing contract, including simple closed loops
+and avoidance of vertices in all period cells. -/
+theorem IsDrawing.dilate {D : PeriodicDrawing G} (hD : D.IsDrawing) {k : ℕ} (hk : k ≠ 0) :
+    (D.dilate k).IsDrawing := by
+  refine ⟨hD.dimension, Nat.mul_pos (Nat.pos_of_ne_zero hk) hD.gridSize_pos,
+    fun _ ha _ hb h => hD.injective ha hb (nsmul_point_injective hk h), ?_,
+    hD.endpoints.dilate k, ?_, ?_⟩
+  · intro v hv
+    obtain ⟨h₁, h₂, h₃, h₄⟩ := hD.interior v hv
+    have hk' : (0 : ℤ) < k := by exact_mod_cast Nat.pos_of_ne_zero hk
+    change 0 < (k : ℤ) * (D.vertexPosition v).1 ∧
+      (k : ℤ) * (D.vertexPosition v).1 < ((k * D.gridSize : ℕ) : ℤ) ∧
+      0 < (k : ℤ) * (D.vertexPosition v).2 ∧
+      (k : ℤ) * (D.vertexPosition v).2 < ((k * D.gridSize : ℕ) : ℤ)
+    rw [Nat.cast_mul]
+    exact ⟨mul_pos hk' h₁, mul_lt_mul_of_pos_left h₂ hk', mul_pos hk' h₃,
+      mul_lt_mul_of_pos_left h₄ hk'⟩
+  · intro i
+    obtain ⟨hi, hs⟩ := hD.simple i
+    exact ⟨_, isSimple_toPolygonalRoute_dilate hk hi hs⟩
+  · intro e v hv h
+    rw [liftPoint_dilate, realPoint_nsmul, liftRoute_dilate, support_dilateRoute] at h
+    exact hD.avoidsVertices e v hv
+      ((smul_right_injective (ℝ × ℝ) (Nat.cast_ne_zero.mpr hk)).mem_set_image.mp h)
+
+/-- Positive dilation preserves planarity, including at period seams. -/
+theorem IsPlanar.dilate {D : PeriodicDrawing G} (hD : D.IsPlanar) {k : ℕ} (hk : k ≠ 0) :
+    (D.dilate k).IsPlanar := by
+  refine ⟨hD.1.dilate hk, ?_⟩
+  intro e f hef p he hf
+  rw [liftRoute_dilate, support_dilateRoute] at he hf
+  obtain ⟨q, hq, rfl⟩ := he
+  have hq' := (smul_right_injective (ℝ × ℝ) (Nat.cast_ne_zero.mpr hk)).mem_set_image.mp hf
+  obtain ⟨v, hve, hvf, hv⟩ := hD.2 e f hef q hq hq'
+  exact ⟨v, hve, hvf, by rw [liftPoint_dilate, realPoint_nsmul, hv]⟩
+
+/-- Subdivide each protoedge into unit steps, retaining the period size and vertex positions.
+The preservation results below apply to orthogonal drawings. -/
+@[expose] def subdivideRoutes : PeriodicDrawing G :=
+  { D with protoRoute := fun i => Orthogonal.subdivide (D.protoRoute i) }
+
+/-- Unit subdivision preserves the complete lifted support of every orthogonal edge route. -/
+theorem support_liftRoute_subdivideRoutes (hD : D.IsOrthogonal) (e : G.EdgeCopy) :
+    support (D.subdivideRoutes.liftRoute e) = support (D.liftRoute e) := by
+  simp only [liftRoute, subdivideRoutes, cellOffset, support_translate,
+    support_subdivide (hD e.index)]
+
+/-- Every consecutive step of a subdivided orthogonal route in the lift has unit Manhattan
+length, in every period cell. -/
+theorem IsOrthogonal.subdivideRoutes_unit {D : PeriodicDrawing G} (hD : D.IsOrthogonal)
+    (e : G.EdgeCopy) {a : Point × Point}
+    (ha : a ∈ (D.subdivideRoutes.liftRoute e).consecutivePairs) :
+    length a.1 a.2 = 1 := by
+  change a ∈ (translate (D.cellOffset e.cell)
+    (Orthogonal.subdivide (D.protoRoute e.index))).consecutivePairs at ha
+  rw [translate, List.consecutivePairs_map] at ha
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+  exact (length_add _ _ _).trans (subdivide_unit (hD e.index) hb)
+
+/-- Unit subdivision preserves endpoint agreement in an orthogonal drawing. -/
+theorem HasEndpoints.subdivideRoutes {D : PeriodicDrawing G} (hD : D.HasEndpoints)
+    (ho : D.IsOrthogonal) : D.subdivideRoutes.HasEndpoints := by
+  intro i
+  change (Orthogonal.subdivide (D.protoRoute i)).head? =
+      some (D.vertexPosition G.edges[i].source) ∧
+    (Orthogonal.subdivide (D.protoRoute i)).getLast? =
+      some (D.vertexPosition G.edges[i].target + D.cellOffset G.edges[i].offset)
+  rw [subdivide_head, subdivide_last (ho i)]
+  exact hD i
+
+/-- All protoedges remain orthogonal after their unit subdivision. -/
+theorem IsOrthogonal.subdivideRoutes {D : PeriodicDrawing G} (hD : D.IsOrthogonal) :
+    D.subdivideRoutes.IsOrthogonal :=
+  fun i => subdivide_orthogonal (hD i)
+
+/-- Unit subdivision of a local orthogonal drawing preserves locality. -/
+theorem IsLocal.subdivideRoutes {D : PeriodicDrawing G} (hD : D.IsLocal)
+    (ho : D.IsOrthogonal) : D.subdivideRoutes.IsLocal := by
+  refine ⟨hD.1, fun i => ?_⟩
+  change support (Orthogonal.subdivide (D.protoRoute i)) ⊆ D.cellBox 0 ∪ D.cellBox G.edges[i].offset
+  rw [support_subdivide (ho i)]
+  exact hD.2 i
+
 private def seamGraph : PeriodicGraph Unit 1 := ⟨[()], [⟨(), (), fun _ => 1⟩]⟩
 
 private def seamDrawing : PeriodicDrawing seamGraph :=
@@ -412,6 +593,11 @@ private example : seamDrawing.IsDrawing := by
 
 private example :
     (seamDrawing.liftRoute ⟨⟨0, by decide⟩, fun _ => 1⟩).getLast? = some (7, 1) := by
+  decide
+
+private example :
+    ((seamDrawing.dilate 2).liftRoute ⟨⟨0, by decide⟩, fun _ => 1⟩).getLast? = some (14, 2) := by
+  rw [liftRoute_dilate, dilateRoute, List.getLast?_map]
   decide
 
 end PeriodicDrawing
