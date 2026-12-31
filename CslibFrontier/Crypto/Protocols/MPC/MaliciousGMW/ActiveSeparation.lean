@@ -267,7 +267,7 @@ noncomputable def otFlipAdversary :
         (fun _ => PMF.pure ())
         (fun c₀ _ => PMF.pure c₀)
         (.message
-          (fun c₀ => PMF.pure (fun _ => true, fun h => absurd h.1 (by decide), c₀))
+          (fun c₀ => PMF.pure (fun _ => true, fun h => absurd h (by decide), c₀))
           (fun _ => PMF.pure ())
           (fun c₀ _ => PMF.pure c₀)
           (.done fun _ => PMF.pure (fun _ => true, ()))))
@@ -325,16 +325,16 @@ theorem uncompiled_twoPartyAnd_advantage_eq_one
       funext s
       fin_cases s <;> rfl
     rw [hq] at ho
-    have h01 : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) ∧ (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by
-      decide
+    have h0 : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) := by decide
+    have h1 : (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by decide
     simp only [PMF.pure_bind, execSteps_message, execSteps_done, PMF.pure_map, verifyUncompiled_eq,
-      allCorruptTrue_eq_true_iff, resolveGuard, twoPartyAndSend1, h01, false_and,
-      not_false_eq_true, implies_true, and_true, Option.isSome_some, Option.get_some, ↓reduceDIte,
-      ↓reduceIte] at ho
+      allCorruptTrue_eq_true_iff, resolveGuard, twoPartyAndSend1, h0, h1, decide_true,
+      decide_false, Bool.false_or, Bool.false_eq_true, Bool.not_false, Bool.true_or, implies_true,
+      and_true, Option.isSome_some, Option.get_some, ↓reduceDIte, ↓reduceIte] at ho
     rw [dite_eq_left ⟨trivial, rfl⟩, PMF.mem_support_pure_iff] at ho
     subst ho
     cases c₀ <;> rfl
-  · refine absurd ⟨by simp, fun s => ?_⟩ hall
+  · refine absurd ⟨by simp [allCorruptTrue_eq_true_iff], fun s => ?_⟩ hall
     fin_cases s <;> rfl
 
 /-! ### Mandatory `F_CT` Counterexample: Omitting Coin-Tossing Breaks `twoPartyMulProtocol` -/

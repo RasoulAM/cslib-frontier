@@ -56,14 +56,25 @@ hybrid-model step motivated by [GoldreichMicaliWigderson1987] and [Goldreich2004
   certification (`IsPPT`) remain open under `#1212`.
 * `fZKProveVerify` models **transcript- and oracle-authenticated** `F_ZK^Ω`: Phase 3 passes party
   `i`'s delivered history `recon i` (including received point-to-point messages and `Ω` outputs) as
-  an authenticated statement parameter, and enforces `F_ZK^Ω` on point-to-point messages iff
-  `sender ∈ C ∧ receiver ∉ C` (so co-corrupted point-to-point messages between corrupted parties
-  never trigger global honest-party aborts). By contrast, `.oracle` checks `parties s ∈ C`
-  unconditionally, so an invalid candidate on a purely corrupted oracle call aborts honest parties;
-  `UncompiledAdversary` also reuses `ActiveStrategy`, excluding corrupted-to-corrupted `.message`
-  deviations. Compiling authenticated/broadcast channels, commitments, coin tossing, and ZK proofs
-  down to oblivious transfer (`ot14Spec`) remains open under `#1212`.
-* Enforces **unanimous** abort (`fun _ _ => none`), excluding selective abort on `m ≥ 3` parties.
+  an authenticated statement parameter, and enforces `F_ZK^Ω` on every point-to-point message with
+  `sender ∈ C` (globally verified / broadcast-channel `F_ZK^Ω`, including co-corrupted `sender ∈ C ∧
+  receiver ∈ C` messages so `recon receiver` receives the honest message whenever verification
+  passes and any invalid candidate triggers unanimous abort) and on every `.oracle` slot with
+  `parties s ∈ C`. Compiling authenticated/broadcast channels, commitments, coin tossing, and ZK
+  proofs down to oblivious transfer (`ot14Spec`) remains open under `#1212`.
+* `realHybridExec` (and `realHybridExecNoCT`/`NoZK`/`NoCom`) runs `execSteps true`
+  (`allowGlobalAbort = true`), allowing any nonempty coalition `C` to trigger unanimous global
+  abort (`fun _ _ => none`) via `cont` on every `.message`/`.oracle` round (including honest-only
+  and co-corrupted rounds) and via `finOk` at `.done`; this strengthens the `∀ A`
+  malicious-with-abort security theorems while excluding selective abort on `m ≥ 3` parties.
+* `uncompiledRealExec` runs `execSteps false` (`allowGlobalAbort = false`) with vacuous
+  `verifyUncompiled`, letting corrupted senders deliver arbitrary deviated messages into
+  `recon receiver` on both `C → Cᶜ` and `C → C` edges, disabling `.done` aborts, and restricting
+  `cont` aborts to rounds where a corrupted party participates (`sender ∈ C` on `.message`,
+  `∃ s, parties s ∈ C` on `.oracle`). Because a corrupted sender on a co-corrupted edge may still
+  abort by submitting `cand = none` or `cont = false`, `uncompiledRealExec` models uncompiled
+  execution with participating-round unanimous abort and must not be used for non-aborting
+  fairness/GOD separations.
 * Citations to [GoldreichMicaliWigderson1987] and [Goldreich2004] rest on metadata and
   chapter-level background only; internal subsection or theorem locators in [Goldreich2004]
   Chapter 7 are not independently audited here (`F_ZK^Ω` authentication is a model choice, not a
@@ -149,8 +160,8 @@ theorem guardChecksOk_eq_true_iff {Val Extra : Type} {p : Prop}
       ∀ h : p, ∃ v e, cand h = some (v, e) ∧ verify v e = true := by
   simp [guardChecksOk]
 
-/-- Per-slot guard resolving a candidate payload under decidable guard `p` (`sender ∈ C ∧
-receiver ∉ C` or `parties s ∈ C`). -/
+/-- Per-slot guard resolving a candidate payload under decidable guard `p` (`sender ∈ C` or
+`parties s ∈ C`). -/
 @[expose] def resolveGuard {Val Extra : Type} (p : Prop) [Decidable p]
     (honestVal : Val) (cand : p → Option (Val × Extra)) (verify : Val → Extra → Bool) :
     Option Val :=
@@ -191,20 +202,22 @@ theorem resolveGuard_sound {Val Extra : Type} {p : Prop} [Decidable p]
 /-- Unified interactive Phase-3 adversary strategy along schedule `sc` for coalition `C`.
 The auxiliary payload `Extra sender` is `In sender × Coins sender` for `F_ZK^Ω`-enforced hybrid
 execution and `Unit` for uncompiled `Ω`-only execution. On point-to-point `.message sender
-receiver`, `cand` is supplied iff `sender ∈ C ∧ receiver ∉ C` (sending to an honest party). -/
+receiver`, `cand` is supplied whenever `sender ∈ C` (covering both corrupted-to-honest and
+co-corrupted edges). -/
 inductive ActiveStrategy {m : ℕ} {spec : MultiOracleSpec} (Extra : Fin m → Type)
     (C : Finset (Fin m)) (AdvOut : Type) : Schedule m spec → Type → Type 1 where
-  /-- End of interaction: adversary chooses per-corrupted-party completion flags and `AdvOut`. -/
+  /-- End of interaction: adversary chooses per-corrupted-party completion flags (enforced when
+  `allowGlobalAbort = true`, ignored in `uncompiledRealExec`) and `AdvOut`. -/
   | done {St : Type}
       (finish : St → PMF (((i : C) → Bool) × AdvOut)) :
       ActiveStrategy Extra C AdvOut [] St
-  /-- Point-to-point message `sender → receiver`: if `sender ∈ C ∧ receiver ∉ C`, adversary
-  submits an optional `(msg, extra)` checked by `verify`. -/
+  /-- Point-to-point message `sender → receiver`: whenever `sender ∈ C`, adversary submits an
+  optional `(msg, extra)` checked by `verify`. -/
   | message {St StMid StNext : Type} {sender receiver : Fin m} {Msg : Type}
       {sc : Schedule m spec}
       (act : St →
         PMF (((i : C) → Bool) ×
-          ((sender ∈ C ∧ receiver ∉ C) → Option (Msg × Extra sender)) × StMid))
+          ((sender ∈ C) → Option (Msg × Extra sender)) × StMid))
       (onAbort : StMid → PMF AdvOut)
       (recv : StMid →
         ((i : C) → (Round.message (spec := spec) sender receiver Msg).Received i.val) →
@@ -299,11 +312,21 @@ theorem verifyUncompiled_eq {m : ℕ} (In Coins : Fin m → Type) (i : Fin m) {S
   rfl
 
 /-- Unified Phase-3 active step evaluator for `steps : Steps State Out sc` parameterized by
-verification predicate `verify`. -/
+`allowGlobalAbort` and verification predicate `verify`:
+* Every `.message sender receiver` guards `sender ∈ C` with `verify` (globally verified `F_ZK^Ω`
+  when `verify = verifyHybrid`, unchecked delivery into `recon receiver` when
+  `verify = verifyUncompiled`).
+* When `allowGlobalAbort = true` (`realHybridExec`, `realHybridExecNoCT`/`NoZK`/`NoCom`), any
+  nonempty coalition `C` may trigger unanimous global abort on every round via `cont` and at
+  `.done` via `finOk`.
+* When `allowGlobalAbort = false` (`uncompiledRealExec`), `.done` never aborts and `cont` is
+  checked only on rounds where a corrupted party participates (`sender ∈ C` on `.message`,
+  `∃ s, parties s ∈ C` on `.oracle`). -/
 noncomputable def execSteps {m : ℕ} {spec : MultiOracleSpec}
     {In Coins Extra State Out : Fin m → Type} {sc : Schedule m spec}
     {C : Finset (Fin m)} {AdvOut StA : Type}
-    (verify : StepVerify In Coins Extra) (steps : Steps State Out sc) (W : MultiOracleWorld spec)
+    (allowGlobalAbort : Bool) (verify : StepVerify In Coins Extra)
+    (steps : Steps State Out sc) (W : MultiOracleWorld spec)
     (comX : (i : Fin m) → In i) (comR : (i : Fin m) → Coins i)
     (recon : (i : Fin m) → In i → Coins i → State i)
     (strat : ActiveStrategy Extra C AdvOut sc StA) (stA : StA) :
@@ -311,19 +334,21 @@ noncomputable def execSteps {m : ℕ} {spec : MultiOracleSpec}
   match steps, strat with
   | .done output, .done finish =>
     (finish stA).map fun ⟨finOk, a⟩ =>
-      ⟨fun i _ => if allCorruptTrue C finOk then
+      ⟨fun i _ => if !allowGlobalAbort || allCorruptTrue C finOk then
         some (output i (recon i (comX i) (comR i))) else none, a⟩
   | .message (sender := sender) (receiver := receiver) send next,
       .message act onAbort recvA nextStrat =>
     (act stA).bind fun ⟨cont, cand, stMid⟩ =>
-      let msgOpt := resolveGuard (sender ∈ C ∧ receiver ∉ C)
+      let msgOpt := resolveGuard (sender ∈ C)
         (send (recon sender (comX sender) (comR sender))) cand
         (verify sender (comX sender) (comR sender) (recon sender) send)
-      if h : allCorruptTrue C cont = true ∧ msgOpt.isSome then
+      let contOk : Bool :=
+        if allowGlobalAbort || decide (sender ∈ C) then allCorruptTrue C cont else true
+      if h : contOk = true ∧ msgOpt.isSome then
         let r_head := Round.deliverMessage (spec := spec) (sender := sender) (msgOpt.get h.2)
         (recvA stMid (fun i => r_head i.val)).bind fun stNext =>
-          execSteps verify next W comX comR (fun i xi ri => (recon i xi ri, r_head i))
-            nextStrat stNext
+          execSteps allowGlobalAbort verify next W comX comR
+            (fun i xi ri => (recon i xi ri, r_head i)) nextStrat stNext
       else
         (onAbort stMid).map fun a => ⟨fun _ _ => none, a⟩
   | .oracle (op := op) (parties := parties) query next, .oracle act onAbort recvA nextStrat =>
@@ -333,56 +358,63 @@ noncomputable def execSteps {m : ℕ} {spec : MultiOracleSpec}
           (query s (recon (parties s) (comX (parties s)) (comR (parties s))))
           (cand s) (verify (parties s) (comX (parties s)) (comR (parties s))
             (recon (parties s)) (query s))
-      if hall : allCorruptTrue C cont = true ∧ ∀ s, (slotCheck s).isSome then
+      let contOk : Bool :=
+        if allowGlobalAbort || decide (∃ s : Fin (spec.arity op), parties s ∈ C) then
+          allCorruptTrue C cont
+        else true
+      if hall : contOk = true ∧ ∀ s, (slotCheck s).isSome then
         let queries : (s : Fin (spec.arity op)) → spec.Query op s :=
           fun s => (slotCheck s).get (hall.2 s)
         (ProbComp.eval (W op queries)).bind fun ans =>
           let r_head := Round.deliverOracle parties ans
           (recvA stMid (fun i => r_head i.val)).bind fun stNext =>
-            execSteps verify next W comX comR (fun i xi ri => (recon i xi ri, r_head i))
-              nextStrat stNext
+            execSteps allowGlobalAbort verify next W comX comR
+              (fun i xi ri => (recon i xi ri, r_head i)) nextStrat stNext
       else
         (onAbort stMid).map fun a => ⟨fun _ _ => none, a⟩
 
 @[simp]
 theorem execSteps_done {m : ℕ} {spec : MultiOracleSpec}
     {In Coins Extra State Out : Fin m → Type} {C : Finset (Fin m)} {AdvOut StA : Type}
-    (verify : StepVerify In Coins Extra) (output : (i : Fin m) → State i → Out i)
+    (allowGlobalAbort : Bool) (verify : StepVerify In Coins Extra)
+    (output : (i : Fin m) → State i → Out i)
     (W : MultiOracleWorld spec) (comX : (i : Fin m) → In i) (comR : (i : Fin m) → Coins i)
     (recon : (i : Fin m) → In i → Coins i → State i)
     (finish : StA → PMF (((i : C) → Bool) × AdvOut)) (stA : StA) :
-    execSteps verify (Steps.done (spec := spec) output) W comX comR recon
+    execSteps allowGlobalAbort verify (Steps.done (spec := spec) output) W comX comR recon
         (ActiveStrategy.done finish) stA =
       (finish stA).map fun ⟨finOk, a⟩ =>
-        ⟨fun i _ => if allCorruptTrue C finOk then
+        ⟨fun i _ => if !allowGlobalAbort || allCorruptTrue C finOk then
           some (output i (recon i (comX i) (comR i))) else none, a⟩ := by
   rw [execSteps]
 
 theorem execSteps_message {m : ℕ} {spec : MultiOracleSpec}
     {In Coins Extra State Out : Fin m → Type} {sender receiver : Fin m} {Msg : Type}
     {sc : Schedule m spec} {C : Finset (Fin m)} {AdvOut StA StMid StNext : Type}
-    (verify : StepVerify In Coins Extra) (send : State sender → Msg)
+    (allowGlobalAbort : Bool) (verify : StepVerify In Coins Extra) (send : State sender → Msg)
     (next : Steps
       (fun i => State i × (Round.message (spec := spec) sender receiver Msg).Received i) Out sc)
     (W : MultiOracleWorld spec) (comX : (i : Fin m) → In i) (comR : (i : Fin m) → Coins i)
     (recon : (i : Fin m) → In i → Coins i → State i)
     (act : StA → PMF (((i : C) → Bool) ×
-      ((sender ∈ C ∧ receiver ∉ C) → Option (Msg × Extra sender)) × StMid))
+      ((sender ∈ C) → Option (Msg × Extra sender)) × StMid))
     (onAbort : StMid → PMF AdvOut)
     (recvA : StMid →
       ((i : C) → (Round.message (spec := spec) sender receiver Msg).Received i.val) → PMF StNext)
     (nextStrat : ActiveStrategy Extra C AdvOut sc StNext) (stA : StA) :
-    execSteps verify (Steps.message send next) W comX comR recon
+    execSteps allowGlobalAbort verify (Steps.message send next) W comX comR recon
         (ActiveStrategy.message act onAbort recvA nextStrat) stA =
       (act stA).bind fun ⟨cont, cand, stMid⟩ =>
-        let msgOpt := resolveGuard (sender ∈ C ∧ receiver ∉ C)
+        let msgOpt := resolveGuard (sender ∈ C)
           (send (recon sender (comX sender) (comR sender))) cand
           (verify sender (comX sender) (comR sender) (recon sender) send)
-        if h : allCorruptTrue C cont = true ∧ msgOpt.isSome then
+        let contOk : Bool :=
+          if allowGlobalAbort || decide (sender ∈ C) then allCorruptTrue C cont else true
+        if h : contOk = true ∧ msgOpt.isSome then
           let r_head := Round.deliverMessage (spec := spec) (sender := sender) (msgOpt.get h.2)
           (recvA stMid (fun i => r_head i.val)).bind fun stNext =>
-            execSteps verify next W comX comR (fun i xi ri => (recon i xi ri, r_head i))
-              nextStrat stNext
+            execSteps allowGlobalAbort verify next W comX comR
+              (fun i xi ri => (recon i xi ri, r_head i)) nextStrat stNext
         else (onAbort stMid).map fun a => ⟨fun _ _ => none, a⟩ := by
   rw [execSteps]
 
@@ -390,7 +422,7 @@ theorem execSteps_oracle {m : ℕ} {spec : MultiOracleSpec}
     {In Coins Extra State Out : Fin m → Type} {op : spec.Op}
     {parties : Fin (spec.arity op) ↪ Fin m} {sc : Schedule m spec}
     {C : Finset (Fin m)} {AdvOut StA StMid StNext : Type}
-    (verify : StepVerify In Coins Extra)
+    (allowGlobalAbort : Bool) (verify : StepVerify In Coins Extra)
     (query : (s : Fin (spec.arity op)) → State (parties s) → spec.Query op s)
     (next : Steps (fun i => State i × (Round.oracle op parties).Received i) Out sc)
     (W : MultiOracleWorld spec) (comX : (i : Fin m) → In i) (comR : (i : Fin m) → Coins i)
@@ -401,7 +433,7 @@ theorem execSteps_oracle {m : ℕ} {spec : MultiOracleSpec}
     (onAbort : StMid → PMF AdvOut)
     (recvA : StMid → ((i : C) → (Round.oracle op parties).Received i.val) → PMF StNext)
     (nextStrat : ActiveStrategy Extra C AdvOut sc StNext) (stA : StA) :
-    execSteps verify (Steps.oracle query next) W comX comR recon
+    execSteps allowGlobalAbort verify (Steps.oracle query next) W comX comR recon
         (ActiveStrategy.oracle act onAbort recvA nextStrat) stA =
       (act stA).bind fun ⟨cont, cand, stMid⟩ =>
         let slotCheck (s : Fin (spec.arity op)) : Option (spec.Query op s) :=
@@ -409,19 +441,24 @@ theorem execSteps_oracle {m : ℕ} {spec : MultiOracleSpec}
             (query s (recon (parties s) (comX (parties s)) (comR (parties s))))
             (cand s) (verify (parties s) (comX (parties s)) (comR (parties s))
               (recon (parties s)) (query s))
-        if hall : allCorruptTrue C cont = true ∧ ∀ s, (slotCheck s).isSome then
+        let contOk : Bool :=
+          if allowGlobalAbort || decide (∃ s : Fin (spec.arity op), parties s ∈ C) then
+            allCorruptTrue C cont
+          else true
+        if hall : contOk = true ∧ ∀ s, (slotCheck s).isSome then
           let queries : (s : Fin (spec.arity op)) → spec.Query op s :=
             fun s => (slotCheck s).get (hall.2 s)
           (ProbComp.eval (W op queries)).bind fun ans =>
             let r_head := Round.deliverOracle parties ans
             (recvA stMid (fun i => r_head i.val)).bind fun stNext =>
-              execSteps verify next W comX comR (fun i xi ri => (recon i xi ri, r_head i))
-                nextStrat stNext
+              execSteps allowGlobalAbort verify next W comX comR
+                (fun i xi ri => (recon i xi ri, r_head i)) nextStrat stNext
         else (onAbort stMid).map fun a => ⟨fun _ _ => none, a⟩ := by
   rw [execSteps]
 
 /-- Real execution of an `F_ZK^Ω`-compiled protocol `proto` in the idealized
-`(F_CT, F_Com, F_ZK^Ω)`-hybrid model. -/
+`(F_CT, F_Com, F_ZK^Ω)`-hybrid model (`allowGlobalAbort = true`, globally verified `F_ZK^Ω` on
+every `sender ∈ C` and `parties s ∈ C`). -/
 noncomputable def realHybridExec {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule m spec}
     {In Coins Out : Fin m → Type} (proto : Protocol m spec sc In Coins Out)
     (W : MultiOracleWorld spec) (C : Finset (Fin m)) {AdvOut : Type}
@@ -433,7 +470,7 @@ noncomputable def realHybridExec {m : ℕ} {spec : MultiOracleSpec} {sc : Schedu
       (ProbComp.eval (OracleComp.pi proto.sampleCoins)).bind fun comR =>
         (A.phase2CoinToss st1 (fun i => comR i.val)).bind fun ⟨ok2, st2⟩ =>
           if allCorruptTrue C ok2 then
-            execSteps (verifyHybrid In Coins) proto.steps W (patchInput C x x'C) comR
+            execSteps true (verifyHybrid In Coins) proto.steps W (patchInput C x x'C) comR
               (fun _ xi ri => (xi, ri)) A.phase3 st2
           else
             (A.onAbort2 st2).map fun a => ⟨fun _ _ => none, a⟩
@@ -451,7 +488,7 @@ theorem realHybridExec_eq {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule m sp
           (ProbComp.eval (OracleComp.pi proto.sampleCoins)).bind fun comR =>
             (A.phase2CoinToss st1 (fun i => comR i.val)).bind fun ⟨ok2, st2⟩ =>
               if allCorruptTrue C ok2 then
-                execSteps (verifyHybrid In Coins) proto.steps W (patchInput C x x'C) comR
+                execSteps true (verifyHybrid In Coins) proto.steps W (patchInput C x x'C) comR
                   (fun _ xi ri => (xi, ri)) A.phase3 st2
               else
                 (A.onAbort2 st2).map fun a => ⟨fun _ _ => none, a⟩
@@ -469,7 +506,7 @@ noncomputable def realHybridExecNoCT {m : ℕ} {spec : MultiOracleSpec} {sc : Sc
     if hcom : ∀ i : C, (comC i).isSome then
       let x'C : (i : C) → In i.val := fun i => (comC i).get (hcom i)
       (ProbComp.eval (OracleComp.pi proto.sampleCoins)).bind fun rHon =>
-        execSteps (verifyHybrid In Coins) proto.steps W (patchInput C x x'C)
+        execSteps true (verifyHybrid In Coins) proto.steps W (patchInput C x x'C)
           (patchInput C rHon r'C) (fun _ xi ri => (xi, ri)) A.phase3 st
     else
       (A.onAbort st).map fun a => ⟨fun _ _ => none, a⟩
@@ -483,14 +520,16 @@ theorem realHybridExecNoCT_eq {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule 
         if hcom : ∀ i : C, (comC i).isSome then
           let x'C : (i : C) → In i.val := fun i => (comC i).get (hcom i)
           (ProbComp.eval (OracleComp.pi proto.sampleCoins)).bind fun rHon =>
-            execSteps (verifyHybrid In Coins) proto.steps W (patchInput C x x'C)
+            execSteps true (verifyHybrid In Coins) proto.steps W (patchInput C x x'C)
               (patchInput C rHon r'C) (fun _ xi ri => (xi, ri)) A.phase3 st
         else
           (A.onAbort st).map fun a => ⟨fun _ _ => none, a⟩ := by
   rfl
 
 /-- Real execution of an uncompiled protocol in the `Ω`-only model
-(without `F_Com`/`F_CT`/`F_ZK^Ω`). -/
+(without `F_Com`/`F_CT`/`F_ZK^Ω`): runs `execSteps false (verifyUncompiled In Coins)` so `.done`
+never aborts, honest-only rounds cannot be aborted by non-participating corrupted parties, and
+corrupted senders (`sender ∈ C`) may deliver arbitrary deviated messages into `recon receiver`. -/
 noncomputable def uncompiledRealExec {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule m spec}
     {In Coins Out : Fin m → Type} (proto : Protocol m spec sc In Coins Out)
     (W : MultiOracleWorld spec) (C : Finset (Fin m)) {AdvOut : Type}
@@ -498,7 +537,7 @@ noncomputable def uncompiledRealExec {m : ℕ} {spec : MultiOracleSpec} {sc : Sc
     PMF (ExecutionOutcome (Fin m) Out C AdvOut) :=
   (ProbComp.eval (OracleComp.pi proto.sampleCoins)).bind fun r =>
     (A.init (C.restrict x) (C.restrict r)).bind fun stA =>
-      execSteps (verifyUncompiled In Coins) proto.steps W x r (fun _ xi ri => (xi, ri))
+      execSteps false (verifyUncompiled In Coins) proto.steps W x r (fun _ xi ri => (xi, ri))
         A.strategy stA
 
 theorem uncompiledRealExec_eq {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule m spec}
@@ -508,7 +547,7 @@ theorem uncompiledRealExec_eq {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule 
     uncompiledRealExec proto W C A x =
       (ProbComp.eval (OracleComp.pi proto.sampleCoins)).bind fun r =>
         (A.init (C.restrict x) (C.restrict r)).bind fun stA =>
-          execSteps (verifyUncompiled In Coins) proto.steps W x r (fun _ xi ri => (xi, ri))
+          execSteps false (verifyUncompiled In Coins) proto.steps W x r (fun _ xi ri => (xi, ri))
             A.strategy stA := by
   rfl
 
@@ -528,7 +567,7 @@ noncomputable def honestRoundStrategy {m : ℕ} {spec : MultiOracleSpec}
     .message
       (fun st => PMF.pure (fun _ => true,
         fun h =>
-          let (xi, ri, si) := st ⟨sender, h.1⟩
+          let (xi, ri, si) := st ⟨sender, h⟩
           some (send si, xi, ri),
         st))
       (fun _ => PMF.pure ())
@@ -584,11 +623,12 @@ private theorem resolveGuard_honest {m : ℕ} {In Coins : Fin m → Type} (i : F
 /-- Honest Phase-3 execution (`honestRoundStrategy`) passes every `F_ZK^Ω` proof with probability
 `1`, never aborts, and matches `steps.evalWith W` on `(comX, comR)` identically. -/
 theorem realSteps_honestRoundStrategy {m : ℕ} {spec : MultiOracleSpec}
-    {In Coins State Out : Fin m → Type} {sc : Schedule m spec}
+    {In Coins State Out : Fin m → Type} {sc : Schedule m spec} {allowGlobalAbort : Bool}
     (steps : Steps State Out sc) (W : MultiOracleWorld spec) (C : Finset (Fin m))
     (comX : (i : Fin m) → In i) (comR : (i : Fin m) → Coins i)
     (recon : (i : Fin m) → In i → Coins i → State i) :
-    execSteps (verifyHybrid In Coins) steps W comX comR recon (honestRoundStrategy steps C)
+    execSteps allowGlobalAbort (verifyHybrid In Coins) steps W comX comR recon
+        (honestRoundStrategy steps C)
         (fun i => (comX i.val, comR i.val, recon i.val (comX i.val) (comR i.val))) =
       (steps.evalWith W (fun i => recon i (comX i) (comR i))).map fun recv =>
         ⟨fun i _ => some (steps.outputAt i (recon i (comX i) (comR i)) (recv i)), ()⟩ := by
@@ -599,9 +639,9 @@ theorem realSteps_honestRoundStrategy {m : ℕ} {spec : MultiOracleSpec}
     rename_i sender receiver Msg sc'
     dsimp only [honestRoundStrategy]
     rw [execSteps_message, PMF.pure_bind]
-    have hopt := resolveGuard_honest sender (sender ∈ C ∧ receiver ∉ C)
+    have hopt := resolveGuard_honest sender (sender ∈ C)
       (comX sender) (comR sender) (recon sender) send
-    simp only [allCorruptTrue, implies_true, decide_true, hopt, Option.isSome_some,
+    simp only [allCorruptTrue, implies_true, decide_true, ite_self, hopt, Option.isSome_some,
       Option.get_some, and_self, ↓reduceDIte, PMF.pure_bind, Steps.evalWith_message, PMF.map_comp]
     exact ih (fun i xi ri => (recon i xi ri,
       Round.deliverMessage (send (recon sender (comX sender) (comR sender))) i))
@@ -611,7 +651,7 @@ theorem realSteps_honestRoundStrategy {m : ℕ} {spec : MultiOracleSpec}
     rw [execSteps_oracle, PMF.pure_bind]
     have hopt (s : Fin (spec.arity op)) := resolveGuard_honest (parties s) (parties s ∈ C)
       (comX (parties s)) (comR (parties s)) (recon (parties s)) (query s)
-    simp only [allCorruptTrue, implies_true, decide_true, hopt, Option.isSome_some,
+    simp only [allCorruptTrue, implies_true, decide_true, ite_self, hopt, Option.isSome_some,
       Option.get_some, and_self, ↓reduceDIte, Steps.evalWith_oracle, PMF.map_bind,
       PMF.pure_bind, PMF.map_comp]
     exact congrArg (PMF.bind _) (funext fun ans =>

@@ -1906,6 +1906,7 @@ private theorem witness_maliciousGMW_cheating_zk_abort :
   dsimp only [twoPartyMulProtocol] at ho
   rw [execSteps_oracle, PMF.pure_bind] at ho
   dsimp only at ho
+  rw [Bool.true_or, ite_eq_left rfl] at ho
   split_ifs at ho with hhall
   · exfalso
     have h00 : (Function.Embedding.refl (Fin 2)) 0 ∈ ({0} : Finset (Fin 2)) := by decide
@@ -2170,6 +2171,229 @@ private theorem witness_maliciousGMW_noZK_and_noCom_separations :
         (PMF.bind_const _ _)
       simp [mulNoComDistinguisher, hno o ho]
     simp [idealWithAbort, mulNoComDistinguisher, hfalse] at hnc
+
+/-- 3-party relay protocol over `noOracleSpec`: party `0` sends `x 0` to party `1`, party `1`
+forwards the received bit to party `2`, and party `2` outputs it. -/
+private noncomputable def threePartyRelayProtocol :
+    Protocol 3 noOracleSpec [.message 0 1 Bool, .message 1 2 Bool]
+      (fun _ => Bool) (fun _ => Unit) (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps :=
+    .message (sender := 0) (receiver := 1) (Msg := Bool) (fun st0 => st0.1)
+      (.message (sender := 1) (receiver := 2) (Msg := Bool)
+        (fun st1 => st1.2 rfl)
+        (.done fun i st =>
+          if hi : i = 2 then st.2 hi else false))
+
+/-- 3-party empty-schedule protocol (`sc = []`): every party outputs its own input bit. -/
+private noncomputable def empty3Proto :
+    Protocol 3 noOracleSpec [] (fun _ => Bool) (fun _ => Unit) (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps := .done fun _ st => st.1
+
+/-- 3-party protocol with a single honest-to-honest message `1 → 2`: party `1` sends `x 1` to
+party `2`, who outputs the received bit. -/
+private noncomputable def honestMsg3Proto :
+    Protocol 3 noOracleSpec [.message 1 2 Bool] (fun _ => Bool) (fun _ => Unit)
+      (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps :=
+    .message (sender := 1) (receiver := 2) (Msg := Bool) (fun st1 => st1.1)
+      (.done fun i st => if hi : i = 2 then st.2 hi else st.1.1)
+
+private noncomputable def relayCheat01 :
+    ActiveAdversary threePartyRelayProtocol ({0, 1} : Finset (Fin 3)) Unit where
+  State1 := Unit
+  State2 := Unit
+  phase1Commit _ := PMF.pure (fun _ => some false, ())
+  onAbort1 _ := PMF.pure ()
+  phase2CoinToss _ _ := PMF.pure (fun _ => true, ())
+  onAbort2 _ := PMF.pure ()
+  phase3 :=
+    .message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, (false, ())), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, (false, ())), ()))
+        (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+        (.done fun _ => PMF.pure (fun _ => true, ())))
+
+private noncomputable def relayCheat12 :
+    ActiveAdversary threePartyRelayProtocol ({0, 1} : Finset (Fin 3)) Unit where
+  State1 := Unit
+  State2 := Unit
+  phase1Commit _ := PMF.pure (fun _ => some false, ())
+  onAbort1 _ := PMF.pure ()
+  phase2CoinToss _ _ := PMF.pure (fun _ => true, ())
+  onAbort2 _ := PMF.pure ()
+  phase3 :=
+    .message (fun _ => PMF.pure (fun _ => true, fun _ => some (false, (false, ())), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, (false, ())), ()))
+        (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+        (.done fun _ => PMF.pure (fun _ => true, ())))
+
+private noncomputable def relayUncompCheat :
+    UncompiledAdversary threePartyRelayProtocol ({0, 1} : Finset (Fin 3)) Unit where
+  State := Unit
+  init _ _ := PMF.pure ()
+  strategy :=
+    .message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, ()), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.message (fun _ => PMF.pure (fun _ => true, fun _ => some (true, ()), ()))
+        (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+        (.done fun _ => PMF.pure (fun _ => true, ())))
+
+/- Witness 6 (`C → C` `F_ZK^Ω` enforcement vs uncompiled `C → C` tampering on `C = {0, 1}`):
+1. In `realHybridExec`, party `0` deviating to `true` on `0 → 1` (`C → C`) after committing `false`
+   is caught by `F_ZK^Ω` and aborts (`o.Aborted`).
+2. In `realHybridExec`, sending honest `false` on `0 → 1` locks party `1`'s reconstructed received
+   bit to `false`, so party `1` forging `true` on `1 → 2` fails `F_ZK^Ω` and aborts.
+3. In `uncompiledRealExec`, party `0` tampers `0 → 1` to `true` and party `1` forwards `true` on
+   `1 → 2`, delivering `some true` to honest party `2`. -/
+example :
+    (∀ o ∈ (realHybridExec threePartyRelayProtocol noOracleWorld ({0, 1} : Finset (Fin 3))
+        relayCheat01 (fun _ => false)).support, o.Aborted) ∧
+    (∀ o ∈ (realHybridExec threePartyRelayProtocol noOracleWorld ({0, 1} : Finset (Fin 3))
+        relayCheat12 (fun _ => false)).support, o.Aborted) ∧
+    (∀ o ∈ (uncompiledRealExec threePartyRelayProtocol noOracleWorld ({0, 1} : Finset (Fin 3))
+        relayUncompCheat (fun _ => false)).support, o.honestOut 2 (by decide) = some true) := by
+  have h0 : (0 : Fin 3) ∈ ({0, 1} : Finset (Fin 3)) := by decide
+  have h1 : (1 : Fin 3) ∈ ({0, 1} : Finset (Fin 3)) := by decide
+  refine ⟨fun o ho => ?_, fun o ho => ?_, fun o ho => ?_⟩
+  · rw [realHybridExec_eq] at ho
+    simp only [relayCheat01, threePartyRelayProtocol, ProbComp.eval_pi_pure, PMF.pure_bind,
+      Option.isSome_some, Option.get_some, implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff,
+      ↓reduceIte, execSteps_message, Bool.true_or, resolveGuard, h0, verifyHybrid_apply] at ho
+    have hfail : fZKProveVerify (patchInput ({0, 1} : Finset (Fin 3)) (fun _ => false)
+        (fun _ => false) 0) ()
+        (fun xi ri => (xi, ri)) (fun st0 : Bool × Unit => st0.1) true false () = false := by
+      by_contra hne
+      have htr : _ = true := Bool.eq_true_of_not_eq_false hne
+      exact Bool.false_ne_true (fZKProveVerify_sound htr).symm
+    simp only [hfail, ↓reduceIte, Option.isSome_none, Bool.false_eq_true, and_false, ↓reduceDIte,
+      PMF.pure_map, PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact fun _ _ => rfl
+  · rw [realHybridExec_eq] at ho
+    simp only [relayCheat12, threePartyRelayProtocol, ProbComp.eval_pi_pure, PMF.pure_bind,
+      Option.isSome_some, Option.get_some, implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff,
+      ↓reduceIte, execSteps_message, Bool.true_or, resolveGuard, h0, verifyHybrid_apply] at ho
+    have hok : fZKProveVerify (patchInput ({0, 1} : Finset (Fin 3)) (fun _ => false)
+        (fun _ => false) 0) ()
+        (fun xi ri => (xi, ri)) (fun st0 : Bool × Unit => st0.1) false false () = true := by
+      have hp : patchInput ({0, 1} : Finset (Fin 3)) (fun _ => false) (fun _ => false) 0 = false :=
+        by simp [patchInput, h0]
+      rw [hp]
+      exact fZKProveVerify_honest false () (fun xi ri => (xi, ri)) (fun st0 : Bool × Unit => st0.1)
+    simp only [hok, ↓reduceIte, Option.isSome_some, Option.get_some, true_and, and_self,
+      ↓reduceDIte, h1] at ho
+    have hfail : fZKProveVerify (patchInput ({0, 1} : Finset (Fin 3)) (fun _ => false)
+        (fun _ => false) 1) ()
+        (fun xi ri => ((xi, ri), Round.deliverMessage (spec := noOracleSpec) (sender := 0)
+          (receiver := 1) false 1))
+        (fun st1 : (Bool × Unit) × ((1 : Fin 3) = 1 → Bool) => st1.2 rfl)
+        true false () = false := by
+      by_contra hne
+      have htr : _ = true := Bool.eq_true_of_not_eq_false hne
+      exact Bool.false_ne_true (fZKProveVerify_sound htr).symm
+    simp only [hfail, ↓reduceIte, Option.isSome_none, Bool.false_eq_true, ↓reduceDIte,
+      PMF.pure_map, PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact fun _ _ => rfl
+  · rw [uncompiledRealExec_eq] at ho
+    simp only [relayUncompCheat, threePartyRelayProtocol, ProbComp.eval_pi_pure, PMF.pure_bind,
+      execSteps_message, execSteps_done, h0, h1, decide_true, Bool.or_true,
+      allCorruptTrue_eq_true_iff, implies_true, ↓reduceIte, resolveGuard, verifyUncompiled_eq,
+      Option.isSome_some, Option.get_some, and_self, ↓reduceDIte, Round.deliverMessage,
+      PMF.pure_map, Bool.not_false, Bool.true_or, PMF.mem_support_pure_iff] at ho
+    subst ho
+    rfl
+
+private noncomputable def uncompDoneAdv0 :
+    UncompiledAdversary empty3Proto ({0} : Finset (Fin 3)) Unit where
+  State := Unit
+  init _ _ := PMF.pure ()
+  strategy := .done fun _ => PMF.pure (fun _ => false, ())
+
+private noncomputable def uncompMsgAdv0 :
+    UncompiledAdversary honestMsg3Proto ({0} : Finset (Fin 3)) Unit where
+  State := Unit
+  init _ _ := PMF.pure ()
+  strategy :=
+    .message (fun _ => PMF.pure (fun _ => false, fun h => absurd h (by decide), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.done fun _ => PMF.pure (fun _ => false, ()))
+
+private noncomputable def hybDoneAdv0 :
+    ActiveAdversary empty3Proto ({0} : Finset (Fin 3)) Unit where
+  State1 := Unit
+  State2 := Unit
+  phase1Commit xC := PMF.pure (fun i => some (xC i), ())
+  onAbort1 _ := PMF.pure ()
+  phase2CoinToss _ _ := PMF.pure (fun _ => true, ())
+  onAbort2 _ := PMF.pure ()
+  phase3 := .done fun _ => PMF.pure (fun _ => false, ())
+
+private noncomputable def hybMsgAdv0 :
+    ActiveAdversary honestMsg3Proto ({0} : Finset (Fin 3)) Unit where
+  State1 := Unit
+  State2 := Unit
+  phase1Commit xC := PMF.pure (fun i => some (xC i), ())
+  onAbort1 _ := PMF.pure ()
+  phase2CoinToss _ _ := PMF.pure (fun _ => true, ())
+  onAbort2 _ := PMF.pure ()
+  phase3 :=
+    .message (fun _ => PMF.pure (fun _ => false, fun h => absurd h (by decide), ()))
+      (fun _ => PMF.pure ()) (fun _ _ => PMF.pure ())
+      (.done fun _ => PMF.pure (fun _ => true, ()))
+
+/- Witness 7 (non-participating coalition abort separation for `C = {0}` on `m = 3`):
+in `uncompiledRealExec`, a non-participating corrupted party setting `cont = false` and
+`finOk = false` cannot abort honest parties on `sc = []` or `[.message 1 2 Bool]`, whereas in
+`realHybridExec` (`allowGlobalAbort = true`) the same flags trigger unanimous `o.Aborted`. -/
+example :
+    (∀ o ∈ (uncompiledRealExec empty3Proto noOracleWorld ({0} : Finset (Fin 3))
+        uncompDoneAdv0 (fun _ => true)).support,
+      o.honestOut 1 (by decide) = some true ∧ o.honestOut 2 (by decide) = some true) ∧
+    (∀ o ∈ (uncompiledRealExec honestMsg3Proto noOracleWorld ({0} : Finset (Fin 3))
+        uncompMsgAdv0 (fun _ => true)).support,
+      o.honestOut 2 (by decide) = some true) ∧
+    (∀ o ∈ (realHybridExec empty3Proto noOracleWorld ({0} : Finset (Fin 3))
+        hybDoneAdv0 (fun _ => true)).support,
+      o.Aborted) ∧
+    (∀ o ∈ (realHybridExec honestMsg3Proto noOracleWorld ({0} : Finset (Fin 3))
+        hybMsgAdv0 (fun _ => true)).support,
+      o.Aborted) := by
+  have h1 : (1 : Fin 3) ∉ ({0} : Finset (Fin 3)) := by decide
+  have h0 : (0 : Fin 3) ∈ ({0} : Finset (Fin 3)) := by decide
+  refine ⟨fun o ho => ?_, fun o ho => ?_, fun o ho => ?_, fun o ho => ?_⟩
+  · rw [uncompiledRealExec_eq] at ho
+    simp only [uncompDoneAdv0, empty3Proto, ProbComp.eval_pi_pure, PMF.pure_bind, execSteps_done,
+      PMF.pure_map, Bool.not_false, Bool.true_or, ↓reduceIte, PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact ⟨rfl, rfl⟩
+  · rw [uncompiledRealExec_eq] at ho
+    simp only [uncompMsgAdv0, honestMsg3Proto, ProbComp.eval_pi_pure, PMF.pure_bind,
+      execSteps_message, execSteps_done, h1, decide_false, Bool.or_self, Bool.false_eq_true,
+      ↓reduceIte, resolveGuard, Option.isSome_some, Option.get_some, and_self, ↓reduceDIte,
+      Round.deliverMessage, PMF.pure_map, Bool.not_false, Bool.true_or,
+      PMF.mem_support_pure_iff] at ho
+    subst ho
+    rfl
+  · rw [realHybridExec_eq] at ho
+    simp only [hybDoneAdv0, empty3Proto, ProbComp.eval_pi_pure, PMF.pure_bind, Option.isSome_some,
+      implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff, ↓reduceIte, execSteps_done,
+      PMF.pure_map, Bool.not_true, Bool.false_or, Bool.false_eq_true,
+      PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact fun _ _ => rfl
+  · rw [realHybridExec_eq] at ho
+    simp only [hybMsgAdv0, honestMsg3Proto, ProbComp.eval_pi_pure, PMF.pure_bind,
+      Option.isSome_some, implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff, ↓reduceIte,
+      execSteps_message, Bool.true_or] at ho
+    rw [dite_eq_right (fun h => Bool.false_ne_true (h.1 ⟨0, h0⟩))] at ho
+    simp only [PMF.pure_map, PMF.mem_support_pure_iff] at ho
+    subst ho
+    exact fun _ _ => rfl
 
 end CslibFrontierTests.Crypto.MaliciousGMW
 

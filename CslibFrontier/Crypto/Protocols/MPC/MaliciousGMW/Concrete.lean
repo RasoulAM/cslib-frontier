@@ -122,40 +122,45 @@ verification predicate `verify`. -/
 theorem closeTo_execSteps_of_oracle {m : ℕ} {spec : MultiOracleSpec}
     {In Coins Extra State Out : Fin m → Type} {sc : Schedule m spec}
     {C : Finset (Fin m)} {AdvOut StA : Type}
-    (verify : StepVerify In Coins Extra) (steps : Steps State Out sc)
+    (allowGlobalAbort : Bool) (verify : StepVerify In Coins Extra) (steps : Steps State Out sc)
     (W₁ W₂ : MultiOracleWorld spec) (δ : ℝ≥0∞)
     (hW : ∀ op q, CloseTo (ProbComp.eval (W₁ op q)) (ProbComp.eval (W₂ op q)) δ)
     (comX : (i : Fin m) → In i) (comR : (i : Fin m) → Coins i)
     (recon : (i : Fin m) → In i → Coins i → State i)
     (strat : ActiveStrategy Extra C AdvOut sc StA) (stA : StA) :
-    CloseTo (execSteps verify steps W₁ comX comR recon strat stA)
-      (execSteps verify steps W₂ comX comR recon strat stA)
+    CloseTo (execSteps allowGlobalAbort verify steps W₁ comX comR recon strat stA)
+      (execSteps allowGlobalAbort verify steps W₂ comX comR recon strat stA)
       ((sc.oracleRounds : ℝ≥0∞) * δ) := by
   induction steps generalizing StA with
   | done _ =>
     cases strat with
     | done finish => simp [execSteps_done, Schedule.oracleRounds]
   | message send next ih =>
+    rename_i sender _ _ _
     cases strat with
     | message act onAbort recvA nextStrat =>
       rw [execSteps_message, execSteps_message, Schedule.oracleRounds]
       peel_binds actOut
       rcases actOut with ⟨cont, cand, stMid⟩
       dsimp only
+      generalize (if allowGlobalAbort || decide (sender ∈ C) then allCorruptTrue C cont
+        else true) = contOk
       split_ifs with hcond
       · peel_binds stNext
         exact (ih _ nextStrat stNext).mono (by simp)
       · exact (CloseTo.refl _).mono bot_le
   | oracle query next ih =>
+    rename_i _ parties sc'
     cases strat with
     | oracle act onAbort recvA nextStrat =>
       rw [execSteps_oracle, execSteps_oracle, Schedule.oracleRounds]
       peel_binds actOut
       rcases actOut with ⟨cont, cand, stMid⟩
       dsimp only
+      generalize (if allowGlobalAbort || decide (∃ s, parties s ∈ C) then allCorruptTrue C cont
+        else true) = contOk
       split_ifs with hall
-      · rename_i sc' _ _
-        refine ((hW _ _).bind (δ := (sc'.oracleRounds : ℝ≥0∞) * δ) fun _ _ => ?_).mono ?_
+      · refine ((hW _ _).bind (δ := (sc'.oracleRounds : ℝ≥0∞) * δ) fun _ _ => ?_).mono ?_
         · peel_binds stNext
           exact ih _ nextStrat stNext
         · push_cast
@@ -210,7 +215,8 @@ theorem closeTo_realHybridExec_of_sampleCoins_and_oracle {m : ℕ} {spec : Multi
     rcases ctOut with ⟨ok2, st2⟩
     dsimp only
     split_ifs with hok2
-    · exact closeTo_execSteps_of_oracle (verifyHybrid In Coins) proto.steps W₁ W₂ δ hW _ _ _ _ _
+    · exact closeTo_execSteps_of_oracle true (verifyHybrid In Coins) proto.steps W₁ W₂ δ hW _ _ _ _
+        _
     · exact (CloseTo.refl _).mono bot_le
   · exact (CloseTo.refl _).mono bot_le
 
@@ -486,8 +492,8 @@ noncomputable def realHybridExecNoZK {m : ℕ} {spec : MultiOracleSpec} {sc : Sc
       (ProbComp.eval (OracleComp.pi proto.sampleCoins)).bind fun comR =>
         (A.phase2CoinToss st1 (fun i => comR i.val)).bind fun ⟨ok2, st2⟩ =>
           if allCorruptTrue C ok2 then
-            execSteps (fun _ {_ _} _ _ _ _ _ _ => true) proto.steps W (patchInput C x x'C) comR
-              (fun _ xi ri => (xi, ri)) A.phase3 st2
+            execSteps true (fun _ {_ _} _ _ _ _ _ _ => true) proto.steps W (patchInput C x x'C)
+              comR (fun _ xi ri => (xi, ri)) A.phase3 st2
           else
             (A.onAbort2 st2).map fun a => ⟨fun _ _ => none, a⟩
     else
@@ -505,7 +511,7 @@ theorem realHybridExecNoZK_eq {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule 
           (ProbComp.eval (OracleComp.pi proto.sampleCoins)).bind fun comR =>
             (A.phase2CoinToss st1 (fun i => comR i.val)).bind fun ⟨ok2, st2⟩ =>
               if allCorruptTrue C ok2 then
-                execSteps (fun _ {_ _} _ _ _ _ _ _ => true) proto.steps W (patchInput C x x'C)
+                execSteps true (fun _ {_ _} _ _ _ _ _ _ => true) proto.steps W (patchInput C x x'C)
                   comR (fun _ xi ri => (xi, ri)) A.phase3 st2
               else
                 (A.onAbort2 st2).map fun a => ⟨fun _ _ => none, a⟩
@@ -546,7 +552,7 @@ noncomputable def otFlipNoZKAdversary :
         (fun _ => PMF.pure ())
         (fun c₀ _ => PMF.pure c₀)
         (.message
-          (fun c₀ => PMF.pure (fun _ => true, fun h => absurd h.1 (by decide), c₀))
+          (fun c₀ => PMF.pure (fun _ => true, fun h => absurd h (by decide), c₀))
           (fun _ => PMF.pure ())
           (fun c₀ _ => PMF.pure c₀)
           (.done fun _ => PMF.pure (fun _ => true, ()))))
@@ -566,8 +572,8 @@ theorem noZK_breaks_twoPartyAnd
   rw [realHybridExecNoZK_eq, show ProbComp.eval (OracleComp.pi twoPartyAndProtocol.sampleCoins) =
     (PMF.uniformOfFintype Bool).map twoPartyMulCoins from eval_pi_twoPartyMulCoins] at hb
   simp only [otFlipNoZKAdversary, twoPartyAndProtocol, PMF.pure_bind, Option.isSome_some,
-    Option.get_some, implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff, ↓reduceIte,
-    execSteps_oracle] at hb
+    Option.get_some, implies_true, ↓reduceDIte, allCorruptTrue_eq_true_iff, Bool.true_or,
+    ↓reduceIte, execSteps_oracle] at hb
   supp_cases hb [andAttackDistinguisher, ot14World] with ⟨o, ⟨_, ⟨c₀, rfl⟩, ho⟩, rfl⟩
   rcases ho with ⟨hall, ho⟩ | ⟨hall, _⟩
   · have hq : (fun s => (resolveGuard (Function.Embedding.refl (Fin 2) s ∈ ({0} : Finset (Fin 2)))
@@ -581,11 +587,12 @@ theorem noZK_breaks_twoPartyAnd
       funext s
       fin_cases s <;> rfl
     rw [hq, show (twoPartyMulCoins c₀ 0 : Bool) = c₀ from rfl] at ho
-    have h01 : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) ∧ (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by
-      decide
+    have h0 : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) := by decide
+    have h1 : (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by decide
     simp only [PMF.pure_bind, execSteps_message, execSteps_done, PMF.pure_map, resolveGuard,
-      allCorruptTrue_eq_true_iff, h01, false_and, not_false_eq_true, implies_true, and_true,
-      Option.isSome_some, Option.get_some, ↓reduceDIte, ↓reduceIte, PMF.mem_support_pure_iff] at ho
+      allCorruptTrue_eq_true_iff, h0, h1, Bool.true_or, Bool.not_true, Bool.false_or,
+      implies_true, and_true, Option.isSome_some, Option.get_some, ↓reduceDIte, ↓reduceIte,
+      PMF.mem_support_pure_iff] at ho
     subst ho
     cases c₀ <;> rfl
   · refine absurd (fun s => ?_) hall
@@ -619,7 +626,7 @@ noncomputable def realHybridExecNoCom {m : ℕ} {spec : MultiOracleSpec} {sc : S
     (A.chooseAfterCT (C.restrict x) (fun i => comR i.val)).bind fun ⟨comC, ok2, st⟩ =>
       if h : (∀ i : C, (comC i).isSome) ∧ allCorruptTrue C ok2 = true then
         let x'C : (i : C) → In i.val := fun i => (comC i).get (h.1 i)
-        execSteps (verifyHybrid In Coins) proto.steps W (patchInput C x x'C) comR
+        execSteps true (verifyHybrid In Coins) proto.steps W (patchInput C x x'C) comR
           (fun _ xi ri => (xi, ri)) A.phase3 st
       else
         (A.onAbort st).map fun a => ⟨fun _ _ => none, a⟩
@@ -634,7 +641,7 @@ theorem realHybridExecNoCom_eq {m : ℕ} {spec : MultiOracleSpec} {sc : Schedule
         (A.chooseAfterCT (C.restrict x) (fun i => comR i.val)).bind fun ⟨comC, ok2, st⟩ =>
           if h : (∀ i : C, (comC i).isSome) ∧ allCorruptTrue C ok2 = true then
             let x'C : (i : C) → In i.val := fun i => (comC i).get (h.1 i)
-            execSteps (verifyHybrid In Coins) proto.steps W (patchInput C x x'C) comR
+            execSteps true (verifyHybrid In Coins) proto.steps W (patchInput C x x'C) comR
               (fun _ xi ri => (xi, ri)) A.phase3 st
           else
             (A.onAbort st).map fun a => ⟨fun _ _ => none, a⟩ := by
