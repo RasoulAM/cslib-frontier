@@ -16,10 +16,8 @@ register_result "patrascu-demaine-partial-sums-lower-bound" where
   topic := "data structures"
   sources := [
     { paper := PatrascuDemaine2006,
-      theorem := "Theorem 2.1 (symmetric bound), Lemma 5.1",
-      locator := "arXiv:cs/0502041v2, §2.1, Theorem 2.1, p. 3; §5.1–5.4, Lemma 5.1, pp. 8–12; \
-        §5.6, pp. 13–14" },
-    { paper := Yao1977, theorem := unverified, locator := unverified }
+      theorem := "Theorem 2.1 (symmetric update/sum bound)",
+      locator := "arXiv:cs/0502041v2, §2.1, Theorem 2.1, p. 3 and §5.6, bit reversal, p. 13" }
   ]
   theorems := [
     Cslib.DataStructure.PrefixSums.CellProbe.card_mul_le_sum_seqProbes,
@@ -44,10 +42,14 @@ register_result "patrascu-demaine-partial-sums-lower-bound" where
     deterministic step-indexed schemes (IndexedScheme), certified deterministic \
     StateTransitionImpls, and zero-error (Las Vegas) randomized schemes (Randomized.Scheme, \
     Randomized.StateTransitionImpl, ObliviousSequenceImpl), proved via the problem-independent \
-    binary-tree information transfer framework and cell-probe Yao averaging. Asymmetric \
-    update/query trade-offs via B-ary trees, bounded-error Monte Carlo schemes, and reductions \
-    to dynamic connectivity are not covered."
+    binary-tree information transfer framework and cell-probe Yao averaging. The hard sequences \
+    fix the indices by bit reversal (§5.6) and randomize only update values. Each touched index \
+    is updated once from zero, so addition agrees with assignment on these sequences. The \
+    random-index interval bound of Lemma 5.1, asymmetric trade-offs, select queries, \
+    bounded-error Monte Carlo schemes and dynamic connectivity reductions are outside this scope."
   review := .agentReviewed
   reviewNote := "Independent agent primary-source check by up-srccheck-batch-a against \
-    PatrascuDemaine2006 arXiv:cs/0502041v2 (SHA-256 5cf90f4d); Yao1977 paywalled/unverified; \
-    not human review."
+    PatrascuDemaine2006 arXiv:cs/0502041v2 (SHA-256 5cf90f4d), recorded at \
+    https://github.com/cslib-community/cslib-frontier/pull/11534#issuecomment-7454897009 \
+    (agent review only). \
+    Yao1977 is historical credit for the averaging argument (paywalled, unverified)."
