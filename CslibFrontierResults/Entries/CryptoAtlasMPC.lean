@@ -169,20 +169,15 @@ register_result "iknp-oblivious-transfer-extension-semi-honest" where
   ]
   scope := "Asymptotic uniform strict-PPT semi-honest security (ProtocolFamily.SemiHonestSecure \
     against corrupted sender {0} and corrupted receiver {1}) of the IKNP bit-transfer extension \
-    family iknpFamily hash m in the ideal batchOTSpec hybrid model (n base transfers of \
-    (m n)-bit strings extending to m n bit transfers, ℓ = 1, for any PolynomiallyBounded m) \
-    under standard CorrelationRobust hash, with certified PPT simulators and reduction \
-    (perfect sender simulation; exact game equality to CorrelationRobust against receiver). \
-    Static single-party semi-honest corruption only; malicious security (Theorems 2–3) and \
-    OT-hybrid composition remain open."
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
-    IshaiKilianNissimPetrank2003 (https://mit6875.github.io/PAPERS/extendingOT.pdf, CRYPTO 2003, \
-    LNCS 2729, pp. 145-161, SHA-256 b1336e811da8, Fig. 1 p. 152, Section 3.1 pp. 153-154, Section \
-    5 Def. 1 p. 157): verified all 4 theorems and opened definitions \
-    (ProtocolFamily.SemiHonestSecure, CorrelationRobust, iknpProtocol) with l = 1, ideal \
-    OT-hybrid model, and semi-honest static corruption clearly scoped."
+    family iknpFamily hash in the ideal batchOTSpec hybrid model (n base transfers of d-bit \
+    strings extending to d bit transfers with public batch-size parameter Desc := ℕ encoded in \
+    unary via encUnary and deterministic setup fun n => PMF.pure (m n), ℓ = 1, for any \
+    PolynomiallyBounded m, keeping Environment.IsPPT inhabited even for non-computable m) under \
+    standard CorrelationRobust hash, with certified PPT simulators and reduction (perfect sender \
+    simulation; exact game equality to CorrelationRobust against receiver). Static single-party \
+    semi-honest corruption only; malicious security (Theorems 2-3) and OT-hybrid composition \
+    remain open."
+  review := .recorded
 
 end
 
