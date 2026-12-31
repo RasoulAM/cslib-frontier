@@ -308,19 +308,6 @@ private theorem negacyclicInnerResidues_polyDecomp {d q ℓ : ℕ} [NeZero q]
       polyResidues (∑ k : Fin ℓ, castPoly (polyDecomp b ℓ c k) * g k).coeffs := by
   rw [Nat.min_eq_right hm, polyDecompResidues_eq, negacyclicInnerResidues_castPoly]
 
-private theorem subResidues_zero_right {d q : ℕ} (p : Negacyclic (ZMod q) d) :
-    subResidues q (padResidues d q (polyResidues p.coeffs)) (List.replicate d 0) =
-      polyResidues p.coeffs := by
-  rw [padResidues_polyResidues]
-  apply List.ext_getElem (by simp [subResidues, polyResidues]) fun i hi _ => ?_
-  simp only [subResidues, List.getElem_map, List.getElem_zip, List.getElem_replicate, polyResidues,
-    List.getElem_ofFn, Nat.cast_zero, sub_zero]
-  cases q with
-  | zero => simp
-  | succ q =>
-    rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr (ZMod.val_lt _)),
-      Int.toNat_natCast]
-
 /-- `mkAddResidues` agrees with `MKCiphertext.add` on canonical projections whenever
 `d ≠ 0 → 0 < q` (holding unconditionally when `d = 0`, including `q = 0`). -/
 theorem mkAddResidues_eq {n d q : ℕ} (hq : d ≠ 0 → 0 < q)
@@ -486,8 +473,8 @@ theorem mkRelinResidues_eq {n d q ℓ : ℕ} (hq : d ≠ 0 → n ≠ 0 → 0 < q
   by_cases hn : n = 0
   · subst hn
     refine MKCtResidues.ext (by simp [mkRelinResidues, mkCtResidues, polyVecResidues]) ?_
-    simpa [mkRelinResidues, mkCtResidues, mkRelin, mkQuadCtResidues] using
-      subResidues_zero_right qct.c0
+    simpa [mkRelinResidues, mkCtResidues, mkRelin, mkQuadCtResidues, padResidues_polyResidues]
+      using subResidues_polyResidues_replicate_zero qct.c0.coeffs
   · let : NeZero q := ⟨(hq hd hn).ne'⟩
     exact mkRelinResidues_eq_pos b a' rks qct
 

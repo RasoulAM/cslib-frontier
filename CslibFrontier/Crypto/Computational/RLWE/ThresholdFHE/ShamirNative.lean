@@ -90,6 +90,8 @@ registered under `shamir-threshold-native` in the results registry.
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirBfvDecryptResidues`,
   `Cslib.Crypto.RLWE.ThresholdFHE.computableInPolyTime_shamirBgvDecryptResidues`: uniform
   `@[fun_prop]` polynomial-time Turing machine witnesses.
+* `Cslib.Crypto.RLWE.ThresholdFHE.scaleResidues_inv_factorial_sq`: scales a canonical mod-`t`
+  residue list by `(n! ^ 2)⁻¹` modulo `t` (using `1` when `t = 0`).
 
 ## References
 
@@ -199,7 +201,9 @@ theorem shamirPartialsZip_eq {d q n : ℕ} (scale : ℤ)
   exact shamirPartialResidues_eq scale (fun hd h => hq hd (by omega) h) ct
     (shares ⟨i, hin⟩) (e_sm ⟨i, hin⟩)
 
-private theorem scaleResidues_inv_factorial_sq {d t n : ℕ}
+/-- Scaling a canonical mod-`t` residue list by `if t = 0 then 1 else modInv (n! ^ 2 % t) t`
+agrees with scalar multiplication by `(n! ^ 2)⁻¹` in `ZMod t` whenever `Nat.Coprime (n!) t`. -/
+theorem scaleResidues_inv_factorial_sq {d t n : ℕ}
     (hcop : Nat.Coprime (Nat.factorial n) t) (m : Negacyclic (ZMod t) d) :
     scaleResidues t (if t = 0 then 1 else BinaryGcd.modInv (Nat.factorial n ^ 2 % t) t)
         (polyResidues m.coeffs) =
@@ -463,10 +467,8 @@ private theorem shamirBgvDecryptResidues_q0_empty {d t n : ℕ} {coalition : Lis
   have hbgv := bgvDecryptResidues_eq (d := d) (t := t) (q := 0) (k := 0)
     (fun _ _ h => by rcases ht02 with rfl | rfl <;> omega)
     (⟨0, ((Nat.factorial n ^ 2 : ℕ) : ZMod 0) • ct.body⟩ : Ciphertext d 0) Fin.elim0
-  have hsub0 : subResidues 0 (polyResidues (((Nat.factorial n ^ 2 : ℕ) : ZMod 0) •
-        ct.body).coeffs) (List.replicate d 0) =
-      polyResidues (((Nat.factorial n ^ 2 : ℕ) : ZMod 0) • ct.body).coeffs :=
-    List.ext_getElem (by simp [subResidues, polyResidues]) fun _ _ _ => by simp [subResidues]
+  have hsub0 := subResidues_polyResidues_replicate_zero
+    (((Nat.factorial n ^ 2 : ℕ) : ZMod 0) • ct.body).coeffs
   have hcb : shamirCombine (∅ : Finset (Fin n)) ct partials =
       ((Nat.factorial n ^ 2 : ℕ) : ZMod 0) • ct.body := by simp [shamirCombine, combine]
   have hbgv_simp : BGV.bgvDecryptResidues d t 0 (List.replicate d 0)
