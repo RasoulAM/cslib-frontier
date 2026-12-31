@@ -113,15 +113,35 @@ theorem vertexColumn_injOn (G : PeriodicGraph V d) :
     omega
 
 /-- Port columns of different vertex blocks have at least three intervening columns. -/
-theorem portColumn_separated (hG : G.IsWellFormed)
+theorem portColumn_separated
     {i j : PeriodicGraph.Incidence (Fin G.edges.length)}
     (h : G.vertices.idxOf (G.protoVertex i) < G.vertices.idxOf (G.protoVertex j)) :
     portColumn G i + 3 < portColumn G j := by
-  have hi := List.idxOf_lt_length_iff.mpr (hG.protoVertex_mem i)
+  have hi := h.trans_le List.idxOf_le_length
   have hs := block_separated G hi h
   rw [List.getElem_idxOf hi] at hs
   have hr := incidenceRank_lt G i
   unfold portColumn
+  omega
+
+/-- The strip spanned by a vertex center and an incidence port ends before the next block. -/
+theorem fanColumn_separated
+    {i : PeriodicGraph.Incidence (Fin G.edges.length)} {v : V}
+    (h : G.vertices.idxOf (G.protoVertex i) < G.vertices.idxOf v) :
+    max (vertexColumn G (G.protoVertex i)) (portColumn G i) + 1 < vertexColumn G v := by
+  have hi := h.trans_le List.idxOf_le_length
+  have hs := block_separated G hi h
+  rw [List.getElem_idxOf hi] at hs
+  have hr := incidenceRank_lt G i
+  unfold vertexColumn portColumn
+  omega
+
+/-- Centers of different vertex blocks have at least one intervening column. -/
+theorem vertexColumn_separated (G : PeriodicGraph V d) {u v : V}
+    (h : G.vertices.idxOf u < G.vertices.idxOf v) :
+    vertexColumn G u + 1 < vertexColumn G v := by
+  have hs := block_separated G (h.trans_le List.idxOf_le_length) h
+  unfold vertexColumn
   omega
 
 /-- At a single protovertex, an incidence rank identifies the incident edge end. -/
@@ -155,11 +175,11 @@ theorem portColumn_injective (hG : G.IsWellFormed) : Function.Injective (portCol
   intro i j he
   rcases lt_trichotomy (G.vertices.idxOf (G.protoVertex i))
       (G.vertices.idxOf (G.protoVertex j)) with h | h | h
-  · have hs := portColumn_separated hG h
+  · have hs := portColumn_separated h
     omega
   · have hv := (List.idxOf_inj (hG.protoVertex_mem i)).mp h
     exact portColumn_injective_of_protoVertex_eq G hv he
-  · have hs := portColumn_separated hG h
+  · have hs := portColumn_separated h
     omega
 
 end Cslib.Orthogonal.PeriodicPortColumns

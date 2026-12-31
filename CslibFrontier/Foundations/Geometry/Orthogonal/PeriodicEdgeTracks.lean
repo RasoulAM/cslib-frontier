@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.Geometry.Orthogonal.PeriodicPortColumns
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Subdivision
 import CslibFrontier.Foundations.Geometry.Orthogonal.Separation
+import Mathlib.Tactic.Linarith
 
 /-! # Private rows and columns for periodic edge routes
 
@@ -306,5 +307,130 @@ theorem core_simple [DecidableEq V] (hG : G.IsWellFormed) (i : Fin G.edges.lengt
               List.mem_singleton, List.not_mem_nil, and_false, or_false, or_true, lt_irrefl,
               false_or]
           all_goals omega
+
+private theorem row_eq_of_port_strip {M y : ℝ} (hM : 0 ≤ M) (z t : ℤ)
+    (hlo : M * t + 3 ≤ y) (hhi : y ≤ M * t + M)
+    (hslo : M * z + 1 ≤ y) (hshi : y ≤ M * z + 3) : y = M * t + 3 := by
+  rcases lt_trichotomy z t with h | rfl | h
+  · have hzt : (z : ℝ) ≤ t := by exact_mod_cast h.le
+    have hshift : M * z + 3 ≤ M * t + 3 := by
+      linarith only [mul_le_mul_of_nonneg_left hzt hM]
+    exact le_antisymm (hshi.trans hshift) hlo
+  · exact le_antisymm hshi hlo
+  · have htz : (t : ℝ) + 1 ≤ z := by exact_mod_cast (show t + 1 ≤ z by omega)
+    have hshift := mul_le_mul_of_nonneg_left htz hM
+    exfalso
+    linarith only [hshift, hhi, hslo]
+
+private theorem segment_port_strip_contact {a b : Point} {p : ℝ × ℝ} {M : ℝ}
+    (hM : 0 ≤ M) (z t : ℤ) (haxis : a.1 = b.1 ∨ a.2 = b.2) (hp : p ∈ segment a b)
+    (hstrip : M * z + 1 ≤ p.2 ∧ p.2 ≤ M * z + 3)
+    (ha : M * t + 3 ≤ (a.2 : ℝ)) (ha' : (a.2 : ℝ) ≤ M * t + M)
+    (hb : M * t + 3 ≤ (b.2 : ℝ)) (hb' : (b.2 : ℝ) ≤ M * t + M)
+    (hstrict : M * t + 3 < (a.2 : ℝ) ∨ M * t + 3 < (b.2 : ℝ)) :
+    (p = realPoint a ∨ p = realPoint b) ∧ p.2 = M * t + 3 := by
+  obtain ⟨hx, hy⟩ := mem_segment_bounds hp
+  rw [Set.mem_uIcc] at hy
+  have hlo : M * t + 3 ≤ p.2 := hy.elim (ha.trans ·.1) (hb.trans ·.1)
+  have hhi : p.2 ≤ M * t + M := hy.elim (·.2.trans hb') (·.2.trans ha')
+  have hrow := row_eq_of_port_strip hM z t hlo hhi hstrip.1 hstrip.2
+  refine ⟨?_, hrow⟩
+  rcases haxis with hv | hh
+  · have hxp : p.1 = (a.1 : ℝ) := by simpa only [hv, Set.uIcc_self, Set.mem_singleton_iff] using hx
+    rcases hy with hy | hy
+    · left
+      exact Prod.ext hxp (le_antisymm (hrow.le.trans ha) hy.1)
+    · right
+      exact Prod.ext (by simpa only [realPoint, hv] using hxp) (le_antisymm (hrow.le.trans hb) hy.1)
+  · have hy' : (a.2 : ℝ) ≤ p.2 := hy.elim (·.1) fun hy => by simpa only [hh] using hy.1
+    have hstrict' : M * t + 3 < (a.2 : ℝ) := hstrict.elim id fun ht => by simpa only [hh] using ht
+    exact False.elim (not_lt_of_ge (hy'.trans hrow.le) hstrict')
+
+/-- A track core has at least one segment for every cell displacement. -/
+theorem core_length [DecidableEq V] (i : Fin G.edges.length) (step : Point) :
+    2 ≤ (core i step).length := by
+  unfold core
+  split <;> dsimp only
+  all_goals
+    first
+    | simp only [List.length_cons, List.length_nil]; decide
+    | split <;> simp
+
+/-- A core can enter a translated vertex strip only at an incidence port or on the
+private gate column that passes the vertex blocks during a vertical seam crossing. -/
+theorem core_port_strip_contact [DecidableEq V]
+    (i : Fin G.edges.length) (step : Point) (hstep : step = 0 ∨ UnitVector step)
+    {p : ℝ × ℝ} (hp : p ∈ support (core i step)) (z : ℤ)
+    (hstrip : (period G : ℝ) * z + 1 ≤ p.2 ∧ p.2 ≤ (period G : ℝ) * z + 3) :
+    p = realPoint ((PeriodicPortColumns.portColumn G ⟨i, false⟩ : ℤ), 3) ∨
+      p = realPoint ((PeriodicPortColumns.portColumn G ⟨i, true⟩ : ℤ) + period G * step.1,
+        3 + period G * step.2) ∨ p.1 = gateColumn G i := by
+  have hM : (0 : ℝ) ≤ period G := Nat.cast_nonneg _
+  have hlow : (3 : ℝ) < trackRow i false ∧ (trackRow i false : ℝ) < period G := by
+    exact_mod_cast trackRow_bounds i false
+  have hhigh : (3 : ℝ) < trackRow i true ∧ (trackRow i true : ℝ) < period G := by
+    exact_mod_cast trackRow_bounds i true
+  have hlowInt : (3 : ℤ) < trackRow i false ∧ (trackRow i false : ℤ) < period G := by
+    exact_mod_cast trackRow_bounds i false
+  have hhighInt : (3 : ℤ) < trackRow i true ∧ (trackRow i true : ℤ) < period G := by
+    exact_mod_cast trackRow_bounds i true
+  obtain ⟨e, he, hpe⟩ := mem_support_segment (core_length i step) hp
+  let source : Point := (PeriodicPortColumns.portColumn G ⟨i, false⟩, 3)
+  let target : Point := (PeriodicPortColumns.portColumn G ⟨i, true⟩ + period G * step.1,
+    3 + period G * step.2)
+  let row (y : ℤ) : ℤ := if y < 0 then -1 else if (period G : ℤ) ≤ y then 1 else 0
+  let segmentRow := row e.1.2
+  change p = realPoint source ∨ p = realPoint target ∨ p.1 = gateColumn G i
+  have hgeometry :
+      p.1 = gateColumn G i ∨ ∃ t : ℤ,
+        (e.1.1 = e.2.1 ∨ e.1.2 = e.2.2) ∧
+        (period G : ℝ) * t + 3 ≤ (e.1.2 : ℝ) ∧ (e.1.2 : ℝ) ≤ (period G : ℝ) * t + period G ∧
+        (period G : ℝ) * t + 3 ≤ (e.2.2 : ℝ) ∧ (e.2.2 : ℝ) ≤ (period G : ℝ) * t + period G ∧
+        ((period G : ℝ) * t + 3 < (e.1.2 : ℝ) ∨ (period G : ℝ) * t + 3 < (e.2.2 : ℝ)) ∧
+        ((e.1.2 : ℝ) = (period G : ℝ) * t + 3 → e.1 = source ∨ e.1 = target) ∧
+        ((e.2.2 : ℝ) = (period G : ℝ) * t + 3 → e.2 = source ∨ e.2 = target) := by
+    rcases hstep with rfl | rfl | rfl | rfl | rfl
+    all_goals
+      simp only [core, Prod.zero_eq_mk, sourceColumn, targetColumn, mul_zero, add_zero, mul_one,
+        mul_neg_one, sub_eq_add_neg,
+        add_comm (period G : ℤ) (PeriodicPortColumns.portColumn G ⟨i, true⟩ : ℤ)] at he
+      try split at he
+    all_goals
+      simp only [List.consecutivePairs, List.tail_cons, List.zip_cons_cons,
+        List.zip_nil_right, List.mem_cons, List.not_mem_nil, or_false] at he
+      repeat' rcases he with rfl | he
+    all_goals
+      first
+      | exact Or.inl (mem_vertical.mp (by
+          simpa only [segment, realPoint, Int.cast_natCast, Int.cast_add, Int.cast_neg]
+            using hpe)).1
+      | refine Or.inr ⟨segmentRow, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        · first | exact Or.inl rfl | exact Or.inr rfl
+        -- Other core segments stay entirely above the ports in one row of cells.
+        all_goals
+          simp (disch := omega) only [segmentRow, row, ite_eq_left, ite_eq_right, Int.cast_zero,
+            Int.cast_one, Int.cast_ofNat, Int.cast_natCast, Int.cast_neg, Int.cast_add, mul_zero,
+            mul_one, mul_neg, zero_add]
+          solve
+          | linarith only [hlow.1, hlow.2, hhigh.1, hhigh.2]
+          | left
+            linarith only [hlow.1, hhigh.1]
+          | right
+            linarith only [hlow.1, hhigh.1]
+          | intro _
+            left
+            simp only [source]
+          | intro _
+            right
+            simp only [target, Prod.zero_eq_mk, mul_zero, mul_one, mul_neg_one, add_zero]
+          | intro h
+            exfalso
+            linarith only [h, hlow.1, hhigh.1]
+  rcases hgeometry with hgate | ⟨t, ha, ha₀, ha₁, hb₀, hb₁, hs, hsource, htarget⟩
+  · exact Or.inr (Or.inr hgate)
+  obtain ⟨hp, hy⟩ := segment_port_strip_contact hM z t ha hpe hstrip ha₀ ha₁ hb₀ hb₁ hs
+  rcases hp with rfl | rfl
+  · exact (hsource hy).imp (congrArg realPoint) (Or.inl ∘ congrArg realPoint)
+  · exact (htarget hy).imp (congrArg realPoint) (Or.inl ∘ congrArg realPoint)
 
 end Cslib.Orthogonal.PeriodicEdgeTracks

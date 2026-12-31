@@ -107,7 +107,7 @@ open PeriodicPortColumns
 variable {V : Type*} {d : ℕ} {G : PeriodicGraph V d} [DecidableEq V]
 
 /-- The placement used for a protovertex in the track drawing. -/
-def position (G : PeriodicGraph V d) (v : V) : Point :=
+@[expose] def position (G : PeriodicGraph V d) (v : V) : Point :=
   (vertexColumn G v, 2)
 
 /-- The straight spoke from the vertex center to an incidence port. -/

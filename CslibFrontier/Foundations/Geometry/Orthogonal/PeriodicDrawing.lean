@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Geometry.Orthogonal.Polygonal
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Trim
 public import Mathlib.Data.Finset.Defs
 import CslibFrontier.Foundations.Data.List.ConsecutivePairs
+import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -61,6 +62,24 @@ private theorem coordinate_add (z w : Fin d → ℤ) (i : ℕ) :
 /-- The first two coordinates of a cell address, with zero in a missing coordinate. -/
 def cellCoordinates (z : Fin d → ℤ) : Point :=
   (coordinate z 0, coordinate z 1)
+
+@[simp] theorem cellCoordinates_zero : cellCoordinates (0 : Fin d → ℤ) = 0 := by
+  simp [cellCoordinates, coordinate_zero, Prod.zero_eq_mk]
+
+/-- A plane cell address has at most two coordinates, so the projection retains the address. -/
+theorem cellCoordinates_injective (hd : d ≤ 2) :
+    Function.Injective (cellCoordinates (d := d)) := by
+  intro z w h
+  have hd' : d = 0 ∨ d = 1 ∨ d = 2 := by omega
+  rcases hd' with rfl | rfl | rfl
+  · exact Subsingleton.elim z w
+  · funext i
+    fin_cases i
+    simpa [cellCoordinates, coordinate] using congrArg Prod.fst h
+  · funext i
+    fin_cases i
+    · simpa [cellCoordinates, coordinate] using congrArg Prod.fst h
+    · simpa [cellCoordinates, coordinate] using congrArg Prod.snd h
 
 /-- A local lattice displacement projects to zero or to one cardinal step in the plane. -/
 theorem cellCoordinates_local {z : Fin d → ℤ} (hz : (∑ i, (z i).natAbs) ≤ 1) :
