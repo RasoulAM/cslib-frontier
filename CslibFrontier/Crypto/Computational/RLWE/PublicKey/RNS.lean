@@ -361,15 +361,16 @@ theorem rnsPhaseWordResidues_eq {k d : ℕ} (B : RNSBasis k)
 
 /-- Word-level RNS BFV decryption: reconstructs the secret key and ciphertext modulo `qs.prod` via
 `rnsDecodeSkWord`/`rnsDecodeCtWord` and delegates to `bfvDecryptWord`. -/
-def rnsBFVDecryptWord (d t : ℕ) (qs : List ℕ) (rsk rct : List Bool) : List Bool :=
+def rnsBFVDecryptWord (d t : ℕ) (qs : List ℕ) (rsk rct : List Bool) : Option (List Bool) :=
   bfvDecryptWord d t qs.prod (rnsDecodeSkWord d qs rsk) (rnsDecodeCtWord d qs rct)
 
 /-- Word-level RNS BGV decryption: reconstructs the secret key and ciphertext modulo `qs.prod` via
 `rnsDecodeSkWord`/`rnsDecodeCtWord` and delegates to `bgvDecryptWord`. -/
-def rnsBGVDecryptWord (d t : ℕ) (qs : List ℕ) (rsk rct : List Bool) : List Bool :=
+def rnsBGVDecryptWord (d t : ℕ) (qs : List ℕ) (rsk rct : List Bool) : Option (List Bool) :=
   bgvDecryptWord d t qs.prod (rnsDecodeSkWord d qs rsk) (rnsDecodeCtWord d qs rct)
 
-/-- `rnsBFVDecryptWord` agrees with `BFV.decrypt` on the CRT-reconstructed key and ciphertext. -/
+/-- `rnsBFVDecryptWord` agrees with `some` of `BFV.decrypt` on the CRT-reconstructed key and
+ciphertext. -/
 theorem rnsBFVDecryptWord_eq {k d t : ℕ} (B : RNSBasis k)
     (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d) (rct : ∀ i : Fin k, Ciphertext d (B.q i)) :
     rnsBFVDecryptWord d t (List.ofFn B.q)
@@ -377,17 +378,17 @@ theorem rnsBFVDecryptWord_eq {k d t : ℕ} (B : RNSBasis k)
       (encRNSCiphertext
         (List.ofFn fun i => polyResidues (rct i).mask.coeffs,
           List.ofFn fun i => polyResidues (rct i).body.coeffs)) =
-      encList encNat (coeffResidues (BFV.decrypt t ((rnsPolyEquiv B d).symm s)
+      some (encList encNat (coeffResidues (BFV.decrypt t ((rnsPolyEquiv B d).symm s)
         ⟨(rnsPolyEquiv B d).symm fun i => (rct i).mask,
-          (rnsPolyEquiv B d).symm fun i => (rct i).body⟩)) := by
+          (rnsPolyEquiv B d).symm fun i => (rct i).body⟩))) := by
   have : NeZero B.Q := ⟨B.Q_ne_zero⟩
   unfold rnsBFVDecryptWord
   rw [list_prod_ofFn_eq_Q, rnsDecodeSkWord_eq, rnsDecodeCtWord_eq]
   by_cases ht0 : t = 0
   · subst ht0
-    rw [bfvDecryptWord_def, phaseWordResidues_eq, coeffResidues_eq_polyResidues, polyResidues,
-      polyResidues]
-    congr 1
+    rw [bfvDecryptWord_def, phaseWordResidues_eq _ (validMsgWord_coeffResidues _), Option.map_some,
+      coeffResidues_eq_polyResidues, polyResidues, polyResidues]
+    congr 2
     simp only [List.map_ofFn, Function.comp_def, ZMod.modulusSwitchResidue, Nat.cast_zero,
       mul_zero, zero_mul, zero_add, Int.emod_zero, BFV.decrypt, ZMod.modulusSwitch,
       coeffResidues_eq_polyResidues, polyResidues, zero_div, round_zero, Int.cast_zero,
@@ -397,9 +398,10 @@ theorem rnsBFVDecryptWord_eq {k d t : ℕ} (B : RNSBasis k)
       Int.ediv_eq_zero_of_lt (Int.natCast_nonneg B.Q) (by linarith [B.Q_pos])
     simp [hdiv]
   · have : NeZero t := ⟨ht0⟩
-    rw [bfvDecryptWord_eq, decodePolyResidues_coeffResidues]
+    rw [bfvDecryptWord_eq _ (validMsgWord_coeffResidues _), decodePolyResidues_coeffResidues]
 
-/-- `rnsBGVDecryptWord` agrees with `BGV.decrypt` on the CRT-reconstructed key and ciphertext. -/
+/-- `rnsBGVDecryptWord` agrees with `some` of `BGV.decrypt` on the CRT-reconstructed key and
+ciphertext. -/
 theorem rnsBGVDecryptWord_eq {k d t : ℕ} [NeZero t] (B : RNSBasis k)
     (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d) (rct : ∀ i : Fin k, Ciphertext d (B.q i)) :
     rnsBGVDecryptWord d t (List.ofFn B.q)
@@ -407,13 +409,13 @@ theorem rnsBGVDecryptWord_eq {k d t : ℕ} [NeZero t] (B : RNSBasis k)
       (encRNSCiphertext
         (List.ofFn fun i => polyResidues (rct i).mask.coeffs,
           List.ofFn fun i => polyResidues (rct i).body.coeffs)) =
-      encList encNat (coeffResidues (BGV.decrypt t ((rnsPolyEquiv B d).symm s)
+      some (encList encNat (coeffResidues (BGV.decrypt t ((rnsPolyEquiv B d).symm s)
         ⟨(rnsPolyEquiv B d).symm fun i => (rct i).mask,
-          (rnsPolyEquiv B d).symm fun i => (rct i).body⟩)) := by
+          (rnsPolyEquiv B d).symm fun i => (rct i).body⟩))) := by
   have : NeZero B.Q := ⟨B.Q_ne_zero⟩
   unfold rnsBGVDecryptWord
-  rw [list_prod_ofFn_eq_Q, rnsDecodeSkWord_eq, rnsDecodeCtWord_eq, bgvDecryptWord_eq,
-    decodePolyResidues_coeffResidues]
+  rw [list_prod_ofFn_eq_Q, rnsDecodeSkWord_eq, rnsDecodeCtWord_eq,
+    bgvDecryptWord_eq _ (validMsgWord_coeffResidues _), decodePolyResidues_coeffResidues]
 
 /-- `rnsEncodeCtWord` is computable in uniform polynomial time for unary `d` and binary `qs`. -/
 theorem computableInPolyTime_rnsEncodeCtWord {α : Type} {enc : α ↪ List Bool}
@@ -479,24 +481,26 @@ private theorem computableInPolyTime_rnsDecryptPrep {d : ℕ → ℕ} {qs : ℕ 
   realize_ppt
 
 /-- `rnsBFVDecryptWord` is computable in uniform polynomial time for unary `d` and binary `t`,
-`qs`. -/
+`qs`, returning `encOption encBits`. -/
 theorem computableInPolyTime_rnsBFVDecryptWord {d t : ℕ → ℕ} {qs : ℕ → List ℕ}
     (hd : ComputableInPolyTime d encUnary encUnary)
     (ht : ComputableInPolyTime t encUnary encNat)
     (hqs : ComputableInPolyTime qs encUnary (encList encNat)) :
     ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
-      rnsBFVDecryptWord (d p.1) (t p.1) (qs p.1) p.2.1 p.2.2) (encKeyedInput encBits) encBits :=
+      rnsBFVDecryptWord (d p.1) (t p.1) (qs p.1) p.2.1 p.2.2)
+      (encKeyedInput encBits) (encOption encBits) :=
   ((computableInPolyTime_bfvDecryptWord hd ht (ComputableInPolyTime.binary_prod.comp hqs)).comp
     (computableInPolyTime_rnsDecryptPrep hd hqs)).of_enc_eq fun _ => rfl
 
 /-- `rnsBGVDecryptWord` is computable in uniform polynomial time for unary `d` and binary `t`,
-`qs`. -/
+`qs`, returning `encOption encBits`. -/
 theorem computableInPolyTime_rnsBGVDecryptWord {d t : ℕ → ℕ} {qs : ℕ → List ℕ}
     (hd : ComputableInPolyTime d encUnary encUnary)
     (ht : ComputableInPolyTime t encUnary encNat)
     (hqs : ComputableInPolyTime qs encUnary (encList encNat)) :
     ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
-      rnsBGVDecryptWord (d p.1) (t p.1) (qs p.1) p.2.1 p.2.2) (encKeyedInput encBits) encBits :=
+      rnsBGVDecryptWord (d p.1) (t p.1) (qs p.1) p.2.1 p.2.2)
+      (encKeyedInput encBits) (encOption encBits) :=
   ((computableInPolyTime_bgvDecryptWord hd ht (ComputableInPolyTime.binary_prod.comp hqs)).comp
     (computableInPolyTime_rnsDecryptPrep hd hqs)).of_enc_eq fun _ => rfl
 
@@ -833,19 +837,20 @@ theorem rnsPK_ckks_decrypt_error_le {k d B_m B_s B_e B_u B_e' : ℕ} (hd : d ≠
       (fun i => by simpa only [Nat.cast_one, one_smul] using hph i) hnowrap herr j
 
 /-- Fresh-encryption decryption-failure game for `(rnsKeyGenWord F qs, rnsEncryptWord F qs)` at
-security parameter `κ`. -/
+security parameter `κ`: returns `true` whenever `rdec rsk rct ≠ some expected` (so decryption
+rejection `none` fails closed as an error). -/
 @[expose] noncomputable def rnsPKDecryptErrorGame (F : Family) (qs : ℕ → List ℕ)
-    (rdec : List Bool → List Bool → List Bool) (msg expected : List Bool) (κ : ℕ) : Game :=
+    (rdec : List Bool → List Bool → Option (List Bool)) (msg expected : List Bool) (κ : ℕ) : Game :=
   ProbComp.eval do
     let (rpk, rsk) ← rnsKeyGenWord F qs κ
     let rct ← rnsEncryptWord F qs κ rpk msg
-    return decide (rdec rsk rct ≠ expected)
+    return decide (rdec rsk rct ≠ some expected)
 
 private theorem rnsPKDecryptErrorGame_eq_of_dec (F : Family) {k : ℕ} (B : RNSBasis k)
     (qs : ℕ → List ℕ) (κ : ℕ) (hqs_eq : qs κ = List.ofFn B.q) (hQ_eq : F.q κ = B.Q)
-    (rdec dec : List Bool → List Bool → List Bool) (msg expected : List Bool)
+    (rdec dec : List Bool → List Bool → Option (List Bool)) (msg expected : List Bool)
     (hmsg : validMsgWord (F.d κ) (F.q κ) msg = true)
-    (hdec : ∀ (s : List ℕ) (ct : Ciphertext (F.d κ) (F.q κ)),
+    (hdec : ∀ s ∈ (ProbComp.eval (F.sampleS κ)).support, ∀ (ct : Ciphertext (F.d κ) (F.q κ)),
       rdec (rnsEncodeSkWord (F.d κ) (qs κ) (encList encNat s))
         (rnsEncodeCtWord (F.d κ) (qs κ) (encodeCiphertext ct)) =
       dec (encList encNat s) (encodeCiphertext ct)) :
@@ -853,15 +858,20 @@ private theorem rnsPKDecryptErrorGame_eq_of_dec (F : Family) {k : ℕ} (B : RNSB
       pkDecryptErrorGame F dec msg expected κ := by
   simp only [rnsPKDecryptErrorGame, pkDecryptErrorGame, rnsKeyGenWord, rnsEncryptWord, pmf_norm,
     PMF.bind_bind, PMF.pure_bind, Family.eval_keyGen]
-  refine congrArg _ (funext fun aL => congrArg _ (funext fun s => congrArg _ (funext fun e => ?_)))
-  rw [rnsDecodeCtWord_rnsEncodeCtWord_of_eq B (qs κ) hqs_eq hQ_eq]
-  simp only [Family.eval_encrypt _ _ _ _ hmsg, pmf_norm]
-  refine congrArg _ (funext fun u => congrArg _ (funext fun e₀ => congrArg _ (funext fun e₁ => ?_)))
-  simp only [hdec]
+  refine congrArg _ (funext fun aL => PMF.ext fun b => ?_)
+  rw [PMF.bind_apply, PMF.bind_apply]
+  refine tsum_congr fun s => ?_
+  by_cases hs : (ProbComp.eval (F.sampleS κ)) s = 0
+  · simp [hs]
+  · congr 1
+    refine congrArg (fun p : PMF Bool => p b) (congrArg _ (funext fun e => ?_))
+    rw [rnsDecodeCtWord_rnsEncodeCtWord_of_eq B (qs κ) hqs_eq hQ_eq]
+    simp only [Family.eval_encrypt _ _ _ _ hmsg, pmf_norm,
+      hdec s ((PMF.mem_support_iff _ _).mpr hs)]
 
 private theorem rnsDecryptWord_roundTrip_t {k d q t : ℕ} (B : RNSBasis k)
     (qs : List ℕ) (hqs_eq : qs = List.ofFn B.q) (hQ_eq : q = B.Q) (s : List ℕ)
-    (ct : Ciphertext d q) :
+    (hs : validMsgWord d q (encList encNat s) = true) (ct : Ciphertext d q) :
     rnsBFVDecryptWord d t qs (rnsEncodeSkWord d qs (encList encNat s))
       (rnsEncodeCtWord d qs (encodeCiphertext ct)) =
       bfvDecryptWord d t q (encList encNat s) (encodeCiphertext ct) ∧
@@ -877,36 +887,97 @@ private theorem rnsDecryptWord_roundTrip_t {k d q t : ℕ} (B : RNSBasis k)
   have hph : phaseWordResidues d B.Q
       (encList encNat (coeffResidues (decodePolyResidues d B.Q s))) (encodeCiphertext ct) =
       phaseWordResidues d B.Q (encList encNat s) (encodeCiphertext ct) := by
-    rw [phaseWordResidues_eq, phaseWordResidues_eq, decodePolyResidues_coeffResidues]
+    rw [phaseWordResidues_eq _ (validMsgWord_coeffResidues _), phaseWordResidues_eq _ hs,
+      decodePolyResidues_coeffResidues]
   refine ⟨?_, ?_⟩
   · simp only [bfvDecryptWord_def, hph]
   · simp only [bgvDecryptWord_def, hph]
 
 /-- `rnsPKDecryptErrorGame` with `rnsBFVDecryptWord` equals `pkDecryptErrorGame` with
-`bfvDecryptWord` identically on valid plaintext words when `qs κ = List.ofFn B.q` and
-`F.q κ = B.Q`. -/
+`bfvDecryptWord` identically on valid plaintext words and canonical secret-key samplers (`hs_valid`)
+when `qs κ = List.ofFn B.q` and `F.q κ = B.Q`. -/
 theorem rnsBFVDecryptErrorGame_eq (F : Family) {k : ℕ} (B : RNSBasis k) (qs : ℕ → List ℕ)
     (κ t : ℕ) (hqs_eq : qs κ = List.ofFn B.q) (hQ_eq : F.q κ = B.Q)
+    (hs_valid : ∀ s ∈ (ProbComp.eval (F.sampleS κ)).support,
+      validMsgWord (F.d κ) (F.q κ) (encList encNat s) = true)
     (msg expected : List Bool) (hmsg : validMsgWord (F.d κ) (F.q κ) msg = true) :
     rnsPKDecryptErrorGame F qs (rnsBFVDecryptWord (F.d κ) t (qs κ)) msg expected κ =
       pkDecryptErrorGame F (bfvDecryptWord (F.d κ) t (F.q κ)) msg expected κ :=
-  rnsPKDecryptErrorGame_eq_of_dec F B qs κ hqs_eq hQ_eq _ _ msg expected hmsg fun s ct =>
-    (rnsDecryptWord_roundTrip_t B (qs κ) hqs_eq hQ_eq s ct).1
+  rnsPKDecryptErrorGame_eq_of_dec F B qs κ hqs_eq hQ_eq _ _ msg expected hmsg fun s hs ct =>
+    (rnsDecryptWord_roundTrip_t B (qs κ) hqs_eq hQ_eq s (hs_valid s hs) ct).1
 
 /-- `rnsPKDecryptErrorGame` with `rnsBGVDecryptWord` equals `pkDecryptErrorGame` with
-`bgvDecryptWord` identically on valid plaintext words when `qs κ = List.ofFn B.q` and
-`F.q κ = B.Q`. -/
+`bgvDecryptWord` identically on valid plaintext words and canonical secret-key samplers (`hs_valid`)
+when `qs κ = List.ofFn B.q` and `F.q κ = B.Q`. -/
 theorem rnsBGVDecryptErrorGame_eq (F : Family) {k : ℕ} (B : RNSBasis k) (qs : ℕ → List ℕ)
     (κ t : ℕ) (hqs_eq : qs κ = List.ofFn B.q) (hQ_eq : F.q κ = B.Q)
+    (hs_valid : ∀ s ∈ (ProbComp.eval (F.sampleS κ)).support,
+      validMsgWord (F.d κ) (F.q κ) (encList encNat s) = true)
     (msg expected : List Bool) (hmsg : validMsgWord (F.d κ) (F.q κ) msg = true) :
     rnsPKDecryptErrorGame F qs (rnsBGVDecryptWord (F.d κ) t (qs κ)) msg expected κ =
       pkDecryptErrorGame F (bgvDecryptWord (F.d κ) t (F.q κ)) msg expected κ :=
-  rnsPKDecryptErrorGame_eq_of_dec F B qs κ hqs_eq hQ_eq _ _ msg expected hmsg fun s ct =>
-    (rnsDecryptWord_roundTrip_t B (qs κ) hqs_eq hQ_eq s ct).2
+  rnsPKDecryptErrorGame_eq_of_dec F B qs κ hqs_eq hQ_eq _ _ msg expected hmsg fun s hs ct =>
+    (rnsDecryptWord_roundTrip_t B (qs κ) hqs_eq hQ_eq s (hs_valid s hs) ct).2
+
+private noncomputable abbrev padSampleSFamily (F : Family) : Family :=
+  { F with sampleS := fun κ => do
+      let s ← F.sampleS κ
+      return padResidues (F.d κ) (F.q κ) s }
+
+private theorem rnsPKDecryptErrorGame_padSampleS (F : Family) {k : ℕ} (B : RNSBasis k)
+    (qs : ℕ → List ℕ) (rdec : List Bool → List Bool → Option (List Bool))
+    (msg expected : List Bool) (κ : ℕ) (hqs_eq : qs κ = List.ofFn B.q) (hQ_eq : F.q κ = B.Q)
+    (hmsg : validMsgWord (F.d κ) (F.q κ) msg = true) :
+    rnsPKDecryptErrorGame F qs rdec msg expected κ =
+      rnsPKDecryptErrorGame (padSampleSFamily F) qs rdec msg expected κ := by
+  have : NeZero (F.q κ) := ⟨hQ_eq ▸ B.Q_ne_zero⟩
+  have hqprod : (qs κ).prod = F.q κ := by rw [hqs_eq, list_prod_ofFn_eq_Q, hQ_eq]
+  have hdec (s : List ℕ) :
+      decodePolyResidues (F.d κ) (F.q κ) (padResidues (F.d κ) (F.q κ) s) =
+        decodePolyResidues (F.d κ) (F.q κ) s := by
+    rw [padResidues_eq_polyResidues, decodePolyResidues_polyResidues]
+  have hrsk (s : List ℕ) :
+      rnsEncodeSkWord (F.d κ) (qs κ) (encList encNat (padResidues (F.d κ) (F.q κ) s)) =
+        rnsEncodeSkWord (F.d κ) (qs κ) (encList encNat s) := by
+    simp only [rnsEncodeSkWord, Decoder.decode_enc, hqprod]
+    rw [padResidues_eq_polyResidues, hdec, ← padResidues_eq_polyResidues]
+  have hmsg' : validMsgWord ((padSampleSFamily F).d κ) ((padSampleSFamily F).q κ) msg = true :=
+    hmsg
+  simp only [rnsPKDecryptErrorGame, rnsKeyGenWord, rnsEncryptWord, Family.eval_keyGen, pmf_norm,
+    PMF.bind_bind, PMF.pure_bind, hdec, hrsk,
+    rnsDecodeCtWord_rnsEncodeCtWord_of_eq B (qs κ) hqs_eq hQ_eq,
+    Family.eval_encrypt _ _ _ _ hmsg, Family.eval_encrypt _ _ _ _ hmsg']
+
+private theorem padSampleS_valid (F : Family) {k : ℕ} (B : RNSBasis k) (κ : ℕ)
+    (hQ_eq : F.q κ = B.Q) :
+    ∀ s ∈ (ProbComp.eval ((padSampleSFamily F).sampleS κ)).support,
+      validMsgWord (F.d κ) (F.q κ) (encList encNat s) = true := by
+  have : NeZero (F.q κ) := ⟨hQ_eq ▸ B.Q_ne_zero⟩
+  intro s hs
+  obtain ⟨_, -, rfl⟩ : ∃ x, (ProbComp.eval (F.sampleS κ)) x ≠ 0 ∧
+      padResidues (F.d κ) (F.q κ) x = s := by
+    simpa [pmf_norm] using hs
+  rw [padResidues_eq_polyResidues]
+  exact validMsgWord_polyResidues _
+
+private theorem exceedsBoundRes_padSampleS_eq (F : Family) {k : ℕ} (B : RNSBasis k) (κ B_s : ℕ)
+    (hQ_eq : F.q κ = B.Q) :
+    (ProbComp.eval ((padSampleSFamily F).sampleS κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_s) =
+      (ProbComp.eval (F.sampleS κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_s) := by
+  have : NeZero (F.q κ) := ⟨hQ_eq ▸ B.Q_ne_zero⟩
+  simp only [pmf_norm, PMF.map, PMF.bind_bind, PMF.pure_bind]
+  refine congrArg (PMF.bind _) (funext fun s => congrArg PMF.pure ?_)
+  rw [Bool.eq_iff_iff]
+  simp only [exceedsBoundRes, List.any_eq_true, List.mem_range, decide_eq_true_eq]
+  refine exists_congr fun i => and_congr_right fun hi => ?_
+  have hget : (padResidues (F.d κ) (F.q κ) s).getD i 0 = s.getD i 0 % F.q κ := by
+    simp [padResidues, List.getD_eq_getElem?_getD, hi]
+  rw [hget, valMinAbsResidue_eq, valMinAbsResidue_eq, Int.cast_natCast, Int.cast_natCast,
+    ZMod.natCast_mod]
 
 private theorem pkDecryptErrorGame_eq_of_eta_cast (F : Family) (ηVal : ℕ) (κ : ℕ)
     (hη : (F.η κ : ZMod (F.q κ)) = (ηVal : ZMod (F.q κ)))
-    (dec : List Bool → List Bool → List Bool) (msg expected : List Bool)
+    (dec : List Bool → List Bool → Option (List Bool)) (msg expected : List Bool)
     (hmsg : validMsgWord (F.d κ) (F.q κ) msg = true) :
     let F' : Family := { F with η := fun _ => ηVal }
     pkDecryptErrorGame F dec msg expected κ = pkDecryptErrorGame F' dec msg expected κ := by
@@ -926,29 +997,43 @@ private theorem bgv_decrypt_zero_eta_eq_self {d q t : ℕ} (hq : q = t)
   simp only [coeffs_mapPoly, Int.coe_castRingHom, coeffs_centerLiftPoly, ZMod.coe_valMinAbs]
 
 private theorem pkDecryptErrorGame_succ_zero_of_dec_eq (F : Family) (κ : ℕ)
-    (dec : List Bool → List Bool → List Bool) (msg expected : List Bool)
+    (dec : List Bool → List Bool → Option (List Bool)) (msg expected : List Bool)
     (hmsg : validMsgWord (F.d κ) (F.q κ) msg = true)
-    (h : ∀ (aL s e u e₀ e₁ : List ℕ),
+    (h : ∀ s ∈ (ProbComp.eval (F.sampleS κ)).support, ∀ (aL e u e₀ e₁ : List ℕ),
       dec (encList encNat s) (encodeCiphertext (encryptDet (F.η κ)
         (keyGenDet (F.η κ) (decodePolyResidues (F.d κ) (F.q κ) s)
           (decodePolyResidues (F.d κ) (F.q κ) aL) (decodePolyResidues (F.d κ) (F.q κ) e))
         (decodePolyResidues (F.d κ) (F.q κ) u) (decodePolyResidues (F.d κ) (F.q κ) e₀)
         (decodePolyResidues (F.d κ) (F.q κ) e₁)
         (decodePolyResidues (F.d κ) (F.q κ) ((Decoder.list Decoder.nat).decode msg)))) =
-      expected) :
+      some expected) :
     Game.succProbability (pkDecryptErrorGame F dec msg expected κ) = 0 := by
   have hgame : pkDecryptErrorGame F dec msg expected κ = PMF.pure false := by
-    simp only [pkDecryptErrorGame, pmf_norm, Family.eval_keyGen, Family.eval_encrypt _ _ _ _ hmsg,
-      h, ne_eq, not_true_eq_false, decide_false, PMF.bind_const]
+    simp only [pkDecryptErrorGame, pmf_norm, Family.eval_keyGen, Family.eval_encrypt _ _ _ _ hmsg]
+    rw [← PMF.bind_const (ProbComp.eval (OracleComp.replicate (F.d κ)
+      (ProbComp.sampleModNat (κ + F.d κ + (F.q κ).size) (F.q κ)))) (PMF.pure false)]
+    refine congrArg (PMF.bind _) (funext fun aL => ?_)
+    rw [← PMF.bind_const (ProbComp.eval (F.sampleS κ)) (PMF.pure false)]
+    refine PMF.ext fun b => ?_
+    rw [PMF.bind_apply, PMF.bind_apply]
+    refine tsum_congr fun s => ?_
+    by_cases hs : (ProbComp.eval (F.sampleS κ)) s = 0
+    · simp [hs]
+    · congr 1
+      simp only [h s ((PMF.mem_support_iff _ _).mpr hs), ne_eq, not_true_eq_false, decide_false,
+        PMF.bind_const]
   rw [Game.succProbability, hgame]
   simp
 
 private theorem pkDecryptErrorGame_succ_le_of_nontrivial (F : Family) (κ t : ℕ) [NeZero t]
-    (decWord : List Bool → List Bool → List Bool)
+    (decWord : List Bool → List Bool → Option (List Bool))
     (decPoly : Negacyclic (ZMod (F.q κ)) (F.d κ) → Ciphertext (F.d κ) (F.q κ) →
       Negacyclic (ZMod t) (F.d κ))
-    (hdec : ∀ sk ct, decWord (encList encNat sk) (encodeCiphertext ct) =
-      encList encNat (coeffResidues (decPoly (decodePolyResidues (F.d κ) (F.q κ) sk) ct)))
+    (hs_valid : ∀ s ∈ (ProbComp.eval (F.sampleS κ)).support,
+      validMsgWord (F.d κ) (F.q κ) (encList encNat s) = true)
+    (hdec : ∀ sk, validMsgWord (F.d κ) (F.q κ) (encList encNat sk) = true → ∀ ct,
+      decWord (encList encNat sk) (encodeCiphertext ct) =
+        some (encList encNat (coeffResidues (decPoly (decodePolyResidues (F.d κ) (F.q κ) sk) ct))))
     (msg : List Bool) (hmsg : validMsgWord (F.d κ) (F.q κ) msg = true)
     (m : Negacyclic (ZMod t) (F.d κ)) (δ : ℝ≥0)
     (hmain : t ≠ 1 → F.d κ ≠ 0 →
@@ -957,9 +1042,9 @@ private theorem pkDecryptErrorGame_succ_le_of_nontrivial (F : Family) (κ t : �
     Game.succProbability (pkDecryptErrorGame F decWord msg
       (encList encNat (coeffResidues m)) κ) ≤ δ := by
   by_cases htriv : t = 1 ∨ F.d κ = 0
-  · rw [pkDecryptErrorGame_succ_zero_of_dec_eq F κ decWord msg _ hmsg fun _ _ _ _ _ _ => by
-      rw [hdec]
-      congr 2
+  · rw [pkDecryptErrorGame_succ_zero_of_dec_eq F κ decWord msg _ hmsg fun s hs _ _ _ _ _ => by
+      rw [hdec s (hs_valid s hs)]
+      congr 3
       rcases htriv with ht1 | hd0
       · subst ht1
         exact Negacyclic.ext (funext fun _ => Subsingleton.elim _ _)
@@ -991,15 +1076,19 @@ theorem succProbability_rnsBFVDecryptErrorGame_le (F : Family) {k : ℕ} (B : RN
       (encList encNat (coeffResidues (castPoly (q := F.q κ)
         ((BFV.delta (F.q κ) t : ℤ) • BFV.plainLift m))))
       (encList encNat (coeffResidues m)) κ) ≤ δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
-  rw [rnsBFVDecryptErrorGame_eq F B qs κ t hqs_eq hQ_eq _ _ (validMsgWord_coeffResidues _)]
-  refine pkDecryptErrorGame_succ_le_of_nontrivial F κ t _ (BFV.decrypt t)
+  have hsv := padSampleS_valid F B κ hQ_eq
+  rw [rnsPKDecryptErrorGame_padSampleS F B qs _ _ _ κ hqs_eq hQ_eq (validMsgWord_coeffResidues _),
+    rnsBFVDecryptErrorGame_eq (padSampleSFamily F) B qs κ t hqs_eq hQ_eq hsv _ _
+      (validMsgWord_coeffResidues _)]
+  refine pkDecryptErrorGame_succ_le_of_nontrivial (padSampleSFamily F) κ t _ (BFV.decrypt t) hsv
     (bfvDecryptWord_eq (d := F.d κ) (t := t) (q := F.q κ)) _ (validMsgWord_coeffResidues _) m _
     fun ht1 hd0 => ?_
-  rw [pkDecryptErrorGame_eq_of_eta_cast F 1 κ (by simpa using hη ht1 hd0) _ _ _
+  rw [pkDecryptErrorGame_eq_of_eta_cast (padSampleSFamily F) 1 κ (by simpa using hη ht1 hd0) _ _ _
     (validMsgWord_coeffResidues _)]
-  exact succProbability_bfvDecryptErrorGame_le { F with η := fun _ => 1 } κ t m B_s B_epk B_u B_e'
-    rfl (hq ht1 hd0) δ_s δ_epk δ_u δ_e0 δ_e1 (hδs ht1 hd0) (hδepk ht1 hd0) (hδu ht1 hd0)
-    (hδe0 ht1 hd0) (hδe1 ht1 hd0)
+  exact succProbability_bfvDecryptErrorGame_le { padSampleSFamily F with η := fun _ => 1 } κ t m
+    B_s B_epk B_u B_e' rfl hsv (hq ht1 hd0) δ_s δ_epk δ_u δ_e0 δ_e1
+    (by simpa only [exceedsBoundRes_padSampleS_eq F B κ B_s hQ_eq] using hδs ht1 hd0)
+    (hδepk ht1 hd0) (hδu ht1 hd0) (hδe0 ht1 hd0) (hδe1 ht1 hd0)
 
 /-- **RNS BGV public-key decryption-failure bound**: transports the five-tail union bound of
 `succProbability_bgvDecryptErrorGame_le` across `rnsBGVDecryptErrorGame_eq`, requiring `F.η κ ≡ t
@@ -1025,19 +1114,22 @@ theorem succProbability_rnsBGVDecryptErrorGame_le (F : Family) {k : ℕ} (B : RN
     Game.succProbability (rnsPKDecryptErrorGame F qs (rnsBGVDecryptWord (F.d κ) t (qs κ))
       (encList encNat (coeffResidues (castPoly (q := F.q κ) (centerLiftPoly m))))
       (encList encNat (coeffResidues m)) κ) ≤ δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
-  rw [rnsBGVDecryptErrorGame_eq F B qs κ t hqs_eq hQ_eq _ _ (validMsgWord_coeffResidues _)]
-  refine pkDecryptErrorGame_succ_le_of_nontrivial F κ t _ (BGV.decrypt t)
+  have hsv := padSampleS_valid F B κ hQ_eq
+  rw [rnsPKDecryptErrorGame_padSampleS F B qs _ _ _ κ hqs_eq hQ_eq (validMsgWord_coeffResidues _),
+    rnsBGVDecryptErrorGame_eq (padSampleSFamily F) B qs κ t hqs_eq hQ_eq hsv _ _
+      (validMsgWord_coeffResidues _)]
+  refine pkDecryptErrorGame_succ_le_of_nontrivial (padSampleSFamily F) κ t _ (BGV.decrypt t) hsv
     (bgvDecryptWord_eq (d := F.d κ) (t := t) (q := F.q κ)) _ (validMsgWord_coeffResidues _) m _
     fun ht1 hd0 => ?_
   by_cases htq : (t : ZMod B.Q) = 0
   · by_cases hteq : t = B.Q
-    · rw [pkDecryptErrorGame_eq_of_eta_cast F t κ (hη ht1 hd0) _ _ _
+    · rw [pkDecryptErrorGame_eq_of_eta_cast (padSampleSFamily F) t κ (hη ht1 hd0) _ _ _
         (validMsgWord_coeffResidues _)]
-      rw [pkDecryptErrorGame_succ_zero_of_dec_eq { F with η := fun _ => t } κ _ _ _
+      rw [pkDecryptErrorGame_succ_zero_of_dec_eq { padSampleSFamily F with η := fun _ => t } κ _ _ _
         (validMsgWord_coeffResidues _)
-        fun aL s e u e₀ e₁ => by
-          rw [bgvDecryptWord_eq, Decoder.decode_enc, decodePolyResidues_coeffResidues]
-          congr 2
+        fun s hs aL e u e₀ e₁ => by
+          rw [bgvDecryptWord_eq _ (hsv s hs), Decoder.decode_enc, decodePolyResidues_coeffResidues]
+          congr 3
           exact bgv_decrypt_zero_eta_eq_self (by rw [hQ_eq, hteq]) _ _ _ _ _ _ m]
       exact bot_le
     · obtain ⟨c, hc⟩ := (ZMod.natCast_eq_zero_iff t B.Q).mp htq
@@ -1052,10 +1144,12 @@ theorem succProbability_rnsBGVDecryptErrorGame_le (F : Family) {k : ℕ} (B : RN
       have hle : 2 * B.Q ≤ t := by nlinarith [hc, hc2]
       omega
   have htQ : t ≠ B.Q := fun h => htq (by rw [h, ZMod.natCast_self])
-  rw [pkDecryptErrorGame_eq_of_eta_cast F t κ (hη ht1 hd0) _ _ _ (validMsgWord_coeffResidues _)]
-  exact succProbability_bgvDecryptErrorGame_le { F with η := fun _ => t } κ t m B_s B_epk B_u B_e'
-    rfl (hq ht1 hd0 htQ) δ_s δ_epk δ_u δ_e0 δ_e1 (hδs ht1 hd0 htq) (hδepk ht1 hd0 htq)
-    (hδu ht1 hd0 htq) (hδe0 ht1 hd0 htq) (hδe1 ht1 hd0 htq)
+  rw [pkDecryptErrorGame_eq_of_eta_cast (padSampleSFamily F) t κ (hη ht1 hd0) _ _ _
+    (validMsgWord_coeffResidues _)]
+  exact succProbability_bgvDecryptErrorGame_le { padSampleSFamily F with η := fun _ => t } κ t m
+    B_s B_epk B_u B_e' rfl hsv (hq ht1 hd0 htQ) δ_s δ_epk δ_u δ_e0 δ_e1
+    (by simpa only [exceedsBoundRes_padSampleS_eq F B κ B_s hQ_eq] using hδs ht1 hd0 htq)
+    (hδepk ht1 hd0 htq) (hδu ht1 hd0 htq) (hδe0 ht1 hd0 htq) (hδe1 ht1 hd0 htq)
 
 /-! ### 4. Closed Non-Vacuity and Boundary Witnesses -/
 
@@ -1195,8 +1289,13 @@ private example :
   intro m msgBfv exp
   change Game.succProbability (rnsPKDecryptErrorGame (witRnsFamily 1 [80, 0]) (fun _ => [17, 19])
     (rnsBFVDecryptWord ((witRnsFamily 1 [80, 0]).d 0) 3 [17, 19]) msgBfv exp 0) = 1
+  have hsv : ∀ s ∈ (ProbComp.eval ((witRnsFamily 1 [80, 0]).sampleS 0)).support,
+      validMsgWord 2 323 (encList encNat s) = true := fun s hs => by
+    simp only [witRnsFamily, pmf_norm, PMF.mem_support_pure_iff] at hs
+    subst hs
+    exact validMsgWord_encList rfl (by decide)
   rw [rnsBFVDecryptErrorGame_eq (witRnsFamily 1 [80, 0]) witBasis1719 (fun _ => [17, 19]) 0 3
-    (by decide) rfl msgBfv exp (validMsgWord_coeffResidues _)]
+    (by decide) rfl hsv msgBfv exp (validMsgWord_coeffResidues _)]
   have hneq (aL : List ℕ) :
       bfvDecryptWord 2 3 323 (encList encNat [1, 0])
         (encodeCiphertext (encryptDet 1
@@ -1205,10 +1304,11 @@ private example :
           (decodePolyResidues 2 323 [1, 0]) (decodePolyResidues 2 323 [1, 0])
           (decodePolyResidues 2 323 [80, 0])
           (decodePolyResidues 2 323 (coeffResidues (castPoly (q := 323)
-            ((BFV.delta 323 3 : ℤ) • BFV.plainLift m)))))) ≠ exp := by
-    rw [bfvDecryptWord_eq, decodePolyResidues_coeffResidues]
+            ((BFV.delta 323 3 : ℤ) • BFV.plainLift m)))))) ≠ some exp := by
+    rw [bfvDecryptWord_eq [1, 0] (validMsgWord_encList (d := 2) (q := 323) rfl (by decide)),
+      decodePolyResidues_coeffResidues]
     intro heq
-    have h0 := congrArg (fun l => l.getD 0 0) ((encList encNat).injective heq)
+    have h0 := congrArg (fun l => l.getD 0 0) ((encList encNat).injective (Option.some.inj heq))
     simp only [coeffResidues_eq_polyResidues, polyResidues, List.getD_eq_getElem?_getD,
       List.getElem?_ofFn, Nat.zero_lt_two, ↓reduceDIte, Option.getD_some, BFV.decrypt,
       phase_encryptDet_keyGenDet, Nat.cast_one, one_smul] at h0

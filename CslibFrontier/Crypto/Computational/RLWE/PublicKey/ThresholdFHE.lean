@@ -946,8 +946,8 @@ private example :
     let ct := encryptDet 1 (ThresholdFHE.collectivePK aP shares) (castPoly s1) 0 0 0
     (pkView, skAgg) ∈ (ProbComp.eval (passiveCollectiveKeyGen F (fun _ => 1) 0)).support ∧
       ProbComp.eval (encryptWithAuxKey F 0 pkView msg0) = PMF.pure (encodeCiphertext ct) ∧
-      bfvDecryptWord 2 2 17 skAgg (encodeCiphertext ct) = msg0 ∧
-      bfvDecryptWord 2 2 17 skH (encodeCiphertext ct) ≠ msg0 := by
+      bfvDecryptWord 2 2 17 skAgg (encodeCiphertext ct) = some msg0 ∧
+      bfvDecryptWord 2 2 17 skH (encodeCiphertext ct) ≠ some msg0 := by
   intro F aP s1 shares corr pkView skAgg skH msg0 ct
   have hsupp : (pkView, skAgg) ∈
       (ProbComp.eval (passiveCollectiveKeyGen F (fun _ => 1) 0)).support := by
@@ -970,24 +970,24 @@ private example :
           (congrArg encodeCiphertext (Ciphertext.ext (by ext i; fin_cases i <;> decide)
             (by ext i; fin_cases i <;> decide))))
           (congrArg (encList encNat) (by decide))
-  have hdecAgg : bfvDecryptWord 2 2 17 skAgg (encodeCiphertext ct) = msg0 := by
+  have hdecAgg : bfvDecryptWord 2 2 17 skAgg (encodeCiphertext ct) = some msg0 := by
     have hph : ct.phase (decodePolyResidues 2 17 [2, 0]) =
         castPoly ((BFV.delta 17 2 : ℤ) • BFV.plainLift (0 : Negacyclic (ZMod 2) 2) + 0) := by
       have hpl : BFV.plainLift (0 : Negacyclic (ZMod 2) 2) = 0 := by ext i; fin_cases i <;> decide
       rw [hpl, smul_zero, add_zero, map_zero]
       ext i
       fin_cases i <;> decide
-    rw [bfvDecryptWord_eq [2, 0] ct,
+    rw [bfvDecryptWord_eq [2, 0] (validMsgWord_encList (d := 2) (q := 17) rfl (by decide)) ct,
       BFV.decrypt_correct_of_nat_bound (B := 0) _ _ (0 : Negacyclic (ZMod 2) 2) 0 hph
         (fun _ => by simp) (by decide)]
-    exact congrArg (encList encNat) (by decide)
-  have hdecH : bfvDecryptWord 2 2 17 skH (encodeCiphertext ct) ≠ msg0 := by
+    exact congrArg (some ∘ encList encNat) (by decide)
+  have hdecH : bfvDecryptWord 2 2 17 skH (encodeCiphertext ct) ≠ some msg0 := by
     have hph : ct.phase (decodePolyResidues 2 17 [1, 0]) = ofCoeffs ![8, 0] := by
       ext i
       fin_cases i <;> decide
-    rw [bfvDecryptWord_eq [1, 0] ct]
+    rw [bfvDecryptWord_eq [1, 0] (validMsgWord_encList (d := 2) (q := 17) rfl (by decide)) ct]
     intro h
-    have h0 := congrArg (fun l => l.getD 0 0) ((encList encNat).injective h)
+    have h0 := congrArg (fun l => l.getD 0 0) ((encList encNat).injective (Option.some.inj h))
     simp only [coeffResidues_eq_polyResidues, polyResidues, List.getD_eq_getElem?_getD,
       List.getElem?_ofFn, Nat.zero_lt_two, ↓reduceDIte, Option.getD_some, BFV.decrypt, hph,
       coeffs_ofCoeffs] at h0

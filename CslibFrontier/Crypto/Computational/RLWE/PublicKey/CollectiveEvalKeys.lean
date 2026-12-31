@@ -858,7 +858,7 @@ def fullCoalitionAdv (F : Family) : Encryption.AdversaryOf (List Bool) where
     let corr := (Decoder.list (Decoder.pair (Decoder.list Decoder.nat)
       (Decoder.list Decoder.nat))).decode aux
     let sk := encList encNat (sumResidues (F.d κ) (F.q κ) (corr.map Prod.fst))
-    let ph := phaseWordResidues (F.d κ) (F.q κ) sk ct
+    let ph := (phaseWordResidues (F.d κ) (F.q κ) sk ct).getD []
     let v := ph.headD 0 % F.q κ
     let c := min v (F.q κ - v)
     pure (decide (F.q κ / 2 ≤ 2 * c))
@@ -925,27 +925,21 @@ theorem isPPT_fullCoalitionAdv {F : Family}
               (Decoder.list Decoder.nat))).decode
               ((Decoder.pair Decoder.bits Decoder.bits).decode x.2.1).1).map Prod.fst))
         Encryption.encGuessInput (encList encNat) := by realize_ppt [sumResidues]
+    have hskW : ComputableInPolyTime
+        (fun x : ℕ × List Bool × List Bool =>
+          encList encNat (sumResidues (F.d x.1) (F.q x.1)
+            (((Decoder.list (Decoder.pair (Decoder.list Decoder.nat)
+              (Decoder.list Decoder.nat))).decode
+              ((Decoder.pair Decoder.bits Decoder.bits).decode x.2.1).1).map Prod.fst)))
+        Encryption.encGuessInput encBits := hsk.encoding_comp
     have hph : ComputableInPolyTime
         (fun x : ℕ × List Bool × List Bool =>
           let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode x.2.1).1
           let corr := (Decoder.list (Decoder.pair (Decoder.list Decoder.nat)
             (Decoder.list Decoder.nat))).decode aux
           let sk := encList encNat (sumResidues (F.d x.1) (F.q x.1) (corr.map Prod.fst))
-          phaseWordResidues (F.d x.1) (F.q x.1) sk x.2.2)
-        Encryption.encGuessInput (encList encNat) := by
-      simp only [phaseWordResidues, Decoder.decode_enc]
-      have h_sub : ∀ (s : ℕ × List Bool × List Bool → List ℕ),
-          ComputableInPolyTime s Encryption.encGuessInput (encList encNat) →
-          ComputableInPolyTime (fun x : ℕ × List Bool × List Bool =>
-            subResidues (F.q x.1)
-              (padResidues (F.d x.1) (F.q x.1)
-                ((decodeRLWEBatchResidues 1 (F.d x.1) x.2.2).2.headD []))
-              (negacyclicMulResidues (F.d x.1) (F.q x.1)
-                (padResidues (F.d x.1) (F.q x.1)
-                  ((decodeRLWEBatchResidues 1 (F.d x.1) x.2.2).1.headD []))
-                (padResidues (F.d x.1) (F.q x.1) (s x))))
-            Encryption.encGuessInput (encList encNat) := fun s hs => by realize_ppt
-      exact h_sub _ hsk
+          (phaseWordResidues (F.d x.1) (F.q x.1) sk x.2.2).getD [])
+        Encryption.encGuessInput (encList encNat) := by realize_ppt
     exact (computableInPolyTime_halfBitDecision hq hph).isPPTOn
 
 private theorem valMinAbs_half_add_ge {q B : ℕ} [NeZero q] (hB : B ≤ q / 2) (x : ℤ)
@@ -987,16 +981,20 @@ private theorem fullCoalitionAdv_guess_of_noise {d q : ℕ} [NeZero q] (hd : 1 �
     (m0 : ℕ) (hm0 : m0 = 0 ∨ m0 = q / 2)
     (hph : ct.phase s =
       castPoly v + Negacyclic.ofCoeffs (fun i => if i.val = 0 then (m0 : ZMod q) else 0)) :
-    let ph := phaseWordResidues d q
-      (encList encNat (sumResidues d q (corr.map Prod.fst))) (encodeCiphertext ct)
+    let ph := (phaseWordResidues d q
+      (encList encNat (sumResidues d q (corr.map Prod.fst))) (encodeCiphertext ct)).getD []
     decide (q / 2 ≤ 2 * min (ph.headD 0 % q) (q - ph.headD 0 % q)) = decide (m0 = q / 2) := by
   intro ph
+  have hsk_valid :
+      validMsgWord d q (encList encNat (sumResidues d q (corr.map Prod.fst))) = true := by
+    rw [sumResidues_eq]
+    exact validMsgWord_polyResidues _
   have hsk_eq : decodePolyResidues d q (sumResidues d q (corr.map Prod.fst)) = s := by
     rw [sumResidues_eq, decodePolyResidues_polyResidues]
     simpa [List.map_map, Function.comp_def] using hs_eq
   have hhead : ph.headD 0 % q = ((v.coeffs ⟨0, hd⟩ : ZMod q) + (m0 : ZMod q)).val := by
     have hphw : ph = polyResidues (ct.phase s).coeffs := by
-      simp [ph, phaseWordResidues_eq, hsk_eq]
+      simp [ph, phaseWordResidues_eq _ hsk_valid, hsk_eq]
     have hhd : (polyResidues (ct.phase s).coeffs).headD 0 = ((ct.phase s).coeffs ⟨0, hd⟩).val := by
       cases d with
       | zero => omega

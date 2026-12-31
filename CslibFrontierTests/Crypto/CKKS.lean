@@ -21,6 +21,7 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.SoftmaxNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.TransformerBlock
 import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.LiMicciancio
 import CslibFrontier.Crypto.Computational.RLWE.MultiKey.MatMul
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.CKKS
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
@@ -90,6 +91,9 @@ Exercises the CKKS API on concrete parameters:
    pins the computed `m = 3`, `r = 2`, `d = 8` output of `ckksMatMulResidues` against
    `CKKS.ckksMatMul` via `ckksMatMulResidues_eq`, and checks `q_i = 1` individual-level boundaries
    at `m = 1`, `r = 1`.
+14. Canonical public-key CKKS word decryption witnesses (`section PublicKeyCanonicalCKKSWordTests`):
+   verifies fail-closed rejection (`none`) of malformed or non-canonical ciphertexts, secret keys,
+   and phase words in `ckksPhaseWord` and `ckksDecodePhaseWord` alongside canonical round-trip.
 -/
 
 namespace CslibFrontierTests.Crypto.CKKS
@@ -5866,5 +5870,92 @@ private example (i : Fin 4) :
   exact ckksMatMulResidues_eq P 0 rfl k d 0 0
 
 end MatMulNativeWitnesses
+
+/-! ### Public-Key Canonical CKKS Word Decryption Tests -/
+
+section PublicKeyCanonicalCKKSWordTests
+
+open Cslib.Crypto.RLWE.PublicKey Turing.MultiTapeTM
+
+/-- Universal fail-closed rejection of trailing body garbage, unreduced leading body residues,
+empty ciphertexts, and malformed secret keys in `ckksPhaseWord`, plus `none` and invalid phase
+words in `ckksDecodePhaseWord`. -/
+example (d q : ℕ) (hd : 2 ≤ d) (Δ : ℝ) (sk matW : List Bool) (b0 : ℕ)
+    (bs : List ℕ) (g k : ℕ) (hlen : (b0 :: bs).length = d) (hk : 1 ≤ k) :
+    let hd0 : d ≠ 0 := by omega
+    let ctTrail := encProd encBits (encList encNat) (matW, (b0 :: bs) ++ [g])
+    let ctUnred := encProd encBits (encList encNat) (matW, (b0 + k * q) :: bs)
+    ckksPhaseWord d q sk ctTrail = none ∧
+    ckksPhaseWord d q sk ctUnred = none ∧
+    ckksPhaseWord d q sk [] = none ∧
+    ckksPhaseWord d q [] ctTrail = none ∧
+    ckksPhaseWord d q [true] ctTrail = none ∧
+    ckksDecodePhaseWord hd0 q Δ none = none ∧
+    ckksDecodePhaseWord hd0 q Δ (some []) = none ∧
+    ckksDecodePhaseWord hd0 q Δ (some [true]) = none ∧
+    ckksDecodePhaseWord hd0 q Δ (some (encList encNat ((b0 + k * q) :: bs))) = none := by
+  intro hd0 ctTrail ctUnred
+  have hle : q ≤ k * q := by simpa using Nat.mul_le_mul_right q hk
+  have htrail : validPKWord d q ctTrail = false := by
+    simp only [validPKWord, ctTrail, Decoder.decode_enc, Bool.and_eq_false_iff,
+      beq_eq_false_iff_ne]
+    left
+    right
+    simp only [List.length_append, List.length_singleton]
+    omega
+  have hunred : validPKWord d q ctUnred = false := by
+    simp only [validPKWord, ctUnred, Decoder.decode_enc, List.all_cons, Bool.and_eq_false_iff]
+    right
+    left
+    exact decide_eq_false (by omega)
+  have hnil : validMsgWord d q [] = false := by
+    have hdec : (Decoder.list Decoder.nat).decode [] = [] := by simp [Decoder.list, frames_nil]
+    simp only [validMsgWord, hdec, List.length_nil, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    right
+    omega
+  have htrue : validMsgWord d q [true] = false := by
+    have hdec : (Decoder.list Decoder.nat).decode [true] = [0] := by
+      simp [Decoder.list, Decoder.nat, frames_of_ne_nil (by decide : ([true] : List Bool) ≠ []),
+        ofBits]
+    simp only [validMsgWord, hdec, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    left
+    rw [encList_cons, encList_nil, List.append_nil]
+    cases encNat 0 with
+    | nil => decide
+    | cons _ _ => simp [delimit_cons]
+  have hmsgUnred : validMsgWord d q (encList encNat ((b0 + k * q) :: bs)) = false := by
+    simp only [validMsgWord, Decoder.decode_enc, List.all_cons, Bool.and_eq_false_iff]
+    right
+    left
+    exact decide_eq_false (by omega)
+  simp only [ckksPhaseWord_eq_none_iff, ckksDecodePhaseWord_eq_none_iff, validPKWord_nil,
+    htrail, hunred, hnil, htrue, hmsgUnred, or_true, true_or, Option.some.injEq,
+    exists_eq_left', and_self]
+
+/-- Positive canonical round-trip and negative non-canonical rejections for `ckksPhaseWord` and
+`ckksDecodePhaseWord` at `d = 2, q = 307, Δ = 100`. -/
+example (ct : Ciphertext 2 307) :
+    let hd : (2 : ℕ) ≠ 0 := by decide
+    let sk := encList encNat [1, 2]
+    (ckksPhaseWord 2 307 sk (encodeCiphertext ct)).isSome = true ∧
+    ckksDecodePhaseWord hd 307 100 (ckksPhaseWord 2 307 sk (encodeCiphertext ct)) =
+      some (CKKS.decrypt hd 100 (decodePolyResidues 2 307 [1, 2]) ct) ∧
+    ckksDecodePhaseWord hd 307 100 (some (encList encNat [0, 0, 0])) = none := by
+  intro hd sk
+  have hsk : validMsgWord 2 307 sk = true :=
+    validMsgWord_encList (d := 2) (q := 307) rfl (by decide)
+  have hbadLen : validMsgWord 2 307 (encList encNat [0, 0, 0]) = false := by
+    simp only [validMsgWord, Decoder.decode_enc, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+    left
+    right
+    decide
+  refine ⟨?_, ckksDecodePhaseWord_ckksPhaseWord hd 100 [1, 2] hsk ct, ?_⟩
+  · rw [ckksPhaseWord_eq [1, 2] hsk ct]
+    rfl
+  · exact (ckksDecodePhaseWord_eq_none_iff hd 307 100 _).mpr (.inr ⟨_, rfl, hbadLen⟩)
+
+end PublicKeyCanonicalCKKSWordTests
 
 end CslibFrontierTests.Crypto.CKKS

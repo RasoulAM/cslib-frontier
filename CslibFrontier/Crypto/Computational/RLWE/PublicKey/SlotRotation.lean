@@ -296,6 +296,7 @@ theorem bfv_slotRotate_encryptDet_eq {m t q ℓ b r B_s B_e B_u B_e' B_ksk : ℕ
     (ksk : KeySwitchKey (2 ^ m) q ℓ) (e_int : Fin ℓ → Negacyclic ℤ (2 ^ m))
     (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (sL : List ℕ)
     (hsL : decodePolyResidues (2 ^ m) q sL = castPoly s)
+    (hsL_valid : validMsgWord (2 ^ m) q (encList encNat sL) = true)
     (hautk : IsKSK b (castPoly s) (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly s))
       ksk e_int)
     (he_int : ∀ j i, |(e_int j).coeffs i| ≤ B_ksk)
@@ -311,12 +312,12 @@ theorem bfv_slotRotate_encryptDet_eq {m t q ℓ b r B_s B_e B_u B_e' B_ksk : ℕ
       (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift msg))
     bfvSlotDecryptWord (2 ^ m) t q ζ.val (encList encNat sL)
         (rotateSlotCtWord (2 ^ m) q b ℓ r (kskResidues ksk) (encodeCiphertext ct)) =
-      slotRotatePlainResidues r (slotMatrixResidues u) := by
+      some (slotRotatePlainResidues r (slotMatrixResidues u)) := by
   have : NeZero q := ⟨by omega⟩
   intro msg ct
-  rw [rotateSlotCtWord_eq b r ksk ct, bfvSlotDecryptWord_eq hm ζ hprim sL, hsL,
+  rw [rotateSlotCtWord_eq b r ksk ct, bfvSlotDecryptWord_eq hm ζ hprim sL hsL_valid, hsL,
     slotRotatePlainResidues_eq]
-  refine slotMatrixResidues_congr fun row col => ?_
+  refine congrArg some (slotMatrixResidues_congr fun row col => ?_)
   have hph : ct.phase (castPoly s) = castPoly ((BFV.delta q t : ℤ) • BFV.plainLift msg +
       (e * u_epk + e₁ - e₀ * s)) := by
     simp [ct, phase_encryptDet_keyGenDet, add_comm]
@@ -325,13 +326,14 @@ theorem bfv_slotRotate_encryptDet_eq {m t q ℓ b r B_s B_e B_u B_e' B_ksk : ℕ
     (abs_pkNoise_le hs he hu he₀ he₁) hdec row col
 
 /-- **End-to-end packed BFV public-key encrypt → row-swap → slot-decrypt correctness**
-(`η = 1`): recovers `(slotMatrixResidues u).swap`. -/
+(`η = 1`): recovers `some (slotMatrixResidues u).swap` on canonical secret-key encodings. -/
 theorem bfv_slotSwap_encryptDet_eq {m t q ℓ b B_s B_e B_u B_e' B_ksk : ℕ} [Fact t.Prime]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (s e u_epk e₀ e₁ : Negacyclic ℤ (2 ^ m)) (a : Negacyclic (ZMod q) (2 ^ m))
     (ksk : KeySwitchKey (2 ^ m) q ℓ) (e_int : Fin ℓ → Negacyclic ℤ (2 ^ m))
     (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (sL : List ℕ)
     (hsL : decodePolyResidues (2 ^ m) q sL = castPoly s)
+    (hsL_valid : validMsgWord (2 ^ m) q (encList encNat sL) = true)
     (hautk : IsKSK b (castPoly s)
       (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) (castPoly s)) ksk e_int)
     (he_int : ∀ j i, |(e_int j).coeffs i| ≤ B_ksk)
@@ -347,12 +349,12 @@ theorem bfv_slotSwap_encryptDet_eq {m t q ℓ b B_s B_e B_u B_e' B_ksk : ℕ} [F
       (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift msg))
     bfvSlotDecryptWord (2 ^ m) t q ζ.val (encList encNat sL)
         (swapSlotRowsCtWord (2 ^ m) q b ℓ (kskResidues ksk) (encodeCiphertext ct)) =
-      (slotMatrixResidues u).swap := by
+      some (slotMatrixResidues u).swap := by
   have : NeZero q := ⟨by omega⟩
   intro msg ct
-  rw [swapSlotRowsCtWord_eq b ksk ct, bfvSlotDecryptWord_eq hm ζ hprim sL, hsL,
+  rw [swapSlotRowsCtWord_eq b ksk ct, bfvSlotDecryptWord_eq hm ζ hprim sL hsL_valid, hsL,
     ← slotMatrixResidues_swap]
-  refine slotMatrixResidues_congr fun row col => ?_
+  refine congrArg some (slotMatrixResidues_congr fun row col => ?_)
   have hph : ct.phase (castPoly s) = castPoly ((BFV.delta q t : ℤ) • BFV.plainLift msg +
       (e * u_epk + e₁ - e₀ * s)) := by
     simp [ct, phase_encryptDet_keyGenDet, add_comm]
@@ -394,6 +396,7 @@ theorem bgv_slotRotate_encryptDet_eq {m t q ℓ b r B_s B_e B_u B_e' B_ksk : ℕ
     (ksk : KeySwitchKey (2 ^ m) q ℓ) (e_int : Fin ℓ → Negacyclic ℤ (2 ^ m))
     (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (sL : List ℕ)
     (hsL : decodePolyResidues (2 ^ m) q sL = castPoly s)
+    (hsL_valid : validMsgWord (2 ^ m) q (encList encNat sL) = true)
     (hautk : IsKSK b (castPoly s) (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly s))
       ksk fun j => (t : ℤ) • e_int j)
     (he_int : ∀ j i, |(e_int j).coeffs i| ≤ B_ksk)
@@ -408,24 +411,25 @@ theorem bgv_slotRotate_encryptDet_eq {m t q ℓ b r B_s B_e B_u B_e' B_ksk : ℕ
       (castPoly u_epk) (castPoly e₀) (castPoly e₁) (castPoly (centerLiftPoly msg))
     bgvSlotDecryptWord (2 ^ m) t q ζ.val (encList encNat sL)
         (rotateSlotCtWord (2 ^ m) q b ℓ r (kskResidues ksk) (encodeCiphertext ct)) =
-      slotRotatePlainResidues r (slotMatrixResidues u) := by
+      some (slotRotatePlainResidues r (slotMatrixResidues u)) := by
   have : NeZero q := ⟨by omega⟩
   intro msg ct
-  rw [rotateSlotCtWord_eq b r ksk ct, bgvSlotDecryptWord_eq hm ζ hprim sL, hsL,
+  rw [rotateSlotCtWord_eq b r ksk ct, bgvSlotDecryptWord_eq hm ζ hprim sL hsL_valid, hsL,
     slotRotatePlainResidues_eq]
-  refine slotMatrixResidues_congr fun row col => ?_
+  refine congrArg some (slotMatrixResidues_congr fun row col => ?_)
   obtain ⟨hph, hmu, hv⟩ := bgv_pk_phase_spec s e u_epk e₀ e₁ a msg hs he hu he₀ he₁
   exact BGV.batchEquiv_decrypt_automorphKeySwitch_five_pow hm ζ hprim b ℓ B_ksk hq_g
     (castPoly s) ksk e_int he_int r hautk ct _ u hph hmu hv hdec row col
 
 /-- **End-to-end packed BGV public-key encrypt → row-swap → slot-decrypt correctness**
-(`η = t`): recovers `(slotMatrixResidues u).swap`. -/
+(`η = t`): recovers `some (slotMatrixResidues u).swap` on canonical secret-key encodings. -/
 theorem bgv_slotSwap_encryptDet_eq {m t q ℓ b B_s B_e B_u B_e' B_ksk : ℕ} [Fact t.Prime]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (s e u_epk e₀ e₁ : Negacyclic ℤ (2 ^ m)) (a : Negacyclic (ZMod q) (2 ^ m))
     (ksk : KeySwitchKey (2 ^ m) q ℓ) (e_int : Fin ℓ → Negacyclic ℤ (2 ^ m))
     (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (sL : List ℕ)
     (hsL : decodePolyResidues (2 ^ m) q sL = castPoly s)
+    (hsL_valid : validMsgWord (2 ^ m) q (encList encNat sL) = true)
     (hautk : IsKSK b (castPoly s)
       (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) (castPoly s)) ksk
       fun j => (t : ℤ) • e_int j)
@@ -441,12 +445,12 @@ theorem bgv_slotSwap_encryptDet_eq {m t q ℓ b B_s B_e B_u B_e' B_ksk : ℕ} [F
       (castPoly u_epk) (castPoly e₀) (castPoly e₁) (castPoly (centerLiftPoly msg))
     bgvSlotDecryptWord (2 ^ m) t q ζ.val (encList encNat sL)
         (swapSlotRowsCtWord (2 ^ m) q b ℓ (kskResidues ksk) (encodeCiphertext ct)) =
-      (slotMatrixResidues u).swap := by
+      some (slotMatrixResidues u).swap := by
   have : NeZero q := ⟨by omega⟩
   intro msg ct
-  rw [swapSlotRowsCtWord_eq b ksk ct, bgvSlotDecryptWord_eq hm ζ hprim sL, hsL,
+  rw [swapSlotRowsCtWord_eq b ksk ct, bgvSlotDecryptWord_eq hm ζ hprim sL hsL_valid, hsL,
     ← slotMatrixResidues_swap]
-  refine slotMatrixResidues_congr fun row col => ?_
+  refine congrArg some (slotMatrixResidues_congr fun row col => ?_)
   obtain ⟨hph, hmu, hv⟩ := bgv_pk_phase_spec s e u_epk e₀ e₁ a msg hs he hu he₀ he₁
   exact BGV.batchEquiv_decrypt_automorphKeySwitch_swap hm ζ hprim b ℓ B_ksk hq_g
     (castPoly s) ksk e_int he_int hautk ct _ u hph hmu hv hdec row col
@@ -457,53 +461,59 @@ theorem bgv_slotSwap_encryptDet_eq {m t q ℓ b B_s B_e B_u B_e' B_ksk : ℕ} [F
 `rotateSlotCtWord` using a caller-supplied deterministic rotation-key oracle `kskOf` (sampling
 the rotation key and its error tail is not modeled here): samples `(pk, sk) ← F.keyGen κ` and
 `ct ← F.encrypt κ pk msg`, rotates `ct` under `kskOf sk`, and checks whether `dec sk` fails to
-recover the true rotated slot matrix `slotRotatePlainResidues r slots`. -/
+recover `some (slotRotatePlainResidues r slots)` (so decryption rejection `none` fails closed as an
+error). -/
 @[expose] noncomputable def pkSlotRotateDecryptErrorGame (F : Family) (b ℓ r : ℕ)
     (kskOf : List Bool → List (List ℕ × List ℕ))
-    (dec : List Bool → List Bool → List ℕ × List ℕ)
+    (dec : List Bool → List Bool → Option (List ℕ × List ℕ))
     (msg : List Bool) (slots : List ℕ × List ℕ) (κ : ℕ) : Game :=
   ProbComp.eval do
     let (pk, sk) ← F.keyGen κ
     let ct ← F.encrypt κ pk msg
     return decide (dec sk (rotateSlotCtWord (F.d κ) (F.q κ) b ℓ r (kskOf sk) ct) ≠
-      slotRotatePlainResidues r slots)
+      some (slotRotatePlainResidues r slots))
 
 private theorem pkSlotRotateDecrypt_eq_of_dim_eq {m q η b ℓ r B_s B_e B_u B_e' : ℕ} [NeZero q]
     {d : ℕ} (h : d = 2 ^ m) (P : Negacyclic ℤ (2 ^ m) → Prop)
-    (dec : ℕ → List Bool → List Bool → List ℕ × List ℕ)
+    (dec : ℕ → List Bool → List Bool → Option (List ℕ × List ℕ))
     (s e u_epk e₀ e₁ : Negacyclic ℤ d) (a : Negacyclic (ZMod q) d) (sL : List ℕ)
     (ksk : KeySwitchKey (2 ^ m) q ℓ) (msg : Negacyclic (ZMod q) (2 ^ m))
     (target : List ℕ × List ℕ)
     (hsL : decodePolyResidues d q sL = castPoly s)
+    (hsL_valid : validMsgWord d q (encList encNat sL) = true)
     (hs : ∀ i, |s.coeffs i| ≤ (B_s : ℤ)) (he : ∀ i, |e.coeffs i| ≤ (B_e : ℤ))
     (hu : ∀ i, |u_epk.coeffs i| ≤ (B_u : ℤ)) (he₀ : ∀ i, |e₀.coeffs i| ≤ (B_e' : ℤ))
     (he₁ : ∀ i, |e₁.coeffs i| ≤ (B_e' : ℤ)) (hP : P (h ▸ s))
     (hok : ∀ (s' e' u' e0' e1' : Negacyclic ℤ (2 ^ m)) (a' : Negacyclic (ZMod q) (2 ^ m)),
       decodePolyResidues (2 ^ m) q sL = castPoly s' →
+      validMsgWord (2 ^ m) q (encList encNat sL) = true →
       (∀ i, |s'.coeffs i| ≤ (B_s : ℤ)) → (∀ i, |e'.coeffs i| ≤ (B_e : ℤ)) →
       (∀ i, |u'.coeffs i| ≤ (B_u : ℤ)) → (∀ i, |e0'.coeffs i| ≤ (B_e' : ℤ)) →
       (∀ i, |e1'.coeffs i| ≤ (B_e' : ℤ)) → P s' →
       dec (2 ^ m) (encList encNat sL)
         (rotateSlotCtWord (2 ^ m) q b ℓ r (kskResidues ksk)
           (encodeCiphertext (encryptDet η (keyGenDet η (castPoly s') a' (castPoly e'))
-            (castPoly u') (castPoly e0') (castPoly e1') msg))) = target) :
+            (castPoly u') (castPoly e0') (castPoly e1') msg))) = some target) :
     dec d (encList encNat sL)
       (rotateSlotCtWord d q b ℓ r (kskResidues ksk)
         (encodeCiphertext (encryptDet η (keyGenDet η (castPoly s) a (castPoly e))
           (castPoly u_epk) (castPoly e₀) (castPoly e₁)
-          (decodePolyResidues d q (coeffResidues msg))))) = target := by
+          (decodePolyResidues d q (coeffResidues msg))))) = some target := by
   subst h
   rw [decodePolyResidues_coeffResidues]
-  exact hok s e u_epk e₀ e₁ a hsL hs he hu he₀ he₁ hP
+  exact hok s e u_epk e₀ e₁ a hsL hsL_valid hs he hu he₀ he₁ hP
 
-/-- Conditional BFV public-key encrypt-then-rotate failure bound (`F.η κ = 1`): assumes the
-rotation key is supplied by a deterministic oracle `kskOf` that returns a valid automorphism key
-with error at most `B_ksk` for every bounded secret `s`; sampling the rotation key and its error
-tail is not modeled here. Under the combined BFV noise budget, failure against the true target
-`slotRotatePlainResidues r (slotMatrixResidues u)` is at most the five-tail union bound. -/
+/-- Conditional BFV public-key encrypt-then-rotate failure bound (`F.η κ = 1`): assumes canonical
+secret-key sampling (`hs_valid`) and a deterministic oracle `kskOf` that returns a valid
+automorphism key with error at most `B_ksk` for every bounded secret `s`; sampling the rotation key
+and its error tail is not modeled here. Under the combined BFV noise budget, failure against the
+true target `slotRotatePlainResidues r (slotMatrixResidues u)` is at most the five-tail union
+bound. -/
 theorem succProbability_pkBFVSlotRotateDecryptErrorGame_le_of_validKSK
     {m t b ℓ r B_s B_e B_u B_e' B_ksk : ℕ}
     [Fact t.Prime] (F : Family) (κ : ℕ) (hm : 1 ≤ m) (hd : F.d κ = 2 ^ m) (hη : F.η κ = 1)
+    (hs_valid : ∀ l ∈ (ProbComp.eval (F.sampleS κ)).support,
+      validMsgWord (F.d κ) (F.q κ) (encList encNat l) = true)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
     (kskOf : List Bool → List (List ℕ × List ℕ))
@@ -544,29 +554,32 @@ theorem succProbability_pkBFVSlotRotateDecryptErrorGame_le_of_validKSK
   refine succProbability_pkEncrypt_bind_le F κ msg hmsg_valid B_s B_e B_u B_e' B_e'
     (fun sk ct => decide (bfvSlotDecryptWord (F.d κ) t (F.q κ) ζ.val sk
       (rotateSlotCtWord (F.d κ) (F.q κ) b ℓ r (kskOf sk) ct) ≠
-        slotRotatePlainResidues r (slotMatrixResidues u)))
+        some (slotRotatePlainResidues r (slotMatrixResidues u))))
     δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
-    fun s e u_epk e₀ e₁ a sL hsL hs he hu he0 he1 => ?_
+    fun s e u_epk e₀ e₁ a sL hsSupp hsL hs he hu he0 he1 => ?_
   obtain ⟨ksk, e_int, hksk, hautk, he_int⟩ := hks s sL hsL hs
   rw [decide_eq_false_iff_not, not_not, hksk, hmsg, hη, Decoder.decode_enc]
   exact pkSlotRotateDecrypt_eq_of_dim_eq (m := m) (q := F.q κ) (η := 1) hd
     (fun s' => IsKSK b (castPoly s') (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly s'))
       ksk e_int)
     (fun d' => bfvSlotDecryptWord d' t (F.q κ) ζ.val) s e u_epk e₀ e₁ a sL ksk m_q
-    (slotRotatePlainResidues r (slotMatrixResidues u)) hsL hs he hu he0 he1 hautk
-    fun s' e' u' e0' e1' a' hsL' hs' he' hu' he0' he1' hautk' =>
-      bfv_slotRotate_encryptDet_eq hm ζ hprim s' e' u' e0' e1' a' ksk e_int u sL hsL'
+    (slotRotatePlainResidues r (slotMatrixResidues u)) hsL (hs_valid sL hsSupp) hs he hu he0 he1
+    hautk
+    fun s' e' u' e0' e1' a' hsL' hsL_v' hs' he' hu' he0' he1' hautk' =>
+      bfv_slotRotate_encryptDet_eq hm ζ hprim s' e' u' e0' e1' a' ksk e_int u sL hsL' hsL_v'
         hautk' he_int hs' he' hu' he0' he1' hq_g hdec
 
-/-- Conditional BGV public-key encrypt-then-rotate failure bound (`F.η κ = t`): assumes the
-rotation key is supplied by a deterministic oracle `kskOf` that returns a valid `t`-scaled
-automorphism key with error at most `B_ksk` for every bounded secret `s`; sampling the rotation
-key and its error tail (e.g., via `bgvKeyGenWithEvalKeys`) is not modeled here. Under the
-combined BGV noise budget, failure against the true target
-`slotRotatePlainResidues r (slotMatrixResidues u)` is at most the five-tail union bound. -/
+/-- Conditional BGV public-key encrypt-then-rotate failure bound (`F.η κ = t`): assumes canonical
+secret-key sampling (`hs_valid`) and a deterministic oracle `kskOf` that returns a valid `t`-scaled
+automorphism key with error at most `B_ksk` for every bounded secret `s`; sampling the rotation key
+and its error tail (e.g., via `bgvKeyGenWithEvalKeys`) is not modeled here. Under the combined BGV
+noise budget, failure against the true target `slotRotatePlainResidues r (slotMatrixResidues u)` is
+at most the five-tail union bound. -/
 theorem succProbability_pkBGVSlotRotateDecryptErrorGame_le_of_validKSK
     {m t b ℓ r B_s B_e B_u B_e' B_ksk : ℕ}
     [Fact t.Prime] (F : Family) (κ : ℕ) (hm : 1 ≤ m) (hd : F.d κ = 2 ^ m) (hη : F.η κ = t)
+    (hs_valid : ∀ l ∈ (ProbComp.eval (F.sampleS κ)).support,
+      validMsgWord (F.d κ) (F.q κ) (encList encNat l) = true)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
     (kskOf : List Bool → List (List ℕ × List ℕ))
@@ -607,18 +620,19 @@ theorem succProbability_pkBGVSlotRotateDecryptErrorGame_le_of_validKSK
   refine succProbability_pkEncrypt_bind_le F κ msg hmsg_valid B_s B_e B_u B_e' B_e'
     (fun sk ct => decide (bgvSlotDecryptWord (F.d κ) t (F.q κ) ζ.val sk
       (rotateSlotCtWord (F.d κ) (F.q κ) b ℓ r (kskOf sk) ct) ≠
-        slotRotatePlainResidues r (slotMatrixResidues u)))
+        some (slotRotatePlainResidues r (slotMatrixResidues u))))
     δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
-    fun s e u_epk e₀ e₁ a sL hsL hs he hu he0 he1 => ?_
+    fun s e u_epk e₀ e₁ a sL hsSupp hsL hs he hu he0 he1 => ?_
   obtain ⟨ksk, e_int, hksk, hautk, he_int⟩ := hks s sL hsL hs
   rw [decide_eq_false_iff_not, not_not, hksk, hmsg, hη, Decoder.decode_enc]
   exact pkSlotRotateDecrypt_eq_of_dim_eq (m := m) (q := F.q κ) (η := t) hd
     (fun s' => IsKSK b (castPoly s') (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly s'))
       ksk fun j => (t : ℤ) • e_int j)
     (fun d' => bgvSlotDecryptWord d' t (F.q κ) ζ.val) s e u_epk e₀ e₁ a sL ksk m_q
-    (slotRotatePlainResidues r (slotMatrixResidues u)) hsL hs he hu he0 he1 hautk
-    fun s' e' u' e0' e1' a' hsL' hs' he' hu' he0' he1' hautk' =>
-      bgv_slotRotate_encryptDet_eq hm ζ hprim s' e' u' e0' e1' a' ksk e_int u sL hsL'
+    (slotRotatePlainResidues r (slotMatrixResidues u)) hsL (hs_valid sL hsSupp) hs he hu he0 he1
+    hautk
+    fun s' e' u' e0' e1' a' hsL' hsL_v' hs' he' hu' he0' he1' hautk' =>
+      bgv_slotRotate_encryptDet_eq hm ζ hprim s' e' u' e0' e1' a' ksk e_int u sL hsL' hsL_v'
         hautk' he_int hs' he' hu' he0' he1' hq_g hdec
 
 /-! ### 4. Concrete Non-Degenerate and Boundary Witnesses -/
@@ -683,24 +697,25 @@ private example :
     bfvSlotDecryptWord 4 17 4093 2 (encList encNat sL)
         (rotateSlotCtWord 4 4093 2 6 1
           (kskResidues (witRotKey 1 (5 ^ 1) (Odd.pow odd_five) (castPoly s)))
-          (encodeCiphertext ctBfv)) = ([11, 15], [13, 16]) ∧
+          (encodeCiphertext ctBfv)) = some ([11, 15], [13, 16]) ∧
       bfvSlotDecryptWord 4 17 4093 2 (encList encNat sL)
         (swapSlotRowsCtWord 4 4093 2 6
           (kskResidues (witRotKey 1 (2 * 2 ^ 2 - 1) (odd_two_mul_two_pow_sub_one 2) (castPoly s)))
-          (encodeCiphertext ctBfv)) = ([16, 13], [15, 11]) ∧
+          (encodeCiphertext ctBfv)) = some ([16, 13], [15, 11]) ∧
       bgvSlotDecryptWord 4 17 4093 2 (encList encNat sL)
         (rotateSlotCtWord 4 4093 2 6 5
           (kskResidues (witRotKey 17 (5 ^ 5) (Odd.pow odd_five) (castPoly s)))
-          (encodeCiphertext ctBgv)) = ([11, 15], [13, 16]) ∧
+          (encodeCiphertext ctBgv)) = some ([11, 15], [13, 16]) ∧
       bgvSlotDecryptWord 4 17 4093 2 (encList encNat sL)
         (swapSlotRowsCtWord 4 4093 2 6
           (kskResidues (witRotKey 17 (2 * 2 ^ 2 - 1) (odd_two_mul_two_pow_sub_one 2) (castPoly s)))
-          (encodeCiphertext ctBgv)) = ([16, 13], [15, 11]) := by
+          (encodeCiphertext ctBgv)) = some ([16, 13], [15, 11]) := by
   have : Fact (Nat.Prime 17) := ⟨by decide⟩
   intro u s e a hprim sL ctBfv ctBgv
   have hs : ∀ i, |s.coeffs i| ≤ 1 := fun i => by fin_cases i <;> decide
   have he : ∀ i, |e.coeffs i| ≤ 1 := fun i => by fin_cases i <;> decide
   have hsL : decodePolyResidues 4 4093 sL = castPoly s := decodePolyResidues_polyResidues _
+  have hsL_v : validMsgWord (2 ^ 2) 4093 (encList encNat sL) = true := validMsgWord_polyResidues _
   have hsl : slotMatrixResidues u = ([15, 11], [16, 13]) := witSlots_eq
   have h4 : 2 ^ 2 = 4 := rfl
   have hrot1 : slotRotatePlainResidues 1 ([15, 11], [16, 13]) = ([11, 15], [13, 16]) := by decide
@@ -717,19 +732,19 @@ private example :
   refine ⟨?_, ?_, ?_, ?_⟩
   · simpa only [hsl, hrot1, witZ_val, h4] using bfv_slotRotate_encryptDet_eq (m := 2) (by decide)
       (2 : ZMod 17) hprim s e e e e a (witRotKey 1 (5 ^ 1) (Odd.pow odd_five) (castPoly s))
-      witEK u sL hsL hks1 abs_witEK_le hs he he he he (by decide) (by norm_num [pkNoiseBound])
+      witEK u sL hsL hsL_v hks1 abs_witEK_le hs he he he he (by decide) (by norm_num [pkNoiseBound])
   · simpa only [hsl, witZ_val, h4, Prod.swap] using bfv_slotSwap_encryptDet_eq (m := 2) (by decide)
       (2 : ZMod 17) hprim s e e e e a
       (witRotKey 1 (2 * 2 ^ 2 - 1) (odd_two_mul_two_pow_sub_one 2) (castPoly s))
-      witEK u sL hsL hks7 abs_witEK_le hs he he he he (by decide) (by norm_num [pkNoiseBound])
+      witEK u sL hsL hsL_v hks7 abs_witEK_le hs he he he he (by decide) (by norm_num [pkNoiseBound])
   · simpa only [hsl, hrot5, witZ_val, h4] using bgv_slotRotate_encryptDet_eq (m := 2) (by decide)
       (2 : ZMod 17) hprim s e e e e a (witRotKey 17 (5 ^ 5) (Odd.pow odd_five) (castPoly s))
-      witEK u sL hsL (isKSK_witRotKey 17 (5 ^ 5) (Odd.pow odd_five) (castPoly s)) abs_witEK_le
-      hs he he he he (by decide) (by norm_num [pkNoiseBound])
+      witEK u sL hsL hsL_v (isKSK_witRotKey 17 (5 ^ 5) (Odd.pow odd_five) (castPoly s))
+      abs_witEK_le hs he he he he (by decide) (by norm_num [pkNoiseBound])
   · simpa only [hsl, witZ_val, h4, Prod.swap] using bgv_slotSwap_encryptDet_eq (m := 2) (by decide)
       (2 : ZMod 17) hprim s e e e e a
       (witRotKey 17 (2 * 2 ^ 2 - 1) (odd_two_mul_two_pow_sub_one 2) (castPoly s))
-      witEK u sL hsL
+      witEK u sL hsL hsL_v
       (isKSK_witRotKey 17 (2 * 2 ^ 2 - 1) (odd_two_mul_two_pow_sub_one 2) (castPoly s))
       abs_witEK_le hs he he he he (by decide) (by norm_num [pkNoiseBound])
 
@@ -762,10 +777,15 @@ private example :
     by simp [show exceedsBoundRes 4 4093 1 sL = false by decide, pmf_norm, Game.succProbability]
   have htE : Game.succProbability ((ProbComp.eval (pure eL)).map (exceedsBoundRes 4 4093 1)) ≤ 0 :=
     by simp [show exceedsBoundRes 4 4093 1 eL = false by decide, pmf_norm, Game.succProbability]
+  have hs_v : ∀ l ∈ (ProbComp.eval (pure sL)).support,
+      validMsgWord 4 4093 (encList encNat l) = true := fun l hl => by
+    simp only [pmf_norm, PMF.mem_support_pure_iff] at hl
+    subst hl
+    exact validMsgWord_polyResidues _
   refine ⟨?_, ?_⟩
   · have h := succProbability_pkBFVSlotRotateDecryptErrorGame_le_of_validKSK (m := 2) (t := 17)
       (b := 2) (ℓ := 6) (r := 1) (B_s := 1) (B_e := 1) (B_u := 1) (B_e' := 1) (B_ksk := 1)
-      (witRotFamily 1 sL eL eL eL eL) 0 (by decide) rfl rfl (2 : ZMod 17) hprim u (kskOf 1)
+      (witRotFamily 1 sL eL eL eL eL) 0 (by decide) rfl rfl hs_v (2 : ZMod 17) hprim u (kskOf 1)
       (fun (s' : Negacyclic ℤ 4) sL' hsL' _ =>
         ⟨witRotKey 1 (5 ^ 1) (Odd.pow odd_five) (castPoly s'), witEK,
           by
@@ -782,7 +802,7 @@ private example :
     simpa only [msgBfv, hsl, witZ_val, h4, witRotFamily, add_zero] using h.trans_lt (by norm_num)
   · have h := succProbability_pkBGVSlotRotateDecryptErrorGame_le_of_validKSK (m := 2) (t := 17)
       (b := 2) (ℓ := 6) (r := 1) (B_s := 1) (B_e := 1) (B_u := 1) (B_e' := 1) (B_ksk := 1)
-      (witRotFamily 17 sL eL eL eL eL) 0 (by decide) rfl rfl (2 : ZMod 17) hprim u (kskOf 17)
+      (witRotFamily 17 sL eL eL eL eL) 0 (by decide) rfl rfl hs_v (2 : ZMod 17) hprim u (kskOf 17)
       (fun s' sL' hsL' _ =>
         ⟨witRotKey 17 (5 ^ 1) (Odd.pow odd_five) (castPoly s'), witEK,
           by
@@ -881,9 +901,10 @@ private example :
         simp [BFV.delta, smul_add, add_comm])
     change bfvSlotDecryptWord (2 ^ 2) 17 4093 (2 : ZMod 17).val (encList encNat sL)
         (rotateSlotCtWord (2 ^ 2) 4093 2 6 1 (kskResidues kskZ) (encodeCiphertext ct)) ≠
-      slotRotatePlainResidues 1 ([15, 11], [16, 13])
+      some (slotRotatePlainResidues 1 ([15, 11], [16, 13]))
     rw [rotateSlotCtWord_eq (m := 2) 2 1 kskZ,
-      bfvSlotDecryptWord_eq (m := 2) (by decide) (2 : ZMod 17) hprim sL,
+      bfvSlotDecryptWord_eq (m := 2) (by decide) (2 : ZMod 17) hprim sL
+        (validMsgWord_encList (d := 2 ^ 2) (q := 4093) rfl (by decide)),
       show decodePolyResidues (2 ^ 2) 4093 sL = decodePolyResidues 4 4093 sL from rfl,
       hdec_eq, ← witSlots_eq, slotRotatePlainResidues_eq]
     intro heq
@@ -891,7 +912,7 @@ private example :
         (galoisAutomorph (5 ^ 1) (Odd.pow odd_five) mPoly) 0 ⟨0, by decide⟩ + 1).val =
         (u 0 (rotCol 1 ⟨0, by decide⟩)).val := by
       simpa [slotMatrixResidues, map_add, map_one, List.ofFn_succ, u] using
-        congrArg (fun p => p.1.headD 0) heq
+        congrArg (fun p => p.1.headD 0) (Option.some.inj heq)
     rw [batchEquiv_galois_five_pow, RingEquiv.apply_symm_apply] at hval
     exact Nat.one_ne_zero (by
       simpa [ZMod.val_one, ZMod.val_zero] using congrArg ZMod.val
