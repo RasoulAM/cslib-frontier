@@ -173,35 +173,57 @@ theorem insert_call {d w base key : ℕ} {tree : Tree d} {s : Data 32}
   exact ⟨z, n, hn, he, hb, hrep, hroot'.trans hroot, hstk', hout, hframe⟩
 
 /-- Actual flat bounded-word insertion execution, including its final halt, in
-`39 * (d + 1) + 16` instructions. -/
+`39 * (d + 1) + 16` instructions, binding the halting state `z` directly to the run with
+`Rep (tree.insert key)`, boundedness, persistent registers, and memory framing. -/
 theorem insert_executes {d w base key : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (hx : key < universeSize d) (ha : Fits w (base + span d))
     (hroot : s.regs root = base) (harg : s.regs arg = key) (htag : s.regs tag = 0) :
-    ∃ n ≤ 39 * (d + 1) + 16,
-      Cslib.WordRAM.Executes w (program.program out) ⟨0, s⟩ 0 n := by
-  obtain ⟨z, n, hn, he, _, _, _, _, hout, _⟩ :=
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 39 * (d + 1) + 16 ∧
+      Cslib.WordRAM.Runs w (program.program out) ⟨0, s⟩ ⟨program.size, z⟩ m ∧
+      Cslib.WordRAM.step w (program.program out) ⟨program.size, z⟩ = .halt 0 ∧
+      z.Bounded w ∧ Rep (tree.insert key) base z.mem ∧
+      z.regs root = base ∧ z.regs stackBase = s.regs stackBase ∧
+      (∀ a, a < base ∨ base + span d ≤ a → z.mem a = s.mem a) := by
+  obtain ⟨z, m, hm, he, hb, hrep, hroot', hstk', hout, hframe⟩ :=
     insert_call hs ht hr hx ha hroot harg htag
-  exact ⟨n + 1, hn, hout ▸ he.executes out⟩
+  exact ⟨z, m, hm, he.runs_program out, hout ▸ program.step_program_size out z, hb, hrep,
+    hroot', hstk', hframe⟩
 
-/-- Exact transfer of the flat insertion call into the shared generic RAM model. -/
+/-- Exact transfer of the flat insertion call into the shared generic RAM model, binding the
+halting state `z` directly to the generic run with `Rep (tree.insert key)` and memory framing. -/
 theorem insert_executes_generic {d w base key : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (hx : key < universeSize d) (ha : Fits w (base + span d))
     (hroot : s.regs root = base) (harg : s.regs arg = key) (htag : s.regs tag = 0) :
-    ∃ n ≤ 39 * (d + 1) + 16,
-      GenericRAM.Executes w (program.program out).toGeneric
-        ((⟨0, s⟩ : State 32).toGeneric .standard) 0 n := by
-  obtain ⟨n, hn, he⟩ := insert_executes hs ht hr hx ha hroot harg htag
-  exact ⟨n, hn, executes_toGeneric_iff.mpr he⟩
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 39 * (d + 1) + 16 ∧
+      GenericRAM.Runs w (program.program out).toGeneric
+        ((⟨0, s⟩ : State 32).toGeneric .standard)
+        ((⟨program.size, z⟩ : State 32).toGeneric .standard) m ∧
+      GenericRAM.step w (program.program out).toGeneric
+        ((⟨program.size, z⟩ : State 32).toGeneric .standard) = .halt 0 ∧
+      z.Bounded w ∧ Rep (tree.insert key) base z.mem ∧
+      z.regs root = base ∧ z.regs stackBase = s.regs stackBase ∧
+      (∀ a, a < base ∨ base + span d ≤ a → z.mem a = s.mem a) := by
+  obtain ⟨z, m, hm, hruns, hhalt, hb, hrep, hroot', hstk', hframe⟩ :=
+    insert_executes hs ht hr hx ha hroot harg htag
+  exact ⟨z, m, hm, runs_toGeneric_iff.mpr hruns,
+    (step_toGeneric w (program.program out) ⟨program.size, z⟩).trans
+      (congrArg (Outcome.toGeneric .standard) hhalt),
+    hb, hrep, hroot', hstk', hframe⟩
 
-/-- The charged native insertion bound written directly in terms of the universe size. -/
+/-- The charged native insertion bound written directly in terms of the universe size, binding the
+halting state `z` directly to the run with `Rep (tree.insert key)` and memory framing. -/
 theorem insert_executes_log {d w base key : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (hx : key < universeSize d) (ha : Fits w (base + span d))
     (hroot : s.regs root = base) (harg : s.regs arg = key) (htag : s.regs tag = 0) :
-    ∃ n ≤ 39 * (Nat.log 2 (Nat.log 2 (universeSize d)) + 1) + 16,
-      Cslib.WordRAM.Executes w (program.program out) ⟨0, s⟩ 0 n := by
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 39 * (Nat.log 2 (Nat.log 2 (universeSize d)) + 1) + 16 ∧
+      Cslib.WordRAM.Runs w (program.program out) ⟨0, s⟩ ⟨program.size, z⟩ m ∧
+      Cslib.WordRAM.step w (program.program out) ⟨program.size, z⟩ = .halt 0 ∧
+      z.Bounded w ∧ Rep (tree.insert key) base z.mem ∧
+      z.regs root = base ∧ z.regs stackBase = s.regs stackBase ∧
+      (∀ a, a < base ∨ base + span d ≤ a → z.mem a = s.mem a) := by
   simpa only [log_log_universeSize] using insert_executes hs ht hr hx ha hroot harg htag
 
 /-! ## Complete native membership calls (`tag = 1`) -/
@@ -235,36 +257,58 @@ theorem member_call {d w base query : ℕ} {tree : Tree d} {s : Data 32}
   exact ⟨z, n, hn, he, hb, hmem ▸ hr, hroot'.trans hroot, hout, hfound, hmem⟩
 
 /-- Actual flat bounded-word membership execution, including its final halt, in
-`28 * (d + 1) + 18` instructions. -/
+`28 * (d + 1) + 18` instructions, binding the halting state `z` directly to the run with
+`Rep tree`, canonical `found`, and unchanged memory. -/
 theorem member_executes {d w base query : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (ha : Fits w (base + span d)) (hroot : s.regs root = base)
     (harg : s.regs arg = query) (htag : s.regs tag = 1) :
-    ∃ n ≤ 28 * (d + 1) + 18,
-      Cslib.WordRAM.Executes w (program.program out) ⟨0, s⟩
-        (if tree.member query then 1 else 0) n := by
-  obtain ⟨z, n, hn, he, _, _, _, hout, _, _⟩ := member_call hs ht hr ha hroot harg htag
-  exact ⟨n + 1, hn, hout ▸ he.executes out⟩
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 28 * (d + 1) + 18 ∧
+      Cslib.WordRAM.Runs w (program.program out) ⟨0, s⟩ ⟨program.size, z⟩ m ∧
+      Cslib.WordRAM.step w (program.program out) ⟨program.size, z⟩ =
+        .halt (if tree.member query then 1 else 0) ∧
+      z.Bounded w ∧ Rep tree base z.mem ∧ z.regs root = base ∧
+      z.regs found = (if tree.member query then 1 else 0) ∧ z.mem = s.mem := by
+  obtain ⟨z, m, hm, he, hb, hrep, hroot', hout, hfound, hmem⟩ :=
+    member_call hs ht hr ha hroot harg htag
+  exact ⟨z, m, hm, he.runs_program out, hout ▸ program.step_program_size out z, hb, hrep,
+    hroot', hfound, hmem⟩
 
-/-- Exact transfer of the flat membership call into the shared generic RAM model. -/
+/-- Exact transfer of the flat membership call into the shared generic RAM model, binding the
+halting state `z` directly to the generic run with `Rep tree`, canonical `found`, and unchanged
+memory. -/
 theorem member_executes_generic {d w base query : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (ha : Fits w (base + span d)) (hroot : s.regs root = base)
     (harg : s.regs arg = query) (htag : s.regs tag = 1) :
-    ∃ n ≤ 28 * (d + 1) + 18,
-      GenericRAM.Executes w (program.program out).toGeneric
-        ((⟨0, s⟩ : State 32).toGeneric .standard) (if tree.member query then 1 else 0) n := by
-  obtain ⟨n, hn, he⟩ := member_executes hs ht hr ha hroot harg htag
-  exact ⟨n, hn, executes_toGeneric_iff.mpr he⟩
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 28 * (d + 1) + 18 ∧
+      GenericRAM.Runs w (program.program out).toGeneric
+        ((⟨0, s⟩ : State 32).toGeneric .standard)
+        ((⟨program.size, z⟩ : State 32).toGeneric .standard) m ∧
+      GenericRAM.step w (program.program out).toGeneric
+        ((⟨program.size, z⟩ : State 32).toGeneric .standard) =
+        .halt (if tree.member query then 1 else 0) ∧
+      z.Bounded w ∧ Rep tree base z.mem ∧ z.regs root = base ∧
+      z.regs found = (if tree.member query then 1 else 0) ∧ z.mem = s.mem := by
+  obtain ⟨z, m, hm, hruns, hhalt, hb, hrep, hroot', hfound, hmem⟩ :=
+    member_executes hs ht hr ha hroot harg htag
+  exact ⟨z, m, hm, runs_toGeneric_iff.mpr hruns,
+    (step_toGeneric w (program.program out) ⟨program.size, z⟩).trans
+      (congrArg (Outcome.toGeneric .standard) hhalt),
+    hb, hrep, hroot', hfound, hmem⟩
 
-/-- The charged native membership bound written directly in terms of the universe size. -/
+/-- The charged native membership bound written directly in terms of the universe size, binding the
+halting state `z` directly to the run with `Rep tree` and unchanged memory. -/
 theorem member_executes_log {d w base query : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (ha : Fits w (base + span d)) (hroot : s.regs root = base)
     (harg : s.regs arg = query) (htag : s.regs tag = 1) :
-    ∃ n ≤ 28 * (Nat.log 2 (Nat.log 2 (universeSize d)) + 1) + 18,
-      Cslib.WordRAM.Executes w (program.program out) ⟨0, s⟩
-        (if tree.member query then 1 else 0) n := by
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 28 * (Nat.log 2 (Nat.log 2 (universeSize d)) + 1) + 18 ∧
+      Cslib.WordRAM.Runs w (program.program out) ⟨0, s⟩ ⟨program.size, z⟩ m ∧
+      Cslib.WordRAM.step w (program.program out) ⟨program.size, z⟩ =
+        .halt (if tree.member query then 1 else 0) ∧
+      z.Bounded w ∧ Rep tree base z.mem ∧ z.regs root = base ∧
+      z.regs found = (if tree.member query then 1 else 0) ∧ z.mem = s.mem := by
   simpa only [log_log_universeSize] using member_executes hs ht hr ha hroot harg htag
 
 /-! ## Complete native strict-successor calls (`tag = 2`) -/
@@ -297,55 +341,73 @@ theorem successor_call {d w base stackBase₀ query : ℕ} {tree : Tree d} {s : 
     ∃ z n, n + 1 ≤ 65 * (d + 1) + 22 ∧ WordRAM.Exec w program s z n ∧
       z.Bounded w ∧ Rep tree base z.mem ∧
       z.regs root = base ∧ z.regs stackBase = stackBase₀ ∧ z.regs sp = stackBase₀ ∧
+      z.regs found = (if (tree.successor query).isSome then 1 else 0) ∧
       (if z.regs found = 0 then none else some (z.regs out)) = tree.successor query ∧
       (∀ a, a < stackBase₀ ∨ stackBase₀ + 4 * d ≤ a → z.mem a = s.mem a) := by
-  obtain ⟨z, n, hn, he, hb, hroot', hstk', _, hans, hrep, hsp, hframe⟩ :=
+  obtain ⟨z, n, hn, he, hb, hroot', hstk', hfound, hans, hrep, hsp, hframe⟩ :=
     program_call_of_execWithin hs
       (successor_dispatch_spec ht hr hstk_lo hstk_fit hroot hstk harg htag)
-  exact ⟨z, n, hn, he, hb, hrep, hroot'.trans hroot, hstk'.trans hstk, hsp, hans, hframe⟩
+  exact ⟨z, n, hn, he, hb, hrep, hroot'.trans hroot, hstk'.trans hstk, hsp, hfound, hans, hframe⟩
 
 /-- Actual flat bounded-word strict-successor execution, including its final halt, in
-`65 * (d + 1) + 22` instructions. -/
+`65 * (d + 1) + 22` instructions, binding the halting state `z` directly to the run. -/
 theorem successor_executes {d w base stackBase₀ query : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (hstk_lo : base + span d ≤ stackBase₀) (hstk_fit : Fits w (stackBase₀ + 4 * d))
     (hroot : s.regs root = base) (hstk : s.regs stackBase = stackBase₀)
     (harg : s.regs arg = query) (htag : s.regs tag = 2) :
-    ∃ (z : Data 32) (n : ℕ), n ≤ 65 * (d + 1) + 22 ∧
-      Cslib.WordRAM.Executes w (program.program out) ⟨0, s⟩ (z.regs out) n ∧
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 65 * (d + 1) + 22 ∧
+      Cslib.WordRAM.Runs w (program.program out) ⟨0, s⟩ ⟨program.size, z⟩ m ∧
+      Cslib.WordRAM.step w (program.program out) ⟨program.size, z⟩ = .halt (z.regs out) ∧
+      z.Bounded w ∧ Rep tree base z.mem ∧
+      z.regs root = base ∧ z.regs stackBase = stackBase₀ ∧ z.regs sp = stackBase₀ ∧
+      z.regs found = (if (tree.successor query).isSome then 1 else 0) ∧
       (if z.regs found = 0 then none else some (z.regs out)) = tree.successor query ∧
-      Rep tree base z.mem ∧
       (∀ a, a < stackBase₀ ∨ stackBase₀ + 4 * d ≤ a → z.mem a = s.mem a) := by
-  obtain ⟨z, n, hn, he, _, hrep, _, _, _, hans, hframe⟩ :=
+  obtain ⟨z, m, hm, he, hb, hrep, hroot', hstk', hsp, hfound, hans, hframe⟩ :=
     successor_call hs ht hr hstk_lo hstk_fit hroot hstk harg htag
-  exact ⟨z, n + 1, hn, he.executes out, hans, hrep, hframe⟩
+  exact ⟨z, m, hm, he.runs_program out, program.step_program_size out z, hb, hrep, hroot',
+    hstk', hsp, hfound, hans, hframe⟩
 
-/-- Exact transfer of the flat strict-successor call into the shared generic RAM model. -/
+/-- Exact transfer of the flat strict-successor call into the shared generic RAM model, binding the
+halting state `z` directly to the generic run. -/
 theorem successor_executes_generic {d w base stackBase₀ query : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (hstk_lo : base + span d ≤ stackBase₀) (hstk_fit : Fits w (stackBase₀ + 4 * d))
     (hroot : s.regs root = base) (hstk : s.regs stackBase = stackBase₀)
     (harg : s.regs arg = query) (htag : s.regs tag = 2) :
-    ∃ (z : Data 32) (n : ℕ), n ≤ 65 * (d + 1) + 22 ∧
-      GenericRAM.Executes w (program.program out).toGeneric
-        ((⟨0, s⟩ : State 32).toGeneric .standard) (z.regs out) n ∧
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 65 * (d + 1) + 22 ∧
+      GenericRAM.Runs w (program.program out).toGeneric
+        ((⟨0, s⟩ : State 32).toGeneric .standard)
+        ((⟨program.size, z⟩ : State 32).toGeneric .standard) m ∧
+      GenericRAM.step w (program.program out).toGeneric
+        ((⟨program.size, z⟩ : State 32).toGeneric .standard) = .halt (z.regs out) ∧
+      z.Bounded w ∧ Rep tree base z.mem ∧
+      z.regs root = base ∧ z.regs stackBase = stackBase₀ ∧ z.regs sp = stackBase₀ ∧
+      z.regs found = (if (tree.successor query).isSome then 1 else 0) ∧
       (if z.regs found = 0 then none else some (z.regs out)) = tree.successor query ∧
-      Rep tree base z.mem ∧
       (∀ a, a < stackBase₀ ∨ stackBase₀ + 4 * d ≤ a → z.mem a = s.mem a) := by
-  obtain ⟨z, n, hn, he, hans, hrep, hframe⟩ :=
+  obtain ⟨z, m, hm, hruns, hhalt, hb, hrep, hroot', hstk', hsp, hfound, hans, hframe⟩ :=
     successor_executes hs ht hr hstk_lo hstk_fit hroot hstk harg htag
-  exact ⟨z, n, hn, executes_toGeneric_iff.mpr he, hans, hrep, hframe⟩
+  exact ⟨z, m, hm, runs_toGeneric_iff.mpr hruns,
+    (step_toGeneric w (program.program out) ⟨program.size, z⟩).trans
+      (congrArg (Outcome.toGeneric .standard) hhalt),
+    hb, hrep, hroot', hstk', hsp, hfound, hans, hframe⟩
 
-/-- The charged native strict-successor bound written directly in terms of the universe size. -/
+/-- The charged native strict-successor bound written directly in terms of the universe size,
+binding the halting state `z` directly to the run. -/
 theorem successor_executes_log {d w base stackBase₀ query : ℕ} {tree : Tree d} {s : Data 32}
     (hs : s.Bounded w) (ht : tree.Valid) (hr : Rep tree base s.mem)
     (hstk_lo : base + span d ≤ stackBase₀) (hstk_fit : Fits w (stackBase₀ + 4 * d))
     (hroot : s.regs root = base) (hstk : s.regs stackBase = stackBase₀)
     (harg : s.regs arg = query) (htag : s.regs tag = 2) :
-    ∃ (z : Data 32) (n : ℕ), n ≤ 65 * (Nat.log 2 (Nat.log 2 (universeSize d)) + 1) + 22 ∧
-      Cslib.WordRAM.Executes w (program.program out) ⟨0, s⟩ (z.regs out) n ∧
+    ∃ (z : Data 32) (m : ℕ), m + 1 ≤ 65 * (Nat.log 2 (Nat.log 2 (universeSize d)) + 1) + 22 ∧
+      Cslib.WordRAM.Runs w (program.program out) ⟨0, s⟩ ⟨program.size, z⟩ m ∧
+      Cslib.WordRAM.step w (program.program out) ⟨program.size, z⟩ = .halt (z.regs out) ∧
+      z.Bounded w ∧ Rep tree base z.mem ∧
+      z.regs root = base ∧ z.regs stackBase = stackBase₀ ∧ z.regs sp = stackBase₀ ∧
+      z.regs found = (if (tree.successor query).isSome then 1 else 0) ∧
       (if z.regs found = 0 then none else some (z.regs out)) = tree.successor query ∧
-      Rep tree base z.mem ∧
       (∀ a, a < stackBase₀ ∨ stackBase₀ + 4 * d ≤ a → z.mem a = s.mem a) := by
   simpa only [log_log_universeSize] using
     successor_executes hs ht hr hstk_lo hstk_fit hroot hstk harg htag
@@ -735,15 +797,14 @@ theorem program_step_spec {d w base stackBase₀ : ℕ} {s : Finset ℕ} {x : Da
     dsimp only [decodeOp, nativeResultType, spec]
     rw [← minimum_eq_least hvalid, decode_option_nat hfound hans]; rfl
   | successor q =>
-    obtain ⟨y, n, hn, he, hyb, hr', hstk', hfound, hans, hyr, -, hfr⟩ :=
-      program_call_of_execWithin hx.bounded
-        (successor_dispatch_spec hvalid hrep hstk_lo hstk_fit
-          hx.root_eq hx.stackBase_eq harg.2 harg.1)
-    refine ⟨y, n, by omega, he, ?_,
-      ⟨hyb, hr'.trans hx.root_eq, hstk'.trans hx.stackBase_eq, t, hvalid, rfl, hyr⟩,
+    obtain ⟨y, n, hn, he, hyb, hyr, hr', hstk', -, hfound, hans, hfr⟩ :=
+      successor_call hx.bounded hvalid hrep hstk_lo hstk_fit
+        hx.root_eq hx.stackBase_eq harg.2 harg.1
+    refine ⟨y, n, by omega, he, ?_, ⟨hyb, hr', hstk', t, hvalid, rfl, hyr⟩,
       fun a _ ha_s => hfr a ha_s⟩
     dsimp only [decodeOp, nativeResultType, spec]
-    rw [← Tree.successor_eq_successor_elements hvalid q, decode_option_nat hfound hans]; rfl
+    rw [← Tree.successor_eq_successor_elements hvalid q, decode_option_nat hfound hans]
+    rfl
   | predecessor q =>
     obtain ⟨y, n, hn, he, hyb, hyr, hr', hstk', -, hfound, hans, hfr⟩ :=
       predecessor_call hx.bounded hvalid hrep hstk_lo hstk_fit

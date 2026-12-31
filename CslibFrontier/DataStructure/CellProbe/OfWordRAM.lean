@@ -418,6 +418,17 @@ theorem toCellProbe_potential_eq_zero (C : WordRAM.StateTransitionImpl P D w bas
     (C.toCellProbe hd₀ hfr hpar).2.val.potential m = 0 :=
   hzero _
 
+/-- If a `WordRAM.StateTransitionImpl` has identically zero potential (a worst-case certificate),
+then its induced `toCellProbeWide` implementation also has identically zero potential. -/
+theorem toCellProbeWide_potential_eq_zero (C : WordRAM.StateTransitionImpl P D w base params s₀)
+    (hzero : ∀ x, C.potential x = 0)
+    {d₀ : Data r_ds} (hd₀ : d₀.Bounded w)
+    (hfr : d₀.regs P.frontierReg = base)
+    (hpar : ∀ j, d₀.regs (P.initParams j) = params j)
+    (m : Mem (C.space + 1) (wideSubroutineWidth P w)) :
+    (C.toCellProbeWide hd₀ hfr hpar).2.val.potential m = 0 :=
+  hzero _
+
 end Cslib.DataStructure.WordRAM.StateTransitionImpl
 
 /-! ### 2. Flat `(p_init, p_op)` Las Vegas simulation and contrapositive lower-bound transfer -/
