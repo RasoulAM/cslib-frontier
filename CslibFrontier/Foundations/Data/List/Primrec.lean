@@ -8,6 +8,7 @@ module
 -- upstream: candidate (Mathlib, `Mathlib/Computability/Primrec/List.lean`)
 
 public import CslibFrontier.Init
+public import Mathlib.Computability.Partrec
 public import Mathlib.Computability.Primrec.List
 
 /-!
@@ -20,6 +21,8 @@ public import Mathlib.Computability.Primrec.List
 * `Cslib.ForMathlib.Primrec.list_replicate`: `List.replicate` is primitive recursive.
 * `Cslib.ForMathlib.Primrec.list_sections`: listing the sections (choice lists) of a list of
   lists is primitive recursive.
+* `Cslib.ForMathlib.Computable.list_map`: mapping a computable function over a computable list is
+  computable.
 -/
 
 public section
@@ -60,3 +63,36 @@ theorem list_sections {α : Type*} [Primcodable α] :
     fun L ↦ by induction L <;> simp_all [List.sections]
 
 end Cslib.ForMathlib.Primrec
+
+namespace Cslib.ForMathlib.Computable
+
+/-- Mapping a computable function over a computable list is computable. -/
+theorem list_map {α β σ : Type*} [Primcodable α] [Primcodable β] [Primcodable σ]
+    {f : α → List β} {g : α → β → σ} (hf : _root_.Computable f) (hg : Computable₂ g) :
+    _root_.Computable fun a => (f a).map (g a) := by
+  rcases isEmpty_or_nonempty β with hβ | ⟨⟨b⟩⟩
+  · exact (_root_.Computable.const []).of_eq fun a => by
+      rw [(List.eq_nil_iff_forall_not_mem (l := f a)).2 fun x _ => isEmptyElim x, List.map_nil]
+  have key : ∀ (l : List β) (G : β → σ) (k : ℕ), k ≤ l.length →
+      Nat.rec (motive := fun _ => List σ) [] (fun m L => L ++ [G (l.getD m b)]) k =
+        (l.take k).map G := by
+    intro l G k hk
+    induction k with
+    | zero => simp
+    | succ k ih =>
+      change Nat.rec (motive := fun _ => List σ) [] (fun m L => L ++ [G (l.getD m b)]) k ++
+        [G (l.getD k b)] = _
+      rw [ih (by omega), List.take_add_one, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem (by omega)]
+      simp only [Option.toList_some, Option.getD_some, List.map_append, List.map_cons,
+        List.map_nil]
+  refine (_root_.Computable.nat_rec (f := fun a => (f a).length) (g := fun _ => ([] : List σ))
+    (h := fun a p => p.2 ++ [g a ((f a).getD p.1 b)])
+    (_root_.Computable.list_length.comp hf) (_root_.Computable.const [])
+    (_root_.Computable.list_concat.comp (_root_.Computable.snd.comp _root_.Computable.snd)
+      (hg.comp _root_.Computable.fst ((Primrec.list_getD b).to_comp.comp
+        (hf.comp _root_.Computable.fst) (_root_.Computable.fst.comp _root_.Computable.snd)))).to₂
+    ).of_eq fun a => ?_
+  exact (key _ _ _ le_rfl).trans (by rw [List.take_length])
+
+end Cslib.ForMathlib.Computable
