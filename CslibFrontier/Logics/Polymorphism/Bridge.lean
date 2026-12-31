@@ -60,6 +60,9 @@ CSP reduction soundness or tractability algorithms are outside the scope of this
 
 ## Main results
 
+* `Cslib.Logic.Polymorphism.IdemAlg.sInter_strictCovers_subset_coordClose`: the intersection of
+  all strict subalgebra extensions of a subalgebra `R` lies inside its coordinate closure under any
+  congruence not contained in `conAt R i₀`.
 * `Cslib.Logic.Polymorphism.IdemAlg.isMeetIrredCong_conAt_of_isCriticalRel_isRectangularAt`:
   every rectangular coordinate congruence `conAt R i` of a critical relation `R` is
   meet-irreducible.
@@ -319,6 +322,20 @@ private theorem coordClose_inter_eq_of_isRectangularAt {ι : Type u} [DecidableE
 
 public section
 
+/-- The intersection of all strict subalgebra extensions lies inside the coordinate closure at any
+congruence not contained in the coordinate kernel. -/
+theorem sInter_strictCovers_subset_coordClose {sig : AlgSig.{w}} {ι : Type u} [DecidableEq ι]
+    {α : ι → Type v} (A : ∀ i, IdemAlg sig (α i)) {R : Set (∀ i, α i)}
+    (hRsub : (IdemAlg.pi A).IsSubalg R) (i₀ : ι) {σstar : SetRel (α i₀) (α i₀)}
+    (hσs : (A i₀).IsCong σstar) (hnot : ¬ σstar ⊆ conAt R i₀) :
+    ⋂₀ {R' | (IdemAlg.pi A).IsSubalg R' ∧ R ⊂ R'} ⊆
+      {t | ∃ a : α i₀, Function.update t i₀ a ∈ R ∧ (a, t i₀) ∈ σstar} := by
+  have hne : R ≠ coordClose R i₀ σstar := fun h => hnot <|
+    (coordClose_eq_self_iff hσs.1.refl (fun h' => hσs.1.symm h')).mp h.symm
+  exact fun t ht => mem_coordClose.mp (ht (coordClose R i₀ σstar)
+    ⟨isSubalg_coordClose hRsub hσs.2,
+      Set.ssubset_iff_subset_ne.mpr ⟨subset_coordClose hσs.1.refl, hne⟩⟩)
+
 /-- If `R` is a critical relation rectangular at coordinate `i`, then its coordinate congruence
 `conAt R i` is meet-irreducible in the congruence lattice of `A i`. -/
 theorem isMeetIrredCong_conAt_of_isCriticalRel_isRectangularAt {sig : AlgSig.{w}}
@@ -346,12 +363,8 @@ theorem exists_unique_cover_of_isMeetIrredCong {sig : AlgSig.{w}}
     {σ : SetRel α α} (hσ : A.IsMeetIrredCong σ) :
     ∃! σstar : SetRel α α, A.IsCong σstar ∧ σ ⊂ σstar ∧
       ∀ θ : SetRel α α, A.IsCong θ → σ ⊂ θ → σstar ⊆ θ := by
-  have hinter : ∀ (θ₁ θ₂ : SetRel α α), A.IsCong θ₁ → A.IsCong θ₂ → A.IsCong (θ₁ ∩ θ₂) :=
-    fun _ _ h1 h2 =>
-      ⟨⟨fun a => ⟨h1.1.refl a, h2.1.refl a⟩, fun h => ⟨h1.1.symm h.1, h2.1.symm h.2⟩,
-        fun hab hbc => ⟨h1.1.trans hab.1 hbc.1, h2.1.trans hab.2 hbc.2⟩⟩, h1.2.inter h2.2⟩
   let _ : SemilatticeInf {θ : SetRel α α // A.IsCong θ} :=
-    Subtype.semilatticeInf fun θ₁ θ₂ h1 h2 => hinter θ₁ θ₂ h1 h2
+    Subtype.semilatticeInf fun _ _ h1 h2 => h1.inter h2
   have hσ_irr : InfIrred (⟨σ, hσ.1⟩ : {θ : SetRel α α // A.IsCong θ}) :=
     ⟨fun hmax => hσ.2.1 (Set.Subset.antisymm (Set.subset_univ _)
       (hmax (b := ⟨Set.univ, isCong_univ A⟩) (Set.subset_univ _))),

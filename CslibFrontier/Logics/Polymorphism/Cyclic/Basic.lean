@@ -36,6 +36,13 @@ Shared definitions and elementary shift lemmas used by both the simple absorptio
 * `Cslib.Logic.Polymorphism.IdemAlg.IsCong.quotAlg_op_mk`,
   `Cslib.Logic.Polymorphism.IdemAlg.IsCong.quotAlg_eval_mk`: canonical quotient homomorphism laws
   for basic operations and formal terms.
+* `Cslib.Logic.Polymorphism.IdemAlg.IsCong.eval_mem`,
+  `Cslib.Logic.Polymorphism.IdemAlg.IsCong.restrict`,
+  `Cslib.Logic.Polymorphism.IdemAlg.IsCong.isSubalg_class`,
+  `Cslib.Logic.Polymorphism.IdemAlg.IsCong.inter`,
+  `Cslib.Logic.Polymorphism.IdemAlg.isCong_syntactic`: term-evaluation preservation, restriction to
+  a subalgebra, subalgebra closure of congruence classes, binary intersection, and syntactic
+  congruence of a subset.
 * `Cslib.Logic.Polymorphism.IdemAlg.exists_maxProperCong`: every finite nontrivial idempotent
   algebra admits a maximal proper congruence with a simple nontrivial quotient.
 * `Cslib.Logic.Polymorphism.IdemAlg.rotTuple_iterate_apply`,
@@ -98,6 +105,84 @@ theorem isCong_id {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : A.IsCong Se
 theorem isCong_univ {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) :
     A.IsCong (Set.univ : SetRel α α) :=
   ⟨⟨fun _ => trivial, fun _ => trivial, fun _ _ => trivial⟩, isSubalg_univ _⟩
+
+/-- A congruence `θ` on `A` preserves evaluation of every formal term. -/
+theorem IsCong.eval_mem {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {θ : SetRel α α}
+    (hθ : A.IsCong θ) {ι : Type*} (t : sig.toLanguage.Term ι) {x y : ι → α}
+    (hxy : ∀ i, (x i, y i) ∈ θ) : (A.eval t x, A.eval t y) ∈ θ :=
+  eval_prod A A t (fun i => (x i, y i)) ▸ hθ.2.eval_mem t (x := fun i => (x i, y i)) hxy
+
+/-- Restricting a congruence `θ` of `A` to a subalgebra `S` yields a congruence on
+`hS.subtypeAlg`. -/
+theorem IsCong.restrict {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {θ : SetRel α α}
+    (hθ : A.IsCong θ) {S : Set α} (hS : A.IsSubalg S) :
+    hS.subtypeAlg.IsCong {p : S × S | (p.1.val, p.2.val) ∈ θ} :=
+  ⟨⟨fun x => hθ.1.refl x.val, fun h => hθ.1.symm h, fun h1 h2 => hθ.1.trans h1 h2⟩,
+    fun _ f x hx => hθ.2.op_mem f (fun i => ((x i).1.val, (x i).2.val)) hx⟩
+
+/-- Every congruence class `{b | (a₀, b) ∈ θ}` of a congruence `θ` on an idempotent algebra `A`
+is a subalgebra of `A`. -/
+theorem IsCong.isSubalg_class {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {θ : SetRel α α}
+    (hθ : A.IsCong θ) (a₀ : α) : A.IsSubalg {b : α | (a₀, b) ∈ θ} := fun _ f x hx => by
+  simpa only [Set.mem_ofPred_eq, prod_op, Function.comp_def, A.op_idem] using
+    hθ.2.op_mem f (fun i => (a₀, x i)) hx
+
+/-- The intersection of two congruences on `A` is a congruence on `A`. -/
+theorem IsCong.inter {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {θ₁ θ₂ : SetRel α α}
+    (h₁ : A.IsCong θ₁) (h₂ : A.IsCong θ₂) : A.IsCong (θ₁ ∩ θ₂) :=
+  ⟨⟨fun a => ⟨h₁.1.refl a, h₂.1.refl a⟩, fun h => ⟨h₁.1.symm h.1, h₂.1.symm h.2⟩,
+    fun h k => ⟨h₁.1.trans h.1 k.1, h₂.1.trans h.2 k.2⟩⟩, h₁.2.inter h₂.2⟩
+
+/-- The syntactic congruence of a subset `S` in an idempotent algebra `A`: pairs indistinguishable
+for membership in `S` under all unary polynomial contexts `x ↦ t(x, r)` form a congruence of `A`. -/
+theorem isCong_syntactic {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) (S : Set α) :
+    A.IsCong {q : α × α | ∀ (n : ℕ) (t : sig.toLanguage.Term (Fin (n + 1))) (r : Fin n → α),
+      A.eval t (Fin.cons q.1 r) ∈ S ↔ A.eval t (Fin.cons q.2 r) ∈ S} := by
+  classical
+  refine ⟨⟨fun _ _ _ _ => Iff.rfl, fun h n t r => (h n t r).symm,
+    fun h1 h2 n t r => (h1 n t r).trans (h2 n t r)⟩, fun k f xs hxs => ?_⟩
+  have hsingle (u : Fin k → α) (i : Fin k) {a b : α}
+      (hab : ∀ (n : ℕ) (t : sig.toLanguage.Term (Fin (n + 1))) (r : Fin n → α),
+        A.eval t (Fin.cons a r) ∈ S ↔ A.eval t (Fin.cons b r) ∈ S)
+      (n : ℕ) (t : sig.toLanguage.Term (Fin (n + 1))) (r : Fin n → α) :
+      A.eval t (Fin.cons (A.op f (Function.update u i a)) r) ∈ S ↔
+        A.eval t (Fin.cons (A.op f (Function.update u i b)) r) ∈ S := by
+    let t' : sig.toLanguage.Term (Fin (k + n + 1)) :=
+      t.subst (Fin.cases (.func f fun j => if j = i then .var 0 else .var (Fin.castAdd n j).succ)
+        fun l => .var (Fin.natAdd k l).succ)
+    have hev (z : α) : A.eval t' (Fin.cons z (Fin.append u r)) =
+        A.eval t (Fin.cons (A.op f (Function.update u i z)) r) := by
+      simp only [t', eval, FirstOrder.Language.Term.realize_subst]
+      refine congrArg (A.eval t) (funext (Fin.cases ?_ fun l => ?_))
+      · simp only [Fin.cases_zero, Fin.cons_zero, FirstOrder.Language.Term.realize_func,
+          funMap_toStructure]
+        refine congrArg (A.op f) (funext fun j => ?_)
+        rcases eq_or_ne j i with rfl | hj
+        · simp only [↓reduceIte, FirstOrder.Language.Term.realize_var, Fin.cons_zero,
+            Function.update_self]
+        · simp only [hj, ↓reduceIte, FirstOrder.Language.Term.realize_var, Fin.cons_succ,
+            Fin.append_left, Function.update_of_ne hj]
+      · simp only [Fin.cases_succ, Fin.cons_succ, FirstOrder.Language.Term.realize_var,
+          Fin.append_right]
+    simpa only [hev] using hab (k + n) t' (Fin.append u r)
+  have hfin (s : Finset (Fin k)) (n : ℕ) (t : sig.toLanguage.Term (Fin (n + 1))) (r : Fin n → α) :
+      A.eval t (Fin.cons (A.op f (Prod.fst ∘ xs)) r) ∈ S ↔
+        A.eval t (Fin.cons (A.op f fun j => if j ∈ s then (xs j).2 else (xs j).1) r) ∈ S := by
+    induction s using Finset.induction_on with
+    | empty => simp only [Finset.notMem_empty, ↓reduceIte, Function.comp_def]
+    | @insert i s hi ih =>
+      refine ih.trans ?_
+      let u : Fin k → α := fun j => if j ∈ s then (xs j).2 else (xs j).1
+      have h1 : Function.update u i (xs i).1 = u :=
+        Function.update_eq_self_iff.mpr (by simp only [u, hi, ↓reduceIte])
+      have h2 : Function.update u i (xs i).2 = fun j =>
+          if j ∈ insert i s then (xs j).2 else (xs j).1 := funext fun j => by
+        rcases eq_or_ne j i with rfl | hj
+        · simp only [Function.update_self, Finset.mem_insert_self, ↓reduceIte]
+        · simp only [Function.update_of_ne hj, u, Finset.mem_insert, hj, false_or]
+      simpa only [h1, h2] using hsingle u i (hxs i) n t r
+  simpa only [Set.mem_ofPred_eq, prod_op, Finset.mem_univ, ↓reduceIte, Function.comp_def] using
+    hfin Finset.univ
 
 /-- When a congruence equals `SetRel.id`, `Quotient.mk` induces a bijection to the quotient. -/
 noncomputable def IsCong.equivOfEqId {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}

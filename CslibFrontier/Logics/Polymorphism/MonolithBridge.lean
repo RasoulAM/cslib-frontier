@@ -17,6 +17,7 @@ public import CslibFrontier.Logics.Polymorphism.IdemAlg
 public import Mathlib.Algebra.BigOperators.Fin
 
 import CslibFrontier.Logics.Polymorphism.FourTypes.Simple
+import Mathlib.Algebra.Group.PUnit
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -31,12 +32,15 @@ near-unanimity signature `wnuSig m`:
    `IsAbelianOver`, `isCong_centralizerCong_spec`): for a congruence `σ` and a reflexive relation
    `δ` of an arbitrary idempotent algebra `A`, `centralizerCong A σ δ` is the largest congruence
    `γ` satisfying `TermCondition A γ δ σ` and always contains `σ`.
-2. **Abelian congruences in special-WNU algebras** (`exists_affineGroup_of_isAbelianOver`): whenever
-   a congruence `δ` is abelian over a congruence `σ` in a special-WNU algebra
+2. **Abelian and central congruences in special-WNU algebras**
+   (`exists_affineGroup_of_isAbelianOver`, `exists_map_sum_of_termCondition_univ`): whenever a
+   congruence `δ` is abelian over a congruence `σ` in a special-WNU algebra
    `A : IdemAlg (wnuSig m) α`, every `δ`-class `B = {b | (a₀, b) ∈ δ}` is a subalgebra whose
    `σ`-quotient carries an `AffineGroup` in which `wnuOp m` acts as the coordinatewise sum
    `∑ i : Fin m, x i` (via the Mal'cev specialization `w(x, z, y, …, y)` and
-   `op_eq_sum_of_affineGroup_isSpecialWNUTerm`).
+   `op_eq_sum_of_affineGroup_isSpecialWNUTerm`). Globally, when `A` is finite and
+   `TermCondition A Set.univ δ σ` holds, `δ` admits a `wnuOp m`-to-sum map into a finite
+   `AddCommGroup` vanishing precisely on `σ` and invariant modulo `σ` in both coordinates.
 3. **Monolith bridges** (`IsMonolithBridge`, `IsMonolithBridge.symm`,
    `isMonolithBridge_criticalBridge`, `IsMonolithBridge.comp_of_isAbelianOver`,
    `isAbelianOver_iff_of_isMonolithBridge`): an `IsMonolithBridge` refines `IsCongBridge` with
@@ -57,10 +61,13 @@ near-unanimity signature `wnuSig m`:
   the `IsEmpty ι` branch directly (even when `m = 1`).
 * **Singleton index (nonempty `Subsingleton ι`):** `IsSubdirectPi R` forces `R = Set.univ`, so no
   critical relation exists (contradicting `R ≠ Set.univ`).
+* **Empty carrier:** `exists_map_sum_of_termCondition_univ` applies to empty carriers `α` via the
+  trivial group `PUnit.{u + 1}`.
 * **Arity `m = 1`:** `IsSpecialWNUTerm (wnuTerm 1)` is uninhabited (since `IsWNUTerm` requires
-  `2 ≤ m`), so `exists_affineGroup_of_isAbelianOver`, `IsMonolithBridge.comp_of_isAbelianOver`,
-  and `isAbelianOver_iff_of_isMonolithBridge` hold vacuously at `m = 1`, while
-  `isCriticalRel_isRectangularAt_binary_or_abelianMonolith` admits only `IsEmpty ι`.
+  `2 ≤ m`), so `exists_affineGroup_of_isAbelianOver`, `exists_map_sum_of_termCondition_univ`,
+  `IsMonolithBridge.comp_of_isAbelianOver`, and `isAbelianOver_iff_of_isMonolithBridge` hold
+  vacuously at `m = 1`, while `isCriticalRel_isRectangularAt_binary_or_abelianMonolith` admits only
+  `IsEmpty ι`.
 * **Diagonal projection and monolith pair:** a bare `IsCongBridge` need not preserve abelianness
   of unique monolith covers when the bridge bypasses the monolith; `IsMonolithBridge` records both
   `diag_proj` and `monolith_pair` explicitly.
@@ -88,9 +95,16 @@ and polymorphism notions follow [Barto and Kozik][BartoKozik2012],
 
 * `Cslib.Logic.Polymorphism.IdemAlg.isCong_centralizerCong_spec`: `centralizerCong A σ δ` is a
   congruence containing `σ` and is the largest congruence `γ` satisfying `TermCondition A γ δ σ`.
+* `Cslib.Logic.Polymorphism.IdemAlg.IsMonolithBridge.mem_centralizerCong_iff`: two diagonal entries
+  of a monolith bridge between unique congruence covers in special-WNU algebras agree modulo the
+  centralizer on one side iff they do on the other.
 * `Cslib.Logic.Polymorphism.IdemAlg.exists_affineGroup_of_isAbelianOver`: for congruences `σ` and
   `δ` of a special-WNU algebra `A` with `IsAbelianOver A δ σ`, every `δ`-class has an affine
   `σ`-quotient whose `wnuOp m` is coordinatewise addition.
+* `Cslib.Logic.Polymorphism.IdemAlg.exists_map_sum_of_termCondition_univ`: for congruences `σ` and
+  `δ` of a finite special-WNU algebra `A` with `TermCondition A Set.univ δ σ`, `δ` admits a
+  `wnuOp m`-to-sum map into a finite `AddCommGroup` vanishing precisely on `σ` and invariant modulo
+  `σ` in both coordinates.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsMonolithBridge.comp_of_isAbelianOver`: relational composition
   preserves `IsMonolithBridge` across an abelian unique congruence cover in a special-WNU algebra.
 * `Cslib.Logic.Polymorphism.IdemAlg.isAbelianOver_iff_of_isMonolithBridge`: an `IsMonolithBridge`
@@ -290,14 +304,26 @@ private theorem termCondition_left_linkedRel {sig : AlgSig.{w}} {α : Type u} {A
 private def wnuMaltsevTerm {m : ℕ} [NeZero m] : (wnuSig m).toLanguage.Term (Fin 3) :=
   .func (wnuOp m) fun i => if i.val = 0 then .var 0 else if i.val = 1 then .var 2 else .var 1
 
-/-- In a special-WNU algebra, `TermCondition A γ δ σ` with an equivalence `γ` containing a
-reflexive compatible relation `δ` forces every single-dissenter output `w(c, …, b, …, c)` for
-`(b, c) ∈ δ` to lie in the `σ`-class of `b` (proving `σ`-injectivity of the single-dissenter map
-on `δ`-pairs via `termCondition_eval_sum` and applying special-WNU idempotency). -/
+/-- Product-algebra operation applied to a single-coordinate update. -/
+private theorem prod_op_update {sig : AlgSig.{w}} {α β : Type*}
+    (A : IdemAlg sig α) (B : IdemAlg sig β) {n : ℕ} (o : sig.toLanguage.Functions n)
+    (f : Fin n → α × β) (k : Fin n) (p : α × β) :
+    (A.prod B).op o (Function.update f k p) =
+      (A.op o (Function.update (fun i => (f i).1) k p.1),
+       B.op o (Function.update (fun i => (f i).2) k p.2)) :=
+  Prod.ext (congrArg (A.op o) (Function.comp_update Prod.fst f k p))
+    (congrArg (B.op o) (Function.comp_update Prod.snd f k p))
+
+/-- In a special-WNU algebra, `TermCondition A γ δ σ` for an equivalence `σ`, a reflexive
+compatible relation `δ`, and a relation `γ` containing the converse of `δ` forces every
+single-dissenter output `w(c, …, b, …, c)` for `(b, c) ∈ δ` to lie in the `σ`-class of `b`
+(proving `σ`-injectivity of the single-dissenter map on `δ`-pairs via `termCondition_eval_sum` and
+applying special-WNU idempotency). -/
 private theorem wnu_dissenter_rel_of_termCondition {m : ℕ} [NeZero m] {α : Type u}
     {A : IdemAlg (wnuSig m) α} (hw : A.IsSpecialWNUTerm (wnuTerm m))
-    {σ γ δ : SetRel α α} (hσ : A.IsCong σ) (hγ : Equivalence fun x y => (x, y) ∈ γ)
-    (hδ_refl : ∀ x : α, (x, x) ∈ δ) (hδ_subalg : (A.prod A).IsSubalg δ) (hδ_sub : δ ⊆ γ)
+    {σ γ δ : SetRel α α} (hσ : Equivalence fun x y => (x, y) ∈ σ)
+    (hδ_refl : ∀ x : α, (x, x) ∈ δ) (hδ_subalg : (A.prod A).IsSubalg δ)
+    (hδ_inv : ∀ {x y : α}, (x, y) ∈ δ → (y, x) ∈ γ)
     (htc : TermCondition A γ δ σ) {b c : α} (hbc : (b, c) ∈ δ) (i : Fin m) :
     (A.op (wnuOp m) (Function.update (fun _ => c) i b), b) ∈ σ := by
   set d : α := A.op (wnuOp m) (Function.update (fun _ => c) i b)
@@ -306,25 +332,27 @@ private theorem wnu_dissenter_rel_of_termCondition {m : ℕ} [NeZero m] {α : Ty
   have hspec (j : Fin m) : A.op (wnuOp m) (Function.update (fun _ => c) j d) = d := by
     rw [← hwnu j]
     simpa only [eval_wnuTerm] using hw.2 c b j
+  have hupd (p q : α × α) (hp : p ∈ δ) (hq : q ∈ δ) :
+      (A.op (wnuOp m) (Function.update (fun _ => p.1) i q.1),
+       A.op (wnuOp m) (Function.update (fun _ => p.2) i q.2)) ∈ δ := by
+    have h := hδ_subalg.op_mem (wnuOp m) (Function.update (fun _ => p) i q) fun j => by
+      rcases eq_or_ne j i with rfl | hj
+      · simpa only [Function.update_self] using hq
+      · simpa only [Function.update_of_ne hj] using hp
+    rwa [prod_op_update] at h
   have hbd : (b, d) ∈ δ := by
-    have hmem := hδ_subalg.op_mem (wnuOp m) (Function.update (fun _ => (b, c)) i (b, b)) fun j => by
-      by_cases hj : j = i
-      · simp [hj, hδ_refl]
-      · simp [hj, hbc]
-    have h1 : Prod.fst ∘ Function.update (fun _ : Fin m => (b, c)) i (b, b) = fun _ => b := by
-      rw [Function.comp_update]; exact Function.update_eq_self ..
-    have h2 : Prod.snd ∘ Function.update (fun _ : Fin m => (b, c)) i (b, b) =
-        Function.update (fun _ => c) i b := Function.comp_update ..
-    simpa only [prod_op, h1, h2, A.op_idem] using hmem
-  have hcb_γ : (c, b) ∈ γ := hγ.symm (hδ_sub hbc)
-  have hcd_γ : (c, d) ∈ γ := hγ.trans hcb_γ (hδ_sub hbd)
+    simpa only [Function.update_eq_self, A.op_idem] using hupd (b, c) (b, b) hbc (hδ_refl b)
+  have hdc : (d, c) ∈ δ := by
+    simpa only [Function.update_eq_self, A.op_idem] using hupd (c, c) (b, c) (hδ_refl c) hbc
+  have hcb_γ : (c, b) ∈ γ := hδ_inv hbc
+  have hcd_γ : (c, d) ∈ γ := hδ_inv hdc
   let v : ℕ → Fin m → α := fun k j => if j.val < k then d else b
   have hchain : ∀ k ≤ m, (b, A.op (wnuOp m) (v k)) ∈ σ := by
     intro k
     induction k with
     | zero =>
       intro _
-      simp [v, A.op_idem, hσ.1.refl]
+      simp [v, A.op_idem, hσ.refl]
     | succ k ih =>
       intro hk
       let idx : Fin m := ⟨k, hk⟩
@@ -342,9 +370,9 @@ private theorem wnu_dissenter_rel_of_termCondition {m : ℕ} [NeZero m] {α : Ty
       have hres := termCondition_eval_sum htc hδ_refl t (fun _ => c) (v k)
         (fun _ => b) (fun _ => d)
         (fun j => by dsimp only [v]; split_ifs <;> assumption)
-        (fun _ => hbd) (by rw [heval, heval, hwnu idx, hspec idx]; exact hσ.1.refl d)
-      exact hσ.1.trans (ih (Nat.le_of_succ_le hk)) (by simpa only [heval, hvk_b, hvk_d] using hres)
-  exact hσ.1.symm <| by simpa [v, A.op_idem] using hchain m le_rfl
+        (fun _ => hbd) (by rw [heval, heval, hwnu idx, hspec idx]; exact hσ.refl d)
+      exact hσ.trans (ih (Nat.le_of_succ_le hk)) (by simpa only [heval, hvk_b, hvk_d] using hres)
+  exact hσ.symm <| by simpa [v, A.op_idem] using hchain m le_rfl
 
 /-- Both Mal'cev identities `p(b, c, c) ≡ b` and `p(c, c, b) ≡ b (mod σ)` hold for `wnuMaltsevTerm`
 on every pair `(b, c) ∈ δ` satisfying the hypotheses of `wnu_dissenter_rel_of_termCondition`. -/
@@ -366,7 +394,8 @@ private theorem wnuMaltsevTerm_rel_of_termCondition {m : ℕ} [NeZero m] {α : T
       simp only [wnuMaltsevTerm, eval, FirstOrder.Language.Term.realize_func, funMap_toStructure]
       exact congrArg (A.op (wnuOp m)) <| funext fun i => by split_ifs <;> rfl
     rw [hev, harg]
-    exact wnu_dissenter_rel_of_termCondition hw hσ hγ hδ_refl hδ_subalg hδ_sub htc hbc k
+    exact wnu_dissenter_rel_of_termCondition hw hσ.1 hδ_refl hδ_subalg
+      (fun h => hγ.symm (hδ_sub h)) htc hbc k
   refine ⟨hof i₀ b c c <| funext fun i => ?_, hof i₁ c c b <| funext fun i => ?_⟩
   · rcases eq_or_ne i i₀ with rfl | hi
     · simp [i₀]
@@ -427,7 +456,7 @@ associativity, left inverse, and commutativity by applying term additivity to `w
 private theorem exists_affineGroup_of_isAbelian {m : ℕ} [NeZero m] {γ : Type u}
     (Q : IdemAlg (wnuSig m) γ) (hw : Q.IsSpecialWNUTerm (wnuTerm m))
     (hab : IsAbelianOver Q Set.univ SetRel.id) (z₀ : γ) :
-    Nonempty (AffineGroup Q) := by
+    ∃ G : AffineGroup Q, let _ : AddCommGroup γ := G.grp; (0 : γ) = z₀ := by
   obtain ⟨hp_l, hp_r, hadd⟩ := isAbelian_maltsev_identities Q hw hab z₀
   let p (x y z : γ) : γ := Q.eval wnuMaltsevTerm ![x, y, z]
   have hinter (x₁ x₂ x₃ y₁ y₂ y₃ : γ) :
@@ -456,7 +485,7 @@ private theorem exists_affineGroup_of_isAbelian {m : ℕ} [NeZero m] {γ : Type 
       exact h
     nsmul := nsmulRec
     zsmul := zsmulRec
-  }, fun f x y => hadd _ (.func f .var) x y⟩⟩
+  }, fun f x y => hadd _ (.func f .var) x y⟩, rfl⟩
 
 /-! ### Internal monolith-slice and bridge-transport helpers -/
 
@@ -575,6 +604,29 @@ private theorem isAbelianOver_of_isMonolithSlice_termCondition {m : ℕ} [NeZero
   have hsub₂ : σstar ⊆ R₂ := hR₂.subset_of_termCondition hw hσ hc htc₁
   exact termCondition_mono htc₁ Set.Subset.rfl hsub₂
 
+/-- Along an `IsMonolithBridge`, evaluating a term on a diagonal bridge pair in the leading slot
+and bridge-related pairs in the remaining slots relates outputs modulo `σ₁` iff modulo `σ₂`. -/
+private theorem eval_cons_mem_iff_of_bridge {sig : AlgSig.{w}}
+    {α : Type u} {β : Type v} {A : IdemAlg sig α} {B : IdemAlg sig β}
+    {σ₁ σ₁star : SetRel α α} {σ₂ σ₂star : SetRel β β}
+    {δ : SetRel (α × α) (β × β)} (hδ : IsMonolithBridge A B σ₁ σ₁star σ₂ σ₂star δ)
+    {n : ℕ} (t : sig.toLanguage.Term (Fin (n + 1))) (x y : Fin n → α) (u v : Fin n → β)
+    (huvδ : ∀ i, ((x i, y i), (u i, v i)) ∈ δ) (p : α) (q : β) (hpq : ((p, p), (q, q)) ∈ δ) :
+    (A.eval t (Fin.cons p x), A.eval t (Fin.cons p y)) ∈ σ₁ ↔
+    (B.eval t (Fin.cons q u), B.eval t (Fin.cons q v)) ∈ σ₂ := by
+  let px : Fin (n + 1) → α := Fin.cons p x
+  let py : Fin (n + 1) → α := Fin.cons p y
+  let qu : Fin (n + 1) → β := Fin.cons q u
+  let qv : Fin (n + 1) → β := Fin.cons q v
+  let z : Fin (n + 1) → (α × α) × (β × β) := fun i => ((px i, py i), (qu i, qv i))
+  have hz : ∀ i, z i ∈ δ := fun i => by
+    cases i using Fin.cases with
+    | zero => exact hpq
+    | succ j => exact huvδ j
+  have hmem := hδ.isSubalg.eval_mem t hz
+  simp only [z, eval_prod, Function.comp_def] at hmem
+  exact hδ.mem_iff _ _ _ _ hmem
+
 /-- Abelianness of `σ₂star` over `σ₂` pulls back along an `IsMonolithBridge` to the term condition
 on `bridgeLeftSlice σ₁star σ₂star δ` modulo `σ₁` (using `diag_proj`, `swap`, and `mem_iff`). -/
 private theorem termCondition_bridgeLeftSlice_of_isAbelianOver {sig : AlgSig.{w}}
@@ -585,21 +637,7 @@ private theorem termCondition_bridgeLeftSlice_of_isAbelianOver {sig : AlgSig.{w}
     TermCondition A (bridgeLeftSlice σ₁star σ₂star δ) (bridgeLeftSlice σ₁star σ₂star δ) σ₁ := by
   intro n t a b x y ⟨_, c, d, hcdδ, hcd⟩ hxy h
   choose u v huvδ huv using fun i => (hxy i).2
-  have heval (p : α) (q : β) (hpq : ((p, p), (q, q)) ∈ δ) :
-      (A.eval t (Fin.cons p x), A.eval t (Fin.cons p y)) ∈ σ₁ ↔
-      (B.eval t (Fin.cons q u), B.eval t (Fin.cons q v)) ∈ σ₂ := by
-    let px : Fin (n + 1) → α := Fin.cons p x
-    let py : Fin (n + 1) → α := Fin.cons p y
-    let qu : Fin (n + 1) → β := Fin.cons q u
-    let qv : Fin (n + 1) → β := Fin.cons q v
-    let z : Fin (n + 1) → (α × α) × (β × β) := fun i => ((px i, py i), (qu i, qv i))
-    have hz : ∀ i, z i ∈ δ := fun i => by
-      cases i using Fin.cases with
-      | zero => exact hpq
-      | succ j => exact huvδ j
-    have hmem := hδ.isSubalg.eval_mem t hz
-    simp only [z, eval_prod, Function.comp_def] at hmem
-    exact hδ.mem_iff _ _ _ _ hmem
+  have heval := eval_cons_mem_iff_of_bridge hδ t x y u v huvδ
   have hB1 : (B.eval t (Fin.cons c u), B.eval t (Fin.cons c v)) ∈ σ₂ :=
     (heval a c (hδ.diag_proj a b c d hcdδ)).mp h
   have hB2 : (B.eval t (Fin.cons d u), B.eval t (Fin.cons d v)) ∈ σ₂ :=
@@ -823,13 +861,8 @@ theorem isCong_centralizerCong_spec {sig : AlgSig.{w}} {α : Type u}
   have hσ_sub : σ ⊆ centralizerCong A σ δ := by
     rintro ⟨a, b⟩ hab n t x y _
     have hcongr (z : Fin n → α) :
-        (A.eval t (Fin.cons a z), A.eval t (Fin.cons b z)) ∈ σ := by
-      have hmem := hσ.2.eval_mem t (x := fun i => (Fin.cons (α := fun _ => α) a z i,
-          Fin.cons (α := fun _ => α) b z i)) fun i => by
-        cases i using Fin.cases with
-        | zero => exact hab
-        | succ j => exact hσ.1.refl (z j)
-      simpa only [eval_prod, Function.comp_def] using hmem
+        (A.eval t (Fin.cons a z), A.eval t (Fin.cons b z)) ∈ σ :=
+      hσ.eval_mem t (Fin.cases hab fun j => hσ.1.refl (z j))
     have hx := hcongr x
     have hy := hcongr y
     exact ⟨fun h => hσ.1.trans (hσ.1.symm hx) (hσ.1.trans h hy),
@@ -839,6 +872,88 @@ theorem isCong_centralizerCong_spec {sig : AlgSig.{w}} {α : Type u}
     hσ_sub, fun γ hγ => ⟨fun htc ⟨a, b⟩ hab n t x y hxy =>
       ⟨htc n t a b x y hab hxy, htc n t b a x y (hγ.1.symm hab) hxy⟩,
       fun hsub n t _ _ x y hab hxy h => (hsub hab n t x y hxy).mp h⟩⟩
+
+/-- One-directional pullback of centralizer congruence membership across an `IsMonolithBridge` into
+a unique congruence cover in a special-WNU algebra, without requiring abelianness. -/
+private theorem mem_centralizerCong_of_bridge {m : ℕ} [NeZero m] {α : Type u} {β : Type v}
+    {A : IdemAlg (wnuSig m) α} {B : IdemAlg (wnuSig m) β}
+    (hwA : A.IsSpecialWNUTerm (wnuTerm m))
+    {σ₁ σ₁star : SetRel α α} {σ₂ σ₂star : SetRel β β}
+    (hσ₁ : A.IsCong σ₁) (hσ₂star : B.IsCong σ₂star)
+    (hc₁ : A.IsCong σ₁star ∧ σ₁ ⊂ σ₁star ∧ ∀ θ, A.IsCong θ → σ₁ ⊂ θ → σ₁star ⊆ θ)
+    {δ : SetRel (α × α) (β × β)} (hδ : IsMonolithBridge A B σ₁ σ₁star σ₂ σ₂star δ)
+    {a b : α} {c d : β} (hac : ((a, a), (c, c)) ∈ δ) (hbd : ((b, b), (d, d)) ∈ δ)
+    (hcd : (c, d) ∈ centralizerCong B σ₂ σ₂star) :
+    (a, b) ∈ centralizerCong A σ₁ σ₁star := by
+  let S := bridgeLeftSlice σ₁star σ₂star δ
+  have hs := bridgeLeftSlice_isMonolithSlice hσ₁ hc₁.1 hc₁.2.1.subset hσ₂star hδ
+  have hab : (a, b) ∈ centralizerCong A σ₁ S := by
+    intro n t x y hxy
+    choose u v huvδ huv using fun i => (hxy i).2
+    have heval := eval_cons_mem_iff_of_bridge hδ t x y u v huvδ
+    exact (heval a c hac).trans ((hcd n t u v huv).trans (heval b d hbd).symm)
+  obtain ⟨hZ, hle, htc⟩ := isCong_centralizerCong_spec A hσ₁ hs.refl
+  by_cases h : centralizerCong A σ₁ S ⊆ σ₁
+  · exact (isCong_centralizerCong_spec A hσ₁ hc₁.1.1.refl).2.1 (h hab)
+  have hμ := hc₁.2.2 _ hZ ⟨hle, h⟩
+  have heq : S = σ₁star := Set.Subset.antisymm hs.subset
+    (hs.subset_of_termCondition hwA hσ₁ hc₁ ((htc _ hc₁.1).mpr hμ))
+  rwa [heq] at hab
+
+/-- Two diagonal entries of a monolith bridge agree modulo the centralizer on one side
+exactly when they do on the other, even for nonabelian monoliths. -/
+theorem IsMonolithBridge.mem_centralizerCong_iff {m : ℕ} [NeZero m] {α : Type u} {β : Type v}
+    {A : IdemAlg (wnuSig m) α} {B : IdemAlg (wnuSig m) β}
+    (hwA : A.IsSpecialWNUTerm (wnuTerm m)) (hwB : B.IsSpecialWNUTerm (wnuTerm m))
+    {σ₁ σ₁star : SetRel α α} {σ₂ σ₂star : SetRel β β}
+    (hσ₁ : A.IsCong σ₁) (hσ₂ : B.IsCong σ₂)
+    (hc₁ : A.IsCong σ₁star ∧ σ₁ ⊂ σ₁star ∧ ∀ θ, A.IsCong θ → σ₁ ⊂ θ → σ₁star ⊆ θ)
+    (hc₂ : B.IsCong σ₂star ∧ σ₂ ⊂ σ₂star ∧ ∀ θ, B.IsCong θ → σ₂ ⊂ θ → σ₂star ⊆ θ)
+    {δ : SetRel (α × α) (β × β)} (hδ : IsMonolithBridge A B σ₁ σ₁star σ₂ σ₂star δ)
+    {a b : α} {c d : β} (hac : ((a, a), (c, c)) ∈ δ) (hbd : ((b, b), (d, d)) ∈ δ) :
+    (a, b) ∈ centralizerCong A σ₁ σ₁star ↔ (c, d) ∈ centralizerCong B σ₂ σ₂star :=
+  ⟨mem_centralizerCong_of_bridge hwB hσ₂ hc₁.1 hc₂ hδ.symm hac hbd,
+    mem_centralizerCong_of_bridge hwA hσ₁ hc₂.1 hc₁ hδ hac hbd⟩
+
+/-- Shared constructor giving an `AffineGroup` on the `σ`-quotient of a `δ`-class with identity
+equal to the class of `a₀` and `wnuOp m` acting as coordinatewise sum. -/
+private theorem exists_affineGroup_of_isAbelianOver_zero {m : ℕ} [NeZero m] {α : Type u}
+    (A : IdemAlg (wnuSig m) α) (hw : A.IsSpecialWNUTerm (wnuTerm m))
+    {σ δ : SetRel α α} (hσ : A.IsCong σ) (hδ : A.IsCong δ)
+    (hab : IsAbelianOver A δ σ) (a₀ : α) :
+    let hσB := hσ.restrict (hδ.isSubalg_class a₀)
+    ∃ G : AffineGroup hσB.quotAlg,
+      let _ : AddCommGroup (Quotient hσB.setoid) := G.grp
+      (0 : Quotient hσB.setoid) = Quotient.mk hσB.setoid ⟨a₀, hδ.1.refl a₀⟩ ∧
+      ∀ x : Fin m → Quotient hσB.setoid,
+        hσB.quotAlg.op (wnuOp m) x = ∑ i : Fin m, x i := by
+  let hB := hδ.isSubalg_class a₀
+  let hσB := hσ.restrict hB
+  have hwQ : hσB.quotAlg.IsSpecialWNUTerm (wnuTerm m) := (hw.subtype hB).quotAlg hσB
+  have habQ : IsAbelianOver hσB.quotAlg Set.univ SetRel.id := by
+    intro n t a b x y _ _ h
+    obtain ⟨a', rfl⟩ := Quotient.exists_rep a
+    obtain ⟨b', rfl⟩ := Quotient.exists_rep b
+    choose x' hx' using fun i => Quotient.exists_rep (x i)
+    choose y' hy' using fun i => Quotient.exists_rep (y i)
+    have hcons (c : {b | (a₀, b) ∈ δ}) (z : Fin n → {b | (a₀, b) ∈ δ}) :
+        hσB.quotAlg.eval t (Fin.cons (Quotient.mk hσB.setoid c)
+          (fun i => Quotient.mk hσB.setoid (z i))) =
+        Quotient.mk hσB.setoid ⟨A.eval t (Fin.cons c.val (fun i => (z i).val)),
+          hB.eval_mem t (fun i => Fin.cases c.property (fun j => (z j).property) i)⟩ :=
+      (congrArg (hσB.quotAlg.eval t) (Fin.comp_cons (Quotient.mk hσB.setoid) c z).symm).trans <|
+        (hσB.quotAlg_eval_mk t _).trans <| congrArg (Quotient.mk hσB.setoid) <| Subtype.ext <|
+          (hB.subtypeAlg_eval_val t _).trans <| congrArg (A.eval t) (Fin.comp_cons Subtype.val c z)
+    rw [← funext hx', ← funext hy', SetRel.mem_id, hcons, hcons] at h ⊢
+    exact Quotient.sound <| hab n t a'.val b'.val (Subtype.val ∘ x') (Subtype.val ∘ y')
+      (hδ.1.trans (hδ.1.symm a'.property) b'.property)
+      (fun i => hδ.1.trans (hδ.1.symm (x' i).property) (y' i).property)
+      (Quotient.exact h)
+  obtain ⟨G, h0⟩ := exists_affineGroup_of_isAbelian hσB.quotAlg hwQ habQ
+    (Quotient.mk hσB.setoid ⟨a₀, hδ.1.refl a₀⟩)
+  refine ⟨G, h0, ?_⟩
+  let _ : AddCommGroup (Quotient hσB.setoid) := G.grp
+  exact op_eq_sum_of_affineGroup_isSpecialWNUTerm hwQ G.op_add
 
 /-- For congruences `σ` and `δ` of a special-WNU algebra `A` with `IsAbelianOver A δ σ`, every
 `δ`-class `B = {b | (a₀, b) ∈ δ}` is a subalgebra whose `σ`-quotient admits an `AffineGroup` in
@@ -853,38 +968,114 @@ theorem exists_affineGroup_of_isAbelianOver {m : ℕ} [NeZero m] {α : Type u}
       let _ : AddCommGroup (Quotient hσB.setoid) := G.grp
       ∀ x : Fin m → Quotient hσB.setoid,
         hσB.quotAlg.op (wnuOp m) x = ∑ i : Fin m, x i := by
-  intro B
-  have hB : A.IsSubalg B := fun _ f x hx => by
-    simpa only [B, Set.mem_ofPred_eq, prod_op, Function.comp_def, A.op_idem] using
-      hδ.2.op_mem f (fun i => (a₀, x i)) hx
-  have hσB : hB.subtypeAlg.IsCong {p : B × B | (p.1.val, p.2.val) ∈ σ} :=
-    ⟨⟨fun x => hσ.1.refl x.val, fun h => hσ.1.symm h, fun h1 h2 => hσ.1.trans h1 h2⟩,
-      fun _ f x hx => hσ.2.op_mem f (fun i => ((x i).1.val, (x i).2.val)) hx⟩
-  have hwQ : hσB.quotAlg.IsSpecialWNUTerm (wnuTerm m) := (hw.subtype hB).quotAlg hσB
-  have habQ : IsAbelianOver hσB.quotAlg Set.univ SetRel.id := by
-    intro n t a b x y _ _ h
-    obtain ⟨a', rfl⟩ := Quotient.exists_rep a
-    obtain ⟨b', rfl⟩ := Quotient.exists_rep b
-    choose x' hx' using fun i => Quotient.exists_rep (x i)
-    choose y' hy' using fun i => Quotient.exists_rep (y i)
-    have hcons (c : B) (z : Fin n → B) :
-        hσB.quotAlg.eval t (Fin.cons (Quotient.mk hσB.setoid c)
-          (fun i => Quotient.mk hσB.setoid (z i))) =
-        Quotient.mk hσB.setoid ⟨A.eval t (Fin.cons c.val (fun i => (z i).val)),
-          hB.eval_mem t (fun i => Fin.cases c.property (fun j => (z j).property) i)⟩ :=
-      (congrArg (hσB.quotAlg.eval t) (Fin.comp_cons (Quotient.mk hσB.setoid) c z).symm).trans <|
-        (hσB.quotAlg_eval_mk t _).trans <| congrArg (Quotient.mk hσB.setoid) <| Subtype.ext <|
-          (hB.subtypeAlg_eval_val t _).trans <| congrArg (A.eval t) (Fin.comp_cons Subtype.val c z)
-    rw [← funext hx', ← funext hy', SetRel.mem_id, hcons, hcons] at h ⊢
-    exact Quotient.sound <| hab n t a'.val b'.val (Subtype.val ∘ x') (Subtype.val ∘ y')
-      (hδ.1.trans (hδ.1.symm a'.property) b'.property)
-      (fun i => hδ.1.trans (hδ.1.symm (x' i).property) (y' i).property)
-      (Quotient.exact h)
-  obtain ⟨G⟩ := exists_affineGroup_of_isAbelian hσB.quotAlg hwQ habQ
-    (Quotient.mk hσB.setoid ⟨a₀, hδ.1.refl a₀⟩)
-  refine ⟨hB, hσB, G, ?_⟩
-  let _ : AddCommGroup (Quotient hσB.setoid) := G.grp
-  exact op_eq_sum_of_affineGroup_isSpecialWNUTerm hwQ G.op_add
+  obtain ⟨G, _, hop⟩ := exists_affineGroup_of_isAbelianOver_zero A hw hσ hδ hab a₀
+  exact ⟨hδ.isSubalg_class a₀, hσ.restrict _, G, hop⟩
+
+/-- For congruences `σ` and `δ` of a finite special-WNU algebra `A` satisfying
+`TermCondition A Set.univ δ σ`, the subalgebra `δ` admits a `wnuOp m`-to-sum map into a finite
+`AddCommGroup` vanishing precisely on `σ` and invariant modulo `σ` in both coordinates. -/
+theorem exists_map_sum_of_termCondition_univ {m : ℕ} [NeZero m] {α : Type u} [Finite α]
+    (A : IdemAlg (wnuSig m) α) (hw : A.IsSpecialWNUTerm (wnuTerm m))
+    {σ δ : SetRel α α} (hσ : A.IsCong σ) (hδ : A.IsCong δ)
+    (hcent : TermCondition A Set.univ δ σ) :
+    ∃ (G : Type u) (_ : AddCommGroup G) (_ : Finite G) (f : δ → G),
+      (∀ u : Fin m → δ, f (hδ.2.subtypeAlg.op (wnuOp m) u) = ∑ k, f (u k)) ∧
+      (∀ p : δ, f p = 0 ↔ p.val ∈ σ) ∧
+      ∀ p q : δ, (p.val.1, q.val.1) ∈ σ → (p.val.2, q.val.2) ∈ σ → f p = f q := by
+  classical
+  obtain h | hne := isEmpty_or_nonempty α
+  · exact ⟨PUnit.{u + 1}, inferInstance, inferInstance, 0, fun u => (h.false (u 0).val.1).elim,
+      fun p => (h.false p.val.1).elim, fun p => (h.false p.val.1).elim⟩
+  obtain ⟨a₀⟩ := hne
+  let M := hδ.2.subtypeAlg
+  let diag (x : α) : δ := ⟨(x, x), hδ.1.refl x⟩
+  have hΘ := isCong_syntactic M (Subtype.val ⁻¹' σ)
+  let mk := Quotient.mk hΘ.setoid
+  have hmk_diag (x y : α) : mk (diag x) = mk (diag y) := Quotient.sound fun n t r => by
+    simp only [Set.mem_preimage, M, hδ.2.subtypeAlg_eval_val, eval_prod, Fin.comp_cons, diag]
+    exact ⟨hcent n t x y _ _ trivial fun i => (r i).property,
+      hcent n t y x _ _ trivial fun i => (r i).property⟩
+  have hΘ_sat {p q : δ} (h1 : (p.val.1, q.val.1) ∈ σ) (h2 : (p.val.2, q.val.2) ∈ σ) :
+      mk p = mk q := Quotient.sound fun n t r => by
+    have hside {a b : α} (hab : (a, b) ∈ σ) (s : Fin n → α) :
+        (A.eval t (Fin.cons a s), A.eval t (Fin.cons b s)) ∈ σ :=
+      hσ.eval_mem t (Fin.cases hab fun i => hσ.1.refl (s i))
+    simp only [Set.mem_preimage, M, hδ.2.subtypeAlg_eval_val, eval_prod, Fin.comp_cons]
+    exact ⟨fun h => hσ.1.trans (hσ.1.symm (hside h1 _)) (hσ.1.trans h (hside h2 _)),
+      fun h => hσ.1.trans (hside h1 _) (hσ.1.trans h (hσ.1.symm (hside h2 _)))⟩
+  have hdis {b c : α} (hbc : (b, c) ∈ δ) :=
+    wnu_dissenter_rel_of_termCondition hw hσ.1 hδ.1.refl hδ.2 (fun _ => trivial) hcent hbc
+  have hmk_op {w₁ w₂ : Fin m → δ} (h : ∀ i, mk (w₁ i) = mk (w₂ i)) :
+      mk (M.op (wnuOp m) w₁) = mk (M.op (wnuOp m) w₂) :=
+    Quotient.sound <| hΘ.2.op_mem (wnuOp m) (fun i => (w₁ i, w₂ i)) fun i => Quotient.exact (h i)
+  let k₁ : Fin m := ⟨0, NeZero.pos m⟩
+  let k₂ : Fin m := ⟨1, hw.1.1⟩
+  have hk_ne : k₂ ≠ k₁ := Fin.ne_of_val_ne Nat.one_ne_zero
+  have hupd_op (f : Fin m → δ) (k : Fin m) (p : δ) :
+      (M.op (wnuOp m) (Function.update f k p)).val =
+        (A.op (wnuOp m) (Function.update (fun i => (f i).val.1) k p.val.1),
+         A.op (wnuOp m) (Function.update (fun i => (f i).val.2) k p.val.2)) :=
+    (congrArg ((A.prod A).op (wnuOp m)) (Function.comp_update Subtype.val f k p)).trans
+      (prod_op_update A A (wnuOp m) (fun i => (f i).val) k p.val)
+  let img x : Set _ := {g | ∃ (b : α) (hb : (x, b) ∈ δ), mk ⟨(x, b), hb⟩ = g}
+  obtain ⟨z₀, hz₀⟩ : ∃ z, ∀ x ∈ (Set.univ : Set α), img x ⊆ img z :=
+    (Set.toFinite _).induction_on (motive := fun s _ => ∃ z, ∀ x ∈ s, img x ⊆ img z) _
+      ⟨a₀, fun _ h => h.elim⟩ fun {x _} _ _ ⟨y, hy⟩ => by
+      let u := Function.update (fun _ : Fin m => y) k₁ x
+      have hstep (k : Fin m) : img (u k) ⊆ img (A.op (wnuOp m) u) := fun _ ⟨b, hb, h⟩ => by
+        let v := Function.update (fun i => diag (u i)) k ⟨(u k, b), hb⟩
+        let v' := Function.update (fun _ => diag (u k)) k ⟨(u k, b), hb⟩
+        have h1 : (M.op (wnuOp m) v).val.1 = A.op (wnuOp m) u := by
+          simp only [v, hupd_op, diag, Function.update_eq_self]
+        rw [← h, ← h1]
+        refine ⟨(M.op (wnuOp m) v).val.2, (M.op (wnuOp m) v).property,
+          (hmk_op (w₂ := v') fun i => (eq_or_ne i k).elim (fun e => e ▸ rfl) fun hi => by
+            simpa only [v, v', Function.update_of_ne hi] using hmk_diag (u i) (u k)).trans (hΘ_sat
+            (by simpa only [v', hupd_op, diag, Function.update_eq_self, A.op_idem] using
+              hσ.1.refl _)
+            (by simpa only [v', hupd_op, diag] using hdis (hδ.1.symm hb) k))⟩
+      exact ⟨A.op (wnuOp m) u, fun w hw_mem => hw_mem.elim
+        (fun h => h ▸ by simpa only [u, Function.update_self] using hstep k₁)
+        (fun h => (hy w h).trans (by simpa only [u, Function.update_of_ne hk_ne] using hstep k₂))⟩
+  let hσS := hσ.restrict (hδ.isSubalg_class z₀)
+  obtain ⟨ag, h0, hag⟩ := exists_affineGroup_of_isAbelianOver_zero A hw hσ hδ
+    (fun n t a b x y _ => hcent n t a b x y trivial) z₀
+  let _ : AddCommGroup (Quotient hσS.setoid) := ag.grp
+  let fz : Quotient hσS.setoid → Quotient hΘ.setoid :=
+    Quotient.lift (fun b => mk ⟨(z₀, b.val), b.property⟩) fun _ _ h => hΘ_sat (hσ.1.refl z₀) h
+  have hinj : Function.Injective fz := fun q₁ q₂ => Quotient.inductionOn₂ q₁ q₂ fun b c hbc => by
+    let base := Function.update (fun _ => diag z₀) k₂ ⟨(c.val, z₀), hδ.1.symm c.property⟩
+    let args (y : {b | (z₀, b) ∈ δ}) := Function.update base k₁ ⟨(z₀, y.val), y.property⟩
+    have hsame : (M.op (wnuOp m) (args b)).val ∈ σ ↔ (M.op (wnuOp m) (args c)).val ∈ σ :=
+      (Quotient.exact <| hmk_op (w₁ := args b) (w₂ := args c) fun i => (eq_or_ne i k₁).elim
+        (fun h => h ▸ hbc) fun h => by simp only [args, Function.update_of_ne h])
+        0 (.var 0) finZeroElim
+    have h1 (y : {b | (z₀, b) ∈ δ}) : ((M.op (wnuOp m) (args y)).val.1, c.val) ∈ σ := by
+      have eq : (fun i => (base i).val.1) = _ := Function.comp_update (fun p : δ => p.val.1) _ k₂ _
+      simpa only [args, hupd_op, eq, Function.comp_def, diag, Function.update_comm hk_ne,
+        Function.update_eq_self] using hdis (hδ.1.symm c.property) k₂
+    have h2 (y : {b | (z₀, b) ∈ δ}) : ((M.op (wnuOp m) (args y)).val.2, y.val) ∈ σ := by
+      have eq : (fun i => (base i).val.2) = fun _ => z₀ :=
+        (Function.comp_update (fun p : δ => p.val.2) _ k₂ _).trans (Function.update_eq_self ..)
+      simpa only [args, hupd_op, eq] using hdis (hδ.1.symm y.property) k₁
+    exact Quotient.sound <| hσ.1.trans (hσ.1.symm (h2 b)) <| hσ.1.trans
+      (hσ.1.symm (hsame.mpr (hσ.1.trans (h1 c) (hσ.1.symm (h2 c))))) (h1 b)
+  let e : Quotient hσS.setoid ≃ Quotient hΘ.setoid := Equiv.ofBijective fz ⟨hinj, fun g =>
+    Quotient.inductionOn g fun p =>
+      let ⟨b, hb, eq⟩ := hz₀ p.val.1 trivial ⟨p.val.2, p.property, rfl⟩
+      ⟨Quotient.mk hσS.setoid ⟨b, hb⟩, eq⟩⟩
+  have he0 : e 0 = mk (diag z₀) := congrArg e h0
+  refine ⟨Quotient hσS.setoid, inferInstance, inferInstance, fun p => e.symm (mk p), fun u => ?_,
+    fun p => (e.symm_apply_eq.trans (Iff.of_eq (congrArg (mk p = ·) he0))).trans
+      ⟨fun h => (Quotient.exact h 0 (.var 0) finZeroElim).mpr (hσ.1.refl z₀), fun h =>
+        (hΘ_sat (p := p) (q := diag p.val.1) (hσ.1.refl p.val.1) (hσ.1.symm h)).trans
+          (hmk_diag p.val.1 z₀)⟩,
+    fun _ _ h1 h2 => congrArg e.symm (hΘ_sat h1 h2)⟩
+  choose r hr using fun i => Quotient.exists_rep (e.symm (mk (u i)))
+  exact e.symm_apply_eq.mpr <| (hmk_op fun i =>
+      (e.apply_symm_apply _).symm.trans (congrArg e (hr i).symm)).trans <| by
+    rw [show (fun i => e.symm (mk (u i))) = _ from (funext hr).symm, ← hag, hσS.quotAlg_op_mk]
+    exact congrArg mk (Subtype.ext (Prod.ext (A.op_idem (wnuOp m) z₀) rfl))
 
 /-- Relational composition `δ₁.comp δ₂` of two monolith bridges across an abelian unique congruence
 cover `(σ₂, σ₂star)` in a special-WNU algebra `B` is again a monolith bridge. -/
