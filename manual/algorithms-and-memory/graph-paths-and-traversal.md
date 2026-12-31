@@ -133,6 +133,19 @@ Including the empty walk would incorrectly make every diagonal zero.
 It uses the Bellman–Ford certificate at that threshold and a minimizing game cycle.
 The graph retains parallel arcs and ignores player ownership.
 
+#### Checking tropical hull membership
+
+To test a proposed vector `x`, translate each generator until it lies above `x` and touches it somewhere.
+The query belongs to the hull exactly when these contacts cover every coordinate.
+For example, the generators (0, 2) and (2, 0) cover (0, 0), but neither can touch the first coordinate of (0, 3) while staying above its second coordinate.
+Use `Cslib.Algorithms.Tropical.contains` from [TropicalHull.lean](../../CslibFrontier/Algorithms/ShortestPaths/TropicalHull.lean) on a finite family with a finite coordinate set. With no coordinates, the test accepts exactly when there is at least one generator.
+One witness per coordinate suffices on success. On failure, a missing coordinate separates the query from the whole hull by `notMem_hull_iff_separates`.
+
+For a difference system with finite shortest distances, take the **rows** of the distance matrix as generators.
+By `IsShortestDistanceMatrix.isFeasiblePotential_iff_mem_hull` in [TropicalCell.lean](../../CslibFrontier/Algorithms/ShortestPaths/TropicalCell.lean), the same test checks feasibility.
+Here the diagonal includes empty walks. For a nonempty system bounded modulo translations, `exists_tropical_cell` also gives a feasible point whose generator contacts are exactly those shared by all feasible points.
+See [Maclagan and Sturmfels](../sources/tropical-geometry.md#maclagansturmfels2014), §5.2.
+
 #### Negative triangles and the (min,+) product
 
 Import `CslibFrontier.Algorithms.Lean.Query.ShortestPaths.NegTriangleSubcubic` for the reduction from the (min,+) product to negative triangle detection. Its three steps are in [NegTriangleFinding.lean](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Algorithms/Lean/Query/ShortestPaths/NegTriangleFinding.lean) and [MinPlusViaNegTriangle.lean](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Algorithms/Lean/Query/ShortestPaths/MinPlusViaNegTriangle.lean). The last of these also has the converse.
