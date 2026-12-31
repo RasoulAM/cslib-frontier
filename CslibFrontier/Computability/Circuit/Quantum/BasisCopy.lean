@@ -113,9 +113,10 @@ private theorem copyWitnessBasis_spec {W w : ℕ} (x : List Bool) (hw : x.length
     rw [hz, Bool.false_xor]
 
 /-- Copy the witness's basis label into fresh wires, then run `C` only on the original register.
-Measuring qubit zero gives the mixture of the original circuit's basis-witness probabilities. -/
+Measuring qubit zero gives the mixture of the original circuit's basis-witness probabilities.
+At width zero there is no accepting outcome, so both sides are zero. -/
 theorem Circuit.measureProb_copyBasisWitness {W w : ℕ} (C : Circuit W) (x : List Bool)
-    (hw : x.length + w ≤ W) (hpos : 0 < W) (ψ : Qubits w) :
+    (hw : x.length + w ≤ W) (ψ : Qubits w) :
     measureProb
       (Circuit.eval
         (Circuit.ofCodes (W + w) (copyBlockCodes x.length W w) ++
@@ -126,6 +127,16 @@ theorem Circuit.measureProb_copyBasisWitness {W w : ℕ} (C : Circuit W) (x : Li
         measureProb (C.eval (embedState (blockEmb x.length hw) (inputState W x) (ket z)))
           (accepting W) := by
   classical
+  by_cases hW0 : W = 0
+  · have hw0 : w = 0 := by omega
+    subst W
+    subst w
+    have hempty : accepting 0 = ∅ := by
+      ext y
+      simp [accepting, onesAt]
+    change measureProb _ (accepting 0) = _
+    simp only [hempty, measureProb, sum_empty, mul_zero, sum_const_zero]
+  have hpos : 0 < W := Nat.pos_of_ne_zero hW0
   let N := W + w
   have hW : W ≤ N := Nat.le_add_right W w
   let witness : Fin w ↪ Fin N := blockEmb x.length (hw.trans hW)
@@ -159,6 +170,15 @@ theorem Circuit.measureProb_copyBasisWitness {W w : ℕ} (C : Circuit W) (x : Li
   rw [Circuit.eval_append, embedState_eq_sum, map_sum, map_sum]
   simp only [map_smul, hprefix, hbranch, measureProb_sum_embedState active X hdistinct,
     measureProb_embedState_accepting hpos (hpos.trans_le hW) active rfl]
+
+private example (ψ : Qubits 0) :
+    measureProb
+      ((Circuit.ofCodes 0 (copyBlockCodes 0 0 0)).eval
+        (embedState (blockEmb 0 le_rfl) (inputState 0 []) ψ))
+      (accepting 0) = 0 := by
+  have h := Circuit.measureProb_copyBasisWitness (w := 0) ([] : Circuit 0) [] (by decide) ψ
+  simp only [Circuit.mapWires_nil, List.append_nil] at h
+  exact h.trans (by simp [accepting, onesAt, measureProb])
 
 /-- A squared-amplitude mixture preserves completeness on basis witnesses and soundness on all
 unit witnesses. The size equality allows the mixture to use a register whose width is presented

@@ -15,15 +15,11 @@ import CslibFrontier.Computability.Circuit.Quantum.Measurement
 import CslibFrontier.Computability.Circuit.Quantum.MultiBitFromPPT
 import CslibFrontier.Computability.Circuit.Quantum.Staged
 import CslibFrontier.Computability.Complexity.Classes.BQP.ConstantGap
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 import CslibFrontier.Computability.Probabilistic.PPT.Extension
 import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Foundations.Quantum.Measurement.Readout
-import CslibFrontier.Probability.BitString
 import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Tactic.ENNRealToReal
 
 /-!
 # Zero-error quantum polynomial time
@@ -182,7 +178,7 @@ private theorem zeroErrorDist_conditions {V : α × List Bool → Option Bool} {
   dsimp only
   rw [hlaw, BitString.uniformList_map_apply, BitString.uniformList_map_apply, hfilter]
   constructor
-  · rw [ENNReal.toReal_div, ENNReal.toReal_natCast, ENNReal.toReal_pow, ENNReal.toReal_ofNat]
+  · ennreal_to_real
     rw [le_div_iff₀ (by positivity)]
     have hreal : (2 : ℝ) ^ m ≤ 2 * (acceptCount (fun x => (V x).isSome) a m : ℝ) := by
       exact_mod_cast hcount

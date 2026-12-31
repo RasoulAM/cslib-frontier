@@ -1112,7 +1112,7 @@ theorem acceptProb_decohereWitness (V : UniformUnitaryOracleVerifierFamily)
       (accepting (w + m)) = _
   rw [UnitaryOracleCircuit.toCircuit_append, copyWitnessCodes,
     UnitaryOracleCircuit.toCircuit_map_gateCode, toCircuit_embed_larger hle U _ hwf.instructions]
-  exact Circuit.measureProb_copyBasisWitness _ x hwf.input_le hwf.width_pos ψ'
+  exact Circuit.measureProb_copyBasisWitness _ x hwf.input_le ψ'
 
 end UniformUnitaryOracleVerifierFamily
 

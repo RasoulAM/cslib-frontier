@@ -90,7 +90,7 @@ private theorem acceptProb_recordBasisWitness (V : UniformVerifierFamily) (x : L
   change measureProb (Circuit.eval (Circuit.ofCodes N (copyBlockCodes n W w ++ V.gates n))
     (embedState (blockEmb n (hw.trans hW)) (inputState N x) ψ)) (accepting N) = _
   rw [Circuit.ofCodes_append, hmap]
-  exact Circuit.measureProb_copyBasisWitness _ x hw (V.width_pos n) ψ
+  exact Circuit.measureProb_copyBasisWitness _ x hw ψ
 
 private example (F : UniformCircuitFamily) (x : List Bool)
     (ψ : Qubits ((UniformVerifierFamily.ofCircuitFamily F).witnessLength x.length)) (hψ : ‖ψ‖ = 1) :
