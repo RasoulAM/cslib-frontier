@@ -356,30 +356,21 @@ private theorem exists_flip_all_eq_len {p : ℕ → ℕ} {f : α → α} (hne : 
       simp only [h1, h2, ↓reduceIte, Function.iterate_succ_apply']
       rfl
     · simpa only [Function.iterate_succ_apply'] using cvColor_ne encA f (hne (f^[k] a)) h1 h2
-  cases hsa : sep encA p f a
-  · have hdec : ∀ k ≤ 9, cvColor encA f (f^[k] a) + k ≤ cvColor encA f a := fun k hk => by
-      induction k with
-      | zero => exact le_rfl
-      | succ k ih =>
-        obtain ⟨h, hne'⟩ := hstep k (by omega)
-        have hnot : ¬ cvColor encA f (f^[k] a) < cvColor encA f (f^[k + 1] a) := by
-          simpa [hsa] using h
-        have := ih (by omega)
-        omega
-    have := hdec 9 le_rfl
-    have := cvColor_lt_nine encA f a
-    omega
-  · have hinc : ∀ k ≤ 9, cvColor encA f a + k ≤ cvColor encA f (f^[k] a) := fun k hk => by
-      induction k with
-      | zero => exact le_rfl
-      | succ k ih =>
-        have hlt : cvColor encA f (f^[k] a) < cvColor encA f (f^[k + 1] a) := by
-          simpa [hsa] using (hstep k (by omega)).1
-        have := ih (by omega)
-        omega
-    have := hinc 9 le_rfl
-    have := cvColor_lt_nine encA f (f^[9] a)
-    omega
+  let color (i : Fin 10) : Fin 9 :=
+    ⟨cvColor encA f (f^[i.val] a), cvColor_lt_nine encA f _⟩
+  have hadj (i : Fin 9) :
+      sep encA p f a = decide (color i.castSucc < color i.succ) ∧
+      color i.castSucc ≠ color i.succ := by
+    obtain ⟨h, hne'⟩ := hstep i.val (Nat.le_of_lt_succ i.isLt)
+    exact ⟨h, fun heq => hne' (congrArg Fin.val heq)⟩
+  have hinj : Function.Injective color := by
+    cases hsa : sep encA p f a
+    · refine ((Fin.strictAnti_iff_succ_lt (f := color)).mpr fun i => ?_).injective
+      obtain ⟨h, hne'⟩ := hadj i
+      exact (lt_or_gt_of_ne hne').resolve_left (decide_eq_false_iff_not.mp (h.symm.trans hsa))
+    · refine ((Fin.strictMono_iff_lt_succ (f := color)).mpr fun i => ?_).injective
+      exact of_decide_eq_true ((hadj i).1.symm.trans hsa)
+  exact Fintype.not_injective_of_card_lt color (by simp) hinj
 
 private theorem exists_flip_of_eq_len {p : ℕ → ℕ} {f : α → α} (hne : ∀ x, f x ≠ x) {a : α}
     (heq : (encA (f a)).length = (encA a).length) :
