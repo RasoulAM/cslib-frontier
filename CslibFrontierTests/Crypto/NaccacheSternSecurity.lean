@@ -7,6 +7,7 @@ Authors: Phillipp Schoppmann, Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Computational.HigherResiduosity.Concrete
 import CslibFrontier.Crypto.Computational.NaccacheStern.Security
 import CslibFrontier.Crypto.Game.Eval
@@ -117,9 +118,184 @@ example : ¬ HigherResiduosityHard (fun _ => PMF.pure desc77) :=
 
 example :
     validMessages 0 (encPK (desc77.modulus, desc77.sigma, desc77.gVal)) 0 14 = true ∧
-    validMessages 0 (encPK (desc77.modulus, desc77.sigma, desc77.gVal)) 15 0 = false := by
-  simp only [validMessages, pkSigma_encPK]
+    validMessages 0 (encPK (desc77.modulus, desc77.sigma, desc77.gVal)) 15 0 = false ∧
+    validMessages 0 (encPK (desc77.modulus, desc77.sigma, desc77.gVal)) 0 15 = false := by
+  simp only [validMessages, isValidNaccacheSternPK_encPK, Bool.true_and, pkSigma_encPK]
   decide
+
+/-! ### 3a. Canonical ciphertext, public-key, message-range, and unit-sampling regressions -/
+
+-- Universal rejection of modular-shifted (`c + k * N`), trailing-`false`-padded (`ct ++ [false]`),
+-- and non-coprime (`0`, `d.p`, `d.q`) ciphertexts in `decryptDesc`.
+example (d : KeyDesc) (c k : ℕ) (hk : 1 ≤ k) :
+    decryptDesc d (encNat (c + k * d.modulus)) = none ∧
+    decryptDesc d (encNat c ++ [false]) = none ∧
+    decryptDesc d (encNat 0) = none ∧
+    decryptDesc d (encNat d.p) = none ∧
+    decryptDesc d (encNat d.q) = none := by
+  have hN1 : 1 < d.modulus := d.one_lt_modulus
+  have hp1 : 1 < d.p := d.validKey.p_prime.one_lt
+  have hq1 : 1 < d.q := d.validKey.q_prime.one_lt
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · refine decryptDesc_eq_none_of_not_canonical d (Or.inr (Or.inl ?_))
+    rw [ofBits_encNat]
+    nlinarith
+  · refine decryptDesc_eq_none_of_not_canonical d (Or.inl fun h => ?_)
+    have hpad : ofBits (encNat c ++ [false]) = c := by
+      simp only [ofBits, List.foldr_append, List.foldr_cons, List.foldr_nil, Nat.bit_false,
+        mul_zero]
+      exact ofBits_encNat c
+    rw [hpad] at h
+    have hl := congrArg List.length h
+    simp only [List.length_append, List.length_singleton] at hl
+    omega
+  · refine decryptDesc_eq_none_of_not_canonical d (Or.inr (Or.inr ?_))
+    rw [ofBits_encNat, Nat.coprime_zero_left]
+    omega
+  · refine decryptDesc_eq_none_of_not_canonical d (Or.inr (Or.inr ?_))
+    rw [ofBits_encNat, Nat.Coprime, Nat.gcd_eq_left ⟨d.q, rfl⟩]
+    omega
+  · refine decryptDesc_eq_none_of_not_canonical d (Or.inr (Or.inr ?_))
+    rw [ofBits_encNat, Nat.Coprime, Nat.gcd_eq_left ⟨d.p, mul_comm d.p d.q⟩]
+    omega
+
+-- Concrete `desc77` discrimination of each `decryptDesc` guard independently (honest canonical
+-- round-trip vs range-only shift, canonical-encoding-only trailing `false`, and coprimality-only
+-- `0`, `7`, `11`).
+example :
+    let ct := encNat (ciphertext desc77.modulus desc77.sigma desc77.gVal 9 2)
+    decryptDesc desc77 ct = some 9 ∧
+    decryptDesc desc77 (encNat (ofBits ct + desc77.modulus)) = none ∧
+    decryptDesc desc77 (ct ++ [false]) = none ∧
+    decryptDesc desc77 (encNat 0) = none ∧
+    decryptDesc desc77 (encNat 7) = none ∧
+    decryptDesc desc77 (encNat 11) = none := by
+  decide +kernel
+
+-- Concrete discrimination of each `isValidNaccacheSternPK` guard independently (canonical framing,
+-- `2 < N`, `0 < σ`, `σ < N`, `gVal < N`, `Nat.gcd gVal N = 1` at `gVal = 7` and `gVal = 0`, and
+-- malformed words).
+example (n m m₀ m₁ : ℕ) :
+    let pk77 := encPK (desc77.modulus, desc77.sigma, desc77.gVal)
+    isValidNaccacheSternPK pk77 = true ∧
+    isValidNaccacheSternPK (pk77 ++ [false]) = false ∧
+    validMessages n (pk77 ++ [false]) 0 14 = false ∧
+    encrypt n (pk77 ++ [false]) m = pure [] ∧
+    isValidNaccacheSternPK (encPK (2, 1, 1)) = false ∧
+    isValidNaccacheSternPK (encPK (77, 0, 2)) = false ∧
+    isValidNaccacheSternPK (encPK (77, 77, 2)) = false ∧
+    isValidNaccacheSternPK (encPK (77, 15, 0)) = false ∧
+    isValidNaccacheSternPK (encPK (77, 15, 79)) = false ∧
+    isValidNaccacheSternPK (encPK (77, 15, 7)) = false ∧
+    (∀ pk ∈ ([[], [true], [false], [false, false]] : List (List Bool)),
+      isValidNaccacheSternPK pk = false ∧
+      validMessages n pk m₀ m₁ = false ∧
+      encrypt n pk m = pure []) := by
+  intro pk77
+  have hpad : isValidNaccacheSternPK (pk77 ++ [false]) = false := by decide
+  refine ⟨isValidNaccacheSternPK_encPK desc77, hpad, by simp [validMessages, hpad],
+    encrypt_eq_pure_nil_of_invalid n (Or.inl hpad), by decide, by decide, by decide, by decide,
+    by decide, by decide, fun pk hpk => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hpk
+  rcases hpk with rfl | rfl | rfl | rfl
+  · have h : isValidNaccacheSternPK [] = false := by decide
+    exact ⟨h, by simp [validMessages, h], encrypt_eq_pure_nil_of_invalid n (Or.inl h)⟩
+  · have h : isValidNaccacheSternPK [true] = false := by decide
+    exact ⟨h, by simp [validMessages, h], encrypt_eq_pure_nil_of_invalid n (Or.inl h)⟩
+  · have h : isValidNaccacheSternPK [false] = false := by decide
+    exact ⟨h, by simp [validMessages, h], encrypt_eq_pure_nil_of_invalid n (Or.inl h)⟩
+  · have h : isValidNaccacheSternPK [false, false] = false := by decide
+    exact ⟨h, by simp [validMessages, h], encrypt_eq_pure_nil_of_invalid n (Or.inl h)⟩
+
+-- Universal rejection of out-of-range message overflow `m + k * d.sigma` (`k ≥ 1`): `encrypt`
+-- fails closed to `pure []` and every ciphertext in support decrypts to `none`.
+example (d : KeyDesc) (n : ℕ) {m k : ℕ} (hm : m < d.sigma) (hk : 1 ≤ k) {ct : List Bool}
+    (hct : ct ∈ (ProbComp.eval (encrypt n (encPK (d.modulus, d.sigma, d.gVal))
+      (m + k * d.sigma))).support) :
+    encrypt n (encPK (d.modulus, d.sigma, d.gVal)) (m + k * d.sigma) = pure [] ∧
+    ct = [] ∧ decryptDesc d ct = none := by
+  have hsig_pos : 0 < d.sigma := lt_of_le_of_lt (Nat.zero_le m) hm
+  have hge : pkSigma (encPK (d.modulus, d.sigma, d.gVal)) ≤ m + k * d.sigma := by
+    rw [pkSigma_encPK]
+    nlinarith
+  have henc := encrypt_eq_pure_nil_of_invalid n (Or.inr hge)
+  rw [henc, ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hct
+  subst hct
+  refine ⟨henc, rfl, decryptDesc_eq_none_of_not_canonical d (Or.inr (Or.inr ?_))⟩
+  rw [show ofBits [] = 0 from rfl, Nat.coprime_zero_left]
+  exact Nat.ne_of_gt d.one_lt_modulus
+
+-- Universal exclusion of `{0, 1, d.p, d.q}` from `sampleNontrivialUnit` support, plus concrete
+-- `isValidNontrivialUnit` checks on `desc77` and non-deterministic encryption exclusion of
+-- `encNat (powMod d₀.modulus d₀.gVal 0)` on `KeyDesc.trivialOneSigma`.
+example (d : KeyDesc) (n : ℕ) :
+    (∀ r ∈ ([0, 1, d.p, d.q] : List ℕ),
+      isValidNontrivialUnit d.modulus r = false ∧
+      some r ∉ (ProbComp.eval (sampleNontrivialUnit n d.modulus)).support) ∧
+    isValidNontrivialUnit desc77.modulus 2 = true ∧
+    isValidNontrivialUnit desc77.modulus 76 = true ∧
+    isValidNontrivialUnit desc77.modulus 77 = false ∧
+    let d₀ := KeyDesc.trivialOneSigma Nat.prime_two Nat.prime_three (by decide)
+    encNat (powMod d₀.modulus d₀.gVal 0) ∉
+      (ProbComp.eval (encrypt n (encPK (d₀.modulus, d₀.sigma, d₀.gVal)) 0)).support := by
+  have hmem : ∀ r ∈ ([0, 1, d.p, d.q] : List ℕ), isValidNontrivialUnit d.modulus r = false := by
+    have hp1 : 1 < d.p := d.validKey.p_prime.one_lt
+    have hq1 : 1 < d.q := d.validKey.q_prime.one_lt
+    intro r hr
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hr with rfl | rfl | rfl | rfl
+    · simp [isValidNontrivialUnit]
+    · simp [isValidNontrivialUnit]
+    · simp only [isValidNontrivialUnit, decide_eq_false_iff_not]
+      intro h
+      have hgcd : Nat.gcd d.p d.modulus = d.p := Nat.gcd_eq_left ⟨d.q, rfl⟩
+      omega
+    · simp only [isValidNontrivialUnit, decide_eq_false_iff_not]
+      intro h
+      have hgcd : Nat.gcd d.q d.modulus = d.q := Nat.gcd_eq_left ⟨d.p, mul_comm d.p d.q⟩
+      omega
+  refine ⟨fun r hr => ⟨hmem r hr, fun hsupp => by
+      have ht := isValidNontrivialUnit_of_some_mem_support hsupp
+      rw [hmem r hr] at ht
+      exact Bool.false_ne_true ht⟩,
+    by decide, by decide, by decide, ?_⟩
+  intro d₀ hsupp
+  simp only [encrypt, isValidNaccacheSternPK_encPK, pkModulus_encPK, pkSigma_encPK, pkGen_encPK,
+    show 0 < d₀.sigma by decide, decide_true, Bool.and_self, ↓reduceIte, ProbComp.eval_bind,
+    PMF.mem_support_bind_iff] at hsupp
+  obtain ⟨r?, hr?, hct⟩ := hsupp
+  cases r? with
+  | none =>
+    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure,
+      PMF.support_pure, Set.mem_singleton_iff] at hct
+    exact absurd hct (by decide)
+  | some r =>
+    simp only [Option.isSome_some, ↓reduceIte, Option.getD_some, ProbComp.eval_pure,
+      PMF.support_pure, Set.mem_singleton_iff] at hct
+    have hr := isValidNontrivialUnit_of_some_mem_support hr?
+    have hr5 : r = 5 := by
+      simp only [isValidNontrivialUnit, decide_eq_true_eq] at hr
+      have hmod : d₀.modulus = 6 := by decide
+      rw [hmod] at hr
+      obtain ⟨hr1, hr6, hcop⟩ := hr
+      interval_cases r <;> simp_all
+    subst hr5
+    exact absurd hct (by decide)
+
+-- Exercise `decryptDesc_encrypt`, `encrypt_abort_prob_le`, and `closeTo_sampleNontrivialUnit`
+-- directly on `desc77`.
+example (n : ℕ) {ct : List Bool}
+    (hct : ct ∈ (ProbComp.eval (encrypt n (encPK (desc77.modulus, desc77.sigma, desc77.gVal))
+      7)).support) (hne : ct ≠ []) :
+    decryptDesc desc77 ct = some 7 ∧
+    ProbComp.eval (encrypt n (encPK (desc77.modulus, desc77.sigma, desc77.gVal)) 7) [] ≤
+      ((1 / 2 ^ (n + 1) : NNReal)) ∧
+    CloseTo (ProbComp.eval (sampleNontrivialUnit n desc77.modulus))
+      ((PMF.uniformOfFintype (ZMod desc77.modulus)ˣ).map fun u => some u.val.val)
+      ((1 / 2 ^ (n + 1) + 1 / (desc77.totient : NNReal) : NNReal)) :=
+  ⟨decryptDesc_encrypt hct hne,
+    encrypt_abort_prob_le desc77 n (by decide),
+    closeTo_sampleNontrivialUnit desc77 n⟩
 
 /-! ### 4. Finite-control concrete bounds, degeneracy, and refutations -/
 
