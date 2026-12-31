@@ -14,7 +14,6 @@ import CslibFrontier.Computability.WordRAM.SymbolicExec.Frame
 import CslibFrontier.Probability.PMF.Independence
 import CslibFrontier.Tactic.StrideOmega
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Tactic.WramOmega
 
 /-!
 # Native Execution Proofs for `SuccinctWhp` (`initSetupCode` and `opCode`)
@@ -519,8 +518,7 @@ private theorem whpRunPure_snoc (c U n_max : ℕ) (θ : SeedWhp c U n_max)
 
 /-- Deterministic per-operation execution specification for `opCode c U V w n_max`. -/
 theorem exec_opCode {c U V w n_max base : ℕ}
-    (hc : 0 < c) (hw : 0 < w) (hnU : n_max ≤ U) (hU : Fits w U) (hV : Fits w V)
-    (hfit : Fits w (base + whpSpace c U V w n_max))
+    (hc : 0 < c) (hnU : n_max ≤ U) (hU : Fits w U) (hV : Fits w V)
     {ops : List (Dynamic.Op U)} {θ : SeedWhp c U n_max} {s_abs : Dictionary.State U}
     {x : Data (132 + scratchWhp)} {o : Dynamic.Op U}
     (hgrep : x.Bounded w ∧
@@ -534,8 +532,8 @@ theorem exec_opCode {c U V w n_max base : ℕ}
     (harg : encodeOpWhp o = (x.regs tagReg, (x.regs argUReg, x.regs argVReg))) :
     ∃ z_op : Data (132 + scratchWhp) × ℕ,
       Exec w (.seq (loadWhpParamsCode c U V w n_max) stepCode) x z_op.1 z_op.2 ∧
-      (∀ u, o = .query u →
-        (if z_op.1.regs (sReg 25) = 0 then none else some (z_op.1.regs (sReg 26))) = s_abs u) ∧
+      (z_op.1.regs (sReg 25), z_op.1.regs (sReg 26)) =
+        encodeOptRes (opResultOpt o ((Dynamic.spec U V n_max).stepFn s_abs o).2) ∧
       (z_op.1.Bounded w ∧
         z_op.1.regs baseReg = base ∧
         z_op.1.regs (sReg 17) = base + whpSpace c U V w n_max ∧
@@ -549,76 +547,60 @@ theorem exec_opCode {c U V w n_max base : ℕ}
       (IsFastStepHit c U n_max ops o θ →
         z_op.2 ≤ 100 + realizes_whpStepPureGen.factor * (whpFastBranchCost c + 1)) := by
   obtain ⟨hx_bdd, hbase, hfr, hrep_mem, hv_st, hs_eq, hvh⟩ := hgrep
+  have hfit : Fits w (base + whpSpace c U V w n_max) := hfr ▸ hx_bdd.1 (sReg 17)
+  have hw : 0 < w := Nat.pos_of_ne_zero fun hw0 => by
+    subst hw0
+    have : 32 ≤ whpSpace c U V 0 n_max := by
+      unfold whpSpace
+      split_ifs <;> wram_omega
+    exact Nat.not_lt.mpr (by omega) (show base + whpSpace c U V 0 n_max < 1 from hfit)
   obtain ⟨x₀, ⟨n₁, hn₁, he₁⟩, hx₀_bdd, hx₀_mem, hparam₀, hlow₀⟩ :=
     exec_loadVecUpTo val_whpParamReg (fits_encode_mkWhpParams hw hnU hU hV hfit) hx_bdd 99
       (by change 99 < 68 + (16 + 16); decide)
   have hx₀_base : x₀.regs baseReg = base := (hlow₀ baseReg (by decide)).trans hbase
   have hx₀_fr : x₀.regs (sReg 17) = base + whpSpace c U V w n_max :=
     (hlow₀ (sReg 17) (by decide)).trans hfr
-  let wp := mkWhpParams c U V w n_max
-  let enc := encodeOpWhp o
-  let d_in : ((WhpParams × ℕ) × ℕ) × (ℕ × ℕ) := (((wp, base), enc.1), enc.2)
-  have henc_x₀ : (x₀.regs tagReg, (x₀.regs argUReg, x₀.regs argVReg)) = enc := by
-    rw [hlow₀ tagReg (by decide), hlow₀ argUReg (by decide), hlow₀ argVReg (by decide)]
-    exact harg.symm
-  have hin : x₀.regs ∘ srcStep =
-      WordEncoding.encode (α := ((WhpParams × ℕ) × ℕ) × (ℕ × ℕ)) d_in :=
-    regs_comp_append
-      (regs_comp_append
-        (regs_comp_append
-          (funext fun i => hparam₀ i (by have hk : i.val < 68 + (16 + 16) := i.isLt; omega))
-          (regs_comp_singleton baseReg base hx₀_base))
-        (regs_comp_singleton tagReg enc.1 (congrArg Prod.fst henc_x₀)))
-      (regs_comp_append
-        (regs_comp_singleton argUReg enc.2.1 (congrArg (·.2.1) henc_x₀))
-        (regs_comp_singleton argVReg enc.2.2 (congrArg (·.2.2) henc_x₀)))
-  have hrep₀ : WhpMemRep base c U V w n_max θ (whpRunPure c U n_max θ ops)
-      (memoryState (sReg 17) x₀).mem := by simpa only [memoryState, hx₀_mem] using hrep_mem
+  have h1 {r v} (hr : r.val < 32) (hv : x.regs r = v) :=
+    regs_comp_singleton r v ((hlow₀ r hr).trans hv)
+  have hin : x₀.regs ∘ srcStep = WordEncoding.encode (α := ((WhpParams × ℕ) × ℕ) × (ℕ × ℕ))
+      (((mkWhpParams c U V w n_max, base), (encodeOpWhp o).1), (encodeOpWhp o).2) :=
+    regs_comp_append (regs_comp_append
+      (regs_comp_append (funext fun i => hparam₀ i (Nat.le_of_lt_succ i.isLt))
+        (h1 (by decide) hbase)) (h1 (by decide) (congrArg Prod.fst harg).symm))
+      (regs_comp_append (h1 (by decide) (congrArg (·.2.1) harg).symm)
+        (h1 (by decide) (congrArg (·.2.2) harg).symm))
+  have hrep₀ : WhpMemRep base c U V w n_max θ (whpRunPure c U n_max θ ops) x₀.mem :=
+    hx₀_mem.symm ▸ hrep_mem
   obtain ⟨hrep', hres', hfr_st, hvp, hout, hfast_mc⟩ :=
-    whpStepPureGenProg_spec hc hw hnU hU hV hfit hrep₀ hv_st hval_op
-  have hvh_mem := hvp.validHistory (wellFormed_memoryState hx₀_bdd) hx₀_fr.ge
-  have hsafe : WhpStepPurePre w d_in (memoryState (sReg 17) x₀) :=
-    ⟨c, U, V, w, n_max, θ, whpRunPure c U n_max θ ops, s_abs, o,
-      hc, hw, rfl, hnU, hU, hV, hfit, rfl, hrep₀, hv_st, hval_op, Prod.mk.eta⟩
-  have hcode := (realizes_whpStepPureGen.code_spec (sReg 17) srcStep tmpStep
-    tmpStep_injective srcStep_ne_tmpStep tmpStep_ne_frontier srcStep_ne_frontier).2
+    whpStepPureGenProg_spec (s := memoryState (sReg 17) x₀) hc hw hnU hU hV hfit hrep₀ hv_st hval_op
   obtain ⟨y, ⟨n₂, hn₂, he₂⟩, hm_y, hout_y, hframe_y⟩ :=
-    hcode w d_in x₀ hx₀_bdd hin hsafe hvh_mem
+    (realizes_whpStepPureGen.code_spec (sReg 17) srcStep tmpStep tmpStep_injective
+      srcStep_ne_tmpStep tmpStep_ne_frontier srcStep_ne_frontier).2 w _ x₀ hx₀_bdd hin
+      ⟨c, U, V, w, n_max, θ, whpRunPure c U n_max θ ops, s_abs, o,
+        hc, hw, rfl, hnU, hU, hV, hfit, rfl, hrep₀, hv_st, hval_op, Prod.mk.eta⟩
+      (hvp.validHistory (wellFormed_memoryState hx₀_bdd) hx₀_fr.ge)
   rw [clientState_width w] at hm_y
-  have hmem_y : y.mem = ((Memory.spec 0).clientState (memoryState (sReg 17) x₀)
-      (whpStepPureGenProg d_in)).mem := congrArg Memory.State.mem hm_y
-  have hfr_y : y.regs (sReg 17) = base + whpSpace c U V w n_max :=
-    (congrArg Memory.State.frontier hm_y).trans (hfr_st.trans hx₀_fr)
+  have hmem_y : y.mem = _ := congrArg Memory.State.mem hm_y
   have hbase_y : y.regs baseReg = base :=
-    (hframe_y baseReg (sReg_ne (by decide))
-      fun j hj => by
-        have hv : (tmpStep j).val = 16 := congrArg Fin.val hj
-        rw [val_tmpStep] at hv
-        split_ifs at hv <;> omega).trans hx₀_base
-  have hy_bdd : y.Bounded w := he₂.bounded hx₀_bdd
-  have hout0 : y.regs (sReg 25) = _ := (hout_y 0).trans (by rw [clientResult_width, hres'])
-  have hout1 : y.regs (sReg 26) = _ := (hout_y 1).trans (by rw [clientResult_width, hres'])
+    (hframe_y baseReg (sReg_ne (by decide)) fun j hj => by
+      have hv : 16 = _ := (congrArg Fin.val hj).symm.trans (val_tmpStep j)
+      split_ifs at hv <;> omega).trans hx₀_base
   obtain ⟨hv_st', hres_opt⟩ := whpStepPure_spec hnU θ hv_st hval_op
-  have hmod : Modifies (Block.mk base (whpSpace c U V w n_max)).footprint x.mem y.mem := by
-    intro a ha
-    simp only [Block.mem_footprint, Block.Owns, not_and_or, not_le, not_lt] at ha
-    rw [hmem_y, hout a ha]
-    exact congrFun hx₀_mem a
-  have hvh_snoc : (Dynamic.spec U V n_max).ValidHistory (Dictionary.empty U) (ops ++ [o]) :=
-    ((Dynamic.spec U V n_max).validHistory_append _ ops [o]).mpr ⟨hvh, hs_eq ▸ hval_op, trivial⟩
-  refine ⟨(y, n₁ + n₂), he₁.seq he₂, ?_, ⟨hy_bdd, hbase_y, hfr_y, ?_, ?_,
-    by rw [StateTransitionSpec.run_fst_append_singleton, ← hs_eq], hvh_snoc⟩, hmod,
-    fun hhit => ?_⟩
-  · rintro u rfl
-    have hres_q : (whpStepPure c U n_max θ (whpRunPure c U n_max θ ops) (.query u)).2 =
-        s_abs u := hres_opt
-    dsimp only
-    rw [hout0, hout1, hres_q]
-    cases s_abs u <;> rfl
+  have hout_res (i : Fin 2) := (hout_y i).trans (congrFun (congrArg WordEncoding.encode
+    ((clientResult_width ..).trans (hres'.trans (congrArg encodeOptRes hres_opt)))) i)
+  have hmod : Modifies (Block.mk base (whpSpace c U V w n_max)).footprint x.mem y.mem :=
+    fun a ha => by
+      simp only [Block.mem_footprint, Block.Owns, not_and_or, not_le, not_lt] at ha
+      exact (congrFun hmem_y a).trans ((hout a ha).trans (congrFun hx₀_mem a))
+  refine ⟨(y, n₁ + n₂), he₁.seq he₂, Prod.ext (hout_res 0) (hout_res 1),
+    ⟨he₂.bounded hx₀_bdd, hbase_y,
+      (congrArg Memory.State.frontier hm_y).trans (hfr_st.trans hx₀_fr), ?_, ?_,
+      by rw [StateTransitionSpec.run_fst_append_singleton, ← hs_eq],
+      ((Dynamic.spec U V n_max).validHistory_append _ ops [o]).mpr
+        ⟨hvh, hs_eq ▸ hval_op, trivial⟩⟩, hmod, fun hhit => ?_⟩
   · rwa [whpRunPure_snoc, hmem_y]
   · rwa [whpRunPure_snoc]
   have hmc_le := hfast_mc ops rfl hhit
-  dsimp only [d_in, wp, enc] at hn₂
   stride_omega
 
 end Cslib.DataStructure.Dictionary.WordRAM.SuccinctWhp

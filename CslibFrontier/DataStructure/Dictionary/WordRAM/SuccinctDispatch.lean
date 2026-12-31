@@ -205,10 +205,11 @@ noncomputable abbrev jDelReg : Fin rSuccinct := sReg 250
 noncomputable abbrev physDelReg : Fin rSuccinct := sReg 251
 
 /-- Register `252` storing the `Option ℕ` presence tag (`0` = `none`, `1` = `some`) from
-`queryWithHashGenProg`. -/
+`queryWithHashGenProg`, and zeroed (`0`) on `insert` and `delete`. -/
 noncomputable abbrev resTagReg : Fin rSuccinct := sReg 252
 
-/-- Register `253` storing the `Option ℕ` payload value `v` from `queryWithHashGenProg`. -/
+/-- Register `253` storing the `Option ℕ` payload value `v` from `queryWithHashGenProg`, and zeroed
+(`0`) on `insert` and `delete`. -/
 noncomputable abbrev resValReg : Fin rSuccinct := sReg 253
 
 /-- Register block `256..291` holding the 36 words of `DictParams`. -/
@@ -435,7 +436,7 @@ noncomputable def delCode (U w n_max : ℕ) : Code .exact rSuccinct :=
 
 /-- Complete operation dispatch code for `subroutineCode`: loads `DictParams` into `paramReg`,
 extracts `q`, evaluates `h_q`, and branches on `tagReg` between `qryCode`, `insCode`, and
-`delCode`. -/
+`delCode`, clearing `(resTagReg, resValReg)` to `(0, 0)` on `insert` and `delete`. -/
 @[expose]
 noncomputable def opCode (U V w n_max : ℕ) : Code .exact rSuccinct :=
   .seq (loadParamsCode U V w n_max)
@@ -445,9 +446,10 @@ noncomputable def opCode (U V w n_max : ℕ) : Code .exact rSuccinct :=
   (.branch (.eq tagReg zeroReg)
     qryCode
     (.seq (.op (.const oneReg 1))
-    (.branch (.eq tagReg oneReg)
+    (.seq (.branch (.eq tagReg oneReg)
       insCode
-      (delCode U w n_max)))))))
+      (delCode U w n_max))
+      (.seq (.op (.const resTagReg 0)) (.op (.const resValReg 0)))))))))
 
 /-- Canonical `SubroutineCode` for the fixed-capacity succinct dynamic dictionary on `rSuccinct`
 registers. Note that `subroutineCode U V w n_max` depends on the static parameters
@@ -752,23 +754,29 @@ noncomputable def argMatch {U : ℕ} : Dynamic.Op U → (Fin rSuccinct → ℕ) 
   | .delete u, regs =>
     regs tagReg = 2 ∧ regs argUReg = u.val
 
-/-- Output decoder reading `Option ℕ` from `(resTagReg, resValReg)` for `.query` and `()` for
-`.insert`/`.delete`. -/
+/-- Strict output decoder reading `o.Result` from `(resTagReg, resValReg)`: decodes `(0, 0)` as
+`some none` and `(1, val)` as `some (some val)` on `.query`, decodes `(0, 0)` as `some ()` on
+`.insert` and `.delete`, and returns `none` on non-boolean tags `≥ 2`, malformed `(0, nonZero)`
+pairs, or nonzero output registers on `.insert` / `.delete`. -/
 @[expose]
-noncomputable def decode {U : ℕ} :
-    (o : Dynamic.Op U) → (Fin rSuccinct → ℕ) → Option o.Result
-  | .query _, regs =>
-    if regs resTagReg = 0 then some none
-    else some (some (regs resValReg))
-  | .insert _ _, _ => some ()
-  | .delete _, _ => some ()
+noncomputable def decode {U : ℕ} (o : Dynamic.Op U) (regs : Fin rSuccinct → ℕ) : Option o.Result :=
+  match o, regs resTagReg, regs resValReg with
+  | .query _, 0, 0 => some none
+  | .query _, 1, val => some (some val)
+  | .query _, _, _ => none
+  | .insert _ _, 0, 0 | .delete _, 0, 0 => some ()
+  | .insert _ _, _, _ | .delete _, _, _ => none
 
+/-- `decode (.query u) regs` recovers `some res` whenever `(resTagReg, resValReg)` holds
+`optionWords res`. -/
 theorem decode_query_optionWords {U : ℕ} (u : Fin U) (res : Option ℕ)
     (regs : Fin rSuccinct → ℕ)
     (h0 : regs resTagReg = optionWords res 0)
     (h1 : regs resValReg = optionWords res 1) :
     decode (.query u) regs = some res := by
-  cases res <;> simp [decode, h0, h1, optionWords]
+  dsimp only [decode]
+  rw [h0, h1]
+  cases res <;> rfl
 
 /-! ## Section 5: Memory footprint congruence lemmas for `TableRep`, `SeedRep`, `DictStateInv` -/
 
@@ -997,12 +1005,17 @@ private theorem OpState.set_sReg {U V w n_max base : ℕ} {θ : QuotHashSeed U n
     (hkeep (by decide)).trans hs.argV, (hkeep (by decide)).trans hs.hashOut,
     fun j => by update_simp [ne_paramReg_of_lt (r := sReg k) hlt] using hs.params j⟩
 
+private theorem Rep.fits_space {U V w n_max base : ℕ} {θ : QuotHashSeed U n_max}
+    {s_abs : Dictionary.State U} {x : Data rSuccinct}
+    (hrep : Rep U V w n_max base θ s_abs x) :
+    Fits w (base + space U V w n_max) :=
+  hrep.2.2.1 ▸ hrep.1.1 frontierReg
+
 /-- Shared prefix execution helper for `opCode`: executes `loadParamsCode U V w n_max`, `extCode`,
 `hashEvalCode U w n_max`, and `zeroReg := 0`, producing the state `x₃` at the entry of the
 operation-tag branch. -/
 private theorem exec_opPrefix {U V w n_max base : ℕ}
     (hwf : DictParamsWf U V w n_max) (hV_fit : Fits w V)
-    (hfit : Fits w (base + space U V w n_max))
     (θ : QuotHashSeed U n_max) {s_abs : Dictionary.State U} (u : Fin U)
     {x : Data rSuccinct} (hrep : Rep U V w n_max base θ s_abs x)
     (hu_reg : x.regs argUReg = u.val) :
@@ -1012,13 +1025,15 @@ private theorem exec_opPrefix {U V w n_max base : ℕ}
           (.branch (.eq tagReg zeroReg)
             qryCode
             (.seq (.op (.const oneReg 1))
-              (.branch (.eq tagReg oneReg) insCode (delCode U w n_max)))) x₃ y t →
+              (.seq (.branch (.eq tagReg oneReg) insCode (delCode U w n_max))
+                (.seq (.op (.const resTagReg 0)) (.op (.const resValReg 0)))))) x₃ y t →
         ExecWithin w (opCode U V w n_max) x y
           (36 + (realizes_extractQuotGen.factor * 1 +
             (ReducedKWise.evalSteps (qBits U n_max) (hashB n_max) (totalMicroBits n_max) 3 +
               (1 + t))))) ∧
       x₃.regs zeroReg = 0 ∧
       OpState U V w n_max base θ u x x₃ := by
+  have hfit := hrep.fits_space
   rcases hrep with ⟨hx_bdd, hbase, hfr, htab, hseed, _⟩
   obtain ⟨x₀, hex_lp, hx₀_bdd, hmem₀, hparam₀, hlow₀⟩ :=
     exec_loadParamsCode hwf hV_fit hfit hx_bdd
@@ -1046,11 +1061,11 @@ private theorem exec_opPrefix {U V w n_max base : ℕ}
     hs₂.set_sReg (hex_z.bounded hs₂.bdd) (by decide) (by decide)⟩
 
 /-- Shared post-prefix execution helper for the `tagReg ≠ 0` branches (`insert` and `delete`):
-takes the negative branch of `tagReg = zeroReg` and executes `oneReg := 1`, producing state `x₄`
-at the entry of the `tagReg = oneReg` branch. -/
+takes the negative branch of `tagReg = zeroReg`, executes `oneReg := 1`, and appends the trailing
+`(resTagReg, resValReg) := (0, 0)` clearing sequence, producing state `x₄` at the entry of the
+`tagReg = oneReg` branch. -/
 private theorem exec_opPrefix_ne_zero {U V w n_max base : ℕ}
     (hwf : DictParamsWf U V w n_max) (hV_fit : Fits w V)
-    (hfit : Fits w (base + space U V w n_max))
     (θ : QuotHashSeed U n_max) {s_abs : Dictionary.State U} (u : Fin U)
     {x : Data rSuccinct} (hrep : Rep U V w n_max base θ s_abs x)
     (hu_reg : x.regs argUReg = u.val) (htag_ne : x.regs tagReg ≠ 0) :
@@ -1058,19 +1073,44 @@ private theorem exec_opPrefix_ne_zero {U V w n_max base : ℕ}
       (∀ {y : Data rSuccinct} {t : ℕ},
         ExecWithin w
           (.branch (.eq tagReg oneReg) insCode (delCode U w n_max)) x₄ y t →
-        ExecWithin w (opCode U V w n_max) x y
+        let y' := (y.set resTagReg 0).set resValReg 0
+        ExecWithin w (opCode U V w n_max) x y'
           (36 + (realizes_extractQuotGen.factor * 1 +
             (ReducedKWise.evalSteps (qBits U n_max) (hashB n_max) (totalMicroBits n_max) 3 +
-              (1 + (1 + t + 2)))))) ∧
+              (1 + (1 + (t + (1 + 1)) + 2))))) ∧
+        y'.mem = y.mem ∧
+        y'.regs baseReg = y.regs baseReg ∧
+        y'.regs frontierReg = y.regs frontierReg ∧
+        (∀ v, decode (.insert u v) y'.regs = some ()) ∧
+        decode (.delete u) y'.regs = some ()) ∧
       x₄.regs oneReg = 1 ∧
       OpState U V w n_max base θ u x x₄ := by
-  obtain ⟨x₃, hex_pre, hzero₃, hs₃⟩ := exec_opPrefix hwf hV_fit hfit θ u hrep hu_reg
+  obtain ⟨x₃, hex_pre, hzero₃, hs₃⟩ := exec_opPrefix hwf hV_fit θ u hrep hu_reg
   have hex_o := ExecWithin.const (B := .exact) (x := x₃) (d := oneReg)
     (fits_one (Nat.ne_of_gt hwf.1))
-  exact ⟨_, fun hex_br => hex_pre (ExecWithin.branch_neg
-      (fun h => htag_ne (hs₃.tag.symm.trans (h.trans hzero₃))) (hex_o.seq hex_br)),
-    by rw [Data.set_regs, Function.update_self],
+  refine ⟨_, fun {y t} hex_br => ?_, by rw [Data.set_regs, Function.update_self],
     hs₃.set_sReg (hex_o.bounded hs₃.bdd) (by decide) (by decide)⟩
+  have hex_rt := ExecWithin.const (B := .exact) (x := y) (d := resTagReg) (Nat.two_pow_pos w)
+  have hex_rv := ExecWithin.const (B := .exact) (x := y.set resTagReg 0) (d := resValReg)
+    (Nat.two_pow_pos w)
+  have hrt : ((y.set resTagReg 0).set resValReg 0).regs resTagReg = 0 := by
+    simp only [Data.set_regs, update_sReg, Fin.reduceEq, ↓reduceIte]
+  have hrv : ((y.set resTagReg 0).set resValReg 0).regs resValReg = 0 := by
+    simp only [Data.set_regs, update_sReg, ↓reduceIte]
+  exact ⟨hex_pre (ExecWithin.branch_neg
+      (fun h => htag_ne (hs₃.tag.symm.trans (h.trans hzero₃)))
+      (hex_o.seq (hex_br.seq (hex_rt.seq hex_rv)))),
+    rfl,
+    by simp only [Data.set_regs, update_sReg, Fin.reduceEq, ↓reduceIte],
+    by simp only [Data.set_regs, update_sReg, Fin.reduceEq, ↓reduceIte],
+    fun _ => by
+      dsimp only [decode]
+      rw [hrt, hrv]
+      rfl,
+    by
+      dsimp only [decode]
+      rw [hrt, hrv]
+      rfl⟩
 
 /-! ## Section 7: Per-operation deterministic execution of `opCode` -/
 
@@ -1117,26 +1157,28 @@ private theorem opCode_amortized_bound {U V w n_max base : ℕ} {θ : QuotHashSe
       (gmAt base U V w n_max (hashSpace U w n_max) m_out) ≤
       66 * slotPotential n_max (gmAt base U V w n_max (hashSpace U w n_max) m_in) + B + 8 * pe)
     (hB : B ≤ 270)
-    (hsteps : steps ≤ 43 + 2 * ReducedKWise.evalSteps (qBits U n_max) (hashB n_max)
+    (hsteps : steps ≤ 45 + 2 * ReducedKWise.evalSteps (qBits U n_max) (hashB n_max)
       (totalMicroBits n_max) 3 + realizes_extractQuotGen.factor * 1 +
       f₁ * (c₁ + 0 + 1) + f₂ * (c₂ + 0 + 1)) :
     steps + potential U V w n_max base θ y ≤
       potential U V w n_max base θ x + (273 * opFactor + 284725) + (8 * opFactor) * pe := by
   rw [hmin, ← hmout] at hcost
   have hF_ext := factor_extractQuot_le
-  have hH_le := ReducedKWise.evalSteps_le (qBits U n_max) (hashB n_max) (totalMicroBits n_max) 3
+  have hH_le : ReducedKWise.evalSteps (qBits U n_max) (hashB n_max) (totalMicroBits n_max) 3 + 1 ≤
+      ReducedKWise.evalBound 3 := by
+    dsimp only [ReducedKWise.evalSteps, ReducedKWise.hornerStepSteps, ReducedKWise.evalBound]
+    have hL := reducedLimbCount_le
+      (reducedTrinomialStep (qBits U n_max) (hashB n_max) (totalMicroBits n_max))
+    nlinarith
   dsimp only [ReducedKWise.evalBound] at hH_le
   have := Nat.mul_le_mul_left opFactor hcost
   unfold potential
   nlinarith [Nat.mul_le_mul_right (c₁ + 0 + 1) hf₁, Nat.mul_le_mul_right (c₂ + 0 + 1) hf₂]
 
 private theorem exec_opCode_query {U V w n_max base : ℕ}
-    (hwf : DictParamsWf U V w n_max)
-    (hV_fit : Fits w V)
-    (hfit : Fits w (base + space U V w n_max))
+    (hwf : DictParamsWf U V w n_max) (hV_fit : Fits w V)
     (θ : QuotHashSeed U n_max) (s_abs : Dictionary.State U) (u : Fin U)
-    {x : Data rSuccinct}
-    (hrep : Rep U V w n_max base θ s_abs x)
+    {x : Data rSuccinct} (hrep : Rep U V w n_max base θ s_abs x)
     (harg : argMatch (.query u) x.regs) :
     ∃ (y : Data rSuccinct) (steps : ℕ),
       ExecWithin w (opCode U V w n_max) x y steps ∧
@@ -1148,38 +1190,34 @@ private theorem exec_opCode_query {U V w n_max base : ℕ}
           (8 * opFactor) *
             probeExcess n_max (qStage1 U n_max θ.top) (polyStage2 U n_max) θ.bot
               (Dictionary.dom s_abs) u := by
-  rcases harg with ⟨htag, hu_reg⟩
-  obtain ⟨x₃, hex_pre, hzero₃, hs₃⟩ := exec_opPrefix hwf hV_fit hfit θ u hrep hu_reg
+  obtain ⟨x₃, hex_pre, hzero₃, hs₃⟩ := exec_opPrefix hwf hV_fit θ u hrep harg.2
+  have hfit := hrep.fits_space
   rcases hrep with ⟨hx_bdd, _, hfr, htab, hseed, hdict⟩
   have hms₃ := hs₃.memoryState_eq hfr
-  obtain ⟨hpre_qry, hst_qry, hres_qry, hcost_qry⟩ :=
-    queryWithHashProg_dict_spec hwf (dictEnvGen_mk hwf hfit) θ (hms₃.symm ▸ hdict) u
-  obtain ⟨y, hex_qry, hm_qry, hout_qry, hframe_qry⟩ :=
-    exec_paramSubroutine realizes_queryWithHashGen tmpLayout_tmpQry srcQry_ne_tmpQry
-      srcQry_ne_frontier ⟨base, u.val, hValOfSeed U n_max θ (keyQuotient (bucketBits n_max) u.val)⟩
-      (queryWithHashGenProg_mk U V w n_max _) hs₃.bdd hs₃.frontier hs₃.params
-      (fun | 0 => hs₃.base_reg | 1 => hs₃.argU | 2 => hs₃.hashOut)
-      ((queryWithHashGenPre_mk U V w n_max w _ _).2 hpre_qry) (validProg_queryWithHash hpre_qry)
-  rw [hst_qry] at hm_qry
-  have hymem : y.mem = x.mem := (congrArg Memory.State.mem hm_qry).trans hs₃.mem
-  have hex_all := hex_pre (ExecWithin.branch_pos (hs₃.tag.trans (htag.trans hzero₃.symm)) hex_qry)
-  exact ⟨y, _, hex_all,
-    decode_query_optionWords u (s_abs u) y.regs (hres_qry ▸ hout_qry 0) (hres_qry ▸ hout_qry 1),
-    ⟨hex_all.bounded hx_bdd, (hframe_qry 0 (by decide) (by decide)).trans hs₃.base_reg,
-      (congrArg Memory.State.frontier hm_qry).trans hs₃.frontier,
-      hymem ▸ htab, hymem ▸ hseed, (hm_qry.trans hms₃).symm ▸ hdict⟩, fun a _ => by rw [hymem],
+  obtain ⟨hpre_q, hst_q, hres_q, hcost_q⟩ := queryWithHashProg_dict_spec hwf
+    (dictEnvGen_mk hwf hfit) θ (hms₃.symm ▸ hdict) u
+  obtain ⟨y, he_q, hm_q, ho_q, hfr_q⟩ := exec_paramSubroutine realizes_queryWithHashGen
+    tmpLayout_tmpQry srcQry_ne_tmpQry srcQry_ne_frontier
+    ⟨base, u.val, hValOfSeed U n_max θ (keyQuotient (bucketBits n_max) u.val)⟩
+    (queryWithHashGenProg_mk U V w n_max _) hs₃.bdd hs₃.frontier hs₃.params
+    (fun | 0 => hs₃.base_reg | 1 => hs₃.argU | 2 => hs₃.hashOut)
+    ((queryWithHashGenPre_mk U V w n_max w _ _).2 hpre_q) (validProg_queryWithHash hpre_q)
+  have hymem : y.mem = x.mem := (congrArg Memory.State.mem (hm_q.trans hst_q)).trans hs₃.mem
+  have hex_all := hex_pre (ExecWithin.branch_pos (hs₃.tag.trans (harg.1.trans hzero₃.symm)) he_q)
+  exact ⟨y, _, hex_all, decode_query_optionWords _ _ _ (hres_q ▸ ho_q 0) (hres_q ▸ ho_q 1),
+    ⟨hex_all.bounded hx_bdd, (hfr_q 0 (by decide) (by decide)).trans hs₃.base_reg,
+      (congrArg Memory.State.frontier (hm_q.trans hst_q)).trans hs₃.frontier,
+      hymem ▸ htab, hymem ▸ hseed, ((hm_q.trans hst_q).trans hms₃).symm ▸ hdict⟩,
+    fun a _ => congrFun hymem a,
     opCode_amortized_bound (f₂ := 0) (B := 26) factor_queryWithHash_le (Nat.zero_le _) rfl hymem
-      ((Nat.add_le_add_right ((Nat.add_zero _).le.trans hcost_qry) _).trans_eq (by omega))
-      (by decide) (by omega)⟩
+      ((Nat.add_le_add_right ((Nat.add_zero _).le.trans hcost_q) _).trans_eq (by omega)) (by decide)
+      (by omega)⟩
 
 private theorem exec_opCode_insert {U V w n_max base : ℕ}
-    (hwf : DictParamsWf U V w n_max)
-    (hV_fit : Fits w V)
-    (hfit : Fits w (base + space U V w n_max))
+    (hwf : DictParamsWf U V w n_max) (hV_fit : Fits w V)
     (θ : QuotHashSeed U n_max) (s_abs : Dictionary.State U) (u : Fin U) (v : ℕ)
     (hval : (Dynamic.spec U V n_max).valid s_abs (.insert u v))
-    {x : Data rSuccinct}
-    (hrep : Rep U V w n_max base θ s_abs x)
+    {x : Data rSuccinct} (hrep : Rep U V w n_max base θ s_abs x)
     (harg : argMatch (.insert u v) x.regs) :
     ∃ (y : Data rSuccinct) (steps : ℕ),
       ExecWithin w (opCode U V w n_max) x y steps ∧
@@ -1191,28 +1229,26 @@ private theorem exec_opCode_insert {U V w n_max base : ℕ}
           (8 * opFactor) *
             probeExcess n_max (qStage1 U n_max θ.top) (polyStage2 U n_max) θ.bot
               (Dictionary.dom s_abs) u := by
-  rcases harg with ⟨htag, hu_reg, hv_reg⟩
   obtain ⟨x₄, hex_pre, hone₄, hs₄⟩ :=
-    exec_opPrefix_ne_zero hwf hV_fit hfit θ u hrep hu_reg (by rw [htag]; exact one_ne_zero)
+    exec_opPrefix_ne_zero hwf hV_fit θ u hrep harg.2.1 (harg.1 ▸ one_ne_zero)
+  have hfit := hrep.fits_space
   rcases hrep with ⟨hx_bdd, _, hfr, htab, hseed, hdict⟩
-  obtain ⟨hpre_ins, hfr_ins, hout_ins, hdict_ins, hcost_ins⟩ :=
-    insertWithHashProg_dict_spec hwf (dictEnvGen_mk hwf hfit) θ
-      ((hs₄.memoryState_eq hfr).symm ▸ hdict) u v hval
-  obtain ⟨y, hex_ins, hm_ins, _, hframe_ins⟩ :=
-    exec_paramSubroutine realizes_insertWithHashGen tmpLayout_tmpIns srcIns_ne_tmpIns
-      srcIns_ne_frontier
-      ⟨base, u.val, v, hValOfSeed U n_max θ (keyQuotient (bucketBits n_max) u.val)⟩
-      (insertWithHashGenProg_mk U V w n_max _) hs₄.bdd hs₄.frontier hs₄.params
-      (fun | 0 => hs₄.base_reg | 1 => hs₄.argU | 2 => hs₄.argV.trans hv_reg | 3 => hs₄.hashOut)
-      ((insertWithHashGenPre_mk U V w n_max w _ _).2 hpre_ins) (validProg_insertWithHash hpre_ins)
-  have hex_all := hex_pre (ExecWithin.branch_pos (hs₄.tag.trans (htag.trans hone₄.symm)) hex_ins)
-  obtain ⟨hy_rep, hmod⟩ := rep_and_modifies_of_table_post htab hseed (hex_all.bounded hx_bdd)
-    ((hframe_ins 0 (by decide) (by decide)).trans hs₄.base_reg)
-    hs₄.mem hs₄.frontier hm_ins hfr_ins hout_ins hdict_ins
-  exact ⟨y, _, hex_all, rfl, hy_rep, hmod,
-    opCode_amortized_bound (f₂ := 0) factor_insertWithHash_le (Nat.zero_le _) hs₄.mem
-      (congrArg Memory.State.mem hm_ins)
-      ((Nat.add_le_add_right (Nat.add_zero _).le _).trans hcost_ins) (by decide) (by omega)⟩
+  obtain ⟨hpre_i, hfr_i, hout_i, hdict_i, hcost_i⟩ := insertWithHashProg_dict_spec hwf
+    (dictEnvGen_mk hwf hfit) θ ((hs₄.memoryState_eq hfr).symm ▸ hdict) u v hval
+  obtain ⟨y, he_i, hm_i, _, hfr_m⟩ := exec_paramSubroutine realizes_insertWithHashGen
+    tmpLayout_tmpIns srcIns_ne_tmpIns srcIns_ne_frontier
+    ⟨base, u.val, v, hValOfSeed U n_max θ (keyQuotient (bucketBits n_max) u.val)⟩
+    (insertWithHashGenProg_mk U V w n_max _) hs₄.bdd hs₄.frontier hs₄.params
+    (fun | 0 => hs₄.base_reg | 1 => hs₄.argU | 2 => hs₄.argV.trans harg.2.2 | 3 => hs₄.hashOut)
+    ((insertWithHashGenPre_mk U V w n_max w _ _).2 hpre_i) (validProg_insertWithHash hpre_i)
+  obtain ⟨hex_all, hy'mem, hy'base, hy'fr, hdec_ins, _⟩ :=
+    hex_pre (ExecWithin.branch_pos (hs₄.tag.trans (harg.1.trans hone₄.symm)) he_i)
+  obtain ⟨hy_rep, hmod⟩ := rep_and_modifies_of_table_post htab hseed
+    (hex_all.bounded hx_bdd) (hy'base.trans ((hfr_m 0 (by decide) (by decide)).trans hs₄.base_reg))
+    hs₄.mem hs₄.frontier ((Memory.State.ext hy'mem hy'fr).trans hm_i) hfr_i hout_i hdict_i
+  exact ⟨_, _, hex_all, hdec_ins v, hy_rep, hmod, opCode_amortized_bound (f₂ := 0)
+    factor_insertWithHash_le (Nat.zero_le _) hs₄.mem (hy'mem.trans (congrArg Memory.State.mem
+      hm_i)) ((Nat.add_le_add_right (Nat.add_zero _).le _).trans hcost_i) (by decide) (by omega)⟩
 
 /-- Execute `delPrepCode` on state `x₅` holding `(base, u, h_q)` and `paramReg`, returning `x₆`
 with preserved memory/params/`baseReg`/`argUReg`/`hqReg` and the four extracted outputs. -/
@@ -1221,8 +1257,6 @@ private theorem exec_delPrepCode {U V w n_max base : ℕ}
     (hs₅ : OpState U V w n_max base θ u x x₅)
     (h_q found j_del phys_del q_last : ℕ) (hhq : x₅.regs hqReg = h_q)
     (hpre : QueryWithHashPre U V w n_max w ⟨base, u.val, h_q⟩ (memoryState frontierReg x₅))
-    (hst : (Memory.spec 0).clientState (memoryState frontierReg x₅)
-      (deletePrepWithHashProg U V w n_max ⟨base, u.val, h_q⟩) = memoryState frontierReg x₅)
     (hres : (Memory.spec 0).clientResult (memoryState frontierReg x₅)
       (deletePrepWithHashProg U V w n_max ⟨base, u.val, h_q⟩) =
       (((found, j_del), phys_del), q_last)) :
@@ -1238,16 +1272,21 @@ private theorem exec_delPrepCode {U V w n_max base : ℕ}
         x₆.regs (paramReg j) = mkDictParams U V w n_max (hashSpace U w n_max) j) ∧
       x₆.regs foundReg = found ∧ x₆.regs jDelReg = j_del ∧
       x₆.regs physDelReg = phys_del ∧ x₆.regs hashKeyReg = q_last := by
-  obtain ⟨x₆, hex, hm, hout, hframe⟩ :=
-    exec_paramSubroutine realizes_deletePrepWithHashGen tmpLayout_tmpDelPrep
-      srcDelPrep_ne_tmpDelPrep srcDelPrep_ne_frontier ⟨base, u.val, h_q⟩
-      (deletePrepWithHashGenProg_mk U V w n_max _) hs₅.bdd hs₅.frontier hs₅.params
-      (fun | 0 => hs₅.base_reg | 1 => hs₅.argU | 2 => hhq)
-      ((queryWithHashGenPre_mk U V w n_max w _ _).2 hpre) (validProg_deletePrepWithHash hpre)
-  rw [hst] at hm
+  obtain ⟨x₆, hex, hm, hout, hframe⟩ := exec_paramSubroutine realizes_deletePrepWithHashGen
+    tmpLayout_tmpDelPrep srcDelPrep_ne_tmpDelPrep srcDelPrep_ne_frontier ⟨base, u.val, h_q⟩
+    (deletePrepWithHashGenProg_mk U V w n_max _) hs₅.bdd hs₅.frontier hs₅.params
+    (fun | 0 => hs₅.base_reg | 1 => hs₅.argU | 2 => hhq)
+    ((queryWithHashGenPre_mk U V w n_max w _ _).2 hpre) (validProg_deletePrepWithHash hpre)
+  have hms : memoryState frontierReg x₆ = memoryState frontierReg x₅ := by
+    have hsmc := (searchMicroChainGenPre_mk ..).mp hpre.2.2.2
+    obtain ⟨L, hch, hcl⟩ := hsmc.chain_exists
+    simp only [hm, deletePrepWithHashProg, deletePrepWithHashGenProg, deletePrepGenProg,
+      searchBucketGenProg_mk, readQuotGenProg_mk, client_simps, pure_bind,
+      (searchBucketProg_spec hsmc.env hsmc.bucket_lt hsmc.micro_lt hsmc.slotStoreInv hch hcl).1]
+    split_ifs <;> simp [client_simps, clientState_gmLastSlotOfProg, clientState_readQuotProg]
   rw [hres] at hout
-  exact ⟨x₆, hex, hex.bounded hs₅.bdd, (congrArg Memory.State.mem hm).trans hs₅.mem,
-    (congrArg Memory.State.frontier hm).trans hs₅.frontier,
+  exact ⟨x₆, hex, hex.bounded hs₅.bdd, (congrArg Memory.State.mem hms).trans hs₅.mem,
+    (congrArg Memory.State.frontier hms).trans hs₅.frontier,
     (hframe 0 (by decide) (by decide)).trans hs₅.base_reg,
     (hframe 245 (by decide) (by decide)).trans hs₅.argU,
     (hframe 248 (by decide) (by decide)).trans hhq,
@@ -1256,12 +1295,9 @@ private theorem exec_delPrepCode {U V w n_max base : ℕ}
     hout 0, hout 1, hout 2, hout 3⟩
 
 private theorem exec_opCode_delete {U V w n_max base : ℕ}
-    (hwf : DictParamsWf U V w n_max)
-    (hV_fit : Fits w V)
-    (hfit : Fits w (base + space U V w n_max))
+    (hwf : DictParamsWf U V w n_max) (hV_fit : Fits w V)
     (θ : QuotHashSeed U n_max) (s_abs : Dictionary.State U) (u : Fin U)
-    {x : Data rSuccinct}
-    (hrep : Rep U V w n_max base θ s_abs x)
+    {x : Data rSuccinct} (hrep : Rep U V w n_max base θ s_abs x)
     (harg : argMatch (.delete u) x.regs) :
     ∃ (y : Data rSuccinct) (steps : ℕ),
       ExecWithin w (opCode U V w n_max) x y steps ∧
@@ -1273,53 +1309,44 @@ private theorem exec_opCode_delete {U V w n_max base : ℕ}
           (8 * opFactor) *
             probeExcess n_max (qStage1 U n_max θ.top) (polyStage2 U n_max) θ.bot
               (Dictionary.dom s_abs) u := by
-  rcases harg with ⟨htag, hu_reg⟩
-  obtain ⟨x₄, hex_pre, hone₄, hs₄⟩ := exec_opPrefix_ne_zero hwf hV_fit hfit θ u hrep hu_reg
-    (htag ▸ OfNat.ofNat_ne_zero 2)
+  obtain ⟨x₄, hex_pre, hone₄, hs₄⟩ :=
+    exec_opPrefix_ne_zero hwf hV_fit θ u hrep harg.2 (harg.1 ▸ OfNat.ofNat_ne_zero 2)
+  have hfit := hrep.fits_space
   rcases hrep with ⟨hx_bdd, _, hfr, htab, hseed, hdict⟩
-  let x₅ := x₄.set hqReg (x₄.regs hashOutReg)
-  have hex_cp : ExecWithin (B := .exact) w (.op (.copy hqReg hashOutReg)) x₄ x₅ 1 := ExecWithin.copy
-  have hs₅ : OpState U V w n_max base θ u x x₅ :=
-    hs₄.set_sReg (hex_cp.bounded hs₄.bdd) (by decide) (by decide)
-  obtain ⟨found, j_del, phys_del, q_last, hprep_eq, hpre_prep, hst_prep, hqlast_lt,
-      hpre_fin, hfr_fin, hout_fin, hdict_fin, hcost_del⟩ :=
-    deleteWithHashProg_dict_spec hwf (dictEnvGen_mk hwf hfit) θ
-      ((hs₅.memoryState_eq hfr).symm ▸ hdict) u
-  obtain ⟨x₆, hex_prep, hx₆_bdd, hmem₆, hfr₆, hbase₆, hu₆, hhq₆, hparam₆,
-      hfound₆, hj₆, hphys₆, hq₆⟩ :=
+  have hex_cp : ExecWithin (B := .exact) w (.op (.copy hqReg hashOutReg)) x₄ _ 1 := ExecWithin.copy
+  have hs₅ := hs₄.set_sReg (hex_cp.bounded hs₄.bdd) (by decide) (by decide)
+  obtain ⟨found, j_del, phys_del, q_last, hprep_eq, hpre_prep, _, hqlast_lt, hpre_f, hfr_f',
+      ho_f, hd_f, hcost_del⟩ := deleteWithHashProg_dict_spec hwf
+    (dictEnvGen_mk hwf hfit) θ ((hs₅.memoryState_eq hfr).symm ▸ hdict) u
+  obtain ⟨x₆, he_p, hbdd₆, hm₆, hfr₆, hb₆, hu₆, hhq₆, hp₆, hf₆, hj₆, hph₆, hq₆⟩ :=
     exec_delPrepCode hs₅ _ found j_del phys_del q_last
-      ((Data.set_regs .. ▸ Function.update_self ..).trans hs₄.hashOut) hpre_prep hst_prep hprep_eq
-  obtain ⟨x₇, hex_h2, hmem₇, hbase₇, hout₇, hhigh₇⟩ :=
-    exec_hashEvalCode hwf hfit θ ⟨q_last, hqlast_lt⟩ hbase₆ hq₆ (hmem₆ ▸ htab) (hmem₆ ▸ hseed)
-  have hfr₇ : x₇.regs frontierReg = base + space U V w n_max := (hhigh₇ 240 (by decide)).trans hfr₆
-  have hms₇ : memoryState frontierReg x₇ = memoryState frontierReg x₅ :=
-    Memory.State.ext ((hmem₇.trans hmem₆).trans hs₅.mem.symm) (hfr₇.trans hs₅.frontier.symm)
-  obtain ⟨y, hex_fin, hm_fin, _, hframe_fin⟩ :=
-    exec_paramSubroutine realizes_deleteFinishWithHashGen tmpLayout_tmpDelFin
-      srcDelFin_ne_tmpDelFin srcDelFin_ne_frontier
-      ⟨base, u.val, hValOfSeed U n_max θ (keyQuotient (bucketBits n_max) u.val),
-        found, j_del, phys_del, hValOfSeed U n_max θ q_last⟩
-      (deleteFinishWithHashGenProg_mk U V w n_max _) (hex_h2.bounded hx₆_bdd) hfr₇
-      (fun j => (hhigh₇ ⟨256 + j.val, by omega⟩ (by fin_index)).trans (hparam₆ j))
-      (fun
-        | 0 => hbase₇ | 1 => (hhigh₇ 245 (by decide)).trans hu₆
-        | 2 => (hhigh₇ 248 (by decide)).trans hhq₆ | 3 => (hhigh₇ 249 (by decide)).trans hfound₆
-        | 4 => (hhigh₇ 250 (by decide)).trans hj₆ | 5 => (hhigh₇ 251 (by decide)).trans hphys₆
-        | 6 => hout₇)
-      ((deleteFinishWithHashGenPre_mk U V w n_max w _ _).2 (hms₇.symm ▸ hpre_fin))
-      (hms₇.symm ▸ validProg_deleteFinishWithHash hpre_fin)
-  rw [hms₇] at hm_fin
-  have hex_all := hex_pre (ExecWithin.branch_neg
-    (fun h => absurd (htag.symm.trans (hs₄.tag.symm.trans (h.trans hone₄))) (by decide))
-    (hex_cp.seq (hex_prep.seq (hex_h2.seq hex_fin))))
-  obtain ⟨hy_rep, hmod⟩ := rep_and_modifies_of_table_post htab hseed (hex_all.bounded hx_bdd)
-    ((hframe_fin 0 (by decide) (by decide)).trans hbase₇)
-    hs₅.mem hs₅.frontier hm_fin hfr_fin hout_fin hdict_fin
-  exact ⟨y, _, hex_all, rfl, hy_rep, hmod,
-    opCode_amortized_bound factor_deletePrepWithHash_le factor_deleteFinishWithHash_le
-      hs₅.mem (congrArg Memory.State.mem hm_fin) hcost_del le_rfl (by
-        rw [hms₇]
-        omega)⟩
+      ((Data.set_regs .. ▸ Function.update_self ..).trans hs₄.hashOut) hpre_prep hprep_eq
+  obtain ⟨x₇, hex_h2, hmem₇, hbase₇, hout₇, hhigh₇⟩ := exec_hashEvalCode hwf hfit θ
+    ⟨q_last, hqlast_lt⟩ hb₆ hq₆ (hm₆ ▸ htab) (hm₆ ▸ hseed)
+  have hfr₇ := (hhigh₇ 240 (by decide)).trans hfr₆
+  have hms₇ : memoryState frontierReg x₇ = memoryState frontierReg _ :=
+    Memory.State.ext ((hmem₇.trans hm₆).trans hs₅.mem.symm) (hfr₇.trans hs₅.frontier.symm)
+  obtain ⟨y, he_f, hm_f, _, hfr_f⟩ := exec_paramSubroutine realizes_deleteFinishWithHashGen
+    tmpLayout_tmpDelFin srcDelFin_ne_tmpDelFin srcDelFin_ne_frontier
+    ⟨base, u.val, hValOfSeed U n_max θ (keyQuotient (bucketBits n_max) u.val), found, j_del,
+      phys_del, hValOfSeed U n_max θ q_last⟩ (deleteFinishWithHashGenProg_mk U V w n_max _)
+    (hex_h2.bounded hbdd₆) hfr₇
+    (fun j => (hhigh₇ ⟨256 + j.val, by omega⟩ (by fin_index)).trans (hp₆ j))
+    (fun
+      | 0 => hbase₇ | 1 => (hhigh₇ 245 (by decide)).trans hu₆ | 6 => hout₇
+      | 2 => (hhigh₇ 248 (by decide)).trans hhq₆ | 3 => (hhigh₇ 249 (by decide)).trans hf₆
+      | 4 => (hhigh₇ 250 (by decide)).trans hj₆ | 5 => (hhigh₇ 251 (by decide)).trans hph₆)
+    ((deleteFinishWithHashGenPre_mk U V w n_max w _ _).2 (hms₇.symm ▸ hpre_f))
+    (hms₇.symm ▸ validProg_deleteFinishWithHash hpre_f)
+  obtain ⟨hex_all, hy'mem, hy'base, hy'fr, _, hdec_del⟩ := hex_pre (ExecWithin.branch_neg
+    (fun h => absurd (harg.1.symm.trans (hs₄.tag.symm.trans (h.trans hone₄))) (by decide))
+    (hex_cp.seq (he_p.seq (hex_h2.seq he_f))))
+  obtain ⟨hy_rep, hmod⟩ := rep_and_modifies_of_table_post htab hseed
+    (hex_all.bounded hx_bdd) (hy'base.trans ((hfr_f 0 (by decide) (by decide)).trans hbase₇))
+    hs₅.mem hs₅.frontier ((Memory.State.ext hy'mem hy'fr).trans (hms₇ ▸ hm_f)) hfr_f' ho_f hd_f
+  exact ⟨_, _, hex_all, hdec_del, hy_rep, hmod, opCode_amortized_bound factor_deletePrepWithHash_le
+    factor_deleteFinishWithHash_le hs₅.mem (hy'mem.trans (congrArg Memory.State.mem (hms₇ ▸ hm_f)))
+    hcost_del le_rfl (hms₇ ▸ by omega)⟩
 
 /-- Extract the target key `u : Fin U` of a dynamic dictionary operation `o : Dynamic.Op U`. -/
 @[expose]
@@ -1332,7 +1359,6 @@ def opKey {U : ℕ} : Dynamic.Op U → Fin U
 theorem exec_opCode {U V w n_max base : ℕ}
     (hwf : DictParamsWf U V w n_max)
     (hV_fit : Fits w V)
-    (hfit : Fits w (base + space U V w n_max))
     (θ : QuotHashSeed U n_max) (s_abs : Dictionary.State U) (o : Dynamic.Op U)
     (hval : (Dynamic.spec U V n_max).valid s_abs o)
     {x : Data rSuccinct}
@@ -1349,9 +1375,9 @@ theorem exec_opCode {U V w n_max base : ℕ}
             probeExcess n_max (qStage1 U n_max θ.top) (polyStage2 U n_max) θ.bot
               (Dictionary.dom s_abs) (opKey o) := by
   cases o with
-  | query u => exact exec_opCode_query hwf hV_fit hfit θ s_abs u hrep harg
-  | insert u v => exact exec_opCode_insert hwf hV_fit hfit θ s_abs u v hval hrep harg
-  | delete u => exact exec_opCode_delete hwf hV_fit hfit θ s_abs u hrep harg
+  | query u => exact exec_opCode_query hwf hV_fit θ s_abs u hrep harg
+  | insert u v => exact exec_opCode_insert hwf hV_fit θ s_abs u v hval hrep harg
+  | delete u => exact exec_opCode_delete hwf hV_fit θ s_abs u hrep harg
 
 end
 
