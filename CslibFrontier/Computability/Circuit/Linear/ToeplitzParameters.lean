@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.Data.ZMod.Basic
 import CslibFrontier.Foundations.Analysis.Asymptotics.GrowthDominance
+import CslibFrontier.Foundations.Data.ZMod.PowerOrder
 import CslibFrontier.Foundations.FieldTheory.Finite.Trinomial
 import CslibFrontier.Tactic.LinarithCast
 
@@ -81,10 +82,8 @@ private theorem size_succ_add_one (r : ℕ) : size (r + 1) + 1 = (size r + 1) ^ 
 
 private theorem short_dvd_pow_sub_one_iff (r e : ℕ) :
     short r ∣ 2 ^ e - 1 ↔ degree r ∣ e := by
-  dsimp only [short, degree]
-  rw [← Cslib.orderOf_two_zmod_three_pow r, orderOf_dvd_iff_pow_eq_one, ← ZMod.natCast_eq_zero_iff,
-    Nat.cast_sub (Nat.one_le_pow e 2 (by decide)), Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one,
-    sub_eq_zero]
+  rw [Cslib.ForMathlib.ZMod.dvd_pow_sub_one_iff two_pos, Nat.cast_ofNat, short, degree,
+    Cslib.orderOf_two_zmod_three_pow]
 
 /-- The two cyclic axes fill all `size r` binary coordinates. -/
 theorem long_mul_short (r : ℕ) : long r * short r = size r :=

@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import Mathlib.RingTheory.AdjoinRoot
 import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusRoots
 import Mathlib.FieldTheory.Minpoly.Field
+import Mathlib.RingTheory.RootsOfUnity.Minpoly
 
 /-!
 # Orders of roots and degrees of irreducible polynomials
@@ -26,6 +27,8 @@ order `e` determines the degree: `deg p ∣ m ↔ e ∣ q ^ m - 1`, so `deg p` i
 * `Cslib.orderOf_eq_orderOf_root`: all roots share the order of `AdjoinRoot.root p`.
 * `Cslib.natDegree_dvd_iff_orderOf_dvd`: `deg p ∣ m ↔ orderOf x ∣ q ^ m - 1` at a nonzero
   root `x`.
+* `Cslib.natDegree_minpoly_dvd_iff_orderOf_dvd`: the same for an element of finite order and its
+  minimal polynomial.
 
 ## Differences from the source
 
@@ -83,5 +86,14 @@ theorem natDegree_dvd_iff_orderOf_dvd [Fintype F] [Ring E] [Algebra F E]
     exact mt h.mp hx0
   rw [orderOf_eq_orderOf_root hp hx, ← pow_card_pow_eq_self_iff hp hr, orderOf_dvd_iff_pow_eq_one,
     ← pow_sub_one_mul (pow_ne_zero m (Fintype.card_ne_zero (α := F))), mul_eq_right₀ hr0]
+
+/-- **The order of an element determines its degree** [Roth2006, Proposition 7.15]: for `x` of
+finite order in a domain, `deg (minpoly F x) ∣ m ↔ orderOf x ∣ q ^ m - 1`. -/
+theorem natDegree_minpoly_dvd_iff_orderOf_dvd [Fintype F] [CommRing E] [IsDomain E] [Algebra F E]
+    {x : E} (hx : IsOfFinOrder x) {m : ℕ} :
+    (minpoly F x).natDegree ∣ m ↔ orderOf x ∣ Fintype.card F ^ m - 1 :=
+  natDegree_dvd_iff_orderOf_dvd
+    (minpoly.irreducible ((IsPrimitiveRoot.orderOf x).isIntegral hx.orderOf_pos))
+    (minpoly.aeval F x) hx.isUnit.ne_zero
 
 end Cslib

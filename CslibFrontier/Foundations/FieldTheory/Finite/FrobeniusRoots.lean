@@ -34,6 +34,7 @@ distinctness) or domain (for the root list) that is an `F`-algebra, and conjugac
 * `Cslib.aroots_eq_map_pow_card_pow`: they are the roots of `p`, each once.
 * `Cslib.isConjRoot_iff_exists_pow_card_pow`: the conjugates of an integral element are its
   first `deg` iterates.
+* `Cslib.ncard_isConjRoot`: an element has as many conjugates as its degree.
 
 ## References
 
@@ -111,5 +112,29 @@ theorem isConjRoot_iff_exists_pow_card_pow (hx : IsIntegral F x) :
   rw [isConjRoot_iff_mem_minpoly_aroots hx,
     aroots_eq_map_pow_card_pow (minpoly.irreducible hx) (minpoly.aeval F x)]
   simp only [Multiset.mem_map, Multiset.mem_range]
+
+/-- **The size of a conjugacy class is the degree of the minimal polynomial**
+[Roth2006, Proposition 7.2]: an element of a domain has exactly as many conjugates over a finite
+field as its degree. Both numbers are `0` for an element that is not integral, which has
+infinitely many conjugates. -/
+theorem ncard_isConjRoot {F : Type*} [Field F] [Finite F] [Algebra F E] :
+    {y | IsConjRoot F x y}.ncard = (minpoly F x).natDegree := by
+  by_cases hx : IsIntegral F x
+  swap
+  · rw [minpoly.eq_zero hx, natDegree_zero]
+    have ht := transcendental_iff_injective.mp fun h => hx h.isIntegral
+    refine Set.Infinite.ncard (Set.infinite_of_injective_forall_mem
+      (f := fun k : ℕ => x ^ (k + 1)) (fun j k h => ?_) fun k => ?_)
+    · have := congrArg natDegree (@ht (X ^ (j + 1)) (X ^ (k + 1)) (by simpa using h))
+      simpa using this
+    · rw [Set.mem_ofPred_eq, isConjRoot_def, minpoly.eq_zero hx,
+        minpoly.eq_zero fun h => hx (.of_pow k.succ_pos h)]
+  have := Fintype.ofFinite F
+  have h : {y | IsConjRoot F x y} =
+      (fun i => x ^ Fintype.card F ^ i) '' Set.Iio (minpoly F x).natDegree := by
+    ext y
+    simp [isConjRoot_iff_exists_pow_card_pow hx]
+  rw [h, (injOn_pow_card_pow (minpoly.irreducible hx) (minpoly.aeval F x)).ncard_image,
+    ← Finset.coe_range, Set.ncard_coe_finset, Finset.card_range]
 
 end Cslib
