@@ -22,14 +22,15 @@ compiler from any `DaROTProtocol`, motivated by Piske, Singh, Trieu, Kolesnikov,
 ([PiskeSinghTrieuKolesnikovZikas2025], ACM CCS 2025) and stacked on
 `CslibFrontier.Crypto.Protocols.DistanceAwareOT.Basic`:
 
-1. **Additive sum composition and `L_∞` `da-ROT`** (`KeySplit`, `idealKeys_add`,
+1. **Additive sum composition and `L_∞` `da-ROT`** (`KeySplit`, `ProdView`, `idealKeys_add`,
    `DaROTProtocol.prod`, `DaROTProtocol.trivial`, `DaROTProtocol.comap`,
    `DaROTProtocol.congrNear`, `LinfOutcome`, `LinfView`, `daROTLinfOf1D`): for every `d ≥ 1`,
    running `d` independent copies of a 1D `da-ROT` and summing their keys realizes the conjunction
    `∀ j, Near (x j) (y j)` (with `d = 0` handled by the degenerate empty-coordinate shared-key base
    case `DaROTProtocol.trivial`) while preserving both joint `(keyS, viewS)` receiver privacy and
-   joint `(keyS, keyR, viewR)` receiver simulation; even a single far coordinate blinds the summed
-   key pair to uniform `G × G` via `DaROTProtocol.daROT_outOfRange_uniform`.
+   joint `(keyS, keyR, viewR)` receiver simulation, with `ProdView` / `LinfView` retaining every
+   intermediate component key alongside its sub-protocol view; even a single far coordinate blinds
+   the summed key pair to uniform `G × G` via `DaROTProtocol.daROT_outOfRange_uniform`.
 2. **Modular fuzzy PSI compiler** (`psiExec`, `psiOutput`, `psiSenderView`, `psiReceiverView`,
    `psiSimR`, `mem_psiOutput_iff`, `fuzzyPSI_of_daROT_correct`,
    `fuzzyPSI_of_daROT_receiver_private`, `fuzzyPSI_of_daROT_pairwisePattern_sim`,
@@ -55,6 +56,8 @@ compiler from any `DaROTProtocol`, motivated by Piske, Singh, Trieu, Kolesnikov,
 
 * `Cslib.Crypto.Protocols.DistanceAwareOT.KeySplit`: summed key pair together with the first
   component's receiver key.
+* `Cslib.Crypto.Protocols.DistanceAwareOT.ProdView`: composed party view retaining both
+  intermediate component keys alongside their sub-protocol views.
 * `Cslib.Crypto.Protocols.DistanceAwareOT.DaROTProtocol.prod`, `.trivial`, `.comap`, `.congrNear`:
   protocol combinators for sum composition and reindexing.
 * `Cslib.Crypto.Protocols.DistanceAwareOT.LinfOutcome`, `.LinfView`, `.daROTLinfOf1D`: `d`-fold
@@ -100,6 +103,19 @@ structure KeySplit (G : Type) where
   keyR : G
   /-- First component's receiver key `k_{R,1}`. -/
   firstR : G
+
+/-- Party view for the sum composition `DaROTProtocol.prod` of two `da-ROT` protocols: retains
+both intermediate component keys `(key₁, key₂)` alongside the two sub-protocol views
+`(view₁, view₂)` observed before summing the keys. -/
+structure ProdView (G V₁ V₂ : Type) where
+  /-- Intermediate output key from the first component `da-ROT`. -/
+  key₁ : G
+  /-- Sub-protocol view from the first component `da-ROT`. -/
+  view₁ : V₁
+  /-- Intermediate output key from the second component `da-ROT`. -/
+  key₂ : G
+  /-- Sub-protocol view from the second component `da-ROT`. -/
+  view₂ : V₂
 
 section Compose
 
@@ -176,31 +192,35 @@ variable {G : Type} [Fintype G] [Nonempty G] [AddCommGroup G]
 private theorem prod_joint_eq (x : X₁ × X₂) (y : Y₁ × Y₂) :
     (((P₁.exec x.1 y.1).bind fun ω₁ => (P₂.exec x.2 y.2).map fun ω₂ => (ω₁, ω₂)).map
         fun ω => (⟨P₁.keyS ω.1 + P₂.keyS ω.2, P₁.keyR ω.1 + P₂.keyR ω.2,
-          (P₁.viewR ω.1, P₂.viewR ω.2)⟩ : ReceiverJoint G (VR₁ × VR₂))) =
+          ⟨P₁.keyR ω.1, P₁.viewR ω.1, P₂.keyR ω.2, P₂.viewR ω.2⟩⟩ :
+            ReceiverJoint G (ProdView G VR₁ VR₂))) =
       ((P₁.exec x.1 y.1).map fun ω =>
           (⟨P₁.keyS ω, P₁.keyR ω, P₁.viewR ω⟩ : ReceiverJoint G VR₁)).bind fun t₁ =>
         ((P₂.exec x.2 y.2).map fun ω =>
             (⟨P₂.keyS ω, P₂.keyR ω, P₂.viewR ω⟩ : ReceiverJoint G VR₂)).map fun t₂ =>
-          ⟨t₁.keyS + t₂.keyS, t₁.keyR + t₂.keyR, (t₁.viewR, t₂.viewR)⟩ := by
+          ⟨t₁.keyS + t₂.keyS, t₁.keyR + t₂.keyR, ⟨t₁.keyR, t₁.viewR, t₂.keyR, t₂.viewR⟩⟩ := by
   simp only [pmf_norm, Function.comp_def]
 
 private theorem prod_receiver_sim (x : X₁ × X₂) (y : Y₁ × Y₂) :
     (((P₁.exec x.1 y.1).bind fun ω₁ => (P₂.exec x.2 y.2).map fun ω₂ => (ω₁, ω₂)).map
         fun ω => (⟨P₁.keyS ω.1 + P₂.keyS ω.2, P₁.keyR ω.1 + P₂.keyR ω.2,
-          (P₁.viewR ω.1, P₂.viewR ω.2)⟩ : ReceiverJoint G (VR₁ × VR₂))) =
+          ⟨P₁.keyR ω.1, P₁.viewR ω.1, P₂.keyR ω.2, P₂.viewR ω.2⟩⟩ :
+            ReceiverJoint G (ProdView G VR₁ VR₂))) =
       (idealKeys G (decide (N₁ x.1 y.1 ∧ N₂ x.2 y.2))).bind fun p =>
         ((PMF.uniformOfFintype G).bind fun k =>
           (P₁.simR y.1 k).bind fun v₁ =>
-            (P₂.simR y.2 (p.2 - k)).map fun v₂ => (v₁, v₂)).map fun v => ⟨p.1, p.2, v⟩ := by
+            (P₂.simR y.2 (p.2 - k)).map fun v₂ =>
+              (⟨k, v₁, p.2 - k, v₂⟩ : ProdView G VR₁ VR₂)).map fun v => ⟨p.1, p.2, v⟩ := by
   rw [prod_joint_eq, P₁.receiver_sim, P₂.receiver_sim, Bool.decide_and]
-  set H : KeySplit G → PMF (ReceiverJoint G (VR₁ × VR₂)) := fun t =>
+  set H : KeySplit G → PMF (ReceiverJoint G (ProdView G VR₁ VR₂)) := fun t =>
     (P₁.simR y.1 t.firstR).bind fun v₁ => (P₂.simR y.2 (t.keyR - t.firstR)).map fun v₂ =>
-      ⟨t.keyS, t.keyR, (v₁, v₂)⟩ with hH
+      ⟨t.keyS, t.keyR, ⟨t.firstR, v₁, t.keyR - t.firstR, v₂⟩⟩ with hH
   have hR : ((idealKeys G (decide (N₁ x.1 y.1) && decide (N₂ x.2 y.2))).bind fun p =>
       ((PMF.uniformOfFintype G).bind fun k =>
         (P₁.simR y.1 k).bind fun v₁ =>
-          (P₂.simR y.2 (p.2 - k)).map fun v₂ => (v₁, v₂)).map
-            fun v => (⟨p.1, p.2, v⟩ : ReceiverJoint G (VR₁ × VR₂))) =
+          (P₂.simR y.2 (p.2 - k)).map fun v₂ =>
+            (⟨k, v₁, p.2 - k, v₂⟩ : ProdView G VR₁ VR₂)).map
+              fun v => (⟨p.1, p.2, v⟩ : ReceiverJoint G (ProdView G VR₁ VR₂))) =
       ((idealKeys G (decide (N₁ x.1 y.1) && decide (N₂ x.2 y.2))).bind fun p =>
         (PMF.uniformOfFintype G).map fun k => (⟨p.1, p.2, k⟩ : KeySplit G)).bind H := by
     simp only [hH, pmf_norm, Function.comp_def]
@@ -209,25 +229,29 @@ private theorem prod_receiver_sim (x : X₁ × X₂) (y : Y₁ × Y₂) :
   pmf_swap
 
 /-- **Sum composition of two `da-ROT`s**: running two independent `da-ROT`s and summing the keys
-gives a `da-ROT` for the conjunction of the proximity relations, with composed sub-protocol views
-`(P₁.viewS, P₂.viewS)` and `(P₁.viewR, P₂.viewR)`. -/
+gives a `da-ROT` for the conjunction of the proximity relations, with composed party views
+`⟨P₁.keyS, P₁.viewS, P₂.keyS, P₂.viewS⟩` and `⟨P₁.keyR, P₁.viewR, P₂.keyR, P₂.viewR⟩` retaining
+the intermediate component keys alongside the sub-protocol views. -/
 @[expose] noncomputable def prod :
     DaROTProtocol (X₁ × X₂) (Y₁ × Y₂) (fun x y => N₁ x.1 y.1 ∧ N₂ x.2 y.2) G (Ω₁ × Ω₂)
-      (VS₁ × VS₂) (VR₁ × VR₂) where
+      (ProdView G VS₁ VS₂) (ProdView G VR₁ VR₂) where
   exec x y := (P₁.exec x.1 y.1).bind fun ω₁ => (P₂.exec x.2 y.2).map fun ω₂ => (ω₁, ω₂)
   keyS ω := P₁.keyS ω.1 + P₂.keyS ω.2
   keyR ω := P₁.keyR ω.1 + P₂.keyR ω.2
-  viewS ω := (P₁.viewS ω.1, P₂.viewS ω.2)
-  viewR ω := (P₁.viewR ω.1, P₂.viewR ω.2)
+  viewS ω := ⟨P₁.keyS ω.1, P₁.viewS ω.1, P₂.keyS ω.2, P₂.viewS ω.2⟩
+  viewR ω := ⟨P₁.keyR ω.1, P₁.viewR ω.1, P₂.keyR ω.2, P₂.viewR ω.2⟩
   simR y K := (PMF.uniformOfFintype G).bind fun k =>
-    (P₁.simR y.1 k).bind fun v₁ => (P₂.simR y.2 (K - k)).map fun v₂ => (v₁, v₂)
+    (P₁.simR y.1 k).bind fun v₁ =>
+      (P₂.simR y.2 (K - k)).map fun v₂ => ⟨k, v₁, K - k, v₂⟩
   receiver_private x y y' := by
     have h (y : Y₁ × Y₂) :
         (((P₁.exec x.1 y.1).bind fun ω₁ => (P₂.exec x.2 y.2).map fun ω₂ => (ω₁, ω₂)).map
-            fun ω => (P₁.keyS ω.1 + P₂.keyS ω.2, (P₁.viewS ω.1, P₂.viewS ω.2))) =
+            fun ω => (P₁.keyS ω.1 + P₂.keyS ω.2,
+              (⟨P₁.keyS ω.1, P₁.viewS ω.1, P₂.keyS ω.2, P₂.viewS ω.2⟩ :
+                ProdView G VS₁ VS₂))) =
           (((P₁.exec x.1 y.1).map fun ω => (P₁.keyS ω, P₁.viewS ω)).bind fun a =>
             ((P₂.exec x.2 y.2).map fun ω => (P₂.keyS ω, P₂.viewS ω)).map fun b =>
-              (a.1 + b.1, (a.2, b.2))) := by
+              (a.1 + b.1, ⟨a.1, a.2, b.1, b.2⟩)) := by
       simp only [pmf_norm, Function.comp_def]
     rw [h y, h y', P₁.receiver_private x.1 y.1 y'.1, P₂.receiver_private x.2 y.2 y'.2]
   receiver_sim x y := by exact prod_receiver_sim P₁ P₂ x y
@@ -295,20 +319,22 @@ the `d`-fold product of `Ω` for every `d ≥ 1`). -/
   | 1 => Ω
   | d + 2 => Ω × LinfOutcome G Ω (d + 1)
 
-/-- Views of the `d`-fold sum composition (`Unit` at `d = 0`; the `d`-fold product of `V` for
-every `d ≥ 1`). -/
-@[expose] def LinfView (V : Type) : ℕ → Type
+/-- Views of the `d`-fold sum composition (`Unit` at `d = 0`, `V` at `d = 1`, and nested
+`ProdView G V (LinfView G V (d + 1))` retaining intermediate component keys alongside sub-protocol
+views for every `d ≥ 2`). -/
+@[expose] def LinfView (G V : Type) : ℕ → Type
   | 0 => Unit
   | 1 => V
-  | d + 2 => V × LinfView V (d + 1)
+  | d + 2 => ProdView G V (LinfView G V (d + 1))
 
 /-- **`L_∞` `da-ROT` from 1D `da-ROT` via key summation**: for every `d ≥ 1`, runs `d` independent
-copies of `P` and sums only their `d` sender and receiver keys, realizing `∀ j, Near (x j) (y j)`
-with no extra shared-key draw. The `d = 0` branch is the degenerate empty-coordinate shared-key base
-case (`DaROTProtocol.trivial`). -/
+copies of `P` and sums their `d` sender and receiver keys while retaining every intermediate
+coordinate key in `viewS` and `viewR` via `LinfView`, realizing `∀ j, Near (x j) (y j)` with no
+extra shared-key draw. The `d = 0` branch is the degenerate empty-coordinate shared-key base case
+(`DaROTProtocol.trivial`). -/
 @[expose] noncomputable def daROTLinfOf1D (P : DaROTProtocol X Y Near G Ω VS VR) :
     (d : ℕ) → DaROTProtocol (Fin d → X) (Fin d → Y) (fun x y => ∀ j, Near (x j) (y j)) G
-      (LinfOutcome G Ω d) (LinfView VS d) (LinfView VR d)
+      (LinfOutcome G Ω d) (LinfView G VS d) (LinfView G VR d)
   | 0 => (DaROTProtocol.trivial (Fin 0 → X) (Fin 0 → Y) G).congrNear fun _ _ => by simp
   | 1 => (P.comap (fun x : Fin 1 → X => x 0) (fun y : Fin 1 → Y => y 0)).congrNear fun x y => by
       simp only [Fin.forall_fin_one]
@@ -534,5 +560,39 @@ private example :
   · refine (fuzzyPSI_psiOutput_falsePositive_le P1D xs ys).trans_lt ?_
     rw [ZMod.card, ← div_eq_mul_inv, ENNReal.div_lt_iff (by norm_num) (by norm_num)]
     norm_num
+
+/- Positive and negative (non-collapse) intermediate-key view witness on the 2D `daROTIdeal`
+composition `daROTLinfOf1D (daROTIdeal (NatNear 2) (ZMod 17)) 2`: even when the 1D sub-protocol
+has trivial `Unit` views, `viewS` and `viewR` retain both coordinate keys `(kS1, kS2)` and
+`(kR1, kR2)`, and the two equal-sum supported outcomes `((0, 0), (1, 1))` and `((1, 1), (0, 0))`
+produce distinct `viewS` and `viewR` rather than collapsing. -/
+private example :
+    let PId := daROTLinfOf1D (daROTIdeal (NatNear 2) (ZMod 17)) 2
+    let ω₁ : (ZMod 17 × ZMod 17) × (ZMod 17 × ZMod 17) := ((0, 0), (1, 1))
+    let ω₂ : (ZMod 17 × ZMod 17) × (ZMod 17 × ZMod 17) := ((1, 1), (0, 0))
+    (∀ ω : (ZMod 17 × ZMod 17) × (ZMod 17 × ZMod 17),
+      (PId.viewS ω).key₁ = ω.1.1 ∧ (PId.viewS ω).key₂ = ω.2.1 ∧
+        (PId.viewR ω).key₁ = ω.1.2 ∧ (PId.viewR ω).key₂ = ω.2.2) ∧
+    (ω₁ ∈ (PId.exec ![0, 0] ![0, 0]).support ∧ ω₂ ∈ (PId.exec ![0, 0] ![0, 0]).support) ∧
+    (PId.keyS ω₁ = PId.keyS ω₂ ∧ PId.keyR ω₁ = PId.keyR ω₂) ∧
+    (PId.viewS ω₁ ≠ PId.viewS ω₂ ∧ PId.viewR ω₁ ≠ PId.viewR ω₂) := by
+  intro PId ω₁ ω₂
+  have hsup : ∀ k : ZMod 17, (k, k) ∈ (idealKeys (ZMod 17) true).support := by
+    intro k
+    simp only [idealKeys, ↓reduceIte, PMF.mem_support_bind_iff, PMF.mem_support_map_iff]
+    exact ⟨k, PMF.mem_support_uniformOfFintype k, 0, PMF.mem_support_uniformOfFintype 0, rfl⟩
+  have hpair : ∀ k₁ k₂ : ZMod 17,
+      ((k₁, k₁), (k₂, k₂)) ∈ (PId.exec ![0, 0] ![0, 0]).support := by
+    intro k₁ k₂
+    change ((k₁, k₁), (k₂, k₂)) ∈
+      ((idealKeys (ZMod 17) (decide (NatNear 2 0 0))).bind fun a =>
+        (idealKeys (ZMod 17) (decide (NatNear 2 0 0))).map fun b => (a, b)).support
+    simp only [show decide (NatNear 2 0 0) = true by decide, PMF.mem_support_bind_iff,
+      PMF.mem_support_map_iff]
+    exact ⟨(k₁, k₁), hsup k₁, (k₂, k₂), hsup k₂, rfl⟩
+  refine ⟨fun _ => ⟨rfl, rfl, rfl, rfl⟩,
+    ⟨hpair 0 1, hpair 1 0⟩, ⟨by decide, by decide⟩,
+    fun h => (by decide : (0 : ZMod 17) ≠ 1) (congrArg ProdView.key₁ h),
+    fun h => (by decide : (0 : ZMod 17) ≠ 1) (congrArg ProdView.key₁ h)⟩
 
 end Cslib.Crypto.Protocols.DistanceAwareOT
