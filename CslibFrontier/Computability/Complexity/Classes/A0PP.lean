@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.Classes.CeqP
 public import CslibFrontier.Computability.Complexity.Classes.PP
 public import CslibFrontier.Computability.Complexity.Classes.SBP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
+import CslibFrontier.Computability.Complexity.Classes.A0PP.Threshold
 import CslibFrontier.Computability.Complexity.Classes.PP.Characterization
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
@@ -23,7 +24,8 @@ import Mathlib.Data.Nat.Prime.Int
 [Vyalyi][Vyalyi2003], Definition 2, uses a GapP function and an input-dependent FP threshold.
 The integer inequality `2 * g x < T x` expresses the strict half-threshold on nonmembers.
 Subtracting the threshold gives the inclusion in PP. Doubling the count of an SBP language and
-taking one less than twice its threshold gives the inclusion of SBP.
+taking one less than twice its threshold gives the inclusion of SBP. The same threshold conversion
+for an arbitrary language oracle is in `A0PP.Oracle.SBP`.
 
 ## Main definitions
 
@@ -72,13 +74,8 @@ threshold `2 k - 1` on members, where `k ≤ f`, and on nonmembers `2 f < k` giv
 theorem SBP_subset_A0PP : SBP enc ⊆ A0PP enc := by
   rintro A ⟨f, hf, k, hk, hA⟩
   refine ⟨_, SharpP.natCast_mem_GapP (SharpP.add_mem hf hf), fun a => 2 * (k a : ℤ) - 1,
-    by fun_prop, fun a => ⟨fun ha => ?_, fun ha => ?_⟩⟩
-  · have := (hA a).1 ha
-    simp only [Pi.add_apply, Nat.cast_add]
-    omega
-  · have := (hA a).2 ha
-    simp only [Pi.add_apply, Nat.cast_add]
-    omega
+    by fun_prop, fun a => ?_⟩
+  simpa only [Pi.add_apply] using sbp_to_a0pp_bounds (hA a)
 
 /-- **AWPP ⊆ A₀PP** [Vyalyi][Vyalyi2003], §1, p. 3, following Definition 2.
 For the verifier-based AWPP ratio `g / N` with dyadic denominator `N`, use gap `3g` and
