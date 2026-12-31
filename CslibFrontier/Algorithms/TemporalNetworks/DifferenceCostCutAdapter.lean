@@ -21,7 +21,7 @@ import Mathlib.Logic.Equiv.Fin.Basic
 ## Main definitions
 
 * `differenceCostCutStep` computes one minimum cut for each sign and returns the cheaper
-  decoded schedule if it strictly improves the incumbent. It returns `none` on a stop.
+  decoded schedule if its crossing-arc score is negative. It returns `none` on a stop.
 * `minimizeDifferenceCostByCuts` iterates the signed cut step with fuel computed from an
   objective floor.
 
@@ -102,11 +102,14 @@ def differenceCostCutStep : Option (Option V → ℤ) :=
   -- Materialize the move sets so schedule lookups only test membership.
   let upMoved := fixedSignMove e D src dst penalty s 1
   let downMoved := fixedSignMove e D src dst penalty s (-1)
-  let up := anchoredScheduleMove (fun v => decide (v ∈ upMoved)) 1 s
-  let down := anchoredScheduleMove (fun v => decide (v ∈ downMoved)) (-1) s
-  let cost := integerDifferenceCost src dst penalty
-  let best := if cost up ≤ cost down then up else down
-  if cost best < cost s then some best else none
+  let upSelected := fun v => decide (v ∈ upMoved)
+  let downSelected := fun v => decide (v ∈ downMoved)
+  let upScore := anchoredMoveScore src dst penalty upSelected 1 s
+  let downScore := anchoredMoveScore src dst penalty downSelected (-1) s
+  let (bestScore, best) :=
+    if upScore ≤ downScore then (upScore, anchoredScheduleMove upSelected 1 s)
+    else (downScore, anchoredScheduleMove downSelected (-1) s)
+  if bestScore < 0 then some best else none
 
 /-- With a feasible incumbent and adjacent curvature at its penalty durations, a returned
 schedule is a feasible, strictly improving signed unit subset move that preserves the origin
@@ -151,7 +154,14 @@ theorem differenceCostCutStep_spec
     · exact hbest_up.trans (hup_le S hf)
     · exact hbest_down.trans (hdown_le S hf)
   have hresult : differenceCostCutStep e D src dst penalty s =
-      if cost best < cost s then some best else none := rfl
+      if cost best < cost s then some best else none := by
+    simp only [differenceCostCutStep, anchoredMoveScore_eq_sub, sub_le_sub_iff_right]
+    change (let (score, t) := if cost up ≤ cost down then (cost up - cost s, up)
+      else (cost down - cost s, down)
+      if score < 0 then some t else none) = _
+    by_cases h : cost up ≤ cost down
+    · simp only [best, ite_eq_left h, sub_neg]
+    · simp only [best, ite_eq_right h, sub_neg]
   dsimp only
   rw [hresult]
   by_cases himprove : cost best < cost s

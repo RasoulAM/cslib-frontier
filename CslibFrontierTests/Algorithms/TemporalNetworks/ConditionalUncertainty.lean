@@ -31,8 +31,8 @@ Theorem-level boundary witnesses (including the constructive `0 = lower` strateg
 as `private example`s in `ConditionalUncertainty.Checker`.
 
 The signed cut step checks a coupled upward move that preserves the origin and rules out
-both singleton moves, a cheaper disconnected downward move, a stop with no free events,
-and a stop despite a feasible improvement when adjacent curvature fails.
+both singleton moves, a cheaper disconnected downward move, an improving tie resolved upward,
+a stop with no free events, and a stop despite a feasible improvement when adjacent curvature fails.
 Cut descent is exercised on an unbounded slice with coupled events and on an empty event
 set. The coupled check compares with bounded enumeration and exercises fuel exhaustion.
 -/
@@ -227,18 +227,29 @@ private def coupledDescentCheck : Bool :=
 #guard_msgs in
 #eval coupledDescentCheck
 
--- Each sign improves a different event. The disconnected downward move saves more.
-private def disconnectedDownwardCheck : Bool :=
+private def disconnectedStep (downWeight : ℤ) : Option (ℤ × ℤ × ℤ) :=
   let D : Option (Fin 2) → Option (Fin 2) → WithTop ℤ := fun _ _ => ⊤
   let src : Fin 2 → Option (Fin 2) := fun _ => none
   let dst : Fin 2 → Option (Fin 2) := some
-  let penalty : Fin 2 → ℤ → ℤ := fun i z => if i = 0 then -z else 2 * z
+  let penalty : Fin 2 → ℤ → ℤ := fun i z => if i = 0 then -z else downWeight * z
   (differenceCostCutStep (Equiv.refl _) D src dst penalty (fun _ => 0)).map
-    (fun t => (t none, t (some 0), t (some 1))) == some (0, 0, -1)
+    (fun t => (t none, t (some 0), t (some 1)))
+
+-- Each sign improves a different event. The disconnected downward move saves more.
+private def disconnectedDownwardCheck : Bool :=
+  disconnectedStep 2 == some (0, 0, -1)
 
 /-- info: true -/
 #guard_msgs in
 #eval disconnectedDownwardCheck
+
+-- Both signs save one unit. The step chooses the upward move.
+private def improvingTieCheck : Bool :=
+  disconnectedStep 1 == some (0, 1, 0)
+
+/-- info: true -/
+#guard_msgs in
+#eval improvingTieCheck
 
 -- With no free events, both decoded schedules tie the incumbent.
 private def emptyStopCheck : Bool :=

@@ -25,6 +25,8 @@ meta import Mathlib.Tactic.Linarith
   takes the value `⊤` elsewhere. The equations `differenceCost_of_feasible` and
   `differenceCost_of_not_feasible` evaluate the two cases.
 * `differenceCost_lConvex` proves properness, submodularity and uniform shift invariance.
+* `anchoredMoveScore_eq_sub` identifies the executable crossing-arc score with the integer
+  cost change of an anchored move.
 
 ## References
 
@@ -62,6 +64,39 @@ The origin, represented by `none`, is fixed. -/
     (s : Option V → ℤ) : Option V → ℤ
   | none => s none
   | some v => s (some v) + if selected v then q else 0
+
+/-- Score a common displacement of selected free events by summing the penalty changes on
+arcs with exactly one selected endpoint. The origin is fixed, and arcs whose endpoints move
+together or stay fixed contribute zero without evaluating their penalties. -/
+@[expose] def anchoredMoveScore (src dst : ι → Option V) (penalty : ι → ℤ → ℤ)
+    (selected : V → Bool) (q : ℤ) (s : Option V → ℤ) : ℤ :=
+  let moves (v : Option V) := v.elim false selected
+  ∑ i,
+    let u := src i
+    let v := dst i
+    let movesDst := moves v
+    if moves u = movesDst then 0 else
+      let z := s v - s u
+      let shift := if movesDst then q else -q
+      penalty i (z + shift) - penalty i z
+
+/-- The crossing-arc score is the moved schedule's integer cost minus the incumbent cost. -/
+theorem anchoredMoveScore_eq_sub (src dst : ι → Option V) (penalty : ι → ℤ → ℤ)
+    (selected : V → Bool) (q : ℤ) (s : Option V → ℤ) :
+    anchoredMoveScore src dst penalty selected q s =
+      integerDifferenceCost src dst penalty (anchoredScheduleMove selected q s) -
+        integerDifferenceCost src dst penalty s := by
+  have hmove (v : Option V) :
+      anchoredScheduleMove selected q s v = s v + if v.elim false selected then q else 0 := by
+    cases v with
+    | none => simp [anchoredScheduleMove]
+    | some v => rfl
+  rw [anchoredMoveScore, integerDifferenceCost, integerDifferenceCost, ← Finset.sum_sub_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp only [hmove, add_sub_add_comm]
+  rcases Bool.eq_false_or_eq_true ((src i).elim false selected) with hs | hs <;>
+    rcases Bool.eq_false_or_eq_true ((dst i).elim false selected) with hd | hd <;> simp [hs, hd]
 
 variable (D : V → V → WithTop ℤ) (src dst : ι → V) (penalty : ι → ℤ → ℝ)
 
