@@ -1043,6 +1043,38 @@ register_result "sh-gap-label-cover-smooth" where
     projection edges and 0 < p < 1/((t + 1)k). The corollary chooses a single t and k for any \
     soundness in (0, 1), positive smoothness ceiling, and minimum projection image size."
 
+register_result "sh-independent-set-clique-seven-eighths" where
+  title := "Independent Set and Clique lower bounds near retained fraction 7/8"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Satisfiability to Clique (formula graph background)",
+      locator := "p. 97" },
+    { paper := Hastad2001,
+      theorem := "Theorem 6.5 (perfect-completeness gap reduction background)",
+      locator := "§6, author PDF pp. 42–49" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.exists_gapIndependentSet_power_lower_bounds,
+    Cslib.Complexity.exists_gapClique_power_lower_bounds
+  ]
+  corollaries := [
+    Cslib.Complexity.exists_independentSet_approximation_power_lower_bounds,
+    Cslib.Complexity.exists_clique_approximation_power_lower_bounds
+  ]
+  scope := "For every 0 < ε < 1/8, the decision promises distinguish optimum at least the \
+    input target from optimum at most (7/8 + ε) times that target, with strict threshold \
+    separation. The search corollaries exclude returning a vertex mask retaining a fraction \
+    ρ > 7/8 of optimum. With n the number of declared vertex entries, SH excludes deterministic \
+    multitape algorithms in time 2^O((n + 1)^p) times polynomial encoding overhead. Randomized \
+    SH gives the same bound with error at most one third. The clock includes seed preparation \
+    and holds on every seed. The range is 0 < p < 1/d for a positive integer d depending on \
+    the decision gap or retained fraction."
+
 register_result "sh-gap-independent-set-clique" where
   title := "Gap Independent Set and Clique vertex-count lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"

@@ -87,6 +87,22 @@ private theorem nonempty_of_polyTimeReducible {α β : Type} {encA : α ↪ List
   let ⟨f, _, hyes, hno⟩ := h
   ⟨⟨f a, hyes ha⟩, ⟨f b, hno hb⟩⟩
 
+-- Both sides of the sharper Independent Set and Clique promises at ε = 1/16 are inhabited.
+example :
+    ((∃ x, x ∈ (GapIndependentSet (15 / 16)).yes) ∧
+      ∃ x, x ∈ (GapIndependentSet (15 / 16)).no) ∧
+    ((∃ x, x ∈ (GapClique (15 / 16)).yes) ∧
+      ∃ x, x ∈ (GapClique (15 / 16)).no) := by
+  have hy : satFormula ∈ (GapThreeSAT (15 / 16)).yes := by
+    simpa only [yes_GapThreeSAT] using satFormula_mem_yes.1
+  have hn : GapExactThreeSAT.contradiction ∈ (GapThreeSAT (15 / 16)).no := by
+    obtain ⟨hw, _⟩ := (mem_no_GapThreeSAT (by norm_num [s₀])).mp contradiction_mem_no.1
+    exact (mem_no_GapThreeSAT (by norm_num)).mpr
+      ⟨hw, by norm_num [GapExactThreeSAT.unsatVal_contradiction]⟩
+  have h := polyTimeReducible_GapThreeSAT_GapIndependentSet (s := 15 / 16) (by norm_num)
+  exact ⟨nonempty_of_polyTimeReducible h hy hn,
+    nonempty_of_polyTimeReducible (h.trans polyTimeReducible_GapIndependentSet_GapClique) hy hn⟩
+
 /-- Width-three GapLin has both promised sides at the upper soundness endpoint. Empty formulas
 still emit equations. -/
 example :
