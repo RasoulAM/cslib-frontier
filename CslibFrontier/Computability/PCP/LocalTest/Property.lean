@@ -19,6 +19,7 @@ import Mathlib.Tactic.Positivity
 
 Formalizes O'Donnell's notion of a local tester with rejection rate `λ > 0` for a property of
 Boolean functions or finite-alphabet strings [O'Donnell, Definitions 7.2 and 7.11][ODonnell2014],
+probabilistically checkable proofs of proximity (PCPPs) [O'Donnell, Definition 7.13][ODonnell2014],
 together with subtest-mixing rejection bounds [O'Donnell, Remark 7.8][ODonnell2014] and
 independent-repetition error amplification [O'Donnell, Exercise 7.1][ODonnell2014].
 
@@ -28,6 +29,10 @@ independent-repetition error amplification [O'Donnell, Exercise 7.1][ODonnell201
   `𝒞 : Set (P → Γ)` with rejection rate `lam > 0` if every `π ∈ 𝒞` is accepted with probability `1`
   and every `π` accepted with probability at least `1 - lam * ε` (`0 ≤ ε ≤ 1`) is within relative
   Hamming distance `ε` of some `g ∈ 𝒞`.
+* `Cslib.PCP.LocalTest.IsPCPP`: a `LocalTest` on `(ι ⊕ π) → Γ` is a PCPP system for
+  `C : Set (ι → Γ)` with rejection rate `lam > 0` if every `w ∈ C` admits a proof accepted with
+  probability `1` and every `(w, pf)` accepted with probability at least `1 - lam * ε` implies `w`
+  is `ε`-close to `C`.
 
 ## Main results
 
@@ -45,6 +50,9 @@ independent-repetition error amplification [O'Donnell, Exercise 7.1][ODonnell201
   `Cslib.PCP.LocalTest.IsLocalTester.exists_repeatAll_amplified`: Exercise 7.1 amplification of an
   `r`-query `λ`-local tester to error `≤ δ` using at most `2 * (|Q| * log(1 / δ) / (λ * ε))`
   queries for all `0 < λ`, `0 < ε ≤ 1`, and `0 < δ ≤ 1 / 2`.
+* `Cslib.PCP.LocalTest.IsPCPP.mono`, `Cslib.PCP.LocalTest.IsPCPP.acceptProb_lt_of_far`,
+  `Cslib.PCP.LocalTest.IsPCPP.acceptProb_le_of_far`: monotonicity and contrapositive soundness
+  bounds for PCPP systems.
 
 ## References
 
@@ -292,5 +300,82 @@ theorem exists_repeatAll_amplified [Fintype Q] (hT : T.IsLocalTester 𝒞 lam)
 end IsLocalTester
 
 end IsLocalTester
+
+section IsPCPP
+
+/-! ### Definition 7.13: Probabilistically checkable proofs of proximity (PCPPs) -/
+
+/-- **Probabilistically checkable proof of proximity (PCPP) system**
+[O'Donnell, Definition 7.13, pp. 179–180][ODonnell2014]: a local test `T` on input-proof pairs
+`(w, pf) : (ι ⊕ π) → Γ` (making `|Q|` queries with proof length `|π|`) is a PCPP system for
+`C : Set (ι → Γ)` with rejection rate `lam > 0` when:
+* **Completeness:** every `w ∈ C` has a proof `pf : π → Γ` accepted with probability `1`.
+* **Soundness:** for all `0 ≤ ε ≤ 1`, if some proof `pf` makes `T` accept `(w, pf)` with
+  probability at least `1 - lam * ε`, then `w` is `ε`-close to `C` in normalized Hamming distance.
+-/
+structure IsPCPP {ι π R Q Γ : Type*} [Fintype ι] [Fintype R] [DecidableEq Γ]
+    (T : LocalTest (ι ⊕ π) R Q Γ) (C : Set (ι → Γ)) (lam : ℝ) : Prop where
+  /-- The rejection rate is strictly positive. -/
+  lam_pos : 0 < lam
+  /-- Every string in `C` admits a proof accepted with probability `1`. -/
+  complete : ∀ w ∈ C, ∃ pf : π → Γ, T.acceptProb (Sum.elim w pf) = 1
+  /-- Any string with a proof accepted with probability `≥ 1 - lam * ε` is `ε`-close to `C`. -/
+  sound : ∀ (w : ι → Γ) (pf : π → Γ) (ε : ℝ), 0 ≤ ε → ε ≤ 1 →
+    1 - lam * ε ≤ T.acceptProb (Sum.elim w pf) →
+    ∃ w' ∈ C, (hammingDist w w' : ℝ) / Fintype.card ι ≤ ε
+
+namespace IsPCPP
+
+variable {ι π R Q Γ : Type*} [Fintype ι] [Fintype R] [DecidableEq Γ]
+  {T : LocalTest (ι ⊕ π) R Q Γ} {C : Set (ι → Γ)} {lam : ℝ}
+
+/-- Decreasing the rejection rate preserves the PCPP property. -/
+theorem mono (h : T.IsPCPP C lam) {lam' : ℝ} (hpos : 0 < lam') (hle : lam' ≤ lam) :
+    T.IsPCPP C lam' where
+  lam_pos := hpos
+  complete := h.complete
+  sound w pf ε hε0 hε1 hacc :=
+    h.sound w pf ε hε0 hε1 (by nlinarith)
+
+/-- **Contrapositive soundness (strict)** [O'Donnell, Definition 7.13, p. 180][ODonnell2014]: if
+`w` is strictly more than `ε`-far from every string in `C` (with `ε ≤ 1`), then for every proof
+`pf`, `T` accepts `(w, pf)` with probability strictly less than `1 - lam * ε`. -/
+theorem acceptProb_lt_of_far (h : T.IsPCPP C lam) {w : ι → Γ} {ε : ℝ} (hε1 : ε ≤ 1)
+    (hfar : ∀ w' ∈ C, ε < (hammingDist w w' : ℝ) / Fintype.card ι) (pf : π → Γ) :
+    T.acceptProb (Sum.elim w pf) < 1 - lam * ε := by
+  by_cases hε0 : 0 ≤ ε
+  · by_contra hge
+    push Not at hge
+    obtain ⟨w', hw', hdist⟩ := h.sound w pf ε hε0 hε1 hge
+    exact not_lt_of_ge hdist (hfar w' hw')
+  · have hpos := h.lam_pos
+    have hle1 : T.acceptProb (Sum.elim w pf) ≤ 1 := T.acceptProb_le_one _
+    nlinarith
+
+/-- **Contrapositive soundness (weak)**: if every string in `C` is at relative distance at least
+`ε` from `w` (with `ε ≤ 1`), then for every proof `pf`, `T` accepts `(w, pf)` with probability at
+most `1 - lam * ε`. -/
+theorem acceptProb_le_of_far (h : T.IsPCPP C lam) {w : ι → Γ} {ε : ℝ} (hε1 : ε ≤ 1)
+    (hfar : ∀ w' ∈ C, ε ≤ (hammingDist w w' : ℝ) / Fintype.card ι) (pf : π → Γ) :
+    T.acceptProb (Sum.elim w pf) ≤ 1 - lam * ε := by
+  by_contra hgt
+  push Not at hgt
+  have hpos := h.lam_pos
+  have hle1 : T.acceptProb (Sum.elim w pf) ≤ 1 := T.acceptProb_le_one _
+  have hε0 : 0 < ε := by nlinarith
+  let δ := (1 - T.acceptProb (Sum.elim w pf)) / lam
+  have hδlt : δ < ε := by
+    rw [div_lt_iff₀ hpos]
+    linarith
+  have hδ0 : 0 ≤ δ := div_nonneg (by linarith) hpos.le
+  have hacc : 1 - lam * δ ≤ T.acceptProb (Sum.elim w pf) := by
+    have : lam * δ = 1 - T.acceptProb (Sum.elim w pf) := mul_div_cancel₀ _ hpos.ne'
+    linarith
+  obtain ⟨w', hw', hdist⟩ := h.sound w pf δ hδ0 (hδlt.le.trans hε1) hacc
+  exact not_lt_of_ge (hfar w' hw') (hdist.trans_lt hδlt)
+
+end IsPCPP
+
+end IsPCPP
 
 end Cslib.PCP.LocalTest

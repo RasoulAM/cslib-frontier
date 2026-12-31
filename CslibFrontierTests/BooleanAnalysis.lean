@@ -12,6 +12,7 @@ module
 import CslibFrontier.Computability.DecisionTree.Leaves
 import CslibFrontier.Computability.PolyTime.CSP.Derandomize
 import CslibFrontier.Computability.PropertyTesting.LocalTesterExercises
+import CslibFrontier.Computability.PropertyTesting.PCPP
 import CslibFrontier.Foundations.BooleanAnalysis.Affinity
 import CslibFrontier.Foundations.BooleanAnalysis.CorrelationImmunity
 import CslibFrontier.Foundations.BooleanAnalysis.Degree
@@ -695,6 +696,42 @@ example :
     norm_num
 
 end LocalTesterExercises
+
+section PCPPSystems
+
+-- Theorem 7.16: non-vacuous 3-query length-`2^(2^2) = 16` Long-Code PCPP on `Fin 2`, including
+-- empty property `∅` (where soundness rejects every `(w, pf)` below `1 - 1 / 1000`).
+example :
+    Fintype.card ((Fin 2 → Bool) → Bool) = 16 ∧
+    (longCodePcppTest ({![true, false]} : Finset (Fin 2 → Bool))).IsPCPP
+      (({![true, false]} : Finset (Fin 2 → Bool)) : Set (Fin 2 → Bool)) (1 / 1000) ∧
+    (longCodePcppTest (∅ : Finset (Fin 2 → Bool))).IsPCPP
+      ((∅ : Finset (Fin 2 → Bool)) : Set (Fin 2 → Bool)) (1 / 1000) := by
+  refine ⟨by norm_num [Fintype.card_fun], isPCPP_longCodePcppTest _,
+    isPCPP_longCodePcppTest _⟩
+
+-- Exercise 7.15 (source correction and sharpness): `affineSubspaceBlrTest ⊤ 0` on `Fin 2` is a
+-- `3 / 4`-local tester for `{0}` and strictly fails every rate `lam > 3 / 4` (in particular `1`).
+open scoped Classical in
+example :
+    (affineSubspaceBlrTest (⊤ : Submodule Bool (Fin 2 → Bool)) 0).IsLocalTester
+        (affineSubspaceCharacters (⊤ : Submodule Bool (Fin 2 → Bool)) 0) (3 / 4) ∧
+      ¬(affineSubspaceBlrTest (⊤ : Submodule Bool (Fin 2 → Bool)) 0).IsLocalTester
+        (affineSubspaceCharacters (⊤ : Submodule Bool (Fin 2 → Bool)) 0) 1 :=
+  ⟨isLocalTester_affineSubspaceBlrTest _ 0,
+    not_isLocalTester_affineSubspaceBlrTest_of_gt_three_fourths (by norm_num)⟩
+
+-- Exercise 7.16: non-vacuous 3-query length-`2^2 = 4` Hadamard PCPP for the shifted affine
+-- subspace `![true, false] + ⊥ = {![true, false]}` on `Fin 2`.
+open scoped Classical in
+example :
+    Fintype.card (Fin 2 → Bool) = 4 ∧
+    (affineSubspacePcppTest (⊥ : Submodule Bool (Fin 2 → Bool)) ![true, false]).IsPCPP
+      (affineCoset (⊥ : Submodule Bool (Fin 2 → Bool)) ![true, false]) (1 / 16) :=
+  ⟨by norm_num [Fintype.card_fun],
+    isPCPP_affineSubspacePcppTest (⊥ : Submodule Bool (Fin 2 → Bool)) ![true, false]⟩
+
+end PCPPSystems
 
 section AxiomGuards
 
