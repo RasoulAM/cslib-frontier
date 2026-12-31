@@ -77,23 +77,24 @@ section Store
 
 /-- The words reserved for the header `freeWindowConstPrefix` that every literal window shares.
 It bounds that header when its two unary fields have length at most `wc` and its numbers and
-`rV + 2` start-row words have at most `wc + 1` bits
+at most `rV + 2` start-row words fit `wc + 1` bits
 (`freeWindowConstPrefix_length_le_diagonalPrefixBudget`). -/
 @[expose] def diagonalPrefixBudget (rV wc : ℕ) : ℕ :=
   2 * wc + 2 * wc + 12 * (wc + 1) + 9 + (rV + 2) * (4 * (wc + 1) + 2)
 
 /-- **Window prefix budget.** The header shared by every literal window fits in
-`diagonalPrefixBudget rV wc` words when `w ≤ wc`, the start row has `rV + 2` words, and every
-number of the header has at most `wc + 1` bits. -/
+`diagonalPrefixBudget rV wc` words when `w ≤ wc`, the start row has at most `rV + 2` words, and
+every number of the header fits `wc + 1` bits. -/
 theorem freeWindowConstPrefix_length_le_diagonalPrefixBudget {w n t pc adviceLen R sz wc rV : ℕ}
-    {row : List ℕ} (hw : w ≤ wc) (hrow : row.length = rV + 2) (hn : n.bits.length ≤ wc + 1)
-    (ht : t.bits.length ≤ wc + 1) (hpc : pc.bits.length ≤ wc + 1)
-    (hAdv : adviceLen.bits.length ≤ wc + 1) (hR : R.bits.length ≤ wc + 1)
-    (hSz : sz.bits.length ≤ wc + 1) (hRow : ∀ x ∈ row, x.bits.length ≤ wc + 1) :
+    {row : List ℕ} (hw : w ≤ wc) (hrow : row.length ≤ rV + 2) (hn : Fits (wc + 1) n)
+    (ht : Fits (wc + 1) t) (hpc : Fits (wc + 1) pc) (hAdv : Fits (wc + 1) adviceLen)
+    (hR : Fits (wc + 1) R) (hSz : Fits (wc + 1) sz) (hRow : ∀ x ∈ row, Fits (wc + 1) x) :
     (freeWindowConstPrefix w n t pc row adviceLen R sz wc).length ≤ diagonalPrefixBudget rV wc := by
-  refine (freeWindowConstPrefix_length_le w n t pc row adviceLen R sz wc (wc + 1) hn ht hpc hAdv hR
-    hSz hRow).trans ?_
-  rw [hrow]
+  have hb {a : ℕ} (ha : Fits (wc + 1) a) : a.bits.length ≤ wc + 1 :=
+    (Nat.size_eq_bits_len a).trans_le (Nat.size_le.mpr ha)
+  refine (freeWindowConstPrefix_length_le w n t pc row adviceLen R sz wc (wc + 1) (hb hn) (hb ht)
+    (hb hpc) (hb hAdv) (hb hR) (hb hSz) fun x hx => hb (hRow x hx)).trans ?_
+  have := Nat.mul_le_mul_right (4 * (wc + 1) + 2) hrow
   unfold diagonalPrefixBudget
   omega
 

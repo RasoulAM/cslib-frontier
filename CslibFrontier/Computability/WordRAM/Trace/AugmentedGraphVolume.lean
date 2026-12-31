@@ -36,6 +36,8 @@ fixed polynomial of the word width, plus a linear chunk overhead.
 * `exists_augmentedAllocation_word`: the processor words of the augmented graph times the
   processor width are at most the live-row bound times a fixed polynomial of the word width,
   plus a linear chunk overhead.
+* `checkerVertexCount_le_of_packedProcessorCount_le`: a packed count of at most `R`
+  at processor width `width ≥ 24` bounds the checker vertices by `R * width`.
 
 ## References
 
@@ -71,6 +73,14 @@ private theorem packedProcessorCount_volume {inputs outputs : ℕ}
   unfold packedProcessorCount
   rw [Nat.add_mul]
   linarith
+
+/-- A circuit whose packed count at processor width `width ≥ 24` is at most `R` has at most
+`R * width` checker vertices: each of its at most `R` checker words holds `width / 24` of them. -/
+theorem checkerVertexCount_le_of_packedProcessorCount_le {inputs outputs : ℕ}
+    {c : Circuit signature inputs outputs} {w width t R : ℕ} (hw : 24 ≤ width)
+    (h : packedProcessorCount c w width t ≤ R) : checkerVertexCount c ≤ R * width :=
+  (Nat.mul_comm (width / 24) R ▸ (ceilDiv_le_iff_le_mul (Nat.div_pos hw (by decide))).mp
+    ((Nat.le_add_right _ _).trans h)).trans (Nat.mul_le_mul_left _ (Nat.div_le_self _ _))
 
 /-- The input and output ports of one checked public clock are at most its live rows times a
 quadratic of any bound `z` on its `sizeWidth`. -/
