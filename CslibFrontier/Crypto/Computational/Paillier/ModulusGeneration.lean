@@ -702,10 +702,17 @@ theorem DCR.indcpaOn_nativePaillier (hDCR : DCR balancedModulusSetup) :
     INDCPAOptOn validMessages encNat nativeKeyGen encrypt := by
   have hneg : Negligible nativeModulusErr :=
     (show PolynomiallyBounded fun n => 6 * n ^ 2 + 6 * n + 2 by fun_prop).negligible_div_two_pow
-  rw [indcpaOptOn_iff_indcpaOn_orEmptyKeyGen validMessages_nil]
-  exact DCR.indcpaOn_of_closeTo (keyGen := orEmptyKeyGen nativeKeyGen)
-    (setup := balancedModulusSetup) (ε := nativeModulusErr)
-    closeTo_orEmptyKeyGen_nativeKeyGen_idealKeyGen hneg
-    mem_support_balancedModulusSetup_size hDCR
+  rw [indcpaOptOn_iff_indcpaOn_orEmptyKeyGen]
+  refine ⟨negligible_of_le hneg fun n => ?_,
+    DCR.indcpaOn_of_closeTo (keyGen := orEmptyKeyGen nativeKeyGen)
+      (setup := balancedModulusSetup) (ε := nativeModulusErr)
+      closeTo_orEmptyKeyGen_nativeKeyGen_idealKeyGen hneg
+      mem_support_balancedModulusSetup_size hDCR⟩
+  have hle : (ProbComp.eval (nativeKeyGen n)) none ≤ (nativeModulusErr n : ℝ≥0∞) := by
+    rw [← PMF.toOuterMeasure_apply_singleton]
+    refine (MeasureTheory.measure_mono ?_).trans (toOuterMeasure_nativeKeyGen_not_desc_le n)
+    rintro _ rfl ⟨_, _, _, h⟩
+    cases h
+  exact ENNReal.coe_le_coe.mp (ENNReal.coe_toNNReal_le_self.trans hle)
 
 end Cslib.Crypto.Paillier

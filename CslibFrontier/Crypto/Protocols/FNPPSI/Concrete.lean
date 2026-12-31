@@ -971,10 +971,10 @@ theorem fnpWordClientPrivate_native_of_dcrControlWithin {nX : ℕ → ℕ}
     (hneg : ∀ b : ControlProfile, PolynomiallyBounded b.profile → Negligible fun n => εDCR n b) :
     INDCPAOptOn (fnpValidClientSets nX) (encList encNat) Paillier.nativeKeyGen
       (fnpWordClientMsg nX) := by
-  rw [indcpaOptOn_iff_indcpaOn_orEmptyKeyGen (fnpValidClientSets_nil nX)]
-  exact INDCPAOn.fnpWordClientPrivate hnX
-    ((indcpaOptOn_iff_indcpaOn_orEmptyKeyGen Paillier.validMessages_nil).mp
-      (Paillier.DCR.indcpaOn_nativePaillier (Paillier.dcr_of_controlWithin hDCR hneg)))
+  have hpaillier := indcpaOptOn_iff_indcpaOn_orEmptyKeyGen.mp
+    (Paillier.DCR.indcpaOn_nativePaillier (Paillier.dcr_of_controlWithin hDCR hneg))
+  exact indcpaOptOn_iff_indcpaOn_orEmptyKeyGen.mpr
+    ⟨hpaillier.1, INDCPAOn.fnpWordClientPrivate hnX hpaillier.2⟩
 
 /-! ### Section 4: Client-privacy boundaries, sharpness, and concrete breaks -/
 
