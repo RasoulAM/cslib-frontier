@@ -5,10 +5,14 @@ Authors: Samuel Schlesinger
 -/
 
 import CslibFrontier.Computability.Complexity.Classes.BPP.KarpLipton
+import CslibFrontier.Computability.Complexity.Classes.Few
 import CslibFrontier.Computability.Complexity.Classes.Oracle.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.Oracle.PP
+import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.SPP.FewP
 import CslibFrontier.Computability.Complexity.Classes.ValiantVazirani.Collapse
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 
 /-! Structural corollaries of the class theorems: clients of the collapses on concrete encodings.
 -/
@@ -131,5 +135,33 @@ example : (Set.univ : Set (List Bool)) ∈ SPP encBits :=
 /-- A two-witness `FewP` certificate also places `Set.univ` in `SPP`. -/
 example : (Set.univ : Set (List Bool)) ∈ SPP encBits :=
   FewP_subset_SPP univ_mem_FewP_two
+
+/-! ### `Few ⊆ SPP` -/
+
+/-- The same `Few` witness has counts `0`, `1`, and `2` on words of lengths `0`, `1`, and `2`.
+Its predicate accepts the zero and upper-bound counts but rejects the intermediate count. -/
+example : {w : List Bool | w.length ≠ 1} ∈ SPP encBits := by
+  let f : List Bool → ℕ := fun w => min w.length 2
+  let V : List Bool × ℕ → Bool := fun x => decide (x.2 < 1) || decide (1 < x.2)
+  have hlen : ComputableInPolyTime (fun w : List Bool => w.length) encBits encUnary :=
+    Decoder.unary.computableInPolyTime
+  have hf : f ∈ SharpP encBits :=
+    mem_SharpP_of_polyTime (ComputableInPolyTime.unary_to_binary.comp
+      (ComputableInPolyTime.unary_min.comp (hlen.prod (.const 2))))
+  apply Few_subset_SPP
+  refine ⟨f, 2, V, hf, ?_, ?_, ?_⟩
+  · intro w
+    simpa only [f, Polynomial.eval_ofNat] using Nat.min_le_right w.length 2
+  · exact ComputableInPolyTime.bool_or'
+      (ComputableInPolyTime.binary_lt' (.snd encBits encNat) (.const 1))
+      (ComputableInPolyTime.binary_lt' (.const 1) (.snd encBits encNat))
+  · intro w
+    change w.length ≠ 1 ↔ V (w, min w.length 2) = true
+    simp only [V, Bool.or_eq_true, decide_eq_true_eq]
+    rcases le_or_gt w.length 2 with h | h
+    · rw [min_eq_left h]
+      omega
+    · rw [min_eq_right h.le]
+      omega
 
 end CslibFrontierTests.ClassCorollaries

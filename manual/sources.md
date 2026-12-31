@@ -5115,14 +5115,6 @@ The Lean theorems prove independent finite-domain decision versions with explici
 For `MVSTAT`, the Lean validity predicate `MVStatValid` takes a real-valued sample budget `t` (infinite tolerance for `t <= 0`) and agrees with the positive-budget variance tolerance, written `MVSTAT(t, L)`, while `mvstat_query_lower_bound_of_statDim` works on a finite domain with `L >= 1` rather than the `L >= 2` hypothesis of Theorems 3.4(1) and 7.6(1) and counts oracle calls via `ProbOracleComp.IsQueryBounded` (matching the call-count lower-bound theorems, whereas Definition 2.3 charges each query by the number of subsets in the query).
 Algorithms are modeled as `ProbOracleComp` programs with adaptive finite-uniform private coins (`unifFin`), so compared with finitely supported `PMF` mixtures of deterministic decision trees (whose finite `PMF` permitted arbitrary real weights), the finite-uniform evaluator yields rational acceptance for each fixed oracle while reply-dependent draws establish an expressiveness gain in a different direction across varying valid oracles, and the bound requires per-input success probability at least `2 / 3` against every fixed valid deterministic answer function (whereas Theorem 3.4 also gives a balanced hard-input guarantee).
 
-<a id="fennerfortnowkurtz1994"></a>
-## fennerfortnowkurtz1994
-
-Stephen A. Fenner, Lance J. Fortnow and Stuart A. Kurtz.
-"Gap-Definable Counting Classes."
-*Journal of Computer and System Sciences* 48(1), 116–148, 1994 (bibliography key `FennerFortnowKurtz1994`). https://doi.org/10.1016/S0022-0000(05)80024-8 . Bibliographic metadata checked via `references.bib` on 2026-12-07 UTC; the published journal PDF was not inspected firsthand on disk, so no internal theorem or section locators are asserted.
-Cited by [GapL.lean](../CslibFrontier/Computability/Complexity/Classes/LogSpace/GapL.lean) for the gap-definable counting framework adapted to logspace (`GapL` and `C=L`).
-
 <a id="fey04"></a>
 ## fey04
 

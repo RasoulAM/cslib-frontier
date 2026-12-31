@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.MacWilliamsGleasonAndMDS.MacWilliams
 import CslibFrontier.Foundations.Data.Code.MacWilliamsGleasonAndMDS.PlessAndDelsarte
+import CslibFrontier.Foundations.Data.Nat.Choose.Alternating
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
@@ -174,23 +175,6 @@ end MDSDuality
 
 /-! ### Closed-form MDS weight distribution -/
 
-private theorem sum_alternating_choose_mul_choose {s t : ℕ} (hts : t ≤ s) :
-    ∑ r ∈ Icc t s, (-1 : ℤ) ^ (r - t) * (s.choose r : ℤ) * (r.choose t : ℤ) =
-      if s = t then 1 else 0 := by
-  rw [← Ico_add_one_right_eq_Icc, sum_Ico_eq_sum_range, Nat.sub_add_comm hts]
-  have hterm (j : ℕ) :
-      (-1 : ℤ) ^ (t + j - t) * (s.choose (t + j) : ℤ) * ((t + j).choose t : ℤ) =
-        (s.choose t : ℤ) * ((-1 : ℤ) ^ j * ((s - t).choose j : ℤ)) := by
-    have hcm := Nat.choose_mul (n := s) (Nat.le_add_right t j)
-    rw [Nat.add_sub_cancel_left] at hcm ⊢
-    rw [mul_assoc, show (s.choose (t + j) : ℤ) * ((t + j).choose t : ℤ) =
-      (s.choose t : ℤ) * ((s - t).choose j : ℤ) by exact_mod_cast hcm]
-    ring
-  rw [sum_congr rfl fun j _ => hterm j, ← mul_sum, Int.alternating_sum_range_choose]
-  rcases eq_or_ne s t with rfl | hne
-  · simp
-  · simp [hne, Nat.sub_ne_zero_of_lt (lt_of_le_of_ne hts hne.symm)]
-
 private theorem mds_pascal_telescope (q : ℤ) (w' d : ℕ) :
     ∑ j ∈ range (d + 1), (-1 : ℤ) ^ j * ((w' + 1).choose j : ℤ) * (q ^ (d + 1 - j) - 1) =
       (q - 1) * ∑ j ∈ range (d + 1), (-1 : ℤ) ^ j * (w'.choose j : ℤ) * q ^ (d - j) := by
@@ -224,21 +208,9 @@ private theorem binomial_inversion_range {R : Type*} [CommRing R] {k t : ℕ}
       have := (mem_Icc.mp hr).2
       rw [← hmoment r (mem_range.mpr (by omega))]]
     sum_ring]
-  rw [sum_congr rfl fun s hs => congrArg (B s * ·) (show _ = if s = t then 1 else 0 by
-    by_cases hts : t ≤ s
-    · rw [← sum_subset (Icc_subset_Icc_right (Nat.le_sub_one_of_lt (mem_range.mp hs)))
-          fun r hr hnot => by
-            simp only [mem_Icc] at hr hnot
-            rw [Nat.choose_eq_zero_of_lt (by omega), Nat.cast_zero, mul_zero, zero_mul],
-        show (∑ r ∈ Icc t s, (-1 : R) ^ (r - t) * (s.choose r : R) * (r.choose t : R)) =
-            if s = t then 1 else 0 by
-          have h := congrArg (Int.castRingHom R) (sum_alternating_choose_mul_choose hts)
-          simpa only [map_sum, map_mul, map_pow, map_neg, map_one, map_zero, apply_ite,
-            Int.coe_castRingHom, Int.cast_natCast] using h]
-    · rw [ite_eq_right (by omega)]
-      exact sum_eq_zero fun r hr => by
-        have := (mem_Icc.mp hr).1
-        rw [Nat.choose_eq_zero_of_lt (by omega), Nat.cast_zero, mul_zero, zero_mul])]
+  rw [sum_congr rfl fun s hs => congrArg (B s * ·)
+    (Cslib.ForMathlib.sum_Icc_alternating_choose_mul_choose (R := R)
+      (Nat.le_sub_one_of_lt (mem_range.mp hs)) t)]
   simp [htk]
 
 /-- A specified triangular array of binomial moments uniquely determines the

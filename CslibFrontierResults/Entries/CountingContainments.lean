@@ -10,6 +10,7 @@ import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.Classes.BPP.Oracle
 import CslibFrontier.Computability.Complexity.Classes.BPPpath.ApproximateCounting
 import CslibFrontier.Computability.Complexity.Classes.BQP.Nondeterministic
+import CslibFrontier.Computability.Complexity.Classes.Few
 import CslibFrontier.Computability.Complexity.Classes.PostBQP
 import CslibFrontier.Computability.Complexity.Classes.QMA.Counting
 import CslibFrontier.Computability.Complexity.RealAlgebraic.ETRCounting
@@ -19,6 +20,20 @@ import CslibFrontier.Computability.Complexity.RealAlgebraic.TwoBlockCounting
 /-!
 # Counting characterizations and containments for encoded decision languages
 -/
+
+register_result "few-subset-spp" where
+  title := "Few is contained in SPP"
+  topic := "counting complexity"
+  sources := [
+    { paper := FennerFortnowKurtz1994, theorem := "Corollary 5.10",
+      locator := "July 12, 1992 author manuscript, p. 20; Definitions 2.4 and 5.1, pp. 7 and 16" }
+  ]
+  theorems := [Cslib.Complexity.Few_subset_SPP]
+  scope := "The source treats ordinary languages over words. Lean uses encoded languages, \
+    specializing to bit strings with the identity encoding. Verifier counts and their \
+    differences have existing native counting-machine characterizations. The deterministic \
+    predicate reads a binary count; the proof uses unary candidate indices and an \
+    alternating-binomial indicator in place of the source's product of two binomial coefficients."
 
 register_result "qma-subset-a0pp" where
   title := "QMA is contained in A₀PP"
