@@ -12,6 +12,7 @@ import CslibFrontier.Foundations.Probability.BinaryEntropy
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Entropy.Infinite
 import CslibFrontier.Probability.Entropy.Submodularity
+import CslibFrontier.Probability.LoomisWhitney
 import CslibFrontier.Probability.Shearer
 
 /-!
@@ -198,3 +199,42 @@ register_result "discrete-entropy-random-subset" where
   scope := "Entropy in bits can be infinite. For a finite vector, independent selection uses one \
     vector law for each subset. Conditional entropy is expanded as the average of the selected \
     marginal entropies. The infimum is the minimum for nonempty finite index types."
+
+register_result "discrete-han-chain" where
+  title := "Mean entropy of coordinate subsets is increasing and concave"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 1.7 and Remark 1.2 (uniform selection)",
+      locator := "CUP prepublication 2024-08-16, pp. 17–18 (PDF pp. 42–43), (1.15)–(1.17)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.meanRestrictionEntropy_le_succ,
+    Cslib.Probability.PMF.meanRestrictionEntropy_concave,
+    Cslib.Probability.PMF.mul_meanRestrictionEntropy_succ_le,
+    Cslib.Probability.PMF.extendedEntropy_mul_div_le_meanRestrictionEntropy
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked Theorem 1.7 and Remark 1.2 at \
+    commit 139c4d6725f2e0c672507069d94766cc59eb36b6 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25238#independent-source-check)."
+  scope := "Arbitrary discrete vectors with finitely many coordinates. Average entropy is in \
+    bits. The additive form of concavity allows infinite entropy. The per-coordinate bounds \
+    clear positive denominators for nonempty subsets and include the trivial zero-size case."
+
+register_result "discrete-projection-count" where
+  title := "Coordinate projection counts bound the size of a finite point set"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Remark 1.2 (three projections)",
+      locator := "CUP prepublication 2024-08-16, p. 18 (PDF p. 43)" }
+  ]
+  theorems := [
+    Cslib.Finset.card_pow_le_prod_card_image_restrict_erase
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 verified the projection bound at commit \
+    139c4d6725f2e0c672507069d94766cc59eb36b6 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25238#projections)."
+  scope := "Deleting each coordinate in turn gives the three coordinate planes in dimension \
+    three. The theorem works for any dimension at least two and arbitrary coordinate types, \
+    including the real numbers. Only the set of points must be finite."

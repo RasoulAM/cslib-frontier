@@ -39,10 +39,12 @@ open Finset
 
 namespace Cslib.Finset
 
-variable {ι : Type*} {α : ι → Type*} [∀ i, Finite (α i)]
+variable {ι : Type*} {α : ι → Type*}
 
 /-- **Discrete Loomis–Whitney inequality**: a finite set of tuples with `n ≥ 2` coordinates has
-`|A| ^ (n - 1) ≤ ∏ i, |π_i(A)|`, where `π_i` deletes the `i`-th coordinate. -/
+`|A| ^ (n - 1) ≤ ∏ i, |π_i(A)|`, where `π_i` deletes the `i`-th coordinate.
+The coordinate types can be infinite, including real coordinates in dimension three as in
+[PolyanskiyWu2025], Remark 1.2 (p. 18). -/
 theorem card_pow_le_prod_card_image_restrict_erase [Fintype ι] [DecidableEq ι]
     [∀ i, DecidableEq (α i)] (hι : 2 ≤ Fintype.card ι) (A : Finset (∀ i, α i)) :
     #A ^ (Fintype.card ι - 1) ≤ ∏ i, #(A.image (univ.erase i).restrict) := by
