@@ -137,14 +137,10 @@ theorem interactionEnergy_le_of_bound [Nonempty ι] {g : ℝ → ℝ} {M : ℝ}
     interactionEnergy g x ≤ M / 2 := by
   have hNpos : (0 : ℝ) < Fintype.card ι := Nat.cast_pos.mpr Fintype.card_pos
   rw [interactionEnergy_def]
-  have hmem (i j : ι) : ⟪x i, x j⟫ ∈ Icc (-1 : ℝ) 1 := by
-    rw [mem_Icc, ← abs_le]
-    calc |⟪x i, x j⟫| ≤ ‖x i‖ * ‖x j‖ := abs_real_inner_le_norm _ _
-      _ = 1 := by rw [hx i, hx j, mul_one]
   calc (2 * (Fintype.card ι : ℝ) ^ 2)⁻¹ * ∑ i : ι, ∑ j : ι, g ⟪x i, x j⟫
       ≤ (2 * (Fintype.card ι : ℝ) ^ 2)⁻¹ * ∑ _i : ι, ∑ _j : ι, M := by
         gcongr with i _ j _
-        exact hg _ (hmem i j)
+        exact hg _ (real_inner_mem_Icc_of_norm_eq_one (hx i) (hx j))
     _ = M / 2 := by
         simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
         field_simp [hNpos.ne']
@@ -247,9 +243,8 @@ theorem saPartition_ge (β : ℝ) {x : ι → E} (hx : ∀ j, ‖x j‖ = 1) (i 
         simp [Finset.sum_const, nsmul_eq_mul]
     _ ≤ ∑ j : ι, Real.exp (β * ⟪x i, x j⟫) := by
         gcongr with j _
-        have hin : |⟪x i, x j⟫| ≤ 1 := by
-          calc |⟪x i, x j⟫| ≤ ‖x i‖ * ‖x j‖ := abs_real_inner_le_norm _ _
-            _ = 1 := by rw [hx i, hx j, mul_one]
+        have hin : |⟪x i, x j⟫| ≤ 1 :=
+          abs_le.mpr (real_inner_mem_Icc_of_norm_eq_one (hx i) (hx j))
         have habs : |β * ⟪x i, x j⟫| ≤ |β| := by
           rw [abs_mul]
           nlinarith [abs_nonneg β]
@@ -261,9 +256,8 @@ theorem saPartition_le (β : ℝ) {x : ι → E} (hx : ∀ j, ‖x j‖ = 1) (i 
   rw [saPartition_def]
   calc ∑ j : ι, Real.exp (β * ⟪x i, x j⟫) ≤ ∑ _j : ι, Real.exp |β| := by
         gcongr with j _
-        have hin : |⟪x i, x j⟫| ≤ 1 := by
-          calc |⟪x i, x j⟫| ≤ ‖x i‖ * ‖x j‖ := abs_real_inner_le_norm _ _
-            _ = 1 := by rw [hx i, hx j, mul_one]
+        have hin : |⟪x i, x j⟫| ≤ 1 :=
+          abs_le.mpr (real_inner_mem_Icc_of_norm_eq_one (hx i) (hx j))
         have habs : |β * ⟪x i, x j⟫| ≤ |β| := by
           rw [abs_mul]
           nlinarith [abs_nonneg β]
