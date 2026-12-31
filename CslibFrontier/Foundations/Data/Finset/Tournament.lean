@@ -9,13 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Data.Finset.Card
-import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import CslibFrontier.Foundations.Data.Finset.SumAveraging
 import Mathlib.Algebra.Group.Action.Defs
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Combinatorics.Enumerative.DoubleCounting
-import Mathlib.Data.Finset.Max
 
 /-!
 # Kings and dominating sets of tournaments
@@ -68,10 +64,8 @@ theorem exists_forall_rel_comp_of_total {α : Type*} (T : Finset α) (R : α →
     exact mem_filter.2 ⟨hzT, (htot z hzT x hx).resolve_right fun hxz =>
       hnone ⟨z, hzT, hxz, hzy⟩⟩
   have hxx : x ∈ covered x := mem_filter.2 ⟨hx, (htot x hx x hx).elim id id⟩
-  have hstrict : covered y ⊂ covered x := by
-    refine _root_.Finset.ssubset_iff_subset_ne.2 ⟨hsub, fun heq => ?_⟩
-    have hx' : x ∈ covered y := heq.symm ▸ hxx
-    exact hxy (mem_filter.1 hx').2
+  have hstrict : covered y ⊂ covered x :=
+    (_root_.Finset.ssubset_iff_of_subset hsub).2 ⟨x, hxx, fun hx' => hxy (mem_filter.1 hx').2⟩
   exact (hmax x hx).not_gt (card_lt_card hstrict)
 
 end Cslib.ForMathlib.Finset

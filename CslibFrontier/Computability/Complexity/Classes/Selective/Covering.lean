@@ -7,7 +7,8 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Classes.Selective
+public import CslibFrontier.Init
+public import Mathlib.Data.Set.Defs
 
 /-!
 # Covering relations of Boolean selectors
