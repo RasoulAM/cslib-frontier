@@ -29,8 +29,10 @@ Use `PlanarThreeSATThree.modelWitness_iff` to build or unpack a target witness.
 
 ## Main results
 
-* `modelWitness_ofPlanarWitness`: every valid compiled word reads back to a source model word.
-* `computableInPolyTime_ofPlanarWitness`: readback is polynomial-time on the native multitape TM.
+* `PlanarThreeSATThree.modelWitness_ofPlanarWitness`: every valid compiled word reads back to a
+  source model word.
+* `PlanarThreeSATThree.computableInPolyTime_ofPlanarWitness`: readback is polynomial-time on the
+  native multitape TM.
 * `searchReducible_ThreeSAT_PlanarThreeSATThree`: the actual planar compiler and readback give
   a search reduction to canonical words for planar 3SAT with at most three occurrences.
 
@@ -83,10 +85,12 @@ theorem PlanarThreeSATThree.searchDomain_modelWitness :
     exact ⟨w, hw, hc, hd⟩
 
 /-- Read one bit per occurring variable of the original CNF from a compiled canonical word. -/
-def ofPlanarWitness (x : CNF ℕ × List Bool) : List Bool :=
+def PlanarThreeSATThree.ofPlanarWitness (x : CNF ℕ × List Bool) : List Bool :=
   let ψ := toThreeSATThree x.1
   let τ := readAssignment (rawFormula ψ).distinctVars x.2
   x.1.distinctVars.map (restrictCopies x.1 fun o => sourceValue ψ τ (numberCopy o))
+
+open PlanarThreeSATThree (ofPlanarWitness)
 
 private theorem toPlanarThreeSAT_eq_compact (φ : CNF ℕ) :
     toPlanarThreeSAT φ = (rawFormula (toThreeSATThree φ)).compact := by
@@ -106,7 +110,7 @@ private theorem eval_readAssignment_compact {V : Type} [DecidableEq V]
 
 /-- Every canonical model word of the compiled formula reads back to a canonical source word,
 with no input width hypothesis required. -/
-theorem modelWitness_ofPlanarWitness {φ : CNF ℕ} {w : List Bool}
+theorem PlanarThreeSATThree.modelWitness_ofPlanarWitness {φ : CNF ℕ} {w : List Bool}
     (h : ThreeSAT.modelWitness (toPlanarThreeSAT φ) w) :
     ThreeSAT.modelWitness φ (ofPlanarWitness (φ, w)) := by
   let ψ := toThreeSATThree φ
@@ -145,7 +149,7 @@ private theorem computableInPolyTime_sourceValueWord {A : Type}
     exact (SAT.PlanarCompile.computable_layoutCenter.comp hi).prod (.const (Sum.inl (0, 0)))
 
 /-- Canonical word readback runs in native polynomial time, including on malformed words. -/
-theorem computableInPolyTime_ofPlanarWitness :
+theorem PlanarThreeSATThree.computableInPolyTime_ofPlanarWitness :
     ComputableInPolyTime ofPlanarWitness (encProd encCNF encBits) encBits := by
   unfold ofPlanarWitness
   refine ComputableInPolyTime.mapToBitsWithInput
@@ -160,8 +164,9 @@ planar 3SAT search with at most three occurrences per variable. -/
 theorem searchReducible_ThreeSAT_PlanarThreeSATThree :
     SearchReducible encCNF encCNF ThreeSAT.modelWitness PlanarThreeSATThree.modelWitness := by
   refine ⟨toPlanarThreeSAT, ofPlanarWitness, computableInPolyTime_toPlanarThreeSAT,
-    computableInPolyTime_ofPlanarWitness, ?_, fun _ _ h =>
-      modelWitness_ofPlanarWitness (PlanarThreeSATThree.modelWitness_iff.mp h).1⟩
+    PlanarThreeSATThree.computableInPolyTime_ofPlanarWitness, ?_, fun _ _ h =>
+      PlanarThreeSATThree.modelWitness_ofPlanarWitness
+        (PlanarThreeSATThree.modelWitness_iff.mp h).1⟩
   intro φ h
   rw [ThreeSAT.searchDomain_modelWitness] at h
   rw [PlanarThreeSATThree.searchDomain_modelWitness]
@@ -197,7 +202,8 @@ private theorem exists_readback_of_agree {φ : CNF ℕ} {σ ρ : ℕ → Bool}
   unfold ofPlanarWitness
   apply List.map_congr_left
   intro v hv
-  obtain ⟨o, ho, hfirst, hvar⟩ := ThreeSATThree.firstCopy (CNF.mem_distinctVars.mp hv)
+  obtain ⟨o, ho, hfirst, hvar⟩ :=
+    ThreeSATThree.exists_find?_copy_eq_some (CNF.mem_distinctVars.mp hv)
   have hn : numberCopy o ∈ ψ.vars := by
     simp only [ψ, ThreeSATThree.toThreeSATThree_eq_relabel hw, CNF.vars_relabel]
     exact List.mem_map.mpr ⟨o, ThreeSATThree.mem_copy_iff.mpr ho, rfl⟩
@@ -244,6 +250,6 @@ private example :
   refine ⟨⟨fun _ => false, by decide⟩, ?_⟩
   rintro ⟨w, hw⟩
   have h : (φ.all fun c => decide (c.length ≤ 3)) = false := by decide
-  exact Bool.noConfusion (h.symm.trans (modelWitness_ofPlanarWitness hw.1).1)
+  exact Bool.noConfusion (h.symm.trans (PlanarThreeSATThree.modelWitness_ofPlanarWitness hw.1).1)
 
 end Cslib.Complexity

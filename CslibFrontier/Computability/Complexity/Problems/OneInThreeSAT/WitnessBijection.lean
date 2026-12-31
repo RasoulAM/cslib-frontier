@@ -70,7 +70,7 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM
 open SAT (readAssignment readAssignment_map computableInPolyTime_readAssignment)
-open ThreeSATThree (firstCopy mem_copy_iff restrictCopies restrictCopies_eq
+open ThreeSATThree (exists_find?_copy_eq_some mem_copy_iff restrictCopies restrictCopies_eq
   toThreeSATThree_eq_relabel)
 
 private theorem map_readAssignment {V : Type} [DecidableEq V] {vars : List V} (hv : vars.Nodup)
@@ -234,7 +234,7 @@ private theorem ofPositive_toPositive {φ : CNF ℕ} {w : List Bool}
     ofPositiveWitness (φ, toPositiveWitness (φ, w)) = φ.distinctVars.map σ := by
       apply List.map_congr_left
       intro v hv
-      obtain ⟨o, ho, hfind, he⟩ := firstCopy (CNF.mem_distinctVars.mp hv)
+      obtain ⟨o, ho, hfind, he⟩ := exists_find?_copy_eq_some (CNF.mem_distinctVars.mp hv)
       simp only [restrictRaw, restrictCopies, hfind, Option.elim, toPositiveWitness]
       rw [readAssignment_map τ (CNF.mem_distinctVars.mpr (mem_raw_of_mem_copy h.1 ho))]
       change readCopy φ σ (ThreeSATThree.numberCopy o) = σ v

@@ -41,8 +41,8 @@ theorem toThreeSATThree_eq_relabel {φ : CNF ℕ}
     toThreeSATThree φ = φ.toThreeOccurrence.relabel numberCopy := by
   simp only [toThreeSATThree, ite_eq_left hw]
 
-/-- Find the first copy of an occurring original variable. -/
-theorem firstCopy {φ : CNF ℕ} {v : ℕ} (hv : v ∈ φ.vars) :
+/-- The first-occurrence search returns a matching copy of an occurring original variable. -/
+theorem exists_find?_copy_eq_some {φ : CNF ℕ} {v : ℕ} (hv : v ∈ φ.vars) :
     ∃ o ∈ φ.occurrenceClauses.vars,
       (φ.occurrenceClauses.vars.find? fun p => p.1 == v) = some o ∧ o.1 = v := by
   apply List.find?_of_mem_map
@@ -65,7 +65,7 @@ theorem restrictCopies_eq {φ : CNF ℕ} {τ : (ℕ × ℕ × ℕ) → Bool}
   have hv : o.1 ∈ φ.vars := by
     rw [← CNF.map_fst_vars_occurrenceClauses]
     exact List.mem_map.2 ⟨o, ho, rfl⟩
-  obtain ⟨p, hp, hfind, he⟩ := firstCopy hv
+  obtain ⟨p, hp, hfind, he⟩ := exists_find?_copy_eq_some hv
   simpa only [restrictCopies, hfind, Option.elim] using
     CNF.copies_agree hτ hp ho he
 
@@ -81,7 +81,7 @@ theorem eval_restrictCopies {φ : CNF ℕ} {τ : (ℕ × ℕ × ℕ) → Bool}
 abbrev encCopy := encProd encNat (encProd encUnary encUnary)
 
 /-- The list searched by copy readback is produced in polynomial time. -/
-theorem computableInPolyTime_copyVars :
+private theorem computableInPolyTime_copyVars :
     ComputableInPolyTime (fun φ : CNF ℕ => φ.occurrenceClauses.vars) encCNF (encList encCopy) :=
   (CNF.computableInPolyTime_vars encCopy).comp (CNF.computableInPolyTime_occurrenceClauses encNat)
 

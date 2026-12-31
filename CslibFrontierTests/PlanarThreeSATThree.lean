@@ -49,7 +49,7 @@ example : (toPlanarThreeSAT [[(7, false)]]).Satisfiable := by
   apply (satisfiable_toPlanarThreeSAT_iff _).2
   exact ⟨by decide, ⟨fun _ => false, rfl⟩⟩
 
-example : ThreeSAT.modelWitness [] (ofPlanarWitness ([], [])) := by
+example : ThreeSAT.modelWitness [] (PlanarThreeSATThree.ofPlanarWitness ([], [])) := by
   have hFormula : toPlanarThreeSAT ([] : CNF ℕ) = [] := by decide +kernel
   have hWord : PlanarThreeSATThree.modelWitness (toPlanarThreeSAT []) [] := by
     refine PlanarThreeSATThree.modelWitness_iff.mpr ⟨?_, ?_, _,
@@ -57,7 +57,8 @@ example : ThreeSAT.modelWitness [] (ofPlanarWitness ([], [])) := by
     · rw [hFormula]
       exact ⟨rfl, rfl, rfl⟩
     · simp [hFormula, CNF.vars]
-  exact modelWitness_ofPlanarWitness (PlanarThreeSATThree.modelWitness_iff.mp hWord).1
+  exact PlanarThreeSATThree.modelWitness_ofPlanarWitness
+    (PlanarThreeSATThree.modelWitness_iff.mp hWord).1
 
 -- The model-word readback fixture has a genuine crossing after occurrence splitting.
 set_option linter.hashCommand false in
