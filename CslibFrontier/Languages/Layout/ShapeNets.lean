@@ -22,34 +22,40 @@ Two relations between shapes enter, one per direction:
 * **touch**, any contact (for rectangles: a shared point, a corner included). Shapes that touch
   might be connected, so they must not carry different nets: **no short**
   (`Cslib.Layout.NoShort`), checked with the generous relation.
-* **link**, a contact that certainly conducts (for rectangles: a shared edge of positive length,
-  or an overlap). Every net must be connected by links: **no open**
-  (`Cslib.Layout.connCheck`): in the order of the list, every shape whose label occurred before
-  links to an earlier shape with that label, so each label's shapes are grown shape by shape.
+* **link**, a contact that certainly conducts (for rectangles on the same layer: a shared edge of
+  positive length or an overlap, `Cslib.Layout.Rect.joins`; across different layers such as a cut
+  layer and a conducting layer: a positive-area overlap, `Cslib.Layout.Rect.overlaps`, leaving full
+  via enclosure to DRC). Every net must be connected by links: **no open**, checked either in list
+  order (`Cslib.Layout.connCheck`, where each shape whose label occurred before links to an earlier
+  shape with that label) or independently of list order (`Cslib.Layout.allNetsConnected`, by
+  breadth-first reachability within each net).
 
 When every link is a touch, the two checks make the labels exactly the components of the link
 relation, and also exactly the components of the touch relation
-(`Cslib.Layout.label_eq_iff_touchConnected`): a corner-only contact can neither join two nets
-nor be the only connection inside one. For rectangles on layers, the relations are
-`Cslib.Layout.LayerRect.contact` and `Cslib.Layout.LayerRect.link`: the rectangles touch
-(`Cslib.Layout.Rect.touches`) or join (`Cslib.Layout.Rect.joins`) on integer coordinates, and
-the layer stack joins their layers (the same conducting layer, or a cut layer and a layer it
-connects).
+(`Cslib.Layout.label_eq_iff_touchConnected`): a corner-only contact (or an edge-only contact across
+different layers) can neither join two nets nor be the only connection inside one. For rectangles
+on layers, the relations are `Cslib.Layout.LayerRect.contact` and `Cslib.Layout.LayerRect.link`:
+the rectangles touch (`Cslib.Layout.Rect.touches`), join on the same layer
+(`Cslib.Layout.Rect.joins`), or overlap across layers (`Cslib.Layout.Rect.overlaps`) on integer
+coordinates, and the layer stack joins their layers (the same conducting layer, or a cut layer and
+a layer it connects).
 
 ## Main definitions
 
 * `Cslib.Layout.Rect`, `Cslib.Layout.Rect.Mem`, `Cslib.Layout.Rect.touches`,
-  `Cslib.Layout.Rect.joins`: closed axis-aligned rectangles, their points, any contact, and
-  contact along a positive length.
+  `Cslib.Layout.Rect.joins`, `Cslib.Layout.Rect.overlaps`: closed axis-aligned rectangles, their
+  points, any contact, contact along a positive length, and positive-area overlap.
 * `Cslib.Layout.LayerRect`, `Cslib.Layout.LayerRect.contact`, `Cslib.Layout.LayerRect.link`:
   rectangles on layers and the two contact relations for a layer stack.
-* `Cslib.Layout.NoShort`, `Cslib.Layout.connCheck`: the two checks.
+* `Cslib.Layout.NoShort`, `Cslib.Layout.connCheck`, `Cslib.Layout.allNetsConnected`: the no-short
+  and no-open checks.
 * `Cslib.Layout.Linked`: contact between two labelled shapes of a list.
 
 ## Main results
 
-* `Cslib.Layout.label_eq_iff_connected`, `Cslib.Layout.label_eq_iff_touchConnected`: under
-  both checks, equal labels mean connected by links, and by touches.
+* `Cslib.Layout.label_eq_iff_connected`, `Cslib.Layout.label_eq_iff_touchConnected`,
+  `Cslib.Layout.label_eq_iff_connected_of_allNetsConnected`: under both checks, equal labels mean
+  connected by links, and by touches.
 * `Cslib.Layout.Rect.touches_iff`, `Cslib.Layout.Rect.joins_iff`: rectangles touch when they
   share a point, and join when they share two different points.
 * `Cslib.Layout.noShort_of_sweep`: soundness of the no-short check by a sweep over shapes
@@ -83,7 +89,8 @@ earlier shape with its label. `seen` holds the shapes already checked. -/
 def connCheck : List (α × Nat) → List (α × Nat) → Bool
   | _, [] => true
   | seen, x :: rest =>
-    (seen.all (fun y => y.2 != x.2) || seen.any (fun y => y.2 == x.2 && adj y.1 x.1)) &&
+    (seen.all (fun y => y.2 != x.2) ||
+      seen.any (fun y => y.2 == x.2 && (adj y.1 x.1 || adj x.1 y.1))) &&
       connCheck (seen ++ [x]) rest
 
 variable {adj}
@@ -129,7 +136,7 @@ private theorem connected_of_connCheck {ls : List (α × Nat)} :
       · exact absurd hax (hnew a ha)
       · have hyl : y ∈ ls := hsub y (by simp [hy])
         have hxl : x ∈ ls := hsub x (by simp)
-        exact .tail (hI a ha y hy (hax.trans hyx.symm)) ⟨hyl, hxl, .inl hadj⟩
+        exact .tail (hI a ha y hy (hax.trans hyx.symm)) ⟨hyl, hxl, hadj⟩
     have hI' : ∀ a ∈ seen ++ [x], ∀ b ∈ seen ++ [x], a.2 = b.2 →
         Relation.ReflTransGen (Linked adj ls) a b := by
       intro a ha b hb hab
@@ -173,6 +180,129 @@ theorem label_eq_iff_touchConnected {touch link : α → α → Bool}
     p.2 = q.2 ↔ Relation.ReflTransGen (Linked touch ls) p q :=
   ⟨fun h => connected_mono hlt ((label_eq_iff_connected hlt hs hc hp hq).1 h),
     label_eq_of_connected hs⟩
+
+/-- Breadth-first expansion of one net's shapes from `reached` into `rem` under symmetric `adj`,
+bounded by `fuel` steps. -/
+def reachStep (adj : α → α → Bool) :
+    Nat → List (α × Nat) → List (α × Nat) → Bool
+  | _, _, [] => true
+  | 0, _, _ :: _ => false
+  | fuel + 1, reached, rem =>
+    let (found, still) := rem.partition fun y =>
+      reached.any fun x => adj x.1 y.1 || adj y.1 x.1
+    if found.isEmpty then false
+    else reachStep adj fuel (found ++ reached) still
+
+/-- Check connectivity of every distinct net appearing in `rest` (skipping labels in `seen`)
+within `ls`. -/
+def allNetsConnectedAux (adj : α → α → Bool) (ls : List (α × Nat)) :
+    List Nat → List (α × Nat) → Bool
+  | _, [] => true
+  | seen, x :: rest =>
+    if seen.contains x.2 then allNetsConnectedAux adj ls seen rest
+    else
+      let net := ls.filter (·.2 == x.2)
+      (match net with
+        | [] => true
+        | seed :: more => reachStep adj more.length [seed] more) &&
+        allNetsConnectedAux adj ls (x.2 :: seen) rest
+
+/-- **Order-independent no open**: every net appearing in `ls` forms a single connected component
+under symmetric `adj`, regardless of the order of shapes in `ls`. -/
+def allNetsConnected (adj : α → α → Bool) (ls : List (α × Nat)) : Bool :=
+  allNetsConnectedAux adj ls [] ls
+
+private theorem connected_of_reachStep {ls : List (α × Nat)} :
+    ∀ (fuel : Nat) (reached rem : List (α × Nat)),
+      reachStep adj fuel reached rem = true →
+      (∀ x ∈ reached ++ rem, x ∈ ls) →
+      (∀ a ∈ reached, ∀ b ∈ reached, Relation.ReflTransGen (Linked adj ls) a b) →
+      ∀ a ∈ reached ++ rem, ∀ b ∈ reached ++ rem,
+        Relation.ReflTransGen (Linked adj ls) a b
+  | _, reached, [], _, _, hI => by simpa using hI
+  | 0, _, _ :: _, hc, _, _ => by simp [reachStep] at hc
+  | fuel + 1, reached, x :: rest, hc, hsub, hI => by
+    simp only [reachStep] at hc
+    split at hc
+    · cases hc
+    · set p := fun y : α × Nat => reached.any fun z => adj z.1 y.1 || adj y.1 z.1
+      set found := ((x :: rest).partition p).1
+      set still := ((x :: rest).partition p).2
+      have hreach : ∀ a ∈ found ++ reached, ∃ z ∈ reached,
+          Relation.ReflTransGen (Linked adj ls) a z := by
+        intro a ha
+        rcases List.mem_append.1 ha with ha | ha
+        · simp only [found, List.partition_eq_filter_filter, List.mem_filter, p,
+            List.any_eq_true, Bool.or_eq_true] at ha
+          obtain ⟨hm, z, hz, hadj⟩ := ha
+          exact ⟨z, hz, .single ⟨hsub a (by simp [hm]), hsub z (by simp [hz]), hadj.symm⟩⟩
+        · exact ⟨a, ha, .refl⟩
+      have hI' : ∀ a ∈ found ++ reached, ∀ b ∈ found ++ reached,
+          Relation.ReflTransGen (Linked adj ls) a b := fun a ha b hb => by
+        obtain ⟨za, hza, h1⟩ := hreach a ha
+        obtain ⟨zb, hzb, h2⟩ := hreach b hb
+        exact h1.trans ((hI za hza zb hzb).trans (rtg_symm h2))
+      have hsub' : ∀ y ∈ (found ++ reached) ++ still, y ∈ ls := fun y hy => by
+        have : y ∈ reached ++ x :: rest := by
+          simp only [found, still, List.partition_eq_filter_filter, List.mem_append,
+            List.mem_filter] at hy ⊢
+          grind
+        exact hsub y this
+      have hrec := connected_of_reachStep fuel (found ++ reached) still hc hsub' hI'
+      have hmem : ∀ y ∈ reached ++ x :: rest, y ∈ (found ++ reached) ++ still := fun y hy => by
+        simp only [found, still, List.partition_eq_filter_filter, List.mem_append,
+          List.mem_filter] at hy ⊢
+        grind
+      exact fun a ha b hb => hrec a (hmem a ha) b (hmem b hb)
+
+private theorem connected_of_allNetsConnectedAux {ls : List (α × Nat)} :
+    ∀ (seen : List Nat) (rest : List (α × Nat)),
+      allNetsConnectedAux adj ls seen rest = true →
+      (∀ n ∈ seen, ∀ a ∈ ls, ∀ b ∈ ls, a.2 = n → b.2 = n →
+        Relation.ReflTransGen (Linked adj ls) a b) →
+      ∀ x ∈ rest, ∀ a ∈ ls, ∀ b ∈ ls, a.2 = x.2 → b.2 = x.2 →
+        Relation.ReflTransGen (Linked adj ls) a b
+  | _, [], _, _, _, hx, _, _, _, _, _, _ => by cases hx
+  | seen, x :: rest, hc, hseen, y, hy, a, ha, b, hb, hax, hbx => by
+    simp only [allNetsConnectedAux] at hc
+    split_ifs at hc with hs
+    · rcases List.mem_cons.1 hy with hyx | hy'
+      · exact hseen x.2 (List.contains_iff_mem.1 hs) a ha b hb (hax.trans (congrArg Prod.snd hyx))
+          (hbx.trans (congrArg Prod.snd hyx))
+      · exact connected_of_allNetsConnectedAux seen rest hc hseen y hy' a ha b hb hax hbx
+    · simp only [Bool.and_eq_true] at hc
+      have hnet : ∀ u ∈ ls, ∀ v ∈ ls, u.2 = x.2 → v.2 = x.2 →
+          Relation.ReflTransGen (Linked adj ls) u v := fun u hu v hv hux hvx => by
+        have huf : u ∈ ls.filter (·.2 == x.2) := List.mem_filter.2 ⟨hu, beq_iff_eq.2 hux⟩
+        have hvf : v ∈ ls.filter (·.2 == x.2) := List.mem_filter.2 ⟨hv, beq_iff_eq.2 hvx⟩
+        cases hfilt : ls.filter (·.2 == x.2) with
+        | nil => simp [hfilt] at huf
+        | cons seed more =>
+          rw [hfilt] at hc huf hvf
+          exact connected_of_reachStep more.length [seed] more hc.1
+            (fun z hz => by
+              have hzf : z ∈ ls.filter (·.2 == x.2) := by simpa [hfilt] using hz
+              exact (List.mem_filter.1 hzf).1)
+            (fun _ h1 _ h2 => by grind) u huf v hvf
+      rcases List.mem_cons.1 hy with hyx | hy'
+      · exact hnet a ha b hb (hax.trans (congrArg Prod.snd hyx))
+          (hbx.trans (congrArg Prod.snd hyx))
+      · exact connected_of_allNetsConnectedAux (x.2 :: seen) rest hc.2
+          (fun n hn => match List.mem_cons.1 hn with
+            | .inl hnx => hnx ▸ hnet
+            | .inr hn' => hseen n hn')
+          y hy' a ha b hb hax hbx
+
+/-- **Order-independent checked labels are the connected components**: if every link is a touch,
+no two touching shapes carry different labels and every net passes `allNetsConnected`, then two
+shapes of the list carry the same label exactly when a chain of links joins them. -/
+theorem label_eq_iff_connected_of_allNetsConnected {touch link : α → α → Bool}
+    (hlt : ∀ a b, link a b = true → touch a b = true) {ls : List (α × Nat)}
+    (hs : NoShort touch ls) (hc : allNetsConnected link ls = true) {p q : α × Nat}
+    (hp : p ∈ ls) (hq : q ∈ ls) :
+    p.2 = q.2 ↔ Relation.ReflTransGen (Linked link ls) p q :=
+  ⟨fun h => connected_of_allNetsConnectedAux [] ls hc (by simp) p hp p hp q hq rfl h.symm,
+    fun h => label_eq_of_connected hs (connected_mono hlt h)⟩
 
 end Generic
 
@@ -248,6 +378,17 @@ theorem Rect.touches_of_joins {r s : Rect} (h : r.joins s = true) : r.touches s 
   simp only [Rect.joins, Bool.and_eq_true] at h
   exact h.1
 
+/-- Two closed rectangles overlap with positive area: their intersection has positive width and
+positive height (so an edge-only or corner-only abutment does not count, and an inverted rectangle
+overlaps nothing). -/
+def Rect.overlaps (r s : Rect) : Bool :=
+  decide (max r.x0 s.x0 < min r.x1 s.x1 ∧ max r.y0 s.y0 < min r.y1 s.y1)
+
+/-- An overlap is a touch. -/
+theorem Rect.touches_of_overlaps {r s : Rect} (h : r.overlaps s = true) : r.touches s = true := by
+  simp only [Rect.overlaps, Rect.touches, decide_eq_true_eq, max_lt_iff, lt_min_iff] at h ⊢
+  omega
+
 /-- A rectangle on a layer (the layer is a number, as in GDSII). -/
 structure LayerRect where
   /-- The layer. -/
@@ -261,16 +402,22 @@ layers. -/
 def LayerRect.contact (join : Nat → Nat → Bool) (a b : LayerRect) : Bool :=
   join a.layer b.layer && a.box.touches b.box
 
-/-- Conducting contact between rectangles on layers: they join along a positive length and the
-layer stack `join` joins their layers. -/
+/-- Conducting contact between rectangles on layers: the layer stack `join` joins their layers,
+and rectangles on the same layer join along a positive length (`Cslib.Layout.Rect.joins`) while
+rectangles on different layers (such as a cut/via and a conducting layer) overlap with positive
+area (`Cslib.Layout.Rect.overlaps`). Full via enclosure rules are left to DRC. -/
 def LayerRect.link (join : Nat → Nat → Bool) (a b : LayerRect) : Bool :=
-  join a.layer b.layer && a.box.joins b.box
+  join a.layer b.layer &&
+    if a.layer == b.layer then a.box.joins b.box else a.box.overlaps b.box
 
 /-- A conducting contact is a contact. -/
 theorem LayerRect.contact_of_link {join : Nat → Nat → Bool} {a b : LayerRect}
     (h : LayerRect.link join a b = true) : LayerRect.contact join a b = true := by
   simp only [LayerRect.link, LayerRect.contact, Bool.and_eq_true] at h ⊢
-  exact ⟨h.1, Rect.touches_of_joins h.2⟩
+  refine ⟨h.1, ?_⟩
+  split_ifs at h with hlayer
+  · exact Rect.touches_of_joins h.2
+  · exact Rect.touches_of_overlaps h.2
 
 /-! ### The no-short check by a sweep -/
 
@@ -388,6 +535,27 @@ private example :
       (Rect.touches ⟨1, 0, 1, 0⟩ ⟨0, 0, 2, 2⟩ = true ∧
         Rect.joins ⟨1, 0, 1, 0⟩ ⟨0, 0, 2, 2⟩ = false) ∧
       Rect.joins ⟨0, 0, 2, 2⟩ ⟨2, 0, 4, 2⟩ = true := by
+  decide +kernel
+
+/-- Cross-layer edge abutment (zero overlap area) fails conducting connectivity under both
+`connCheck` and `allNetsConnected`, yet is still flagged as a potential short by `NoShort`. -/
+private example :
+    let s1 : LayerRect := ⟨1, ⟨0, 0, 2, 2⟩⟩
+    let sv : LayerRect := ⟨2, ⟨2, 0, 4, 2⟩⟩
+    let s3 : LayerRect := ⟨3, ⟨4, 0, 6, 2⟩⟩
+    connCheck (LayerRect.link join) [] [(s1, 0), (sv, 0), (s3, 0)] = false ∧
+    allNetsConnected (LayerRect.link join) [(s1, 0), (sv, 0), (s3, 0)] = false ∧
+    ¬ NoShort (LayerRect.contact join) [(s1, 0), (sv, 1)] := by
+  decide +kernel
+
+/-- Order-independent connectivity accepts a bridging via placed after both metal layers while
+still rejecting disconnected shapes on the same net. -/
+private example :
+    let w1 : LayerRect := ⟨1, ⟨0, 0, 10, 2⟩⟩
+    let w2 : LayerRect := ⟨3, ⟨8, 0, 10, 10⟩⟩
+    let v : LayerRect := ⟨2, ⟨8, 0, 10, 2⟩⟩
+    allNetsConnected (LayerRect.link join) [(w1, 0), (w2, 0), (v, 0)] = true ∧
+    allNetsConnected (LayerRect.link join) [(w1, 0), (w2, 0)] = false := by
   decide +kernel
 
 end Cslib.Layout

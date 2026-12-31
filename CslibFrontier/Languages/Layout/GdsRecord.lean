@@ -17,7 +17,8 @@ of integrated-circuit layouts, from bytes, with no file access: the caller suppl
 a list (`ByteArray.toList` for a byte array). A stream is a sequence of *records*; each record
 is
 
-* a 2-byte big-endian length `n` (counting the whole record, header included, so `n ≥ 4`),
+* a 2-byte big-endian even length `n` (counting the whole record, header included, so `n ≥ 4`
+  and `n % 2 = 0`),
 * a 1-byte record type (`BOUNDARY`, `XY`, `SREF`, ...) and a 1-byte data type,
 * `n - 4` bytes of data.
 
@@ -27,7 +28,7 @@ by `Cslib.Layout.Gds.int16s` and `Cslib.Layout.Gds.int32s` (big-endian two's com
 the coordinates of an `XY` record by `Cslib.Layout.Gds.points`.
 
 The reader is exact in both directions: what it reads re-encodes to the input bytes
-(`Cslib.Layout.Gds.encode_of_read`), and it reads back every list of records whose lengths fit
+(`Cslib.Layout.Gds.encode_of_read`), and it reads back every list of records whose even lengths fit
 in the 2-byte field (`Cslib.Layout.Gds.read_encode`). So a reader accepting a file does not
 drop, reorder or invent bytes, and every field later read from the records is a field of the
 file. The same holds for the integer fields (`Cslib.Layout.Gds.encodeInt32s_of_int32s`,
@@ -74,11 +75,11 @@ structure Record where
   data : List UInt8
   deriving DecidableEq, Repr
 
-/-- A record fits the format when its length, header included, fits in the 2-byte length
-field. -/
-def Record.Fits (r : Record) : Prop := r.data.length + 4 < 65536
+/-- A record fits the format when its length, header included, is even and fits in the 2-byte
+length field (Calma GDSII 6.0 requires every record to have an even byte length). -/
+def Record.Fits (r : Record) : Prop := r.data.length + 4 < 65536 ∧ r.data.length % 2 = 0
 
-instance (r : Record) : Decidable r.Fits := inferInstanceAs (Decidable (_ < _))
+instance (r : Record) : Decidable r.Fits := inferInstanceAs (Decidable (_ < _ ∧ _ = _))
 
 /-- The bytes of a record: the length (big-endian), the record type, the data type, the data. -/
 def Record.encode (r : Record) : List UInt8 :=
@@ -94,7 +95,7 @@ def readFuel : Nat → List UInt8 → Option (List Record)
   | 0, _ :: _ => none
   | fuel + 1, hi :: lo :: t :: d :: rest =>
     let n := hi.toNat * 256 + lo.toNat
-    if 4 ≤ n ∧ n - 4 ≤ rest.length then
+    if 4 ≤ n ∧ n % 2 = 0 ∧ n - 4 ≤ rest.length then
       (readFuel fuel (rest.drop (n - 4))).map (⟨t, d, rest.take (n - 4)⟩ :: ·)
     else none
   | _ + 1, _ :: _ => none
@@ -151,11 +152,13 @@ private theorem readFuel_encode : ∀ (rs : List Record) (fuel : Nat), (∀ r �
       (by simp at hl; omega)
     unfold Record.Fits at hr
     simp only [encode, List.flatMap_cons, Record.encode, List.cons_append, readFuel,
-      toNat_split _ hr]
-    rw [ite_eq_left (by simp)]
-    simp only [Nat.add_sub_cancel, List.take_left' rfl, List.drop_left' rfl]
-    rw [show List.flatMap Record.encode rs = encode rs from rfl, ih]
-    rfl
+      toNat_split _ hr.1]
+    rw [ite_eq_left]
+    · simp only [Nat.add_sub_cancel, List.take_left' rfl, List.drop_left' rfl]
+      rw [show List.flatMap Record.encode rs = encode rs from rfl, ih]
+      rfl
+    · simp only [List.length_append, Nat.add_sub_cancel]
+      omega
   | _ :: _, 0, _, hl => by simp at hl
 
 private theorem length_le_encode (rs : List Record) : 4 * rs.length ≤ (encode rs).length := by
@@ -183,7 +186,9 @@ private theorem fits_of_readFuel : ∀ (fuel : Nat) (bs : List UInt8) (rs : List
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · simp only [Record.Fits, List.length_take]
-      have := lo.toNat_lt; have := hi.toNat_lt; omega
+      have hlo := lo.toNat_lt
+      have hhi := hi.toNat_lt
+      omega
     · exact fits_of_readFuel fuel _ rs' h' r hr
   | _ + 1, [_], _, h => by simp [readFuel] at h
   | _ + 1, [_, _], _, h => by simp [readFuel] at h
@@ -381,8 +386,12 @@ private example :
         (fun rs => rs.head?.bind fun r => points r.data) =
       some [(1, -1), (256, 0)] := by decide +kernel
 
-/-- A length field shorter than the header is rejected, and so is a record cut short. -/
-private example : read [0, 2, 0, 0] = none ∧ read [0, 8, 0x10, 3, 0, 0] = none := by
+/-- A length field shorter than the header, a record cut short, and an odd-length record are
+rejected. -/
+private example :
+    read [0, 2, 0, 0] = none ∧
+    read [0, 8, 0x10, 3, 0, 0] = none ∧
+    read [0, 5, 0x06, 0x06, 0x41] = none := by
   decide +kernel
 
 end Cslib.Layout.Gds
