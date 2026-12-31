@@ -20,6 +20,12 @@ Umbrella module re-exporting:
   `[8] • Gamma` cofactor clearing), honest completeness, and the concrete kernel-checked
   missing-cofactor-clearing uniqueness counterexample (`ecvrf_uncofactored_breaks_uniqueness`).
 * `CslibFrontier.Crypto.Protocols.ECVRF.Security`: `CofactorGroup` (`ed25519CofactorGroup`),
-  full malicious-key cofactor-cleared ROM uniqueness bounds, `Cslib.Crypto.VRF` wiring, and
-  certified uniform strict-PPT DDH pseudorandomness reusing `DLEQVRF.Security`.
+  full malicious-key cofactor-cleared ROM uniqueness bounds, `Cslib.Crypto.VRF` wiring,
+  concrete single-parameter and finite-control `WithinDDHControl` DDH pseudorandomness bounds
+  applicable to fixed standardized curves (`ecvrfConcreteError`, `exists_controlProfile_ecvrfToDDH`,
+  `advantage_ecvrfRealWordGame_randomWordGame_le`), growing-order asymptotic recovery
+  (`ecvrfWord_singleChallenge_pseudorandom_of_ddh`,
+  `ecvrfWord_singleChallenge_pseudorandom_of_ddhControlWithin`), and zero-query inverse-order
+  sharpness / fixed-curve asymptotic impossibility (`ecvrfZeroGammaDistinguisher`,
+  `not_ecvrfWord_pseudorandom_of_order_le`) reusing `DLEQVRF.Security`.
 -/

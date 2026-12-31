@@ -11,6 +11,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Words
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Computational.PseudorandomFunction.HMAC
 import CslibFrontier.Crypto.Negligible.Dyadic
+import CslibFrontier.Crypto.Primitives.Curves.P256
+import CslibFrontier.Crypto.Primitives.Curves.Ristretto255
 import CslibFrontier.Crypto.Protocols.ECVRF
 import CslibFrontier.Crypto.Protocols.EdDSABUFF
 import CslibFrontier.Probability.PMF.Support
@@ -56,9 +58,17 @@ Ordinary `module` client checks and non-vacuity witnesses covering all three pro
 2. **RFC 9381 ECVRF (`ECVRF`)**:
    - Kernel-checked `ecvrfDecodeProof_mk` round-trip, concrete
      `ecvrf_ed25519_maliciousKey_uniqueness_rom_le`, `cofactor_smul_uniform_eq` on `ZMod 23`,
-     non-vacuous DDH pseudorandomness (`ecvrfWord_singleChallenge_pseudorandom_of_ddh`), and a
-     checked negative witness showing DDH failure over `primeFields` (`p = 3`) breaks ECVRF
-     pseudorandomness.
+     non-vacuous concrete finite-control `< 1` bounds (`ecvrfConcreteError`,
+     `ecvrfConcreteError_mono`, `ecvrfConcreteError_lt_one`, `exists_controlProfile_ecvrfToDDH`,
+     `advantage_ecvrfRealWordGame_randomWordGame_le`) on fixed standardized curves
+     (`P256.p256GroupFamily` with `h = 1` and `ristretto255GroupFamily` with `h = 8`),
+     growing-order asymptotic recovery (`ecvrfWord_singleChallenge_pseudorandom_of_ddh`,
+     `ecvrfWord_singleChallenge_pseudorandom_of_ddhControlWithin`), zero-query inverse-order
+     sharpness and fixed-curve asymptotic impossibility (`ecvrfZeroGammaDistinguisher`,
+     `expected_inv_order_le_advantage_ecvrfZeroGammaDistinguisher`,
+     `not_ecvrfWord_indistinguishableWithin_of_lt_expected_inv_order`,
+     `not_ecvrfWord_pseudorandom_of_order_le`), and a checked negative witness showing DDH failure
+     over `primeFields` (`p = 3`) breaks ECVRF pseudorandomness.
 3. **RFC 2104 Single-Key HMAC and `NMAC → HMAC` Reduction (`PseudorandomFunction.HMAC`)**:
    - Kernel-checked `rfc2104IpadBits` / `rfc2104OpadBits` distinctness and concrete word-level
      `hmacWord_eq_nmac` evaluation.
@@ -75,7 +85,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.Ed25519 Cslib.Crypto.HMAC Cslib.Crypto.PRF
 open Cslib.Crypto.Curve25519 hiding basePoint
 open Cslib.Crypto.PrimeOrderGroupFamily Cslib.Crypto.Protocols Cslib.Crypto.Protocols.ECVRF
 open Cslib.Crypto.Protocols.EdDSABUFF Cslib.Crypto.Protocols.ROMSignature
-open Cslib.Probability Turing.MultiTapeTM
+open Cslib.Probability Cslib.Probability.ControlTime Turing.MultiTapeTM
 open CslibFrontierTests.Crypto.Pairing CslibFrontierTests.Crypto.PrimeFieldGroups
 open scoped ENNReal NNReal
 
@@ -912,6 +922,201 @@ example :
   simp only [pow_zero, one_mul] at hlt
   rw [NNReal.dist_eq, NNReal.coe_zero, sub_zero, abs_of_nonneg (NNReal.coe_nonneg _)] at hlt
   linarith
+
+-- Negative fixed-curve asymptotic impossibility witnesses: on both NIST P-256 and `ristretto255`,
+-- both `F.DDH setup` and asymptotic `Game.Indistinguishable` for word-level ECVRF fail for every
+-- `setup : ℕ → PMF Unit`, cofactor `h`, and challenge-length schedule `chalLen`.
+example (setup : ℕ → PMF Unit) (h : ℕ) (chalLen : ℕ → ℕ) :
+    (¬ P256.p256GroupFamily.DDH setup ∧
+      ¬ Game.Indistinguishable (ecvrfRealWordGame P256.p256GroupFamily h setup chalLen)
+        (ecvrfRandomWordGame P256.p256GroupFamily h setup chalLen) (IsOraclePPT encBool)) ∧
+    (¬ ristretto255GroupFamily.DDH setup ∧
+      ¬ Game.Indistinguishable (ecvrfRealWordGame ristretto255GroupFamily h setup chalLen)
+        (ecvrfRandomWordGame ristretto255GroupFamily h setup chalLen) (IsOraclePPT encBool)) :=
+  ⟨not_ecvrfWord_pseudorandom_of_order_le P256.p256GroupFamily h setup chalLen
+      (M := P256.p256N) (.of_forall fun _ _ _ => le_rfl),
+   not_ecvrfWord_pseudorandom_of_order_le ristretto255GroupFamily h setup chalLen
+      (M := ell25519) (.of_forall fun _ _ _ => le_rfl)⟩
+
+private theorem unit_expected_inv_order (F : PrimeOrderGroupFamily) (d₀ : F.Desc)
+    (huniq : ∀ d : F.Desc, d = d₀) :
+    (∑' d : F.Desc, (PMF.pure d₀ : PMF F.Desc) d * (F.order d : ℝ≥0∞)⁻¹).toNNReal =
+      (F.order d₀ : ℝ≥0)⁻¹ := by
+  rw [tsum_eq_single d₀ (fun d hd => absurd (huniq d) hd), PMF.pure_apply_self, one_mul,
+    ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast]
+
+-- Negative concrete sharpness witnesses on NIST P-256 and `ristretto255`: the 0-query uniform
+-- strict oracle-PPT distinguisher `ecvrfZeroGammaDistinguisher` achieves advantage at least
+-- `p256N⁻¹` (resp. `ell25519⁻¹`) and refutes any `Game.IndistinguishableWithin` bound below that
+-- inverse-order floor.
+example :
+    IsOraclePPT encBool (ecvrfZeroGammaDistinguisher P256.p256GroupFamily) ∧
+    (∀ w, (ecvrfZeroGammaDistinguisher P256.p256GroupFamily 128 w).IsQueryBounded 0) ∧
+    (P256.p256N : ℝ≥0)⁻¹ ≤
+      Game.advantage
+        (ecvrfRealWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128)
+          (ecvrfZeroGammaDistinguisher P256.p256GroupFamily) 128)
+        (ecvrfRandomWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128)
+          (ecvrfZeroGammaDistinguisher P256.p256GroupFamily) 128) ∧
+    ¬ Game.IndistinguishableWithin
+        (ecvrfRealWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128))
+        (ecvrfRandomWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128))
+        Game.WithinAllQueries (fun _ _ => (P256.p256N : ℝ≥0)⁻¹ / 2) ∧
+    ¬ Game.IndistinguishableWithin
+        (ecvrfRealWordGame ristretto255GroupFamily 8 (fun _ => PMF.pure ()) (fun _ => 128))
+        (ecvrfRandomWordGame ristretto255GroupFamily 8 (fun _ => PMF.pure ()) (fun _ => 128))
+        Game.WithinAllQueries (fun _ _ => (ell25519 : ℝ≥0)⁻¹ / 2) := by
+  have hp256 := unit_expected_inv_order P256.p256GroupFamily () fun _ => rfl
+  have hrist := unit_expected_inv_order ristretto255GroupFamily () fun _ => rfl
+  have hp256_pos : (0 : ℝ≥0) < (P256.p256N : ℝ≥0)⁻¹ :=
+    inv_pos.mpr (by exact_mod_cast P256.p256N_prime.pos)
+  have hrist_pos : (0 : ℝ≥0) < (ell25519 : ℝ≥0)⁻¹ :=
+    inv_pos.mpr (by exact_mod_cast ell25519_prime.pos)
+  refine ⟨isOraclePPT_ecvrfZeroGammaDistinguisher P256.p256GroupFamily,
+    isQueryBounded_ecvrfZeroGammaDistinguisher P256.p256GroupFamily 128, ?_,
+    not_ecvrfWord_indistinguishableWithin_of_lt_expected_inv_order P256.p256GroupFamily 1
+      (fun _ => PMF.pure ()) (fun _ => 128) (n := 128) (q := 0)
+      (hp256.symm ▸ half_lt_self hp256_pos),
+    not_ecvrfWord_indistinguishableWithin_of_lt_expected_inv_order ristretto255GroupFamily 8
+      (fun _ => PMF.pure ()) (fun _ => 128) (n := 128) (q := 0)
+      (hrist.symm ▸ half_lt_self hrist_pos)⟩
+  have hge := expected_inv_order_le_advantage_ecvrfZeroGammaDistinguisher P256.p256GroupFamily 1
+    (fun _ => PMF.pure ()) (fun _ => 128) 128
+  rw [hp256] at hge
+  exact hge
+
+-- Positive non-vacuous concrete finite-control `< 1` security bounds on fixed standardized curves
+-- NIST P-256 (`h = 1`) and `ristretto255` (`h = 8`) at `n = 128`, together with direct
+-- satisfiability of `WithinDDHControl` (which holds on fixed curves where `F.DDH` is `False`).
+private theorem ecvrf_p256_concrete_error_lt_one :
+    ecvrfConcreteError 128 (P256.p256GroupFamily.order () : ℝ≥0)⁻¹ ((2 : ℝ≥0) ^ 64)⁻¹ < 1 := by
+  have hord : 28 * (P256.p256GroupFamily.order () : ℝ≥0)⁻¹ ≤ 1 := by
+    have hpos : (0 : ℝ≥0) < (P256.p256GroupFamily.order () : ℝ≥0) := by
+      exact_mod_cast P256.p256N_prime.pos
+    rw [mul_inv_le_iff₀ hpos, one_mul]
+    exact_mod_cast (show 28 ≤ P256.p256N by norm_num [P256.p256N])
+  have hddh : 2 * ((2 : ℝ≥0) ^ 64)⁻¹ < 1 := by
+    rw [mul_inv_lt_iff₀ (by positivity), one_mul]
+    exact_mod_cast (by norm_num : 2 < 2 ^ 64)
+  exact ecvrfConcreteError_lt_one (by norm_num) hord hddh
+
+private theorem ecvrf_ristretto255_concrete_error_lt_one :
+    ecvrfConcreteError 128 (ristretto255GroupFamily.order () : ℝ≥0)⁻¹ ((2 : ℝ≥0) ^ 64)⁻¹ < 1 := by
+  have hord : 28 * (ristretto255GroupFamily.order () : ℝ≥0)⁻¹ ≤ 1 := by
+    have hpos : (0 : ℝ≥0) < (ristretto255GroupFamily.order () : ℝ≥0) := by
+      exact_mod_cast ell25519_prime.pos
+    rw [mul_inv_le_iff₀ hpos, one_mul]
+    exact_mod_cast (show 28 ≤ ell25519 by norm_num [ell25519])
+  have hddh : 2 * ((2 : ℝ≥0) ^ 64)⁻¹ < 1 := by
+    rw [mul_inv_lt_iff₀ (by positivity), one_mul]
+    exact_mod_cast (by norm_num : 2 < 2 ^ 64)
+  exact ecvrfConcreteError_lt_one (by norm_num) hord hddh
+
+example {εP256 εRist : ℕ → ControlProfile → ℝ≥0}
+    (hP256 : Game.IndistinguishableWithin
+      (P256.p256GroupFamily.ddhRealGame fun _ => PMF.pure ())
+      (P256.p256GroupFamily.ddhRandomGame fun _ => PMF.pure ())
+      P256.p256GroupFamily.WithinDDHControl εP256)
+    (hRist : Game.IndistinguishableWithin
+      (ristretto255GroupFamily.ddhRealGame fun _ => PMF.pure ())
+      (ristretto255GroupFamily.ddhRandomGame fun _ => PMF.pure ())
+      ristretto255GroupFamily.WithinDDHControl εRist) :
+    Game.IndistinguishableWithin
+      (P256.p256GroupFamily.ddhRealGame fun _ => PMF.pure ())
+      (P256.p256GroupFamily.ddhRandomGame fun _ => PMF.pure ())
+      P256.p256GroupFamily.WithinDDHControl (fun _ _ => 1) ∧
+    (∃ B : ControlProfile, PolynomiallyBounded B.profile ∧
+      (∀ n, Game.advantage
+        (ecvrfRealWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128)
+          dummyECVRFDistinguisher n)
+        (ecvrfRandomWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128)
+          dummyECVRFDistinguisher n) ≤
+        ecvrfConcreteError n (P256.p256GroupFamily.order () : ℝ≥0)⁻¹ (εP256 n B)) ∧
+      (εP256 128 B ≤ ((2 : ℝ≥0) ^ 64)⁻¹ →
+        Game.advantage
+          (ecvrfRealWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128)
+            dummyECVRFDistinguisher 128)
+          (ecvrfRandomWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128)
+            dummyECVRFDistinguisher 128) < 1)) ∧
+    (∃ B : ControlProfile, PolynomiallyBounded B.profile ∧
+      (∀ n, Game.advantage
+        (ecvrfRealWordGame ristretto255GroupFamily 8 (fun _ => PMF.pure ()) (fun _ => 128)
+          dummyECVRFDistinguisher n)
+        (ecvrfRandomWordGame ristretto255GroupFamily 8 (fun _ => PMF.pure ()) (fun _ => 128)
+          dummyECVRFDistinguisher n) ≤
+        ecvrfConcreteError n (ristretto255GroupFamily.order () : ℝ≥0)⁻¹ (εRist n B)) ∧
+      (εRist 128 B ≤ ((2 : ℝ≥0) ^ 64)⁻¹ →
+        Game.advantage
+          (ecvrfRealWordGame ristretto255GroupFamily 8 (fun _ => PMF.pure ()) (fun _ => 128)
+            dummyECVRFDistinguisher 128)
+          (ecvrfRandomWordGame ristretto255GroupFamily 8 (fun _ => PMF.pure ()) (fun _ => 128)
+            dummyECVRFDistinguisher 128) < 1)) := by
+  obtain ⟨Bp, hBp_poly, hBp_within⟩ := exists_controlProfile_ecvrfToDDH
+    (F := P256.p256GroupFamily) 1 (ComputableInPolyTime.const 128)
+    isOraclePPT_dummyECVRFDistinguisher
+  obtain ⟨Br, hBr_poly, hBr_within⟩ := exists_controlProfile_ecvrfToDDH
+    (F := ristretto255GroupFamily) 8 (ComputableInPolyTime.const 128)
+    isOraclePPT_dummyECVRFDistinguisher
+  have hp_inv := unit_expected_inv_order P256.p256GroupFamily () fun _ => rfl
+  have hr_inv := unit_expected_inv_order ristretto255GroupFamily () fun _ => rfl
+  have hp_le : ∀ n, Game.advantage
+      (ecvrfRealWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128)
+        dummyECVRFDistinguisher n)
+      (ecvrfRandomWordGame P256.p256GroupFamily 1 (fun _ => PMF.pure ()) (fun _ => 128)
+        dummyECVRFDistinguisher n) ≤
+      ecvrfConcreteError n (P256.p256GroupFamily.order () : ℝ≥0)⁻¹ (εP256 n Bp) := fun n => by
+    have h1 := advantage_ecvrfRealWordGame_randomWordGame_le P256.p256GroupFamily 1
+      (setup := fun _ => PMF.pure ()) (fun _ => 128) dummyECVRFDistinguisher n
+      (fun _ _ => Nat.coprime_one_left _)
+    rw [hp_inv] at h1
+    exact h1.trans (ecvrfConcreteError_mono le_rfl (hP256 n Bp _ (hBp_within n)))
+  have hr_le : ∀ n, Game.advantage
+      (ecvrfRealWordGame ristretto255GroupFamily 8 (fun _ => PMF.pure ()) (fun _ => 128)
+        dummyECVRFDistinguisher n)
+      (ecvrfRandomWordGame ristretto255GroupFamily 8 (fun _ => PMF.pure ()) (fun _ => 128)
+        dummyECVRFDistinguisher n) ≤
+      ecvrfConcreteError n (ristretto255GroupFamily.order () : ℝ≥0)⁻¹ (εRist n Br) := fun n => by
+    have h1 := advantage_ecvrfRealWordGame_randomWordGame_le ristretto255GroupFamily 8
+      (setup := fun _ => PMF.pure ()) (fun _ => 128) dummyECVRFDistinguisher n
+      (fun _ _ => (by decide : Nat.Coprime 8 ell25519))
+    rw [hr_inv] at h1
+    exact h1.trans (ecvrfConcreteError_mono le_rfl (hRist n Br _ (hBr_within n)))
+  exact ⟨fun _ _ _ _ => Game.advantage_le_one _ _,
+    ⟨Bp, hBp_poly, hp_le, fun hε =>
+      (hp_le 128).trans_lt ((ecvrfConcreteError_mono le_rfl hε).trans_lt
+        ecvrf_p256_concrete_error_lt_one)⟩,
+    ⟨Br, hBr_poly, hr_le, fun hε =>
+      (hr_le 128).trans_lt ((ecvrfConcreteError_mono le_rfl hε).trans_lt
+        ecvrf_ristretto255_concrete_error_lt_one)⟩⟩
+
+-- Positive growing-order asymptotic recovery witness via
+-- `ecvrfWord_singleChallenge_pseudorandom_of_ddhControlWithin` on `schnorrDecodableGroups` with
+-- cofactor `h = 8` for any odd-order Schnorr schedule `d` (witnessed concretely by `dSchnorr23`).
+example (d : ℕ → schnorrDecodableGroups.Desc) (hodd : ∀ n, 2 < (d n).order)
+    {εDDH : ℕ → ControlProfile → ℝ≥0}
+    (hDDH : Game.IndistinguishableWithin
+      (schnorrDecodableGroups.toPrimeOrderGroupFamily.ddhRealGame fun n => PMF.pure (d n))
+      (schnorrDecodableGroups.toPrimeOrderGroupFamily.ddhRandomGame fun n => PMF.pure (d n))
+      schnorrDecodableGroups.toPrimeOrderGroupFamily.WithinDDHControl εDDH)
+    (hneg : ∀ B : ControlProfile, PolynomiallyBounded B.profile → Negligible fun n => εDDH n B) :
+    2 < dSchnorr23.order ∧
+    Negligible fun n => Game.advantage
+      (ecvrfRealWordGame schnorrDecodableGroups.toPrimeOrderGroupFamily 8
+        (fun n => PMF.pure (d n)) id dummyECVRFDistinguisher n)
+      (ecvrfRandomWordGame schnorrDecodableGroups.toPrimeOrderGroupFamily 8
+        (fun n => PMF.pure (d n)) id dummyECVRFDistinguisher n) := by
+  have hcop : ∀ n, ∀ desc ∈ (PMF.pure (d n) : PMF schnorrDecodableGroups.Desc).support,
+      Nat.Coprime 8 (schnorrDecodableGroups.toPrimeOrderGroupFamily.order desc) := by
+    intro n desc hdesc
+    simp only [PMF.mem_support_pure_iff] at hdesc
+    subst hdesc
+    have hprime := (d n).prime_order
+    have hgt := hodd n
+    exact ((Nat.Prime.coprime_iff_not_dvd Nat.prime_two).mpr fun hdvd =>
+      absurd (hprime.eq_one_or_self_of_dvd 2 hdvd) (by omega)).pow_left 3
+  exact ⟨by decide,
+    ecvrfWord_singleChallenge_pseudorandom_of_ddhControlWithin 8 hcop hDDH hneg (by fun_prop)
+      dummyECVRFDistinguisher isOraclePPT_dummyECVRFDistinguisher⟩
 
 /-! ### 3. RFC 2104 Single-Key HMAC and Bellare `NMAC → HMAC` Reduction -/
 
