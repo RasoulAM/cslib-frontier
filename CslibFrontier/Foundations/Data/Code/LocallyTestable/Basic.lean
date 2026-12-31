@@ -60,10 +60,12 @@ with `w ⬝ᵥ v ≠ 0`.
   `(ε, min 1 (ρ * ε))`-weak LTC tester for every `ε > 0`.
 * `Cslib.PCP.LocalTest.IsStrongLTC.repeatAll`, `Cslib.PCP.LocalTest.IsWeakLTC.repeatAll`: `k`-fold
   soundness amplification for strong and weak LTC testers.
-* `Cslib.Code.relDistToProperty_add_of_mem`, `Cslib.Code.LinearCheckTester.complete`,
+* `Cslib.Code.relDistToProperty_add_of_mem`, `Cslib.Code.isEpsFar_add_of_mem`,
+  `Cslib.Code.mem_punctureLinear_subtype_iff`, `Cslib.Code.LinearCheckTester.complete`,
   `Cslib.Code.LinearCheckTester.acceptProb_add_codeword`,
   `Cslib.Code.LinearCheckTester.rejectProb_add_codeword`: codeword-translation invariance of
-  relative Hamming distance and canonical linear check testers, plus automatic completeness.
+  relative Hamming distance, `IsEpsFar`, and canonical linear check testers, punctured-subset
+  membership, and automatic completeness.
 * `Cslib.Code.not_mem_punctureLinear_iff_exists_dual_violation`,
   `Cslib.Code.comp_mem_punctureLinear_iff_forall_dotProduct_eq_zero`,
   `Cslib.Code.LinearCheckTester.not_passes_iff_exists_dual_violation`,
@@ -298,6 +300,28 @@ theorem relDistToProperty_add_of_mem {ι R M : Type*} [Fintype ι] [Ring R] [Add
           rw [Cslib.Hamming.relDist_eq, Cslib.Hamming.relDist_eq, hammingDist_eq_hammingNorm,
             hammingDist_eq_hammingNorm, neg_add, sub_eq_add_neg, add_comm g (-c), ← add_assoc]
       _ = Cslib.Hamming.relDistToProperty (w + c) (C : Set (ι → M)) hC := hwg
+
+/-- Shifting a word by a codeword preserves `Cslib.Hamming.IsEpsFar` for a linear code. -/
+@[scoped grind =]
+theorem isEpsFar_add_of_mem {ι R M : Type*} [Fintype ι] [Ring R] [AddCommGroup M]
+    [Module R M] [DecidableEq M] (C : Submodule R (ι → M)) (w : ι → M) {c : ι → M}
+    (hc : c ∈ C) (ε : ℝ) :
+    Cslib.Hamming.IsEpsFar (w + c) (C : Set (ι → M)) ε ↔
+      Cslib.Hamming.IsEpsFar w (C : Set (ι → M)) ε := by
+  have hC : (C : Set (ι → M)).Nonempty := ⟨0, C.zero_mem⟩
+  rw [Cslib.Hamming.isEpsFar_iff_lt_relDistToProperty hC,
+    Cslib.Hamming.isEpsFar_iff_lt_relDistToProperty hC, relDistToProperty_add_of_mem C w hc]
+
+/-- Membership of `w ∘ subtype (· ∈ Q)` in `punctureLinear C (subtype (· ∈ Q))` means `w` agrees
+with some codeword of `C` on every coordinate in `Q`. -/
+theorem mem_punctureLinear_subtype_iff {ι R M : Type*} [Semiring R] [AddCommMonoid M]
+    [Module R M] (C : Submodule R (ι → M)) (Q : Finset ι) (w : ι → M) :
+    (w ∘ Function.Embedding.subtype (· ∈ Q)) ∈
+        punctureLinear C (Function.Embedding.subtype (· ∈ Q)) ↔
+      ∃ c ∈ C, ∀ i ∈ Q, c i = w i := by
+  simp only [mem_punctureLinear]
+  exact ⟨fun ⟨c, hc, hcw⟩ => ⟨c, hc, fun i hi => congrFun hcw ⟨i, hi⟩⟩,
+    fun ⟨c, hc, hcw⟩ => ⟨c, hc, funext fun ⟨i, hi⟩ => hcw i hi⟩⟩
 
 /-- A **canonical linear check tester** for a linear code `code : Submodule F (ι → F)`.
 On random coins `r : R`, it reads `w` at coordinates `query r : Q → ι` and accepts iff the local

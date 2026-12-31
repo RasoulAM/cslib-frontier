@@ -38,8 +38,8 @@ and ensures `Finite (QueryTree ι α β q)` whenever `ι`, `α`, and `β` are fi
   preserves evaluation and the query list.
 * `Cslib.QueryTree.pathQueries_path`: `pathQueries` along `path x` recovers `queries x`.
 * `Cslib.QueryTree.eval_eq_of_forall_mem_queries`,
-  `Cslib.QueryTree.path_eq_of_forall_mem_queries`: agreement on queried coordinates determines the
-  output and answer path.
+  `Cslib.QueryTree.path_eq_of_forall_mem_queries`, `Cslib.QueryTree.agree_of_path_eq`:
+  agreement on queried coordinates determines the output and characterizes the answer path.
 -/
 
 @[expose] public section
@@ -222,6 +222,18 @@ theorem path_eq_of_forall_mem_queries [DecidableEq ι] {q : ℕ}
     (t : QueryTree ι α β q) {w x : ι → α} (h : ∀ u ∈ t.queries x, w u = x u) :
     t.path w = t.path x :=
   (agree_of_forall_mem_queries t h).2.2
+
+/-- Oracles that observe the same answer path agree on every coordinate queried along it. -/
+theorem agree_of_path_eq [DecidableEq ι] {q : ℕ}
+    (t : QueryTree ι α β q) {w x : ι → α} (h : t.path w = t.path x) :
+    ∀ u ∈ t.queries x, w u = x u := by
+  induction t with
+  | ret _ => exact fun _ hu => absurd hu (Finset.notMem_empty _)
+  | query i next ih =>
+    simp only [path_query, List.cons.injEq] at h
+    obtain ⟨hi, hrest⟩ := h
+    rw [hi] at hrest
+    exact fun u hu => (Finset.mem_insert.mp hu).elim (fun h' => h' ▸ hi) (ih (x i) hrest u)
 
 instance instFinite [Finite ι] [Finite α] [Finite β] :
     ∀ {q : ℕ}, Finite (QueryTree ι α β q)
