@@ -264,6 +264,30 @@ theorem DecidableInSubexpTime.of_computableInSubexpTime_polyBounded {μ : α →
     DecidableInSubexpTime {a | test (f a) = true} encIn μ :=
   fun δ hδ => .of_computableInExpTime_polyBounded hδ.le (hf δ hδ) hlen htest
 
+/-- Polynomial-time preprocessing preserves the exponential factor evaluated on the reduced
+input. Only the exponent on the image of the reduction needs to be nonnegative. The polynomial
+factor absorbs both preprocessing and the length of the intermediate encoding. -/
+theorem ComputableInTimeO.comp_polyTime {g : β → γ} {x : β → ℝ} {e : ℕ}
+    (hg : ComputableInTimeO g encMid encOut fun b => 2 ^ x b * ((encMid b).length + 1) ^ e)
+    (hf : ComputableInPolyTime f encIn encMid) (hx : ∀ a, 0 ≤ x (f a)) :
+    ∃ e' : ℕ, ComputableInTimeO (g ∘ f) encIn encOut
+      fun a => 2 ^ x (f a) * ((encIn a).length + 1) ^ e' := by
+  obtain ⟨t, k, hgO, ht⟩ := hg.exists_computableInO
+  obtain ⟨d, _, hf'⟩ := hf.exists_degree
+  obtain ⟨l, hl⟩ := hf'.inO.length_le_time
+  refine ⟨d * (e + 1), (ComputableInTimeO.of_computableInO (hgO.comp hf'.inO)
+    fun _ => le_rfl).mono (1 + k * (2 * l + 1) ^ e + k) (fun a => ?_) fun _ => by positivity⟩
+  have hP : 1 ≤ ((encIn a).length + 1 : ℝ) ^ d :=
+    one_le_pow₀ (le_add_of_nonneg_left (Nat.cast_nonneg _))
+  have hX : 1 ≤ (2 : ℝ) ^ x (f a) := Real.one_le_rpow one_le_two (hx a)
+  have hsum := reduction_add_time_le (C := 1) hP hX zero_le_one (mod_cast hl a)
+    (one_mul _).symm.le (ht (f a))
+  simp only [mul_one] at hsum
+  change ((((encIn a).length + 1) ^ d + t (f a) : ℕ) : ℝ) ≤ _
+  push_cast
+  rw [pow_mul]
+  exact hsum.trans (le_add_of_nonneg_right (by positivity))
+
 /-- **Transfer along linear-parameter parsimonious reductions.** If `r : α → β` is computable in
 polynomial time with `μB (r a) ≤ c * μA a + c`, and `g : β → γ` is computable in time
 `2 ^ (δ * μB b) · poly(|b|)` (`δ ≥ 0`), then `g ∘ r` is computable in time
@@ -274,21 +298,8 @@ theorem ComputableInExpTime.of_reduction {μA : α → ℕ} {μB : β → ℕ} {
     (hg : ComputableInExpTime g encMid encOut μB δ) :
     ComputableInExpTime (g ∘ r) encIn encOut μA (c * δ) := by
   obtain ⟨e, hg⟩ := hg
-  obtain ⟨t, k, hgO, ht⟩ := hg.exists_computableInO
-  obtain ⟨d, _, hr'⟩ := hr.exists_degree
-  obtain ⟨l, hl⟩ := hr'.inO.length_le_time
-  refine .of_computableInO (hgO.comp hr'.inO)
-    ⌈(1 + k * 2 ^ (δ * c) * (2 * l + 1) ^ e + k : ℝ)⌉₊ (d * (e + 1)) fun a => ?_
-  have hP : 1 ≤ ((encIn a).length + 1 : ℝ) ^ d :=
-    one_le_pow₀ (le_add_of_nonneg_left (Nat.cast_nonneg _))
-  have hX : 1 ≤ (2 : ℝ) ^ (c * δ * μA a) := Real.one_le_rpow (by norm_num) (by positivity)
-  have hsum := reduction_add_time_le (C := (2 : ℝ) ^ (δ * c))
-    hP hX (by positivity) (mod_cast hl a)
-    (two_rpow_le_two_rpow_mul_of_le_mul_add hδ (hμ a)) (ht (r a))
-  change ((((encIn a).length + 1) ^ d + t (r a) : ℕ) : ℝ) ≤ _
-  push_cast
-  rw [pow_mul]
-  exact hsum.trans (mul_le_mul_of_nonneg_right (Nat.le_ceil _) (by positivity))
+  refine ComputableInExpTime.mono_measure (μ := fun a => μB (r a)) hμ hδ ?_
+  exact hg.comp_polyTime (x := fun b => δ * μB b) hr (fun _ => by positivity)
 
 /-- Subexponential function computation transfers along linear-parameter polynomial-time
 reductions. -/
