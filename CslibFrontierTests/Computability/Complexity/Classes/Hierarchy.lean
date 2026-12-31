@@ -10,11 +10,8 @@ module
 import Cslib.Computability.Machines.Turing.MultiTape.Combinators.AlmostConstant
 import CslibFrontier.Computability.Complexity.Classes.ContinuousTime.Examples
 import CslibFrontier.Computability.Complexity.Classes.Hierarchy.AdviceTime
-import CslibFrontier.Computability.Complexity.Classes.InfinitelyOften
 import CslibFrontier.Computability.Complexity.Classes.Padding.NondeterministicExponential
 import CslibFrontier.Computability.Complexity.Classes.Time.QuantitativeReduction
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.FunProp
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List
 import CslibFrontier.Foundations.Data.Nat.LogStar
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import CslibFrontier.Computability.Complexity.Classes.Time.PolyTime
@@ -244,5 +241,17 @@ example : sampleMaxZero ∈ maxZeroLang := rfl
 example : sampleBoundedMax ∉ boundedMaxZeroLang 5 := by
   simp [boundedMaxZeroLang, sampleBoundedMax]
 example : sampleBoundedMaxZero ∈ boundedMaxZeroLang 5 := rfl
+example : (encFixedBoundedMaxInstance 5 sampleBoundedMax).length = 9 := by decide
+example : boundedMaxIndexFun 5 ∈ FCLOGAC0 (encFixedBoundedMaxInstance 5) encNat :=
+  boundedMaxIndex_mem_FCLOGAC0 5 (by decide)
+example : boundedMaxIndexFun 5 ∈ FCLOG (encFixedBoundedMaxInstance 5) encNat :=
+  boundedMaxIndex_mem_FCLOG 5 (by decide)
+example : boundedMaxIndexFun 5 ∈ FCP (encBoundedMaxInstance 5) encNat :=
+  boundedMaxIndex_mem_FCP 5 (by decide)
+example : maxIndexFun ∈ FCP encMaxInstance encNat := maxIndex_mem_FCP
+example : (∅ : Set ℚ) ∈ CLOGAC0 encRat := empty_mem_CLOGAC0 encRat
+example : VecBitComputableIn (Cslib.Circuits.Boolean.LogspaceUniformAC 0) encBits encRat
+    (fun x => x.map fun b => if b then (1 : ℚ) else 0) :=
+  boolVecToRat_vecBitComputableIn_AC0
 
 end CslibFrontierTests.ContinuousTimeMax

@@ -46,9 +46,10 @@ A `ContinuousTimeSystem encIn encOut D` solves a function `f : α → β` (or de
    A family with a vanishing rate can still accelerate up to a constant rate. Global positive
    scalar rescaling preserves normalized time (`normalizedHaltingTime_rescale_invariant`).
 3. **Uniform initialization.** The rational initial state `init a : Fin (dim k) → ℚ` is
-   bit-computable in `D.initClass` (`LogspaceUniformAC 0` for `ac0Discipline`,
-   `LogspaceUniformNC 1` for `nc1Discipline`, and `LogspaceUniformNCAll` for `cpDiscipline`,
-   tightening Def. 4.3's `NC` initialization per §7 for the logarithmic-time classes).
+   coordinate-wise bit-computable (`VecBitComputableIn`) in `D.initClass` (`LogspaceUniformAC 0`
+   for both `ac0Discipline` and `nc1Discipline`, and `LogspaceUniformNCAll` for `cpDiscipline`,
+   tightening Def. 4.3's `NC` initialization per §7 so logarithmic-time preprocessing stays strictly
+   weaker than `NC¹`).
 4. **ODE flow, full-dimensional attracting basin, and quantized uniform readout.** The trajectory
    `trajectory a` is a forward integral curve (`IsIntegralCurveOn ... (Set.Ici 0)`) starting from
    `init a` inside a forward-invariant exponentially attracting basin `region a` containing an open
@@ -72,8 +73,10 @@ example of the stronger uniformity required for logarithmic continuous time, whi
 
 * `CLOGAC0` / `FCLOGAC0` use `ac0Discipline` (`LogspaceUniformAC 0` field, parameter,
   initialization, and readout uniformity + constant unbounded-sum algebraic depth);
-* `CLOG` / `FCLOG` use `nc1Discipline` (`LogspaceUniformNC 1` field, parameter, initialization,
-  and readout uniformity + `O(log k)` fan-in-two algebraic depth);
+* `CLOG` / `FCLOG` use `nc1Discipline` (`LogspaceUniformNC 1` vector-field generation on `1^k` and
+  `O(log k)` fan-in-two algebraic depth, paired with `LogspaceUniformAC 0` parameter,
+  initialization, and readout preprocessing so `CLOG` cannot absorb `LogspaceUniformNC 1` at
+  `t = 0`);
 * `CP` / `FCP` use `cpDiscipline` (`LogspaceUniformNCAll` uniformity) and polynomial normalized
   halting time.
 
@@ -172,8 +175,9 @@ structure ContinuousTimeSystem {α β : Type} (encIn : α ↪ List Bool) (encOut
   elementary : IsElementaryFamily field
   /-- Uniform extraction of `shape a` in unary within `D.paramClass`. -/
   shape_uniform : BitComputableIn D.paramClass encIn encUnary shape
-  /-- Uniform extraction of the rational parameters `params a` within `D.paramClass`. -/
-  params_uniform : BitComputableIn D.paramClass encIn encRatList (fun a => List.ofFn (params a))
+  /-- Uniform coordinate-wise extraction of the rational parameters `params a` within
+  `D.paramClass`. -/
+  params_uniform : VecBitComputableIn D.paramClass encIn encRat (fun a => List.ofFn (params a))
   /-- Uniform generation of the vector field formula within `D.fieldClass`. -/
   field_uniform : BitComputableIn D.fieldClass encUnary encFieldSpec
     (fun k => ⟨dim k, paramDim k, field k⟩)
@@ -181,9 +185,9 @@ structure ContinuousTimeSystem {α β : Type} (encIn : α ↪ List Bool) (encOut
   formula_depth : D.HasFormulaDepth field
   /-- Rational initial state `x₀(a)`. -/
   init : ∀ a, Fin (dim (shape a)) → ℚ
-  /-- Initialization uniformity in `D.initClass` (`AC⁰` for `ac0Discipline`, `NC¹` for
-  `nc1Discipline`, and `NC` for `cpDiscipline`). -/
-  init_uniform : BitComputableIn D.initClass encIn encRatList (fun a => List.ofFn (init a))
+  /-- Coordinate-wise initialization uniformity in `D.initClass` (`LogspaceUniformAC 0` for
+  `ac0Discipline` and `nc1Discipline`, and `LogspaceUniformNCAll` for `cpDiscipline`). -/
+  init_uniform : VecBitComputableIn D.initClass encIn encRat (fun a => List.ofFn (init a))
   /-- Input-dependent attracting fixed point `x*(a)`. -/
   attractor : ∀ a, Fin (dim (shape a)) → ℝ
   /-- Forward-invariant attracting basin `R(a)` containing an open neighborhood of `attractor a`. -/
@@ -386,14 +390,14 @@ private def toNC1 (S : ContinuousTimeSystem encIn encOut ac0Discipline) :
   exists_paramBound := S.exists_paramBound
   field := S.field
   elementary := S.elementary
-  shape_uniform := S.shape_uniform.of_ac0_to_nc1
-  params_uniform := S.params_uniform.of_ac0_to_nc1
+  shape_uniform := S.shape_uniform
+  params_uniform := S.params_uniform
   field_uniform := S.field_uniform.of_ac0_to_nc1
   formula_depth := hasFormulaDepth_nc1_of_ac0 S.formula_depth <| by
     obtain ⟨p, hp, hlen⟩ := S.field_uniform.polyOutLen
     exact ⟨p, hp, fun k => by simpa using hlen k⟩
   init := S.init
-  init_uniform := S.init_uniform.of_ac0_to_nc1
+  init_uniform := S.init_uniform
   attractor := S.attractor
   region := S.region
   init_mem_region := S.init_mem_region
@@ -410,7 +414,7 @@ private def toNC1 (S : ContinuousTimeSystem encIn encOut ac0Discipline) :
   attractor_hurwitz := S.attractor_hurwitz
   exists_spectralBound := S.exists_spectralBound
   decode := S.decode
-  decode_uniform := S.decode_uniform.of_ac0_to_nc1
+  decode_uniform := S.decode_uniform
   ref := S.ref
 
 private def toCP (S : ContinuousTimeSystem encIn encOut nc1Discipline) :
@@ -425,12 +429,12 @@ private def toCP (S : ContinuousTimeSystem encIn encOut nc1Discipline) :
   exists_paramBound := S.exists_paramBound
   field := S.field
   elementary := S.elementary
-  shape_uniform := S.shape_uniform.of_nc1_to_nc
-  params_uniform := S.params_uniform.of_nc1_to_nc
+  shape_uniform := S.shape_uniform.of_ac0_to_nc1.of_nc1_to_nc
+  params_uniform := S.params_uniform.of_ac0_to_nc
   field_uniform := S.field_uniform.of_nc1_to_nc
   formula_depth := hasFormulaDepth_cp_of_nc1 S.formula_depth
   init := S.init
-  init_uniform := S.init_uniform.of_nc1_to_nc
+  init_uniform := S.init_uniform.of_ac0_to_nc
   attractor := S.attractor
   region := S.region
   init_mem_region := S.init_mem_region
@@ -447,7 +451,7 @@ private def toCP (S : ContinuousTimeSystem encIn encOut nc1Discipline) :
   attractor_hurwitz := S.attractor_hurwitz
   exists_spectralBound := S.exists_spectralBound
   decode := S.decode
-  decode_uniform := S.decode_uniform.of_nc1_to_nc
+  decode_uniform := S.decode_uniform.of_ac0_to_nc1.of_nc1_to_nc
   ref := S.ref
 
 private theorem attractor_eq_of_eq {d p : ℕ} (F : VectorFieldFormula d p) (u : Fin p → ℚ)
@@ -572,16 +576,18 @@ and readout. -/
 
 /-- **Function `CLOG`** ([BenHurSiegelmannFishman2002], §§4 and 7;
 [Complexity Zoo](https://complexityzoo.net/Complexity_Zoo:C#clog)):
-functions computed by `nc1Discipline` continuous-time systems (`LogspaceUniformNC 1` vector field,
-parameter, initialization, and readout uniformity with `O(log k)` fan-in-two formula depth) with
-normalized halting time `O(log (L + 2))` in the input bit-length `L`. -/
+functions computed by `nc1Discipline` continuous-time systems (`LogspaceUniformNC 1` vector-field
+generation on `1^k` with `O(log k)` fan-in-two formula depth, paired with `LogspaceUniformAC 0`
+parameter, initialization, and readout preprocessing) with normalized halting time
+`O(log (L + 2))` in the input bit-length `L`. -/
 @[expose] noncomputable def FCLOG (encIn : α ↪ List Bool) (encOut : β ↪ List Bool) :
     Set (α → β) :=
   FCTIME encIn encOut nc1Discipline fun L => Real.log ((L : ℝ) + 2)
 
 /-- **Continuous logarithmic time `CLOG`** ([BenHurSiegelmannFishman2002], §§4 and 7;
 [Complexity Zoo](https://complexityzoo.net/Complexity_Zoo:C#clog)), using `LogspaceUniformNC 1`
-uniformity for vector fields, parameters, initialization, and readout. -/
+vector-field generation and `O(log k)` formula depth paired with `LogspaceUniformAC 0` parameter,
+initialization, and readout preprocessing. -/
 @[expose] noncomputable def CLOG (enc : α ↪ List Bool) : Set (Set α) :=
   CTIME enc nc1Discipline fun L => Real.log ((L : ℝ) + 2)
 
@@ -643,8 +649,8 @@ theorem countable_FCTIME_of_countable (encIn : α ↪ List Bool) (encOut : β �
     (FCTIME encIn encOut D T).Countable := by
   have := (countable_setOf_bitComputableIn hP encIn encUnary).to_subtype
   have := (countable_setOf_bitComputableIn hF encUnary encFieldSpec).to_subtype
-  have := (countable_setOf_bitComputableIn hP encIn encRatList).to_subtype
-  have := (countable_setOf_bitComputableIn hI encIn encRatList).to_subtype
+  have := (countable_setOf_vecBitComputableIn hP encIn encRat).to_subtype
+  have := (countable_setOf_vecBitComputableIn hI encIn encRat).to_subtype
   have := (countable_setOf_bitComputableIn hP encBits encOut).to_subtype
   choose S hS using fun f : {f : α → β // f ∈ FCTIME encIn encOut D T} => f.property
   let pack (f : {f : α → β // f ∈ FCTIME encIn encOut D T}) :=
@@ -652,9 +658,9 @@ theorem countable_FCTIME_of_countable (encIn : α ↪ List Bool) (encOut : β �
      (⟨fun k => ⟨(S f).dim k, (S f).paramDim k, (S f).field k⟩, (S f).field_uniform⟩ :
         {g // BitComputableIn D.fieldClass encUnary encFieldSpec g}),
      (⟨fun a => List.ofFn ((S f).params a), (S f).params_uniform⟩ :
-        {g // BitComputableIn D.paramClass encIn encRatList g}),
+        {g // VecBitComputableIn D.paramClass encIn encRat g}),
      (⟨fun a => List.ofFn ((S f).init a), (S f).init_uniform⟩ :
-        {g // BitComputableIn D.initClass encIn encRatList g}),
+        {g // VecBitComputableIn D.initClass encIn encRat g}),
      (⟨(S f).decode, (S f).decode_uniform⟩ :
         {g // BitComputableIn D.paramClass encBits encOut g}))
   have hinj : Function.Injective pack := fun f₁ f₂ h => by
