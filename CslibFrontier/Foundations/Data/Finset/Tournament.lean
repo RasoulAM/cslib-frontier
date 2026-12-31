@@ -15,20 +15,25 @@ import CslibFrontier.Foundations.Data.Finset.SumAveraging
 import Mathlib.Algebra.Group.Action.Defs
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Combinatorics.Enumerative.DoubleCounting
+import Mathlib.Data.Finset.Max
 
 /-!
-# Dominating sets of tournaments
+# Kings and dominating sets of tournaments
 
 Let `R` be a total relation on a finite set `T`: for all `x, y ∈ T`, `R x y` or `R y x`, as in a
-tournament; read `R x y` as "`y` covers `x`". Counting the pairs, some `y ∈ T` covers at least half
-of `T` (`Finset.exists_card_le_two_mul_card_filter_rel`). Taking such a `y` and recursing on the
-elements it does not cover, fewer than `2 ^ k` elements are dominated by at most `k` of them: every
-element is covered by one of them (`Finset.exists_dominating_subset_of_card_lt_two_pow`). This is
-the combinatorial core of Ko's theorem that P-selective sets have polynomial advice: the at most
-`2 ^ n` members of length `n` are dominated by at most `n + 1` of them [Ko1983].
+tournament; read `R x y` as "`y` covers `x`". A vertex covering the most vertices is a *king*:
+it can reach every vertex in at most two steps. Counting the pairs, some `y ∈ T` covers at least
+half of `T` (`Finset.exists_card_le_two_mul_card_filter_rel`). Taking such a `y` and recursing
+on the elements it does not cover, fewer than `2 ^ k` elements are dominated by at most `k` of
+them: every element is covered by one of them
+(`Finset.exists_dominating_subset_of_card_lt_two_pow`).
+This is the combinatorial core of Ko's theorem that P-selective sets have polynomial advice:
+the at most `2 ^ n` members of length `n` are dominated by at most `n + 1` of them [Ko1983].
 
 ## Main results
 
+* `Cslib.ForMathlib.Finset.exists_forall_rel_comp_of_total`: a nonempty finite set with a total
+  relation has a king.
 * `Finset.exists_card_le_two_mul_card_filter_rel`: some element covers at least half of `T`.
 * `Finset.exists_dominating_subset_of_card_lt_two_pow`: a set of fewer than `2 ^ k` elements has
   a dominating subset of at most `k` elements.
@@ -39,6 +44,37 @@ the combinatorial core of Ko's theorem that P-selective sets have polynomial adv
 -/
 
 public section
+
+namespace Cslib.ForMathlib.Finset
+
+open _root_.Finset
+
+/-- **A king of a tournament.** For a relation `R` total on a nonempty finite set `T`, some
+`y ∈ T` covers every `x ∈ T` in two steps, allowing repetitions since `R` is reflexive on `T`.
+The relation may hold in both directions. -/
+theorem exists_forall_rel_comp_of_total {α : Type*} (T : Finset α) (R : α → α → Prop)
+    (htot : ∀ x ∈ T, ∀ y ∈ T, R x y ∨ R y x) (hT : T.Nonempty) :
+    ∃ y ∈ T, ∀ x ∈ T, ∃ z ∈ T, R x z ∧ R z y := by
+  classical
+  let covered (y : α) := T.filter fun x => R x y
+  obtain ⟨y, hy, hmax⟩ := T.exists_max_image (fun y => (covered y).card) hT
+  refine ⟨y, hy, fun x hx => ?_⟩
+  by_cases hxy : R x y
+  · exact ⟨y, hy, hxy, (htot y hy y hy).elim id id⟩
+  by_contra hnone
+  have hsub : covered y ⊆ covered x := by
+    intro z hz
+    obtain ⟨hzT, hzy⟩ := mem_filter.1 hz
+    exact mem_filter.2 ⟨hzT, (htot z hzT x hx).resolve_right fun hxz =>
+      hnone ⟨z, hzT, hxz, hzy⟩⟩
+  have hxx : x ∈ covered x := mem_filter.2 ⟨hx, (htot x hx x hx).elim id id⟩
+  have hstrict : covered y ⊂ covered x := by
+    refine _root_.Finset.ssubset_iff_subset_ne.2 ⟨hsub, fun heq => ?_⟩
+    have hx' : x ∈ covered y := heq.symm ▸ hxx
+    exact hxy (mem_filter.1 hx').2
+  exact (hmax x hx).not_gt (card_lt_card hstrict)
+
+end Cslib.ForMathlib.Finset
 
 namespace Finset
 
