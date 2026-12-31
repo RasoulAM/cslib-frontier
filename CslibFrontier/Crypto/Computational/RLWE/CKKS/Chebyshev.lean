@@ -60,11 +60,11 @@ This module complements three existing components of the library:
 
 `ckksChebBSGS` takes `LeveledParams.ValidRelinKeys` (from
 `CslibFrontier/Crypto/Computational/RLWE/CKKS.lean`, projected from `LeveledParams.ValidKeys` via
-`.toValidRelinKeys`) so no rotation keys are required. `ckksChebBSGS` is kept unexposed (matching
-`encrypt`, `decrypt`, `rescale`, `rotate`, and `diagLinear`) and its internal evaluation helpers
-are `private`, except the trivial scalar encryption `ckksScalar`, the linear-combination rescale
-`ckksLinCombRescale`, and the single-level drop `ckksDropLevel`, which are exported (unexposed) for
-reuse by downstream circuits (alongside the level-transport, addition, single-input, and real-target
+`.toValidRelinKeys`) so no rotation keys are required. `ckksScalar`, `ckksLinCombRescale`,
+`ckksDropLevel`, `ckksDropLevels`, `ckksChebBSGS`, and its four evaluation stages (`ckksBabyTable`,
+`GiantChain`, `buildGiantChain`, `ckksChebBSGSRec`) are marked `@[expose]` (with `GiantChain` public
+in `public section`) for reuse by downstream and native-arithmetic modules (alongside the
+level-transport, addition, single-input, and real-target
 helpers `phase_cast_level`, `add_real_approx_phase_and_error_le`,
 `ckksLinCombRescale_singleton_phase_and_error_le`, and
 `decrypt_real_approx_le`); `ckksChebBSGSErr` and its error helpers
@@ -79,7 +79,9 @@ rescale are out of scope. No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.CKKS.ckksChebBSGS`: leveled homomorphic CKKS evaluation of a real
-  length-`2 ^ (b + s)` Chebyshev expansion from level `ℓ + b + s + 1` to level `ℓ`.
+  length-`2 ^ (b + s)` Chebyshev expansion from level `ℓ + b + s + 1` to level `ℓ`, backed by the
+  exposed stages `Cslib.Crypto.RLWE.CKKS.ckksBabyTable`, `Cslib.Crypto.RLWE.CKKS.GiantChain`,
+  `Cslib.Crypto.RLWE.CKKS.buildGiantChain`, and `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSRec`.
 * `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSErr`: canonical-embedding `ℓ_∞` error bound tracked along
   `ckksChebBSGS` for real inputs in `[-1, 1]`, backed by the `@[expose]` step bounds
   `Cslib.Crypto.RLWE.CKKS.linCombErr`, `Cslib.Crypto.RLWE.CKKS.dropErr`,
@@ -132,12 +134,12 @@ open Polynomial Polynomial.Chebyshev Finset
 /-! ### Leveled Homomorphic CKKS Chebyshev Evaluation -/
 
 /-- Trivial noiseless-mask CKKS encryption of a constant real scalar `a` at level `ℓ`. -/
-noncomputable def ckksScalar {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) (a : ℝ) :
+@[expose] noncomputable def ckksScalar {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) (a : ℝ) :
     Ciphertext (2 ^ m) (P.q ℓ) :=
   ⟨0, (round (P.Δ ℓ * a) : ZMod (P.q ℓ)) • (1 : Negacyclic (ZMod (P.q ℓ)) (2 ^ m))⟩
 
 /-- Real-scalar linear combination of level-`ℓ + 1` ciphertexts followed by rescaling to `ℓ`. -/
-noncomputable def ckksLinCombRescale {m N : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+@[expose] noncomputable def ckksLinCombRescale {m N : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (c : Fin N → ℝ) (cts : Fin N → Ciphertext (2 ^ m) (P.q (ℓ + 1))) :
     Ciphertext (2 ^ m) (P.q ℓ) :=
   rescale (P.q (ℓ + 1)) (P.q ℓ)
@@ -146,13 +148,13 @@ noncomputable def ckksLinCombRescale {m N : ℕ} (P : LeveledParams m) (ℓ : �
 
 /-- Drop a ciphertext from level `ℓ + 1` to level `ℓ` via scalar multiplication by `1` and
 rescaling. -/
-noncomputable def ckksDropLevel {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+@[expose] noncomputable def ckksDropLevel {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   ckksLinCombRescale P ℓ (fun _ : Fin 1 => (1 : ℝ)) (fun _ => ct)
 
 /-- Recursive (unmemoized) homomorphic evaluation of `T_n(x)` for `n ≤ 2 ^ r` at level `ℓ` from an
 encryption of `x` at level `ℓ + r`. -/
-private noncomputable def ckksBabyTable {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksBabyTable {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :
     (r ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + r)) →
     (n : ℕ) → n ≤ 2 ^ r → Ciphertext (2 ^ m) (P.q ℓ)
@@ -170,7 +172,7 @@ private noncomputable def ckksBabyTable {m : ℕ} (P : LeveledParams m)
         (t + t) - ckksDropLevel P ℓ (prev 1 Nat.one_le_two_pow)
 
 /-- Level-aligned chain of `s` giant-step Chebyshev ciphertexts anchored at output level `ℓ`. -/
-private inductive GiantChain {m : ℕ} (P : LeveledParams m) : ℕ → ℕ → Type
+inductive GiantChain {m : ℕ} (P : LeveledParams m) : ℕ → ℕ → Type
   /-- Empty chain for `s = 0` at output level `ℓ`. -/
   | nil (ℓ : ℕ) : GiantChain P ℓ 0
   /-- Cons a top giant-step ciphertext at level `ℓ + 1` onto a chain of length `s` at `ℓ + 1`. -/
@@ -179,7 +181,7 @@ private inductive GiantChain {m : ℕ} (P : LeveledParams m) : ℕ → ℕ → T
 
 /-- Build a `GiantChain` of length `s` by repeatedly applying `2 * g ^ 2 - 1` starting from `g` at
 level `ℓ + s`. -/
-private noncomputable def buildGiantChain {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def buildGiantChain {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :
     (s ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + s)) → GiantChain P ℓ s
   | 0, ℓ, _ => .nil ℓ
@@ -193,7 +195,7 @@ private noncomputable def buildGiantChain {m : ℕ} (P : LeveledParams m)
 
 /-- Recursive homomorphic baby-step / giant-step evaluator given a prebuilt `GiantChain` and
 baby-step encryptions of `T_0(x), ..., T_{2 ^ b - 1}(x)`. -/
-private noncomputable def ckksChebBSGSRec {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksChebBSGSRec {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (b : ℕ) :
     {s ℓ : ℕ} → GiantChain P ℓ s →
     (Fin (2 ^ b) → Ciphertext (2 ^ m) (P.q (ℓ + s + 1))) →
@@ -211,7 +213,7 @@ private noncomputable def ckksChebBSGSRec {m : ℕ} (P : LeveledParams m)
 
 /-- Leveled homomorphic CKKS evaluation of the real Chebyshev expansion `c : Fin (2 ^ (b + s)) → ℝ`
 via baby-step / giant-step evaluation, consuming `b + s + 1` rescaling levels. -/
-noncomputable def ckksChebBSGS {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksChebBSGS {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (b s ℓ : ℕ) (c : Fin (2 ^ (b + s)) → ℝ)
     (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + b + s + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
@@ -707,7 +709,7 @@ theorem decrypt_real_approx_le {m ℓ : ℕ} (P : LeveledParams m)
       (castPoly (q := P.q ℓ) s_key) ct v' (fun j' => (t j' : ℂ)) hv'_ph hnw hv'_err j) hana)
 
 /-- Drop `r` levels with `ckksDropLevel`, from level `ℓ + r` to level `ℓ`. -/
-noncomputable def ckksDropLevels {m : ℕ} (P : LeveledParams m) :
+@[expose] noncomputable def ckksDropLevels {m : ℕ} (P : LeveledParams m) :
     (r ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + r)) → Ciphertext (2 ^ m) (P.q ℓ)
   | 0, _, ct => ct
   | r + 1, ℓ, ct => ckksDropLevels P r ℓ (ckksDropLevel P (ℓ + r) ct)
