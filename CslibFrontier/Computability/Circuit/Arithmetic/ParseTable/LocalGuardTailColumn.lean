@@ -254,11 +254,9 @@ theorem completed_local_guard_job_column {ι : Type*} [Fintype ι] [DecidableEq 
       indexWords param (Equiv.refl _) target j)
     (hSeed : ∀ j : Fin (h + 2), x.mem (seedBase + j.val) =
       indexWords param (Equiv.refl _) seed j)
-    (hClock : max (10 * (h + 2) + 3)
-      (PackedWords.ticks w (NativeColumnGuess.words h) +
-        NativeColumnGuessCopy.ticks h (NativeColumnGuessCopy.layout D h src base dest) +
-        tailClock tcfg.digits Kcard tcfg.J tcfg.guardBits admT gatherT issueBound spec.time entryT +
-          2) + 2 ≤ clock)
+    (hClock : columnClock w h (NativeColumnGuessCopy.layout D h src base dest)
+      (tailClock tcfg.digits Kcard tcfg.J tcfg.guardBits admT gatherT issueBound spec.time
+        entryT) ≤ clock)
     (hKJ : tcfg.kTimesJ = Kcard * tcfg.J) (hDigW : tcfg.digits ≤ w)
     (hRecsEnd : tcfg.recsEnd = tcfg.recsBase + 12 * tcfg.J)
     (hTopBelowA : topPtr + 6 ≤ tcfg.cABase) (hAdmBelowA : tcfg.admCfgPtr + 13 ≤ tcfg.cABase)

@@ -770,14 +770,12 @@ theorem diagonal_job_column {M : Type u} [AddCommMonoid M] (weight : List (List 
         (unionLengthBound T T.fieldGrowth (k + 1) Wd)) windows
     (∀ src, (advice src).map (·.2.val) = description store param src) →
     (∀ q, Fits w (mem0 q)) →
-    max (10 * (inp.h + 2) + 3)
-      (PackedWords.ticks w (NativeColumnGuess.words inp.h) +
-        NativeColumnGuessCopy.ticks inp.h inp.copyLayout +
-        tailClock pk.tcfg.digits inp.Kcard pk.tcfg.J pk.tcfg.guardBits
-          (AdmissionAndDirectory.ticks T iP tP extra per inp.srcAddr r k Wd (region).E inp.qDir
-            inp.Rc) gatherT
-          (diagonalIssueBudget (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r) arena)
-          spec.time entryT + 2) + 2 ≤ steps →
+    NativeJobColumnSingleton.columnClock w inp.h inp.copyLayout
+      (tailClock pk.tcfg.digits inp.Kcard pk.tcfg.J pk.tcfg.guardBits
+        (AdmissionAndDirectory.ticks T iP tP extra per inp.srcAddr r k Wd (region).E inp.qDir
+          inp.Rc) gatherT
+        (diagonalIssueBudget (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r) arena)
+        spec.time entryT) ≤ steps →
     (∑ slots : Fin steps → Slot w,
       (verifyJobs w (fixedDiagonalProgram T e tally prep shrink code cfgReg cOut) steps slots
         ⟨0, diagonalStartRegs w a H colL inp.toDiagonalLayout

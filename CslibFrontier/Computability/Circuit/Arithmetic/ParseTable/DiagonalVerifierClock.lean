@@ -316,12 +316,10 @@ theorem diagonal_verifier_clock (L : DiagonalLayout)
       7 * L.Rc + 59 →
     entryT + 1000 * (wc + 1) ^ 4 * W ≤ clock / 4 →
     100000 * (wc + 1) ^ 4 * ((6 * n + 144) * L.adviceLen) ≤ clock / 16 →
-    max (10 * (L.h + 2) + 3)
-      (PackedWords.ticks wc (NativeColumnGuess.words L.h) +
-        NativeColumnGuessCopy.ticks L.h L.copyLayout +
-        LocalGuardTail.tailClock digits L.Kcard L.J L.guardBits admT gather
-          (diagonalIssueBudget L.J arena) (LocalGuardTail.tallyClock L.Kcard L.J) entryT + 2) +
-      2 ≤ clock := by
+    NativeJobColumnSingleton.columnClock wc L.h L.copyLayout
+      (LocalGuardTail.tailClock digits L.Kcard L.J L.guardBits admT gather
+        (diagonalIssueBudget L.J arena) (LocalGuardTail.tallyClock L.Kcard L.J) entryT) ≤
+      clock := by
   intro V windows overhead arena gather W hadm hwork hadvice
   have hv : V * (wc + 1) ≤ W := (Nat.le_add_left _ _).trans (layout_le_work ..)
   exact clock_arithmetic wc lanes n L.adviceLen L.h W entryT _ _ clock hh (Nat.le_add_left ..)
