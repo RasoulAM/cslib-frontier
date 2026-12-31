@@ -91,8 +91,7 @@ structure CompiledQuantumNet {n N : ℕ} (d : ℕ) (e : Fin n ↪ Fin N) (q_extr
       (2 : ℝ) ^ (Q + Qᵀ).cutRank {i | leafIn i ∈ P} ≤
       4 * (4 : ℝ) ^ (G.edgeCut P).ncard
   signRank_uqp_le : ∀ (x₀ : Fin N → Bool) {f : (Fin n → Bool) → Bool} {θ : ℝ},
-    (∀ x, if f x then θ < quantumAcceptProb C q_extra e x₀ x
-      else quantumAcceptProb C q_extra e x₀ x < θ) →
+    (∀ x, θ < quantumAcceptProb C q_extra e x₀ x ↔ f x = true) →
     ∀ P : Set V,
     Communication.signRank (fun (a : {i | leafIn i ∈ P} → Bool)
         (b : ↥{i | leafIn i ∈ P}ᶜ → Bool) =>

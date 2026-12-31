@@ -186,7 +186,7 @@ theorem exec {D : Type} [Fintype D] (n degree B s C : ℕ) (hn : 0 < n) (hd : 0 
     fin_cases j <;> first | rfl | contradiction
   have scoreLe := Nat.mul_le_mul_left rc (Nat.pow_le_pow_left wideLe 2)
   have validation := NativeRegionAdmission.exec hn hd e rate C u s (table dir) W oldBase rawBase
-    mem src raw oldReads rawReads small room.spanOld room.spanRaw room.oldScore
+    mem src raw oldReads rawReads room.spanOld room.spanRaw room.oldScore
     (room.left.of_le (Nat.add_le_add_right (Nat.mul_le_mul_left _ scoreLe) _)) room.right
   change ∃ y, ExecWithin w NativeRegionAdmission.code (region mem) y _ ∧ _ at validation
   rw [← init] at validation
@@ -194,6 +194,6 @@ theorem exec {D : Type} [Fintype D] (n degree B s C : ℕ) (hn : 0 < n) (hd : 0 
     (by fin_index) validation
   exact ⟨y, (openRun.seq (lookupRun.seq (store.seq check))).mono (by
     dsimp only [time, oc, rc]; omega),
-    ym, correct, bit⟩
+    ym, correct.trans (and_iff_right small), bit⟩
 
 end Cslib.Circuits.Frontier.PortRefresh.BundlePlan.NativeTableAdmission

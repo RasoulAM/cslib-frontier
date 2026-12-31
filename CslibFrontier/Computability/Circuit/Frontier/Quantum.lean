@@ -613,16 +613,15 @@ theorem eventually_abs_quantumCorrelation_hardForm_le_twoLocal {ε : ℝ} (hε :
 
 /-- **`UQP` unbounded-error lower bound on `hardForm n` under `LayoutBound d A` (`d ∈ {3, 4}`).**
 Every quantum circuit `C` deciding the nonconstructively chosen bilinear form `hardForm n`
-(selected via `Classical.choose`) with strict threshold `θ` (`θ < prob x` on `true`, `prob x < θ`
-on `false`, with arbitrarily small margin!) requires more than `(1 + 1 / (8 A) - ε) n` two-qubit
-gates. -/
+(selected via `Classical.choose`) with threshold `θ` (`θ < prob x ↔ hardForm n x`, allowing ties
+`prob x = θ` on `false` inputs and arbitrarily small margin on `true` inputs) requires more than
+`(1 + 1 / (8 A) - ε) n` two-qubit gates. -/
 theorem eventually_lt_twoQubitCount_uqp_hardForm_of_layoutBound {d : ℕ} (hd : d = 3 ∨ d = 4)
     {A : ℝ} (hA : 0 < A) (hlayout : LayoutBound d A) {ε : ℝ} (hε : 0 < ε) :
     ∀ᶠ n in atTop, ∀ (N : ℕ) (e : Fin n ↪ Fin N) (q_out : Fin N) (x₀ : Fin N → Bool) (θ : ℝ)
       (C : Quantum.Circuit N),
       (if d = 3 then AllBondRankTwo C else TwoLocal C) →
-      (∀ x, if hardForm n x then θ < quantumAcceptProb C q_out e x₀ x
-        else quantumAcceptProb C q_out e x₀ x < θ) →
+      (∀ x, θ < quantumAcceptProb C q_out e x₀ x ↔ hardForm n x = true) →
         (1 + 1 / (8 * A) - ε) * n < twoQubitCount C := by
   have hev := eventually_hardMatrix_contradiction hA hlayout (c_slack := 4) le_rfl (c_edge := 4)
     (by norm_num) hε le_rfl (by norm_num) (by rw [mul_zero]; positivity)
@@ -655,8 +654,7 @@ theorem eventually_lt_twoQubitCount_uqp_hardForm_of_layoutBound {d : ℕ} (hd : 
 theorem eventually_lt_twoQubitCount_uqp_hardForm_switched {ε : ℝ} (hε : 0 < ε) :
     ∀ᶠ n in atTop, ∀ (N : ℕ) (e : Fin n ↪ Fin N) (q_out : Fin N) (x₀ : Fin N → Bool) (θ : ℝ)
       (C : Quantum.Circuit N), AllBondRankTwo C →
-      (∀ x, if hardForm n x then θ < quantumAcceptProb C q_out e x₀ x
-        else quantumAcceptProb C q_out e x₀ x < θ) →
+      (∀ x, θ < quantumAcceptProb C q_out e x₀ x ↔ hardForm n x = true) →
         (1 + π / (12 * arccos (5 / 6)) - ε) * n < twoQubitCount C := by
   rw [switched_coeff_eq 8 (1 + π / (12 * arccos (5 / 6))) (by norm_num) (by ring)]
   exact eventually_lt_twoQubitCount_uqp_hardForm_of_layoutBound (Or.inl rfl)
@@ -667,8 +665,7 @@ to this library (via `layoutBound_pairBound`). -/
 theorem eventually_lt_twoQubitCount_uqp_hardForm_pairBound {ε : ℝ} (hε : 0 < ε) :
     ∀ᶠ n in atTop, ∀ (N : ℕ) (e : Fin n ↪ Fin N) (q_out : Fin N) (x₀ : Fin N → Bool) (θ : ℝ)
       (C : Quantum.Circuit N), AllBondRankTwo C →
-      (∀ x, if hardForm n x then θ < quantumAcceptProb C q_out e x₀ x
-        else quantumAcceptProb C q_out e x₀ x < θ) →
+      (∀ x, θ < quantumAcceptProb C q_out e x₀ x ↔ hardForm n x = true) →
         (402773 / 277773 - ε) * n < twoQubitCount C := by
   rw [show (402773 / 277773 : ℝ) = 1 + 1 / (8 * (2 * Gaussian.PairBound.pairBoundCoefficient)) by
     norm_num [Gaussian.PairBound.pairBoundCoefficient]]
@@ -679,8 +676,7 @@ theorem eventually_lt_twoQubitCount_uqp_hardForm_pairBound {ε : ℝ} (hε : 0 <
 theorem eventually_lt_twoQubitCount_uqp_hardForm_144699 {ε : ℝ} (hε : 0 < ε) :
     ∀ᶠ n in atTop, ∀ (N : ℕ) (e : Fin n ↪ Fin N) (q_out : Fin N) (x₀ : Fin N → Bool) (θ : ℝ)
       (C : Quantum.Circuit N), AllBondRankTwo C →
-      (∀ x, if hardForm n x then θ < quantumAcceptProb C q_out e x₀ x
-        else quantumAcceptProb C q_out e x₀ x < θ) →
+      (∀ x, θ < quantumAcceptProb C q_out e x₀ x ↔ hardForm n x = true) →
         (144699 / 100000 - ε) * n < twoQubitCount C :=
   (eventually_lt_twoQubitCount_uqp_hardForm_switched hε).mono fun n hn N e q_out x₀ θ C hC huqp =>
     (rat_sub_mul_le_switched (k := 8) (by norm_num) n (by ring) (by norm_num)).trans_lt
@@ -691,8 +687,7 @@ via `layoutBound_four_one_third` (`A₄ = 1 / 3`). -/
 theorem eventually_lt_twoQubitCount_uqp_hardForm_twoLocal {ε : ℝ} (hε : 0 < ε) :
     ∀ᶠ n in atTop, ∀ (N : ℕ) (e : Fin n ↪ Fin N) (q_out : Fin N) (x₀ : Fin N → Bool) (θ : ℝ)
       (C : Quantum.Circuit N), TwoLocal C →
-      (∀ x, if hardForm n x then θ < quantumAcceptProb C q_out e x₀ x
-        else quantumAcceptProb C q_out e x₀ x < θ) →
+      (∀ x, θ < quantumAcceptProb C q_out e x₀ x ↔ hardForm n x = true) →
         (11 / 8 - ε) * n < twoQubitCount C := by
   rw [show (11 / 8 : ℝ) = 1 + 1 / (8 * (1 / 3)) by norm_num]
   exact eventually_lt_twoQubitCount_uqp_hardForm_of_layoutBound (Or.inr rfl) (by norm_num)

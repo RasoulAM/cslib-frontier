@@ -32,9 +32,11 @@ special) with
 Constants and special gates are free; the ledger contributes only to the sublinear error. Because
 `Cslib.Circuits.Frontier.Ledger.exists_ncard_le` bounds extra transitions by
 `min (|U| ^ k) |M| * |M|`, `k` aggregate gates in `T` pay only `k (log |U| + log |T|)` rather than
-`3 k log |T|`: for example, `k = o(n / log t)` threshold gates `Th_t`, `k = o(n / log n)` majority
-or symmetric gates, and `k = o(n / log W)` integer `LTF` gates of weight `L₁`-norm `W` cost nothing
-in the leading term (`eventually_lt_mul_card_of_threshold`, `eventually_lt_mul_card_of_ltf`).
+`3 k log |T|`: for example, `k = o(n / log t)` unweighted threshold gates `Th_t` (including
+majority gates `MAJ` at `t = ⌈m / 2⌉`), `k = o(n / log W)` integer `LTF` gates of weight
+`L₁`-norm `W` (including symmetric gates of fan-in at most `W`), and `k = o(n / log n)` symmetric
+gates via `eventually_lt_mul_card_of_aggregates` with `aggregates_isSymmetric` cost nothing in the
+leading term (`eventually_lt_mul_card_of_threshold`, `eventually_lt_mul_card_of_ltf`).
 
 ## Main results
 
@@ -47,8 +49,10 @@ in the leading term (`eventually_lt_mul_card_of_threshold`, `eventually_lt_mul_c
 * `Cslib.Circuits.Frontier.eventually_lt_mul_card_of_aggregates`: the frontier lower bound with
   aggregate gates.
 * `Cslib.Circuits.Frontier.eventually_lt_mul_card_of_threshold`,
-  `Cslib.Circuits.Frontier.eventually_lt_mul_card_of_ltf`: corollaries for threshold (`Th_t`,
-  `MAJ`, symmetric) and bounded-weight `LTF` special gates.
+  `Cslib.Circuits.Frontier.eventually_lt_mul_card_of_ltf`: corollaries for unweighted threshold
+  (`Th_t`, `MAJ`) and bounded-weight `LTF` special gates over arbitrary ordinary bases (general
+  symmetric gates are covered by `eventually_lt_mul_card_of_aggregates` with
+  `aggregates_isSymmetric`, or by `eventually_lt_mul_card_of_ltf` with unit weights).
 -/
 
 public section
@@ -235,46 +239,43 @@ theorem eventually_lt_mul_card_of_aggregates {r : ℕ} (hr : 2 ≤ r) {A : ℝ} 
   exact hn σ I Acc c special _ hfan (Ledger.ofAggregates hagg)
     (by simpa [Nat.card_fun] using hk) hS
 
-/-- **The frontier lower bound with unbounded threshold gates (`Th_t`, `MAJ`, symmetric).** Fix
-`r ≥ 2`, `LayoutBound (r + 1) A`, a dense rectangle-free Boolean family `S_n`, and `β(n) = o(n)`.
-Every circuit deciding `S_n` whose ordinary gates have fan-in at most `r` and whose `k` special
-gates compute `Boolean.Threshold.Op` with cutoff at most `t` (with `k (log 2 + log (t + 1)) ≤ β n`)
-has `s` ordinary inner gates satisfying `(r - 1) s > (1 + 1/A - ε) n`. -/
+/-- **The frontier lower bound with unbounded threshold gates (`Th_t`, `MAJ`).** Fix `r ≥ 2`,
+`LayoutBound (r + 1) A` with `A > 0`, a dense rectangle-free Boolean family `S_n`, and
+`β(n) = o(n)`. For every `ε > 0` and all large `n`, every circuit deciding `S_n`, over any basis
+and interpretation on `Bool`, whose ordinary gates have fan-in at most `r` and whose `k` special
+gates each compute an unweighted threshold gate `Cslib.threshold _ j` with cutoff `j ≤ t` (with
+`k (log 2 + log (t + 1)) ≤ β n`, allowing `t = 0`) has `s` ordinary inner gates satisfying
+`(r - 1) s > (1 + 1/A - ε) n`. Non-monotone symmetric gates (such as `PARITY_n` or `EXACT^n_1`)
+are not of the form `Cslib.threshold _ j` and are covered instead by
+`eventually_lt_mul_card_of_aggregates` with `aggregates_isSymmetric` or by
+`eventually_lt_mul_card_of_ltf` with unit weights. -/
 theorem eventually_lt_mul_card_of_threshold {r : ℕ} (hr : 2 ≤ r) {A : ℝ} (hA : 0 < A)
     (hlayout : LayoutBound (r + 1) A) {S : ∀ n, Set (Fin n → Bool)}
     (hSK : DenseRectangleFree S K)
     {β : ℕ → ℝ} (hβ : β =o[atTop] fun n => (n : ℝ)) {ε : ℝ} (hε : 0 < ε) :
-    ∀ᶠ n in atTop, ∀ (Acc : Set Bool) (c : Circuit Boolean.Threshold.signature n 1)
-      (special : Fin c.size → Prop) [DecidablePred special] (t : ℕ),
-        1 ≤ t →
-        (∀ g, ¬special g → (c.program.lines g).op.arity ≤ r) →
-        (∀ g, special g → match (c.program.lines g).op with
-          | .not => True
-          | .threshold _ j => j ≤ t) →
+    ∀ᶠ n in atTop, ∀ (σ : Signature.{v}) (I : Interpretation σ Bool) (Acc : Set Bool)
+      (c : Circuit σ n 1) (special : Fin c.size → Prop) [DecidablePred special] (t : ℕ),
+        (∀ g, ¬special g → σ.Arity (c.program.lines g).op ≤ r) →
+        (∀ g, special g → ∃ j ≤ t, I (c.program.lines g).op = Cslib.threshold _ j) →
         Nat.card {g // special g} * (Real.log 2 + Real.log (t + 1)) ≤ β n →
-        c.Decides Boolean.Threshold.interpretation Acc (S n) →
+        c.Decides I Acc (S n) →
           (1 + 1 / A - ε) * n <
             (r - 1) * (c.program.innerGates.filter fun g => ¬special g).card := by
-  filter_upwards [eventually_lt_mul_card_of_ledger_readout.{0, 0, 0} hr hA hlayout hSK hβ hε]
-    with n hn Acc c special _ t ht1 hfan hcut hk hS
-  have hagg : ∀ g, special g →
-      Aggregates (Boolean.Threshold.interpretation (c.program.lines g).op) (TruncAdd t) :=
-    fun g hg => aggregates_thresholdOp _ (by
-      have := hcut g hg
-      cases h : (c.program.lines g).op with
-      | not => exact ht1
-      | threshold _ j => simpa [h] using this)
-  refine hn Boolean.Threshold.signature Boolean.Threshold.interpretation Acc c special _ hfan
-    (Ledger.ofAggregates hagg) ?_ hS
+  filter_upwards [eventually_lt_mul_card_of_ledger_readout.{0, v, 0} hr hA hlayout hSK hβ hε]
+    with n hn σ I Acc c special _ t hfan hcut hk hS
+  have hagg : ∀ g, special g → Aggregates (I (c.program.lines g).op) (TruncAdd t) := fun g hg =>
+    let ⟨j, hj, hI⟩ := hcut g hg
+    hI ▸ aggregates_thresholdOp (.threshold _ j) hj
+  refine hn σ I Acc c special _ hfan (Ledger.ofAggregates hagg) ?_ hS
   rw [Nat.card_eq_fintype_card (α := Bool), Fintype.card_bool, Nat.cast_ofNat,
     Nat.card_fun, TruncAdd.card, Nat.cast_pow, Real.log_pow, Nat.cast_add, Nat.cast_one]
   linarith
 
 /-- **The frontier lower bound with bounded-weight integer `LTF` gates.** Fix `r ≥ 2`,
-`LayoutBound (r + 1) A`, a dense rectangle-free Boolean family `S_n`, and `β(n) = o(n)`. Every
-circuit deciding `S_n` whose ordinary gates have fan-in at most `r` and whose `k` special gates
-each compute a function of an integer linear form of `L₁`-weight at most `W` (with
-`k (log 2 + log (W + 1)) ≤ β n`) has `s` ordinary inner gates satisfying
+`LayoutBound (r + 1) A` with `A > 0`, a dense rectangle-free Boolean family `S_n`, and
+`β(n) = o(n)`. Every circuit deciding `S_n` whose ordinary gates have fan-in at most `r` and whose
+`k` special gates each compute a function of an integer linear form of `L₁`-weight at most `W`
+(with `k (log 2 + log (W + 1)) ≤ β n`) has `s` ordinary inner gates satisfying
 `(r - 1) s > (1 + 1/A - ε) n`. -/
 theorem eventually_lt_mul_card_of_ltf {r : ℕ} (hr : 2 ≤ r) {A : ℝ} (hA : 0 < A)
     (hlayout : LayoutBound (r + 1) A) {S : ∀ n, Set (Fin n → Bool)}
@@ -299,5 +300,68 @@ theorem eventually_lt_mul_card_of_ltf {r : ℕ} (hr : 2 ≤ r) {A : ℝ} (hA : 0
   rw [Nat.card_eq_fintype_card (α := Bool), Fintype.card_bool, Nat.cast_ofNat,
     Nat.card_fun, TruncAdd.card, Nat.cast_pow, Real.log_pow, Nat.cast_add, Nat.cast_one]
   linarith
+
+/-- Positive witnesses: `eventually_lt_mul_card_of_threshold` accepts both `t = 0` (no `1 ≤ t`
+restriction) and mixed bases combining ordinary binary `XOR` gates with unbounded-fan-in
+`Cslib.threshold` special gates. -/
+private example {A : ℝ} (hA : 0 < A) (hlayout : LayoutBound 3 A) {S : ∀ n, Set (Fin n → Bool)}
+    (hSK : DenseRectangleFree S K) {β : ℕ → ℝ} (hβ : β =o[atTop] fun n => (n : ℝ))
+    {ε : ℝ} (hε : 0 < ε) :
+    let σ : Signature.{0} := ⟨Option (ℕ × ℕ), fun o => match o with | none => 2 | some p => p.1⟩
+    let I : Interpretation σ Bool := fun o x =>
+      match o with
+      | none => xor (x 0) (x 1)
+      | some p => Cslib.threshold p.1 p.2 x
+    ∀ᶠ n in atTop, ∀ (Acc : Set Bool) (c : Circuit σ n 1) (t : ℕ),
+      (∀ g : Fin c.size, match (c.program.lines g).op with | none => True | some p => p.2 ≤ t) →
+      Nat.card {g : Fin c.size // ((c.program.lines g).op).isSome} *
+        (Real.log 2 + Real.log (t + 1)) ≤ β n →
+      c.Decides I Acc (S n) →
+        (1 + 1 / A - ε) * n <
+          (2 - 1) *
+            (c.program.innerGates.filter fun g => !((c.program.lines g).op).isSome).card := by
+  intro σ I
+  filter_upwards [eventually_lt_mul_card_of_threshold (r := 2) le_rfl hA hlayout hSK hβ hε]
+    with n hn Acc c t hcut hk hdec
+  have hbound := hn σ I Acc c (fun g => ((c.program.lines g).op).isSome = true) t
+    (fun g hg => by
+      cases h : (c.program.lines g).op with
+      | none => exact le_rfl
+      | some p => simp [h] at hg)
+    (fun g hg => by
+      have hc := hcut g
+      cases h : (c.program.lines g).op with
+      | none => simp [h] at hg
+      | some p =>
+        simp only [h] at hc
+        exact ⟨p.2, hc, rfl⟩)
+    (by simpa using hk) hdec
+  simpa using hbound
+
+/-- Negative witness: `PARITY_2` is symmetric (hence aggregates in `TruncAdd 2` for
+`eventually_lt_mul_card_of_aggregates`), yet is not `Cslib.threshold 2 j` for any cutoff `j`. -/
+private example :
+    let parity2 : (Fin 2 → Bool) → Bool := fun x => xor (x 0) (x 1)
+    (∀ j : ℕ, parity2 ≠ Cslib.threshold 2 j) ∧ Aggregates parity2 (TruncAdd 2) := by
+  intro parity2
+  refine ⟨fun j h => ?_, ?_⟩
+  · have h1 := congrFun h ![true, false]
+    have h2 := congrFun h ![true, true]
+    have hw1 : BitString.weight (![true, false] : Fin 2 → Bool) = 1 := by decide
+    have hw2 : BitString.weight (![true, true] : Fin 2 → Bool) = 2 := by decide
+    simp only [parity2, Cslib.threshold_apply, hw1, hw2, Matrix.cons_val_zero, Matrix.cons_val_one,
+      Bool.xor_false, Bool.xor_self] at h1 h2
+    have hj1 : j ≤ 1 := of_decide_eq_true h1.symm
+    have hj2 : ¬ j ≤ 2 := of_decide_eq_false h2.symm
+    omega
+  · refine aggregates_isSymmetric (f := parity2) ?_
+    intro x y hxy
+    have hwx : BitString.weight x = (x 0).toNat + (x 1).toNat := by
+      simp [BitString.weight_eq_sum_toNat, Fin.sum_univ_two]
+    have hwy : BitString.weight y = (y 0).toNat + (y 1).toNat := by
+      simp [BitString.weight_eq_sum_toNat, Fin.sum_univ_two]
+    rw [hwx, hwy] at hxy
+    cases h0 : x 0 <;> cases h1 : x 1 <;> cases g0 : y 0 <;> cases g1 : y 1 <;>
+      simp_all [parity2]
 
 end Cslib.Circuits.Frontier
