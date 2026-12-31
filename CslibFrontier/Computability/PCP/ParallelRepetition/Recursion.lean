@@ -49,10 +49,21 @@ embedding lemmas establish.
   `p_n ≤ (1 - (1 - v)³ / 6000)^{n / L}`, for `0 ≤ C ≤ 21`.
 * `Cslib.PCP.ParallelRepetition.le_exp_of_step`: the answer-size-independent (`L = 0`) bound
   `p_n ≤ exp (-((1 - v)² n / 3200))` for `C ≤ 20`, used for projection games.
+* `Cslib.PCP.ParallelRepetition.exists_antitone_chain`: builds a greedy coordinate chain
+  `∅ = C₀ ⊂ ⋯ ⊂ Cₙ = univ` for any antitone set function satisfying a one-step insertion bound.
+* `Cslib.PCP.ParallelRepetition.le_pow_of_rpow_step`: Holenstein-style 1/8-root induction for an
+  arbitrary ratio `b ≥ v`, with no sign assumption on `C`.
+* `Cslib.PCP.ParallelRepetition.le_exp_of_rpow_step`: prefactor-free exponential bound
+  `p_n ≤ exp (-((1 - v)⁹ n / (8192 C⁸ L)))` for the 1/8-root recurrence, with no side bounds on `v`.
 
 ## References
 
 * [T. Holenstein, *Parallel repetition: simplifications and the no-signaling case*][Holenstein2009]
+* [M. Bavarian, T. Vidick and H. Yuen, *Anchored Parallel Repetition for Nonlocal Games*,
+  §6.2][BavarianVidickYuen2022] (arXiv:1509.07466v2).
+* Broader `MIP* = RE` project architecture reference: Thomas Vidick et al.,
+  `https://github.com/vidick/MIPRE-formalization`
+  (commit `5926bdff5db621f44682a101007ef2fe3ae8d970`, Apache-2.0); no code was copied from it.
 -/
 
 public section
@@ -394,5 +405,174 @@ theorem le_exp_of_step (hv : 0 ≤ v) (hv1 : v ≤ 1) (hC : C ≤ 20)
       mul_le_mul_of_nonneg_right hu2 (Nat.cast_nonneg n)
     linarith only [hM_mul, hu2n, hu0, show (0 : ℝ) ≤ u * (n : ℝ) by positivity]
   exact hpn_le_pM.trans (hpM_le.trans hpow_exp)
+
+/-- Build a greedy coordinate chain `∅ = C₀ ⊂ C₁ ⊂ ⋯ ⊂ Cₙ = univ` for an antitone set function
+`f : Finset (Fin n) → ℝ` satisfying a one-step insertion bound `f (insert j C) ≤ step C.card (f C)`,
+producing a nonincreasing sequence `p : ℕ → ℝ` with `p 0 = f ∅`, `p n = f Finset.univ`, every
+`p m` equal to `f C` for some `C`, and `p (m + 1) ≤ step m (p m)` for every `m < n`. -/
+theorem exists_antitone_chain {n : ℕ} (f : Finset (Fin n) → ℝ) (step : ℕ → ℝ → ℝ)
+    (hanti : ∀ ⦃C D : Finset (Fin n)⦄, C ⊆ D → f D ≤ f C)
+    (hstep : ∀ C : Finset (Fin n), C.card < n →
+      ∃ j ∉ C, f (insert j C) ≤ step C.card (f C)) :
+    ∃ p : ℕ → ℝ, p 0 = f ∅ ∧ p n = f Finset.univ ∧
+      (∀ m, ∃ C : Finset (Fin n), p m = f C) ∧
+      (∀ m, p (m + 1) ≤ p m) ∧
+      ∀ m < n, p (m + 1) ≤ step m (p m) := by
+  classical
+  let next (C : Finset (Fin n)) : Finset (Fin n) :=
+    if hC : C.card < n then insert (hstep C hC).choose C else C
+  let seq (m : ℕ) : Finset (Fin n) := next^[m] ∅
+  have hseq (m : ℕ) : seq (m + 1) = next (seq m) := Function.iterate_succ_apply' next m ∅
+  have hcard : ∀ m ≤ n, (seq m).card = m := by
+    intro m hm
+    induction m with
+    | zero => simp [seq]
+    | succ k ih =>
+      have hk : (seq k).card < n := by
+        rw [ih (by omega)]
+        omega
+      rw [hseq, show next (seq k) = insert (hstep (seq k) hk).choose (seq k) from dite_eq_left hk,
+        Finset.card_insert_of_notMem (hstep (seq k) hk).choose_spec.1, ih (by omega)]
+  have hseq_n : seq n = Finset.univ :=
+    Finset.eq_univ_of_card (seq n) ((hcard n le_rfl).trans (Fintype.card_fin n).symm)
+  refine ⟨fun m => f (seq m), rfl, congrArg f hseq_n, fun m => ⟨seq m, rfl⟩,
+    fun m => ?_, fun m hm => ?_⟩
+  · dsimp only
+    rw [hseq]
+    refine hanti ?_
+    dsimp only [next]
+    split_ifs
+    · exact Finset.subset_insert _ _
+    · exact Finset.Subset.rfl
+  · have hcm : (seq m).card = m := hcard m hm.le
+    have hlt : (seq m).card < n := hcm.symm ▸ hm
+    dsimp only
+    rw [hseq, show next (seq m) = insert (hstep (seq m) hlt).choose (seq m) from dite_eq_left hlt]
+    simpa only [hcm] using (hstep (seq m) hlt).choose_spec.2
+
+/-- **Holenstein-style 1/8-root induction**: if `p 0 = 1`, `p` is nonnegative and nonincreasing,
+`0 ≤ L`, and every step satisfies
+`p (m + 1) ≤ p m * (v + C * ((m * L + log (1 / p m)) / (n - m)) ^ (1 / 8))`,
+then `p M ≤ b ^ M` whenever `C ^ 8 * (m * L + (m + 1) * log (1 / b)) ≤ (b - v) ^ 8 * (n - m)`
+holds at every `0 < m < M` with `b ^ (m + 1) ≤ p m`. No sign assumption on `C` is needed: when
+`C < 0`, nonnegativity of the radical gives `C * q ^ (1 / 8) ≤ 0 ≤ b - v` directly. -/
+theorem le_pow_of_rpow_step {b : ℝ} (hb : 0 < b) (hvb : v ≤ b) (hL : 0 ≤ L)
+    (hp0 : p 0 = 1) (hnn : ∀ m, 0 ≤ p m) (hmono : ∀ m, p (m + 1) ≤ p m)
+    (hstep : ∀ m < n, p (m + 1) ≤
+      p m * (v + C * (((m : ℝ) * L + Real.log (1 / p m)) / ((n : ℝ) - m)) ^ ((1 : ℝ) / 8)))
+    {M : ℕ} (hMn : M ≤ n)
+    (hcond : ∀ m : ℕ, 0 < m → m < M → b ^ (m + 1) ≤ p m →
+      C ^ 8 * ((m : ℝ) * L + (m + 1 : ℝ) * Real.log (1 / b)) ≤
+        (b - v) ^ 8 * ((n : ℝ) - m)) :
+    p M ≤ b ^ M := by
+  induction M with
+  | zero => simp [hp0]
+  | succ m ih =>
+    have hmn : m < n := by omega
+    have IH := ih (by omega) fun k hk hkm => hcond k hk (by omega)
+    by_cases hsmall : p m < b ^ (m + 1)
+    · exact (hmono m).trans hsmall.le
+    push Not at hsmall
+    rcases Nat.eq_zero_or_pos m with rfl | hm
+    · have h0 := hstep 0 hmn
+      simp only [hp0, Nat.cast_zero, zero_mul, div_one, Real.log_one, add_zero, zero_div,
+        Real.zero_rpow (by norm_num : (1 : ℝ) / 8 ≠ 0), mul_zero, one_mul] at h0
+      simpa using h0.trans hvb
+    have hnm : (0 : ℝ) < n - m := sub_pos.mpr (Nat.cast_lt.mpr hmn)
+    have hpm_pos : 0 < p m := lt_of_lt_of_le (pow_pos hb _) hsmall
+    have hlog_nn : 0 ≤ Real.log (1 / p m) :=
+      Real.log_nonneg ((one_le_div hpm_pos).mpr (le_one_of_antitone hp0 hmono m))
+    have hlog : Real.log (1 / p m) ≤ (m + 1 : ℝ) * Real.log (1 / b) := by real_log [hsmall]
+    set q := ((m : ℝ) * L + Real.log (1 / p m)) / ((n : ℝ) - m)
+    have hq_nn : 0 ≤ q := div_nonneg (add_nonneg (by positivity) hlog_nn) hnm.le
+    have herr : C * q ^ ((1 : ℝ) / 8) ≤ b - v := by
+      rcases le_or_gt 0 C with hC0 | hC0
+      · have hpow : (C * q ^ ((1 : ℝ) / 8)) ^ 8 ≤ (b - v) ^ 8 := by
+          rw [mul_pow, ← Real.rpow_natCast (q ^ ((1 : ℝ) / 8)), ← Real.rpow_mul hq_nn]
+          norm_num
+          calc C ^ 8 * q
+              ≤ C ^ 8 * (((m : ℝ) * L + (m + 1 : ℝ) * Real.log (1 / b)) / ((n : ℝ) - m)) := by
+                dsimp only [q]
+                gcongr
+            _ = C ^ 8 * ((m : ℝ) * L + (m + 1 : ℝ) * Real.log (1 / b)) / ((n : ℝ) - m) :=
+                (mul_div_assoc _ _ _).symm
+            _ ≤ (b - v) ^ 8 := (div_le_iff₀ hnm).mpr (hcond m hm (by omega) hsmall)
+        exact (pow_le_pow_iff_left₀ (by positivity) (sub_nonneg.mpr hvb)
+          (by norm_num : 8 ≠ 0)).mp hpow
+      · exact (mul_nonpos_of_nonpos_of_nonneg hC0.le (Real.rpow_nonneg hq_nn _)).trans
+          (sub_nonneg.mpr hvb)
+    calc p (m + 1) ≤ p m * (v + C * q ^ ((1 : ℝ) / 8)) := hstep m hmn
+      _ ≤ p m * b := mul_le_mul_of_nonneg_left (by linarith) (hnn m)
+      _ ≤ b ^ m * b := mul_le_mul_of_nonneg_right IH hb.le
+      _ = b ^ (m + 1) := (pow_succ _ _).symm
+
+/-- **Prefactor-free exponential bound from the 1/8-root recursion**:
+if `1 ≤ C`, `1 ≤ L`, and `p` satisfies the 1/8-root coordinate step recurrence,
+then `p n ≤ Real.exp (-((1 - v) ^ 9 * (n : ℝ) / (8192 * C ^ 8 * L)))`.
+No bounds on `v` are assumed: `n = 0` gives `1 ≤ 1`, `n > 0` forces `0 ≤ p 1 ≤ v`,
+and `1 ≤ v` makes the exponent nonnegative since `9` is odd. -/
+theorem le_exp_of_rpow_step (hC : 1 ≤ C) (hL : 1 ≤ L)
+    (hp0 : p 0 = 1) (hnn : ∀ m, 0 ≤ p m) (hmono : ∀ m, p (m + 1) ≤ p m)
+    (hstep : ∀ m < n, p (m + 1) ≤
+      p m * (v + C * (((m : ℝ) * L + Real.log (1 / p m)) / ((n : ℝ) - m)) ^ ((1 : ℝ) / 8))) :
+    p n ≤ Real.exp (-((1 - v) ^ 9 * (n : ℝ) / (8192 * C ^ 8 * L))) := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simp [hp0]
+  have hp1 : p 1 ≤ v := by
+    have h0 := hstep 0 hn
+    simp only [hp0, Nat.cast_zero, zero_mul, div_one, Real.log_one, add_zero, zero_div,
+      Real.zero_rpow (by norm_num : (1 : ℝ) / 8 ≠ 0), mul_zero, one_mul] at h0
+    exact h0
+  have hv0 : 0 ≤ v := (hnn 1).trans hp1
+  set u := 1 - v with hu
+  rcases le_or_gt u 0 with hu_le | hu_pos
+  · refine (le_one_of_antitone hp0 hmono n).trans (Real.one_le_exp ?_)
+    have hnum : u ^ 9 * (n : ℝ) ≤ 0 :=
+      mul_nonpos_of_nonpos_of_nonneg (Odd.pow_nonpos (by decide : Odd 9) hu_le) (Nat.cast_nonneg n)
+    exact neg_nonneg.mpr (div_nonpos_of_nonpos_of_nonneg hnum (by positivity))
+  set t := u ^ 8 * (n : ℝ) / (8192 * C ^ 8 * L)
+  rw [show -(u ^ 9 * (n : ℝ) / (8192 * C ^ 8 * L)) = -(u * t) by
+    dsimp only [t]
+    ring]
+  by_cases ht1 : t ≤ 1
+  · exact (antitone_nat_of_succ_le hmono hn).trans (hp1.trans
+      ((by linarith [Real.add_one_le_exp (-u)] : v ≤ Real.exp (-u)).trans
+        (Real.exp_le_exp.mpr (by nlinarith))))
+  set b := 1 - u / 2 with hb
+  set M := ⌊3 * t⌋₊
+  have hu1 : u ≤ 1 := by linarith
+  have hb_pos : 0 < b := by linarith
+  have hlogb : Real.log (1 / b) ≤ L := by
+    have h1 : 1 / b ≤ 1 + u := (div_le_iff₀ hb_pos).mpr (by nlinarith)
+    exact ((Real.log_le_log (one_div_pos.mpr hb_pos)
+      (h1.trans (by linarith [Real.add_one_le_exp u]))).trans_eq (Real.log_exp u)).trans
+      (by linarith)
+  have hM_le : (M : ℝ) ≤ 3 * t := Nat.floor_le (by positivity)
+  have hM_ge : 2 * t ≤ (M : ℝ) := by linarith [Nat.lt_floor_add_one (3 * t)]
+  have h3t_le : 3 * t ≤ (n : ℝ) / 2 := by
+    rw [show 3 * t = 3 * (u ^ 8 * (n : ℝ)) / (8192 * C ^ 8 * L) by ring,
+      div_le_iff₀ (by positivity)]
+    have hu8 : u ^ 8 ≤ 1 := pow_le_one₀ hu_pos.le hu1
+    have hKL : 8192 ≤ 8192 * C ^ 8 * L := by nlinarith [one_le_pow₀ hC (n := 8)]
+    nlinarith [show (0 : ℝ) ≤ n by positivity]
+  have hMn : M ≤ n := by exact_mod_cast (hM_le.trans (by linarith : 3 * t ≤ (n : ℝ)))
+  have hpM : p M ≤ b ^ M := by
+    refine le_pow_of_rpow_step hb_pos (by linarith) (by linarith) hp0 hnn hmono hstep hMn
+      fun m hm hmM _ => ?_
+    have hm_le : (m : ℝ) ≤ M := Nat.cast_le.mpr hmM.le
+    have hm1 : (1 : ℝ) ≤ m := Nat.one_le_cast.mpr hm
+    have h1 : (m : ℝ) * L + (m + 1 : ℝ) * Real.log (1 / b) ≤ 9 * t * L := by
+      nlinarith [mul_le_mul_of_nonneg_left hlogb (show (0 : ℝ) ≤ m + 1 by positivity)]
+    have hLHS : C ^ 8 * ((m : ℝ) * L + (m + 1 : ℝ) * Real.log (1 / b)) ≤
+        9 / 8192 * (u ^ 8 * (n : ℝ)) :=
+      (mul_le_mul_of_nonneg_left h1 (by positivity)).trans_eq (by
+        dsimp only [t]
+        field_simp [show (C : ℝ) ≠ 0 by positivity, show L ≠ 0 by positivity])
+    rw [show (b - v) ^ 8 = u ^ 8 / 256 by
+      dsimp only [b, u]
+      ring]
+    nlinarith [show 0 ≤ u ^ 8 by positivity, show 0 ≤ u ^ 8 * (n : ℝ) by positivity]
+  exact (antitone_nat_of_succ_le hmono hMn).trans
+    (hpM.trans (Real.one_sub_pow_le_exp (by linarith) (by nlinarith)))
 
 end Cslib.PCP.ParallelRepetition
