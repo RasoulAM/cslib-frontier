@@ -155,14 +155,63 @@ theorem convolution_tone (h : ℤ → ℂ) (f : ℝ) (n : ℤ) :
   push_cast
   ring
 
+private def splitIndex : ℤ × ℤ ≃ ℤ × ℤ where
+  toFun p := (p.2, p.1 - p.2)
+  invFun p := (p.1 + p.2, p.1)
+  left_inv p := by simp
+  right_inv p := by simp
+
+/-- Two absolutely summable filters have an absolutely summable cascade. -/
+theorem summable_convolution (hh : Summable h) (hx : Summable x) :
+    Summable (h ⋆ᵣ₊ x) := by
+  have hs := summable_mul_of_summable_norm hh.norm hx.norm
+  rw [show h ⋆ᵣ₊ x = fun n => ∑' k, h k * x (n - k) from funext (convolution_apply _ _)]
+  exact (splitIndex.summable_iff.mpr hs).prod
+
+variable {g : ℤ → ℂ}
+
+/-- Regroup a cascade at one output when the double series converges absolutely. -/
+theorem convolution_assoc_at (n : ℤ)
+    (hs : Summable fun p : ℤ × ℤ => h p.1 * g p.2 * x (n - (p.1 + p.2))) :
+    (h ⋆ᵣ₊ (g ⋆ᵣ₊ x)) n = ((h ⋆ᵣ₊ g) ⋆ᵣ₊ x) n := by
+  calc
+    _ = ∑' p : ℤ × ℤ, h p.1 * g p.2 * x (n - (p.1 + p.2)) := by
+      rw [hs.tsum_prod]
+      simp only [convolution_apply, ← tsum_mul_left, mul_assoc, sub_add_eq_sub_sub]
+    _ = _ := by
+      rw [← splitIndex.tsum_eq]
+      refine (splitIndex.summable_iff.mpr hs).tsum_prod.trans ?_
+      simp only [Function.comp_def, splitIndex, Equiv.coe_fn_mk, add_sub_cancel,
+        convolution_apply, ← tsum_mul_right]
+
+/-- Stable filters can be regrouped on any bounded input, including a tone.
+See [Oppenheim and Schafer][OppenheimSchafer2026], §2.4, (2.63)–(2.65). -/
+theorem convolution_assoc_of_bounded (hh : Summable h) (hg : Summable g)
+    {B : ℝ} (hb : ∀ i, ‖x i‖ ≤ B) :
+    h ⋆ᵣ₊ (g ⋆ᵣ₊ x) = (h ⋆ᵣ₊ g) ⋆ᵣ₊ x := by
+  funext n
+  apply convolution_assoc_at
+  apply Summable.of_norm_bounded ((summable_mul_of_summable_norm hh.norm hg.norm).norm.mul_right B)
+  intro p
+  rw [norm_mul]
+  exact mul_le_mul_of_nonneg_left (hb _) (norm_nonneg _)
+
+/-- Absolute convergence and a uniform output bound for a stable filter on a bounded input. -/
+theorem summable_and_norm_convolution_le_of_bounded {B : ℝ} (hh : Summable h)
+    (hx : ∀ n, ‖x n‖ ≤ B) (n : ℤ) :
+    Summable (fun k => h k * x (n-k)) ∧ ‖(h ⋆ᵣ₊ x) n‖ ≤ (∑' k, ‖h k‖) * B := by
+  have hle (k : ℤ) : ‖h k * x (n-k)‖ ≤ ‖h k‖ * B := by
+    rw [norm_mul]
+    exact mul_le_mul_of_nonneg_left (hx _) (norm_nonneg _)
+  rw [convolution_apply]
+  exact ⟨.of_norm_bounded (hh.norm.mul_right B) hle,
+    tsum_of_norm_bounded (hh.norm.hasSum.mul_right B) hle⟩
+
 /-- **The convolution theorem.** Filtering multiplies the spectrum by the frequency response. -/
 theorem dtft_convolution (hh : Summable h) (hx : Summable x) (f : ℝ) :
     dtft (h ⋆ᵣ₊ x) f = dtft h f * dtft x f := by
   have pair := summable_mul_of_summable_norm (summable_term hh f).norm (summable_term hx f).norm
-  let e : ℤ × ℤ ≃ ℤ × ℤ :=
-    { toFun p := (p.2, p.1 - p.2), invFun p := (p.1 + p.2, p.1)
-      left_inv p := by simp
-      right_inv p := by simp }
+  let e := splitIndex
   have term (n k : ℤ) : h k * 𝐞 (-(k * f)) * (x (n - k) * 𝐞 (-((n - k : ℤ) * f))) =
       h k * x (n - k) * 𝐞 (-(n * f)) := by
     rw [mul_mul_mul_comm, ← coe_fourierChar_add]
