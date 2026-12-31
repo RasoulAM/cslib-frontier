@@ -12,9 +12,9 @@ authority to act. The repository's ownership, review and validation rules govern
 
 ## Move each PR toward a disposition
 
-Start with `scripts/tender_report.py`. Keep a private worklist with the actual base, exact head,
-owner, assigned agent, blocker and next action. Record a deferred PR's wake condition so it
-returns when a claim lapses, a dependency lands, or its author pushes. Prefer outside contributors
+Start with `scripts/tender_report.py`. [Tend bump/next daily and land weekly](../../../manual/workflows/agent-operations.md#repair-bumpnext-daily-and-land-weekly).
+Track each PR's actual base, exact head, owner, agent, blocker, next action and wake condition
+privately. Revisit on claim expiry, dependency landing or a new push. Prefer outside contributors
 and work already near landing. Recheck live discussion, head, stack dependencies and required
 checks at transitions. Refresh the review basis when the actual base or cited source
 changes, even at an unchanged PR head. A stale report is a lead.

@@ -133,14 +133,14 @@ needed) and replace adopted files with shims in the same commit ([rule 3](#file-
 
 ### The bump/next branch
 
-Daily `.github/workflows/bump-next.yml` (`scripts/bump_next.py`) merges `main`, advances pins, runs
-Lean CI, and tracks breaks in "ci: bump/next needs attention":
+Daily `.github/workflows/bump-next.yml` (`scripts/bump_next.py`) merges `main`, advances pins and
+starts Lean CI. [Tenders](../manual/workflows/agent-operations.md#repair-bumpnext-daily-and-land-weekly) check that head and coordinate small repairs daily.
 
 - **Only the job moves pins** (`scripts/check_pin.py`; trigger via `gh workflow run bump-next.yml`).
 - **`docs-tag-pending`:** On release-day tag lag, `bump_next.py` resets `docbuild/`/`guide/` while
   advancing root pins (`check_docs.py --config-only --allow-toolchain-lag` on `bump/next`; strict
   on `main`/PRs/`merge_group`).
-- **Drain cadence:** Drain weekly (and once tag lag clears); `tender_report.py` shows `bump/next health`.
+- **Drain weekly** and once tag lag clears. Track breaks in "ci: bump/next needs attention".
 - **Trust boundary:** `bump/next` publishes to `BUMP_CACHE_BUCKET`, trusted by `main` (Lean does
   not re-check `.olean`s). Only admin/maintain accounts (`bump/*` ruleset, `BUMP_NEXT_TOKEN`) push
   repairs (no force-push/delete; claim in tracking issue). Non-maintainers open Lean-only PRs into
