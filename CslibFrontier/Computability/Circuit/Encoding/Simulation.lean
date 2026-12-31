@@ -23,6 +23,8 @@ wires for each block's inputs.
 ## Main definitions
 
 * `Cslib.Circuits.Circuit.simulateWireNumber` gives the wire number after gate replacement.
+* `Cslib.Circuits.Circuit.relocateBlock` connects one replacement's local wires to the
+  surrounding circuit.
 
 ## Main results
 
@@ -87,12 +89,19 @@ theorem Program.toNat_simulateRenaming_uniform (p : Program σ n g)
       have hw := (Wire.toNat_castAdd ((p.simulate impl).2 w) (impl line.op).size).trans (ih w hp)
       cases w <;> exact hw
 
+/-- Give the replacement for gate `i` its global addresses. Local inputs read the relocated
+source arguments `args`; local gates follow the `n` inputs and the `i` preceding blocks of
+size `B`. The operation of each gate is unchanged. -/
+@[expose] def Circuit.relocateBlock {Op : Type w} (n B i : ℕ) (args : List ℕ)
+    (rows : List (Op × List ℕ)) : List (Op × List ℕ) :=
+  rows.map fun row =>
+    (row.1, row.2.map fun w =>
+      if w < args.length then simulateWireNumber n B (args.getD w 0)
+      else n + i * B + (w - args.length))
+
 private def blockRows (n B i : ℕ) (impl : ∀ op : σ.Op, Circuit τ (σ.Arity op) 1)
     (source : σ.Op × List ℕ) : List (τ.Op × List ℕ) :=
-  (impl source.1).program.code.map fun row =>
-    (row.1, row.2.map fun w =>
-      if w < σ.Arity source.1 then Circuit.simulateWireNumber n B (source.2.getD w 0)
-      else n + i * B + (w - σ.Arity source.1))
+  Circuit.relocateBlock n B i source.2 (impl source.1).program.code
 
 private theorem code_simulateProgram (p : Program σ n g)
     (impl : ∀ op : σ.Op, Circuit τ (σ.Arity op) 1) (hB : 0 < B)
@@ -113,7 +122,7 @@ private theorem code_simulateProgram (p : Program σ n g)
         (p.simulateRenaming impl ∘ line.wires) =
         (fun w => if w < σ.Arity line.op then Circuit.simulateWireNumber n B (line.code.2.getD w 0)
           else n + g * B + (w - σ.Arity line.op)) by
-      rw [hf]
+      rw [hf, blockRows, Circuit.relocateBlock, Line.length_code_snd]
       rfl
     funext w
     by_cases hw : w < σ.Arity line.op
@@ -139,7 +148,8 @@ theorem Circuit.code_simulate_uniform (c : Circuit σ n m)
             else n + i.val * B + (w - σ.Arity line.op))),
         c.code.2.map (simulateWireNumber n B)) := by
   apply Prod.ext
-  · exact code_simulateProgram c.program impl hB h
+  · simpa only [blockRows, Circuit.relocateBlock, Line.length_code_snd] using!
+      code_simulateProgram c.program impl hB h
   · simp [Circuit.code, Circuit.simulate, List.map_ofFn, Function.comp_def,
       Program.toNat_simulateRenaming_uniform c.program impl hB h]
 
