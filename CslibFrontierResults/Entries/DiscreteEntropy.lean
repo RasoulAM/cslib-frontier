@@ -11,6 +11,8 @@ import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Probability.BinaryEntropy
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Entropy.Infinite
+import CslibFrontier.Probability.Entropy.Submodularity
+import CslibFrontier.Probability.Shearer
 
 /-!
 # Discrete entropy and the maximizing law
@@ -124,3 +126,38 @@ register_result "discrete-entropy-chain-rule" where
     (https://github.com/cslib-community/cslib-frontier/pull/25006#issuecomment-8249575803)."
   scope := "For any joint PMF, H(X,Y) = H(X) + H(Y|X) ≤ H(X) + H(Y) in bits. Entropies may \
     be infinite. Both variables are discrete and neither independence nor full support is assumed."
+
+register_result "discrete-entropy-submodularity" where
+  title := "Discrete entropy is submodular on finite coordinate selections"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 1.6",
+      locator := "CUP prepublication 2024-08-16, p. 16 (PDF p. 41), (1.8)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.isSubmodular_extendedEntropy_map_restrict
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked this theorem at commit \
+    ab43f894bdf45fb90c6d4d247492b766644568d1 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25180#independent-source-check)."
+  scope := "Entropy in bits can be infinite. Submodularity holds for finite selections from \
+    arbitrary index types."
+
+register_result "discrete-entropy-random-subset" where
+  title := "Shearer's random-subset bound for discrete entropy"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 1.8",
+      locator := "CUP prepublication 2024-08-16, p. 18 (PDF p. 43), (1.17)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.extendedEntropy_mul_iInf_le_tsum_restrict
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked this theorem at commit \
+    ab43f894bdf45fb90c6d4d247492b766644568d1 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25180#independent-source-check)."
+  scope := "Entropy in bits can be infinite. For a finite vector, independent selection uses one \
+    vector law for each subset. Conditional entropy is expanded as the average of the selected \
+    marginal entropies. The infimum is the minimum for nonempty finite index types."

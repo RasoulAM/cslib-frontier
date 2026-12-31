@@ -16,7 +16,6 @@ import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.Marginal
 import CslibFrontier.Probability.PMF.RealExpect
 import CslibFrontier.Probability.PMF.ToReal
-import Mathlib.Analysis.Convex.Jensen
 
 /-!
 # Discrete Shannon entropy
@@ -349,15 +348,19 @@ A null observation contributes zero regardless of the choice of conditional law 
 @[expose] noncomputable def extendedConditionalEntropy (joint : PMF (α × β)) : ℝ≥0∞ :=
   ∑' a, joint.map Prod.fst a * extendedEntropy (conditionalSnd joint a)
 
+/-- Chain rule for a discrete sample paired with the output of a kernel. -/
+theorem extendedEntropy_bind_pair (p : PMF α) (k : α → PMF β) :
+    extendedEntropy (p.bind fun a => (k a).map (a, ·)) =
+      extendedEntropy p + ∑' a, p a * extendedEntropy (k a) := by
+  rw [← extendedEntropy_bind_sigma p k,
+    ← extendedEntropy_map_of_injOn _ (Equiv.sigmaEquivProd α β).injective.injOn]
+  simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, Equiv.sigmaEquivProd_apply]
+
 /-- The discrete chain rule uses addition and therefore never subtracts infinities. -/
 theorem extendedEntropy_chain_rule (joint : PMF (α × β)) :
     extendedEntropy joint =
       extendedEntropy (joint.map Prod.fst) + extendedConditionalEntropy joint := by
-  rw [extendedConditionalEntropy, ← extendedEntropy_bind_sigma (joint.map Prod.fst)
-    (conditionalSnd joint), ← extendedEntropy_map_of_injOn _
-      (Equiv.sigmaEquivProd α β).injective.injOn]
-  simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, Equiv.sigmaEquivProd_apply,
-    bind_conditionalSnd]
+  rw [extendedConditionalEntropy, ← extendedEntropy_bind_pair, bind_conditionalSnd]
 
 /-- Entropy also decomposes when the second sample's alphabet depends on the first. -/
 theorem entropy_bind_sigma {β : α → Type*} [Fintype α] [∀ a, Finite (β a)]
@@ -573,15 +576,23 @@ theorem conditionalEntropy_le_add_conditionalEntropy {Ω Obs Mid Tgt : Type*}
   linarith
 
 /-- Two deterministic maps with identical fibers induce distributions of equal Shannon entropy. -/
+theorem extendedEntropy_map_eq_of_eq_iff {Ω : Type*}
+    (ν : PMF Ω) (f : Ω → α) (g : Ω → β)
+    (h : ∀ ω₁ ω₂, f ω₁ = f ω₂ ↔ g ω₁ = g ω₂) :
+    extendedEntropy (ν.map f) = extendedEntropy (ν.map g) := by
+  let : Nonempty Ω := ⟨ν.support_nonempty.choose⟩
+  refine le_antisymm ?_ ?_
+  · simpa only [PMF.map_comp, Function.comp_def, fun ω => (h _ _).2 (Function.invFun_eq ⟨ω, rfl⟩)]
+      using extendedEntropy_map_le (ν.map g) (f ∘ Function.invFun g)
+  · simpa only [PMF.map_comp, Function.comp_def, fun ω => (h _ _).1 (Function.invFun_eq ⟨ω, rfl⟩)]
+      using extendedEntropy_map_le (ν.map f) (g ∘ Function.invFun f)
+
+/-- Two deterministic maps with identical fibers induce distributions of equal Shannon entropy. -/
 theorem entropy_map_eq_of_eq_iff {Ω : Type*} [Finite α] [Finite β]
     (ν : PMF Ω) (f : Ω → α) (g : Ω → β)
     (h : ∀ ω₁ ω₂, f ω₁ = f ω₂ ↔ g ω₁ = g ω₂) :
     entropy (ν.map f) = entropy (ν.map g) := by
-  let : Nonempty Ω := ⟨ν.support_nonempty.choose⟩
-  refine le_antisymm ?_ ?_
-  · simpa only [PMF.map_comp, Function.comp_def, fun ω => (h _ _).2 (Function.invFun_eq ⟨ω, rfl⟩)]
-      using entropy_map_le (ν.map g) (f ∘ Function.invFun g)
-  · simpa only [PMF.map_comp, Function.comp_def, fun ω => (h _ _).1 (Function.invFun_eq ⟨ω, rfl⟩)]
-      using entropy_map_le (ν.map f) (g ∘ Function.invFun f)
+  simpa only [extendedEntropy_eq_ofReal, ENNReal.ofReal_eq_ofReal_iff
+    (entropy_nonneg _) (entropy_nonneg _)] using extendedEntropy_map_eq_of_eq_iff ν f g h
 
 end Cslib.Probability.PMF

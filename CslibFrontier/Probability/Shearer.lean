@@ -8,10 +8,15 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Probability.Entropy
+import CslibFrontier.Foundations.Data.Finset.Submodular
 import CslibFrontier.Probability.Divergence
+import CslibFrontier.Probability.Entropy.Submodularity
 
 /-!
 # Shearer's lemma and Han's inequality
+
+For arbitrary discrete alphabets, `extendedEntropy_mul_iInf_le_tsum_restrict` proves the
+independent random-subset bound [PolyanskiyWu2025], Theorem 1.8, including infinite entropy.
 
 Let `P` be the law of a tuple `X = (X_i)_{i ∈ ι}` of random variables with finite alphabets, and
 for a finite set `s` of coordinates write `X_s` for the restriction to `s`, whose law is
@@ -31,6 +36,7 @@ is the original statement of Chung, Graham, Frankl and Shearer about families of
 
 ## Main results
 
+* `Cslib.Probability.PMF.extendedEntropy_mul_iInf_le_tsum_restrict` gives the random coverage bound.
 * `Cslib.Probability.PMF.entropy_map_restrict_eq_sum`: the chain rule over ordered coordinates.
 * `Cslib.Probability.PMF.mul_entropy_le_sum_entropy_map_restrict`: Shearer's lemma.
 * `Cslib.Probability.PMF.sub_one_mul_entropy_le_sum_entropy_map_restrict_erase`: Han's
@@ -46,6 +52,7 @@ is the original statement of Chung, Graham, Frankl and Shearer about families of
 * [T. M. Cover, J. A. Thomas, *Elements of Information Theory*][CoverThomas2006],
   Theorems 2.5.1 (chain rule), 2.6.6 (independence bound on entropy) and 17.6.1 (Han's
   inequality chain).
+* [PolyanskiyWu2025], CUP prepublication 2024-08-16, p. 18, Theorem 1.8.
 -/
 
 public section
@@ -54,7 +61,63 @@ open Finset
 
 namespace Cslib.Probability.PMF
 
-variable {ι : Type*} {α : ι → Type*} [∀ i, Finite (α i)]
+variable {ι : Type*} {α : ι → Type*}
+
+open scoped ENNReal
+open Cslib.Algorithms.Lean.Submodular
+
+/-- A random subset covers a monotone submodular function in expectation in proportion to
+the smallest inclusion probability. The function may take infinite values. -/
+private theorem mul_iInf_le_tsum_of_isSubmodular [Fintype ι] [DecidableEq ι]
+    (Q : PMF (Finset ι)) {f : Finset ι → ℝ≥0∞}
+    (hf : IsSubmodular f) (hm : Monotone f) (h0 : f ∅ = 0) :
+    f univ * (⨅ i, Q.toOuterMeasure {s | i ∈ s}) ≤ ∑' s, Q s * f s := by
+  let r := ⨅ i, Q.toOuterMeasure {s | i ∈ s}
+  suffices h : ∀ t : Finset ι, f t * r ≤ ∑' s, Q s * f (t ∩ s) by
+    simpa only [univ_inter] using h univ
+  intro t
+  induction t using Finset.induction_on with
+  | empty => simp [h0]
+  | @insert i t hi ih =>
+    let d := f (insert i t) - f t
+    have hd : d + f t = f (insert i t) := tsub_add_cancel_of_le (hm (subset_insert i t))
+    calc
+      _ = d * r + f t * r := by rw [← add_mul, hd]
+      _ ≤ d * Q.toOuterMeasure {s | i ∈ s} + ∑' s, Q s * f (t ∩ s) :=
+        add_le_add (mul_le_mul_right (iInf_le _ i) d) ih
+      _ ≤ _ := by
+        rw [mul_comm d, PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_right, ← tsum_add]
+        refine tsum_le_tsum fun s => ?_
+        by_cases his : i ∈ s
+        · rw [Set.indicator_of_mem (show s ∈ {s : Finset ι | i ∈ s} from his),
+            insert_inter_of_mem his, ← mul_add]
+          refine mul_le_mul_right ?_ _
+          by_cases ht : f t = ⊤
+          · simp only [d, ht, ENNReal.sub_top, zero_add]
+            exact hm (subset_insert _ _)
+          apply ENNReal.le_of_add_le_add_left ht
+          rw [← add_assoc, add_comm (f t), hd]
+          exact hf.insert_add_le i inter_subset_left hi
+        · rw [Set.indicator_of_notMem (show s ∉ {s : Finset ι | i ∈ s} from his),
+            zero_mul, zero_add, insert_inter_of_notMem his]
+
+/-- Polyanskiy and Wu [PolyanskiyWu2025], Theorem 1.8, (1.17). For a subset drawn independently
+from `Q`, the sum on the right is the conditional entropy of the selected tuple given the subset.
+The tuple has the same law `P` for every selection. -/
+theorem extendedEntropy_mul_iInf_le_tsum_restrict [Finite ι]
+    (P : PMF (∀ i, α i)) (Q : PMF (Finset ι)) :
+    extendedEntropy P * (⨅ i, Q.toOuterMeasure {s | i ∈ s}) ≤
+      ∑' s, Q s * extendedEntropy (P.map s.restrict) := by
+  classical
+  let := Fintype.ofFinite ι
+  have hu : extendedEntropy (P.map (univ : Finset ι).restrict) = extendedEntropy P :=
+    extendedEntropy_map_of_injOn _ fun _ _ _ _ h => funext fun i => congrFun h ⟨i, mem_univ i⟩
+  rw [← hu]
+  exact mul_iInf_le_tsum_of_isSubmodular Q (isSubmodular_extendedEntropy_map_restrict P)
+    (monotone_extendedEntropy_map_restrict P)
+    ((extendedEntropy_eq_zero_iff _).mpr fun _ _ _ _ => Subsingleton.elim _ _)
+
+variable [∀ i, Finite (α i)]
 
 /-- Conditioning a coordinate on a larger set of coordinates cannot increase its entropy. -/
 theorem conditionalEntropy_map_restrict_le (P : PMF (∀ i, α i)) {s t : Finset ι}
