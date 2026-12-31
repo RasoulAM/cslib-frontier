@@ -7,13 +7,14 @@ Authors: Win Wang
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Algorithms.PRAM.ComponentLabeling.DyadicTables
+import CslibFrontier.Algorithms.PRAM.ComponentLabeling.ChongHanLam.Packed
 import CslibFrontier.Algorithms.PRAM.ComponentLabeling.ThreadTables
 import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-! Clients of the Chong–Han–Lam threads, of the merging of circular lists, of the lists
 of a thread stored as circular lists, of the cyclic successor, of a phase on tables, and
-of the tables of a thread, under module encapsulation. -/
+of the tables of a thread, under module encapsulation. The last example exercises
+the incremental labeling machine. -/
 
 set_option linter.privateModule false
 
@@ -284,3 +285,43 @@ example :
   decide
 
 end PhaseTables
+
+namespace CslibFrontierTests.CHL
+
+open Cslib.PRAM Cslib.PRAM.ComponentLabeling
+open ChongHanLam Relation
+
+-- The enabled edges (0,2) and (2,4) become parallel after projection onto
+-- the old representatives. Only the disabled edge (2,3) touches vertex 3.
+private def initial (i : Fin 5) : Fin 5 := if i = 0 ∨ i = 4 then 1 else i
+
+private def records : Memory (shared 5 3) (Ranked.bits 5 3) :=
+  let data := #[1, 1, 2, 3, 1, 0, 2, 2, 2, 4, 3, 1, 1, 0]
+  fun i => ⟨(data[i.val]?.getD 3) % _, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+
+private theorem separate_three {x y : Fin 5}
+    (h : EqvGen (fun i j => initial i = j ∨ (packed 5 3).EnabledEdge records i j) x y) :
+    x = 3 ↔ y = 3 := by
+  induction h with
+  | rel a b step =>
+    have safe : ∀ i j, initial i = j ∨ (packed 5 3).EnabledEdge records i j →
+        (i = 3 ↔ j = 3) := by unfold Layout.EnabledEdge; decide
+    exact safe a b step
+  | refl => rfl
+  | symm _ _ _ ih => exact ih.symm
+  | trans _ _ _ _ _ ha hb => exact ha.trans hb
+
+example : ∃ out, (machine 5 3).code.run .crew records = some out ∧
+    ∃ label, (packed 5 3).ReadsFlatLabels out.memory label ∧
+      label 1 = label 2 ∧ label 2 ≠ label 3 := by
+  have flat : (packed 5 3).ReadsFlatLabels records initial := ⟨by decide, by decide⟩
+  have valid : (packed 5 3).ValidEdges records := by unfold Layout.ValidEdges; decide
+  obtain ⟨out, run, _, _, _, _, _, _, label, read, eq⟩ := machine_spec flat valid
+  have same (i j) : label i = label j ↔
+      EqvGen (fun a b => initial a = b ∨ (packed 5 3).EnabledEdge records a b) i j :=
+    Setoid.ext_iff.mp eq i j
+  refine ⟨out, run, label, read, (same 1 2).mpr ?_, fun e => ?_⟩
+  · exact .trans _ 0 _ (.symm _ _ (.rel _ _ (.inl rfl))) (.rel _ _ (.inr ⟨0, rfl, rfl, rfl⟩))
+  · exact (by decide : (2 : Fin 5) ≠ 3) ((separate_three ((same 2 3).mp e)).mpr rfl)
+
+end CslibFrontierTests.CHL
