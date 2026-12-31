@@ -6,9 +6,11 @@ Authors: Samuel Schlesinger
 
 import CslibFrontier.Computability.Circuit.Arithmetic.EvaluationTime
 import CslibFrontier.Computability.Circuit.Boolean.EvaluationTime
+import CslibFrontier.Computability.Complexity.Problems.FiniteSemiringCircuitValue
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.ZMod
 import CslibFrontier.Computability.Probabilistic.Sampling.F4
 
-/-! Uniform arithmetic traces, canonical typed agreement and total malformed-code clients. -/
+/-! Uniform arithmetic traces, typed agreement, malformed codes and closed circuit value. -/
 
 namespace CslibFrontierTests.ArithmeticCodeEvaluation
 
@@ -86,5 +88,55 @@ example (x : Fin 1 → Bool) (c : Circuit Boolean.signature 1 1) :
     c.eval Boolean.interpretation x 0 =
       (evalCode Boolean.interpretation false (List.ofFn x) c.code.1).getD
         (c.outputs 0).toNat false := c.eval_eq_getD _ _ _ _
+
+open Cslib.Complexity
+
+-- A repeated input to addition, an unused last gate and two targets for the same output.
+example :
+    let p := (Program.empty : Program (arithSignature (ZMod 3)) 0 0).gate ⟨.const 1, Fin.elim0⟩
+    let c : Circuit (arithSignature (ZMod 3)) 0 1 :=
+      ⟨(p.gate ⟨.add, fun _ => .gate 0⟩).gate ⟨.const 0, Fin.elim0⟩, fun _ => .gate 1⟩
+    ⟨c, 2⟩ ∈ FiniteSemiringCircuitValue (ZMod 3) ∧
+      ⟨c, 0⟩ ∉ FiniteSemiringCircuitValue (ZMod 3) := by
+  simp only [FiniteSemiringCircuitValue, Set.mem_ofPred_eq]
+  decide +kernel
+
+example : ¬HasZeroOneSubsemiring (ZMod 1) := by
+  rintro ⟨_, _, _, _, _, h, _⟩
+  exact h (Subsingleton.elim _ _)
+
+-- Both operations clear the flag. Only the unflagged copy of ℤ/3 needs identities.
+section Flagged
+
+local instance : Add (ZMod 3 × Bool) := ⟨fun x y => (x.1 + y.1, false)⟩
+local instance : Mul (ZMod 3 × Bool) := ⟨fun x y => (x.1 * y.1, false)⟩
+
+local instance : AddSemigroup (ZMod 3 × Bool) where
+  add_assoc x y z := Prod.ext (add_assoc x.1 y.1 z.1) rfl
+
+example (x y z : ZMod 3 × Bool) : x + y = y + x ∧ x * y * z = x * (y * z) :=
+  ⟨Prod.ext (add_comm x.1 y.1) rfl, Prod.ext (mul_assoc x.1 y.1 z.1) rfl⟩
+
+local instance : LeftDistribClass (ZMod 3 × Bool) :=
+  ⟨fun x y z => Prod.ext (mul_add x.1 y.1 z.1) rfl⟩
+
+local instance : RightDistribClass (ZMod 3 × Bool) :=
+  ⟨fun x y z => Prod.ext (add_mul x.1 y.1 z.1) rfl⟩
+
+example (e : ZMod 3 × Bool) :
+    e + (0, true) ≠ (0, true) ∧ e * (0, true) ≠ (0, true) :=
+  ⟨fun h => Bool.false_ne_true (congrArg Prod.snd h),
+    fun h => Bool.false_ne_true (congrArg Prod.snd h)⟩
+
+example : LogSpaceComplete @P (encFiniteSemiringCircuitValue (encProd (encZMod 3) encBool))
+    (FiniteSemiringCircuitValue (ZMod 3 × Bool)) := by
+  refine FiniteSemiringCircuitValue.logSpaceComplete (encProd (encZMod 3) encBool) ?_
+  exact ⟨{x | x.2 = false}, (0, false), (1, false), rfl, rfl, by decide,
+    fun _ _ _ _ => ⟨rfl, rfl⟩, fun x hx => Prod.ext (zero_add x.1) (Eq.symm hx),
+    fun x hx => Prod.ext (add_zero x.1) (Eq.symm hx),
+    fun x hx => Prod.ext (one_mul x.1) (Eq.symm hx),
+    fun x hx => Prod.ext (mul_one x.1) (Eq.symm hx)⟩
+
+end Flagged
 
 end CslibFrontierTests.ArithmeticCodeEvaluation
