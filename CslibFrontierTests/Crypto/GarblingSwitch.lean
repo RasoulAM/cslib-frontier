@@ -162,6 +162,100 @@ private theorem ctrlDistinguisher_leaks_control_bit (H : ZMod 4 → ℕ → ZMod
     Game.advantage_self, Game.advantage_self, Game.advantage_comm, Game.advantage_pure_false]
   simp [Game.succProbability]
 
+/-! ### Compiled `@[csimp]` wire-vector backend regression and axiom checks -/
+
+private def rev2 : SwitchSystem 1 1 2 (ZMod 4) where
+  gates := [.affine [(.inr 0, 1)] 1 1, .affine [(.inl 0, 1)] 1 0]
+  output _ := .inr 1
+
+-- Kernel-checked regression tests exercising all six `@[csimp]` implementations directly on
+-- forward-ordered and reverse-ordered multi-sweep circuits.
+example :
+    SwitchSystem.solveImpl mux ![3, 0] (mux.output 0) = some 3 ∧
+      SwitchSystem.solveImpl mux ![3, 1] (mux.output 0) = some 0 ∧
+      SwitchSystem.sweepImpl rev2 (SwitchSystem.initState ![2]) (rev2.output 0) = none ∧
+      SwitchSystem.solveImpl rev2 ![2] (rev2.output 0) = some 0 ∧
+      SwitchSystem.sweepGatesImpl mux.gates (SwitchSystem.initState ![3, 0]) (.inr 1) = some 3 := by
+  rw [← SwitchSystem.solve_eq_solveImpl, ← SwitchSystem.sweep_eq_sweepImpl,
+    ← SwitchSystem.sweepGates_eq_sweepGatesImpl]
+  decide
+
+example :
+    let G := garbleWith mux toyH col4 3 ![1, 2]
+    let x0 : Fin 2 → ZMod 4 := ![1, 0]
+    Garbled.runImpl G mux toyH col4 x0 0 = some 1 ∧
+      Garbled.runImpl G mux toyH col4 ![1, 1] 0 = some 0 ∧
+      evaluateVecImpl mux toyH col4 G.material (G.encode x0) (mux.output 0) =
+        some (wireLabel (R := ZMod 4) 3 (zeroLabels mux toyH col4 3 ![1, 2] (mux.output 0)) 1) ∧
+      evalGatesImpl toyH col4 0 mux.gates G.material
+          (Sum.elim (fun i => some (G.encode x0 i)) fun _ => none) (.inr 0) =
+        some (zeroLabels mux toyH col4 3 ![1, 2] (.inr 0)) := by
+  intro G x0
+  rw [← Garbled.run_eq_runImpl, ← evaluate_eq_evaluateVecImpl, ← evalGates_eq_evalGatesImpl]
+  decide
+
+-- Closure-sharing wrappers unfold by `rfl` only to `wireVecGet` over the unexposed `@[noinline]`
+-- `Vector` backends.
+example (st : Fin 2 ⊕ Fin 4 → Option (ZMod 4)) (x : Fin 2 → ZMod 4)
+    (G : Garbled (ZMod 4) 2 1) (X : Fin 2 → ZMod 4) :
+    SwitchSystem.sweepGatesImpl mux.gates st =
+        (fun w => SwitchSystem.wireVecGet (SwitchSystem.sweepGatesVec mux.gates st) w) ∧
+      SwitchSystem.sweepImpl mux st =
+        (fun w => SwitchSystem.wireVecGet (SwitchSystem.sweepGatesVec mux.gates st) w) ∧
+      SwitchSystem.solveImpl mux x =
+        (fun w => SwitchSystem.wireVecGet (SwitchSystem.solveVec mux x) w) ∧
+      evalGatesImpl toyH col4 0 mux.gates G.material st =
+        (fun w => SwitchSystem.wireVecGet (evalGatesVec toyH col4 0 mux.gates G.material st) w) ∧
+      evaluateVecImpl mux toyH col4 G.material X =
+        (fun w => SwitchSystem.wireVecGet (evaluateVec mux toyH col4 G.material X) w) ∧
+      Garbled.runImpl G mux toyH col4 x =
+        (fun o =>
+          (SwitchSystem.wireVecGet (evaluateVec mux toyH col4 G.material (G.encode x))
+              (mux.output o)).map fun Y => col4 Y + G.decoding o) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/--
+info: 'Cslib.Crypto.Garbling.SwitchSystem.sweepGates_eq_sweepGatesImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms SwitchSystem.sweepGates_eq_sweepGatesImpl
+
+/--
+info: 'Cslib.Crypto.Garbling.SwitchSystem.sweep_eq_sweepImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms SwitchSystem.sweep_eq_sweepImpl
+
+/--
+info: 'Cslib.Crypto.Garbling.SwitchSystem.solve_eq_solveImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms SwitchSystem.solve_eq_solveImpl
+
+/--
+info: 'Cslib.Crypto.Garbling.Switch.evalGates_eq_evalGatesImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms Switch.evalGates_eq_evalGatesImpl
+
+/--
+info: 'Cslib.Crypto.Garbling.Switch.evaluate_eq_evaluateVecImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms Switch.evaluate_eq_evaluateVecImpl
+
+/--
+info: 'Cslib.Crypto.Garbling.Switch.Garbled.run_eq_runImpl' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms Switch.Garbled.run_eq_runImpl
+
 /-! ### Asymptotic PPT reductions, simulation security, and `ArithmeticCCR` nonvacuity -/
 
 section AsymptoticTests
