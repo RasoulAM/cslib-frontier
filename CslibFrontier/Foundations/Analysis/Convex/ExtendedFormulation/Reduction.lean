@@ -36,9 +36,8 @@ characterizations used in reductions from the correlation polytope
   increase extension complexity.
 * `Cslib.ForMathlib.extensionComplexity_eq_of_linearMaps`: mutual linear projections preserve
   extension complexity.
-* `Cslib.ForMathlib.convexHull_inter_mulVec_eq`,
-  `Cslib.ForMathlib.convexHull_inter_dotProduct_eq`: a valid inequality family `C *ᵥ V j ≤ d` cuts
-  out the convex hull of the tight vertices.
+* `Cslib.ForMathlib.convexHull_inter_dotProduct_eq`: a valid dot-product inequality cuts out the
+  convex hull of its tight generators.
 * `Cslib.ForMathlib.image_affine_convexHull`: affine matrix maps commute with `convexHull`.
 * `Cslib.ForMathlib.nontrivial_convexHull_range_iff`: a finite convex hull is nontrivial iff two
   generators differ.
@@ -178,7 +177,7 @@ end LinearMap
 section ConvexHull
 
 variable {K : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
-variable {ι ν ρ : Type*}
+variable {ι ν : Type*}
 
 omit [IsStrictOrderedRing K] in
 /-- An affine matrix map commutes with `convexHull`. -/
@@ -201,24 +200,15 @@ theorem nontrivial_convexHull_range_iff {V : ν → ι → K} :
   · rintro ⟨j₁, j₂, hj⟩
     exact ⟨V j₁, subset_convexHull K _ ⟨j₁, rfl⟩, V j₂, subset_convexHull K _ ⟨j₂, rfl⟩, hj⟩
 
-/-- If `C *ᵥ V j ≤ d` holds on all generators `V j`, then intersecting `conv (range V)` with
-the equality subspace `C *ᵥ x = d` cuts out the convex hull of the tight generators. -/
-theorem convexHull_inter_mulVec_eq [Fintype ι] {V : ν → ι → K} {C : Matrix ρ ι K} {d : ρ → K}
-    (hV : ∀ j, C *ᵥ V j ≤ d) :
-    convexHull K (Set.range V) ∩ {x | C *ᵥ x = d} = convexHull K (V '' {j | C *ᵥ V j = d}) :=
-  convexHull_inter_linearMap_eq (C := C.mulVecLin) hV
-
-/-- Single-hyperplane specialization of `convexHull_inter_mulVec_eq`. -/
+/-- If `c ⬝ᵥ V j ≤ δ` holds on every generator, intersecting the hull with `c ⬝ᵥ x = δ`
+gives the convex hull of the generators attaining `δ`. -/
 theorem convexHull_inter_dotProduct_eq [Fintype ι] {V : ν → ι → K} {c : ι → K} {δ : K}
     (hV : ∀ j, c ⬝ᵥ V j ≤ δ) :
     convexHull K (Set.range V) ∩ {x | c ⬝ᵥ x = δ} = convexHull K (V '' {j | c ⬝ᵥ V j = δ}) := by
-  have hV' : ∀ j, Matrix.of (fun _ : Unit => c) *ᵥ V j ≤ fun _ => δ := fun j _ => hV j
-  have h1 : {x : ι → K | c ⬝ᵥ x = δ} = {x | Matrix.of (fun _ : Unit => c) *ᵥ x = fun _ => δ} :=
-    Set.ext fun _ => ⟨fun h => funext fun _ => h, fun h => congrFun h ()⟩
-  have h2 : {j : ν | c ⬝ᵥ V j = δ} = {j | Matrix.of (fun _ : Unit => c) *ᵥ V j = fun _ => δ} :=
-    Set.ext fun _ => ⟨fun h => funext fun _ => h, fun h => congrFun h ()⟩
-  rw [h1, h2]
-  exact convexHull_inter_mulVec_eq hV'
+  simpa only [Set.inter_ofPred_eq_sep, Set.image_univ, Set.mem_univ, true_and,
+    dotProductBilin_apply_apply]
+    using convexHull_image_linearMap_eq (S := Set.univ) (V := V)
+      (C := dotProductBilin K K c) (d := δ) (fun j _ => hV j)
 
 end ConvexHull
 
