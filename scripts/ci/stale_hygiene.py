@@ -188,10 +188,26 @@ def _author_login_and_bot(author_obj: object) -> tuple[str, bool]:
   return login_str, is_bot
 
 
-def _is_writer(author_obj: object, author_association: object) -> bool:
+def _is_human_writer(author_obj: object, author_association: object) -> bool:
   login, is_bot = _author_login_and_bot(author_obj)
   if not login or is_bot:
     return False
+  assoc = str(author_association or "").upper()
+  return assoc in gr.COORDINATOR_ASSOCIATIONS
+
+
+def _is_writer(
+    author_obj: object,
+    author_association: object,
+    *,
+    repo: str = DEFAULT_REPO,
+) -> bool:
+  login, is_bot = _author_login_and_bot(author_obj)
+  if not login:
+    return False
+  if is_bot:
+    is_graphql_bot = isinstance(author_obj, dict) and author_obj.get("__typename") == "Bot"
+    return gr.is_trusted_reviewer_bot(login, is_graphql_bot, repo=repo)
   assoc = str(author_association or "").upper()
   return assoc in gr.COORDINATOR_ASSOCIATIONS
 
@@ -213,7 +229,7 @@ def _is_workflow_bot(author_obj: object) -> bool:
 
 def _is_trusted_notice_author(author_obj: object, author_association: object) -> bool:
   """Return True if an author is a write-access human account or the workflow bot identity."""
-  return _is_writer(author_obj, author_association) or _is_workflow_bot(author_obj)
+  return _is_human_writer(author_obj, author_association) or _is_workflow_bot(author_obj)
 
 
 def _is_trusted_notice_post(
@@ -251,6 +267,7 @@ def _post_from_node(
     state: str = "",
     commit: str = "",
     allow_trusted_notice: bool = True,
+    repo: str = DEFAULT_REPO,
 ) -> tuple[gr.Post, bool]:
   author_obj = node.get("author")
   login, _ = _author_login_and_bot(author_obj)
@@ -258,16 +275,20 @@ def _post_from_node(
   post = gr.Post(
       when=when, author=login, body=str(node.get("body") or ""),
       url=str(node.get("url") or ""), kind=kind, state=state, commit=commit,
-      author_association=assoc, writer=_is_writer(author_obj, assoc),
+      author_association=assoc, writer=_is_writer(author_obj, assoc, repo=repo),
   )
   return post, (_is_trusted_notice_author(author_obj, assoc) if allow_trusted_notice else False)
 
 
-def _comment_posts(comments_conn: dict[str, Any]) -> list[tuple[gr.Post, bool]]:
+def _comment_posts(
+    comments_conn: dict[str, Any],
+    *,
+    repo: str = DEFAULT_REPO,
+) -> list[tuple[gr.Post, bool]]:
   found: list[tuple[gr.Post, bool]] = []
   for node in comments_conn.get("nodes") or []:
     if isinstance(node, dict) and (when := parse_iso(node.get("createdAt"))) is not None:
-      found.append(_post_from_node(node, when=when, kind="comment"))
+      found.append(_post_from_node(node, when=when, kind="comment", repo=repo))
   return found
 
 
@@ -285,7 +306,11 @@ def _index_posts(found: list[tuple[gr.Post, bool]]) -> tuple[list[gr.Post], set[
   return ordered, trusted_notice_seqs
 
 
-def _build_pr_posts(pr: dict[str, Any]) -> tuple[list[gr.Post], set[int], bool]:
+def _build_pr_posts(
+    pr: dict[str, Any],
+    *,
+    repo: str = DEFAULT_REPO,
+) -> tuple[list[gr.Post], set[int], bool]:
   """Build chronological `gh_records.Post` list and trusted-notice seqs from a GraphQL PR node."""
   comments_conn = pr.get("comments") or {}
   reviews_conn = pr.get("reviews") or {}
@@ -295,8 +320,10 @@ def _build_pr_posts(pr: dict[str, Any]) -> tuple[list[gr.Post], set[int], bool]:
 
   found: list[tuple[gr.Post, bool]] = []
   if (created_dt := parse_iso(pr.get("createdAt"))) is not None:
-    found.append(_post_from_node(pr, when=created_dt, kind="body", allow_trusted_notice=False))
-  found.extend(_comment_posts(comments_conn))
+    found.append(_post_from_node(
+        pr, when=created_dt, kind="body", allow_trusted_notice=False, repo=repo,
+    ))
+  found.extend(_comment_posts(comments_conn, repo=repo))
   for node in reviews_conn.get("nodes") or []:
     if not isinstance(node, dict):
       continue
@@ -305,7 +332,7 @@ def _build_pr_posts(pr: dict[str, Any]) -> tuple[list[gr.Post], set[int], bool]:
       continue
     commit_oid = str(((node.get("commit") or {}).get("oid")) or "")
     found.append(_post_from_node(
-        node, when=when, kind="review", state=state_raw.lower(), commit=commit_oid,
+        node, when=when, kind="review", state=state_raw.lower(), commit=commit_oid, repo=repo,
     ))
   ordered, trusted_notice_seqs = _index_posts(found)
   return ordered, trusted_notice_seqs, False
@@ -616,7 +643,7 @@ def select_stale_prs(
     labels, labels_truncated = _extract_labels(p)
     if labels_truncated or (labels & PROTECTED_LABELS):
       continue
-    items, trusted_notice_seqs, items_truncated = _build_pr_posts(p)
+    items, trusted_notice_seqs, items_truncated = _build_pr_posts(p, repo=repo)
     if items_truncated:
       continue
 

@@ -360,7 +360,7 @@ class HoldTests(unittest.TestCase):
                          ("active", ["Rev-1"]))
 
         def maintainers(owner: str, by: str, account: str) -> gr.Hold:
-            return gr.holds([post(hold.format(owner), 0, seq=1),
+            return gr.holds([post(hold.format(owner), 0, seq=1, author="SamuelSchlesinger"),
                              post(f"HOLD-RELEASED by={by} reason=ok", 1, seq=2,
                                   author=account)])[0]
 
@@ -398,7 +398,8 @@ class HoldTests(unittest.TestCase):
                               post("HOLD-RELEASED by=coord reason=expired", 24 * 30, seq=2,
                                    writer=False)])
         self.assertIsNone(unswept.released_by)
-        [named] = gr.holds([post(hold.replace("rev-1", "maintainer"), 0, seq=1),
+        [named] = gr.holds([post(hold.replace("rev-1", "maintainer"), 0, seq=1,
+                                 author="SamuelSchlesinger"),
                             post("HOLD-RELEASED by=maintainer reason=ok", 1, seq=2,
                                  author="SamuelSchlesinger", writer=False)])
         self.assertIsNone(named.released_by)
@@ -442,7 +443,8 @@ class HoldTests(unittest.TestCase):
         self.assertEqual(ci_h.state(T0 + timedelta(minutes=10)), "active")
 
         # Releasing ci-wait never clears a maintainer hold.
-        maint = post("HOLD owner=maintainer until=2026-11-21T00:00Z reason=sign-off", 0, seq=1)
+        maint = post("HOLD owner=maintainer until=2026-11-21T00:00Z reason=sign-off", 0, seq=1,
+                     author="SamuelSchlesinger")
         ci_rel = post("HOLD-RELEASED by=coord-2 reason=ci-green-advisories-clean", 0.1, seq=3)
         maint_h, ci_h2 = gr.holds([maint, ci, ci_rel])
         self.assertEqual(maint_h.state(T0 + timedelta(minutes=10)), "active")
@@ -748,6 +750,156 @@ class HelperTests(unittest.TestCase):
 
     def test_parallel_keeps_order(self):
         self.assertEqual(gr.parallel(lambda n: n * n, range(6), 3), [0, 1, 4, 9, 16, 25])
+
+
+class UnifiedParserRegressionTests(unittest.TestCase):
+    def test_trusted_reviewer_bot_counts_on_configured_repo_without_lookup(self):
+        bot = {"login": "cslib-frontier-auto-reviewer[bot]", "type": "Bot"}
+        bare_bot = {"login": "cslib-frontier-auto-reviewer", "type": "Bot"}
+        pr = {"created_at": stamp(0), "user": {"login": "author", "type": "User"},
+              "body": "", "html_url": "pr"}
+        events = [
+            {"event": "commented", "created_at": stamp(1),
+             "body": f"**APPROVE** at {HEAD} by cslib-frontier-auto-reviewer[bot]",
+             "user": bot, "html_url": "c1"},
+            {"event": "commented", "created_at": stamp(2),
+             "body": "HOLD owner=needs-maintainer-signoff until=2026-11-25T00:00Z reason=#13224",
+             "user": bare_bot, "html_url": "c2"},
+        ]
+        asked: list[str] = []
+
+        def can_write(login: str) -> bool:
+            asked.append(login)
+            return False
+
+        on_main = gr.posts(pr, events, can_write, repo="cslib-community/cslib-frontier")
+        self.assertEqual([(p.author, p.writer) for p in on_main], [
+            ("author", False),
+            ("cslib-frontier-auto-reviewer[bot]", True),
+            ("cslib-frontier-auto-reviewer", True),
+        ])
+        self.assertEqual(asked, ["author"])
+        # Not trusted on an unrelated repo, and never trusted without can_write.
+        other_repo = gr.posts(pr, events, can_write, repo="other/repo")
+        self.assertEqual([p.writer for p in other_repo], [False, False, False])
+        no_check = gr.posts(pr, events, repo="cslib-community/cslib-frontier")
+        self.assertEqual([p.writer for p in no_check], [False, False, False])
+
+    def test_optional_seconds_in_hold_and_claim_timestamps(self):
+        items = thread(
+            "HOLD owner=rev-1 until=2026-11-20T13:30:45Z reason=checking",
+            f"CLAIM review head={HEAD} by=rev-2 until=2026-11-20T13:45:15Z",
+        )
+        [h] = gr.holds(items)
+        self.assertEqual(h.until, datetime(2026, 11, 20, 13, 30, 45, tzinfo=timezone.utc))
+        self.assertEqual(h.expires, datetime(2026, 11, 20, 13, 30, 45, tzinfo=timezone.utc))
+        [c] = gr.claims(items)
+        self.assertEqual(c.until, datetime(2026, 11, 20, 13, 45, 15, tzinfo=timezone.utc))
+        self.assertTrue(gr.is_record_line(
+            "HOLD owner=rev-1 until=2026-11-20T13:30:45Z reason=ok"))
+        self.assertIsNone(gr.parse_record_time("2026-11-20T13:30:99Z"))
+        self.assertIsNone(gr.parse_record_time("٢٠٢٦-١١-٢٠T١٣:٣٠Z"))
+
+    def test_non_maintainer_hold_cap_and_owner_maintainer_restriction(self):
+        # Regular non-maintainer hold is capped at 2h even when posted with a 12h until.
+        reg = post("HOLD owner=rev-1 until=2026-11-21T00:00Z reason=wait", 0, seq=1,
+                   author="SamuelSchlesinger")
+        [h] = gr.holds([reg])
+        self.assertEqual(h.expires, T0 + timedelta(hours=2))
+        self.assertEqual(h.state(T0 + timedelta(hours=1, minutes=59)), "active")
+        self.assertEqual(h.state(T0 + timedelta(hours=2)), "expired")
+
+        # Non-maintainer cannot post HOLD owner=maintainer; it is ignored and reported.
+        unauth = post("HOLD owner=maintainer until=2026-11-25T00:00Z reason=blocked", 0, seq=1,
+                      author="other-fleet")
+        self.assertEqual(gr.holds([unauth]), [])
+        ignored = gr.ignored_records([unauth])
+        self.assertEqual(len(ignored), 1)
+        self.assertIn("needs-maintainer-signoff", ignored[0][1])
+
+        # Any account in MAINTAINERS can post and release owner=maintainer holds uncapped.
+        for maint in sorted(gr.MAINTAINERS):
+            with self.subTest(maint=maint):
+                mh = post("HOLD owner=maintainer until=2026-11-25T00:00Z reason=audit", 0, seq=1,
+                          author=maint)
+                [found] = gr.holds([mh])
+                self.assertEqual(found.expires, datetime(2026, 11, 25, tzinfo=timezone.utc))
+                rel = post(f"HOLD-RELEASED by={maint} reason=ok", 1, seq=2, author=maint)
+                self.assertEqual(gr.holds([mh, rel])[0].state(T0 + timedelta(hours=10)), "released")
+
+        # Non-maintainer writer or trusted bot may post needs-maintainer-signoff (#13224),
+        # uncapped when signoff_eligible=True, capped at 2h when signoff_eligible=False,
+        # and released only by a maintainer account.
+        so = post("HOLD owner=needs-maintainer-signoff until=2026-11-25T00:00Z reason=#13224",
+                  0, seq=1, author="cslib-frontier-auto-reviewer[bot]")
+        [eligible] = gr.holds([so], signoff_eligible=True)
+        self.assertEqual(eligible.expires, datetime(2026, 11, 25, tzinfo=timezone.utc))
+        [ineligible] = gr.holds([so], signoff_eligible=False)
+        self.assertEqual(ineligible.expires, T0 + timedelta(hours=2))
+        bot_rel = post("HOLD-RELEASED by=needs-maintainer-signoff reason=ok", 1, seq=2,
+                       author="cslib-frontier-auto-reviewer[bot]")
+        self.assertEqual(gr.holds([so, bot_rel])[0].state(T0 + timedelta(hours=5)), "active")
+        maint_rel = post("HOLD-RELEASED by=needs-maintainer-signoff reason=approved", 1, seq=2,
+                         author="jessealama")
+        self.assertEqual(gr.holds([so, maint_rel])[0].state(T0 + timedelta(hours=5)), "released")
+
+    def test_source_verdicts_parse_both_formats_and_clearing(self):
+        kv_obj = post(f"SOURCE OBJECTION by=src-1 head={HEAD} reason=locator mismatch", 1, seq=1)
+        bold_blk = post(f"**SOURCE BLOCKED** at `{HEAD[:12]}` by `src-2`: wrong bound", 1, seq=2)
+        fenced = post(f"```\nSOURCE FAIL by=src-3 head={HEAD}\n```", 1, seq=3)
+        non_writer = post(f"SOURCE FAIL by=src-4 head={HEAD}", 1, seq=4, writer=False)
+        dismissed = post(f"SOURCE FAIL by=src-5 head={HEAD}", 1, seq=5,
+                         kind="review", state="dismissed")
+        open_objs = gr.open_source_objections([kv_obj, bold_blk, fenced, non_writer, dismissed],
+                                              HEAD)
+        self.assertEqual([(sv.decision, sv.reviewer) for sv in open_objs], [
+            ("OBJECTION", "src-1"),
+            ("BLOCKED", "src-2"),
+        ])
+        # Non-writer SOURCE line appears in ignored_records.
+        self.assertTrue(any("SOURCE FAIL" in msg for _, msg in gr.ignored_records([non_writer])))
+        # Same-reviewer later SOURCE PASS clears kv_obj, while unrelated SOURCE PASS does not.
+        wrong_pass = post(f"SOURCE PASS by=other head={HEAD}", 2, seq=6)
+        self.assertEqual(len(gr.open_source_objections([kv_obj, wrong_pass], HEAD)), 1)
+        same_pass = post(f"SOURCE PASS head={HEAD} by=src-1", 2, seq=7)
+        self.assertEqual(gr.open_source_objections([kv_obj, same_pass], HEAD), [])
+        # Later APPROVE with Supersedes clears bold_blk.
+        sup_app = post(f"**APPROVE** at {HEAD} by rev-a\n\nSupersedes: src-2 \u2014 verified against paper",
+                       2, seq=8)
+        self.assertEqual(gr.open_source_objections([bold_blk, sup_app], HEAD), [])
+        # 41-char hex hash does not match VERDICT or SOURCE.
+        self.assertIsNone(gr.verdict_of(post(f"**APPROVE** at {HEAD}a by rev-a")))
+        self.assertIsNone(gr.parse_source_line(f"SOURCE FAIL by=src-1 head={HEAD}a"))
+        # SOURCE KV with reason before by= and bold KV form both parse cleanly.
+        self.assertEqual(
+            gr.parse_source_line(f"SOURCE FAIL head={HEAD} reason=mismatch by=src-9"),
+            ("FAIL", HEAD, "src-9"),
+        )
+        self.assertEqual(
+            gr.parse_source_line(f"**SOURCE FAIL** by=src-9 head={HEAD}"),
+            ("FAIL", HEAD, "src-9"),
+        )
+        # Dismissed non-writer review SOURCE line is not reported in ignored_records.
+        dismissed_nw = post(f"SOURCE FAIL by=src-5 head={HEAD}", 1, seq=9,
+                            writer=False, kind="review", state="dismissed")
+        self.assertEqual(gr.ignored_records([dismissed_nw]), [])
+
+    def test_parse_restack_checks_requires_standalone_line(self):
+        old = "b" * 40
+        good = (
+            f"Restack check: identical to the approved change: approved {old[:12]} replayed. "
+            f"Command: python3 scripts/check_restack.py {old} {HEAD}"
+        )
+        self.assertEqual(gr.parse_restack_checks(good), [(old, HEAD)])
+        self.assertEqual(gr.parse_restack_checks(f"- {good}"), [(old, HEAD)])
+        self.assertEqual(gr.parse_restack_checks(f"**{good}**"), [(old, HEAD)])
+        for bad in (
+            f"> {good}",
+            f"`{good}`",
+            f"Did NOT get {good}",
+            f"```\n{good}\n```",
+        ):
+            self.assertEqual(gr.parse_restack_checks(bad), [], bad)
 
 
 if __name__ == "__main__":

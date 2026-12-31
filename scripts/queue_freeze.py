@@ -118,8 +118,8 @@ def fetch_comments(owner: str, name: str, number: int) -> list[ReviewPost]:
 
 
 def _from_maintainer(by: str, author: str) -> bool:
-    return (by in queue_pr.MAINTAINER_IDS
-            and author.lower() == queue_pr.MAINTAINER_LOGIN.lower())
+    return (gh_records.is_maintainer_hold_owner(by)
+            and gh_records.is_maintainer_login(author))
 
 
 def _time(value: str) -> datetime.datetime | None:
@@ -322,9 +322,9 @@ def release(owner: str, name: str, number: int, by: str, reason: str,
     owners = freeze_owners(fetch_comments(owner, name, number), now)
     if not owners:
         raise GhError(f"no freeze is in force on #{number}; nothing was posted")
-    if by not in owners and by not in queue_pr.MAINTAINER_IDS:
+    if by not in owners and not gh_records.is_maintainer_hold_owner(by):
         raise GhError(f"the freeze on #{number} is owned by `{'`, `'.join(sorted(owners))}`; "
-                      "only an owner, or the maintainer from the maintainer's own account, can "
+                      "only an owner, or a maintainer from their own account, can "
                       "release it. Nothing was posted")
     line = f"FREEZE-RELEASED by={by} reason={reason}"
     _comment(owner, name, number, line)
@@ -375,9 +375,9 @@ def _reason(value: str) -> str:
 
 
 def _until(value: str) -> str:
-    if (not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z", value)
+    if (not re.fullmatch(queue_pr.RECORD_TIME, value)
             or _time(value) is None):
-        raise argparse.ArgumentTypeError("a UTC time written YYYY-MM-DDTHH:MMZ")
+        raise argparse.ArgumentTypeError("a UTC time written YYYY-MM-DDTHH:MMZ (optional :SS)")
     return value
 
 

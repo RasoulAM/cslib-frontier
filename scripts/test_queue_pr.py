@@ -27,18 +27,30 @@ COMMIT_ID = "COMMIT_1"
 
 REAL_FETCH_REVIEW_POSTS = queue_pr.fetch_review_posts
 REAL_CHANGES_LIBRARY = queue_pr.changes_library
+REAL_CHECKOUT_LAG_WARNING = queue_pr._checkout_lag_warning
+
+
+def _default_approval_posts(*_args, **_kwargs) -> list[queue_pr.ReviewPost]:
+    return [queue_pr.ReviewPost(
+        "approve", "2026-11-25T04:00:00Z", f"**APPROVE** at {SHA} by rev-a\n\nLooks right.",
+        "fleet-account", True)]
 
 
 def setUpModule() -> None:
     # `main` reads review records over REST on every run; tests that do not exercise them see a
-    # PR without any, and never reach the network. ReviewRecordTests patch their own.
-    # Likewise for the changed files, which `main` reads once review records are required.
-    # Nor do they see a queue freeze, which `main` reads from labelled issues.
-    for target, value in (("fetch_review_posts", []), ("changes_library", False),
-                          ("freeze_check", (None, False))):
+    # PR with a plain counted approval at `SHA` and never reach the network. ReviewRecordTests
+    # patch their own. Likewise for the changed files, which `main` reads once review records are
+    # required. Nor do they see a queue freeze, which `main` reads from labelled issues, nor a
+    # local checkout lag warning when the branch lags origin/main.
+    for target, value in (("changes_library", False), ("freeze_check", (None, False)),
+                          ("_checkout_lag_warning", None)):
         patcher = patch.object(queue_pr, target, return_value=value)
         patcher.start()
         unittest.addModuleCleanup(patcher.stop)
+    review_patcher = patch.object(queue_pr, "fetch_review_posts",
+                                  side_effect=_default_approval_posts)
+    review_patcher.start()
+    unittest.addModuleCleanup(review_patcher.stop)
     # Nor do they see `Depends-on:` lines in the description (scripts/test_queue_depends.py).
     depends = patch.object(queue_pr, "dependency_refusal", return_value=None)
     depends.start()
@@ -650,9 +662,10 @@ class ReviewRecordTests(unittest.TestCase):
 
     def test_a_hold_named_in_the_approval_itself_refuses(self) -> None:
         named = post(f"**APPROVE** at {SHA} by rev-a\n\nHOLD owner=maintainer "
-                     "until=2026-11-26T00:00Z reason=migration first", "2026-11-25T04:00:00Z")
+                     "until=2026-11-26T00:00Z reason=migration first", "2026-11-25T04:00:00Z",
+                     author="SamuelSchlesinger")
         self.assertRefused(self.check(named), "HOLD owner=maintainer", "migration first",
-                           "posted from the `SamuelSchlesinger` account")
+                           "posted from a maintainer account")
         for by in ("maintainer", "SamuelSchlesinger"):
             for account in ("SamuelSchlesinger", "samuelschlesinger"):
                 released = post(f"HOLD-RELEASED by={by} reason=done", "2026-11-25T04:10:00Z",
@@ -666,7 +679,7 @@ class ReviewRecordTests(unittest.TestCase):
     def test_the_maintainers_hold_is_released_only_from_the_maintainers_account(self) -> None:
         for owner in ("maintainer", "SamuelSchlesinger"):
             hold = post(f"HOLD owner={owner} until=2026-11-26T00:00Z reason=statement review",
-                        "2026-11-25T03:30:00Z", "hold")
+                        "2026-11-25T03:30:00Z", "hold", author="SamuelSchlesinger")
             for by in ("maintainer", "SamuelSchlesinger"):
                 line = f"HOLD-RELEASED by={by} reason=reviewed"
                 with self.subTest(owner=owner, by=by):
@@ -723,7 +736,7 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertRefused(self.check(approve(), dep, active, dep_rel), "owner=ci-wait:rev-a")
         # A shared release clears ci-wait without clearing a maintainer hold.
         maint = post("HOLD owner=maintainer until=2026-11-26T00:00Z reason=sign-off",
-                     "2026-11-25T04:40:00Z", "maint")
+                     "2026-11-25T04:40:00Z", "maint", author="SamuelSchlesinger")
         ci_rel = post("HOLD-RELEASED by=coord-1 reason=ci-green", "2026-11-25T04:50:00Z")
         refusals, _ = self.check(approve(), maint, active, ci_rel)
         self.assertEqual(len(refusals), 1)
@@ -1501,7 +1514,7 @@ class ReviewRecordMainTests(unittest.TestCase):
         self.assertIn(f"  forged (`mallory`): **APPROVE** at {SHA} by rev-a", out)
         api.assert_not_called()
         hold = post("HOLD owner=maintainer until=2026-11-26T00:00Z reason=statement review",
-                    "2026-11-25T03:30:00Z", "hold")
+                    "2026-11-25T03:30:00Z", "hold", author="SamuelSchlesinger")
         result, out, _, _, api = self.run_main([[hold, approve(), release]])
         self.assertEqual(result, 1, out)
         self.assertIn("#12 not queued: HOLD owner=maintainer", out)
@@ -1843,9 +1856,11 @@ class FetchReviewPostsTests(unittest.TestCase):
     def test_comments_and_submitted_reviews_are_read_over_rest_oldest_first(self) -> None:
         posts, run = self.fetch(permission("none"), permission("read"), permission("write"))
         self.assertEqual(posts, [
-            queue_pr.ReviewPost("u2", "2026-11-25T04:00:00Z", "early", "app[bot]", False),
+            queue_pr.ReviewPost("u2", "2026-11-25T04:00:00Z", "early", "app[bot]", False,
+                                "review", "approved", ""),
             queue_pr.ReviewPost("u1", "2026-11-25T04:10:00Z", "late", "writer", True),
-            queue_pr.ReviewPost("u4", "2026-11-25T04:20:00Z", "", "reader", False),
+            queue_pr.ReviewPost("u4", "2026-11-25T04:20:00Z", "", "reader", False,
+                                "review", "commented", ""),
             queue_pr.ReviewPost("u5", "2026-11-25T04:30:00Z", "again", "writer", True),
             queue_pr.ReviewPost("u6", "2026-11-25T04:40:00Z", "no account", "", False)])
         # One lookup for each account that posted; none for a draft review or a missing account.
@@ -1876,10 +1891,12 @@ class FetchReviewPostsTests(unittest.TestCase):
                 permission("none"), permission("write")]) as run:
             posts = REAL_FETCH_REVIEW_POSTS("o", "r", 12)
         self.assertEqual(posts, [
-            queue_pr.ReviewPost("u3", "2026-11-25T04:05:00Z", "review", "Copilot", False),
+            queue_pr.ReviewPost("u3", "2026-11-25T04:05:00Z", "review", "Copilot", False,
+                                "review", "commented", ""),
             queue_pr.ReviewPost("u1", "2026-11-25T04:10:00Z", "ok", "writer", True),
             queue_pr.ReviewPost("u2", "2026-11-25T04:15:00Z", "bot note", "Copilot", False),
-            queue_pr.ReviewPost("u4", "2026-11-25T04:20:00Z", "legacy", "app[bot]", False)])
+            queue_pr.ReviewPost("u4", "2026-11-25T04:20:00Z", "legacy", "app[bot]", False,
+                                "review", "commented", "")])
         self.assertEqual([c.args[0] for c in run.call_args_list], [
             ["gh", "api", "--paginate", "repos/o/r/issues/12/comments?per_page=100"],
             ["gh", "api", "--paginate", "repos/o/r/pulls/12/reviews?per_page=100"],
@@ -2534,6 +2551,7 @@ class HubImpactQueueTests(unittest.TestCase):
         with patch.object(queue_pr, "ROOT", root), \
              patch.object(queue_pr, "replay_repository", return_value=root), \
              patch.object(queue_pr, "fetch_pr", return_value=candidate_pr), \
+             patch.object(queue_pr, "fetch_review_posts", return_value=[approve(sha=sha)]), \
              patch.object(queue_pr, "fetch_discussion", return_value=("same",)), \
              patch.object(queue_status, "prefix", return_value=(base_sha, entries)), \
              patch.object(queue_status, "fetch_objects"), \
@@ -2794,6 +2812,302 @@ class FailedChecksEjectionTests(unittest.TestCase):
         self.assertIn("shared post-build infra outage", out_ok.getvalue())
         self.assertIn("2026-12-24T10:50:24Z", out_ok.getvalue())
         self.assertIn("#12 queued at", out_ok.getvalue())
+
+
+class UnifiedParserQueueTests(unittest.TestCase):
+    """Regression tests for the unified review-record parser rules in `queue_pr.py`."""
+
+    OLD = "b" * 40
+
+    def run_main(self, posts: list[queue_pr.ReviewPost], *,
+                 library: bool = False, signoff_paths: bool = True,
+                 now: datetime.datetime = NOW) -> tuple[int, str, object]:
+        out = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr", return_value=pr(check_run())), \
+             patch.object(queue_pr, "fetch_review_posts", return_value=posts), \
+             patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "changes_library", return_value=library), \
+             patch.object(queue_pr, "changes_maintainer_signoff_paths",
+                          return_value=signoff_paths), \
+             patch.object(queue_pr, "utc_now", return_value=now), \
+             patch.object(queue_pr, "gh_graphql", return_value={
+                 "enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}) as api, \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = queue_pr.main(["12", SHA])
+        return rc, out.getvalue(), api
+
+    def test_dismissed_reviews_are_skipped_and_native_changes_requested_blocks(self) -> None:
+        dismissed_app = queue_pr.ReviewPost(
+            "r-dis-app", "2026-11-25T04:00:00Z", f"**APPROVE** at {SHA} by rev-a",
+            "writer", True, "review", "dismissed", SHA)
+        dismissed_rc = queue_pr.ReviewPost(
+            "r-dis-rc", "2026-11-25T04:10:00Z", f"**REQUEST_CHANGES** at {SHA} by rev-b",
+            "writer", True, "review", "dismissed", SHA)
+        # Dismissed approval does not satisfy non-library approval gate.
+        self.assertIsNotNone(queue_pr.approval_refusal([dismissed_app], SHA))
+        # Dismissed change request does not block a valid approval.
+        self.assertEqual(
+            queue_pr.review_record_check([approve(), dismissed_rc], SHA, now=NOW, since=HEAD_TIME)[0],
+            [],
+        )
+        # Native CHANGES_REQUESTED without a verdict line blocks until cleared.
+        native_rc = queue_pr.ReviewPost(
+            "r-native-rc", "2026-11-25T04:10:00Z", "Please fix the edge case.",
+            "rev-b", True, "review", "changes_requested", SHA)
+        refusals, _ = queue_pr.review_record_check(
+            [approve(), native_rc], SHA, now=NOW, since=HEAD_TIME)
+        self.assertTrue(any("REQUEST_CHANGES" in r and "r-native-rc" in r for r in refusals),
+                        refusals)
+        cleared = post(
+            f"**APPROVE** at {SHA} by rev-c\n\nSupersedes: rev-b \u2014 edge case verified",
+            "2026-11-25T04:20:00Z", "clear")
+        self.assertEqual(
+            queue_pr.review_record_check([approve(), native_rc, cleared], SHA,
+                                         now=NOW, since=HEAD_TIME)[0],
+            [],
+        )
+
+    def test_negative_source_verdicts_block_until_cleared(self) -> None:
+        for line in (
+                f"SOURCE FAIL by=src-1 head={SHA} reason=wrong theorem",
+                f"SOURCE OBJECTION by=src-1 head={SHA}",
+                f"**SOURCE BLOCKED** at `{SHA[:12]}` by `src-1`: missing hypothesis"):
+            with self.subTest(line=line):
+                neg = post(line, "2026-11-25T04:10:00Z", "src-neg")
+                refusals, _ = queue_pr.review_record_check(
+                    [approve(), neg], SHA, now=NOW, since=HEAD_TIME)
+                self.assertTrue(any("SOURCE " in r and "src-1" in r for r in refusals), refusals)
+                # Same-reviewer later SOURCE PASS clears it.
+                same_pass = post(f"SOURCE PASS by=src-1 head={SHA}", "2026-11-25T04:20:00Z")
+                self.assertEqual(
+                    queue_pr.review_record_check([approve(), neg, same_pass], SHA,
+                                                 now=NOW, since=HEAD_TIME)[0],
+                    [],
+                )
+                # Later APPROVE with Supersedes clears it.
+                sup_app = post(
+                    f"**APPROVE** at {SHA} by rev-b\n\nSupersedes: src-1 \u2014 checked against PDF",
+                    "2026-11-25T04:20:00Z")
+                self.assertEqual(
+                    queue_pr.review_record_check([approve(), neg, sup_app], SHA,
+                                                 now=NOW, since=HEAD_TIME)[0],
+                    [],
+                )
+                # Unrelated SOURCE PASS without Supersedes does not clear it.
+                other_pass = post(f"SOURCE PASS by=src-2 head={SHA}", "2026-11-25T04:20:00Z")
+                refusals2, _ = queue_pr.review_record_check(
+                    [approve(), neg, other_pass], SHA, now=NOW, since=HEAD_TIME)
+                self.assertTrue(any("SOURCE " in r for r in refusals2), refusals2)
+        # Fenced or non-writer negative SOURCE lines do not block.
+        fenced = post(f"```\nSOURCE OBJECTION by=src-1 head={SHA}\n```", "2026-11-25T04:10:00Z")
+        non_writer = outside(f"SOURCE FAIL by=src-1 head={SHA}", "2026-11-25T04:10:00Z")
+        self.assertEqual(
+            queue_pr.review_record_check([approve(), fenced, non_writer], SHA,
+                                         now=NOW, since=HEAD_TIME)[0],
+            [],
+        )
+
+    def test_optional_seconds_in_hold_and_claim_and_verdict_hex_boundary(self) -> None:
+        hold = post("HOLD owner=rev-b until=2026-11-25T05:10:30Z reason=wait",
+                    "2026-11-25T04:50:00Z", "h")
+        claim = post(f"CLAIM review head={SHA} by=rev-c until=2026-11-25T05:15:45Z",
+                     "2026-11-25T04:50:00Z", "cl")
+        refusals, _ = queue_pr.review_record_check([approve(), hold, claim], SHA,
+                                                   now=NOW, since=HEAD_TIME)
+        self.assertEqual(len(refusals), 2, refusals)
+        # 41-char hex string does not match VERDICT_LINE.
+        bad_sha = post(f"**APPROVE** at {SHA}a by rev-a", "2026-11-25T04:00:00Z")
+        self.assertIsNone(queue_pr._verdict(bad_sha))
+
+    def test_non_library_pr_requires_counted_approval_and_supports_restack(self) -> None:
+        # Zero approvals on a non-library PR is refused.
+        rc, out, api = self.run_main([], library=False)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no counted approval", out)
+        api.assert_not_called()
+
+        # Plain counted **APPROVE** on a non-library PR passes without 5-field Lean record.
+        rc, out, api = self.run_main([approve()], library=False)
+        self.assertEqual(rc, 0, out)
+        api.assert_called_once()
+
+        # Native APPROVED review on a non-library PR passes.
+        native_app = queue_pr.ReviewPost(
+            "r-app", "2026-11-25T04:00:00Z", "Looks good.",
+            "reviewer", True, "review", "approved", SHA)
+        rc, out, api = self.run_main([native_app], library=False)
+        self.assertEqual(rc, 0, out)
+        api.assert_called_once()
+
+        # Writer-posted check_restack.py pass carries approval from OLD to SHA.
+        restack_note = post(
+            f"Restack check: identical to the approved change: approved {self.OLD[:12]} "
+            f"(from 111111111111) replayed onto 222222222222, new {SHA[:12]}. "
+            f"Command: python3 scripts/check_restack.py {self.OLD} {SHA}",
+            "2026-11-25T04:10:00Z", "restack")
+        rc, out, api = self.run_main([approve(sha=self.OLD), restack_note], library=False)
+        self.assertEqual(rc, 0, out)
+        api.assert_called_once()
+
+        # check_restack.py from an unapproved head (or one with uncleared REQUEST_CHANGES) refuses.
+        rc, out, api = self.run_main([restack_note], library=False)
+        self.assertEqual(rc, 1, out)
+        api.assert_not_called()
+        old_rc = post(f"**REQUEST_CHANGES** at {self.OLD} by rev-b", "2026-11-25T04:05:00Z")
+        rc, out, api = self.run_main([approve(sha=self.OLD), old_rc, restack_note], library=False)
+        self.assertEqual(rc, 1, out)
+        api.assert_not_called()
+
+        # Scope: restack of <unapproved> does not bypass approval on a non-library PR.
+        bad_restack_app = post(
+            f"**APPROVE** at {SHA} by rev-a\n\nScope: restack of {self.OLD}",
+            "2026-11-25T04:10:00Z")
+        rc, out, api = self.run_main([bad_restack_app], library=False)
+        self.assertEqual(rc, 1, out)
+        api.assert_not_called()
+
+        # Non-writer approval at SHA does not falsely block a valid check_restack.py carry-forward.
+        uncounted_at_sha = outside(f"**APPROVE** at {SHA} by drive-by", "2026-11-25T04:12:00Z")
+        rc, out, api = self.run_main(
+            [approve(sha=self.OLD), restack_note, uncounted_at_sha], library=False)
+        self.assertEqual(rc, 0, out)
+        api.assert_called_once()
+
+        # Open negative SOURCE verdict on OLD blocks BOTH check_restack.py and Scope: restack of OLD
+        # (for both non-library and library PRs), until cleared by a later SOURCE PASS or Supersedes.
+        old_src_fail = post(
+            f"SOURCE OBJECTION by=src-1 head={self.OLD} reason=citation mismatch",
+            "2026-11-25T04:05:00Z", "src-fail")
+        rc, out, api = self.run_main([approve(sha=self.OLD), old_src_fail, restack_note], library=False)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("SOURCE OBJECTION", out)
+        api.assert_not_called()
+
+        whole_old = post(
+            f"**APPROVE** at {self.OLD} by rev-a\n\nScope: whole\n"
+            "Callers: x\nNearest results: x\nStrength: x\nProofs: short\nRemovals: none\n",
+            "2026-11-25T04:00:00Z", "whole-old")
+        restack_app = post(
+            f"**APPROVE** at {SHA} by rev-a\n\nScope: restack of {self.OLD}",
+            "2026-11-25T04:10:00Z", "restack-app")
+        rc, out, api = self.run_main([whole_old, old_src_fail, restack_app], library=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("SOURCE OBJECTION", out)
+        api.assert_not_called()
+        rc, out, api = self.run_main([whole_old, old_src_fail, restack_app], library=False)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("SOURCE OBJECTION", out)
+        api.assert_not_called()
+
+        # A strictly later SOURCE PASS by src-1 at SHA (or OLD) clears the ancestor SOURCE objection.
+        src_pass_sha = post(f"SOURCE PASS by=src-1 head={SHA}", "2026-11-25T04:15:00Z", "src-pass")
+        rc, out, api = self.run_main(
+            [approve(sha=self.OLD), old_src_fail, restack_note, src_pass_sha], library=False)
+        self.assertEqual(rc, 0, out)
+        api.assert_called_once()
+        rc, out, api = self.run_main(
+            [whole_old, old_src_fail, restack_app, src_pass_sha], library=True)
+        self.assertEqual(rc, 0, out)
+        api.assert_called_once()
+
+        # Quoted, backtick-wrapped, or negated check_restack.py lines do NOT count as passing restacks.
+        for bad_line in (
+            f"> Restack check: identical to the approved change: ok. Command: python3 scripts/check_restack.py {self.OLD} {SHA}",
+            f"`Restack check: identical to the approved change: ok. Command: python3 scripts/check_restack.py {self.OLD} {SHA}`",
+            f"Did NOT get Restack check: identical to the approved change: ok. Command: python3 scripts/check_restack.py {self.OLD} {SHA}",
+        ):
+            bad_note = post(bad_line, "2026-11-25T04:10:00Z", "bad-restack")
+            rc, out, api = self.run_main([approve(sha=self.OLD), bad_note], library=False)
+            self.assertEqual(rc, 1, (bad_line, out))
+            api.assert_not_called()
+
+    def test_non_maintainer_hold_2h_cap_owner_maintainer_restriction_and_signoff(self) -> None:
+        # Regular non-maintainer hold posted 3h before NOW (02:00Z) with 10h until is expired at NOW.
+        old_hold = post("HOLD owner=rev-b until=2026-11-25T12:00Z reason=wait",
+                        "2026-11-25T02:00:00Z", "old-h")
+        self.assertEqual(
+            queue_pr.review_record_check([approve(), old_hold], SHA, now=NOW, since=HEAD_TIME)[0],
+            [],
+        )
+        # Regular non-maintainer hold posted 1h before NOW (04:00Z) with 10h until shows capped 06:00Z.
+        capped = post("HOLD owner=rev-b until=2026-11-25T14:00Z reason=wait",
+                      "2026-11-25T04:00:00Z", "cap-h")
+        refusals, _ = queue_pr.review_record_check([approve(), capped], SHA,
+                                                   now=NOW, since=HEAD_TIME)
+        self.assertEqual(len(refusals), 1, refusals)
+        self.assertIn("until=2026-11-25T06:00Z", refusals[0])
+
+        # Non-maintainer cannot post HOLD owner=maintainer (ignored & reported).
+        unauth = post("HOLD owner=maintainer until=2026-11-26T00:00Z reason=block",
+                      "2026-11-25T04:00:00Z", "unauth", author="other-fleet")
+        self.assertEqual(
+            queue_pr.review_record_check([approve(), unauth], SHA, now=NOW, since=HEAD_TIME)[0],
+            [],
+        )
+        self.assertTrue(any("needs-maintainer-signoff" in line
+                            for line in queue_pr.ignored_records([unauth])))
+
+        # Bot or non-maintainer writer posts HOLD owner=needs-maintainer-signoff (#13224):
+        # uncapped when PR touches #13224 paths, capped at 2h on non-#13224 PRs, and released
+        # only by a maintainer account.
+        so = post("HOLD owner=needs-maintainer-signoff until=2026-11-26T00:00Z reason=#13224",
+                  "2026-11-25T02:00:00Z", "so", author="cslib-frontier-auto-reviewer[bot]")
+        rc, out, api = self.run_main([approve(), so], signoff_paths=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("HOLD owner=needs-maintainer-signoff", out)
+        api.assert_not_called()
+        # Same 3h-old hold expires under 2h cap on a PR touching no #13224 paths.
+        rc, out, api = self.run_main([approve(), so], signoff_paths=False)
+        self.assertEqual(rc, 0, out)
+        api.assert_called_once()
+        # Maintainer in MAINTAINERS (e.g. jessealama) releases it; non-maintainer does not.
+        non_maint_rel = post("HOLD-RELEASED by=needs-maintainer-signoff reason=ok",
+                             "2026-11-25T04:30:00Z", author="other-fleet")
+        rc, out, api = self.run_main([approve(), so, non_maint_rel], signoff_paths=True)
+        self.assertEqual(rc, 1, out)
+        maint_rel = post("HOLD-RELEASED by=needs-maintainer-signoff reason=signed off",
+                         "2026-11-25T04:30:00Z", author="jessealama")
+        rc, out, api = self.run_main([approve(), so, maint_rel], signoff_paths=True)
+        self.assertEqual(rc, 0, out)
+
+    def test_checkout_lag_warning_detects_stale_local_parser_offline(self) -> None:
+        env = {
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.test",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.test",
+        }
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
+            root = pathlib.Path(tmp)
+            (root / "scripts").mkdir()
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+            git("init", "-q", "-b", "main")
+            (root / "scripts" / "queue_pr.py").write_text("# v1\n", encoding="utf-8")
+            (root / "scripts" / "gh_records.py").write_text("# v1\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "v1")
+            v1 = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", v1)
+            self.assertIsNone(REAL_CHECKOUT_LAG_WARNING(root))
+
+            (root / "scripts" / "queue_pr.py").write_text("# v2\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "v2")
+            v2 = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", v2)
+            git("checkout", "-q", v1)
+            warn = REAL_CHECKOUT_LAG_WARNING(root)
+            self.assertIsNotNone(warn)
+            assert warn is not None
+            self.assertIn("lags origin/main by 1 commit(s)", warn)
+            # Also verify ROOT resolves at call time (not bound at import time).
+            with patch.object(queue_pr, "ROOT", root):
+                self.assertIn("lags origin/main by 1 commit(s)", REAL_CHECKOUT_LAG_WARNING() or "")
 
 
 if __name__ == "__main__":
