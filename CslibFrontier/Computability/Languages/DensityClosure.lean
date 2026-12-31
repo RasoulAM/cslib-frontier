@@ -24,7 +24,7 @@ have density `Θ(1)` but `a* b*` has density `n + 1`, so the bound proved here i
 For part (h), on `(1/m)(L₁) = {x₁ | x₁ ⋯ x_m ∈ L₁, |x₁| = ⋯ = |x_m|}`, the upper bound `O(nᵏ)`
 is proved. The lower bound `Ω(nᵏ)` is false when `Θ` is read with its lower bound holding
 infinitely often (as Theorem 3.10 must be read): `(1/2)(a (aa)*)` is empty. With `Θ` read at every
-large length, it is proved here for `k = 0` and not formalized for `k ≥ 1`.
+large length, it is proved here for every `k`.
 
 Each `Θ` statement is split into its two halves. For (a)–(c) the upper bound needs regularity and
 Theorem 3.6, as in the chapter's proof of (a): the prefixes (suffixes) of `x y₁* z₁ ⋯ y_m* z_m` lie
@@ -32,6 +32,13 @@ in a finite union of such languages with at most `m` stars. The lower bound hold
 because `L₁` is contained in its prefixes, infixes and suffixes. Parts (d)–(f) hold for all
 languages over a finite alphabet, and so does the upper bound in (h); (g) holds for regular `L₁`,
 again through Theorem 3.6.
+
+The lower bound in (h) uses a decomposition of `L₁` into unambiguous members
+`x y₁* z₁ ⋯ y_s* z_s y* z`, in which each word determines its exponents. If `L₁` has `Ω(nᵏ)` words
+of length `m n`, a member with at least `k + 1` stars has a word of length `m n`. Changing the first
+`s` exponents by multiples of `|y|` and compensating with the exponent of `y` gives `Ω(nˢ)` words of
+length `m n` in which the part before `y*` ends by position `n`. Such words are determined by
+their prefixes of length `n`, which lie in `(1/m)(L₁)`.
 
 ## Main results
 
@@ -45,9 +52,11 @@ again through Theorem 3.6.
   the printed `O(n^(k+l))` is false.
 * `Cslib.ForMathlib.Language.IsRegular.exists_density_image_le`: Theorem 3.8 (g).
 * `Cslib.ForMathlib.Language.density_fractionalPart_le`: the upper bound of Theorem 3.8 (h).
-* `Cslib.ForMathlib.Language.exists_isRegular_density_odd_eq_one_fractionalPart_eq_zero`,
-  `Cslib.ForMathlib.Language.one_le_density_fractionalPart`: the lower bound of Theorem 3.8 (h)
-  fails under the infinitely-often reading of `Θ`, and holds for `k = 0` under the strict reading.
+* `Cslib.ForMathlib.Language.exists_isRegular_density_odd_eq_one_fractionalPart_eq_zero`: the
+  lower bound of Theorem 3.8 (h) fails under the infinitely-often reading of `Θ`.
+* `Cslib.ForMathlib.Language.pow_le_density_fractionalPart`: the lower bound of Theorem 3.8 (h)
+  under the strict reading; `Cslib.ForMathlib.Language.one_le_density_fractionalPart` is the case
+  `k = 0` for all languages.
 
 ## References
 
@@ -343,6 +352,14 @@ theorem density_fractionalPart_le [Finite α] {L : _root_.Language α} {C k m : 
     _ ≤ C * (m * (n + 1)) ^ k := Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by nlinarith) _)
     _ = C * m ^ k * (n + 1) ^ k := by rw [mul_pow, mul_assoc]
 
+/-- The prefix of length `n` of a word of `L` of length `m n` is a word of `(1/m)(L)`. -/
+private theorem take_mem_fractionalPart {L : _root_.Language α} {m n : ℕ} (hm : 1 ≤ m) {w : List α}
+    (hw : w ∈ L) (hl : w.length = m * n) : w.take n ∈ fractionalPart 1 m L := by
+  have htake : (w.take n).length = 1 * n := by
+    rw [List.length_take, hl, one_mul]; exact min_eq_left (Nat.le_mul_of_pos_left n hm)
+  exact mem_fractionalPart.2 ⟨n, htake, w.drop n,
+    by rw [List.length_drop, hl, Nat.sub_mul, one_mul], by simpa using hw⟩
+
 /-- The words of length `m n` of `L` split into a word of `(1/m)(L)` of length `n` and a suffix of
 `L` of length `(m - 1) n`. -/
 theorem density_mul_le_density_fractionalPart_mul [Finite α] (L : _root_.Language α) {m : ℕ}
@@ -353,11 +370,9 @@ theorem density_mul_le_density_fractionalPart_mul [Finite α] (L : _root_.Langua
     (Set.ncard_image2_le (finite_setOf_mem_length_eq _ n) (finite_setOf_mem_length_eq _ _))
   obtain ⟨hwL, hw⟩ := hw
   have hlen : (w.drop n).length = (m - 1) * n := by rw [List.length_drop, hw, Nat.sub_mul, one_mul]
-  have htake : (w.take n).length = 1 * n := by
-    rw [List.length_take, hw, one_mul]; exact min_eq_left (Nat.le_mul_of_pos_left n hm)
-  exact ⟨w.take n, ⟨mem_fractionalPart.2 ⟨n, htake, w.drop n, hlen, by simpa using hwL⟩,
-    by simpa using htake⟩, w.drop n, ⟨mem_suffixes.2 ⟨w.take n, by simpa using hwL⟩, hlen⟩,
-    List.take_append_drop n w⟩
+  exact ⟨w.take n, ⟨take_mem_fractionalPart hm hwL hw, by
+    rw [List.length_take, hw]; exact min_eq_left (Nat.le_mul_of_pos_left n hm)⟩, w.drop n,
+    ⟨mem_suffixes.2 ⟨w.take n, by simpa using hwL⟩, hlen⟩, List.take_append_drop n w⟩
 
 /-- **Theorem 3.8 (h), lower bound for `k = 0`** [Yu1997, §3.5, p. 81]: with `Θ(1)` read at every
 large length, if `L` has a word of every length `n ≥ N`, then so has `(1/m)(L)`. -/
@@ -390,6 +405,229 @@ theorem exists_isRegular_density_odd_eq_one_fractionalPart_eq_zero :
     have := congrArg List.length h
     simp [wordPow_length, hv] at this hl hx
     omega
+
+/-! ### Theorem 3.8 (h), lower bound for `k ≥ 1` -/
+
+private theorem starChainWord_congr {x : List α} {l : List (List α × List α)} {e e' : ℕ → ℕ}
+    (h : ∀ i < l.length, e i = e' i) : starChainWord x l e = starChainWord x l e' := by
+  induction l generalizing x e e' with
+  | nil => rfl
+  | cons p l ih =>
+    obtain ⟨y, z⟩ := p
+    simp only [starChainWord]
+    rw [h 0 (by simp), ih fun i hi => h (i + 1) (by simpa using hi)]
+
+private theorem starChainWord_concat (x y z : List α) (l : List (List α × List α))
+    (e : ℕ → ℕ) :
+    starChainWord x (l ++ [(y, z)]) e = starChainWord x l e ++ wordPow y (e l.length) ++ z := by
+  induction l generalizing x e with
+  | nil => rfl
+  | cons p l ih =>
+    obtain ⟨y', z'⟩ := p
+    simp only [List.cons_append, starChainWord, ih, List.length_cons, List.append_assoc]
+
+/-- Words `u yᶠ z` and `u' yᶠ' z` of the same length with `|u|, |u'| ≤ n` and the same prefix of
+length `n` are equal. -/
+private theorem eq_of_take_eq {u u' y z : List α} {f f' n : ℕ} (hu : u.length ≤ n)
+    (hu' : u'.length ≤ n) (hlen : u.length + f * y.length = u'.length + f' * y.length)
+    (h : (u ++ wordPow y f ++ z).take n = (u' ++ wordPow y f' ++ z).take n) :
+    u ++ wordPow y f ++ z = u' ++ wordPow y f' ++ z := by
+  wlog hf : f' ≤ f generalizing u u' f f'
+  · exact (this hu' hu hlen.symm h.symm (by omega)).symm
+  obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le' hf
+  have hl : (u ++ wordPow y j).length = u'.length := by
+    simp only [List.length_append, wordPow_length]
+    rw [add_mul] at hlen
+    omega
+  have h' := congrArg (List.take u'.length) h
+  simp only [List.take_take, min_eq_left hu', wordPow_add, List.append_assoc] at h'
+  rw [← List.append_assoc, List.take_left' hl, List.take_left' rfl] at h'
+  rw [← h', wordPow_add]
+  simp only [List.append_assoc]
+
+private theorem length_starChainWord_add_mul (x : List α) (l : List (List α × List α))
+    (a b : ℕ → ℕ) (d : ℕ) : (starChainWord x l fun i => a i + d * b i).length =
+      (starChainWord x l fun _ => 0).length + ∑ i : Fin l.length, a i * l[(i : ℕ)].1.length +
+        d * ∑ i : Fin l.length, b i * l[(i : ℕ)].1.length := by
+  rw [length_starChainWord, add_assoc, Finset.mul_sum, ← Finset.sum_add_distrib]
+  exact congrArg _ (Finset.sum_congr rfl fun i _ => by ring)
+
+private theorem length_starChainWord_concat_mod (x y z : List α) (l : List (List α × List α))
+    (e : ℕ → ℕ) : (starChainWord x (l ++ [(y, z)]) e).length =
+      (starChainWord x l fun _ => 0).length +
+        ∑ i : Fin l.length, e i % y.length * l[(i : ℕ)].1.length + y.length *
+          (∑ i : Fin l.length, e i / y.length * l[(i : ℕ)].1.length + e l.length) + z.length := by
+  have := length_starChainWord_add_mul x l (e · % y.length) (e · / y.length) y.length
+  rw [show (fun i => e i % y.length + y.length * (e i / y.length)) = e from
+    funext fun i => Nat.mod_add_div _ _] at this
+  rw [starChainWord_concat, List.length_append, List.length_append, this, wordPow_length]
+  ring
+
+private theorem sum_mul_length_le (l : List (List α × List α)) {g : ℕ → ℕ} {R : ℕ}
+    (h : ∀ i < l.length, g i ≤ R) : ∑ i : Fin l.length, g i * l[(i : ℕ)].1.length ≤
+      R * ∑ i : Fin l.length, l[(i : ℕ)].1.length := by
+  rw [Finset.mul_sum]
+  exact Finset.sum_le_sum fun i _ => Nat.mul_le_mul_right _ (h i i.isLt)
+
+/-- Words of an unambiguous `x y₁* z₁ ⋯ y_s* z_s y* z` of length `N`: the exponents of `y₁, …, y_s`
+range over residues modulo `|y|` plus `|y|` times `t ∈ {0, …, R}ˢ`, and `y*` takes up the rest. If
+the part before `y*` of these words always ends by position `n`, their prefixes of length `n` are
+distinct, so there are at least `(R + 1) ^ s` of them. -/
+private theorem pow_le_ncard_take_of_le {x y z : List α} {l : List (List α × List α)}
+    (hu : StarChainUnambiguous x (l ++ [(y, z)])) {e₀ : ℕ → ℕ} {n R : ℕ}
+    (hn : n + z.length ≤ (starChainWord x (l ++ [(y, z)]) e₀).length)
+    (hR : (starChainWord x l fun _ => 0).length +
+      (R + 1) * (y.length * ∑ i : Fin l.length, l[(i : ℕ)].1.length) ≤ n) :
+    (R + 1) ^ l.length ≤ ((·.take n) '' {w | w ∈ starChain x (l ++ [(y, z)]) ∧
+      w.length = (starChainWord x (l ++ [(y, z)]) e₀).length}).ncard := by
+  set d := y.length
+  have hd : 0 < d := List.length_pos_iff.2 (by simpa using hu.ne_nil (i := l.length) (by simp))
+  set W₁ := ∑ i : Fin l.length, l[(i : ℕ)].1.length
+  set D₀ := (starChainWord x l fun _ => 0).length
+  let σ : (ℕ → ℕ) → ℕ := fun g => ∑ i : Fin l.length, g i * l[(i : ℕ)].1.length
+  have hσ : ∀ a b : ℕ → ℕ, (starChainWord x l fun i => a i + d * b i).length =
+      D₀ + σ a + d * σ b := fun a b => length_starChainWord_add_mul x l a b d
+  let r : ℕ → ℕ := fun i => e₀ i % d
+  let q : ℕ → ℕ := fun i => e₀ i / d
+  let T : (Fin l.length → Fin (R + 1)) → ℕ → ℕ := fun t i =>
+    if h : i < l.length then t ⟨i, h⟩ else 0
+  have hT : ∀ t, σ (T t) ≤ R * W₁ := fun t => sum_mul_length_le l fun i hi => by
+    simpa [T, hi] using Nat.le_of_lt_succ (t ⟨i, hi⟩).isLt
+  have hr : σ r ≤ d * W₁ := sum_mul_length_le l fun i _ => (Nat.mod_lt _ hd).le
+  have hN : (starChainWord x (l ++ [(y, z)]) e₀).length =
+      D₀ + σ r + d * (σ q + e₀ l.length) + z.length := length_starChainWord_concat_mod x y z l e₀
+  let f : (Fin l.length → Fin (R + 1)) → ℕ := fun t => σ q + e₀ l.length - σ (T t)
+  have hf : ∀ t, σ (T t) ≤ σ q + e₀ l.length := fun t =>
+    Nat.le_of_mul_le_mul_left (by nlinarith [Nat.mul_le_mul_left d (hT t)]) hd
+  let E : (Fin l.length → Fin (R + 1)) → ℕ → ℕ := fun t i =>
+    if i < l.length then r i + d * T t i else f t
+  have hE : ∀ t, starChainWord x (l ++ [(y, z)]) (E t) =
+      (starChainWord x l fun i => r i + d * T t i) ++ wordPow y (f t) ++ z := fun t => by
+    rw [starChainWord_concat, starChainWord_congr (e' := fun i => r i + d * T t i)
+      fun i hi => by simp [E, hi]]
+    simp [E]
+  have hl' : ∀ t, (starChainWord x l fun i => r i + d * T t i).length + f t * d + z.length =
+      (starChainWord x (l ++ [(y, z)]) e₀).length := fun t => by
+    rw [hN, hσ, ← Nat.sub_add_cancel (hf t)]
+    ring
+  have hlen : ∀ t, (starChainWord x (l ++ [(y, z)]) (E t)).length =
+      (starChainWord x (l ++ [(y, z)]) e₀).length := fun t => by
+    rw [hE, List.length_append, List.length_append, wordPow_length, hl' t]
+  have hU' : ∀ t, (starChainWord x l fun i => r i + d * T t i).length ≤ n := fun t => by
+    nlinarith [hσ r (T t), Nat.mul_le_mul_left d (hT t)]
+  have hinj : Function.Injective fun t => (starChainWord x (l ++ [(y, z)]) (E t)).take n := by
+    intro t t' h
+    simp only at h
+    have hw : starChainWord x (l ++ [(y, z)]) (E t) = starChainWord x (l ++ [(y, z)]) (E t') := by
+      have h₁ := hl' t
+      have h₂ := hl' t'
+      rw [hE, hE] at h ⊢
+      exact eq_of_take_eq (hU' t) (hU' t') (show _ + f t * d = _ + f t' * d by omega) h
+    exact funext fun i => Fin.ext (by simpa [E, T, i.isLt, hd.ne'] using hu _ _ hw i (by simp))
+  calc (R + 1) ^ l.length =
+        (Set.range fun t => (starChainWord x (l ++ [(y, z)]) (E t)).take n).ncard := by
+        rw [← Set.image_univ, Set.ncard_image_of_injective _ hinj, Set.ncard_univ,
+          Nat.card_eq_fintype_card]
+        simp
+    _ ≤ _ := Set.ncard_le_ncard (by
+          rintro _ ⟨t, rfl⟩
+          exact ⟨_, ⟨starChainWord_mem _ _ _, hlen t⟩, rfl⟩)
+        ((finite_setOf_mem_starChain _ _ _).image _)
+
+/-- An unambiguous `x y₁* z₁ ⋯ y_m* z_m` with a word of length `N` has `Ω(n ^ (m - 1))` prefixes of
+length `n` of its words of length `N`, as long as `N ≥ n + Z` for a constant `Z`. -/
+private theorem exists_pow_le_ncard_take {x : List α} {l : List (List α × List α)}
+    (hu : StarChainUnambiguous x l) :
+    ∃ K Z, ∀ n N, n + Z ≤ N → (∃ w ∈ starChain x l, w.length = N) →
+      (n + 1) ^ (l.length - 1) ≤
+        K * ((·.take n) '' {w | w ∈ starChain x l ∧ w.length = N}).ncard := by
+  have hpos : ∀ n N, (∃ w ∈ starChain x l, w.length = N) →
+      1 ≤ ((·.take n) '' {w | w ∈ starChain x l ∧ w.length = N}).ncard := fun n N ⟨w, hw, hl⟩ =>
+    (Set.ncard_pos ((finite_setOf_mem_starChain _ _ _).image _)).2 ⟨_, w, ⟨hw, hl⟩, rfl⟩
+  rcases l.eq_nil_or_concat with rfl | ⟨l, ⟨y, z⟩, rfl⟩
+  · exact ⟨1, 0, fun n N _ hw => by simpa using hpos n N hw⟩
+  simp only [List.concat_eq_append] at hu hpos ⊢
+  set d := y.length
+  set W₁ := ∑ i : Fin l.length, l[(i : ℕ)].1.length
+  set B := (starChainWord x l fun _ => 0).length + d * W₁ with hB
+  refine ⟨(2 * B + 1) ^ l.length, z.length, fun n N hnN ⟨w₀, hw₀, hlen₀⟩ => ?_⟩
+  simp only [List.length_append, List.length_singleton, Nat.add_sub_cancel]
+  obtain ⟨e₀, rfl⟩ := exists_eq_starChainWord hw₀
+  by_cases hn : n < B
+  · calc (n + 1) ^ l.length ≤ (2 * B + 1) ^ l.length := Nat.pow_le_pow_left (by omega) _
+      _ ≤ _ := Nat.le_mul_of_pos_right _ (hpos n N ⟨_, hw₀, hlen₀⟩)
+  · set R := (n - B) / (d * W₁ + 1)
+    have hR : R * (d * W₁ + 1) ≤ n - B := Nat.div_mul_le_self _ _
+    have hR' : n - B < (R + 1) * (d * W₁ + 1) :=
+      Nat.lt_mul_of_div_lt (Nat.lt_succ_self _) (by omega)
+    have hsub : n - B + B = n := Nat.sub_add_cancel (by omega)
+    subst hlen₀
+    refine (Nat.pow_le_pow_left (by nlinarith : n + 1 ≤ (2 * B + 1) * (R + 1)) _).trans ?_
+    rw [mul_pow]
+    exact Nat.mul_le_mul_left _ (pow_le_ncard_take_of_le hu (by omega)
+      (show _ + (R + 1) * (d * W₁) ≤ n by nlinarith))
+
+/-- If a finite union of languages `x y₁* z₁ ⋯ y_m* z_m` has at least `(n + 1) ^ k / D` words of
+length `n` for `k ≥ 1` and `n + 1 > D · N`, then a member with at least `k + 1` stars has a word of
+length `n`. -/
+private theorem exists_mem_starChain_of_pow_le {N : ℕ} {x : Fin N → List α}
+    {l : Fin N → List (List α × List α)} {k D n : ℕ} (hk : 1 ≤ k)
+    (hD : (n + 1) ^ k ≤ D * density (⨆ i, starChain (x i) (l i)) n) (hn : D * N < n + 1) :
+    ∃ i, k + 1 ≤ (l i).length ∧ ∃ w ∈ starChain (x i) (l i), w.length = n := by
+  obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+  by_contra! hne
+  have hle : ∀ i, density (starChain (x i) (l i)) n ≤ (n + 1) ^ k := fun i => by
+    by_cases hi : k + 2 ≤ (l i).length
+    · have he : {w | w ∈ starChain (x i) (l i) ∧ w.length = n} = ∅ :=
+        Set.eq_empty_of_forall_notMem fun w hw => hne i hi w hw.1 hw.2
+      simp [density, he]
+    · exact (density_starChain_le _ _ n).trans (Nat.pow_le_pow_right (by omega) (by omega))
+  have h1 := hD.trans (Nat.mul_le_mul_left D
+    ((density_iSup_le _ n).trans (Finset.sum_le_sum fun i _ => hle i)))
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul, pow_succ] at h1
+  have := Nat.le_of_mul_le_mul_right (a := n + 1) (b := D * N) (c := (n + 1) ^ k) (by linarith)
+    (by positivity)
+  omega
+
+/-- `(1/m)(L) = L` for `m ≤ 1`. -/
+theorem fractionalPart_one_of_le_one (L : _root_.Language α) {m : ℕ} (hm : m ≤ 1) :
+    fractionalPart 1 m L = L := by
+  ext w
+  simp only [mem_fractionalPart, one_mul, Nat.sub_eq_zero_of_le hm, zero_mul,
+    List.length_eq_zero_iff]
+  exact ⟨fun ⟨_, _, _, rfl, h⟩ => by simpa using h, fun h => ⟨_, rfl, [], rfl, by simpa using h⟩⟩
+
+/-- **Theorem 3.8 (h), lower bound** [Yu1997, §3.5, p. 81], with `Θ` read at every large length:
+if a regular language `L` over a finite alphabet has polynomially bounded density and at least
+`(n + 1) ^ k / D` words of every length `n ≥ N`, then for every `m`
+`(1/m)(L) = {x₁ | x₁ ⋯ xₘ ∈ L, |x₁| = ⋯ = |xₘ|}` has at least `(n + 1) ^ k / D'` words of every
+large length `n`. The proof is original. -/
+theorem pow_le_density_fractionalPart [Finite α] {L : _root_.Language α} (hL : L.IsRegular)
+    (hp : PolynomiallyBounded (density L)) {k m D N : ℕ}
+    (hD : ∀ n, N ≤ n → (n + 1) ^ k ≤ D * density L n) :
+    ∃ D' N', ∀ n, N' ≤ n → (n + 1) ^ k ≤ D' * density (fractionalPart 1 m L) n := by
+  rcases (by omega : m ≤ 1 ∨ 2 ≤ m) with hm1 | hm2
+  · exact ⟨D, N, by simpa [fractionalPart_one_of_le_one L hm1] using hD⟩
+  rcases Nat.eq_zero_or_pos k with rfl | hk
+  · exact ⟨1, N, fun n hn => by
+      simpa using one_le_density_fractionalPart (L := L) (N := N) (by omega)
+        (fun n' hn' => Nat.pos_of_ne_zero fun h => by simpa [h] using hD n' hn') hn⟩
+  obtain ⟨M, x, l, hu, rfl⟩ := IsRegular.exists_iSup_starChain_unambiguous hL hp
+  choose K Z hKZ using fun i => exists_pow_le_ncard_take (hu i)
+  refine ⟨univ.sup K, N + univ.sup Z + D * M + 1, fun n hn => ?_⟩
+  have hmn : n ≤ m * n := Nat.le_mul_of_pos_left n (by omega)
+  obtain ⟨i, hi, w, hw, hwl⟩ :=
+    exists_mem_starChain_of_pow_le hk (hD (m * n) (by omega)) (by omega)
+  have h1 := hKZ i n (m * n)
+    (by have := Finset.le_sup (f := Z) (mem_univ i); nlinarith) ⟨w, hw, hwl⟩
+  calc (n + 1) ^ k ≤ (n + 1) ^ ((l i).length - 1) := Nat.pow_le_pow_right (by omega) (by omega)
+    _ ≤ _ := h1
+    _ ≤ univ.sup K * density (fractionalPart 1 m (⨆ i, starChain (x i) (l i))) n := by
+      refine Nat.mul_le_mul (Finset.le_sup (mem_univ i))
+        (Set.ncard_le_ncard ?_ (finite_setOf_mem_length_eq _ n))
+      rintro _ ⟨v, ⟨hv, hvl⟩, rfl⟩
+      exact ⟨take_mem_fractionalPart (by omega) (_root_.Language.mem_iSup.2 ⟨i, hv⟩) hvl, by
+        rw [List.length_take, hvl, min_eq_left hmn]⟩
 
 /-- The image of `x y₁* z₁ ⋯ y_m* z_m` under a morphism is a language of the same form. -/
 private theorem image_starChain {β : Type*} (f : _root_.Language.Hom α β) (x : List α)
