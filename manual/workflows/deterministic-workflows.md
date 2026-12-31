@@ -240,6 +240,25 @@ Johnson's weight strictly pessimistic, but the inequality still holds for every 
 formula without repeated literals. If the fold's growth premise fails, check that the step
 does not enlarge the encoded state by more than a polynomial in the input.
 
+## Compute a minimum cost by coefficient extraction
+
+Given nonnegative integer columns of a matrix `A`, choose how many copies of each to take.
+The copies must sum to a target vector `b` and their total cost should be as small as possible.
+Import [Knapsack/TropicalDP.lean](../../CslibFrontier/Algorithms/Lean/Knapsack/TropicalDP.lean) and open `Cslib.Algorithms.Tropical`.
+After `m` layers, `(coefficientTable A w b m).read b` gives the minimum cost for **exactly** `m` copies. Apply `MinTropical.untrop` to read the cost, with infinity for an unreachable target.
+
+Each column contributes a monomial with the column as its exponent and the cost as its coefficient.
+Multiplying adds costs and exponents. When several choices have the same exponent, addition selects the cheapest one.
+By `coefficientTable_read`, the last table contains the coefficients of the corresponding power throughout the box from zero to `b`.
+If every column sums to the same **positive** number `a` and the target sums to `m * a`, every feasible solution uses exactly `m` copies.
+This is the guard needed for [Maclagan and Sturmfels](../sources/tropical-geometry.md#maclagansturmfels2014), Proposition 1.2.3.
+For a single zero column of cost one and a zero target, taking one copy costs one while taking no copies costs zero.
+
+The [executable examples](../../CslibFrontierTests/TropicalIntegerProgramming.lean) include the book’s target (5, 7).
+Three layers, five columns and 6 × 8 possible exponents give 720 candidate terms and an optimal cost of 12.
+The counter includes rejected columns. It excludes association-list lookups, coordinate comparisons and bit costs.
+For unbounded knapsack with positive weights, `Cslib.Algorithms.Lean.Knapsack.unboundedProfit` uses two extra columns to pad the count and unused capacity, then maximizes profit by negating costs.
+
 ## Round, solve exactly and certify a pseudo-polynomial table
 
 **Goal:** an approximation scheme that rounds numbers, solves the rounded instance exactly by
