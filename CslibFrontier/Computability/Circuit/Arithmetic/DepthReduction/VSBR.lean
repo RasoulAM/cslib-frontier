@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Karn Seth. All rights reserved.
+Copyright (c) 2026 Karn Seth, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Karn Seth
+Authors: Karn Seth, Samuel Schlesinger
 -/
 
 module
@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Arithmetic.SPCircuit
 public import CslibFrontier.Computability.Circuit.Arithmetic.VP
 public import CslibFrontier.Computability.Circuit.Depth
+import CslibFrontier.Computability.Circuit.CriticalPath
 import CslibFrontier.Foundations.Data.List.Blocks
 import CslibFrontier.Foundations.Data.MvPolynomial.LowestComponent
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
@@ -88,6 +89,13 @@ Valiant–Skyum–Berkowitz–Rackoff (VSBR) depth-reduction theorem
 * [V. Strassen, *Vermeidung von Divisionen*][Strassen1973b]
 * [R. Saptharishi, *A Survey of Lower Bounds in Arithmetic Circuit
   Complexity*][Saptharishi2026Survey]
+* Reuses `Wire.rank` and `Program.rank_lt_of_lines_eq` from
+  `CslibFrontier/Computability/Circuit/CriticalPath.lean` (author: Jonathan Katz); `SPCircuit` and
+  `VP` definitions from `CslibFrontier/Computability/Circuit/Arithmetic/SPCircuit.lean` and
+  `VP.lean` (author: Karn Seth); and
+  `Cslib.ForMathlib.MvPolynomial.eq_sum_C_mul_X_of_isHomogeneous_one` from
+  `CslibFrontier/Foundations/Data/MvPolynomial/LowestComponent.lean` (authors: Aviv Bar Natan,
+  Vincent Liew, Edward Lockhart, Karn Seth, Samuel Schlesinger).
 -/
 
 public section
@@ -112,35 +120,6 @@ private theorem eq_C_of_isHomogeneous_zero {K : Type u} [CommSemiring K] {n : �
     {p : MvPolynomial (Fin n) K} (hp : p.IsHomogeneous 0) :
     p = C (p.coeff 0) := by
   simpa using (homogeneousComponent_of_mem hp (m := 0)).symm
-
-private theorem eq_sum_C_mul_X_of_isHomogeneous_one {K : Type u} [CommSemiring K] {n : ℕ}
-    {p : MvPolynomial (Fin n) K} (hp : p.IsHomogeneous 1) :
-    p = ∑ i : Fin n, C (p.coeff (Finsupp.single i 1)) * X i := by
-  ext e
-  rw [coeff_sum]
-  by_cases hd : e.degree = 1
-  · obtain ⟨i, hi⟩ : e.support.Nonempty := Finset.ne_empty_iff_nonempty.mp fun h => by
-      simp only [Finsupp.degree_apply, h, Finset.sum_empty, zero_ne_one] at hd
-    have hsplit : e i + ∑ j ∈ e.support.erase i, e j = 1 :=
-      (Finset.add_sum_erase e.support e hi).trans (Finsupp.degree_apply e ▸ hd)
-    have hei : e i ≠ 0 := Finsupp.mem_support_iff.mp hi
-    have hrest : ∀ j ∈ e.support.erase i, e j = 0 := Finset.sum_eq_zero_iff.mp (by omega)
-    have he_eq : e = Finsupp.single i 1 := Finsupp.ext fun j => by
-      by_cases hji : j = i
-      · subst hji
-        simp only [Finsupp.single_eq_same]
-        omega
-      · rw [Finsupp.single_eq_of_ne hji]
-        by_cases hj : j ∈ e.support
-        · exact hrest j (Finset.mem_erase.mpr ⟨hji, hj⟩)
-        · exact Finsupp.notMem_support_iff.mp hj
-    rw [he_eq, Finset.sum_eq_single i]
-    · simp [coeff_X]
-    · exact fun j _ hji => by simp [coeff_X, Finsupp.single_eq_single_iff, hji.symm]
-    · simp
-  · rw [hp.coeff_eq_zero hd]
-    refine (Finset.sum_eq_zero fun i _ => ?_).symm
-    simp [coeff_X, show e ≠ Finsupp.single i 1 from fun h => hd (by simp [h])]
 
 /-! ### 2. Syntactically homogeneous circuits and Strassen homogenization -/
 
@@ -511,21 +490,6 @@ theorem exists_homogCircuit_component {K : Type u} [CommSemiring K] {n : ℕ}
 
 namespace HomogCircuit
 
-/-- Internal topological index of a wire (`0` for inputs, `k + 1` for gate `k`). -/
-private def wireIdx {n g : ℕ} : Wire n g → ℕ
-  | .input _ => 0
-  | .gate k => k.val + 1
-
-private theorem wireIdx_lines_lt {σ : Signature.{u}} {n g : ℕ}
-    (p : Program σ n g) (k : Fin g) (j : Fin (σ.Arity (p.lines k).op)) :
-    wireIdx ((p.lines k).wires j) < wireIdx (.gate k : Wire n g) := by
-  cases h : (p.lines k).wires j with
-  | input _ => simp [wireIdx]
-  | gate j' =>
-    have := p.lt_of_lines_wires_eq_gate k j j' h
-    simp only [wireIdx]
-    omega
-
 section Structural
 
 variable {K : Type u} [Zero K] {n : ℕ}
@@ -587,14 +551,12 @@ theorem deg_lightChild_le_heavyChild (H : HomogCircuit K n) {k : Fin H.circuit.s
   · rw [hH, hL]
     omega
 
-private theorem wireIdx_heavyChild_lt (H : HomogCircuit K n) {k : Fin H.circuit.size}
+private theorem rank_heavyChild_lt (H : HomogCircuit K n) {k : Fin H.circuit.size}
     (hmul : H.isMulGate k = true) :
-    wireIdx (H.heavyChild k) < wireIdx (.gate k : Wire n H.circuit.size) := by
+    (H.heavyChild k).rank < (Wire.gate k : Wire n H.circuit.size).rank := by
   obtain ⟨w, hline, ⟨hH, _, _⟩ | ⟨hH, _, _⟩⟩ := H.mul_gate_cases hmul <;>
-  · have h0 := wireIdx_lines_lt H.circuit.program k
-    rw [hline] at h0
-    rw [hH]
-    exact h0 _
+  · rw [hH]
+    exact H.circuit.program.rank_lt_of_lines_eq k hline _
 
 /-- The `m`-frontier of `H`: multiplication gates of syntactic degree `> m` whose heavier child
 (and hence both children) have syntactic degree `≤ m`. -/
@@ -628,39 +590,23 @@ noncomputable def partialPoly (H : HomogCircuit K n)
   if u = v then 1
   else if H.deg u < H.deg v then 0
   else
-    match hu : u with
+    match u with
     | .input _ => 0
     | .gate k =>
       match hline : H.circuit.program.lines k with
       | ⟨.const _, _⟩ => 0
       | ⟨.add, w⟩ =>
-        have h0 : wireIdx (w 0) < wireIdx u := by
-          rw [hu]
-          have h := wireIdx_lines_lt H.circuit.program k
-          rw [hline] at h
-          exact h 0
-        have h1 : wireIdx (w 1) < wireIdx u := by
-          rw [hu]
-          have h := wireIdx_lines_lt H.circuit.program k
-          rw [hline] at h
-          exact h 1
+        have : (w 0).rank < k.val + 1 := H.circuit.program.rank_lt_of_lines_eq k hline 0
+        have : (w 1).rank < k.val + 1 := H.circuit.program.rank_lt_of_lines_eq k hline 1
         H.partialPoly (w 0) v + H.partialPoly (w 1) v
       | ⟨.mul, w⟩ =>
-        have h0 : wireIdx (w 0) < wireIdx u := by
-          rw [hu]
-          have h := wireIdx_lines_lt H.circuit.program k
-          rw [hline] at h
-          exact h 0
-        have h1 : wireIdx (w 1) < wireIdx u := by
-          rw [hu]
-          have h := wireIdx_lines_lt H.circuit.program k
-          rw [hline] at h
-          exact h 1
+        have : (w 0).rank < k.val + 1 := H.circuit.program.rank_lt_of_lines_eq k hline 0
+        have : (w 1).rank < k.val + 1 := H.circuit.program.rank_lt_of_lines_eq k hline 1
         if H.deg (w 1) ≤ H.deg (w 0) then
           H.partialPoly (w 0) v * H.wirePoly (w 1)
         else
           H.partialPoly (w 1) v * H.wirePoly (w 0)
-termination_by wireIdx u
+termination_by u.rank
 
 /-- The self-partial polynomial `[u : u]` equals `1`. -/
 theorem partialPoly_self (H : HomogCircuit K n) (u : Wire n H.circuit.size) :
@@ -738,14 +684,12 @@ theorem isHomogeneous_partialPoly (H : HomogCircuit K n) {u v : Wire n H.circuit
     rw [hline] at hdg
     dsimp only [LineDegOk] at hdg
     exact (hdg.1 ▸ ih0 (by omega)).add (hdg.2 ▸ ih1 (by omega))
-  | case6 k w hline hle _ _ _ _ ih0 =>
-    simp only [hle, ↓reduceIte]
+  | case6 k w hline _ _ _ _ _ ih0 =>
     have hdg := H.deg_gate k
     rw [hline] at hdg
     dsimp only [LineDegOk] at hdg
     exact hmul (w 0) (w 1) hdg.symm ih0
-  | case7 k w hline hle _ _ _ _ ih1 =>
-    simp only [hle, ↓reduceIte]
+  | case7 k w hline _ _ _ _ _ ih1 =>
     have hdg := H.deg_gate k
     rw [hline] at hdg
     exact hmul (w 1) (w 0) (by dsimp only [LineDegOk] at hdg; omega) ih1
@@ -789,7 +733,7 @@ private theorem eq_sum_frontier_of_recurrence (H : HomogCircuit K n) {m : ℕ} (
     {u : Wire n H.circuit.size} (hdeg : m < H.deg u) :
     F u = ∑ k ∈ H.frontier m,
       H.partialPoly u (.gate k) * F (H.heavyChild k) * H.wirePoly (H.lightChild k) := by
-  induction hd : wireIdx u using Nat.strong_induction_on generalizing u with
+  induction hd : u.rank using Nat.strong_induction_on generalizing u with
   | ind idx ih =>
     cases u with
     | input i =>
@@ -802,8 +746,8 @@ private theorem eq_sum_frontier_of_recurrence (H : HomogCircuit K n) {m : ℕ} (
         · have hheavy_gt : m < H.deg (H.heavyChild j) := by
             by_contra hle
             exact hmem ((H.mem_frontier_iff m j).mpr ⟨hmul, hdeg, by omega⟩)
-          rw [hmulRec j hdeg hmul, ih (wireIdx (H.heavyChild j))
-            (hd ▸ H.wireIdx_heavyChild_lt hmul) hheavy_gt rfl, Finset.sum_mul]
+          rw [hmulRec j hdeg hmul, ih (H.heavyChild j).rank
+            (hd ▸ H.rank_heavyChild_lt hmul) hheavy_gt rfl, Finset.sum_mul]
           refine Finset.sum_congr rfl fun k hk => ?_
           have hne : (Wire.gate j : Wire n H.circuit.size) ≠ Wire.gate k := fun h => by
             cases h
@@ -816,10 +760,9 @@ private theorem eq_sum_frontier_of_recurrence (H : HomogCircuit K n) {m : ℕ} (
               H.partialPoly_eq_zero_of_deg_lt (u := .gate j) (v := .gate k) (by omega)]
             simp only [zero_mul]
       · have hdg := H.deg_gate j
-        have hlt := wireIdx_lines_lt H.circuit.program j
         cases hline : H.circuit.program.lines j with
         | mk op w =>
-          rw [hline] at hdg hlt
+          rw [hline] at hdg
           dsimp only [LineDegOk] at hdg
           cases op with
           | mul => exact (hmul (by simp only [isMulGate, hline])).elim
@@ -829,8 +772,10 @@ private theorem eq_sum_frontier_of_recurrence (H : HomogCircuit K n) {m : ℕ} (
               rw [H.partialPoly_const_of_ne hline (H.ne_gate_of_mem_frontier_of_not_mul hmul hk),
                 zero_mul, zero_mul]).symm
           | add =>
-            rw [hadd j w hdeg hline, ih _ (hd ▸ hlt 0) (by omega) rfl,
-              ih _ (hd ▸ hlt 1) (by omega) rfl, ← Finset.sum_add_distrib]
+            rw [hadd j w hdeg hline,
+              ih _ (hd ▸ H.circuit.program.rank_lt_of_lines_eq j hline 0) (by omega) rfl,
+              ih _ (hd ▸ H.circuit.program.rank_lt_of_lines_eq j hline 1) (by omega) rfl,
+              ← Finset.sum_add_distrib]
             refine Finset.sum_congr rfl fun k hk => ?_
             rw [H.partialPoly_add_of_ne_any hline (H.ne_gate_of_mem_frontier_of_not_mul hmul hk)]
             ring
@@ -1083,7 +1028,8 @@ private theorem arith_addDegLeOne {K : Type u} [CommSemiring K] {n g : ℕ}
     obtain ⟨g₂, p₂, hE₂, hsz₂, hsum⟩ := arith_balancedSum_tight p₁ (List.ofFn term) 2 fun x hx => by
       obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hx
       exact hterms i (Finset.mem_univ i)
-    rw [List.sum_ofFn, ← eq_sum_C_mul_X_of_isHomogeneous_one hf, List.length_ofFn] at hsum
+    rw [List.sum_ofFn, ← Cslib.ForMathlib.MvPolynomial.eq_sum_C_mul_X_of_isHomogeneous_one hf,
+      List.length_ofFn] at hsum
     simp only [List.length_ofFn, Finset.card_univ, Fintype.card_fin] at hsz₁ hsz₂
     exact ⟨g₂, p₂, hE₁.trans hE₂, by omega, hsum.mono (by omega)⟩
 
@@ -1171,7 +1117,7 @@ private theorem sp_addDegLeOne {K : Type u} [CommSemiring K] {n g : ℕ}
   · obtain ⟨q, hE, hl⟩ := sp_addLinear p (fun i : Fin n => f.coeff (Finsupp.single i 1))
       (fun i : Fin n => X i) 0
       (fun i => ⟨.input i, rfl, by simp only [Program.wireDepthsWith_input, le_rfl]⟩)
-    exact ⟨q, hE, eq_sum_C_mul_X_of_isHomogeneous_one hf ▸ hl⟩
+    exact ⟨q, hE, Cslib.ForMathlib.MvPolynomial.eq_sum_C_mul_X_of_isHomogeneous_one hf ▸ hl⟩
 
 private theorem sp_addSumProd3 {K : Type u} [CommSemiring K] {n g : ℕ}
     (p : Program (sigmaPiSignature K) n g) {α : Type*} (L : List α)

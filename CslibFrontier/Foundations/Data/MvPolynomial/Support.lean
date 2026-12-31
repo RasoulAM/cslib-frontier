@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Vincent Palma. All rights reserved.
+Copyright (c) 2026 Vincent Palma, Karn Seth, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Vincent Palma
+Authors: Vincent Palma, Karn Seth, Samuel Schlesinger
 -/
 
 module
@@ -17,7 +17,10 @@ public import Mathlib.Algebra.MvPolynomial.Eval
 The support size of a sum is at most the sum of the support sizes, and the support size of
 a product is at most their product. In particular,
 multiplication by a monomial does not increase support size, and neither does substituting a
-variable or a constant for each variable. These bounds hold over any
+variable or a constant for each variable. Every monomial in the support of a finite product
+decomposes as a sum of monomials from the supports of the factors
+(`Cslib.ForMathlib.MvPolynomial.exists_sum_of_mem_support_prod`,
+`Cslib.ForMathlib.MvPolynomial.exists_mem_support_of_mem_support_prod`). These bounds hold over any
 commutative semiring, allowing zero coefficients, zero divisors and cancellation.
 -/
 
@@ -99,5 +102,52 @@ theorem card_support_aeval_le {σ τ : Type*} {g : σ → MvPolynomial τ R}
   rw [map_sum]
   refine (Finset.card_le_card support_sum).trans (Finset.card_biUnion_le.trans ?_)
   simpa using Finset.sum_le_card_nsmul _ _ 1 fun s _ => hterm s _
+
+/-- Every monomial in the support of a finite product of polynomials is a sum of monomials from
+the supports of the factors. -/
+theorem exists_sum_of_mem_support_prod {V ι : Type*} (s : Finset ι)
+    (f : ι → MvPolynomial V R) {e : V →₀ ℕ} (he : e ∈ (∏ j ∈ s, f j).support) :
+    ∃ y : ι → V →₀ ℕ, (∀ j ∈ s, y j ∈ (f j).support) ∧ ∑ j ∈ s, y j = e := by
+  classical
+  induction s using Finset.induction_on generalizing e with
+  | empty =>
+    rw [Finset.prod_empty] at he
+    have he0 : e = 0 := by
+      rw [mem_support_iff, coeff_one] at he
+      by_contra h
+      exact he (ite_eq_right h)
+    exact ⟨fun _ => 0, fun _ h => absurd h (Finset.notMem_empty _), he0.symm⟩
+  | insert a s ha ih =>
+    rw [Finset.prod_insert ha] at he
+    obtain ⟨m₁, hm₁, m₂, hm₂, rfl⟩ := Finset.mem_add.mp (support_mul _ _ he)
+    obtain ⟨y, hy, rfl⟩ := ih hm₂
+    refine ⟨Function.update y a m₁, fun j hj => ?_, ?_⟩
+    · rcases Finset.mem_insert.mp hj with rfl | hjs
+      · simpa only [Function.update_self] using hm₁
+      · have hja : j ≠ a := fun h => ha (h ▸ hjs)
+        simpa only [Function.update_of_ne hja] using hy j hjs
+    · rw [Finset.sum_insert ha, Function.update_self]
+      congr 1
+      refine Finset.sum_congr rfl fun j hjs => ?_
+      have hja : j ≠ a := fun h => ha (h ▸ hjs)
+      exact Function.update_of_ne hja _ _
+
+/-- Every variable appearing in a monomial in the support of a finite product of polynomials
+appears in some monomial in the support of one of the factors. -/
+theorem exists_mem_support_of_mem_support_prod {V ι : Type*} {s : Finset ι}
+    {f : ι → MvPolynomial V R} {e : V →₀ ℕ} {v : V}
+    (he : e ∈ (∏ j ∈ s, f j).support) (hv : v ∈ e.support) :
+    ∃ j ∈ s, ∃ a ∈ (f j).support, v ∈ a.support := by
+  classical
+  obtain ⟨y, hy, rfl⟩ := exists_sum_of_mem_support_prod s f he
+  clear he
+  induction s using Finset.induction_on with
+  | empty => simp at hv
+  | @insert j s hj ih =>
+    rw [Finset.sum_insert hj] at hv
+    rcases Finset.mem_union.mp (Finsupp.support_add hv) with hvj | hvs
+    · exact ⟨j, Finset.mem_insert_self j s, y j, hy j (Finset.mem_insert_self j s), hvj⟩
+    · obtain ⟨j', hj', a, ha, hva⟩ := ih (fun k hk => hy k (Finset.mem_insert_of_mem hk)) hvs
+      exact ⟨j', Finset.mem_insert_of_mem hj', a, ha, hva⟩
 
 end Cslib.ForMathlib.MvPolynomial

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Karn Seth. All rights reserved.
+Copyright (c) 2026 Karn Seth, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Karn Seth
+Authors: Karn Seth, Samuel Schlesinger
 -/
 
 module
@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Circuit.Arithmetic.SPCircuit
 public import CslibFrontier.Computability.Circuit.Arithmetic.SetMultilinearLowerBound
 import CslibFrontier.Foundations.Data.MvPolynomial.SetMultilinearProjection
+import CslibFrontier.Foundations.Data.MvPolynomial.Support
 
 /-!
 # Semantic set-multilinearity and normalization over arbitrary fields
@@ -85,35 +86,6 @@ open MvPolynomial
 namespace Cslib.ForMathlib.MvPolynomial
 
 variable {σ K : Type*} {d : ℕ} [CommSemiring K]
-
-/-- Every monomial in the support of a finite product of polynomials is a sum of monomials from
-the supports of the factors. -/
-private theorem exists_sum_of_mem_support_prod {ι : Type*} (s : Finset ι)
-    (g : ι → MvPolynomial σ K) {m : σ →₀ ℕ} (hm : m ∈ (∏ j ∈ s, g j).support) :
-    ∃ y : ι → σ →₀ ℕ, (∀ j ∈ s, y j ∈ (g j).support) ∧ ∑ j ∈ s, y j = m := by
-  classical
-  induction s using Finset.induction_on generalizing m with
-  | empty =>
-    rw [Finset.prod_empty] at hm
-    have hm0 : m = 0 := by
-      rw [mem_support_iff, coeff_one] at hm
-      by_contra h
-      exact hm (ite_eq_right h)
-    exact ⟨fun _ => 0, fun _ h => absurd h (Finset.notMem_empty _), hm0.symm⟩
-  | insert a s ha ih =>
-    rw [Finset.prod_insert ha] at hm
-    obtain ⟨m₁, hm₁, m₂, hm₂, rfl⟩ := Finset.mem_add.mp (support_mul _ _ hm)
-    obtain ⟨y, hy, rfl⟩ := ih hm₂
-    refine ⟨Function.update y a m₁, fun j hj => ?_, ?_⟩
-    · rcases Finset.mem_insert.mp hj with rfl | hjs
-      · simpa only [Function.update_self] using hm₁
-      · have hja : j ≠ a := fun h => ha (h ▸ hjs)
-        simpa only [Function.update_of_ne hja] using hy j hjs
-    · rw [Finset.sum_insert ha, Function.update_self]
-      congr 1
-      refine Finset.sum_congr rfl fun j hjs => ?_
-      have hja : j ≠ a := fun h => ha (h ▸ hjs)
-      exact Function.update_of_ne hja _ _
 
 /-- **Block-set partitioning for nonzero products.** Over any commutative semiring `K`, if a finite
 product `∏ j, g j` is nonzero and set-multilinear on `S`, and each factor `g j` is set-multilinear
