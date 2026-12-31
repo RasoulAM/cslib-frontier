@@ -11,6 +11,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.Bernoulli
 public import CslibFrontier.Foundations.Data.BitString.Support.Equiv
 public import CslibFrontier.Foundations.Probability.FinDist
 public import CslibFrontier.Probability.MinEntropy
+import CslibFrontier.Foundations.Data.Fintype.FinTwoArrow
 import CslibFrontier.Foundations.Probability.BinaryEntropy
 
 /-!
@@ -1118,33 +1119,12 @@ section Witnesses
 
 open scoped Cslib.Probability.UniformCoupling
 
-private theorem sum_fin2_bool (f : (Fin 2 → Bool) → ℝ) :
-    ∑ x : Fin 2 → Bool, f x =
-      f ![true, true] + f ![true, false] + f ![false, true] + f ![false, false] := by
-  rw [← (Fin.consEquiv (fun _ : Fin 2 => Bool)).sum_comp, Fintype.sum_prod_type, Fintype.sum_bool]
-  have h1 (a : Bool) :
-      ∑ y : Fin 1 → Bool, f ((Fin.consEquiv (fun _ : Fin 2 => Bool)) (a, y)) =
-        f ![a, true] + f ![a, false] := by
-    rw [← (Fin.consEquiv (fun _ : Fin 1 => Bool)).sum_comp, Fintype.sum_prod_type,
-      Fintype.sum_bool, Fintype.sum_unique, Fintype.sum_unique]
-    refine congrArg₂ (· + ·) (congrArg f ?_) (congrArg f ?_)
-    · funext i
-      fin_cases i
-      · rfl
-      · rfl
-    · funext i
-      fin_cases i
-      · rfl
-      · rfl
-  rw [h1 true, h1 false]
-  ring
-
 private noncomputable def mu2 : FinDist ℝ (Fin 2 → Bool) where
   pmf x := if x 0 then (if x 1 then 1 / 2 else 1 / 4) else (if x 1 then 1 / 8 else 1 / 8)
   nonneg x := by
     split_ifs <;> norm_num
   sum_eq_one := by
-    rw [sum_fin2_bool]
+    simp only [Cslib.ForMathlib.Fintype.sum_finTwoArrow, Fintype.sum_bool]
     norm_num
 
 private noncomputable def mu3 : FinDist ℝ (Fin 3 → Bool) where
