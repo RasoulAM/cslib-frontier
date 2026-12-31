@@ -97,11 +97,13 @@ two-active-sibling weight splits (`#18410`).
 * `Cslib.Crypto.Protocols.DAP.VIDPFPRG`, `Cslib.Crypto.Protocols.DAP.VIDPFLevelCW`,
   `Cslib.Crypto.Protocols.DAP.VIDPFPublicShare`, `Cslib.Crypto.Protocols.DAP.VIDPFKey`,
   `Cslib.Crypto.Protocols.DAP.VIDPFQuery`: structured Mastic VIDPF records.
-* `Cslib.Crypto.Protocols.DAP.vidpfPrefixBits`, `Cslib.Crypto.Protocols.DAP.vidpfGenOfSeeds`,
-  `Cslib.Crypto.Protocols.DAP.vidpfGen`, `Cslib.Crypto.Protocols.DAP.vidpfEvalNode`,
-  `Cslib.Crypto.Protocols.DAP.vidpfEvalLevel`, `Cslib.Crypto.Protocols.DAP.vidpfNodeProof`,
-  `Cslib.Crypto.Protocols.DAP.vidpfTreeTag`, `Cslib.Crypto.Protocols.DAP.vidpfVerify`:
-  VIDPF key generation, incremental tree evaluation, and `H_proof` verification.
+* `Cslib.Crypto.Protocols.DAP.vidpfPrefixBits`, `Cslib.Crypto.Protocols.DAP.vidpfGenLevels`,
+  `Cslib.Crypto.Protocols.DAP.vidpfGenLevelsImpl`, `Cslib.Crypto.Protocols.DAP.vidpfGenOfSeeds`,
+  `Cslib.Crypto.Protocols.DAP.vidpfGenOfSeedsImpl`, `Cslib.Crypto.Protocols.DAP.vidpfGen`,
+  `Cslib.Crypto.Protocols.DAP.vidpfEvalNode`, `Cslib.Crypto.Protocols.DAP.vidpfEvalLevel`,
+  `Cslib.Crypto.Protocols.DAP.vidpfNodeProof`, `Cslib.Crypto.Protocols.DAP.vidpfTreeTag`,
+  `Cslib.Crypto.Protocols.DAP.vidpfVerify`: VIDPF key generation (with `O(n)` `Vector`-backed
+  `@[csimp]` materialization), incremental tree evaluation, and `H_proof` verification.
 * `Cslib.Crypto.Protocols.DAP.MasticMeasurement`, `Cslib.Crypto.Protocols.DAP.MasticPublicShare`,
   `Cslib.Crypto.Protocols.DAP.MasticInputShare`, `Cslib.Crypto.Protocols.DAP.vidpfClosureQueries`,
   `Cslib.Crypto.Protocols.DAP.vidpfConservationShare`, `Cslib.Crypto.Protocols.DAP.masticVDAF`:
@@ -109,6 +111,10 @@ two-active-sibling weight splits (`#18410`).
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.DAP.vidpfGenLevels_eq_vidpfGenLevelsImpl`,
+  `Cslib.Crypto.Protocols.DAP.vidpfGenOfSeeds_eq_vidpfGenOfSeedsImpl`: `@[csimp]` compiler
+  equivalence theorems replacing recursive `Fin.cons` level construction with `O(n)` `Vector`-backed
+  materialization.
 * `Cslib.Crypto.Protocols.DAP.vidpf_evalNode_invariant`: on-path opposite control bits and
   off-path state equality at every prefix depth `i : Fin n`.
 * `Cslib.Crypto.Protocols.DAP.vidpf_evalLevel_correct_of_seeds`,
@@ -257,6 +263,130 @@ the current prefix `pref`, producing correction words for the remaining `m` bits
       let rest := vidpfGenLevels prg convert nodeHash pref' st₀' st₁' (Fin.tail α) (Fin.tail β)
       Fin.cons ⟨cw, outCW, proofCW⟩ rest
 
+private def vidpfGenLevelsLoop {κ m ν : ℕ} {Out : Type} [AddCommGroup Out]
+    (prg : VIDPFPRG κ) (convert : BitString κ → Out) (nodeHash : VIDPFNodeHash κ ν)
+    (α : Fin m → Bool) (β : Fin m → Out) :
+    (rem off : ℕ) → off + rem = m → List Bool → DPFNode κ → DPFNode κ →
+      Array (VIDPFLevelCW κ Out ν) → Array (VIDPFLevelCW κ Out ν)
+  | 0, _, _, _, _, _, acc => acc
+  | rem + 1, off, h, pref, st₀, st₁, acc =>
+      let a := α ⟨off, by omega⟩
+      let b := β ⟨off, by omega⟩
+      let cw := dpfGenCW prg.tree st₀.seed st₁.seed a
+      let st₀' := dpfStep prg.tree st₀ cw a
+      let st₁' := dpfStep prg.tree st₁ cw a
+      let pref' := pref ++ [a]
+      let outCW := dpfCWOut convert ⟨prg.outPad st₀'.seed, st₀'.ctrl⟩
+        ⟨prg.outPad st₁'.seed, st₁'.ctrl⟩ b
+      let proofCW :=
+        nodeHash (pref' ++ [st₀'.ctrl]) (prg.outPad st₀'.seed) (prg.proofPad st₀'.seed) +
+        nodeHash (pref' ++ [st₁'.ctrl]) (prg.outPad st₁'.seed) (prg.proofPad st₁'.seed)
+      vidpfGenLevelsLoop prg convert nodeHash α β rem (off + 1) (by omega)
+        pref' st₀' st₁' (acc.push ⟨cw, outCW, proofCW⟩)
+
+private theorem vidpfGenLevelsLoop_spec {κ m ν : ℕ} {Out : Type} [AddCommGroup Out]
+    (prg : VIDPFPRG κ) (convert : BitString κ → Out) (nodeHash : VIDPFNodeHash κ ν)
+    (α : Fin m → Bool) (β : Fin m → Out) :
+    ∀ (rem off : ℕ) (h : off + rem = m) (pref : List Bool) (st₀ st₁ : DPFNode κ)
+      (acc : Array (VIDPFLevelCW κ Out ν)),
+      let res := vidpfGenLevelsLoop prg convert nodeHash α β rem off h pref st₀ st₁ acc
+      let spec := vidpfGenLevels prg convert nodeHash pref st₀ st₁
+        (fun j : Fin rem => α ⟨off + j.val, by omega⟩)
+        (fun j : Fin rem => β ⟨off + j.val, by omega⟩)
+      res.size = acc.size + rem ∧
+        (∀ k < acc.size, res[k]? = acc[k]?) ∧
+        (∀ j : Fin rem, res[acc.size + j.val]? = some (spec j))
+  | 0, _, _, _, _, _, acc => ⟨Nat.add_zero _, fun _ _ => rfl, fun j => j.elim0⟩
+  | rem + 1, off, h, pref, st₀, st₁, acc => by
+      dsimp only [vidpfGenLevelsLoop]
+      set a := α ⟨off, by omega⟩
+      set b := β ⟨off, by omega⟩
+      set cw := dpfGenCW prg.tree st₀.seed st₁.seed a
+      set st₀' := dpfStep prg.tree st₀ cw a
+      set st₁' := dpfStep prg.tree st₁ cw a
+      set pref' := pref ++ [a]
+      set outCW := dpfCWOut convert ⟨prg.outPad st₀'.seed, st₀'.ctrl⟩
+        ⟨prg.outPad st₁'.seed, st₁'.ctrl⟩ b
+      set proofCW :=
+        nodeHash (pref' ++ [st₀'.ctrl]) (prg.outPad st₀'.seed) (prg.proofPad st₀'.seed) +
+        nodeHash (pref' ++ [st₁'.ctrl]) (prg.outPad st₁'.seed) (prg.proofPad st₁'.seed)
+      set lvl : VIDPFLevelCW κ Out ν := ⟨cw, outCW, proofCW⟩
+      have hα : (fun j : Fin rem => α ⟨off + 1 + j.val, by omega⟩) =
+          Fin.tail (fun j : Fin (rem + 1) => α ⟨off + j.val, by omega⟩) :=
+        funext fun j => congrArg α (Fin.ext (by dsimp only [Fin.tail, Fin.val_succ]; omega))
+      have hβ : (fun j : Fin rem => β ⟨off + 1 + j.val, by omega⟩) =
+          Fin.tail (fun j : Fin (rem + 1) => β ⟨off + j.val, by omega⟩) :=
+        funext fun j => congrArg β (Fin.ext (by dsimp only [Fin.tail, Fin.val_succ]; omega))
+      obtain ⟨hsz, hpre, hsuf⟩ := vidpfGenLevelsLoop_spec prg convert nodeHash α β rem (off + 1)
+        (by omega) pref' st₀' st₁' (acc.push lvl)
+      refine ⟨?_, fun k hk => ?_, ?_⟩
+      · rw [hsz, Array.size_push]
+        omega
+      · have hkp : k < (acc.push lvl).size := by
+          rw [Array.size_push]
+          omega
+        rw [hpre k hkp]
+        simp only [Array.getElem?_push, Nat.ne_of_lt hk, ↓reduceIte]
+      · intro j
+        refine Fin.cases ?_ (fun j' => ?_) j
+        · dsimp only [Fin.val_zero, Nat.add_zero]
+          have hlt : acc.size < (acc.push lvl).size := by
+            rw [Array.size_push]
+            omega
+          rw [hpre acc.size hlt]
+          simp only [Array.getElem?_push, ↓reduceIte, vidpfGenLevels, Fin.val_zero,
+            Nat.add_zero, Fin.cons_zero, lvl, a, b, cw, st₀', st₁', pref', outCW, proofCW]
+        · have hidx : acc.size + j'.succ.val = (acc.push lvl).size + j'.val := by
+            rw [Array.size_push, Fin.val_succ]
+            omega
+          rw [hidx, hsuf j']
+          simp only [vidpfGenLevels, Fin.val_zero, Nat.add_zero, hα, hβ, Fin.cons_succ, a, cw,
+            st₀', st₁', pref']
+
+private def vidpfGenLevelsVec {κ ν : ℕ} {Out : Type} [AddCommGroup Out]
+    (prg : VIDPFPRG κ) (convert : BitString κ → Out) (nodeHash : VIDPFNodeHash κ ν)
+    {m : ℕ} (pref : List Bool) (st₀ st₁ : DPFNode κ) (α : Fin m → Bool) (β : Fin m → Out) :
+    Vector (VIDPFLevelCW κ Out ν) m :=
+  let emp : Array (VIDPFLevelCW κ Out ν) := Array.emptyWithCapacity m
+  let arr := vidpfGenLevelsLoop prg convert nodeHash α β m 0 (Nat.zero_add m) pref st₀ st₁ emp
+  have hemp : emp.size = 0 := rfl
+  have hsz : arr.size = m := by
+    have h := (vidpfGenLevelsLoop_spec prg convert nodeHash α β m 0 (Nat.zero_add m)
+      pref st₀ st₁ emp).1
+    rw [hemp, Nat.zero_add] at h
+    exact h
+  ⟨arr, hsz⟩
+
+/-- Materialized `Vector`-backed compiler implementation of `vidpfGenLevels`, building all `m`
+level correction words iteratively in `O(m)` steps instead of recursive `Fin.cons` closures. -/
+def vidpfGenLevelsImpl {κ ν : ℕ} {Out : Type} [AddCommGroup Out]
+    (prg : VIDPFPRG κ) (convert : BitString κ → Out) (nodeHash : VIDPFNodeHash κ ν)
+    {m : ℕ} (pref : List Bool) (st₀ st₁ : DPFNode κ) (α : Fin m → Bool) (β : Fin m → Out) :
+    Fin m → VIDPFLevelCW κ Out ν :=
+  (vidpfGenLevelsVec prg convert nodeHash pref st₀ st₁ α β).get
+
+/-- Compiled code replaces `vidpfGenLevels` with `vidpfGenLevelsImpl`, avoiding exponential
+`Fin.cons` closure re-execution. -/
+@[csimp] theorem vidpfGenLevels_eq_vidpfGenLevelsImpl :
+    @vidpfGenLevels = @vidpfGenLevelsImpl := by
+  funext κ ν Out _ prg convert nodeHash m pref st₀ st₁ α β i
+  let emp : Array (VIDPFLevelCW κ Out ν) := Array.emptyWithCapacity m
+  obtain ⟨hsz, _, hsuf⟩ :=
+    vidpfGenLevelsLoop_spec prg convert nodeHash α β m 0 (Nat.zero_add m) pref st₀ st₁ emp
+  have hα : (fun j : Fin m => α ⟨0 + j.val, by omega⟩) = α :=
+    funext fun j => congrArg α (Fin.ext (Nat.zero_add j.val))
+  have hβ : (fun j : Fin m => β ⟨0 + j.val, by omega⟩) = β :=
+    funext fun j => congrArg β (Fin.ext (Nat.zero_add j.val))
+  rw [hα, hβ] at hsuf
+  have hemp : emp.size = 0 := rfl
+  have hget := hsuf i
+  have hi : i.val < (vidpfGenLevelsLoop prg convert nodeHash α β m 0 (Nat.zero_add m)
+      pref st₀ st₁ emp).size := by
+    rw [hsz, hemp, Nat.zero_add]
+    exact i.isLt
+  rw [hemp, Nat.zero_add, Array.getElem?_eq_getElem hi] at hget
+  exact (Option.some.inj hget).symm
+
 /-- Deterministic depth-`n` VIDPF key-pair generation from explicit root seeds `(s₀, s₁)`, target
 path `α : Fin n → Bool`, and per-level payloads `β : Fin n → Out`. -/
 @[expose] def vidpfGenOfSeeds {κ n ν : ℕ} {Out : Type} [AddCommGroup Out]
@@ -266,6 +396,24 @@ path `α : Fin n → Bool`, and per-level payloads `β : Fin n → Out`. -/
   let pub : VIDPFPublicShare κ n Out ν :=
     ⟨vidpfGenLevels prg convert nodeHash [] ⟨s₀, false⟩ ⟨s₁, true⟩ α β⟩
   (⟨s₀, pub⟩, ⟨s₁, pub⟩)
+
+/-- Materialized `Vector`-backed compiler implementation of `vidpfGenOfSeeds`, computing the `n`
+level correction words once in `O(n)` steps and serving each level lookup in `O(1)`. -/
+def vidpfGenOfSeedsImpl {κ n ν : ℕ} {Out : Type} [AddCommGroup Out]
+    (prg : VIDPFPRG κ) (convert : BitString κ → Out) (nodeHash : VIDPFNodeHash κ ν)
+    (s₀ s₁ : BitString κ) (α : Fin n → Bool) (β : Fin n → Out) :
+    VIDPFKey κ n Out ν × VIDPFKey κ n Out ν :=
+  let vec := vidpfGenLevelsVec prg convert nodeHash [] ⟨s₀, false⟩ ⟨s₁, true⟩ α β
+  let pub : VIDPFPublicShare κ n Out ν := ⟨vec.get⟩
+  (⟨s₀, pub⟩, ⟨s₁, pub⟩)
+
+/-- Compiled code replaces `vidpfGenOfSeeds` with `vidpfGenOfSeedsImpl` so level correction words
+are materialized once per key generation rather than recomputed per level lookup. -/
+@[csimp] theorem vidpfGenOfSeeds_eq_vidpfGenOfSeedsImpl :
+    @vidpfGenOfSeeds = @vidpfGenOfSeedsImpl := by
+  funext κ n ν Out _ prg convert nodeHash s₀ s₁ α β
+  simp only [vidpfGenOfSeeds, vidpfGenOfSeedsImpl, vidpfGenLevels_eq_vidpfGenLevelsImpl,
+    vidpfGenLevelsImpl]
 
 /-- Probabilistic depth-`n` Mastic VIDPF key-pair generation sampling uniform root seeds
 `s₀, s₁ ←$ BitString κ`. -/
