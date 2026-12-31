@@ -17,6 +17,9 @@ Concrete evaluation and sharpness boundary checks not proved in the library modu
 - Sharpness of `r ≤ k - 1` in `tStar_choose_sub` at `(k, r) = (4, 4)`.
 - Sharpness of `M ≤ Nat.choose t₀ 2` in `tStar_le_of_eval1D` at `(t₀, M) = (2, 2)`.
 - Sharpness of `3 ≤ t₀` in `phiCap_lt_pow_of_delta_one` via `emptyDAG 3` at `t₀ = 2`.
+- Standalone extraction from `four_level_separation_six_five` of both positive `(6, 5)` attainment
+  witnesses (`14 < 16 < 17 < 38`) and negative impossibility bounds (`∄ (6, 5)` program with
+  `1 + trChain ≥ 15`, `∄ (6, 5)` `TopoDAG 6` with `phiCap ≥ 17`).
 -/
 
 namespace CslibFrontierTests.Computability.Circuit.Boolean.KtTournament.SurplusNot
@@ -64,5 +67,26 @@ example : (emptyDAG 3).edgeCount < Nat.choose 2 2 ∧ (emptyDAG 3).phiCap = 2 ^ 
   rw [TopoDAG.phiCap_eq_one_add_sum]
   simp only [hcap, Finset.sum_const, smul_eq_mul, mul_one, Finset.card_fin]
   decide
+
+/-- Positive attainment and negative ceiling regression extracted standalone from
+`four_level_separation_six_five`: no `(6, 5)` De Morgan program reaches `15` and no `(6, 5)`
+`TopoDAG 6` reaches `17`. -/
+example :
+    (witnessSixFive.notCount = 6 ∧ (directNotDAG witnessSixFive).edgeCount = 5 ∧
+      1 + trChain witnessSixFive (canonicalChain 13).toMonoChain = 14) ∧
+    (grayCodeDAG.edgeCount = 5 ∧ grayCodeDAG.phiCap = 16 ∧
+      phi1DStar 6 5 = 17 ∧ phiDegStar 6 5 = 38) ∧
+    (¬ ∃ (n g m : ℕ) (p : Cslib.Circuits.Program Cslib.Circuits.Boolean.signature n g)
+      (X : MonoChain n m),
+      p.notCount ≤ 6 ∧ (directNotDAG p).edgeCount ≤ 5 ∧ 15 ≤ 1 + trChain p X) ∧
+    (¬ ∃ G : TopoDAG 6, G.edgeCount ≤ 5 ∧ 17 ≤ G.phiCap) := by
+  obtain ⟨hwn, hwe, hwphi, hprog, hge, hgphi, hdag, h1d, hdeg, -⟩ := four_level_separation_six_five
+  refine ⟨⟨hwn, hwe, hwphi⟩, ⟨hge, hgphi, h1d, hdeg⟩, ?_, ?_⟩
+  · rintro ⟨n, g, m, p, X, hnot, hE, h15⟩
+    have := hprog p hnot hE X
+    omega
+  · rintro ⟨G, hE, h17⟩
+    have := hdag G hE
+    omega
 
 end CslibFrontierTests.Computability.Circuit.Boolean.KtTournament.SurplusNot

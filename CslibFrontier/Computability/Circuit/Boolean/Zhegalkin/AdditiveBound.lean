@@ -14,13 +14,6 @@ public import Mathlib.Data.Matrix.Basic
 public import Mathlib.Data.Nat.Dist
 public import Mathlib.Data.Nat.Log
 public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.AdditiveDefs
-import CslibFrontier.Computability.Circuit.Simulation
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Algebra.Order.Archimedean.Real.Basic
-import Mathlib.Data.Fintype.Powerset
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
-import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.Synthesis
 import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.SectionPairing
 import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.BlockCols
 import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.ParameterBounds
@@ -30,15 +23,25 @@ import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.ParameterBounds
 
 Proves both the explicit `(s, p)` active-square additive matrix synthesis bound
 (`Additive.exists_circuit_matrix_le_bound`) and its asymptotic form
-(`Additive.exists_circuit_matrix_le`).
+(`Additive.exists_circuit_matrix_le`), together with `Additive.zeroCost` certifying that circuits
+for nonzero-row matrices emit zero `Op.zero` gates.
+
+## Main definitions
+
+* `Cslib.Circuits.Additive.zeroCost`: per-gate weight charging `1` for `Op.zero` and `0` for
+  `Op.add`, so `c.program.cost zeroCost = 0` certifies a `{+}`-only circuit.
 
 ## Main results
 
+* `Cslib.Circuits.Additive.zeroCost_zero`, `Cslib.Circuits.Additive.zeroCost_add`: evaluation
+  equations for `Additive.zeroCost`.
 * `Cslib.Circuits.Additive.exists_circuit_matrix_le_bound`: explicit active-square additive matrix
-  synthesis bound ([Sergeev, Lemma 1, pp. 2–3][Sergeev2013AdditiveMultiplicative]).
+  synthesis bound ([Sergeev, Lemma 1, pp. 2-3][Sergeev2013AdditiveMultiplicative]), certifying
+  `c.program.cost zeroCost = 0` whenever every row of `A` has a `true` entry.
 * `Cslib.Circuits.Additive.exists_circuit_matrix_le`: asymptotic active-square additive matrix
   bound `S(A) / (2 log₂ m) + ε (m + n)² / log₂ m`
-  ([Sergeev, Lemma 1, p. 2][Sergeev2013AdditiveMultiplicative]).
+  ([Sergeev, Lemma 1, p. 2][Sergeev2013AdditiveMultiplicative]), preserving `Op.zero`-freeness on
+  nonzero-row matrices.
 
 ## References
 
@@ -53,6 +56,18 @@ open Finset
 namespace Cslib.Circuits
 
 namespace Additive
+
+/-- Zero-gate weight charging `1` for each `Op.zero` gate and `0` for each `Op.add` gate, so
+`c.program.cost zeroCost = 0` certifies a `{+}`-only circuit. -/
+@[expose] def zeroCost : Op → ℕ
+  | .zero => 1
+  | .add => 0
+
+/-- An `Op.zero` gate has `zeroCost` equal to `1`. -/
+@[simp] theorem zeroCost_zero : zeroCost .zero = 1 := rfl
+
+/-- An `Op.add` gate has `zeroCost` equal to `0`. -/
+@[simp] theorem zeroCost_add : zeroCost .add = 0 := rfl
 
 section MatrixSynthesis
 
@@ -186,47 +201,45 @@ private theorem sum_matrixRowParts_eq (A : Matrix (Fin m) (Fin n) Bool) {s : ℕ
   all_goals split_ifs <;> simp
 
 /-- **Explicit active-square additive matrix bound**
-([Sergeev, Lemma 1, pp. 2–3][Sergeev2013AdditiveMultiplicative]):
+([Sergeev, Lemma 1, pp. 2-3][Sergeev2013AdditiveMultiplicative]):
 over any additive commutative monoid `G`, every `m × n` Boolean matrix `A` is computed by an
 additive `{0, +}`-circuit of size at most `matrixBound A s p` whenever `0 < s ≤ Nat.log 2 m + 1`
-and `0 < p` (`AddCommMonoid G` supplies `0` for all-zero rows on total output wires, whereas
-Sergeev's p. 2 footnote 4 states a commutative semigroup `(G, +)` and the construction here emits
-zero `Op.zero` gates whenever every row of `A` has a `true` entry). -/
+and `0 < p`. Moreover, whenever every row of `A` has a `true` entry, the circuit is certified to
+have `c.program.cost zeroCost = 0` (no `Op.zero` gates, matching Sergeev's p. 2 footnote 4
+commutative semigroup setting, while `AddCommMonoid G` supplies `0` for all-zero rows on total
+output wires). -/
 theorem exists_circuit_matrix_le_bound (G : Type*) [AddCommMonoid G]
     (A : Matrix (Fin m) (Fin n) Bool) {s p : ℕ} (hs : 0 < s) (hs_log : s ≤ Nat.log 2 m + 1)
     (hp : 0 < p) :
     ∃ c : Circuit signature n m,
       c.Computes (interpretation G) (fun x i => ∑ j : Fin n, if A i j then x j else 0) ∧
-      c.size ≤ matrixBound A s p := by
+      c.size ≤ matrixBound A s p ∧
+      ((∀ i, ∃ j, A i j = true) → c.program.cost zeroCost = 0) := by
   classical
   rcases m.eq_zero_or_pos with rfl | hm
-  · exact ⟨Circuit.wiring signature Fin.elim0, fun _ => funext fun i => i.elim0, by simp⟩
+  · exact ⟨Circuit.wiring signature Fin.elim0, fun _ => funext fun i => i.elim0, by simp,
+      fun _ => rfl⟩
   let I := interpretation G
-  let w0 : Op → ℕ := fun _ => 0
   have hArity : signature.Arity Op.add = 2 := rfl
   have hEval : ∀ args : Fin (signature.Arity Op.add) → G, I Op.add args = args 0 + args 1 :=
     fun _ => rfl
-  have hZeroW : w0 Op.add = 0 := rfl
+  have hZeroW : zeroCost Op.add = 0 := zeroCost_add
   -- Step 1: All nonempty subset sums in each width-`s` input block.
-  have hgroup := all_group_subSums (I := I) (w := w0) (s := inputs n) hs hArity hEval hZeroW
+  have hgroup := all_group_subSums (I := I) (w := zeroCost) (s := inputs n) hs hArity hEval hZeroW
     (fun j (x : Fin n → G) => x j) (fun j => ⟨j, rfl⟩)
   set groupSet : Set ((Fin n → G) → G) :=
     {f | ∃ (q : ℕ) (T : Finset (Fin n)),
       T.Nonempty ∧ (∀ j ∈ T, j.val / s = q) ∧ f = fun x => ∑ j ∈ T, x j}
-  have hcolVal_mem (c : FullCol n s) : fullColVal c ∈ inputs n ∪ groupSet := by
-    refine Or.inr ⟨c.1.val, c.2.val.map (fullBlockEmb c.1), c.2.property.map, ?_, ?_⟩
-    · intro j hj
-      obtain ⟨a, _, rfl⟩ := mem_map.mp hj
-      exact fullBlockEmb_div c.1 a
-    · funext x
-      rw [sum_map]
-      rfl
+  have hcolVal_mem (c : FullCol n s) : fullColVal c ∈ inputs n ∪ groupSet :=
+    Or.inr ⟨c.1.val, c.2.val.map (fullBlockEmb c.1), c.2.property.map,
+      fun _ hj => match mem_map.mp hj with | ⟨a, _, ha⟩ => ha ▸ fullBlockEmb_div c.1 a,
+      funext fun _ => (sum_map _ _ _).symm⟩
   -- Step 2: Nonempty paired sums.
   set pairIdx : Finset (SectionPeer m) :=
     (sectionPeerFinset m p).filter fun up =>
       (pairedCols (hasFullCol A s) p up.sec up.row₁ up.row₂).Nonempty
   have hpair_step (up : SectionPeer m) (hup : up ∈ pairIdx) :
-      CostSynthesis I w0 (inputs n ∪ groupSet) {matrixPairVal A s p up}
+      CostSynthesis I zeroCost (inputs n ∪ groupSet) {matrixPairVal A s p up}
         (#(pairedCols (hasFullCol A s) p up.sec up.row₁ up.row₂) - 1) 0 :=
     nonempty_sum_of_mem hArity hEval hZeroW _ (mem_filter.mp hup).2 fullColVal
       fun c _ => hcolVal_mem c
@@ -241,7 +254,7 @@ theorem exists_circuit_matrix_le_bound (G : Type*) [AddCommMonoid G]
   set oddIdx : Finset (Fin m) :=
     univ.filter fun r : Fin m => (oddCols (hasFullCol A s) p r).Nonempty
   have hodd_step (r : Fin m) (hr : r ∈ oddIdx) :
-      CostSynthesis I w0 (inputs n ∪ groupSet) {matrixOddVal A s p r}
+      CostSynthesis I zeroCost (inputs n ∪ groupSet) {matrixOddVal A s p r}
         (#(oddCols (hasFullCol A s) p r) - 1) 0 :=
     nonempty_sum_of_mem hArity hEval hZeroW _ (mem_filter.mp hr).2 fullColVal
       fun c _ => hcolVal_mem c
@@ -261,9 +274,9 @@ theorem exists_circuit_matrix_le_bound (G : Type*) [AddCommMonoid G]
   set stage3Set : Set ((Fin n → G) → G) :=
     inputs n ∪ (groupSet ∪
       ((⋃ up ∈ pairIdx, {matrixPairVal A s p up}) ∪ ⋃ r ∈ oddIdx, {matrixOddVal A s p r}))
-  have hpre : CostSynthesis I w0 (inputs n) stage3Set
+  have hpre : CostSynthesis I zeroCost (inputs n) stage3Set
       ((n * 2 ^ s) / s + A.activeSquare / (2 * s) + (m ⌈/⌉ p) * 2 ^ s * (n ⌈/⌉ s)) 0 := by
-    have h123 := (CostSynthesis.of_subset (I := I) (w := w0) Set.Subset.rfl).union
+    have h123 := (CostSynthesis.of_subset (I := I) (w := zeroCost) Set.Subset.rfl).union
       (hgroup.comp (hpairs.union hodds))
     exact h123.mono Set.Subset.rfl Set.Subset.rfl
       (by linarith only [hpairs_cost, hodds_cost]) (by simp)
@@ -274,16 +287,13 @@ theorem exists_circuit_matrix_le_bound (G : Type*) [AddCommMonoid G]
     rcases mem_union.mp hk with hk12 | hktail
     · rcases mem_union.mp hk12 with hkpeer | hkodd
       · obtain ⟨r', hr', rfl⟩ := mem_map.mp hkpeer
-        have hne := (mem_filter.mp hr').2
-        refine Or.inr (Or.inr (Or.inl ?_))
-        rw [Set.mem_iUnion₂]
-        exact ⟨⟨r.val / p, min r r', max r r'⟩,
-          mem_filter.mpr ⟨mem_sectionPeerFinset.mpr (div_lt_ceilDiv r.isLt hp), hne⟩, rfl⟩
+        exact Or.inr (Or.inr (Or.inl (Set.mem_iUnion₂.mpr ⟨⟨r.val / p, min r r', max r r'⟩,
+          mem_filter.mpr ⟨mem_sectionPeerFinset.mpr (div_lt_ceilDiv r.isLt hp),
+            (mem_filter.mp hr').2⟩, rfl⟩)))
       · split_ifs at hkodd with hne
         · rw [mem_singleton.mp hkodd]
-          refine Or.inr (Or.inr (Or.inr ?_))
-          rw [Set.mem_iUnion₂]
-          exact ⟨r, mem_filter.mpr ⟨mem_univ r, hne⟩, rfl⟩
+          exact Or.inr (Or.inr (Or.inr (Set.mem_iUnion₂.mpr
+            ⟨r, mem_filter.mpr ⟨mem_univ r, hne⟩, rfl⟩)))
         · exact (notMem_empty _ hkodd).elim
     · split_ifs at hktail with hne
       · rw [mem_singleton.mp hktail]
@@ -293,13 +303,11 @@ theorem exists_circuit_matrix_le_bound (G : Type*) [AddCommMonoid G]
   let rowFn (r : Fin m) (x : Fin n → G) : G := ∑ j : Fin n, if A r j then x j else 0
   set nonempRows : Finset (Fin m) := univ.filter fun r : Fin m => (matrixRowParts A s p r).Nonempty
   have hrow_synth (r : Fin m) (hr : r ∈ nonempRows) :
-      CostSynthesis I w0 stage3Set {rowFn r} p 0 := by
+      CostSynthesis I zeroCost stage3Set {rowFn r} p 0 := by
     have hne := (mem_filter.mp hr).2
     have hs_r := nonempty_sum_of_mem hArity hEval hZeroW (matrixRowParts A s p r) hne
       (matrixPartVal A s p r) (hpartVal_mem r)
-    have hfun : (fun x => ∑ k ∈ matrixRowParts A s p r, matrixPartVal A s p r k x) = rowFn r :=
-      funext (sum_matrixRowParts_eq A hs p r)
-    rw [hfun] at hs_r
+    rw [funext (sum_matrixRowParts_eq A hs p r)] at hs_r
     have hcard := card_matrixRowParts_le A s hp r
     exact hs_r.mono Set.Subset.rfl Set.Subset.rfl (by omega) le_rfl
   have hrows := CostSynthesis.biUnion nonempRows (fun r => {rowFn r})
@@ -309,18 +317,17 @@ theorem exists_circuit_matrix_le_bound (G : Type*) [AddCommMonoid G]
     have hall_univ : nonempRows = univ := eq_univ_of_card nonempRows (by simp [hall_ne])
     have htarget : Set.range rowFn ⊆ ⋃ r ∈ nonempRows, {rowFn r} :=
       Set.range_subset_iff.mpr fun r => Set.mem_biUnion (hall_univ ▸ mem_univ r) rfl
-    have hcost :
-        ((n * 2 ^ s) / s + A.activeSquare / (2 * s) + (m ⌈/⌉ p) * 2 ^ s * (n ⌈/⌉ s)) +
-          ∑ _ ∈ nonempRows, p ≤ matrixBound A s p := by
-      rw [sum_const, smul_eq_mul, hall_ne]
-      unfold matrixBound
+    have hcost : ((n * 2 ^ s) / s + A.activeSquare / (2 * s) +
+        (m ⌈/⌉ p) * 2 ^ s * (n ⌈/⌉ s)) + ∑ _ ∈ nonempRows, p ≤ matrixBound A s p := by
+      simp only [sum_const, smul_eq_mul, hall_ne, matrixBound]
       omega
-    obtain ⟨c, hc, hsize, -⟩ :=
+    obtain ⟨c, hc, hsize, hzero⟩ :=
       (htot.mono Set.Subset.rfl htarget hcost (wa' := 0) (by simp)).exists_circuit_outputs
-    exact ⟨c, hc, hsize⟩
-  · have hzero_gate : CostSynthesis I w0 stage3Set {fun _ => (0 : G)} 1 0 := by
-      simpa only [I, w0, interpretation_zero] using
-        CostSynthesis.gate (I := I) (w := w0) (s := stage3Set) Op.zero Fin.elim0 fun i => i.elim0
+    exact ⟨c, hc, hsize, fun _ => Nat.eq_zero_of_le_zero hzero⟩
+  · have hzero_gate : CostSynthesis I zeroCost stage3Set {fun _ => (0 : G)} 1 1 := by
+      simpa only [I, interpretation_zero, zeroCost_zero] using
+        CostSynthesis.gate (I := I) (w := zeroCost) (s := stage3Set) Op.zero Fin.elim0
+          fun i => i.elim0
     have htot := hpre.trans
       ((hzero_gate.union hrows).mono Set.subset_union_right Set.Subset.rfl le_rfl le_rfl)
     have htarget : Set.range rowFn ⊆ {fun _ => (0 : G)} ∪ ⋃ r ∈ nonempRows, {rowFn r} := by
@@ -336,15 +343,21 @@ theorem exists_circuit_matrix_le_bound (G : Type*) [AddCommMonoid G]
       (show #nonempRows + 1 ≤ m from
         lt_of_le_of_ne ((card_filter_le _ _).trans_eq (by simp)) hall_ne)
     rw [add_one_mul] at hcost4
-    have hcost :
-        ((n * 2 ^ s) / s + A.activeSquare / (2 * s) + (m ⌈/⌉ p) * 2 ^ s * (n ⌈/⌉ s)) +
-          (1 + ∑ _ ∈ nonempRows, p) ≤ matrixBound A s p := by
-      rw [sum_const, smul_eq_mul]
-      unfold matrixBound
+    have hcost : ((n * 2 ^ s) / s + A.activeSquare / (2 * s) +
+        (m ⌈/⌉ p) * 2 ^ s * (n ⌈/⌉ s)) + (1 + ∑ _ ∈ nonempRows, p) ≤ matrixBound A s p := by
+      simp only [sum_const, smul_eq_mul, matrixBound]
       omega
     obtain ⟨c, hc, hsize, -⟩ :=
-      (htot.mono Set.Subset.rfl htarget hcost (wa' := 0) (by simp)).exists_circuit_outputs
-    exact ⟨c, hc, hsize⟩
+      (htot.mono Set.Subset.rfl htarget hcost (wa' := 1) (by simp)).exists_circuit_outputs
+    refine ⟨c, hc, hsize, fun hnz => (hall_ne ?_).elim⟩
+    rw [show nonempRows = univ from eq_univ_iff_forall.mpr fun r => mem_filter.mpr ⟨mem_univ r,
+      ne_empty_iff_nonempty.mp fun hempty => by
+        obtain ⟨j₀, hj₀⟩ := hnz r
+        have hsum := sum_matrixRowParts_eq (G := ℕ) A hs p r (fun _ => 1)
+        have hpos : 0 < ∑ j : Fin n, if A r j then (1 : ℕ) else 0 :=
+          Finset.sum_pos' (fun _ _ => Nat.zero_le _) ⟨j₀, mem_univ j₀, by simp [hj₀]⟩
+        rw [hempty, sum_empty] at hsum
+        omega⟩, card_univ, Fintype.card_fin]
 
 end MatrixSynthesis
 
@@ -352,7 +365,8 @@ end MatrixSynthesis
 ([Sergeev, Lemma 1, p. 2][Sergeev2013AdditiveMultiplicative]):
 for every `ε > 0`, for all sufficiently large `m + n` with `2 ≤ m`, every `m × n` Boolean matrix `A`
 over any additive commutative monoid `G` is computed by an additive `{0, +}`-circuit of size at most
-`A.activeSquare / (2 * Real.logb 2 m) + ε * ((m + n) ^ 2 / Real.logb 2 m)`. -/
+`A.activeSquare / (2 * Real.logb 2 m) + ε * ((m + n) ^ 2 / Real.logb 2 m)`, with certified
+`c.program.cost zeroCost = 0` whenever every row of `A` has a `true` entry. -/
 theorem exists_circuit_matrix_le {ε : ℝ} (hε : 0 < ε) :
     ∃ N₀ : ℕ, ∀ {m n : ℕ}, 2 ≤ m → N₀ ≤ m + n →
       ∀ (G : Type*) [AddCommMonoid G] (A : Matrix (Fin m) (Fin n) Bool),
@@ -360,7 +374,8 @@ theorem exists_circuit_matrix_le {ε : ℝ} (hε : 0 < ε) :
           c.Computes (interpretation G) (fun x i => ∑ j : Fin n, if A i j then x j else 0) ∧
           (c.size : ℝ) ≤
             (A.activeSquare : ℝ) / (2 * Real.logb 2 m) +
-              ε * ((m + n : ℝ) ^ 2 / Real.logb 2 m) := by
+              ε * ((m + n : ℝ) ^ 2 / Real.logb 2 m) ∧
+          ((∀ i, ∃ j, A i j = true) → c.program.cost zeroCost = 0) := by
   let C : ℕ := ⌈((4 + 2 * 34 : ℕ) : ℝ) / ε⌉₊ + 10
   obtain ⟨L₁, hL₁8, _, hL₁⟩ := exists_log_threshold C
   let M₁ : ℕ := 2 ^ L₁
@@ -378,9 +393,9 @@ theorem exists_circuit_matrix_le {ε : ℝ} (hε : 0 < ε) :
     set L := Nat.log 2 m
     set s := L - 3 * Nat.log 2 L
     set p := m / L ^ 2 + 1
-    obtain ⟨c, hc, hsize⟩ := exists_circuit_matrix_le_bound G A hs_pos
+    obtain ⟨c, hc, hsize, hzero⟩ := exists_circuit_matrix_le_bound G A hs_pos
       (hs_le.trans (Nat.le_succ L)) (Nat.succ_pos _)
-    refine ⟨c, hc, (Nat.cast_le.mpr hsize).trans ?_⟩
+    refine ⟨c, hc, (Nat.cast_le.mpr hsize).trans ?_, hzero⟩
     set rem : ℕ := (n * 2 ^ s) / s + m * p + (m ⌈/⌉ p) * 2 ^ s * (n ⌈/⌉ s)
     have hmb_eq : matrixBound A s p = A.activeSquare / (2 * s) + rem := by
       unfold matrixBound rem
@@ -395,9 +410,9 @@ theorem exists_circuit_matrix_le {ε : ℝ} (hε : 0 < ε) :
     exact hbound
   · -- Bounded-row regime `2 ≤ m < M₁`: take `s = 1` and `p = 1`.
     have hm_lt : m < M₁ := Nat.lt_of_not_ge hmM₁
-    obtain ⟨c, hc, hsize⟩ := exists_circuit_matrix_le_bound G A Nat.one_pos
+    obtain ⟨c, hc, hsize, hzero⟩ := exists_circuit_matrix_le_bound G A Nat.one_pos
       (Nat.succ_le_succ (Nat.zero_le _)) Nat.one_pos
-    refine ⟨c, hc, (Nat.cast_le.mpr hsize).trans ?_⟩
+    refine ⟨c, hc, (Nat.cast_le.mpr hsize).trans ?_, hzero⟩
     have hmb11 : matrixBound A 1 1 ≤ (3 * M₁ + 3) * (m + n) := by
       have hS_mn : A.activeSquare / 2 ≤ m * n :=
         (Nat.div_le_self _ _).trans A.activeSquare_le_mul

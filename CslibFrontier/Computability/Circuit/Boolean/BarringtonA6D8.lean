@@ -49,8 +49,9 @@ compiler over the double-transposition involution conjugacy class `C_{2,2}` (`|C
    integer recurrence inequality `rd ^ d * |P| ≤ 2 * rn ^ d` whenever `3 * rd ≤ rn` and
    `4 * rn * rd ^ 2 + 16 * rd ^ 3 ≤ rn ^ 3`. In particular, for `(rn, rd) = (3043, 1000)`
    (approximating the unique positive root `r₆ ≈ 3.0428` of `r₆ ^ 3 = 4 * r₆ + 16`),
-   `1000 ^ d * |P| ≤ 2 * 3043 ^ d`. Balanced alternating
-   formulas of depths `0, 1, 2, 3, 4, 5` achieve exact lengths `1, 4, 12, 32, 112, 320`.
+   `1000 ^ d * |P| ≤ 2 * 3043 ^ d`. Every balanced alternating NNF formula (`IsBalancedAltNNF`,
+   allowing arbitrary positive or negated input literals) of depth `0, 1, 2, 3, 4, 5` compiles
+   under `compileAltNNF` to exact length `1, 4, 12, 32, 112, 320`.
 4. **One-way `{NAND}`-only inclusion and equal-depth caveat (`NandFormula`):**
    Every constant-free `{NAND}`-only formula of depth `d` converts to a constant-free alternating
    NNF formula of exact depth `d`, inheriting the `1000 ^ d * |P| ≤ 2 * 3043 ^ d` bound. The
@@ -1455,101 +1456,250 @@ theorem exists_perm6_program_of_isConstFreeAltNNF {n : ℕ} {F : Formula signatu
 
 /-! ### Section 5: Balanced alternating lengths `d = 0..5` (`1, 4, 12, 32, 112, 320`) -/
 
-/-- Exact balanced alternating formula family on `n` variables (`[NeZero n]`) indexed by root
-connective (`isAnd = true` for `and`-rooted, `false` for `or`-rooted). -/
+/-- Exact balanced alternating NNF predicate of binary-gate depth `d` and root connective `isAnd`
+(`true` for `and`-rooted, `false` for `or`-rooted when `d > 0`), allowing arbitrary positive
+(`.input i`) and negated (`(.input i).not`) input literals at every leaf. -/
+inductive IsBalancedAltNNF {n : ℕ} : ℕ → Bool → Formula signature n → Prop
+  /-- Positive input literal `xᵢ` at depth `0`. -/
+  | input (b : Bool) (i : Fin n) : IsBalancedAltNNF 0 b (.input i)
+  /-- Negated input literal `¬xᵢ` at depth `0`. -/
+  | not_input (b : Bool) (i : Fin n) : IsBalancedAltNNF 0 b (Formula.input i).not
+  /-- Balanced `and`-rooted alternating formula of depth `d + 1`. -/
+  | and {d : ℕ} {F₀ F₁ : Formula signature n}
+      (h₀ : IsBalancedAltNNF d false F₀) (h₁ : IsBalancedAltNNF d false F₁) :
+      IsBalancedAltNNF (d + 1) true (F₀.and F₁)
+  /-- Balanced `or`-rooted alternating formula of depth `d + 1`. -/
+  | or {d : ℕ} {F₀ F₁ : Formula signature n}
+      (h₀ : IsBalancedAltNNF d true F₀) (h₁ : IsBalancedAltNNF d true F₁) :
+      IsBalancedAltNNF (d + 1) false (F₀.or F₁)
+
+/-- Exact compiled length sequence for balanced alternating NNF formulas under `compileAltNNF`:
+`L(0) = 1`, `L(1) = 4`, `L(2) = 12`, and `L(d + 3) = 4 * L(d + 1) + 16 * L(d)`. -/
+@[expose] def balancedAltLen : ℕ → ℕ
+  | 0 => 1
+  | 1 => 4
+  | 2 => 12
+  | d + 3 => 4 * balancedAltLen (d + 1) + 16 * balancedAltLen d
+
+private theorem IsBalancedAltNNF.not_isAndRoot_of_false {n d : ℕ} {F : Formula signature n}
+    (h : IsBalancedAltNNF d false F) : ¬isAndRoot F := by
+  cases h <;> simp [isAndRoot, Formula.not, Formula.or]
+
+private theorem IsBalancedAltNNF.not_isOrRoot_of_true {n d : ℕ} {F : Formula signature n}
+    (h : IsBalancedAltNNF d true F) : ¬isOrRoot F := by
+  cases h <;> simp [isOrRoot, Formula.not, Formula.and]
+
+/-- Every balanced alternating NNF formula is a constant-free alternating NNF formula. -/
+theorem IsBalancedAltNNF.isConstFreeAltNNF {n d : ℕ} {b : Bool} {F : Formula signature n}
+    (h : IsBalancedAltNNF d b F) : IsConstFreeAltNNF F := by
+  induction h with
+  | input _ i => exact .input i
+  | not_input _ i => exact .not_input i
+  | and h₀ h₁ ih₀ ih₁ =>
+    exact .and ih₀ ih₁ h₀.not_isAndRoot_of_false h₁.not_isAndRoot_of_false
+  | or h₀ h₁ ih₀ ih₁ =>
+    exact .or ih₀ ih₁ h₀.not_isOrRoot_of_true h₁.not_isOrRoot_of_true
+
+/-- Every depth-`d` balanced alternating NNF formula has binary-gate depth exactly `d`. -/
+theorem IsBalancedAltNNF.depthWith_binaryCost {n d : ℕ} {b : Bool} {F : Formula signature n}
+    (h : IsBalancedAltNNF d b F) : F.depthWith binaryCost = d := by
+  induction h with
+  | input _ _ => simp
+  | not_input _ _ => simp
+  | and _ _ ih₀ ih₁ => simp [ih₀, ih₁]
+  | or _ _ ih₀ ih₁ => simp [ih₀, ih₁]
+
+private theorem length_compileAltNNF_zero {n : ℕ} {b : Bool} {F : Formula signature n}
+    (hF : IsBalancedAltNNF 0 b F) : (compileAltNNF F).toList.length = 1 := by
+  cases hF with
+  | input _ i => simp [compileAltNNF_input, length_litProg]
+  | not_input _ i => simp [compileAltNNF_not_input, length_litProg]
+
+private theorem length_compileAltChild_zero {n : ℕ} (neg : Bool) (ch : ChannelSpec)
+    {F : Formula signature n} (hF : IsBalancedAltNNF 0 neg F) :
+    (compileAltChild neg ch F).toList.length = 1 := by
+  cases hF with
+  | input _ i =>
+    have hch : compileAltChild neg ch (.input i) = ch.chanVar (litProg neg i) := rfl
+    rw [hch]
+    grind
+  | not_input _ i =>
+    have hch : compileAltChild neg ch (Formula.input i).not = ch.chanVar (litProg (!neg) i) := rfl
+    rw [hch]
+    grind
+
+private theorem matchBin_none_of_isBalancedAltNNF_zero {n : ℕ} (op : Boolean.Op) {b : Bool}
+    {F : Formula signature n} (hF : IsBalancedAltNNF 0 b F) : matchBin op F = none := by
+  cases hF <;> simp [Formula.not, matchBin]
+
+private theorem length_compileAltChild_one {n : ℕ} (neg : Bool) (ch : ChannelSpec)
+    {F : Formula signature n} (hF : IsBalancedAltNNF 1 neg F) :
+    (compileAltChild neg ch F).toList.length = 3 := by
+  cases hF with
+  | @and _ F₀ F₁ h₀ h₁ =>
+    have hmatch : matchBin (if true then .and else .or) (F₀.and F₁) = some (F₀, F₁) := by
+      simp [Formula.and, matchBin]
+    rw [compileAltChild_bin_eq true ch hmatch, matchBin_none_of_isBalancedAltNNF_zero _ h₁,
+      matchBin_none_of_isBalancedAltNNF_zero _ h₀, altComb2_length,
+      length_compileAltNNF_zero h₀, length_compileAltNNF_zero h₁]
+  | @or _ F₀ F₁ h₀ h₁ =>
+    have hmatch : matchBin (if false then .and else .or) (F₀.or F₁) = some (F₀, F₁) := by
+      simp [Formula.or, matchBin]
+    rw [compileAltChild_bin_eq false ch hmatch, matchBin_none_of_isBalancedAltNNF_zero _ h₁,
+      matchBin_none_of_isBalancedAltNNF_zero _ h₀, altComb2_length,
+      length_compileAltNNF_zero h₀, length_compileAltNNF_zero h₁]
+
+private theorem length_compileAltChild_succ_succ {n k : ℕ} (neg : Bool) (ch : ChannelSpec)
+    {F : Formula signature n} (hF : IsBalancedAltNNF (k + 2) neg F)
+    (ih1 : ∀ {b : Bool} {G : Formula signature n}, IsBalancedAltNNF (k + 1) b G →
+      (compileAltNNF G).toList.length = balancedAltLen (k + 1))
+    (ih0 : ∀ {b : Bool} {G : Formula signature n}, IsBalancedAltNNF k b G →
+      (compileAltNNF G).toList.length = balancedAltLen k) :
+    (compileAltChild neg ch F).toList.length = balancedAltLen (k + 1) + 4 * balancedAltLen k := by
+  suffices ∃ F₀ F₁ A₀ A₁ : Formula signature n,
+      matchBin (if neg then .and else .or) F = some (F₀, F₁) ∧
+      matchBin (if neg then .or else .and) F₁ = some (A₀, A₁) ∧
+      IsBalancedAltNNF (k + 1) (!neg) F₀ ∧ IsBalancedAltNNF k neg A₀ ∧
+      IsBalancedAltNNF k neg A₁ by
+    obtain ⟨F₀, F₁, A₀, A₁, hmatch, hinner, h₀, ha₀, ha₁⟩ := this
+    rw [compileAltChild_bin_eq neg ch hmatch, hinner, altComb3_length,
+      ih1 h₀, ih0 ha₀, ih0 ha₁]
+    omega
+  cases hF with
+  | @and _ F₀ _ h₀ h₁ =>
+    cases h₁ with
+    | @or _ A₀ A₁ ha₀ ha₁ =>
+      exact ⟨F₀, A₀.or A₁, A₀, A₁, by simp [Formula.and, matchBin],
+        by simp [Formula.or, matchBin], h₀, ha₀, ha₁⟩
+  | @or _ F₀ _ h₀ h₁ =>
+    cases h₁ with
+    | @and _ A₀ A₁ ha₀ ha₁ =>
+      exact ⟨F₀, A₀.and A₁, A₀, A₁, by simp [Formula.or, matchBin],
+        by simp [Formula.and, matchBin], h₀, ha₀, ha₁⟩
+
+/-- Exact compiled length under `compileAltNNF` for every balanced alternating NNF formula of
+depth `d`, regardless of root connective or leaf variable/polarity assignment. -/
+theorem length_compileAltNNF_of_isBalancedAltNNF {n : ℕ} :
+    ∀ (d : ℕ) {b : Bool} {F : Formula signature n},
+      IsBalancedAltNNF d b F → (compileAltNNF F).toList.length = balancedAltLen d := by
+  intro d
+  induction d using Nat.strong_induction_on with
+  | _ d ih =>
+    intro b F hF
+    match d with
+    | 0 => exact length_compileAltNNF_zero hF
+    | 1 =>
+      cases hF with
+      | and h₀ h₁ =>
+        simp only [compileAltNNF_and, length_combineChannels,
+          length_compileAltChild_zero false _ h₀, length_compileAltChild_zero false _ h₁,
+          balancedAltLen]
+      | or h₀ h₁ =>
+        simp only [compileAltNNF_or, length_negateA6, length_combineChannels,
+          length_compileAltChild_zero true _ h₀, length_compileAltChild_zero true _ h₁,
+          balancedAltLen]
+    | 2 =>
+      cases hF with
+      | and h₀ h₁ =>
+        simp only [compileAltNNF_and, length_combineChannels,
+          length_compileAltChild_one false _ h₀, length_compileAltChild_one false _ h₁,
+          balancedAltLen]
+      | or h₀ h₁ =>
+        simp only [compileAltNNF_or, length_negateA6, length_combineChannels,
+          length_compileAltChild_one true _ h₀, length_compileAltChild_one true _ h₁,
+          balancedAltLen]
+    | k + 3 =>
+      have ih1 : ∀ {b' : Bool} {G : Formula signature n}, IsBalancedAltNNF (k + 1) b' G →
+          (compileAltNNF G).toList.length = balancedAltLen (k + 1) :=
+        fun h => ih (k + 1) (by omega) h
+      have ih0 : ∀ {b' : Bool} {G : Formula signature n}, IsBalancedAltNNF k b' G →
+          (compileAltNNF G).toList.length = balancedAltLen k :=
+        fun h => ih k (by omega) h
+      cases hF with
+      | and h₀ h₁ =>
+        rw [compileAltNNF_and, length_combineChannels,
+          length_compileAltChild_succ_succ false leftChannel h₀ ih1 ih0,
+          length_compileAltChild_succ_succ false rightChannel h₁ ih1 ih0, balancedAltLen]
+        omega
+      | or h₀ h₁ =>
+        rw [compileAltNNF_or, length_negateA6, length_combineChannels,
+          length_compileAltChild_succ_succ true leftChannel h₀ ih1 ih0,
+          length_compileAltChild_succ_succ true rightChannel h₁ ih1 ih0, balancedAltLen]
+        omega
+
+/-- Concrete single-variable (`x₀`) syntactic witness of depth `d` and root connective `isAnd`
+(`true` for `and`-rooted, `false` for `or`-rooted), populating `IsBalancedAltNNF d isAnd` at
+every depth on `n` variables (`[NeZero n]`). Note that every leaf is `.input 0` (so semantically
+it computes `x 0`); `length_compileAltNNF_of_isBalancedAltNNF` applies to all `IsBalancedAltNNF`
+formulas, including arbitrary multi-variable and read-once formulas. -/
 @[expose] def balancedAltFormula {n : ℕ} [NeZero n] : ℕ → Bool → Formula signature n
   | 0, _ => .input 0
   | d + 1, true => (balancedAltFormula d false).and (balancedAltFormula d false)
   | d + 1, false => (balancedAltFormula d true).or (balancedAltFormula d true)
 
-theorem isConstFreeAltNNF_balancedAltFormula {n : ℕ} [NeZero n] :
-    ∀ d b, IsConstFreeAltNNF (balancedAltFormula (n := n) d b)
-  | 0, _ => .input 0
+/-- The canonical all-`.input 0` witness `balancedAltFormula d b` satisfies
+`IsBalancedAltNNF d b`. -/
+theorem isBalancedAltNNF_balancedAltFormula {n : ℕ} [NeZero n] :
+    ∀ d b, IsBalancedAltNNF d b (balancedAltFormula (n := n) d b)
+  | 0, b => .input b 0
   | d + 1, true =>
-    .and (isConstFreeAltNNF_balancedAltFormula d false)
-      (isConstFreeAltNNF_balancedAltFormula d false)
-      (by cases d <;> simp [balancedAltFormula, isAndRoot, Formula.or])
-      (by cases d <;> simp [balancedAltFormula, isAndRoot, Formula.or])
+    .and (isBalancedAltNNF_balancedAltFormula d false) (isBalancedAltNNF_balancedAltFormula d false)
   | d + 1, false =>
-    .or (isConstFreeAltNNF_balancedAltFormula d true)
-      (isConstFreeAltNNF_balancedAltFormula d true)
-      (by cases d <;> simp [balancedAltFormula, isOrRoot, Formula.and])
-      (by cases d <;> simp [balancedAltFormula, isOrRoot, Formula.and])
+    .or (isBalancedAltNNF_balancedAltFormula d true) (isBalancedAltNNF_balancedAltFormula d true)
 
-theorem depthWith_balancedAltFormula {n : ℕ} [NeZero n] :
-    ∀ d b, (balancedAltFormula (n := n) d b).depthWith binaryCost = d
-  | 0, _ => by simp [balancedAltFormula]
-  | d + 1, true => by simp [balancedAltFormula, depthWith_balancedAltFormula d false]
-  | d + 1, false => by simp [balancedAltFormula, depthWith_balancedAltFormula d true]
+/-- `balancedAltFormula d b` is a constant-free alternating NNF formula. -/
+theorem isConstFreeAltNNF_balancedAltFormula {n : ℕ} [NeZero n] (d : ℕ) (b : Bool) :
+    IsConstFreeAltNNF (balancedAltFormula (n := n) d b) :=
+  (isBalancedAltNNF_balancedAltFormula d b).isConstFreeAltNNF
 
-private theorem compileAltChild_balanced1 {n : ℕ} [NeZero n] (neg : Bool) (ch : ChannelSpec) :
-    compileAltChild neg ch (balancedAltFormula (n := n) 1 neg) =
-      altComb2 neg ch (litProg false 0) (litProg false 0) := by
-  have h0 := compileAltNNF_input (0 : Fin n)
-  cases neg
-  · exact congrArg₂ (altComb2 false ch) h0 h0
-  · exact congrArg₂ (altComb2 true ch) h0 h0
+/-- `balancedAltFormula d b` has binary-gate depth `d`. -/
+theorem depthWith_balancedAltFormula {n : ℕ} [NeZero n] (d : ℕ) (b : Bool) :
+    (balancedAltFormula (n := n) d b).depthWith binaryCost = d :=
+  (isBalancedAltNNF_balancedAltFormula d b).depthWith_binaryCost
 
-/-- Exact recurrence `L(d + 3) = 4 * L(d + 1) + 16 * L(d)` for balanced alternating formulas. -/
-theorem length_compileAltNNF_balanced_recurrence {n : ℕ} [NeZero n] (d : ℕ) :
-    (compileAltNNF (balancedAltFormula (n := n) (d + 3) true)).toList.length =
-      4 * (compileAltNNF (balancedAltFormula (n := n) (d + 1) true)).toList.length +
-        16 * (compileAltNNF (balancedAltFormula (n := n) d false)).toList.length := by
-  have hch (ch : ChannelSpec) :
-      compileAltChild false ch (balancedAltFormula (n := n) (d + 2) false) =
-        altComb3 false ch (compileAltNNF (balancedAltFormula (n := n) (d + 1) true))
-          (compileAltNNF (balancedAltFormula (n := n) d false))
-          (compileAltNNF (balancedAltFormula (n := n) d false)) := rfl
-  rw [balancedAltFormula, compileAltNNF_and, hch leftChannel, hch rightChannel]
-  grind
+/-- Exact recurrence `L(d + 3) = 4 * L(d + 1) + 16 * L(d)` under `compileAltNNF` for any balanced
+alternating NNF formulas of depths `d + 3`, `d + 1`, and `d`. -/
+theorem length_compileAltNNF_balanced_recurrence {n d : ℕ} {b₃ b₁ b₀ : Bool}
+    {F₃ F₁ F₀ : Formula signature n}
+    (h₃ : IsBalancedAltNNF (d + 3) b₃ F₃)
+    (h₁ : IsBalancedAltNNF (d + 1) b₁ F₁)
+    (h₀ : IsBalancedAltNNF d b₀ F₀) :
+    (compileAltNNF F₃).toList.length =
+      4 * (compileAltNNF F₁).toList.length + 16 * (compileAltNNF F₀).toList.length := by
+  rw [length_compileAltNNF_of_isBalancedAltNNF _ h₃,
+    length_compileAltNNF_of_isBalancedAltNNF _ h₁,
+    length_compileAltNNF_of_isBalancedAltNNF _ h₀, balancedAltLen]
 
-/-- Dual balanced recurrence for `or`-rooted formulas. -/
-theorem length_compileAltNNF_balanced_false_eq_true {n : ℕ} [NeZero n] :
-    ∀ d, (compileAltNNF (balancedAltFormula (n := n) d false)).toList.length =
-      (compileAltNNF (balancedAltFormula (n := n) d true)).toList.length
-  | 0 => rfl
-  | 1 => by
-    simp only [balancedAltFormula, compileAltNNF_or, compileAltNNF_and, compileAltChild,
-      compileAltSide]
-    grind
-  | 2 => by
-    conv_lhs => rw [balancedAltFormula, compileAltNNF_or]
-    conv_rhs => rw [balancedAltFormula, compileAltNNF_and]
-    grind [compileAltChild_balanced1]
-  | d + 3 => by
-    have h1 := length_compileAltNNF_balanced_false_eq_true (n := n) (d + 1)
-    have h0 := length_compileAltNNF_balanced_false_eq_true (n := n) d
-    have hch (ch : ChannelSpec) :
-        compileAltChild true ch (balancedAltFormula (n := n) (d + 2) true) =
-          altComb3 true ch (compileAltNNF (balancedAltFormula (n := n) (d + 1) false))
-            (compileAltNNF (balancedAltFormula (n := n) d true))
-            (compileAltNNF (balancedAltFormula (n := n) d true)) := rfl
-    rw [length_compileAltNNF_balanced_recurrence (n := n) d]
-    conv_lhs => rw [balancedAltFormula, compileAltNNF_or, hch leftChannel, hch rightChannel]
-    grind
+/-- Equality of `or`-rooted and `and`-rooted compiled lengths under `compileAltNNF` for any pair
+of depth-`d` balanced alternating NNF formulas. -/
+theorem length_compileAltNNF_balanced_false_eq_true {n d : ℕ}
+    {F₀ F₁ : Formula signature n}
+    (h₀ : IsBalancedAltNNF d false F₀) (h₁ : IsBalancedAltNNF d true F₁) :
+    (compileAltNNF F₀).toList.length = (compileAltNNF F₁).toList.length := by
+  rw [length_compileAltNNF_of_isBalancedAltNNF _ h₀,
+    length_compileAltNNF_of_isBalancedAltNNF _ h₁]
 
-/-- Exact balanced compiled lengths for `d = 0, 1, 2, 3, 4, 5`: `1, 4, 12, 32, 112, 320`. -/
-theorem length_compileAltNNF_balanced_0_to_5 {n : ℕ} [NeZero n] :
-    (compileAltNNF (balancedAltFormula (n := n) 0 true)).toList.length = 1 ∧
-    (compileAltNNF (balancedAltFormula (n := n) 1 true)).toList.length = 4 ∧
-    (compileAltNNF (balancedAltFormula (n := n) 2 true)).toList.length = 12 ∧
-    (compileAltNNF (balancedAltFormula (n := n) 3 true)).toList.length = 32 ∧
-    (compileAltNNF (balancedAltFormula (n := n) 4 true)).toList.length = 112 ∧
-    (compileAltNNF (balancedAltFormula (n := n) 5 true)).toList.length = 320 := by
-  have h0 : (compileAltNNF (balancedAltFormula (n := n) 0 true)).toList.length = 1 := by
-    simp [balancedAltFormula, compileAltNNF_input, length_litProg]
-  have h1 : (compileAltNNF (balancedAltFormula (n := n) 1 true)).toList.length = 4 := by
-    simp only [balancedAltFormula, compileAltNNF_and, compileAltChild, compileAltSide]
-    grind
-  have h2 : (compileAltNNF (balancedAltFormula (n := n) 2 true)).toList.length = 12 := by
-    rw [balancedAltFormula, compileAltNNF_and]
-    grind [compileAltChild_balanced1]
-  have hstep (k : ℕ) : (compileAltNNF (balancedAltFormula (n := n) (k + 3) true)).toList.length =
-      4 * (compileAltNNF (balancedAltFormula (n := n) (k + 1) true)).toList.length +
-        16 * (compileAltNNF (balancedAltFormula (n := n) k true)).toList.length := by
-    rw [length_compileAltNNF_balanced_recurrence, length_compileAltNNF_balanced_false_eq_true]
-  exact ⟨h0, h1, h2, by rw [hstep 0, h1, h0], by rw [hstep 1, h2, h1],
-    by rw [hstep 2, hstep 0, h2, h1, h0]⟩
+/-- Exact compiled lengths `1, 4, 12, 32, 112, 320` under `compileAltNNF` for any balanced
+alternating NNF formulas of depths `0, 1, 2, 3, 4, 5` (arbitrary literals and root
+connectives). -/
+theorem length_compileAltNNF_balanced_0_to_5 {n : ℕ} {b₀ b₁ b₂ b₃ b₄ b₅ : Bool}
+    {F₀ F₁ F₂ F₃ F₄ F₅ : Formula signature n}
+    (h₀ : IsBalancedAltNNF 0 b₀ F₀) (h₁ : IsBalancedAltNNF 1 b₁ F₁)
+    (h₂ : IsBalancedAltNNF 2 b₂ F₂) (h₃ : IsBalancedAltNNF 3 b₃ F₃)
+    (h₄ : IsBalancedAltNNF 4 b₄ F₄) (h₅ : IsBalancedAltNNF 5 b₅ F₅) :
+    (compileAltNNF F₀).toList.length = 1 ∧
+    (compileAltNNF F₁).toList.length = 4 ∧
+    (compileAltNNF F₂).toList.length = 12 ∧
+    (compileAltNNF F₃).toList.length = 32 ∧
+    (compileAltNNF F₄).toList.length = 112 ∧
+    (compileAltNNF F₅).toList.length = 320 := by
+  rw [length_compileAltNNF_of_isBalancedAltNNF _ h₀,
+    length_compileAltNNF_of_isBalancedAltNNF _ h₁,
+    length_compileAltNNF_of_isBalancedAltNNF _ h₂,
+    length_compileAltNNF_of_isBalancedAltNNF _ h₃,
+    length_compileAltNNF_of_isBalancedAltNNF _ h₄,
+    length_compileAltNNF_of_isBalancedAltNNF _ h₅]
+  decide
 
 /-! ### Section 6: Constant-free `{NAND}`-only formulas (forward inclusion & equal-depth caveat) -/
 

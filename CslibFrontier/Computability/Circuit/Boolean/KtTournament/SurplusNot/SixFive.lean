@@ -407,17 +407,33 @@ theorem grayCodeDAG_phiCap : grayCodeDAG.phiCap = 16 := by
   rw [TopoDAG.phiCap_eq_one_add_sum, Fin.sum_univ_six] at hle ⊢
   grind [TopoDAG.capAt_pos]
 
-/-- **Exact 4-level strict separation at `(t, E) = (6, 5)`: `14 < 16 < 17 < 38`.** -/
+/-- **Exact 4-level strict separation at `(t, E) = (6, 5)`: `14 < 16 < 17 < 38`.**
+Bundles witness attainment, `(6, 5)` budgets, and both universal upper bounds:
+1. `witnessSixFive` uses `6` negation gates and `5` direct edges to attain `1 + trChain = 14`, and
+   every De Morgan program with `notCount ≤ 6` and `edgeCount ≤ 5` satisfies `1 + trChain ≤ 14`.
+2. `grayCodeDAG : TopoDAG 6` has `5` edges and `phiCap = 16`, and every `6`-vertex topological DAG
+   with `edgeCount ≤ 5` satisfies `phiCap ≤ 16`.
+3. `phi1DStar 6 5 = 17` and `phiDegStar 6 5 = 38`, with strict chain `14 < 16 < 17 < 38`. -/
 theorem four_level_separation_six_five :
+    (witnessSixFive.notCount = 6) ∧
+    ((directNotDAG witnessSixFive).edgeCount = 5) ∧
     (1 + trChain witnessSixFive (canonicalChain 13).toMonoChain = 14) ∧
+    (∀ {n g m} (p : Program Boolean.signature n g),
+      p.notCount ≤ 6 → (directNotDAG p).edgeCount ≤ 5 →
+      ∀ X : MonoChain n m, 1 + trChain p X ≤ 14) ∧
+    (grayCodeDAG.edgeCount = 5) ∧
     (grayCodeDAG.phiCap = 16) ∧
+    (∀ G : TopoDAG 6, G.edgeCount ≤ 5 → G.phiCap ≤ 16) ∧
     (phi1DStar 6 5 = 17) ∧
     (phiDegStar 6 5 = 38) ∧
     (14 < 16 ∧ 16 < 17 ∧ 17 < 38) :=
-  ⟨witnessSixFive_phi, grayCodeDAG_phiCap, phi1DStar_six_five, by
-    simp only [phiDegStar, show Nat.choose 6 2 - 5 = 10 from rfl,
-      triCeil_eq_of_bounds (m := 10) (q := 5) (by decide) (by decide)
-        fun p _ _ => by interval_cases p <;> decide]
-    decide, by decide⟩
+  ⟨witnessSixFive_notCount, witnessSixFive_edgeCount, witnessSixFive_phi,
+    fun p hnot hE X => one_add_trChain_le_fourteen_of_six_five p hnot hE X,
+    grayCodeDAG_edgeCount, grayCodeDAG_phiCap, phiCap_le_sixteen_of_six_five,
+    phi1DStar_six_five, by
+      simp only [phiDegStar, show Nat.choose 6 2 - 5 = 10 from rfl,
+        triCeil_eq_of_bounds (m := 10) (q := 5) (by decide) (by decide)
+          fun p _ _ => by interval_cases p <;> decide]
+      decide, by decide⟩
 
 end Cslib.Circuits.Boolean.KtTournament

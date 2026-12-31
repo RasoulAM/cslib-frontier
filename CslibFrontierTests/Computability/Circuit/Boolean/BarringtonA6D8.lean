@@ -20,6 +20,9 @@ Concrete non-vacuous witnesses exercising:
 * `compileAltNNF` on a concrete constant-free alternating NNF formula (`(x₀ ∨ ¬x₁) ∧ x₂`) with
   checked `IsConstFreeAltNNF`, concrete evaluation, and length bound
   `1000 ^ d * |P| ≤ 2 * 3043 ^ d`;
+* `IsBalancedAltNNF` positive read-once depth-`2` witness `(x₀ ∨ ¬x₁) ∧ (x₂ ∨ x₃)` (exact compiled
+  length `12`, non-dictator evaluation, and generalized balanced length theorems) together with a
+  negative unbalanced witness `¬ IsBalancedAltNNF 2 true sampleAltNNF`;
 * `NandFormula` positive compilation witness on `¬(x₀ ∧ x₁)`.
 -/
 
@@ -107,5 +110,65 @@ example :
     exists_a6_program_of_nandFormula sampleNand isDoubleTransposition_a6
   refine ⟨rfl, rfl, rfl, P, hne, hcomp, ?_⟩
   simpa [sampleNand, NandFormula.depth] using hlen
+
+/-! ### Balanced alternating NNF positive read-once and negative unbalanced witnesses -/
+
+/-- Read-once depth-`2` balanced alternating NNF formula `(x₀ ∨ ¬x₁) ∧ (x₂ ∨ x₃)` on `4` inputs. -/
+def readOnceBal2 : Formula signature 4 :=
+  ((Formula.input 0).or (Formula.input 1).not).and ((Formula.input 2).or (Formula.input 3))
+
+/-- `readOnceBal2` satisfies `IsBalancedAltNNF 2 true`. -/
+theorem isBalancedAltNNF_readOnceBal2 : IsBalancedAltNNF 2 true readOnceBal2 :=
+  .and (.or (.input true 0) (.not_input true 1)) (.or (.input true 2) (.input true 3))
+
+/-- Positive read-once witness: `readOnceBal2` compiles to exact length `12`, is genuinely
+multi-variable (outputs `a6` on `![false, false, true, false]` where `x₀ = false`, and `1` on
+`![true, true, false, false]` where `x₀ = true`), and feeds `length_compileAltNNF_balanced_0_to_5`,
+`length_compileAltNNF_balanced_false_eq_true`, and `length_compileAltNNF_balanced_recurrence`. -/
+example :
+    (compileAltNNF readOnceBal2).toList.length = 12 ∧
+    (compileAltNNF readOnceBal2).eval ![false, false, true, false] = a6 ∧
+    (compileAltNNF readOnceBal2).eval ![true, true, false, false] = 1 ∧
+    (compileAltNNF (balancedAltFormula (n := 4) 2 false)).toList.length =
+      (compileAltNNF readOnceBal2).toList.length ∧
+    (compileAltNNF (balancedAltFormula (n := 4) 3 true)).toList.length =
+      4 * (compileAltNNF (balancedAltFormula (n := 4) 1 true)).toList.length +
+        16 * (compileAltNNF (balancedAltFormula (n := 4) 0 false)).toList.length ∧
+    (compileAltNNF (balancedAltFormula (n := 4) 5 true)).toList.length = 320 := by
+  have hlen := length_compileAltNNF_of_isBalancedAltNNF 2 isBalancedAltNNF_readOnceBal2
+  have hcomp := (compileAltNNF_spec isBalancedAltNNF_readOnceBal2.isConstFreeAltNNF).2.1
+  have h05 := length_compileAltNNF_balanced_0_to_5
+    (isBalancedAltNNF_balancedAltFormula (n := 4) 0 true)
+    (isBalancedAltNNF_balancedAltFormula (n := 4) 1 true)
+    isBalancedAltNNF_readOnceBal2
+    (isBalancedAltNNF_balancedAltFormula (n := 4) 3 true)
+    (isBalancedAltNNF_balancedAltFormula (n := 4) 4 true)
+    (isBalancedAltNNF_balancedAltFormula (n := 4) 5 true)
+  refine ⟨hlen, ?_, ?_,
+    length_compileAltNNF_balanced_false_eq_true
+      (isBalancedAltNNF_balancedAltFormula (n := 4) 2 false) isBalancedAltNNF_readOnceBal2,
+    length_compileAltNNF_balanced_recurrence
+      (isBalancedAltNNF_balancedAltFormula (n := 4) 3 true)
+      (isBalancedAltNNF_balancedAltFormula (n := 4) 1 true)
+      (isBalancedAltNNF_balancedAltFormula (n := 4) 0 false),
+    h05.2.2.2.2.2⟩
+  · simpa [readOnceBal2, Formula.eval_and, Formula.eval_or, Formula.eval_not,
+      Formula.eval_input] using hcomp ![false, false, true, false]
+  · simpa [readOnceBal2, Formula.eval_and, Formula.eval_or, Formula.eval_not,
+      Formula.eval_input] using hcomp ![true, true, false, false]
+
+/-- Negative regression witness: the unbalanced alternating NNF formula
+`sampleAltNNF = (x₀ ∨ ¬x₁) ∧ x₂` is not a depth-`2` balanced alternating NNF formula (its right
+child `.input 2` has depth `0`, not `1`). -/
+example : ¬ IsBalancedAltNNF 2 true sampleAltNNF := by
+  have aux : ∀ {F : Formula signature 3}, IsBalancedAltNNF 2 true F → F ≠ sampleAltNNF := by
+    intro F h hEq
+    cases h with
+    | and _ h₁ =>
+      cases h₁ with
+      | or _ _ =>
+        have harg := congrFun (eq_of_heq (Formula.gate.inj hEq).2) 1
+        cases harg
+  exact fun h => aux h rfl
 
 end CslibFrontierTests.Computability.Circuit.Boolean.BarringtonA6D8

@@ -22,7 +22,7 @@ register_result "sergeev-2013-lemma-1-additive-matrix" where
     Cslib.Circuits.Additive.exists_circuit_matrix_le_bound,
     Cslib.Circuits.Additive.exists_circuit_matrix_le
   ]
-  review := .agentReviewed
+  review := .recorded
   reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
     f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
     Sergeev2013AdditiveMultiplicative (arXiv:1303.4177v1, \
@@ -34,8 +34,9 @@ register_result "sergeev-2013-lemma-1-additive-matrix" where
     horizontal distance Nat.log 2 m of a true entry in the same row, equivalent to Real.logb 2 m \
     for integer column distances when 1 ≤ m; [AddCommMonoid G] supplies 0 for all-zero rows on \
     total output wires, whereas Sergeev's p. 2 footnote 4 states a commutative semigroup (G, +) \
-    and exists_circuit_matrix_le_bound emits zero Op.zero gates whenever every row of A is \
-    nonzero). Proves both the explicit (s, p) gate bound \
+    and both exists_circuit_matrix_le_bound and exists_circuit_matrix_le certify in their theorem \
+    types that c.program.cost Additive.zeroCost = 0 whenever every row of A is nonzero). Proves \
+    both the explicit (s, p) gate bound \
     (n * 2 ^ s) / s + A.activeSquare / (2 * s) + m * p + (m ⌈/⌉ p) * 2 ^ s * (n ⌈/⌉ s) for all \
     0 < s ≤ Nat.log 2 m + 1 and 0 < p (exists_circuit_matrix_le_bound) and the asymptotic \
     A.activeSquare / (2 * Real.logb 2 m) + ε * ((m + n) ^ 2 / Real.logb 2 m) form for all 2 ≤ m \
