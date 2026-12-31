@@ -13,7 +13,7 @@ public import CslibFrontier.Foundations.Data.Code.ReedSolomon
 public import CslibFrontier.Foundations.Data.Code.RootGenerator
 import CslibFrontier.Foundations.Data.Code.BCHBound
 import CslibFrontier.Foundations.Data.Code.CyclicReedSolomon
-import Mathlib.FieldTheory.Finite.Basic
+import CslibFrontier.Foundations.FieldTheory.Finite.ElementOrder
 import Mathlib.FieldTheory.Finite.GaloisField
 import Mathlib.RingTheory.Polynomial.Cyclotomic.Basic
 
@@ -335,13 +335,10 @@ theorem minDist_bchCode_binary_length_fifteen [DecidableEq F] (hq : Fintype.card
 private example : ∃ ξ : GaloisField 2 4, orderOf ξ = 15 ∧
     7 ≤ Module.finrank (ZMod 2) (bchCode (ZMod 2) 15 ξ 3 3) ∧
     minDist (bchCode (ZMod 2) 15 ξ 3 3 : Set (Fin 15 → ZMod 2)) = 5 := by
-  let E := GaloisField 2 4
-  obtain ⟨u, hu⟩ := isCyclic_iff_exists_orderOf_eq_natCard.mp (inferInstance : IsCyclic Eˣ)
-  have hOrder : orderOf (u : E) = 15 := by
-    rw [orderOf_units, hu, Nat.card_units, GaloisField.card 2 4 (by decide)]
-    rfl
+  obtain ⟨u, hOrder⟩ : ∃ u : GaloisField 2 4, orderOf u = 15 :=
+    exists_orderOf_eq_of_dvd_natCard_sub_one (by rw [GaloisField.card 2 4 (by decide)]; decide)
   refine ⟨u, hOrder, ?_, minDist_bchCode_binary_length_fifteen (ZMod 2) (by decide) hOrder⟩
-  have hRed := redundancy_bchCode_le (ZMod 2) 15 (u : E) 3 3
+  have hRed := redundancy_bchCode_le (ZMod 2) 15 u 3 3
   rw [GaloisField.finrank 2 (by decide : (4 : ℕ) ≠ 0)] at hRed
   omega
 
@@ -386,16 +383,14 @@ theorem exists_binary_linear_code_distance_five (m : ℕ) :
     refine ⟨⊥, ?_, by simp⟩
     rw [Submodule.bot_coe, minDist_singleton]
     exact le_top
-  let E := GaloisField 2 m
-  obtain ⟨u, hu⟩ := isCyclic_iff_exists_orderOf_eq_natCard.mp (inferInstance : IsCyclic Eˣ)
-  have ho : orderOf (u : E) = 2 ^ m - 1 := by
-    rw [orderOf_units, hu, Nat.card_units, GaloisField.card 2 m hm0]
-  refine ⟨bchCode (ZMod 2) (2 ^ m - 1) (u : E) 1 5,
+  obtain ⟨u, ho⟩ : ∃ u : GaloisField 2 m, orderOf u = 2 ^ m - 1 :=
+    exists_orderOf_eq_of_dvd_natCard_sub_one (by rw [GaloisField.card 2 m hm0])
+  refine ⟨bchCode (ZMod 2) (2 ^ m - 1) u 1 5,
     le_minDist_bchCode (F := ZMod 2) ho 1 5, ?_⟩
   have hr := redundancy_bchCode_binary_narrow (F := ZMod 2)
-    (by rw [ZMod.card]) (2 ^ m - 1) (u : E) 2
+    (by rw [ZMod.card]) (2 ^ m - 1) u 2
   rw [GaloisField.finrank 2 hm0] at hr
-  have hr' : 2 ^ m - 1 - Module.finrank (ZMod 2) (bchCode (ZMod 2) (2 ^ m - 1) (u : E) 1 5) ≤
+  have hr' : 2 ^ m - 1 - Module.finrank (ZMod 2) (bchCode (ZMod 2) (2 ^ m - 1) u 1 5) ≤
       2 * m := hr
   omega
 

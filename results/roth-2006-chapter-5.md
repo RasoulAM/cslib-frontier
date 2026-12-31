@@ -7,8 +7,8 @@ The chapter PDF used for this audit has SHA-256
 `22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30`.
 
 The numbered results and worked examples have Lean routes below. Theorem 5.3 has a
-formal counterexample and a corrected theorem. The exercise table records the parts
-that still need separate proofs or worked calculations. New source endpoints are recorded in the [Lean registry](../CslibFrontierResults/Entries/RothChapterFive.lean)
+formal counterexample and a corrected theorem. The exercise table names the
+parts that have no direct statement yet, in Problems 5.8, 5.9, 5.16 and 5.20–5.22. New source endpoints are recorded in the [Lean registry](../CslibFrontierResults/Entries/RothChapterFive.lean)
 alongside topic entries for earlier chapter results. Names below are in
 `Cslib.Code` unless qualified. Check multipliers refer to columns of a parity-check
 matrix. Entropy in the Gilbert–Varshamov statement is in nats, so the source's
@@ -44,23 +44,23 @@ base-`q` entropy is `Real.qaryEntropy q δ / Real.log q`.
 |---|---|
 | 5.1 | `orthogonal_grsParityCheck_fullField` gives normalized full-field duality. |
 | 5.2 | `ExtendedGeneralizedReedSolomon.lean` gives dimension, exact distance for positive dimension, and duality at the same projective locators. |
-| 5.3 | `det_rothLempelCheckMinor` factors the determinant. `rothLempel_parameters_iff` gives the subset-sum criterion and `triplyExtendedRS_parameters` establishes the characteristic-two construction in part 5. Parts 3–4 still need the general appended-infinity criterion and exact distance in the non-MDS case. |
+| 5.3 | `det_rothLempelCheckMinor` factors the determinant. `rothLempel_parameters_iff` gives the subset-sum criterion and `rothLempelInfinity_parameters_iff` shows that the criterion is unchanged by the appended infinity column. `minDist_rothLempelChecks_of_eq_sum` gives distance equal to the number of checks when the code is not MDS. `triplyExtendedRS_parameters` establishes the characteristic-two construction in part 5. |
 | 5.4 | `parityCheckCode_grsProjectiveParityCheck_mobius` handles affine maps, inversions, and Möbius maps on finite locators and infinity. The ordinary finite checks are its restriction via `grsProjectiveParityCheck_finite`. |
 | 5.5 | `generalizedReedSolomon_lt_succ` and `hammingCoveringRadius_generalizedReedSolomon` give the strict enlargement and exact covering radius. |
 | 5.6 | `inv_vandermonde_transpose_eq_lagrange` gives the claimed inverse. Mathlib's `Lagrange.basis_eq_prod_sub_inv_mul_nodal_div` and `Lagrange.nodalWeight_eq_eval_derivative_nodal` give the basis polynomial formula. |
 | 5.7 | `inv_vandermonde_transpose_apply_last`, `mem_grsParityCheck_iff_smul_nodalWeight`, `grsParityCheck_mul_inv_vandermonde_transpose`, and `parityCheckCode_grsParityCheck` give the last row, scalar uniqueness, check-matrix product, and weighted code equality. `parityCheckCode_grsParityCheck_eq_range_inv_vandermonde_transpose` gives the generator from the last rows of the transpose. |
-| 5.8 | `GeneralizedReedSolomonMDS.lean` gives the systematic generator entries and their Cauchy form. |
-| 5.9 | `GeneralizedReedSolomonMDS.lean` and `ExtendedGRSSystematic.lean` give the finite and infinity-column equivalences, with infinity outside the information set in the latter. `CauchyRecognition.lean` gives the reciprocal-minor criterion in both directions for row and column counts at least two. The size restriction excludes one-dimensional cases where the small-minor conditions are vacuous and the required locators need not exist over the field. |
+| 5.8 | `generalizedReedSolomon_systematic_row_eq_prod`, `generalizedReedSolomon_systematic_row_eq_cauchy`, and `generalizedReedSolomon_systematic_row_infinity` give the systematic generator entries, their Cauchy form, and the infinity column, row by row. `exists_extendedGRS_systematic_eq` gives the matrix form for some multipliers. The matrix form with the explicit multipliers of part 3 has no separate statement. |
+| 5.9 | `GeneralizedReedSolomonMDS.lean` and `ExtendedGRSSystematic.lean` give the finite and infinity-column equivalences, with infinity outside the information set in the latter. The case of part 1 with infinity in the information set still needs a proof. `Cslib.ForMathlib.Matrix.isTotallyRegular_scaled_cauchy` and `isTotallyRegular_extendedCauchy_parityBlock` give part 2. `CauchyRecognition.lean` gives the reciprocal-minor criterion in both directions for row and column counts at least two. The size restriction excludes one-dimensional cases where the small-minor conditions are vacuous and the required locators need not exist over the field. |
 | 5.10 | `Cslib.ForMathlib.Matrix.det_rothTriangularArray_ne_zero` gives nonsingularity of each square minor contained in the triangular array. |
-| 5.11 | `GRSResidueChecks.lean` gives the constant shift, modular inverse, weighted residue and nodal-product divisibility tests, and their subfield restriction. |
+| 5.11 | `GRSResidueChecks.lean` gives the constant shift, modular inverse, weighted residue and nodal-product divisibility tests, and their subfield restriction. The coefficients in part 2 follow from Mathlib's `Polynomial.coeff_divByMonic_X_sub_C`. |
 | 5.12–5.13 | `GRSShortSyndromes.lean` gives the closed forms for one error, two erasures, and one error with one erasure. |
 | 5.14 | `exists_orderOf_nine_galoisField`, `rootGenerator_normalized_length_nine`, and `mem_normalized_length_nine_roth_word` verify the field, roots, and worked word. The check and evaluation multipliers specialize `bchCode_eq_parityCheckCode_grsParityCheck` and `mem_bchCode_iff_reedSolomon`. |
 | 5.15 | `Cslib.finrank_splittingField_X_pow_17_sub_one` gives least degree 8. `rootGenerator_normalized_length_seventeen` gives the generator. |
-| 5.16 | `SystematicCyclic.foldl_step_eq_modByMonic` gives the register remainder, using negated state relative to Figure 5.2. |
+| 5.16 | `SystematicCyclic.foldl_step_eq_modByMonic` gives the register remainder, using negated state relative to Figure 5.2. The step with the signs of the figure has no separate statement. |
 | 5.17 | `linearConcatCode` is a submodule. |
 | 5.18 | `exists_hammingNorm_reedSolomon_concat_eq` gives all the stated weights using the constant outer evaluation word and a full-space inner code. |
-| 5.19 | `gmdDecode_eq` supplies the general decoding theorem. `three_le_finrank_of_orderOf_eq_nine` and `exists_roth_quaternary_concatenation` give the least extension degree, an extended GRS inner code, and dimension 21 and distance at least 9 at length 45. `gmdDecode_normalized_roth_concatenation_eq` corrects all four-error patterns using two GMD thresholds with the normalized outer decoder. The exercise’s individual decoding cases are not stated separately. |
-| 5.20–5.22 | `finrank_linearConcatCode` and `le_minDist_image_concat` give the parameter bounds. `exists_decode_concatenated_burst` gives decoder existence for all three burst widths using their corresponding inner lengths and minimum distances. |
+| 5.19 | `gmdDecode_eq` supplies the general decoding theorem. `three_le_finrank_of_orderOf_eq_nine` and `exists_orderOf_eq_nine_of_finrank_eq_three` give the least extension degree. `exists_roth_quaternary_concatenation` gives an extended GRS inner code, and dimension 21 and distance at least 9 at length 45. `gmdDecode_normalized_roth_concatenation_eq` corrects all four-error patterns using two GMD thresholds with the normalized outer decoder. `blockErrors_cases_of_hammingDist_le_four` splits four errors into the cases of parts 6–8. `Cslib.BitString.IsNearestDecoder.eq_of_hammingDist_le`, `outer_eq_sub_single_of_hammingDist_le_one`, and `outer_eq_of_two_blocks_hammingDist_eq_two` give their recoveries. For part 9, `outer_eq_or_of_hammingDist_le_four` shows that one of these recoveries gives the transmitted word, and `outer_eq_of_hammingDist_le_four` shows that a candidate within distance four is that word. |
+| 5.20–5.22 | `finrank_linearConcatCode` and `le_minDist_image_concat` give the parameter bounds. `exists_decode_concatenated_burst` gives decoder existence for all three burst widths using their corresponding inner lengths and minimum distances. The three parameter sets of parts 1–2 are not instantiated, and neither are the two binary inner encoders. |
 | 5.23 | `exists_alternantCode_eq_of_three_le_minDist` represents any code of distance at least three as a designed-distance-two alternant code over an extension of degree equal to its redundancy. |
 | 5.24 | `alternantCode_binary_distance_two_eq_three` gives equality after restriction to binary words and strict inclusion of the underlying GRS codes. |
 | 5.25 | `bchCode_binary_three_three_eq_one_five` identifies the binary codes. The exact extension-field parameters follow from `finrank_minDist_bchCode_self`. |
@@ -71,7 +71,9 @@ base-`q` entropy is `Real.qaryEntropy q δ / Real.log q`.
 | 5.30 | `Cslib.finrank_splittingField_X_pow_21_sub_one` gives least degree 6. `exists_bchCode_binary_length_twenty_one` supplies the element of order 21 and proves dimension at least 8 and distance at least 6. |
 
 The main-text evaluation, interpolation, cyclic generator, systematic encoding,
-concatenation, alternant, and BCH constructions use the existing coding APIs.
+concatenation, alternant, and BCH constructions use `mem_bchCode_iff`,
+`rootGenerator_dvd_X_pow_sub_one`, `SystematicCyclic.encode_mem_cyclicCodeOfGen`,
+`sub_le_finrank_alternantCode`, and `le_minDist_alternantCode`.
 `CyclicMultiplicationRegister.output_messageInput_eq_coeff` proves the
 Figure 5.1 multiplication circuit emits each product coefficient in order.
 The notes' identification of product codes with concatenated codes is
@@ -80,3 +82,7 @@ q-ary duality in the notes. `reedMuller_eq_eval_restrictDegree_inf` reconciles
 the reduced-polynomial formulation and `reedMuller_one_eq_reedSolomon` gives
 the one-variable identification. `exists_hammingNorm_one_mem_orthogonal_alternantCode`
 gives the weight-one word when exactly one multiplier has nonzero trace.
+
+These claims in the notes have no Lean statement: the duals of non-extended and narrow-sense
+primitive alternant codes as punctured and shortened codes (p. 181), and Goppa codes as a
+named family (p. 182), beyond the multipliers of Problem 5.11.
