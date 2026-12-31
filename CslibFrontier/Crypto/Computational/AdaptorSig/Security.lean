@@ -13,12 +13,14 @@ public import CslibFrontier.Crypto.Computational.SchnorrSignature.EncodedROM
 public import CslibFrontier.Crypto.Computational.Signature.WordRandomOracle
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.BitString
 import CslibFrontier.Crypto.Computational.SchnorrSignature.Security
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Memoize
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.UniformSubset
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -38,13 +40,14 @@ new hardness assumptions:
    `schnorrPreVerify` and `schnorrCommitBits (d, wit) = stmt` — with negligible probability, via a
    direct uniform oracle-PPT reduction `knownWitnessPreSigToSigForger` to
    `DiscreteLog.eufCma_schnorrNativeROMScheme`.
-2. **Hardness of witness-free committed adaptation under a random challenge statement
-   (`DiscreteLog.witnessFreeAdapt_schnorrAdaptor`)**: given a public key `pk` and a uniformly
-   sampled challenge statement `stmtStar = F.encode d (tStar • g)`, every uniform oracle-PPT
-   adversary with full adaptive access to `Sign`, arbitrary-statement `PreSign`, and `Hash` wins
-   `witnessFreeAdaptGame` — outputting `(msg, ps, sig)` passing `schnorrPreVerify` on `stmtStar`,
-   `schnorrROMVerify`, and the commitment relation `sig.R = F.add (d, ps.R, stmtStar)` — with
-   negligible probability, via a direct zero-rewinding uniform strict-PPT reduction
+2. **Hardness of witness-free committed adaptation under a random nonzero challenge statement
+   (`DiscreteLog.witnessFreeAdapt_schnorrAdaptor`)**: given a nonzero-key public key `pk` from
+   `nonzeroSigKeyGen` and a uniformly sampled nonzero challenge statement
+   `stmtStar = F.encode d ((tStar : ZMod q) • g)` (`tStar ← uniform (ZMod q)ˣ`), every uniform
+   oracle-PPT adversary with full adaptive access to `Sign`, arbitrary-statement `PreSign`, and
+   `Hash` wins `witnessFreeAdaptGame` (outputting `(msg, ps, sig)` passing `schnorrPreVerify` on
+   `stmtStar`, `schnorrROMVerify`, and `sig.R = F.add (d, ps.R, stmtStar)`) with negligible
+   probability, via a direct zero-rewinding uniform strict-PPT reduction
    `witnessFreeAdaptToDLAdversary` to `F.DiscreteLog`.
 
 **Scope (not full `aEUF-CMA` or `aWitExt`).** Neither theorem is the full adaptor-signature
@@ -145,15 +148,15 @@ output a fresh `(msg, stmt, wit, preSig)` passing `schnorrPreVerify` together wi
     !(pairs.map Prod.fst).contains msg)
 
 /-- Reduction transforming a known-witness signing-only pre-signature forger `forger` into a
-native Schnorr EUF-CMA forger for `wordEufCmaGame`: forward `Sign` and `H` calls directly, and
-adapt the output pre-signature with its returned witness word. -/
+native Schnorr EUF-CMA forger for `wordEufCmaGame`: forward `Sign` and `H` calls directly,
+canonicalize the returned witness modulo `F.order d`, and adapt the output pre-signature. -/
 @[expose] def knownWitnessPreSigToSigForger (description : ℕ → F.Desc)
     (forger : ℕ → F.Desc × List Bool →
       FunctionOracleComp Bool (List Bool × List Bool × List Bool × List Bool))
     (n : ℕ) (pk : List Bool) : FunctionOracleComp Bool (List Bool × List Bool) := do
   let d := description n
   let (msg, _stmt, wit, preSig) ← forger n (d, pk)
-  return (msg, F.schnorrAdapt d preSig wit)
+  return (msg, F.schnorrAdapt d preSig ((ofBits wit % F.order d).bits))
 
 /-- When `description` is computable in polynomial time and `forger` is uniformly strict oracle-PPT,
 the reduced signature forger `knownWitnessPreSigToSigForger` is uniformly strict oracle-PPT. -/
@@ -190,16 +193,30 @@ theorem succProbability_knownWitnessPreSigEufCmaGame_le_wordEufCmaGame
   · have hstmt := hwit.symm.trans (F.schnorrCommitBits_eq_encode _ wit)
     subst hstmt
     unfold roWordReply
-    rw [F.runWith_schnorrPreVerify, F.schnorrAdapt_eq_encScalar_ofBits _ preSig wit]
-    simp only [schnorrNativeROMScheme, schnorrEncodedROMScheme, OracleComp.interpret_map,
-      StateT.run_map, OracleComp.interpret_query, hwit, decide_true, Bool.and_true, pmf_norm,
-      Function.comp_def]
-    rw [show ((Decoder.bits.pair Decoder.bits).decode (F.schnorrAdapt _ preSig _)).1 = _ from
-      (congrArg Prod.fst (F.decode_schnorrAdapt ..)).trans (by rw [schnorrCommitBits_encScalar])]
-    refine PMF.bind_apply_mono_on_support _ true fun ⟨c, _⟩ _ => ?_
-    cases hpre : F.schnorrSigVerifyBits (description n, _, msg, _, List.ofFn c)
+    rw [F.runWith_schnorrPreVerify]
+    dsimp only
+    split_ifs with hcond
+    · rcases hcond with ⟨hpreCanon, hstmtNe⟩
+      let t : ZMod (F.order (description n)) := (ofBits wit : ℕ)
+      have ht : t ≠ 0 := fun h0 =>
+        hstmtNe (by rw [show (ofBits wit : ZMod (F.order (description n))) = 0 from h0, zero_smul])
+      have hcan : (ofBits wit % F.order (description n)).bits = F.encScalar (description n) t := by
+        simp only [encScalar, Function.Embedding.coeFn_mk, encNat_apply, t, ZMod.val_natCast]
+      have hne : F.encScalar (description n) t ≠ [] := fun h0 =>
+        ht ((ZMod.val_eq_zero t).mp (Nat.bits_eq_nil.mp h0))
+      rw [hcan]
+      simp only [schnorrNativeROMScheme, schnorrEncodedROMScheme, OracleComp.interpret_map,
+        StateT.run_map, OracleComp.interpret_query, hwit, decide_true, Bool.and_true, pmf_norm,
+        Function.comp_def]
+      rw [show ((Decoder.bits.pair Decoder.bits).decode
+          (F.schnorrAdapt _ preSig (F.encScalar _ t))).1 = _ from
+        (congrArg Prod.fst (F.decode_schnorrAdapt _ preSig _ hpreCanon
+          (F.isScalarWord_encScalar _ t) hne)).trans (by rw [schnorrCommitBits_encScalar])]
+      refine PMF.bind_apply_mono_on_support _ true fun ⟨c, _⟩ _ => ?_
+      cases hpre : F.schnorrSigVerifyBits (description n, _, msg, _, List.ofFn c)
+      · simp
+      · rw [F.schnorrSigVerifyBits_schnorrAdapt_of_preVerify _ _ ht _ _ _ hpreCanon hpre]
     · simp
-    · rw [F.schnorrSigVerifyBits_schnorrAdapt_of_preVerify _ _ _ _ _ _ hpre]
   · simp [hwit]
 
 /-- **Known-witness signing-only pre-signature unforgeability under
@@ -244,20 +261,21 @@ and `Hash` queries against a shared `ROMSignature.oracle (BitString m)` cache. -
     ProbOracleComp.runWith (roWordReply m) (F.schnorrPreSign n d m sk sm.1 sm.2) cache
   | (.hash, q), cache => roWordReply m ((), q) cache
 
-/-- Random-oracle game for witness-free committed adaptation under a random challenge statement:
-draw `tStar ← uniform ZMod q`, `stmtStar := F.encode d (tStar • g)`, `(pk, sk) ← schnorrSigKeyGen`,
-give `forger` `(d, pk, stmtStar)` and full adaptive access to `Sign`, arbitrary-statement `PreSign`,
-and `H`, and accept when the output `(msg, ps, sig)` passes `schnorrPreVerify` on `stmtStar`,
-passes `schnorrROMVerify`, and satisfies `sig.R = F.add (d, ps.R, stmtStar)`. Note: this is not
-Aumayr et al.'s `aWitExt` (EUROCRYPT 2021, Def. 6), where the adversary chooses `(m*, Y*)` and
-wins with any valid `sig` on fresh `m* ∉ Q_Sign` failing extraction without requiring
-`sig.R = ps.R + Y*` (tracked in `#5293` and `#640`). -/
+/-- Random-oracle game for witness-free committed adaptation under a random nonzero challenge
+statement: draw `tStar ← uniform (ZMod q)ˣ`, `stmtStar := F.encode d ((tStar : ZMod q) • g)`,
+`(pk, sk) ← nonzeroSigKeyGen`, give `forger` `(d, pk, stmtStar)` and full adaptive access to
+`Sign`, arbitrary-statement `PreSign`, and `H`, and accept when the output `(msg, ps, sig)` passes
+`schnorrPreVerify` on `stmtStar`, passes `schnorrROMVerify`, and satisfies
+`sig.R = F.add (d, ps.R, stmtStar)`. Note: this is not Aumayr et al.'s `aWitExt` (EUROCRYPT 2021,
+Def. 6), where the adversary chooses `(m*, Y*)` and wins with any valid `sig` on fresh
+`m* ∉ Q_Sign` failing extraction without requiring `sig.R = ps.R + Y*` (tracked in `#5293` and
+`#640`). -/
 @[expose] noncomputable def witnessFreeAdaptGame (n : ℕ) (d : F.Desc) (m : ℕ)
     (forger : F.Desc × List Bool × List Bool →
       FunctionOracleComp AdaptorOp (List Bool × List Bool × List Bool)) : Game := do
-  let tStar ← PMF.uniformOfFintype (ZMod (F.order d))
-  let stmtStar := F.encode d (tStar • F.generator d)
-  let (pk, sk) ← ProbComp.eval (F.schnorrSigKeyGen n d)
+  let tStar ← PMF.uniformOfFintype (ZMod (F.order d))ˣ
+  let stmtStar := F.encode d ((tStar : ZMod (F.order d)) • F.generator d)
+  let (pk, sk) ← ProbComp.eval (F.nonzeroSigKeyGen n d)
   let ((msg, ps, sig), cache) ← ProbOracleComp.runWith (F.witnessFreeAdaptHandler n d m sk)
     (forger (d, pk, stmtStar)) []
   let (preOk, cache₁) ← ProbOracleComp.runWith (roWordReply m)
@@ -269,18 +287,31 @@ wins with any valid `sig` on fresh `m* ∉ Q_Sign` failing extraction without re
   return (preOk && sigOk && decide (sigR = F.add (d, psR, stmtStar)))
 
 /-- Closed `ProbComp` realization of `schnorrROMSign` (`stmt? = none`) and `schnorrPreSign`
-(`stmt? = some stmt`) against a list-based random-oracle cache. -/
+(`stmt? = some stmt`, rejecting the identity statement and sampling a nonzero nonce) against a
+list-based random-oracle cache. -/
 private noncomputable def schnorrSignCached (n : ℕ) (d : F.Desc) (m : ℕ) (sk msg : List Bool)
     (stmt? : Option (List Bool)) (cache : List (List Bool × List Bool)) :
-    ProbComp (List Bool × List (List Bool × List Bool)) := do
-  let r ← F.sampleExp n d
-  let nonce := (r % F.order d).bits
-  let rPoint := F.schnorrCommitBits (d, nonce)
-  let qPt := stmt?.elim rPoint fun stmt => F.add (d, rPoint, stmt)
-  let (c, cache') ← memoize (fun _ => BitString.sampleList m)
-    (encProd encBits encBits (msg, qPt)) cache
-  return (encProd encBits encBits
-    (rPoint, F.schnorrRespondBits (d, sk, nonce, List.take m c)), cache')
+    ProbComp (List Bool × List (List Bool × List Bool)) :=
+  match stmt? with
+  | none => do
+    let r ← F.sampleExp n d
+    let nonce := (r % F.order d).bits
+    let rPoint := F.schnorrCommitBits (d, nonce)
+    let (c, cache') ← memoize (fun _ => BitString.sampleList m)
+      (encProd encBits encBits (msg, rPoint)) cache
+    return (encProd encBits encBits
+      (rPoint, F.schnorrRespondBits (d, sk, nonce, List.take m c)), cache')
+  | some stmt =>
+    if stmt == F.smul (d, 0, F.encode d (F.generator d)) then
+      return ([], cache)
+    else do
+      let r ← F.sampleNonzeroExp n d
+      let nonce := (r % F.order d).bits
+      let rPoint := F.schnorrCommitBits (d, nonce)
+      let (c, cache') ← memoize (fun _ => BitString.sampleList m)
+        (encProd encBits encBits (msg, F.add (d, rPoint, stmt))) cache
+      return (encProd encBits encBits
+        (rPoint, F.schnorrRespondBits (d, sk, nonce, List.take m c)), cache')
 
 /-- Closed `ProbComp` oracle handler substituting into `forger` inside
 `witnessFreeAdaptToDLAdversary`. -/
@@ -299,20 +330,27 @@ private noncomputable def witnessFreeAdaptClosedHandler (width : ℕ → ℕ)
   else
     memoize (fun _ => BitString.sampleList (width n)) req.2 cache
 
-/-- Direct zero-rewinding reduction from `witnessFreeAdaptGame` to `F.discreteLogGame`: generate
-`(pk, sk) ← schnorrSigKeyGen`, simulate `forger` honestly using `sk` and a memoized random oracle
-over `BitString.sampleList`, and extract the witness for `stmtStar` via `schnorrExtractWit`. -/
+/-- Direct zero-rewinding reduction from `witnessFreeAdaptGame` to `F.discreteLogGame`: if the
+challenge equals the encoded identity `0 • g`, return `[]` (`0`), and otherwise generate nonzero
+keys `(pk, sk) ← nonzeroSigKeyGen`, simulate `forger` honestly using `sk` and a memoized random
+oracle over `BitString.sampleList`, canonicalize `sig`, and extract the witness for `stmtStar` via
+`schnorrExtractWit`. -/
 noncomputable def witnessFreeAdaptToDLAdversary (width : ℕ → ℕ)
     (forger : ℕ → F.Desc × List Bool × List Bool →
       FunctionOracleComp AdaptorOp (List Bool × List Bool × List Bool))
-    (n : ℕ) (input : F.Desc × List Bool) : ProbComp (List Bool) := do
+    (n : ℕ) (input : F.Desc × List Bool) : ProbComp (List Bool) :=
   let (d, stmtStar) := input
-  let (pk, sk) ← F.schnorrSigKeyGen n d
-  (fun ((_msg, ps, sig), _cache) => F.schnorrExtractWit d ps sig) <$>
-    (OracleComp.interpret
-      (OracleComp.sumHandler (fun k => StateT.lift (ProbComp.unifFin k))
-        (witnessFreeAdaptClosedHandler F width ((n, d, stmtStar), (pk, sk))))
-      (forger n (d, pk, stmtStar))).run []
+  if stmtStar == F.smul (d, 0, F.encode d (F.generator d)) then
+    pure []
+  else do
+    let (pk, sk) ← F.nonzeroSigKeyGen n d
+    (fun ((_msg, ps, sig), _cache) =>
+      let sigCanon := encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode sig)
+      (F.schnorrExtractWit d ps sigCanon).getD []) <$>
+      (OracleComp.interpret
+        (OracleComp.sumHandler (fun k => StateT.lift (ProbComp.unifFin k))
+          (witnessFreeAdaptClosedHandler F width ((n, d, stmtStar), (pk, sk))))
+        (forger n (d, pk, stmtStar))).run []
 
 private abbrev WitnessFreeAdaptCaller (F : PrimeOrderGroupFamily) :=
   (ℕ × F.Desc × List Bool) × (List Bool × List Bool)
@@ -332,7 +370,8 @@ theorem isPPTOn_witnessFreeAdaptToDLAdversary (width : ℕ → ℕ)
       (fun input => forger input.1 input.2)) :
     IsPPTOn F.encDiscreteLogInput encBits
       (fun input => F.witnessFreeAdaptToDLAdversary width forger input.1 input.2) := by
-  have := (Decoder.bits.pair Decoder.bits).computableInPolyTime
+  have hdec := (Decoder.bits.pair Decoder.bits).computableInPolyTime
+  have _ := hdec.encoding_comp
   let queries (p : (ℕ × F.Desc) × List Bool) : ProbComp (List Bool × List Bool) := do
     let r ← F.sampleExp p.1.1 p.1.2
     let t := F.schnorrCommitBits (p.1.2, (r % F.order p.1.2).bits)
@@ -359,12 +398,11 @@ theorem isPPTOn_witnessFreeAdaptToDLAdversary (width : ℕ → ℕ)
             memoize (fun _ => BitString.sampleList (width p.1)) p.2.1 p.2.2) :=
         IsPPTOn.memoize (by realize_ppt) (by realize_ppt) (by realize_ppt)
       realize_ppt [witnessFreeAdaptClosedHandler, encHandlerCall, encWitnessFreeAdaptCaller,
-        schnorrSignCached, Option.elim])
+        schnorrSignCached])
     (.const []) (fun _ _ => True) (fun _ => trivial)
     (growth := fun caller w => 4 * qB ((caller.1.1, caller.1.2.1), w) + 2 * width caller.1.1 + 3)
     (by dsimp only [qB, encWitnessFreeAdaptCaller]; growth_poly)
     fun ⟨⟨n, d, _⟩, ⟨_, sk⟩⟩ ⟨op, w⟩ cache _ result hres => by
-      dsimp only
       refine ⟨trivial, ?_⟩
       have hstep {q v}
           (hmc : (v, result.2) ∈
@@ -381,13 +419,23 @@ theorem isPPTOn_witnessFreeAdaptToDLAdversary (width : ℕ → ℕ)
         omega
       cases op with
       | hash => exact hstep hres (Nat.le_add_left _ _)
-      | sign | preSign =>
-        supp_cases hres [witnessFreeAdaptClosedHandler, schnorrSignCached, Option.elim,
-          beq_iff_eq, reduceCtorEq, ↓reduceIte] with ⟨r, hr, ⟨cc, cache'⟩, hc, rfl⟩
+      | sign =>
+        supp_cases hres [witnessFreeAdaptClosedHandler, schnorrSignCached, beq_iff_eq,
+          reduceCtorEq, ↓reduceIte] with ⟨r, hr, ⟨cc, cache'⟩, hc, rfl⟩
         have hq := hqlen ((n, d), w) _ (by simpa only [queries, supp_norm] using ⟨r, hr, rfl⟩)
         exact hstep hc (Nat.le_trans (by enc_len) (hq.trans (Nat.le_add_right _ _)))
+      | preSign =>
+        simp only [witnessFreeAdaptClosedHandler, schnorrSignCached, beq_iff_eq, reduceCtorEq,
+          ↓reduceIte] at hres
+        split_ifs at hres
+        · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hres
+          exact hres ▸ Nat.le_add_right _ _
+        · supp_cases hres with ⟨r, hr, ⟨cc, cache'⟩, hc, rfl⟩
+          have hr' := F.mem_support_sampleExp_of_lt n d (F.mem_support_sampleNonzeroExp n d hr).2
+          have hq := hqlen ((n, d), w) _ (by simpa only [queries, supp_norm] using ⟨r, hr', rfl⟩)
+          exact hstep hc (Nat.le_trans (by enc_len) (hq.trans (Nat.le_add_right _ _)))
   dsimp only [encWitnessFreeAdaptCaller] at hsub
-  have _ := F.isPPTOn_schnorrSigKeyGen
+  have _ := F.isPPTOn_nonzeroSigKeyGen
   realize_ppt [witnessFreeAdaptToDLAdversary, encDiscreteLogInput]
 
 /-- Encode a typed `BitString m` hash cache into a bit-word hash cache. -/
@@ -418,13 +466,17 @@ private theorem adaptorHandler_encodeROCache (width : ℕ → ℕ) (n : ℕ) (d 
   | hash =>
     simpa [witnessFreeAdaptHandler, witnessFreeAdaptClosedHandler, roWordReply, PMF.map_comp,
       Prod.map_apply, Function.comp_def] using memoize_sampleList_encodeROCache w c
-  | sign | preSign =>
+  | sign =>
     simp only [witnessFreeAdaptHandler, witnessFreeAdaptClosedHandler, schnorrSignCached,
-      schnorrROMSign, schnorrPreSign, Option.elim, beq_iff_eq, reduceCtorEq, ↓reduceIte,
-      runWith_norm, pmf_norm]
-    refine PMF.bind_congr_on_support _ _ _ fun r _ => ?_
-    rw [← memoize_sampleList_encodeROCache]
-    simp [roWordReply, pmf_norm, Function.comp_def]
+      schnorrROMSign, beq_iff_eq, ↓reduceIte, runWith_norm, pmf_norm,
+      ← memoize_sampleList_encodeROCache, roWordReply, id_eq, Function.comp_def]
+  | preSign =>
+    simp only [witnessFreeAdaptHandler, witnessFreeAdaptClosedHandler, schnorrSignCached,
+      schnorrPreSign, beq_iff_eq, reduceCtorEq, ↓reduceIte]
+    split_ifs
+    · simp [runWith_norm, pmf_norm]
+    · simp only [runWith_norm, pmf_norm, ← memoize_sampleList_encodeROCache, roWordReply,
+        id_eq, Function.comp_def]
 
 /-- Pointwise win-probability domination: every winning run of `witnessFreeAdaptGame` induces an
 exact witness extraction in `F.discreteLogGame` of `witnessFreeAdaptToDLAdversary`. -/
@@ -436,34 +488,56 @@ theorem succProbability_witnessFreeAdaptGame_le_discreteLogGame
       Game.succProbability (F.discreteLogGame (fun n => PMF.pure (description n))
         (F.witnessFreeAdaptToDLAdversary width forger) n) := by
   refine Game.succProbability_mono ?_
-  simp only [witnessFreeAdaptGame, discreteLogGame, witnessFreeAdaptToDLAdversary, pmf_norm,
+  simp only [witnessFreeAdaptGame, discreteLogGame, pmf_norm]
+  let d := description n
+  let g : ZMod (F.order d) → PMF Bool := fun t =>
+    (ProbComp.eval (F.witnessFreeAdaptToDLAdversary width forger n
+      (d, F.encode d (t • F.generator d)))).bind fun guess =>
+      PMF.pure (decide ((ofBits guess : ZMod (F.order d)) = t))
+  have hzero : F.smul (d, 0, F.encode d (F.generator d)) = F.encode d 0 := by
+    rw [F.smul_encode, Nat.cast_zero, zero_smul]
+  refine le_trans (PMF.bind_apply_mono_on_support _ true fun tStar _ => ?_)
+    (Cslib.Probability.PMF.uniformOfFintype_units_bind_le_uniformOfFintype g (by
+      simp [g, witnessFreeAdaptToDLAdversary, hzero, ofBits]))
+  have hne : (F.encode d ((tStar : ZMod (F.order d)) • F.generator d) ==
+      F.smul (d, 0, F.encode d (F.generator d))) = false :=
+    beq_false_of_ne fun heq => tStar.ne_zero (F.smul_generator_injective d
+      (by simpa [zero_smul] using F.encode_injective d (heq.trans hzero)))
+  simp only [g, witnessFreeAdaptToDLAdversary, hne, Bool.false_eq_true, ↓reduceIte, pmf_norm,
     Function.comp_def]
-  refine PMF.bind_apply_mono_on_support _ true fun tStar _ =>
-    PMF.bind_apply_mono_on_support _ true fun keys hkeys => ?_
-  supp_cases hkeys [eval_schnorrSigKeyGen] with ⟨α, -, rfl⟩
-  dsimp only
+  refine PMF.bind_apply_mono_on_support _ true fun ⟨pk, sk⟩ hkeys => ?_
+  obtain ⟨α, -, rfl, rfl⟩ := F.mem_support_eval_nonzeroSigKeyGen n d hkeys
   rw [ProbOracleComp.eval_run_interpret_eq_runWith,
     show ([] : List (List Bool × List Bool)) = encodeROCache (m := width n) [] from rfl,
     ← ProbOracleComp.runWith_map_state (F.witnessFreeAdaptHandler n _ _ _) _ encodeROCache
       (F.adaptorHandler_encodeROCache width n _ _ _ _), PMF.bind_map]
   refine PMF.bind_apply_mono_on_support _ true fun ⟨⟨msg, ps, sig⟩, cache⟩ _ => ?_
-  by_cases hext : (ofBits (F.schnorrExtractWit (description n) ps sig) :
-      ZMod (F.order (description n))) = tStar
-  · simp only [Function.comp_apply, hext, decide_true, PMF.pure_apply, ↓reduceIte, PMF.coe_le_one]
-  · simp only [Function.comp_apply, hext, decide_false, PMF.pure_apply, Bool.true_eq_false,
-      ↓reduceIte, nonpos_iff_eq_zero, PMF.apply_eq_zero_iff]
+  dsimp only [Function.comp_apply]
+  set sigCanon := encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode sig)
+  by_cases hext : (ofBits ((F.schnorrExtractWit d ps sigCanon).getD []) : ZMod (F.order d)) =
+      (tStar : ZMod (F.order d))
+  · simp only [hext, decide_true, PMF.pure_apply, ↓reduceIte, PMF.coe_le_one]
+  · simp only [hext, decide_false, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte,
+      nonpos_iff_eq_zero, PMF.apply_eq_zero_iff]
     intro hwin
     supp_cases hwin with ⟨⟨preOk, cache₁⟩, hpre, ⟨sigOk, cache₂⟩, hsig, heq⟩
     simp only [eq_comm (a := true), Bool.and_eq_true, decide_eq_true_eq] at heq
     rcases heq with ⟨⟨rfl, rfl⟩, hR⟩
-    exact hext (F.ofBits_schnorrExtractWit_eq_of_verify _ _ _ _ _ _ _ _ _ _ hpre hsig hR)
+    have hres := F.schnorrExtractWit_eq_some_of_verify d (width n) (α • F.generator d)
+      (tStar : ZMod (F.order d)) msg ps sigCanon cache cache₁ cache₂ hpre
+      (by simpa only [schnorrROMVerify, sigCanon, Decoder.decode_enc] using hsig)
+      (by simp only [sigCanon, Decoder.decode_enc])
+      (by simpa only [sigCanon, Decoder.decode_enc] using hR)
+    exact hext (by simp only [hres, Option.getD_some, encScalar, Function.Embedding.coeFn_mk,
+      encNat_apply, ofBits_bits, ZMod.natCast_zmod_val])
 
 /-- **Hardness of witness-free committed adaptation under `PrimeOrderGroupFamily.DiscreteLog`**:
-given a random challenge statement `stmtStar = F.encode d (tStar • g)`, every uniform oracle-PPT
-adversary with adaptive `Sign`, arbitrary-statement `PreSign`, and `Hash` access wins
-`witnessFreeAdaptGame` — producing a valid `(ps, sig)` pair with `sig.R = F.add (d, ps.R, stmtStar)`
-— with negligible probability. This does not prove Aumayr et al.'s `aWitExt` (EUROCRYPT 2021,
-Def. 6), which remains open (tracked in `#5293` and `#640`). -/
+given a random nonzero challenge statement `stmtStar = F.encode d ((tStar : ZMod q) • g)` and
+nonzero signing key `(pk, sk) ← nonzeroSigKeyGen`, every uniform oracle-PPT adversary with adaptive
+`Sign`, arbitrary-statement `PreSign`, and `Hash` access wins `witnessFreeAdaptGame` (producing a
+valid `(ps, sig)` pair with `sig.R = F.add (d, ps.R, stmtStar)`) with negligible probability. This
+does not prove Aumayr et al.'s `aWitExt` (EUROCRYPT 2021, Def. 6), which remains open (tracked in
+`#5293` and `#640`). -/
 theorem DiscreteLog.witnessFreeAdapt_schnorrAdaptor {description : ℕ → F.Desc}
     (hDL : F.DiscreteLog fun n => PMF.pure (description n))
     {width : ℕ → ℕ} (hwidth : ComputableInPolyTime width encUnary encUnary)

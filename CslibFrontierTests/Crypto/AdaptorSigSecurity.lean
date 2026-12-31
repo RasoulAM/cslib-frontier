@@ -7,10 +7,14 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Computational.AdaptorSig.Concrete
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
+import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.NormNum.Prime
@@ -60,15 +64,16 @@ private def sHat23 : List Bool := schnorrGroups.schnorrRespondBits (d23, sk23, r
 private def ps23 : List Bool := encProd encBits encBits (R23, sHat23)
 private def sig23 : List Bool := schnorrGroups.schnorrAdapt d23 ps23 t23
 
--- Positive: pre-verification, adaptation verification, and witness extraction.
+-- Positive: pre-verification, adaptation verification, and commitment-bound witness extraction.
 example :
     schnorrGroups.schnorrSigVerifyBits (d23, pk23, [true], (R23, sHat23), c23) = true ∧
       schnorrGroups.schnorrSigVerifyBits (d23, pk23, [true],
         (Decoder.bits.pair Decoder.bits).decode sig23, c23) = true ∧
-      schnorrGroups.schnorrExtractWit d23 ps23 sig23 = t23 := by
+      schnorrGroups.schnorrExtractWit d23 ps23 sig23 = some t23 := by
   decide
 
--- Non-canonical response word `s + 11` in `sig23`: extraction still recovers exact witness `t23`.
+-- Non-canonical response word `s + 11` in canonically framed `sig23`: extraction still recovers
+-- `some t23` because the commitments satisfy `sig23NonCanon.R = R23 + t23 • g`.
 private def sig23NonCanon : List Bool :=
   let tz := (Decoder.bits.pair Decoder.bits).decode sig23
   encProd encBits encBits (tz.1, (ofBits tz.2 + 11).bits)
@@ -78,12 +83,12 @@ example :
         (Decoder.bits.pair Decoder.bits).decode sig23 ∧
       schnorrGroups.schnorrSigVerifyBits (d23, pk23, [true],
         (Decoder.bits.pair Decoder.bits).decode sig23NonCanon, c23) = true ∧
-      schnorrGroups.schnorrExtractWit d23 ps23 sig23NonCanon = t23 := by
+      schnorrGroups.schnorrExtractWit d23 ps23 sig23NonCanon = some t23 := by
   decide
 
 -- Negative boundaries: wrong witness produces a valid signature for a different statement (`2 • g`,
--- not `T23 = 5 • g`), wrong response fails signature verification, and tampered commitment fails
--- both verification and the extraction precondition (`sigR ≠ R + T23`).
+-- not `T23 = 5 • g`), wrong response fails both signature verification and commitment-bound
+-- extraction, and tampered commitment fails verification, extraction, and the commitment relation.
 private def badWitSig23 : List Bool := schnorrGroups.schnorrAdapt d23 ps23 (2 : ℕ).bits
 private def badRespSig23 : List Bool :=
   encProd encBits encBits (((Decoder.bits.pair Decoder.bits).decode sig23).1, (9 : ℕ).bits)
@@ -94,12 +99,31 @@ private def tamperedSig23 : List Bool :=
 example :
     ((Decoder.bits.pair Decoder.bits).decode badWitSig23).1 ≠
         schnorrGroups.add (d23, R23, T23) ∧
+      schnorrGroups.schnorrExtractWit d23 ps23 badWitSig23 = some (2 : ℕ).bits ∧
       schnorrGroups.schnorrSigVerifyBits (d23, pk23, [true],
         (Decoder.bits.pair Decoder.bits).decode badRespSig23, c23) = false ∧
+      schnorrGroups.schnorrExtractWit d23 ps23 badRespSig23 = none ∧
       schnorrGroups.schnorrSigVerifyBits (d23, pk23, [true],
         (Decoder.bits.pair Decoder.bits).decode tamperedSig23, c23) = false ∧
+      schnorrGroups.schnorrExtractWit d23 ps23 tamperedSig23 = none ∧
       ((Decoder.bits.pair Decoder.bits).decode tamperedSig23).1 ≠
         schnorrGroups.add (d23, R23, T23) := by
+  decide
+
+-- Concrete validation guards on `d23`: `schnorrAdapt` rejects zero, trailing-false, and unreduced
+-- witnesses as well as unframed pre-signatures, while `schnorrExtractWit` rejects equal-scalar
+-- pairs (same or distinct commitments), commitment-mismatched pairs, and unframed inputs.
+example :
+    schnorrGroups.schnorrAdapt d23 ps23 [] = [] ∧
+      schnorrGroups.schnorrAdapt d23 ps23 [false] = [] ∧
+      schnorrGroups.schnorrAdapt d23 ps23 [true, false] = [] ∧
+      schnorrGroups.schnorrAdapt d23 ps23 (16 : ℕ).bits = [] ∧
+      schnorrGroups.schnorrAdapt d23 [] t23 = [] ∧
+      schnorrGroups.schnorrExtractWit d23 ps23 ps23 = none ∧
+      schnorrGroups.schnorrExtractWit d23 ps23
+        (encProd encBits encBits (T23, sHat23)) = none ∧
+      schnorrGroups.schnorrExtractWit d23 [] sig23 = none ∧
+      schnorrGroups.schnorrExtractWit d23 ps23 [] = none := by
   decide
 
 /-! ### 2. Adaptive uniform strict oracle-PPT adversary instantiations -/
@@ -206,64 +230,60 @@ private theorem enc_d23_sig_length_le (R s : ℕ) (hR : R < 23) (hs : s < 11) :
 private theorem preSignBreaker_wins_d23 (n : ℕ) :
     Game.succProbability
       (schnorrGroups.witnessFreeAdaptGame n d23 4 (d23PreSignBreaker n)) = 1 := by
-  suffices hsupp :
-      ∀ b ∈ (schnorrGroups.witnessFreeAdaptGame n d23 4 (d23PreSignBreaker n)).support,
-      b = true by
-    have hf0 : (schnorrGroups.witnessFreeAdaptGame n d23 4 (d23PreSignBreaker n)) false = 0 :=
-      not_not.mp ((PMF.mem_support_iff _ false).not.mp fun hf =>
-        Bool.false_ne_true (hsupp false hf))
-    have hsum := (schnorrGroups.witnessFreeAdaptGame n d23 4 (d23PreSignBreaker n)).tsum_coe
-    simp only [tsum_fintype, Fintype.sum_bool, hf0, add_zero] at hsum
-    rw [Game.succProbability, hsum, ENNReal.toNNReal_one]
-  intro b hb
-  simp only [witnessFreeAdaptGame, eval_schnorrSigKeyGen, d23PreSignBreaker,
-    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
-    PMF.mem_support_bind_iff, PMF.mem_support_map_iff, PMF.mem_support_pure_iff] at hb
-  obtain ⟨tStar, -, ⟨_, ⟨α, -, rfl⟩, ⟨⟨msg, ps, sig⟩, cache⟩, hforger, ⟨preOk, cache₁⟩,
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  simp only [witnessFreeAdaptGame, d23PreSignBreaker, PMF.monad_bind_eq_bind,
+    PMF.monad_pure_eq_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hb
+  obtain ⟨tStar, -, ⟨⟨pk, sk⟩, hkeys, ⟨⟨msg, ps, sig⟩, cache⟩, hforger, ⟨preOk, cache₁⟩,
     hpre, ⟨sigOk, cache₂⟩, hsig, rfl⟩⟩ := hb
+  obtain ⟨α, -, rfl, rfl⟩ := schnorrGroups.mem_support_eval_nonzeroSigKeyGen n d23 hkeys
+  have hstmtNe : schnorrGroups.encode d23
+      ((tStar : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23) ≠
+      schnorrGroups.encode d23 0 :=
+    (schnorrGroups.encode_injective d23).ne fun h0 =>
+      tStar.ne_zero (schnorrGroups.smul_generator_injective d23 (by simpa using h0))
   dsimp only at hpre hsig ⊢
   supp_cases hforger [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
     ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, witnessFreeAdaptHandler,
     Decoder.decode_enc] with
     ⟨⟨ps0, c0⟩, ⟨⟨psRaw, cRaw⟩, hpsRaw, hTakeEq⟩, ⟨⟨hMsg, hPs, hSig⟩, hCache⟩⟩
-  dsimp only [Prod.map_apply, id_eq] at hTakeEq
-  rcases Prod.mk.inj hTakeEq with ⟨hTakePs, hTakeC⟩
-  have htake : psRaw.take 128 = psRaw := by
-    supp_cases hpsRaw [schnorrPreSign, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+  rcases Prod.mk.inj (by simpa using hTakeEq) with ⟨hTakePs, hTakeC⟩
+  have hpsCanon : encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode psRaw) =
+      psRaw ∧ psRaw.take 128 = psRaw := by
+    have hzero :
+        schnorrGroups.smul (d23, 0, schnorrGroups.encode d23 (schnorrGroups.generator d23)) =
+        schnorrGroups.encode d23 0 := by
+      rw [schnorrGroups.smul_encode, Nat.cast_zero, zero_smul]
+    simp only [schnorrPreSign, hzero, beq_false_of_ne hstmtNe, Bool.false_eq_true, ↓reduceIte]
+      at hpsRaw
+    supp_cases hpsRaw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
       ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure] with
       ⟨r, -, ⟨c, c'⟩, -, hPsEq, -⟩
     rw [hPsEq, schnorrGroups.schnorrCommitBits_eq_encode]
-    simp only [PrimeOrderGroupFamily.schnorrRespondBits]
+    simp only [PrimeOrderGroupFamily.schnorrRespondBits, Decoder.decode_enc, true_and]
     have : NeZero (SchnorrGroup.Desc.modulus d23) := ⟨by decide⟩
     exact List.take_of_length_le
       (enc_d23_sig_length_le _ _ (ZMod.val_lt _) (Nat.mod_lt _ (by decide)))
-  rw [htake] at hTakePs
+  rw [hpsCanon.2] at hTakePs
   rw [← hTakePs] at hPs hSig
   rw [← hTakeC] at hCache
   rw [hMsg, hPs, hCache] at hpre
   rw [hMsg, hSig, findExp23_correct] at hsig
   rw [hPs, hSig, findExp23_correct]
-  have hpreMem : (preOk, cache₁) ∈ (ProbOracleComp.runWith (roWordReply 4)
-      (do
-        let ps' ← schnorrGroups.schnorrPreSign n d23 4 (schnorrGroups.encScalar d23 α)
-          (schnorrGroups.encode d23 (tStar • schnorrGroups.generator d23)) [true]
-        schnorrGroups.schnorrPreVerify d23 4
-          (schnorrGroups.encode d23 (α • schnorrGroups.generator d23))
-          (schnorrGroups.encode d23 (tStar • schnorrGroups.generator d23)) [true] ps')
-        []).support := by
-    rw [ProbOracleComp.runWith_bind, PMF.mem_support_bind_iff]
-    exact ⟨(psRaw, cRaw), hpsRaw, hpre⟩
   have hpreTrue : preOk = true := schnorrGroups.preVerify_schnorrPreSign_roOracle n d23 4 α
-    (schnorrGroups.encode d23 (tStar • schnorrGroups.generator d23)) [true] [] (preOk, cache₁)
-    hpreMem
+    hstmtNe [true] [] (preOk, cache₁) (by
+      rw [ProbOracleComp.runWith_bind, PMF.mem_support_bind_iff]
+      exact ⟨(psRaw, cRaw), hpsRaw, hpre⟩)
   rw [hpreTrue] at hpre
-  have htEq : tStar.val.bits = schnorrGroups.encScalar d23 tStar := rfl
-  rw [htEq] at hsig
-  have hsigEq := schnorrGroups.schnorrROMVerify_schnorrAdapt_of_preVerify d23 4
-    (α • schnorrGroups.generator d23) tStar [true] psRaw cRaw cache₁ hpre
-  rw [hsigEq, PMF.mem_support_pure_iff] at hsig
+  have htEq : (tStar : ZMod (schnorrGroups.order d23)).val.bits =
+      schnorrGroups.encScalar d23 (tStar : ZMod (schnorrGroups.order d23)) := rfl
+  have htNeNil : schnorrGroups.encScalar d23 (tStar : ZMod (schnorrGroups.order d23)) ≠ [] :=
+    fun h0 => tStar.ne_zero ((ZMod.val_eq_zero _).mp (Nat.bits_eq_nil.mp h0))
+  rw [htEq, schnorrGroups.schnorrROMVerify_schnorrAdapt_of_preVerify d23 4
+    (α • schnorrGroups.generator d23) (tStar : ZMod (schnorrGroups.order d23))
+    [true] psRaw cRaw cache₁ hpre, PMF.mem_support_pure_iff] at hsig
   rcases Prod.mk.inj hsig with ⟨hSigOk, _⟩
-  rw [hpreTrue, hSigOk, htEq, schnorrGroups.decode_schnorrAdapt,
+  rw [hpreTrue, hSigOk, htEq, schnorrGroups.decode_schnorrAdapt d23 psRaw _ hpsCanon.1
+    (schnorrGroups.isScalarWord_encScalar d23 _) htNeNil,
     schnorrGroups.schnorrCommitBits_encScalar]
   simp only [Bool.true_and, decide_true]
 
@@ -431,12 +451,10 @@ example {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control Bool) 
 example :
     Game.succProbability
         (schnorrGroups.witnessFreeAdaptGame 4 d23 3 (fun _ => pure ([], [], []))) ≤
-      (1 / 2 ^ 4 : ℝ≥0) + (1 / schnorrGroups.order d23 : ℝ≥0) + (1 / 2 ^ 3 : ℝ≥0) ∧
-    (1 / 2 ^ 4 : ℝ≥0) + (1 / schnorrGroups.order d23 : ℝ≥0) + (1 / 2 ^ 3 : ℝ≥0) < 1 := by
+      (1 / 2 ^ 3 : ℝ≥0) ∧
+    (1 / 2 ^ 3 : ℝ≥0) < 1 := by
   refine ⟨schnorrGroups.succProbability_witnessFreeAdaptGame_zeroQuery_le
     4 d23 3 (by decide) (fun _ => pure ([], [], [])) (fun _ _ => .pure _ 0), ?_⟩
-  have hord : schnorrGroups.order d23 = 11 := by decide
-  rw [hord]
   norm_num
 
 -- Hoisted existential `ControlProfile` bridge: `B` depends only on `(width, forger)` (before
@@ -474,10 +492,20 @@ example :
     Game.IndistinguishableWithin
       (schnorrGroups.adaptorUnlinkRealGame d23 (ROMSignature.oracle (BitString 3)) 3 5 [] [true])
       (schnorrGroups.adaptorUnlinkIdealGame d23 (ROMSignature.oracle (BitString 3)) 3 [] [true])
-      (fun _ (_ : Unit) _ => True) (fun n _ => (2 / 2 ^ n : ℝ≥0)) ∧
-    (2 / 2 ^ 3 : ℝ≥0) < 1 :=
-  ⟨schnorrGroups.adaptorUnlink_indistinguishableWithin d23 (ROMSignature.oracle (BitString 3))
-    3 5 [] [true] _, by norm_num⟩
+      (fun _ (_ : Unit) _ => True)
+      (fun n _ => ((schnorrGroups.order d23 : ℝ≥0)⁻¹ + 2 / 2 ^ n : ℝ≥0)) ∧
+    ((schnorrGroups.order d23 : ℝ≥0)⁻¹ + 2 / 2 ^ 3 : ℝ≥0) < 1 := by
+  have hord : schnorrGroups.order d23 = 11 := by decide
+  have ht5 : (5 : ZMod (schnorrGroups.order d23)) ≠ 0 := by
+    have hnd : ¬ schnorrGroups.order d23 ∣ 5 := by
+      rw [hord]
+      decide
+    intro h
+    exact hnd ((ZMod.natCast_eq_zero_iff 5 (schnorrGroups.order d23)).mp h)
+  refine ⟨schnorrGroups.adaptorUnlink_indistinguishableWithin d23
+    (ROMSignature.oracle (BitString 3)) 3 5 ht5 [] [true] _, ?_⟩
+  rw [hord]
+  norm_num
 
 example :
     ¬ Game.IndistinguishableWithin
@@ -502,5 +530,101 @@ example :
       (schnorrGroups.adaptorPreVerifyAdaptFailureGame d23 3 (3 • schnorrGroups.generator d23) 5)
       (fun _ (_ : Unit) _ => True) (fun _ _ => 0) :=
   schnorrGroups.adaptorPreVerifyAdapt_succWithin d23 3 (3 • schnorrGroups.generator d23) 5 _
+
+/-! ### 5. Universal soundness regression checks -/
+
+-- Nonzero nonce in `schnorrPreSign`: for every group family, parameters, key, non-identity
+-- statement, message, and oracle reply, `schnorrPreSign` never emits commitment `F.encode d 0`.
+example (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ)
+    (sk : ZMod (F.order d)) {stmt : List Bool} (hstmt : stmt ≠ F.encode d 0)
+    (msg cBits : List Bool) (sWord : List Bool) :
+    (encProd encBits encBits (F.encode d 0, sWord), ()) ∉
+      (ProbOracleComp.runWith
+        (fun (_ : Unit × List Bool) (_ : Unit) => PMF.pure (cBits, ()))
+        (F.schnorrPreSign n d m (F.encScalar d sk) stmt msg) ()).support := by
+  have hzero : F.smul (d, 0, F.encode d (F.generator d)) = F.encode d 0 := by
+    rw [F.smul_encode, Nat.cast_zero, zero_smul]
+  intro hmem
+  simp only [schnorrPreSign, hzero, beq_false_of_ne hstmt, Bool.false_eq_true, ↓reduceIte] at hmem
+  supp_cases hmem [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+    ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure] with
+    ⟨⟨r, _⟩, ⟨r', hr', hreq⟩, ⟨_, _, hpair⟩⟩
+  rcases Prod.mk.inj hreq with ⟨rfl, _⟩
+  have hR : F.schnorrCommitBits (d, (r' % F.order d).bits) = F.encode d 0 :=
+    (Prod.mk.inj ((encProd encBits encBits).injective hpair)).1.symm
+  rw [F.schnorrCommitBits_eq_encode, ofBits_bits, ZMod.natCast_mod] at hR
+  exact F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hr'
+    (F.smul_generator_injective d (by simpa using F.encode_injective d hR))
+
+-- Identity statement rejection: for every group family, `schnorrPreSign` on `F.encode d 0` returns
+-- `pure []` (never a canonically framed pair) and `schnorrPreVerify` on `F.encode d 0` returns
+-- `pure false`.
+example (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ)
+    (sk pk msg ps cBits : List Bool) :
+    ProbOracleComp.runWith (fun (_ : Unit × List Bool) (_ : Unit) => PMF.pure (cBits, ()))
+        (F.schnorrPreSign n d m sk (F.encode d 0) msg) () = PMF.pure ([], ()) ∧
+      ProbOracleComp.runWith (fun (_ : Unit × List Bool) (_ : Unit) => PMF.pure (cBits, ()))
+        (F.schnorrPreVerify d m pk (F.encode d 0) msg ps) () = PMF.pure (false, ()) := by
+  have hzero : F.smul (d, 0, F.encode d (F.generator d)) = F.encode d 0 := by
+    rw [F.smul_encode, Nat.cast_zero, zero_smul]
+  constructor
+  · simp [schnorrPreSign, hzero]
+  · simp [schnorrPreVerify, hzero]
+
+-- Degenerate 0-query constant forger outputting `(encode 0, [])` wins `witnessFreeAdaptGame` with
+-- exact probability `0` for every group family `F` and every `(n, d, m)`.
+example (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ) :
+    let zeroPair := encProd encBits encBits (F.encode d 0, [])
+    let forger : F.Desc × List Bool × List Bool →
+        FunctionOracleComp AdaptorOp (List Bool × List Bool × List Bool) :=
+      fun _ => pure ([], zeroPair, zeroPair)
+    Game.succProbability (F.witnessFreeAdaptGame n d m forger) = 0 := by
+  intro zeroPair forger
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [witnessFreeAdaptGame, forger, ProbOracleComp.runWith_pure, PMF.pure_bind] with
+    ⟨tStar, -, _, -, _, -, _, -, rfl⟩
+  have hdec : (Decoder.bits.pair Decoder.bits).decode zeroPair = (F.encode d 0, []) :=
+    (Decoder.bits.pair Decoder.bits).decode_enc _
+  have hR : ((Decoder.bits.pair Decoder.bits).decode zeroPair).1 ≠
+      F.add (d, ((Decoder.bits.pair Decoder.bits).decode zeroPair).1,
+        F.encode d ((tStar : ZMod (F.order d)) • F.generator d)) := by
+    rw [hdec, F.add_encode, zero_add]
+    exact fun h => tStar.ne_zero (F.smul_generator_injective d
+      (by simpa [zero_smul] using (F.encode_injective d h).symm))
+  simp [hR]
+
+-- Universal `schnorrAdapt` and `schnorrExtractWit` guards: `schnorrAdapt` rejects `[]` (never a
+-- no-op on any canonically framed pre-signature) and unframed inputs, while `schnorrExtractWit`
+-- rejects equal-scalar pairs and any commitment-mismatched pair with `none`.
+example (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (R₁ R₂ : F.Carrier d) (s₁ s₂ : ZMod (F.order d))
+    (hMis : R₂ ≠ R₁ + (s₂ - s₁) • F.generator d) :
+    let ps := encProd encBits encBits (F.encode d R₁, F.encScalar d s₁)
+    let sigEq := encProd encBits encBits (F.encode d R₂, F.encScalar d s₁)
+    let sigMis := encProd encBits encBits (F.encode d R₂, F.encScalar d s₂)
+    F.schnorrAdapt d ps [] = [] ∧
+      F.schnorrAdapt d ps [] ≠ ps ∧
+      F.schnorrExtractWit d ps sigEq = none ∧
+      F.schnorrExtractWit d ps sigMis = none := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  intro ps sigEq sigMis
+  have hne : ([] : List Bool) ≠ ps := by
+    intro h
+    have hlen := congrArg List.length h
+    simp [ps, encProd_apply, encBits_apply, delimit] at hlen
+  refine ⟨by simp [schnorrAdapt], by simpa [schnorrAdapt] using hne, ?_, ?_⟩
+  · have hlt : s₁.val < F.order d := ZMod.val_lt s₁
+    simp only [schnorrExtractWit, ps, sigEq, Decoder.decode_enc, encScalar,
+      Function.Embedding.coeFn_mk, encNat_apply, ofBits_bits, Nat.mod_eq_of_lt hlt,
+      Nat.add_sub_of_le hlt.le, Nat.mod_self, bne_self_eq_false, Bool.and_false, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte]
+  · simp only [schnorrExtractWit, ps, sigMis, Decoder.decode_enc, encScalar,
+      Function.Embedding.coeFn_mk, encNat_apply, ofBits_bits, beq_self_eq_true, Bool.true_and,
+      ite_eq_right_iff, reduceCtorEq, imp_false, Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq]
+    rintro ⟨_, hcomm⟩
+    rw [F.schnorrCommitBits_eq_encode, ofBits_bits, ZMod.natCast_mod, Nat.cast_add,
+      ZMod.natCast_sub_mod_eq_neg, ← sub_eq_add_neg, ZMod.natCast_zmod_val, ZMod.natCast_zmod_val,
+      F.add_encode] at hcomm
+    exact hMis (F.encode_injective d hcomm).symm
 
 end CslibFrontierTests.Crypto.AdaptorSigSecurity
