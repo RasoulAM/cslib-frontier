@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Protocols.Handshake.NoiseCompiler.Efficiency
 import CslibFrontier.Crypto.Protocols.Handshake.PQXDH.Efficiency
 import CslibFrontier.Crypto.Protocols.Handshake.PQXDH.Spec
-import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.RealizePPT
@@ -148,15 +147,44 @@ theorem noise_nk_unauth_concrete :
     out1 = out2 ∧ (out1.respSession.map CompiledSession.peerStatic = some none) :=
   ⟨rfl, rfl⟩
 
+private def testNoiseXXZMod6Scheme :
+    NoiseXXScheme (ZMod 6) 6 Bool Bool (ZMod 6 × Bool) Bool where
+  g := 1
+  initChainingKey := false
+  initHash := false
+  mixHashOp h bs := xor h (decide (bs.headD 0 = 1))
+  hkdf2 ck dh := (xor ck (decide (dh = 1)), ck)
+  splitOp ck := (ck, !ck)
+  aeadStatic :=
+    { encrypt := fun k pt ad n =>
+        (pt + (if k then 1 else 0) + (if ad then 2 else 0) + (if n = 1 then 4 else 0), ad)
+      decrypt := fun k ct ad n =>
+        if ct.2 = ad then
+          some (ct.1 - (if k then 1 else 0) - (if ad then 2 else 0) - (if n = 1 then 4 else 0))
+        else none }
+  aeadEmpty :=
+    { encrypt := fun k _ ad n => xor k (xor (decide (n = 1)) ad)
+      decrypt := fun k ct ad n =>
+        if ct = xor k (xor (decide (n = 1)) ad) then some () else none }
+  encodeGroup x := [⟨x.val, lt_trans x.val_lt (by decide)⟩]
+  encodeCTStatic c := [⟨c.1.val, lt_trans c.1.val_lt (by decide)⟩, if c.2 then 1 else 0]
+  encodeCTEmpty c := [if c then 1 else 0]
+
+private def testNoiseZMod6Scheme :
+    NoiseCompilerScheme (ZMod 6) 6 Bool Bool Bool (ZMod 6 × Bool) Bool :=
+  { NoiseCompilerScheme.ofNoiseXXScheme testNoiseXXZMod6Scheme with
+    hkdf3 := fun ck psk => (xor ck psk, psk, ck)
+    encodeDigest := fun d => [if d then 1 else 0] }
+
 theorem noise_omitted_mixHash_interactive_concrete :
-    let SNoMix : NoiseCompilerScheme (ZMod 7) 7 Bool Bool Bool (ZMod 7 × Bool) Bool :=
-      { testNoiseScheme with mixHashOp := fun h _ => h }
+    let SNoMix : NoiseCompilerScheme (ZMod 6) 6 Bool Bool Bool (ZMod 6 × Bool) Bool :=
+      { testNoiseZMod6Scheme with mixHashOp := fun h _ => h }
     let f1 : MessagePattern := ⟨.initiator, [.e]⟩
     let f2 : MessagePattern := ⟨.responder, [.e, .ee, .s, .es]⟩
     let f3 : MessagePattern := ⟨.initiator, [.s, .se]⟩
-    let ksI₀ : PartyKeyState (ZMod 7) 7 := ⟨3, 1, none, none⟩
-    let ksR₀ : PartyKeyState (ZMod 7) 7 := ⟨0, 0, none, none⟩
-    let m₁' : CompiledMessage (ZMod 7) (ZMod 7 × Bool) Bool := ⟨[.ephemeral 2], none⟩
+    let ksI₀ : PartyKeyState (ZMod 6) 6 := ⟨1, 1, none, none⟩
+    let ksR₀ : PartyKeyState (ZMod 6) 6 := ⟨2, 2, none, none⟩
+    let m₁' : CompiledMessage (ZMod 6) (ZMod 6 × Bool) Bool := ⟨[.ephemeral 4], none⟩
     let noMixAccepts : Bool :=
       match SNoMix.writeMessage false false f1 ksI₀ SNoMix.initState,
             SNoMix.readMessage false false f1 ksR₀ SNoMix.initState m₁' with
@@ -170,7 +198,7 @@ theorem noise_omitted_mixHash_interactive_concrete :
               match SNoMix.readMessage false false f3 ksR₁ stR₂ m₃ with
               | some (_, stR₃) =>
                 let m1Ne : Bool := match m₁.wireTokens with
-                  | [.ephemeral pk] => decide (pk ≠ (2 : ZMod 7))
+                  | [.ephemeral pk] => decide (pk ≠ (4 : ZMod 6))
                   | _ => false
                 m1Ne &&
                   decide (stI₃.core.handshakeHash = stR₃.core.handshakeHash ∧
@@ -181,15 +209,228 @@ theorem noise_omitted_mixHash_interactive_concrete :
         | none => false
       | _, _ => false
     let realRejects : Bool :=
-      match testNoiseScheme.writeMessage false false f1 ksI₀ testNoiseScheme.initState,
-            testNoiseScheme.readMessage false false f1 ksR₀ testNoiseScheme.initState m₁' with
+      match testNoiseZMod6Scheme.writeMessage false false f1 ksI₀ testNoiseZMod6Scheme.initState,
+            testNoiseZMod6Scheme.readMessage false false f1 ksR₀ testNoiseZMod6Scheme.initState
+              m₁' with
       | some (_, stI₁), some (ksR₁, stR₁) =>
-        match testNoiseScheme.writeMessage false false f2 ksR₁ stR₁ with
-        | some (m₂, _) => (testNoiseScheme.readMessage false false f2 ksI₀ stI₁ m₂).isNone
+        match testNoiseZMod6Scheme.writeMessage false false f2 ksR₁ stR₁ with
+        | some (m₂, _) => (testNoiseZMod6Scheme.readMessage false false f2 ksI₀ stI₁ m₂).isNone
         | none => false
       | _, _ => false
     noMixAccepts = true ∧ realRejects = true := by
   decide
+
+/-- Positive and negative discriminating regression tests for `NoiseXXScheme` zero peer-key and
+zero DH-output validation (Noise Rev. 34 Section 4.1, RFC 7748 Section 6.1):
+1. `resp1` rejects zero ephemeral `⟨0⟩`, zero local scalars `sR = 0` or `eR = 0` on nonzero
+   `msg₁`, and zero `ee`/`es` (cofactor-torsion points in `ZMod 6`).
+2. `init2` rejects `msg₂.ephemeral = 0`, `eI • g = 0`, zero `ee` (torsion), decrypted `sRPub = 0`,
+   zero `es` (torsion), `sI • g = 0`, and zero `se` even when `ee ≠ 0` and `es ≠ 0` (`sI = 3`,
+   `eI = 1`, `msg₂.ephemeral = 2`, `sRPub = 2` in `ZMod 6`).
+3. `resp2` rejects decrypted `sIPub = 0` and zero `se` (torsion `sIPub = 3`, `eR = 2` in `ZMod 6`).
+4. Valid nonzero runs succeed on both `ZMod 7` (`sI = 2`, `sR = 3`, `eI = 4`, `eR = 5`) and
+   `ZMod 6` (`sI = 1`, `sR = 2`, `eI = 1`, `eR = 2`) with matching peer static keys, handshake
+   hashes, and transport keys. -/
+theorem noiseXX_zero_key_and_dh_validation_regression :
+    let S7 := testNoiseXXScheme
+    let S6 := testNoiseXXZMod6Scheme
+    (∀ sR eR : ZMod 7, S7.resp1 sR eR ⟨0⟩ = none) ∧
+    (S7.resp1 0 4 ⟨2⟩ = none ∧ S7.resp1 2 0 ⟨2⟩ = none) ∧
+    (S6.resp1 2 2 ⟨3⟩ = none) ∧
+    (S6.resp1 1 2 ⟨3⟩ = none) ∧
+    (S6.resp1 2 1 ⟨3⟩ = none) ∧
+    (let (_, st₁) := S7.init1 2
+     let st₂ := S7.mixHash st₁ (S7.encodeGroup 0)
+     let (st₃, kEE0) := S7.mixKey st₂ 0
+     let encSR0 := S7.aeadStatic.encrypt kEE0 0 st₃.handshakeHash 0
+     let st₄ := S7.mixHash st₃ (S7.encodeCTStatic encSR0)
+     let (st₅, kES0) := S7.mixKey st₄ 0
+     let encP₂ := S7.aeadEmpty.encrypt kES0 () st₅.handshakeHash 0
+     S7.init2 3 2 st₁ ⟨0, encSR0, encP₂⟩ = none) ∧
+    (let (_, st₁) := S7.init1 0
+     let st₂ := S7.mixHash st₁ (S7.encodeGroup 4)
+     let (st₃, kEE0) := S7.mixKey st₂ 0
+     let encSR := S7.aeadStatic.encrypt kEE0 3 st₃.handshakeHash 0
+     let st₄ := S7.mixHash st₃ (S7.encodeCTStatic encSR)
+     let (st₅, kES0) := S7.mixKey st₄ 0
+     let encP₂ := S7.aeadEmpty.encrypt kES0 () st₅.handshakeHash 0
+     S7.init2 3 0 st₁ ⟨4, encSR, encP₂⟩ = none) ∧
+    (let (_, st₁) := S7.init1 2
+     let st₂ := S7.mixHash st₁ (S7.encodeGroup 4)
+     let (st₃, kEE) := S7.mixKey st₂ ((2 : ZMod 7) • (4 : ZMod 7))
+     let encSR0 := S7.aeadStatic.encrypt kEE 0 st₃.handshakeHash 0
+     let st₄ := S7.mixHash st₃ (S7.encodeCTStatic encSR0)
+     let (st₅, kES0) := S7.mixKey st₄ 0
+     let encP₂ := S7.aeadEmpty.encrypt kES0 () st₅.handshakeHash 0
+     S7.init2 3 2 st₁ ⟨4, encSR0, encP₂⟩ = none) ∧
+    (let (_, st₁) := S7.init1 2
+     let st₂ := S7.mixHash st₁ (S7.encodeGroup 4)
+     let (st₃, kEE) := S7.mixKey st₂ ((2 : ZMod 7) • (4 : ZMod 7))
+     let encSR := S7.aeadStatic.encrypt kEE 3 st₃.handshakeHash 0
+     let st₄ := S7.mixHash st₃ (S7.encodeCTStatic encSR)
+     let (st₅, kES) := S7.mixKey st₄ ((2 : ZMod 7) • (3 : ZMod 7))
+     let encP₂ := S7.aeadEmpty.encrypt kES () st₅.handshakeHash 0
+     S7.init2 0 2 st₁ ⟨4, encSR, encP₂⟩ = none) ∧
+    (let (_, st₁) := S6.init1 2
+     let st₂ := S6.mixHash st₁ (S6.encodeGroup 3)
+     let (st₃, kEE0) := S6.mixKey st₂ 0
+     let encSR := S6.aeadStatic.encrypt kEE0 2 st₃.handshakeHash 0
+     let st₄ := S6.mixHash st₃ (S6.encodeCTStatic encSR)
+     let (st₅, kES) := S6.mixKey st₄ ((2 : ZMod 6) • (2 : ZMod 6))
+     let encP₂ := S6.aeadEmpty.encrypt kES () st₅.handshakeHash 0
+     S6.init2 1 2 st₁ ⟨3, encSR, encP₂⟩ = none) ∧
+    (let (_, st₁) := S6.init1 2
+     let st₂ := S6.mixHash st₁ (S6.encodeGroup 2)
+     let (st₃, kEE) := S6.mixKey st₂ ((2 : ZMod 6) • (2 : ZMod 6))
+     let encSR := S6.aeadStatic.encrypt kEE 3 st₃.handshakeHash 0
+     let st₄ := S6.mixHash st₃ (S6.encodeCTStatic encSR)
+     let (st₅, kES0) := S6.mixKey st₄ 0
+     let encP₂ := S6.aeadEmpty.encrypt kES0 () st₅.handshakeHash 0
+     S6.init2 1 2 st₁ ⟨2, encSR, encP₂⟩ = none) ∧
+    (let (_, st₁) := S6.init1 1
+     let st₂ := S6.mixHash st₁ (S6.encodeGroup 2)
+     let (st₃, kEE) := S6.mixKey st₂ ((1 : ZMod 6) • (2 : ZMod 6))
+     let encSR := S6.aeadStatic.encrypt kEE 2 st₃.handshakeHash 0
+     let st₄ := S6.mixHash st₃ (S6.encodeCTStatic encSR)
+     let (st₅, kES) := S6.mixKey st₄ ((1 : ZMod 6) • (2 : ZMod 6))
+     let encP₂ := S6.aeadEmpty.encrypt kES () st₅.handshakeHash 0
+     S6.init2 3 1 st₁ ⟨2, encSR, encP₂⟩ = none) ∧
+    (let st₆ : NoiseSymmetricState Bool Bool := ⟨false, true⟩
+     let ctSI0 := S7.aeadStatic.encrypt true 0 st₆.handshakeHash 1
+     let st₇ := S7.mixHash st₆ (S7.encodeCTStatic ctSI0)
+     let (st₈, kSE0) := S7.mixKey st₇ 0
+     let ctP₃ := S7.aeadEmpty.encrypt kSE0 () st₈.handshakeHash 0
+     S7.resp2 4 true st₆ ⟨ctSI0, ctP₃⟩ = none) ∧
+    (let st₆ : NoiseSymmetricState Bool Bool := ⟨false, true⟩
+     let ctSI3 := S6.aeadStatic.encrypt true 3 st₆.handshakeHash 1
+     let st₇ := S6.mixHash st₆ (S6.encodeCTStatic ctSI3)
+     let (st₈, kSE0) := S6.mixKey st₇ 0
+     let ctP₃ := S6.aeadEmpty.encrypt kSE0 () st₈.handshakeHash 0
+     S6.resp2 2 true st₆ ⟨ctSI3, ctP₃⟩ = none) ∧
+    (∀ sI eI st₁ msg₂ msg₃ sess, S7.init2 sI eI st₁ msg₂ = some (msg₃, sess) →
+      msg₂.ephemeral ≠ 0 ∧ eI • S7.g ≠ 0 ∧ sess.peerStatic ≠ 0) ∧
+    (∀ eR kES st₆ msg₃ sess, S7.resp2 eR kES st₆ msg₃ = some sess →
+      sess.peerStatic ≠ 0 ∧ eR • sess.peerStatic ≠ 0) ∧
+    (let out7 := S7.honestExec 2 3 4 5
+     let out6 := S6.honestExec 1 2 1 2
+     (match out7.initSession, out7.respSession with
+      | some sI, some sR =>
+        decide (sI.peerStatic = (3 : ZMod 7) • S7.g ∧ sR.peerStatic = (2 : ZMod 7) • S7.g ∧
+          sI.handshakeHash = sR.handshakeHash ∧ sI.transportKeys = sR.transportKeys)
+      | _, _ => false) = true ∧
+     (match out6.initSession, out6.respSession with
+      | some sI, some sR =>
+        decide (sI.peerStatic = (2 : ZMod 6) • S6.g ∧ sR.peerStatic = (1 : ZMod 6) • S6.g ∧
+          sI.handshakeHash = sR.handshakeHash ∧ sI.transportKeys = sR.transportKeys)
+      | _, _ => false) = true) := by
+  refine ⟨fun sR eR => testNoiseXXScheme.resp1_eq_none_of_zero sR eR ⟨0⟩ (Or.inl rfl),
+    by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide,
+    fun _ _ _ _ _ _ h =>
+      let ha := testNoiseXXScheme.init2_eq_some_msg2_auth h
+      ⟨ha.1, ha.2.1, ha.2.2.2.1⟩,
+    fun _ _ _ _ _ h => testNoiseXXScheme.resp2_eq_some_ne_zero h,
+    by decide⟩
+
+/-- Positive and negative discriminating regression tests for `NoiseCompilerScheme` zero peer-key
+and zero DH-output validation across `XX`, `IK`, `NK`, and `IKpsk2`:
+1. `readToken` rejects `.ephemeral 0` on `.e` (both non-PSK and PSK), plaintext `.staticPlain 0`
+   and decrypted `rs = 0` on `.s`, and both zero peer keys and nonzero torsion `dh = 0` on
+   `.ee`, `.es`, `.se`, `.ss` for both sender roles.
+2. `writeToken` rejects zero local ephemeral/static keys and zero peer keys / zero DH outputs.
+3. `readMessage` rejects zero-ephemeral `Noise_XX` flight 1 (`-> e`), zero-key `Noise_XX` flight 2
+   (`<- e, ee, s, es`), and zero-key `Noise_IK` flight 1 (`-> e, es, s, ss`).
+4. `runPattern` rejects zero `eI`/`eR`/`sR` across all patterns and zero `sI` on `XX`/`IK`/`IKpsk2`,
+   while `Noise_NK` accepts `sI = 0` when `(sR, eI, eR)` are valid nonzero scalars. -/
+theorem noiseCompiler_zero_key_and_dh_validation_regression :
+    let S7 := testNoiseScheme
+    let S6 := testNoiseZMod6Scheme
+    let ks7 : PartyKeyState (ZMod 7) 7 := ⟨2, 3, some 0, some 0⟩
+    let ks6Tors : PartyKeyState (ZMod 6) 6 := ⟨2, 2, some 3, some 3⟩
+    let st7 := S7.initState
+    let st6 := S6.initState
+    let stKeyed : CompilerSymmetricState Bool Bool := ⟨⟨true, false⟩, some true, 0⟩
+    (∀ isPSK sender psk, S7.readToken isPSK sender psk ks7 st7 [.ephemeral 0] .e = none) ∧
+    (∀ isPSK sender psk, S7.readToken isPSK sender psk ks7 st7 [.staticPlain 0] .s = none) ∧
+    (∀ isPSK sender psk,
+      S7.readToken isPSK sender psk ks7 stKeyed [(S7.encryptAndHashStatic stKeyed 0).1] .s =
+        none) ∧
+    (∀ isPSK sender psk,
+      S7.readToken isPSK sender psk ks7 st7 [] .ee = none ∧
+      S7.readToken isPSK sender psk ks7 st7 [] .es = none ∧
+      S7.readToken isPSK sender psk ks7 st7 [] .se = none ∧
+      S7.readToken isPSK sender psk ks7 st7 [] .ss = none) ∧
+    (∀ isPSK sender psk,
+      S6.readToken isPSK sender psk ks6Tors st6 [] .ee = none ∧
+      S6.readToken isPSK sender psk ks6Tors st6 [] .es = none ∧
+      S6.readToken isPSK sender psk ks6Tors st6 [] .se = none ∧
+      S6.readToken isPSK sender psk ks6Tors st6 [] .ss = none) ∧
+    (S7.writeToken false .responder false ks7 st7 .ee = none ∧
+     S7.writeToken false .responder false ks7 st7 .es = none ∧
+     S7.writeToken false .initiator false ⟨0, 0, some 4, some 5⟩ st7 .e = none ∧
+     S7.writeToken false .initiator false ⟨0, 0, some 4, some 5⟩ st7 .s = none) ∧
+    (let m1XX : MessagePattern := ⟨.initiator, [.e]⟩
+     let pl1 := (S7.encryptAndHashPayload (S7.mixHash st7 (S7.encodeGroup 0))).1
+     S7.readMessage false false m1XX ⟨4, 5, none, none⟩ st7 ⟨[.ephemeral 0], pl1⟩ = none) ∧
+    (let m2XX : MessagePattern := ⟨.responder, [.e, .ee, .s, .es]⟩
+     let stAfterE := S7.mixHash st7 (S7.encodeGroup 0)
+     let stAfterEE := S7.mixKey stAfterE 0
+     let (wtS, stAfterS) := S7.encryptAndHashStatic stAfterEE 0
+     let stAfterES := S7.mixKey stAfterS 0
+     let (pl, _) := S7.encryptAndHashPayload stAfterES
+     S7.readMessage false false m2XX ⟨2, 3, none, none⟩ st7 ⟨[.ephemeral 0, wtS], pl⟩ = none) ∧
+    (let m1IK : MessagePattern := ⟨.initiator, [.e, .es, .s, .ss]⟩
+     let stAfterE := S7.mixHash st7 (S7.encodeGroup 0)
+     let stAfterES := S7.mixKey stAfterE 0
+     let (wtS, stAfterS) := S7.encryptAndHashStatic stAfterES 0
+     let stAfterSS := S7.mixKey stAfterS 0
+     let (pl, _) := S7.encryptAndHashPayload stAfterSS
+     S7.readMessage false false m1IK ⟨4, 5, none, none⟩ st7 ⟨[.ephemeral 0, wtS], pl⟩ = none) ∧
+    ((S7.runPattern noisePatternXX ⟨0, 3, 4, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternXX ⟨2, 0, 4, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternXX ⟨2, 3, 0, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternXX ⟨2, 3, 4, 0, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternIK ⟨0, 3, 4, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternIK ⟨2, 0, 4, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternIK ⟨2, 3, 0, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternIK ⟨2, 3, 4, 0, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternNK ⟨2, 0, 4, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternNK ⟨2, 3, 0, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternNK ⟨2, 3, 4, 0, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternIKpsk2 ⟨0, 3, 4, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternIKpsk2 ⟨2, 0, 4, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternIKpsk2 ⟨2, 3, 0, 5, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternIKpsk2 ⟨2, 3, 4, 0, true⟩).initSession = none ∧
+     (S7.runPattern noisePatternNK ⟨0, 3, 4, 5, true⟩).initSession.isSome = true ∧
+     (S7.runPattern noisePatternNK ⟨0, 3, 4, 5, true⟩).respSession.isSome = true) ∧
+    (HandshakeDHInputs.ofScalars S7.g
+      ⟨((1 : (ZMod 7)ˣ) : ZMod 7), ((ZMod.unitOfCoprime 2 (by decide) : (ZMod 7)ˣ) : ZMod 7),
+       ((ZMod.unitOfCoprime 3 (by decide) : (ZMod 7)ˣ) : ZMod 7),
+       ((ZMod.unitOfCoprime 4 (by decide) : (ZMod 7)ˣ) : ZMod 7), true⟩).AllNonZero := by
+  refine ⟨fun isPSK sender psk => testNoiseScheme.readToken_e_zero isPSK sender psk _ _ [],
+    fun isPSK sender psk => testNoiseScheme.readToken_s_zero isPSK sender psk _ _ _ _ [] rfl,
+    fun isPSK sender psk =>
+      testNoiseScheme.readToken_s_zero isPSK sender psk _ _
+        (testNoiseScheme.encryptAndHashStatic ⟨⟨true, false⟩, some true, 0⟩ 0).2 _ []
+        (by simp [testNoiseScheme, testNoiseXXScheme, NoiseCompilerScheme.ofNoiseXXScheme,
+          encryptAndHashStatic, decryptAndHashStatic]),
+    fun isPSK sender psk => ?_,
+    fun isPSK sender psk => ?_,
+    by decide, by decide, by decide, by decide, by decide,
+    HandshakeDHInputs.allNonZero_ofScalars_units (by decide) 1
+      (ZMod.unitOfCoprime 2 (by decide)) (ZMod.unitOfCoprime 3 (by decide))
+      (ZMod.unitOfCoprime 4 (by decide)) true⟩
+  · cases sender <;>
+      exact ⟨by simp [readToken, testNoiseScheme.checkedMixKey_eq_none_of_zero _ _ 0 (Or.inl rfl)],
+        by simp [readToken, testNoiseScheme.checkedMixKey_eq_none_of_zero _ _ 0 (Or.inl rfl)],
+        by simp [readToken, testNoiseScheme.checkedMixKey_eq_none_of_zero _ _ 0 (Or.inl rfl)],
+        by simp [readToken, testNoiseScheme.checkedMixKey_eq_none_of_zero _ _ 0 (Or.inl rfl)]⟩
+  · have h23 : (2 : ZMod 6) • (3 : ZMod 6) = 0 := by decide
+    have hcmk := testNoiseZMod6Scheme.checkedMixKey_eq_none_of_zero
+      testNoiseZMod6Scheme.initState 2 3 (Or.inr h23)
+    cases sender <;>
+      exact ⟨by simp [readToken, hcmk], by simp [readToken, hcmk],
+        by simp [readToken, hcmk], by simp [readToken, hcmk]⟩
 
 /-- Rev 34 §9.2 pre-message `e` PSK witnesses: `XXfallback+psk0` mixes pre-message `e_i` into
 `ck` before flight 1, `preE-s` initializes a cipher key so flight-1 `s` emits `.staticCipher`
@@ -887,7 +1128,8 @@ theorem schnorrGroups_noiseCompiler_nonvacuity :
           (schnorrFSAdv p) true) ≤
         (schnorrNoiseScheme p).noiseFSBound
           (schnorrGroups.familySampleExp p.secParam p.groupParameters)
-          (1 / 2 ^ p.secParam : ℝ≥0) noisePatternIKpsk2 4 (schnorrFSAdv p)) ∧
+          (1 / 2 ^ p.secParam : ℝ≥0) noisePatternIKpsk2 4 (schnorrFSAdv p) +
+        8 / (schnorrGroups.order p.groupParameters : ℝ≥0)) ∧
     (∀ p : SchnorrParam,
       let samp := schnorrGroups.familySampleExp p.secParam p.groupParameters
       Experiment.advantage
@@ -907,7 +1149,8 @@ theorem schnorrGroups_noiseCompiler_nonvacuity :
         PRF.advantage (fun psk ck => (schnorrNoiseScheme p).hkdf3 ck psk)
           ((schnorrNoiseScheme p).pskToDualPRF samp false noisePatternIKpsk2 6
             (schnorrPSKAdv p) true) +
-        8 * (1 / 2 ^ p.secParam : ℝ≥0)) ∧
+        8 * (1 / 2 ^ p.secParam : ℝ≥0) +
+        8 / (schnorrGroups.order p.groupParameters : ℝ≥0)) ∧
     (∀ p : SchnorrParam,
       Experiment.advantage
         ((schnorrNoiseScheme p).noiseFSExperiment noisePatternIKNoEE
@@ -1017,7 +1260,9 @@ theorem schnorrGroups_noiseCompiler_nonvacuity :
     fun _ oracle prog => boolTripleCodec.run_functionOracle_toWord oracle
       (fun _ _ _ => Nat.le_add_left 3 _) (fun _ ⟨_, _, _⟩ => rfl) prog,
     schnorrNoiseCtx.isPPTOn_ikNoEEFSAttack⟩
-  · let _ : Fintype (schnorrGroups.Carrier p.groupParameters) :=
+  · have : Fact (schnorrGroups.order p.groupParameters).Prime :=
+      ⟨schnorrGroups.prime_order p.groupParameters⟩
+    let _ : Fintype (schnorrGroups.Carrier p.groupParameters) :=
       Fintype.ofEquiv _
         (Equiv.ofBijective _ (schnorrGroups.smul_generator_bijective p.groupParameters))
     exact (schnorrNoiseScheme p).noiseIKpsk2_compiler_forwardSecrecy_adv_le
@@ -1025,11 +1270,17 @@ theorem schnorrGroups_noiseCompiler_nonvacuity :
       (schnorrGroups.smul_generator_bijective p.groupParameters)
       (schnorrGroups.familySampleExp p.secParam p.groupParameters)
       (schnorrGroups.closeTo_uniform_familySampleExp p.secParam p.groupParameters) (schnorrFSAdv p)
-  · have : Finite (schnorrGroups.Carrier p.groupParameters) :=
+  · have : Fact (schnorrGroups.order p.groupParameters).Prime :=
+      ⟨schnorrGroups.prime_order p.groupParameters⟩
+    have hg0 : (schnorrNoiseScheme p).g ≠ 0 := fun h0 =>
+      one_ne_zero ((schnorrGroups.smul_generator_bijective p.groupParameters).injective (by
+        rw [one_smul, zero_smul]
+        exact h0))
+    have : Finite (schnorrGroups.Carrier p.groupParameters) :=
       Finite.of_equiv _
         (Equiv.ofBijective _ (schnorrGroups.smul_generator_bijective p.groupParameters))
     exact (schnorrNoiseScheme p).noiseIKpsk2_psk_confidentiality_adv_le
-      (schnorrNoise_aeadStatic_correct p) (schnorrNoise_aeadEmpty_correct p)
+      (schnorrNoise_aeadStatic_correct p) (schnorrNoise_aeadEmpty_correct p) hg0
       (schnorrGroups.familySampleExp p.secParam p.groupParameters)
       (schnorrGroups.closeTo_uniform_familySampleExp p.secParam p.groupParameters)
       false (schnorrPSKAdv p)
