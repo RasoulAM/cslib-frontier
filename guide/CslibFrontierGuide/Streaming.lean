@@ -223,31 +223,70 @@ example {σ : Type} {n b : ℕ} (A : Cslib.Streaming.Algorithm σ (Fin n) Bool)
 
 ## What changes with randomness?
 
-Let the parties share the random choice of a deterministic algorithm.
-Require error at most `1 / 3` on each input, with the same memory bound on every algorithm
-in the support. The space lower bound is still linear. The explicit estimate is
+A {name}`Cslib.Streaming.Randomized` algorithm is a distribution over deterministic
+algorithms. Alice and Bob share the draw. Require failure probability at most `1 / 3`
+on each input, with the same memory bound on every algorithm in the support.
+The space lower bound is still linear. The explicit estimate is
 `n ≤ 36864 * (b + 1) + 2 ^ 12` ({name}`Cslib.Streaming.le_of_solves_nodup_one_third`).
 
-Now change the output. How accurately could we estimate the largest frequency?
+Now change the output. How accurately could we estimate the largest frequency
+({name}`Cslib.Streaming.maxFreq`)?
 [Alon, Matias and Szegedy, Proposition 3.1][ams-max] use the same split into two sets.
 On a nonempty stream the largest frequency is one if the items are distinct and at least two
 otherwise. With relative error *strictly below* one third, an estimate below `4 / 3` identifies
 the first case ({name}`Cslib.Streaming.decide_lt_four_thirds_eq`). A maximum of two gives
-more than `4 / 3` because two minus a third of two is `4 / 3`. Allow equality and that
-very estimate can be legal for both one and two.
-
-```lean
-example : ∃ y : ℝ, |y - 1| ≤ 1 / 3 ∧ |y - 2| ≤ 2 / 3 := by
-  refine ⟨4 / 3, ?_⟩
-  constructor <;> rw [abs_le] <;> constructor <;> norm_num
-```
+more than `4 / 3` because two minus a third of two is `4 / 3`.
 
 Frontier prefixes one fresh item so that even an empty input becomes nonempty without
 changing the answer to the distinctness question. That accounts for the extra symbol,
 the length limit `2 * n + 1` and the prefix limit `n + 1` in
 {name}`Cslib.Streaming.le_of_solves_maxFreq_one_third`. With failure probability at most
 `1 / 3` per input and relative error strictly below `1 / 3` on success, the same linear
-space bound follows. Including the boundary breaks this particular test. It does not
-give us a smaller algorithm.
+space bound follows.
+
+## What changes if relative error can reach one third?
+
+Try the streams `[a, b]` and `[a, a]` for two different items. The estimate `4 / 3`
+overshoots one by `1 / 3` and undershoots two by `2 / 3`. Both relative errors are
+exactly one third.
+
+Could a different cutoff recover the answer? No deterministic rule seeing only the
+estimate can always tell these two cases apart. It would have to report both `true` and
+`false` on the same number.
+
+```lean
+theorem shared_estimate (m : ℕ) (h : m = 1 ∨ m = 2) :
+    |(4 : ℝ) / 3 - m| ≤ (m : ℝ) / 3 := by
+  rcases h with h | h <;> rw [h, abs_le] <;> constructor <;> norm_num
+
+example : ¬ ∃ d : ℝ → Bool, ∀ (m : ℕ) (y : ℝ), m = 1 ∨ m = 2 →
+    |y - m| ≤ (m : ℝ) / 3 → d y = decide (m = 1) := by
+  rintro ⟨d, hd⟩
+  have one := hd 1 _ (.inl rfl) (shared_estimate 1 (.inl rfl))
+  have two := hd 2 _ (.inr rfl) (shared_estimate 2 (.inr rfl))
+  have impossible : true = false := one.symm.trans two
+  cases impossible
+```
+
+Now suppose we only want an estimate, and the maximum frequency is promised to be
+one or two. Always return `4 / 3`. This uses zero bits of state at every prefix length.
+The single state below is `()`, and every update leaves it unchanged.
+
+```lean
+open Cslib.Streaming in
+example (α : Type) [DecidableEq α] :
+    ∃ A : Algorithm Unit α ℝ, (∀ n, A.SpaceLE n 0) ∧
+      ∀ s : List α, maxFreq s = 1 ∨ maxFreq s = 2 →
+        |A.run s - maxFreq s| ≤ (maxFreq s : ℝ) / 3 := by
+  refine ⟨⟨(), fun _ _ => (), fun _ => 4 / 3⟩, ?_, ?_⟩
+  · intro n
+    exact Algorithm.spaceLE_of_card_le (by simp)
+  · intro s hs
+    exact shared_estimate (maxFreq s) hs
+```
+
+Remove the promise and try `[a, a, a]`. Now the estimate must be at least two.
+The constant algorithm fails. To bound the space needed on unrestricted streams at
+this error threshold, we would need a different argument.
 
 [ams-max]: https://theory.stanford.edu/~matias/papers/ams_stoc.pdf
