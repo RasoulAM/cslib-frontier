@@ -12,11 +12,11 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 150 | 14 | 9.3% | 136 | 98 | 0 | 21 | 0 | 17 | **72.1%** | 65.3% |
-| Theorem | 309 | 9 | 2.9% | 300 | 187 | 7 | 44 | 0 | 62 | **64.7%** | 62.8% |
+| Definition | 150 | 14 | 9.3% | 136 | 101 | 0 | 19 | 0 | 16 | **74.3%** | 67.3% |
+| Theorem | 309 | 9 | 2.9% | 300 | 190 | 7 | 44 | 0 | 59 | **65.7%** | 63.8% |
 | Lemma | 142 | 76 | 53.5% | 66 | 48 | 1 | 4 | 0 | 13 | **74.2%** | 34.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 167 | 7 | 28 | 1 | 122 | **53.5%** | 39.5% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **500** | **15** | **97** | **1** | **214** | **62.3%** | **49.5%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 168 | 7 | 27 | 1 | 122 | **53.8%** | 39.8% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **507** | **15** | **94** | **1** | **210** | **63.1%** | **50.1%** |
 
 ### Rationale for non-reusable items
 
@@ -37,7 +37,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 62 | 3 | 1 | 0 | 1 | **97.0%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 65 | 5 | 1 | 1 | 5 | **90.9%** |
-| Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
+| Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 26 | 1 | 12 | 0 | 25 | **42.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
 | Chapter 10 | Advanced hypercontractivity | 102 | 34 (33.3%) | 68 | 3 | 1 | 15 | 0 | 49 | **5.9%** |
@@ -595,23 +595,23 @@ Audited 87 items (77 formalizable, 10 not reusable): **70 covered** (90.9% of fo
 
 ## Chapter 7: Property testing, PCPPs, and CSPs
 
-Audited 84 items (64 formalizable, 20 not reusable): **20 covered** (31.2% of formalizable; 19 direct, 1 source corrected), 15 partial, 29 not located.
+Audited 84 items (64 formalizable, 20 not reusable): **27 covered** (42.2% of formalizable; 26 direct, 1 source corrected), 12 partial, 25 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
 | 7.1, Definition 7.1 (Nonadaptive r-query function testing algorithm) | Definition | 174 | **Covered.** `Cslib.PCP.LocalTest` in [PCP/LocalTest.lean](../CslibFrontier/Computability/PCP/LocalTest.lean). |
-| 7.2, Definition 7.2 (Local tester for a function property with rejection rate λ) | Definition | 174 | **Partial.** `Cslib.PCP.LocalTest.acceptProb` in [PCP/LocalTest.lean](../CslibFrontier/Computability/PCP/LocalTest.lean) provides the acceptance probability; a bundled `IsLocalTester` predicate with rejection rate `λ` is not defined. |
-| 7.3, Example 7.3 (BLR is a 3-query local tester for linearity) | Lemma | 174 | **Covered.** `Cslib.PCP.HadamardTester.blrTest` in [PCP/AssignmentTester.lean](../CslibFrontier/Computability/PCP/AssignmentTester.lean), `Cslib.BitString.exists_hammingDist_parityOn_le_of_le_blrAcceptance` in [Linearity.lean](../CslibFrontier/Foundations/BooleanAnalysis/Linearity.lean), and `Cslib.BitString.acceptProb_repeatAll_blrTest_le` in [PropertyTesting/Linearity.lean](../CslibFrontier/Computability/PropertyTesting/Linearity.lean). |
+| 7.2, Definition 7.2 (Local tester for a function property with rejection rate λ) | Definition | 174 | **Covered.** `Cslib.PCP.LocalTest.IsLocalTester` (with `acceptProb_lt_of_far`, `acceptProb_le_of_far`, and `acceptProb_eq_one_iff`) in [PCP/LocalTest/Property.lean](../CslibFrontier/Computability/PCP/LocalTest/Property.lean) (registered `odonnell-local-tester-amplification`). |
+| 7.3, Example 7.3 (BLR is a 3-query local tester for linearity) | Lemma | 174 | **Covered.** `Cslib.PCP.HadamardTester.blrTest` in [PCP/AssignmentTester.lean](../CslibFrontier/Computability/PCP/AssignmentTester.lean), `Cslib.BitString.exists_hammingDist_parityOn_le_of_le_blrAcceptance` in [Linearity.lean](../CslibFrontier/Foundations/BooleanAnalysis/Linearity.lean), `Cslib.BitString.acceptProb_repeatAll_blrTest_le` in [PropertyTesting/Linearity.lean](../CslibFrontier/Computability/PropertyTesting/Linearity.lean), and `Cslib.BitString.isLocalTester_blrTest` in [PropertyTesting/Dictator.lean](../CslibFrontier/Computability/PropertyTesting/Dictator.lean). |
 | 7.4, Remark 7.4 (Families of testers across input lengths n) | Lemma | 174 | **Not reusable.** Expository remark noting that property testers are families parameterized by `n`. |
-| 7 §7.1 (NAE Test), NAE Test | Definition | 175 | **Covered.** `Cslib.BitString.condorcetWinnerProb` in [CondorcetElection.lean](../CslibFrontier/Foundations/BooleanAnalysis/CondorcetElection.lean) (whose value is `3/4 - (3/4) Stab_{-1/3}[f]`, identical to the NAE test acceptance probability). |
+| 7 §7.1 (NAE Test), NAE Test | Definition | 175 | **Covered.** `Cslib.BitString.condorcetWinnerProb` in [CondorcetElection.lean](../CslibFrontier/Foundations/BooleanAnalysis/CondorcetElection.lean) and 3-query local test `Cslib.BitString.naeTest` (`acceptProb_naeTest`) in [PropertyTesting/Dictator.lean](../CslibFrontier/Computability/PropertyTesting/Dictator.lean). |
 | 7.5, Theorem 7.5 (NAE Test soundness; restatement of Corollary 2.60) | Theorem | 176 | **Covered.** `Cslib.BitString.condorcetWinnerProb_le` and `Cslib.BitString.exists_hammingDist_xor_div_le_of_le_condorcetWinnerProb` in [CondorcetElection.lean](../CslibFrontier/Foundations/BooleanAnalysis/CondorcetElection.lean). |
-| 7.6, Theorem 7.6 (6-query BLR-and-NAE local tester for dictators) | Theorem | 176 | **Not located.** Combined 6-query dictator tester (conjunction of BLR and NAE tests) is not packaged. |
-| 7 §7.1 (BLR+NAE Test), BLR+NAE Test | Definition | 176 | **Not located.** Random 50/50 mixture of BLR and NAE tests is not packaged (though `Cslib.PCP.LocalTest.mix` exists). |
-| 7.7, Theorem 7.7 (3-query BLR+NAE local tester for dictators) | Theorem | 177 | **Not located.** 3-query dictator local tester with rejection rate `0.05` is not packaged. |
-| 7.8, Remark 7.8 (Mixing testers via random choice) | Lemma | 177 | **Covered.** `Cslib.PCP.LocalTest.mix` and `Cslib.PCP.LocalTest.passes_mix` in [PCP/LocalTest.lean](../CslibFrontier/Computability/PCP/LocalTest.lean). |
-| 7.9, Theorem 7.9 (3-query local tester for any subclass of dictators) | Theorem | 177 | **Not located.** Subclass-of-dictators tester combining BLR+NAE with local correction at `1_S` is not located. |
+| 7.6, Theorem 7.6 (6-query BLR-and-NAE local tester for dictators) | Theorem | 176 | **Covered.** `Cslib.BitString.blrAndNaeTest` and `Cslib.BitString.isLocalTester_blrAndNaeTest` (rejection rate `1 / 10`) in [PropertyTesting/Dictator.lean](../CslibFrontier/Computability/PropertyTesting/Dictator.lean) (registered `odonnell-dictator-local-testing`). |
+| 7 §7.1 (BLR+NAE Test), BLR+NAE Test | Definition | 176 | **Covered.** `Cslib.BitString.blrPlusNaeTest` and `Cslib.BitString.acceptProb_blrPlusNaeTest` in [PropertyTesting/Dictator.lean](../CslibFrontier/Computability/PropertyTesting/Dictator.lean) (registered `odonnell-dictator-local-testing`). |
+| 7.7, Theorem 7.7 (3-query BLR+NAE local tester for dictators) | Theorem | 177 | **Covered.** `Cslib.BitString.isLocalTester_blrPlusNaeTest` (rejection rate `1 / 20`) in [PropertyTesting/Dictator.lean](../CslibFrontier/Computability/PropertyTesting/Dictator.lean) (registered `odonnell-dictator-local-testing`). |
+| 7.8, Remark 7.8 (Mixing testers via random choice) | Lemma | 177 | **Covered.** `Cslib.PCP.LocalTest.mix` and `Cslib.PCP.LocalTest.passes_mix` in [PCP/LocalTest.lean](../CslibFrontier/Computability/PCP/LocalTest.lean), plus `Cslib.PCP.LocalTest.one_sub_acceptProb_le_card_mul_one_sub_acceptProb_mix_apply` in [PCP/LocalTest/Property.lean](../CslibFrontier/Computability/PCP/LocalTest/Property.lean). |
+| 7.9, Theorem 7.9 (3-query local tester for any subclass of dictators) | Theorem | 177 | **Covered.** `Cslib.BitString.dictatorSubclassTest` and `Cslib.BitString.isLocalTester_dictatorSubclassTest` (rejection rate `1 / 100`) in [PropertyTesting/Dictator.lean](../CslibFrontier/Computability/PropertyTesting/Dictator.lean) (registered `odonnell-dictator-local-testing`). |
 | 7.10, Definition 7.10 (r-query string testing algorithm) | Definition | 178 | **Covered.** `Cslib.PCP.LocalTest` over arbitrary finite index/alphabet types in [PCP/LocalTest.lean](../CslibFrontier/Computability/PCP/LocalTest.lean). |
-| 7.11, Definition 7.11 (Local tester for a string property) | Definition | 178 | **Partial.** Modeled via `Cslib.PCP.LocalTest` in [PCP/LocalTest.lean](../CslibFrontier/Computability/PCP/LocalTest.lean) without a named `IsStringLocalTester` predicate. |
+| 7.11, Definition 7.11 (Local tester for a string property) | Definition | 178 | **Covered.** `Cslib.PCP.LocalTest.IsLocalTester` over arbitrary finite index/alphabet types `P → Γ` in [PCP/LocalTest/Property.lean](../CslibFrontier/Computability/PCP/LocalTest/Property.lean) (registered `odonnell-local-tester-amplification`). |
 | 7.12, Example 7.12 (Local testers for all-zero and all-equal; untestability of odd parity) | Lemma | 179 | **Not reusable.** Illustrative introductory examples of 1-query and 2-query string testers (odd-parity lower bound is tracked in Exercise 7.5). |
 | 7.13, Definition 7.13 (r-query, length-ℓ PCPP system) | Definition | 179 | **Partial.** Assignment testers and Hadamard PCPP components exist in [PCP/AssignmentTester.lean](../CslibFrontier/Computability/PCP/AssignmentTester.lean); a standalone general PCPP-system predicate matching Definition 7.13 is not defined. |
 | 7.14, Remark 7.14 (Role of query count, proof length, and rejection rate in PCPPs) | Lemma | 180 | **Not reusable.** Expository commentary explaining parameter priorities in PCPP design. |
@@ -652,7 +652,7 @@ Audited 84 items (64 formalizable, 20 not reusable): **20 covered** (31.2% of fo
 | 7 §7.4 (Odd BLR), Odd BLR Test | Definition | 193 | **Covered.** `Cslib.BitString.oddBlrAcceptance` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean). |
 | 7.46, Proposition 7.46 (Acceptance probability of Odd BLR Test) | Theorem | 193 | **Covered (source corrected).** `Cslib.BitString.oddBlrAcceptance_eq_sum` and `Cslib.BitString.oddBlrAcceptance_le_of_fourierCoeff_le` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean) (registered `odonnell-odd-blr-test`). Source correction: the upper bound `1/2 + (1/2) max_{card S odd} f̂(S)` requires the maximum to be nonnegative (counterexample: 2-bit NAND, accepted with probability `3/8`); the formalized theorem requires a nonnegative bound `M`. |
 | 7 §7.4 (Håstad_δ Test), Håstad_δ Test | Definition | 194 | **Covered.** `Cslib.BitString.hastadAcceptance`, `Cslib.BitString.hastadValue` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean), and `Cslib.Logic.PL.CSP.hastadTest` in [CSP/HastadTest.lean](../CslibFrontier/Logics/Propositional/CSP/HastadTest.lean). |
-| Ex. 7.1, Amplifying a local tester by O(log(1/δ)/(λε)) repetitions | Exercise | 195 | **Partial.** `Cslib.PCP.LocalTest.repeatAll` and `Cslib.PCP.LocalTest.acceptProb_repeatAll` in [Foundations/Data/LocalTest.lean](../CslibFrontier/Foundations/Data/LocalTest.lean) give exact repetition probability `p^k`, and [PropertyTesting/Linearity.lean](../CslibFrontier/Computability/PropertyTesting/Linearity.lean) applies it to BLR; the generic `O(r log(1/δ)/(λε))` theorem is not stated. |
+| Ex. 7.1, Amplifying a local tester by O(log(1/δ)/(λε)) repetitions | Exercise | 195 | **Covered.** `Cslib.PCP.LocalTest.IsLocalTester.acceptProb_repeatAll_eq_one`, `Cslib.PCP.LocalTest.IsLocalTester.acceptProb_repeatAll_le_of_far`, and `Cslib.PCP.LocalTest.IsLocalTester.exists_repeatAll_amplified` in [PCP/LocalTest/Property.lean](../CslibFrontier/Computability/PCP/LocalTest/Property.lean) (registered `odonnell-local-tester-amplification`), building on `Cslib.PCP.LocalTest.repeatAll` in [Foundations/Data/LocalTest.lean](../CslibFrontier/Foundations/Data/LocalTest.lean). |
 | Ex. 7.2, 2-query local tester for matching halves (x = y) | Exercise | 195 | **Not located.** 2-query string-equality local tester is not located. |
 | Ex. 7.3, Reduce odd-parity PCPP proof length from n-1 to n-2 | Exercise | 195 | **Not reusable.** Minor 1-bit optimization drill on toy Example 7.15 with no general reusable theorem. |
 | Ex. 7.4, Verify the 2-query tester for all-equal strings | Exercise | 195 | **Not reusable.** Routine verification drill for the toy 2-query example in Example 7.12. |
