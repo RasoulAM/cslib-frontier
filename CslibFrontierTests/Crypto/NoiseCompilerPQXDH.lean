@@ -69,8 +69,10 @@ Kernel-checked (`decide` / `decide +kernel` / `rfl`, zero `native_decide`) test 
    * Negative boundary witnesses: fixed-group `ZMod 7` brute-force `IsPPTOn` collapse (paired with
      constant-group `not_schnorrGroups_ddh_const_d23`), constant-KDF hybrid and
      `*InitiatorExperiment` key-indistinguishability advantage `1 / 2`, reject-all `sig.verify`
-     initiator-experiment advantage `1`, and positive distinguishing advantage when `initCiphertext`
-     is exposed alongside `challengeKey`.
+     initiator-experiment advantage `1`, positive distinguishing advantage when `initCiphertext`
+     is exposed alongside `challengeKey`, and pinned `expectedIKB` / `expectedPKSig` bundle
+     verification positive and negative witnesses (including active MITM `ikBPub` substitution
+     rejection alongside `pqxdh_honest_agreement` and `pqxdhBundleAuthExperiment`).
 -/
 
 -- This test module exports no public declarations.
@@ -1679,7 +1681,7 @@ private theorem isPPTOn_pqxdhInputReadAdv :
 private def pqxdhBundleAdv (p : SchnorrParam) :
     PQXDHScheme.PQXDHBundleAuthAdversary (schnorrGroups.Carrier p.groupParameters)
       (BitString p.secParam) Unit Bool :=
-  fun pkSig spk s1 pqpk s2 => pure ⟨spk, pkSig, spk, s1, none, pqpk, s2⟩
+  fun ikB pkSig spk s1 pqpk s2 => pure ⟨ikB, pkSig, spk, s1, none, pqpk, s2⟩
 
 private def decBoolWord (w : List Bool) : Bool := w.getD 0 false
 
@@ -1700,28 +1702,31 @@ private theorem computable_decBitString :
 
 private theorem isPPTOn_pqxdhBundleAdv :
     IsPPTOn pqxdhSchnorrCtx.encBundleAuthIn encBits (fun x =>
-      let (pkSig, spk, s1, pqpk, s2) := x.val
+      let (ikB, pkSig, spk, s1, pqpk, s2) := x.val
       pqxdhSchnorrCtx.encBundleAuthOut x.param <$>
-        pqxdhBundleAdv x.param pkSig spk s1 pqpk s2) := by
+        pqxdhBundleAdv x.param ikB pkSig spk s1 pqpk s2) := by
   have hv := encParamInput_val_polyTime schnorrGroups
-    (fun p => Unit × schnorrGroups.Carrier p.groupParameters × Bool × BitString p.secParam × Bool)
-    (fun p => encProd encUnit (encProd (pqxdhSchnorrCtx.encG p) (encProd encBool
-      (encProd (encBitString p.secParam) encBool)))) .id'
-  have hpkSig := encProd_fst hv
-  have hr1 := encProd_snd hv
+    (fun p => schnorrGroups.Carrier p.groupParameters × Unit ×
+      schnorrGroups.Carrier p.groupParameters × Bool × BitString p.secParam × Bool)
+    (fun p => encProd (pqxdhSchnorrCtx.encG p) (encProd encUnit (encProd (pqxdhSchnorrCtx.encG p)
+      (encProd encBool (encProd (encBitString p.secParam) encBool))))) .id'
+  have hikB := encProd_fst hv
+  have hr0 := encProd_snd hv
+  have hpkSig := encProd_fst hr0
+  have hr1 := encProd_snd hr0
   have hspk := encProd_fst hr1
   have hr2 := encProd_snd hr1
   have hs1 := encProd_fst hr2
   have htail := encProd_snd hr2
   have hnone : ComputableInPolyTime
       (fun x : ParamInput schnorrGroups
-          (fun p => Unit × schnorrGroups.Carrier p.groupParameters × Bool ×
-            BitString p.secParam × Bool) =>
+          (fun p => schnorrGroups.Carrier p.groupParameters × Unit ×
+            schnorrGroups.Carrier p.groupParameters × Bool × BitString p.secParam × Bool) =>
         encOption (pqxdhSchnorrCtx.encG x.param) (none : Option _))
       pqxdhSchnorrCtx.encBundleAuthIn encBits :=
     (ComputableInPolyTime.const (encIn := pqxdhSchnorrCtx.encBundleAuthIn) (encOut := encBits)
       ([] : List Bool)).of_enc_eq fun _ => rfl
-  exact (encProd_mk hspk (encProd_mk hpkSig (encProd_mk hspk
+  exact (encProd_mk hikB (encProd_mk hpkSig (encProd_mk hspk
     (encProd_mk hs1 (encProd_mk hnone htail))))).isPPTOn.congr fun _ => by
     simp only [pqxdhBundleAdv, ProbComp.eval_map, ProbComp.eval_pure, PMF.pure_map]
     rfl
@@ -1872,7 +1877,7 @@ theorem schnorrGroups_pqxdh_security_bounds (p : SchnorrParam) :
            (if useOPK then 10 else 8) * δ)) ∧
     (Experiment.succProbability (S.pqxdhBundleAuthExperiment (pqxdhBundleAdv p)) ≤
       Experiment.succProbability
-        (S.sig.eufCmaExperiment (S.pqxdhBundleAuthToEUFCMA samp (pqxdhBundleAdv p))) + δ) ∧
+        (S.sig.eufCmaExperiment (S.pqxdhBundleAuthToEUFCMA samp (pqxdhBundleAdv p))) + 2 * δ) ∧
     Experiment.advantage
       (S.pqxdhUnverifiedKeyIndExperiment (S.pqxdhUnverifiedMITMAdversary 1) false)
       (S.pqxdhUnverifiedKeyIndExperiment (S.pqxdhUnverifiedMITMAdversary 1) true) =
@@ -1910,12 +1915,16 @@ theorem schnorrGroups_pqxdh_omitted_ad_misbinding (p : SchnorrParam) :
         (BitString p.secParam) Unit Bool :=
       ⟨(0 : ZMod (schnorrGroups.order p.groupParameters)) • g, (), spkB • g, false, none, 0, true⟩
     let SConst := { S with encodeAD := fun _ _ => ad₀ }
-    (∀ out ∈ (ProbComp.eval (SConst.pqxdhInitiator ikA₁ 0 () bundle 0)).support,
+    (∀ out ∈ (ProbComp.eval
+        (SConst.pqxdhInitiator ikA₁ 0 ((0 : ZMod (schnorrGroups.order p.groupParameters)) • g)
+          () bundle 0)).support,
       ∃ msg sk, out = some (msg, sk, ad₀) ∧
         msg.ikAPub ≠ g ∧
         SConst.pqxdhResponder 0 spkB none 0 { msg with ikAPub := g } =
           some ⟨sk, ad₀, 0⟩) ∧
-    (∀ out ∈ (ProbComp.eval (S.pqxdhInitiator ikA₁ 0 () bundle 0)).support,
+    (∀ out ∈ (ProbComp.eval
+        (S.pqxdhInitiator ikA₁ 0 ((0 : ZMod (schnorrGroups.order p.groupParameters)) • g)
+          () bundle 0)).support,
       ∃ msg sk ad, out = some (msg, sk, ad) ∧
         msg.ikAPub ≠ g ∧
         S.pqxdhResponder 0 spkB none 0 { msg with ikAPub := g } = none) := by
@@ -1965,7 +1974,9 @@ theorem schnorrGroups_pqxdh_compressing_aead_and_unused_opk :
            (pqxdhSchnorrScheme pqxdhSchnorrP1).g, 0) 0)
        ((2 : ZMod (schnorrGroups.order pqxdhSchnorrP1.groupParameters)) •
          (pqxdhSchnorrScheme pqxdhSchnorrP1).g, 0) 0 = some 0) ∧
-    (∀ out ∈ (ProbComp.eval ((pqxdhSchnorrScheme pqxdhSchnorrP1).pqxdhInitiator 1 3 ()
+    (∀ out ∈ (ProbComp.eval ((pqxdhSchnorrScheme pqxdhSchnorrP1).pqxdhInitiator 1 3
+       ((4 : ZMod (schnorrGroups.order pqxdhSchnorrP1.groupParameters)) •
+          (pqxdhSchnorrScheme pqxdhSchnorrP1).g) ()
        ⟨(4 : ZMod (schnorrGroups.order pqxdhSchnorrP1.groupParameters)) •
            (pqxdhSchnorrScheme pqxdhSchnorrP1).g, (),
          (2 : ZMod (schnorrGroups.order pqxdhSchnorrP1.groupParameters)) •
@@ -2047,12 +2058,14 @@ theorem pqxdh_zmod14_cofactor_torsion_misbinding :
         Bool (ZMod 14 × ZMod 14) (Bool × Bool) :=
       { S14 with encodeAD := fun _ _ => ((0 : ZMod 14), (0 : ZMod 14)) }
     (2 : ZMod 14) • S14.g ≠ 0 ∧
-    (∀ out ∈ (ProbComp.eval (SConst.pqxdhInitiator 1 5 () bundle true)).support,
+    (∀ out ∈ (ProbComp.eval
+        (SConst.pqxdhInitiator 1 5 ((3 : ZMod 14) • (2 : ZMod 14)) () bundle true)).support,
       ∃ msg sk, out = some (msg, sk, (0, 0)) ∧
         msg.ikAPub ≠ (9 : ZMod 14) ∧
         SConst.pqxdhResponder 3 2 none false { msg with ikAPub := 9 } =
           some ⟨sk, (0, 0), true⟩) ∧
-    (∀ out ∈ (ProbComp.eval (S14.pqxdhInitiator 1 5 () bundle true)).support,
+    (∀ out ∈ (ProbComp.eval
+        (S14.pqxdhInitiator 1 5 ((3 : ZMod 14) • (2 : ZMod 14)) () bundle true)).support,
       ∃ msg sk ad, out = some (msg, sk, ad) ∧
         msg.ikAPub ≠ (9 : ZMod 14) ∧
         S14.pqxdhResponder 3 2 none false { msg with ikAPub := 9 } = none) := by
@@ -2264,11 +2277,11 @@ theorem pqxdh_rejectSig_initiatorExperiments_adv_eq_one (p : SchnorrParam) (useO
       (S.pqxdhHybridInitiatorExperiment useOPK 0 A true) = 1) := by
   let _ : Fintype (schnorrGroups.Carrier p.groupParameters) :=
     Fintype.ofBijective _ (schnorrGroups.smul_generator_bijective p.groupParameters)
-  have hInit (ikA ekA : ZMod (schnorrGroups.order p.groupParameters)) (pkSig : Unit) (b) :
-      (pqxdhSchnorrRejectSigScheme p).pqxdhInitiator ikA ekA pkSig b 0 = pure none := by
+  have hInit (ikA ekA : ZMod (schnorrGroups.order p.groupParameters))
+      (expectedIKB : schnorrGroups.Carrier p.groupParameters) (pkSig : Unit) (b) :
+      (pqxdhSchnorrRejectSigScheme p).pqxdhInitiator ikA ekA expectedIKB pkSig b 0 = pure none := by
     simp only [PQXDHScheme.pqxdhInitiator, PQXDHScheme.pqxdhVerifyBundle,
-      pqxdhSchnorrRejectSigScheme, decide_true, Bool.true_and, Bool.and_self, Bool.not_false,
-      ↓reduceIte]
+      pqxdhSchnorrRejectSigScheme, Bool.and_false, Bool.not_false, ↓reduceIte]
   have hAdv {e : Bool → Experiment} (he : ∀ b, ProbComp.eval (e b) = PMF.pure b) :
       Experiment.advantage (e false) (e true) = 1 := by
     rw [Experiment.advantage, he false, he true, Game.advantage_comm,
@@ -2288,7 +2301,7 @@ private noncomputable def pqxdhExposedCtExp (ideal : Bool) : Experiment := do
   let bundle : PQXDHPrekeyBundle (schnorrGroups.Carrier pqxdhSchnorrP1.groupParameters)
       (BitString pqxdhSchnorrP1.secParam) Unit Bool :=
     ⟨0, (), 0, false, none, 0, true⟩
-  match ← S.pqxdhInitiator 0 0 () bundle 0 with
+  match ← S.pqxdhInitiator 0 0 0 () bundle 0 with
   | none => return false
   | some (msg, sk, ad) =>
     let key ← if ideal then $ᵗ BitString pqxdhSchnorrP1.secParam else pure sk
@@ -2359,55 +2372,60 @@ private noncomputable def pqxdhPinnedSigScheme :
   encodePQPKMsg p := (true, if p then 1 else 0)
   hkdfCombine _ _ _ _ ssPQ := ssPQ
 
+private theorem pqxdhPinnedSig_sig_correct : pqxdhPinnedSigScheme.sig.Correct := by
+  intro ⟨pk, sk⟩ hK m σ hS
+  simp only [pqxdhPinnedSigScheme, ProbComp.eval_pure, PMF.mem_support_pure_iff,
+    Prod.mk.injEq] at hK hS
+  obtain ⟨rfl, rfl⟩ := hK
+  simp only [pqxdhPinnedSigScheme, hS, decide_true]
+
 /-- Positive and negative witnesses for pinned `expectedPKSig` verification in `pqxdhVerifyBundle`,
 `pqxdhInitiator`, and `pqxdhBundleAuthExperiment`:
-1. An honest bundle signed under Bob's pinned `pkSig = false` passes `pqxdhVerifyBundle` and
-   `pqxdhInitiator`.
+1. An honest bundle signed under Bob's pinned `pkSig = false` with pinned `expectedIKB = 2 • g`
+   passes `pqxdhVerifyBundle` and `pqxdhInitiator`.
 2. Replacing `b.ikBSigPub` with an attacker-controlled key `pkSigM = true ≠ false` and validly
    self-signing substituted `(spkM, pkPQM)` under `skSigM = true` (preserving Bob's `ikBPub`)
-   passes an unpinned self-check yet is rejected by `pqxdhVerifyBundle false`, causes
-   `pqxdhInitiator ... false` to return `pure none`, and achieves `succProbability = 0` in
-   `pqxdhBundleAuthExperiment`.
-3. Under the same toy forgeable `sig`, an adversary forging under the pinned `pkSig` achieves
-   `succProbability = 1 > 0` in `pqxdhBundleAuthExperiment`, confirming the game is non-vacuous. -/
+   passes an unpinned self-check yet is rejected by `pqxdhVerifyBundle (2 • g) false`, causes
+   `pqxdhInitiator ... (2 • g) false` to return `pure none`, and achieves `succProbability = 0`
+   in `pqxdhBundleAuthExperiment`.
+3. Under the same toy forgeable `sig`, an adversary forging under the pinned `(ikBPub, pkSig)`
+   achieves `succProbability = 1 > 0` in `pqxdhBundleAuthExperiment`, confirming the game is
+   non-vacuous. -/
 theorem pqxdh_pinned_ikBSigPub_positive_and_negative_witness :
     let S := pqxdhPinnedSigScheme
+    let ikBPub : ZMod 5 := (2 : ZMod 5) • S.g
     let bHonest : PQXDHPrekeyBundle (ZMod 5) Bool Bool (Bool × Bool) :=
-      ⟨(2 : ZMod 5) • S.g, false, (3 : ZMod 5) • S.g, (false, false), none, false, (false, true)⟩
+      ⟨ikBPub, false, (3 : ZMod 5) • S.g, (false, false), none, false, (false, true)⟩
     let bSwapped : PQXDHPrekeyBundle (ZMod 5) Bool Bool (Bool × Bool) :=
-      ⟨(2 : ZMod 5) • S.g, true, (4 : ZMod 5) • S.g, (true, false), none, true, (true, true)⟩
+      ⟨ikBPub, true, (4 : ZMod 5) • S.g, (true, false), none, true, (true, true)⟩
     let aSwap : PQXDHScheme.PQXDHBundleAuthAdversary (ZMod 5) Bool Bool (Bool × Bool) :=
-      fun _ _ _ _ _ => pure bSwapped
+      fun _ _ _ _ _ _ => pure bSwapped
     let aForge : PQXDHScheme.PQXDHBundleAuthAdversary (ZMod 5) Bool Bool (Bool × Bool) :=
-      fun pkSig spk _ pqpk _ =>
-        pure ⟨(2 : ZMod 5) • S.g, pkSig, spk + S.g, (pkSig, false), none, pqpk, (pkSig, true)⟩
+      fun ikB pkSig spk _ pqpk _ =>
+        pure ⟨ikB, pkSig, spk + S.g, (pkSig, false), none, pqpk, (pkSig, true)⟩
     S.sig.Correct ∧
-    S.pqxdhVerifyBundle false bHonest = true ∧
+    S.pqxdhVerifyBundle ikBPub false bHonest = true ∧
     (∃ msg sk ad,
-      some (msg, sk, ad) ∈ (ProbComp.eval (S.pqxdhInitiator 1 1 false bHonest true)).support) ∧
+      some (msg, sk, ad) ∈
+        (ProbComp.eval (S.pqxdhInitiator 1 1 ikBPub false bHonest true)).support) ∧
     (S.sig.verify bSwapped.ikBSigPub (S.encodeSPKMsg bSwapped.spkBPub) bSwapped.sigSPK = true ∧
      S.sig.verify bSwapped.ikBSigPub (S.encodePQPKMsg bSwapped.pqpkB) bSwapped.sigPQPK = true) ∧
-    S.pqxdhVerifyBundle false bSwapped = false ∧
-    S.pqxdhInitiator 1 1 false bSwapped true = pure none ∧
+    S.pqxdhVerifyBundle ikBPub false bSwapped = false ∧
+    S.pqxdhInitiator 1 1 ikBPub false bSwapped true = pure none ∧
     Experiment.succProbability (S.pqxdhBundleAuthExperiment aSwap) = 0 ∧
     Experiment.succProbability (S.pqxdhBundleAuthExperiment aForge) = 1 := by
-  intro S bHonest bSwapped aSwap aForge
-  have hSig : S.sig.Correct := by
-    intro ⟨pk, sk⟩ hK m σ hS
-    simp only [S, pqxdhPinnedSigScheme, ProbComp.eval_pure, PMF.mem_support_pure_iff,
-      Prod.mk.injEq] at hK hS
-    obtain ⟨rfl, rfl⟩ := hK
-    simp only [S, pqxdhPinnedSigScheme, hS, decide_true]
+  intro S ikBPub bHonest bSwapped aSwap aForge
   have hInitHonest : ∃ msg sk ad,
-      some (msg, sk, ad) ∈ (ProbComp.eval (S.pqxdhInitiator 1 1 false bHonest true)).support := by
-    simp only [PQXDHScheme.pqxdhInitiator, PQXDHScheme.pqxdhVerifyBundle, S, bHonest,
+      some (msg, sk, ad) ∈
+        (ProbComp.eval (S.pqxdhInitiator 1 1 ikBPub false bHonest true)).support := by
+    simp only [PQXDHScheme.pqxdhInitiator, PQXDHScheme.pqxdhVerifyBundle, S, ikBPub, bHonest,
       pqxdhPinnedSigScheme, decide_true, Bool.and_self, Bool.not_true, Bool.false_eq_true,
       ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, PMF.mem_support_pure_iff,
       Option.some.injEq, Prod.mk.injEq]
     exact ⟨_, _, _, rfl, rfl, rfl⟩
   have hSwapProb : Experiment.succProbability (S.pqxdhBundleAuthExperiment aSwap) = 0 := by
-    have hfalse : S.pqxdhVerifyBundle false bSwapped = false :=
-      S.pqxdhVerifyBundle_eq_false_of_ikBSigPub_ne (by decide)
+    have hfalse : ∀ x : ZMod 5, S.pqxdhVerifyBundle x false bSwapped = false :=
+      fun _ => S.pqxdhVerifyBundle_eq_false_of_ikBSigPub_ne (by decide)
     simp only [Experiment.succProbability, Game.succProbability,
       PQXDHScheme.pqxdhBundleAuthExperiment, aSwap, ProbComp.eval_bind, ProbComp.eval_pure,
       PMF.pure_bind, show S.sig.keyGen = pure (false, false) from rfl, hfalse, Bool.false_and,
@@ -2418,12 +2436,72 @@ theorem pqxdh_pinned_ikBSigPub_positive_and_negative_witness :
     simp only [Experiment.succProbability, Game.succProbability,
       PQXDHScheme.pqxdhBundleAuthExperiment, PQXDHScheme.pqxdhVerifyBundle, aForge, S,
       pqxdhPinnedSigScheme, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, decide_true,
-      Bool.and_self, decide_eq_true (hNe _), Bool.true_or, PMF.bind_const,
+      Bool.and_self, decide_eq_true (hNe _), Bool.or_true, Bool.true_or, PMF.bind_const,
       PMF.pure_apply_self, ENNReal.toNNReal_one]
-  exact ⟨hSig, by decide, hInitHonest, ⟨by decide, by decide⟩,
+  exact ⟨pqxdhPinnedSig_sig_correct, by decide, hInitHonest, ⟨by decide, by decide⟩,
     S.pqxdhVerifyBundle_eq_false_of_ikBSigPub_ne (by decide),
     S.pqxdhInitiator_eq_pure_none_of_ikBSigPub_ne 1 1 true (by decide),
     hSwapProb, hForgeProb⟩
+
+/-- Positive and negative witnesses for pinned `expectedIKB` verification in `pqxdhVerifyBundle`,
+`pqxdhInitiator`, `pqxdh_honest_agreement`, and `pqxdhBundleAuthExperiment`:
+1. An honest bundle with `bHonest.ikBPub = 2 • g` passes `pqxdhVerifyBundle` and satisfies
+   `pqxdh_honest_agreement` with Bob's `pqxdhResponder`.
+2. An active MITM substituting `bSwappedIKB := { bHonest with ikBPub := 4 • g }` (`4 • g ≠ 2 • g`)
+   preserves Bob's `ikBSigPub` and both valid prekey signatures, yet is unconditionally rejected
+   by `pqxdhVerifyBundle` (`pqxdhVerifyBundle_eq_false_of_ikBPub_ne`), causes `pqxdhInitiator`
+   to abort (`pqxdhInitiator_eq_pure_none_of_ikBPub_ne`), and achieves `succProbability = 0`
+   in `pqxdhBundleAuthExperiment` even with `b'.ikBPub ≠ ikBPub` in the winning condition. -/
+theorem pqxdh_pinned_ikBPub_positive_and_negative_witness :
+    let S := pqxdhPinnedSigScheme
+    let ikBPub : ZMod 5 := (2 : ZMod 5) • S.g
+    let ikMPub : ZMod 5 := (4 : ZMod 5) • S.g
+    let bHonest : PQXDHPrekeyBundle (ZMod 5) Bool Bool (Bool × Bool) :=
+      ⟨ikBPub, false, (3 : ZMod 5) • S.g, (false, false), none, false, (false, true)⟩
+    let bSwappedIKB : PQXDHPrekeyBundle (ZMod 5) Bool Bool (Bool × Bool) :=
+      { bHonest with ikBPub := ikMPub }
+    let aSwapIKB : PQXDHScheme.PQXDHBundleAuthAdversary (ZMod 5) Bool Bool (Bool × Bool) :=
+      fun ikB pkSig spk s1 pqpk s2 => pure ⟨ikB + S.g, pkSig, spk, s1, none, pqpk, s2⟩
+    ikMPub ≠ ikBPub ∧
+    S.pqxdhVerifyBundle ikBPub false bHonest = true ∧
+    (∀ out ∈ (ProbComp.eval (S.pqxdhInitiator 1 1 ikBPub false bHonest true)).support,
+      ∃ msg sk ad, out = some (msg, sk, ad) ∧
+        S.pqxdhResponder 2 3 none false msg = some ⟨sk, ad, true⟩) ∧
+    (bSwappedIKB.ikBSigPub = false ∧
+     S.sig.verify false (S.encodeSPKMsg bSwappedIKB.spkBPub) bSwappedIKB.sigSPK = true ∧
+     S.sig.verify false (S.encodePQPKMsg bSwappedIKB.pqpkB) bSwappedIKB.sigPQPK = true) ∧
+    S.pqxdhVerifyBundle ikBPub false bSwappedIKB = false ∧
+    S.pqxdhInitiator 1 1 ikBPub false bSwappedIKB true = pure none ∧
+    Experiment.succProbability (S.pqxdhBundleAuthExperiment aSwapIKB) = 0 := by
+  intro S ikBPub ikMPub bHonest bSwappedIKB aSwapIKB
+  have hKEM : S.pqKem.Correct := by
+    intro _ _ ⟨_, _⟩ hE
+    simp only [S, pqxdhPinnedSigScheme, ProbComp.eval_pure, PMF.mem_support_pure_iff,
+      Prod.mk.injEq] at hE
+    simp only [S, pqxdhPinnedSigScheme, hE.2]
+  have hAEAD : S.aead.Correct := fun _ _ _ _ => by simp [S, pqxdhPinnedSigScheme]
+  have hNeShift : ∀ x : ZMod 5, x + S.g ≠ x := fun x h =>
+    (by decide : (1 : ZMod 5) ≠ 0) (add_left_cancel (by simpa only [S, pqxdhPinnedSigScheme,
+      add_zero] using h))
+  have hSwapProb : Experiment.succProbability (S.pqxdhBundleAuthExperiment aSwapIKB) = 0 := by
+    have hfalse : ∀ (ikB : ZMod 5) (pkSig : Bool) (spk : ZMod 5) (s1 : Bool × Bool)
+        (pqpk : Bool) (s2 : Bool × Bool),
+        S.pqxdhVerifyBundle ikB pkSig ⟨ikB + S.g, pkSig, spk, s1, none, pqpk, s2⟩ = false :=
+      fun ikB _ _ _ _ _ => S.pqxdhVerifyBundle_eq_false_of_ikBPub_ne (hNeShift ikB)
+    simp only [Experiment.succProbability, Game.succProbability,
+      PQXDHScheme.pqxdhBundleAuthExperiment, aSwapIKB, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.pure_bind, hfalse, Bool.false_and, PMF.bind_const, PMF.pure_apply,
+      Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero]
+  exact ⟨by decide, by decide,
+    fun out hOut => S.pqxdh_honest_agreement hKEM pqxdhPinnedSig_sig_correct hAEAD 1 1 2 3 none true
+      (pkPQ := false) (skPQ := false) (by simp [S, pqxdhPinnedSigScheme])
+      (pkSig := false) (skSig := false) (by simp [S, pqxdhPinnedSigScheme])
+      (sigSPK := (false, false)) (sigPQPK := (false, true))
+      (by simp [S, pqxdhPinnedSigScheme]) (by simp [S, pqxdhPinnedSigScheme]) hOut,
+    ⟨rfl, by decide, by decide⟩,
+    S.pqxdhVerifyBundle_eq_false_of_ikBPub_ne (by decide),
+    S.pqxdhInitiator_eq_pure_none_of_ikBPub_ne 1 1 true (by decide),
+    hSwapProb⟩
 
 end SchnorrPQXDHWitness
 
