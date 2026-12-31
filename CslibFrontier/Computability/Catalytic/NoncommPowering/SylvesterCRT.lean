@@ -18,6 +18,7 @@ import CslibFrontier.Tactic.SumRing
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Data.Nat.Prime.Int
 import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
+import CslibFrontier.Foundations.Data.Polynomial.RingLagrange
 
 /-!
 # Section 5a: Adjugate Bézout Inversion, Two-Modulus CRT, & Modular Lagrange Identity
@@ -194,23 +195,6 @@ private lemma adjoinRoot_int_smul_eq_zero {Φ : ℤ[X]} (hΦ : Φ.Monic) {r : �
   have := congrArg (AdjoinRoot.mk Φ) hmod0
   rwa [AdjoinRoot.mk_leftInverse hΦ, map_zero] at this
 
-private lemma poly_dvd_prod_X_sub_C_of_roots {A : Type*} [CommRing A]
-    {ι : Type*} (s : Finset ι) (x : ι → A)
-    (hreg : ∀ u ∈ s, ∀ v ∈ s, u ≠ v → ∀ z : A, (x u - x v) * z = 0 → z = 0)
-    {H : A[X]} (hroots : ∀ u ∈ s, H.eval (x u) = 0) :
-    (∏ u ∈ s, (X - C (x u))) ∣ H := by
-  classical
-  induction s using Finset.induction_on generalizing H with
-  | empty => simp
-  | @insert a s ha ih =>
-    rcases dvd_iff_isRoot.mpr (hroots a (Finset.mem_insert_self a s)) with ⟨Q, hQ⟩
-    rw [Finset.prod_insert ha, hQ]
-    refine mul_dvd_mul_left _ (ih
-      (fun u hu v hv => hreg u (Finset.mem_insert_of_mem hu) v (Finset.mem_insert_of_mem hv))
-      fun u hu => hreg u (Finset.mem_insert_of_mem hu) a (Finset.mem_insert_self a s)
-        (fun h => ha (h ▸ hu)) _ ?_)
-    simpa [hQ] using hroots u (Finset.mem_insert_of_mem hu)
-
 private lemma prod_C_mul_X_sub_C_deg_and_top {A : Type*} [CommRing A]
     {ι : Type*} (s : Finset ι) (b c : ι → A) :
     (∀ m : ℕ, s.card < m → (∏ v ∈ s, (C (b v) * (X - C (c v)))).coeff m = 0) ∧
@@ -292,10 +276,11 @@ private theorem modular_lagrange_for_phi {k d : ℕ} (hd : 0 < d)
     · rw [Finset.prod_eq_zero (Finset.mem_erase.mpr ⟨hwu, Finset.mem_univ w⟩) (by simp), mul_zero]
   have hHq_zero : H_q = 0 := by
     by_contra hne
-    rcases poly_dvd_prod_X_sub_C_of_roots (H := H_q) Finset.univ x_node
-      (fun u _ v _ huv z hz => adjoinRoot_int_smul_eq_zero hΦ_mon
-        (fun h0 : r_pair u v = 0 => hr_not_dvd hirr₀ huv (h0 ▸ dvd_zero _))
-        (by rw [← hbez_A, mul_comm (x_node u - x_node v), mul_assoc, hz, mul_zero]))
+    rcases (Lagrange.nodal_dvd_iff_eval_eq_zero (s := Finset.univ) (v := x_node) (f := H_q)
+      fun u _ v _ huv => isLeftRegular_of_non_zero_divisor _ fun z hz =>
+        adjoinRoot_int_smul_eq_zero hΦ_mon
+          (fun h0 : r_pair u v = 0 => hr_not_dvd hirr₀ huv (h0 ▸ dvd_zero _))
+          (by rw [← hbez_A, mul_comm (x_node u - x_node v), mul_assoc, hz, mul_zero])).mpr
       (fun w _ => by
         simp [H_q, eval_sub, eval_finsetSum, eval_mul, eval_C, eval_pow, eval_X, hL_eval])
       with ⟨Q, hQ⟩
@@ -306,12 +291,8 @@ private theorem modular_lagrange_for_phi {k d : ℕ} (hd : 0 < d)
         C_modByMonic_of_pos hΦ_mon (hΦ_deg.symm ▸ hd), C_1] at hm
       exact hm)⟩⟩
     have hdeg_Hq : k < H_q.natDegree := by
-      have hP := monic_prod_of_monic Finset.univ (fun u => X - C (x_node u)) fun _ _ =>
-        monic_X_sub_C _
-      rw [hQ, hP.natDegree_mul' (fun h0 => hne (by rw [hQ, h0, mul_zero])),
-        natDegree_prod_of_monic _ _ fun _ _ => monic_X_sub_C _]
-      simp only [natDegree_X_sub_C, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-        smul_eq_mul, mul_one]
+      rw [hQ, Lagrange.nodal_monic.natDegree_mul' (fun h0 => hne (by rw [hQ, h0, mul_zero])),
+        Lagrange.natDegree_nodal, Finset.card_univ, Fintype.card_fin]
       omega
     refine leadingCoeff_ne_zero.mpr hne ?_
     change H_q.coeff H_q.natDegree = 0

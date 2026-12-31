@@ -19,6 +19,7 @@ import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomon
 import CslibFrontier.Foundations.Data.Code.InfiniteRecurrence
 import CslibFrontier.Foundations.Data.Code.PolynomialRecurrence
 import CslibFrontier.Foundations.Data.Code.WeightedChecks
+import CslibFrontier.Foundations.Data.Code.WelchBerlekamp
 
 /-!
 # Decoding of Reed–Solomon codes in Roth’s Chapter 6
@@ -309,3 +310,48 @@ register_result "roth-coprime-recurrence-minimal" where
   scope := "The theorem is stated for a polynomial b and one prefix length n. The printed \
     statement takes for b the truncation of the power series and for the pair its reduced \
     recurrence. The printed bound n ≥ 2 ord is a special case, since n + 1 ≥ 2 ord is enough."
+
+register_result "roth-welch-berlekamp" where
+  title := "The Welch–Berlekamp equations with re-encoding"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 6.13, parts 1 and 5–14",
+      locator := "Ch. 6, Problems, pp. 210–214" }
+  ]
+  theorems := [
+    Cslib.Code.WelchBerlekamp.parityCheckCode_neg_nodalWeight,
+    Cslib.Code.WelchBerlekamp.IsFeasible.eval_mul_add_eq_zero,
+    Cslib.Code.WelchBerlekamp.IsFeasible.mul_nodal_compl_eq,
+    Cslib.Code.WelchBerlekamp.IsFeasible.nodal_dvd,
+    Cslib.Code.WelchBerlekamp.exists_isFeasible,
+    Cslib.Code.WelchBerlekamp.exists_isFeasible_nodal,
+    Cslib.Code.WelchBerlekamp.IsFeasible.degree_lt_degree,
+    Cslib.Code.WelchBerlekamp.minimal_feasible_iff,
+    Cslib.Code.WelchBerlekamp.IsFeasible.nodal_dvd_mul_sub,
+    Cslib.Code.WelchBerlekamp.isFeasible_row,
+    Cslib.Code.WelchBerlekamp.IsFeasible.exists_eq_mul_row,
+    Cslib.Code.WelchBerlekamp.exists_eq_C_mul_row,
+    Cslib.Code.WelchBerlekamp.dvd_and_dvd_iff_dvd_nodal,
+    Cslib.Code.WelchBerlekamp.error_eq_of_notMem,
+    Cslib.Code.WelchBerlekamp.error_eq_of_mem]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 6 (DOI \
+    10.1017/CBO9780511808968.007; PDF SHA-256 \
+    f894bd8c555d75d4348793d6f9e8201c1048c32468684a52d7d766b1d417645e), pp. 210–214, at commit \
+    e6ee6db2b2e4. All fifteen theorems, the scope and the degree bounds for odd and even d \
+    match. The scope sentence on the degree of B was added afterwards at its suggestion. \
+    Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/25025#issuecomment-8250613520"
+  scope := "The check positions are any set s of n - k positions, and the book takes the first d \
+    - 1. The word z of the equations is the received word minus the re-encoded word. The \
+    re-encoded polynomial and B are any polynomials with the interpolation property of the \
+    source. The sent and the re-encoded polynomial have degree less than k in the source, and \
+    here only their difference needs to. B has degree less than n - k, as in the source. Part 1 \
+    is stated for positions 1 to n. The degree bounds are the printed ones, written with natural \
+    numbers. Part 5 and the feasibility of the row in part 11 hold for every word z. In parts 7 \
+    to 9 and in the rest of part 11 the number of errors is at most half of n - k. The locator \
+    pair of part 9 is feasible whenever twice the number of errors is at most n - k + 1. Part 12 \
+    is stated by the common divisors. The error values are stated for the pair of part 9. Parts \
+    2 to 4 are not registered. Parts 2 and 4 follow from the definition of the re-encoded word, \
+    and part 3 is unique decoding applied to translated words."

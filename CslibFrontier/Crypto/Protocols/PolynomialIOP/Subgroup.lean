@@ -155,13 +155,6 @@ theorem subgroupNodes_mul_ω {F : Type*} [CommRing F] {n : ℕ} [NeZero n] {ω :
   · have heq : i.val + 1 = n := by omega
     rw [heq, Nat.mod_self, pow_zero, hω.pow_eq_one]
 
-private theorem nodal_subgroupNodes_sub_isUnit {F : Type*} [Field F] {n : ℕ} {ω : F}
-    (hω : IsPrimitiveRoot ω n) :
-    Set.Pairwise ((Finset.univ : Finset (Fin n)) : Set (Fin n))
-      fun i j => IsUnit (subgroupNodes n ω i - subgroupNodes n ω j) :=
-  fun _ _ _ _ hij => isUnit_iff_ne_zero.mpr (sub_ne_zero.mpr fun h =>
-    hij (subgroupNodes_injective hω h))
-
 /-- The vanishing polynomial `Lagrange.nodal Finset.univ (subgroupNodes n ω)` of the subgroup
 `{ω ^ i | i : Fin n}` equals `X ^ n - 1`. -/
 theorem nodal_subgroupNodes {F : Type*} [Field F] {n : ℕ} [NeZero n] {ω : F}
@@ -177,7 +170,7 @@ theorem X_pow_sub_one_dvd_iff {F : Type*} [Field F] {n : ℕ} [NeZero n]
     {ω : F} (hω : IsPrimitiveRoot ω n) (p : F[X]) :
     (X ^ n - 1) ∣ p ↔ ∀ i : Fin n, p.eval (subgroupNodes n ω i) = 0 := by
   rw [← nodal_subgroupNodes hω,
-    Lagrange.nodal_dvd_iff_eval_eq_zero (nodal_subgroupNodes_sub_isUnit hω)]
+    ForMathlib.Lagrange.nodal_dvd_iff_of_injOn (subgroupNodes_injective hω).injOn]
   simp
 
 /-- Lagrange interpolation of `f : Fin n → F` on `subgroupNodes n ω`. -/

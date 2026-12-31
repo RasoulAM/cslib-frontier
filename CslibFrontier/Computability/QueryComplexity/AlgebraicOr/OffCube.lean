@@ -13,9 +13,7 @@ public import Mathlib.SetTheory.Cardinal.Finite
 import CslibFrontier.Foundations.Data.BitString.Parity
 import CslibFrontier.Foundations.Data.MvPolynomial.DisjointVars
 import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
-import Mathlib.Data.Set.Card
-import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
-import Mathlib.LinearAlgebra.Lagrange
+import CslibFrontier.Foundations.Data.Polynomial.RingLagrange
 import Mathlib.Tactic.LinearCombination
 
 /-!
@@ -396,9 +394,8 @@ theorem endpoints_zero {S : Finset F} (good : Good S) (p : F[X])
     p.eval 0 = 0 ∧ p.eval 1 = 0 := by
   by_cases hp : p = 0
   · simp [hp]
-  have dvd : nodal S id ∣ p := by
-    apply (Multiset.prod_X_sub_C_dvd_iff_le_roots hp S.val).mpr
-    exact (Multiset.le_iff_subset S.nodup).mpr fun x hx => (mem_roots hp).mpr (van x hx)
+  have dvd : nodal S id ∣ p :=
+    (ForMathlib.Lagrange.nodal_dvd_iff_of_injOn Function.injective_id.injOn).mpr van
   have eq := eq_mul_leadingCoeff_of_monic_of_dvd_of_natDegree_le nodal_monic dvd
     (by rwa [natDegree_nodal])
   obtain ⟨z, o, diff⟩ := good

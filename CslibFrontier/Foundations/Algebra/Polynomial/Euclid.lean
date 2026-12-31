@@ -32,7 +32,8 @@ the same updates but returns only the last row with nonzero remainder.
 * `bezout` and `degree_identity` give the Bézout and degree identities.
 * `exists_mul_approximation` writes every solution of small degree as a multiple of a row, and
   `exists_approximation` recovers reduced solutions up to a common nonzero scalar.
-* `approximation_at_cutoff` recovers them at any admissible cutoff. `approximation_at_half`
+* `exists_mul_approximation_at_cutoff` and `approximation_at_cutoff` do so at any admissible
+  cutoff. `approximation_at_half`
   is the cutoff at half the degree of the modulus, including odd degrees and a zero numerator.
 
 ## References
@@ -302,35 +303,43 @@ theorem exists_approximation (hab : b.degree < a.degree) (ht : t ≠ 0) (hc : Is
     (hc.isUnit_of_dvd' (hct ▸ dvd_mul_right _ _) (hcr ▸ dvd_mul_right _ _))
   exact ⟨i, hle, hlt, u, hu.ne_zero, hct, hcr⟩
 
+/-- Stop at any cutoff `k` with `deg t + k ≤ deg a` and `deg r < k`. A solution that need not be
+reduced is a multiple of the row selected by `stopIndex_spec`. -/
+theorem exists_mul_approximation_at_cutoff (hab : b.degree < a.degree)
+    (hd : a ∣ t * b - r) (htd : t.natDegree + k ≤ a.natDegree) (hrd : r.degree < ↑k) :
+    ∃ c : F[X], t = c * (row a b (stopIndex a b k + 1)).t ∧
+      r = c * (row a b (stopIndex a b k + 1)).r := by
+  have hk : k ≤ a.natDegree := by omega
+  have ha := ne_zero_of_degree_gt hab
+  have hra : r.degree < a.degree :=
+    hrd.trans_le ((Nat.cast_le.mpr hk).trans_eq (degree_eq_natDegree ha).symm)
+  rcases eq_or_ne t 0 with rfl | ht
+  · rw [zero_mul, zero_sub, dvd_neg] at hd
+    exact ⟨0, by simp, by simp [eq_zero_of_dvd_of_degree_lt hd hra]⟩
+  have hs : t.degree + r.degree < a.degree := by
+    apply (WithBot.add_lt_add_left (degree_ne_bot.mpr ht) hrd).trans_le
+    rw [degree_eq_natDegree ht, degree_eq_natDegree ha, ← Nat.cast_add, Nat.cast_le]
+    exact htd
+  obtain ⟨i, hle, hprev, c, hct, hcr⟩ := exists_mul_approximation hab hra hs hd
+  have hi := ne_zero_of_degree_gt hprev
+  have htd' := natDegree_le_of_dvd (hct ▸ dvd_mul_left _ c) ht
+  have hge : ↑k ≤ (row a b i).r.degree := by
+    have := natDegree_identity hab hi
+    rw [degree_eq_natDegree hi, Nat.cast_le]
+    omega
+  rw [(existsUnique_crossing hab hk).unique (stopIndex_spec hab hk) ⟨hle.trans_lt hrd, hge⟩]
+  exact ⟨c, hct, hcr⟩
+
 /-- Stop at any cutoff `k` with `deg t + k ≤ deg a` and `deg r < k`. The row selected by
 `stopIndex_spec` recovers both polynomials, including a zero numerator. -/
 theorem approximation_at_cutoff (hab : b.degree < a.degree) (hc : IsCoprime t r)
     (hd : a ∣ t * b - r) (htd : t.natDegree + k ≤ a.natDegree) (hrd : r.degree < ↑k) :
     ∃ c : F, c ≠ 0 ∧ t = C c * (row a b (stopIndex a b k + 1)).t ∧
       r = C c * (row a b (stopIndex a b k + 1)).r := by
-  have hk : k ≤ a.natDegree := by omega
-  have ht : t ≠ 0 := by
-    rintro rfl
-    rw [zero_mul, zero_sub, dvd_neg] at hd
-    have hr := eq_zero_of_dvd_of_degree_lt hd (hrd.trans_le
-      ((Nat.cast_le.mpr hk).trans_eq (degree_eq_natDegree (ne_zero_of_degree_gt hab)).symm))
-    exact not_isCoprime_zero_zero (hr ▸ hc)
-  have hs : t.degree + r.degree < a.degree := by
-    apply (WithBot.add_lt_add_left (degree_ne_bot.mpr ht) hrd).trans_le
-    rw [degree_eq_natDegree ht, degree_eq_natDegree (ne_zero_of_degree_gt hab),
-      ← Nat.cast_add, Nat.cast_le]
-    exact htd
-  obtain ⟨i, _, hprev, c, hc, hct, hcr⟩ := exists_approximation hab ht hc hs hd
-  have hlt : (row a b (i + 1)).r.degree < ↑k := by
-    rwa [hcr, degree_C_mul hc] at hrd
-  have hge : ↑k ≤ (row a b i).r.degree := by
-    have hi := ne_zero_of_degree_gt hprev
-    have := natDegree_identity hab hi
-    rw [hct, natDegree_C_mul hc] at htd
-    rw [degree_eq_natDegree hi, Nat.cast_le]
-    omega
-  rw [(existsUnique_crossing hab hk).unique (stopIndex_spec hab hk) ⟨hlt, hge⟩]
-  exact ⟨c, hc, hct, hcr⟩
+  obtain ⟨c, hct, hcr⟩ := exists_mul_approximation_at_cutoff hab hd htd hrd
+  obtain ⟨u, hu, rfl⟩ := Polynomial.isUnit_iff.mp
+    (hc.isUnit_of_dvd' (hct ▸ dvd_mul_right _ _) (hcr ▸ dvd_mul_right _ _))
+  exact ⟨u, hu.ne_zero, hct, hcr⟩
 
 /-- [Roth2006], Proposition 6.4, pp. 193–194. The half-degree inequalities mean
 `deg t ≤ ⌊deg a / 2⌋` and `deg r < ⌈deg a / 2⌉`. The unique crossing given by

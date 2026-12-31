@@ -15,10 +15,10 @@ import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.LowerBound
 import CslibFrontier.Foundations.Data.MvPolynomial.Degrees
 import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
 import CslibFrontier.Foundations.Data.MvPolynomial.WeightSubstitution
+import CslibFrontier.Foundations.Data.Polynomial.RingLagrange
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.NatDegree
 import CslibFrontier.Tactic.SumRing
-import Mathlib.LinearAlgebra.Lagrange
 import Mathlib.Tactic.Ring
 
 /-!
@@ -549,20 +549,6 @@ private theorem eval_eq_zero_of_hankel_eq_zero {σ K : Type*} [CommRing K] [IsDo
       Polynomial.eval_eq_sum_range' (Nat.lt_succ_of_le hPdeg), pow_add]
   exact fun m hm => (mul_eq_zero.mp (hmul m hm)).resolve_left (MvPolynomial.mem_support_iff.mp hm)
 
-private theorem prod_X_sub_C_dvd_of_eval_eq_zero {α K : Type*} [CommRing K] [IsDomain K]
-    {g : α → K} {S : Finset α} (hg : Set.InjOn g S) {P : K[X]}
-    (hroots : ∀ a ∈ S, P.eval (g a) = 0) :
-    (∏ a ∈ S, (Polynomial.X - Polynomial.C (g a))) ∣ P := by
-  classical
-  by_cases hP : P = 0
-  · exact hP ▸ dvd_zero _
-  rw [← Finset.prod_image (f := fun b => Polynomial.X - Polynomial.C b) hg]
-  refine (Multiset.prod_dvd_prod_of_le (Multiset.map_le_map ?_)).trans
-    (Polynomial.prod_multiset_X_sub_C_dvd P)
-  refine Finset.val_le_iff_val_subset.mpr fun b hb => ?_
-  obtain ⟨a, ha, rfl⟩ := Finset.mem_image.mp hb
-  exact (Polynomial.mem_roots hP).mpr (hroots a ha)
-
 /-- **Prony locator divisibility** (cf. [BenOrTiwari1988], §§2–4). Over an integral domain,
 suppose `f` is `s`-sparse and `ω` separates its support. Then every polynomial `P` of degree at
 most `s` annihilating the `s × (s + 1)` Hankel matrix of the first `2 * s` geometric samples is
@@ -573,8 +559,10 @@ theorem pronyLocator_dvd_of_hankel_eq_zero {σ K : Type*} [CommRing K] [IsDomain
     (hhankel : ∀ k < s,
       ∑ j ∈ Finset.range (s + 1),
         P.coeff j * MvPolynomial.eval (powerQueryPoint ω (k + j)) f = 0) :
-    pronyLocator ω f ∣ P :=
-  prod_X_sub_C_dvd_of_eval_eq_zero hω (eval_eq_zero_of_hankel_eq_zero hs hω hPdeg hhankel)
+    pronyLocator ω f ∣ P := by
+  rw [pronyLocator, ← Lagrange.nodal_eq]
+  exact (ForMathlib.Lagrange.nodal_dvd_iff_of_injOn hω).mpr
+    (eval_eq_zero_of_hankel_eq_zero hs hω hPdeg hhankel)
 
 /-- **Prony locator uniqueness** (cf. [BenOrTiwari1988], §§2–4). Over an integral domain,
 if `f` is `s`-sparse and `ω` separates its support, `pronyLocator ω f` is the unique monic
