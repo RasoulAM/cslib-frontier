@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Probability.IID
 public import CslibFrontier.Probability.PMF
 
 import CslibFrontier.Foundations.Analysis.BernoulliInequality
@@ -14,7 +15,6 @@ import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Filter
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Tactic.ENNRealToReal
-import Mathlib.Tactic.Ring
 
 /-!
 # Explicit-Extractor Strong–Weak Composition and Coordinate-Wise Extraction
@@ -330,41 +330,47 @@ private theorem mul_one_sub_pow_le_inv (p : ℝ) (hp1 : p ≤ 1) {n : ℕ} (hn :
   rw [le_div_iff₀ hnPos]
   nlinarith [pow_nonneg (show 0 ≤ 1 - p by linarith) n]
 
-private def retryStep {α : Type*} (P : α → Bool) : ℕ → ℕ → OracleTree α (Option (ℕ × ℕ))
+/-- Inner bounded-retry oracle tree for `retryUniquenessTree`: queries the oracle up to `n` times
+after the initial draw (index `0`), returning `some (0, idx)` on the first answer satisfying `P`
+and `none` if all `n` retries fail. -/
+@[expose] def retryUniquenessStep {α : Type*} (P : α → Bool) :
+    ℕ → ℕ → OracleTree α (Option (ℕ × ℕ))
   | _, 0 => .pure none
-  | idx, n + 1 => .query fun a₂ => if P a₂ then .pure (some (0, idx)) else retryStep P (idx + 1) n
+  | idx, n + 1 =>
+    .query fun a₂ => if P a₂ then .pure (some (0, idx)) else retryUniquenessStep P (idx + 1) n
 
-private theorem retryStep_queryBounded {α : Type*} (P : α → Bool) :
-    ∀ (idx n : ℕ), (retryStep P idx n).QueryBounded n
+private theorem retryUniquenessStep_queryBounded {α : Type*} (P : α → Bool) :
+    ∀ (idx n : ℕ), (retryUniquenessStep P idx n).QueryBounded n
   | _, 0 => .pure none
   | idx, n + 1 => .query fun a₂ => by
     split_ifs
     · exact .pure _
-    · exact retryStep_queryBounded P (idx + 1) n
+    · exact retryUniquenessStep_queryBounded P (idx + 1) n
 
 /-- Finite-`N` truncation of the unbounded-until-success EPT uniqueness adversary `S_uniq` from
-[NguyenSetty2026], Appendix B.2 (pp. 46–48): draws `a₁ ← O` (index `0`); if `E a₁` holds, retries
+[NguyenSetty2026], Appendix B.2 (pp. 46-48): draws `a₁ ← O` (index `0`); if `E a₁` holds, retries
 `O` up to `N` times (rather than unboundedly until success) until `P a₂` holds and selects the
 call-index pair `(0, k)`. -/
-def retryUniquenessTree {α : Type*} (N : ℕ) (P E : α → Bool) :
+@[expose] def retryUniquenessTree {α : Type*} (N : ℕ) (P E : α → Bool) :
     OracleTree α (Option (ℕ × ℕ)) :=
-  .query fun a₁ => if E a₁ then retryStep P 1 N else .pure none
+  .query fun a₁ => if E a₁ then retryUniquenessStep P 1 N else .pure none
 
 /-- `retryUniquenessTree N P E` issues at most `N + 1` oracle queries on every branch. -/
 theorem retryUniquenessTree_queryBounded {α : Type*} (N : ℕ) (P E : α → Bool) :
     (retryUniquenessTree N P E).QueryBounded (N + 1) :=
   .query fun a₁ => by
     split_ifs
-    · exact retryStep_queryBounded P 1 N
+    · exact retryUniquenessStep_queryBounded P 1 N
     · exact .pure none
 
 private theorem retryStep_hist_congr {α : Type*} (O : PMF α) (P : α → Bool) :
     ∀ (N : ℕ) (h₁ h₂ : List α), h₁[0]? = h₂[0]? →
-      (retryStep P h₁.length N).evalHist O h₁ = (retryStep P h₂.length N).evalHist O h₂
+      (retryUniquenessStep P h₁.length N).evalHist O h₁ =
+        (retryUniquenessStep P h₂.length N).evalHist O h₂
   | 0, _, _, _ => rfl
   | N + 1, h₁, h₂, h0 => by
-    simp only [retryStep, OracleTree.evalHist]
-    congr 1; funext a₂
+    simp only [retryUniquenessStep, OracleTree.evalHist]
+    refine congrArg _ (funext fun a₂ => ?_)
     cases hP : P a₂ with
     | true =>
       have h0' : (h₁ ++ [a₂])[0]? = (h₂ ++ [a₂])[0]? := by
@@ -377,25 +383,25 @@ private theorem retryStep_hist_congr {α : Type*} (O : PMF α) (P : α → Bool)
       simpa only [Bool.false_eq_true, ↓reduceIte, List.length_append, List.length_singleton] using
         retryStep_hist_congr O P N (h₁ ++ [a₂]) (h₂ ++ [a₂]) h0'
 
-private theorem toOuterMeasure_retryStep_eq {α : Type*} (O : PMF α) (P : α → Bool) (a₁ : α)
-    (Q : α → Prop) (hQP : ∀ a, Q a → P a = true) :
+private theorem toOuterMeasure_retryStep_eq {α : Type*} (O : PMF α) (P : α → Bool)
+    (a₁ : α) (Q : α → Prop) (hQP : ∀ a, Q a → P a = true) :
     ∀ (N : ℕ) (hist : List α), hist[0]? = some a₁ →
-      (((retryStep P hist.length N).evalHist O hist).toOuterMeasure
+      (((retryUniquenessStep P hist.length N).evalHist O hist).toOuterMeasure
           {o | ∃ a₂, o = some (a₁, a₂) ∧ Q a₂}).toReal =
         (O.toOuterMeasure {a | Q a}).toReal *
           ∑ k ∈ Finset.range N, (1 - (O.toOuterMeasure {a | P a = true}).toReal) ^ k
-  | 0, _, _ => by simp [retryStep, OracleTree.evalHist]
+  | 0, _, _ => by simp [retryUniquenessStep, OracleTree.evalHist]
   | N + 1, hist, h0 => by
     have hpos : 0 < hist.length := by cases hist with | nil => simp at h0 | cons _ _ => simp
-    have h0app : ∀ b, (hist ++ [b])[0]? = some a₁ := fun b => by
-      rw [List.getElem?_append_left hpos]; exact h0
-    have hbind : ((retryStep P hist.length (N + 1)).evalHist O hist).toOuterMeasure
+    have h0app : ∀ b, (hist ++ [b])[0]? = some a₁ := fun b =>
+      (List.getElem?_append_left hpos).trans h0
+    have hbind : ((retryUniquenessStep P hist.length (N + 1)).evalHist O hist).toOuterMeasure
         {o | ∃ a₂, o = some (a₁, a₂) ∧ Q a₂} =
         O.toOuterMeasure {a | Q a} +
           O.toOuterMeasure {a | P a = false} *
-            ((retryStep P (hist.length + 1) N).evalHist O (hist ++ [a₁])).toOuterMeasure
+            ((retryUniquenessStep P (hist.length + 1) N).evalHist O (hist ++ [a₁])).toOuterMeasure
               {o | ∃ a₂, o = some (a₁, a₂) ∧ Q a₂} := by
-      rw [retryStep, OracleTree.evalHist, PMF.toOuterMeasure_bind_apply,
+      rw [retryUniquenessStep, OracleTree.evalHist, PMF.toOuterMeasure_bind_apply,
         PMF.toOuterMeasure_apply (s := {a | Q a}),
         PMF.toOuterMeasure_apply (s := {a | P a = false}),
         ← ENNReal.tsum_mul_right, ← tsum_add]
@@ -418,7 +424,8 @@ private theorem toOuterMeasure_retryStep_eq {α : Type*} (O : PMF α) (P : α �
           Set.indicator_of_mem (show a₂ ∈ {a | P a = false} from hP)]
     have hcomp : (O.toOuterMeasure {a | P a = false}).toReal =
         1 - (O.toOuterMeasure {a | P a = true}).toReal := by
-      have hcompl : {a : α | P a = false} = {a : α | P a = true}ᶜ := by ext a; cases P a <;> simp
+      have hcompl : {a : α | P a = false} = {a : α | P a = true}ᶜ :=
+        Set.ext fun a => by cases P a <;> simp
       rw [hcompl]
       linarith [Probability.PMF.toOuterMeasure_toReal_add_compl O {a : α | P a = true}]
     have ih := toOuterMeasure_retryStep_eq O P a₁ Q hQP N (hist ++ [a₁]) (h0app a₁)
@@ -438,35 +445,36 @@ private theorem retryStep_pointwise_le {U W : Type*} (O : PMF (Option U × Optio
     let p : ℝ := (O.toOuterMeasure {a | P a = true}).toReal
     let g : ℝ := ∑ k ∈ Finset.range N, (1 - p) ^ k
     (1 : ℝ) ≤ (1 - p) ^ N + ε_test.toReal * g +
-      (((retryStep P 1 N).evalHist O [a₁]).toOuterMeasure (UniquenessEvent U W)).toReal := by
+      (((retryUniquenessStep P 1 N).evalHist O [a₁]).toOuterMeasure
+        (UniquenessEvent U W)).toReal := by
   intro p g
-  have hp1 : p ≤ 1 := Probability.PMF.toOuterMeasure_toReal_le_one O {a | P a = true}
-  have hg0 : 0 ≤ g := Finset.sum_nonneg fun k _ => pow_nonneg (by linarith) k
+  have h1p : 0 ≤ 1 - p := sub_nonneg.mpr (Probability.PMF.toOuterMeasure_toReal_le_one O _)
+  have hg0 : 0 ≤ g := Finset.sum_nonneg fun k _ => pow_nonneg h1p k
   have hq2 := toOuterMeasure_retryStep_eq O P a₁ (fun a₂ => P a₂ = true ∧ a₂.2 ≠ a₁.2)
     (fun _ h => h.1) N [a₁] rfl
-  have heq : O.toOuterMeasure {a₂ | P a₂ = true ∧ a₂.2 = a₁.2} +
-      O.toOuterMeasure {a₂ | P a₂ = true ∧ a₂.2 ≠ a₁.2} = O.toOuterMeasure {a | P a = true} := by
-    simp only [PMF.toOuterMeasure_apply, ← tsum_add]
-    exact tsum_congr fun a₂ => by
-      by_cases hS : P a₂ = true <;> by_cases he : a₂.2 = a₁.2 <;> simp [Set.indicator, hS, he]
   have hqsum : (O.toOuterMeasure {a₂ | P a₂ = true ∧ a₂.2 = a₁.2}).toReal +
       (O.toOuterMeasure {a₂ | P a₂ = true ∧ a₂.2 ≠ a₁.2}).toReal = p := by
     rw [← ENNReal.toReal_add (Probability.PMF.toOuterMeasure_ne_top _ _)
-      (Probability.PMF.toOuterMeasure_ne_top _ _), heq]
-  have hq1_le : (O.toOuterMeasure {a₂ | P a₂ = true ∧ a₂.2 = a₁.2}).toReal ≤ ε_test.toReal :=
-    ENNReal.toReal_mono htestTop (hAgree a₁ hsup hE)
-  have hq2_le : (((retryStep P 1 N).evalHist O [a₁]).toOuterMeasure
+      (Probability.PMF.toOuterMeasure_ne_top _ _)]
+    congr 1
+    simp only [PMF.toOuterMeasure_apply, ← tsum_add]
+    exact tsum_congr fun a₂ => by
+      by_cases hS : P a₂ = true <;> by_cases he : a₂.2 = a₁.2 <;> simp [Set.indicator, hS, he]
+  have hq2_le : (((retryUniquenessStep P 1 N).evalHist O [a₁]).toOuterMeasure
       {o | ∃ a₂, o = some (a₁, a₂) ∧ P a₂ = true ∧ a₂.2 ≠ a₁.2}).toReal ≤
-      (((retryStep P 1 N).evalHist O [a₁]).toOuterMeasure (UniquenessEvent U W)).toReal := by
+      (((retryUniquenessStep P 1 N).evalHist O [a₁]).toOuterMeasure
+        (UniquenessEvent U W)).toReal := by
     refine ENNReal.toReal_mono (Probability.PMF.toOuterMeasure_ne_top _ _)
-      (MeasureTheory.measure_mono fun o ho => ?_)
-    rcases ho with ⟨a₂, rfl, hS₂, hne⟩
+      (MeasureTheory.measure_mono fun o ⟨a₂, ho, hS₂, hne⟩ => ?_)
     rcases Option.isSome_iff_exists.mp (hSuccSome a₁ (hErrSub a₁ hE)) with ⟨w₁, hw₁⟩
     rcases Option.isSome_iff_exists.mp (hSuccSome a₂ hS₂) with ⟨w₂, hw₂⟩
-    exact ⟨a₁.1, w₁, a₂.1, w₂, by cases a₁; cases a₂; simp_all, fun h => hne (by rw [hw₁, hw₂, h])⟩
-  rw [show [a₁].length = 1 from rfl] at hq2
+    exact ⟨a₁.1, w₁, a₂.1, w₂,
+      ho.trans (congrArg some (Prod.ext (Prod.ext rfl hw₁) (Prod.ext rfl hw₂))),
+      fun h => hne (by rw [hw₁, hw₂, h])⟩
+  rw [List.length_singleton] at hq2
   rw [hq2] at hq2_le
-  nlinarith [mul_neg_geom_sum (1 - p) N, mul_le_mul_of_nonneg_right hq1_le hg0]
+  nlinarith [mul_neg_geom_sum (1 - p) N,
+    mul_le_mul_of_nonneg_right (ENNReal.toReal_mono htestTop (hAgree a₁ hsup hE)) hg0]
 
 private theorem retryUniqueness_pointwise {U W : Type*} (O : PMF (Option U × Option W))
     (P E : (Option U × Option W) → Bool) (ε_test : ℝ≥0∞) (htestTop : ε_test ≠ ⊤)
@@ -488,18 +496,16 @@ private theorem retryUniqueness_pointwise {U W : Type*} (O : PMF (Option U × Op
         ((retryUniquenessTree N P E).evalHist O []).toOuterMeasure (UniquenessEvent U W) := by
     rw [PMF.toOuterMeasure_apply]
     refine (tsum_le_tsum (g := fun a₁ => Set.indicator {a | E a = true} (⇑O) a₁ * ENNReal.ofReal c +
-        O a₁ * (if E a₁ = true then
-          ((retryStep P 1 N).evalHist O [a₁]).toOuterMeasure (UniquenessEvent U W) else 0))
-        fun a₁ => ?_).trans_eq ?_
+        O a₁ * if E a₁ = true then
+          ((retryUniquenessStep P 1 N).evalHist O [a₁]).toOuterMeasure (UniquenessEvent U W)
+        else 0) fun a₁ => ?_).trans_eq ?_
     · by_cases hE : E a₁ = true
       · by_cases hsup : a₁ ∈ O.support
-        · dsimp only
-          rw [Set.indicator_of_mem hE, ite_eq_left hE, ← mul_add]
+        · simp only [Set.indicator_of_mem (s := {a | E a = true}) hE, ite_eq_left hE, ← mul_add]
           refine le_mul_of_one_le_right zero_le ?_
-          have hstep := retryStep_pointwise_le (N := N) O P E ε_test htestTop hErrSub hSuccSome
-            hAgree hsup hE
           ennreal_to_real
-          exact hstep
+          exact retryStep_pointwise_le (N := N) O P E ε_test htestTop hErrSub hSuccSome
+            hAgree hsup hE
         · simp [Set.indicator, hE, show O a₁ = 0 by simpa [PMF.mem_support_iff] using hsup]
       · simp [Set.indicator, hE]
     · rw [tsum_add, ENNReal.tsum_mul_right, ← PMF.toOuterMeasure_apply]
@@ -512,8 +518,6 @@ private theorem retryUniqueness_pointwise {U W : Type*} (O : PMF (Option U × Op
   have ha_le_p : (O.toOuterMeasure {a | E a = true}).toReal ≤ p :=
     ENNReal.toReal_mono (Probability.PMF.toOuterMeasure_ne_top _ _)
       (MeasureTheory.measure_mono fun a ha => hErrSub a ha)
-  have hterm1 := (mul_le_mul_of_nonneg_right ha_le_p (pow_nonneg (by linarith) N)).trans
-    (mul_one_sub_pow_le_inv p hp1 hN)
   have hR : (O.toOuterMeasure {a | E a = true}).toReal ≤
       (O.toOuterMeasure {a | E a = true}).toReal * c +
         (((retryUniquenessTree N P E).evalHist O []).toOuterMeasure
@@ -524,6 +528,8 @@ private theorem retryUniqueness_pointwise {U W : Type*} (O : PMF (Option U × Op
   ennreal_to_real
   rw [← one_div]
   nlinarith [mul_neg_geom_sum (1 - p) N, mul_le_mul_of_nonneg_right ha_le_p hg0,
+    (mul_le_mul_of_nonneg_right ha_le_p (pow_nonneg (by linarith) N)).trans
+      (mul_one_sub_pow_le_inv p hp1 hN),
     pow_nonneg (show 0 ≤ 1 - p by linarith) N, ENNReal.toReal_nonneg (a := ε_test)]
 
 /-- **Finite-retry uniqueness bound** (finite-`N` truncation of [NguyenSetty2026], Appendix B.2,
@@ -548,22 +554,20 @@ theorem retryUniqueness_bound_fin {In U W : Type*} (inDist : PMF In)
         (inDist.bind fun x =>
           (retryUniquenessTree N (Succ x) (Err x)).evalHist (O x) []).toOuterMeasure
             (UniquenessEvent U W) := by
+  classical
   rcases eq_or_ne ε_test ⊤ with rfl | htestTop
   · simp
   calc (inDist.bind fun x => (O x).map fun a => (x, a)).toOuterMeasure {p | Err p.1 p.2 = true}
       = ∑' x, inDist x * (O x).toOuterMeasure {a | Err x a = true} := by
         rw [PMF.toOuterMeasure_bind_apply]
-        exact tsum_congr fun x =>
-          congrArg (inDist x * ·) (by rw [PMF.toOuterMeasure_map_apply]; rfl)
+        exact tsum_congr fun x => congrArg (inDist x * ·) (PMF.toOuterMeasure_map_apply _ _ _)
     _ ≤ ∑' x, inDist x * (ε_test + (N : ℝ≥0∞)⁻¹ +
           ((retryUniquenessTree N (Succ x) (Err x)).evalHist (O x) []).toOuterMeasure
-            (UniquenessEvent U W)) := by
-        refine tsum_le_tsum fun x => ?_
-        by_cases hx : x ∈ inDist.support
-        · exact mul_le_mul_right (retryUniqueness_pointwise (O x) (Succ x) (Err x) ε_test htestTop
+            (UniquenessEvent U W)) :=
+        tsum_le_tsum fun x => if hx : x ∈ inDist.support then
+          mul_le_mul_right (retryUniqueness_pointwise (O x) (Succ x) (Err x) ε_test htestTop
             (hErrSub x) (hSuccSome x) (hAgree x hx) hN) _
-        · have h0 : inDist x = 0 := by simpa [PMF.mem_support_iff] using hx
-          simp [h0]
+        else by simp [show inDist x = 0 by simpa [PMF.mem_support_iff] using hx]
     _ = ε_test + (N : ℝ≥0∞)⁻¹ +
           (inDist.bind fun x =>
             (retryUniquenessTree N (Succ x) (Err x)).evalHist (O x) []).toOuterMeasure
@@ -598,37 +602,38 @@ structure CoordWiseOutput (C W : Type*) (ℓ : ℕ) where
   /-- Forked accepting witnesses `w^{(i)}` for each `i : Fin ℓ`. -/
   forkWit : Fin ℓ → W
 
-private noncomputable def lineDist {C W : Type*} [Fintype C] [Nonempty C] {ℓ : ℕ}
+/-- Single-coordinate resampling distribution for `coordWiseExtractor`: uniformly resamples
+coordinate `i` of `c` and runs `A` on the updated challenge vector. -/
+@[expose] noncomputable def coordWiseLineDist {C W : Type*} [Fintype C] [Nonempty C] {ℓ : ℕ}
     (A : (Fin ℓ → C) → PMF W) (c : Fin ℓ → C) (i : Fin ℓ) : PMF (C × W) :=
   (PMF.uniformOfFintype C).bind fun x => (A (Function.update c i x)).map fun w => (x, w)
 
 open Classical in
-private noncomputable def coordWiseBody {C W : Type*} [Fintype C] [Nonempty C] [DecidableEq C]
-    {ℓ : ℕ} (A : (Fin ℓ → C) → PMF W) (V : (Fin ℓ → C) → W → Prop) (c : Fin ℓ → C) (w : W) :
-    PMF (Option (CoordWiseOutput C W ℓ)) :=
-  if _hV : V c w then
-    if hpos : ∀ i : Fin ℓ, ∃ cw ∈ {cw : C × W | V (Function.update c i cw.1) cw.2},
-        cw ∈ (lineDist A c i).support then
-      (Probability.PMF.piFin fun i : Fin ℓ =>
-        (lineDist A c i).filter {cw | V (Function.update c i cw.1) cw.2} (hpos i)).map
-        fun forks =>
-          if ∀ i : Fin ℓ, (forks i).1 ≠ c i then
-            some ⟨c, w, fun i => Function.update c i (forks i).1, fun i => (forks i).2⟩
-          else none
-    else PMF.pure none
-  else PMF.pure none
-
-private noncomputable def coordWiseExtractorAt {C W : Type*} [Fintype C] [Nonempty C]
+/-- Per-challenge body of `coordWiseExtractor`: given base challenge `c`, samples `w ← A c` and,
+when `V c w` holds, independently samples an accepting `(x_i, w_i)` along each coordinate line
+`i : Fin ℓ` via exact `PMF.filter` conditioning and `Cslib.Probability.PMF.piFin`. -/
+@[expose] noncomputable def coordWiseExtractorAt {C W : Type*} [Fintype C] [Nonempty C]
     [DecidableEq C] {ℓ : ℕ} (A : (Fin ℓ → C) → PMF W) (V : (Fin ℓ → C) → W → Prop)
     (c : Fin ℓ → C) : PMF (Option (CoordWiseOutput C W ℓ)) :=
-  (A c).bind (coordWiseBody A V c)
+  (A c).bind fun w =>
+    if _hV : V c w then
+      if hpos : ∀ i : Fin ℓ, ∃ cw ∈ {cw : C × W | V (Function.update c i cw.1) cw.2},
+          cw ∈ (coordWiseLineDist A c i).support then
+        (Probability.PMF.piFin fun i : Fin ℓ =>
+          (coordWiseLineDist A c i).filter {cw | V (Function.update c i cw.1) cw.2} (hpos i)).map
+          fun forks =>
+            if ∀ i : Fin ℓ, (forks i).1 ≠ c i then
+              some ⟨c, w, fun i => Function.update c i (forks i).1, fun i => (forks i).2⟩
+            else none
+      else PMF.pure none
+    else PMF.pure none
 
 /-- **Idealized coordinate-wise extractor** (step toward [NguyenSetty2026], Theorem 7, p. 22):
 samples a base pair `(c, w)` uniformly, and upon acceptance `V c w`, draws an independent accepting
 pair `(x_i, w_i)` via `PMF.filter` and `Cslib.Probability.PMF.piFin` along each coordinate line
 `i : Fin ℓ`; outputs `some` iff every coordinate forks (`x_i ≠ c i`). -/
-noncomputable def coordWiseExtractor {C W : Type*} [Fintype C] [Nonempty C] [DecidableEq C]
-    {ℓ : ℕ} (A : (Fin ℓ → C) → PMF W) (V : (Fin ℓ → C) → W → Prop) :
+@[expose] noncomputable def coordWiseExtractor {C W : Type*} [Fintype C] [Nonempty C]
+    [DecidableEq C] {ℓ : ℕ} (A : (Fin ℓ → C) → PMF W) (V : (Fin ℓ → C) → W → Prop) :
     PMF (Option (CoordWiseOutput C W ℓ)) :=
   (PMF.uniformOfFintype (Fin ℓ → C)).bind (coordWiseExtractorAt A V)
 
@@ -642,13 +647,12 @@ theorem coordWiseExtractor_valid_of_mem_support {C W : Type*} [Fintype C] [Nonem
     (∀ i : Fin ℓ, V (out.forkChal i) (out.forkWit i)) ∧
     IsSpecialSet out.baseChal out.forkChal := by
   classical
-  simp only [coordWiseExtractor, coordWiseExtractorAt, coordWiseBody,
-    PMF.mem_support_bind_iff] at hmem
+  simp only [coordWiseExtractor, coordWiseExtractorAt, PMF.mem_support_bind_iff] at hmem
   rcases hmem with ⟨c, _, w, _, hinner⟩
   by_cases hV : V c w
   · rw [dite_eq_left hV] at hinner
     by_cases hpos : ∀ i : Fin ℓ, ∃ cw ∈ {cw : C × W | V (Function.update c i cw.1) cw.2},
-        cw ∈ (lineDist A c i).support
+        cw ∈ (coordWiseLineDist A c i).support
     · rw [dite_eq_left hpos, PMF.mem_support_map_iff] at hinner
       rcases hinner with ⟨forks, hforksMem, hEq⟩
       split_ifs at hEq with hdiff
@@ -661,12 +665,40 @@ theorem coordWiseExtractor_valid_of_mem_support {C W : Type*} [Fintype C] [Nonem
     · rw [dite_eq_right hpos] at hinner; simp at hinner
   · rw [dite_eq_right hV] at hinner; simp at hinner
 
-private theorem lineDist_exists_accept {C W : Type*} [Fintype C] [Nonempty C]
+/-- Every `some` output of `coordWiseExtractor` draws its base and forked witnesses from the
+support of `A` on the corresponding challenges. -/
+theorem coordWiseExtractor_mem_support_prover {C W : Type*} [Fintype C] [Nonempty C]
+    [DecidableEq C] {ℓ : ℕ} (A : (Fin ℓ → C) → PMF W) (V : (Fin ℓ → C) → W → Prop)
+    {out : CoordWiseOutput C W ℓ}
+    (hmem : some out ∈ (coordWiseExtractor A V).support) :
+    out.baseWit ∈ (A out.baseChal).support ∧
+      ∀ i : Fin ℓ, out.forkWit i ∈ (A (out.forkChal i)).support := by
+  classical
+  simp only [coordWiseExtractor, coordWiseExtractorAt, PMF.mem_support_bind_iff] at hmem
+  rcases hmem with ⟨c, _, w, hw, hinner⟩
+  split_ifs at hinner with hV hpos
+  · simp only [PMF.mem_support_map_iff] at hinner
+    rcases hinner with ⟨forks, hforks, hEq⟩
+    split_ifs at hEq with hdiff
+    injection hEq with hOut
+    subst hOut
+    refine ⟨hw, fun i => ?_⟩
+    have hfi := ((PMF.mem_support_filter_iff _).mp
+      ((Probability.PMF.mem_support_piFin_iff _ forks).mp hforks i)).2
+    simp only [coordWiseLineDist, PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hfi
+    rcases hfi with ⟨x, _, w', hw', hEqF⟩
+    rcases Prod.mk.inj hEqF with ⟨rfl, rfl⟩
+    exact hw'
+  · simp at hinner
+  · simp at hinner
+
+private theorem coordWiseLineDist_exists_accept {C W : Type*} [Fintype C] [Nonempty C]
     {ℓ : ℕ} (A : (Fin ℓ → C) → PMF W) (V : (Fin ℓ → C) → W → Prop) {c : Fin ℓ → C} {w : W}
     (hw : w ∈ (A c).support) (hV : V c w) (i : Fin ℓ) :
-    ∃ cw ∈ {cw : C × W | V (Function.update c i cw.1) cw.2}, cw ∈ (lineDist A c i).support := by
+    ∃ cw ∈ {cw : C × W | V (Function.update c i cw.1) cw.2},
+      cw ∈ (coordWiseLineDist A c i).support := by
   refine ⟨(c i, w), by simpa [Function.update_eq_self] using hV, ?_⟩
-  simp only [lineDist, PMF.mem_support_bind_iff, PMF.mem_support_map_iff]
+  simp only [coordWiseLineDist, PMF.mem_support_bind_iff, PMF.mem_support_map_iff]
   exact ⟨c i, by simp, w, by simpa [Function.update_eq_self] using hw, rfl⟩
 
 private theorem lineAvg_sum_div_le {C : Type*} [Fintype C] [Nonempty C] {ℓ : ℕ}
@@ -677,19 +709,17 @@ private theorem lineAvg_sum_div_le {C : Type*} [Fintype C] [Nonempty C] {ℓ : �
   cases ℓ with
   | zero => exact i.elim0
   | succ m =>
-    let q : ℝ≥0∞ := (Fintype.card C : ℝ≥0∞)⁻¹
     let e := Equiv.piSplitAt i (fun _ : Fin (m + 1) => C)
-    let term : (Fin (m + 1) → C) → ℝ≥0∞ := fun c => p c * (p c / ∑ x : C, p (Function.update c i x))
-    rw [Fintype.sum_equiv e _ (fun z => q ^ (m + 1) * term (e.symm z))
-        (fun c => by simp only [term, q, Equiv.symm_apply_apply]),
-      Fintype.sum_prod_type_right]
-    refine (Finset.sum_le_sum (g := fun _ => q ^ (m + 1)) fun rest _ => by
+    rw [Fintype.sum_equiv e _ (fun z => (Fintype.card C : ℝ≥0∞)⁻¹ ^ (m + 1) *
+          (p (e.symm z) * (p (e.symm z) / ∑ x : C, p (Function.update (e.symm z) i x))))
+        (fun c => by simp only [Equiv.symm_apply_apply]), Fintype.sum_prod_type_right]
+    refine (Finset.sum_le_sum (g := fun _ => (Fintype.card C : ℝ≥0∞)⁻¹ ^ (m + 1)) fun rest _ => by
       have hupd : ∀ x₀ x : C, Function.update (e.symm (x₀, rest)) i x = e.symm (x, rest) :=
         fun _ x => e.injective (Prod.ext (by simp [e, Equiv.piSplitAt])
           (funext fun j => by simp [e, Equiv.piSplitAt, j.property]))
       rw [← Finset.mul_sum]
       refine mul_le_of_le_one_right zero_le ((Finset.sum_le_sum fun x₀ _ => by
-        simpa only [term, hupd] using mul_le_of_le_one_left zero_le (hp _)).trans ?_)
+        simpa only [hupd] using mul_le_of_le_one_left zero_le (hp _)).trans ?_)
       rw [← ENNReal.sum_div]
       exact ENNReal.div_self_le_one).trans_eq ?_
     rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, pow_succ, ← mul_assoc, Fintype.card_fun,
@@ -700,38 +730,34 @@ private theorem lineAvg_sum_div_le {C : Type*} [Fintype C] [Nonempty C] {ℓ : �
 private theorem filter_lineDist_hit_eq {C W : Type*} [Fintype C] [Nonempty C] {ℓ : ℕ}
     (A : (Fin ℓ → C) → PMF W) (V : (Fin ℓ → C) → W → Prop) (c : Fin ℓ → C) (i : Fin ℓ)
     (hpos : ∃ cw ∈ {cw : C × W | V (Function.update c i cw.1) cw.2},
-      cw ∈ (lineDist A c i).support) :
-    ((lineDist A c i).filter {cw | V (Function.update c i cw.1) cw.2} hpos).toOuterMeasure
+      cw ∈ (coordWiseLineDist A c i).support) :
+    ((coordWiseLineDist A c i).filter {cw | V (Function.update c i cw.1) cw.2} hpos).toOuterMeasure
         {cw | cw.1 = c i} =
       (A c).toOuterMeasure {w | V c w} /
         (∑ x : C, (A (Function.update c i x)).toOuterMeasure
           {w | V (Function.update c i x) w}) := by
   classical
-  have hlineEq : (lineDist A c i).toOuterMeasure {cw | V (Function.update c i cw.1) cw.2} =
-      (Fintype.card C : ℝ≥0∞)⁻¹ *
+  have hlineEq : (coordWiseLineDist A c i).toOuterMeasure
+      {cw | V (Function.update c i cw.1) cw.2} = (Fintype.card C : ℝ≥0∞)⁻¹ *
         ∑ x : C, (A (Function.update c i x)).toOuterMeasure {w | V (Function.update c i x) w} := by
-    rw [lineDist, PMF.toOuterMeasure_bind_apply, tsum_fintype, Finset.mul_sum]
+    rw [coordWiseLineDist, PMF.toOuterMeasure_bind_apply, tsum_fintype, Finset.mul_sum]
     exact Finset.sum_congr rfl fun x _ => by
       simp [PMF.uniformOfFintype_apply, PMF.toOuterMeasure_map_apply]
-  have hinter : (lineDist A c i).toOuterMeasure
+  have hinter : (coordWiseLineDist A c i).toOuterMeasure
       ({cw | V (Function.update c i cw.1) cw.2} ∩ {cw | cw.1 = c i}) =
       (Fintype.card C : ℝ≥0∞)⁻¹ * (A c).toOuterMeasure {w | V c w} := by
-    rw [lineDist, PMF.toOuterMeasure_bind_apply, tsum_fintype, Finset.sum_eq_single (c i)]
-    · rw [PMF.uniformOfFintype_apply, PMF.toOuterMeasure_map_apply, Function.update_eq_self]
-      congr 2; ext w; simp [Function.update_eq_self]
-    · exact fun x _ hx => by
-        simp [PMF.toOuterMeasure_map_apply, show (fun w => (x, w)) ⁻¹'
-          ({cw | V (Function.update c i cw.1) cw.2} ∩ {cw | cw.1 = c i}) = ∅ by ext w; simp [hx]]
+    rw [coordWiseLineDist, PMF.toOuterMeasure_bind_apply, tsum_fintype, Finset.sum_eq_single (c i)]
+    · simp [PMF.uniformOfFintype_apply, PMF.toOuterMeasure_map_apply, Function.update_eq_self]
+    · exact fun x _ hx => by simp [PMF.toOuterMeasure_map_apply, hx]
     · exact fun hm => absurd (Finset.mem_univ _) hm
   rw [← ENNReal.mul_div_mul_left _ _
       (ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top (Fintype.card C)))
       (ENNReal.inv_ne_top.mpr (Nat.cast_ne_zero.mpr (Fintype.card_ne_zero (α := C)))),
     ← hinter, ← hlineEq,
-    ← Probability.PMF.toOuterMeasure_filter_mul_eq_inter (lineDist A c i) _ _ hpos,
+    ← Probability.PMF.toOuterMeasure_filter_mul_eq_inter (coordWiseLineDist A c i) _ _ hpos,
     ENNReal.mul_div_cancel_right (let ⟨cw, hcwV, hcwS⟩ := hpos
       (PMF.toOuterMeasure_apply_eq_zero_iff _ _).not.mpr
-        (Set.not_disjoint_iff.mpr ⟨cw, hcwS, hcwV⟩))
-      (Probability.PMF.toOuterMeasure_ne_top _ _)]
+        (Set.not_disjoint_iff.mpr ⟨cw, hcwS, hcwV⟩)) (Probability.PMF.toOuterMeasure_ne_top _ _)]
 
 private theorem coordWiseExtractor_pointwise {C W : Type*} [Fintype C] [Nonempty C]
     [DecidableEq C] {ℓ : ℕ} (A : (Fin ℓ → C) → PMF W) (V : (Fin ℓ → C) → W → Prop)
@@ -742,28 +768,26 @@ private theorem coordWiseExtractor_pointwise {C W : Type*} [Fintype C] [Nonempty
   classical
   intro p
   let err : ℝ≥0∞ := ∑ i : Fin ℓ, (p c / ∑ x : C, p (Function.update c i x))
-  rw [coordWiseExtractorAt, PMF.toOuterMeasure_bind_apply]
-  refine (PMF.toOuterMeasure_apply _ _).trans_le
-    ((tsum_le_tsum (g := fun w => A c w * (coordWiseBody A V c w).toOuterMeasure {o | o.isSome} +
-        Set.indicator {w | V c w} (⇑(A c)) w * err) fun w => ?_).trans_eq
-      (by rw [tsum_add, ENNReal.tsum_mul_right, ← PMF.toOuterMeasure_apply]))
+  change p c ≤ (coordWiseExtractorAt A V c).toOuterMeasure {o | o.isSome} + p c * err
+  rw [coordWiseExtractorAt, PMF.toOuterMeasure_bind_apply,
+    show p c = ∑' w, Set.indicator {w | V c w} (⇑(A c)) w from PMF.toOuterMeasure_apply _ _,
+    ← ENNReal.tsum_mul_right, ← tsum_add]
+  refine tsum_le_tsum fun w => ?_
   by_cases hV : V c w
   · by_cases hw : w ∈ (A c).support
-    · have hpos := fun i => lineDist_exists_accept A V hw hV i
+    · have hpos := fun i => coordWiseLineDist_exists_accept A V hw hV i
       simp only [Set.indicator_of_mem (s := {w | V c w}) hV, ← mul_add]
       refine le_mul_of_one_le_right zero_le ?_
       let ds := fun i : Fin ℓ =>
-        (lineDist A c i).filter {cw | V (Function.update c i cw.1) cw.2} (hpos i)
-      have hmap : (coordWiseBody A V c w).toOuterMeasure {o | o.isSome} =
-          (Probability.PMF.piFin ds).toOuterMeasure {f | ∀ i, (f i).1 ≠ c i} := by
-        simp only [coordWiseBody, dite_eq_left hV, dite_eq_left hpos, PMF.toOuterMeasure_map_apply]
-        congr 1; ext f; by_cases h : ∀ i, (f i).1 ≠ c i <;> simp [h]
+        (coordWiseLineDist A c i).filter {cw | V (Function.update c i cw.1) cw.2} (hpos i)
       exact ((Eq.trans_le (by rw [PMF.toOuterMeasure_apply, Set.indicator_univ, PMF.tsum_coe])
           (MeasureTheory.measure_mono fun f _ =>
             (em (∀ i, (f i).1 ≠ c i)).imp_right not_forall_not.mp)).trans
-        (MeasureTheory.measure_union_le _ _)).trans (add_le_add (le_of_eq hmap.symm)
-          ((Probability.PMF.toOuterMeasure_piFin_exists_le ds fun i => {cw | cw.1 = c i}).trans_eq
-            (Finset.sum_congr rfl fun i _ => filter_lineDist_hit_eq A V c i (hpos i))))
+        (MeasureTheory.measure_union_le {f | ∀ i, (f i).1 ≠ c i} _)).trans (add_le_add (le_of_eq (by
+          simp only [dite_eq_left hV, dite_eq_left hpos, PMF.toOuterMeasure_map_apply, ds]
+          exact congrArg _ (Set.ext fun f => by by_cases h : ∀ i, (f i).1 ≠ c i <;> simp [h])))
+        ((Probability.PMF.toOuterMeasure_piFin_exists_le ds fun i => {cw | cw.1 = c i}).trans_eq
+          (Finset.sum_congr rfl fun i _ => filter_lineDist_hit_eq A V c i (hpos i))))
     · simp [Set.indicator, hV, show A c w = 0 by simpa [PMF.mem_support_iff] using hw]
   · simp [Set.indicator, hV]
 
@@ -783,24 +807,19 @@ theorem coordWiseExtractor_sound {C W : Type*} [Fintype C] [Nonempty C] [Decidab
   let p : (Fin ℓ → C) → ℝ≥0∞ := fun c => (A c).toOuterMeasure {w | V c w}
   have hunif : ∀ c : Fin ℓ → C, PMF.uniformOfFintype (Fin ℓ → C) c = q ^ ℓ := fun _ => by
     simp [q, PMF.uniformOfFintype_apply, Fintype.card_fin, Nat.cast_pow, ENNReal.inv_pow]
+  have hstep : ∑ c, q ^ ℓ * p c ≤ (coordWiseExtractor A V).toOuterMeasure {o | o.isSome} +
+      ∑ i : Fin ℓ, ∑ c, q ^ ℓ * (p c * (p c / ∑ x : C, p (Function.update c i x))) := by
+    refine (Finset.sum_le_sum fun c _ =>
+      mul_le_mul_right (coordWiseExtractor_pointwise A V c) _).trans_eq ?_
+    simp_rw [mul_add, Finset.sum_add_distrib, Finset.mul_sum]
+    rw [coordWiseExtractor, PMF.toOuterMeasure_bind_apply, tsum_fintype, Finset.sum_comm]
+    exact congrArg (· + _) (Finset.sum_congr rfl fun c _ => by rw [hunif])
   rw [PMF.toOuterMeasure_bind_apply, tsum_fintype]
-  calc ∑ c : Fin ℓ → C, PMF.uniformOfFintype (Fin ℓ → C) c *
-          ((A c).map fun w => (c, w)).toOuterMeasure {cw | V cw.1 cw.2}
-      = ∑ c : Fin ℓ → C, q ^ ℓ * p c :=
-        Finset.sum_congr rfl fun c _ => by rw [hunif, PMF.toOuterMeasure_map_apply]; rfl
-    _ ≤ (coordWiseExtractor A V).toOuterMeasure {o | o.isSome} +
-          ∑ i : Fin ℓ, ∑ c : Fin ℓ → C, q ^ ℓ *
-            (p c * (p c / ∑ x : C, p (Function.update c i x))) := by
-        refine (Finset.sum_le_sum fun c _ =>
-          mul_le_mul_right (coordWiseExtractor_pointwise A V c) _).trans_eq ?_
-        simp_rw [mul_add, Finset.sum_add_distrib, Finset.mul_sum]
-        rw [coordWiseExtractor, PMF.toOuterMeasure_bind_apply, tsum_fintype, Finset.sum_comm]
-        exact congrArg (· + _) (Finset.sum_congr rfl fun c _ => by rw [hunif])
-    _ ≤ (coordWiseExtractor A V).toOuterMeasure {o | o.isSome} +
-          (ℓ : ℝ≥0∞) / (Fintype.card C : ℝ≥0∞) :=
-        (add_le_add_right (Finset.sum_le_sum fun i _ =>
-          lineAvg_sum_div_le p (fun c => Probability.PMF.toOuterMeasure_le_one (A c) _) i)
-          _).trans_eq (by simp [div_eq_mul_inv])
+  refine (Finset.sum_congr rfl fun c _ =>
+      congrArg₂ (· * ·) (hunif c) (PMF.toOuterMeasure_map_apply _ _ _)).trans_le
+    (hstep.trans ((add_le_add_right (Finset.sum_le_sum fun i _ =>
+      lineAvg_sum_div_le p (fun c => Probability.PMF.toOuterMeasure_le_one (A c) _) i) _).trans_eq
+      (by simp [div_eq_mul_inv])))
 
 end CoordinateWiseExtraction
 

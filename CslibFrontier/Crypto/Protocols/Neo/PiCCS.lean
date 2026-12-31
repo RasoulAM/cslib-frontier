@@ -42,15 +42,18 @@ cyclotomic rings of Sections 8.2–8.3) and `τ = 1` (`L = F = ZMod q`, `A = K`)
    `piCCSSymbolicResidual_eq_zero_iff`.
 3. **Interactive reduction `piCCSReduction` and completeness (step toward Lemma 10)**:
    builds `piCCSVerifier` and `piCCSReduction` on `Cslib.Interactive.Reduction` composing
-   challenge sampling, `Sumcheck.bundleRounds`, and step-3/4 evaluation verification; proves
-   perfect completeness (`piCCS_complete`, `0` error).
+   challenge sampling (enforcing shared CE evaluation-point equality
+   `∀ i, (u.ceInsts i).point = u.cePoint` and rejecting mismatched inputs with `none`),
+   `Sumcheck.bundleRounds`, and step-3/4 evaluation verification; proves perfect completeness
+   (`piCCS_complete`, `0` error).
 4. **Appendix B.2 soundness and finite-retry explicit-extractor bound (step toward Lemma 7)**:
    proves witness-independent round-by-round soundness (`piCCSVerifier_rbrSound`,
    `piCCSVerifier_sound`), Appendix B.2 Eq. (14) agreeing-witness bound (`piCCS_agree_succ_le`),
    and the explicit-extractor finite-retry strong-reduction bound (`piCCS_strongExtract_bound`)
-   with explicit extractor `piCCSExtractor`, commitment projection `piRLCCommProj`, and explicit
+   with no external shared-point assumption (since `piCCSVerifier` checks CE point consistency),
+   explicit extractor `piCCSExtractor`, commitment projection `piRLCCommProj`, and explicit
    `(N + 1)`-query uniqueness adversary `piCCSRetryAdv` (`piCCSRetryAdv_queryBounded`), obtained as
-   a finite-`N` truncation of Appendix B.2's unbounded-until-success EPT loop `S_uniq` (pp. 46–48)
+   a finite-`N` truncation of Appendix B.2's unbounded-until-success EPT loop `S_uniq` (pp. 46-48)
    with exact error `piCCSError + 1 / N + Pr[piCCSRetryAdv breaks uniqueness]`.
 
 ## References
@@ -1022,15 +1025,18 @@ private abbrev PiCCSTheta (q : ℕ) (C K : Type) [CommRing K] (s nR_in d t K_ins
   PiCCSInput q C K s nR_in d t K_inst k_inst × (Fin (s + 1) → K)
 
 private noncomputable def piCCSChalVerifier (q s nR_in d t K_inst k_inst : ℕ)
-    (C K : Type) [Field K] [Fintype K] :
+    (C K : Type) [Field K] [Fintype K] [DecidableEq K] :
     Verifier OracleSpec.empty (piCCSChalSpec K s)
       (PiCCSInput q C K s nR_in d t K_inst k_inst)
       (Σ _ : PiCCSTheta q C K s nR_in d t K_inst k_inst, Sumcheck.Claim K 0) where
   samplers := (ProbComp.uniform (Fin (s + 1) → K), ())
-  decide u c := pure (some ⟨(u, c.1), ⟨Fin.elim0, piCCSTarget u (c.1 0)⟩⟩)
+  decide u c :=
+    pure (if ∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint then
+      some ⟨(u, c.1), ⟨Fin.elim0, piCCSTarget u (c.1 0)⟩⟩
+    else none)
 
 private noncomputable def piCCSChalStep (q s nR_in d t K_inst k_inst : ℕ)
-    (C K : Type) [Field K] [Fintype K] :
+    (C K : Type) [Field K] [Fintype K] [DecidableEq K] :
     Reduction OracleSpec.empty OracleSpec.empty (piCCSChalSpec K s)
       (PiCCSInput q C K s nR_in d t K_inst k_inst) Unit
       (Σ _ : PiCCSTheta q C K s nR_in d t K_inst k_inst, Sumcheck.Claim K 0) Unit where
@@ -1127,8 +1133,27 @@ theorem piCCSReduction_verifier_eq {q s nR_in nR_wit d t K_inst k_inst : ℕ}
       piCCSVerifier S b hd := by
   rfl
 
+/-- `piCCSVerifier` rejects (`outputOn = none`) any input `u` whose accumulated `CEInstance`s do
+not all share `u.cePoint`. -/
+theorem piCCSVerifier_outputOn_eq_none_of_not_point_eq
+    {q s nR_in nR_wit d t K_inst k_inst : ℕ}
+    {C K : Type} [Field K] [Fintype K] [DecidableEq K] [Algebra (ZMod q) K]
+    (S : CCSStructure (ZMod q) s ((nR_in + nR_wit) * d) t) (b : ℕ) (hd : 0 < d)
+    {u : PiCCSInput q C K s nR_in d t K_inst k_inst}
+    (hbad : ¬ ∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint)
+    (τ : Transcript (piCCSSpec K s d t K_inst k_inst)) :
+    (piCCSVerifier S b hd).outputOn u τ = none := by
+  rw [piCCSVerifier, outputOn_append]
+  have h1 : (piCCSChalVerifier q s nR_in d t K_inst k_inst C K).outputOn u
+      (Transcript.split _ _ τ).1 = none := by
+    change (if ∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint then some _ else none) = none
+    exact ite_eq_right hbad
+  rw [h1]
+  rfl
+
 /-- Every output `u₂` accepted by `piCCSVerifier` preserves commitments `piCCSComms`, public inputs
-`piCCSPubIns`, and the shared evaluation point `u₂.point`. -/
+`piCCSPubIns`, and the shared evaluation point `u₂.point`, and enforces that every input CE
+instance shares `u.cePoint`. -/
 theorem piCCSVerifier_outputOn_props {q s nR_in nR_wit d t K_inst k_inst : ℕ}
     {C K : Type} [Field K] [Fintype K] [DecidableEq K] [Algebra (ZMod q) K]
     (S : CCSStructure (ZMod q) s ((nR_in + nR_wit) * d) t) (b : ℕ) (hd : 0 < d)
@@ -1138,7 +1163,8 @@ theorem piCCSVerifier_outputOn_props {q s nR_in nR_wit d t K_inst k_inst : ℕ}
     (hout : (piCCSVerifier S b hd).outputOn u τ = some u₂) :
     piRLCCommProj u₂ = piCCSComms u ∧
     (∀ i, (u₂.insts i).pubIn = piCCSPubIns u i) ∧
-    (∀ i, (u₂.insts i).point = u₂.point) := by
+    (∀ i, (u₂.insts i).point = u₂.point) ∧
+    (∀ i, (u.ceInsts i).point = u.cePoint) := by
   rw [piCCSVerifier, outputOn_append] at hout
   cases h1 : (piCCSChalVerifier q s nR_in d t K_inst k_inst C K).outputOn u
       (Transcript.split _ _ τ).1 with
@@ -1151,19 +1177,22 @@ theorem piCCSVerifier_outputOn_props {q s nR_in nR_wit d t K_inst k_inst : ℕ}
     | none => simp [h2] at hout
     | some x₂ =>
       rw [h2, Option.bind_some] at hout
-      have hx₁ : x₁.1.1 = u := by
-        change some ⟨(u, _), _⟩ = some x₁ at h1
-        obtain rfl := Option.some.inj h1; rfl
+      have hchal : x₁.1.1 = u ∧ ∀ i, (u.ceInsts i).point = u.cePoint := by
+        change (if ∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint then
+          some ⟨(u, _), _⟩ else none) = some x₁ at h1
+        split_ifs at h1 with hpt
+        obtain rfl := Option.some.inj h1
+        exact ⟨rfl, hpt⟩
       have hx₂ : x₂.1.1 = u := by
         rw [Sumcheck.bundleVerifier, Verifier.outputOn_bundle] at h2
         rcases Option.map_eq_some_iff.mp h2 with ⟨cl, _, rfl⟩
-        exact hx₁
+        exact hchal.1
       change (if _ then some (piCCSOutputInst x₂.1.1 _ _) else none) = some u₂ at hout
       split_ifs at hout with hacc
       obtain rfl := Option.some.inj hout
       exact ⟨by funext i; simp [piRLCCommProj, piCCSOutputInst, hx₂],
         fun i => by simp [piCCSOutputInst, hx₂],
-        fun i => by simp [piCCSOutputInst]⟩
+        fun i => by simp [piCCSOutputInst], hchal.2⟩
 
 /-- Honest `Π_CCS` output instances satisfy `piRLCInputRel` at any evaluation point `r'`. -/
 theorem piCCSOutputInst_rel_of_inputRel {q s nR_in nR_wit d t K_inst k_inst b : ℕ}
@@ -1260,7 +1289,8 @@ theorem piCCS_complete {q s nR_in nR_wit d t K_inst k_inst : ℕ}
     simp only [piCCSChalStep, piCCSChalVerifier, runStrategy, plainLaw_bind, plainLaw_pure,
       plainLaw_sample, PMF.pure_bind, PMF.toOuterMeasure_bind_apply]
     refine Probability.PMF.tsum_mul_le_of_forall_le _ fun c => le_of_eq <|
-      (PMF.toOuterMeasure_pure_apply _ _).trans <| ite_eq_right fun h => h ⟨rfl, rfl, (), ?_⟩
+      (PMF.toOuterMeasure_pure_apply _ _).trans <| ite_eq_right fun h =>
+        h ⟨ite_eq_left hpt, rfl, (), ?_⟩
     change Sumcheck.partialSum (P (u', c)) Fin.elim0 = piCCSTarget u' (c 0)
     rw [Sumcheck.partialSum_zero_eq_sum]
     have hev := eval_piCCSSymbolicResidual S b u' zs c
@@ -1328,8 +1358,8 @@ private theorem sum_piCCSRbrError {q s nF t : ℕ} (K : Type) [Fintype K] [CommR
 
 /-- **Per-witness round-by-round soundness of `piCCSVerifier`** ([NguyenSetty2026], Appendix B.2,
 Eq. (14), p. 47): for any fixed witness tuple `zs`, `piCCSVerifier` is round-by-round sound from
-`{u | piCCSSymbolicResidual S b u zs = 0}` to `{u₂ | piRLCInputRel S B' L u₂ zs}` with
-error profile `piCCSRbrError`. -/
+`{u | (∀ i, (u.ceInsts i).point = u.cePoint) ∧ piCCSSymbolicResidual S b u zs = 0}` to
+`{u₂ | piRLCInputRel S B' L u₂ zs}` with error profile `piCCSRbrError`. -/
 theorem piCCSVerifier_rbrSound {q s nR_in nR_wit d t K_inst k_inst B' : ℕ}
     {C K : Type} [AddCommGroup C] [Field K] [Fintype K] [DecidableEq K]
     [Algebra (ZMod q) K] [Module (Negacyclic (ZMod q) d) C]
@@ -1337,43 +1367,50 @@ theorem piCCSVerifier_rbrSound {q s nR_in nR_wit d t K_inst k_inst B' : ℕ}
     (L : (Fin (nR_in + nR_wit) → Negacyclic (ZMod q) d) →ₗ[Negacyclic (ZMod q) d] C)
     (zs : Fin (K_inst + k_inst) → Fin ((nR_in + nR_wit) * d) → ZMod q) :
     (piCCSVerifier (C := C) (K := K) (K_inst := K_inst) (k_inst := k_inst) S b hd).RbrSound
-      {u | piCCSSymbolicResidual S b u zs = 0}
+      {u | (∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint) ∧
+        piCCSSymbolicResidual S b u zs = 0}
       {u₂ | piRLCInputRel S B' L u₂ zs}
       (piCCSRbrError K S d K_inst k_inst b) := by
   let P := fun θ : PiCCSTheta q C K s nR_in d t K_inst k_inst =>
     piCCSSumcheckPoly S b θ.1.cePoint zs (Fin.tail θ.2) (θ.2 0)
   have h1 : (piCCSChalVerifier q s nR_in d t K_inst k_inst C K).RbrSound
-      {u | piCCSSymbolicResidual S b u zs = 0}
+      {u | (∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint) ∧
+        piCCSSymbolicResidual S b u zs = 0}
       {x | x.2 ∈ language (Sumcheck.rel (P x.1) 0)}
       ((piCCSSZDegree s d t K_inst k_inst : ℝ≥0∞) / Fintype.card K, ()) := by
     refine ⟨fun u p => match p with
-      | none => piCCSSymbolicResidual S b u zs = 0
-      | some (c, _) => Sumcheck.partialSum (P (u, c)) Fin.elim0 = piCCSTarget u (c 0),
+      | none => (∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint) ∧
+          piCCSSymbolicResidual S b u zs = 0
+      | some (c, _) => (∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint) ∧
+          Sumcheck.partialSum (P (u, c)) Fin.elim0 = piCCSTarget u (c 0),
       fun _ hu h => hu h, fun u => ⟨fun hne => ?_, fun c hS ⟨y, ⟨_, hy⟩, hout⟩ => ?_⟩⟩
-    · have hset : {c : Fin (s + 1) → K |
-          Sumcheck.partialSum (P (u, c)) Fin.elim0 = piCCSTarget u (c 0)} =
-          {c : Fin (s + 1) → K | MvPolynomial.eval c (piCCSSymbolicResidual S b u zs) = 0} := by
-        ext c
-        simp only [Set.mem_ofPred_eq, eval_piCCSSymbolicResidual, Sumcheck.partialSum_zero_eq_sum,
-          P]
-        rw [sub_eq_zero, eq_comm]
-      change (ProbComp.eval (ProbComp.uniform (Fin (s + 1) → K))).toOuterMeasure _ ≤ _
-      rw [hset]
-      exact Sumcheck.toOuterMeasure_eval_eq_zero_le hne
-        (totalDegree_piCCSSymbolicResidual_le S b u zs)
-    · obtain rfl := Option.some.inj hout
-      exact hS hy
+    · by_cases hpt : ∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint
+      · have hset : {c : Fin (s + 1) → K | (∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint) ∧
+            Sumcheck.partialSum (P (u, c)) Fin.elim0 = piCCSTarget u (c 0)} =
+            {c | MvPolynomial.eval c (piCCSSymbolicResidual S b u zs) = 0} := Set.ext fun c => by
+          simp only [Set.mem_ofPred_eq, eval_piCCSSymbolicResidual,
+            Sumcheck.partialSum_zero_eq_sum, P]
+          exact (and_iff_right hpt).trans (eq_comm.trans sub_eq_zero.symm)
+        change (ProbComp.eval (ProbComp.uniform (Fin (s + 1) → K))).toOuterMeasure _ ≤ _
+        rw [hset]
+        exact Sumcheck.toOuterMeasure_eval_eq_zero_le (fun h0 => hne ⟨hpt, h0⟩)
+          (totalDegree_piCCSSymbolicResidual_le S b u zs)
+      · change (ProbComp.eval (ProbComp.uniform (Fin (s + 1) → K))).toOuterMeasure _ ≤ _
+        simp [hpt]
+    · change (if ∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint then
+        some ⟨(u, c), ⟨Fin.elim0, piCCSTarget u (c 0)⟩⟩ else none) = some y at hout
+      split_ifs at hout with hpt
+      obtain rfl := Option.some.inj hout
+      exact hS ⟨hpt, hy⟩
   have h2 : (Sumcheck.bundleVerifier K (PiCCSTheta q C K s nR_in d t K_inst k_inst)
-      (piCCSSumcheckDeg S b) s).RbrSound
-      {x | x.2 ∈ language (Sumcheck.rel (P x.1) 0)}
+      (piCCSSumcheckDeg S b) s).RbrSound {x | x.2 ∈ language (Sumcheck.rel (P x.1) 0)}
       {y | y.2 ∈ language (Sumcheck.rel (P y.1) s)}
       (PerChallenge.iterate (fun _ => ((piCCSSumcheckDeg S b : ℝ≥0∞) / Fintype.card K, ())) s) := by
     rw [← Sumcheck.bundleRounds_verifier (piCCSSumcheckDeg S b) P s]
     exact Sumcheck.bundleRounds_rbrSound (piCCSSumcheckDeg S b) (le_rfl (a := s)) P
       (fun θ => degreeOf_piCCSSumcheckPoly_le S b θ.1.cePoint zs (Fin.tail θ.2) (θ.2 0))
   have h3 : (piCCSEvalVerifier (C := C) (K := K) (K_inst := K_inst) (k_inst := k_inst)
-      S b hd).RbrSound
-      {y | y.2 ∈ language (Sumcheck.rel (P y.1) s)}
+      S b hd).RbrSound {y | y.2 ∈ language (Sumcheck.rel (P y.1) s)}
       {u₂ | piRLCInputRel S B' L u₂ zs} () := by
     refine ⟨fun y _ => y.2 ∈ language (Sumcheck.rel (P y.1) s), fun _ hy h => hy h,
       fun ⟨⟨u, chal⟩, cl⟩ => ⟨fun hS _ h => hS h, fun msg hS ⟨u₂, hu₂, hout⟩ => ?_⟩⟩
@@ -1383,20 +1420,16 @@ theorem piCCSVerifier_rbrSound {q s nR_in nR_wit d t K_inst k_inst B' : ℕ}
     split_ifs at hout with hacc
     obtain rfl := Option.some.inj hout
     have hmsgEq : msg = piCCSHonestEvalMsg S zs cl.challenges := by
-      cases msg with
-      | mk ef em =>
-        simp only [piCCSHonestEvalMsg]
-        congr 1
-        · funext i; exact (hu₂.2 i).evalFlat_eq
-        · funext i j; exact (hu₂.2 i).evalMat_eq j
+      cases msg
+      exact congrArg₂ PiCCSEvalMsg.mk (funext fun i => (hu₂.2 i).evalFlat_eq)
+        (funext fun i => funext fun j => (hu₂.2 i).evalMat_eq j)
     rw [hmsgEq, piCCSVerifierEval_honest] at hacc
-    exact hS ⟨(), by rw [Sumcheck.rel, Sumcheck.partialSum_self]; exact hacc.symm⟩
-  unfold piCCSVerifier piCCSRbrError
+    exact hS ⟨(), by simpa only [Sumcheck.rel, Sumcheck.partialSum_self] using hacc.symm⟩
   exact h1.append (h2.append h3)
 
-/-- **Per-witness soundness of `piCCSVerifier`**: if `piCCSSymbolicResidual S b u zs ≠ 0`,
-no prover strategy can make `piCCSVerifier` output an instance `u₂` satisfied by `zs` with
-probability exceeding `piCCSError K S d K_inst k_inst b`. -/
+/-- **Per-witness soundness of `piCCSVerifier`**: if either CE evaluation points mismatch or
+`piCCSSymbolicResidual S b u zs ≠ 0`, no prover strategy can make `piCCSVerifier` output an
+instance `u₂` satisfied by `zs` with probability exceeding `piCCSError K S d K_inst k_inst b`. -/
 theorem piCCSVerifier_sound {q s nR_in nR_wit d t K_inst k_inst B' : ℕ}
     {C K : Type} [AddCommGroup C] [Field K] [Fintype K] [DecidableEq K]
     [Algebra (ZMod q) K] [Module (Negacyclic (ZMod q) d) C]
@@ -1405,7 +1438,8 @@ theorem piCCSVerifier_sound {q s nR_in nR_wit d t K_inst k_inst B' : ℕ}
     (zs : Fin (K_inst + k_inst) → Fin ((nR_in + nR_wit) * d) → ZMod q) :
     (piCCSVerifier (C := C) (K := K) (K_inst := K_inst) (k_inst := k_inst) S b hd).Sound
       (oP := OracleSpec.empty) World.plain
-      {u | piCCSSymbolicResidual S b u zs = 0}
+      {u | (∀ i : Fin k_inst, (u.ceInsts i).point = u.cePoint) ∧
+        piCCSSymbolicResidual S b u zs = 0}
       {u₂ | piRLCInputRel S B' L u₂ zs}
       (piCCSError K S d K_inst k_inst b) := by
   have h := (piCCSVerifier_rbrSound (C := C) (K := K) (B' := B') S b hd L zs).sound
@@ -1425,7 +1459,7 @@ theorem piCCSVerifier_sound {q s nR_in nR_wit d t K_inst k_inst B' : ℕ}
       (r.output, r.result)
 
 /-- Every accepted output `(some u₂, st)` of `piCCSStageRun` satisfies commitment preservation,
-public-input preservation, and point consistency. -/
+public-input preservation, output point consistency, and input CE point consistency. -/
 theorem piCCSStageRun_mem_support_props {In St₂ : Type} {q s nR_in nR_wit d t K_inst k_inst : ℕ}
     {C K : Type} [Field K] [Fintype K] [DecidableEq K] [Algebra (ZMod q) K]
     (S : CCSStructure (ZMod q) s ((nR_in + nR_wit) * d) t) (b : ℕ) (hd : 0 < d)
@@ -1436,17 +1470,19 @@ theorem piCCSStageRun_mem_support_props {In St₂ : Type} {q s nR_in nR_wit d t 
     (hm : (some u₂, st) ∈ (piCCSStageRun S b hd u P₁ x).support) :
     piRLCCommProj u₂ = piCCSComms (u x) ∧
     (∀ i, (u₂.insts i).pubIn = piCCSPubIns (u x) i) ∧
-    (∀ i, (u₂.insts i).point = u₂.point) := by
+    (∀ i, (u₂.insts i).point = u₂.point) ∧
+    (∀ i, ((u x).ceInsts i).point = (u x).cePoint) := by
   simp only [piCCSStageRun, World.plain_eval_execute, PMF.map_comp, PMF.mem_support_map_iff] at hm
   rcases hm with ⟨r, _, hEq⟩
   simp only [Function.comp_def, Prod.mk.injEq] at hEq
   exact piCCSVerifier_outputOn_props S b hd hEq.1
 
-/-- **Appendix B.2 Eq. (14) agreeing-witness bound** ([NguyenSetty2026], p. 47): if an oracle
-`Ostr x` has the same instance marginal as `piCCSStageRun S b hd u P₁ x`, and a fixed first
-response `(some u₂, some w₂) ∈ (Ostr x).support` satisfies relaxed `CE(B', L)` yet fails
-`piCCSInputRel S b L (u x) (piCCSExtractFromOutput w₂)`, then a fresh draw from `Ostr x`
-succeeds with the same witness `w₂` with probability at most `piCCSError K S d K_inst k_inst b`. -/
+/-- **Appendix B.2 Eq. (14) agreeing-witness bound** ([NguyenSetty2026], p. 47): without any
+external shared-point assumption (since `piCCSVerifier` enforces CE point consistency), if an
+oracle `Ostr` has the same instance marginal as `piCCSStageRun S b hd u P₁ x`, and a fixed first
+response `(some u₂, some w₂) ∈ Ostr.support` satisfies relaxed `CE(B', L)` yet fails
+`piCCSInputRel S b L (u x) (piCCSExtractFromOutput w₂)`, then a fresh draw from `Ostr` succeeds
+with the same witness `w₂` with probability at most `piCCSError K S d K_inst k_inst b`. -/
 theorem piCCS_agree_succ_le {In St₂ : Type} {q s nR_in nR_wit d t K_inst k_inst B' : ℕ}
     [Fact (Nat.Prime q)] {C K : Type} [AddCommGroup C] [Field K] [Fintype K] [DecidableEq K]
     [Algebra (ZMod q) K] [Module (Negacyclic (ZMod q) d) C]
@@ -1456,7 +1492,7 @@ theorem piCCS_agree_succ_le {In St₂ : Type} {q s nR_in nR_wit d t K_inst k_ins
     (u : In → PiCCSInput q C K s nR_in d t K_inst k_inst)
     (P₁ : In → ProbOracleComp OracleSpec.empty
       (ProverStrategy (ProbOracleComp OracleSpec.empty) (piCCSSpec K s d t K_inst k_inst) St₂))
-    {x : In} (hpt : ∀ i : Fin k_inst, ((u x).ceInsts i).point = (u x).cePoint)
+    {x : In}
     (Ostr : PMF (Option (PiRLCInput q C K s nR_in d t (K_inst + k_inst)) ×
       Option (Fin (K_inst + k_inst) → Fin ((nR_in + nR_wit) * d) → ZMod q)))
     (hmarg : Ostr.map Prod.fst = (piCCSStageRun S b hd u P₁ x).map Prod.fst)
@@ -1474,7 +1510,7 @@ theorem piCCS_agree_succ_le {In St₂ : Type} {q s nR_in nR_wit d t K_inst k_ins
     exact ⟨(some u₂, some w₂), hsup, rfl⟩
   rw [PMF.mem_support_map_iff] at hu₂Mem
   rcases hu₂Mem with ⟨⟨_, st⟩, hBmem, rfl⟩
-  obtain ⟨hcommEq, hpubEq, _⟩ := piCCSStageRun_mem_support_props S b hd u P₁ hBmem
+  obtain ⟨hcommEq, hpubEq, _, hpt⟩ := piCCSStageRun_mem_support_props S b hd u P₁ hBmem
   have hcommAt : ∀ idx, (u₂.insts idx).comm = piCCSComms (u x) idx := congrFun hcommEq
   have hresNe : piCCSSymbolicResidual S b (u x) w₂ ≠ 0 := fun h0 => by
     obtain ⟨hSat, hNorm, hFlat, hMat⟩ :=
@@ -1512,7 +1548,7 @@ theorem piCCS_agree_succ_le {In St₂ : Type} {q s nR_in nR_wit d t K_inst k_ins
         rw [hmarg, piCCSStageRun, PMF.map_comp, PMF.toOuterMeasure_map_apply]
         rfl
     _ ≤ piCCSError K S d K_inst k_inst b :=
-        piCCSVerifier_sound (B' := B') S b hd L w₂ (u x) hresNe St₂ (P₁ x)
+        piCCSVerifier_sound (B' := B') S b hd L w₂ (u x) (fun h => hresNe h.2) St₂ (P₁ x)
 
 open Classical in
 /-- Explicit stage-1 witness extractor for `Π_CCS` ([NguyenSetty2026], Appendix B.2 step 5, p. 45):
@@ -1560,8 +1596,9 @@ theorem piCCSRetryAdv_queryBounded {In : Type} {q s nR_in nR_wit d t K_inst k_in
   retryUniquenessTree_queryBounded N _ _
 
 /-- **Explicit-extractor finite-retry strong-reduction bound for `Π_CCS`** (step toward
-[NguyenSetty2026], Section 7.3 & Appendix B.2 Lemma 7, pp. 31, 45–48, using the finite-`N`
+[NguyenSetty2026], Section 7.3 & Appendix B.2 Lemma 7, pp. 31, 45-48, using the finite-`N`
 truncation `retryUniquenessTree N` of Appendix B.2's unbounded-until-success EPT loop `S_uniq`):
+without any external shared-point assumption (since `piCCSVerifier` checks CE point consistency),
 for any witness-completing oracle `Ostr` matching `piCCSStageRun`'s instance marginal and any retry
 budget `N ≥ 1`, `piCCSExtractor` extracts valid `CCS(b, L)^K × CE(b, L)^k` witnesses up to
 `piCCSError + 1 / N + Pr[piCCSRetryAdv N breaks uniqueness]`, where the `+ 1 / N` tail comes from
@@ -1574,7 +1611,6 @@ theorem piCCS_strongExtract_bound {In St₂ : Type} {q s nR_in nR_wit d t K_inst
     (L : (Fin (nR_in + nR_wit) → Negacyclic (ZMod q) d) →ₗ[Negacyclic (ZMod q) d] C)
     (inDist : PMF In)
     (u : In → PiCCSInput q C K s nR_in d t K_inst k_inst)
-    (hpt : ∀ x ∈ inDist.support, ∀ i : Fin k_inst, ((u x).ceInsts i).point = (u x).cePoint)
     (P₁ : In → ProbOracleComp OracleSpec.empty
       (ProverStrategy (ProbOracleComp OracleSpec.empty) (piCCSSpec K s d t K_inst k_inst) St₂))
     (Ostr : In → PMF (Option (PiRLCInput q C K s nR_in d t (K_inst + k_inst)) ×
@@ -1606,7 +1642,7 @@ theorem piCCS_strongExtract_bound {In St₂ : Type} {q s nR_in nR_wit d t K_inst
     (fun x hx a₁ hsup ha₁ => by
       rcases of_decide_eq_true ha₁ with ⟨u₂, w₂, rfl, hrel, hfail⟩
       simpa only [Succ, decide_eq_true_eq] using
-        piCCS_agree_succ_le S hnF hd L u P₁ (hpt x hx) (Ostr x) (hmarg x hx) hsup hrel hfail)
+        piCCS_agree_succ_le S hnF hd L u P₁ (Ostr x) (hmarg x hx) hsup hrel hfail)
     hN
   have hcover : {p : In × (Option (PiRLCInput q C K s nR_in d t (K_inst + k_inst)) ×
         Option (Fin (K_inst + k_inst) → Fin ((nR_in + nR_wit) * d) → ZMod q)) |
@@ -1634,5 +1670,57 @@ theorem piCCS_strongExtract_bound {In St₂ : Type} {q s nR_in nR_wit d t K_inst
   simpa only [validProb, piCCSRetryAdv, Succ, Err, add_assoc] using hmain
 
 end PiCCSProtocol
+
+/-! ### Section 5: Concrete Verification of `Π_CCS` Verifier Point Checks -/
+
+section ConcretePiCCSWitnesses
+
+-- Positive matching-point completeness witness and negative mismatched-point rejection check for
+-- `piCCSVerifier` over `ZMod 7`, `s = 2`, `d = 2`, `nR_in = 1`, `nR_wit = 1`, `K_inst = 1`,
+-- `k_inst = 1`.
+private example :
+    letI : Fact (Nat.Prime 7) := ⟨by decide⟩
+    let S : CCSStructure (ZMod 7) 2 ((1 + 1) * 2) 1 :=
+      ⟨fun _ _ j => if j.val = 0 then 1 else if j.val = 2 then -1 else 0, MvPolynomial.X 0⟩
+    let A : Matrix (Fin 1) (Fin (1 + 1)) (Negacyclic (ZMod 7) 2) := !![1, 1]
+    let x0 : Fin (1 * 2) → ZMod 7 := ![1, 0]
+    let w0 : Fin (1 * 2) → ZMod 7 := ![1, 0]
+    let z0 : Fin ((1 + 1) * 2) → ZMod 7 := assembleWitness x0 w0
+    let r0 : Fin 2 → ZMod 7 := fun _ => 0
+    let r1 : Fin 2 → ZMod 7 := fun _ => 1
+    let c0 := ajtaiCommitLin A (packNegacyclic z0)
+    let uCE : CEInstance 7 (Fin 1 → Negacyclic (ZMod 7) 2) (ZMod 7) 2 1 2 1 :=
+      ⟨c0, x0, r0, negacyclicEvalMLE (negacyclicMatEval padMatrix (packNegacyclic z0)) r0,
+        fun j => negacyclicEvalMLE (negacyclicMatEval (S.M j) (packNegacyclic z0)) r0⟩
+    let uGood : PiCCSInput 7 (Fin 1 → Negacyclic (ZMod 7) 2) (ZMod 7) 2 1 2 1 1 1 :=
+      ⟨fun _ => ⟨c0, x0⟩, r0, fun _ => uCE⟩
+    let uBad : PiCCSInput 7 (Fin 1 → Negacyclic (ZMod 7) 2) (ZMod 7) 2 1 2 1 1 1 :=
+      { uGood with ceInsts := fun i => { uGood.ceInsts i with point := r1 } }
+    let R := piCCSReduction (C := Fin 1 → Negacyclic (ZMod 7) 2) (K := ZMod 7)
+      (K_inst := 1) (k_inst := 1) S 2 (by decide)
+    R.Complete World.plain (piCCSInputRel S 2 (ajtaiCommitLin A))
+        (piRLCInputRel S 2 (ajtaiCommitLin A)) 0 ∧
+      (∀ τ, R.verifier.outputOn uBad τ = none) ∧
+      (∀ (St : Type) (P₁ : ProbOracleComp OracleSpec.empty
+        (ProverStrategy (ProbOracleComp OracleSpec.empty) (piCCSSpec (ZMod 7) 2 2 1 1 1) St)),
+        (World.plain.eval (R.verifier.execute uBad P₁)).toOuterMeasure {r | r.output.isSome} = 0) ∧
+      (¬ ∃ w, piCCSInputRel S 2 (ajtaiCommitLin A) uBad w) := by
+  have : Fact (Nat.Prime 7) := ⟨by decide⟩
+  intro S A x0 w0 z0 r0 r1 c0 uCE uGood uBad R
+  have hrNe : r1 ≠ r0 := fun h => absurd (congrFun h 0) (by decide)
+  have hnotPt : ¬ ∀ i : Fin 1, (uBad.ceInsts i).point = uBad.cePoint := fun h => hrNe (h 0)
+  have houtNone : ∀ τ, R.verifier.outputOn uBad τ = none := fun τ =>
+    piCCSVerifier_outputOn_eq_none_of_not_point_eq S 2 (by decide) hnotPt τ
+  refine ⟨piCCS_complete S (by omega : 0 < 2) (by decide) (ajtaiCommitLin A), houtNone,
+    fun St P₁ => ?_, fun ⟨_, hpt, _⟩ => hnotPt hpt⟩
+  rw [World.plain_eval_execute, PMF.toOuterMeasure_map_apply]
+  have hempty : (fun r : Transcript (piCCSSpec (ZMod 7) 2 2 1 1 1) × St =>
+      Execution.mk r.1 (R.verifier.outputOn uBad r.1) r.2) ⁻¹' {r | r.output.isSome} = ∅ := by
+    ext ⟨τ, res⟩
+    simp [houtNone τ]
+  rw [hempty]
+  simp
+
+end ConcretePiCCSWitnesses
 
 end Cslib.Crypto.Protocols.Neo

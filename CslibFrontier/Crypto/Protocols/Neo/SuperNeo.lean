@@ -10,9 +10,10 @@ module
 public import CslibFrontier.Crypto.Protocols.Neo.PiCCS
 public import CslibFrontier.Crypto.Protocols.ZK.Folding
 
+import CslibFrontier.Foundations.Data.ZMod.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.FieldTheory.Finite.Basic
-import Mathlib.Tactic.Ring
 
 /-!
 # SuperNeo Folding Scheme, End-to-End Composition, and Constant-Norm Accumulation
@@ -33,25 +34,33 @@ rather than the trinomial cyclotomic rings of Sections 8.2–8.3) and `τ = 1` (
 1. **Composed SuperNeo interactive reduction & explicit-extractor bounds (steps toward Section 2.4
    Lemma 1 & Theorem 3, p. 17; global reduction parameters Section 7.2 Definition 22, p. 29)**:
    - `superNeoInteractiveReduction` composes `piCCSReduction`, `piRLCReduction`, and
-     `piDECReduction` directly on `Cslib.Interactive.Reduction` and proves perfect completeness
-     (`superNeoInteractiveReduction_complete`, `0` error, for every `1 ≤ b`).
+     `piDECReduction` directly on `Cslib.Interactive.Reduction` (enforcing shared CE evaluation
+     points inside `piCCSVerifier` and `piRLCReduction.verifier`) and proves perfect completeness
+     (`superNeoInteractiveReduction_complete`, `0` error, for every `1 ≤ b`, including shared
+     output evaluation point equality).
    - `piRLC_comp_piCCS_extract_bound` (step toward Section 2.4 Lemma 1, p. 17) composes
      `piCCS_strongExtract_bound`, `piRLC_extract_bound`, and `piRLC_uniqueness_le_collisionFinder`
-     via `strong_weak_composition_fin`, yielding an explicit extractor `piRLCCompPiCCSExtractor`
-     and an explicit `(N + 1)`-query Module-SIS collision finder `piRLCCompPiCCSCollisionFinder`
-     (using computable `piRLCCollisionVec`, no `Classical.choose`, and no vacuous
-     unbounded-adversary hypothesis) at norm `4 * T * (2 * B - 1) ≤ 8 * T * B`.
+     via `strong_weak_composition_fin` with no external shared-point hypothesis, yielding an
+     exposed extractor `piRLCCompPiCCSExtractor` and an exposed collision finder
+     `piRLCCompPiCCSCollisionFinder` at norm `4 * T * (2 * B - 1) ≤ 8 * T * B`.
    - `superNeo_verifier_extract_bound` (step toward Section 2.4 Theorem 3, p. 17) bridges an
      arbitrary interactive prover `P` directly against
      `superNeoInteractiveReduction.verifier.execute` (the exact same verifier proved complete by
-     `superNeoInteractiveReduction_complete`), yielding an explicit extractor `superNeoExtractor`
-     and explicit `(N + 1)`-query collision finder `superNeoCollisionFinder` with error
+     `superNeoInteractiveReduction_complete`, with no external shared-point hypothesis), yielding
+     an exposed extractor `superNeoExtractor` and exposed collision finder
+     `superNeoCollisionFinder` with error
      `piCCSError + (K + k) / |C_set| + 1 / N + Pr[superNeoCollisionFinder outputs ModuleSIS sol]`,
      where the `+ 1 / N` tail comes from the finite-`N` truncation (`retryUniquenessTree N`) of
-     Appendix B.2's unbounded-until-success EPT loop `S_uniq` (pp. 46–48).
-     Note that `piRLCWitExtractor` uses noncomputable `PMF.filter` via `coordWiseExtractor`;
-     upgrading to an expected-PPT extractor against `Cslib.Crypto.ModuleSIS` and registering cited
-     results remain open on `#18398`.
+     Appendix B.2's unbounded-until-success EPT loop `S_uniq` (pp. 46-48).
+   - **Query-bound and `PMF.filter` scope**: `N + 1` bounds only `piCCSRetryAdv`'s queries
+     (`piCCSRetryAdv_queryBounded`) to the idealized `PMF.filter`-backed `piRLCCertOracle` (not
+     queries to the prover `P`). All of `piRLCWitExtractor`, `piRLCCollisionFinder`,
+     `piRLCCompPiCCSCollisionFinder`, and `superNeoCollisionFinder` invoke noncomputable
+     `PMF.filter` via `coordWiseExtractor` (conditioning across all `K + k` coordinate lines);
+     only `piRLCCollisionVec` itself is computable without `Classical.choose` (note `IsUnit.unit`
+     in `piRLCExtractWitness` and `open Classical` in `piRLCCertExtractor` / `piCCSRetryAdv`).
+     Replacing `PMF.filter` with an expected-PPT extractor, certifying `Solver.IsPPT` against
+     `Cslib.Crypto.ModuleSIS`, and registering cited results remain open on `#18398`.
 2. **Canonical `Cslib.Crypto.Protocols.ZK.FoldingScheme` instantiations**:
    - `superNeoEvalFoldingScheme`: two-to-one public-coin RLC folding over `StrongSamplingSet`
      challenges for `CERel S (q / 2 + 1) L` (using the trivial unconstrained norm bound `q / 2 + 1`
@@ -71,13 +80,17 @@ rather than the trinomial cyclotomic rings of Sections 8.2–8.3) and `τ = 1` (
      symbolic-residual vanishing (`piCCSSymbolicResidual = 0`) (`superNeoAccumStep_invariant`,
      `superNeoAccumFold_invariant`, for `1 ≤ b`) and exact honest verifier transcript replay
      (`superNeoAccumFold_verifierReplay`).
-4. **Concrete small-field witnesses**:
-   - Inline `private example`s over `ZMod 7`, `d = 2`, `nR_in = 1`, `nR_wit = 1` with nonzero
-     constraint matrix and nonzero Ajtai commitment `A = [1, 1]` directly witnessing
-     `piCCSSymbolicResidual_eq_zero_iff` (positive and both negative modes),
-     `superNeoInteractiveReduction_complete`, `superNeo_verifier_extract_bound`,
-     `superNeoEvalFoldingScheme`, `neoSIMDFoldingScheme`, `superNeoAccumFold_invariant`,
-     `superNeoAccumVerifierAccepts`, `superNeoAccumResidualsZero`, and
+4. **Concrete small-field and non-trivial `< 1` witnesses**:
+   - Inline `private example`s over `ZMod 7` (for `piCCSSymbolicResidual_eq_zero_iff` positive and
+     both negative modes, `superNeoEvalFoldingScheme`, and `neoSIMDFoldingScheme` at error
+     `1 / 2 < 1`) and over prime `ZMod 503` in steady state (`K_inst = 1`, `k_inst = k_dec = 4`,
+     `b = 2`, `d = 2`, `s = 2`, ternary `StrongSamplingSet` of size `9` with `T = 2`, `N = 10`,
+     total additive error `32557 / 45270 < 1`, and `ModuleSIS` norm bound `248 < 503 / 2`)
+     witnessing `superNeoInteractiveReduction_complete`, `superNeo_verifier_extract_bound` on both
+     a valid instance and an unsatisfiable invalid instance (arbitrary prover acceptance `< 1`),
+     mismatched-point rejection (`outputOn = none`, probability `0`), exposed unfolding of
+     `superNeoCollisionFinder` and `superNeoExtractor`, deterministic single-witness zero-collision
+     behavior (`= PMF.pure 0`), `superNeoAccumFold_invariant`, and
      `superNeoAccumFold_verifierReplay`.
 
 ## References
@@ -133,7 +146,8 @@ p. 29) on `Cslib.Interactive.Reduction`, reducing `CCS(b, L)^K × CE(b, L)^k` to
 p. 17; global parameters Section 7.2 Definition 22, p. 29): for any modulus `q`, finite field `K`,
 base `b ≥ 1`, `d > 0`, and `StrongSamplingSet q d C_set T` satisfying
 `(K + k) * T * (b - 1) < b ^ k_dec`, `superNeoInteractiveReduction` is perfectly complete (`0`
-error) from `CCS(b, L)^K × CE(b, L)^k` to `CE(b, L)^{k_dec}`. -/
+error) from `CCS(b, L)^K × CE(b, L)^k` to `CE(b, L)^{k_dec}` with a shared output evaluation point.
+-/
 theorem superNeoInteractiveReduction_complete
     {q s nR_in nR_wit d t K_inst k_inst k_dec T b : ℕ}
     {C K : Type} [AddCommGroup C] [Field K] [Fintype K] [DecidableEq K]
@@ -146,7 +160,8 @@ theorem superNeoInteractiveReduction_complete
     (superNeoInteractiveReduction (C := C) (K := K) (K_inst := K_inst) (k_inst := k_inst)
         (k_dec := k_dec) S b hd L C_set).Complete World.plain
       (piCCSInputRel (K := K) S b L)
-      (fun us zs => ∀ i : Fin k_dec, CERel S b L (us i) (zs i)) 0 := by
+      (fun us zs => (∃ r, ∀ i : Fin k_dec, (us i).point = r) ∧
+        ∀ i : Fin k_dec, CERel S b L (us i) (zs i)) 0 := by
   have h1 := piCCS_complete (C := C) (K := K) (K_inst := K_inst) (k_inst := k_inst)
     S (by omega : 0 < b) hd L
   have h2 := piRLC_complete (C := C) (K := K) (S := S) (L := L)
@@ -174,7 +189,11 @@ theorem superNeoInteractiveReduction_complete
     (extractOracle (piCCSStageRun S b hd u P₁)
       (fun x u₂ st => piRLCWitExtractor (B := B) S A hC u₂ (P₂_wit x u₂ st)))
 
-/-- Explicit `(N + 1)`-query Module-SIS collision finder for `Π_RLC ∘ Π_CCS`. -/
+/-- Idealized Module-SIS collision finder for `Π_RLC ∘ Π_CCS`: evaluates `piCCSRetryAdv` (at most
+`N + 1` queries via `piCCSRetryAdv_queryBounded` to the idealized `PMF.filter`-backed
+`piRLCCertOracle`, not queries to the prover) and extracts collision vectors via computable
+`piRLCCollisionVec`; certifying `Solver.IsPPT` against `Cslib.Crypto.ModuleSIS` remains open on
+`#18398`. -/
 @[expose] noncomputable def piRLCCompPiCCSCollisionFinder
     {In St₂ : Type} {q s κ nR_in nR_wit d t K_inst k_inst T b B : ℕ}
     {K : Type} [Field K] [Fintype K] [DecidableEq K] [Algebra (ZMod q) K]
@@ -193,10 +212,13 @@ theorem superNeoInteractiveReduction_complete
     (piCCSRetryAdv (B' := q / 2 + 1) S b (ajtaiCommitLin A) u N)
 
 /-- **Explicit-extractor and collision-finder bound for `Π_RLC ∘ Π_CCS`** (step toward
-[NguyenSetty2026], Section 2.4 Lemma 1, p. 17): composes `piCCS_strongExtract_bound`,
-`piRLC_extract_bound`, and `piRLC_uniqueness_le_collisionFinder` via `strong_weak_composition_fin`
-for any fixed matrix `A` and finite retry budget `N ≥ 1` (with `+ 1 / N` tail from the finite-`N`
-truncation of Appendix B.2's unbounded EPT uniqueness loop). -/
+[NguyenSetty2026], Section 2.4 Lemma 1, p. 17): without any external shared-point assumption
+(since `piCCSVerifier` and `piRLCReduction.verifier` enforce shared evaluation points), composes
+`piCCS_strongExtract_bound`, `piRLC_extract_bound`, and `piRLC_uniqueness_le_collisionFinder` via
+`strong_weak_composition_fin` for any fixed matrix `A` and finite retry budget `N ≥ 1` (with
+`+ 1 / N` tail from truncating Appendix B.2's unbounded EPT loop; both `piRLCCompPiCCSExtractor`
+and `piRLCCompPiCCSCollisionFinder` invoke idealized `PMF.filter` via `coordWiseExtractor`, and
+certifying `Solver.IsPPT` remains open on `#18398`). -/
 theorem piRLC_comp_piCCS_extract_bound
     {In St₂ : Type} {q s κ nR_in nR_wit d t K_inst k_inst T B : ℕ} [Fact (Nat.Prime q)]
     {K : Type} [Field K] [Fintype K] [DecidableEq K] [Algebra (ZMod q) K]
@@ -207,7 +229,6 @@ theorem piRLC_comp_piCCS_extract_bound
     (hC : StrongSamplingSet q d C_set T)
     (inDist : PMF In)
     (u : In → PiCCSInput q (Fin κ → Negacyclic (ZMod q) d) K s nR_in d t K_inst k_inst)
-    (hpt : ∀ x ∈ inDist.support, ∀ i : Fin k_inst, ((u x).ceInsts i).point = (u x).cePoint)
     (P₁ : In → ProbOracleComp OracleSpec.empty
       (ProverStrategy (ProbOracleComp OracleSpec.empty) (piCCSSpec K s d t K_inst k_inst) St₂))
     (P₂_wit : In → PiRLCInput q (Fin κ → Negacyclic (ZMod q) d) K s nR_in d t (K_inst + k_inst) →
@@ -226,10 +247,6 @@ theorem piRLC_comp_piCCS_extract_bound
             P₂_wit N).toOuterMeasure
           {v | ModuleSIS.IsSolution (A.map Negacyclic.coeffs) (4 * T * (2 * B - 1)) v} := by
   have : NeZero q := ⟨(Fact.out : Nat.Prime q).ne_zero⟩
-  have hpt₂ : ∀ x ∈ inDist.support, ∀ u₂ st₂,
-      (some u₂, st₂) ∈ (piCCSStageRun S b hd u P₁ x).support →
-      ∀ i, (u₂.insts i).point = u₂.point := fun _ _ _ _ hm =>
-    (piCCSStageRun_mem_support_props S b hd u P₁ hm).2.2
   have hcomm : ∀ x ∈ inDist.support, ∀ u₁ st₁ u₂ st₂,
       (some u₁, st₁) ∈ (piCCSStageRun S b hd u P₁ x).support →
       (some u₂, st₂) ∈ (piCCSStageRun S b hd u P₁ x).support →
@@ -242,8 +259,8 @@ theorem piRLC_comp_piCCS_extract_bound
     (piRLCCompPiCCSExtractor (b := b) (B := B) S hd A hC u P₁ P₂_wit)
     (piCCSRetryAdv (B' := q / 2 + 1) S b (ajtaiCommitLin A) u N)
     _ _ _ _
-    (piRLC_extract_bound (B := B) S A hC inDist (piCCSStageRun S b hd u P₁) hpt₂ P₂_wit)
-    (piCCS_strongExtract_bound (B' := q / 2 + 1) S hnF hd (ajtaiCommitLin A) inDist u hpt P₁
+    (piRLC_extract_bound (B := B) S A hC inDist (piCCSStageRun S b hd u P₁) P₂_wit)
+    (piCCS_strongExtract_bound (B' := q / 2 + 1) S hnF hd (ajtaiCommitLin A) inDist u P₁
       (extractOracle (piCCSStageRun S b hd u P₁)
         (fun x u₂ st => piRLCWitExtractor (B := B) S A hC u₂ (P₂_wit x u₂ st)))
       (fun x _ => extractOracle_map_fst _ _ x) hN)
@@ -319,23 +336,16 @@ private theorem piDECStageRun_extract_le
   rcases piDEC_rbrKnowledgeSound (C := C) (K := K) (S := S) (L := L) (k_dec := k_dec) hb with
     ⟨St, hInit, hStep⟩
   simp only [piDECStageRun, piDECStageExtractor, PMF.map_comp, PMF.toOuterMeasure_map_apply]
-  refine MeasureTheory.measure_mono ?_
-  rintro ⟨msg, ozs⟩ ⟨us, zs, hEq, hzs⟩
-  dsimp only at hEq
+  refine MeasureTheory.measure_mono fun ⟨msg, ozs⟩ ⟨us, zs, hEq, hzs⟩ => ?_
   by_cases hacc : piDECAccepts (q := q) (d := d) b u₃ msg
-  · rw [ite_eq_left hacc] at hEq
-    simp only [Prod.mk.injEq, Option.some.injEq] at hEq
+  · simp only [hacc, ↓reduceIte, Prod.mk.injEq, Option.some.injEq] at hEq
     rcases hEq with ⟨rfl, rfl⟩
     refine ⟨u₃, piDECExtract (q := q) (nR := nR_in + nR_wit) (d := d)
-      (C := C) (K := K) (s := s) (nR_in := nR_in) (t := t) b u₃ (msg, ()) zs,
-      by simp [hacc], ?_⟩
+      (C := C) (K := K) (s := s) (nR_in := nR_in) (t := t) b u₃ (msg, ()) zs, by simp [hacc], ?_⟩
     by_contra hnot
     exact (hStep u₃).2 msg ((hStep u₃).1 (hInit u₃) msg)
-      ⟨piDECOutputInsts b u₃ msg, zs,
-        by change (if piDECAccepts (q := q) (d := d) b u₃ msg then some (piDECOutputInsts b u₃ msg)
-            else none) = some (piDECOutputInsts b u₃ msg); exact ite_eq_left hacc,
-        hzs, hnot⟩
-  · rw [ite_eq_right hacc] at hEq; simp at hEq
+      ⟨piDECOutputInsts b u₃ msg, zs, ite_eq_left hacc, hzs, hnot⟩
+  · simp [hacc] at hEq
 
 /-- Stage-1 `Π_CCS` prover strategy extracted from a full `superNeoSpec` prover `P`. -/
 @[expose] noncomputable def superNeoStage1Prover
@@ -447,8 +457,12 @@ prover `P` on `superNeoSpec` (step toward [NguyenSetty2026], Section 2.4 Theorem
   piRLCCompPiCCSExtractor (b := b) (B := b ^ k_dec) S hd A hC u
     (superNeoStage1Prover P) (superNeoStage2Wit (In := In) b)
 
-/-- **Explicit `(N + 1)`-query Module-SIS collision finder for `superNeoInteractiveReduction`**
-given any interactive prover `P` on `superNeoSpec` and retry budget `N`. -/
+/-- **Idealized Module-SIS collision finder for `superNeoInteractiveReduction`** given any
+interactive prover `P` on `superNeoSpec` and retry budget `N`: runs `piCCSRetryAdv` (bounded by
+`N + 1` oracle queries via `piCCSRetryAdv_queryBounded` to the idealized `PMF.filter`-backed
+`piRLCCertOracle`, not queries to `P`) and extracts collision vectors via computable
+`piRLCCollisionVec`; replacing `PMF.filter` and certifying `Solver.IsPPT` against
+`Cslib.Crypto.ModuleSIS` remains open on `#18398`. -/
 @[expose] noncomputable def superNeoCollisionFinder
     {In : Type} {q s κ nR_in nR_wit d t K_inst k_inst k_dec T : ℕ}
     {K : Type} [Field K] [Fintype K] [DecidableEq K] [Algebra (ZMod q) K]
@@ -492,20 +506,19 @@ private theorem superNeoVerifier_execute_prob_eq_seqRun
     (nR_in := nR_in) (nR_wit := nR_wit) (t := t) (ℓ := K_inst + k_inst) C_set).verifier
   let V₃ := (piDECReduction (C := Fin κ → Negacyclic (ZMod q) d) (K := K)
     (k_dec := k_dec) S b (ajtaiCommitLin A)).verifier
-  have hV : (superNeoInteractiveReduction (C := Fin κ → Negacyclic (ZMod q) d) (K := K)
+  rw [show (superNeoInteractiveReduction (C := Fin κ → Negacyclic (ZMod q) d) (K := K)
       (K_inst := K_inst) (k_inst := k_inst) (k_dec := k_dec) S b hd (ajtaiCommitLin A)
-      C_set).verifier = V₁.append (V₂.append V₃) := by
-    simp only [superNeoInteractiveReduction, Reduction.append, piCCSReduction_verifier_eq,
-      V₁, V₂, V₃]
-  rw [hV, World.plain_eval_execute, PMF.toOuterMeasure_map_apply,
+      C_set).verifier = V₁.append (V₂.append V₃) by
+      simp only [superNeoInteractiveReduction, Reduction.append, piCCSReduction_verifier_eq,
+        V₁, V₂, V₃],
+    World.plain_eval_execute, PMF.toOuterMeasure_map_apply,
     Verifier.plainLaw_run_append V₁ (V₂.append V₃) (P x)]
   simp only [seqRun, superNeoStage12Run, piCCSStageRun, superNeoStage1Prover, superNeoSplitP2St,
     superNeoSplitP3, World.plain_eval_execute, pmf_norm]
   rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply]
   refine tsum_congr fun ⟨τ₁, st₂⟩ => congrArg (_ * ·) ?_
   cases h1 : V₁.outputOn (u x) τ₁ with
-  | none =>
-    simp [PMF.toOuterMeasure_map_apply, outputOn_append, Spec.Transcript.split_append, h1]
+  | none => simp [PMF.toOuterMeasure_map_apply, outputOn_append, Spec.Transcript.split_append, h1]
   | some u₂ =>
     rw [show (V₂.append V₃).samplers = PerChallenge.append _ _ V₂.samplers V₃.samplers from rfl]
     simp only [PerChallenge.append, piRLCSpec, piDECSpec, List.cons_append, List.nil_append,
@@ -518,25 +531,31 @@ private theorem superNeoVerifier_execute_prob_eq_seqRun
     simp only [piDECStageRun, superNeoPiDECEval, PMF.map, pmf_norm,
       PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]
     refine tsum_congr fun ⟨msg, zs⟩ => congrArg (_ * ·) (if_congr ?_ rfl rfl)
-    simp only [Set.mem_preimage, Set.mem_ofPred_eq, outputOn_append,
-      Spec.Transcript.split_append, h1, Option.bind_some]
+    simp only [Set.mem_preimage, Set.mem_ofPred_eq, outputOn_append, Spec.Transcript.split_append,
+      h1, Option.bind_some]
     let u₃ := combineCEInstance (fun i => (ρ i).val) u₂.point u₂.insts
     change (∃ us, ((V₂.outputOn u₂ (ρ, ())).bind fun a => V₃.outputOn a (msg, ())) = some us ∧
         ∀ i, CERel S b (ajtaiCommitLin A) (us i) (zs i)) ↔ _
-    rw [show V₂.outputOn u₂ (ρ, ()) = some u₃ from rfl, Option.bind_some,
-      show V₃.outputOn u₃ (msg, ()) =
+    rw [show V₂.outputOn u₂ (ρ, ()) = some u₃ from
+        ite_eq_left (piCCSVerifier_outputOn_props S b hd h1).2.2.1,
+      Option.bind_some, show V₃.outputOn u₃ (msg, ()) =
         if piDECAccepts (q := q) (d := d) b u₃ msg then some (piDECOutputInsts b u₃ msg) else none
         from rfl]
     by_cases hacc : piDECAccepts (q := q) (d := d) b u₃ msg <;> simp [u₃, hacc]
 
 /-- **End-to-end explicit-extractor and collision-finder bound for `superNeoInteractiveReduction`**
-(step toward [NguyenSetty2026], Section 2.4 Theorem 3, p. 17): for any interactive prover `P`
-interacting directly with `superNeoInteractiveReduction.verifier`, any fixed Ajtai matrix `A`, any
-`b ≥ 1`, and any finite retry budget `N ≥ 1`, the probability that the verifier outputs valid
-`CE(b, L)^{k_dec}` instances is bounded by the extraction probability of `superNeoExtractor` plus
-`piCCSError + (K + k) / |C_set| + 1 / N` (where `+ 1 / N` comes from truncating Appendix B.2's
-unbounded EPT loop to `N` retries) plus the probability that the `(N + 1)`-query
-`superNeoCollisionFinder` outputs a `ModuleSIS.IsSolution` at norm `4 * T * (2 * b ^ k_dec - 1)`. -/
+(step toward [NguyenSetty2026], Section 2.4 Theorem 3, p. 17): without any external shared-point
+assumption on `u` (since `superNeoInteractiveReduction.verifier` enforces shared CE evaluation
+points), for any interactive prover `P` interacting directly with
+`superNeoInteractiveReduction.verifier`, any fixed Ajtai matrix `A`, any `b ≥ 1`, and any finite
+retry budget `N ≥ 1`, the probability that the verifier outputs `some us` whose `CE(b, L)^{k_dec}`
+instances together with the prover-output witnesses `p.2.result` satisfy `CERel` is bounded by the
+extraction probability of `superNeoExtractor` plus `piCCSError + (K + k) / |C_set| + 1 / N` (where
+`+ 1 / N` comes from truncating Appendix B.2's unbounded EPT loop to `N` retries) plus the
+probability that `superNeoCollisionFinder` outputs a `ModuleSIS.IsSolution` at norm
+`4 * T * (2 * b ^ k_dec - 1)`. Note that `N + 1` bounds only `piCCSRetryAdv`'s queries to the
+idealized `PMF.filter`-backed `piRLCCertOracle` (not queries to `P`), and replacing `PMF.filter`
+with an expected-PPT extractor / certifying `Solver.IsPPT` remains open on `#18398`. -/
 theorem superNeo_verifier_extract_bound
     {In : Type} {q s κ nR_in nR_wit d t K_inst k_inst k_dec T b : ℕ} [Fact (Nat.Prime q)]
     {K : Type} [Field K] [Fintype K] [DecidableEq K] [Algebra (ZMod q) K]
@@ -547,7 +566,6 @@ theorem superNeo_verifier_extract_bound
     (hC : StrongSamplingSet q d C_set T)
     (inDist : PMF In)
     (u : In → PiCCSInput q (Fin κ → Negacyclic (ZMod q) d) K s nR_in d t K_inst k_inst)
-    (hpt : ∀ x ∈ inDist.support, ∀ i : Fin k_inst, ((u x).ceInsts i).point = (u x).cePoint)
     (P : In → ProbOracleComp OracleSpec.empty
       (ProverStrategy (ProbOracleComp OracleSpec.empty)
         (superNeoSpec q (Fin κ → Negacyclic (ZMod q) d) K s d t K_inst k_inst k_dec C_set)
@@ -570,11 +588,11 @@ theorem superNeo_verifier_extract_bound
             (4 * T * (2 * b ^ k_dec - 1)) v} := by
   let stage12 := superNeoStage12Run S b hd (C_set := C_set) u (superNeoStage1Prover P)
     superNeoSplitP2St
-  have hStage₂ : validProb inDist (seqRun stage12 (superNeoSplitP3 (nR_wit := nR_wit) b))
-      (fun _ us zs => ∀ i : Fin k_dec, CERel S b (ajtaiCommitLin A) (us i) (zs i)) ≤
-      validProb inDist (extractOracle stage12 (superNeoSplitE3 (nR_wit := nR_wit) b))
-        (fun _ u₃ w₃ => CERel S (b ^ k_dec) (ajtaiCommitLin A) u₃ w₃) + 0 :=
-    validProb_seqRun_le_extractOracle inDist _ _ _ _ _ 0 fun _ _ u₃ ost₃ _ => by
+  have hStage₂ := validProb_seqRun_le_extractOracle inDist stage12
+    (superNeoSplitP3 (nR_wit := nR_wit) b) (superNeoSplitE3 (nR_wit := nR_wit) b)
+    (fun _ u₃ w₃ => CERel S (b ^ k_dec) (ajtaiCommitLin A) u₃ w₃)
+    (fun _ us zs => ∀ i : Fin k_dec, CERel S b (ajtaiCommitLin A) (us i) (zs i)) 0
+    fun _ _ u₃ ost₃ _ => by
       cases ost₃ with
       | none => simp [superNeoSplitP3]
       | some st₃ =>
@@ -583,26 +601,33 @@ theorem superNeo_verifier_extract_bound
   have hrunEq : extractOracle stage12 (superNeoSplitE3 (nR_wit := nR_wit) b) =
       seqRun (piCCSStageRun S b hd u (superNeoStage1Prover P))
         (fun x u₂ st₂ => piRLCStageRun u₂ (superNeoStage2Wit (In := In) b x u₂ st₂)) := by
-    funext x
-    simp only [stage12, extractOracle, superNeoStage12Run, seqRun, piRLCStageRun,
-      superNeoStage2Wit, superNeoSplitP2St, superNeoSplitE3, piDECStageExtractor, superNeoPiDECEval,
-      PMF.bind_bind]
-    refine congrArg _ (funext fun ⟨ou₁, st₂⟩ => ?_)
-    cases ou₁ <;> simp [pmf_norm, Function.comp_def]
-  have hStage₁ := piRLC_comp_piCCS_extract_bound (B := b ^ k_dec) S hnF b hd A hC
-    inDist u hpt (superNeoStage1Prover P) (superNeoStage2Wit (In := In) b) hN
-  rw [← hrunEq] at hStage₁
-  calc _ = validProb inDist (seqRun stage12 (superNeoSplitP3 (nR_wit := nR_wit) b))
-          (fun _ us zs => ∀ i : Fin k_dec, CERel S b (ajtaiCommitLin A) (us i) (zs i)) := by
-        simp only [validProb, PMF.toOuterMeasure_bind_apply]
-        refine tsum_congr fun x => congrArg (inDist x * ·) ?_
-        rw [PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_map_apply]
-        exact superNeoVerifier_execute_prob_eq_seqRun S b hd A u P x
-    _ ≤ _ := by
-        simpa only [add_zero, add_assoc] using
-          extract_seq_comp inDist _ _ _ _ _ (superNeoSplitE3 (nR_wit := nR_wit) b)
-            (superNeoExtractor S b hd A hC u P) _ 0 hStage₂
-            (by simpa only [superNeoExtractor, superNeoCollisionFinder, add_assoc] using hStage₁)
+    classical
+    refine funext fun x => PMF.ext fun o => ?_
+    simp only [stage12, extractOracle, superNeoStage12Run, seqRun, PMF.bind_bind]
+    rw [PMF.bind_apply, PMF.bind_apply]
+    refine tsum_congr fun ⟨ou₁, st₂⟩ => ?_
+    by_cases hm : (ou₁, st₂) ∈ (piCCSStageRun S b hd u (superNeoStage1Prover P) x).support
+    · cases ou₁ with
+      | none => simp
+      | some u₂ =>
+        refine congrArg (_ * ·) (congrArg (fun p : PMF _ => p o) ?_)
+        simp [piRLCStageRun, ite_eq_left
+            (piCCSStageRun_mem_support_props S b hd u (superNeoStage1Prover P) hm).2.2.1,
+          superNeoStage2Wit, superNeoSplitP2St, superNeoSplitE3, piDECStageExtractor,
+          superNeoPiDECEval, pmf_norm, Function.comp_def]
+    · rw [show piCCSStageRun S b hd u (superNeoStage1Prover P) x (ou₁, st₂) = 0 by
+        simpa [PMF.mem_support_iff] using hm, zero_mul, zero_mul]
+  refine (show _ = validProb inDist (seqRun stage12 (superNeoSplitP3 (nR_wit := nR_wit) b))
+      (fun _ us zs => ∀ i : Fin k_dec, CERel S b (ajtaiCommitLin A) (us i) (zs i)) by
+    simp only [validProb, PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_map_apply]
+    exact tsum_congr fun x =>
+      congrArg (inDist x * ·) (superNeoVerifier_execute_prob_eq_seqRun S b hd A u P x)).trans_le ?_
+  simpa only [add_zero, add_assoc] using
+    extract_seq_comp inDist _ _ _ _ _ (superNeoSplitE3 (nR_wit := nR_wit) b)
+      (superNeoExtractor S b hd A hC u P) _ 0 hStage₂
+      (by simpa only [superNeoExtractor, superNeoCollisionFinder, hrunEq, add_assoc] using
+            piRLC_comp_piCCS_extract_bound (B := b ^ k_dec) S hnF b hd A hC
+              inDist u (superNeoStage1Prover P) (superNeoStage2Wit (In := In) b) hN)
 
 end SuperNeoComposition
 
@@ -1312,80 +1337,457 @@ private example :
     simp only [toySuperNeoCCS, MvPolynomial.eval_X, ccsMatVec] at hs
     exact hbadSat' hs
 
--- Direct concrete witness of `superNeoInteractiveReduction_complete`,
--- `superNeo_verifier_extract_bound` (on the honest prover), `superNeoAccumFold_invariant`, and
--- `superNeoAccumFold_verifierReplay` over `ZMod 7`, `d = 2`, `b = 2`, `k_dec = 2`, `K_inst = 1`.
+private theorem prime_503 : Nat.Prime 503 := by
+  rw [Nat.prime_def_lt']
+  refine ⟨by omega, fun m hm2 hmlt ⟨k, hk⟩ => ?_⟩
+  have hmin : min m k < 23 := by
+    by_contra h
+    have hmul := Nat.mul_le_mul (show 23 ≤ m by omega) (show 23 ≤ k by omega)
+    omega
+  have hk2 : 2 ≤ k := by
+    rcases k with _ | _ | k <;> omega
+  have hdvd : min m k ∣ 503 := by
+    rcases le_total m k with h | h
+    · rw [min_eq_left h]
+      exact ⟨k, hk⟩
+    · rw [min_eq_right h]
+      exact ⟨m, hk.trans (mul_comm m k)⟩
+  exact (by decide : ∀ j : Fin 23, 2 ≤ j.val → ¬ j.val ∣ 503) ⟨min m k, hmin⟩ (le_min hm2 hk2) hdvd
+
+private def ternaryDigit503 : Finset (ZMod 503) := {-1, 0, 1}
+
+private def strongTernary503 : Finset (Negacyclic (ZMod 503) 2) :=
+  (ternaryDigit503 ×ˢ ternaryDigit503).image fun p => Negacyclic.ofCoeffs ![p.1, p.2]
+
+private theorem zero_mem_strongTernary503 : (0 : Negacyclic (ZMod 503) 2) ∈ strongTernary503 := by
+  refine Finset.mem_image.mpr ⟨(0, 0), by simp [ternaryDigit503], ?_⟩
+  ext i
+  fin_cases i <;> simp
+
+private theorem strongTernary503_card : strongTernary503.card = 9 := by
+  have hinj : Function.Injective (fun p : ZMod 503 × ZMod 503 =>
+      Negacyclic.ofCoeffs (![p.1, p.2] : Fin 2 → ZMod 503)) := by
+    intro p₁ p₂ h
+    have h0 : p₁.1 = p₂.1 := by simpa using congrArg (fun x => x.coeffs 0) h
+    have h1 : p₁.2 = p₂.2 := by simpa using congrArg (fun x => x.coeffs 1) h
+    exact Prod.ext h0 h1
+  have h3 : ternaryDigit503.card = 3 := by decide
+  rw [strongTernary503, Finset.card_image_of_injective _ hinj, Finset.card_product, h3]
+
+private theorem strongTernary503_valid : StrongSamplingSet 503 2 strongTernary503 2 := by
+  have hsq : ∀ x ∈ ternaryDigit503, ∀ y ∈ ternaryDigit503,
+      (x - y) * (x - y) ∈ ({0, 1, 4} : Finset (ZMod 503)) ∧
+        (x ≠ y → (x - y) * (x - y) ∈ ({1, 4} : Finset (ZMod 503))) := by
+    intro x hx y hy
+    simp only [ternaryDigit503, Finset.mem_insert, Finset.mem_singleton] at hx hy
+    rcases hx with rfl | rfl | rfl <;> rcases hy with rfl | rfl | rfl <;>
+      exact ⟨by decide, fun h => by first | exact absurd rfl h | decide⟩
+  have hsum : ∀ x ∈ ({0, 1, 4} : Finset (ZMod 503)), ∀ y ∈ ({1, 4} : Finset (ZMod 503)),
+      x + y ≠ 0 := by
+    intro a ha b hb
+    simp only [Finset.mem_insert, Finset.mem_singleton] at ha hb
+    rcases ha with rfl | rfl | rfl <;> rcases hb with rfl | rfl <;> decide
+  have hdig : ∀ x ∈ ternaryDigit503, |x.valMinAbs| ≤ (1 : ℤ) := by
+    intro x hx
+    simp only [ternaryDigit503, Finset.mem_insert, Finset.mem_singleton] at hx
+    rcases hx with rfl | rfl | rfl <;> decide
+  have : Fact (Nat.Prime 503) := ⟨prime_503⟩
+  refine ⟨fun u hu v hv hne => ?_, fun ρ hρ v β hv i => ?_⟩
+  · simp only [strongTernary503, Finset.mem_image, Finset.mem_product] at hu hv
+    rcases hu with ⟨⟨a0, a1⟩, ⟨ha0, ha1⟩, rfl⟩
+    rcases hv with ⟨⟨b0, b1⟩, ⟨hb0, hb1⟩, rfl⟩
+    have hdiff : a0 ≠ b0 ∨ a1 ≠ b1 := by
+      by_contra h
+      push Not at h
+      exact hne (by rw [h.1, h.2])
+    let c0 := a0 - b0
+    let c1 := a1 - b1
+    have hnrm : c0 * c0 + c1 * c1 ≠ 0 := by
+      rcases hdiff with h0 | h1
+      · rw [add_comm]
+        exact hsum _ (hsq a1 ha1 b1 hb1).1 _ ((hsq a0 ha0 b0 hb0).2 h0)
+      · exact hsum _ (hsq a0 ha0 b0 hb0).1 _ ((hsq a1 ha1 b1 hb1).2 h1)
+    let inv := (c0 * c0 + c1 * c1)⁻¹
+    refine isUnit_iff_exists_inv.mpr ⟨Negacyclic.ofCoeffs ![inv * c0, -(inv * c1)], ?_⟩
+    ext k
+    fin_cases k
+    · simp only [Negacyclic.coeffs_mul, Negacyclic.coeffs_sub, Negacyclic.coeffs_one,
+        negacyclicMul, rotMatrix, Matrix.mulVec, dotProduct, Matrix.of_apply, Fin.sum_univ_two,
+        Pi.sub_apply, Fin.isValue, Fin.val_zero, Fin.val_one, le_refl, ↓reduceDIte,
+        Nat.not_le.mpr Nat.zero_lt_one, Nat.sub_self, show (2 : ℕ) + 0 - 1 = 1 from rfl,
+        Fin.mk_zero, Fin.mk_one, Matrix.cons_val_zero, Matrix.cons_val_one, ↓reduceIte, c0, c1, inv]
+      have hmul : (c0 * c0 + c1 * c1) * inv = 1 := mul_inv_cancel₀ hnrm
+      linear_combination hmul
+    · simp only [Negacyclic.coeffs_mul, Negacyclic.coeffs_sub, Negacyclic.coeffs_one,
+        negacyclicMul, rotMatrix, Matrix.mulVec, dotProduct, Matrix.of_apply, Fin.sum_univ_two,
+        Pi.sub_apply, Fin.isValue, Fin.val_zero, Fin.val_one, Nat.zero_le, le_refl, ↓reduceDIte,
+        Nat.sub_zero, Nat.sub_self, Fin.mk_zero, Fin.mk_one, Matrix.cons_val_zero,
+        Matrix.cons_val_one, Nat.one_ne_zero, ↓reduceIte, c0, c1, inv]
+      ring
+  · simp only [strongTernary503, Finset.mem_image, Finset.mem_product] at hρ
+    rcases hρ with ⟨⟨a0, a1⟩, ⟨ha0, ha1⟩, rfl⟩
+    have hcoeff : ∀ j : Fin 2,
+        |((Negacyclic.ofCoeffs ![a0, a1]).coeffs j).valMinAbs| ≤ (1 : ℕ) := fun j => by
+      fin_cases j
+      · simpa using hdig a0 ha0
+      · simpa using hdig a1 ha1
+    simpa using expansion_bound_negacyclic hcoeff hv i
+
+private noncomputable def neo503CCS : CCSStructure (ZMod 503) 2 ((1 + 1) * 2) 1 where
+  M _ _ j := if j.val = 0 then 1 else if j.val = 2 then -1 else 0
+  f := MvPolynomial.X 0
+
+private def neo503IdMat : Matrix (Fin 2) (Fin (1 + 1)) (Negacyclic (ZMod 503) 2) := 1
+
+private def neo503XGood : Fin (1 * 2) → ZMod 503 := ![1, 0]
+
+private def neo503WGood : Fin (1 * 2) → ZMod 503 := ![1, 0]
+
+private def neo503ZGood : Fin ((1 + 1) * 2) → ZMod 503 := assembleWitness neo503XGood neo503WGood
+
+private def neo503R : Fin 2 → ZMod 503 := fun _ => 0
+
+private def neo503CGood : Fin 2 → Negacyclic (ZMod 503) 2 :=
+  ajtaiCommitLin neo503IdMat (packNegacyclic neo503ZGood)
+
+private def neo503UCCS : CCSInstance 503 (Fin 2 → Negacyclic (ZMod 503) 2) 1 2 :=
+  ⟨neo503CGood, neo503XGood⟩
+
+private noncomputable def neo503UCE :
+    CEInstance 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 2 1 :=
+  ⟨neo503CGood, neo503XGood, neo503R,
+    negacyclicEvalMLE (negacyclicMatEval padMatrix (packNegacyclic neo503ZGood)) neo503R,
+    fun j =>
+      negacyclicEvalMLE (negacyclicMatEval (neo503CCS.M j) (packNegacyclic neo503ZGood)) neo503R⟩
+
+private noncomputable def neo503UIn :
+    PiCCSInput 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 2 1 1 4 :=
+  ⟨fun _ => neo503UCCS, neo503R, fun _ => neo503UCE⟩
+
+private theorem neo503_error_eq_and_lt_one :
+    piCCSError (ZMod 503) neo503CCS 2 1 4 2 +
+        ((1 + 4 : ℕ) : ℝ≥0∞) / (strongTernary503.card : ℝ≥0∞) + ((10 : ℕ) : ℝ≥0∞)⁻¹ =
+      (32557 : ℝ≥0∞) / 45270 ∧ (32557 : ℝ≥0∞) / 45270 < 1 := by
+  have : Fact (Nat.Prime 503) := ⟨prime_503⟩
+  have hdeg : piCCSSumcheckDeg neo503CCS 2 = 4 := by
+    simp [piCCSSumcheckDeg, neo503CCS, MvPolynomial.totalDegree_X]
+  have hsz : piCCSSZDegree 2 2 1 1 4 = 24 := by decide
+  have hcardK : Fintype.card (ZMod 503) = 503 := ZMod.card 503
+  rw [piCCSError, hsz, hdeg, hcardK, strongTernary503_card]
+  constructor
+  · rw [← ENNReal.toReal_eq_toReal_iff' (by finiteness) (by finiteness)]
+    ennreal_to_real
+    norm_num
+  · rw [← ENNReal.toReal_lt_toReal (by finiteness) (by finiteness)]
+    ennreal_to_real
+    norm_num
+
+private theorem neo503IdMat_no_moduleSIS (v : Fin (1 + 1) → Fin 2 → ℤ) :
+    ¬ ModuleSIS.IsSolution (neo503IdMat.map Negacyclic.coeffs) (4 * 2 * (2 * 2 ^ 4 - 1)) v := by
+  rintro ⟨hne, hnorm, hzero⟩
+  let z : Fin (1 + 1) → Negacyclic (ZMod 503) 2 :=
+    fun j => Negacyclic.ofCoeffs fun r => (v j r : ZMod 503)
+  have hcom : ajtaiCommit neo503IdMat z = 0 :=
+    (ajtaiCommit_eq_zero_iff_moduleSISMap neo503IdMat z).mpr (by simpa [z] using hzero)
+  have hz0 : z = 0 := by simpa [ajtaiCommit, neo503IdMat] using hcom
+  apply hne
+  funext j r
+  have hvmod : (v j r : ZMod 503) = 0 := by
+    have := congrArg (fun f => (f j).coeffs r) hz0
+    simpa [z] using this
+  have hlt : 2 * |v j r| < (503 : ℤ) := by
+    have hb := hnorm j r
+    norm_num at hb
+    omega
+  have hmin := Cslib.ForMathlib.ZMod.valMinAbs_intCast_of_two_mul_abs_lt hlt
+  rw [hvmod, ZMod.valMinAbs_zero] at hmin
+  exact hmin.symm
+
+-- Non-trivial steady-state valid-instance witness over prime `ZMod 503` (`K_inst = 1`,
+-- `k_inst = k_dec = 4`, `b = 2`, `d = 2`, `T = 2`, `|C_set| = 9`, `N = 10`):
+-- `superNeoInteractiveReduction_complete` (with shared output evaluation point),
+-- `superNeo_verifier_extract_bound` with concrete error `32557 / 45270 < 1` and `ModuleSIS` bound
+-- `248 < 503 / 2`, and `superNeoCollisionFinder = PMF.pure 0` on `P_hon`.
 private example :
-    letI : Fact (Nat.Prime 7) := ⟨by decide⟩
-    letI : Nonempty {x // x ∈ toyStrongSet} := ⟨⟨0, by simp [toyStrongSet]⟩⟩
-    let L := ajtaiCommitLin toyAjtaiMat
-    let acc : SuperNeoAccum 7 (Fin 1 → Negacyclic (ZMod 7) 2) (ZMod 7) 2 1 1 2 1 2 :=
-      ⟨toyR, fun _ => toyUCE, fun _ => toyZGood⟩
-    let c1 : {c : Negacyclic (ZMod 7) 2 // c ∈ toyStrongSet} := ⟨1, by simp [toyStrongSet]⟩
-    let st : SuperNeoAccumStep 7 (Fin 1 → Negacyclic (ZMod 7) 2) (ZMod 7) 2 1 1 2 1 1 2
-        toyStrongSet := ⟨fun _ => toyUCCS, fun _ => toyWGood, toyR, fun _ => c1⟩
-    let acc2 := superNeoAccumFold toySuperNeoCCS 2 L acc [st, st]
-    let R := superNeoInteractiveReduction (C := Fin 1 → Negacyclic (ZMod 7) 2) (K := ZMod 7)
-      (K_inst := 1) (k_inst := 2) (k_dec := 2) toySuperNeoCCS 2 (by decide) L toyStrongSet
+    letI : Fact (Nat.Prime 503) := ⟨prime_503⟩
+    letI : Nonempty {x // x ∈ strongTernary503} := ⟨⟨0, zero_mem_strongTernary503⟩⟩
+    let L := ajtaiCommitLin neo503IdMat
+    let R := superNeoInteractiveReduction (C := Fin 2 → Negacyclic (ZMod 503) 2) (K := ZMod 503)
+      (K_inst := 1) (k_inst := 4) (k_dec := 4) neo503CCS 2 (by decide) L strongTernary503
     let P_hon : Unit → ProbOracleComp OracleSpec.empty
         (ProverStrategy (ProbOracleComp OracleSpec.empty)
-          (superNeoSpec 7 (Fin 1 → Negacyclic (ZMod 7) 2) (ZMod 7) 2 2 1 1 2 2 toyStrongSet)
-          (Fin 2 → Fin ((1 + 1) * 2) → ZMod 7)) :=
+          (superNeoSpec 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 2 1 1 4 4
+            strongTernary503)
+          (Fin 4 → Fin ((1 + 1) * 2) → ZMod 503)) :=
       fun _ => do
-        let st ← R.prover toyUIn ⟨fun _ => toyWGood, fun _ => toyZGood⟩
+        let st ← R.prover neo503UIn ⟨fun _ => neo503WGood, fun _ => neo503ZGood⟩
         ProverStrategy.bindLeaf _ st fun _ p => pure p.2
-    R.Complete World.plain (piCCSInputRel toySuperNeoCCS 2 L)
-        (fun us zs => ∀ i : Fin 2, CERel toySuperNeoCCS 2 L (us i) (zs i)) 0 ∧
+    R.Complete World.plain (piCCSInputRel neo503CCS 2 L)
+        (fun us zs => (∃ r, ∀ i : Fin 4, (us i).point = r) ∧
+          ∀ i : Fin 4, CERel neo503CCS 2 L (us i) (zs i)) 0 ∧
       ((PMF.pure ()).bind fun x =>
-        (World.plain.eval (R.verifier.execute toyUIn (P_hon x))).map fun e => (x, e)).toOuterMeasure
+        (World.plain.eval (R.verifier.execute neo503UIn (P_hon x))).map
+          fun e => (x, e)).toOuterMeasure
         {p | ∃ us, p.2.output = some us ∧
-          ∀ i, CERel toySuperNeoCCS 2 L (us i) (p.2.result i)} ≤
-        extractProb (PMF.pure ()) (superNeoExtractor toySuperNeoCCS 2 (by decide) toyAjtaiMat
-            toyStrongSet_valid (fun _ => toyUIn) P_hon)
-          (fun _ w => piCCSInputRel toySuperNeoCCS 2 L toyUIn w) +
-          piCCSError (ZMod 7) toySuperNeoCCS 2 1 2 2 +
-          ((1 + 2 : ℕ) : ℝ≥0∞) / (toyStrongSet.card : ℝ≥0∞) + ((1 : ℕ) : ℝ≥0∞)⁻¹ +
-          (superNeoCollisionFinder toySuperNeoCCS 2 (by decide) toyAjtaiMat toyStrongSet_valid
-            (PMF.pure ()) (fun _ => toyUIn) P_hon 1).toOuterMeasure
-            {v | ModuleSIS.IsSolution (toyAjtaiMat.map Negacyclic.coeffs)
-              (4 * 1 * (2 * 2 ^ 2 - 1)) v} ∧
-      (∀ i, CERel toySuperNeoCCS 2 L (acc2.insts i) (acc2.wits i)) ∧
+          ∀ i, CERel neo503CCS 2 L (us i) (p.2.result i)} ≤
+        extractProb (PMF.pure ()) (superNeoExtractor neo503CCS 2 (by decide) neo503IdMat
+            strongTernary503_valid (fun _ => neo503UIn) P_hon)
+          (fun _ w => piCCSInputRel neo503CCS 2 L neo503UIn w) + (32557 : ℝ≥0∞) / 45270 ∧
+      (32557 : ℝ≥0∞) / 45270 < 1 ∧ 4 * 2 * (2 * 2 ^ 4 - 1) < 503 / 2 ∧
+      superNeoCollisionFinder neo503CCS 2 (by decide) neo503IdMat strongTernary503_valid
+        (PMF.pure ()) (fun _ => neo503UIn) P_hon 10 = PMF.pure 0 := by
+  have : Fact (Nat.Prime 503) := ⟨prime_503⟩
+  have : Nonempty {x // x ∈ strongTernary503} := ⟨⟨0, zero_mem_strongTernary503⟩⟩
+  intro L R P_hon
+  have hB : (1 + 4) * 2 * (2 - 1) < 2 ^ 4 := by decide
+  have hbound := superNeo_verifier_extract_bound neo503CCS (by decide) (by omega : 1 ≤ 2)
+    (by decide) neo503IdMat strongTernary503_valid (PMF.pure ()) (fun _ => neo503UIn) P_hon
+    (by omega : 1 ≤ 10)
+  have hzeroSIS : (superNeoCollisionFinder neo503CCS 2 (by decide) neo503IdMat
+      strongTernary503_valid (PMF.pure ()) (fun _ => neo503UIn) P_hon 10).toOuterMeasure
+      {v | ModuleSIS.IsSolution (neo503IdMat.map Negacyclic.coeffs) (4 * 2 * (2 * 2 ^ 4 - 1)) v} =
+      0 := by
+    have hempty : {v | ModuleSIS.IsSolution (neo503IdMat.map Negacyclic.coeffs)
+        (4 * 2 * (2 * 2 ^ 4 - 1)) v} = ∅ :=
+      Set.eq_empty_iff_forall_notMem.mpr neo503IdMat_no_moduleSIS
+    rw [hempty]
+    simp
+  obtain ⟨herrEq, herrLt⟩ := neo503_error_eq_and_lt_one
+  rw [hzeroSIS, add_zero, add_assoc, add_assoc, ← add_assoc (piCCSError _ _ _ _ _ _),
+    herrEq] at hbound
+  have hcoll0 : superNeoCollisionFinder neo503CCS 2 (by decide) neo503IdMat strongTernary503_valid
+      (PMF.pure ()) (fun _ => neo503UIn) P_hon 10 = PMF.pure 0 := by
+    refine piRLCCollisionFinder_eq_pure_zero_of_unique_witness neo503CCS neo503IdMat
+      strongTernary503_valid (PMF.pure ()) _ _ _ fun x _ ou₁ ou₂ w₁ w₂ oc₁ oc₂ h1 h2 => ?_
+    have hEqComm : ∀ {ou : Option _} {w oc},
+        ((ou, some w), oc) ∈ (piRLCCertOracle (B := 2 ^ 4) neo503CCS neo503IdMat
+          strongTernary503_valid (piCCSStageRun neo503CCS 2 (by decide) (fun _ => neo503UIn)
+            (superNeoStage1Prover P_hon)) (superNeoStage2Wit 2) x).support →
+        w = fun i => unpackNegacyclic (piCCSComms neo503UIn i) := by
+      intro ou w oc hm
+      obtain ⟨u₂, _, _, _, hB', _, hSS, z, zs, _, _, _, _, hbase, hfork, rfl⟩ :=
+        piRLCCertOracle_mem_support_spec neo503CCS neo503IdMat strongTernary503_valid _ _ hm
+      have hprops := piCCSStageRun_mem_support_props neo503CCS 2 (by decide)
+        (fun _ => neo503UIn) (superNeoStage1Prover P_hon) hB'
+      have hrel := piRLC_extract_of_specialSet strongTernary503_valid hprops.2.2.1 hSS hbase hfork
+      funext i
+      have hc := (hrel.2 i).comm_eq
+      have hci := congrFun hprops.1 i
+      simp only [piRLCCommProj, ajtaiCommitLin_apply, ajtaiCommit, neo503IdMat,
+        Matrix.one_mulVec] at hc hci
+      rw [← hci, hc, unpackNegacyclic_packNegacyclic]
+    exact (hEqComm h1).trans (hEqComm h2).symm
+  exact ⟨superNeoInteractiveReduction_complete neo503CCS (by omega : 1 ≤ 2) (by decide) L
+      strongTernary503_valid hB, hbound, herrLt, by decide, hcoll0⟩
+
+-- Steady-state 2-step constant-norm `superNeoAccumFold` witness over `ZMod 503` (`k_dec = 4`).
+private example :
+    let L := ajtaiCommitLin neo503IdMat
+    let acc : SuperNeoAccum 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 1 2 1 4 :=
+      ⟨neo503R, fun _ => neo503UCE, fun _ => neo503ZGood⟩
+    let c1 : {c : Negacyclic (ZMod 503) 2 // c ∈ strongTernary503} :=
+      ⟨1, by
+        refine Finset.mem_image.mpr ⟨(1, 0), by simp [ternaryDigit503], ?_⟩
+        ext i
+        fin_cases i <;> simp⟩
+    let st : SuperNeoAccumStep 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 1 2 1 1 4
+        strongTernary503 := ⟨fun _ => neo503UCCS, fun _ => neo503WGood, neo503R, fun _ => c1⟩
+    let acc2 := superNeoAccumFold neo503CCS 2 L acc [st, st]
+    (∀ i, CERel neo503CCS 2 L (acc2.insts i) (acc2.wits i)) ∧
       superNeoAccumVerifierAccepts 2 acc.point acc.insts
-        (superNeoAccumTranscript toySuperNeoCCS 2 L acc [st, st]) ∧
-      superNeoAccumResidualsZero toySuperNeoCCS 2 L acc [st, st] ∧
+        (superNeoAccumTranscript neo503CCS 2 L acc [st, st]) ∧
+      superNeoAccumResidualsZero neo503CCS 2 L acc [st, st] ∧
       (acc2.point, acc2.insts) =
         superNeoAccumVerifierFold 2 acc.point acc.insts
-          (superNeoAccumTranscript toySuperNeoCCS 2 L acc [st, st]) := by
-  have hnorm : ∀ p : Fin ((1 + 1) * 2), |(toyZGood p).valMinAbs| < (2 : ℕ) := by decide
+          (superNeoAccumTranscript neo503CCS 2 L acc [st, st]) := by
+  intro L acc c1 st acc2
+  have hnorm : ∀ p : Fin ((1 + 1) * 2), |(neo503ZGood p).valMinAbs| < (2 : ℕ) := by decide
   have hsat' : ∑ j : Fin ((1 + 1) * 2),
-      (if j.val = 0 then (1 : ZMod 7) else if j.val = 2 then -1 else 0) * toyZGood j = 0 := by
+      (if j.val = 0 then (1 : ZMod 503) else if j.val = 2 then -1 else 0) * neo503ZGood j = 0 := by
     decide
-  have hB : (1 + 2) * 1 * (2 - 1) < 2 ^ 2 := by decide
-  have : Fact (Nat.Prime 7) := ⟨by decide⟩
-  have : Nonempty {x // x ∈ toyStrongSet} := ⟨⟨0, by simp [toyStrongSet]⟩⟩
-  let L := ajtaiCommitLin toyAjtaiMat
-  let acc : SuperNeoAccum 7 (Fin 1 → Negacyclic (ZMod 7) 2) (ZMod 7) 2 1 1 2 1 2 :=
-    ⟨toyR, fun _ => toyUCE, fun _ => toyZGood⟩
-  let c1 : {c : Negacyclic (ZMod 7) 2 // c ∈ toyStrongSet} := ⟨1, by simp [toyStrongSet]⟩
-  let st : SuperNeoAccumStep 7 (Fin 1 → Negacyclic (ZMod 7) 2) (ZMod 7) 2 1 1 2 1 1 2
-      toyStrongSet := ⟨fun _ => toyUCCS, fun _ => toyWGood, toyR, fun _ => c1⟩
-  have hacc : ∀ i, CERel toySuperNeoCCS 2 L (acc.insts i) (acc.wits i) := fun _ =>
-    ⟨rfl, (projInLin_packNegacyclic_assembleWitness toyXGood toyWGood).symm, hnorm, rfl,
+  have hB : (1 + 4) * 2 * (2 - 1) < 2 ^ 4 := by decide
+  have hacc : ∀ i, CERel neo503CCS 2 L (acc.insts i) (acc.wits i) := fun _ =>
+    ⟨rfl, (projInLin_packNegacyclic_assembleWitness neo503XGood neo503WGood).symm, hnorm, rfl,
       fun _ => rfl⟩
-  have hccs : CCSRel toySuperNeoCCS 2 L toyUCCS toyWGood :=
+  have hccs : CCSRel neo503CCS 2 L neo503UCCS neo503WGood :=
     ⟨rfl, hnorm, fun _ => by
-      simpa only [toySuperNeoCCS, MvPolynomial.eval_X, ccsMatVec, toyUCCS, toyZGood] using hsat'⟩
-  have hinv := superNeoAccumFold_invariant toySuperNeoCCS (by omega : 1 ≤ 2) L toyStrongSet_valid
+      simpa only [neo503CCS, MvPolynomial.eval_X, ccsMatVec, neo503UCCS, neo503ZGood] using hsat'⟩
+  have hinv := superNeoAccumFold_invariant neo503CCS (by omega : 1 ≤ 2) L strongTernary503_valid
     hB acc [st, st] (fun _ => rfl) hacc (fun s hs _ => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl <;> exact hccs)
-  exact ⟨superNeoInteractiveReduction_complete toySuperNeoCCS (by omega : 1 ≤ 2) (by decide) L
-      toyStrongSet_valid hB,
-    superNeo_verifier_extract_bound toySuperNeoCCS (by decide) (by omega : 1 ≤ 2) (by decide)
-      toyAjtaiMat toyStrongSet_valid (PMF.pure ()) (fun _ => toyUIn) (fun _ _ _ => rfl) _
-      (by omega : 1 ≤ 1),
-    hinv.2.1, hinv.2.2.1, hinv.2.2.2,
-    superNeoAccumFold_verifierReplay toySuperNeoCCS 2 L acc [st, st]⟩
+  exact ⟨hinv.2.1, hinv.2.2.1, hinv.2.2.2,
+    superNeoAccumFold_verifierReplay neo503CCS 2 L acc [st, st]⟩
+
+-- Invalid-instance soundness witness at the same nontrivial `ZMod 503` parameters: on an
+-- unsatisfiable CCS instance with injective `A = 1`, EVERY interactive prover `P` has acceptance
+-- probability at most `32557 / 45270 < 1`.
+private example :
+    letI : Fact (Nat.Prime 503) := ⟨prime_503⟩
+    letI : Nonempty {x // x ∈ strongTernary503} := ⟨⟨0, zero_mem_strongTernary503⟩⟩
+    let L := ajtaiCommitLin neo503IdMat
+    let zBad : Fin ((1 + 1) * 2) → ZMod 503 := ![1, 0, 0, 0]
+    let uCCSUnsat : CCSInstance 503 (Fin 2 → Negacyclic (ZMod 503) 2) 1 2 :=
+      ⟨L (packNegacyclic zBad), neo503XGood⟩
+    let uUnsat : PiCCSInput 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 2 1 1 4 :=
+      ⟨fun _ => uCCSUnsat, neo503R, fun _ => neo503UCE⟩
+    let R := superNeoInteractiveReduction (C := Fin 2 → Negacyclic (ZMod 503) 2) (K := ZMod 503)
+      (K_inst := 1) (k_inst := 4) (k_dec := 4) neo503CCS 2 (by decide) L strongTernary503
+    (¬ ∃ w, piCCSInputRel neo503CCS 2 L uUnsat w) ∧
+      ∀ (P : Unit → ProbOracleComp OracleSpec.empty
+        (ProverStrategy (ProbOracleComp OracleSpec.empty)
+          (superNeoSpec 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 2 1 1 4 4
+            strongTernary503)
+          (Fin 4 → Fin ((1 + 1) * 2) → ZMod 503))),
+        ((PMF.pure ()).bind fun x =>
+          (World.plain.eval (R.verifier.execute uUnsat (P x))).map fun e => (x, e)).toOuterMeasure
+          {p | ∃ us, p.2.output = some us ∧
+            ∀ i, CERel neo503CCS 2 L (us i) (p.2.result i)} ≤ (32557 : ℝ≥0∞) / 45270 := by
+  have : Fact (Nat.Prime 503) := ⟨prime_503⟩
+  have : Nonempty {x // x ∈ strongTernary503} := ⟨⟨0, zero_mem_strongTernary503⟩⟩
+  intro L zBad uCCSUnsat uUnsat R
+  have hunsat : ¬ ∃ w, piCCSInputRel neo503CCS 2 L uUnsat w := by
+    rintro ⟨w, _, hccs, _⟩
+    have hcomm := (hccs 0).comm_eq
+    simp only [uUnsat, uCCSUnsat, L, ajtaiCommitLin_apply, ajtaiCommit, neo503IdMat,
+      Matrix.one_mulVec] at hcomm
+    have hz : assembleWitness neo503XGood (w.ccsWits 0) = zBad := by
+      have := congrArg unpackNegacyclic hcomm
+      simpa only [unpackNegacyclic_packNegacyclic] using this.symm
+    have hsat := (hccs 0).ccs_sat (fun _ => false)
+    rw [hz] at hsat
+    simp [neo503CCS, ccsMatVec, Fin.sum_univ_four, zBad] at hsat
+  refine ⟨hunsat, fun P => ?_⟩
+  have hbound := superNeo_verifier_extract_bound neo503CCS (by decide) (by omega : 1 ≤ 2)
+    (by decide) neo503IdMat strongTernary503_valid (PMF.pure ()) (fun _ => uUnsat) P
+    (by omega : 1 ≤ 10)
+  have hext0 : extractProb (PMF.pure ()) (superNeoExtractor neo503CCS 2 (by decide) neo503IdMat
+      strongTernary503_valid (fun _ => uUnsat) P)
+      (fun _ w => piCCSInputRel neo503CCS 2 L uUnsat w) = 0 := by
+    have hempty : {p : Unit × Option (PiCCSWit 503 1 1 2 1 4) |
+        ∃ w, p.2 = some w ∧ piCCSInputRel neo503CCS 2 L uUnsat w} = ∅ :=
+      Set.eq_empty_iff_forall_notMem.mpr fun _ ⟨w, _, hw⟩ => hunsat ⟨w, hw⟩
+    rw [extractProb, hempty]
+    simp
+  have hsis0 : (superNeoCollisionFinder neo503CCS 2 (by decide) neo503IdMat
+      strongTernary503_valid (PMF.pure ()) (fun _ => uUnsat) P 10).toOuterMeasure
+      {v | ModuleSIS.IsSolution (neo503IdMat.map Negacyclic.coeffs) (4 * 2 * (2 * 2 ^ 4 - 1)) v} =
+      0 := by
+    have hempty : {v | ModuleSIS.IsSolution (neo503IdMat.map Negacyclic.coeffs)
+        (4 * 2 * (2 * 2 ^ 4 - 1)) v} = ∅ :=
+      Set.eq_empty_iff_forall_notMem.mpr neo503IdMat_no_moduleSIS
+    rw [hempty]
+    simp
+  obtain ⟨herrEq, _⟩ := neo503_error_eq_and_lt_one
+  rw [hext0, zero_add, hsis0, add_zero, add_assoc, ← add_assoc (piCCSError _ _ _ _ _ _),
+    herrEq] at hbound
+  exact hbound
+
+-- Exposed unfolding check: importers can inspect `superNeoCollisionFinder` down to
+-- `piRLCCollisionFinder`, `evalCert`, `piCCSRetryAdv`, `piRLCCertOracle`, and `piRLCCollisionVec`.
+private example {In : Type} {q s κ nR_in nR_wit d t K_inst k_inst k_dec T : ℕ}
+    {K : Type} [Field K] [Fintype K] [DecidableEq K] [Algebra (ZMod q) K]
+    (S : CCSStructure (ZMod q) s ((nR_in + nR_wit) * d) t) (b : ℕ) (hd : 0 < d)
+    (A : Matrix (Fin κ) (Fin (nR_in + nR_wit)) (Negacyclic (ZMod q) d))
+    {C_set : Finset (Negacyclic (ZMod q) d)} [Nonempty {x // x ∈ C_set}]
+    (hC : StrongSamplingSet q d C_set T) (inDist : PMF In)
+    (u : In → PiCCSInput q (Fin κ → Negacyclic (ZMod q) d) K s nR_in d t K_inst k_inst)
+    (P : In → ProbOracleComp OracleSpec.empty
+      (ProverStrategy (ProbOracleComp OracleSpec.empty)
+        (superNeoSpec q (Fin κ → Negacyclic (ZMod q) d) K s d t K_inst k_inst k_dec C_set)
+        (Fin k_dec → Fin ((nR_in + nR_wit) * d) → ZMod q))) (N : ℕ) :
+    superNeoCollisionFinder S b hd A hC inDist u P N =
+      piRLCCollisionFinder (B := b ^ k_dec) S A hC inDist
+        (piCCSStageRun S b hd u (superNeoStage1Prover P)) (superNeoStage2Wit (In := In) b)
+        (piCCSRetryAdv (B' := q / 2 + 1) S b (ajtaiCommitLin A) u N) ∧
+    superNeoCollisionFinder S b hd A hC inDist u P N =
+      (inDist.bind fun x =>
+        (piCCSRetryAdv (B' := q / 2 + 1) S b (ajtaiCommitLin A) u N x).evalCert
+          (piRLCCertOracle (B := b ^ k_dec) S A hC
+            (piCCSStageRun S b hd u (superNeoStage1Prover P))
+            (superNeoStage2Wit (In := In) b) x) []).map fun o =>
+        match o with
+        | some (((_, some w₁), some out₁), ((_, some w₂), some out₂)) =>
+          piRLCCollisionVec w₁ w₂ out₁ out₂
+        | _ => 0 := by
+  refine ⟨rfl, ?_⟩
+  simp only [superNeoCollisionFinder, piRLCCompPiCCSCollisionFinder, piRLCCollisionFinder]
+  congr 1
+  funext o
+  rcases o with _ | ⟨⟨⟨_, _ | _⟩, _ | _⟩, ⟨⟨_, _ | _⟩, _ | _⟩⟩ <;> rfl
+
+-- Mismatched-point rejection check on `superNeoInteractiveReduction.verifier` and deterministic
+-- single-witness zero-collision check on a compressing matrix `A = !![1, 1]`.
+private example :
+    letI : Fact (Nat.Prime 503) := ⟨prime_503⟩
+    letI : Nonempty {x // x ∈ strongTernary503} := ⟨⟨0, zero_mem_strongTernary503⟩⟩
+    let L := ajtaiCommitLin neo503IdMat
+    let uBad : PiCCSInput 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 2 1 1 4 :=
+      { neo503UIn with ceInsts := fun i => { neo503UIn.ceInsts i with point := fun _ => 1 } }
+    let R := superNeoInteractiveReduction (C := Fin 2 → Negacyclic (ZMod 503) 2) (K := ZMod 503)
+      (K_inst := 1) (k_inst := 4) (k_dec := 4) neo503CCS 2 (by decide) L strongTernary503
+    let Acomp : Matrix (Fin 1) (Fin (1 + 1)) (Negacyclic (ZMod 503) 2) := !![1, 1]
+    let uRLC : PiRLCInput 503 (Fin 1 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 2 1 2 :=
+      ⟨neo503R, fun _ =>
+        ⟨ajtaiCommitLin Acomp (packNegacyclic neo503ZGood), neo503XGood, neo503R,
+          negacyclicEvalMLE (negacyclicMatEval padMatrix (packNegacyclic neo503ZGood)) neo503R,
+          fun j => negacyclicEvalMLE
+            (negacyclicMatEval (neo503CCS.M j) (packNegacyclic neo503ZGood)) neo503R⟩⟩
+    let P_det : Unit → PiRLCInput 503 (Fin 1 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 2 1 2 →
+        Unit → (Fin 2 → {x // x ∈ strongTernary503}) →
+        PMF (Option (Fin ((1 + 1) * 2) → ZMod 503)) :=
+      fun _ _ _ ρ => PMF.pure (some (combineCEWitness (fun i => (ρ i).val) fun _ => neo503ZGood))
+    (∀ τ, R.verifier.outputOn uBad τ = none) ∧
+      (∀ (P : ProbOracleComp OracleSpec.empty
+        (ProverStrategy (ProbOracleComp OracleSpec.empty)
+          (superNeoSpec 503 (Fin 2 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 2 1 1 4 4
+            strongTernary503)
+          (Fin 4 → Fin ((1 + 1) * 2) → ZMod 503))),
+        (World.plain.eval (R.verifier.execute uBad P)).toOuterMeasure {r | r.output.isSome} = 0) ∧
+      (∀ (adv : Unit → OracleTree
+        (Option (PiRLCInput 503 (Fin 1 → Negacyclic (ZMod 503) 2) (ZMod 503) 2 1 2 1 2) ×
+          Option (Fin 2 → Fin ((1 + 1) * 2) → ZMod 503))
+        (Option (ℕ × ℕ))),
+        piRLCCollisionFinder (B := 16) neo503CCS Acomp strongTernary503_valid (PMF.pure ())
+          (fun _ => PMF.pure (some uRLC, ())) P_det adv = PMF.pure 0) := by
+  have : Fact (Nat.Prime 503) := ⟨prime_503⟩
+  have : Nonempty {x // x ∈ strongTernary503} := ⟨⟨0, zero_mem_strongTernary503⟩⟩
+  intro L uBad R Acomp uRLC P_det
+  have hnotPt : ¬ ∀ i : Fin 4, (uBad.ceInsts i).point = uBad.cePoint := fun h => by
+    have := congrFun (h 0) 0
+    exact absurd this (by decide)
+  have houtNone : ∀ τ, R.verifier.outputOn uBad τ = none := fun τ => by
+    simp only [R, superNeoInteractiveReduction, Reduction.append, piCCSReduction_verifier_eq,
+      outputOn_append]
+    rw [piCCSVerifier_outputOn_eq_none_of_not_point_eq neo503CCS 2 (by decide) hnotPt]
+    rfl
+  refine ⟨houtNone, fun P => ?_, fun adv => ?_⟩
+  · rw [World.plain_eval_execute, PMF.toOuterMeasure_map_apply]
+    have hempty : (fun r : Transcript (superNeoSpec 503 (Fin 2 → Negacyclic (ZMod 503) 2)
+          (ZMod 503) 2 2 1 1 4 4 strongTernary503) ×
+          (Fin 4 → Fin ((1 + 1) * 2) → ZMod 503) =>
+        Execution.mk r.1 (R.verifier.outputOn uBad r.1) r.2) ⁻¹' {r | r.output.isSome} = ∅ := by
+      ext ⟨τ, res⟩
+      simp [houtNone τ]
+    rw [hempty]
+    simp
+  · refine piRLCCollisionFinder_eq_pure_zero_of_unique_witness neo503CCS Acomp
+      strongTernary503_valid (PMF.pure ()) _ P_det adv fun x _ ou₁ ou₂ w₁ w₂ oc₁ oc₂ h1 h2 => ?_
+    have hdet : ∀ {ou w oc},
+        ((ou, some w), oc) ∈ (piRLCCertOracle (B := 16) neo503CCS Acomp strongTernary503_valid
+          (fun _ => PMF.pure (some uRLC, ())) P_det x).support → w = fun _ => neo503ZGood := by
+      intro ou w oc hm
+      obtain ⟨_, _, out, _, _, _, hSS, z, zs, _, _, hbSup, hfSup, _, _, rfl⟩ :=
+        piRLCCertOracle_mem_support_spec neo503CCS Acomp strongTernary503_valid _ P_det hm
+      have hzb : z = combineCEWitness (fun i => (out.baseChal i).val) fun _ => neo503ZGood := by
+        simpa [P_det] using hbSup
+      have hzf : zs = fun i =>
+          combineCEWitness (fun j => (out.forkChal i j).val) fun _ => neo503ZGood := by
+        funext i
+        simpa [P_det] using hfSup i
+      rw [hzb, hzf]
+      exact piRLCExtractWitness_combineCEWitness strongTernary503_valid hSS _
+    exact (hdet h1).trans (hdet h2).symm
 
 end ConcreteWitnesses
 
