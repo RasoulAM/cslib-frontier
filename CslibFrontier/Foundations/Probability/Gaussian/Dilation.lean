@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import CslibFrontier.Foundations.MeasureTheory.Integral.Hellinger
-import CslibFrontier.Foundations.Probability.Gaussian.LipschitzConcentration
+import CslibFrontier.Foundations.Probability.Gaussian.Standard
 import Mathlib.Tactic.Linarith
 
 /-!

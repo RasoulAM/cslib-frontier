@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 public import Mathlib.Analysis.Calculus.LineDeriv.Basic
 import CslibFrontier.Foundations.Probability.Gaussian.LipschitzConcentration
+import CslibFrontier.Foundations.Probability.Gaussian.Standard
 
 /-!
 # Weighted translations of Gaussian integrals

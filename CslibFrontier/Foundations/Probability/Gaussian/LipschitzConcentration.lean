@@ -38,8 +38,6 @@ Lemma 2.8(c)).
 
 * `Cslib.ForMathlib.MeasureTheory.prekopa_leindler`: the Prékopa–Leindler inequality on
   finite-dimensional real inner product spaces.
-* `Cslib.ForMathlib.ProbabilityTheory.stdGaussian_eq_withDensity`: canonical Lebesgue density of
-  `stdGaussian E`.
 * `Cslib.ForMathlib.ProbabilityTheory.measurePreserving_ofLp_stdGaussian`: product factorization of
   `stdGaussian` on `WithLp 2 (F₁ × F₂)`.
 * `Cslib.ForMathlib.ProbabilityTheory.prekopa_leindler_stdGaussian`: Prékopa–Leindler with
@@ -253,19 +251,6 @@ section GaussianConcentration
 
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
   [MeasurableSpace E] [BorelSpace E]
-
-/-- Canonical Lebesgue density representation of `stdGaussian E`:
-`d(stdGaussian E)(x) = (2π)^{-d/2} exp(-‖x‖² / 2) dx`. -/
-theorem stdGaussian_eq_withDensity :
-    stdGaussian E = volume.withDensity
-      fun x : E => ENNReal.ofReal (exp (-‖x‖ ^ 2 / 2) / √(2 * π) ^ Module.finrank ℝ E) := by
-  have hs : 0 < √(2 * π) := by positivity
-  have h := gaussianWeight_withDensity_eq_map_stdGaussian (E := E) √(2 * π) hs
-  simp only [div_self hs.ne', one_smul, Measure.map_id'] at h
-  refine h.symm.trans (congrArg volume.withDensity <| funext fun x => ?_)
-  rw [gaussianWeight, sq_sqrt two_pi_pos.le]
-  congr 2
-  field_simp
 
 omit [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] in
 private theorem norm_sq_convex_combo (x y : E) {a b : ℝ} (hab : a + b = 1) :
