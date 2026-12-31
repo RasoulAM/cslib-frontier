@@ -299,26 +299,6 @@ theorem joinSize_sanity_signature_lower_bound {α : Type*} [Fintype α] [Decidab
       exact decide_eq_true (by nlinarith)
   omega
 
-open scoped Classical in
-/-- Package a one-pass streaming algorithm `A` with `b` bits of memory on streams of length at most
-`m` as a one-way protocol: send the state after the first stream, continue on the second. -/
-private noncomputable def streamingToOneWay {σ α β : Type*} (m b : ℕ) (A : Algorithm σ α β) :
-    (List α → BitString b) × (BitString b → List α → β) :=
-  if hA : A.SpaceLE m b then
-    haveI : Nonempty σ := ⟨A.init⟩
-    (fun u => Classical.choose hA (A.state u), fun msg v =>
-      A.output (A.stateFrom (Function.invFunOn (Classical.choose hA) (A.reachable m) msg) v))
-  else
-    (fun _ _ => false, fun _ _ => A.output A.init)
-
-private theorem streamingToOneWay_run {σ α β : Type*} {m b : ℕ} {A : Algorithm σ α β}
-    (hA : A.SpaceLE m b) {u : List α} (hu : u.length ≤ m) (v : List α) :
-    (streamingToOneWay m b A).2 ((streamingToOneWay m b A).1 u) v = A.run (u ++ v) := by
-  have : Nonempty σ := ⟨A.init⟩
-  simp only [streamingToOneWay, dite_eq_left hA]
-  rw [(Classical.choose_spec hA).leftInvOn_invFunOn (A.state_mem_reachable hu), Algorithm.run,
-    Algorithm.state_append]
-
 /-- A streaming algorithm on tagged streams that solves a problem `R` about the two relations gives
 a randomized one-way protocol for `R`, where Alice holds the left relation and Bob the right one. -/
 private theorem exists_oneWay_of_streaming {σ α β : Type*} {m n b : ℕ} {δ : ℝ}
@@ -329,14 +309,18 @@ private theorem exists_oneWay_of_streaming {σ α β : Type*} {m n b : ℕ} {δ 
     ∃ ν : PMF ((List α → BitString b) × (BitString b → List α → β)),
       ∀ u v, u.length ≤ m → u.length + v.length ≤ n →
         (ν.toOuterMeasure {p | ¬ R u v (p.2 (p.1 u) v)}).toReal ≤ δ := by
-  refine ⟨μ.map fun A => ((streamingToOneWay m b A).1 ∘ List.map Sum.inl,
-    fun msg v => (streamingToOneWay m b A).2 msg (v.map Sum.inr)), fun u v hu huv => ?_⟩
-  refine le_trans ?_ (hsolves (u.map Sum.inl ++ v.map Sum.inr) (by simpa using huv))
-  rw [PMF.toOuterMeasure_map_apply, Randomized.errorProb]
-  refine Probability.PMF.toOuterMeasure_toReal_mono_on_support _ fun A hA hbad => ?_
-  simp only [Set.mem_preimage, Set.mem_ofPred_eq, Function.comp_apply] at hbad
-  rw [streamingToOneWay_run (hspace A hA) (by simpa using hu)] at hbad
-  simpa [List.filterMap_append, List.filterMap_map, Function.comp_def] using hbad
+  obtain ⟨ν, hν⟩ := μ.exists_oneWay_of_spaceLE hspace
+    (fun u : List α => u.map Sum.inl) (fun v : List α => v.map Sum.inr) id
+  refine ⟨ν, fun u v hu huv => ?_⟩
+  rw [hν u v (by simpa using hu) (fun z => ¬ R u v z)]
+  have hleft : (u.map Sum.inl ++ v.map Sum.inr).filterMap Sum.getLeft? = u := by
+    simp [Function.comp_def]
+  have hright : (u.map Sum.inl ++ v.map Sum.inr).filterMap Sum.getRight? = v := by
+    simp [Function.comp_def]
+  have hbad := hsolves (u.map Sum.inl ++ v.map Sum.inr) (by simpa using huv)
+  rw [Randomized.errorProb] at hbad
+  rw [hleft, hright] at hbad
+  simpa only [id_eq] using hbad
 
 /-- **Asymptotic `Ω(min(|α|, M² / B))` sanity-bound space lower-bound step for join-size
 estimation**: the one-pass streaming form of `joinSize_sanity_signature_lower_bound` (an

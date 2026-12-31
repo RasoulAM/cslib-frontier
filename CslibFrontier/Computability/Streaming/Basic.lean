@@ -14,6 +14,7 @@ public import Mathlib.Basic.Real.Basic
 public import Mathlib.Data.Finset.Density
 public import Mathlib.Data.Fintype.Card
 import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.PMF.Uniform
 import Mathlib.Logic.Embedding.Set
@@ -70,6 +71,8 @@ between problems.
   deterministic algorithms as randomized ones.
 * `Cslib.Streaming.Randomized.errorProb_map_uniformOfFintype`: the error of an algorithm drawn
   with a uniform seed is the fraction of bad seeds.
+* `Cslib.Streaming.Randomized.exists_oneWay_of_spaceLE`: sending the prefix state preserves
+  every event of the postprocessed answer.
 
 ## References
 
@@ -282,6 +285,32 @@ theorem SpaceLE.map_reduce {α' β' : Type*} {μ : Randomized σ α β} {m b : �
     (h : μ.SpaceLE (p.length + m) b) (g : α' → α) (d : β → β') :
     SpaceLE (μ.map fun A => A.reduce p g d) m b :=
   spaceLE_map fun A hA => (h A hA).reduce p g d
+
+/-- A one-pass algorithm yields a public-coin one-way protocol with exactly the same output law
+on each split stream. Only the prefix must fit the space guarantee. Bob keeps the answer, so
+the only communication is the `b`-bit state sent by Alice. -/
+theorem exists_oneWay_of_spaceLE {X Y Z : Type*} (μ : Randomized σ α β) {m b : ℕ}
+    (hμ : μ.SpaceLE m b) (u : X → List α) (v : Y → List α) (d : β → Z) :
+    ∃ ν : PMF ((X → BitString b) × (BitString b → Y → Z)),
+      ∀ x y, (u x).length ≤ m → ∀ E : Z → Prop,
+        ν.toOuterMeasure {p | E (p.2 (p.1 x) y)} =
+          μ.toOuterMeasure {A | E (d (A.run (u x ++ v y)))} := by
+  classical
+  let send (A : Algorithm σ α β) : (X → BitString b) × (BitString b → Y → Z) :=
+    if h : A.SpaceLE m b then
+      haveI : Nonempty σ := ⟨A.init⟩
+      (fun x => h.choose (A.state (u x)), fun msg y =>
+        d (A.output (A.stateFrom (Function.invFunOn h.choose (A.reachable m) msg) (v y))))
+    else
+      (fun _ _ => false, fun _ _ => d (A.output A.init))
+  refine ⟨μ.map send, fun x y hx E => ?_⟩
+  rw [PMF.toOuterMeasure_map_apply]
+  refine Probability.PMF.toOuterMeasure_congr_on_support _ fun A hA => ?_
+  have h := hμ A hA
+  have : Nonempty σ := ⟨A.init⟩
+  simp only [Set.mem_preimage, Set.mem_ofPred_eq, send, dite_eq_left h,
+    h.choose_spec.leftInvOn_invFunOn (A.state_mem_reachable hx), Algorithm.run,
+    Algorithm.state_append]
 
 end Randomized
 
