@@ -129,18 +129,6 @@ private theorem entropy_occurrenceCount_le (S : Tensor K X Y Z) (lx : X → I) (
   rw [(mem_filter.mp ht).2.symm]
   exact hblk t
 
-/-- The `n`-type `c` of a type class bounds its size below: `n H(c) - |Ω| log₂ (n + 1)`. -/
-private theorem logb_card_typeClass_ge {Ω : Type*} [Fintype Ω] [DecidableEq Ω] {n : ℕ}
-    (hn : 0 < n) {c : Ω → ℕ} (hsum : ∑ ω, c ω = n) :
-    (n : ℝ) * entropy (empiricalPMF n hn c hsum) -
-        (Fintype.card Ω : ℝ) * Real.logb 2 ((n : ℝ) + 1) ≤
-      Real.logb 2 (typeClass n c).card := by
-  have hT := (typeClass_entropy_sandwich n hn c hsum).1
-  have := Real.logb_le_logb_of_le (b := 2) (by norm_num) (by positivity) hT
-  rw [Real.logb_mul (by positivity) (by positivity), Real.logb_inv, Real.logb_pow,
-    Real.logb_rpow (by norm_num) (by norm_num)] at this
-  linarith
-
 omit [Fintype X] [Fintype Y] [Fintype Z] in
 /-- **The size bound of the laser method**: under the entropy bound on compatible types and the
 entropy bound on the marginal along `f`, at most `⌈(n + 1)^{|Ω| + κ} 2^{n (H - h + 2 δ)}⌉`
@@ -159,8 +147,7 @@ private theorem card_filter_compatSeqs_le (S : Tensor K X Y Z) (lx : X → I) (l
   refine Nat.cast_le.mp (((card_filter_comp_eq_le hn _ hC f _ hf
     (comp_mem_typeClass_pushCount hτ f)).trans ?_).trans (Nat.le_ceil _))
   rw [pow_add, show H + δ - (h - δ) = H - h + 2 * δ by ring]
-  gcongr
-  exact le_add_of_nonneg_left (Nat.cast_nonneg n)
+  gcongr <;> first | exact le_add_of_nonneg_left (Nat.cast_nonneg n) | omega
 
 /-- `D ≤ 2 (n + 1)^N 2^{n e}` bounds `log₂ D` and `ln (12 R D)`. -/
 private theorem logb_le_of_le_two_mul {n N : ℕ} (hn : 0 < n) {e R D : ℝ} (hR : 1 ≤ R)
@@ -243,7 +230,8 @@ private theorem leLogValue_step (S : Tensor K X Y Z) (lx : X → I) (ly : Y → 
   refine add_le_add ?_ (le_of_eq (sum_congr rfl fun s _ => by ring))
   rw [le_div_iff₀ hn0]
   push_cast [N] at hloss hlogD hsq ⊢
-  nlinarith [logb_card_typeClass_ge hn hsum, mul_le_mul_of_nonneg_left hH hn0.le]
+  nlinarith [logb_card_typeClass_ge hn hsum (Nat.sub_le _ 1),
+    mul_le_mul_of_nonneg_left hH hn0.le]
 
 /-- A rounded count vanishes off the support of `P`, given `P(ω₀) ≠ 0`. -/
 private theorem ne_zero_of_roundCount_ne_zero {Ω : Type*} [Fintype Ω] [DecidableEq Ω]
