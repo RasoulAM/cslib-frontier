@@ -312,53 +312,13 @@ Justesen matrix family. -/
 @[expose] def justesenDim (s : ℕ) : ℕ :=
   (2 ^ (16 * s) - 1) * (2 * (16 * s))
 
-/-- Nonzero elements of `BinaryField b` indexed by `Fin (2 ^ b - 1)` via positive bit patterns. -/
-private noncomputable def binaryFieldUnitEquiv {b : ℕ} (hb : b ≠ 0) :
-    Fin (2 ^ b - 1) ≃ (BinaryField b)ˣ where
-  toFun i :=
-    Units.mk0 ((BinaryField.equivBits hb).symm
-      ((BitString.equivFin b).symm ⟨i.val + 1, by have := i.isLt; omega⟩)) (by
-      intro h
-      have h1 := congrArg (fun x => ((BitString.equivFin b) (BinaryField.equivBits hb x)).val) h
-      have h0 : ((BitString.equivFin b) (BinaryField.equivBits hb 0)).val = 0 := by
-        rw [map_zero]
-        exact BitString.val_equivFin_false b
-      rw [AddEquiv.apply_symm_apply, Equiv.apply_symm_apply, h0] at h1
-      dsimp only at h1
-      omega)
-  invFun u :=
-    let r := BitString.equivFin b (BinaryField.equivBits hb u)
-    ⟨r.val - 1, by
-      have hr := r.isLt
-      have hpos : 0 < r.val := Nat.pos_of_ne_zero fun h => u.ne_zero <|
-        (BinaryField.equivBits hb).injective <| (BitString.equivFin b).injective <| Fin.ext <| by
-          rw [map_zero]
-          exact h.trans (BitString.val_equivFin_false b).symm
-      omega⟩
-  left_inv i := by
-    apply Fin.ext
-    simp only [Units.val_mk0, AddEquiv.apply_symm_apply, Equiv.apply_symm_apply,
-      Nat.add_sub_cancel]
-  right_inv u := by
-    apply Units.ext
-    simp only [Units.val_mk0]
-    set r := BitString.equivFin b (BinaryField.equivBits hb u)
-    have hpos : 0 < r.val := Nat.pos_of_ne_zero fun h => u.ne_zero <|
-      (BinaryField.equivBits hb).injective <| (BitString.equivFin b).injective <| Fin.ext <| by
-        rw [map_zero]
-        exact h.trans (BitString.val_equivFin_false b).symm
-    have hfin : (⟨r.val - 1 + 1, by have := r.isLt; omega⟩ : Fin (2 ^ b)) = r :=
-      Fin.ext (by dsimp only; omega)
-    rw [hfin]
-    simp only [r, Equiv.symm_apply_apply, AddEquiv.symm_apply_apply]
-
 /-- Coordinate equivalence between `Fin (justesenDim s)` and Justesen codeword coordinates
 `(BinaryField (16 * s))ˣ × (Fin 2 × Fin (16 * s))` for `s ≥ 1`. -/
 private noncomputable def justesenCoordEquiv {s : ℕ} (hs : 1 ≤ s) :
     Fin (justesenDim s) ≃ (BinaryField (16 * s))ˣ × (Fin 2 × Fin (16 * s)) :=
   have hb : 16 * s ≠ 0 := by omega
   finProdFinEquiv.symm.trans
-    (Equiv.prodCongr (binaryFieldUnitEquiv hb) finProdFinEquiv.symm)
+    (Equiv.prodCongr (BinaryField.unitsEquivFin hb).symm finProdFinEquiv.symm)
 
 /-- Row-index equivalence between `(k, t)` and `Fin (justesenInDim s)`. -/
 private def justesenInEquiv (s : ℕ) :
