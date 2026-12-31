@@ -103,20 +103,26 @@ register_result "roth-lempel-distance-criterion" where
   title := "Roth–Lempel determinants and an even-field MDS construction"
   topic := "coding theory"
   sources := [
-    { paper := Roth2006, theorem := "Problem 5.3(1–2); Problem 5.3(5)",
-      locator := "Ch. 5, Problems, pp. 164–165; Ch. 5, Problems, p. 165" }
+    { paper := Roth2006, theorem := "Problem 5.3",
+      locator := "Ch. 5, Problems, pp. 164–165" }
   ]
   theorems := [Cslib.Code.det_rothLempelCheckMinor,
     Cslib.Code.rothLempel_parameters_iff,
+    Cslib.Code.rothLempelInfinity_parameters_iff,
+    Cslib.Code.minDist_rothLempelChecks_of_eq_sum,
     Cslib.Code.triplyExtendedRS_parameters]
   review := .agentReviewed
-  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
-    Problem 5.3(1), p. 164, and parts (2) and (5), p. 165. Source displays the\
-    determinant −(Σβᵢ)∏(βⱼ−βᵢ), the locator-sum avoidance criterion, and a\
-    [q+2,q−1] even-field MDS code."
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-30 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), pp. 164–165, at \
+    commit 2a3046d18070. Problem 5.3, all five parts. The source's r rows are r+2 here. \
+    Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24822#issuecomment-8238414531"
   scope := "The determinant factors through a Vandermonde determinant. Subset-sum avoidance \
-    characterizes the MDS case, and the triply extended even-field code has length q+2 \
-    and distance four."
+    characterizes the MDS case, with or without the appended infinity column. When it fails, \
+    the code without that column has minimum distance equal to the number of checks. The \
+    triply extended even-field code has length q+2 and distance four."
 
 register_result "grs-projective-locator-transform" where
   title := "Fractional linear changes of GRS locators preserve the code"
@@ -340,21 +346,34 @@ register_result "roth-length-forty-five-concatenation" where
   title := "The length-45 quaternary concatenation and four-error decoding"
   topic := "coding theory"
   sources := [
-    { paper := Roth2006, theorem := "Problem 5.19(1–5)",
+    { paper := Roth2006, theorem := "Problem 5.19",
       locator := "Ch. 5, Problems, p. 173" }
   ]
   theorems := [Cslib.Code.three_le_finrank_of_orderOf_eq_nine,
+    Cslib.Code.exists_orderOf_eq_nine_of_finrank_eq_three,
     Cslib.Code.exists_roth_quaternary_concatenation,
-    Cslib.Code.gmdDecode_normalized_roth_concatenation_eq]
+    Cslib.Code.gmdDecode_normalized_roth_concatenation_eq,
+    Cslib.Code.blockErrors_cases_of_hammingDist_le_four,
+    Cslib.Code.outer_eq_sub_single_of_hammingDist_le_one,
+    Cslib.Code.outer_eq_of_two_blocks_hammingDist_eq_two,
+    Cslib.Code.outer_eq_or_of_hammingDist_le_four,
+    Cslib.Code.outer_eq_of_hammingDist_le_four]
   review := .agentReviewed
-  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
-    Problem 5.19(1–5), p. 173. Source input parameters are an outer normalized\
-    [9,7] RS code over the least extension of GF(4), and a length-five,\
-    distance-three inner code, with correction of up to four errors."
-  scope := "The extension degree is at least three and GF(64) attains it. The inner code is \
+  reviewNote := "Independent non-author agent source check (Claude Fable 5.2, separate context, \
+    not human review) on 2026-12-30 against Roth 2006 (chapter DOI \
+    10.1017/CBO9780511808968.006; PDF SHA-256 \
+    22d1d5882fc38a4ff31c3f35864a76f9e341ec3dfe234731cadf76ae58a93b30), p. 173, at \
+    commit 2a3046d18070. Problem 5.19, parts 1–9. Part 9 is answered by three candidates and a \
+    distance test, not by a single decoder. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/24822#issuecomment-8238414531"
+  scope := "The extension degree is at least three, and every cubic \
+    extension attains it. The inner code is \
     extended GRS and the concatenation has dimension 21 and distance at least 9. The \
-    companion theorem gives a decoder using two GMD thresholds. The separate cases \
-    in parts (6–9) remain outside this result."
+    companion theorem gives a decoder using two GMD thresholds. Four \
+    errors fall into the three cases of parts (6–8), each with its recovery, for \
+    any outer length and any inner code of distance at least three. For part (9), one of the \
+    three recoveries gives the transmitted word, and an outer codeword encoded within \
+    distance four of the received word is the transmitted one."
 
 register_result "roth-concatenated-burst-correction" where
   title := "Burst correction for three fifteen-block concatenations"

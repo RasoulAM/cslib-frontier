@@ -148,8 +148,10 @@ private theorem length_toFeedbackArcSet_le (x : FeedbackVertexSetInstance) :
     (FeedbackVertexSet.toFeedbackArcSet x).graph.vertices.length +
       (FeedbackVertexSet.toFeedbackArcSet x).graph.edges.length ≤
       3 * (x.graph.vertices.length + x.graph.edges.length) + 3 := by
-  simp only [FeedbackVertexSet.toFeedbackArcSet, FeedbackVertexSet.splitVertices,
-    List.length_append, List.length_map]
+  change (FeedbackVertexSet.splitVertices x.graph).vertices.length +
+    (FeedbackVertexSet.splitVertices x.graph).edges.length ≤ _
+  rw [FeedbackVertexSet.length_vertices_splitVertices]
+  simp only [FeedbackVertexSet.splitVertices, List.length_append, List.length_map]
   omega
 
 private theorem length_toKColoring_threeSAT_le (m : ℕ) {φ : CNF ℕ}

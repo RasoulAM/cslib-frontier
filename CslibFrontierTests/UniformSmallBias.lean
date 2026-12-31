@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.PolyTime.BitString.KWiseSmallBias
 import CslibFrontier.Computability.PolyTime.BitString.SmallBias
 import CslibFrontier.Foundations.Data.BitString.List.Dot
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
@@ -75,3 +76,24 @@ example :
       (encProd encBits (encProd encBits encNat)) encBool :=
   poweringBit_powerMulTable_polyTime.comp
     ((ComputableInPolyTime.const [true, true, false, true]).prod ComputableInPolyTime.id')
+
+-- Corollary 6.33: concrete pairwise-independent BCH subspace on 3 bits (size 8 ≤ 2^2 * 3,
+-- duplicate-free, balanced on every nonempty subset of size ≤ 2).
+example :
+    let rows := bchSubspace 3 2
+    rows.Nodup ∧ rows.length ≤ 12 ∧ (∀ row ∈ rows, row.length = 3) ∧
+      (enumList 3).all (fun z =>
+        let wt := z.countP id
+        wt == 0 || wt > 2 || decide (2 * (rows.countP fun row => listDot row z) = rows.length)) =
+        true := by decide
+
+-- Theorem 6.35: explicit (1 / 2, 2)-wise independent power-of-two multiset on 3 bits at r = 2
+-- (length 64, width 3, every nonempty parity of weight ≤ 2 has bias magnitude at most 1 / 2).
+example :
+    let rows := kWiseSmallBiasMasks 3 2 2
+    rows.length = 64 ∧ (∀ row ∈ rows, row.length = 3) ∧
+      (enumList 3).all (fun z =>
+        let wt := z.countP id
+        wt == 0 || wt > 2 ||
+          decide (4 * (rows.countP fun row => listDot row z) ≥ rows.length ∧
+            4 * (rows.countP fun row => listDot row z) ≤ 3 * rows.length)) = true := by decide

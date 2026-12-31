@@ -204,11 +204,9 @@ write the merge with `main` instead of sending the PR back. It refuses any other
 pushes nothing. Pushing its commit to the PR branch is a deliberate step by the author or a
 coordinator acting for them, who records the push. Existing approval carries forward when
 `scripts/check_restack.py` passes and CI passes at the new head, as
-[Restacks](../AGENTS.md#restacks) describes. When the only conflicts are in `references.bib`,
-`manual/sources.md`, `manual/sources/*.md`, `manual/programs-crypto-and-probability/assumptions.md`,
-`scripts/reduction_witnesses_baseline.json` or the `mk_all` aggregates,
-`python3 scripts/restack_mechanical.py <PR> --approved-head <SHA>` does the
-merge, the regeneration and that check in one step. It pushes only with `--push`, under the same
+[Restacks](../AGENTS.md#restacks) describes. For [supported conflicts](../policy/review.md#restacks),
+`python3 scripts/restack_mechanical.py <PR> --approved-head <SHA>` merges with the repository
+drivers and checks the resulting tree. It pushes only with `--push`, under the same
 rule for who pushes, and prints the queue command without running it.
 
 When several coordinators share one host, give them a single limit on concurrent Lean builds,

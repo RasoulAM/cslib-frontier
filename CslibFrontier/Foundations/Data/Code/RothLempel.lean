@@ -9,15 +9,17 @@ module
 
 public import CslibFrontier.Foundations.Data.Code.ParityCheckMinors
 public import Mathlib.LinearAlgebra.Vandermonde
-import Mathlib.LinearAlgebra.Lagrange
-import CslibFrontier.Foundations.Data.Code.Singleton
+import CslibFrontier.Foundations.Data.Code.ExtendedGeneralizedReedSolomon
+import CslibFrontier.Foundations.Data.Hamming
 
 /-!
-# The Roth–Lempel determinant
+# Roth–Lempel codes
 
 The last column of the Roth–Lempel check matrix is supported on the last two rows.
 Replacing the final row by the coefficients of the nodal polynomial times the old
-rows kills the finite columns and leaves the determinant unchanged.
+rows kills the finite columns and leaves the determinant unchanged. The determinant decides when
+the code is MDS. Without its last row the matrix gives the checks of a doubly extended
+Reed–Solomon code, which settles the remaining distances.
 
 ## Main results
 
@@ -25,6 +27,12 @@ rows kills the finite columns and leaves the determinant unchanged.
   determinant times the difference between the special parameter and the sum of the nodes.
 * `Cslib.Code.det_rothLempelCheckMinor_ne_zero_iff`: for distinct nodes, the
   difference is exactly the test for nonsingularity.
+* `Cslib.Code.rothLempel_parameters_iff`, `Cslib.Code.rothLempelInfinity_parameters_iff`: the code
+  is MDS exactly when no `r + 1` distinct locators sum to the parameter, also after the column
+  `(0, …, 0, 1)` is appended.
+* `Cslib.Code.minDist_rothLempelChecks_of_eq_sum`: if some do, the code without that column has
+  minimum distance equal to the number of checks.
+* `Cslib.Code.triplyExtendedRS_parameters`: the triply extended code over an even field.
 
 ## References
 
@@ -186,15 +194,45 @@ private theorem det_rothLempelChecks_submatrix_ne_zero {ι : Type*} {r : ℕ}
       hMat, det_transpose]
     exact Matrix.det_vandermonde_ne_zero_iff.mpr (hα.comp hβinj)
 
+/-- All rows but the last are the checks of a doubly extended Reed–Solomon code. -/
+private theorem le_hammingNorm_of_rothLempelChecks_castSucc {ι : Type*} [Fintype ι]
+    [DecidableEq F] {r : ℕ} {α : ι → F} (hα : Function.Injective α) {δ : F} {x : Option ι → F}
+    (hx : ∀ i : Fin (r + 1), rothLempelChecks r α δ i.castSucc ⬝ᵥ x = 0) (hx0 : x ≠ 0) :
+    r + 2 ≤ hammingNorm x := by
+  classical
+  obtain ⟨e⟩ : Nonempty (Fin (Fintype.card ι) ≃ ι) := ⟨(Fintype.equivFin ι).symm⟩
+  obtain ⟨e', he'⟩ : ∃ e' : Option (Fin (Fintype.card ι)) ≃ Option ι, ∀ j, e' j = j.map e :=
+    ⟨Equiv.optionCongr e, fun _ => rfl⟩
+  have hmem : x ∘ e' ∈ parityCheckCode (grsParityCheckAtInfinity (α ∘ e) 1 (r + 1)) := by
+    refine mem_parityCheckCode_iff_forall_dotProduct.mpr fun i => ?_
+    rw [← hx i, dotProduct, dotProduct, ← e'.sum_comp]
+    refine sum_congr rfl fun j _ => ?_
+    cases j <;> simp [he', rothLempelChecks, i.isLt.ne, eq_comm]
+  have hne : x ∘ e' ≠ 0 := fun h0 => hx0 (e'.surjective.injective_comp_right h0)
+  have hd := le_minDist_parityCheckCode_grsParityCheckAtInfinity (r := r + 1)
+    (v := 1) (hα.comp e.injective) fun _ => one_ne_zero
+  have h := (le_minDist_iff_hammingNorm _).mp hd _ hmem hne
+  rw [Cslib.ForMathlib.hammingNorm_comp_equiv] at h
+  exact Nat.cast_le.mp h
+
 /-- The Roth–Lempel check matrix has minimum distance at least one more than
 its number of rows exactly when the parameter avoids the sums of all
 `r+1` distinct finite locators [Roth2006], Problem 5.3(2). -/
 theorem le_minDist_rothLempelChecks_iff {ι : Type*} [Fintype ι] [DecidableEq F] {r : ℕ}
-    {α : ι → F} (hα : Function.Injective α) (hr : r + 1 ≤ Fintype.card ι) (δ : F) :
+    {α : ι → F} (hα : Function.Injective α) (δ : F) :
     ((r + 3 : ℕ) : ℕ∞) ≤
       minDist (parityCheckCode (rothLempelChecks r α δ) : Set (Option ι → F)) ↔
         ∀ g : Fin (r + 1) ↪ ι, δ ≠ ∑ i, α (g i) := by
   classical
+  by_cases hr : r + 1 ≤ Fintype.card ι
+  swap
+  · refine iff_of_true ((le_minDist_iff_hammingNorm _).mpr fun x hx hx0 => ?_) fun g => ?_
+    · have h := le_hammingNorm_of_rothLempelChecks_castSucc hα
+        (fun i => mem_parityCheckCode_iff_forall_dotProduct.mp hx i.castSucc) hx0
+      have hn := h.trans hammingNorm_le_card_fintype
+      rw [Fintype.card_option] at hn
+      omega
+    · exact absurd (by simpa using Fintype.card_le_of_embedding g) hr
   have hr' : r + 2 ≤ Fintype.card (Option ι) := by
     rw [Fintype.card_option]
     exact Nat.add_le_add_right hr 1
@@ -232,101 +270,100 @@ theorem rothLempel_parameters_iff {ι : Type*} [Fintype ι] [DecidableEq F] {r :
       minDist (parityCheckCode (rothLempelChecks r α δ) : Set (Option ι → F)) =
         ((r + 3 : ℕ) : ℕ∞)) ↔
       ∀ g : Fin (r + 1) ↪ ι, δ ≠ ∑ i, α (g i) := by
-  let C := parityCheckCode (rothLempelChecks r α δ)
-  have hlen : Fintype.card (Option ι) ≤ Module.finrank F C + (r + 2) := by
-    simpa only [Fintype.card_fin] using card_le_finrank_parityCheckCode_add (rothLempelChecks r α δ)
+  rw [← le_minDist_rothLempelChecks_iff hα δ]
+  refine ⟨fun h => h.2.ge, fun h => ?_⟩
   have hn : Fintype.card (Option ι) = Fintype.card ι + 1 := Fintype.card_option
-  have hC : C ≠ ⊥ := by
-    intro h
-    rw [h, finrank_bot, zero_add, hn] at hlen
-    omega
-  have hm := le_minDist_rothLempelChecks_iff hα (show r + 1 ≤ Fintype.card ι by omega) δ
+  have hp := finrank_minDist_parityCheckCode_of_le _ (by omega) h
+  exact ⟨by omega, hp.2⟩
+
+/-- The Roth–Lempel check matrix with the column `(0, …, 0, 1)` appended at `none`. -/
+def rothLempelInfinityChecks {ι : Type*} (r : ℕ) (α : ι → F) (δ : F) :
+    Matrix (Fin (r + 2)) (Option (Option ι)) F :=
+  Matrix.of fun i j => j.elim (if (i : ℕ) = r + 1 then 1 else 0) (rothLempelChecks r α δ i)
+
+/-- When some `r + 1` distinct locators sum to the parameter, so that the code is not MDS,
+its minimum distance is exactly its number of checks [Roth2006], Problem 5.3(4). -/
+theorem minDist_rothLempelChecks_of_eq_sum {ι : Type*} [Fintype ι] [DecidableEq F] {r : ℕ}
+    {α : ι → F} (hα : Function.Injective α) {δ : F} (g : Fin (r + 1) ↪ ι)
+    (hδ : δ = ∑ i, α (g i)) :
+    minDist (parityCheckCode (rothLempelChecks r α δ) : Set (Option ι → F)) =
+      ((r + 2 : ℕ) : ℕ∞) := by
+  refine le_antisymm ?_ ((le_minDist_iff_hammingNorm _).mpr fun x hx hx0 =>
+    Nat.cast_le.mpr <| le_hammingNorm_of_rothLempelChecks_castSucc hα
+      (fun i => mem_parityCheckCode_iff_forall_dotProduct.mp hx i.castSucc) hx0)
+  by_contra! h
+  exact (le_minDist_rothLempelChecks_iff hα δ).mp (ENat.natCast_add_one_le_iff.mpr h) g hδ
+
+/-- Appending the infinity column does not change the subset-sum criterion for the distance. -/
+private theorem le_minDist_rothLempelInfinityChecks_iff {ι : Type*} [Fintype ι] [DecidableEq F]
+    {r : ℕ} {α : ι → F} (hα : Function.Injective α) (δ : F) :
+    ((r + 3 : ℕ) : ℕ∞) ≤
+      minDist (parityCheckCode (rothLempelInfinityChecks r α δ) :
+        Set (Option (Option ι) → F)) ↔
+      ∀ g : Fin (r + 1) ↪ ι, δ ≠ ∑ i, α (g i) := by
+  classical
+  rw [← le_minDist_rothLempelChecks_iff hα δ, le_minDist_iff_hammingNorm,
+    le_minDist_iff_hammingNorm]
+  have hrow (i : Fin (r + 2)) (x : Option (Option ι) → F) :
+      rothLempelInfinityChecks r α δ i ⬝ᵥ x =
+        (if (i : ℕ) = r + 1 then 1 else 0) * x none +
+          rothLempelChecks r α δ i ⬝ᵥ (x ∘ some) := by
+    simp [dotProduct, Fintype.sum_option, rothLempelInfinityChecks]
+  have hnorm (x : Option (Option ι) → F) :
+      hammingNorm x = (if x none = 0 then 0 else 1) + hammingNorm (x ∘ some) := by
+    simp [hammingNorm, card_filter, Fintype.sum_option]
   constructor
-  · intro h
-    rw [← hm, h.2]
-  · intro h
-    have hl := hm.mpr h
-    have hdim := finrank_add_le_card_add_one hC hl
-    rw [hn] at hdim hlen
-    refine ⟨by change Module.finrank F C = _; omega, le_antisymm ?_ hl⟩
-    by_contra! ht
-    have hs : ((r + 4 : ℕ) : ℕ∞) ≤ minDist (C : Set (Option ι → F)) := by
-      exact ENat.natCast_add_one_le_iff.mpr ht
-    have hu := finrank_add_le_card_add_one hC hs
-    rw [hn] at hu
-    omega
+  · intro h x hx hx0
+    have := h (fun j => j.elim 0 x) (mem_parityCheckCode_iff_forall_dotProduct.mpr fun i => by
+      rw [hrow]
+      simpa [Function.comp_def] using mem_parityCheckCode_iff_forall_dotProduct.mp hx i)
+      fun h0 => hx0 (funext fun j => congrFun h0 (some j))
+    rw [hnorm] at this
+    simpa [Function.comp_def] using this
+  · intro h x hx hx0
+    have hc := mem_parityCheckCode_iff_forall_dotProduct.mp hx
+    simp only [hrow] at hc
+    by_cases hn : x none = 0
+    · rw [hnorm, ite_eq_left hn, zero_add]
+      refine h _ (mem_parityCheckCode_iff_forall_dotProduct.mpr fun i => ?_) fun h0 => hx0 ?_
+      · simpa [hn] using hc i
+      · funext j
+        cases j with
+        | none => exact hn
+        | some j => exact congrFun h0 j
+    · have hs : x ∘ some ≠ 0 := fun h0 => hn (by simpa [h0] using hc (Fin.last (r + 1)))
+      have hrows (i : Fin (r + 1)) : rothLempelChecks r α δ i.castSucc ⬝ᵥ (x ∘ some) = 0 := by
+        have hi := hc i.castSucc
+        rwa [Fin.val_castSucc, ite_eq_right i.isLt.ne, zero_mul, zero_add] at hi
+      have := le_hammingNorm_of_rothLempelChecks_castSucc hα hrows hs
+      rw [hnorm, ite_eq_right hn]
+      exact_mod_cast (by omega : r + 3 ≤ 1 + hammingNorm (x ∘ some))
 
-/-- Three check rows with a finite column `(1,x,x²)` at each field element and
-two extra columns `(0,1,0)` and `(0,0,1)`, in that order after the finite columns. -/
-def triplyExtendedRSChecks (F : Type*) [Field F] :
-    Matrix (Fin 3) (Option (Option F)) F :=
-  Matrix.of fun i j => j.elim (![0, 0, 1] i) (rothLempelChecks 1 id 0 i)
-
-private theorem det_triplyExtendedRSChecks_cols_ne_zero [CharP F 2]
-    {a b c : Option (Option F)} (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) :
-    ((triplyExtendedRSChecks F).submatrix id ![a, b, c]).det ≠ 0 := by
-  have sqsub (x y : F) (h : x ≠ y) : x ^ 2 - y ^ 2 ≠ 0 := by
-    rw [← sub_pow_char (p := 2) x y]
-    exact pow_ne_zero _ (sub_ne_zero.mpr h)
-  rcases a with _ | (_ | a) <;> rcases b with _ | (_ | b) <;> rcases c with _ | (_ | c)
-  all_goals try contradiction
-  all_goals simp only [ne_eq, Option.some.injEq] at hab hac hbc
-  all_goals rw [Matrix.det_fin_three]
-  all_goals simp only [triplyExtendedRSChecks, rothLempelChecks, Matrix.submatrix_apply,
-    Function.id_def, Matrix.of_apply, Matrix.cons_val_zero, Matrix.cons_val_one,
-    Matrix.cons_val_two, Matrix.head_cons, Matrix.tail_cons, Option.elim_none, Option.elim_some,
-    Fin.val_zero, Fin.val_one, Fin.val_two, pow_one, pow_zero, Nat.reduceEqDiff, ite_true,
-    ite_false, Nat.reduceAdd, mul_zero, zero_mul, mul_one, one_mul, add_zero, zero_add,
-    sub_zero, zero_sub, neg_add_eq_sub]
-  all_goals try
-    first
-    | exact one_ne_zero
-    | exact neg_ne_zero.mpr one_ne_zero
-    | exact sub_ne_zero.mpr hac
-    | exact sub_ne_zero.mpr (Ne.symm hab)
-    | exact sub_ne_zero.mpr (Ne.symm hbc)
-    | exact sqsub _ _ hab
-    | exact sqsub _ _ hbc
-    | exact sqsub _ _ (Ne.symm hac)
-  convert mul_ne_zero (mul_ne_zero (sub_ne_zero.mpr (Ne.symm hab)) (sub_ne_zero.mpr (Ne.symm hac)))
-    (sub_ne_zero.mpr (Ne.symm hbc)) using 1
-  ring
-
-/-- Over an even finite field, the triply extended code has length `q+2`,
-dimension `q-1`, and distance four [Roth2006], Problem 5.3(5). -/
-theorem triplyExtendedRS_parameters [CharP F 2] [Fintype F] [DecidableEq F] :
-    Module.finrank F (parityCheckCode (triplyExtendedRSChecks F)) = Fintype.card F - 1 ∧
-      minDist (parityCheckCode (triplyExtendedRSChecks F) : Set (Option (Option F) → F)) =
-        (4 : ℕ∞) := by
-  let C := parityCheckCode (triplyExtendedRSChecks F)
-  have hlen : Fintype.card (Option (Option F)) = Fintype.card F + 2 := by
+/-- With the infinity column appended, the code is MDS exactly when no `r + 1` distinct
+finite locators sum to the parameter [Roth2006], Problem 5.3(3). -/
+theorem rothLempelInfinity_parameters_iff {ι : Type*} [Fintype ι] [DecidableEq F] {r : ℕ}
+    {α : ι → F} (hα : Function.Injective α) (hr : r + 1 ≤ Fintype.card ι) (δ : F) :
+    (Module.finrank F (parityCheckCode (rothLempelInfinityChecks r α δ)) = Fintype.card ι - r ∧
+      minDist (parityCheckCode (rothLempelInfinityChecks r α δ) :
+        Set (Option (Option ι) → F)) = ((r + 3 : ℕ) : ℕ∞)) ↔
+      ∀ g : Fin (r + 1) ↪ ι, δ ≠ ∑ i, α (g i) := by
+  rw [← le_minDist_rothLempelInfinityChecks_iff hα δ]
+  refine ⟨fun h => h.2.ge, fun h => ?_⟩
+  have hn : Fintype.card (Option (Option ι)) = Fintype.card ι + 2 := by
     rw [Fintype.card_option, Fintype.card_option]
-  have hq := Fintype.one_lt_card (α := F)
-  have hdim : Fintype.card F + 2 ≤ Module.finrank F C + 3 := by
-    simpa only [hlen, Fintype.card_fin] using card_le_finrank_parityCheckCode_add
-      (triplyExtendedRSChecks F)
-  have hC : C ≠ ⊥ := by
-    intro h
-    rw [h, finrank_bot] at hdim
-    omega
-  have hdist : ((4 : ℕ) : ℕ∞) ≤ minDist (C : Set (Option (Option F) → F)) := by
-    apply (le_minDist_parityCheckCode_iff_det (triplyExtendedRSChecks F)
-      (show 3 ≤ Fintype.card (Option (Option F)) by rw [hlen]; omega)).mpr
-    intro e
-    have he : (e : Fin 3 → Option (Option F)) = ![e 0, e 1, e 2] := by
-      funext i
-      fin_cases i <;> rfl
-    rw [he]
-    exact det_triplyExtendedRSChecks_cols_ne_zero
-      (e.injective.ne (by decide)) (e.injective.ne (by decide)) (e.injective.ne (by decide))
-  have hSingleton := finrank_add_le_card_add_one hC hdist
-  rw [hlen] at hSingleton
-  refine ⟨by change Module.finrank F C = _; omega, le_antisymm ?_ hdist⟩
-  by_contra! ht
-  have hs : ((5 : ℕ) : ℕ∞) ≤ minDist (C : Set (Option (Option F) → F)) :=
-    ENat.natCast_add_one_le_iff.mpr ht
-  have hu := finrank_add_le_card_add_one hC hs
-  rw [hlen] at hu
-  omega
+  have hp := finrank_minDist_parityCheckCode_of_le _ (by omega) h
+  exact ⟨by omega, hp.2⟩
 
+/-- Over an even finite field, appending the columns `(0,1,0)` and `(0,0,1)` to the columns
+`(1,x,x²)` gives the check matrix of a code of length `q+2`, dimension `q-1`, and distance four
+[Roth2006], Problem 5.3(5). -/
+theorem triplyExtendedRS_parameters [CharP F 2] [Fintype F] [DecidableEq F] :
+    Module.finrank F (parityCheckCode (rothLempelInfinityChecks 1 (id : F → F) 0)) =
+        Fintype.card F - 1 ∧
+      minDist (parityCheckCode (rothLempelInfinityChecks 1 (id : F → F) 0) :
+        Set (Option (Option F) → F)) = (4 : ℕ∞) := by
+  refine (rothLempelInfinity_parameters_iff Function.injective_id Fintype.one_lt_card 0).mpr
+    fun g h => g.injective.ne (zero_ne_one : (0 : Fin 2) ≠ 1) ?_
+  rw [Fin.sum_univ_two] at h
+  exact CharTwo.add_eq_zero.mp h.symm
 end Cslib.Code

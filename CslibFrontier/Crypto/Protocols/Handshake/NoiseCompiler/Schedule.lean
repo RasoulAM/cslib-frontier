@@ -782,9 +782,12 @@ private def setReceiverKS (sender : HandshakeRole) (ksI ksR ksRecv' : PartyKeySt
     PartyKeyState G q × PartyKeyState G q :=
   match sender with | .initiator => (ksI, ksRecv') | .responder => (ksRecv', ksR)
 
-/-- Single-token lockstep agreement for either sender role. -/
-private theorem token_sync_step (hS : S.aeadStatic.Correct) (isPSK : Bool)
-    (sender : HandshakeRole) (keys : HandshakeKeyBundle q PSK) (av av' : KeyAvailability)
+/-- Single-token lockstep agreement for either sender role under non-identity public keys and
+nonzero DH outputs. -/
+private theorem token_sync_step [DecidableEq G] (hS : S.aeadStatic.Correct) (isPSK : Bool)
+    (sender : HandshakeRole) (keys : HandshakeKeyBundle q PSK)
+    (hnz : (HandshakeDHInputs.ofScalars S.g keys).AllNonZero)
+    (av av' : KeyAvailability)
     (ksI ksR : PartyKeyState G q) (st : CompilerSymmetricState K D) (t : NoiseToken)
     (hsync : S.PartySync keys av ksI st ksR st)
     (hav : HandshakePattern.stepTokenAvailability isPSK sender av t = some av') :
@@ -800,6 +803,9 @@ private theorem token_sync_step (hS : S.aeadStatic.Correct) (isPSK : Bool)
           ⟨st, idx, cap, wireRev⟩ t
         acc'.sym = st' ∧ acc'.wireRev = wt.reverse ++ wireRev := by
   rcases hsync with ⟨-, hsI, heI, hsR, heR, hiE, hrE, hiS, hrS⟩
+  dsimp only [HandshakeDHInputs.AllNonZero, HandshakeDHInputs.ofScalars] at hnz
+  rcases hnz with ⟨hsI0, hsR0, heI0, heR0, hEE1, hES1, hSE1, hSS1⟩
+  have hES2 : (keys.sR * keys.eI) • S.g ≠ 0 := by rwa [mul_comm]
   let inp := HandshakeDHInputs.ofScalars S.g keys
   let recv := receiverKS sender ksI ksR
   let st' := (S.evalTokenBy isPSK sender inp 0 (S.overrideHandler inp 0 [])
@@ -811,17 +817,15 @@ private theorem token_sync_step (hS : S.aeadStatic.Correct) (isPSK : Bool)
       simp only [HandshakePattern.stepTokenAvailability] at hav
       split_ifs at hav
       obtain rfl := Option.some.inj hav
-      refine ⟨[.ephemeral ePub], st', { recv with rePub := some ePub },
-        by cases isPSK <;> simp [writeToken, senderKS, heI, heR, st', evalTokenBy, evalMixStepBy,
-          overrideHandler, applyMixEvent, inp, HandshakeDHInputs.ofScalars,
-          HandshakeDHInputs.mixGroupInput, ePub],
-        fun _ => by cases isPSK <;> simp [readToken, recv, receiverKS, st', evalTokenBy,
-          evalMixStepBy, overrideHandler, applyMixEvent, inp, HandshakeDHInputs.ofScalars,
-          HandshakeDHInputs.mixGroupInput, ePub],
+      refine ⟨[.ephemeral ePub], st', { recv with rePub := some ePub }, ?_, fun _ => ?_,
         ⟨rfl, hsI, heI, hsR, heR, ?_, ?_, hiS, hrS⟩, fun _ _ _ => by
           cases isPSK <;> simp [st', evalTokenBy, evalMixStepBy, overrideHandler, ePub, inp,
             HandshakeDHInputs.ofScalars]⟩ <;>
-        first | exact fun _ => rfl | exact hiE | exact hrE)
+        first
+        | exact fun _ => rfl | exact hiE | exact hrE
+        | (cases isPSK <;> simp [writeToken, readToken, recv, senderKS, receiverKS, heI, heR,
+            heI0, heR0, st', evalTokenBy, evalMixStepBy, overrideHandler, applyMixEvent, inp,
+            HandshakeDHInputs.ofScalars, HandshakeDHInputs.mixGroupInput, ePub]))
   | s =>
     let sPub := match sender with | .initiator => keys.sI • S.g | .responder => keys.sR • S.g
     cases sender <;> (
@@ -829,27 +833,24 @@ private theorem token_sync_step (hS : S.aeadStatic.Correct) (isPSK : Bool)
       split_ifs at hav
       obtain rfl := Option.some.inj hav
       refine ⟨[(S.encryptAndHashStatic st sPub).1], (S.encryptAndHashStatic st sPub).2,
-        { recv with rsPub := some sPub },
-        by simp [writeToken, senderKS, hsI, hsR, sPub],
-        fun _ => by simp [readToken, recv, receiverKS,
-          S.decryptAndHashStatic_encryptAndHashStatic hS, sPub],
+        { recv with rsPub := some sPub }, ?_, fun _ => ?_,
         ⟨rfl, hsI, heI, hsR, heR, hiE, hrE, ?_, ?_⟩,
         fun _ _ _ => by simp [evalTokenBy, HandshakeDHInputs.ofScalars, sPub]⟩ <;>
-        first | exact fun _ => rfl | exact hiS | exact hrS)
+        first
+        | exact fun _ => rfl | exact hiS | exact hrS
+        | simp [writeToken, readToken, recv, senderKS, receiverKS, hsI, hsR, hsI0, hsR0,
+            S.decryptAndHashStatic_encryptAndHashStatic hS, sPub])
   | ee | es | se | ss =>
     cases sender <;> (
       simp only [HandshakePattern.stepTokenAvailability, Bool.and_eq_true] at hav
       split_ifs at hav with h1
       obtain rfl := Option.some.inj hav
-      exact ⟨[], st', recv,
-        by simp [writeToken, senderKS, hsI, heI, hsR, heR, hiE, hrE, hiS, hrS, h1, st',
-          evalTokenBy, evalMixStepBy, overrideHandler, applyMixEvent, inp,
-          HandshakeDHInputs.ofScalars, HandshakeDHInputs.mixGroupInput, smul_smul, mul_comm],
-        fun _ => by simp [readToken, recv, receiverKS, hsI, heI, hsR, heR, hiE, hrE, hiS, hrS, h1,
-          st', evalTokenBy, evalMixStepBy, overrideHandler, applyMixEvent, inp,
-          HandshakeDHInputs.ofScalars, HandshakeDHInputs.mixGroupInput, smul_smul, mul_comm],
-        ⟨rfl, hsI, heI, hsR, heR, hiE, hrE, hiS, hrS⟩,
-        fun _ _ _ => by simp [st', evalTokenBy, evalMixStepBy, overrideHandler, inp]⟩)
+      refine ⟨[], st', recv, ?_, fun _ => ?_, ⟨rfl, hsI, heI, hsR, heR, hiE, hrE, hiS, hrS⟩,
+        fun _ _ _ => by simp [st', evalTokenBy, evalMixStepBy, overrideHandler, inp]⟩ <;>
+        simp [writeToken, readToken, checkedMixKey, recv, senderKS, receiverKS, hsI, heI, hsR, heR,
+          hiE, hrE, hiS, hrS, h1, hsI0, hsR0, heI0, heR0, hEE1, hES2, hSE1, hSS1, st', evalTokenBy,
+          evalMixStepBy, overrideHandler, applyMixEvent, inp, HandshakeDHInputs.ofScalars,
+          HandshakeDHInputs.mixGroupInput, smul_smul, mul_comm])
   | psk =>
     simp only [HandshakePattern.stepTokenAvailability] at hav
     split_ifs at hav
@@ -860,8 +861,9 @@ private theorem token_sync_step (hS : S.aeadStatic.Correct) (isPSK : Bool)
           HandshakeDHInputs.ofScalars]⟩
 
 /-- Token-list lockstep agreement for either sender role. -/
-private theorem tokens_sync_step (hS : S.aeadStatic.Correct) (isPSK : Bool)
+private theorem tokens_sync_step [DecidableEq G] (hS : S.aeadStatic.Correct) (isPSK : Bool)
     (sender : HandshakeRole) (keys : HandshakeKeyBundle q PSK)
+    (hnz : (HandshakeDHInputs.ofScalars S.g keys).AllNonZero)
     (ts : List NoiseToken) (av av' : KeyAvailability)
     (ksI ksR : PartyKeyState G q) (st : CompilerSymmetricState K D)
     (hsync : S.PartySync keys av ksI st ksR st)
@@ -889,7 +891,7 @@ private theorem tokens_sync_step (hS : S.aeadStatic.Correct) (isPSK : Bool)
     | some av₁ =>
       simp only [hav₁, Option.bind_eq_bind, Option.bind_some] at hav
       obtain ⟨w₁, st₁, ksRecv₁, hw₁, hr₁, hsync₁, hev₁⟩ :=
-        S.token_sync_step hS isPSK sender keys av av₁ ksI ksR st t hsync hav₁
+        S.token_sync_step hS isPSK sender keys hnz av av₁ ksI ksR st t hsync hav₁
       obtain ⟨w₂, st₂, ksRecv₂, hw₂, hr₂, hsync₂, hev₂⟩ := ih av₁ _ _ st₁ hsync₁ hav
       let inp := HandshakeDHInputs.ofScalars S.g keys
       have hstep : ∀ idx cap wr,
@@ -912,8 +914,9 @@ private theorem tokens_sync_step (hS : S.aeadStatic.Correct) (isPSK : Bool)
           fun rest => by simp [readTokens, List.append_assoc, hr₁, hr₂], hsync₂, hstep⟩
 
 /-- Message-list lockstep agreement between interactive `runMessages` and pure `evalMessagesBy`. -/
-private theorem runMessages_eq_evalMessages (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
-    (isPSK : Bool) (keys : HandshakeKeyBundle q PSK)
+private theorem runMessages_eq_evalMessages [DecidableEq G] (hS : S.aeadStatic.Correct)
+    (hE : S.aeadEmpty.Correct) (isPSK : Bool) (keys : HandshakeKeyBundle q PSK)
+    (hnz : (HandshakeDHInputs.ofScalars S.g keys).AllNonZero)
     (ms : List MessagePattern) (av av' : KeyAvailability)
     (ksI ksR : PartyKeyState G q) (st : CompilerSymmetricState K D)
     (hsync : S.PartySync keys av ksI st ksR st)
@@ -938,7 +941,7 @@ private theorem runMessages_eq_evalMessages (hS : S.aeadStatic.Correct) (hE : S.
       simp only [hav₁, Option.bind_eq_bind, Option.bind_some] at hav
       intro idx cap
       obtain ⟨wt, st₁, ksRecv₁, hw, hr, hsync₁, hev⟩ :=
-        S.tokens_sync_step hS isPSK m.sender keys m.tokens av av₁ ksI ksR st hsync hav₁
+        S.tokens_sync_step hS isPSK m.sender keys hnz m.tokens av av₁ ksI ksR st hsync hav₁
       obtain ⟨hsym1, hwire1⟩ := hev idx cap []
       obtain ⟨ksIf, ksRf, hrec, hsyncF⟩ :=
         ih av₁ _ _ (S.encryptAndHashPayload st₁).2 ⟨rfl, hsync₁.2⟩ hav _ _
@@ -954,11 +957,13 @@ private theorem runMessages_eq_evalMessages (hS : S.aeadStatic.Correct) (hE : S.
           S.decryptAndHashPayload_encryptAndHashPayload hE, hrec]
 
 /-- **Interactive-to-pure compiler equivalence (`runPattern_eq_evalPattern`)**: for every valid
-`HandshakePattern` `p` under AEAD correctness, `runPattern` completes on both sides with the exact
-transcript, final chaining key, final handshake hash, and split transport keys computed by
-`evalPattern`. -/
-theorem runPattern_eq_evalPattern (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
-    {p : HandshakePattern} (hp : p.validHandshake = true) (keys : HandshakeKeyBundle q PSK) :
+`HandshakePattern` `p` under AEAD correctness and non-identity public keys and DH outputs,
+`runPattern` completes on both sides with the exact transcript, final chaining key, final handshake
+hash, and split transport keys computed by `evalPattern`. -/
+theorem runPattern_eq_evalPattern [DecidableEq G] (hS : S.aeadStatic.Correct)
+    (hE : S.aeadEmpty.Correct) {p : HandshakePattern} (hp : p.validHandshake = true)
+    (keys : HandshakeKeyBundle q PSK)
+    (hnz : (HandshakeDHInputs.ofScalars S.g keys).AllNonZero) :
     let (tr, stF) := S.evalPattern p (HandshakeDHInputs.ofScalars S.g keys)
     ∃ sessI sessR,
       S.runPattern p keys = ⟨some sessI, some sessR, tr⟩ ∧
@@ -988,18 +993,30 @@ theorem runPattern_eq_evalPattern (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.
         simp only [HandshakePattern.initAvailability] at h
         simp only [ksI₀, ksR₀, inp, HandshakeDHInputs.ofScalars, h, ↓reduceIte]
   obtain ⟨ksIf, ksRf, hrun, _⟩ :=
-    S.runMessages_eq_evalMessages hS hE p.isPSK keys p.messages p.initAvailability avF
+    S.runMessages_eq_evalMessages hS hE p.isPSK keys hnz p.messages p.initAvailability avF
       ksI₀ ksR₀ st₀ hsync0 havF 0 S.initChainingKey
+  dsimp only [HandshakeDHInputs.AllNonZero, HandshakeDHInputs.ofScalars] at hnz
+  rcases hnz with ⟨hsI0, hsR0, heI0, heR0, _, _, _, _⟩
+  have hpre :
+      ((!p.initPreMessages.contains .e || decide (inp.eIPub ≠ 0)) &&
+       (!p.initPreMessages.contains .s || decide (inp.sIPub ≠ 0)) &&
+       (!p.respPreMessages.contains .e || decide (inp.eRPub ≠ 0)) &&
+       (!p.respPreMessages.contains .s || decide (inp.sRPub ≠ 0))) = true := by
+    simp [inp, HandshakeDHInputs.ofScalars, hsI0, hsR0, heI0, heR0]
   simp only [evalPattern, evalPatternWith, evalPatternBy, runPattern]
-  dsimp only [ksI₀, ksR₀, st₀, inp] at hrun
-  rw [hrun]
+  dsimp only [ksI₀, ksR₀, st₀, inp] at hrun hpre ⊢
+  rw [hpre]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hrun]
   exact ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- **Exact honest-run agreement for every valid Noise pattern (`runPattern_honest_agreement`)**:
-for any `HandshakePattern` `p` passing `validHandshake`, under AEAD correctness, initiator and
-responder both complete with identical chaining key, handshake hash, and split transport keys. -/
-theorem runPattern_honest_agreement (hS : S.aeadStatic.Correct) (hE : S.aeadEmpty.Correct)
-    {p : HandshakePattern} (hp : p.validHandshake = true) (keys : HandshakeKeyBundle q PSK) :
+for any `HandshakePattern` `p` passing `validHandshake`, under AEAD correctness and non-identity
+public keys and DH outputs, initiator and responder both complete with identical chaining key,
+handshake hash, and split transport keys. -/
+theorem runPattern_honest_agreement [DecidableEq G] (hS : S.aeadStatic.Correct)
+    (hE : S.aeadEmpty.Correct) {p : HandshakePattern} (hp : p.validHandshake = true)
+    (keys : HandshakeKeyBundle q PSK)
+    (hnz : (HandshakeDHInputs.ofScalars S.g keys).AllNonZero) :
     ∃ sessI sessR,
       (S.runPattern p keys).initSession = some sessI ∧
       (S.runPattern p keys).respSession = some sessR ∧
@@ -1007,7 +1024,7 @@ theorem runPattern_honest_agreement (hS : S.aeadStatic.Correct) (hE : S.aeadEmpt
       sessI.handshakeHash = sessR.handshakeHash ∧
       sessI.transportKeys = sessR.transportKeys := by
   obtain ⟨sessI, sessR, hrun, hckI, hckR, hhI, hhR, hkI, hkR⟩ :=
-    S.runPattern_eq_evalPattern hS hE hp keys
+    S.runPattern_eq_evalPattern hS hE hp keys hnz
   exact ⟨sessI, sessR, by rw [hrun], by rw [hrun], hckI.trans hckR.symm, hhI.trans hhR.symm,
     hkI.trans hkR.symm⟩
 

@@ -419,11 +419,22 @@ private lemma advantage_rthPublicKeyGameOn_bit_le
       relabel_uniform ← (Equiv.mulLeft (w ^ m)) with u
       refine congrArg (fun t => ProbComp.eval (adversary.guess n choice.state (encNat t))) ?_
       rw [Equiv.coe_mulLeft, unitOrOne_val_coe_unit, ← Nat.mod_mod _ d.modulus, ← ZMod.val_natCast]
-      congr 1
+      refine congrArg ZMod.val ?_
       simp only [mul_pow, Units.val_mul, Units.val_pow_eq_pow_val, ZMod.natCast_mod, Nat.cast_mul,
         natCast_powMod d.modulus_pos.ne', ZMod.natCast_zmod_val, pow_right_comm]
-    rw [eval_encryptMsg, pkModulus_publicKey, pkBlockSize_publicKey, pkBase_publicKey, PMF.bind_map,
-      h2]
+    have hvalid' := hvalid
+    simp only [validMessages, pkBlockSize_publicKey, Bool.and_eq_true, decide_eq_true_eq] at hvalid'
+    have hm : m < d.r := by
+      cases bit
+      · exact hvalid'.2.1
+      · exact hvalid'.2.2
+    have hcond : (isValidBenalohPK (publicKey d.modulus d.r (w ^ d.r).val.val) &&
+        decide (m < pkBlockSize (publicKey d.modulus d.r (w ^ d.r).val.val))) = true := by
+      rw [hvalid'.1, pkBlockSize_publicKey, decide_eq_true hm, Bool.and_self]
+    rw [eval_encryptMsg, ite_eq_left (show (isValidBenalohPK (publicKey d.modulus d.r
+        (w ^ d.r).val.val) && decide ((if bit then choice.msg₁ else choice.msg₀) <
+          pkBlockSize (publicKey d.modulus d.r (w ^ d.r).val.val))) = true from hcond),
+      pkModulus_publicKey, pkBlockSize_publicKey, pkBase_publicKey, PMF.bind_map, h2]
     exact Game.advantage_sampleModNat_units_le d.prime_p d.prime_q d.p_ne_q
       (hsize d d_mem).1 (hsize d d_mem).2 K
   · simp only [hvalid, Bool.false_eq_true, ↓reduceIte, Game.advantage_self, zero_le]

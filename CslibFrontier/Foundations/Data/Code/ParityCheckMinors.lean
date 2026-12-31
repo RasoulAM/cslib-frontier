@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Data.Code.ParityCheck
 public import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
+import CslibFrontier.Foundations.Data.Code.Singleton
 
 /-!
 # Minimum distance from maximal parity-check minors
@@ -22,6 +23,8 @@ exactly `r` rows, independence is the same as a nonzero determinant.
 
 * `Cslib.Code.le_minDist_parityCheckCode_of_isUnit_det`: the bound from invertible minors.
 * `Cslib.Code.le_minDist_parityCheckCode_iff_det`: the maximal-minor test.
+* `Cslib.Code.finrank_minDist_parityCheckCode_of_le`: once the distance exceeds the number of
+  rows, the dimension and distance are exact.
 
 ## References
 
@@ -73,5 +76,24 @@ theorem le_minDist_parityCheckCode_iff_det (H : Matrix (Fin r) ι F)
     rw [← Matrix.det_submatrix_equiv_self e.symm, Matrix.submatrix_submatrix,
       e.self_comp_symm]
     exact h (e.symm.toEmbedding.trans (Function.Embedding.subtype _))
+
+/-- A check matrix with fewer rows than columns whose distance exceeds its number of rows
+has full rank and attains the Singleton bound. -/
+theorem finrank_minDist_parityCheckCode_of_le (H : Matrix (Fin r) ι F) (hr : r < Fintype.card ι)
+    (h : ((r + 1 : ℕ) : ℕ∞) ≤ minDist (parityCheckCode H : Set (ι → F))) :
+    Module.finrank F (parityCheckCode H) = Fintype.card ι - r ∧
+      minDist (parityCheckCode H : Set (ι → F)) = ((r + 1 : ℕ) : ℕ∞) := by
+  have hlen : Fintype.card ι ≤ Module.finrank F (parityCheckCode H) + r := by
+    simpa only [Fintype.card_fin] using card_le_finrank_parityCheckCode_add H
+  have hC : parityCheckCode H ≠ ⊥ := by
+    intro h0
+    rw [h0, finrank_bot] at hlen
+    omega
+  have hdim := finrank_add_le_card_add_one hC h
+  refine ⟨by omega, le_antisymm ?_ h⟩
+  by_contra! ht
+  have hu := finrank_add_le_card_add_one hC
+    (show ((r + 2 : ℕ) : ℕ∞) ≤ _ from ENat.natCast_add_one_le_iff.mpr ht)
+  omega
 
 end Cslib.Code

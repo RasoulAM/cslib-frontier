@@ -69,11 +69,13 @@ non-halting tail loss) are verified in the `UCTypedPushSimulation` test suite.
   `UC.dummyAdversary` over every protocol (`ucPullBridgeFuel bZ 1`).
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_typedPush_pushProbeEnv_four`,
   `eval_run_typedPush_pushProbeEnv_five`,
+  `eval_run_typedPush_pushProbeEnv_zero_ext_threshold`,
   `advantage_ucTypedPushGame_pushProbeEnv`,
   `not_ucTypedPushGame_indistinguishableWithin_four`: protocol-generic sharpness of the scheduler
   step threshold `ucPullBridgeFuel 1 1 = 5` against `UC.dummyAdversary` (timeout with probability
   `1` at `4` steps, completion from `5` steps on, and advantage `1` vs. `0`; caused by the
-  scheduler timeout alone, not by a protocol attack).
+  scheduler timeout alone, not by a protocol attack) and the `2`-vs.-`3` against `4`-vs.-`5`
+  asymmetric threshold for zero-external-query adversaries.
 
 ## Interface lemmas
 
@@ -613,6 +615,53 @@ theorem eval_run_typedPush_pushProbeEnv_five (π : UC.Protocol n In Out NetQ Net
     (run (ucTypedPushSystem π (UC.dummyAdversary n _ _) C (pushProbeEnv q) κ) z fuel).eval =
       PMF.pure (some true) :=
   (eval_run_repeatPushProbeEnv_dummy π C q κ z 1).2 fuel hf
+
+/-- **Asymmetric `pushProbeEnv` threshold against a zero-external-query adversary:** for every
+protocol `π`, ideal protocol `φ`, corruption set `C`, query `q`, and adversary `Sim` whose handle
+emits `0` external queries in every state at `(κ, C)`, the `Sim` run on `pushProbeEnv q` times out
+for every `fuel ≤ 2` and outputs `some true` from `3 = ucPullBridgeFuel 1 0` on, while the
+`UC.dummyAdversary` run times out for `fuel ≤ 4` and outputs `some true` from `5` on. Thus for
+every `3 ≤ fuel₂`, the advantage is `1` when `fuel₁ ≤ 4` and `0` otherwise; the gap is a scheduler
+timeout, not a protocol attack. -/
+theorem eval_run_typedPush_pushProbeEnv_zero_ext_threshold {NetQ₂ NetR₂ : Type}
+    (π : UC.Protocol n In Out NetQ NetR)
+    (φ : UC.Protocol n In Out NetQ₂ NetR₂)
+    (Sim : UC.ExecAdversary n In Out NetQ₂ NetR₂
+      (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
+    (C : Finset (Fin n)) (q : UC.RoutedNetQ n In NetQ) (κ : ℕ) (z : List Bool)
+    (hS : ∀ q' s, ProbOracleComp.IsQueryBounded (((Sim κ C).handle q').run s) 0) :
+    let real := ucTypedPushSystem π (UC.dummyAdversary n _ _) C (pushProbeEnv q) κ
+    let ideal := ucTypedPushSystem φ Sim C (pushProbeEnv q) κ
+    (∀ fuel, fuel ≤ 2 → (run ideal z fuel).eval = PMF.pure none) ∧
+      (∀ fuel, 3 ≤ fuel → (run ideal z fuel).eval = PMF.pure (some true)) ∧
+      (∀ fuel₁ fuel₂, 3 ≤ fuel₂ →
+        Game.advantage (exec real z fuel₁).eval (exec ideal z fuel₂).eval =
+          if fuel₁ ≤ 4 then 1 else 0) := by
+  intro real ideal
+  have hi2 : (run ideal z 2).eval = PMF.pure none := by
+    rw [eval_run, eval_init_ucTypedPushSystem]
+    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun st hst => ?_
+    supp_cases hst with ⟨sA, -, sP, -, rfl⟩
+    rw [runFrom_succ_env_of_pure ideal 1 rfl rfl rfl,
+      runFrom_succ_node ideal 0 (i := .adv) rfl rfl (Finset.notMem_empty _),
+      ProbComp.eval_bind, PMF.map_bind]
+    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨out, _⟩ _ => ?_
+    cases out <;> simp [runFrom_zero, SchedulerState.stepNode, SchedulerState.stepEnv,
+      SchedulerState.initial]
+  have hilo (fuel) (hf : fuel ≤ 2) : (run ideal z fuel).eval = PMF.pure none :=
+    eval_run_eq_pure_none_of_le ideal z hf hi2
+  have hihi (fuel) (hf : 3 ≤ fuel) : (run ideal z fuel).eval = PMF.pure (some true) := by
+    rw [eval_run_ucTypedPushSystem φ Sim C (pushProbeEnv q) κ z (bZ := 1) (tA := 0)
+      ((OracleComp.isCostBounded_map_iff _ _ _).mpr (ProbOracleComp.IsQueryBounded.query _))
+      hS hf, eval_exec_pushProbeEnv, PMF.pure_map]
+  refine ⟨hilo, hihi, fun fuel₁ fuel₂ hf₂ => ?_⟩
+  rw [eval_exec, eval_exec, hihi fuel₂ hf₂, PMF.pure_map, Option.getD_some]
+  split_ifs with hf₁
+  · rw [eval_run_eq_pure_none_of_le real z hf₁ (eval_run_typedPush_pushProbeEnv_four π C q κ z),
+      PMF.pure_map, Option.getD_none]
+    exact Game.advantage_pure_of_ne (by decide)
+  · rw [eval_run_typedPush_pushProbeEnv_five π C q κ z (by omega),
+      PMF.pure_map, Option.getD_some, Game.advantage_self]
 
 /-- The step budget `ucPullBridgeFuel 1 1 = 5` is sharp for every protocol `π`: against every
 pull-model ideal execution, `pushProbeEnv q` has advantage `1` at `4` steps and `0` at `5`. The gap

@@ -301,9 +301,11 @@ def author_approval_reason(pr: dict, approval: gr.Verdict) -> str:
     return ""
 
 
-def analyze(pr: dict, events: list[dict], can_write, maintainer: str = gr.MAINTAINER) -> Analysis:
+def analyze(pr: dict, events: list[dict], can_write,
+            maintainer: str | Iterable[str] | None = None, *,
+            repo: str = gr.REPO) -> Analysis:
     """Read the PR's records; `can_write` says which accounts' records count (`gr.posts`)."""
-    items = gr.posts(pr, events, can_write)
+    items = gr.posts(pr, events, can_write, repo=repo)
     approval = gr.current_approval(items)
     head = pr["head"]["sha"]
     at_head = bool(approval and gr.sha_matches(approval.sha, head))
@@ -320,12 +322,17 @@ def analyze(pr: dict, events: list[dict], can_write, maintainer: str = gr.MAINTA
             analysis.notes.append(
                 f"HOLD by `{hold.owner}` was followed by a release from "
                 f"{', '.join(f'`{by}`' for by in hold.other_releases)}, not its owner")
-    if ignored := gr.ignored_records(items):
+    if ignored := gr.ignored_records(items, maintainer):
         accounts = sorted({post.author or "no account" for post, _ in ignored})
         analysis.notes.append(
             f"{link(ignored[-1][0], 'review records')} from "
             f"{', '.join(f'`{account}`' for account in accounts)}, without write access, do not "
             f"count: {ignored[-1][1]}")
+    for sv in gr.open_source_objections(items, head):
+        who = f" by `{sv.reviewer}`" if sv.reviewer else ""
+        analysis.notes.append(
+            f"{link(sv.post, f'SOURCE {sv.decision}')}{who} at this head has no later "
+            "`SOURCE PASS` or `Supersedes:`")
     if at_head and approval is not None:
         if not approval.formal and not approval.reviewer:
             analysis.notes.append(
@@ -625,7 +632,7 @@ def bump_next_health(gh: gr.GitHub, now: datetime, *, fetch_log=None) -> dict:
 
 
 def build_report(gh: gr.GitHub, now: datetime, numbers: list[int] | None = None, jobs: int = 4,
-                 maintainer: str = gr.MAINTAINER, sleep=time.sleep, *,
+                 maintainer: str | Iterable[str] | None = None, sleep=time.sleep, *,
                  source_checks_only: bool = False, actions: bool = False) -> dict:
     pulls = gh.open_pulls()
     same_repo = [p for p in pulls
@@ -646,7 +653,8 @@ def build_report(gh: gr.GitHub, now: datetime, numbers: list[int] | None = None,
     drafts.sort(key=lambda p: p["number"])
     timelines = gr.parallel(lambda p: gh.timeline(p["number"]), scan + drafts, jobs)
     scan_events = {p["number"]: events for p, events in zip(scan, timelines)}
-    analyses = [analyze(p, scan_events[p["number"]], gh.can_write, maintainer) for p in scan]
+    analyses = [analyze(p, scan_events[p["number"]], gh.can_write, maintainer, repo=gh.repo)
+                for p in scan]
     draft_items = [(p, gr.posts(p, events)) for p, events in zip(drafts, timelines[len(scan):])]
     open_pulls = {p["number"]: p for p in pulls}
     scanned = {a.number: a for a in analyses}
@@ -1255,8 +1263,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     parser.add_argument("--jobs", type=int, default=4, help="concurrent API calls (default 4)")
     parser.add_argument("--repo", default=gr.REPO)
-    parser.add_argument("--maintainer", default=gr.MAINTAINER,
-                        help="login that `maintainer` names in HOLD lines")
+    parser.add_argument("--maintainer", default=None,
+                        help="login that `maintainer` names in HOLD lines (default: all MAINTAINERS)")
     parser.add_argument("--min-remaining", type=int, default=gr.MIN_REMAINING,
                         help="refuse to start below this many REST calls left")
     parser.add_argument("--share", action="store_true",

@@ -15,39 +15,46 @@ public import CslibFrontier.Init
 import Mathlib.Tactic.NormNum
 
 /-!
-# End-to-End BFV Bootstrapping with Chen–Han Optimal Lifting Polynomials
+# End-to-End BFV Bootstrapping with Chen-Han Lifting Polynomials
 
 Instantiates the generic full-polynomial BFV bootstrapping framework in
-`CslibFrontier/Crypto/Computational/RLWE/BFV/Bootstrap.lean` with the optimal-degree Chen–Han
+`CslibFrontier/Crypto/Computational/RLWE/BFV/Bootstrap.lean` with the falling-factorial Newton
 lowest-digit-retention polynomials `Cslib.ForMathlib.Polynomial.chenHanLiftPoly` from
-`CslibFrontier/Foundations/Data/Polynomial/ChenHan.lean`, reusing the digit-extraction dominance
-bound from `CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtractChenHan.lean` (background:
-[ChenHan2018]):
+`CslibFrontier/Foundations/Data/Polynomial/ChenHan.lean` (realizing the degree bound
+`(ℓ - 1) * (p - 1) + 1` of [ChenHan2018], Section 3.2, Lemma 3, and proved degree-minimal in
+`ChenHan.lean`), reusing the library-original digit-extraction noise dominance bound from
+`CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtractChenHan.lean`:
 
 1. **Definitions** (`bfvBootstrapChenHanNoise`, `bfvBootstrapCoeffChenHan`,
    `bfvBootstrapChenHan`): specializes `bfvBootstrapNoiseWith`, `bfvBootstrapCoeffWith`, and
    `bfvBootstrapWith` to `chenHanLiftPoly p` and degree bound `fun ℓ => (ℓ - 1) * (p - 1) + 1`.
-2. **Correctness and noise dominance** (`bfvBootstrapCoeffChenHan_phase_and_noise_le`,
-   `bfvBootstrapChenHan_phase_and_noise_le`, `bfvBootstrapChenHan_decrypt_eq`,
-   `bfvBootstrapChenHanNoise_le_beigelTarui`): transfers single-coefficient and full-polynomial
-   `PhaseRel` invariants, exact decryption under `2 * p ^ e * bfvBootstrapChenHanNoise ... < Q`,
-   and universal noise dominance over Beigel–Tarui `bfvBootstrapNoise` for all `d, Q, p, e, r`.
+2. **Correctness and library-original noise dominance**
+   (`bfvBootstrapCoeffChenHan_phase_and_noise_le`, `bfvBootstrapChenHan_phase_and_noise_le`,
+   `bfvBootstrapChenHan_decrypt_eq`, `bfvBootstrapChenHanNoise_le_beigelTarui`): transfers
+   single-coefficient and full-polynomial `PhaseRel` invariants, exact decryption under
+   `2 * p ^ e * bfvBootstrapChenHanNoise ... < Q`, and universal noise dominance over the
+   [BeigelTarui1994]-based `bfvBootstrapNoise` for all `d, Q, p, e, r` (library-original;
+   [ChenHan2018] contains no degree lower bound or Beigel-Tarui comparison).
 
 ## Scope
 
 Deterministic algebraic and worst-case `ℓ_∞` noise bounds for prime-power plaintext moduli
 `p ^ e` with `r` noise-extraction digits and target ciphertext modulus `Q` satisfying
-`p ^ (e + r) ∣ Q`. As in `CslibFrontier/Crypto/Computational/RLWE/BFV/Bootstrap.lean`, the
-modulus-switching margin `hmargin` is unsatisfiable at `r = 0` (and at `p = 2, r = 1`). Packed-slot
-`CoeffToSlot` / `SlotToCoeff`, RNS/NTT execution, probabilistic noise tails, and circular-security
-reductions are out of scope.
+`p ^ (e + r) ∣ Q`. Only the existence of degree `≤ (ℓ - 1) * (p - 1) + 1` lowest-digit-removal
+polynomials ([ChenHan2018], Section 3.2, Lemma 3) and their FV/BGV bootstrapping application are
+from [ChenHan2018]; the explicit falling-factorial Newton construction, degree minimality in
+`ChenHan.lean`, and noise comparison against `bfvBootstrapNoise` are library-original. As in
+`CslibFrontier/Crypto/Computational/RLWE/BFV/Bootstrap.lean`, the modulus-switching margin
+`hmargin` is unsatisfiable at `r = 0` (and at `p = 2, r = 1`). Packed-slot `CoeffToSlot` /
+`SlotToCoeff`, RNS/NTT execution, probabilistic noise tails, and circular-security reductions are
+out of scope.
 
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapChenHanNoise`: computable worst-case `ℓ_∞` noise bound for
-  `bfvBootstrapChenHan` at the optimal Chen–Han degree `(ℓ - 1) * (p - 1) + 1`.
+  `bfvBootstrapChenHan` at degree `(ℓ - 1) * (p - 1) + 1` (proved minimal in `ChenHan.lean`).
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffChenHan`: `@[expose]` single-coefficient BFV bootstrapping
   instantiated with `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapChenHan`: `@[expose]` full-polynomial BFV bootstrapping
@@ -61,7 +68,7 @@ No `CslibFrontierResults/` entry is claimed.
   invariant and `ℓ_∞` noise bound for `bfvBootstrapChenHan`.
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapChenHan_decrypt_eq`: exact decryption correctness for
   `bfvBootstrapChenHan`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapChenHanNoise_le_beigelTarui`:
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapChenHanNoise_le_beigelTarui`: library-original comparison
   `bfvBootstrapChenHanNoise d Q p e r B_bk P ≤ bfvBootstrapNoise d Q p e r B_bk P` for all
   `d, Q, p, e, r, B_bk, P`.
 
@@ -70,7 +77,13 @@ No `CslibFrontierResults/` entry is claimed.
 Background references only.
 
 * [H. Chen and K. Han, *Homomorphic Lower Digits Removal and Improved FHE
-  Bootstrapping*][ChenHan2018], EUROCRYPT 2018, LNCS 10820, pp. 315–337, Springer, 2018.
+  Bootstrapping*][ChenHan2018], EUROCRYPT 2018, LNCS 10820, pp. 315-337, Springer, 2018; Cryptology
+  ePrint Archive, Report 2018/067, Section 3.2, Lemma 3: existence of lowest-digit-removal
+  polynomials of degree at most `(ℓ - 1) * (p - 1) + 1` and FV/BGV bootstrapping background (no
+  degree lower bound or Beigel-Tarui comparison).
+* [R. Beigel and J. Tarui, *On ACC*][BeigelTarui1994], Computational Complexity 4(4), pp. 350-366,
+  1994: background for `bfvBootstrapNoise` compared in `bfvBootstrapChenHanNoise_le_beigelTarui`
+  (not cited in [ChenHan2018]).
 -/
 
 public section
@@ -79,23 +92,23 @@ namespace Cslib.Crypto.RLWE.BFV
 
 open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial
 
-/-! ### 1. Chen–Han Full-Polynomial BFV Bootstrapping -/
+/-! ### 1. Chen-Han Full-Polynomial BFV Bootstrapping -/
 
-/-- Computable worst-case `ℓ_∞` noise bound for `bfvBootstrapChenHan` at the optimal Chen–Han
-degree `(ℓ - 1) * (p - 1) + 1`. -/
+/-- Computable worst-case `ℓ_∞` noise bound for `bfvBootstrapChenHan` at degree
+`(ℓ - 1) * (p - 1) + 1`. -/
 @[expose] def bfvBootstrapChenHanNoise (d Q p e r B_bk : ℕ) (P : LeveledParams Q) : ℕ :=
   bfvBootstrapNoiseWith (fun ℓ => (ℓ - 1) * (p - 1) + 1) d Q p e r B_bk P
 
-/-- Single-coefficient BFV bootstrapping instantiated with the optimal-degree Chen–Han lifting
-polynomials `chenHanLiftPoly p`. -/
+/-- Single-coefficient BFV bootstrapping instantiated with the lifting polynomials
+`chenHanLiftPoly p`. -/
 @[expose] noncomputable def bfvBootstrapCoeffChenHan {d q_in Q : ℕ} (p e r : ℕ)
     (P : LeveledParams Q)
     (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) (i : Fin d) : Ciphertext d Q :=
   bfvBootstrapCoeffWith (chenHanLiftPoly p) p e r P rlk bk ct_in i
 
-/-- Full-polynomial BFV bootstrapping instantiated with the optimal-degree Chen–Han lifting
-polynomials `chenHanLiftPoly p`. -/
+/-- Full-polynomial BFV bootstrapping instantiated with the lifting polynomials
+`chenHanLiftPoly p`. -/
 @[expose] noncomputable def bfvBootstrapChenHan {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
     (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
@@ -193,8 +206,9 @@ theorem bfvBootstrapChenHan_decrypt_eq {d q_in Q p e r B_in B_bk : ℕ}
     hdvd P s_in s_out rlk e_rlk hs_out hrlk he_rlk bk e_bk hbk he_bk ct_in m v_in hphase hv
     hmargin hQ
 
-/-- For all `d, Q, p, e, r, B_bk, P`, Chen–Han full-polynomial BFV bootstrapping achieves a
-worst-case `ℓ_∞` noise bound no larger than Beigel–Tarui `bfvBootstrapNoise`. -/
+/-- Library-original noise comparison: for all `d, Q, p, e, r, B_bk, P`, Chen-Han full-polynomial
+BFV bootstrapping achieves a worst-case `ℓ_∞` noise bound no larger than the Beigel-Tarui-based
+`bfvBootstrapNoise`. -/
 theorem bfvBootstrapChenHanNoise_le_beigelTarui {d Q p e r B_bk : ℕ} (P : LeveledParams Q) :
     bfvBootstrapChenHanNoise d Q p e r B_bk P ≤ bfvBootstrapNoise d Q p e r B_bk P :=
   Nat.mul_le_mul_left d

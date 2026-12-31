@@ -8,17 +8,12 @@ Every cited Lean declaration was checked directly in source; under Definition 1.
 
 ## Summary by Kind
 
-| Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered % (of formalizable) | Covered % (of total) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 75 | 2 | 2.7% | 73 | 12 | 0 | 3 | 0 | 58 | 16.4% | 16.0% |
-| Theorem | 199 | 2 | 1.0% | 197 | 19 | 0 | 22 | 0 | 156 | 9.6% | 9.5% |
-| Lemma | 136 | 3 | 2.2% | 133 | 11 | 0 | 6 | 0 | 116 | 8.3% | 8.1% |
-| Exercise | 131 | 19 | 14.5% | 112 | 4 | 0 | 11 | 0 | 97 | 3.6% | 3.1% |
-| **Total** | **541** | **26** | **4.8%** | **515** | **46** | **0** | **42** | **0** | **427** | **8.9%** | **8.5%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=williamson-shmoys) · latest site build
 
 ### Rationale for `Not reusable` classifications
 
-Of the 541 numbered items across Chapters 1–17 and Appendices A–B, 26 (4.8%) are classified as **Not reusable** and excluded from the 515-item formalizable denominator (Williamson & Shmoys is a tight, theorem-dense graduate text with almost no filler remarks, and most of its 121 exercises are substantive research-level algorithms or hardness results):
+Items marked **Not reusable** are excluded from the formalizable denominator. Most exercises
+pose substantive algorithmic or hardness questions and remain in scope.
 
 - **Chapter 17 Open Problems (10 items: Problems 1–10):** Unsettled research questions in the authors' "top 10" open-problems list (e.g., beating 3/2 for metric TSP, constant-factor ATSP at publication time, additive-constant bin packing, primal-dual MAX CUT) with no settled textbook proof to formalize.
 - **Verbatim cross-chapter duplicate restatements (7 items: Definition 3.3 = Definition 1.2; Lemma 5.14 = Lemma 4.6; Theorem 10.9 = Theorem 1.4; Lemma 12.1 = Lemma 4.11; Lemma 15.33 = Lemma 15.19; Theorem 16.22 = Theorem 5.2; Conjecture 16.43 = Conjecture 13.10):** Each statement is tracked once at its first appearance and excluded at its later verbatim repetition to prevent double-counting.

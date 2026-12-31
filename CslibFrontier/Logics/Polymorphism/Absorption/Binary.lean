@@ -12,6 +12,7 @@ public import CslibFrontier.Logics.Polymorphism.Absorption
 public import Mathlib.Data.Fintype.Defs
 
 import Mathlib.Data.Fintype.Pigeonhole
+import Mathlib.SetTheory.Cardinal.Finite
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -40,6 +41,9 @@ left centers of left-total subalgebra relations into binary-absorption-free alge
   subalgebra along an algebra homomorphism.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsBinAbsFree.prod`: closure of `IsBinAbsFree` under binary
   direct products.
+* `Cslib.Logic.Polymorphism.IdemAlg.exists_diag_mem_of_isBinAbsorbing_refl`: every nonempty binary
+  absorbing subalgebra of a reflexive subalgebra on a finite idempotent algebra meets the
+  diagonal.
 * `Cslib.Logic.Polymorphism.IdemAlg.not_centerEdge_long_path`: for any left-total subalgebra
   relation `R ⊆ α × β` into a binary-absorption-free algebra `B`, `centerEdge` on the complement of
   the left center admits no walk of length `Fintype.card α`.
@@ -85,6 +89,50 @@ theorem IsBinAbsFree.prod {sig : AlgSig} {α : Type u} {β : Type v}
   prod_free_of_preimage hA hB
     (fun b₀ hS => hS.preimage (fun a => (a, b₀)) fun _ _ => Prod.ext rfl (B.op_idem _ b₀).symm)
     (fun a₀ hS => hS.preimage (fun b => (a₀, b)) fun _ _ => Prod.ext (A.op_idem _ a₀).symm rfl)
+
+/-- Every nonempty binary-absorbing subalgebra `Q` of a reflexive subalgebra `P` on a finite
+idempotent algebra intersects the diagonal (`∃ a, (a, a) ∈ Q`). -/
+theorem exists_diag_mem_of_isBinAbsorbing_refl {sig : AlgSig} {α : Type*} [Finite α]
+    (A : IdemAlg sig α) {P Q : SetRel α α}
+    (hrefl : ∀ a : α, (a, a) ∈ P) {t : sig.toLanguage.Term (Fin 2)}
+    (hQ : (A.prod A).IsAbsorbingInBy t Q P) (hQne : Q.Nonempty) :
+    ∃ a : α, (a, a) ∈ Q := by
+  induction hn : Nat.card α using Nat.strong_induction_on generalizing α with
+  | _ n ih =>
+    obtain ⟨⟨a₀, b₀⟩, hab₀⟩ := hQne
+    by_cases haa : (a₀, a₀) ∈ Q
+    · exact ⟨a₀, haa⟩
+    · classical
+      have : Fintype α := Fintype.ofFinite α
+      let U : Set α := {b | (a₀, b) ∈ Q}
+      have hU_sub : A.IsSubalg U := fun _ f x hx => by
+        simpa only [U, Set.mem_ofPred_eq, prod_op, Function.comp_def, A.op_idem] using
+          hQ.1.op_mem f (fun i => (a₀, x i)) hx
+      let ι : U × U → α × α := fun p => (p.1.val, p.2.val)
+      have hQ' : (hU_sub.subtypeAlg.prod hU_sub.subtypeAlg).IsAbsorbingInBy t (ι ⁻¹' Q) (ι ⁻¹' P) :=
+        ⟨hQ.1.preimage ι fun _ _ => rfl, hQ.2.1.preimage ι fun _ _ => rfl,
+          fun _ h => hQ.2.2.1 h, fun x j hxP hxQ => by
+            rw [Set.mem_preimage, map_eval (A := hU_sub.subtypeAlg.prod hU_sub.subtypeAlg)
+              (B := A.prod A) ι fun _ _ => rfl]
+            exact hQ.2.2.2 (ι ∘ x) j hxP hxQ⟩
+      have hstep_r : (A.eval t ![a₀, b₀], b₀) ∈ Q := by
+        simpa only [eval_prod, show Prod.snd ∘ ![(a₀, b₀), (b₀, b₀)] = fun _ => b₀ from
+            funext fun | 0 | 1 => rfl, A.eval_const,
+          show Prod.fst ∘ ![(a₀, b₀), (b₀, b₀)] = ![a₀, b₀] from funext fun | 0 | 1 => rfl] using
+          hQ.2.2.2 ![(a₀, b₀), (b₀, b₀)] 1 (fun | 0 => hQ.2.2.1 hab₀ | 1 => hrefl b₀)
+            (fun | 0 => fun _ => hab₀ | 1 => fun h => (h rfl).elim)
+      have hstep_l : (a₀, A.eval t ![a₀, b₀]) ∈ Q := by
+        simpa only [eval_prod, show Prod.fst ∘ ![(a₀, a₀), (a₀, b₀)] = fun _ => a₀ from
+            funext fun | 0 | 1 => rfl, A.eval_const,
+          show Prod.snd ∘ ![(a₀, a₀), (a₀, b₀)] = ![a₀, b₀] from funext fun | 0 | 1 => rfl] using
+          hQ.2.2.2 ![(a₀, a₀), (a₀, b₀)] 0 (fun | 0 => hrefl a₀ | 1 => hQ.2.2.1 hab₀)
+            (fun | 0 => fun h => (h rfl).elim | 1 => fun _ => hab₀)
+      obtain ⟨⟨c, _⟩, hc⟩ := ih (Nat.card U)
+        (by rw [← hn, Nat.card_eq_fintype_card, Nat.card_eq_fintype_card]
+            exact Fintype.card_subtype_lt haa)
+        hU_sub.subtypeAlg (fun a => hrefl a.val) hQ'
+        ⟨(⟨A.eval t ![a₀, b₀], hstep_l⟩, ⟨b₀, hab₀⟩), hstep_r⟩ rfl
+      exact ⟨c, hc⟩
 
 /-- Generating set `(C ×ˢ C) ∪ (C ×ˢ {a}) ∪ ({a} ×ˢ C)` for the center-edge digraph on `α \ C`. -/
 @[expose] def centerGen {α : Type u} (C : Set α) (a : α) : Set (α × α) :=

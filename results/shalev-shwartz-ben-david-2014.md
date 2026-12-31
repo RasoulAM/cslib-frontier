@@ -6,17 +6,11 @@ Snapshot verified against `origin/main` commit `979cf21b13b7668c4f636d86fedee7f1
 
 ## Summary by Kind
 
-| Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered % (of formalizable) | Covered % (of total) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 39 | 5 | 12.8% | 34 | 25 | 0 | 6 | 0 | 3 | 73.5% | 64.1% |
-| Theorem | 87 | 2 | 2.3% | 85 | 35 | 2 | 22 | 1 | 25 | 43.5% | 42.5% |
-| Lemma | 88 | 13 | 14.8% | 75 | 32 | 0 | 12 | 0 | 31 | 42.7% | 36.4% |
-| Exercise | 122 | 46 | 37.7% | 76 | 11 | 0 | 7 | 0 | 58 | 14.5% | 9.0% |
-| **Total** | **336** | **66** | **19.6%** | **270** | **103** | **2** | **47** | **1** | **117** | **38.9%** | **31.2%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=shalev-shwartz-ben-david) · latest site build
 
 ### Rationale for `Not reusable` classifications
 
-Of the 336 audited items across Chapters 1–31 and Appendices A–C, **66 (19.6%)** are classified as **Not reusable** and excluded from the 270-item formalizable denominator (breakdown by kind: Definitions 5/39 = 12.8%, Theorems 2/87 = 2.3%, Lemmas 13/88 = 14.8%, Exercises 46/122 = 37.7%). Every excluded row falls into one of four transparent categories:
+Items marked **Not reusable** are excluded from the formalizable denominator.
 
 1. **Routine algebraic/numerical drills, small fixed-dataset traces, and proof-internal micro-helpers (31 items: Claims 15.1, 15.5; Lemmas 20.4, A.1–A.2; Exercises 2.1, 4.2, 5.1, 6.4, 7.3, 9.1, 9.5, 10.2, 12.1, 15.1, 15.3, 16.4, 16.6, 17.4–17.5, 18.2, 19.3, 21.1, 21.3, 22.2, 23.2, 24.1–24.3, 25.1–25.2):** Fixed small counterexamples (e.g., 4-example depth-2 ID3 trace in Ex. 18.2, `{1, 2, 3, 4}` k-means trace in Ex. 22.2), single-equation textbook verifications, and one-line arithmetic steps that belong as private helpers or unit tests rather than public library API.
 2. **Elementary undergraduate math prerequisites already standard in pinned Mathlib (16 items: Lemma 2.2; Definitions 12.1–12.2, 12.6; Lemma 12.3; Claims 12.4–12.5, 12.7, 17.3; Lemmas A.6, B.2; Theorems C.1–C.2; Exercises 9.2, 15.4, 23.1):** Basic union bound, convexity/Lipschitz definitions, Birkhoff–von Neumann, `cosh a ≤ exp(a²/2)`, Chebyshev, spectral decomposition, positive semidefiniteness, weak duality, and rank-nullity. `CslibFrontier` imports these directly from Mathlib; re-proving them would duplicate Mathlib under `policy/statements.md`.

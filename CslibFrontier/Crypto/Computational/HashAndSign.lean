@@ -36,9 +36,12 @@ At security parameter `n`:
 * `HashAndSign.keyGen S n` runs `(pk₀, sk₀) ← S.keyGen n`, samples a single hash key
   `s ← {0, 1}^n`, and outputs the public key `encProd encBits encBits (pk₀, s)` together with
   the secret key `encProd encBits encBits (sk₀, s)`.
-* `HashAndSign.sign S H sk msg` decodes `(sk₀, s)` from `sk` and outputs `σ ← S.sign sk₀ (H s msg)`.
-* `HashAndSign.verify S H pk msg sig` decodes `(pk₀, s)` from `pk` and checks
-  `S.verify pk₀ (H s msg) sig`.
+* `HashAndSign.sign S H sk msg` checks canonical pair framing
+  `encProd encBits encBits (sk₀, s) == sk` on `sk` and outputs `σ ← S.sign sk₀ (H s msg)`, failing
+  closed to `pure []` on non-canonically framed secret keys.
+* `HashAndSign.verify S H pk msg sig` checks canonical pair framing
+  `encProd encBits encBits (pk₀, s) == pk` on `pk` and checks `S.verify pk₀ (H s msg) sig`,
+  failing closed to `false` on non-canonically framed public keys.
 
 Unlike the target collision-resistant construction `TCRSignature.wordScheme`
 ([BonehShoup2023], Section 13.2.1), which must sample a fresh hash key per signature and attach it
@@ -124,25 +127,30 @@ noncomputable def keyGen (n : ℕ) : ProbComp (List Bool × List Bool) := do
   let s ← BitString.sampleList n
   return (encProd encBits encBits (keys.1, s), encProd encBits encBits (keys.2, s))
 
-/-- Signing for Construction 13.3 ([KatzLindell2020], p. 468; locator not verified): decode
-`(sk₀, s)` from `sk` and sign the digest `H s msg` under `sk₀`. -/
+/-- Signing for Construction 13.3 ([KatzLindell2020], p. 468; locator not verified): verify
+canonical pair framing `encProd encBits encBits (sk₀, s) == sk` on `sk` and sign the digest
+`H s msg` under `sk₀`, failing closed to `pure []` on non-canonically framed secret keys. -/
 def sign (sk msg : List Bool) : ProbComp (List Bool) :=
   let (sk₀, s) := keyDecoder.decode sk
-  S.sign sk₀ (H s msg)
+  if encProd encBits encBits (sk₀, s) == sk then
+    S.sign sk₀ (H s msg)
+  else
+    pure []
 
-/-- Verification for Construction 13.3 ([KatzLindell2020], p. 468; locator not verified): decode
-`(pk₀, s)` from `pk` and verify `sig` on the digest `H s msg` under `pk₀`. -/
+/-- Verification for Construction 13.3 ([KatzLindell2020], p. 468; locator not verified): verify
+canonical pair framing `encProd encBits encBits (pk₀, s) == pk` on `pk` and check
+`S.verify pk₀ (H s msg) sig`, failing closed to `false` on non-canonically framed public keys. -/
 def verify (pk msg sig : List Bool) : Bool :=
   let (pk₀, s) := keyDecoder.decode pk
-  S.verify pk₀ (H s msg) sig
+  (encProd encBits encBits (pk₀, s) == pk) && S.verify pk₀ (H s msg) sig
 
 theorem sign_encProd (sk₀ s msg : List Bool) :
     sign S H (encProd encBits encBits (sk₀, s)) msg = S.sign sk₀ (H s msg) := by
-  simp only [sign, keyDecoder.decode_enc]
+  simp only [sign, keyDecoder.decode_enc, beq_self_eq_true, ↓reduceIte]
 
 theorem verify_encProd (pk₀ s msg sig : List Bool) :
     verify S H (encProd encBits encBits (pk₀, s)) msg sig = S.verify pk₀ (H s msg) sig := by
-  simp only [verify, keyDecoder.decode_enc]
+  simp only [verify, keyDecoder.decode_enc, beq_self_eq_true, Bool.true_and]
 
 /-- Support characterization for `HashAndSign.keyGen`: every generated key pair packs a valid
 base key pair `keys₀ ∈ (ProbComp.eval (S.keyGen n)).support` with an `n`-bit hash key `s`. -/
@@ -175,6 +183,7 @@ theorem isPPTOn_sign
     (hH : ComputableInPolyTime (fun p : List Bool × List Bool => H p.1 p.2)
       (encProd encBits encBits) encBits) :
     IsPPTOn (encProd encBits encBits) encBits (fun ⟨sk, msg⟩ => sign S H sk msg) := by
+  have _ := ComputableInPolyTime.encoding_comp keyDecoder.computableInPolyTime
   realize_ppt [sign]
 
 @[fun_prop]
@@ -183,6 +192,7 @@ theorem computableInPolyTime_verify
       (encProd encBits encBits) encBits) :
     ComputableInPolyTime (fun ⟨pk, msg, sig⟩ => verify S H pk msg sig)
       (encProd encBits (encProd encBits encBits)) encBool := by
+  have _ := ComputableInPolyTime.encoding_comp keyDecoder.computableInPolyTime
   realize_ppt [verify]
 
 /-- **Construction 13.3** ([KatzLindell2020], Section 13.3, p. 468; locator not verified): the

@@ -29,7 +29,7 @@ resulting type for each enclosing binder at its supplied root address.
 * `OpenSolver.spec` decides typability on every such encoding, including
   cyclic inputs, atom conflicts and uses of an atom as a function.
 * `OpenSolver.of_openPrincipalDepth` guarantees acceptance at finite depth
-  *D* in `O((D + 1) log²(n + 2))` span. The returned graph determines one
+  *D* in the binary solver's span plus one logarithmic pass. The returned graph determines one
   principal assignment to the enclosing stack and every source slot by
   `AtomCheck.Result.joint_readback`. Both bounds count the final publication
   and reduction and exclude expansion of the shared graph.
@@ -56,9 +56,9 @@ variable {n k M P w : ℕ} {rule : WriteRule}
 
 /-- A binary solver and a final publication that leaves all descriptors
 intact. The cost of this publication is logarithmic or better. -/
-structure OpenSolver (rule : WriteRule) (n M P w : ℕ) where
+structure OpenSolver (rule : WriteRule) (n M P w : ℕ) (logPower : ℕ := 2) where
   /-- The same table solver used for closed inputs. -/
-  binary : ClosedSolver rule n M P w
+  binary : ClosedSolver rule n M P w logPower
   /-- One additional use of minimum publication. -/
   publish : Publisher binary.layout.finish.round.graph (atomScratch n M) rule P w
   /-- Coefficient in the logarithmic bound for this publication. -/
@@ -69,7 +69,7 @@ structure OpenSolver (rule : WriteRule) (n M P w : ℕ) where
 
 namespace OpenSolver
 
-variable (solver : OpenSolver rule n M P w)
+variable {logPower : ℕ} (solver : OpenSolver rule n M P w logPower)
 
 /-- Reuse the old input and compiler prefix for a separate status reduction. -/
 @[expose] def buffer : Block (2 ^ scratchExponent n) M :=
@@ -191,7 +191,7 @@ variable {Var Base F : Type*} [DecidableEq Var] [HasFresh Var]
   {n k M P w : ℕ} {rows : Fin n → ScopedRow n} {rule : WriteRule}
   {scope : List (Fin n)} {root : Fin n} {t : Term Var} {names : Fin k ↪ Base}
   {source : ResolvedLayout rows scope root t}
-  (solver : OpenSolver rule n M P w)
+  {logPower : ℕ} (solver : OpenSolver rule n M P w logPower)
 
 section
 

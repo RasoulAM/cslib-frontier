@@ -11,6 +11,8 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapCMMSA
 import CslibFrontier.Computability.Complexity.FineGrained.GapExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
+import CslibFrontier.Computability.Complexity.FineGrained.GapFeedbackArcSet
+import CslibFrontier.Computability.Complexity.FineGrained.GapFeedbackVertexSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapLabelCover
 import CslibFrontier.Computability.Complexity.FineGrained.GapLabelCoverRepeated
 import CslibFrontier.Computability.Complexity.FineGrained.GapLin
@@ -1043,6 +1045,38 @@ register_result "sh-gap-label-cover-smooth" where
     projection edges and 0 < p < 1/((t + 1)k). The corollary chooses a single t and k for any \
     soundness in (0, 1), positive smoothness ceiling, and minimum projection image size."
 
+register_result "sh-independent-set-clique-seven-eighths" where
+  title := "Independent Set and Clique lower bounds near retained fraction 7/8"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Satisfiability to Clique (formula graph background)",
+      locator := "p. 97" },
+    { paper := Hastad2001,
+      theorem := "Theorem 6.5 (perfect-completeness gap reduction background)",
+      locator := "§6, author PDF pp. 42–49" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.exists_gapIndependentSet_power_lower_bounds,
+    Cslib.Complexity.exists_gapClique_power_lower_bounds
+  ]
+  corollaries := [
+    Cslib.Complexity.exists_independentSet_approximation_power_lower_bounds,
+    Cslib.Complexity.exists_clique_approximation_power_lower_bounds
+  ]
+  scope := "For every 0 < ε < 1/8, the decision promises distinguish optimum at least the \
+    input target from optimum at most (7/8 + ε) times that target, with strict threshold \
+    separation. The search corollaries exclude returning a vertex mask retaining a fraction \
+    ρ > 7/8 of optimum. With n the number of declared vertex entries, SH excludes deterministic \
+    multitape algorithms in time 2^O((n + 1)^p) times polynomial encoding overhead. Randomized \
+    SH gives the same bound with error at most one third. The clock includes seed preparation \
+    and holds on every seed. The range is 0 < p < 1/d for a positive integer d depending on \
+    the decision gap or retained fraction."
+
 register_result "sh-gap-independent-set-clique" where
   title := "Gap Independent Set and Clique vertex-count lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"
@@ -1101,6 +1135,68 @@ register_result "sh-clique-search-approximation" where
     ρ times optimum in time 2^O((n + 1)^p) times a polynomial in the encoding length. \
     Randomized SH gives the same bound with failure probability at most one third. Here n counts \
     declared vertex entries. The clock includes seed preparation and holds on every seed."
+
+register_result "sh-gap-directed-feedback-vertex-set" where
+  title := "Directed Feedback Vertex Set decision and search lower bounds"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Node Cover to Feedback Node Set (bidirected graph construction)",
+      locator := "p. 98" },
+    { paper := Hastad2001,
+      theorem := "Theorem 6.5 (perfect-completeness gap reduction background)",
+      locator := "§6, author PDF pp. 42–49" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.gapFeedbackVertexSet_power_lower_bounds,
+    Cslib.Complexity.exists_gapFeedbackVertexSet_power_lower_bounds
+  ]
+  corollaries := [
+    Cslib.Complexity.feedbackVertexSet_approximation_power_lower_bounds,
+    Cslib.Complexity.exists_feedbackVertexSet_approximation_power_lower_bounds
+  ]
+  scope := "The promise separates a directed cycle-hitting set within the input budget \
+    from minimum deletion size at least a specified ratio times the budget, with strict \
+    threshold separation. The search corollaries concern deletion lists that leave an \
+    acyclic graph. Under SH and randomized SH, respectively, deterministic and bounded-error \
+    multitape algorithms cannot run in time 2^O((n + 1)^p) times polynomial \
+    encoding overhead, where n counts declared vertex entries. The clock includes seed \
+    preparation and holds on every seed. The native ratio 1 + 1/(3 · 2^78) admits every \
+    0 < p < 1, as does search at any smaller factor. At decision ratios 17/16 − ε/2 \
+    for 0 < ε < 1/8 and search factors below 17/16, the bound holds for every 0 < p < 1/d \
+    for a positive integer d depending on the decision ratio or search factor."
+
+register_result "sh-gap-directed-feedback-arc-set" where
+  title := "Directed Feedback Arc Set decision lower bounds"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Node Cover to Feedback Arc Set (vertex-splitting background)",
+      locator := "pp. 98 and 100" },
+    { paper := Hastad2001,
+      theorem := "Theorem 6.5 (perfect-completeness gap reduction background)",
+      locator := "§6, author PDF pp. 42–49" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.gapFeedbackArcSet_power_lower_bounds,
+    Cslib.Complexity.exists_gapFeedbackArcSet_power_lower_bounds
+  ]
+  scope := "The promise separates graphs made acyclic by deleting at most the input arc budget \
+    from graphs with minimum deletion size at least a specified ratio times the budget, with \
+    strict threshold separation. SH and randomized SH exclude deterministic and bounded-error \
+    multitape algorithms, respectively, in time 2^O((n + 1)^p) times polynomial encoding \
+    overhead, where n counts declared vertex entries. The clock includes seed preparation and \
+    holds on every seed. The native ratio 1 + 1/(3 · 2^78) admits every 0 < p < 1. At ratios \
+    17/16 − ε/2 for 0 < ε < 1/8, the bound holds for every 0 < p < 1/d for a positive integer \
+    d depending on ε."
 
 register_result "sh-gap-vertex-cover" where
   title := "Gap Vertex Cover vertex-count lower bounds under SH and randomized SH"

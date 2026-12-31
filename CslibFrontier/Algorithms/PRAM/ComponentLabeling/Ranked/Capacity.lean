@@ -113,6 +113,12 @@ theorem sort_workers (n m : ℕ) : 14 * Cole.padded (n + 2 * m) ≤ workers n m 
   change 14 * 2 ^ depth n m ≤ _
   omega
 
+theorem enough (hp : workers n m ≤ P) : 1 ≤ P ∧ n ≤ P ∧ m ≤ P := by
+  have le := (sort_workers n m).trans hp
+  have h : n + 2 * m ≤ Cole.padded (n + 2 * m) := Nat.le_pow_clog Nat.one_lt_two _
+  have pos : 0 < Cole.padded (n + 2 * m) := Nat.two_pow_pos _
+  omega
+
 theorem workers_le (n m : ℕ) : workers n m ≤ 30 * (n + m + 2) * logSize n m := by
   rw [workers, max_le_iff, Cole.bankSize_eq]
   constructor

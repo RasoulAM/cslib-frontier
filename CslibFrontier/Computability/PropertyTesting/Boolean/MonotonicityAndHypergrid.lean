@@ -7,9 +7,9 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.PCP.LocalTest.Repetition
 public import CslibFrontier.Computability.PropertyTesting.Monotonicity.Basic
 public import CslibFrontier.Computability.PropertyTesting.Monotonicity.EdgeTester
+public import CslibFrontier.Foundations.Data.LocalTest
 public import CslibFrontier.Init
 public import Mathlib.Data.Fin.VecNotation
 public import Mathlib.Data.Finset.Basic
@@ -60,6 +60,9 @@ import Mathlib.Tactic.Ring
   Domains*][FischerLehmanNewmanRaskhodnikovaRubinfeldSamorodnitsky2002]
 * [O. Goldreich, S. Goldwasser, E. Lehman, D. Ron, A. Samorodnitsky, *Testing
   monotonicity*][GoldreichGoldwasserLehmanRonSamorodnitsky2000]
+* Directly imports `CslibFrontier/Foundations/Data/LocalTest.lean` (Bolton Bailey, Samuel
+  Schlesinger) and `CslibFrontier/Foundations/Algebra/BigOperators/EraseTwo.lean` (Renfei Zhou,
+  Samuel Schlesinger).
 -/
 
 assert_not_exists Complex

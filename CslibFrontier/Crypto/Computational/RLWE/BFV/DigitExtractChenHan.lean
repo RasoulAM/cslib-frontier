@@ -12,27 +12,38 @@ public import CslibFrontier.Foundations.Data.Polynomial.ChenHan
 public import CslibFrontier.Init
 
 /-!
-# BFV Digit Extraction with Chen–Han Optimal Lifting Polynomials
+# BFV Digit Extraction with Chen-Han Lifting Polynomials
 
 Instantiates the generic BFV digit-extraction framework in
-`CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtract.lean` with the optimal-degree Chen–Han
+`CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtract.lean` with the falling-factorial Newton
 lowest-digit-retention polynomials `Cslib.ForMathlib.Polynomial.chenHanLiftPoly` from
-`CslibFrontier/Foundations/Data/Polynomial/ChenHan.lean` ([ChenHan2018]):
+`CslibFrontier/Foundations/Data/Polynomial/ChenHan.lean`, which realize the degree upper bound
+`(k - 1) * (p - 1) + 1` of [ChenHan2018], Section 3.2, Lemma 3 (EUROCRYPT 2018, LNCS 10820,
+pp. 315-337; Cryptology ePrint Archive, Report 2018/067) and are proved degree-minimal in
+`ChenHan.lean`:
 
 1. **Circuit and noise bound** (`bfvDigitExtractChenHan`, `bfvDigitExtractChenHanNoise`): iterates
    `r` digit-stripping steps using `chenHanLiftPoly p (e + j + 1)` for descending
-   `j = r - 1, …, 0` (precisions `e + r, …, e + 1`, optimal degrees `(e + j) * (p - 1) + 1`).
-2. **Correctness and improvement over Beigel–Tarui** (`bfvDigitExtractChenHan_phase_and_noise_le`,
-   `bfvDigitExtractChenHan_decrypt_eq`, `bfvDigitExtractChenHanNoise_le_beigelTarui`): establishes
-   exact decryption to `((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1` and proves that the computable
-   worst-case `ℓ_∞` noise bound never exceeds `bfvDigitExtractNoise` for any `p` and `e`.
+   `j = r - 1, …, 0` (precisions `e + r, …, e + 1`, degrees `(e + j) * (p - 1) + 1`).
+2. **Correctness and library-original comparison against Beigel-Tarui**
+   (`bfvDigitExtractChenHan_phase_and_noise_le`, `bfvDigitExtractChenHan_decrypt_eq`,
+   `bfvDigitExtractChenHanNoise_le_beigelTarui`): establishes exact decryption to
+   `((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1` and proves (library-original; not in [ChenHan2018], which
+   compares against S. Halevi and V. Shoup, *Bootstrapping for HElib*, EUROCRYPT 2015, LNCS 9056,
+   pp. 641-670, Cryptology ePrint Archive, Report 2014/873, Section 5.3, Corollary 5.5) that the
+   computable worst-case `ℓ_∞` noise bound never exceeds the [BeigelTarui1994]-based bound
+   `bfvDigitExtractNoise` for any `p` and `e`.
 
 ## Scope
 
 Deterministic algebraic and worst-case `ℓ_∞` noise bounds for constant plaintexts `u • 1` under
 `p ^ (e + r) ∣ q`, directly instantiating `bfvDigitExtractWith` and `bfvDigitExtractNoiseWith`
 without baby-step / giant-step evaluation, linear `CoeffToSlot` / `SlotToCoeff` layers, RNS
-variants, security reductions, or runtime certificates.
+variants, security reductions, or runtime certificates. Only the existence of lowest-digit-removal
+polynomials of degree at most `(k - 1) * (p - 1) + 1` and their use in prime-power digit extraction
+are from [ChenHan2018], Section 3.2, Lemma 3; the explicit falling-factorial Newton polynomial
+construction, degree minimality in `ChenHan.lean`, and noise comparison against
+`bfvDigitExtractNoise` are library-original.
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
@@ -40,7 +51,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractChenHan`: `r`-step BFV digit extraction instantiated with
   `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractChenHanNoise`: computable worst-case `ℓ_∞` noise bound at
-  the optimal degree `(k - 1) * (p - 1) + 1`.
+  degree `(k - 1) * (p - 1) + 1` (proved minimal in `ChenHan.lean`).
 
 ## Main results
 
@@ -49,14 +60,24 @@ No `CslibFrontierResults/` entry is claimed.
   bound for `bfvDigitExtractChenHan`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractChenHan_decrypt_eq`: decryption correctness when
   `2 * p ^ e * bfvDigitExtractChenHanNoise d q p e r P B_in < q`.
-* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractChenHanNoise_le_beigelTarui`:
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractChenHanNoise_le_beigelTarui`: library-original comparison
   `bfvDigitExtractChenHanNoise d q p e r P B_in ≤ bfvDigitExtractNoise d q p e r P B_in` for all
   `p e : ℕ`.
 
 ## References
 
+Background references only.
+
 * [H. Chen and K. Han, *Homomorphic Lower Digits Removal and Improved FHE
-  Bootstrapping*][ChenHan2018], EUROCRYPT 2018, LNCS 10820, pp. 315–337, Springer, 2018.
+  Bootstrapping*][ChenHan2018], EUROCRYPT 2018, LNCS 10820, pp. 315-337, Springer, 2018; Cryptology
+  ePrint Archive, Report 2018/067, Section 3.2, Lemma 3: existence of lowest-digit-removal
+  polynomials of degree at most `(k - 1) * (p - 1) + 1` and prime-power digit extraction (comparing
+  against S. Halevi and V. Shoup, *Bootstrapping for HElib*, EUROCRYPT 2015, LNCS 9056,
+  pp. 641-670, Cryptology ePrint Archive, Report 2014/873, Section 5.3, Corollary 5.5; no degree
+  lower bound or Beigel-Tarui comparison).
+* [R. Beigel and J. Tarui, *On ACC*][BeigelTarui1994], Computational Complexity 4(4), pp. 350-366,
+  1994: background for the baseline bound `bfvDigitExtractNoise` compared in
+  `bfvDigitExtractChenHanNoise_le_beigelTarui` (not cited in [ChenHan2018]).
 -/
 
 public section
@@ -65,20 +86,20 @@ namespace Cslib.Crypto.RLWE.BFV
 
 open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial
 
-/-- `r`-step iterative BFV digit extraction instantiated with the optimal-degree Chen–Han lifting
-polynomials `chenHanLiftPoly p`. -/
+/-- `r`-step iterative BFV digit extraction instantiated with the lifting polynomials
+`chenHanLiftPoly p` of degree at most `(k - 1) * (p - 1) + 1` at precision `p ^ k`. -/
 @[expose] noncomputable def bfvDigitExtractChenHan (d q p e : ℕ) :
     ℕ → (P : LeveledParams q) → KeySwitchKey d q P.ksLen → Ciphertext d q → Ciphertext d q :=
   bfvDigitExtractWith (chenHanLiftPoly p) d q p e
 
-/-- Zero-step Chen–Han BFV digit extraction is the identity on ciphertexts. -/
+/-- Zero-step Chen-Han BFV digit extraction is the identity on ciphertexts. -/
 @[simp] theorem bfvDigitExtractChenHan_zero (d q p e : ℕ) (P : LeveledParams q)
     (rlk : KeySwitchKey d q P.ksLen) (ct : Ciphertext d q) :
     bfvDigitExtractChenHan d q p e 0 P rlk ct = ct :=
   bfvDigitExtractWith_zero (chenHanLiftPoly p) d q p e P rlk ct
 
 /-- Computable worst-case `ℓ_∞` noise bound for `bfvDigitExtractChenHan`, composing `hornerNoise`
-at the optimal degree `(k - 1) * (p - 1) + 1` across `r` steps. -/
+at degree `(k - 1) * (p - 1) + 1` across `r` steps. -/
 @[expose] def bfvDigitExtractChenHanNoise (d q p e : ℕ) : ℕ → LeveledParams q → ℕ → ℕ :=
   bfvDigitExtractNoiseWith (fun k => (k - 1) * (p - 1) + 1) d q p e
 
@@ -127,8 +148,8 @@ theorem bfvDigitExtractChenHan_decrypt_eq {d q p e r u B_in : ℕ} (hp : p.Prime
     (fun ℓ _ => natDegree_chenHanLiftPoly_le p ℓ)
     P s rlk e_rlk hs hrlk he_rlk hdvd ct hin hdec
 
-/-- For all `p` and `e`, Chen–Han digit extraction achieves a worst-case `ℓ_∞` noise bound no
-larger than the Beigel–Tarui bound `bfvDigitExtractNoise`. -/
+/-- Library-original noise comparison: for all `p` and `e`, Chen-Han digit extraction achieves a
+worst-case `ℓ_∞` noise bound no larger than the Beigel-Tarui-based bound `bfvDigitExtractNoise`. -/
 theorem bfvDigitExtractChenHanNoise_le_beigelTarui {d q p e : ℕ} (r : ℕ)
     (P : LeveledParams q) (B_in : ℕ) :
     bfvDigitExtractChenHanNoise d q p e r P B_in ≤ bfvDigitExtractNoise d q p e r P B_in := by

@@ -271,7 +271,7 @@ def scan(gh: gr.GitHub, kinds: set[str], now: datetime, args) -> list[dict]:
         ready = [p for p in pulls if not p.get("draft")] if "changes" in kinds else []
         timelines = gr.parallel(lambda p: gh.timeline(p["number"]), drafts + ready, args.jobs)
         for pr, events in zip(drafts + ready, timelines):
-            items = gr.posts(pr, events, gh.can_write)
+            items = gr.posts(pr, events, gh.can_write, repo=gh.repo)
             notice = last_notice(items, marker)
             if pr.get("draft"):
                 author = (pr.get("user") or {}).get("login") or ""

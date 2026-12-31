@@ -80,6 +80,11 @@ variable [Fintype E] [DecidableEq V]
 @[expose] def cutCapacity (S : Finset V) : ℕ :=
   ∑ e ∈ Multidigraph.outArcs N.tail N.head S, N.cap e
 
+/-- Equivalently, sum over all arcs with zero contribution from arcs that do not leave `S`. -/
+theorem cutCapacity_eq_sum (S : Finset V) :
+    N.cutCapacity S = ∑ e, if N.tail e ∈ S ∧ N.head e ∉ S then N.cap e else 0 := by
+  rw [cutCapacity, Multidigraph.outArcs, Finset.sum_filter]
+
 /-- A capacity-bounded integral flow conserved at every intermediate vertex. -/
 structure Flow where
   /-- Flow amount on each indexed arc. -/

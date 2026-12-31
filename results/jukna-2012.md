@@ -6,17 +6,11 @@ Snapshot verified against `origin/main` commit `582296583b79fff0908c7c4756e19d84
 
 ## Coverage summary by kind
 
-| Kind | Total | Formalizable | Covered | Partial | Source issue | Not located | Not reusable | Covered % (of formalizable) | Covered % (of total) | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 14 | 14 | 5 | 1 | 0 | 8 | 0 | 35.7% | 35.7% | 0.0% |
-| Theorem | 256 | 256 | 62 | 12 | 0 | 182 | 0 | 24.2% | 24.2% | 0.0% |
-| Lemma | 310 | 152 | 39 | 8 | 0 | 105 | 158 | 25.7% | 12.6% | 51.0% |
-| Exercise | 230 | 171 | 9 | 0 | 0 | 162 | 59 | 5.3% | 3.9% | 25.7% |
-| **Total** | **810** | **593** | **115** | **21** | **0** | **457** | **217** | **19.4%** | **14.2%** | **26.8%** |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=jukna) · latest site build
 
 ### Rationale for non-reusable items
 
-Of the 810 numbered items in `bool-V7.pdf`, **217 (26.8%)** are classified as **Not reusable** and excluded from the formalizable denominator (593 items):
+Items marked **Not reusable** are excluded from the formalizable denominator.
 
 1. **Unsolved Research Problems and Conjectures (43 items):** Open `Research Problem` entries (in-text and exercise-labeled, excluding the 2 sensitivity problems `14.5` and `14.16` resolved by Huang 2019 which are formalized and counted as **Covered**) plus 4 named conjectures (`4.19` Log-Rank, `4.20` Nisan–Wigderson monochromatic rectangle, `4.21` Positive Rank, `4.27` Chromatic Number). Unsolved conjectures are not formalizable theorems.
 2. **Expository remarks (61 items) and illustrative examples (25 items):** Numbered `Remark` and `Example` environments sharing the main theorem counter in `bool-V7.pdf` (literature notes, informal commentary, and fixed small examples such as `Maj₃` in Example 14.35 or the 2-variable triangle trick in Example 19.1) do not state reusable library theorems.

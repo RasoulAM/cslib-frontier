@@ -45,25 +45,18 @@ Note on pagination: `ch0_1_2.pdf` is a February 25, 2015 author recompile (first
 
 ## Summary by Kind (Verified Chapters Only: Chs. 0, 1, 2, 3, 5, 6, 7, 13)
 
-| Kind | Total | Formalizable | Covered (direct+corrected) | Partial | Source issue | Not located | Not reusable | Covered / Formalizable | Covered / Total | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 35 | 32 | 23 (23+0) | 5 | 0 | 4 | 3 | 71.9% | 65.7% | 8.6% |
-| Theorem | 66 | 64 | 23 (23+0) | 17 | 0 | 24 | 2 | 35.9% | 34.8% | 3.0% |
-| Lemma | 34 | 25 | 7 (7+0) | 5 | 0 | 13 | 9 | 28.0% | 20.6% | 26.5% |
-| Exercise | 50 | 35 | 6 (6+0) | 9 | 0 | 20 | 15 | 17.1% | 12.0% | 30.0% |
-| **All (verified chapters)** | 185 | 156 | 59 (59+0) | 36 | 0 | 61 | 29 | 37.8% | 31.9% | 15.7% |
+[Coverage for the verified chapters](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=immerman) · latest site build
 
-- **Overall formalizable coverage (verified chapters):** **59 / 156 (37.8%)** covered
-  (36 partial, 61 not located), or **59 / 185 (31.9%)**
-  of all 185 audited items across Chapters 0, 1, 2, 3, 5, 6, 7, and 13.
 - **Strongest coverage areas (within verified chapters):** Chapter 1 (FO semantics, ordering proviso, binary addition, Bit Sum Lemma, FO query composition, lexicographic tuple `0/1/max/SUC/BIT`, Büchi and McNaughton–Papert),
   Chapter 2 (structure encoding, complexity classes, space hierarchy, reductions, SAT/CLIQUE, alternation `AP = PSPACE` / `APSPACE = EXP`, Savitch, CVP/TQBF),
   Chapter 3 (`FO ⊆ L`, dual query pullback, FO-reduction logspace closure, and `REACH` NL-completeness under FO reductions),
   Chapter 6 (`k`-pebble game characterization Theorem 6.10, EF methodology, Gaifman/Hanf locality, acyclicity, zero-one law for `L^k`, `EVEN` quantifier-rank bound),
   Chapter 7 (Fagin's theorem `NP = SO∃`, `P ⊆ SO∃-Horn`, and first-order / quantifier-free projection NP-completeness of `SAT`, `3-SAT`, and `3-COLOR`),
   and Chapter 13 (`PARITY ∉ FO`, Håstad's Switching Lemma, restriction-shallowness parity lower bounds, and Cai–Fürer–Immerman twist/pebble results).
-- **Rationale for `Not reusable` (29 / 185 = 15.7%):**
-  Unlike books that number only definitions and theorems, Immerman shares a single chapter counter across Examples, Remarks, Meta-Propositions, Frameworks, Provisos, Exercises, and Open Problems. Excluding pure Figures, Tables, and display Equations leaves 185 numbered items, of which 29 (15.7%) are explicitly classified as `Not reusable` across five transparent categories:
+- **Rationale for `Not reusable`**
+  Immerman shares a chapter counter across Examples, Remarks, Meta-Propositions, Frameworks,
+  Provisos, Exercises and Open Problems. The audit skips pure Figures, Tables and display Equations.
+  The following categories are excluded from the formalizable denominator.
   1. **Toy worked examples & prose remarks (11 items):** Illustrative examples on fixed small structures or genealogical databases (`Example 1.2`, `1.4`, `1.6`, `1.27`, `6.8`, `Prop. 6.7`) and informal commentary remarks (`Remark 3.6`, `5.7`, `5.13`, plus `Framework 3.12` and `Meta-Proposition 3.11`, which state an informal cross-chapter proof blueprint).
   2. **Redundant proof-completion exercises (4 items):** Exercises whose statement is purely "Prove Proposition/Theorem/Observation X.Y" (`Ex. 1.23`, `1.30`, `7.24`, `13.33`) for an item already audited in the same chapter, avoiding double-counting.
   3. **Routine syntax/formula-writing drills (9 items):** Introductory exercises writing ad-hoc formulas or evaluating one small example (`Ex. 1.5`, `1.8`, `1.29`, `3.4`, `6.46`, `7.3`, `7.4`, `7.5`) plus local syntactic shorthand (`Def. 1.16` boolean variables).

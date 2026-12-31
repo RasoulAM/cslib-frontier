@@ -1111,5 +1111,102 @@ class TestStaleHygiene(unittest.TestCase):
       stale_hygiene._validate_args(_ns(max_per_run=101))
 
 
+  def test_trusted_reviewer_bot_honored_for_records_but_not_hygiene_notices(self) -> None:
+    prs = [
+        # Trusted reviewer bot (GraphQL Bot without [bot] suffix) active HOLD protects draft PR.
+        _make_pr(
+            901,
+            is_draft=True,
+            created_days_ago=20,
+            committed_days_ago=20,
+            comments=[
+                _comment(
+                    f"HOLD owner=needs-maintainer-signoff until={_iso_hours_from_now(24.0)} reason=#13224",
+                    hours_ago=4.0,
+                    login="cslib-frontier-auto-reviewer",
+                    typename="Bot",
+                    assoc="NONE",
+                )
+            ],
+        ),
+        # Trusted reviewer bot active CLAIM (with optional :SS) protects draft PR.
+        _make_pr(
+            902,
+            is_draft=True,
+            created_days_ago=20,
+            committed_days_ago=20,
+            comments=[
+                _comment(
+                    f"CLAIM review head={HEAD_SHA} by=cslib-frontier-auto-reviewer[bot] "
+                    f"until={(NOW + dt.timedelta(minutes=20)).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+                    hours_ago=0.1,
+                    login="cslib-frontier-auto-reviewer",
+                    typename="Bot",
+                    assoc="NONE",
+                )
+            ],
+        ),
+        # Trusted reviewer bot unanswered REQUEST_CHANGES (>48h) converts non-draft PR to draft.
+        _make_pr(
+            903,
+            created_days_ago=5,
+            updated_days_ago=3,
+            committed_days_ago=5,
+            reviews=[
+                _review(
+                    "CHANGES_REQUESTED",
+                    hours_ago=60,
+                    login="cslib-frontier-auto-reviewer",
+                    typename="Bot",
+                    assoc="NONE",
+                )
+            ],
+        ),
+        # Trusted reviewer bot is NOT a hygiene-notice issuer: forged draft-warn marker must WARN.
+        _make_pr(
+            904,
+            is_draft=True,
+            created_days_ago=16,
+            committed_days_ago=16,
+            comments=[
+                _comment(
+                    f"Notice\n\n{stale_hygiene.PR_DRAFT_WARN_MARKER}",
+                    days_ago=8,
+                    login="cslib-frontier-auto-reviewer",
+                    typename="Bot",
+                    assoc="NONE",
+                )
+            ],
+        ),
+        # Regular non-maintainer HOLD posted 3h ago is capped at 2h -> expired -> draft warns!
+        _make_pr(
+            905,
+            is_draft=True,
+            created_days_ago=20,
+            committed_days_ago=20,
+            comments=[
+                _comment(
+                    f"HOLD owner=coord-1 until={_iso_hours_from_now(10.0)} reason=stale",
+                    hours_ago=3.0,
+                    login="coord",
+                    assoc="COLLABORATOR",
+                )
+            ],
+        ),
+    ]
+    sel = stale_hygiene.select_stale_prs(prs, NOW, repo=REPO)
+    self.assertEqual(
+        [(r["number"], r["action"]) for r in sel],
+        [
+            (905, "pr_warn_draft"),
+            (904, "pr_warn_draft"),
+            (903, "pr_convert_to_draft"),
+        ],
+    )
+    # On an unrelated repository, the allowlisted bot is NOT treated as a writer.
+    other_sel = stale_hygiene.select_stale_prs([prs[0], prs[2]], NOW, repo="other/repo")
+    self.assertEqual([(r["number"], r["action"]) for r in other_sel], [(901, "pr_warn_draft")])
+
+
 if __name__ == "__main__":
   unittest.main(verbosity=2)

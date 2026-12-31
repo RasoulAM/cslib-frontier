@@ -139,19 +139,22 @@ variable {Var Base F : Type*} [DecidableEq Var] {Δ : List (Ty (Base ⊕ F))} {t
   {scope : List (Fin n)} {r : Fin n} {rule : WriteRule} {src : ResolvedLayout rows scope r t}
 
 /-- Span with `d + 1` iterations and one final publication, measured at size `S`. -/
-@[expose] def span (a b d S : ℕ) : ℕ :=
+@[expose] def span (a b d S : ℕ) (logPower : ℕ := 2) : ℕ :=
   let L := Nat.clog 2 (S + 2)
-  (d + 1) * (a * L ^ 2) + b * L
+  (d + 1) * (a * L ^ logPower) + b * L
 
-private theorem span_le (a b d : ℕ) (h : n ≤ S) : span a b d n ≤ span a b d S := by
+variable {logPower : ℕ}
+
+private theorem span_le (a b d : ℕ) (h : n ≤ S) :
+    span a b d n logPower ≤ span a b d S logPower := by
   have le := Nat.clog_mono_right 2 (Nat.add_le_add_right h 2)
   exact Nat.add_le_add
-    (Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (Nat.pow_le_pow_left le 2)))
+    (Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (Nat.pow_le_pow_left le logPower)))
     (Nat.mul_le_mul_left _ le)
 
 /-- Concrete resource and readback guarantees. Every encoding has a single
 execution witnessing the decision, costs and, on success, joint principality. -/
-structure Infers (ctx : ContextLayout src names Δ) (solver : OpenSolver rule n M P w)
+structure Infers (ctx : ContextLayout src names Δ) (solver : OpenSolver rule n M P w logPower)
     (S a b lanes shared live width : ℕ) : Prop where
   /-- Processor count. -/
   workers : P ≤ lanes * (S + 1)
@@ -165,11 +168,11 @@ structure Infers (ctx : ContextLayout src names Δ) (solver : OpenSolver rule n 
   acceptance gives the tighter depth bound and principal readback. -/
   run : ∀ input : Memory M w, solver.binary.layout.compiler.Encodes input rows →
     ∃ out, (solver.program ctx.fit).run rule input = some out ∧
-      out.usage.time ≤ span a b (3 * n) S ∧ out.usage.work ≤ P * out.usage.time ∧
+      out.usage.time ≤ span a b (3 * n) S logPower ∧ out.usage.work ≤ P * out.usage.time ∧
       out.usage.liveWords ≤ live * (S + 1) ∧
       (PinCheck.Accepts solver.buffer out.memory ↔ openPrincipalDepth Δ t < ⊤) ∧
       ∀ D : ℕ, openPrincipalDepth Δ t = D →
-        out.usage.time ≤ span a b D S ∧
+        out.usage.time ≤ span a b D S logPower ∧
         AtomCheck.Result solver.binary.layout ctx.fit solver.buffer Base rows out.memory (D + 1) ∧
         ∃ (labels : Fin (3 * n) → Fin (3 * n))
           (dag : WellFounded (AtomCheck.returned solver.binary.layout Base out.memory).Child),
@@ -177,8 +180,10 @@ structure Infers (ctx : ContextLayout src names Δ) (solver : OpenSolver rule n 
           solver.binary.layout.finish.round.graph.components.ReadsFlatLabels out.memory labels ∧
           IsPrincipalAssignment Δ t (scope.map (ty ∘ ScopedRow.binderPort)) (ty ∘ src.ports)
 
-private theorem measured (ctx : ContextLayout src names Δ)
-    (solver : OpenSolver rule n M P w) {lanes shared live width : ℕ}
+/-- Lift the solver's physical bounds to any upper bound on the input size.
+The factors may depend on that size. -/
+theorem measured (ctx : ContextLayout src names Δ)
+    (solver : OpenSolver rule n M P w logPower) {lanes shared live width : ℕ}
     (size : n ≤ S) (p : P ≤ lanes * (n + 1)) (m : M ≤ shared * (n + 1))
     (space : M + max solver.binary.spaceFactor 48 * (n + 1) ≤ live * (n + 1))
     (bits : w ≤ width) :

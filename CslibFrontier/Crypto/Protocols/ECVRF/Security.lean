@@ -8,16 +8,21 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Crypto.Computational.DiffieHellman.WithKey.ControlConcrete
 public import CslibFrontier.Crypto.Primitives.Curves.Ed25519
 public import CslibFrontier.Crypto.Protocols.DLEQVRF.Security
-import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Extension
+import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
+import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Crypto.Protocols.EdDSABUFF.Taxonomy
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Foundations.GroupTheory.CofactorTorsion
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
+import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
@@ -48,17 +53,35 @@ order `q = ell25519`), connecting directly to `Cslib.Crypto.Protocols.DLEQVRF` a
    * `ecvrf_maliciousKey_uniqueness_rom_le`: `≤ (Qro + 2) / |C|` for arbitrary malicious keys `Y`;
    * `ecvrf_ed25519_maliciousKey_uniqueness_rom_le`: concrete instantiation on `Ed25519Point`
      (`h = 8`, `q = ell25519`, `|C| = 2 ^ 128`).
-3. **Certified Uniform Strict-PPT Pseudorandomness under `PrimeOrderGroupFamily.DDH`**:
+3. **Concrete Finite-Control and Asymptotic DDH Pseudorandomness, Sharpness, and Fixed-Curve
+   Scope**:
    `ecvrfRealWordGame` and `ecvrfRandomWordGame` model single-challenge, random-input, non-adaptive
    programmable-ROM pseudorandomness for cofactor-cleared ECVRF over any `PrimeOrderGroupFamily`
    with cofactor `h`, where `ecvrfRandomWordGame` draws the ideal pre-output `outputExp • g`
-   directly without multiplying by `h`. Under `∀ d ∈ (setup n).support, Nat.Coprime h (F.order d)`,
-   `ecvrfToDLEQVRF` and `ecvrfToDDH` (`isPPT_ecvrfToDDH`) give concrete bound
-   `≤ ddhAdvantage + 7 * expected_inv_order + 9 / 2 ^ n`
-   (`advantage_ecvrfRealWordGame_randomWordGame_le`) and asymptotic
-   pseudorandomness under `PrimeOrderGroupFamily.DDH`
-   (`ecvrfWord_singleChallenge_pseudorandom_of_ddh`), plus uniformity of the cofactor-cleared
-   random output (`cofactor_smul_uniform_eq`).
+   directly without multiplying by `h`. Under `∀ d ∈ (setup n).support, Nat.Coprime h (F.order d)`:
+   * **Concrete single-parameter bound and finite-control `WithinDDHControl` bridge:**
+     `ecvrfToDLEQVRF` and `ecvrfToDDH` (`isPPT_ecvrfToDDH`, `exists_controlProfile_ecvrfToDDH`)
+     give the concrete single-parameter bound
+     `ecvrfConcreteError n expected_inv_order ddhAdvantage` (defined as
+     `ddhAdvantage + 7 * expected_inv_order + 9 / 2 ^ n`,
+     `advantage_ecvrfRealWordGame_randomWordGame_le`, `ecvrfConcreteError_mono`,
+     `ecvrfConcreteError_lt_one`), which applies directly to fixed standardized curves such as
+     NIST P-256 and `ristretto255` with non-trivial `< 1` bounds, plus uniformity of the
+     cofactor-cleared random output (`cofactor_smul_uniform_eq`).
+   * **Growing-order asymptotic recovery:** `ecvrfWord_singleChallenge_pseudorandom_of_ddh` and
+     `ecvrfWord_singleChallenge_pseudorandom_of_ddhControlWithin` establish asymptotic
+     `Game.Indistinguishable` under `PrimeOrderGroupFamily.DDH` (or negligible finite-control
+     `WithinDDHControl` bounds) on families with growing prime order.
+   * **Inverse-order sharpness and fixed-curve asymptotic impossibility:**
+     `ecvrfZeroGammaDistinguisher` (`isOraclePPT_ecvrfZeroGammaDistinguisher`,
+     `isQueryBounded_ecvrfZeroGammaDistinguisher`) achieves advantage at least
+     `(∑' d, setup n d * (F.order d)⁻¹).toNNReal` for every `h`, `setup`, `chalLen`, and `n`
+     (`expected_inv_order_le_advantage_ecvrfZeroGammaDistinguisher`), refuting any concrete
+     `Game.IndistinguishableWithin` bound below that floor
+     (`not_ecvrfWord_indistinguishableWithin_of_lt_expected_inv_order`) and proving that both
+     `F.DDH setup` and asymptotic `Game.Indistinguishable` fail whenever group orders are
+     frequently bounded above (`not_ecvrfWord_pseudorandom_of_order_le`, in particular on every
+     fixed single-curve family such as NIST P-256 and `ristretto255`).
 
 ## Main definitions
 
@@ -73,8 +96,11 @@ order `q = ell25519`), connecting directly to `Cslib.Crypto.Protocols.DLEQVRF` a
 * `Cslib.Crypto.Protocols.ECVRF.ECVRFChallenge`, `Cslib.Crypto.Protocols.ECVRF.encECVRFChallenge`,
   `Cslib.Crypto.Protocols.ECVRF.ecvrfRealWordGame`,
   `Cslib.Crypto.Protocols.ECVRF.ecvrfRandomWordGame`,
-  `Cslib.Crypto.Protocols.ECVRF.ecvrfToDLEQVRF`, `Cslib.Crypto.Protocols.ECVRF.ecvrfToDDH`:
-  cofactor-cleared word-level ECVRF games and certified uniform strict-PPT DDH reduction.
+  `Cslib.Crypto.Protocols.ECVRF.ecvrfToDLEQVRF`, `Cslib.Crypto.Protocols.ECVRF.ecvrfToDDH`,
+  `Cslib.Crypto.Protocols.ECVRF.ecvrfConcreteError`,
+  `Cslib.Crypto.Protocols.ECVRF.ecvrfZeroGammaDistinguisher`:
+  cofactor-cleared word-level ECVRF games, certified uniform strict-PPT DDH reduction, concrete
+  error surface, and zero-query inverse-order sharpness distinguisher.
 
 ## Main results
 
@@ -88,9 +114,21 @@ order `q = ell25519`), connecting directly to `Cslib.Crypto.Protocols.DLEQVRF` a
   cofactor-cleared ROM uniqueness bounds.
 * `Cslib.Crypto.Protocols.ECVRF.isOraclePPT_ecvrfToDLEQVRF`,
   `Cslib.Crypto.Protocols.ECVRF.isPPT_ecvrfToDDH`,
+  `Cslib.Crypto.Protocols.ECVRF.exists_controlProfile_ecvrfToDDH`,
+  `Cslib.Crypto.Protocols.ECVRF.ecvrfConcreteError_mono`,
+  `Cslib.Crypto.Protocols.ECVRF.ecvrfConcreteError_lt_one`,
   `Cslib.Crypto.Protocols.ECVRF.advantage_ecvrfRealWordGame_randomWordGame_le`,
-  `Cslib.Crypto.Protocols.ECVRF.ecvrfWord_singleChallenge_pseudorandom_of_ddh`: certified uniform
-  strict-PPT DDH pseudorandomness for cofactor-cleared word-level ECVRF.
+  `Cslib.Crypto.Protocols.ECVRF.ecvrfWord_singleChallenge_pseudorandom_of_ddh`,
+  `Cslib.Crypto.Protocols.ECVRF.ecvrfWord_singleChallenge_pseudorandom_of_ddhControlWithin`:
+  concrete single-parameter, finite-control `WithinDDHControl`, and growing-order asymptotic
+  uniform strict-PPT DDH pseudorandomness for cofactor-cleared word-level ECVRF.
+* `Cslib.Crypto.Protocols.ECVRF.isOraclePPT_ecvrfZeroGammaDistinguisher`,
+  `Cslib.Crypto.Protocols.ECVRF.isQueryBounded_ecvrfZeroGammaDistinguisher`,
+  `Cslib.Crypto.Protocols.ECVRF.expected_inv_order_le_advantage_ecvrfZeroGammaDistinguisher`,
+  `Cslib.Crypto.Protocols.ECVRF.not_ecvrfWord_indistinguishableWithin_of_lt_expected_inv_order`,
+  `Cslib.Crypto.Protocols.ECVRF.not_ecvrfWord_pseudorandom_of_order_le`: zero-query inverse-order
+  sharpness lower bound and fixed-curve asymptotic impossibility for both `DDH` and ECVRF
+  pseudorandomness.
 
 ## References
 
@@ -105,7 +143,8 @@ public section
 namespace Cslib.Crypto.Protocols.ECVRF
 
 open Cslib Cslib.Crypto Cslib.Crypto.Ed25519 Cslib.Crypto.Protocols.EdDSABUFF
-open Cslib.Crypto.Protocols.DLEQVRF Cslib.Probability Turing.MultiTapeTM
+open Cslib.Crypto.Protocols.DLEQVRF Cslib.Probability Cslib.Probability.ControlTime
+open Turing.MultiTapeTM
 open scoped ENNReal NNReal
 
 /-! ### 1. Cofactor Groups and `Ed25519` Instantiation -/
@@ -820,11 +859,58 @@ private theorem advantage_ecvrfRandomWordGame_dleqVRFRandomWordGame_le
       simp only [k, ecvrfSimBranch, ecvrfToDLEQVRF, dleqToECVRFChallengeWord_enc,
         dleqToECVRFChallenge])
 
+/-- Concrete single-challenge ECVRF pseudorandomness error surface:
+`ddhAdv + 7 * invOrder + 9 / 2 ^ n`. -/
+@[expose] noncomputable def ecvrfConcreteError (n : ℕ) (invOrder ddhAdv : ℝ≥0) : ℝ≥0 :=
+  ddhAdv + 7 * invOrder + 9 / 2 ^ n
+
+/-- Monotonicity of `ecvrfConcreteError` in the expected inverse group order and DDH advantage. -/
+theorem ecvrfConcreteError_mono {n : ℕ} {inv₁ inv₂ ddh₁ ddh₂ : ℝ≥0}
+    (hinv : inv₁ ≤ inv₂) (hddh : ddh₁ ≤ ddh₂) :
+    ecvrfConcreteError n inv₁ ddh₁ ≤ ecvrfConcreteError n inv₂ ddh₂ := by
+  dsimp only [ecvrfConcreteError]
+  gcongr
+
+/-- Concrete `< 1` parameter-regime certificate for `ecvrfConcreteError`: whenever `36 ≤ 2 ^ n`
+(i.e. `6 ≤ n`, giving `9 / 2 ^ n ≤ 1 / 4`), `28 * invOrder ≤ 1` (giving `7 * invOrder ≤ 1 / 4`),
+and `2 * ddhAdv < 1`, the concrete single-challenge ECVRF advantage bound is strictly below `1`.
+Applies directly to fixed standardized curves such as NIST P-256 and `ristretto255`. -/
+theorem ecvrfConcreteError_lt_one {n : ℕ} {invOrder ddhAdv : ℝ≥0}
+    (hn : 36 ≤ 2 ^ n) (hord : 28 * invOrder ≤ 1) (hddh : 2 * ddhAdv < 1) :
+    ecvrfConcreteError n invOrder ddhAdv < 1 := by
+  rw [← NNReal.coe_lt_coe]
+  dsimp only [ecvrfConcreteError]
+  have h1 : (9 : ℝ) / (2 : ℝ) ^ n ≤ 1 / 4 := by
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    exact_mod_cast (by omega : 9 * 4 ≤ 1 * 2 ^ n)
+  have h2 : (7 : ℝ) * (invOrder : ℝ) ≤ 1 / 4 := by
+    cast_linarith [hord]
+  have h3 : (ddhAdv : ℝ) < 1 / 2 := by
+    cast_linarith [hddh]
+  simp only [NNReal.coe_add, NNReal.coe_div, NNReal.coe_mul, NNReal.coe_pow, NNReal.coe_ofNat,
+    NNReal.coe_one]
+  linarith
+
+/-- Finite-control `ControlProfile` extraction for `ecvrfToDDH F h chalLen A`: every uniform
+strict oracle-PPT distinguisher `A` and unary-polytime `chalLen` yield a polynomially bounded
+`ControlProfile` `B` witnessing `F.WithinDDHControl n B (ecvrfToDDH F h chalLen A)` at every `n`.
+Combined with `advantage_ecvrfRealWordGame_randomWordGame_le` and `ecvrfConcreteError_lt_one`,
+this transfers any concrete finite-control `WithinDDHControl` bound on a fixed curve (such as
+NIST P-256 or `ristretto255`) directly to `ecvrfRealWordGame` vs. `ecvrfRandomWordGame`. -/
+theorem exists_controlProfile_ecvrfToDDH {F : PrimeOrderGroupFamily} (h : ℕ) {chalLen : ℕ → ℕ}
+    (hchal : ComputableInPolyTime chalLen encUnary encUnary)
+    {A : OracleDistinguisher} (hA : IsOraclePPT encBool A) :
+    ∃ B : ControlProfile, PolynomiallyBounded B.profile ∧
+      ∀ n : ℕ, F.WithinDDHControl n B (ecvrfToDDH F h chalLen A) :=
+  exists_withinControlProfile_of_isPPTOn (isPPT_ecvrfToDDH h hchal hA)
+
 /-- **Concrete single-challenge, random-input, non-adaptive programmable-ROM ECVRF pseudorandomness
-bound under DDH**: whenever `Nat.Coprime h (F.order d)` holds on `(setup n).support`, for every
-`OracleDistinguisher` `A`, its advantage between `ecvrfRealWordGame` and `ecvrfRandomWordGame` is
-at most the DDH advantage of the certified reduction `ecvrfToDDH F h chalLen A` plus
-`7 * expected_inv_order + 9 / 2 ^ n`. -/
+bound under DDH**: applies unconditionally to EVERY `PrimeOrderGroupFamily` and EVERY `setup`
+(including fixed single-curve families such as NIST P-256 and `ristretto255`). Whenever
+`Nat.Coprime h (F.order d)` holds on `(setup n).support`, for every `OracleDistinguisher` `A`, its
+advantage between `ecvrfRealWordGame` and `ecvrfRandomWordGame` is at most
+`ecvrfConcreteError n expected_inv_order ddhAdv`, where `ddhAdv` is the DDH advantage of the
+certified reduction `ecvrfToDDH F h chalLen A`. -/
 theorem advantage_ecvrfRealWordGame_randomWordGame_le (F : PrimeOrderGroupFamily) (h : ℕ)
     {setup : ℕ → PMF F.Desc} (chalLen : ℕ → ℕ) (A : OracleDistinguisher) (n : ℕ)
     (hcop : ∀ d ∈ (setup n).support, Nat.Coprime h (F.order d)) :
@@ -873,7 +959,13 @@ DDH** (scoped identically to `DLEQVRF.dleqVRFWord_singleChallenge_pseudorandom_o
 random group input with no evaluation oracle on other inputs, no pre-challenge random-oracle
 queries, and no input-to-group hash): whenever `Nat.Coprime h (F.order d)` holds across `(setup n)`,
 `F.DDH setup` holds, and `chalLen` is unary-polytime, every uniform strict oracle-PPT distinguisher
-`A` has negligible advantage between `ecvrfRealWordGame F h` and `ecvrfRandomWordGame F h`. -/
+`A` has negligible advantage between `ecvrfRealWordGame F h` and `ecvrfRandomWordGame F h`.
+
+**Asymptotic scope:** Both `F.DDH setup` and asymptotic `Game.Indistinguishable` require negligible
+expected inverse group order and are provably `False` on every fixed single-curve family such as
+NIST P-256 and `ristretto255` (see `not_ecvrfWord_pseudorandom_of_order_le`). On fixed concrete
+curves, use the concrete single-parameter bound `advantage_ecvrfRealWordGame_randomWordGame_le`
+together with `ecvrfConcreteError_lt_one` and `exists_controlProfile_ecvrfToDDH`. -/
 theorem ecvrfWord_singleChallenge_pseudorandom_of_ddh {F : PrimeOrderGroupFamily} (h : ℕ)
     {setup : ℕ → PMF F.Desc} {chalLen : ℕ → ℕ}
     (hcop : ∀ n, ∀ d ∈ (setup n).support, Nat.Coprime h (F.order d))
@@ -885,6 +977,182 @@ theorem ecvrfWord_singleChallenge_pseudorandom_of_ddh {F : PrimeOrderGroupFamily
   have hord := hDDH.negligible_expected_inv_order
   negligible using fun n =>
     advantage_ecvrfRealWordGame_randomWordGame_le F h chalLen A n (hcop n)
+
+/-- **Asymptotic single-challenge, random-input, non-adaptive programmable-ROM ECVRF
+pseudorandomness from finite-control `WithinDDHControl`**: recovers
+`ecvrfWord_singleChallenge_pseudorandom_of_ddh` on growing-order families whenever concrete
+`εDDH` is negligible along every polynomially bounded `ControlProfile`. -/
+theorem ecvrfWord_singleChallenge_pseudorandom_of_ddhControlWithin {F : PrimeOrderGroupFamily}
+    (h : ℕ) {setup : ℕ → PMF F.Desc} {chalLen : ℕ → ℕ} {εDDH : ℕ → ControlProfile → ℝ≥0}
+    (hcop : ∀ n, ∀ d ∈ (setup n).support, Nat.Coprime h (F.order d))
+    (hDDH : Game.IndistinguishableWithin (F.ddhRealGame setup) (F.ddhRandomGame setup)
+      (PrimeOrderGroupFamily.WithinDDHControl F) εDDH)
+    (hneg : ∀ B : ControlProfile, PolynomiallyBounded B.profile → Negligible fun n => εDDH n B)
+    (hchal : ComputableInPolyTime chalLen encUnary encUnary) :
+    Game.Indistinguishable (ecvrfRealWordGame F h setup chalLen)
+      (ecvrfRandomWordGame F h setup chalLen) (IsOraclePPT encBool) :=
+  ecvrfWord_singleChallenge_pseudorandom_of_ddh h hcop
+    (PrimeOrderGroupFamily.ddh_of_controlWithin hDDH hneg) hchal
+
+/-! ### 4. Inverse-Order Sharpness and Fixed-Curve Asymptotic Impossibility -/
+
+private theorem computableInPolyTime_isZeroGamma (F : PrimeOrderGroupFamily) :
+    ComputableInPolyTime
+      (fun ch : ECVRFChallenge F => decide (ch.gamma = F.encode ch.groupParameters 0))
+      (encECVRFChallenge F) encBool :=
+  ComputableInPolyTime.decide_eq' (by fun_prop)
+    (PrimeOrderGroupFamily.computableInPolyTime_encode_zero (by fun_prop))
+
+/-- Zero-query uniform strict oracle-PPT word distinguisher for `ECVRFChallenge F` testing
+whether the raw VRF proof point `gamma` encodes the group identity `0`. In `ecvrfRealWordGame`,
+both secret key and challenge input are nonzero (`sampleNonzeroExp`), so `gamma` is never `0`;
+in `ecvrfRandomWordGame`, `outputExp = 0` occurs with probability at least `(F.order d)⁻¹` and
+forces `gamma = 0` for every cofactor `h`. -/
+noncomputable def ecvrfZeroGammaDistinguisher (F : PrimeOrderGroupFamily) : OracleDistinguisher :=
+  let g := Classical.choose (computableInPolyTime_isZeroGamma F).exists_bool_extension
+  fun _ w => pure (g w)
+
+/-- `ecvrfZeroGammaDistinguisher F` is uniform strict oracle-PPT. -/
+theorem isOraclePPT_ecvrfZeroGammaDistinguisher (F : PrimeOrderGroupFamily) :
+    IsOraclePPT encBool (ecvrfZeroGammaDistinguisher F) :=
+  ((Classical.choose_spec (computableInPolyTime_isZeroGamma F).exists_bool_extension).1.comp
+    (.snd encUnary encBits)).isOraclePPTOn
+
+/-- `ecvrfZeroGammaDistinguisher F` makes zero random-oracle queries on every input. -/
+theorem isQueryBounded_ecvrfZeroGammaDistinguisher (F : PrimeOrderGroupFamily)
+    (n : ℕ) (challengeWord : List Bool) :
+    (ecvrfZeroGammaDistinguisher F n challengeWord).IsQueryBounded 0 :=
+  OracleComp.IsCostBounded.pure _ 0
+
+private lemma ecvrfZeroGammaDistinguisher_enc (F : PrimeOrderGroupFamily) (n : ℕ)
+    (d : F.Desc) (pk input gamma cofactorOutput : List Bool) (proof : DLEQVRFProof) :
+    ecvrfZeroGammaDistinguisher F n
+        (encECVRFChallenge F ⟨d, pk, input, gamma, cofactorOutput, proof⟩) =
+      pure (decide (gamma = F.encode d 0)) := by
+  dsimp only [ecvrfZeroGammaDistinguisher]
+  rw [(Classical.choose_spec (computableInPolyTime_isZeroGamma F).exists_bool_extension).2]
+
+private lemma ecvrfRealWordGame_zeroGamma_inner (F : PrimeOrderGroupFamily) (h : ℕ)
+    (chalLen : ℕ → ℕ) (n : ℕ) (d : F.Desc) :
+    ecvrfRealWordGame F h (fun _ => PMF.pure d) chalLen (ecvrfZeroGammaDistinguisher F) n =
+      PMF.pure false := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  have hsmul0 {z : ZMod (F.order d)} (hz : z ≠ 0) : z • F.generator d ≠ 0 := by
+    simpa only [zero_smul] using (F.smul_generator_injective d).ne hz
+  simp only [ecvrfRealWordGame, Game.withSetup, dleqVRFKeyGen, ProbComp.eval_bind,
+    ProbComp.eval_pure, pmf_norm]
+  refine (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false)
+    fun sk hsk => ?_).trans (PMF.bind_const _ _)
+  refine (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false)
+    fun b hb => ?_).trans (PMF.bind_const _ _)
+  obtain ⟨hsk1, hsklt⟩ := F.mem_support_sampleNonzeroExp n d hsk
+  have hskZ := F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hsk
+  have hbZ := F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hb
+  have hguard : ((sk % F.order d == 0) ||
+      (F.encode d ((b : ZMod (F.order d)) • F.generator d) == F.encode d 0)) = false := by
+    simp [Nat.mod_eq_of_lt hsklt, show sk ≠ 0 by omega, (F.encode_injective d).ne (hsmul0 hbZ)]
+  simp only [dleqVRFEval, hguard, Bool.false_eq_true, ↓reduceIte,
+    ecvrfZeroGammaDistinguisher_enc, ProbComp.eval_bind, ProbComp.eval_pure,
+    ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, ProbOracleComp.runState_map,
+    ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
+    StateT.run_lift, StateT.run_map, StateT.run_pure, F.smul_encode, smul_smul,
+    (F.encode_injective d).ne (hsmul0 (mul_ne_zero hskZ hbZ)), decide_false, pmf_norm,
+    PMF.bind_const]
+
+private lemma inv_order_le_ecvrfRandomWordGame_zeroGamma_inner (F : PrimeOrderGroupFamily) (h : ℕ)
+    (chalLen : ℕ → ℕ) (n : ℕ) (d : F.Desc) :
+    (F.order d : ℝ≥0∞)⁻¹ ≤
+      ecvrfRandomWordGame F h (fun _ => PMF.pure d) chalLen
+        (ecvrfZeroGammaDistinguisher F) n true := by
+  let p : ℕ → PMF Bool := fun outputExp =>
+    PMF.pure (decide (F.encode d
+      (((h : ZMod (F.order d))⁻¹ * (outputExp : ZMod (F.order d))) • F.generator d) =
+      F.encode d 0))
+  have hrand : ecvrfRandomWordGame F h (fun _ => PMF.pure d) chalLen
+      (ecvrfZeroGammaDistinguisher F) n = (ProbComp.eval (F.sampleExp n d)).bind p := by
+    simp only [ecvrfRandomWordGame, Game.withSetup, dleqVRFKeyGen,
+      ecvrfZeroGammaDistinguisher_enc, ProbComp.eval_bind, ProbComp.eval_pure,
+      ProbOracleComp.runState_pure, StateT.run_pure, pmf_norm, PMF.bind_const, p]
+  rw [hrand, PMF.bind_apply]
+  refine (F.inv_order_le_sampleExp_zero n d).trans ?_
+  simpa only [p, Nat.cast_zero, mul_zero, zero_smul, decide_true, PMF.pure_apply_self, mul_one]
+    using le_tsum (f := fun outputExp => (ProbComp.eval (F.sampleExp n d)) outputExp *
+      p outputExp true) 0
+
+/-- **Zero-query inverse-order sharpness of word-level ECVRF**: for every `PrimeOrderGroupFamily`,
+every cofactor `h`, every `setup`, every `chalLen`, and every `n`, the `0`-query uniform strict
+oracle-PPT distinguisher `ecvrfZeroGammaDistinguisher F` achieves advantage at least the expected
+inverse group order `(∑' d, setup n d * (F.order d)⁻¹).toNNReal`. -/
+-- game-spelling: exempt[ennreal-in-signature] (matches Order.lean expected-inv-order spelling)
+theorem expected_inv_order_le_advantage_ecvrfZeroGammaDistinguisher (F : PrimeOrderGroupFamily)
+    (h : ℕ) (setup : ℕ → PMF F.Desc) (chalLen : ℕ → ℕ) (n : ℕ) :
+    (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal ≤
+      Game.advantage (ecvrfRealWordGame F h setup chalLen (ecvrfZeroGammaDistinguisher F) n)
+        (ecvrfRandomWordGame F h setup chalLen (ecvrfZeroGammaDistinguisher F) n) := by
+  have hreal_eq : ecvrfRealWordGame F h setup chalLen (ecvrfZeroGammaDistinguisher F) n =
+      (setup n).bind fun d =>
+        ecvrfRealWordGame F h (fun _ => PMF.pure d) chalLen (ecvrfZeroGammaDistinguisher F) n := by
+    simp only [ecvrfRealWordGame, Game.withSetup, pmf_norm]
+  have hrand_eq : ecvrfRandomWordGame F h setup chalLen (ecvrfZeroGammaDistinguisher F) n =
+      (setup n).bind fun d =>
+        ecvrfRandomWordGame F h (fun _ => PMF.pure d) chalLen
+          (ecvrfZeroGammaDistinguisher F) n := by
+    simp only [ecvrfRandomWordGame, Game.withSetup, pmf_norm]
+  rw [Game.advantage_comm, hreal_eq, hrand_eq]
+  simpa only [one_mul] using F.expected_inv_order_le_mul_advantage_bind (setup n) _ _ 1
+    fun d _ => by
+      rw [ecvrfRealWordGame_zeroGamma_inner]
+      simpa only [ENNReal.coe_one, one_mul, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte,
+        zero_add] using inv_order_le_ecvrfRandomWordGame_zeroGamma_inner F h chalLen n d
+
+/-- No query-bounded concrete bound `Game.IndistinguishableWithin ... Game.WithinAllQueries ε` can
+fall strictly below the expected inverse group order `(∑' d, setup n d * (F.order d)⁻¹).toNNReal`
+at any `(n, q)`, confirming sharpness of the inverse-order term in
+`advantage_ecvrfRealWordGame_randomWordGame_le`. -/
+-- game-spelling: exempt[ennreal-in-signature] (matches Order.lean expected-inv-order spelling)
+theorem not_ecvrfWord_indistinguishableWithin_of_lt_expected_inv_order
+    (F : PrimeOrderGroupFamily) (h : ℕ) (setup : ℕ → PMF F.Desc) (chalLen : ℕ → ℕ)
+    {ε : ℕ → ℕ → ℝ≥0} {n q : ℕ}
+    (hlt : ε n q < (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal) :
+    ¬ Game.IndistinguishableWithin (ecvrfRealWordGame F h setup chalLen)
+      (ecvrfRandomWordGame F h setup chalLen) Game.WithinAllQueries ε :=
+  Game.IndistinguishableWithin.not_of_lt n q (ecvrfZeroGammaDistinguisher F)
+    (fun w => (isQueryBounded_ecvrfZeroGammaDistinguisher F n w).mono (Nat.zero_le q))
+    (hlt.trans_le (expected_inv_order_le_advantage_ecvrfZeroGammaDistinguisher F h setup
+      chalLen n))
+
+/-- **Asymptotic bounded-order impossibility for word-level ECVRF**: whenever group orders on
+`(setup n).support` are frequently bounded above by `M` (in particular, for every fixed
+single-curve `PrimeOrderGroupFamily` such as NIST P-256 or `ristretto255` and every
+`setup : ℕ → PMF Unit`), both `F.DDH setup` and asymptotic single-challenge word ECVRF
+pseudorandomness fail unconditionally (for every cofactor `h` and challenge-length schedule
+`chalLen`). On fixed curves, use `advantage_ecvrfRealWordGame_randomWordGame_le` together with
+`ecvrfConcreteError_lt_one` and `exists_controlProfile_ecvrfToDDH`. -/
+theorem not_ecvrfWord_pseudorandom_of_order_le (F : PrimeOrderGroupFamily) (h : ℕ)
+    (setup : ℕ → PMF F.Desc) (chalLen : ℕ → ℕ) {M : ℕ}
+    (hfreq : ∃ᶠ n in Filter.atTop, ∀ d ∈ (setup n).support, F.order d ≤ M) :
+    ¬ F.DDH setup ∧
+      ¬ Game.Indistinguishable (ecvrfRealWordGame F h setup chalLen)
+        (ecvrfRandomWordGame F h setup chalLen) (IsOraclePPT encBool) := by
+  obtain ⟨n₀, hn₀⟩ := hfreq.exists
+  obtain ⟨d₀, hd₀⟩ := (setup n₀).support_nonempty
+  have hMpos : 0 < M := lt_of_lt_of_le (F.prime_order d₀).pos (hn₀ d₀ hd₀)
+  have hnotneg : ¬ Negligible fun n => (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal := by
+    refine not_negligible_of_frequently_ge
+      (inv_ne_zero (Nat.cast_ne_zero.mpr hMpos.ne')) (hfreq.mono fun n hle => ?_)
+    have hsum : (M : ℝ≥0∞)⁻¹ ≤ ∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹ := by
+      rw [← one_mul (M : ℝ≥0∞)⁻¹, ← (setup n).tsum_coe, ← ENNReal.tsum_mul_right]
+      refine tsum_le_tsum fun d => ?_
+      by_cases hd : d ∈ (setup n).support
+      · exact mul_le_mul_of_nonneg_left (ENNReal.inv_le_inv.mpr (by exact_mod_cast hle d hd))
+          zero_le
+      · simp [(PMF.apply_eq_zero_iff (setup n) d).mpr hd]
+    have hfin := F.expected_inv_order_ne_top (setup n)
+    ennreal_to_nnreal using hsum
+  exact ⟨fun hDDH => hnotneg hDDH.negligible_expected_inv_order,
+    fun hind => hnotneg (negligible_of_le
+      (hind _ (isOraclePPT_ecvrfZeroGammaDistinguisher F))
+      (expected_inv_order_le_advantage_ecvrfZeroGammaDistinguisher F h setup chalLen))⟩
 
 -- Checked inline positive and boundary witnesses for cofactor coprimality:
 -- (1) at `h = 1`, `Nat.Coprime 1 (F.order d)` holds unconditionally for every setup law;

@@ -51,6 +51,18 @@ open Cslib.Algorithms.ShortestPaths
 open scoped BigOperators
 
 variable {V ι : Type*} [Fintype ι]
+/-- Sum the integer penalties of the oriented schedule differences. -/
+@[expose] def integerDifferenceCost (src dst : ι → V) (penalty : ι → ℤ → ℤ)
+    (s : V → ℤ) : ℤ :=
+  ∑ i, penalty i (s (dst i) - s (src i))
+
+/-- Add a common displacement at the selected free events of an anchored schedule.
+The origin, represented by `none`, is fixed. -/
+@[expose] def anchoredScheduleMove (selected : V → Bool) (q : ℤ)
+    (s : Option V → ℤ) : Option V → ℤ
+  | none => s none
+  | some v => s (some v) + if selected v then q else 0
+
 variable (D : V → V → WithTop ℤ) (src dst : ι → V) (penalty : ι → ℤ → ℝ)
 
 /-- The sum of the indexed penalties of the signed durations from `src` to `dst` on feasible

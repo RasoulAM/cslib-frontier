@@ -58,6 +58,11 @@ schedule. Its short-clock exponent `b = ε / (4 * divisor + 200)` leaves the mar
 directory words, and `diagonal_record_charge` bounds the payload bits, since the depth saves
 `m ^ (1 / divisor)`.
 
+## Main definitions
+
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonalScheduleWork`: the work of the
+  schedule at one suffix, depth, lane count and input width.
+
 ## Main results
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.exists_diagonalWork_threshold`: at the
@@ -274,6 +279,20 @@ private theorem rpow_le_four_mul_two_pow (m : ℕ) :
     exact Nat.lt_log2_self.le.trans (Nat.pow_le_pow_right (by decide) (by omega))
   exact_mod_cast hpow
 
+/-- The work of the diagonal schedule at suffix `r`, depth `depth`, `h` lanes, input width `W`,
+payload bits `Rc`, word width `wc` and local clock `m`: `diagonalWork` with the jobs
+`T.outputBases depth h * 2 ^ r`, the directory words of
+`Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1)` bits, and the base and halo bounds of the
+records. -/
+@[expose] noncomputable def diagonalScheduleWork {K D : Type} [Fintype D] (T : BlockTables K D)
+    (i t : Params) (d per deg adm card hdrBound r depth h W Rc wc m : ℕ) : ℕ :=
+  let q := Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1)
+  let outB := T.outputBases depth h
+  diagonalWork (outB * 2 ^ r) (outB * deg * 2 ^ r) (guessBitCharge T T.fieldGrowth r depth h W)
+    Rc deg q (diagonalBaseLength T depth W W.size (clockRoot m) m (localPadded T depth W) q wc
+      hdrBound) (unionLengthBound T T.fieldGrowth depth W) wc card m.log2 (h * 2 ^ h)
+    (DecisionRoot.positionTicks T i t d per W) adm
+
 /-- **The local-room schedule, with its work on the shorter clock.** Fix the tables `T`, the claim
 length `card`, a `threshold`, the processor constants `c_loc` and `d_loc`, the register count `rV`
 and the header bound `hdrBound` of `exists_localRoom_schedule`, the decision parameters `i`, `t`,
@@ -288,10 +307,10 @@ constant `C`, and some suffix `r` has `h` input lanes and the work fits the cloc
 is that of `exists_diagonalWork_threshold` with `card` claim words, the directory words `q` of
 `DiagonalRecordBounds.directory`, the base and the halo that `DiagonalRecordBounds` bounds, the
 port width `W` as the initial width, and the payload bits
-`Rc = ⌈h * 2 ^ h * (deg * W + C_en) / 2 ^ depth⌉₊` of `diagonal_record_charge`: `k` times the sum
-of `R` and `1000 * (wc + 1) ^ 4` times `diagonalWork` is at most `clock`. So the conclusion is
-that of `exists_localRoom_schedule` at this `b`, without its saving conjunct, which pays for the
-payload bits, and with its suffix moved into the work clause. -/
+`Rc = diagonalRecordCharge h W deg depth C_en` of `diagonal_record_charge`: `k` times the sum
+of `R` and `1000 * (wc + 1) ^ 4` times `diagonalScheduleWork` is at most `clock`. So the
+conclusion is that of `exists_localRoom_schedule` at this `b`, without its saving conjunct, which
+pays for the payload bits, and with its suffix moved into the work clause. -/
 theorem exists_localRoom_work_schedule {K D : Type} [Fintype D] (T : BlockTables K D)
     (card threshold c_loc d_loc rV hdrBound : ℕ) (i t : Params) (d per deg adm : ℕ) (C_en : ℝ) :
     let ε : ℝ := 1 / ((d_loc + 1 : ℕ) : ℝ)
@@ -307,20 +326,14 @@ theorem exists_localRoom_work_schedule {K D : Type} [Fintype D] (T : BlockTables
         let h := Butterfly.laneBits (2 * U) low
         let kBus := RowAdjacency.busWidth 115 wc 0 U
         let W := PhysicalBucket.inputPortSize h low 115 kBus wc
-        let q := Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1)
-        let Rc := ⌈(((h * 2 ^ h : ℕ) : ℝ) * ((deg : ℝ) * W + C_en)) / (2 : ℝ) ^ depth⌉₊
+        let Rc := diagonalRecordCharge h W deg depth C_en
         threshold ≤ m ∧ 0 < depth ∧ BorderBucketBounds m h low kBus wc ∧
           DiagonalJobRoom T card depth W rV wc m hdrBound c_loc d_loc n ∧
           DiagonalRecordBounds T C n wc m depth h W hdrBound ∧
           ∃ r, T.inputLanes r depth = h ∧
-            let outB := T.outputBases depth h
             k * (R + 1000 * (wc + 1) ^ 4 *
-              diagonalWork (outB * 2 ^ r) (outB * deg * 2 ^ r)
-                (guessBitCharge T T.fieldGrowth r depth h W) Rc deg q
-                (diagonalBaseLength T depth W W.size (clockRoot m) m (localPadded T depth W) q
-                  wc hdrBound)
-                (unionLengthBound T T.fieldGrowth depth W) wc card m.log2 (h * 2 ^ h)
-                (DecisionRoot.positionTicks T i t d per W) adm) ≤ clock := by
+              diagonalScheduleWork T i t d per deg adm card hdrBound r depth h W Rc wc m) ≤
+                clock := by
   intro ε
   have hε : 0 < ε := by positivity
   have hε1 : ε ≤ 1 := div_le_one_of_le₀ (by exact_mod_cast Nat.succ_pos d_loc) (by positivity)
@@ -338,7 +351,7 @@ theorem exists_localRoom_work_schedule {K D : Type} [Fintype D] (T : BlockTables
   refine ⟨C, divisor, b, hb0, hb1, min η₀ η₁, lt_min hη₀ hη₁, fun ρ hρ hη k => ?_⟩
   filter_upwards [hRoom ρ hρ (hη.trans_le (min_le_left ..)),
     hWork ρ hρ (hη.trans_le (min_le_right ..)) k, eventually_ge_atTop 1] with n hRoom hWork hn
-  intro R wc m low depth U clock h kBus W q Rc
+  intro R wc m low depth U clock h kBus W Rc
   obtain ⟨hTh, hDepth, ⟨r, hr⟩, hSav, hProf, jobs, records⟩ := hRoom b hb0.le hb1.le
   refine ⟨(le_max_left ..).trans hTh, hDepth, hProf, jobs, records, r, hr, ?_⟩
   have hm1 : 1 ≤ m := (le_max_right ..).trans hTh

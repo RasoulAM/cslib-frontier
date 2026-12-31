@@ -52,6 +52,7 @@ strings of `exp (s ∑ i, a i (x i - 1 / 2))` factors over the coordinates, and 
   count.
 * `Cslib.BitString.card_filter_add_le_card_agree_le`: Hoeffding's inequality for agreement with a
   fixed Boolean function.
+* `Cslib.BitString.card_le_of_agreement_cover`: a covering bound for a finite predictor family.
 * `Cslib.BitString.card_filter_le_abs_card_filter_sub_half_le`: Hoeffding's inequality for a bit
   count.
 
@@ -242,5 +243,24 @@ theorem card_filter_add_le_card_agree_le [Nonempty ι] (g : ι → Bool) {t : �
   simpa only [← hsum, le_sub_iff_add_le', hsq] using
     card_filter_le_sum_mul_sub_half_le (fun x => -signVal (g x))
       (hsq ▸ Nat.cast_pos.mpr Fintype.card_pos) ht
+
+omit [DecidableEq ι] in
+/-- A family of predictors indexed by `s` covers at most this many Boolean functions at
+agreement threshold `|ι| / 2 + t`. The chosen predictor may depend on the target function,
+and different indices may describe the same predictor. -/
+theorem card_le_of_agreement_cover [Nonempty ι] {κ : Type*} (s : Finset κ)
+    (H : κ → ι → Bool) {t : ℝ} (ht : 0 ≤ t) {A : Finset (ι → Bool)}
+    (hA : ∀ f ∈ A, ∃ w ∈ s, (Fintype.card ι : ℝ) / 2 + t ≤ #{i | H w i = f i}) :
+    (#A : ℝ) ≤ #s * (2 ^ Fintype.card ι * exp (-(2 * t ^ 2 / Fintype.card ι))) := by
+  classical
+  let ball (w : κ) : Finset (ι → Bool) :=
+    {f | (Fintype.card ι : ℝ) / 2 + t ≤ #{i | H w i = f i}}
+  have hsub : A ⊆ s.biUnion ball := fun f hf => by
+    obtain ⟨w, hw, h⟩ := hA f hf
+    exact mem_biUnion.mpr ⟨w, hw, mem_filter.mpr ⟨mem_univ _, h⟩⟩
+  refine ((Nat.cast_le (α := ℝ)).2 ((card_le_card hsub).trans card_biUnion_le)).trans ?_
+  rw [Nat.cast_sum]
+  refine (sum_le_sum fun w _ => card_filter_add_le_card_agree_le (H w) ht).trans ?_
+  rw [sum_const, nsmul_eq_mul]
 
 end Cslib.BitString

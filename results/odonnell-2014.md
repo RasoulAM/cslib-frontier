@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 98 | 0 | 21 | 0 | 17 | **72.1%** | 65.3% |
-| Theorem | 309 | 9 | 2.9% | 300 | 185 | 7 | 45 | 0 | 63 | **64.0%** | 62.1% |
+| Theorem | 309 | 9 | 2.9% | 300 | 187 | 7 | 44 | 0 | 62 | **64.7%** | 62.8% |
 | Lemma | 142 | 76 | 53.5% | 66 | 48 | 1 | 4 | 0 | 13 | **74.2%** | 34.5% |
 | Exercise | 440 | 115 | 26.1% | 325 | 167 | 7 | 28 | 1 | 122 | **53.5%** | 39.5% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **498** | **15** | **98** | **1** | **215** | **62.0%** | **49.3%** |
+| **All** | **1041** | **214** | **20.6%** | **827** | **500** | **15** | **97** | **1** | **214** | **62.3%** | **49.5%** |
 
 ### Rationale for non-reusable items
 
@@ -36,7 +36,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 62 | 3 | 1 | 0 | 1 | **97.0%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 63 | 5 | 2 | 1 | 6 | **88.3%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 65 | 5 | 1 | 1 | 5 | **90.9%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **65 covered** (97.0% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **68 covered** (88.3% of formalizable; 63 direct, 5 source corrected), 2 partial, 1 source issue, 6 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **70 covered** (90.9% of formalizable; 65 direct, 5 source corrected), 1 partial, 1 source issue, 5 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -538,9 +538,9 @@ Audited 87 items (77 formalizable, 10 not reusable): **68 covered** (88.3% of fo
 | 6.30, Theorem 6.30 (Explicit ε-biased set of size ≤ 16 (n/ε)^2) | Theorem | 153 | **Covered.** `Cslib.BitString.poweringMasks`, `Cslib.BitString.poweringMasks_polyTime`, `Cslib.BitString.poweringMasks_size`, `Cslib.BitString.isSmallBias_poweringMasks`, `Cslib.BitString.poweringMasks_ceil_length_le` (`≤ 16 (n / ε)^2` for `n ≥ 1` and `0 < ε ≤ 2`), and `Cslib.BitString.isSmallBias_poweringMasks_ceil` (`ε`-bias for all `n` and `0 < ε`) in [PolyTime/BitString/SmallBias.lean](../CslibFrontier/Computability/PolyTime/BitString/SmallBias.lean) (registered `odonnell-explicit-small-bias-powering`), built on [SmallBias/Powering.lean](../CslibFrontier/Probability/SmallBias/Powering.lean), certify uniform deterministic multi-tape TM polynomial-time generation in unary `(n, k)` (input length `O(n / ε)` at `k = ⌈1 / ε⌉₊`), using 0-indexed powers `r^0..r^(n-1)` (strictly sharper bias `(n - 1) / 2^w`) and including irreducible-modulus search, multiplication table, and all powering evaluations. |
 | 6.31, Proposition 6.31 (Linear k-wise independent subspace via matrix column sums) | Theorem | 154 | **Covered.** `Cslib.BitString.isKWiseSmallBias_uniformOfFinset_rowSpace_iff`, `Cslib.BitString.isKWiseSmallBias_map_dotProduct_iff`, and `Cslib.BitString.uniformOfFintype_map_dotProduct_eq_uniformOfFinset` in [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean) (registered `odonnell-kwise-linear-bch`). |
 | 6.32, Theorem 6.32 (BCH parity-check matrix with k-wise independent columns) | Theorem | 154 | **Covered.** `Cslib.BitString.bchCols`, `Cslib.BitString.sum_bchCols_ne_zero`, and `Cslib.BitString.exists_bchMatrix_kwise_indep` in [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean) (registered `odonnell-kwise-linear-bch`). |
-| 6.33, Corollary 6.33 (Deterministic k-wise independent subspace of size ≤ 2k n^{k-1}) | Theorem | 154 | **Partial.** `Cslib.Probability.isKWiseIndependentHash_polynomialHash` in [KWiseIndependent/Polynomial.lean](../CslibFrontier/Probability/KWiseIndependent/Polynomial.lean) gives a different polynomial-hash `k`-wise independent family, without the BCH subspace construction or certified deterministic `poly(n^k)` enumeration time. |
+| 6.33, Corollary 6.33 (Deterministic k-wise independent subspace of size ≤ 2^k n^{k-1}) | Theorem | 154 | **Covered.** `Cslib.BitString.bchSubspace`, `Cslib.BitString.bchSubspace_spec`, `Cslib.BitString.bchSubspace_length_le` (`≤ 2^k n^(k - 1)` for `1 ≤ n`, `1 ≤ k`), `Cslib.BitString.isKWiseSmallBias_bchSubspace`, and `Cslib.BitString.exists_bchSubspace_computableInO` (one uniform multi-tape TM on bare unary `(n, k)` running in time and space `≤ (C · 6^D) (n^k)^(3 D)` for `1 ≤ k ≤ n`) in [PolyTime/BitString/KWiseSmallBias.lean](../CslibFrontier/Computability/PolyTime/BitString/KWiseSmallBias.lean) (registered `odonnell-explicit-kwise-bch-subspace`), built on [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean). |
 | 6.34, Lemma 6.34 (Mapping an ε-biased density through a k-independent matrix) | Lemma | 155 | **Covered.** `Cslib.BitString.IsSmallBias.isKWiseSmallBias_map_dotProduct` in [SmallBias.lean](../CslibFrontier/Probability/SmallBias.lean). |
-| 6.35, Theorem 6.35 (Explicit (ε, k)-wise independent set of size O(k log(n) / ε)^2) | Theorem | 155 | **Not located.** Composition of Theorem 6.32 and Lemma 6.34 with deterministic running-time bound is not located. |
+| 6.35, Theorem 6.35 (Explicit (ε, k)-wise independent multiset of size O(k log(n) / ε)^2) | Theorem | 155 | **Covered.** `Cslib.BitString.kWiseSmallBiasMasks`, `Cslib.BitString.kWiseSmallBiasMasks_size` (power of 2), `Cslib.BitString.kWiseSmallBiasMasks_polyTime` (uniform deterministic multi-tape TM polynomial time on unary `(n, k, r)`, input length `O(n / ε)` for `1 ≤ k ≤ n` and `r = ⌈1 / ε⌉₊`), `Cslib.BitString.kWiseSmallBiasMasks_ceil_length_le` (`≤ 64 (k log₂(n) / ε)^2` for `2 ≤ n`, `1 ≤ k`, `0 < ε ≤ 2`), and `Cslib.BitString.isKWiseSmallBias_kWiseSmallBiasMasks_ceil` (`(ε, k)`-wise independence for all `n, k` and `0 < ε`) in [PolyTime/BitString/KWiseSmallBias.lean](../CslibFrontier/Computability/PolyTime/BitString/KWiseSmallBias.lean) (registered `odonnell-explicit-kwise-small-bias`). |
 | 6.36, Theorem 6.36 (Mossel–O'Donnell–Servedio k-junta learning in n^{(3/4)k} time) | Theorem | 156 | **Not located.** Sub-exhaustive `n^{(3/4)k} poly(n)` junta learning algorithm is not located. |
 | 6.37, Lemma 6.37 (Reduction of junta learning to finding one relevant coordinate) | Lemma | 156 | **Not located.** Reduction lemma for Theorem 6.36 is not located. |
 | 6.38, Lemma 6.38 (ε-biased density fools f up to ‖f̂‖_1 ε) | Lemma | 157 | **Covered.** `Cslib.BitString.IsSmallBias.fools` in [Fooling.lean](../CslibFrontier/Probability/Fooling.lean) (registered `odonnell-small-bias-fools-spectral-norm`). |
@@ -652,7 +652,7 @@ Audited 84 items (64 formalizable, 20 not reusable): **20 covered** (31.2% of fo
 | 7 §7.4 (Odd BLR), Odd BLR Test | Definition | 193 | **Covered.** `Cslib.BitString.oddBlrAcceptance` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean). |
 | 7.46, Proposition 7.46 (Acceptance probability of Odd BLR Test) | Theorem | 193 | **Covered (source corrected).** `Cslib.BitString.oddBlrAcceptance_eq_sum` and `Cslib.BitString.oddBlrAcceptance_le_of_fourierCoeff_le` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean) (registered `odonnell-odd-blr-test`). Source correction: the upper bound `1/2 + (1/2) max_{card S odd} f̂(S)` requires the maximum to be nonnegative (counterexample: 2-bit NAND, accepted with probability `3/8`); the formalized theorem requires a nonnegative bound `M`. |
 | 7 §7.4 (Håstad_δ Test), Håstad_δ Test | Definition | 194 | **Covered.** `Cslib.BitString.hastadAcceptance`, `Cslib.BitString.hastadValue` in [BooleanAnalysis/HastadTest.lean](../CslibFrontier/Foundations/BooleanAnalysis/HastadTest.lean), and `Cslib.Logic.PL.CSP.hastadTest` in [CSP/HastadTest.lean](../CslibFrontier/Logics/Propositional/CSP/HastadTest.lean). |
-| Ex. 7.1, Amplifying a local tester by O(log(1/δ)/(λε)) repetitions | Exercise | 195 | **Partial.** `Cslib.PCP.LocalTest.repeatAll` and `Cslib.PCP.LocalTest.acceptProb_repeatAll` in [PCP/LocalTest/Repetition.lean](../CslibFrontier/Computability/PCP/LocalTest/Repetition.lean) give exact repetition probability `p^k`, and [PropertyTesting/Linearity.lean](../CslibFrontier/Computability/PropertyTesting/Linearity.lean) applies it to BLR; the generic `O(r log(1/δ)/(λε))` theorem is not stated. |
+| Ex. 7.1, Amplifying a local tester by O(log(1/δ)/(λε)) repetitions | Exercise | 195 | **Partial.** `Cslib.PCP.LocalTest.repeatAll` and `Cslib.PCP.LocalTest.acceptProb_repeatAll` in [Foundations/Data/LocalTest.lean](../CslibFrontier/Foundations/Data/LocalTest.lean) give exact repetition probability `p^k`, and [PropertyTesting/Linearity.lean](../CslibFrontier/Computability/PropertyTesting/Linearity.lean) applies it to BLR; the generic `O(r log(1/δ)/(λε))` theorem is not stated. |
 | Ex. 7.2, 2-query local tester for matching halves (x = y) | Exercise | 195 | **Not located.** 2-query string-equality local tester is not located. |
 | Ex. 7.3, Reduce odd-parity PCPP proof length from n-1 to n-2 | Exercise | 195 | **Not reusable.** Minor 1-bit optimization drill on toy Example 7.15 with no general reusable theorem. |
 | Ex. 7.4, Verify the 2-query tester for all-equal strings | Exercise | 195 | **Not reusable.** Routine verification drill for the toy 2-query example in Example 7.12. |

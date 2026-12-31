@@ -39,13 +39,14 @@ vertex set leaves an acyclic graph; conversely, removing an arc `2v → 2v + 1` 
 can be replaced by removing the vertex `v`.
 
 Attribution: in Karp's reduction tree [Karp1972], FEEDBACK NODE SET and FEEDBACK ARC SET are both
-reduced from NODE COVER. His FEEDBACK ARC SET reduction splits the vertices of the node-cover
-instance: `⟨u, 0⟩ → ⟨u, 1⟩` for every vertex `u`, and `⟨u, 1⟩ → ⟨v, 0⟩` and `⟨v, 1⟩ → ⟨u, 0⟩` for
-every edge `{u, v}`. Here the splitting is generalized to arbitrary directed graphs and factored
-through `FeedbackVertexSet`. For a loopless graph `G`, `splitVertices (VertexCover.bidirect G)`
-(the graph of `VertexCover.toFeedbackVertexSet`) is Karp's graph with `⟨u, i⟩` numbered `2u + i`.
-This account of Karp's construction follows secondary descriptions; it has not been checked
-against the printed paper.
+reduced from NODE COVER. The reduction to FEEDBACK ARC SET on p. 98, credited to Lawler and Karp
+on p. 100, splits the vertices of the node-cover instance. It uses an arc `⟨u, 0⟩ → ⟨u, 1⟩` for
+every vertex `u` and arcs `⟨u, 1⟩ → ⟨v, 0⟩` and `⟨v, 1⟩ → ⟨u, 0⟩` for every edge `{u, v}`.
+For a loopless graph `G` with budget at most the number of distinct declared vertices,
+`VertexCover.toFeedbackVertexSet` keeps the budget and returns the intermediate
+`VertexCover.bidirect G`. Splitting this intermediate gives Karp's graph with `⟨u, i⟩` numbered
+`2u + i`. Above this budget range the first reduction returns a fixed self-loop with budget
+zero, which vertex splitting maps to a directed two-cycle with budget zero.
 
 ## Main definitions
 
@@ -195,6 +196,11 @@ def splitVertices (G : Graph) : Graph :=
   ⟨G.vertices.map (2 * ·) ++ G.vertices.map (2 * · + 1),
     G.vertices.map (fun v => (2 * v, 2 * v + 1)) ++ G.edges.map fun e => (2 * e.1 + 1, 2 * e.2)⟩
 
+/-- Vertex splitting doubles the number of declared vertex entries. -/
+theorem length_vertices_splitVertices (G : Graph) :
+    (splitVertices G).vertices.length = 2 * G.vertices.length := by
+  simp only [splitVertices, List.length_append, List.length_map, two_mul]
+
 /-- The arcs of the split graph: the arc `2v → 2v + 1` of a declared vertex `v`, and the arc
 `2u + 1 → 2v` of an arc `u → v` between declared vertices. -/
 theorem dirAdj_splitVertices {G : Graph} {a b : ℕ} :
@@ -291,9 +297,11 @@ theorem computableInPolyTime_toFeedbackArcSet :
 end FeedbackVertexSet
 
 /-- `FeedbackVertexSet` reduces to `FeedbackArcSet` in polynomial time, by vertex splitting.
-Karp [Karp1972] instead reduces NODE COVER to FEEDBACK ARC SET by splitting the vertices of the
-node-cover instance. This reduction generalizes his splitting to arbitrary directed graphs, and
-composing it with `polyTimeReducible_VertexCover_FeedbackVertexSet` recovers his graph. -/
+This extends Lawler and Karp's vertex splitting [Karp1972, pp. 98 and 100][Karp1972] to arbitrary
+directed graphs. For loopless Vertex Cover inputs with budget at most the number of distinct
+declared vertices, composing with `polyTimeReducible_VertexCover_FeedbackVertexSet` splits the
+bidirected intermediate and keeps the budget. Above that budget range the composition splits
+the fixed self-loop no-instance with budget zero. -/
 theorem polyTimeReducible_FeedbackVertexSet_FeedbackArcSet :
     PolyTimeReducible encFeedbackVertexSet encFeedbackArcSet FeedbackVertexSet FeedbackArcSet :=
   ⟨FeedbackVertexSet.toFeedbackArcSet, FeedbackVertexSet.computableInPolyTime_toFeedbackArcSet,

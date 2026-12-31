@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.Code.BCHCode
 public import Mathlib.FieldTheory.Finite.GaloisField
 public import Mathlib.Algebra.Polynomial.Basic
 import CslibFrontier.Foundations.Data.Code.AlternantCode
+import CslibFrontier.Foundations.FieldTheory.Finite.ElementOrder
 import Mathlib.Tactic.LinearCombination
 
 /-!
@@ -31,15 +32,8 @@ theorem exists_bchCode_binary_length_eighty_five :
     ∃ α : GaloisField 2 8, orderOf α = 85 ∧
       61 ≤ Module.finrank (ZMod 2) (bchCode (ZMod 2) 85 α 1 7) ∧
       7 ≤ minDist (bchCode (ZMod 2) 85 α 1 7 : Set (Fin 85 → ZMod 2)) := by
-  let E := GaloisField 2 8
-  obtain ⟨u, hu⟩ := isCyclic_iff_exists_orderOf_eq_natCard.mp (inferInstance : IsCyclic Eˣ)
-  have hOrder : orderOf (u : E) = 255 := by
-    rw [orderOf_units, hu, Nat.card_units, GaloisField.card 2 8 (by decide)]
-    rfl
-  let α : E := (u : E) ^ 3
-  have hα : orderOf α = 85 := by
-    rw [show α = (u : E) ^ 3 from rfl, orderOf_pow' _ (by decide), hOrder]
-    decide
+  obtain ⟨α, hα⟩ : ∃ α : GaloisField 2 8, orderOf α = 85 :=
+    exists_orderOf_eq_of_dvd_natCard_sub_one (by rw [GaloisField.card 2 8 (by decide)]; decide)
   refine ⟨α, hα, ?_, le_minDist_bchCode (ZMod 2) hα 1 7⟩
   have hRed := redundancy_bchCode_binary_narrow (ZMod 2) (by decide) 85 α 3
   rw [GaloisField.finrank 2 (by decide : (8 : ℕ) ≠ 0)] at hRed
@@ -47,15 +41,8 @@ theorem exists_bchCode_binary_length_eighty_five :
   omega
 
 /-- A root of order nine exists in the field of 64 elements [Roth2006], Problem 5.14. -/
-theorem exists_orderOf_nine_galoisField : ∃ α : GaloisField 2 6, orderOf α = 9 := by
-  let E := GaloisField 2 6
-  obtain ⟨u, hu⟩ := isCyclic_iff_exists_orderOf_eq_natCard.mp (inferInstance : IsCyclic Eˣ)
-  have hOrder : orderOf (u : E) = 63 := by
-    rw [orderOf_units, hu, Nat.card_units, GaloisField.card 2 6 (by decide)]
-    rfl
-  refine ⟨(u : E) ^ 7, ?_⟩
-  rw [orderOf_pow' _ (by decide), hOrder]
-  decide
+theorem exists_orderOf_nine_galoisField : ∃ α : GaloisField 2 6, orderOf α = 9 :=
+  exists_orderOf_eq_of_dvd_natCard_sub_one (by rw [GaloisField.card 2 6 (by decide)]; decide)
 
 /-- In the normalized length-nine Reed–Solomon code the consecutive roots are
 `1, α, α²`, as recorded by the three linear factors [Roth2006], Problem 5.14(1). -/
@@ -116,15 +103,8 @@ theorem exists_bchCode_binary_length_twenty_one :
     ∃ α : GaloisField 2 6, orderOf α = 21 ∧
       8 ≤ Module.finrank (ZMod 2) (bchCode (ZMod 2) 21 α 0 5) ∧
       6 ≤ minDist (bchCode (ZMod 2) 21 α 0 5 : Set (Fin 21 → ZMod 2)) := by
-  let E := GaloisField 2 6
-  obtain ⟨u, hu⟩ := isCyclic_iff_exists_orderOf_eq_natCard.mp (inferInstance : IsCyclic Eˣ)
-  have hOrder : orderOf (u : E) = 63 := by
-    rw [orderOf_units, hu, Nat.card_units, GaloisField.card 2 6 (by decide)]
-    rfl
-  let α : E := (u : E) ^ 3
-  have hα : orderOf α = 21 := by
-    rw [show α = (u : E) ^ 3 from rfl, orderOf_pow' _ (by decide), hOrder]
-    decide
+  obtain ⟨α, hα⟩ : ∃ α : GaloisField 2 6, orderOf α = 21 :=
+    exists_orderOf_eq_of_dvd_natCard_sub_one (by rw [GaloisField.card 2 6 (by decide)]; decide)
   refine ⟨α, hα, ?_⟩
   rw [bchCode_binary_normalized_five_eq_six (ZMod 2) (by decide)]
   refine ⟨?_, le_minDist_bchCode (ZMod 2) hα 0 6⟩

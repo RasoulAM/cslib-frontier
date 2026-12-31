@@ -31,16 +31,16 @@ and their own local words. All costs refer to the actual closed-array program.
 * `ClosedSolver.spec` decides typability of a resolved array of *n* rows within
   `ClosedSolver.limit (3 * n + 1)`, including rejection.
 * `ClosedSolver.of_principalDepth` gives `ClosedSolver.limit (D + 1)` and acceptance
-  at joint principal depth *D*. With fixed solver factors, the span is
-  `O(D log²(n + 2))`. Active work is bounded by the processor count times span.
-  Peak storage is `M + O(n + 1)` words, including the shared memory of size *M*.
+  at joint principal depth *D*. A solver with exponent *p* and fixed span
+  factor takes `O((D + 1) logᵖ(n + 2))` time. Active work is bounded by the
+  processor count times span. Peak storage includes the shared memory of size *M*.
 
 Both theorems measure execution of a supplied program. They exclude parsing,
 scope resolution, input validation, generation and storage of the program,
 and expansion of the output DAG. The write set consists of the compiler output,
 the graph workspace and the scratch cells of the supplied kernels.
 `ClosedSolver.caller_frame` preserves the source and the gap before the graph
-when scratch avoids those cells, as it does for both supplied backends.
+when scratch avoids those cells, as it does for the supplied backends.
 -/
 
 public section
@@ -216,9 +216,9 @@ theorem inferenceLimits_time (n M depth : ℕ) (sort scatter : Usage) {b s : ℕ
     _ = _ := by ring
 
 /-- A concrete implementation chooses a layout and two kernels for the configured
-word width and processor count. The two constants bound time per iteration and
-additional live words, respectively. -/
-structure ClosedSolver (rule : WriteRule) (n M P w : ℕ) where
+word width and processor count. The exponent defaults to two for the
+Liu–Tarjan solvers. A logarithmic labeler permits exponent one. -/
+structure ClosedSolver (rule : WriteRule) (n M P w : ℕ) (logPower : ℕ := 2) where
   /-- The fixed compiler and graph workspace fits in shared memory. -/
   fit : workspaceWords n ≤ M
   /-- Every shared address fits in one word. -/
@@ -227,13 +227,13 @@ structure ClosedSolver (rule : WriteRule) (n M P w : ℕ) where
   capacity : 16 * (n + 1) ≤ P
   /-- Implementations of constructor publication and component labeling. -/
   kernels : (workspace n M fit).finish.round.Kernels rule P w
-  /-- Coefficient of the squared logarithm in the per-iteration span. -/
+  /-- Coefficient of the logarithm raised to `logPower` in the per-iteration span. -/
   spanFactor : ℕ
   /-- Number of local words per row, including the constant overhead for empty tables. -/
   spaceFactor : ℕ
   /-- Combined costs of setup, saturation, and the final cycle test. -/
   bounds : ∀ d, let cost := (workspace n M fit).limit kernels d (d + 1)
-    cost.time ≤ (d + 1) * (spanFactor * (Nat.clog 2 (n + 2)) ^ 2) ∧
+    cost.time ≤ (d + 1) * (spanFactor * (Nat.clog 2 (n + 2)) ^ logPower) ∧
     cost.liveWords ≤ M + spaceFactor * (n + 1)
 
 theorem le_tableBase (n : ℕ) : 9 * n ≤ tableBase n :=
@@ -256,7 +256,7 @@ theorem disjoint_callerCells {s : Set (Fin M)} (low : ∀ a ∈ s, 9 * n ≤ a.v
 
 namespace ClosedSolver
 
-variable (solver : ClosedSolver rule n M P w)
+variable {logPower : ℕ} (solver : ClosedSolver rule n M P w logPower)
 
 /-- The layout is determined by the row count and shared capacity. -/
 abbrev layout : InferenceLayout n M := workspace n M solver.fit
@@ -284,7 +284,7 @@ theorem caller_frame (scratch : Disjoint solver.kernels.scratch (callerCells n M
 /-- The span bound for `k` iterations, all active work and peak live storage.
 The processor count bounds the work done during each time step. -/
 @[expose] def limit (k : ℕ) : Usage :=
-  let span := k * (solver.spanFactor * (Nat.clog 2 (n + 2)) ^ 2)
+  let span := k * (solver.spanFactor * (Nat.clog 2 (n + 2)) ^ logPower)
   ⟨span, P * span, M + solver.spaceFactor * (n + 1)⟩
 
 variable {Var : Type*} {rows : Fin n → ScopedRow n} {root : Fin n} {t : Term Var}
@@ -321,7 +321,7 @@ theorem spec (Base : Type*) :
 
 /-- At finite joint principal depth `D` the program accepts. The quotient
 first finishes peeling at wave `D + 1`. Execution takes at most
-`(D + 1) * spanFactor * clog₂(n + 2)²` time.
+`(D + 1) * spanFactor * clog₂(n + 2) ^ logPower` time.
 The shared descriptor table contains the principal types at all original ports.
 As in `spec`, the bound excludes parsing, validation and scope resolution. -/
 theorem of_principalDepth (Base : Type*) {D : ℕ} (depth : principalDepth t = D) :

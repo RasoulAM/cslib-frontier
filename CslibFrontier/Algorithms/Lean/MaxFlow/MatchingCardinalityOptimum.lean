@@ -30,7 +30,7 @@ serve the rectangular and sparse weighted matching direction in `roadmap/algorit
 
 * `bipartiteMatching_correct` in `BipartiteMatching.lean`.
 * The fixed-cardinality hull and nonemptiness criterion in `MatchingCardinalityHull.lean`.
-* `Cslib.ForMathlib.convexHull_inter_linearMap_eq` restricts a hull to its tight generators.
+* `Cslib.ForMathlib.convexHull_image_linearMap_eq` restricts a hull to its tight generators.
 -/
 
 public section
@@ -79,24 +79,10 @@ theorem matchingPolytope_cardinality_objective_eq_convexHull
     {x | x ∈ matchingPolytope G ∧ (∑ i, ∑ j, x i j) = (k : ℝ) ∧ objective x = c} =
       convexHull ℝ (matchingIndicator '' {M | IsMatching G M ∧ M.card = k ∧
         objective (matchingIndicator M) = c}) := by
-  let S := {M | IsMatching G M ∧ M.card = k}
-  let V : S → Matrix L R ℝ := fun M => matchingIndicator M.val
-  let C := LinearMap.pi (fun _ : Unit => objective)
-  have hle (M : S) : C (V M) ≤ fun _ => c := fun _ => hc M.val M.property.1 M.property.2
-  have htight (x) : C x = (fun _ => c) ↔ objective x = c :=
-    ⟨fun h => congrFun h (), fun h => funext fun _ => h⟩
-  have hslice : {x | x ∈ matchingPolytope G ∧ (∑ i, ∑ j, x i j) = (k : ℝ) ∧ objective x = c} =
-      {x | x ∈ matchingPolytope G ∧ (∑ i, ∑ j, x i j) = (k : ℝ)} ∩ {x | C x = fun _ => c} :=
-    Set.ext fun x => by simp only [Set.mem_ofPred_eq, Set.mem_inter_iff, htight, and_assoc]
-  rw [hslice, matchingPolytope_cardinality_eq_convexHull, Set.image_eq_range,
-    Cslib.ForMathlib.convexHull_inter_linearMap_eq (V := V) hle]
-  congr 1
-  ext x
-  constructor
-  · rintro ⟨M, hM, rfl⟩
-    exact ⟨M.val, ⟨M.property.1, M.property.2, (htight _).mp hM⟩, rfl⟩
-  · rintro ⟨M, ⟨hM, hcard, hobj⟩, rfl⟩
-    exact ⟨⟨M, hM, hcard⟩, (htight _).mpr hobj, rfl⟩
+  simpa only [← matchingPolytope_cardinality_eq_convexHull G k, Set.mem_ofPred_eq, and_assoc]
+    using Cslib.ForMathlib.convexHull_image_linearMap_eq
+      (S := {M | IsMatching G M ∧ M.card = k}) (V := matchingIndicator) (C := objective)
+      (d := c) (fun M hM => hc M hM.1 hM.2)
 
 -- Two tied edges share the first row. The disconnected third edge is feasible but excluded.
 private example :

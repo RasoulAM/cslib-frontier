@@ -531,35 +531,14 @@ theorem eval_run_ucTypedPushSystem_randSFEOfBitOT_univ_probe_threshold
       (∀ fuel, 3 ≤ fuel → (TypedPush.run ideal z fuel).eval = PMF.pure (some true)) ∧
       (∀ fuel₁ fuel₂, 3 ≤ fuel₂ →
         Game.advantage (TypedPush.exec real z fuel₁).eval (TypedPush.exec ideal z fuel₂).eval =
-          if fuel₁ ≤ 4 then 1 else 0) := by
-  intro real ideal
-  have hi2 : (TypedPush.run ideal z 2).eval = PMF.pure none := by
-    rw [eval_run, eval_init_ucTypedPushSystem]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun st hst => ?_
-    supp_cases hst with ⟨sA, -, sP, -, rfl⟩
-    rw [runFrom_succ_env_of_pure ideal 1 rfl rfl rfl,
-      runFrom_succ_node ideal 0 (i := .adv) rfl rfl (Finset.notMem_empty _),
-      ProbComp.eval_bind, PMF.map_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨out, _⟩ _ => ?_
-    cases out <;> simp [runFrom_zero, SchedulerState.stepNode, SchedulerState.stepEnv,
-      SchedulerState.initial]
-  have hilo (fuel) (hf : fuel ≤ 2) : (TypedPush.run ideal z fuel).eval = PMF.pure none :=
-    eval_run_eq_pure_none_of_le ideal z hf hi2
-  have hihi (fuel) (hf : 3 ≤ fuel) : (TypedPush.run ideal z fuel).eval = PMF.pure (some true) := by
-    have hS : (randSFESimOfBitOT n wIn wRand wOut C κ Finset.univ).IsExtQueryBounded 0 := by
-      simpa [randSFESimOfBitOTExtBound] using
-        isExtQueryBounded_randSFESimOfBitOT n wIn wRand wOut C κ Finset.univ
-    rw [eval_run_ucTypedPushSystem _ _ Finset.univ (pushProbeEnv q) κ z (bZ := 1) (tA := 0)
-      ((OracleComp.isCostBounded_map_iff _ _ _).mpr (ProbOracleComp.IsQueryBounded.query _))
-      hS hf, eval_exec_pushProbeEnv, PMF.pure_map]
-  refine ⟨hilo, hihi, fun fuel₁ fuel₂ hf₂ => ?_⟩
-  rw [TypedPush.eval_exec, TypedPush.eval_exec, hihi fuel₂ hf₂, PMF.pure_map, Option.getD_some]
-  split_ifs with hf₁
-  · rw [eval_run_eq_pure_none_of_le real z hf₁ (eval_run_typedPush_pushProbeEnv_four _ _ q κ z),
-      PMF.pure_map, Option.getD_none]
-    exact Game.advantage_pure_of_ne (by decide)
-  · rw [eval_run_typedPush_pushProbeEnv_five _ Finset.univ q κ z (by omega),
-      PMF.pure_map, Option.getD_some, Game.advantage_self]
+          if fuel₁ ≤ 4 then 1 else 0) :=
+  eval_run_typedPush_pushProbeEnv_zero_ext_threshold
+    (randSFEProtocolOfBitOT n wIn wRand wOut C)
+    (fsfeRandCircuitFamily n wIn wRand wOut C).toProtocol
+    (randSFESimOfBitOT n wIn wRand wOut C) Finset.univ q κ z
+    (by
+      have h := isExtQueryBounded_randSFESimOfBitOT n wIn wRand wOut C κ Finset.univ
+      rwa [randSFESimOfBitOTExtBound, ite_eq_left rfl] at h)
 
 private noncomputable abbrev RandSFEHonestSimOfBitOT {n : ℕ} (wIn wRand wOut : ℕ → ℕ)
     (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ)) :=

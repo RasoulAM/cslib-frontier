@@ -12,7 +12,7 @@ public import CslibFrontier.Foundations.Data.Code.ParityCheck
 public import CslibFrontier.Foundations.Data.Code.ReedSolomon
 import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomonMDS
 import CslibFrontier.Foundations.Data.Hamming
-import CslibFrontier.Foundations.Data.Code.Singleton
+import CslibFrontier.Foundations.Data.Code.ParityCheckMinors
 
 /-!
 # Generalized Reed–Solomon codes with an infinity coordinate
@@ -383,21 +383,9 @@ theorem minDist_parityCheckCode_grsParityCheckAtInfinity {N r : ℕ}
     (hv : ∀ i, v i ≠ 0) (hr : r ≤ N) :
     minDist (parityCheckCode (grsParityCheckAtInfinity α v r) : Set (Option (Fin N) → F)) =
       (r + 1 : ℕ) := by
-  let C := parityCheckCode (grsParityCheckAtInfinity α v r)
-  have hd : Module.finrank F C = N + 1 - r :=
-    finrank_parityCheckCode_grsParityCheckAtInfinity hα hv (by omega)
-  have hC : C ≠ ⊥ := by
-    intro h
-    rw [h, finrank_bot] at hd
-    omega
-  refine le_antisymm ?_ (le_minDist_parityCheckCode_grsParityCheckAtInfinity hα hv)
-  by_contra! h
-  have hLower : ((r + 2 : ℕ) : ℕ∞) ≤ minDist (C : Set (Option (Fin N) → F)) := by
-    rw [show r + 2 = (r + 1) + 1 by omega, Nat.cast_add, Nat.cast_one]
-    exact ENat.natCast_add_one_le_iff.mpr h
-  have hSingleton := finrank_add_le_card_add_one hC hLower
-  rw [hd, Fintype.card_option, Fintype.card_fin] at hSingleton
-  omega
+  exact (finrank_minDist_parityCheckCode_of_le _
+    (by rw [Fintype.card_option, Fintype.card_fin]; omega)
+    (le_minDist_parityCheckCode_grsParityCheckAtInfinity hα hv)).2
 
 -- The GF(3) example has a zero locator and an infinity multiplier different from one.
 private example :

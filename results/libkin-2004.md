@@ -15,25 +15,15 @@ Chapters 1–14 is audited below (486 items total, zero numbering gaps).
 
 ## Summary by Kind
 
-| Kind | Total | Formalizable | Covered (direct+corrected) | Partial | Source issue | Not located | Not reusable | Covered / Formalizable | Covered / Total | Not reusable % |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 68 | 68 | 21 (21+0) | 13 | 0 | 34 | 0 | 30.9% | 30.9% | 0.0% |
-| Theorem | 169 | 169 | 39 (39+0) | 19 | 0 | 111 | 0 | 23.1% | 23.1% | 0.0% |
-| Lemma | 41 | 38 | 10 (10+0) | 4 | 0 | 24 | 3 | 26.3% | 24.4% | 7.3% |
-| Exercise | 208 | 159 | 13 (12+1) | 4 | 0 | 142 | 49 | 8.2% | 6.2% | 23.6% |
-| **All** | 486 | 434 | 83 (82+1) | 40 | 0 | 311 | 52 | 19.1% | 17.1% | 10.7% |
+[Coverage by kind and chapter](https://www.cslib.io/cslib-frontier/viz/textbooks.html#book=libkin) · latest site build
 
-- **Overall formalizable coverage:** **83 / 434 (19.1%)** covered
-  (40 partial, 311 not located), or **83 / 486 (17.1%)**
-  of all audited items.
 - **Strongest coverage areas:** Chapters 2–4 (FO foundations, Ehrenfeucht–Fraïssé games, Hanf/Gaifman locality and exact `2^n - 1` / `2^(n-1) - 1` ranks),
   Chapter 6 (bounded-depth FO circuit compilation, Håstad parity lower bound, `FO(<, BIT)` addition and multiplication),
   Chapter 7 (Büchi–Elgot–Trakhtenbrot and McNaughton–Papert on finite words), Chapter 9 (Trakhtenbrot's theorem, monadic decidability dichotomy, Fagin's theorem, Cook–Levin),
   Chapter 10 (`FO(LFP)` syntax and Immerman–Vardi `LFP = P`, `TrCl = posTrCl = NL`, Immerman–Szelepcsényi, `DetTrCl = L`, `∃SO-Horn = P`),
   Chapter 11 (`FO^k`, `L^k_{∞ω}`, pebble games, and `EVEN ∉ L^ω_{∞ω}`), and Chapter 12 (zero-one laws for `FO` and `L^ω_{∞ω}`, extension axioms, and the Rado graph).
-- **Rationale for `Not reusable` (52 / 486 = 10.7%):**
-  Exclusions are concentrated almost entirely in Exercises (49 / 208 = 23.6%)
-  and 3 proof-local Lemma/Claim items (3 / 41 = 7.3%), with **0% of Definitions and 0% of Theorems** excluded:
+- **Rationale for `Not reusable`**
+  The exclusions are exercises and proof-local lemmas or claims.
   1. **Redundant proof-completion & alternative-proof exercises (30 items):** Exercises whose statement is literally "Prove Theorem/Proposition/Lemma/Corollary X.Y", "Complete the proof of X.Y", or "Give an alternative proof / write out internal step formula of X.Y" for a body item already audited in the same chapter (Ex. 3.3, 4.2–4.5, 4.9, 5.6, 5.9, 6.10, 7.1, 7.8–7.9, 7.17, 8.2–8.5, 9.4–9.5, 10.1, 10.3–10.6, 10.9, 11.1–11.4, 13.5). Counting these as separate formalizable targets would double-count the same mathematical statement.
   2. **Starred open problems (10 items):** Exercises `3.19*`, `5.12*`, `6.20*`, `7.28*`, `8.17*`, `9.15*`, `10.28*`, `11.20*`, `12.13*`, and `13.17*`, explicitly flagged by Libkin in the Preface (p. IX: *"for these, I do not know solutions"*) as unsolved research questions (several remain major open problems in complexity theory, such as `TC^0 ≠ NL` in Ex. 8.17* and the ordered conjecture in Ex. 10.28*).
   3. **Routine syntax/translation drills & small ad-hoc counterexamples (9 items):** Introductory formula-writing drills on fixed toy graph or calculus properties (Ex. 1.1, 1.2, 3.1, 5.3, 5.10, 6.7, 6.17, 13.1, 13.3) that produce no reusable library API.

@@ -672,23 +672,20 @@ theorem sq_mul_two_pow_le_of_agree_andreev_bp {b m : ℕ} (hb : 1 ≤ b) (hm : 1
   have hGood_upper :
       (#Good : ℝ) ≤ M * ((2 ^ (2 ^ b) : ℝ) * Real.exp (-(ε ^ 2 * (2 ^ b : ℝ) / 2))) := by
     let Pool : Finset (BooleanFunction b) := univ.filter fun g => bpQuerySize g ≤ q
-    have hsub : Good ⊆ Pool.biUnion fun g =>
-        univ.filter fun h : BooleanFunction b => τ ≤ (#{u : BitString b | g u = h u} : ℝ) :=
-      fun h hh => Finset.mem_biUnion.2 ⟨(restrictBlock hb P h t₀ z₀).eval,
+    have hu := BitString.card_le_of_agreement_cover Pool id
+      (t := ε / 2 * (2 ^ b : ℝ)) (by positivity) (A := Good)
+    have he : 2 * (ε / 2 * (2 ^ b : ℝ)) ^ 2 / (2 ^ b : ℝ) =
+        ε ^ 2 * (2 ^ b : ℝ) / 2 := by field_simp
+    simp only [BitString, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
+      Nat.cast_pow, Nat.cast_ofNat, he] at hu
+    refine le_trans (hu ?_) (mul_le_mul_of_nonneg_right ?_ (by positivity))
+    · intro h hh
+      exact ⟨(restrictBlock hb P h t₀ z₀).eval,
         Finset.mem_filter.2 ⟨mem_univ _, (bpQuerySize_le rfl).trans
           ((branchCount_restrictBlock hb P h t₀ z₀).le.trans ((Nat.le_div_iff_mul_le hm).2 ht₀))⟩,
-        Finset.mem_filter.2 ⟨mem_univ _, (Finset.mem_filter.1 hh).2⟩⟩
-    refine ((Nat.cast_le (α := ℝ)).2
-        ((Finset.card_le_card hsub).trans Finset.card_biUnion_le)).trans ?_
-    rw [Nat.cast_sum]
-    refine (Finset.sum_le_sum fun g _ => ?_).trans <| by
-      rw [Finset.sum_const, nsmul_eq_mul]
-      refine mul_le_mul_of_nonneg_right ?_ (by positivity)
-      dsimp only [Pool, M]
+        (Finset.mem_filter.1 hh).2⟩
+    · dsimp only [Pool, M]
       exact_mod_cast card_bpQuerySize_le (b := b) (q := q) hb
-    simpa [BitString, τ, show 2 * (ε / 2 * (2 ^ b : ℝ)) ^ 2 / (2 ^ b : ℝ) =
-        ε ^ 2 * (2 ^ b : ℝ) / 2 by field_simp] using
-      BitString.card_filter_add_le_card_agree_le g (t := ε / 2 * (2 ^ b : ℝ)) (by positivity)
   have hlog := Real.log_le_log (by positivity)
     (show ε / 2 ≤ M * Real.exp (-(ε ^ 2 * (2 ^ b : ℝ) / 2)) by
       nlinarith [hGood_card.trans hGood_upper, show (0 : ℝ) < (2 ^ (2 ^ b) : ℝ) by positivity])
