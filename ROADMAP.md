@@ -70,6 +70,7 @@ The size labels describe prerequisite breadth, not staffing or calendar estimate
 | Pseudorandomness, coding and Boolean analysis | [roadmap/pseudorandomness.md](roadmap/pseudorandomness.md) |
 | Communication, queries, learning and other models | [roadmap/models.md](roadmap/models.md) |
 | Algorithms and optimization | [roadmap/algorithms.md](roadmap/algorithms.md) |
+| Numerical linear algebra | [roadmap/matrix-computations.md](roadmap/matrix-computations.md) |
 | Machines, RAM and data structures | [roadmap/machines.md](roadmap/machines.md) |
 | Coverage and reuse | [roadmap/coverage.md](roadmap/coverage.md) |
 

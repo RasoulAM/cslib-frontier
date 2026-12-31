@@ -1,0 +1,17 @@
+<a id="golubvanloan2013"></a>
+## golubvanloan2013
+
+Gene H. Golub and Charles F. Van Loan.
+*Matrix Computations*, fourth edition, Johns Hopkins University Press, 2013 (bibliography key `GolubVanLoan2013`).
+The [PDF](https://www.ee.iitb.ac.in/~belur/uplod/golub-van-loan-matrix-computations-2012-edition-4th.pdf) gives 2013 on the copyright page and July 2012 in the preface.
+The [roadmap](../../roadmap/matrix-computations.md) follows the printed section numbers.
+In §3.1.1, Algorithm 3.1.1 overwrites the right-hand side and assumes a nonsingular lower triangular matrix.
+Equation (3.1.1) gives a first-order componentwise backward error bound and refers to Higham for its proof.
+
+On printed p. 106 (PDF page 130), the authors state “this algorithm overwrites b with the solution to Lx = b. L is assumed to be nonsingular.”
+The inputs are real.
+Row one uses only division.
+Each subsequent row takes a dot product against the solved prefix, subtracts it once and divides by the diagonal.
+The text counts n² flops without fixing the association of the dot product.
+An empty solve, a zero-pivot failure result and generalization to exact fields are extensions.
+Neither the exact recurrence nor the count establishes the rounded guarantee.
