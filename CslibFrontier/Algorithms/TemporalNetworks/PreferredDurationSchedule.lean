@@ -26,6 +26,9 @@ From a feasible start, `minimizePreferredDurationSchedule_spec` proves that the 
 solver returns a feasible global minimizer with the starting origin value. The feasible slice
 may be unbounded. This independently derived application uses the signed cut descent formalized
 in `DifferenceCostCutAdapter` (cslib-frontier #24994).
+
+`preferredDurationCost_nonneg` and `preferredDurationCost_eq_zero_iff` characterize
+the lower bound on the objective and when it is attained.
 -/
 
 namespace Cslib.Algorithms.TemporalNetworks
@@ -55,6 +58,16 @@ private theorem DurationPreference.penalty_nonneg {V : Type*} (p : DurationPrefe
     0 ≤ p.penalty z :=
   add_nonneg (mul_nonneg (Int.natCast_nonneg _) (le_max_left _ _))
     (mul_nonneg (Int.natCast_nonneg _) (le_max_left _ _))
+
+private theorem DurationPreference.penalty_eq_zero_iff {V : Type*}
+    (p : DurationPreference V) (z : ℤ) :
+    p.penalty z = 0 ↔ (0 < p.belowWeight → p.target ≤ z) ∧
+      (0 < p.aboveWeight → z ≤ p.target) := by
+  rw [penalty, add_eq_zero_iff_of_nonneg_left
+    (mul_nonneg (Int.natCast_nonneg _) (le_max_left _ _))
+    (mul_nonneg (Int.natCast_nonneg _) (le_max_left _ _))]
+  simp only [mul_eq_zero, Int.natCast_eq_zero, max_eq_left_iff]
+  omega
 
 private theorem DurationPreference.penalty_slope {V : Type*} (p : DurationPreference V) (z : ℤ) :
     p.penalty (z + 1) - p.penalty z =
@@ -89,6 +102,23 @@ private theorem DurationPreference.monotone_penalty_slope {V : Type*} (p : Durat
   integerDifferenceCost (fun i => (preferences i).src) (fun i => (preferences i).dst)
     (fun i => (preferences i).penalty) s
 
+/-- The total weighted deviation of any schedule is nonnegative. -/
+theorem preferredDurationCost_nonneg {V ι : Type*} [Fintype ι]
+    (preferences : ι → DurationPreference V) (s : Option V → ℤ) :
+    0 ≤ preferredDurationCost preferences s :=
+  Finset.sum_nonneg fun i _ => (preferences i).penalty_nonneg _
+
+/-- Zero total deviation means that each positively weighted side of every preference holds. -/
+theorem preferredDurationCost_eq_zero_iff {V ι : Type*} [Fintype ι]
+    (preferences : ι → DurationPreference V) (s : Option V → ℤ) :
+    preferredDurationCost preferences s = 0 ↔
+      ∀ i, let p := preferences i
+        (0 < p.belowWeight → p.target ≤ s p.dst - s p.src) ∧
+        (0 < p.aboveWeight → s p.dst - s p.src ≤ p.target) := by
+  simp only [preferredDurationCost, integerDifferenceCost,
+    Finset.sum_eq_zero_iff_of_nonneg (fun i _ => (preferences i).penalty_nonneg _),
+    Finset.mem_univ, true_implies, DurationPreference.penalty_eq_zero_iff]
+
 /-- Minimize the total weighted deviation by signed cut descent from a starting schedule. -/
 @[nospecialize]
 def minimizePreferredDurationSchedule {V ι : Type*} [Fintype ι] {n : ℕ} (e : V ≃ Fin n)
@@ -111,7 +141,7 @@ theorem minimizePreferredDurationSchedule_spec {V ι : Type*} [Fintype ι] {n : 
   minimizeDifferenceCostByCuts_spec e D (fun i => (preferences i).src)
     (fun i => (preferences i).dst) (fun i => (preferences i).penalty) start 0 hstart
     (fun i => (preferences i).monotone_penalty_slope)
-    (fun _ _ _ => Finset.sum_nonneg fun i _ => (preferences i).penalty_nonneg _)
+    (fun s _ _ => preferredDurationCost_nonneg preferences s)
 
 end
 
@@ -187,10 +217,8 @@ private example :
   obtain ⟨t, ht, horigin, _, hbest⟩ :=
     minimizePreferredDurationSchedule_spec (Equiv.refl (Fin 1)) (fun _ _ => ⊤)
       preferences start hstart
-  have hnonneg : 0 ≤ preferredDurationCost preferences t := by
-    unfold preferredDurationCost integerDifferenceCost
-    exact Finset.sum_nonneg fun i _ => (preferences i).penalty_nonneg _
-  exact ⟨hcost, t, ht, horigin, le_antisymm ((hbest start rfl hstart).trans_eq hcost) hnonneg⟩
+  exact ⟨hcost, t, ht, horigin, le_antisymm ((hbest start rfl hstart).trans_eq hcost)
+    (preferredDurationCost_nonneg preferences t)⟩
 
 -- A preference from an event to itself charges two for its fixed one-unit shortfall.
 private example :
