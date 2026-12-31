@@ -10,9 +10,8 @@ module
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace
 public import CslibFrontier.Computability.Machines.ReadMachine.Tidy
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Doubled
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpaceLib
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
-import Mathlib.Data.List.GetD
+import CslibFrontier.Foundations.Data.List.Blocks
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Space
 
@@ -23,9 +22,10 @@ A *writer* (`Cslib.Complexity.CircuitValue.WriterSpec`) is a read machine on a f
 `delimit w` that counts the length `n` of `w`, emitting a fixed word for each bit and another at
 the end, then emits the chunks `chunk n 0, …, chunk n (N n - 1)` and a trailer, keeping only the
 number of the current chunk, and finally emits a word for each bit of `w`
-(`Cslib.Complexity.CircuitValue.WriterSpec.run_machine`). When the number of chunks is polynomially
-bounded and the chunks and the trailer are computed within work space linear in the binary lengths
-of `n` and of the number of the chunk, the writer runs in logarithmic space
+(`Cslib.Complexity.CircuitValue.WriterSpec.run_machine`). Suppose the number of chunks is
+polynomially bounded in `n`. If the writer can compute that count, each chunk and the trailer
+in space linear in the encoded state length, including the space for each such result, then the
+whole writer runs in logarithmic space
 (`Cslib.Complexity.CircuitValue.WriterSpec.computableInLogSpace`). This is how encoded instances of
 circuit value problems built from uniform circuits, such as the tableau of a machine, are written in
 logarithmic space.
@@ -39,8 +39,8 @@ logarithmic space.
 ## Main results
 
 * `Cslib.Complexity.CircuitValue.WriterSpec.run_machine`: the writer halts with its output.
-* `Cslib.Complexity.CircuitValue.WriterSpec.computableInLogSpace`: a writer with chunks computed in
-  linear space runs in logarithmic space.
+* `Cslib.Complexity.CircuitValue.WriterSpec.computableInLogSpace`: the chunk count, chunk and
+  trailer space bounds together with a polynomial chunk count give a logspace writer.
 -/
 
 @[expose] public section
@@ -64,7 +64,7 @@ private theorem writerAddr_inSpace :
     simp only [wBudget]; omega
   space [writerAddr]
 
-/-- The states of the writer on an input of length `n`, with `N` gates. -/
+/-- The states of the writer on an input of length `n`, with `N` chunks. -/
 private def WInv (n N : ℕ) (s : ℕ × ℕ × ℕ) : Prop :=
   (s.1 = 0 ∧ s.2.1 = 0 ∧ s.2.2 ≤ n) ∨ (s.1 = 1 ∧ s.2.1 = n ∧ s.2.2 ≤ N) ∨
     (s.1 = 2 ∧ s.2.1 = n ∧ s.2.2 ≤ n) ∨ (s.1 = 3 ∧ s.2.1 = n ∧ s.2.2 = 0)
@@ -134,70 +134,42 @@ private theorem readBit_copy (w : List Bool) (n i : ℕ) :
   simp only [ReadMachine.readBit, machine, writerAddr, OfNat.ofNat_ne_zero, ↓reduceIte]
   exact getD_delimit_two_mul_add_one w i
 
-private theorem flatten_map_range_getD {β : Type*} (f : Bool → List β) (w : List Bool) :
-    ((List.range w.length).map fun i => f (w.getD i false)).flatten = w.flatMap f := by
-  have h : (List.range w.length).map (fun i => w.getD i false) = w := by
-    refine List.ext_getElem (by simp) fun i h₁ h₂ => ?_
-    simp [List.getElem?_eq_getElem h₂]
-  conv_rhs => rw [← h]
-  rw [List.flatMap, List.map_map]
-  rfl
-
 /-- **The writer halts with its output.** -/
 theorem run_machine (w : List Bool) :
     S.machine.run (delimit w) (S.rounds w.length) = ⟨(3, w.length, 0), S.output w⟩ := by
-  have hstep (s : ℕ × ℕ × ℕ) (out : List Bool) (h : S.machine.halt s = false) :
-      S.machine.next (delimit w) ⟨s, out⟩ =
-        ⟨(S.step s (S.machine.readBit (delimit w) s)).1,
-          out ++ (S.step s (S.machine.readBit (delimit w) s)).2⟩ :=
-    ReadMachine.next_of_not_halt _ _ h
-  -- counting
-  have h₀ := S.machine.runFrom_loop (delimit w) (fun i => (0, 0, i)) (fun _ => S.countUnit)
-    (M := w.length) (fun i hi => ⟨rfl, by
-      rw [readBit_count, decide_eq_true hi]
-      simp only [machine, step, ↓reduceIte]⟩) [] le_rfl
-  have h₀' (out : List Bool) : S.machine.next (delimit w) ⟨(0, 0, w.length), out⟩ =
-      ⟨(1, w.length, 0), out ++ S.countEnd⟩ := by
-    rw [hstep _ _ rfl, readBit_count]
-    simp [step]
-  -- the chunks
-  have h₁ (out : List Bool) := S.machine.runFrom_loop (delimit w) (fun j => (1, w.length, j))
-    (S.chunk w.length) (M := S.numChunks w.length) (fun j hj => ⟨rfl, by
-      change S.step (1, w.length, j) (S.machine.readBit (delimit w) (1, w.length, j)) = _
-      simp only [step, ↓reduceIte, hj, one_ne_zero]⟩) out le_rfl
-  have h₁' (out : List Bool) : S.machine.next (delimit w)
-      ⟨(1, w.length, S.numChunks w.length), out⟩ =
-      ⟨(2, w.length, 0), out ++ S.trailer w.length⟩ := by
-    rw [hstep _ _ rfl]
-    simp [step]
-  -- copying
-  have h₂ (out : List Bool) := S.machine.runFrom_loop (delimit w) (fun i => (2, w.length, i))
-    (fun i => S.copyBit (w.getD i false)) (M := w.length) (fun i hi => ⟨rfl, by
+  -- Each phase emits one word per iteration, then a final word on entering the next phase.
+  have phase (m : ℕ) (s : ℕ → ℕ × ℕ × ℕ) (emit : ℕ → List Bool)
+      (target : ℕ × ℕ × ℕ) (last : List Bool) (live : ∀ i, S.machine.halt (s i) = false)
+      (body : ∀ i < m, S.machine.step (s i) (S.machine.readBit (delimit w) (s i)) =
+        (s (i + 1), emit i))
+      (exit : S.machine.step (s m) (S.machine.readBit (delimit w) (s m)) = (target, last))
+      (out : List Bool) :
+      S.machine.runFrom (delimit w) ⟨s 0, out⟩ (m + 1) =
+        ⟨target, out ++ ((List.range m).map emit).flatten ++ last⟩ := by
+    rw [ReadMachine.runFrom_add, S.machine.runFrom_loop (delimit w) s emit (M := m)
+      (fun i hi => ⟨live i, body i hi⟩) out le_rfl, ReadMachine.runFrom_one,
+      ReadMachine.next_of_not_halt _ _ (live m), exit]
+  have count := phase w.length (fun i => (0, 0, i)) (fun _ => S.countUnit)
+    (1, w.length, 0) S.countEnd (fun _ => rfl)
+    (fun i hi => by
+      rw [readBit_count]
+      simp [machine, step, hi])
+    (by
+      rw [readBit_count]
+      simp [machine, step])
+  have chunks := phase (S.numChunks w.length) (fun i => (1, w.length, i))
+    (S.chunk w.length) (2, w.length, 0) (S.trailer w.length) (fun _ => rfl)
+    (fun i hi => by simp [machine, step, hi]) (by simp [machine, step])
+  have copy := phase w.length (fun i => (2, w.length, i)) (S.copyBit ∘ (w.getD · false))
+    (3, w.length, 0) [] (fun _ => rfl)
+    (fun i hi => by
       rw [readBit_copy]
-      change S.step (2, w.length, i) (w.getD i false) = _
-      simp only [step, OfNat.ofNat_ne_zero, ↓reduceIte, hi, OfNat.ofNat_ne_one]⟩) out le_rfl
-  have h₂' (out : List Bool) : S.machine.next (delimit w) ⟨(2, w.length, w.length), out⟩ =
-      ⟨(3, w.length, 0), out⟩ := by
-    rw [hstep _ _ rfl]
-    simp [step]
-  set out₁ := [] ++ ((List.range w.length).map fun _ => S.countUnit).flatten ++ S.countEnd
-  set out₂ := out₁ ++ ((List.range (S.numChunks w.length)).map (S.chunk w.length)).flatten ++
-    S.trailer w.length
-  have hA : S.machine.runFrom (delimit w) ⟨(0, 0, 0), []⟩ (w.length + 1) =
-      ⟨(1, w.length, 0), out₁⟩ := by
-    rw [ReadMachine.runFrom_add, h₀, ReadMachine.runFrom_one, h₀']
-  have hB : S.machine.runFrom (delimit w) ⟨(1, w.length, 0), out₁⟩
-      (S.numChunks w.length + 1) = ⟨(2, w.length, 0), out₂⟩ := by
-    rw [ReadMachine.runFrom_add, h₁, ReadMachine.runFrom_one, h₁']
-  have hC : S.machine.runFrom (delimit w) ⟨(2, w.length, 0), out₂⟩ (w.length + 1) =
-      ⟨(3, w.length, 0),
-        out₂ ++ ((List.range w.length).map fun i => S.copyBit (w.getD i false)).flatten⟩ := by
-    rw [ReadMachine.runFrom_add, h₂, ReadMachine.runFrom_one, h₂']
-  rw [ReadMachine.run, rounds, show S.machine.init = (0, 0, 0) from rfl,
-    S.machine.runFrom_add (delimit w) _ (w.length + 1 + (S.numChunks w.length + 1)) (w.length + 1),
-    S.machine.runFrom_add (delimit w) _ (w.length + 1) (S.numChunks w.length + 1), hA, hB, hC,
-    flatten_map_range_getD]
-  simp [out₂, out₁, output, List.map_const']
+      simp [machine, step, hi]) (by simp [machine, step])
+  rw [rounds, ReadMachine.run_add, ReadMachine.run_add, ReadMachine.run,
+    show S.machine.init = (0, 0, 0) from rfl, count, chunks, copy, ← List.map_map,
+    List.map_getD_range]
+  simp only [output, List.nil_append, List.append_nil, List.map_const', List.length_range,
+    List.flatMap]
 
 /-- The states of the writer along its run. -/
 private theorem wInv_run (w : List Bool) (j : ℕ) :
@@ -205,36 +177,28 @@ private theorem wInv_run (w : List Bool) (j : ℕ) :
   induction j with
   | zero => exact Or.inl ⟨rfl, rfl, Nat.zero_le _⟩
   | succ j ih =>
-    rw [ReadMachine.run, ReadMachine.runFrom, Function.iterate_succ_apply', ← ReadMachine.runFrom,
-      ← ReadMachine.run]
+    rw [ReadMachine.run_add, ReadMachine.runFrom_one]
     generalize S.machine.run (delimit w) j = cfg at ih ⊢
     obtain ⟨⟨ph, nn, i⟩, out⟩ := cfg
     simp only [WInv] at ih
-    rcases ih with ⟨rfl, rfl, hi⟩ | ⟨rfl, rfl, hi⟩ | ⟨rfl, rfl, hi⟩ | ⟨rfl, rfl, rfl⟩
+    rcases ih with ⟨rfl, rfl, hi⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, rfl⟩
     · rw [ReadMachine.next_of_not_halt _ _ rfl, readBit_count]
-      change WInv _ _ (S.step (0, 0, i) (decide (i < w.length))).1
-      rcases Nat.lt_or_ge i w.length with h | h
-      · simp only [decide_eq_true h, step, ↓reduceIte]
-        exact Or.inl ⟨rfl, rfl, h⟩
-      · simp only [decide_eq_false (Nat.not_lt.2 h), step, ↓reduceIte, Bool.false_eq_true]
-        exact Or.inr (Or.inl ⟨rfl, by simp only; omega, Nat.zero_le _⟩)
+      rcases hi.lt_or_eq with h | rfl
+      · rw [decide_eq_true h]
+        exact .inl ⟨rfl, rfl, h⟩
+      · rw [decide_eq_false (Nat.lt_irrefl _)]
+        exact .inr (.inl ⟨rfl, rfl, Nat.zero_le _⟩)
     · rw [ReadMachine.next_of_not_halt _ _ rfl]
-      change WInv _ _ (S.step (1, w.length, i) (S.machine.readBit (delimit w) (1, w.length, i))).1
-      rcases Nat.lt_or_ge i (S.numChunks w.length) with h | h
-      · simp only [step, one_ne_zero, ↓reduceIte, h]
-        exact Or.inr (Or.inl ⟨rfl, rfl, h⟩)
-      · simp only [step, one_ne_zero, ↓reduceIte, Nat.not_lt.2 h]
-        exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl, Nat.zero_le _⟩))
+      simp only [machine, step, one_ne_zero, ↓reduceIte]
+      split
+      · exact .inr (.inl ⟨rfl, rfl, ‹i < _›⟩)
+      · exact .inr (.inr (.inl ⟨rfl, rfl, Nat.zero_le _⟩))
     · rw [ReadMachine.next_of_not_halt _ _ rfl]
-      change WInv _ _ (S.step (2, w.length, i) (S.machine.readBit (delimit w) (2, w.length, i))).1
-      rcases Nat.lt_or_ge i w.length with h | h
-      · simp only [step, OfNat.ofNat_ne_zero, ↓reduceIte, OfNat.ofNat_ne_one, h]
-        exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl, h⟩))
-      · simp only [step, OfNat.ofNat_ne_zero, ↓reduceIte, OfNat.ofNat_ne_one, Nat.not_lt.2 h]
-        exact Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl⟩))
-    · rw [show S.machine.next (delimit w) ⟨(3, w.length, 0), out⟩ =
-        ⟨(3, w.length, 0), out⟩ by simp [ReadMachine.next, machine]]
-      exact Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl⟩))
+      simp only [machine, step, OfNat.ofNat_ne_zero, OfNat.ofNat_ne_one, ↓reduceIte]
+      split
+      · exact .inr (.inr (.inl ⟨rfl, rfl, ‹i < _›⟩))
+      · exact .inr (.inr (.inr ⟨rfl, rfl, rfl⟩))
+    · exact .inr (.inr (.inr ⟨rfl, rfl, rfl⟩))
 
 /-! ### Logarithmic space -/
 
@@ -285,8 +249,8 @@ private theorem stateS_le (w : List Bool) {q : (ℕ × ℕ × ℕ) × ℕ}
   have e₄ := hm q.2 (by omega)
   enc_len [ReadMachine.stateS, wBudget]
 
-/-- **A writer runs in logarithmic space** when it has polynomially many chunks and its chunks
-and trailer are computed within the budget of its states. -/
+/-- **A writer runs in logarithmic space** when it has polynomially many chunks and can compute
+the chunk count, each chunk and the trailer within the state budget, including their outputs. -/
 theorem computableInLogSpace {β : Type} {encOut : β ↪ List Bool} {g : List Bool → β}
     (hg : ∀ w, encOut (g w) = S.output w)
     (hN : ComputableInSpaceWithOutput (fun p : (ℕ × ℕ × ℕ) × Bool => S.numChunks p.1.2.1) encStepIn
