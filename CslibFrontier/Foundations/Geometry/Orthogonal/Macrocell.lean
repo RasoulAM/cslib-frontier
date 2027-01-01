@@ -228,6 +228,52 @@ private theorem cellPort_coordinates (r : ℤ) (c : Point) (s : Fin 4) :
       r * (2 * c.2 + (unitPort s).2)) := by
   fin_cases s <;> ext <;> norm_num [cellPort, cellOrigin, unitPort] <;> ring
 
+/-- A side midpoint contained in a closed cell is a side midpoint of that cell. -/
+theorem exists_cellPort_eq_of_mem_closedCell {r : ℤ} (hr : 0 < r)
+    {c d : Point} {s : Fin 4} (hp : realPoint (cellPort r c s) ∈ closedCell r d) :
+    ∃ t : Fin 4, cellPort r c s = cellPort r d t := by
+  by_cases hcd : c = d
+  · exact ⟨s, by rw [hcd]⟩
+  rcases c with ⟨x, y⟩
+  rcases d with ⟨u, v⟩
+  have hne : ¬ (x = u ∧ y = v) := fun h => hcd (Prod.ext h.1 h.2)
+  rw [cellPort_coordinates] at hp
+  have coord (a b q : ℤ) (hl : ((2 * r * b : ℤ) : ℝ) ≤ ((r * (2 * a + q) : ℤ) : ℝ))
+      (hu : ((r * (2 * a + q) : ℤ) : ℝ) ≤ ((2 * r * (b + 1) : ℤ) : ℝ)) :
+      2 * b ≤ 2 * a + q ∧ 2 * a + q ≤ 2 * (b + 1) := by
+    have hl' : 2 * r * b ≤ r * (2 * a + q) := by exact_mod_cast hl
+    have hu' : r * (2 * a + q) ≤ 2 * r * (b + 1) := by exact_mod_cast hu
+    constructor <;> apply (mul_le_mul_iff_right₀ hr).mp
+    · convert hl' using 1
+      ring
+    · convert hu' using 1
+      ring
+  have hx := coord x u (unitPort s).1 hp.1 hp.2.1
+  have hy := coord y v (unitPort s).2 hp.2.2.1 hp.2.2.2
+  have eqPort (t : Fin 4)
+      (hx : 2 * x + (unitPort s).1 = 2 * u + (unitPort t).1)
+      (hy : 2 * y + (unitPort s).2 = 2 * v + (unitPort t).2) :
+      cellPort r (x, y) s = cellPort r (u, v) t := by
+    rw [cellPort_coordinates, cellPort_coordinates]
+    exact Prod.ext (congrArg (r * ·) hx) (congrArg (r * ·) hy)
+  fin_cases s <;> norm_num [unitPort] at hx hy
+  · refine ⟨1, eqPort 1 ?_ ?_⟩
+    all_goals
+      norm_num [unitPort]
+      omega
+  · refine ⟨0, eqPort 0 ?_ ?_⟩
+    all_goals
+      norm_num [unitPort]
+      omega
+  · refine ⟨3, eqPort 3 ?_ ?_⟩
+    all_goals
+      norm_num [unitPort]
+      omega
+  · refine ⟨2, eqPort 2 ?_ ?_⟩
+    all_goals
+      norm_num [unitPort]
+      omega
+
 /-- Equal side midpoints in distinct cells identify the adjacent cell and opposite side.
 The displacements refer to the integer cell indices, not scaled drawing coordinates. -/
 theorem cellPort_eq_cases {r : ℤ} (hr : 0 < r) {c d : Point} {s t : Fin 4}

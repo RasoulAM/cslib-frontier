@@ -75,7 +75,8 @@ private theorem port_mem_closed (hr : 0 < r) (c : Point) (s : Fin 4) :
   rw [← port_shift c s, realPoint_add, mem_closedCell_add_origin_iff]
   fin_cases s <;> norm_num [cellPort, origin_zero, realPoint] <;> norm_cast <;> omega
 
-private theorem placed_inside_or_port (T : CellTemplate r) {c : Point} {p : ℝ × ℝ}
+/-- Each point of a placed template is in the open cell or at a declared side midpoint. -/
+theorem placed_inside_or_port (T : CellTemplate r) {c : Point} {p : ℝ × ℝ}
     (hp : p ∈ T.placedSupport c) :
     p ∈ openCell r c ∨ ∃ s ∈ T.ports, p = realPoint (cellPort r c s) := by
   obtain ⟨route, hroute, hp⟩ := hp
@@ -143,37 +144,6 @@ theorem mem_globalSupport_add_period (T : Point → CellTemplate r) (z : Point)
     exact ⟨c - z, (shift (c - z)).mp (by rwa [sub_add_cancel])⟩
   · rintro ⟨c, hc⟩
     exact ⟨c + z, (shift c).mpr hc⟩
-
-private example : CellTemplate 1 where
-  routes := [[(0, 1), (2, 1)]]
-  ports := {0, 1}
-  inside_or_port := by
-    intro route hroute p hp
-    rw [List.mem_singleton.mp hroute, mem_support_pair] at hp
-    have hp' : p.2 = 1 ∧ p.1 ∈ Set.Icc 0 2 := by
-      simpa only [Orthogonal.segment, realPoint, mem_horizontal, Int.cast_zero, Int.cast_one,
-        Int.cast_ofNat,
-        Set.uIcc_of_le (show (0 : ℝ) ≤ 2 by norm_num)] using hp
-    rcases eq_or_lt_of_le hp'.2.1 with hl | hl
-    · exact Or.inr ⟨0, by decide, by
-        simpa [realPoint, cellPort, origin_zero] using Prod.ext hl.symm hp'.1⟩
-    rcases eq_or_lt_of_le hp'.2.2 with hr | hr
-    · exact Or.inr ⟨1, by decide, by
-        simpa [realPoint, cellPort, origin_zero] using Prod.ext hr hp'.1⟩
-    left
-    simpa only [openCell, Set.mem_ofPred_eq, show (0 : Point).1 = 0 from rfl,
-      show (0 : Point).2 = 0 from rfl, mul_zero, Int.cast_zero, zero_add, mul_one,
-      Int.cast_ofNat] using
-      (show (0 : ℝ) < p.1 ∧ p.1 < 2 ∧ 0 < p.2 ∧ p.2 < 2 from
-        ⟨hl, hr, hp'.1 ▸ zero_lt_one, hp'.1 ▸ (by norm_num : (1 : ℝ) < 2)⟩)
-  port_mem := by
-    intro s hs
-    refine ⟨_, List.mem_singleton_self _, ?_⟩
-    rw [mem_support_pair]
-    have h : s = 0 ∨ s = 1 := by simpa only [Finset.mem_insert, Finset.mem_singleton] using hs
-    rcases h with rfl | rfl
-    · exact left_mem_segment ℝ _ _
-    · exact right_mem_segment ℝ _ _
 
 end CellTemplate
 
