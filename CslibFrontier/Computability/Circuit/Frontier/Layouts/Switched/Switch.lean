@@ -198,7 +198,9 @@ theorem switch_bound {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E
   have hbad (i : Fin d) (x : E) (hgi : ¬ ⟪a, b i⟫ < 1) (hZ : ⟪a, x⟫ ≤ 0) (hi : 0 ≤ ⟪b i, x⟫) :
       ⟪a, x⟫ = 0 := by
     have h1 : ⟪a, b i⟫ ≤ 1 := by simpa [ha, hb i] using real_inner_le_norm a (b i)
-    rw [eq_of_inner_eq_one ha (hb i) (h1.antisymm (not_lt.mp hgi))] at hi
+    have hba : b i = a :=
+      ((inner_eq_one_iff_of_norm_eq_one ha (hb i)).mp (h1.antisymm (not_lt.mp hgi))).symm
+    rw [hba] at hi
     exact hZ.antisymm hi
   have hnullU {S A : Set E} (h : S ⊆ {x | ⟪a, x⟫ = 0} ∪ A) : μ.real S ≤ μ.real A :=
     calc _ ≤ μ.real ({x | ⟪a, x⟫ = 0} ∪ A) := measureReal_mono h (measure_ne_top _ _)

@@ -144,15 +144,6 @@ theorem coupling_ineq {r c t Z : ℝ} (hr : 0 < r) (hrc : r ≤ c) (hc1 : c < 1)
   rw [div_le_div_iff₀ hn hs]
   nlinarith only [htZ, ht, h1, mul_le_mul hrc hsn hn.le hc0]
 
-omit [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] in
-/-- Unit vectors with inner product one coincide. -/
-theorem eq_of_inner_eq_one {a b : E} (ha : ‖a‖ = 1) (hb : ‖b‖ = 1) (h : ⟪a, b⟫ = 1) : b = a := by
-  have : ‖b - a‖ ^ 2 = 0 := by
-    rw [← real_inner_self_eq_norm_sq, inner_sub_left, inner_sub_right, inner_sub_right,
-      real_inner_self_eq_norm_sq, real_inner_self_eq_norm_sq, ha, hb, h, real_inner_comm, h]
-    norm_num
-  exact sub_eq_zero.mp (norm_eq_zero.mp (pow_eq_zero_iff two_ne_zero |>.mp this))
-
 theorem prob_inner_eq {a : E} (ha : ‖a‖ = 1) (t : ℝ) :
     (stdGaussian E).real {x | ⟪a, x⟫ = t} = 0 := by
   have haa : ⟪a, a⟫ = 1 := by rw [real_inner_self_eq_norm_sq, ha]; norm_num
@@ -219,7 +210,7 @@ theorem starFrontier {r : ℝ} (hr : 0 < r) (hrs : r ≤ rStar) {a : E} {d : ℕ
       (hg : ¬⟪a, b i⟫ < 1) : ⟪a, x⟫ = t := by
     have h1 : ⟪a, b i⟫ = 1 := le_antisymm
       ((real_inner_le_norm a (b i)).trans_eq (by rw [ha, hb i, mul_one])) (not_lt.mp hg)
-    exact le_antisymm (eq_of_inner_eq_one ha (hb i) h1 ▸ hi) hZ
+    exact le_antisymm (((inner_eq_one_iff_of_norm_eq_one ha (hb i)).mp h1).symm ▸ hi) hZ
   by_cases hI : ∃ i, ⟪a, b i⟫ < 1
   · obtain ⟨W, pick, hSpos, hWnorm, hWorth, hdecomp, hpick, hpick_eq⟩ :=
       exists_unit_residuals ha hb (fun i => hr.le.trans (hab i)) hI

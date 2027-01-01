@@ -18,9 +18,9 @@ public import Mathlib.Basic.Complex.Basic
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Order.Filter.Defs
 public import Mathlib.Topology.Defs.Basic
+import CslibFrontier.Foundations.Analysis.Calculus.SecondDerivTest
 import CslibFrontier.Foundations.Analysis.Complex.StripPoissonExtension
 import Mathlib.Analysis.Calculus.Deriv.Shift
-import Mathlib.Analysis.Calculus.DerivativeTest
 import Mathlib.Analysis.Complex.PhragmenLindelof
 import Mathlib.Analysis.InnerProductSpace.Harmonic.Constructions
 import Mathlib.Analysis.Real.Pi.Bounds
@@ -65,16 +65,6 @@ namespace Cslib.ForMathlib.Complex
 
 /-! ### Maximum principle and boundary data helpers -/
 
-private lemma second_deriv_nonpos_of_isLocalMax {φ : ℝ → ℝ} {x₀ : ℝ}
-    (hc : ContDiffAt ℝ 2 φ x₀) (hmax : IsLocalMax φ x₀) : deriv (deriv φ) x₀ ≤ 0 := by
-  by_contra! hpos
-  have hmin : IsLocalMin φ x₀ := isLocalMin_of_deriv_deriv_pos hpos
-    (hmax.hasDerivAt_eq_zero (hc.differentiableAt two_ne_zero).hasDerivAt) hc.continuousAt
-  have hev : φ =ᶠ[𝓝 x₀] fun _ => φ x₀ := (hmax.and hmin).mono fun _ h => le_antisymm h.1 h.2
-  have hd : deriv φ =ᶠ[𝓝 x₀] fun _ => 0 := hev.deriv.trans (by simp [deriv_const'])
-  have h0 : deriv (deriv φ) x₀ = 0 := by rw [hd.deriv_eq, deriv_const']
-  linarith
-
 private lemma line_second_deriv_eq_iteratedFDeriv {φ : ℂ → ℝ} {s₀ d : ℂ}
     (hc : ContDiffAt ℝ 2 φ s₀) :
     deriv (deriv (fun t : ℝ => φ (s₀ + t • d))) 0 = iteratedFDeriv ℝ 2 φ s₀ ![d, d] := by
@@ -110,8 +100,8 @@ private lemma iteratedFDeriv_two_nonpos_of_isLocalMax {φ : ℂ → ℝ} {s₀ :
   have hγ : ContDiffAt ℝ 2 γ 0 :=
     (contDiff_const.add (contDiff_id.smul contDiff_const)).contDiffAt.of_le le_top
   rw [← line_second_deriv_eq_iteratedFDeriv hc]
-  exact second_deriv_nonpos_of_isLocalMax
-    ((by simpa [γ] using hc : ContDiffAt ℝ 2 φ (γ 0)).comp 0 hγ)
+  exact Cslib.ForMathlib.second_deriv_nonpos_of_isLocalMax
+    (((by simpa [γ] using hc : ContDiffAt ℝ 2 φ (γ 0)).comp 0 hγ).continuousAt)
     ((by simpa [γ] using hmax : IsLocalMax φ (γ 0)).comp_continuous
       (by fun_prop : ContinuousAt γ 0))
 
