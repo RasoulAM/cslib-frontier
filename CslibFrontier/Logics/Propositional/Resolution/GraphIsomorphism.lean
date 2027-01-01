@@ -768,17 +768,17 @@ private theorem card_fiber_cfiVertexOn_le {Δ : ℕ}
       ((by decide : 1 ≤ 2).trans (le_max_left 2 _))
 
 /-- **General CFI haven resolution width lower bound**: if `B` is connected and admits a
-Seymour–Thomas haven `H` of order `t ≥ 2 * d + 2` with `u₀ ∈ H.β ∅`, then the fiber-restricted
+Seymour-Thomas haven `H` of order `t ≥ 2 * d + 3` with `u₀ ∈ H.β ∅`, then the fiber-restricted
 graph isomorphism CNF of `cfiGraphOn B 0` and `cfiGraphOn B (Pi.single u₀ 1)` is unsatisfiable
 yet has no resolution refutation of width at most `d`. -/
 theorem not_refutableInWidth_coloredIsoCNF_cfiGraphOn {d t : ℕ} (hB : B.Connected)
-    (H : B.Haven t) (ht : 2 * d + 2 ≤ t) {u₀ : V} (hu₀ : u₀ ∈ H.β ∅) :
+    (H : B.Haven t) (ht : 2 * d + 3 ≤ t) {u₀ : V} (hu₀ : u₀ ∈ H.β ∅) :
     ¬ (coloredIsoCNF (cfiGraphOn B 0) (cfiGraphOn B (Pi.single u₀ 1))
         CFIVertexOn.fiber CFIVertexOn.fiber).Satisfiable ∧
       ¬ (coloredIsoCNF (cfiGraphOn B 0) (cfiGraphOn B (Pi.single u₀ 1))
         CFIVertexOn.fiber CFIVertexOn.fiber).RefutableInWidth d := by
   have hV : 2 ≤ Fintype.card V := by
-    have := H.lt_card
+    have := Cslib.ForMathlib.SimpleGraph.Haven.le_card H
     omega
   obtain ⟨x₀⟩ := CFIVertexOn.nonempty_of_connected hB hV (0 : V → ZMod 2)
   obtain ⟨x₁⟩ := CFIVertexOn.nonempty_of_connected hB hV (Pi.single u₀ 1)
@@ -939,9 +939,9 @@ theorem exists_nonisomorphic_coloredIsoCNF_linear_width :
   have hB_pos : ∀ v : Fin m₀, ∃ w : Fin m₀, B.Adj v w := fun v =>
     have : Nontrivial (Fin m₀) := Fin.nontrivial_iff_two_le.2 (by omega)
     B.mem_support.1 (hconn.preconnected.support_eq_univ.symm ▸ Set.mem_univ v)
-  obtain ⟨u₀, hu₀⟩ := H_haven.exists_mem_empty
+  obtain ⟨u₀, hu₀⟩ := H_haven.exists_mem_empty (Nat.succ_pos _)
   let d : ℕ := ⌊cW * (N : ℝ)⌋₊
-  have hd_le : 2 * d + 2 ≤ m₀ / 2200000 :=
+  have hd_le : 2 * d + 3 ≤ m₀ / 2200000 + 1 :=
     Cslib.Logic.FO.two_mul_floor_expander_le (by positivity) hN_le hm₀_30
   have hcWN_big : 2 * ((cMax : ℝ) + 2) ≤ cW * (N : ℝ) := by
     dsimp only [cW]

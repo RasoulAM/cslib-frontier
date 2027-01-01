@@ -15,26 +15,27 @@ import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.Ordere
 import CslibFrontier.Computability.Complexity.Classes.RecursivelyPresentable.Diagonal
 import CslibFrontier.Computability.Complexity.Classes.RecursivelyPresentable.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
 import CslibFrontier.Logics.FirstOrder.Encoding.LogSpace
 import CslibFrontier.Logics.FirstOrder.Encoding.PolyTime
 import CslibFrontier.Tactic.PolyTime
 
 /-!
-# No `R`-complete language under first-order reductions
+# No `R`-complete language under string domain-compaction or first-order reductions
 
 Every fixed `StringQuery k` has `evalTotal` computable in deterministic logarithmic space
 (`StringQuery.computableInLogSpace_evalTotal`), by encoding `w` to `encodeString w`, running the
 uncertified domain-counting transducer of `DomainInterpretation.computableInLogSpace_encodedMap`,
-and projecting out the unary table. Hence `≤_fo` on bit strings (`StringReduces`) implies `≤ₘᴸ`
-and thus `≤ₘᵖ`.
+and projecting out the unary table. Hence uncertified domain-compaction reducibility on bit strings
+(`StringDomainReduces`, which strictly contains `≤_fo`, is non-transitive, and does not preserve
+`FO(≤, BIT)` or `AC⁰` downward) still implies `≤ₘᴸ` and thus `≤ₘᵖ`.
 
 By `exists_isDecidable_not_polyTimeReducible` (undelayed diagonalization over `transducerIndexed`
 composed with a decider in
 `CslibFrontier.Computability.Complexity.Classes.RecursivelyPresentable.Diagonal`), for every
-decidable `C` there is a decidable `D` with `¬ D ≤_fo C`
-(`exists_isDecidable_not_stringReduces`), so `R` has no complete (or hard decidable) language
-under `≤_fo` (`not_exists_isDecidable_stringComplete`). In fact cofinal disagreement with lower
+decidable `C` there is a decidable `D` with `¬ StringDomainReduces D C`
+(`exists_isDecidable_not_stringDomainReduces`), so `R` has no complete (or hard decidable) language
+under `StringDomainReduces` (`not_exists_isDecidable_stringDomainComplete`), and hence none under
+any narrower notion such as `≤_fo`. In fact cofinal disagreement with lower
 `≤ₘᵖ`-cone members (`RecursivelyPresentable.exists_isDecidable_forall_exists_not_iff`) refutes
 even `0`-ary queries and eventual `ℓ ≥ n₀` reductions simultaneously for `D`
 (`exists_isDecidable_forall_not_eventually_reduces`). For arbitrary total computable reductions
@@ -53,13 +54,14 @@ uniform first-order syntax evaluator).
 
 * `Cslib.Logic.FO.Ordered.StringQuery.computableInLogSpace_evalTotal`: total query evaluation is
   logspace (hence polynomial-time).
-* `Cslib.Logic.FO.Ordered.IsStringFOMap.computableInLogSpace`, `StringReduces.logSpaceReducible`:
-  `≤_fo` implies `≤ₘᴸ` on bit strings.
+* `Cslib.Logic.FO.Ordered.IsStringDomainMap.computableInLogSpace`,
+  `StringDomainReduces.logSpaceReducible`: uncertified string domain-compaction reducibility
+  implies `≤ₘᴸ` on bit strings.
 * `Cslib.Logic.FO.Ordered.exists_isDecidable_forall_not_eventually_reduces`,
-  `exists_isDecidable_not_stringReduces`: for every decidable `C` there is a decidable
-  `D ≰_fo C`.
-* `Cslib.Logic.FO.Ordered.not_exists_isDecidable_stringComplete`: `R` has no `≤_fo`-complete
-  bit-string language.
+  `exists_isDecidable_not_stringDomainReduces`: for every decidable `C` there is a decidable `D`
+  with `¬ StringDomainReduces D C`.
+* `Cslib.Logic.FO.Ordered.not_exists_isDecidable_stringDomainComplete`: `R` has no complete
+  bit-string language under `StringDomainReduces`.
 * `Cslib.Logic.FO.Ordered.exists_isDecidable_not_reduces_query`: general-vocabulary ordered query
   non-hardness for decidable targets under `Reduces`.
 -/
@@ -86,8 +88,10 @@ theorem StringQuery.computableInLogSpace_evalTotal {k : ℕ} (I : StringQuery k)
   rw [heq]
   exact htab.comp ((I.toDomainInterpretation.computableInLogSpace_encodedMap _ _).comp henc)
 
-/-- Every first-order string map is logspace computable (short inputs are handled by constants). -/
-theorem IsStringFOMap.computableInLogSpace {f : List Bool → List Bool} (hf : IsStringFOMap f) :
+/-- Every uncertified string domain map is logspace computable (short inputs are handled by
+constants). -/
+theorem IsStringDomainMap.computableInLogSpace {f : List Bool → List Bool}
+    (hf : IsStringDomainMap f) :
     ComputableInLogSpace f encBits encBits := by
   obtain ⟨_, _, I, hfI⟩ := hf
   have heq : f = fun w =>
@@ -104,8 +108,9 @@ theorem IsStringFOMap.computableInLogSpace {f : List Bool → List Bool} (hf : I
   have := I.computableInLogSpace_evalTotal
   fun_prop
 
-/-- `≤_fo` implies `≤ₘᴸ` on bit-string languages. -/
-theorem StringReduces.logSpaceReducible {A B : Set (List Bool)} (h : StringReduces A B) :
+/-- Uncertified string domain-compaction reducibility implies `≤ₘᴸ` on bit-string languages. -/
+theorem StringDomainReduces.logSpaceReducible {A B : Set (List Bool)}
+    (h : StringDomainReduces A B) :
     LogSpaceReducible encBits encBits A B :=
   let ⟨f, hf, hAB⟩ := h
   ⟨f, hf.computableInLogSpace, hAB⟩
@@ -131,19 +136,20 @@ theorem exists_isDecidable_forall_not_eventually_reduces {C : Set (List Bool)}
   refine ⟨w, h2, by omega, ?_⟩
   simpa [I.evalTotal_of_two_le h2] using hne
 
-/-- **For every `C ∈ R` there is `D ∈ R` with `D ≰_fo C`.** -/
-theorem exists_isDecidable_not_stringReduces {C : Set (List Bool)}
+/-- **For every `C ∈ R` there is `D ∈ R` with `¬ StringDomainReduces D C`.** Since
+`StringDomainReduces` strictly contains `≤_fo`, this is strictly stronger than ruling out `≤_fo`. -/
+theorem exists_isDecidable_not_stringDomainReduces {C : Set (List Bool)}
     (hC : IsDecidable C encBits) :
-    ∃ D : Set (List Bool), IsDecidable D encBits ∧ ¬StringReduces D C :=
+    ∃ D : Set (List Bool), IsDecidable D encBits ∧ ¬StringDomainReduces D C :=
   let ⟨D, hD, hn⟩ := exists_isDecidable_not_polyTimeReducible hC
   ⟨D, hD, fun h => hn h.logSpaceReducible.polyTimeReducible⟩
 
-/-- **`R` has no complete language under `≤_fo`.** -/
-theorem not_exists_isDecidable_stringComplete :
+/-- **`R` has no complete language under `StringDomainReduces`.** -/
+theorem not_exists_isDecidable_stringDomainComplete :
     ¬∃ C : Set (List Bool), IsDecidable C encBits ∧
-      ∀ D : Set (List Bool), IsDecidable D encBits → StringReduces D C := by
+      ∀ D : Set (List Bool), IsDecidable D encBits → StringDomainReduces D C := by
   rintro ⟨C, hC, hhard⟩
-  obtain ⟨D, hD, hn⟩ := exists_isDecidable_not_stringReduces hC
+  obtain ⟨D, hD, hn⟩ := exists_isDecidable_not_stringDomainReduces hC
   exact hn (hhard D hD)
 
 /-! ### General-vocabulary ordered query variant -/

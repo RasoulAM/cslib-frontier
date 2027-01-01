@@ -15,8 +15,10 @@ import CslibFrontier.Computability.Complexity.Reduction.Nontrivial
 
 /-! Concrete string-query instances and edge/boundary behavior (short inputs ignored per query,
 `⊥` domain yielding empty output with `m = 0 < 2`, `0`-ary query with singleton output,
-singleton domain via equality with numeric `max`), non-reducibility of `∅` to `univ`, and
-`exists_isDecidable_not_stringReduces` plus `≤ₘ` contrast instantiations for `{[]}`. -/
+singleton domain via equality with numeric `max`), counting separation witness
+`StringDomainReduces parityLang oddLengthLang` (with `toStringQuery oddLengthLang` definable in
+`FO(≤, BIT)`), non-reducibility of `∅` to `univ`, and `exists_isDecidable_not_stringDomainReduces`
+plus `≤ₘ` contrast instantiations for `{[]}`. -/
 
 set_option linter.privateModule false
 
@@ -98,19 +100,103 @@ example : lastBitQuery.eval w010 hw010 = [false] := by
   rw [StringQuery.id, Formula.realize_rel]
   exact Bool.false_ne_true
 
-/-- Non-reducibility witness: `∅` does not `≤_fo`-reduce to `univ`. -/
-example : ¬ StringReduces ∅ Set.univ := fun h => by
+/-- Non-reducibility witness: `∅` does not `StringDomainReduces`-reduce to `univ`. -/
+example : ¬ StringDomainReduces ∅ Set.univ := fun h => by
   obtain ⟨_, _, I, hI⟩ := h.exists_query_reduces
   exact ((hI w010 hw010).mpr (Set.mem_univ _)).elim
 
-/-- Instantiation: there is a decidable language not reducible to `{[]}` by `≤_fo`,
+/-- Instantiation: there is a decidable language not reducible to `{[]}` by `StringDomainReduces`,
 but `≤ₘ`-reducible to `{[]}`. -/
-example : ∃ D : Set (List Bool), IsDecidable D encBits ∧ ¬StringReduces D {[]} ∧
+example : ∃ D : Set (List Bool), IsDecidable D encBits ∧ ¬StringDomainReduces D {[]} ∧
     MappingReducible encBits encBits D ({[]} : Set (List Bool)) := by
   have he : IsDecidable ({[]} : Set (List Bool)) encBits :=
     recursivelyPresentable_P.isDecidable_of_mem (Set.finite_singleton _).mem_P
-  obtain ⟨D, hD, hn⟩ := exists_isDecidable_not_stringReduces he
+  obtain ⟨D, hD, hn⟩ := exists_isDecidable_not_stringDomainReduces he
   exact ⟨D, hD, hn, hD.mappingReducible_of_mem_notMem (b₁ := []) (b₀ := [true])
     rfl (by simp)⟩
+
+/-- Parity language: bit strings with an odd number of `true` bits. -/
+def parityLang : Set (List Bool) :=
+  {w | w.count true % 2 = 1}
+
+/-- Odd-length language: bit strings of odd length. -/
+def oddLengthLang : Set (List Bool) :=
+  {w | w.length % 2 = 1}
+
+/-- Domain-compacting 1-ary query whose output length equals the number of `true` bits in `w`. -/
+def countTrueQuery : StringQuery 1 :=
+  ⟨StringQuery.id.bit, ⊤⟩
+
+private theorem length_countTrueQuery_eval {w : List Bool} (hw : 2 ≤ w.length) :
+    (countTrueQuery.eval w hw).length = w.count true := by
+  classical
+  rw [StringQuery.length_eval, DomainInterpretation.card, DomainInterpretation.domainRanks]
+  have hdom (x : Fin 1 → ofString w hw) :
+      countTrueQuery.toDomainInterpretation.domain.Realize x ↔
+        w[(x 0).val]'(x 0).isLt = true := by
+    simp only [countTrueQuery, StringQuery.domain_toDomainInterpretation, StringQuery.id,
+      Formula.realize_rel]
+    rfl
+  have hbij : (Finset.univ.filter fun x : Fin ((ofString w hw).size ^ 1) =>
+      countTrueQuery.toDomainInterpretation.domain.Realize (lexEquiv.symm x)).card =
+      (Finset.univ.filter fun i : Fin w.length => w[i.val] = true).card := by
+    refine Finset.card_bij (fun x _ => lexEquiv.symm x 0) (fun x hx => ?_)
+      (fun x₁ _ x₂ _ h => ?_) (fun i hi => ?_)
+    · simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hx ⊢
+      exact (hdom _).mp hx
+    · refine lexEquiv.symm.injective (funext fun j => ?_)
+      rw [Subsingleton.elim j 0]
+      exact h
+    · simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hi
+      refine ⟨lexEquiv (n := (ofString w hw).size) (k := 1) (fun _ : Fin 1 => i),
+        Finset.mem_filter.2 ⟨Finset.mem_univ _, ?_⟩, ?_⟩
+      · rw [hdom]
+        have h0 :
+            lexEquiv.symm (lexEquiv (n := (ofString w hw).size) (k := 1) (fun _ : Fin 1 => i)) 0 =
+              i :=
+          congrFun (lexEquiv.symm_apply_apply (fun _ : Fin 1 => i)) 0
+        rw [h0]
+        exact hi
+      · exact congrFun (lexEquiv.symm_apply_apply (fun _ : Fin 1 => i)) 0
+  rw [hbij, List.count_eq_length_filter]
+  have hcard : (Finset.univ.filter fun i : Fin w.length => w[i.val] = true).card =
+      ((List.finRange w.length).filter fun i : Fin w.length => (w[i.val] == true)).length := by
+    rw [← List.toFinset_card_of_nodup ((List.nodup_finRange w.length).filter _)]
+    congr 1
+    ext i
+    simp
+  rw [hcard]
+  conv_rhs => rw [← List.map_getElem_finRange (l := w), List.filter_map]
+  rw [List.length_map]
+  rfl
+
+/-- First-order sentence over `FO(≤, BIT)` defining odd-length bit strings (`¬ BIT(max, 0)`). -/
+def oddLengthSentence : (language stringLanguage).Sentence :=
+  (bit stringLanguage (max stringLanguage) (zero stringLanguage)).not
+
+/-- Uncertified domain compaction counts: `PARITY` reduces to `ODD_LENGTH` under
+`StringDomainReduces`, even though `toStringQuery oddLengthLang` is definable in `FO(≤, BIT)`. -/
+example :
+    StringDomainReduces parityLang oddLengthLang ∧
+      ∀ M : Structure stringLanguage,
+        M ∈ toStringQuery oddLengthLang ↔ oddLengthSentence.Realize M := by
+  refine ⟨?_, ?_⟩
+  · let f : List Bool → List Bool := fun w =>
+      if hw : 2 ≤ w.length then countTrueQuery.eval w hw
+      else if w = [true] then [true] else []
+    refine ⟨f, ⟨1, Nat.one_pos, countTrueQuery, fun w hw => dite_eq_left hw⟩, fun w => ?_⟩
+    by_cases hw : 2 ≤ w.length
+    · simp only [f, dite_eq_left hw, parityLang, oddLengthLang, Set.mem_ofPred_eq,
+        length_countTrueQuery_eval hw]
+    · rcases w with _ | ⟨b, _ | ⟨c, w⟩⟩
+      · simp [f, parityLang, oddLengthLang]
+      · cases b <;> simp [f, parityLang, oddLengthLang]
+      · exact absurd (by simp : 2 ≤ (b :: c :: w).length) hw
+  · intro M
+    simp only [toStringQuery, Set.mem_ofPred_eq, oddLengthLang, length_toString, oddLengthSentence,
+      Sentence.Realize, Formula.realize_not, realize_bit, realize_max_val, realize_zero_val,
+      Nat.testBit_zero, decide_eq_true_eq]
+    have h2 := M.size_ge_two
+    omega
 
 end CslibFrontierTests.FirstOrderString

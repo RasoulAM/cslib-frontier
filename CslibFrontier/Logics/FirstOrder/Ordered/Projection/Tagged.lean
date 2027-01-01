@@ -76,11 +76,11 @@ variable {N L : Language} {α : Type*}
 
 /-- Positive relation-literal leaf projection formula. -/
 @[expose] def posLit {r : ℕ} (R : L.Relations r) (args : Fin r → α) : ProjectionFormula N L α :=
-  .leaf (.rel R args false)
+  .leaf (.rel R (fun i => .var (args i)) false)
 
 /-- Negative relation-literal leaf projection formula. -/
 @[expose] def negLit {r : ℕ} (R : L.Relations r) (args : Fin r → α) : ProjectionFormula N L α :=
-  .leaf (.rel R args true)
+  .leaf (.rel R (fun i => .var (args i)) true)
 
 /-- Conjoin a numeric guard with a projection formula (`false` when the guard fails). -/
 @[expose] def guardAnd (g : N.Formula α) (p : ProjectionFormula N L α) : ProjectionFormula N L α :=
@@ -124,12 +124,14 @@ theorem realize_posLit {r : ℕ} (R : L.Relations r) (args : Fin r → α) (x : 
     (posLit R args : ProjectionFormula N L α).toFormula.Realize x ↔
       RelMap R (fun i => x (args i)) := by
   rw [posLit, realize_toFormula_leaf, InputLiteral.realize_rel_false]
+  rfl
 
 @[simp, fo_realize]
 theorem realize_negLit {r : ℕ} (R : L.Relations r) (args : Fin r → α) (x : α → M) :
     (negLit R args : ProjectionFormula N L α).toFormula.Realize x ↔
       ¬ RelMap R (fun i => x (args i)) := by
   rw [negLit, realize_toFormula_leaf, InputLiteral.realize_rel_true]
+  rfl
 
 @[simp, fo_realize]
 theorem realize_guardAnd (g : N.Formula α) (p : ProjectionFormula N L α) (x : α → M) :

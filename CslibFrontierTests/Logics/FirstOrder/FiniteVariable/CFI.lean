@@ -494,7 +494,7 @@ example :
   have h := hcol 0 rfl
   simp at h
 
-/-- On `K₅`, the order-`4` haven forces `1`-WL and `C²` indistinguishability alongside
+/-- On `K₅`, the order-`5` haven forces `1`-WL and `C²` indistinguishability alongside
 non-isomorphism between `0` and `Pi.single 0 1` twists. -/
 example :
     let B : SimpleGraph (Fin 5) := ⊤
@@ -507,7 +507,7 @@ example :
               (letI := (cfiGraphOn B (Pi.single 0 1)).structure; φ.Realize b)) := by
   intro B
   have hconn : B.Connected := SimpleGraph.connected_top
-  have H : B.Haven 4 := Haven.top 4 (by simp)
+  have H : B.Haven 5 := Haven.top 5 (by simp)
   refine ⟨?_, wlHistogram_cfiGraphOn_eq hconn H le_rfl 0 (Pi.single 0 1), ?_⟩
   · refine isEmpty_iso_cfiGraphOn_of_sum_ne hconn ?_
     simp only [Pi.zero_apply, Finset.sum_const_zero, Fintype.sum_pi_single']
@@ -515,7 +515,7 @@ example :
   · intro φ hφ a b
     exact realize_countingFormula_cfiGraphOn_iff hconn H le_rfl hφ a b
 
-/-- On `K₃`, the order-`2` haven produces non-isomorphic graphs indistinguishable by `0`-WL,
+/-- On `K₃`, the order-`3` haven produces non-isomorphic graphs indistinguishable by `0`-WL,
 `1`-pebble bijective games, and `C¹`. -/
 example :
     let B : SimpleGraph (Fin 3) := ⊤
@@ -529,8 +529,28 @@ example :
   intro B
   obtain ⟨G, G', hne, -, hwl, hC⟩ :=
     exists_nonisomorphic_cfiGraphOn_of_haven (d := 0) SimpleGraph.connected_top
-      (Haven.top (V := Fin 3) 2 (by simp)) le_rfl
+      (Haven.top (V := Fin 3) 3 (by simp)) le_rfl
   exact ⟨G, G', hne, hwl, hC⟩
+
+/-- Standard Seymour-Thomas haven order bounds: `K₃` admits a haven of order `3` (and `K₂` of order
+`2`), `K₃` admits no haven of order `4`, and the empty graph admits a vacuous haven of order `0`. -/
+example :
+    Nonempty ((⊤ : SimpleGraph (Fin 3)).Haven 3) ∧
+      Nonempty ((⊤ : SimpleGraph (Fin 2)).Haven 2) ∧
+      IsEmpty ((⊤ : SimpleGraph (Fin 3)).Haven 4) ∧
+      Nonempty ((⊥ : SimpleGraph (Fin 0)).Haven 0) :=
+  ⟨⟨Haven.top 3 (by decide)⟩,
+    ⟨Haven.top 2 (by decide)⟩,
+    ⟨fun H => by
+      have h := Cslib.ForMathlib.SimpleGraph.Haven.le_card H
+      rw [Fintype.card_fin] at h
+      omega⟩,
+    ⟨{ β := fun _ => ∅
+       disjoint := fun h => absurd h (Nat.not_lt_zero _)
+       nonempty := fun h => absurd h (Nat.not_lt_zero _)
+       connected := fun h => absurd h (Nat.not_lt_zero _)
+       closed := fun h => absurd h (Nat.not_lt_zero _)
+       anti := fun _ h => absurd h (Nat.not_lt_zero _) }⟩⟩
 
 end CslibFrontierTests.Logics.FirstOrder.FiniteVariable.CFI.Separator
 end

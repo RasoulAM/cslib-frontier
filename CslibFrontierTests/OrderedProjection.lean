@@ -8,9 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.Ordered.Projection
-import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.Ordered.Reduction
-import CslibFrontier.Logics.FirstOrder.Ordered.FullTuple.DomainInterpretation
-import CslibFrontier.Logics.FirstOrder.Ordered.Projection
 import CslibFrontier.Logics.FirstOrder.Ordered.QFNumeric.Tuple
 import CslibFrontier.Tactic.FirstOrder
 import Mathlib.ModelTheory.Graph
@@ -176,7 +173,7 @@ end DomainReduction
 
 private def complementTree : ProjectionFormula qfNumericLanguage Language.graph (Fin 2 × Fin 1) :=
   .branch (Term.equal (.var (0, 0)) (.var (1, 0))) (.leaf (.const false))
-    (.leaf (.rel Language.adj (fun i => (i, 0)) true))
+    (.leaf (.rel Language.adj (fun i => .var (i, 0)) true))
 
 private noncomputable def complement : FullTupleInterpretation Language.graph Language.graph 1 :=
   FullTupleInterpretation.ofQFProjection (L' := Language.graph) fun
@@ -252,7 +249,7 @@ private abbrev uRel : unary.Relations 1 := .u
 
 private noncomputable def copy : FullTupleInterpretation Language.graph unary 2 :=
   FullTupleInterpretation.ofProjection (L' := unary) fun
-    | URel.u => .leaf (.rel Language.adj (fun i => (0, i)) false)
+    | URel.u => .leaf (.rel Language.adj (fun i => .var (0, i)) false)
 
 private theorem isProjection_copy : copy.IsProjection :=
   FullTupleInterpretation.isProjection_ofProjection _
@@ -507,7 +504,7 @@ example :
 
 private noncomputable def copyQF : FullTupleInterpretation Language.graph unary 2 :=
   FullTupleInterpretation.ofQFProjection (L' := unary) fun
-    | URel.u => .leaf (.rel Language.adj (fun i => (0, i)) false)
+    | URel.u => .leaf (.rel Language.adj (fun i => .var (0, i)) false)
 
 private theorem isQFProjection_copyQF : copyQF.IsQFProjection := by
   refine FullTupleInterpretation.isQFProjection_ofQFProjection _ fun R => ?_
@@ -515,7 +512,7 @@ private theorem isQFProjection_copyQF : copyQF.IsQFProjection := by
 
 private def succFilterTree : ProjectionFormula qfNumericLanguage unary (Fin 2 × Fin 1) :=
   .branch (QFNumeric.succ (.var (0, 0)) (.var (1, 0)))
-    (.leaf (.rel uRel (fun _ => (1, 0)) false))
+    (.leaf (.rel uRel (fun _ => .var (1, 0)) false))
     (.leaf (.const false))
 
 private noncomputable def succFilter : FullTupleInterpretation unary Language.graph 1 :=
@@ -814,5 +811,155 @@ example : QFProjectionReduces hasPair01 hasEdge01 := by
   · refine (iff_of_eq (congrArg (RelMap uRel) (funext fun i => ?_))).mpr hu
     fin_cases i
     rfl
+
+/-! ### Numeric constants inside leaf literals and constant-leaf composition -/
+
+private def maxElt {L : Language} (M : Ordered.Structure L) : Fin M.size :=
+  ⟨M.size - 1, by
+    have := M.size_ge_two
+    lia⟩
+
+private def uAtZero : Query unary :=
+  {M | RelMap uRel ![zeroElt M]}
+
+private def uAtMax : Query unary :=
+  {M | RelMap uRel ![maxElt M]}
+
+private def nullaryTrue : Query nullary :=
+  {M | RelMap (M := M) pRel ![]}
+
+private noncomputable def constZeroToUnary : FullTupleInterpretation unary unary 1 :=
+  FullTupleInterpretation.ofQFProjection (L' := unary) fun
+    | URel.u => .leaf (.rel uRel (fun _ => .const (.inl .zero)) false)
+
+private theorem isQFProjection_constZeroToUnary : constZeroToUnary.IsQFProjection := by
+  refine FullTupleInterpretation.isQFProjection_ofQFProjection _ fun R => ?_
+  cases R
+  exact ProjectionFormula.isQF_leaf _
+
+private noncomputable def constZeroToNullary : FullTupleInterpretation unary nullary 1 :=
+  FullTupleInterpretation.ofQFProjection (L' := nullary) fun
+    | PRel.p => .leaf (.rel uRel (fun _ => .const (.inl .zero)) false)
+
+private theorem isQFProjection_constZeroToNullary : constZeroToNullary.IsQFProjection := by
+  refine FullTupleInterpretation.isQFProjection_ofQFProjection _ fun R => ?_
+  cases R
+  exact ProjectionFormula.isQF_leaf _
+
+/-- Numeric constant `0` in a leaf literal gives `QFProjectionReduces {M | R(0)} {M | R(max)}` via
+`R'(x) := R(0)`, and also reduces `{M | R(0)}` to a 0-ary output relation `P ↔ R(0)`. -/
+example :
+    QFProjectionReduces uAtZero uAtMax ∧ QFProjectionReduces uAtZero nullaryTrue := by
+  refine ⟨?_, ?_⟩
+  · refine QFProjectionReduces.of_qfProjection isQFProjection_constZeroToUnary one_pos fun M => ?_
+    let N := constZeroToUnary.toDomainInterpretation.map
+      (constZeroToUnary.admissible_toDomainInterpretation one_pos) M
+    change RelMap uRel ![zeroElt M] ↔ RelMap (M := N) uRel ![maxElt N]
+    refine Iff.symm
+      ((constZeroToUnary.relMap_map_toDomainInterpretation one_pos uRel _).trans ?_)
+    change (constZeroToUnary.rel uRel).Realize _ ↔ _
+    rw [constZeroToUnary, FullTupleInterpretation.realize_rel_ofQFProjection]
+    change RelMap uRel _ ↔ RelMap uRel ![zeroElt M]
+    refine iff_of_eq (congrArg (RelMap uRel) (funext fun i => ?_))
+    fin_cases i
+    exact (constantMap_qfNumericConstToNumeric (n := M.size) (.inl .zero)).symm.trans (Fin.ext rfl)
+  · refine QFProjectionReduces.of_qfProjection isQFProjection_constZeroToNullary one_pos fun M => ?_
+    let N := constZeroToNullary.toDomainInterpretation.map
+      (constZeroToNullary.admissible_toDomainInterpretation one_pos) M
+    change RelMap uRel ![zeroElt M] ↔ RelMap (M := N) pRel ![]
+    refine Iff.symm
+      ((constZeroToNullary.relMap_map_toDomainInterpretation one_pos pRel _).trans ?_)
+    change (constZeroToNullary.rel pRel).Realize _ ↔ _
+    rw [constZeroToNullary, FullTupleInterpretation.realize_rel_ofQFProjection]
+    change RelMap uRel _ ↔ RelMap uRel ![zeroElt M]
+    refine iff_of_eq (congrArg (RelMap uRel) (funext fun i => ?_))
+    fin_cases i
+    exact (constantMap_qfNumericConstToNumeric (n := M.size) (.inl .zero)).symm.trans (Fin.ext rfl)
+
+private noncomputable def outerConstMax : FullTupleInterpretation unary nullary 1 :=
+  FullTupleInterpretation.ofQFProjection (L' := nullary) fun
+    | PRel.p => .leaf (.rel uRel (fun _ => .const (.inl .max)) false)
+
+private theorem isQFProjection_outerConstMax : outerConstMax.IsQFProjection := by
+  refine FullTupleInterpretation.isQFProjection_ofQFProjection _ fun R => ?_
+  cases R
+  exact ProjectionFormula.isQF_leaf _
+
+private noncomputable def outerConstOne : FullTupleInterpretation unary nullary 1 :=
+  FullTupleInterpretation.ofProjection (L' := nullary) fun
+    | PRel.p => .leaf (.rel uRel (fun _ => .const .one) false)
+
+private theorem isProjection_outerConstOne : outerConstOne.IsProjection :=
+  FullTupleInterpretation.isProjection_ofProjection _
+
+/-- Composing a 2-D `qfp` (`copyQF`) with an outer constant-`max` leaf (`u(max)`) evaluates `max`
+at the maximal pair `(2, 2)` on `Fin 3`. -/
+example :
+    ∃ K : FullTupleInterpretation Language.graph nullary (1 * 2), K.IsQFProjection ∧
+      (letI := graphStructure 3 fun a b => a = 2 ∧ b = 2
+       (K.rel pRel).Realize fun p => (Fin.elim0 p.1 : Fin 3)) ∧
+      (letI := graphStructure 3 fun a b => a = 0 ∧ b = 1
+       ¬(K.rel pRel).Realize fun p => (Fin.elim0 p.1 : Fin 3)) := by
+  obtain ⟨K, hK, hKrel⟩ := FullTupleInterpretation.IsQFProjection.comp
+    isQFProjection_outerConstMax two_pos isQFProjection_copyQF
+  have hspec (E : Fin 3 → Fin 3 → Prop) :
+      letI := graphStructure 3 E
+      (K.rel pRel).Realize (fun p => (Fin.elim0 p.1 : Fin 3)) ↔ E 2 2 := by
+    let := graphStructure 3 E
+    have hv : (fun p : Fin 0 × Fin (1 * 2) => (Fin.elim0 p.1 : Fin 3)) =
+        fun p => flattenTuple (Fin.elim0 p.1) p.2 := funext fun ⟨a, _⟩ => Fin.elim0 a
+    rw [hKrel, hv, outerConstMax.realize_comp_rel copyQF two_pos pRel Fin.elim0]
+    let := copyQF.inputStructure (n := 3)
+    let : Fact (2 ≤ 3 ^ 2) := ⟨by decide⟩
+    rw [outerConstMax, FullTupleInterpretation.realize_rel_ofQFProjection]
+    change (copyQF.rel uRel).Realize
+      (fun p : Fin 1 × Fin 2 =>
+        lexEquiv.symm (constantMap (L := qfNumericLanguage) (.inl .max)) p.2) ↔ _
+    rw [copyQF, FullTupleInterpretation.realize_rel_ofQFProjection]
+    have hmax : (constantMap (L := qfNumericLanguage) (M := Fin (3 ^ 2)) (.inl .max)) =
+        lexEquiv (![2, 2] : Fin 2 → Fin 3) := by
+      refine (constantMap_qfNumericConstToNumeric (n := 3 ^ 2) (.inl .max)).symm.trans (Fin.ext ?_)
+      change 3 ^ 2 - 1 = lexRank (![2, 2] : Fin 2 → Fin 3)
+      rw [lexRank_pair3]
+      decide
+    rw [hmax]
+    simp only [Equiv.symm_apply_apply]
+    exact Iff.rfl
+  exact ⟨K, hK, (hspec _).mpr ⟨rfl, rfl⟩, mt (hspec _).mp (by decide)⟩
+
+/-- Composing a 2-D projection (`copyQF`) with an outer constant-`1` leaf (`u(1)`) evaluates `1`
+at the canonical unit tuple `(0, 1)` on `Fin 3`. -/
+example :
+    ∃ K : FullTupleInterpretation Language.graph nullary (1 * 2), K.IsProjection ∧
+      (letI := graphStructure 3 fun a b => a = 0 ∧ b = 1
+       (K.rel pRel).Realize fun p => (Fin.elim0 p.1 : Fin 3)) ∧
+      (letI := graphStructure 3 fun a b => a = 2 ∧ b = 2
+       ¬(K.rel pRel).Realize fun p => (Fin.elim0 p.1 : Fin 3)) := by
+  obtain ⟨K, hK, hKrel⟩ := FullTupleInterpretation.IsProjection.comp
+    isProjection_outerConstOne two_pos isQFProjection_copyQF.isProjection
+  have hspec (E : Fin 3 → Fin 3 → Prop) :
+      letI := graphStructure 3 E
+      (K.rel pRel).Realize (fun p => (Fin.elim0 p.1 : Fin 3)) ↔ E 0 1 := by
+    let := graphStructure 3 E
+    have hv : (fun p : Fin 0 × Fin (1 * 2) => (Fin.elim0 p.1 : Fin 3)) =
+        fun p => flattenTuple (Fin.elim0 p.1) p.2 := funext fun ⟨a, _⟩ => Fin.elim0 a
+    rw [hKrel, hv, outerConstOne.realize_comp_rel copyQF two_pos pRel Fin.elim0]
+    let := copyQF.inputStructure (n := 3)
+    let : Fact (2 ≤ 3 ^ 2) := ⟨by decide⟩
+    rw [outerConstOne, FullTupleInterpretation.realize_rel_ofProjection]
+    change (copyQF.rel uRel).Realize
+      (fun p : Fin 1 × Fin 2 =>
+        lexEquiv.symm (constantMap (L := numericLanguage) .one) p.2) ↔ _
+    rw [copyQF, FullTupleInterpretation.realize_rel_ofQFProjection]
+    have hone : (constantMap (L := numericLanguage) (M := Fin (3 ^ 2)) .one) =
+        lexEquiv (![0, 1] : Fin 2 → Fin 3) := by
+      apply Fin.ext
+      change 1 = lexRank (![0, 1] : Fin 2 → Fin 3)
+      rw [lexRank_pair3]
+      decide
+    rw [hone]
+    simp only [Equiv.symm_apply_apply]
+    exact Iff.rfl
+  exact ⟨K, hK, (hspec _).mpr ⟨rfl, rfl⟩, mt (hspec _).mp (by decide)⟩
 
 end CslibFrontierTests.OrderedProjection
