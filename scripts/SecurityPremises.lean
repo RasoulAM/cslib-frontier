@@ -111,7 +111,15 @@ reductions and their efficiency witnesses instead. Input lines `<dir>\t<module>`
 modules as for `--assumptions`.
 
 An *advantage bound* is a claim atom `a ≤ b`, `a < b`, a reversal of these, or `a = b` read as
-`a ≤ b`, in the conclusion of a public scanned theorem, one side of which mentions an advantage.
+`a ≤ b`, in the conclusion of a public scanned theorem, where either the bounded side `a` mentions
+a bounded advantage (directly via `advantage` / `succProbability` / `*Advantage`, as a
+numeric-valued `adv` / `*Adv`, or by unfolding at most two steps to a strict advantage excluding
+`succProbability` or to a numeric-valued `adv` / `*Adv`), or the bounding side `b` mentions a
+bounded advantage and `a` evaluates a security game or experiment (directly or via a numeric
+wrapper unfolding in at most two steps, excluding completeness/correctness games). This excludes
+impossibility lower bounds such as `acceptProb S ≤ 1 + advantage (toProtocol S) ...` while keeping
+reductions stated with `Pr[...Game ...]` / `ProbComp.eval (...Experiment ...) true`, numeric
+search-game wrappers, or custom advantage aliases covered.
 A *reduction* is a constructed constant (above) of a scanned module that occurs on the bounding
 side `b` of an advantage bound and not on the bounded side `a`, whose type finally yields a
 *program* (a `ProbComp`, `OracleComp` or other `PFunctor.FreeM` computation, a `PMF`, or a
@@ -3031,9 +3039,110 @@ partial def constructedArgs (env : Env) (vars : Array FVarId) (e : Expr) :
   | .mdata _ b | .proj _ _ b => constructedArgs env vars b
   | _ => pure ()
 
+/-- Whether a last name component names an advantage, strictly excluding `succProbability` so
+completeness probabilities unfolding to `Game.succProbability` are not misclassified. -/
+def strictAdvantageName (s : String) : Bool :=
+  s == "advantage" || s.endsWith "Advantage"
+
+/-- Type heads of numeric advantage and probability codomains. -/
+def numericCodomain : NameSet :=
+  [`Real, `NNReal, `ENNReal, `Rat, `Nat, `Int].foldl (·.insert ·) {}
+
+/-- Whether `c` is a constant whose final codomain is numeric. -/
+def isNumericConst (env : Env) (c : Name) : Bool :=
+  match env.consts[c]? with
+  | some info =>
+    match typeHead env (finalResult env 8 info.type) with
+    | some h => numericCodomain.contains h
+    | none => false
+  | none => false
+
+/-- Whether `c` is a numeric-valued short-named advantage (`adv` or `*Adv`), excluding adversary or
+reduction definitions whose codomain is not numeric. -/
+def isShortAdvantageConst (env : Env) (c : Name) : Bool :=
+  let s := last c
+  (s == "adv" || s.endsWith "Adv") && isNumericConst env c
+
+/-- Whether `c` is a numeric-valued definition that unfolds in at most `fuel` steps to an
+expression mentioning a strict advantage (`advantage` or `*Advantage`, strictly excluding
+`succProbability` so completeness probabilities such as `acceptProb` remain excluded) or a
+numeric-valued short-named advantage (`adv` or `*Adv`). -/
+def unfoldsToAdvantage (env : Env) : Nat → Name → Bool
+  | 0, _ => false
+  | fuel + 1, c =>
+    if !isNumericConst env c then false
+    else
+      match env.consts[c]? with
+      | some (.defnInfo v) =>
+        !v.value.isBVar &&
+          v.value.getUsedConstants.any fun u =>
+            u != c &&
+              (strictAdvantageName (last u) || isShortAdvantageConst env u ||
+                unfoldsToAdvantage env fuel u)
+      | _ => false
+
+/-- Whether a last name component names a completeness or correctness game rather than a security
+game or experiment (exact `acceptGame`, `acceptExperiment`, `completenessGame`,
+`completenessExperiment`, `correctnessGame`, `correctnessExperiment`, or suffixed `*CompleteGame`
+excluding `*Incomplete*`, `*CompletenessGame` excluding `*Incomplete*`, or `*CorrectnessGame`
+excluding `*Incorrect*`). Soundness `*AcceptGame` and failure `*IncorrectGame` definitions are not
+completeness games. -/
+def completenessGameName (s : String) : Bool :=
+  let low := s.toLower
+  low == "acceptgame" || low == "acceptexperiment" ||
+    low == "completenessgame" || low == "completenessexperiment" ||
+    low == "correctnessgame" || low == "correctnessexperiment" ||
+    (low.endsWith "completegame" && !low.contains "incomplete") ||
+    (low.endsWith "completenessgame" && !low.contains "incomplete") ||
+    (low.endsWith "correctnessgame" && !low.contains "incorrect")
+
+/-- Whether `c` is a non-type constant naming a security game or experiment (matching the
+`"game"` / `"experiment"` convention of `constructedAt`, excluding completeness/correctness games
+and bare type names such as `Cslib.Crypto.Game`). -/
+def isSecurityGameConst (env : Env) (c : Name) : Bool :=
+  let low := (last c).toLower
+  (low.contains "game" || low.contains "experiment") &&
+    !completenessGameName (last c) &&
+    !isSortValuedDecl env c
+
+/-- Whether `c` is a numeric-valued definition that unfolds in at most `fuel` steps to an
+expression mentioning a security game or experiment (`isSecurityGameConst`), keeping numeric
+search-game wrappers such as `def forgeProb S A n := Game.succProbability (forgeGame S A n)`
+covered while completeness probabilities such as `acceptProb` remain excluded. -/
+def unfoldsToSecurityGame (env : Env) : Nat → Name → Bool
+  | 0, _ => false
+  | fuel + 1, c =>
+    if !isNumericConst env c then false
+    else
+      match env.consts[c]? with
+      | some (.defnInfo v) =>
+        !v.value.isBVar &&
+          v.value.getUsedConstants.any fun u =>
+            u != c && (isSecurityGameConst env u || unfoldsToSecurityGame env fuel u)
+      | _ => false
+
+/-- Whether `e` mentions a security game or experiment constant directly or through a numeric-valued
+definition unfolding in at most two steps. -/
+def mentionsSecurityGame (env : Env) (e : Expr) : Bool :=
+  e.getUsedConstants.any fun c =>
+    isSecurityGameConst env c || unfoldsToSecurityGame env 2 c
+
+/-- Whether `e` mentions an advantage directly, via a numeric-valued `adv` / `*Adv` helper, or via
+a numeric-valued definition that unfolds in at most two steps to a strict advantage (`advantage` or
+`*Advantage`, excluding `succProbability`) or a numeric-valued `adv` / `*Adv` helper. -/
+def mentionsBoundedAdvantage (env : Env) (e : Expr) : Bool :=
+  e.getUsedConstants.any fun c =>
+    advantageName (last c) || isShortAdvantageConst env c || unfoldsToAdvantage env 2 c
+
 /-- The bounded and the bounding side of an advantage bound: `a ≤ b`, `a < b`, their reversals,
-or `a = b` read as `a ≤ b`, one side of which mentions an advantage. -/
-def boundSides? (e : Expr) : Option (Expr × Expr) :=
+or `a = b` read as `a ≤ b`, where either the bounded side `a` mentions a bounded advantage
+(`mentionsBoundedAdvantage`), or the bounding side `b` mentions a bounded advantage and the bounded
+side `a` evaluates a security game or experiment (`mentionsSecurityGame`). This keeps security
+reductions stated with `Adv(scheme, A) ≤ ...`, `Pr[...Game ...] ≤ ...`,
+`ProbComp.eval (...Experiment ...) true ≤ ...`, or custom advantage aliases covered while excluding
+impossibility lower bounds whose bounded side is a completeness or termination probability
+(`acceptProb S ≤ 1 + advantage ...`, `hexTermOne + hexTermTwo ≤ ...`). -/
+def boundSides? (env : Env) (e : Expr) : Option (Expr × Expr) :=
   match e.getAppFn with
   | .const f _ =>
     let args := e.getAppArgs
@@ -3042,7 +3151,9 @@ def boundSides? (e : Expr) : Option (Expr × Expr) :=
       else if (f == ``GE.ge || f == ``GT.gt) && args.size == 4 then some (args[3]!, args[2]!)
       else if f == ``Eq && args.size == 3 then some (args[1]!, args[2]!)
       else none
-    sides.filter fun (a, b) => mentionsAdvantage a || mentionsAdvantage b
+    sides.filter fun (a, b) =>
+      mentionsBoundedAdvantage env a ||
+        (mentionsBoundedAdvantage env b && mentionsSecurityGame env a)
   | _ => none
 
 /-- Push `x` onto the array at `key`, once. -/
@@ -3639,7 +3750,7 @@ private def scanModReductions (env : Env) (scannedModules : NameSet) (mod : Scan
           for u in a.getUsedConstants do
             witnesses := pushOnce witnesses u v.name
       if isPrivateName v.name then continue
-      let some (lower, upper) := boundSides? a | continue
+      let some (lower, upper) := boundSides? env a | continue
       let below := constructedOf env #[lower]
       for (r, positions) in ((constructedArgs env vars upper).run {}).2.toArray do
         if below.contains r then continue
