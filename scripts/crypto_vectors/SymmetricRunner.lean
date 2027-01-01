@@ -15,6 +15,7 @@ Covers 10 suites:
 Zero `native_decide`, zero `sorry`, zero custom axioms.
 -/
 
+import Lean
 import CslibFrontier.Crypto.Primitives.Hash.SHA2
 import CslibFrontier.Crypto.Primitives.Hash.Keccak
 import CslibFrontier.Crypto.Primitives.Hash.Keccak.SHAKE128
@@ -304,6 +305,31 @@ theorem fastGcmSiv256Decrypt_eq (k : FixedBytes 32) (sealed : GCMSIVCiphertext) 
   have hE : fastAes256 = AES.aes256Encrypt := funext fastAes256_eq
   simp [fastGcmSiv256Decrypt, aes256GcmSivCipher, gcmSivCipher256, derivedKeyCipher,
     gcmSivSingleKeyCipher, toFB_mkBoxedFB, hE]
+
+-- Use the library length checks unchanged. The two optimized ciphers have exactly the
+-- same encryption and decryption functions as the corresponding reference ciphers.
+private def fastSiv128 :
+    NonceCipher (FixedBytes 16) (List Byte) (List Byte) GCMSIVCiphertext (FixedBytes 12) :=
+  ⟨fastGcmSiv128Encrypt, fastGcmSiv128Decrypt⟩
+
+private def fastSiv256 :
+    NonceCipher (FixedBytes 32) (List Byte) (List Byte) GCMSIVCiphertext (FixedBytes 12) :=
+  ⟨fastGcmSiv256Encrypt, fastGcmSiv256Decrypt⟩
+
+private theorem fastSiv128_eq : fastSiv128 = aes128GcmSivCipher := by
+  unfold fastSiv128
+  rw [show fastGcmSiv128Encrypt = aes128GcmSivCipher.encrypt from by
+        funext k pt aad n; exact fastGcmSiv128Encrypt_eq k pt aad n,
+      show fastGcmSiv128Decrypt = aes128GcmSivCipher.decrypt from by
+        funext k ct aad n; exact fastGcmSiv128Decrypt_eq k ct aad n]
+
+private theorem fastSiv256_eq : fastSiv256 = aes256GcmSivCipher := by
+  unfold fastSiv256
+  rw [show fastGcmSiv256Encrypt = aes256GcmSivCipher.encrypt from by
+        funext k pt aad n; exact fastGcmSiv256Encrypt_eq k pt aad n,
+      show fastGcmSiv256Decrypt = aes256GcmSivCipher.decrypt from by
+        funext k ct aad n; exact fastGcmSiv256Decrypt_eq k ct aad n]
+
 
 /-! ### XAES-256-GCM Adapter over canonical `xaes256GcmCipher` -/
 
@@ -632,6 +658,47 @@ def jsonEscape (s : String) : String :=
 def malformedRow (suite op cid : String) (rest : List String) : Except FailureRecord String :=
   .error ⟨suite, op, cid, "", "", 0, "valid_row", String.intercalate "," rest⟩
 
+-- Resolve imported declarations when the runner elaborates, so source edits cannot leave
+-- a stale line number in a failure report.
+elab "declSite% " id:ident : term => do
+  let name ← Lean.Elab.realizeGlobalConstNoOverloadWithInfo id
+  let some r ← Lean.findDeclarationRanges? name
+    | throwErrorAt id "missing declaration range for {name}"
+  return Lean.toExpr (name.toString, r.selectionRange.pos.line)
+
+private def validHex (s : String) : Bool :=
+  s.length % 2 == 0 && s.toList.all fun c =>
+    c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
+
+private def evalGcmSiv {n : Nat}
+    (cipher : NonceCipher (FixedBytes n) (List Byte) (List Byte) GCMSIVCiphertext (FixedBytes 12))
+    (site : String × Nat) (encrypt : Bool) (op cid : String) (rest : List String) :
+    Except FailureRecord String := do
+  let malformed := malformedRow "aes_gcm_cmac" op cid rest
+  let [keyH, ivH, aadH, ptH, ctH, passS] := rest | malformed
+  unless keyH.length == 2 * n && ivH.length == 24 &&
+      [keyH, ivH, aadH, ptH, ctH].all validHex &&
+      (passS == "1" || (!encrypt && passS == "0")) do
+    return ← malformed
+  let key : FixedBytes n := ofBytes (hexToBytes keyH)
+  let nonce : FixedBytes 12 := ofBytes (hexToBytes ivH)
+  let aad := hexToBytes aadH
+  let expected :=
+    if encrypt then some ctH.toLower else if passS == "1" then some ptH.toLower else none
+  let got : Option String := if encrypt then
+      (gcmSivSeal? cipher key nonce aad (hexToBytes ptH)).map fun sealed =>
+        bytesToHex sealed.toBytes
+    else do
+      let ct := hexToBytes ctH
+      guard (16 ≤ ct.length)
+      let bodyLen := ct.length - 16
+      let sealed := GCMSIVCiphertext.mk (ct.take bodyLen) (ofBytes (ct.drop bodyLen))
+      return bytesToHex (← gcmSivOpen? cipher key nonce aad sealed)
+  if got == expected then return "aes_gcm_cmac"
+  throw ⟨"aes_gcm_cmac", op, cid,
+    "CslibFrontier/Crypto/Protocols/AEAD/Committing/AESGCMSIV.lean",
+    site.1, site.2, expected.getD "none", got.getD "none"⟩
+
 def evalRow (cols : List String) : Except FailureRecord String :=
   match cols with
   | "fips180_4_sha2" :: op :: cid :: msgH :: expH :: _ =>
@@ -761,48 +828,12 @@ def evalRow (cols : List String) : Except FailureRecord String :=
           "Cslib.Crypto.AES.aes128Encrypt", 721, s!"pass={passS}:{ptH}",
           match res with | some pt => bytesToHex pt | none => "none"⟩
       | _ => malformedRow "aes_gcm_cmac" op cid rest
-    else if op == "aes128_gcmsiv_encrypt" || op == "aes256_gcmsiv_encrypt" then
-      match rest with
-      | keyH :: ivH :: aadH :: ptH :: ctH :: _ =>
-        let kB := hexToBytes keyH
-        let ptB := hexToBytes ptH
-        let aadB := hexToBytes aadH
-        let ivB := hexToBytes ivH
-        let sealed := if op == "aes128_gcmsiv_encrypt" then
-          fastGcmSiv128Encrypt (ofBytes kB) ptB aadB (ofBytes ivB)
-        else
-          fastGcmSiv256Encrypt (ofBytes kB) ptB aadB (ofBytes ivB)
-        let got := bytesToHex sealed.toBytes
-        if got == ctH then .ok "aes_gcm_cmac"
-        else .error ⟨"aes_gcm_cmac", op, cid,
-          "CslibFrontier/Crypto/Protocols/AEAD/Committing/AESGCMSIV.lean",
-          "Cslib.Crypto.Protocols.AEAD.Committing.aes128GcmSivCipher", 407, ctH, got⟩
-      | _ => malformedRow "aes_gcm_cmac" op cid rest
-    else if op == "aes128_gcmsiv_decrypt" || op == "aes256_gcmsiv_decrypt" then
-      match rest with
-      | keyH :: ivH :: aadH :: ptH :: ctH :: passS :: _ =>
-        let ctBytes := hexToBytes ctH
-        let kB := hexToBytes keyH
-        let aadB := hexToBytes aadH
-        let ivB := hexToBytes ivH
-        let res :=
-          if ctBytes.length < 16 then none
-          else
-            let bodyLen := ctBytes.length - 16
-            let gct : GCMSIVCiphertext := ⟨ctBytes.take bodyLen, ofBytes (ctBytes.drop bodyLen)⟩
-            if op == "aes128_gcmsiv_decrypt" then
-              fastGcmSiv128Decrypt (ofBytes kB) gct aadB (ofBytes ivB)
-            else
-              fastGcmSiv256Decrypt (ofBytes kB) gct aadB (ofBytes ivB)
-        let ok := match res with
-          | some pt => passS == "1" && bytesToHex pt == ptH
-          | none => passS == "0"
-        if ok then .ok "aes_gcm_cmac"
-        else .error ⟨"aes_gcm_cmac", op, cid,
-          "CslibFrontier/Crypto/Protocols/AEAD/Committing/AESGCMSIV.lean",
-          "Cslib.Crypto.Protocols.AEAD.Committing.aes128GcmSivCipher", 407, s!"pass={passS}:{ptH}",
-          match res with | some pt => bytesToHex pt | none => "none"⟩
-      | _ => malformedRow "aes_gcm_cmac" op cid rest
+    else if op == "aes128_gcmsiv_encrypt" || op == "aes128_gcmsiv_decrypt" then
+      evalGcmSiv fastSiv128 (declSite% aes128GcmSivCipher) (op == "aes128_gcmsiv_encrypt")
+        op cid rest
+    else if op == "aes256_gcmsiv_encrypt" || op == "aes256_gcmsiv_decrypt" then
+      evalGcmSiv fastSiv256 (declSite% aes256GcmSivCipher) (op == "aes256_gcmsiv_encrypt")
+        op cid rest
     else if op == "aes128_cmac_gen" || op == "aes256_cmac_gen" ||
         op == "aes128_cmac_ver" || op == "aes256_cmac_ver" then
       match rest with
@@ -843,12 +874,12 @@ def evalRow (cols : List String) : Except FailureRecord String :=
       | _ => malformedRow "aes_gcm_cmac" op cid rest
     else
       -- AES block modes: aes{128,256}_{ecb,cbc,cfb128,ofb,ctr}_{encrypt,decrypt}
-      match rest with
-      | keyH :: ivH :: ptH :: ctH :: _ =>
-        let parts := op.splitOn "_"
-        let bits := parts.getD 0 ""
-        let mode := parts.getD 1 ""
-        let dir := parts.getD 2 ""
+      match op.splitOn "_", rest with
+      | [bits, mode, dir], [keyH, ivH, ptH, ctH] => do
+        unless ["aes128", "aes256"].contains bits &&
+            ["ecb", "cbc", "cfb128", "ofb", "ctr"].contains mode &&
+            ["encrypt", "decrypt"].contains dir do
+          return ← malformedRow "aes_gcm_cmac" op cid rest
         let (enc, dec) :=
           if bits == "aes128" then
             let k : FixedBytes 16 := ofBytes (hexToBytes keyH)
@@ -857,13 +888,13 @@ def evalRow (cols : List String) : Except FailureRecord String :=
             let k : FixedBytes 32 := ofBytes (hexToBytes keyH)
             (fastAes256 k, fastAes256Dec k)
         let inp := if dir == "encrypt" then hexToBytes ptH else hexToBytes ctH
-        let exp := if dir == "encrypt" then ctH else ptH
+        let exp := (if dir == "encrypt" then ctH else ptH).toLower
         let got := bytesToHex (runBlockMode mode dir enc dec (hexToBytes ivH) inp)
-        if got == exp then .ok "aes_gcm_cmac"
-        else .error ⟨"aes_gcm_cmac", op, cid,
+        if got == exp then return "aes_gcm_cmac"
+        throw ⟨"aes_gcm_cmac", op, cid,
           "CslibFrontier/Crypto/Primitives/BlockCipher/Modes.lean",
           "Cslib.Crypto.cbcEncryptBlocks", 107, exp, got⟩
-      | _ => malformedRow "aes_gcm_cmac" op cid rest
+      | _, _ => malformedRow "aes_gcm_cmac" op cid rest
 
   | "sp800_90a_ctr_drbg" :: op :: cid :: prS :: entH :: persoH :: stepsEnc :: expH :: _ =>
     let got := bytesToHex (replayCtrDrbg (prS == "1") entH persoH stepsEnc)
@@ -879,33 +910,41 @@ def evalRow (cols : List String) : Except FailureRecord String :=
       "CslibFrontier/Crypto/Protocols/Argon2/BLAKE2b.lean",
       "Cslib.Crypto.Protocols.Argon2.blake2b", 367, expH, got⟩
 
-  | "rfc9106_argon2" :: "argon2_valid_check" :: cid ::
-      lanesS :: tlenS :: memS :: passS :: verS :: expS :: _ =>
-    let p : Argon2Params :=
-      { lanes := lanesS.toNat!, tagLen := tlenS.toNat!, memKiB := memS.toNat!,
-        passes := passS.toNat!, version := verS.toNat!, variant := .argon2id }
+  | "rfc9106_argon2" :: "argon2_valid_check" :: cid :: rest => do
+    let bad := malformedRow "rfc9106_argon2" "argon2_valid_check" cid rest
+    let [lanesS, tlenS, memS, passS, verS, expS] := rest | bad
+    let some [lanes, tagLen, memKiB, passes, version] :=
+      [lanesS, tlenS, memS, passS, verS].mapM String.toNat? | bad
+    unless expS == "1" || expS == "0" do return ← bad
+    let p : Argon2Params := { lanes, tagLen, memKiB, passes, version, variant := .argon2id }
     let ok := decide p.Valid
     let exp := expS == "1"
-    if ok == exp then .ok "rfc9106_argon2"
-    else .error ⟨"rfc9106_argon2", "argon2_valid_check", cid,
-      "CslibFrontier/Crypto/Protocols/Argon2/Spec.lean",
-      "Cslib.Crypto.Protocols.Argon2.Argon2Params.Valid", 125, toString exp, toString ok⟩
+    if ok == exp then return "rfc9106_argon2"
+    else
+      let (decl, line) := declSite% Argon2Params.Valid
+      throw ⟨"rfc9106_argon2", "argon2_valid_check", cid,
+        "CslibFrontier/Crypto/Protocols/Argon2/Spec.lean", decl, line, toString exp, toString ok⟩
 
-  | "rfc9106_argon2" :: op :: cid :: lanesS :: tlenS :: memS :: passS ::
-      pwH :: sltH :: secH :: adH :: expH :: _ =>
-    let v : Argon2Type :=
-      if op == "argon2d" then .argon2d else if op == "argon2i" then .argon2i else .argon2id
-    let p : Argon2Params :=
-      { lanes := lanesS.toNat!, tagLen := tlenS.toNat!, memKiB := memS.toNat!,
-        passes := passS.toNat!, version := 0x13, variant := v }
+  | "rfc9106_argon2" :: op :: cid :: rest => do
+    let bad := malformedRow "rfc9106_argon2" op cid rest
+    let [lanesS, tlenS, memS, passS, pwH, sltH, secH, adH, expH] := rest | bad
+    let some [lanes, tagLen, memKiB, passes] :=
+      [lanesS, tlenS, memS, passS].mapM String.toNat? | bad
+    let variant ← match op with
+      | "argon2d" => pure Argon2Type.argon2d
+      | "argon2i" => pure Argon2Type.argon2i
+      | "argon2id" => pure Argon2Type.argon2id
+      | _ => return ← bad
+    unless [pwH, sltH, secH, adH, expH].all validHex do return ← bad
+    let p : Argon2Params := { lanes, tagLen, memKiB, passes, version := 0x13, variant }
     let inp : Argon2Input :=
       { password := hexToBytes pwH, salt := hexToBytes sltH,
         secret := hexToBytes secH, associatedData := hexToBytes adH }
-    let got := bytesToHex (argon2 p inp)
-    if got == expH then .ok "rfc9106_argon2"
-    else .error ⟨"rfc9106_argon2", op, cid,
-      "CslibFrontier/Crypto/Protocols/Argon2/Spec.lean",
-      "Cslib.Crypto.Protocols.Argon2.argon2", 964, expH, got⟩
+    let got := (argon2? p inp).map bytesToHex
+    if got == some expH.toLower then return "rfc9106_argon2"
+    let (decl, line) := declSite% argon2?
+    throw ⟨"rfc9106_argon2", op, cid, "CslibFrontier/Crypto/Protocols/Argon2/Spec.lean",
+      decl, line, expH, got.getD "none"⟩
 
   | "rfc7914_scrypt" :: "salsa20_core8" :: cid :: inH :: expH :: _ =>
     let got := bytesToHex (salsa20Core8 (hexToBytes inH))
@@ -939,6 +978,28 @@ def evalRow (cols : List String) : Except FailureRecord String :=
   | other =>
     .error ⟨other.headD "unknown", "parse_error", "malformed_row", "", "", 0, "valid_row",
       String.intercalate "," other⟩
+
+-- Exercise reporting without needing a downloaded corpus or any large allocation.
+-- A ciphertext shorter than the tag cannot match the requested successful decryption.
+private def reportsSivFailure (bits : String) (keyBytes : Nat) (site : String × Nat) : Bool :=
+  let zeros := fun n => String.ofList (List.replicate (2 * n) '0')
+  let op := "aes" ++ bits ++ "_gcmsiv_decrypt"
+  match evalRow ["aes_gcm_cmac", op, "short", zeros keyBytes, zeros 12, "", "", "00", "1"] with
+  | .error e => (e.decl, e.line) == site && e.actual == "none"
+  | .ok _ => false
+
+#guard reportsSivFailure "128" 16 (declSite% aes128GcmSivCipher)
+#guard reportsSivFailure "256" 32 (declSite% aes256GcmSivCipher)
+
+-- A typo in the operation must not silently run OFB on an empty message.
+#guard match evalRow ["aes_gcm_cmac", "aes256_gcmsiv_invalid", "typo", "", "", "", ""] with
+  | .error e => e.expected == "valid_row"
+  | .ok _ => false
+
+#guard match evalRow ["rfc9106_argon2", "argon2id", "invalid", "0", "32", "32", "3",
+    "", "", "", "", "00"] with
+  | .error e => (e.decl, e.line) == (declSite% argon2?) && e.actual == "none"
+  | .ok _ => false
 
 end CryptoVectors.Symmetric
 
