@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Computational.PuncturablePRF.Security
 public import CslibFrontier.Crypto.Protocols.VOLE.SPVOLE.UniformBase
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 
@@ -742,7 +741,8 @@ theorem negligible_corruptSenderAdvantage_of_levelSumOTRecvInd_prg {F : SPVOLEFa
         (ProbComp.eval (GGM.pprfSelectiveIdealGame F.generator F.d advPPRF n)) := by
     dsimp only [gReal, gSim]
     rw [spvoleExec_eval_sender_real_eq,
-      ← spvoleToPPRFDist_ideal_eq_sim (F.fixedGen n) (F.leafEquiv n) (F.otFam.simOTR n)
+      ← spvoleToPPRFDist_ideal_eq_sim (F.fixedGen n) (F.leafEquiv n)
+        (PMF.uniformOfFintype_map_equiv (F.leafEquiv n)) (F.otFam.simOTR n)
         (rfl : F.typedWBase .. = _)]
     refine (Game.advantage_triangle _
       ((pprfRealDist (F.fixedGen n) (F.typedAlpha α n)).bind fun p =>

@@ -17,6 +17,7 @@ public import Mathlib.Data.ZMod.Defs
 public import Mathlib.LinearAlgebra.LinearIndependent.Defs
 import CslibFrontier.Foundations.Data.BitString.Sign.CharTwo
 import CslibFrontier.Foundations.Data.BitString.ZModTwo
+import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToNNReal
@@ -463,35 +464,43 @@ theorem maskedMulCheck_indistinguishableWithin {Resource : Type*} {Aux View : Ty
     rw [maskedMulCheckReceiverView_eq_simulate _ _ _ _ _ _ (hw κ), ← ProbComp.eval_bind]
     exact (Game.advantage_self _).le
 
-/-- Bundled prover commitment `(stmt, rows, dCorr, preMsg)` for `qsScalarBatchCheckRel`. -/
-structure QSScalarBatchAdv (F Stmt : Type) (d rowLen d_zk t : ℕ) where
-  /-- Public statement claimed by the prover. -/
-  stmt : Stmt
+/-- Randomized prover strategy choosing `(stmt, rows, dCorr, preMsg)` from internal state `S`
+before seeing the verifier's challenge `(c, χ) : C_qs × F` in `qsScalarBatchCheckRel`. -/
+structure QSScalarBatchAdv (F Stmt S : Type) (d rowLen d_zk t : ℕ) where
+  /-- Prover internal state distribution. -/
+  sender : PMF S
+  /-- Public statement claimed by state `s`. -/
+  stmt : S → Stmt
   /-- Prover's expanded commitment matrix rows before challenge selection. -/
-  rows : Fin (2 ^ d) → BitString rowLen
+  rows : S → Fin (2 ^ d) → BitString rowLen
   /-- Prover's witness correction vector. -/
-  dCorr : BitString rowLen
+  dCorr : S → BitString rowLen
   /-- Prover's pre-challenge lower-degree coefficient matrix. -/
-  preMsg : Fin t → Fin d_zk → F
+  preMsg : S → Fin t → Fin d_zk → F
 
-/-- Soundness experiment for `qsScalarBatchCheckRel` against a `QSScalarBatchAdv` commitment
-over a uniform challenge pair `(c, χ) : C_qs × F`. -/
-@[expose] noncomputable def qsScalarBatchCheckGame {F C_qs Stmt : Type}
+/-- Soundness experiment for `qsScalarBatchCheckRel` against a randomized `QSScalarBatchAdv`:
+samples `s ← adv.sender` and a uniform challenge pair `(c, χ) : C_qs × F`, and returns `true` iff
+the committed witness fails `Rel` (`Rel stmt w = false`) yet `qsScalarBatchCheckRel` accepts. -/
+@[expose] noncomputable def qsScalarBatchCheckGame {F C_qs Stmt Wit S : Type}
     [Field F] [Fintype F] [DecidableEq F] [Fintype C_qs] [Nonempty C_qs]
     {d rowLen n wBits t : ℕ} (d_zk : ℕ)
+    (decWit : BitString rowLen → Wit) (Rel : Stmt → Wit → Bool)
     (idxOfC : C_qs → Fin (2 ^ d)) (beta : Fin d → F) (betaW : Fin wBits → F)
     (wirePos : Fin n → Fin wBits → Fin rowLen)
     (constraints : Stmt → Fin t → MvPolynomial (Fin n) F)
-    (adv : QSScalarBatchAdv F Stmt d rowLen d_zk t) : Game :=
-  (PMF.uniformOfFintype (C_qs × F)).map fun delta =>
-    qsScalarBatchCheckRel d_zk idxOfC beta betaW wirePos constraints adv.stmt
-      (convertExpandedRows d (verifierRows adv.rows (idxOfC delta.1))).columns
-      adv.dCorr adv.preMsg delta
+    (adv : QSScalarBatchAdv F Stmt S d rowLen d_zk t) : Game := do
+  let s ← adv.sender
+  let delta ← PMF.uniformOfFintype (C_qs × F)
+  return (!Rel (adv.stmt s) (decWit (adv.dCorr s + (convertExpandedRows d (adv.rows s)).u)) &&
+    qsScalarBatchCheckRel d_zk idxOfC beta betaW wirePos constraints (adv.stmt s)
+      (convertExpandedRows d (verifierRows (adv.rows s) (idxOfC delta.1))).columns
+      (adv.dCorr s) (adv.preMsg s) delta)
 
 /-- **Concrete `t / |F| + d_zk / |C_qs|` `Game.SuccWithin` bound** for single-round scalar-power
-batched QuickSilver checks (`qsScalarBatchCheckRel`). -/
+batched QuickSilver checks (`qsScalarBatchCheckRel`) against arbitrary randomized adversaries
+`Within` (including provers that mix valid and invalid witnesses). -/
 theorem qsScalarBatchCheck_succWithin {Adversary Resource : Type*} {Stmt Wit : Type}
-    {F C_qs : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
+    {F C_qs S : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
     [∀ κ, CharP (F κ) 2] [∀ κ, Fintype (C_qs κ)] [∀ κ, Nonempty (C_qs κ)]
     {d rowLen n wBits t : ℕ → ℕ} (d_zk : ℕ → ℕ)
     (decWit : ∀ κ, BitString (rowLen κ) → Wit) (Rel : Stmt → Wit → Bool)
@@ -504,24 +513,35 @@ theorem qsScalarBatchCheck_succWithin {Adversary Resource : Type*} {Stmt Wit : T
     (hEncode : ∀ κ stmt raw, Rel stmt (decWit κ raw) = false →
       ∃ j : Fin (t κ),
         MvPolynomial.eval (liftBitBlocks (betaW κ) (wirePos κ) raw) (constraints κ stmt j) ≠ 0)
-    (strategy : Adversary → ∀ κ, QSScalarBatchAdv (F κ) Stmt (d κ) (rowLen κ) (d_zk κ) (t κ))
-    (Within : ℕ → Resource → Adversary → Prop)
-    (hfalse : ∀ κ r A, Within κ r A →
-      Rel (strategy A κ).stmt
-        (decWit κ ((strategy A κ).dCorr + (convertExpandedRows (d κ) (strategy A κ).rows).u)) =
-        false) :
+    (strategy : Adversary → ∀ κ,
+      QSScalarBatchAdv (F κ) Stmt (S κ) (d κ) (rowLen κ) (d_zk κ) (t κ))
+    (Within : ℕ → Resource → Adversary → Prop) :
     Game.SuccWithin
-      (fun A κ => qsScalarBatchCheckGame (d_zk κ) (idxOfC κ) (beta κ) (betaW κ)
+      (fun A κ => qsScalarBatchCheckGame (d_zk κ) (decWit κ) Rel (idxOfC κ) (beta κ) (betaW κ)
         (wirePos κ) (constraints κ) (strategy A κ))
       Within
       (fun κ _ => (t κ : ℝ≥0) / (Fintype.card (F κ) : ℝ≥0) +
         (d_zk κ : ℝ≥0) / (Fintype.card (C_qs κ) : ℝ≥0)) :=
-  fun κ r A hw => by
-    ennreal_to_nnreal [Game.succProbability, qsScalarBatchCheckGame,
-      Probability.PMF.map_apply_eq_toOuterMeasure] using
-      qsScalarBatchCheckRel_voleithSoundnessError (d_zk κ) (decWit κ) Rel (idxOfC κ) (beta κ)
-        (hinj κ) (betaW κ) (wirePos κ) (constraints κ) (hdeg κ) (hEncode κ) (strategy A κ).stmt
-        (strategy A κ).rows (strategy A κ).dCorr (strategy A κ).preMsg (hfalse κ r A hw)
+  fun κ _ A _ => by
+    have houter : (qsScalarBatchCheckGame (d_zk κ) (decWit κ) Rel (idxOfC κ) (beta κ) (betaW κ)
+        (wirePos κ) (constraints κ) (strategy A κ)).toOuterMeasure {true} ≤
+        (((t κ : ℝ≥0) / (Fintype.card (F κ) : ℝ≥0) +
+          (d_zk κ : ℝ≥0) / (Fintype.card (C_qs κ) : ℝ≥0) : ℝ≥0) : ℝ≥0∞) := by
+      refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun s => ?_
+      cases hrel : Rel ((strategy A κ).stmt s)
+          (decWit κ ((strategy A κ).dCorr s +
+            (convertExpandedRows (d κ) ((strategy A κ).rows s)).u)) with
+      | true =>
+        simp [PMF.bind_const]
+      | false =>
+        have hsnd := qsScalarBatchCheckRel_voleithSoundnessError (d_zk κ) (decWit κ) Rel
+          (idxOfC κ) (beta κ) (hinj κ) (betaW κ) (wirePos κ) (constraints κ) (hdeg κ)
+          (hEncode κ) ((strategy A κ).stmt s) ((strategy A κ).rows s) ((strategy A κ).dCorr s)
+          ((strategy A κ).preMsg s) hrel
+        simp only [Bool.not_false, Bool.true_and]
+        exact (PMF.toOuterMeasure_map_apply _
+          (PMF.uniformOfFintype (C_qs κ × F κ)) {true}).trans_le hsnd
+    ennreal_to_nnreal [Game.succProbability, ← PMF.toOuterMeasure_apply_singleton] using houter
 
 /-! ### Non-vacuity: `2 / |F|` tightness and strict lower-bound refutation -/
 
@@ -576,6 +596,113 @@ theorem not_voleMulCheck_succWithin_lt {Adversary Resource : Type*}
     ¬ Game.SuccWithin (fun A κ => voleMulCheckGame (strategy A κ)) Within ε := fun h =>
   not_lt_of_ge
     (by simpa only [hstrat, succProbability_voleMulCheckGame_twoRoot_eq] using h κ₀ r₀ A₀ hA) hε
+
+/-! ### QuickSilver soundness game witnesses: honest rejection and cheating tightness -/
+
+/-- Negative witness for `qsScalarBatchCheckGame`: an honest prover committing a valid witness
+passes `qsScalarBatchCheckRel` for every challenge `delta`, yet achieves `Game.succProbability = 0`
+because the cheating event `!Rel stmt wit` is false. -/
+private example (F : Type) [Field F] [Fintype F] [DecidableEq F] [CharP F 2] :
+    let beta : Fin 1 → F := fun _ => 1
+    let betaW : Fin 1 → F := fun _ => 1
+    let wirePos : Fin 1 → Fin 1 → Fin 1 := fun _ _ => 0
+    let constraints : Unit → Fin 1 → MvPolynomial (Fin 1) F := fun _ _ => MvPolynomial.X 0
+    let decWit : BitString 1 → Bool := fun bs => bs 0
+    let Rel : Unit → Bool → Bool := fun _ b => !b
+    let honestAdv : QSScalarBatchAdv F Unit Unit 1 1 1 1 :=
+      { sender := PMF.pure ()
+        stmt := fun _ => ()
+        rows := fun _ _ _ => false
+        dCorr := fun _ _ => false
+        preMsg := fun _ =>
+          honestQSPreMsg 1 beta betaW wirePos constraints () (fun _ _ => false) (fun _ => false) }
+    (∀ delta : Fin 2 × F,
+      qsScalarBatchCheckRel 1 id beta betaW wirePos constraints ()
+        (convertExpandedRows 1 (verifierRows (honestAdv.rows ()) (id delta.1))).columns
+        (honestAdv.dCorr ()) (honestAdv.preMsg ()) delta = true) ∧
+    Game.succProbability
+      (qsScalarBatchCheckGame 1 decWit Rel id beta betaW wirePos constraints honestAdv) = 0 := by
+  intro beta betaW wirePos constraints decWit Rel honestAdv
+  have hu : (convertExpandedRows (outputLength := 1) 1 (fun _ _ => false)).u =
+      fun _ => false := by
+    decide
+  have hrel : Rel () (decWit ((fun _ => false) +
+      (convertExpandedRows (outputLength := 1) 1 (fun _ _ => false)).u)) = true := by
+    rw [hu]
+    rfl
+  refine ⟨fun delta => qsScalarBatchCheckRel_complete 1 id beta betaW wirePos constraints
+      (fun _ _ => by simp [constraints, MvPolynomial.totalDegree_X]) () (honestAdv.rows ())
+      (honestAdv.dCorr ()) (fun _ => by
+        dsimp only [constraints, honestAdv]
+        rw [hu]
+        simp [liftBitBlocks, BitString.bitVal]) delta, ?_⟩
+  dsimp only [Game.succProbability, qsScalarBatchCheckGame, honestAdv]
+  rw [hrel]
+  simp [PMF.bind_const]
+
+/-- Positive cheating tightness witness for `qsScalarBatchCheckGame`: over any finite
+characteristic-`2` field `F` with `d = 1, C_qs = Fin 2, t = 1, d_zk = 1`, a cheating prover with
+invalid witness `true` and zero `preMsg` passes iff `delta.1 = 0 ∨ delta.2 = 0`, attaining exact
+`Game.succProbability = (|F| + 1) / (2 * |F|)` (which equals `3 / 4` over `ZMod 2`). -/
+private example (F : Type) [Field F] [Fintype F] [DecidableEq F] [CharP F 2] :
+    let beta : Fin 1 → F := fun _ => 1
+    let betaW : Fin 1 → F := fun _ => 1
+    let wirePos : Fin 1 → Fin 1 → Fin 1 := fun _ _ => 0
+    let constraints : Unit → Fin 1 → MvPolynomial (Fin 1) F := fun _ _ => MvPolynomial.X 0
+    let decWit : BitString 1 → Bool := fun bs => bs 0
+    let Rel : Unit → Bool → Bool := fun _ b => !b
+    let cheatAdv : QSScalarBatchAdv F Unit Unit 1 1 1 1 :=
+      ⟨PMF.pure (), fun _ => (), fun _ _ _ => false, fun _ _ => true, fun _ _ _ => 0⟩
+    Game.succProbability
+      (qsScalarBatchCheckGame 1 decWit Rel id beta betaW wirePos constraints cheatAdv) =
+      ((Fintype.card F : ℝ≥0) + 1) / (2 * (Fintype.card F : ℝ≥0)) := by
+  intro beta betaW wirePos constraints decWit Rel cheatAdv
+  have hu : (convertExpandedRows (outputLength := 1) 1 (fun _ _ => false)).u =
+      fun _ => false := by
+    decide
+  have hrel : Rel () (decWit ((fun _ => true) +
+      (convertExpandedRows (outputLength := 1) 1 (fun _ _ => false)).u)) = false := by
+    rw [hu]
+    rfl
+  have hgame : qsScalarBatchCheckGame 1 decWit Rel id beta betaW wirePos constraints cheatAdv =
+      (PMF.uniformOfFintype (Fin 2 × F)).map
+        (fun delta : Fin 2 × F => decide (delta.1 = 0 ∨ delta.2 = 0)) := by
+    simp only [qsScalarBatchCheckGame, cheatAdv, hrel, Bool.not_false, Bool.true_and, pmf_norm,
+      PMF.map]
+    refine congrArg _ (funext fun ⟨c, x⟩ => congrArg PMF.pure ?_)
+    have hcols : (convertExpandedRows (outputLength := 1) 1
+        (verifierRows (fun _ _ => false) c)).columns = fun _ _ => false := by
+      fin_cases c <;> decide
+    have hchal : faestChallengeF beta c = if c = 0 then 0 else 1 := by
+      have h0 : (BitString.equivFin 1).symm (0 : Fin (2 ^ 1)) 0 = false := by decide
+      have h1 : (BitString.equivFin 1).symm (1 : Fin (2 ^ 1)) 0 = true := by decide
+      fin_cases c
+      · rw [faestChallengeF, Finset.univ_unique, Finset.sum_singleton]
+        simp [beta, h0, BitString.bitVal]
+      · rw [faestChallengeF, Finset.univ_unique, Finset.sum_singleton]
+        simp [beta, h1, BitString.bitVal]
+    simp only [qsScalarBatchCheckRel, hcols, faestAdjustedTags, qsHomogVerifierValue, qsPolySum,
+      quickSilverWeight, constraints, betaW, wirePos, Finset.univ_unique, Fin.default_eq_zero,
+      Finset.sum_singleton, MvPolynomial.support_X, MvPolynomial.coeff_X, Finsupp.sum_single_index,
+      zero_mul, mul_zero, zero_add, one_mul, mul_one, Nat.sub_self, pow_zero, id_eq,
+      BitString.bitVal, Bool.false_eq_true, ↓reduceIte, hchal, decide_eq_decide]
+    fin_cases c <;> simp
+  have hset : (Finset.univ.filter fun delta : Fin 2 × F => delta.1 = 0 ∨ delta.2 = 0) =
+      (Finset.univ.image fun x : F => ((0 : Fin 2), x)) ∪ {((1 : Fin 2), (0 : F))} := by
+    ext ⟨c, x⟩
+    fin_cases c <;> simp
+  have hcard : (Finset.univ.filter fun delta : Fin 2 × F => delta.1 = 0 ∨ delta.2 = 0).card =
+      Fintype.card F + 1 := by
+    rw [hset, Finset.card_union_of_disjoint (by simp), Finset.card_image_of_injective _
+      (fun _ _ h => (Prod.mk.inj h).2), Finset.card_univ, Finset.card_singleton]
+  have houter : (qsScalarBatchCheckGame 1 decWit Rel id beta betaW wirePos constraints cheatAdv)
+      true = ((Fintype.card F : ℝ≥0∞) + 1) / (2 * Fintype.card F) := by
+    rw [hgame, Probability.PMF.map_decide_apply_true, PMF.toOuterMeasure_uniformOfFintype,
+      show (Finset.univ.filter (· ∈ {delta : Fin 2 × F | delta.1 = 0 ∨ delta.2 = 0})) =
+        Finset.univ.filter fun delta : Fin 2 × F => delta.1 = 0 ∨ delta.2 = 0 from rfl,
+      hcard, Fintype.card_prod, Fintype.card_fin, Nat.cast_add, Nat.cast_one, Nat.cast_mul,
+      Nat.cast_ofNat, div_eq_mul_inv]
+  ennreal_to_nnreal [Game.succProbability] using houter
 
 end ConcreteBounds
 

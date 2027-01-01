@@ -34,9 +34,10 @@ Layer-1 PRG, no `Δ ≠ 0` exclusion, and no `n + 1` index shift), reusing `RevG
 `CslibFrontier/Crypto/Protocols/VOLE/SilentVOLE/MultiTree.lean`.
 
 Both asymptotic `F_sVOLE` security headlines operate under semi-honest declared-transcript /
-declared-state `BaseOTScheme` semantics (`uDist`'s internal coins — here the uniform sampler for
-`uBase` — are not part of the sender trace, only the sampled `uBase`) and rely solely on direct
-structure projections of `F`: the novel PPT-sampled-input Base-OT assumptions
+declared-state `BaseOTScheme` semantics (with honestly sampled uniform `Δ ←$ F` on the
+corrupted-receiver side in `fsVoleSemiHonestCorruptReceiverIdeal`; `uDist`'s internal coins, here
+the uniform sampler for `uBase`, are not part of the sender trace, only the sampled `uBase`) and
+rely solely on direct structure projections of `F`: the novel PPT-sampled-input Base-OT assumptions
 `BaseOTFamily.SampledOTRecvInd` and `BaseOTFamily.SampledOTSenderInd` alongside the standard
 length-doubling PRG (`PseudorandomGenerator`) and regular-noise ring dual-LPN
 (`RegularRingCode.RingDualLPN`) assumptions.
@@ -240,25 +241,28 @@ theorem toRevGilboa_isEfficient {F : RevSilentVOLEFamily} (hF : F.IsEfficient) :
     F.toRevGilboa.IsEfficient :=
   ⟨hF.spvole.toSPVOLE.ring, hF.ot1, hF.code.blocks, hF.decomp.wordPow2⟩
 
-/-- Concrete 3-layer Reverse-Gilboa Silent-VOLE `VOLERealization` at security parameter `n`. -/
+/-- Concrete 3-layer Reverse-Gilboa Silent-VOLE `SemiHonestVOLERealization` at `n`. -/
 @[expose] noncomputable def realization (F : RevSilentVOLEFamily) (n : ℕ) :
-    VOLERealization (F.spvole.R.Carrier n) (F.code.length n) (F.SenderTrace n)
+    SemiHonestVOLERealization (F.spvole.R.Carrier n) (F.code.length n) (F.SenderTrace n)
       (F.ReceiverTrace n) :=
   revSilentVoleRealization (F.ringBitDecomp n) (F.ot1Fam.ot n)
     (F.spvole.toSPVOLEFamily.fixedGen n) (F.spvole.toSPVOLEFamily.leafEquiv n)
     (F.spvole.otFam.ot n) (F.code.parityCheckMatrixAt n (F.spvole.d n)) (ProbComp.uniform _)
 
-/-- Concrete corrupted VOLE-Sender `F_sVOLE` simulator at security parameter `n`. -/
+/-- Concrete semi-honest corrupted VOLE-Sender `F_sVOLE` simulator at security parameter `n`. -/
 @[expose] noncomputable def fsSenderSim (F : RevSilentVOLEFamily) (n : ℕ) :
-    ProbComp (VOLESenderSimOut (F.spvole.R.Carrier n) (F.code.length n) (F.SenderTrace n)) :=
+    ProbComp (SemiHonestVOLESenderSimOut (F.spvole.R.Carrier n) (F.code.length n)
+      (F.SenderTrace n)) :=
   revSilentVoleFsSenderSim (F.ringBitDecomp n) (F.ot1Fam.simOTR n)
     (F.spvole.toSPVOLEFamily.fixedGen n) (F.spvole.toSPVOLEFamily.leafEquiv n)
     (F.spvole.otFam.simOTR n) (F.code.parityCheckMatrixAt n (F.spvole.d n)) (ProbComp.uniform _)
 
-/-- Concrete corrupted VOLE-Receiver `F_sVOLE` simulator at `n` (valid for all `Δ`, incl. `0`). -/
+/-- Concrete semi-honest corrupted VOLE-Receiver `F_sVOLE` simulator at `n` (all `Δ`, incl. `0`).
+-/
 @[expose] noncomputable def fsReceiverSim (F : RevSilentVOLEFamily) (n : ℕ)
     (Δ : F.spvole.R.Carrier n) :
-    ProbComp (VOLEReceiverSimOut (F.spvole.R.Carrier n) (F.code.length n) (F.ReceiverTrace n)) :=
+    ProbComp (SemiHonestVOLEReceiverSimOut (F.spvole.R.Carrier n) (F.code.length n)
+      (F.ReceiverTrace n)) :=
   revSilentVoleFsReceiverSim (F.ringBitDecomp n) (F.ot1Fam.simOTS n)
     (F.spvole.toSPVOLEFamily.fixedGen n) (F.spvole.toSPVOLEFamily.leafEquiv n)
     (F.spvole.otFam.simOTS n) (F.code.parityCheckMatrixAt n (F.spvole.d n)) Δ
@@ -1048,8 +1052,8 @@ restriction): given the novel PPT-sampled-input Base-OT assumptions
 (under semi-honest declared-transcript / declared-state `BaseOTScheme` semantics; `uBase`'s
 sampling coins are not part of the sender trace, only the sampled `uBase`) and standard
 `PseudorandomGenerator F.spvole.generator F.spvole.genLen`, every uniform strict-PPT `D` has
-negligible `fsVoleCorruptSenderAdvantage` against `F.fsSenderSim`, with zero PRG1, dual-LPN, or
-`|F|⁻¹` loss. -/
+negligible `fsVoleSemiHonestCorruptSenderAdvantage` against `F.fsSenderSim`, with zero PRG1,
+dual-LPN, or `|F|⁻¹` loss. -/
 theorem negligible_fsVoleCorruptSender_of_sampledOTRecvInd_prg
     {F : RevSilentVOLEFamily} (hF : F.IsEfficient)
     (hOT1 : F.ot1Fam.toBaseOTFamily.SampledOTRecvInd)
@@ -1058,13 +1062,15 @@ theorem negligible_fsVoleCorruptSender_of_sampledOTRecvInd_prg
     {D : ℕ → WordVOLECorr × WordRevSilentVOLESenderTrace → ProbComp Bool}
     (hD : IsPPTOn encRevSilentVOLESenderInput encBool fun p => D p.1 p.2) :
     Negligible fun n =>
-      fsVoleCorruptSenderAdvantage (F.realization n) (F.fsSenderSim n) (F.typedSenderDist D n) := by
+      fsVoleSemiHonestCorruptSenderAdvantage (F.realization n) (F.fsSenderSim n)
+        (F.typedSenderDist D n) := by
   let dOT := F.revSvWordToLayer1OTRecvDist D
   have _ := hF.code.blocks.polynomiallyBounded
   have _ := hOT1 F.revSvLayer1OTSample (isPPTOn_revSvLayer1OTSample hF) dOT
     (isPPTOn_revSvWordToLayer1OTRecvDist hF hD)
   have _ : Negligible fun n => Game.advantage (F.senderBlockHybGame D n (TN F n))
-      (ProbComp.eval (fsVoleCorruptSenderIdeal _ (F.fsSenderSim n) >>= F.typedSenderDist D n)) := by
+      (ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal _ (F.fsSenderSim n) >>=
+        F.typedSenderDist D n)) := by
     convert ExecSPVOLEFamily.multiTree_spvole_corruptSender_negligible_of_sampledOTRecvInd_prg
       hF.spvole hF.code F.senderMultiTreeLayer1 (isEfficient_senderMultiTreeLayer1 hF) hOT2 hPRG2
       (isPPTOn_liftMultiTreeDist (mk := WordRevSilentVOLESenderTrace.mk)
@@ -1075,16 +1081,16 @@ theorem negligible_fsVoleCorruptSender_of_sampledOTRecvInd_prg
     · simp only [senderMultiTreeLayer1, liftMultiTreeDist, decWordRevGilboaSenderView.decode_enc,
         typedSenderDist, encodeSenderTrace, pmf_norm, ProbComp.eval_uniform]
       pmf_swap
-  have hle (n : ℕ) : fsVoleCorruptSenderAdvantage (F.realization n) (F.fsSenderSim n)
+  have hle (n : ℕ) : fsVoleSemiHonestCorruptSenderAdvantage (F.realization n) (F.fsSenderSim n)
       (F.typedSenderDist D n) ≤
       (TN F n : ℝ≥0) * Game.advantage
         (F.ot1Fam.toBaseOTFamily.sampledOTRecvRealGame F.revSvLayer1OTSample dOT n)
         (F.ot1Fam.toBaseOTFamily.sampledOTRecvIdealGame F.revSvLayer1OTSample dOT n) +
       ((2 : ℝ≥0) ^ n)⁻¹ +
       Game.advantage (F.senderBlockHybGame D n (TN F n))
-        (ProbComp.eval (fsVoleCorruptSenderIdeal _ (F.fsSenderSim n) >>=
+        (ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal _ (F.fsSenderSim n) >>=
           F.typedSenderDist D n)) := by
-    unfold fsVoleCorruptSenderAdvantage
+    unfold fsVoleSemiHonestCorruptSenderAdvantage
     rw [(F.senderBlockHyb_endpoints D n).1]
     have hR := sender_layer1_otRecv_eq F D n false
     have hI := sender_layer1_otRecv_eq F D n true
@@ -1128,9 +1134,10 @@ alignment `hdepth : ∀ᶠ n in Filter.atTop, F.code.blockDepth n = F.spvole.d n
 `CharP _ 2` or `Δ ≠ 0` restriction): given the novel PPT-sampled-input Base-OT assumptions
 `F.ot1Fam.toBaseOTFamily.SampledOTSenderInd` and
 `F.spvole.otFam.toBaseOTFamily.SampledOTSenderInd` (under semi-honest declared-transcript /
-declared-state `BaseOTScheme` semantics) and standard `F.code.RingDualLPN`, every uniform
-strict-PPT `D` has negligible `fsVoleCorruptReceiverAdvantage` against `F.fsReceiverSim`, with
-zero PRG1, PRG2, or `|F|⁻¹` loss. -/
+declared-state `BaseOTScheme` semantics, with honestly sampled uniform `Δ ←$ F`) and standard
+`F.code.RingDualLPN`, every uniform strict-PPT `D` has negligible
+`fsVoleSemiHonestCorruptReceiverAdvantage` against `F.fsReceiverSim`, with zero PRG1, PRG2, or
+`|F|⁻¹` loss. -/
 theorem negligible_fsVoleCorruptRecv_of_sampledOTSenderInd_lpn
     {F : RevSilentVOLEFamily} (hF : F.IsEfficient)
     (hdepth : ∀ᶠ n in Filter.atTop, F.code.blockDepth n = F.spvole.d n)
@@ -1140,7 +1147,7 @@ theorem negligible_fsVoleCorruptRecv_of_sampledOTSenderInd_lpn
     {D : ℕ → WordVOLECorr × WordRevSilentVOLEReceiverTrace → ProbComp Bool}
     (hD : IsPPTOn encRevSilentVOLERecvInput encBool fun p => D p.1 p.2) :
     Negligible fun n =>
-      fsVoleCorruptReceiverAdvantage (F.realization n) (F.fsReceiverSim n)
+      fsVoleSemiHonestCorruptReceiverAdvantage (F.realization n) (F.fsReceiverSim n)
         (F.typedRecvDist D n) := by
   let dOT := F.revSvWordToLayer1OTSenderDist D
   let red := F.revSvWordToRingDualLPNDist D
@@ -1164,7 +1171,8 @@ theorem negligible_fsVoleCorruptRecv_of_sampledOTSenderInd_lpn
         typedRecvDist, encodeReceiverTrace, pmf_norm, ProbComp.eval_uniform]
       pmf_swap
   have hle : ∀ᶠ n in Filter.atTop,
-      fsVoleCorruptReceiverAdvantage (F.realization n) (F.fsReceiverSim n) (F.typedRecvDist D n) ≤
+      fsVoleSemiHonestCorruptReceiverAdvantage (F.realization n) (F.fsReceiverSim n)
+          (F.typedRecvDist D n) ≤
         (TN F n : ℝ≥0) * Game.advantage
           (F.ot1Fam.toBaseOTFamily.sampledOTSenderRealGame F.revSvLayer1OTSample dOT n)
           (F.ot1Fam.toBaseOTFamily.sampledOTSenderIdealGame F.revSvLayer1OTSample dOT n) +
@@ -1172,7 +1180,7 @@ theorem negligible_fsVoleCorruptRecv_of_sampledOTSenderInd_lpn
         Game.advantage (F.recvBlockHybGame D n (TN F n)) (g2 n) +
         Game.advantage (F.code.ringDualLPNRealGame red n) (F.code.ringDualLPNIdealGame red n) :=
     hdepth.mono fun n hdn => by
-      unfold fsVoleCorruptReceiverAdvantage fsReceiverSim
+      unfold fsVoleSemiHonestCorruptReceiverAdvantage fsReceiverSim
       rw [(F.recvBlockHyb_endpoints D n).1, revSilentVole_fsRecv_eval_ideal_eq]
       have hR := recv_layer1_otSender_eq F D n false
       have hI := recv_layer1_otSender_eq F D n true
@@ -1307,10 +1315,10 @@ private example :
     (∀ (g : List Bool → List Bool) (len : ℕ → ℕ) (hPRG : PseudorandomGenerator g len)
         (hd : ∀ n, 2 * n ≤ len n), let F := witnessRevSVFam g len hPRG.length_eq hd
       ∀ D, IsPPTOn encRevSilentVOLESenderInput encBool (fun p => D p.1 p.2) → Negligible fun n =>
-        fsVoleCorruptSenderAdvantage (F.realization n) (F.fsSenderSim n)
+        fsVoleSemiHonestCorruptSenderAdvantage (F.realization n) (F.fsSenderSim n)
           (F.typedSenderDist D n)) ∧
     (∀ D, IsPPTOn encRevSilentVOLERecvInput encBool (fun p => D p.1 p.2) → Negligible fun n =>
-      fsVoleCorruptReceiverAdvantage (F0.realization n) (F0.fsReceiverSim n)
+      fsVoleSemiHonestCorruptReceiverAdvantage (F0.realization n) (F0.fsReceiverSim n)
         (F0.typedRecvDist D n)) := by
   intro dS dR F0
   have hF0 : F0.IsEfficient := witnessRevSVFam_isEfficient _ _ (by polytime)

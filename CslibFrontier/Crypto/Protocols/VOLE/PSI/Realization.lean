@@ -19,28 +19,30 @@ import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# Generic `VOLERealization` and `F_sVOLE` Composition for Hashed VOLE-PSI
+# Generic `SemiHonestVOLERealization` and `F_sVOLE` Composition for Hashed VOLE-PSI
 
 Composes the hashed and shuffled VOLE-PSI protocol
 (`CslibFrontier.Crypto.Protocols.VOLE.PSI.Hashed`, modeled on [RindalSchoppmann2021]) with an
-arbitrary transcript-emitting VOLE realization `V : VOLERealization F m TrS TrR` and the ideal
-silent-VOLE (`F_sVOLE`) dealers `fsVoleCorruptSenderIdeal` and `fsVoleCorruptReceiverIdeal` from
-`CslibFrontier.Crypto.Protocols.VOLE.Realization` ([BoyleCouteauGilboaIshaiKohlScholl2019];
-[BoyleCGIKS2019]). This is an original formalization composing those modules; it does not state a
-numbered theorem of the cited papers.
+arbitrary passive transcript-emitting VOLE realization `V : SemiHonestVOLERealization F m TrS TrR`
+and the semi-honest ideal silent-VOLE (`F_sVOLE`) dealers `fsVoleSemiHonestCorruptSenderIdeal` and
+`fsVoleSemiHonestCorruptReceiverIdeal` (with honest uniform `Δ ←$ F` on the corrupted-receiver
+side) from `CslibFrontier.Crypto.Protocols.VOLE.Realization`
+([BoyleCouteauGilboaIshaiKohlScholl2019]; [BoyleCGIKS2019]). This is an original formalization
+composing those modules; it does not state a numbered theorem of the cited papers.
 
 Party-role alignment follows `Cslib.Crypto.Protocols.VOLE.VOLECorrelation` (`w i = u i * Δ + v i`):
 
 * **PSI receiver (party 0) = VOLE sender** (holds `Y`, OKVS store `P`, VOLE vectors `(u, v)`, and
-  VOLE sender transcript `TrS`): corrupt-receiver (sender-privacy) security composes against
-  `fsVoleCorruptSenderIdeal F simS` and `fsVoleCorruptSenderAdvantage V simS` over any finite field
-  `[Field F]`. Because `hashedVolePSI_sender_fixed_closeTo` averages only over the uniform global
-  key `Δ` for arbitrary fixed `(u, v)`, there is **zero marginal-`v` uniformity penalty**.
+  VOLE sender transcript `TrS`): semi-honest corrupt-receiver (sender-privacy) security composes
+  against `fsVoleSemiHonestCorruptSenderIdeal F simS` and
+  `fsVoleSemiHonestCorruptSenderAdvantage V simS` over any finite field `[Field F]`. Because
+  `hashedVolePSI_sender_fixed_closeTo` averages only over the uniform global key `Δ` for arbitrary
+  fixed `(u, v)`, there is **zero marginal-`v` uniformity penalty**.
 * **PSI sender (party 1) = VOLE receiver** (holds `X`, VOLE key and tags `(Δ, w)`, and VOLE
-  receiver transcript `TrR`): corrupt-sender (receiver-privacy) security composes against
-  `fsVoleCorruptReceiverIdeal F simR` and `fsVoleCorruptReceiverAdvantage V simR` over any finite
-  commutative ring `[CommRing F]`, using the exact one-time-pad hiding law
-  `fsVoleCorruptReceiverIdeal_otp_mask`.
+  receiver transcript `TrR`): semi-honest corrupt-sender (receiver-privacy) security composes
+  against `fsVoleSemiHonestCorruptReceiverIdeal F simR` and
+  `fsVoleSemiHonestCorruptReceiverAdvantage V simR` over any finite commutative ring `[CommRing F]`,
+  using the exact one-time-pad hiding law `fsVoleSemiHonestCorruptReceiverIdeal_otp_mask`.
 
 For any VOLE realization `V` with correlation-validity failure probability
 `badProb := (ProbComp.eval V.exec).toOuterMeasure {out | ¬ out.corr.Valid}`, intersection recovery
@@ -51,8 +53,9 @@ correlation of `V.exec` is valid (`hashedVolePSIRealJointOfVole_no_false_negativ
 
 ## Scope and limitations
 
-* **Statistical `VOLERealization` composition premise (`hV`):** The generic composition theorems
-  `hashedVolePSI_of_vole_receiver_nprom_bound`, `hashedVolePSI_of_vole_sender_nprom_bound`, and
+* **Statistical `SemiHonestVOLERealization` composition premise (`hV`):** The generic composition
+  theorems `hashedVolePSI_of_vole_receiver_nprom_bound`,
+  `hashedVolePSI_of_vole_sender_nprom_bound`, and
   `hashedVolePSI_of_vole_sender_nprom_bound_of_hasSlack` quantify over arbitrary `ProbComp Bool`
   distinguishers `D'` in `hV`, so statistical or information-theoretic VOLE realizations discharge
   `hV` directly. Instantiating `hV` with a computationally secure PPT VOLE protocol (such as
@@ -79,7 +82,7 @@ correlation of `V.exec` is valid (`hashedVolePSIRealJointOfVole_no_false_negativ
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSIRealJointOfVole`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSIRealReceiverOfVole`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSIRealSenderOfVole`: fixed-VOLE `ProbComp`/PMF core
-  and concrete `VOLERealization` protocol executions.
+  and concrete `SemiHonestVOLERealization` protocol executions.
 * `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSIFsSenderDealerRealReceiver`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSIFsReceiverDealerRealSender`: ideal `F_sVOLE`-dealer
   hybrid executions.
@@ -95,7 +98,7 @@ correlation of `V.exec` is valid (`hashedVolePSIRealJointOfVole_no_false_negativ
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSIOfVoleCore_correct_le`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSIRealJointOfVole_no_false_negatives`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSIRealJointOfVole_correct_le`: pure statistical
-  correctness and zero false negatives for arbitrary `VOLERealization`.
+  correctness and zero false negatives for arbitrary `SemiHonestVOLERealization`.
 * `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSI_fsVoleReceiver_nprom_bound`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSI_fsVoleSender_nprom_bound`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSI_fsVoleSender_nprom_bound_of_hasSlack`: exact
@@ -103,7 +106,7 @@ correlation of `V.exec` is valid (`hashedVolePSIRealJointOfVole_no_false_negativ
 * `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSI_of_vole_receiver_nprom_bound`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSI_of_vole_sender_nprom_bound`,
   `Cslib.Crypto.Protocols.VOLE.PSI.hashedVolePSI_of_vole_sender_nprom_bound_of_hasSlack`: generic
-  statistical `VOLERealization` composition lifts.
+  statistical `SemiHonestVOLERealization` composition lifts.
 
 ## References
 
@@ -205,9 +208,9 @@ theorem hashedVolePSIRealJoint_eq_bind_core [Fintype F] (O : LinearOKVS K F m) (
   exact congrArg _ (funext fun c => (hashedVolePSIOfVoleCore_eq O H encode Y X c).symm)
 
 /-- Joint real execution of hashed and shuffled VOLE-PSI instantiated over an arbitrary
-`VOLERealization V`. -/
+`SemiHonestVOLERealization V`. -/
 @[expose] noncomputable def hashedVolePSIRealJointOfVole {TrS TrR : Type}
-    (V : VOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
+    (V : SemiHonestVOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
     (encode : (Fin nY → K) → ProbComp (Fin m → F)) (Y : Fin nY → K) (X : List K) :
     PMF (HashedVolePSIRealizationExec K F Digest TrS TrR m) :=
   (ProbComp.eval V.exec).bind fun out =>
@@ -215,9 +218,9 @@ theorem hashedVolePSIRealJoint_eq_bind_core [Fintype F] (O : LinearOKVS K F m) (
       ⟨e, out.senderTranscript, out.receiverTranscript⟩
 
 /-- Real joint view-output-cache distribution for corrupt receiver (party 0) over a concrete
-`VOLERealization V`, preserving `senderTranscript : TrS`. -/
+`SemiHonestVOLERealization V`, preserving `senderTranscript : TrS`. -/
 @[expose] noncomputable def hashedVolePSIRealReceiverOfVole {TrS TrR : Type}
-    (V : VOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
+    (V : SemiHonestVOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
     (encode : (Fin nY → K) → ProbComp (Fin m → F)) (Y : Fin nY → K) (X : List K) :
     PMF ((HashedVolePSIFullReceiverView K F Digest TrS m nY × (Finset K × PUnit)) ×
       List ((K × F) × Digest)) :=
@@ -226,9 +229,9 @@ theorem hashedVolePSIRealJoint_eq_bind_core [Fintype F] (O : LinearOKVS K F m) (
       (e.base.out, PUnit.unit)), e.base.cache)
 
 /-- Real joint view-output-cache distribution for corrupt sender (party 1) over a concrete
-`VOLERealization V`, preserving `receiverTranscript : TrR`. -/
+`SemiHonestVOLERealization V`, preserving `receiverTranscript : TrR`. -/
 @[expose] noncomputable def hashedVolePSIRealSenderOfVole {TrS TrR : Type}
-    (V : VOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
+    (V : SemiHonestVOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
     (encode : (Fin nY → K) → ProbComp (Fin m → F)) (Y : Fin nY → K) (X : List K) :
     PMF ((HashedVolePSIFullSenderView K F TrR m × (Finset K × PUnit)) ×
       List ((K × F) × Digest)) :=
@@ -237,24 +240,24 @@ theorem hashedVolePSIRealJoint_eq_bind_core [Fintype F] (O : LinearOKVS K F m) (
         e.receiverTranscript⟩, (e.base.out, PUnit.unit)), e.base.cache)
 
 /-- Hybrid corrupt-receiver (party 0) distribution using the ideal `F_sVOLE` corrupted-sender
-dealer `fsVoleCorruptSenderIdeal F simS`. -/
+dealer `fsVoleSemiHonestCorruptSenderIdeal F simS`. -/
 @[expose] noncomputable def hashedVolePSIFsSenderDealerRealReceiver [Fintype F] {TrS : Type}
-    (simS : ProbComp (VOLESenderSimOut F m TrS)) (O : LinearOKVS K F m) (H : K → F)
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F m TrS)) (O : LinearOKVS K F m) (H : K → F)
     (encode : (Fin nY → K) → ProbComp (Fin m → F)) (Y : Fin nY → K) (X : List K) :
     PMF ((HashedVolePSIFullReceiverView K F Digest TrS m nY × (Finset K × PUnit)) ×
       List ((K × F) × Digest)) :=
-  (ProbComp.eval (fsVoleCorruptSenderIdeal F simS)).bind fun (c, trS) =>
+  (ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal F simS)).bind fun (c, trS) =>
     (hashedVolePSIOfVoleCore (Digest := Digest) O H encode Y X c).map fun e =>
       ((⟨⟨Y, e.store, e.vole.senderView, e.tags⟩, trS⟩, (e.out, PUnit.unit)), e.cache)
 
 /-- Hybrid corrupt-sender (party 1) distribution using the ideal `F_sVOLE` corrupted-receiver
-dealer `fsVoleCorruptReceiverIdeal F simR`. -/
+dealer `fsVoleSemiHonestCorruptReceiverIdeal F simR`. -/
 @[expose] noncomputable def hashedVolePSIFsReceiverDealerRealSender [Fintype F] {TrR : Type}
-    (simR : F → ProbComp (VOLEReceiverSimOut F m TrR)) (O : LinearOKVS K F m) (H : K → F)
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F m TrR)) (O : LinearOKVS K F m) (H : K → F)
     (encode : (Fin nY → K) → ProbComp (Fin m → F)) (Y : Fin nY → K) (X : List K) :
     PMF ((HashedVolePSIFullSenderView K F TrR m × (Finset K × PUnit)) ×
       List ((K × F) × Digest)) :=
-  (ProbComp.eval (fsVoleCorruptReceiverIdeal F simR)).bind fun (c, trR) =>
+  (ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal F simR)).bind fun (c, trR) =>
     (hashedVolePSIOfVoleCore (Digest := Digest) O H encode Y X c).map fun e =>
       ((⟨⟨X, e.vole.receiverView, voleReceiverMessage e.vole e.store⟩, trR⟩,
         (e.out, PUnit.unit)), e.cache)
@@ -263,7 +266,8 @@ dealer `fsVoleCorruptReceiverIdeal F simR`. -/
 `Δ`, runs `simR Δ` to obtain `(w, trR)`, samples a uniform masked OKVS commitment `A`, and queries
 `H₂` on the exact adjusted sender OPRF points. -/
 @[expose] noncomputable def hashedVolePSIFullSenderSim [Fintype F] {TrR : Type}
-    (O : LinearOKVS K F m) (H : K → F) (simR : F → ProbComp (VOLEReceiverSimOut F m TrR)) :
+    (O : LinearOKVS K F m) (H : K → F)
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F m TrR)) :
     MPC.NPROMSimulator (List K) PUnit PUnit (HashedVolePSIFullSenderView K F TrR m)
       (K × F) Digest where
   sim X _ _ := do
@@ -279,7 +283,7 @@ dealer `fsVoleCorruptReceiverIdeal F simR`. -/
 `P ← encode Y`, runs `simS` to obtain `(u, v, trS)`, and runs `hashedVolePSIReceiverSimFixed`. -/
 @[expose] noncomputable def hashedVolePSIFullReceiverSim {TrS : Type} (O : LinearOKVS K F m)
     (encode : (Fin nY → K) → ProbComp (Fin m → F))
-    (simS : ProbComp (VOLESenderSimOut F m TrS)) :
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F m TrS)) :
     MPC.NPROMSimulator (Fin nY → K) (Finset K) ℕ
       (HashedVolePSIFullReceiverView K F Digest TrS m nY) (K × F) Digest where
   sim Y inter nX := do
@@ -290,7 +294,7 @@ dealer `fsVoleCorruptReceiverIdeal F simR`. -/
 
 end Definitions
 
-/-! ### 2. Pure statistical correctness and zero false negatives for arbitrary `VOLERealization` -/
+/-! ### 2. Statistical correctness and zero false negatives for `SemiHonestVOLERealization` -/
 
 section Correctness
 
@@ -338,7 +342,7 @@ theorem hashedVolePSIOfVoleCore_correct_le (O : LinearOKVS K F m) (H : K → F)
 support of `V.exec` satisfies `Valid` and `encode Y` decodes `H` on `Y`, every supported execution
 of `hashedVolePSIRealJointOfVole` includes `X ∩ Y` in `e.base.out`. -/
 theorem hashedVolePSIRealJointOfVole_no_false_negatives {TrS TrR : Type}
-    (V : VOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
+    (V : SemiHonestVOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
     (encode : (Fin nY → K) → ProbComp (Fin m → F)) (Y : Fin nY → K) (X : List K)
     (hValid : ∀ out ∈ (ProbComp.eval V.exec).support, out.corr.Valid)
     (hEnc : ∀ P ∈ (ProbComp.eval (encode Y)).support, ∀ b, O.decode P (Y b) = H (Y b))
@@ -348,11 +352,12 @@ theorem hashedVolePSIRealJointOfVole_no_false_negatives {TrS TrR : Type}
   supp_cases he [hashedVolePSIRealJointOfVole] with ⟨out, hout, e₀, he₀, rfl⟩
   exact hashedVolePSIOfVoleCore_no_false_negatives O H encode Y X (hValid out hout) hEnc he₀
 
-/-- **Correctness for an arbitrary VOLE realization:** for any `V : VOLERealization F m TrS TrR`
+/-- **Correctness for an arbitrary VOLE realization:** for any
+`V : SemiHonestVOLERealization F m TrS TrR`
 with correlation-validity failure probability `badProb`, `hashedVolePSIRealJointOfVole` fails to
 recover `X ∩ Y` with probability at most `badProb + nY * X.length / |Digest|`. -/
 theorem hashedVolePSIRealJointOfVole_correct_le {TrS TrR : Type}
-    (V : VOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
+    (V : SemiHonestVOLERealization F m TrS TrR) (O : LinearOKVS K F m) (H : K → F)
     (encode : (Fin nY → K) → ProbComp (Fin m → F)) (Y : Fin nY → K) (X : List K)
     (hEnc : ∀ P ∈ (ProbComp.eval (encode Y)).support, ∀ b, O.decode P (Y b) = H (Y b)) :
     let badProb := (ProbComp.eval V.exec).toOuterMeasure {out | ¬ out.corr.Valid}
@@ -436,7 +441,7 @@ receiver, party 1):** over any finite commutative ring `F`, `hashedVolePSIFullSe
 concrete NPROM distinguishing advantage at most `nY * X.length / |Digest|` against every
 `qD`-query-bounded adaptive distinguisher whenever `encode Y` decodes `H` on `Y`. -/
 theorem hashedVolePSI_fsVoleReceiver_nprom_bound {TrR : Type}
-    (simR : F → ProbComp (VOLEReceiverSimOut F m TrR))
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F m TrR))
     (O : LinearOKVS K F m) (H : K → F) (encode : (Fin nY → K) → ProbComp (Fin m → F)) :
     MPC.TwoPartyNPROMAdvBound
       (hashedVolePSIFsReceiverDealerRealSender (Digest := Digest) simR O H encode)
@@ -450,9 +455,9 @@ theorem hashedVolePSI_fsVoleReceiver_nprom_bound {TrR : Type}
   let proj : HashedVolePSIExec K F Digest m → TrR → HashedVolePSIFullSenderView K F TrR m :=
     fun e trR => ⟨⟨X, e.vole.receiverView, voleReceiverMessage e.vole e.store⟩, trR⟩
   refine (hashedVolePSI_ofVole_oracleDistAdvantage_le (Digest := Digest) O H encode Y X
-    (ProbComp.eval (fsVoleCorruptReceiverIdeal F simR))
-    (fun _ hp => valid_of_mem_support_fsVoleCorruptReceiverIdeal hp) hEnc proj _ D (εMid := 0)
-    ?_).trans_eq (add_zero _)
+    (ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal F simR))
+    (fun _ hp => valid_of_mem_support_fsVoleSemiHonestCorruptReceiverIdeal hp) hEnc proj _ D
+    (εMid := 0) ?_).trans_eq (add_zero _)
   refine le_of_eq ((congrArg (Game.advantage _) ?_).trans (Game.advantage_self _))
   refine Eq.trans ?_ (PMF.bind_const (ProbComp.eval (encode Y)) _)
   simp only [Game.runOracleDistinguisher, hashedVolePSIOfVoleCore_eq, proj,
@@ -468,7 +473,7 @@ theorem hashedVolePSI_fsVoleReceiver_nprom_bound {TrR : Type}
         fun q => ProbOracleComp.query (spec := fun _ : K × F => Digest) q) []).bind
       fun r₁ => (ProbOracleComp.runWith (Cslib.memoize dist)
         (D (⟨⟨X, (Δ, w), A⟩, trR⟩, idealOut)) r₁.2).map Prod.fst
-  trans ((ProbComp.eval (fsVoleCorruptReceiverIdeal F simR)).map
+  trans ((ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal F simR)).map
     (fun p => (p.1.receiverView, p.2, voleCommitWitness P p.1.u))).bind F_cont
   · rw [PMF.bind_map]
     refine congrArg (PMF.bind _) (funext fun ⟨c, trR⟩ =>
@@ -476,7 +481,7 @@ theorem hashedVolePSI_fsVoleReceiver_nprom_bound {TrR : Type}
     dsimp only [F_cont, Function.comp_def]
     rw [PMF.bind_const]
     exact RandomOracle.runWith_memoize_discard_prog dist (receiverEvalProg O c Y) _ cache₁
-  · rw [fsVoleCorruptReceiverIdeal_otp_mask simR P]
+  · rw [fsVoleSemiHonestCorruptReceiverIdeal_otp_mask simR P]
     simp only [F_cont, PMF.map, rhl_inline]
     rfl
 
@@ -492,7 +497,7 @@ sender, party 0, general encoder):** over any finite field `F`, `hashedVolePSIFu
 achieves concrete NPROM distinguishing advantage at most
 `nY * X.length / |Digest| + qD / |F| + εColl Y X` with zero marginal-`v` uniformity penalty. -/
 theorem hashedVolePSI_fsVoleSender_nprom_bound {TrS : Type}
-    (simS : ProbComp (VOLESenderSimOut F m TrS))
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F m TrS))
     (O : LinearOKVS K F m) (H : K → F) (encode : (Fin nY → K) → ProbComp (Fin m → F))
     (εColl : (Fin nY → K) → List K → ℝ≥0) :
     MPC.TwoPartyNPROMAdvBound
@@ -511,16 +516,17 @@ theorem hashedVolePSI_fsVoleSender_nprom_bound {TrS : Type}
       HashedVolePSIFullReceiverView K F Digest TrS m nY :=
     fun e trS => ⟨⟨Y, e.store, e.vole.senderView, e.tags⟩, trS⟩
   refine (hashedVolePSI_ofVole_oracleDistAdvantage_le (Digest := Digest) O H encode Y X
-    (ProbComp.eval (fsVoleCorruptSenderIdeal F simS))
-    (fun _ hp => valid_of_mem_support_fsVoleCorruptSenderIdeal hp) hEnc proj _ D
+    (ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal F simS))
+    (fun _ hp => valid_of_mem_support_fsVoleSemiHonestCorruptSenderIdeal hp) hEnc proj _ D
     (εMid := (qD : ℝ≥0) / Fintype.card F + εColl Y X) ?_).trans_eq (add_assoc _ _ _).symm
   let D' : TrS → HashedVolePSIReceiverView K F Digest m nY × (Finset K × PUnit) →
       ProbOracleComp (fun _ : K × F => Digest) Bool :=
     fun trS r => D (⟨r.1, trS⟩, r.2)
   rw [Game.advantage_comm, ← Game.closeTo_iff_advantage_le]
   simp only [Game.runOracleDistinguisher, hashedVolePSIOfVoleCore_eq, proj,
-    fsVoleCorruptSenderIdeal, VOLECorrelation.senderView, voleSample, ProbComp.eval_uniform,
-    MPC.twoPartyIdealPROM, MPC.NPROMSimulator.toPROM, ProbOracleComp.runWith_map, Prod.map,
+    fsVoleSemiHonestCorruptSenderIdeal, VOLECorrelation.senderView, voleSample,
+    ProbComp.eval_uniform, MPC.twoPartyIdealPROM, MPC.NPROMSimulator.toPROM,
+    ProbOracleComp.runWith_map, Prod.map,
     hashedVolePSIFunctionality, hashedVolePSIFullReceiverSim, MPC.twoPartyTuple_zero,
     ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
     PMF.map, rhl_inline, List.append_nil, id_eq]
@@ -540,7 +546,7 @@ theorem hashedVolePSI_fsVoleSender_nprom_bound {TrS : Type}
 discharges the non-member decode-collision premise via `O.HasSlack nY`, yielding concrete NPROM
 distinguishing advantage at most `nY * X.length / |Digest| + (qD + X.length) / |F|`. -/
 theorem hashedVolePSI_fsVoleSender_nprom_bound_of_hasSlack {TrS : Type}
-    (simS : ProbComp (VOLESenderSimOut F m TrS)) (O : LinearOKVS K F m)
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F m TrS)) (O : LinearOKVS K F m)
     (hSlack : O.HasSlack nY) (Rinv : (Fin nY → K) → Matrix (Fin m) (Fin nY) F) (H : K → F) :
     MPC.TwoPartyNPROMAdvBound
       (hashedVolePSIFsSenderDealerRealReceiver (Digest := Digest) simS O H
@@ -567,7 +573,7 @@ theorem hashedVolePSI_fsVoleSender_nprom_bound_of_hasSlack {TrS : Type}
 
 end FsVoleSenderPrivacy
 
-/-! ### 4. Generic statistical `VOLERealization` composition lifts -/
+/-! ### 4. Generic statistical `SemiHonestVOLERealization` composition lifts -/
 
 section VoleRealizationLifts
 
@@ -633,17 +639,18 @@ private theorem oracleDistAdvantage_le_of_voleHybrid {K F Digest Tr View : Type}
       (hashedVolePSIOfVoleCore (Digest := Digest) O H encode Y X c).map fun e =>
         ((proj e tr, (e.out, PUnit.unit)), e.cache)) D] using [h2, h1]
 
-/-- **Statistical (all-distinguisher) corrupt-sender (receiver-privacy) NPROM composition for any
-`VOLERealization`:** over any finite commutative ring `F`, replacing ideal `F_sVOLE` with any
-`V : VOLERealization F m TrS TrR` whose `fsVoleCorruptReceiverAdvantage` against `simR` is at most
-`εV` for every `ProbComp Bool` distinguisher `D'` yields concrete NPROM distinguishing advantage at
-most `εV + nY * X.length / |Digest|`. -/
+/-- **Statistical (all-distinguisher) semi-honest corrupt-sender (receiver-privacy) NPROM
+composition for any `SemiHonestVOLERealization`:** over any finite commutative ring `F`, replacing
+semi-honest ideal `F_sVOLE` (honest uniform `Δ ←$ F`) with any
+`V : SemiHonestVOLERealization F m TrS TrR` whose `fsVoleSemiHonestCorruptReceiverAdvantage` against
+`simR` is at most `εV` for every `ProbComp Bool` distinguisher `D'` yields concrete NPROM
+distinguishing advantage at most `εV + nY * X.length / |Digest|`. -/
 theorem hashedVolePSI_of_vole_receiver_nprom_bound {K F Digest TrS TrR : Type}
     [DecidableEq K] [CommRing F] [Fintype F] [DecidableEq F]
     [Fintype Digest] [Nonempty Digest] [DecidableEq Digest] {m nY : ℕ}
-    (V : VOLERealization F m TrS TrR)
-    (simR : F → ProbComp (VOLEReceiverSimOut F m TrR)) {εV : ℝ≥0}
-    (hV : ∀ D', fsVoleCorruptReceiverAdvantage V simR D' ≤ εV)
+    (V : SemiHonestVOLERealization F m TrS TrR)
+    (simR : F → ProbComp (SemiHonestVOLEReceiverSimOut F m TrR)) {εV : ℝ≥0}
+    (hV : ∀ D', fsVoleSemiHonestCorruptReceiverAdvantage V simR D' ≤ εV)
     (O : LinearOKVS K F m) (H : K → F) (encode : (Fin nY → K) → ProbComp (Fin m → F)) :
     MPC.TwoPartyNPROMAdvBound
       (hashedVolePSIRealSenderOfVole (Digest := Digest) V O H encode)
@@ -659,29 +666,29 @@ theorem hashedVolePSI_of_vole_receiver_nprom_bound {K F Digest TrS TrR : Type}
     return (out.corr, out.receiverTranscript)
   have h1 : Game.advantage
       (ProbComp.eval (realVole >>= voleDistTail (Digest := Digest) O H encode Y X proj D))
-      (ProbComp.eval (fsVoleCorruptReceiverIdeal F simR >>=
+      (ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal F simR >>=
         voleDistTail (Digest := Digest) O H encode Y X proj D)) ≤ εV := by
-    simpa only [realVole, fsVoleCorruptReceiverAdvantage, bind_assoc, pure_bind] using
+    simpa only [realVole, fsVoleSemiHonestCorruptReceiverAdvantage, bind_assoc, pure_bind] using
       hV (voleDistTail (Digest := Digest) O H encode Y X proj D)
   have h2 := hashedVolePSI_fsVoleReceiver_nprom_bound (Digest := Digest) simR O H encode Y X
     hEnc qD D hD
   have h := oracleDistAdvantage_le_of_voleHybrid (Digest := Digest) realVole
-    (fsVoleCorruptReceiverIdeal F simR) O H encode Y X proj _ D h1 h2
+    (fsVoleSemiHonestCorruptReceiverIdeal F simR) O H encode Y X proj _ D h1 h2
   simpa only [realVole, hashedVolePSIRealSenderOfVole, hashedVolePSIRealJointOfVole, proj,
     pmf_norm] using h
 
-/-- **Statistical (all-distinguisher) corrupt-receiver (sender-privacy) NPROM composition for any
-`VOLERealization` (general encoder):** over any finite field `F`, replacing ideal `F_sVOLE` with
-any `V : VOLERealization F m TrS TrR` whose `fsVoleCorruptSenderAdvantage` against `simS` is at
-most `εV` for every `ProbComp Bool` distinguisher `D'` yields concrete NPROM distinguishing
-advantage at most `εV + (nY * X.length / |Digest| + qD / |F| + εColl Y X)` (with zero marginal-`v`
-penalty). -/
+/-- **Statistical (all-distinguisher) semi-honest corrupt-receiver (sender-privacy) NPROM
+composition for any `SemiHonestVOLERealization` (general encoder):** over any finite field `F`,
+replacing semi-honest ideal `F_sVOLE` with any `V : SemiHonestVOLERealization F m TrS TrR` whose
+`fsVoleSemiHonestCorruptSenderAdvantage` against `simS` is at most `εV` for every `ProbComp Bool`
+distinguisher `D'` yields concrete NPROM distinguishing advantage at most
+`εV + (nY * X.length / |Digest| + qD / |F| + εColl Y X)` (with zero marginal-`v` penalty). -/
 theorem hashedVolePSI_of_vole_sender_nprom_bound {K F Digest TrS TrR : Type}
     [DecidableEq K] [Field F] [Fintype F] [DecidableEq F]
     [Fintype Digest] [Nonempty Digest] [DecidableEq Digest] {m nY : ℕ}
-    (V : VOLERealization F m TrS TrR)
-    (simS : ProbComp (VOLESenderSimOut F m TrS)) {εV : ℝ≥0}
-    (hV : ∀ D', fsVoleCorruptSenderAdvantage V simS D' ≤ εV)
+    (V : SemiHonestVOLERealization F m TrS TrR)
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F m TrS)) {εV : ℝ≥0}
+    (hV : ∀ D', fsVoleSemiHonestCorruptSenderAdvantage V simS D' ≤ εV)
     (O : LinearOKVS K F m) (H : K → F) (encode : (Fin nY → K) → ProbComp (Fin m → F))
     (εColl : (Fin nY → K) → List K → ℝ≥0) :
     MPC.TwoPartyNPROMAdvBound
@@ -704,28 +711,28 @@ theorem hashedVolePSI_of_vole_sender_nprom_bound {K F Digest TrS TrR : Type}
     return (out.corr, out.senderTranscript)
   have h1 : Game.advantage
       (ProbComp.eval (realVole >>= voleDistTail (Digest := Digest) O H encode Y X proj D))
-      (ProbComp.eval (fsVoleCorruptSenderIdeal F simS >>=
+      (ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal F simS >>=
         voleDistTail (Digest := Digest) O H encode Y X proj D)) ≤ εV := by
-    simpa only [realVole, fsVoleCorruptSenderAdvantage, bind_assoc, pure_bind] using
+    simpa only [realVole, fsVoleSemiHonestCorruptSenderAdvantage, bind_assoc, pure_bind] using
       hV (voleDistTail (Digest := Digest) O H encode Y X proj D)
   have h2 := hashedVolePSI_fsVoleSender_nprom_bound (Digest := Digest) simS O H encode εColl Y X
     hValid qD D hD
   have h := oracleDistAdvantage_le_of_voleHybrid (Digest := Digest) realVole
-    (fsVoleCorruptSenderIdeal F simS) O H encode Y X proj _ D h1 h2
+    (fsVoleSemiHonestCorruptSenderIdeal F simS) O H encode Y X proj _ D h1 h2
   simpa only [realVole, hashedVolePSIRealReceiverOfVole, hashedVolePSIRealJointOfVole, proj,
     pmf_norm] using h
 
-/-- **Statistical (all-distinguisher) corrupt-receiver (sender-privacy) NPROM composition for any
-`VOLERealization` with a slack OKVS (`OKVS.encodeComp`):** given an all-distinguisher `F_sVOLE`
-bound `hV`, discharges the non-member decode-collision premise via `O.HasSlack nY`, yielding
-concrete NPROM distinguishing advantage at most
+/-- **Statistical (all-distinguisher) semi-honest corrupt-receiver (sender-privacy) NPROM
+composition for any `SemiHonestVOLERealization` with a slack OKVS (`OKVS.encodeComp`):** given an
+all-distinguisher semi-honest `F_sVOLE` bound `hV`, discharges the non-member decode-collision
+premise via `O.HasSlack nY`, yielding concrete NPROM distinguishing advantage at most
 `εV + (nY * X.length / |Digest| + (qD + X.length) / |F|)`. -/
 theorem hashedVolePSI_of_vole_sender_nprom_bound_of_hasSlack {K F Digest TrS TrR : Type}
     [DecidableEq K] [Field F] [Fintype F] [DecidableEq F]
     [Fintype Digest] [Nonempty Digest] [DecidableEq Digest] {m nY : ℕ}
-    (V : VOLERealization F m TrS TrR)
-    (simS : ProbComp (VOLESenderSimOut F m TrS)) {εV : ℝ≥0}
-    (hV : ∀ D', fsVoleCorruptSenderAdvantage V simS D' ≤ εV)
+    (V : SemiHonestVOLERealization F m TrS TrR)
+    (simS : ProbComp (SemiHonestVOLESenderSimOut F m TrS)) {εV : ℝ≥0}
+    (hV : ∀ D', fsVoleSemiHonestCorruptSenderAdvantage V simS D' ≤ εV)
     (O : LinearOKVS K F m) (hSlack : O.HasSlack nY)
     (Rinv : (Fin nY → K) → Matrix (Fin m) (Fin nY) F) (H : K → F) :
     MPC.TwoPartyNPROMAdvBound
@@ -770,11 +777,11 @@ private example :
     let encode := fun Y' => encodeComp (O.rowMatrix Y') (Rinv Y') (H ∘ Y')
     let Y : Fin 2 → ZMod 17 := ![1, 2]
     let X : List (ZMod 17) := [1, 3]
-    let V : VOLERealization (ZMod 17) 4 PUnit PUnit :=
+    let V : SemiHonestVOLERealization (ZMod 17) 4 PUnit PUnit :=
       ⟨do let c ← voleIdealComp (ZMod 17) 4; return ⟨c, PUnit.unit, PUnit.unit⟩⟩
-    let simR : ZMod 17 → ProbComp (VOLEReceiverSimOut (ZMod 17) 4 PUnit) :=
+    let simR : ZMod 17 → ProbComp (SemiHonestVOLEReceiverSimOut (ZMod 17) 4 PUnit) :=
       fun _ => do let w ← ProbComp.uniform (Fin 4 → ZMod 17); return ⟨w, PUnit.unit⟩
-    let simS : ProbComp (VOLESenderSimOut (ZMod 17) 4 PUnit) := do
+    let simS : ProbComp (SemiHonestVOLESenderSimOut (ZMod 17) 4 PUnit) := do
       let u ← ProbComp.uniform (Fin 4 → ZMod 17)
       let v ← ProbComp.uniform (Fin 4 → ZMod 17)
       return ⟨u, v, PUnit.unit⟩
@@ -819,20 +826,20 @@ private example :
     by_cases hmem : out ∈ (ProbComp.eval V.exec).support
     · exact Set.indicator_of_notMem (fun h : ¬ out.corr.Valid => h (hValid out hmem)) _
     · simp [(PMF.apply_eq_zero_iff _ _).mpr hmem]
-  have hV_R : ∀ D', fsVoleCorruptReceiverAdvantage V simR D' ≤ 0 := fun D' => by
+  have hV_R : ∀ D', fsVoleSemiHonestCorruptReceiverAdvantage V simR D' ≤ 0 := fun D' => by
     have heq : ProbComp.eval (do let out ← V.exec; D' (out.corr, out.receiverTranscript)) =
-        ProbComp.eval (fsVoleCorruptReceiverIdeal (ZMod 17) simR >>= D') := by
-      simp only [V, simR, fsVoleCorruptReceiverIdeal, eval_voleIdealComp, ProbComp.eval_uniform,
-        pmf_norm]
+        ProbComp.eval (fsVoleSemiHonestCorruptReceiverIdeal (ZMod 17) simR >>= D') := by
+      simp only [V, simR, fsVoleSemiHonestCorruptReceiverIdeal, eval_voleIdealComp,
+        ProbComp.eval_uniform, pmf_norm]
       rw [voleIdealDist_receiver_indep_u (ZMod 17) 4]
       simp only [pmf_norm]
-    rw [fsVoleCorruptReceiverAdvantage, heq, Game.advantage_self]
-  have hV_S : ∀ D', fsVoleCorruptSenderAdvantage V simS D' ≤ 0 := fun D' => by
+    rw [fsVoleSemiHonestCorruptReceiverAdvantage, heq, Game.advantage_self]
+  have hV_S : ∀ D', fsVoleSemiHonestCorruptSenderAdvantage V simS D' ≤ 0 := fun D' => by
     have heq : ProbComp.eval (do let out ← V.exec; D' (out.corr, out.senderTranscript)) =
-        ProbComp.eval (fsVoleCorruptSenderIdeal (ZMod 17) simS >>= D') := by
-      simp only [V, simS, fsVoleCorruptSenderIdeal, eval_voleIdealComp, voleIdealDist,
+        ProbComp.eval (fsVoleSemiHonestCorruptSenderIdeal (ZMod 17) simS >>= D') := by
+      simp only [V, simS, fsVoleSemiHonestCorruptSenderIdeal, eval_voleIdealComp, voleIdealDist,
         ProbComp.eval_uniform, pmf_norm]
-    rw [fsVoleCorruptSenderAdvantage, heq, Game.advantage_self]
+    rw [fsVoleSemiHonestCorruptSenderAdvantage, heq, Game.advantage_self]
   refine ⟨fun _ he => hashedVolePSIRealJointOfVole_no_false_negatives (Digest := Fin 32) V O H
       encode Y X hValid hEnc he,
     by rw [closeTo_pure_iff, PMF.toOuterMeasure_map_apply]
@@ -845,7 +852,7 @@ private example :
   simp [X]
   norm_num
 
-/-- Concrete non-vacuity witness exercising a genuinely failing `VOLERealization` over
+/-- Concrete non-vacuity witness exercising a genuinely failing `SemiHonestVOLERealization` over
 `vandermondeOKVS (ZMod 17) 4` (`Digest = Fin 32`, `Y = ![1, 2]`, `X = [1, 3]`): corrupts coordinate
 `0` of `w` with probability `1 / 4`, yielding `0 < badProb ≤ 1 / 4` and TV correctness bound
 `1 / 4 + 4 / 32 = 3 / 8 < 1`. -/
@@ -860,7 +867,7 @@ private example :
     let X : List (ZMod 17) := [1, 3]
     let corruptCorr : VOLECorrelation (ZMod 17) 4 → VOLECorrelation (ZMod 17) 4 :=
       fun c => { c with w := fun i => if i = 0 then c.w 0 + 1 else c.w i }
-    let V : VOLERealization (ZMod 17) 4 PUnit PUnit :=
+    let V : SemiHonestVOLERealization (ZMod 17) 4 PUnit PUnit :=
       ⟨do
         let c ← voleIdealComp (ZMod 17) 4
         let r ← ProbComp.uniform (Fin 4)
