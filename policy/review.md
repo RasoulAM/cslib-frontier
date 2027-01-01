@@ -187,8 +187,12 @@ Stacked layers still merge `main` after lower PRs land.
 
 ### Queue freeze
 
-For cache-invalidating landings (pin bumps), a maintainer (or coordinator executing a recorded
-maintainer decision) runs `python3 scripts/queue_freeze.py start <PR> --owner <id> --until <time>
+Keep the queue open by default, including for [pin bumps](build-and-files.md#landing-a-pin-bump).
+A freeze is an exception. Record the maintainer's explicit decision for this landing and why
+ordinary queue order cannot resolve the problem. A cache miss alone does not authorize a freeze.
+
+The maintainer or a coordinator carrying out that decision runs
+`python3 scripts/queue_freeze.py start <PR> --owner <id> --until <time>
 --reason "<text>"`, posting `FREEZE owner=<id> until=<time> reason=<text>` (≤12h renewable,
 `queue-freeze` label, write-access only). Ended by expiry, `FREEZE-RELEASED by=<id> reason=<text>`
 (`queue_freeze.py release`; maintainer's `by=maintainer` ends any freeze), or holder close/merge.

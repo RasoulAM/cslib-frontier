@@ -195,19 +195,23 @@ The [ordinary cache reader](../../scripts/cache/README.md) can reuse unchanged m
 across CSLib revisions. The Actions fallback needs identical pins. [Count Lake unpacks and rebuilds](../../scripts/cache/README.md#the-bumpnext-bucket)
 in each completed job to see how much work the cache saved.
 
-While the repaired branch builds, validate the upgrade PR against current `main` locally.
-To avoid a second cold build, check that `publish-bump-cache` succeeded for the matching pins
-and that a CI reader can fetch the mapping and a referenced archive. If a read returns 403,
-report it to a maintainer using the [cache runbook](../../scripts/cache/README.md#the-bumpnext-bucket).
-Check the restore step in the PR and merge group. Cache misses cost time and never waive checks.
+Open a same-repo PR into `main` from `bump/next`. If the next daily run could move the head
+during review, use a separate branch at the same commit. While the repaired branch builds,
+keep the PR in draft and run `python3 scripts/validate_bump.py <PR> <head>` locally. It reports
+the commit of `main`, head and tree it checked without changing anything on GitHub.
 
-A dependency upgrade PR into `main` (from a same-repo branch such as `bump/next`) stays on the
-ordinary PR runner while restoring `bump/next`'s published cache (as does its merge-queue build),
-and lands under a queue freeze started before the final catch-up merge, through the queue with
-`--jump`; while it waits,
-`python3 scripts/validate_bump.py <PR> <head>` checks its head on current `main` locally and
-reports the commit, head and tree it checked, changing nothing on GitHub
-([Landing a pin bump](../../policy/build-and-files.md#landing-a-pin-bump)).
+Before marking the PR ready, check `publish-bump-cache` for the matching pins and try to read
+the mapping and a referenced archive as CI would. Report a 403 to a maintainer using the
+[cache runbook](../../scripts/cache/README.md#the-bumpnext-bucket). Check the restore step in
+the PR and merge group. A cache miss can mean a cold build. All checks still apply.
+
+Follow [Landing a pin bump](../../policy/build-and-files.md#landing-a-pin-bump) in ordinary
+queue order, without a freeze or `--jump`. If `main` advances, keep the reviewed head stable.
+The queue checks for text conflicts with earlier entries and CI tests the combined tree.
+If the group fails, [identify the first failing entry](#find-ready-stalled-and-finished-work)
+before retrying. If new entries repeatedly prevent a landing, show the failed groups to a
+maintainer. Only a maintainer can [authorize a freeze](../../policy/review.md#queue-freeze)
+for that landing.
 
 For a dependency upgrade, a tender holding several approved heads can start one watcher at the
 first new-pin `main` commit. Supply the individual PR numbers and the SHAs their reviews cover:

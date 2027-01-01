@@ -4,15 +4,14 @@
 Usage: python3 scripts/validate_bump.py PR SHA [--tree DIR] [--check COMMAND] [--rounds N]
                                         [--repo OWNER/NAME]
 
-A pin bump invalidates every build cache, so each hosted build of it is cold, and `main` moves
-while it builds. This script gives its owner an answer without waiting for one: it merges the
-PR's head SHA into the current `main` in a worktree of its own, runs the local form of the
-required check there, and reports the commit of `main`, the PR head, the tree and the command.
+While `main` moves, test the upgrade without pushing catch-up merges. This script merges the
+PR's head SHA into the current `main` in its own worktree, runs the local check there and
+reports the commit of `main`, the PR head, the tree and the command.
 
 It changes nothing on GitHub and is no substitute for the merge queue: a bump still lands
 through `scripts/queue_pr.py` (policy/build-and-files.md, "Landing a pin bump"). Its result is
 evidence for the owner and reviewers, for example that the head still builds after `main` moved,
-or which admitted fix it needs first.
+or which fix it needs first.
 
 It refuses unless PR is open with head SHA. It then reads `main`, and in a detached worktree at
 `--tree` (default `.worktrees/validate-bump-PR` in the primary checkout) merges SHA into it and

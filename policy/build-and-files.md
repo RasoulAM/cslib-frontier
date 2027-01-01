@@ -140,7 +140,7 @@ starts Lean CI. [Tenders](../manual/workflows/agent-operations.md#repair-bumpnex
 - **`docs-tag-pending`:** On release-day tag lag, `bump_next.py` resets `docbuild/`/`guide/` while
   advancing root pins (`check_docs.py --config-only --allow-toolchain-lag` on `bump/next`; strict
   on `main`/PRs/`merge_group`).
-- **Drain weekly** and once tag lag clears. Track breaks in "ci: bump/next needs attention".
+- **Land tested upgrades weekly** and once tag lag clears. Track breaks in "ci: bump/next needs attention".
 - **Trust boundary:** `bump/next` publishes to `BUMP_CACHE_BUCKET`, trusted by `main` (Lean does
   not re-check `.olean`s). Only admin/maintain accounts (`bump/*` ruleset, `BUMP_NEXT_TOKEN`) push
   repairs (no force-push/delete; claim in tracking issue). Non-maintainers open Lean-only PRs into
@@ -180,11 +180,15 @@ the bump PR description; reviewers verify.
 
 1. **Same-repo PR into `main`** to restore `BUMP_CACHE_BUCKET` (stays on `PR_BUILD_RUNNER` / `ubuntu-24.04`).
 2. **Validate locally** via `python3 scripts/validate_bump.py <PR> <head>` without catch-up pushes.
-3. **Freeze *before* final catch-up merge:** `python3 scripts/queue_freeze.py start <PR> --owner <id>
-   --until <time> --reason "<text>"` ([Queue freeze](review.md#queue-freeze)), then complete CI + review.
-4. **Queue at front:** `python3 scripts/queue_pr.py <PR> <head> --jump` (merge queue only).
-5. **Other PRs repair after landing** (admit only bump-blocking fixes via `queue_freeze.py admit`).
-6. **After landing,** `main` publishes the new cache; tenders release held heads via
-   [`queue_status.py cache-ready`](../manual/workflows/agent-operations.md#queue-approved-work-and-keep-its-approval).
-7. **Tag toolchain releases:** after green `main` build, a maintainer tags `v4.X.0` / `v4.X.0-rcN`;
+3. **Use ordinary queue order** for CSLib, Mathlib and Lean upgrades. Keep the queue open.
+   After [maintainer scope sign-off](workflow.md#closing-the-loop-post-mortems-and-front-door-hardening),
+   independent review and CI, a non-author [queues](review.md#approve-and-queue) the reviewed head
+   with `python3 scripts/queue_pr.py <PR> <head>`. A [freeze](review.md#queue-freeze) requires a
+   separate, explicit maintainer decision for that landing.
+4. **Watch the merge group.** Diagnose conflicts or failed checks, follow the
+   [restack rules](review.md#restacks) for changes and recheck the resulting head before queueing.
+5. **After landing,** verify publication on `main`. For PRs already waiting on that cache,
+   [`queue_status.py cache-ready`](../manual/workflows/agent-operations.md#repair-bumpnext-daily-and-land-weekly)
+   reports readiness. Recheck each head and its holds before queueing.
+6. **Tag toolchain releases:** after green `main` build, a maintainer tags `v4.X.0` / `v4.X.0-rcN`;
    `.github/workflows/release.yml` validates and publishes.

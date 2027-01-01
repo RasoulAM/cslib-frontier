@@ -7,10 +7,9 @@ Usage:
     python3 scripts/queue_freeze.py admit NUMBER PR --by ID --reason TEXT
     python3 scripts/queue_freeze.py release NUMBER --by ID --reason TEXT
 
-A change that invalidates every build cache, such as a pin bump, cannot land while other pull
-requests keep entering the merge queue: each of them is written for the old `main`, and each can
-break the one cold build that the landing needs (policy/review.md, "Queue freeze"). A freeze makes
-`scripts/queue_pr.py` refuse every other pull request until the landing is over.
+Pin bumps normally use ordinary queue order. Start a freeze only on an explicit, recorded
+maintainer decision for this landing (policy/review.md, "Queue freeze"). During a freeze,
+`scripts/queue_pr.py` refuses new entries except the holder and admitted fixes.
 
 A freeze is held by an open pull request or issue, the *holder*, that carries the label
 `queue-freeze` and has, in its comments, a record line from an account with write access:
