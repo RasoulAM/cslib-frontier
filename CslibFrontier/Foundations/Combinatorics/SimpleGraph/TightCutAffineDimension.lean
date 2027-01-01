@@ -95,14 +95,8 @@ theorem mem_contractedPerfectMatchingVectors_iff {x : (contractShore G S).edgeSe
 
 /-- The shared surviving edge IDs are exactly the edges crossing the shore. -/
 theorem mem_matchingCutEdges_iff {e : Sym2 V} :
-    e ∈ matchingCutEdges G S ↔ ∃ a ∈ S, ∃ b ∉ S, G.Adj a b ∧ e = s(a, b) := by
-  constructor
-  · rintro ⟨h₁, h₂⟩
-    exact (contractShore_inc_none e).mp (contractShore_inc_none_of_mem_both h₁ h₂)
-  · rintro ⟨a, ha, b, hb, hab, rfl⟩
-    exact ⟨(contractShore_crossing_link ha hb hab).edge_mem,
-      Sym2.eq_swap ▸
-        (contractShore_crossing_link (S := Sᶜ) hb (not_not.mpr ha) hab.symm).edge_mem⟩
+    e ∈ matchingCutEdges G S ↔ ∃ a ∈ S, ∃ b ∉ S, G.Adj a b ∧ e = s(a, b) :=
+  contractShore_inc_none_iff_mem_both.symm.trans (contractShore_inc_none e)
 
 private noncomputable abbrev edgeRestriction {E : Type*} {A B : Set E} (h : A ⊆ B) :
     (B → ℝ) →ₗ[ℝ] A → ℝ :=
@@ -130,9 +124,8 @@ private theorem contracted_cut_unique (hS : S.Nonempty) {F : Set (Sym2 V)}
     (hF : IsContractedPerfectMatching G S F) :
     ∃! e : matchingCutEdges G S, e.val ∈ F := by
   obtain ⟨e, ⟨heF, he⟩, hu⟩ := hF.2 none (contractShore_none_mem_iff.mpr hS)
-  refine ⟨⟨e, mem_matchingCutEdges_iff.mpr ((contractShore_inc_none e).mp he)⟩,
-    heF, fun p hp => Subtype.ext (hu _ ⟨hp, ?_⟩)⟩
-  exact (contractShore_inc_none p.val).mpr (mem_matchingCutEdges_iff.mp p.property)
+  exact ⟨⟨e, contractShore_inc_none_iff_mem_both.mp he⟩, heF, fun p hp =>
+    Subtype.ext (hu _ ⟨hp, contractShore_inc_none_iff_mem_both.mpr p.property⟩)⟩
 
 private abbrev cutDifference {X Y Z : Type*} [AddCommGroup X] [Module ℝ X]
     [AddCommGroup Y] [Module ℝ Y] [AddCommGroup Z] [Module ℝ Z]
