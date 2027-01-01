@@ -19,13 +19,13 @@ The [version before the scope-only rewrite of 2026-11-08](https://github.com/csl
 | Program | Issues |
 | --- | --- |
 | Frontier program: ambitious theorems toward the research frontier | Its tracks are linked below |
-| Optional experiment: formalize unformalized STOC 2027 submission results, subject to independent source-correspondence review | [#2527](https://github.com/cslib-community/cslib-frontier/issues/2527) |
-| Metacomplexity: time-bounded Kolmogorov complexity, partial MCSP, hardness magnification | [#798](https://github.com/cslib-community/cslib-frontier/issues/798) |
-| Plain computability: delete the tidy calculus, keeping a machine-level kernel | [#862](https://github.com/cslib-community/cslib-frontier/issues/862) |
+| Optional experiment: formalize unformalized STOC 2027 submission results, subject to independent source-correspondence review | Open a focused issue when claiming |
+| Metacomplexity: time-bounded Kolmogorov complexity, partial MCSP, hardness magnification | Open a focused issue when claiming; directions under [metacomplexity](roadmap/models.md) |
+| Plain computability: delete the tidy calculus, keeping a machine-level kernel | Open a focused issue when claiming; direction under [machines](roadmap/machines.md) |
 | Systems foundations: reusable semantics, refinement and correctness proofs for programs and system interfaces | Open a focused issue when claiming |
 | Consolidation: duplicates, accurate statements and docs, less churn | Open a focused issue when claiming |
 | Fully homomorphic encryption: follow-ups to the instantiated bootstrapping theorem, then modern schemes | Open a focused issue when claiming |
-| Boneh–Shoup cryptography tracks; zero-knowledge architecture | [#640](https://github.com/cslib-community/cslib-frontier/issues/640) |
+| Boneh–Shoup cryptography tracks; zero-knowledge architecture | Open a focused issue when claiming; directions under [cryptography](roadmap/cryptography.md) |
 | OpenAI math TCS results: review Fortnow's rewrites and extract in-scope results | Open a focused issue when claiming |
 | Randomized Word RAM: broader expected-time rules and simulation bridges | Open a focused issue when claiming |
 | Proof automation: predictable polynomial-time certificate search | Open a focused issue when claiming |
@@ -39,10 +39,10 @@ One end-to-end client guides the interfaces; building a complete verified operat
 
 Priorities live in this list.
 
-1. [Completeness of oblivious transfer](roadmap/cryptography.md#cryptographic-landmarks) ([#1212](https://github.com/cslib-community/cslib-frontier/issues/1212))
-2. [The Kabanets–Impagliazzo theorem](roadmap/circuits.md) ([#891](https://github.com/cslib-community/cslib-frontier/issues/891))
-3. [MIP = NEXP](roadmap/complexity.md#interactive-proofs) ([#892](https://github.com/cslib-community/cslib-frontier/issues/892))
-4. [Regev's worst-case to average-case reduction](roadmap/cryptography.md#cryptographic-landmarks) ([#1213](https://github.com/cslib-community/cslib-frontier/issues/1213))
+1. [Completeness of oblivious transfer](roadmap/cryptography.md#cryptographic-landmarks)
+2. [The Kabanets–Impagliazzo theorem](roadmap/circuits.md)
+3. [MIP = NEXP](roadmap/complexity.md#interactive-proofs)
+4. [Regev's worst-case to average-case reduction](roadmap/cryptography.md#cryptographic-landmarks) ([#23186](https://github.com/cslib-community/cslib-frontier/issues/23186))
 
 ### Optional landmark projects
 
@@ -50,15 +50,15 @@ These are optional coverage targets outside the priority queue above, each requi
 Choose a source version and proof route before implementation, and reassess scope against existing library and upstream developments.
 The size labels describe prerequisite breadth, not staffing or calendar estimates.
 
-- **Babai: graph isomorphism in quasipolynomial time — optional, very large**: Prove a deterministic `exp((log n)^O(1))` decision bound for the existing encoded graph-isomorphism problem, following the [manuscript](https://arxiv.org/abs/1512.03547v2) with its [January 2017 correction](https://people.cs.uchicago.edu/~laci/upcc-fix.pdf).
+- **Babai: graph isomorphism in quasipolynomial time — optional, very large** ([#23324](https://github.com/cslib-community/cslib-frontier/issues/23324)): Prove a deterministic `exp((log n)^O(1))` decision bound for the existing encoded graph-isomorphism problem, following the [manuscript](https://arxiv.org/abs/1512.03547v2) with its [January 2017 correction](https://people.cs.uchicago.edu/~laci/upcc-fix.pdf).
   It needs certified permutation-group algorithms, the Luks framework, local certificates and the full recursion with native quasipolynomial runtime.
   An NP verifier is not the required decision algorithm.
 - **Bulatov–Zhuk: the finite-domain CSP dichotomy — optional, very large**: For every fixed finite constraint language, prove its CSP is in P or NP-complete, following the tractability route of either [Bulatov](https://arxiv.org/abs/1703.03021) or [Zhuk](https://arxiv.org/abs/1704.01914v11), not both.
   The tractability algorithm has a native polynomial bound, with template-dependent constants kept separate from instance size.
   Special cases and reductions are milestones, not the full dichotomy.
-- **MIP\* = RE — optional, large integration project; exceptional if rebuilt from scratch**: Prove the characterization of RE in [Ji–Natarajan–Vidick–Wright–Yuen, v4](https://arxiv.org/abs/2001.04383v4) as a native class equality, with finite-dimensional tensor-product strategies, their supremum over unbounded finite dimensions and a uniform polynomial-time verifier.
+- **MIP\* = RE — optional, large integration project; exceptional if rebuilt from scratch** ([#24666](https://github.com/cslib-community/cslib-frontier/issues/24666)): Prove the characterization of RE in [Ji–Natarajan–Vidick–Wright–Yuen, v4](https://arxiv.org/abs/2001.04383v4) as a native class equality, with finite-dimensional tensor-product strategies, their supremum over unbounded finite dimensions and a uniform polynomial-time verifier.
   Distinguish classical MIP from commuting-operator models.
-  Follow the foundation-first route of [#6149](https://github.com/cslib-community/cslib-frontier/issues/6149); the Apache-2.0 [MIPRE formalization](https://github.com/vidick/MIPRE-formalization) is a reference, not vendored.
+  Follow the foundation-first route tracked in [#24666](https://github.com/cslib-community/cslib-frontier/issues/24666); the Apache-2.0 [MIPRE formalization](https://github.com/vidick/MIPRE-formalization) is a reference, not vendored.
 
 ## Areas
 

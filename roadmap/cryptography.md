@@ -4,9 +4,9 @@ Part of the [roadmap](../ROADMAP.md), which explains what an entry is and when o
 
 ### Cryptographic landmarks
 
-- **Completeness of oblivious transfer** ([#1212](https://github.com/cslib-community/cslib-frontier/issues/1212)): In the ideal OT-hybrid model, every polynomial-time multiparty functionality admits a protocol secure against static malicious corruptions, with real/ideal simulation and abort, under the standard communication assumptions.
+- **Completeness of oblivious transfer**: In the ideal OT-hybrid model, every polynomial-time multiparty functionality admits a protocol secure against static malicious corruptions, with real/ideal simulation and abort, under the standard communication assumptions.
   The route needs ideal commitment realization from OT with efficient two-sided simulation, composition, a malicious compiler and MPC simulation.
-- **Regev's worst-case to average-case reduction** ([#1213](https://github.com/cslib-community/cslib-frontier/issues/1213)): For suitable `q` and Gaussian noise rate `α` with `αq > 2√n`, an efficient search-LWE algorithm yields a quantum polynomial-time algorithm for worst-case GapSVP and SIVP within `Õ(n/α)`.
+- **Regev's worst-case to average-case reduction** ([#23186](https://github.com/cslib-community/cslib-frontier/issues/23186)): For suitable `q` and Gaussian noise rate `α` with `αq > 2√n`, an efficient search-LWE algorithm yields a quantum polynomial-time algorithm for worst-case GapSVP and SIVP within `Õ(n/α)`.
   The noise law, modulus restrictions and quantum reduction are part of the theorem.
   Open steps toward it are Lemma 3.11's single-sample experiment ([#2767](https://github.com/cslib-community/cslib-frontier/issues/2767)) and the Micciancio–Regev worst-case to average-case reduction for SIS ([#6861](https://github.com/cslib-community/cslib-frontier/issues/6861)).
 
@@ -30,7 +30,7 @@ The [pre-rewrite FHE section](https://github.com/cslib-community/cslib-frontier/
 
 For each scheme, prove chosen-plaintext security for the actual algorithms and public evaluation keys; keep LWE/RLWE, circular/KDM assumptions and attack-cost estimates distinct; introduce a decryption-failure game when correctness is not perfect; and require nonvacuous parameter families and full-input native runtime.
 
-### Public-key, lattice and symmetric constructions ([#640](https://github.com/cslib-community/cslib-frontier/issues/640))
+### Public-key, lattice and symmetric constructions
 
 - **Sigma protocols and Fiat–Shamir** ([#5770](https://github.com/cslib-community/cslib-frontier/issues/5770)): Prove random-oracle EUF-CMA security of Schnorr signatures under discrete log for random group setups, beyond fixed group families of polynomial description length given to the reduction, and certify the generic Fiat–Shamir forking reduction for other Sigma protocols.
   Identification and eavesdropping security do not suffice.
