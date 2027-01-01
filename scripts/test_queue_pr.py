@@ -1804,7 +1804,8 @@ class RecordRefusalTests(unittest.TestCase):
                      ("Ren.lean", "renamed", 2, {"previous_filename": "CslibFrontier/Old.lean"}),
                      ("Same.lean", "renamed", 0, {"previous_filename": "CslibFrontier/Was.lean"}),
                      ("Gone.lean", "removed", 91, {}), ("notes.md", "added", 5, {}))]
-        with patch.object(queue_pr, "gh_rest_items", return_value=items), \
+        with patch.object(queue_pr, "_local_proof_sources", return_value={}), \
+             patch.object(queue_pr, "gh_rest_items", return_value=items), \
              patch.object(queue_pr.subprocess, "run", side_effect=run):
             rows = queue_pr.pr_long_proofs("o", "r", 12, SHA)
             self.assertEqual([(row["full_name"], row["body_lines"]) for row in rows],
@@ -1817,6 +1818,99 @@ class RecordRefusalTests(unittest.TestCase):
             with self.subTest(item=item), self.assertRaisesRegex(queue_pr.GhError, "malformed"), \
                  patch.object(queue_pr, "gh_rest_items", return_value=[item]):
                 queue_pr.pr_long_proofs("o", "r", 12, SHA)
+
+
+class ProofSourceBatchTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.lib = self.root / "CslibFrontier"
+        self.lib.mkdir()
+        self.git("init", "-q")
+        self.git("config", "core.autocrlf", "false")
+        self.git("config", "commit.gpgsign", "false")
+        self.path = "CslibFrontier/With space.lean"
+        self.proof = "theorem grown : True := by\n"
+        self.step = "  trace_state\n"
+        self.base = self.commit(60)
+        self.head = self.commit(73)
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+            cwd=self.root, text=True).strip()
+
+    def commit(self, length):
+        (self.root / self.path).write_bytes((self.proof + self.step * length).encode())
+        self.git("add", ".")
+        self.git("commit", "-qm", "test")
+        return self.git("rev-parse", "HEAD")
+
+    def test_exact_commits_ignore_checkout_and_replacements(self):
+        self.git("replace", self.head, self.base)
+        (self.root / self.path).write_text("uncommitted")
+        (self.lib / "New.lean").write_text("untracked")
+        item = {"filename": self.path, "status": "modified", "changes": 13,
+                "sha": self.git("--no-replace-objects", "rev-parse", f"{self.head}:{self.path}")}
+        real_run = subprocess.run
+        requests = []
+
+        def run(command, **kwargs):
+            if command[0] == "git":
+                return real_run(command, **kwargs)
+            requests.append(command[2])
+            self.assertIn("compare/main...", command[2])
+            return subprocess.CompletedProcess(command, 0, self.base + "\n", "")
+
+        with patch.object(queue_pr, "ROOT", self.root), \
+             patch.object(queue_pr, "gh_rest_items", return_value=[item]), \
+             patch.object(queue_pr.subprocess, "run", side_effect=run):
+            rows = queue_pr.pr_long_proofs("o", "r", 12, self.head)
+        self.assertEqual([(row["full_name"], row["body_lines"]) for row in rows], [("grown", 73)])
+        self.assertEqual(len(requests), 1)
+
+    @unittest.skipIf(os.name == "nt", "requires POSIX filenames and symlinks")
+    def test_batch_reads_regular_blobs_only_and_matches_text_mode(self):
+        odd = "CslibFrontier/π\nspace.lean"
+        link = "CslibFrontier/Link.lean"
+        (self.root / odd).write_bytes("π\r\nα\rβ\n".encode())
+        (self.root / link).symlink_to("With space.lean")
+        sha = self.commit(74)
+        with patch.object(queue_pr, "ROOT", self.root):
+            paths = dict.fromkeys((odd, link, "CslibFrontier/Missing.lean"))
+            self.assertEqual(queue_pr._local_proof_sources(sha, paths), {odd: "π\nα\nβ\n"})
+            self.assertEqual(queue_pr._local_proof_sources(sha, {odd: "a" * 40}), {})
+
+    def test_missing_blob_uses_rest_and_errors_still_block(self):
+        new = "CslibFrontier/New.lean"
+        items = [{"filename": p, "status": "added", "changes": 1} for p in (new, self.path)]
+        real_run = subprocess.run
+        requests = []
+
+        def run(command, **kwargs):
+            if command[0] == "git":
+                return real_run(command, **kwargs)
+            requests.append(command[-1])
+            return subprocess.CompletedProcess(command, 1, "", "missing")
+
+        with patch.object(queue_pr, "ROOT", self.root), \
+             patch.object(queue_pr, "gh_rest_items", return_value=items), \
+             patch.object(queue_pr.subprocess, "run", side_effect=run), \
+             self.assertRaisesRegex(queue_pr.GhError, "missing"):
+            queue_pr.pr_long_proofs("o", "r", 12, self.head)
+        self.assertEqual(requests, [f"repos/o/r/contents/{new}?ref={self.head}"])
+
+    def test_broken_batch_cannot_supply_a_partial_or_wrong_source(self):
+        oid = b"f" * 40
+        listing = b"100644 blob " + oid + b"\t" + self.path.encode() + b"\0"
+        for data in (b"", oid + b" missing\n", oid + b" blob 4\ntext\n",
+                     oid + b" blob 12\ncut", b"malformed\n"):
+            with self.subTest(data=data), patch.object(queue_pr.subprocess, "run", side_effect=[
+                    subprocess.CompletedProcess([], 0, listing), subprocess.CompletedProcess([], 0, data)]):
+                self.assertEqual(queue_pr._local_proof_sources(self.head, {self.path: None}), {})
+        with patch.object(queue_pr.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 30)):
+            self.assertEqual(queue_pr._local_proof_sources(self.head, {self.path: None}), {})
 
 
 # GitHub answers 404 to a token that may not read a permission, and for a name it does not know.

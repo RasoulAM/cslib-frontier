@@ -147,8 +147,10 @@ For a PR that changes modules under `CslibFrontier/`, the approval must also lea
 naming a head whose verdict does. Verdicts posted before 2026-12-07 are exempt. The `Proofs:` answers
 on the way must name every proof over 60 lines that the PR adds or lengthens, unless the whole
 verdict was posted before 2026-12-14; `python3 -B scripts/proof_lengths.py --base origin/main` lists
-them. When a restack keeps
-an approval, the non-author who ran `check_restack.py` posts the `Scope: restack of` verdict.
+them. The queue checks the same proof lengths against GitHub's merge base and the approved
+commit. It reads available Git objects in batches and asks GitHub for any missing or unverifiable
+file. Local edits do not affect the check. When a restack keeps an approval, the non-author who
+ran `check_restack.py` posts the `Scope: restack of` verdict.
 
 ### Repair bump/next daily and land weekly
 
