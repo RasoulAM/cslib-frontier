@@ -495,6 +495,59 @@ example : DISCRETE_LOG ∈ BQP encDiscreteLogBoundInstance :=
   DISCRETE_LOG_mem_BQP
 ```
 
+# How Far Can Grover's Speedup Go?
+%%%
+tag := "quantum-grover-limit"
+%%%
+
+Can a black-box quantum search keep improving from square-root queries to
+constant queries?
+
+*Answer.* Not in the black-box model used here. If exactly one of `N`
+positions is marked, Grover's algorithm finds it with `O(√N)` queries. The
+BBBV hybrid argument proves that every algorithm which succeeds uniformly on
+all `N` possible marked positions needs `Ω(√N)` queries. The two results
+therefore match up to constants.
+
+The promise matters. The input to the upper bound is {name}`marked` `z`, the
+Boolean function which is true only at `z`. The algorithm begins in the
+uniform state, alternates a phase query with a reflection, and measures the
+query register. For four positions, the theorem's lower bound is
+`1 - 1/4 = 3/4`. Its sharper closed-form analysis shows that one query
+actually succeeds with certainty in this case.
+
+The general theorem {name}`grover_success` chooses
+`⌊π / (4 * arcsin (1 / √N))⌋` queries. It proves both that the marked
+position is returned with probability at least `1 - 1/N` and that the number
+of queries is at most `π√N/4`. Its source mapping follows
+[Grover's algorithm][grover-paper] and the tighter analysis of
+[Boyer, Brassard, Høyer and Tapp][bbht-paper].
+
+Could a different quantum algorithm do better? The lower bound allows arbitrary
+input-independent isometries between queries and an arbitrary finite workspace `W`.
+It assumes only that one fixed algorithm and initial state return every possible
+marked position with probability at least `2/3`. Then
+{name}`card_sub_two_le` proves
+
+> `N - 2 ≤ 144 T²`.
+
+Even its coarse explicit constant makes the consequence visible. At
+`N = 146` and `T = 0`, the checked inequality would read `144 ≤ 0`.
+Therefore a zero-query algorithm cannot meet the uniform success hypothesis.
+
+This comparison charges only calls to the oracle. The isometries between calls
+are free, and {name}`grover` is a noncomputable mathematical construction.
+So this is a tight theorem about *query complexity*, not by itself a
+uniform-circuit or wall-clock implementation theorem. It also does not rule out
+faster algorithms for inputs with additional structure or a different promise.
+
+The upper-bound proof and its source comparison are in the
+[Grover module][grover-source]. The lower-bound proof is the
+[BBBV hybrid argument][search-source], with its model and constants stated in
+the module docstring. The two cited declarations are checked by Lean; the
+numerical consequences above are arithmetic derivations from them.
+The historical explanation comes from the source mappings.
+
 # Where to Go Next
 %%%
 tag := "quantum-next"
@@ -517,6 +570,10 @@ tag := "quantum-next"
 
 The [reference manual][quantum-manual] describes the circuit model and the classes in more detail.
 
+[grover-paper]: https://arxiv.org/abs/quant-ph/9605043
+[bbht-paper]: https://arxiv.org/abs/quant-ph/9605034
+[grover-source]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/QueryComplexity/Quantum/Grover.lean
+[search-source]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/QueryComplexity/Quantum/Search.lean
 [teleportation]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/Circuit/Quantum/Teleportation.lean
 [simon]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/QueryComplexity/Quantum/Simon.lean
 [quantum-manual]: https://github.com/cslib-community/cslib-frontier/blob/main/manual/circuits-logic-and-other-models/algebraic-and-quantum.md
