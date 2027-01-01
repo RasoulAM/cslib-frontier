@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Models.AIROM.Core
-import CslibFrontier.Languages.Probabilistic.Oracle.Latch
+public import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Norm
 
 /-!
@@ -71,40 +71,20 @@ public theorem toPMF_bind_plant2
     _ = O.toPMF := by
           rw [O.toPMF_bind_update_uniform h0, O.toPMF_bind_update_uniform h1]
 
-private def badSeedQuery [DecidableEq Salt] [DecidableEq Seed] (a : Salt) (u : Seed)
-    (q : Salt × Bool × Seed) (_ : Seed) : Bool :=
-  decide (q.1 = a ∧ q.2.2 = u)
-
 /-- Probability that `p` run against `H` ever queries `(a, _, u)`. -/
-public noncomputable def latchHitProb [DecidableEq Salt] [DecidableEq Seed]
+@[expose] public noncomputable def latchHitProb [DecidableEq Salt] [DecidableEq Seed]
     (H : Salt × Bool × Seed → Seed) (a : Salt) (u : Seed)
     (p : ProbOracleComp (fun _ : Salt × Bool × Seed => Seed) Bool) : ℝ :=
-  ((runWith (OracleComp.latchHandler (fun q => PMF.pure (H q)) (badSeedQuery a u)) p
-    false).toOuterMeasure {x | x.2 = true}).toReal
+  predHitProb H (fun (a', _, u') => decide (a' = a ∧ u' = u)) p
 
-/-- Difference bound for `plant2` via `ProbOracleComp.identicalUntilBad_latchHandler`. -/
+/-- Difference bound for `plant2` via `ProbOracleComp.abs_run_agree_sub_le`. -/
 public theorem abs_prob_plant2_sub_le [DecidableEq Salt] [DecidableEq Seed]
     (H : Salt × Bool × Seed → Seed) (a : Salt) (u v0 v1 : Seed)
     (p : ProbOracleComp (fun _ : Salt × Bool × Seed => Seed) Bool) :
     |Pr[p.run fun q => pure (plant2 a u H v0 v1 q)] - Pr[p.run fun q => pure (H q)]| ≤
-      latchHitProb H a u p := by
-  have hiub := ProbOracleComp.identicalUntilBad_latchHandler
-    (fun q => PMF.pure (plant2 a u H v0 v1 q)) (fun q => PMF.pure (H q)) (badSeedQuery a u)
-    fun q _ hr => by
-      have hnh : ¬ (q.1 = a ∧ q.2.2 = u) := by simpa [badSeedQuery] using hr
-      rw [plant2_of_not_hit a u H v0 v1 hnh]
-  have hdiff := hiub.abs_sub_le p false (fun x => PMF.pure x.1) true
-  have hfst (K : Salt × Bool × Seed → Seed) :
-      ((runWith (OracleComp.latchHandler (fun q => PMF.pure (K q)) (badSeedQuery a u)) p
-        false).bind fun x => PMF.pure x.1) = ProbComp.eval (p.run fun q => pure (K q)) := by
-    rw [show ((runWith (OracleComp.latchHandler (fun q => PMF.pure (K q)) (badSeedQuery a u)) p
-        false).bind fun x => PMF.pure x.1) =
-        (runWith (OracleComp.latchHandler (fun q => PMF.pure (K q)) (badSeedQuery a u)) p
-        false).map Prod.fst from rfl,
-      runWith_latchHandler_map_fst, eval_run]
-    simp [OracleComp.interpret]
-  rw [hfst, hfst, hiub.bad_eq p false] at hdiff
-  exact hdiff
+      latchHitProb H a u p :=
+  abs_run_agree_sub_le (plant2 a u H v0 v1) H (fun (a', _, u') => decide (a' = a ∧ u' = u))
+    (fun ⟨_, _, _⟩ hq => plant2_of_not_hit a u H v0 v1 (by simpa using hq)) p
 
 /-- Summing `latchHitProb H a u p` over all seeds `u : Seed` is bounded by `p`'s query count. -/
 public theorem sum_latchHitProb_le [Fintype Seed] [DecidableEq Salt] [DecidableEq Seed]
@@ -112,51 +92,13 @@ public theorem sum_latchHitProb_le [Fintype Seed] [DecidableEq Salt] [DecidableE
     {p : ProbOracleComp (fun _ : Salt × Bool × Seed => Seed) Bool} {n : ℕ}
     (hp : p.IsQueryBounded n) :
     ∑ u : Seed, latchHitProb H a u p ≤ (n : ℝ) := by
-  let O : Salt × Bool × Seed → ProbComp Seed := fun q => pure (H q)
-  let μ := ProbComp.eval (p.runLog O)
-  let hitSeeds (z : Bool × List ((Salt × Bool × Seed) × Seed)) : Finset Seed :=
-    (z.2.filterMap fun e => if e.1.1 = a then some e.1.2.2 else none).toFinset
-  have hterm (u : Seed) :
-      (runWith (OracleComp.latchHandler (fun q => PMF.pure (H q)) (badSeedQuery a u)) p
-        false).toOuterMeasure {x | x.2 = true} =
-        ∑' z, μ z * if u ∈ hitSeeds z then 1 else 0 := by
-    have hlog := runWith_latchHandler_eq_eval_runLog O (badSeedQuery a u) p
-    simp only [O, ProbComp.eval_pure] at hlog
-    rw [hlog, PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_apply]
-    refine tsum_congr fun z => ?_
-    have hiff : z ∈ (fun x : Bool × List ((Salt × Bool × Seed) × Seed) =>
-        (x.1, x.2.any fun e => badSeedQuery a u e.1 e.2)) ⁻¹' {x | x.2 = true} ↔
-        u ∈ hitSeeds z := by
-      simp [hitSeeds, badSeedQuery, List.any_eq_true]
-    by_cases hu : u ∈ hitSeeds z
-    · rw [Set.indicator_of_mem (hiff.mpr hu), ite_eq_left hu, mul_one]
-    · rw [Set.indicator_of_notMem (mt hiff.mp hu), ite_eq_right hu, mul_zero]
-  have hsum_enn : ∑ u : Seed,
-      (runWith (OracleComp.latchHandler (fun q => PMF.pure (H q)) (badSeedQuery a u)) p
-        false).toOuterMeasure {x | x.2 = true} ≤ (n : ℝ≥0∞) := by
-    simp_rw [hterm]
-    rw [← Summable.tsum_finsetSum (fun _ _ => CompleteLattice.summable)]
-    calc ∑' z, ∑ u : Seed, μ z * (if u ∈ hitSeeds z then (1 : ℝ≥0∞) else 0)
-        = ∑' z, μ z * ((hitSeeds z).card : ℝ≥0∞) :=
-          tsum_congr fun z => by
-            rw [← Finset.mul_sum, Finset.sum_ite_mem, Finset.univ_inter, Finset.sum_const,
-              nsmul_eq_mul, mul_one]
-      _ ≤ ∑' z, μ z * (n : ℝ≥0∞) :=
-          tsum_le_tsum fun z => by
-            by_cases hz : z ∈ μ.support
-            · gcongr
-              exact_mod_cast (List.toFinset_card_le _).trans
-                ((List.length_filterMap_le _ _).trans (hp.length_runLog_le O z hz))
-            · simp [(μ.apply_eq_zero_iff z).mpr hz]
-      _ = (n : ℝ≥0∞) := by rw [ENNReal.tsum_mul_right, μ.tsum_coe, one_mul]
-  have hfin (u : Seed) :
-      (runWith (OracleComp.latchHandler (fun q => PMF.pure (H q)) (badSeedQuery a u)) p
-        false).toOuterMeasure {x | x.2 = true} ≠ ⊤ :=
-    ne_top_of_le_ne_top ENNReal.one_ne_top <| by
-      rw [PMF.toOuterMeasure_apply]
-      exact (tsum_le_tsum fun z => Set.indicator_le_self _ _ z).trans_eq (PMF.tsum_coe _)
-  simp_rw [latchHitProb]
-  rw [← ENNReal.toReal_sum fun u _ => hfin u]
-  exact ENNReal.toReal_le_of_le_ofReal (Nat.cast_nonneg n) (by simpa using hsum_enn)
+  have heq (u : Seed) :
+      latchHitProb H a u p =
+        predHitProb H (fun (a', _, u') => decide ((if a' = a then some u' else none) = some u))
+          p := by
+    refine congrArg (fun pred => predHitProb H pred p) (funext fun ⟨a', _, u'⟩ => ?_)
+    by_cases ha : a' = a <;> simp [ha]
+  simp_rw [heq]
+  exact sum_predHitProb_le H (fun (a', _, u') => if a' = a then some u' else none) hp
 
 end Cslib.Crypto.AIROM.SaltedGGM
