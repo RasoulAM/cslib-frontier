@@ -29,6 +29,12 @@ register_result "critical-factorization-theorem" where
     Cslib.Combinatorics.Words.exists_criticalFactorization_length_le_minPeriod,
     Cslib.Combinatorics.Words.localPeriod_le_minPeriod
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25561 at #25561 head \
+    f26367f70e against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: PASS (#25561, issuecomment-8279511571; printed pp. \
+    381–382). The entry and the cited Lean files are unchanged in the final #25561 head b2b9cf5361 \
+    and byte-identical on main 78337ef5f4."
   scope := "Source corrected. Theorem 6.2 says that each w ∈ Σ⁺ with |w| ≥ 2 has a \
     factorization w = uv, u, v ≠ 1, with p(w) = p(w, u), and that moreover u can be chosen \
     with |u| < p(w). The last clause fails for unary words (p(w) = 1 forces u = 1); the \

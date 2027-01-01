@@ -22,6 +22,13 @@ register_result "right-unitary-iff-prefix-free-base" where
       locator := "Section 4.1, p. 355" }
   ]
   theorems := [Cslib.Combinatorics.Words.isRightUnitary_iff_isPrefixFree_submonoidBase]
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25561 at #25561 head \
+    f26367f70e against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: PASS (#25561, issuecomment-8279511571; printed p. \
+    355). The entry is unchanged in the final #25561 head b2b9cf5361 and byte-identical on main \
+    78337ef5f4. The cited Lean statements are unchanged on main 78337ef5f4 (DefectTheorem.lean has \
+    since gained one lemma, #25587)."
   scope := "The source calls an F-semigroup S right unitary when its minimal generating set is \
     a prefix code and proves that this holds iff S satisfies (p): p, pw ∈ S ⇒ w ∈ S for \
     p, w ∈ Σ⁺. The Lean statement reads the names the other way round: IsRightUnitary M is \
@@ -44,6 +51,14 @@ register_result "defect-theorem-prefix-rank" where
     Cslib.Combinatorics.Words.freeRank_le_card
   ]
   corollaries := [Cslib.Combinatorics.Words.freeRank_lt_card_iff_not_isUniquelyDecodable]
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25561 at #25561 head \
+    f26367f70e against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: PASS (#25561, issuecomment-8279511571; printed pp. \
+    357, 360). Head b2b9cf5361 then changed the title's f(X) to the source's r(X); \
+    claude-source-25561-r3 re-checked the entry at main 78337ef5f4: PASS (#25561, \
+    issuecomment-8286811854; printed pp. 356–357, 360). The cited Lean statements are unchanged on \
+    main 78337ef5f4 (DefectTheorem.lean has since gained one lemma, #25587)."
   scope := "For every finite set of words X (Finset (List α), any alphabet), \
     prefixRank X ≤ freeRank X ≤ X.card, where prefixRank X and freeRank X are the sizes of the \
     minimal generating sets of the prefix hull (least right-unitary word submonoid containing X) \
@@ -64,6 +79,14 @@ register_result "defect-theorem-free-rank" where
       locator := "Section 4.2, p. 359" }
   ]
   theorems := [Cslib.Combinatorics.Words.freeRank_lt_card_iff_not_isUniquelyDecodable]
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25561 at #25561 head \
+    f26367f70e against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: PASS (#25561, issuecomment-8279511571; printed p. \
+    359). Head b2b9cf5361 then changed the title's f(X) to the source's r(X); \
+    claude-source-25561-r3 re-checked the entry at main 78337ef5f4: PASS (#25561, \
+    issuecomment-8286811854; printed pp. 356, 359–360). The cited Lean statements are unchanged on \
+    main 78337ef5f4 (DefectTheorem.lean has since gained one lemma, #25587)."
   scope := "For every finite set of words X (any alphabet), freeRank X < X.card iff X is not \
     uniquely decodable, i.e. iff X satisfies a nontrivial relation. The source states only the \
     direction ⇐ and sketches its proof. freeRank X is the size of submonoidBase (freeHull X), \
@@ -81,6 +104,13 @@ register_result "free-hull-first-factor" where
       locator := "Section 4.2, p. 360" }
   ]
   theorems := [Cslib.Combinatorics.Words.exists_mem_first_factor_submonoidBase_freeHull]
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25561 at #25561 head \
+    f26367f70e against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: PASS (#25561, issuecomment-8279511571; printed p. \
+    360). The entry is unchanged in the final #25561 head b2b9cf5361 and byte-identical on main \
+    78337ef5f4. The cited Lean statements are unchanged on main 78337ef5f4 (DefectTheorem.lean has \
+    since gained one lemma, #25587)."
   scope := "For every set of words X (finite or not, any alphabet) and every b in the minimal \
     generating set X(f) = submonoidBase (freeHull X), some x ∈ X factors as \
     b ++ y₁ ++ ⋯ ++ yₖ with all yᵢ ∈ X(f), i.e. bX(f)* ∩ X ≠ ∅. The source states it for finite \
@@ -95,6 +125,13 @@ register_result "combinatorial-rank-le-prefix-rank" where
       locator := "Section 4.5, p. 366; Section 4.2, p. 360" }
   ]
   theorems := [Cslib.Combinatorics.Words.combinatorialRank_le_prefixRank]
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25561 at #25561 head \
+    f26367f70e against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: PASS (#25561, issuecomment-8279511571; printed pp. \
+    360, 366). The entry is unchanged in the final #25561 head b2b9cf5361 and byte-identical on \
+    main 78337ef5f4. The cited Lean statements are unchanged on main 78337ef5f4 \
+    (DefectTheorem.lean has since gained one lemma, #25587)."
   scope := "For every finite set of words X (any alphabet), combinatorialRank X ≤ prefixRank X. \
     Lemma 4.2 is the case X = h(Ξ) for a solution h : Ξ⁺ → Σ⁺ of an equation; the Lean \
     statement is about finite sets and does not mention equations or solutions. \
