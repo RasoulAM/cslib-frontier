@@ -596,29 +596,6 @@ private theorem quarter_add_quarter :
   rw [show (1 / 2 : ℝ≥0∞) * (1 / 2) + (1 / 2) * (1 / 2) = (1 / 2 + 1 / 2) * (1 / 2) by ring,
     ENNReal.add_halves, one_mul]
 
-private theorem runFrom_out_env {Node : Type} [DecidableEq Node] {eSig : PortSig}
-    {nSig : Node → PortSig} {S : TypedSystem eSig nSig} {f : ℕ} {ts st d out e'} {v : Option Bool}
-    (ho : ts.output = none) (ht : ts.token = .env d) (hh : S.env.handle d st.env = pure (out, e'))
-    (hk : (runFrom S f (ts.stepEnv S.wiring out) { st with env := e' }).eval.map
-      (fun x => x.1.output) = PMF.pure v) :
-    (runFrom S (f + 1) ts st).eval.map (fun x => x.1.output) = PMF.pure v := by
-  rwa [runFrom_succ_env_of_pure S f ho ht hh]
-
-private theorem runFrom_out_node {Node : Type} [DecidableEq Node] {eSig : PortSig}
-    {nSig : Node → PortSig} {S : TypedSystem eSig nSig} {f : ℕ} {ts st i inp out s'}
-    {v : Option Bool} (ho : ts.output = none) (ht : ts.token = .node i inp) (hnh : ts.halted = ∅)
-    (hh : (S.comp i).handle inp (st.node i) = pure (out, s'))
-    (hk : (runFrom S f (ts.stepNode S.wiring i out) (st.updateNode i s')).eval.map
-      (fun x => x.1.output) = PMF.pure v) :
-    (runFrom S (f + 1) ts st).eval.map (fun x => x.1.output) = PMF.pure v := by
-  rwa [runFrom_succ_node_of_pure S f ho ht (by simp [hnh]) hh]
-
-private theorem runFrom_out_done {Node : Type} [DecidableEq Node] {eSig : PortSig}
-    {nSig : Node → PortSig} {S : TypedSystem eSig nSig} {f : ℕ} {ts st} {b : Bool}
-    (ho : ts.output = some b) :
-    (runFrom S f ts st).eval.map (fun x => x.1.output) = PMF.pure (some b) := by
-  rw [runFrom_of_output_isSome S f (by simp [ho]), ProbComp.eval_pure, PMF.pure_map, ho]
-
 private theorem eval_exec_gExec_eq_pure {PIn POut AIn AOut NIn NOut GIn GOut : Type}
     {G : PushComponent (gPushSetupSig GIn GOut)}
     {P : PushComponent (gPushProtoSig PIn POut NIn NOut GIn GOut)}

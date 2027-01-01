@@ -289,7 +289,8 @@ private theorem closeEval_lift_pure_bind {ιL ιR γ δ : Type} {L : ιL → Typ
       g (a, s) :=
   PMF.pure_bind _ _
 
-private theorem closeEval_lift_query_bind {ιL ιR γ δ : Type} {L : ιL → Type} {E : ιR → Type}
+/-- Unfold a bound `closeEval` across a `liftRightProgram` query step on the right port. -/
+theorem closeEval_lift_query_bind {ιL ιR γ δ : Type} {L : ιL → Type} {E : ιR → Type}
     (M : UC.Machine OracleSpec.empty (L ⊕ₒ E)) (q : ιR) (k : E q → ProbOracleComp E γ)
     (s : M.State) (g : γ × M.State → PMF δ) :
     (UC.Machine.closeEval (M.runFrom (UC.Machine.liftRightProgram L
@@ -627,7 +628,9 @@ theorem pullToPushEnv_handle_getD (Z : UC.AdaptiveEnvironment n In Out AIn AOut)
       (pullToPushEnv Z dflt m κ).handle (advOutcomeDelivery x) s := by
   rcases x with _ | _ <;> rcases s with _ | ⟨_ | _, _⟩ <;> rfl
 
-private theorem sample_advance_bind {ι α β σ : Type} {spec : ι → Type}
+/-- Fold a `UC.advance` sample-and-dispatch step over a query-bounded `ProbOracleComp` back into
+`f <$> prog`. -/
+theorem sample_advance_bind {ι α β σ : Type} {spec : ι → Type}
     {act : UC.CompStep spec α → σ} {F : σ → ProbOracleComp spec β} {f : α → β}
     {prog : ProbOracleComp spec α} {p : ProbComp σ} (hp : p = act <$> UC.advance prog) {m : ℕ}
     (h : OracleComp.IsQueryBounded prog m) (hdone : ∀ a, F (act (.done a)) = pure (f a))
@@ -764,6 +767,16 @@ cascade has at most `p + 2` activations of `p` samples each and `p + 1` network 
 @[expose] noncomputable def pushPullAdvPoly (p : Polynomial ℕ) : Polynomial ℕ :=
   p * (p + 3) + 1
 
+/-- Lift a `UC.SimPolyBound` stated against `pushPullAdvPoly pA` back to `pA`. -/
+theorem simPolyBound_pushPullAdv {g pA pS : Polynomial ℕ}
+    (h : UC.SimPolyBound g (pushPullAdvPoly pA) pS) :
+    UC.SimPolyBound (g.comp (Polynomial.X + pushPullAdvPoly Polynomial.X)) pA pS := fun κ => by
+  rw [Polynomial.eval_comp]
+  refine (h κ).trans (g.eval_mono ?_)
+  simp only [pushPullAdvPoly, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_X,
+    Polynomial.eval_one, Polynomial.eval_ofNat]
+  nlinarith
+
 private theorem isQueryBounded_pushToPullAdvLoop
     {S : PushComponent (adaptiveAdvSig n In Out NetQ NetR View AIn AOut)} (out : Option AOut → R)
     {b : ℕ} (hS : S.IsBounded b) : ∀ j inp s,
@@ -824,7 +837,9 @@ theorem pushToPullEnv_polyBounded
   simp only [pushPullEnvPoly, Polynomial.eval_mul, Polynomial.eval_add, Polynomial.eval_ofNat]
   nlinarith
 
-private theorem isQueryBounded_guard {α : Type} {c : Prop} [Decidable c] {p q : ProbComp α} {b : ℕ}
+/-- A guarded `ProbComp` is `b`-bounded when its `then`-branch is `b`-bounded under the guard `c`
+and its `else`-branch is unconditionally `b`-bounded. -/
+theorem isQueryBounded_guard {α : Type} {c : Prop} [Decidable c] {p q : ProbComp α} {b : ℕ}
     (hp : c → p.IsQueryBounded b) (hq : q.IsQueryBounded b) :
     (if c then p else q).IsQueryBounded b := by
   split_ifs with h

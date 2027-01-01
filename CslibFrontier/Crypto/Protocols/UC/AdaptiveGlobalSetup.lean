@@ -30,6 +30,8 @@ also describes how corruption interacts with the setup.
 * `AdaptiveGEmulatesDummyWithin.compose`, `AdaptiveGEmulatesWithin.compose`,
   `AdaptiveGEmulates.compose`: composition for the dummy adversary, for concrete emulation, and for
   asymptotic emulation.
+* `exists_adaptiveGCompose_dummy_sim`: single-schedule dummy-simulator lifting for
+  `adaptiveGCompose` (used by push-semantics composition at one initial corruption schedule).
 * `adaptiveGExec_toGlobal`: if neither the adversary nor the environment calls the setup, then the
   execution is the adaptive UC execution in which the protocol owns a private copy of the setup.
 * `adaptiveGEmulatesWithin_empty_iff`, `adaptiveGEmulates_empty_iff`: over the empty setup,
@@ -194,6 +196,37 @@ theorem AdaptiveGEmulates.compose {pρ : Polynomial ℕ} (hρ_view : ρ.ViewStab
     κ z
   exact hle.trans (hbound Z' hZ' κ z)
 
+/-- **Single-schedule dummy-simulator lifting for `adaptiveGCompose`.** Given a `pD`-bounded
+simulator `S` for the subroutine at one initial corruption schedule `C₀`, there is a
+`(pD + 2)`-bounded simulator `S'` for `adaptiveGCompose ρ φ` with the same initial schedule `C₀`
+whose advantage against any `pZ`-bounded environment `Z` at `(κ, z)` is at most that of `S` against
+some `(absorbAdaptiveCheckPoly pZ pρ * 2)`-bounded subroutine environment `Z'`. -/
+theorem exists_adaptiveGCompose_dummy_sim (C₀ : ℕ → Finset (Fin n)) {pρ pD : Polynomial ℕ}
+    (hρ_view : ρ.ViewStableOnCorrupt) (hπ_view : (π.close G).ViewStableOnCorrupt)
+    (hφ_view : (φ.close G).ViewStableOnCorrupt) (hρ : ρ.PolyBounded pρ)
+    {S : AdaptiveGlobalAdversary n SubIn SubOut NQ₂ NR₂ View₂
+      (AdaptiveNetQ n SubIn NQ₁) (AdaptiveNetR SubOut NR₁ View₁) GSpec}
+    (hS : S.PolyBounded pD) :
+    ∃ S' : AdaptiveGlobalAdversary n In Out (NetQ ⊕ RoutedNetQ n SubIn NQ₂)
+        (NetR ⊕ RoutedNetR SubOut NR₂) (AdaptiveHybridView Viewρ View₂)
+        (AdaptiveNetQ n In (NetQ ⊕ RoutedNetQ n SubIn NQ₁))
+        (AdaptiveNetR Out (NetR ⊕ RoutedNetR SubOut NR₁) (AdaptiveHybridView Viewρ View₁)) GSpec,
+      S'.initial = C₀ ∧ S'.PolyBounded (pD + 2) ∧
+        ∀ (Z : AdaptiveGlobalEnvironment n In Out
+            (AdaptiveNetQ n In (NetQ ⊕ RoutedNetQ n SubIn NQ₁))
+            (AdaptiveNetR Out (NetR ⊕ RoutedNetR SubOut NR₁) (AdaptiveHybridView Viewρ View₁))
+            GSpec) {pZ : Polynomial ℕ}, Z.PolyBounded pZ → ∀ (κ : ℕ) (z : List Bool),
+          ∃ Z' : AdaptiveGlobalEnvironment n SubIn SubOut (AdaptiveNetQ n SubIn NQ₁)
+              (AdaptiveNetR SubOut NR₁ View₁) GSpec,
+            Z'.PolyBounded (absorbAdaptiveCheckPoly pZ pρ * 2) ∧
+              adaptiveGAdvantage mode G (adaptiveGCompose ρ π) (adaptiveGCompose ρ φ)
+                  (adaptiveGDummyAdversary C₀ _ _ GSpec) S' Z κ z ≤
+                adaptiveGAdvantage mode G π φ (adaptiveGDummyAdversary C₀ _ _ GSpec) S Z' κ z := by
+  have := nonempty_reply G
+  exact ⟨sharedHybridSim mode C₀ S, rfl, sharedHybridSim_polyBounded mode C₀ hS,
+    fun Z _ hZ κ z =>
+      adaptiveGAdvantage_compose_le mode G C₀ hρ_view hπ_view hφ_view S Z hρ hZ κ z⟩
+
 end ComposeTheorems
 
 /-! ### Local and trivial setups -/
@@ -342,11 +375,11 @@ theorem adaptiveGEmulates_empty_iff (mode : CorruptionMode)
 
 /-- A setup answering with its state, which starts as `false`. If `track` holds, a call sets the
 state to `true`, so that the setup reports whether it has been called before. -/
-private def flagSetup (track : Bool) : GlobalSetup (netSpec Unit Bool) := fun _ =>
+@[expose] def flagSetup (track : Bool) : GlobalSetup (netSpec Unit Bool) := fun _ =>
   { State := Bool, init := pure false, handle := fun _ s => pure (s, cond track true s) }
 
 /-- A one-party protocol that always outputs `()`, calling the setup first if `touch` holds. -/
-private def touchProto (touch : Bool) :
+@[expose] def touchProto (touch : Bool) :
     AdaptiveGlobalProtocol 1 Unit Unit Unit Unit Unit (netSpec Unit Bool) where
   machine _ :=
     { State := Unit

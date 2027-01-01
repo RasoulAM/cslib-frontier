@@ -336,6 +336,19 @@ theorem isBounded_comp_of_cost {A : Machine J E} {P : Machine I J} {a p c t : �
       (Machine.isQueryBounded_sample (OracleComp.IsCostBounded.query k))
   | inr j => exact hPh j s
 
+/-- Every machine importing `OracleSpec.empty` makes zero external queries per activation. -/
+theorem isExtQueryBounded_empty (M : Machine OracleSpec.empty E) : M.IsExtQueryBounded 0 :=
+  fun q s => by
+    have h0 : ∀ {α : Type} (p : ProbOracleComp OracleSpec.empty α),
+        ProbOracleComp.IsQueryBounded p 0 := fun p => by
+      induction p using OracleComp.induction with
+      | pure _ => exact .pure _ 0
+      | query_bind u _ ih =>
+        rcases u with _ | e
+        · exact OracleComp.IsCostBounded.liftBind_iff.mpr ⟨le_rfl, ih⟩
+        · exact e.elim
+    exact h0 ((M.handle q).run s)
+
 /-- The forwarding machine makes one external query per activation. -/
 theorem isExtQueryBounded_id (E : ιE → Type) : (Machine.id E).IsExtQueryBounded 1 :=
   (isBounded_id E).isExtQueryBounded

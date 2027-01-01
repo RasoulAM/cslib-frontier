@@ -103,7 +103,8 @@ private theorem statusEnv_polyBounded {κ₀ : ℕ} (D : Finset (Fin n)) {p : Po
     exact ((OracleComp.IsCostBounded.query _).bind (m := 0) fun _ => .pure _ _).mono (by omega)
   · exact .pure _ _
 
-private theorem advantage_pure_decide {D E : Finset (Fin n)} (h : E ≠ D) :
+/-- Distinct finite sets have advantage `1` under pure equality-decision outputs. -/
+theorem advantage_pure_decide {D E : Finset (Fin n)} (h : E ≠ D) :
     Game.advantage (PMF.pure (decide (D = D))) (PMF.pure (decide (E = D))) = 1 := by
   rw [decide_eq_true rfl, decide_eq_false h, Game.advantage_pure_true_left]
   simp [Game.failProbability]
@@ -164,14 +165,9 @@ theorem pushEmulatesWithin_of_adaptiveEmulatesWithin {mode : UC.CorruptionMode}
       (fun pA pZ => ε (pushPullAdvPoly pA) (pushPullEnvPoly pZ)) := by
   intro AIn AOut A pA hA
   obtain ⟨S, pS, hS, hSg, hadv⟩ := h _ _ _ _ (pushToPullAdv_polyBounded hA C₀ (R := Option AOut) id)
-  refine ⟨pullToPushAdv S pS.eval, pS, pullToPushAdv_polyBounded hS, fun κ => ?_,
+  exact ⟨pullToPushAdv S pS.eval, pS, pullToPushAdv_polyBounded hS, simPolyBound_pushPullAdv hSg,
     fun Z pZ hZ κ aux fuel hf => pushAdvantage_pullToPushAdv_le hA hS
       (fun Z' hZ' => hadv Z' _ hZ') hZ κ aux hf⟩
-  rw [Polynomial.eval_comp]
-  refine (hSg κ).trans (g.eval_mono ?_)
-  simp only [pushPullAdvPoly, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_X,
-    Polynomial.eval_one, Polynomial.eval_ofNat]
-  nlinarith
 
 /-- **Asymptotic lift of adaptive UC emulation to native push emulation** for every initial
 corruption schedule `C₀`. -/

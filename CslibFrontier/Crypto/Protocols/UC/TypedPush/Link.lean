@@ -93,7 +93,8 @@ Operational unfolding, general- and pure-initialization, state-map projection, a
 helpers: `step_of_output_isSome`, `step_env`, `step_node_of_mem_halted`,
 `step_node_of_not_mem_halted`, `runFrom_zero`, `runFrom_succ`, `runFrom_add`, `runFull_eq`,
 `runFrom_of_output_isSome`, `runFrom_succ_env`, `runFrom_succ_node`, `runFrom_succ_env_of_pure`,
-`runFrom_succ_node_of_pure`, `runFrom_succ_node_of_mem_halted`, `eval_initSystem`,
+`runFrom_succ_node_of_pure`, `runFrom_succ_node_of_mem_halted`, `runFrom_out_env`,
+`runFrom_out_node`, `runFrom_out_done`, `eval_initSystem`,
 `eval_runFull`, `eval_run`, `eval_exec`, `eval_initSystem_of_pure`, `eval_runFull_of_pure_init`,
 `eval_runFrom_some_mono`, `eval_run_zero`, `eval_run_eq_pure_none_of_some_eq_zero`,
 `isQueryBounded_initSystem`, `isQueryBounded_step`,
@@ -331,6 +332,34 @@ theorem runFrom_succ_node_of_mem_halted (S : TypedSystem envSig nodeSig) (fuel :
     (st : SystemState S) :
     runFrom S (fuel + 1) ts st = runFrom S fuel { ts with token := .env .resume } st := by
   rw [runFrom_succ, step_node_of_mem_halted S ho ht hh, pure_bind]
+
+/-- One-step pure-output reduction for `runFrom` on a deterministic environment activation. -/
+theorem runFrom_out_env {S : TypedSystem envSig nodeSig} {f : ℕ}
+    {ts : SchedulerState envSig nodeSig} {st : SystemState S} {d : EnvDelivery envSig}
+    {out : EnvOutcome envSig} {e' : S.env.State} {v : Option Bool}
+    (ho : ts.output = none) (ht : ts.token = .env d)
+    (hh : S.env.handle d st.env = pure (out, e'))
+    (hk : (runFrom S f (ts.stepEnv S.wiring out) { st with env := e' }).eval.map
+      (fun x => x.1.output) = PMF.pure v) :
+    (runFrom S (f + 1) ts st).eval.map (fun x => x.1.output) = PMF.pure v := by
+  rwa [runFrom_succ_env_of_pure S f ho ht hh]
+
+/-- One-step pure-output reduction for `runFrom` on a deterministic live-node activation. -/
+theorem runFrom_out_node {S : TypedSystem envSig nodeSig} {f : ℕ}
+    {ts : SchedulerState envSig nodeSig} {st : SystemState S} {i : Node}
+    {inp : PortInput (nodeSig i)} {out : PushOutcome (nodeSig i)} {s' : (S.comp i).State}
+    {v : Option Bool} (ho : ts.output = none) (ht : ts.token = .node i inp) (hnh : ts.halted = ∅)
+    (hh : (S.comp i).handle inp (st.node i) = pure (out, s'))
+    (hk : (runFrom S f (ts.stepNode S.wiring i out) (st.updateNode i s')).eval.map
+      (fun x => x.1.output) = PMF.pure v) :
+    (runFrom S (f + 1) ts st).eval.map (fun x => x.1.output) = PMF.pure v := by
+  rwa [runFrom_succ_node_of_pure S f ho ht (by simp [hnh]) hh]
+
+/-- Pure-output termination for `runFrom` once the scheduler state records `some b`. -/
+theorem runFrom_out_done {S : TypedSystem envSig nodeSig} {f : ℕ}
+    {ts : SchedulerState envSig nodeSig} {st : SystemState S} {b : Bool} (ho : ts.output = some b) :
+    (runFrom S f ts st).eval.map (fun x => x.1.output) = PMF.pure (some b) := by
+  rw [runFrom_of_output_isSome S f (by simp [ho]), ProbComp.eval_pure, PMF.pure_map, ho]
 
 end Operational
 

@@ -147,14 +147,10 @@ theorem PushEmulatesWithin.composeAdaptive (hρ_view : ρ.ViewStableOnCorrupt)
   obtain ⟨S_D, hD, hadv⟩ := h.pushEmulatesDummyWithin
   intro AIn AOut A pA hA
   obtain ⟨S, hS, hb⟩ := exists_composeAdaptive_sim hρ_view hπ_view hφ_view hρ C₀ hD hA
-  refine ⟨S, _, hS, fun κ => ?_, fun Z pZ hZ κ aux fuel hf => ?_⟩
-  · rw [Polynomial.eval_comp]
-    refine (UC.simPolyBound_compSim _ _ κ).trans (Polynomial.eval_mono _ ?_)
-    simp only [pushPullAdvPoly, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_X,
-      Polynomial.eval_one, Polynomial.eval_ofNat]
-    nlinarith
-  · obtain ⟨Z', hZ', hle⟩ := hb Z pZ hZ κ aux fuel hf
-    exact hle.trans (hadv Z' _ hZ' κ aux _ le_rfl)
+  refine ⟨S, _, hS, simPolyBound_pushPullAdv (UC.simPolyBound_compSim _ _),
+    fun Z pZ hZ κ aux fuel hf => ?_⟩
+  obtain ⟨Z', hZ', hle⟩ := hb Z pZ hZ κ aux fuel hf
+  exact hle.trans (hadv Z' _ hZ' κ aux _ le_rfl)
 
 /-- **Asymptotic adaptive composition in the push runtime.** Replacing the subroutine `φ` by `π` in
 a polynomially bounded adaptive hybrid `ρ` keeps push emulation at the same initial corruption
