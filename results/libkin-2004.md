@@ -9,9 +9,8 @@ Printed page numbers equal PDF page numbers minus 12 across all 14 chapters (pri
 Snapshot checked: `origin/main` at `979cf21b13` (2026-11-29), inspecting `CslibFrontier/Logics/`,
 `CslibFrontier/Computability/`, `CslibFrontier/Foundations/`, `CslibFrontierResults/`, pinned CSLib,
 and Mathlib (`Mathlib.ModelTheory`, `Mathlib.Order.FixedPoints`). Source inspection only; no Lean build was run.
-Every numbered body item (`Definition`, `Theorem`, `Proposition`, `Lemma`, `Corollary`, `Claim` — 278 items)
-and every numbered end-of-chapter exercise (208 exercises, including all 10 starred open problems) across
-Chapters 1–14 is audited below (486 items total, zero numbering gaps).
+Every numbered body item (`Definition`, `Theorem`, `Proposition`, `Lemma`, `Corollary`, or `Claim`)
+and every numbered end-of-chapter exercise across Chapters 1–14 is audited below.
 
 ## Summary by Kind
 
