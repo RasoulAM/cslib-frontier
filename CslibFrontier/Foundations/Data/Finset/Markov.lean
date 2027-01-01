@@ -8,10 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Algebra.Order.Ring.Defs
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.BigOperators.Expect
 import Mathlib.Data.Nat.Cast.Order.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
 
 /-!
 # Markov's inequality for finite sums
@@ -25,6 +29,8 @@ times the cardinality of that subset is at most `∑ x ∈ s, f x`
 * `Finset.mul_card_filter_le_sum`: `m * #{x ∈ s | p x} ≤ ∑ x ∈ s, f x` for `f : α → ℕ`.
 * `Finset.card_filter_mul_le_sum`: `(#{x ∈ s | p x} : R) * m ≤ ∑ x ∈ s, f x` for `0 ≤ f x`.
 * `Finset.card_filter_le_card_filter_mul_le`: few draws retain many members of a sparse set.
+* `Cslib.ForMathlib.Finset.card_filter_le_ge_half_of_expect_le`: Markov's half-set lemma for
+  `Finset.expect`.
 -/
 
 public section
@@ -86,3 +92,39 @@ theorem card_filter_le_card_filter_mul_le {V ι R : Type*} [CommSemiring R] [Par
         rw [mul_add, mul_one, mul_left_comm (#D : R), mul_comm (#D : R), mul_left_comm]
 
 end Finset
+
+namespace Cslib.ForMathlib.Finset
+
+open _root_.Finset
+
+/-- Markov's half-set lemma for `Finset.expect`: if `0 ≤ f` on `s` and
+`𝔼 i ∈ s, f i ≤ (1 / 2) * c`, then at least half of `s` satisfies `f i ≤ c`. -/
+theorem card_filter_le_ge_half_of_expect_le {ι R : Type*} [Field R] [LinearOrder R]
+    [IsStrictOrderedRing R] {s : Finset ι} {f : ι → R}
+    (hf : ∀ i ∈ s, 0 ≤ f i) {c : R} (havg : 𝔼 i ∈ s, f i ≤ (1 / 2 : R) * c)
+    [DecidablePred fun i => f i ≤ c] :
+    (1 / 2 : R) * (s.card : R) ≤ ((s.filter fun i => f i ≤ c).card : R) := by
+  rcases s.eq_empty_or_nonempty with rfl | hs
+  · simp
+  have hnn : 0 ≤ 𝔼 i ∈ s, f i := expect_nonneg hf
+  have hc : 0 ≤ c := by linarith
+  rcases hc.eq_or_lt with rfl | hc_pos
+  · have hsum0 : ∑ i ∈ s, f i = 0 := by
+      rw [Finset.expect_eq_sum_div_card, mul_zero,
+        div_le_iff₀ (Nat.cast_pos.mpr hs.card_pos), zero_mul] at havg
+      exact le_antisymm havg (sum_nonneg hf)
+    have hfilt : s.filter (fun i => f i ≤ 0) = s :=
+      filter_true_of_mem fun i hi => ((sum_eq_zero_iff_of_nonneg hf).mp hsum0 i hi).le
+    rw [hfilt]
+    linarith [Nat.cast_nonneg (α := R) s.card]
+  rw [Finset.expect_eq_sum_div_card, div_le_iff₀ (Nat.cast_pos.mpr hs.card_pos)] at havg
+  have hmark := Finset.card_filter_mul_le_sum s (fun i => ¬f i ≤ c) f hf
+    (fun _ _ h => (lt_of_not_ge h).le)
+  have hbad : ((s.filter fun i => ¬f i ≤ c).card : R) ≤ (1 / 2 : R) * (s.card : R) :=
+    le_of_mul_le_mul_right ((hmark.trans havg).trans_eq (by ring)) hc_pos
+  have hsplit : ((s.filter fun i => f i ≤ c).card : R) +
+      ((s.filter fun i => ¬f i ≤ c).card : R) = (s.card : R) := by
+    exact_mod_cast s.card_filter_add_card_filter_not (fun i => f i ≤ c)
+  linarith only [hbad, hsplit]
+
+end Cslib.ForMathlib.Finset

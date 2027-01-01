@@ -8,11 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.BooleanAnalysis.Bonami
+import CslibFrontier.Foundations.Algebra.BigOperators.PiFinset
+import CslibFrontier.Foundations.Data.BitString.Sign.BigOperators
 import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Foundations.Data.Finset.Holder
 import CslibFrontier.Probability.KWiseIndependent.TugOfWar
 import CslibFrontier.Tactic.RealLog
-import Mathlib.Algebra.Order.BigOperators.Expect
+import CslibFrontier.Tactic.SumRing
+import Mathlib.Analysis.MeanInequalitiesPow
 
 /-!
 # Moments of low-degree functions
@@ -52,8 +55,11 @@ Cauchy–Schwarz for `f - 𝔼 f` against the indicator of `f > 𝔼 f`, combine
   `Cslib.BitString.lpNorm_two_le_exp_mul_lpNorm_one`: Theorem 9.22.
 * `Cslib.BitString.dens_le_exp_neg_mul_rpow`: Theorem 9.23.
 * `Cslib.BitString.exp_neg_two_mul_div_four_le_dens_lt`: Theorem 9.24.
-* `Cslib.BitString.lpNorm_sum_mul_signVal_le`, `Cslib.BitString.sqrt_sum_sq_le_exp_mul_lpNorm`:
-  Khintchine's inequality.
+* `Cslib.BitString.lpNorm_sum_mul_signVal_le`, `Cslib.BitString.sqrt_sum_sq_le_exp_mul_lpNorm`,
+  `Cslib.BitString.khintchine_expect_pow_le`: Khintchine's inequality (norm and average-moment
+  forms).
+* `Cslib.BitString.expect_piFinset_avg_sub_expect_pow_le`: finite-population Marcinkiewicz–Zygmund
+  symmetrization inequality for i.i.d. uniform averages over `S ^ ι`.
 
 ## References
 
@@ -284,5 +290,109 @@ theorem sqrt_sum_sq_le_exp_mul_lpNorm {p : ℝ} (hp₀ : 0 < p) (hp₂ : p ≤ 2
       Real.exp (2 / p - 1) * lpNorm p (fun x : ι → Bool => ∑ i, a i * signVal (x i)) := by
   have h := lpNorm_two_le_exp_mul_lpNorm hp₀ hp₂ (sum_mul_signVal_mem_lowDegree_one a)
   rwa [Nat.cast_one, one_mul, lpNorm_two_sum_mul_signVal] at h
+
+/-- **Average-form `L^(2q)` Khintchine bound**: for any nonempty finite index type `ι`, `q : ℕ`,
+and real vector `a : ι → ℝ`, the `(2 * q)`-th moment of the Rademacher average
+`𝔼 j, a j * signVal (ε j)` is bounded by `(2 * q / |ι|) ^ q * 𝔼 j, a j ^ (2 * q)`. -/
+theorem khintchine_expect_pow_le [Nonempty ι] (q : ℕ) (a : ι → ℝ) :
+    𝔼 ε : ι → Bool, (𝔼 j : ι, a j * signVal (ε j)) ^ (2 * q) ≤
+      (2 * (q : ℝ) / (Fintype.card ι : ℝ)) ^ q * 𝔼 j : ι, a j ^ (2 * q) := by
+  rcases Nat.eq_zero_or_pos q with rfl | hq
+  · simp only [mul_zero, pow_zero, Fintype.expect_const, mul_one, le_rfl]
+  have hι_pos : (0 : ℝ) < Fintype.card ι := Nat.cast_pos.mpr Fintype.card_pos
+  have h2q : (2 : ℝ) ≤ (2 * q : ℕ) := by exact_mod_cast (by omega : 2 ≤ 2 * q)
+  have hkh := pow_le_pow_left₀ (lpNorm_nonneg _ _) (lpNorm_sum_mul_signVal_le h2q a) (2 * q)
+  rw [← Real.rpow_natCast, lpNorm_rpow (by positivity)] at hkh
+  simp only [Real.rpow_natCast, (even_two_mul q).pow_abs] at hkh
+  have hsum_nn : 0 ≤ ∑ j : ι, a j ^ 2 := sum_nonneg fun _ _ => sq_nonneg _
+  have h2q_cast : ((2 * q : ℕ) : ℝ) = 2 * (q : ℝ) := by push_cast; rfl
+  have hsq_le : (√(((2 * q : ℕ) : ℝ) - 1) * √(∑ j : ι, a j ^ 2)) ^ (2 * q) ≤
+      (2 * (q : ℝ) * ∑ j : ι, a j ^ 2) ^ q := by
+    rw [pow_mul, mul_pow, Real.sq_sqrt (by linarith), Real.sq_sqrt hsum_nn]
+    exact pow_le_pow_left₀ (mul_nonneg (by linarith) hsum_nn)
+      (mul_le_mul_of_nonneg_right (by linarith) hsum_nn) q
+  have hpm : (𝔼 j : ι, a j ^ 2) ^ q ≤ 𝔼 j : ι, a j ^ (2 * q) := by
+    have hle := pow_le_pow_left₀ (lpNorm_nonneg 2 a)
+      (lpNorm_le_lpNorm_of_exponent_le (by norm_num) h2q a) (2 * q)
+    rw [pow_mul, lpNorm_two_sq, ← Real.rpow_natCast (lpNorm _ a),
+      lpNorm_rpow (by positivity)] at hle
+    simpa only [Real.rpow_natCast, (even_two_mul q).pow_abs] using hle
+  have hpull :
+      𝔼 ε : ι → Bool, (𝔼 j : ι, a j * signVal (ε j)) ^ (2 * q) =
+        (Fintype.card ι : ℝ)⁻¹ ^ (2 * q) *
+          𝔼 ε : ι → Bool, (∑ j : ι, a j * signVal (ε j)) ^ (2 * q) := by
+    simp only [Finset.expect_eq_sum_div_card, card_univ, div_eq_inv_mul, mul_pow, ← mul_sum]
+    ring
+  rw [hpull]
+  calc (Fintype.card ι : ℝ)⁻¹ ^ (2 * q) *
+          𝔼 ε : ι → Bool, (∑ j : ι, a j * signVal (ε j)) ^ (2 * q)
+      ≤ (Fintype.card ι : ℝ)⁻¹ ^ (2 * q) * (2 * (q : ℝ) * ∑ j : ι, a j ^ 2) ^ q :=
+        mul_le_mul_of_nonneg_left (hkh.trans hsq_le) (by positivity)
+    _ = (2 * (q : ℝ) / (Fintype.card ι : ℝ)) ^ q * (𝔼 j : ι, a j ^ 2) ^ q := by
+        rw [Finset.expect_eq_sum_div_card, card_univ, pow_mul, ← mul_pow, ← mul_pow]
+        congr 1
+        field_simp [hι_pos.ne']
+    _ ≤ (2 * (q : ℝ) / (Fintype.card ι : ℝ)) ^ q * 𝔼 j : ι, a j ^ (2 * q) :=
+        mul_le_mul_of_nonneg_left hpm (by positivity)
+
+/-- **Finite-population Marcinkiewicz–Zygmund symmetrization inequality**: for i.i.d. uniform draws
+`s ∈ S ^ ι` from any finite set `S` over a nonempty finite index type `ι` and `q : ℕ`, the
+`(2 * q)`-th central moment of the empirical average `𝔼 j, g (s j)` is bounded by
+`(2 * q / |ι|) ^ q` times the symmetrized `(2 * q)`-th moment of coordinate differences. -/
+theorem expect_piFinset_avg_sub_expect_pow_le {α : Type*} [Nonempty ι] (S : Finset α)
+    (g : α → ℝ) (q : ℕ) :
+    𝔼 s ∈ Fintype.piFinset (fun _ : ι => S),
+        (𝔼 j : ι, g (s j) - 𝔼 a ∈ S, g a) ^ (2 * q) ≤
+      (2 * (q : ℝ) / (Fintype.card ι : ℝ)) ^ q *
+        𝔼 s ∈ Fintype.piFinset (fun _ : ι => S),
+          𝔼 s' ∈ Fintype.piFinset (fun _ : ι => S),
+            𝔼 j : ι, (g (s j) - g (s' j)) ^ (2 * q) := by
+  classical
+  set piS := Fintype.piFinset (fun _ : ι => S)
+  rcases S.eq_empty_or_nonempty with rfl | hS
+  · have hpi_empty : piS = ∅ := eq_empty_of_forall_notMem fun s hs =>
+      notMem_empty _ (Fintype.mem_piFinset.mp hs (Classical.arbitrary ι))
+    simp only [hpi_empty, expect_empty, mul_zero, le_rfl]
+  have hpi_ne : piS.Nonempty :=
+    ⟨fun _ => hS.choose, Fintype.mem_piFinset.mpr fun _ => hS.choose_spec⟩
+  have hcard_eps : (Fintype.card (ι → Bool) : ℝ) = (2 : ℝ) ^ Fintype.card ι := by
+    simp only [Fintype.card_pi, prod_const, card_univ, Fintype.card_bool, Nat.cast_pow,
+      Nat.cast_ofNat]
+  have hpi_pos : (0 : ℝ) < piS.card := Nat.cast_pos.mpr hpi_ne.card_pos
+  have hjen : 𝔼 s ∈ piS, (𝔼 j : ι, g (s j) - 𝔼 a ∈ S, g a) ^ (2 * q) ≤
+      𝔼 s ∈ piS, 𝔼 s' ∈ piS, (𝔼 j : ι, g (s j) - 𝔼 j : ι, g (s' j)) ^ (2 * q) :=
+    Finset.expect_le_expect fun s _ => by
+      have hdiff : 𝔼 j : ι, g (s j) - 𝔼 a ∈ S, g a =
+          𝔼 s' ∈ piS, (𝔼 j : ι, g (s j) - 𝔼 j : ι, g (s' j)) := by
+        rw [Finset.expect_sub_distrib, Finset.expect_const hpi_ne,
+          Cslib.ForMathlib.Finset.expect_piFinset_avg_eq S g]
+      rw [hdiff]
+      simpa only [Finset.expect_eq_sum_div_card, div_eq_inv_mul, ← mul_sum] using
+        Real.pow_arith_mean_le_arith_mean_pow_of_even (s := piS)
+          (fun _ => (piS.card : ℝ)⁻¹) (fun s' => 𝔼 j : ι, g (s j) - 𝔼 j : ι, g (s' j))
+          (fun _ _ => by positivity) (by simp [hpi_pos.ne']) (even_two_mul q)
+  have hsymm :
+      𝔼 s ∈ piS, 𝔼 s' ∈ piS, (𝔼 j : ι, g (s j) - 𝔼 j : ι, g (s' j)) ^ (2 * q) =
+        𝔼 s ∈ piS, 𝔼 s' ∈ piS, 𝔼 ε : ι → Bool,
+          (𝔼 j : ι, (g (s j) - g (s' j)) * signVal (ε j)) ^ (2 * q) := by
+    simp only [Finset.expect_eq_sum_div_card, card_univ, div_eq_inv_mul, hcard_eps,
+      ← mul_sum, ← mul_assoc]
+    have hrad : ∑ s ∈ piS, ∑ s' ∈ piS,
+          ((Fintype.card ι : ℝ)⁻¹ * ∑ j : ι, g (s j) -
+            (Fintype.card ι : ℝ)⁻¹ * ∑ j : ι, g (s' j)) ^ (2 * q) =
+        ((2 : ℝ) ^ Fintype.card ι)⁻¹ * ∑ ε : ι → Bool, ∑ s ∈ piS, ∑ s' ∈ piS,
+          ((Fintype.card ι : ℝ)⁻¹ * ∑ j : ι, (g (s j) - g (s' j)) *
+            signVal (ε j)) ^ (2 * q) := by
+      rw [sum_congr rfl fun ε _ =>
+          sum_piFinset_rademacher_symmetrization_pow S g (Fintype.card ι : ℝ)⁻¹ (2 * q) ε,
+        sum_const, card_univ, nsmul_eq_mul, hcard_eps, inv_mul_cancel_left₀ (by positivity)]
+    rw [hrad]
+    sum_ring
+  refine (hjen.trans_eq hsymm).trans ?_
+  rw [Finset.mul_expect]
+  exact Finset.expect_le_expect fun s _ => by
+    rw [Finset.mul_expect]
+    exact Finset.expect_le_expect fun s' _ =>
+      khintchine_expect_pow_le q fun j => g (s j) - g (s' j)
 
 end Cslib.BitString

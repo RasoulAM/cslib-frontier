@@ -11,6 +11,8 @@ public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import CslibFrontier.Foundations.Data.Finset.Expect
+import CslibFrontier.Foundations.Data.Finset.Holder
+import Mathlib.Analysis.MeanInequalities
 import Mathlib.Analysis.MeanInequalitiesPow
 
 /-!
@@ -49,8 +51,13 @@ supremum `‖f‖_∞` (`Cslib.lpNorm_le_of_abs_le`, `Cslib.lpNorm_le_sup'_abs`)
 * `Cslib.lpNorm_equiv`, `Cslib.lpNorm_prod`, `Cslib.lpNorm_subsingleton`: invariance under
   equivalence, iterated norm on a product, and value on a subsingleton type.
 * `Cslib.lpNorm_const_mul`: homogeneity.
-* `Cslib.lpNorm_le_lpNorm_of_exponent_le`, `Cslib.lpNorm_le_of_abs_le`,
-  `Cslib.lpNorm_le_sup'_abs`: `L^p` norms increase with `p` up to `q = ∞`.
+* `Cslib.lpNorm_neg`, `Cslib.lpNorm_zero_fn`: negation invariance and zero function norm.
+* `Cslib.lpNorm_le_lpNorm_of_exponent_le`, `Cslib.lpNorm_le_of_expect_abs_rpow_le`,
+  `Cslib.lpNorm_le_of_abs_le`, `Cslib.lpNorm_le_sup'_abs`: `L^p` norms increase with `p` up to
+  `q = ∞`.
+* `Cslib.lpNorm_add_le`, `Cslib.lpNorm_sub_le`, `Cslib.lpNorm_expect_le`: Minkowski's triangle and
+  finite-average inequalities for `1 ≤ p`.
+* `Cslib.abs_expect_sub_le_lpNorm_mul_rpow`: Hölder averaging coupling on a nonempty subset.
 
 ## References
 
@@ -211,5 +218,132 @@ theorem lpNorm_le_sup'_abs [Nonempty α] {p : ℝ} (hp : 0 < p) (f : α → ℝ)
     (le_trans (abs_nonneg (f (Classical.arbitrary α)))
       (le_sup' (fun x => |f x|) (mem_univ (Classical.arbitrary α))))
     fun x => le_sup' (fun y => |f y|) (mem_univ x)
+
+/-- Negating a function preserves `Cslib.lpNorm`. -/
+@[simp]
+theorem lpNorm_neg (p : ℝ) (f : α → ℝ) :
+    lpNorm p (fun x => -f x) = lpNorm p f := by
+  simp only [lpNorm, abs_neg]
+
+/-- `Cslib.lpNorm` of the zero function vanishes for `p ≠ 0`. -/
+@[simp, scoped grind =]
+theorem lpNorm_zero_fn {p : ℝ} (hp : p ≠ 0) :
+    lpNorm p (fun _ : α => (0 : ℝ)) = 0 := by
+  simp only [lpNorm, abs_zero, Real.zero_rpow hp, expect_const_zero,
+    Real.zero_rpow (inv_ne_zero hp)]
+
+/-- Moment-to-norm bound: if `𝔼 x, |f x| ^ p ≤ c ^ p` with `0 < p` and `0 ≤ c`, then
+`lpNorm p f ≤ c`. -/
+theorem lpNorm_le_of_expect_abs_rpow_le {p c : ℝ} (hp : 0 < p) (hc : 0 ≤ c) {f : α → ℝ}
+    (h : 𝔼 x, |f x| ^ p ≤ c ^ p) : lpNorm p f ≤ c :=
+  (Real.rpow_le_rpow (expect_abs_rpow_nonneg p f) h (inv_nonneg.2 hp.le)).trans_eq
+    (Real.rpow_rpow_inv hc hp.ne')
+
+/-! ### Minkowski's inequality and subset averaging -/
+
+/-- **Minkowski's triangle inequality** for `Cslib.lpNorm`: for `1 ≤ p`,
+`lpNorm p (f + g) ≤ lpNorm p f + lpNorm p g`. -/
+theorem lpNorm_add_le {p : ℝ} (hp : 1 ≤ p) (f g : α → ℝ) :
+    lpNorm p (fun x => f x + g x) ≤ lpNorm p f + lpNorm p g := by
+  have hp0 : 0 < p := zero_lt_one.trans_le hp
+  rcases isEmpty_or_nonempty α with hα | hα
+  · simp only [lpNorm, univ_eq_empty, expect_empty, Real.zero_rpow (inv_ne_zero hp0.ne'),
+      add_zero, le_rfl]
+  have hlp (u : α → ℝ) :
+      lpNorm p u = (Fintype.card α : ℝ)⁻¹ ^ p⁻¹ * (∑ x : α, |u x| ^ p) ^ (1 / p) := by
+    rw [lpNorm, Fintype.expect_eq_sum_div_card, div_eq_inv_mul,
+      Real.mul_rpow (by positivity) (sum_nonneg fun _ _ => Real.rpow_nonneg (abs_nonneg _) _),
+      one_div]
+  rw [hlp, hlp, hlp, ← mul_add]
+  exact mul_le_mul_of_nonneg_left (Real.Lp_add_le Finset.univ f g hp) (by positivity)
+
+/-- Triangle inequality for differences in `Cslib.lpNorm`. -/
+theorem lpNorm_sub_le {p : ℝ} (hp : 1 ≤ p) (f g h : α → ℝ) :
+    lpNorm p (fun x => f x - h x) ≤
+      lpNorm p (fun x => f x - g x) + lpNorm p (fun x => g x - h x) := by
+  have heq : (fun x => f x - h x) = fun x => (f x - g x) + (g x - h x) :=
+    funext fun _ => by ring
+  rw [heq]
+  exact lpNorm_add_le hp _ _
+
+/-- **Minkowski's integral inequality** for finite averages: for `1 ≤ p` and a finite index set `s`,
+`lpNorm p (fun x => 𝔼 i ∈ s, F i x) ≤ 𝔼 i ∈ s, lpNorm p (F i)`. -/
+theorem lpNorm_expect_le {ι : Type*} {p : ℝ} (hp : 1 ≤ p) (s : Finset ι) (F : ι → α → ℝ) :
+    lpNorm p (fun x => 𝔼 i ∈ s, F i x) ≤ 𝔼 i ∈ s, lpNorm p (F i) := by
+  classical
+  have hp0 : 0 < p := zero_lt_one.trans_le hp
+  have hsum : ∀ t : Finset ι,
+      lpNorm p (fun x => ∑ i ∈ t, F i x) ≤ ∑ i ∈ t, lpNorm p (F i) := by
+    intro t
+    induction t using Finset.induction_on with
+    | empty => simp only [sum_empty, lpNorm_zero_fn hp0.ne', le_rfl]
+    | insert a t ha ih =>
+      simp only [sum_insert ha]
+      exact (lpNorm_add_le hp (F a) (fun x => ∑ i ∈ t, F i x)).trans (add_le_add le_rfl ih)
+  rcases s.eq_empty_or_nonempty with rfl | hs
+  · simp only [expect_empty, lpNorm_zero_fn hp0.ne', le_rfl]
+  simp only [Finset.expect_eq_sum_div_card, div_eq_inv_mul]
+  rw [lpNorm_const_mul hp0.ne', abs_of_nonneg (by positivity)]
+  exact mul_le_mul_of_nonneg_left (hsum s) (by positivity)
+
+/-- **Hölder averaging coupling**: for any nonempty `A ⊆ α` and `1 ≤ p`, the difference of averages
+on `A` of two functions is bounded by `(|α| / |A|) ^ (1 / p)` times the `L^p` norm of their
+difference. -/
+theorem abs_expect_sub_le_lpNorm_mul_rpow {A : Finset α} (hA : A.Nonempty) (g₁ g₂ : α → ℝ)
+    {p : ℝ} (hp : 1 ≤ p) :
+    |𝔼 a ∈ A, g₁ a - 𝔼 a ∈ A, g₂ a| ≤
+      ((Fintype.card α : ℝ) / (A.card : ℝ)) ^ (1 / p) * lpNorm p (fun y => g₁ y - g₂ y) := by
+  classical
+  have hA_pos : (0 : ℝ) < A.card := Nat.cast_pos.mpr hA.card_pos
+  have : Nonempty α := ⟨hA.choose⟩
+  have hα_pos : (0 : ℝ) < Fintype.card α := Nat.cast_pos.mpr Fintype.card_pos
+  rcases hp.eq_or_lt with rfl | hp_gt1
+  · rw [div_one, Real.rpow_one, lpNorm_one, ← Finset.expect_sub_distrib]
+    refine (Finset.abs_expect_le A _).trans ?_
+    rw [Finset.expect_eq_sum_div_card, Fintype.expect_eq_sum_div_card]
+    have hsum : ∑ a ∈ A, |g₁ a - g₂ a| ≤ ∑ y : α, |g₁ y - g₂ y| :=
+      sum_le_sum_of_subset_of_nonneg (subset_univ A) fun _ _ _ => abs_nonneg _
+    calc (∑ a ∈ A, |g₁ a - g₂ a|) / (A.card : ℝ)
+        ≤ (∑ y : α, |g₁ y - g₂ y|) / (A.card : ℝ) := div_le_div_of_nonneg_right hsum hA_pos.le
+      _ = (Fintype.card α : ℝ) / (A.card : ℝ) *
+            ((∑ y : α, |g₁ y - g₂ y|) / (Fintype.card α : ℝ)) := by
+          field_simp [hA_pos.ne', hα_pos.ne']
+  set r : ℝ := (Fintype.card α : ℝ) / (A.card : ℝ)
+  set ind : α → ℝ := (A : Set α).indicator 1
+  have hind (y : α) : ind y = if y ∈ A then (1 : ℝ) else 0 := by
+    simp only [ind, Set.indicator_apply, Pi.one_apply, mem_coe]
+  set μ : α → ℝ := fun y => r * ind y
+  have hrewrite : 𝔼 a ∈ A, g₁ a - 𝔼 a ∈ A, g₂ a = 𝔼 y : α, (g₁ y - g₂ y) * μ y := by
+    rw [← Finset.expect_sub_distrib, Finset.expect_eq_sum_div_card, Fintype.expect_eq_sum_div_card]
+    have hsum : ∑ y : α, (g₁ y - g₂ y) * μ y = r * ∑ a ∈ A, (g₁ a - g₂ a) := by
+      simp only [μ, hind, mul_ite, mul_one, mul_zero, sum_ite_mem, univ_inter]
+      rw [mul_sum]
+      exact sum_congr rfl fun _ _ => mul_comm _ _
+    rw [hsum]
+    dsimp only [r]
+    field_simp [hA_pos.ne', hα_pos.ne']
+  have hpq : p.HolderConjugate (Real.conjExponent p) := .conjExponent hp_gt1
+  set q := Real.conjExponent p
+  have hμ_norm : lpNorm q μ = r ^ (1 / p) := by
+    rw [lpNorm_const_mul hpq.symm.pos.ne', abs_of_nonneg (by positivity),
+      lpNorm_indicator_one hpq.symm.pos.ne']
+    have hind_avg : 𝔼 y : α, (A : Set α).indicator (1 : α → ℝ) y = r⁻¹ := by
+      have hboole := Fintype.expect_boole_mem (𝕜 := ℝ) A
+      rw [nnratCast_dens] at hboole
+      simpa only [r, inv_div, ← hind] using hboole
+    rw [hind_avg, Real.inv_rpow (by positivity), ← Real.rpow_neg (by positivity)]
+    conv_lhs => arg 1; rw [← Real.rpow_one r]
+    rw [← Real.rpow_add (by positivity : 0 < r)]
+    congr 1
+    have h1 : p⁻¹ + q⁻¹ = 1 := by simpa only [one_div, inv_one] using hpq.one_div_add_one_div
+    rw [one_div]
+    linarith only [h1]
+  have hhold : |𝔼 y : α, (g₁ y - g₂ y) * μ y| ≤ lpNorm p (fun y => g₁ y - g₂ y) * lpNorm q μ :=
+    (Finset.abs_expect_le Finset.univ _).trans <| by
+      simpa only [lpNorm, abs_mul, one_div] using
+        Fintype.expect_mul_le_rpow_mul_rpow (fun y => abs_nonneg (g₁ y - g₂ y))
+          (fun y => abs_nonneg (μ y)) hpq
+  rw [hrewrite, mul_comm]
+  exact hhold.trans_eq (by rw [hμ_norm])
 
 end Cslib
