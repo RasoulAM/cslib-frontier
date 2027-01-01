@@ -58,6 +58,7 @@ open Circuits Circuits.Boolean.Layered Turing.MultiTapeTM
 public section
 
 /-- A prediction query. Malformed wiring and out-of-range outputs are representable. -/
+@[ext]
 structure NANDPredictionInstance where
   /-- Cell values at time zero. -/
   initial : List Bool
