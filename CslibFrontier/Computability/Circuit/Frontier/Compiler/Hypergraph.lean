@@ -851,6 +851,15 @@ theorem eventually_44792_lt_three_mul_innerSize_nondeterministic
   eventually_lt_nondet_inner_of_le_coeff cert_r4_sheppard (by norm_num)
     (by norm_num [hyperCoeff]) (by norm_num) hSK hε
 
+-- One threshold works for every witness count, including zero, with unary gates free.
+private example (hSK : DenseRectangleFree S K) :
+    ∀ᶠ n in atTop, ∀ (k : ℕ) (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
+      (c : Circuit σ (n + k) 1), c.FanInAtMost 4 → c.NondeterministicDecides I Acc (S n) →
+        (4 : ℝ) * n < 3 * c.multiarySize := by
+  simpa only [show (44792 / 10000 : ℝ) - 4792 / 10000 = 4 by norm_num] using
+    eventually_44792_lt_three_mul_multiarySize_nondeterministic.{u, v} hSK
+      (show (0 : ℝ) < 4792 / 10000 by norm_num)
+
 /-- **Unconditional average-case bound for fan-in at most `4` (`44792 / 10000`).** -/
 theorem eventually_agreement_le_44792_three_mul_multiarySize {ε : ℝ} (hε : 0 < ε) :
     ∃ γ > 0, ∀ (U : Type u) [Finite U] [Nontrivial U] (S : ∀ n, Set (Fin n → U))

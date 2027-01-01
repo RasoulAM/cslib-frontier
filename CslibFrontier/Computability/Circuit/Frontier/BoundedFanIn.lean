@@ -37,18 +37,24 @@ maximum degree `r + 1`. Two families of Gaussian vertex-score layouts instantiat
   * **`r = 3` (`d = 4`)**: `layoutBound_four_one_third` gives `LayoutBound 4 (1 / 3)`.
     It yields `2 s > (4 - ε) N` for totally regular linear maps;
   * **`r = 4` (`d = 5`)**: `LayoutBound 5 ((5 / 3) arccos (4 / 5) / π)`
-    (`layoutBound_five_weighted`) gives `3 s > (1 + 3π / (5 arccos (4 / 5)) - ε) n` (`≥ 3.929 n`,
-    up from `≈ 3.278 n`);
+    (`layoutBound_five_weighted`) gives `3 s > (1 + 3π / (5 arccos (4 / 5)) - ε) N`
+    for totally regular linear maps;
   * **`r = 5` (`d = 6`)**: `LayoutBound 6 ((3 / 2) arccos (√5 / 3) / π)`
     (`layoutBound_six_weighted`) gives `4 s > (1 + 2π / (3 arccos (√5 / 3)) - ε) n` (`≥ 3.87 n`,
     up from `≈ 3.153 n`).
 
-For fan-in-three decision problems, import
-`CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph`.
-Its `Hypergraph.eventually_44199_lt_two_mul_multiarySize` and
-`Hypergraph.eventually_44199_lt_two_mul_multiarySize_nondeterministic` give
-`2 s > (4.4199 - ε) n` under the same density and rectangle hypotheses.
-Taking `ε = 4199 / 10000` gives `s > 2 n`, also for `innerSize`.
+For decision problems with fan-in three or four, import
+`CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph`. Under the same density and
+rectangle hypotheses, the following bounds count only multiary gates and hold uniformly in
+the number of witness inputs:
+
+* `Hypergraph.eventually_44199_lt_two_mul_multiarySize_nondeterministic` gives
+  `2 s > (4.4199 - ε) n`. Taking `ε = 4199 / 10000` gives `s > 2 n`.
+* `Hypergraph.eventually_44792_lt_three_mul_multiarySize_nondeterministic` gives
+  `3 s > (4.4792 - ε) n`. Taking `ε = 4792 / 10000` gives `3 s > 4 n`.
+
+For deterministic circuits use `Hypergraph.eventually_44199_lt_two_mul_multiarySize` and
+`Hypergraph.eventually_44792_lt_three_mul_multiarySize`. Each bound also holds for `innerSize`.
 
 ## Main results
 
@@ -56,19 +62,17 @@ Taking `ε = 4199 / 10000` gives `s > 2 n`, also for `innerSize`.
   `Cslib.Circuits.Frontier.eventually_degreeCoefficient_lt_mul_innerSize`: uniform-kernel bound for
   fan-in at most `r`.
 * `Cslib.Circuits.Frontier.Gaussian.degreeCoefficient_four`: `A_4 = 2/5`.
-* `Cslib.Circuits.Frontier.eventually_weightedFive_lt_three_mul_multiarySize`,
-  `Cslib.Circuits.Frontier.eventually_weightedFive_lt_three_mul_innerSize`,
-  `Cslib.Circuits.Frontier.eventually_3929_div_1000_lt_three_mul_multiarySize`,
-  `Cslib.Circuits.Frontier.eventually_3929_div_1000_lt_three_mul_innerSize`: upgraded `r = 4`
-  bounds (`3 s > (3.929 - ε) n`).
+* `Cslib.Circuits.Frontier.eventually_weightedFive_lt_three_mul_innerSize_of_isTotallyRegular`:
+  fan-in-four linear-map bound. Use `WeightedKernel.fiveCircuitCoefficient_ge_3929` to
+  round its coefficient down to `3929 / 1000`.
 * `Cslib.Circuits.Frontier.eventually_weightedSix_lt_four_mul_multiarySize`,
   `Cslib.Circuits.Frontier.eventually_weightedSix_lt_four_mul_innerSize`,
   `Cslib.Circuits.Frontier.eventually_387_div_100_lt_four_mul_multiarySize`,
   `Cslib.Circuits.Frontier.eventually_387_div_100_lt_four_mul_innerSize`: upgraded `r = 5` bounds
   (`4 s > (3.87 - ε) n`).
 * `Cslib.Circuits.Frontier.eventually_four_sub_mul_lt_two_mul_innerSize_of_isTotallyRegular`:
-  linear-map bound for fan-in three. For fan-in four and five there are both
-  `*_of_nondeterministicDecides` and `*_of_isTotallyRegular` bounds.
+  linear-map bound for fan-in three. The fan-in-four and fan-in-five linear-map bounds use
+  the degree-weighted kernel. The fan-in-five decision bound also allows arbitrary witnesses.
 -/
 
 public section
@@ -148,56 +152,7 @@ private theorem eventually_lt_mul_multiarySize_of_le {r : ℕ} {c₁ c₂ ε k :
   exact (mul_le_mul_of_nonneg_right (sub_le_sub_right hc ε) (Nat.cast_nonneg n)).trans_lt
     (hn σ I Acc c hfan hdec)
 
-/-! ### Degree-weighted walk-kernel bounds for decision problems (`r = 4, 5`) -/
-
-/-- **Upgraded fan-in-four frontier lower bound (`3 s > (1 + 3π / (5 arccos (4 / 5)) - ε) n`),
-charging only multiary gates.** -/
-theorem eventually_weightedFive_lt_three_mul_multiarySize
-    (hSK : DenseRectangleFree S K) {ε : ℝ} (hε : 0 < ε) :
-    ∀ᶠ n in atTop, ∀ (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
-      (c : Circuit σ n 1), c.FanInAtMost 4 → c.Decides I Acc (S n) →
-        (1 + 3 * π / (5 * arccos (4 / 5)) - ε) * n < 3 * c.multiarySize := by
-  have h := eventually_lt_mul_multiarySize.{u, v} (r := 4) (by norm_num)
-    WeightedKernel.fiveCoefficient_pos layoutBound_five_weighted hSK hε
-  rwa [WeightedKernel.one_add_inv_fiveCoefficient, show ((4 : ℕ) : ℝ) - 1 = 3 by norm_num] at h
-
-/-- **Upgraded fan-in-four frontier lower bound (`3 s > (1 + 3π / (5 arccos (4 / 5)) - ε) n`).** -/
-theorem eventually_weightedFive_lt_three_mul_innerSize
-    (hSK : DenseRectangleFree S K) {ε : ℝ} (hε : 0 < ε) :
-    ∀ᶠ n in atTop, ∀ (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
-      (c : Circuit σ n 1), c.FanInAtMost 4 → c.Decides I Acc (S n) →
-        (1 + 3 * π / (5 * arccos (4 / 5)) - ε) * n < 3 * c.innerSize :=
-  eventually_lt_mul_innerSize_of_multiarySize (by positivity)
-    (eventually_weightedFive_lt_three_mul_multiarySize.{u, v} hSK hε)
-
-/-- **Rational fan-in-four frontier lower bound (`3 s > (3.929 - ε) n`), charging only multiary
-gates.** -/
-theorem eventually_3929_div_1000_lt_three_mul_multiarySize
-    (hSK : DenseRectangleFree S K) {ε : ℝ} (hε : 0 < ε) :
-    ∀ᶠ n in atTop, ∀ (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
-      (c : Circuit σ n 1), c.FanInAtMost 4 → c.Decides I Acc (S n) →
-        (3929 / 1000 - ε) * n < 3 * c.multiarySize :=
-  eventually_lt_mul_multiarySize_of_le WeightedKernel.fiveCircuitCoefficient_ge_3929
-    (eventually_weightedFive_lt_three_mul_multiarySize.{u, v} hSK hε)
-
-/-- **Rational fan-in-four frontier lower bound (`3 s > (3.929 - ε) n`).** -/
-theorem eventually_3929_div_1000_lt_three_mul_innerSize
-    (hSK : DenseRectangleFree S K) {ε : ℝ} (hε : 0 < ε) :
-    ∀ᶠ n in atTop, ∀ (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
-      (c : Circuit σ n 1), c.FanInAtMost 4 → c.Decides I Acc (S n) →
-        (3929 / 1000 - ε) * n < 3 * c.innerSize :=
-  eventually_lt_mul_innerSize_of_multiarySize (by positivity)
-    (eventually_3929_div_1000_lt_three_mul_multiarySize.{u, v} hSK hε)
-
-/-- **Nondeterministic fan-in-four frontier lower bound.** -/
-theorem eventually_weightedFive_lt_three_mul_innerSize_of_nondeterministicDecides
-    (hSK : DenseRectangleFree S K) {ε : ℝ} (hε : 0 < ε) :
-    ∀ᶠ n in atTop, ∀ (k : ℕ) (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
-      (c : Circuit σ (n + k) 1), c.FanInAtMost 4 → c.NondeterministicDecides I Acc (S n) →
-        (1 + 3 * π / (5 * arccos (4 / 5)) - ε) * n < 3 * c.innerSize := by
-  have h := eventually_lt_mul_innerSize_of_nondeterministicDecides.{u, v} (r := 4) (by norm_num)
-    WeightedKernel.fiveCoefficient_pos layoutBound_five_weighted hSK hε
-  rwa [WeightedKernel.one_add_inv_fiveCoefficient, show ((4 : ℕ) : ℝ) - 1 = 3 by norm_num] at h
+/-! ### Degree-weighted walk-kernel bounds for fan-in-five decision problems -/
 
 /-- **Upgraded fan-in-five frontier lower bound (`4 s > (1 + 2π / (3 arccos (√5 / 3)) - ε) n`),
 charging only multiary gates.** -/
