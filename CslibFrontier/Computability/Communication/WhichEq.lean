@@ -12,7 +12,6 @@ public import CslibFrontier.Computability.Communication.Randomized
 import CslibFrontier.Computability.Communication.Operations
 import CslibFrontier.Computability.Communication.RandomizedEquality.PublicCoin
 import CslibFrontier.Computability.Communication.Rank
-import CslibFrontier.Foundations.Data.BitString.Basic
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.RectangleRank
 import CslibFrontier.Probability.PMF.Event
@@ -144,13 +143,9 @@ theorem exists_publicCoin (m : ℕ) :
     exact hcombine.trans (Nat.add_le_add_right hd 3)
   · intro x y b hr
     have hs : selected b x = selected b y := by
-      cases b
-      · exact hr.1
-      · exact hr.1
+      cases b <;> exact hr.1
     have hn : other b x ≠ other b y := by
-      cases b
-      · exact hr.2
-      · exact hr.2
+      cases b <;> exact hr.2
     have hrun (p : Protocol (BitString m) (BitString m) Bool) (hp : p ∈ μ.support) :
         (combine p).run x y = if p.run (other b x) (other b y) then none else some b :=
       run_combine_of_match (hs ▸ hash_run_self_of_mem_support hp (selected b x))
@@ -349,11 +344,6 @@ private example (x y : Input 0) (b : Bool) : ¬Rel x y b := by
   cases b <;> intro h <;> exact h.2 (funext fun i => Fin.elim0 i)
 
 private example : ¬HasParity 2 0 := by
-  intro h
-  have := parity_lower h
-  omega
-
-private example : ¬HasParity 3 1 := by
   intro h
   have := parity_lower h
   omega

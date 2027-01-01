@@ -11,9 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Boolean.ReadOnce
 public import CslibFrontier.Computability.QueryComplexity.Randomized.ZeroError
 import CslibFrontier.Computability.DecisionTree.Composition
-import Mathlib.Data.Finset.Piecewise
-import Mathlib.Geometry.Convex.ConvexSpace.Module
-import Mathlib.Order.Interval.Set.ProjIcc
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
