@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Communication.Nondeterministic.PartitionCover
 public import CslibFrontier.Computability.Communication.Protocol
-import Mathlib.Data.Fintype.Sum
 import CslibFrontier.Computability.Communication.Protocol.Depth
 
 /-!
@@ -18,15 +17,17 @@ import CslibFrontier.Computability.Communication.Protocol.Depth
 
 Every deterministic two-party communication protocol of depth `d ≥ 1` computing a Boolean function
 `f : X → Y → Bool` induces a 1-partition of `f⁻¹(true)` into at most `2 ^ (d - 1)` pairwise
-disjoint 1-monochromatic rectangles, because any internal node at depth `d - 1` whose two leaves
-both output `true` can be collapsed into a single 1-monochromatic rectangle
-(`Protocol.partitionCoverNumberFun_le_two_pow_pred`,
+disjoint 1-monochromatic rectangles. Stop each path after `d - 1` bits or at an earlier leaf.
+Within the rectangle reaching each stopping point, the remaining output depends on at most
+one input (`Protocol.run_eq_left_or_right_of_depth_le_one`). Its true entries therefore form
+a single rectangle, possibly empty (`Protocol.partitionCoverNumberFun_le_two_pow_pred`,
 `ecomplexityFun_le_succ_imp_partitionCoverNumberFun_le`).
 
-When `f` additionally has an all-zero row `x₀` and an all-zero column `y₀`, the subtree at depth
-`d - 1` reached by `(x₀, y₀)` is identically `false`, sharpening the bound by one to
+When `f` additionally has an all-zero row `x₀` and an all-zero column `y₀`, the rectangle
+reached by `(x₀, y₀)` contains no true entries. The zero column rules them out when only
+Alice's input matters, and the zero row does the same for Bob. This sharpens the bound to
 `2 ^ (d - 1) - 1` (`Protocol.partitionCoverNumberFun_le_two_pow_pred_sub_one_of_zeroRowCol`,
-`ecomplexityFun_le_succ_imp_partitionCoverNumberFun_le_sub_one`). This sharp one-rectangle gap is
+`ecomplexityFun_le_succ_imp_partitionCoverNumberFun_le_sub_one`). This one-rectangle gap is
 the key bridge from 1-partition hardness to exact deterministic communication complexity hardness
 in [HiraharaIlangoLoff2025].
 
@@ -72,18 +73,6 @@ private theorem isPartitionCoverFun_empty {f : X → Y → Bool} {A : Set X} {B 
     (hf : ∀ x ∈ A, ∀ y ∈ B, f x y = false) :
     IsPartitionCover true (fun x y b => f x y = b) A B (Fin.elim0 : Fin 0 → Set X × Set Y) :=
   ⟨fun w => w.elim0, fun x hx y hy hne => absurd (hf x hx y hy) hne⟩
-
-private theorem isPartitionCoverFun_single {f : X → Y → Bool} {A : Set X} {B : Set Y}
-    {P : Set X} {Q : Set Y}
-    (h1 : ∀ x ∈ A, x ∈ P → ∀ y ∈ B, y ∈ Q → f x y = true)
-    (hcov : ∀ x ∈ A, ∀ y ∈ B, f x y = true → x ∈ P ∧ y ∈ Q) :
-    IsPartitionCover true (fun x y b => f x y = b) A B (fun _ : Fin 1 => (P, Q)) := by
-  refine ⟨fun _ x hx hxP y hy hyQ => h1 x hx hxP y hy hyQ, fun x hx y hy hne => ?_⟩
-  have htrue : f x y = true := by
-    cases h : f x y
-    · exact absurd h hne
-    · rfl
-  exact ⟨0, hcov x hx y hy htrue, fun w _ => Subsingleton.elim w 0⟩
 
 private theorem isPartitionCoverFun_congr {f g : X → Y → Bool} {A : Set X} {B : Set Y}
     {κ : Type*} {C : κ → Set X × Set Y}
@@ -139,29 +128,13 @@ private theorem partitionCoverNumberFun_run_swap {p : Protocol X Y Bool} {A : Se
   rw [partitionCoverNumberFun_congr_on (fun y _ x _ => p.run_swap x y),
     partitionCoverNumberFun_swap]
 
-private theorem partitionCoverNumberFun_alice_one {send : X → Bool} {b₀ b₁ : Bool}
-    {A : Set X} {B : Set Y} :
-    partitionCoverNumberFun true
-      (Protocol.alice send (Protocol.output b₀) (Protocol.output b₁)).run A B ≤ ((1 : ℕ) : ℕ∞) := by
-  cases b₀ <;> cases b₁
-  · exact (isPartitionCoverFun_empty (A := A) (B := B) (fun x _ _ _ => by
-      simp only [Protocol.run_alice, Protocol.run_output]
-      cases send x <;> rfl)).partitionCoverNumber_le.trans (by simp)
-  · exact (isPartitionCoverFun_single (A := A) (B := B)
-      (P := {x | send x = true}) (Q := Set.univ)
-      (fun x _ hx _ _ _ => by have hxs : send x = true := hx; simp [Protocol.run_alice, hxs])
-      (fun x _ _ _ h => ⟨by change send x = true; cases hs : send x <;> simp [hs] at h ⊢,
-        trivial⟩)).partitionCoverNumber_le.trans (by simp)
-  · exact (isPartitionCoverFun_single (A := A) (B := B)
-      (P := {x | send x = false}) (Q := Set.univ)
-      (fun x _ hx _ _ _ => by have hxs : send x = false := hx; simp [Protocol.run_alice, hxs])
-      (fun x _ _ _ h => ⟨by change send x = false; cases hs : send x <;> simp [hs] at h ⊢,
-        trivial⟩)).partitionCoverNumber_le.trans (by simp)
-  · exact (isPartitionCoverFun_single (A := A) (B := B) (P := Set.univ) (Q := Set.univ)
-      (fun x _ _ _ _ _ => by
-        simp only [Protocol.run_alice, Protocol.run_output]
-        cases send x <;> rfl)
-      (fun _ _ _ _ _ => ⟨trivial, trivial⟩)).partitionCoverNumber_le.trans (by simp)
+private theorem partitionCoverNumberFun_left_le_one (f : X → Bool) (A : Set X) (B : Set Y) :
+    partitionCoverNumberFun true (fun x _ => f x) A B ≤ ((1 : ℕ) : ℕ∞) := by
+  have h : IsPartitionCover true (fun x _ b => f x = b) A B
+      (fun _ : Fin 1 => ({x | f x = true}, Set.univ)) := by
+    refine ⟨fun _ _ _ hx _ _ _ => hx, fun _ _ _ _ hne => ?_⟩
+    exact ⟨0, ⟨Bool.eq_true_of_not_eq_false hne, trivial⟩, fun w _ => Subsingleton.elim w 0⟩
+  exact h.partitionCoverNumber_le.trans_eq (by rw [Fintype.card_fin])
 
 private theorem partitionCoverNumberFun_alice_branch_congr {send : X → Bool}
     {p₀ p₁ : Protocol X Y Bool} {A : Set X} {B : Set Y} (b : Bool) :
@@ -190,53 +163,6 @@ section ProtocolBounds
 
 variable {X Y : Type*}
 
-private theorem partitionCoverNumberFun_output_le {b : Bool} {A : Set X} {B : Set Y} {k : ℕ}
-    (hk : 1 ≤ k) :
-    partitionCoverNumberFun true (Protocol.output b : Protocol X Y Bool).run A B ≤ (k : ℕ∞) := by
-  cases b
-  · exact (isPartitionCoverFun_empty (A := A) (B := B)
-      (fun _ _ _ _ => rfl)).partitionCoverNumber_le.trans (by simp)
-  · exact (isPartitionCoverFun_single (A := A) (B := B) (P := Set.univ) (Q := Set.univ)
-      (fun _ _ _ _ _ _ => rfl)
-      (fun _ _ _ _ _ => ⟨trivial, trivial⟩)).partitionCoverNumber_le.trans
-      (by simpa [Fintype.card_fin] using (Nat.cast_le (α := ℕ∞)).2 hk)
-
-private theorem run_eq_false_of_depth_le_one_zeroRowCol {p : Protocol X Y Bool}
-    {A : Set X} {B : Set Y} {x₀ : X} {y₀ : Y} (hy₀ : y₀ ∈ B)
-    (hrow : ∀ y ∈ B, p.run x₀ y = false) (hcol : ∀ x ∈ A, p.run x y₀ = false)
-    (hp : p.depth ≤ 1) : ∀ x ∈ A, ∀ y ∈ B, p.run x y = false := by
-  cases p with
-  | output b =>
-    intro _ _ _ _
-    exact hrow y₀ hy₀
-  | alice send p₀ p₁ =>
-    simp only [Protocol.depth_alice] at hp
-    obtain ⟨b₀, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp
-      (show p₀.depth = 0 by omega)
-    obtain ⟨b₁, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp
-      (show p₁.depth = 0 by omega)
-    intro x hx _ _
-    simpa [Protocol.run_alice, Protocol.run_output] using hcol x hx
-  | bob send p₀ p₁ =>
-    simp only [Protocol.depth_bob] at hp
-    obtain ⟨b₀, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp
-      (show p₀.depth = 0 by omega)
-    obtain ⟨b₁, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp
-      (show p₁.depth = 0 by omega)
-    intro _ _ y hy
-    simpa [Protocol.run_bob, Protocol.run_output] using hrow y hy
-
-private theorem partitionCoverNumberFun_alice_depth_one {send : X → Bool}
-    {p₀ p₁ : Protocol X Y Bool} {A : Set X} {B : Set Y}
-    (hp : (Protocol.alice send p₀ p₁).depth ≤ 1) :
-    partitionCoverNumberFun true (Protocol.alice send p₀ p₁).run A B ≤ ((1 : ℕ) : ℕ∞) := by
-  simp only [Protocol.depth_alice] at hp
-  obtain ⟨b₀, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp
-    (show p₀.depth = 0 by omega)
-  obtain ⟨b₁, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp
-    (show p₁.depth = 0 by omega)
-  exact partitionCoverNumberFun_alice_one
-
 private theorem partitionCoverNumberFun_alice_step_pow {d : ℕ} {send : X → Bool}
     {p₀ p₁ : Protocol X Y Bool} {A : Set X} {B : Set Y}
     (h₀ : partitionCoverNumberFun true p₀.run (A ∩ {x | send x = false}) B ≤ ((2 ^ d : ℕ) : ℕ∞))
@@ -255,16 +181,17 @@ theorem Protocol.partitionCoverNumberFun_le_two_pow_pred :
       partitionCoverNumberFun true p.run A B ≤ ((2 ^ (d - 1) : ℕ) : ℕ∞)
   | 0, hd, _, _, _, _ => by omega
   | 1, _, p, A, B, hp => by
-    cases p with
-    | output b => exact partitionCoverNumberFun_output_le le_rfl
-    | alice send p₀ p₁ => exact partitionCoverNumberFun_alice_depth_one hp
-    | bob send p₀ p₁ =>
-      rw [← partitionCoverNumberFun_run_swap]
-      exact partitionCoverNumberFun_alice_depth_one (by simpa using hp)
+    rcases Protocol.run_eq_left_or_right_of_depth_le_one hp with ⟨f, hf⟩ | ⟨g, hg⟩
+    · rw [hf]
+      exact partitionCoverNumberFun_left_le_one f A B
+    · rw [hg]
+      exact (partitionCoverNumberFun_swap_le (f := fun y _ => g y)).trans
+        (partitionCoverNumberFun_left_le_one g B A)
   | d + 2, _, p, A, B, hp => by
     cases p with
     | output b =>
-      exact partitionCoverNumberFun_output_le (Nat.one_le_pow _ _ (by omega))
+      exact (partitionCoverNumberFun_left_le_one (fun _ => b) A B).trans
+        (Nat.cast_le.2 (Nat.one_le_pow _ _ (by omega)))
     | alice send p₀ p₁ =>
       simp only [Protocol.depth_alice] at hp
       exact partitionCoverNumberFun_alice_step_pow
@@ -341,10 +268,13 @@ theorem Protocol.partitionCoverNumberFun_le_two_pow_pred_sub_one_of_zeroRowCol :
       p.depth ≤ d →
       partitionCoverNumberFun true p.run A B ≤ ((2 ^ (d - 1) - 1 : ℕ) : ℕ∞)
   | 0, hd, _, _, _, _, _, _, _, _, _, _ => by omega
-  | 1, _, p, A, B, _, _, _, hy₀, hrow, hcol, hp =>
-    (isPartitionCoverFun_empty
-      (run_eq_false_of_depth_le_one_zeroRowCol hy₀ hrow hcol hp)).partitionCoverNumber_le.trans
-      (by simp)
+  | 1, _, p, A, B, _, _, _, _, hrow, hcol, hp => by
+    have hfalse : ∀ x ∈ A, ∀ y ∈ B, p.run x y = false := by
+      intro x hx y hy
+      rcases Protocol.run_eq_left_or_right_of_depth_le_one hp with ⟨_, hf⟩ | ⟨_, hg⟩
+      · simpa only [hf] using hcol x hx
+      · simpa only [hg] using hrow y hy
+    exact (isPartitionCoverFun_empty hfalse).partitionCoverNumber_le.trans (by simp)
   | d + 2, _, p, A, B, x₀, y₀, hx₀, hy₀, hrow, hcol, hp => by
     cases p with
     | output b =>

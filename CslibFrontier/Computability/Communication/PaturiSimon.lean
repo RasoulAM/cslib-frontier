@@ -123,11 +123,20 @@ private theorem rank_sum_mul_comp_run_le {S T : Type*} [Fintype S] [Fintype T] [
     (wA : X → S → ℝ) (wB : Y → T → ℝ) (g : Z → ℝ) :
     (Matrix.of fun x y => ∑ s, ∑ t, wA x s * (wB y t * g (p.run (α x s) (β y t)))).rank ≤
       2 ^ (p.depth - 1) := by
-  have rank_le (F : X → Y → S → T → ℝ) (u : X → S → ℝ) (v : Y → T → ℝ) {k : ℕ}
-      (h : ∀ x y s t, F x y s t = u x s * v y t) :
-      (Matrix.of fun x y => ∑ s, ∑ t, F x y s t).rank ≤ 2 ^ k := by
-    simp only [h, ← sum_mul_sum]
-    exact (Matrix.rank_vecMulVec_le (fun x => ∑ s, u x s) fun y => ∑ t, v y t).trans
+  have rank_one (q : Protocol X' Y' Z) (hq : q.depth ≤ 1) (u : X → S → ℝ) (v : Y → T → ℝ) :
+      (Matrix.of fun x y => ∑ s, ∑ t, u x s * (v y t * g (q.run (α x s) (β y t)))).rank ≤
+        2 ^ (q.depth - 1) := by
+    -- Absorb the output into the weight on the sender's side.
+    obtain ⟨a, b, hab⟩ : ∃ (a : X → S → ℝ) (b : Y → T → ℝ), ∀ x y s t,
+        u x s * (v y t * g (q.run (α x s) (β y t))) = a x s * b y t := by
+      rcases run_eq_left_or_right_of_depth_le_one hq with ⟨f, hf⟩ | ⟨f, hf⟩
+      · rw [hf]
+        exact ⟨fun x s => u x s * g (f (α x s)), v, fun x y s t => by
+          rw [mul_comm (v y t), mul_assoc]⟩
+      · rw [hf]
+        exact ⟨u, fun y t => v y t * g (f (β y t)), fun _ _ _ _ => rfl⟩
+    simp only [hab, ← sum_mul_sum]
+    exact (Matrix.rank_vecMulVec_le (fun x => ∑ s, a x s) fun y => ∑ t, b y t).trans
       Nat.one_le_two_pow
   have rank_split {d₀ d₁ : ℕ} (M A B : Matrix X Y ℝ) (hd : max d₀ d₁ ≠ 0)
       (hadd : M = A + B) (h₀ : A.rank ≤ 2 ^ (d₀ - 1)) (h₁ : B.rank ≤ 2 ^ (d₁ - 1)) :
@@ -137,14 +146,10 @@ private theorem rank_sum_mul_comp_run_le {S T : Type*} [Fintype S] [Fintype T] [
         congr 1
         omega))
   induction p generalizing wA wB with
-  | output z => exact rank_le _ wA (fun y t => wB y t * g z) fun _ _ _ _ => rfl
+  | output z => exact rank_one _ (by simp) wA wB
   | alice send p₀ p₁ ih₀ ih₁ =>
     by_cases hd : max p₀.depth p₁.depth = 0
-    · obtain ⟨z₀, rfl⟩ := depth_eq_zero_iff_exists_output.mp (by omega : p₀.depth = 0)
-      obtain ⟨z₁, rfl⟩ := depth_eq_zero_iff_exists_output.mp (by omega : p₁.depth = 0)
-      exact rank_le _ (fun x s => wA x s * g (cond (send (α x s)) z₁ z₀)) wB fun _ _ _ _ => by
-        simp only [run_alice, run_output]
-        ring
+    · exact rank_one _ (by simp [hd]) wA wB
     · rw [depth_alice]
       refine rank_split _ _ _ hd ?_ (ih₀ (fun x s => if send (α x s) then 0 else wA x s) wB)
         (ih₁ (fun x s => if send (α x s) then wA x s else 0) wB)
@@ -154,9 +159,7 @@ private theorem rank_sum_mul_comp_run_le {S T : Type*} [Fintype S] [Fintype T] [
         cases h : send (α x s) <;> simp [h]
   | bob send p₀ p₁ ih₀ ih₁ =>
     by_cases hd : max p₀.depth p₁.depth = 0
-    · obtain ⟨z₀, rfl⟩ := depth_eq_zero_iff_exists_output.mp (by omega : p₀.depth = 0)
-      obtain ⟨z₁, rfl⟩ := depth_eq_zero_iff_exists_output.mp (by omega : p₁.depth = 0)
-      exact rank_le _ wA (fun y t => wB y t * g (cond (send (β y t)) z₁ z₀)) fun _ _ _ _ => rfl
+    · exact rank_one _ (by simp [hd]) wA wB
     · rw [depth_bob]
       refine rank_split _ _ _ hd ?_ (ih₀ wA (fun y t => if send (β y t) then 0 else wB y t))
         (ih₁ wA (fun y t => if send (β y t) then wB y t else 0))
@@ -479,17 +482,12 @@ private theorem not_alice_solvesUnbounded_equality_fin_three {a b : ℕ}
       (∃ g : Fin 3 → ℝ, ∀ x s y, ∑ t, BitString.signVal (q.run (x, s) (y, t)) = g y) ∨
       (∃ h : Fin 3 → BitString a → ℝ,
         ∀ x s y, ∑ t, BitString.signVal (q.run (x, s) (y, t)) = h x s) := by
-    rcases q with z | ⟨sA, q₀, q₁⟩ | ⟨sB, q₀, q₁⟩
-    · exact Or.inl ⟨fun _ => ∑ _t : BitString b, BitString.signVal z, fun _ _ _ => rfl⟩
-    · simp only [Protocol.depth_alice] at hq
-      obtain ⟨z₀, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp (by omega : q₀.depth = 0)
-      obtain ⟨z₁, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp (by omega : q₁.depth = 0)
-      exact Or.inr ⟨fun x s => ∑ _t : BitString b, BitString.signVal (cond (sA (x, s)) z₁ z₀),
+    rcases Protocol.run_eq_left_or_right_of_depth_le_one hq with ⟨f, hf⟩ | ⟨g, hg⟩
+    · rw [hf]
+      exact Or.inr ⟨fun x s => ∑ _t : BitString b, BitString.signVal (f (x, s)),
         fun _ _ _ => rfl⟩
-    · simp only [Protocol.depth_bob] at hq
-      obtain ⟨z₀, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp (by omega : q₀.depth = 0)
-      obtain ⟨z₁, rfl⟩ := Protocol.depth_eq_zero_iff_exists_output.mp (by omega : q₁.depth = 0)
-      exact Or.inl ⟨fun y => ∑ t : BitString b, BitString.signVal (cond (sB (y, t)) z₁ z₀),
+    · rw [hg]
+      exact Or.inl ⟨fun y => ∑ t : BitString b, BitString.signVal (g (y, t)),
         fun _ _ _ => rfl⟩
   have hV (x y : Fin 3) : V x y =
       (∑ s with send (x, s) = false, ∑ t, BitString.signVal (p₀.run (x, s) (y, t))) +
