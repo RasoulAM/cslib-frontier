@@ -56,14 +56,18 @@ deferred to follow-up layers so game and timeout constructors can be reconciled 
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.TypedPush.extBounded_of_total`: every total-call bound on a
+  `ProbOracleComp` implies the same external-query bound.
 * `Cslib.Crypto.Protocols.UC.TypedPush.ucPullBridgeFuel_mono`: monotonicity of
   `ucPullBridgeFuel` in both the environment and adversary external-query bounds.
 * `Cslib.Crypto.Protocols.UC.TypedPush.isBounded_ucProtoComp`,
   `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_ucEnvComp_handle`,
   `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_ucAdvComp_handle`,
   `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_step_ucTypedPushSystem`,
-  `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_run_ucTypedPushSystem`: component-level and
-  single-step preservation, plus reachable-run sampling budget for `ucTypedPushSystem`.
+  `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_run_ucTypedPushSystem`,
+  `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_run_ucTypedPushSystem_of_inv`: component-level
+  and single-step preservation, plus reachable-run and invariant-guarded sampling budgets for
+  `ucTypedPushSystem`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_ucTypedPushSystem_none_eq_zero`: zero timeout
   probability once `fuel` meets the sufficient scheduler budget `ucPullBridgeFuel bZ tA`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.le_of_isQueryBounded_sampleList`,
@@ -83,6 +87,12 @@ public section
 namespace Cslib.Crypto.Protocols.UC.TypedPush
 
 section Budgets
+
+/-- Every total-call bound on a `ProbOracleComp` implies the same external-query bound (private
+coin draws are uncharged by `ProbOracleComp.IsQueryBounded`). -/
+theorem extBounded_of_total {ι α : Type} {spec : ι → Type} {p : ProbOracleComp spec α}
+    {t : ℕ} (h : OracleComp.IsQueryBounded p t) : ProbOracleComp.IsQueryBounded p t :=
+  h.of_le fun q => by cases q <;> simp
 
 /-- Sufficient scheduler step budget `2 * bZ * (tA + 1) + 1` guaranteeing zero timeout probability
 in `eval_run_ucTypedPushSystem` when the environment makes at most `bZ` external queries and each
@@ -330,6 +340,182 @@ theorem isQueryBounded_run_ucTypedPushSystem {n : ℕ} {In Out NetQ NetR AdvQ Ad
   supp_cases hst₀ with ⟨sA, _, sP, _, rfl⟩
   exact ⟨fun _ h => (EnvDelivery.start.inj (ActiveToken.env.inj h)).symm,
     fun _ _ h => (by cases h), fun _ h => (by cases h)⟩
+
+section InvariantBudgets
+
+variable {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+  {π : UC.Protocol n In Out NetQ NetR} {A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR}
+  {C : Finset (Fin n)} {Z : UC.Environment n In Out AdvQ AdvR} {κ tP tA tZ : ℕ} {z : List Bool}
+
+private theorem isQueryBounded_ucAdvComp_handle_of_inv {R : UC.RoutedNetR Out NetR → Prop}
+    {AdvInv : ProbOracleComp (UC.netSpec (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
+      (AdvR × (A κ C).State) → Prop}
+    (hAHandle : ∀ q sA, AdvInv (((A κ C).handle q).run sA))
+    (hAdv : ∀ prog, AdvInv prog → (UC.advance prog).IsQueryBounded tA ∧
+      ∀ cs ∈ (UC.advance prog).eval.support, ∀ rq cont, cs = .wait rq cont →
+        ∀ rr, R rr → AdvInv (cont rr))
+    (inp : PortInput (ucAdvSig n In Out NetQ NetR AdvQ AdvR))
+    (sA : UCAdvState n In Out NetQ NetR AdvR (A κ C).State)
+    (hR : ∀ rr, inp = ⟨.netReply, rr⟩ → R rr)
+    (hsA : ∀ cont, sA = .waiting cont → ∀ rr, R rr → AdvInv (cont rr)) :
+    ((ucAdvComp A κ C).handle inp sA).IsQueryBounded tA ∧
+      ∀ y ∈ ((ucAdvComp A κ C).handle inp sA).eval.support,
+        ∀ cont, y.2 = .waiting cont → ∀ rr, R rr → AdvInv (cont rr) := by
+  have hstep {prog} (hp : AdvInv prog) :
+      (ucAdvAction (AdvQ := AdvQ) <$> UC.advance prog).IsQueryBounded tA ∧
+        ∀ y ∈ (ucAdvAction (AdvQ := AdvQ) <$> UC.advance prog).eval.support,
+          ∀ cont, y.2 = .waiting cont → ∀ rr, R rr → AdvInv (cont rr) :=
+    ⟨(OracleComp.isCostBounded_map_iff _ _ _).mpr (hAdv prog hp).1, fun y hy c hc => by
+      supp_cases hy with ⟨cs, hcs, rfl⟩
+      rcases cs with ⟨_, _⟩ | ⟨rq, k⟩
+      · exact absurd hc (by simp [ucAdvAction])
+      · exact (UCAdvState.waiting.inj hc) ▸ (hAdv prog hp).2 _ hcs rq k rfl⟩
+  rcases inp with ⟨_ | _, m⟩ <;> cases sA
+  all_goals try exact ⟨.pure _ _, fun _ hy c hc =>
+    hsA c ((congrArg Prod.snd ((PMF.mem_support_pure_iff _ _).mp hy)).symm.trans hc)⟩
+  · exact hstep (hAHandle m _)
+  · exact hstep (hsA _ rfl m (hR m rfl))
+
+private abbrev PushInv (π : UC.Protocol n In Out NetQ NetR)
+    (A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR) (C : Finset (Fin n))
+    (Z : UC.Environment n In Out AdvQ AdvR) (κ tZ : ℕ) (z : List Bool)
+    (InvP : (π κ C).State → Prop) (R : UC.RoutedNetR Out NetR → Prop)
+    (AdvInv : ProbOracleComp (UC.netSpec (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
+      (AdvR × (A κ C).State) → Prop)
+    (x : SchedulerState (ucEnvSig n In Out AdvQ AdvR) (ucNodeSig n In Out NetQ NetR AdvQ AdvR) ×
+      SystemState (ucTypedPushSystem π A C Z κ)) : Prop :=
+  (∀ z', x.1.token = .env (.start z') → z' = z) ∧
+  (∀ q cont, x.2.env = some ⟨q, cont⟩ → ∀ r, OracleComp.IsQueryBounded (cont r) tZ) ∧
+  (∀ cont, x.2.node .adv = .waiting cont → ∀ rr, R rr → AdvInv (cont rr)) ∧
+  InvP (x.2.node .proto) ∧ (∀ rr, x.1.token = .node .adv ⟨PushAdvIn.netReply, rr⟩ → R rr)
+
+private theorem isQueryBounded_step_ucTypedPushSystem_of_inv (InvP : (π κ C).State → Prop)
+    (R : UC.RoutedNetR Out NetR → Prop)
+    (AdvInv : ProbOracleComp (UC.netSpec (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
+      (AdvR × (A κ C).State) → Prop)
+    (hπ : (π κ C).IsBounded tP)
+    (hπParty : ∀ p sP, InvP sP → ∀ y ∈ (Machine.closeProgram
+      (((UC.corruptRouter C (π κ C)).handle (.inl p)).run sP)).eval.support, InvP y.2)
+    (hπNet : ∀ rq sP, InvP sP → ∀ y ∈ (Machine.closeProgram
+      (((UC.corruptRouter C (π κ C)).handle (.inr rq)).run sP)).eval.support, InvP y.2 ∧ R y.1)
+    (hAHandle : ∀ q sA, AdvInv (((A κ C).handle q).run sA))
+    (hAdv : ∀ prog, AdvInv prog → (UC.advance prog).IsQueryBounded tA ∧
+      ∀ cs ∈ (UC.advance prog).eval.support, ∀ rq cont, cs = .wait rq cont →
+        ∀ rr, R rr → AdvInv (cont rr))
+    (hZ : OracleComp.IsQueryBounded (Z κ z) tZ) (ts st)
+    (hx : PushInv π A C Z κ tZ z InvP R AdvInv (ts, st)) :
+    (step (ucTypedPushSystem π A C Z κ) ts st).IsQueryBounded (max tZ (max tA tP)) ∧
+      ∀ y ∈ (step (ucTypedPushSystem π A C Z κ) ts st).eval.support,
+        PushInv π A C Z κ tZ z InvP R AdvInv y := by
+  let S := ucTypedPushSystem π A C Z κ
+  rcases hx with ⟨hts, hE, hAdvS, hP, htok⟩
+  cases ho : ts.output with
+  | some b => exact ⟨by simpa only [step, ho] using .pure _ _, fun y hy =>
+      (PMF.mem_support_pure_iff _ _).mp (by simpa only [step, ho, ProbComp.eval_pure] using hy) ▸
+        ⟨hts, hE, hAdvS, hP, htok⟩⟩
+  | none =>
+    cases ht : ts.token with
+    | env d =>
+      have he := isQueryBounded_ucEnvComp_handle (Z := Z) (κ := κ) (tZ := tZ)
+        (fun z' hd => (hts z' (ht.trans (congrArg ActiveToken.env hd))) ▸ hZ) hE
+      simp only [step, ho, ht, bind_pure_comp]
+      refine ⟨(OracleComp.isCostBounded_map_iff _ _ _).mpr (he.1.mono (by omega)), fun y hy => ?_⟩
+      supp_cases hy with ⟨⟨o, e'⟩, hsup, rfl⟩
+      cases o with
+      | decide _ => exact ⟨hts, he.2 _ hsup, hAdvS, hP, fun rr hr => htok rr (ht.symm ▸ hr)⟩
+      | emit p _ => exact ⟨fun _ hz => by cases p <;> simp [ucTypedPushSystem, execSystem,
+          typed_push_simps, pushWiring, ActiveToken.ofDest] at hz, he.2 _ hsup, hAdvS, hP,
+        fun _ hr => by cases p <;> simp [ucTypedPushSystem, execSystem, typed_push_simps,
+          pushWiring, ActiveToken.ofDest] at hr⟩
+    | node i inp =>
+      by_cases hhal : i ∈ ts.halted
+      · simp only [step, ho, ht, hhal, ↓reduceIte]
+        exact ⟨.pure _ _, fun y hy => (PMF.mem_support_pure_iff _ _).mp hy ▸
+          ⟨fun _ hz => by simp at hz, hE, hAdvS, hP, fun _ hr => by simp at hr⟩⟩
+      · have hns (j : PushRole) (o : PushOutcome (ucNodeSig n In Out NetQ NetR AdvQ AdvR j)) :
+            (∀ z', (ts.stepNode S.wiring j o).token ≠ .env (.start z')) ∧ (j = .adv → ∀ rr,
+              (ts.stepNode S.wiring j o).token ≠ .node .adv ⟨PushAdvIn.netReply, rr⟩) := by
+          cases o with
+          | yield | halt => simp [typed_push_simps]
+          | emit p _ => cases j <;> cases p <;> simp [S, ucTypedPushSystem, execSystem,
+              typed_push_simps, pushWiring, ActiveToken.ofDest]
+        simp only [step, ho, ht, hhal, ↓reduceIte, bind_pure_comp]
+        cases i with
+        | proto =>
+          refine ⟨(OracleComp.isCostBounded_map_iff _ _ _).mpr
+            (((isBounded_ucProtoComp hπ).2 inp (st.node .proto)).mono (by omega)), fun y hy => ?_⟩
+          supp_cases hy with ⟨⟨o, sP'⟩, hsup, rfl⟩
+          rcases inp with ⟨_ | _, q⟩ <;>
+            supp_cases hsup [S, ucTypedPushSystem, execSystem, ucProtoComp] with ⟨w, hw, hmk⟩ <;>
+            cases hmk
+          · exact ⟨fun z' hz => absurd hz ((hns .proto _).1 z'), hE, hAdvS, hπParty q _ hP w hw,
+              fun _ hr => by simp [ucTypedPushSystem, execSystem, typed_push_simps, pushWiring,
+                ActiveToken.ofDest] at hr⟩
+          · obtain ⟨hP', hR⟩ := hπNet q _ hP w hw
+            refine ⟨fun z' hz => absurd hz ((hns .proto _).1 z'), hE, hAdvS, hP', fun _ hr => ?_⟩
+            simp only [ucTypedPushSystem, execSystem, typed_push_simps, pushWiring,
+              ActiveToken.ofDest] at hr
+            cases hr
+            exact hR
+        | adv =>
+          have ha := isQueryBounded_ucAdvComp_handle_of_inv hAHandle hAdv inp (st.node .adv)
+            (fun rr h => htok rr (ht.trans (congrArg (ActiveToken.node PushRole.adv) h))) hAdvS
+          refine ⟨(OracleComp.isCostBounded_map_iff _ _ _).mpr (ha.1.mono (by omega)),
+            fun y hy => ?_⟩
+          supp_cases hy with ⟨⟨o, sA'⟩, hsup, rfl⟩
+          exact ⟨fun z' hz => absurd hz ((hns .adv o).1 z'), hE, ha.2 _ hsup, hP,
+            fun rr hr => absurd hr ((hns .adv o).2 rfl rr)⟩
+
+/-- **Invariant-guarded reachable-run sampling budget for `ucTypedPushSystem`:** when `π κ C`
+preserves `InvP` and emits only `R`-satisfying routed network replies, and `A κ C` satisfies an
+`advance`-preserved budget invariant `AdvInv` guarded on `R`-satisfying replies, every `fuel`-step
+run of `ucTypedPushSystem π A C Z κ` makes at most `tA + tP + fuel * max tZ (max tA tP)` calls. -/
+theorem isQueryBounded_run_ucTypedPushSystem_of_inv (InvP : (π κ C).State → Prop)
+    (R : UC.RoutedNetR Out NetR → Prop)
+    (AdvInv : ProbOracleComp (UC.netSpec (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
+      (AdvR × (A κ C).State) → Prop)
+    (hπ : (π κ C).IsBounded tP) (hπInit : ∀ sP ∈ (π κ C).init.eval.support, InvP sP)
+    (hπParty : ∀ p sP, InvP sP → ∀ y ∈ (Machine.closeProgram
+      (((UC.corruptRouter C (π κ C)).handle (.inl p)).run sP)).eval.support, InvP y.2)
+    (hπNet : ∀ rq sP, InvP sP → ∀ y ∈ (Machine.closeProgram
+      (((UC.corruptRouter C (π κ C)).handle (.inr rq)).run sP)).eval.support, InvP y.2 ∧ R y.1)
+    (hAInit : (A κ C).init.IsQueryBounded tA)
+    (hAHandle : ∀ q sA, AdvInv (((A κ C).handle q).run sA))
+    (hAdv : ∀ prog, AdvInv prog → (UC.advance prog).IsQueryBounded tA ∧
+      ∀ cs ∈ (UC.advance prog).eval.support, ∀ rq cont, cs = .wait rq cont →
+        ∀ rr, R rr → AdvInv (cont rr))
+    (hZ : OracleComp.IsQueryBounded (Z κ z) tZ) (fuel : ℕ) :
+    (run (ucTypedPushSystem π A C Z κ) z fuel).IsQueryBounded
+      (tA + tP + fuel * max tZ (max tA tP)) := by
+  let S := ucTypedPushSystem π A C Z κ
+  have hinit : (initSystem S).IsQueryBounded (tA + tP) := by
+    unfold initSystem
+    dsimp only [FinEnum.card, FinEnum.equiv]
+    refine ((OracleComp.IsCostBounded.pure _ 0).bind fun _ => ?_).mono (Nat.zero_add _).le
+    rw [OracleComp.pi_succ, OracleComp.pi_succ, OracleComp.pi_zero]
+    exact (((OracleComp.isCostBounded_map_iff _ _ _).mpr hAInit).bind fun _ =>
+      (OracleComp.isCostBounded_map_iff _ _ _).mpr (hπ.1.bind fun _ =>
+        (OracleComp.isCostBounded_map_iff _ _ _).mpr (.pure _ 0))).bind (fun _ => .pure _ 0)
+      |>.mono (by omega)
+  have hiter : ∀ f x, PushInv π A C Z κ tZ z InvP R AdvInv x →
+      (runFrom S f x.1 x.2).IsQueryBounded (f * max tZ (max tA tP)) := fun f => by
+    induction f with
+    | zero => exact fun _ _ => by simpa only [typed_push_simps, Nat.zero_mul] using .pure _ 0
+    | succ f ih =>
+      rintro ⟨ts, st⟩ hx
+      rw [runFrom_succ]
+      have hst := isQueryBounded_step_ucTypedPushSystem_of_inv InvP R AdvInv hπ hπParty hπNet
+        hAHandle hAdv hZ ts st hx
+      exact (hst.1.bind_on_support fun y hy => ih y (hst.2 y (by rwa [ProbComp.support_eval]))).mono
+        (by rw [Nat.succ_mul, Nat.add_comm])
+  refine (OracleComp.isCostBounded_map_iff _ _ _).mpr (hinit.bind_on_support fun st₀ hst₀ =>
+    hiter fuel (SchedulerState.initial z, st₀) ?_)
+  rw [← ProbComp.support_eval, eval_init_ucTypedPushSystem] at hst₀
+  supp_cases hst₀ with ⟨_, _, sP, hsP, rfl⟩
+  exact ⟨fun _ h => (EnvDelivery.start.inj (ActiveToken.env.inj h)).symm, fun _ _ h => (by cases h),
+    fun _ h => (by cases h), hπInit sP hsP, fun _ h => (by cases h)⟩
+
+end InvariantBudgets
 
 /-- Once `fuel` meets `ucPullBridgeFuel bZ tA`, the timeout probability of `ucTypedPushSystem`
 is exactly zero. -/
