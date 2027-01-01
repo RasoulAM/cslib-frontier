@@ -7,14 +7,8 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Algorithms.Lean.Simplex.IntegerTableau
 import CslibFrontier.GameTheory.Bimatrix.LexicoLemkeHowson
 import CslibFrontier.GameTheory.Bimatrix.SymmetricLemkeHowson
-import Mathlib.Data.Fin.VecNotation
-import Mathlib.LinearAlgebra.Matrix.Notation
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 
 set_option linter.privateModule false
 
@@ -458,7 +452,8 @@ theorem diag2Game_origin_not_adj_e0 :
     isVertex_of_symCompletelyLabeled diag2Game_isNondegenerateSystem hrec hfeas hcl
   refine ⟨hv, ?_, ?_⟩
   · simp only [symLHOrigin_z]
-    refine vertexAdj_iff.2 ⟨diag2Game.isVertex_matP_zero, hv, ?_, ?_⟩
+    refine (Cslib.ForMathlib.Matrix.vertexAdj_iff_card diag2Game_isNondegenerateSystem).2
+      ⟨diag2Game.isVertex_matP_zero, hv, ?_, ?_⟩
     · intro h0
       have := congrFun h0 0
       norm_num [e0] at this

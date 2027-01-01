@@ -19,10 +19,10 @@ import Mathlib.Tactic.Linarith
 
 Implements the extremal subspace compression and log-determinant minimization framework for
 integer positive semidefinite matrices: given nonzero integer PSD matrices `B₁, …, Bₘ`
-in `ℤ^{d × d}`, extracts an extremal nonempty subset `S ⊆ Fin m` maximizing `|S| / dim W(S)`
-(with minimal `d' = dim W(S)`), compresses onto an orthonormal basis `Q : ℝ^{d × d'}` of `W(S)`,
-and develops the spectral/Abel-summation KKT machinery needed for `ExtremalPSDKkt` and
-`ExtremalPSDBalance`.
+in `ℤ^{d × d}`, extracts a nonempty subset `S ⊆ Fin m` satisfying `d' / |S| ≤ d / m` and
+`SubspaceGap B S` (constructed by maximizing `|S| / dim W(S)` with minimal `d' = dim W(S)`),
+compresses onto an orthonormal basis `Q : ℝ^{d × d'}` of `W(S)`, and develops the
+spectral/Abel-summation KKT machinery needed for `ExtremalPSDKkt` and `ExtremalPSDBalance`.
 
 ## Main definitions
 
@@ -33,8 +33,9 @@ and develops the spectral/Abel-summation KKT machinery needed for `ExtremalPSDKk
 
 ## Main results
 
-* `Cslib.Matrix.exists_extremal_subset_gap`: extracts an extremal nonempty subset `S ⊆ Fin m`
-  with minimal `d' = finrank ℝ W(S)` satisfying `SubspaceGap B S`.
+* `Cslib.Matrix.exists_extremal_subset_gap`: extracts a nonempty subset `S ⊆ Fin m` satisfying
+  `(finrank ℝ (psdRangeSub B S) : ℝ) / S.card ≤ d / m` and `SubspaceGap B S` (proved via global
+  maximization of `|S| / dim W(S)` with minimal `d' = finrank ℝ W(S)`).
 * `Cslib.Matrix.exists_orthonormal_compression`: constructs an orthonormal basis `Q` of `W(S)`
   and verifies `B'_e ⪰ 0`, `B'_e ≠ 0` (`e ∈ S`), and `∑_{e ∈ S} B'_e ≻ 0`.
 * `Cslib.Matrix.abel_sum_identity`: Abel summation identity used in `ExtremalPSDKkt` and
@@ -115,6 +116,10 @@ abbrev SubspaceGap {d m : ℕ} (B : Fin m → Matrix (Fin d) (Fin d) ℤ) (S : F
       (Module.finrank ℝ U : ℝ) / Module.finrank ℝ (psdRangeSub B S) - (S_U.card : ℝ) / S.card
 
 open Classical in
+/-- Extracts a nonempty subset `S ⊆ Fin m` satisfying
+`(Module.finrank ℝ (psdRangeSub B S) : ℝ) / S.card ≤ d / m` and `SubspaceGap B S` (proved by
+maximizing `|S| / Module.finrank ℝ (psdRangeSub B S)` with minimal
+`Module.finrank ℝ (psdRangeSub B S)`). -/
 theorem exists_extremal_subset_gap {d m : ℕ} (hm : 1 ≤ m)
     {B : Fin m → Matrix (Fin d) (Fin d) ℤ} (hNe : ∀ e, B e ≠ 0) :
     ∃ S : Finset (Fin m), S.Nonempty ∧
@@ -323,7 +328,7 @@ open Classical in
 /-- Orthonormal subspace compression and balanced KKT witness data for nonzero integer PSD
 matrices `B : Fin m → Matrix (Fin d) (Fin d) ℤ`. -/
 structure ExtremalPSDData {d m : ℕ} (B : Fin m → Matrix (Fin d) (Fin d) ℤ) where
-  /-- Nonempty extremal subset `S ⊆ Fin m` maximizing `|S| / dim W(S)` with minimal `d'`. -/
+  /-- Nonempty subset `S ⊆ Fin m` satisfying `stretch_le` (`d' / |S| ≤ d / m`) and `gap_ineq`. -/
   S : Finset (Fin m)
   /-- Nonemptiness of `S`. -/
   S_nonempty : S.Nonempty
@@ -333,7 +338,7 @@ structure ExtremalPSDData {d m : ℕ} (B : Fin m → Matrix (Fin d) (Fin d) ℤ)
   d'_pos : 1 ≤ d'
   /-- Exact equality `d' = Module.finrank ℝ (psdRangeSub B S)`. -/
   d'_eq : d' = Module.finrank ℝ (psdRangeSub B S)
-  /-- Extremality bound `d' / |S| ≤ d / m`. -/
+  /-- Dimension-to-cardinality ratio bound `d' / |S| ≤ d / m`. -/
   stretch_le : (d' : ℝ) / S.card ≤ (d : ℝ) / m
   /-- Orthonormal basis matrix `Q : ℝ^{d × d'}` with columns spanning `W(S)`. -/
   Q : Matrix (Fin d) (Fin d') ℝ
@@ -377,7 +382,7 @@ structure ExtremalPSDData {d m : ℕ} (B : Fin m → Matrix (Fin d) (Fin d) ℤ)
   obj_le_id : (∑ e ∈ S, Real.log (Xstar * B' e).trace) ≤ ∑ e ∈ S, Real.log (B' e).trace
   /-- Isotropic leverage equality `p_e Tr((B*)⁻¹ B'_e) = d' / |S|`. -/
   leverage_eq : ∀ e ∈ S, p e * (Bstar'⁻¹ * B' e).trace = (d' : ℝ) / S.card
-  /-- Extremal subspace gap inequality for proper nonzero subspaces `U < W(S)`. -/
+  /-- Subspace gap inequality for proper nonzero subspaces `U < W(S)`. -/
   gap_ineq : ∀ U : Submodule ℝ (Fin d → ℝ), U ≤ psdRangeSub B S →
     0 < Module.finrank ℝ U → Module.finrank ℝ U < d' →
     let S_U := S.filter fun e => LinearMap.range ((B e).map (Int.cast : ℤ → ℝ)).mulVecLin ≤ U

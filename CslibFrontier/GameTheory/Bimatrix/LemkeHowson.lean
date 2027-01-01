@@ -124,10 +124,8 @@ theorem finite_node : Finite (Node A₁ b₁ A₂ b₂ k) := by
       ↥({x | IsVertex A₁ b₁ x} ×ˢ {y | IsVertex A₂ b₂ y})))
     (fun _ _ h => Node.toProd_injective (by simpa [Node.toProd] using congrArg Subtype.val h))
 
-variable [DecidableEq κ]
-
 variable (A₁ b₁ A₂ b₂ k) in
-/-- The *Lemke–Howson graph* for the missing label `k`: two `k`-almost completely labelled vertex
+/-- The *Lemke-Howson graph* for the missing label `k`: two `k`-almost completely labelled vertex
 pairs are adjacent if they agree in one polyhedron and are adjacent vertices in the other. -/
 def graph : SimpleGraph (Node A₁ b₁ A₂ b₂ k) where
   Adj p q := (p.x = q.x ∧ VertexAdj A₂ b₂ p.y q.y) ∨ (p.y = q.y ∧ VertexAdj A₁ b₁ p.x q.x)
@@ -141,6 +139,8 @@ def graph : SimpleGraph (Node A₁ b₁ A₂ b₂ k) where
 theorem graph_adj {p q : Node A₁ b₁ A₂ b₂ k} : (graph A₁ b₁ A₂ b₂ k).Adj p q ↔
     (p.x = q.x ∧ VertexAdj A₂ b₂ p.y q.y) ∨ (p.y = q.y ∧ VertexAdj A₁ b₁ p.x q.x) := by
   rw [graph]
+
+variable [DecidableEq κ]
 
 omit [Fintype κ] in
 /-- Dropping the label `l` from one side of a `k`-almost completely labelled pair keeps it
@@ -221,7 +221,8 @@ variable (hnd₁ : IsNondegenerateSystem A₁ b₁) (hrec₁ : ∀ v, A₁ *ᵥ 
   (hnd₂ : IsNondegenerateSystem A₂ b₂) (hrec₂ : ∀ v, A₂ *ᵥ v ≤ 0 → v = 0)
 include hnd₁ hrec₁ hnd₂ hrec₂
 
-/-- The neighbours of a node `p` in the Lemke–Howson graph: either `x` pivots on a label `l` that is
+omit [DecidableEq κ] in
+/-- The neighbours of a node `p` in the Lemke-Howson graph: either `x` pivots on a label `l` that is
 `k` or a label of `y`, or `y` pivots on a label `l` that is `k` or a label of `x`. -/
 theorem graph_adj_iff {p q : Node A₁ b₁ A₂ b₂ k} :
     (graph A₁ b₁ A₂ b₂ k).Adj p q ↔
@@ -229,6 +230,7 @@ theorem graph_adj_iff {p q : Node A₁ b₁ A₂ b₂ k} :
         q.x = pivotVertex A₁ b₁ p.x l ∧ q.y = p.y) ∨
       (∃ l ∈ tightRows A₂ b₂ p.y, (l = k ∨ l ∈ tightRows A₁ b₁ p.x) ∧
         q.y = pivotVertex A₂ b₂ p.y l ∧ q.x = p.x) := by
+  classical
   rw [graph_adj]
   refine ⟨?_, ?_⟩
   · rintro (⟨hxe, hadj⟩ | ⟨hye, hadj⟩)
@@ -291,21 +293,25 @@ theorem ncard_neighborSet (p : Node A₁ b₁ A₂ b₂ k) :
     exact (p.isVertex_x.pivotVertex_spec hnd₁ hrec₁ (mem_filter.1 hl₁).1).2.1
       (congrArg Prod.fst he).symm
 
-/-- A completely labelled node has exactly one neighbour in the Lemke–Howson graph. -/
+omit [DecidableEq κ] in
+/-- A completely labelled node has exactly one neighbour in the Lemke-Howson graph. -/
 theorem ncard_neighborSet_of_completelyLabeled
     (hcard : Fintype.card κ = Fintype.card ι₁ + Fintype.card ι₂) (p : Node A₁ b₁ A₂ b₂ k)
     (h : CompletelyLabeled A₁ b₁ A₂ b₂ p.x p.y) :
     ((graph A₁ b₁ A₂ b₂ k).neighborSet p).ncard = 1 := by
+  classical
   rw [ncard_neighborSet hnd₁ hrec₁ hnd₂ hrec₂]
   exact card_filter_add_card_filter_of_forall
     (by rw [p.isVertex_x.card_tightRows hnd₁, p.isVertex_y.card_tightRows hnd₂, hcard]) h
 
-/-- A node that is not completely labelled has exactly two neighbours in the Lemke–Howson
+omit [DecidableEq κ] in
+/-- A node that is not completely labelled has exactly two neighbours in the Lemke-Howson
 graph. -/
 theorem ncard_neighborSet_of_not_completelyLabeled
     (hcard : Fintype.card κ = Fintype.card ι₁ + Fintype.card ι₂) (p : Node A₁ b₁ A₂ b₂ k)
     (h : ¬ CompletelyLabeled A₁ b₁ A₂ b₂ p.x p.y) :
     ((graph A₁ b₁ A₂ b₂ k).neighborSet p).ncard = 2 := by
+  classical
   rw [ncard_neighborSet hnd₁ hrec₁ hnd₂ hrec₂]
   exact card_filter_add_card_filter_of_not_forall
     (by rw [p.isVertex_x.card_tightRows hnd₁, p.isVertex_y.card_tightRows hnd₂, hcard])

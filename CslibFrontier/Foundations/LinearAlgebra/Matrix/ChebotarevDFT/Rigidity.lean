@@ -38,10 +38,12 @@ bounds for discrete Fourier transform matrices `Cslib.ForMathlib.Matrix.rootDFTM
 2. **Small exact rigidities and composite separations:** Exact all-field rank-`1` rigidities at
    `n ∈ {2, 3, 4, 5}`, strict sub-Reiman separation of composite `n ∈ {4, 6}` from all totally
    regular matrices, and Pillai periodic row-folding upper bounds for composite `a * b`.
-3. **All-rank Shokrollahi–Spielman–Stemann lower bound and rational descent:** The all-rank
-   convex-binomial rigidity lower bound for prime `rootDFTMatrix K p ζ` over characteristic zero
-   descends via the cyclotomic power basis of `ℚ(ζ_p)` to the explicit parameter-free
-   `{-1, 0, 1}` rational matrix `Cslib.ForMathlib.Matrix.cyclotomicPrimeDFTSquare ℚ p`.
+3. **Shokrollahi-Spielman-Stemann lower bound (`r < p`) and rational descent:** The
+   convex-binomial rigidity lower bound for prime `rootDFTMatrix K p ζ` across all `r < p` over
+   characteristic zero descends via the cyclotomic power basis of `ℚ(ζ_p)` to the explicit
+   parameter-free `{-1, 0, 1}` rational matrix
+   `Cslib.ForMathlib.Matrix.cyclotomicPrimeDFTSquare ℚ p` (dimension
+   `((p - 1) * p) × ((p - 1) * p)` and rank at most `p`, so rigidity vanishes for `r ≥ p`).
 
 ## Main definitions
 
@@ -80,9 +82,9 @@ bounds for discrete Fourier transform matrices `Cslib.ForMathlib.Matrix.rootDFTM
 * `Cslib.ForMathlib.Matrix.rootDFTMatrix_prime_choose_rigidity_lb`: all-rank
   Shokrollahi–Spielman–Stemann
   convex-binomial lower bound for prime `rootDFTMatrix`.
-* `Cslib.ForMathlib.Matrix.cyclotomicPrimeDFTSquare_choose_rigidity_lb`: unconditional all-rank
-  rigidity lower
-  bound for `cyclotomicPrimeDFTSquare ℚ p`.
+* `Cslib.ForMathlib.Matrix.cyclotomicPrimeDFTSquare_choose_rigidity_lb`: unconditional rigidity
+  lower bound for `cyclotomicPrimeDFTSquare ℚ p` for all `r < p` (the horizontally tiled
+  `((p - 1) * p) × ((p - 1) * p)` matrix has rank at most `p`, so rigidity vanishes for `r ≥ p`).
 
 ## Implementation notes
 
@@ -684,9 +686,10 @@ end AllFieldRigidity
 
 section CharZeroAndRationalDescent
 
-/-- All-rank Shokrollahi–Spielman–Stemann convex-binomial rigidity lower bound for prime
-`rootDFTMatrix K p ζ` across all `r < p` over any characteristic-zero field `K`
-(after Shokrollahi, Spielman, and Stemann, 1997; exact locator not verified offline). -/
+/-- Shokrollahi-Spielman-Stemann convex-binomial rigidity lower bound for prime
+`rootDFTMatrix K p ζ` for all `r < p` over any characteristic-zero field `K` (`hrp : r < p` is
+the nontrivial rank range, as `p.choose (r + 1) = 0` and rigidity vanishes for `r ≥ p`; after
+Shokrollahi, Spielman, and Stemann, 1997; exact locator not verified offline). -/
 theorem rootDFTMatrix_prime_choose_rigidity_lb {K : Type*} [Field K] [CharZero K]
     {p r : ℕ} (hp : p.Prime) (hrp : r < p) {ζ : K} (hζ : IsPrimitiveRoot ζ p) :
     sssChooseSum p ((rootDFTMatrix K p ζ).rigidity r) r ≤ r * p.choose (r + 1) := by
@@ -754,8 +757,9 @@ representing `(i, j) ↦ ζ ^ ((i * j) % p)` in the basis `1, ζ, …, ζ ^ (p -
     Matrix (Fin (p - 1) × Fin p) (Fin p) R :=
   Matrix.of fun si j => cyclotomicBasisCoeff R p si.fst.val ((si.snd.val * j.val) % p)
 
-/-- Square `((p - 1) * p) × ((p - 1) * p)` `{-1, 0, 1}` matrix tiling `p - 1` horizontal copies of
-`cyclotomicPrimeDFT R p`. -/
+/-- Square `((p - 1) * p) × ((p - 1) * p)` `{-1, 0, 1}` matrix tiling `p - 1` horizontal copies
+of `cyclotomicPrimeDFT R p` (its columns depend only on `col.val % p`, so its rank is at most `p`
+and its rigidity vanishes for `r ≥ p`). -/
 @[expose] def cyclotomicPrimeDFTSquare (R : Type*) [CommRing R] (p : ℕ) :
     Matrix (Fin ((p - 1) * p)) (Fin ((p - 1) * p)) R :=
   Matrix.of fun row col =>
@@ -789,8 +793,10 @@ private theorem cyclotomicPrimeDFT_expand {L : Type*} [Field L] {p : ℕ} (hp : 
       simp [cyclotomicPrimeDFT, cyclotomicBasisCoeff, ← he_def, hep, hes]
     · exact fun hs0 => absurd (Finset.mem_univ s0) hs0
 
-/-- Unconditional all-rank rigidity lower bound for the explicit `{-1, 0, 1}` rational matrix
-`cyclotomicPrimeDFTSquare ℚ p` via Chebotarev descent from `ℚ(ζ_p)`. -/
+/-- Unconditional rigidity lower bound for the explicit `{-1, 0, 1}` rational matrix
+`cyclotomicPrimeDFTSquare ℚ p` for all `r < p` via Chebotarev descent from `ℚ(ζ_p)`. Because the
+horizontally tiled `((p - 1) * p) × ((p - 1) * p)` matrix has rank at most `p`, its rigidity
+vanishes for `r ≥ p`. -/
 theorem cyclotomicPrimeDFTSquare_choose_rigidity_lb {p r : ℕ} (hp : p.Prime) (hrp : r < p) :
     ∃ s₀ : ℕ, s₀ ≤ p ^ 2 ∧
       (p - 1) * s₀ ≤ (cyclotomicPrimeDFTSquare ℚ p).rigidity r ∧

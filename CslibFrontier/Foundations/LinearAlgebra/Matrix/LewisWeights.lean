@@ -81,8 +81,9 @@ Special care is taken with the two classical boundary hazards:
 * `Cslib.ForMathlib.Matrix.IsLewisPair.bm_of_two_le`,
   `Cslib.ForMathlib.Matrix.IsLewisPair.bm_of_le_two`: exact Lewis (1978) `ℓ_p ↔ ℓ_2`
   change-of-measure and Cohen–Peng (2015) `ℓ_p` sensitivity bounds.
-* `Cslib.ForMathlib.Matrix.exists_lewis_weights_general`: rank-deficient extension via projection
-  onto `Submodule.span ℝ (Set.range v)` with `∑ x, w x = rank(v)`.
+* `Cslib.ForMathlib.Matrix.exists_lewis_weights_general`: rank-deficient extension returning a
+  basis `b` of `Submodule.span ℝ (Set.range v)`, exact `IsLewisPair` in `b`-coordinates with
+  `∑ x, w x = rank(v)`, and basis-free two-sided `ℓ_p ↔ ℓ_2` and `ℓ_p` sensitivity bounds.
 -/
 
 open Finset Filter Topology Matrix
@@ -954,65 +955,98 @@ theorem IsLewisPair.bm_of_le_two {v : X → ι → ℝ} {p : ℝ} {M : Matrix ι
     (fun x _ => by rw [h.gramMatrix_inv, ← h.weight_eq x, one_mul]) u
   simpa only [← h.inv_eq, h.sum_weights_eq_card hp, Real.one_rpow, one_mul] using hres
 
-omit [DecidableEq ι] in
-/-- **Rank-general `ℓ_p` Lewis weights** (no full-column-rank assumption): for *any* finite family
-`v : X → ι → ℝ` with `r = Module.finrank ℝ (Submodule.span ℝ (Set.range v))` and any `p > 0`,
-there exist weights `w : X → ℝ` with `0 ≤ w x`, `0 < w x ↔ v x ≠ 0`, `∑ x, w x = r`, and exact
-`ℓ_p ↔ ℓ_2` sensitivity bounds (parameterized by `r` instead of `|ι|`). -/
-theorem exists_lewis_weights_general (v : X → ι → ℝ) {p : ℝ} (hp : 0 < p) :
-    let r := Module.finrank ℝ (Submodule.span ℝ (Set.range v))
-    ∃ w : X → ℝ,
-      (∀ x, 0 ≤ w x) ∧
-      (∀ x, 0 < w x ↔ v x ≠ 0) ∧
-      (∑ x, w x = r) ∧
-      (∀ x, w x ≤ 1) ∧
-      (∀ (u : ι → ℝ) (x : X),
-        |v x ⬝ᵥ u| ^ p ≤
-          (if p ≤ 2 then 1 else (r : ℝ) ^ (p / 2 - 1)) * w x * ∑ y, |v y ⬝ᵥ u| ^ p) := by
-  set S := Submodule.span ℝ (Set.range v)
-  set r := Module.finrank ℝ S
-  let b : Module.Basis (Fin r) ℝ S := Module.finBasis ℝ S
-  let v' : X → Fin r → ℝ := fun x => (b.repr ⟨v x, Submodule.subset_span ⟨x, rfl⟩⟩ : Fin r → ℝ)
-  have hv'_zero : ∀ x, v' x = 0 ↔ v x = 0 := fun x =>
-    ⟨fun h0 => congrArg Subtype.val
-       ((map_eq_zero_iff _ b.repr.injective).mp (Finsupp.ext (congrFun h0))),
-     fun h0 => funext fun i => by
-       simp only [v', show (⟨v x, Submodule.subset_span ⟨x, rfl⟩⟩ : S) = 0 from Subtype.ext h0,
-         map_zero, FunLike.coe_zero, Pi.zero_apply]⟩
-  have hv'_span : ∀ u' : Fin r → ℝ, (∀ x, v' x ⬝ᵥ u' = 0) → u' = 0 := fun u' hu' => by
-    let φ : S →ₗ[ℝ] ℝ :=
+omit [Fintype X] [DecidableEq ι] in
+private theorem span_coords_properties (v : X → ι → ℝ) :
+    let S := Submodule.span ℝ (Set.range v)
+    let r := Module.finrank ℝ S
+    let b : Module.Basis (Fin r) ℝ S := Module.finBasis ℝ S
+    let v' : X → Fin r → ℝ := fun x => (b.repr ⟨v x, Submodule.subset_span ⟨x, rfl⟩⟩ : Fin r → ℝ)
+    (∀ x, v' x = 0 ↔ v x = 0) ∧
+    (∀ u' : Fin r → ℝ, (∀ x, v' x ⬝ᵥ u' = 0) → u' = 0) ∧
+    (∀ (u : ι → ℝ) (y : X), v y ⬝ᵥ u = v' y ⬝ᵥ fun i => (b i : ι → ℝ) ⬝ᵥ u) := by
+  intro S r b v'
+  refine ⟨fun x => ⟨fun h0 => congrArg Subtype.val
+      ((map_eq_zero_iff _ b.repr.injective).mp (Finsupp.ext (congrFun h0))),
+    fun h0 => funext fun i => by
+      simp only [v', show (⟨v x, Submodule.subset_span ⟨x, rfl⟩⟩ : S) = 0 from Subtype.ext h0,
+        map_zero, FunLike.coe_zero, Pi.zero_apply]⟩, fun u' hu' => ?_, fun u y => ?_⟩
+  · let φ : S →ₗ[ℝ] ℝ :=
       { toFun := fun s => (b.repr s : Fin r → ℝ) ⬝ᵥ u'
         map_add' := fun s t => by simp [map_add, add_dotProduct]
         map_smul' := fun c s => by simp [map_smul, smul_dotProduct] }
     have hφ0 : ∀ s : S, φ s = 0 := fun ⟨y, hy⟩ =>
       Submodule.span_induction (motive := fun y hy => φ ⟨y, hy⟩ = 0)
         (fun _ ⟨x, hx⟩ => hx ▸ hu' x) (map_zero φ)
-        (fun a c ha_mem hc_mem ha hc => by
-          rw [show (⟨a + c, Submodule.add_mem _ ha_mem hc_mem⟩ : S) =
-              ⟨a, ha_mem⟩ + ⟨c, hc_mem⟩ from rfl,
-            map_add, ha, hc, add_zero])
-        (fun c a ha_mem ha => by
-          rw [show (⟨c • a, Submodule.smul_mem _ c ha_mem⟩ : S) = c • ⟨a, ha_mem⟩ from rfl,
-            map_smul, ha, smul_zero]) hy
-    funext i
-    simpa [φ, dotProduct, Finsupp.single_apply] using hφ0 (b i)
-  obtain ⟨M', w, hL, _⟩ := exists_lewisPair v' hv'_span hp
-  refine ⟨w, hL.nonneg hp, fun x => (hL.pos_iff hp x).trans (not_congr (hv'_zero x)),
-    by simpa only [Fintype.card_fin] using hL.sum_weights_eq_card hp,
-    hL.weight_le_one hp, fun u x => ?_⟩
-  let u' : Fin r → ℝ := fun i => (b i : ι → ℝ) ⬝ᵥ u
-  have hdot : ∀ y : X, v y ⬝ᵥ u = v' y ⬝ᵥ u' := fun y => by
-    rw [show v y = ∑ i : Fin r, v' y i • (b i : ι → ℝ) by
+        (fun a c ha hc h1 h2 => by simpa [h1, h2] using map_add φ ⟨a, ha⟩ ⟨c, hc⟩)
+        (fun c a ha h1 => by simpa [h1] using map_smul φ c ⟨a, ha⟩) hy
+    exact funext fun i => by simpa [φ, dotProduct, Finsupp.single_apply] using hφ0 (b i)
+  · rw [show v y = ∑ i : Fin r, v' y i • (b i : ι → ℝ) by
         simpa only [v', Submodule.coe_sum, SetLike.val_smul] using
           congrArg Subtype.val (b.sum_repr ⟨v y, Submodule.subset_span ⟨y, rfl⟩⟩).symm,
       sum_dotProduct]
     exact Finset.sum_congr rfl fun i _ => by
-      simp only [dotProduct, Pi.smul_apply, smul_eq_mul, u', Finset.mul_sum, mul_assoc]
-  simp_rw [hdot]
-  split_ifs with hle
-  · rw [one_mul]
-    exact (hL.bm_of_le_two hp hle u').2.2 x
-  · simpa only [Fintype.card_fin] using (hL.bm_of_two_le (le_of_not_ge hle) u').2.2 x
+      simp only [dotProduct, Pi.smul_apply, smul_eq_mul, Finset.mul_sum, mul_assoc]
+
+omit [DecidableEq ι] in
+/-- **Rank-general `ℓ_p` Lewis weights** (no full-column-rank assumption): for any finite family
+`v : X → ι → ℝ` with `S = Submodule.span ℝ (Set.range v)` and `r = Module.finrank ℝ S`, and any
+`p > 0`, there exist a basis `b` of `S`, a positive definite `M' : Matrix (Fin r) (Fin r) ℝ`, and
+weights `w : X → ℝ` forming an exact `ℓ_p` Lewis pair `IsLewisPair v' p M' w` in `b`-coordinates
+(satisfying the Lewis fixed-point equation, `0 ≤ w x ≤ 1`, `0 < w x ↔ v x ≠ 0`, `∑ x, w x = r`),
+together with the basis-free two-sided `ℓ_p ↔ ℓ_2` change-of-measure and `ℓ_p` sensitivity bounds
+in terms of `E = u ⬝ᵥ (gramMatrix v (lewisRowWeight v p w) *ᵥ u)` (parameterized by `r`). -/
+theorem exists_lewis_weights_general (v : X → ι → ℝ) {p : ℝ} (hp : 0 < p) :
+    let S := Submodule.span ℝ (Set.range v)
+    let r := Module.finrank ℝ S
+    ∃ (b : Module.Basis (Fin r) ℝ S) (M' : Matrix (Fin r) (Fin r) ℝ) (w : X → ℝ),
+      IsLewisPair (fun x => (b.repr ⟨v x, Submodule.subset_span ⟨x, rfl⟩⟩ : Fin r → ℝ)) p M' w ∧
+      (∀ x, 0 ≤ w x) ∧
+      (∀ x, 0 < w x ↔ v x ≠ 0) ∧
+      (∑ x, w x = r) ∧
+      (∀ x, w x ≤ 1) ∧
+      (∀ u : ι → ℝ,
+        let E := u ⬝ᵥ (gramMatrix v (lewisRowWeight v p w) *ᵥ u)
+        (p ≤ 2 → E ^ (p / 2) ≤ ∑ y, |v y ⬝ᵥ u| ^ p ∧
+          ∑ y, |v y ⬝ᵥ u| ^ p ≤ (r : ℝ) ^ (1 - p / 2) * E ^ (p / 2)) ∧
+        (2 ≤ p → ∑ y, |v y ⬝ᵥ u| ^ p ≤ E ^ (p / 2) ∧
+          E ^ (p / 2) ≤ (r : ℝ) ^ (p / 2 - 1) * ∑ y, |v y ⬝ᵥ u| ^ p) ∧
+        ∀ x : X, |v x ⬝ᵥ u| ^ p ≤
+          (if p ≤ 2 then 1 else (r : ℝ) ^ (p / 2 - 1)) * w x * ∑ y, |v y ⬝ᵥ u| ^ p) := by
+  intro S r
+  let b : Module.Basis (Fin r) ℝ S := Module.finBasis ℝ S
+  let v' : X → Fin r → ℝ := fun x => (b.repr ⟨v x, Submodule.subset_span ⟨x, rfl⟩⟩ : Fin r → ℝ)
+  obtain ⟨hv'_zero, hv'_span, hdot⟩ :
+      (∀ x, v' x = 0 ↔ v x = 0) ∧
+      (∀ u' : Fin r → ℝ, (∀ x, v' x ⬝ᵥ u' = 0) → u' = 0) ∧
+      (∀ (u : ι → ℝ) (y : X), v y ⬝ᵥ u = v' y ⬝ᵥ fun i => (b i : ι → ℝ) ⬝ᵥ u) :=
+    span_coords_properties v
+  obtain ⟨M', w, hL, _⟩ := exists_lewisPair v' hv'_span hp
+  have hlw : lewisRowWeight v' p w = lewisRowWeight v p w := funext fun y => by
+    by_cases hy : v y = 0
+    · rw [lewisRowWeight_of_eq_zero v' p w ((hv'_zero y).mpr hy),
+        lewisRowWeight_of_eq_zero v p w hy]
+    · rw [lewisRowWeight_of_ne_zero v' p w (mt (hv'_zero y).mp hy),
+        lewisRowWeight_of_ne_zero v p w hy]
+  refine ⟨b, M', w, hL, hL.nonneg hp, fun x => (hL.pos_iff hp x).trans (not_congr (hv'_zero x)),
+    by simpa only [Fintype.card_fin] using hL.sum_weights_eq_card hp,
+    hL.weight_le_one hp, fun u => ?_⟩
+  let u' : Fin r → ℝ := fun i => (b i : ι → ℝ) ⬝ᵥ u
+  have hE : u ⬝ᵥ (gramMatrix v (lewisRowWeight v p w) *ᵥ u) = u' ⬝ᵥ (M'⁻¹ *ᵥ u') := by
+    rw [hL.inv_eq, hlw, dotProduct_gramMatrix_mulVec, dotProduct_gramMatrix_mulVec]
+    exact Finset.sum_congr rfl fun y _ => by rw [hdot u y]
+  refine ⟨fun hle =>
+      let ⟨h1, h2, _⟩ := hL.bm_of_le_two hp hle u'
+      ⟨by simpa only [hdot u, hE] using h1,
+        by simpa only [Fintype.card_fin, hdot u, hE] using h2⟩,
+    fun hge =>
+      let ⟨h1, h2, _⟩ := hL.bm_of_two_le hge u'
+      ⟨by simpa only [hdot u, hE] using h1,
+        by simpa only [Fintype.card_fin, hdot u, hE] using h2⟩,
+    fun x => by
+      simp_rw [hdot u]
+      split_ifs with hle
+      · simpa only [one_mul] using (hL.bm_of_le_two hp hle u').2.2 x
+      · simpa only [Fintype.card_fin] using (hL.bm_of_two_le (le_of_not_ge hle) u').2.2 x⟩
 
 end BanachMazurAndSensitivity
 

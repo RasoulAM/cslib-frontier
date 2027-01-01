@@ -11,17 +11,16 @@ module
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.AutonneTakagi
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Compound
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.GaussJordan
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.LewisWeights
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.PartialTranspose
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Pfaffian
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.QuadPTFMinimax
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.RectPermanent
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.SpikyRank
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.UpperTriangularQuadratic
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.Vertex
 import CslibFrontier.Foundations.LinearAlgebra.ValuedColumnSelection
 import Mathlib.NumberTheory.Padics.PadicNumbers
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 /-!
 # Concrete Boundary and Executable Matrix Tests
@@ -47,6 +46,11 @@ Consolidated concrete executable (`decide`) and boundary/counterexample checks f
 - `Matrix.AutonneTakagi`: explicit `2 × 2` Autonne–Takagi factorization of `!![0, 1; 1, 0]`,
   `exists_takagi` on non-Hermitian symmetric `!![0, I; I, 0]`, zero-matrix and `Fin 0`
   boundaries, and negative witness for Hermitian non-symmetric `!![1, I; -I, 1]`.
+- `Cslib.ForMathlib.Matrix.exists_lewis_weights_general`: rank-deficient `ℓ_4` witness uniquely
+  determining `![1 / 2, 1 / 2, 1]` via the exposed `IsLewisPair` and two-sided `ℓ_4 ↔ ℓ_2` bounds,
+  plus a non-Lewis weight counterexample `![1 / 4, 3 / 4, 1]`.
+- `Matrix.VertexAdj`: positive edge witness on `[0, 1]^2` and negative non-edge diagonal witnesses
+  on `[0, 1]^2` with a redundant `0 ≤ 0` row and on a full-dimensional bounded `5`-polytope.
 -/
 
 set_option linter.privateModule false
@@ -655,5 +659,329 @@ example :
   exact ⟨hCH, hCS, hCno, hZ, by simp [Z], _root_.Matrix.traceNorm_zero, by simp [Z], hFin0⟩
 
 end AutonneTakagi
+
+section LewisWeightsGeneral
+
+open scoped Matrix
+
+private def rankDefLewisV : Fin 3 → Fin 3 → ℝ :=
+  ![![1, 0, 0], ![1, 0, 0], ![0, 1, 0]]
+
+private theorem finrank_span_rankDefLewisV :
+    Module.finrank ℝ (Submodule.span ℝ (Set.range rankDefLewisV)) = 2 := by
+  let S := Submodule.span ℝ (Set.range rankDefLewisV)
+  have hmem : ∀ a c : ℝ, ![a, c, 0] ∈ S := fun a c => by
+    have h0 : rankDefLewisV 0 ∈ S := Submodule.subset_span ⟨0, rfl⟩
+    have h2 : rankDefLewisV 2 ∈ S := Submodule.subset_span ⟨2, rfl⟩
+    have heq : ![a, c, 0] = a • rankDefLewisV 0 + c • rankDefLewisV 2 :=
+      funext fun i => by fin_cases i <;> simp [rankDefLewisV]
+    rw [heq]
+    exact Submodule.add_mem S (Submodule.smul_mem S a h0) (Submodule.smul_mem S c h2)
+  have hzero2 : ∀ w ∈ S, w 2 = 0 := fun w hw =>
+    Submodule.span_induction (motive := fun w _ => w 2 = 0)
+      (fun _ hx => by
+        rcases hx with ⟨x, rfl⟩
+        fin_cases x <;> rfl)
+      rfl (fun _ _ _ _ ha hb => by simp [ha, hb])
+      (fun c _ _ ha => by simp [ha]) hw
+  let e : (Fin 2 → ℝ) ≃ₗ[ℝ] S :=
+    LinearEquiv.ofLinearMap
+      { toFun := fun p => ⟨![p 0, p 1, 0], hmem (p 0) (p 1)⟩
+        map_add' := fun p q => Subtype.ext <| funext fun i => by fin_cases i <;> simp
+        map_smul' := fun c p => Subtype.ext <| funext fun i => by fin_cases i <;> simp }
+      { toFun := fun s => ![s.val 0, s.val 1]
+        map_add' := fun _ _ => funext fun i => by fin_cases i <;> rfl
+        map_smul' := fun _ _ => funext fun i => by fin_cases i <;> rfl }
+      (LinearMap.ext fun ⟨w, hw⟩ => Subtype.ext <| funext fun i => by
+        fin_cases i
+        · rfl
+        · rfl
+        · exact (hzero2 w hw).symm)
+      (LinearMap.ext fun p => funext fun i => by fin_cases i <;> rfl)
+  rw [← e.finrank_eq, Module.finrank_fintype_fun_eq_card, Fintype.card_fin]
+
+/-- Rank-deficient `ℓ_4` witness (`r = 2 < 3`): `exists_lewis_weights_general` returns the unique
+Lewis weights `![1 / 2, 1 / 2, 1]` forced by the exposed `IsLewisPair` fixed-point condition and
+two-sided `ℓ_4 ↔ ℓ_2` change-of-measure bound. -/
+example :
+    let v := rankDefLewisV
+    let S := Submodule.span ℝ (Set.range v)
+    let r := Module.finrank ℝ S
+    ∃ (b : Module.Basis (Fin r) ℝ S) (M' : _root_.Matrix (Fin r) (Fin r) ℝ) (w : Fin 3 → ℝ),
+      Cslib.ForMathlib.Matrix.IsLewisPair
+        (fun x => (b.repr ⟨v x, Submodule.subset_span ⟨x, rfl⟩⟩ : Fin r → ℝ)) 4 M' w ∧
+      w 0 = 1 / 2 ∧ w 1 = 1 / 2 ∧ w 2 = 1 := by
+  intro v S r
+  obtain ⟨b, M', w, hL, hnn, -, hsum, hle1, hbm⟩ :=
+    Cslib.ForMathlib.Matrix.exists_lewis_weights_general v (p := 4) (by norm_num)
+  have hv01 : v 0 = v 1 := rfl
+  have hw01 : w 0 = w 1 := by
+    rw [hL.weight_eq 0, hL.weight_eq 1]
+    simp only [hv01]
+  have hv2_ne : v 2 ≠ 0 := fun h => one_ne_zero (congrFun h 1)
+  have hbm2 := (hbm ![0, 1, 0]).2.1 (by norm_num)
+  have hsum4 : ∑ y : Fin 3, |v y ⬝ᵥ (![0, 1, 0] : Fin 3 → ℝ)| ^ (4 : ℝ) = 1 := by
+    simp [v, rankDefLewisV, Fin.sum_univ_three, dotProduct]
+  have hE2 : (![0, 1, 0] : Fin 3 → ℝ) ⬝ᵥ
+      (_root_.Matrix.gramMatrix v (Cslib.ForMathlib.Matrix.lewisRowWeight v 4 w) *ᵥ
+        ![0, 1, 0]) = (w 2) ^ ((1 : ℝ) / 2) := by
+    rw [_root_.Matrix.dotProduct_gramMatrix_mulVec, Fin.sum_univ_three,
+      Cslib.ForMathlib.Matrix.lewisRowWeight_of_ne_zero v 4 w hv2_ne]
+    norm_num [v, rankDefLewisV, dotProduct, Fin.sum_univ_three]
+  have hE2_pow : ((w 2) ^ ((1 : ℝ) / 2)) ^ ((4 : ℝ) / 2) = w 2 := by
+    rw [← Real.rpow_mul (hnn 2)]
+    norm_num
+  have hw2_ge : 1 ≤ w 2 := by
+    have h1 := hbm2.1
+    rw [hsum4, hE2, hE2_pow] at h1
+    exact h1
+  have hw2 : w 2 = 1 := le_antisymm (hle1 2) hw2_ge
+  have hsum' : w 0 + w 1 + w 2 = 2 := by
+    rw [finrank_span_rankDefLewisV] at hsum
+    simpa [Fin.sum_univ_three] using hsum
+  exact ⟨b, M', w, hL, by linarith, by linarith, hw2⟩
+
+/-- Negative witness for `rankDefLewisV` at `p = 4`: the non-Lewis weight `![1 / 4, 3 / 4, 1]`
+sums to `2 = rank(v)` yet violates the `ℓ_4 ↔ ℓ_2` bound `∑ |v y ⬝ᵥ u| ^ 4 ≤ E ^ (4 / 2)` at
+`u = ![1, 0, 0]`. -/
+example :
+    let v := rankDefLewisV
+    let w' : Fin 3 → ℝ := ![1 / 4, 3 / 4, 1]
+    let u : Fin 3 → ℝ := ![1, 0, 0]
+    (∑ x, w' x = 2) ∧
+    (u ⬝ᵥ (_root_.Matrix.gramMatrix v
+      (Cslib.ForMathlib.Matrix.lewisRowWeight v 4 w') *ᵥ u)) ^ ((4 : ℝ) / 2) <
+      ∑ y, |v y ⬝ᵥ u| ^ (4 : ℝ) := by
+  intro v w' u
+  have hsum' : ∑ x, w' x = 2 := by
+    simp only [Fin.sum_univ_three, w', Fin.isValue, _root_.Matrix.cons_val_zero,
+      _root_.Matrix.cons_val_one, _root_.Matrix.cons_val_two]
+    norm_num
+  have hv0_ne : v 0 ≠ 0 := fun h => one_ne_zero (congrFun h 0)
+  have hv1_ne : v 1 ≠ 0 := fun h => one_ne_zero (congrFun h 0)
+  have hE : u ⬝ᵥ (_root_.Matrix.gramMatrix v
+      (Cslib.ForMathlib.Matrix.lewisRowWeight v 4 w') *ᵥ u) =
+      (1 / 4 : ℝ) ^ ((1 : ℝ) / 2) + (3 / 4 : ℝ) ^ ((1 : ℝ) / 2) := by
+    rw [_root_.Matrix.dotProduct_gramMatrix_mulVec, Fin.sum_univ_three,
+      Cslib.ForMathlib.Matrix.lewisRowWeight_of_ne_zero v 4 w' hv0_ne,
+      Cslib.ForMathlib.Matrix.lewisRowWeight_of_ne_zero v 4 w' hv1_ne]
+    norm_num [v, rankDefLewisV, u, w', dotProduct, Fin.sum_univ_three]
+  have h14 : (1 / 4 : ℝ) ^ ((1 : ℝ) / 2) = 1 / 2 := by
+    rw [← Real.sqrt_eq_rpow, show (1 / 4 : ℝ) = (1 / 2) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have h34 : (3 / 4 : ℝ) ^ ((1 : ℝ) / 2) < 9 / 10 := by
+    rw [← Real.sqrt_eq_rpow, Real.sqrt_lt' (by norm_num)]
+    norm_num
+  have hsum4 : ∑ y : Fin 3, |v y ⬝ᵥ u| ^ (4 : ℝ) = 2 := by
+    simp only [Fin.sum_univ_three, v, rankDefLewisV, u, dotProduct, Fin.isValue,
+      _root_.Matrix.cons_val_zero, _root_.Matrix.cons_val_one, _root_.Matrix.cons_val_two]
+    norm_num
+  refine ⟨hsum', ?_⟩
+  rw [hE, h14, hsum4, show ((4 : ℝ) / 2) = (2 : ℕ) by norm_num, Real.rpow_natCast]
+  have hnn34 : 0 ≤ (3 / 4 : ℝ) ^ ((1 : ℝ) / 2) := by positivity
+  nlinarith
+
+end LewisWeightsGeneral
+
+section VertexAdjacency
+
+open _root_.Matrix
+open scoped Finset
+
+private def unitSquareA : _root_.Matrix (Fin 4) (Fin 2) ℚ :=
+  ![![-1, 0], ![0, -1], ![1, 0], ![0, 1]]
+
+private def unitSquareB : Fin 4 → ℚ := ![0, 0, 1, 1]
+
+/-- Positive adjacency witness: `(0, 0)` and `(1, 0)` are adjacent vertices of `[0, 1]^2`. -/
+example : VertexAdj unitSquareA unitSquareB ![0, 0] ![1, 0] := by
+  refine vertexAdj_iff.2 ⟨isVertex_iff.2 ⟨?_, ?_⟩, isVertex_iff.2 ⟨?_, ?_⟩, ?_, ?_⟩
+  · intro k
+    fin_cases k <;> norm_num [unitSquareA, unitSquareB, mulVec, dotProduct, Fin.sum_univ_two]
+  · intro v hv
+    have h0 := hv 0 (mem_tightRows.2 (by
+      norm_num [unitSquareA, unitSquareB, mulVec, dotProduct, Fin.sum_univ_two]))
+    have h1 := hv 1 (mem_tightRows.2 (by
+      norm_num [unitSquareA, unitSquareB, mulVec, dotProduct, Fin.sum_univ_two]))
+    norm_num [unitSquareA, mulVec, dotProduct, Fin.sum_univ_two] at h0 h1
+    exact funext fun i => by fin_cases i <;> norm_num <;> linarith
+  · intro k
+    fin_cases k <;> norm_num [unitSquareA, unitSquareB, mulVec, dotProduct, Fin.sum_univ_two]
+  · intro v hv
+    have h1 := hv 1 (mem_tightRows.2 (by
+      norm_num [unitSquareA, unitSquareB, mulVec, dotProduct, Fin.sum_univ_two]))
+    have h2 := hv 2 (mem_tightRows.2 (by
+      norm_num [unitSquareA, unitSquareB, mulVec, dotProduct, Fin.sum_univ_two]))
+    norm_num [unitSquareA, mulVec, dotProduct, Fin.sum_univ_two] at h1 h2
+    exact funext fun i => by fin_cases i <;> norm_num <;> linarith
+  · intro h
+    have h0 := congrFun h 0
+    norm_num at h0
+  · intro v hv
+    have h1 := hv 1
+      (mem_tightRows.2 (by
+        norm_num [unitSquareA, unitSquareB, mulVec, dotProduct, Fin.sum_univ_two]))
+      (mem_tightRows.2 (by
+        norm_num [unitSquareA, unitSquareB, mulVec, dotProduct, Fin.sum_univ_two]))
+    norm_num [unitSquareA, mulVec, dotProduct, Fin.sum_univ_two] at h1
+    refine ⟨v 0, funext fun i => ?_⟩
+    fin_cases i
+    · simp
+    · simp
+      linarith
+
+private def redundantSquareA : _root_.Matrix (Fin 5) (Fin 2) ℚ :=
+  ![![-1, 0], ![0, -1], ![1, 0], ![0, 1], ![0, 0]]
+
+private def redundantSquareB : Fin 5 → ℚ := ![0, 0, 1, 1, 0]
+
+/-- Negative witness (redundant row `0 ≤ 0` on `[0, 1]^2`): `(0, 0)` and `(1, 1)` are vertices
+sharing row `4` (`2 ≤ #(inter) + 1`), yet are not adjacent under the 1D-kernel `VertexAdj`. -/
+example :
+    let x : Fin 2 → ℚ := ![0, 0]
+    let y : Fin 2 → ℚ := ![1, 1]
+    IsVertex redundantSquareA redundantSquareB x ∧
+    IsVertex redundantSquareA redundantSquareB y ∧
+    Fintype.card (Fin 2) ≤
+      #(tightRows redundantSquareA redundantSquareB x ∩
+        tightRows redundantSquareA redundantSquareB y) + 1 ∧
+    ¬ VertexAdj redundantSquareA redundantSquareB x y := by
+  intro x y
+  refine ⟨isVertex_iff.2 ⟨fun k => by
+      fin_cases k <;>
+        norm_num [redundantSquareA, redundantSquareB, x, mulVec, dotProduct, Fin.sum_univ_two],
+      fun v hv => ?_⟩,
+    isVertex_iff.2 ⟨fun k => by
+      fin_cases k <;>
+        norm_num [redundantSquareA, redundantSquareB, y, mulVec, dotProduct, Fin.sum_univ_two],
+      fun v hv => ?_⟩, ?_, fun hadj => ?_⟩
+  · have h0 := hv 0 (mem_tightRows.2 (by
+      norm_num [redundantSquareA, redundantSquareB, x, mulVec, dotProduct, Fin.sum_univ_two]))
+    have h1 := hv 1 (mem_tightRows.2 (by
+      norm_num [redundantSquareA, redundantSquareB, x, mulVec, dotProduct, Fin.sum_univ_two]))
+    norm_num [redundantSquareA, mulVec, dotProduct, Fin.sum_univ_two] at h0 h1
+    exact funext fun i => by fin_cases i <;> norm_num <;> linarith
+  · have h2 := hv 2 (mem_tightRows.2 (by
+      norm_num [redundantSquareA, redundantSquareB, y, mulVec, dotProduct, Fin.sum_univ_two]))
+    have h3 := hv 3 (mem_tightRows.2 (by
+      norm_num [redundantSquareA, redundantSquareB, y, mulVec, dotProduct, Fin.sum_univ_two]))
+    norm_num [redundantSquareA, mulVec, dotProduct, Fin.sum_univ_two] at h2 h3
+    exact funext fun i => by fin_cases i <;> norm_num <;> linarith
+  · have h4 : (4 : Fin 5) ∈
+        tightRows redundantSquareA redundantSquareB x ∩
+        tightRows redundantSquareA redundantSquareB y :=
+      Finset.mem_inter.2 ⟨mem_tightRows.2 (by
+        norm_num [redundantSquareA, redundantSquareB, x, mulVec, dotProduct, Fin.sum_univ_two]),
+        mem_tightRows.2 (by
+        norm_num [redundantSquareA, redundantSquareB, y, mulVec, dotProduct, Fin.sum_univ_two])⟩
+    have hpos : 0 < #(tightRows redundantSquareA redundantSquareB x ∩
+        tightRows redundantSquareA redundantSquareB y) := Finset.card_pos.2 ⟨_, h4⟩
+    simpa only [Fintype.card_fin] using Nat.succ_le_of_lt (Nat.succ_lt_succ hpos)
+  · obtain ⟨t, ht⟩ := (vertexAdj_iff.1 hadj).2.2.2 ![1, 0] fun k hkx hky => by
+      have hx' := mem_tightRows.1 hkx
+      have hy' := mem_tightRows.1 hky
+      fin_cases k <;>
+        norm_num [redundantSquareA, redundantSquareB, x, y, mulVec, dotProduct,
+          Fin.sum_univ_two] at *
+    have h0 := congrFun ht 0
+    have h1 := congrFun ht 1
+    norm_num [x, y] at h0 h1
+    linarith
+
+private def apexPolytopeA : _root_.Matrix (Fin 9) (Fin 5) ℚ :=
+  ![![-1, 0, 0, 0, 0], ![1, 0, 0, 0, 0], ![0, -1, 0, 0, 0], ![0, 1, 0, 0, 0],
+    ![0, 0, 1, 0, -1], ![0, 0, -1, 0, -1], ![0, 0, 0, 1, -1], ![0, 0, 0, -1, -1],
+    ![0, 0, 0, 0, 1]]
+
+private def apexPolytopeB : Fin 9 → ℚ := ![0, 1, 0, 1, 0, 0, 0, 0, 1]
+
+/-- The `5`-polytope `apexPolytopeA *ᵥ x ≤ apexPolytopeB` is full-dimensional (strict interior point
+`(1/2, 1/2, 0, 0, 1/2)`) and bounded (trivial recession cone). -/
+example :
+    (∀ k : Fin 9, (apexPolytopeA *ᵥ ![1 / 2, 1 / 2, 0, 0, 1 / 2]) k < apexPolytopeB k) ∧
+    (∀ v : Fin 5 → ℚ, apexPolytopeA *ᵥ v ≤ 0 → v = 0) := by
+  refine ⟨fun k => by
+      fin_cases k <;>
+        norm_num [apexPolytopeA, apexPolytopeB, mulVec, dotProduct, Fin.sum_univ_five],
+    fun v hv => ?_⟩
+  have h0 := hv 0
+  have h1 := hv 1
+  have h2 := hv 2
+  have h3 := hv 3
+  have h4 := hv 4
+  have h5 := hv 5
+  have h6 := hv 6
+  have h7 := hv 7
+  have h8 := hv 8
+  norm_num [apexPolytopeA, mulVec, dotProduct,
+    Fin.sum_univ_five] at h0 h1 h2 h3 h4 h5 h6 h7 h8
+  have hv4_ge : 0 ≤ v 4 := by linarith
+  have h40 : v 4 = 0 := by linarith
+  exact funext fun i => by fin_cases i <;> norm_num <;> linarith
+
+/-- Degenerate `5`-polytope witness: `(0,0,0,0,0)` and `(1,1,0,0,0)` are vertices sharing the `4`
+apex-facet rows `{4, 5, 6, 7}` (`5 ≤ 4 + 1`), yet `[x, y]` is a square-face diagonal and
+`¬ VertexAdj apexPolytopeA apexPolytopeB x y`. -/
+example :
+    let x : Fin 5 → ℚ := ![0, 0, 0, 0, 0]
+    let y : Fin 5 → ℚ := ![1, 1, 0, 0, 0]
+    IsVertex apexPolytopeA apexPolytopeB x ∧
+    IsVertex apexPolytopeA apexPolytopeB y ∧
+    Fintype.card (Fin 5) ≤
+      #(tightRows apexPolytopeA apexPolytopeB x ∩
+        tightRows apexPolytopeA apexPolytopeB y) + 1 ∧
+    ¬ VertexAdj apexPolytopeA apexPolytopeB x y := by
+  intro x y
+  have hsub : ({4, 5, 6, 7} : Finset (Fin 9)) ⊆
+      tightRows apexPolytopeA apexPolytopeB x ∩ tightRows apexPolytopeA apexPolytopeB y := by
+    intro k hk
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hk
+    rcases hk with rfl | rfl | rfl | rfl <;>
+      exact Finset.mem_inter.2 ⟨mem_tightRows.2 (by
+          norm_num [apexPolytopeA, apexPolytopeB, x, mulVec, dotProduct, Fin.sum_univ_five]),
+        mem_tightRows.2 (by
+          norm_num [apexPolytopeA, apexPolytopeB, y, mulVec, dotProduct, Fin.sum_univ_five])⟩
+  refine ⟨isVertex_iff.2 ⟨fun k => by
+        fin_cases k <;>
+          norm_num [apexPolytopeA, apexPolytopeB, x, mulVec, dotProduct, Fin.sum_univ_five],
+      fun v hv => ?_⟩,
+    isVertex_iff.2 ⟨fun k => by
+        fin_cases k <;>
+          norm_num [apexPolytopeA, apexPolytopeB, y, mulVec, dotProduct, Fin.sum_univ_five],
+      fun v hv => ?_⟩, ?_, fun hadj => ?_⟩
+  · have h0 := hv 0 (mem_tightRows.2 (by
+      norm_num [apexPolytopeA, apexPolytopeB, x, mulVec, dotProduct, Fin.sum_univ_five]))
+    have h2 := hv 2 (mem_tightRows.2 (by
+      norm_num [apexPolytopeA, apexPolytopeB, x, mulVec, dotProduct, Fin.sum_univ_five]))
+    have h4 := hv 4 (Finset.mem_inter.1 (hsub (by decide))).1
+    have h5 := hv 5 (Finset.mem_inter.1 (hsub (by decide))).1
+    have h6 := hv 6 (Finset.mem_inter.1 (hsub (by decide))).1
+    norm_num [apexPolytopeA, mulVec, dotProduct, Fin.sum_univ_five] at h0 h2 h4 h5 h6
+    exact funext fun i => by fin_cases i <;> norm_num <;> linarith
+  · have h1 := hv 1 (mem_tightRows.2 (by
+      norm_num [apexPolytopeA, apexPolytopeB, y, mulVec, dotProduct, Fin.sum_univ_five]))
+    have h3 := hv 3 (mem_tightRows.2 (by
+      norm_num [apexPolytopeA, apexPolytopeB, y, mulVec, dotProduct, Fin.sum_univ_five]))
+    have h4 := hv 4 (Finset.mem_inter.1 (hsub (by decide))).2
+    have h5 := hv 5 (Finset.mem_inter.1 (hsub (by decide))).2
+    have h6 := hv 6 (Finset.mem_inter.1 (hsub (by decide))).2
+    norm_num [apexPolytopeA, mulVec, dotProduct, Fin.sum_univ_five] at h1 h3 h4 h5 h6
+    exact funext fun i => by fin_cases i <;> norm_num <;> linarith
+  · have hcard := Finset.card_le_card hsub
+    have h4 : #({4, 5, 6, 7} : Finset (Fin 9)) = 4 := by decide
+    rw [h4] at hcard
+    rw [Fintype.card_fin]
+    omega
+  · obtain ⟨t, ht⟩ := (vertexAdj_iff.1 hadj).2.2.2 ![1, 0, 0, 0, 0] fun k hkx hky => by
+      have hx' := mem_tightRows.1 hkx
+      have hy' := mem_tightRows.1 hky
+      fin_cases k <;>
+        norm_num [apexPolytopeA, apexPolytopeB, x, y, mulVec, dotProduct,
+          Fin.sum_univ_five] at *
+    have h0 := congrFun ht 0
+    have h1 := congrFun ht 1
+    norm_num [x, y] at h0 h1
+    linarith
+
+end VertexAdjacency
 
 end CslibFrontierTests.Foundations.LinearAlgebra.MatrixBoundaries

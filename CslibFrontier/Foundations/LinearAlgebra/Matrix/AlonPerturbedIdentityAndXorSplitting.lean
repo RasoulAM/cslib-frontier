@@ -55,7 +55,7 @@ and Boolean XOR-splittings of the identity matrix:
   `64 ≤ N` and `1 / √N ≤ ε ≤ 1 / 8`, with explicit constant `1 / 384` (versus Alon's `ε ≤ 1 / 4`
   upper endpoint).
 * For Boolean XOR-splittings `I_N = A ⊕ B` with at most `b₀` diagonal ones in `B` and row
-  codegree at most `d`, every field `F` satisfies the sharp rank bound `N ≤ b₀ + (d + 2) * r ^ 2`
+  codegree at most `d`, every field `F` satisfies the rank bound `N ≤ b₀ + (d + 2) * r ^ 2`
   without assuming symmetry, complemented by symmetric symplectic polar-space `W(2d - 1, 2 ^ m)`
   constructions with sublinear `ZMod 2`-rank at most `1 + (2 * d) ^ m`.
 
@@ -74,7 +74,7 @@ and Boolean XOR-splittings of the identity matrix:
 * `Cslib.ForMathlib.Matrix.alon_perturbed_identity_choose_ge` and
   `Cslib.ForMathlib.Matrix.alon_perturbed_identity_rank_gt`: Alon's perturbed-identity binomial and
   asymptotic rank lower bounds for `64 ≤ N`.
-* `Cslib.ForMathlib.Matrix.identity_xor_codegree_card_le`: sharp all-field `I_N = A ⊕ B` codegree
+* `Cslib.ForMathlib.Matrix.identity_xor_codegree_card_le`: all-field `I_N = A ⊕ B` codegree
   rank lower bound `N ≤ b₀ + (d + 2) * r ^ 2`.
 * `Cslib.ForMathlib.Matrix.exists_symplectic_identity_xor_zmodTwo_rank_le`: symplectic
   `W(2d - 1, 2 ^ m)` Boolean XOR-splitting of `I_N` with `ZMod 2` rank at most `1 + (2 * d) ^ m`.

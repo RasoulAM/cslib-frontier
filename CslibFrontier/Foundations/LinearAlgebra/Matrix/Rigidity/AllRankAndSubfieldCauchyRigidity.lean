@@ -16,6 +16,7 @@ public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.Analysis.RCLike.Basic
 public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
+public import Mathlib.FieldTheory.Finite.GaloisField
 public import Mathlib.LinearAlgebra.Basis.Defs
 public import Mathlib.LinearAlgebra.Matrix.Rank
 public import Mathlib.Logic.Equiv.Fin.Basic
@@ -25,7 +26,6 @@ import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.LinearCode
 import CslibFrontier.Foundations.NumberTheory.FiniteField.QuadraticChar
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Analysis.InnerProductSpace.PiL2
-import Mathlib.FieldTheory.Finite.GaloisField
 
 /-!
 # All-rank totally regular, Galois-subfield Cauchy, and cross-characteristic Paley rigidity
@@ -52,17 +52,22 @@ This module proves four families of unconditional matrix rigidity lower bounds (
    `Cslib.ForMathlib.Matrix.rigidity_le_basisExpand`,
    `Cslib.ForMathlib.Matrix.galoisCauchySquare`,
    `Cslib.ForMathlib.Matrix.mul_rigidity_cauchy_le_galoisCauchySquare`,
-   `Cslib.ForMathlib.Matrix.galoisCauchySquare_rigidity_lb`): expanding each `E`-entry into `e` rows
-   over `F` along a basis `b : Module.Basis (Fin e) F E` preserves or increases rigidity at every
-   target rank `r`, and tiling `e` horizontal copies of an `M × M` Cauchy matrix
+   `Cslib.ForMathlib.Matrix.galoisCauchySquare_rigidity_lb`,
+   `Cslib.ForMathlib.Matrix.exists_galoisCauchySquare_rigidity_lb`): expanding each `E`-entry into
+   `e` rows over `F` along a basis `b : Module.Basis (Fin e) F E` preserves or increases rigidity
+   at every target rank `r`, and tiling `e` horizontal copies of an `M × M` Cauchy matrix
    (`Cslib.ForMathlib.Matrix.galoisCauchySquare b x y`) multiplies its rigidity by at least `e` via
-   `Cslib.ForMathlib.Matrix.sum_submatrix_rigidity_le`. Instantiating over `GaloisField p e`
-   (`M = p ^ e / 2`, `N = e * M`) establishes existence of `N × N` matrices over fixed `ZMod p`
-   (including `ZMod 2`) satisfying both `e * ((M - r) * (M / (r + 1))) ≤ C.rigidity r` and the
-   scaled Friedman–Shokrollahi–Spielman–Stemann bound
-   `(N ^ 2 / (4 * e * (r + 1))) * (log (M / r) / log 2) ≤ C.rigidity r` ([Friedman1993];
-   [ShokrollahiSpielmanStemann1997]; [Lokam2009], Theorem 2.5; note `(log₂ (M / r)) / e < log₂ p`,
-   so the `1 / e` factor cancels the extension degree `e` in `log₂ M` and gives `Θ_p(N ^ 2 / r)`).
+   `Cslib.ForMathlib.Matrix.sum_submatrix_rigidity_le`. Applying this directly to
+   `galoisCauchySquare b x y` and instantiating over `GaloisField p e` (`M = p ^ e / 2`,
+   `N = e * M`) over fixed `ZMod p` (including `ZMod 2`) gives both
+   `e * ((M - r) * (M / (r + 1))) ≤ (galoisCauchySquare b x y).rigidity r` and the scaled
+   Friedman-Shokrollahi-Spielman-Stemann bound
+   `(N ^ 2 / (4 * e * (r + 1))) * (log (M / r) / log 2) ≤`
+   `(galoisCauchySquare b x y).rigidity r` ([Friedman1993]; [ShokrollahiSpielmanStemann1997];
+   [Lokam2009], Theorem 2.5). Since `(log₂ (M / r)) / e < log₂ p`, the second bound is
+   `O_p(N ^ 2 / r)` across `1 ≤ r`, `2 * r ≤ M`, `M ≤ 2 ^ r`: it yields `Θ_p(N ^ 2 / r)` when
+   `r ≤ M ^ (1 - c)` for a fixed `c ∈ (0, 1)`, and drops to
+   `Θ(N ^ 2 / (e * r)) = Θ(N ^ 2 / (r * log₂ N))` when `r = Θ(M)`.
 4. **Over-`ℤ` Paley character orthogonality and `RCLike` Frobenius / bounded-entry rigidity**
    (`Cslib.ForMathlib.Matrix.paley_frobSq_and_bounded_rigidity`): for every finite field `F` of odd
    cardinality `q` and every `RCLike` scalar field `K` (`ℝ` or `ℂ`), projecting `P - L` onto the
@@ -89,9 +94,13 @@ This module proves four families of unconditional matrix rigidity lower bounds (
   `A.rigidity r ≤ (basisExpand b A).rigidity r`.
 * `Cslib.ForMathlib.Matrix.mul_rigidity_cauchy_le_galoisCauchySquare`:
   `e * (cauchy x y).rigidity r ≤ (galoisCauchySquare b x y).rigidity r`.
-* `Cslib.ForMathlib.Matrix.galoisCauchySquare_rigidity_lb`: existence of `N × N` matrices over
-  fixed `ZMod p` with `N = e * (p ^ e / 2)` achieving `(M - r) * (M / (r + 1)) * e` and
-  `Θ_p(N ^ 2 / r)` rigidity bounds (`(log₂ (M / r)) / e < log₂ p`).
+* `Cslib.ForMathlib.Matrix.galoisCauchySquare_rigidity_lb`: direct all-rank and logarithmic
+  rigidity lower bounds for `galoisCauchySquare b x y` for any basis `b` and disjoint injective
+  nodes `x, y : Fin M → E`.
+* `Cslib.ForMathlib.Matrix.exists_galoisCauchySquare_rigidity_lb`: `GaloisField p e` instantiation
+  over fixed `ZMod p` (`M = p ^ e / 2`, `N = e * M`) applying both bounds directly to
+  `galoisCauchySquare b x y` (`Θ_p(N ^ 2 / r)` when `r ≤ M ^ (1 - c)` for fixed `c ∈ (0, 1)`, and
+  `Θ(N ^ 2 / (r * log₂ N))` at `r = Θ(M)`).
 * `Cslib.ForMathlib.Matrix.paley_frobSq_and_bounded_rigidity`: Frobenius-norm and `θ`-bounded-entry
   rigidity of the `{0, 1}` Paley quadratic-residue matrix over any `RCLike` field `K`.
 
@@ -365,28 +374,73 @@ theorem mul_rigidity_cauchy_le_galoisCauchySquare {F E : Type*} [Field F] [Field
   rw [Finset.sum_const, Finset.card_fin, smul_eq_mul] at hadd
   exact (Nat.mul_le_mul_left e (rigidity_le_basisExpand b (cauchy x y) r)).trans hadd
 
-/-- **Existence of square Galois–Cauchy matrices over fixed `ZMod p`**: for every prime `p`
-(including `p = 2`) and every extension degree `2 ≤ e`, with `M = p ^ e / 2` and `N = e * M`,
-instantiating `galoisCauchySquare` over `GaloisField p e` yields an `N × N` matrix `C` over
-`ZMod p` satisfying both `e * ((M - r) * (M / (r + 1))) ≤ C.rigidity r` for every `r : ℕ` and
-`(N ^ 2 / (4 * e * (r + 1))) * (log (M / r) / log 2) ≤ C.rigidity r` whenever `1 ≤ r`,
-`2 * r ≤ M`, and `M ≤ 2 ^ r`.
+/-- **Direct rigidity lower bounds for `galoisCauchySquare b x y`**: for any field extension
+`E / F`, basis `b : Module.Basis (Fin e) F E`, and disjoint injective node tuples
+`x, y : Fin M → E`, with `N = e * M`, the explicit `N × N` matrix `galoisCauchySquare b x y`
+satisfies both `e * ((M - r) * (M / (r + 1))) ≤ (galoisCauchySquare b x y).rigidity r` for every
+`r : ℕ` and
+`(N ^ 2 / (4 * e * (r + 1))) * (log (M / r) / log 2) ≤ (galoisCauchySquare b x y).rigidity r`
+whenever `1 ≤ r`, `2 * r ≤ M`, and `M ≤ 2 ^ r`. -/
+theorem galoisCauchySquare_rigidity_lb {F E : Type*} [Field F] [Field E] [Algebra F E]
+    {e M : ℕ} (b : Module.Basis (Fin e) F E) {x y : Fin M → E}
+    (hx : Function.Injective x) (hy : Function.Injective y) (hxy : ∀ i j, x i ≠ y j) :
+    let N := e * M
+    (∀ r : ℕ, e * ((M - r) * (M / (r + 1))) ≤ (galoisCauchySquare b x y).rigidity r) ∧
+    (∀ r : ℕ, 1 ≤ r → 2 * r ≤ M → M ≤ 2 ^ r →
+      ((N : ℝ) ^ 2 / (4 * (e : ℝ) * ((r + 1 : ℕ) : ℝ))) *
+        (Real.log ((M : ℝ) / (r : ℝ)) / Real.log 2) ≤
+        ((galoisCauchySquare b x y).rigidity r : ℝ)) := by
+  dsimp only
+  have hA₀ : (cauchy x y).IsTotallyRegular := isTotallyRegular_cauchy hx hy hxy
+  have hC_lb : ∀ r : ℕ, e * (cauchy x y).rigidity r ≤ (galoisCauchySquare b x y).rigidity r :=
+    mul_rigidity_cauchy_le_galoisCauchySquare b x y
+  refine ⟨fun r => (Nat.mul_le_mul_left e <| IsTotallyRegular.mul_ceil_div_le_rigidity
+      hA₀ r).trans (hC_lb r), fun r hr1 h2r hM2 => ?_⟩
+  rcases Nat.eq_zero_or_pos e with rfl | he_pos
+  · simp
+  · have hbase := IsTotallyRegular.le_rigidity_of_le_two_pow hA₀ (r := r) hr1
+      (by simpa only [Fintype.card_fin] using hM2) (by simpa only [Fintype.card_fin] using h2r)
+    simp only [Fintype.card_fin, Real.logb] at hbase
+    have hmul := mul_le_mul_of_nonneg_left hbase (Nat.cast_nonneg e)
+    have hrhs : (e : ℝ) * ((cauchy x y).rigidity r : ℝ) ≤
+        ((galoisCauchySquare b x y).rigidity r : ℝ) := by
+      exact_mod_cast hC_lb r
+    have hlhs : (((e * M : ℕ) : ℝ) ^ 2 / (4 * (e : ℝ) * ((r + 1 : ℕ) : ℝ))) *
+        (Real.log ((M : ℝ) / (r : ℝ)) / Real.log 2) =
+        (e : ℝ) * ((M : ℝ) ^ 2 / (4 * ((r : ℝ) + 1)) *
+          (Real.log ((M : ℝ) / (r : ℝ)) / Real.log 2)) := by
+      have he_ne : (e : ℝ) ≠ 0 := by positivity
+      have hr1_ne : (r : ℝ) + 1 ≠ 0 := by positivity
+      push_cast
+      field_simp [he_ne, hr1_ne]
+    linarith
+
+/-- **Square Galois-Cauchy matrices over fixed `ZMod p`**: for every prime `p` (including `p = 2`)
+and every extension degree `1 ≤ e`, with `M = p ^ e / 2` and `N = e * M`, there exist a basis
+`b : Module.Basis (Fin e) (ZMod p) (GaloisField p e)` and disjoint injective node tuples
+`x, y : Fin M → GaloisField p e` whose explicit `N × N` matrix `galoisCauchySquare b x y` over
+`ZMod p` satisfies both `e * ((M - r) * (M / (r + 1))) ≤ (galoisCauchySquare b x y).rigidity r`
+for every `r : ℕ` and
+`(N ^ 2 / (4 * e * (r + 1))) * (log (M / r) / log 2) ≤ (galoisCauchySquare b x y).rigidity r`
+whenever `1 ≤ r`, `2 * r ≤ M`, and `M ≤ 2 ^ r`.
 
 Note: because `M = p ^ e / 2` and `1 ≤ r`, `(log (M / r) / log 2) / e < log p / log 2` (in
-particular `< 1` for `p = 2`), so the `1 / e` factor cancels the extension degree `e` in `log₂ M`
-and yields a `Θ_p(N ^ 2 / r)` lower bound rather than a super-constant logarithmic factor over
-`N ^ 2 / r`. -/
-theorem galoisCauchySquare_rigidity_lb (p e : ℕ) [Fact p.Prime] (he : 2 ≤ e) :
+particular `< 1` for `p = 2`), so the second bound is `O_p(N ^ 2 / r)` in general: it yields a
+`Θ_p(N ^ 2 / r)` lower bound when `r ≤ M ^ (1 - c)` for a fixed `c ∈ (0, 1)`, and drops to
+`Θ(N ^ 2 / (e * r)) = Θ(N ^ 2 / (r * log₂ N))` when `r = Θ(M)`. -/
+theorem exists_galoisCauchySquare_rigidity_lb (p e : ℕ) [Fact p.Prime] (he : 1 ≤ e) :
     let M := p ^ e / 2
     let N := e * M
-    ∃ C : Matrix (Fin N) (Fin N) (ZMod p),
-      (∀ r : ℕ, e * ((M - r) * (M / (r + 1))) ≤ C.rigidity r) ∧
+    ∃ (b : Module.Basis (Fin e) (ZMod p) (GaloisField p e))
+      (x y : Fin M → GaloisField p e),
+      Function.Injective x ∧ Function.Injective y ∧ (∀ i j, x i ≠ y j) ∧
+      (∀ r : ℕ, e * ((M - r) * (M / (r + 1))) ≤ (galoisCauchySquare b x y).rigidity r) ∧
       (∀ r : ℕ, 1 ≤ r → 2 * r ≤ M → M ≤ 2 ^ r →
         ((N : ℝ) ^ 2 / (4 * (e : ℝ) * ((r + 1 : ℕ) : ℝ))) *
-          (Real.log ((M : ℝ) / (r : ℝ)) / Real.log 2) ≤ (C.rigidity r : ℝ)) := by
+          (Real.log ((M : ℝ) / (r : ℝ)) / Real.log 2) ≤
+          ((galoisCauchySquare b x y).rigidity r : ℝ)) := by
   dsimp only
   set M := p ^ e / 2
-  set N := e * M
   let E := GaloisField p e
   let _ : Fintype E := Fintype.ofFinite E
   have he0 : e ≠ 0 := by omega
@@ -408,27 +462,8 @@ theorem galoisCauchySquare_rigidity_lb (p e : ℕ) [Fact p.Prime] (he : 2 ≤ e)
   have hxy : ∀ i j, x i ≠ y j := fun i j h => by
     have : i.val = M + j.val := congrArg Fin.val (eqvE.injective h)
     omega
-  have hA₀ : (cauchy x y).IsTotallyRegular := isTotallyRegular_cauchy hx hy hxy
-  let C : Matrix (Fin N) (Fin N) (ZMod p) := galoisCauchySquare b x y
-  have hC_lb : ∀ r : ℕ, e * (cauchy x y).rigidity r ≤ C.rigidity r :=
-    mul_rigidity_cauchy_le_galoisCauchySquare b x y
-  refine ⟨C, fun r => (Nat.mul_le_mul_left e <| IsTotallyRegular.mul_ceil_div_le_rigidity
-      hA₀ r).trans (hC_lb r), fun r hr1 h2r hM2 => ?_⟩
-  have hbase := IsTotallyRegular.le_rigidity_of_le_two_pow hA₀ (r := r) hr1
-    (by simpa only [Fintype.card_fin] using hM2) (by simpa only [Fintype.card_fin] using h2r)
-  simp only [Fintype.card_fin, Real.logb] at hbase
-  have hmul := mul_le_mul_of_nonneg_left hbase (Nat.cast_nonneg e)
-  have hrhs : (e : ℝ) * ((cauchy x y).rigidity r : ℝ) ≤ (C.rigidity r : ℝ) := by
-    exact_mod_cast hC_lb r
-  have hlhs : ((N : ℝ) ^ 2 / (4 * (e : ℝ) * ((r + 1 : ℕ) : ℝ))) *
-      (Real.log ((M : ℝ) / (r : ℝ)) / Real.log 2) =
-      (e : ℝ) * ((M : ℝ) ^ 2 / (4 * ((r : ℝ) + 1)) *
-        (Real.log ((M : ℝ) / (r : ℝ)) / Real.log 2)) := by
-    have he_ne : (e : ℝ) ≠ 0 := by positivity
-    have hr1_ne : (r : ℝ) + 1 ≠ 0 := by positivity
-    push_cast [N]
-    field_simp [he_ne, hr1_ne]
-  linarith
+  obtain ⟨hall, hlog⟩ := galoisCauchySquare_rigidity_lb b hx hy hxy
+  exact ⟨b, x, y, hx, hy, hxy, hall, hlog⟩
 
 /-! ### 3. Over-`ℤ` Paley character orthogonality and `RCLike` Frobenius / bounded-entry rigidity -/
 

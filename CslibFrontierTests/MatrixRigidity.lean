@@ -10,8 +10,8 @@ module
 import CslibFrontier.Computability.Circuit.Arithmetic.Rigidity
 import CslibFrontier.Foundations.Combinatorics.KovariSosTuran
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.BijectiveSubmatrixRobust
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.AllRankAndSubfieldCauchyRigidity
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.Random
-import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.TotallyRegular
 import Mathlib.Tactic.NormNum.Prime
 
 /-! # Matrix rigidity, Valiant's criterion, KST/Cauchy lower bounds, and random/upper bounds -/
@@ -363,5 +363,70 @@ example :
 example :
     ∃ A : Matrix (Fin 2) (Fin 2) (ZMod 257), Function.Bijective A.mulVec ∧ A.SubmatrixRobust 0 :=
   exists_bijective_submatrixRobust_of_pow_le (by rw [ZMod.card, Fintype.card_fin]; decide)
+
+/-! ### Explicit `galoisCauchySquare` rigidity witnesses over `ZMod 2` -/
+
+-- Concrete `p = 2, e = 2` (`M = 2, N = 4`) witness directly on `galoisCauchySquare b x y`,
+-- exercising both `exists_galoisCauchySquare_rigidity_lb` and `galoisCauchySquare_rigidity_lb`.
+example :
+    haveI : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+    ∃ (b : Module.Basis (Fin 2) (ZMod 2) (GaloisField 2 2))
+      (x y : Fin 2 → GaloisField 2 2),
+      8 ≤ (Cslib.ForMathlib.Matrix.galoisCauchySquare b x y).rigidity 0 ∧
+      2 ≤ (Cslib.ForMathlib.Matrix.galoisCauchySquare b x y).rigidity 1 ∧
+      (1 : ℝ) ≤ ((Cslib.ForMathlib.Matrix.galoisCauchySquare b x y).rigidity 1 : ℝ) := by
+  let _ : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  obtain ⟨b, x, y, hx, hy, hxy, -, -⟩ :=
+    Cslib.ForMathlib.Matrix.exists_galoisCauchySquare_rigidity_lb 2 2 (by decide)
+  obtain ⟨hall, hlog⟩ := Cslib.ForMathlib.Matrix.galoisCauchySquare_rigidity_lb b hx hy hxy
+  have h0 : 8 ≤ (Cslib.ForMathlib.Matrix.galoisCauchySquare b x y).rigidity 0 := by
+    simpa using hall 0
+  have h1 : 2 ≤ (Cslib.ForMathlib.Matrix.galoisCauchySquare b x y).rigidity 1 := by
+    simpa using hall 1
+  have hlog1 : (1 : ℝ) ≤ ((Cslib.ForMathlib.Matrix.galoisCauchySquare b x y).rigidity 1 : ℝ) := by
+    have hr := hlog 1 (by decide) (by decide) (by decide)
+    have hlog2_ne : Real.log 2 ≠ 0 := (Real.log_pos (by norm_num)).ne'
+    have hval : (((2 * 2 : ℕ) : ℝ) ^ 2 / (4 * (2 : ℝ) * ((1 + 1 : ℕ) : ℝ))) *
+        (Real.log ((2 : ℝ) / (1 : ℝ)) / Real.log 2) = 1 := by
+      rw [div_one, div_self hlog2_ne, mul_one]
+      norm_num
+    linarith
+  exact ⟨b, x, y, h0, h1, hlog1⟩
+
+-- Negative witness: `C = J_4 + I_4` over `ZMod 2` satisfies the `p = 2, e = 2` numerical rigidity
+-- lower bounds (`8 ≤ C.rigidity 0`, `3 ≤ C.rigidity 1`) yet is never of the form
+-- `galoisCauchySquare b x y` because its columns `0` and `2` differ.
+example :
+    haveI : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+    let C : Matrix (Fin 4) (Fin 4) (ZMod 2) := (Matrix.of fun _ _ => 1) + 1
+    8 ≤ C.rigidity 0 ∧ 3 ≤ C.rigidity 1 ∧
+    ∀ (b : Module.Basis (Fin 2) (ZMod 2) (GaloisField 2 2))
+      (x y : Fin 2 → GaloisField 2 2),
+      Cslib.ForMathlib.Matrix.galoisCauchySquare b x y ≠ C := by
+  let _ : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  intro C
+  have h0 : C.rigidity 0 = 12 := by
+    rw [rigidity_zero, diffCount_eq_card_filter]
+    decide
+  have hCsq : C * C = 1 := by
+    ext i j
+    fin_cases i <;> fin_cases j <;> decide
+  have hunit : IsUnit C := ⟨⟨C, C, hCsq, hCsq⟩, rfl⟩
+  have hrank : C.rank = 4 := by
+    rw [rank_of_isUnit _ hunit, Fintype.card_fin]
+  have h1 : 3 ≤ C.rigidity 1 := by
+    have hlow := C.rank_sub_le_rigidity 1
+    omega
+  refine ⟨by omega, h1, fun b x y hEq => ?_⟩
+  have hcol : Cslib.ForMathlib.Matrix.galoisCauchySquare b x y 0 0 =
+      Cslib.ForMathlib.Matrix.galoisCauchySquare b x y 0 2 := by
+    simp only [Cslib.ForMathlib.Matrix.galoisCauchySquare, Matrix.of_apply]
+    have h2 : (finProdFinEquiv.symm (0 : Fin (2 * 2))).2 =
+        (finProdFinEquiv.symm (2 : Fin (2 * 2))).2 := by decide
+    rw [h2]
+  have hC : C 0 0 = C 0 2 := by
+    rw [← hEq]
+    exact hcol
+  exact absurd hC (by decide)
 
 end CslibFrontierTests.MatrixRigidityUpper
