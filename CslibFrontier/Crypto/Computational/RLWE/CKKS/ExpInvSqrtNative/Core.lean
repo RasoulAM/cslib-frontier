@@ -793,18 +793,6 @@ private theorem centerLift_zero_of_q1 {m ℓ : ℕ} (P : LeveledParams m) (hq : 
   rw [hp]
   simp [centerLiftPoly]
 
-private theorem decode_eq_of_centerLift {m ℓ : ℕ} (P : LeveledParams m)
-    (s_key : Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) (P.q ℓ)) (xs : List ℤ)
-    (h : xs = List.ofFn (centerLiftPoly (ct.phase (castPoly (q := P.q ℓ) s_key))).coeffs) :
-    decode (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (Negacyclic.ofCoeffs fun i => xs.getD i.val 0) =
-      decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key) ct := by
-  have heq : (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) => xs.getD i.val 0) =
-      centerLiftPoly (ct.phase (castPoly (q := P.q ℓ) s_key)) := by
-    rw [h]
-    ext i
-    simp [List.getD_eq_getElem?_getD, i.isLt]
-  exact heq ▸ funext fun j => (decrypt_apply _ _ _ _ j).symm
-
 /-- `ckksExpDecryptResidues` agrees with centered integer decryption of `CKKS.ckksExp` for all
 `m, r, ℓ, top : ℕ` with `P.q ℓ ≠ 1 → ℓ + r + 1 ≤ top`. -/
 theorem ckksExpDecryptResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
@@ -976,7 +964,7 @@ theorem decode_ckksExpDecryptResidues_eq_decrypt {m r ℓ top : ℕ} (P : Levele
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · exact decode_eq_of_centerLift P s_key _ _
+  · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _
       (ckksExpDecryptResidues_eq P rlk (htop hm) s_key a msg e)
 
 /-- Decoding `ckksInvDecryptResidues` agrees with `CKKS.decrypt` on `ckksInv` for all
@@ -995,7 +983,7 @@ theorem decode_ckksInvDecryptResidues_eq_decrypt {m r ℓ top : ℕ} (P : Levele
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · exact decode_eq_of_centerLift P s_key _ _
+  · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _
       (ckksInvDecryptResidues_eq P rlk (htop hm) s_key a msg e)
 
 /-- Decoding `ckksDivDecryptResidues` agrees with `CKKS.decrypt` on `ckksDiv` for all
@@ -1017,7 +1005,7 @@ theorem decode_ckksDivDecryptResidues_eq_decrypt {m r ℓ top : ℕ} (P : Levele
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · exact decode_eq_of_centerLift P s_key _ _
+  · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _
       (ckksDivDecryptResidues_eq P rlk (htop hm) s_key a_a a_b msg_a e_a msg_b e_b)
 
 /-- Decoding `ckksSqrtDecryptResidues` agrees with `CKKS.decrypt` on `ckksSqrt` for all
@@ -1036,7 +1024,7 @@ theorem decode_ckksSqrtDecryptResidues_eq_decrypt {m r ℓ top : ℕ} (P : Level
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · exact decode_eq_of_centerLift P s_key _ _
+  · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _
       (ckksSqrtDecryptResidues_eq P rlk (htop hm) s_key a msg e)
 
 /-- Decoding `ckksInvSqrtDecryptResidues` agrees with `CKKS.decrypt` on `ckksInvSqrt` for all
@@ -1055,7 +1043,7 @@ theorem decode_ckksInvSqrtDecryptResidues_eq_decrypt {m r ℓ top : ℕ} (P : Le
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · exact decode_eq_of_centerLift P s_key _ _
+  · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _
       (ckksInvSqrtDecryptResidues_eq P rlk (htop hm) s_key a msg e)
 
 /-- End-to-end decoding error bound chaining `ckksExpDecryptResidues` to
@@ -1182,7 +1170,7 @@ private theorem decode_scalar_q0_eq_zero {m ℓ top : ℕ} (P : LeveledParams m)
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none hlend, Option.getD_none]
   have hround : round (P.Δ ℓ) = 0 :=
     round_eq_zero_iff.mpr ⟨by linarith [P.Δ_pos ℓ], hΔ⟩
-  refine decode_eq_of_centerLift P s_key _ _ ?_
+  refine decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _ ?_
   simp only [hq0, hd0, scalar_q1 (2 ^ m) 0 0 (by omega) (fun _ => rfl), hround, Int.cast_zero,
     zero_smul, Nat.cast_zero, Int.emod_zero, Ciphertext.phase, centerLiftPoly,
     Negacyclic.coeffs_ofCoeffs, decryptInt_of_zero_ct]
@@ -1332,7 +1320,7 @@ theorem decode_ckksSqrtDecryptResidues_error_le {m r ℓ top : ℕ} (P : Leveled
           List.getElem?_eq_getElem, hlt', hiP, List.length_ofFn, Option.getD_some,
           List.getElem_ofFn, Int.emod_zero]
         omega
-      refine decode_eq_of_centerLift P s_key _ _ ?_
+      refine decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _ ?_
       simp only [show ckksWilkesConsts P 0 ℓ = [] from rfl, ckksSqrtDecryptResidues,
         List.length_nil, mul_zero, add_zero, keys_qs_getD_zero_of_not_le P rlk hlt,
         ckksSqrtResidues, ckksDecryptIntResidues, ckksEncryptResidues, Nat.cast_zero,

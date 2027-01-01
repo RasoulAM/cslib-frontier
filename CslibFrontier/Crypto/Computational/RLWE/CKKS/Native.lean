@@ -74,6 +74,7 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.CKKS.ckksEncryptResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.decode_eq_of_centerLift`,
   `Cslib.Crypto.RLWE.CKKS.decode_ckksDecryptIntResidues_eq_decrypt`,
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_zero_q`,
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_eq`,
@@ -209,6 +210,20 @@ theorem ckksDecryptIntResidues_eq {d q : ℕ} (hq : d ≠ 0 → q ≠ 0)
       simp only [Function.comp_apply, valMinAbsResidue_val, coeffs_centerLiftPoly,
         Ciphertext.phase, Negacyclic.coeffs_sub, Pi.sub_apply]
 
+/-- Applying `CKKS.decode` to a coefficient list matching `centerLiftPoly (ct.phase s)`
+recovers `CKKS.decrypt hd Δ s ct`. -/
+theorem decode_eq_of_centerLift {d q : ℕ} (hd : d ≠ 0) (Δ : ℝ)
+    (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (xs : List ℤ)
+    (h : xs = List.ofFn (centerLiftPoly (ct.phase s)).coeffs) :
+    decode hd Δ (Negacyclic.ofCoeffs fun i => xs.getD i.val 0) = decrypt hd Δ s ct := by
+  have heq : (Negacyclic.ofCoeffs fun i : Fin d => xs.getD i.val 0) =
+      centerLiftPoly (ct.phase s) := by
+    rw [h]
+    ext i
+    simp [List.getD_eq_getElem?_getD, i.isLt]
+  rw [heq]
+  exact funext fun j => (decrypt_apply hd Δ s ct j).symm
+
 /-- Applying `CKKS.decode` to the integer polynomial read from `ckksDecryptIntResidues` recovers
 `CKKS.decrypt hd Δ s ct` exactly for all `d, q : ℕ` with `d ≠ 0` and `2 ≤ d → Δ ≠ 0 → q ≠ 0`
 (holding unconditionally at `d = 1` or `Δ = 0`, including `q = 0`). -/
@@ -222,14 +237,8 @@ theorem decode_ckksDecryptIntResidues_eq_decrypt {d q : ℕ} (hd : d ≠ 0) (Δ 
     · subst hΔ
       funext j
       simp [decrypt_apply, decode_apply]
-    · have heq : (Negacyclic.ofCoeffs fun i =>
-          (ckksDecryptIntResidues d q (polyResidues s.coeffs) (ctResidues ct)).getD i.val 0) =
-          centerLiftPoly (ct.phase s) := by
-        rw [ckksDecryptIntResidues_eq (fun _ => hq hd2 hΔ) s ct]
-        ext i
-        simp [List.getD_eq_getElem?_getD, i.isLt]
-      rw [heq]
-      exact funext fun j => (decrypt_apply hd Δ s ct j).symm
+    · exact decode_eq_of_centerLift hd Δ s ct _
+        (ckksDecryptIntResidues_eq (fun _ => hq hd2 hΔ) s ct)
   · funext j
     have hlt : d / 2 = 0 := by omega
     exact Fin.elim0 (hlt ▸ j)

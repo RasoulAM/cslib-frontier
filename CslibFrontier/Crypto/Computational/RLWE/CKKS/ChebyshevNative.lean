@@ -408,13 +408,6 @@ private theorem computableInPolyTime_zeroCt {α : Type} {enc : α ↪ List Bool}
   (ComputableInPolyTime.replicate hd (ComputableInPolyTime.const (encOut := encNat) 0)).prod
     (ComputableInPolyTime.replicate hd (ComputableInPolyTime.const (encOut := encNat) 0))
 
-private theorem computableInPolyTime_minUnary {α : Type} {enc : α ↪ List Bool}
-    {a cap : α → ℕ} (ha : ComputableInPolyTime a enc encNat)
-    (hcap : ComputableInPolyTime cap enc encUnary) :
-    ComputableInPolyTime (fun x => min (a x) (cap x)) enc encUnary :=
-  (show (fun x => min (a x) (cap x)) = fun x => min (cap x) (a x) from
-    funext fun _ => Nat.min_comm _ _) ▸ ComputableInPolyTime.binary_min_unary' hcap ha
-
 /-- Simultaneous uniform polynomial-time lookups of `qs`, `deltas`, `b`, `ksLens`, and `rlks`
 from a `CKKSLeveledKeysResidues` bundle at binary levels `hi` and `lo`. -/
 theorem computableInPolyTime_keysLookup {α : Type} {enc : α ↪ List Bool}
@@ -553,9 +546,10 @@ theorem computableInPolyTime_ckksDropLevelsResidues {α : Type} {enc : α ↪ Li
   let maxLen (x : α) := d x + (encCtResidues (ct x)).length
   let maxBits (x : α) := (encNat 0).length + (encCKKSLeveledKeysResidues (keys x)).length +
     (encCtResidues (ct x)).length
-  have hsteps := computableInPolyTime_minUnary hk
+  have hsteps := (ComputableInPolyTime.binary_min_unary'
     ((ComputableInPolyTime.length_list encNat).comp
       (by polytime : ComputableInPolyTime (fun x => (keys x).qs) enc (encList encNat)))
+    hk).of_enc_eq fun _ => congrArg encUnary (Nat.min_comm _ _)
   have hsteps_b : ComputableInPolyTime (fun x => min (k x) (keys x).qs.length) enc encNat := by
     realize_ppt
   have hrange := ComputableInPolyTime.range_binary' hsteps
@@ -694,7 +688,8 @@ theorem computableInPolyTime_ckksChebBabyTableResidues {α : Type} {enc : α ↪
   let maxLen (x : α) := d x + (encCtResidues (ct_x x)).length
   let maxBits (x : α) := (encNat 0).length + (encIntBin 0).length +
     (encCKKSLeveledKeysResidues (keys x)).length + (encCtResidues (ct_x x)).length
-  have hsteps := computableInPolyTime_minUnary hb hmax
+  have hsteps := (ComputableInPolyTime.binary_min_unary' hmax hb).of_enc_eq fun _ =>
+    congrArg encUnary (Nat.min_comm _ _)
   have hl0 : ComputableInPolyTime (fun x => ℓ x + min (b x) (maxBaby x)) enc encNat := by
     realize_ppt
   have ⟨_, hq0, _, hd0, _⟩ := computableInPolyTime_keysLookup hkeys hl0 hl0
@@ -735,7 +730,8 @@ theorem computableInPolyTime_ckksChebGiantChainResidues {α : Type} {enc : α �
   let maxLen (x : α) := d x + (encCtResidues (g x)).length
   let maxBits (x : α) := (encNat 0).length + (encCKKSLeveledKeysResidues (keys x)).length +
     (encCtResidues (g x)).length
-  have hsteps := computableInPolyTime_minUnary hs hmax
+  have hsteps := (ComputableInPolyTime.binary_min_unary' hmax hs).of_enc_eq fun _ =>
+    congrArg encUnary (Nat.min_comm _ _)
   have hsteps_b : ComputableInPolyTime (fun x => min (s x) (maxSteps x)) enc encNat := by
     realize_ppt
   let encStep := encProd (encProd (encProd (encProd encUnary encCKKSLeveledKeysResidues)

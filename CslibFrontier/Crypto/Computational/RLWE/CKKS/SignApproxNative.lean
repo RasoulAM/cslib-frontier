@@ -457,19 +457,6 @@ theorem ckksReluDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
       ckksReluResidues_eq P rlk htop,
       ckksDecryptIntResidues_eq (fun _ => (P.q_pos _).ne')]
 
-private theorem decode_of_eq_centerLift {m ℓ : ℕ} (P : LeveledParams m)
-    (s_key : Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) (P.q ℓ)) (xs : List ℤ)
-    (h : xs = List.ofFn (centerLiftPoly (ct.phase (castPoly (q := P.q ℓ) s_key))).coeffs) :
-    decode (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (Negacyclic.ofCoeffs fun i => xs.getD i.val 0) =
-      decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key) ct := by
-  have heq : (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) => xs.getD i.val 0) =
-      centerLiftPoly (ct.phase (castPoly (q := P.q ℓ) s_key)) := by
-    rw [h]
-    ext i
-    simp [List.getD_eq_getElem?_getD, i.isLt]
-  rw [heq]
-  exact funext fun j => (decrypt_apply _ _ _ _ j).symm
-
 /-- Decoding `ckksIterSignDecryptResidues` agrees with `CKKS.decrypt` on `ckksIterSign` for all
 `m, k, ℓ, top : ℕ` with `m ≠ 0 → (k = 0 ∨ P.q ℓ ≠ 1) → ℓ + 3 * k ≤ top`. -/
 theorem decode_ckksIterSignDecryptResidues_eq_decrypt {m k ℓ top : ℕ} (P : LeveledParams m)
@@ -486,7 +473,7 @@ theorem decode_ckksIterSignDecryptResidues_eq_decrypt {m k ℓ top : ℕ} (P : L
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · exact decode_of_eq_centerLift P s_key _ _
+  · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _
       (ckksIterSignDecryptResidues_eq P rlk (htop hm) s_key a msg e)
 
 /-- Decoding `ckksCompareDecryptResidues` agrees with `CKKS.decrypt` on `ckksCompare` for all
@@ -508,7 +495,7 @@ theorem decode_ckksCompareDecryptResidues_eq_decrypt {m k ℓ top : ℕ} (P : Le
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · exact decode_of_eq_centerLift P s_key _ _
+  · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _
       (ckksCompareDecryptResidues_eq P rlk (htop hm) s_key a_a a_b msg_a e_a msg_b e_b)
 
 /-- Decoding `ckksReluDecryptResidues` agrees with `CKKS.decrypt` on `ckksRelu` for all
@@ -528,7 +515,7 @@ theorem decode_ckksReluDecryptResidues_eq_decrypt {m k ℓ top : ℕ} (P : Level
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · exact decode_of_eq_centerLift P s_key _ _
+  · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _
       (ckksReluDecryptResidues_eq P rlk (htop hm) s_key a msg e)
 
 /-- End-to-end decoding error bound chaining `ckksIterSignDecryptResidues` to

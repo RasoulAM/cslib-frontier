@@ -117,27 +117,22 @@ private theorem sub_ctBounded_of_lhs (q maxLen maxBits : ℕ) (a b : List ℕ ×
     simp [subResidues, h]
   ⟨hl ha1, hl ha2, h1 a.1 b.1 hb1, h1 a.2 b.2 hb2⟩
 
-private theorem ppt_min_bin_unary {α : Type} {enc : α ↪ List Bool} {a cap : α → ℕ}
-    (ha : ComputableInPolyTime a enc encNat) (hcap : ComputableInPolyTime cap enc encUnary) :
-    ComputableInPolyTime (fun x => min (a x) (cap x)) enc encUnary :=
-  (show (fun x => min (a x) (cap x)) = fun x => min (cap x) (a x) from
-    funext fun _ => Nat.min_comm _ _) ▸ ComputableInPolyTime.binary_min_unary' hcap ha
-
 private theorem ppt_levelSlice {α β : Type} {enc : α ↪ List Bool} (encB : β ↪ List Bool)
     {xs : α → List β} {start len : α → ℕ}
     (hxs : ComputableInPolyTime xs enc (encList encB))
     (hstart : ComputableInPolyTime start enc encNat)
     (hlen : ComputableInPolyTime len enc encUnary) :
     ComputableInPolyTime (fun x => ((xs x).drop (start x)).take (len x)) enc (encList encB) := by
-  have hst := ppt_min_bin_unary hstart ((ComputableInPolyTime.length_list encB).comp hxs)
+  have hst := ComputableInPolyTime.binary_min_unary'
+    ((ComputableInPolyTime.length_list encB).comp hxs) hstart
   have h := ComputableInPolyTime.listTakeWithInput
     (ComputableInPolyTime.listDropWithInput hxs hst) hlen
-  have heq : (fun x => ((xs x).drop (min (start x) (xs x).length)).take (len x)) =
+  have heq : (fun x => ((xs x).drop (min (xs x).length (start x))).take (len x)) =
       fun x => ((xs x).drop (start x)).take (len x) :=
     funext fun x => by
       by_cases hk : start x ≤ (xs x).length
-      · rw [min_eq_left hk]
-      · rw [min_eq_right (Nat.le_of_not_ge hk), List.drop_eq_nil_of_le (Nat.le_of_not_ge hk),
+      · rw [min_eq_right hk]
+      · rw [min_eq_left (Nat.le_of_not_ge hk), List.drop_eq_nil_of_le (Nat.le_of_not_ge hk),
           List.drop_eq_nil_of_le le_rfl]
   exact heq ▸ h
 
@@ -200,7 +195,9 @@ theorem computableInPolyTime_ckksRepeatSquareResidues {α : Type} {enc : α ↪ 
   let maxBits x := (encNat 0).length + (encCKKSLeveledKeysResidues (keys x)).length +
     (encCtResidues (ct x)).length
   have ⟨hqs, _, hks, hrk⟩ := ppt_keyFields hkeys
-  have hst := ppt_min_bin_unary hr ((ComputableInPolyTime.length_list encNat).comp hqs)
+  have hst := (ComputableInPolyTime.binary_min_unary'
+    ((ComputableInPolyTime.length_list encNat).comp hqs) hr).of_enc_eq fun _ =>
+      congrArg encUnary (Nat.min_comm _ _)
   have hℓ1 : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat := by realize_ppt
   have hsched := (ComputableInPolyTime.listReverse _).comp
     ((ComputableInPolyTime.zip (encProd encNat encNat)
@@ -300,8 +297,10 @@ theorem computableInPolyTime_ckksInvResidues {α : Type} {enc : α ↪ List Bool
   let maxBits x := (encNat 0).length + (encIntBin 0).length +
     (encCKKSLeveledKeysResidues (keys x)).length
   have ⟨hqs, hds, hks, hrk⟩ := ppt_keyFields hkeys
-  have hst := ppt_min_bin_unary (ComputableInPolyTime.binary_sub' hr (.const 1))
+  have hst := (ComputableInPolyTime.binary_min_unary'
     ((ComputableInPolyTime.length_list encNat).comp hqs)
+    (ComputableInPolyTime.binary_sub' hr (.const 1))).of_enc_eq fun _ =>
+      congrArg encUnary (Nat.min_comm _ _)
   have hℓ1 : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat := by realize_ppt
   have hℓ2 : ComputableInPolyTime (fun x => ℓ x + 2) enc encNat := by realize_ppt
   have hsched := (ComputableInPolyTime.listReverse _).comp ((ComputableInPolyTime.zip _ _).comp
