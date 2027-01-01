@@ -90,174 +90,6 @@ open scoped NNReal ENNReal
 
 /-! ### Exact real-world execution laws -/
 
-private def plainAESt {S0 S1 Msg : Type} (P : PlainAEProtocol S0 S1 Msg) (κ : ℕ)
-    (s0 : S0) (s1 : S1) :
-    (corruptRouter (∅ : Finset (Fin 2)) (P.toProtocol κ ∅)).State :=
-  (s0, s1)
-
-private theorem runFrom_plain_inl {S0 S1 Msg α : Type} (P : PlainAEProtocol S0 S1 Msg) (κ : ℕ)
-    (i : Fin 2) (x : AEInput)
-    (k : Option AEOutput → ProbOracleComp
-      (execSpec 2 AEInput AEOutput (RoutedNetQ 2 AEInput (PlainAENetQ Msg))
-        (RoutedNetR AEOutput (Option Msg))) α)
-    (s0 : S0) (s1 : S1) :
-    Machine.closeEval ((corruptRouter (∅ : Finset (Fin 2)) (P.toProtocol κ ∅)).runFrom
-        (queryParty i x >>= k) (plainAESt P κ s0 s1)) =
-      if i = 0 then
-        (P.onInput0 κ x s0).eval.bind fun p =>
-          Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom
-            (k p.1) (plainAESt P κ p.2 s1))
-      else
-        (P.onInput1 κ x s1).eval.bind fun p =>
-          Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom
-            (k p.1) (plainAESt P κ s0 p.2)) := by
-  rw [queryParty, Machine.closeEval_runFrom_query_bind,
-    corruptRouter_handle_inl_of_notMem ∅ _ (Finset.notMem_empty i)]
-  have hstep : Machine.closeEval
-      (((P.toProtocol κ ∅).handle (Sum.inl (i, x))).run (plainAESt P κ s0 s1)) =
-    if i = 0 then (P.onInput0 κ x s0).eval.bind fun p => PMF.pure (p.1, plainAESt P κ p.2 s1)
-    else (P.onInput1 κ x s1).eval.bind fun p => PMF.pure (p.1, plainAESt P κ s0 p.2) := by
-    by_cases hi : i = 0
-    · simp only [hi, ↓reduceIte, PlainAEProtocol.toProtocol, plainAESt, StateT.run,
-        Machine.closeEval_sample, ProbComp.eval_bind, ProbComp.eval_pure]
-      rfl
-    · simp only [hi, ↓reduceIte, PlainAEProtocol.toProtocol, plainAESt, StateT.run,
-        Machine.closeEval_sample, ProbComp.eval_bind, ProbComp.eval_pure]
-      rfl
-  refine (congrArg (fun μ => PMF.bind μ _) hstep).trans ?_
-  by_cases hi : i = 0
-  · simp only [hi, ↓reduceIte]
-    exact (PMF.bind_bind (P.onInput0 κ x s0).eval _ _).trans
-      (congrArg (PMF.bind _) (funext fun p => PMF.pure_bind (p.1, plainAESt P κ p.2 s1) _))
-  · simp only [hi, ↓reduceIte]
-    exact (PMF.bind_bind (P.onInput1 κ x s1).eval _ _).trans
-      (congrArg (PMF.bind _) (funext fun p => PMF.pure_bind (p.1, plainAESt P κ s0 p.2) _))
-
-private theorem runFrom_plain_inr {S0 S1 Msg α : Type} (P : PlainAEProtocol S0 S1 Msg) (κ : ℕ)
-    (nq : PlainAENetQ Msg)
-    (k : RoutedNetR AEOutput (Option Msg) → ProbOracleComp
-      (execSpec 2 AEInput AEOutput (RoutedNetQ 2 AEInput (PlainAENetQ Msg))
-        (RoutedNetR AEOutput (Option Msg))) α)
-    (s0 : S0) (s1 : S1) :
-    Machine.closeEval ((corruptRouter (∅ : Finset (Fin 2)) (P.toProtocol κ ∅)).runFrom
-        (queryAdv (.inr nq) >>= k) (plainAESt P κ s0 s1)) =
-      match nq with
-      | .step0To1 =>
-        (P.send0 κ s0).eval.bind fun p =>
-          Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom
-            (k (.inr p.1)) (plainAESt P κ p.2 s1))
-      | .deliverTo1 m =>
-        (P.recv1 κ m s1).eval.bind fun s1' =>
-          Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom
-            (k (.inr none)) (plainAESt P κ s0 s1'))
-      | .step1To0 =>
-        (P.send1 κ s1).eval.bind fun p =>
-          Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom
-            (k (.inr p.1)) (plainAESt P κ s0 p.2))
-      | .deliverTo0 m =>
-        (P.recv0 κ m s0).eval.bind fun s0' =>
-          Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom
-            (k (.inr none)) (plainAESt P κ s0' s1)) := by
-  rw [queryAdv, Machine.closeEval_runFrom_query_bind]
-  have hstep : Machine.closeEval
-      (((corruptRouter (∅ : Finset (Fin 2)) (P.toProtocol κ ∅)).handle
-        (Sum.inr (Sum.inr nq))).run (plainAESt P κ s0 s1)) =
-    match nq with
-    | .step0To1 =>
-      (P.send0 κ s0).eval.bind fun p => PMF.pure (Sum.inr p.1, plainAESt P κ p.2 s1)
-    | .deliverTo1 m =>
-      (P.recv1 κ m s1).eval.bind fun s1' => PMF.pure (Sum.inr none, plainAESt P κ s0 s1')
-    | .step1To0 =>
-      (P.send1 κ s1).eval.bind fun p => PMF.pure (Sum.inr p.1, plainAESt P κ s0 p.2)
-    | .deliverTo0 m =>
-      (P.recv0 κ m s0).eval.bind fun s0' => PMF.pure (Sum.inr none, plainAESt P κ s0' s1) := by
-    refine (closeEval_corruptRouter_inr_inr (∅ : Finset (Fin 2)) (P.toProtocol κ ∅) nq
-      (s0, s1)).trans ?_
-    cases nq <;>
-      simp only [PlainAEProtocol.toProtocol, StateT.run, Machine.closeEval_sample,
-        ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map]
-    all_goals rfl
-  refine (congrArg (fun μ => PMF.bind μ _) hstep).trans ?_
-  cases nq <;> simp only [PMF.bind_bind, PMF.pure_bind]
-
-private theorem runFrom_runHonestSched {S0 S1 Msg α : Type} (P : PlainAEProtocol S0 S1 Msg) (κ : ℕ)
-    (sched : List AERelayDir)
-    (k : Unit → ProbOracleComp
-      (execSpec 2 AEInput AEOutput (RoutedNetQ 2 AEInput (PlainAENetQ Msg))
-        (RoutedNetR AEOutput (Option Msg))) α)
-    (s0 : S0) (s1 : S1) :
-    Machine.closeEval ((corruptRouter (∅ : Finset (Fin 2)) (P.toProtocol κ ∅)).runFrom
-        (runHonestSched Msg sched >>= k) (plainAESt P κ s0 s1)) =
-      (runDirectSched P κ sched s0 s1).eval.bind fun p =>
-        Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom
-          (k ()) (plainAESt P κ p.1 p.2)) := by
-  induction sched generalizing s0 s1 with
-  | nil =>
-    simp only [runHonestSched, runDirectSched, pure_bind, ProbComp.eval_pure, PMF.pure_bind]
-  | cons dir rest ih =>
-    cases dir with
-    | toRecv =>
-      simp only [runHonestSched, runDirectSched, bind_assoc, ProbComp.eval_bind, PMF.bind_bind]
-      rw [runFrom_plain_inr]
-      refine congrArg (PMF.bind _) (funext fun ⟨m?, s0'⟩ => ?_)
-      cases m? with
-      | none => exact ih s0' s1
-      | some m =>
-        dsimp only
-        rw [bind_assoc, runFrom_plain_inr]
-        simp only [ProbComp.eval_bind, PMF.bind_bind]
-        exact congrArg (PMF.bind _) (funext fun s1' => ih s0' s1')
-    | toSender =>
-      simp only [runHonestSched, runDirectSched, bind_assoc, ProbComp.eval_bind, PMF.bind_bind]
-      rw [runFrom_plain_inr]
-      refine congrArg (PMF.bind _) (funext fun ⟨m?, s1'⟩ => ?_)
-      cases m? with
-      | none => exact ih s0 s1'
-      | some m =>
-        dsimp only
-        rw [bind_assoc, runFrom_plain_inr]
-        simp only [ProbComp.eval_bind, PMF.bind_bind]
-        exact congrArg (PMF.bind _) (funext fun s0' => ih s0' s1')
-
-private theorem runFrom_runForgeSched {S0 S1 Msg α : Type} (P : PlainAEProtocol S0 S1 Msg) (κ : ℕ)
-    (sched : List AERelayDir)
-    (k : S0 → ProbOracleComp
-      (execSpec 2 AEInput AEOutput (RoutedNetQ 2 AEInput (PlainAENetQ Msg))
-        (RoutedNetR AEOutput (Option Msg))) α)
-    (s0Unused s0Local : S0) (s1 : S1) :
-    Machine.closeEval ((corruptRouter (∅ : Finset (Fin 2)) (P.toProtocol κ ∅)).runFrom
-        (runForgeSched P κ sched s0Local >>= k) (plainAESt P κ s0Unused s1)) =
-      (runDirectSched P κ sched s0Local s1).eval.bind fun p =>
-        Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom
-          (k p.1) (plainAESt P κ s0Unused p.2)) := by
-  induction sched generalizing s0Local s1 with
-  | nil =>
-    simp only [runForgeSched, runDirectSched, pure_bind, ProbComp.eval_pure, PMF.pure_bind]
-  | cons dir rest ih =>
-    cases dir with
-    | toRecv =>
-      simp only [runForgeSched, runDirectSched, bind_assoc, ProbComp.eval_bind, PMF.bind_bind]
-      rw [Machine.closeEval_runFrom_sample_bind]
-      refine congrArg (PMF.bind _) (funext fun ⟨m?, s0'⟩ => ?_)
-      cases m? with
-      | none => exact ih s0' s1
-      | some m =>
-        dsimp only
-        rw [bind_assoc, runFrom_plain_inr]
-        simp only [ProbComp.eval_bind, PMF.bind_bind]
-        exact congrArg (PMF.bind _) (funext fun s1' => ih s0' s1')
-    | toSender =>
-      simp only [runForgeSched, runDirectSched, bind_assoc, ProbComp.eval_bind, PMF.bind_bind]
-      rw [runFrom_plain_inr]
-      refine congrArg (PMF.bind _) (funext fun ⟨m?, s1'⟩ => ?_)
-      cases m? with
-      | none => exact ih s0Local s1'
-      | some m =>
-        dsimp only
-        rw [bind_assoc, Machine.closeEval_runFrom_sample_bind]
-        simp only [ProbComp.eval_bind, PMF.bind_bind]
-        exact congrArg (PMF.bind _) (funext fun s0' => ih s0' s1')
-
 /-- Exact real-world execution law of `honestAEEnv` against `P.toProtocol` and `dummyAdversary` at
 `C = empty`. -/
 public theorem eval_exec_real_honestAEEnv {S0 S1 Msg : Type} (P : PlainAEProtocol S0 S1 Msg)
@@ -267,14 +99,14 @@ public theorem eval_exec_real_honestAEEnv {S0 S1 Msg : Type} (P : PlainAEProtoco
   rw [exec_dummyAdversary, Machine.run, Machine.link]
   uc_norm
   rw [show (corruptRouter (∅ : Finset (Fin 2)) (P.toProtocol κ ∅)).init =
-      (do let s0 ← P.init0 κ; let s1 ← P.init1 κ; pure (plainAESt P κ s0 s1)) from rfl]
+      (do let s0 ← P.init0 κ; let s1 ← P.init1 κ; pure (plainSt P κ s0 s1)) from rfl]
   simp only [PlainAEProtocol.acceptGame, honestAEEnv,
     ProbComp.eval_bind, PMF.bind_bind]
   simp only [ProbComp.eval_pure]
   refine congrArg (PMF.bind _) (funext fun s0 => congrArg (PMF.bind _) (funext fun s1 => ?_))
-  refine (PMF.pure_bind (plainAESt P κ s0 s1) _).trans ?_
+  refine (PMF.pure_bind (plainSt P κ s0 s1) _).trans ?_
   change (Machine.closeEval ((corruptRouter ∅ (P.toProtocol κ ∅)).runFrom _
-    (plainAESt P κ s0 s1))).map Prod.fst = _
+    (plainSt P κ s0 s1))).map Prod.fst = _
   rw [runFrom_runHonestSched, PMF.map_bind]
   refine congrArg (PMF.bind _) (funext fun ⟨s0', s1'⟩ => ?_)
   rw [runFrom_plain_inl]
@@ -295,7 +127,7 @@ public theorem eval_exec_real_forgeAEEnv {S0 S1 Msg : Type} (P : PlainAEProtocol
   rw [exec_dummyAdversary, Machine.run, Machine.link]
   uc_norm
   rw [show (corruptRouter (∅ : Finset (Fin 2)) (P.toProtocol κ ∅)).init =
-      (do let s0 ← P.init0 κ; let s1 ← P.init1 κ; pure (plainAESt P κ s0 s1)) from rfl]
+      (do let s0 ← P.init0 κ; let s1 ← P.init1 κ; pure (plainSt P κ s0 s1)) from rfl]
   simp only [PlainAEProtocol.acceptGame, forgeAEEnv,
     ProbComp.eval_bind, PMF.bind_bind]
   simp only [ProbComp.eval_pure]
@@ -308,7 +140,7 @@ public theorem eval_exec_real_forgeAEEnv {S0 S1 Msg : Type} (P : PlainAEProtocol
           let _ ← runForgeSched P κ (postSched κ) s0
           let out ← queryParty 1 .poll
           pure (decide (out = some (.received (some (msg κ))))))
-        (plainAESt P κ s0Unused s1))).map Prod.fst =
+        (plainSt P κ s0Unused s1))).map Prod.fst =
       (P.init0 κ).eval.bind fun s0 =>
         (runDirectSched P κ (preSched κ) s0 s1).eval.bind fun p =>
           (P.onInput0 κ (.send (msg κ)) p.1).eval.bind fun q =>
@@ -317,11 +149,11 @@ public theorem eval_exec_real_forgeAEEnv {S0 S1 Msg : Type} (P : PlainAEProtocol
                 PMF.pure (decide (out.1 = some (.received (some (msg κ))))) := by
     rw [Machine.closeEval_runFrom_sample_bind, PMF.map_bind]
     refine congrArg (PMF.bind _) (funext fun s0 => ?_)
-    rw [runFrom_runForgeSched, PMF.map_bind]
+    rw [runFrom_runVirtual0Sched, PMF.map_bind]
     refine congrArg (PMF.bind _) (funext fun ⟨s0', s1'⟩ => ?_)
     rw [Machine.closeEval_runFrom_sample_bind, PMF.map_bind]
     refine congrArg (PMF.bind _) (funext fun ⟨_, s0''⟩ => ?_)
-    rw [runFrom_runForgeSched, PMF.map_bind]
+    rw [runFrom_runVirtual0Sched, PMF.map_bind]
     refine congrArg (PMF.bind _) (funext fun ⟨_, s1''⟩ => ?_)
     rw [runFrom_plain_inl]
     simp only [show ((1 : Fin 2) = 0) ↔ False by decide, ↓reduceIte, PMF.map_bind,
@@ -336,7 +168,7 @@ public theorem eval_exec_real_forgeAEEnv {S0 S1 Msg : Type} (P : PlainAEProtocol
             let _ ← runForgeSched P κ (postSched κ) s0
             let out ← queryParty 1 .poll
             pure (decide (out = some (.received (some (msg κ))))))
-          (plainAESt P κ s0Unused s1))).map Prod.fst) =
+          (plainSt P κ s0Unused s1))).map Prod.fst) =
       (P.init0 κ).eval.bind fun s0 => (P.init1 κ).eval.bind fun s1 =>
         (runDirectSched P κ (preSched κ) s0 s1).eval.bind fun p =>
           (P.onInput0 κ (.send (msg κ)) p.1).eval.bind fun q =>
@@ -348,7 +180,7 @@ public theorem eval_exec_real_forgeAEEnv {S0 S1 Msg : Type} (P : PlainAEProtocol
   refine (congrArg (PMF.bind _) (funext fun s0Unused => ?_)).trans (PMF.bind_const _ _)
   rw [← hbody s0Unused]
   refine congrArg (PMF.bind _) (funext fun s1 => ?_)
-  exact PMF.pure_bind (plainAESt P κ s0Unused s1) _
+  exact PMF.pure_bind (plainSt P κ s0Unused s1) _
 
 /-! ### Ideal-world zero forgery against `fae` -/
 
@@ -448,12 +280,12 @@ private theorem fae_runForgeSched_inv {S0 S1 Msg : Type}
     AEForgeInv sP' := by
   induction sched generalizing s0 sA sP with
   | nil =>
-    rw [runForgeSched, Machine.runFrom_pure, Machine.closeEval_pure] at hmem
+    rw [runForgeSched, UC.runVirtual0Sched, Machine.runFrom_pure, Machine.closeEval_pure] at hmem
     exact (Prod.mk.inj (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hmem)).2).2 ▸ hs
   | cons dir rest ih =>
     cases dir with
-    | toRecv =>
-      rw [runForgeSched, Machine.closeEval_runFrom_sample_bind] at hmem
+    | toParty1 =>
+      rw [runForgeSched, UC.runVirtual0Sched, Machine.closeEval_runFrom_sample_bind] at hmem
       supp_cases hmem with ⟨⟨m?, s0Next⟩, _, hmem⟩
       cases m? with
       | none => exact ih s0Next sA sP hs hmem
@@ -462,8 +294,8 @@ private theorem fae_runForgeSched_inv {S0 S1 Msg : Type}
         rw [Machine.runFrom_bind, Machine.runFrom_query, Machine.closeEval_bind] at hmem
         supp_cases hmem with ⟨⟨_, st1⟩, hstep, hmem⟩
         exact ih s0Next st1.1 st1.2 (fae_adv_step_inv validMsg S κ _ sA sP hstep hs) hmem
-    | toSender =>
-      rw [runForgeSched, Machine.runFrom_bind, Machine.runFrom_query,
+    | toParty0 =>
+      rw [runForgeSched, UC.runVirtual0Sched, Machine.runFrom_bind, Machine.runFrom_query,
         Machine.closeEval_bind] at hmem
       supp_cases hmem with ⟨⟨r, st1⟩, hstep, hmem⟩
       have hInv1 := fae_adv_step_inv validMsg S κ _ sA sP hstep hs
@@ -675,7 +507,7 @@ private theorem plainForwardAEProtocol_acceptProb (κ : ℕ) (m : List Bool) :
       let (_, s1) ← runDirectSched plainForwardAEProtocol κ [.toRecv] s0 s1
       let (out, _) ← plainForwardAEProtocol.onInput1 κ .poll s1
       pure (decide (out = some (.received (some m))))) = PMF.pure true := by
-    simp [plainForwardAEProtocol, runDirectSched]
+    simp [plainForwardAEProtocol, runDirectSched, UC.runDirectSched]
   rw [h]
   exact Game.succProbability_pure_true
 
@@ -692,8 +524,8 @@ private theorem halfAEProtocol_acceptProb (κ : ℕ) (m : List Bool) :
       let (out, _) ← halfAEProtocol.onInput1 κ .poll s1
       pure (decide (out = some (.received (some m))))) =
       (ProbComp.uniform Bool).eval := by
-    simp only [halfAEProtocol, runDirectSched, pure_bind, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.bind_bind, PMF.pure_bind]
+    simp only [halfAEProtocol, runDirectSched, UC.runDirectSched, pure_bind,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
     refine (congrArg (PMF.bind _) (funext fun b => ?_)).trans (PMF.bind_pure _)
     cases b <;> simp
   rw [h]
@@ -794,7 +626,7 @@ private example :
       let (_, s1) ← runDirectSched rejectAEProtocol 0 [.toRecv] s0 s1
       let (out, _) ← rejectAEProtocol.onInput1 0 .poll s1
       pure (decide (out = some (.received (some []))))) = PMF.pure false := by
-    simp [rejectAEProtocol, runDirectSched]
+    simp [rejectAEProtocol, runDirectSched, UC.runDirectSched]
   rw [h]
   exact Game.succProbability_pure_false
 
@@ -834,8 +666,8 @@ private example :
           let (out, _) ← handshakeAEProtocol.onInput1 κ .poll s1
           pure (decide (out = some (.received (some (List.replicate κ false)))))) =
           PMF.pure true := by
-        simp only [handshakeAEProtocol, runDirectSched, pure_bind, ProbComp.eval_bind,
-          ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+        simp only [handshakeAEProtocol, runDirectSched, UC.runDirectSched, pure_bind,
+          ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
         refine (congrArg (PMF.bind _) (funext fun k => ?_)).trans (PMF.bind_const _ _)
         cases k <;> simp
       rw [h, Game.succProbability_pure_true])

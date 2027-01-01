@@ -246,8 +246,8 @@ private theorem halfAEProtocol_acceptProb (κ : ℕ) (m : List Bool) :
       let (out, _) ← halfAEProtocol.onInput1 κ .poll s1
       pure (decide (out = some (.received (some m))))) =
       (ProbComp.uniform Bool).eval := by
-    simp only [halfAEProtocol, runDirectSched, pure_bind, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.bind_bind, PMF.pure_bind]
+    simp only [halfAEProtocol, runDirectSched, UC.runDirectSched, pure_bind,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
     refine (congrArg (PMF.bind _) (funext fun b => ?_)).trans (PMF.bind_pure _)
     cases b <;> simp
   rw [h]
@@ -263,7 +263,7 @@ private example :
   rw [eval_run_honestAEEnv_real_typedPush plainForwardAEProtocol
       (fun _ => []) (fun _ => [.toRecv]) (fun _ => []) 0 [] (by decide)]
   rw [PlainAEProtocol.acceptGame]
-  simp [plainForwardAEProtocol, runDirectSched]
+  simp [plainForwardAEProtocol, runDirectSched, UC.runDirectSched]
 
 -- Closed concrete `ucTypedPushGame` refutation on fractional `halfAEProtocol` (`0 < 1/2 < 1`,
 -- `eps = 1/4 < 1/2`, `fuelR = 9 = ucPullBridgeFuel 2 1`, arbitrary simulator `S` and `fuelI`).
