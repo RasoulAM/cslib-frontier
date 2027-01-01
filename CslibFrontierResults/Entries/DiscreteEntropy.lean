@@ -27,6 +27,8 @@ import CslibFrontier.Probability.Entropy.Submodularity
 import CslibFrontier.Probability.Entropy.SubsetCoupling
 import CslibFrontier.Probability.LoomisWhitney
 import CslibFrontier.Probability.MutualInformation.Conditional
+import CslibFrontier.Probability.MutualInformation.Entropy
+import CslibFrontier.Probability.MutualInformation.Prefix
 import CslibFrontier.Probability.MutualInformation.Projection
 import CslibFrontier.Probability.Shearer
 
@@ -402,6 +404,46 @@ register_result "conditional-information-projection" where
   scope := "Optimization over the middle law and both endpoint kernels, in nats. \
     Countable middle space or countably generated endpoint spaces."
 
+register_result "mutual-information-entropy" where
+  title := "Mutual information and discrete entropy"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 3.4(a–c,e)",
+      locator := "CUP prepublication 2024-08-16, pp. 44–45 (PDF pp. 69–70)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.klDiv_add_extendedEntropy,
+    Cslib.Probability.measureMutualInfo_add_kernelConditionalEntropy,
+    Cslib.Probability.measureMutualInfo_diag,
+    Cslib.Probability.PMF.measureMutualInfo_diag,
+    Cslib.Probability.measureMutualInfo_add_joint_entropy,
+    Cslib.Probability.kernelConditionalEntropy_eq_zero_iff,
+    Cslib.Probability.measureMutualInfo_le_entropy
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    35ec49e91b1a9b83b817a95acdca5b771af638d2 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25579#independent-source-check)."
+  scope := "Countable discrete outcomes in (b,c,e). Infinite information also gives \
+    equality in (e). The differential identities in (d) are separate."
+
+register_result "entropy-chain-prefix" where
+  title := "Entropy chain rule with prefix conditional distributions"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Remark 3.3",
+      locator := "CUP prepublication 2024-08-16, p. 53 (PDF p. 78)" }
+  ]
+  theorems := [
+    Cslib.Probability.measureCondMutualInfo_eq_kernelConditionalEntropy,
+    Cslib.Probability.extendedEntropy_eq_sum_kernelConditionalEntropy
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    35ec49e91b1a9b83b817a95acdca5b771af638d2 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25579#independent-source-check)."
+  scope := "Finite tuples of countable coordinates. Infinite entropies allowed."
+
 register_result "geometric-entropy" where
   title := "Entropy of the number of failures before a success"
   topic := "probability"
@@ -696,20 +738,20 @@ register_result "measure-mutual-information" where
   scope := "Nats. Deterministic processing with equality for measurable embeddings."
 
 register_result "mutual-information-atomless-copy" where
-  title := "Infinite information in a noiseless atomless copy"
+  title := "Infinite information for copies of laws without countable support"
   topic := "probability"
   sources := [
-    { paper := PolyanskiyWu2025, theorem := "Example 3.1",
-      locator := "CUP prepublication 2024-08-16, p. 42 (PDF p. 67)" }
+    { paper := PolyanskiyWu2025, theorem := "Example 3.1 and Theorem 3.4(a)",
+      locator := "CUP prepublication 2024-08-16, pp. 42, 44 (PDF pp. 67, 69)" }
   ]
   theorems := [
     Cslib.Probability.measureMutualInfo_diagonal
   ]
   review := .agentReviewed
   reviewNote := "Independent AI agent codex-pw-source2 checked commit \
-    173ea33d4b07adf9ee1354bff205e3b1ef8bcc20 \
-    (https://github.com/cslib-community/cslib-frontier/pull/25499#independent-source-check)."
-  scope := "Measurable diagonal and atomless law. Includes the standard Gaussian."
+    35ec49e91b1a9b83b817a95acdca5b771af638d2 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25579#independent-source-check)."
+  scope := "Measurable diagonal. Includes mixed laws with a continuous component."
 
 register_result "mutual-information-golden-formula" where
   title := "Golden formula and minimum mean divergence"

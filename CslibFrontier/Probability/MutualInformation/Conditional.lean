@@ -288,7 +288,8 @@ private example :
       (Measure.isProbabilityMeasure_map_iff ha.aemeasurable).mpr inferInstance
     have h := measureMutualInfo_map_le (P.map fun w => (f w, w)) measurable_id hf
     rw [Measure.map_map (measurable_id.prodMap hf) ha] at h
-    have hd := (measureMutualInfo_diagonal γ).2
+    have hd := (measureMutualInfo_diagonal γ fun s hs => by
+      simp [prob_compl_eq_one_sub hs.measurableSet, hs.measure_zero]).2
     rw [← he, Measure.map_map (by fun_prop) hf] at hd
     exact top_unique (hd.symm.trans_le h)
   have hi := condIndepFun_self_right (μ := P) measurable_fst measurable_id

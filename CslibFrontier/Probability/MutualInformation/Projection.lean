@@ -132,7 +132,8 @@ private example (ν₁ ν₂ : Measure ℝ) [IsProbabilityMeasure ν₁] [IsProb
     measureMutualInfo R = ⊤ ∧ klDiv R (ν₁.prod ν₂) = measureMutualInfo R := by
   intro R
   have := nullSingletonClass_gaussianReal (μ := 0) (v := 1) one_ne_zero
-  have h := (measureMutualInfo_diagonal (gaussianReal 0 1)).2
+  have h := (measureMutualInfo_diagonal (gaussianReal 0 1) fun s hs => by
+    simp [prob_compl_eq_one_sub hs.measurableSet, hs.measure_zero]).2
   exact ⟨h, (klDiv_prod_eq_measureMutualInfo_iff R ν₁ ν₂).mpr (.inl h)⟩
 
 end Cslib.Probability

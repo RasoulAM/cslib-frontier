@@ -97,9 +97,10 @@ theorem absolutelyContinuous_prod_marginals_of_countable {s : Set X} (hs : s.Cou
     filter_upwards [hP, ha, hb] with z hz hy hx using hx z.1 hz hy
   exact measure_mono_null (show E ⊆ {z | ¬ z ∉ E} from fun _ he => not_not_intro he) (ae_iff.mp hn)
 
-/-- A noiseless copy of an atomless observation has infinite information. -/
+/-- A noiseless copy has infinite information whenever the law is not concentrated
+on a countable set, including mixtures with a continuous component. -/
 theorem measureMutualInfo_diagonal [MeasurableEq X] (μ : Measure X)
-    [IsProbabilityMeasure μ] [NullSingletonClass μ] :
+    [IsProbabilityMeasure μ] (hd : ∀ s : Set X, s.Countable → μ sᶜ ≠ 0) :
     ¬ μ.map (fun x => (x, x)) ≪ μ.prod μ ∧
       measureMutualInfo (μ.map fun x => (x, x)) = ⊤ := by
   suffices hn : ¬ μ.map (fun x => (x, x)) ≪ μ.prod μ by
@@ -109,12 +110,25 @@ theorem measureMutualInfo_diagonal [MeasurableEq X] (μ : Measure X)
       Measure.snd_map_prodMk measurable_id measurable_id, Measure.map_id]
     exact klDiv_of_not_ac hn
   intro h
-  have hn : μ.prod μ (Set.diagonal X) = 0 := by
-    rw [Measure.prod_apply measurableSet_diagonal]
-    simp [Set.diagonal, Set.preimage]
+  let s := {x | 0 < μ {x}}
+  have hs : s.Countable := Measure.countable_meas_level_set_pos (μ := μ) measurable_id
+  let E := Set.diagonal X ∩ Prod.fst ⁻¹' sᶜ
+  have hE : MeasurableSet E := measurableSet_diagonal.inter
+    (measurable_fst hs.measurableSet.compl)
+  have hn : μ.prod μ E = 0 := by
+    rw [Measure.prod_apply hE]
+    rw [← lintegral_zero (μ := μ)]
+    apply lintegral_congr_ae
+    filter_upwards with x
+    by_cases hx : x ∈ s
+    · simp [E, Set.preimage, hx]
+    · have hz : μ {x} = 0 := nonpos_iff_eq_zero.mp (le_of_not_gt hx)
+      simpa [E, Set.diagonal, Set.preimage, hx, eq_comm] using hz
   have he := h hn
-  rw [Measure.map_apply (by fun_prop) measurableSet_diagonal] at he
-  simp [Set.diagonal, Set.preimage] at he
+  rw [Measure.map_apply (by fun_prop) hE] at he
+  apply hd s hs
+  change μ {x | x ∉ s} = 0
+  simpa [E, Set.diagonal, Set.preimage] using he
 
 -- Lemma 3.3 for any version of the conditional law, by Mathlib's general criterion.
 private example [StandardBorelSpace Y] (κ : Kernel X Y) [IsMarkovKernel κ]
