@@ -1919,9 +1919,9 @@ private theorem encapsulateRequest_exists_of_valid {q : ℕ} {G : Type*} [AddCom
       (show 2 = 2 ^ 1 by decide).trans_le (Nat.pow_le_pow_right (by decide) (by omega))
     omega
   refine ⟨⟨hdr.toBytes, out.enc, suite.aead.encrypt ks.key request [] ks.baseNonce⟩,
-    { HPKEContext.ofKeySchedule ks with seq := 1 }, ?_, rfl⟩
+    ⟨⟨ks, 1⟩⟩, ?_, rfl⟩
   simp only [encapsulateRequest, hSupports, hKem, hHdr, beq_self_eq_true, Bool.and_self,
-    ↓reduceIte, setupBaseS, HPKEContext.seal, HPKEContext.ofKeySchedule, hkey, hseq,
+    ↓reduceIte, setupBaseS, HPKEContext.seal, HPKEState.ofKeySchedule, hkey, hseq,
     computeNonce_zero hnonce, Option.bind_eq_bind, Option.pure_def, henc, hks,
     Option.bind_some, Option.map_some]
 

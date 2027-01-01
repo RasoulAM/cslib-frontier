@@ -238,10 +238,21 @@ private def skR7 : (ZMod 7)ˣ := ⟨3, 5, by decide, by decide⟩
 
 private def skE7 : (ZMod 7)ˣ := ⟨5, 3, by decide, by decide⟩
 
+/-- RFC 9180, Sections 5.2–5.3. Wrong-role operations fail to elaborate. Both roles can export
+the same secret from synchronized state. -/
+private example (suite : HPKESuiteParams) (sender : HPKEContext .sender)
+    (recipient : HPKEContext .recipient) (h : sender.toHPKEState = recipient.toHPKEState)
+    (info : List Byte) (len : ℕ) :
+    hpkeContextExport suite sender.toHPKEState info len =
+      hpkeContextExport suite recipient.toHPKEState info len := by
+  fail_if_success have := HPKEContext.open suite sender [] []
+  fail_if_success have := HPKEContext.seal suite recipient [] []
+  rw [h]
+
 /-- Kernel-checked RFC 9458 response encapsulation and decapsulation round-trip executing
 `hpkeContextExport`, `responseSalt`, `deriveResponseKeys`, and `taggedByteAead` directly. -/
 private example :
-    let ctx : HPKEContext :=
+    let ctx : HPKEState :=
       { key := [0x11, 0x22, 0x33, 0x44],
         baseNonce := [0x55, 0x66, 0x77, 0x88],
         seq := 0,
@@ -252,12 +263,12 @@ private example :
     let respChunks : List (List Byte) :=
       [asciiBytes "200", asciiBytes "DATA", asciiBytes "FIN"]
     (do
-      let encResp ← encapsulateResponse testSuite ctx enc respNonce respMsg
-      let decResp ← decapsulateResponse testSuite ctx enc encResp
+      let encResp ← encapsulateResponse testSuite ⟨ctx⟩ enc respNonce respMsg
+      let decResp ← decapsulateResponse testSuite ⟨ctx⟩ enc encResp
       return (decResp == respMsg)) = some true ∧
     (do
-      let encChunked ← encapsulateChunkedResponse testSuite ctx enc respNonce respChunks
-      let decChunked ← decapsulateChunkedResponse testSuite ctx enc encChunked
+      let encChunked ← encapsulateChunkedResponse testSuite ⟨ctx⟩ enc respNonce respChunks
+      let decChunked ← decapsulateChunkedResponse testSuite ⟨ctx⟩ enc encChunked
       return (decChunked == respChunks)) = some true := by
   decide
 
@@ -273,16 +284,16 @@ private theorem concrete_dhkem_ohttp_and_chunked_roundTrips :
     let respNonce : List Byte := [0x01, 0x23, 0x45, 0x67]
     (∃ encReq ctx encResp,
       encapsulateRequest testDHKEM testSuite testHdr (testDHKEM.pkOfSk skR7) reqMsg skE7 =
-        some (encReq, ctx) ∧
-      decapsulateRequest testDHKEM testSuite testHdr skR7 encReq = some (reqMsg, ctx) ∧
-      encapsulateResponse testSuite ctx encReq.enc respNonce respMsg = some encResp ∧
-      decapsulateResponse testSuite ctx encReq.enc encResp = some respMsg) ∧
+        some (encReq, ⟨ctx⟩) ∧
+      decapsulateRequest testDHKEM testSuite testHdr skR7 encReq = some (reqMsg, ⟨ctx⟩) ∧
+      encapsulateResponse testSuite ⟨ctx⟩ encReq.enc respNonce respMsg = some encResp ∧
+      decapsulateResponse testSuite ⟨ctx⟩ encReq.enc encResp = some respMsg) ∧
     (∃ encReq ctx encResp,
       encapsulateChunkedRequest testDHKEM testSuite testHdr (testDHKEM.pkOfSk skR7) reqChunks skE7 =
-        some (encReq, ctx) ∧
-      decapsulateChunkedRequest testDHKEM testSuite testHdr skR7 encReq = some (reqChunks, ctx) ∧
-      encapsulateChunkedResponse testSuite ctx encReq.enc respNonce respChunks = some encResp ∧
-      decapsulateChunkedResponse testSuite ctx encReq.enc encResp = some respChunks) := by
+        some (encReq, ⟨ctx⟩) ∧
+      decapsulateChunkedRequest testDHKEM testSuite testHdr skR7 encReq = some (reqChunks, ⟨ctx⟩) ∧
+      encapsulateChunkedResponse testSuite ⟨ctx⟩ encReq.enc respNonce respChunks = some encResp ∧
+      decapsulateChunkedResponse testSuite ⟨ctx⟩ encReq.enc encResp = some respChunks) := by
   refine ⟨?_, ?_⟩
   · exact ohttp_roundTrip testDHKEM testSuite (by decide) taggedByteAead_correct (by decide)
       testHdr rfl (OHTTPHeader.matchesSuite_ofSuite _ _ _) skR7 skE7 (asciiBytes "GET /ohttp")
@@ -301,7 +312,7 @@ private def checkChunkBoundaries (chunks : List (List Byte)) (accept : Bool) : O
   let (enc, sctx) ← setupBaseS testDHKEM testSuite pkR info skE7
   let rctx ← setupBaseR testDHKEM testSuite enc skR7 info
   let rn : List Byte := [1, 2, 3, 4]
-  let keys ← deriveResponseKeys testSuite rctx enc rn chunkedResponseLabel
+  let keys ← deriveResponseKeys testSuite rctx.toHPKEState enc rn chunkedResponseLabel
   let raw (key nonce : List Byte) :=
     chunkEncrypt taggedByteAead (chunkedOHTTPConfig testSuite.nN nonce) key chunks
   let req := decapsulateChunkedRequest testDHKEM testSuite testHdr skR7
@@ -340,7 +351,8 @@ private example :
       let (decReq, rctx) ← decapsulateRequest testDHKEM testSuite testHdr skR7 encReq
       let encResp ← encapsulateResponse testSuite rctx encReq.enc respNonce respMsg
       let decResp ← decapsulateResponse testSuite sctx encReq.enc encResp
-      return (decReq == reqMsg && rctx == sctx && decResp == respMsg)) = some true ∧
+      return (decReq == reqMsg && rctx.toHPKEState == sctx.toHPKEState &&
+        decResp == respMsg)) = some true ∧
     (∀ encReq ctx,
       encapsulateRequest testDHKEM testSuite testHdr (testDHKEM.pkOfSk skR7) reqMsg skE7 =
         some (encReq, ctx) →
@@ -489,7 +501,7 @@ are rejected across `HPKEContext.{seal, open}`, `sealBase`/`openBase`, `sealAuth
 `deriveResponseKeys`, `encapsulateRequest`/`decapsulateRequest`,
 `encapsulateResponse`/`decapsulateResponse`, and Chunked OHTTP request/response APIs, while
 RFC 9180 Export-only `hpkeContextExport` remains supported. -/
-private example (ctx : HPKEContext)
+private example (ctx : HPKEState)
     (enc response forged : List Byte) :
     let exportOnly00 : HPKESuiteParams :=
       { testSuite with
@@ -516,11 +528,11 @@ private example (ctx : HPKEContext)
     let chunkReq01 : EncapsulatedChunkedRequest := ⟨hdr01.toBytes, [0x05], [[0x01]]⟩
     let forgedResp : EncapsulatedResponse := ⟨[], exportOnly00.aead.encrypt [] forged [] []⟩
     deriveResponseKeys exportOnly00 ctx enc [] ohttpResponseLabel = none ∧
-    encapsulateResponse exportOnly00 ctx enc [] response = none ∧
-    decapsulateResponse exportOnly00 ctx enc forgedResp = none ∧
+    encapsulateResponse exportOnly00 ⟨ctx⟩ enc [] response = none ∧
+    decapsulateResponse exportOnly00 ⟨ctx⟩ enc forgedResp = none ∧
     (hpkeContextExport exportOnly00 ctx ohttpResponseLabel 4).isSome = true ∧
-    ctx.seal exportOnly01 [] response = none ∧
-    ctx.open exportOnly01 [] response = none ∧
+    HPKEContext.seal exportOnly01 ⟨ctx⟩ [] response = none ∧
+    HPKEContext.open exportOnly01 ⟨ctx⟩ [] response = none ∧
     sealBase testDHKEM exportOnly01 (testDHKEM.pkOfSk skR7) [] [] response skE7 = none ∧
     openBase testDHKEM exportOnly01 (testDHKEM.pkOfSk skE7) skR7 [] [] response = none ∧
     sealAuth testDHKEM exportOnly01 (testDHKEM.pkOfSk skR7) [] [] response skR7 skE7 = none ∧
@@ -619,7 +631,7 @@ private theorem hkdfSHA256_deriveResponseKeys_lengths :
         aead := taggedByteAead,
         nK := 16, nK_lt := by decide, nK_le := by decide,
         nN := 12, nN_lt := by decide, nN_le := by decide }
-    let ctx : HPKEContext :=
+    let ctx : HPKEState :=
       { key := List.replicate 16 0x11,
         baseNonce := List.replicate 12 0x22,
         seq := 0,
@@ -2518,7 +2530,7 @@ private example
 `ohttpSharedExpBindingCrossOracle_spec_bridge`, and
 `ohttpBinding_decapsulateResponse_spec_bridge` under fixed-length response nonces. -/
 private example :
-    let ctx : HPKEContext :=
+    let ctx : HPKEState :=
       { key := [0x11, 0x22, 0x33, 0x44],
         baseNonce := [0x55, 0x66, 0x77, 0x88],
         seq := 0,
@@ -2531,7 +2543,7 @@ private example :
       hpkeContextExport testSuite ctx ohttpResponseLabel (responseSecretLen testSuite) =
         some secret ∧
       deriveResponseKeys testSuite ctx encOther rn ohttpResponseLabel = some keys ∧
-      encapsulateResponse testSuite ctx encStar rn respMsg = some encResp ∧
+      encapsulateResponse testSuite ⟨ctx⟩ encStar rn respMsg = some encResp ∧
       ohttpSpecWordRespKdf testSuite (bytesToBitsBE secret)
         (bytesToBitsBE encOther ++ bytesToBitsBE rn) =
         (bytesToBitsBE keys.aeadKey, bytesToBitsBE keys.aeadNonce) ∧
@@ -2544,11 +2556,11 @@ private example :
         ((), encOHTTPBindingQuery
           ⟨bytesToBitsBE encOther, bytesToBitsBE rn, bytesToBitsBE respMsg⟩) =
         encSilentOption encBits
-          ((encapsulateResponse testSuite ctx encOther rn respMsg).map
+          ((encapsulateResponse testSuite ⟨ctx⟩ encOther rn respMsg).map
             (fun r => bytesToBitsBE r.ciphertext)) ∧
       (bytesToBitsBE encOther ++ bytesToBitsBE rn ≠
         bytesToBitsBE encStar ++ bytesToBitsBE rn) ∧
-      (decapsulateResponse testSuite ctx encStar encResp).isSome =
+      (decapsulateResponse testSuite ⟨ctx⟩ encStar encResp).isSome =
         (let kn := ohttpSpecWordRespKdf testSuite (bytesToBitsBE secret)
             (bytesToBitsBE encStar ++ bytesToBitsBE encResp.responseNonce)
         (testSuite.toWordAEAD.decrypt kn.1
@@ -2564,11 +2576,12 @@ private example :
   obtain ⟨encResp, hEncResp, _⟩ :=
     ohttp_decapsulateResponse_encapsulateResponse testSuite taggedByteAead_correct (by decide)
       ctx encStar rn respMsg (by decide)
-  obtain ⟨hCross, hSep⟩ := ohttpSharedExpBindingCrossOracle_spec_bridge (encByteLen := 4)
+  obtain ⟨hCross, hSep⟩ := ohttpSharedExpBindingCrossOracle_spec_bridge (ctx := ⟨ctx⟩)
+    (encByteLen := 4)
     (validResp := fun _ => true) (encStar := encStar) (enc := encOther) (rn := rn) (resp := respMsg)
     (by decide) hExp (by decide) (by decide) (by decide) rfl
-  have hDecBridge := ohttpBinding_decapsulateResponse_spec_bridge (encStar := encStar)
-    (by decide) hExp encResp
+  have hDecBridge := ohttpBinding_decapsulateResponse_spec_bridge (ctx := ⟨ctx⟩)
+    (encStar := encStar) (by decide) hExp encResp
   have hRnEnc : encResp.responseNonce = rn := by
     simp only [encapsulateResponse, Option.bind_eq_bind, Option.pure_def,
       Option.bind_eq_some_iff, Option.some.injEq] at hEncResp
@@ -2590,7 +2603,7 @@ private example :
    `ohttpSelectiveSharedExpBindingExperiment` (exact winning probability `0`, even under
    `brokenWordAead`). -/
 private example :
-    let ctx : HPKEContext :=
+    let ctx : HPKEState :=
       { key := [0x11, 0x22, 0x33, 0x44],
         baseNonce := [0x55, 0x66, 0x77, 0x88],
         seq := 0,
@@ -2605,7 +2618,7 @@ private example :
     (∀ encA encB rnA rnB : List Byte, rnA.length = rnB.length →
       bytesToBitsBE encA ++ bytesToBitsBE rnA = bytesToBitsBE encB ++ bytesToBitsBE rnB →
       encA = encB ∧ rnA = rnB) ∧
-    (decapsulateResponse testSuite ctx enc₁ badCand).isSome = false ∧
+    (decapsulateResponse testSuite ⟨ctx⟩ enc₁ badCand).isSome = false ∧
     ohttpSharedExpBindingCrossOracle (ohttpSpecWordRespKdf testSuite) testSuite.toWordAEAD
       (8 * 4) (8 * responseSecretLen testSuite) (fun _ => true)
       (bytesToBitsBE [0x01, 0x02, 0x03, 0x04]) (bytesToBitsBE [0x01, 0x02, 0x03, 0x04])
@@ -2622,8 +2635,8 @@ private example :
       ((hpkeContextExport_isSome_iff (suite := testSuite) (ctx := ctx)
         (exporterContext := ohttpResponseLabel) (L := responseSecretLen testSuite)).mpr
         ⟨by decide, by decide⟩)
-    have hBridge := ohttpBinding_decapsulateResponse_spec_bridge (encStar := enc₁) (by decide)
-      hExp badCand
+    have hBridge := ohttpBinding_decapsulateResponse_spec_bridge (ctx := ⟨ctx⟩)
+      (encStar := enc₁) (by decide) hExp badCand
     simpa [badCand, length_bytesToBitsBE, responseSecretLen, testSuite] using hBridge
   · have hEval : ProbComp.eval
         (ohttpSelectiveSharedExpBindingExperiment toyWordKEM testExpKs testRespKdf brokenWordAead

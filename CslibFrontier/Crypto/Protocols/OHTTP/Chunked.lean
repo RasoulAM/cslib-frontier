@@ -253,7 +253,7 @@ structure EncapsulatedChunkedResponse where
 /-- Seal chunks sequentially through `HPKEContext.seal`. Reject an empty stream or an empty
 non-final chunk and tag the final chunk with AAD `"final"` (draft 08, Sections 6 and 6.1). -/
 @[expose] def sealHPKEChunks (suite : HPKESuiteParams) :
-    HPKEContext → List (List Byte) → Option (List (List Byte) × HPKEContext)
+    HPKEContext .sender → List (List Byte) → Option (List (List Byte) × HPKEContext .sender)
   | _, [] => none
   | ctx, [m] => do
     let (ct, ctx') ← ctx.seal suite (chunkAAD true) m
@@ -266,7 +266,7 @@ non-final chunk and tag the final chunk with AAD `"final"` (draft 08, Sections 6
 
 private theorem sealHPKEChunks_eq_mapIdx (suite : HPKESuiteParams)
     (hSupports : suite.supportsAead = true)
-    (chunks : List (List Byte)) (ctx : HPKEContext)
+    (chunks : List (List Byte)) (ctx : HPKEContext .sender)
     (hkey : ctx.key.length = suite.nK) (hnonce : ctx.baseNonce.length = suite.nN)
     (hne : chunks ≠ [])
     (hall : ∀ i (hi : i < chunks.length), ((i + 1 == chunks.length) || !chunks[i].isEmpty) = true)
@@ -324,7 +324,7 @@ the exact ciphertext list
 `AEAD.chunkEncrypt suite.aead (chunkedOHTTPConfig suite.nN ctx.baseNonce) ctx.key chunks` while
 preserving `ctx.exporterSecret`. -/
 theorem sealHPKEChunks_eq_chunkEncrypt (suite : HPKESuiteParams)
-    (hSupports : suite.supportsAead = true) (ctx : HPKEContext)
+    (hSupports : suite.supportsAead = true) (ctx : HPKEContext .sender)
     (chunks : List (List Byte))
     (hkey : ctx.key.length = suite.nK) (hnonce : ctx.baseNonce.length = suite.nN)
     (hseq : ctx.seq = 0) (hvalid : validOHTTPChunks suite.nN chunks = true) :
@@ -344,7 +344,7 @@ verifies `suite.supportsAead`, `dhkem.kemId = suite.kemId`, and `hdr.matchesSuit
 @[expose] def encapsulateChunkedRequest {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams) (hdr : OHTTPHeader)
     (pkR : List Byte) (chunks : List (List Byte)) (skE : (ZMod q)ˣ) :
-    Option (EncapsulatedChunkedRequest × HPKEContext) :=
+    Option (EncapsulatedChunkedRequest × HPKEContext .sender) :=
   if suite.supportsAead && (dhkem.kemId == suite.kemId) && hdr.matchesSuite suite then do
     let hdrBytes := hdr.toBytes
     let (enc, ctx) ← setupBaseS dhkem suite pkR (chunkedRequestInfo hdrBytes) skE
@@ -361,7 +361,7 @@ receiver context under `chunkedRequestInfo`, and decrypts the ciphertext chunk l
 @[expose] def decapsulateChunkedRequest {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams) (expectedHdr : OHTTPHeader)
     (skR : (ZMod q)ˣ) (req : EncapsulatedChunkedRequest) :
-    Option (List (List Byte) × HPKEContext) :=
+    Option (List (List Byte) × HPKEContext .recipient) :=
   if suite.supportsAead && (dhkem.kemId == suite.kemId) && expectedHdr.matchesSuite suite &&
       (req.header == expectedHdr.toBytes) then do
     let ctx ← setupBaseR dhkem suite req.enc skR (chunkedRequestInfo req.header)
@@ -386,7 +386,7 @@ theorem encapsulateChunkedRequest_eq_none_of_mismatch {q : ℕ} {G : Type*} [Add
 theorem encapsulateChunkedRequest_consistent_of_eq_some {q : ℕ} {G : Type*} [AddCommGroup G]
     [Module (ZMod q) G] [DecidableEq G] {dhkem : DHKEMParams q G} {suite : HPKESuiteParams}
     {hdr : OHTTPHeader} {pkR : List Byte} {chunks : List (List Byte)} {skE : (ZMod q)ˣ}
-    {req : EncapsulatedChunkedRequest} {ctx : HPKEContext}
+    {req : EncapsulatedChunkedRequest} {ctx : HPKEContext .sender}
     (h : encapsulateChunkedRequest dhkem suite hdr pkR chunks skE = some (req, ctx)) :
     dhkem.kemId = suite.kemId ∧ hdr.matchesSuite suite = true ∧ req.header = hdr.toBytes := by
   unfold encapsulateChunkedRequest at h
@@ -413,10 +413,10 @@ theorem decapsulateChunkedRequest_eq_none_of_mismatch {q : ℕ} {G : Type*} [Add
 /-- Chunked OHTTP response encapsulation (`draft-ietf-ohai-chunked-ohttp-08`, Section 6.2):
 derives `(aead_key, aead_nonce)` under `chunkedResponseLabel` and encrypts a valid chunk list via
 `AEAD.chunkEncrypt` under `chunkedOHTTPConfig`. -/
-@[expose] def encapsulateChunkedResponse (suite : HPKESuiteParams) (ctx : HPKEContext)
+@[expose] def encapsulateChunkedResponse (suite : HPKESuiteParams) (ctx : HPKEContext .recipient)
     (enc responseNonce : List Byte) (chunks : List (List Byte)) :
     Option EncapsulatedChunkedResponse := do
-  let keys ← deriveResponseKeys suite ctx enc responseNonce chunkedResponseLabel
+  let keys ← deriveResponseKeys suite ctx.toHPKEState enc responseNonce chunkedResponseLabel
   let cfg := chunkedOHTTPConfig suite.nN keys.aeadNonce
   if cfg.validChunks chunks then
     return ⟨responseNonce, chunkEncrypt suite.aead cfg keys.aeadKey chunks⟩
@@ -426,16 +426,16 @@ derives `(aead_key, aead_nonce)` under `chunkedResponseLabel` and encrypts a val
 /-- Chunked OHTTP response decapsulation (`draft-ietf-ohai-chunked-ohttp-08`, Section 6.2):
 derives `(aead_key, aead_nonce)` under `chunkedResponseLabel` and decrypts `resp.chunks` via
 `AEAD.chunkDecrypt` under `chunkedOHTTPConfig`. -/
-@[expose] def decapsulateChunkedResponse (suite : HPKESuiteParams) (ctx : HPKEContext)
+@[expose] def decapsulateChunkedResponse (suite : HPKESuiteParams) (ctx : HPKEContext .sender)
     (enc : List Byte) (resp : EncapsulatedChunkedResponse) : Option (List (List Byte)) := do
-  let keys ← deriveResponseKeys suite ctx enc resp.responseNonce chunkedResponseLabel
+  let keys ← deriveResponseKeys suite ctx.toHPKEState enc resp.responseNonce chunkedResponseLabel
   chunkDecrypt suite.aead (chunkedOHTTPConfig suite.nN keys.aeadNonce) keys.aeadKey resp.chunks
 
 /-- **Chunked OHTTP request round-trip correctness:** for any encryption-capable suite
 (`suite.supportsAead = true`) with matching KEM identifier (`dhkem.kemId = suite.kemId`),
 suite-consistent header (`hdr.matchesSuite suite = true`), and valid chunk list,
 `encapsulateChunkedRequest` succeeds and `decapsulateChunkedRequest` recovers the plaintext
-chunks and the identical HPKE context (including `exporterSecret`). -/
+chunks. The sender and recipient contexts agree on the updated state, including `exporterSecret`. -/
 theorem chunkedOHTTP_request_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hSupports : suite.supportsAead = true)
@@ -444,16 +444,16 @@ theorem chunkedOHTTP_request_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [M
     (chunks : List (List Byte))
     (hvalid : validOHTTPChunks suite.nN chunks = true) :
     ∃ req ctx,
-      encapsulateChunkedRequest dhkem suite hdr (dhkem.pkOfSk skR) chunks skE = some (req, ctx) ∧
-        decapsulateChunkedRequest dhkem suite hdr skR req = some (chunks, ctx) := by
+      encapsulateChunkedRequest dhkem suite hdr (dhkem.pkOfSk skR) chunks skE = some (req, ⟨ctx⟩) ∧
+        decapsulateChunkedRequest dhkem suite hdr skR req = some (chunks, ⟨ctx⟩) := by
   obtain ⟨out, henc, hdec⟩ := dhkem_decap_encap dhkem hg skR skE
   obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp
     (show (keySchedule suite .modeBase out.sharedSecret
         (chunkedRequestInfo hdr.toBytes) [] []).isSome
       by simp [keySchedule, verifyPSKInputs])
   obtain ⟨hkey, hnonce, _⟩ := keySchedule_lengths hks
-  let ctx0 := HPKEContext.ofKeySchedule ks
-  have hseal := sealHPKEChunks_eq_chunkEncrypt suite hSupports ctx0 chunks hkey hnonce rfl hvalid
+  let ctx0 := HPKEState.ofKeySchedule ks
+  have hseal := sealHPKEChunks_eq_chunkEncrypt suite hSupports ⟨ctx0⟩ chunks hkey hnonce rfl hvalid
   have hopen := chunkDecrypt_chunkEncrypt hAead (chunkedOHTTPConfig suite.nN ctx0.baseNonce)
     ctx0.key hvalid
   refine ⟨⟨hdr.toBytes, out.enc,
@@ -471,12 +471,12 @@ theorem chunkedOHTTP_request_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [M
 `encapsulateChunkedResponse` succeeds and `decapsulateChunkedResponse` recovers `some chunks`. -/
 theorem chunkedOHTTP_response_roundTrip (suite : HPKESuiteParams) (hAead : suite.aead.Correct)
     (hSupports : suite.supportsAead = true)
-    (ctx : HPKEContext) (enc responseNonce : List Byte) (chunks : List (List Byte))
+    (ctx : HPKEState) (enc responseNonce : List Byte) (chunks : List (List Byte))
     (hrn : responseNonce.length = responseSecretLen suite)
     (hvalid : validOHTTPChunks suite.nN chunks = true) :
     ∃ resp,
-      encapsulateChunkedResponse suite ctx enc responseNonce chunks = some resp ∧
-        decapsulateChunkedResponse suite ctx enc resp = some chunks := by
+      encapsulateChunkedResponse suite ⟨ctx⟩ enc responseNonce chunks = some resp ∧
+        decapsulateChunkedResponse suite ⟨ctx⟩ enc resp = some chunks := by
   obtain ⟨keys, hkeys⟩ := Option.isSome_iff_exists.mp
     ((deriveResponseKeys_isSome_iff suite ctx enc responseNonce chunkedResponseLabel).mpr
       ⟨hSupports, hrn⟩)
@@ -501,10 +501,11 @@ theorem chunkedOHTTP_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [Module (Z
     (hrn : responseNonce.length = responseSecretLen suite)
     (hResp : validOHTTPChunks suite.nN respChunks = true) :
     ∃ req ctx resp,
-      encapsulateChunkedRequest dhkem suite hdr (dhkem.pkOfSk skR) reqChunks skE = some (req, ctx) ∧
-        decapsulateChunkedRequest dhkem suite hdr skR req = some (reqChunks, ctx) ∧
-        encapsulateChunkedResponse suite ctx req.enc responseNonce respChunks = some resp ∧
-        decapsulateChunkedResponse suite ctx req.enc resp = some respChunks := by
+      encapsulateChunkedRequest dhkem suite hdr (dhkem.pkOfSk skR) reqChunks skE =
+        some (req, ⟨ctx⟩) ∧
+        decapsulateChunkedRequest dhkem suite hdr skR req = some (reqChunks, ⟨ctx⟩) ∧
+        encapsulateChunkedResponse suite ⟨ctx⟩ req.enc responseNonce respChunks = some resp ∧
+        decapsulateChunkedResponse suite ⟨ctx⟩ req.enc resp = some respChunks := by
   obtain ⟨req, ctx, hEncReq, hDecReq⟩ :=
     chunkedOHTTP_request_roundTrip dhkem suite hg hAead hSupports hKem hdr hHdr skR skE reqChunks
       hReq

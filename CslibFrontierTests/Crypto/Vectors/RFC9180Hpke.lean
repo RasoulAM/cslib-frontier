@@ -112,8 +112,8 @@ private theorem keySchedule_eq_of_parts {suite : HPKESuiteParams} {mode : HPKEMo
     keySchedule suite mode ss info psk pskId = some ⟨k, bn, exp⟩ := by
   simp only [keySchedule, hpsk, ↓reduceIte, hctx, hsec, hk, hbn, hexp, Option.get_some]
 
-private theorem eq_some_ctx_of_proj {o : Option (List Byte × HPKEContext)}
-    {msg : List Byte} {ctx : HPKEContext}
+private theorem eq_some_ctx_of_proj {role : HPKERole} {o : Option (List Byte × HPKEContext role)}
+    {msg : List Byte} {ctx : HPKEContext role}
     (h : o.map (fun p => (p.1, p.2.key, p.2.baseNonce, p.2.exporterSecret, p.2.seq)) =
       some (msg, ctx.key, ctx.baseNonce, ctx.exporterSecret, ctx.seq)) :
     o = some (msg, ctx) := by
@@ -121,8 +121,8 @@ private theorem eq_some_ctx_of_proj {o : Option (List Byte × HPKEContext)}
   | none => cases h
   | some p =>
     rcases p with ⟨m, c⟩
-    cases c
-    cases ctx
+    rcases c with ⟨⟨⟨_, _, _⟩, _⟩⟩
+    rcases ctx with ⟨⟨⟨_, _, _⟩, _⟩⟩
     simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
     rfl
@@ -304,8 +304,8 @@ private def a21ExportTestContext : List Byte :=
    0xa3, 0x0e, 0xe7, 0x18, 0x8b, 0xa8, 0xb0, 0xa9,
    0xa1, 0xcc, 0xf0, 0xc2, 0x29, 0x28, 0x3e, 0x53]
 
-private def a21Ctx0 : HPKEContext :=
-  HPKEContext.ofKeySchedule ⟨a21Key, a21BaseNonce, a21ExporterSecret⟩
+private def a21Ctx0 : HPKEState :=
+  HPKEState.ofKeySchedule ⟨a21Key, a21BaseNonce, a21ExporterSecret⟩
 
 /-- RFC 9180 Sections 4.1 & 5.1 (locator not verified): exact `kemSuiteId 0x0020` and
 `hpkeSuiteId 0x0020 0x0001 0x0003` wire encodings. -/
@@ -398,12 +398,12 @@ theorem rfc9180_a21_multimessage_seal_open :
     let ctx1 := { a21Ctx0 with seq := 1 }
     let ctx2 := { a21Ctx0 with seq := 2 }
     let ctx3 := { a21Ctx0 with seq := 3 }
-    a21Ctx0.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = some (a21Ct0, ctx1) ∧
-    a21Ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = some (rfc9180Pt, ctx1) ∧
-    ctx1.seal hpkeSuiteX25519ChaCha rfc9180Aad1 rfc9180Pt = some (a21Ct1, ctx2) ∧
-    ctx1.open hpkeSuiteX25519ChaCha rfc9180Aad1 a21Ct1 = some (rfc9180Pt, ctx2) ∧
-    ctx2.seal hpkeSuiteX25519ChaCha rfc9180Aad2 rfc9180Pt = some (a21Ct2, ctx3) ∧
-    ctx2.open hpkeSuiteX25519ChaCha rfc9180Aad2 a21Ct2 = some (rfc9180Pt, ctx3) :=
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨a21Ctx0⟩ rfc9180Aad0 rfc9180Pt = some (a21Ct0, ⟨ctx1⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨a21Ctx0⟩ rfc9180Aad0 a21Ct0 = some (rfc9180Pt, ⟨ctx1⟩) ∧
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨ctx1⟩ rfc9180Aad1 rfc9180Pt = some (a21Ct1, ⟨ctx2⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨ctx1⟩ rfc9180Aad1 a21Ct1 = some (rfc9180Pt, ⟨ctx2⟩) ∧
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨ctx2⟩ rfc9180Aad2 rfc9180Pt = some (a21Ct2, ⟨ctx3⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨ctx2⟩ rfc9180Aad2 a21Ct2 = some (rfc9180Pt, ⟨ctx3⟩) :=
   ⟨eq_some_ctx_of_proj (by decide +kernel),
    eq_some_ctx_of_proj (by decide +kernel),
    eq_some_ctx_of_proj (by decide +kernel),
@@ -429,11 +429,12 @@ theorem rfc9180_a21_exported_values :
 ciphertext body, 1-bit flip in Poly1305 tag, 1-bit flip in AAD, sequence-number mismatch, and
 truncated `< 16`-byte ciphertext are all rejected with `none` by `HPKEContext.open`. -/
 theorem rfc9180_a21_open_tamper_rejection :
-    a21Ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 (flipByteAt 0 a21Ct0) = none ∧
-    a21Ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 (flipByteAt (a21Ct0.length - 1) a21Ct0) = none ∧
-    a21Ctx0.open hpkeSuiteX25519ChaCha (flipByteAt 0 rfc9180Aad0) a21Ct0 = none ∧
-    { a21Ctx0 with seq := 1 }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    a21Ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 (a21Ct0.take 15) = none := by
+    let rctx : HPKEContext .recipient := ⟨a21Ctx0⟩
+    rctx.open hpkeSuiteX25519ChaCha rfc9180Aad0 (flipByteAt 0 a21Ct0) = none ∧
+    rctx.open hpkeSuiteX25519ChaCha rfc9180Aad0 (flipByteAt (a21Ct0.length - 1) a21Ct0) = none ∧
+    rctx.open hpkeSuiteX25519ChaCha (flipByteAt 0 rfc9180Aad0) a21Ct0 = none ∧
+    { rctx with seq := 1 }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    rctx.open hpkeSuiteX25519ChaCha rfc9180Aad0 (a21Ct0.take 15) = none := by
   decide +kernel
 
 /-! ### RFC 9180 Appendix A.2.2 (PSK Mode, locator not verified) and PSK validation -/
@@ -511,14 +512,14 @@ private def a22Secret : List Byte :=
 /-- RFC 9180 Appendix A.2.2 (PSK Mode, locator not verified): `keyScheduleContext`, `keySchedule`,
 `HPKEContext.seal`/`open` at `seq = 0`, and empty-context exporter value. -/
 theorem rfc9180_a22_psk_mode :
-    let ctx0 := HPKEContext.ofKeySchedule ⟨a22Key, a22BaseNonce, a22ExporterSecret⟩
+    let ctx0 := HPKEState.ofKeySchedule ⟨a22Key, a22BaseNonce, a22ExporterSecret⟩
     let ctx1 := { ctx0 with seq := 1 }
     keyScheduleContext hpkeSuiteX25519ChaCha .modePSK rfc9180Info a22PskId =
       a22KeyScheduleContext ∧
     keySchedule hpkeSuiteX25519ChaCha .modePSK a22SharedSecret rfc9180Info a22Psk a22PskId =
       some ⟨a22Key, a22BaseNonce, a22ExporterSecret⟩ ∧
-    ctx0.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = some (a22Ct0, ctx1) ∧
-    ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 a22Ct0 = some (rfc9180Pt, ctx1) ∧
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨ctx0⟩ rfc9180Aad0 rfc9180Pt = some (a22Ct0, ⟨ctx1⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨ctx0⟩ rfc9180Aad0 a22Ct0 = some (rfc9180Pt, ⟨ctx1⟩) ∧
     labeledExpand HKDF.byteKDFSHA256 hpkeSuiteX25519ChaCha.suiteId ctx0.exporterSecret
       (asciiBytes "sec") [] 32 = some a22ExportEmpty := by
   have hpih :
@@ -639,15 +640,16 @@ private def a23Secret : List Byte :=
 theorem rfc9180_a23_auth_mode :
     let eaePrk :=
       labeledExtract HKDF.byteKDFSHA256 x25519KemSuiteId [] HPKELabel.eaePrk.toBytes a23Dh
-    let ctx0 := HPKEContext.ofKeySchedule ⟨a23Key, a23BaseNonce, a23ExporterSecret⟩
+    let ctx0 := HPKEState.ofKeySchedule ⟨a23Key, a23BaseNonce, a23ExporterSecret⟩
     let ctx1 := { ctx0 with seq := 1 }
     labeledExpand HKDF.byteKDFSHA256 x25519KemSuiteId eaePrk HPKELabel.sharedSecret.toBytes
       (a23PkEm ++ a23PkRm ++ a23PkSm) 32 = some a23SharedSecret ∧
     keyScheduleContext hpkeSuiteX25519ChaCha .modeAuth rfc9180Info [] = a23KeyScheduleContext ∧
     keySchedule hpkeSuiteX25519ChaCha .modeAuth a23SharedSecret rfc9180Info [] [] =
       some ⟨a23Key, a23BaseNonce, a23ExporterSecret⟩ ∧
-    ctx0.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = some (a23Ct0, ctx1) ∧
-    ctx0.open hpkeSuiteX25519ChaCha rfc9180Aad0 a23Ct0 = some (rfc9180Pt, ctx1) := by
+    HPKEContext.seal hpkeSuiteX25519ChaCha ⟨ctx0⟩ rfc9180Aad0 rfc9180Pt = some (a23Ct0, ⟨ctx1⟩) ∧
+    HPKEContext.open hpkeSuiteX25519ChaCha ⟨ctx0⟩ rfc9180Aad0 a23Ct0 =
+      some (rfc9180Pt, ⟨ctx1⟩) := by
   have hctx :
       keyScheduleContext hpkeSuiteX25519ChaCha .modeAuth rfc9180Info [] =
         a23KeyScheduleContext :=
@@ -682,27 +684,29 @@ theorem rfc9180_computeNonce_length_rejection :
 mismatched `baseNonce.length ≠ 12` (with valid 32-byte `a21Key`) and mismatched `key.length ≠ 32`
 (with valid 12-byte `a21BaseNonce`) rejects every empty, short, and overlong input with `none`. -/
 theorem rfc9180_context_length_rejection :
-    { a21Ctx0 with baseNonce := [] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
-    { a21Ctx0 with baseNonce := [] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    { a21Ctx0 with baseNonce := [0xaa] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
-    { a21Ctx0 with baseNonce := [0xaa] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    { a21Ctx0 with baseNonce := a21BaseNonce.take 11 }.seal
+    let sctx : HPKEContext .sender := ⟨a21Ctx0⟩
+    let rctx : HPKEContext .recipient := ⟨a21Ctx0⟩
+    { sctx with baseNonce := [] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with baseNonce := [] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with baseNonce := [0xaa] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with baseNonce := [0xaa] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with baseNonce := a21BaseNonce.take 11 }.seal
       hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
-    { a21Ctx0 with baseNonce := a21BaseNonce.take 11 }.open
+    { rctx with baseNonce := a21BaseNonce.take 11 }.open
       hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    { a21Ctx0 with baseNonce := a21BaseNonce ++ [0x00] }.seal
+    { sctx with baseNonce := a21BaseNonce ++ [0x00] }.seal
       hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
-    { a21Ctx0 with baseNonce := a21BaseNonce ++ [0x00] }.open
+    { rctx with baseNonce := a21BaseNonce ++ [0x00] }.open
       hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    { a21Ctx0 with key := [] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
-    { a21Ctx0 with key := [] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    { a21Ctx0 with key := [0x42] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
-    { a21Ctx0 with key := [0x42] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    { a21Ctx0 with key := a21Key.take 31 }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
-    { a21Ctx0 with key := a21Key.take 31 }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
-    { a21Ctx0 with key := a21Key ++ [0x00] }.seal
+    { sctx with key := [] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with key := [] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with key := [0x42] }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with key := [0x42] }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with key := a21Key.take 31 }.seal hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
+    { rctx with key := a21Key.take 31 }.open hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none ∧
+    { sctx with key := a21Key ++ [0x00] }.seal
       hpkeSuiteX25519ChaCha rfc9180Aad0 rfc9180Pt = none ∧
-    { a21Ctx0 with key := a21Key ++ [0x00] }.open
+    { rctx with key := a21Key ++ [0x00] }.open
       hpkeSuiteX25519ChaCha rfc9180Aad0 a21Ct0 = none := by
   decide
 

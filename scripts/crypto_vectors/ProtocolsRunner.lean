@@ -44,8 +44,8 @@ import CslibFrontier.Crypto.Protocols.PrivacyPass.Spec
 
 open Cslib Cslib.Crypto
 open Cslib.Crypto.Protocols.AEAD.Committing
-open Cslib.Crypto.Protocols.OPRF
-open Cslib.Crypto.Protocols.OPRF.RFC9497
+open Cslib.Crypto.Protocols.OPRF Cslib.Crypto.Protocols.OPRF.RFC9497
+open Cslib.Crypto.Protocols.HPKE (HPKEContext HPKEState)
 
 namespace CryptoVectors.Protocols
 
@@ -1272,7 +1272,7 @@ def evalHpkeRow (cols : List String) : Bool :=
           (hexToBytes pskH) (hexToBytes pskIdH) with
       | none => false
       | some kso =>
-        let ctx0 : Protocols.HPKE.HPKEContext := ⟨kso.key, kso.baseNonce, kso.exporterSecret, 0⟩
+        let ctx0 := HPKEState.ofKeySchedule kso
         let expGot := Protocols.OHTTP.hpkeContextExport suite ctx0 (hexToBytes expCtxH) expLS.toNat!
         let expOk := expGot == some (hexToBytes expValH)
         let ksOk :=
@@ -1283,10 +1283,10 @@ def evalHpkeRow (cols : List String) : Bool :=
         let aeadOk :=
           if aeadId == 0xFFFF then true
           else
-            match ctx0.seal suite (hexToBytes aad0H) (hexToBytes pt0H),
-                  ctx0.open suite (hexToBytes aad0H) (hexToBytes ct0H) with
+            match HPKEContext.seal suite ⟨ctx0⟩ (hexToBytes aad0H) (hexToBytes pt0H),
+                  HPKEContext.open suite ⟨ctx0⟩ (hexToBytes aad0H) (hexToBytes ct0H) with
             | some (c0, ctx1S), some (p0, ctx1R) =>
-              let badOpen := ctx0.open suite (hexToBytes aad0H) (flipByteAt 0 c0)
+              let badOpen := HPKEContext.open suite ⟨ctx0⟩ (hexToBytes aad0H) (flipByteAt 0 c0)
               match ctx1S.seal suite (hexToBytes aad1H) (hexToBytes pt1H),
                     ctx1R.open suite (hexToBytes aad1H) (hexToBytes ct1H) with
               | some (c1, _), some (p1, _) =>
@@ -1796,17 +1796,17 @@ def evalRow (cols : List String) : Except FailureRecord String :=
         match Protocols.HPKE.keySchedule suite .modeBase ss reqInfo [] [] with
         | none => false
         | some kso =>
-          let ctx0 : Protocols.HPKE.HPKEContext := ⟨kso.key, kso.baseNonce, kso.exporterSecret, 0⟩
-          match ctx0.seal suite [] (hexToBytes reqH),
-                ctx0.open suite [] ((hexToBytes encReqH).drop 39) with
-          | some (ctReq, ctx1), some (ptReq, _) =>
+          let ctx0 := HPKEState.ofKeySchedule kso
+          match HPKEContext.seal suite ⟨ctx0⟩ [] (hexToBytes reqH),
+                HPKEContext.open suite ⟨ctx0⟩ [] ((hexToBytes encReqH).drop 39) with
+          | some (ctReq, client), some (ptReq, gateway) =>
             let wireReq : Protocols.OHTTP.EncapsulatedRequest := ⟨hdrBytes, hexToBytes encH, ctReq⟩
-            let rKeys := Protocols.OHTTP.deriveResponseKeys suite ctx1 (hexToBytes encH)
-              (hexToBytes respNonceH) Protocols.OHTTP.ohttpResponseLabel
-            let encResp := Protocols.OHTTP.encapsulateResponse suite ctx1 (hexToBytes encH)
+            let rKeys := Protocols.OHTTP.deriveResponseKeys suite gateway.toHPKEState
+              (hexToBytes encH) (hexToBytes respNonceH) Protocols.OHTTP.ohttpResponseLabel
+            let encResp := Protocols.OHTTP.encapsulateResponse suite gateway (hexToBytes encH)
               (hexToBytes respNonceH) (hexToBytes respH)
             let decResp := encResp.bind
-              (Protocols.OHTTP.decapsulateResponse suite ctx1 (hexToBytes encH))
+              (Protocols.OHTTP.decapsulateResponse suite client (hexToBytes encH))
             let encRespBytes := encResp.map Protocols.OHTTP.EncapsulatedResponse.toBytes
             dh == dhR &&
             bytesToHex wireReq.toBytes == encReqH &&

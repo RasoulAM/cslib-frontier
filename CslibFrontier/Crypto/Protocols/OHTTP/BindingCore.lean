@@ -1324,7 +1324,7 @@ theorem bytesToBitsBE_responseSalt_injective_of_length_eq {enc₁ enc₂ rn₁ r
 `OHTTP.Spec.deriveResponseKeys` succeeds with `keys`, `ohttpSpecWordRespKdf suite` on
 `(bytesToBitsBE secret, bytesToBitsBE enc ++ bytesToBitsBE rn)` agrees bit-for-bit with
 `(bytesToBitsBE keys.aeadKey, bytesToBitsBE keys.aeadNonce)`. -/
-theorem ohttpSpecWordRespKdf_deriveResponseKeys {suite : HPKESuiteParams} {ctx : HPKEContext}
+theorem ohttpSpecWordRespKdf_deriveResponseKeys {suite : HPKESuiteParams} {ctx : HPKEState}
     {enc rn secret : List Byte} {keys : OHTTPResponseKeys}
     (hExp : hpkeContextExport suite ctx ohttpResponseLabel (responseSecretLen suite) =
       some secret)
@@ -1352,10 +1352,10 @@ suite.toWordAEAD)` returns the exact bit encoding of `OHTTP.Spec.encapsulateResp
 salt `bytesToBitsBE enc ++ bytesToBitsBE rn` never collides with
 `bytesToBitsBE encStar ++ bytesToBitsBE rn'` for any `rn'` of length `responseSecretLen suite`. -/
 theorem ohttpSharedExpBindingCrossOracle_spec_bridge
-    {suite : HPKESuiteParams} {ctx : HPKEContext} {encByteLen : ℕ}
+    {suite : HPKESuiteParams} {ctx : HPKEContext .recipient} {encByteLen : ℕ}
     {validResp : List Bool → Bool} {secret encStar enc rn resp : List Byte}
     (hSupports : suite.supportsAead = true)
-    (hExp : hpkeContextExport suite ctx ohttpResponseLabel (responseSecretLen suite) =
+    (hExp : hpkeContextExport suite ctx.toHPKEState ohttpResponseLabel (responseSecretLen suite) =
       some secret)
     (hEncLen : enc.length = encByteLen) (hEncNe : enc ≠ encStar)
     (hRnLen : rn.length = responseSecretLen suite)
@@ -1369,7 +1369,8 @@ theorem ohttpSharedExpBindingCrossOracle_spec_bridge
     ∀ rn' : List Byte, rn'.length = responseSecretLen suite →
       bytesToBitsBE enc ++ bytesToBitsBE rn ≠ bytesToBitsBE encStar ++ bytesToBitsBE rn' := by
   obtain ⟨keys, hKeys⟩ := Option.isSome_iff_exists.mp
-    ((deriveResponseKeys_isSome_iff suite ctx enc rn ohttpResponseLabel).mpr ⟨hSupports, hRnLen⟩)
+    ((deriveResponseKeys_isSome_iff suite ctx.toHPKEState enc rn ohttpResponseLabel).mpr
+      ⟨hSupports, hRnLen⟩)
   have hKdf := ohttpSpecWordRespKdf_deriveResponseKeys hExp hKeys
   have hNeBits : (bytesToBitsBE enc != bytesToBitsBE encStar) = true :=
     bne_iff_ne.mpr fun h => hEncNe (bytesToBitsBE_injective h)
@@ -1388,9 +1389,9 @@ fixed-length nonce guard `8 * responseSecretLen suite` and decrypts under `suite
 `ohttpSpecWordRespKdf suite (bytesToBitsBE secret) (bytesToBitsBE encStar ++
 bytesToBitsBE cand.responseNonce)`. Wrong-length response nonces are rejected on both sides. -/
 theorem ohttpBinding_decapsulateResponse_spec_bridge
-    {suite : HPKESuiteParams} {ctx : HPKEContext} {secret encStar : List Byte}
+    {suite : HPKESuiteParams} {ctx : HPKEContext .sender} {secret encStar : List Byte}
     (hSupports : suite.supportsAead = true)
-    (hExp : hpkeContextExport suite ctx ohttpResponseLabel (responseSecretLen suite) =
+    (hExp : hpkeContextExport suite ctx.toHPKEState ohttpResponseLabel (responseSecretLen suite) =
       some secret)
     (cand : EncapsulatedResponse) :
     (decapsulateResponse suite ctx encStar cand).isSome =
@@ -1401,8 +1402,8 @@ theorem ohttpBinding_decapsulateResponse_spec_bridge
       else false) := by
   by_cases hrn : cand.responseNonce.length = responseSecretLen suite
   · obtain ⟨keys, hKeys⟩ := Option.isSome_iff_exists.mp
-      ((deriveResponseKeys_isSome_iff suite ctx encStar cand.responseNonce ohttpResponseLabel).mpr
-        ⟨hSupports, hrn⟩)
+      ((deriveResponseKeys_isSome_iff suite ctx.toHPKEState encStar cand.responseNonce
+        ohttpResponseLabel).mpr ⟨hSupports, hrn⟩)
     have hKdf := ohttpSpecWordRespKdf_deriveResponseKeys hExp hKeys
     simp only [decapsulateResponse, Option.bind_eq_bind, hKeys, Option.bind_some,
       length_bytesToBitsBE, hrn, beq_self_eq_true, ↓reduceIte, hKdf, HPKESuiteParams.toWordAEAD,
@@ -1410,7 +1411,7 @@ theorem ohttpBinding_decapsulateResponse_spec_bridge
   · have hNeBits : (8 * cand.responseNonce.length == 8 * responseSecretLen suite) = false :=
       beq_eq_false_iff_ne.mpr (by omega)
     simp only [decapsulateResponse, Option.bind_eq_bind,
-      deriveResponseKeys_eq_none_of_length_ne suite ctx encStar cand.responseNonce
+      deriveResponseKeys_eq_none_of_length_ne suite ctx.toHPKEState encStar cand.responseNonce
         ohttpResponseLabel hrn, Option.bind_none, Option.isSome_none, length_bytesToBitsBE,
       hNeBits, Bool.false_eq_true, ↓reduceIte]
 

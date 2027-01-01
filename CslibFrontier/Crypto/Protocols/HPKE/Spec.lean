@@ -42,7 +42,8 @@ ASCII octet encoding (`Cslib.Crypto.asciiBytes`), and deterministic nonce-based 
    `dhkem_authDecap_authEncap`).
 3. **Key schedule, nonce schedule, and context/single-shot API (RFC 9180, Sections 5, 5.1, 5.2,
    and 6.1):** `HPKEMode`, `verifyPSKInputs`, `HPKESuiteParams`, `keyScheduleContext`,
-   `keySchedule`, `HPKEContext`, `computeNonce` (`xor(base_nonce, I2OSP(seq, Nn))`) enforcing
+   `keySchedule`, role-indexed `HPKEContext`,
+   `computeNonce` (`xor(base_nonce, I2OSP(seq, Nn))`) enforcing
    exact `baseNonce.length = Nn` with strict nonce injectivity (`computeNonce_injective`) and
    sequence-exhaustion guards (`seq < 2^(8 * Nn) - 1`), multi-message `HPKEContext.seal` /
    `HPKEContext.open` enforcing `key.length = Nk` and `baseNonce.length = Nn`
@@ -75,6 +76,7 @@ security, and `CslibFrontierResults/` registration remain open and are tracked i
   `Cslib.Crypto.Protocols.HPKE.HPKESuiteParams.supportsAead`,
   `Cslib.Crypto.Protocols.HPKE.KeyScheduleOutput`,
   `Cslib.Crypto.Protocols.HPKE.keyScheduleContext`, `Cslib.Crypto.Protocols.HPKE.keySchedule`,
+  `Cslib.Crypto.Protocols.HPKE.HPKERole`, `Cslib.Crypto.Protocols.HPKE.HPKEState`,
   `Cslib.Crypto.Protocols.HPKE.HPKEContext`, `Cslib.Crypto.Protocols.HPKE.computeNonce`,
   `Cslib.Crypto.Protocols.HPKE.HPKEContext.seal`, `Cslib.Crypto.Protocols.HPKE.HPKEContext.open`,
   `Cslib.Crypto.Protocols.HPKE.sealBase`, `Cslib.Crypto.Protocols.HPKE.openBase`,
@@ -691,21 +693,26 @@ theorem keySchedule_lengths {suite : HPKESuiteParams} {mode : HPKEMode}
       labeledExpand_length (Option.some_get _).symm⟩
   · cases h
 
-/-- Stateful HPKE encryption/decryption context (RFC 9180, Section 5.2). -/
-structure HPKEContext where
-  /-- AEAD symmetric key `key`. -/
-  key : List Byte
-  /-- AEAD base nonce `base_nonce`. -/
-  baseNonce : List Byte
-  /-- Exporter secret `exporter_secret`. -/
-  exporterSecret : List Byte
+/-- The two roles of a unidirectional HPKE context (RFC 9180, Section 5.2). -/
+inductive HPKERole where
+  /-- The sender can seal messages. -/
+  | sender
+  /-- The recipient can open messages. -/
+  | recipient
+
+/-- State shared by synchronized HPKE endpoints (RFC 9180, Sections 5.1–5.3). -/
+structure HPKEState extends KeyScheduleOutput where
   /-- Monotonically incremented message sequence counter `seq`. -/
   seq : ℕ
   deriving DecidableEq
 
-/-- Initialize an `HPKEContext` with `seq = 0` from a `KeyScheduleOutput`. -/
-@[expose] def HPKEContext.ofKeySchedule (ks : KeyScheduleOutput) : HPKEContext :=
-  ⟨ks.key, ks.baseNonce, ks.exporterSecret, 0⟩
+/-- Role-indexed HPKE context. Both roles can export secrets, but only a sender may seal and
+only a recipient may open (RFC 9180, Sections 5.2–5.3). -/
+structure HPKEContext (role : HPKERole) extends HPKEState where
+  deriving DecidableEq
+
+/-- Initialize the common state for either role with sequence number zero. -/
+@[expose] def HPKEState.ofKeySchedule (ks : KeyScheduleOutput) : HPKEState := ⟨ks, 0⟩
 
 /-- `ComputeNonce(seq) = xor(base_nonce, I2OSP(seq, Nn))` (RFC 9180, Section 5.2), returning
 `none` when `baseNonce.length ≠ nN` or `2^(8 * nN) ≤ seq`. -/
@@ -769,8 +776,8 @@ Export-only (`aead_id = 0xFFFF`) or zero-key/zero-nonce suites (`!suite.supports
 `ctx.key.length = suite.nK` and `ctx.baseNonce.length = suite.nN` (via `computeNonce`), checks the
 sequence exhaustion bound `ctx.seq < 2 ^ (8 * suite.nN) - 1`, computes the per-sequence nonce,
 seals with `suite.aead.encrypt`, and returns the ciphertext with the incremented context. -/
-@[expose] def HPKEContext.seal (suite : HPKESuiteParams) (ctx : HPKEContext)
-    (aad pt : List Byte) : Option (List Byte × HPKEContext) :=
+@[expose] def HPKEContext.seal (suite : HPKESuiteParams) (ctx : HPKEContext .sender)
+    (aad pt : List Byte) : Option (List Byte × HPKEContext .sender) :=
   if suite.supportsAead && (ctx.key.length == suite.nK) then
     if ctx.seq < 2 ^ (8 * suite.nN) - 1 then
       (computeNonce suite.nN ctx.baseNonce ctx.seq).map fun nonce =>
@@ -785,8 +792,8 @@ Export-only (`aead_id = 0xFFFF`) or zero-key/zero-nonce suites (`!suite.supports
 `ctx.key.length = suite.nK` and `ctx.baseNonce.length = suite.nN` (via `computeNonce`), checks the
 sequence exhaustion bound `ctx.seq < 2 ^ (8 * suite.nN) - 1`, computes the per-sequence nonce,
 opens with `suite.aead.decrypt`, and advances `ctx.seq` on success. -/
-@[expose] def HPKEContext.open (suite : HPKESuiteParams) (ctx : HPKEContext)
-    (aad ct : List Byte) : Option (List Byte × HPKEContext) :=
+@[expose] def HPKEContext.open (suite : HPKESuiteParams) (ctx : HPKEContext .recipient)
+    (aad ct : List Byte) : Option (List Byte × HPKEContext .recipient) :=
   if suite.supportsAead && (ctx.key.length == suite.nK) then
     if ctx.seq < 2 ^ (8 * suite.nN) - 1 then do
       let nonce ← computeNonce suite.nN ctx.baseNonce ctx.seq
@@ -800,26 +807,27 @@ opens with `suite.aead.decrypt`, and advances `ctx.seq` on success. -/
 /-- Once `ctx.seq` reaches the RFC 9180 Section 5.2 message limit `2 ^ (8 * suite.nN) - 1`,
 `HPKEContext.seal` rejects with `none`. -/
 @[simp, scoped grind =] theorem hpkeContext_seal_exhausted (suite : HPKESuiteParams)
-    (ctx : HPKEContext) (aad pt : List Byte) (h : 2 ^ (8 * suite.nN) - 1 ≤ ctx.seq) :
+    (ctx : HPKEContext .sender) (aad pt : List Byte) (h : 2 ^ (8 * suite.nN) - 1 ≤ ctx.seq) :
     ctx.seal suite aad pt = none := by
   simp only [HPKEContext.seal, Nat.not_lt.mpr h, ↓reduceIte, ite_self]
 
 /-- `HPKEContext.seal` rejects Export-only (`aead_id = 0xFFFF`) or zero-key/zero-nonce suites
 (RFC 9180, Sections 5.2 and 7.3). -/
 theorem hpkeContext_seal_eq_none_of_not_supportsAead (suite : HPKESuiteParams)
-    (ctx : HPKEContext) (aad pt : List Byte) (h : suite.supportsAead = false) :
+    (ctx : HPKEContext .sender) (aad pt : List Byte) (h : suite.supportsAead = false) :
     ctx.seal suite aad pt = none := by
   simp [HPKEContext.seal, h]
 
 /-- `HPKEContext.open` rejects Export-only (`aead_id = 0xFFFF`) or zero-key/zero-nonce suites
 (RFC 9180, Sections 5.2 and 7.3). -/
 theorem hpkeContext_open_eq_none_of_not_supportsAead (suite : HPKESuiteParams)
-    (ctx : HPKEContext) (aad ct : List Byte) (h : suite.supportsAead = false) :
+    (ctx : HPKEContext .recipient) (aad ct : List Byte) (h : suite.supportsAead = false) :
     ctx.open suite aad ct = none := by
   simp [HPKEContext.open, h]
 
 /-- Every successful `HPKEContext.seal` call guarantees `suite.supportsAead = true`. -/
-theorem hpkeContext_seal_supportsAead_of_eq_some {suite : HPKESuiteParams} {ctx ctx' : HPKEContext}
+theorem hpkeContext_seal_supportsAead_of_eq_some {suite : HPKESuiteParams}
+    {ctx ctx' : HPKEContext .sender}
     {aad pt ct : List Byte} (h : ctx.seal suite aad pt = some (ct, ctx')) :
     suite.supportsAead = true := by
   cases hsup : suite.supportsAead with
@@ -828,22 +836,20 @@ theorem hpkeContext_seal_supportsAead_of_eq_some {suite : HPKESuiteParams} {ctx 
     cases h
   | true => rfl
 
-/-- **Multi-message context decryption correctness (RFC 9180, Section 5.2):** whenever
-`suite.aead.Correct`, `suite.supportsAead = true`, `ctx.key.length = suite.nK`,
-`ctx.baseNonce.length = suite.nN`, and `ctx.seq < 2 ^ (8 * suite.nN) - 1`, sealing returns
-`some (ct, ctx')` and opening recovers `some (pt, ctx')` with the identical incremented context
-`ctx'`. -/
+/-- A synchronized sender and recipient with matching key and nonce lengths and room for one more
+message recover the plaintext under a correct AEAD. Both endpoints retain the same key schedule
+output and advance the sequence number by one (RFC 9180, Section 5.2). -/
 theorem hpkeContext_open_seal (suite : HPKESuiteParams) (hAead : suite.aead.Correct)
-    (hSupports : suite.supportsAead = true) (ctx : HPKEContext) (aad pt : List Byte)
+    (hSupports : suite.supportsAead = true) (ctx : HPKEState) (aad pt : List Byte)
     (hkey : ctx.key.length = suite.nK) (hnonce : ctx.baseNonce.length = suite.nN)
     (hseq : ctx.seq < 2 ^ (8 * suite.nN) - 1) :
-    ∃ ct ctx',
-      ctx.seal suite aad pt = some (ct, ctx') ∧
-        ctx.open suite aad ct = some (pt, ctx') := by
+    ∃ ct,
+      HPKEContext.seal suite ⟨ctx⟩ aad pt = some (ct, ⟨{ ctx with seq := ctx.seq + 1 }⟩) ∧
+        HPKEContext.open suite ⟨ctx⟩ aad ct = some (pt, ⟨{ ctx with seq := ctx.seq + 1 }⟩) := by
   have hlt : ctx.seq < 2 ^ (8 * suite.nN) := Nat.lt_of_lt_of_le hseq (Nat.sub_le _ _)
   obtain ⟨nonce, hnonce'⟩ := Option.isSome_iff_exists.mp
     ((computeNonce_isSome_iff (baseNonce := ctx.baseNonce)).mpr ⟨hnonce, hlt⟩)
-  refine ⟨suite.aead.encrypt ctx.key pt aad nonce, { ctx with seq := ctx.seq + 1 }, ?_, ?_⟩
+  refine ⟨suite.aead.encrypt ctx.key pt aad nonce, ?_, ?_⟩
   · simp only [HPKEContext.seal, hSupports, hkey, beq_self_eq_true, Bool.and_self, hseq,
       ↓reduceIte, hnonce', Option.map_some]
   · simp only [HPKEContext.open, hSupports, hkey, beq_self_eq_true, Bool.and_self, hseq,
@@ -856,11 +862,11 @@ theorem hpkeContext_open_seal (suite : HPKESuiteParams) (hAead : suite.aead.Corr
 scalar `skE`, rejecting mismatched `dhkem.kemId ≠ suite.kemId` with `none`. -/
 @[expose] def setupBaseS {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (dhkem : DHKEMParams q G) (suite : HPKESuiteParams) (pkR info : List Byte) (skE : (ZMod q)ˣ) :
-    Option (List Byte × HPKEContext) :=
+    Option (List Byte × HPKEContext .sender) :=
   if dhkem.kemId == suite.kemId then do
     let out ← dhkem.encap pkR skE
     let ks ← keySchedule suite .modeBase out.sharedSecret info [] []
-    return (out.enc, HPKEContext.ofKeySchedule ks)
+    return (out.enc, ⟨HPKEState.ofKeySchedule ks⟩)
   else
     none
 
@@ -868,11 +874,11 @@ scalar `skE`, rejecting mismatched `dhkem.kemId ≠ suite.kemId` with `none`. -/
 `dhkem.kemId ≠ suite.kemId` with `none`. -/
 @[expose] def setupBaseR {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (dhkem : DHKEMParams q G) (suite : HPKESuiteParams) (enc : List Byte) (skR : (ZMod q)ˣ)
-    (info : List Byte) : Option HPKEContext :=
+    (info : List Byte) : Option (HPKEContext .recipient) :=
   if dhkem.kemId == suite.kemId then do
     let ss ← dhkem.decap enc skR
     let ks ← keySchedule suite .modeBase ss info [] []
-    return HPKEContext.ofKeySchedule ks
+    return ⟨HPKEState.ofKeySchedule ks⟩
   else
     none
 
@@ -898,11 +904,11 @@ and 9.6), rejecting mismatched `dhkem.kemId ≠ suite.kemId` via `setupBaseR`. -
 ephemeral scalar `skE`, rejecting mismatched `dhkem.kemId ≠ suite.kemId` with `none`. -/
 @[expose] def setupAuthS {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (dhkem : DHKEMParams q G) (suite : HPKESuiteParams) (pkR info : List Byte)
-    (skS skE : (ZMod q)ˣ) : Option (List Byte × HPKEContext) :=
+    (skS skE : (ZMod q)ˣ) : Option (List Byte × HPKEContext .sender) :=
   if dhkem.kemId == suite.kemId then do
     let out ← dhkem.authEncap pkR skS skE
     let ks ← keySchedule suite .modeAuth out.sharedSecret info [] []
-    return (out.enc, HPKEContext.ofKeySchedule ks)
+    return (out.enc, ⟨HPKEState.ofKeySchedule ks⟩)
   else
     none
 
@@ -910,11 +916,11 @@ ephemeral scalar `skE`, rejecting mismatched `dhkem.kemId ≠ suite.kemId` with 
 mismatched `dhkem.kemId ≠ suite.kemId` with `none`. -/
 @[expose] def setupAuthR {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (dhkem : DHKEMParams q G) (suite : HPKESuiteParams) (enc : List Byte) (skR : (ZMod q)ˣ)
-    (info pkS : List Byte) : Option HPKEContext :=
+    (info pkS : List Byte) : Option (HPKEContext .recipient) :=
   if dhkem.kemId == suite.kemId then do
     let ss ← dhkem.authDecap enc skR pkS
     let ks ← keySchedule suite .modeAuth ss info [] []
-    return HPKEContext.ofKeySchedule ks
+    return ⟨HPKEState.ofKeySchedule ks⟩
   else
     none
 
@@ -960,8 +966,8 @@ theorem hpke_openBase_sealBase {q : ℕ} {G : Type*} [AddCommGroup G] [Module (Z
     (show (keySchedule suite .modeBase out.sharedSecret info [] []).isSome by
       simp [keySchedule, verifyPSKInputs])
   obtain ⟨hkey, hnonce, _⟩ := keySchedule_lengths hks
-  obtain ⟨ct, ctx', hseal, hopen⟩ := hpkeContext_open_seal suite hAead hSupports
-    (HPKEContext.ofKeySchedule ks) aad pt hkey hnonce (zero_lt_seq_limit hnN)
+  obtain ⟨ct, hseal, hopen⟩ := hpkeContext_open_seal suite hAead hSupports
+    (HPKEState.ofKeySchedule ks) aad pt hkey hnonce (zero_lt_seq_limit hnN)
   refine ⟨out.enc, ct, ?_, ?_⟩
   · simp only [sealBase, setupBaseS, hKem, beq_self_eq_true, ↓reduceIte, Option.bind_eq_bind,
       Option.pure_def, henc, hks, hseal, Option.bind_some]
@@ -986,8 +992,8 @@ theorem hpke_openAuth_sealAuth {q : ℕ} {G : Type*} [AddCommGroup G] [Module (Z
     (show (keySchedule suite .modeAuth out.sharedSecret info [] []).isSome by
       simp [keySchedule, verifyPSKInputs])
   obtain ⟨hkey, hnonce, _⟩ := keySchedule_lengths hks
-  obtain ⟨ct, ctx', hseal, hopen⟩ := hpkeContext_open_seal suite hAead hSupports
-    (HPKEContext.ofKeySchedule ks) aad pt hkey hnonce (zero_lt_seq_limit hnN)
+  obtain ⟨ct, hseal, hopen⟩ := hpkeContext_open_seal suite hAead hSupports
+    (HPKEState.ofKeySchedule ks) aad pt hkey hnonce (zero_lt_seq_limit hnN)
   refine ⟨out.enc, ct, ?_, ?_⟩
   · simp only [sealAuth, setupAuthS, hKem, beq_self_eq_true, ↓reduceIte, Option.bind_eq_bind,
       Option.pure_def, henc, hks, hseal, Option.bind_some]
@@ -1058,7 +1064,9 @@ private example :
         some (enc, ct) ∧ openAuth dhkem suite enc skR [0x01] [0x02] ct (dhkem.pkOfSk skS) =
         some [0x0a, 0x0b]) ∧
     computeNonce 1 [0xaa] 0 ≠ computeNonce 1 [0xaa] 1 ∧
-    HPKEContext.seal suite ⟨[0x01, 0x02], [0xaa], [0x00, 0x00], 255⟩ [] [0x0a] = none ∧
+    HPKEContext.seal suite
+      { key := [0x01, 0x02], baseNonce := [0xaa], exporterSecret := [0x00, 0x00], seq := 255 }
+      [] [0x0a] = none ∧
     labeledExtractInput dhkem.suiteId HPKELabel.eaePrk.toBytes [0x01] ≠
       labeledExtractInput suite.suiteId HPKELabel.secret.toBytes [0x01] := by
   intro toyKdf pad tag toyAead dhkem suite skR skS skE

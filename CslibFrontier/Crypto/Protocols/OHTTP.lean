@@ -22,18 +22,20 @@ public import CslibFrontier.Crypto.Protocols.OHTTP.ChunkedSecurity
 Umbrella module re-exporting the specification, streaming chunk framing, security reductions, and
 defensive missing-check counterexamples for **Oblivious HTTP** (M. Thomson and C. A. Wood, IETF
 RFC 9458, January 2024; locator not verified) and **Chunked Oblivious HTTP Messages**
-(T. Pauly and M. Thomson, `draft-ietf-ohai-chunked-ohttp`; locator not verified):
+(T. Pauly and M. Thomson, `draft-ietf-ohai-chunked-ohttp-08`, Section 6).
+
+The client keeps the HPKE sender context and the gateway keeps the recipient context. Both export
+the response secret from their synchronized state.
 
 * `CslibFrontier.Crypto.Protocols.OHTTP.Spec`: RFC 9458 7-byte header serialization and
   prefix-free injectivity, domain-separated request/response labels, RFC 9180 `Context.Export` and
   RFC 5869 `HKDF-SHA256`/`HKDF-SHA512` adapters, response key/nonce derivation from
   `salt = enc || response_nonce`, and end-to-end honest-run round-trip theorems.
-* `CslibFrontier.Crypto.Protocols.OHTTP.Chunked`: `draft-ietf-ohai-chunked-ohttp` counter-XOR
-  nonces (`aead_nonce ⊕ I2OSP(i, Nn)`), finality AAD (`""` vs `"final"`), `AEAD.ChunkConfig`
-  instantiation, suite/KEM/header consistency guards (`encapsulateChunkedRequest`,
-  `decapsulateChunkedRequest`), sequential `HPKEContext.seal` equivalence, concrete single-stream
-  INT-CTXT / IND-CPA reductions, and byte-level defensive truncation counterexample when `"final"`
-  AAD is omitted.
+* `CslibFrontier.Crypto.Protocols.OHTTP.Chunked` instantiates `AEAD.ChunkConfig` with
+  counter-XOR nonces, finality AAD and the nonempty plaintext check on non-final chunks.
+  It checks suite/KEM/header consistency, proves correspondence with sequential `HPKEContext.seal`
+  calls, and gives concrete single-stream INT-CTXT / IND-CPA reductions and a byte-level
+  truncation counterexample for a variant that omits the `"final"` AAD.
 * `CslibFrontier.Crypto.Protocols.OHTTP.RelaySecurity`: modular single-response Relay-Obliviousness
   from HPKE Base IND-CCA2 + response AEAD CPA, active-response raw-salt (`enc ++ rn`) coupled and
   two-client Relay Unlinkability games (with uniform `n`-indexed strict oracle-PPT certificates),
