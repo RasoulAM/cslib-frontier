@@ -11,8 +11,8 @@ public import CslibFrontier.Crypto.Models.AIROM.SaltedPKE.Defs
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Mixture
+import CslibFrontier.Crypto.Models.AIROM.PointReprogram
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
-import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.RunLogAgree
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunLog
 import CslibFrontier.Probability.PMF.Bind
@@ -94,46 +94,21 @@ private theorem run_realBody_update_eq_fixedPad
   refine congrArg (_ >>= ·) (funext fun resp => ?_)
   cases resp <;> simp
 
-private theorem adv_fixedPad_update_le
-    [DecidableEq Salt] [DecidableEq PK] [DecidableEq R]
-    (sel : Req → BitString mLen) (B : SaltedPKEOnline Salt PK R C State Req mLen)
-    (a : Salt) (pk : PK) (r : R) (y : C)
-    (H₀ : SaltedPKEDomain Salt PK R → BitString mLen) (pad : BitString mLen) :
-    (Game.advantage
-      (ProbComp.eval ((saltedPKEFixedPadBody sel B a pk y pad).run
-        fun x => pure (Function.update H₀ (a, pk, r) pad x)))
-      (ProbComp.eval ((saltedPKEFixedPadBody sel B a pk y pad).run fun x => pure (H₀ x))) :
-      ℝ≥0∞) ≤
-      ((ProbComp.eval ((saltedPKEFixedPadBody sel B a pk y pad).runLog fun x => pure (H₀ x))).map
-        fun z => z.2.any fun p => decide (p.1 = (a, pk, r))) true := by
-  let prog := saltedPKEFixedPadBody sel B a pk y pad
-  let bad : SaltedPKEDomain Salt PK R → BitString mLen → Bool := fun x _ => decide (x = (a, pk, r))
-  have hclose := ((ProbOracleComp.identicalUntilBad_latchHandler (fun x => PMF.pure (H₀ x))
-    (fun x => PMF.pure (Function.update H₀ (a, pk, r) pad x)) bad fun x _ hx => by
-      have hne : x ≠ (a, pk, r) := fun h => by simp [bad, h] at hx
-      simp [hne]).closeTo_run prog false).map Prod.fst
-  rw [ProbOracleComp.runWith_latchHandler_map_fst, ProbOracleComp.runWith_latchHandler_map_fst,
-    interpret_pure_eq_eval_run, interpret_pure_eq_eval_run,
-    show (fun x => PMF.pure (H₀ x)) = fun x => ProbComp.eval (pure (H₀ x)) from rfl,
-    Game.closeTo_iff_coe_advantage_le, Game.advantage_comm,
-    ProbOracleComp.runWith_latchHandler_eq_eval_runLog (fun x => pure (H₀ x)) bad prog,
-    PMF.toOuterMeasure_map_apply] at hclose
-  rwa [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
-
 private theorem adv_unfixed_realSel_le
     [Fintype Salt] [DecidableEq Salt] [Fintype PK] [DecidableEq PK] [Fintype R] [DecidableEq R]
     {P : ℕ} (O : BitFixingOracle (SaltedPKEDomain Salt PK R) (BitString mLen) P)
     (f : PK → R → C) (sel : Req → BitString mLen)
     (B : SaltedPKEOnline Salt PK R C State Req mLen)
     (a : Salt) (pk : PK) (r : R) (hfree : (a, pk, r) ∉ O.fixed) :
-    (Game.advantage
+    Game.advantage
       (O.toPMF.bind fun H =>
         ProbComp.eval ((saltedPKERealBody f sel B a pk r).run fun x => pure (H x)))
       (O.toPMF.bind fun H => (PMF.uniformOfFintype (BitString mLen)).bind fun u =>
-        ProbComp.eval ((saltedPKEBlindBody B a pk (f pk r) u).run fun x => pure (H x))) : ℝ≥0∞) ≤
-      (O.toPMF.bind fun H => (PMF.uniformOfFintype (BitString mLen)).bind fun u =>
-        (ProbComp.eval ((saltedPKEBlindBody B a pk (f pk r) u).runLog fun x => pure (H x))).map
-          fun z => z.2.any fun p => decide (p.1 = (a, pk, r))) true := by
+        ProbComp.eval ((saltedPKEBlindBody B a pk (f pk r) u).run fun x => pure (H x))) ≤
+      Game.succProbability (O.toPMF.bind fun H => (PMF.uniformOfFintype (BitString mLen)).bind
+        fun u => (ProbComp.eval ((saltedPKEBlindBody B a pk (f pk r) u).runLog
+          fun x => pure (H x))).map fun z => z.2.any fun p => decide (p.1 = (a, pk, r))) := by
+  rw [← ENNReal.coe_le_coe, Game.coe_succProbability_ennreal]
   rw [show (O.toPMF.bind fun H =>
       ProbComp.eval ((saltedPKERealBody f sel B a pk r).run fun x => pure (H x))) =
       O.toPMF.bind fun H₀ => (PMF.uniformOfFintype (BitString mLen)).bind fun pad =>
@@ -150,92 +125,11 @@ private theorem adv_unfixed_realSel_le
   have hhit := congrArg (PMF.map fun z => z.2.any fun p => decide (p.1 = (a, pk, r))) hlog
   simp only [PMF.map_bind] at hhit
   rw [hideal, ← hhit, PMF.bind_apply]
-  exact (Game.coe_advantage_bind_le_tsum _ _ _).trans <| tsum_le_tsum fun pad =>
-    mul_le_mul_of_nonneg_left (adv_fixedPad_update_le sel B a pk r (f pk r) H₀ pad) zero_le
-
-private theorem card_fixed_slice_le
-    [Fintype Salt] [DecidableEq Salt] [DecidableEq PK] [Fintype R] [DecidableEq R]
-    {P : ℕ} (O : BitFixingOracle (SaltedPKEDomain Salt PK R) (BitString mLen) P) (pk : PK) :
-    ∑ a : Salt, ∑ r : R, (if (a, pk, r) ∈ O.fixed then (1 : ℝ≥0∞) else 0) ≤ (P : ℝ≥0∞) := by
-  let s := (O.fixed.filter fun p => p.2.1 = pk).image fun p => (p.1, p.2.2)
-  have heq : ∑ a : Salt, ∑ r : R, (if (a, pk, r) ∈ O.fixed then (1 : ℝ≥0∞) else 0) = s.card := by
-    rw [← Fintype.sum_prod_type',
-      show (s.card : ℝ≥0∞) = ∑ p : Salt × R, if p ∈ s then (1 : ℝ≥0∞) else 0 by simp]
-    refine Finset.sum_congr rfl fun ⟨a, r⟩ _ => ?_
-    have hm : (a, pk, r) ∈ O.fixed ↔ (a, r) ∈ s := by simp [s]
-    simp [hm]
-  rw [heq]
-  exact Nat.cast_le.mpr (Finset.card_image_le.trans ((Finset.card_filter_le _ _).trans O.card_le))
-
-private theorem bad_fixed_mass_le [Fintype Salt] [Nonempty Salt] [Fintype R] [Nonempty R]
-    {P : ℕ} (O : BitFixingOracle (SaltedPKEDomain Salt PK R) (BitString mLen) P)
-    (pkGen : ProbComp PK) :
-    let μ := (ProbComp.eval pkGen).bind fun pk => (PMF.uniformOfFintype Salt).bind fun a =>
-      (PMF.uniformOfFintype R).bind fun r => PMF.pure (a, pk, r)
-    open scoped Classical in (μ.bind fun p => PMF.pure (decide (p ∈ O.fixed))) true ≤
-      (P : ℝ≥0∞) / ((Fintype.card Salt : ℝ≥0∞) * (Fintype.card R : ℝ≥0∞)) := by
-  classical
-  have hS0 : (Fintype.card Salt : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  simp only [PMF.bind_bind, PMF.pure_bind, PMF.bind_apply, PMF.uniformOfFintype_apply]
-  have hpk_le (pk : PK) : ∑' a : Salt, (Fintype.card Salt : ℝ≥0∞)⁻¹ *
-      ∑' r : R, (Fintype.card R : ℝ≥0∞)⁻¹ * PMF.pure (decide ((a, pk, r) ∈ O.fixed)) true ≤
-      (P : ℝ≥0∞) / ((Fintype.card Salt : ℝ≥0∞) * (Fintype.card R : ℝ≥0∞)) := by
-    simp_rw [tsum_fintype, ← Finset.mul_sum]
-    have hc' : ∑ a : Salt, ∑ r : R, PMF.pure (decide ((a, pk, r) ∈ O.fixed)) true ≤ (P : ℝ≥0∞) := by
-      simpa only [PMF.pure_apply, Bool.true_eq, decide_eq_true_eq] using card_fixed_slice_le O pk
-    refine (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hc' zero_le) zero_le).trans_eq ?_
-    rw [div_eq_mul_inv, ENNReal.mul_inv (Or.inl hS0) (Or.inl (ENNReal.natCast_ne_top _))]
-    ring
-  calc _ ≤ ∑' pk : PK, ProbComp.eval pkGen pk *
-        ((P : ℝ≥0∞) / ((Fintype.card Salt : ℝ≥0∞) * (Fintype.card R : ℝ≥0∞))) :=
-        tsum_le_tsum fun pk => mul_le_mul_of_nonneg_left (hpk_le pk) zero_le
-    _ = _ := by rw [ENNReal.tsum_mul_right, (ProbComp.eval pkGen).tsum_coe, one_mul]
-
-private theorem avg_salt_pk_r_split_fixed
-    [Fintype Salt] [Nonempty Salt] [Fintype R] [Nonempty R]
-    {P : ℕ} (O : BitFixingOracle (SaltedPKEDomain Salt PK R) (BitString mLen) P)
-    (pkGen : ProbComp PK) (g₁ g₂ hit : Salt → PK → R → Game) {c : ℝ≥0∞} (hc : c ≠ ⊤)
-    (hfree : ∀ a pk r, (a, pk, r) ∉ O.fixed →
-      (Game.advantage (g₁ a pk r) (g₂ a pk r) : ℝ≥0∞) ≤ c * hit a pk r true) :
-    let avg (h : Salt → PK → R → Game) : Game := (PMF.uniformOfFintype Salt).bind fun a =>
-      (ProbComp.eval pkGen).bind fun pk => (PMF.uniformOfFintype R).bind fun r => h a pk r
-    (Game.advantage (avg g₁) (avg g₂) : ℝ) ≤
-      (P : ℝ) / ((Fintype.card Salt : ℝ) * (Fintype.card R : ℝ)) +
-        c.toReal * (Game.succProbability (avg hit) : ℝ) := by
-  classical
-  intro avg
-  have hS0 : (Fintype.card Salt : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  have hR0 : (Fintype.card R : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  let μ := (ProbComp.eval pkGen).bind fun pk => (PMF.uniformOfFintype Salt).bind fun a =>
-    (PMF.uniformOfFintype R).bind fun r => PMF.pure (a, pk, r)
-  have havg (h : Salt → PK → R → Game) : avg h = μ.bind fun p => h p.1 p.2.1 p.2.2 := by
-    simp only [avg, μ, PMF.bind_bind, PMF.pure_bind]
-    rw [PMF.bind_comm]
-  have hpt (p : SaltedPKEDomain Salt PK R) :
-      (Game.advantage (g₁ p.1 p.2.1 p.2.2) (g₂ p.1 p.2.1 p.2.2) : ℝ≥0∞) ≤
-        PMF.pure (decide (p ∈ O.fixed)) true + c * hit p.1 p.2.1 p.2.2 true := by
-    by_cases hp : p ∈ O.fixed
-    · simp only [hp, decide_true, PMF.pure_apply_self]
-      exact (ENNReal.coe_le_one_iff.mpr (Game.advantage_le_one _ _)).trans le_self_add
-    · simp only [hp, decide_false, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, zero_add]
-      exact hfree p.1 p.2.1 p.2.2 hp
-  have hbd : (Game.advantage (avg g₁) (avg g₂) : ℝ≥0∞) ≤
-      (P : ℝ≥0∞) / ((Fintype.card Salt : ℝ≥0∞) * Fintype.card R) + c * avg hit true := by
-    rw [havg g₁, havg g₂, havg hit]
-    refine (Game.coe_advantage_bind_le_tsum μ _ _).trans ?_
-    refine (tsum_le_tsum fun p =>
-      (mul_le_mul_of_nonneg_left (hpt p) zero_le).trans_eq (mul_add ..)).trans ?_
-    rw [tsum_add, ← PMF.bind_apply]
-    refine add_le_add (bad_fixed_mass_le O pkGen) ?_
-    rw [PMF.bind_apply, ← ENNReal.tsum_mul_left]
-    exact tsum_le_tsum fun _ => (mul_left_comm ..).le
-  have hd : (P : ℝ≥0∞) / ((Fintype.card Salt : ℝ≥0∞) * Fintype.card R) ≠ ⊤ :=
-    ENNReal.div_ne_top (ENNReal.natCast_ne_top _) (mul_ne_zero hS0 hR0)
-  have hc' : c * avg hit true ≠ ⊤ := ENNReal.mul_ne_top hc (PMF.apply_ne_top _ _)
-  have hr := ENNReal.toReal_mono (ENNReal.add_ne_top.mpr ⟨hd, hc'⟩) hbd
-  rw [ENNReal.toReal_add hd hc', ENNReal.toReal_div, ENNReal.toReal_mul, ENNReal.toReal_mul,
-    ENNReal.toReal_natCast, ENNReal.toReal_natCast, ENNReal.toReal_natCast] at hr
-  simpa only [ENNReal.coe_toReal, Game.coe_succProbability] using hr
+  refine (Game.coe_advantage_bind_le_tsum _ _ _).trans <| tsum_le_tsum fun pad =>
+    mul_le_mul_of_nonneg_left ?_ zero_le
+  have hpt := ENNReal.coe_le_coe.mpr (advantage_run_pointUpdate_le
+    (saltedPKEFixedPadBody sel B a pk (f pk r) pad) H₀ (a, pk, r) pad)
+  rwa [Game.coe_succProbability_ennreal] at hpt
 
 private theorem findSome_preimage_eq_any
     [DecidableEq Salt] [DecidableEq PK] [DecidableEq C]
@@ -335,12 +229,14 @@ public theorem bfrom_saltedPKERealSel_le {P : ℕ}
     saltedPKEHitExperiment, run_bind, run_sample, run_pure, ProbComp.eval_bind,
     ProbComp.eval_uniform, ProbComp.eval_pure, run_simulateState_log]
   simp_rw [bind_comm_triple O.toPMF]
-  refine (avg_salt_pk_r_split_fixed O pkGen _ _
+  refine (bfrom_avg_salt_pk_split_fixed O pkGen (fun a pk r => (a, pk, r))
+    (fun pk _ _ h => match Prod.mk.inj h with
+      | ⟨ha, hp⟩ => match Prod.mk.inj hp with | ⟨_, hr⟩ => Prod.ext ha hr) _ _
     (fun a pk r => O.toPMF.bind fun H => (PMF.uniformOfFintype (BitString mLen)).bind fun u =>
       (ProbComp.eval ((saltedPKEBlindBody B a pk (f pk r) u).runLog fun x => pure (H x))).map
         fun z => z.2.any fun p => decide (p.1 = (a, pk, r)))
-    (c := 1) ENNReal.one_ne_top fun a pk r hf => ?_).trans_eq (by
-      simp only [ENNReal.toReal_one, one_mul, PMF.map, Function.comp_def])
+    1 fun a pk r hf => ?_).trans_eq (by
+      simp only [NNReal.coe_one, one_mul, PMF.map, Function.comp_def])
   simpa only [one_mul] using adv_unfixed_realSel_le O f sel B a pk r hf
 
 /-- **BF-ROM Salted PKE Real-vs-Ideal IND-CPA Bound.** -/
@@ -381,19 +277,21 @@ public theorem bfrom_saltedPKELR_le {P : ℕ}
     saltedPKEHitExperiment, Bool.false_eq_true, ↓reduceIte, run_bind, run_sample, run_pure,
     ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, run_simulateState_log]
   simp_rw [bind_comm_triple O.toPMF]
-  refine (avg_salt_pk_r_split_fixed O pkGen _ _
+  refine (bfrom_avg_salt_pk_split_fixed O pkGen (fun a pk r => (a, pk, r))
+    (fun pk _ _ h => match Prod.mk.inj h with
+      | ⟨ha, hp⟩ => match Prod.mk.inj hp with | ⟨_, hr⟩ => Prod.ext ha hr) _ _
     (fun a pk r => O.toPMF.bind fun H => (PMF.uniformOfFintype (BitString mLen)).bind fun u =>
       (ProbComp.eval ((saltedPKEBlindBody B a pk (f pk r) u).runLog fun x => pure (H x))).map
         fun z => z.2.any fun p => decide (p.1 = (a, pk, r)))
-    (c := 2) ENNReal.ofNat_ne_top fun a pk r hf => ?_).trans_eq (by
-      simp only [ENNReal.toReal_ofNat, PMF.map, Function.comp_def])
+    2 fun a pk r hf => ?_).trans_eq (by
+      simp only [NNReal.coe_ofNat, PMF.map, Function.comp_def])
   have hL := adv_unfixed_realSel_le O f Prod.fst B a pk r hf
   have hR := adv_unfixed_realSel_le O f Prod.snd B a pk r hf
   rw [Game.advantage_comm] at hR
   let mid : Game := O.toPMF.bind fun H => (PMF.uniformOfFintype (BitString mLen)).bind fun u =>
     ProbComp.eval ((saltedPKEBlindBody B a pk (f pk r) u).run fun x => pure (H x))
-  refine (ENNReal.coe_le_coe.mpr (Game.advantage_triangle _ mid _)).trans ?_
-  rw [ENNReal.coe_add, two_mul]
+  refine (Game.advantage_triangle _ mid _).trans ?_
+  rw [two_mul]
   exact add_le_add hL hR
 
 /-- Seed-hitting implies preimage extraction in `saltedPKEInvertExperiment`. -/
