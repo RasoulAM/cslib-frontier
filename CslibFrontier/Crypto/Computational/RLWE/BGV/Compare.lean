@@ -718,13 +718,10 @@ theorem bgvEq_decrypt_correct {d t q : ℕ} (b ℓ B_ksk B_a B_b : ℕ)
       have hi := hv i
       omega
   · have ht0 : t - 1 = 0 := by omega
-    have hc : centerLiftPoly (0 : Negacyclic (ZMod q) d) = 0 := by
-      ext i
-      simp [centerLiftPoly]
     have hd : decrypt t s (bgvEq t b ℓ rlk ct_a ct_b) =
         castPoly (centerLiftPoly (0 : Negacyclic (ZMod q) d)) := by
       simp [bgvEq, bgvPow, ht0, materializeCiphertext_eq, decrypt, Ciphertext.phase]
-    rw [hd, hc, map_zero]
+    rw [hd, centerLiftPoly_zero, map_zero]
     simp [eqPoly, ht0]
 
 /-- Exact BGV homomorphic selection decryption correctness: active key, modulus, and `hdec`

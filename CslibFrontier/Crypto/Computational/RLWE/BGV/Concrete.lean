@@ -734,11 +734,6 @@ private theorem encodeCiphertext_headD_eq {d q : ℕ} (hd : 0 < d) (ct : Ciphert
   simp only [encodeCiphertext, ModuleLWE.encodeSample, Decoder.decode_enc]
   exact ModuleLWE.flattenPolyVec_headD_zero zero_lt_one hd ((pairToCtEquiv d q).symm ct).2
 
-private theorem centerLiftPoly_zero_eq {d t : ℕ} :
-    centerLiftPoly (0 : Negacyclic (ZMod t) d) = 0 := by
-  ext i
-  simp only [centerLiftPoly, Negacyclic.coeffs_zero, Pi.zero_apply, ZMod.valMinAbs_zero]
-
 private theorem centerLiftPoly_one_coeff_zero {d t : ℕ} (hd : 0 < d) (ht : 2 ≤ t) :
     (centerLiftPoly (1 : Negacyclic (ZMod t) d)).coeffs ⟨0, hd⟩ = 1 := by
   have : NeZero t := ⟨by omega⟩
@@ -924,7 +919,7 @@ theorem advantage_bgv_zeroTargetDistinguisher (d q t : ℕ → ℕ) [∀ κ, NeZ
     supp_cases hb [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw,
       polyLaw_pure_zero, pmf_norm, zeroTargetDistinguisher, encodeCiphertext_headD_eq hd,
       encryptMod, mul_zero, smul_zero, add_zero, zero_add]
-  · simp [centerLiftPoly_zero_eq]
+  · simp [centerLiftPoly_zero]
   · simp only [castPoly_centerLiftPoly_one_coeff_zero_val hd ht hq, one_ne_zero, decide_false]
 
 /-- Single `κ`- and `ε`-independent polynomial `ControlProfile` refuting finite-control BGV
@@ -995,7 +990,7 @@ theorem advantage_bgv_zeroNoise_maskAndBodyZero (d q t : ℕ → ℕ) [∀ κ, N
   simp only [NNReal.nnDist_eq, zero_tsub, tsub_zero, max_eq_right zero_le,
     Game.succProbability_eq_iff_apply_true_eq, distinguishingGame_eq_bind, encodedEnsemble,
     ciphertextLaw, encryptLaw, polyLaw_pure_zero, pmf_norm, eval_maskAndBodyZero_on_zeroNoise hd,
-    centerLiftPoly_zero_eq, map_zero, Negacyclic.coeffs_zero, Pi.zero_apply, ZMod.val_zero,
+    centerLiftPoly_zero, map_zero, Negacyclic.coeffs_zero, Pi.zero_apply, ZMod.val_zero,
     decide_true, Bool.and_true, PMF.bind_const, Cslib.Probability.PMF.bind_pure_decide_apply_true,
     show {a : Negacyclic (ZMod (q κ)) (d κ) | a = 0} = {0} from rfl,
     PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply]

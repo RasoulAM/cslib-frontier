@@ -77,7 +77,7 @@ No `CslibFrontierResults/` entry is claimed.
   together with its `Vector`-materialized `@[csimp]` compiler implementation.
 * `Cslib.Crypto.RLWE.BGV.bgvHornerNoise`: computable `ℓ_∞` noise bound for centered-coefficient
   Horner polynomial evaluation with a single `T_max`-scaled relinearization key.
-* `Cslib.Crypto.RLWE.BGV.bgvHornerCt`: unexposed materialized Horner polynomial evaluator for
+* `Cslib.Crypto.RLWE.BGV.bgvHornerCt`: materialized Horner polynomial evaluator for
   centered-coefficient polynomials modulo `T` on a BGV ciphertext.
 * `Cslib.Crypto.RLWE.BGV.bgvDigitExtractNoiseWith`,
   `Cslib.Crypto.RLWE.BGV.bgvDigitExtractNoise`: generic and Beigel–Tarui computable `ℓ_∞` noise
@@ -90,12 +90,12 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BGV.bgvHomLinearPhaseImpl`: computable `ℓ_∞` noise bound, homomorphic
   linear-phase evaluator modulo `T` against `bk`, and its `Vector`-materialized `@[csimp]`
   compiler implementation.
-* `Cslib.Crypto.RLWE.BGV.bgvBootstrapCoeffWith`: unexposed generic single-coefficient
+* `Cslib.Crypto.RLWE.BGV.bgvBootstrapCoeffWith`: generic single-coefficient
   quotient-extraction step for index `i`; `Cslib.Crypto.RLWE.BGV.bgvBootstrapCoeff` is its
   exposed Beigel–Tarui specialization.
 * `Cslib.Crypto.RLWE.BGV.bgvBootstrapNoiseWith`, `Cslib.Crypto.RLWE.BGV.bgvBootstrapNoise`:
   generic and Beigel–Tarui computable `ℓ_∞` noise bounds for full-polynomial bootstrapping.
-* `Cslib.Crypto.RLWE.BGV.bgvBootstrapWith`: unexposed generic full-polynomial BGV bootstrapping
+* `Cslib.Crypto.RLWE.BGV.bgvBootstrapWith`: generic full-polynomial BGV bootstrapping
   via modulus switching, scaled quotient extraction, and monomial repacking;
   `Cslib.Crypto.RLWE.BGV.bgvBootstrap` is its exposed Beigel–Tarui specialization.
 
@@ -438,9 +438,9 @@ private theorem bgvHornerNoise_mono_input {d T T_max b ksLen kskBd B₁ B₂ : �
       simp only [bgvHornerNoise] at ih ⊢
       gcongr
 
-/-- Unexposed materialized Horner evaluator for centered-coefficient polynomials modulo `T` on a
+/-- Materialized Horner evaluator for centered-coefficient polynomials modulo `T` on a
 BGV ciphertext using a single relinearization key `rlk`. -/
-def bgvHornerCt {d Q : ℕ} (T b ksLen : ℕ) (rlk : KeySwitchKey d Q ksLen)
+@[expose] def bgvHornerCt {d Q : ℕ} (T b ksLen : ℕ) (rlk : KeySwitchKey d Q ksLen)
     (ct : Ciphertext d Q) : List ℤ → Ciphertext d Q
   | [] => ⟨0, 0⟩
   | [a] => ⟨0, castPoly ((a : ZMod T).valMinAbs • (1 : Negacyclic ℤ d))⟩
@@ -889,7 +889,7 @@ theorem bgvHomLinearPhase_phase_and_noise_le {d Q T T_bk B_bk : ℕ} [NeZero T_b
 `liftPoly : ℕ → Polynomial ℤ`: evaluates the scaled linear phase `b_sc_i + h` modulo `p ^ (e + r)`,
 strips `r` base-`p` digits via `bgvDigitExtractWith` to recover `I_i`, and subtracts `q₀_c • I_i`
 from `b_ms_i` modulo `p ^ e`. -/
-noncomputable def bgvBootstrapCoeffWith (liftPoly : ℕ → Polynomial ℤ) {d Q : ℕ}
+@[expose] noncomputable def bgvBootstrapCoeffWith (liftPoly : ℕ → Polynomial ℤ) {d Q : ℕ}
     (p e r b ksLen q₀ : ℕ) (rlk : KeySwitchKey d Q ksLen) (bk : Fin d → Ciphertext d Q)
     (a_ms b_ms a_sc b_sc : Negacyclic ℤ d) (i : Fin d) : Ciphertext d Q :=
   let h : ZMod (p ^ (e + r)) := (((p ^ r - 1) / 2 : ℕ) : ZMod (p ^ (e + r)))
@@ -1061,7 +1061,7 @@ theorem bgvBootstrapNoise_eq_with (d p e r b ksLen kskBd B_bk q₀ : ℕ) :
 /-- Generic full-polynomial BGV bootstrapping parameterized by `liftPoly : ℕ → Polynomial ℤ`:
 switches `ct_in` to `q₀`, scales by `p ^ r / q₀`, extracts each wrap quotient coefficient `I_i`
 via `bgvBootstrapCoeffWith`, and repacks with `negacyclicMonomial i.val`. -/
-noncomputable def bgvBootstrapWith (liftPoly : ℕ → Polynomial ℤ) {d q_in q₀ Q : ℕ}
+@[expose] noncomputable def bgvBootstrapWith (liftPoly : ℕ → Polynomial ℤ) {d q_in q₀ Q : ℕ}
     (p e r b ksLen : ℕ) (rlk : KeySwitchKey d Q ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
   let ct_ms := modSwitch (p ^ e) q_in q₀ ct_in
