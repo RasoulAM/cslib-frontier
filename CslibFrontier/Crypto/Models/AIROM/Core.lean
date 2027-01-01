@@ -319,6 +319,12 @@ theorem toPMF_bind_update_uniform {P : ℕ} (O : BitFixingOracle D R P) {x : D}
   congr 1
   exact Function.update_eq_self_iff.mpr (by simp [p, hx, PMF.bind_const])
 
+/-- A bit-fixing oracle with no fixed coordinates induces `uniformOracle D R`. -/
+theorem toPMF_of_fixed_eq_empty {P : ℕ} (O : BitFixingOracle D R P) (h : O.fixed = ∅) :
+    O.toPMF = uniformOracle D R := by
+  simp only [toPMF, h, Finset.notMem_empty, ↓reduceIte]
+  exact Probability.PMF.pi_uniformOfFintype
+
 /-- Resampling all coordinates in the range of an injection `e : N → D` whose image is disjoint
 from `O.fixed` with an independent uniform oracle `f ← uniformOracle N R` preserves `O.toPMF`. -/
 theorem toPMF_bind_bind_extend {N ε : Type} [Fintype N] [DecidableEq N] {P : ℕ}
