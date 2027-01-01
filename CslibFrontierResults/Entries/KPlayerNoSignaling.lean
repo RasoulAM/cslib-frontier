@@ -24,9 +24,9 @@ register_result "holenstein-2player-nosignaling-parallel-repetition" where
   title := "Holenstein two-player no-signaling parallel repetition theorem"
   topic := "nonlocal games"
   sources := [{ paper := Holenstein2009,
-    theorem := "Lemma 2.1 eq. (2.4), Lemma 8.6, Theorem 9.3, and Lemmas 9.4-9.6",
-    locator := "Theory of Computing 5(8), pp. 141-172 (2009), Section 2.1 p. 145, Section 8 \
-      p. 161, and Section 9 pp. 164-166" }]
+    theorem := "Lemma 2.1 eq. (2.4), Theorem 9.3, and Lemmas 9.4-9.6",
+    locator := "Theory of Computing 5(8), pp. 141-172 (2009), Section 2.1 p. 145 and \
+      Section 9 pp. 164-166" }]
   theorems := [Cslib.PCP.KPlayerGame.noSignalingValue_pow_le,
     Cslib.PCP.KPlayerGame.noSignalingWinProb_pow_le]
   corollaries := [Cslib.Probability.PMF.exists_marginal_adjust_fst,
@@ -37,7 +37,11 @@ register_result "holenstein-2player-nosignaling-parallel-repetition" where
   review := .recorded
   scope := "Answer-size-independent bound (G.pow n).noSignalingValue <= \
     (1 - (1 - G.noSignalingValue)^2 / 1000)^n for every finite 2-player game G and n : Nat \
-    (applying directly to ofTwoProverGame via KPlayerXORGame.twoPlayerAlph_finite)."
+    (applying directly to ofTwoProverGame via KPlayerXORGame.twoPlayerAlph_finite). \
+    The proof uses a variant of Holenstein’s Lemma 8.6 (Section 8, p. 161). The Lean recurrence \
+    uses the natural logarithm, coefficient C with C² ≤ 50 and fixed denominator 1000. The \
+    general lemma, with arbitrary c > 5 under the square root and denominator 10c in the \
+    conclusion, remains outside this entry’s coverage."
 
 register_result "holmgren-yang-anticorrelation-separation" where
   title := "Holmgren-Yang k-player anti-correlation no-signaling vs honest-referee separation"
