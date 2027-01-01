@@ -350,6 +350,14 @@ theorem toPMF_bind_bind_extend {N ε : Type} [Fintype N] [DecidableEq N] {P : �
     ENNReal.inv_mul_cancel_left (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)
       (ENNReal.natCast_ne_top _)]
 
+/-- A `BitFixingOracle` with no fixed coordinates induces `uniformOracle D R`. -/
+theorem toPMF_empty_eq_uniformOracle {P : ℕ} (v : D → R) :
+    (⟨∅, Nat.zero_le P, v⟩ : BitFixingOracle D R P).toPMF = uniformOracle D R := by
+  ext H
+  simp only [toPMF, Finset.notMem_empty, ↓reduceIte, Probability.PMF.pi_apply,
+    PMF.uniformOfFintype_apply, Finset.prod_const, Finset.card_univ, uniformOracle,
+    Fintype.card_fun, ENNReal.inv_pow, Nat.cast_pow]
+
 end ToPMF
 
 end BitFixingOracle
@@ -381,6 +389,17 @@ theorem bfromGame_eq {P : ℕ} (O : BitFixingOracle D R P)
     (exp : (γ → ProbOracleComp (fun _ : D => R) α) → ProbOracleComp (fun _ : D => R) Bool)
     (B : γ → ProbOracleComp (fun _ : D => R) α) :
     bfromGame O exp B = evalAgainstOracle O.toPMF (exp B) := rfl
+
+/-- A zero-advice (`S = 0`) `AI-ROM` game equals the corresponding `BF-ROM` game against an empty
+`BitFixingOracle` with any fixed advice string `σ : BitString 0`. -/
+theorem airomGame_zero_advice_eq_bfromGame {P : ℕ}
+    (exp : (γ → ProbOracleComp (fun _ : D => R) α) → ProbOracleComp (fun _ : D => R) Bool)
+    (A : AIROMAdversary D R 0 γ α) (v : D → R) (σ : BitString 0) :
+    airomGame exp A =
+      bfromGame (⟨∅, Nat.zero_le P, v⟩ : BitFixingOracle D R P) exp (A.online σ) := by
+  simp only [airomGame, bfromGame, evalAgainstOracle, BitFixingOracle.toPMF_empty_eq_uniformOracle]
+  refine congrArg (PMF.bind _) (funext fun H => ?_)
+  rw [Subsingleton.elim (A.preprocess H) σ]
 
 /-- Maximum success probability of any `T`-query online adversary against any `P`-bit-fixing
 oracle for experiment `exp`. -/

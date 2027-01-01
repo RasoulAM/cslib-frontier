@@ -7,6 +7,7 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import Cslib.Crypto.Negligible
 public import CslibFrontier.Crypto.Models.AIROM.Core
 public import CslibFrontier.Foundations.Data.BitString.Threshold
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
@@ -18,6 +19,7 @@ import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
+import CslibFrontier.Tactic.Negligible
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -42,7 +44,8 @@ over `(Salt x K x X -> R)` random oracles:
 * Unsalted-table hitting, embedding, expected-image-size, and 3-way majority-bit helpers
   (`tableEmb`, `prob_uniformOracle_apply_eq`, `prob_uniformOracle_exists_eq`,
   `expected_image_card_uniformOracle`, `image_card_le_sum_extend`,
-  `prob_uniformOracle_majBit_agree`).
+  `prob_uniformOracle_majBit_agree`, `one_sub_inv_pow_le_two_fifths`,
+  `negligible_bitString_two_pow`).
 -/
 
 namespace Cslib.Crypto.AIROM
@@ -1130,5 +1133,41 @@ public theorem prob_uniformOracle_majBit_agree {D : Type} [Fintype D] [Decidable
     cases b0 <;> exact_mod_cast majBit_agree_avg _
   rw [hm]
   cases b0 <;> norm_num
+
+/-! ### Separation Numerical and Asymptotic Helpers -/
+
+/-- For every `1 ≤ n`, `(1 - 1 / n) ^ n ≤ 2 / 5` (via `1 - x ≤ exp (-x)` and `5 / 2 ≤ exp 1`). -/
+public theorem one_sub_inv_pow_le_two_fifths {n : ℕ} (hn : 1 ≤ n) :
+    (1 - 1 / (n : ℝ)) ^ n ≤ 2 / 5 := by
+  have hn_pos : (0 : ℝ) < n := by exact_mod_cast hn
+  have hn_ge : (1 : ℝ) ≤ n := by exact_mod_cast hn
+  have h0 : 0 ≤ 1 - 1 / (n : ℝ) := sub_nonneg.mpr (div_le_one_of_le₀ hn_ge hn_pos.le)
+  have h1 : 1 - 1 / (n : ℝ) ≤ Real.exp (-(1 / (n : ℝ))) := by
+    linarith [Real.add_one_le_exp (-(1 / (n : ℝ)))]
+  have h2 : (1 - 1 / (n : ℝ)) ^ n ≤ (Real.exp (-(1 / (n : ℝ)))) ^ n :=
+    pow_le_pow_left₀ h0 h1 n
+  have h3 : (Real.exp (-(1 / (n : ℝ)))) ^ n = (Real.exp 1)⁻¹ := by
+    rw [← Real.exp_natCast_mul, ← Real.exp_neg]
+    congr 1
+    field_simp [hn_pos.ne']
+  have h4 : (5 / 2 : ℝ) ≤ Real.exp 1 := by
+    have hs := Real.sum_le_exp_of_nonneg (zero_le_one : (0 : ℝ) ≤ 1) 4
+    norm_num [Finset.sum_range_succ, Nat.factorial] at hs
+    linarith
+  exact (h2.trans_eq h3).trans ((inv_le_comm₀ (Real.exp_pos 1) (by norm_num)).mpr (by linarith))
+
+/-- `2 ^ n / (|BitString n| * |BitString n|) = 1 / 2 ^ n` is negligible. -/
+public theorem negligible_bitString_two_pow :
+    Negligible (fun n => ((2 ^ n : ℕ) : ℝ≥0) /
+      ((Fintype.card (BitString n) : ℝ≥0) * (Fintype.card (BitString n) : ℝ≥0))) := by
+  have hle : ∀ᶠ n in Filter.atTop,
+      (((2 ^ n : ℕ) : ℝ≥0) /
+        ((Fintype.card (BitString n) : ℝ≥0) * (Fintype.card (BitString n) : ℝ≥0)) : ℝ) ≤
+      ((1 : ℕ) : ℝ) / (2 : ℝ) ^ n := .of_forall fun n => by
+    simp only [BitString, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin, Nat.cast_pow,
+      Nat.cast_ofNat, NNReal.coe_pow, NNReal.coe_ofNat, Nat.cast_one]
+    exact le_of_eq (by field_simp)
+  have hp : PolynomiallyBounded (fun _ : ℕ => 1) := .const 1
+  negligible eventually hle
 
 end Cslib.Crypto.AIROM

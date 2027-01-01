@@ -154,29 +154,6 @@ end ConcreteAIROM
 
 /-! ### Asymptotic `AI-ROM` IND-CPA Security -/
 
-private theorem empty_toPMF_eq_uniform {D M : Type} [Fintype D] [DecidableEq D]
-    [Fintype M] [Nonempty M] {P : ℕ} (v₀ : D → M) :
-    (⟨∅, Nat.zero_le P, v₀⟩ : BitFixingOracle D M P).toPMF = uniformOracle D M := by
-  ext H
-  have h1 := (⟨∅, Nat.zero_le P, v₀⟩ : BitFixingOracle D M P).toPMF_cylinder_toReal
-    (Finset.disjoint_empty_right Finset.univ) H
-  have hsing : {H' : D → M | ∀ x ∈ (Finset.univ : Finset D), H' x = H x} = {H} := by
-    ext H'
-    simp [funext_iff]
-  rw [hsing, PMF.toOuterMeasure_apply_singleton] at h1
-  refine (ENNReal.toReal_eq_toReal_iff' (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp ?_
-  simpa [uniformOracle, PMF.uniformOfFintype_apply, one_div] using h1
-
-private theorem bfromGame_empty_eq_airomGame {D M γ α : Type} [Fintype D] [DecidableEq D]
-    [Fintype M] [Nonempty M] {P : ℕ}
-    (exp : (γ → ProbOracleComp (fun _ : D => M) α) → ProbOracleComp (fun _ : D => M) Bool)
-    (A : AIROMAdversary D M 0 γ α) (v₀ : D → M) :
-    bfromGame (⟨∅, Nat.zero_le P, v₀⟩ : BitFixingOracle D M P) exp
-      (A.online (fun _ => false)) = airomGame exp A := by
-  simp only [bfromGame, evalAgainstOracle, airomGame, empty_toPMF_eq_uniform]
-  refine congrArg (PMF.bind _) (funext fun H => ?_)
-  rw [Subsingleton.elim (A.preprocess H) (fun _ => false)]
-
 private theorem negligible_of_airom_pke_poly
     {S T saltCard rCard : ℕ → ℕ} {ε : ℕ → ℕ → ℝ≥0} {adv : ℕ → ℝ≥0} {c : ℝ≥0}
     (hT : PolynomiallyBounded T)
@@ -289,11 +266,12 @@ public theorem negligible_airom_saltedPKERealIdeal
       let O₀ : BitFixingOracle (SaltedPKEDomain (Salt n) (PK n) (R n)) (BitString (mLen n)) 0 :=
         ⟨∅, le_rfl, v₀⟩
       have hb := bfrom_saltedPKERealIdeal_le O₀ (pkGen n) (f n) (An.online fun _ => false)
-      rw [saltedPKERealGame, saltedPKEIdealGame, ← bfromGame_empty_eq_airomGame _ An v₀ (P := 0),
-        ← bfromGame_empty_eq_airomGame _ An v₀ (P := 0)]
+      rw [saltedPKERealGame, saltedPKEIdealGame,
+        airomGame_zero_advice_eq_bfromGame (P := 0) _ An v₀ (fun _ => false),
+        airomGame_zero_advice_eq_bfromGame (P := 0) _ An v₀ (fun _ => false)]
       have hh := NNReal.coe_le_coe.mpr (hH ⟨∅, Nat.zero_le _, v₀⟩ fun _ => false)
-      simp only [O₀, bfromGame, evalAgainstOracle, empty_toPMF_eq_uniform, Nat.cast_zero,
-        zero_div, zero_add] at hb hh ⊢
+      simp only [O₀, bfromGame, evalAgainstOracle, BitFixingOracle.toPMF_empty_eq_uniformOracle,
+        Nat.cast_zero, zero_div, zero_add] at hb hh ⊢
       simpa only [NNReal.coe_one, one_mul] using hb.trans hh
     exact hstep hS0 (A n) hHitn
   · filter_upwards [hA, hHit d] with n hAn hHitn _
@@ -360,11 +338,12 @@ public theorem negligible_airom_saltedPKELR
       let O₀ : BitFixingOracle (SaltedPKEDomain (Salt n) (PK n) (R n)) (BitString (mLen n)) 0 :=
         ⟨∅, le_rfl, v₀⟩
       have hb := bfrom_saltedPKELR_le O₀ (pkGen n) (f n) (An.online fun _ => false)
-      rw [saltedPKELRGame, saltedPKELRGame, ← bfromGame_empty_eq_airomGame _ An v₀ (P := 0),
-        ← bfromGame_empty_eq_airomGame _ An v₀ (P := 0)]
+      rw [saltedPKELRGame, saltedPKELRGame,
+        airomGame_zero_advice_eq_bfromGame (P := 0) _ An v₀ (fun _ => false),
+        airomGame_zero_advice_eq_bfromGame (P := 0) _ An v₀ (fun _ => false)]
       have hh := NNReal.coe_le_coe.mpr (hH ⟨∅, Nat.zero_le _, v₀⟩ fun _ => false)
-      simp only [O₀, bfromGame, evalAgainstOracle, empty_toPMF_eq_uniform, Nat.cast_zero,
-        zero_div, zero_add] at hb hh ⊢
+      simp only [O₀, bfromGame, evalAgainstOracle, BitFixingOracle.toPMF_empty_eq_uniformOracle,
+        Nat.cast_zero, zero_div, zero_add] at hb hh ⊢
       simpa only [NNReal.coe_ofNat] using hb.trans (mul_le_mul_of_nonneg_left hh zero_le_two)
     exact hstep hS0 (A n) hHitn
   · filter_upwards [hA, hHit d] with n hAn hHitn _
