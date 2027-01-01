@@ -12,7 +12,11 @@ authority to act. The repository's ownership, review and validation rules govern
 
 ## Move each PR toward a disposition
 
-Start with `scripts/tender_report.py`. [Tend bump/next daily and land weekly](../../../manual/workflows/agent-operations.md#repair-bumpnext-daily-and-land-weekly).
+Start on trusted current `main` with `./frontier tender --actions --json` or its direct equivalent
+`python3 -B scripts/tender_report.py --actions --json`. Keep the detailed sections alongside
+the action rows. Narrow a recheck with `--pr NUMBER`. Use `./frontier status NUMBER --thread`
+for discussion and `./frontier conflicts PATH ...` before assigning overlapping repairs.
+Check inline reviews separately. [Tend bump/next daily and land weekly](../../../manual/workflows/agent-operations.md#repair-bumpnext-daily-and-land-weekly).
 Track each PR's actual base, exact head, owner, agent, blocker, next action and wake condition
 privately. Revisit on claim expiry, dependency landing or a new push. Prefer outside contributors
 and work already near landing. Recheck live discussion, head, stack dependencies and required

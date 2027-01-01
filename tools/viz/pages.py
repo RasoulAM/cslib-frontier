@@ -167,6 +167,7 @@ the areas it changed. Merged ones sit where they merged, in the lane of the libr
 largest net code-line change; open and closed ones where they were opened. Hover for details; click
 to open it on GitHub.</p>
 <div class="tiles" id="tiles"></div>
+<section id="participation" aria-label="Participation and outcomes" hidden></section>
 <section id="reviews" aria-label="Contributor experience" hidden></section>
 <h2>Pull request history</h2>
 <div class="controls" style="margin-top:16px"><input type="search" id="q" placeholder="Search titles, e.g. Cook-Levin, WordRAM, perf" aria-label="Search pull requests">
@@ -411,6 +412,8 @@ def build(out: Path, H: h.History, census, charts: list[dict], sections: list[st
     headline["arch_upward_leaks"] = arch_s["upward_leak_count"]
     headline["arch_critical_hubs"] = arch_s["critical_hubs"]
     headline["arch_monoliths_gt_2000"] = arch_s["monoliths_gt_2000"]
+    reviews = (agents or {}).get("reviews")
+    participation = sd.participation(pr_recs, audit_daily, head, reviews) if pr_recs else None
     payloads = {
         "index": {
             "daily": daily,
@@ -452,12 +455,17 @@ def build(out: Path, H: h.History, census, charts: list[dict], sections: list[st
         "agents": {"activity": agents},
         "prs": {
             "prs": _pr_payload(pr_recs),
-            "reviews": (agents or {}).get("reviews"),
+            "reviews": reviews,
+            "participation": participation,
             "kinds": __import__("prs").KINDS,
             "charts": [c for c in charts if c["section"] == "Pull requests"],
         },
     }
     written = []
+    if participation:
+        summary = out / "participation.json"
+        summary.write_text(_json(participation) + "\n")
+        written.append(summary)
     for page, (title, description, body) in _BODIES.items():
         if (page == "prs" and pr_recs is None) or (page == "agents" and agents is None):
             continue

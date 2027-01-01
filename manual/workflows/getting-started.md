@@ -11,6 +11,15 @@ The checked-out [`lean-toolchain`](../../lean-toolchain) selects the Lean releas
 [`lakefile.toml`](../../lakefile.toml) declares the dependencies and
 [`lake-manifest.json`](../../lake-manifest.json) records their exact revisions.
 
+## Explore before building
+
+From the root of a clone, run `./frontier doctor` and `./frontier opportunities matching`.
+The first checks the active Lean version against the pin and lists available tools.
+The second prints roadmap locations and linked issues. Both work without a library build,
+GitHub login or Lake dependencies. The first run of Lean may download the pinned toolchain.
+If the versions differ, check `elan show` for an override in this directory.
+See [Find work and coordinate](contributing.md#find-work-and-coordinate) for live lookups.
+
 ## Build one module
 
 Start outside an existing checkout. Build the module used by the

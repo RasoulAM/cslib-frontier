@@ -11,9 +11,11 @@ Pages embed their payload, so they work from a static host and from a local file
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter, defaultdict
 import datetime as dt
 from pathlib import Path
+import re
 from urllib.parse import quote
 
 import audits
@@ -131,27 +133,74 @@ def daily(H: h.History, on_snapshot=None) -> dict:
     return {"dates": dates, "rows": rows}
 
 
-def audit_daily(H: h.History, dates: list[str]) -> dict[str, list[int]]:
+def audit_daily(H: h.History, dates: list[str]) -> dict[str, list[int] | int]:
     """Covered audit rows per book at the end of each date (carried forward), and under the
     key `"<book>@<window>"` the count 24 hours and 7 days before the head commit."""
     out = {}
-    end = H.commits[-1].time
+    head = H.commits[-1]
     for book in audits.available_books(H.repo):
         by_day: dict[str, int] = {}
         at = {"1": 0, "7": 0}
-        for ct, n in audits.covered_history(H.repo, book):
+        # HEAD may include documentation changes later on the same UTC day.
+        for ct, n in audits.covered_history(H.repo, book, ref=head.sha):
             day = dt.datetime.fromtimestamp(ct, dt.timezone.utc).date().isoformat()
             by_day[day] = n
             for k, span in (("1", DAY), ("7", 7 * DAY)):
-                if ct <= end - span:
+                if ct <= head.time - span:
                     at[k] = n
         out[f"{book.key}@1"], out[f"{book.key}@7"] = at["1"], at["7"]
-        series, last = [], 0
-        for d in dates:
-            last = by_day.get(d, last)
-            series.append(last)
-        out[book.key] = series
+        # The chart has a row only for days with Lean changes. Carry intervening audits
+        # forward even when their dates have no corresponding chart row.
+        days = sorted(by_day)
+        counts = [0] + [by_day[d] for d in days]
+        out[book.key] = [counts[bisect_right(days, d)] for d in dates]
     return out
+
+
+def participation(prs: list[dict], audit_daily: dict, head, reviews: dict | None) -> dict:
+    """Public aggregates with separate observation times for PRs, audits and decisions."""
+    # End at the latest observed PR event, even when replaying an older PR export.
+    end = max((t for p in prs for t in (p["created"], p["merged"]) if t), default=None)
+    opened = defaultdict(list)
+    fixes = Counter()
+    unknown = 0
+    for pr in prs:
+        login = (pr["author"] or "").casefold()
+        known = login not in ("", "ghost")
+        if known and not login.endswith("[bot]") and pr["created"]:
+            opened[login].append(pr["created"])
+        if (pr["merged"] and end - 7 * DAY < pr["merged"] <= end
+                and re.match(r"^fix(?:\([^)]*\))?:", pr["title"].strip(), re.I)):
+            if known:
+                fixes[login] += 1
+            else:
+                unknown += 1
+
+    # Give every account the same full 30 days, including those with no accepted PR.
+    cohort = returning = 0
+    for dates in opened.values():
+        start = min(dates)
+        if end - 60 * DAY < start <= end - 30 * DAY:
+            cohort += 1
+            returning += any(7 * DAY <= t - start < 30 * DAY for t in dates)
+
+    books = {}
+    for key, series in audit_daily.items():
+        if "@" in key or not series:
+            continue
+        book = audits.BOOKS_BY_KEY.get(key)
+        books[key] = {"title": book.short_title if book else key, "covered": series[-1],
+                      "week_ago": audit_daily[f"{key}@7"]}
+    followup = reviews.get("followup") if reviews else None
+    return {
+        "schema": 1, "as_of": end,
+        "returning": {"cohort": cohort, "returned": returning},
+        "fixes": {"accounts": len(fixes), "attributed": sum(fixes.values()),
+                  "largest": max(fixes.values(), default=0), "unattributed": unknown},
+        "coverage": {"sha": head.sha, "as_of": head.time, "books": books},
+        "followup": ({"as_of": reviews["as_of"], "merged": reviews["merged"], **followup}
+                     if followup is not None else None),
+    }
 
 
 def tokei_summary(stats_data: dict | None) -> dict | None:

@@ -54,6 +54,22 @@ occurrence of key 2 matches one.
 
 ## Get involved
 
+**Check a result in your browser.** Pick a covered item in the
+[textbook index](https://www.cslib.io/cslib-frontier/viz/textbooks.html). Compare the statement
+with your copy of the book. Does it use the same assumptions and reach the same conclusion?
+If something differs, [tell us](https://github.com/cslib-community/cslib-frontier/issues/new)
+which edition, page and Lean declaration you compared. A small counterexample is especially useful.
+
+**Find work in a checkout.** With [Lean installed](https://lean-lang.org/install/), run
+`./frontier opportunities matching` to find directions and related issues before building
+the library. With the GitHub CLI, try `./frontier issues support` to find open discussions.
+The [contributor CLI](manual/workflows/contributing.md#find-work-and-coordinate)
+also finds overlapping changes and PRs that could use a hand. All commands are read-only.
+
+**Stuck or able to help?** Link your thread on the
+[support rotation](https://github.com/cslib-community/cslib-frontier/issues/23161)
+or offer to cover a shift. Say what you want help with and what you want to keep working on.
+
 **Share an idea.** What result do you wish you could look up here? Describe it in your own
 words. A textbook page, a paper, or a small example can help someone else write the Lean proof.
 [Suggest an idea](https://github.com/cslib-community/cslib-frontier/issues/new?body=I%27d+like+to+see+...%0A%0AA+source+or+example+is+...).

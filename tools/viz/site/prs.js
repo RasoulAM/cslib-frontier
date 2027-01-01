@@ -32,6 +32,61 @@
   document.getElementById("tiles").innerHTML = tiles.map(([v, l, n]) =>
     `<div class="card tile"><div class="label">${esc(l)}</div><div class="value">${v}</div>${n ? `<div class="note">${esc(n)}</div>` : ""}</div>`).join("");
 
+  const participation = data.participation;
+  if (participation) {
+    const { returning, fixes, coverage, followup } = participation;
+    const change = b => b.covered - b.week_ago;
+    const books = Object.entries(coverage.books).sort(([, a], [, b]) => Math.abs(change(b)) - Math.abs(change(a)));
+    const net = books.reduce((sum, [, b]) => sum + change(b), 0);
+    const cards = [
+      ["Returning accounts", returning.cohort ? `${int(returning.returned)} / ${int(returning.cohort)}` : "—",
+        "opened another PR in days 7–29 after their first"],
+      ["Accounts sharing fixes", int(fixes.accounts), fixes.attributed
+        ? `one account authored ${int(fixes.largest)} of ${int(fixes.attributed)} attributed fixes this week`
+        : "no attributed fixes this week"],
+      ["Textbook coverage", books.length ? V.signed(net) : "—", "net change in covered items in 7 days"],
+    ];
+    if (followup) {
+      cards.push(["Review follow-up", followup.requested
+        ? `${int(followup.revised)} / ${int(followup.requested)}` : "—",
+        "approved on a different commit after a change request"]);
+    }
+    const section = document.getElementById("participation");
+    section.hidden = false;
+    section.innerHTML = `
+      <h2>Participation and outcomes</h2>
+      <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))">
+        ${cards.map(([label, value, note]) => `<div class="card tile"><div class="label">${esc(label)}</div>
+          <div class="value">${esc(value)}</div><div class="note">${esc(note)}</div></div>`).join("")}
+      </div>
+      <details class="small">
+        <summary>How we count, changes by book and data download</summary>
+        <p><a href="participation.json" download>Download the aggregate counts (JSON)</a></p>
+        <p>Through ${esc(V.when(participation.as_of))}, we count accounts whose first recorded PR
+          opened at least 30 and less than 60 days ago, excluding missing authors and logins
+          ending in <code>[bot]</code>. A return means
+          another PR at least 7 days and less than 30 days later, regardless of merge.
+          One account can represent a fleet.</p>
+        <p>Fixes use the <code>fix</code> title prefix on PRs merged in the last seven days.
+          This misses maintenance done under other titles.
+          ${fixes.unattributed ? `Unattributed fixes excluded from the share: ${int(fixes.unattributed)}.` : ""}</p>
+        ${followup ? `<p>For the week ending ${esc(V.when(followup.as_of))}, GitHub review snapshots
+          covered ${int(followup.observed)} of ${int(followup.merged)} merged PRs. Among PRs with a
+          submitted change request, we look for approval on a different commit after the first
+          request. Automated decisions count. Comments and dismissed reviews do not.
+          This cannot tell us whether the review found a real error.</p>` : ""}
+        <p><a href="textbooks.html">Textbook audits</a> through ${esc(V.when(coverage.as_of))} include
+          source corrections. A change in the audit can change coverage without a new proof.</p>
+        <div class="agent-table"><table aria-label="Covered textbook items">
+          <thead><tr><th>Book</th><th class="r">Week ago</th><th class="r">Now</th><th class="r">Change</th></tr></thead>
+          <tbody>${books.map(([key, b]) => `<tr>
+            <td><a href="textbooks.html#book=${encodeURIComponent(key)}">${esc(b.title)}</a></td>
+            <td class="r">${int(b.week_ago)}</td><td class="r">${int(b.covered)}</td>
+            <td class="r">${change(b) ? V.signed(change(b)) : "0"}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </details>`;
+  }
+
   // Review times come from submitted GitHub decisions, including automated ones.
   if (data.reviews) {
     const report = data.reviews;

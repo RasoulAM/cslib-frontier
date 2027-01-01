@@ -5,6 +5,35 @@ linked revision and the discussion up to the review in question. Withhold these 
 Compare both the defects caught and the work requested of the author. Repeat at the corrected
 head. A pass preserves each substantive finding and asks for no redundant action.
 
+## Compare review workflows
+
+Keep the revision, available evidence and time budget fixed. Record each method's prompt,
+model and tool versions alongside its results. Have a separate reviewer match findings to
+the expected defects and count unnecessary requests for changes. If a method finds a
+previously unknown defect, settle that finding and update the labels for all methods
+before comparing them.
+
+From the repository root with the pinned Lean installed, try this synthetic pair.
+
+```bash
+./frontier evaluate <<'JSON'
+[
+  {"caseId":"original","expected":["missing-bound"],"runs":[
+    {"workflow":"one-pass","caught":[],"unnecessary":0},
+    {"workflow":"two-pass","caught":["missing-bound"],"unnecessary":0}]},
+  {"caseId":"corrected","expected":[],"runs":[
+    {"workflow":"one-pass","caught":[],"unnecessary":0},
+    {"workflow":"two-pass","caught":[],"unnecessary":1}]}
+]
+JSON
+```
+
+In this example the second method catches the defect but also asks for an unnecessary
+change on the corrected version. Use distinct case IDs, list each workflow once per case
+and count each expected defect at most once per workflow. Add `--json` for aggregate
+counts, including missed defects and clean cases challenged. Scoring runs locally on your
+labels. It neither runs a reviewer nor determines whether a PR should merge.
+
 ## Alphabet reduction
 
 - [#19067, statement](https://github.com/cslib-community/cslib-frontier/pull/19067#pullrequestreview-6428028136).

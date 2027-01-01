@@ -216,6 +216,18 @@ class ReviewSummary(unittest.TestCase):
                              (end + 1, "APPROVED", "b", "q")]
         report = activity.review_summary(prs, log, self.now)
         self.assertEqual(report["merged"], 3)
+        self.assertEqual(report["followup"], {"observed": 2, "requested": 1, "revised": 1})
         self.assertEqual(report["approval"], {"n": 2, "median": 20})
         self.assertEqual(report["first"], {"n": 2, "median": 11 * 86400 - 30})
         self.assertEqual(report["repeats"], 1)
+
+    def test_followup_requires_two_known_commits_and_a_later_approval(self):
+        end = int(self.now.timestamp())
+        prs = [{"number": i, "createdAt": "2026-12-20", "state": "MERGED", "mergedAt": "2026-12-31"}
+               for i in range(5)]
+        log = {i: {"state": "MERGED", "events": [(end - 30, "CHANGES_REQUESTED", a, "r"),
+                                                 (t, "APPROVED", b, "s")]}
+               for i, (a, b, t) in enumerate([("a", "a", end), ("a", "", end), ("", "b", end),
+                                              ("a", "b", end - 30), ("a", "b", end + 1)])}
+        report = activity.review_summary(prs, log, self.now)
+        self.assertEqual(report["followup"], {"observed": 5, "requested": 5, "revised": 0})

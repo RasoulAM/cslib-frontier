@@ -104,7 +104,7 @@ STEPS = (
           "scripts/test_check_reduction_witnesses.py scripts/test_check_hardness_assumptions.py "
           "scripts/test_parallel_defs.py scripts/test_check_init_imports.py "
           "scripts/test_check_axioms.py scripts/test_barrel_gen.py scripts/test_run_linter.py "
-          "scripts/test_frontier_lint.py scripts/test_lint_style.py scripts/test_lean_outputs.py "
+          "scripts/test_frontier_lint.py scripts/test_frontier_cli.py scripts/test_lint_style.py scripts/test_lean_outputs.py "
           "scripts/test_tidy_usage.py scripts/test_check_sig_unchanged.py "
           "scripts/test_sig_fastlane.py")),
     Step("Test command-line tools",

@@ -6,6 +6,9 @@ which evidence is required. A zero exit status means that command's stated scope
 
 | Situation | Command | Result and next step |
 |---|---|---|
+| Explore a checkout before building | `./frontier` | [Find work and coordinate](workflows/contributing.md#find-work-and-coordinate). Search the roadmap offline, check overlapping PRs with `gh`, or add `--json` for another tool |
+| Before claiming or editing | `./frontier status NUMBER --thread` and `./frontier conflicts PATH ... --json` | Inspect comments, submitted reviews and matching files on open PRs including drafts. Read inline discussions on GitHub. Exit 3 means the file scan is incomplete |
+| Assign a review or repair | `./frontier tender --actions --json` | On trusted current `main` with write access. Same arguments, output and exit status as `scripts/tender_report.py`. Check the live thread before acting |
 | Cold editor checkout | `scripts/cache/ensure.sh` | Attempts cache restoration; if imports are still missing, build the affected target or follow the cache guide |
 | Check a complete named client | `scripts/build.sh CslibFrontierTests.NPCompleteness --wfail --iofail` | Builds that client and dependencies; inspect the first error before broadening the build |
 | Build one domain slice without the whole library | `scripts/build.sh CslibFrontierSQL --wfail --iofail` | Builds only a self-contained slice library declared in [`lakefile.toml`](../lakefile.toml) (`CslibFrontierSQL`, `CslibFrontierSAT`, `CslibFrontierStreaming`, `CslibFrontierCryptoMLDSA`, `CslibFrontierCryptoMLKEM`, `CslibFrontierBooleanAnalysis`); none is in `defaultTargets` |

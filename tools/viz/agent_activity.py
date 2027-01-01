@@ -173,6 +173,7 @@ def review_summary(prs, review_log, now):
     end = int(now.timestamp())
     first, after_approval, open_rows = [], [], []
     merged = repeats = missing = 0
+    observed = requested = revised = 0
     for pr in prs:
         number = pr["number"]
         created = int(github_prs.parse_iso(pr["createdAt"]).timestamp())
@@ -191,6 +192,14 @@ def review_summary(prs, review_log, now):
                         if created <= t <= finish)
         approvals = [t for t, state, _, _ in events if state == "APPROVED"]
         if merge:
+            observed += 1
+            # A different reviewed commit is evidence of follow-up. It cannot say whether
+            # the request was justified or the change addressed the finding.
+            request = next((e for e in events if e[1] == "CHANGES_REQUESTED"), None)
+            if request:
+                requested += 1
+                revised += any(t > request[0] and state == "APPROVED" and oid and
+                               request[2] and oid != request[2] for t, state, oid, _ in events)
             if events:
                 first.append(events[0][0] - created)
             if approvals:
@@ -222,7 +231,8 @@ def review_summary(prs, review_log, now):
 
     return {"as_of": end, "merged": merged, "first": sample(first),
             "approval": sample(after_approval), "repeats": repeats,
-            "open": open_rows, "missing": missing}
+            "open": open_rows, "missing": missing,
+            "followup": {"observed": observed, "requested": requested, "revised": revised}}
 
 
 def fetch(repo: str, token: str, prs: list[dict], now: dt.datetime,

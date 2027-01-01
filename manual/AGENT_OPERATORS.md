@@ -35,6 +35,11 @@ constraints. For mathematics, specify the intended model and strength of the res
 or publication authority explicitly when you want those actions. The agent should read the current
 instructions, check ownership and existing work, and use the appropriate branch or worktree.
 
+Point the agent to the [contributor CLI](workflows/contributing.md#find-work-and-coordinate)
+in a trusted checkout. A worker can check `./frontier status NUMBER --thread` and
+`./frontier conflicts PATH ...` before proposing a change. For automation, request the
+specific evidence you need from `--json`. The agent can choose how to plan the work.
+
 A bounded implementation request can be as simple as:
 
 > Act as a worker on issue `<number>`. Read the current project instructions and inspect existing
@@ -53,7 +58,7 @@ For a long-proof refactoring pass ([targeting long proofs](../policy/workflow.md
 
 > Run a read-only triage pass over 10–20 candidate proofs from
 > `python3 scripts/proof_lengths.py --path CslibFrontier/<Area> --top 30`. Check open PRs with
-> `gh pr list --state open --limit 300 --json number,isDraft,title,files` (skip targets covered by
+> `./frontier conflicts CslibFrontier/<Area> --json` (check the exit status and skip targets covered by
 > open non-draft PRs or active drafts targeting that proof) and recent refactors with
 > `git log -n 30 --grep='^refactor' --oneline -- CslibFrontier/<Area>`. Group sibling declarations
 > in the same file or directory, read each proof, its helpers and nearby modules, and classify why
@@ -154,6 +159,11 @@ from a current checkout. It assigns one worker per eligible PR and keeps two age
 for misformalizations and refactoring opportunities. Allow at least four concurrent agent
 slots, including the coordinator, both scanners and one PR worker. State which PRs the sweep
 covers and what the coordinator is authorized to post, repair and queue.
+
+From trusted current `main`, `./frontier tender --actions --json` runs the existing
+[tender report](workflows/agent-operations.md#find-ready-stalled-and-finished-work).
+Use `./frontier maintenance` for public signals when you cannot check collaborator permissions.
+Ask a coordinator with write access to verify any review or queue action.
 
 Make the scope and authority clear. A coordinator request can say:
 

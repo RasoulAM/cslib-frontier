@@ -261,6 +261,19 @@ queued PR until it lands or receives a concrete disposition: queued work is not 
 
 ## Find ready, stalled and finished work
 
+In a trusted checkout, start with `./frontier maintenance --author LOGIN` for your own PRs
+or `./frontier issues support` for requests from other contributors. These commands need
+only read access. Check `./frontier status NUMBER --thread` for comments and submitted reviews,
+then read inline threads on GitHub. Before taking a repair, run `./frontier conflicts PATH ...`
+against the affected paths. [Interpret incomplete scans](contributing.md#build-your-own-workflow)
+before assuming work is clear.
+
+For coordinators with write access, run `./frontier tender --actions --json` from trusted
+current `main`. This passes every option to the first script below, preserving its JSON,
+diagnostics and exit status. Use `--pr NUMBER` for a single PR or omit `--actions` and use
+`--source-checks` for source checks alone. A permission error calls for a coordinator
+with access. The public maintenance list cannot establish who is eligible to act.
+
 Three maintenance scripts read the repository through the GitHub REST API with an authenticated
 `gh`, one call per page, and refuse to start when fewer than 500 calls remain on the account
 (`--min-remaining`). Each prints Markdown, or JSON with `--json`, and exits 2 when GitHub could not
