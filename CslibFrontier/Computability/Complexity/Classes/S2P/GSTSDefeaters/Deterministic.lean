@@ -21,16 +21,24 @@ import CslibFrontier.Tactic.PolyTime
 /-!
 # GSTS Deterministic Polynomial-Time Triple `SAT` and `PSAT` Defeaters
 
-Formalizes Theorem 3.1 of Gutfreund, Shaltiel, and Ta-Shma (CCC 2005; *Computational Complexity*
-16(3), 2007): assuming `SAT ∉ P encCNF`, every deterministic polynomial-time candidate decider
-for `SAT` or `PSAT` admits a deterministic polynomial-time triple generator whose outputs all lie
-in `[m, s(m)]` and contain a counterexample at every length `m` where the candidate errs (and hence
-at infinitely many lengths `m`).
+Interval-length deterministic triple defeater variant after Theorem 3.1 of Gutfreund, Shaltiel,
+and Ta-Shma (CCC 2005; *Computational Complexity* 16(4), pp. 412-441, 2007): assuming
+`SAT ∉ P encCNF`, for every deterministic polynomial-time candidate decider `D` for `SAT` (or `D'`
+for `PSAT`), there exist a deterministic polynomial-time triple generator `G` (respectively `G'`)
+and a candidate-dependent polynomial `s : Polynomial ℕ` such that all three emitted instances at
+parameter `m` have encoded lengths in the interval `[m, s.eval m]`, and at every length `m` where
+the candidate errs on some length-`m` instance (and hence at infinitely many `m`), at least one of
+the three emitted instances defeats the candidate.
+
+Unlike GSTS's exact/two-length formulation (where queries are padded to `{m, s(m)}`), the three
+emitted instances here need not have exact length `m`, need not lie in a two-length set
+`{m, s.eval m}`, and need not share a single common encoded length: `pinCNF` prepends unit clauses
+without padding and `extractPSATTriple` can pair a length-`m` instance with a padded formula.
 
 ## Main results
 
-* `Cslib.Complexity.gsts_polyTime_triple_sat_and_psat_defeater`: deterministic polynomial-time
-  triple `SAT` and `PSAT` defeaters (GSTS 2007, Theorem 3.1).
+* `Cslib.Complexity.gsts_polyTime_triple_sat_and_psat_defeater`: interval-length deterministic
+  polynomial-time triple `SAT` and `PSAT` defeaters (after GSTS 2007, Theorem 3.1).
 -/
 
 public section
@@ -400,13 +408,15 @@ private theorem extractPSATTriple_defeats (D' : CNF ℕ × List Bool → Bool) (
   · exact absurd (beq_iff_eq.2 hw.1) hlen
 
 open scoped Classical in
-/-- Deterministic polynomial-time triple `SAT` and `PSAT` defeaters (Gutfreund, Shaltiel, and
-Ta-Shma, CCC 2005 / *Comput. Complexity* 2007, Theorem 3.1): assuming `SAT ∉ P encCNF`, every
-polynomial-time candidate decider `D` for `SAT` (and every `D'` for `PSAT`) admits a
-polynomial-time triple generator `G` (respectively `G'`) whose outputs all have encoded lengths in
-`[m, s(m)]` (with `encCNF` for `SAT` and `encPSAT` for `PSAT`), defeating the candidate at every
-length `m` where it errs on some instance of encoded length `m` (and hence at infinitely many
-lengths `m`). -/
+/-- Interval-length deterministic polynomial-time triple `SAT` and `PSAT` defeaters (after
+Gutfreund, Shaltiel, and Ta-Shma, CCC 2005; *Computational Complexity* 16(4), pp. 412-441, 2007,
+Theorem 3.1): assuming `SAT ∉ P encCNF`, for every polynomial-time candidate decider `D` for `SAT`
+(and every `D'` for `PSAT`), there exist a polynomial-time triple generator `G` (respectively `G'`)
+and a candidate-dependent polynomial `s : Polynomial ℕ` whose three outputs at parameter `m` each
+have encoded length in `[m, s.eval m]` (with `encCNF` for `SAT` and `encPSAT` for `PSAT`),
+defeating the candidate at every length `m` where it errs on some instance of encoded length `m`
+(and hence at infinitely many lengths `m`). Deviation from GSTS's exact/two-length formulation:
+the three outputs need not share a common encoded length or lie in `{m, s.eval m}`. -/
 theorem gsts_polyTime_triple_sat_and_psat_defeater (hSAT : SAT ∉ P encCNF) :
     (∀ D : CNF ℕ → Bool, ComputableInPolyTime D encCNF encBool →
       ∃ (G : ℕ → CNF ℕ × (CNF ℕ × CNF ℕ)) (s : Polynomial ℕ),

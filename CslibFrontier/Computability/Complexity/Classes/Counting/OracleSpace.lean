@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Computability.Complexity.Classes.Counting.Space
 public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.CountingEquivalence
-import CslibFrontier.Computability.Complexity.Classes.SharpP.Characterization
 import CslibFrontier.Computability.Complexity.Classes.Oracle.PolyTime
 
 /-!
@@ -19,7 +18,8 @@ import CslibFrontier.Computability.Complexity.Classes.Oracle.PolyTime
 An arbitrarily encoded #P function extends to a #P function on all words: use the finite native
 counting machine supplied by its machine characterization and count the branches halted by its
 polynomial clock. On valid codes this is the original function; on other words no halting claim
-is needed. Thresholding the extension gives the corresponding extension for PP languages.
+is needed. Thresholding the extension gives the corresponding extension for PP languages
+(`Cslib.Complexity.exists_PP_extension`).
 
 The definitions of `P^PP` and `P^#P` require a single oracle program to work for every oracle
 agreeing on valid encodings. Choosing the total PP extension therefore puts these classes within
@@ -31,7 +31,6 @@ hierarchy, so `P^PP` lies in its second level `C₂P = PP^PP`; with Toda's theor
 
 ## Main results
 
-* `Cslib.Complexity.exists_PP_extension`: a PP word language agreeing on valid encodings.
 * `Cslib.Complexity.PWithPPOracle_subset_PSPACE`.
 * `Cslib.Complexity.PWithPPOracle_subset_CountingLevel_two`: `P^PP ⊆ C₂P`.
 * `Cslib.Complexity.PWithSharpPOracle_subset_PSPACE`.
@@ -51,16 +50,6 @@ namespace Cslib.Complexity
 open _root_.Turing _root_.Turing.MultiTapeTM
 
 variable {α : Type} {enc : α ↪ List Bool}
-
-/-- An arbitrarily encoded PP language has a total PP extension on words. No recognition of
-valid encodings is required: the clocked count is thresholded on every word. -/
-theorem exists_PP_extension {A : Set α} (hA : A ∈ PP enc) :
-    ∃ B ∈ PP encBits, ∀ a, enc a ∈ B ↔ a ∈ A := by
-  obtain ⟨f, hf, p, hA⟩ := mem_PP_iff_exists_SharpP.mp hA
-  obtain ⟨g, hg, hext⟩ := SharpP.exists_extension hf
-  refine ⟨{w | 2 ^ p.eval w.length < 2 * g w},
-    mem_PP_iff_exists_SharpP.mpr ⟨g, hg, p, fun _ => Iff.rfl⟩, fun a => ?_⟩
-  simp only [Set.mem_ofPred_eq, hext, hA a]
 
 /-- Polynomial time with a PP oracle is contained in polynomial space, including arbitrary
 oracle-instance encodings and arbitrary answers outside their image. -/

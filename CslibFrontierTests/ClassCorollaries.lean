@@ -6,13 +6,19 @@ Authors: Samuel Schlesinger
 
 import CslibFrontier.Computability.Complexity.Classes.BPP.KarpLipton
 import CslibFrontier.Computability.Complexity.Classes.Few
-import CslibFrontier.Computability.Complexity.Classes.Oracle.PolyTime
+import CslibFrontier.Computability.Complexity.Classes.Oracle.ClockedMachine
 import CslibFrontier.Computability.Complexity.Classes.Oracle.PP
+import CslibFrontier.Computability.Complexity.Classes.P.Countable
+import CslibFrontier.Computability.Complexity.Classes.SharpP.Metric
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.SPP.FewP
 import CslibFrontier.Computability.Complexity.Classes.ValiantVazirani.Collapse
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
+import CslibFrontier.Foundations.Data.BitString.Binary
+import CslibFrontier.Foundations.Data.List.OfFn
+import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
+import CslibFrontier.Foundations.Data.Polynomial.Countable -- shake: keep
 
 /-! Structural corollaries of the class theorems: clients of the collapses on concrete encodings.
 -/
@@ -84,13 +90,74 @@ example :
 example {α : Type} (enc : α ↪ List Bool) :
     (Set.univ : Set (List Bool)) ∈ PWithPPOracle encBits ∧
     PWithOracle Set.univ enc ⊆ PWithPPOracle enc ∧
-    (∃ (β : Type) (encβ : β ↪ List Bool) (B : Set β), B ∈ PP encβ ∧
-      (Set.univ : Set (List Bool)) ∈ PWithOracle (encβ '' B) encBits) ∧
+    (∃ A ∈ PP encBits, (Set.univ : Set (List Bool)) ∈ PWithOracle A encBits) ∧
     SAT ∈ PWithPPOracle encCNF :=
   ⟨PP_subset_PWithPPOracle (BPP_subset_PP (P_subset_BPP univ_mem_P)),
    PWithOracle_subset_PWithPPOracle (BPP_subset_PP (P_subset_BPP univ_mem_P)),
-   exists_mem_PP_mem_PWithOracle_image (P_subset_PWithPPOracle univ_mem_P),
+   mem_PWithPPOracle_iff_exists_mem_PP.mp (P_subset_PWithPPOracle univ_mem_P),
    PH_subset_PWithPPOracle (NP_subset_PH SAT.mem_NP)⟩
+
+/-- Negative witness: `∃ A ∈ PP encBits, L ∈ PWithOracle A encBits` is non-vacuous, because
+`PP encBits` and each `PWithOracle A encBits` are countable whereas `Set (List Bool)` is not. -/
+example : ∃ L : Set (List Bool), ¬ ∃ A ∈ PP encBits, L ∈ PWithOracle A encBits := by
+  classical
+  have hPP_cnt : (PP encBits).Countable := by
+    have : Countable {S : Set (List Bool × List Bool) // S ∈ P (encProd encBits encBits)} :=
+      (countable_P (encProd encBits encBits)).to_subtype
+    let decodePP : Polynomial ℕ × {S : Set (List Bool × List Bool) //
+        S ∈ P (encProd encBits encBits)} → Set (List Bool) := fun q =>
+      {a | 2 ^ q.1.eval a.length <
+        2 * acceptCount (indicator q.2.val) a (q.1.eval a.length)}
+    refine (Set.countable_range decodePP).mono ?_
+    rintro A ⟨p, V, hV, hA⟩
+    refine ⟨(p, ⟨{x | V x = true}, mem_P.mpr ⟨V, hV, fun _ => Iff.rfl⟩⟩), Set.ext fun a => ?_⟩
+    simp only [decodePP, Set.mem_ofPred_eq, hA a, encBits_apply]
+    rw [acceptCount_congr (W := V) fun r => by
+      simp only [indicator, Set.mem_ofPred_eq]
+      split_ifs with h
+      · exact h.symm
+      · exact (Bool.eq_false_iff.mpr h).symm]
+  have hPWith_cnt (A : Set (List Bool)) : (PWithOracle A encBits).Countable := by
+    let decodeP : ClockedOracleMachine → Set (List Bool) := fun M =>
+      {x | M.acceptsWith A x = true}
+    refine (Set.countable_range decodeP).mono ?_
+    rintro L ⟨f, hf, hLf⟩
+    obtain ⟨M, hM⟩ := ClockedOracleMachine.exists_interpret_accept_eq hf
+    refine ⟨M, Set.ext fun x => ?_⟩
+    have hMx : M.acceptsWith A x = f x := hM x
+    simp only [decodeP, Set.mem_ofPred_eq, hMx, hLf x]
+  have hU_cnt : (⋃ A ∈ PP encBits, PWithOracle A encBits).Countable :=
+    hPP_cnt.biUnion fun A _ => hPWith_cnt A
+  obtain ⟨e, he⟩ := hU_cnt.exists_eq_range
+    ⟨Set.univ, Set.mem_biUnion (BPP_subset_PP (P_subset_BPP univ_mem_P))
+      (P_subset_PWithOracle _ _ univ_mem_P)⟩
+  refine ⟨{x | x ∉ e x.length}, fun ⟨A, hA, hLA⟩ => ?_⟩
+  have hmem : {x | x ∉ e x.length} ∈ Set.range e := he ▸ Set.mem_biUnion hA hLA
+  obtain ⟨n, hn⟩ := hmem
+  have h := congrFun (congrArg Membership.mem hn) (List.replicate n false)
+  simp only [List.length_replicate, Set.mem_ofPred_eq] at h
+  tauto
+
+/-- Contrast witness: existentializing `encβ` makes `∃ β encβ B, B ∈ PP encβ ∧
+L ∈ PWithOracle (encβ '' B) encBits` hold unconditionally for every `L : Set (List Bool)`. -/
+example (L : Set (List Bool)) :
+    ∃ (β : Type) (encβ : β ↪ List Bool) (B : Set β), B ∈ PP encβ ∧
+      L ∈ PWithOracle (encβ '' B) encBits := by
+  classical
+  let encβ : {x : List Bool // x ∈ L} ↪ List Bool := ⟨Subtype.val, Subtype.val_injective⟩
+  have himg : encβ '' (Set.univ : Set {x : List Bool // x ∈ L}) = L := by
+    ext x
+    simp only [Set.mem_image, Set.mem_univ, true_and, encβ, Function.Embedding.coeFn_mk,
+      Subtype.exists, exists_prop, exists_eq_right]
+  refine ⟨{x : List Bool // x ∈ L}, encβ, Set.univ,
+    BPP_subset_PP (P_subset_BPP Cslib.Complexity.univ_mem_P), ?_⟩
+  rw [himg]
+  exact (PolyTimeOracleProgram.of_query (input := encBits) (req := id)
+    (Admissible := fun A => ∀ x, encBits x ∈ A ↔ x ∈ L)
+    (Spec := fun g => ∀ x, x ∈ L ↔ g x = true)
+    ComputableInPolyTime.id'
+    fun A hA x => (hA x).symm.trans decide_eq_true_iff.symm).exists_computableInPolyTimeWithOracle
+      (A := L) fun _ => Iff.rfl
 
 /-- Binary search for the constant `1 ∈ #P` reads its bit `0` and terminates in three steps
 on `5`. -/
@@ -163,5 +230,68 @@ example : {w : List Bool | w.length ≠ 1} ∈ SPP encBits := by
       omega
     · rw [min_eq_right h.le]
       omega
+
+/-! ### Metric reductions and `#P`-hardness -/
+
+/-- Positive witness: `id : ℕ → ℕ` under `(encNat, encNat)` admits a metric reduction from
+`n ↦ n + 1` via polynomial-time post-processing. -/
+example : MetricReducible encNat encNat encNat encNat (fun n : ℕ => n + 1) id :=
+  ⟨id, fun q => q.2 + 1, ComputableInPolyTime.id', by fun_prop, fun _ => rfl⟩
+
+/-- Boundary witness: without a polynomial bound on `(encZ (g (r a))).length`, `id : ℕ → ℕ` under
+`(encNat, encUnary)` receives a metric reduction from the non-polynomial-time map `n ↦ 2 ^ n`
+(`encUnary → encUnary`) via exponential output-length inflation. -/
+example :
+    MetricReducible encUnary encNat encUnary encUnary (fun n : ℕ => 2 ^ n) id ∧
+    ¬ ComputableInPolyTime (fun n : ℕ => 2 ^ n) encUnary encUnary := by
+  refine ⟨⟨fun n => 2 ^ n, Prod.snd, ComputableInPolyTime.binary_two_pow,
+    ComputableInPolyTime.snd encUnary encUnary, fun _ => rfl⟩, fun h => ?_⟩
+  obtain ⟨c, d, hcd⟩ := h.polyBounded_length.exists_le
+  have hpb : PolynomiallyBounded (fun n : ℕ => c * (n + 1) ^ d) := by fun_prop
+  obtain ⟨n, hn⟩ := hpb.eventually_lt_two_pow.exists
+  have hle := hcd n
+  simp only [encUnary_apply, List.length_replicate] at hle
+  omega
+
+/-- Boundary witness: without an output-length bound on `encZ (g (r a))`, `id : ℕ → ℕ` under
+`(encNat, encUnary)` is `SharpPMetricHard`, because `r a = 2 ^ p(|encA a|)` pads `post` with
+exponential unary input length to brute-force `#P`. -/
+example : SharpPMetricHard encNat encUnary (id : ℕ → ℕ) := by
+  intro α encA f hf
+  obtain ⟨p, V, hV, hVf⟩ := mem_SharpP.mp hf
+  let r : α → ℕ := fun a => 2 ^ p.eval (encA a).length
+  let post : α × ℕ → ℕ := fun q =>
+    (List.range q.2).countP fun i => V (q.1, Cslib.BitString.lowBits (p.eval (encA q.1).length) i)
+  have hr : ComputableInPolyTime r encA encNat :=
+    ComputableInPolyTime.binary_two_pow.comp
+      ((ComputableInPolyTime.unary_eval p).comp (ComputableInPolyTime.encoding_length encA))
+  have hpost : ComputableInPolyTime post (encProd encA encUnary) encNat := by
+    have hrange : ComputableInPolyTime (fun q : α × ℕ => List.range q.2)
+        (encProd encA encUnary) (encList encNat) :=
+      ComputableInPolyTime.range_binary.comp (ComputableInPolyTime.snd encA encUnary)
+    have hwidth : ComputableInPolyTime
+        (fun z : (α × ℕ) × ℕ => p.eval (encA z.1.1).length)
+        (encProd (encProd encA encUnary) encNat) encUnary :=
+      (ComputableInPolyTime.unary_eval p).comp
+        ((ComputableInPolyTime.encoding_length encA).comp
+          ((ComputableInPolyTime.fst encA encUnary).comp
+            (ComputableInPolyTime.fst (encProd encA encUnary) encNat)))
+    have htest : ComputableInPolyTime
+        (fun z : (α × ℕ) × ℕ =>
+          V (z.1.1, Cslib.BitString.lowBits (p.eval (encA z.1.1).length) z.2))
+        (encProd (encProd encA encUnary) encNat) encBool :=
+      hV.comp (((ComputableInPolyTime.fst encA encUnary).comp
+        (ComputableInPolyTime.fst (encProd encA encUnary) encNat)).prod
+        (ComputableInPolyTime.bitsLow hwidth
+          (ComputableInPolyTime.snd (encProd encA encUnary) encNat)))
+    exact ComputableInPolyTime.unary_to_binary.comp
+      (ComputableInPolyTime.countPWithInput hrange htest)
+  refine ⟨r, post, hr, hpost, fun a => ?_⟩
+  rw [hVf a, acceptCount]
+  dsimp only [post, r, id_eq]
+  rw [List.countP_range_eq_card_filter]
+  exact (Finset.card_equiv (Cslib.BitString.equivFin (p.eval (encA a).length)).symm fun j => by
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and,
+      Cslib.BitString.lowBits_eq_ofFn_equivFin_symm]).symm
 
 end CslibFrontierTests.ClassCorollaries

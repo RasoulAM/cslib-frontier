@@ -25,11 +25,20 @@ permanent of the matrix built from a formula is a fixed power `c ^ m` times the 
 satisfying assignments, and the integer permanent is recovered from a 0/1 permanent by reduction
 modulo a large number.
 
-Both books define #P-completeness by polynomial-time oracle (Cook) reductions. A metric reduction
-makes one oracle query; `SharpPMetricHard` is #P-hardness under metric reductions, a strengthening
-of the books' notion that is weaker than parsimonious hardness (`SharpPHard.sharpPMetricHard`).
-It already rules out polynomial-time algorithms unless every function in #P is polynomial-time
-computable (`SharpPMetricHard.computableInPolyTime`).
+Both books define #P-completeness by polynomial-time oracle (Cook) reductions. Here
+`MetricReducible` and `SharpPMetricHard` keep Krentel's two-function formulation with no built-in
+polynomial bound on `(encZ (g (r a))).length`. For polynomially output-length-bounded targets `g`
+(in particular every `g ∈ #P`, hence `SharpPMetricComplete`, and polynomially bit-length-bounded
+integer problems such as `IntPermanent` under `encIntBin`), a metric reduction is a one-query
+polynomial-time oracle (Cook) reduction
+(`CslibFrontier.Computability.Complexity.Classes.SharpP.MetricOracle`:
+`MetricReducible.polyTimeOracleProgram`, `SharpPMetricComplete.computableInPolyTimeWithOracle`),
+weaker than parsimonious hardness (`SharpPHard.sharpPMetricHard`). Without an output-length bound
+on `encZ (g (r a))`, exponentially long encoded answers can pad `post`'s runtime (for instance
+`id : ℕ → ℕ` under `(encNat, encUnary)`, or `x ↦ 2 ^ (2 ^ x.length)` under `(encBits, encNat)`),
+so `SharpPMetricHard` alone implies Cook `#P`-hardness only when `g` has polynomially bounded
+encoded outputs. `SharpPMetricHard.computableInPolyTime` remains unconditional because
+`ComputableInPolyTime g encB encZ` already enforces polynomial output length.
 
 ## Main definitions
 
@@ -62,7 +71,10 @@ open Turing.MultiTapeTM
 variable {α β γ Y Z W : Type}
 
 /-- `f` reduces to `g` by a metric reduction: a polynomial-time query map `r` and a polynomial-time
-recovery map `post`, reading the input and the answer of `g`, satisfy `f a = post (a, g (r a))`. -/
+recovery map `post`, reading the input and the answer of `g`, satisfy `f a = post (a, g (r a))`.
+This two-function definition imposes no bound on `(encZ (g (r a))).length`; see
+`Cslib.Complexity.MetricReducible.polyTimeOracleProgram` for the one-query Cook-reduction
+interpretation when `g` has polynomially bounded encoded outputs. -/
 def MetricReducible (encA : α ↪ List Bool) (encB : β ↪ List Bool) (encY : Y ↪ List Bool)
     (encZ : Z ↪ List Bool) (f : α → Y) (g : β → Z) : Prop :=
   ∃ (r : α → β) (post : α × Z → Y), ComputableInPolyTime r encA encB ∧
@@ -94,9 +106,13 @@ theorem ParsimoniousReducible.metricReducible {f : α → ℕ} {g : β → ℕ}
   let ⟨r, hr, hfg⟩ := h
   ⟨r, Prod.snd, hr, by fun_prop, hfg⟩
 
-/-- `g` is #P-hard under metric reductions: every function in #P, with any encoding of its
-instances, reduces to `g` by a metric reduction. The values of `g` are encoded by `encZ`, so that
-integer-valued problems such as the integer permanent are included. -/
+/-- `g` is #P-hard under Krentel-style two-function metric reductions: every function in #P, with
+any encoding of its instances, reduces to `g` by a metric reduction. The values of `g` are encoded
+by `encZ`, so that integer-valued problems such as the integer permanent are included. When
+`(encZ (g b)).length` is polynomially bounded in `(encB b).length` (for example under
+`SharpPMetricComplete`), this implies Cook `#P`-hardness
+(`Cslib.Complexity.SharpPMetricComplete.computableInPolyTimeWithOracle`); for targets with
+superpolynomial encoded output lengths, `post` can use the answer length as padding. -/
 def SharpPMetricHard (encB : β ↪ List Bool) (encZ : Z ↪ List Bool) (g : β → Z) : Prop :=
   HardUnder (fun enc => MetricReducible enc encB encNat encZ) @SharpP g
 

@@ -23,28 +23,20 @@ public import CslibFrontier.Computability.Complexity.Problems.CountingSAT
 public import CslibFrontier.Computability.Complexity.Problems.SAT
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
 
-import CslibFrontier.Computability.Circuit.Boolean.PPoly.Closure
-import CslibFrontier.Computability.Circuit.Boolean.PolynomialTime
 import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.PH
-import CslibFrontier.Computability.Complexity.Classes.Counting.OracleSpace
 import CslibFrontier.Computability.Complexity.Classes.NP.Image
-import CslibFrontier.Computability.Complexity.Classes.Oracle.Closure
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Lowness
-import CslibFrontier.Computability.Complexity.Classes.Oracle.Substitution
 import CslibFrontier.Computability.Complexity.Classes.PH.KarpLipton
 import CslibFrontier.Computability.Complexity.Classes.PH.Oracle
 import CslibFrontier.Computability.Complexity.Classes.PP.Bit
-import CslibFrontier.Computability.Complexity.Classes.PP.Characterization
 import CslibFrontier.Computability.Complexity.Classes.PP.Vinodchandran
 import CslibFrontier.Computability.Complexity.Classes.QMA.Counting
 import CslibFrontier.Computability.Complexity.Classes.QMA.MA
 import CslibFrontier.Computability.Complexity.Classes.S2P.Cai
 import CslibFrontier.Computability.Complexity.Classes.Sparse.Meyer
-import CslibFrontier.Computability.Complexity.Classes.SharpP.Closure
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Complexity.CookLevin.Counting
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -122,7 +114,7 @@ namespace Cslib.Complexity
 
 open Circuits Circuits.Boolean Cslib.Logic.PL Finset Turing.MultiTapeTM
 
-/-! ### 1. Images of `C₌P`, oracle characterization of `P^PP`, and 5-way `P/poly` equivalence -/
+/-! ### 1. Images of `C₌P` and 5-way `P/poly` equivalence -/
 
 /-- **Images of problems in `C₌P`**: when `encB` has a polynomial-time decoder, `encB '' B ∈ C₌P`
 on bitstrings by assigning the nonzero gap `1` to malformed words. -/
@@ -146,17 +138,6 @@ theorem mem_CeqP_image {β : Type} {encB : β ↪ List Bool} (D : Decoder encB) 
     simp only [hf, Bool.false_eq_true, ↓reduceIte, one_ne_zero, iff_false]
     rintro ⟨b, -, rfl⟩
     exact hc (congrArg encB (D.decode_enc b))
-
-/-- **`P^PP = ⋃ O ∈ PP, P^O`**: the polymorphic encoded-oracle class `PWithPPOracle` coincides with
-the union of `PWithOracle O` over all bitstring `PP` oracles `O`. -/
-private theorem PWithPPOracle_eq_biUnion_PWithOracle {α : Type} (enc : α ↪ List Bool) :
-    PWithPPOracle enc = ⋃ O ∈ PP encBits, PWithOracle O enc := by
-  apply Set.Subset.antisymm
-  · rintro L ⟨β, encβ, B, hB, hprog⟩
-    obtain ⟨A, hA, hAB⟩ := exists_PP_extension hB
-    obtain ⟨g, hg, hLg⟩ := hprog.exists_computableInPolyTimeWithOracle hAB
-    exact Set.mem_biUnion hA ⟨g, hg, hLg⟩
-  · exact Set.iUnion₂_subset fun _ hO => PWithOracle_subset_PWithPPOracle hO
 
 /-- **`C₌P ⊆ P/poly → PP ⊆ P/poly`**: from `coNP ⊆ C₌P ⊆ P/poly` we get `NP ⊆ P/poly`, and every
 `PP` membership condition `2 ^ p(|x|) < 2 * acceptCount V x (p(|x|))` existentially guesses the
@@ -239,8 +220,7 @@ theorem NQP_subset_PPolyOn_iff_PP_subset_PPolyOn :
 theorem PWithPPOracle_subset_PPolyOn_iff_PP_subset_PPolyOn :
     PWithPPOracle encBits ⊆ PPolyOn encBits ↔ PP encBits ⊆ PPolyOn encBits := by
   refine ⟨PP_subset_PWithPPOracle.trans, fun hPP L hL => ?_⟩
-  rw [PWithPPOracle_eq_biUnion_PWithOracle] at hL
-  obtain ⟨O, hO, hLO⟩ := Set.mem_iUnion₂.mp hL
+  obtain ⟨O, hO, hLO⟩ := mem_PWithPPOracle_iff_exists_mem_PP.mp hL
   exact PWithOracle_subset_PPolyOn_of_mem_PPolyOn (hPP hO) encBits hLO
 
 /-- **`SharpSATExact ∈ P/poly ↔ PP ⊆ P/poly`**: `SharpSATExact` is `C₌P`-complete, so giving it
@@ -433,9 +413,9 @@ private theorem PWithOracle_subset_MA_of_PP_subset_PPolyOn {α : Type} {enc : α
 /-- **`P^PP = MA` under `PP ⊆ P/poly`**. -/
 theorem PWithPPOracle_eq_MA_of_PP_subset_PPolyOn {α : Type} {enc : α ↪ List Bool}
     (hPP : PP encBits ⊆ PPolyOn encBits) : PWithPPOracle enc = MA enc := by
-  refine Set.Subset.antisymm ?_ (MA_subset_PP.trans PP_subset_PWithPPOracle)
-  rw [PWithPPOracle_eq_biUnion_PWithOracle]
-  exact Set.iUnion₂_subset fun _ hO => PWithOracle_subset_MA_of_PP_subset_PPolyOn hPP hO
+  refine Set.Subset.antisymm (fun _ hL => ?_) (MA_subset_PP.trans PP_subset_PWithPPOracle)
+  obtain ⟨_, hO, hLO⟩ := mem_PWithPPOracle_iff_exists_mem_PP.mp hL
+  exact PWithOracle_subset_MA_of_PP_subset_PPolyOn hPP hO hLO
 
 /-- **`QMA = MA` under `PP ⊆ P/poly`**. -/
 theorem QMA_eq_MA_of_PP_subset_PPolyOn {α : Type} {enc : α ↪ List Bool}

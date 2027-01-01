@@ -28,11 +28,11 @@ import CslibFrontier.Tactic.PolyTime
 # GSTS Randomized Split-Coin `5 / 48` `SAT` Defeater
 
 Formalizes Theorem 4.3 of Gutfreund, Shaltiel, and Ta-Shma (CCC 2005; *Computational Complexity*
-16(3), 2007): assuming `SAT ∉ BPP encCNF`, every polynomial-time randomized verifier `V` admits a
-polynomial-time sampler `S` outputting formulas of encoded length in `[m, s(m)]` such that at
-every length `m` where `V` has error at least `1 / 3` on some formula of length `m` (and hence
-infinitely often), at least a `5 / 48` fraction of the sampler's coin strings yield a formula on
-which `V` has error strictly greater than `1 / 6`.
+16(4), pp. 412-441, 2007): assuming `SAT ∉ BPP encCNF`, every polynomial-time randomized verifier
+`V` admits a polynomial-time sampler `S` outputting formulas of encoded length in `[m, s(m)]` such
+that at every length `m` where `V` has error at least `1 / 3` on some formula of length `m` (and
+hence infinitely often), at least a `5 / 48` fraction of the sampler's coin strings yield a formula
+on which `V` has error strictly greater than `1 / 6`.
 
 ## Main results
 

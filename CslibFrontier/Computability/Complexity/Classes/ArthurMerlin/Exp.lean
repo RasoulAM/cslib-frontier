@@ -12,7 +12,6 @@ public import CslibFrontier.Computability.Complexity.Classes.Constructible
 public import CslibFrontier.Computability.Complexity.Classes.EXP
 public import CslibFrontier.Computability.Complexity.Classes.EXPSPACE
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
-import CslibFrontier.Computability.Complexity.AcceptCount
 import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.PH
 import CslibFrontier.Computability.Complexity.Classes.EXPSPACE.Separation
 import CslibFrontier.Computability.Complexity.Classes.Inclusions
@@ -35,7 +34,6 @@ import CslibFrontier.Foundations.Data.Nat.AffineBound
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.Space
-import Mathlib.Tactic.Ring
 
 /-!
 # Time-bounded and exponential Merlin–Arthur classes (`MATIME` and `MAEXP`)
@@ -50,16 +48,28 @@ A set `A` belongs to `MATIME enc t` if some deterministic verifier
 `V : α × (List Bool × List Bool) → Bool`, computable in linear time and space on encoded triples
 `(a, (y, r))` (`encMATriple enc`), and constant `c : ℕ` decide `A` with completeness `≥ 2/3` and
 soundness error `≤ 1/3` over proofs `y : Fin L → Bool` and uniform coins `r : Fin L → Bool` at
-**every** block length `L ≥ c * t |enc a| + c`. Universally quantifying `L` above the threshold
-rules out non-uniform advice hidden in witness or coin lengths. Setting
-`MAEXP enc = ⋃ k, MATIME enc (fun n => 2 ^ n ^ k)` gives exponential Merlin–Arthur time.
+**every** block length `L ≥ c * t |enc a| + c`.
+
+Matching `Cslib.Complexity.SigmaTwoTIME`, this threshold-length convention agrees with standard
+uniform Merlin-Arthur time `O(t n)` for `TimeConstructible t` with `∀ n, n ≤ t n` (which covers
+polynomial bounds via `Cslib.Complexity.mem_MA_iff_exists_mem_MATIME`, quasipolynomial bounds in
+`MAQP`, and exponential bounds in `MAEXP enc = ⋃ k, MATIME enc (fun n => 2 ^ n ^ k)`). Outside
+that regime two caveats apply:
+1. Below linear time, `V` still reads the full encoded instance `enc a`, giving a linear-time floor
+   `DTIME enc id ⊆ MATIME enc (fun _ => 0)` (`Cslib.Complexity.DTIME_id_subset_MATIME_zero`).
+2. Universally quantifying `L ≥ c * t |enc a| + c` gives monotonicity in `t` and prevents encoding
+   advice in exact witness lengths, but does not prevent `L` from acting as a free unary
+   upper-bound step clock for non-time-constructible or uncomputable `t` (in particular,
+   `MATIME enc t` can exceed standard Merlin-Arthur time for non-time-constructible `t`, and admits
+   undecidable languages for uncomputable monotone `t`).
 
 ## Main definitions
 
 * `Cslib.Complexity.encMATriple`: encoding of `(a, (y, r))` as
   `encProd enc (encProd encBits encBits)`.
-* `Cslib.Complexity.MATIME`: uniform Merlin–Arthur time `O(t n)` on multi-tape Turing machines.
-* `Cslib.Complexity.MAEXP`: uniform exponential Merlin–Arthur (`⋃ k, MATIME enc (2 ^ n ^ k)`).
+* `Cslib.Complexity.MATIME`: threshold-length linear-verifier Merlin-Arthur time (matching standard
+  uniform Merlin-Arthur time `O(t n)` for time-constructible `t` with `n ≤ t n`).
+* `Cslib.Complexity.MAEXP`: uniform exponential Merlin-Arthur (`⋃ k, MATIME enc (2 ^ n ^ k)`).
 * `Cslib.Complexity.ArthurMerlin.padWordWith`, `Cslib.Complexity.ArthurMerlin.expPadWord`,
   `Cslib.Complexity.ArthurMerlin.isValidExpPad`: exponential padding words and polynomial-time
   validator.
@@ -73,10 +83,12 @@ rules out non-uniform advice hidden in witness or coin lengths. Setting
   `Cslib.Complexity.MATIME_two_pow_subset_MAEXP`: affine/eventual monotonicity and `2 ^ poly(n)`
   inclusion into `MAEXP`.
 * `Cslib.Complexity.NTIME_subset_MATIME`, `Cslib.Complexity.DTIME_subset_MATIME`,
+  `Cslib.Complexity.DTIME_id_subset_MATIME_zero`,
+  `Cslib.Complexity.mem_MA_iff_exists_mem_MATIME`,
   `Cslib.Complexity.NEXP_subset_MAEXP`, `Cslib.Complexity.EXP_subset_MAEXP`,
   `Cslib.Complexity.PSPACE_subset_MAEXP`, `Cslib.Complexity.MA_subset_MAEXP`,
   `Cslib.Complexity.MATIME_subset_DSPACE`, `Cslib.Complexity.MAEXP_subset_EXPSPACE`:
-  baseline inclusions.
+  baseline inclusions and `MA = ⋃ k, MATIME (n ^ k)` characterization.
 * `Cslib.Complexity.MA_ssubset_MAEXP`: unconditional strict separation `MA ⊊ MAEXP` on bit
   strings.
 * `Cslib.Complexity.ArthurMerlin.mem_MAEXP_of_expPadWord_mem_MA`,
@@ -104,10 +116,13 @@ witness bit string `y` and raw coin bit string `r` (`encProd enc (encProd encBit
 abbrev encMATriple (enc : α ↪ List Bool) : α × (List Bool × List Bool) ↪ List Bool :=
   encProd enc (encProd encBits encBits)
 
-/-- **Uniform Merlin–Arthur time `MATIME(t)`**: sets `A` with a linear-time/space verifier `V` on
-encoded triples `(a, (y, r))` and threshold `c` achieving completeness `≥ 2/3` and soundness error
-`≤ 1/3` for all block lengths `L ≥ c * t |enc a| + c`
-[Babai1985], [BuhrmanFortnowThierauf1998]. -/
+/-- **Threshold-length linear-verifier Merlin-Arthur time `MATIME(t)`**: sets `A` with a
+linear-time/space verifier `V` on encoded triples `(a, (y, r))` and threshold `c` achieving
+completeness `≥ 2/3` and soundness error `≤ 1/3` for all block lengths `L ≥ c * t |enc a| + c`
+[Babai1985], [BuhrmanFortnowThierauf1998]. Matches standard uniform Merlin-Arthur time `O(t n)` for
+`TimeConstructible t` with `∀ n, n ≤ t n`; below linear time
+`DTIME enc id ⊆ MATIME enc (fun _ => 0)`, and for non-time-constructible or uncomputable `t` the
+block length `L` can act as a unary upper-bound step clock. -/
 def MATIME (enc : α ↪ List Bool) (t : ℕ → ℕ) : Set (Set α) :=
   {A | ∃ (V : α × (List Bool × List Bool) → Bool) (c : ℕ),
     ComputableInOWithOutput V (encMATriple enc) encBool
@@ -233,6 +248,29 @@ theorem DTIME_subset_MATIME {t : ℕ → ℕ} :
   (DTIME_subset_NTIME.trans NTIME_subset_MATIME).trans
     (MATIME_mono_of_le_mul_add (C := 1) fun n => by omega)
 
+/-- **Linear-time sublinear floor of `MATIME`**: because `V` runs in linear time on the full
+encoded triple `(a, (y, r))`, `MATIME enc (fun _ => 0)` already contains `DTIME enc id`. -/
+theorem DTIME_id_subset_MATIME_zero : DTIME enc id ⊆ MATIME enc (fun _ => 0) := by
+  intro A hA
+  have hO := computableInO_indicator_of_mem_DTIME hA
+  have hproj := (ComputableInDegree.fst enc (encProd encBits encBits)).inO_one
+  refine mem_MATIME_of_time_le (c := 0) (K := 6) (hO.comp hproj) ?_ ?_
+  · intro a L _ u v _ _
+    dsimp only [Function.comp_apply, id_eq]
+    enc_len [encMATriple]
+  · intro a L _
+    refine ⟨fun ha => ⟨fun _ => false, ?_⟩, fun ha _ => ?_⟩
+    · have hfilt : (univ.filter fun _ : Fin L → Bool => indicator A a = true) = univ :=
+        filter_true_of_mem fun _ _ => by simp only [indicator, ha, ↓reduceIte]
+      dsimp only [Function.comp_apply]
+      rw [hfilt, card_univ, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin]
+      omega
+    · have hfilt : (univ.filter fun _ : Fin L → Bool => indicator A a = false) = univ :=
+        filter_true_of_mem fun _ _ => by simp only [indicator, ha, ↓reduceIte]
+      dsimp only [Function.comp_apply]
+      rw [hfilt, card_univ, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin]
+      omega
+
 /-- **`NEXP ⊆ MAEXP`**: Merlin sends the nondeterministic certificate and Arthur ignores his
 random coins. -/
 theorem NEXP_subset_MAEXP : NEXP enc ⊆ MAEXP enc := fun _ hA =>
@@ -316,9 +354,10 @@ private theorem exists_mem_MATIME_of_ma_pullback {β : Type} {encB : β ↪ List
       exact Cslib.BitString.mul_two_pow_le_mul_card_filter_take hpL
         (fun w => W (f a, List.ofFn y ++ w) = false) ((hMA (f a)).2 (mt (hmem a).mpr ha) y)
 
-/-- **`MA ⊆ MAEXP`.** -/
-theorem MA_subset_MAEXP : MA enc ⊆ MAEXP enc := by
-  rintro A ⟨q, p, V, hV, hMA⟩
+/-- Every problem in `MA` lies in `MATIME enc (· ^ k)` for some `k`. -/
+private theorem exists_mem_MATIME_of_mem_MA (hA : A ∈ MA enc) :
+    ∃ k, A ∈ MATIME enc (· ^ k) := by
+  obtain ⟨q, p, V, hV, hMA⟩ := hA
   have hauxPT : ComputableInPolyTime
       (fun a : α => (a, (q.eval (enc a).length, p.eval (enc a).length)))
       enc (encProd enc (encProd encUnary encUnary)) := by polytime
@@ -346,8 +385,51 @@ theorem MA_subset_MAEXP : MA enc ⊆ MAEXP enc := by
   have htPoly : PolynomiallyBounded tPoly := by
     dsimp only [tPoly, M]
     fun_prop
-  exact MATIME_two_pow_subset_MAEXP htPoly (MATIME_mono_of_eventually_le
-    (Eventually.of_forall fun n => Nat.lt_two_pow_self.le) hMAtime)
+  obtain ⟨k, hk⟩ := htPoly
+  exact ⟨k, MATIME_mono_of_eventually_le hk hMAtime⟩
+
+/-- Every problem in `MATIME enc (· ^ k)` lies in `MA enc`. -/
+private theorem mem_MA_of_mem_MATIME_pow {k : ℕ} (hA : A ∈ MATIME enc (· ^ k)) :
+    A ∈ MA enc := by
+  obtain ⟨V, c, hV, hMA⟩ := mem_MATIME_iff.mp hA
+  let q : Polynomial ℕ := Polynomial.C c * Polynomial.X ^ k + Polynomial.C c
+  let W : α × List Bool → Bool := fun z =>
+    let L := q.eval (enc z.1).length
+    V (z.1, (z.2.take L, z.2.drop L))
+  have hlin : PolyBounded (fun x => (encMATriple enc x).length)
+      (fun x => (encMATriple enc x).length) :=
+    PolyBounded.of_polynomiallyBounded (bound := id) (fun x => (encMATriple enc x).length)
+      (by fun_prop)
+  have _ : ComputableInPolyTime V (encMATriple enc) encBool := hV.computableInPolyTime hlin hlin
+  have hW : ComputableInPolyTime W (encProd enc encBits) encBool := by polytime [W]
+  have hW_eval (a : α) (y r : Fin (q.eval (enc a).length) → Bool) :
+      W (a, List.ofFn y ++ List.ofFn r) = V (a, (List.ofFn y, List.ofFn r)) := by
+    have hlen : (List.ofFn y).length = q.eval (enc a).length := List.length_ofFn
+    simp only [W, List.take_left' hlen, List.drop_left' hlen]
+  have hq_ge (a : α) : c * (enc a).length ^ k + c ≤ q.eval (enc a).length := by
+    simp only [q, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C,
+      Polynomial.eval_pow, Polynomial.eval_X, le_rfl]
+  refine ⟨q, q, W, hW, fun a => ⟨fun ha => ?_, fun ha y => boundedErrorAt_false_iff.mpr ?_⟩⟩
+  · obtain ⟨y, hy⟩ := (hMA a _ (hq_ge a)).1 ha
+    exact ⟨y, boundedErrorAt_true_iff.mpr (by simpa only [acceptCount, hW_eval] using hy)⟩
+  · have htot := acceptCount_add_card_filter_eq_false
+      (V := fun z : α × List Bool => W (z.1, List.ofFn y ++ z.2))
+      (a := a) (n := q.eval (enc a).length)
+    have hno := (hMA a _ (hq_ge a)).2 ha y
+    dsimp only at htot
+    simp_rw [hW_eval] at htot
+    omega
+
+/-- **`MA = ⋃ k, MATIME (n ^ k)`**: polynomial Merlin-Arthur time coincides with the union of
+`MATIME enc (· ^ k)` over all `k : ℕ`, mirroring `mem_SigmaP_two_iff_exists_mem_SigmaTwoTIME`. -/
+theorem mem_MA_iff_exists_mem_MATIME : A ∈ MA enc ↔ ∃ k, A ∈ MATIME enc (· ^ k) :=
+  ⟨exists_mem_MATIME_of_mem_MA, fun ⟨_, hk⟩ => mem_MA_of_mem_MATIME_pow hk⟩
+
+/-- **`MA ⊆ MAEXP`.** -/
+theorem MA_subset_MAEXP : MA enc ⊆ MAEXP enc := fun _ hA =>
+  let ⟨k, hk⟩ := mem_MA_iff_exists_mem_MATIME.mp hA
+  MATIME_two_pow_subset_MAEXP (h := fun n => n ^ k) (by fun_prop)
+    (MATIME_mono_of_eventually_le (Eventually.of_forall fun n => Nat.lt_two_pow_self.le) hk)
 
 /-! ### Exponential padding for `MA` (`expPadWord` and `MA → MAEXP` unpadding) -/
 

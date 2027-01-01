@@ -14,13 +14,12 @@ public import CslibFrontier.Computability.Complexity.Classes.PP
 public import CslibFrontier.Computability.Complexity.Classes.SharpP
 public import CslibFrontier.Computability.Complexity.Classes.Toda
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
-import CslibFrontier.Computability.Complexity.Classes.Inclusions
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Deterministic
 import CslibFrontier.Computability.Complexity.Classes.PP.Characterization
+import CslibFrontier.Computability.Complexity.Classes.SharpP.Characterization
 import CslibFrontier.Computability.Complexity.Classes.SharpP.MetricOracle
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Replay.Simulation
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import Mathlib.Data.Nat.Bitwise
 import Cslib.Foundations.Data.Polynomial.Monotone
@@ -71,9 +70,11 @@ gives **Toda's theorem `PH ⊆ P^PP`** [Toda][Toda1991]
 
 * `Cslib.Complexity.P_subset_PWithPPOracle`, `Cslib.Complexity.PP_subset_PWithPPOracle`:
   `P ⊆ P^PP` and `PP ⊆ P^PP`.
+* `Cslib.Complexity.exists_PP_extension`: every arbitrarily encoded `PP` language extends to a
+  total `PP` language on bit strings.
 * `Cslib.Complexity.PWithOracle_subset_PWithPPOracle`,
-  `Cslib.Complexity.exists_mem_PP_mem_PWithOracle_image`: `P^A ⊆ P^PP` for `A ∈ PP`, and `P^PP`
-  lies in `P` relative to the codes of a `PP` problem.
+  `Cslib.Complexity.mem_PWithPPOracle_iff_exists_mem_PP`: `P^PP` coincides with the union of
+  `P^A` over bit-string oracles `A ∈ PP encBits`.
 * `Cslib.Complexity.compl_mem_PWithPPOracle`: closure under complement.
 * `Cslib.Complexity.setOf_le_mem_PP`: comparing with a `#P` value is in `PP`.
 * `Cslib.Complexity.BinarySearch.interpret_id_search`,
@@ -134,15 +135,24 @@ theorem PWithOracle_subset_PWithPPOracle {A : Set (List Bool)} (hA : A ∈ PP en
   exact ⟨List Bool, encBits, A, hA,
     .of_computableInPolyTimeWithOracle hf fun A' hA' => ⟨Set.ext hA', hL⟩⟩
 
-/-- **`P^PP` lies in polynomial time relative to the codes of a `PP` problem**: against the image
-of its `PP` problem under the encoding, the program of a problem in `P^PP` decides it. -/
-theorem exists_mem_PP_mem_PWithOracle_image (hL : L ∈ PWithPPOracle enc) :
-    ∃ (β : Type) (encβ : β ↪ List Bool) (B : Set β), B ∈ PP encβ ∧
-      L ∈ PWithOracle (encβ '' B) enc := by
-  classical
-  obtain ⟨β, encβ, B, hB, hL⟩ := hL
-  exact ⟨β, encβ, B, hB,
-    hL.exists_computableInPolyTimeWithOracle fun _ => encβ.injective.mem_set_image⟩
+/-- An arbitrarily encoded PP language has a total PP extension on words. No recognition of
+valid encodings is required: the clocked count is thresholded on every word. -/
+theorem exists_PP_extension {A : Set α} (hA : A ∈ PP enc) :
+    ∃ B ∈ PP encBits, ∀ a, enc a ∈ B ↔ a ∈ A := by
+  obtain ⟨f, hf, p, hA⟩ := mem_PP_iff_exists_SharpP.mp hA
+  obtain ⟨g, hg, hext⟩ := SharpP.exists_extension hf
+  refine ⟨{w | 2 ^ p.eval w.length < 2 * g w},
+    mem_PP_iff_exists_SharpP.mpr ⟨g, hg, p, fun _ => Iff.rfl⟩, fun a => ?_⟩
+  simp only [Set.mem_ofPred_eq, hext, hA a]
+
+/-- **Membership characterization of `P^PP`**: `L ∈ PWithPPOracle enc` iff
+`L ∈ PWithOracle A enc` for some bit-string oracle `A ∈ PP encBits`. -/
+theorem mem_PWithPPOracle_iff_exists_mem_PP :
+    L ∈ PWithPPOracle enc ↔ ∃ A ∈ PP encBits, L ∈ PWithOracle A enc := by
+  refine ⟨fun ⟨_, _, _, hB, hprog⟩ => ?_, fun ⟨_, hA, hLA⟩ =>
+    PWithOracle_subset_PWithPPOracle hA hLA⟩
+  obtain ⟨A, hA, hext⟩ := exists_PP_extension hB
+  exact ⟨A, hA, hprog.exists_computableInPolyTimeWithOracle hext⟩
 
 /-- **`P^PP` is closed under complement**: negate the deterministic oracle decider's output bit. -/
 theorem compl_mem_PWithPPOracle {A : Set α} (hA : A ∈ PWithPPOracle enc) :
