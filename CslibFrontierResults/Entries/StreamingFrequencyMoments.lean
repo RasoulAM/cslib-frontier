@@ -29,16 +29,20 @@ register_result "bjks-disjointness-information-complexity" where
     Cslib.Communication.disjointness_infoComplexity_ge,
     Cslib.Communication.disjointness_ecomplexityFun_ge
   ]
-  review := .agentReviewed
-  reviewNote := "Independent agent source check by up-srccheck-batch-c against BJKS 2004 \
-    (JCSS 68(4), SHA-256 84e6e6f4); not human review."
-  scope := "Public-coin two-party communication protocols (Cslib.Communication.PublicCoin) solving \
+  review := .recorded
+  reviewNote := "Strengthened from PublicCoin to MixedProtocol (allowing arbitrary finite private \
+    coins alongside public coins); awaiting fresh independent source check."
+  scope := "Mixed public- and finite private-coin two-party communication protocols \
+    (Cslib.Communication.MixedProtocol, subsuming both PublicCoin and PrivateCoin) solving \
     n-bit set disjointness with worst-case error 0 ≤ ε ≤ 1 / 2 on Set.univ × Set.univ. Proves the \
-    zero-additive-constant lower bound n * (√(1 - ε) - √ε)² / 4 for all n : ℕ on both conditional \
-    external information cost under the collapsing distribution and canonical \
-    PublicCoin.infoComplexity / PublicCoin.ecomplexityFun, via the sharp Jensen–Shannon vs. \
-    squared Hellinger inequality (Lemma 6.2), Hellinger Cut-and-Paste (Lemmas 6.3–6.4), and \
-    super-additivity of mutual information over independent coordinates."
+    zero-additive-constant lower bound n * (√(1 - ε) - √ε)² / 4 for all n : ℕ on conditional \
+    external information cost under the collapsing distribution \
+    (MixedProtocol.condExternalInfoCost), mixed information complexity \
+    (MixedProtocol.infoComplexity), and public-coin communication complexity \
+    (PublicCoin.ecomplexityFun, which also bounds PrivateCoin.ecomplexityFun via \
+    PublicCoin.ecomplexityFun_le_privateCoin), via the sharp Jensen-Shannon vs. squared Hellinger \
+    inequality (Lemma 6.2), Hellinger Cut-and-Paste (Lemmas 6.3-6.4), and super-additivity of \
+    mutual information over independent coordinates."
 
 register_result "jayram-nih-unique-disjointness" where
   title := "Bar-Yossef–Jayram–Kumar–Sivakumar and Jayram: Ω(n / t) multiparty NIH \

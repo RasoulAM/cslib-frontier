@@ -19,9 +19,14 @@ Concrete non-vacuous witnesses over `ℝ` and `ZMod 2`:
    `ZMod 2`.
 3. Multi-step `0 < minorityCount` contraction on a concrete `4 × 4` rank-`2` matrix over `ZMod 2`
    (`minorityCount = 6 → 2 → 1 → 0` at `c = 3`).
+4. Positive and negative `RealSVD` orthonormality and fourth-moment singular-value witnesses on
+   `!![1, 3 / 5; 0, 4 / 5]` over `ℝ`.
 -/
 
 open Finset Cslib Cslib.Communication Cslib.BitString
+open scoped Matrix
+
+set_option linter.privateModule false
 
 /-! ### Section 1 witnesses: Submatrix-hereditary Nisan–Wigderson compilers -/
 
@@ -273,3 +278,131 @@ example :
     multiStepMat (by omega) 4 hcon
   rw [hr2] at h
   exact h
+
+/-! ### Section 4 witnesses: `RealSVD` orthonormality and non-orthogonal rejection -/
+
+private lemma realSVD_sum_pow_four_eq {X Y : Type*} [Fintype X] [Fintype Y]
+    {M : Matrix X Y ℝ} (svd : RealSVD M) :
+    ∑ k ∈ svd.indices, svd.singularValue k ^ 4 =
+      ∑ x₁, ∑ x₂, (∑ y, M x₁ y * M x₂ y) ^ 2 := by
+  classical
+  have hgram (x₁ x₂ : X) :
+      ∑ y, M x₁ y * M x₂ y =
+        ∑ k ∈ svd.indices, svd.singularValue k ^ 2 * svd.leftVec k x₁ * svd.leftVec k x₂ := by
+    have hexp : ∑ y, M x₁ y * M x₂ y =
+        ∑ j ∈ svd.indices, ∑ k ∈ svd.indices,
+          svd.singularValue j * svd.singularValue k * svd.leftVec j x₁ * svd.leftVec k x₂ *
+            ∑ y, svd.rightVec j y * svd.rightVec k y := by
+      simp_rw [svd.reconstruct, Finset.sum_mul_sum, Finset.mul_sum]
+      rw [Finset.sum_comm]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      rw [Finset.sum_comm]
+      exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun y _ => by ring
+    rw [hexp]
+    refine Finset.sum_congr rfl fun j hj => ?_
+    rw [Finset.sum_eq_single j]
+    · simp only [← sq, svd.rightVec_norm_sq j hj, mul_one]
+    · intro k hk hkj
+      rw [svd.rightVec_ortho j hj k hk hkj.symm, mul_zero]
+    · exact fun h => absurd hj h
+  have hsq : ∑ x₁, ∑ x₂, (∑ y, M x₁ y * M x₂ y) ^ 2 =
+      ∑ j ∈ svd.indices, ∑ k ∈ svd.indices,
+        svd.singularValue j ^ 2 * svd.singularValue k ^ 2 *
+          (∑ x₁, svd.leftVec j x₁ * svd.leftVec k x₁) *
+          (∑ x₂, svd.leftVec j x₂ * svd.leftVec k x₂) := by
+    simp_rw [hgram, sq, Finset.sum_mul_sum]
+    rw [Finset.sum_comm]
+    simp_rw [Finset.sum_comm (s := Finset.univ) (t := svd.indices)]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [Finset.sum_comm]
+    simp_rw [Finset.sum_comm (s := Finset.univ) (t := svd.indices)]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    simp_rw [Finset.mul_sum, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun x₁ _ => Finset.sum_congr rfl fun x₂ _ => by ring
+  rw [hsq]
+  refine (Finset.sum_congr rfl fun j hj => ?_).symm
+  rw [Finset.sum_eq_single j]
+  · simp only [← sq, svd.leftVec_norm_sq j hj, mul_one]
+    ring
+  · intro k hk hkj
+    simp only [svd.leftVec_ortho j hj k hk hkj.symm, mul_zero]
+  · exact fun h => absurd hj h
+
+private lemma realSVD_indices_eq_univ_of_mul_eq_one {M Minv : Matrix (Fin 2) (Fin 2) ℝ}
+    (hmul : M * Minv = 1) (svd : RealSVD M) : svd.indices = Finset.univ := by
+  have hle := M.rank_mul_le_left Minv
+  rw [hmul, Matrix.rank_one, Fintype.card_fin] at hle
+  refine Finset.eq_univ_of_card svd.indices (le_antisymm (Finset.card_le_univ _) ?_)
+  rw [svd.card_indices, Fintype.card_fin]
+  exact hle
+
+/-- Positive witness for `RealSVD` and `realSVD` on `!![1, 3 / 5; 0, 4 / 5]`: both left and right
+singular vectors are pairwise orthogonal, the squared singular values sum to `2`, the fourth powers
+sum to `68 / 25` (matching true singular values `√(8 / 5)` and `√(2 / 5)`), and `bilinear_eq` and
+`sq_sum_le_rank_mul_frob` hold. -/
+example :
+    let M : Matrix (Fin 2) (Fin 2) ℝ := !![(1 : ℝ), 3 / 5; 0, 4 / 5]
+    let svd := realSVD M
+    svd.indices = Finset.univ ∧
+    ∑ x, svd.leftVec 0 x * svd.leftVec 1 x = 0 ∧
+    ∑ y, svd.rightVec 0 y * svd.rightVec 1 y = 0 ∧
+    ∑ k ∈ svd.indices, svd.singularValue k ^ 2 = 2 ∧
+    ∑ k ∈ svd.indices, svd.singularValue k ^ 4 = 68 / 25 ∧
+    ∑ x, ∑ y, svd.leftVec 0 x * M x y * svd.rightVec 0 y = svd.singularValue 0 ∧
+    (∑ k ∈ svd.indices, svd.singularValue k) ^ 2 ≤ (M.rank : ℝ) * 2 := by
+  intro M svd
+  have hmul : M * !![(1 : ℝ), -3 / 4; 0, 5 / 4] = 1 := by
+    ext i j
+    fin_cases i <;> fin_cases j <;>
+      norm_num [M, Matrix.mul_apply, Fin.sum_univ_two, Matrix.one_apply]
+  have huniv : svd.indices = Finset.univ := realSVD_indices_eq_univ_of_mul_eq_one hmul svd
+  have hmem0 : (0 : Fin 2) ∈ svd.indices := huniv ▸ Finset.mem_univ 0
+  have hmem1 : (1 : Fin 2) ∈ svd.indices := huniv ▸ Finset.mem_univ 1
+  have hfrob : ∑ x, ∑ y, M x y ^ 2 = 2 := by
+    norm_num [Fin.sum_univ_two, M]
+  have hfour : ∑ k ∈ svd.indices, svd.singularValue k ^ 4 = 68 / 25 := by
+    rw [realSVD_sum_pow_four_eq svd]
+    norm_num [Fin.sum_univ_two, M]
+  exact ⟨huniv, svd.leftVec_ortho 0 hmem0 1 hmem1 (by decide),
+    svd.rightVec_ortho 0 hmem0 1 hmem1 (by decide), svd.sum_sq_eq_frob.trans hfrob, hfour,
+    svd.bilinear_eq 0 hmem0, hfrob ▸ svd.sq_sum_le_rank_mul_frob⟩
+
+/-- Negative witness rejecting the non-orthogonal factorization of `!![1, 3 / 5; 0, 4 / 5]` (and
+its transpose) with unit singular values `1, 1` and left vectors `![1, 0], ![3 / 5, 4 / 5]`. -/
+example :
+    let M : Matrix (Fin 2) (Fin 2) ℝ := !![(1 : ℝ), 3 / 5; 0, 4 / 5]
+    (¬ ∃ svd : RealSVD M,
+      svd.leftVec 0 = ![1, 0] ∧ svd.leftVec 1 = ![3 / 5, 4 / 5]) ∧
+    (¬ ∃ svd : RealSVD Mᵀ,
+      svd.rightVec 0 = ![1, 0] ∧ svd.rightVec 1 = ![3 / 5, 4 / 5]) ∧
+    (¬ ∃ svd : RealSVD M, ∀ k ∈ svd.indices, svd.singularValue k = 1) := by
+  intro M
+  have hmul : M * !![(1 : ℝ), -3 / 4; 0, 5 / 4] = 1 := by
+    ext i j
+    fin_cases i <;> fin_cases j <;>
+      norm_num [M, Matrix.mul_apply, Fin.sum_univ_two, Matrix.one_apply]
+  have hmulT : Mᵀ * !![(1 : ℝ), 0; -3 / 4, 5 / 4] = 1 := by
+    ext i j
+    fin_cases i <;> fin_cases j <;>
+      norm_num [M, Matrix.mul_apply, Fin.sum_univ_two, Matrix.one_apply]
+  refine ⟨?_, ?_, ?_⟩
+  · rintro ⟨svd, h0, h1⟩
+    have huniv : svd.indices = Finset.univ := realSVD_indices_eq_univ_of_mul_eq_one hmul svd
+    have hortho := svd.leftVec_ortho 0 (huniv ▸ Finset.mem_univ 0) 1 (huniv ▸ Finset.mem_univ 1)
+      (by decide)
+    rw [h0, h1] at hortho
+    norm_num [Fin.sum_univ_two] at hortho
+  · rintro ⟨svd, h0, h1⟩
+    have huniv : svd.indices = Finset.univ := realSVD_indices_eq_univ_of_mul_eq_one hmulT svd
+    have hortho := svd.rightVec_ortho 0 (huniv ▸ Finset.mem_univ 0) 1 (huniv ▸ Finset.mem_univ 1)
+      (by decide)
+    rw [h0, h1] at hortho
+    norm_num [Fin.sum_univ_two] at hortho
+  · rintro ⟨svd, h1⟩
+    have huniv : svd.indices = Finset.univ := realSVD_indices_eq_univ_of_mul_eq_one hmul svd
+    have hfour := realSVD_sum_pow_four_eq svd
+    have hlhs : ∑ k ∈ svd.indices, svd.singularValue k ^ 4 = 2 := by
+      rw [Finset.sum_congr rfl fun k hk => by rw [h1 k hk], huniv]
+      norm_num [Fin.sum_univ_two]
+    rw [hlhs] at hfour
+    norm_num [Fin.sum_univ_two, M] at hfour

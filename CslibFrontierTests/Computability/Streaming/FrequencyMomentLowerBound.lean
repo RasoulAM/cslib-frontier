@@ -140,9 +140,13 @@ example {σ : Type*} (μ : MultiPass.Randomized σ (Fin 1) ℝ) :
   have hnn : (0 : ℝ) ≤ μ.errorProb 1 (fun _ _ => True) [] := ENNReal.toReal_nonneg
   linarith
 
-/-- Concrete admissible-regime (`ε = 0`) witness for two-party `disjointness_infoComplexity_ge` and
+/-- Concrete admissible-regime (`ε = 0`) witness for two-party `disjointness_infoComplexity_ge`
+(over `MixedProtocol`, and hence `PublicCoin.infoComplexity`) and
 `disjointness_ecomplexityFun_ge`. -/
 example :
+    ENNReal.ofReal 1 ≤ MixedProtocol.infoComplexity (0 : ℝ)
+        (fun (x y : Cslib.BitString 4) b => disjointness x y = b)
+        Set.univ Set.univ (collapsingInputDist 4) ∧
     ENNReal.ofReal 1 ≤ PublicCoin.infoComplexity (0 : ℝ)
         (fun (x y : Cslib.BitString 4) b => disjointness x y = b)
         Set.univ Set.univ (collapsingInputDist 4) ∧
@@ -151,7 +155,7 @@ example :
   have h2 := disjointness_ecomplexityFun_ge 4 (ε := 0) le_rfl (by norm_num)
   have hlhs : ((4 : ℕ) : ℝ) * ((Real.sqrt (1 - 0) - Real.sqrt 0) ^ 2 / 4) = 1 := by norm_num
   rw [hlhs] at h1 h2
-  exact ⟨h1, h2⟩
+  exact ⟨h1, h1.trans (MixedProtocol.infoComplexity_le_publicCoin ..), h2⟩
 
 /-- Concrete admissible-regime (`ε = 0`) witness for multiparty NIH `uniqueDisjoint_ecomplexity_ge`
 and `NIH.disjointness_ecomplexityFun_ge`. -/
@@ -555,3 +559,344 @@ example {σ : Type*} {b : ℕ} (μ : MultiPass.Randomized σ (Fin (10 ^ 18)) ℝ
   rw [hlhs] at hlb
   have hnat : 10 ^ 6 ≤ 864 * (100 * b + 1) := by exact_mod_cast hlb
   exact ⟨by omega, by norm_num, by norm_num⟩
+
+/-! ### Mixed vs. public-coin information-cost separation for `AND₂` -/
+
+section MixedVsPublicCoinGap
+
+open Cslib.Probability Cslib.Probability.PMF
+
+/-- Zero-error 1-private-bit protocol for `AND₂`: Alice sends `x || r`; if `false`, output `false`;
+else Bob sends `y`; if `false`, output `false`; else Alice sends `x` and outputs `x`. -/
+private def and2PrivProto : Protocol (Bool × Bool) (Bool × Unit) Bool :=
+  .alice (fun xr => xr.1 || xr.2) (.output false)
+    (.bob (fun yu => yu.1) (.output false)
+      (.alice (fun xr => xr.1) (.output false) (.output true)))
+
+private noncomputable def and2PrivFPP : FinitePrivateProtocol Bool Bool Bool :=
+  FinitePrivateProtocol.ofFinite (PMF.uniformOfFintype Bool) (PMF.pure ()) and2PrivProto
+
+private noncomputable def and2PrivMixed : MixedProtocol Bool Bool Bool :=
+  PMF.pure and2PrivFPP
+
+private noncomputable def and2PrivLaw (z : Bool) :
+    PMF (Bool × Bool × Fin and2PrivProto.leafCount) :=
+  (collapsingBitDist z).bind fun xy => (PMF.uniformOfFintype Bool).bind fun r =>
+    (PMF.pure ()).map fun u => (xy.1, xy.2, and2PrivProto.leaf (xy.1, r) (xy.2, u))
+
+private lemma and2PrivMixed_solves :
+    and2PrivMixed.Solves 0 (fun x y b => (x && y) = b) Set.univ Set.univ := by
+  intro x _ y _
+  rw [MixedProtocol.errorProb_eq, and2PrivMixed, tsum_eq_single and2PrivFPP]
+  · rw [PMF.pure_apply_self, one_mul, and2PrivFPP, FinitePrivateProtocol.errorMass_ofFinite]
+    have hempty : {r : Bool × Unit | ¬ (x && y) = and2PrivProto.run (x, r.1) (y, r.2)} = ∅ := by
+      ext ⟨r, u⟩
+      cases x <;> cases y <;> cases r <;> simp [and2PrivProto, Protocol.run]
+    simp [hempty]
+  · intro P hP
+    rw [PMF.pure_apply_of_ne _ _ hP, zero_mul]
+
+private lemma entropy_uniform_bool : entropy (PMF.uniformOfFintype Bool) = 1 := by
+  rw [entropy_eq_sum_surprisal, Fintype.sum_bool]
+  simp only [surprisal, PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat,
+    ENNReal.toReal_inv, ENNReal.toReal_ofNat, Real.logb_inv,
+    Real.logb_self_eq_one (by norm_num : (1 : ℝ) < 2)]
+  ring
+
+private lemma sum_and2PrivLeaf {α : Type*} [AddCommMonoid α]
+    (f : Fin and2PrivProto.leafCount → α) :
+    ∑ t, f t = f ⟨0, by decide⟩ + f ⟨1, by decide⟩ + f ⟨2, by decide⟩ + f ⟨3, by decide⟩ :=
+  Fin.sum_univ_four (f := f)
+
+private lemma ennreal_inv_two_eq : (2 : ℝ≥0∞)⁻¹ = ENNReal.ofReal (1 / 2) := by
+  rw [one_div, ENNReal.ofReal_inv_of_pos (by norm_num), ENNReal.ofReal_ofNat]
+
+private lemma ennreal_inv_four_eq : (4 : ℝ≥0∞)⁻¹ = ENNReal.ofReal (1 / 4) := by
+  rw [one_div, ENNReal.ofReal_inv_of_pos (by norm_num), ENNReal.ofReal_ofNat]
+
+private lemma ennreal_inv_two_mul : (2 : ℝ≥0∞)⁻¹ * (2 : ℝ≥0∞)⁻¹ = (4 : ℝ≥0∞)⁻¹ := by
+  rw [ennreal_inv_two_eq, ennreal_inv_four_eq, ← ENNReal.ofReal_mul (by norm_num)]
+  norm_num
+
+private lemma externalInfoCost_and2PrivFPP (z : Bool) :
+    externalInfoCost (and2PrivFPP.transcriptLaw (collapsingBitDist z)) =
+      1 + entropy ((and2PrivLaw z).map fun q => q.2.2) - entropy (and2PrivLaw z) := by
+  rw [and2PrivFPP, FinitePrivateProtocol.externalInfoCost_ofFinite]
+  have hmarg : (and2PrivLaw z).map (fun q => (q.1, q.2.1)) = collapsingBitDist z := by
+    simp only [and2PrivLaw, PMF.map_bind, PMF.pure_map, PMF.bind_const]
+    exact PMF.bind_pure _
+  have hHXY : entropy ((and2PrivLaw z).map fun q => (q.1, q.2.1)) = 1 := by
+    rw [hmarg, collapsingBitDist]
+    cases z
+    · rw [ite_eq_right Bool.false_ne_true,
+        entropy_map_of_injective _ (fun _ _ h => (Prod.mk.inj h).2), entropy_uniform_bool]
+    · rw [ite_eq_left rfl,
+        entropy_map_of_injective _ (fun _ _ h => (Prod.mk.inj h).1), entropy_uniform_bool]
+  change externalInfoCost (and2PrivLaw z) = _
+  conv_lhs => rw [show and2PrivLaw z = (and2PrivLaw z).map fun q => (q.1, q.2.1, q.2.2) from
+    (PMF.map_id _).symm]
+  rw [externalInfoCost_map, mutualInfo_map, hHXY,
+    entropy_map_of_injective (and2PrivLaw z) (f := fun q => ((q.1, q.2.1), q.2.2))
+      (fun _ _ h => by
+        simp only [Prod.mk.injEq] at h
+        exact Prod.ext h.1.1 (Prod.ext h.1.2 h.2))]
+
+private lemma and2Priv_externalInfoCost_true :
+    externalInfoCost (and2PrivFPP.transcriptLaw (collapsingBitDist true)) =
+      3 / 2 - (3 / 4 : ℝ) * Real.logb 2 3 := by
+  rw [externalInfoCost_and2PrivFPP]
+  have hadd : (2 : ℝ≥0∞)⁻¹ + (4 : ℝ≥0∞)⁻¹ = 3 / 4 := by
+    rw [ennreal_inv_two_eq, ennreal_inv_four_eq, ← ENNReal.ofReal_add (by norm_num) (by norm_num),
+      show (3 / 4 : ℝ≥0∞) = ENNReal.ofReal (3 / 4) by
+        rw [ENNReal.ofReal_div_of_pos (by norm_num), ENNReal.ofReal_ofNat, ENNReal.ofReal_ofNat]]
+    norm_num
+  have hν (x y : Bool) (t : Fin and2PrivProto.leafCount) :
+      and2PrivLaw true (x, y, t) =
+        if x = false ∧ y = false ∧ t.val = 0 then (4 : ℝ≥0∞)⁻¹
+        else if x = false ∧ y = false ∧ t.val = 1 then (4 : ℝ≥0∞)⁻¹
+        else if x = true ∧ y = false ∧ t.val = 1 then (2 : ℝ≥0∞)⁻¹
+        else 0 := by
+    simp only [and2PrivLaw, collapsingBitDist, ↓reduceIte, PMF.pure_map, PMF.bind_map,
+      Function.comp_def, PMF.bind_apply, PMF.pure_apply, PMF.uniformOfFintype_apply,
+      Fintype.card_bool, Nat.cast_ofNat, tsum_fintype, Fintype.sum_bool]
+    fin_cases t <;> cases x <;> cases y <;>
+      simp [and2PrivProto, Protocol.leaf, ennreal_inv_two_mul, ENNReal.inv_two_add_inv_two]
+  have hHT : entropy ((and2PrivLaw true).map fun q => q.2.2) =
+      2 - (3 / 4 : ℝ) * Real.logb 2 3 := by
+    have ht (t : Fin and2PrivProto.leafCount) :
+        ((and2PrivLaw true).map fun q => q.2.2) t =
+          if t.val = 0 then (4 : ℝ≥0∞)⁻¹ else if t.val = 1 then 3 / 4 else 0 := by
+      rw [PMF.map_apply, tsum_fintype, Fintype.sum_prod_type, Fintype.sum_bool]
+      simp_rw [Fintype.sum_prod_type, Fintype.sum_bool, hν]
+      fin_cases t <;> simp [hadd]
+    rw [entropy_eq_sum_surprisal, sum_and2PrivLeaf]
+    norm_num [surprisal, ht]
+    rw [one_div, Real.logb_inv, Real.logb_div (by norm_num) (by norm_num),
+      show (4 : ℝ) = 2 ^ (2 : ℕ) by norm_num, Real.logb_pow,
+      Real.logb_self_eq_one (by norm_num : (1 : ℝ) < 2)]
+    ring
+  have hHXYT : entropy (and2PrivLaw true) = 3 / 2 := by
+    rw [entropy_eq_sum_surprisal, Fintype.sum_prod_type, Fintype.sum_bool]
+    simp_rw [Fintype.sum_prod_type, Fintype.sum_bool, sum_and2PrivLeaf]
+    norm_num [surprisal, hν]
+    simp only [one_div, Real.logb_inv, show (4 : ℝ) = 2 ^ (2 : ℕ) by norm_num, Real.logb_pow,
+      Real.logb_self_eq_one (by norm_num : (1 : ℝ) < 2)]
+    ring
+  rw [hHT, hHXYT]
+  ring
+
+private lemma and2Priv_externalInfoCost_false :
+    externalInfoCost (and2PrivFPP.transcriptLaw (collapsingBitDist false)) = 1 / 2 := by
+  rw [externalInfoCost_and2PrivFPP]
+  have hν (x y : Bool) (t : Fin and2PrivProto.leafCount) :
+      and2PrivLaw false (x, y, t) =
+        if x = false ∧ y = false ∧ t.val = 0 then (4 : ℝ≥0∞)⁻¹
+        else if x = false ∧ y = false ∧ t.val = 1 then (4 : ℝ≥0∞)⁻¹
+        else if x = false ∧ y = true ∧ t.val = 0 then (4 : ℝ≥0∞)⁻¹
+        else if x = false ∧ y = true ∧ t.val = 2 then (4 : ℝ≥0∞)⁻¹
+        else 0 := by
+    simp only [and2PrivLaw, collapsingBitDist, Bool.false_eq_true, ↓reduceIte, PMF.pure_map,
+      PMF.bind_map, Function.comp_def, PMF.bind_apply, PMF.pure_apply, PMF.uniformOfFintype_apply,
+      Fintype.card_bool, Nat.cast_ofNat, tsum_fintype, Fintype.sum_bool]
+    fin_cases t <;> cases x <;> cases y <;>
+      simp [and2PrivProto, Protocol.leaf, ennreal_inv_two_mul]
+  have hHT : entropy ((and2PrivLaw false).map fun q => q.2.2) = 3 / 2 := by
+    have ht (t : Fin and2PrivProto.leafCount) :
+        ((and2PrivLaw false).map fun q => q.2.2) t =
+          if t.val = 0 then (2 : ℝ≥0∞)⁻¹ else if t.val = 1 then (4 : ℝ≥0∞)⁻¹
+          else if t.val = 2 then (4 : ℝ≥0∞)⁻¹ else 0 := by
+      have hhalf : (4 : ℝ≥0∞)⁻¹ + (4 : ℝ≥0∞)⁻¹ = (2 : ℝ≥0∞)⁻¹ := by
+        rw [ennreal_inv_four_eq, ennreal_inv_two_eq,
+          ← ENNReal.ofReal_add (by norm_num) (by norm_num)]
+        norm_num
+      rw [PMF.map_apply, tsum_fintype, Fintype.sum_prod_type, Fintype.sum_bool]
+      simp_rw [Fintype.sum_prod_type, Fintype.sum_bool, hν]
+      fin_cases t <;> simp [hhalf]
+    rw [entropy_eq_sum_surprisal, sum_and2PrivLeaf]
+    norm_num [surprisal, ht]
+    simp only [one_div, Real.logb_inv, show (4 : ℝ) = 2 ^ (2 : ℕ) by norm_num, Real.logb_pow,
+      Real.logb_self_eq_one (by norm_num : (1 : ℝ) < 2)]
+    ring
+  have hHXYT : entropy (and2PrivLaw false) = 2 := by
+    rw [entropy_eq_sum_surprisal, Fintype.sum_prod_type, Fintype.sum_bool]
+    simp_rw [Fintype.sum_prod_type, Fintype.sum_bool, sum_and2PrivLeaf]
+    norm_num [surprisal, hν]
+    simp only [one_div, Real.logb_inv, show (4 : ℝ) = 2 ^ (2 : ℕ) by norm_num, Real.logb_pow,
+      Real.logb_self_eq_one (by norm_num : (1 : ℝ) < 2)]
+    ring
+  rw [hHT, hHXYT]
+  ring
+
+private lemma and2_leaf_separates (p : Protocol Bool Bool Bool)
+    (h : ∀ x y, p.run x y = (x && y)) :
+    p.leaf false false ≠ p.leaf true false ∨ p.leaf false false ≠ p.leaf false true := by
+  induction p with
+  | output z =>
+    have h0 := h false false
+    have h1 := h true true
+    simp only [Protocol.run_output, Bool.false_and, Bool.true_and] at h0 h1
+    exact (Bool.false_ne_true (h0.symm.trans h1)).elim
+  | alice s p₀ p₁ ih₀ ih₁ =>
+    cases hs0 : s false <;> cases hs1 : s true
+    · refine (ih₀ fun x y => by
+        cases x
+        · simpa [Protocol.run_alice, hs0] using h false y
+        · simpa [Protocol.run_alice, hs1] using h true y).imp (fun hsep heq => ?_)
+        (fun hsep heq => ?_)
+      · exact hsep (Fin.ext (by simpa [Protocol.leaf_alice, hs0, hs1] using congrArg Fin.val heq))
+      · exact hsep (Fin.ext (by simpa [Protocol.leaf_alice, hs0, hs1] using congrArg Fin.val heq))
+    · refine Or.inl fun heq => ?_
+      have hval := congrArg Fin.val heq
+      simp only [Protocol.leaf_alice, hs0, hs1, Bool.cond_false, Bool.cond_true,
+        Fin.val_castAdd, Fin.val_natAdd] at hval
+      omega
+    · refine Or.inl fun heq => ?_
+      have hval := congrArg Fin.val heq
+      simp only [Protocol.leaf_alice, hs0, hs1, Bool.cond_false, Bool.cond_true,
+        Fin.val_castAdd, Fin.val_natAdd] at hval
+      omega
+    · refine (ih₁ fun x y => by
+        cases x
+        · simpa [Protocol.run_alice, hs0] using h false y
+        · simpa [Protocol.run_alice, hs1] using h true y).imp (fun hsep heq => ?_)
+        (fun hsep heq => ?_)
+      · exact hsep (Fin.ext (by simpa [Protocol.leaf_alice, hs0, hs1] using congrArg Fin.val heq))
+      · exact hsep (Fin.ext (by simpa [Protocol.leaf_alice, hs0, hs1] using congrArg Fin.val heq))
+  | bob s p₀ p₁ ih₀ ih₁ =>
+    cases hs0 : s false <;> cases hs1 : s true
+    · refine (ih₀ fun x y => by
+        cases y
+        · simpa [Protocol.run_bob, hs0] using h x false
+        · simpa [Protocol.run_bob, hs1] using h x true).imp (fun hsep heq => ?_)
+        (fun hsep heq => ?_)
+      · exact hsep (Fin.ext (by simpa [Protocol.leaf_bob, hs0, hs1] using congrArg Fin.val heq))
+      · exact hsep (Fin.ext (by simpa [Protocol.leaf_bob, hs0, hs1] using congrArg Fin.val heq))
+    · refine Or.inr fun heq => ?_
+      have hval := congrArg Fin.val heq
+      simp only [Protocol.leaf_bob, hs0, hs1, Bool.cond_false, Bool.cond_true,
+        Fin.val_castAdd, Fin.val_natAdd] at hval
+      omega
+    · refine Or.inr fun heq => ?_
+      have hval := congrArg Fin.val heq
+      simp only [Protocol.leaf_bob, hs0, hs1, Bool.cond_false, Bool.cond_true,
+        Fin.val_castAdd, Fin.val_natAdd] at hval
+      omega
+    · refine (ih₁ fun x y => by
+        cases y
+        · simpa [Protocol.run_bob, hs0] using h x false
+        · simpa [Protocol.run_bob, hs1] using h x true).imp (fun hsep heq => ?_)
+        (fun hsep heq => ?_)
+      · exact hsep (Fin.ext (by simpa [Protocol.leaf_bob, hs0, hs1] using congrArg Fin.val heq))
+      · exact hsep (Fin.ext (by simpa [Protocol.leaf_bob, hs0, hs1] using congrArg Fin.val heq))
+
+private lemma det_externalInfoCost_collapsing_eq_one (p : Protocol Bool Bool Bool) (z : Bool)
+    (hsep : if z then p.leaf false false ≠ p.leaf true false
+      else p.leaf false false ≠ p.leaf false true) :
+    externalInfoCost (p.transcriptLaw (collapsingBitDist z)) = 1 := by
+  rw [Protocol.transcriptLaw_eq, externalInfoCost_map, mutualInfo_map,
+    entropy_map_of_injective (collapsingBitDist z)
+      (f := fun xy => (xy, p.leaf xy.1 xy.2)) (fun _ _ h => (Prod.mk.inj h).1),
+    show (fun ω : Bool × Bool => (ω.1, ω.2)) = id from funext fun _ => rfl,
+    PMF.map_id, add_sub_cancel_left]
+  cases z
+  · simp only [collapsingBitDist, Bool.false_eq_true, ↓reduceIte, PMF.map_comp, Function.comp_def]
+    rw [entropy_map_of_injective _ (fun a b hab => by cases a <;> cases b <;> simp_all),
+      entropy_uniform_bool]
+  · simp only [collapsingBitDist, ↓reduceIte, PMF.map_comp, Function.comp_def]
+    rw [entropy_map_of_injective _ (fun a b hab => by cases a <;> cases b <;> simp_all),
+      entropy_uniform_bool]
+
+/-- Positive and upper-bound witness for `and2_condExternalInfoCost_ge` and
+`disjointness_condExternalInfoCost_ge`: the zero-error private-coin protocol `and2PrivMixed`
+satisfies the BJKS lower bound `1 / 4`, yet achieves conditional external information cost
+`1 - (3 / 8) * log₂ 3 < 1 / 2`. -/
+example :
+    ENNReal.ofReal (1 / 4) ≤
+      and2PrivMixed.condExternalInfoCost (PMF.uniformOfFintype Bool) collapsingBitDist ∧
+    and2PrivMixed.condExternalInfoCost (PMF.uniformOfFintype Bool) collapsingBitDist <
+      ENNReal.ofReal (1 / 2) ∧
+    (∀ π : MixedProtocol (Cslib.BitString 1) (Cslib.BitString 1) Bool,
+      π.Solves 0 (fun x y b => disjointness x y = b) Set.univ Set.univ →
+      ENNReal.ofReal (1 / 4) ≤
+        π.condExternalInfoCost (PMF.uniformOfFintype (Cslib.BitString 1)) (collapsingSlice 1)) := by
+  have hlb := and2_condExternalInfoCost_ge and2PrivMixed le_rfl (by norm_num) and2PrivMixed_solves
+  have h14 : ((Real.sqrt (1 - 0) - Real.sqrt 0) ^ 2 / 4 : ℝ) = 1 / 4 := by norm_num
+  rw [h14] at hlb
+  have hcost :
+      and2PrivMixed.condExternalInfoCost (PMF.uniformOfFintype Bool) collapsingBitDist =
+        ENNReal.ofReal (1 - (3 / 8 : ℝ) * Real.logb 2 3) := by
+    rw [MixedProtocol.condExternalInfoCost, Fintype.sum_bool]
+    have hext (z : Bool) : and2PrivMixed.externalInfoCost (collapsingBitDist z) =
+        ENNReal.ofReal (externalInfoCost (and2PrivFPP.transcriptLaw (collapsingBitDist z))) := by
+      rw [MixedProtocol.externalInfoCost_eq, and2PrivMixed, tsum_eq_single and2PrivFPP]
+      · rw [PMF.pure_apply_self, one_mul]
+      · intro P hP
+        rw [PMF.pure_apply_of_ne _ _ hP, zero_mul]
+    rw [hext true, hext false, and2Priv_externalInfoCost_true, and2Priv_externalInfoCost_false]
+    simp only [PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat]
+    have hlog_lt : Real.logb 2 3 < 2 :=
+      (Real.logb_lt_iff_lt_rpow (by norm_num) (by norm_num)).mpr (by norm_num)
+    rw [ennreal_inv_two_eq, ← ENNReal.ofReal_mul (by norm_num), ← ENNReal.ofReal_mul (by norm_num),
+      ← ENNReal.ofReal_add (mul_nonneg (by norm_num) (by linarith)) (by norm_num)]
+    congr 1
+    ring
+  have hlt_half : 1 - (3 / 8 : ℝ) * Real.logb 2 3 < 1 / 2 := by
+    have hlog : (4 / 3 : ℝ) < Real.logb 2 3 := by
+      rw [Real.lt_logb_iff_rpow_lt (by norm_num) (by norm_num)]
+      have h3 : ((2 : ℝ) ^ (4 / 3 : ℝ)) ^ (3 : ℕ) < (3 : ℝ) ^ (3 : ℕ) := by
+        rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+        norm_num
+      exact lt_of_pow_lt_pow_left₀ 3 (by positivity) h3
+    linarith
+  refine ⟨hlb, hcost ▸ (ENNReal.ofReal_lt_ofReal_iff (by norm_num)).mpr hlt_half, fun π hsol => ?_⟩
+  simpa [h14] using disjointness_condExternalInfoCost_ge 1 π le_rfl (by norm_num) hsol
+
+/-- Negative / strict model-gap witness showing why `PublicCoin` IC lower bounds do not transfer to
+private-coin protocols: every zero-error `PublicCoin` protocol for `AND₂` has conditional external
+information cost at least `1 / 2`, strictly above `and2PrivMixed`'s cost `1 - (3 / 8) * log₂ 3`. -/
+example (π : PublicCoin Bool Bool Bool)
+    (hsol : π.Solves 0 (fun x y b => (x && y) = b) Set.univ Set.univ) :
+    ENNReal.ofReal (1 / 2) ≤
+      (MixedProtocol.ofPublicCoin π).condExternalInfoCost
+        (PMF.uniformOfFintype Bool) collapsingBitDist := by
+  rw [MixedProtocol.condExternalInfoCost, Fintype.sum_bool,
+    MixedProtocol.externalInfoCost_ofPublicCoin, MixedProtocol.externalInfoCost_ofPublicCoin,
+    PublicCoin.externalInfoCost_eq, PublicCoin.externalInfoCost_eq]
+  simp only [PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat,
+    ← ENNReal.tsum_mul_left]
+  rw [← Summable.tsum_add CompleteLattice.summable CompleteLattice.summable,
+    ← mul_one (ENNReal.ofReal (1 / 2)), ← π.tsum_coe, ← ENNReal.tsum_mul_left]
+  refine tsum_le_tsum fun p => ?_
+  by_cases hp : p ∈ π.support
+  · have hrun (x y : Bool) : p.run x y = (x && y) := by
+      by_contra hne
+      have herr := hsol x trivial y trivial
+      rw [PublicCoin.errorProb, PMF.errorProb] at herr
+      let S : Set (Protocol Bool Bool Bool) := {q | ¬ (x && y) = q.run x y}
+      have hle : π p ≤ π.toOuterMeasure S := by
+        rw [PMF.toOuterMeasure_apply,
+          ← Set.indicator_of_mem (show p ∈ S from fun heq => hne heq.symm) π]
+        exact le_tsum (S.indicator π) p
+      have htop : π.toOuterMeasure S ≠ ⊤ :=
+        ne_top_of_le_ne_top ENNReal.one_ne_top (by
+          rw [PMF.toOuterMeasure_apply, ← π.tsum_coe]
+          exact tsum_le_tsum fun q => Set.indicator_le_self S π q)
+      have hpos : (0 : ℝ) < (π p).toReal :=
+        ENNReal.toReal_pos ((PMF.mem_support_iff ..).mp hp) (PMF.apply_ne_top _ _)
+      linarith [ENNReal.toReal_mono htop hle]
+    rw [ennreal_inv_two_eq, mul_left_comm (ENNReal.ofReal (1 / 2)) (π p),
+      mul_left_comm (ENNReal.ofReal (1 / 2)) (π p), ← mul_add, mul_comm (ENNReal.ofReal (1 / 2))]
+    refine mul_le_mul_of_nonneg_left ?_ zero_le
+    rw [← mul_add, ← ENNReal.ofReal_add (externalInfoCost_nonneg _) (externalInfoCost_nonneg _)]
+    calc ENNReal.ofReal (1 / 2) = ENNReal.ofReal (1 / 2) * ENNReal.ofReal 1 := by
+          rw [ENNReal.ofReal_one, mul_one]
+      _ ≤ _ := mul_le_mul_of_nonneg_left (ENNReal.ofReal_le_ofReal ?_) zero_le
+    rcases and2_leaf_separates p hrun with hsep | hsep
+    · linarith [det_externalInfoCost_collapsing_eq_one p true (by simpa using hsep),
+        externalInfoCost_nonneg (p.transcriptLaw (collapsingBitDist false))]
+    · linarith [det_externalInfoCost_collapsing_eq_one p false (by simpa using hsep),
+        externalInfoCost_nonneg (p.transcriptLaw (collapsingBitDist true))]
+  · have h0 : π p = 0 := not_not.mp ((PMF.mem_support_iff ..).not.mp hp)
+    simp [h0]
+
+end MixedVsPublicCoinGap
