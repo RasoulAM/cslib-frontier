@@ -176,8 +176,7 @@ theorem bootConstResidues_eq (n q : ℕ) (b : Bool) :
     bootConstResidues n q b =
       lweCtResidues (⟨0, (boolPhase q b : ZMod q)⟩ : LWECiphertext n q) := by
   apply Prod.ext
-  · refine List.ext_getElem (by simp [bootConstResidues, lweCtResidues, polyResidues])
-      fun _ _ _ => by simp [bootConstResidues, lweCtResidues, polyResidues]
+  · simpa [bootConstResidues, lweCtResidues] using (polyResidues_zero (d := n) (q := q)).symm
   · cases b
     · simp only [bootConstResidues, Bool.false_eq_true, ↓reduceIte, lweCtResidues, boolPhase,
         Int.cast_neg, Int.cast_natCast]
