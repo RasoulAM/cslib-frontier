@@ -216,73 +216,79 @@ theorem exists_withinStageControl_kemToPKEAdversary {keyLen : ℕ → ℕ}
         ⟨T, hT, hctrl.congr fun _ => rfl⟩⟩⟩
 
 /-- **Finite-control concrete IND-CPA transfer for `encryptKeyEncaps` (`ControlProfile`):**
-lifts concrete `WithinStageControl encBits` equal-length PKE security at error `ε` to concrete
-`WithinDistinguisherControl` KEM-CPA security with upper-bound error
+with fixed overheads `(bChoose, kGlue, sGlue, c, d)` depending only on `keyLen` (quantified before
+`keyGen`, `encrypt`, and `ε`), lifts any concrete `WithinStageControl encBits` equal-length PKE
+security bound `ε` to concrete `WithinDistinguisherControl` KEM-CPA security with upper-bound error
 `ε n (kemFromPKEControlProfile bChoose kGlue sGlue c d B)`.
 
-A step toward [BonehShoup2023], Exercise 11.9(e) (`#5293`), not the cited result: `hPKE` admits
-all equal-length bit-string challenge pairs rather than only `keyLen n`-bit keys, and
+A step toward [BonehShoup2023], Exercise 11.9(e) (`#5293`), not the cited result: the PKE premise
+admits all equal-length bit-string challenge pairs rather than only `keyLen n`-bit keys, and
 `kemRealGame` / `kemIdealGame` give the distinguisher `pk` alongside `(k, ct)`. -/
 theorem kemINDCPA_controlWithin_encryptKeyEncaps {keyLen : ℕ → ℕ}
-    {keyGen : ℕ → ProbComp (List Bool × List Bool)}
-    {encrypt : ℕ → List Bool → List Bool → ProbComp (List Bool)}
-    {ε : ℕ → StageControlProfile → ℝ≥0}
-    (hPKE : Game.IndistinguishableWithin
-      (fun A n => ProbComp.eval
-        (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) keyGen encrypt A false n))
-      (fun A n => ProbComp.eval
-        (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) keyGen encrypt A true n))
-      (WithinStageControl encBits) ε)
     (hkeyLen : ComputableInPolyTime keyLen encUnary encUnary) :
     ∃ (bChoose : ControlProfile) (kGlue sGlue c d : ℕ),
       PolynomiallyBounded bChoose.profile ∧ 1 ≤ c ∧ 1 ≤ d ∧
-        Game.IndistinguishableWithin
-          (fun D n => ProbComp.eval (kemRealGame keyGen (encryptKeyEncaps keyLen encrypt) D n))
-          (fun D n =>
-            ProbComp.eval (kemIdealGame keyLen keyGen (encryptKeyEncaps keyLen encrypt) D n))
-          WithinDistinguisherControl
-          (fun n B => ε n (kemFromPKEControlProfile bChoose kGlue sGlue c d B)) := by
+        ∀ {keyGen : ℕ → ProbComp (List Bool × List Bool)}
+          {encrypt : ℕ → List Bool → List Bool → ProbComp (List Bool)}
+          {ε : ℕ → StageControlProfile → ℝ≥0},
+          Game.IndistinguishableWithin
+            (fun A n => ProbComp.eval
+              (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) keyGen encrypt A false n))
+            (fun A n => ProbComp.eval
+              (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) keyGen encrypt A true n))
+            (WithinStageControl encBits) ε →
+          Game.IndistinguishableWithin
+            (fun D n =>
+              ProbComp.eval (kemRealGame keyGen (encryptKeyEncaps keyLen encrypt) D n))
+            (fun D n =>
+              ProbComp.eval (kemIdealGame keyLen keyGen (encryptKeyEncaps keyLen encrypt) D n))
+            WithinDistinguisherControl
+            (fun n B => ε n (kemFromPKEControlProfile bChoose kGlue sGlue c d B)) := by
   obtain ⟨bChoose, kGlue, sGlue, c, d, hbChoose, hc, hd, hctrl, -⟩ :=
     exists_withinStageControl_kemToPKEAdversary hkeyLen
-  exact ⟨bChoose, kGlue, sGlue, c, d, hbChoose, hc, hd, fun n B D hD =>
+  exact ⟨bChoose, kGlue, sGlue, c, d, hbChoose, hc, hd, fun hPKE n B D hD =>
     (advantage_encryptKeyEncaps_eq ..).trans_le (hPKE n _ _ (hctrl n B D hD))⟩
 
 /-- **Scalar length-capped finite-control IND-CPA transfer (`WithinStageControlUpTo` →
-`WithinDistinguisherControlUpTo`):** lifts equal-length scalar budget PKE security into KEM-CPA
-security with `stepEnvelope`-and-`gluePoly`-padded budget `kemFromPKEControlBudgets` and upper
-bound `ε n (kemFromPKEControlBudgets ...)`. The conclusion constrains `D` on real game inputs when
+`WithinDistinguisherControlUpTo`):** with fixed overheads `(bChoose, kGlue, sGlue, c, d)`
+depending only on `keyLen` (quantified before `keyGen`, `encrypt`, `chooseLen`, `guessLen`, and
+`ε`), lifts equal-length scalar budget PKE security into KEM-CPA security with
+`stepEnvelope`-and-`gluePoly`-padded budget `kemFromPKEControlBudgets` and upper bound
+`ε n (kemFromPKEControlBudgets ...)`. The conclusion constrains `D` on real game inputs when
 `chooseLen` and `guessLen` cover the encoded PKE inputs `(n, pk)` and `(n, state, ct)`, and
 requires `D`'s `b.steps` to cover `gluePoly c d (guessLen n (stepEnvelope bChoose.profile
 (chooseLen n)))`.
 
-A step toward [BonehShoup2023], Exercise 11.9(e) (`#5293`), not the cited result: `hPKE` admits
-all equal-length bit-string challenge pairs rather than only `keyLen n`-bit keys. -/
+A step toward [BonehShoup2023], Exercise 11.9(e) (`#5293`), not the cited result: the PKE premise
+admits all equal-length bit-string challenge pairs rather than only `keyLen n`-bit keys. -/
 theorem kemINDCPA_controlWithinUpTo_encryptKeyEncaps {keyLen : ℕ → ℕ}
-    {keyGen : ℕ → ProbComp (List Bool × List Bool)}
-    {encrypt : ℕ → List Bool → List Bool → ProbComp (List Bool)}
-    {chooseLen : ℕ → ℕ} {guessLen : ℕ → ℕ → ℕ} {ε : ℕ → StageControlBudgets → ℝ≥0}
-    (hPKE : Game.IndistinguishableWithin
-      (fun A n => ProbComp.eval
-        (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) keyGen encrypt A false n))
-      (fun A n => ProbComp.eval
-        (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) keyGen encrypt A true n))
-      (WithinStageControlUpTo encBits chooseLen guessLen) ε)
     (hkeyLen : ComputableInPolyTime keyLen encUnary encUnary) :
     ∃ (bChoose : ControlProfile) (kGlue sGlue c d : ℕ),
       PolynomiallyBounded bChoose.profile ∧ 1 ≤ c ∧ 1 ≤ d ∧
-        Game.IndistinguishableWithin
-          (fun D n => ProbComp.eval (kemRealGame keyGen (encryptKeyEncaps keyLen encrypt) D n))
-          (fun D n =>
-            ProbComp.eval (kemIdealGame keyLen keyGen (encryptKeyEncaps keyLen encrypt) D n))
-          (fun n b D => WithinDistinguisherControlUpTo
-            (fun k => gluePoly c d (guessLen k (stepEnvelope bChoose.profile (chooseLen k))))
-            n b D)
-          (fun n b => ε n
-            (kemFromPKEControlBudgets bChoose kGlue sGlue c d chooseLen guessLen b n)) := by
+        ∀ {keyGen : ℕ → ProbComp (List Bool × List Bool)}
+          {encrypt : ℕ → List Bool → List Bool → ProbComp (List Bool)}
+          {chooseLen : ℕ → ℕ} {guessLen : ℕ → ℕ → ℕ}
+          {ε : ℕ → StageControlBudgets → ℝ≥0},
+          Game.IndistinguishableWithin
+            (fun A n => ProbComp.eval
+              (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) keyGen encrypt A false n))
+            (fun A n => ProbComp.eval
+              (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) keyGen encrypt A true n))
+            (WithinStageControlUpTo encBits chooseLen guessLen) ε →
+          Game.IndistinguishableWithin
+            (fun D n =>
+              ProbComp.eval (kemRealGame keyGen (encryptKeyEncaps keyLen encrypt) D n))
+            (fun D n =>
+              ProbComp.eval (kemIdealGame keyLen keyGen (encryptKeyEncaps keyLen encrypt) D n))
+            (fun n b D => WithinDistinguisherControlUpTo
+              (fun k => gluePoly c d (guessLen k (stepEnvelope bChoose.profile (chooseLen k))))
+              n b D)
+            (fun n b => ε n
+              (kemFromPKEControlBudgets bChoose kGlue sGlue c d chooseLen guessLen b n)) := by
   obtain ⟨bChoose, kGlue, sGlue, c, d, hbChoose, hc, hd, -, hup⟩ :=
     exists_withinStageControl_kemToPKEAdversary hkeyLen
-  exact ⟨bChoose, kGlue, sGlue, c, d, hbChoose, hc, hd, fun n b D hD =>
-    (advantage_encryptKeyEncaps_eq ..).trans_le (hPKE n _ _ (hup chooseLen guessLen n b D hD))⟩
+  exact ⟨bChoose, kGlue, sGlue, c, d, hbChoose, hc, hd, fun hPKE n b D hD =>
+    (advantage_encryptKeyEncaps_eq ..).trans_le (hPKE n _ _ (hup _ _ n b D hD))⟩
 
 /-- **Asymptotic `KEMINDCPA` recovery from finite-control PKE security:** whenever the PKE scheme
 satisfies `WithinStageControl encBits` equal-length IND-CPA with error negligible on every pair
@@ -306,12 +312,13 @@ theorem kemINDCPA_of_controlWithin_encryptKeyEncaps {keyLen : ℕ → ℕ}
     (hkeyLen : ComputableInPolyTime keyLen encUnary encUnary) :
     KEMINDCPA keyLen keyGen (encryptKeyEncaps keyLen encrypt) := by
   obtain ⟨bChoose, kGlue, sGlue, c, d, hbChoose, -, -, hconc⟩ :=
-    kemINDCPA_controlWithin_encryptKeyEncaps hPKE hkeyLen
+    kemINDCPA_controlWithin_encryptKeyEncaps hkeyLen
+  have hkem := hconc hPKE
   intro D hD
   obtain ⟨B, hB, hwB⟩ := exists_withinControlProfile_of_isPPTOn hD
   have := hneg (kemFromPKEControlProfile bChoose kGlue sGlue c d B) hbChoose
     (polynomiallyBounded_prepareSteps hB)
-  negligible using fun n => hconc n B D (hwB n)
+  negligible using fun n => hkem n B D (hwB n)
 
 end ConcreteCPA
 

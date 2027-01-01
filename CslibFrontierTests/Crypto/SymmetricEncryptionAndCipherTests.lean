@@ -1002,6 +1002,112 @@ private theorem etm_cca_posEnc_zeroDec_boundary (n : ℕ) :
     (secretKeyTagMAC_tagBound n) hdec
   exact ⟨hdec, hnot0, by simpa only [Nat.cast_zero, mul_zero, zero_mul, add_zero] using hbd⟩
 
+/-! ### 3. `advantage_ccaGame_prfEncryptThenMAC_le` Instantiation and `4 * q` Scaling Boundary -/
+
+/-- Direct concrete instantiation of `advantage_ccaGame_prfEncryptThenMAC_le` on `echoFamily`
+with the `1`-query adversary `oneEncZeroDecAdv`, confirming the `4 * q` factor on the `2 * n` PRF
+advantage term in the proved RHS. -/
+example (n : ℕ) :
+    let etm := prfEncryptThenMAC
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_polyTime
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_length
+    let mac := (prfMAC
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_polyTime).reindex
+      (fun m => 2 * m) (by fun_prop)
+    let cpaRed := etmToCPAAdversary mac
+      (SymmetricCipher.ccaToCPAAdversary (fun m => 6 * m + 2) oneEncZeroDecAdv)
+    let ciRed := SymmetricCipher.ccaToCIHiddenBitAdversary
+      (fun m => 6 * m + 2) (fun _ => 1) oneEncZeroDecAdv
+    let forger := MACScheme.reindexForger (fun m => 2 * m)
+      (etmToMACForger
+        (prfCipher
+          CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+          CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_polyTime
+          CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_length)
+        mac (fun m => 2 * m) ciRed)
+    Game.advantage (ProbComp.eval (etm.ccaGame oneEncZeroDecAdv false n))
+      (ProbComp.eval (etm.ccaGame oneEncZeroDecAdv true n)) ≤
+      Game.advantage
+        (ProbComp.eval (prfRealGame id
+          CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+          (cpaToPrfDistinguisher cpaRed false) n))
+        (ProbComp.eval (prfIdealGame id id (cpaToPrfDistinguisher cpaRed false) n)) +
+      Game.advantage
+        (ProbComp.eval (prfRealGame id
+          CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+          (cpaToPrfDistinguisher cpaRed true) n))
+        (ProbComp.eval (prfIdealGame id id (cpaToPrfDistinguisher cpaRed true) n)) +
+      2 * (1 : ℝ≥0) ^ 2 / (2 : ℝ≥0) ^ n +
+      4 * (1 : ℝ≥0) *
+        (Game.advantage
+          (ProbComp.eval (prfRealGame id
+            CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+            (macToPrfDistinguisher forger) (2 * n)))
+          (ProbComp.eval (prfIdealGame id id (macToPrfDistinguisher forger) (2 * n))) +
+          1 / (2 : ℝ≥0) ^ (2 * n)) := by
+  have hq : (oneEncZeroDecAdv n []).IsQueryBounded 1 :=
+    (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+  have htag : ∀ km ∈ (ProbComp.eval
+      (((prfMAC
+        CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+        CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_polyTime).reindex
+        (fun m => 2 * m) (by fun_prop)).keyGen n)).support,
+      ∀ c, c.length = 2 * n →
+      ∀ tag ∈ (ProbComp.eval
+        (((prfMAC
+          CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+          CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_polyTime).reindex
+          (fun m => 2 * m) (by fun_prop)).sign km c)).support,
+        tag.length ≤ 2 * n :=
+    CslibFrontierTests.Crypto.CompositionCounterexamples.echoPrfMAC_tag_length_le n
+  have hct : (prfEncryptThenMAC
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_polyTime
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_length).CiphertextLengthLE n
+      (6 * n + 2) := by
+    intro k hk msg hmsg ct hct'
+    simp only [prfEncryptThenMAC, encryptThenMAC, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hk hct'
+    obtain ⟨ke, hke, km, hkm, rfl⟩ := hk
+    obtain ⟨c, hc, tag, htag', rfl⟩ := hct'
+    rw [undelimit_encProd_encBits] at hc
+    rw [dropDelimited_encProd_encBits] at htag'
+    have hcLen := prfCipher_ciphertext_length
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_polyTime
+      CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_length n ke hke msg hmsg c hc
+    have htagLen := htag km hkm c hcLen tag htag'
+    simp only [length_encProd, encBits_apply, hcLen]
+    omega
+  simpa only [Nat.cast_one] using advantage_ccaGame_prfEncryptThenMAC_le
+    CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_polyTime
+    CslibFrontierTests.Crypto.CompositionCounterexamples.echoFamily_length
+    (fun m => 6 * m + 2) (fun m => 2 * m) oneEncZeroDecAdv n 1 hct htag hq
+
+/-- Positive and negative concrete RHS evaluations for `advantage_ccaGame_prfEncryptThenMAC_le`
+at `n = 128`, `q = 2 ^ 20`:
+- positive: `ε_2n = 2 ^ (-23)` gives `4 * q * ε_2n = 1 / 2` and total proved RHS `< 1`;
+- negative: `ε_2n = 2 ^ (-22) = 1 / (4 * q)` leaves the unscaled sum `< 2 ^ (-21) < 1`, whereas
+  the actual proved RHS has `4 * q * ε_2n = 1` and strictly exceeds `1` (trivial). -/
+example :
+    let n : ℕ := 128
+    let q : ℕ := 2 ^ 20
+    let provedRHS : ℝ≥0 → ℝ≥0 := fun ε2n =>
+      (0 : ℝ≥0) + 0 + 2 * (q : ℝ≥0) ^ 2 / (2 : ℝ≥0) ^ n +
+        4 * (q : ℝ≥0) * (ε2n + 1 / (2 : ℝ≥0) ^ (2 * n))
+    let unscaledRHS : ℝ≥0 → ℝ≥0 := fun ε2n =>
+      (0 : ℝ≥0) + 0 + ε2n + 2 * (q : ℝ≥0) ^ 2 / (2 : ℝ≥0) ^ n +
+        4 * (q : ℝ≥0) / (2 : ℝ≥0) ^ (2 * n)
+    4 * (q : ℝ≥0) * ((2 : ℝ≥0) ^ 23)⁻¹ = 1 / 2 ∧
+      provedRHS ((2 : ℝ≥0) ^ 23)⁻¹ < 1 ∧
+      unscaledRHS ((2 : ℝ≥0) ^ 22)⁻¹ < ((2 : ℝ≥0) ^ 21)⁻¹ ∧
+      4 * (q : ℝ≥0) * ((2 : ℝ≥0) ^ 22)⁻¹ = 1 ∧
+      1 < provedRHS ((2 : ℝ≥0) ^ 22)⁻¹ := by
+  dsimp only
+  refine ⟨by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
+
 
 end CslibFrontierTests.Crypto.ConcreteEncryptThenMAC
 

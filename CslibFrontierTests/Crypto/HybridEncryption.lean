@@ -12,6 +12,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Crypto.Computational.Encryption.EncryptThenMAC
 import CslibFrontier.Crypto.Computational.Encryption.KEMFromPKE.Concrete
+import CslibFrontier.Crypto.Computational.Encryption.StronglyUnpredictable.Concrete
 import CslibFrontier.Crypto.Computational.Encryption.Hybrid.CompositionCCA.Concrete
 import CslibFrontier.Computability.Probabilistic.CoinTape
 
@@ -1641,11 +1642,11 @@ example :
     fun n _ A _ => by dsimp only; rw [eval_gameOn_lengthOnly A n, Game.advantage_self]
   have hlen : ComputableInPolyTime (fun n => 2 * n) encUnary encUnary := by fun_prop
   obtain ⟨bChoose, _, _, c, d, hb, -, -, hup⟩ :=
-    kemINDCPA_controlWithinUpTo_encryptKeyEncaps hPKEup hlen
+    kemINDCPA_controlWithinUpTo_encryptKeyEncaps hlen
   refine ⟨kemINDCPA_of_controlWithin_encryptKeyEncaps hPKE (fun _ _ _ => negligible_zero) hlen,
     bChoose, c, d,
     polynomiallyBounded_kemFromPKEChooseBudget hb (by fun_prop),
-    fun n b D hD => hup n b D hD⟩
+    hup hPKEup⟩
 
 /-- Closed `sloppyEncrypt` finite-control IND-CPA composition witness (`< 1` regime `0 < 1`)
 with `kemINDCPA_controlWithin_encryptKeyEncaps` on `toyKeyGen` and `lengthOnlyEncrypt` (`0` free
@@ -1680,8 +1681,109 @@ example :
       (fun _ _ m₀ m₁ => m₀.length == m₁.length)
       (keyGen := toyKeyGen) (encrypt := lengthOnlyEncrypt) (ε := fun _ _ => 0) hPKE
   obtain ⟨bC', _, _, c', d', hb', hc', hd', hkemSloppy⟩ :=
-    kemINDCPA_controlWithin_encryptKeyEncaps hSloppyPKE hlen
-  refine ⟨bC', c', d', hb', hc', hd', fun n B D hD => hkemSloppy n B D hD⟩
+    kemINDCPA_controlWithin_encryptKeyEncaps hlen
+  refine ⟨bC', c', d', hb', hc', hd', hkemSloppy hSloppyPKE⟩
+
+/-- Positive and negative quantifier-order witnesses for hoisted
+`kemINDCPA_controlWithin_encryptKeyEncaps` and `kemINDCPA_controlWithinUpTo_encryptKeyEncaps`:
+extracting `(bChoose, kGlue, sGlue, c, d)` once before choosing a threshold-capped error surface
+`ε_K` at `K := bChoose.tapes` (and `S := stepEnvelope bChoose.profile 2`) yields `< 1` concrete
+KEM-CPA bounds on `lengthOnlyEncrypt`, while `not_kemCPA_controlWithin_plainKeyEncrypt` rejects the
+same lifted error surface (`1 / 2 < 1 - 2 ^ (-2)`) on `plainKeyEncrypt`. -/
+example :
+    (∃ (bChoose : ControlProfile) (kGlue sGlue c d : ℕ),
+      let εK : ℕ → StageControlProfile → ℝ≥0 := fun n B =>
+        if B.choose.tapes ≤ bChoose.tapes then (2 ^ n : ℝ≥0)⁻¹ else 1
+      Game.IndistinguishableWithin
+        (fun D n => ProbComp.eval
+          (kemRealGame toyKeyGen (encryptKeyEncaps (fun n => 2 * n) lengthOnlyEncrypt) D n))
+        (fun D n => ProbComp.eval
+          (kemIdealGame (fun n => 2 * n) toyKeyGen
+            (encryptKeyEncaps (fun n => 2 * n) lengthOnlyEncrypt) D n))
+        WithinDistinguisherControl
+        (fun n B => εK n (kemFromPKEControlProfile bChoose kGlue sGlue c d B)) ∧
+      (∀ B : ControlProfile,
+        εK 1 (kemFromPKEControlProfile bChoose kGlue sGlue c d B) < 1) ∧
+      ¬ Game.IndistinguishableWithin
+        (fun D n => ProbComp.eval
+          (kemRealGame tagKeyGen (encryptKeyEncaps (fun n => 2 * n) plainKeyEncrypt) D n))
+        (fun D n => ProbComp.eval
+          (kemIdealGame (fun n => 2 * n) tagKeyGen
+            (encryptKeyEncaps (fun n => 2 * n) plainKeyEncrypt) D n))
+        WithinDistinguisherControl
+        (fun n B => εK n (kemFromPKEControlProfile bChoose kGlue sGlue c d B)) ∧
+      ¬ Game.IndistinguishableWithin
+        (fun A n => ProbComp.eval
+          (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) tagKeyGen plainKeyEncrypt A false n))
+        (fun A n => ProbComp.eval
+          (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) tagKeyGen plainKeyEncrypt A true n))
+        (WithinStageControl encBits) εK) ∧
+    (∃ (bChoose : ControlProfile) (kGlue sGlue c d : ℕ),
+      let εUp : ℕ → StageControlBudgets → ℝ≥0 := fun n B =>
+        if n = 1 ∧ B.choose.tapes ≤ bChoose.tapes ∧
+            B.choose.steps ≤ stepEnvelope bChoose.profile 2 then
+          (2 ^ 128 : ℝ≥0)⁻¹
+        else 1
+      Game.IndistinguishableWithin
+        (fun D n => ProbComp.eval
+          (kemRealGame toyKeyGen (encryptKeyEncaps (fun n => 2 * n) lengthOnlyEncrypt) D n))
+        (fun D n => ProbComp.eval
+          (kemIdealGame (fun n => 2 * n) toyKeyGen
+            (encryptKeyEncaps (fun n => 2 * n) lengthOnlyEncrypt) D n))
+        (fun n b D => WithinDistinguisherControlUpTo
+          (fun k => gluePoly c d (stepEnvelope bChoose.profile (2 * k))) n b D)
+        (fun n b => εUp n (kemFromPKEControlBudgets bChoose kGlue sGlue c d
+          (fun k => 2 * k) (fun _ s => s) b n)) ∧
+      ∀ b : StageControlBudget,
+        εUp 1 (kemFromPKEControlBudgets bChoose kGlue sGlue c d
+          (fun k => 2 * k) (fun _ s => s) b 1) < 1) := by
+  have hlen : ComputableInPolyTime (fun n => 2 * n) encUnary encUnary := by fun_prop
+  obtain ⟨bChoose, kGlue, sGlue, c, d, -, -, -, hconc⟩ :=
+    kemINDCPA_controlWithin_encryptKeyEncaps (keyLen := fun n => 2 * n) hlen
+  obtain ⟨bChoose', kGlue', sGlue', c', d', -, -, -, hup⟩ :=
+    kemINDCPA_controlWithinUpTo_encryptKeyEncaps (keyLen := fun n => 2 * n) hlen
+  obtain ⟨B₀, -, hnotPlain⟩ := not_kemCPA_controlWithin_plainKeyEncrypt (fun n => 2 * n) tagKeyGen
+  let εK : ℕ → StageControlProfile → ℝ≥0 := fun n B =>
+    if B.choose.tapes ≤ bChoose.tapes then (2 ^ n : ℝ≥0)⁻¹ else 1
+  let εUp : ℕ → StageControlBudgets → ℝ≥0 := fun n B =>
+    if n = 1 ∧ B.choose.tapes ≤ bChoose'.tapes ∧
+        B.choose.steps ≤ stepEnvelope bChoose'.profile 2 then
+      (2 ^ 128 : ℝ≥0)⁻¹
+    else 1
+  have hltPlain :
+      εK 1 (kemFromPKEControlProfile bChoose kGlue sGlue c d B₀) < 1 - (2 ^ (2 * 1) : ℝ≥0)⁻¹ := by
+    simp only [εK, kemFromPKEControlProfile, le_refl, ↓reduceIte]
+    refine NNReal.coe_lt_coe.mp ?_
+    rw [NNReal.coe_sub (NNReal.coe_le_coe.mp (by norm_num))]
+    norm_num
+  have hnotKem := hnotPlain (ε := fun n B =>
+    εK n (kemFromPKEControlProfile bChoose kGlue sGlue c d B)) (n := 1) hltPlain
+  have hPKE : Game.IndistinguishableWithin
+      (fun A n => ProbComp.eval
+        (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) toyKeyGen lengthOnlyEncrypt A false n))
+      (fun A n => ProbComp.eval
+        (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) toyKeyGen lengthOnlyEncrypt A true n))
+      (WithinStageControl encBits) εK := fun n _ A _ => by
+    dsimp only
+    rw [eval_gameOn_lengthOnly A n, Game.advantage_self]
+    exact bot_le
+  have hPKEup : Game.IndistinguishableWithin
+      (fun A n => ProbComp.eval
+        (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) toyKeyGen lengthOnlyEncrypt A false n))
+      (fun A n => ProbComp.eval
+        (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length) toyKeyGen lengthOnlyEncrypt A true n))
+      (WithinStageControlUpTo encBits (fun k => 2 * k) (fun _ s => s)) εUp := fun n _ A _ => by
+    dsimp only
+    rw [eval_gameOn_lengthOnly A n, Game.advantage_self]
+    exact bot_le
+  refine ⟨⟨bChoose, kGlue, sGlue, c, d, hconc hPKE, fun B => ?_, hnotKem,
+      fun hPKEPlain => hnotKem (hconc hPKEPlain)⟩,
+    ⟨bChoose', kGlue', sGlue', c', d', hup hPKEup, fun b => ?_⟩⟩
+  · simp only [kemFromPKEControlProfile, le_refl, ↓reduceIte]
+    norm_num
+  · simp only [kemFromPKEControlBudgets, kemFromPKEChooseBudget, mul_one, le_refl, and_self,
+      ↓reduceIte]
+    norm_num
 
 /-- Closed concrete `0`-query CPA and runtime-unbounded all-`q` (`q = 3`) CCA2 sharpness breaks
 at `n = 1` (`1 - 2⁻¹ = 1 / 2 > 1 / 4`, with `B` bound into `ε`) contrasted against the
@@ -1782,5 +1884,92 @@ example :
       (fun _ _ m => pure m) (fun _ _ c => some c) 1⟩
 
 end CslibFrontierTests.Crypto.KEMFromPKEConcrete
+
+end
+
+section
+
+namespace CslibFrontierTests.Crypto.StronglyUnpredictableConcrete
+
+open Cslib Cslib.Crypto Cslib.Crypto.Encryption Cslib.Probability
+open scoped NNReal ENNReal
+
+/-- Negative witness with empty `PK 0 = Fin 0`: despite `IsEmpty (Fin 0)`, `Option` abstention
+keeps the adversary type inhabited, `deterministicHitAttack` abstains with probability `0` at
+`n = 0` and hits with exact probability `1` at `n = 1`, refuting vacuous `ε = 0` `Game.SuccWithin`
+bounds for both `ciphertextHitGame` and `ciphertextCollisionGame` as well as asymptotic
+`StronglyUnpredictable`. -/
+example :
+    let encrypt : ∀ n, Fin n → Unit → ProbComp (Option Unit) := fun _ _ _ => pure (some ())
+    let pk1 : Fin 1 := ⟨0, by decide⟩
+    IsEmpty (Fin 0) ∧
+    Game.succProbability
+      (ciphertextHitGame encrypt (deterministicHitAttack 1 pk1 () ()) 0) = 0 ∧
+    Game.succProbability
+      (ciphertextHitGame encrypt (deterministicHitAttack 1 pk1 () ()) 1) = 1 ∧
+    Game.succProbability
+      (ciphertextCollisionGame encrypt (deterministicCollisionAttack 1 pk1 ()) 1) = 1 ∧
+    ¬ Game.SuccWithin (ciphertextHitGame encrypt) (fun _ (_ : Unit) _ => True) (fun _ _ => 0) ∧
+    ¬ Game.SuccWithin (ciphertextCollisionGame encrypt) (fun _ (_ : Unit) _ => True)
+      (fun _ _ => 0) ∧
+    ¬ StronglyUnpredictable encrypt := by
+  intro encrypt pk1
+  have hdet1 : ProbComp.eval (encrypt 1 pk1 ()) = PMF.pure (some ()) := ProbComp.eval_pure _
+  refine ⟨inferInstance, ?_,
+    succProbability_deterministicHitAttack encrypt 1 pk1 () () hdet1,
+    succProbability_deterministicCollisionAttack encrypt 1 pk1 () hdet1,
+    not_ciphertextHit_succWithin_of_deterministic
+      ⟨1, (), pk1, (), (), deterministicHitAttack 1 pk1 () (), hdet1,
+        by simp [deterministicHitAttack], trivial, zero_lt_one⟩,
+    not_ciphertextCollision_succWithin_of_deterministic
+      ⟨1, (), pk1, (), (), deterministicCollisionAttack 1 pk1 (), hdet1,
+        by simp [deterministicCollisionAttack], trivial, zero_lt_one⟩,
+    not_stronglyUnpredictable_of_frequently_pointMass
+      ((Filter.eventually_ge_atTop 1).frequently.mono fun n hn =>
+        ⟨⟨0, hn⟩, (), (), ProbComp.eval_pure _⟩)⟩
+  simp [ciphertextHitGame, deterministicHitAttack, Game.succProbability]
+
+/-- Positive witnesses for `StronglyUnpredictable.Concrete` with empty `PK 0 = Fin 0`:
+uniform `(n + 1)`-bit encryption satisfies concrete `Game.SuccWithin` hit and collision bounds
+(`1 / 4 < 1` at `n = 1`), recovers asymptotic `StronglyUnpredictable` via
+`stronglyUnpredictable_of_ciphertextHit_succWithin` (whose point-mass selector schedule uses
+`deterministicHitAttack` despite empty `PK 0`), and yields collision indistinguishability via
+`stronglyUnpredictable_indistinguishable_collision`. -/
+example :
+    let encrypt : ∀ n, Fin n → Unit → ProbComp (Option (BitString (n + 1))) :=
+      fun n _ _ => some <$> ProbComp.uniform (BitString (n + 1))
+    Game.SuccWithin (ciphertextHitGame encrypt) (fun _ (_ : Unit) _ => True)
+      (fun n _ => min 1 (1 / 2 ^ (n + 1))) ∧
+    Game.SuccWithin (ciphertextCollisionGame encrypt) (fun _ (_ : Unit) _ => True)
+      (fun n _ => min 1 (1 / 2 ^ (n + 1))) ∧
+    (min 1 ((1 : ℝ≥0) / 2 ^ (1 + 1)) < 1) ∧
+    StronglyUnpredictable encrypt ∧
+    Game.Indistinguishable (ciphertextCollisionGame encrypt) (fun _ _ => PMF.pure false)
+      (fun _ => True) := by
+  intro encrypt
+  have hbound : ∀ n, CiphertextHitBound (encrypt n) (1 / 2 ^ (n + 1)) := fun n =>
+    (ciphertextHitBound_map_some_iff (fun (_ : Fin n) (_ : Unit) =>
+      ProbComp.uniform (BitString (n + 1))) (1 / 2 ^ (n + 1))).mpr fun _ _ c => by
+      simp only [ProbComp.eval_uniform, PMF.uniformOfFintype_apply, Fintype.card_fun,
+        Fintype.card_bool, Fintype.card_fin]
+      rw [show ((2 ^ (n + 1) : ℕ) : ℝ≥0∞)⁻¹ = (((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞)) by
+        simp [ENNReal.coe_inv], ENNReal.toNNReal_coe]
+  have hhit := ciphertextHit_succWithin_of_bound (fun _ (_ : Unit) _ => True) hbound
+  have hcol := ciphertextCollision_succWithin_of_bound (fun _ (_ : Unit) _ => True) hbound
+  have hneg : Negligible fun n => min (1 : ℝ≥0) (1 / 2 ^ (n + 1)) :=
+    negligible_of_le (negligible_geometric (by norm_num : (1 / 2 : ℝ≥0) < 1)) fun n =>
+      (min_le_right _ _).trans <| by
+        rw [one_div_pow]
+        exact one_div_le_one_div_of_le (by positivity)
+          (pow_le_pow_right₀ one_le_two (Nat.le_succ n))
+  have hsu : StronglyUnpredictable encrypt :=
+    stronglyUnpredictable_of_ciphertextHit_succWithin hhit
+      ⟨fun _ => (), hneg,
+        fun n pk m c => ⟨deterministicHitAttack n pk m c, trivial, by
+          simp [deterministicHitAttack]⟩⟩
+  exact ⟨hhit, hcol, by norm_num, hsu,
+    stronglyUnpredictable_indistinguishable_collision hsu (fun _ => True)⟩
+
+end CslibFrontierTests.Crypto.StronglyUnpredictableConcrete
 
 end
