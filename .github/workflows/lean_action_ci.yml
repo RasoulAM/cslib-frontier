@@ -865,6 +865,7 @@ jobs:
       # `queue_pr.py --wait`. Candidates also go to the job summary and appear as notices; the step
       # never fails the job. See scripts/parallel_defs.py.
       - name: "Parallel-definition and duplicate-statement notices (advisory)"
+        id: parallel-defs-advisory
         if: github.event_name == 'pull_request'
         continue-on-error: true
         timeout-minutes: 10
@@ -874,6 +875,7 @@ jobs:
           SIG_FASTLANE_PRIVATE_CHANGES: ${{ steps.sig-fastlane-prep.outputs.has_private_changes == 'true' || steps.sig-fastlane-certify.outputs.has_private_changes == 'true' }}
         run: |
           SUMMARY_COPY="$RUNNER_TEMP/lean-advisory-notices.md"
+          SCAN_TIMEOUT_SEC="${PARALLEL_DEFS_TIMEOUT_SEC:-480}"
           if [ "${SIG_FASTLANE_CERTIFIED:-}" = "true" ] && [ "${SIG_FASTLANE_PRIVATE_CHANGES:-}" != "true" ]; then
             exit 0
           fi
@@ -896,20 +898,42 @@ jobs:
           fi
           if [ "${SIG_FASTLANE_CERTIFIED:-}" = "true" ]; then
             thms_status=0
-            python3 -B scripts/parallel_defs.py --theorems --base "$BASE" --github --no-build-check --summary-file "$SUMMARY_COPY" || thms_status=$?
+            timeout -k 30 "$SCAN_TIMEOUT_SEC" python3 -B scripts/parallel_defs.py --theorems --base "$BASE" --github --no-build-check --summary-file "$SUMMARY_COPY" || thms_status=$?
             if [ "$thms_status" -ne 0 ]; then
               status=$thms_status
-              record_incomplete "$(printf '\n**Incomplete advisory check:** `parallel_defs.py --theorems` exited with status %s.\n' "$thms_status")"
+              if [ "$thms_status" -eq 124 ] || [ "$thms_status" -eq 137 ]; then
+                record_incomplete "$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** `parallel_defs.py --theorems` exceeded its %ss time budget (exit %s); duplication scan did not finish.\n' "$SCAN_TIMEOUT_SEC" "$thms_status")"
+              else
+                record_incomplete "$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** `parallel_defs.py --theorems` exited with status %s.\n' "$thms_status")"
+              fi
             fi
           else
             both_status=0
-            python3 -B scripts/parallel_defs.py --both --base "$BASE" --github --no-build-check --summary-file "$SUMMARY_COPY" || both_status=$?
+            timeout -k 30 "$SCAN_TIMEOUT_SEC" python3 -B scripts/parallel_defs.py --both --base "$BASE" --github --no-build-check --summary-file "$SUMMARY_COPY" || both_status=$?
             if [ "$both_status" -ne 0 ]; then
               status=$both_status
-              record_incomplete "$(printf '\n**Incomplete advisory check:** `parallel_defs.py --both` exited with status %s.\n' "$both_status")"
+              if [ "$both_status" -eq 124 ] || [ "$both_status" -eq 137 ]; then
+                record_incomplete "$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** `parallel_defs.py --both` exceeded its %ss time budget (exit %s); duplication scan did not finish.\n' "$SCAN_TIMEOUT_SEC" "$both_status")"
+              else
+                record_incomplete "$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** `parallel_defs.py --both` exited with status %s.\n' "$both_status")"
+              fi
             fi
           fi
           exit "$status"
+      - name: "Record interrupted duplication advisory"
+        if: github.event_name == 'pull_request' && steps.parallel-defs-advisory.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          SUMMARY_COPY="$RUNNER_TEMP/lean-advisory-notices.md"
+          if ! grep -Fq "### Parallel-definition and duplicate-statement notices (incomplete)" "$SUMMARY_COPY" 2>/dev/null; then
+            msg=$(printf '\n### Parallel-definition and duplicate-statement notices (incomplete)\n\n**Incomplete advisory check:** the duplication scan step did not complete cleanly (timed out or interrupted before writing its report).\n')
+            printf '%s\n' "$msg" >> "$SUMMARY_COPY"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf '%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            printf '%s\n' "$msg"
+          fi
       # Advisory only: Lean-native tactic adoption and proof-hygiene checks on added or modified
       # lines in `CslibFrontier/`, appended to the same `lean-advisory-notices` artifact right
       # before upload. See scripts/frontier_lint.py and scripts/FrontierLint.lean.

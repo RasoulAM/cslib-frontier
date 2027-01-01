@@ -221,6 +221,8 @@ CI_ONLY = {
     "Save .lake/build to the Actions cache": "main pushes only; CI cache",
     "Parallel-definition and duplicate-statement notices (advisory)":
         "advisory; never fails the job. Run `scripts/parallel_defs.py [--theorems]` to see it",
+    "Record interrupted duplication advisory":
+        "pull requests only; records an explicit incomplete notice if the duplication scan step is killed externally",
     "Upload early Lean advisory notices":
         "pull requests only; uploads the advisory parallel/duplicate summary before tail checks",
     "PR description names (advisory)":

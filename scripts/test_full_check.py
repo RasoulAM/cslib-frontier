@@ -1457,18 +1457,27 @@ class AdvisoryNoticeTests(unittest.TestCase):
         lean_steps = job_steps(self.text, "lean-checks")
         names = [s.get("name") for s in lean_steps]
         parallel_idx = names.index("Parallel-definition and duplicate-statement notices (advisory)")
+        fallback_idx = names.index("Record interrupted duplication advisory")
         tactic_idx = names.index("Tactic adoption and hygiene notice (advisory)")
         pure_idx = names.index("Unused private and pure-lemma imports (advisory)")
         upload_idx = names.index("Upload early Lean advisory notices")
         self.assertGreater(parallel_idx, names.index("lake lint"))
-        self.assertEqual(tactic_idx, parallel_idx + 1)
+        self.assertEqual(fallback_idx, parallel_idx + 1)
+        self.assertEqual(tactic_idx, fallback_idx + 1)
         self.assertEqual(pure_idx, tactic_idx + 1)
         self.assertEqual(upload_idx, pure_idx + 1)
         self.assertLess(upload_idx, names.index("Post-build audits"))
         parallel_step = lean_steps[parallel_idx]
+        fallback_step = lean_steps[fallback_idx]
         tactic_step = lean_steps[tactic_idx]
         pure_step = lean_steps[pure_idx]
         upload_step = lean_steps[upload_idx]
+        self.assertEqual(parallel_step.get("id"), "parallel-defs-advisory")
+        self.assertEqual(
+            fallback_step.get("if"),
+            "github.event_name == 'pull_request' && steps.parallel-defs-advisory.outcome == 'failure'",
+        )
+        self.assertEqual(fallback_step.get("continue-on-error"), "true")
         for step in (parallel_step, tactic_step, pure_step):
             self.assertEqual(step.get("if"), "github.event_name == 'pull_request'")
             self.assertEqual(step.get("continue-on-error"), "true")
@@ -1484,6 +1493,8 @@ class AdvisoryNoticeTests(unittest.TestCase):
         lean_steps = job_steps(self.text, "lean-checks")
         script = next(s["run"] for s in lean_steps
                       if s.get("name") == "Parallel-definition and duplicate-statement notices (advisory)")
+        fallback_script = next(s["run"] for s in lean_steps
+                               if s.get("name") == "Record interrupted duplication advisory")
         with tempfile.TemporaryDirectory(prefix="advisory-step-") as tmp:
             tmp_path = Path(tmp)
             env_git = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
@@ -1503,21 +1514,40 @@ class AdvisoryNoticeTests(unittest.TestCase):
             (work / "scripts/ci").mkdir(parents=True)
             shutil.copy(REPO / "scripts/ci/comparison_base.sh", work / "scripts/ci")
 
-            def run_step(stub_body: str, recorded_base: str = base_sha) -> tuple[int, str, str, str]:
+            def run_step(
+                stub_body: str,
+                recorded_base: str = base_sha,
+                extra_env: dict[str, str] | None = None,
+                run_fallback_on_fail: bool = False,
+            ) -> tuple[int, str, str, str]:
                 (work / "scripts/parallel_defs.py").write_text(stub_body, encoding="utf-8")
                 runner_temp = tmp_path / "runner_temp"
                 shutil.rmtree(runner_temp, ignore_errors=True)
                 runner_temp.mkdir()
                 step_summary = tmp_path / "step_summary.md"
                 step_summary.write_text("", encoding="utf-8")
+                env = {
+                    **os.environ,
+                    "RUNNER_TEMP": str(runner_temp),
+                    "GITHUB_STEP_SUMMARY": str(step_summary),
+                    "GITHUB_EVENT_NAME": "pull_request",
+                    "RECORDED_BASE": recorded_base,
+                    **(extra_env or {}),
+                }
                 res = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
                     cwd=work,
-                    env={**os.environ, "RUNNER_TEMP": str(runner_temp),
-                         "GITHUB_STEP_SUMMARY": str(step_summary),
-                         "GITHUB_EVENT_NAME": "pull_request", "RECORDED_BASE": recorded_base},
+                    env=env,
                     capture_output=True, text=True,
                 )
+                if run_fallback_on_fail and res.returncode != 0:
+                    fb = subprocess.run(
+                        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", fallback_script],
+                        cwd=work,
+                        env=env,
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(fb.returncode, 0, fb.stderr)
                 artifact_md = (runner_temp / "lean-advisory-notices.md").read_text(encoding="utf-8")
                 return res.returncode, res.stdout, artifact_md, step_summary.read_text(encoding="utf-8")
 
@@ -1555,6 +1585,51 @@ class AdvisoryNoticeTests(unittest.TestCase):
             self.assertIn("**Incomplete advisory check:** `parallel_defs.py --both` exited with status 2.",
                           artifact_md)
             self.assertIn("**Incomplete advisory check:**", summary_md)
+
+            # 3. If the scanner exceeds the internal budget, `timeout` terminates it cleanly and
+            #    writes a single incomplete notice; the fallback step does not duplicate it.
+            if shutil.which("timeout") is not None:
+                slow_stub = "import time\ntime.sleep(5)\n"
+                rc, _, artifact_md, summary_md = run_step(
+                    slow_stub,
+                    extra_env={"PARALLEL_DEFS_TIMEOUT_SEC": "1"},
+                    run_fallback_on_fail=True,
+                )
+                self.assertIn(rc, (124, 137))
+                self.assertIn("exceeded its 1s time budget", artifact_md)
+                self.assertEqual(
+                    artifact_md.count("### Parallel-definition and duplicate-statement notices (incomplete)"),
+                    1,
+                )
+                self.assertEqual(
+                    summary_md.count("### Parallel-definition and duplicate-statement notices (incomplete)"),
+                    1,
+                )
+
+            # 4. If the step is killed externally before writing any marker, the fallback step
+            #    records an explicit incomplete notice in both the artifact and job summary.
+            killed_temp = tmp_path / "killed_temp"
+            killed_temp.mkdir()
+            (killed_temp / "lean-advisory-notices.md").write_text("", encoding="utf-8")
+            killed_summary = tmp_path / "killed_summary.md"
+            killed_summary.write_text("", encoding="utf-8")
+            fb = subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", fallback_script],
+                cwd=work,
+                env={
+                    **os.environ,
+                    "RUNNER_TEMP": str(killed_temp),
+                    "GITHUB_STEP_SUMMARY": str(killed_summary),
+                },
+                capture_output=True, text=True,
+            )
+            self.assertEqual(fb.returncode, 0, fb.stderr)
+            killed_artifact = (killed_temp / "lean-advisory-notices.md").read_text(encoding="utf-8")
+            killed_sum_text = killed_summary.read_text(encoding="utf-8")
+            self.assertIn("### Parallel-definition and duplicate-statement notices (incomplete)", killed_artifact)
+            self.assertIn("**Incomplete advisory check:**", killed_artifact)
+            self.assertIn("### Parallel-definition and duplicate-statement notices (incomplete)", killed_sum_text)
+            self.assertIn("**Incomplete advisory check:**", killed_sum_text)
 
             # A missing commit must leave both scans explicitly incomplete.
             subprocess.run(["git", "remote", "set-url", "origin", str(tmp_path / "missing.git")],
