@@ -52,6 +52,26 @@ class SiteShellTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def test_viewport_meta_keeps_user_zoom_available(self):
+        blocked = (
+            '<html><head><meta charset="UTF-8"/>'
+            '<meta name="viewport" content="height=device-height, width=device-width, '
+            'initial-scale=1, minimum-scale=1, maximum-scale=1"/>'
+            "<meta content='initial-scale=1' name='viewport'/>"
+            "<title>Guide</title></head><body></body></html>"
+        )
+        updated = site_shell.normalize_viewport_meta(blocked)
+        self.assertEqual(updated.count('name="viewport"'), 1)
+        self.assertIn(site_shell.VIEWPORT_META, updated)
+        self.assertNotIn("minimum-scale", updated)
+        self.assertNotIn("maximum-scale", updated)
+        self.assertEqual(site_shell.normalize_viewport_meta(updated), updated)
+
+        inserted = site_shell.normalize_viewport_meta(
+            "<html><head><title>Guide</title></head><body></body></html>",
+        )
+        self.assertIn(f"<head>{site_shell.VIEWPORT_META}<title>", inserted)
+
     def seed_minimal_repo_and_docs(self, *, include_maps: bool = True, include_playground: bool = True):
         sha = "7c6e4e4f6b551cf61d54bfb2d9222c161e7fe30e"
         # Minimal Lean modules matching check_docs.py's required flagship names + class inclusions
@@ -580,6 +600,9 @@ class SiteShellTests(unittest.TestCase):
         deep_guide = (self.docs / "guide/SQL-Query-Semantics/Evaluation/index.html").read_text()
         self.assertIn('data-csf-root="../"', deep_guide)
         self.assertIn('data-csf-surface="verso"', deep_guide)
+        self.assertIn(site_shell.VIEWPORT_META, deep_guide)
+        self.assertNotIn("minimum-scale", deep_guide)
+        self.assertNotIn("maximum-scale", deep_guide)
         self.assertNotIn("csf-topbar", (self.docs / "guide/find/index.html").read_text())
         self.assertNotIn("csf-topbar", (self.docs / "404.html").read_text())
 
