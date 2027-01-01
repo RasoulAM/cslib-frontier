@@ -73,6 +73,8 @@ words separately; here `exists_criticalFactorization` states the sharp hypothesi
   critical factorization (`[CrochemorePerrin1991]`, Theorem 3.1).
 * `Cslib.Combinatorics.Words.exists_criticalFactorization`: Critical Factorization Theorem
   (`[ChoffrutKarhumaki1997]`, Vol. 1, Chapter 6, §6.3, Theorem 6.2, p. 382).
+* `Cslib.Combinatorics.Words.exists_criticalFactorization_length_le_minPeriod`: a critical
+  factorization with `1 ≤ u.length ≤ w.minPeriod` (`[ChoffrutKarhumaki1997]`, Example 6.5).
 
 ## References
 
@@ -708,6 +710,33 @@ theorem exists_criticalFactorization [DecidableEq α] {w : List α} (hw : 2 ≤ 
     have hle := localPeriod_le_minPeriod (w.take 1) (w.drop 1)
     rw [List.take_append_drop, hp1] at hle
     have hpos := localPeriod_pos hne
+    omega
+
+/-- **Critical factorization with a short prefix** (`[ChoffrutKarhumaki1997]`, Vol. 1, Chapter 6,
+§6.3, Example 6.5, p. 381): every word `w` of length at least `2` has a critical factorization
+`w = u ++ v` with `1 ≤ u.length ≤ w.minPeriod`. The source assumes `|w| ≥ 3 p(w)` and argues via
+Lyndon words; here the claim follows from `exists_criticalFactorization`, splitting a unary word
+after its first letter. -/
+theorem exists_criticalFactorization_length_le_minPeriod [DecidableEq α] {w : List α}
+    (hw : 2 ≤ w.length) :
+    ∃ u v : List α, u ++ v = w ∧ u ≠ [] ∧ v ≠ [] ∧
+      localPeriod u v = minPeriod w ∧ u.length ≤ minPeriod w := by
+  obtain ⟨u, v, huv, hu, hv, hloc, hlt⟩ := exists_criticalFactorization hw
+  by_cases hgt : 1 < minPeriod w
+  · exact ⟨u, v, huv, hu, hv, hloc, (hlt hgt).le⟩
+  · have hp1 : minPeriod w = 1 := by
+      have := minPeriod_pos (List.ne_nil_of_length_pos (by omega : 0 < w.length))
+      omega
+    have hne : w.take 1 ++ w.drop 1 ≠ [] := by
+      rw [List.take_append_drop]
+      exact List.ne_nil_of_length_pos (by omega)
+    have hle := localPeriod_le_minPeriod (w.take 1) (w.drop 1)
+    have hpos := localPeriod_pos hne
+    rw [List.take_append_drop, hp1] at hle
+    refine ⟨w.take 1, w.drop 1, List.take_append_drop 1 w,
+      List.ne_nil_of_length_pos (by rw [List.length_take]; omega),
+      List.ne_nil_of_length_pos (by rw [List.length_drop]; omega), by omega, ?_⟩
+    rw [List.length_take, hp1]
     omega
 
 end CriticalFactorizationTheorem
