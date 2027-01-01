@@ -41,6 +41,8 @@ Exercises `CslibFrontier.Foundations.Data.Code.RothRuckenstein` via ordinary `mo
    instantiates `Lawful.rrRootsOfSamples_charTwo_of_span_eq_top` and
    `Lawful.eval_eq_zero_of_mem_rrRootsOfSamples`, and checks non-trivial (`< 1`) concrete
    `zmodBinOpsRRRootsCZ_none_le` failure-probability bounds for `p = 2` and `p = 7`.
+9. **Example 9.2 and Problem 9.8** of [R. M. Roth, *Introduction to Coding Theory*][Roth2006]: the
+   roots over `GF(19)`, and the candidates that the final check removes.
 -/
 
 set_option linter.privateModule false
@@ -613,5 +615,30 @@ example :
     hbound7, hlt10, lt_of_le_of_lt hbound7 hlt10⟩
 
 end RothRuckensteinCZTests
+
+/-! ### 9. Example 9.2 and Problem 9.8 of [Roth2006] -/
+
+section RothExample
+
+open Cslib.FieldOps
+
+/-- Example 9.2 and Problem 9.8(2): without the final check the procedure returns four polynomials
+of degree at most one. The last one is not a root. -/
+example :
+    let Q := [[4, 12, 5, 11, 8, 13], [14, 14, 9, 16, 8], [14, 13, 1], [2, 11, 1], [17]]
+    ((zmodBinOps 19).rrLevels (List.range 19) Q 2).map Prod.fst =
+        [[8, 8], [14, 16], [18, 14], [18, 15]] ∧
+      (zmodBinOps 19).rrRoots (List.range 19) Q 2 = [[8, 8], [14, 16], [18, 14]] := by
+  decide +kernel
+
+/-- Example 9.2 and Problem 9.8(3): for the second polynomial two of the four are roots. -/
+example :
+    let Q := [[8, 0, 12, 9, 8], [5, 14, 7, 15, 4], [12, 12, 15, 4], [9, 10, 14], [13, 1]]
+    ((zmodBinOps 19).rrLevels (List.range 19) Q 2).map Prod.fst =
+        [[8, 8], [10, 1], [13, 9], [18, 14]] ∧
+      (zmodBinOps 19).rrRoots (List.range 19) Q 2 = [[8, 8], [18, 14]] := by
+  decide +kernel
+
+end RothExample
 
 end CslibFrontierTests.Foundations.Data.Code.RothRuckenstein

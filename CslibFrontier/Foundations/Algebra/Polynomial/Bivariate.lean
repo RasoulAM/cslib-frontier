@@ -67,6 +67,8 @@ polynomials `(Polynomial (Polynomial R))`, independent of coding theory:
   `Polynomial.Bivariate.weightedDegree_X_sub_C`,
   `Polynomial.Bivariate.weightedDegree_le_of_X_sub_C_pow_mul`: additivity, divisibility
   monotonicity, and linear-factor laws for `(1, d)`-weighted degree.
+* `Cslib.ForMathlib.Polynomial.Bivariate.exists_natDegree_add_le_of_isRoot`: a bound for the
+  degree of a root in `R[X]` by the degrees of the coefficients of `Q`.
 * `Polynomial.Bivariate.eval_radical_primPart_eq_zero_iff`,
   `Polynomial.Bivariate.exists_eq_pow_mul_eval_ne_zero`,
   `Polynomial.Bivariate.exists_eq_C_mul_prod_irreducible`,
@@ -574,3 +576,39 @@ theorem exists_eq_C_mul_prod_irreducible {Q : F[X][Y]} (hQ : Q ≠ 0) :
 end FactorRefinement
 
 end Polynomial.Bivariate
+
+namespace Cslib.ForMathlib.Polynomial.Bivariate
+
+open _root_.Polynomial
+
+/-- Some lower coefficient of `Q` bounds the degree of a root `P` of `Q`. In quotients, the degree
+of `P` is at most the maximum over `t < natDegree Q` of
+`(deg (coeff t) - deg (leadingCoeff)) / (natDegree Q - t)`. -/
+theorem exists_natDegree_add_le_of_isRoot {R : Type*} [CommRing R] [NoZeroDivisors R]
+    {Q : R[X][Y]} (hQ : Q ≠ 0) {P : R[X]} (hP : Q.IsRoot P) (h0 : P ≠ 0) :
+    ∃ t < Q.natDegree, Q.coeff t ≠ 0 ∧
+      (Q.natDegree - t) * P.natDegree + Q.leadingCoeff.natDegree ≤ (Q.coeff t).natDegree := by
+  by_contra! h
+  have hc := leadingCoeff_ne_zero.mpr hQ
+  have hl : Q.leadingCoeff * P ^ Q.natDegree ≠ 0 := mul_ne_zero hc (pow_ne_zero _ h0)
+  have hs := hP.eq_zero
+  rw [eval_eq_sum_range, Finset.sum_range_succ] at hs
+  have hd : (∑ t ∈ Finset.range Q.natDegree, Q.coeff t * P ^ t).degree <
+      (Q.leadingCoeff * P ^ Q.natDegree).degree := by
+    refine (degree_sum_le _ _).trans_lt ((Finset.sup_lt_iff (bot_lt_iff_ne_bot.mpr
+      (degree_ne_bot.mpr hl))).mpr fun t ht => ?_)
+    rw [Finset.mem_range] at ht
+    by_cases hc' : Q.coeff t = 0
+    · rw [hc', zero_mul, degree_zero, bot_lt_iff_ne_bot]
+      exact degree_ne_bot.mpr hl
+    · rw [degree_eq_natDegree (mul_ne_zero hc' (pow_ne_zero _ h0)), degree_eq_natDegree hl,
+        natDegree_mul hc' (pow_ne_zero _ h0), natDegree_mul hc (pow_ne_zero _ h0), natDegree_pow,
+        natDegree_pow, Nat.cast_lt]
+      have := h t ht hc'
+      obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_lt ht
+      rw [hk] at this ⊢
+      rw [show t + k + 1 - t = k + 1 by omega] at this
+      nlinarith
+  exact hd.ne (by rw [eq_neg_of_add_eq_zero_left hs, degree_neg]; rfl)
+
+end Cslib.ForMathlib.Polynomial.Bivariate

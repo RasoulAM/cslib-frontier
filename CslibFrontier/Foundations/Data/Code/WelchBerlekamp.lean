@@ -49,10 +49,13 @@ all `n` positions and a locator of fixed degree.
 * `Cslib.Code.WelchBerlekamp.dvd_and_dvd_iff_dvd_nodal`: the common divisors of the minimal pair.
 * `Cslib.Code.WelchBerlekamp.error_eq_of_notMem`, `Cslib.Code.WelchBerlekamp.error_eq_of_mem`:
   the error values.
+* `Cslib.Code.WelchBerlekamp.interpolates_iff_exists_isFeasible`: the feasible pairs are the linear
+  interpolants of the list-1 decoder.
 
 ## References
 
-* [R. M. Roth, *Introduction to Coding Theory*][Roth2006], Problem 6.13, pp. 210–214.
+* [R. M. Roth, *Introduction to Coding Theory*][Roth2006], Problem 6.13, pp. 210–214,
+  and Problem 9.4, pp. 291–292.
 -/
 
 public section
@@ -145,6 +148,36 @@ private theorem nodalWeight_mul_eval (hα : Function.Injective α) {j : ι} (hj 
     eval_mul, eval_nodal_at_node hj, zero_mul, add_zero] at hw ⊢
   rw [mul_assoc]
   exact inv_mul_cancel₀ fun h0 => hw (by rw [h0, inv_zero])
+
+/-- [Roth2006], Problem 9.4, pp. 291–292, with its converse. For a word `z` that vanishes outside
+the check positions, the bivariate polynomials `Q₀(x) + z V(x)` that satisfy the interpolation and
+degree constraints of Section 9.3 come from the feasible pairs by `Q₀ = N * ∏ j ∈ sᶜ, (X - α j)`.
+The remark on the converse, p. 292, prints the two coefficients of `Q` in the opposite order.
+-/
+theorem interpolates_iff_exists_isFeasible (hα : Function.Injective α) {z : ι → F}
+    (hz : ∀ j ∉ s, z j = 0) {Q₀ : F[X]} :
+    (V ≠ 0 ∧ 2 * V.natDegree ≤ #s + 1 ∧ Q₀.degree < ((#s + 1) / 2 + #sᶜ : ℕ) ∧
+      ∀ j, Q₀.eval (α j) + z j * V.eval (α j) = 0) ↔
+    ∃ N, Q₀ = N * nodal sᶜ α ∧ IsFeasible α z s V N := by
+  constructor
+  · rintro ⟨h1, h2, h3, h4⟩
+    obtain ⟨N, rfl⟩ : nodal sᶜ α ∣ Q₀ := (nodal_dvd_iff_of_injOn hα.injOn).mpr fun j hj => by
+      simpa [hz j (mem_compl.mp hj)] using h4 j
+    refine ⟨N, mul_comm _ _, h1, h2, ?_, fun j hj => ?_⟩
+    · rw [degree_mul, degree_nodal, add_comm, Nat.cast_add] at h3
+      exact lt_of_add_lt_add_right h3
+    · have h := h4 j
+      rw [eval_mul] at h
+      linear_combination nodalWeight univ α j * (derivative (nodal s α)).eval (α j) * h -
+        N.eval (α j) * nodalWeight_mul_eval hα hj
+  · rintro ⟨N, rfl, h⟩
+    refine ⟨h.ne_zero, h.natDegree_le, ?_, fun j => ?_⟩
+    · rw [degree_mul, degree_nodal, Nat.cast_add]
+      exact WithBot.add_lt_add_right WithBot.coe_ne_bot h.degree_lt
+    · by_cases hj : j ∈ s
+      · rw [eval_mul, h.eval_eq j hj]
+        linear_combination -z j * V.eval (α j) * nodalWeight_mul_eval hα hj
+      · rw [eval_mul, eval_nodal_at_node (mem_compl.mpr hj), hz j hj]; ring
 
 variable [DecidableEq F]
 

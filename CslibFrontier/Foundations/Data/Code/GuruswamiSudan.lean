@@ -268,16 +268,25 @@ private theorem shiftCoeff_bivariateOf (α w : ι → F) (mult : ι → ℕ)
 
 variable [Fintype ι]
 
+/-- With more monomials in `M` than multiplicity conditions, some nonzero polynomial with its
+monomials in `M` satisfies all the conditions. -/
+theorem exists_bivariateOf_vanishesToOrder (α w : ι → F) (mult : ι → ℕ) (M : Finset (ℕ × ℕ))
+    (hn : ∑ i : ι, mult i * (mult i + 1) / 2 < #M) :
+    ∃ c, Sudan.bivariateOf M c ≠ 0 ∧
+      ∀ i, VanishesToOrder (mult i) (α i) (w i) (Sudan.bivariateOf M c) := by
+  obtain ⟨c, h0, hc⟩ := Sudan.exists_bivariateOf_eq_zero M (shiftEntry α w mult)
+    (by simpa [Fintype.card_sigma, card_multPairs] using hn)
+  exact ⟨c, h0, fun i r s hrs => (shiftCoeff_bivariateOf α w mult M c
+    ⟨i, ⟨(r, s), mem_multPairs.2 hrs⟩⟩).trans (hc _)⟩
+
 /-- **Existence of a weighted-multiplicity interpolant.** Whenever the number of monomials of
 `(1, d)`-weighted degree at most `D` exceeds `∑ i, mult i * (mult i + 1) / 2`, every received word
 has a nonzero weighted-multiplicity interpolant. -/
 theorem exists_isWeightedInterpolant (α w : ι → F)
     (hn : ∑ i : ι, mult i * (mult i + 1) / 2 < #(Sudan.monomials d D)) :
     ∃ Q, IsWeightedInterpolant α w mult d D Q := by
-  obtain ⟨Q, h0, hwd, hvan⟩ := Sudan.exists_weightedDegreeLE_eq_zero
-    (shiftEntry α w mult) (shiftCoeff α w mult) (shiftCoeff_bivariateOf α w mult)
-    (by simpa [Fintype.card_sigma, card_multPairs] using hn)
-  exact ⟨Q, h0, hwd, fun i r s hrs => hvan ⟨i, ⟨(r, s), mem_multPairs.2 hrs⟩⟩⟩
+  obtain ⟨c, h0, hc⟩ := exists_bivariateOf_vanishesToOrder α w mult _ hn
+  exact ⟨_, h0, Sudan.weightedDegreeLE_bivariateOf Subset.rfl c, hc⟩
 
 /-- Existence of a weighted-multiplicity interpolant of least `Y`-degree (valid for all `d`,
 including `d = 0`). -/

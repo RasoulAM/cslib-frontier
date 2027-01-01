@@ -38,7 +38,7 @@ open Finset
 
 /-- The refined Johnson function [Roth2006], Problem 4.27, pp. 129–131,
 for code size `M`, alphabet size `q`, and relative radius `θ`. -/
-noncomputable def refinedJohnsonBound (M q : ℕ) (θ : ℝ) : ℝ :=
+@[expose] noncomputable def refinedJohnsonBound (M q : ℕ) (θ : ℝ) : ℝ :=
   let x := (M : ℝ) * θ
   let ρ : ℝ := (⌈x⌉ : ℤ)
   let σ : ℝ := (⌈x / ((q : ℝ) - 1)⌉ : ℤ)
@@ -47,7 +47,10 @@ noncomputable def refinedJohnsonBound (M q : ℕ) (θ : ℝ) : ℝ :=
 
 variable {ι A : Type*} [Fintype ι] [Fintype A] [DecidableEq A]
 
-private theorem sum_pair_hammingDist_le_affine
+/-- Summing over the coordinates the integrality bounds `(N - ρ) * (N - ρ + 1) ≥ 0` for the number
+`N` of words of `C` that differ from `w`, and their analogues with `σ` for the other symbols,
+bounds the distances within `C` by the distances to `w`, for all integers `ρ` and `σ`. -/
+theorem sum_pair_hammingDist_le_affine
     (C : Finset (ι → A)) (w : ι → A) (ρ σ : ℤ) :
     (∑ x ∈ C, ∑ y ∈ C, (hammingDist x y : ℝ)) ≤
       2 * ((C.card : ℝ) - ρ - σ + 1) * (∑ x ∈ C, (hammingDist x w : ℝ)) +
@@ -277,7 +280,9 @@ theorem concaveOn_refinedJohnsonBound {M q : ℕ} (hM : 1 < M) (hq : 1 < q) :
   rw [← mul_div_assoc, ← mul_div_assoc, ← add_div, div_le_div_iff_of_pos_right hden]
   nlinarith only [h, mul_le_mul_of_nonneg_left h' (sub_nonneg.mpr hq'.le)]
 
-private noncomputable def johnsonAffine (M q r s : ℕ) (θ : ℝ) : ℝ :=
+/-- The affine function `J_{r,s}(M, θ, q)` of [Roth2006], Problem 9.9, p. 293. The refined Johnson
+function is the one with `r = ⌈M * θ⌉` and `s = ⌈M * θ / (q - 1)⌉`. -/
+@[expose] noncomputable def johnsonAffine (M q r s : ℕ) (θ : ℝ) : ℝ :=
   (((M : ℝ) - r - s + 1) * ((M : ℝ) * θ) +
     (r : ℝ) * ((r : ℝ) - 1) / 2 + ((q : ℝ) - 1) * s * ((s : ℝ) - 1) / 2) /
     ((M : ℝ) * ((M : ℝ) - 1) / 2)
@@ -363,40 +368,42 @@ theorem refinedJohnsonBound_sub_of_mem_cell {M q r : ℕ} (hM : 1 < M) (hq : 1 <
     Int.cast_natCast]
   ring
 
-private theorem affine_le_sum_hinge {r M : ℕ} (hr : r ≤ M) (x : ℝ) :
-    (r : ℝ) * x - (r : ℝ) * ((r : ℝ) - 1) / 2 ≤ ∑ j ∈ range M, max 0 (x - j) := by
-  have hsum := sum_range_natCast_mul_two r
-  calc
-    _ = ∑ j ∈ range r, (x - j : ℝ) := by
-      rw [sum_sub_distrib, sum_const, card_range, nsmul_eq_mul]
-      linarith
-    _ ≤ ∑ j ∈ range r, max 0 (x - j) := sum_le_sum fun _ _ => le_max_right _ _
-    _ ≤ _ := sum_le_sum_of_subset_of_nonneg (range_mono hr) fun _ _ _ => le_max_left _ _
+private theorem ceil_affine_le (x : ℝ) (r : ℕ) :
+    (⌈x⌉ : ℝ) * (⌈x⌉ - 1) / 2 - ⌈x⌉ * x ≤ r * (r - 1) / 2 - r * x := by
+  have h1 := Int.le_ceil x
+  have h2 := Int.ceil_lt_add_one x
+  rcases lt_trichotomy (r : ℤ) ⌈x⌉ with h | h | h
+  · have h' : (r : ℝ) + 1 ≤ ⌈x⌉ := by exact_mod_cast h
+    nlinarith
+  · rw [← h, Int.cast_natCast]
+  · have h' : (⌈x⌉ : ℝ) + 1 ≤ r := by exact_mod_cast h
+    nlinarith
 
-private theorem refinedJohnsonBound_le_johnsonAffine {M q r s : ℕ} (hM : 1 < M)
-    (hq : 1 < q) (hr : r ≤ M) (hs : s ≤ M) {θ : ℝ} (hθ : θ ∈ Icc (0 : ℝ) 1) :
-    refinedJohnsonBound M q θ ≤ johnsonAffine M q r s θ := by
-  have hM' : (1 : ℝ) < M := by exact_mod_cast hM
-  have hq' : (1 : ℝ) < q := by exact_mod_cast hq
-  have hdM : 0 < (M : ℝ) * ((M : ℝ) - 1) / 2 := by positivity
-  have hdq : 0 < (q : ℝ) - 1 := sub_pos.mpr hq'
-  rw [refinedJohnsonBound_eq_hinges hq hθ]
-  unfold johnsonAffine
-  rw [div_le_div_iff_of_pos_right hdM]
-  have hx := affine_le_sum_hinge hr ((M : ℝ) * θ)
-  have hy := affine_le_sum_hinge hs ((M : ℝ) * θ / ((q : ℝ) - 1))
-  have heq : ((q : ℝ) - 1) * ((M : ℝ) * θ / ((q : ℝ) - 1)) = (M : ℝ) * θ := by
-    field_simp
-  have hh := mul_le_mul_of_nonneg_left hy hdq.le
-  have heqs := congrArg (fun z => (s : ℝ) * z) heq
-  nlinarith only [hx, hh, heqs]
+/-- The refined Johnson function is a lower bound of every `johnsonAffine M q r s`, [Roth2006],
+Problem 9.9(2), p. 294. -/
+theorem refinedJohnsonBound_le_johnsonAffine {M q : ℕ} (hq : 1 < q) (r s : ℕ)
+    (θ : ℝ) : refinedJohnsonBound M q θ ≤ johnsonAffine M q r s θ := by
+  have hq' : (0 : ℝ) < q - 1 := sub_pos.mpr (by exact_mod_cast hq)
+  have h1 := ceil_affine_le (M * θ) r
+  have h2 := mul_le_mul_of_nonneg_left (ceil_affine_le (M * θ / (q - 1)) s) hq'.le
+  have e (a : ℝ) : (q - 1 : ℝ) * (a * (a - 1) / 2 - a * (M * θ / (q - 1))) =
+      (q - 1) * a * (a - 1) / 2 - a * (M * θ) := by field_simp
+  rw [e, e] at h2
+  simp only [refinedJohnsonBound, johnsonAffine]
+  refine div_le_div_of_nonneg_right (by linarith) ?_
+  rcases Nat.eq_zero_or_pos M with rfl | hM
+  · simp
+  · have : (1 : ℝ) ≤ M := by exact_mod_cast hM
+    exact div_nonneg (mul_nonneg (by linarith) (by linarith)) (by norm_num)
 
-private theorem refinedJohnsonBound_eq_johnsonAffine_ceil {M q : ℕ} (hq : 1 < q)
-    {θ : ℝ} (hθ : θ ∈ Icc (0 : ℝ) 1) :
+/-- The refined Johnson function is the `johnsonAffine` whose indices are the two ceilings of its
+definition. -/
+theorem refinedJohnsonBound_eq_johnsonAffine_ceil {M q : ℕ} (hq : 1 < q)
+    {θ : ℝ} (hθ : 0 ≤ θ) :
     refinedJohnsonBound M q θ =
       johnsonAffine M q ⌈(M : ℝ) * θ⌉₊ ⌈(M : ℝ) * θ / ((q : ℝ) - 1)⌉₊ θ := by
   have hq' : (1 : ℝ) < q := by exact_mod_cast hq
-  have hx : 0 ≤ (M : ℝ) * θ := mul_nonneg (Nat.cast_nonneg _) hθ.1
+  have hx : 0 ≤ (M : ℝ) * θ := mul_nonneg (Nat.cast_nonneg _) hθ
   have hy : 0 ≤ (M : ℝ) * θ / ((q : ℝ) - 1) := div_nonneg hx (sub_nonneg.mpr hq'.le)
   unfold refinedJohnsonBound johnsonAffine
   dsimp only
@@ -413,6 +420,23 @@ private theorem refinedJohnsonCeil_le {M q : ℕ} (hq : 1 < q) {θ : ℝ}
   exact ⟨Nat.ceil_le.mpr hx, Nat.ceil_le.mpr
     ((div_le_iff₀ (by linarith : 0 < (q : ℝ) - 1)).mpr
       (hx.trans (le_mul_of_one_le_right hM (by linarith))))⟩
+
+/-- If `M * θ ≤ M - c` for some `c` with `c ≤ M ≤ c * q`, then the two ceilings of the refined
+Johnson function add up to at most `M`. With `c = ⌈M / q⌉` this is the range up to the plateau. -/
+theorem ceil_mul_add_ceil_mul_div_le {M q c : ℕ} (hcM : c ≤ M) (hc : M ≤ c * q) {θ : ℝ}
+    (hθ : (M : ℝ) * θ ≤ M - c) :
+    ⌈(M : ℝ) * θ⌉₊ + ⌈(M : ℝ) * θ / ((q : ℝ) - 1)⌉₊ ≤ M := by
+  have hr : ⌈(M : ℝ) * θ⌉₊ ≤ M - c := Nat.ceil_le.mpr (by rwa [Nat.cast_sub hcM])
+  have hs : ⌈(M : ℝ) * θ / ((q : ℝ) - 1)⌉₊ ≤ c := by
+    rcases le_or_gt q 1 with hq | hq
+    · obtain rfl | rfl : q = 0 ∨ q = 1 := by omega
+      · obtain rfl : M = 0 := by omega
+        simp
+      · simp
+    refine Nat.ceil_le.mpr ((div_le_iff₀ (sub_pos.mpr (by exact_mod_cast hq))).mpr ?_)
+    have : (M : ℝ) ≤ c * q := by exact_mod_cast hc
+    linarith
+  omega
 
 /-- The refined Johnson function is strictly increasing below the left endpoint
 of the plateau specified in Roth's Problem 4.27(4). -/
@@ -434,24 +458,17 @@ theorem strictMonoOn_refinedJohnsonBound {M q : ℕ} (hM : 1 < M) (hq : 1 < q) :
   have hcM : c ≤ M := by
     apply (Nat.cast_le (α := ℝ)).mp
     linarith [mul_nonneg hM0.le hy.1.le]
-  have hr : r ≤ M - c := Nat.ceil_le.mpr (by rw [Nat.cast_sub hcM]; exact hMθ.le)
-  have hs : s ≤ c := by
-    apply Nat.ceil_le.mpr
-    apply (div_le_iff₀ (sub_pos.mpr hq')).2
-    have h := (div_le_iff₀ hq0).mp (Nat.le_ceil ((M : ℝ) / q))
-    linarith
-  have hx' : x ∈ Icc (0 : ℝ) 1 :=
-    ⟨hx.1.le, hx.2.le.trans (sub_le_self _ (by positivity))⟩
+  have hrsM : r + s ≤ M := ceil_mul_add_ceil_mul_div_le hcM
+    (by exact_mod_cast (div_le_iff₀ hq0).mp (Nat.le_ceil ((M : ℝ) / q))) hMθ.le
   have hy' : y ∈ Icc (0 : ℝ) 1 :=
     ⟨hy.1.le, hy.2.le.trans (sub_le_self _ (by positivity))⟩
-  rw [refinedJohnsonBound_eq_johnsonAffine_ceil hq hy']
+  rw [refinedJohnsonBound_eq_johnsonAffine_ceil hq hy.1.le]
   change _ < johnsonAffine M q r s y
-  refine (refinedJohnsonBound_le_johnsonAffine (r := r) (s := s) hM hq
-    (by omega) (by omega) hx').trans_lt ?_
+  refine (refinedJohnsonBound_le_johnsonAffine hq r s x).trans_lt ?_
   apply sub_pos.mp
   rw [johnsonAffine_sub hM]
   have hrs : (r : ℝ) + s ≤ M := by
-    exact_mod_cast (by omega : r + s ≤ M)
+    exact_mod_cast hrsM
   apply mul_pos _ (sub_pos.mpr hxy)
   apply mul_pos (by norm_num)
   exact sub_pos.mpr ((div_lt_one (sub_pos.mpr hM')).mpr (by linarith))
@@ -486,10 +503,8 @@ theorem strictAntiOn_refinedJohnsonBound {M q : ℕ} (hM : 1 < M) (hq : 1 < q) :
     linarith
   have hx' : x ∈ Icc (0 : ℝ) 1 :=
     ⟨(sub_nonneg.mpr ((div_le_one hM0).mpr hfM)).trans hx.1.le, hx.2.le⟩
-  have hy' : y ∈ Icc (0 : ℝ) 1 := ⟨hx'.1.trans hxy.le, hy.2.le⟩
-  obtain ⟨hrM, hsM⟩ := refinedJohnsonCeil_le hq hx'.2
-  rw [refinedJohnsonBound_eq_johnsonAffine_ceil hq hx']
-  refine (refinedJohnsonBound_le_johnsonAffine hM hq hrM hsM hy').trans_lt ?_
+  rw [refinedJohnsonBound_eq_johnsonAffine_ceil hq hx'.1]
+  refine (refinedJohnsonBound_le_johnsonAffine hq r s y).trans_lt ?_
   apply sub_neg.mp
   rw [johnsonAffine_sub hM]
   have hrs : (M : ℝ) + 2 ≤ (r : ℝ) + s := by
@@ -640,7 +655,7 @@ theorem refinedJohnsonBound_maximum {M q : ℕ} (hM : 1 < M) (hq : 1 < q) :
     ring
   refine ⟨hθ, heq.trans (hflat θ), fun x hx => ?_⟩
   rw [heq, hflat θ]
-  exact (refinedJohnsonBound_le_johnsonAffine hM hq hsM hrM hx).trans_eq (hflat x)
+  exact (refinedJohnsonBound_le_johnsonAffine hq _ _ x).trans_eq (hflat x)
 
 section Attainment
 
@@ -735,7 +750,7 @@ theorem exists_equidistant_code_attaining_refinedJohnson {M : ℕ} (hM : 1 < M)
     2 * ((M : ℝ) - ρ - σ + 1) * z + ((ρ : ℝ) * (ρ - 1) + (Q : ℝ) * σ * (σ - 1))
   have hfJ : f x = D * refinedJohnsonBound M q (θ : ℝ) := by
     rw [refinedJohnsonBound_eq_johnsonAffine_ceil (by omega : 1 < q)
-      ⟨by exact_mod_cast hθ.le, hθ_le⟩, ← hQ]
+      (by exact_mod_cast hθ.le), ← hQ]
     dsimp only [johnsonAffine, f, D, ρ, σ, x]
     rw [← hQ]
     field_simp [show (M : ℝ) ≠ 0 by positivity, show (M : ℝ) - 1 ≠ 0 by linarith only [hM₂]]
