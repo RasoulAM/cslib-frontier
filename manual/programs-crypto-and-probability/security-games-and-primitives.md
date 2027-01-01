@@ -2900,7 +2900,17 @@ whose ciphertexts fit, which is `δ`-correct with `δ` and `2^{-msgLen}` negligi
 `romCpaReductionWord A` through `isPPT_romCpaReductionWord` and bounds the rest with the concrete
 per-instance bound `Scheme.indCcaRomAdvantage_le`. `FO^⊥` has no word-level theorem yet.
 
-ML-KEM ([fips203][fips203]) lives in
+For ML-KEM on the wire, use `boundedMLKEMByteComponentKEM 840 h` from
+[`MLKEMAdapter.lean`](../../CslibFrontier/Crypto/Protocols/KEM/HybridCombiner/Concrete/MLKEMAdapter.lean)
+with the standard parameter proof `h`. The P-256, X25519 and P-384 hybrid profiles can pass
+this component to `cgByteKEM`. Each matrix entry gets at least 840 SHAKE128 bytes under the
+bounded implementation rule in [FIPS 203][fips203], Appendix B. The checked sampler takes
+the first 256 accepted coefficients of each entry. A smaller budget or a short entry yields
+`none` for the whole operation, including compact-key decapsulation. The model discards partial
+results without asserting physical erasure. The generic component proofs take a total matrix
+map and establish no bound on rejection sampling.
+
+The coefficient-level ML-KEM model ([fips203][fips203]) lives in
 [`MLKEM/KPKE.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Computational/SIS/MLKEM/KPKE.lean),
 [`MLKEM/Security.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Computational/SIS/MLKEM/Security.lean) and
 [`KEM/MLKEM.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Protocols/KEM/MLKEM.lean). K-PKE reuses

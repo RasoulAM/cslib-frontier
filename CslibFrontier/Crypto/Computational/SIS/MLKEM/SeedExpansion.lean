@@ -30,6 +30,7 @@ unbounded rejection loop, or establish uniformity of SHAKE-derived coefficients.
 * `Cslib.Crypto.MLKEM.NoiseWidth`, `prfInput`, `prf`: the FIPS 203 SHAKE256 PRF boundary.
 * `Cslib.Crypto.MLKEM.sampleNTTCandidates`, `sampleNTTChunk`, `sampleNTTPrefix`: the finite
   three-byte rejection parser from Algorithm 7.
+* `Cslib.Crypto.MLKEM.sampleNTTChecked`: complete output or uniform failure on a finite stream.
 
 ## Main results
 
@@ -123,6 +124,18 @@ An incomplete final block is ignored. This is a finite parser, not the standard'
 def sampleNTTPrefix : List Byte → List ℕ
   | c0 :: c1 :: c2 :: rest => sampleNTTChunk c0 c1 c2 ++ sampleNTTPrefix rest
   | _ => []
+
+/-- The output of FIPS 203 Algorithm 7 on a supplied finite stream. Return only the first
+256 accepted candidates, discarding the partial output on exhaustion. The matrix sampler
+separately enforces the Appendix B lower bound on its SHAKE128 byte budget. -/
+def sampleNTTChecked (stream : List Byte) : Option (List ℕ) :=
+  let xs := sampleNTTPrefix stream
+  if 256 ≤ xs.length then some (xs.take 256) else none
+
+/-- A finite parse succeeds precisely when all 256 output slots can be filled. -/
+@[simp] theorem sampleNTTChecked_isSome_iff (stream : List Byte) :
+    (sampleNTTChecked stream).isSome ↔ 256 ≤ (sampleNTTPrefix stream).length := by
+  simp [sampleNTTChecked]
 
 /-- Expand and parse a finite number of SHAKE128 bytes for one matrix entry. -/
 def matrixAcceptedPrefix (rho : Seed32) (row column : Byte) (outputBytes : ℕ) : List ℕ :=

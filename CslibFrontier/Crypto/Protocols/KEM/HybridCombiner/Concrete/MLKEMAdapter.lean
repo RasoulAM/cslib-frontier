@@ -48,14 +48,14 @@ definitions:
   `mlkemKeyGenInternal` applies `nttPoly` (FIPS 203 Algorithm 9) to `pk.2` before `ByteEncode_12`,
   `mlkemEncapsInternal` and `mlkemEncaps` apply `invNttPoly` (Algorithm 10) after `ByteDecode_12`
   via `encapsKeyToPublicKey`, and `matrixFromSeedPrefix` applies `invNttPoly` to each `SampleNTT`
-  output `Â[i, j]`. Because `ntt` is a ring isomorphism `R_q ≃ T_q` (`ntt_negacyclicMul`), wire
-  encapsulation keys, hashes, ciphertexts, and shared secrets match FIPS 203 Algorithms 7, 9-10,
-  13-14, and 16-21.
+  output `Â[i, j]`. The domain conversions use the ring isomorphism `R_q ≃ T_q`
+  (`ntt_negacyclicMul`).
 * Consistent with `CslibFrontier.Crypto.Computational.SIS.MLKEM.SeedExpansion`,
   `MLKEMByteOracles` accepts an explicit coefficient-domain matrix-expansion map
   `expandMatrix : Seed32 → Matrix …` (modeling `NTT⁻¹(SampleNTT(ρ))`); `matrixFromSeedPrefix`
-  supplies an executable finite-prefix truncation of FIPS 203 Algorithm 7 (`SampleNTT`) followed by
-  `invNttPoly` without claiming an unbounded rejection loop terminates.
+  is a total model that pads incomplete entries with zeros. Its generic correctness results
+  assume a total expansion function. For a finite budget use `boundedMLKEMByteComponentKEM`,
+  which checks every entry via `matrixFromSeedPrefixChecked` and propagates exhaustion as `none`.
 * Real ML-KEM has nonzero decryption-failure probability `δ > 0`; accordingly, we do not claim
   unconditional zero-failure `ComponentKEM.Correct` for arbitrary noise. Instead, we prove
   unconditional `ComponentKEM.ByteWellFormed`, unconditional `DeriveKeyPairDistEq`, explicit
@@ -76,6 +76,9 @@ definitions:
   `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.matrixFromSeedPrefix`,
   `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.fipsMLKEMByteOracles`: byte-level FIPS 203
   hash, PRF, CBD, and matrix-expansion bundle.
+* `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.matrixFromSeedPrefixChecked`,
+  `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.boundedMLKEMByteComponentKEM`:
+  Appendix B bounded expansion and byte operations.
 * `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.encapsKeyToPublicKey`,
   `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.mlkemKeyGenInternal`,
   `Cslib.Crypto.Protocols.KEM.HybridCombiner.Concrete.mlkemDeriveKeyPair`,
@@ -114,7 +117,7 @@ definitions:
 ## References
 
 * [NIST, *Module-Lattice-Based Key-Encapsulation Mechanism Standard*][NISTFIPS203], Sections 4–8
-  (Algorithms 13–21, Equation (7.1), Table 3).
+  (Algorithms 7 and 13–21, Equation (7.1), Table 3) and Appendix B, Table 4.
 * [D. Connolly, R. Barnes, *Concrete Hybrid PQ/T Key Encapsulation
   Mechanisms*][ConnollyBarnes2026], Section 3.2.1 (`ML-KEM-768` and `ML-KEM-1024`).
 -/
@@ -237,6 +240,10 @@ private def cbdPolyFromPRF (P : Params) (eta : NoiseWidth) (seed : Seed32) (coun
   let residues := cbdResidues P.n P.q eta.val (Keccak.bytesToBitsLE (prf eta seed counter))
   fun i => (residues.getD i.val 0 : ZMod P.q)
 
+/-- Standard matrix indices fit the one-byte row and column fields of FIPS 203 Algorithm 13. -/
+@[expose] def matrixIndexByte {P : Params} (h : P.IsStandard) (i : Fin P.k) : Byte :=
+  ⟨i.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans i.isLt (by decide)⟩
+
 /-- Finite-prefix `SampleNTT` matrix expansion reading `bufBytes` SHAKE128 bytes per entry via
 `SeedExpansion.matrixAcceptedPrefix` (zero-padding if a finite prefix yields fewer than `P.n`
 accepted coefficients) and applying `invNttPoly` (FIPS 203 Algorithm 10) so the resulting matrix
@@ -244,14 +251,13 @@ accepted coefficients) and applying `invNttPoly` (FIPS 203 Algorithm 10) so the 
 @[expose] def matrixFromSeedPrefix (bufBytes : ℕ) (P : Params) (h : P.IsStandard) (rho : Seed32) :
     Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q) :=
   fun i j =>
-    let row : Byte :=
-      ⟨i.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans i.isLt (by decide)⟩
-    let col : Byte :=
-      ⟨j.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans j.isLt (by decide)⟩
+    let row := matrixIndexByte h i
+    let col := matrixIndexByte h j
     invNttPoly h fun coeff =>
       ((matrixAcceptedPrefix rho row col bufBytes).getD coeff.val 0 : ZMod P.q)
 
-private theorem matrixXofInput_toList (rho : Seed32) (row col : Byte) :
+/-- The SHAKE128 input uses column followed by row ([NISTFIPS203], Algorithm 13). -/
+theorem matrixXofInput_toList (rho : Seed32) (row col : Byte) :
     (matrixXofInput rho row col).toList = rho.toList ++ [col, row] := by
   refine (List.ofFn_fin_append rho _).trans (congrArg (rho.toList ++ ·) ?_)
   simp only [List.ofFn_succ, List.ofFn_zero, Fin.val_zero, Fin.val_succ, Nat.zero_add,
@@ -263,15 +269,53 @@ of `matrixFromSeedPrefix bufBytes P h rho` equals the zero-padded `sampleNTTPref
 row byte `i`. -/
 theorem nttPoly_matrixFromSeedPrefix (bufBytes : ℕ) (P : Params) (h : P.IsStandard)
     (rho : Seed32) (i j : Fin P.k) (coeff : Fin P.n) :
-    let row : Byte :=
-      ⟨i.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans i.isLt (by decide)⟩
-    let col : Byte :=
-      ⟨j.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans j.isLt (by decide)⟩
+    let row := matrixIndexByte h i
+    let col := matrixIndexByte h j
     nttPoly h (matrixFromSeedPrefix bufBytes P h rho i j) coeff =
       ((sampleNTTPrefix (Keccak.shake128 (rho.toList ++ [col, row]) bufBytes)).getD
         coeff.val 0 : ZMod P.q) := by
   simp only [matrixFromSeedPrefix, nttPoly_invNttPoly, matrixAcceptedPrefix, matrixXofBytes,
     matrixXofInput_toList]
+
+/-- Bounded matrix expansion ([NISTFIPS203], Algorithm 7 and Appendix B, Table 4).
+A budget below 280 three-byte blocks, or exhaustion of any entry, returns `none` for the
+whole operation. This models discarding all partial values. It makes no claim about physical
+memory erasure. -/
+@[expose] def matrixFromSeedPrefixChecked (bufBytes : ℕ) {P : Params} (h : P.IsStandard)
+    (rho : Seed32) : Option (Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q)) :=
+  if 840 ≤ bufBytes ∧ ∀ i j : Fin P.k,
+      (sampleNTTChecked (matrixXofBytes rho (matrixIndexByte h i)
+        (matrixIndexByte h j) bufBytes)).isSome then
+    some (matrixFromSeedPrefix bufBytes P h rho)
+  else none
+
+/-- The checked expansion agrees with the total model exactly on complete matrices whose
+budget reaches the Appendix B minimum. -/
+theorem matrixFromSeedPrefixChecked_eq_some_iff (bufBytes : ℕ) {P : Params} (h : P.IsStandard)
+    (rho : Seed32) (A : Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q)) :
+    matrixFromSeedPrefixChecked bufBytes h rho = some A ↔
+      840 ≤ bufBytes ∧ (∀ i j : Fin P.k, 256 ≤
+        (matrixAcceptedPrefix rho (matrixIndexByte h i) (matrixIndexByte h j) bufBytes).length) ∧
+        matrixFromSeedPrefix bufBytes P h rho = A := by
+  simp [matrixFromSeedPrefixChecked, matrixAcceptedPrefix, and_assoc]
+
+/-- Every successful entry has exactly the first 256 accepted NTT coefficients in stream order.
+In particular no default value of the total matrix model is read. -/
+theorem nttPoly_matrixFromSeedPrefixChecked {bufBytes : ℕ} {P : Params} {h : P.IsStandard}
+    {rho : Seed32} {A : Matrix (Fin P.k) (Fin P.k) (Fin P.n → ZMod P.q)}
+    (hA : matrixFromSeedPrefixChecked bufBytes h rho = some A) (i j : Fin P.k) :
+    List.ofFn (nttPoly h (A i j)) =
+      ((matrixAcceptedPrefix rho (matrixIndexByte h i) (matrixIndexByte h j) bufBytes).take
+        256).map (fun x : ℕ => (x : ZMod P.q)) := by
+  obtain ⟨-, hfull, rfl⟩ := (matrixFromSeedPrefixChecked_eq_some_iff ..).mp hA
+  have hlen := hfull i j
+  apply List.ext_getElem
+  · rw [List.length_ofFn, List.length_map, List.length_take, min_eq_left hlen, h.bounds.1]
+  · intro c hc _
+    rw [List.length_ofFn, h.bounds.1] at hc
+    simp only [List.getElem_ofFn, matrixFromSeedPrefix, nttPoly_invNttPoly, List.getElem_map,
+      List.getElem_take, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (hc.trans_le hlen),
+      Option.getD_some]
 
 /-- Canonical FIPS 203 byte-oracle instantiation wired directly to `Keccak.sha3512`,
 `Keccak.sha3256`, `Keccak.shake256`, `SeedExpansion.prf`, and `Native.cbdResidues`, parameterized
@@ -496,6 +540,18 @@ serializes `ct` to `ciphertextByteLength P h` bytes. -/
       let derived := O.deriveKeyCoins m (O.hashEK ekBytes)
       let ct := encrypt P pk (seed32ToMsgBits h m) (O.expandEncNoise derived.2)
       some (encodeCiphertextBytes h ct, derived.1.toList)) <$> ProbComp.uniform Seed32
+
+/-- The internal fixed-message operation is supported by randomized encapsulation. -/
+theorem mlkemEncapsInternal_mem_support {ek ct ss : List Byte} {m : Seed32}
+    (henc : mlkemEncapsInternal O ek m = some (ct, ss)) :
+    some (ct, ss) ∈ (ProbComp.eval (mlkemEncaps O ek)).support := by
+  simp only [mlkemEncapsInternal, Option.map_eq_some_iff] at henc
+  obtain ⟨_, hdec, hpair⟩ := henc
+  simp only [mlkemEncaps, hdec, ProbComp.eval_map, ProbComp.eval_uniform,
+    PMF.mem_support_map_iff]
+  refine ⟨m, ?_, congrArg some hpair⟩
+  rw [PMF.mem_support_iff, PMF.uniformOfFintype_apply]
+  exact ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)
 
 private def mlkemByteG (mh : (Fin P.n → Bool) × Seed32) : List Byte × Coins P :=
   let derived := O.deriveKeyCoins (msgBitsToSeed32 h mh.1) mh.2
@@ -740,12 +796,111 @@ theorem mlkemByteComponentKEM_correct_of_noise_le {B : ℕ} (hB : 4 * B + 2 < P.
 
 end Adapter
 
+/-! ### Bounded FIPS 203 byte operations -/
+
+section Bounded
+
+variable (bufBytes : ℕ) {P : Params} (h : P.IsStandard)
+
+/-- Public-key validation for the bounded path. Check the actual matrix seed in the decoded
+encapsulation key, including for a key supplied independently of the local key generator. -/
+@[expose] def boundedMLKEMValidEK (ekBytes : List Byte) : Bool :=
+  (decodeEncapsKeyBytes h ekBytes).any fun ek =>
+    (matrixFromSeedPrefixChecked bufBytes h ek.rho).isSome
+
+/-- FIPS 203 Algorithm 17 with Appendix B exhaustion reported as `none`. -/
+@[expose] def boundedMLKEMEncapsInternal (ekBytes : List Byte) (m : Seed32) :
+    Option (List Byte × List Byte) :=
+  if boundedMLKEMValidEK bufBytes h ekBytes then
+    mlkemEncapsInternal (fipsMLKEMByteOracles P h (matrixFromSeedPrefix bufBytes P h)) ekBytes m
+  else none
+
+/-- A byte component with bounded SHAKE128 expansion ([NISTFIPS203], Appendix B). Key generation
+and compact-key decapsulation check the matrix seed derived from `d`. Encapsulation checks the
+matrix seed decoded from the peer's public key before sampling. Failed expansion yields only
+`none`, distinct from the ordinary implicit-rejection secret for a valid-length ciphertext. -/
+@[expose] noncomputable def boundedMLKEMByteComponentKEM :
+    ComponentKEM (List Byte) (List Byte) (List Byte) (List Byte) (List Byte) :=
+  let O := fipsMLKEMByteOracles P h (matrixFromSeedPrefix bufBytes P h)
+  let validSeed := fun bs => (decodeMLKEMSeed bs).any fun seed =>
+    (matrixFromSeedPrefixChecked bufBytes h (O.expandKeySeed seed.d).1).isSome
+  let derive := fun bs => if validSeed bs then mlkemDeriveKeyPair O bs else none
+  { generateKeyPair := derive <$> sampleUniformBytes 64
+    deriveKeyPair := derive
+    encaps := fun ek => if boundedMLKEMValidEK bufBytes h ek then mlkemEncaps O ek else pure none
+    decaps := fun dk ct => if validSeed dk then mlkemDecaps O dk ct else none }
+
+/-- All successful bounded operations have the same wire lengths as the total model. -/
+theorem boundedMLKEMByteComponentKEM_byteWellFormed :
+    (boundedMLKEMByteComponentKEM bufBytes h).ByteWellFormed (mlkemByteSizes P h) := by
+  have hwf := mlkemByteComponentKEM_byteWellFormed
+    (fipsMLKEMByteOracles P h (matrixFromSeedPrefix bufBytes P h))
+  constructor
+  · intro keys hkeys
+    simp only [boundedMLKEMByteComponentKEM, ProbComp.eval_map, PMF.mem_support_map_iff] at hkeys
+    obtain ⟨bs, _, hder⟩ := hkeys
+    split at hder
+    · exact (hwf.derive_lengths bs keys hder).2
+    · contradiction
+  · intro bs keys hder
+    simp only [boundedMLKEMByteComponentKEM] at hder
+    split at hder
+    · exact hwf.derive_lengths bs keys hder
+    · contradiction
+  · intro ek ct ss hmem
+    simp only [boundedMLKEMByteComponentKEM] at hmem
+    split at hmem
+    · exact hwf.encaps_lengths ek ct ss hmem
+    · simp [ProbComp.eval_pure] at hmem
+  · intro dk ct ss hdec
+    simp only [boundedMLKEMByteComponentKEM] at hdec
+    split at hdec
+    · exact hwf.decaps_lengths dk ct ss hdec
+    · contradiction
+
+/-- The randomized bounded encapsulator supports every successful deterministic run. -/
+theorem boundedMLKEMEncapsInternal_mem_support {ek ct ss : List Byte} {m : Seed32}
+    (henc : boundedMLKEMEncapsInternal bufBytes h ek m = some (ct, ss)) :
+    some (ct, ss) ∈
+      (ProbComp.eval ((boundedMLKEMByteComponentKEM bufBytes h).encaps ek)).support := by
+  unfold boundedMLKEMEncapsInternal at henc
+  split at henc
+  · rename_i hgood
+    simp only [boundedMLKEMByteComponentKEM, hgood, ↓reduceIte]
+    exact mlkemEncapsInternal_mem_support _ henc
+  · contradiction
+
+/-- A failed matrix expansion rules out both generating a key from the seed and decapsulating
+with the same compact key. -/
+theorem boundedMLKEM_reject_seed {seed : MLKEMSeed}
+    (hfail : matrixFromSeedPrefixChecked bufBytes h
+      ((fipsMLKEMByteOracles P h (matrixFromSeedPrefix bufBytes P h)).expandKeySeed seed.d).1 =
+        none) (ct : List Byte) :
+    let kem := boundedMLKEMByteComponentKEM bufBytes h
+    kem.deriveKeyPair (encodeMLKEMSeed seed) = none ∧
+      kem.decaps (encodeMLKEMSeed seed) ct = none := by
+  simp [boundedMLKEMByteComponentKEM, hfail]
+
+/-- A failed expansion of a decoded peer key rejects both encapsulation interfaces. -/
+theorem boundedMLKEM_reject_encaps {bs : List Byte} {ek : EncapsKey P}
+    (hdec : decodeEncapsKeyBytes h bs = some ek)
+    (hfail : matrixFromSeedPrefixChecked bufBytes h ek.rho = none) (m : Seed32) :
+    boundedMLKEMEncapsInternal bufBytes h bs m = none ∧
+      (boundedMLKEMByteComponentKEM bufBytes h).encaps bs = pure none := by
+  simp [boundedMLKEMEncapsInternal, boundedMLKEMByteComponentKEM, boundedMLKEMValidEK, hdec, hfail]
+
+private example (rho : Seed32) :
+    matrixFromSeedPrefixChecked 839 mlkem512_isStandard rho = none := by
+  simp [matrixFromSeedPrefixChecked]
+
+end Bounded
+
 /-! ### Named `ML-KEM-768` and `ML-KEM-1024` Concrete `ComponentKEM` Specializations -/
 
 /-- Concrete byte-level `ComponentKEM` for `ML-KEM-768` (`Nseed = 64`, `Nek = 1184`, `Ndk = 64`,
 `Nct = 1088`, `Nss = 32`; [ConnollyBarnes2026], Section 3.2.1), parameterized by its
-coefficient-domain matrix-expansion map `expandMatrix` (modeling `NTT⁻¹(SampleNTT(ρ))`, e.g.,
-`matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard`). -/
+total coefficient-domain map `expandMatrix`. For bounded expansion use
+`boundedMLKEMByteComponentKEM 840 mlkem768_isStandard`. -/
 @[expose] noncomputable def mlkem768ComponentKEM
     (expandMatrix : Seed32 → Matrix (Fin mlkem768.k) (Fin mlkem768.k)
       (Fin mlkem768.n → ZMod mlkem768.q)) :
@@ -754,8 +909,8 @@ coefficient-domain matrix-expansion map `expandMatrix` (modeling `NTT⁻¹(Sampl
 
 /-- Concrete byte-level `ComponentKEM` for `ML-KEM-1024` (`Nseed = 64`, `Nek = 1568`, `Ndk = 64`,
 `Nct = 1568`, `Nss = 32`; [ConnollyBarnes2026], Section 3.2.1), parameterized by its
-coefficient-domain matrix-expansion map `expandMatrix` (modeling `NTT⁻¹(SampleNTT(ρ))`, e.g.,
-`matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard`). -/
+total coefficient-domain map `expandMatrix`. For bounded expansion use
+`boundedMLKEMByteComponentKEM 840 mlkem1024_isStandard`. -/
 @[expose] noncomputable def mlkem1024ComponentKEM
     (expandMatrix : Seed32 → Matrix (Fin mlkem1024.k) (Fin mlkem1024.k)
       (Fin mlkem1024.n → ZMod mlkem1024.q)) :
@@ -792,9 +947,9 @@ private def zeroMatrix1024 : Seed32 → Matrix (Fin mlkem1024.k) (Fin mlkem1024.
 
 private example :
     -- 1. Concrete CFRG Section 3.2.1 byte sizes, ByteWellFormed, and DeriveKeyPairDistEq
-    (mlkem768ComponentKEM (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard)).ByteWellFormed
+    (boundedMLKEMByteComponentKEM 840 mlkem768_isStandard).ByteWellFormed
       ⟨64, 1184, 64, 1088, 32⟩ ∧
-    (mlkem1024ComponentKEM (matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard)).ByteWellFormed
+    (boundedMLKEMByteComponentKEM 840 mlkem1024_isStandard).ByteWellFormed
       ⟨64, 1568, 64, 1568, 32⟩ ∧
     DeriveKeyPairDistEq (mlkem768ComponentKEM zeroMatrix768) (sampleUniformBytes 64) ∧
     DeriveKeyPairDistEq (mlkem1024ComponentKEM zeroMatrix1024) (sampleUniformBytes 64) ∧
@@ -808,8 +963,8 @@ private example :
       none ∧
     (mlkem1024ComponentKEM zeroMatrix1024).decaps (List.replicate 64 0) (List.replicate 1088 0) =
       none :=
-  ⟨mlkem768ComponentKEM_byteWellFormed _,
-   mlkem1024ComponentKEM_byteWellFormed _,
+  ⟨boundedMLKEMByteComponentKEM_byteWellFormed 840 mlkem768_isStandard,
+   boundedMLKEMByteComponentKEM_byteWellFormed 840 mlkem1024_isStandard,
    mlkemByteComponentKEM_deriveKeyPairDistEq _,
    mlkemByteComponentKEM_deriveKeyPairDistEq _,
    by

@@ -49,8 +49,7 @@ from `CslibFrontierTests.Crypto.Vectors.FIPS202Sha3AndShake`):
   and `mlkem1024P384KEM_decaps_encaps_of_noise_le` directly over pinned `fipsMLKEMByteOracles` on
   official vector `[0]` (`vec0Seed`, `vec0Msg`, `B = 830`).
 * **Full FIPS 203 NTT wire regression KATs**: kernel-verified bit-for-bit wire tests directly over
-  `matrixFromSeedPrefix 840`, `mlkemKeyGenInternal`, `mlkemEncapsInternal`, `mlkemDecaps`, and the
-  concrete hybrid profiles (`mlkem768P256KEM`, `mlkem768X25519KEM`, `mlkem1024P384KEM`) against
+  `boundedMLKEMByteComponentKEM` and the three `cgByteKEM` profiles with an 840-byte budget against
   NIST ACVP ML-KEM-512 `tc1` (KeyGen `ek` and Encaps `ct`/`K`) and official CFRG vector `[0]`
   (`ML-KEM-768` and `ML-KEM-1024` KeyGen, Encaps, Decaps round-trip, 1-bit ciphertext tamper
   implicit rejection, off-diagonal matrix-orientation `(0, 1)` vs `(1, 0)` non-transposition, and
@@ -1937,36 +1936,40 @@ theorem cfrg_mlkem1024_p384_pointwise_correct :
 
 end PointwiseCorrectnessWitnesses
 
-/-! ### 6. Full FIPS 203 NTT Wire Regression KATs (`matrixFromSeedPrefix 840`) -/
+/-! ### 6. FIPS 203 NTT wire regression with checked 840-byte expansion -/
 
 section NTTWireRegressionKATs
 
 open Cslib.Crypto.MLKEM
 
 private def fastSampleNTT (rho : List Byte) (row col : Byte) : List ℕ :=
-  let a := sampleNTTPrefix (evalByteSpongeFast Keccak.shake128Layout 0x1f (rho ++ [col, row]) 840)
-  a.take 256 ++ List.replicate (256 - a.length) 0
+  (sampleNTTPrefix (evalByteSpongeFast Keccak.shake128Layout 0x1f
+    (rho ++ [col, row]) 840)).take 256
+
+private theorem fastSampleNTT_eq (rho : List Byte) (row col : Byte) :
+    fastSampleNTT rho row col =
+      (sampleNTTPrefix (Keccak.shake128 (rho ++ [col, row]) 840)).take 256 := by
+  rw [fastSampleNTT, Keccak.shake128, Keccak.byteXof,
+    byteSponge_eq_evalByteSpongeFast Keccak.shake128Layout [true, true, true, true] 0x1f _ _
+      (by decide) (by decide) (by decide)]
 
 private theorem getD_fastSampleNTT_eq (rho : Seed32) (row col : Byte) (c : Fin 256) :
     (fastSampleNTT rho.toList row col).getD c.val 0 =
       (sampleNTTPrefix (Keccak.shake128 (rho.toList ++ [col, row]) 840)).getD c.val 0 := by
-  have hpref : sampleNTTPrefix (evalByteSpongeFast Keccak.shake128Layout 0x1f
-        (rho.toList ++ [col, row]) 840) =
-      sampleNTTPrefix (Keccak.shake128 (rho.toList ++ [col, row]) 840) := by
-    rw [Keccak.shake128, Keccak.byteXof,
-      byteSponge_eq_evalByteSpongeFast Keccak.shake128Layout [true, true, true, true] 0x1f _ _
-        (by decide) (by decide) (by decide)]
-  simp only [fastSampleNTT, hpref]
-  set a := sampleNTTPrefix (Keccak.shake128 (rho.toList ++ [col, row]) 840)
-  have hL : (a.take 256 ++ List.replicate (256 - a.length) 0).length = 256 := by
-    simp only [List.length_append, List.length_take, List.length_replicate]
-    omega
-  rw [list_getD_eq_getElem _ _ (by rw [hL]; exact c.isLt)]
-  by_cases hlt : c.val < a.length
-  · rw [List.getElem_append_left (by simp only [List.length_take]; omega), List.getElem_take,
-      list_getD_eq_getElem _ _ hlt]
-  · rw [List.getElem_append_right (by simp only [List.length_take]; omega), List.getElem_replicate,
-      List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega), Option.getD_none]
+  simp only [fastSampleNTT_eq, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt c.isLt]
+
+private theorem matrix_complete_of_fast {P : Params} (h : P.IsStandard) {rho : Seed32}
+    {rhoLit : List Byte} (heq : rho.toList = rhoLit)
+    (hfull : ∀ i j : Fin P.k,
+      (fastSampleNTT rhoLit (matrixIndexByte h i) (matrixIndexByte h j)).length = 256) :
+    (matrixFromSeedPrefixChecked 840 h rho).isSome := by
+  refine Option.isSome_iff_exists.mpr ⟨_, (matrixFromSeedPrefixChecked_eq_some_iff ..).mpr
+    ⟨le_rfl, ?_, rfl⟩⟩
+  intro i j
+  have hlen := hfull i j
+  rw [fastSampleNTT_eq, List.length_take] at hlen
+  rw [matrixAcceptedPrefix, matrixXofBytes, matrixXofInput_toList, heq]
+  exact min_eq_left_iff.mp hlen
 
 private theorem nttPoly_matrixFromSeedPrefix_fast {P : Params} (h : P.IsStandard) (rho : Seed32)
     (i j : Fin P.k) (c : Fin 256) :
@@ -1976,6 +1979,7 @@ private theorem nttPoly_matrixFromSeedPrefix_fast {P : Params} (h : P.IsStandard
         ⟨j.val, by rcases h with rfl | rfl | rfl <;> exact lt_trans j.isLt (by decide)⟩).getD
         c.val 0 : ZMod P.q) := by
   rw [nttPoly_matrixFromSeedPrefix, Fin.val_cast, ← getD_fastSampleNTT_eq]
+  rfl
 
 private theorem ntt_innerPoly_eq_sumModZip {k : ℕ} (a b : Fin k → Fin 256 → ZMod 3329)
     (aHat bHat : Fin k → List ℕ)
@@ -2635,9 +2639,12 @@ private theorem mlkemEncapsInternal_eq_of_chunks {P : Params} (h : P.IsStandard)
         (by rcases h with rfl | rfl | rfl <;> decide) rhoLit rSeedLit i) = ctUChunks i)
     (hV : packWidthBytes P.dv (fastEncapsV P.k P.η₁ P.η₂ P.dv
         (by rcases h with rfl | rfl | rfl <;> decide) rSeedLit mSeed.toList tHat) = ctVBytes)
-    (hCt : (List.ofFn ctUChunks).flatten ++ ctVBytes = ctExp) :
+    (hCt : (List.ofFn ctUChunks).flatten ++ ctVBytes = ctExp)
+    (hfull : ∀ i j : Fin P.k,
+      (fastSampleNTT rhoLit (matrixIndexByte h i) (matrixIndexByte h j)).length = 256) :
     mlkemEncapsInternal (fipsMLKEMByteOracles P h (matrixFromSeedPrefix 840 P h)) ekBytes mSeed =
-      some (ctExp, kLit) := by
+      some (ctExp, kLit) ∧
+    boundedMLKEMEncapsInternal 840 h ekBytes mSeed = some (ctExp, kLit) := by
   have hEqs : P.n = 256 ∧ P.q = 3329 ∧ (P.η₁ = 2 ∨ P.η₁ = 3) ∧ (P.η₂ = 2 ∨ P.η₂ = 3) ∧ P.k ≤ 4 := by
     rcases h with rfl | rfl | rfl <;> decide
   cases P with | mk n q k η₁ η₂ du dv =>
@@ -2650,6 +2657,10 @@ private theorem mlkemEncapsInternal_eq_of_chunks {P : Params} (h : P.IsStandard)
   have hdecEK : decodeEncapsKeyBytes h ekBytes = some ek := by
     rw [← hEkPack, ← FixedBytes.toList_ofListExact rhoLit hRhoLen,
       ← encodeEncapsKeyBytes_pack12 h tHat hTHatLen hTHatLt rho, decodeEncapsKeyBytes_encode]
+  have hvalid : boundedMLKEMValidEK 840 h ekBytes = true := by
+    rw [boundedMLKEMValidEK, hdecEK]
+    exact matrix_complete_of_fast h (FixedBytes.toList_ofListExact rhoLit hRhoLen) hfull
+  rw [boundedMLKEMEncapsInternal, ite_eq_left hvalid, and_self]
   have hG2' := fipsMLKEMByteOracles_deriveKeyCoins _ h (matrixFromSeedPrefix 840 _ h)
     mSeed (O.hashEK ekBytes)
   have hHEK : (O.hashEK ekBytes).toList =
@@ -3495,6 +3506,47 @@ private theorem vec0_1024_dec_bad :
   rw [vec0MsgSeed, FixedBytes.toList_ofListExact]
   decide +kernel
 
+-- ACVP supplies independent seeds for key generation and encapsulation. For each of the
+-- four matrices, check every entry before transporting the arithmetic tests to the bounded API.
+private theorem acvp512_kg_complete (i j : Fin mlkem512.k) :
+    (fastSampleNTT acvp512Rho (matrixIndexByte mlkem512_isStandard i)
+      (matrixIndexByte mlkem512_isStandard j)).length = 256 := by
+  fin_cases i <;> fin_cases j <;> decide +kernel
+
+private theorem acvp512_enc_complete (i j : Fin mlkem512.k) :
+    (fastSampleNTT (acvp512EncEk.drop 768) (matrixIndexByte mlkem512_isStandard i)
+      (matrixIndexByte mlkem512_isStandard j)).length = 256 := by
+  fin_cases i <;> fin_cases j <;> decide +kernel
+
+private theorem vec0_768_complete (i j : Fin mlkem768.k) :
+    (fastSampleNTT vec0Rho768 (matrixIndexByte mlkem768_isStandard i)
+      (matrixIndexByte mlkem768_isStandard j)).length = 256 := by
+  fin_cases i <;> fin_cases j <;> decide +kernel
+
+private theorem vec0_1024_complete (i j : Fin mlkem1024.k) :
+    (fastSampleNTT vec0Rho1024 (matrixIndexByte mlkem1024_isStandard i)
+      (matrixIndexByte mlkem1024_isStandard j)).length = 256 := by
+  fin_cases i <;> fin_cases j <;> decide +kernel
+
+private theorem bounded_key_of_complete {P : Params} (h : P.IsStandard) (seed : MLKEMSeed)
+    (rho sigma ek : List Byte) (hlen : rho.length = 32)
+    (hG1 : evalByteSpongeFast Keccak.sha3512Layout 0x06
+      (seed.d.toList ++ [⟨P.k, by rcases h with rfl | rfl | rfl <;> decide⟩]) 64 = rho ++ sigma)
+    (hfull : ∀ i j : Fin P.k,
+      (fastSampleNTT rho (matrixIndexByte h i) (matrixIndexByte h j)).length = 256)
+    (hKg : (mlkemKeyGenInternal (fipsMLKEMByteOracles P h (matrixFromSeedPrefix 840 P h))
+      seed).1 = ek) :
+    let kem := boundedMLKEMByteComponentKEM 840 h
+    let dk := encodeMLKEMSeed seed
+    kem.deriveKeyPair dk = some (ek, dk) ∧
+      kem.decaps dk = mlkemDecaps (fipsMLKEMByteOracles P h (matrixFromSeedPrefix 840 P h)) dk := by
+  have hsplit := fipsMLKEMByteOracles_expandKeySeed P h (matrixFromSeedPrefix 840 P h) seed.d
+  dsimp only at hsplit
+  rw [sha3512_eq_evalByteSpongeFast, hG1] at hsplit
+  have hvalid := matrix_complete_of_fast h (hsplit.1.trans (List.take_left' hlen)) hfull
+  simp only [boundedMLKEMByteComponentKEM, decodeMLKEMSeed_encode, Option.any_some,
+    hvalid, ↓reduceIte, mlkemDeriveKeyPair, Option.map_some, hKg, and_self]
+
 /-! #### Public Kernel-Verified NTT Wire Conformance Theorems -/
 
 private theorem getD_lt_of_all {l : List ℕ} (hlen : l.length = 256)
@@ -3502,23 +3554,23 @@ private theorem getD_lt_of_all {l : List ℕ} (hlen : l.length = 256)
   rw [list_getD_eq_getElem _ _ (by omega)]
   exact of_decide_eq_true ((List.all_eq_true.mp hall) _ (List.getElem_mem (by omega)))
 
-/-- Kernel-verified NIST ACVP `ML-KEM-512` `tc1` wire conformance directly on canonical
-`mlkemKeyGenInternal` and `mlkemEncapsInternal` instantiated with `matrixFromSeedPrefix 840`:
-verifies exact 800-byte NTT-domain encapsulation key (`4d950824...`), exact 768-byte compressed
+/-- Kernel-verified NIST ACVP `ML-KEM-512` `tc1` wire conformance on the bounded
+840-byte sampler, checking both the key-generation and peer encapsulation matrices.
+Verifies the exact 800-byte NTT-domain encapsulation key (`4d950824...`), exact 768-byte compressed
 ciphertext (`ef36b75f...`), and exact 32-byte shared secret `K`. -/
 theorem acvp_mlkem512_keygen_and_encaps_tc1 :
-    let O := fipsMLKEMByteOracles mlkem512 mlkem512_isStandard
-      (matrixFromSeedPrefix 840 mlkem512 mlkem512_isStandard)
-    (mlkemKeyGenInternal O acvp512KgSeedRec).1 = acvp512KgEk ∧
-    mlkemEncapsInternal O acvp512EncEk acvp512EncMSeed = some (acvp512EncCt, acvp512EncK) := by
-  constructor
-  · refine mlkemKeyGenInternal_fst_eq_of_rows mlkem512_isStandard acvp512KgSeedRec acvp512Rho
+    let dk := encodeMLKEMSeed acvp512KgSeedRec
+    (boundedMLKEMByteComponentKEM 840 mlkem512_isStandard).deriveKeyPair dk =
+      some (acvp512KgEk, dk) ∧
+    boundedMLKEMEncapsInternal 840 mlkem512_isStandard acvp512EncEk acvp512EncMSeed =
+      some (acvp512EncCt, acvp512EncK) := by
+  have hKg := mlkemKeyGenInternal_fst_eq_of_rows mlkem512_isStandard acvp512KgSeedRec acvp512Rho
       acvp512Sigma acvp512KgEk (by decide) (fun i => (acvp512KgEk.drop (i.val * 384)).take 384)
-      acvp512_g1_eq ?_ (by decide +kernel)
-    intro i; fin_cases i
-    · exact acvp512_kg_row0
-    · exact acvp512_kg_row1
-  · refine mlkemEncapsInternal_eq_of_chunks mlkem512_isStandard (duW := width10) (dvW := width4)
+      acvp512_g1_eq (by
+        intro i; fin_cases i
+        · exact acvp512_kg_row0
+        · exact acvp512_kg_row1) (by decide +kernel)
+  have hEnc := mlkemEncapsInternal_eq_of_chunks mlkem512_isStandard (duW := width10) (dvW := width4)
       rfl rfl (by decide) (by decide) acvp512EncEk acvp512EncMSeed
       (decodeEkPolys 2 acvp512EncEk) (acvp512EncEk.drop 768) acvp512EncRSeed acvp512EncK
       (acvp512EncCt.drop 640) acvp512EncCt (fun i => (acvp512EncCt.drop (i.val * 320)).take 320)
@@ -3526,22 +3578,26 @@ theorem acvp_mlkem512_keygen_and_encaps_tc1 :
       (fun i => by fin_cases i <;> decide +kernel)
       (fun i _ hc => getD_lt_of_all (by fin_cases i <;> decide +kernel)
         (by fin_cases i <;> decide +kernel) hc)
-      (by decide +kernel) acvp512_enc_g2_eq ?_ acvp512_enc_v (by decide +kernel)
-    intro i; fin_cases i
-    · exact acvp512_enc_u0
-    · exact acvp512_enc_u1
+      (by decide +kernel) acvp512_enc_g2_eq (by
+        intro i; fin_cases i
+        · exact acvp512_enc_u0
+        · exact acvp512_enc_u1) acvp512_enc_v (by decide +kernel) acvp512_enc_complete
+  exact ⟨(bounded_key_of_complete mlkem512_isStandard acvp512KgSeedRec acvp512Rho
+    acvp512Sigma acvp512KgEk (by decide) acvp512_g1_eq acvp512_kg_complete hKg).1, hEnc.2⟩
 
 /-- Kernel-verified FIPS 203 NTT wire conformance for `ML-KEM-768` on official CFRG vector `[0]`
-instantiated with `matrixFromSeedPrefix 840`: verifies exact KeyGen (`1184B`), Encaps (`1088B` +
+using checked 840-byte matrix expansion. Verifies exact KeyGen (`1184B`), Encaps (`1088B` +
 `32B` shared secret), Decaps exact recovery, and 1-bit ciphertext tamper implicit rejection
 (`J(z ‖ ctBad) ≠ ss`). -/
 theorem cfrg_mlkem768_ntt_wire_kat :
     let O768 := fipsMLKEMByteOracles mlkem768 mlkem768_isStandard
       (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard)
-    (mlkemKeyGenInternal O768 vec0PQSeed).1 = vec0EkPQ768 ∧
-    mlkemEncapsInternal O768 vec0EkPQ768 vec0MsgSeed = some (vec0CtPQ768, vec0SsPQ768) ∧
-    mlkemDecaps O768 vec0DkPQ vec0CtPQ768 = some vec0SsPQ768 ∧
-    mlkemDecaps O768 vec0DkPQ vec0CtPQ768Tampered =
+    let kem := boundedMLKEMByteComponentKEM 840 mlkem768_isStandard
+    kem.deriveKeyPair vec0DkPQ = some (vec0EkPQ768, vec0DkPQ) ∧
+    boundedMLKEMEncapsInternal 840 mlkem768_isStandard vec0EkPQ768 vec0MsgSeed =
+      some (vec0CtPQ768, vec0SsPQ768) ∧
+    kem.decaps vec0DkPQ vec0CtPQ768 = some vec0SsPQ768 ∧
+    kem.decaps vec0DkPQ vec0CtPQ768Tampered =
       some (O768.rejectKey vec0PQSeed.z vec0CtPQ768Tampered).toList ∧
     (O768.rejectKey vec0PQSeed.z vec0CtPQ768Tampered).toList ≠ vec0SsPQ768 := by
   have hG1 : evalByteSpongeFast Keccak.sha3512Layout 0x06
@@ -3556,9 +3612,7 @@ theorem cfrg_mlkem768_ntt_wire_kat :
         · exact vec0_768_kg_row0
         · exact vec0_768_kg_row1
         · exact vec0_768_kg_row2) (by decide +kernel)
-  have hEnc : mlkemEncapsInternal (fipsMLKEMByteOracles mlkem768 mlkem768_isStandard
-      (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard)) vec0EkPQ768 vec0MsgSeed =
-      some (vec0CtPQ768, vec0SsPQ768) :=
+  obtain ⟨hEnc, hChecked⟩ :=
     mlkemEncapsInternal_eq_of_chunks mlkem768_isStandard (duW := width10) (dvW := width4)
       rfl rfl (by decide) (by decide) vec0EkPQ768 vec0MsgSeed (decodeEkPolys 3 vec0EkPQ768)
       vec0Rho768 (vec0GOut768.drop 32) vec0SsPQ768 (vec0CtPQ768.drop 960) vec0CtPQ768
@@ -3572,6 +3626,7 @@ theorem cfrg_mlkem768_ntt_wire_kat :
         · exact vec0_768_enc_u0
         · exact vec0_768_enc_u1
         · exact vec0_768_enc_u2) vec0_768_enc_v (by decide +kernel)
+      vec0_768_complete
   have hDec : mlkemDecaps (fipsMLKEMByteOracles mlkem768 mlkem768_isStandard
       (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard)) vec0DkPQ vec0CtPQ768 =
       some vec0SsPQ768 := by
@@ -3598,19 +3653,25 @@ theorem cfrg_mlkem768_ntt_wire_kat :
     rw [fipsMLKEMByteOracles_rejectKey, FixedBytes.toList_ofListExact, vec0PQSeed,
       FixedBytes.toList_ofListExact, shake256_eq_evalByteSpongeFast]
     decide +kernel
-  exact ⟨hKg, hEnc, hDec, hBad, hRejNe⟩
+  obtain ⟨hDerive, hDecaps⟩ := bounded_key_of_complete mlkem768_isStandard vec0PQSeed
+    vec0Rho768 vec0Sigma768 vec0EkPQ768 (by decide) hG1 vec0_768_complete hKg
+  rw [encodeMLKEMSeed_vec0PQSeed] at hDerive hDecaps
+  exact ⟨hDerive, hChecked, by rw [hDecaps]; exact hDec,
+    by rw [hDecaps]; exact hBad, hRejNe⟩
 
 /-- Kernel-verified FIPS 203 NTT wire conformance for `ML-KEM-1024` on official CFRG vector `[0]`
-instantiated with `matrixFromSeedPrefix 840`: verifies exact KeyGen (`1568B`), Encaps (`1568B` +
+using checked 840-byte matrix expansion. Verifies exact KeyGen (`1568B`), Encaps (`1568B` +
 `32B` shared secret), Decaps exact recovery, and 1-bit ciphertext tamper implicit rejection
 (`J(z ‖ ctBad) ≠ ss`). -/
 theorem cfrg_mlkem1024_ntt_wire_kat :
     let O1024 := fipsMLKEMByteOracles mlkem1024 mlkem1024_isStandard
       (matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard)
-    (mlkemKeyGenInternal O1024 vec0PQSeed).1 = vec0EkPQ1024 ∧
-    mlkemEncapsInternal O1024 vec0EkPQ1024 vec0MsgSeed = some (vec0CtPQ1024, vec0SsPQ1024) ∧
-    mlkemDecaps O1024 vec0DkPQ vec0CtPQ1024 = some vec0SsPQ1024 ∧
-    mlkemDecaps O1024 vec0DkPQ vec0CtPQ1024Tampered =
+    let kem := boundedMLKEMByteComponentKEM 840 mlkem1024_isStandard
+    kem.deriveKeyPair vec0DkPQ = some (vec0EkPQ1024, vec0DkPQ) ∧
+    boundedMLKEMEncapsInternal 840 mlkem1024_isStandard vec0EkPQ1024 vec0MsgSeed =
+      some (vec0CtPQ1024, vec0SsPQ1024) ∧
+    kem.decaps vec0DkPQ vec0CtPQ1024 = some vec0SsPQ1024 ∧
+    kem.decaps vec0DkPQ vec0CtPQ1024Tampered =
       some (O1024.rejectKey vec0PQSeed.z vec0CtPQ1024Tampered).toList ∧
     (O1024.rejectKey vec0PQSeed.z vec0CtPQ1024Tampered).toList ≠ vec0SsPQ1024 := by
   have hG1 : evalByteSpongeFast Keccak.sha3512Layout 0x06
@@ -3626,9 +3687,7 @@ theorem cfrg_mlkem1024_ntt_wire_kat :
         · exact vec0_1024_kg_row1
         · exact vec0_1024_kg_row2
         · exact vec0_1024_kg_row3) (by decide +kernel)
-  have hEnc : mlkemEncapsInternal (fipsMLKEMByteOracles mlkem1024 mlkem1024_isStandard
-      (matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard)) vec0EkPQ1024 vec0MsgSeed =
-      some (vec0CtPQ1024, vec0SsPQ1024) :=
+  obtain ⟨hEnc, hChecked⟩ :=
     mlkemEncapsInternal_eq_of_chunks mlkem1024_isStandard (duW := width11) (dvW := width5)
       rfl rfl (by decide) (by decide) vec0EkPQ1024 vec0MsgSeed (decodeEkPolys 4 vec0EkPQ1024)
       vec0Rho1024 (vec0GOut1024.drop 32) vec0SsPQ1024 (vec0CtPQ1024.drop 1408) vec0CtPQ1024
@@ -3643,6 +3702,7 @@ theorem cfrg_mlkem1024_ntt_wire_kat :
         · exact vec0_1024_enc_u1
         · exact vec0_1024_enc_u2
         · exact vec0_1024_enc_u3) vec0_1024_enc_v (by decide +kernel)
+      vec0_1024_complete
   have hDec : mlkemDecaps (fipsMLKEMByteOracles mlkem1024 mlkem1024_isStandard
       (matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard)) vec0DkPQ vec0CtPQ1024 =
       some vec0SsPQ1024 := by
@@ -3669,17 +3729,26 @@ theorem cfrg_mlkem1024_ntt_wire_kat :
     rw [fipsMLKEMByteOracles_rejectKey, FixedBytes.toList_ofListExact, vec0PQSeed,
       FixedBytes.toList_ofListExact, shake256_eq_evalByteSpongeFast]
     decide +kernel
-  exact ⟨hKg, hEnc, hDec, hBad, hRejNe⟩
+  obtain ⟨hDerive, hDecaps⟩ := bounded_key_of_complete mlkem1024_isStandard vec0PQSeed
+    vec0Rho1024 vec0Sigma1024 vec0EkPQ1024 (by decide) hG1 vec0_1024_complete hKg
+  rw [encodeMLKEMSeed_vec0PQSeed] at hDerive hDecaps
+  exact ⟨hDerive, hChecked, by rw [hDecaps]; exact hDec,
+    by rw [hDecaps]; exact hBad, hRejNe⟩
 
 /-- Kernel-verified end-to-end wire conformance directly on all three concrete CFRG hybrid KEM
-profiles (`mlkem768P256KEM`, `mlkem768X25519KEM`, and `mlkem1024P384KEM`) instantiated with
-`matrixFromSeedPrefix 840` on official vector `[0]`: verifies exact wire `deriveKeyPair`
+profiles with the bounded 840-byte component on official vector `[0]`. Checks wire `deriveKeyPair`
 (`1249B` / `1216B` / `1665B`), exact `encaps` support (`1153B` / `1120B` / `1665B`), and exact
 `decaps` shared-secret recovery. -/
 theorem cfrg_concrete_hybrid_profiles_ntt_wire_vec0 :
-    let kemP256 := mlkem768P256KEM (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard)
-    let kemX25519 := mlkem768X25519KEM (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard)
-    let kemP384 := mlkem1024P384KEM (matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard)
+    let kemP256 := cgByteKEM (boundedMLKEMByteComponentKEM 840 mlkem768_isStandard)
+      (mlkemByteSizes mlkem768 mlkem768_isStandard) p256NominalGroup p256Sizes 32
+      (fun s => Keccak.shake256 s 192) Keccak.sha3256 mlkem768P256Label (FixedBytes.sampleList 32)
+    let kemX25519 := cgByteKEM (boundedMLKEMByteComponentKEM 840 mlkem768_isStandard)
+      (mlkemByteSizes mlkem768 mlkem768_isStandard) x25519NominalGroup x25519Sizes 32
+      (fun s => Keccak.shake256 s 96) Keccak.sha3256 xWingLabel (FixedBytes.sampleList 32)
+    let kemP384 := cgByteKEM (boundedMLKEMByteComponentKEM 840 mlkem1024_isStandard)
+      (mlkemByteSizes mlkem1024 mlkem1024_isStandard) p384NominalGroup p384Sizes 32
+      (fun s => Keccak.shake256 s 112) Keccak.sha3256 mlkem1024P384Label (FixedBytes.sampleList 32)
     (kemP256.deriveKeyPair vec0Seed = some (vec0EkPQ768 ++ p256EkT, vec0Seed) ∧
       some (vec0CtPQ768 ++ p256CtT, p256SsExpected) ∈
         (ProbComp.eval (kemP256.encaps (vec0EkPQ768 ++ p256EkT))).support ∧
@@ -3694,57 +3763,47 @@ theorem cfrg_concrete_hybrid_profiles_ntt_wire_vec0 :
       kemP384.decaps vec0Seed (vec0CtPQ1024 ++ p384CtT) = some p384SsExpected) := by
   obtain ⟨hKg768, hEnc768, hDec768, _, _⟩ := cfrg_mlkem768_ntt_wire_kat
   obtain ⟨hKg1024, hEnc1024, hDec1024, _, _⟩ := cfrg_mlkem1024_ntt_wire_kat
-  have hDec768' : mlkemDecaps (fipsMLKEMByteOracles mlkem768 mlkem768_isStandard
-      (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard)) (encodeMLKEMSeed vec0PQSeed)
-      vec0CtPQ768 = some vec0SsPQ768 := by rw [encodeMLKEMSeed_vec0PQSeed]; exact hDec768
-  have hDec1024' : mlkemDecaps (fipsMLKEMByteOracles mlkem1024 mlkem1024_isStandard
-      (matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard)) (encodeMLKEMSeed vec0PQSeed)
-      vec0CtPQ1024 = some vec0SsPQ1024 := by rw [encodeMLKEMSeed_vec0PQSeed]; exact hDec1024
+  have hs768 := boundedMLKEMEncapsInternal_mem_support 840 mlkem768_isStandard hEnc768
+  have hs1024 := boundedMLKEMEncapsInternal_mem_support 840 mlkem1024_isStandard hEnc1024
   refine ⟨?_, ?_, ?_⟩
   · obtain ⟨hexp, hdk, hske, hekT, hctT, _, hdhEnc, _, hkdf⟩ := cfrg_mlkem768_p256_vec0
-    rw [← encodeMLKEMSeed_vec0PQSeed] at hexp
     dsimp only [mlkem768P256ExpandSeed, concreteCGExpandSeed] at hexp
-    have hres := cgByteKEM_mlkem_decaps_encaps_of_pq
-      (fipsMLKEMByteOracles mlkem768 mlkem768_isStandard
-        (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard))
+    have hres := cgByteKEM_decaps_encaps_of_pq
+      (boundedMLKEMByteComponentKEM 840 mlkem768_isStandard)
+      (mlkemByteSizes mlkem768 mlkem768_isStandard)
+      (boundedMLKEMByteComponentKEM_byteWellFormed 840 mlkem768_isStandard)
       p256NominalGroup p256Sizes 32 (fun s => Keccak.shake256 s 192) Keccak.sha3256
       mlkem768P256Label (FixedBytes.sampleList 32) p256NominalGroup_lawful
-      p256NominalGroup_byteWellFormed hexp hdk vec0MsgSeed
+      p256NominalGroup_byteWellFormed hexp hdk
       (FixedBytes.mem_support_sampleList_iff.mpr
         (p256NominalGroup_byteWellFormed.length_of_randomScalar_eq_some _ _ hske))
-      hske hKg768 hEnc768 hDec768' (by rw [hekT]; exact hdhEnc)
-    dsimp only [mlkem768P256KEM, mlkem768ComponentKEM]
-    rw [← mlkemByteSizes_mlkem768 mlkem768_isStandard]
+      hske hKg768 hs768 hDec768 (by rw [hekT]; exact hdhEnc)
     simpa only [hekT, hctT, hkdf] using hres
   · obtain ⟨hexp, hdk, hske, hekT, hctT, _, hdhEnc, _, hkdf, _⟩ := cfrg_mlkem768_x25519_vec0
-    rw [← encodeMLKEMSeed_vec0PQSeed] at hexp
     dsimp only [mlkem768X25519ExpandSeed, concreteCGExpandSeed] at hexp
-    have hres := cgByteKEM_mlkem_decaps_encaps_of_pq
-      (fipsMLKEMByteOracles mlkem768 mlkem768_isStandard
-        (matrixFromSeedPrefix 840 mlkem768 mlkem768_isStandard))
+    have hres := cgByteKEM_decaps_encaps_of_pq
+      (boundedMLKEMByteComponentKEM 840 mlkem768_isStandard)
+      (mlkemByteSizes mlkem768 mlkem768_isStandard)
+      (boundedMLKEMByteComponentKEM_byteWellFormed 840 mlkem768_isStandard)
       x25519NominalGroup x25519Sizes 32 (fun s => Keccak.shake256 s 96) Keccak.sha3256
       xWingLabel (FixedBytes.sampleList 32) x25519NominalGroup_lawful
-      x25519NominalGroup_byteWellFormed hexp hdk vec0MsgSeed
+      x25519NominalGroup_byteWellFormed hexp hdk
       (FixedBytes.mem_support_sampleList_iff.mpr
         (x25519NominalGroup_byteWellFormed.length_of_randomScalar_eq_some _ _ hske))
-      hske hKg768 hEnc768 hDec768' (by rw [hekT]; exact hdhEnc)
-    dsimp only [mlkem768X25519KEM, mlkem768ComponentKEM]
-    rw [← mlkemByteSizes_mlkem768 mlkem768_isStandard]
+      hske hKg768 hs768 hDec768 (by rw [hekT]; exact hdhEnc)
     simpa only [hekT, hctT, hkdf] using hres
   · obtain ⟨hexp, hdk, hske, hekT, hctT, _, hdhEnc, _, hkdf⟩ := cfrg_mlkem1024_p384_vec0
-    rw [← encodeMLKEMSeed_vec0PQSeed] at hexp
     dsimp only [mlkem1024P384ExpandSeed, concreteCGExpandSeed] at hexp
-    have hres := cgByteKEM_mlkem_decaps_encaps_of_pq
-      (fipsMLKEMByteOracles mlkem1024 mlkem1024_isStandard
-        (matrixFromSeedPrefix 840 mlkem1024 mlkem1024_isStandard))
+    have hres := cgByteKEM_decaps_encaps_of_pq
+      (boundedMLKEMByteComponentKEM 840 mlkem1024_isStandard)
+      (mlkemByteSizes mlkem1024 mlkem1024_isStandard)
+      (boundedMLKEMByteComponentKEM_byteWellFormed 840 mlkem1024_isStandard)
       p384NominalGroup p384Sizes 32 (fun s => Keccak.shake256 s 112) Keccak.sha3256
       mlkem1024P384Label (FixedBytes.sampleList 32) p384NominalGroup_lawful
-      p384NominalGroup_byteWellFormed hexp hdk vec0MsgSeed
+      p384NominalGroup_byteWellFormed hexp hdk
       (FixedBytes.mem_support_sampleList_iff.mpr
         (p384NominalGroup_byteWellFormed.length_of_randomScalar_eq_some _ _ hske))
-      hske hKg1024 hEnc1024 hDec1024' (by rw [hekT]; exact hdhEnc)
-    dsimp only [mlkem1024P384KEM, mlkem1024ComponentKEM]
-    rw [← mlkemByteSizes_mlkem1024 mlkem1024_isStandard]
+      hske hKg1024 hs1024 hDec1024 (by rw [hekT]; exact hdhEnc)
     simpa only [hekT, hctT, hkdf] using hres
 
 /-- Kernel-verified FIPS 203 Algorithm 13, line 5 off-diagonal matrix-orientation regression checks

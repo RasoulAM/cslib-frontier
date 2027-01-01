@@ -120,6 +120,16 @@ private def indexedSeed : Seed32 := fun i => ⟨i.val, by omega⟩
 #guard sampleNTTChunk 0x00 0x21 0x01 == [256, 18]
 #guard sampleNTTPrefix [0x00, 0x21, 0x01, 0xFF] == [256, 18]
 
+-- 127 all-zero triples yield 254 coefficients. One accepted value leaves a partial output,
+-- two finish the polynomial, and a further accepted pair must not change the result.
+private def samplePrefix254 : List Byte := List.replicate (127 * 3) 0
+
+#guard sampleNTTChecked (samplePrefix254 ++ [0x01, 0x0D, 0x00]) == none
+#guard sampleNTTChecked (samplePrefix254 ++ [0x00, 0x21, 0x01]) ==
+  some (List.replicate 254 0 ++ [256, 18])
+#guard sampleNTTChecked (samplePrefix254 ++ [0x00, 0x21, 0x01, 1, 0, 0]) ==
+  some (List.replicate 254 0 ++ [256, 18])
+
 private def orderingCiphertext : Ciphertext mlkem512 :=
   (fun j i =>
       if j.val = 0 ∧ i.val = 0 then (1 : ZMod (2 ^ mlkem512.du))
