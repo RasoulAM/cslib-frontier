@@ -255,12 +255,6 @@ private theorem haifaQuery_node_eq {H B S : Type} {K : ℕ}
   subst heq
   exact Prod.ext rfl (Prod.ext rfl (Fin.ext (hj₁.trans hj₂.symm)))
 
-private theorem haifaPairwise_cons_of_lookup_none {α β : Type} [BEq α] [LawfulBEq α]
-    {L : List (α × β)} {k : α} {v : β} (hl : L.lookup k = none)
-    (hnd : L.Pairwise (fun a b => a.1 ≠ b.1)) :
-    ((k, v) :: L).Pairwise (fun a b => a.1 ≠ b.1) :=
-  List.pairwise_cons.mpr ⟨fun q hq => bne_iff_ne.mp (List.lookup_eq_none_iff.mp hl q hq), hnd⟩
-
 private theorem haifaGoodInv_of_walk_eq {H B S : Type}
     [DecidableEq H] [DecidableEq B] [DecidableEq S] {K : ℕ}
     {iv : H} {finalBlock : B} {st : HAIFACoupledState H B S K}
@@ -284,7 +278,7 @@ private theorem haifaGoodInv_of_walk_eq {H B S : Type}
     (bad' : Bool) (badSalt' : S → Bool) :
     HAIFAGoodInv iv finalBlock
       { st with table := (p, y) :: st.table, tree := tree', bad := bad', badSalt := badSalt' } :=
-  { table_nodup := haifaPairwise_cons_of_lookup_none hp hinv.table_nodup
+  { table_nodup := Cslib.ForMathlib.List.pairwise_cons_of_lookup_none hp hinv.table_nodup
     cacheF_nodup := hinv.cacheF_nodup
     tree_iv := hiv
     tree_len := hlen
@@ -804,7 +798,8 @@ private theorem haifaPhase1_preserves_goodInv_HMiss {H B S : Type} {K : ℕ}
     (st : HAIFACoupledState H B S K) (hinv : HAIFAGoodInv iv finalBlock st)
     (hc : st.cacheF.lookup sm = none) :
     HAIFAGoodInv iv finalBlock (haifaStepHMiss st sm a) :=
-  ⟨hinv.table_nodup, haifaPairwise_cons_of_lookup_none hc hinv.cacheF_nodup, hinv.tree_iv,
+  ⟨hinv.table_nodup, Cslib.ForMathlib.List.pairwise_cons_of_lookup_none hc hinv.cacheF_nodup,
+    hinv.tree_iv,
     hinv.tree_len, hinv.tree_dom, hinv.tree_walk, hinv.tree_step,
     fun s' m' v hw => List.lookup_cons_of_ne (k := (s', m')) (l := st.cacheF) (a := sm) (b := a)
         (fun h => by have := hinv.completed_eq_cache sm.1 sm.2 v (h ▸ hw); simp [hc] at this) ▸
