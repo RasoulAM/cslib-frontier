@@ -29,7 +29,11 @@ identifies `ZMod 2` with `Bool`; it equals Mathlib's `ZMod.ringEquivOfPrime`
 
 * `Cslib.BitString.bitEquiv_eq_ringEquivOfPrime`: `bitEquiv` is `ZMod.ringEquivOfPrime Bool`.
 * `Cslib.BitString.bitEquiv_symm_apply`, `Cslib.BitString.bitEquiv_symm_false`,
-  `Cslib.BitString.bitEquiv_symm_true`: `bitEquiv.symm` reads `false` as `0` and `true` as `1`.
+  `Cslib.BitString.bitEquiv_symm_true`, `Cslib.BitString.natCast_toNat_eq_bitEquiv_symm`:
+  `bitEquiv.symm` reads `false` as `0`, `true` as `1`, and matches `(b.toNat : ZMod 2)`.
+* `Cslib.BitString.bitEquiv_symm_xor`, `Cslib.BitString.bitEquiv_symm_and`,
+  `Cslib.BitString.bitEquiv_add`: scalar ring-homomorphism bridges between `Bool` (`^^`, `&&`) and
+  `ZMod 2` (`+`, `*`).
 * `Cslib.BitString.bitVal_zmod_two_injective`, `Cslib.BitString.bitVal_zmod_two_surjective`:
   reading bits in `𝔽₂` via `bitVal (ZMod 2)` is bijective.
 * `Cslib.BitString.bitEquiv_symm_foldl_xor`: `bitEquiv.symm` turns a fold over `xor` into a sum.
@@ -75,12 +79,37 @@ theorem bitVal_zmod_two_surjective : Function.Surjective (bitVal (ZMod 2)) :=
   bitVal_zmod_two_eq_bitEquiv_symm ▸ bitEquiv.symm.surjective
 
 /-- `bitEquiv.symm` reads the bit `false` as `0`. -/
-@[simp]
+@[simp, scoped grind =]
 theorem bitEquiv_symm_false : bitEquiv.symm false = 0 := rfl
 
 /-- `bitEquiv.symm` reads the bit `true` as `1`. -/
-@[simp]
+@[simp, scoped grind =]
 theorem bitEquiv_symm_true : bitEquiv.symm true = 1 := rfl
+
+/-- Viewing a bit as `0` or `1` in `ZMod 2` via `Bool.toNat` is `bitEquiv.symm`. Left out of the
+default `simp` set (and exposed via `scoped grind =`) so `simp [bitEquiv]` does not loop with
+`bitEquiv.eq_1`. -/
+@[scoped grind =]
+theorem natCast_toNat_eq_bitEquiv_symm (b : Bool) : (b.toNat : ZMod 2) = bitEquiv.symm b := rfl
+
+/-- `bitEquiv.symm` sends Boolean exclusive or to addition in `ZMod 2`. Left out of the default
+`simp` set so `simp` simplifies `bitEquiv (bitEquiv.symm (a ^^ b))` directly to `a ^^ b` rather
+than `a + b`. -/
+theorem bitEquiv_symm_xor (a b : Bool) :
+    bitEquiv.symm (a ^^ b) = bitEquiv.symm a + bitEquiv.symm b :=
+  map_add bitEquiv.symm a b
+
+/-- `bitEquiv.symm` sends Boolean conjunction to multiplication in `ZMod 2`. Left out of the
+default `simp` set so `simp` simplifies `bitEquiv (bitEquiv.symm (a && b))` directly to `a && b`
+rather than `a * b`. -/
+theorem bitEquiv_symm_and (a b : Bool) :
+    bitEquiv.symm (a && b) = bitEquiv.symm a * bitEquiv.symm b :=
+  map_mul bitEquiv.symm a b
+
+/-- `bitEquiv` sends addition in `ZMod 2` to Boolean exclusive or. -/
+theorem bitEquiv_add (a b : ZMod 2) :
+    bitEquiv (a + b) = (bitEquiv a ^^ bitEquiv b) :=
+  map_add bitEquiv a b
 
 /-- The inverse ring isomorphism maps a fold over `xor` to the sum of the mapped bits. -/
 theorem bitEquiv_symm_foldl_xor (l : List Bool) :
@@ -93,6 +122,6 @@ theorem bitEquiv_symm_foldl_xor (l : List Bool) :
 -/
 theorem signVal_bitEquiv_add (a b : ZMod 2) :
     signVal (bitEquiv (a + b)) = signVal (bitEquiv a) * signVal (bitEquiv b) := by
-  rw [map_add, Bool.add_eq_xor, signVal_xor]
+  rw [bitEquiv_add, signVal_xor]
 
 end Cslib.BitString

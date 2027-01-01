@@ -11,8 +11,8 @@ public import Cslib.Computability.Circuit.Basic
 public import CslibFrontier.Init
 public import Mathlib.Data.ZMod.Basic
 import Cslib.Computability.Circuit.Depth
+import CslibFrontier.Foundations.Data.BitString.ZModTwo
 import CslibFrontier.Foundations.Data.ConfigSpace
-import Mathlib.FieldTheory.Finite.Basic
 
 /-!
 # Complete 256-function `NC⁰_3` partition and deterministic Tier-I `Avoid`
@@ -1060,13 +1060,10 @@ and opaque to `rfl`, preventing kernel reduction into the private vector worker.
   have tbl : Vector (ZMod 2) m := solveTier1AvoidVec C
   fun j => tbl[j.val]
 
-private theorem toNat_xor_zmod2 (a b : Bool) :
-    ((xor a b).toNat : ZMod 2) = (a.toNat : ZMod 2) + (b.toNat : ZMod 2) := by
-  cases a <;> cases b <;> decide
-
+open scoped Cslib.BitString in
 private theorem decide_toNat_zmod2_ne_zero (b : Bool) :
     decide ((b.toNat : ZMod 2) ≠ 0) = b := by
-  cases b <;> decide
+  cases b <;> grind
 
 private theorem xorAt_size (c : Array Bool) (i : ℕ) (b : Bool) : (xorAt c i b).size = c.size := by
   cases b <;> simp only [xorAt, Bool.false_eq_true, ↓reduceIte, Array.size_modify]
@@ -1102,10 +1099,11 @@ private theorem liftEq3Impl_spec {n : ℕ} (w : Fin 3 → Fin n) : ∀ e : Nat �
     simp only [arrToVec, liftEq3Impl, liftEq3, Fin.sum_univ_three, xorAt_getD, xorAt_size,
       Array.size_replicate, u.isLt]
     simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, u.isLt, ↓reduceIte,
-      Option.getD_some, Bool.false_xor, toNat_xor_zmod2, apply_ite Bool.toNat,
-      apply_ite (Nat.cast : ℕ → ZMod 2), Bool.toNat_false, Nat.cast_zero, maskToVec3,
-      Fin.isValue, Fin.val_zero, Fin.val_one, Fin.val_two, Nat.shiftRight_zero, Fin.ext_iff]
-    simp only [show ∀ b : Bool, (b.toNat : ZMod 2) = if b then 1 else 0 by decide]
+      Option.getD_some, Bool.false_xor, Cslib.BitString.natCast_toNat_eq_bitEquiv_symm,
+      Cslib.BitString.bitEquiv_symm_xor, apply_ite (⇑Cslib.BitString.bitEquiv.symm),
+      Cslib.BitString.bitEquiv_symm_false, maskToVec3, Fin.isValue, Fin.val_zero, Fin.val_one,
+      Fin.val_two, Nat.shiftRight_zero, Fin.ext_iff]
+    simp only [Cslib.BitString.bitEquiv_symm_apply, Cslib.BitString.bitVal]
 
 private theorem reduceEqImpl_spec {n : ℕ} :
     ∀ (E : List (EchelonRowImpl n)) (c : Array Bool), c.size = n → ∀ r : Bool,
@@ -1122,9 +1120,11 @@ private theorem reduceEqImpl_spec {n : ℕ} :
       have hfun : arrToVec (addRowImpl row.coeff c.size c) =
           fun u : Fin n => arrToVec c u + arrToVec row.coeff u := funext fun u => by
         have hu : u.val < c.size := hc.symm ▸ u.isLt
-        simp only [arrToVec, hget u.val hu, hu, ↓reduceIte, toNat_xor_zmod2]
+        simp only [arrToVec, hget u.val hu, hu, ↓reduceIte,
+          Cslib.BitString.natCast_toNat_eq_bitEquiv_symm, Cslib.BitString.bitEquiv_symm_xor]
       simp only [arrToVec, hb, Bool.toNat_true, Nat.cast_one, ↓reduceIte]
-      simpa only [reduceEq, arrToVec, hfun, toNat_xor_zmod2] using
+      simpa only [reduceEq, arrToVec, hfun, Cslib.BitString.natCast_toNat_eq_bitEquiv_symm,
+        Cslib.BitString.bitEquiv_symm_xor] using
         reduceEqImpl_spec rest _ (hsz.trans hc) (xor r row.rhs)
 
 private theorem firstNonzeroImpl_eq (n : ℕ) (c : Array Bool) (i : ℕ) :

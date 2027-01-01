@@ -255,11 +255,6 @@ theorem BitRandomizedEncoding.HasSplitLocality.hasZDegree {n cX cR : ℕ}
 
 /-! ### 3. AIK XOR-Splitting Locality Reduction (Reusing `PSM.lean` `kilianStep`) -/
 
-private theorem ofAdd_bitEquiv_symm_xor (a b : Bool) :
-    Multiplicative.ofAdd (bitEquiv.symm (xor a b)) =
-      Multiplicative.ofAdd (bitEquiv.symm a) * Multiplicative.ofAdd (bitEquiv.symm b) := by
-  cases a <;> cases b <;> decide
-
 private theorem inv_ofAdd_bitEquiv_symm (a : Bool) :
     (Multiplicative.ofAdd (bitEquiv.symm a))⁻¹ = Multiplicative.ofAdd (bitEquiv.symm a) := by
   cases a <;> decide
@@ -297,7 +292,8 @@ theorem xorSplitEncode_snd_eq {K : ℕ} (T : BitString K) (w : BitString K)
         (if h : 0 < t.val + 1 ∧ t.val + 1 < K then z ⟨t.val, by omega⟩ else false) := by
   apply (bitEquiv.symm.toEquiv.trans Multiplicative.ofAdd).injective
   simp only [Equiv.trans_apply, RingEquiv.toEquiv_eq_coe, EquivLike.coe_coe, xorSplitEncode,
-    bitEquiv.symm_apply_apply, ofAdd_toAdd, kilianStep, ofAdd_bitEquiv_symm_xor, kilianBoundary]
+    bitEquiv.symm_apply_apply, ofAdd_toAdd, kilianStep, bitEquiv_symm_xor, ofAdd_add,
+    kilianBoundary]
   congr 1
   · congr 1
     split_ifs <;> simp [inv_ofAdd_bitEquiv_symm]

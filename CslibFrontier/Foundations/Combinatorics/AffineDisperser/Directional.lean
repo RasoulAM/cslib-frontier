@@ -337,13 +337,13 @@ theorem boolFnToZMod2_coord {n : ℕ} (i : Fin n) (x : Fin n → ZMod 2) :
 @[simp]
 theorem boolFnToZMod2_xor {n : ℕ} (f g : (Fin n → Bool) → Bool) (x : Fin n → ZMod 2) :
     boolFnToZMod2 (fun y => f y ^^ g y) x = boolFnToZMod2 f x + boolFnToZMod2 g x :=
-  map_add Cslib.BitString.bitEquiv.symm _ _
+  Cslib.BitString.bitEquiv_symm_xor _ _
 
 /-- `boolFnToZMod2` turns pointwise Boolean `and` into pointwise multiplication in `ZMod 2`. -/
 @[simp]
 theorem boolFnToZMod2_and {n : ℕ} (f g : (Fin n → Bool) → Bool) (x : Fin n → ZMod 2) :
     boolFnToZMod2 (fun y => f y && g y) x = boolFnToZMod2 f x * boolFnToZMod2 g x :=
-  map_mul Cslib.BitString.bitEquiv.symm _ _
+  Cslib.BitString.bitEquiv_symm_and _ _
 
 /-- A Boolean function `f : (Fin n → Bool) → Bool` is a `k`-directional affine disperser if its
 `ZMod 2` lift `boolFnToZMod2 f` is a `k`-directional affine disperser. -/
