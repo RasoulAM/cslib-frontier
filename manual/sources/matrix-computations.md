@@ -13,6 +13,14 @@ The inputs are real.
 Row one uses only division.
 Each subsequent row takes a dot product against the solved prefix, subtracts it once and divides by the diagonal.
 The text counts n² flops without fixing the association of the dot product.
+For a prefix of length k > 0, initializing with the first product charges k multiplications and k − 1 additions.
+Table 1.1.2 on printed p. 12 lists 2k flops for a dot product.
+First-product initialization instead gives 2k − 1.
+Under the definition in §1.1.15, the row subtraction adds one flop and the diagonal division adds another.
+The arithmetic query model extends ArithQuery with a single division query.
+Both implementations require only zero and decidable equality to build their queries.
+FreeM.cost counts queries independently of oracle answers on every prefix with nonzero pivots.
+The row-major refinement verifies bounded accesses without asserting physical buffer reuse or machine runtime.
 An empty solve, a zero-pivot failure result and generalization to exact fields are extensions.
 Neither the exact recurrence nor the count establishes the rounded guarantee.
 
