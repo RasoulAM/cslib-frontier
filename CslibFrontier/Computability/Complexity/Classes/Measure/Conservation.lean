@@ -255,7 +255,7 @@ theorem diagLanguage_mem_E (hc : ComputableInPolyTime dhat (encProd encUnary enc
   have h := setOf_mem_E_of_computableInPolyTime_pad (computableInPolyTime_memDiag (z := z) hc)
   convert h using 1
   ext y
-  simp only [Set.mem_ofPred_eq]
+  simp only [Set.mem_ofPred_eq, encBits_apply]
   rw [memDiag_iff]
   have := stdIndex_add_two_le y
   rw [pow_succ] at this

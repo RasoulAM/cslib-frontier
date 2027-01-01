@@ -36,9 +36,10 @@ the diagonal problem of `Cslib.Complexity.diagonal` is decided within time `O(2 
 is within `2 ^ n ^ 2` from `n = 4` on, and is not in `P` by the diagonal argument of the time
 hierarchy theorem [Arora and Barak, Theorem 3.1][AroraBarak09], [Sipser, Theorem 9.10][Sipser2013].
 
-Polynomial-time computation on a bit word `y` paired with unary padding `2 ^ |y|` gives a problem
-in `E` (`Cslib.Complexity.setOf_mem_E_of_computableInPolyTime_pad`): the padding is written and
-`Ψ` run in time `2 ^ O(|y|)` (`Turing.MultiTapeTM.ComputableInPolyTime.exists_computableInO_pad`).
+Polynomial-time computation on an instance of encoded length `n` paired with unary padding
+`2 ^ n` gives a problem in `E` (`Cslib.Complexity.setOf_mem_E_of_computableInPolyTime_pad`).
+The padding is written and the predicate run in time `2 ^ O(n)`
+(`Turing.MultiTapeTM.ComputableInPolyTime.exists_computableInO_pad`).
 
 ## Main definitions
 
@@ -196,24 +197,25 @@ theorem P_ssubset_EXP : P encBits ⊂ EXP encBits :=
 
 /-! ### Exponential padding -/
 
-/-- **Padding to exponential length.** If `Ψ` is polynomial-time on pairs of a bit word and a
-unary number, then the words `y` with `Ψ (y, 2 ^ |y|)` form a problem in `E`: writing the padding
-`2 ^ |y|` and running `Ψ` takes time `C 2 ^ (D |y|) (|y| + 1) ^ D`
-(`Turing.MultiTapeTM.ComputableInPolyTime.exists_computableInO_pad`), which is `2 ^ O(|y|)`. -/
-theorem setOf_mem_E_of_computableInPolyTime_pad {Ψ : List Bool × ℕ → Bool}
-    (hΨ : ComputableInPolyTime Ψ (encProd encBits encUnary) encBool) :
-    {y : List Bool | Ψ (y, 2 ^ y.length) = true} ∈ E encBits := by
-  -- write the padding `2 ^ |y|`, then run `Ψ`
-  obtain ⟨C, D, h⟩ := hΨ.exists_computableInO_pad ComputableInPolyTime.length_bits
-  -- the time bound is `2 ^ O(n)`, since `n + 1 ≤ 2 ^ n`
+/-- **Padding to exponential length.** If `Ψ` is polynomial-time on pairs of an instance encoded
+by `enc` and a unary number, then the instances `y` with `Ψ (y, 2 ^ (enc y).length)` form a problem
+in `E enc`: at encoded length `n`, writing the padding and running `Ψ` takes time
+`C 2 ^ (D n) (n + 1) ^ D` (`Turing.MultiTapeTM.ComputableInPolyTime.exists_computableInO_pad`),
+which is `2 ^ O(n)`. -/
+theorem setOf_mem_E_of_computableInPolyTime_pad {α : Type} {enc : α ↪ List Bool}
+    {Ψ : α × ℕ → Bool} (hΨ : ComputableInPolyTime Ψ (encProd enc encUnary) encBool) :
+    {y | Ψ (y, 2 ^ (enc y).length) = true} ∈ E enc := by
+  have hlen : ComputableInPolyTime (fun y => (enc y).length) enc encUnary :=
+    ComputableInPolyTime.length_bits.comp (ComputableInPolyTime.of_eq (f := enc) fun _ => rfl)
+  obtain ⟨C, D, h⟩ := hΨ.exists_computableInO_pad hlen
   refine mem_E_iff.2 ⟨2 * D, DTIME_mono_of_le_mul_add (C := C) (fun _ => le_rfl)
     (setOf_mem_DTIME_of_computableInO (t := fun n => C * 2 ^ (2 * D * n) + C) h fun y => ?_)⟩
-  simp only [encBits_apply]
-  calc C * 2 ^ (D * y.length) * (y.length + 1) ^ D
-      ≤ C * 2 ^ (D * y.length) * (2 ^ y.length) ^ D := by
+  let n := (enc y).length
+  calc C * 2 ^ (D * n) * (n + 1) ^ D
+      ≤ C * 2 ^ (D * n) * (2 ^ n) ^ D := by
         gcongr
         exact Nat.lt_two_pow_self
-    _ = C * 2 ^ (2 * D * y.length) := by ring
+    _ = C * 2 ^ (2 * D * n) := by ring
     _ ≤ _ := Nat.le_add_right _ _
 
 /-- **`EXP` is closed under polynomial-time many-one reductions.** -/

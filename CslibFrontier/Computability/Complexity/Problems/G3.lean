@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.EXP
 public import CslibFrontier.Logics.Propositional.DNF.Encoding
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.TwoPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.BinaryWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
@@ -497,18 +496,9 @@ private theorem assignment_polyTime :
     ComputableInPolyTime (fun x : G3Instance × ℕ => x.1.assignment x.2)
       (encProd encG3Binary encNat) encBool := by
   have hp := fst encG3Binary encNat
-  let word (x : G3Instance × ℕ) := x.1.firstBits ++ x.1.secondBits
-  have hw : ComputableInPolyTime word (encProd encG3Binary encNat) encBits :=
-    bitsAppend (encG3Binary_firstBits_polyTime hp) (encG3Binary_secondBits_polyTime hp)
-  have hcap := binary_min_unary' (length_bits.comp hw) (snd encG3Binary encNat)
-  refine (bitsGetDWithInput hw hcap false).of_enc_eq fun x => ?_
-  change encBool ((word x)[x.2]?.getD false) =
-    encBool ((word x).getD (min (word x).length x.2) false)
-  rw [List.getD_eq_getElem?_getD]
-  by_cases h : x.2 < (word x).length
-  · rw [Nat.min_eq_right h.le]
-  · have h' := Nat.le_of_not_gt h
-    rw [Nat.min_eq_left h', List.getElem?_eq_none h', List.getElem?_eq_none le_rfl]
+  have hw := bitsAppend (encG3Binary_firstBits_polyTime hp) (encG3Binary_secondBits_polyTime hp)
+  simpa only [G3Instance.assignment, List.getD_eq_getElem?_getD] using
+    listGetD_binary (encA := encBool) false hw (snd encG3Binary encNat)
 
 private theorem legal_polyTime :
     ComputableInPolyTime (fun x : G3Instance × ℕ => decide (x.1.Legal x.2))
@@ -598,23 +588,9 @@ end G3
 
 /-- G₃ is decidable in deterministic time `2 ^ O(n)` for the framed encoding `encG3Binary`. -/
 theorem G3_mem_E : G3 ∈ E encG3Binary := by
-  have hν : ComputableInPolyTime (fun p : G3Instance => (encG3Binary p).length)
-      encG3Binary encUnary :=
-    ComputableInPolyTime.length_bits.comp
-      (ComputableInPolyTime.of_eq (f := encG3Binary) fun _ => rfl)
-  obtain ⟨C, D, h⟩ := G3.computableInPolyTime_paddedChecker.exists_computableInO_pad hν
   have hset : {p : G3Instance | G3.paddedChecker (p, 2 ^ (encG3Binary p).length) = true} = G3 :=
     Set.ext G3.paddedChecker_full_iff
-  rw [← hset]
-  refine mem_E_iff.2 ⟨2 * D, DTIME_mono_of_le_mul_add (C := C) (fun _ => le_rfl)
-    (setOf_mem_DTIME_of_computableInO (t := fun n => C * 2 ^ (2 * D * n) + C) h fun p => ?_)⟩
-  let n := (encG3Binary p).length
-  calc
-    C * 2 ^ (D * n) * (n + 1) ^ D ≤ C * 2 ^ (D * n) * (2 ^ n) ^ D := by
-      gcongr
-      exact Nat.lt_two_pow_self
-    _ = C * 2 ^ (2 * D * n) := by ring
-    _ ≤ _ := Nat.le_add_right _ _
+  exact hset ▸ setOf_mem_E_of_computableInPolyTime_pad G3.computableInPolyTime_paddedChecker
 
 /-! ### Boundary cases -/
 
