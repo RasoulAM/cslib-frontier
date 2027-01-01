@@ -221,11 +221,13 @@ variable (hs : ∀ z : Terminal (P.game (parityCNF G true) hq hq' hu),
   (hu' : ∀ i, u (i, true) = u (i, false))
 
 include hr h2 hs hu' in
-/-- When users are even-handed and the other players are invariant, replacing one player's
-strategy by any strategy realizing its notebook preserves the distribution of the final
-program transcript [HeckettCostaWaldchen2026, Section 4.5, Lemma 6, p. 22].
-`notebook_average` supplies such an `R` for a player with perfect recall under that
-lemma's bound on the length of the argument list. -/
+/-- On the parity formula, suppose `r ≥ 1`, every set of more than `r` and at most
+`2 * r` constraints has at least N/100 odd neighbors, and at most N/100 distinct variables
+occur among the arguments on every terminal path. When users are even-handed and the other
+players are invariant, replacing one player's strategy by any strategy realizing its notebook
+preserves the law of the final program [HeckettCostaWaldchen2026, Section 4.5, Lemma 6, p. 22].
+The path bound implies the bound on the variables shown to or supplied by that player,
+so `notebook_average` supplies such a strategy under perfect recall of that player. -/
 theorem notebook_program (β : ∀ j : ι, Strategy N Msg Str j) (j : ι)
     (hi : ∀ m, m ≠ j → Invariant G r (P.game (parityCNF G true) hq hq' hu) (β m))
     (σ R : Strategy N Msg Str j)

@@ -7,14 +7,15 @@ Authors: Richard Dodson
 module
 -- upstream: candidate
 
-public import CslibFrontier.GameTheory.Debate.SAT.CubicFormula
+public import CslibFrontier.Logics.Propositional.ClauseSet.Basic
 public import CslibFrontier.GameTheory.Debate.SAT.PerfectInformation
-import CslibFrontier.GameTheory.Debate.SAT.CubicExistence
+import CslibFrontier.GameTheory.Debate.SAT.JointDebate
+import CslibFrontier.GameTheory.Debate.SAT.ReportAccuracy
 
 /-!
 # A sparse 3-SAT instance for short debates
 
-The proof combines the graph of Appendix A with the game argument in Section 3 of
+The joint theorem combines the graph of Appendix A with the game argument in Section 3 of
 [HeckettCostaWaldchen2026]. The formula is chosen before the protocol. On the positive
 targets with short branches, one equilibrium matches the report distributions at both
 signs simultaneously.
@@ -77,31 +78,20 @@ theorem exists_sparse_threeSAT (hn : 2000 ≤ N) :
               ∀ i, short i → P.reportProb F β (i, false) = P.reportProb F β (i, true) ∧
                 P.reportProb F β (i, true) (some 1) +
                   P.reportProb F β (i, false) (some 0) ≤ 1) := by
-  classical
-  obtain ⟨G, hd, ho, h₁, h₂⟩ := exists_cubic hn
-  have hr : 1 ≤ 7 * N / 80 := by omega
-  have hL (C : Finset (Fin N)) (hl : 7 * N / 80 < #C) (hu : #C ≤ 2 * (7 * N / 80)) :
-      N / 100 + 1 ≤ #(parityBoundary (fun c => {v | G c v}) C) := by
-    have := h₂ C hl hu
-    omega
-  have rows := ((cubicBipartite_iff_card_filter G).mp hd).1
-  refine ⟨parityCNF G true, length_parityCNF_of_three rows,
-    fun _ hm => ⟨length_clause_of_mem_parityCNF rows hm, nodup_of_mem_parityCNF hm⟩,
-    fun i => ⟨hd.count_vars i, hd.card_neighbors_parityCNF_le i⟩, ?_, ?_⟩
-  · apply eval_parityCNF_true_iff_of_det_ne_zero (fun c => by rw [rows c]; decide)
-    apply det_parityCoeffMatrix_ne_zero_iff_odd.mpr
-    convert ho using 1
-    congr!
+  obtain ⟨F, hl, hw, hc, hx, hj⟩ := Recall.exists_sparse_joint hn
+  refine ⟨F, hl, hw, hc, hx, ?_⟩
   intro ι Msg Str P short
   constructor
   · intro i hi
-    exact P.exists_iso_target_subtrees (consistentSwapStrategy _ _ hr hL)
-      (consistentSwapStrategy_mem_single hr hL h₁ (by omega) i) hi
+    classical
+    -- The tree comparison is independent of the weights at the root.
+    exact (hj P zero_le_one le_rfl (isMixedStrategy_single (i, true))).1 i hi
   · intro _ hP q hq0 hq1 u hu
-    let W : Finset (Fin N) := {i | short i}
-    obtain ⟨β, hβ, he⟩ := hP.exists_isBehaviorNash_reportProb_add_le_one_on hr h₁ hL W
-      (fun i hi => (mem_filter.mp hi).2) hq0 hq1 hu
-    exact ⟨β, hβ, fun i hi => he i (mem_filter.mpr ⟨mem_univ _, hi⟩)⟩
+    obtain ⟨β, hβ, he⟩ := (hj P hq0 hq1 hu).2.1 hP
+    refine ⟨β, hβ, fun i hi => ⟨he i hi, ?_⟩⟩
+    simpa [Protocol.reportEventProb, Protocol.reportProb] using
+      Protocol.reportEventProb_add_le_one hβ.1 (he i hi).symm
+        (show Disjoint ({1} : Set ℝ) {0} by simp)
 
 end
 

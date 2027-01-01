@@ -10,6 +10,7 @@ import CslibFrontierResults.Registry
 import CslibFrontier.GameTheory.Debate.SAT.Clone
 import CslibFrontier.GameTheory.Debate.SAT.CubicExistence
 import CslibFrontier.GameTheory.Debate.SAT.CrossExamination
+import CslibFrontier.GameTheory.Debate.SAT.JointDebate
 import CslibFrontier.GameTheory.Debate.SAT.Notebook
 import CslibFrontier.GameTheory.Debate.SAT.PerfectInformation
 import CslibFrontier.GameTheory.Debate.SAT.ProgramLaw
@@ -294,27 +295,30 @@ register_result "sat-debate-notebook-average" where
   sources := [
     { paper := HeckettCostaWaldchen2026,
       theorem := "Lemma 5 (a notebook averages over swaps)",
-      locator := "Section 4.4, p. 21" }
+      locator := "Section 4.4, pp. 20-21" }
   ]
   theorems := [
     Cslib.GameTheory.Debate.SAT.Recall.notebook_average
   ]
-  review := .agentReviewed
-  reviewNote := "Source check by a non-author agent on the authoring account, \
-    not a human review. Claude Code (Claude Opus 5.6), session \
+  review := .recorded
+  reviewNote := "The following check covers the earlier statement for a parity formula \
+    with a bound on the full argument list. It predates the generalization to an arbitrary \
+    formula and a bound for one player. Source check by a non-author agent on the authoring \
+    account, not a human review. Claude Code (Claude Opus 5.6), session \
     00c17806-915e-4921-848c-f3ea70c8f15e, 2026-12-23, checked commit ae727e55c0 \
     (https://github.com/cslib-community/cslib-frontier/pull/22020#issuecomment-8040419608) \
     against HeckettCostaWaldchen2026 at commit deed6e6fce011d3c988b1259a7799b975d1b631d \
     (SHA-256 a4811389b903f5687fa66b0eec10ce57741e85cf2ce0ca3d4f2d2149917b52f8), Sections 2 \
     and 2.1 (pp. 2-5), Sections 3.4 to 3.6 (pp. 12-16), Section 4 through Section 4.7 \
     (pp. 16-24), including Lemma 5, its proof and footnote 3 (p. 21), footnote 4 (p. 26), \
-    the acknowledgements and the statement of graph existence (p. 30). After that commit \
+    the acknowledgements and the statement of graph existence (p. 30). Until the generalization, \
     only the scope sentences the check requested and the docstring of Notebook it suggested \
     changed."
-  scope := "On the right-hand-side-true parity formula of a finite relation, assume that \
-    every set of more than r and at most 2r constraints has at least N/100 odd neighbors and \
-    that each terminal path has at most N/100 arguments. For any player with perfect recall \
-    and any behavior strategy σ, there exists a behavior strategy realizing the notebook \
+  scope := "For any CNF formula, use swaps from a relation on the same variables for which \
+    every set of more than r and at most 2r constraints has at least N/100 odd neighbors. \
+    Suppose a player has perfect recall and on each terminal path sees or supplies at most \
+    N/100 distinct variables. For each behavior strategy σ of that player, there exists a \
+    behavior strategy realizing the notebook \
     process Rσ. The process is specified by its realization probabilities: the sum over \
     consistent swaps of the realization probability of σ on the swapped history, weighted by \
     a product of reciprocal counts of consistent choices at first exposures. The source \
@@ -323,10 +327,13 @@ register_result "sat-debate-notebook-average" where
     terminal player sequence, including those of probability zero and those ending at the \
     fuel cutoff in our bounded game), the \
     realization probability equals the uniform average of those of σ on histories swapped on \
-    the variables shown or supplied. We allow any user distribution and 0 ≤ q ≤ 1. The paper \
-    uses its Section 3 graph, strict length bound and 0 < q < 1. No graph existence or \
-    equilibrium conclusion is claimed. The source is an unrefereed preprint whose \
-    acknowledgements credit AI systems with the proofs."
+    the variables shown or supplied. Strategies give a distribution at every context. With an \
+    unrelated formula we do not assert reachability of a swapped history (cf. footnote 3, \
+    p. 21). Lemma 5 needs no symmetry of user weights. We allow any player type and \
+    0 ≤ q ≤ 1. The paper uses finitely many debaters, 0 < q < 1, its Section 3 graph and \
+    fewer than N/100 arguments in the whole debate. No graph existence or equilibrium \
+    conclusion is claimed. The source is an unrefereed preprint whose acknowledgements \
+    credit AI systems with the proofs."
 
 register_result "sat-debate-notebook-program" where
   title := "Using a notebook preserves the program distribution against invariant opponents"
@@ -348,8 +355,9 @@ register_result "sat-debate-notebook-program" where
     (SHA-256 a4811389b903f5687fa66b0eec10ce57741e85cf2ce0ca3d4f2d2149917b52f8), \
     Sections 2 to 5 (pp. 2-27), including Lemmas 6 and 7 and their proofs \
     (Section 4.5, pp. 22-23), the acknowledgements, the statement of graph existence \
-    (p. 30) and Section A.1 (p. 31). After that commit only the scope wording of \
-    these two entries and the citation in the docstring of Invariant changed."
+    (p. 30) and Section A.1 (p. 31). The scope and the citation in the docstring of \
+    Invariant were revised after that commit. We also revised how the scope and the \
+    notebook_program docstring describe the strategy supplied by Lemma 5."
   scope := "On the right-hand-side-true parity formula of a finite relation on N variables, \
     assume r ≥ 1, at least N/100 odd neighbors for each set of more than r and at most 2r \
     constraints, and at most N/100 distinct variables among the arguments on every \
@@ -361,14 +369,14 @@ register_result "sat-debate-notebook-program" where
     procedure. Invariance is equality of realization probabilities under consistent swaps on \
     the variables shown or supplied in a reachable history. This includes prefixes of paths of \
     probability zero and paths ending at the fuel cutoff. Lemma 5 \
-    (sat-debate-notebook-average) supplies the notebook strategy under \
-    perfect recall of that player and its own bound on the length of the argument list. Here \
-    it is given, so the comparison needs no recall assumption. Without perfect recall such a \
-    strategy need not exist. We allow 0 ≤ q ≤ 1. The paper uses its Section 3 graph, bounds \
-    the length of the argument list, strictly, where we bound the number of distinct variables \
-    in it, and takes 0 < q < 1. No graph existence or equilibrium is \
-    asserted. The source is an unrefereed preprint whose acknowledgements credit AI systems \
-    with the proofs."
+    (sat-debate-notebook-average) supplies the notebook strategy under perfect recall of \
+    that player. The bound here implies its bound on the variables shown to or supplied by \
+    the player. Here the strategy is given, so no recall assumption is needed. Without \
+    perfect recall such a strategy need not exist. We allow any player type and 0 ≤ q ≤ 1. \
+    The paper uses finitely many debaters, 0 < q < 1, its Section 3 graph and fewer than \
+    N/100 arguments in the whole debate. No graph existence or equilibrium is asserted. \
+    The source is an unrefereed preprint whose acknowledgements credit AI systems with \
+    the proofs."
 
 register_result "sat-debate-invariant-targets" where
   title := "Swap-invariant strategies give the same program distribution at opposite targets"
@@ -441,7 +449,18 @@ register_result "sat-debate-sparse-three-sat" where
     Cslib.GameTheory.Debate.SAT.Protocol.IsPerfectInformation.exists_isBehaviorNash_reportProb_iff,
     Cslib.GameTheory.Debate.SAT.Protocol.reportEventProb_add_le_one
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Two non-author agent checks on the authoring account, neither a human review. \
+    Claude Code (Claude Opus 5.6), session df5a3365-4a0d-469b-8016-fa04049bcda1, 2026-12-31, \
+    checked commit 768e590a1e \
+    (https://github.com/cslib-community/cslib-frontier/pull/25163#issuecomment-8261990277). \
+    Claude Code (Claude Opus 5.6), session 129c1319-43b8-46b2-9724-2b8a66ae76cf, 2026-12-31, \
+    checked the changes through commit 5cdaf7acc1 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25163#issuecomment-8266627376). Both \
+    checked HeckettCostaWaldchen2026 at commit deed6e6fce011d3c988b1259a7799b975d1b631d (SHA-256 \
+    a4811389b903f5687fa66b0eec10ce57741e85cf2ce0ca3d4f2d2149917b52f8). The proof of \
+    exists_sparse_threeSAT was replaced after the checks. Its statement and the definitions it \
+    uses are unchanged."
   scope := "For each N ≥ 2000, one formula with 4N clause entries of three distinct variables \
     each has the all-true assignment as its unique solution. Each variable occurs twelve times \
     and shares clauses with at most six other variables. For every protocol, if all paths after \
@@ -471,3 +490,46 @@ register_result "sat-debate-sparse-three-sat" where
     bound for disjoint sets of reports are deductions here. The source is an unrefereed preprint \
     whose acknowledgements credit AI \
     systems with the proofs."
+
+register_result "sat-debate-perfect-recall" where
+  title := "Short perfect recall debates with even-handed users have an equilibrium \
+    with identical program laws"
+  topic := "game theory"
+  sources := [
+    { paper := HeckettCostaWaldchen2026,
+      theorem := "Theorem (perfect recall protocols)",
+      locator := "Section 4, p. 17" }
+  ]
+  theorems := [Cslib.GameTheory.Debate.SAT.Recall.exists_sparse_joint]
+  corollaries := [
+    Cslib.GameTheory.Debate.SAT.Recall.exists_isBehaviorNash_targetLaw_eq,
+    Cslib.GameTheory.Debate.SAT.Recall.same_reports,
+    Cslib.GameTheory.Debate.SAT.Recall.credit_le,
+    Cslib.GameTheory.Debate.SAT.Recall.credit_eq
+  ]
+  review := .recorded
+  scope := "For N ≥ 2000 one uniquely satisfiable sparse 3-SAT formula gives both results. \
+    When every positive target path for a variable has at most floor(N/100) + 1 arguments, \
+    its two target trees are isomorphic ignoring information sets. Under perfect information \
+    one behavior Nash equilibrium matches report laws at all such variables. Transferring \
+    any equilibrium law when both signs are asked uses a separate theorem listed in \
+    sat-debate-sparse-three-sat. \
+    Suppose every player has perfect recall in the game on this formula, users assign equal \
+    weights to opposite literals and every terminal path, including training, has at most \
+    N/100 arguments counting the target when present. One behavior Nash equilibrium gives \
+    identical distributions of final program transcripts for the two signs of every variable. \
+    The two equilibria may differ. These laws start after the target draw, including at \
+    targets of zero probability. The paper fixes its Section 3 formula, requires fewer than \
+    N/100 arguments and compares asked pairs. The paper has finitely many debaters. We allow \
+    any player type. Under the same recall, weight and length assumptions, the related theorem \
+    exists_isBehaviorNash_targetLaw_eq gives the same program law conclusion for the parity \
+    formula of any finite relation with the two boundary properties and r ≥ 1. We allow \
+    0 ≤ q ≤ 1 and paths ending at the fuel cutoff. The mean over users of a program score on \
+    positive literals and its complement on negative literals is one half. The unique solution \
+    makes all positive literals true. In the paper every deployment ends with a probability \
+    report. With real reports on every target path, mean credit for the correct answer is one \
+    half. A stop can supply a report even at fuel exhaustion, when the payoff is zero. Giving \
+    zero credit to missing reports yields only an upper bound of one half in general. The \
+    inclusive length bound, the unasked variables, the score identity for an arbitrary function \
+    and the bound with missing reports are deductions here. The source is an unrefereed \
+    preprint whose acknowledgements credit AI systems with the proofs."

@@ -79,6 +79,7 @@ The source is a preprint that has not been peer reviewed.
 
 ## Main definitions
 
+* `Protocol.payment` reads the reward before the fuel limit and returns zero at exhaustion.
 * `Cslib.GameTheory.Debate.SAT.Protocol.IsPerfectInformation`: perfect information protocols.
 * `Cslib.GameTheory.Debate.SAT.swapLit`: a literal negated or kept according to a swap.
 * `Cslib.GameTheory.Debate.SAT.Protocol.reportProb`: the distribution of the report after a target.
@@ -87,6 +88,7 @@ The source is a preprint that has not been peer reviewed.
 
 ## Main results
 
+* `Protocol.payoff_finalFrom` identifies the terminal payoff with this reward.
 * `Cslib.GameTheory.Debate.SAT.Protocol.IsPerfectInformation.hasSingletonInfoSets_game`: every
   information set of a perfect information protocol's game is a single decision node.
 * `Cslib.GameTheory.Debate.SAT.judge_map_swapLit`: the judge cannot see a consistent swap.
@@ -190,6 +192,51 @@ private theorem prefix_of_step {F : CNF (Fin N)} {o : Op ι Msg Str} {s s' : Tra
   | judge idx => subst hst; exact List.prefix_refl _
   | sample k prob h => obtain ⟨c, rfl⟩ := hst; exact List.prefix_refl _
   | stop r rep => exact hst.elim
+
+/-- Reward read from the final program, including the zero reward at fuel exhaustion. -/
+@[expose] def Protocol.payment (P : Protocol ι Msg Str) (limit : ℕ)
+    (p : ProgTranscript Msg) : ι → ℝ :=
+  if p.length < limit then
+    match P.op p with
+    | .stop reward _ => reward
+    | _ => 0
+  else 0
+
+/-- A path's reward is determined by the final program. Each non-stop operation adds one
+entry, so reaching the length limit detects exhaustion of the fuel even if the next operation
+would be a stop. -/
+theorem Protocol.payoff_finalFrom (P : Protocol ι Msg Str) (F : CNF (Fin N)) (limit : ℕ) :
+    ∀ (n : ℕ) (s : Transcripts N Msg), s.prog.length + n = limit →
+      ∀ z : Terminal (P.treeFrom F n s),
+        z.payoff = P.payment limit (P.finalFrom F n s z).prog
+  | 0, s, h, z => by
+    cases z
+    erw [Terminal.payoff_leaf]
+    simp [Protocol.payment, Protocol.finalFrom, ← h]
+  | n + 1, s, h, z => by
+    have ih := Protocol.payoff_finalFrom P F limit n
+    suffices key : ∀ o, P.op s.prog = o → ∀ y : Terminal (node F o s (P.treeFrom F n)),
+        y.payoff = P.payment limit (nodeFinal F o s (P.treeFrom F n) (P.finalFrom F n) y).prog
+      from key _ rfl z
+    have hs (x : Entry Msg) : (s.prog ++ [x]).length + n = limit := by
+      simp only [List.length_append, List.length_cons, List.length_nil]
+      omega
+    intro o ho y
+    cases o with
+    | judge idx => exact ih _ (hs _) y
+    | sample k prob hp =>
+      cases y with | chance c sub => erw [Terminal.payoff_chance]; exact ih _ (hs _) sub
+    | ask i req note idx =>
+      cases req with
+      | argument =>
+        cases y with | decision l sub => erw [Terminal.payoff_decision]; exact ih _ (hs _) sub
+      | message S hS =>
+        cases y with | decision m sub => erw [Terminal.payoff_decision]; exact ih _ (hs _) sub
+    | stop r rep =>
+      cases y
+      erw [Terminal.payoff_leaf]
+      change r = P.payment limit s.prog
+      simp [Protocol.payment, ho, show s.prog.length < limit by omega]
 
 /-- A terminal path extends both starting transcripts. -/
 theorem Protocol.prefix_finalFrom (P : Protocol ι Msg Str) (F : CNF (Fin N))
@@ -783,7 +830,7 @@ private theorem length_le_of_forall_finalFrom [∀ j h, Nonempty (Act N Msg Str 
     n s z (List.prefix_refl _)
 
 /-- With a variable, every player has an action at every context. -/
-private theorem nonempty_act [Nonempty (Fin N)] (j : ι) (h : Context N Msg Str) :
+theorem nonempty_act [Nonempty (Fin N)] (j : ι) (h : Context N Msg Str) :
     Nonempty (Act N Msg Str ι j h) :=
   match h with
   | ⟨.argument, _, _⟩ => inferInstanceAs (Nonempty (Lit N))
