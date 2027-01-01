@@ -49,7 +49,13 @@ register_result "thue-ternary-infinite-square-free-word" where
   ]
   theorems := [Cslib.Combinatorics.Words.thueTernary_surjective_and_squareFree]
   corollaries := [Cslib.Word.exists_isSquareFree_length, Cslib.Word.infinite_setOf_isSquareFree]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25732 at #25732 head \
+    ad4ab38cad against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: SOURCE PASS (#25732, issuecomment-8288777142; \
+    printed pp. 337, 412–413). The entry and the cited Lean files (ThueMorse.lean, \
+    SquareFree.lean) are byte-identical on main 41b5b0bd6d (git diff ad4ab38cad 41b5b0bd6d is \
+    empty for all three)."
   scope := "thueTernary : ℕ → Fin 3 is an infinite word over the three-letter alphabet Fin 3. \
     The theorem says that no factor of it is a square u u with u ≠ [], which is 2-freeness as \
     defined on p. 337 (no factor that is a repetition of order at least 2, for k = 2 the same as \
