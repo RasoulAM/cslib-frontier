@@ -49,6 +49,8 @@ two-party, single-session, static-corruption, pull-based simulators embedded thr
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.UC.maliciousGMW2SimExtBound`: per-activation external-query budget.
+* `Cslib.Crypto.Protocols.UC.AGMW2OuterForwards`: outer-command forwarding invariant for two-party
+  authenticated-GMW simulators.
 
 ## Main results
 
@@ -56,6 +58,11 @@ two-party, single-session, static-corruption, pull-based simulators embedded thr
   `Cslib.Crypto.Protocols.UC.isExtQueryBounded_maliciousGMW2CircuitFamilyDummySimOfHComAnd`,
   `Cslib.Crypto.Protocols.UC.isExtQueryBounded_maliciousGMW2CircuitFamilyDummySimOfBitOT`: the
   budget holds for every width schedule, circuit family, `κ`, and corruption set.
+* `Cslib.Crypto.Protocols.UC.agmw2OuterForwards_simWord`,
+  `Cslib.Crypto.Protocols.UC.AGMW2OuterForwards.comp`,
+  `Cslib.Crypto.Protocols.UC.maliciousGMW2FamilySim_outer`,
+  `Cslib.Crypto.Protocols.UC.maliciousGMW2FamilySim_abort`: outer-command and `.abort` forwarding
+  reductions through `maliciousGMWCircuitFamilySim`.
 * `UC.isExtQueryBounded_maliciousGMW2CircuitFamilyDummySimOfHCom2_iff_of_width_one`,
   `UC.isExtQueryBounded_maliciousGMW2CircuitFamilyDummySimOfHComAnd_iff_of_width_one`,
   `UC.isExtQueryBounded_maliciousGMW2CircuitFamilyDummySimOfBitOT_iff_of_width_one`: exactness at
@@ -229,23 +236,33 @@ theorem isExtQueryBounded_maliciousGMW2CircuitFamilyDummySimOfBitOT (wIn wOut : 
 
 /-! ### Outer-query forwarding -/
 
--- Every state of `S` embeds an `AGMWSimWordState` on which outer commands run `agmwSimNetWord`.
-private def OuterForwards {NQ NR : Type} (S : AuthSim NQ NR) (κ c : ℕ) (Cset : Finset (Fin 2)) :
-    Prop :=
+/-- Every state of a two-party authenticated-GMW simulator `S` embeds an `AGMWSimWordState` on
+which outer `AGMWNetQ` commands delegate directly to `agmwSimNetWord`. -/
+@[expose] def AGMW2OuterForwards {NQ NR : Type}
+    (S : Adversary 2 (RoutedNetQ 2 (AuthGMWInput 2) (AGMWNetQ ⊕ NQ))
+      (RoutedNetR AuthGMWOutput (AGMWNetR ⊕ NR))
+      (RoutedNetQ 2 (AuthGMWInput 2) (AuthGMWBackQ 2))
+      (RoutedNetR AuthGMWOutput (AuthGMWBackR 2)))
+    (κ c : ℕ) (Cset : Finset (Fin 2)) : Prop :=
   ∀ s : (S κ Cset).State, ∃ (mk : AGMWSimWordState → (S κ Cset).State) (sW : AGMWSimWordState),
     mk sW = s ∧ ∀ nq sW', ((S κ Cset).handle (.inr (.inl nq))).run (mk sW') =
       (fun sW'' => (.inr (.inl .ack), mk sW'')) <$> agmwSimNetWord c Cset nq sW'
 
-private theorem outerForwards_simWord (cap : ℕ → ℕ) (κ : ℕ) (Cset : Finset (Fin 2)) :
-    OuterForwards (authGMW2SimWord cap) κ (cap κ) Cset :=
+/-- `authGMW2SimWord cap` satisfies `AGMW2OuterForwards` at capacity `cap κ`. -/
+theorem agmw2OuterForwards_simWord (cap : ℕ → ℕ) (κ : ℕ) (Cset : Finset (Fin 2)) :
+    AGMW2OuterForwards (authGMW2SimWord cap) κ (cap κ) Cset :=
   fun s => ⟨id, s, rfl, fun _ _ => rfl⟩
 
-private theorem OuterForwards.comp {SIn SOut NQ₁ NR₁ NQ₂ NR₂ : Type}
-    {T : AuthSim (RoutedNetQ 2 SIn NQ₂) (RoutedNetR SOut NR₂)} {κ c : ℕ} {Cset : Finset (Fin 2)}
-    (hT : OuterForwards T κ c Cset)
+/-- `AGMW2OuterForwards` is preserved under composition with `hybridSim M`. -/
+theorem AGMW2OuterForwards.comp {SIn SOut NQ₁ NR₁ NQ₂ NR₂ : Type}
+    {T : Adversary 2 (RoutedNetQ 2 (AuthGMWInput 2) (AGMWNetQ ⊕ RoutedNetQ 2 SIn NQ₂))
+      (RoutedNetR AuthGMWOutput (AGMWNetR ⊕ RoutedNetR SOut NR₂))
+      (RoutedNetQ 2 (AuthGMWInput 2) (AuthGMWBackQ 2))
+      (RoutedNetR AuthGMWOutput (AuthGMWBackR 2))}
+    {κ c : ℕ} {Cset : Finset (Fin 2)} (hT : AGMW2OuterForwards T κ c Cset)
     (M : Adversary 2 (RoutedNetQ 2 SIn NQ₁) (RoutedNetR SOut NR₁) (RoutedNetQ 2 SIn NQ₂)
       (RoutedNetR SOut NR₂)) :
-    OuterForwards (compSim T (hybridSim M)) κ c Cset := fun s => by
+    AGMW2OuterForwards (compSim T (hybridSim M)) κ c Cset := fun s => by
   obtain ⟨mk, sW, hs, hT⟩ := hT s.2
   refine ⟨fun x => (s.1, mk x), sW, Prod.ext rfl hs, fun nq sW' => ?_⟩
   have hM : ((hybridSim (In := AuthGMWInput 2) (Out := AuthGMWOutput) (NetQ := AGMWNetQ)
@@ -267,23 +284,32 @@ private abbrev liftAuth {α : Type} (p : ProbOracleComp AGMWIdealNetSpec α) :=
   liftSubNet (In := SFEInput (List Bool)) (Out := SFEOutput (List Bool)) (NetQ := Unit)
     (NetR := Unit) p
 
-private theorem familySim_outer {wIn wOut : ℕ → ℕ}
+/-- Lifting a forwarded outer `AGMWNetQ` activation through `maliciousGMWCircuitFamilySim`. -/
+theorem maliciousGMW2FamilySim_outer {wIn wOut : ℕ → ℕ}
     {C : (κ : ℕ) → Circuit Boolean.signature (2 * wIn κ) (2 * wOut κ)} {NQ NR : Type}
-    {S : AuthSim NQ NR} {κ c : ℕ} {Cset : Finset (Fin 2)}
+    {S : Adversary 2 (RoutedNetQ 2 (AuthGMWInput 2) (AGMWNetQ ⊕ NQ))
+      (RoutedNetR AuthGMWOutput (AGMWNetR ⊕ NR))
+      (RoutedNetQ 2 (AuthGMWInput 2) (AuthGMWBackQ 2))
+      (RoutedNetR AuthGMWOutput (AuthGMWBackR 2))}
+    {κ c : ℕ} {Cset : Finset (Fin 2)}
     {mk : AGMWSimWordState → (S κ Cset).State} (nq : AGMWNetQ) (sW : AGMWSimWordState)
     (hS : ((S κ Cset).handle (.inr (.inl nq))).run (mk sW) =
       (fun sW'' => (.inr (.inl .ack), mk sW'')) <$> agmwSimNetWord c Cset nq sW)
     (sD : DenseAuthState 2) :
-    ((familySim wIn wOut C S κ Cset).handle (.inr (.inr (.inr (.inl nq))))).run (mk sW, sD) =
+    ((compSim (maliciousGMWCircuitFamilySim 2 wIn wOut C)
+        (hybridSim (NetQ := Unit) (NetR := Unit)
+          (In := SFEInput (List Bool)) (Out := SFEOutput (List Bool)) S) κ Cset).handle
+        (.inr (.inr (.inr (.inl nq))))).run (mk sW, sD) =
       (fun y => (.inr (.inr (.inr (.inl .ack))), (mk y.1, y.2))) <$>
         (maliciousGMWCircuitFamilySim 2 wIn wOut C κ Cset).runFrom
-          (liftAuth (agmwSimNetWord c Cset nq sW)) sD := by
+          (liftSubNet (In := SFEInput (List Bool)) (Out := SFEOutput (List Bool))
+            (NetQ := Unit) (NetR := Unit) (agmwSimNetWord c Cset nq sW)) sD := by
   change Equiv.prodAssoc _ _ _ <$> (maliciousGMWCircuitFamilySim 2 wIn wOut C κ Cset).runFrom
     (liftAuth (((fun r => Sum.inr (Sum.inr r)) <$>
       (S κ Cset).handle (.inr (.inl nq))).run (mk sW))) sD = _
-  rw [StateT.run_map, hS]
-  simp only [liftAuth, liftSubNet, Functor.map_map, OracleComp.interpret_map]
-  exact (congrArg _ (Machine.runFrom_map _ _ _ _)).trans (Functor.map_map _ _ _)
+  rw [StateT.run_map, hS, liftAuth, Functor.map_map]
+  exact (congrArg _ (runFrom_liftSubNet_map
+    (maliciousGMWCircuitFamilySim 2 wIn wOut C κ Cset) _ _ sD)).trans (Functor.map_map _ _ _)
 
 /-! ### Exactness at width one -/
 
@@ -337,16 +363,17 @@ private theorem calls_step {α κ Cset q} {s : DenseAuthState 2} {k : _ → Prob
     DenseAuthState.syncHonest_false_eq 8 _ _ _ Cset hs]
 
 private theorem simExtBound_le_of_forwards {NQ NR : Type} {S : AuthSim NQ NR} {κ t : ℕ}
-    {Cset : Finset (Fin 2)} (hS : OuterForwards S κ 8 Cset)
+    {Cset : Finset (Fin 2)} (hS : AGMW2OuterForwards S κ 8 Cset)
     (h : (familySim (fun _ => 1) (fun _ => 1) (fun _ => idCircuit) S κ Cset).IsExtQueryBounded t) :
     maliciousGMW2SimExtBound Cset ≤ t := by
-  obtain ⟨s, -⟩ := (S κ Cset).init.eval.support_nonempty
+  obtain ⟨s⟩ := exists_sub_states (S κ Cset)
   obtain ⟨mk, -, -, hS⟩ := hS s
   have hv (w) : (sharpDense w).Valid 8 := witnessDense_valid 8 (by simp) true
   have hle (nq sW sD) : extCalls (.inr .ack)
       ((idSim κ Cset).runFrom (liftAuth (agmwSimNetWord 8 Cset nq sW)) sD) ≤ t :=
     ((OracleComp.isCostBounded_map_iff _ _ _).mp
-      (familySim_outer nq sW (hS nq sW) sD ▸ h (.inr (.inr (.inr (.inl nq)))) (mk sW, sD))).rec
+      (maliciousGMW2FamilySim_outer nq sW (hS nq sW) sD ▸
+        h (.inr (.inr (.inr (.inl nq)))) (mk sW, sD))).rec
       (motive := fun p b _ => extCalls (.inr .ack) p ≤ b) (fun _ _ => Nat.zero_le _)
       fun q _ _ _ ih => by
         cases q with | inl => exact ih 0 | inr => exact Nat.succ_le_succ (ih (.inr .ack))
@@ -394,10 +421,10 @@ private theorem simExtBound_le_of_forwards {NQ NR : Type} {S : AuthSim NQ NR} {�
 end
 
 private theorem outerForwards_idCircuit (κ : ℕ) (Cset : Finset (Fin 2)) :
-    OuterForwards (authGMW2SimWord (gmwCircuitFamilyCap 2 (fun _ => 1) (fun _ => 1)
+    AGMW2OuterForwards (authGMW2SimWord (gmwCircuitFamilyCap 2 (fun _ => 1) (fun _ => 1)
       fun _ => idCircuit)) κ 8 Cset :=
   (show gmwCircuitFamilyCap 2 (fun _ => 1) (fun _ => 1) (fun _ => idCircuit) κ = 8 from
-    (gmwCircuitFamilyCap_eq_code 2 _ _ _ κ).trans rfl) ▸ outerForwards_simWord _ κ Cset
+    (gmwCircuitFamilyCap_eq_code 2 _ _ _ κ).trans rfl) ▸ agmw2OuterForwards_simWord _ κ Cset
 
 /-- At width one with the identity circuit, `maliciousGMW2SimExtBound Cset` is the least
 per-activation external-query budget of `maliciousGMW2CircuitFamilyDummySimOfHCom2`, for every `κ`
@@ -434,15 +461,28 @@ theorem isExtQueryBounded_maliciousGMW2CircuitFamilyDummySimOfBitOT_iff_of_width
 
 /-! ### Exact fuel thresholds on probe environments -/
 
-private abbrev abortQ {NQ : Type} : RoutedNetQ 2 (SFEInput (List Bool)) (Unit ⊕ AuthQ NQ) :=
-  .inr (.inr (.inr (.inl .abort)))
-
-private theorem familySim_abort (wIn wOut : ℕ → ℕ)
+/-- Two-query (`.query` then `.abort`) reduction of `compSim (maliciousGMWCircuitFamilySim …)
+(hybridSim S)` on outer `.abort` under partial corruption, given `AGMW2OuterForwards S`. -/
+theorem maliciousGMW2FamilySim_abort (wIn wOut : ℕ → ℕ)
     (C : (κ : ℕ) → Circuit Boolean.signature (2 * wIn κ) (2 * wOut κ)) {NQ NR : Type}
-    {S : AuthSim NQ NR} {κ c : ℕ} {Cset : Finset (Fin 2)} (hS : OuterForwards S κ c Cset)
-    (h0 : Cset ≠ ∅) (hU : Cset ≠ Finset.univ) (s) :
-    ∃ f : GMWCircuitFamilyIdealR 2 → _, ((familySim wIn wOut C S κ Cset).handle abortQ).run s =
-      queryNet (.inr .query) >>= fun r₁ => queryNet (.inr .abort) >>= fun _ => pure (f r₁) := by
+    {S : Adversary 2 (RoutedNetQ 2 (AuthGMWInput 2) (AGMWNetQ ⊕ NQ))
+      (RoutedNetR AuthGMWOutput (AGMWNetR ⊕ NR))
+      (RoutedNetQ 2 (AuthGMWInput 2) (AuthGMWBackQ 2))
+      (RoutedNetR AuthGMWOutput (AuthGMWBackR 2))}
+    {κ c : ℕ} {Cset : Finset (Fin 2)} (hS : AGMW2OuterForwards S κ c Cset)
+    (h0 : Cset ≠ ∅) (hU : Cset ≠ Finset.univ)
+    (s : (compSim (maliciousGMWCircuitFamilySim 2 wIn wOut C)
+      (hybridSim (NetQ := Unit) (NetR := Unit)
+        (In := SFEInput (List Bool)) (Out := SFEOutput (List Bool)) S) κ Cset).State) :
+    ∃ k : GMWCircuitFamilyIdealR 2 → (compSim (maliciousGMWCircuitFamilySim 2 wIn wOut C)
+        (hybridSim (NetQ := Unit) (NetR := Unit)
+          (In := SFEInput (List Bool)) (Out := SFEOutput (List Bool)) S) κ Cset).State,
+      ((compSim (maliciousGMWCircuitFamilySim 2 wIn wOut C)
+        (hybridSim (NetQ := Unit) (NetR := Unit)
+          (In := SFEInput (List Bool)) (Out := SFEOutput (List Bool)) S) κ Cset).handle
+        (.inr (.inr (.inr (.inl .abort))))).run s =
+      queryNet (.inr .query) >>= fun r₁ => queryNet (.inr .abort) >>= fun _ =>
+        pure (.inr (.inr (.inr (.inl .ack))), k r₁) := by
   obtain ⟨sS, sD⟩ := s
   obtain ⟨mk, sW, rfl, h⟩ := hS sS
   have hmem : ∀ T : Finset (Fin 2), T ≠ ∅ → T ≠ Finset.univ →
@@ -451,23 +491,14 @@ private theorem familySim_abort (wIn wOut : ℕ → ℕ)
       pure { sW with parties := agmwSetAbortWord Cset sW.parties } := by
     obtain ⟨h₁, h₂⟩ := hmem Cset h0 hU
     exact (ite_eq_left h₁).trans (ite_eq_right h₂)
-  have hrun := familySim_outer (wIn := wIn) (wOut := wOut) (C := C) .abort sW (h _ _) sD
+  have hrun := maliciousGMW2FamilySim_outer (wIn := wIn) (wOut := wOut) (C := C) .abort sW
+    (h _ _) sD
   rw [hN, qAGMWIdealBack, bind_assoc] at hrun
   refine Exists.imp (fun _ =>
     (hrun.trans (congrArg _ (runFrom_gmw_query_bind wIn wOut C κ Cset _ _ sD))).trans) ?_
-  dsimp only [maliciousGMWCircuitFamilySim, maliciousGMWCircuitFamilySimHandle, StateT.run,
-    gmwFamilyPollSubmitted]
-  rw [ite_eq_right hU]
-  simp only [Finset.ne_empty_iff_nonempty.mp h0, ↓reduceIte, map_bind, bind_assoc]
-  have key {β : Type} (K : GMWCircuitFamilyIdealR 2 → ProbOracleComp
-      (netSpec (GMWCircuitFamilyIdealQ 2) (GMWCircuitFamilyIdealR 2)) β)
-      (hK : ∀ r₁, ∃ y, K r₁ = queryNet (.inr .abort) >>= fun _ => pure y) :
-      ∃ f : GMWCircuitFamilyIdealR 2 → β, queryNet (.inr .query) >>= K =
-        queryNet (.inr .query) >>= fun r₁ => queryNet (.inr .abort) >>= fun _ => pure (f r₁) := by
-    choose f hf using hK
-    exact ⟨f, congrArg _ (funext hf)⟩
-  refine key _ fun r₁ => ?_
-  rcases r₁ with _ | (_ | _) <;> exact ⟨_, rfl⟩
+  rw [maliciousGMWCircuitFamilySim_handle_abort wIn wOut C κ hU sD]
+  simp only [Finset.ne_empty_iff_nonempty.mp h0, ↓reduceIte]
+  exact ⟨_, congrArg _ (funext fun r₁ => rfl)⟩
 
 section Probes
 
@@ -475,52 +506,6 @@ variable {wIn wOut : ℕ → ℕ} {F : ℕ × List Bool → List Bool} {N M : Ty
   {D : Adversary 2 (RoutedNetQ 2 (SFEInput (List Bool)) N) (RoutedNetR (SFEOutput (List Bool)) M)
     (GMWCircuitFamilyIdealQ 2) (GMWCircuitFamilyIdealR 2)}
   {κ : ℕ} {Cset : Finset (Fin 2)} {q : RoutedNetQ 2 (SFEInput (List Bool)) N}
-
-private theorem ideal_two_query_threshold
-    (hD : ∀ s, ∃ f : GMWCircuitFamilyIdealR 2 → _, ((D κ Cset).handle q).run s =
-      queryNet (.inr .query) >>= fun r₁ => queryNet (.inr .abort) >>= fun _ => pure (f r₁))
-    (z : List Bool) (fuel : ℕ) :
-    (TypedPush.run (ucTypedPushSystem (fsfePolyTime 2 wIn wOut F).toProtocol D Cset
-      (pushProbeEnv q) κ) z fuel).eval = PMF.pure (if 7 ≤ fuel then some true else none) := by
-  let Sys := ucTypedPushSystem (fsfePolyTime 2 wIn wOut F).toProtocol D Cset
-    (pushProbeEnv q) κ
-  have hi (done : Bool) : (TypedPush.run Sys z (done.toNat + 6)).eval =
-      PMF.pure (if done then some true else none) := by
-    refine eval_run_ucTypedPushSystem_eq_pure_of_init fun sA _ sP _ => ?_
-    obtain ⟨f, hf⟩ := hD sA
-    have hadv : (ucAdvComp D κ Cset).handle ⟨.advQuery, q⟩ (.idle sA) =
-        pure (.emit .netQuery (.inr .query), .waiting _) :=
-      (congrArg (fun p => ucAdvAction <$> UC.advance p) hf).trans rfl
-    have hproto (bq : SFEBackdoor 2) (s : ((fsfePolyTime 2 wIn wOut F).toProtocol κ Cset).State) :
-        ∃ (r : _) (s' : ((fsfePolyTime 2 wIn wOut F).toProtocol κ Cset).State),
-          (ucProtoComp (fsfePolyTime 2 wIn wOut F).toProtocol κ Cset).handle
-            ⟨.netQuery, .inr bq⟩ s = pure (.emit .netReply r, s') := ⟨_, _, rfl⟩
-    obtain ⟨_, sP₁, hp₁⟩ := hproto .query sP
-    obtain ⟨_, _, hp₂⟩ := hproto .abort sP₁
-    have hne := Finset.notMem_empty (α := PushRole)
-    rw [runFrom_env_ucSysState rfl rfl rfl,
-      runFrom_adv_ucSysState rfl rfl (hne _) hadv,
-      runFrom_proto_ucSysState rfl rfl (hne _) hp₁,
-      runFrom_adv_ucSysState rfl rfl (hne _) rfl,
-      runFrom_proto_ucSysState rfl rfl (hne _) hp₂,
-      runFrom_adv_ucSysState rfl rfl (hne _) rfl]
-    cases done with
-    | false =>
-      rw [Bool.toNat_false, runFrom_zero, map_pure, ProbComp.eval_pure]
-      rfl
-    | true =>
-      rw [Bool.toNat_true, runFrom_env_ucSysState rfl rfl rfl, runFrom_zero, map_pure,
-        ProbComp.eval_pure]
-      rfl
-  have h₇ : (TypedPush.run Sys z 7).eval = PMF.pure (some true) := hi true
-  split_ifs with hf
-  · exact (eval_run_eq_of_none_eq_zero Sys z (by simp [h₇]) hf).trans h₇
-  · exact eval_run_eq_pure_none_of_le Sys z (by omega) (hi false)
-
-private theorem ite_getD_eq (p₁ p₂ : Prop) [Decidable p₁] [Decidable p₂] :
-    (if (if p₁ then some true else none).getD false = (if p₂ then some true else none).getD false
-      then 0 else 1 : ℝ≥0) = if (p₁ ↔ p₂) then 0 else 1 := by
-  by_cases p₁ <;> by_cases p₂ <;> simp_all
 
 private theorem zero_query_probe
     (hD : ∀ s, ∃ r s', ((D κ Cset).handle q).run s = pure (r, s'))
@@ -538,14 +523,15 @@ private theorem zero_query_probe
     split_ifs with hf
     · exact h.2 f hf
     · exact h.1 f (not_le.mp hf)
-  exact (advantage_typedPushGame_of_eval_run_eq_pure
+  refine (advantage_typedPushGame_of_eval_run_eq_pure
     (pick (eval_run_repeatPushProbeEnv_dummy π Cset q κ z bZ) fuel₁)
-    (pick (eval_run_repeatPushProbeEnv_of_reply _ D Cset q κ z bZ hD) fuel₂)).trans
-      (ite_getD_eq _ _)
+    (pick (eval_run_repeatPushProbeEnv_of_reply _ D Cset q κ z bZ hD) fuel₂)).trans ?_
+  by_cases h₁ : ucPullBridgeFuel bZ 1 ≤ fuel₁ <;> by_cases h₂ : ucPullBridgeFuel bZ 0 ≤ fuel₂ <;>
+    simp [h₁, h₂]
 
-private theorem two_query_probe
-    (hD : ∀ s, ∃ f : GMWCircuitFamilyIdealR 2 → _, ((D κ Cset).handle q).run s =
-      queryNet (.inr .query) >>= fun r₁ => queryNet (.inr .abort) >>= fun _ => pure (f r₁))
+private theorem two_query_probe {rep : RoutedNetR (SFEOutput (List Bool)) M}
+    (hD : ∀ s, ∃ k : GMWCircuitFamilyIdealR 2 → (D κ Cset).State, ((D κ Cset).handle q).run s =
+      queryNet (.inr .query) >>= fun r₁ => queryNet (.inr .abort) >>= fun _ => pure (rep, k r₁))
     (π : Protocol 2 (SFEInput (List Bool)) (SFEOutput (List Bool)) N M) (z : List Bool)
     (fuel₁ fuel₂ : ℕ) :
     Game.advantage
@@ -553,15 +539,12 @@ private theorem two_query_probe
         fuel₁)
       (typedPushGame (ucTypedPushSystem (fsfePolyTime 2 wIn wOut F).toProtocol D Cset
         (pushProbeEnv q) κ) z fuel₂) =
-      if (5 ≤ fuel₁ ↔ 7 ≤ fuel₂) then 0 else 1 := by
-  have hr : (TypedPush.run (ucTypedPushSystem π (dummyAdversary 2 _ _) Cset (pushProbeEnv q)
-      κ) z fuel₁).eval = PMF.pure (if 5 ≤ fuel₁ then some true else none) := by
-    split_ifs with hf
-    · exact eval_run_typedPush_pushProbeEnv_five π Cset _ κ z hf
-    · exact eval_run_eq_pure_none_of_le _ z (by omega)
-        (eval_run_typedPush_pushProbeEnv_four π Cset _ κ z)
-  exact (advantage_typedPushGame_of_eval_run_eq_pure hr
-    (ideal_two_query_threshold hD z fuel₂)).trans (ite_getD_eq _ _)
+      if (5 ≤ fuel₁ ↔ 7 ≤ fuel₂) then 0 else 1 :=
+  (eval_run_typedPush_pushProbeEnv_two_ext_threshold π (fsfePolyTime 2 wIn wOut F).toProtocol D
+    Cset q κ z fun sA _ _ _ =>
+      let ⟨k, hf⟩ := hD sA
+      ⟨.inr .query, _, _, fun _ => .inr .abort, _, _, fun r₁ _ => (rep, k r₁), hf, rfl, rfl⟩).2.2
+    fuel₁ fuel₂
 
 end Probes
 
@@ -585,15 +568,12 @@ theorem advantage_typedPushGame_maliciousGMW2OfHCom2_fsfePolyTime_probe {wIn wOu
     (Cset ≠ ∅ → Cset ≠ Finset.univ → ∀ fuel₁ fuel₂,
       adv (pushProbeEnv (.inr (.inr (.inr (.inl .abort))))) fuel₁ fuel₂ =
         if (5 ≤ fuel₁ ↔ 7 ≤ fuel₂) then 0 else 1) :=
-  have h₁ := zero_query_probe (wIn := wIn) (wOut := wOut) (F := F) (κ := κ) (Cset := Cset)
-    (D := maliciousGMW2CircuitFamilyDummySimOfHCom2 wIn wOut C) (q := .inr (.inl ()))
-    (fun _ => ⟨_, _, rfl⟩) (maliciousGMW2CircuitFamilyProtocolOfHCom2 wIn wOut C) z
-  have h₂ h0 hU := two_query_probe (wIn := wIn) (wOut := wOut) (F := F)
-    (D := maliciousGMW2CircuitFamilyDummySimOfHCom2 wIn wOut C)
+  ⟨zero_query_probe (F := F) (D := maliciousGMW2CircuitFamilyDummySimOfHCom2 wIn wOut C)
+    (q := .inr (.inl ())) (fun _ => ⟨_, _, rfl⟩) _ z,
+   fun h0 hU => two_query_probe (F := F) (D := maliciousGMW2CircuitFamilyDummySimOfHCom2 wIn wOut C)
     (q := .inr (.inr (.inr (.inl .abort))))
-    (familySim_abort wIn wOut C (((outerForwards_simWord _ κ Cset).comp _).comp _) h0 hU)
-    (maliciousGMW2CircuitFamilyProtocolOfHCom2 wIn wOut C) z
-  ⟨h₁, h₂⟩
+    (maliciousGMW2FamilySim_abort wIn wOut C (((agmw2OuterForwards_simWord _ κ Cset).comp _).comp _)
+      h0 hU) _ z⟩
 
 /-- **Exact fuel thresholds over `(fHComAndWord, fMulOTWord)`**, for every `F`, circuit family, `κ`,
 `Cset`, and pair of fuels, as the exact distinguishing advantage of the real run against
@@ -615,15 +595,13 @@ theorem advantage_typedPushGame_maliciousGMW2OfHComAnd_fsfePolyTime_probe {wIn w
     (Cset ≠ ∅ → Cset ≠ Finset.univ → ∀ fuel₁ fuel₂,
       adv (pushProbeEnv (.inr (.inr (.inr (.inl .abort))))) fuel₁ fuel₂ =
         if (5 ≤ fuel₁ ↔ 7 ≤ fuel₂) then 0 else 1) :=
-  have h₁ := zero_query_probe (wIn := wIn) (wOut := wOut) (F := F) (κ := κ) (Cset := Cset)
-    (D := maliciousGMW2CircuitFamilyDummySimOfHComAnd wIn wOut C) (q := .inr (.inl ()))
-    (fun _ => ⟨_, _, rfl⟩) (maliciousGMW2CircuitFamilyProtocolOfHComAnd wIn wOut C) z
-  have h₂ h0 hU := two_query_probe (wIn := wIn) (wOut := wOut) (F := F)
+  ⟨zero_query_probe (F := F) (D := maliciousGMW2CircuitFamilyDummySimOfHComAnd wIn wOut C)
+    (q := .inr (.inl ())) (fun _ => ⟨_, _, rfl⟩) _ z,
+   fun h0 hU => two_query_probe (F := F)
     (D := maliciousGMW2CircuitFamilyDummySimOfHComAnd wIn wOut C)
     (q := .inr (.inr (.inr (.inl .abort))))
-    (familySim_abort wIn wOut C ((outerForwards_simWord _ κ Cset).comp _) h0 hU)
-    (maliciousGMW2CircuitFamilyProtocolOfHComAnd wIn wOut C) z
-  ⟨h₁, h₂⟩
+    (maliciousGMW2FamilySim_abort wIn wOut C ((agmw2OuterForwards_simWord _ κ Cset).comp _) h0 hU)
+    _ z⟩
 
 /-- **Exact fuel thresholds over `fot Bool`**, for every `F`, circuit family, `κ`, `Cset`, and pair
 of fuels, as the exact distinguishing advantage of the real run against `dummyAdversary` and the
@@ -645,14 +623,12 @@ theorem advantage_typedPushGame_maliciousGMW2OfBitOT_fsfePolyTime_probe {wIn wOu
     (Cset ≠ ∅ → Cset ≠ Finset.univ → ∀ fuel₁ fuel₂,
       adv (pushProbeEnv (.inr (.inr (.inr (.inl .abort))))) fuel₁ fuel₂ =
         if (5 ≤ fuel₁ ↔ 7 ≤ fuel₂) then 0 else 1) :=
-  have h₁ := zero_query_probe (wIn := wIn) (wOut := wOut) (F := F) (κ := κ) (Cset := Cset)
-    (D := maliciousGMW2CircuitFamilyDummySimOfBitOT wIn wOut C) (q := .inr (.inl ()))
-    (fun _ => ⟨_, _, rfl⟩) (maliciousGMW2CircuitFamilyProtocolOfBitOT wIn wOut C) z
-  have h₂ h0 hU := two_query_probe (wIn := wIn) (wOut := wOut) (F := F)
+  ⟨zero_query_probe (F := F) (D := maliciousGMW2CircuitFamilyDummySimOfBitOT wIn wOut C)
+    (q := .inr (.inl ())) (fun _ => ⟨_, _, rfl⟩) _ z,
+   fun h0 hU => two_query_probe (F := F)
     (D := maliciousGMW2CircuitFamilyDummySimOfBitOT wIn wOut C)
     (q := .inr (.inr (.inr (.inl .abort))))
-    (familySim_abort wIn wOut C ((outerForwards_simWord _ κ Cset).comp _) h0 hU)
-    (maliciousGMW2CircuitFamilyProtocolOfBitOT wIn wOut C) z
-  ⟨h₁, h₂⟩
+    (maliciousGMW2FamilySim_abort wIn wOut C ((agmw2OuterForwards_simWord _ κ Cset).comp _) h0 hU)
+    _ z⟩
 
 end Cslib.Crypto.Protocols.UC

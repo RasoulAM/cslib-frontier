@@ -102,8 +102,8 @@ open scoped NNReal
 
 private theorem extBudget_univ (n : ℕ) :
     randSFESimOfBCBitOTExtBudget (Finset.univ : Finset (Fin n)) = 0 := by
-  simp only [randSFESimOfBCBitOTExtBudget, randSFESimOfBitOTExtBound, ↓reduceIte,
-    ite_eq_right_iff, and_imp]
+  simp only [randSFESimOfBCBitOTExtBudget, randSFESimOfBitOTExtBound,
+    maliciousGMWCircuitFamilySimExtBound, ↓reduceIte, ite_eq_right_iff, and_imp]
   rintro rfl he
   exact absurd he Finset.univ_nonempty.ne_empty
 

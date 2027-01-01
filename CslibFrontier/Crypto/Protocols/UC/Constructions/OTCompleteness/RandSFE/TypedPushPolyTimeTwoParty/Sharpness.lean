@@ -64,15 +64,12 @@ private def witnessAGMWState (Cset : Finset (Fin 2)) (w : ℕ) (r : Fin 2) : AGM
 private theorem witnessAGMWState_mul_some (Cset : Finset (Fin 2)) (w : ℕ) (r i : Fin 2) :
     (agmwExtractMulShare ((witnessAGMWState Cset w r).hm.stepInput i
       (.queryMul (agmwMulPad w r))).1).isSome = true := by
-  have h1 := congrArg Prod.fst
-    (HComMulWordState.stepInput_toHComMulState i (.queryMul (agmwMulPad w r))
-      (witnessAGMWState Cset w r).hm)
   have hm : agmwMulPad w r < 6 * w + 7 := by
     simp only [agmwMulPad]
     omega
   have hcase : ∀ a : Fin 2, a = 0 ∨ a = 1 := fun a => by fin_cases a <;> simp
   have h10 : (1 : Fin 2) ≠ 0 := by decide
-  rw [h1]
+  rw [congrArg Prod.fst (HComMulWordState.stepInput_toHComMulState _ _ _)]
   rcases hcase i with rfl | rfl <;> rcases hcase r with rfl | rfl <;>
     (simp only [HComMulState.stepInput, HComMulWordState.toHComMulState, HComMulWordState.mulSlot,
       HComMulState.cap, HComMulWordState.init, witnessAGMWState,
@@ -85,9 +82,6 @@ private theorem witnessAGMWState_mul_some (Cset : Finset (Fin 2)) (w : ℕ) (r i
 private theorem witnessAGMWState_open_some (Cset : Finset (Fin 2)) (w : ℕ) (r : Fin 2) :
     (agmwExtractOpened ((witnessAGMWState Cset w r).hm.stepInput r
       (.queryOpen (agmwLinOpen w r))).1).isSome = true := by
-  have h1 := congrArg Prod.fst
-    (HComMulWordState.stepInput_toHComMulState r (.queryOpen (agmwLinOpen w r))
-      (witnessAGMWState Cset w r).hm)
   have hm : ((agmwLinOpen w r).all fun x => decide (x < 6 * w + 7)) = true := by
     simp only [agmwLinOpen, agmwSlotShare, agmwSlotPad, List.all_cons, List.all_nil,
       Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
@@ -96,14 +90,13 @@ private theorem witnessAGMWState_open_some (Cset : Finset (Fin 2)) (w : ℕ) (r 
   have hsub0 : (1 - 0 : Fin 2) ≠ 0 := by decide
   have hsub1 : (1 - 1 : Fin 2) = 0 := by decide
   have h10 : (1 : Fin 2) ≠ 0 := by decide
-  rw [h1]
+  rw [congrArg Prod.fst (HComMulWordState.stepInput_toHComMulState _ _ _)]
   rcases hcase r with rfl | rfl <;>
     (simp only [HComMulState.stepInput, HComMulState.stepHComAnd, HComAndState.stepInput,
       HCom2State.stepInput, HComState.stepReceiver, HComMulWordState.toHComMulState,
-      HComMulState.cap, HComAndWordState.toHComAndState_hcom,
-      HCom2WordState.toHCom2State, HCom2WordState.bank, HComWordState.toHComState,
-      witnessAGMWState, agmwExtractOpened, Fin.isValue,
-      h10, hsub0, hsub1, ↓reduceIte]
+      HComMulState.cap, HComAndWordState.toHComAndState_hcom, HCom2WordState.toHCom2State,
+      HCom2WordState.bank, HComWordState.toHComState, witnessAGMWState, agmwExtractOpened,
+      Fin.isValue, h10, hsub0, hsub1, ↓reduceIte]
      rw [ite_eq_left hm]
      simp only [List.contains_cons, List.lookup, beq_self_eq_true, Bool.true_or, ↓reduceIte,
        Option.map_some]
@@ -163,28 +156,8 @@ private theorem not_isExtQueryBounded_empty_one_of_outer {SubQ SubR : Type}
       pure_bind, sAG, witnessAGMWState, AGMW2HybridWordState.setParty,
       AGMW2HybridWordState.partyList]
   rw [hsim] at h1
-  have hdel : (decide ((0 : Fin 2) ∈ (∅ : Finset (Fin 2))) ||
-      (gmwCodePartyOpenWires 2 wI (D κ).code 0).all fun u =>
-        (DenseAuthState.setRow opd w (Function.update (opd.getD w (fun _ => false)) 0
-          true)).toArray.getD u (fun _ => false) 0) = true := by
-    simp only [Finset.notMem_empty, decide_false, Bool.false_or, List.all_eq_true]
-    intro u hu
-    have huM : u < M := by
-      simp only [gmwCodePartyOpenWires, gmwOpenWires, List.mem_cons, List.mem_map,
-        List.mem_range] at hu
-      rcases hu with rfl | ⟨j, hj, rfl⟩
-      · exact hw
-      · simp only [M, gmwCodeCap] at hj ⊢
-        omega
-    by_cases huw : u = w
-    · subst huw
-      rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, ← List.getD_eq_getElem?_getD]
-      exact DenseAuthState.setRow_update_getD_self (by simp [opd, huM]) 0
-    · simp [DenseAuthState.setRow, opd, Array.getD_eq_getD_getElem?, huM, Ne.symm huw]
   simp only [qAGMWIdealBack, bind_assoc] at h1
-  have hle := (peel_randSFE_deliverOpen_witness hne (by simp [opd, M, wI]) hw
-    (by simp [opd, List.getD_eq_getElem?_getD, hw]) hdel _ h1).1
-  simp at hle
+  exact not_isQueryBounded_randSFE_deliverOpen_zeroBarrier_one _ h1
 
 private theorem not_isExtQueryBounded_five_of_outer {SubQ SubR : Type}
     (wIn wRand wOut : ℕ → ℕ)
@@ -208,9 +181,6 @@ private theorem not_isExtQueryBounded_five_of_outer {SubQ SubR : Type}
   have hw : w < M := by
     simp only [M, w, gmwCodeCap, Circuit.code, List.length_ofFn]
     omega
-  have hwz : w ≠ gmwZeroBarrier 2 wI := by
-    simp only [w, gmwCodeOutBase, gmwGateBase, gmwZeroBarrier]
-    omega
   let sAG := witnessAGMWState Cset w r
   let opd : List (Fin 2 → Bool) := List.replicate M (fun _ => false)
   obtain ⟨s, f, hs⟩ := houter (.sendOpen w r) sAG (witnessDense M opd true)
@@ -233,24 +203,21 @@ private theorem not_isExtQueryBounded_five_of_outer {SubQ SubR : Type}
       (none, witnessDense M opd true) := by
     simp [DenseAuthState.stepInput, witnessDense, hw, List.getD_eq_getElem?_getD]
   rw [hsi, pure_bind] at h2
-  simp only [qAGMWIdealBack, bind_assoc] at h2
-  have h3 := (peel_randSFE_deliverOpen_witness hneU (by simp [opd, M, wI]) hw
-    (by simp [opd, List.getD_eq_getElem?_getD, hw]) (by simp [hr]) _ h2).2
-  set opd' := DenseAuthState.setRow opd w (Function.update (opd.getD w (fun _ => false)) r true)
-  simp only [pure_bind] at h3
-  have h4 := peel_randSFE_gmw_poll
-    (witnessDense_valid M (opd := opd') (by simp [opd', DenseAuthState.setRow, opd]) true)
-    (fun s₁ => gmwFamilyCorruptOpenReply wI (D κ).code s₁ r w >>=
-      fun rep => pure (.inr (.inr (.inl rep)), s₁))
-    (by
-      dsimp only [maliciousGMWCircuitFamilySim, maliciousGMWCircuitFamilySimHandle, StateT.run]
-      rw [ite_eq_right hneU, ite_eq_left hr]) _ h3
-  dsimp only [gmwFamilyCorruptOpenReply, witnessDense] at h4
-  rw [show decide (w < gmwCodeCap 2 wI (D κ).code) = true from decide_eq_true hw,
-    DenseAuthState.setRow_update_getD_self (by simp [opd, hw]) r, Bool.and_self, ite_eq_left rfl,
-    ite_eq_right hwz, ite_eq_left (le_refl w)] at h4
-  simp only [bind_assoc] at h4
-  have hle := (peel_randSFEHonest_query h4).1
+  have hq (k : ProbOracleComp AGMWIdealNetSpec AGMWSimWordState) :
+      (pure (none : Option AuthGMWOutput) >>= fun _ =>
+        qAGMWIdealBack (.deliverOpen w r) >>= fun _ => k) =
+      queryNet (.inr (.deliverOpen w r)) >>= fun _ => k := by
+    simp only [pure_bind, qAGMWIdealBack, bind_assoc]
+    exact congrArg _ (funext fun rep => by cases rep <;> rfl)
+  simp only [subReply] at h2
+  have h2' := congrArg (fun p => ProbOracleComp.IsQueryBounded
+      ((randSFEHonestSim 2 wIn wRand κ Cset).runFrom
+        (liftSubNet (In := SFEInput (List Bool)) (Out := SFEOutput (List Bool)) (NetQ := Unit)
+          (NetR := Unit) ((maliciousGMWCircuitFamilySim 2 (fun κ => wIn κ + wRand κ) wOut D κ
+            Cset).runFrom (liftSubNet (In := SFEInput (List Bool)) (Out := SFEOutput (List Bool))
+              (NetQ := Unit) (NetR := Unit) p) (witnessDense M opd true))) PUnit.unit) (5 - 1))
+      (hq _) |>.mp h2
+  have hle := le_of_isQueryBounded_randSFE_deliverOpen_queryOpen hr hneU hw _ h2'
   omega
 
 /-! ### Specialized sharpness theorems -/

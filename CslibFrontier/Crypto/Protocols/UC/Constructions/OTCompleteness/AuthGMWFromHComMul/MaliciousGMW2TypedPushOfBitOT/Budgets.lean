@@ -26,8 +26,8 @@ queries to `fsfe`, and provides the outer-network handler reduction used by
 
 Every result is original library infrastructure for the two-party, fixed-circuit, single-session,
 static-corruption, pull-based simulator `maliciousGMW2WordDummySimOfBitOT wIn wOut C` (no
-computational hardness assumptions), reusing `isCostBounded_comp_run` and
-`isCostBounded_liftSubNet_of_cost` from `UC.ComposeStepConcrete`:
+computational hardness assumptions), reusing `isCostBounded_comp_run`,
+`isCostBounded_liftSubNet_of_cost`, and `runFrom_liftSubNet_map` from `UC.ComposeStepConcrete`:
 
 * **Subroutine-query collapse:** `authGMW2SimWord` answers every `.inr (.inr subQ)` query purely
   via `routedPure` on its shadow `HComMulWordState`, and `hybridSim` keeps `.sub` traffic inside
@@ -344,19 +344,6 @@ theorem isExtQueryBounded_maliciousGMW2WordDummySimOfBitOT (wIn wOut : ℕ)
     rcases aq with _ | _ | _ <;> simp [gmw2OuterBitOTCost]) s
 
 /-! ### Outer-query reduction -/
-
-private theorem runFrom_liftSubNet_map {In Out NetQ NetR : Type} {n : ℕ}
-    {In' Out' NetQ' NetR' α β : Type} {ι : Type} {tgt : OracleSpec ι}
-    (M : Machine tgt (netSpec (RoutedNetQ n In (NetQ ⊕ RoutedNetQ n In' NetQ'))
-      (RoutedNetR Out (NetR ⊕ RoutedNetR Out' NetR'))))
-    (f : α → β) (p : ProbOracleComp (netSpec (RoutedNetQ n In' NetQ') (RoutedNetR Out' NetR')) α)
-    (b : M.State) :
-    M.runFrom (liftSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) (f <$> p)) b =
-      Prod.map f id <$>
-        M.runFrom (liftSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) p) b := by
-  dsimp only [liftSubNet]
-  exact (congrArg (fun t => M.runFrom t b) (OracleComp.interpret_map _ f p)).trans
-    (Machine.runFrom_map M f _ b)
 
 /-- On an outer scheduling query `maliciousGMW2OfBitOTOuterQ nq`,
 `maliciousGMW2WordDummySimOfBitOT` leaves its nested multiplication-simulator state untouched and

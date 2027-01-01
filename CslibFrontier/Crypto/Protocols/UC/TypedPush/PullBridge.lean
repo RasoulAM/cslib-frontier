@@ -105,6 +105,8 @@ strict-PPT eligibility alone does not supply query bounds.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.TypedPush.ucTypedPushSystem_adv_congr`: pointwise equality of
+  pull-model adversaries at `(κ, C)` induces equality of their `ucTypedPushSystem`s.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_init_ucTypedPushSystem`,
   `eval_run_ucTypedPush_pure_init`: finite-role initialization characterization for
   `ucTypedPushSystem`, showing the environment starts in `none` and the adversary starts `.idle`,
@@ -251,6 +253,20 @@ this is definitionally equal (`rfl`) to
     (C : Finset (Fin n)) (Z : UC.Environment n In Out AdvQ AdvR) (κ : ℕ) :
     TypedSystem (ucEnvSig n In Out AdvQ AdvR) (ucNodeSig n In Out NetQ NetR AdvQ AdvR) :=
   execSystem (ucProtoComp π κ C) (ucAdvComp A κ C) (ucEnvComp Z κ)
+
+/-- Pointwise equality of two pull-model adversaries at `(κ, C)` induces equality of their embedded
+`ucTypedPushSystem`s. -/
+theorem ucTypedPushSystem_adv_congr {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+    (π : UC.Protocol n In Out NetQ NetR) (A₁ A₂ : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR)
+    (C : Finset (Fin n)) (Z : UC.Environment n In Out AdvQ AdvR) (κ : ℕ)
+    (h : A₁ κ C = A₂ κ C) :
+    ucTypedPushSystem π A₁ C Z κ = ucTypedPushSystem π A₂ C Z κ := by
+  have hmk (A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR) :
+      ucAdvComp A κ C = ucAdvComp (fun _ _ => A κ C) κ C :=
+    congrArg (PushComponent.mk _ _) (funext fun ⟨p, _⟩ => funext fun st => by
+      cases p <;> cases st <;> rfl)
+  exact congrArg (fun c => execSystem _ c _)
+    ((hmk A₁).trans ((congrArg (fun M => ucAdvComp (fun _ _ => M) κ C) h).trans (hmk A₂).symm))
 
 /-! ### Pull-to-push distribution equivalence -/
 

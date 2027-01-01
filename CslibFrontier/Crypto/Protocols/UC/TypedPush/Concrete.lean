@@ -62,20 +62,24 @@ non-halting tail loss) are verified in the `UCTypedPushSimulation` test suite.
   `ucTypedPushGame_compSim_indistinguishableWithin`: concrete pull-to-push step transfers lifting
   `ucGame` and `compSim` realizations over
   `CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridge.lean` using `ucPullBridgeFuel`.
-* `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_repeatPushProbeEnv_of_reply`,
+* `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_repeatPushProbeEnv_of_zero_ext`,
+  `eval_run_repeatPushProbeEnv_of_reply`,
   `eval_run_repeatPushProbeEnv_of_forward`, `eval_run_repeatPushProbeEnv_dummy`: exact two-sided
-  fuel thresholds on `repeatPushProbeEnv q bZ` for adversaries answering `q` directly
-  (`ucPullBridgeFuel bZ 0`), after exactly one network query (`ucPullBridgeFuel bZ 1`), and for
-  `UC.dummyAdversary` over every protocol (`ucPullBridgeFuel bZ 1`).
+  fuel thresholds on `repeatPushProbeEnv q bZ` for adversaries answering `q` with zero external
+  queries (including pure replies) (`ucPullBridgeFuel bZ 0`), after exactly one network query
+  (`ucPullBridgeFuel bZ 1`), and for `UC.dummyAdversary` over every protocol
+  (`ucPullBridgeFuel bZ 1`).
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_typedPush_pushProbeEnv_four`,
   `eval_run_typedPush_pushProbeEnv_five`,
   `eval_run_typedPush_pushProbeEnv_zero_ext_threshold`,
+  `eval_run_typedPush_pushProbeEnv_two_ext_threshold`,
   `advantage_ucTypedPushGame_pushProbeEnv`,
   `not_ucTypedPushGame_indistinguishableWithin_four`: protocol-generic sharpness of the scheduler
   step threshold `ucPullBridgeFuel 1 1 = 5` against `UC.dummyAdversary` (timeout with probability
   `1` at `4` steps, completion from `5` steps on, and advantage `1` vs. `0`; caused by the
-  scheduler timeout alone, not by a protocol attack) and the `2`-vs.-`3` against `4`-vs.-`5`
-  asymmetric threshold for zero-external-query adversaries.
+  scheduler timeout alone, not by a protocol attack), the `2`-vs.-`3` against `4`-vs.-`5`
+  asymmetric threshold for zero-external-query adversaries, and the `6`-vs.-`7` against `4`-vs.-`5`
+  asymmetric threshold for two-external-query adversaries.
 
 ## Interface lemmas
 
@@ -491,11 +495,12 @@ private theorem eval_run_repeat_of_round (c : ℕ) (Inv : (A κ C).State → (π
       (by simp [show (run S z ((c + 1) * bZ + 1)).eval = PMF.pure (some true) from hat true])
       hf).trans (hat true)⟩
 
-/-- **Exact fuel threshold for directly answered probes**: when `A` answers `q` in every state
-without a network query, `repeatPushProbeEnv q bZ` times out with probability `1` below
-`ucPullBridgeFuel bZ 0 = 2 * bZ + 1` steps and outputs `true` from there on, for every `π`. -/
-theorem eval_run_repeatPushProbeEnv_of_reply
-    (hA : ∀ sA, ∃ r sA', ((A κ C).handle q).run sA = pure (r, sA')) :
+/-- **Exact fuel threshold for zero-external-query probes**: when `A` answers `q` in every state
+with `0` external queries (possibly drawing private coins), `repeatPushProbeEnv q bZ` times out with
+probability `1` below `ucPullBridgeFuel bZ 0 = 2 * bZ + 1` steps and outputs `true` from there on,
+for every `π`. -/
+theorem eval_run_repeatPushProbeEnv_of_zero_ext
+    (hA : ∀ sA, ProbOracleComp.IsQueryBounded (((A κ C).handle q).run sA) 0) :
     (∀ f, f < ucPullBridgeFuel bZ 0 →
         (run (ucTypedPushSystem π A C (repeatPushProbeEnv q bZ) κ) z f).eval = PMF.pure none) ∧
       (∀ f, ucPullBridgeFuel bZ 0 ≤ f →
@@ -506,14 +511,42 @@ theorem eval_run_repeatPushProbeEnv_of_reply
   refine eval_run_repeat_of_round π A C q κ z bZ 1 (fun _ _ => True) (fun _ _ _ _ => trivial)
     fun ts st sA ho hh ht hidle _ x hx => ?_
   let S := ucTypedPushSystem π A C (repeatPushProbeEnv q bZ) κ
-  obtain ⟨r, sA', hr⟩ := hA sA
-  have hA₁ : (S.comp .adv).handle ⟨.advQuery, q⟩ (st.node .adv) =
-      pure (.emit .advReply r, .idle sA') :=
-    (congrArg _ hidle).trans (congrArg (fun p => ucAdvAction <$> UC.advance p) hr)
-  rw [runFrom_succ_node_of_pure S 0 ho ht (by simp [hh]) hA₁, runFrom_zero, ProbComp.eval_pure,
-    PMF.support_pure, Set.mem_singleton_iff] at hx
-  subst hx
+  rw [runFrom_succ_node S 0 ho ht (by simp [hh]), ProbComp.eval_bind,
+    PMF.mem_support_bind_iff] at hx
+  obtain ⟨y, hy, hxy⟩ := hx
+  have hstep {p : ProbOracleComp (UC.netSpec (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
+      (AdvR × (A κ C).State)} (hp : ProbOracleComp.IsQueryBounded p 0) :
+      ∀ y ∈ (ucAdvAction (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR)
+        (AdvQ := AdvQ) (AdvR := AdvR) <$> UC.advance p).eval.support,
+        ∃ r sA', y = (.emit .advReply r, .idle sA') := by
+    induction p using OracleComp.induction with
+    | pure res => exact fun y hy' => ⟨res.1, res.2, by
+        simpa [UC.advance_pure, ucAdvAction, map_pure, ProbComp.eval_pure] using hy'⟩
+    | query_bind u _ ihp =>
+      refine fun y hy' => match u with
+      | .inl _ => by
+        rw [UC.advance_sample, map_bind, ProbComp.eval_bind, PMF.mem_support_bind_iff] at hy'
+        obtain ⟨a, _, ha⟩ := hy'
+        exact ihp a ((OracleComp.IsCostBounded.liftBind_iff.mp hp).2 a) y ha
+      | .inr _ => absurd (OracleComp.IsCostBounded.liftBind_iff.mp hp).1 (by simp)
+  obtain ⟨r, sA', rfl⟩ := hstep (hA sA) y (by rwa [hidle] at hy)
+  rw [runFrom_zero, ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hxy
+  subst hxy
   exact ⟨ho, by simp [hh], rfl, ⟨r, rfl⟩, sA', SystemState.updateNode_node_self _ _ _, trivial⟩
+
+/-- **Exact fuel threshold for directly answered probes**: when `A` answers `q` in every state
+without a network query, `repeatPushProbeEnv q bZ` times out with probability `1` below
+`ucPullBridgeFuel bZ 0 = 2 * bZ + 1` steps and outputs `true` from there on, for every `π`. -/
+theorem eval_run_repeatPushProbeEnv_of_reply
+    (hA : ∀ sA, ∃ r sA', ((A κ C).handle q).run sA = pure (r, sA')) :
+    (∀ f, f < ucPullBridgeFuel bZ 0 →
+        (run (ucTypedPushSystem π A C (repeatPushProbeEnv q bZ) κ) z f).eval = PMF.pure none) ∧
+      (∀ f, ucPullBridgeFuel bZ 0 ≤ f →
+        (run (ucTypedPushSystem π A C (repeatPushProbeEnv q bZ) κ) z f).eval =
+          PMF.pure (some true)) :=
+  eval_run_repeatPushProbeEnv_of_zero_ext π A C q κ z bZ fun sA =>
+    let ⟨_, _, hr⟩ := hA sA
+    hr ▸ .pure _ 0
 
 /-- **Exact fuel threshold for singly forwarded probes**: when, along an invariant `Inv` of the
 adversary and protocol states, `A` answers `q` after exactly one network query, the environment
@@ -638,30 +671,87 @@ theorem eval_run_typedPush_pushProbeEnv_zero_ext_threshold {NetQ₂ NetR₂ : Ty
         Game.advantage (exec real z fuel₁).eval (exec ideal z fuel₂).eval =
           if fuel₁ ≤ 4 then 1 else 0) := by
   intro real ideal
-  have hi2 : (run ideal z 2).eval = PMF.pure none := by
-    rw [eval_run, eval_init_ucTypedPushSystem]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun st hst => ?_
-    supp_cases hst with ⟨sA, -, sP, -, rfl⟩
-    rw [runFrom_succ_env_of_pure ideal 1 rfl rfl rfl,
-      runFrom_succ_node ideal 0 (i := .adv) rfl rfl (Finset.notMem_empty _),
-      ProbComp.eval_bind, PMF.map_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨out, _⟩ _ => ?_
-    cases out <;> simp [runFrom_zero, SchedulerState.stepNode, SchedulerState.stepEnv,
-      SchedulerState.initial]
-  have hilo (fuel) (hf : fuel ≤ 2) : (run ideal z fuel).eval = PMF.pure none :=
-    eval_run_eq_pure_none_of_le ideal z hf hi2
-  have hihi (fuel) (hf : 3 ≤ fuel) : (run ideal z fuel).eval = PMF.pure (some true) := by
-    rw [eval_run_ucTypedPushSystem φ Sim C (pushProbeEnv q) κ z (bZ := 1) (tA := 0)
-      ((OracleComp.isCostBounded_map_iff _ _ _).mpr (ProbOracleComp.IsQueryBounded.query _))
-      hS hf, eval_exec_pushProbeEnv, PMF.pure_map]
-  refine ⟨hilo, hihi, fun fuel₁ fuel₂ hf₂ => ?_⟩
-  rw [eval_exec, eval_exec, hihi fuel₂ hf₂, PMF.pure_map, Option.getD_some]
+  obtain ⟨hlo, hhi⟩ := eval_run_repeatPushProbeEnv_of_zero_ext φ Sim C q κ z 1 (hS q)
+  refine ⟨fun f hf => hlo f (by simpa [ucPullBridgeFuel] using Nat.lt_succ_of_le hf),
+    fun f hf => hhi f (by simpa [ucPullBridgeFuel] using hf), fun fuel₁ fuel₂ hf₂ => ?_⟩
+  have h2 : (run ideal z fuel₂).eval = PMF.pure (some true) :=
+    hhi fuel₂ (by simpa [ucPullBridgeFuel] using hf₂)
+  rw [← typedPushGame, ← typedPushGame]
   split_ifs with hf₁
-  · rw [eval_run_eq_pure_none_of_le real z hf₁ (eval_run_typedPush_pushProbeEnv_four π C q κ z),
-      PMF.pure_map, Option.getD_none]
-    exact Game.advantage_pure_of_ne (by decide)
-  · rw [eval_run_typedPush_pushProbeEnv_five π C q κ z (by omega),
-      PMF.pure_map, Option.getD_some, Game.advantage_self]
+  · rw [advantage_typedPushGame_of_eval_run_eq_pure
+      (eval_run_eq_pure_none_of_le real z hf₁ (eval_run_typedPush_pushProbeEnv_four π C q κ z)) h2]
+    simp
+  · rw [advantage_typedPushGame_of_eval_run_eq_pure
+      (eval_run_typedPush_pushProbeEnv_five π C q κ z (fuel := fuel₁) (by omega)) h2]
+    simp
+
+/-- **Asymmetric `pushProbeEnv` threshold against a two-external-query adversary:** when `Sim`
+answers `q` from every initial `(sA, sP)` by issuing two sequential network queries handled purely
+by `φ`, the `Sim` run times out for every `fuel ≤ 6` and outputs `some true` from `7` on, while the
+`UC.dummyAdversary` run outputs `some true` from `5` on. The advantage is `0` when both or neither
+complete (`5 ≤ fuel₁ ↔ 7 ≤ fuel₂`) and `1` otherwise; this is a scheduler timeout, not an attack. -/
+theorem eval_run_typedPush_pushProbeEnv_two_ext_threshold {NetQ₂ NetR₂ : Type}
+    (π : UC.Protocol n In Out NetQ NetR)
+    (φ : UC.Protocol n In Out NetQ₂ NetR₂)
+    (Sim : UC.ExecAdversary n In Out NetQ₂ NetR₂
+      (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
+    (C : Finset (Fin n)) (q : UC.RoutedNetQ n In NetQ) (κ : ℕ) (z : List Bool)
+    (hstep : ∀ sA ∈ (Sim κ C).init.eval.support, ∀ sP ∈ (φ κ C).init.eval.support,
+      ∃ (q₁ : UC.RoutedNetQ n In NetQ₂) (r₁ : UC.RoutedNetR Out NetR₂) (sP₁ : (φ κ C).State)
+        (q₂ : UC.RoutedNetR Out NetR₂ → UC.RoutedNetQ n In NetQ₂)
+        (r₂ : UC.RoutedNetR Out NetR₂) (sP₂ : (φ κ C).State)
+        (k : UC.RoutedNetR Out NetR₂ → UC.RoutedNetR Out NetR₂ →
+          UC.RoutedNetR Out NetR × (Sim κ C).State),
+        ((Sim κ C).handle q).run sA =
+          (UC.queryNet q₁ >>= fun a₁ => UC.queryNet (q₂ a₁) >>= fun a₂ => pure (k a₁ a₂)) ∧
+        (ucProtoComp φ κ C).handle ⟨.netQuery, q₁⟩ sP = pure (.emit .netReply r₁, sP₁) ∧
+        (ucProtoComp φ κ C).handle ⟨.netQuery, q₂ r₁⟩ sP₁ = pure (.emit .netReply r₂, sP₂)) :
+    let real := ucTypedPushSystem π (UC.dummyAdversary n _ _) C (pushProbeEnv q) κ
+    let ideal := ucTypedPushSystem φ Sim C (pushProbeEnv q) κ
+    (∀ fuel, fuel ≤ 6 → (run ideal z fuel).eval = PMF.pure none) ∧
+      (∀ fuel, 7 ≤ fuel → (run ideal z fuel).eval = PMF.pure (some true)) ∧
+      (∀ fuel₁ fuel₂,
+        Game.advantage (exec real z fuel₁).eval (exec ideal z fuel₂).eval =
+          if (5 ≤ fuel₁ ↔ 7 ≤ fuel₂) then 0 else 1) := by
+  intro real ideal
+  have hi (done : Bool) : (run ideal z (done.toNat + 6)).eval =
+      PMF.pure (if done then some true else none) := by
+    refine eval_run_ucTypedPushSystem_eq_pure_of_init fun sA hsA sP hsP => ?_
+    obtain ⟨q₁, r₁, sP₁, q₂, r₂, sP₂, k, hA, hp₁, hp₂⟩ := hstep sA hsA sP hsP
+    have hadv : (ucAdvComp Sim κ C).handle ⟨.advQuery, q⟩ (.idle sA) =
+        pure (.emit .netQuery q₁, .waiting _) :=
+      (congrArg (fun p => ucAdvAction <$> UC.advance p) hA).trans rfl
+    have hne := Finset.notMem_empty (α := PushRole)
+    rw [runFrom_env_ucSysState rfl rfl rfl,
+      runFrom_adv_ucSysState rfl rfl (hne _) hadv,
+      runFrom_proto_ucSysState rfl rfl (hne _) hp₁,
+      runFrom_adv_ucSysState rfl rfl (hne _) rfl,
+      runFrom_proto_ucSysState rfl rfl (hne _) hp₂,
+      runFrom_adv_ucSysState rfl rfl (hne _) rfl]
+    cases done with
+    | false =>
+      rw [Bool.toNat_false, runFrom_zero, map_pure, ProbComp.eval_pure]
+      rfl
+    | true =>
+      rw [Bool.toNat_true, runFrom_env_ucSysState rfl rfl rfl, runFrom_zero, map_pure,
+        ProbComp.eval_pure]
+      rfl
+  have h7 : (run ideal z 7).eval = PMF.pure (some true) := hi true
+  have hilo (fuel) (hf : fuel ≤ 6) := eval_run_eq_pure_none_of_le ideal z hf (hi false)
+  have hihi (fuel) (hf : 7 ≤ fuel) :=
+    (eval_run_eq_of_none_eq_zero ideal z (by simp [h7]) hf).trans h7
+  refine ⟨hilo, hihi, fun fuel₁ fuel₂ => ?_⟩
+  have hr : (run real z fuel₁).eval = PMF.pure (if 5 ≤ fuel₁ then some true else none) := by
+    split_ifs with h1
+    · exact eval_run_typedPush_pushProbeEnv_five π C q κ z h1
+    · exact eval_run_eq_pure_none_of_le real z (by omega)
+        (eval_run_typedPush_pushProbeEnv_four π C q κ z)
+  have hi' : (run ideal z fuel₂).eval = PMF.pure (if 7 ≤ fuel₂ then some true else none) := by
+    split_ifs with h2
+    · exact hihi fuel₂ h2
+    · exact hilo fuel₂ (by omega)
+  refine (advantage_typedPushGame_of_eval_run_eq_pure hr hi').trans ?_
+  by_cases h1 : 5 ≤ fuel₁ <;> by_cases h2 : 7 ≤ fuel₂ <;> simp [h1, h2]
 
 /-- The step budget `ucPullBridgeFuel 1 1 = 5` is sharp for every protocol `π`: against every
 pull-model ideal execution, `pushProbeEnv q` has advantage `1` at `4` steps and `0` at `5`. The gap

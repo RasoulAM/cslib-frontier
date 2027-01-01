@@ -7,6 +7,7 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.TypedPushBudgets.OfBC
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.TypedPushOfBC
 
 /-!
@@ -14,6 +15,33 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSF
 -/
 
 open Cslib.Crypto.Protocols.UC
+
+register_result "uc-authgmw-word-of-bc-typedpush-budgets" where
+  title := "Weighted per-activation query budgets, external-query cap, and zero-coin hybrid \
+    composition call budget for authGMWWordProtocolOfBC and authGMWSimWordOfBC"
+  topic := "cryptography"
+  original := true
+  sources := []
+  theorems := [
+    isCostBounded_authGMWSimWordOfBC,
+    authGMWSimWordOfBC_isExtQueryBounded,
+    isBounded_compose_authGMWWordProtocolOfBC
+  ]
+  review := .recorded
+  scope := "Independent library formulation (original := true, sources := []; no external theorem \
+    claimed) for the fixed-n (all n : Nat, including 0 and 1), single-session, static-corruption, \
+    pull-based UC model (not interactive Turing machine UC). Zero computational hardness \
+    assumptions. Covers: (1) isCostBounded_authGMWSimWordOfBC, bounding each activation of \
+    authGMWSimWordOfBC n cap kappa Cset on q by authGMWBCRealCost wt Cset q (bounded above by \
+    authGMWBCRelayCap wt n Cset) for arbitrary QueryWeights wt and arbitrary simulator states; \
+    (2) authGMWSimWordOfBC_isExtQueryBounded, specializing wt.coin = 0 and all ideal weights to 1 \
+    to obtain the kappa- and cap-independent external-query budget authGMWSimWordOfBCExtBudget n \
+    Cset (0 at Cset = Finset.univ, 3 at n = 1 and Cset = empty, 1 at n >= 2 and Cset = empty, \
+    Cset.card + 2 otherwise; sufficient upper bounds for n >= 2 and Cset != Finset.univ); and \
+    (3) isBounded_compose_authGMWWordProtocolOfBC, showing that composing any outer hybrid H \
+    whose initialization and party/network handlers draw zero private coins (with external queries \
+    unweighted in the zero-coin check) with authGMWWordProtocolOfBC n cap inherits the constant \
+    total-call budget authGMWBCProtocolBudget n (not claimed minimal)."
 
 register_result "uc-typedpush-otc-reactivesfe-of-bc-budgets" where
   title := "Constant-in-kappa query and call budgets, single-party budget exactness, one-query \
@@ -24,7 +52,6 @@ register_result "uc-typedpush-otc-reactivesfe-of-bc-budgets" where
   sources := []
   theorems := [
     reactiveSFEProtocolOfBC_isBounded,
-    authGMWSimWordOfBC_isExtQueryBounded,
     reactiveSFESimOfBC_isExtQueryBounded,
     reactiveSFESimOfBC_isBounded,
     isQueryBounded_run_fReactiveSFE_compSim_ofBC_typedPush,
@@ -42,11 +69,14 @@ register_result "uc-typedpush-otc-reactivesfe-of-bc-budgets" where
     machine UC are out of scope). Zero computational hardness assumptions. Covers: (1) sufficient \
     kappa/cfg/C-independent total-call budget authGMWBCProtocolBudget n for \
     reactiveSFEProtocolOfBC (not claimed minimal); (2) linear, kappa-independent per-activation \
-    external-query budgets authGMWSimWordOfBCExtBudget n Cset and reactiveSFESimOfBCExtBudget n \
-    Cset (0 at Cset = Finset.univ, 3 at n = 1 and Cset = empty, 2 at n >= 2 and Cset = empty, \
-    max 3 (Cset.card + 1) otherwise) plus total-call budget reactiveSFESimOfBCCallBudget n Cset \
-    (adding 1 at Cset = Finset.univ, n >= 2 for an off-image pairwise-state unifBool draw) and \
-    the simplified ideal-side reachable-run sampling budget under compSim at arbitrary fuel; \
+    external-query budget reactiveSFESimOfBCExtBudget n Cset (0 at Cset = Finset.univ, 3 at n = 1 \
+    and Cset = empty, 2 at n >= 2 and Cset = empty, max 3 (Cset.card + 1) otherwise) plus \
+    total-call budget reactiveSFESimOfBCCallBudget n Cset (adding 1 at Cset = Finset.univ, n >= 2 \
+    for an off-image pairwise-state unifBool draw) and the simplified ideal-side reachable-run \
+    sampling budget under compSim at arbitrary fuel (the companion authGMWSimWordOfBC budget \
+    authGMWSimWordOfBCExtBudget n Cset and authGMWSimWordOfBC_isExtQueryBounded are defined in \
+    AuthGMWMultiParty/TypedPushBudgets/OfBC.lean and registered in \
+    uc-authgmw-word-of-bc-typedpush-budgets); \
     (3) all-state exactness of reactiveSFESimOfBCExtBudget 1 empty = 3 when 0 < cfg.maxRounds \
     kappa (for n >= 2 and Cset != Finset.univ the simulator budgets are sufficient upper bounds \
     only); (4) one-query ideal-side scheduler-timeout sharpness (not a protocol attack, valid for \
@@ -61,8 +91,8 @@ register_result "uc-typedpush-otc-reactivesfe-of-bc-budgets" where
     weighted-cost infrastructure (Machine.isCostBounded_runFrom in UC/LinkingConcrete.lean, and \
     isCostBounded_foldlM_corrupt, AuthGMWSimWordState.QueryWeights, and \
     AuthGMWSimWordState.QueryWeights.isCostBounded_authGMWSimWord in \
-    AuthGMWSimWordState/QueryBounds.lean) is reused by both ReactiveSFE/TypedPushOfBC/Budgets.lean \
-    and RandSFE/TypedPushOfBitOT/Budgets.lean. Generic \
+    AuthGMWSimWordState/QueryBounds.lean) is reused via \
+    AuthGMWMultiParty/TypedPushBudgets/OfBC.lean. Generic \
     one-query real-side 4-vs-5 sharpness is reused from and recorded separately in \
     uc-typedpush-pullbridge-fuel-sharpness."
 

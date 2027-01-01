@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.AuthGMW2WordOfBitOTExecCut
 public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.Concrete
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Protocols.UC.ComposeStepConcrete
 import CslibFrontier.Crypto.Protocols.UC.Machine.CoinFixing
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.StateT
@@ -148,9 +148,8 @@ private theorem isCostBounded_agmwSimNetWord (c : ℕ) (C : Finset (Fin 2)) (nq 
   | sendOpen _ r =>
     dsimp only [agmwSimNetWord, agmwSimSendOpenWord]
     split_ifs with hg hr
-    · exact ((isCostBounded_qAGMWIdealParty r _).bind fun _ =>
-        (isCostBounded_qAGMWIdealBack _).bind fun _ =>
-          (isCostBounded_qAGMWIdealParty r _).bind_pure).mono
+    · exact ((isCostBounded_qAGMWIdealParty r _).bind fun _ => (isCostBounded_qAGMWIdealBack _).bind
+        fun _ => (isCostBounded_qAGMWIdealParty r _).bind_pure).mono
         (hB (fun hu => absurd (hu.symm ▸ Finset.mem_univ (1 - r)) (by simp_all))
           (fun he => (Finset.notMem_empty r (he ▸ hr)).elim) le_rfl)
     · exact (ProbOracleComp.isCostBounded_sample_bind fun _ => .pure _ 0).mono (Nat.zero_le _)
@@ -189,23 +188,14 @@ private theorem isCostBounded_authGMW2WordSimOfBitOT (cap : ℕ → ℕ) (κ : �
     (s : (authGMW2WordSimOfBitOT cap κ C).State) :
     ProbOracleComp.IsQueryBounded (((authGMW2WordSimOfBitOT cap κ C).handle q).run s)
       (agmwOuterCost C q) := by
-  have hhyb : ∀ q' s', OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (agmwOuterCost C))
-      (((hybridSim (In := AuthGMWInput 2) (Out := AuthGMWOutput) (NetQ := AGMWNetQ)
-        (NetR := AGMWNetR) (hComMulWordSimOfBitOT (authGMW2MulCap cap)) κ C).handle q').run s')
-      (agmwOuterCost C q') := by
-    rintro (p | nq | sq) s'
-    · exact (OracleComp.isCostBounded_run_lift_map s').mpr
-        (ProbOracleComp.isCostBounded_query (agmwOuterCost C) (.inl p))
-    · exact (OracleComp.isCostBounded_run_lift_map s').mpr
-        (ProbOracleComp.isCostBounded_query (agmwOuterCost C) (.inr (.inl nq)))
-    · exact (OracleComp.IsCostBounded.of_forall_cost_eq_zero (cost := fun _ => 0)
-        (fun _ => rfl) _).interpret fun
-        | Sum.inl k => OracleComp.IsCostBounded.query (Sum.inl k)
-        | Sum.inr rq => (OracleComp.isCostBounded_map_iff _ _ _).mpr
-            (ProbOracleComp.isCostBounded_query (agmwOuterCost C) (.inr (.inr rq)))
-  exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
-    (ProbOracleComp.IsCostBounded.run_interpret (isCostBounded_authGMW2SimWord cap κ C)
-      (hhyb q s.1) s.2)
+  refine isCostBounded_comp_run (isCostBounded_authGMW2SimWord cap κ C) ?_ s.2
+  rcases q with p | nq | sq
+  · exact (OracleComp.isCostBounded_run_lift_map s.1).mpr
+      (ProbOracleComp.isCostBounded_query (agmwOuterCost C) (.inl p))
+  · exact (OracleComp.isCostBounded_run_lift_map s.1).mpr
+      (ProbOracleComp.isCostBounded_query (agmwOuterCost C) (.inr (.inl nq)))
+  · exact isCostBounded_liftSubNet_of_cost (c₁ := fun _ => 0) (fun _ => le_rfl)
+      (OracleComp.IsCostBounded.of_forall_cost_eq_zero (by rintro (_ | _) <;> rfl) _)
 
 /-- **Subroutine-query collapse:** every nested `hComMulWordProtocolOfBitOT` (and lower commitment
 or bit-OT) subroutine activation of `authGMW2WordSimOfBitOT` emits `0` external queries to
@@ -239,27 +229,11 @@ private theorem authGMW2WordSimOfBitOT_handle_outer (cap : ℕ → ℕ) (κ : �
     ((authGMW2WordSimOfBitOT cap κ C).handle (authGMW2OfBitOTOuterQ nq)).run (sSub, sAG) =
       (fun sS' => (Sum.inr (Sum.inl AGMWNetR.ack), (sSub, sS'))) <$>
         agmwSimNetWord (cap κ) C nq sAG := by
-  let H := hybridSim (In := AuthGMWInput 2) (Out := AuthGMWOutput) (NetQ := AGMWNetQ)
-    (NetR := AGMWNetR) (hComMulWordSimOfBitOT (authGMW2MulCap cap)) κ C
-  let sH : H.State := sSub
-  let sAG₀ : (authGMW2SimWord cap κ C).State := sAG
-  have hS1 : (H.handle (.inr (.inl nq))).run sH =
-      (fun r => (outerReply r, sH)) <$>
-        ProbOracleComp.query (spec := netSpec AGMWRealQ AGMWRealR) (.inr (.inl nq)) :=
-    StateT.run_lift_map outerReply _ sH
-  have hS2 : ((authGMW2SimWord cap κ C).handle (.inr (.inl nq))).run sAG₀ =
-      (fun sS' => (Sum.inr (Sum.inl AGMWNetR.ack), sS')) <$> agmwSimNetWord (cap κ) C nq sAG :=
-    rfl
-  refine (congrArg (fun p => Equiv.prodAssoc _ _ _ <$>
-    (authGMW2SimWord cap κ C).runFrom p sAG₀) hS1).trans ?_
-  let f : AGMWRealR →
-      RoutedNetR AuthGMWOutput (AGMWNetR ⊕ HComMulOfBitOTRealR) × H.State :=
-    fun r => (outerReply r, sH)
-  have hm := Machine.runFrom_map (authGMW2SimWord cap κ C) f
-    (ProbOracleComp.query (spec := netSpec AGMWRealQ AGMWRealR) (.inr (.inl nq))) sAG₀
-  dsimp only [f] at hm
-  rw [hm, Machine.runFrom_query, hS2]
-  exact (congrArg _ (Functor.map_map _ _ _)).trans (Functor.map_map _ _ _)
+  change Equiv.prodAssoc _ _ _ <$> (authGMW2SimWord cap κ C).runFrom
+    ((fun r => (outerReply r, sSub)) <$> ProbOracleComp.query (.inr (.inl nq))) sAG = _
+  simp only [Machine.runFrom_map, Machine.runFrom_query, authGMW2SimWord, StateT.run,
+    Functor.map_map]
+  rfl
 
 /-- **Pre-state sharpness at `C = ∅`:** whenever `0 < cap κ`, the external-query budget `1` of
 `isExtQueryBounded_authGMW2WordSimOfBitOT` cannot be lowered to `0`, witnessed on
@@ -267,8 +241,7 @@ private theorem authGMW2WordSimOfBitOT_handle_outer (cap : ℕ → ℕ) (κ : �
 theorem not_isExtQueryBounded_authGMW2WordSimOfBitOT_empty_zero {cap : ℕ → ℕ} {κ : ℕ}
     (hpos : 0 < cap κ) :
     ¬ (authGMW2WordSimOfBitOT cap κ ∅).IsExtQueryBounded 0 := fun h => by
-  let sSub := Classical.choose
-    (PMF.support_nonempty (hComMulWordSimOfBitOT (authGMW2MulCap cap) κ ∅).init.eval)
+  let sSub := (exists_sub_states (hComMulWordSimOfBitOT (authGMW2MulCap cap) κ ∅)).some
   have h0 := h (authGMW2OfBitOTOuterQ (.startWire 0 0 (.input 0)))
     (sSub, AGMWSimWordState.init (cap κ) ∅)
   rw [authGMW2WordSimOfBitOT_handle_outer] at h0
@@ -286,11 +259,9 @@ from an explicit simulator pre-state (reachability from `init` is not claimed). 
 theorem not_isExtQueryBounded_authGMW2WordSimOfBitOT_singleton_two {cap : ℕ → ℕ} {κ : ℕ}
     (hpos : 0 < cap κ) {C : Finset (Fin 2)} {r : Fin 2} (hr : r ∈ C) (hs : (1 - r) ∉ C) :
     ¬ (authGMW2WordSimOfBitOT cap κ C).IsExtQueryBounded 2 := fun h => by
-  let sSub := Classical.choose
-    (PMF.support_nonempty (hComMulWordSimOfBitOT (authGMW2MulCap cap) κ C).init.eval)
+  let sSub := (exists_sub_states (hComMulWordSimOfBitOT (authGMW2MulCap cap) κ C)).some
   let sP : AGMWPartyWordState := { openStarted := [(0, r)] }
-  let base := HComMulWordState.init (6 * cap κ + 1) C
-  let hm : HComMulWordState := { base with flags :=
+  let hm : HComMulWordState := { HComMulWordState.init (6 * cap κ + 1) C with flags :=
     { shares := [(agmwMulPad 0 r, (false, false))],
       deliv0 := [agmwMulPad 0 r], deliv1 := [agmwMulPad 0 r] } }
   let sAG : AGMWSimWordState :=
@@ -300,25 +271,21 @@ theorem not_isExtQueryBounded_authGMW2WordSimOfBitOT_singleton_two {cap : ℕ �
   replace h0 := (OracleComp.isCostBounded_map_iff _ _ _).mp h0
   have hmul : agmwExtractMulShare (hm.stepInput (1 - r) (.queryMul (agmwMulPad 0 r))).1 =
       some false := by
-    have hfst := congrArg Prod.fst
-      (HComMulWordState.stepInput_toHComMulState (1 - r) (.queryMul (agmwMulPad 0 r)) hm)
-    change (hm.stepInput (1 - r) (.queryMul (agmwMulPad 0 r))).1 =
-      (hm.toHComMulState.stepInput (1 - r) (.queryMul (agmwMulPad 0 r))).1 at hfst
-    rw [hfst]
+    rw [congrArg Prod.fst (HComMulWordState.stepInput_toHComMulState _ _ _)]
     have hlt : agmwMulPad 0 r < 6 * cap κ + 1 := by
       fin_cases r <;> dsimp only [agmwMulPad] <;> omega
     have hcap : hm.toHComMulState.cap = 6 * cap κ + 1 := by
       rw [HComMulWordState.toHComMulState_cap]
-      have hb : base.toHComMulState.cap = 6 * cap κ + 1 := by
+      have hb : (HComMulWordState.init (6 * cap κ + 1) C).toHComMulState.cap = 6 * cap κ + 1 := by
         rw [HComMulWordState.toHComMulState_init]
         rfl
       rwa [HComMulWordState.toHComMulState_cap] at hb
+    rw [HComMulState.stepInput, hcap, ite_eq_left hlt]
+    dsimp only
     have hdel : (hm.toHComMulState.mulSlots (agmwMulPad 0 r)).delivered (1 - r) = true := by
       fin_cases r <;> rfl
     have hsh : (hm.toHComMulState.mulSlots (agmwMulPad 0 r)).shares = some (false, false) := by
       fin_cases r <;> rfl
-    rw [HComMulState.stepInput, hcap, ite_eq_left hlt]
-    dsimp only
     rw [hdel, ite_eq_left rfl, hsh]
     fin_cases r <;> rfl
   have hparty : sAG.parties.partyList (1 - r) = sP := by fin_cases r <;> rfl
@@ -796,28 +763,25 @@ theorem eval_run_ucTypedPush_authGMW2OfBitOT_finalize_threshold (cap : ℕ → �
     (ProbOracleComp.isCostBounded_query_bind fun _ =>
       ProbOracleComp.isCostBounded_query_bind fun _ =>
         ProbOracleComp.isCostBounded_query_bind fun _ => .pure _ 0).mono (by simp)
-  have hlo (fuel) (hf : fuel ≤ 10) : (TypedPush.run real z fuel).eval = PMF.pure none :=
-    eval_run_ucTypedPushSystem_dummy_eq_none _ C _ κ z (k := 10) (fun _ _ _ => rfl) hf
+  have hlo (fuel) (hf : fuel ≤ 10) :=
+    eval_run_ucTypedPushSystem_dummy_eq_none (authGMW2WordProtocolOfBitOT cap) C
+      (authGMW2FinalizeProbeEnv i) κ z (k := 10) (fun _ _ _ => rfl) hf
   have hhi (fuel) (hf : 11 ≤ fuel) : (TypedPush.run real z fuel).eval = PMF.pure (some true) := by
     rw [eval_run_ucTypedPushSystem_of_cost _ (dummyAdversary 2 _ _) C _ κ z hcost
       (Machine.isExtQueryBounded_id _) hf, hr_exec, PMF.pure_map]
-  have hi8 := eval_run_ucTypedPush_authGMW2OfBitOT_finalize_ideal cap hpos i z 0 none
-    (.inl ⟨rfl, rfl⟩)
-  have hi9 := eval_run_ucTypedPush_authGMW2OfBitOT_finalize_ideal cap hpos i z 1 (some true)
-    (.inr ⟨rfl, rfl⟩)
-  have hilo (fuel) (hf : fuel ≤ 8) : (TypedPush.run ideal z fuel).eval = PMF.pure none :=
-    eval_run_eq_pure_none_of_le ideal z hf hi8
-  have hihi (fuel) (hf : 9 ≤ fuel) : (TypedPush.run ideal z fuel).eval = PMF.pure (some true) :=
-    (eval_run_eq_of_none_eq_zero ideal z
-      (by
-        rw [hi9]
-        simp only [PMF.pure_apply, reduceCtorEq, ↓reduceIte]) hf).trans hi9
+  have hi9 : (TypedPush.run ideal z 9).eval = PMF.pure (some true) :=
+    eval_run_ucTypedPush_authGMW2OfBitOT_finalize_ideal cap hpos i z 1 (some true) (.inr ⟨rfl, rfl⟩)
+  have hilo (fuel) (hf : fuel ≤ 8) := eval_run_eq_pure_none_of_le ideal z hf
+    (eval_run_ucTypedPush_authGMW2OfBitOT_finalize_ideal cap hpos i z 0 none (.inl ⟨rfl, rfl⟩))
+  have hihi (fuel) (hf : 9 ≤ fuel) :=
+    (eval_run_eq_of_none_eq_zero ideal z (by simp [hi9]) hf).trans hi9
   refine ⟨hlo, hhi, hilo, hihi, fun fuel₁ fuel₂ hf₂ => ?_⟩
-  rw [TypedPush.eval_exec, TypedPush.eval_exec, hihi fuel₂ hf₂, PMF.pure_map, Option.getD_some]
+  rw [← typedPushGame, ← typedPushGame]
   split_ifs with hf₁
-  · rw [hlo fuel₁ hf₁, PMF.pure_map, Option.getD_none]
-    exact Game.advantage_pure_of_ne (by decide)
-  · rw [hhi fuel₁ (by omega), PMF.pure_map, Option.getD_some, Game.advantage_self]
+  · rw [advantage_typedPushGame_of_eval_run_eq_pure (hlo fuel₁ hf₁) (hihi fuel₂ hf₂)]
+    simp
+  · rw [advantage_typedPushGame_of_eval_run_eq_pure (hhi fuel₁ (by omega)) (hihi fuel₂ hf₂)]
+    simp
 
 /-! ### Non-vacuous closed instances -/
 

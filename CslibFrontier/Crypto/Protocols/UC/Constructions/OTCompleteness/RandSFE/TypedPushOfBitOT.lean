@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.TypedPushOfBitOT.Budgets
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.Concrete
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.TypedPushBudgets.OfBitOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.Simulation
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.TypedPushThresholds
 import CslibFrontier.Crypto.Protocols.UC.Machine.CoinFixing
@@ -160,34 +161,12 @@ private theorem eval_exec_randSFEOfBitOT_eq_of_le_one (hn : n ≤ 1) (Cset : Fin
     (UC.exec (randSFEProtocolOfBitOT n wIn wRand wOut C) A Cset Z κ z).eval =
       (UC.exec (fsfeRandCircuitFamily n wIn wRand wOut C).toProtocol
         (compSim (randSFESimOfBitOT n wIn wRand wOut C) A) Cset Z κ z).eval := by
-  refine eval_exec_randSFECompose_eq C _ _ A Cset Z κ z fun hne => ?_
-  have hE : Cset = ∅ := Cset.eq_empty_or_nonempty.resolve_right fun ⟨i, hi⟩ =>
-    hne (Finset.eq_univ_of_forall fun j => (Fin.ext (by omega) : j = i) ▸ hi)
-  subst hE
-  have hp : pairCount n = 0 := by rcases n with _ | _ | _ <;> first | decide | omega
+  refine eval_exec_randSFECompose_eq C _ _ A Cset Z κ z fun _ => ?_
   rw [← Game.advantage_eq_zero_iff, ← nonpos_iff_eq_zero]
   change advantage (maliciousGMWCircuitFamilyComposeProtocol n _ wOut _ _) _ _
-    (maliciousGMWCircuitFamilyComposeSim n _ wOut _ _) ∅ _ κ z ≤ 0
+    (maliciousGMWCircuitFamilyComposeSim n _ wOut _ _) Cset _ κ z ≤ 0
   rw [advantage_maliciousGMWCircuitFamilyCompose_dummy_eq, advantage_compSim_dummy]
-  set cap := gmwCircuitFamilyCap n (fun κ => wIn κ + wRand κ) wOut
-    (xorRandCircuit n wIn wRand wOut C)
-  refine (advantage_triangle _ (authGMWWordProtocolOfHCom2OT n cap) _ _
-    (authGMWWordSlotSimOfBitOT n cap) _ ∅ _ κ z).trans ?_
-  dsimp only [authGMWWordSimOfBitOT, authGMWWordSimOfHCom2OT]
-  rw [advantage_compSim]
-  refine (add_le_add (advantage_authGMWWordProtocolOfBitOT_slotSim_le n cap ∅ _ κ z)
-    ((advantage_triangle _ (authGMWWordProtocol n cap) _ _
-      (compSim (authGMWWordSimOfHCom2 n cap) (authGMWWordTailSimOfHCom2OT n cap)) _ ∅ _ κ z).trans
-        (add_le_add (b := 0) (d := 0) ?_ ?_))).trans_eq (by simp [authGMWBitOTComErr, hp])
-  · refine (advantage_triangle _ (authGMWWordProtocolOfHCom2 n cap) _ _
-      (authGMWWordTailSimOfHCom2OT n cap) _ ∅ _ κ z).trans ?_
-    rw [advantage_compSim]
-    exact (add_le_add
-      (advantage_authGMWWordProtocolOfHCom2OT_tailSim_le_of_exact n cap (C := ∅)
-        (fun _ _ _ hj => (Finset.notMem_empty _ hj).elim) _ κ z)
-      (advantage_authGMWWordOfHCom2_slot0_le n cap ∅ _ κ z)).trans_eq (by simp [hp])
-  · rw [advantage_compSim]
-    exact (advantage_authGMWWord_dummy_le n cap ∅ _ κ z).trans_eq (by simp)
+  exact advantage_authGMWWordProtocolOfBitOT_le_zero_of_le_one hn _ Cset _ κ z
 
 /-- **Concrete `UC.TypedPush` realization of `fsfeRandCircuitFamily` over local bit OT**
 (synchronous-barrier and implicit-broadcast stand-ins, `#1212`): for every `n : ℕ` (including `0`),
@@ -539,7 +518,7 @@ theorem eval_run_ucTypedPushSystem_randSFEOfBitOT_univ_probe_threshold
     (randSFESimOfBitOT n wIn wRand wOut C) Finset.univ q κ z
     (by
       have h := isExtQueryBounded_randSFESimOfBitOT n wIn wRand wOut C κ Finset.univ
-      rwa [randSFESimOfBitOTExtBound, ite_eq_left rfl] at h)
+      rwa [randSFESimOfBitOTExtBound, maliciousGMWCircuitFamilySimExtBound, ite_eq_left rfl] at h)
 
 private noncomputable abbrev RandSFEHonestSimOfBitOT {n : ℕ} (wIn wRand wOut : ℕ → ℕ)
     (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ)) :=
@@ -904,7 +883,8 @@ theorem eval_run_ucTypedPushSystem_randSFEOfBitOT_honest_threshold
     have hne : (∅ : Finset (Fin 1)) ≠ Finset.univ := by decide
     have hS : (randSFESimOfBitOT 1 (fun _ => 1) (fun _ => 0) (fun _ => 1) C κ ∅).IsExtQueryBounded
         2 := by
-      simpa only [randSFESimOfBitOTExtBound, hne, ↓reduceIte] using
+      simpa only [randSFESimOfBitOTExtBound, maliciousGMWCircuitFamilySimExtBound, hne,
+        ↓reduceIte] using
         isExtQueryBounded_randSFESimOfBitOT 1 (fun _ => 1) (fun _ => 0) (fun _ => 1) C κ ∅
     rw [eval_run_ucTypedPushSystem_of_cost _ _ ∅ _ κ z
       (isCostBounded_honestEnv b κ z 0 2 6) hS hf, hi, PMF.pure_map]

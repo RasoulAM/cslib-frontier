@@ -98,11 +98,6 @@ widths, and the circuit; sharpness is not claimed. -/
 @[expose] def randSFESimOfBCBitOTExtBudget {n : ℕ} (Cset : Finset (Fin n)) : ℕ :=
   if n = 1 ∧ Cset = ∅ then 3 else randSFESimOfBitOTExtBound Cset
 
-private def bcOuterCost {n : ℕ} {SubQ : Fin (pairCount n + 2) → Type} (B : ℕ) :
-    RoutedNetQ n (AuthGMWInput n) (HetMultiNetQ (pairCount n + 2) (AuthGMWBCNetQ n) SubQ) → ℕ
-  | .inr (.outer _) => B
-  | _ => 0
-
 private def idealQCost {n : ℕ} : RoutedNetQ n (AuthGMWInput n) (AuthGMWBackQ n) → ℕ
   | .inr (.queryWire _ _) | .inr (.queryOpen _ _) => 1
   | _ => n + 2
@@ -138,7 +133,7 @@ private abbrev runGH {n : ℕ} (wIn wRand wOut : ℕ → ℕ)
 
 private theorem one_le_extBound {n : ℕ} {Cset : Finset (Fin n)} (hC : Cset ≠ Finset.univ) :
     1 ≤ randSFESimOfBitOTExtBound Cset := by
-  simp only [randSFESimOfBitOTExtBound, hC, ↓reduceIte]
+  simp only [randSFESimOfBitOTExtBound, maliciousGMWCircuitFamilySimExtBound, hC, ↓reduceIte]
   split_ifs <;> omega
 
 private theorem isCB_map_q {Q R α : Type} (c : Q → ℕ) (q : Q) (f : R → α) :
@@ -335,12 +330,12 @@ private theorem isExtQB_of_bcRelay {Q R : Type} {B : ℕ} {c : Q → ℕ}
     (hX : ∀ q sX sD sH, ProbOracleComp.IsQueryBounded
       (runGH wIn wRand wOut C κ Cset ((X.handle q).run sX) sD sH) (c q))
     (hrel : ∀ q s, OracleComp.IsCostBounded (Sum.elim (fun _ => 0) c)
-      ((rel.handle q).run s) (bcOuterCost B q)) :
+      ((rel.handle q).run s) (hetOuterCost B q)) :
     (randSFESimOfBCBitOT n wIn wRand wOut C κ Cset).IsExtQueryBounded B := by
   have hagbc : ∀ q (s : (authGMWSimWordOfBC n (randSFECap wIn wRand wOut C) κ Cset).State) sD sH,
       ProbOracleComp.IsQueryBounded (runGH wIn wRand wOut C κ Cset
         (((authGMWSimWordOfBC n (randSFECap wIn wRand wOut C) κ Cset).handle q).run s) sD sH)
-        (bcOuterCost B q) := by
+        (hetOuterCost B q) := by
     rw [hsim]
     exact fun q ⟨sR, sX⟩ sD sH => isQB_runGH_map _ (isQB_runGH_runFrom X hX (hrel q sR) sX sD sH)
   dsimp only [randSFESimOfBCBitOT, fullCorruptionSim]
@@ -354,17 +349,9 @@ private theorem isExtQB_of_bcRelay {Q R : Type} {B : ℕ} {c : Q → ℕ}
   | .inr (.inr (.inr (.inr aq))) =>
     let T := authGMWWordTailSimOfBCBitOT n (randSFECap wIn wRand wOut C) κ Cset
     have htail : ∀ q (st : T.State),
-        OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (bcOuterCost B))
-          ((T.handle q).run st) (bcOuterCost B q) := by
-      dsimp only [T, authGMWWordTailSimOfBCBitOT]
-      rw [hetMultiHybridSim_eq_pkg]
-      rintro (p | nq | ⟨j, _⟩) st
-      · exact isCB_lift_q (bcOuterCost B) (.inl p) _ st le_rfl
-      · exact isCB_lift_q (bcOuterCost B) (.inr (.outer nq)) _ st le_rfl
-      · exact (OracleComp.IsCostBounded.of_forall_cost_eq_zero (cost := fun _ => 0)
-          (fun _ => rfl) _).interpret fun
-          | .inl k => .query (Sum.inl k)
-          | .inr q' => isCB_map_q (Q := AuthGMWBCRealQ n) (bcOuterCost B) (Sum.inr (.sub j q')) _
+        OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (hetOuterCost B))
+          ((T.handle q).run st) (hetOuterCost B q) :=
+      isCostBounded_hetMulti_outer _ κ Cset B
     let A := authGMWWordSimOfBCBitOT n (randSFECap wIn wRand wOut C) κ Cset
     let M := (hybridSimMachine A).comp (gmwSim wIn wRand wOut C κ Cset)
     let sA : A.State := (sTail, sBC)
@@ -384,7 +371,7 @@ private theorem isExtQB_of_bcRelay {Q R : Type} {B : ℕ} {c : Q → ℕ}
       Functor.map_map]
     exact (OracleComp.isCostBounded_map_iff _ _ _).mpr ((isQB_runGH_map (Equiv.prodAssoc _ _ _)
       (isQB_runGH_runFrom _ hagbc (htail aq sTail) sBC sD sH)).mono
-      (by rcases aq with _ | _ | _ <;> simp [bcOuterCost]))
+      (by rcases aq with _ | _ | _ <;> simp [hetOuterCost]))
 
 private theorem isExtQB_one
     {C₁ : (κ : ℕ) → Circuit Boolean.signature (1 * wIn κ + wRand κ) (1 * wOut κ)}
@@ -403,7 +390,7 @@ private theorem isExtQB_one
     (fun q _ => ?_)
   rcases q with _ | _ | ⟨j, sq⟩
   · exact .pure _ 0
-  · dsimp only [relayOne, relay1Outer, relay1OpenReady, StateT.run, bcOuterCost]
+  · dsimp only [relayOne, relay1Outer, relay1OpenReady, StateT.run, hetOuterCost]
     repeat' first
       | exact .pure _ 3 | refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_ | split
     · exact isCB_map_q_pure pc _ _ _ ((agCost_outer_le hC _).trans (by decide))
@@ -426,7 +413,7 @@ private theorem isExtQB_ge_two {k : ℕ}
   rcases q with _ | _ | ⟨j, sq⟩
   · exact .pure _ 0
   · dsimp only [authGMWBCRelay, relayOuter, relayPrivate, relayEstablish, relaySyncPeers,
-      StateT.run, bcOuterCost]
+      StateT.run, hetOuterCost]
     repeat' first
       | exact .pure _ _ | refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_ | split
     · exact isCB_map_q_pure c _ _ _ (agCost_outer_le hC _)

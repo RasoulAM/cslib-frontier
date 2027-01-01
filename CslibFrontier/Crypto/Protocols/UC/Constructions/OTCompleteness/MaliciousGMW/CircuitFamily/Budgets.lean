@@ -7,10 +7,10 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWSimWordState.QueryBounds
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.Simulator
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 
 /-!
 # Per-Query External-Query Budgets for the Circuit-Family Malicious GMW Simulator
@@ -43,21 +43,25 @@ authenticated-GMW simulators can reuse it without case-splitting on full corrupt
   `fAuthGMW` query.
 * `Cslib.Crypto.Protocols.UC.gmwFamilyRealCost`: per-query external-query budget of
   `maliciousGMWCircuitFamilySim`, collapsing to `0` on outer ports and at `Cset = Finset.univ`.
-* `Cslib.Crypto.Protocols.UC.witnessDense`: explicit `DenseAuthState n` pre-state with all wires
-  initialized to `some false`, all opening votes set to `true`, and caller-supplied `opened` and
-  `canAbort` fields.
+* `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilySimExtBound`: shared worst-case per-activation
+  external-query budget (`0` at `Finset.univ`, `2` at `∅`, `2 * Cset.card + 4` otherwise).
+* `Cslib.Crypto.Protocols.UC.gmwWeights`: `AuthGMWSimWordState.QueryWeights` profile matching
+  `authGMWIdealCost Cset` with caller-supplied private-coin weight `coin`.
+* `Cslib.Crypto.Protocols.UC.witnessDense`: explicit `DenseAuthState n` pre-state for sharpness
+  proofs.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.gmwFamilyRealCost_le_gmwWeights`: dominance of
+  `(gmwWeights coin Cset).ideal` over `gmwFamilyRealCost`.
 * `Cslib.Crypto.Protocols.UC.isCostBounded_gmwFamilySim`: each activation of
   `maliciousGMWCircuitFamilySim` on `q` issues at most `gmwFamilyRealCost Cset q` external queries.
-* `Cslib.Crypto.Protocols.UC.runFrom_gmw_query_bind`: peels one lifted `queryNet` call through
-  `maliciousGMWCircuitFamilySim`.
+* `Cslib.Crypto.Protocols.UC.runFrom_gmw_query_bind`,
+  `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilySim_handle_abort`: single-query and
+  abort-handler peeling through `maliciousGMWCircuitFamilySim`.
 * `Cslib.Crypto.Protocols.UC.witnessDense_valid`: capacity validity of `witnessDense`.
-* `Cslib.Crypto.Protocols.UC.DenseAuthState.syncHonest_false_eq`: `DenseAuthState.syncHonest` is the
-  identity on `Valid M` states when no party has submitted.
-* `Cslib.Crypto.Protocols.UC.DenseAuthState.setRow_update_getD_self`: setting party `r`'s flag to
-  `true` in an in-bounds row via `DenseAuthState.setRow` reads back `true` at `(w, r)`.
+* `Cslib.Crypto.Protocols.UC.DenseAuthState.syncHonest_false_eq`,
+  `Cslib.Crypto.Protocols.UC.DenseAuthState.setRow_update_getD_self`: `DenseAuthState` helpers.
 
 ## References
 
@@ -90,23 +94,35 @@ corruption `Cset = Finset.univ`, `gmwFamilyRealCost` collapses the weight to `0`
   | .inr (.inr q) => if Cset = Finset.univ then 0 else authGMWIdealCost Cset q
   | _ => 0
 
+/-- Shared worst-case per-activation external-query budget for `maliciousGMWCircuitFamilySim`
+composed over authenticated GMW simulators (e.g. `OfHCom2`, `OfHCom2OT`, `OfBitOT`) at static
+corruption set `Cset`: `0` under full corruption (including `n = 0`), `2` when `Cset = ∅` and
+`n ≥ 1`, and `2 * Cset.card + 4` under partial corruption. -/
+@[expose] def maliciousGMWCircuitFamilySimExtBound {n : ℕ} (Cset : Finset (Fin n)) : ℕ :=
+  if Cset = Finset.univ then 0 else if Cset = ∅ then 2 else 2 * Cset.card + 4
+
+/-- `AuthGMWSimWordState.QueryWeights` profile matching `authGMWIdealCost Cset` with private-coin
+weight `coin`. -/
+@[expose] def gmwWeights {n : ℕ} (coin : ℕ) (Cset : Finset (Fin n)) :
+    AuthGMWSimWordState.QueryWeights :=
+  ⟨coin, 1, 2, 1, 1, Cset.card + 2, 2⟩
+
+/-- `gmwFamilyRealCost Cset` on forwarded `fAuthGMW` queries is bounded above by
+`(gmwWeights coin Cset).ideal`. -/
+theorem gmwFamilyRealCost_le_gmwWeights {n : ℕ} (coin : ℕ) (Cset : Finset (Fin n))
+    (q : RoutedNetQ n (AuthGMWInput n) (AuthGMWBackQ n)) :
+    gmwFamilyRealCost Cset (.inr (.inr q)) ≤ (gmwWeights coin Cset).ideal q := by
+  dsimp only [gmwFamilyRealCost]
+  split_ifs
+  · exact Nat.zero_le _
+  · rcases q with ⟨_, x⟩ | bq <;> first | cases x <;> rfl | cases bq <;> rfl
+
 private theorem isQueryBounded_gmwFamilyFlushCorrupt {n : ℕ} (wIn : ℕ) (Cset : Finset (Fin n))
     (s : DenseAuthState n) :
     ProbOracleComp.IsQueryBounded (gmwFamilyFlushCorrupt wIn Cset s) Cset.card := by
-  have hlen : ((List.finRange n).filter fun c => decide (c ∈ Cset)).length = Cset.card := by
-    have h : (Finset.univ.filter (· ∈ Cset)).card = Cset.card := by simp
-    rwa [Finset.card_def, Finset.filter_val,
-      show (Finset.univ : Finset (Fin n)).val = ↑(List.finRange n) from rfl,
-      Multiset.filter_coe, Multiset.coe_card] at h
-  have hfl := List.foldlM_filter (p := fun c : Fin n => decide (c ∈ Cset))
-    (g := fun (_ : Unit) c => do
-      let _ ← queryNet (NetQ := GMWCircuitFamilyIdealQ n) (NetR := GMWCircuitFamilyIdealR n)
-        (.inl (c, .input (gmwFamilyExtractInput wIn s c)))
-      pure ()) (l := List.finRange n) (init := ())
-  simp only [decide_eq_true_eq] at hfl
-  rw [gmwFamilyFlushCorrupt, ← hfl, ← hlen, ← Nat.mul_one ((List.finRange n).filter _).length]
-  exact OracleComp.IsCostBounded.foldlM
-    (fun _ _ => (ProbOracleComp.IsQueryBounded.query _).bind_pure) () _
+  simpa only [gmwFamilyFlushCorrupt, Nat.mul_one] using
+    isCostBounded_foldlM_corrupt Cset 1 _ fun _ _ =>
+      (ProbOracleComp.IsQueryBounded.query _).bind_pure
 
 /-- Each activation of `maliciousGMWCircuitFamilySim` on `q` issues at most
 `gmwFamilyRealCost Cset q` external ideal-network queries, for every `n`, width schedule, circuit
@@ -178,6 +194,30 @@ theorem runFrom_gmw_query_bind {n : ℕ} {α : Type} (wIn wOut : ℕ → ℕ)
             (NetQ := Unit) (NetR := Unit) (k (subReply p.1))) p.2 :=
   rfl
 
+/-- Unfolding of `maliciousGMWCircuitFamilySim` on backdoor `.abort` when `Cset ≠ Finset.univ`:
+polls `.inr .query`, syncs honest inputs, and if `Cset.Nonempty` issues `.inr .abort` and marks
+`aborted := true`. -/
+theorem maliciousGMWCircuitFamilySim_handle_abort {n : ℕ} (wIn wOut : ℕ → ℕ)
+    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
+    (κ : ℕ) {Cset : Finset (Fin n)} (hneU : Cset ≠ Finset.univ) (sD : DenseAuthState n) :
+    let M := gmwCodeCap n (wIn κ) (C κ).code
+    ((maliciousGMWCircuitFamilySim n wIn wOut C κ Cset).handle (.inr (.inr (.inr .abort)))).run
+        sD =
+      queryNet (.inr .query) >>= fun r₁ =>
+        let sub := match r₁ with | .inr (.status st) => st.submitted | _ => fun _ => false
+        let s₁ := (sD.normalizeCap M).syncHonest M (wIn κ) (gmwCodeWireSpec n (wIn κ) (C κ).code)
+          (gmwCodePartyOpenWires n (wIn κ) (C κ).code) Cset sub
+        if Cset.Nonempty then
+          queryNet (.inr .abort) >>= fun _ =>
+            pure (.inr (.inr (.inr .ack)), { s₁ with aborted := true })
+        else pure (.inr (.inr (.inr .ack)), s₁) := by
+  intro M
+  dsimp only [maliciousGMWCircuitFamilySim, maliciousGMWCircuitFamilySimHandle, StateT.run,
+    gmwFamilyPollSubmitted]
+  rw [ite_eq_right hneU, bind_assoc]
+  refine congrArg _ (funext fun r₁ => ?_)
+  rcases r₁ with _ | (_ | _) <;> rw [pure_bind]
+
 /-- Explicit `DenseAuthState n` pre-state of capacity `M` for query-budget sharpness proofs: every
 wire stores `some false`, no inputs or wire commands are recorded, every party has voted to open
 every wire to every party, `aborted = false`, and `opened` and `canAbort` are supplied directly.
@@ -196,9 +236,7 @@ Not claimed reachable from `DenseAuthState.empty`. -/
 theorem witnessDense_valid {n : ℕ} (M : ℕ) {opd : List (Fin n → Bool)}
     (hopd : opd.length = M) (ca : Bool) : (witnessDense M opd ca).Valid M :=
   ⟨by simp [witnessDense], by simp [witnessDense], by simp [witnessDense], by simp [witnessDense],
-    hopd, fun row hr _ _ h => by
-      rw [List.eq_of_mem_replicate hr] at h
-      cases h⟩
+    hopd, fun row hr _ _ h => by rw [List.eq_of_mem_replicate hr] at h; cases h⟩
 
 /-- When no party is marked submitted, `DenseAuthState.syncHonest` leaves every `Valid M` state
 unchanged. -/
