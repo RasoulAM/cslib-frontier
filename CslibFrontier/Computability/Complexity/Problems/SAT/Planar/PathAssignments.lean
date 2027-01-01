@@ -84,16 +84,30 @@ theorem occurrencePath_crossing_straight {φ : CNF ℕ}
       hsite.2.1 (occurrencePath_eq_unitPath φ o ▸ hpi) hpj').imp
     ((occurrencePath_eq_unitPath φ o).symm ▸ ·.1) ((occurrencePath_eq_unitPath φ o).symm ▸ ·.1)
 
+private theorem source_center_mem_positions {φ : CNF ℕ} {o : Occurrence ℕ}
+    (ho : o ∈ Cslib.Logic.PL.occurrences φ) :
+    Layout.center (φ.distinctVars.idxOf o.lit.1) ∈ (SAT.incidenceGraph φ).orthogonalPositions := by
+  have hvar := List.idxOf_lt_length_of_mem
+    (CNF.mem_distinctVars.mpr (variable_mem_of_mem_occurrences ho))
+  refine List.mem_map.mpr ⟨_, List.mem_range.mpr ?_, rfl⟩
+  simp only [SAT.incidenceGraph, List.length_range]
+  omega
+
 /-- The initial source center is excluded from the actual selected crossing list. -/
 theorem source_center_not_crossing {φ : CNF ℕ} {o : Occurrence ℕ}
     (ho : o ∈ Cslib.Logic.PL.occurrences φ) :
-    Layout.center (φ.distinctVars.idxOf o.lit.1) ∉ crossingSites φ := by
-  intro hp
-  have hvar := List.idxOf_lt_length_of_mem
-    (CNF.mem_distinctVars.mpr (variable_mem_of_mem_occurrences ho))
-  refine ((mem_crossingSites φ _).1 hp).2.1 (List.mem_map.mpr ⟨_, List.mem_range.mpr ?_, rfl⟩)
-  simp only [SAT.incidenceGraph, List.length_range]
-  omega
+    Layout.center (φ.distinctVars.idxOf o.lit.1) ∉ crossingSites φ :=
+  fun hp => ((mem_crossingSites φ _).1 hp).2.1 (source_center_mem_positions ho)
+
+/-- Dropping the clause endpoint leaves the source center on its occurrence path. -/
+theorem source_center_mem_dropLast {φ : CNF ℕ} {o : Occurrence ℕ}
+    (ho : o ∈ Cslib.Logic.PL.occurrences φ) :
+    Layout.center (φ.distinctVars.idxOf o.lit.1) ∈ (occurrencePath φ o).dropLast := by
+  have hlen := occurrencePath_length_ge_two ho
+  have hhead := (occurrencePath_endpoints ho).1
+  rw [List.head?_eq_getElem?, List.getElem?_eq_getElem (by omega)] at hhead
+  rw [← Option.some.inj hhead, ← List.getElem_dropLast (by simp only [List.length_dropLast]; omega)]
+  exact List.getElem_mem _
 
 private theorem path_mem_paths_get {φ : CNF ℕ} {o : Occurrence ℕ}
     (ho : o ∈ Cslib.Logic.PL.occurrences φ) {p : Point} (hp : p ∈ occurrencePath φ o) :
@@ -267,6 +281,17 @@ private theorem pathSource?_eq {φ : CNF ℕ} {p : Point} {d : Option Point}
   | none => exact False.elim ((List.find?_eq_none.mp hfind o ho) hm)
   | some t =>
     exact congrArg some (heq t (List.mem_of_find?_eq_some hfind) (List.find?_some hfind))
+
+/-- The path lookup at a declared source center reads that variable, without degree bounds. -/
+theorem pathSource?_source_center {φ : CNF ℕ} {o : Occurrence ℕ}
+    (ho : o ∈ Cslib.Logic.PL.occurrences φ) :
+    pathSource? φ (Layout.center (φ.distinctVars.idxOf o.lit.1)) none = some o.lit.1 := by
+  refine pathSource?_eq ho (decide_eq_true (source_center_mem_dropLast ho)) fun t ht hm => ?_
+  have he := dropLast_center_eq_source ht (of_decide_eq_true hm) (source_center_mem_positions ho)
+  have hx := congrArg Prod.fst he
+  simp only [Layout.center] at hx
+  exact ((List.idxOf_inj (CNF.mem_distinctVars.mpr (variable_mem_of_mem_occurrences ho))).1
+    (show φ.distinctVars.idxOf o.lit.1 = φ.distinctVars.idxOf t.lit.1 by omega)).symm
 
 /-- The first path through a retained ordinary cell has the same source as every path there. -/
 theorem pathSource?_ordinary {φ : CNF ℕ}

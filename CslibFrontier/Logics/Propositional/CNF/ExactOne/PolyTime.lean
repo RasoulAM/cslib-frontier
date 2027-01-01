@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Erik Demaine. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Erik Demaine
+Authors: Erik Demaine, Dave Golland
 -/
 
 module
@@ -11,6 +11,7 @@ public import CslibFrontier.Logics.Propositional.CNF.ExactOne
 public import CslibFrontier.Logics.Propositional.CNF.ExactOne.Compile
 public import CslibFrontier.Logics.Propositional.CNF.PolyTime
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.OptionBind
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
 import CslibFrontier.Tactic.PolyTime
 
@@ -25,6 +26,8 @@ semantic bridge, separate from the positive exact-three reduction.
 
 * `Clause.computableInPolyTime_oneEncoding`: encode one exact-one clause.
 * `CNF.computableInPolyTime_oneEncoding`: encode an exact-one formula.
+* `PositiveExactOneCompile.computableInPolyTime_extendAssignment`: extend an assignment through
+  the two local clause replacements.
 
 ## References
 
@@ -219,6 +222,88 @@ theorem computableInPolyTime_rawFormula (enc : V ↪ List Bool) :
       (encCNFOver enc) (encCNFOver (encVariable enc)) :=
   (PositiveExactOne.computableInPolyTime_formula (FromSAT.encVariable enc)).comp
     (FromSAT.computableInPolyTime_formula enc)
+
+private theorem computableInPolyTime_sourceAux {A : Type}
+    {input : A ↪ List Bool} {enc : V ↪ List Bool}
+    {φ : A → CNF V} {σ : A → V → Bool}
+    (hφ : ComputableInPolyTime φ input (encCNFOver enc))
+    (hσ : ComputableInPolyTime (fun p : A × V => σ p.1 p.2) (encProd input enc) encBool) :
+    ComputableInPolyTime
+      (fun p : A × (ℕ × ℕ) => FromSAT.auxiliaryValue (σ p.1) ((φ p.1)[p.2.1]?.getD []) p.2.2)
+      (encProd input (encProd encUnary encUnary)) encBool := by
+  unfold FromSAT.auxiliaryValue FromSAT.sourceValue
+  simp only [← List.getD_eq_getElem?_getD]
+  have hval (k : ℕ) : ComputableInPolyTime
+      (fun p : A × (ℕ × ℕ) => (((φ p.1).getD p.2.1 [])[k]?).elim false (Literal.eval (σ p.1)))
+      (encProd input (encProd encUnary encUnary)) encBool := by
+    apply ComputableInPolyTime.optionElimWithInput (encB := encProd enc encBool)
+      (hfallback := ComputableInPolyTime.const false)
+    · fun_prop
+    · fun_prop [Literal.eval]
+  have h₀ := hval 0
+  have h₁ := hval 1
+  have h₂ := hval 2
+  fun_prop [ExactOneGadget.firstAux, ExactOneGadget.secondAux, ExactOneGadget.thirdAux,
+    ExactOneGadget.fourthAux, ExactOneGadget.fifthAux]
+
+private theorem computableInPolyTime_fromSATAssignment {A : Type}
+    {input : A ↪ List Bool} {enc : V ↪ List Bool}
+    {φ : A → CNF V} {σ : A → V → Bool}
+    (hφ : ComputableInPolyTime φ input (encCNFOver enc))
+    (hσ : ComputableInPolyTime (fun p : A × V => σ p.1 p.2) (encProd input enc) encBool) :
+    ComputableInPolyTime (fun p : A × FromSAT.Variable V => FromSAT.assignment (φ p.1)
+      (σ p.1) p.2) (encProd input (FromSAT.encVariable enc)) encBool := by
+  have he (p : A × FromSAT.Variable V) : FromSAT.assignment (φ p.1) (σ p.1) p.2 =
+      p.2.elim (σ p.1)
+        (fun u => FromSAT.auxiliaryValue (σ p.1) ((φ p.1)[u.1]?.getD []) u.2) := by
+    rcases p.2 with _ | ⟨_, _⟩ <;> rfl
+  rw [funext he, FromSAT.encVariable]
+  exact ComputableInPolyTime.sumElimSnd (left := σ)
+    (right := fun a u => FromSAT.auxiliaryValue (σ a) ((φ a)[u.1]?.getD []) u.2)
+    (eb := encProd encUnary encUnary) hσ
+    (computableInPolyTime_sourceAux hφ hσ)
+
+private theorem computableInPolyTime_positiveExtend {A : Type}
+    {input : A ↪ List Bool} {enc : V ↪ List Bool}
+    {φ : A → CNF V} {σ : A → V → Bool}
+    (hφ : ComputableInPolyTime φ input (encCNFOver enc))
+    (hσ : ComputableInPolyTime (fun p : A × V => σ p.1 p.2) (encProd input enc) encBool) :
+    ComputableInPolyTime (fun p : A × PositiveExactOne.Variable V =>
+      PositiveExactOne.extend (φ p.1) (σ p.1) p.2)
+      (encProd input (PositiveExactOne.encVariable enc)) encBool := by
+  have he (p : A × PositiveExactOne.Variable V) : PositiveExactOne.extend (φ p.1) (σ p.1)
+      p.2 = p.2.elim (σ p.1) (fun u => if u.2 = 0 then
+        ((((φ p.1)[u.1.1]?).bind fun c => c[u.1.2]?).map fun l => !σ p.1 l.1).getD false
+      else u.2 == 3) := by
+    rcases p.2 with _ | ⟨⟨_, _⟩, _⟩ <;> rfl
+  rw [funext he, PositiveExactOne.encVariable]
+  refine ComputableInPolyTime.sumElimSnd (left := σ) (right := fun a u => if u.2 = 0 then
+    ((((φ a)[u.1.1]?).bind fun c => c[u.1.2]?).map fun l => !σ a l.1).getD false
+    else u.2 == 3) (eb := encProd (encProd encUnary encUnary) encUnary)
+    hσ ?_
+  have hread : ComputableInPolyTime (fun p : A × ((ℕ × ℕ) × ℕ) =>
+      ((((φ p.1)[p.2.1.1]?).bind fun c => c[p.2.1.2]?).map fun l => !σ p.1 l.1).getD false)
+      (encProd input (encProd (encProd encUnary encUnary) encUnary)) encBool := by
+    refine ComputableInPolyTime.optionGetDWithInput ?_ (.const false)
+    refine ComputableInPolyTime.optionMapWithInput (encB := encProd enc encBool) ?_ (by fun_prop)
+    exact ComputableInPolyTime.optionBindWithInput (encB := encClause enc)
+      (.getElem? (hφ.comp (.fst _ _)) (by fun_prop)) (.getElem? (.snd _ _) (by fun_prop))
+  fun_prop
+
+/-- Computing an extended variable's bit is native polynomial-time when the source formula
+and source assignment bits are polynomial-time computable. -/
+theorem computableInPolyTime_extendAssignment {A : Type}
+    {input : A ↪ List Bool} {enc : V ↪ List Bool}
+    {φ : A → CNF V} {σ : A → V → Bool}
+    (hφ : ComputableInPolyTime φ input (encCNFOver enc))
+    (hσ : ComputableInPolyTime (fun p : A × V => σ p.1 p.2) (encProd input enc) encBool) :
+    ComputableInPolyTime (fun p : A × Variable V => extendAssignment (φ p.1) (σ p.1) p.2)
+      (encProd input (encVariable enc)) encBool := by
+  unfold extendAssignment encVariable
+  exact computableInPolyTime_positiveExtend
+    (σ := fun a => FromSAT.assignment (φ a) (σ a))
+    ((FromSAT.computableInPolyTime_formula enc).comp hφ)
+    (computableInPolyTime_fromSATAssignment hφ hσ)
 
 /-- Compact output labels are computed as bounded unary ranks, then encoded in binary. -/
 @[fun_prop]

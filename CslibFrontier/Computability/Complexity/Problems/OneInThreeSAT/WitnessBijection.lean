@@ -13,11 +13,8 @@ public import CslibFrontier.Computability.Complexity.Problems.OneInThreeSAT.Redu
 public import CslibFrontier.Computability.Complexity.Problems.ThreeSAT.ModelWitness
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Computability.Complexity.Problems.ThreeSATThree.CopyReadback
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.OptionBind
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
 import CslibFrontier.Foundations.Data.List.IdxOf
-import CslibFrontier.Foundations.Data.List.LookupBEq
 import CslibFrontier.Logics.Propositional.CNF.ExactOne.PolyTime
 import CslibFrontier.Logics.Propositional.CNF.ThreeOccurrence.PolyTime
 import CslibFrontier.Tactic.PolyTime
@@ -70,7 +67,8 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM
 open SAT (readAssignment readAssignment_map computableInPolyTime_readAssignment)
-open ThreeSATThree (exists_find?_copy_eq_some mem_copy_iff restrictCopies restrictCopies_eq
+open ThreeSATThree (eval_extendCopies exists_find?_copy_eq_some extendCopies
+  extendCopies_numberCopy mem_copy_iff restrictCopies restrictCopies_eq
   toThreeSATThree_eq_relabel)
 
 private theorem map_readAssignment {V : Type} [DecidableEq V] {vars : List V} (hv : vars.Nodup)
@@ -100,17 +98,11 @@ theorem PositiveOneInExactThreeSATThree.searchDomain_modelWitness :
 /-- The framed encoding of an ordinary binary CNF and a witness bit word, in that order. -/
 private abbrev encCNFWithBits := encProd encCNF encBits
 
-private def readCopy (φ : CNF ℕ) (σ : ℕ → Bool) (n : ℕ) : Bool :=
-  let o := φ.occurrenceClauses.vars.find? (fun o => ThreeSATThree.numberCopy o == n)
-  (o.map fun o => σ o.1).getD false
-
 private abbrev compiledRaw (φ : CNF ℕ) :=
   CNF.PositiveExactOneCompile.rawFormula (toThreeSATThree φ)
 
 private def extendRaw (φ : CNF ℕ) (σ : ℕ → Bool) : CNF.PositiveExactOneCompile.Variable ℕ → Bool :=
-  let split := toThreeSATThree φ
-  CNF.PositiveExactOne.extend (CNF.FromSAT.formula split)
-    (CNF.FromSAT.assignment split (readCopy φ σ))
+  CNF.PositiveExactOneCompile.extendAssignment (toThreeSATThree φ) (extendCopies φ σ)
 
 private def restrictRaw (φ : CNF ℕ) (τ : CNF.PositiveExactOneCompile.Variable ℕ → Bool) :
     ℕ → Bool :=
@@ -138,33 +130,18 @@ private theorem syntaxCheck_compiled (φ : CNF ℕ) :
       positive_toPositiveOneInExactThreeSATThree φ,
       count_vars_toPositiveOneInExactThreeSATThree_le φ⟩
 
-private theorem readCopy_numberCopy {φ : CNF ℕ} (σ : ℕ → Bool) {o : ℕ × ℕ × ℕ}
-    (ho : o ∈ φ.occurrenceClauses.vars) :
-    readCopy φ σ (ThreeSATThree.numberCopy o) = σ o.1 := by
-  obtain ⟨p, _, hp, hpo⟩ := List.find?_of_mem_map
-    (List.mem_map.2 ⟨o, ho, rfl⟩ : ThreeSATThree.numberCopy o ∈
-      φ.occurrenceClauses.vars.map ThreeSATThree.numberCopy)
-  have : p = o := ThreeSATThree.numberCopy_injective hpo
-  subst p
-  simp only [readCopy, hp, Option.map_some, Option.getD_some]
-
 private theorem evalOne_extendRaw {φ : CNF ℕ} (hw : (φ.all fun c => decide (c.length ≤ 3)) = true)
     {σ : ℕ → Bool} (hσ : φ.eval σ = true) :
-    (compiledRaw φ).evalOne (extendRaw φ σ) = true := by
-  have hs : (toThreeSATThree φ).eval (readCopy φ σ) = true := by
-    rw [toThreeSATThree_eq_relabel hw, CNF.eval_relabel]
-    exact (CNF.eval_toThreeOccurrence_iff _ _).mpr
-      ⟨σ, hσ, fun _ ho => (readCopy_numberCopy σ ho).symm⟩
-  exact (CNF.PositiveExactOne.evalOne_formula_extend _ _).trans
-    ((CNF.FromSAT.evalOne_formula_assignment _ _ (width_toThreeSATThree _)).trans hs)
+    (compiledRaw φ).evalOne (extendRaw φ σ) = true :=
+  (CNF.PositiveExactOneCompile.evalOne_rawFormula_extendAssignment _ _
+    (width_toThreeSATThree φ)).trans (eval_extendCopies hw hσ)
 
 private theorem eval_split_of_evalOne_raw {φ : CNF ℕ}
     (hw : (φ.all fun c => decide (c.length ≤ 3)) = true)
     {τ : CNF.PositiveExactOneCompile.Variable ℕ → Bool}
     (hτ : (compiledRaw φ).evalOne τ = true) :
     φ.toThreeOccurrence.eval (fun o => τ (.inl (.inl (ThreeSATThree.numberCopy o)))) = true := by
-  have h := CNF.FromSAT.formula_sound _ (width_toThreeSATThree φ) _
-    (CNF.PositiveExactOne.evalOne_of_formula _ τ hτ)
+  have h := CNF.PositiveExactOneCompile.eval_source_of_rawFormula hτ
   rwa [toThreeSATThree_eq_relabel hw, CNF.eval_relabel] at h
 
 private theorem eval_restrictRaw {φ : CNF ℕ} (hw : (φ.all fun c => decide (c.length ≤ 3)) = true)
@@ -172,19 +149,11 @@ private theorem eval_restrictRaw {φ : CNF ℕ} (hw : (φ.all fun c => decide (c
     (hτ : (compiledRaw φ).evalOne τ = true) : φ.eval (restrictRaw φ τ) = true :=
   ThreeSATThree.eval_restrictCopies (eval_split_of_evalOne_raw hw hτ)
 
-private theorem evalOne_readCompact {V : Type} [DecidableEq V] (raw : CNF V) (w : List Bool) :
-    raw.compact.evalOne (readAssignment raw.compact.distinctVars w) =
-      raw.evalOne (readAssignment raw.distinctVars w) := by
-  calc
-    _ = raw.evalOne (readAssignment raw.compact.distinctVars w ∘ raw.vars.idxOf) := by
-      simp only [CNF.compact, CNF.evalOne_relabel, Function.comp_def]
-    _ = _ := CNF.evalOne_congr fun _ h => CNF.getD_idxOf_distinctVars_compact raw w false h
-
 private theorem evalOne_readCompiled (φ : CNF ℕ) (w : List Bool) :
     (toPositiveOneInExactThreeSATThree φ).evalOne
         (readAssignment (toPositiveOneInExactThreeSATThree φ).distinctVars w) =
       (compiledRaw φ).evalOne (readAssignment (compiledRaw φ).distinctVars w) :=
-  evalOne_readCompact (compiledRaw φ) w
+  CNF.evalOne_compact_readWord (compiledRaw φ) w
 
 private theorem width_of_targetWitness {φ : CNF ℕ} {w : List Bool}
     (h : PositiveOneInExactThreeSATThree.modelWitness (toPositiveOneInExactThreeSATThree φ) w) :
@@ -221,8 +190,7 @@ private theorem mem_raw_of_mem_copy {φ : CNF ℕ}
     (hw : (φ.all fun c => decide (c.length ≤ 3)) = true)
     {o : ℕ × ℕ × ℕ} (ho : o ∈ φ.occurrenceClauses.vars) :
     .inl (.inl (ThreeSATThree.numberCopy o)) ∈ (compiledRaw φ).vars := by
-  apply CNF.PositiveExactOne.sourceVariable_mem_formula
-  apply (CNF.FromSAT.inl_mem_vars_formula _ (width_toThreeSATThree φ) _).mpr
+  apply CNF.PositiveExactOneCompile.sourceVariable_mem_rawFormula (width_toThreeSATThree φ)
   rw [toThreeSATThree_eq_relabel hw, CNF.vars_relabel]
   exact List.mem_map.2 ⟨o, mem_copy_iff.mpr ho, rfl⟩
 
@@ -237,8 +205,8 @@ private theorem ofPositive_toPositive {φ : CNF ℕ} {w : List Bool}
       obtain ⟨o, ho, hfind, he⟩ := exists_find?_copy_eq_some (CNF.mem_distinctVars.mp hv)
       simp only [restrictRaw, restrictCopies, hfind, Option.elim, toPositiveWitness]
       rw [readAssignment_map τ (CNF.mem_distinctVars.mpr (mem_raw_of_mem_copy h.1 ho))]
-      change readCopy φ σ (ThreeSATThree.numberCopy o) = σ v
-      rw [readCopy_numberCopy σ ho, he]
+      change extendCopies φ σ (ThreeSATThree.numberCopy o) = σ v
+      rw [extendCopies_numberCopy σ ho, he]
     _ = w := map_readAssignment φ.nodup_distinctVars h.2.1
 
 private theorem toPositive_ofPositive {φ : CNF ℕ} {w : List Bool}
@@ -261,8 +229,9 @@ private theorem toPositive_ofPositive {φ : CNF ℕ} {w : List Bool}
     have hv : o.1 ∈ φ.distinctVars := by
       rw [CNF.mem_distinctVars, ← CNF.map_fst_vars_occurrenceClauses]
       exact List.mem_map.2 ⟨o, mem_copy_iff.mp ho, rfl⟩
-    change readCopy φ σ (ThreeSATThree.numberCopy o) = τ (.inl (.inl (ThreeSATThree.numberCopy o)))
-    rw [readCopy_numberCopy σ (mem_copy_iff.mp ho)]
+    change extendCopies φ σ (ThreeSATThree.numberCopy o) =
+      τ (.inl (.inl (ThreeSATThree.numberCopy o)))
+    rw [extendCopies_numberCopy σ (mem_copy_iff.mp ho)]
     change readAssignment φ.distinctVars (φ.distinctVars.map (restrictRaw φ τ)) o.1 = _
     rw [readAssignment_map _ hv]
     exact restrictCopies_eq (eval_split_of_evalOne_raw hw hτ) (mem_copy_iff.mp ho)
@@ -280,75 +249,6 @@ private theorem toPositive_ofPositive {φ : CNF ℕ} {w : List Bool}
 attribute [local fun_prop] computableInPolyTime_readAssignment
 
 @[local fun_prop]
-private theorem computableInPolyTime_readCopy :
-    ComputableInPolyTime
-      (fun p : (CNF ℕ × List Bool) × ℕ =>
-        readCopy p.1.1 (readAssignment p.1.1.distinctVars p.1.2) p.2)
-      (encProd encCNFWithBits encNat) encBool := by
-  unfold readCopy
-  fun_prop
-
-private theorem computableInPolyTime_sourceAux {A V : Type}
-    {input : A ↪ List Bool} {enc : V ↪ List Bool}
-    {φ : A → CNF V} {σ : A → V → Bool}
-    (hφ : ComputableInPolyTime φ input (encCNFOver enc))
-    (hσ : ComputableInPolyTime (fun p : A × V => σ p.1 p.2) (encProd input enc) encBool) :
-    ComputableInPolyTime
-      (fun p : A × (ℕ × ℕ) => CNF.FromSAT.auxiliaryValue (σ p.1) ((φ p.1)[p.2.1]?.getD []) p.2.2)
-      (encProd input (encProd encUnary encUnary)) encBool := by
-  unfold CNF.FromSAT.auxiliaryValue CNF.FromSAT.sourceValue
-  simp only [← List.getD_eq_getElem?_getD]
-  have hval (k : ℕ) : ComputableInPolyTime
-      (fun p : A × (ℕ × ℕ) => (((φ p.1).getD p.2.1 [])[k]?).elim false (Literal.eval (σ p.1)))
-      (encProd input (encProd encUnary encUnary)) encBool := by
-    apply ComputableInPolyTime.optionElimWithInput (encB := encProd enc encBool)
-      (hfallback := ComputableInPolyTime.const false)
-    · fun_prop
-    · fun_prop [Literal.eval]
-  have h₀ := hval 0
-  have h₁ := hval 1
-  have h₂ := hval 2
-  fun_prop [CNF.ExactOneGadget.firstAux, CNF.ExactOneGadget.secondAux, CNF.ExactOneGadget.thirdAux,
-    CNF.ExactOneGadget.fourthAux, CNF.ExactOneGadget.fifthAux]
-
-private theorem computableInPolyTime_fromSATAssignment {A V : Type}
-    {input : A ↪ List Bool} {enc : V ↪ List Bool}
-    {φ : A → CNF V} {σ : A → V → Bool}
-    (hφ : ComputableInPolyTime φ input (encCNFOver enc))
-    (hσ : ComputableInPolyTime (fun p : A × V => σ p.1 p.2) (encProd input enc) encBool) :
-    ComputableInPolyTime (fun p : A × CNF.FromSAT.Variable V => CNF.FromSAT.assignment (φ p.1)
-      (σ p.1) p.2) (encProd input (CNF.FromSAT.encVariable enc)) encBool := by
-  have he (p : A × CNF.FromSAT.Variable V) : CNF.FromSAT.assignment (φ p.1) (σ p.1) p.2 =
-      p.2.elim (σ p.1)
-        (fun u => CNF.FromSAT.auxiliaryValue (σ p.1) ((φ p.1)[u.1]?.getD []) u.2) := by
-    rcases p.2 with _ | ⟨_, _⟩ <;> rfl
-  rw [funext he, CNF.FromSAT.encVariable]
-  exact ComputableInPolyTime.sumElimSnd (left := σ)
-    (right := fun a u => CNF.FromSAT.auxiliaryValue (σ a) ((φ a)[u.1]?.getD []) u.2)
-    (eb := encProd encUnary encUnary) hσ
-    (computableInPolyTime_sourceAux hφ hσ)
-
-private theorem computableInPolyTime_positiveExtend {A V : Type}
-    {input : A ↪ List Bool} {enc : V ↪ List Bool}
-    {φ : A → CNF V} {σ : A → V → Bool}
-    (hφ : ComputableInPolyTime φ input (encCNFOver enc))
-    (hσ : ComputableInPolyTime (fun p : A × V => σ p.1 p.2) (encProd input enc) encBool) :
-    ComputableInPolyTime (fun p : A × CNF.PositiveExactOne.Variable V =>
-      CNF.PositiveExactOne.extend (φ p.1) (σ p.1) p.2)
-      (encProd input (CNF.PositiveExactOne.encVariable enc)) encBool := by
-  have he (p : A × CNF.PositiveExactOne.Variable V) : CNF.PositiveExactOne.extend (φ p.1) (σ p.1)
-      p.2 = p.2.elim (σ p.1) (fun u => if u.2 = 0 then
-        ((((φ p.1)[u.1.1]?).bind fun c => c[u.1.2]?).map fun l => !σ p.1 l.1).getD false
-      else u.2 == 3) := by
-    rcases p.2 with _ | ⟨⟨_, _⟩, _⟩ <;> rfl
-  rw [funext he, CNF.PositiveExactOne.encVariable]
-  refine ComputableInPolyTime.sumElimSnd (left := σ) (right := fun a u => if u.2 = 0 then
-    ((((φ a)[u.1.1]?).bind fun c => c[u.1.2]?).map fun l => !σ a l.1).getD false
-    else u.2 == 3) (eb := encProd (encProd encUnary encUnary) encUnary)
-    hσ ?_
-  fun_prop
-
-@[local fun_prop]
 private theorem computableInPolyTime_compiledRaw :
     ComputableInPolyTime compiledRaw encCNF (encCNFOver (CNF.PositiveExactOneCompile.encVariable
       encNat)) :=
@@ -361,18 +261,12 @@ private theorem computableInPolyTime_toPositiveWitness :
   apply ComputableInPolyTime.mapToBitsWithInput
   · exact (CNF.computableInPolyTime_distinctVars _).comp
       (computableInPolyTime_compiledRaw.comp (.fst _ _))
-  · rw [CNF.PositiveExactOneCompile.encVariable]
-    apply computableInPolyTime_positiveExtend (input := encCNFWithBits)
-      (enc := CNF.FromSAT.encVariable encNat)
-      (φ := fun p => CNF.FromSAT.formula (toThreeSATThree p.1))
-      (σ := fun p => CNF.FromSAT.assignment (toThreeSATThree p.1)
-        (readCopy p.1 (readAssignment p.1.distinctVars p.2)))
-    · exact (CNF.FromSAT.computableInPolyTime_formula _).comp
-        (computableInPolyTime_toThreeSATThree.comp (.fst _ _))
-    · exact computableInPolyTime_fromSATAssignment
-        (input := encCNFWithBits)
-        (σ := fun p => readCopy p.1 (readAssignment p.1.distinctVars p.2))
-        (computableInPolyTime_toThreeSATThree.comp (.fst _ _)) computableInPolyTime_readCopy
+  · refine CNF.PositiveExactOneCompile.computableInPolyTime_extendAssignment
+      (σ := fun x => extendCopies x.1 (readAssignment x.1.distinctVars x.2))
+      (computableInPolyTime_toThreeSATThree.comp (.fst _ _)) ?_
+    refine ThreeSATThree.computableInPolyTime_extendCopies (by fun_prop) (.snd _ _) ?_
+    exact computableInPolyTime_readAssignment
+      (SAT.computableInPolyTime_distinctVars.comp (by fun_prop)) (by fun_prop) (.snd _ _)
 
 private theorem computableInPolyTime_ofPositiveWitness :
     ComputableInPolyTime ofPositiveWitness encCNFWithBits encBits := by

@@ -194,11 +194,8 @@ theorem wire_first_value {φ : CNF ℕ} {σ : Variable → Bool}
   have hp : (occurrencePath φ o).head? = _ := (PlanarCompile.occurrencePath_endpoints ho).1
   rw [List.head?_eq_getElem?, List.getElem?_eq_getElem (by omega)] at hp
   have hp' := Option.some.inj hp
-  have hret : Layout.center (φ.distinctVars.idxOf o.lit.1) ∈ (occurrencePath φ o).dropLast := by
-    rw [← hp', ← List.getElem_dropLast (by simp only [List.length_dropLast]; omega)]
-    exact List.getElem_mem _
   have hord := (mem_ordinaryCells φ _).2
-    ⟨⟨_, PlanarCompile.occurrencePath_mem_paths ho, hret⟩,
+    ⟨⟨_, PlanarCompile.occurrencePath_mem_paths ho, PlanarCompile.source_center_mem_dropLast ho⟩,
       PlanarCompile.source_center_not_crossing ho⟩
   rw [hhead, getElem_wire _ _ 0 (by omega), Nat.zero_sub, List.getD_eq_getElem _ _ (by omega), hp']
   exact ordinary_port_value h hord _ 0
@@ -292,6 +289,12 @@ def extendAssignment (φ : CNF ℕ) (τ : ℕ → Bool) (v : Variable) : Bool :=
   let bit := fun axis => (PlanarCompile.pathSource? φ v.1 axis).elim false τ
   v.2.elim (fun _ => bit none)
     (PairedCrossover.canonicalExtension (bit (some (1, 0))) (bit (some (0, 1))))
+
+/-- Reading a used source cell of the extension recovers its bit, even on a nonmodel. -/
+theorem sourceValue_extendAssignment {φ : CNF ℕ} (τ : ℕ → Bool) {v : ℕ} (hv : v ∈ φ.vars) :
+    sourceValue φ (extendAssignment φ τ) v = τ v := by
+  obtain ⟨o, ho, rfl⟩ := exists_occurrence_of_mem_vars hv
+  exact congrArg (fun s : Option ℕ => s.elim false τ) (PlanarCompile.pathSource?_source_center ho)
 
 /-- The constructed assignment is compatible with every local template and on both lanes. -/
 theorem extendAssignment_compatible {φ : CNF ℕ}

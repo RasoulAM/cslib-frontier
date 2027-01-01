@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Logics.Propositional.CNF.ExactOne
 public import CslibFrontier.Logics.Propositional.CNF.Compact
 public import CslibFrontier.Logics.Propositional.CNF.ModelCount.Relabel
+import CslibFrontier.Logics.Propositional.CNF.Compact.Relabel
 
 /-!
 # Counting exact-one satisfying assignments
@@ -26,6 +27,7 @@ both assignments and occurring variables. Variables outside the formula are not 
 * `CNF.oneModelCount_eq_card_filter`: count through a finite assignment representation.
 * `CNF.oneModelCount_relabel_of_injOn`: support-injective relabelling preserves the count.
 * `CNF.oneModelCount_compact`: compact numbering preserves the count.
+* `CNF.evalOne_compact_readWord`: compact numbering preserves model-word evaluation.
 
 ## References
 
@@ -82,6 +84,14 @@ theorem evalOne_compact (φ : CNF V) (σ : V → Bool) :
   apply evalOne_congr
   intro v hv
   simp [List.getElem?_idxOf hv]
+
+/-- The same first-occurrence word evaluates identically before and after compact numbering. -/
+theorem evalOne_compact_readWord (φ : CNF V) (w : List Bool) :
+    φ.compact.evalOne (fun v => w.getD (φ.compact.distinctVars.idxOf v) false) =
+      φ.evalOne (fun v => w.getD (φ.distinctVars.idxOf v) false) := calc
+  _ = φ.evalOne (fun v => w.getD (φ.compact.distinctVars.idxOf (φ.vars.idxOf v)) false) := by
+    simp only [compact, evalOne_relabel, Function.comp_def]
+  _ = _ := evalOne_congr fun _ hv => getD_idxOf_distinctVars_compact φ w false hv
 
 /-- Compact variable numbering preserves exact-one satisfiability. -/
 theorem oneSatisfiable_compact (φ : CNF V) : φ.compact.OneSatisfiable ↔ φ.OneSatisfiable := by

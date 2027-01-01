@@ -74,9 +74,9 @@ Containments, separations, closure properties, complete problems and reductions 
 ### Counting and modular classes
 
 - **Another Solution Problem (ASP) framework:**
-  **Milestone completed:** The [nonplanar positive exact-three compiler](../CslibFrontier/Computability/Complexity/Problems/OneInThreeSAT/WitnessBijection.lean) has certified polynomial-time forward and inverse maps on model witnesses, with at most three occurrences per target variable.
-  The [ordinary planar 3SAT compiler](../CslibFrontier/Computability/Complexity/Problems/SAT/Planar/WitnessReadback.lean) has polynomial-time forward and backward maps on canonical model words. Reading back a transported source word recovers that word exactly, and backward readback gives an output-planar search reduction.
-  Planar positive exact-one witness transport and the general framework remain open.
+  **Milestones completed:** The [nonplanar positive exact-three compiler](../CslibFrontier/Computability/Complexity/Problems/OneInThreeSAT/WitnessBijection.lean) has polynomial-time inverse witness maps and at most three occurrences per target variable.
+  [Ordinary planar 3SAT](../CslibFrontier/Computability/Complexity/Problems/SAT/Planar/WitnessReadback.lean) and [planar positive exact-one](../CslibFrontier/Computability/Complexity/Problems/SAT/ExactOne/PlanarWitnessTransport.lean) have polynomial-time word maps in both directions with exact source round trips. Ordinary planar readback also gives an output-planar search reduction.
+  The general ASP framework remains open.
 - **Exact counting by determinants** ([#3081](https://github.com/cslib-community/cslib-frontier/issues/3081)): Kasteleyn's Pfaffian method for counting perfect matchings of planar graphs in polynomial time, in contrast with permanent #P-completeness.
 - **Target-relativized counting classes:** [`WPP^A`](../CslibFrontier/Computability/Complexity/Classes/WPP/Oracle.lean) with an input-dependent `FP^A` target is defined and closed under complement in the verifier model.
   **Milestone completed:** [`LWPP^A`](../CslibFrontier/Computability/Complexity/Classes/LWPP/Oracle.lean) is defined with a signed, nonzero `FP^A` target on unary input length and is closed under ordinary polynomial-time many-one reductions in the encoded oracle-verifier model.

@@ -118,16 +118,15 @@ private theorem eval_readAssignment_compact {V : Type} [DecidableEq V]
       simp only [CNF.compact, CNF.eval_relabel, Function.comp_def]
     _ = _ := CNF.eval_congr fun _ h => CNF.getD_idxOf_distinctVars_compact raw w false h
 
-/-- Every canonical model word of the compiled formula reads back to a canonical source word,
-with no input width hypothesis required. -/
+/-- Any word whose assignment satisfies the compiled formula reads back to a canonical source
+model word, with no input width hypothesis required. -/
 theorem PlanarThreeSATThree.modelWitness_ofPlanarWitness {φ : CNF ℕ} {w : List Bool}
-    (h : ThreeSAT.modelWitness (toPlanarThreeSAT φ) w) :
+    (hout : (toPlanarThreeSAT φ).eval
+      (readAssignment (toPlanarThreeSAT φ).distinctVars w) = true) :
     ThreeSAT.modelWitness φ (ofPlanarWitness (φ, w)) := by
   let ψ := toThreeSATThree φ
   let raw := rawFormula ψ
   let τ := readAssignment raw.distinctVars w
-  have hout : (toPlanarThreeSAT φ).eval
-      (readAssignment (toPlanarThreeSAT φ).distinctVars w) = true := h.2.2
   have hsrc := (satisfiable_toPlanarThreeSAT_iff φ).mp ⟨_, hout⟩
   have hw : (φ.all fun c => decide (c.length ≤ 3)) = true := by
     simpa only [List.all_eq_true, decide_eq_true_eq] using hsrc.1
@@ -176,7 +175,7 @@ theorem searchReducible_ThreeSAT_PlanarThreeSATThree :
   refine ⟨toPlanarThreeSAT, ofPlanarWitness, computableInPolyTime_toPlanarThreeSAT,
     PlanarThreeSATThree.computableInPolyTime_ofPlanarWitness, ?_, fun _ _ h =>
       PlanarThreeSATThree.modelWitness_ofPlanarWitness
-        (PlanarThreeSATThree.modelWitness_iff.mp h).1⟩
+        (PlanarThreeSATThree.modelWitness_iff.mp h).1.2.2⟩
   intro φ h
   rw [ThreeSAT.searchDomain_modelWitness] at h
   rw [PlanarThreeSATThree.searchDomain_modelWitness]
@@ -205,26 +204,31 @@ def PlanarThreeSATThree.toPlanarWitness (x : CNF ℕ × List Bool) : List Bool :
   let τ := readAssignment x.1.distinctVars x.2
   (rawFormula ψ).distinctVars.map (extendAssignment ψ (extendCopies x.1 τ))
 
-/-- Every valid source word extends to a valid word for the actual compiled formula. -/
+/-- Forward transport emits exactly one bit per occurring compiled variable, on any input word. -/
+theorem PlanarThreeSATThree.length_toPlanarWitness (φ : CNF ℕ) (w : List Bool) :
+    (toPlanarWitness (φ, w)).length = (toPlanarThreeSAT φ).distinctVars.length := by
+  rw [toPlanarWitness, toPlanarThreeSAT_eq_compact, CNF.distinctVars_compact,
+    List.length_map, List.length_map]
+
+/-- A word that satisfies a width-at-most-three source extends to a canonical output model. -/
 theorem PlanarThreeSATThree.modelWitness_toPlanarWitness {φ : CNF ℕ} {w : List Bool}
-    (h : ThreeSAT.modelWitness φ w) :
+    (hw : (φ.all fun c => decide (c.length ≤ 3)) = true)
+    (h : φ.eval (readAssignment φ.distinctVars w) = true) :
     modelWitness (toPlanarThreeSAT φ) (toPlanarWitness (φ, w)) :=
   modelWitness_map_raw ((SAT.ParsimoniousPlanar.extendAssignment_spec
     (width_toThreeSATThree φ) (count_vars_toThreeSATThree_le φ) _
-    (ThreeSATThree.eval_extendCopies h.1 h.2.2)).1)
+    (ThreeSATThree.eval_extendCopies hw h)).1)
 
-/-- Reading a transported canonical source word back from the compiled formula recovers
-the entire source word, including its order and length. -/
+/-- Reading back a transported, correctly sized source word recovers its bits,
+whether or not it satisfies the formula. -/
 theorem PlanarThreeSATThree.ofPlanarWitness_toPlanarWitness {φ : CNF ℕ} {w : List Bool}
-    (h : ThreeSAT.modelWitness φ w) : ofPlanarWitness (φ, toPlanarWitness (φ, w)) = w := by
+    (hw : (φ.all fun c => decide (c.length ≤ 3)) = true) (hlen : w.length = φ.distinctVars.length) :
+    ofPlanarWitness (φ, toPlanarWitness (φ, w)) = w := by
   let ψ := toThreeSATThree φ
   let ρ := readAssignment φ.distinctVars w
   let σ := extendCopies φ ρ
   let τ := extendAssignment ψ σ
-  have hσ : ψ.eval σ = true := ThreeSATThree.eval_extendCopies h.1 h.2.2
-  have hread := (SAT.ParsimoniousPlanar.extendAssignment_spec
-    (width_toThreeSATThree φ) (count_vars_toThreeSATThree_le φ) σ hσ).2
-  refine (Eq.trans ?_ (Cslib.ForMathlib.List.map_getD_idxOf φ.nodup_distinctVars h.2.1 false))
+  refine (Eq.trans ?_ (Cslib.ForMathlib.List.map_getD_idxOf φ.nodup_distinctVars hlen false))
   change ofPlanarWitness (φ, (rawFormula ψ).distinctVars.map τ) = φ.distinctVars.map ρ
   unfold ofPlanarWitness
   apply List.map_congr_left
@@ -232,12 +236,13 @@ theorem PlanarThreeSATThree.ofPlanarWitness_toPlanarWitness {φ : CNF ℕ} {w : 
   obtain ⟨o, ho, hfirst, hvar⟩ :=
     ThreeSATThree.exists_find?_copy_eq_some (CNF.mem_distinctVars.mp hv)
   have hn : numberCopy o ∈ ψ.vars := by
-    simp only [ψ, ThreeSATThree.toThreeSATThree_eq_relabel h.1, CNF.vars_relabel]
+    simp only [ψ, ThreeSATThree.toThreeSATThree_eq_relabel hw, CNF.vars_relabel]
     exact List.mem_map.mpr ⟨o, ThreeSATThree.mem_copy_iff.mpr ho, rfl⟩
   simp only [restrictCopies, hfirst, Option.elim]
   exact (readAssignment_map τ (CNF.mem_distinctVars.mpr
     (SAT.ParsimoniousPlanar.sourceVariable_mem_rawFormula hn))).trans
-    ((hread _ hn).trans ((ThreeSATThree.extendCopies_numberCopy ρ ho).trans (congrArg ρ hvar)))
+    ((SAT.ParsimoniousPlanar.sourceValue_extendAssignment σ hn).trans
+      ((ThreeSATThree.extendCopies_numberCopy ρ ho).trans (congrArg ρ hvar)))
 
 private theorem computableInPolyTime_extension {A : Type} {input : A ↪ List Bool}
     {φ : A → CNF ℕ} {v : A → Variable} {τ : A → ℕ → Bool}

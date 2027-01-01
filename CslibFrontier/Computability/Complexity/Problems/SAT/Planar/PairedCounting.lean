@@ -42,14 +42,8 @@ open Cslib.Logic.PL Cslib.Logic.PL.CNF Orthogonal
 theorem source_cell_mem_ordinary {φ : CNF ℕ} {v : ℕ} (hv : v ∈ φ.vars) :
     Layout.center (φ.distinctVars.idxOf v) ∈ ordinaryCells φ := by
   obtain ⟨o, ho, rfl⟩ := exists_occurrence_of_mem_vars hv
-  have hlen : 2 ≤ (occurrencePath φ o).length := PlanarCompile.occurrencePath_length_ge_two ho
-  have hhead : (occurrencePath φ o).head? = _ := (PlanarCompile.occurrencePath_endpoints ho).1
-  rw [List.head?_eq_getElem?, List.getElem?_eq_getElem (by omega)] at hhead
-  have hret : Layout.center (φ.distinctVars.idxOf o.lit.1) ∈ (occurrencePath φ o).dropLast := by
-    rw [← Option.some.inj hhead, ← List.getElem_dropLast (by grind)]
-    exact List.getElem_mem _
   exact (mem_ordinaryCells φ _).2
-    ⟨⟨_, PlanarCompile.occurrencePath_mem_paths ho, hret⟩,
+    ⟨⟨_, PlanarCompile.occurrencePath_mem_paths ho, PlanarCompile.source_center_mem_dropLast ho⟩,
       PlanarCompile.source_center_not_crossing ho⟩
 
 /-- Every used source representative is an occurring variable of the actual raw output. -/
@@ -133,11 +127,8 @@ theorem extendAssignment_spec {φ : CNF ℕ}
     (rawFormula φ).eval σ = true ∧
       ∀ v ∈ φ.vars, sourceValue φ σ v = τ v := by
   obtain ⟨hcompat, hord, hcross⟩ := extendAssignment_compatible hw hv τ
-  have hσ := eval_rawFormula_of_compatible τ (extendAssignment φ τ) hcompat hord hcross hτ
-  refine ⟨hσ, fun v hmem => ?_⟩
-  obtain ⟨o, ho, rfl⟩ := exists_occurrence_of_mem_vars hmem
-  obtain ⟨c, hc⟩ := List.exists_mem_of_ne_nil _ (wire_ne_nil ho)
-  exact (wire_values_source hw hv hσ ho c hc 0).1.symm.trans (hcompat o ho c hc 0).1
+  exact ⟨eval_rawFormula_of_compatible τ (extendAssignment φ τ) hcompat hord hcross hτ,
+    fun _ hmem => sourceValue_extendAssignment τ hmem⟩
 
 /-- The actual raw compiler preserves satisfying-assignment counts under the source width and
 literal-occurrence restrictions. Both sides count only occurring variables. -/
