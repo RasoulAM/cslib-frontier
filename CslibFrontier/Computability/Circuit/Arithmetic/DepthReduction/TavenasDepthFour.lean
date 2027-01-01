@@ -1162,10 +1162,45 @@ theorem card_monomialSupport_prod_le [CommSemiring K] {σ : Type*}
   exact support_prod_list_subset_prodMonomials L hlen
     (fun p hp _ h => mem_monomialSupport_iff.mpr ⟨p, hLE p hp, h⟩) heq
 
+open scoped Classical in
+private theorem bottomSum_support_subset [CommSemiring K] {n : ℕ}
+    (D : HomogDepthFourCircuit K n) :
+    monomialSupport (Finset.univ.image D.bottomSumPoly) ⊆
+      monomialSupport (Finset.univ.image D.bottomProdPoly) := by
+  refine monomialSupport_sum_subset fun p hp => ?_
+  obtain ⟨q, -, rfl⟩ := Finset.mem_image.mp hp
+  exact ⟨(D.bottomSumTerms q).map fun t => (t.1, D.bottomProdPoly t.2),
+    fun t ht => by
+      obtain ⟨u, -, rfl⟩ := List.mem_map.mp ht
+      exact Finset.mem_image_of_mem _ (Finset.mem_univ u.2),
+    by simp [HomogDepthFourCircuit.bottomSumPoly, List.map_map, Function.comp_def]⟩
+
+/-- Each factor contributes at least `t` to any surviving monomial, even for mixed-degree sums. -/
+private theorem length_mul_le_degree [CommSemiring K] {n t : ℕ}
+    (D : HomogDepthFourCircuit K n) (hbot : ∀ j, t ≤ (D.bottomInputs j).length)
+    (L : List (Fin D.numBottomSum)) {e : Fin n →₀ ℕ}
+    (he : e ∈ (L.map D.bottomSumPoly).prod.support) : L.length * t ≤ e.degree := by
+  classical
+  induction L generalizing e with
+  | nil => simp
+  | cons q qs ih =>
+    rw [List.map_cons, List.prod_cons] at he
+    obtain ⟨a, ha, b, hb, rfl⟩ := Finset.mem_add.mp (MvPolynomial.support_mul _ _ he)
+    obtain ⟨p, hp, hap⟩ := mem_monomialSupport_iff.mp (bottomSum_support_subset D
+      (mem_monomialSupport_iff.mpr ⟨D.bottomSumPoly q,
+        Finset.mem_image_of_mem _ (Finset.mem_univ q), ha⟩))
+    obtain ⟨j, -, rfl⟩ := Finset.mem_image.mp hp
+    have hdeg : a.degree = (D.bottomInputs j).length := by
+      rw [Finsupp.degree_eq_weight_one]
+      exact D.isHomogeneous_bottomProdPoly j (MvPolynomial.mem_support_iff.mp hap)
+    rw [List.length_cons, Nat.succ_mul, Nat.add_comm _ t, map_add]
+    exact Nat.add_le_add ((hbot j).trans_eq hdeg.symm) (ih hb)
+
+-- Only top products sharing a monomial with the output need to be counted.
 private theorem card_support_depthFour_le [CommSemiring K] {n v : ℕ}
     (D : HomogDepthFourCircuit K n)
-    (hv : ∀ i : Fin D.topFanIn,
-      (∀ q ∈ D.topFactors i, D.bottomSumTerms q ≠ []) → (D.topFactors i).length ≤ v) :
+    (hv : ∀ i : Fin D.topFanIn, ∀ e ∈ D.polynomial.support,
+      e ∈ (D.topProdPoly i).support → (D.topFactors i).length ≤ v) :
     D.polynomial.support.card ≤ (D.numBottomProd + 1) ^ v := by
   classical
   let expOf (L : List (Fin n)) : Fin n →₀ ℕ := ∑ a : Fin L.length, Finsupp.single L[a.val] 1
@@ -1179,15 +1214,8 @@ private theorem card_support_depthFour_le [CommSemiring K] {n v : ℕ}
   let B₁ : Finset (MvPolynomial (Fin n) K) := Finset.univ.image D.bottomProdPoly
   let E : Finset (MvPolynomial (Fin n) K) := Finset.univ.image D.bottomSumPoly
   let P : Finset (MvPolynomial (Fin n) K) :=
-    (Finset.univ.filter fun i : Fin D.topFanIn =>
-      ∀ q ∈ D.topFactors i, D.bottomSumTerms q ≠ []).image D.topProdPoly
-  have hEB₁ : monomialSupport E ⊆ monomialSupport B₁ := monomialSupport_sum_subset fun p hp => by
-    obtain ⟨q, -, rfl⟩ := Finset.mem_image.mp hp
-    exact ⟨(D.bottomSumTerms q).map fun t => (t.1, D.bottomProdPoly t.2),
-      fun t ht => by
-        obtain ⟨u, -, rfl⟩ := List.mem_map.mp ht
-        exact Finset.mem_image_of_mem _ (Finset.mem_univ u.2),
-      by simp [HomogDepthFourCircuit.bottomSumPoly, List.map_map, Function.comp_def]⟩
+    (Finset.univ.filter fun i : Fin D.topFanIn => (D.topFactors i).length ≤ v).image D.topProdPoly
+  have hEB₁ : monomialSupport E ⊆ monomialSupport B₁ := bottomSum_support_subset D
   have hB₁M₁ : monomialSupport B₁ ⊆ M₁ := fun e he => by
     obtain ⟨p, hp, hep⟩ := mem_monomialSupport_iff.mp he
     obtain ⟨j, -, rfl⟩ := Finset.mem_image.mp hp
@@ -1200,16 +1228,12 @@ private theorem card_support_depthFour_le [CommSemiring K] {n v : ℕ}
     rw [MvPolynomial.mem_support_iff, MvPolynomial.coeff_C_mul] at hi
     have htop : e ∈ (D.topProdPoly i).support :=
       MvPolynomial.mem_support_iff.mpr fun h0 => hi (by simp [h0])
-    have hne : ∀ q ∈ D.topFactors i, D.bottomSumTerms q ≠ [] := fun q hq hq0 => by
-      have h0 : D.topProdPoly i = 0 := List.prod_eq_zero (List.mem_map.mpr
-        ⟨q, hq, by simp [HomogDepthFourCircuit.bottomSumPoly, hq0]⟩)
-      simp [h0] at htop
     exact mem_monomialSupport_iff.mpr ⟨D.topProdPoly i,
-      Finset.mem_image_of_mem _ (Finset.mem_filter.mpr ⟨Finset.mem_univ i, hne⟩), htop⟩
+      Finset.mem_image_of_mem _ (Finset.mem_filter.mpr ⟨Finset.mem_univ i, hv i e he htop⟩), htop⟩
   have hP : ∀ p ∈ P, ∃ L : List (MvPolynomial (Fin n) K),
       L.length ≤ v ∧ (∀ f ∈ L, f ∈ E) ∧ p = L.prod := fun p hp => by
     obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp hp
-    exact ⟨(D.topFactors i).map D.bottomSumPoly, by simpa using hv i (Finset.mem_filter.mp hi).2,
+    exact ⟨(D.topFactors i).map D.bottomSumPoly, by simpa using (Finset.mem_filter.mp hi).2,
       fun f hf => by
         obtain ⟨q, _, rfl⟩ := List.mem_map.mp hf
         exact Finset.mem_image_of_mem _ (Finset.mem_univ q), rfl⟩
@@ -1253,35 +1277,26 @@ theorem size_lower_bound_of_topProdFanIn_le [CommSemiring K] {m n v : ℕ}
     (4 ≤ n → 1 ≤ v →
       (2 : ℝ) ^ (((n : ℝ) / (3 * (v : ℝ))) * Real.logb 2 ((n : ℝ) / 3)) ≤ (D.size : ℝ)) := by
   have h1 : n.factorial ≤ (D.numBottomProd + 1) ^ v := hcard.trans <|
-    card_support_depthFour_le D fun i _ => (D.length_topFactors_le_topProdFanIn i).trans hv
+    card_support_depthFour_le D fun i _ _ _ => (D.length_topFactors_le_topProdFanIn i).trans hv
   exact ⟨h1, fun hn hv1 => two_rpow_le_of_factorial_le_pow hn hv1
     (h1.trans (Nat.pow_le_pow_left
       (show D.numBottomProd + 1 ≤ 1 + D.topFanIn + D.numBottomSum + D.numBottomProd by omega) v))⟩
 
-/-- **Tavenas Theorem 3** ([Tavenas2015, §7 Thm. 3, pp. 12-13]): homogeneous degree-`n` depth-four
-circuits with `≥ n!` monomials and bottom multiplication fan-in `≥ t ≥ 1` satisfy
+/-- Strengthening of **Tavenas Theorem 3** ([Tavenas2015, §7 Thm. 3, pp. 12-13]): only the
+output needs total degree at most `n`. Higher-degree terms may cancel between gates.
+Depth-four circuits with `≥ n!` monomials and bottom multiplication fan-in `≥ t ≥ 1` satisfy
 `n! ≤ (D.numBottomProd + 1) ^ (n / t)` and `2 ^ ((t / 3) * log₂(n / 3)) ≤ D.size` (`4 ≤ n`). -/
 theorem size_lower_bound_of_bottomFanIn_ge [CommSemiring K] {m n t : ℕ}
     (D : HomogDepthFourCircuit K m) (hcard : n.factorial ≤ D.polynomial.support.card)
-    (hhom : D.IsHomogeneous n) (ht : 1 ≤ t)
+    (hdeg : D.polynomial.totalDegree ≤ n) (ht : 1 ≤ t)
     (hbot : ∀ j : Fin D.numBottomProd, t ≤ (D.bottomInputs j).length) :
     n.factorial ≤ (D.numBottomProd + 1) ^ (n / t) ∧
     (4 ≤ n → (2 : ℝ) ^ (((t : ℝ) / 3) * Real.logb 2 ((n : ℝ) / 3)) ≤ (D.size : ℝ)) := by
-  obtain ⟨degOf, hdeg, htop⟩ := hhom
-  have hsum_ge : ∀ L : List (Fin D.numBottomSum), (∀ q ∈ L, t ≤ degOf q) →
-      L.length * t ≤ (L.map degOf).sum := fun L => by
-    induction L with
-    | nil => exact fun _ => by simp
-    | cons q qs ih =>
-      intro h
-      simp only [List.length_cons, List.map_cons, List.sum_cons, Nat.add_mul, one_mul,
-        Nat.add_comm _ t]
-      exact Nat.add_le_add (h q List.mem_cons_self) (ih fun q' hq' => h q' (.tail q hq'))
   have h1 : n.factorial ≤ (D.numBottomProd + 1) ^ (n / t) := hcard.trans <|
-    card_support_depthFour_le D fun i hne => (Nat.le_div_iff_mul_le (by omega)).mpr <|
-      (hsum_ge _ fun q hq => by
-        obtain ⟨term, hterm⟩ := List.exists_mem_of_ne_nil _ (hne q hq)
-        exact (hbot term.2).trans_eq (hdeg q term hterm)).trans_eq (htop i)
+    card_support_depthFour_le D fun i e he hi => by
+      have hle : e.degree ≤ D.polynomial.totalDegree := MvPolynomial.le_totalDegree he
+      exact (Nat.le_div_iff_mul_le ht).mpr
+        ((length_mul_le_degree D hbot (D.topFactors i) hi).trans (hle.trans hdeg))
   refine ⟨h1, fun hn => ?_⟩
   rcases Nat.eq_zero_or_pos (n / t) with h0 | hpos
   · rw [h0, pow_zero] at h1
@@ -1300,7 +1315,8 @@ theorem size_lower_bound_of_bottomFanIn_ge [CommSemiring K] {m n t : ℕ}
 
 /-- **Tavenas Corollary 3** ([Tavenas2015, §7 Cor. 3, p. 14]): matching `2 ^ (Θ(√n * log n))`
 depth-four upper and lower bounds for the `n × n` generic determinant over any nontrivial
-commutative ring `K`. -/
+commutative ring `K`. The lower bound requires either small top products or large bottom products,
+without syntactic homogeneity in either case. -/
 theorem det_depthFour_tight (K : Type u) [CommRing K] [Nontrivial K] :
     (∃ C₁ : ℝ, 0 < C₁ ∧ ∀ n : ℕ, 1 ≤ n →
       ∃ D : HomogDepthFourCircuit K (n * n),
@@ -1311,8 +1327,7 @@ theorem det_depthFour_tight (K : Type u) [CommRing K] [Nontrivial K] :
       ∀ (D : HomogDepthFourCircuit K (n * n)),
         D.polynomial = (genericMatrix K n).det →
         ((D.topProdFanIn : ℝ) ≤ c * √(n : ℝ) ∨
-          (D.IsHomogeneous n ∧
-            ∀ j : Fin D.numBottomProd, c * √(n : ℝ) ≤ (D.bottomInputs j).length)) →
+          ∀ j : Fin D.numBottomProd, c * √(n : ℝ) ≤ (D.bottomInputs j).length) →
         (2 : ℝ) ^ (C₂ * √(n : ℝ) * Real.logb 2 ((n : ℝ) / 3)) ≤ (D.size : ℝ)) := by
   refine ⟨exists_homogDepthFourCircuit_det K, fun c hc => ?_⟩
   let C₂ : ℝ := min (1 / (3 * (c + 1))) (c / 6)
@@ -1323,7 +1338,7 @@ theorem det_depthFour_tight (K : Type u) [CommRing K] [Nontrivial K] :
   have hsqn : 2 ≤ √(n : ℝ) := by
     simpa [show (4 : ℝ) = 2 ^ 2 by norm_num] using Real.sqrt_le_sqrt hnr
   have hlog0 : 0 ≤ Real.logb 2 ((n : ℝ) / 3) := Real.logb_nonneg one_lt_two (by linarith)
-  rcases hbranch with htop | ⟨hhom, hbot⟩
+  rcases hbranch with htop | hbot
   · let v := max 1 D.topProdFanIn
     refine (Real.rpow_le_rpow_of_exponent_le (by norm_num) ?_).trans
       ((size_lower_bound_of_topProdFanIn_le D hcard (le_max_right _ _)).2 hn (le_max_left _ _))
@@ -1341,26 +1356,44 @@ theorem det_depthFour_tight (K : Type u) [CommRing K] [Nontrivial K] :
           rw [Real.mul_self_sqrt (Nat.cast_nonneg n)]
           exact mul_le_mul_of_nonneg_right h1 (Nat.cast_nonneg n)
       _ = (n : ℝ) := one_mul _
-  · have hC2 : C₂ ≤ c / 6 := min_le_right _ _
+  · have hdeg : D.polynomial.totalDegree ≤ n := by
+      rw [hpoly]
+      exact totalDegree_det_genericMatrix_le n
+    have hC2 : C₂ ≤ c / 6 := min_le_right _ _
     by_cases hct : 1 ≤ c * √(n : ℝ)
     · let t := Nat.ceil (c * √(n : ℝ))
       have ht1 : 1 ≤ t := Nat.one_le_iff_ne_zero.mpr (Nat.ceil_pos.mpr (by linarith)).ne'
       have ht_ge : c * √(n : ℝ) ≤ (t : ℝ) := Nat.le_ceil _
       exact (Real.rpow_le_rpow_of_exponent_le (by norm_num)
         (mul_le_mul_of_nonneg_right (by nlinarith : C₂ * √(n : ℝ) ≤ (t : ℝ) / 3) hlog0)).trans
-        ((size_lower_bound_of_bottomFanIn_ge D hcard hhom ht1 fun j =>
+        ((size_lower_bound_of_bottomFanIn_ge D hcard hdeg ht1 fun j =>
           Nat.ceil_le.mpr (hbot j)).2 hn)
     · have hcoeff : C₂ * √(n : ℝ) ≤ ((1 : ℕ) : ℝ) / 3 :=
         Nat.cast_one (R := ℝ) ▸ (by nlinarith : C₂ * √(n : ℝ) ≤ 1 / 3)
       exact (Real.rpow_le_rpow_of_exponent_le (by norm_num)
         (mul_le_mul_of_nonneg_right hcoeff hlog0)).trans
-        ((size_lower_bound_of_bottomFanIn_ge D hcard hhom le_rfl fun j => Nat.succ_le_of_lt (by
+        ((size_lower_bound_of_bottomFanIn_ge D hcard hdeg le_rfl fun j => Nat.succ_le_of_lt (by
           exact_mod_cast (lt_of_lt_of_le (by positivity) (hbot j) :
             (0 : ℝ) < (D.bottomInputs j).length))).2 hn)
 
 end LowerBounds
 
 /-! ### 5. Inline non-vacuity and boundary witnesses -/
+
+/-- At order four, even circuits with cancellations and mixed-degree sums need at least
+four bottom products if each reads at least two variables. -/
+private example (D : HomogDepthFourCircuit ℤ (4 * 4))
+    (hpoly : D.polynomial = (genericMatrix ℤ 4).det)
+    (hbot : ∀ j, 2 ≤ (D.bottomInputs j).length) : 4 ≤ D.numBottomProd := by
+  have hcard : Nat.factorial 4 ≤ D.polynomial.support.card :=
+    hpoly ▸ (card_support_det_genericMatrix (K := ℤ) 4).ge
+  have hdeg : D.polynomial.totalDegree ≤ 4 := by
+    rw [hpoly]
+    exact totalDegree_det_genericMatrix_le 4
+  have h := (size_lower_bound_of_bottomFanIn_ge D hcard hdeg (by decide : 1 ≤ 2) hbot).1
+  by_contra! hsmall
+  exact (by decide : ¬ Nat.factorial 4 ≤ 4 ^ (4 / 2)) (h.trans
+    (Nat.pow_le_pow_left (by omega : D.numBottomProd + 1 ≤ 4) _))
 
 /-- Non-vacuity witness for `2 × 2` generic permanent over `ℤ` (`toSPCircuit`, `toSPFormula`,
 `HasBottomProdFanInLe`, `formalDegree`, and Lemma 6's factorial bound). -/
