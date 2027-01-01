@@ -9,15 +9,17 @@ Springer, 1997 (`RozenbergSalomaa1997`). Page locators below use the printed num
 - [Volume II, Linear Modeling: Background and Application](https://link.springer.com/book/10.1007/978-3-662-07675-0) ([scan](https://faculty.sist.shanghaitech.edu.cn/faculty/songfu/course/spring2018/CS131/Handbook-Formal-languages/2.pdf), SHA-256 `cf68ad2a00723dffa55e8b7d2751b98070aadc240e6a49ae2f91bd49d40242bd`).
 - [Volume III, Beyond Words](https://link.springer.com/book/10.1007/978-3-642-59126-6) ([scan](https://faculty.sist.shanghaitech.edu.cn/faculty/songfu/course/spring2018/CS131/Handbook-Formal-languages/3.pdf), SHA-256 `fdcae6e1b4dca4350dd03f02290f678899c84de4428fa8851eb9248f8597f4fa`).
 
-**Scope.** This audit tracks a selected sample of reusable statements across the three volumes.
-The item rows below are authoritative; no second disposition tally is maintained. Because this is
-a selected sample rather than a full numbered-item audit, it stays outside the cross-book
-`Books` scorecard denominators. Chapters audited item by item are in
-[rozenberg-salomaa-1997-audited-chapters.md](rozenberg-salomaa-1997-audited-chapters.md), which
-the `Books` scorecard does count; Chapters I.2 and I.8 are there (Chapter I.8, *Codes*, in
-[its own section](rozenberg-salomaa-1997-audited-chapters.md#chapter-8-i8-codes)). Consecutive
-chapter numbers (I: 1–12, II: 13–23, III: 24–33) are listed alongside the original volume and
-chapter in each heading. See also the companion section map for Chapter II.9 in
+**Scope.** This audit tracks a selected sample of reusable statements across the three volumes. The
+item rows below are authoritative; no second disposition tally is maintained. Because this is a
+selected sample rather than a full numbered-item audit, it stays outside the cross-book `Books`
+scorecard denominators. Chapters audited item by item are in
+[rozenberg-salomaa-1997-audited-chapters.md](rozenberg-salomaa-1997-audited-chapters.md), which the
+`Books` scorecard does count; Chapters I.2, I.6 and I.8 are there (Chapter I.6, *Combinatorics of
+Words*, and Chapter I.8, *Codes*, in their own sections:
+[I.6](rozenberg-salomaa-1997-audited-chapters.md#chapter-6-i6-combinatorics-of-words),
+[I.8](rozenberg-salomaa-1997-audited-chapters.md#chapter-8-i8-codes)). Consecutive chapter numbers
+(I: 1–12, II: 13–23, III: 24–33) are listed alongside the original volume and chapter in each
+heading. See also the companion section map for Chapter II.9 in
 [handbook-2-9-automata-for-matching-patterns.md](handbook-2-9-automata-for-matching-patterns.md) and
 the [Handbook project issue](https://github.com/cslib-community/cslib-frontier/issues/9974), which
 tracks all 33 chapters and remaining targets.
