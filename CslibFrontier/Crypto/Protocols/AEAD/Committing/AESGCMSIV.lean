@@ -29,7 +29,7 @@ reductions live in `AESGCMSIVHybrid.lean` (keeping this specification module fre
 `NonceBased.MRAE` / `MultiTapeTM` dependency tree), and fixed-parameter strict oracle-PPT efficiency
 witnesses live in `AESGCMSIVEfficiency.lean`.
 
-## Specification (RFC 8452 Sections 3–4)
+## Specification (RFC 8452 Sections 3–6)
 
 1. **Per-nonce key derivation (`gcmSivDeriveBlock`, `gcmSivDeriveKeys128`,
    `gcmSivDeriveKeys256`):** Encrypts `le32(i) ‖ nonce` (`i ∈ {0..3}` for AES-128, `i ∈ {0..5}` for
@@ -43,7 +43,9 @@ witnesses live in `AESGCMSIVEfficiency.lean`.
 4. **Canonical `NonceCipher` instantiations:** `gcmSivSingleKeyCipher`, `gcmSivCipher128`,
    `gcmSivCipher256`, `aes128GcmSivCipher`, and `aes256GcmSivCipher` (wired directly to
    `Cslib.Crypto.AES.aes128Encrypt` and `Cslib.Crypto.AES.aes256Encrypt`), proved `Correct` and
-   `Tidy`.
+   `Tidy`. These total operations accept arbitrary byte lengths for use in proofs.
+5. **Checked operations:** `gcmSivSeal?` and `gcmSivOpen?` enforce the RFC 8452 length limits
+   before calling the AES-128 or AES-256 cipher. The ciphertext record includes a fixed-size tag.
 
 ## Security Reductions and Defensive Boundary Witnesses
 
@@ -78,7 +80,7 @@ witnesses live in `AESGCMSIVEfficiency.lean`.
   `Cslib.Crypto.Protocols.AEAD.Committing.gcmSivCipher256`,
   `Cslib.Crypto.Protocols.AEAD.Committing.aes128GcmSivCipher`,
   `Cslib.Crypto.Protocols.AEAD.Committing.aes256GcmSivCipher`: canonical RFC 8452 AES-GCM-SIV
-  ciphers.
+  ciphers. Use `gcmSivSeal?` and `gcmSivOpen?` with these ciphers to enforce `GCMSIVValidLengths`.
 * `Cslib.Crypto.Protocols.AEAD.Committing.gcmSivKdf128ToBlockCipher`,
   `Cslib.Crypto.Protocols.AEAD.Committing.gcmSivKdf256ToBlockCipher`: explicit stateless per-nonce
   KDF PRP-to-PRF reductions.
@@ -429,6 +431,94 @@ theorem correct_aes256GcmSivCipher : aes256GcmSivCipher.Correct :=
 /-- `aes256GcmSivCipher` is tidy. -/
 theorem tidy_aes256GcmSivCipher : aes256GcmSivCipher.Tidy :=
   tidy_derivedKeyCipher (tidy_gcmSivSingleKeyCipher AES.aes256Encrypt)
+
+/-! #### Checked AES-GCM-SIV operations (RFC 8452 Sections 4–6) -/
+
+/-- RFC 8452 Section 6 allows up to `2^36` bytes of associated data and the same number of
+plaintext or ciphertext body bytes, excluding the 16-byte tag. Both key sizes share the limits. -/
+@[expose]
+def GCMSIVValidLengths (aad body : List Byte) : Prop :=
+  aad.length ≤ 2 ^ 36 ∧ body.length ≤ 2 ^ 36
+
+instance (aad body : List Byte) : Decidable (GCMSIVValidLengths aad body) := by
+  unfold GCMSIVValidLengths
+  infer_instance
+
+/-- The typed tag makes the body check equivalent to RFC 8452 Section 5's wire length check. -/
+theorem gcmSivValidLengths_iff_toBytes (aad : List Byte) (sealed : GCMSIVCiphertext) :
+    GCMSIVValidLengths aad sealed.ciphertext ↔
+      aad.length ≤ 2 ^ 36 ∧ 16 ≤ sealed.toBytes.length ∧ sealed.toBytes.length ≤ 2 ^ 36 + 16 := by
+  simp only [GCMSIVValidLengths, GCMSIVCiphertext.toBytes, List.length_append,
+    FixedBytes.length_toList]
+  omega
+
+section Checked
+
+variable {K : Type}
+  (cipher : NonceCipher K (List Byte) (List Byte) GCMSIVCiphertext (FixedBytes 12))
+  (key : K) (nonce : FixedBytes 12) (aad : List Byte)
+
+/-- Seal with `aes128GcmSivCipher` or `aes256GcmSivCipher` after checking the RFC 8452 Section 4
+input lengths. -/
+@[expose]
+def gcmSivSeal? (pt : List Byte) : Option GCMSIVCiphertext :=
+  if GCMSIVValidLengths aad pt then some (cipher.encrypt key pt aad nonce) else none
+
+/-- Open with `aes128GcmSivCipher` or `aes256GcmSivCipher` after checking the RFC 8452 Section 5
+input lengths. The cipher still verifies the tag on every admitted input. -/
+@[expose]
+def gcmSivOpen? (sealed : GCMSIVCiphertext) : Option (List Byte) :=
+  if GCMSIVValidLengths aad sealed.ciphertext then cipher.decrypt key sealed aad nonce else none
+
+/-- Checked sealing returns exactly the ordinary encryption on the admitted domain. -/
+theorem gcmSivSeal?_eq_some_iff (pt : List Byte) (sealed : GCMSIVCiphertext) :
+    gcmSivSeal? cipher key nonce aad pt = some sealed ↔
+      GCMSIVValidLengths aad pt ∧ cipher.encrypt key pt aad nonce = sealed := by
+  simp [gcmSivSeal?]
+
+/-- Checked sealing rejects exactly the out-of-range lengths. -/
+theorem gcmSivSeal?_eq_none_iff (pt : List Byte) :
+    gcmSivSeal? cipher key nonce aad pt = none ↔ ¬ GCMSIVValidLengths aad pt := by
+  simp [gcmSivSeal?]
+
+/-- Checked opening accepts exactly the in-range ciphertexts authenticated by the cipher. -/
+theorem gcmSivOpen?_eq_some_iff (sealed : GCMSIVCiphertext) (pt : List Byte) :
+    gcmSivOpen? cipher key nonce aad sealed = some pt ↔
+      GCMSIVValidLengths aad sealed.ciphertext ∧ cipher.decrypt key sealed aad nonce = some pt := by
+  by_cases h : GCMSIVValidLengths aad sealed.ciphertext <;> simp [gcmSivOpen?, h]
+
+/-- Checked opening rejects invalid lengths or a failed authentication check. -/
+theorem gcmSivOpen?_eq_none_iff (sealed : GCMSIVCiphertext) :
+    gcmSivOpen? cipher key nonce aad sealed = none ↔
+      ¬ GCMSIVValidLengths aad sealed.ciphertext ∨ cipher.decrypt key sealed aad nonce = none := by
+  by_cases h : GCMSIVValidLengths aad sealed.ciphertext <;> simp [gcmSivOpen?, h]
+
+end Checked
+
+private theorem gcmSivOpen?_seal? {K KEnc : Type} (E : KEnc → FixedBytes 16 → FixedBytes 16)
+    (kdf : K → FixedBytes 12 → FixedBytes 16 × KEnc) (key : K) (nonce : FixedBytes 12)
+    {aad pt : List Byte} (h : GCMSIVValidLengths aad pt) :
+    let cipher := derivedKeyCipher kdf (gcmSivSingleKeyCipher E)
+    (gcmSivSeal? cipher key nonce aad pt).bind (gcmSivOpen? cipher key nonce aad) = some pt := by
+  dsimp only
+  rw [gcmSivSeal?, ite_eq_left h, Option.bind_some, gcmSivOpen?, ite_eq_left]
+  · exact correct_derivedKeyCipher (kdf := kdf) (correct_gcmSivSingleKeyCipher E) key pt aad nonce
+  · simpa only [GCMSIVValidLengths, derivedKeyCipher, gcmSivSingleKeyCipher,
+      length_gcmSivCtrEncrypt] using h
+
+/-- Checked AES-128-GCM-SIV round trip on the RFC 8452 domain. -/
+theorem aes128GcmSivOpen?_seal? (key : FixedBytes 16) (nonce : FixedBytes 12)
+    {aad pt : List Byte} (h : GCMSIVValidLengths aad pt) :
+    (gcmSivSeal? aes128GcmSivCipher key nonce aad pt).bind
+      (gcmSivOpen? aes128GcmSivCipher key nonce aad) = some pt :=
+  gcmSivOpen?_seal? AES.aes128Encrypt (gcmSivDeriveKeys128 AES.aes128Encrypt) key nonce h
+
+/-- Checked AES-256-GCM-SIV round trip on the RFC 8452 domain. -/
+theorem aes256GcmSivOpen?_seal? (key : FixedBytes 32) (nonce : FixedBytes 12)
+    {aad pt : List Byte} (h : GCMSIVValidLengths aad pt) :
+    (gcmSivSeal? aes256GcmSivCipher key nonce aad pt).bind
+      (gcmSivOpen? aes256GcmSivCipher key nonce aad) = some pt :=
+  gcmSivOpen?_seal? AES.aes256Encrypt (gcmSivDeriveKeys256 AES.aes256Encrypt) key nonce h
 
 end Spec
 

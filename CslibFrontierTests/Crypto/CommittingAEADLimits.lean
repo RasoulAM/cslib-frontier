@@ -24,7 +24,8 @@ This test module checks the deliverables of `CslibFrontier.Crypto.Protocols.AEAD
 1. **Official RFC 8452 kernel-checked vectors (`decide +kernel`):**
    - Appendix A `POLYVAL` test vector (`rfc8452_appA_polyval`),
    - Appendix C.1 `AEAD_AES_128_GCM_SIV` vectors (empty PT/AAD and 8-byte PT, including
-     round-trip decryption and 1-bit tag tamper rejection directly via `aes128GcmSivCipher`).
+     checked sealing, opening and 1-bit tag tamper rejection), with symbolic length boundaries
+     for both key sizes.
 2. **Concrete `DNDK-GCM` & framing kernel checks:**
    - Distinct nonces derive distinct 256-bit data keys and distinct 256-bit (32-byte)
      key-commitment values under `dndkAes256Derive` (using FIPS 197 `AES.aes256Encrypt`),
@@ -125,23 +126,42 @@ theorem rfc8452_c1_v1_encrypt :
 /-- Kernel-checked RFC 8452 Appendix C.1 Vector 1 decryption and 1-bit tag tamper rejection. -/
 theorem rfc8452_c1_v1_decrypt_and_tamper :
     let sealed := aes128GcmSivCipher.encrypt rfc8452_c1_key [] [] rfc8452_c1_nonce
-    aes128GcmSivCipher.decrypt rfc8452_c1_key sealed [] rfc8452_c1_nonce = some [] ∧
-      aes128GcmSivCipher.decrypt rfc8452_c1_key
-        ⟨sealed.ciphertext, flipFirstFixedByte sealed.tag⟩ [] rfc8452_c1_nonce = none := by
+    gcmSivOpen? aes128GcmSivCipher rfc8452_c1_key rfc8452_c1_nonce [] sealed = some [] ∧
+      gcmSivOpen? aes128GcmSivCipher rfc8452_c1_key rfc8452_c1_nonce []
+        ⟨sealed.ciphertext, flipFirstFixedByte sealed.tag⟩ = none := by
   decide +kernel
 
 /-- Kernel-checked RFC 8452 Appendix C.1 `AEAD_AES_128_GCM_SIV` Vector 2 (8-byte plaintext). -/
 theorem rfc8452_c1_v2_encrypt :
-    (aes128GcmSivCipher.encrypt rfc8452_c1_key rfc8452_c1_v2_pt [] rfc8452_c1_nonce).toBytes =
-      rfc8452_c1_v2_expected := by
+    (gcmSivSeal? aes128GcmSivCipher rfc8452_c1_key rfc8452_c1_nonce [] rfc8452_c1_v2_pt).map
+      GCMSIVCiphertext.toBytes = some rfc8452_c1_v2_expected := by
   decide +kernel
 
 /-- Kernel-checked RFC 8452 Appendix C.1 Vector 2 decryption round-trip. -/
 theorem rfc8452_c1_v2_decrypt :
-    let sealed := aes128GcmSivCipher.encrypt rfc8452_c1_key rfc8452_c1_v2_pt [] rfc8452_c1_nonce
-    aes128GcmSivCipher.decrypt rfc8452_c1_key sealed [] rfc8452_c1_nonce =
-      some rfc8452_c1_v2_pt := by
+    (gcmSivSeal? aes128GcmSivCipher rfc8452_c1_key rfc8452_c1_nonce [] rfc8452_c1_v2_pt).bind
+      (gcmSivOpen? aes128GcmSivCipher rfc8452_c1_key rfc8452_c1_nonce []) =
+        some rfc8452_c1_v2_pt := by
   decide +kernel
+
+/-- Both key sizes admit the maximum associated data and payload lengths simultaneously. -/
+private example (xs : List Byte) (h : xs.length = 2 ^ 36)
+    (k : FixedBytes 16) (k' : FixedBytes 32) (n : FixedBytes 12) :
+    (gcmSivSeal? aes128GcmSivCipher k n xs xs).bind (gcmSivOpen? aes128GcmSivCipher k n xs) =
+      some xs ∧
+    (gcmSivSeal? aes256GcmSivCipher k' n xs xs).bind (gcmSivOpen? aes256GcmSivCipher k' n xs) =
+      some xs := by
+  have hv : GCMSIVValidLengths xs xs := by simp [GCMSIVValidLengths, h]
+  exact ⟨aes128GcmSivOpen?_seal? k n hv, aes256GcmSivOpen?_seal? k' n hv⟩
+
+/-- One extra byte of associated data or body is rejected before encryption or decryption. -/
+private example (xs : List Byte) (h : xs.length = 2 ^ 36) (tag : FixedBytes 16)
+    (k : FixedBytes 16) (k' : FixedBytes 32) (n : FixedBytes 12) :
+    gcmSivSeal? aes128GcmSivCipher k n (0 :: xs) xs = none ∧
+    gcmSivSeal? aes256GcmSivCipher k' n xs (0 :: xs) = none ∧
+    gcmSivOpen? aes256GcmSivCipher k' n (0 :: xs) ⟨xs, tag⟩ = none ∧
+    gcmSivOpen? aes128GcmSivCipher k n xs ⟨0 :: xs, tag⟩ = none := by
+  simp [gcmSivSeal?_eq_none_iff, gcmSivOpen?_eq_none_iff, GCMSIVValidLengths, h]
 
 /-! ### 2. Concrete `DNDK-GCM` and `POLYVAL` framing kernel checks -/
 

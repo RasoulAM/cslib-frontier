@@ -273,6 +273,17 @@ theorem rfc8452_c1_v3_pt32_aad1 :
   rw [htag, hct, hpt, htag]
   exact ⟨rfl, by decide, by decide, by simp only [↓reduceIte]⟩
 
+/-- The checked AES-128 API seals to and opens the Appendix C.1 multi-block vector. -/
+private example :
+    gcmSivSeal? aes128GcmSivCipher c1_key rfc8452_nonce vec_aad1 vec_pt32 =
+      some ⟨c1_v3_ct, ofBytes c1_v3_tag⟩ ∧
+    gcmSivOpen? aes128GcmSivCipher c1_key rfc8452_nonce vec_aad1 ⟨c1_v3_ct, ofBytes c1_v3_tag⟩ =
+      some vec_pt32 := by
+  obtain ⟨hct, htag, _, hopen⟩ := rfc8452_c1_v3_pt32_aad1
+  rw [gcmSivSeal?_eq_some_iff, gcmSivOpen?_eq_some_iff]
+  exact ⟨⟨by decide, GCMSIVCiphertext.ext hct (fixedBytes_eq_ofBytes_of_toList_eq htag)⟩,
+    by decide, hopen⟩
+
 /-- RFC 8452 Appendix C.1 negative tamper checks: a 1-bit ciphertext flip (Vector 2), 1-byte AAD
 insertion (`[]` → `[0x01]`, Vector 1), or 1-bit nonce flip (Vector 1) causes
 `aes128GcmSivCipher.decrypt` to reject with `none`. (1-bit tag tamper on Vector 1 is covered in
@@ -449,6 +460,17 @@ theorem rfc8452_c2_v3_pt32_aad1 :
   dsimp only
   rw [htag, hct, hpt, htag]
   exact ⟨rfl, by decide, by decide, by simp only [↓reduceIte]⟩
+
+/-- The checked AES-256 API seals to and opens the Appendix C.2 multi-block vector. -/
+private example :
+    gcmSivSeal? aes256GcmSivCipher c2_key rfc8452_nonce vec_aad1 vec_pt32 =
+      some ⟨c2_v3_ct, ofBytes c2_v3_tag⟩ ∧
+    gcmSivOpen? aes256GcmSivCipher c2_key rfc8452_nonce vec_aad1 ⟨c2_v3_ct, ofBytes c2_v3_tag⟩ =
+      some vec_pt32 := by
+  obtain ⟨hct, htag, _, hopen⟩ := rfc8452_c2_v3_pt32_aad1
+  rw [gcmSivSeal?_eq_some_iff, gcmSivOpen?_eq_some_iff]
+  exact ⟨⟨by decide, GCMSIVCiphertext.ext hct (fixedBytes_eq_ofBytes_of_toList_eq htag)⟩,
+    by decide, hopen⟩
 
 /-- RFC 8452 Appendix C.2 negative tamper checks: a 1-bit ciphertext flip (Vector 2), 1-bit tag
 flip (Vector 1), 1-byte AAD insertion (`[]` → `[0x01]`, Vector 1), or 1-bit nonce flip (Vector 1)
