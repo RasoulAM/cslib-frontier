@@ -44,7 +44,9 @@ The **bump bucket** is a third origin and a second publisher, and belongs to the
 ([`scripts/cache/README.md`](../../scripts/cache/README.md#the-bumpnext-bucket)). Manual Lean CI
 runs on `bump/next` publish to it under the `bump-cache-writer` identity, and pin-changing
 same-repo PRs into `main`, their merge-group builds, and the first builds of `main` on new pins
-read it. An output that a `main` build reused is then saved in `main`'s
+read it. When a bucket lookup misses, those same jobs can also import the verified
+`bump-publication-…` artifact directly from the successful `bump/next` dispatch. Closing the
+bucket alone therefore does not stop reuse. An output that a `main` build reused is then saved in `main`'s
 `.lake/build` snapshot, handed to later merge groups and published to **both MIT and the main
 GCS bucket** as an output of `main`. So a compromise of anything that feeds the bump bucket is
 a compromise of the main origins from the first `main` run that read it: the `bump/next` branch

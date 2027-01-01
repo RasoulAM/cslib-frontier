@@ -364,7 +364,7 @@ jobs:
       snapshot-key: ${{ steps.save-build.outcome == 'success' && steps.lake-cache.outputs.cache-primary-key || '' }}
     permissions:
       contents: read
-      # Each consumer reads only successful main merge-group build artifacts.
+      # Only validated merge-group handoffs and successful main or bump publications.
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -704,6 +704,22 @@ jobs:
         run: |
           echo "::error title=Unconfirmed cache process shutdown::The bump-cache download may still be running; rerun the job."
           exit 125
+      # Only the gated step above can signal this miss. Keep GitHub credentials out of
+      # the network cache reader. As with the main publication, exit 125 stops the job.
+      - name: Recover a missed bump cache from the verified Actions publication
+        id: bump-publication
+        if: >-
+          steps.bump-cache.outcome == 'success' && steps.bump-cache.outputs.bump-miss == 'true' &&
+          steps.remote-cache.outputs.restored != 'true' && steps.pr-publication.outputs.restored != 'true' &&
+          steps.lake-volume.outputs.hit != 'true' && steps.packages-cache.outputs.cache-hit != 'true' &&
+          vars.DISABLE_BUILD_HANDOFF != 'true' && vars.DISABLE_BUILD_HANDOFF != '1' &&
+          (github.event_name != 'pull_request' ||
+            (vars.DISABLE_PR_BUILD_HANDOFF != 'true' && vars.DISABLE_PR_BUILD_HANDOFF != '1'))
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python3 -B scripts/cache_handoff.py restore --bump-publication
       # Preserve the main-targeting bump path on package misses. Upper layers can still
       # carry pre-bump pins and miss *both* caches (#17412, #17413).
       - name: Fail fast on total PR cache miss
@@ -1133,6 +1149,7 @@ jobs:
           always() && steps.mathlib-cache.outcome != 'failure' &&
           steps.ancestor-handoff.outputs.exit-status != '125' &&
           steps.remote-cache.outputs.exit-status != '125' && steps.bump-cache.outputs.exit-status != '125' &&
+          steps.bump-publication.outcome != 'failure' &&
           steps.lake-volume.outputs.attached == 'true'
         continue-on-error: true
         run: python3 -B scripts/ci/lake_volume.py detach
@@ -1141,6 +1158,7 @@ jobs:
           !cancelled() && steps.mathlib-cache.outcome != 'failure' &&
           steps.ancestor-handoff.outputs.exit-status != '125' &&
           steps.remote-cache.outputs.exit-status != '125' && steps.bump-cache.outputs.exit-status != '125' &&
+          steps.bump-publication.outcome != 'failure' &&
           steps.disk-sample.outcome == 'success'
         continue-on-error: true
         run: python3 -B scripts/ci/runner_disk.py report

@@ -310,13 +310,15 @@ class MirrorTests(MirrorFixture):
 
     def test_only_a_missed_pr_top_up_signals_the_publication_fallback(self):
         output = self.root / "outputs"
-        for path, missing, base_first in (("/primary", True, "true"), ("/miss", False, "true"),
+        for path, missing, base_first in (("/primary", True, "true"), ("/primary", True, "false"),
+                                          ("/miss", False, "true"),
                                           ("/miss", True, "false"), ("/miss", True, "true")):
             output.write_text("")
             self.fetch(path, missing=missing, GITHUB_OUTPUT=str(output),
                        COMPLEXITYLIB_CACHE_BASE_FIRST=base_first)
             signal = missing and base_first == "true" and path == "/miss"
-            self.assertEqual(output.read_text(), "miss=true\n" if signal else "")
+            self.assertEqual(output.read_text(), "restored=true\n" if path == "/primary" else
+                             "miss=true\n" if signal else "")
 
         with patch.object(sys, "argv", ["restore.py", "--missing"]), \
                 patch.dict(os.environ, COMPLEXITYLIB_CACHE_BASE_FIRST="true",
@@ -889,6 +891,24 @@ class OtherBranchTests(MirrorFixture):
         self.assertEqual([p.name for p in self.artifacts.iterdir()], ["0000000000000001.art"])
         self.assertTrue(self.requests)
 
+    def test_bump_publication_only_after_an_eligible_miss(self):
+        _, head = self.branches(main_mathlib="a" * 40)
+        old = self.git("rev-parse", "HEAD")
+        output = self.root / "step-output"
+
+        def lookup(suffix, **options):
+            output.write_text("")
+            self.from_branch(suffix, GITHUB_OUTPUT=str(output), **options)
+            return output.read_text()
+
+        self.assertEqual(lookup("/forbidden"), "")  # different pins
+        new = self.commit_pins("b" * 40, "new pins", 1_700_004_000)
+        self.assertEqual(lookup("/forbidden", require_pin_change=new), "")
+        self.assertEqual(lookup("/forbidden", DISABLE_CACHE_RESTORE="1"), "")
+        self.assertEqual(lookup("/forbidden", require_pin_change=old), "bump-miss=true\n")
+        self.revision_mappings = {head: self.MAPPING}
+        self.assertEqual(lookup("/by-rev", require_pin_change=old), "")
+
     def test_require_pin_change_fails_closed_on_missing_base_and_diff_error(self):
         _, head = self.branches(branch_mathlib="b" * 40, main_mathlib="a" * 40)
         old_base = self.git("rev-parse", "HEAD")
@@ -1017,6 +1037,11 @@ class OtherBranchTests(MirrorFixture):
                                             explicit=[self.base + "/by-rev"]))
             self.assertEqual(restore.branch_revisions(self.root, "bump/next"), [head, older])
             self.assertTrue((self.artifacts / "0000000000000001.art").exists())
+            output = self.root / "job-output"
+            self.assertFalse(restore.restore(self.root, dict(env, GITHUB_OUTPUT=str(output)),
+                                             missing=True, branch="bump/next",
+                                             explicit=[self.base + "/forbidden"]))
+            self.assertEqual(output.read_text(), "bump-miss=true\n")
             for record, changes in (
                     (pr, {"merged_at": None}), (pr, {"merge_commit_sha": older}),
                     (pr["base"], {"ref": "other"}), (pr["head"], {"ref": "another"}),

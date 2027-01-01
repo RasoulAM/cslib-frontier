@@ -595,6 +595,11 @@ def restore(root, env, missing=False, explicit=None, branch=None, require_pin_ch
             return False
         if retry is None and status in (TRANSIENT_LOOKUP, 124):
             retry = index, origin
+    # Signal only after a successful branch fetch and an actual miss. A skipped pin
+    # check, no compatible candidate, or an unsafe shutdown never gets here.
+    if branch == "bump/next" and missing and env.get("GITHUB_OUTPUT"):
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("bump-miss=true", file=output)
     # One more chance before a multi-hour cold build (#13289). Keep the normal fallbacks
     # first, never retry a clean miss, and leave partial Lake downloads in place.
     if (retry and missing and not branch and explicit is None
@@ -651,11 +656,12 @@ def main():
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"note: cache restoration unavailable: {error}", file=sys.stderr)
         restored = False
-    if (not restored and args.missing and not args.from_branch
-            and os.environ.get("COMPLEXITYLIB_CACHE_BASE_FIRST") == "true"
-            and os.environ.get("GITHUB_OUTPUT")):
+    if args.missing and not args.from_branch and os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            print("miss=true", file=output)
+            if restored:
+                print("restored=true", file=output)
+            elif os.environ.get("COMPLEXITYLIB_CACHE_BASE_FIRST") == "true":
+                print("miss=true", file=output)
     return 0
 
 
