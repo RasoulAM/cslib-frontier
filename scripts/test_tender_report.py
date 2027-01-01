@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gh_records as gr  # noqa: E402
 import tender_report as tr  # noqa: E402
-from test_gh_records import OLD, REPO, T0, fake_github, permission, stamp  # noqa: E402
+from test_gh_records import OLD, REPO, T0, Page, fake_github, permission, stamp  # noqa: E402
 
 NOW = T0 + timedelta(hours=24)
 MAIN_REF = f"repos/{REPO}/git/ref/heads/main"
@@ -425,6 +425,105 @@ class ActionTests(unittest.TestCase):
         self.assertTrue(status[2]["changed"])
         self.assertNotIn("ci", status[3])
         self.assertNotIn(41, status)
+
+
+class ForkCITests(unittest.TestCase):
+    def setUp(self):
+        self.pull = pr(1)
+        self.pull["head"]["repo"] = {"id": 11, "full_name": "fork/r", "fork": True}
+        self.commit = {"oid": sha(1), "committedDate": stamp(-50), "statusCheckRollup": None,
+                       "checkSuites": {"nodes": [{"conclusion": "ACTION_REQUIRED"}]}}
+        self.node = {"id": "N1", "state": "OPEN", "isDraft": False, "baseRefName": "main",
+                     "headRefOid": sha(1), "mergeable": "MERGEABLE", "mergeQueueEntry": None,
+                     "commits": {"nodes": [{"commit": self.commit}]}}
+        self.endpoint = (f"repos/{REPO}/actions/workflows/lean_action_ci.yml/runs"
+                         f"?event=pull_request&head_sha={sha(1)}&per_page=100")
+        self.run_data = {"event": "pull_request", "head_sha": sha(1), "head_branch": "feat/1",
+                         "head_repository": {"id": 11}, "pull_requests": [],
+                         "created_at": stamp(-47),
+                         "run_number": 1, "status": "completed", "conclusion": "action_required",
+                         "html_url": "https://github.com/o/r/actions/runs/99"}
+
+    def report(self, events=(), *, other=None, extra=None):
+        pulls = [self.pull] + ([other] if other else [])
+        gh = fake_github(routes(pulls, {1: list(events)}, checks={1: runs(None, "queued")},
+                                mergeable={1: {"mergeable": True}}, extra={
+                                    "graphql": {"data": {"nodes": [self.node]}},
+                                    self.endpoint: {"workflow_runs": [self.run_data]},
+                                    **(extra or {})}))
+        result = tr.build_report(gh, NOW, [1], actions=True)
+        self.calls = [endpoint for _, endpoint, _ in gh._run.calls]
+        return result
+
+    def test_jobless_fork_run_routes_inspection_without_changing_readiness(self):
+        report = self.report([approve(1)])
+        row, = report["actions"]
+        self.assertEqual((row["action"], row["owner"], row["ci"]),
+                         ("Inspect fork CI", "maintainer", "unknown"))
+        self.assertEqual(row["fork_ci_url"], self.run_data["html_url"])
+        self.assertIn(row["fork_ci_url"], tr.render_actions(report))
+        self.assertEqual(report["ready"], [])
+        self.assertEqual(report["blocked"][0]["reasons"], ["required checks pending"])
+        self.assertEqual(self.calls.count(self.endpoint), 1)
+
+    def test_fork_run_does_not_displace_review(self):
+        for body, action in [
+                (f"CLAIM review head={sha(1)} by=r until=2026-11-21T12:20Z", "Await verdict"),
+                (f"**REQUEST_CHANGES** at {sha(1)} by rev", "Answer review"),
+                ("HOLD owner=r until=2026-11-21T13:00Z reason=verify", "Check hold or stack")]:
+            with self.subTest(action):
+                row, = self.report([comment(body, 23.75)])["actions"]
+                self.assertEqual(row["action"], action)
+                self.assertIn("fork_ci_url", row)
+                self.assertIn("action_required", row["flags"][-1])
+
+    def test_skip_same_repository_and_successful_heads(self):
+        self.commit["statusCheckRollup"] = {"contexts": {
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [{"name": "ci-checks", "status": "COMPLETED", "conclusion": "SUCCESS",
+                       "checkSuite": {"app": {"databaseId": 15368}}}]}}
+        self.assertEqual(self.report()["actions"][0]["action"], "Review")
+        self.assertNotIn(self.endpoint, self.calls)
+        self.commit["statusCheckRollup"]["contexts"]["nodes"] = []
+        row, = self.report()["actions"]
+        self.assertEqual((row["ci"], row["action"]), ("pending", "Inspect fork CI"))
+        self.pull["head"] = pr(1)["head"]
+        self.assertNotIn("fork_ci_url", self.report()["actions"][0])
+        self.assertNotIn(self.endpoint, self.calls)
+
+    def test_unrelated_or_superseded_workflows_are_ignored(self):
+        for change in ({"event": "push"}, {"head_sha": OLD}, {"head_branch": "other"},
+                       {"head_repository": {"id": 12}}, {"head_repository": None},
+                       {"created_at": stamp(-49)}, {"pull_requests": [{"number": 2}]},
+                       {"conclusion": "success"}):
+            with self.subTest(change):
+                row, = self.report(extra={self.endpoint: {
+                    "workflow_runs": [self.run_data | change]}})["actions"]
+                self.assertNotIn("fork_ci_url", row)
+        newer = self.run_data | {"run_number": 2, "status": "in_progress", "conclusion": None}
+        row, = self.report(extra={self.endpoint: Page({"workflow_runs": [self.run_data]}, "next"),
+                                  "next": {"workflow_runs": [newer]}})["actions"]
+        self.assertNotIn("fork_ci_url", row)
+
+    def test_skip_ambiguous_moved_or_ordinary_heads(self):
+        other = pr(2, base="other")
+        other["head"] = self.pull["head"]
+        self.assertNotIn("fork_ci_url", self.report(other=other)["actions"][0])
+        self.assertNotIn(self.endpoint, self.calls)
+        self.node["headRefOid"] = OLD
+        self.assertEqual(self.report()["actions"][0]["action"], "Refresh PR")
+        self.assertNotIn(self.endpoint, self.calls)
+        self.node["headRefOid"] = sha(1)
+        self.commit["checkSuites"] = {"nodes": [{"conclusion": None}]}
+        self.assertEqual(self.report()["actions"][0]["action"], "Recheck CI and base")
+        self.assertNotIn(self.endpoint, self.calls)
+
+    def test_workflow_lookup_failure_keeps_advisory_report(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            row, = self.report(extra={self.endpoint: gr.GitHubError("unavailable")})["actions"]
+        self.assertIn("fork CI unavailable", err.getvalue())
+        self.assertEqual(row["action"], "Recheck CI and base")
+        self.assertNotIn("fork_ci_url", row)
 
 
 class ReviewIntakeTests(unittest.TestCase):

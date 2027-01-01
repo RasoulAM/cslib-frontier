@@ -299,6 +299,17 @@ Check the live timeline for releases and allowlisted App verdicts before assigni
 review. The tender can omit bot records that the queue helper counts.
 Omit `--actions` for the detailed report.
 
+**Inspect fork CI.** A fork can have no check results while a workflow waits for permission
+to start. Look for a link in the CI column (`fork_ci_url` in JSON), even when a review or
+hold takes priority. A maintainer with write access should recheck the current head and the
+linked run, inspect the diff including any workflow changes, and decide whether it is safe to
+[run the workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks).
+Review approval and permission to run CI are separate decisions. The report never grants either.
+
+The report looks for `ACTION_REQUIRED` among the first ten check suites, then checks the
+latest Lean PR run on that fork, branch and commit. A shared branch, missing data or a
+failed lookup can leave the link blank. Check GitHub directly if CI remains unexplained.
+
 **Cover a contributor support shift.** Volunteer for a UTC date or recurring weekday in the
 [rotation thread](https://github.com/cslib-community/cslib-frontier/issues/23161). The first
 available volunteer leads. Check for handoffs there before starting. The scheduled Codex
