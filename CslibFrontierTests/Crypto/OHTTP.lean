@@ -291,7 +291,41 @@ private theorem concrete_dhkem_ohttp_and_chunked_roundTrips :
       rfl testHdr (OHTTPHeader.matchesSuite_ofSuite _ _ _) skR7 skE7
       [asciiBytes "HDR", asciiBytes "BODY1", asciiBytes "END"]
       [0x01, 0x23, 0x45, 0x67] [asciiBytes "200", asciiBytes "DATA", asciiBytes "FIN"]
-      (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide)
+
+/-- Exercise both senders and receivers independently. Encrypt the receiver inputs directly
+so even a disallowed plaintext arrives with a valid tag, nonce and finality AAD. -/
+private def checkChunkBoundaries (chunks : List (List Byte)) (accept : Bool) : Option Bool := do
+  let pkR := testDHKEM.pkOfSk skR7
+  let info := chunkedRequestInfo testHdr.toBytes
+  let (enc, sctx) ← setupBaseS testDHKEM testSuite pkR info skE7
+  let rctx ← setupBaseR testDHKEM testSuite enc skR7 info
+  let rn : List Byte := [1, 2, 3, 4]
+  let keys ← deriveResponseKeys testSuite rctx enc rn chunkedResponseLabel
+  let raw (key nonce : List Byte) :=
+    chunkEncrypt taggedByteAead (chunkedOHTTPConfig testSuite.nN nonce) key chunks
+  let req := decapsulateChunkedRequest testDHKEM testSuite testHdr skR7
+    ⟨testHdr.toBytes, enc, raw sctx.key sctx.baseNonce⟩
+  let resp := decapsulateChunkedResponse testSuite sctx enc ⟨rn, raw keys.aeadKey keys.aeadNonce⟩
+  let expected := if accept then some chunks else none
+  return (encapsulateChunkedRequest testDHKEM testSuite testHdr pkR chunks skE7).isSome == accept &&
+    (encapsulateChunkedResponse testSuite rctx enc rn chunks).isSome == accept &&
+    req.map Prod.fst == expected && resp == expected
+
+/-- Draft 08, Section 6 allows an empty final chunk, including a one-chunk message. -/
+private example :
+    checkChunkBoundaries [[1], []] true = some true ∧
+    checkChunkBoundaries [[], [1]] false = some true ∧
+    checkChunkBoundaries [[1], [], [2]] false = some true ∧
+    checkChunkBoundaries [[]] true = some true ∧
+    checkChunkBoundaries [] false = some true := by
+  decide +kernel
+
+/-- A one-byte nonce allows 255 chunks, even if none are empty (draft 08, Section 6.2). -/
+private example :
+    validOHTTPChunks 1 (List.replicate 255 [1]) = true ∧
+    validOHTTPChunks 1 (List.replicate 256 [1]) = false := by
+  decide +kernel
 
 /-- Positive round-trip witness executing `encapsulateRequest`, `decapsulateRequest`,
 `encapsulateResponse`, and `decapsulateResponse` on a suite-consistent header (`testHdr`), plus
