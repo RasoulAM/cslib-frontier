@@ -13654,7 +13654,10 @@ Bibliographic metadata checked on 2026-11-14 UTC; the full primary 2000 text was
 
 Victor Shoup.
 "New Algorithms for Finding Irreducible Polynomials over Finite Fields."
-*Mathematics of Computation* 54(189), 435–447, 1990. https://doi.org/10.1090/s0025-5718-1990-0993933-0 . Bibliographic metadata checked on 2026-11-11 UTC; the full primary PDF was not read directly, so the library relies on the standard deterministic Frobenius/trace construction and deterministic Berlekamp splitting verified directly in Lean without claiming section/theorem locators from the paper.
+*Mathematics of Computation* 54(189), 435–447, 1990. https://doi.org/10.1090/s0025-5718-1990-0993933-0 . The [author manuscript dated 1989-01-31](https://luca-giuzzi.unibs.it/corsi/Support/papers-cryptography/10.1.1.49.4140-1.pdf) was inspected directly.
+The locators here use its pagination, not the journal's.
+[ShoupIrreducible.lean](../CslibFrontier/Computability/Complexity/AffineDisperser/Li/ShoupIrreducible.lean) adapts Theorem 2.1, Step 1, Case 1 and Lemma 2.2 (Section 2, pages 4–5), with the coefficient-field setup from Theorem 3.1 (Section 3, page 8).
+The formalization covers odd prime-power degrees in characteristic two, using the same trace but checking one coefficient to rule out smaller degrees and using binary row reduction to recover the minimal polynomial.
 
 <a id="shpilkavolkovich2015"></a>
 ## shpilkavolkovich2015
