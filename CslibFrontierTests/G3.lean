@@ -7,7 +7,7 @@ Authors: Dave Golland
 module
 -- upstream: local-only (ordinary-import client for G₃)
 
-import CslibFrontier.Computability.Complexity.Problems.G3
+import CslibFrontier.Computability.Complexity.Problems.G3.Clock
 
 /-! An ordinary-import client of the concrete position checks and finite winning stages. -/
 
@@ -15,7 +15,7 @@ set_option linter.privateModule false
 
 namespace CslibFrontierTests.G3
 
-open Cslib.Complexity
+open Cslib.Complexity Cslib.Logic.PL
 
 private def opening : G3Instance where
   secondToMove := false
@@ -37,5 +37,14 @@ example : opening ∈ Cslib.Complexity.G3 := by
   have hzero : j = 0 := by omega
   subst j
   exact (by decide : ¬ (opening.flip 1).Legal 0) hj
+
+/-- A guard adds four occurrences, so an eight-occurrence check still gives a valid game. -/
+example :
+    (G3WriteBlock.initialPosition
+      ([List.replicate 8 (Sum.inl 0, true)] : CNF (Fin 1 ⊕ Fin 1)) (fun _ => false)).Valid := by
+  apply G3WriteBlock.initialPosition_valid
+  intro c hc
+  obtain rfl := List.mem_singleton.mp hc
+  decide
 
 end CslibFrontierTests.G3

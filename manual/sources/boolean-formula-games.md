@@ -12,11 +12,15 @@ There is no pass and no separate check of either formula at the initial assignme
 The formulas may omit some owned variables, but those variables must remain in the assignment blocks because flipping one may be legal.
 
 On p. 159 the paper assumes binary variable subscripts and gives encoding-size conventions (3.1)–(3.2) without specifying the serialization.
-Under those conventions Lemma 3.1 gives a deterministic time bound $d^{n/\log n}$ for a suitable constant $d$, where $n$ is the encoded input length.
+Lemma 3.1 states a deterministic time bound $d^{n/\log n}$ for all six games, for a suitable constant $d$ and encoded input length $n$.
+The proof is written out for $G_1$; it does not spell out how to count $G_3$ positions when some owned variables occur in neither formula.
 Theorem 3.1 states completeness for deterministic time $2^{O(n)}$ under log-space many-one reductions.
+Lemma 3.2 gives reductions of length order $n\log n$, and pp. 164–166 construct the game, with $G_3$ on p. 166.
 
 The Lean model uses a framed record with binary variable indices.
 With the formulas and block lengths fixed, the checker marks winning assignments and turns, and a unary budget bounds the number of positions it enumerates.
 The theorem `G3_mem_E` proves a deterministic time bound $2^{O(n)}$ for this framed record, where $n$ is its encoded length.
-The proof does not identify this length with the paper's size conventions, prove its sharper bound, or establish log-space hardness.
-Cited in [G3.lean](../../CslibFrontier/Computability/Complexity/Problems/G3.lean).
+The theorem `G3.logSpaceComplete` proves completeness for `E` under native logspace many-one reductions to `encG3Binary`.
+For each source language in `E`, `G3.reduces_with_length` gives the same kind of reduction with framed output length at most $C(n+1)\log_2(n+2)$ for encoded input length $n$ and a language-dependent constant $C$.
+These results do not identify the framed encoding with (3.1)–(3.2), specify behavior on malformed input words, or prove the sharper bound of Lemma 3.1.
+Cited in [G3.lean](../../CslibFrontier/Computability/Complexity/Problems/G3.lean) and [G3/Completeness.lean](../../CslibFrontier/Computability/Complexity/Problems/G3/Completeness.lean).

@@ -17,6 +17,7 @@ matching element and its index via `(l.zipIdx).find?`.
 
 ## Main results
 
+* `Cslib.ForMathlib.List.zipIdx_eq_ofFn`: enumerating a list as indexed entries.
 * `Cslib.List.spec_of_find?_zipIdx_eq_some`: extracts the bounds, element equality, and predicate
   witness from `l.zipIdx.find? pred = some (a, k)`.
 * `Cslib.List.exists_find?_zipIdx_of_any`: derives a `zipIdx.find?` witness from `l.any p = true`.
@@ -29,6 +30,11 @@ matching element and its index via `(l.zipIdx).find?`.
 -/
 
 public section
+
+/-- Enumerating a list with indices is tabulating its entries paired with their positions. -/
+theorem Cslib.ForMathlib.List.zipIdx_eq_ofFn {α : Type*} (l : List α) :
+    l.zipIdx = List.ofFn (fun i : Fin l.length => (l[i.val], i.val)) :=
+  List.ext_getElem (by simp) fun _ _ _ => by simp
 
 namespace Cslib.List
 

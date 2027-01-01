@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.PolyTime.CSP.Table
 public import CslibFrontier.Computability.PolyTime.CSP.Occurrence
 public import CslibFrontier.Logics.Propositional.CSP.Edge.Defects
 public import CslibFrontier.Logics.Propositional.CSP.Occurrence.Enumeration
+import CslibFrontier.Foundations.Data.List.ZipIdxFind
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.List.GetD
 
@@ -188,21 +189,16 @@ theorem getElem?_occurrenceIndex {F : CSP Table ℕ} (o : Occurrence F) :
     (incidenceList F)[occurrenceIndex o]? = some o := by
   simp [occurrenceIndex, mem_incidenceList o]
 
-private theorem zipIdx_eq_ofFn {α : Type} (l : List α) :
-    l.zipIdx = List.ofFn (fun i : Fin l.length => (l[i], i.val)) :=
-  List.ext_getElem (by simp)
-    fun _ _ _ => by simp
-
 theorem valid_eq (F : CSP Table ℕ) (bits : List Bool) :
     valid F bits = decide (ValidLabeling Table.sem (labeling F bits)) := by
   rw [Bool.eq_iff_iff, decide_eq_true_eq]
   change valid F bits = true ↔ ∀ i : Fin F.length,
-    F[i].rel.sem (localTuple (labeling F bits) i) = true
-  have htuple (i : Fin F.length) : (List.ofFn fun j : Fin F[i].scope.length =>
-      readRecord F bits ⟨i.val, j.val, F[i].scope[j]⟩) = localTuple (labeling F bits) i :=
+    F[i.val].rel.sem (localTuple (labeling F bits) i) = true
+  have htuple (i : Fin F.length) : (List.ofFn fun j : Fin F[i.val].scope.length =>
+      readRecord F bits ⟨i.val, j.val, F[i.val].scope[j.val]⟩) = localTuple (labeling F bits) i :=
     congrArg List.ofFn (funext fun j => read_record bits ⟨i, j⟩)
-  simp only [valid, List.all_eq_true, zipIdx_eq_ofFn, List.mem_ofFn, forall_exists_index,
-    forall_apply_eq_imp_iff, List.map_ofFn, Function.comp_def, htuple]
+  simp only [valid, List.all_eq_true, Cslib.ForMathlib.List.zipIdx_eq_ofFn, List.mem_ofFn,
+    forall_exists_index, forall_apply_eq_imp_iff, List.map_ofFn, Function.comp_def, htuple]
 
 theorem inconsistent_eq (F : CSP Table ℕ) (bits : List Bool) (v : ℕ) :
     inconsistent F bits v = decide (Inconsistent (labeling F bits) v) := by
