@@ -6,10 +6,10 @@ Chapter 8, *Cyclic codes*, printed pp. 242–265.
 The chapter PDF used for this audit has SHA-256
 `c197499ce97905539ee1709989c560432940142d2767b6bf0c2e5f80d9cba751`.
 
-All seven numbered results have Lean routes below, and so do all problems except Problem 8.13. The
+All seven numbered results have Lean routes below, and so do all problems. The
 minimum distances of the two Golay codes in Examples 8.12 and 8.13 are open in their cyclic form. The
 [Lean registry](../CslibFrontierResults/Entries/RothChapterEight.lean) records Problems 8.2, 8.3, 8.5,
-8.6, 8.12, 8.15 and 8.19, and the method behind Problems 8.7, 8.10 and 8.16. The
+8.6, 8.12, 8.13, 8.15 and 8.19, and the method behind Problems 8.7, 8.10 and 8.16. The
 [generator and check polynomials](../CslibFrontierResults/Entries/CyclicCodes.lean), the
 [BCH bound](../CslibFrontierResults/Entries/BCHBound.lean) and
 [BCH codes](../CslibFrontierResults/Entries/BCHResults.lean) have entries by topic. Problem 8.4 has an
@@ -73,7 +73,7 @@ have no item for this chapter. The remarks on Problems 8.12, 8.13 and 8.17 below
 | 8.10 · 259 | Covered | `comp_rev_mem_cyclicCodeOfGen_rootGenerator_iff` and `cyclicCodeOfGen_rootGenerator_inf`. The tests prove the reversed generator, the lower bound for the intersection, the dimension 2 with the check polynomial `x^2 + x + 1` for `m = 4`, and the dimension 10 for `m = 5`. |
 | 8.11 · 259–260 | Covered | The tests. The conjugacy class of `α` has 4 elements, the splitting field has degree 4, and `x^17 − 1` has one factor of degree 1 and four of degree 4. The largest dimension is 9, with the exponents 2, 6–11 and 15, and the largest Reed–Solomon dimension is 15, with the exponents 7, 8 or 9, 10 for the given `α`. With another element of order 17 the two exponents are any one of 2, 8, 9, 15 and any one of 6, 7, 10, 11. |
 | 8.12 · 260 | Covered | `finrank_bchCode_primitive_narrow` (1) and `finrank_bchCode_primitive_normalized` (2). Part 2 needs `D ≥ 2`: for `D = 1` the code has no prescribed roots and its redundancy is 0, but the formula gives 1. |
-| 8.13 · 260–262 | Open | Shortened binary Reed–Muller codes are cyclic. Part 5 needs `r < m`, since for `r = m` the rank in its hint exceeds the number of columns. |
+| 8.13 · 260–262 | Covered | `shortenLinear_reedMuller_eq_cyclicCodeOfGen` for any finite field, with the root set closed by `cosetClosure_filter_sum_digits`. Parts 1–3 are `apply_sum_smul_pow_mem_reedMuller`. Part 6 is `shortenLinear_reedMuller_le_bchCode` and `comp_mem_bchCode_of_mem_reedMuller`, with designed distance `2 ^ (r + 1)` where the book has `2 ^ r`. The tests have the binary form of each part. The theorem has `r < m`; for `r = m`, which part 4 admits, every power of `α` is a root and the code is zero. Part 5 needs `r < m`, since for `r = m` the rank in its hint exceeds the number of columns. |
 | 8.14 · 262 | Covered | The tests. The roots have the exponents 2–7, and the code is MDS of dimension 3. The Reed–Solomon code has dimension 6 and minimum distance 4. |
 | 8.15 · 262 | Covered | `exists_isCyclicSubmodule_isMDSCode_card_add_one` (3)–(4). The tests have parts 1 and 2. |
 | 8.16 · 262–263 | Covered | `ncard_isCyclicSubmodule_finrank_eq`. The tests prove the counts for every dimension, the roots, the dimension 3 and the minimum distance 9. |

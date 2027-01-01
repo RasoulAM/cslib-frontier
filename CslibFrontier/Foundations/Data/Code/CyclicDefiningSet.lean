@@ -70,6 +70,12 @@ theorem lt_of_mem_cosetClosure {q n : ℕ} {S : Finset ℕ} {j : ℕ} (h : j ∈
   obtain ⟨s, _, i, hi, rfl⟩ := mem_cosetClosure.mp h
   exact Nat.mod_lt _ (by omega)
 
+/-- The closure contains the exponents it starts from. -/
+theorem subset_cosetClosure {q n : ℕ} {S : Finset ℕ} (hS : ∀ s ∈ S, s < n) :
+    S ⊆ cosetClosure q n S := fun s hs =>
+  mem_cosetClosure.mpr ⟨s, hs, 0, by have := hS s hs; omega, by
+    simpa using Nat.mod_eq_of_lt (hS s hs)⟩
+
 /-- The closure is monotone. -/
 theorem cosetClosure_mono {q n : ℕ} {S T : Finset ℕ} (h : S ⊆ T) :
     cosetClosure q n S ⊆ cosetClosure q n T := biUnion_subset_biUnion_of_subset_left _ h

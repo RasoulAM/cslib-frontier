@@ -204,6 +204,22 @@ private theorem card_bounded_exponents_add (F : Type u) [Fintype F] (m d : ℕ)
   change Fintype.card {a : A // small d a} + Fintype.card {a : A // small e a} = _
   omega
 
+/-- From degree `m * (q - 1)` on, the bound on the total degree follows from the bounds on the
+single degrees. -/
+private theorem restrictDegree_le_of_le {m d : ℕ} (hd : m * (Fintype.card F - 1) ≤ d) :
+    restrictDegree (Fin m) F (Fintype.card F - 1) ≤ restrictTotalDegree (Fin m) F d := by
+  intro p hp
+  refine (mem_restrictTotalDegree _ _ _).mpr ?_
+  rw [totalDegree]
+  refine Finset.sup_le fun a ha => ?_
+  rw [Finsupp.sum_fintype _ _ (fun _ => rfl)]
+  calc
+    _ ≤ ∑ _i : Fin m, (Fintype.card F - 1) :=
+      sum_le_sum fun i _ => (mem_restrictDegree _ _ _).mp hp a ha i
+    _ ≤ _ := by
+      rw [sum_const, card_univ, Fintype.card_fin, smul_eq_mul]
+      omega
+
 /-- For Reed–Muller evaluation one can restrict each variable's degree to
 less than the field size, as in [Roth2006], Notes to Chapter 5, pp. 177–178. -/
 theorem reedMuller_eq_eval_restrictDegree_inf (m d : ℕ) :
@@ -226,20 +242,8 @@ theorem reedMuller_eq_eval_restrictDegree_inf (m d : ℕ) :
     have hSum := finrank_orthogonal_add_finrank (reedMuller F m d)
     exact (Submodule.eq_of_le_of_finrank_le (reducedReedMuller_le m d) (by omega)).symm
   · refine le_antisymm ?_ (reducedReedMuller_le m d)
-    have hle : restrictDegree (Fin m) F (Fintype.card F - 1) ≤
-        restrictTotalDegree (Fin m) F d := by
-      intro p hp
-      refine (mem_restrictTotalDegree _ _ _).mpr ?_
-      rw [totalDegree]
-      refine Finset.sup_le fun a ha => ?_
-      rw [Finsupp.sum_fintype _ _ (fun _ => rfl)]
-      calc
-        _ ≤ ∑ _i : Fin m, (Fintype.card F - 1) :=
-          sum_le_sum fun i _ => (mem_restrictDegree _ _ _).mp hp a ha i
-        _ ≤ _ := by
-          rw [sum_const, card_univ, Fintype.card_fin, smul_eq_mul]
-          omega
-    rw [reducedReedMuller, inf_eq_left.mpr hle, map_restrict_dom_evalₗ]
+    rw [reducedReedMuller, inf_eq_left.mpr (restrictDegree_le_of_le (not_lt.mp hd)),
+      map_restrict_dom_evalₗ]
     exact le_top
 
 /-- The q-ary Reed–Muller code of degree `d` has dual the code of degree
@@ -260,5 +264,33 @@ theorem orthogonal_reedMuller {m d : ℕ} (hd : d < m * (Fintype.card F - 1)) :
           Fintype.card (Fin m → F) := card_bounded_exponents_add F m d hd
   have hSum := finrank_orthogonal_add_finrank (reedMuller F m d)
   omega
+
+/-- From degree `m * (q - 1)` on, the Reed–Muller code is the whole space. -/
+theorem reedMuller_eq_top {m d : ℕ} (hd : m * (Fintype.card F - 1) ≤ d) :
+    reedMuller F m d = ⊤ := by
+  rw [reedMuller_eq_eval_restrictDegree_inf, inf_eq_left.mpr (restrictDegree_le_of_le hd),
+    map_restrict_dom_evalₗ]
+
+/-- The dimension of a Reed–Muller code is the number of exponent vectors with entries below the
+field size and sum at most `d` ([Roth2006], Problem 2.19(2), pp. 41–42, for the
+binary field). -/
+theorem finrank_reedMuller (m d : ℕ) :
+    Module.finrank F (reedMuller F m d) =
+      Fintype.card {a : Fin m → Fin (Fintype.card F) // ∑ i, (a i).val ≤ d} := by
+  classical
+  have h (d : ℕ) := (card_bounded_exponents_le_finrank F m d).trans
+    (Submodule.finrank_mono (reducedReedMuller_le m d))
+  refine le_antisymm ?_ (h d)
+  by_cases hd : d < m * (Fintype.card F - 1)
+  · have h2 := h (m * (Fintype.card F - 1) - d - 1)
+    have h3 := card_bounded_exponents_add F m d hd
+    have h4 := finrank_orthogonal_add_finrank (reedMuller F m d)
+    rw [orthogonal_reedMuller hd] at h4
+    omega
+  · rw [Fintype.card_of_subtype univ fun a => ?_]
+    · simpa using Submodule.finrank_le (reedMuller F m d)
+    · simp only [mem_univ, true_iff]
+      refine (sum_le_sum fun i _ => Nat.le_pred_of_lt (a i).isLt).trans ?_
+      simpa using not_lt.mp hd
 
 end Cslib.Code

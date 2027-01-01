@@ -11,8 +11,11 @@ import CslibFrontier.Foundations.Data.Code.BCHBound
 import CslibFrontier.Foundations.Data.Code.BCHPrimitiveDimension
 import CslibFrontier.Foundations.Data.Code.CyclicDefiningSet
 import CslibFrontier.Foundations.Data.Code.CyclicHamming
+import CslibFrontier.Foundations.Data.Code.CyclicReedMuller
+import CslibFrontier.Foundations.Data.Code.Duality
 import CslibFrontier.Foundations.Data.Code.Griesmer
 import CslibFrontier.Foundations.Data.Code.MacWilliamsGleasonAndMDS.MDS
+import CslibFrontier.Foundations.Data.Code.ReedMullerDual
 import CslibFrontier.Foundations.Data.Code.Singleton
 import CslibFrontier.Foundations.FieldTheory.Finite.ConjugateRoots
 import CslibFrontier.Foundations.FieldTheory.Finite.ExponentSplittingField
@@ -20,6 +23,7 @@ import CslibFrontier.Foundations.FieldTheory.Finite.InverseConjugates
 import CslibFrontier.Foundations.FieldTheory.Finite.LegendreTraceSequence
 import CslibFrontier.Foundations.FieldTheory.Finite.CyclotomicCosets
 import CslibFrontier.Foundations.FieldTheory.Finite.PolynomialExponent
+import CslibFrontier.Foundations.FieldTheory.Finite.PrimitiveElementPowers
 import CslibFrontier.Foundations.FieldTheory.Finite.RootOrderDegree
 import Mathlib.FieldTheory.Finite.Basic
 import Mathlib.RingTheory.RootsOfUnity.Minpoly
@@ -344,6 +348,87 @@ example (hF : Fintype.card F = 2) (hα : orderOf α = 15) :
   obtain ⟨h1, h2⟩ := key 15 (by rw [hF]; rfl) hα
   rw [hF] at h1 h2
   exact ⟨by omega, by omega⟩
+
+/-! ### Problem 8.13 -/
+
+section ReedMuller
+
+variable {m r : ℕ}
+
+omit [DecidableEq F] [DecidableEq E] in
+/-- Problem 8.13, part 1: each coefficient of `a(ξ) ^ s` is a Reed–Muller word in `a`. -/
+example (s j : ℕ) (hs : (Nat.digits (Fintype.card F) s).sum ≤ r) :
+    (fun a : Fin m → F => ((∑ h, a h • (Polynomial.X : Polynomial F) ^ h.val) ^ s).coeff j) ∈
+      reedMuller F m r :=
+  reedMuller_mono hs (apply_sum_smul_pow_mem_reedMuller _ (Polynomial.lcoeff F j) s)
+
+omit [DecidableEq F] [DecidableEq E] in
+/-- Problem 8.13, parts 2 and 3: each coordinate of `a(β) ^ s` in the basis is a Reed–Muller word
+in `a`. -/
+example (b : Module.Basis (Fin m) F E) (s : ℕ) (j : Fin m)
+    (hs : (Nat.digits (Fintype.card F) s).sum ≤ r) :
+    (fun a : Fin m → F => b.repr ((∑ h, a h • b h) ^ s) j) ∈ reedMuller F m r :=
+  reedMuller_mono hs (apply_sum_smul_pow_mem_reedMuller b (b.coord j) s)
+
+section Binary
+
+variable (hF : Fintype.card F = 2) (b : Module.Basis (Fin m) F E)
+  (hα : orderOf α = Fintype.card F ^ m - 1) {emb : Fin (Fintype.card F ^ m - 1) ↪ (Fin m → F)}
+  (hemb : ∀ j, ∑ k, emb j k • b k = α ^ j.val) (hr : r < m)
+include hF hα hemb hr
+
+omit [DecidableEq F] in
+/-- Problem 8.13, parts 4 and 5: the shortened code of degree `m - r - 1` is the cyclic code whose
+roots are the powers of `α` with exponents of binary weight at most `r`. -/
+example : shortenLinear (reedMuller F m (m - r - 1)) emb =
+    cyclicCodeOfGen (Fintype.card F ^ m - 1) (rootGenerator F
+      ({s ∈ range (Fintype.card F ^ m - 1) | (Nat.digits (Fintype.card F) s).sum ≤ r}.image
+        (α ^ ·))) := by
+  simpa [hF] using shortenLinear_reedMuller_eq_cyclicCodeOfGen b hα hemb (d := r) (by simpa [hF])
+
+omit [DecidableEq F] [DecidableEq E] hα hemb in
+/-- Problem 8.13, part 5: the generator matrix of the code of degree `r`, without the column at
+zero, is a parity-check matrix of the shortened code. -/
+example : BitString.orthogonal (shortenLinear (reedMuller F m (m - r - 1)) emb) =
+    punctureLinear (reedMuller F m r) emb := by
+  have h := orthogonal_reedMuller (F := F) (m := m) (d := r) (by simpa [hF])
+  simp only [hF, Nat.add_one_sub_one, mul_one] at h
+  rw [← h, ← orthogonal_punctureLinear, BitString.orthogonal_orthogonal]
+
+omit [DecidableEq F] [DecidableEq E] in
+/-- Problem 8.13, part 6: the shortened code lies in the BCH code with first root `1` and designed
+distance `2 ^ (r + 1)`, so also in the one with designed distance `2 ^ r`. -/
+example : shortenLinear (reedMuller F m (m - r - 1)) emb ≤
+    bchCode F (Fintype.card F ^ m - 1) α 0 (2 ^ (r + 1)) ∧
+      shortenLinear (reedMuller F m (m - r - 1)) emb ≤
+        bchCode F (Fintype.card F ^ m - 1) α 0 (2 ^ r) := by
+  have h0 := (isOfFinOrder_of_orderOf_eq_card_pow_sub_one (by omega) hα).isUnit.ne_zero
+  have h : shortenLinear (reedMuller F m (m - r - 1)) emb ≤
+      bchCode F (Fintype.card F ^ m - 1) α 0 (2 ^ (r + 1)) := by
+    simpa [hF] using shortenLinear_reedMuller_le_bchCode b h0 hemb (d := r) (u := r + 1) (v := 0)
+      (by simpa [hF]) (by simp [hF])
+  refine ⟨h, h.trans fun x hx => ?_⟩
+  rw [mem_bchCode_iff] at hx ⊢
+  exact fun j hj => hx j (by rw [pow_succ]; omega)
+
+omit [DecidableEq F] [DecidableEq E] in
+/-- Problem 8.13, part 6: a word of the full code is a word of the narrow-sense BCH code with
+designed distance `2 ^ (r + 1) - 1`, extended by a parity symbol at zero. -/
+example {x : (Fin m → F) → F} (hx : x ∈ reedMuller F m (m - r - 1)) :
+    x ∘ emb ∈ bchCode F (Fintype.card F ^ m - 1) α 1 (2 ^ (r + 1) - 1) ∧
+      x 0 + ∑ j, x (emb j) = 0 := by
+  have h0 := (isOfFinOrder_of_orderOf_eq_card_pow_sub_one (by omega) hα).isUnit.ne_zero
+  simpa [hF] using comp_mem_bchCode_of_mem_reedMuller b h0 hemb (d := r) (u := r + 1) (v := 0)
+    (by simpa [hF]) (by simp [hF]) (by simpa [hF] using hx)
+
+end Binary
+
+/-- For `m = 4` and `r = 1` the exponents are `0, 1, 2, 4, 8`: the roots of the even-weight subcode
+of the Hamming code of length 15. -/
+example : {s ∈ range (2 ^ 4 - 1) | (Nat.digits 2 s).sum ≤ 1} = {0, 1, 2, 4, 8} := by
+  decide +kernel
+
+end ReedMuller
 
 /-! ### Problem 8.14 -/
 

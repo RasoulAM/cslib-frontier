@@ -12,7 +12,6 @@ public import Mathlib.Algebra.MvPolynomial.Degrees
 public import Mathlib.Data.Finset.Lattice.Fold
 public import Mathlib.Data.Nat.Digits.Defs
 import CslibFrontier.Foundations.Data.Nat.DigitSum
-import Mathlib.Algebra.BigOperators.Fin
 
 /-!
 # Frobenius `p`-Weight Degree of Multivariate Polynomials
@@ -100,8 +99,7 @@ private theorem frobeniusPWeight_add_le {p : ℕ} {σ : Type*} (m₁ m₂ : σ �
     Finsupp.sum_of_support_subset (m₁ + m₂) Finsupp.support_add _ fun _ _ => by simp
   rw [hs12, hs1, hs2, ← Finset.sum_add_distrib]
   refine Finset.sum_le_sum fun v _ => ?_
-  simpa [Fin.sum_univ_two, add_apply] using
-    Nat.sum_digits_sum_le p (univ : Finset (Fin 2)) ![m₁ v, m₂ v]
+  exact ForMathlib.Nat.sum_digits_add_le p (m₁ v) (m₂ v)
 
 /-- Subadditivity of `pWeightDegree` under multiplication (`2 ≤ p`). -/
 theorem pWeightDegree_mul_le {p : ℕ} (hp : 2 ≤ p) {σ R : Type*} [CommSemiring R]

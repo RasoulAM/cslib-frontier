@@ -23,6 +23,7 @@ public import Mathlib.LinearAlgebra.Matrix.Rank
 public import Mathlib.LinearAlgebra.Matrix.Symmetric
 
 import CslibFrontier.Foundations.Data.Nat.Choose.Real
+import CslibFrontier.Foundations.Data.Nat.DigitSum
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.HadamardRank
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.PartialTransposeCrossing
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
@@ -120,19 +121,6 @@ theorem rank_hadamardPow_le_choose {K α β : Type*} [Field K] [Finite β]
   exact (Matrix.rank_mul_le_left A B).trans <| (Matrix.rank_le_card_width A).trans_eq <| by
     rw [Sym.card_sym_eq_choose, Fintype.card_fin]
 
-private theorem digits_pow_sub_one {p : ℕ} (hp : 2 ≤ p) :
-    ∀ f : ℕ, Nat.digits p (p ^ f - 1) = List.replicate f (p - 1)
-  | 0 => by simp only [pow_zero, Nat.sub_self, Nat.digits_zero, List.replicate_zero]
-  | f + 1 => by
-    have hpf : 1 ≤ p ^ f := Nat.one_le_pow f p (by omega)
-    have hle : p ≤ p * p ^ f := Nat.le_mul_of_pos_right p (by omega)
-    have heq : p ^ (f + 1) - 1 = (p - 1) + p * (p ^ f - 1) := by
-      rw [pow_succ', Nat.mul_sub_left_distrib, mul_one]
-      omega
-    rw [Nat.digits_def' (by omega) (by omega), heq, Nat.add_mul_mod_self_left,
-      Nat.mod_eq_of_lt (by omega), Nat.add_mul_div_left _ _ (by omega),
-      Nat.div_eq_of_lt (by omega), zero_add, digits_pow_sub_one hp f, List.replicate_succ]
-
 /-- In characteristic `p`, the rank of the `k`-th Hadamard power is bounded by the product of
 `(M.rank + d - 1).choose d` over the base-`p` digits `d` of `k` (for all `k : ℕ`). -/
 theorem rank_hadamardPow_charP_le_prod_digits {K α β : Type*} [Field K] {p : ℕ} [Fact p.Prime]
@@ -185,7 +173,7 @@ theorem card_le_choose_pow_succ_of_zeroDiag_offDiag_ne_zero {K : Type*} [Field K
   rw [sub_sub_cancel, Matrix.rank_one, Fintype.card_fin, hJI] at hsub
   have hJ : J.rank ≤ 1 := rank_allOnes_le_one K N
   have hdig := rank_hadamardPow_charP_le_prod_digits (k := p ^ f - 1) M
-  rw [digits_pow_sub_one hp2 f, List.map_replicate, List.prod_replicate,
+  rw [ForMathlib.Nat.digits_pow_sub_one hp2 f, List.map_replicate, List.prod_replicate,
     show M.rank + (p - 1) - 1 = M.rank + p - 2 by omega] at hdig
   omega
 
@@ -772,8 +760,9 @@ theorem exists_symplectic_identity_xor_zmodTwo_rank_le (d m : ℕ) (hd : 2 ≤ d
         (Matrix.rank_mul_le_left _ _).trans
           ((Matrix.rank_le_card_width _).trans_eq (Fintype.card_fin _))
     have hpow_rk := rank_hadamardPow_charP_le_prod_digits (p := 2) (k := 2 ^ m - 1) Wmat
-    simp only [digits_pow_sub_one le_rfl m, List.map_replicate, List.prod_replicate,
-      show 2 - 1 = 1 from rfl, Nat.add_sub_cancel, Nat.choose_one_right] at hpow_rk
+    simp only [ForMathlib.Nat.digits_pow_sub_one le_rfl m, List.map_replicate,
+      List.prod_replicate, show 2 - 1 = 1 from rfl, Nat.add_sub_cancel,
+      Nat.choose_one_right] at hpow_rk
     rw [hAE_eq]
     exact (Cslib.ForMathlib.Matrix.rank_add_le J _).trans
       (Nat.add_le_add (rank_allOnes_le_one E N) (hpow_rk.trans (Nat.pow_le_pow_left hWrank m)))

@@ -85,6 +85,12 @@ theorem eval_mem_reedMuller {P : MvPolynomial (Fin m) F} (hP : P.totalDegree ≤
     (fun x => eval x P) ∈ reedMuller F m d :=
   mem_reedMuller.2 ⟨P, hP, rfl⟩
 
+/-- Reed–Muller codes are nested. -/
+theorem reedMuller_mono {d e : ℕ} (h : d ≤ e) : reedMuller F m d ≤ reedMuller F m e := by
+  intro f hf
+  obtain ⟨P, hP, rfl⟩ := mem_reedMuller.mp hf
+  exact eval_mem_reedMuller (hP.trans h)
+
 variable [Fintype F] [DecidableEq F]
 
 /-- **Schwartz–Zippel distance.** A nonzero codeword of the Reed–Muller code of degree `d` in `m`
