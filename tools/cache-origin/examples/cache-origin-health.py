@@ -13,8 +13,18 @@ def main():
         usage = os.statvfs(path)
         for resource, available, total in (("bytes", usage.f_bavail, usage.f_blocks),
                                            ("inodes", usage.f_favail, usage.f_files)):
-            if total <= 0 or available * 100 <= total * 20:
-                print(f"{path}: {resource} at or above 80% capacity")
+            if total <= 0:
+                print(f"{path}: {resource} capacity unavailable")
+                failed = True
+            elif available * 100 <= total * 20:
+                used = 100 * (total - available) / total
+                if resource == "bytes":
+                    available_mib = available * usage.f_frsize / (1 << 20)
+                    total_mib = total * usage.f_frsize / (1 << 20)
+                    free = f"{available_mib:.1f} MiB available of {total_mib:.1f} MiB"
+                else:
+                    free = f"{available} inodes available of {total}"
+                print(f"{path}: {resource} at {used:.1f}% capacity ({free}, alert threshold 80%)")
                 failed = True
     return int(failed)
 

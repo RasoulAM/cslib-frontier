@@ -33,7 +33,7 @@ alert = load("cache_alert", "cache-origin-alert.py")
 class CapacityAndAlertTests(unittest.TestCase):
     def test_mount_bytes_and_inode_failures_are_visible(self):
         good = SimpleNamespace(f_bavail=30, f_blocks=100, f_favail=40, f_files=100)
-        full_bytes = SimpleNamespace(f_bavail=20, f_blocks=100, f_favail=40, f_files=100)
+        full_bytes = SimpleNamespace(f_bavail=20, f_blocks=100, f_frsize=1 << 20, f_favail=40, f_files=100)
         full_inodes = SimpleNamespace(f_bavail=30, f_blocks=100, f_favail=0, f_files=100)
         with patch.object(health.os.path, "ismount", return_value=False), patch("sys.stdout", io.StringIO()) as out:
             self.assertEqual(health.main(), 1)
@@ -41,8 +41,10 @@ class CapacityAndAlertTests(unittest.TestCase):
         for usage, expected in ((good, 0), (full_bytes, 1), (full_inodes, 1)):
             with (patch.object(health.os.path, "ismount", return_value=True),
                   patch.object(health.os, "statvfs", return_value=usage, create=True),
-                  patch("sys.stdout", io.StringIO())):
+                  patch("sys.stdout", io.StringIO()) as out):
                 self.assertEqual(health.main(), expected)
+                if usage is full_bytes:
+                    self.assertIn("80.0% capacity (20.0 MiB available of 100.0 MiB", out.getvalue())
 
     def test_failed_unit_uses_local_queue_without_log_or_secret_contents(self):
         with (patch.object(alert.sys, "argv", ["alert", "cache-origin-gc.service"]),
@@ -62,6 +64,21 @@ class CapacityAndAlertTests(unittest.TestCase):
               patch.object(alert.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "sendmail")),
               self.assertRaises(subprocess.CalledProcessError)):
             alert.main()
+
+    def test_health_alert_uses_only_capacity_messages_from_failed_invocation(self):
+        invocation = "a" * 32
+        reading = "/: bytes at 81.0% capacity (722.0 MiB available of 3800.0 MiB, alert threshold 80%)"
+        journal = SimpleNamespace(stdout=reading + "\nprivate unrelated message\n")
+        with (patch.object(alert.sys, "argv", ["alert", "cache-origin-health.service"]),
+              patch.dict(alert.os.environ, {"MONITOR_INVOCATION_ID": invocation}),
+              patch.object(alert.subprocess, "run", side_effect=[journal, None]) as run):
+            alert.main()
+        query, send = run.call_args_list
+        self.assertIn("_SYSTEMD_INVOCATION_ID=" + invocation, query.args[0])
+        self.assertIn("_SYSTEMD_UNIT=cache-origin-health.service", query.args[0])
+        mail = message_from_bytes(send.kwargs["input"])
+        self.assertIn(reading, mail.get_payload(decode=True).decode())
+        self.assertNotIn("private unrelated message", mail.get_payload())
 
 
 @unittest.skipUnless(os.name == "posix", "credential installer uses Unix ownership")
