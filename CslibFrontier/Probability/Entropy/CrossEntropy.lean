@@ -37,7 +37,7 @@ variable {α : Type*}
 
 /-- Expected logarithmic loss in bits of the model `q` on data from `p`. A null outcome under
 both laws contributes zero by the extended nonnegative convention `0 * ⊤ = 0`. -/
-noncomputable def crossEntropy (p q : PMF α) : ℝ≥0∞ :=
+@[expose] noncomputable def crossEntropy (p q : PMF α) : ℝ≥0∞ :=
   ∑' a, p a * (if q a = 0 then ⊤ else ENNReal.ofReal (surprisal q a))
 
 /-- The true law achieves its own entropy as expected logarithmic loss. -/
