@@ -37,6 +37,7 @@ constructs the PR-box separation on CHSH
 
 * `Cslib.PCP.KPlayerGame.isNoSignaling_iff_singleUpdate`,
   `Cslib.PCP.KPlayerGame.commutingValue_le_noSignalingValue`,
+  `Cslib.PCP.KPlayerGame.noSignalingValue_pow_one`,
   `Cslib.PCP.KPlayerGame.pow_noSignalingValue_le_noSignalingValue_pow`,
   `Cslib.PCP.KPlayerGame.noSignalingValue_pow_antitone`,
   `Cslib.PCP.KPlayerGame.noSignalingValue_anchored`: equivalence, hierarchy, repetition, anchoring.
@@ -339,6 +340,28 @@ theorem noSignalingValue_pow_zero [Finite P] [∀ i, Finite (Q i)] :
     (G.pow 0).noSignalingValue = 1 :=
   le_antisymm (G.pow 0).noSignalingValue_le_one
     (G.value_pow_zero ▸ (G.pow 0).value_le_noSignalingValue)
+
+/-- The `1`-fold parallel repetition has the exact no-signaling value of `G`. -/
+@[simp, scoped grind =]
+theorem noSignalingValue_pow_one [Finite P] [∀ i, Finite (Q i)] :
+    (G.pow 1).noSignalingValue = G.noSignalingValue := by
+  refine le_antisymm ((G.pow 1).noSignalingValue_le G.noSignalingValue_nonneg fun S => ?_)
+    (G.noSignalingValue_le (G.pow 1).noSignalingValue_nonneg fun S => by
+      simpa only [G.noSignalingWinProb_pow 1 S, pow_one] using
+        (G.pow 1).noSignalingWinProb_le_noSignalingValue (S.pow 1))
+  let S' := S.comapMap (fun _ x _ => x) (fun _ a => a 0)
+  have hwin : (G.pow 1).noSignalingWinProb S = G.noSignalingWinProb S' := by
+    rw [noSignalingWinProb_eq, noSignalingWinProb_eq, answersWinProb_eq, answersWinProb_eq,
+      G.pow_one_questions, PMF.bind_map,
+      show (G.questions.bind fun q => (S'.answers q).map (q, ·)) =
+        (G.questions.bind fun q => (S.answers fun i _ => q i).map ((fun i (_ : Fin 1) => q i), ·)
+          ).map fun qa => (fun i => qa.1 i 0, fun i => qa.2 i 0) by
+      simp only [S', KPlayerNoSignalingStrategy.comapMap_answers, PMF.map_bind, PMF.map_comp,
+        Function.comp_def], PMF.toOuterMeasure_map_apply]
+    exact congrArg ENNReal.toReal (congrArg (PMF.toOuterMeasure _) (by
+      ext ⟨x, a⟩
+      simp only [Set.mem_preimage, Set.mem_ofPred_eq, pow_accepts, Fin.forall_fin_one]))
+  exact hwin ▸ G.noSignalingWinProb_le_noSignalingValue S'
 
 /-- Supermultiplicativity reduction for `iSup`-defined game values. -/
 private theorem pow_value_le_of_pow_winProb {α : Type*} (w : α → ℝ) {v W : ℝ} {n : ℕ}

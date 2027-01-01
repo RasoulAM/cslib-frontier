@@ -16,9 +16,10 @@ import CslibFrontier.Probability.PMF.Uniform
 # Images of finite uniform distributions
 
 Pushforwards of finite uniform laws: injective images of `PMF.uniformOfFinset` remain uniform on
-the image (`map_uniformOfFinset_of_injOn`), and a deterministic map pushing
-`PMF.uniformOfFintype α` to `PMF.uniformOfFintype β` exists if and only if
-`Fintype.card β ∣ Fintype.card α` (`exists_map_uniformOfFintype_eq_iff`).
+the image (`map_uniformOfFinset_of_injOn`), a deterministic map pushing `PMF.uniformOfFintype α` to
+`PMF.uniformOfFintype β` exists if and only if `Fintype.card β ∣ Fintype.card α`
+(`exists_map_uniformOfFintype_eq_iff`), and two mapped finite uniform distributions agree whenever
+every fiber has the same relative cardinality (`uniformOfFintype_map_eq_of_card`).
 
 ## Main results
 
@@ -26,6 +27,8 @@ the image (`map_uniformOfFinset_of_injOn`), and a deterministic map pushing
   `uniformOfFinset` laws.
 * `Cslib.Probability.PMF.exists_map_uniformOfFintype_eq_iff`: exact divisibility criterion for
   pushing one finite uniform distribution to another.
+* `Cslib.Probability.PMF.uniformOfFintype_map_eq_of_card`: fiber-count criterion for equality of
+  mapped finite uniform distributions.
 -/
 
 public section
@@ -90,5 +93,21 @@ theorem exists_map_uniformOfFintype_eq_iff (α β : Type*) [Fintype α] [Nonempt
       rw [Fintype.card_prod, Fintype.card_fin, hq])
     refine ⟨Prod.fst ∘ e, ?_⟩
     rw [← PMF.map_comp, PMF.uniformOfFintype_map_equiv e, uniformOfFintype_prod_map_fst]
+
+/-- Two mapped finite uniform distributions agree if every fiber has the same relative size. -/
+theorem uniformOfFintype_map_eq_of_card {α β γ : Type*} [Fintype α] [Nonempty α] [Fintype β]
+    [Nonempty β] [DecidableEq γ] (f : α → γ) (g : β → γ)
+    (h : ∀ c : γ, (Finset.univ.filter fun a => f a = c).card * Fintype.card β =
+      (Finset.univ.filter fun b => g b = c).card * Fintype.card α) :
+    (uniformOfFintype α).map f = (uniformOfFintype β).map g := by
+  ext c
+  rw [uniformOfFintype_map_apply, uniformOfFintype_map_apply, Nat.card_eq_fintype_card,
+    Nat.card_eq_fintype_card, Fintype.card_subtype, Fintype.card_subtype]
+  have ha0 : (Fintype.card α : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+  have hb0 : (Fintype.card β : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+  refine (ENNReal.div_eq_div_iff ?_ ?_ ?_ ?_).mpr (by
+      rw [mul_comm, mul_comm (Fintype.card α : ℝ≥0∞)]
+      exact_mod_cast h c) <;>
+    first | exact ha0 | exact hb0 | exact ENNReal.natCast_ne_top _
 
 end Cslib.Probability.PMF
