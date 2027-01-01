@@ -71,6 +71,14 @@ theorem points_nodup (A : RectangleAnchors) : A.points.Nodup := by
   obtain ⟨right, bottom, left, top⟩ := A
   fin_cases right <;> cases bottom <;> fin_cases left <;> cases top <;> decide +kernel
 
+/-- Rectangle anchors occupy their vertical side or the midpoint of a horizontal side. -/
+theorem points_side_coordinates (A : RectangleAnchors) :
+    ∀ p ∈ A.points,
+      (p.1 = if sideOfPoint p = 0 then 5 else if sideOfPoint p = 2 then -5 else 0) ∧
+      (sideOfPoint p = 1 → p.2 = -10) ∧ (sideOfPoint p = 3 → p.2 = 10) := by
+  obtain ⟨right, bottom, left, top⟩ := A
+  fin_cases right <;> cases bottom <;> fin_cases left <;> cases top <;> decide +kernel
+
 /-- Every anchor is in the rectangle and on at least one of its four boundary lines. -/
 theorem points_on_boundary (A : RectangleAnchors) :
     ∀ p ∈ A.points, (-5 ≤ p.1 ∧ p.1 ≤ 5 ∧ -10 ≤ p.2 ∧ p.2 ≤ 10) ∧
