@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Automata.Omega.ParityGameDeterminacy
 public import CslibFrontier.Init
+import CslibFrontier.Foundations.Data.Finset.Recurrent
 import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
 import Mathlib.SetTheory.Cardinal.Order
 
@@ -75,32 +76,10 @@ priority `p ≤ d`, so `EvenWinsPlay π ↔ ¬ OddWinsPlay π`. -/
 theorem evenWinsPlay_iff_not_odd_of_prio_le {V : Type*} (G : ParityGame V) {d : ℕ}
     (hd : ∀ v, G.prio v ≤ d) (π : ℕ → V) :
     G.EvenWinsPlay π ↔ ¬ G.OddWinsPlay π := by
-  classical
   refine ⟨fun hE hO => G.not_evenWinsPlay_and_oddWinsPlay π ⟨hE, hO⟩, fun hnotO => ?_⟩
-  let infP : Finset ℕ := (Finset.range (d + 1)).filter fun p => ∀ N, ∃ k ≥ N, G.prio (π k) = p
-  have hfin : ∃ N₀, ∀ k ≥ N₀, G.prio (π k) ∈ infP := by
-    let finP : Finset ℕ := Finset.range (d + 1) \ infP
-    have hex : ∀ p : ℕ, ∃ M : ℕ, p ∈ finP → ∀ k ≥ M, G.prio (π k) ≠ p := by
-      intro p
-      by_cases hp : p ∈ finP
-      · have hnot : ¬ ∀ N, ∃ k ≥ N, G.prio (π k) = p := fun h =>
-          (Finset.mem_sdiff.mp hp).2 (Finset.mem_filter.mpr ⟨(Finset.mem_sdiff.mp hp).1, h⟩)
-        push Not at hnot
-        obtain ⟨M, hM⟩ := hnot
-        exact ⟨M, fun _ => hM⟩
-      · exact ⟨0, fun h => absurd h hp⟩
-    choose bound hbound using hex
-    refine ⟨finP.sup bound, fun k hk => ?_⟩
-    by_contra hnot
-    have hmem : G.prio (π k) ∈ finP :=
-      Finset.mem_sdiff.mpr ⟨Finset.mem_range.mpr (Nat.lt_succ_of_le (hd (π k))), hnot⟩
-    exact hbound (G.prio (π k)) hmem k (le_trans (Finset.le_sup hmem) hk) rfl
-  obtain ⟨N₀, hN₀⟩ := hfin
-  have hne : infP.Nonempty := ⟨G.prio (π N₀), hN₀ N₀ le_rfl⟩
-  obtain ⟨p, hp, hmax⟩ := Finset.exists_mem_eq_sup infP hne id
-  have hinf : ∀ N, ∃ k ≥ N, G.prio (π k) = p := (Finset.mem_filter.mp hp).2
-  have hbd : ∃ N, ∀ k ≥ N, G.prio (π k) ≤ p :=
-    ⟨N₀, fun k hk => le_trans (Finset.le_sup (f := id) (hN₀ k hk)) (le_of_eq hmax)⟩
+  obtain ⟨p, -, hinf, hbd⟩ := Cslib.ForMathlib.Finset.sup_recurrent_spec
+    (Finset.range (d + 1)) (fun k => G.prio (π k)) id
+    ⟨0, fun k _ => Finset.mem_range.mpr (Nat.lt_succ_of_le (hd (π k)))⟩
   rcases Nat.even_or_odd p with hev | hodd
   · exact ⟨p, hev, hinf, hbd⟩
   · exact absurd ⟨p, hodd, hinf, hbd⟩ hnotO

@@ -12,7 +12,7 @@ public import Mathlib.Algebra.Ring.Parity
 public import Mathlib.Data.Finset.Basic
 public import Mathlib.Data.Finset.Lattice.Fold
 public import Mathlib.Data.Fintype.Basic
-import Mathlib.Data.Finset.SDiff
+import CslibFrontier.Foundations.Data.Finset.Recurrent
 
 /-!
 # Finite Parity Game Arenas, Plays, Strategies, and Duality
@@ -114,24 +114,10 @@ open scoped Classical in
 private theorem limSupPrio_spec {V : Type*} [Fintype V] (G : ParityGame V) (π : ℕ → V) :
     (∀ N : ℕ, ∃ k ≥ N, G.prio (π k) = G.limSupPrio π) ∧
     ∃ N : ℕ, ∀ k ≥ N, G.prio (π k) ≤ G.limSupPrio π := by
-  classical
-  let infSet : Finset V := univ.filter fun v : V => ∀ N : ℕ, ∃ k ≥ N, π k = v
-  have hex : ∀ v : V, ∃ M : ℕ, v ∉ infSet → ∀ k ≥ M, π k ≠ v := fun v => by
-    by_cases hv : v ∈ infSet
-    · exact ⟨0, fun h => absurd hv h⟩
-    · simp only [infSet, mem_filter, mem_univ, true_and, not_forall, not_exists, not_and] at hv
-      obtain ⟨M, hM⟩ := hv
-      exact ⟨M, fun _ => hM⟩
-  choose bound hbound using hex
-  let N₀ := (univ \ infSet).sup bound
-  have hN₀ : ∀ k ≥ N₀, π k ∈ infSet := fun k hk => by
-    by_contra hnot
-    have hmem : π k ∈ univ \ infSet := mem_sdiff.mpr ⟨mem_univ _, hnot⟩
-    exact hbound (π k) hnot k (le_trans (le_sup hmem) hk) rfl
-  obtain ⟨v₀, hv₀, hv₀_eq⟩ := exists_mem_eq_sup infSet ⟨π N₀, hN₀ N₀ le_rfl⟩ G.prio
-  refine ⟨fun N => ?_, N₀, fun k hk => le_sup (f := G.prio) (hN₀ k hk)⟩
-  obtain ⟨k, hkN, hkv⟩ := (mem_filter.mp hv₀).2 N
-  exact ⟨k, hkN, by rw [hkv, ← hv₀_eq]; rfl⟩
+  obtain ⟨p, hp, hi, hb⟩ := Cslib.ForMathlib.Finset.sup_recurrent_spec univ π G.prio
+    ⟨0, fun _ _ => mem_univ _⟩
+  rw [show G.limSupPrio π = p from hp.symm]
+  exact ⟨hi, hb⟩
 
 /-- On a finite arena, `EvenWinsPlay` holds iff `Even (G.limSupPrio π)` iff `¬ G.OddWinsPlay π`. -/
 theorem evenWinsPlay_iff_limSup_and_not_odd {V : Type*} [Fintype V] (G : ParityGame V)
