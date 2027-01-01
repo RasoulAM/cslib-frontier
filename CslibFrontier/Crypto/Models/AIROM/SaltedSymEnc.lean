@@ -13,7 +13,6 @@ import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
-import CslibFrontier.Foundations.Data.BitString.Threshold
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Probability.PMF.Uniform
@@ -1069,11 +1068,6 @@ end Asymptotic
 
 /-! ### Unsalted Fixed-Advice Separation Witness -/
 
-private theorem majBit_agree_avg (b0 : Bool) :
-    (∑ b : Fin 3 → Bool, ∑ k : Fin 3,
-      if (xor b0 (b k) == Cslib.majority 3 b) then (1 : ℕ) else 0) = if b0 then 6 else 18 := by
-  cases b0 <;> decide
-
 private noncomputable def majAdvice {N : Type} [Fintype N] {mLen S : ℕ}
     (H : Unit × Fin 3 × N → BitString (mLen + 1)) : BitString S :=
   fun i => if h : i.val < Fintype.card N then
@@ -1100,38 +1094,6 @@ public noncomputable def unsaltedSymEncMajAdversary {N Req : Type} [Fintype N] {
   AIROMAdversary.isQueryBounded_of_forall fun _ c => by
     dsimp only [unsaltedSymEncMajAdversary]
     split <;> exact OracleComp.IsCostBounded.pure _ 0
-
-private theorem prob_majBit_agree_at_nonce {N : Type} [Fintype N] [DecidableEq N] {mLen : ℕ}
-    (b0 : Bool) (r : N) :
-    ∑ H : Unit × Fin 3 × N → BitString (mLen + 1),
-      (uniformOracle (Unit × Fin 3 × N) (BitString (mLen + 1)) H).toReal *
-        ((3 : ℝ)⁻¹ * ∑ k : Fin 3,
-          if (xor b0 (H ((), k, r) 0) == Cslib.majority 3 fun k' => H ((), k', r) 0) then (1 : ℝ)
-          else 0) =
-      if b0 then 1 / 4 else 3 / 4 := by
-  let e : Fin 3 ↪ Unit × Fin 3 × N := ⟨fun k => ((), k, r), fun _ _ h => by simpa using h⟩
-  let splitBit : (Fin 3 → BitString (mLen + 1)) ≃ (Fin 3 → Bool) × (Fin 3 → BitString mLen) :=
-    (Equiv.arrowCongr (Equiv.refl (Fin 3))
-      (Fin.consEquiv fun _ : Fin (mLen + 1) => Bool).symm).trans (Equiv.arrowProdEquivProdArrow ..)
-  have hproj : (uniformOracle (Unit × Fin 3 × N) (BitString (mLen + 1))).map
-      (fun H k => H (e k) 0) = PMF.uniformOfFintype (Fin 3 → Bool) := by
-    rw [uniformOracle, show (fun (H : Unit × Fin 3 × N → BitString (mLen + 1)) k => H (e k) 0) =
-        (Prod.fst ∘ splitBit) ∘ (fun H k => H (e k)) from rfl, ← PMF.map_comp,
-      Probability.PMF.uniformOfFintype_pi_map_comp_embedding e, ← PMF.map_comp,
-      Probability.PMF.uniformOfFintype_map_equiv splitBit,
-      Probability.PMF.uniformOfFintype_prod_map_fst]
-  have hsum := Probability.PMF.sum_map_mul (uniformOracle (Unit × Fin 3 × N) (BitString (mLen + 1)))
-    (fun H k => H (e k) 0)
-    (fun b => (3 : ℝ)⁻¹ * ∑ k : Fin 3, if (xor b0 (b k) == Cslib.majority 3 b) then (1 : ℝ) else 0)
-  rw [hproj] at hsum
-  refine hsum.symm.trans ?_
-  simp only [Probability.PMF.uniformOfFintype_apply_toReal, Fintype.card_fun,
-    Fintype.card_bool, Fintype.card_fin, ← Finset.mul_sum]
-  have hm : (∑ b : Fin 3 → Bool, ∑ k : Fin 3,
-      if (xor b0 (b k) == Cslib.majority 3 b) then (1 : ℝ) else 0) = if b0 then 6 else 18 := by
-    cases b0 <;> exact_mod_cast majBit_agree_avg _
-  rw [hm]
-  cases b0 <;> norm_num
 
 private theorem maj_real_run_eq {N Req : Type} [Fintype N] [Nonempty N]
     {mLen S : ℕ} (sel : Req → BitString (mLen + 1)) (req : Req) (hS : Fintype.card N ≤ S)
@@ -1181,7 +1143,15 @@ private theorem succProb_maj_real_eq {N Req : Type} [Fintype N] [Nonempty N] [De
   simp_rw [maj_real_run_eq sel req hS, Finset.mul_sum]
   rw [Finset.sum_comm]
   simp_rw [← mul_assoc, mul_comm ((uniformOracle _ _ _).toReal) ((Fintype.card N : ℝ)⁻¹),
-    mul_assoc, ← Finset.mul_sum, prob_majBit_agree_at_nonce (mLen := mLen) (sel req 0)]
+    mul_assoc, ← Finset.mul_sum,
+    show ∀ r : N, ∑ H : Unit × Fin 3 × N → BitString (mLen + 1),
+        (uniformOracle (Unit × Fin 3 × N) (BitString (mLen + 1)) H).toReal *
+          ((3 : ℝ)⁻¹ * ∑ k : Fin 3,
+            if (xor (sel req 0) (H ((), k, r) 0) == Cslib.majority 3 fun k' => H ((), k', r) 0)
+            then (1 : ℝ) else 0) =
+        if sel req 0 then 1 / 4 else 3 / 4 from fun r =>
+      prob_uniformOracle_majBit_agree ⟨fun k => ((), k, r), fun _ _ h => by simpa using h⟩
+        (sel req 0)]
   rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, ← mul_assoc,
     inv_mul_cancel₀ (by exact_mod_cast Fintype.card_ne_zero (α := N)), one_mul]
 
