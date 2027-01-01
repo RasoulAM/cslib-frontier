@@ -18,32 +18,45 @@ the deterministic algebraic protocol, fixed-width codecs, and security infrastru
 `HintlessPIR.Basic` and `HintlessPIR.Security` on a single shared sampler:
 
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.HintlessPIR.Protocol`:
-  parameter schedule `hintlessParams`, protocol definition `hintlessPIROfflineOnline`, exact
-  unframed concrete wire bounds (`0` setup upload, `0` offline hint, `hintlessUploadBits` upload,
-  `hintlessDownloadBits` download), unbounded-query zero-error correctness
-  (`isCorrect_hintlessPIROfflineOnline`), and per-query wire / RLWE noise / simulator laws.
+  parameter schedule `hintlessParams`, canonical wire validators (`validRLWECtVecWord`,
+  `validHintlessQueryWord`, `validHintlessAnswerWord`), protocol definition
+  `hintlessPIROfflineOnline` with nonzero CRS/secret/RLWE-mask sampling and fail-closed wire
+  validation, exact unframed concrete wire bounds (`0` setup upload, `0` offline hint,
+  `hintlessUploadBits` upload, `hintlessDownloadBits` download), unbounded-query zero-error
+  correctness (`isCorrect_hintlessPIROfflineOnline`), and per-query wire / RLWE noise / simulator
+  laws.
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.HintlessPIR.Privacy`:
-  concrete `2 * Q`-term `ModuleLWE.advantage + LWE.advantage` adaptive privacy bounds
-  (`hintlessPIROfflineOnline_ideal_advantage_le`, `hintlessPIROfflineOnline_multiQueryAdvantage_le`)
-  and asymptotic uniform strict-PPT multi-query adaptive privacy
-  (`isMultiQueryCompPrivate_hintlessPIROfflineOnline`) under `DecisionLWE` and rank-1
-  `DecisionModuleLWE` with zero circular-security assumptions (with word-level codecs and
-  approximate `ProbComp.sampleModNat` samplers imported privately from
+  concrete `ModuleLWE.advantage + LWE.advantage` adaptive privacy bounds
+  (`hintlessPIROfflineOnline_ideal_advantage_le`,
+  `hintlessPIROfflineOnline_multiQueryAdvantage_le`), and asymptotic uniform strict-PPT multi-query
+  adaptive privacy (`isMultiQueryCompPrivate_hintlessPIROfflineOnline`) under `DecisionLWE` and
+  rank-1 `DecisionModuleLWE` with zero circular-security assumptions (with word-level codecs and
+  approximate rejection-trial samplers imported privately from
   `OfflineOnline.HintlessPIR.WordCodecs`).
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.PIR.Computational.hintlessParams`: per-`κ` `HintlessPIRParams` record for
   fixed `(r, c, B)` and parameter schedules `(n, w, m, Q)`.
+* `Cslib.Crypto.Protocols.PIR.Computational.validRLWECtVecWord`,
+  `validHintlessQueryWord`, `validHintlessAnswerWord`: canonical fixed-width wire validators.
 * `Cslib.Crypto.Protocols.PIR.Computational.hintlessPIROfflineOnline`: scaled-parameter zero-hint
-  HintlessPIR `OfflineOnlineCPIR (Fin r × Fin c) (Fin (2 ^ B))` protocol with centered LWE secret
-  lift `s_int k = (s k).valMinAbs`.
+  HintlessPIR `OfflineOnlineCPIR (Fin r × Fin c) (Fin (2 ^ B))` protocol with nonzero sampling,
+  canonical wire validation, and centered LWE secret lift `s_int k = (s k).valMinAbs`.
 * `Cslib.Crypto.Protocols.PIR.Computational.hintlessRLWEPolyNoise`,
   `hintlessRLWEErrorLaw`, `hintlessQueryWordLaw`, `hintlessSimOf`, `hintlessSimQueryWord`,
-  `hintlessStepMLWEDist`, `hintlessStepLWEDist`: concrete and asymptotic two-hybrid reduction terms.
+  `mlweMaskNonzeroA`, `mlweZeroSecretHybridDist`, `hintlessStepMLWEDist`, `hintlessStepLWEDist`:
+  concrete and asymptotic two-hybrid reduction terms.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.PIR.Computational.validRLWECtVecWord_serialize`,
+  `validHintlessQueryWord_eq_true_iff`, `validHintlessAnswerWord_eq_true_iff`: canonical wire
+  validation round-trips and exact image characterizations.
+* `Cslib.Crypto.Protocols.PIR.Computational.ne_zero_of_mem_support_hintless_sampleCRS`,
+  `ne_zero_of_mem_support_hintless_query_rlweSecret`,
+  `ne_zero_of_mem_support_hintless_query_ctMask`: honest CRS, RLWE secret, and RLWE mask vectors
+  are nonzero on support in positive dimensions.
 * `Cslib.Crypto.Protocols.PIR.Computational.hasSetupUploadBound_hintlessPIROfflineOnline`,
   `hasHintBound_hintlessPIROfflineOnline`, `hasUploadBound_hintlessPIROfflineOnline`,
   `hasDownloadBound_hintlessPIROfflineOnline`: exact unframed concrete wire bounds (`0` setup
@@ -52,7 +65,7 @@ the deterministic algebraic protocol, fixed-width codecs, and security infrastru
   zero-error correctness (`IsCorrect`, hence `IsCorrectFor Q` for every `Q`).
 * `Cslib.Crypto.Protocols.PIR.Computational.hintlessPIROfflineOnline_ideal_advantage_le`,
   `hintlessPIROfflineOnline_multiQueryAdvantage_le`: concrete adaptive `Q`-query bounds on the
-  shared CRS `A` with zero circular-security assumption.
+  shared nonzero CRS `A` with zero circular-security assumption.
 * `Cslib.Crypto.Protocols.PIR.Computational.isMultiQueryCompPrivate_hintlessPIROfflineOnline`:
   asymptotic uniform strict-PPT `Q`-query adaptive privacy `IsMultiQueryCompPrivate` from
   `DecisionLWE` and rank-1 `DecisionModuleLWE`.

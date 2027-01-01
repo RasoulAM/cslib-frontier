@@ -8,10 +8,8 @@ module
 
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Tactic.NormNum
 
 /-!
 # Concrete Non-Vacuity, Adaptive Strategy & Negative Privacy Tests for `OfflineOnlineCPIR`
@@ -34,6 +32,11 @@ tracked under `#12909`:
   negative privacy witnesses linked from `manual/programs-crypto-and-probability/assumptions.md`,
   verifying that `IsMultiQueryCompPrivate` rejects both direct index leakage and OTP mask smuggling
   through `(setupUploadWire, hintWire)`.
+* `simplePIR_nonzero_sampling_and_wire_validation`,
+  `hintlessPIR_nonzero_sampling_and_wire_validation`, and
+  `hintlessPIR_fail_closed_protocol_and_reconstruct`: regression witnesses checking nonzero CRS,
+  secret, and RLWE mask support together with fail-closed wire validation (rejecting empty,
+  truncated, suffix-padded, and non-canonical `>= Q` wires) plus positive reconstruction contrasts.
 -/
 
 set_option linter.privateModule false
@@ -341,5 +344,261 @@ private theorem not_isMultiQueryCompPrivate_hintPadLeaking (D : Fin 2 → Bool) 
   rw [hEval 0 κ, hEval 1 κ]
   apply NNReal.coe_injective
   simp [Game.succProbability]
+
+/-! ### 5. SimplePIR Nonzero Sampling and Fail-Closed Wire Validation Tests -/
+
+/-- Regression test for `simplePIROfflineOnline`: nonzero CRS and query-secret support, fail-closed
+rejection of invalid setup/hint/query/answer wires (empty, truncated, suffix-padded, or
+uninitialized hint state), and positive reconstruction contrast returning `1 : Fin 2`. -/
+theorem simplePIR_nonzero_sampling_and_wire_validation :
+    (∀ κ (A : _root_.Matrix (Fin 2) (Fin 2) (ZMod (2 ^ 8))),
+      A ∈ (ProbComp.eval ((simplePIROfflineOnline (fun _ => 2) (fun _ => 8) (fun _ => 1)
+        2 2 1).sampleCRS κ)).support → A ≠ 0) ∧
+    (∀ κ cst idx cst' (s : Fin 2 → ZMod (2 ^ 8)) qW,
+      (cst', s, qW) ∈ (ProbComp.eval ((simplePIROfflineOnline (fun _ => 2) (fun _ => 8) (fun _ => 1)
+        2 2 1).query κ cst idx)).support → s ≠ 0) ∧
+    (let D : Fin 2 × Fin 2 → Fin (2 ^ 1) := fun _ => 1
+     let A : _root_.Matrix (Fin 2) (Fin 2) (ZMod (2 ^ 8)) := _root_.Matrix.of fun _ _ => 1
+     let s : Fin 2 → ZMod (2 ^ 8) := fun _ => 1
+     let hintW := (simplePIRWitness.serverPreprocess 0 D A []).2
+     let cstValid := simplePIRWitness.clientInit 0 () A hintW
+     let cstEmpty := simplePIRWitness.clientInit 0 () A []
+     let cstPadded := simplePIRWitness.clientInit 0 () A (hintW ++ [true])
+     let qW := LWE.serializeSecret (simplePIROnlineQuery 1 A s 0 0)
+     let aW := (simplePIRWitness.answer 0 D () qW).2
+     (simplePIRWitness.serverPreprocess 0 D A [true]).2 = [] ∧
+     hintW.length = 32 ∧ cstEmpty.2 = none ∧ cstPadded.2 = none ∧
+     (simplePIRWitness.answer 0 D () []).2 = [] ∧
+     (simplePIRWitness.answer 0 D () (qW ++ [true])).2 = [] ∧
+     simplePIRWitness.reconstruct 0 (0, 0) cstValid s [] = 0 ∧
+     simplePIRWitness.reconstruct 0 (0, 0) cstValid s (aW ++ [true]) = 0 ∧
+     simplePIRWitness.reconstruct 0 (0, 0) cstEmpty s aW = 0 ∧
+     simplePIRWitness.reconstruct 0 (0, 0) cstValid s aW = 1) := by
+  refine ⟨fun κ A hA =>
+      ne_zero_of_mem_support_simplePIR_sampleCRS (by omega) (by omega) (by omega) hA,
+    fun κ cst idx cst' s qW hq =>
+      ne_zero_of_mem_support_simplePIR_query (by omega) (by omega) hq,
+    ?_⟩
+  intro D A s hintW cstValid cstEmpty cstPadded qW aW
+  have hHintEq : hintW = Cslib.Matrix.toBinary (simplePIRHint D A) := rfl
+  have hHintLen : hintW.length = 32 := by
+    rw [hHintEq]
+    simp [Cslib.Matrix.length_toBinary]
+  have hQLen : qW.length = 16 := by
+    simp [qW, LWE.length_serializeSecret]
+  have hAnsEq : aW = LWE.serializeSecret
+      (simplePIROnlineAnswer D (simplePIROnlineQuery 1 A s 0 0)) := by
+    simp only [aW, simplePIRWitness, simplePIROfflineOnline, hQLen, ↓reduceIte, qW,
+      LWE.decode_serializeSecret]
+  have hALen : aW.length = 16 := by
+    rw [hAnsEq]
+    simp [LWE.length_serializeSecret]
+  have hCstValid : cstValid = (A, some (simplePIRHint D A)) := by
+    dsimp only [cstValid, simplePIRWitness, simplePIROfflineOnline]
+    rw [hHintLen]
+    simp only [↓reduceIte, hHintEq, Cslib.Matrix.ofBinary_toBinary]
+  have hCstEmpty : cstEmpty = (A, none) := by
+    simp only [cstEmpty, simplePIRWitness, simplePIROfflineOnline, List.length_nil]
+    rfl
+  have hCstPadded : cstPadded = (A, none) := by
+    simp only [cstPadded, simplePIRWitness, simplePIROfflineOnline, List.length_append,
+      List.length_singleton, hHintLen]
+    rfl
+  have hRecPos : simplePIROnlineReconstruct 1 (simplePIRHint D A) s
+      (simplePIROnlineAnswer D (simplePIROnlineQuery 1 A s 0 0)) 0 = 1 :=
+    simplePIROnline_correct (η := 0) D A s 0 0 0 (by omega) (fun _ => by simp) (by norm_num)
+  refine ⟨rfl, hHintLen, congrArg Prod.snd hCstEmpty, congrArg Prod.snd hCstPadded, rfl,
+    by
+      simp only [simplePIRWitness, simplePIROfflineOnline, List.length_append,
+        List.length_singleton, hQLen]
+      rfl,
+    by
+      simp only [simplePIRWitness, simplePIROfflineOnline, List.length_nil]
+      rfl,
+    by
+      simp only [simplePIRWitness, simplePIROfflineOnline, List.length_append,
+        List.length_singleton, hALen]
+      rfl,
+    by
+      simp only [simplePIRWitness, simplePIROfflineOnline, hALen, ↓reduceIte, hCstEmpty]
+      rfl,
+    by
+      dsimp only [simplePIRWitness, simplePIROfflineOnline]
+      rw [hALen]
+      simp only [↓reduceIte, hCstValid, hAnsEq, LWE.decode_serializeSecret, hRecPos]⟩
+
+/-! ### 6. HintlessPIR Nonzero Sampling and Canonical Wire Validation Tests -/
+
+/-- Regression test for `hintlessPIROfflineOnline`: nonzero CRS, RLWE secret, and RLWE mask
+support, plus canonical query/answer wire validator round-trips and rejection of empty,
+suffix-padded, and non-canonical `≥ Q` words. -/
+theorem hintlessPIR_nonzero_sampling_and_wire_validation :
+    let n : ℕ → ℕ := fun _ => 1
+    let w : ℕ → ℕ := fun _ => 6
+    let η : ℕ → ℕ := fun _ => 1
+    let m : ℕ → ℕ := fun _ => 1
+    let Q : ℕ → ℕ := fun _ => 2 ^ 20 + 1
+    let η_rlwe : ℕ → ℕ := fun _ => 1
+    (∀ κ (A : _root_.Matrix (Fin 2) (Fin (n κ)) (ZMod (2 ^ w κ))),
+      A ∈ (ProbComp.eval
+        ((hintlessPIROfflineOnline n w η m Q η_rlwe 2 2 1).sampleCRS κ)).support → A ≠ 0) ∧
+    (∀ κ cst idx cst' (s_rlwe : Negacyclic (ZMod (Q κ)) (2 ^ m κ)) qW,
+      (cst', s_rlwe, qW) ∈ (ProbComp.eval
+        ((hintlessPIROfflineOnline n w η m Q η_rlwe 2 2 1).query κ cst idx)).support →
+        s_rlwe ≠ 0 ∧
+        (fun k => ((deserializeHintlessQueryFixed
+          (hintlessParams n w m Q 2 2 1 κ) qW).ctS k).mask) ≠ 0) ∧
+    (let D : Fin 2 × Fin 2 → Fin (2 ^ 1) := fun _ => 1
+     let A : _root_.Matrix (Fin 2) (Fin 1) (ZMod (2 ^ 6)) := _root_.Matrix.of fun _ _ => 1
+     let s : Fin 1 → ZMod (2 ^ 6) := fun _ => 1
+     let s_r : Negacyclic (ZMod hintlessWitnessParams.Q) 2 := Negacyclic.ofCoeffs 1
+     let A_r : Fin 1 → Negacyclic (ZMod hintlessWitnessParams.Q) 2 :=
+       fun _ => Negacyclic.ofCoeffs 1
+     let q := hintlessQuery hintlessWitnessParams A s (fun k => (s k).valMinAbs) 0
+       (0 : Fin 2) s_r A_r 0
+     let qW := serializeHintlessQueryFixed q
+     let aW := serializeHintlessAnswerFixed
+       (hintlessAnswerOfHint hintlessWitnessParams D (simplePIRHint D A) q)
+     let nonCanon := List.replicate 96 true
+     (validHintlessQueryWord hintlessWitnessParams qW = true ∧
+       ∃ q' : HintlessQuery hintlessWitnessParams, serializeHintlessQueryFixed q' = qW) ∧
+     (validHintlessAnswerWord hintlessWitnessParams aW = true ∧
+       ∃ a' : HintlessAnswer hintlessWitnessParams, serializeHintlessAnswerFixed a' = aW) ∧
+     validHintlessQueryWord hintlessWitnessParams [] = false ∧
+     validHintlessQueryWord hintlessWitnessParams (qW ++ [true]) = false ∧
+     validHintlessQueryWord hintlessWitnessParams nonCanon = false ∧
+     validHintlessAnswerWord hintlessWitnessParams [] = false ∧
+     validHintlessAnswerWord hintlessWitnessParams (aW ++ [true]) = false ∧
+     validHintlessAnswerWord hintlessWitnessParams nonCanon = false) := by
+  intro n w η m Q η_rlwe
+  refine ⟨fun κ A hA =>
+      ne_zero_of_mem_support_hintless_sampleCRS (by omega) (by simp [n]) (by simp [w]) hA,
+    fun κ cst idx cst' s_rlwe qW hq =>
+      ⟨ne_zero_of_mem_support_hintless_query_rlweSecret (by norm_num [Q]) hq,
+        ne_zero_of_mem_support_hintless_query_ctMask (by simp [n]) (by norm_num [Q]) hq⟩,
+    ?_⟩
+  dsimp only
+  let D : Fin 2 × Fin 2 → Fin (2 ^ 1) := fun _ => 1
+  let A : _root_.Matrix (Fin 2) (Fin 1) (ZMod (2 ^ 6)) := _root_.Matrix.of fun _ _ => 1
+  let s : Fin 1 → ZMod (2 ^ 6) := fun _ => 1
+  let s_r : Negacyclic (ZMod hintlessWitnessParams.Q) 2 := Negacyclic.ofCoeffs 1
+  let A_r : Fin 1 → Negacyclic (ZMod hintlessWitnessParams.Q) 2 := fun _ => Negacyclic.ofCoeffs 1
+  let q := hintlessQuery hintlessWitnessParams A s (fun k => (s k).valMinAbs) 0
+    (0 : Fin 2) s_r A_r 0
+  let qW := serializeHintlessQueryFixed q
+  let aW := serializeHintlessAnswerFixed
+    (hintlessAnswerOfHint hintlessWitnessParams D (simplePIRHint D A) q)
+  have hqV : validHintlessQueryWord hintlessWitnessParams qW = true :=
+    validHintlessQueryWord_serialize q
+  have haV : validHintlessAnswerWord hintlessWitnessParams aW = true :=
+    validHintlessAnswerWord_serialize _
+  have hqLen : qW.length = 96 :=
+    (decide_eq_true_eq.mp ((Bool.and_eq_true _ _).mp hqV).1).trans hintlessWitnessParams_comm_bits.1
+  have haLen : aW.length = 96 :=
+    (decide_eq_true_eq.mp ((Bool.and_eq_true _ _).mp haV).1).trans hintlessWitnessParams_comm_bits.2
+  refine ⟨⟨hqV, (validHintlessQueryWord_eq_true_iff qW).mp hqV⟩,
+    ⟨haV, (validHintlessAnswerWord_eq_true_iff aW).mp haV⟩,
+    by
+      rw [validHintlessQueryWord, List.length_nil, hintlessWitnessParams_comm_bits.1]
+      rfl,
+    by
+      rw [validHintlessQueryWord, List.length_append, List.length_singleton, hqLen,
+        hintlessWitnessParams_comm_bits.1]
+      rfl,
+    by decide,
+    by
+      rw [validHintlessAnswerWord, List.length_nil, hintlessWitnessParams_comm_bits.2]
+      rfl,
+    by
+      rw [validHintlessAnswerWord, List.length_append, List.length_singleton, haLen,
+        hintlessWitnessParams_comm_bits.2]
+      rfl,
+    by decide⟩
+
+/-- Regression test for `hintlessPIROfflineOnline`: fail-closed `serverPreprocess`, `clientInit`,
+`answer`, and `reconstruct` on empty, suffix-padded, non-canonical `≥ Q`, and uninitialized inputs,
+contrasted with positive honest reconstruction returning `1 : Fin 2`. -/
+theorem hintlessPIR_fail_closed_protocol_and_reconstruct :
+    let P := hintlessParams (fun _ => 1) (fun _ => 6) (fun _ => 1) (fun _ => 2 ^ 20 + 1) 2 2 1 0
+    let D : Fin 2 × Fin 2 → Fin (2 ^ 1) := fun _ => 1
+    let A : _root_.Matrix (Fin 2) (Fin 1) (ZMod (2 ^ 6)) := _root_.Matrix.of fun _ _ => 1
+    let s : Fin 1 → ZMod (2 ^ 6) := fun _ => 1
+    let s_r : Negacyclic (ZMod P.Q) P.d := Negacyclic.ofCoeffs 1
+    let A_r : Fin 1 → Negacyclic (ZMod P.Q) P.d := fun _ => Negacyclic.ofCoeffs 1
+    let q := hintlessQuery P A s (fun k => (s k).valMinAbs) 0 (0 : Fin 2) s_r A_r 0
+    let qW := serializeHintlessQueryFixed q
+    let sstValid := (hintlessPIRWitness.serverPreprocess 0 D A []).1
+    let sstBad := (hintlessPIRWitness.serverPreprocess 0 D A [true]).1
+    let cstValid := hintlessPIRWitness.clientInit 0 () A []
+    let cstBad := hintlessPIRWitness.clientInit 0 () A [true]
+    let aW := (hintlessPIRWitness.answer 0 D sstValid qW).2
+    let nonCanon := List.replicate 96 true
+    sstBad = none ∧ cstBad.2 = false ∧
+    (hintlessPIRWitness.answer 0 D sstBad qW).2 = [] ∧
+    (hintlessPIRWitness.answer 0 D sstValid []).2 = [] ∧
+    (hintlessPIRWitness.answer 0 D sstValid (qW ++ [true])).2 = [] ∧
+    (hintlessPIRWitness.answer 0 D sstValid nonCanon).2 = [] ∧
+    hintlessPIRWitness.reconstruct 0 (0, 0) cstBad s_r aW = 0 ∧
+    hintlessPIRWitness.reconstruct 0 (0, 0) cstValid s_r [] = 0 ∧
+    hintlessPIRWitness.reconstruct 0 (0, 0) cstValid s_r (aW ++ [true]) = 0 ∧
+    hintlessPIRWitness.reconstruct 0 (0, 0) cstValid s_r nonCanon = 0 ∧
+    hintlessPIRWitness.reconstruct 0 (0, 0) cstValid s_r aW = 1 := by
+  intro P D A s s_r A_r q qW sstValid sstBad cstValid cstBad aW nonCanon
+  let ans := hintlessAnswerOfHint P D (simplePIRHint D A) q
+  have hUp : hintlessUploadBits P = 96 := hintlessWitnessParams_comm_bits.1
+  have hDown : hintlessDownloadBits P = 96 := hintlessWitnessParams_comm_bits.2
+  have hqV : validHintlessQueryWord P qW = true := validHintlessQueryWord_serialize q
+  have hAns (w : List Bool) : (hintlessPIRWitness.answer 0 D sstValid w).2 =
+      if validHintlessQueryWord P w = true then
+        serializeHintlessAnswerFixed
+          (hintlessAnswerOfHint P D (simplePIRHint D A) (deserializeHintlessQueryFixed P w))
+      else [] := by
+    change (if validHintlessQueryWord P w = true then
+      (some (simplePIRHint D A), serializeHintlessAnswerFixed
+        (hintlessAnswerOfHint P D (simplePIRHint D A) (deserializeHintlessQueryFixed P w)))
+      else (some (simplePIRHint D A), [])).2 = _
+    cases validHintlessQueryWord P w <;> rfl
+  have hRec (w : List Bool) : hintlessPIRWitness.reconstruct 0 (0, 0) cstValid s_r w =
+      if validHintlessAnswerWord P w = true then
+        hintlessDecode P s_r (deserializeHintlessAnswerFixed P w) (0 : Fin 2)
+      else 0 := by
+    change (if (true && validHintlessAnswerWord P w) = true then
+      hintlessDecode P s_r (deserializeHintlessAnswerFixed P w) (0 : Fin 2) else 0) = _
+    cases validHintlessAnswerWord P w <;> rfl
+  have haEq : aW = serializeHintlessAnswerFixed ans := by
+    simp only [aW, hAns qW, hqV, ↓reduceIte, qW, ans, deserializeHintlessQueryFixed_serialize]
+  have haV : validHintlessAnswerWord P aW = true := haEq ▸ validHintlessAnswerWord_serialize ans
+  have hqLen : qW.length = 96 :=
+    (decide_eq_true_eq.mp ((Bool.and_eq_true _ _).mp hqV).1).trans hUp
+  have haLen : aW.length = 96 :=
+    (decide_eq_true_eq.mp ((Bool.and_eq_true _ _).mp haV).1).trans hDown
+  have hqEmpty : validHintlessQueryWord P [] = false := by
+    rw [validHintlessQueryWord, List.length_nil, hUp]
+    rfl
+  have hqPad : validHintlessQueryWord P (qW ++ [true]) = false := by
+    rw [validHintlessQueryWord, List.length_append, List.length_singleton, hqLen, hUp]
+    rfl
+  have haEmpty : validHintlessAnswerWord P [] = false := by
+    rw [validHintlessAnswerWord, List.length_nil, hDown]
+    rfl
+  have haPad : validHintlessAnswerWord P (aW ++ [true]) = false := by
+    rw [validHintlessAnswerWord, List.length_append, List.length_singleton, haLen, hDown]
+    rfl
+  have hRecPos : hintlessDecode P s_r ans (0 : Fin 2) = 1 :=
+    hintlessPIR_correct P D A s (fun k => (s k).valMinAbs) 0 s_r A_r 0
+      (0 : Fin 2) (0 : Fin 2) 1 (2 ^ 6 / 2) 1 (by decide) (fun _ => by simp)
+      (fun k => ZMod.coe_valMinAbs (s k))
+      (fun k => Int.natCast_natAbs (s k).valMinAbs ▸
+        Int.ofNat_le.mpr (ZMod.natAbs_valMinAbs_le (s k)))
+      (fun _ _ => by simp) (by decide) (by decide)
+  refine ⟨rfl, rfl, rfl, (hAns []).trans (by simp only [hqEmpty, Bool.false_eq_true, ↓reduceIte]),
+    (hAns _).trans (by simp only [hqPad, Bool.false_eq_true, ↓reduceIte]),
+    (hAns _).trans (by simp only [show validHintlessQueryWord P nonCanon = false by decide,
+      Bool.false_eq_true, ↓reduceIte]),
+    rfl, (hRec []).trans (by simp only [haEmpty, Bool.false_eq_true, ↓reduceIte]),
+    (hRec _).trans (by simp only [haPad, Bool.false_eq_true, ↓reduceIte]),
+    (hRec _).trans (by simp only [show validHintlessAnswerWord P nonCanon = false by decide,
+      Bool.false_eq_true, ↓reduceIte]), ?_⟩
+  rw [hRec aW, ite_eq_left haV, haEq, deserializeHintlessAnswerFixed_serialize, hRecPos]
 
 end CslibFrontierTests.Crypto.PIROfflineOnline
