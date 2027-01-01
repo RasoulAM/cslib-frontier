@@ -119,7 +119,11 @@ register_result "regular-density-fractional-part-strict-lower-bound" where
     Cslib.ForMathlib.Language.IsRegular.exists_iSup_starChain_unambiguous,
     Cslib.ForMathlib.Language.fractionalPart_one_of_le_one
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-6 at main \
+    commit 16551d2c15 against Yu1997 (first edition, Vol. 1, Ch. 2; scan SHA-256 10c9ada5…a83bab), \
+    printed pp. 80–82 from rendered page images: PASS (#25146, issuecomment-8268280219); earlier \
+    check at the PR head: issuecomment-8260378942."
   scope := "Theorem 3.8 (h), lower half, under the strict reading of Θ: for a regular language \
     L over a finite alphabet with polynomially bounded density (PolynomiallyBounded (density \
     L), implied by the chapter's ρ_L(n) = O(n^k)) and (n+1)^k ≤ D·ρ_L(n) for all n ≥ N, and \
