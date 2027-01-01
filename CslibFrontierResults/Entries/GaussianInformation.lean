@@ -83,3 +83,23 @@ register_result "gaussian-vector-information" where
     52f8fbfc9f25dd1a48cf0a61bd8baf9405f8bcfe \
     (https://github.com/cslib-community/cslib-frontier/pull/25689#independent-source-check)."
   scope := "Positive definite marginal blocks or, for additive noise, output covariance."
+
+register_result "gaussian-information-vanishing-noise" where
+  title := "Gaussian information with singular marginals"
+  topic := "probability"
+  original := true
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 3.5, correction",
+      locator := "CUP prepublication 2024-08-16, p. 49 (PDF p. 74)" }
+  ]
+  theorems := [
+    Cslib.Probability.tendsto_log_det_measureMutualInfo_multivariateGaussian,
+    Cslib.Probability.tendsto_log_det_measureMutualInfo_add_multivariateGaussian
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    c4ba7f1c097984446d08c654c82d72ec89b2a33a \
+    (https://github.com/cslib-community/cslib-frontier/pull/25727#independent-source-check)."
+  scope := "Original correction for arbitrary positive semidefinite covariances. Positive \
+    variances approach zero along any sequence. The joint formula perturbs both blocks. The \
+    additive formula perturbs only the noise."
