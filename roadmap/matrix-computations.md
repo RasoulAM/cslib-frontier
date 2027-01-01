@@ -7,9 +7,9 @@ The proposed milestones select representative results and do not cover every exe
 
 ## First milestone — a triangular solve (§§1.1, 2.7, 3.1)
 
-- **Exact result.** Implement row-oriented forward substitution (Algorithm 3.1.1) for a nonsingular lower triangular real matrix.
-  Prove that after row `i` the overwritten prefix solves the leading system and the untouched suffix still contains the original right-hand side.
-  Deduce uniqueness and test a one-row system, a nontrivial two-row solve and rejection of a zero diagonal before division.
+- **Exact result completed.** [Row-oriented forward substitution](../CslibFrontier/Algorithms/LinearAlgebra/ForwardSubstitution.lean) implements Algorithm 3.1.1 over fields with decidable equality.
+  For lower triangular matrices, `forwardSubstituteRows_spec` proves that the overwritten prefix solves the leading system and the suffix retains the original right-hand side.
+  `forwardSubstitute_spec` gives uniqueness on success and singularity on failure. Examples cover dimensions zero through two and rejection of a zero pivot before division.
 - **Work and storage.** For left-to-right dot products initialized with their first product, derive `n(n−1)/2` multiplications, as many additions and subtractions combined, and `n` divisions.
   Refine the loop to an in-place array program and prove its access bounds, preservation of the matrix and `n²` scalar operation count.
 - **Rounding.** Fix the evaluation order, unit roundoff `u`, representable inputs and range assumptions for every intermediate.
@@ -65,7 +65,7 @@ The mathematical prerequisites can be used independently of the algorithm that c
 | --- | --- | --- |
 | 1 | Partial. `WordRAM.Freivalds` includes a modular matrix-vector kernel with a step bound. | Connect dense and sparse arithmetic schedules to their respective layouts and transfer costs. |
 | 2 | Formalized prerequisites include Mathlib’s `Matrix.Normed` and `InnerProductSpace.SingularValues` modules. Frontier adds `SingularValueWeyl`, `EuclideanOpNorm` and `PolarDecomposition` in `Foundations/LinearAlgebra/Matrix`. | Derive finite error bounds for each reduction order used by Chapter 1. |
-| 3 | Partial. `Cslib.LinearAlgebra.backSubstitute` solves the upper system recursively. The Word RAM implementation treats a finite field. | [Row-oriented forward substitution](https://github.com/cslib-community/cslib-frontier/issues/25274) is missing. Use both orientations in LU. |
+| 3 | Partial. `Cslib.LinearAlgebra.backSubstitute` solves the upper system recursively. The Word RAM implementation treats a finite field. [Row-oriented forward substitution](https://github.com/cslib-community/cslib-frontier/issues/25274) is verified in exact arithmetic. | Prove the [arithmetic count](https://github.com/cslib-community/cslib-frontier/issues/25278). Use both orientations in LU. |
 | 4 | Partial. `Foundations/LinearAlgebra/Matrix/LDL` gives exact symmetric factorization. `LDLCert.map_eq_of_eq` provides a unit lower factor. `Cslib.LinearAlgebra.isLUOf` checks sparse factors. | Solve from certified factors, then prove the corresponding factorization routines and costs. |
 | 5 | Mathlib’s orthogonal reflections are a prerequisite. | Construct stable reflector parameters and apply the triangular solver to QR. |
 | 7 | Mathlib’s Rayleigh quotient is a prerequisite. | Use Chapter 5 transformations in Hessenberg reduction and shifted QR. |
