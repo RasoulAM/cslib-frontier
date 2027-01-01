@@ -9,11 +9,16 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Calculus.Deriv.Basic
+public import Mathlib.Analysis.Convex.Function
+public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Series
+import Mathlib.Analysis.Convex.Deriv
 import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
+import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
+import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -40,6 +45,12 @@ power series term by term.
 * `Cslib.ForMathlib.Real.tanh_ge_sub_cube_div_three`: `x - x³ / 3 ≤ tanh x` for `x ≥ 0`.
 * `Cslib.ForMathlib.Real.log_cosh_ge_sq_div_two_sub_quartic`:
   `x² / 2 - x⁴ / 12 ≤ log (cosh x)`.
+* `Cslib.ForMathlib.Real.tanh_lt_self_of_pos`, `Cslib.ForMathlib.Real.log_cosh_lt_sq_div_two`:
+  strict hyperbolic inequalities.
+* `Cslib.ForMathlib.Real.strictAntiOn_tanh_div_self`: `z ↦ tanh z / z` is strictly antitone on
+  `(0, ∞)`.
+* `Cslib.ForMathlib.Real.strictConcaveOn_log_cosh_sqrt`: `s ↦ log (cosh √(c s))` is strictly
+  concave on `[0, ∞)` for `c > 0`.
 -/
 
 public section
@@ -253,5 +264,99 @@ theorem log_cosh_ge_sq_div_two_sub_quartic (x : ℝ) :
 theorem cosh_le_exp_abs (x : ℝ) : cosh x ≤ exp |x| := by
   rw [cosh_eq]
   linarith [exp_le_exp.mpr (le_abs_self x), exp_le_exp.mpr (neg_le_abs x)]
+
+/-- For every `z > 0`, `tanh z < z`. -/
+theorem tanh_lt_self_of_pos {z : ℝ} (hz : 0 < z) : tanh z < z := by
+  let f : ℝ → ℝ := fun t => t - tanh t
+  have hcont : ContinuousOn f (Set.Ici 0) := (continuous_id.sub continuous_tanh).continuousOn
+  have hpos : ∀ x ∈ interior (Set.Ici (0 : ℝ)), 0 < deriv f x := by
+    intro x hx
+    rw [interior_Ici] at hx
+    have hd : HasDerivAt f (1 - (cosh x)⁻¹ ^ 2) x :=
+      (hasDerivAt_id x).fun_sub (hasDerivAt_tanh x)
+    rw [hd.deriv, inv_pow, sub_pos, inv_lt_one_iff₀]
+    exact Or.inr (by nlinarith [Real.one_lt_cosh.mpr hx.ne'])
+  have h := (strictMonoOn_of_deriv_pos (convex_Ici 0) hcont hpos)
+    (Set.mem_Ici.mpr le_rfl) (Set.mem_Ici.mpr hz.le) hz
+  simp only [f, tanh_zero, sub_zero] at h
+  linarith
+
+/-- For every `z ≠ 0`, `log (cosh z) < z² / 2`. -/
+theorem log_cosh_lt_sq_div_two {z : ℝ} (hz : z ≠ 0) : log (cosh z) < z ^ 2 / 2 := by
+  have hpos : ∀ w : ℝ, 0 < w → log (cosh w) < w ^ 2 / 2 := by
+    intro w hw
+    let g : ℝ → ℝ := fun t => t ^ 2 / 2 - log (cosh t)
+    have hcont : ContinuousOn g (Set.Ici 0) :=
+      (((continuous_pow 2).div_const 2).sub
+        (continuous_cosh.log fun t => (cosh_pos t).ne')).continuousOn
+    have hderiv_pos : ∀ x ∈ interior (Set.Ici (0 : ℝ)), 0 < deriv g x := by
+      intro x hx
+      rw [interior_Ici] at hx
+      have hd1 : HasDerivAt (fun t : ℝ => t ^ 2 / 2) x x := by
+        simpa using (hasDerivAt_pow 2 x).div_const 2
+      have hd2 : HasDerivAt (fun t : ℝ => log (cosh t)) (tanh x) x := by
+        simpa [tanh_eq_sinh_div_cosh] using (hasDerivAt_cosh x).log (cosh_pos x).ne'
+      rw [(hd1.fun_sub hd2).deriv]
+      linarith [tanh_lt_self_of_pos hx]
+    have h := (strictMonoOn_of_deriv_pos (convex_Ici 0) hcont hderiv_pos)
+      (Set.mem_Ici.mpr le_rfl) (Set.mem_Ici.mpr hw.le) hw
+    simp only [g, zero_pow two_ne_zero, zero_div, cosh_zero, log_one, sub_zero] at h
+    linarith
+  rcases lt_or_gt_of_ne hz with hneg | hgt
+  · simpa [cosh_neg, neg_sq] using hpos (-z) (neg_pos.mpr hneg)
+  · exact hpos z hgt
+
+/-- `z ↦ tanh z / z` is strictly antitone on `(0, ∞)`. -/
+theorem strictAntiOn_tanh_div_self :
+    StrictAntiOn (fun z : ℝ => tanh z / z) (Set.Ioi 0) := by
+  have hcont : ContinuousOn (fun z : ℝ => tanh z / z) (Set.Ioi 0) :=
+    continuous_tanh.continuousOn.div continuous_id.continuousOn fun z hz => (Set.mem_Ioi.mp hz).ne'
+  refine strictAntiOn_of_deriv_neg (convex_Ioi 0) hcont fun z hz => ?_
+  rw [interior_Ioi] at hz
+  have hz0 : 0 < z := hz
+  have hc : cosh z ≠ 0 := (cosh_pos z).ne'
+  rw [((hasDerivAt_tanh z).fun_div (hasDerivAt_id' z) hz0.ne').deriv]
+  apply div_neg_of_neg_of_pos _ (sq_pos_of_ne_zero hz0.ne')
+  have hnum : (cosh z)⁻¹ ^ 2 * z - tanh z * 1 =
+      (z - sinh z * cosh z) / cosh z ^ 2 := by
+    rw [tanh_eq_sinh_div_cosh]
+    field_simp [hc]
+  rw [hnum]
+  apply div_neg_of_neg_of_pos _ (sq_pos_of_ne_zero hc)
+  have h2 : sinh (2 * z) = 2 * sinh z * cosh z := sinh_two_mul z
+  linarith [Real.self_lt_sinh_iff.mpr (show 0 < 2 * z by linarith)]
+
+/-- For `c > 0`, `s ↦ log (cosh √(c s))` is strictly concave on `[0, ∞)`. -/
+theorem strictConcaveOn_log_cosh_sqrt {c : ℝ} (hc : 0 < c) :
+    StrictConcaveOn ℝ (Set.Ici 0) (fun s : ℝ => log (cosh (sqrt (c * s)))) := by
+  let η : ℝ → ℝ := fun s => log (cosh (sqrt (c * s)))
+  have hcont : ContinuousOn η (Set.Ici 0) :=
+    ((continuous_cosh.comp
+      (continuous_sqrt.comp (continuous_const.mul continuous_id))).log
+      (fun _ => (cosh_pos _).ne')).continuousOn
+  have hderiv : ∀ s ∈ Set.Ioi (0 : ℝ),
+      deriv η s = (c / 2) * (tanh (sqrt (c * s)) / sqrt (c * s)) := by
+    intro s hs
+    have hcs : 0 < c * s := mul_pos hc hs
+    have h1 : HasDerivAt (fun t : ℝ => c * t) c s := by
+      simpa using (hasDerivAt_id s).const_mul c
+    have h2 : HasDerivAt (fun t : ℝ => sqrt (c * t)) (c / (2 * sqrt (c * s))) s :=
+      ((hasDerivAt_sqrt hcs.ne').comp s h1).congr_deriv (by ring)
+    have h4 : HasDerivAt η
+        (sinh (sqrt (c * s)) * (c / (2 * sqrt (c * s))) / cosh (sqrt (c * s))) s :=
+      ((hasDerivAt_cosh _).comp s h2).log (cosh_pos _).ne'
+    rw [h4.deriv, tanh_eq_sinh_div_cosh]
+    have hsq : sqrt (c * s) ≠ 0 := (sqrt_pos.mpr hcs).ne'
+    have hch : cosh (sqrt (c * s)) ≠ 0 := (cosh_pos _).ne'
+    field_simp [hsq, hch]
+  have hanti : StrictAntiOn (deriv η) (interior (Set.Ici 0)) := by
+    rw [interior_Ici]
+    intro s₁ hs₁ s₂ hs₂ hlt
+    rw [hderiv s₁ hs₁, hderiv s₂ hs₂]
+    refine mul_lt_mul_of_pos_left ?_ (half_pos hc)
+    exact strictAntiOn_tanh_div_self (sqrt_pos.mpr (mul_pos hc hs₁))
+      (sqrt_pos.mpr (mul_pos hc hs₂))
+      (sqrt_lt_sqrt (mul_pos hc hs₁).le (mul_lt_mul_of_pos_left hlt hc))
+  exact hanti.strictConcaveOn_of_deriv (convex_Ici 0) hcont
 
 end Cslib.ForMathlib.Real
