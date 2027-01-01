@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Cslib.Probability.PMF
+public import CslibFrontier.Languages.Probabilistic.Basic
 import CslibFrontier.Probability.PMF
 import CslibFrontier.Tactic.SuppCases
 
@@ -50,6 +51,9 @@ challenge this gives the book's Definition 19.5 (`SpecialHVZK.conversation_eq`).
 * `SigmaProtocol.Complete`: honest conversations always accept.
 * `SigmaProtocol.SpecialSoundness`: an explicit witness extractor (Definition 19.4).
 * `SigmaProtocol.SpecialHVZK`: an explicit perfect simulator (Definition 19.5).
+* `SigmaProtocol.CommitRealizedBy`: `ProbComp` realization of `P.commit`.
+* `SigmaProtocol.UnpredictableCommitments`: `δ`-unpredictable commitments on a relation
+  (Definition 19.7).
 
 ## Main results
 
@@ -73,6 +77,7 @@ challenge this gives the book's Definition 19.5 (`SpecialHVZK.conversation_eq`).
 namespace Cslib.Crypto.Protocols
 
 open Probability
+open scoped ENNReal NNReal
 
 universe u
 
@@ -137,6 +142,16 @@ structure SpecialHVZK (R : X → Y → Prop) (simulate : Y → C → PMF (T × Z
   /-- For a witness-statement pair, simulation at any fixed challenge has the honest law. -/
   transcript_eq : ∀ x y, R x y → ∀ c, simulate y c = P.transcript x y c
 
+/-- `sampleCommit` realizes `P.commit` as a `ProbComp` program. -/
+def CommitRealizedBy (sampleCommit : X → Y → ProbComp (T × P.State)) : Prop :=
+  ∀ x y, ProbComp.eval (sampleCommit x y) = P.commit x y
+
+/-- Commitments of `P` are `δ`-unpredictable on `R` ([BonehShoup2023], Definition 19.7): for every
+witness-statement pair `(x, y)` in `R`, no commitment value occurs with probability greater than
+`δ`. -/
+def UnpredictableCommitments (R : X → Y → Prop) (δ : ℝ≥0) : Prop :=
+  ∀ x y, R x y → ∀ t, (P.commit x y).map Prod.fst t ≤ (δ : ℝ≥0∞)
+
 variable {P} {R R' : X → Y → Prop}
 
 /-- Completeness for a relation implies completeness for every smaller relation. -/
@@ -155,6 +170,12 @@ theorem SpecialHVZK.mono {simulate : Y → C → PMF (T × Z)}
     (h : P.SpecialHVZK R simulate) (hR : ∀ x y, R' x y → R x y) :
     P.SpecialHVZK R' simulate :=
   ⟨h.accepts, fun x y hxy => h.transcript_eq x y (hR x y hxy)⟩
+
+/-- Monotonicity of `UnpredictableCommitments` in both the relation and the collision bound. -/
+theorem UnpredictableCommitments.mono {δ δ' : ℝ≥0} (h : P.UnpredictableCommitments R δ)
+    (hR : ∀ x y, R' x y → R x y) (hδ : δ ≤ δ') :
+    P.UnpredictableCommitments R' δ' :=
+  fun x y hxy t => (h x y (hR x y hxy) t).trans (ENNReal.coe_le_coe.mpr hδ)
 
 /-- Every possible honest commitment leads to an accepting response, whatever the
 challenge. -/
