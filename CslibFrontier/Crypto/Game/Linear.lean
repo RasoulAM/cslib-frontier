@@ -34,8 +34,9 @@ avoiding repeated `ENNReal.toNNReal_mono` / `PMF.apply_ne_top` / `PMF.bind_apply
   `Cslib.Crypto.Game.le_succProbability_iff_le_apply_true`: exact equivalence between `ℝ≥0`
   `succProbability` bounds and `ℝ≥0∞` acceptance-probability bounds.
 * `Cslib.Crypto.Game.succProbability_bind_mono_on_support`,
-  `Cslib.Crypto.Game.succProbability_bind_le_add_on_support`: pointwise monotonic and two-game
-  union bounds on `μ.support` lift across `PMF.bind`.
+  `Cslib.Crypto.Game.succProbability_bind_le_add_on_support`,
+  `Cslib.Crypto.Game.succProbability_bind_add_le_of_support`: pointwise monotonic, two-game
+  union, and bounded-sum inequalities on `μ.support` lift across `PMF.bind`.
 * `Cslib.Crypto.Game.succProbability_bind_gap`: signed success-probability gaps with a common
   factor on `μ.support` average across `PMF.bind`.
 * `Cslib.Crypto.Game.advantage_eq_mul_of_sub_eq`: a nonnegative multiple between signed
@@ -95,6 +96,17 @@ theorem succProbability_bind_le_add_on_support {α : Type*} (μ : PMF α) {f g�
   rw [← ENNReal.coe_le_coe, ENNReal.coe_add, coe_succProbability_ennreal,
     coe_succProbability_ennreal, coe_succProbability_ennreal]
   refine Probability.PMF.bind_apply_le_add_on_support μ true fun a ha => ?_
+  simpa only [ENNReal.coe_add, coe_succProbability_ennreal] using ENNReal.coe_le_coe.mpr (h a ha)
+
+/-- If `succProbability (g₁ a) + succProbability (g₂ a) ≤ c` for every `a ∈ μ.support`, then
+`succProbability (μ.bind g₁) + succProbability (μ.bind g₂) ≤ c`. -/
+theorem succProbability_bind_add_le_of_support {α : Type*} (μ : PMF α) (g₁ g₂ : α → Game)
+    {c : ℝ≥0} (h : ∀ a ∈ μ.support, succProbability (g₁ a) + succProbability (g₂ a) ≤ c) :
+    succProbability (μ.bind g₁) + succProbability (μ.bind g₂) ≤ c := by
+  rw [← ENNReal.coe_le_coe, ENNReal.coe_add, coe_succProbability_ennreal,
+    coe_succProbability_ennreal, PMF.bind_apply, PMF.bind_apply, ← tsum_add]
+  refine (tsum_congr fun a => (mul_add _ _ _).symm).trans_le ?_
+  refine Probability.PMF.tsum_mul_le_of_support μ fun a ha => ?_
   simpa only [ENNReal.coe_add, coe_succProbability_ennreal] using ENNReal.coe_le_coe.mpr (h a ha)
 
 /-- If the signed success-probability gap of `(g₀, g₁)` equals a nonnegative multiple `c` of the

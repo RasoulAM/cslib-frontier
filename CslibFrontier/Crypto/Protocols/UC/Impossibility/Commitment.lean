@@ -10,10 +10,10 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.DummyAdversary
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.Commitment
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Probability.PMF.RealExpect
 
 /-!
 # Canetti–Fischlin Plain-Model Impossibility of UC Bit Commitment
@@ -842,24 +842,9 @@ theorem succProbability_exec_fcom_corruptCommitterEnv_add_le_one
       (exec fcom.toProtocol S₀ {0} (corruptCommitterEnv S₁ b) κ z).eval =
         preDist.bind (sufDist b) := by
     uc_norm [exec, Machine.run, Machine.link, corruptCommitterEnv, preDist, sufDist, M₀]
-  have hsum (b : Bool) : Summable (fun x => (preDist x).toReal * (sufDist b x true).toReal) :=
-    Summable.of_nonneg_of_le (fun _ => by positivity)
-      (fun x => mul_le_of_le_one_right ENNReal.toReal_nonneg
-        (by simpa [Game.coe_succProbability] using
-          NNReal.coe_le_coe.mpr (Game.succProbability_le_one (sufDist b x))))
-      (Probability.PMF.summable_toReal preDist)
-  have hle (x) : (sufDist false x true).toReal + (sufDist true x true).toReal ≤ 1 := by
-    simpa only [NNReal.coe_add, NNReal.coe_one, Game.coe_succProbability, sufDist, M₀] using
-      NNReal.coe_le_coe.mpr (succProbability_corruptCommitterSuffix_add_le_one S₁ S₀ κ x)
-  rw [hexec false z₁, hexec true z₂, ← NNReal.coe_le_coe]
-  simp only [NNReal.coe_add, NNReal.coe_one, Game.coe_succProbability,
-    Probability.PMF.bind_apply_toReal_tsum, ← (hsum false).tsum_add (hsum true)]
-  refine (tsum_congr fun x => (mul_add _ _ _).symm).trans_le ?_
-  exact Probability.PMF.tsum_toReal_mul_le_of_support preDist
-    (Summable.of_nonneg_of_le (fun _ => by positivity)
-      (fun x => mul_le_of_le_one_right ENNReal.toReal_nonneg (hle x))
-      (Probability.PMF.summable_toReal preDist))
-    fun x _ => hle x
+  rw [hexec false z₁, hexec true z₂]
+  exact Game.succProbability_bind_add_le_of_support preDist (sufDist false) (sufDist true)
+    fun x _ => succProbability_corruptCommitterSuffix_add_le_one S₁ S₀ κ x
 
 /-! ### Canetti–Fischlin quantitative trade-off and impossibility theorems -/
 
