@@ -10,6 +10,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Probability.SufficientStatistic
 import CslibFrontier.Probability.SufficientStatistic.Sample
+import CslibFrontier.Probability.SufficientStatistic.Testing
 
 /-!
 # Sufficient statistics
@@ -53,3 +54,21 @@ register_result "sufficient-sample-statistics" where
     cd7d3d297019196cab9c3c0f8891fec5d18a8311 \
     (https://github.com/cslib-community/cslib-frontier/pull/25618#independent-source-check)."
   scope := "Independent samples. Nonempty for means and maxima."
+
+register_result "sufficient-binary-testing" where
+  title := "Sufficiency and divergence in binary testing"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 3.9",
+      locator := "CUP prepublication 2024-08-16, p. 55 (PDF p. 80)" }
+  ]
+  theorems := [
+    Cslib.Probability.isSufficientStatistic_iff_posterior_klDiv,
+    Cslib.Probability.klDiv_comp_eq_iff_sufficient
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    cd7d3d297019196cab9c3c0f8891fec5d18a8311 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25673#independent-source-check)."
+  scope := "Posterior comparison assumes absolute continuity of output laws. Infinite \
+    output divergence also implies KL equality."
