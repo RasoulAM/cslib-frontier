@@ -20,7 +20,7 @@ import CslibFrontier.Probability.PMF.SupportTsum
 A gambler with selection capacity `k ≥ 1` observes `n` independent nonnegative values
 `X₀, …, Xₙ₋₁` with laws `μ : Fin n → PMF ℝ≥0` sequentially in fixed (adversarial) order and may
 accept at most `k` of them, collecting their sum. The offline prophet selects the `k` largest
-values, collecting `MatroidProphet.expectedOpt (MatroidProphet.uniformMatroid (Fin n) k) μ`.
+values, collecting `MatroidProphet.expectedOpt (uniformMatroid (Fin n) k) μ`.
 
 Whereas `MatroidProphet.expectedOpt_uniformMatroid_le_two_mul` establishes the `1/2` bound for
 every `k`, this module proves **Alaei's `1 - 1 / √(k + 3)` multiple-choice prophet inequality**
@@ -95,6 +95,7 @@ public section
 
 namespace Cslib.Probability.OptimalStopping.MultiProphet
 
+open Cslib.ForMathlib.Matroid
 open Cslib.Probability.PMF
 open Cslib.Probability.OptimalStopping
 open Cslib.Probability.OptimalStopping.Prophet

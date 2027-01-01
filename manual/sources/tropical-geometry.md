@@ -23,3 +23,7 @@ For §4.4 see pp. 183–184 (PDF 189–190), (4.4.2) and Definition 4.4.1.
 [TropicalPlucker.lean](../../CslibFrontier/Algorithms/Lean/Matroid/TropicalPlucker.lean) relates min-plus basis costs to the negated scores of [Murota's exchange axiom](discrete-convex-analysis.md#murota2003).
 For uniform rank two it gives the distinct-label quartet inequality in Lemma 4.3.6, p. 173 (PDF 179).
 The metric tree realization problem is separate.
+
+[Assignment/Valuation.lean](../../CslibFrontier/Algorithms/Lean/Assignment/Valuation.lean) combines the Hungarian certificate for §1.2 with integral transport exchange and the §4.4 characterization.
+For a complete integer matrix it evaluates maximal minors and proves the resulting costs satisfy the tropical Plücker relations.
+This is a library application of those results.

@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
+import CslibFrontier.Algorithms.Lean.Assignment.Valuation
 import CslibFrontier.Algorithms.Lean.Matroid.Ascent
 import CslibFrontier.Algorithms.Lean.Matroid.Greedy
 import CslibFrontier.Algorithms.Lean.Query.Matroid.Greedy
@@ -62,6 +63,22 @@ private def coverageAscent (xs : List (Fin 4)) :=
 
 #guard coverageAscent [0, 1, 2, 3] 3 {0, 2} == {1, 2}
 #guard coverageAscent [3, 2, 1, 0] 3 {0, 2} == {0, 3}
+
+-- Each row prefers a different pair of columns. The two assignments tie
+-- within each pair. A mixed pair admits the unique matching of cost -2.
+private def pairCost (i : Fin 2) (j : Fin 4) : ℤ :=
+  if i = 0 then (if j < 2 then -2 else 5) else (if j < 2 then 5 else 0)
+
+open Cslib.Algorithms.Lean.Assignment in
+#guard assignmentCost pairCost {0, 1} == 3 && assignmentCost pairCost {2, 3} == 5 &&
+  assignmentCost pairCost {0, 2} == -2
+
+open Cslib.Algorithms.Lean.Assignment in
+#guard steepestAscent [0, 1, 2, 3] (fun S => S.card == 2) (-assignmentCost pairCost)
+  2 {0, 1} == {1, 2}
+
+open Cslib.Algorithms.Lean.Assignment in
+#guard assignmentCost (fun _ : Fin 0 => fun _ : Fin 4 => (0 : ℤ)) ∅ == 0
 
 -- Maximum-weight basis picks {1, 3} of weight 10 + 7 = 17 in 4 queries.
 #guard (matroidGreedyMaxBasis u24Weights [0, 1, 2, 3]).eval u24Oracle == {1, 3}

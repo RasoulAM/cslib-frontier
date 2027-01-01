@@ -25,6 +25,7 @@ import CslibFrontier.Probability.OptimalStopping.ProphetSecretary
 
 namespace CslibFrontierTests.MatroidProphet
 
+open Cslib.ForMathlib.Matroid
 open Cslib.Algorithms.Lean.Matroid
 open Cslib.Probability.PMF
 open Cslib.Probability.OptimalStopping
@@ -41,18 +42,7 @@ example : SatisfiesTropicalPlucker (uniformMatroid (Fin 4) 2)
 
 example : ¬ SatisfiesTropicalPlucker (uniformMatroid (Fin 4) 2)
     (-(fun S : Finset (Fin 4) => if S = {0, 1} then (1 : ℤ) else 0)) := by
-  have base : ∀ S : Finset (Fin 4), S.card = 2 →
-      (uniformMatroid (Fin 4) 2).IsBase S := by
-    intro S hs
-    apply (uniformMatroid_indep_finset_iff.mpr hs.le).isBase_of_forall_insert
-    intro e he
-    rw [← Finset.coe_insert, uniformMatroid_indep_finset_iff,
-      Finset.card_insert_of_notMem he.2, hs]
-    decide
-  have pairs : ∀ S : Finset (Fin 4), (uniformMatroid (Fin 4) 2).IsBase S ↔ S.card = 2 := by
-    intro S
-    refine ⟨fun hs => ?_, base S⟩
-    simpa using hs.ncard_eq_ncard_of_isBase (base {0, 1} (by decide))
+  have pairs := uniformMatroid_isBase_finset_iff (E := Fin 4) (k := 2) (by decide)
   intro hp
   have h := (isBasisValuation_iff_fourPoint pairs).mp
     (isBasisValuation_iff_tropicalPlucker.mpr hp) 0 1 2 3 (by decide)

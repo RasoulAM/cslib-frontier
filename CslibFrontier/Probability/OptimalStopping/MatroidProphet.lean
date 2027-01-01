@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Combinatorics.Matroid.Uniform
 public import CslibFrontier.Probability.IID.Fintype
 public import CslibFrontier.Probability.OptimalStopping.Prophet
 public import Mathlib.Combinatorics.Matroid.Basic
@@ -72,7 +73,7 @@ half-expectation threshold rule (`expectedOpt_uniformMatroid_one`,
 * `Cslib.Probability.OptimalStopping.MatroidProphet.onlineThresholdRun`,
   `Cslib.Probability.OptimalStopping.MatroidProphet.expectedOnlineWeight`: the online greedy
   threshold algorithm and its expected weight under arrival order `σ`.
-* `Cslib.Probability.OptimalStopping.MatroidProphet.uniformMatroid`: the `k`-uniform matroid on
+* `Cslib.ForMathlib.Matroid.uniformMatroid`: the `k`-uniform matroid on
   `E`.
 
 ## Main results
@@ -98,6 +99,7 @@ public section
 
 namespace Cslib.Probability.OptimalStopping.MatroidProphet
 
+open Cslib.ForMathlib.Matroid
 open Cslib.Probability.PMF
 open Cslib.Probability.OptimalStopping
 open scoped ENNReal NNReal
@@ -734,33 +736,6 @@ end OnlineAlgorithm
 /-! ### Uniform matroids: multiple-choice and rank-1 corollaries -/
 
 section UniformCorollaries
-
-/-- The `k`-uniform matroid on `E`: every finite subset of cardinality at most `k` is
-independent. -/
-noncomputable def uniformMatroid (E : Type*) (k : ℕ) : Matroid E :=
-  letI := Classical.decEq E
-  (IndepMatroid.ofFinset Set.univ (fun I : Finset E => I.card ≤ k)
-    (show (∅ : Finset E).card ≤ k by simp)
-    (fun _ _ hB hAB => (Finset.card_le_card hAB).trans hB)
-    (fun I J _ hJ hlt => by
-      have hne : (J \ I).Nonempty := Finset.sdiff_nonempty.mpr fun hJI =>
-        not_le_of_gt hlt (Finset.card_le_card hJI)
-      obtain ⟨e, he⟩ := hne
-      obtain ⟨heJ, heI⟩ := Finset.mem_sdiff.mp he
-      exact ⟨e, heJ, heI, by rw [Finset.card_insert_of_notMem heI]; omega⟩)
-    (fun _ _ => Set.subset_univ _)).matroid
-
-@[simp] theorem uniformMatroid_ground (E : Type*) (k : ℕ) :
-    (uniformMatroid E k).E = Set.univ := by
-  classical
-  unfold uniformMatroid
-  rw [IndepMatroid.matroid_E, IndepMatroid.ofFinset_E]
-
-@[simp] theorem uniformMatroid_indep_finset_iff {E : Type*} {k : ℕ} {I : Finset E} :
-    (uniformMatroid E k).Indep (I : Set E) ↔ I.card ≤ k := by
-  classical
-  unfold uniformMatroid
-  rw [IndepMatroid.matroid_Indep, IndepMatroid.ofFinset_indep]
 
 /-- **Multiple-choice (`k`-uniform) prophet inequality**: for any capacity `k : ℕ`, independent
 nonnegative weights `μ : E → PMF ℝ≥0` with finite expected top-`k` sum, and any arrival order `σ`,
