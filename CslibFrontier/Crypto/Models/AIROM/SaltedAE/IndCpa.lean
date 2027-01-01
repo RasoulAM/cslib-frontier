@@ -12,6 +12,7 @@ import CslibFrontier.Crypto.Models.AIROM.SaltedAE.IntCtxt
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Foundations.Algebra.BigOperators.IteMem
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
@@ -497,17 +498,9 @@ private theorem blindCcaRealLoop_embed_eq [Fintype N] [Nonempty N]
     refine congrArg (fun ν : PMF Bool => (ν true).toReal)
       (Probability.PMF.bind_congr_on_support _ _ _ fun resp hsup => ?_)
     have of_prob_eq {p1 p2 : ProbComp Bool} (h : Pr[p1] = Pr[p2]) :
-        ProbComp.eval p1 = ProbComp.eval p2 := by
-      have ht : ProbComp.eval p1 true = ProbComp.eval p2 true :=
+        ProbComp.eval p1 = ProbComp.eval p2 :=
+      Probability.PMF.ext_bool <|
         (ENNReal.toReal_eq_toReal_iff' (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp h
-      have hf : ProbComp.eval p1 false = ProbComp.eval p2 false := by
-        have h1 := (ProbComp.eval p1).tsum_coe
-        have h2 := (ProbComp.eval p2).tsum_coe
-        rw [tsum_bool] at h1 h2
-        exact (ENNReal.add_left_inj (PMF.apply_ne_top (ProbComp.eval p1) true)).mp
-          (ht ▸ h1.trans h2.symm)
-      ext b
-      cases b <;> assumption
     cases resp with
     | inr _ => simp
     | inl qry => cases qry with
@@ -523,56 +516,6 @@ private theorem blindCcaRealLoop_embed_eq [Fintype N] [Nonempty N]
           PMF.mem_support_bind_iff] at hsup
         obtain ⟨r0, _, hr0⟩ := hsup
         cases r0 <;> simp [ProbComp.eval_pure] at hr0
-
-private theorem bfrom_saltedAECca_eq_avg [Fintype Salt] [Nonempty Salt] [DecidableEq Salt]
-    [Fintype K] [Nonempty K] [DecidableEq K] [Fintype N] [Nonempty N] [DecidableEq N]
-    [Fintype (SaltedAEDomain Salt K N n → BitString n)]
-    {P q : ℕ} (O : BitFixingOracle (SaltedAEDomain Salt K N n) (BitString n) P)
-    (B : SaltedAEOnline Salt K N State n) :
-    (Game.advantage (bfromGame O (saltedAECcaRealExp q) B)
-      (bfromGame O (saltedAECcaIdealExp q) B) : ℝ) =
-      |(Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ k : K,
-        ∑ H, (O.toPMF H).toReal *
-          (Pr[(saltedAECcaRealLoop a k B q [] none).run fun x => pure (H x)] -
-            Pr[(saltedAECcaIdealLoop a B q none).run fun x => pure (H x)])| := by
-  have hK : (0 : ℝ) < Fintype.card K := by exact_mod_cast Fintype.card_pos (α := K)
-  rw [Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability,
-    bfromGame, bfromGame, evalAgainstOracle, evalAgainstOracle,
-    Probability.PMF.bind_apply_toReal, Probability.PMF.bind_apply_toReal]
-  have hr : ∑ H, (O.toPMF H).toReal * Pr[(saltedAECcaRealExp q B).run fun x => pure (H x)] =
-      (Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ k : K,
-        ∑ H, (O.toPMF H).toReal *
-          Pr[(saltedAECcaRealLoop a k B q [] none).run fun x => pure (H x)] := by
-    simp_rw [saltedAECcaRealExp, run_bind, run_sample, ProbComp.probability_bind,
-      ProbComp.eval_uniform, Probability.PMF.sum_uniformOfFintype_toReal_mul_eq_div, div_eq_inv_mul,
-      Finset.mul_sum]
-    rw [Finset.sum_comm]
-    exact Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
-      (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring)
-  have hi : ∑ H, (O.toPMF H).toReal * Pr[(saltedAECcaIdealExp q B).run fun x => pure (H x)] =
-      (Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ k : K,
-        ∑ H, (O.toPMF H).toReal *
-          Pr[(saltedAECcaIdealLoop a B q none).run fun x => pure (H x)] := by
-    have h1 : ∑ H, (O.toPMF H).toReal * Pr[(saltedAECcaIdealExp q B).run fun x => pure (H x)] =
-        (Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, ∑ H, (O.toPMF H).toReal *
-          Pr[(saltedAECcaIdealLoop a B q none).run fun x => pure (H x)] := by
-      simp_rw [saltedAECcaIdealExp, run_bind, run_sample, ProbComp.probability_bind,
-        ProbComp.eval_uniform, Probability.PMF.sum_uniformOfFintype_toReal_mul_eq_div,
-        div_eq_inv_mul, Finset.mul_sum]
-      rw [Finset.sum_comm]
-      exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
-    rw [h1]
-    congr 1
-    refine Finset.sum_congr rfl fun a _ => ?_
-    rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, inv_mul_cancel_left₀ hK.ne']
-  rw [hr, hi, ← mul_sub, ← Finset.sum_sub_distrib]
-  congr 2
-  refine Finset.sum_congr rfl fun _ _ => ?_
-  rw [← mul_sub, ← Finset.sum_sub_distrib]
-  congr 1
-  refine Finset.sum_congr rfl fun _ _ => ?_
-  rw [← Finset.sum_sub_distrib]
-  exact Finset.sum_congr rfl fun _ _ => (mul_sub _ _ _).symm
 
 end BlindCca
 
@@ -598,7 +541,7 @@ public theorem bfrom_saltedAE_indCpa_le {Salt K N State : Type} {n P q T : ℕ}
   have hBe : ∀ c, (Be c).IsQueryBounded T := isQueryBounded_embedSaltedAECpaOnline hB
   change (Game.advantage (bfromGame O (saltedAECcaRealExp q) Be)
     (bfromGame O (saltedAECcaIdealExp q) Be) : ℝ) ≤ _
-  rw [bfrom_saltedAECca_eq_avg O Be]
+  rw [bfromGame, bfromGame, saltedAECcaRealExp, saltedAECcaIdealExp, bfrom_salted_adv_eq_avg O]
   exact bfrom_slice_avg_le O
     (fun a k H => Pr[(saltedAECcaRealLoop a k Be q [] none).run fun x => pure (H x)])
     (fun a H f => Pr[(blindCcaNullDecLoop H a Be q none).run fun x => pure (f x)])
@@ -649,7 +592,7 @@ public theorem bfrom_saltedAE_indCca_le {Salt K N State : Type} {n P q T : ℕ}
         (((q + 1) * T : ℕ) : ℝ) / (Fintype.card K : ℝ) +
         (q : ℝ) / (2 ^ n : ℝ) + ((q.choose 2 : ℕ) : ℝ) / (Fintype.card N : ℝ) := by
   let : Fintype (SaltedAEDomain Salt K N n → BitString n) := Pi.instFintype
-  rw [bfrom_saltedAECca_eq_avg O B]
+  rw [bfromGame, bfromGame, saltedAECcaRealExp, saltedAECcaIdealExp, bfrom_salted_adv_eq_avg O]
   refine (bfrom_slice_avg_le O
     (fun a k H => Pr[(saltedAECcaRealLoop a k B q [] none).run fun x => pure (H x)])
     (fun a H f => Pr[blindCcaRealLoop H f a B q [] none])

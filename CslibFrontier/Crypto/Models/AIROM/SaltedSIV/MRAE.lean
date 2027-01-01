@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Models.AIROM.SaltedSIV.Defs
 import CslibFrontier.Crypto.Models.AIROM.SaltedSIV.MRAECoupling
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogTwoPow
-import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Tactic.Negligible
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -33,7 +32,8 @@ encryption-only deterministic `IND$-CPA` specialization.
 * `Cslib.Crypto.AIROM.SaltedSIV.airom_saltedSivMrae_le`: concrete `(S, T)`-`AI-ROM` bound
   (valid for all `1 <= P` and `0 <= slack`).
 * `Cslib.Crypto.AIROM.SaltedSIV.negligible_airom_saltedSivMrae`: asymptotic `Negligible` security
-  under `Filter.Eventually` bounds accepting canonical `Salt n = K n = BitString n`, `ivLen n = n`.
+  under `Filter.Eventually` bounds `S n * 2 ^ n <= |Salt n| * |K n|`, `2 ^ n <= |K n|`, and
+  `n <= ivLen n` (no polynomial bound on `S`).
 -/
 
 namespace Cslib.Crypto.AIROM.SaltedSIV
@@ -94,53 +94,6 @@ private theorem mrae_blind_sub_ideal_le {Salt K AD State : Type} {ivLen msgLen :
       zero_add] using hb
   exact (abs_sub_le _ _ _).trans ((add_le_add h2 h3).trans_eq (by ring))
 
-private theorem bfrom_mrae_adv_eq {Salt K AD State : Type} {ivLen msgLen P qe qd : ℕ}
-    [Fintype Salt] [Nonempty Salt] [Fintype K] [Nonempty K] [Fintype AD] [DecidableEq AD]
-    (O : BitFixingOracle (SivDomain Salt K AD ivLen msgLen) (SivCiphertext ivLen msgLen) P)
-    (B : Salt × Option (State × SivMraeReply ivLen msgLen) →
-      ProbOracleComp (fun _ : SivDomain Salt K AD ivLen msgLen => SivCiphertext ivLen msgLen)
-        (SivMraeAction AD ivLen msgLen State)) :
-    open scoped Classical in
-    (Game.advantage (bfromGame O (saltedSivMraeRealExp qe qd) B)
-      (bfromGame O (saltedSivMraeIdealExp qe qd) B) : ℝ) =
-      |(Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ k : K,
-        ∑ H, (O.toPMF H).toReal *
-          (Pr[(saltedSivMraeRealLoop a k B qe qd [] [] none).run fun x => pure (H x)] -
-            Pr[blindIdealLoop H a B qe qd [] [] none])| := by
-  classical
-  have hreal :
-      (Game.succProbability (bfromGame O (saltedSivMraeRealExp qe qd) B) : ℝ) =
-        (Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ k : K,
-          ∑ H, (O.toPMF H).toReal *
-            Pr[(saltedSivMraeRealLoop a k B qe qd [] [] none).run fun x => pure (H x)] := by
-    rw [Game.coe_succProbability, bfromGame_eq, evalAgainstOracle,
-      Probability.PMF.bind_apply_toReal]
-    simp_rw [saltedSivMraeRealExp, run_bind, run_sample, ProbComp.probability_bind,
-      ProbComp.eval_uniform, Probability.PMF.uniformOfFintype_apply_toReal, Finset.mul_sum]
-    rw [Finset.sum_comm]
-    exact Finset.sum_congr rfl fun a _ => Finset.sum_comm.trans
-      (Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun H _ => by ring)
-  have hideal :
-      (Game.succProbability (bfromGame O (saltedSivMraeIdealExp qe qd) B) : ℝ) =
-        (Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ _k : K,
-          ∑ H, (O.toPMF H).toReal * Pr[blindIdealLoop H a B qe qd [] [] none] := by
-    rw [Game.coe_succProbability, bfromGame_eq, evalAgainstOracle,
-      Probability.PMF.bind_apply_toReal]
-    simp_rw [saltedSivMraeIdealExp, run_bind, run_sample, ProbComp.probability_bind,
-      ProbComp.eval_uniform, Probability.PMF.uniformOfFintype_apply_toReal,
-      run_saltedSivMraeIdealLoop_eq, Finset.mul_sum]
-    rw [Finset.sum_comm]
-    refine Finset.sum_congr rfl fun a _ => ?_
-    rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, Finset.mul_sum]
-    have hK : (Fintype.card K : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-    exact Finset.sum_congr rfl fun H _ => by field_simp [hK]
-  rw [Game.coe_advantage, hreal, hideal, ← mul_sub, ← Finset.sum_sub_distrib]
-  refine congrArg abs (congrArg _ (Finset.sum_congr rfl fun a _ => ?_))
-  rw [← mul_sub, ← Finset.sum_sub_distrib]
-  refine congrArg _ (Finset.sum_congr rfl fun k _ => ?_)
-  rw [← Finset.sum_sub_distrib]
-  exact Finset.sum_congr rfl fun H _ => (mul_sub _ _ _).symm
-
 /-- **BF-ROM Salted SIV MRAE Bound.** Against any `P`-bit-fixing oracle `O`, every adaptive
 adversary issuing at most `qe` encryption queries, `qd` decryption queries, and `T` random-oracle
 queries per round achieves MRAE distinguishing advantage at most
@@ -161,7 +114,8 @@ public theorem bfrom_saltedSivMrae_le {Salt K AD State : Type} {ivLen msgLen P q
         ((qe : ℝ) * ((qe : ℝ) - 1)) / (2 * (2 : ℝ) ^ ivLen) +
         (qd : ℝ) / (2 : ℝ) ^ ivLen := by
   classical
-  rw [bfrom_mrae_adv_eq (qe := qe) (qd := qd) O B]
+  rw [bfromGame_eq, bfromGame_eq, saltedSivMraeRealExp, saltedSivMraeIdealExp,
+    bfrom_salted_adv_eq_avg O]
   have hkey := bfrom_slice_avg_le
     (Salt := Salt) (K := K) (X := (AD × BitString msgLen) ⊕ BitString ivLen)
     (R := SivCiphertext ivLen msgLen) O
@@ -182,6 +136,7 @@ public theorem bfrom_saltedSivMrae_le {Salt K AD State : Type} {ivLen msgLen P q
     congrArg _ (Finset.sum_congr rfl fun k _ =>
       Finset.sum_bij (fun H _ => H) (fun _ _ => by simp)
         (fun _ _ _ _ h => h) (fun H _ => ⟨H, by simp, rfl⟩) fun H _ => ?_)))
+  rw [run_saltedSivMraeIdealLoop_eq]
   exact congrArg (fun μ => (μ H).toReal * _) (toPMF_decEq_eq _ _ O)
 
 /-- **AI-ROM Salted SIV MRAE Bound.** Valid for all `1 <= P` and `0 <= slack` (at `slack = 0`,
@@ -224,68 +179,82 @@ public theorem airom_saltedSivMrae_le {Salt K AD State : Type} {ivLen msgLen S q
       (fun _ hB => isQueryBounded_saltedSivMraeIdealExp hB)
       A hA hP hpos fun O σ => bfrom_saltedSivMrae_le O (A.online σ) (hA.online_bounded σ)
 
-private theorem airom_mrae_terms_le {n cardSK cardK iv s qe qd t : ℕ}
-    (hSK : 2 ^ (2 * n) ≤ cardSK) (hK : 2 ^ n ≤ cardK) (hIV : n ≤ iv) :
+private theorem airom_mrae_terms_le {n cardSalt cardK iv s qe qd t : ℕ}
+    (hSalt : 1 ≤ cardSalt) (hSK : s * 2 ^ n ≤ cardSalt * cardK)
+    (hK : 2 ^ n ≤ cardK) (hIV : n ≤ iv) :
     let tExp := (qe + qd + 1) * (t + 2)
-    let P := (s + n + 1) * tExp * 2 ^ n
-    (P : ℝ) / (cardSK : ℝ) + (((qe + qd + 1) * t : ℕ) : ℝ) / (cardK : ℝ) +
+    let P := (s + (n + 1)) * tExp * 2 ^ (n / 2)
+    (P : ℝ) / ((cardSalt : ℝ) * (cardK : ℝ)) +
+        (((qe + qd + 1) * t : ℕ) : ℝ) / (cardK : ℝ) +
         ((qe : ℝ) * ((qe : ℝ) - 1)) / (2 * (2 : ℝ) ^ iv) + (qd : ℝ) / (2 : ℝ) ^ iv +
         2 * Real.log 2 * ((s : ℝ) + ((n + 1 : ℕ) : ℝ)) * (tExp : ℝ) / (P : ℝ) ≤
-      (((s + n + 1) * tExp + tExp + qe * qe + qd + 2 : ℕ) : ℝ) / (2 : ℝ) ^ n := by
+      (((n + 2) * tExp + tExp + qe * qe + qd + 2 : ℕ) : ℝ) / (2 : ℝ) ^ (n / 2) := by
   intro tExp P
-  have hSK' : (2 : ℝ) ^ n * (2 : ℝ) ^ n ≤ (cardSK : ℝ) := by
-    have : 2 ^ n * 2 ^ n = 2 ^ (2 * n) := by rw [← pow_add, two_mul]
-    exact_mod_cast this ▸ hSK
-  have hK' : (2 : ℝ) ^ n ≤ (cardK : ℝ) := by exact_mod_cast hK
-  have hIV' : (2 : ℝ) ^ n ≤ (2 : ℝ) ^ iv := pow_le_pow_right₀ (by norm_num) hIV
-  have ht1 : (P : ℝ) / (cardSK : ℝ) ≤ (((s + n + 1) * tExp : ℕ) : ℝ) / (2 : ℝ) ^ n := by
-    refine (div_le_div_of_nonneg_left (by positivity) (by positivity) hSK').trans_eq ?_
-    dsimp only [P]
-    push_cast
-    field_simp
-  have ht2 : (((qe + qd + 1) * t : ℕ) : ℝ) / (cardK : ℝ) ≤ (tExp : ℝ) / (2 : ℝ) ^ n := by
-    have h1 : (((qe + qd + 1) * t : ℕ) : ℝ) / (cardK : ℝ) ≤ (tExp : ℝ) / (cardK : ℝ) := by
-      gcongr
+  have hcardK_pos : 0 < cardK := lt_of_lt_of_le (Nat.two_pow_pos n) hK
+  have hdiv (a : ℝ) (c : ℕ) (ha : 0 ≤ a) (hc : 2 ^ n ≤ c) : a / (c : ℝ) ≤ a / (2 : ℝ) ^ (n / 2) :=
+    div_le_div_of_nonneg_left ha (by positivity)
+      ((pow_le_pow_right₀ one_le_two (Nat.div_le_self n 2)).trans (by exact_mod_cast hc))
+  have ht1 : (P : ℝ) / ((cardSalt : ℝ) * (cardK : ℝ)) ≤
+      (((n + 2) * tExp : ℕ) : ℝ) / (2 : ℝ) ^ (n / 2) := by
+    have hpow : 2 ^ n ≤ cardSalt * cardK := hK.trans (Nat.le_mul_of_pos_left _ hSalt)
+    have h2m : 2 ^ (n / 2) * 2 ^ (n / 2) ≤ 2 ^ n :=
+      (pow_add 2 _ _).symm ▸ Nat.pow_le_pow_right two_pos (by omega)
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    have hSK_nat := (Nat.add_le_add hSK (Nat.mul_le_mul_left (n + 1) hpow)).trans_eq
+      (show cardSalt * cardK + (n + 1) * (cardSalt * cardK) =
+        (n + 2) * (cardSalt * cardK) by ring)
+    have hmul := Nat.mul_le_mul_left tExp (((Nat.mul_le_mul_left (s + (n + 1)) h2m).trans_eq
+      (by ring : (s + (n + 1)) * 2 ^ n = s * 2 ^ n + (n + 1) * 2 ^ n)).trans hSK_nat)
+    exact_mod_cast (hmul.trans_eq' (show tExp * ((s + (n + 1)) * (2 ^ (n / 2) * 2 ^ (n / 2))) =
+      P * 2 ^ (n / 2) by ring)).trans_eq (by ring)
+  have ht2 : (((qe + qd + 1) * t : ℕ) : ℝ) / (cardK : ℝ) ≤ (tExp : ℝ) / (2 : ℝ) ^ (n / 2) :=
+    (div_le_div_of_nonneg_right (by
       dsimp only [tExp]
-      nlinarith
-    exact h1.trans (by gcongr)
+      exact_mod_cast Nat.mul_le_mul_left (qe + qd + 1) (Nat.le_add_right t 2))
+      (by positivity)).trans (hdiv _ _ (Nat.cast_nonneg _) hK)
   have ht3 : ((qe : ℝ) * ((qe : ℝ) - 1)) / (2 * (2 : ℝ) ^ iv) ≤
-      ((qe * qe : ℕ) : ℝ) / (2 : ℝ) ^ n := by
-    refine (div_le_div_of_nonneg_right ?_ (by positivity)).trans
-      (div_le_div_of_nonneg_left (by positivity) (by positivity)
-        (by linarith [show (0 : ℝ) ≤ (2 : ℝ) ^ iv by positivity]))
-    push_cast
-    nlinarith [Nat.cast_nonneg (α := ℝ) qe]
-  have ht4 : (qd : ℝ) / (2 : ℝ) ^ iv ≤ (qd : ℝ) / (2 : ℝ) ^ n := by gcongr
+      ((qe * qe : ℕ) : ℝ) / (2 : ℝ) ^ (n / 2) := by
+    have hnum : (qe : ℝ) * ((qe : ℝ) - 1) ≤ ((qe * qe : ℕ) : ℝ) := by
+      push_cast
+      nlinarith [Nat.cast_nonneg (α := ℝ) qe]
+    have hden : (2 : ℝ) ^ (n / 2) ≤ 2 * (2 : ℝ) ^ iv := by
+      have hpow : (2 : ℝ) ^ (n / 2) ≤ (2 : ℝ) ^ iv :=
+        pow_le_pow_right₀ one_le_two ((Nat.div_le_self n 2).trans hIV)
+      linarith [show (0 : ℝ) ≤ (2 : ℝ) ^ iv by positivity]
+    exact (div_le_div_of_nonneg_right hnum (by positivity)).trans
+      (div_le_div_of_nonneg_left (by positivity) (by positivity) hden)
+  have ht4 : (qd : ℝ) / (2 : ℝ) ^ iv ≤ (qd : ℝ) / (2 : ℝ) ^ (n / 2) := by
+    simpa only [Nat.cast_pow, Nat.cast_ofNat] using
+      hdiv (qd : ℝ) (2 ^ iv) (Nat.cast_nonneg _) (Nat.pow_le_pow_right two_pos hIV)
   have ht5 : 2 * Real.log 2 * ((s : ℝ) + ((n + 1 : ℕ) : ℝ)) * (tExp : ℝ) / (P : ℝ) ≤
-      2 / (2 : ℝ) ^ n := by
+      2 / (2 : ℝ) ^ (n / 2) := by
     have hlog := Real.log_two_lt_one.le
     refine (show _ ≤ 2 * 1 * ((s : ℝ) + ((n + 1 : ℕ) : ℝ)) * (tExp : ℝ) / (P : ℝ) by
       gcongr).trans_eq ?_
     dsimp only [P, tExp]
     push_cast
-    field_simp [show ((s : ℝ) + (n : ℝ) + 1) ≠ 0 by positivity,
+    field_simp [show ((s : ℝ) + ((n : ℝ) + 1)) ≠ 0 by positivity,
       show ((qe : ℝ) + (qd : ℝ) + 1) * ((t : ℝ) + 2) ≠ 0 by positivity,
-      show ((2 : ℝ) ^ n) ≠ 0 by positivity]
-    ring
+      show ((2 : ℝ) ^ (n / 2)) ≠ 0 by positivity]
   push_cast at ht1 ht2 ht3 ht4 ht5 ⊢
-  linarith [show (((s : ℝ) + n + 1) * tExp + tExp + qe * qe + qd + 2) / (2 : ℝ) ^ n =
-      ((s : ℝ) + n + 1) * tExp / (2 : ℝ) ^ n + tExp / (2 : ℝ) ^ n +
-      (qe : ℝ) * qe / (2 : ℝ) ^ n + qd / (2 : ℝ) ^ n + 2 / (2 : ℝ) ^ n by ring]
+  linarith [show (((n : ℝ) + 2) * tExp + tExp + qe * qe + qd + 2) / (2 : ℝ) ^ (n / 2) =
+      ((n : ℝ) + 2) * tExp / (2 : ℝ) ^ (n / 2) + tExp / (2 : ℝ) ^ (n / 2) +
+      (qe : ℝ) * qe / (2 : ℝ) ^ (n / 2) + qd / (2 : ℝ) ^ (n / 2) + 2 / (2 : ℝ) ^ (n / 2) by ring]
 
-/-- **Asymptotic `AI-ROM` Salted SIV MRAE Security.** For polynomially bounded `(S, qe, qd, T)`
-and `Filter.Eventually` bounds `2 ^ (2 * n) <= |Salt n| * |K n|`, `2 ^ n <= |K n|`, and
-`n <= ivLen n` (accepting canonical `Salt n = K n = BitString n`, `ivLen n = n` directly), every
-eventually `(S n, T n)`-`AI-ROM` adversary family has negligible MRAE distinguishing advantage. -/
+/-- **Asymptotic `AI-ROM` Salted SIV MRAE Security.** For polynomially bounded `(qe, qd, T)`
+and any advice schedule `S` eventually satisfying `S n * 2 ^ n <= |Salt n| * |K n|` together with
+`2 ^ n <= |K n|` and `n <= ivLen n` (no polynomial bound on `S`; accepts canonical
+`Salt n = K n = BitString n`, `ivLen n = n` even at `S n = 2 ^ n`), every eventually
+`(S n, T n)`-`AI-ROM` adversary family has negligible MRAE distinguishing advantage. -/
 public theorem negligible_airom_saltedSivMrae
     {Salt K AD State : ℕ → Type} {ivLen msgLen : ℕ → ℕ}
     [∀ n, Fintype (Salt n)] [∀ n, Nonempty (Salt n)]
     [∀ n, Fintype (K n)] [∀ n, Nonempty (K n)]
     [∀ n, Fintype (AD n)] [∀ n, DecidableEq (AD n)]
     {S qe qd T : ℕ → ℕ}
-    (hS : PolynomiallyBounded S) (hqe : PolynomiallyBounded qe)
+    (hqe : PolynomiallyBounded qe)
     (hqd : PolynomiallyBounded qd) (hT : PolynomiallyBounded T)
-    (hSK : ∀ᶠ n in Filter.atTop, 2 ^ (2 * n) ≤ Fintype.card (Salt n) * Fintype.card (K n))
+    (hSK : ∀ᶠ n in Filter.atTop, S n * 2 ^ n ≤ Fintype.card (Salt n) * Fintype.card (K n))
     (hK : ∀ᶠ n in Filter.atTop, 2 ^ n ≤ Fintype.card (K n))
     (hIV : ∀ᶠ n in Filter.atTop, n ≤ ivLen n)
     (A : ∀ n, AIROMAdversary (SivDomain (Salt n) (K n) (AD n) (ivLen n) (msgLen n))
@@ -297,27 +266,27 @@ public theorem negligible_airom_saltedSivMrae
       (saltedSivMraeIdealGame (qe n) (qd n) (A n))) := by
   let tExp : ℕ → ℕ := fun n => (qe n + qd n + 1) * (T n + 2)
   let poly : ℕ → ℕ := fun n =>
-    (S n + n + 1) * tExp n + tExp n + qe n * qe n + qd n + 2
+    (n + 2) * tExp n + tExp n + qe n * qe n + qd n + 2
   have htExp : PolynomiallyBounded tExp :=
     ((hqe.add hqd).add (.const 1)).mul (hT.add (.const 2))
   have hpoly : PolynomiallyBounded poly :=
-    (((((hS.add .id).add (.const 1)).mul htExp).add htExp).add (hqe.mul hqe)).add hqd |>.add
-      (.const 2)
+    ((((PolynomiallyBounded.id.add (.const 2)).mul htExp).add htExp).add (hqe.mul hqe)).add hqd
+      |>.add (.const 2)
   have hle : ∀ᶠ n in Filter.atTop,
       (Game.advantage (saltedSivMraeRealGame (qe n) (qd n) (A n))
         (saltedSivMraeIdealGame (qe n) (qd n) (A n)) : ℝ) ≤
-        (poly n : ℝ) / (2 : ℝ) ^ n + ((2 : ℝ) ^ (n + 1))⁻¹ := by
+        (poly n : ℝ) / (2 : ℝ) ^ (n / 2) + ((2 : ℝ) ^ (n + 1))⁻¹ := by
     filter_upwards [hSK, hK, hIV, hA] with n hSKn hKn hIVn hAn
-    set P : ℕ := (S n + n + 1) * tExp n * 2 ^ n
+    set P : ℕ := (S n + (n + 1)) * tExp n * 2 ^ (n / 2)
     have hP : 1 ≤ P := Nat.mul_pos (Nat.mul_pos (by omega) (by
         dsimp only [tExp]
         positivity))
-      (Nat.two_pow_pos n)
+      (Nat.two_pow_pos (n / 2))
     have hb := airom_saltedSivMrae_le (qe := qe n) (qd := qd n) (A n) hAn hP
       (slack := ((n + 1 : ℕ) : ℝ)) (by positivity)
     rw [Real.rpow_neg zero_le_two, Real.rpow_natCast] at hb
     have hterms := airom_mrae_terms_le (s := S n) (qe := qe n) (qd := qd n) (t := T n)
-      hSKn hKn hIVn
+      (Fintype.card_pos (α := Salt n)) hSKn hKn hIVn
     dsimp only [tExp, poly, P] at hb hterms ⊢
     push_cast at hb hterms ⊢
     linarith

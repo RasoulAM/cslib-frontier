@@ -36,8 +36,8 @@ over `(Salt x K x X -> R)` random oracles:
   `airom_sqrt_of_two_mul_le`, `airom_asymp_step`).
 * `(a, k)`-slice planting and key-hit flagging (`plantOracle`, `toPMF_bind_plantOracle`,
   `flagKeyOracle`, `evalFlag`, `prob_evalFlag_inl`, `evalFlag_true`, `prob_evalFlag_inr`,
-  `abs_plant_step_le`, `sum_evalFlag_le`, `sum_toReal_plantOracle_eq`, `bfrom_slice_avg_diff_le`,
-  `bfrom_slice_avg_le`).
+  `abs_plant_step_le`, `sum_evalFlag_le`, `sum_toReal_plantOracle_eq`, `bfrom_salted_adv_eq_avg`,
+  `bfrom_slice_avg_diff_le`, `bfrom_slice_avg_le`).
 * Unsalted-table hitting, embedding, expected-image-size, and 3-way majority-bit helpers
   (`tableEmb`, `prob_uniformOracle_exists_eq`, `expected_image_card_uniformOracle`,
   `image_card_le_sum_extend`, `prob_uniformOracle_majBit_agree`).
@@ -820,6 +820,56 @@ public theorem bfrom_slice_avg_le
     (fun a _ H => by
       simpa only [← Finset.sum_mul, Probability.PMF.sum_toReal (uniformOracle X R), one_mul]
         using hblind a H)
+
+/-- Rewrite a salted, keyed `BF-ROM` distinguishing advantage as a salt/key/oracle average. -/
+public theorem bfrom_salted_adv_eq_avg {D R Salt K : Type}
+    [Fintype D] [DecidableEq D] [Fintype R] [Nonempty R]
+    [Fintype Salt] [Nonempty Salt] [Fintype K] [Nonempty K] [Fintype (D → R)]
+    {P : ℕ} (O : BitFixingOracle D R P)
+    (real : Salt → K → ProbOracleComp (fun _ : D => R) Bool)
+    (ideal : Salt → ProbOracleComp (fun _ : D => R) Bool) :
+    (Game.advantage
+      (evalAgainstOracle O.toPMF (do
+        let a ← ProbOracleComp.sample ($ᵗ Salt)
+        let k ← ProbOracleComp.sample ($ᵗ K)
+        real a k))
+      (evalAgainstOracle O.toPMF (do
+        let a ← ProbOracleComp.sample ($ᵗ Salt)
+        ideal a)) : ℝ) =
+      |(Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ k : K,
+        ∑ H, (O.toPMF H).toReal *
+          (Pr[(real a k).run fun x => pure (H x)] -
+            Pr[(ideal a).run fun x => pure (H x)])| := by
+  have hK : (0 : ℝ) < Fintype.card K := by exact_mod_cast Fintype.card_pos (α := K)
+  rw [Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability,
+    evalAgainstOracle, evalAgainstOracle,
+    Probability.PMF.bind_apply_toReal, Probability.PMF.bind_apply_toReal]
+  have hr : ∑ H, (O.toPMF H).toReal *
+        Pr[(ProbOracleComp.sample ($ᵗ Salt) >>= fun a =>
+          ProbOracleComp.sample ($ᵗ K) >>= fun k => real a k).run fun x => pure (H x)] =
+      (Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ k : K,
+        ∑ H, (O.toPMF H).toReal * Pr[(real a k).run fun x => pure (H x)] := by
+    simp_rw [run_bind, run_sample, ProbComp.probability_bind, ProbComp.eval_uniform,
+      Probability.PMF.sum_uniformOfFintype_toReal_mul_eq_div, div_eq_inv_mul, Finset.mul_sum]
+    exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
+      (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring))
+  have hi : ∑ H, (O.toPMF H).toReal *
+        Pr[(ProbOracleComp.sample ($ᵗ Salt) >>= fun a => ideal a).run fun x => pure (H x)] =
+      (Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt, (Fintype.card K : ℝ)⁻¹ * ∑ _k : K,
+        ∑ H, (O.toPMF H).toReal * Pr[(ideal a).run fun x => pure (H x)] := by
+    have h1 : ∑ H, (O.toPMF H).toReal *
+          Pr[(ProbOracleComp.sample ($ᵗ Salt) >>= fun a => ideal a).run fun x => pure (H x)] =
+        (Fintype.card Salt : ℝ)⁻¹ * ∑ a : Salt,
+          ∑ H, (O.toPMF H).toReal * Pr[(ideal a).run fun x => pure (H x)] := by
+      simp_rw [run_bind, run_sample, ProbComp.probability_bind, ProbComp.eval_uniform,
+        Probability.PMF.sum_uniformOfFintype_toReal_mul_eq_div, div_eq_inv_mul, Finset.mul_sum]
+      exact Finset.sum_comm.trans
+        (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring)
+    rw [h1]
+    exact congrArg _ (Finset.sum_congr rfl fun _ _ => by
+      rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, inv_mul_cancel_left₀ hK.ne'])
+  rw [hr, hi, ← mul_sub, ← Finset.sum_sub_distrib]
+  simp_rw [← mul_sub, ← Finset.sum_sub_distrib, ← mul_sub]
 
 end SliceEngine
 

@@ -143,7 +143,8 @@ private theorem fixPoint_support_eq {D R : Type} [Fintype D] [DecidableEq D]
   simpa [fixPoint] using ((fixPoint O x r).mem_support_toPMF_iff f).mp hf x
     (Finset.mem_insert_self _ _)
 
-private theorem toPMF_apply_toReal {D R : Type} [Fintype D] [DecidableEq D]
+/-- Explicit pointwise formula for `(O.toPMF H).toReal`. -/
+public theorem toPMF_apply_toReal {D R : Type} [Fintype D] [DecidableEq D]
     [Fintype R] [Nonempty R] {P : ℕ} (O : BitFixingOracle D R P) (H : D → R) :
     open scoped Classical in
     (O.toPMF H).toReal =

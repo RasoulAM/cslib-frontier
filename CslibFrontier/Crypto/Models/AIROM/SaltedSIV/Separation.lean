@@ -611,17 +611,15 @@ private example
 
 private example
     (A : ∀ n, AIROMAdversary (SivDomain (BitString n) (BitString n) Unit n n)
-      (SivCiphertext n n) (n ^ 2)
+      (SivCiphertext n n) (2 ^ n)
       (BitString n × Option (Unit × SivMraeReply n n))
       (SivMraeAction Unit n n Unit))
     (hA : ∀ n, (A n).IsQueryBounded n) :
     Negligible (fun n => Game.advantage (saltedSivMraeRealGame n n (A n))
       (saltedSivMraeIdealGame n n (A n))) :=
   negligible_airom_saltedSivMrae
-    (show PolynomiallyBounded (fun n => n ^ 2) by
-      simpa only [sq] using PolynomiallyBounded.id.mul PolynomiallyBounded.id)
     PolynomiallyBounded.id PolynomiallyBounded.id PolynomiallyBounded.id
-    (Filter.Eventually.of_forall fun n => by simp [BitString, ← pow_add, two_mul])
+    (Filter.Eventually.of_forall fun n => by simp [BitString])
     (Filter.Eventually.of_forall fun n => by simp [BitString])
     (Filter.Eventually.of_forall fun _ => le_rfl) A (Filter.Eventually.of_forall hA)
 

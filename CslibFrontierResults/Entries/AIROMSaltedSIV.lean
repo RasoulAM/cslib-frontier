@@ -80,9 +80,9 @@ register_result "airom-salted-siv-mrae" where
     conditioning to prove the unconditional BF-ROM bound \
     P / (|Salt| * |K|) + (qe + qd + 1) * T / |K| + qe * (qe - 1) / (2 * 2 ^ ivLen) + \
     qd / 2 ^ ivLen. Lifts through airom_to_bfrom_distinguish_of_le for 1 <= P and 0 <= slack, and \
-    derives asymptotic Negligible corollaries under Filter.Eventually bounds 2 ^ (2 * n) <= \
-    |Salt n| * |K n|, 2 ^ n <= |K n|, and n <= ivLen n accepting canonical Salt n = K n = \
-    BitString n and ivLen n = n directly."
+    derives asymptotic Negligible corollaries under Filter.Eventually bounds S n * 2 ^ n <= \
+    |Salt n| * |K n|, 2 ^ n <= |K n|, and n <= ivLen n (no polynomial bound on S; accepting \
+    canonical Salt n = K n = BitString n and ivLen n = n even at S n = 2 ^ n)."
 
 register_result "airom-salted-siv-separation" where
   title := "Unsalted SIV zero-RO-query attacks, salted separation witness, and sharpness"
