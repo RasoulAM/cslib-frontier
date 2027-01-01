@@ -1,3 +1,19 @@
+<a id="bravermanrao2011"></a>
+## bravermanrao2011
+
+Mark Braverman and Anup Rao, *Information Equals Amortized Communication*.
+Locators follow [arXiv:1106.3595v1](https://arxiv.org/abs/1106.3595v1), §3.2 and Definitions 3.9–3.10 (printed pp. 6–7; bibliography key `BravermanRao2011`).
+Once the public random choice fixes a tree, the next message is sampled from a distribution depending on the sender's input and the current node.
+Outgoing words are prefix-free and leaves carry fixed outputs.
+The paper charges the largest reached bit count and includes the public choice in its transcript.
+
+[PrivateRoundTransport.lean](../../CslibFrontier/Computability/Communication/PrivateRoundTransport.lean) and [PrivateMessage.lean](../../CslibFrontier/Computability/Communication/PrivateMessage.lean) give a direct argument in both directions for finite input sets and finite trees, with the public choice fixed.
+They preserve the joint law of sent bits and output on every input pair.
+The information comparison re-encodes the native leaf number as its bit path.
+The forward conversion alternates speakers and bounds even unreachable branches; the reverse conversion preserves reached cost by the law equality, not by a claim about the full binary tree's depth.
+Transport of public transcript tags, finiteness from a reached-bit bound, and the amortization theorems remain open.
+The conversion is not a claimed source theorem.
+
 <a id="goospitassiwatson2018landscape"></a>
 ## goospitassiwatson2018landscape
 

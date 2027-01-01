@@ -30,4 +30,5 @@ register_result "binary-tree-reached-cost-distributional-embedding" where
     the single-copy protocol matches the original worst-case reached communication, measured \
     over all inputs and supported coins. No optimality assumption is needed. The sampling \
     argument is based on Braverman–Rao, arXiv:1106.3595v1, proof of Theorem 3.17, pp. 9–10. \
-    Prefix-code model transport and full amortization remain open. No source coverage claimed."
+    Finite fixed-choice message transport is separate; transport of public tags and full \
+    amortization remain open. No source coverage claimed."
