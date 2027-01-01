@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Combinatorics.PeriodicGraph.Incidence
 public import CslibFrontier.Foundations.Geometry.Orthogonal.PeriodicCellIndex
-public import CslibFrontier.Foundations.Geometry.Orthogonal.StraightRay
+public import CslibFrontier.Foundations.Geometry.Orthogonal.RectangleFan
 import CslibFrontier.Foundations.Data.List.ConsecutivePairs
 import CslibFrontier.Foundations.Geometry.Orthogonal.PeriodicIncidenceRoutes
 import CslibFrontier.Foundations.Geometry.Polygonal.Segment
@@ -1002,5 +1002,80 @@ theorem bendSubdivisionEndsClockwise_ordered [DecidableEq V] {D : PeriodicDrawin
   exact hn i j hi hj hij
     (congrArg (fun k : PeriodicGraph.Incidence H.EdgeCopy =>
       (⟨k.edge.index, k.atTarget⟩ : PeriodicGraph.Incidence (Fin H.edges.length))) hs)
+
+/-- The rectangle anchor profile determined by the outgoing rays at a subdivision vertex. -/
+@[expose] def bendSubdivisionAnchors [DecidableEq V] (D : PeriodicDrawing G) (v : V ⊕ Bend D) :
+    RectangleAnchors :=
+  RectangleAnchors.ofRays ((D.bendSubdivisionEndsClockwise v).map D.bendSubdivisionProtoRay)
+
+/-- The anchors are on the sides of the corresponding rays in the clockwise incidence order. -/
+theorem bendSubdivisionAnchors_sides [DecidableEq V] {D : PeriodicDrawing G} (hD : D.IsPlanar)
+    {v : V ⊕ Bend D} (hdegree : D.bendSubdivisionGraph.degree v ≤ 4) :
+    (D.bendSubdivisionAnchors v).points.map RectangleAnchors.sideOfPoint =
+      (D.bendSubdivisionEndsClockwise v).map
+        (fun i => (D.bendSubdivisionProtoRay i).boundarySide) := by
+  rw [RectangleAnchors.points_sides, bendSubdivisionAnchors, RectangleAnchors.ofRays_sides,
+    List.map_map, Function.comp_def]
+  · rw [List.length_map, bendSubdivisionEndsClockwise_length]
+    exact hdegree
+  · exact List.pairwise_map.mpr (bendSubdivisionEndsClockwise_ordered hD v)
+
+/-- A subdivision vertex of degree at most four has one rectangle anchor per incidence. -/
+theorem bendSubdivisionAnchors_length [DecidableEq V] {D : PeriodicDrawing G} (hD : D.IsPlanar)
+    {v : V ⊕ Bend D} (hdegree : D.bendSubdivisionGraph.degree v ≤ 4) :
+    (D.bendSubdivisionAnchors v).points.length = D.bendSubdivisionGraph.degree v := by
+  simpa only [List.length_map, bendSubdivisionEndsClockwise_length] using
+    congrArg List.length (bendSubdivisionAnchors_sides hD hdegree)
+
+/-- The clockwise slot of a specific incident protoedge end at a vertex of degree at most four. -/
+@[expose] def bendSubdivisionAnchorIndex [DecidableEq V] (D : PeriodicDrawing G)
+    {v : V ⊕ Bend D} (hdegree : D.bendSubdivisionGraph.degree v ≤ 4)
+    (i : D.bendSubdivisionGraph.ProtoEnds v) : Fin 4 :=
+  ⟨(D.bendSubdivisionEndsClockwise v).idxOf i.val,
+    (List.idxOf_lt_length_iff.mpr (mem_bendSubdivisionEndsClockwise.mpr i.property)).trans_le
+      (by rwa [bendSubdivisionEndsClockwise_length])⟩
+
+/-- The rectangle connector for an incident end of a subdivision vertex. -/
+@[expose] def bendSubdivisionRectangleRoute [DecidableEq V] (D : PeriodicDrawing G) {v : V ⊕ Bend D}
+    (hdegree : D.bendSubdivisionGraph.degree v ≤ 4)
+    (i : D.bendSubdivisionGraph.ProtoEnds v) : Route :=
+  (D.bendSubdivisionAnchors v).route (D.bendSubdivisionAnchorIndex hdegree i)
+
+/-- The slot of an incident end is occupied in the vertex's rectangle anchor profile. -/
+theorem bendSubdivisionAnchorIndex_lt [DecidableEq V] {D : PeriodicDrawing G}
+    (hD : D.IsPlanar) {v : V ⊕ Bend D}
+    (hdegree : D.bendSubdivisionGraph.degree v ≤ 4) (i : D.bendSubdivisionGraph.ProtoEnds v) :
+    (D.bendSubdivisionAnchorIndex hdegree i).val < (D.bendSubdivisionAnchors v).points.length := by
+  rw [bendSubdivisionAnchors_length hD hdegree, ← bendSubdivisionEndsClockwise_length]
+  exact List.idxOf_lt_length_iff.mpr (mem_bendSubdivisionEndsClockwise.mpr i.property)
+
+/-- Each rectangle connector starts at the center and reaches the anchor of its own incidence. -/
+theorem bendSubdivisionRectangleRoute_endpoints [DecidableEq V] {D : PeriodicDrawing G}
+    (hD : D.IsPlanar) {v : V ⊕ Bend D}
+    (hdegree : D.bendSubdivisionGraph.degree v ≤ 4) (i : D.bendSubdivisionGraph.ProtoEnds v) :
+    (D.bendSubdivisionRectangleRoute hdegree i).head? = some 0 ∧
+      (D.bendSubdivisionRectangleRoute hdegree i).getLast? =
+        (D.bendSubdivisionAnchors v).points[(D.bendSubdivisionAnchorIndex hdegree i).val]? := by
+  have hi := bendSubdivisionAnchorIndex_lt hD hdegree i
+  have hA : (D.bendSubdivisionAnchors v).points.length ≤ 4 := by
+    rwa [bendSubdivisionAnchors_length hD hdegree]
+  exact ⟨RectangleAnchors.route_head _ _, (RectangleAnchors.route_last hA _ hi).trans
+    (List.getElem?_eq_getElem hi).symm⟩
+
+/-- Rectangle connectors for distinct incidence slots meet only at their common vertex. -/
+theorem bendSubdivisionRectangleRoute_contact [DecidableEq V] {D : PeriodicDrawing G}
+    (hD : D.IsPlanar) {v : V ⊕ Bend D}
+    (hdegree : D.bendSubdivisionGraph.degree v ≤ 4) {i j : D.bendSubdivisionGraph.ProtoEnds v}
+    (hij : i ≠ j) {p : ℝ × ℝ} (hi : p ∈ support (D.bendSubdivisionRectangleRoute hdegree i))
+    (hj : p ∈ support (D.bendSubdivisionRectangleRoute hdegree j)) : p = realPoint 0 := by
+  have hA : (D.bendSubdivisionAnchors v).points.length ≤ 4 := by
+    rwa [bendSubdivisionAnchors_length hD hdegree]
+  have hne : D.bendSubdivisionAnchorIndex hdegree i ≠ D.bendSubdivisionAnchorIndex hdegree j := by
+    intro he
+    have hm : i.val ∈ D.bendSubdivisionEndsClockwise v :=
+      mem_bendSubdivisionEndsClockwise.mpr i.property
+    exact hij (Subtype.ext ((List.idxOf_inj hm).mp (congrArg Fin.val he)))
+  exact RectangleAnchors.route_pair_contact hA (bendSubdivisionAnchorIndex_lt hD hdegree i)
+    (bendSubdivisionAnchorIndex_lt hD hdegree j) hne hi hj
 
 end Cslib.Orthogonal.PeriodicDrawing
