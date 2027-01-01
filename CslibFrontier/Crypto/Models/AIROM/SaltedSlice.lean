@@ -32,7 +32,8 @@ over `(Salt x K x X -> R)` random oracles:
   `abs_cylinderAcc_sample_sub_le`, `abs_cylinderAcc_sample_sub_tsum_le`, `cylinderAcc_or_le`,
   `cylinderAcc_sample_unif_eq`, `uniformOracle_cylinder_toReal`, `blindMacLoop`,
   `cylinderAcc_verify_le`, `cylinderAcc_blindMacLoop_le`).
-* Presampling balance helpers (`airom_sqrt_of_exp_le`, `airom_sqrt_of_two_mul_le`).
+* Presampling balance and asymptotic step helpers (`airom_sqrt_of_exp_le`,
+  `airom_sqrt_of_two_mul_le`, `airom_asymp_step`).
 * `(a, k)`-slice planting and key-hit flagging (`plantOracle`, `toPMF_bind_plantOracle`,
   `flagKeyOracle`, `evalFlag`, `prob_evalFlag_inl`, `evalFlag_true`, `prob_evalFlag_inr`,
   `abs_plant_step_le`, `sum_evalFlag_le`, `sum_toReal_plantOracle_eq`, `bfrom_slice_avg_diff_le`,
@@ -349,6 +350,59 @@ public theorem airom_sqrt_of_two_mul_le {adv SK num rest slack : ℝ}
         rw [Real.le_sqrt hnum (by positivity)]
         nlinarith : num ≤ Real.sqrt (num * SK)).trans hP_ge
     linarith [hbd P hP1 hnum_le_P]
+
+/-- One-step asymptotic reduction from an exponential `AI-ROM` distinguishing bound to a
+`Negligible`-ready square-root bound with an optional additive term `extra <= extraNum / 2 ^ n`.
+-/
+public theorem airom_asymp_step {S q T Scard Kcard n : ℕ} {c adv extra extraNum : ℝ}
+    (hc : 0 ≤ c) (hS_pos : 0 < Scard) (hK : 2 ^ n ≤ Kcard)
+    (hextra : extra ≤ extraNum / (2 : ℝ) ^ n)
+    (hbd : ∀ P : ℕ, 1 ≤ P →
+      adv ≤ (P : ℝ) / ((Scard : ℝ) * (Kcard : ℝ)) +
+        c * (((q + 1) * T : ℕ) : ℝ) / (Kcard : ℝ) + extra +
+        2 * (1 - Real.exp
+          (-(Real.log 2 * ((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + q : ℕ) : ℝ) /
+            (P : ℝ)))) +
+        (2 : ℝ) ^ (-((n + 1 : ℕ) : ℝ))) :
+    adv ≤ 3 * Real.sqrt (((S : ℝ) / ((Scard : ℝ) * (Kcard : ℝ)) +
+        ((n + 1 : ℕ) : ℝ) / (2 : ℝ) ^ n) * (((q + 1) * T + q : ℕ) : ℝ)) +
+      (1 + c * ((q + 1) * T : ℕ) + extraNum) / (2 : ℝ) ^ n + ((2 : ℝ) ^ (n + 1))⁻¹ := by
+  have hK_pos : 0 < Kcard := Nat.lt_of_lt_of_le (by positivity) hK
+  have hsqrt := airom_sqrt_of_exp_le
+    (adv := adv)
+    (SK := (Scard : ℝ) * (Kcard : ℝ))
+    (num := ((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + q : ℕ) : ℝ))
+    (rest := c * (((q + 1) * T : ℕ) : ℝ) / (Kcard : ℝ) + extra)
+    (slack := ((n + 1 : ℕ) : ℝ)) (by positivity) (by positivity) fun P hP => by
+      have hp := hbd P hP
+      have harg : Real.log 2 * ((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + q : ℕ) : ℝ) /
+          (P : ℝ) = Real.log 2 * (((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + q : ℕ) : ℝ)) /
+          (P : ℝ) := by ring
+      rw [harg] at hp
+      linarith
+  have hSK_ge : (2 : ℝ) ^ n ≤ (Scard : ℝ) * (Kcard : ℝ) := by
+    exact_mod_cast hK.trans (Nat.le_mul_of_pos_left Kcard hS_pos)
+  have hlog : 1 + 2 * Real.log 2 ≤ 3 := by
+    linarith [Real.log_le_sub_one_of_pos (by norm_num : (0 : ℝ) < 2)]
+  have hrad : ((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + q : ℕ) : ℝ) /
+      ((Scard : ℝ) * (Kcard : ℝ)) ≤
+      ((S : ℝ) / ((Scard : ℝ) * (Kcard : ℝ)) + ((n + 1 : ℕ) : ℝ) / (2 : ℝ) ^ n) *
+        (((q + 1) * T + q : ℕ) : ℝ) := by
+    rw [add_mul, add_div, mul_div_right_comm, mul_div_right_comm, ← add_mul]
+    gcongr
+  have ht_sqrt : (1 + 2 * Real.log 2) * Real.sqrt (((S : ℝ) + ((n + 1 : ℕ) : ℝ)) *
+      (((q + 1) * T + q : ℕ) : ℝ) / ((Scard : ℝ) * (Kcard : ℝ))) ≤
+      3 * Real.sqrt (((S : ℝ) / ((Scard : ℝ) * (Kcard : ℝ)) +
+        ((n + 1 : ℕ) : ℝ) / (2 : ℝ) ^ n) * (((q + 1) * T + q : ℕ) : ℝ)) :=
+    mul_le_mul hlog (Real.sqrt_le_sqrt hrad) (Real.sqrt_nonneg _) (by norm_num)
+  have h1_le : 1 / ((Scard : ℝ) * (Kcard : ℝ)) ≤ 1 / (2 : ℝ) ^ n := by gcongr
+  have hK_le : c * (((q + 1) * T : ℕ) : ℝ) / (Kcard : ℝ) ≤
+      c * (((q + 1) * T : ℕ) : ℝ) / (2 : ℝ) ^ n := by
+    gcongr
+    exact_mod_cast hK
+  rw [Real.rpow_neg zero_le_two, Real.rpow_natCast] at hsqrt
+  linarith [show 1 / (2 : ℝ) ^ n + c * (((q + 1) * T : ℕ) : ℝ) / (2 : ℝ) ^ n +
+      extraNum / (2 : ℝ) ^ n = (1 + c * ((q + 1) * T : ℕ) + extraNum) / (2 : ℝ) ^ n by ring]
 
 /-! ### Slice-Planting and Key-Hit Engine -/
 
