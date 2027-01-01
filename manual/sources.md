@@ -12816,7 +12816,15 @@ Richard Barnes, Benjamin Beurdouche, Raphael Robert, Jon Millican, Emad Omara an
 `TreeKEM/Unmerged.lean` proves preservation of the stored-list invariants.
 `MLS.lean` uses the filtered updates for epoch processing.
 The computational bridges still assume populated copath nodes with no unmerged leaves.
-Same-commit proposal batches, Welcome processing, dynamic growth and MLS wire serialization are outside this model.
+For the path-bearing Add transition, the [RFC Editor text](https://www.rfc-editor.org/rfc/rfc9420.html#section-12.4) was also checked for §§7.4–7.7 (path-secret numbering, exclusion and growth), 12.1.1 and 12.3 (placement and order), 12.4.1 (Commit creation), and 12.4.3.1 (decrypted GroupSecrets and GroupInfo).
+`TreeKEM/Add.lean` applies validated Add keys in order at the first vacant leaf and doubles capacity when full.
+`TreeKEM/AddPath.lean` uses independent inputs for the fresh leaf and the first retained parent.
+The full post-Add tree determines which parents survive, even when a parent has no ciphertext recipients after excluding new leaves.
+`MLS/Add.lean` proves agreement in a single epoch for existing members and recipients of decrypted Welcomes, assuming correct component decryption.
+The sender and existing members use one further path step to derive the commit secret.
+A newcomer uses the joiner secret and the lowest shared parent's path secret from §12.4.3.1.
+This functional model abstracts hashing, the no-PSK key schedule and confirmation, and omits wire encoding, KeyPackage and signature validation, parent hashes, Welcome encryption and transport, pathless commits and dynamic removal.
+The fixed-height computational results do not cover the new transition.
 
 <a id="richardsonrosulekxu2024"></a>
 ## richardsonrosulekxu2024

@@ -54,9 +54,10 @@ theorems (`mls_singleEpochFS_step`, `mls_treeKEM_passivePCSHealing_step`,
   `t` and healing epoch `t + 1`) over any copath-agreeing base tree (`eval_mlsCommitEpoch_word_eq`)
   at fixed height `m`, exposing compromised epoch-`t` secrets, both epochs' broadcast
   `pathPublicKeys` and copath ciphertexts, and transcript-dependent polynomial-time context digests.
-Welcome/exporter/sender-data/external/membership/resumption/authenticator epoch secrets, PSK
-injection, external commits, confirmation-tag MAC verification, Welcome messages, and an active
-delivery service remain out of scope.
+The separate `MLS.Add` module handles path-bearing Add batches, including decrypted
+Welcome processing and a parameterized confirmation check. Welcome encryption,
+exporter/sender-data/external/membership/resumption/authenticator secrets, PSK injection,
+external commits and an active delivery service remain out of scope.
 
 ## Main definitions
 
@@ -183,13 +184,18 @@ namespace MLSSchedule
 
 variable {Key Context : Type}
 
-/-- Evaluate one full epoch of the MLS key schedule from `(prevInitSecret, commitSecret, ctx)`. -/
-@[expose] def deriveEpoch (sched : MLSSchedule Key Context) (prevInitSecret commitSecret : Key)
-    (ctx : Context) : EpochSecrets Key :=
-  let joiner := sched.extractJoiner prevInitSecret commitSecret ctx
+/-- The part of the schedule shared by existing members and recipients of a decrypted
+Welcome. Only the former use the previous epoch's init secret to derive the joiner secret. -/
+@[expose] def fromJoiner (sched : MLSSchedule Key Context) (joiner : Key) (ctx : Context) :
+    EpochSecrets Key :=
   let epochSec := sched.extractEpoch joiner ctx
   ⟨joiner, epochSec, sched.deriveApplication epochSec, sched.deriveConfirmation epochSec,
     sched.deriveNextInit epochSec⟩
+
+/-- Evaluate one full epoch of the MLS key schedule from `(prevInitSecret, commitSecret, ctx)`. -/
+@[expose] def deriveEpoch (sched : MLSSchedule Key Context) (prevInitSecret commitSecret : Key)
+    (ctx : Context) : EpochSecrets Key :=
+  sched.fromJoiner (sched.extractJoiner prevInitSecret commitSecret ctx) ctx
 
 /-- `joinerSecret` field of `deriveEpoch`. -/
 @[simp, scoped grind =]
@@ -1728,7 +1734,7 @@ private example {GroupId TreeHash TranscriptHash : Type}
       ← BitString.ofFn_ofList (hctxEnc ⟨gid, e₂.val, th, tr⟩), hmap]
   refine ⟨⟨gid, e₁.val, th, tr⟩, ⟨gid, e₂.val, th, tr⟩,
     fun h => hne (Fin.ext (congrArg GroupContext.epoch h)), henc, ?_⟩
-  simp only [sched, MLSSchedule.deriveEpoch, wordMLSSchedule]
+  simp only [sched, MLSSchedule.deriveEpoch, MLSSchedule.fromJoiner, wordMLSSchedule]
   congr 1 <;> apply Subtype.ext <;> simp only [henc]
 
 -- Positive & negative witnesses: on a height-2 `populatedCopathTree`, `mlsProcessCommit`
@@ -1924,7 +1930,7 @@ private theorem extractLevelEntries_copath_spec {m n : ℕ}
           (e.kemCiphertext, e.maskedSecret)⟩]
   | 0, _, _, _, _, hk => nomatch hk
   | j + 1, hj, _, hcts, k, hk => by
-    supp_cases hcts [encryptCopathLevels] with ⟨prev, hprev, lvlCts, hlvl, rfl⟩
+    supp_cases hcts [encryptCopathLevels_succ] with ⟨prev, hprev, lvlCts, hlvl, rfl⟩
     obtain ⟨pk, hn⟩ := hcop j hj
     rw [resolution_singleton tree (by simp [hn]) (by rw [hn]),
       encryptToResolution, encryptToResolution, hn] at hlvl
