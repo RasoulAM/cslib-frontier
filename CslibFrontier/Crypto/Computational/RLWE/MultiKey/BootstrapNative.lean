@@ -493,13 +493,9 @@ private theorem zero_mask_norm {d Q : ℕ} (l : List ℕ) (hl : l.length = d)
       rcases hb _ (List.getElem_mem hlt) with h | rfl
       · simp [subResidues, Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr h)]
       · simp [subResidues],
-   List.ext_getElem (by simp [padResidues, hl]) fun i hi _ => by
-      have hlt : i < l.length := by simpa [padResidues, hl] using hi
-      simp only [padResidues, List.getElem_map, List.getElem_range]
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
-      exact (hb _ (List.getElem_mem hlt)).elim Nat.mod_eq_of_lt fun h => by
-        subst h
-        simp⟩
+   padResidues_eq_self hl fun r hr => (hb r hr).elim Nat.mod_eq_of_lt fun h => by
+     subst h
+     simp⟩
 
 private theorem bgvDecryptResidues_of_zero_mask {d t Q : ℕ}
     (l : List ℕ) (hl : l.length = d) (hb : ∀ x ∈ l, x < Q ∨ Q = 0) :

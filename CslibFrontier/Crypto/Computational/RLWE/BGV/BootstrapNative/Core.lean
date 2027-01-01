@@ -256,9 +256,6 @@ private theorem replicate_zero_eq_ofFn_zero {α : Type*} [Zero α] (d : ℕ) :
     List.replicate d (0 : α) = List.ofFn (0 : Negacyclic α d).coeffs :=
   List.ext_getElem (by simp) fun _ _ _ => by simp
 
-private theorem valMinAbsResidue_zero_self (q : ℕ) : valMinAbsResidue q 0 = 0 := by
-  by_cases h0 : q = 0 <;> simp [valMinAbsResidue, h0]
-
 private theorem roundScalePoly_zero (d t q₀ : ℕ) :
     roundScalePoly t q₀ (0 : Negacyclic ℤ d) = 0 := by
   ext k
@@ -303,7 +300,7 @@ private theorem centerLift_map_valMinAbs {d q : ℕ} (p : Negacyclic (ZMod q) d)
   by_cases hq : q = 0
   · subst hq
     simp only [h rfl, polyResidues, centerLiftPoly_zero]
-    exact List.ext_getElem (by simp) fun _ _ _ => by simp [valMinAbsResidue_zero_self]
+    exact List.ext_getElem (by simp) fun _ _ _ => by simp [valMinAbsResidue_zero]
   · have : NeZero q := ⟨hq⟩
     rw [polyResidues, List.map_ofFn]
     exact congrArg List.ofFn <| funext fun _ => by
@@ -470,7 +467,7 @@ private theorem bgvHomLinearPhaseResidues_zero {d Q T i : ℕ} (hd : d ≠ 0)
         · exact ha x (List.mem_of_mem_take (List.mem_reverse.mp h1))
         · rcases List.mem_map.mp h2 with ⟨y, hy, rfl⟩
           simp [ha y (List.mem_of_mem_drop (List.mem_reverse.mp hy))]
-      simp [hx0, valMinAbsResidue_zero_self]) (valMinAbsResidue_zero_self T)
+      simp [hx0, valMinAbsResidue_zero]) (valMinAbsResidue_zero T)
 
 private theorem bgvPackedHomPhaseResidues_zero {d Q T : ℕ} (bkS : List ℕ × List ℕ)
     (a bP : List ℤ) (h : Q = 1 ∨ T = 1 ∨ ((∀ x ∈ a, x = 0) ∧ (∀ x ∈ bP, x = 0))) :
@@ -508,8 +505,8 @@ private theorem bgvPackedHomPhaseResidues_zero {d Q T : ℕ} (bkS : List ℕ × 
   rcases h with rfl | rfl | ⟨ha, hb⟩
   · exact hz a bP (fun _ _ => by simp) (fun _ _ => by simp)
   · exact hz a bP (fun _ _ => by simp [valMinAbsResidue]) (fun _ _ => by simp [valMinAbsResidue])
-  · exact hz a bP (fun z h => by simp [ha z h, valMinAbsResidue_zero_self])
-      (fun z h => by simp [hb z h, valMinAbsResidue_zero_self])
+  · exact hz a bP (fun z h => by simp [ha z h, valMinAbsResidue_zero])
+      (fun z h => by simp [hb z h, valMinAbsResidue_zero])
 
 private theorem mulRelin_zero_right {d Q b ℓ : ℕ} (rlk : KeySwitchKey d Q ℓ)
     (x : Ciphertext d Q) : mulRelin b ℓ rlk x 0 = 0 := by
@@ -630,7 +627,7 @@ private theorem bgvModSwitch_roundScale_zero {d q_in q₀ p e r : ℕ}
   obtain ⟨hmod, hmodR⟩ := bgvModSwitch_eq_zero_of_le_one (T_e := p ^ e) hq1 ctIn
   have hzl : (List.replicate d 0).map (valMinAbsResidue q₀) =
       List.ofFn (centerLiftPoly (0 : Negacyclic (ZMod q₀) d)).coeffs := by
-    simp [valMinAbsResidue_zero_self, centerLiftPoly_zero, replicate_zero_eq_ofFn_zero]
+    simp [valMinAbsResidue_zero, centerLiftPoly_zero, replicate_zero_eq_ofFn_zero]
   exact ⟨hmod, by simpa [hmod, polyResidues, replicate_zero_eq_ofFn_zero] using hmodR,
     by simp [hmod, polyResidues, hzl], by simp [hmod, polyResidues, hzl],
     by simpa [List.map_replicate] using map_roundScale_replicate_zero d p r q₀⟩
@@ -1046,7 +1043,7 @@ private theorem bgvBootstrapWith_zero_mod (liftPoly : ℕ → Polynomial ℤ)
       dsimp only [bgvBootstrapCoeffWithResidues]
       rw [show (digitExtractLiftSteps liftPoly p e r).length = r from
           digitExtractLiftSteps_length .., hg0, Nat.mod_eq_zero_of_dvd hdvd,
-        valMinAbsResidue_zero_self]
+        valMinAbsResidue_zero]
       simp only [Int.zero_emod, Int.toNat_zero]
       rw [bgvHomLinearPhaseResidues_zero hd bk _ 0 (Or.inr (Or.inr ⟨fun _ h =>
         List.eq_of_mem_replicate h, rfl⟩)), ctSubResidues_zero_of_len _ hctI.1 hctI.2]
@@ -1073,7 +1070,7 @@ private theorem bgvBootstrapWith_zero_mod (liftPoly : ℕ → Polynomial ℤ)
   simp only [Ciphertext.mask_zero, Ciphertext.body_zero,
     show polyResidues (0 : Negacyclic (ZMod q₀) d).coeffs = List.replicate d 0 by
       simp [polyResidues, replicate_zero_eq_ofFn_zero],
-    List.map_replicate, valMinAbsResidue_zero_self, hr0]
+    List.map_replicate, valMinAbsResidue_zero, hr0]
   exact Prod.ext (foldl_ctMonomialMul_zero d Q _ hz_term Prod.fst rfl)
     (foldl_ctMonomialMul_zero d Q _ hz_term Prod.snd rfl)
 
@@ -1213,7 +1210,7 @@ private theorem bgvPackedBootstrapWith_zero_mod (liftPoly : ℕ → Polynomial �
   simp only [Ciphertext.mask_zero, Ciphertext.body_zero,
     show polyResidues (0 : Negacyclic (ZMod q₀) (2 ^ m)).coeffs = List.replicate (2 ^ m) 0 by
       simp [polyResidues, replicate_zero_eq_ofFn_zero],
-    List.map_replicate, valMinAbsResidue_zero_self]
+    List.map_replicate, valMinAbsResidue_zero]
   have hphZ (T : ℕ) : bgvPackedHomPhaseResidues (2 ^ m) Q T (ctResidues bkS)
       (List.replicate (2 ^ m) 0) (List.replicate (2 ^ m) 0) =
       (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0) :=
@@ -1235,7 +1232,7 @@ private theorem bgvPackedBootstrapWith_zero_mod (liftPoly : ℕ → Polynomial �
     rw [hr0, hphZ, fullLinearResidues_zero (Or.inr (by simp [kskFamilyResidues])) _ _ _ _,
       ctResidues_zero]
     simp [ctSubResidues, ctScalarMulResidues, subResidues_replicate_zero]
-  · rw [hr0, hphZ, Nat.mod_eq_zero_of_dvd hdvd, valMinAbsResidue_zero_self, ctResidues_zero]
+  · rw [hr0, hphZ, Nat.mod_eq_zero_of_dvd hdvd, valMinAbsResidue_zero, ctResidues_zero]
     exact ctSubResidues_zero_of_len _ (fullLinearResidues_len ..).1 (fullLinearResidues_len ..).2
 
 /-- `bgvPackedBootstrapWithResidues` computes `ctResidues (bgvPackedBootstrapWith ...)` using
