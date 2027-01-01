@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Models.AIROM.SaltedFDH.Defs
 import CslibFrontier.Crypto.Models.AIROM.SaltedFDH.Bounds
+import CslibFrontier.Foundations.Data.BitString.FiniteEncoding
 import CslibFrontier.Probability.PMF.Bind
 
 /-!
@@ -47,11 +48,6 @@ namespace Cslib.Crypto.AIROM.SaltedFDH
 open Cslib.Probability Cslib.ProbOracleComp
 open scoped NNReal Probability
 
-private noncomputable def unsaltedFdhEmb {PK X : Type} [Fintype PK] [DecidableEq PK] [Fintype X]
-    {S : ℕ} (hS : Fintype.card (PK → X) ≤ 2 ^ S) : (PK → X) ↪ BitString S :=
-  open scoped Classical in
-  Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa [Fintype.card_fun] using hS))
-
 /-- Zero-RO-query EUF-CMA preprocessing adversary against unsalted (`Salt = Unit`) FDH: whenever
 `|PK -> X| <= 2 ^ S`, `preprocess H` stores `pk |-> (f pk).symm (H ((), m0))`, and `online` outputs
 the precomputed forgery on `m0` with zero random-oracle and zero signing queries. -/
@@ -60,16 +56,17 @@ public noncomputable def unsaltedFdhForgeAdversary {PK M X State : Type}
     (hS : Fintype.card (PK → X) ≤ 2 ^ S) :
     AIROMAdversary (Unit × M) X S (SaltedFdhChallenge PK Unit X State)
       (SaltedFdhQuery M Unit X State) where
-  preprocess H := unsaltedFdhEmb hS fun pk => (f pk).symm (H ((), m0))
-  online σ c := pure (.forge m0 ⟨(), Function.invFun (unsaltedFdhEmb hS) σ c.pk⟩)
+  preprocess H := BitString.fintypeEncodingOfCardLe _ hS fun pk => (f pk).symm (H ((), m0))
+  online σ c :=
+    pure (.forge m0 ⟨(), Function.invFun (BitString.fintypeEncodingOfCardLe _ hS) σ c.pk⟩)
 
 /-- Zero-RO-query EUF-KOA preprocessing adversary against unsalted (`Salt = Unit`) FDH. -/
 public noncomputable def unsaltedFdhKoaForgeAdversary {PK M X : Type}
     [Fintype PK] [DecidableEq PK] [Fintype X] [Nonempty X] (f : PK → X ≃ X) (m0 : M) {S : ℕ}
     (hS : Fintype.card (PK → X) ≤ 2 ^ S) :
     AIROMAdversary (Unit × M) X S (PK × Unit) (M × SaltedFdhSig Unit X) where
-  preprocess H := unsaltedFdhEmb hS fun pk => (f pk).symm (H ((), m0))
-  online σ c := pure (m0, ⟨(), Function.invFun (unsaltedFdhEmb hS) σ c.1⟩)
+  preprocess H := BitString.fintypeEncodingOfCardLe _ hS fun pk => (f pk).symm (H ((), m0))
+  online σ c := pure (m0, ⟨(), Function.invFun (BitString.fintypeEncodingOfCardLe _ hS) σ c.1⟩)
 
 /-- `unsaltedFdhForgeAdversary` makes zero online random-oracle queries. -/
 @[simp] public theorem isQueryBounded_unsaltedFdhForgeAdversary {PK M X State : Type}
@@ -105,7 +102,7 @@ public theorem succProbability_unsaltedFdhForgeAdversary_eq_one {PK M X State : 
       (PMF.bind_const _ _)
     rw [saltedFdhLoop]
     simp only [run_bind, run_pure, run_query, pure_bind, ProbComp.eval_pure]
-    rw [Function.leftInverse_invFun (unsaltedFdhEmb hS).injective]
+    rw [Function.leftInverse_invFun (BitString.fintypeEncodingOfCardLe (PK → X) hS).injective]
     simp
   rw [hgame]
   simp [Game.succProbability]
@@ -129,7 +126,7 @@ public theorem succProbability_unsaltedFdhKoaForgeAdversary_eq_one {PK M X : Typ
       (PMF.bind_const _ _)
     refine (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun _ _ => ?_).trans
       (PMF.bind_const _ _)
-    rw [Function.leftInverse_invFun (unsaltedFdhEmb hS).injective]
+    rw [Function.leftInverse_invFun (BitString.fintypeEncodingOfCardLe (PK → X) hS).injective]
     simp
   rw [hgame]
   simp [Game.succProbability]

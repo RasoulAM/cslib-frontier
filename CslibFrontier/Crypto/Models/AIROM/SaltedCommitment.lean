@@ -273,25 +273,6 @@ variable {Salt M Rnd Out State : Type}
   [Fintype Rnd] [Nonempty Rnd] [DecidableEq Rnd]
   [Fintype Out] [Nonempty Out] [DecidableEq Out]
 
-private theorem cylinderAcc_sample_uniform {D R α : Type}
-    [Fintype D] [DecidableEq D] [Fintype R] [DecidableEq R] [Fintype α] [Nonempty α]
-    (μ : PMF (D → R)) (J : Finset D) (z : D → R)
-    (cont : α → ProbOracleComp (fun _ : D => R) Bool) :
-    cylinderAcc μ J z (ProbOracleComp.sample ($ᵗ α) >>= cont) =
-      (Fintype.card α : ℝ)⁻¹ * ∑ a : α, cylinderAcc μ J z (cont a) := by
-  unfold cylinderAcc
-  rw [Finset.mul_sum]
-  trans ∑ H : D → R, ∑ a : α, (Fintype.card α : ℝ)⁻¹ * if ∀ x ∈ J, H x = z x then
-      (μ H).toReal * Pr[(cont a).run fun x => pure (H x)] else 0
-  · refine Finset.sum_congr rfl fun H _ => ?_
-    by_cases hJ : ∀ x ∈ J, H x = z x
-    · simp only [ite_eq_left hJ, run_bind, run_sample, ProbComp.probability_bind,
-        ProbComp.eval_uniform, Probability.PMF.uniformOfFintype_apply_toReal, Finset.mul_sum]
-      exact Finset.sum_congr rfl fun _ _ => by ring
-    · simp [hJ]
-  · rw [Finset.sum_comm]
-    exact Finset.sum_congr rfl fun _ _ => (Finset.mul_sum _ _ _).symm
-
 private theorem abs_sub_le_of_mem_Icc {x y B : ℝ} (hx0 : 0 ≤ x) (hxB : x ≤ B)
     (hy0 : 0 ≤ y) (hyB : y ≤ B) : |x - y| ≤ B :=
   abs_le.mpr ⟨by linarith, by linarith⟩
@@ -442,7 +423,7 @@ private theorem sum_abs_stage2Real_sub_ideal_le {P T : ℕ}
         refine Finset.sum_le_sum fun r hr => ?_
         change |cylinderAcc O.toPMF J z (OracleComp.query (Sum.inr (a, (m, r))) >>= _) - _| ≤ _
         rw [cylinderAcc_split_coord O.toPMF z (Finset.mem_filter.mp hr).2.1,
-          cylinderAcc_sample_uniform, Finset.mul_sum, ← Finset.sum_sub_distrib]
+          cylinderAcc_sample_unif_eq, Finset.mul_sum, ← Finset.sum_sub_distrib]
         exact Finset.abs_sum_le_sum_abs _ _
     _ = ∑ c : Out, ∑ u ∈ domT.filter (fun u => u ∉ J ∧ u ∉ O.fixed),
         |cylinderAcc O.toPMF (insert u J) (Function.update z u c)
@@ -561,7 +542,7 @@ private theorem abs_cylinderAcc_tail_real_ideal_le {P T : ℕ}
           inv_mul_cancel₀ hRnd.ne', one_mul]
       change cylinderAcc O.toPMF J z (ProbOracleComp.sample ($ᵗ Rnd) >>= fun r => realR r) -
         cylinderAcc O.toPMF J z ideal = _
-      rw [cylinderAcc_sample_uniform]
+      rw [cylinderAcc_sample_unif_eq]
       conv_lhs => rw [hid]
       rw [← mul_sub, ← Finset.sum_sub_distrib]
     · exact (Finset.card_le_card (t := Finset.univ.filter fun r : Rnd =>
@@ -598,7 +579,7 @@ private theorem abs_cylinderAcc_tail_lr_le {P T : ℕ}
       |cylinderAcc O.toPMF J z p₁ - cylinderAcc O.toPMF J z p₂|
     refine abs_avg_tail_le O a hJI z _ _ (realR m₀) (realR m₁) Bad (2 * T) ?_
       (card_bad_rnd_le O a J m₀ m₁) ?_
-    · simp only [hidingTailReal, Bool.false_eq_true, ↓reduceIte, cylinderAcc_sample_uniform,
+    · simp only [hidingTailReal, Bool.false_eq_true, ↓reduceIte, cylinderAcc_sample_unif_eq,
         ← mul_sub, ← Finset.sum_sub_distrib, realR]
     · have hsub (m : M) (hm : ∀ r ∈ Badᶜ, (a, (m, r)) ∉ J ∧ (a, (m, r)) ∉ O.fixed) :=
         (Finset.sum_le_sum_of_subset_of_nonneg (fun r hr =>
@@ -706,7 +687,7 @@ private theorem bfrom_avg_advantage_le {P c : ℕ}
       O.card_le
   rw [Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability, bfromGame, bfromGame,
     ← cylinderAcc_empty O.toPMF O.vals, ← cylinderAcc_empty O.toPMF O.vals, h0, h1,
-    cylinderAcc_sample_uniform, cylinderAcc_sample_uniform, ← mul_sub, ← Finset.sum_sub_distrib,
+    cylinderAcc_sample_unif_eq, cylinderAcc_sample_unif_eq, ← mul_sub, ← Finset.sum_sub_distrib,
     abs_mul, abs_of_nonneg (inv_nonneg.mpr hSalt.le)]
   refine (mul_le_mul_of_nonneg_left ((Finset.abs_sum_le_sum_abs _ _).trans
     (Finset.sum_le_sum fun a _ => by simpa only [cylinderAcc_empty] using hstep a))

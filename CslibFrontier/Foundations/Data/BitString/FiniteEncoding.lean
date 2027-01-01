@@ -21,6 +21,8 @@ The embedding is independent of any circuit or function to be computed.
 ## Main definitions
 
 * `Cslib.BitString.fintypeEncoding`: an embedding of a finite type into logarithmic-width words.
+* `Cslib.BitString.fintypeEncodingOfCardLe`: an embedding of a finite type of cardinality at most
+  `2 ^ S` into `S`-bit words.
 -/
 
 public section
@@ -33,5 +35,12 @@ of `indexBits`. This definition supplies no computational complexity certificate
 noncomputable def fintypeEncoding (F : Type*) [Fintype F] :
     F ↪ BitString (Nat.clog 2 (Fintype.card F)) :=
   ⟨indexBits ∘ Fintype.equivFin F, indexBits_injective.comp (Fintype.equivFin F).injective⟩
+
+/-- A finite type of cardinality at most `2 ^ S` embedded in `S`-bit words via `fintypeEncoding`
+and `zeroExtend`. -/
+noncomputable def fintypeEncodingOfCardLe (F : Type*) [Fintype F] {S : ℕ}
+    (hS : Fintype.card F ≤ 2 ^ S) : F ↪ BitString S :=
+  (fintypeEncoding F).trans
+    ⟨zeroExtend, zeroExtend_injective ((Nat.clog_le_iff_le_pow one_lt_two).mpr hS)⟩
 
 end Cslib.BitString

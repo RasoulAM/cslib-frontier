@@ -628,6 +628,37 @@ theorem cylinderAcc_query_inl (μ : PMF (D → R)) (J : Finset D) (z : D → R) 
   · rw [Finset.sum_comm]
     exact Finset.sum_congr rfl fun a _ => (Finset.mul_sum _ _ _).symm
 
+/-- Bound `cylinderAcc` over a coin-flip query `Sum.inl m` by a uniform branch bound. -/
+theorem cylinderAcc_query_inl_le (μ : PMF (D → R)) (J : Finset D) (z : D → R) (m : ℕ)
+    {B : ℝ}
+    (cont : probOracleSpec (fun _ : D => R) (Sum.inl m) → ProbOracleComp (fun _ : D => R) Bool)
+    (h : ∀ i, cylinderAcc μ J z (cont i) ≤ B) :
+    cylinderAcc μ J z (OracleComp.query (Sum.inl m) >>= cont) ≤ B := by
+  rw [cylinderAcc_query_inl]
+  refine (mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun i _ => h i) (by positivity)).trans_eq ?_
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← mul_assoc,
+    inv_mul_cancel₀ (by positivity), one_mul]
+
+/-- Pull a uniform `Fintype` sample outside `cylinderAcc`. -/
+theorem cylinderAcc_sample_unif_eq {α : Type} [Fintype α] [Nonempty α]
+    (μ : PMF (D → R)) (J : Finset D) (z : D → R)
+    (cont : α → ProbOracleComp (fun _ : D => R) Bool) :
+    cylinderAcc μ J z (ProbOracleComp.sample ($ᵗ α) >>= cont) =
+      (Fintype.card α : ℝ)⁻¹ * ∑ a : α, cylinderAcc μ J z (cont a) := by
+  unfold cylinderAcc
+  rw [Finset.mul_sum]
+  trans ∑ H : D → R, ∑ a : α, (Fintype.card α : ℝ)⁻¹ *
+      if ∀ u ∈ J, H u = z u then (μ H).toReal * Pr[(cont a).run fun q => pure (H q)] else 0
+  · refine Finset.sum_congr rfl fun H _ => ?_
+    by_cases hJ : ∀ u ∈ J, H u = z u
+    · rw [ite_eq_left hJ, run_bind, run_sample, ProbComp.probability_bind, ProbComp.eval_uniform]
+      simp_rw [Probability.PMF.uniformOfFintype_apply_toReal, ite_eq_left hJ, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun _ _ => by ring
+    · rw [ite_eq_right hJ]
+      exact (Finset.sum_eq_zero fun _ _ => by rw [ite_eq_right hJ, mul_zero]).symm
+  · rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun _ _ => (Finset.mul_sum _ _ _).symm
+
 /-- Querying a coordinate fixed by `μ`'s support deterministically substitutes `vals q`. -/
 theorem cylinderAcc_query_inr_fixed (μ : PMF (D → R)) (J : Finset D) (z : D → R)
     {I : Finset D} {vals : D → R} (hfix : ∀ H ∈ μ.support, ∀ x ∈ I, H x = vals x)
@@ -1475,20 +1506,26 @@ theorem airom_to_bfrom_search {S T T_exp P : ℕ}
   airom_to_bfrom_search_of_le exp hexp A hA hP hslack fun O σ => by
     exact_mod_cast le_bfromMaxSucc O exp (A.online σ) (hA σ)
 
-/-- **CDGS Search Presampling Specialization (`(S + slack) * T_exp ≤ P`).**
-When the presampling budget `P` dominates `(S + slack) * T_exp`, the multiplicative loss is at most
-`2` ([CorettiDodisGuoSteinberger2018], Section 2.2.3, Theorem 6, printed pp. 15-16 /
-PDF pp. 16-17 of the author full version). Valid even at `T_exp = 0, P = 0` since a zero-query
-experiment is oracle-independent. -/
-theorem airom_to_bfrom_search_two {S T T_exp P : ℕ}
+/-- **CDGS Search Presampling Specialization (universal `BF-ROM` bound form,
+`(S + slack) * T_exp <= P`).**
+When the presampling budget `P` dominates `(S + slack) * T_exp` and every `P`-bit-fixing oracle
+yields success probability at most `ε` for `A.online σ`, the multiplicative loss is at most `2`
+([CorettiDodisGuoSteinberger2018], Section 2.2.3, Theorem 6, printed pp. 15-16 / PDF pp. 16-17 of
+the author full version). Valid even at `T_exp = 0, P = 0` since a zero-query experiment is
+oracle-independent. -/
+theorem airom_to_bfrom_search_two_of_le {S T T_exp P : ℕ}
     (exp : (γ → ProbOracleComp (fun _ : D => R) α) → ProbOracleComp (fun _ : D => R) Bool)
     (hexp : ∀ B : γ → ProbOracleComp (fun _ : D => R) α,
       (∀ c, (B c).IsQueryBounded T) → (exp B).IsQueryBounded T_exp)
     (A : AIROMAdversary D R S γ α) (hA : A.IsQueryBounded T)
-    {slack : ℝ} (hslack : 0 < slack)
-    (hregime : ((S : ℝ) + slack) * (T_exp : ℝ) ≤ (P : ℝ)) :
-    (Game.succProbability (airomGame exp A) : ℝ) ≤
-      2 * (bfromMaxSucc D R P T exp : ℝ) + (2 : ℝ) ^ (-slack) := by
+    {slack ε : ℝ} (hslack : 0 < slack)
+    (hregime : ((S : ℝ) + slack) * (T_exp : ℝ) ≤ (P : ℝ))
+    (hbf : ∀ (O : BitFixingOracle D R P) (σ : BitString S),
+      Pr[bfromGame O exp (A.online σ)] ≤ ε) :
+    (Game.succProbability (airomGame exp A) : ℝ) ≤ 2 * ε + (2 : ℝ) ^ (-slack) := by
+  have hε : 0 ≤ ε :=
+    le_trans ENNReal.toReal_nonneg
+      (hbf ⟨∅, Nat.zero_le P, fun _ => Classical.choice ‹Nonempty R›⟩ (fun _ => false))
   by_cases hT : T_exp = 0
   · subst hT
     let O₀ : BitFixingOracle D R P := ⟨∅, Nat.zero_le P, fun _ => Classical.choice ‹Nonempty R›⟩
@@ -1502,29 +1539,45 @@ theorem airom_to_bfrom_search_two {S T T_exp P : ℕ}
           Pr[(exp (A.online σ)).run fun x => pure (O₀.vals x)] := fun H =>
         prob_run_eq_of_isQueryBounded_zero hq H O₀.vals
       simp_rw [h1, ← Finset.sum_mul, Probability.PMF.sum_toReal]
-    have hle_bfrom : ∑ σ : BitString S,
+    have hle_eps : ∑ σ : BitString S,
         ((((uniformOracle D R).map fun H => (A.preprocess H, H)).map Prod.fst) σ).toReal *
           Pr[evalAgainstOracle
             (Probability.PMF.conditionalSnd
               ((uniformOracle D R).map fun H => (A.preprocess H, H)) σ) (exp (A.online σ))] ≤
-        (bfromMaxSucc D R P T exp : ℝ) := by
+        ε := by
       calc _ ≤ ∑ σ : BitString S,
               ((((uniformOracle D R).map fun H => (A.preprocess H, H)).map Prod.fst) σ).toReal *
-                (bfromMaxSucc D R P T exp : ℝ) := by
+                ε := by
             refine Finset.sum_le_sum fun σ _ => mul_le_mul_of_nonneg_left ?_ ENNReal.toReal_nonneg
             rw [hconst σ _ O₀.toPMF]
-            exact_mod_cast le_bfromMaxSucc O₀ exp (A.online σ) (hA σ)
-        _ = (bfromMaxSucc D R P T exp : ℝ) := by
-            rw [← Finset.sum_mul, Probability.PMF.sum_toReal, one_mul]
+            exact hbf O₀ σ
+        _ = ε := by rw [← Finset.sum_mul, Probability.PMF.sum_toReal, one_mul]
     have hpos : (0 : ℝ) ≤ (2 : ℝ) ^ (-slack) := by positivity
-    linarith [NNReal.coe_nonneg (bfromMaxSucc D R P T exp)]
+    linarith
   · have hT_pos : (0 : ℝ) < T_exp := by exact_mod_cast Nat.pos_of_ne_zero hT
     have hP_pos : (0 : ℝ) < P := lt_of_lt_of_le (mul_pos (by positivity) hT_pos) hregime
     have hP : 1 ≤ P := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hP_pos
     have hexp_le : Real.exp (Real.log 2 * ((S : ℝ) + slack) * (T_exp : ℝ) / (P : ℝ)) ≤ 2 := by
       simpa only [mul_assoc] using exp_log_two_mul_div_le_two hP_pos hregime
-    exact (airom_to_bfrom_search exp hexp A hA hP hslack).trans
-      (add_le_add (mul_le_mul_of_nonneg_right hexp_le (NNReal.coe_nonneg _)) le_rfl)
+    exact (airom_to_bfrom_search_of_le exp hexp A hA hP hslack hbf).trans
+      (add_le_add (mul_le_mul_of_nonneg_right hexp_le hε) le_rfl)
+
+/-- **CDGS Search Presampling Specialization (`(S + slack) * T_exp ≤ P`).**
+When the presampling budget `P` dominates `(S + slack) * T_exp`, the multiplicative loss is at most
+`2` ([CorettiDodisGuoSteinberger2018], Section 2.2.3, Theorem 6, printed pp. 15-16 /
+PDF pp. 16-17 of the author full version). Valid even at `T_exp = 0, P = 0` since a zero-query
+experiment is oracle-independent. -/
+theorem airom_to_bfrom_search_two {S T T_exp P : ℕ}
+    (exp : (γ → ProbOracleComp (fun _ : D => R) α) → ProbOracleComp (fun _ : D => R) Bool)
+    (hexp : ∀ B : γ → ProbOracleComp (fun _ : D => R) α,
+      (∀ c, (B c).IsQueryBounded T) → (exp B).IsQueryBounded T_exp)
+    (A : AIROMAdversary D R S γ α) (hA : A.IsQueryBounded T)
+    {slack : ℝ} (hslack : 0 < slack)
+    (hregime : ((S : ℝ) + slack) * (T_exp : ℝ) ≤ (P : ℝ)) :
+    (Game.succProbability (airomGame exp A) : ℝ) ≤
+      2 * (bfromMaxSucc D R P T exp : ℝ) + (2 : ℝ) ^ (-slack) :=
+  airom_to_bfrom_search_two_of_le exp hexp A hA hslack hregime fun O σ => by
+    exact_mod_cast le_bfromMaxSucc O exp (A.online σ) (hA σ)
 
 private theorem sum_pmf_eval_of_decomp {D R ι : Type} [Fintype D] [DecidableEq D] [Fintype R]
     [Fintype ι] {P : ℕ} {δ : ℝ} (X : PMF (D → R)) (w : PMF ι)

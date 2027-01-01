@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Models.AIROM.SaltedPPRF.Defs
 import CslibFrontier.Crypto.Models.AIROM.SaltedPPRF.Security
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
+import CslibFrontier.Foundations.Data.BitString.FiniteEncoding
 import CslibFrontier.Probability.PMF.UniformEval
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -43,11 +44,6 @@ open scoped NNReal ENNReal Probability
 
 /-! ### Unsalted Zero-RO-Query Lookup-Table Attack -/
 
-private noncomputable def unsaltedPprfEmb {K : Type} [Fintype K] [DecidableEq K]
-    {S : ℕ} (hS : Fintype.card (K → K) ≤ 2 ^ S) : (K → K) ↪ BitString S :=
-  open scoped Classical in
-  Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa [Fintype.card_fun] using hS))
-
 private noncomputable def unsaltedPprfTable {K : Type} [Nonempty K]
     (xstar : Fin 1 → Bool) (H : Unit × K × Bool → K) : K → K :=
   open scoped Classical in
@@ -62,9 +58,9 @@ public noncomputable def unsaltedPprfTableAdversary {K : Type}
     [Fintype K] [Nonempty K] [DecidableEq K]
     (xstar : Fin 1 → Bool) {S : ℕ} (hS : Fintype.card (K → K) ≤ 2 ^ S) :
     AIROMAdversary (Unit × K × Bool) K S (Unit × PuncturedPPRFKey K 1 × K) Bool where
-  preprocess H := unsaltedPprfEmb hS (unsaltedPprfTable xstar H)
+  preprocess H := BitString.fintypeEncodingOfCardLe (K → K) hS (unsaltedPprfTable xstar H)
   online σ := fun (_, pk, y) =>
-    pure (decide (y = Function.invFun (unsaltedPprfEmb hS) σ (pk.copath 0)))
+    pure (decide (y = Function.invFun (BitString.fintypeEncodingOfCardLe _ hS) σ (pk.copath 0)))
 
 /-- `unsaltedPprfTableAdversary` makes zero online random-oracle queries. -/
 @[simp] public theorem unsaltedPprfTableAdversary_isQueryBounded {K : Type}
@@ -93,7 +89,8 @@ private theorem succProbability_unsaltedPprfReal_ge {K : Type}
       Finset.sum_singleton, ← Finset.mul_sum]
     refine congrArg _ (Finset.sum_congr rfl fun k _ => ?_)
     simp only [A, unsaltedPprfTableAdversary, puncturePPRF, evalPPRF, Fin.cons_zero,
-      Function.leftInverse_invFun (unsaltedPprfEmb hS).injective (unsaltedPprfTable xstar H),
+      Function.leftInverse_invFun (BitString.fintypeEncodingOfCardLe (K → K) hS).injective
+        (unsaltedPprfTable xstar H),
       run_pure, ProbComp.eval_pure, PMF.pure_apply]
     by_cases h : H ((), k, xstar 0) = unsaltedPprfTable xstar H (H ((), k, !xstar 0)) <;>
       simp [h]
@@ -140,8 +137,9 @@ private theorem succProbability_unsaltedPprfIdeal_eq {K : Type}
           Pr[(A.online (A.preprocess H)
             ((), ⟨xstar, puncturePPRF H () k xstar⟩, y)).run fun q => pure (H q)] =
           (Fintype.card K : ℝ)⁻¹ := by
-      rw [Finset.sum_eq_single (Function.invFun (unsaltedPprfEmb hS) (A.preprocess H)
-        (puncturePPRF H () k xstar 0))]
+      rw [Finset.sum_eq_single
+        (Function.invFun (BitString.fintypeEncodingOfCardLe (K → K) hS) (A.preprocess H)
+          (puncturePPRF H () k xstar 0))]
       · simp [A, unsaltedPprfTableAdversary, run_pure, ProbComp.eval_pure]
       · intro y _ hne
         dsimp only [A, unsaltedPprfTableAdversary] at hne ⊢

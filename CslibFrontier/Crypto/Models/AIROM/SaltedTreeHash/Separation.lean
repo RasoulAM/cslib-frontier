@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Models.AIROM.SaltedTreeHash.Collision
 public import CslibFrontier.Crypto.Models.AIROM.SaltedTreeHash.Preimage
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
+import CslibFrontier.Foundations.Data.BitString.FiniteEncoding
 import CslibFrontier.Foundations.Data.Finset.Sampling
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformEval
@@ -62,12 +63,6 @@ section UnsaltedCollision
 
 variable {X : Type}
 
-private noncomputable def unsaltedCollEmb [Fintype X] {S : ℕ}
-    (hS : Fintype.card ((X × X) × (X × X)) ≤ 2 ^ S) :
-    ((X × X) × (X × X)) ↪ BitString S :=
-  open scoped Classical in
-  Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa using hS))
-
 private noncomputable def unsaltedNodeColl [Nonempty X] (H : Unit × TreeInput X → X) :
     (X × X) × (X × X) :=
   open scoped Classical in
@@ -116,8 +111,9 @@ corresponding `2 ^ d`-block messages padded with a fixed block. -/
 public noncomputable def unsaltedTreeCollAdversary [Fintype X] [Nonempty X] {S d : ℕ}
     (hS : Fintype.card ((X × X) × (X × X)) ≤ 2 ^ S) :
     AIROMAdversary (Unit × TreeInput X) X S Unit (TreeCollOutput d X) where
-  preprocess H := unsaltedCollEmb hS (unsaltedNodeColl H)
-  online σ _ := pure (mkCollOutput (Classical.arbitrary X) (Function.invFun (unsaltedCollEmb hS) σ))
+  preprocess H := BitString.fintypeEncodingOfCardLe ((X × X) × (X × X)) hS (unsaltedNodeColl H)
+  online σ _ := pure (mkCollOutput (Classical.arbitrary X)
+    (Function.invFun (BitString.fintypeEncodingOfCardLe ((X × X) × (X × X)) hS) σ))
 
 /-- `unsaltedTreeCollAdversary` makes zero online oracle queries. -/
 public theorem isQueryBounded_unsaltedTreeCollAdversary [Fintype X] [Nonempty X] {S d : ℕ}
@@ -155,7 +151,8 @@ public theorem succProbability_unsaltedTreeColl_eq_one [Fintype X] [Nonempty X] 
       unfold unsaltedNodeColl
       rw [dite_eq_left hex]
       exact Classical.choose_spec hex
-    rw [Function.leftInverse_invFun (unsaltedCollEmb hS).injective]
+    rw [Function.leftInverse_invFun
+      (BitString.fintypeEncodingOfCardLe ((X × X) × (X × X)) hS).injective]
     have h2 : 2 ≤ 2 ^ d := by
       calc 2 = 2 ^ 1 := by simp
         _ ≤ 2 ^ d := Nat.pow_le_pow_right (by decide) hd
@@ -214,11 +211,6 @@ section UnsaltedPreimage
 
 variable {X : Type}
 
-private noncomputable def unsaltedPreimgEmb [Fintype X] [DecidableEq X] {S : ℕ}
-    (hS : Fintype.card (X → X) ≤ 2 ^ S) : (X → X) ↪ BitString S :=
-  open scoped Classical in
-  Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa using hS))
-
 private noncomputable def unsaltedPreimgTable [Nonempty X] (H : Unit × TreeInput X → X) : X → X :=
   open scoped Classical in
   fun y =>
@@ -230,8 +222,8 @@ resistance: stores a lookup table mapping each target `y : X` to a preimage unde
 public noncomputable def unsaltedTreePreimgAdversary [Fintype X] [Nonempty X] [DecidableEq X]
     {S : ℕ} (hS : Fintype.card (X → X) ≤ 2 ^ S) :
     AIROMAdversary (Unit × TreeInput X) X S (Unit × X) (Fin (2 ^ 0) → X) where
-  preprocess H := unsaltedPreimgEmb hS (unsaltedPreimgTable H)
-  online σ c := pure (fun _ => Function.invFun (unsaltedPreimgEmb hS) σ c.2)
+  preprocess H := BitString.fintypeEncodingOfCardLe (X → X) hS (unsaltedPreimgTable H)
+  online σ c := pure (fun _ => Function.invFun (BitString.fintypeEncodingOfCardLe (X → X) hS) σ c.2)
 
 /-- `unsaltedTreePreimgAdversary` makes zero online oracle queries. -/
 public theorem isQueryBounded_unsaltedTreePreimgAdversary [Fintype X] [Nonempty X] [DecidableEq X]
@@ -259,7 +251,8 @@ public theorem succProbability_unsaltedTreePreimg_ge [Fintype X] [Nonempty X] [D
       ProbComp.eval_pure, PMF.uniformOfFintype_apply_toReal, Fintype.card_unique, Nat.cast_one,
       inv_one, one_mul, Finset.univ_unique, PUnit.default_eq_unit, Finset.sum_singleton,
       treeHash_zero]
-    rw [Function.leftInverse_invFun (unsaltedPreimgEmb hS).injective, ← Finset.mul_sum]
+    rw [Function.leftInverse_invFun (BitString.fintypeEncodingOfCardLe (X → X) hS).injective,
+      ← Finset.mul_sum]
     refine mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun y _ => ?_) (by positivity)
     by_cases h : ∃ x : X, H (e x) = y
     · have h' : ∃ x : X, H ((), .root x) = y := h

@@ -32,7 +32,7 @@ over `(Salt x K x X -> R)` random oracles:
 
 * `cylinderAcc` and `uniformOracle` helpers (`cylinderAcc_sample_le`,
   `abs_cylinderAcc_sample_sub_le`, `abs_cylinderAcc_sample_sub_tsum_le`, `cylinderAcc_or_le`,
-  `cylinderAcc_sample_unif_eq`, `uniformOracle_cylinder_toReal`, `sum_uniformOracle_sumElim`,
+  `uniformOracle_cylinder_toReal`, `sum_uniformOracle_sumElim`,
   `blindMacLoop`, `cylinderAcc_verify_le`, `cylinderAcc_blindMacLoop_le`).
 * Presampling balance and asymptotic step helpers (`airom_sqrt_of_exp_le`,
   `airom_sqrt_of_two_mul_le`, `airom_asymp_step`).
@@ -169,26 +169,6 @@ public theorem cylinderAcc_or_le {D R : Type} [Fintype D] [DecidableEq D] [Finty
       ENNReal.toReal_nonneg (a := ProbComp.eval (p₂.run fun x => pure (H x)) true),
       ENNReal.toReal_nonneg (a := ProbComp.eval (p₂.run fun x => pure (H x)) false)]
   · rw [ite_eq_right hJ, ite_eq_right hJ, ite_eq_right hJ, add_zero]
-
-/-- Pull a uniform `Fintype` sample outside `cylinderAcc`. -/
-public theorem cylinderAcc_sample_unif_eq {D R α : Type} [Fintype D] [DecidableEq D]
-    [Fintype R] [DecidableEq R] [Fintype α] [Nonempty α] (μ : PMF (D → R)) (J : Finset D)
-    (z : D → R) (cont : α → ProbOracleComp (fun _ : D => R) Bool) :
-    cylinderAcc μ J z (ProbOracleComp.sample ($ᵗ α) >>= cont) =
-      (Fintype.card α : ℝ)⁻¹ * ∑ a : α, cylinderAcc μ J z (cont a) := by
-  unfold cylinderAcc
-  simp_rw [run_bind, run_sample, ProbComp.probability_bind, ProbComp.eval_uniform,
-    Probability.PMF.sum_uniformOfFintype_toReal_mul_eq_div, div_eq_inv_mul, Finset.mul_sum]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun H _ => ?_
-  by_cases hJ : ∀ x ∈ J, H x = z x
-  · rw [ite_eq_left hJ]
-    exact Finset.sum_congr rfl fun a _ => by
-      rw [ite_eq_left hJ]
-      ring
-  · rw [ite_eq_right hJ]
-    exact (Finset.sum_eq_zero fun a _ => by
-      rw [ite_eq_right hJ, mul_zero]).symm
 
 /-- Exact probability of a cylinder event under the uniform random oracle. -/
 public theorem uniformOracle_cylinder_toReal {D R : Type} [Fintype D] [DecidableEq D]

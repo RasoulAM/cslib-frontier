@@ -12,6 +12,7 @@ import CslibFrontier.Crypto.Models.AIROM.SaltedSIV.IntCtxt
 import CslibFrontier.Crypto.Models.AIROM.SaltedSIV.MRAE
 import CslibFrontier.Crypto.Models.AIROM.SaltedSIV.Planting
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogTwoPow
+import CslibFrontier.Foundations.Data.BitString.FiniteEncoding
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Uniform
@@ -63,12 +64,6 @@ open scoped NNReal ENNReal Probability
 
 /-! ### Unsalted Lookup-Table Adversaries -/
 
-private noncomputable def unsaltedSivEmb {ivLen msgLen S : ℕ}
-    (hS : Fintype.card (BitString ivLen → SivCiphertext ivLen msgLen) ≤ 2 ^ S) :
-    (BitString ivLen → SivCiphertext ivLen msgLen) ↪ BitString S :=
-  open scoped Classical in
-  Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa [BitString] using hS))
-
 private noncomputable def unsaltedSivTable {K AD : Type} {ivLen msgLen : ℕ}
     (ad0 : AD) (m0 m1 : BitString msgLen)
     (H : SivDomain Unit K AD ivLen msgLen → SivCiphertext ivLen msgLen) :
@@ -86,11 +81,12 @@ public noncomputable def unsaltedSivForgeryAdversary {K AD : Type} {ivLen msgLen
     AIROMAdversary (SivDomain Unit K AD ivLen msgLen) (SivCiphertext ivLen msgLen) S
       (Unit × Option (Unit × SivCiphertext ivLen msgLen))
       (SivIntCtxtAction AD ivLen msgLen Unit) where
-  preprocess H := unsaltedSivEmb hS (unsaltedSivTable ad0 m0 m1 H)
+  preprocess H := BitString.fintypeEncodingOfCardLe _ hS (unsaltedSivTable ad0 m0 m1 H)
   online σ c :=
     match c.2 with
     | none => pure (.enc ad0 m0 ())
-    | some (_, ct0) => pure (.forge ad0 (Function.invFun (unsaltedSivEmb hS) σ ct0.1))
+    | some (_, ct0) =>
+        pure (.forge ad0 (Function.invFun (BitString.fintypeEncodingOfCardLe _ hS) σ ct0.1))
 
 /-- Zero-RO-query, two-encryption-query preprocessing distinguisher against unsalted (`Salt = Unit`)
 SIV encryption-only deterministic `IND$-CPA` (`qd = 0`): queries `(ad0, m0)` then `(ad0, m1)`,
@@ -101,13 +97,13 @@ public noncomputable def unsaltedSivDaeAdversary {K AD : Type} {ivLen msgLen S :
     AIROMAdversary (SivDomain Unit K AD ivLen msgLen) (SivCiphertext ivLen msgLen) S
       (Unit × Option (Option (BitString ivLen) × SivMraeReply ivLen msgLen))
       (SivMraeAction AD ivLen msgLen (Option (BitString ivLen))) where
-  preprocess H := unsaltedSivEmb hS (unsaltedSivTable ad0 m0 m1 H)
+  preprocess H := BitString.fintypeEncodingOfCardLe _ hS (unsaltedSivTable ad0 m0 m1 H)
   online σ c :=
     match c.2 with
     | none => pure (.query (.enc ad0 m0) none)
     | some (none, .enc ct0) => pure (.query (.enc ad0 m1) (some ct0.1))
     | some (some iv0, .enc ct1) =>
-        pure (.done (decide (Function.invFun (unsaltedSivEmb hS) σ iv0 = ct1)))
+        pure (.done (decide (Function.invFun (BitString.fintypeEncodingOfCardLe _ hS) σ iv0 = ct1)))
     | _ => pure (.done false)
 
 /-- `unsaltedSivForgeryAdversary` makes zero online random-oracle queries. -/
@@ -238,7 +234,7 @@ public theorem succProbability_unsaltedSivForgeryAdversary_ge {K AD : Type} {ivL
       simp only [run_bind, run_sivEncM, pure_bind]
       unfold saltedSivIntCtxtLoop
       simp only [run_bind, run_sivDecM, run_pure, pure_bind]
-      rw [Function.leftInverse_invFun (unsaltedSivEmb hS).injective _]
+      rw [Function.leftInverse_invFun (BitString.fintypeEncodingOfCardLe _ hS).injective _]
       by_cases h : unsaltedSivTable ad0 m0 m1 H (sivH0 H () k ad0 m0) = sivEnc H () k ad0 m1
       · have hne_ct : sivEnc H () k ad0 m1 ≠ sivEnc H () k ad0 m0 :=
           fun heq => hne (sivEnc_injective_msg H () k ad0 heq).symm
@@ -291,7 +287,7 @@ private theorem succProbability_unsaltedSivDae_real_ge {K AD : Type} {ivLen msgL
       simp only [saltedSivMraeRealLoop, A, unsaltedSivDaeAdversary, run_bind, run_sivEncM,
         pure_bind, List.not_mem_nil, ↓reduceIte, List.mem_cons, Prod.mk.injEq, true_and, or_false,
         hne.symm, run_pure]
-      rw [Function.leftInverse_invFun (unsaltedSivEmb hS).injective]
+      rw [Function.leftInverse_invFun (BitString.fintypeEncodingOfCardLe _ hS).injective]
       change Pr[(pure (decide (unsaltedSivTable ad0 m0 m1 H (sivH0 H () k ad0 m0) =
         sivEnc H () k ad0 m1)) : ProbComp Bool)] = _
       by_cases h : unsaltedSivTable ad0 m0 m1 H (sivH0 H () k ad0 m0) = sivEnc H () k ad0 m1 <;>

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Models.AIROM.Core
 public import CslibFrontier.Crypto.Primitives.MerkleIndex
 import CslibFrontier.Crypto.Models.AIROM.SaltedCollision
+import CslibFrontier.Foundations.Data.BitString.FiniteEncoding
 import CslibFrontier.Foundations.Data.Finset.Sampling
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Bind
@@ -617,12 +618,6 @@ public theorem negligible_airom_saltedMerkleBind {K X : ℕ → Type} [∀ n, Fi
 
 /-! ### Unsalted Separation -/
 
-private noncomputable def unsaltedEmb [Fintype X] {S : ℕ}
-    (hS : Fintype.card ((X × X) × (X × X)) ≤ 2 ^ S) :
-    ((X × X) × (X × X)) ↪ BitString S :=
-  open scoped Classical in
-  Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa using hS))
-
 private noncomputable def unsaltedColl [Nonempty X] (H : Unit × (X × X) → X) :
     (X × X) × (X × X) :=
   open scoped Classical in
@@ -664,8 +659,9 @@ and the online stage outputs the corresponding two openings at index `0` without
 public noncomputable def unsaltedMerkleBindAdversary [Fintype X] [Nonempty X] {S d : ℕ}
     (hS : Fintype.card ((X × X) × (X × X)) ≤ 2 ^ S) :
     AIROMAdversary (Unit × (X × X)) X S Unit (MerkleBindOutput d X) where
-  preprocess H := unsaltedEmb hS (unsaltedColl H)
-  online σ _ := pure (mkDepthOutput (Function.invFun (unsaltedEmb hS) σ))
+  preprocess H := BitString.fintypeEncodingOfCardLe ((X × X) × (X × X)) hS (unsaltedColl H)
+  online σ _ := pure (mkDepthOutput
+    (Function.invFun (BitString.fintypeEncodingOfCardLe ((X × X) × (X × X)) hS) σ))
 
 /-- `unsaltedMerkleBindAdversary` makes zero oracle queries. -/
 public theorem isQueryBounded_unsaltedMerkleBindAdversary [Fintype X] [Nonempty X] {S d : ℕ}
@@ -704,7 +700,8 @@ public theorem succProbability_unsaltedMerkleBind_eq_one [Fintype X] [Nonempty X
         exact ⟨fun heq => hl (congrArg Prod.fst heq), he⟩
       · rw [dite_eq_right h1, dite_eq_left hex']
         exact Classical.choose_spec hex'
-    rw [Function.leftInverse_invFun (unsaltedEmb hS).injective]
+    rw [Function.leftInverse_invFun
+      (BitString.fintypeEncodingOfCardLe ((X × X) × (X × X)) hS).injective]
     set o := mkDepthOutput (d := d) (unsaltedColl H)
     have hopen : (o.leaf₁, o.path₁) ≠ (o.leaf₂, o.path₂) :=
       fun heq => hprop.1 (Prod.ext (Prod.mk.inj heq).1
@@ -794,7 +791,8 @@ public theorem succProbability_unsaltedMerkleLeafBind_ge [Fintype X] [Nonempty X
         ProbComp.eval_uniform, ProbComp.eval_pure, PMF.uniformOfFintype_apply_toReal,
         Fintype.card_unique, Nat.cast_one, inv_one, one_mul, Finset.univ_unique,
         PUnit.default_eq_unit, Finset.sum_singleton]
-      rw [Function.leftInverse_invFun (unsaltedEmb hS).injective,
+      rw [Function.leftInverse_invFun
+          (BitString.fintypeEncodingOfCardLe ((X × X) × (X × X)) hS).injective,
         show unsaltedColl H = Classical.choose h1 by
           unfold unsaltedColl
           rw [dite_eq_left h1]]
