@@ -608,15 +608,16 @@ public theorem airom_mac_negl_step {S q T Texp Scard Kcard Tcard n : ℕ} {adv :
         ((q : ℝ) + 1) * ((q : ℝ) + 1) / (2 : ℝ) ^ n + 1 / (2 : ℝ) ^ n) by ring]
 
 /-- Expected image size of `k ↦ eval H k` when `H` decomposes via
-`e : Rest × (K × Mid → Tag) ≃ (D → Tag)` with `eval (e (rest, fOut)) k = fOut (k, inner rest k)`,
+`e : Rest × (K × Mid → Tag) ≃ (D → R)` with `eval (e (rest, fOut)) k = fOut (k, inner rest k)`,
 delegating the inner sum directly to `SaltedSlice.expected_image_card_uniformOracle`. -/
-public theorem expected_image_card_of_equiv_prod {D Rest K Mid Tag : Type}
+public theorem expected_image_card_of_equiv_prod {D Rest K Mid Tag R : Type}
     [Fintype D] [DecidableEq D] [Finite Rest] [Nonempty Rest]
     [Fintype K] [Finite Mid] [Fintype Tag] [Nonempty Tag] [DecidableEq Tag]
-    (e : Rest × (K × Mid → Tag) ≃ (D → Tag))
-    (eval : (D → Tag) → K → Tag) (inner : Rest → K → Mid)
+    [Fintype R] [Nonempty R]
+    (e : Rest × (K × Mid → Tag) ≃ (D → R))
+    (eval : (D → R) → K → Tag) (inner : Rest → K → Mid)
     (heval : ∀ rest fOut k, eval (e (rest, fOut)) k = fOut (k, inner rest k)) :
-    ∑ H : D → Tag, (uniformOracle D Tag H).toReal *
+    ∑ H : D → R, (uniformOracle D R H).toReal *
         ((Finset.univ.image fun k : K => eval H k).card : ℝ) =
       (Fintype.card Tag : ℝ) * (1 - (1 - 1 / (Fintype.card Tag : ℝ)) ^ Fintype.card K) := by
   classical
@@ -630,9 +631,9 @@ public theorem expected_image_card_of_equiv_prod {D Rest K Mid Tag : Type}
     exact (Finset.sum_congr rfl fun fOut _ => by
       simp only [heval]
       rfl).trans (expected_image_card_uniformOracle (R := Tag) emb)
-  calc ∑ H : D → Tag, (uniformOracle D Tag H).toReal *
+  calc ∑ H : D → R, (uniformOracle D R H).toReal *
           ((Finset.univ.image fun k : K => eval H k).card : ℝ)
-      = ∑ p : Rest × (K × Mid → Tag), (uniformOracle D Tag (e p)).toReal *
+      = ∑ p : Rest × (K × Mid → Tag), (uniformOracle D R (e p)).toReal *
           ((Finset.univ.image fun k : K => eval (e p) k).card : ℝ) :=
         (Fintype.sum_equiv e _ _ fun _ => rfl).symm
     _ = ∑ rest : Rest, (Fintype.card Rest : ℝ)⁻¹ *
