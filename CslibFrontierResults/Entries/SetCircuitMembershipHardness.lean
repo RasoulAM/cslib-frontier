@@ -9,10 +9,11 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.SetCircuit.Hardness
 import CslibFrontier.Computability.SetCircuit.Hardness.Witness
+import CslibFrontier.Computability.SetCircuit.UpperBound
 
 /-!
 # Collected results: membership for circuits over sets with two complex multiplications and one
-complex addition is hard for `TT(K)`
+complex addition is hard, and with the unrestricted problem complete, for `TT(K)`
 -/
 
 open Cslib.SetCircuit
@@ -52,9 +53,10 @@ register_result "set-circuit-mc21-tt-hard" where
     is an input gate. Every set A \
     computably truth-table reducible to the Kleene halting set (computable query count, query map \
     and Boolean combiner) many-one reduces, by a computable map, to membership of 0 in circuits \
-    with at most two complex multiplications and one complex addition. Only the lower bound of \
-    Theorem 3.1 is formalized; the upper bound (MC in TT(K), Barth et al. 2017, Corollary 16(3)) \
-    and hence completeness, Theorem 3.2 (MC_{1,3}) and Proposition 3.7 are not. Lemma 3.5 is \
+    with at most two complex multiplications and one complex addition. This entry is the lower \
+    bound of Theorem 3.1; the upper bound (MC in TT(K), Barth et al. 2017, Corollary 16(3)) and \
+    completeness are the entry set-circuit-mc-tt-complete. Theorem 3.2 (MC_{1,3}) and \
+    Proposition 3.7 are not formalized. Lemma 3.5 is \
     formalized only in its hardness direction, for a variant over all natural labels: the source \
     defines H_B over positive labels and sends exceptional nonmembers to a positive label \
     outside H_B, while exists_witness takes h : N -> N and sends them to 0, which divides no \
@@ -68,3 +70,41 @@ register_result "set-circuit-mc21-tt-hard" where
     the same reduction to the unrestricted problem MC, and Corollary 3.3's consequence that MC \
     and MC_{2,1} are neither computably enumerable nor co-computably enumerable, from many-one \
     reductions of the halting set and its complement."
+
+register_result "set-circuit-mc-tt-complete" where
+  title := "MC and MC_{2,1} for circuits over sets of naturals are many-one complete for TT(K)"
+  topic := "computability"
+  sources := [
+    { paper := Anonymous2026SetCircuits, theorem := "Theorem 3.1, Corollary 3.3 and Lemma 3.4",
+      locator := "paper.pdf at 927c97c4cce007f3667047c57d3002d389da8283, Section 3: Theorem 3.1 \
+        (MC_{2,1}, p. 3, proof p. 4), Corollary 3.3 and its proof (unrestricted MC, p. 4), \
+        Lemma 3.4 (upper bound, p. 4), Table 1 (p. 5)" },
+    { paper := Barth2017EmptinessIntegerCircuits, theorem := "Corollary 16(3)",
+      locator := "LIPIcs Vol. 83 Art. 33, Section 5.2, p. 33:8 (MC(union, intersection, \
+        complement, +, x) in R_tt(Sigma_1))" }
+  ]
+  theorems := [
+    ttReducible_halting_iff_exists_reduction_MCRestricted,
+    ttReducible_halting_iff_exists_reduction_MC
+  ]
+  corollaries := [
+    ttReducible_MC_halting,
+    ttReducible_MCRestricted_halting
+  ]
+  review := .recorded
+  reviewNote := "Recorded by the authoring agent; an independent non-author source check against \
+    Anonymous2026SetCircuits Theorem 3.1 / Corollary 3.3 / Lemma 3.4 and \
+    Barth2017EmptinessIntegerCircuits Corollary 16(3) \
+    is pending."
+  scope := "Circuits, their semantics and complex gates are as in set-circuit-mc21-tt-hard. A set \
+    A of a Primcodable type is computably truth-table reducible to the Kleene halting set exactly \
+    when some computable map f sends each a to a circuit with a in A iff 0 is in the output of the \
+    well-formed circuit f a with at most two complex multiplications and one complex addition \
+    (MC_{2,1}); likewise for the unrestricted problem MC. R_tt(Sigma_1) of Barth et al. is this \
+    class, as the halting set is Sigma_1-complete. The hardness direction is \
+    exists_reduction_MCRestricted, with the scope of set-circuit-mc21-tt-hard. The upper bound \
+    MC <=_tt K (ttReducible_MC_halting, hence MCRestricted k l <=_tt K for all k, l) is proved \
+    directly rather than through the emptiness problems of Barth et al.: the reduction asks, for \
+    every gate k and every guess of which earlier gates are nonempty, whether gate k evaluated \
+    under the guess has a member, a Sigma_1 question sent to the halting set; the combiner \
+    recovers the true nonemptiness bits gate by gate and evaluates the output gate at the query."

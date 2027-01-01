@@ -21,6 +21,8 @@ public import Mathlib.Computability.Primrec.List
 * `Cslib.ForMathlib.Primrec.list_replicate`: `List.replicate` is primitive recursive.
 * `Cslib.ForMathlib.Primrec.list_sections`: listing the sections (choice lists) of a list of
   lists is primitive recursive.
+* `Cslib.ForMathlib.Primrec.list_countP`: counting the entries of a list that satisfy a primitive
+  recursive predicate is primitive recursive.
 * `Cslib.ForMathlib.Computable.list_map`: mapping a computable function over a computable list is
   computable.
 -/
@@ -61,6 +63,19 @@ theorem list_sections {α : Type*} [Primcodable α] :
   (list_foldr .id (.const [[]]) <| .to₂ <| list_flatMap (snd.comp snd) <| .to₂ <|
     list_map (fst.comp (snd.comp fst)) <| .to₂ <| list_cons.comp snd (snd.comp fst)).of_eq
     fun L ↦ by induction L <;> simp_all [List.sections]
+
+/-- Counting the entries of a list that satisfy a primitive recursive predicate is primitive
+recursive. -/
+theorem list_countP {α β : Type*} [Primcodable α] [Primcodable β] {f : α → List β}
+    {p : α → β → Bool} (hf : _root_.Primrec f) (hp : Primrec₂ p) :
+    _root_.Primrec fun a => (f a).countP (p a) :=
+  (list_length.comp (listFilterMap hf (cond hp (option_some.comp snd) (.const none)).to₂)).of_eq
+    fun a => by
+      rw [List.countP_eq_length_filter, ← List.filterMap_eq_filter]
+      congr 2
+      funext b
+      rw [Option.guard_apply]
+      cases p a b <;> rfl
 
 end Cslib.ForMathlib.Primrec
 

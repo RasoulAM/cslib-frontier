@@ -278,6 +278,12 @@ theorem values_snoc (gs : List Gate) (g : Gate) :
   simp only [values, code, List.map_append, List.map_singleton,
     Circuits.evalCode_append_singleton, Gate.interp_code]
 
+/-- The set computed by a circuit is the value of the gate at position `C.gates.length - 1`. -/
+theorem eval_eq_getD_values (C : Circuit) :
+    C.eval = C.values.getD (C.gates.length - 1) ∅ := by
+  rw [eval, List.getLastD_eq_getLast?, List.getLast?_eq_getElem?, List.getD_eq_getElem?_getD,
+    length_values]
+
 /-- The circuit `⟨gs ++ [g]⟩` computes the value of its last gate `g`. -/
 theorem eval_snoc (gs : List Gate) (g : Gate) :
     (⟨gs ++ [g]⟩ : Circuit).eval = g.eval (⟨gs⟩ : Circuit).values := by

@@ -27,6 +27,8 @@ admissibility kernel `Cslib.Complexity.TruthTableReducibleBy` with computability
 
 * `Cslib.Complexity.TTReducible.of_manyOneReducible`: computable many-one reductions are
   truth-table reductions.
+* `Cslib.Complexity.TTReducible.of_manyOneReducible_left`: `A ≤_m B` and `B ≤_tt C` give
+  `A ≤_tt C`.
 * `Cslib.Complexity.TTReducible.refl`: `A ≤_tt A`.
 * `Cslib.Complexity.TTReducible.compl_left`, `Cslib.Complexity.TTReducible.compl_right`:
   `A ≤_tt B` gives `Aᶜ ≤_tt B` and `A ≤_tt Bᶜ`.
@@ -58,6 +60,17 @@ theorem of_manyOneReducible {A : Set α} {B : Set β}
     ((Primrec.list_headI.comp Primrec.snd).of_eq fun x => by
       rcases x with ⟨_, _ | ⟨_, _⟩⟩ <;> rfl).to_comp⟩)
     ⟨f, hf, hAB⟩
+
+/-- A computable many-one reduction followed by a truth-table reduction is a truth-table
+reduction. -/
+theorem of_manyOneReducible_left {γ : Type*} [Primcodable γ] {A : Set α} {B : Set β}
+    {C : Set γ} (h : ManyOneReducible (· ∈ A) (· ∈ B)) (h' : TTReducible B C) :
+    TTReducible A C := by
+  obtain ⟨f, hf, hAB⟩ := h
+  obtain ⟨r, q, d, ⟨hr, hq, hd⟩, hBC⟩ := h'
+  exact ⟨fun a => r (f a), fun p => q (f p.1, p.2), fun p => d (f p.1, p.2),
+    ⟨hr.comp hf, hq.comp ((hf.comp .fst).pair .snd), hd.comp ((hf.comp .fst).pair .snd)⟩,
+    fun a => (hAB a).trans (hBC (f a))⟩
 
 /-- Every set truth-table reduces to itself. -/
 theorem refl (A : Set α) : TTReducible A A :=

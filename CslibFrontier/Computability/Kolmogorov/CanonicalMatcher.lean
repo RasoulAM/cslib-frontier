@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Kolmogorov.BipartiteMatcher
 public import Mathlib.Computability.Partrec
 import CslibFrontier.Foundations.Computability.ComputablePred
+import CslibFrontier.Foundations.Data.List.Primrec
 
 /-!
 # Canonical Computable Halving Expanders and Online Layered Matching on `List ℕ`
@@ -169,21 +170,11 @@ private theorem primrec₂_testBit : Primrec₂ Nat.testBit :=
       (.const 2))
     (.const 1)).to₂.of_eq fun _ _ => Nat.testBit_eq_decide_div_mod_eq.symm
 
-private theorem primrec_list_countP {α β : Type*} [Primcodable α] [Primcodable β]
-    {f : α → List β} {p : α → β → Bool} (hf : Primrec f) (hp : Primrec₂ p) :
-    Primrec fun a => (f a).countP (p a) :=
-  (Primrec.list_sum (Primrec.list_map hf
-    (Primrec.cond hp (.const 1) (.const 0)).to₂)).of_eq fun a => by
-    induction f a with
-    | nil => rfl
-    | cons x xs ih =>
-      simp only [List.map_cons, List.sum_cons, List.countP_cons, Bool.cond_eq_ite] at ih ⊢
-      rw [ih, add_comm]
-
 open Primrec in
 private theorem primrec_trappedCount :
     Primrec fun p : (List ℕ × ℕ) × ℕ => trappedCount p.1.1 p.1.2 p.2 :=
-  primrec_list_countP (list_range.comp (primrec₂_pow.comp (const 2) (snd.comp fst)))
+  Cslib.ForMathlib.Primrec.list_countP
+    (list_range.comp (primrec₂_pow.comp (const 2) (snd.comp fst)))
     ((list_all (list_range.comp (nat_add.comp (snd.comp fst) (const 5)))
       (primrec₂_testBit.comp (fst.comp (snd.comp fst))
         ((list_getD 0).comp (fst.comp (fst.comp fst))
@@ -203,7 +194,7 @@ private theorem computablePred_validLayerTable :
   have hM : Computable fun p : P => 4 * 2 ^ (p.1.2 + 1) :=
     Primrec.nat_mul.to_comp.comp (const 4) (hpow.comp (const 2) (succ.comp hj))
   have hcntBits : Primrec₂ countBits :=
-    primrec_list_countP (Primrec.list_range.comp Primrec.snd)
+    Cslib.ForMathlib.Primrec.list_countP (Primrec.list_range.comp Primrec.snd)
       (primrec₂_testBit.comp (Primrec.fst.comp Primrec.fst) Primrec.snd)
   have hmask : ComputablePred fun q : P × ℕ => ValidLayerMask q.1.1.1 q.1.1.2 q.1.2 q.2 :=
     (ComputablePred.imp

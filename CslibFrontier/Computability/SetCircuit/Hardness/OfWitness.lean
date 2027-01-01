@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.SetCircuit.Basic
 public import CslibFrontier.Computability.Reduction.Computable
 public import CslibFrontier.Foundations.Computability.KleenePostJump
 import CslibFrontier.Computability.SetCircuit.Builder
+import CslibFrontier.Foundations.Data.BitString.Primrec
 
 /-!
 # Truth-table hardness of membership from one witness circuit
@@ -101,11 +102,6 @@ disjunction. -/
 private def build (B : Circuit) (hs : List ℕ) (items : List (List Bool × Bool)) : Circuit :=
   ⟨(disj B hs items).1 ++ [.union (disj B hs items).2 (disj B hs items).2]⟩
 
-/-- All bit vectors of length `m`. -/
-private def allVecs : ℕ → List (List Bool)
-  | 0 => [[]]
-  | m + 1 => (allVecs m).flatMap fun v => [v ++ [false], v ++ [true]]
-
 /-! ### Shape of the new gates -/
 
 /-- Appending a multiplication whose first predecessor is an input gate adds no complex gates. -/
@@ -123,32 +119,33 @@ private theorem extends_snoc_mul {C : Circuit} (hC : C.WellFormed) {i j c : ℕ}
 
 open scoped Pointwise
 
-/-- The value of gate `k` of the circuit with gates `gs`. -/
-private def val (gs : List Gate) (k : ℕ) : Set ℕ := (Circuit.mk gs).values.getD k ∅
-
 private theorem eval_union (gs : List Gate) (i j : ℕ) :
-    (Gate.union i j).eval (Circuit.mk gs).values = val gs i ∪ val gs j := rfl
+    (Gate.union i j).eval (Circuit.mk gs).values =
+      (Circuit.mk gs).values.getD i ∅ ∪ (Circuit.mk gs).values.getD j ∅ := rfl
 
 private theorem eval_inter (gs : List Gate) (i j : ℕ) :
-    (Gate.inter i j).eval (Circuit.mk gs).values = val gs i ∩ val gs j := rfl
+    (Gate.inter i j).eval (Circuit.mk gs).values =
+      (Circuit.mk gs).values.getD i ∅ ∩ (Circuit.mk gs).values.getD j ∅ := rfl
 
 private theorem eval_compl (gs : List Gate) (i : ℕ) :
-    (Gate.compl i).eval (Circuit.mk gs).values = (val gs i)ᶜ := rfl
+    (Gate.compl i).eval (Circuit.mk gs).values = ((Circuit.mk gs).values.getD i ∅)ᶜ := rfl
 
 private theorem eval_mul (gs : List Gate) (i j : ℕ) :
-    (Gate.mul i j).eval (Circuit.mk gs).values = val gs i * val gs j := rfl
+    (Gate.mul i j).eval (Circuit.mk gs).values =
+      (Circuit.mk gs).values.getD i ∅ * (Circuit.mk gs).values.getD j ∅ := rfl
 
 private theorem eval_const (gs : List Gate) (x : ℕ) :
     (Gate.const x).eval (Circuit.mk gs).values = {x} := rfl
 
 /-- `Cslib.SetCircuit.Circuit.getD_values_append` along a prefix. -/
 private theorem val_of_prefix {gs gs' : List Gate} (h : gs <+: gs') {k : ℕ} (hk : k < gs.length) :
-    val gs' k = val gs k := by
+    (Circuit.mk gs').values.getD k ∅ = (Circuit.mk gs).values.getD k ∅ := by
   obtain ⟨t, rfl⟩ := h
   exact Circuit.getD_values_append gs t hk
 
 private theorem val_append_add {gs l : List Gate} {m : ℕ} (hm : m < l.length) :
-    val (gs ++ l) (gs.length + m) = l[m].eval (Circuit.mk (gs ++ l.take m)).values := by
+    (Circuit.mk (gs ++ l)).values.getD (gs.length + m) ∅ =
+      l[m].eval (Circuit.mk (gs ++ l.take m)).values := by
   have hl : gs ++ l = gs ++ l.take m ++ [l[m]] ++ l.drop (m + 1) := by
     simp only [List.append_assoc, List.singleton_append, List.cons_getElem_drop_succ,
       List.take_append_drop]
@@ -162,25 +159,23 @@ private theorem val_append_add {gs l : List Gate} {m : ℕ} (hm : m < l.length) 
   exact Circuit.getD_values_snoc_length ⟨gs ++ l.take m⟩ l[m]
 
 private theorem val_append_length {gs l : List Gate} (hl : 0 < l.length) :
-    val (gs ++ l) gs.length = l[0].eval (Circuit.mk gs).values := by
+    (Circuit.mk (gs ++ l)).values.getD gs.length ∅ = l[0].eval (Circuit.mk gs).values := by
   simpa using val_append_add (gs := gs) hl
-
-private theorem eval_eq_val {B : Circuit} (hB : B.gates ≠ []) :
-    B.eval = val B.gates (B.gates.length - 1) := by
-  obtain ⟨gs⟩ := B
-  simp [Circuit.eval, List.getLast?_eq_getElem?, val, List.getD_eq_getElem?_getD]
 
 private theorem litIdx_lt {n i m : ℕ} (hi : i < m) (b : Bool) : litIdx n i b < n + 4 + 5 * m := by
   cases b <;> simp only [litIdx, Bool.cond_true, Bool.cond_false] <;> omega
 
 private theorem setup_spec {B : Circuit} (hB : B.WellFormed) :
     B.Extends ⟨B.gates ++ setupGates B.gates.length⟩ 0 0 ∧
-    val (B.gates ++ setupGates B.gates.length) (B.gates.length - 1) = B.eval ∧
-    val (B.gates ++ setupGates B.gates.length) B.gates.length = {0} ∧
-    val (B.gates ++ setupGates B.gates.length) (B.gates.length + 2) = ∅ ∧
-    val (B.gates ++ setupGates B.gates.length) (B.gates.length + 3) = Set.univ := by
+    (Circuit.mk (B.gates ++ setupGates B.gates.length)).values.getD (B.gates.length - 1) ∅ =
+      B.eval ∧
+    (Circuit.mk (B.gates ++ setupGates B.gates.length)).values.getD B.gates.length ∅ = {0} ∧
+    (Circuit.mk (B.gates ++ setupGates B.gates.length)).values.getD (B.gates.length + 2) ∅ = ∅ ∧
+    (Circuit.mk (B.gates ++ setupGates B.gates.length)).values.getD (B.gates.length + 3) ∅ =
+      Set.univ := by
   have hn : 0 < B.gates.length := List.length_pos_iff.2 hB.1
-  refine ⟨?_, by rw [val_of_prefix (List.prefix_append _ _) (by omega), eval_eq_val hB.1], ?_⟩
+  refine ⟨?_,
+    by rw [val_of_prefix (List.prefix_append _ _) (by omega), Circuit.eval_eq_getD_values], ?_⟩
   · have hs : B.gates ++ setupGates B.gates.length = B.gates ++ [.const 0] ++ [.const 1] ++
         [.inter B.gates.length (B.gates.length + 1)] ++ [.compl (B.gates.length + 2)] := by
       simp [setupGates]
@@ -238,7 +233,8 @@ private theorem extends_queryStep {n : ℕ} {gs : List Gate} (hwf : (Circuit.mk 
 private theorem queries_spec {B : Circuit} (hB : B.WellFormed) (hs : List ℕ) :
     (Circuit.mk (B.gates ++ setupGates B.gates.length)).Extends ⟨queries B hs⟩ 0 0 ∧
     (queries B hs).length = B.gates.length + 4 + 5 * hs.length ∧
-    ∀ i < hs.length, ∀ b, (0 ∈ val (queries B hs) (litIdx B.gates.length i b) ↔
+    ∀ i < hs.length, ∀ b,
+      (0 ∈ (Circuit.mk (queries B hs)).values.getD (litIdx B.gates.length i b) ∅ ↔
       (b = true ↔ ∃ y ∈ B.eval, hs.getD i 0 ∣ y)) := by
   have hn : 0 < B.gates.length := List.length_pos_iff.2 hB.1
   obtain ⟨hsetup, hout, h0, -, hU⟩ := setup_spec hB
@@ -256,7 +252,8 @@ private theorem queries_spec {B : Circuit} (hB : B.WellFormed) (hs : List ℕ) :
       obtain ⟨t, ht⟩ := hpre
       rw [← ht, List.getElem?_append_left (by omega)]
       simp [setupGates, n]
-    have hv : ∀ k < n + 4, ∀ l, val (gs ++ l) k = val (B.gates ++ setupGates n) k :=
+    have hv : ∀ k < n + 4, ∀ l, (Circuit.mk (gs ++ l)).values.getD k ∅ =
+        (Circuit.mk (B.gates ++ setupGates n)).values.getD k ∅ :=
       fun k hk l => by
         rw [val_of_prefix (List.prefix_append _ _) (by omega), val_of_prefix hpre (by omega)]
     rw [hq]
@@ -285,13 +282,15 @@ private theorem queries_spec {B : Circuit} (hB : B.WellFormed) (hs : List ℕ) :
 
 private theorem conj_spec {n r : ℕ} {P : List Gate} {A : ℕ → Prop}
     (hlit : ∀ j < r, ∀ b, litIdx n j b < P.length ∧
-      (0 ∈ val P (litIdx n j b) ↔ (b = true ↔ A j)))
+      (0 ∈ (Circuit.mk P).values.getD (litIdx n j b) ∅ ↔ (b = true ↔ A j)))
     (v : List Bool) : ∀ gs c i, (Circuit.mk gs).WellFormed → P <+: gs → c < gs.length →
     i + v.length ≤ r →
     (Circuit.mk gs).Extends ⟨(v.foldl (conjStep n) (gs, c, i)).1⟩ 0 0 ∧
     (v.foldl (conjStep n) (gs, c, i)).2.1 < (v.foldl (conjStep n) (gs, c, i)).1.length ∧
-    (0 ∈ val (v.foldl (conjStep n) (gs, c, i)).1 (v.foldl (conjStep n) (gs, c, i)).2.1 ↔
-      0 ∈ val gs c ∧ ∀ j < v.length, (v.getD j false = true ↔ A (i + j))) := by
+    (0 ∈ (Circuit.mk (v.foldl (conjStep n) (gs, c, i)).1).values.getD
+        (v.foldl (conjStep n) (gs, c, i)).2.1 ∅ ↔
+      0 ∈ (Circuit.mk gs).values.getD c ∅ ∧
+        ∀ j < v.length, (v.getD j false = true ↔ A (i + j))) := by
   induction v with
   | nil =>
     intro gs c i hwf _ hc _
@@ -325,14 +324,15 @@ private theorem conj_spec {n r : ℕ} {P : List Gate} {A : ℕ → Prop}
 
 private theorem disj_spec {n r : ℕ} {P : List Gate} {A : ℕ → Prop}
     (hlit : ∀ j < r, ∀ b, litIdx n j b < P.length ∧
-      (0 ∈ val P (litIdx n j b) ↔ (b = true ↔ A j)))
-    (hU : n + 3 < P.length ∧ 0 ∈ val P (n + 3))
+      (0 ∈ (Circuit.mk P).values.getD (litIdx n j b) ∅ ↔ (b = true ↔ A j)))
+    (hU : n + 3 < P.length ∧ 0 ∈ (Circuit.mk P).values.getD (n + 3) ∅)
     (items : List (List Bool × Bool)) : ∀ gs o, (Circuit.mk gs).WellFormed → P <+: gs →
     o < gs.length → (∀ x ∈ items, x.1.length = r) →
     (Circuit.mk gs).Extends ⟨(items.foldl (disjStep n) (gs, o)).1⟩ 0 0 ∧
     (items.foldl (disjStep n) (gs, o)).2 < (items.foldl (disjStep n) (gs, o)).1.length ∧
-    (0 ∈ val (items.foldl (disjStep n) (gs, o)).1 (items.foldl (disjStep n) (gs, o)).2 ↔
-      0 ∈ val gs o ∨
+    (0 ∈ (Circuit.mk (items.foldl (disjStep n) (gs, o)).1).values.getD
+        (items.foldl (disjStep n) (gs, o)).2 ∅ ↔
+      0 ∈ (Circuit.mk gs).values.getD o ∅ ∨
         ∃ x ∈ items, x.2 = true ∧ ∀ j < r, (x.1.getD j false = true ↔ A j)) := by
   induction items with
   | nil =>
@@ -381,43 +381,28 @@ private theorem build_spec {B : Circuit} (hB : B.WellFormed) (hs : List ℕ)
   have hP0len : (B.gates ++ setupGates B.gates.length).length = B.gates.length + 4 := by
     simp [setupGates]
   have hlit : ∀ j < hs.length, ∀ b, litIdx B.gates.length j b < (queries B hs).length ∧
-      (0 ∈ val (queries B hs) (litIdx B.gates.length j b) ↔
+      (0 ∈ (Circuit.mk (queries B hs)).values.getD (litIdx B.gates.length j b) ∅ ↔
         (b = true ↔ ∃ y ∈ B.eval, hs.getD j 0 ∣ y)) :=
     fun j hj b => ⟨hlenQ ▸ litIdx_lt hj b, hlitQ j hj b⟩
   have hUP : B.gates.length + 3 < (queries B hs).length ∧
-      0 ∈ val (queries B hs) (B.gates.length + 3) := by
+      0 ∈ (Circuit.mk (queries B hs)).values.getD (B.gates.length + 3) ∅ := by
     refine ⟨by omega, ?_⟩
     rw [val_of_prefix hpre (by omega), hU]
     trivial
   obtain ⟨d1, d2, d3⟩ := disj_spec hlit hUP items (queries B hs) (B.gates.length + 2)
     hext.wellFormed (List.prefix_refl _) (by omega) hlen
-  have hEP : val (queries B hs) (B.gates.length + 2) = ∅ := by
+  have hEP : (Circuit.mk (queries B hs)).values.getD (B.gates.length + 2) ∅ = ∅ := by
     rw [val_of_prefix hpre (by omega), hE]
   obtain ⟨-, hwf, hmul, hadd⟩ : B.Extends (build B hs items) 0 0 :=
     hsetup.trans_free <| hext.trans_free <| d1.trans_free <|
       Circuit.extends_snoc_free d1.wellFormed (by simpa [Gate.preds, disj] using d2) rfl rfl
   refine ⟨hwf, by simpa using hmul, by simpa using hadd, ?_⟩
   rw [build, Circuit.eval_snoc, eval_union, Set.mem_union, or_self]
-  change 0 ∈ val (items.foldl (disjStep B.gates.length) (queries B hs, B.gates.length + 2)).1
-    (items.foldl (disjStep B.gates.length) (queries B hs, B.gates.length + 2)).2 ↔ _
+  change 0 ∈ (Circuit.mk (items.foldl (disjStep B.gates.length)
+      (queries B hs, B.gates.length + 2)).1).values.getD
+    (items.foldl (disjStep B.gates.length) (queries B hs, B.gates.length + 2)).2 ∅ ↔ _
   rw [d3, hEP]
   simp
-
-private theorem mem_allVecs {m : ℕ} {v : List Bool} : v ∈ allVecs m ↔ v.length = m := by
-  induction m generalizing v with
-  | zero => simp [allVecs]
-  | succ m ih =>
-    simp only [allVecs, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false, ih]
-    constructor
-    · rintro ⟨a, ha, rfl | rfl⟩ <;> simp [ha]
-    · intro hv
-      rcases List.eq_nil_or_concat v with rfl | ⟨a, b, rfl⟩
-      · simp at hv
-      · simp only [List.concat_eq_append, List.length_append, List.length_singleton,
-          Nat.add_right_cancel_iff] at hv
-        cases b
-        · exact ⟨a, hv, .inl (List.concat_eq_append ..)⟩
-        · exact ⟨a, hv, .inr (List.concat_eq_append ..)⟩
 
 /-! ### Computability of the construction -/
 
@@ -518,18 +503,6 @@ private theorem primrec_build (B : Circuit) :
   exact (primrec_circuit_mk.comp (Primrec.list_concat.comp (Primrec.fst.comp hD)
     (primrec_union.comp (Primrec.snd.comp hD) (Primrec.snd.comp hD)))).of_eq fun _ => rfl
 
-private theorem primrec_allVecs : Primrec allVecs := by
-  have hstep : Primrec₂ fun (_ : ℕ) (L : List (List Bool)) =>
-      L.flatMap fun v => [v ++ [false], v ++ [true]] :=
-    Primrec.list_flatMap Primrec.snd
-      (Primrec.list_cons.comp (Primrec.list_concat.comp Primrec.snd (Primrec.const false))
-        (Primrec.list_cons.comp (Primrec.list_concat.comp Primrec.snd (Primrec.const true))
-          (Primrec.const []))).to₂
-  refine (Primrec.nat_rec₁ [[]] hstep).of_eq fun m => ?_
-  induction m with
-  | zero => rfl
-  | succ m ih => exact congrArg (fun L => L.flatMap fun v => [v ++ [false], v ++ [true]]) ih
-
 end OfWitness
 
 open Nat.RecursiveIn.KleenePost (halting)
@@ -547,18 +520,18 @@ theorem exists_reduction_of_witness_spec (B : Circuit) (hB : B.WellFormed) (h : 
   obtain ⟨r, q, d, ⟨hr, hq, hd⟩, hAd⟩ := hA
   let hs : α → List ℕ := fun a => (List.range (r a)).map fun i => h (q (a, i))
   let items : α → List (List Bool × Bool) := fun a =>
-    (OfWitness.allVecs (r a)).map fun v => (v, d (a, v))
+    (BitString.enumList (r a)).map fun v => (v, d (a, v))
   have hhs : Computable hs :=
     Cslib.ForMathlib.Computable.list_map (Primrec.list_range.to_comp.comp hr) (hh.comp hq)
   have hitems : Computable items :=
-    Cslib.ForMathlib.Computable.list_map (OfWitness.primrec_allVecs.to_comp.comp hr)
+    Cslib.ForMathlib.Computable.list_map (BitString.primrec_enumList.to_comp.comp hr)
       (Computable.snd.pair hd)
   refine ⟨fun a => OfWitness.build B (hs a) (items a),
     (OfWitness.primrec_build B).to_comp.comp (hhs.pair hitems), fun a => ?_⟩
   have hlen : ∀ x ∈ items a, x.1.length = (hs a).length := by
     intro x hx
     obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hx
-    simpa [hs] using OfWitness.mem_allVecs.1 hv
+    simpa [hs] using BitString.length_of_mem_enumList hv
   obtain ⟨hwf, hmul, hadd, h0⟩ := OfWitness.build_spec hB (hs a) (items a) hlen
   refine ⟨hwf, hmul, hadd, ?_⟩
   rw [h0, hAd a]
@@ -584,11 +557,11 @@ theorem exists_reduction_of_witness_spec (B : Circuit) (hB : B.WellFormed) (h : 
   simp only [items, List.mem_map, hs, List.length_map, List.length_range]
   constructor
   · intro hdans
-    refine ⟨_, ⟨ans, OfWitness.mem_allVecs.2 hans, rfl⟩, hdans, fun j hj => ?_⟩
+    refine ⟨_, ⟨ans, BitString.mem_enumList.2 hans, rfl⟩, hdans, fun j hj => ?_⟩
     rw [hsj j hj, ← hred]
     exact hansj j hj
   · rintro ⟨_, ⟨v, hv, rfl⟩, hdv, H⟩
-    have hv' := OfWitness.mem_allVecs.1 hv
+    have hv' := BitString.length_of_mem_enumList hv
     have : v = ans := (heq v hv').1 fun j hj => by
       rw [hred, ← hsj j hj]
       exact H j hj
