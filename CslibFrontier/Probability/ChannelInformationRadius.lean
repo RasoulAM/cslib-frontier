@@ -17,7 +17,6 @@ import CslibFrontier.Probability.PMF.Marginal
 import CslibFrontier.Probability.PMF.Mix
 import CslibFrontier.Probability.PMF.Simplex
 import CslibFrontier.Probability.PMF.Support
-import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
@@ -91,16 +90,6 @@ variable {α β : Type*}
 
 /-! ### The golden formula for finite channels -/
 
-private theorem toReal_klDivBits_mul_log_two [Finite β]
-    [MeasurableSpace β] [MeasurableSingletonClass β] {p q : PMF β}
-    (h : p.support ⊆ q.support) :
-    (klDivBits p q).toReal * Real.log 2 =
-      (InformationTheory.klDiv p.toMeasure q.toMeasure).toReal := by
-  let := Fintype.ofFinite β
-  rw [toReal_klDivBits_eq_sum h, toReal_klDiv_toMeasure h, Finset.sum_mul]
-  refine Finset.sum_congr rfl fun b _ => ?_
-  rw [Real.logb, mul_div_assoc', div_mul_cancel₀ _ (Real.log_pos one_lt_two).ne']
-
 /-- **Golden formula in bits** ([PolyanskiyWu2025], §4.1, Theorem 4.1, eq. (4.3), pp. 67-68):
 for a prior `p`, channel `W`, and output distribution `Q` dominating every supported row `W x`,
 `I(p, W) = (∑ x, p(x) * D₂(W_x ‖ Q)) - D₂(p W ‖ Q)`. -/
@@ -110,18 +99,14 @@ theorem mutualInfo_channelJoint_eq_sum_klDivBits_sub [Fintype α] [Finite β]
     mutualInfo (channelJoint p W) =
       (∑ x : α, (p x).toReal * (klDivBits (W x) Q).toReal) -
         (klDivBits (p.bind W) Q).toReal := by
-  let := Fintype.ofFinite β
   let : MeasurableSpace β := ⊤
   have hlog : (Real.log 2 : ℝ) ≠ 0 := (Real.log_pos one_lt_two).ne'
   have hswap : (channelJoint p W).map Prod.swap = p.bind fun x => (W x).map (·, x) := by
     simp only [channelJoint, PMF.map_bind, PMF.map_comp, Function.comp_def, Prod.swap_prod_mk]
   have hmi := mutualInfo_bind_mul_log_two_eq_sum_klDiv_sub p W hQ
   rw [← hswap, mutualInfo_map_swap] at hmi
-  refine mul_right_cancel₀ hlog (hmi.trans ?_)
-  rw [sub_mul, Finset.sum_mul, toReal_klDivBits_mul_log_two (forall_mem_support_bind.mpr hQ)]
-  congr 1
-  simpa only [mul_assoc] using
-    sum_toReal_mul_congr_support p fun x hx => (toReal_klDivBits_mul_log_two (hQ x hx)).symm
+  simp only [toReal_klDivBits, ← mul_div_assoc, ← Finset.sum_div, ← sub_div, ← hmi,
+    mul_div_cancel_right₀ _ hlog]
 
 /-- **Unconditional golden formula in `ℝ≥0∞`** ([PolyanskiyWu2025], §4.1, Theorem 4.1, eq. (4.2),
 p. 67): for every prior `p`, channel `W`, and arbitrary output distribution `Q`,

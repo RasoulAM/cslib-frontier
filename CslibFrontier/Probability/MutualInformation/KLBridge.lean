@@ -12,6 +12,7 @@ public import CslibFrontier.Probability.Entropy
 public import CslibFrontier.Probability.MutualInformation
 public import CslibFrontier.Probability.PMF
 public import CslibFrontier.Probability.PMF.Independence
+public import Mathlib.InformationTheory.KullbackLeibler.Basic
 import CslibFrontier.Probability.Conditioning.Observation
 import CslibFrontier.Probability.Divergence.Pi
 import CslibFrontier.Probability.MutualInformation.DataProcessing
@@ -91,6 +92,20 @@ noncomputable def klDivBits (p q : PMF α) : ℝ≥0∞ :=
   letI : MeasurableSpace α := ⊤
   InformationTheory.klDiv p.toMeasure q.toMeasure / ENNReal.ofReal (Real.log 2)
 
+/-- Conversion from nats to bits for any discrete measurable structure, including products. -/
+theorem klDivBits_eq_klDiv [m : MeasurableSpace α] [DiscreteMeasurableSpace α] (p q : PMF α) :
+    klDivBits p q = InformationTheory.klDiv p.toMeasure q.toMeasure /
+      ENNReal.ofReal (Real.log 2) := by
+  have ht : m = ⊤ := top_unique fun _ _ => MeasurableSet.of_discrete
+  subst m
+  rfl
+
+/-- Both real projections use zero at infinity. -/
+theorem toReal_klDivBits [MeasurableSpace α] [DiscreteMeasurableSpace α] (p q : PMF α) :
+    (klDivBits p q).toReal =
+      (InformationTheory.klDiv p.toMeasure q.toMeasure).toReal / Real.log 2 := by
+  rw [klDivBits_eq_klDiv, ENNReal.toReal_div, ENNReal.toReal_ofReal (Real.log_pos one_lt_two).le]
+
 /-- Conditional independence `A ⊥ B | C` under `ν : PMF Ω`, expressed as vanishing conditional
 mutual information `I(A; B | C) = 0`. -/
 def CondIndep [Finite γ] [Finite α] [Finite β]
@@ -141,13 +156,37 @@ theorem klDivBits_bind_le [Countable α] (p q : PMF α) (K : α → PMF β) :
   let : MeasurableSpace β := ⊤
   exact ENNReal.div_le_div_right (PMF.klDiv_toMeasure_bind_le p q K) _
 
+open Filter Topology in
+/-- Observations eventually distinguishing each point from all others recover the full
+KL divergence. Neither monotone refinement nor finite divergence is required. -/
+theorem tendsto_klDivBits_map [Countable α] {ι : Type*} {l : Filter ι}
+    {γ : ι → Type*} [∀ i, Countable (γ i)] (p q : PMF α) (f : ∀ i, α → γ i)
+    (hf : ∀ a, ∀ᶠ i in l, ∀ b, f i b = f i a → b = a) :
+    Tendsto (fun i => klDivBits (p.map (f i)) (q.map (f i))) l (𝓝 (klDivBits p q)) := by
+  classical
+  let : MeasurableSpace α := ⊤
+  let : ∀ i, MeasurableSpace (γ i) := fun _ => ⊤
+  unfold klDivBits
+  refine ENNReal.Tendsto.div_const ?_ (.inr (ENNReal.ofReal_pos.mpr (Real.log_pos one_lt_two)).ne')
+  refine tendsto_order.mpr ⟨?_, fun b hb =>
+    .of_forall fun i => (klDiv_toMeasure_map_le p q (f i)).trans_lt hb⟩
+  intro b hb
+  rw [klDiv_toMeasure_eq_efDiv, efDiv_eq_tsum, tsum_eq_iSup_sum] at hb
+  obtain ⟨s, hs⟩ := lt_iSup_iff.mp hb
+  filter_upwards [(eventually_all_finset s).mpr fun x _ => hf x] with i hi
+  rw [klDiv_toMeasure_eq_efDiv, efDiv_eq_tsum, tsum_eq_iSup_sum]
+  refine hs.trans_le (le_iSup_of_le (s.image (f i)) ?_)
+  rw [Finset.sum_image (show Set.InjOn (f i) ↑s from fun x _ y hy he => hi y hy x he)]
+  refine le_of_eq (Finset.sum_congr rfl fun a ha => ?_)
+  rw [map_apply_eq_of_unique p rfl (fun x _ => hi a ha x),
+    map_apply_eq_of_unique q rfl (fun x _ => hi a ha x)]
+
 /-- Finite-sum formula for `(klDivBits p q).toReal` in bits (`Real.logb 2`). -/
 theorem toReal_klDivBits_eq_sum [Fintype α] {p q : PMF α} (h : p.support ⊆ q.support) :
     (klDivBits p q).toReal =
       ∑ a : α, (p a).toReal * Real.logb 2 ((p a).toReal / (q a).toReal) := by
   let : MeasurableSpace α := ⊤
-  rw [klDivBits, ENNReal.toReal_div, PMF.toReal_klDiv_toMeasure h,
-    ENNReal.toReal_ofReal (Real.log_pos one_lt_two).le]
+  rw [toReal_klDivBits, PMF.toReal_klDiv_toMeasure h]
   simp only [Real.logb, mul_div_assoc, Finset.sum_div]
 
 /-- Unconditional `ℝ≥0∞`-valued Pinsker inequality in bits:

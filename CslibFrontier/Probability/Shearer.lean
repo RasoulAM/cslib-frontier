@@ -13,7 +13,6 @@ import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Entropy.Pi
 import CslibFrontier.Probability.Entropy.Submodularity
 import CslibFrontier.Probability.PMF.Event
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.UniformPowerset
 
 /-!
@@ -457,9 +456,13 @@ private lemma avg_mono (f : Finset ι → ℝ≥0∞) (hf : Monotone f)
   have h := sum_le_sum (s := s) fun i _ => hf (erase_subset i s)
   simpa only [sum_const, nsmul_eq_mul, (mem_powersetCard.mp hs).2, Nat.cast_succ] using h
 
-private lemma avg_ratio (f : Finset ι → ℝ≥0∞) (hf : IsSubmodular f)
+/-- Han's per-coordinate inequality for a nonnegative extended-valued submodular
+function. This includes infinite subset averages. -/
+theorem mul_sum_div_choose_succ_le (f : Finset ι → ℝ≥0∞) (hf : IsSubmodular f)
     {k : ℕ} (hk : k < Fintype.card ι) :
-    (k : ℝ≥0∞) * avg f (k + 1) ≤ (↑k + 1) * avg f k := by
+    (k : ℝ≥0∞) * ((∑ s ∈ univ.powersetCard (k + 1), f s) / (Fintype.card ι).choose (k + 1)) ≤
+      (↑k + 1) * ((∑ s ∈ univ.powersetCard k, f s) / (Fintype.card ι).choose k) := by
+  change (k : ℝ≥0∞) * avg f (k + 1) ≤ (↑k + 1) * avg f k
   induction k with
   | zero => simp
   | succ k ih =>
@@ -555,7 +558,7 @@ theorem mul_meanRestrictionEntropy_succ_le (P : PMF (∀ i, κ i)) {k : ℕ}
     (hk : k < Fintype.card ι) :
     k * meanRestrictionEntropy P (k + 1) ≤ (↑k + 1) * meanRestrictionEntropy P k := by
   classical
-  exact avg_ratio _ (isSubmodular_extendedEntropy_map_restrict P)
+  exact mul_sum_div_choose_succ_le _ (isSubmodular_extendedEntropy_map_restrict P)
     hk
 
 /-- Shearer's random-subset bound for a uniform size-`k` selection

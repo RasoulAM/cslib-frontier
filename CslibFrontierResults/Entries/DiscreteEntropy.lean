@@ -549,10 +549,10 @@ register_result "submodular-subset-averages" where
   scope := "Real subset averages and nonnegative extended values for weighted covers."
 
 register_result "subset-coupling-ratios" where
-  title := "Mean subset coupling per coordinate decreases to zero for finite alphabets"
+  title := "Mean coupling per coordinate is nonincreasing, with value zero at full size"
   topic := "probability"
   sources := [
-    { paper := PolyanskiyWu2025, theorem := "Example 1.5, finite alphabets",
+    { paper := PolyanskiyWu2025, theorem := "Example 1.5",
       locator := "CUP prepublication 2024-08-16, p. 19 (PDF p. 44)" }
   ]
   theorems := [
@@ -562,9 +562,9 @@ register_result "subset-coupling-ratios" where
   ]
   review := .agentReviewed
   reviewNote := "Independent AI agent codex-pw-source2 checked commit \
-    fe2f73ac3f205ef56557783f50e422681d271bcb \
-    (https://github.com/cslib-community/cslib-frontier/pull/25266#independent-source-check)."
-  scope := "Finite vectors with finite alphabets. General laws remain open."
+    89a86b47e9ff930d5e5dee1f9453817b9c54be5e \
+    (https://github.com/cslib-community/cslib-frontier/pull/25506#independent-source-check)."
+  scope := "Finite vectors with countable alphabets. Infinite information is allowed."
 
 register_result "measure-mutual-information" where
   title := "Mutual information of a joint law"
