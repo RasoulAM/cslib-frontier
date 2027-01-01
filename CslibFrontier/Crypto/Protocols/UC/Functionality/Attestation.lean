@@ -125,6 +125,8 @@ AEAD/MAC sealed storage remain tracked in #5293 and #8377.
   idealized monotonic-counter plaintext storage ledger, and its rollback-vulnerable variant.
 * `AttestState.Inv`: reachable state invariant (parameter-fresh quote log, write-once tag
   integrity, epoch-bound storage-ledger consistency, and verification ledger consistency).
+* `unquotedInv`: honest-platform invariant with empty quote log, matching pending verification
+  parameters, and no `some true` verification output.
 * `rollbackEnv`: UC environment separating `fplatQuoteNoCounter` from `fplatQuote` whenever
   `0 ∉ C`.
 
@@ -138,6 +140,8 @@ AEAD/MAC sealed storage remain tracked in #5293 and #8377.
   `scoped grind_pattern` rules).
 * `AttestState.inv_init`, `AttestState.Inv.onInputWith`, `AttestState.Inv.onBackdoor`: invariant
   preservation across all party inputs and backdoor queries.
+* `fplatQuote_backdoor_preserves`: preservation of `unquotedInv` and registered `params` across
+  every backdoor query.
 * `unseal_stale_eq_none`, `unseal_fplatQuote_eq_current`: unconditional stale-epoch rejection and
   exact-epoch payload uniqueness on `fplatQuote`.
 * `fplatQuoteWith_isBounded`, `fplatQuoteWith_polyBounded`: zero oracle call budget per activation.
@@ -1072,6 +1076,40 @@ theorem AttestState.Inv.onBackdoor {s : AttestState} (h : s.Inv) (q : AttestBack
             (fun ⟨hreq, _⟩ => (hreq ▸ hn1) hp') (hrej pk' hk' st sg hp'),
           fun pk' hk' st sg hp' hc hl => (lookupAttestVerify_cons_eq_some hl).elim
             (fun ⟨hreq, _⟩ => (hreq ▸ hn2) hp' hc) (hacc pk' hk' st sg hp' hc)⟩
+
+/-- Honest-platform unquoted invariant: no pending attestation, empty quote log, any pending
+verification matches registered `params`, and `verifyOut` is never `some true`. -/
+def unquotedInv (s : AttestState) : Prop :=
+  s.platformCorrupt = false ∧ s.pendingAttest = none ∧ s.quoteLog = [] ∧
+    (∀ req, s.pendingVerify = some req → s.params = some (req.pk, req.hk)) ∧
+    s.verifyOut ≠ some true
+
+/-- Every backdoor query preserves `unquotedInv` and keeps already-registered `params` fixed. -/
+theorem fplatQuote_backdoor_preserves (q : AttestBackQ) (s : AttestState)
+    (h : unquotedInv s) :
+    unquotedInv (fplatQuoteOnBackdoor q s).2 ∧
+      ∀ p, s.params = some p → (fplatQuoteOnBackdoor q s).2.params = some p := by
+  have ⟨hc, hpa, hql, hpv, hvo⟩ := h
+  cases q with
+  | pollKeyGen | listEnclaves | pollAttest | pollVerify => exact ⟨h, fun _ hp => hp⟩
+  | deliverQuote _ => exact ⟨by simpa only [fplatQuoteOnBackdoor, hpa] using h,
+      fun _ hp => by simpa only [fplatQuoteOnBackdoor, hpa] using hp⟩
+  | deliverKeyGen pk' hk' =>
+    dsimp only [fplatQuoteOnBackdoor]
+    split_ifs with hacc
+    · have hnone : s.params = none :=
+        (AttestState.acceptsParams_iff.mp (Bool.and_eq_true_iff.mp hacc).2).1
+      exact ⟨⟨hc, hpa, hql, (fun req hr => nomatch hnone.symm.trans (hpv req hr)), hvo⟩,
+        fun _ hp => nomatch hnone.symm.trans hp⟩
+    · exact ⟨h, fun _ hp => hp⟩
+  | deliverVerify ok =>
+    cases hcur : s.pendingVerify with
+    | none => exact ⟨by simpa only [fplatQuoteOnBackdoor, hcur] using h,
+        fun _ hp => by simpa only [fplatQuoteOnBackdoor, hcur] using hp⟩
+    | some req =>
+      exact ⟨by simp [unquotedInv, fplatQuoteOnBackdoor, hcur, hc, hpa, hql,
+          AttestState.verdict_of_unquoted (hpv req hcur) hc (by simp [hql]) ok],
+        fun _ hp => by simpa only [fplatQuoteOnBackdoor, hcur] using hp⟩
 
 /-- **Unconditional stale-blob rejection on `fplatQuote`:** whenever `blob.epoch ≠ r.epoch`,
 `unsealState` rejects and returns `some (.unsealed none)`. -/

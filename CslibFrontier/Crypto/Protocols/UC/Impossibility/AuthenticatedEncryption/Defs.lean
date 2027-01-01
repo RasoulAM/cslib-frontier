@@ -73,7 +73,7 @@ public abbrev AERelayDir.toSender : AERelayDir :=
 
 /-! ### Protocol call budgets -/
 
-/-- Per-activation call budget for `PlainAEProtocol.toProtocol` from pointwise `ProbComp` call
+/-- Per-activation call budget for `TwoPartyPlainProtocol.toProtocol` from pointwise `ProbComp` call
 budgets on the initializer and transition samplers. -/
 public theorem PlainAEProtocol.toProtocol_isBounded {S0 S1 Msg : Type}
     (P : PlainAEProtocol S0 S1 Msg) (κ : ℕ) (C : Finset (Fin 2)) {t0 t1 tStep : ℕ}
@@ -87,8 +87,8 @@ public theorem PlainAEProtocol.toProtocol_isBounded {S0 S1 Msg : Type}
     (P.toProtocol κ C).IsBounded (max (t0 + t1) tStep) :=
   TwoPartyPlainProtocol.toProtocol_isBounded P κ C h0 h1 hIn0 hIn1 hS0 hR0 hS1 hR1
 
-/-- Polynomial call budget for `PlainAEProtocol.toProtocol` from polynomial `ProbComp` call budgets
-on the initializer and transition samplers. -/
+/-- Polynomial call budget for `TwoPartyPlainProtocol.toProtocol` from polynomial `ProbComp` call
+budgets on the initializer and transition samplers. -/
 public theorem PlainAEProtocol.toProtocol_polyBounded {S0 S1 Msg : Type}
     (P : PlainAEProtocol S0 S1 Msg) (p0 p1 pStep : Polynomial ℕ)
     (h0 : ∀ κ, (P.init0 κ).IsQueryBounded (p0.eval κ))
