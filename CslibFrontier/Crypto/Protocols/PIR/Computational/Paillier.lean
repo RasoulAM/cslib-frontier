@@ -30,7 +30,7 @@ import Mathlib.Tactic.Ring
 Concrete one-round 2D block-matrix single-server computational Private Information Retrieval (cPIR)
 instantiating the matrix paradigm of [KushilevitzOstrovsky1997] with the additively homomorphic
 Paillier cryptosystem (`Cslib.Crypto.Paillier`, [KatzLindell2020], Construction 15.11;
-[BonehShoup2023], Exercise 11.13, pp. 461–462). Replacing bit-level XOR homomorphism with additive
+[BonehShoup2023], Exercise 11.13, p. 462). Replacing bit-level XOR homomorphism with additive
 homomorphism modulo `N` so that each answer ciphertext carries a `B`-bit block (`2 ^ B ≤ N`) gives
 a single-recursion-level (2D matrix) block cPIR protocol with full framed worst-case wire length
 `(4 * K + 1) + (r + c) * (8 * K + 1)` when generated primes have at most `K` bits — strictly less
@@ -102,7 +102,7 @@ theorem from Chang 2004 or Lipmaa 2005).
 * [J. Katz and Y. Lindell, *Introduction to Modern Cryptography*, 3rd ed.][KatzLindell2020],
   Construction 15.11 (Paillier encryption, via `Cslib.Crypto.Paillier`).
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*, Version 0.6][BonehShoup2023],
-  Exercise 11.13 (pp. 461–462, additive homomorphism of Paillier encryption).
+  Exercise 11.13 (p. 462, additive homomorphism of Paillier encryption).
 * [E. Kushilevitz and R. Ostrovsky, *Replication is not needed: single database,
   computationally-private information retrieval*][KushilevitzOstrovsky1997], FOCS 1997,
   pp. 364–373.

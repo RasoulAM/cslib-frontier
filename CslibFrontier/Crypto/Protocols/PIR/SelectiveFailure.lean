@@ -14,8 +14,6 @@ public import CslibFrontier.Crypto.Protocols.PIR.Shamir
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
 public import CslibFrontier.Crypto.Protocols.SelectiveFailure
 import CslibFrontier.Foundations.Data.Finset.Update
-import CslibFrontier.Probability.PMF.Map
-import CslibFrontier.Probability.PMF.Support
 
 /-!
 # Selective failure attacks and immunity in private information retrieval
@@ -33,8 +31,10 @@ Instantiating `SelectiveFailure.Model` on `PIR.Scheme` (`IndexedScheme.selective
 this module classifies single-server query-only selective failure immunity and vulnerability across
 the PIR constructions of [Chor, Goldreich, Kushilevitz and Sudan][ChorGoldreichKushilevitzSudan1998]
 under the explicit non-degeneracy hypotheses required for each family (a singleton index domain
-cannot yield positive advantage, and a `RadiusOneCover` with no emulated neighbours reduces to
-`PIR.cube`):
+cannot yield positive advantage, a `RadiusOneCover` with no emulated neighbours reduces to
+`PIR.cube`, and item 4 specifically separates the non-aborting `decide (· = 1)` indicator
+totalization of `PIR.shamir` / `PIR.shamirCube` from shift-invariant field-valued, aborting
+`Option Bool`, and `𝔽₂`-linear total `Bool` decoders):
 
 1. **Immunity of Unbalanced 1-Bit XOR-Sum PIR (`IndexedScheme.HasXorReconstruct`):**
    - In any perfectly correct (`IndexedScheme.IsCorrect`), 1-private (`IndexedScheme.IsPrivate`)
@@ -86,23 +86,46 @@ cannot yield positive advantage, and a `RadiusOneCover` with no emulated neighbo
      whenever `[Nontrivial ι]` (`not_isSelectiveFailureFree_cubeThree`,
      `not_isSelectiveFailureFree_cubeFour`).
 
-4. **Vulnerability of Polynomial Shamir `t`-Private PIR (`PIR.shamir` and `PIR.shamirCube`,
-   from `PIR.Shamir`, motivated by [ChorGoldreichKushilevitzSudan1998] Sections 1.1 and 2.2):**
-   - Even when a polynomial PIR scheme sends only a single field element `F` per server and is
-     `t`-private against coalitions of up to `t` servers, reconstruction tests `= 1` in `F`
-     (`decide (Shamir.Polynomial.reconstruct params.point ans = 1)`). For any field offset `Δ : F`
-     with `Δ ≠ 0` and `Δ ≠ 1`, a single server `s₀` adding
+4. **Vulnerability of Non-Aborting Indicator-Decoded Polynomial Shamir PIR (`PIR.shamir`,
+   `PIR.shamirCube`, `IndexedScheme.HasLagrangeIndicatorReconstruct`) vs. Shift-Invariant Decoders
+   (motivated by [ChorGoldreichKushilevitzSudan1998] Sections 1.1 and 2.2):**
+   - As defined in `PIR.Shamir` for passive PIR (where honest outputs lie in `{0, 1}`), `PIR.shamir`
+     and `PIR.shamirCube` totalize `F → Bool` via the non-aborting indicator projection
+     `decide (Shamir.Polynomial.reconstruct params.point ans = 1)`, silently mapping every
+     out-of-range element `F \ {0, 1}` to `false`. Under this totalization, for any field offset
+     `Δ : F` with `Δ ≠ 0` and `Δ ≠ 1`, a single server `s₀` adding
      `Δ * (lagrangeWeightAtZero params.point s₀)⁻¹` to its honest answer
      (`IndexedScheme.lagrangeShiftAttack`) shifts the reconstructed constant term from
      `if x i then 1 else 0` to `(if x i then 1 else 0) + Δ ≠ 1`. The user therefore always outputs
-     `false`, suffering a reconstruction failure **if and only if `x i = true`**
-     (`isDeterministicAttack_shamir`, and under
+     `false`, counting `0 + Δ ∉ {0, 1}` as a "correct" reconstruction of `false` while `1 + Δ`
+     fails `true` (`isDeterministicAttack_shamir`, and under
      `Fintype.card D * params.threshold < Fintype.card S`, `isDeterministicAttack_shamirCube`),
      yielding `selectiveFailureAdvantage = 1` on any non-constant database pair `x i₀ ≠ x i₁`.
      Whenever `0 < params.threshold` (which yields `|F| > |S| ≥ 2` and hence `Δ ≠ 0, 1`) and
      `[Nontrivial ι]` (plus `[Nonempty D]` and `Fintype.card D * params.threshold < Fintype.card S`
-     for `PIR.shamirCube`), this refutes `IsSelectiveFailureFree`
-     (`not_isSelectiveFailureFree_shamir`, `not_isSelectiveFailureFree_shamirCube`).
+     for `PIR.shamirCube`), this refutes `IsSelectiveFailureFree` for the `decide (· = 1)`
+     totalization (`not_isSelectiveFailureFree_shamir`, `not_isSelectiveFailureFree_shamirCube`).
+   - **Decoder dependence and immunity boundaries:** this `Δ ∉ {0, 1}` attack is an artifact of the
+     non-aborting `decide (· = 1)` junk-value projection rather than an intrinsic failure of
+     Lagrange-reconstructed Shamir PIR:
+     * Under **field-valued decoding** (keeping the interpolated value in `F` against target
+       `if x i then 1 else 0`) or **aborting `Option Bool` decoding** (`0 ↦ some false`,
+       `1 ↦ some true`, `F \ {0, 1} ↦ none`, against target `some (x i)`), `out ≠ target i` holds
+       iff the additive shift `Δ(q s₀) ≠ 0`, whose distribution is independent of `i` by 1-privacy
+       over **every** finite field `F`
+       (`IndexedScheme.isSelectiveFailureFree_lagrangeDecoded_field`,
+       `IndexedScheme.isSelectiveFailureFree_lagrangeDecoded_optionBool`,
+       `isSelectiveFailureFree_shamir_field`, `isSelectiveFailureFree_shamir_optionBool`).
+     * Over characteristic-`2` fields `𝔽_{2^r}` (such as `𝔽₄`), **total `Bool`-valued `𝔽₂`-linear
+       decoding** (any additive map `π : F → Bool` with `π 0 = false`, `π 1 = true`) preserves
+       perfect correctness and 1-privacy while achieving full `IsSelectiveFailureFree` with no abort
+       symbol (`IndexedScheme.isSelectiveFailureFree_of_lagrangeAdditiveBool`).
+     * In odd characteristic (`char F ≠ 2`), two distinct phenomena remain outside the
+       `out ≠ target` shift-invariance regime: under a separate *abort-only* oracle testing
+       `out = none` in `Option Bool`, shifts `Δ = ±1` are selective (since `0 + 1 = 1` and
+       `1 - 1 = 0` do not abort, whereas arbitrary `Δ ∉ {0, ±1}` such as `Δ = 2` in `ZMod 5` aborts
+       on both `0` and `1`), and no total `F → Bool` decoder with `0 ↦ false, 1 ↦ true` can
+       satisfy `π(v + 1) = !π(v)` modulo an odd prime.
 
 ## Main definitions
 
@@ -120,7 +143,13 @@ cannot yield positive advantage, and a `RadiusOneCover` with no emulated neighbo
   `Cslib.Crypto.Protocols.PIR.RadiusOneCover.coverFlipAttack`,
   `Cslib.Crypto.Protocols.PIR.IndexedScheme.lagrangeShiftAttack`: explicit single-server selective
   failure attacks on `IndexedScheme.rows`, `IndexedScheme.toBlock`, `RadiusOneCover.scheme`, and
-  Lagrange-interpolated polynomial PIR (`PIR.shamir`, `PIR.shamirCube`).
+  the non-aborting `decide (· = 1)` indicator totalization of Lagrange-interpolated polynomial PIR
+  (`PIR.shamir`, `PIR.shamirCube`).
+* `Cslib.Crypto.Protocols.PIR.IndexedScheme.HasLagrangeIndicatorReconstruct`,
+  `Cslib.Crypto.Protocols.PIR.IndexedScheme.lagrangeDecodedModel`,
+  `Cslib.Crypto.Protocols.PIR.IndexedScheme.lagrangeDecodeOptionBool`: indicator-decoded Lagrange
+  interface and parameterized post-interpolation decoding models (`F`-valued, aborting
+  `Option Bool`, and `𝔽₂`-linear total `Bool`).
 
 ## Main results
 
@@ -146,7 +175,16 @@ cannot yield positive advantage, and a `RadiusOneCover` with no emulated neighbo
   `Cslib.Crypto.Protocols.PIR.not_isSelectiveFailureFree_shamir`,
   `Cslib.Crypto.Protocols.PIR.isDeterministicAttack_shamirCube`,
   `Cslib.Crypto.Protocols.PIR.not_isSelectiveFailureFree_shamirCube`: selective failure
-  vulnerability of `t`-private polynomial Shamir PIR.
+  vulnerability of the non-aborting `decide (· = 1)` indicator totalization of `PIR.shamir` and
+  `PIR.shamirCube`.
+* `Cslib.Crypto.Protocols.PIR.IndexedScheme.isSelectiveFailureFree_lagrangeDecoded`,
+  `Cslib.Crypto.Protocols.PIR.IndexedScheme.isSelectiveFailureFree_lagrangeDecoded_field`,
+  `Cslib.Crypto.Protocols.PIR.IndexedScheme.isSelectiveFailureFree_lagrangeDecoded_optionBool`,
+  `Cslib.Crypto.Protocols.PIR.IndexedScheme.isSelectiveFailureFree_of_lagrangeAdditiveBool`,
+  `Cslib.Crypto.Protocols.PIR.isSelectiveFailureFree_shamir_field`,
+  `Cslib.Crypto.Protocols.PIR.isSelectiveFailureFree_shamir_optionBool`: selective failure immunity
+  of 1-private Lagrange-reconstructed PIR under field-valued, aborting `Option Bool` (against
+  `out ≠ some (x i)`), and characteristic-`2` `𝔽₂`-linear total `Bool` decoding.
 
 ## References
 
@@ -574,7 +612,7 @@ theorem not_isSelectiveFailureFree_cubeFour :
 
 end CorollaryTwoVulnerability
 
-/-! ### 5. Selective failure attacks on polynomial Shamir `t`-private PIR -/
+/-! ### 5. Indicator-decoded vs. shift-invariant polynomial Shamir PIR -/
 
 section ShamirSelectiveFailure
 
@@ -582,12 +620,15 @@ variable {F S ι R Q : Type} [Field F] [Fintype S] [DecidableEq S]
 
 namespace IndexedScheme
 
-/-- A field-valued PIR scheme `P : Scheme ι S R Q F` has *Lagrange indicator reconstruction* with
-respect to `params : Shamir.Params F S` when the user reconstructs by testing
-`Shamir.Polynomial.reconstruct params.point ans = 1` and honest server answers interpolate at `0` to
+/-- A field-valued PIR scheme `P : Scheme ι S R Q F` has *non-aborting Lagrange indicator
+reconstruction* with respect to `params : Shamir.Params F S` when the user totalizes `F → Bool`
+via `decide (Shamir.Polynomial.reconstruct params.point ans = 1)` (silently mapping every
+out-of-range element `F \ {0, 1}` to `false`) and honest server answers interpolate at `0` to
 `if x i then 1 else 0`. Both `PIR.shamir` and `PIR.shamirCube` satisfy this interface. -/
-structure HasLagrangeReconstruct (params : Shamir.Params F S) (P : Scheme ι S R Q F) : Prop where
-  /-- The user outputs `true` iff Lagrange interpolation at `0` equals `1 : F`. -/
+structure HasLagrangeIndicatorReconstruct (params : Shamir.Params F S) (P : Scheme ι S R Q F) :
+    Prop where
+  /-- The user outputs `true` iff Lagrange interpolation at `0` equals `1 : F`, silently projecting
+  every out-of-range field element in `F \ {0, 1}` to `false`. -/
   reconstruct_eq : ∀ i r ans,
     P.reconstruct i r ans =
       open scoped Classical in decide (Shamir.Polynomial.reconstruct params.point ans = 1)
@@ -597,17 +638,39 @@ structure HasLagrangeReconstruct (params : Shamir.Params F S) (P : Scheme ι S R
     Shamir.Polynomial.reconstruct params.point (fun s => P.answer s x (q s)) =
       if x i then 1 else 0
 
-/-- Additive constant-shift attack on a Lagrange-reconstructed PIR scheme: server `s₀` adds
+/-- Additive constant-shift attack targeting the non-aborting `decide (· = 1)` indicator decoder of
+a Lagrange-reconstructed PIR scheme: server `s₀` adds
 `Δ * (lagrangeWeightAtZero params.point s₀)⁻¹` to its honest answer, shifting the interpolated
 constant term at `0` by `Δ : F`. -/
 @[expose] noncomputable def lagrangeShiftAttack (P : Scheme ι S R Q F) (params : Shamir.Params F S)
     (x : ι → Bool) (s₀ : S) (Δ : F) (q : Q) : F :=
   P.answer s₀ x q + Δ * (Shamir.Polynomial.lagrangeWeightAtZero params.point s₀)⁻¹
 
-namespace HasLagrangeReconstruct
+/-- Replacing server `s₀`'s honest answer by `malAns (q s₀)` shifts Lagrange interpolation at `0`
+by `(malAns (q s₀) - P.answer s₀ x (q s₀)) * lagrangeWeightAtZero params.point s₀`. -/
+private theorem reconstruct_update_eq_add_shift {P : Scheme ι S R Q F}
+    {params : Shamir.Params F S}
+    (hanswer : ∀ x i r q, (r, q) ∈ (ProbComp.eval (P.query i)).support →
+      Shamir.Polynomial.reconstruct params.point (fun s => P.answer s x (q s)) =
+        if x i then 1 else 0)
+    (x : ι → Bool) (s₀ : S) (malAns : Q → F) (i : ι) {r : R} {q : S → Q}
+    (hrq : (r, q) ∈ (ProbComp.eval (P.query i)).support) :
+    Shamir.Polynomial.reconstruct params.point
+        (Function.update (fun s => P.answer s x (q s)) s₀ (malAns (q s₀))) =
+      (if x i then 1 else 0) +
+        (malAns (q s₀) - P.answer s₀ x (q s₀)) *
+          Shamir.Polynomial.lagrangeWeightAtZero params.point s₀ := by
+  have hupd : Function.update (fun s => P.answer s x (q s)) s₀ (malAns (q s₀)) =
+      (fun s => P.answer s x (q s)) +
+        Pi.single s₀ (malAns (q s₀) - P.answer s₀ x (q s₀)) :=
+    funext fun s => by by_cases hs : s = s₀ <;> simp [hs]
+  rw [hupd, Shamir.Polynomial.reconstruct_add, hanswer x i r q hrq,
+    Shamir.Polynomial.reconstruct_single]
+
+namespace HasLagrangeIndicatorReconstruct
 
 variable {params : Shamir.Params F S} {P : Scheme ι S R Q F}
-  (hP : P.HasLagrangeReconstruct params)
+  (hP : P.HasLagrangeIndicatorReconstruct params)
 
 include hP in
 /-- Under `lagrangeShiftAttack P params x s₀ Δ`, Lagrange interpolation at `0` evaluates to
@@ -618,20 +681,17 @@ theorem reconstruct_update_lagrangeShiftAttack (x : ι → Bool) (s₀ : S) (Δ 
         (Function.update (fun s => P.answer s x (q s)) s₀
           (P.lagrangeShiftAttack params x s₀ Δ (q s₀))) =
       (if x i then 1 else 0) + Δ := by
-  have hupd : Function.update (fun s => P.answer s x (q s)) s₀
-      (P.lagrangeShiftAttack params x s₀ Δ (q s₀)) = (fun s => P.answer s x (q s)) +
-        Pi.single s₀ (Δ * (Shamir.Polynomial.lagrangeWeightAtZero params.point s₀)⁻¹) :=
-    funext fun s => by by_cases hs : s = s₀ <;> simp [hs, lagrangeShiftAttack]
   have hw_ne : Shamir.Polynomial.lagrangeWeightAtZero params.point s₀ ≠ 0 :=
     Shamir.Polynomial.lagrangeWeightAtZero_ne_zero params.point_injective params.point_nonzero s₀
-  rw [hupd, Shamir.Polynomial.reconstruct_add, hP.reconstruct_answer_eq x i r q hrq,
-    Shamir.Polynomial.reconstruct_single, mul_assoc, inv_mul_cancel₀ hw_ne, mul_one]
+  rw [reconstruct_update_eq_add_shift hP.reconstruct_answer_eq x s₀ _ i hrq,
+    lagrangeShiftAttack, add_sub_cancel_left, mul_assoc, inv_mul_cancel₀ hw_ne, mul_one]
 
 include hP in
-/-- **Deterministic selective failure on Lagrange-reconstructed PIR.** For any field offset `Δ : F`
-with `Δ ≠ 0` and `Δ ≠ 1`, `P.lagrangeShiftAttack params x s₀ Δ` shifts `1` to `1 + Δ ≠ 1` and `0`
-to `Δ ≠ 1`, so the user always outputs `false` and suffers a reconstruction failure **if and only if
-`x i = true`**. -/
+/-- **Deterministic selective failure on non-aborting `decide (· = 1)` indicator-decoded Lagrange
+PIR.** For any field offset `Δ : F` with `Δ ≠ 0` and `Δ ≠ 1`, `P.lagrangeShiftAttack params x s₀ Δ`
+shifts `1` to `1 + Δ ≠ 1` and `0` to `Δ ≠ 1`; because `decide (· = 1)` silently projects every
+element of `F \ {0, 1}` to `false`, the user always outputs `false` and suffers a reconstruction
+failure **if and only if `x i = true`**. -/
 theorem isDeterministicAttack (x : ι → Bool) (s₀ : S) {Δ : F} (hΔ0 : Δ ≠ 0) (hΔ1 : Δ ≠ 1) :
     P.IsDeterministicAttack x s₀ (P.lagrangeShiftAttack params x s₀ Δ) x := by
   classical
@@ -669,8 +729,9 @@ private theorem exists_ne_zero_ne_one (params : Shamir.Params F S) (ht : 0 < par
   · exact ⟨params.point s₁, params.point_nonzero s₁, h1⟩
 
 include hP in
-/-- **Every `t`-private (`t ≥ 1`) Lagrange-reconstructed PIR scheme is vulnerable to single-server
-selective failure attacks** on any nontrivial index type `[Nontrivial ι]`. -/
+/-- **Every threshold `t ≥ 1` non-aborting `decide (· = 1)` indicator-decoded Lagrange PIR scheme
+is vulnerable to single-server selective failure attacks** on any nontrivial index type
+`[Nontrivial ι]`, because `decide (· = 1)` silently projects `F \ {0, 1}` to `false`. -/
 theorem not_isSelectiveFailureFree [Nontrivial ι] (ht : 0 < params.threshold) :
     ¬ P.IsSelectiveFailureFree := by
   classical
@@ -680,81 +741,217 @@ theorem not_isSelectiveFailureFree [Nontrivial ι] (ht : 0 < params.threshold) :
   exact (hP.isDeterministicAttack (fun i => decide (i = i₀)) s₀ hΔ0
     hΔ1).not_isSelectiveFailureFree (i₀ := i₀) (i₁ := i₁) (by simp [hi.symm])
 
-end HasLagrangeReconstruct
+end HasLagrangeIndicatorReconstruct
+
+/-- Selective-failure model obtained from a field-answer PIR scheme `P` by decoding the Lagrange
+constant term `Shamir.Polynomial.reconstruct params.point ans : F` through `dec : F → Out`, against
+ideal output `fun i => target (x i)` on database `x : ι → Bool`. -/
+@[expose] noncomputable def lagrangeDecodedModel (P : Scheme ι S R Q F)
+    (params : Shamir.Params F S) {Out : Type} (dec : F → Out) (target : Bool → Out)
+    (x : ι → Bool) : SelectiveFailure.Model ι (S × (Q → F)) Out where
+  target i := target (x i)
+  exec dev i :=
+    (fun rq => dec (Shamir.Polynomial.reconstruct params.point
+      (Function.update (fun s => P.answer s x (rq.2 s)) dev.1 (dev.2 (rq.2 dev.1))))) <$>
+      P.query i
+
+/-- Aborting `Option Bool` decoder for field-valued Lagrange reconstruction: maps `0` to
+`some false`, `1` to `some true`, and every out-of-range field element `v ∉ {0, 1}` to `none`. -/
+@[expose] def lagrangeDecodeOptionBool [DecidableEq F] (v : F) : Option Bool :=
+  if v = 0 then some false else if v = 1 then some true else none
+
+/-- **Selective-failure immunity under shift-invariant Lagrange decoding.** If `P` is 1-private
+(`P.IsPrivate`), its honest answers interpolate at `0` to `if x i then 1 else 0`, and the
+post-interpolation decoder `dec : F → Out` has a shift-invariant failure indicator
+`errShift : F → Bool` (depending only on the additive shift `Δ : F`, not on the secret bit
+`b : Bool`), then `P.lagrangeDecodedModel params dec target x` is selective-failure free for every
+database `x : ι → Bool`. -/
+theorem isSelectiveFailureFree_lagrangeDecoded {P : Scheme ι S R Q F}
+    {params : Shamir.Params F S} {Out : Type} [DecidableEq Out]
+    {dec : F → Out} {target : Bool → Out} {errShift : F → Bool}
+    (hpriv : P.IsPrivate)
+    (hanswer : ∀ x i r q, (r, q) ∈ (ProbComp.eval (P.query i)).support →
+      Shamir.Polynomial.reconstruct params.point (fun s => P.answer s x (q s)) =
+        if x i then 1 else 0)
+    (herr : ∀ (b : Bool) (Δ : F),
+      decide (dec ((if b then 1 else 0) + Δ) ≠ target b) = errShift Δ)
+    (x : ι → Bool) :
+    (P.lagrangeDecodedModel params dec target x).IsSelectiveFailureFree := by
+  refine (P.lagrangeDecodedModel params dec target x).isSelectiveFailureFree_of_map_eq
+    (view := fun dev i => P.serverQuery dev.1 i)
+    (err := fun dev q₀ => errShift ((dev.2 q₀ - P.answer dev.1 x q₀) *
+      Shamir.Polynomial.lagrangeWeightAtZero params.point dev.1))
+    (fun dev i₀ i₁ => hpriv.eval_serverQuery_eq dev.1 i₀ i₁) fun dev i => ?_
+  rw [SelectiveFailure.Model.failureGame, SelectiveFailure.Model.eval_failureRun,
+    lagrangeDecodedModel, ProbComp.eval_map, eval_serverQuery, PMF.map_comp, PMF.map_comp]
+  refine Probability.PMF.map_congr_on_support _ _ _ fun rq hrq => ?_
+  dsimp only [Function.comp_apply]
+  rw [reconstruct_update_eq_add_shift hanswer x dev.1 dev.2 i hrq, herr (x i)]
+
+/-- **Field-valued Lagrange decoding is selective-failure free** over every field `F`: keeping the
+raw interpolated constant term in `F` against ideal target `if x i then 1 else 0` fails iff the
+additive shift `Δ` is nonzero, independently of `x i`. -/
+theorem isSelectiveFailureFree_lagrangeDecoded_field [DecidableEq F]
+    {P : Scheme ι S R Q F} {params : Shamir.Params F S}
+    (hpriv : P.IsPrivate)
+    (hanswer : ∀ x i r q, (r, q) ∈ (ProbComp.eval (P.query i)).support →
+      Shamir.Polynomial.reconstruct params.point (fun s => P.answer s x (q s)) =
+        if x i then 1 else 0)
+    (x : ι → Bool) :
+    (P.lagrangeDecodedModel params id (fun b => if b then (1 : F) else 0)
+      x).IsSelectiveFailureFree :=
+  isSelectiveFailureFree_lagrangeDecoded (errShift := fun Δ => decide (Δ ≠ 0))
+    hpriv hanswer (fun b Δ => by cases b <;> simp) x
+
+/-- **Aborting `Option Bool` Lagrange decoding is selective-failure free under `out ≠ some (x i)`**
+over every field `F`: out-of-range values map to `none` instead of `false`, so `out ≠ some (x i)`
+holds iff the additive shift `Δ ≠ 0`. (Under a separate *abort-only* oracle testing `out = none` in
+`char F ≠ 2`, only `Δ = ±1` is selective, not arbitrary `Δ ∉ {0, 1}`.) -/
+theorem isSelectiveFailureFree_lagrangeDecoded_optionBool [DecidableEq F]
+    {P : Scheme ι S R Q F} {params : Shamir.Params F S}
+    (hpriv : P.IsPrivate)
+    (hanswer : ∀ x i r q, (r, q) ∈ (ProbComp.eval (P.query i)).support →
+      Shamir.Polynomial.reconstruct params.point (fun s => P.answer s x (q s)) =
+        if x i then 1 else 0)
+    (x : ι → Bool) :
+    (P.lagrangeDecodedModel params lagrangeDecodeOptionBool some x).IsSelectiveFailureFree :=
+  isSelectiveFailureFree_lagrangeDecoded (errShift := fun Δ => decide (Δ ≠ 0))
+    hpriv hanswer (fun b Δ => by
+      cases b
+      · by_cases h0 : Δ = 0
+        · simp [lagrangeDecodeOptionBool, h0]
+        · by_cases h1 : Δ = 1 <;> simp [lagrangeDecodeOptionBool, h0, h1]
+      · by_cases h0 : Δ = 0
+        · simp [lagrangeDecodeOptionBool, h0]
+        · by_cases h1 : (1 : F) + Δ = 0
+          · simp [lagrangeDecodeOptionBool, h0, h1]
+          · have hne1 : (1 : F) + Δ ≠ 1 := by simpa using h0
+            simp [lagrangeDecodeOptionBool, h0, h1, hne1]) x
+
+/-- **Selective-failure immunity of `𝔽₂`-linear total `Bool` Lagrange decoding** (in characteristic
+`2`, e.g. over `𝔽_{2^r}`): if a 1-private scheme `P : Scheme ι S R Q F` has honest answers
+interpolating at `0` to `if x i then 1 else 0` and reconstructs via an additive `Bool` map
+`π : F → Bool` (`π 1 = true` and `π (a + b) = xor (π a) (π b)`, which also implies `π 0 = false`),
+then `P` is `IsSelectiveFailureFree` with no abort symbol. -/
+theorem isSelectiveFailureFree_of_lagrangeAdditiveBool {P : Scheme ι S R Q F}
+    {params : Shamir.Params F S} (π : F → Bool)
+    (hπ1 : π 1 = true)
+    (hπadd : ∀ a b : F, π (a + b) = xor (π a) (π b))
+    (hpriv : P.IsPrivate)
+    (hrec : ∀ i r ans, P.reconstruct i r ans = π (Shamir.Polynomial.reconstruct params.point ans))
+    (hanswer : ∀ x i r q, (r, q) ∈ (ProbComp.eval (P.query i)).support →
+      Shamir.Polynomial.reconstruct params.point (fun s => P.answer s x (q s)) =
+        if x i then 1 else 0) :
+    P.IsSelectiveFailureFree := fun x => by
+  have hmod : P.selectiveFailureModel x = P.lagrangeDecodedModel params π id x := by
+    simp only [selectiveFailureModel, lagrangeDecodedModel, runWithServer, hrec, id_eq]
+  rw [hmod]
+  exact isSelectiveFailureFree_lagrangeDecoded (errShift := π) hpriv hanswer
+    (fun b Δ => by cases b <;> cases h : π Δ <;> simp [hπadd, hπ1, h]) x
 
 end IndexedScheme
 
 variable [Fintype F] {D : Type} [Fintype D] [DecidableEq D] [Fintype ι] [DecidableEq ι]
 
 omit [DecidableEq S] in
-/-- `PIR.shamir` satisfies `IndexedScheme.HasLagrangeReconstruct`. -/
-theorem hasLagrangeReconstruct_shamir (params : Shamir.Params F S) :
-    (shamir ι params).HasLagrangeReconstruct params where
+/-- `PIR.shamir` satisfies `IndexedScheme.HasLagrangeIndicatorReconstruct`. -/
+theorem hasLagrangeIndicatorReconstruct_shamir (params : Shamir.Params F S) :
+    (shamir ι params).HasLagrangeIndicatorReconstruct params where
   reconstruct_eq := reconstruct_shamir params
   reconstruct_answer_eq x i _ _ hrq := reconstruct_answer_shamir params x i hrq
 
 omit [DecidableEq S] in
-/-- `PIR.shamirCube` satisfies `IndexedScheme.HasLagrangeReconstruct` whenever
+/-- `PIR.shamirCube` satisfies `IndexedScheme.HasLagrangeIndicatorReconstruct` whenever
 `|D| * params.threshold < |S|`. -/
-theorem hasLagrangeReconstruct_shamirCube (params : Shamir.Params F S)
+theorem hasLagrangeIndicatorReconstruct_shamirCube (params : Shamir.Params F S)
     (hdeg : Fintype.card D * params.threshold < Fintype.card S) :
-    (shamirCube D ι params).HasLagrangeReconstruct params where
+    (shamirCube D ι params).HasLagrangeIndicatorReconstruct params where
   reconstruct_eq := reconstruct_shamirCube params
   reconstruct_answer_eq x i _ _ hrq := reconstruct_answer_shamirCube params hdeg x i hrq
 
-/-- **Deterministic selective failure on linear Shamir `t`-private PIR (`PIR.shamir`).** For any
-`Δ : F` with `Δ ≠ 0` and `Δ ≠ 1`, server `s₀`'s additive shift attack causes a reconstruction
+/-- **Deterministic selective failure on the non-aborting `decide (· = 1)` totalization of
+`PIR.shamir`.** Because `PIR.shamir` maps every out-of-range element `F \ {0, 1}` to `false`, for
+any `Δ : F` with `Δ ≠ 0` and `Δ ≠ 1`, server `s₀`'s additive shift attack causes a reconstruction
 failure on query `i` iff `x i = true`. -/
 theorem isDeterministicAttack_shamir (params : Shamir.Params F S) (x : ι → Bool) (s₀ : S)
     {Δ : F} (hΔ0 : Δ ≠ 0) (hΔ1 : Δ ≠ 1) :
     (shamir ι params).IsDeterministicAttack x s₀
       ((shamir ι params).lagrangeShiftAttack params x s₀ Δ) x :=
-  (hasLagrangeReconstruct_shamir params).isDeterministicAttack x s₀ hΔ0 hΔ1
+  (hasLagrangeIndicatorReconstruct_shamir params).isDeterministicAttack x s₀ hΔ0 hΔ1
 
-/-- Single-server selective-failure advantage `1` on `PIR.shamir` between any `i₀, i₁` with
-`x i₀ ≠ x i₁`. -/
+/-- Single-server selective-failure advantage `1` on the non-aborting `decide (· = 1)` totalization
+of `PIR.shamir` between any `i₀, i₁` with `x i₀ ≠ x i₁`. -/
 theorem selectiveFailureAdvantage_shamir_eq_one (params : Shamir.Params F S) (x : ι → Bool)
     (s₀ : S) {Δ : F} (hΔ0 : Δ ≠ 0) (hΔ1 : Δ ≠ 1) {i₀ i₁ : ι} (hx : x i₀ ≠ x i₁) :
     (shamir ι params).selectiveFailureAdvantage x s₀
       ((shamir ι params).lagrangeShiftAttack params x s₀ Δ) i₀ i₁ = 1 :=
-  (hasLagrangeReconstruct_shamir params).selectiveFailureAdvantage_eq_one x s₀ hΔ0 hΔ1 hx
+  (hasLagrangeIndicatorReconstruct_shamir params).selectiveFailureAdvantage_eq_one x s₀ hΔ0 hΔ1 hx
 
-/-- **Linear Shamir `t`-private PIR (`PIR.shamir`) is not selective-failure free** whenever
-`0 < params.threshold` (`t ≥ 1`) and `[Nontrivial ι]`, even though it is `t`-private against
-passive server coalitions (`isTPrivate_shamir`). -/
+/-- **The non-aborting `decide (· = 1)` totalization of `PIR.shamir` is not selective-failure
+free** whenever `0 < params.threshold` (`t ≥ 1`) and `[Nontrivial ι]`, even though `PIR.shamir` is
+`t`-private against passive server coalitions (`isTPrivate_shamir`). Contrast with
+`isSelectiveFailureFree_shamir_field`, `isSelectiveFailureFree_shamir_optionBool`, and
+`IndexedScheme.isSelectiveFailureFree_of_lagrangeAdditiveBool`. -/
 theorem not_isSelectiveFailureFree_shamir [Nontrivial ι] (params : Shamir.Params F S)
     (ht : 0 < params.threshold) :
     ¬ (shamir ι params).IsSelectiveFailureFree :=
-  (hasLagrangeReconstruct_shamir params).not_isSelectiveFailureFree ht
+  (hasLagrangeIndicatorReconstruct_shamir params).not_isSelectiveFailureFree ht
 
-/-- **Deterministic selective failure on degree-`d` polynomial `t`-private PIR (`PIR.shamirCube`).**
-When `|D| * params.threshold < |S|` and `Δ ≠ 0`, `Δ ≠ 1`, server `s₀`'s additive shift attack causes
-a reconstruction failure on query `i` iff `x i = true`. -/
+/-- **Field-valued decoding of `PIR.shamir` is selective-failure free** over every finite field `F`
+whenever `0 < params.threshold` (`t ≥ 1`), contrasting with `not_isSelectiveFailureFree_shamir` for
+the non-aborting `decide (· = 1)` totalization. -/
+theorem isSelectiveFailureFree_shamir_field [DecidableEq F] (params : Shamir.Params F S)
+    (ht : 0 < params.threshold) (x : ι → Bool) :
+    ((shamir ι params).lagrangeDecodedModel params id (fun b => if b then (1 : F) else 0)
+      x).IsSelectiveFailureFree :=
+  IndexedScheme.isSelectiveFailureFree_lagrangeDecoded_field
+    (IndexedScheme.isTPrivate_one_iff.mp ((isTPrivate_shamir params).mono ht))
+    (fun y i _ _ hrq => reconstruct_answer_shamir params y i hrq) x
+
+/-- **Aborting `Option Bool` decoding of `PIR.shamir` is selective-failure free under
+`out ≠ some (x i)`** over every finite field `F` whenever `0 < params.threshold` (`t ≥ 1`),
+contrasting with `not_isSelectiveFailureFree_shamir` for the non-aborting `decide (· = 1)`
+totalization. -/
+theorem isSelectiveFailureFree_shamir_optionBool [DecidableEq F] (params : Shamir.Params F S)
+    (ht : 0 < params.threshold) (x : ι → Bool) :
+    ((shamir ι params).lagrangeDecodedModel params IndexedScheme.lagrangeDecodeOptionBool some
+      x).IsSelectiveFailureFree :=
+  IndexedScheme.isSelectiveFailureFree_lagrangeDecoded_optionBool
+    (IndexedScheme.isTPrivate_one_iff.mp ((isTPrivate_shamir params).mono ht))
+    (fun y i _ _ hrq => reconstruct_answer_shamir params y i hrq) x
+
+/-- **Deterministic selective failure on the non-aborting `decide (· = 1)` totalization of
+`PIR.shamirCube`.** When `|D| * params.threshold < |S|` and `Δ ≠ 0`, `Δ ≠ 1`, server `s₀`'s
+additive shift attack exploits the projection of `F \ {0, 1}` to `false`, causing a reconstruction
+failure on query `i` iff `x i = true`. -/
 theorem isDeterministicAttack_shamirCube (params : Shamir.Params F S)
     (hdeg : Fintype.card D * params.threshold < Fintype.card S) (x : (D → ι) → Bool) (s₀ : S)
     {Δ : F} (hΔ0 : Δ ≠ 0) (hΔ1 : Δ ≠ 1) :
     (shamirCube D ι params).IsDeterministicAttack x s₀
       ((shamirCube D ι params).lagrangeShiftAttack params x s₀ Δ) x :=
-  (hasLagrangeReconstruct_shamirCube params hdeg).isDeterministicAttack x s₀ hΔ0 hΔ1
+  (hasLagrangeIndicatorReconstruct_shamirCube params hdeg).isDeterministicAttack x s₀ hΔ0 hΔ1
 
-/-- Single-server selective-failure advantage `1` on `PIR.shamirCube` between any `i₀, i₁` with
-`x i₀ ≠ x i₁`. -/
+/-- Single-server selective-failure advantage `1` on the non-aborting `decide (· = 1)` totalization
+of `PIR.shamirCube` between any `i₀, i₁` with `x i₀ ≠ x i₁`. -/
 theorem selectiveFailureAdvantage_shamirCube_eq_one (params : Shamir.Params F S)
     (hdeg : Fintype.card D * params.threshold < Fintype.card S) (x : (D → ι) → Bool) (s₀ : S)
     {Δ : F} (hΔ0 : Δ ≠ 0) (hΔ1 : Δ ≠ 1) {i₀ i₁ : D → ι} (hx : x i₀ ≠ x i₁) :
     (shamirCube D ι params).selectiveFailureAdvantage x s₀
       ((shamirCube D ι params).lagrangeShiftAttack params x s₀ Δ) i₀ i₁ = 1 :=
-  (hasLagrangeReconstruct_shamirCube params hdeg).selectiveFailureAdvantage_eq_one x s₀ hΔ0 hΔ1 hx
+  (hasLagrangeIndicatorReconstruct_shamirCube params hdeg).selectiveFailureAdvantage_eq_one x s₀
+    hΔ0 hΔ1 hx
 
-/-- **Degree-`d` polynomial `t`-private PIR (`PIR.shamirCube`) is not selective-failure free**
-whenever `|D| * params.threshold < |S|`, `0 < params.threshold` (`t ≥ 1`), `[Nonempty D]`, and
-`[Nontrivial ι]`, even though it is `t`-private against passive coalitions
-(`isTPrivate_shamirCube`). -/
+/-- **The non-aborting `decide (· = 1)` totalization of `PIR.shamirCube` is not selective-failure
+free** whenever `|D| * params.threshold < |S|`, `0 < params.threshold` (`t ≥ 1`), `[Nonempty D]`,
+and `[Nontrivial ι]`, even though `PIR.shamirCube` is `t`-private against passive coalitions
+(`isTPrivate_shamirCube`). Contrast with
+`IndexedScheme.isSelectiveFailureFree_lagrangeDecoded_field` and
+`IndexedScheme.isSelectiveFailureFree_lagrangeDecoded_optionBool`. -/
 theorem not_isSelectiveFailureFree_shamirCube [Nonempty D] [Nontrivial ι]
     (params : Shamir.Params F S) (hdeg : Fintype.card D * params.threshold < Fintype.card S)
     (ht : 0 < params.threshold) :
     ¬ (shamirCube D ι params).IsSelectiveFailureFree :=
-  (hasLagrangeReconstruct_shamirCube params hdeg).not_isSelectiveFailureFree ht
+  (hasLagrangeIndicatorReconstruct_shamirCube params hdeg).not_isSelectiveFailureFree ht
 
 end ShamirSelectiveFailure
 

@@ -24,10 +24,12 @@ Validates the protocol-agnostic concrete bridge in
 * Row-flip attack on `((twoServer (Fin 2)).rows (Fin 2))` in `(true, false)` orientation: exact
   negated-bit guessing probability `1` (`coe_succProbability_selectiveFailureGuessGame_not`), plus
   distinguishing and guessing refutations.
-* Single-server `lagrangeShiftAttack` on Shamir PIR
-  (`SecretSharing.Shamir.zmodShamirParams (t := 1) (k := 2) (p := 5)`) in `(false, true)`
-  orientation: exact direct guessing probability `1`, distinguishing refutation, and guessing
-  refutations.
+* Single-server `lagrangeShiftAttack` (`Δ = 2`) on the non-aborting `decide (· = 1)` totalization
+  of Shamir PIR (`SecretSharing.Shamir.zmodShamirParams (t := 1) (k := 2) (p := 5)`) in
+  `(false, true)` orientation: exact direct guessing probability `1`, distinguishing refutation,
+  and guessing refutations; contrasted on the exact same `ZMod 5` attack with concrete
+  `0`-advantage indistinguishability and `1 / 2`-guessing immunity under field-valued and aborting
+  `Option Bool` Lagrange decoding.
 -/
 
 public section
@@ -152,7 +154,7 @@ theorem rowsFlip_not_guess_succWithin (x : Fin 2 × Fin 2 → Bool) :
   exact hdet.not_selectiveFailureGuess_succWithin_lt
     (w₀ := (0, 0)) (w₁ := (1, 0)) (by decide) (n := 0) (r := ()) trivial (by norm_num)
 
-/-! ### 4. Shamir PIR `lagrangeShiftAttack` in `(false, true)` orientation -/
+/-! ### 4. Indicator-decoded vs. shift-invariant Shamir PIR (`Δ = 2` over `ZMod 5`) -/
 
 theorem shamir_guess_succProbability_eq_one :
     let params :=
@@ -202,5 +204,45 @@ theorem shamir_not_guess_succWithin :
     PIR.isDeterministicAttack_shamir params x 0 (by decide) (by decide)
   exact hdet.not_selectiveFailureGuess_succWithin_lt
     (w₀ := (0 : Fin 3)) (w₁ := (2 : Fin 3)) (by decide) (n := 0) (r := ()) trivial (by norm_num)
+
+theorem shamir_field_indistinguishableWithin_and_guess_succWithin :
+    let params :=
+      SecretSharing.Shamir.zmodShamirParams (t := 1) (k := 2) (p := 5) (by decide) (by decide)
+    let P := PIR.shamir (Fin 3) params
+    let x : Fin 3 → Bool := fun i => decide (i = 2)
+    let M := P.lagrangeDecodedModel params id (fun b => if b then (1 : ZMod 5) else 0) x
+    let dev : Fin 2 × ((Fin 3 → ZMod 5) → ZMod 5) :=
+      (0, P.lagrangeShiftAttack params x 0 (2 : ZMod 5))
+    Game.IndistinguishableWithin
+        (M.selectiveFailureDistGame dev 0)
+        (M.selectiveFailureDistGame dev 2)
+        (fun _ (_ : Unit) _ => True) (fun _ _ => 0) ∧
+      Game.SuccWithin
+        (M.selectiveFailureGuessGame dev 0 2)
+        (fun _ (_ : Unit) _ => True) (fun _ _ => (1 / 2 : ℝ≥0)) := by
+  intro params P x M dev
+  have hsff : M.IsSelectiveFailureFree :=
+    PIR.isSelectiveFailureFree_shamir_field params (by decide) x
+  exact ⟨hsff.indistinguishableWithin dev 0 2 _, hsff.guess_succWithin dev 0 2 _⟩
+
+theorem shamir_optionBool_indistinguishableWithin_and_guess_succWithin :
+    let params :=
+      SecretSharing.Shamir.zmodShamirParams (t := 1) (k := 2) (p := 5) (by decide) (by decide)
+    let P := PIR.shamir (Fin 3) params
+    let x : Fin 3 → Bool := fun i => decide (i = 2)
+    let M := P.lagrangeDecodedModel params IndexedScheme.lagrangeDecodeOptionBool some x
+    let dev : Fin 2 × ((Fin 3 → ZMod 5) → ZMod 5) :=
+      (0, P.lagrangeShiftAttack params x 0 (2 : ZMod 5))
+    Game.IndistinguishableWithin
+        (M.selectiveFailureDistGame dev 0)
+        (M.selectiveFailureDistGame dev 2)
+        (fun _ (_ : Unit) _ => True) (fun _ _ => 0) ∧
+      Game.SuccWithin
+        (M.selectiveFailureGuessGame dev 0 2)
+        (fun _ (_ : Unit) _ => True) (fun _ _ => (1 / 2 : ℝ≥0)) := by
+  intro params P x M dev
+  have hsff : M.IsSelectiveFailureFree :=
+    PIR.isSelectiveFailureFree_shamir_optionBool params (by decide) x
+  exact ⟨hsff.indistinguishableWithin dev 0 2 _, hsff.guess_succWithin dev 0 2 _⟩
 
 end CslibFrontierTests.Crypto.ConcreteSelectiveFailure

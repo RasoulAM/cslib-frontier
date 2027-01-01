@@ -13,18 +13,21 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.PackS
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Security
 
 /-!
-# HintlessPIR: Hintless Single-Server Computational PIR
+# HintlessPIR: Unpacked Direct-RLWE and InspiRING-Packed Zero-Hint Single-Server cPIR
 
-Hub module for the HintlessPIR construction eliminating SimplePIR's query-independent offline hint
-`H = D * A` (`r * n * w` bits) by homomorphically evaluating `H *ᵥ s` over the negacyclic ring
-`R_Q = ℤ_Q[X] / (X^d + 1)` (`d = 2^m`, `1 ≤ m`, odd `Q > 2^w`):
+Hub module for an unpacked direct-RLWE zero-hint PIR variant (together with an InspiRING 2-KSK
+response-packing variant), motivated by
+[Li, Micciancio, Raykova, and Schultz-Wu][LiMicciancioRaykovaSchultzWu2024], eliminating
+SimplePIR's query-independent offline hint `H = D * A` (`r * n * w` bits) by homomorphically
+evaluating `H *ᵥ s` over the negacyclic ring `R_Q = ℤ_Q[X] / (X^d + 1)` (`d = 2^m`, `1 ≤ m`,
+odd `Q > 2^w`):
 
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Basic`: parameter bundle
-  (`HintlessPIRParams`), deterministic query/answer/decode (`hintlessQuery`, `hintlessAnswer`,
-  `hintlessDecodeHint`, `hintlessDecode`), exact correctness (`hintlessDecodeHint_eq`,
-  `hintlessPIR_correct`), exact
-  fixed-width online communication (`hintlessPIR_comm_bits`, `hintlessOnlineCommBits_le`), and
-  sublinear IT-PIR separation against `Protocols.PIR.IndexedScheme` (`hintlessPIR_beats_itpir`).
+  (`HintlessPIRParams`), deterministic unpacked direct-RLWE query/answer/decode (`hintlessQuery`,
+  `hintlessAnswer`, `hintlessDecodeHint`, `hintlessDecode`), exact correctness
+  (`hintlessDecodeHint_eq`, `hintlessPIR_correct`), exact fixed-width online communication
+  (`hintlessPIR_comm_bits`, `hintlessOnlineCommBits_le`), and sublinear IT-PIR separation against
+  `Protocols.PIR.IndexedScheme` (`hintlessPIR_beats_itpir`).
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Pack`: end-to-end InspiRING 2-KSK
   response-packing variant (`hintlessPackedQuery`, `hintSlotMask`, `hintSlotBody`,
   `hintlessPackedAnswer`, `phase_hintlessPackedAnswer_slot`, `hintlessPackedPIR_correct`).
@@ -39,25 +42,43 @@ Hub module for the HintlessPIR construction eliminating SimplePIR's query-indepe
   (`hintlessPIR_query_advantage_le`), and asymptotic uniform strict-PPT fixed-index query privacy
   (`hintlessQuery_indistinguishable_hybrid`, `hintlessHybrid_indistinguishable_uniform`,
   `hintlessPIR_query_indistinguishable_uniform`, `hintlessPIR_query_private`,
-  `hintlessPIR_query_private_of_decisionModuleLWE`) under `DecisionLWE` and rank-1
-  `DecisionModuleLWEWith` / `DecisionModuleLWE` with zero circular-security assumption.
+  `hintlessPIR_query_private_of_decisionModuleLWE`) for the unpacked direct-RLWE variant under
+  `DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE`, avoiding circular
+  security by omitting automorphism-key packing in favor of an `n`-RLWE-ciphertext upload
+  (`2 * n * d * Q.size` bits).
 
 ## Scope
 
-This development proves deterministic worst-case correctness, unframed fixed-width online wire
-sizes with sublinear separation against single-server IT-PIR, end-to-end InspiRING packing
-correctness, fixed-index uniform strict-PPT query privacy for the direct-RLWE query
-`hintlessQuery` under `DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE`
-(`HintlessPIR.Security`, with no circular-security assumption), and fixed-index, single-query
-uniform strict-PPT query privacy for the InspiRING-packed variant (`HintlessPIR.PackSecurity`:
+This development is an unpacked direct-RLWE zero-hint PIR variant motivated by
+[LiMicciancioRaykovaSchultzWu2024], omitting three mechanisms from LMRSW24:
+
+1. **LinPIR packed-secret evaluation with Galois/automorphism key-switching keys:** replaced in
+   `HintlessPIR.Basic` / `HintlessPIR.Security` by uploading `n` separate unkeyed RLWE ciphertexts
+   `ctS` (each embedding one scaled scalar `(Q / q) · s_k` in its constant coefficient, costing
+   `2 * n * d * Q.size` upload bits). The sibling `HintlessPIR.Pack` / `HintlessPIR.PackSecurity`
+   variant instead uses InspiRING 2-KSK response packing ([AkhavanMahdaviPatelSeoYeo2026], sending
+   `n` scalar LWE ciphertexts and a `KeyBundle` under `InspiRING.AutomorphCircularSecure`), not
+   LMRSW24's LinPIR.
+2. **CRT modulus splitting of the outer modulus `q = 2^w`:** replaced by a single outer modulus
+   `q = 2^w` and single inner RLWE modulus `Q` (forcing `Q > q^2 * n * d * B_rlwe` when `w ≥ 1`).
+3. **Seeded/CRS compression of RLWE masks and public matrix `A`:** replaced by full serialization
+   of both masks and bodies (`serializeRLWECtVecFixed`).
+
+Within this scope, the modules prove deterministic worst-case correctness, unframed fixed-width
+online wire sizes with sublinear separation against single-server IT-PIR, end-to-end InspiRING
+packing correctness, fixed-index uniform strict-PPT query privacy for the unpacked direct-RLWE
+query `hintlessQuery` under `DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE`
+(`HintlessPIR.Security`, with zero circular-security assumption because automorphism-key packing is
+omitted in favor of the `n`-RLWE-ciphertext upload), and fixed-index, single-query uniform
+strict-PPT query privacy for the InspiRING-packed variant (`HintlessPIR.PackSecurity`:
 `hintlessPackedPIR_query_indistinguishable_uniform_of_automorphCircularSecure`,
 `hintlessPackedPIR_query_private_of_automorphCircularSecure`) under `DecisionLWE`, rank-1
 `DecisionModuleLWEWith`, and the novel assumption `InspiRING.AutomorphCircularSecure`. For the
 direct-RLWE variant, adaptive multi-query privacy in the `OfflineOnlineCPIR` model is proved in
 `OfflineOnline.HintlessPIR.Privacy` (`isMultiQueryCompPrivate_hintlessPIROfflineOnline`). For the
 packed variant, adaptive multi-query privacy in the `OfflineOnlineCPIR` model and a fair-coin
-strict-PPT client sampler—together with sampled-noise decryption failure probabilities and
-honest-party machine runtime certificates—remain open under #12909. No primary-source internal
+strict-PPT client sampler (together with sampled-noise decryption failure probabilities and
+honest-party machine runtime certificates) remain open under #12909. No primary-source internal
 theorem/section locators or `register_result` entries are claimed.
 
 ## References
