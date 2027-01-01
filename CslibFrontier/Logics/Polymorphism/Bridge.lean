@@ -60,6 +60,10 @@ CSP reduction soundness or tractability algorithms are outside the scope of this
 
 ## Main results
 
+* `Cslib.Logic.Polymorphism.IdemAlg.IsCongBridge.symm`: reversing a congruence bridge via
+  `SetRel.inv` yields a congruence bridge in the opposite direction.
+* `Cslib.Logic.Polymorphism.IdemAlg.isCongBridge_of_surjHom`: graph congruence bridge induced by a
+  surjective homomorphism `f : A → B` and a proper congruence `τ ≠ Set.univ` on `B`.
 * `Cslib.Logic.Polymorphism.IdemAlg.sInter_strictCovers_subset_coordClose`: the intersection of
   all strict subalgebra extensions of a subalgebra `R` lies inside its coordinate closure under any
   congruence not contained in `conAt R i₀`.
@@ -133,6 +137,46 @@ structure IsCongBridge {sig : AlgSig.{w}} {α : Type u} {β : Type v}
   swap : ∀ a₁ a₂ b₁ b₂, ((a₁, a₂), (b₁, b₂)) ∈ δ → ((a₂, a₁), (b₂, b₁)) ∈ δ
   /-- `δ` contains at least one entry with `(a₁, a₂) ∉ σ₁`. -/
   nontrivial : ∃ a₁ a₂ b₁ b₂, ((a₁, a₂), (b₁, b₂)) ∈ δ ∧ (a₁, a₂) ∉ σ₁
+
+/-- Reversing a congruence bridge `δ` via `SetRel.inv` yields a congruence bridge between
+`(B, τ)` and `(A, σ)`. -/
+theorem IsCongBridge.symm {sig : AlgSig.{w}} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} {σ : SetRel α α} {τ : SetRel β β}
+    {δ : SetRel (α × α) (β × β)} (hδ : IsCongBridge A B σ τ δ) : IsCongBridge B A τ σ δ.inv :=
+  let ⟨a, a', b, b', hm, hn⟩ := hδ.nontrivial
+  ⟨isSubalg_inv hδ.isSubalg,
+    fun _ _ _ _ _ _ _ _ r i j k l => hδ.saturated _ _ _ _ _ _ _ _ r k l i j,
+    fun _ _ _ _ r => (hδ.mem_iff _ _ _ _ r).symm, hδ.diag_right, hδ.diag_left,
+    fun _ _ _ _ r => hδ.swap _ _ _ _ r,
+    ⟨b, b', a, a', hm, fun hb => hn ((hδ.mem_iff _ _ _ _ hm).mpr hb)⟩⟩
+
+/-- Graph congruence bridge induced by a surjective homomorphism `f : A → B` and a proper
+congruence `τ ≠ Set.univ` on `B`. -/
+theorem isCongBridge_of_surjHom {sig : AlgSig.{w}} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    (hsurj : Function.Surjective f) {τ : SetRel β β} (hτ : B.IsCong τ) (hne : τ ≠ Set.univ) :
+    IsCongBridge A B {p : α × α | (f p.1, f p.2) ∈ τ} τ
+      {q : (α × α) × (β × β) |
+        match q with | ((a₁, a₂), (b₁, b₂)) => (f a₁, b₁) ∈ τ ∧ (f a₂, b₂) ∈ τ} := by
+  obtain ⟨⟨b₁, b₂⟩, hb⟩ := Set.nonempty_compl.mpr hne
+  obtain ⟨a₁, rfl⟩ := hsurj b₁
+  obtain ⟨a₂, rfl⟩ := hsurj b₂
+  refine ⟨fun _ g x hx => ⟨?_, ?_⟩, ?_, ?_, ?_, ?_, fun _ _ _ _ h => ⟨h.2, h.1⟩,
+    ⟨a₁, a₂, f a₁, f a₂, ⟨hτ.1.refl _, hτ.1.refl _⟩, hb⟩⟩
+  · change (f (A.op g (fun i => (x i).1.1)), B.op g (fun i => (x i).2.1)) ∈ τ
+    rw [hf]; exact hτ.2.op_mem g (fun i => (f (x i).1.1, (x i).2.1)) fun i => (hx i).1
+  · change (f (A.op g (fun i => (x i).1.2)), B.op g (fun i => (x i).2.2)) ∈ τ
+    rw [hf]; exact hτ.2.op_mem g (fun i => (f (x i).1.2, (x i).2.2)) fun i => (hx i).2
+  · intro _ _ _ _ _ _ _ _ h ha₁ ha₂ hb₁ hb₂
+    exact ⟨hτ.1.trans (hτ.1.symm ha₁) (hτ.1.trans h.1 hb₁),
+      hτ.1.trans (hτ.1.symm ha₂) (hτ.1.trans h.2 hb₂)⟩
+  · intro _ _ _ _ h
+    exact ⟨fun ha => hτ.1.trans (hτ.1.symm h.1) (hτ.1.trans ha h.2),
+      fun hb' => hτ.1.trans h.1 (hτ.1.trans hb' (hτ.1.symm h.2))⟩
+  · intro a; exact ⟨f a, hτ.1.refl _, hτ.1.refl _⟩
+  · intro b; obtain ⟨a, rfl⟩ := hsurj b; exact ⟨a, hτ.1.refl _, hτ.1.refl _⟩
 
 /-- Along surjective homomorphisms `f₁ : A → C₁` and `f₂ : B → C₂` with kernels `σ₁` and `σ₂`,
 a relation `δ` pulling back `δ'` is a `(σ₁, σ₂)`-congruence bridge iff `δ'` is an

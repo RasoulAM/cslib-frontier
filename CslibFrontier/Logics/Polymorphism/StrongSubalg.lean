@@ -24,7 +24,8 @@ idempotent algebras `IdemAlg sig α` over an arbitrary positive-arity signature 
 
 * **Intersection and dichotomy:** `nonempty_inter_of_binAbs_central`,
   `isDividingStep_inter_strong`, `isGlobalStrongSubalg_inter_right`,
-  `isMultiDividing_isGlobalStrongSubalg`, and `disjoint_globalStrongStep_dichotomy`.
+  `isGlobalStrongSubalg_inter_sInter`, `isMultiDividing_isGlobalStrongSubalg`, and
+  `disjoint_globalStrongStep_dichotomy`.
 * **Ubiquity and factorization:** `exists_globalStrongStep_of_two_le_card` and
   `isDividingStep_image_of_surjHom_or_bridge`.
 * **Homomorphism and subdirect-product propagation:** `isGlobalStrongSubalg_image_of_surjHom`,
@@ -56,6 +57,7 @@ and polymorphism notions follow [Barto and Kozik][BartoKozik2012],
 * `Cslib.Logic.Polymorphism.IdemAlg.nonempty_inter_of_binAbs_central`
 * `Cslib.Logic.Polymorphism.IdemAlg.isDividingStep_inter_strong`
 * `Cslib.Logic.Polymorphism.IdemAlg.isGlobalStrongSubalg_inter_right`
+* `Cslib.Logic.Polymorphism.IdemAlg.isGlobalStrongSubalg_inter_sInter`
 * `Cslib.Logic.Polymorphism.IdemAlg.exists_globalStrongStep_of_two_le_card`
 * `Cslib.Logic.Polymorphism.IdemAlg.isDividingStep_image_of_surjHom_or_bridge`
 * `Cslib.Logic.Polymorphism.IdemAlg.isGlobalStrongSubalg_image_of_surjHom`
@@ -275,6 +277,22 @@ theorem isGlobalStrongSubalg_inter_right {sig : AlgSig.{w}} {α : Type u} [Finit
       · exact .step hstep' htail
   have h := haux hB (.refl (hne.mono (Set.subset_univ _)) (isSubalg_univ A)) hne
   rwa [Set.univ_inter] at h
+
+/-- Intersecting a global strong subalgebra `Y` with any family `S` of global strong subalgebras
+of a finite Taylor algebra yields a global strong subalgebra whenever the intersection is
+nonempty. -/
+theorem isGlobalStrongSubalg_inter_sInter {sig : AlgSig.{w}} {α : Type u} [Finite α]
+    {A : IdemAlg sig α} (ht : A.HasTaylorTerm) {Y : Set α}
+    (hY : A.IsGlobalStrongSubalg Set.univ Y) (S : Set (Set α))
+    (hs : ∀ D ∈ S, A.IsGlobalStrongSubalg Set.univ D) (hne : (Y ∩ ⋂₀ S).Nonempty) :
+    A.IsGlobalStrongSubalg Set.univ (Y ∩ ⋂₀ S) := by
+  induction S, Set.toFinite S using Set.Finite.induction_on with
+  | empty => rwa [Set.sInter_empty, Set.inter_univ]
+  | @insert D S _ _ ih =>
+    rw [Set.sInter_insert, Set.inter_left_comm] at hne ⊢
+    have h := ih (fun U hU => hs U (Set.mem_insert_of_mem _ hU))
+      (hne.mono Set.inter_subset_right)
+    exact h.trans (isGlobalStrongSubalg_inter_right ht (hs D (Set.mem_insert_self _ _)) h hne)
 
 end
 
@@ -1213,36 +1231,17 @@ theorem isGlobalStrongSubalg_box_subdirectPi {sig : AlgSig.{w}} {ι : Type u} [F
     {B : ∀ i, Set (α i)} (hB : ∀ i, (A i).IsGlobalStrongSubalg Set.univ (B i))
     (hne : ({t : R | ∀ i, t.val i ∈ B i} : Set R).Nonempty) :
     hR.subtypeAlg.IsGlobalStrongSubalg Set.univ {t : R | ∀ i, t.val i ∈ B i} := by
-  classical
-  let _ : Fintype ι := Fintype.ofFinite ι
   have htR : hR.subtypeAlg.HasTaylorTerm := (hasTaylorTerm_pi_of_finite A ht).subtype hR
   obtain ⟨t₀, ht₀⟩ := hne
-  have hcoord : ∀ i : ι, hR.subtypeAlg.IsGlobalStrongSubalg Set.univ {t : R | t.val i ∈ B i} :=
-    fun i => isGlobalStrongSubalg_preimage_of_surjHom (fun t : R => t.val i)
-      (fun _ _ => rfl) (fun a => let ⟨t, htR', hti⟩ := hsd i a; ⟨⟨t, htR'⟩, hti⟩) (hB i)
-  have hfin : ∀ s : Finset ι,
-      hR.subtypeAlg.IsGlobalStrongSubalg Set.univ {t : R | ∀ i ∈ s, t.val i ∈ B i} := by
-    intro s
-    induction s using Finset.induction_on with
-    | empty =>
-      have heq : {t : R | ∀ i ∈ (∅ : Finset ι), t.val i ∈ B i} = Set.univ :=
-        Set.eq_univ_of_forall fun _ _ h => (Finset.notMem_empty _ h).elim
-      rw [heq]
-      exact .refl ⟨t₀, trivial⟩ (isSubalg_univ _)
-    | insert i s _ ih =>
-      have heq : {t : R | ∀ j ∈ insert i s, t.val j ∈ B j} =
-          {t : R | t.val i ∈ B i} ∩ {t : R | ∀ j ∈ s, t.val j ∈ B j} :=
-        Set.ext fun _ =>
-          ⟨fun h => ⟨h i (Finset.mem_insert_self i s),
-              fun j hj => h j (Finset.mem_insert_of_mem hj)⟩,
-           fun ⟨h1, h2⟩ j hj => (Finset.mem_insert.mp hj).elim (fun e => e ▸ h1) (h2 j)⟩
-      rw [heq]
-      exact ih.trans (isGlobalStrongSubalg_inter_right htR (hcoord i) ih
-        ⟨t₀, ht₀ i, fun j _ => ht₀ j⟩)
-  have heq : {t : R | ∀ i ∈ (Finset.univ : Finset ι), t.val i ∈ B i} =
+  have heq : (Set.univ : Set R) ∩ ⋂₀ Set.range (fun i => {t : R | t.val i ∈ B i}) =
       {t : R | ∀ i, t.val i ∈ B i} :=
-    Set.ext fun _ => ⟨fun h i => h i (Finset.mem_univ i), fun h i _ => h i⟩
-  exact heq ▸ hfin Finset.univ
+    Set.ext fun _ => ⟨fun ⟨_, h⟩ i => h _ ⟨i, rfl⟩,
+      fun h => ⟨trivial, fun _ ⟨i, hi⟩ => hi ▸ h i⟩⟩
+  exact heq ▸ isGlobalStrongSubalg_inter_sInter htR (.refl ⟨t₀, trivial⟩ (isSubalg_univ _)) _
+    (Set.forall_mem_range.mpr fun i => isGlobalStrongSubalg_preimage_of_surjHom
+      (fun t : R => t.val i) (fun _ _ => rfl)
+      (fun a => let ⟨t, htR', hti⟩ := hsd i a; ⟨⟨t, htR'⟩, hti⟩) (hB i))
+    (heq.symm ▸ ⟨t₀, ht₀⟩)
 
 public section
 
@@ -1419,8 +1418,8 @@ end
 
 /-- A dividing step `C` of `B` is neither binary absorbing nor central in `B`, because the
 restricted quotient `B / σ` is binary-absorption-free and central-free. -/
-theorem not_binAbs_or_central_of_isDividingStep {sig : AlgSig.{w}} {α : Type u} [Finite α]
-    {A : IdemAlg sig α} {σ : SetRel α α} {B C : Set α}
+public theorem not_binAbs_or_central_of_isDividingStep {sig : AlgSig.{w}} {α : Type u}
+    {A : IdemAlg sig α} {σ : SetRel α α} {B C : Set α} [Finite B]
     (hstep : A.IsDividingStep σ B C) (hB : A.IsSubalg B) :
     ¬ hB.subtypeAlg.IsBinAbsorbing (Subtype.val ⁻¹' C) ∧
     ¬ hB.subtypeAlg.IsCentralSubalg (Subtype.val ⁻¹' C) := by
@@ -1443,7 +1442,7 @@ theorem not_binAbs_or_central_of_isDividingStep {sig : AlgSig.{w}} {α : Type u}
       (isCentralSubalg_image_of_surjHom q hq Quotient.mk_surjective hc)⟩
 
 /-- Saturating a global strong subalgebra `B ≪ A` by a congruence `δ` preserves global strength. -/
-theorem isGlobalStrongSubalg_comp_cong {sig : AlgSig.{w}} {α : Type u} [Finite α]
+public theorem isGlobalStrongSubalg_comp_cong {sig : AlgSig.{w}} {α : Type u} [Finite α]
     {A : IdemAlg sig α} (ht : A.HasTaylorTerm) {B : Set α} {δ : SetRel α α}
     (hB : A.IsGlobalStrongSubalg Set.univ B) (hδ : A.IsCong δ) :
     A.IsGlobalStrongSubalg Set.univ {x | ∃ b ∈ B, (b, x) ∈ δ} := by

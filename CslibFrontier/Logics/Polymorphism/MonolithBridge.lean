@@ -177,16 +177,7 @@ theorem IsMonolithBridge.symm {sig : AlgSig.{w}} {α : Type u} {β : Type v}
     {δ : SetRel (α × α) (β × β)}
     (hδ : IsMonolithBridge A B σ₁ σ₁star σ₂ σ₂star δ) :
     IsMonolithBridge B A σ₂ σ₂star σ₁ σ₁star δ.inv where
-  isSubalg := isSubalg_inv hδ.isSubalg
-  saturated _ _ _ _ _ _ _ _ h hb₁ hb₂ ha₁ ha₂ :=
-    hδ.saturated _ _ _ _ _ _ _ _ h ha₁ ha₂ hb₁ hb₂
-  mem_iff _ _ _ _ h := (hδ.mem_iff _ _ _ _ h).symm
-  diag_left := hδ.diag_right
-  diag_right := hδ.diag_left
-  swap _ _ _ _ h := hδ.swap _ _ _ _ h
-  nontrivial :=
-    let ⟨a₁, a₂, b₁, b₂, hmem, _, _, _, hb⟩ := hδ.monolith_pair
-    ⟨b₁, b₂, a₁, a₂, hmem, hb⟩
+  toIsCongBridge := hδ.toIsCongBridge.symm
   diag_proj _ _ _ _ h := hδ.diag_proj _ _ _ _ h
   monolith_pair :=
     let ⟨a₁, a₂, b₁, b₂, hmem, ha₁, ha₂, hb₁, hb₂⟩ := hδ.monolith_pair

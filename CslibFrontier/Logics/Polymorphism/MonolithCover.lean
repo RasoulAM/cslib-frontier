@@ -12,9 +12,7 @@ public import CslibFrontier.Logics.Polymorphism.MonolithBridge
 public import Mathlib.Algebra.BigOperators.Fin
 public import Mathlib.Data.ZMod.Defs
 
-import CslibFrontier.Foundations.Algebra.Group.ShiftAddSubgroup
 import CslibFrontier.Logics.Polymorphism.PCLinear.AffineSum
-import Mathlib.GroupTheory.SpecificGroups.Cyclic
 
 /-!
 # Monolith Cover Homomorphisms, Centralizer Transfer, and PC Congruence Meets
@@ -141,71 +139,6 @@ private theorem cover_on_block {m : ℕ} [NeZero m] {ι : Type u} [DecidableEq �
     exact ⟨fun h => by simpa only [Function.update_eq_self] using (h t.val).mp (hp t),
       fun ht => (hrepair _ _).mpr ⟨t.val, hp t, by rwa [Function.update_eq_self]⟩⟩
 
-/-- When `R` is nonempty and strictly contained in `Rstar = ⋂₀ {R' | IsSubalg R' ∧ R ⊂ R'}`, the
-image of a `wnuOp m`-to-sum map `g : Rstar → G` into an `AddCommGroup` vanishing precisely on `R`
-is a simple additive subgroup, hence isomorphic to `ZMod p` for a prime `p`. -/
-private theorem exists_zmod_of_minCover_map_sum {m : ℕ} [NeZero m] {ι : Type u} {α : ι → Type v}
-    (A : ∀ i, IdemAlg (wnuSig m) (α i)) {R : Set (∀ i, α i)}
-    {Rstar : Set (∀ i, α i)} (hRdef : Rstar = ⋂₀ {R' | (pi A).IsSubalg R' ∧ R ⊂ R'})
-    (hRsub : (pi A).IsSubalg Rstar) (hRss : R ⊂ Rstar) (hne_R : R.Nonempty) (hm2 : 2 ≤ m)
-    {G : Type v} [AddCommGroup G] {g : Rstar → G}
-    (hg_op : ∀ t : Fin m → Rstar, g (hRsub.subtypeAlg.op (wnuOp m) t) = ∑ k : Fin m, g (t k))
-    (hg0 : ∀ t : Rstar, g t = 0 ↔ t.val ∈ R) :
-    ∃ (p : ℕ) (_ : p.Prime) (f : Rstar → ZMod p),
-      (∀ t : Fin m → Rstar, f (hRsub.subtypeAlg.op (wnuOp m) t) = ∑ k : Fin m, f (t k)) ∧
-      ∀ x : Rstar, f x = 0 ↔ x.val ∈ R := by
-  have h0_mem : (0 : G) ∈ Set.range g :=
-    let ⟨t, ht⟩ := hne_R
-    ⟨⟨t, hRss.subset ht⟩, (hg0 ⟨t, hRss.subset ht⟩).mpr ht⟩
-  let H : AddSubgroup G := Cslib.ForMathlib.AddSubgroup.shiftAddSubgroup (R := Set.range g)
-    (fun _ _ _ ⟨ta, ha⟩ ⟨tu, hu⟩ ⟨tb, hb⟩ =>
-      (maltsev_mem_of_map_sum hm2 hg_op (isSubalg_univ _) (Set.mem_univ ta) (Set.mem_univ tu)
-        (Set.mem_univ tb)).imp fun _ ⟨_, hw⟩ => by simpa only [ha, hu, hb] using hw) h0_mem
-  have hmemH {x : G} : x ∈ H ↔ x ∈ Set.range g :=
-    Cslib.ForMathlib.AddSubgroup.mem_shiftAddSubgroup.trans (by rw [zero_add])
-  let mkH (t : Rstar) : H := ⟨g t, hmemH.mpr ⟨t, rfl⟩⟩
-  have hnt : Nontrivial H := by
-    obtain ⟨t₁, ht₁s, ht₁r⟩ := Set.exists_of_ssubset hRss
-    exact ⟨0, mkH ⟨t₁, ht₁s⟩,
-      fun h => ht₁r ((hg0 ⟨t₁, ht₁s⟩).mp (congrArg Subtype.val h).symm)⟩
-  have : IsSimpleAddGroup H :=
-    { toNontrivial := hnt
-      eq_bot_or_eq_top_of_normal := fun K _ => by
-        by_cases hK : K = ⊥
-        · exact Or.inl hK
-        · right
-          let R' : Set (∀ i, α i) := {t | ∃ ht : t ∈ Rstar, mkH ⟨t, ht⟩ ∈ K}
-          have hR'sub : (pi A).IsSubalg R' := by
-            rintro n ⟨hn⟩ ts hts
-            subst n
-            choose ht hk using hts
-            refine ⟨hRsub.op_mem (wnuOp m) ts ht, ?_⟩
-            have heq : (∑ i : Fin m, mkH ⟨ts i, ht i⟩) =
-                mkH ⟨(pi A).op (wnuOp m) ts, hRsub.op_mem (wnuOp m) ts ht⟩ :=
-              Subtype.ext <| (map_sum H.subtype _ Finset.univ).trans
-                (hg_op fun i => ⟨ts i, ht i⟩).symm
-            exact heq ▸ K.sum_mem fun i _ => hk i
-          have hR'le : R ⊆ R' := fun t ht => ⟨hRss.subset ht,
-            (Subtype.ext ((hg0 ⟨t, hRss.subset ht⟩).mpr ht) :
-              mkH ⟨t, hRss.subset ht⟩ = 0) ▸ K.zero_mem⟩
-          have hR'ne : R ≠ R' := fun heq => hK <| eq_bot_iff.mpr fun ⟨x, hx⟩ hxK => by
-            obtain ⟨t, rfl⟩ := hmemH.mp hx
-            exact AddSubgroup.mem_bot.mpr <| Subtype.ext <|
-              (hg0 t).mpr <| (Set.ext_iff.mp heq t.val).mpr ⟨t.property, hxK⟩
-          have hRstar_le : Rstar ⊆ R' := fun t ht =>
-            (hRdef ▸ ht) R' ⟨hR'sub, Set.ssubset_iff_subset_ne.mpr ⟨hR'le, hR'ne⟩⟩
-          exact eq_top_iff.mpr fun ⟨x, hx⟩ _ => by
-            obtain ⟨t, rfl⟩ := hmemH.mp hx
-            exact (hRstar_le t.property).choose_spec }
-  have hp : (Nat.card H).Prime := IsSimpleAddGroup.prime_card
-  let eH : H ≃+ ZMod (Nat.card H) := (zmodAddCyclicAddEquiv (G := H) inferInstance).symm
-  refine ⟨Nat.card H, hp, fun t => eH (mkH t), fun ts => ?_, fun t => ?_⟩
-  · rw [← map_sum eH]
-    exact congrArg eH (Subtype.ext <| (hg_op ts).trans
-      (map_sum H.subtype (mkH ∘ ts) Finset.univ).symm)
-  · exact ⟨fun h => (hg0 t).mp (congrArg Subtype.val (eH.injective (h.trans eH.map_zero.symm))),
-      fun h => (congrArg eH (Subtype.ext ((hg0 t).mpr h))).trans eH.map_zero⟩
-
 /-! ### Lookup-diagonalization separation for polynomially complete quotients -/
 
 /-- A lifted lookup operation cannot preserve two equivalences whose intersection forces
@@ -287,15 +220,9 @@ theorem exists_coverHom_zmod_of_centralAbelianMonolith {m : ℕ} [NeZero m]
   obtain ⟨G, _, _, g, hg_op, hg0⟩ := cover_on_block A hcrit.2.1.1 i₀ (hcrit.1 i₀) hrect hw hσs hss
     (isSubalg_univ _) (fun _ _ _ _ => trivial)
     (fun n t a b x y _ => htc n t a b x y trivial) hRsub (fun _ h => h) (fun _ _ => trivial)
-  have hne_R : R.Nonempty := by
-    cases isEmpty_or_nonempty (α i₀) with
-    | inl h => exact (hcrit.2.1.2.1 (Set.eq_univ_of_forall fun t => (h.false (t i₀)).elim)).elim
-    | inr h =>
-      obtain ⟨a⟩ := h
-      obtain ⟨t, ht, _⟩ := hcrit.1 i₀ a
-      exact ⟨t, ht⟩
   obtain ⟨p, hp, f, hf_op, hf0⟩ :=
-    exists_zmod_of_minCover_map_sum A (Rstar := Rstar) rfl hRsub hRss hne_R hw.1.1 hg_op hg0
+    exists_zmod_of_minCover_map_sum (B := pi A) hRsub hRss.subset hg_op hg0
+      fun _ hS _ _ hss => Set.sInter_subset_of_mem ⟨hS, hss⟩
   exact ⟨hRsub, p, hp, f, hRss, hf_op, hf0⟩
 
 /-- For a subalgebra `R` surjective and rectangular at a finite special-WNU coordinate `i₀` and any
