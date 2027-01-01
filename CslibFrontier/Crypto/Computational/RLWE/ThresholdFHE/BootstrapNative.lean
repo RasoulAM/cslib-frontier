@@ -700,8 +700,7 @@ private theorem shamirRefreshCombineResidues_q0_empty_eq {d q Q n : ℕ} {coalit
   refine Prod.ext (ctMaskScale_eq a') ?_
   rw [lagrangeSumResidues_empty_eq hS hh₀, lagrangeSumResidues_empty_eq hS hh₁,
     ctMaskScale_eq ct.body, padResidues_polyResidues, padResidues_polyResidues,
-    show addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 from
-      List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues],
+    addResidues_replicate_zero d q,
     subResidues_polyResidues_replicate_zero]
   rcases hcorner with ⟨rfl, hqle⟩ | ⟨rfl, rfl⟩
   · rw [liftModQ_eq_corner (Or.inr ⟨rfl, hqle⟩), addResidues_zero_replicate_right]

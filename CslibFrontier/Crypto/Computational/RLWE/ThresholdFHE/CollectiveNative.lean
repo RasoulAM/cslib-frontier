@@ -547,9 +547,8 @@ theorem pcksCombineResidues_eq {d q n : ℕ} (hq : d ≠ 0 → n ≠ 0 → 0 < q
   by_cases hd : d = 0
   · subst hd
     have hnil (m : ℕ) : (List.replicate m ([] : List ℕ)).foldl (addResidues q) [] = [] := by
-      induction m with
-      | zero => rfl
-      | succ m ih => simp [List.replicate_succ, addResidues, ih]
+      simpa using foldl_addResidues_replicate_zero 0 q (List.replicate m ([] : List ℕ))
+        (fun _ hx => List.eq_of_mem_replicate hx)
     simp [pcksCombineResidues, pcksCombine, ctResidues, polyResidues, padResidues, hnil]
   · by_cases hn : n = 0
     · subst hn
