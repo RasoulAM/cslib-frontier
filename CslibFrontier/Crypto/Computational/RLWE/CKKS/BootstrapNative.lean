@@ -268,35 +268,32 @@ reducing the signed secret key `s_key` modulo both input modulus `q₀` and outp
 
 /-! ### 2. Exact Semantic Equivalences and Analytic Bridges -/
 
-private abbrev ctLenB (d : ℕ) (c : List ℕ × List ℕ) := c.1.length = d ∧ c.2.length = d
-private abbrev ctZB (d : ℕ) := (List.replicate d 0, List.replicate d 0)
-
 private theorem ctLenB_diagLinear (d q b ℓ : ℕ) (rot : List (List (List ℕ × List ℕ)))
     (diag : List (List ℤ)) (ct : List ℕ × List ℕ) :
-    ctLenB d (ckksDiagLinearResidues d q b ℓ rot diag ct) := by
-  simp [ctLenB, ckksDiagLinearResidues, ckksSparseDiagLinearResidues]
+    ctLen d (ckksDiagLinearResidues d q b ℓ rot diag ct) := by
+  simp [ctLen, ckksDiagLinearResidues, ckksSparseDiagLinearResidues]
 
 private theorem ctLenB_coeffToSlotHalf (d q b ℓ : ℕ) (rot : List (List (List ℕ × List ℕ)))
     (ck : List (List ℕ × List ℕ)) (diag : List (List ℤ)) (ct : List ℕ × List ℕ) :
-    ctLenB d (coeffToSlotHalfResidues d q b ℓ rot ck diag ct) := by
+    ctLen d (coeffToSlotHalfResidues d q b ℓ rot ck diag ct) := by
   unfold coeffToSlotHalfResidues
   split_ifs
-  · simp [ctLenB]
+  · simp [ctLen]
   · have hu := ctLenB_diagLinear d q b ℓ rot diag ct
-    unfold ctLenB
+    unfold ctLen
     simp [ctAddResidues, addResidues, conjugateResidues, automorphKeySwitchResidues,
       keySwitchResidues, keySwitchWithResidues, subResidues, padResidues,
       negacyclicInnerResidues, hu.1, hu.2]
 
 private theorem diagLinear_zero_of_le_one (d q b ℓ : ℕ) (hq : q ≤ 1)
     (rot : List (List (List ℕ × List ℕ))) (diag : List (List ℤ)) :
-    ckksDiagLinearResidues d q b ℓ rot diag (ctZB d) = ctZB d := by
+    ckksDiagLinearResidues d q b ℓ rot diag (ctZ d) = ctZ d := by
   have hrep {i : ℕ} : (List.replicate d 0).getD i 0 = 0 := by
     simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]
     split_ifs <;> rfl
   let term (k : ℕ) := ctMulConstResidues d q
     ((List.range d).map fun j => (((diag.getD k []).getD j 0) % (q : ℤ)).toNat)
-    (automorphKeySwitchResidues d q b ℓ (powMod (2 * d) 5 k) (rot.getD k []) (ctZB d))
+    (automorphKeySwitchResidues d q b ℓ (powMod (2 * d) 5 k) (rot.getD k []) (ctZ d))
   have hterm (k i : ℕ) : (term k).1.getD i 0 = 0 ∧ (term k).2.getD i 0 = 0 := by
     rcases (show q = 0 ∨ q = 1 by omega) with rfl | rfl
     · have hz {x : ℕ} (hx : x ∈ List.replicate d 0) : x = 0 := List.eq_of_mem_replicate hx
@@ -304,8 +301,8 @@ private theorem diagLinear_zero_of_le_one (d q b ℓ : ℕ) (hq : q ≤ 1)
         (galoisAutomorphResidues_zero d 0 (if d = 0 then 0 else powMod (2 * d) 5 k % (2 * d))
           (List.replicate d 0) fun _ => hz)
       have hks : automorphKeySwitchResidues d 0 b ℓ (powMod (2 * d) 5 k) (rot.getD k [])
-          (ctZB d) = ctZB d := by
-        dsimp only [automorphKeySwitchResidues, keySwitchResidues, ctZB]
+          (ctZ d) = ctZ d := by
+        dsimp only [automorphKeySwitchResidues, keySwitchResidues, ctZ]
         exact keySwitchWithResidues_zero_q0 d _ _ _ hpad
       have hm {c} := (congrArg (·.getD i 0) (negacyclicMulResidues_zero_of_or d 0 c
         (List.replicate d 0) (Or.inr fun _ h => hz h))).trans hrep
@@ -323,35 +320,28 @@ private theorem diagLinear_zero_of_le_one (d q b ℓ : ℕ) (hq : q ≤ 1)
 
 private theorem slotToCoeff_zero_of_le_one (d q b ℓ : ℕ) (hq : q ≤ 1)
     (rot : List (List (List ℕ × List ℕ))) (dLo dHi : List (List ℤ)) :
-    slotToCoeffResidues d q b ℓ rot dLo dHi (ctZB d) (ctZB d) = ctZB d := by
-  simp only [slotToCoeffResidues, diagLinear_zero_of_le_one d q b ℓ hq, ctZB, ctAddResidues,
+    slotToCoeffResidues d q b ℓ rot dLo dHi (ctZ d) (ctZ d) = ctZ d := by
+  simp only [slotToCoeffResidues, diagLinear_zero_of_le_one d q b ℓ hq, ctZ, ctAddResidues,
     addResidues]
   exact Prod.ext (by simp [List.zip_replicate]) (by simp [List.zip_replicate])
 
 private theorem ckksChebDouble_len_q1 (d qh ql b ksL : ℕ) (dl : ℤ)
     (rlk : List (List ℕ × List ℕ)) (ct : List ℕ × List ℕ) :
-    ctLenB d (ckksChebDouble d qh ql b ksL dl rlk ct) ∧
-      (ql ≤ 1 → (ql = 0 → dl = 0) → ckksChebDouble d qh ql b ksL dl rlk ct = ctZB d) := by
+    ctLen d (ckksChebDouble d qh ql b ksL dl rlk ct) ∧
+      (ql ≤ 1 → (ql = 0 → dl = 0) → ckksChebDouble d qh ql b ksL dl rlk ct = ctZ d) := by
   have hm := mulRescale_len_q1 d qh ql b ksL rlk ct ct
-  have hsc : ctLenB d (ckksScalarResidues d ql dl) ∧
-      (ql ≤ 1 → (ql = 0 → dl = 0) → ckksScalarResidues d ql dl = ctZB d) := by
-    refine ⟨by cases d <;> simp [ckksScalarResidues, ctLenB], fun hq hd => ?_⟩
-    cases d with
-    | zero => simp [ckksScalarResidues, ctZB]
-    | succ d' =>
-      rcases (show ql = 0 ∨ ql = 1 by omega) with rfl | rfl <;>
-        simp [ckksScalarResidues, hd, ctZB, List.replicate_succ]
-  refine ⟨by simp [ctLenB, ckksChebDouble, ctSubResidues, ctAddResidues, subResidues, addResidues,
+  have hsc := ckksScalar_len_q1 d ql dl
+  refine ⟨by simp [ctLen, ckksChebDouble, ctSubResidues, ctAddResidues, subResidues, addResidues,
       hm.1, hsc.1], fun hq hd => ?_⟩
-  simp [ckksChebDouble, hm.2 hq, hsc.2 hq hd, ctZB, ctAddResidues, ctSubResidues, addResidues,
+  simp [ckksChebDouble, hm.2 hq, hsc.2 hq hd, ctZ, ctAddResidues, ctSubResidues, addResidues,
     subResidues]
 
 private theorem ckksDoubleAngleResidues_len_q1 (d r ℓ : ℕ) (K : CKKSLeveledKeysResidues)
-    (ct : List ℕ × List ℕ) (hct : ctLenB d ct) :
-    ctLenB d (ckksDoubleAngleResidues d r ℓ K ct) ∧
+    (ct : List ℕ × List ℕ) (hct : ctLen d ct) :
+    ctLen d (ckksDoubleAngleResidues d r ℓ K ct) ∧
       (r ≠ 0 → K.qs.length ≠ 0 → K.qs.getD ℓ 0 ≤ 1 →
         (K.qs.getD ℓ 0 = 0 → K.deltas.getD ℓ 0 = 0) →
-        ckksDoubleAngleResidues d r ℓ K ct = ctZB d) := by
+        ckksDoubleAngleResidues d r ℓ K ct = ctZ d) := by
   unfold ckksDoubleAngleResidues
   split_ifs with h
   · exact ⟨hct, fun hr hl => (h.elim hr hl).elim⟩
@@ -416,7 +406,7 @@ theorem ckksDoubleAngleResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
     · have hk := keys_q1 (top := top) P rlk hq
       rw [ctResidues_q1 P hq]
       exact (ckksDoubleAngleResidues_len_q1 (2 ^ m) (r + 1) ℓ (leveledKeysResidues P rlk top)
-        (ctResidues ct) (by simp [ctLenB, ctResidues, polyResidues])).2
+        (ctResidues ct) (by simp [ctLen, ctResidues, polyResidues])).2
         (Nat.succ_ne_zero r) (by simp [leveledKeysResidues]) hk.1 hk.2
     · have htop' := htop (Nat.succ_ne_zero r) hq
       have hlen : (leveledKeysResidues P rlk top).qs.length = top + 1 := by
@@ -438,10 +428,10 @@ theorem ckksDoubleAngleResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
       exact congrArg ctResidues (ckksDoubleAngle_step_outer P rlk r ℓ ct).symm
 
 private theorem ckksEvalModResidues_len_q1 (d b s r ℓ_out : ℕ) (K : CKKSLeveledKeysResidues)
-    (leaves : List (List ℤ)) (ct : List ℕ × List ℕ) (hct : ctLenB d ct) :
-    ctLenB d (ckksEvalModResidues d b s r ℓ_out K leaves ct) ∧
+    (leaves : List (List ℤ)) (ct : List ℕ × List ℕ) (hct : ctLen d ct) :
+    ctLen d (ckksEvalModResidues d b s r ℓ_out K leaves ct) ∧
       (K.qs.length ≠ 0 → K.qs.getD ℓ_out 0 ≤ 1 → (K.qs.getD ℓ_out 0 = 0 → K.deltas.getD ℓ_out 0 = 0)
-        → ckksEvalModResidues d b s r ℓ_out K leaves ct = ctZB d) := by
+        → ckksEvalModResidues d b s r ℓ_out K leaves ct = ctZ d) := by
   have hb := ckksChebBSGSResidues_len_q1 d b s (ℓ_out + r) K leaves ct
     (fun _ _ => ⟨hct.1.ge, hct.2.ge⟩)
   have hd := ckksDoubleAngleResidues_len_q1 d r ℓ_out K _ hb.1
@@ -467,7 +457,7 @@ theorem ckksEvalModResidues_eq {m b s r ℓ_out top : ℕ} (P : LeveledParams m)
   · have hk := keys_q1 (top := top) P rlk hq
     rw [ctResidues_q1 P hq]
     exact (ckksEvalModResidues_len_q1 (2 ^ m) b s r ℓ_out (leveledKeysResidues P rlk top) _
-      (ctResidues ct) (by simp [ctLenB, ctResidues, polyResidues])).2
+      (ctResidues ct) (by simp [ctLen, ctResidues, polyResidues])).2
       (by simp [leveledKeysResidues]) hk.1 hk.2
   · have htop' := htop hq
     rw [ckksEvalModResidues, ckksEvalMod_def,
@@ -508,11 +498,11 @@ private theorem bootstrapFromRaised_q1 {m b s r ℓ_out top : ℕ} (P : LeveledP
     (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ) (ct_r : List ℕ × List ℕ) :
     ckksBootstrapFromRaisedResidues (2 ^ m) b s r ℓ_out (bootstrapKeysResidues P keys top)
         (bootstrapDiagsResidues diags) (chebBSGSLeafCoeffs P b s (ℓ_out + r) c) ct_r =
-      ctZB (2 ^ m) := by
+      ctZ (2 ^ m) := by
   have hk := keys_q1 (top := top) P keys.rlk hq
-  have hev (ct : List ℕ × List ℕ) (h : ctLenB (2 ^ m) ct) :
+  have hev (ct : List ℕ × List ℕ) (h : ctLen (2 ^ m) ct) :
       ckksEvalModResidues (2 ^ m) b s r ℓ_out (leveledKeysResidues P keys.rlk top)
-        (chebBSGSLeafCoeffs P b s (ℓ_out + r) c) ct = ctZB (2 ^ m) :=
+        (chebBSGSLeafCoeffs P b s (ℓ_out + r) c) ct = ctZ (2 ^ m) :=
     (ckksEvalModResidues_len_q1 (2 ^ m) b s r ℓ_out (leveledKeysResidues P keys.rlk top)
       (chebBSGSLeafCoeffs P b s (ℓ_out + r) c) ct h).2 (by simp [leveledKeysResidues]) hk.1 hk.2
   rw [ckksBootstrapFromRaisedResidues]
@@ -644,12 +634,12 @@ theorem ckksBootstrapDecryptResidues_eq {m b s r ℓ_out q₀ top : ℕ} (P : Le
         intResidues_castPoly (q := P.q ℓ_out) (fun _ => P.q_pos _) s_key]
       by_cases hqTop : P.q (ℓ_out + r + b + s + 1) = 1
       · have hq1 : ctResidues (modRaise q₀ (P.q (ℓ_out + r + b + s + 1))
-            (encrypt (castPoly s_key) a msg e)) = ctZB (2 ^ m) := ctResidues_q1 P hqTop _
+            (encrypt (castPoly s_key) a msg e)) = ctZ (2 ^ m) := ctResidues_q1 P hqTop _
         rw [ckksBootstrapResidues, ckksBootstrap_eq_fromRaised,
           show (bootstrapKeysResidues P keys top).leveled.qs.getD (ℓ_out + r + b + s + 1) 0 = 1
             from (leveledKeys_qs_getD P keys.rlk htop').trans hqTop]
         dsimp only
-        rw [show ∀ l, modRaiseResidues (2 ^ m) q₀ 1 l = ctZB (2 ^ m) from fun _ =>
+        rw [show ∀ l, modRaiseResidues (2 ^ m) q₀ 1 l = ctZ (2 ^ m) from fun _ =>
             Prod.ext (by simp [modRaiseResidues, padResidues, Function.comp_def])
               (by simp [modRaiseResidues, padResidues, Function.comp_def]),
           ← hq1, ckksBootstrapFromRaisedResidues_eq P keys htop diags c _]
@@ -730,19 +720,10 @@ theorem decode_ckksBootstrapDecryptResidues_eq_decrypt {m b s r ℓ_out q₀ top
     · subst hΔ
       funext j
       simp [decrypt_apply, decode_apply]
-    · have hpoly : (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) =>
-          (ckksBootstrapDecryptResidues (2 ^ m) b s r ℓ_out q₀ (bootstrapKeysResidues P keys top)
-            (bootstrapDiagsResidues diags) (chebBSGSLeafCoeffs P b s (ℓ_out + r) c)
-            (List.ofFn s_key.coeffs) (polyResidues a.coeffs) (List.ofFn msg.coeffs)
-            (List.ofFn e.coeffs)).getD i.val 0) =
-          centerLiftPoly ((ckksBootstrap P keys diags c
-            (encrypt (castPoly s_key) a msg e)).phase (castPoly (q := P.q ℓ_out) s_key)) := by
-        rw [ckksBootstrapDecryptResidues_eq P keys (fun _ => hq₀ hm hΔ) (fun _ => htop hm hΔ)
-          diags c s_key a msg e]
-        ext i
-        simp [List.getD_eq_getElem?_getD, i.isLt]
-      rw [hpoly]
-      exact funext fun j => (decrypt_apply _ _ _ _ j).symm
+    · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) Δ (castPoly (q := P.q ℓ_out) s_key)
+        (ckksBootstrap P keys diags c (encrypt (castPoly s_key) a msg e)) _
+        (ckksBootstrapDecryptResidues_eq P keys (fun _ => hq₀ hm hΔ) (fun _ => htop hm hΔ)
+          diags c s_key a msg e)
 
 /-- End-to-end approximate decryption error bound chaining `ckksBootstrapDecryptResidues` directly
 to `CKKS.decrypt_ckksBootstrap_error_le` (existence of `j : Fin (2 ^ m / 2)` forces `1 ≤ m`). -/

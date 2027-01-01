@@ -41,9 +41,11 @@ representation algebra; it supplies neither a new encryption algorithm nor a sec
   positive moduli and exact integer negacyclic products for all dimensions.
 * `addResidues_polyResidues`, `addResidues_replicate_zero`, `foldl_addResidues_replicate_zero`,
   `scaleResidues_polyResidues`,
-  `padResidues_eq_polyResidues`, `length_foldl_addResidues`, `addResidues_bounds`,
+  `padResidues_eq_polyResidues`, `padResidues_eq_self`, `polyResidues_decodePolyResidues_eq_self`,
+  `length_foldl_addResidues`, `addResidues_bounds`,
   `negacyclicInnerResidues_bounds`,
-  `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`: the
+  `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`,
+  `valMinAbsResidue_zero`: the
   list and centered-residue operations match algebraic operations and preserve lengths.
 * `negacyclicMulResidues_zero_of_or`, `padResidues_eq_replicate_zero`,
   `subResidues_replicate_zero`, `subResidues_polyResidues_replicate_zero`,
@@ -173,6 +175,12 @@ theorem valMinAbsResidue_eq (m r : ℕ) :
     simp only [valMinAbsResidue, Nat.succ_ne_zero, ↓reduceIte, Int.cast_natCast,
       ZMod.valMinAbs_def_pos, ZMod.val_natCast]
 
+/-- Centered representative of `0` is `0` for every modulus `m` (including `m = 0`). -/
+theorem valMinAbsResidue_zero (m : ℕ) : valMinAbsResidue m 0 = 0 := by
+  cases m with
+  | zero => rfl
+  | succ m => simp [valMinAbsResidue]
+
 /-- `valMinAbsResidue` computes `z.valMinAbs` from the canonical residue `z.val` when `q ≠ 0`. -/
 theorem valMinAbsResidue_val {q : ℕ} [NeZero q] (z : ZMod q) :
     valMinAbsResidue q z.val = z.valMinAbs := by
@@ -292,6 +300,22 @@ theorem padResidues_eq_polyResidues {d q : ℕ} (l : List ℕ) :
     padResidues d q l = polyResidues (decodePolyResidues d q l).coeffs :=
   List.ext_getElem (by simp [padResidues, polyResidues]) fun i _ _ => by
     simp [padResidues, polyResidues, decodePolyResidues, ZMod.val_natCast]
+
+/-- A length-`d` list whose entries are already reduced modulo `q` is fixed by `padResidues`. -/
+theorem padResidues_eq_self {d q : ℕ} {l : List ℕ} (hl : l.length = d)
+    (hb : ∀ r ∈ l, r % q = r) : padResidues d q l = l := by
+  refine List.ext_getElem (by simp [padResidues, hl]) fun i hi _ => ?_
+  have hlt : i < l.length := by simpa [padResidues, hl] using hi
+  simp only [padResidues, List.getElem_map, List.getElem_range]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
+  exact hb _ (List.getElem_mem hlt)
+
+/-- Canonical residues of `decodePolyResidues d q l` recover `l` when `l.length = d` and every
+entry of `l` is already reduced modulo `q` (including `q = 0`). -/
+theorem polyResidues_decodePolyResidues_eq_self {d q : ℕ} {l : List ℕ} (hl : l.length = d)
+    (hb : ∀ r ∈ l, r % q = r) :
+    polyResidues (decodePolyResidues d q l).coeffs = l :=
+  (padResidues_eq_polyResidues l).symm.trans (padResidues_eq_self hl hb)
 
 /-- `negacyclicMulResidues d q a b` returns `List.replicate d 0` whenever every entry of `a` or
 every entry of `b` is `0`. -/

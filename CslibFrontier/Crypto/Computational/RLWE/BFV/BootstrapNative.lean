@@ -515,9 +515,7 @@ private theorem foldl_ctScalarMul_zero_q (d Q T : ℕ)
         (List.replicate d 0, List.replicate d 0) := by
       rcases hx0 with rfl | hx0
       · simp [ctScalarMulResidues, hmap0 x.2.1 hl1, hmap0 x.2.2 hl2]
-      · have hmul0 : valMinAbsResidue T x.1 = 0 := by
-          rw [hx0]
-          by_cases hT0 : T = 0 <;> simp [valMinAbsResidue, hT0]
+      · have hmul0 : valMinAbsResidue T x.1 = 0 := hx0 ▸ valMinAbsResidue_zero T
         simp [ctScalarMulResidues, hmul0, hmap0 x.2.1 hl1, hmap0 x.2.2 hl2]
     simp only [List.foldl_cons, hsmul, ctAddResidues, addResidues_replicate_zero]
     exact ih fun y hy => hl y (List.mem_cons_of_mem _ hy)

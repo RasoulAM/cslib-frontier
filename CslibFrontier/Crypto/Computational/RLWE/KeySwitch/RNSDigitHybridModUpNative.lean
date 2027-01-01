@@ -602,8 +602,6 @@ private theorem rnsModDownFromAuxResidues_zero {k k_aux d : ℕ}
         (rnsPolyResidues (d := d) B_aux (fun _ => 0)) =
       rnsPolyResidues (d := d) B (rnsModDownFromAux B B_aux t (fun _ => 0) (fun _ => 0)) := by
   have : NeZero B_aux.Q := ⟨B_aux.Q_ne_zero⟩
-  have hδ0 : valMinAbsResidue B_aux.Q 0 = 0 := by
-    simpa only [ZMod.val_zero, ZMod.valMinAbs_zero] using valMinAbsResidue_val (0 : ZMod B_aux.Q)
   have h0 : (rnsPolyEquiv B_aux d).symm (fun _ => 0) = 0 := map_zero _
   rw [rnsModDownFromAuxResidues, rnsPolyResidues, rnsPolyResidues,
     rnsDecodePoly_eq B_aux (fun _ => 0), List.prod_ofFn, ← RNSBasis.Q]
@@ -614,8 +612,8 @@ private theorem rnsModDownFromAuxResidues_zero {k k_aux d : ℕ}
   refine congrArg List.ofFn (funext fun i => ?_)
   simp only [Function.comp_apply, List.zip_replicate, Nat.min_self, List.map_replicate,
     Nat.zero_mod, Nat.sub_zero,
-    Nat.mod_self, Nat.zero_mul, hδ0, mul_zero, add_zero, Nat.cast_zero, Int.zero_emod,
-    Int.toNat_zero]
+    Nat.mod_self, Nat.zero_mul, valMinAbsResidue_zero, mul_zero, add_zero, Nat.cast_zero,
+    Int.zero_emod, Int.toNat_zero]
   exact polyResidues_zero.symm
 
 /-- `rnsBlockHybridModUpKeySwitchWithResidues` agrees with `rnsBlockHybridModUpKeySwitchWith` on

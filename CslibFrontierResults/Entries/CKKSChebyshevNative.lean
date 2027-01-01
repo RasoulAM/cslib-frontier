@@ -23,10 +23,6 @@ register_result "ckks-chebyshev-native-equiv" where
   original := true
   sources := []
   theorems := [
-    ckksScalarResidues_eq,
-    ckksLinCombRescaleResidues_eq,
-    ckksDropLevelResidues_eq,
-    ckksDropLevelsResidues_eq,
     ckksChebBSGSResidues_eq,
     ckksChebBSGSDecryptResidues_eq,
     decode_ckksChebBSGSDecryptResidues_eq_decrypt,
@@ -35,18 +31,17 @@ register_result "ckks-chebyshev-native-equiv" where
   review := .recorded
   scope := "Original library formulation (original := true, sources := [], no claim of historical \
     novelty, background references cited in the defining module are context only). Realizes \
-    ckksScalar, ckksLinCombRescale, ckksDropLevel, ckksDropLevels, ckksChebBSGS, and the \
-    encrypt-evaluate-decrypt pipeline from \
+    ckksChebBSGS and the encrypt-evaluate-decrypt pipeline from \
     CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean in \
-    CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative.lean (eleven accompanying stage \
-    theorems, six *_eq in \
+    CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative.lean (the four shared leveled \
+    primitive equivalences are registered in CslibFrontierResults.Entries.CKKSLeveledNative, and \
+    eleven accompanying stage theorems, six *_eq in \
     CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative/Core.lean re-exported by \
     ChebyshevNative.lean and five PPT, for ckksChebDouble, ckksChebBabyStep, \
     ckksChebBabyTableResidues, ckksChebGiantChainResidues, ckksChebCombineStep, and \
     ckksChebBSGSRec_fold_eq remain public in that module). All \
     exactness theorems quantify over P : LeveledParams m (supplying P.q_pos at every level), plus \
-    level-table bounds guarded on non-trivial output modulus/size: P.q ℓ ≠ 1 → ℓ + r ≤ top when \
-    r ≠ 0 (ckksDropLevelsResidues_eq), P.q ℓ ≠ 1 → ℓ + b + s + 1 ≤ top \
+    level-table bounds guarded on non-trivial output modulus/size: P.q ℓ ≠ 1 → ℓ + b + s + 1 ≤ top \
     (ckksChebBSGSResidues_eq, ckksChebBSGSDecryptResidues_eq), m ≠ 0 → P.q ℓ ≠ 1 → \
     ℓ + b + s + 1 ≤ top (decode_ckksChebBSGSDecryptResidues_eq_decrypt), and ℓ + b + s + 1 ≤ top \
     (decode_ckksChebBSGSDecryptResidues_error_le). Only the decrypt \
@@ -64,10 +59,6 @@ register_result "ckks-chebyshev-native-polytime" where
   original := true
   sources := []
   theorems := [
-    computableInPolyTime_ckksScalarResidues,
-    computableInPolyTime_ckksLinCombRescaleResidues,
-    computableInPolyTime_ckksDropLevelResidues,
-    computableInPolyTime_ckksDropLevelsResidues,
     computableInPolyTime_ckksChebBSGSResidues,
     computableInPolyTime_ckksChebBSGSDecryptResidues
   ]
@@ -76,9 +67,10 @@ register_result "ckks-chebyshev-native-polytime" where
     historical novelty, background references cited in the defining module are context only). \
     Supplies @[fun_prop] ComputableInPolyTime witnesses in \
     CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative.lean keeping only ring degree d \
-    in encUnary across the six registered headline theorems, and keeping q, q', b, s, k, ℓ, keys, \
-    cs, leafCoeffs, signed secret key s_key, mask a, message m, error e, and ciphertexts in binary \
-    (encNat / encIntBin / encList / encCtResidues / encCKKSLeveledKeysResidues). Inside \
+    in encUnary across the two registered headline theorems (the four shared leveled primitive \
+    witnesses are registered in CslibFrontierResults.Entries.CKKSLeveledNative), and keeping b, \
+    s, ℓ, keys, leafCoeffs, signed secret key s_key, mask a, message m, error e, and ciphertexts \
+    in binary (encNat / encIntBin / encList / encCtResidues / encCKKSLeveledKeysResidues). Inside \
     ckksChebBSGSResidues, the baby-step and giant-step loop caps maxBaby and maxSteps are derived \
     from the lengths of leafCoeffs (which has 2 ^ s blocks of length 2 ^ b, exponential in binary \
     b and s), keeping b, s, and ℓ binary throughout. The uncollected stage helpers \

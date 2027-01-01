@@ -765,26 +765,23 @@ private theorem galoisAutomorphResidues_4_17_one (p : Negacyclic (ZMod 17) (2 ^ 
 
 private theorem eq_polyResidues_4_17 (l : List ℕ) (hl : l.length = 4)
     (hbd : ∀ i : Fin 4, l.getD i.val 0 < 17) :
-    l = polyResidues (Negacyclic.ofCoeffs fun i : Fin (2 ^ 2) =>
-      (l.getD i.val 0 : ZMod 17)).coeffs := by
-  apply List.ext_getElem (by simp [polyResidues, hl]) fun i hi _ => ?_
-  have hi4 : i < 4 := by simpa [hl] using hi
-  simp only [polyResidues, List.getElem_ofFn, List.getD_eq_getElem?_getD,
-    List.getElem?_eq_getElem hi, Option.getD_some]
-  exact (ZMod.val_natCast_of_lt (by
-    simpa only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some] using
-      hbd ⟨i, hi4⟩)).symm
+    l = polyResidues (decodePolyResidues (2 ^ 2) 17 l).coeffs :=
+  (polyResidues_decodePolyResidues_eq_self hl fun r hr => by
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hr
+    exact Nat.mod_eq_of_lt (by simpa [List.getD_eq_getElem?_getD, hi] using hbd ⟨i, hl ▸ hi⟩)).symm
 
 private theorem galoisAutomorphResidues_4_17_one_list (l : List ℕ) (hl : l.length = 4)
     (hbd : ∀ i : Fin 4, l.getD i.val 0 < 17) : galoisAutomorphResidues 4 17 1 l = l := by
-  conv_lhs => rw [eq_polyResidues_4_17 l hl hbd]
-  rw [galoisAutomorphResidues_4_17_one, ← eq_polyResidues_4_17 l hl hbd]
+  have heq := eq_polyResidues_4_17 l hl hbd
+  conv_lhs => rw [heq]
+  rw [galoisAutomorphResidues_4_17_one, ← heq]
 
 private theorem galoisAutomorphResidues_4_17_five_list (l : List ℕ) (hl : l.length = 4)
     (hbd : ∀ i : Fin 4, l.getD i.val 0 < 17) :
     galoisAutomorphResidues 4 17 5 l =
       [l.getD 0 0, (17 - l.getD 1 0) % 17, l.getD 2 0, (17 - l.getD 3 0) % 17] := by
-  conv_lhs => rw [eq_polyResidues_4_17 l hl hbd]
+  have heq := eq_polyResidues_4_17 l hl hbd
+  conv_lhs => rw [heq]
   rw [galoisAutomorphResidues_4_17_five]
   have hneg (i : Fin 4) : (-(l.getD i.val 0 : ZMod 17)).val = (17 - l.getD i.val 0) % 17 := by
     rw [ZMod.neg_val]
@@ -796,7 +793,7 @@ private theorem galoisAutomorphResidues_4_17_five_list (l : List ℕ) (hl : l.le
       rw [ZMod.val_natCast_of_lt (hbd i), Nat.mod_eq_of_lt (by
         have := hbd i
         omega)]
-  simp only [ZMod.val_natCast_of_lt (hbd _), hneg]
+  simp only [decodePolyResidues, Negacyclic.coeffs_ofCoeffs, ZMod.val_natCast_of_lt (hbd _), hneg]
   rfl
 
 -- W1a: non-degenerate `bsgsDiag` (`m = 2, d = 4, q = 17, n₁ = 2, n₂ = 2, b = 3, ℓ = 2`).

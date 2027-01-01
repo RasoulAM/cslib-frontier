@@ -431,13 +431,7 @@ theorem validPKWord_eq_true_iff {d q : ℕ} [NeZero q] (pk : List Bool) :
     set b := ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode pk).2
     refine ⟨⟨decodePolyResidues d q a, decodePolyResidues d q b⟩, ?_⟩
     rw [← ctWord_eq, ← hct]
-    have hbEq : polyResidues (decodePolyResidues d q b).coeffs = b := by
-      refine List.ext_getElem (by simp [polyResidues, hblen]) fun i hi _ => ?_
-      have hi' : i < b.length := by simpa [polyResidues, hblen] using hi
-      have hlt : b[i]'hi' < q := hblt _ (List.getElem_mem hi')
-      simp [polyResidues, decodePolyResidues, List.getD_eq_getElem?_getD, hi', ZMod.val_natCast,
-        Nat.mod_eq_of_lt hlt]
-    rw [hbEq]
+    rw [polyResidues_decodePolyResidues_eq_self hblen fun r hr => Nat.mod_eq_of_lt (hblt r hr)]
     simp only [ctWord, encodeRLWEBatchResidues, List.map_cons, List.map_nil,
       rotMatrixResidues_polyResidues_decode]
   · rintro ⟨ct, rfl⟩

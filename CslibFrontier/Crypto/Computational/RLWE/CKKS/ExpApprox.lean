@@ -7,7 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.LeveledOps
 public import CslibFrontier.Init
 
 import Mathlib.Tactic.FinCases
@@ -21,7 +21,7 @@ import Mathlib.Tactic.Ring
 
 Analyzes the approximation `expApprox r x = (1 + x / 2 ^ r) ^ (2 ^ r)` of `Real.exp x` and evaluates
 it homomorphically in leveled CKKS using `ckksLinCombRescale` and `ckksScalar` (from
-`CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev`) followed by `r` materialized squarings
+`CslibFrontier.Crypto.Computational.RLWE.CKKS.LeveledOps`) followed by `r` materialized squarings
 (background: [CheonKimKimSong2017]):
 
 1. **Real analysis** (`expApprox`, `expApprox_nonneg`, `expApprox_pos`, `exp_sub_expApprox_bounds`):
