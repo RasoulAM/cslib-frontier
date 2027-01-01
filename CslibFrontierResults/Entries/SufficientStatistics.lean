@@ -8,8 +8,10 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
+import CslibFrontier.Probability.BitString.ProbabilityLimit
 import CslibFrontier.Probability.SufficientStatistic
 import CslibFrontier.Probability.SufficientStatistic.Information
+import CslibFrontier.Probability.SufficientStatistic.Prior
 import CslibFrontier.Probability.SufficientStatistic.RandomAxis
 import CslibFrontier.Probability.SufficientStatistic.Sample
 import CslibFrontier.Probability.SufficientStatistic.Testing
@@ -96,3 +98,26 @@ register_result "sufficiency-all-priors" where
   scope := "All priors under common s-finite domination of statistic laws. The example \
     refutes the unrestricted converse from information equality. At a fixed prior, testing \
     every binary question characterizes reverse independence without domination."
+
+register_result "prior-dependent-reversals" where
+  title := "Reverse conditional independence for every prior without sufficiency"
+  topic := "probability"
+  original := true
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 3.9(b) to (a), counterexample",
+      locator := "CUP prepublication 2024-08-16, pp. 53–54 (PDF pp. 78–79)" },
+    { paper := Kriz2011, theorem := "Definition 2 and nonexistence of Borel SPLIFs",
+      locator := "WDS 2011, Part I, pp. 44–45" }
+  ]
+  theorems := [
+    Cslib.Probability.exists_condIndepFun_not_sufficient
+  ]
+  corollaries := [
+    Cslib.BitString.exists_probabilityLimit_ne
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    af64d0d3aed7e78aa508b87ebc9e7fa31d7b9a81 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25720#independent-source-check)."
+  scope := "One Borel experiment with a deterministic statistic. Every prior admits a decoder. \
+    No common randomized reverse exists. Continuous simulations defeat each Borel decoder."
