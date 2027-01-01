@@ -12,11 +12,11 @@ public import CslibFrontier.Crypto.Models.AIROM.SaltedGGM.Defs
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Crypto.Models.AIROM.SaltedGGM.Hybrids
 import CslibFrontier.Crypto.Models.AIROM.SaltedGGM.PlantLatch
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.CeilSqrtBalance
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
-import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
@@ -280,29 +280,6 @@ private theorem airom_saltedGgm_eq_zero_of_mul_zero {Salt Seed State : Type}
     simpa [evalAgainstOracle] using hzR
   simp_rw [heq, sub_self, abs_zero]
 
-private theorem balance_ceil_sqrt {aC bC : ℝ} (ha : 0 < aC) (hb : 0 < bC) :
-    let P : ℕ := ⌈Real.sqrt (bC / aC)⌉₊
-    1 ≤ P ∧ aC * (P : ℝ) + bC / (P : ℝ) ≤ 2 * Real.sqrt (aC * bC) + aC := by
-  intro P
-  set x : ℝ := Real.sqrt (bC / aC)
-  have hx_pos : 0 < x := Real.sqrt_pos.mpr (div_pos hb ha)
-  have hx_le : x ≤ (P : ℝ) := Nat.le_ceil x
-  have hP_le : (P : ℝ) ≤ x + 1 := (Nat.ceil_lt_add_one hx_pos.le).le
-  refine ⟨Nat.one_le_iff_ne_zero.mpr (Nat.ceil_pos.mpr hx_pos).ne', ?_⟩
-  have h1 : aC * (P : ℝ) ≤ Real.sqrt (aC * bC) + aC := by
-    have heq : aC * x = Real.sqrt (aC * bC) := calc
-      aC * x = Real.sqrt (aC ^ 2) * Real.sqrt (bC / aC) := by rw [Real.sqrt_sq ha.le]
-      _ = Real.sqrt (aC ^ 2 * (bC / aC)) := (Real.sqrt_mul (sq_nonneg aC) _).symm
-      _ = Real.sqrt (aC * bC) := by congr 1; field_simp [ha.ne']
-    nlinarith
-  have h2 : bC / (P : ℝ) ≤ Real.sqrt (aC * bC) := by
-    have heq : bC / x = Real.sqrt (aC * bC) := calc
-      bC / x = Real.sqrt (bC ^ 2) / Real.sqrt (bC / aC) := by rw [Real.sqrt_sq hb.le]
-      _ = Real.sqrt (bC ^ 2 / (bC / aC)) := (Real.sqrt_div (sq_nonneg bC) _).symm
-      _ = Real.sqrt (aC * bC) := by congr 1; field_simp [ha.ne', hb.ne']
-    exact (div_le_div_of_nonneg_left hb.le hx_pos hx_le).trans_eq heq
-  linarith
-
 /-- **AI-ROM Salted GGM Multi-Leaf PRF Bound (balanced square-root form).** Optimizes `P` over
 `Nat` to balance the bit-fixing term and the presampling term, handling `d = 0`, `q = 0`, and
 `T = 0` unconditionally for all `slack > 0`. -/
@@ -332,7 +309,7 @@ public theorem airom_saltedGgm_sqrt_le {Salt Seed State : Type}
     have haC_pos : 0 < aC := div_pos hqd_pos hN_pos
     have hbC_pos : 0 < bC := mul_pos (mul_pos (mul_pos two_pos (Real.log_pos (by norm_num)))
       (by positivity)) hTexp_pos
-    obtain ⟨hP, hbal⟩ := balance_ceil_sqrt haC_pos hbC_pos
+    obtain ⟨hP, hbal⟩ := Cslib.ForMathlib.Real.balance_ceil_sqrt haC_pos hbC_pos
     have hb := airom_saltedGgm_le (q := q) A hA hP hslack
     have hprod : aC * bC =
         2 * Real.log 2 * ((S : ℝ) + slack) * (((q + 1) * T + q * d : ℕ) : ℝ) *
