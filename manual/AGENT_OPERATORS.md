@@ -54,6 +54,11 @@ For an investigation, ask for a decision you can use:
 > complete existing client, identify the main difficulty, and propose a bounded next step. State
 > which conclusions come from source inspection and which were checked by running Lean.
 
+For a pattern across PRs or modules, try the [shared investigation skill](workflows/contributing.md#investigate-a-pattern-across-contributions).
+
+> Use `$frontier-investigate` to find out where early contributions wait after review.
+> Check a case that challenges your explanation and keep the case notes private.
+
 For a long-proof refactoring pass ([targeting long proofs](../policy/workflow.md#targeting-long-proofs)):
 
 > Run a read-only triage pass over 10–20 candidate proofs from
