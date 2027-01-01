@@ -25,7 +25,10 @@ For uniform rank two it gives the distinct-label quartet inequality in Lemma 4.3
 [FourPoint.lean](../../CslibFrontier/Foundations/Combinatorics/SimpleGraph/MetricGraph/FourPoint.lean) proves necessity for finite trees with positive real edge lengths, including interior points and repeated labels.
 The separation formula for two attachments is a library consequence of the median coordinates.
 The book permits zero edge lengths on p. 172.
-Zero-edge contraction and the converse remain open.
+[RemovablePair.lean](../../CslibFrontier/Algorithms/Lean/TreeReconstruction/RemovablePair.lean) implements the maximizing triple search in the induction step on p. 173 for rational tables.
+It recovers both nonnegative limb lengths and the off-diagonal entries of the deleted row.
+An additional bound for every pair of remaining outside labels avoids identifying an arbitrary three-point limb with the length of the first edge of a realizing tree.
+Zero-edge contraction and the full converse remain open.
 
 [Assignment/Valuation.lean](../../CslibFrontier/Algorithms/Lean/Assignment/Valuation.lean) combines the Hungarian certificate for §1.2 with integral transport exchange and the §4.4 characterization.
 For a complete integer matrix it evaluates maximal minors and proves the resulting costs satisfy the tropical Plücker relations.
