@@ -10,8 +10,7 @@ module
 public import CslibFrontier.Init
 public import Cslib.Foundations.Data.Nat.Factorial
 public import Mathlib.Data.Nat.Choose.Basic
-import Mathlib.Analysis.SpecialFunctions.Exponential
-import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.Analysis.Complex.Exponential
 
 /-!
 # Factorial estimates
@@ -30,7 +29,7 @@ public section
 
 namespace Nat
 
-/-- Elementary factorial estimate: `n ^ n ≤ 3 ^ n * n!`, from `n ^ n / n! ≤ exp n` and `e < 3`. -/
+/-- Elementary factorial estimate: `n ^ n ≤ 3 ^ n * n!`, from `n ^ n / n! ≤ exp n` and `e ≤ 3`. -/
 theorem pow_self_le_three_pow_mul_factorial (n : ℕ) :
     n ^ n ≤ 3 ^ n * n.factorial := by
   have h := Real.pow_div_factorial_le_exp (x := (n : ℝ)) (by positivity) n
@@ -38,7 +37,9 @@ theorem pow_self_le_three_pow_mul_factorial (n : ℕ) :
     calc
       Real.exp (n : ℝ) = Real.exp 1 ^ n := by
         rw [← Real.exp_natCast_mul, mul_one]
-      _ ≤ _ := pow_le_pow_left₀ (Real.exp_pos 1).le Real.exp_one_lt_three.le n
+      _ ≤ (3 : ℝ) ^ n := by
+        apply pow_le_pow_left₀ (Real.exp_pos 1).le
+        exact (Real.exp_le_two_add_div_two_sub zero_le_one one_lt_two).trans (by norm_num)
   have hf : (0 : ℝ) < n.factorial := by exact_mod_cast Nat.factorial_pos n
   have hn := (div_le_iff₀ hf).mp (h.trans he)
   exact_mod_cast hn
@@ -52,18 +53,10 @@ theorem choose_mul_pow_le_three_mul_pow (m k : ℕ) : m.choose k * k ^ k ≤ (3 
 
 /-- Elementary lower bound on factorials: `(n / 2) ^ (n / 2) ≤ n!`. -/
 theorem half_pow_half_le_factorial (n : ℕ) : (n / 2) ^ (n / 2) ≤ n.factorial := by
-  have htail (a m : ℕ) : a.factorial * a ^ m ≤ (a + m).factorial := by
-    induction m with
-    | zero => simp
-    | succ m ih =>
-      calc a.factorial * a ^ (m + 1) = a.factorial * a ^ m * a := by
-            rw [pow_succ, Nat.mul_assoc]
-        _ ≤ (a + m).factorial * (a + m + 1) := Nat.mul_le_mul ih (by omega)
-        _ = (a + (m + 1)).factorial := by
-            rw [← Nat.add_assoc, Nat.factorial_succ, Nat.mul_comm]
-  have hhalf : (n / 2) ^ (n / 2) ≤ (n / 2 + n / 2).factorial :=
-    (Nat.le_mul_of_pos_left _ (Nat.factorial_pos _)).trans (htail (n / 2) (n / 2))
-  exact hhalf.trans (Nat.factorial_le (by omega))
+  have h := Nat.factorial_mul_pow_sub_le_factorial (Nat.le_add_right (n / 2) (n / 2))
+  rw [Nat.add_sub_cancel_left] at h
+  exact (Nat.le_mul_of_pos_left _ (Nat.factorial_pos _)).trans
+    (h.trans (Nat.factorial_le (by omega)))
 
 /-- Factorial-power comparison: `a! * a ^ b ≤ b! * a ^ a` for all `a b : ℕ`.
 When `a ≤ b`, this rearranges `Nat.factorial_mul_pow_sub_le_factorial`; when `b ≤ a`,
@@ -75,20 +68,9 @@ theorem factorial_mul_pow_le (a b : ℕ) : a.factorial * a ^ b ≤ b.factorial *
         = a.factorial * a ^ (b - a) * a ^ a := by
             rw [Nat.mul_assoc, ← Nat.pow_add, Nat.sub_add_cancel hle]
       _ ≤ b.factorial * a ^ a := Nat.mul_le_mul_right _ hsub
-  · have hstep : ∀ d : ℕ, (b + d ≤ a) → (b + d).factorial ≤ b.factorial * a ^ d := fun d => by
-      induction d with
-      | zero => intro _; simp
-      | succ d ih =>
-        intro hd
-        calc (b + (d + 1)).factorial
-            = (b + d + 1) * (b + d).factorial := by
-                rw [← Nat.add_assoc, Nat.factorial_succ]
-          _ ≤ a * (b.factorial * a ^ d) := Nat.mul_le_mul (by omega) (ih (by omega))
-          _ = b.factorial * a ^ (d + 1) := by
-                rw [pow_succ, Nat.mul_left_comm, Nat.mul_comm a]
-    have hfac : a.factorial ≤ b.factorial * a ^ (a - b) := by
-      have h := hstep (a - b) (by omega)
-      rwa [Nat.add_sub_of_le hle] at h
+  · have hfac : a.factorial ≤ b.factorial * a ^ (a - b) := by
+      rw [← Nat.factorial_mul_descFactorial (Nat.sub_le a b), show a - (a - b) = b by omega]
+      exact Nat.mul_le_mul_left _ (Nat.descFactorial_le_pow _ _)
     calc a.factorial * a ^ b
         ≤ (b.factorial * a ^ (a - b)) * a ^ b := Nat.mul_le_mul_right _ hfac
       _ = b.factorial * a ^ a := by
