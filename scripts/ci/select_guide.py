@@ -393,12 +393,17 @@ def guide_import_closure(root: Path) -> set[str]:
     guide_files.sort()
     if not guide_files:
         raise AmbiguousHeader("no Lean files under guide/")
+    return library_import_closure(root, guide_files)
+
+
+def library_import_closure(root: Path, sources: list[Path]) -> set[str]:
+    """Collect transitive CslibFrontier imports of standalone clients such as the guide."""
     closure: set[str] = set()
     queue: deque[str] = deque()
-    for gf in guide_files:
-        for mod in parse_header_imports(gf):
+    for source in sources:
+        for mod in parse_header_imports(source):
             if mod.split(".", 1)[0] in ("CslibFrontierResults", "CslibFrontierTests"):
-                raise AmbiguousHeader(f"guide imports non-library module: {mod}")
+                raise AmbiguousHeader(f"{source} imports non-library module: {mod}")
             if mod == "CslibFrontier" or mod.startswith("CslibFrontier."):
                 if mod not in closure:
                     closure.add(mod)
@@ -410,7 +415,7 @@ def guide_import_closure(root: Path) -> set[str]:
         mod = queue.popleft()
         if mod == "CslibFrontier":
             # Importing the root aggregate drags in the entire library.
-            raise AmbiguousHeader("guide transitively imports the root aggregate CslibFrontier")
+            raise AmbiguousHeader("client transitively imports the root aggregate CslibFrontier")
         rel = Path(*mod.split(".")).with_suffix(".lean")
         target = root / rel
         if not target.is_file() or target.is_symlink():

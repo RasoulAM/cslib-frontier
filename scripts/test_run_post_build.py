@@ -39,6 +39,7 @@ class SelectChecksTests(unittest.TestCase):
             "Changed-file lints",
             "Dead code (changed files)",
             "Projection chain ratchet (changed modules)",
+            "Crypto vector runners",
             "checkInitImports",
             "check_axioms",
         ]
@@ -76,6 +77,55 @@ class SelectChecksTests(unittest.TestCase):
         ]
         self.assertEqual(dispatch, expected_dispatch)
         self.assertEqual(unknown, expected_dispatch)
+
+    def test_crypto_runners_follow_imports_and_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib = root / "CslibFrontier"
+            lib.mkdir()
+            (lib / "A.lean").write_text("public import CslibFrontier.B\n", encoding="utf-8")
+            (lib / "B.lean").touch()
+            clients = root / "scripts/crypto_vectors"
+            clients.mkdir(parents=True)
+            client = clients / "Client.lean"
+            client.write_text("import CslibFrontier.A\n", encoding="utf-8")
+
+            def selected(*paths: str) -> bool:
+                return any(c.name == "Crypto vector runners" for c, _ in runner.select_checks(
+                    "pull_request", "HEAD", root=root, changed_files=paths))
+
+            with patch.object(runner, "force_full_ci", return_value=False):
+                self.assertFalse(selected("CslibFrontier/Unrelated.lean"))
+                self.assertTrue(selected("CslibFrontier/B.lean"))
+                self.assertTrue(selected("scripts/crypto_vectors/Client.lean"))
+                self.assertTrue(selected("lean-toolchain"))
+                (lib / "B.lean").unlink()
+                self.assertTrue(selected("CslibFrontier/Unrelated.lean"))
+
+    def test_crypto_runners_compile_individually_and_propagate_failure(self) -> None:
+        command = next(c.command for c in runner.CHECKS if c.name == "Crypto vector runners")
+        self.assertEqual(command[:2], ("lake", "env"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clients = root / "scripts/crypto_vectors"
+            clients.mkdir(parents=True)
+            for name in ("One.lean", "Two.lean"):
+                (clients / name).touch()
+            lean = root / "lean"
+            lean.write_text(
+                '#!/bin/sh\n[ "$#" = 1 ] && [ -f "$1" ] || exit 2\n'
+                'echo "$1" >> visited\n[ "$1" != "$FAIL" ]\n',
+                encoding="utf-8",
+            )
+            lean.chmod(0o755)
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", FAIL="")
+            subprocess.run(command[2:], cwd=root, env=env, check=True, capture_output=True)
+            self.assertEqual((root / "visited").read_text().splitlines(), [
+                "scripts/crypto_vectors/One.lean", "scripts/crypto_vectors/Two.lean",
+            ])
+            env["FAIL"] = "scripts/crypto_vectors/One.lean"
+            result = subprocess.run(command[2:], cwd=root, env=env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
 
     def test_base_substitution_and_fail_closed_when_missing(self) -> None:
         selected = dict(

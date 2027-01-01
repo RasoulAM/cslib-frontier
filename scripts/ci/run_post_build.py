@@ -21,6 +21,9 @@ post-build audits against the compiled `.olean`/`.ilean` outputs. This orchestra
 
 Usage: python3 -B scripts/ci/run_post_build.py [--base REF] [--event EVENT]
            [--workers N] [--lean-workers N] [--memory-budget-gib N] [--no-build-check]
+Check only the crypto clients after building their imports, without fetching test data:
+    lake env bash -ec 'for src in scripts/crypto_vectors/*.lean; do lean "$src"; done'
+
 Exit status: 0 when every selected check succeeds, 1 otherwise.
 """
 
@@ -51,6 +54,7 @@ import check_reduction_witnesses as crw  # noqa: E402
 import check_security_premises as csp  # noqa: E402
 import lean_outputs as lo  # noqa: E402
 import lean_source  # noqa: E402
+from ci.select_guide import AmbiguousHeader, library_import_closure  # noqa: E402
 
 KNOWN_EVENTS = frozenset({"pull_request", "merge_group", "push", "workflow_dispatch", "local"})
 ALL_EVENTS = KNOWN_EVENTS
@@ -244,6 +248,20 @@ CHECKS: tuple[Check, ...] = (
         memory_weight_gib=1,
         est_seconds=16,
         uses_lake_exe=True,
+    ),
+    # Nightly executes these entry points with external data. Type-check each in a
+    # separate Lean process here (they each define main), reusing the built library.
+    Check(
+        name="Crypto vector runners",
+        command=(
+            "lake", "env", "bash", "-ec",
+            'for src in scripts/crypto_vectors/*.lean; do echo "Checking $src"; lean "$src"; done',
+        ),
+        events=PR_AND_LOCAL,
+        memory_weight_gib=3,
+        est_seconds=70,
+        lean_heavy=True,
+        build_targets=("CslibFrontier",),
     ),
     Check(
         name="checkInitImports",
@@ -457,6 +475,23 @@ def changed_axiom_modules(changed_files: Sequence[str], root: Path = ROOT) -> tu
     return tuple(sorted(modules))
 
 
+def needs_crypto_runners(changed: Sequence[str] | None, root: Path) -> bool:
+    """Skip only a known library diff disjoint from the standalone runners' imports."""
+    if changed is None or force_full_ci():
+        return True
+    if any(not p.startswith(("CslibFrontier/", "CslibFrontierTests/", "CslibFrontierResults/"))
+           or not p.endswith(".lean") for p in changed):
+        return True
+    sources = sorted((root / "scripts/crypto_vectors").glob("*.lean"))
+    if not sources:
+        return True
+    try:
+        imports = library_import_closure(root, sources)
+    except (AmbiguousHeader, OSError, UnicodeError):
+        return True
+    return any(p.removesuffix(".lean").replace("/", ".") in imports for p in changed)
+
+
 def select_checks(
     event: str | None,
     base: str | None,
@@ -476,6 +511,8 @@ def select_checks(
     selected: list[tuple[Check, tuple[str, ...]]] = []
     for check in checks:
         if mode not in check.events:
+            continue
+        if check.name == "Crypto vector runners" and not needs_crypto_runners(changed_files, root):
             continue
         if skip_axioms and check.name == "check_axioms":
             continue
@@ -1110,6 +1147,7 @@ def main(argv: list[str] | None = None) -> int:
     axiom_modules: tuple[str, ...] | None = None
     security_scope_modules: tuple[str, ...] | None = None
     skip_check_axioms = False
+    changed = None
     if mode == "pull_request" and not force_full_ci():
         changed = detect_changed_files(resolved_root, args.base)
         security_scope_modules = security_scope_for_pr(resolved_root, args.base, changed)
@@ -1126,7 +1164,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
     try:
         selected = select_checks(
-            args.event, args.base, root=resolved_root, skip_check_axioms=skip_check_axioms
+            args.event, args.base, changed_files=changed, root=resolved_root,
+            skip_check_axioms=skip_check_axioms,
         )
         workers = args.workers if args.workers is not None else default_workers()
         lean_workers = (
