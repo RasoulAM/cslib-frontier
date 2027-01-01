@@ -1043,16 +1043,29 @@ class CompiledBothFixtureTests(unittest.TestCase):
             "def oldVal (n : Nat) : Nat := (n + 1) * (n + 2) + (n + 3) * (n + 4)\n"
             "theorem old_thm (a b : Nat) (h1 : a ≤ b) (h2 : b ≤ a) : a = b := "
             "Nat.le_antisymm h1 h2\n"
+            "def oldId (n : Nat) := n\n"
         )
         (root / "BothB.lean").write_text(
             "def newVal (m : Nat) : Nat := (m + 1) * (m + 2) + (m + 3) * (m + 4)\n"
             "theorem new_thm (x y : Nat) (h2 : y ≤ x) (h1 : x ≤ y) : x = y := "
             "Nat.le_antisymm h1 h2\n"
+            "def newId (b : Bool) := b\n"
         )
-        for mod in ("BothA", "BothB"):
+        (root / "BothCopy.lean").write_text(
+            "import BothA\n"
+            "abbrev shortAlias := oldVal\n"
+            "private def nested : Nat → Nat := id "
+            "(fun n => (n + 1) * (n + 2) + (n + 3) * (n + 4))\n"
+        )
+        (root / "BothOther.lean").write_text(
+            "module\nimport Std.Data.HashMap.Basic\n"
+            "private theorem unrelated : True := True.intro\n"
+        )
+        for mod in ("BothA", "BothB", "BothCopy", "BothOther"):
             subprocess.run(["lake", "env", "lean", f"--root={root}", "-o",
                             str(cls.build / f"{mod}.olean"), str(root / f"{mod}.lean")],
-                           cwd=p.ROOT, check=True, capture_output=True)
+                           cwd=p.ROOT, env={**os.environ, "LEAN_PATH": str(cls.build)},
+                           check=True, capture_output=True)
         # An unreadable `env`-only `.olean` proves 0-examined early-exit does not read `env` files.
         (cls.build / "UnreadableEnv.olean").write_text("not an olean")
 
@@ -1061,6 +1074,34 @@ class CompiledBothFixtureTests(unittest.TestCase):
         thms_rows = p.run_reader(self.build, "theorems\nenv BothA\nlines BothB *\n", 10, 4)
         both_rows = p.run_reader(self.build, "both\nenv BothA\nlines BothB *\n", 10, 4)
         self.assertEqual(both_rows, defs_rows + thms_rows)
+
+    def test_streamed_candidates_match_loading_every_module(self) -> None:
+        # Requesting a line past EOF keeps the same examined declarations but forces the
+        # unfiltered path. BothOther supplies an external import, but no local match.
+        inputs = ("both\nexternal\nenv MissingA\nenv BothA\nlines BothB *\n"
+                  "env BothOther\nenv BothCopy\nlines MissingB *\n")
+        loaded = "".join(f"lines {s[4:].strip()} 99\n" if s.startswith("env ") else s
+                         for s in inputs.splitlines(keepends=True))
+        rows = p.run_reader(self.build, inputs, 10, 4)
+        self.assertEqual(rows, p.run_reader(self.build, loaded, 10, 4))
+        self.assertEqual([r["b"] for r in rows if "pair" in r], ["oldVal", "nested"])
+        self.assertEqual(rows[-1]["missing"], ["MissingA", "MissingB"])
+        self.assertEqual(rows[-1]["theorems"], 3)
+        self.assertEqual([t["n"] for r in rows for t in r.get("thms", [])],
+                         ["old_thm", "new_thm"])
+        # The private third occurrence must still suppress overly common subterms.
+        common = p.run_reader(self.build, inputs.replace("external\n", ""), 10, 2)
+        self.assertFalse([r for r in common if "pair" in r])
+
+    def test_short_alias_does_not_require_a_large_subterm(self) -> None:
+        rows = p.run_reader(self.build, "lines BothCopy 2\nenv BothOther\nenv BothA\n", 120, 4)
+        self.assertEqual([(r["alias"], r["b"]) for r in rows if "alias" in r],
+                         [("shortAlias", "oldVal")])
+
+    def test_anonymized_subterm_without_constants(self) -> None:
+        # Erasing the binder types leaves no constant that can safely reject either body.
+        rows = p.run_reader(self.build, "env BothA\nlines BothB 3\n", 3, 4)
+        self.assertIn(("newId", "oldId"), [(r["a"], r["b"]) for r in rows if "pair" in r])
 
     def test_lazy_early_exit_skips_env_oleans_and_external_scans(self) -> None:
         zero_defs = p.run_reader(

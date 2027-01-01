@@ -30,6 +30,10 @@ environment is every `def`, `abbrev`, `structure`, `class` and `inductive` of th
 private ones included; instances, structure projections, deprecated declarations and constants
 that Lean generates are left out. The declarations examined through `lines` are its public ones.
 
+For line requests, the reader first indexes the examined declarations. As it reads each other
+module it keeps possible matches and external import roots, releasing the mappings if neither
+survives. The filters only reject impossible matches; the comparisons below still decide equality.
+
 The *body* of a definition is its value, and that of an inductive type is the list of its
 constructors' types, with the type itself replaced by a placeholder. Bodies are anonymized: bound
 and free variables, universe levels, binder names, the types of `fun` and `let` binders and
@@ -347,29 +351,6 @@ def inLines (request : Option (Option (Array (Nat × Nat)))) (range : Option Dec
     rs.any fun (lo, hi) => lo ≤ r.range.endPos.line && r.selectionRange.pos.line ≤ hi
   | _, _ => false
 
-/-- Whether any module in `mods` has at least one examined public definition or inductive. -/
-def hasExaminedDefs (req : Requests) (mods : Array Module) : Bool :=
-  mods.any fun m =>
-    let request := req.lineRequests[m.name]?
-    m.data.constants.any fun c =>
-      let skipped := m.skip.contains c.name || m.skip.contains c.name.getPrefix
-      if isGenerated c.name || skipped then false
-      else match c with
-        | .defnInfo _ | .inductInfo _ =>
-          !isPrivateName c.name && inLines request (m.ranges.find? c.name)
-        | _ => false
-
-/-- Whether any module in `mods` has at least one examined theorem. -/
-def hasExaminedTheorems (req : Requests) (mods : Array Module) : Bool :=
-  mods.any fun m =>
-    let request := req.lineRequests[m.name]?
-    m.data.constants.any fun c =>
-      match c with
-      | .thmInfo _ =>
-        !isGeneratedTheorem c.name && !m.skip.contains c.name &&
-          inLines request (m.ranges.find? c.name)
-      | _ => false
-
 /-- An anonymized subterm of at least `minSize` nodes seen in at least one examined declaration. -/
 private structure SubtermEntry where
   size : Nat
@@ -377,17 +358,17 @@ private structure SubtermEntry where
   examined : Array Nat := #[]
   occurrences : Array Nat := #[]
 
-unsafe def runDefsOn (req : Requests) (mods : Array Module) (missing : Array String)
-    (minSize maxShared : Nat) : IO Unit := do
-  let stdout ← IO.getStdout
+/-- Collect the eligible definitions and inductives before comparing their bodies. -/
+def collectDefs (req : Requests) (mods : Array Module) : Array Decl := Id.run do
   let wanted := req.wanted
   let mut decls : Array Decl := #[]
   for m in mods do
     let request := req.lineRequests[m.name]?
     let mut consts : Std.HashMap Name ConstantInfo := {}
     for c in m.data.constants do
-      consts := consts.insert c.name c
+      if c matches .ctorInfo _ then consts := consts.insert c.name c
     for c in m.data.constants do
+      unless c matches .defnInfo _ | .inductInfo _ do continue
       -- Instances, projections and deprecated declarations, with definitions generated in them.
       let skipped := m.skip.contains c.name || m.skip.contains c.name.getPrefix
       if isGenerated c.name || (skipped && !wanted.contains c.name) then continue
@@ -403,10 +384,45 @@ unsafe def runDefsOn (req : Requests) (mods : Array Module) (missing : Array Str
       let uses := match c with
         | .inductInfo v => v.ctors.foldl (init := {}) fun s n =>
             ((consts[n]?).map (·.type.getUsedConstants) |>.getD #[]).foldl (·.insert ·) s
-        | _ => body.getUsedConstants.foldl (·.insert ·) {}
+        | _ => body.getUsedConstantsAsSet
       decls := decls.push {
         name := c.name, module := m.name, priv, examined, self, body, uses
         line := (range.map (·.selectionRange.pos.line)).getD 0 }
+  return decls
+
+/-- Cheap necessary conditions for a definition to participate in a report. -/
+private structure DefFilter where
+  aliases : NameSet := {}
+  required : Std.HashSet Name := {}
+  acceptAll : Bool := false
+
+private def DefFilter.accepts (f : DefFilter) (d : Decl) : Bool :=
+  f.acceptAll || f.aliases.contains d.name || d.uses.any f.required.contains
+
+/-- Every large common subterm contains a minimal large common subterm. Its constants must
+already occur in the original body, except for the two names introduced by anonymization
+and constructor packing. An empty requirement admits every body. Aliases need no large term. -/
+private unsafe def defFilter (decls : Array Decl) (minSize : Nat) : DefFilter := Id.run do
+  let mut aliases : NameSet := {}
+  let mut required : Std.HashSet Name := {}
+  for d in decls do
+    unless d.examined do continue
+    if let some n := aliasTarget? d.body then aliases := aliases.insert n
+    let (_, big) := bigSubterms minSize d.self d.body
+    for (e, _) in big do
+      if Id.run (e.foldlM (fun found child => pure (found || big.contains child)) false) then
+        continue
+      let names := e.getUsedConstants.filter fun n => n != `_self && n != `_ctors
+      let some first := names[0]? | return { acceptAll := true }
+      -- Any one is necessary; prefer qualified names over common operations such as `Eq`.
+      let key := names.foldl (fun a b => if a.getNumParts < b.getNumParts then b else a) first
+      required := required.insert key
+  return { aliases, required }
+
+unsafe def runDefsOn (candidates : Array Decl) (modCount : Nat) (missing : Array String)
+    (minSize maxShared : Nat) : IO Unit := do
+  let stdout ← IO.getStdout
+  let mut decls := candidates
   -- The distinct large subterms of the examined bodies, indexed by structural `Expr` equality
   -- (not `Expr.hash` alone, which is 32-bit in Lean 4 and suffers birthday collisions across a
   -- large library).
@@ -471,7 +487,7 @@ unsafe def runDefsOn (req : Requests) (mods : Array Module) (missing : Array Str
       ("as", toJson da.size), ("bs", toJson db.size),
       ("c", toJson (consts.map (·.toString)))]
   stdout.putStrLn <| Json.compress <| Json.mkObj [("examined", toJson examinedCount),
-    ("modules", toJson mods.size), ("missing", toJson missing)]
+    ("modules", toJson modCount), ("missing", toJson missing)]
 
 /-! ### Statement keys -/
 
@@ -624,7 +640,12 @@ partial def dropDefaults (e : Expr) : Expr :=
 and `≠` as what they unfold to, and leaving out default values: equal for statements with equal
 keys, and cheap to compute. -/
 def fingerprint (type : Expr) : UInt64 :=
-  let s : NameSet := (dropDefaults (normalizeListGetElem type)).getUsedConstants.foldl (init := {})
+  let raw := type.getUsedConstants
+  let consts :=
+    if raw.any (fun c => c == ``GetElem.getElem || c == ``optParam || c == ``autoParam) then
+      (dropDefaults (normalizeListGetElem type)).getUsedConstants
+    else raw
+  let s : NameSet := consts.foldl (init := {})
     fun s c =>
       if c == ``GE.ge then s.insert ``LE.le
       else if c == ``GT.gt then s.insert ``LT.lt
@@ -698,9 +719,8 @@ unsafe def scanImports (roots : Array Import) (listed : NameSet)
         found c.name imp.module c.type
   return (regions.size, regions)
 
-unsafe def runTheoremsOn (req : Requests) (mods : Array Module) (missing : Array String) :
-    IO Unit := do
-  let stdout ← IO.getStdout
+/-- Collect the eligible theorems, including private counterparts. -/
+def collectTheorems (req : Requests) (mods : Array Module) : Array Thm := Id.run do
   let mut thms : Array Thm := #[]
   for m in mods do
     let request := req.lineRequests[m.name]?
@@ -713,14 +733,18 @@ unsafe def runTheoremsOn (req : Requests) (mods : Array Module) (missing : Array
         name := c.name, module := m.name, examined := wanted || inLines request range
         line := (range.map (·.selectionRange.pos.line)).getD 0
         type := v.type, proof := v.value, fingerprint := Statement.fingerprint v.type }
-  -- Theorems with the key of an examined one have its fingerprint; only those are keyed.
-  let examined := thms.filter (·.examined)
-  let fingerprints : Std.HashSet UInt64 := examined.foldl (·.insert ·.fingerprint) {}
+  return thms
+
+/-- Compare the statements that passed the fingerprint filter. Counts cover all eligible
+theorems, including those ruled out while reading their modules. -/
+unsafe def runTheoremsOn (req : Requests) (thms : Array Thm) (thmCount modCount : Nat)
+    (fingerprints : Std.HashSet UInt64) (roots : Array Import) (missing : Array String) :
+    IO Unit := do
+  let stdout ← IO.getStdout
   let mut groups : Std.HashMap Expr (Array Nat) := {}
   let mut exact : Std.HashMap Nat Expr := {}
   for i in [0:thms.size] do
     let t := thms[i]!
-    unless fingerprints.contains t.fingerprint do continue
     let key := Statement.key t.type
     groups := groups.insert key ((groups.getD key #[]).push i)
     exact := exact.insert i (Statement.exactKey t.type)
@@ -730,7 +754,6 @@ unsafe def runTheoremsOn (req : Requests) (mods : Array Module) (missing : Array
   let mut externalCount := 0
   let mut externalRegions : Array CompactedRegion := #[]
   if req.external && !fingerprints.isEmpty then
-    let roots := mods.foldl (fun acc m => acc ++ m.data.imports) #[]
     let listed := req.modules.foldl (fun s m => s.insert m.toName) {}
     let (count, rs) ← scanImports roots listed fingerprints fun name module type => do
       let key := Statement.key type
@@ -760,11 +783,25 @@ unsafe def runTheoremsOn (req : Requests) (mods : Array Module) (missing : Array
   let sorted := rows.qsort fun (s, n, _) (s', n', _) => s > s' || (s == s' && n < n')
   for (_, _, row) in sorted do
     stdout.putStrLn row.compress
-  stdout.putStrLn <| Json.compress <| Json.mkObj [("examined", toJson examined.size),
-    ("theorems", toJson thms.size), ("modules", toJson mods.size),
+  stdout.putStrLn <| Json.compress <| Json.mkObj [("examined", toJson (thms.countP (·.examined))),
+    ("theorems", toJson thmCount), ("modules", toJson modCount),
     ("external", toJson externalCount), ("missing", toJson missing)]
   -- Keep the external regions reachable until every expression has been used.
   if externalRegions.isEmpty then stdout.flush
+
+/-! ### Selecting candidates while reading the comparison environment -/
+
+/-- The eligible declarations of a single module. Its imports can matter even when neither
+comparison has a candidate here. -/
+private structure ModuleCandidates where
+  defs : Array Decl
+  thms : Array Thm
+  imports : Array Import
+
+private def candidates (req : Requests) (m : Module) (defs thms : Bool) : ModuleCandidates :=
+  { defs := if defs then collectDefs req #[m] else #[]
+    thms := if thms then collectTheorems req #[m] else #[]
+    imports := if thms && req.external then m.data.imports else #[] }
 
 /-- Emit the zero-examined stats line for definitions mode. -/
 def emitEmptyDefsStats (stdout : IO.FS.Stream) (modCount : Nat) (missing : Array String) :
@@ -784,43 +821,69 @@ unsafe def run (libDir : System.FilePath) (minSize maxShared : Nat) : IO Unit :=
   let stdout ← IO.getStdout
   let wantDefs := !req.theorems || req.both
   let wantThms := req.theorems || req.both
-  if req.wanted.isEmpty then
-    let requestedMods := req.modules.filter (req.lineRequests.contains ·)
-    let envMods := req.modules.filter (!req.lineRequests.contains ·)
-    let (reqLoaded, reqMissing, reqRegions) ← readModules libDir requestedMods
-    let needDefs := wantDefs && hasExaminedDefs req reqLoaded
-    let needThms := wantThms && hasExaminedTheorems req reqLoaded
-    if !needDefs && !needThms then
-      let envMissing ← missingModules libDir envMods
-      let missingSet := (reqMissing ++ envMissing).foldl (·.insert ·) ({} : Std.HashSet String)
-      let missing := req.modules.filter (missingSet.contains ·)
-      let modCount := req.modules.size - missing.size
-      if wantDefs then emitEmptyDefsStats stdout modCount missing
-      if wantThms then emitEmptyTheoremsStats stdout modCount missing
-      if reqRegions.isEmpty then stdout.flush
-      return
-    let (envLoaded, envMissing, envRegions) ← readModules libDir envMods
-    let mut byName : Std.HashMap String Module := {}
-    for m in reqLoaded do byName := byName.insert m.name m
-    for m in envLoaded do byName := byName.insert m.name m
+  -- A named declaration can occur anywhere, so only line requests have env-only modules.
+  let isRequested := fun m => !req.wanted.isEmpty || req.lineRequests.contains m
+  let requested := req.modules.filter isRequested
+  let (loaded, reqMissing, reqRegions) ← readModules libDir requested
+  let blocks := loaded.map fun m => candidates req m wantDefs wantThms
+  let needDefs := wantDefs && (!req.wanted.isEmpty || blocks.any (·.defs.any (·.examined)))
+  let needThms := wantThms && (!req.wanted.isEmpty || blocks.any (·.thms.any (·.examined)))
+  if !needDefs && !needThms then
+    let envMissing ← missingModules libDir (req.modules.filter (!req.lineRequests.contains ·))
     let missingSet := (reqMissing ++ envMissing).foldl (·.insert ·) ({} : Std.HashSet String)
-    let mods := req.modules.filterMap (byName[·]?)
     let missing := req.modules.filter (missingSet.contains ·)
-    let regions := reqRegions ++ envRegions
-    if wantDefs then
-      if needDefs then runDefsOn req mods missing minSize maxShared
-      else emitEmptyDefsStats stdout mods.size missing
-    if wantThms then
-      if needThms then runTheoremsOn req mods missing
-      else emitEmptyTheoremsStats stdout mods.size missing
-    -- Keep the regions reachable until every expression has been used.
-    if regions.isEmpty then stdout.flush
-  else
-    let (mods, missing, regions) ← readModules libDir req.modules
-    if wantDefs then runDefsOn req mods missing minSize maxShared
-    if wantThms then runTheoremsOn req mods missing
-    -- Keep the regions reachable until every expression has been used.
-    if regions.isEmpty then stdout.flush
+    let modCount := req.modules.size - missing.size
+    if wantDefs then emitEmptyDefsStats stdout modCount missing
+    if wantThms then emitEmptyTheoremsStats stdout modCount missing
+    return
+  let hasEnv := requested.size != req.modules.size
+  let keepDef := if needDefs && hasEnv then defFilter (blocks.flatMap (·.defs)) minSize else {}
+  let fingerprints : Std.HashSet UInt64 :=
+    blocks.foldl (fun s b => (b.thms.filter (·.examined)).foldl (·.insert ·.fingerprint) s) {}
+  let mut byName : Std.HashMap String ModuleCandidates := {}
+  for m in loaded, b in blocks do byName := byName.insert m.name b
+  let mut regions := reqRegions
+  let mut missing := #[]
+  let mut defs := #[]
+  let mut thms := #[]
+  let mut thmCount := 0
+  let mut roots := #[]
+  let mut seen : NameSet := req.modules.foldl (fun s m => s.insert m.toName) {}
+  -- `scanImports` pops from the back. Keep only the last occurrence of each external root,
+  -- restoring input order for the reports (including the five external examples).
+  for name in req.modules.reverse do
+    let (block?, regs) ← if isRequested name then pure (byName[name]?, #[]) else do
+      let (mods, _, regs) ← readModules libDir #[name]
+      pure (mods[0]?.map (fun m => candidates req m needDefs needThms), regs)
+    let some block := block? |
+      missing := missing.push name
+      continue
+    let mut keep := false
+    if needThms then
+      thmCount := thmCount + block.thms.size
+      let ts := block.thms.filter fun t => fingerprints.contains t.fingerprint
+      unless ts.isEmpty do
+        thms := thms.push ts
+        keep := true
+      for imp in block.imports.reverse do
+        unless seen.contains imp.module do
+          seen := seen.insert imp.module
+          roots := roots.push imp
+          keep := true
+    if needDefs then
+      let ds := if isRequested name then block.defs else block.defs.filter keepDef.accepts
+      unless ds.isEmpty do
+        defs := defs.push ds
+        keep := true
+    -- Only candidates and new import roots can refer into an env-only module's mappings.
+    if keep then regions := regions ++ regs
+    else for reg in regs.reverse do reg.free
+  missing := missing.reverse
+  let count := req.modules.size - missing.size
+  if wantDefs then runDefsOn defs.reverse.flatten count missing minSize maxShared
+  if wantThms then
+    runTheoremsOn req thms.reverse.flatten thmCount count fingerprints roots.reverse missing
+  if regions.isEmpty then stdout.flush
 
 end CslibFrontierScripts.ParallelDefs
 
