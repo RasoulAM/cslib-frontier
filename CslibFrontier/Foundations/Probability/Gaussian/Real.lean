@@ -200,6 +200,13 @@ namespace Cslib.ForMathlib.ProbabilityTheory
 
 open _root_.ProbabilityTheory
 
+/-- The centered second moment of a real Gaussian is its variance parameter. -/
+theorem integral_sub_mean_sq_gaussianReal (m : ℝ) (v : ℝ≥0) :
+    ∫ x, (x - m) ^ 2 ∂gaussianReal m v = v := by
+  simpa [integral_id_gaussianReal] using
+    (variance_eq_integral (μ := gaussianReal m v) aemeasurable_id).symm.trans
+      variance_id_gaussianReal
+
 /-- Scaling a standard normal by the standard deviation and translating by the mean
 gives the real Gaussian law, including the point mass at zero variance. -/
 theorem gaussianReal_eq_map_affine (μ : ℝ) {v : ℝ≥0} :
