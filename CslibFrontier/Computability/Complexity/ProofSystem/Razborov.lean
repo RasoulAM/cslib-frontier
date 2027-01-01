@@ -10,11 +10,10 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.DisjointPairs
 public import CslibFrontier.Computability.Complexity.ProofSystem.Optimal
-import CslibFrontier.Computability.Complexity.Classes.NP.Witness
+import CslibFrontier.Computability.Complexity.Classes.NP.Image
 import CslibFrontier.Computability.Complexity.CookLevin.Completeness
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Sum
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
 
@@ -142,7 +141,7 @@ private theorem auxProofSystem_inr_delimit_append (P : ProofSystem encCNF UNSAT)
 `P.canonicalPair` is complete for `DisjointNP`. -/
 theorem IsOptimal.canonicalPair_disjointNPComplete {P : ProofSystem encCNF UNSAT}
     (hP : P.IsOptimal) : DisjointNPComplete encCanonicalPairUnary P.canonicalPair := by
-  refine ⟨P.canonicalPair_mem_DisjointNP, fun X hX => ?_⟩
+  refine ⟨P.canonicalPair_mem_DisjointNP, fun X hX => ?_, decoderCanonicalPairUnary.range_mem_P⟩
   obtain ⟨f_B, hf_B, hf_B_iff⟩ := CookLevin.SAT_npHard encBits X.no hX.2
   obtain ⟨p_A, W, hW, hlen, hWX⟩ := mem_NP_iff_exists_length_eq.mp hX.1
   let Q := auxProofSystem P X hf_B hf_B_iff hW hWX
@@ -172,9 +171,9 @@ theorem IsOptimal.exists_disjointNPComplete_bits {P : ProofSystem encCNF UNSAT}
   let D := decoderCanonicalPairUnary
   let hpair := hP.canonicalPair_disjointNPComplete
   ⟨P.canonicalPair.preimage D.decode,
-    ⟨(polyTimeReducible_preimage_decode D P.canonicalPair.yes).mem_NP hpair.1.1,
-      (polyTimeReducible_preimage_decode D P.canonicalPair.no).mem_NP hpair.1.2⟩,
-    BitPromiseHard.trans hpair.2 (PromiseProblem.polyTimeReducible_to_preimage_decode D _)⟩
+    hpair.preimage_decode D
+      ⟨(polyTimeReducible_preimage_decode D P.canonicalPair.yes).mem_NP hpair.1.1,
+        (polyTimeReducible_preimage_decode D P.canonicalPair.no).mem_NP hpair.1.2⟩⟩
 
 end ProofSystem
 

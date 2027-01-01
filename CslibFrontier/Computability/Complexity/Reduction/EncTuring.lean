@@ -10,9 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Reduction.CountingTuring
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat.Sum
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
 
 /-!
@@ -38,7 +36,8 @@ oracles (`Cslib.Complexity.PWithFunctionOracle`), which expose end-of-reply blan
 small indices while requiring linear scanning to reach bit `2 ^ n`.
 
 Uniform polynomial-time composition of adaptive oracle programs for arbitrary decoded output types
-is factored through `Cslib.Complexity.PolyTimeOracleProgram.substOracle` and its bit-graph
+is factored through `Cslib.Complexity.PolyTimeOracleProgram.substOracle` (from
+`CslibFrontier.Computability.Complexity.Classes.Oracle.Substitution`) and its bit-graph
 specialization `Cslib.Complexity.PolyTimeOracleProgram.substAnswersBits`, yielding in one step:
 adaptive transitivity of both `CountingTuringReducible` and `EncTuringReducible`, the bidirectional
 equivalence `encTuringReducible_iff_countingTuringReducible` on `ℕ`-valued functions with a
@@ -58,9 +57,8 @@ collapse into polynomial-time computability when the target is in `FP`.
 * `Cslib.Complexity.delimCode_injective`, `Cslib.Complexity.size_delimCode`,
   `Cslib.Complexity.computableInPolyTime_delimCode`: injectivity, exact bit length, and
   polynomial-time computability of `delimCode`.
-* `Cslib.Complexity.PolyTimeOracleProgram.substOracle`,
-  `Cslib.Complexity.PolyTimeOracleProgram.substAnswersBits`: uniform polynomial-time oracle
-  composition for arbitrary decoded output types.
+* `Cslib.Complexity.PolyTimeOracleProgram.substAnswersBits`: uniform polynomial-time bit-graph
+  oracle composition for arbitrary decoded output types.
 * `Cslib.Complexity.CountingTuringReducible.trans`,
   `Cslib.Complexity.EncTuringReducible.trans`: adaptive transitivity of functional Turing
   reductions.
@@ -151,156 +149,6 @@ private theorem computableInPolyTime_decodeDelim {encZ : Z ↪ List Bool} (decZ 
 end DelimCode
 
 section OracleSubstitution
-
-private def substCfgStep {k : ℕ} {Control : Type}
-    (machine : Turing.MultiTapePTM k Bool Control Unit)
-    (prog : List Bool → WordQueryComp Unit Bool)
-    (cfg : Turing.MultiTapeMachine.FiniteConfig k Bool Control Unit) :
-    WordQueryComp Unit (Turing.MultiTapeMachine.FiniteConfig k Bool Control Unit) :=
-  if (machine.pendingQuery cfg).isSome then
-    (fun b => machine.receiveBit (cfg, b)) <$> prog (machine.pendingRequest cfg)
-  else
-    pure (machine.localStep cfg)
-
-private theorem interpret_substCfgStep {k : ℕ} {Control : Type}
-    (machine : Turing.MultiTapePTM k Bool Control Unit)
-    (prog : List Bool → WordQueryComp Unit Bool)
-    (cfg : Turing.MultiTapeMachine.FiniteConfig k Bool Control Unit) :
-    OracleComp.interpret ProbOracleComp.query (substCfgStep machine prog cfg) =
-      if (machine.pendingQuery cfg).isSome then
-        (fun b => machine.receiveBit (cfg, b)) <$>
-          OracleComp.interpret ProbOracleComp.query (prog (machine.pendingRequest cfg))
-      else
-        pure (machine.localStep cfg) := by
-  unfold substCfgStep
-  split <;> simp [OracleComp.interpret_map]
-
-private theorem isOraclePPTOn_substCfgStep {k : ℕ} {Control : Type} [Finite Control]
-    (machine : Turing.MultiTapePTM k Bool Control Unit)
-    {prog : List Bool → WordQueryComp Unit Bool}
-    (hprog : Probability.IsOraclePPTOn encBits encBool
-      (fun w => OracleComp.interpret ProbOracleComp.query (prog w))) :
-    Probability.IsOraclePPTOn encFiniteConfig encFiniteConfig
-      (fun cfg => OracleComp.interpret ProbOracleComp.query (substCfgStep machine prog cfg)) := by
-  simp only [interpret_substCfgStep]
-  exact Probability.IsOraclePPTOn.cond
-    ((ComputableInPolyTime.of_finite Option.isSome).comp machine.pendingQuery_pt)
-    ((hprog.preprocess machine.pendingRequest_pt).map_with
-      (f := fun cfg b => machine.receiveBit (cfg, b)) machine.receiveBit_pt)
-    machine.localStep_pt.isOraclePPTOn
-
-private theorem spaceBound_substCfgStep {k : ℕ} {Control : Type}
-    (machine : Turing.MultiTapePTM k Bool Control Unit)
-    (prog : List Bool → WordQueryComp Unit Bool)
-    {inputSize steps : ℕ}
-    {cfg next : Turing.MultiTapeMachine.FiniteConfig k Bool Control Unit}
-    (hcfg : Turing.MultiTapeMachine.FiniteConfig.SpaceBound inputSize steps 1 cfg)
-    (hnext : next ∈ OracleComp.support
-      (OracleComp.interpret ProbOracleComp.query (substCfgStep machine prog cfg))) :
-    Turing.MultiTapeMachine.FiniteConfig.SpaceBound inputSize (steps + 1) 1 next := by
-  rw [interpret_substCfgStep] at hnext
-  split_ifs at hnext with hq
-  · obtain ⟨b, -, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
-    have hstep := machine.spaceBound_answerStep (fun _ => b) hcfg
-    rw [machine.answerStep_bit (fun _ => b)] at hstep
-    simpa [hq] using hstep
-  · rw [OracleComp.eq_of_mem_supportWith_pure hnext]
-    have hstep := machine.spaceBound_answerStep (fun _ => false) hcfg
-    rw [machine.answerStep_bit (fun _ => false)] at hstep
-    simpa [hq] using hstep
-
-private theorem interpret_id_substCfgStep {k : ℕ} {Control : Type}
-    (machine : Turing.MultiTapePTM k Bool Control Unit)
-    {prog : List Bool → WordQueryComp Unit Bool} {O : Set (List Bool)}
-    (cfg : Turing.MultiTapeMachine.FiniteConfig k Bool Control Unit) :
-    OracleComp.interpret (m := Id) (languageOracle O) (substCfgStep machine prog cfg) =
-      machine.answerStep
-        (languageOracle {w | OracleComp.interpret (m := Id) (languageOracle O) (prog w) = true})
-        cfg := by
-  classical
-  let B : Set (List Bool) :=
-    {w | OracleComp.interpret (m := Id) (languageOracle O) (prog w) = true}
-  let g : List Bool → Bool := fun w => decide (w ∈ B)
-  rw [show languageOracle B = fun q : Unit × List Bool => [g q.2] from rfl,
-    machine.answerStep_bit g]
-  unfold substCfgStep
-  split_ifs with hq
-  · rw [OracleComp.interpret_map]
-    change machine.receiveBit (cfg, OracleComp.interpret (m := Id) (languageOracle O) _) =
-      machine.receiveBit (cfg, decide (OracleComp.interpret (m := Id) (languageOracle O) _ = true))
-    cases OracleComp.interpret (m := Id) (languageOracle O) (prog (machine.pendingRequest cfg)) <;>
-      simp
-  · rfl
-
-/-- **Uniform oracle substitution for general decoded outputs**: if an outer polynomial-time oracle
-program achieves `Spec` against every `Admissible₁`-oracle, `decY` is a polynomial-time decoder for
-`encY`, and an inner polynomial-time Boolean oracle program answers an `Admissible₁`-oracle whenever
-run against an `Admissible₂`-oracle, then the step-by-step simulation achieves `Spec` against every
-`Admissible₂`-oracle. -/
-theorem PolyTimeOracleProgram.substOracle {α Y : Type}
-    {encA : α ↪ List Bool} {encY : Y ↪ List Bool}
-    {Admissible₁ Admissible₂ : Set (List Bool) → Prop} {Spec : (α → Y) → Prop}
-    (decY : Decoder encY)
-    (houter : PolyTimeOracleProgram encA encY Admissible₁ Spec)
-    {inner : List Bool → WordQueryComp Unit Bool}
-    (hinner_ppt : Probability.IsOraclePPTOn encBits encBool
-      (fun w => OracleComp.interpret ProbOracleComp.query (inner w)))
-    (hinner_adm : ∀ ⦃O : Set (List Bool)⦄, Admissible₂ O →
-      Admissible₁ {w | OracleComp.interpret (m := Id) (languageOracle O) (inner w) = true}) :
-    PolyTimeOracleProgram encA encY Admissible₂ Spec := by
-  classical
-  obtain ⟨_, hcertA, hspecA⟩ := houter
-  obtain ⟨k, m, machine, c, d, hrun⟩ := hcertA.exists_fin_run_pure_false
-  obtain ⟨cf, hcf⟩ := length_encFiniteConfig_le (k := k) (State := Fin m) (Oracle := Unit)
-  have hcount : ComputableInPolyTime (fun a => c * ((encA a).length + 1) ^ d) encA encUnary :=
-    ((ComputableInPolyTime.unary_eval (Polynomial.C c * (Polynomial.X + 1) ^ d)).comp
-      (ComputableInPolyTime.encoding_length encA)).of_enc_eq fun a => by simp
-  have hinit : ComputableInPolyTime
-      (fun a => Turing.MultiTapeMachine.FiniteConfig.init (k := k) (Oracle := Unit)
-        machine.initial (encA a)) encA encFiniteConfig := by
-    refine (((ComputableInPolyTime.of_eq fun _ => rfl :
-        ComputableInPolyTime encA encA encBits).prod
-      (ComputableInPolyTime.const (encOut := encProd (encFinite (Option (Fin m)))
-          (encProd encUnary (encProd (encPi (Index := Fin k) (encBiTape encBool)) encBits)))
-        (some machine.initial, 1, fun _ => Cslib.Turing.BiTape.nil, []))).prod
-      (ComputableInPolyTime.const
-        (encOut := encPi (Index := Unit) (encProd encBits (encBiTape encBool)))
-        fun _ : Unit => ([], Cslib.Turing.BiTape.nil))).of_enc_eq fun a => ?_
-    simp [Turing.MultiTapeMachine.FiniteConfig.init, Turing.FiniteCfg.init]
-  have hbound : PolyBounded (fun a => (encA a).length)
-      (fun a => cf * ((encA a).length + c * ((encA a).length + 1) ^ d + 1 + 1)) := by
-    growth_poly
-  have hit := (Probability.IsOraclePPTOn.iterate_spec hcount hinit
-    (isOraclePPTOn_substCfgStep machine hinner_ppt)
-    (fun a i cfg => Turing.MultiTapeMachine.FiniteConfig.SpaceBound (encA a).length i 1 cfg)
-    (fun _ => Turing.MultiTapeMachine.FiniteConfig.spaceBound_init _ _ _)
-    (fun _ _ _ _ hinv _ hnext => spaceBound_substCfgStep machine inner hinv hnext)
-    hbound
-    (fun _ _ _ _ hinv => (hcf _ _ _ _ hinv).trans (Nat.mul_le_mul_left cf (by omega)))).1
-  refine .of_program (program := fun a => (fun cfg => decY.decode (cfg.tapes).output) <$>
-    OracleComp.iterate (c * ((encA a).length + 1) ^ d) (substCfgStep machine inner)
-      (Turing.MultiTapeMachine.FiniteConfig.init machine.initial (encA a))) ?_
-    fun O hO => ?_
-  · refine Probability.IsOraclePPTOn.isOraclePolyTimeOn ?_
-    simp only [OracleComp.interpret_map, OracleComp.interpret_iterate]
-    exact hit.map (decY.computableInPolyTime.comp (by fun_prop))
-  · let B : Set (List Bool) :=
-      {w | OracleComp.interpret (m := Id) (languageOracle O) (inner w) = true}
-    obtain ⟨g, hg, hSg⟩ := hspecA B (hinner_adm hO)
-    convert hSg using 1
-    funext a
-    rw [OracleComp.interpret_map, OracleComp.interpret_id_iterate]
-    have hstep : ∀ cfg,
-        OracleComp.interpret (m := Id) (languageOracle O) (substCfgStep machine inner cfg) =
-          machine.answerStep (languageOracle B) cfg :=
-      interpret_id_substCfgStep machine
-    simp only [hstep]
-    have hrun_val := hrun a (languageOracle B)
-    rw [machine.interpret_run_pure_false, hg a] at hrun_val
-    change decY.decode
-      (((machine.answerStep (languageOracle B))^[c * ((encA a).length + 1) ^ d]
-        (Turing.MultiTapeMachine.FiniteConfig.init machine.initial (encA a))).tapes.output) = _
-    rw [hrun_val, encBits_apply, decY.decode_enc]
 
 /-- **Uniform substitution of a bit-graph oracle**: an outer `PolyTimeOracleProgram` querying
 `AnswersBits encB g` composes with any polynomial-time oracle program computing `g : β → ℕ`,

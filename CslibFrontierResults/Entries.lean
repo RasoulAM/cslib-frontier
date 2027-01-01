@@ -719,15 +719,17 @@ register_result "goldreich-divisor-not-self-reducible" where
     Cslib.Complexity.divisorSearch_mem_FNP,
     Cslib.Complexity.not_selfReducible_divisorSearch
   ]
-  review := .externalAgentReviewed
-  reviewNote := "fri_soundness_6388. Outside-fleet six-point source check: \
-    https://github.com/cslib-community/cslib-frontier/pull/6410#pullrequestreview-5953910279 \
-    Audit baseline commit 4be2ef9b8cc6."
+  review := .recorded
+  reviewNote := "Reset from prior review (PR #6410, baseline commit 4be2ef9b8cc6) after updating \
+    PolyTimeTuringReducible to quantify over all admissible oracles agreeing with the target on \
+    Set.range encB (pending fresh review)."
   scope := "Numbers in canonical binary (encNat); solutions are the binary digits of a \
     non-trivial divisor. The relation is in FNP (PC). Factoring hardness: no polynomial-time \
     function returns a non-trivial divisor of every composite (equivalently divisorSearch is \
     not in FPSearch). Neither the search problem nor its prefix decision problem S'_R \
-    (PolyTimeTuringReducible) reduces to the composite numbers."
+    (PolyTimeTuringReducible via admissible oracles matching on Set.range encNat, equivalent to \
+    PWithOracle (encNat '' searchDomain divisorSearch) via Decoder.nat) reduces to the composite \
+    numbers."
 
 register_result "goldreich-self-reducibility-not-decision-property" where
   title := "If factoring is hard, two PC relations share a domain with one self-reducible \
@@ -15293,21 +15295,16 @@ register_result "goldreich-ip-cook-reduction" where
       locator := "Chapter 9 (printed p. 445, PDF p. 63)" }
   ]
   theorems := [Cslib.Complexity.PolyTimeTuringReducible.mem_IP]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
-    Goldreich2007DraftR5 (r5.pdf, Chapter 9 Exercise 9.2 second part, PDF p. 63 / printed p. 445): \
-    faithful. Opened PolyTimeTuringReducible.mem_IP and IP/PSPACE definitions; all 6 points match \
-    and strictly drop the redundant complement-membership hypothesis via IP = PSPACE and P^PSPACE \
-    subset PSPACE, with completeness 2/3 and soundness 1/3 (equivalent to perfect completeness) \
-    disclosed in scope. Pinned source: Goldreich2007DraftR5 April 2007 draft r5.pdf via Wayback \
-    Machine snapshot 20251216033259 \
-    (https://web.archive.org/web/20251216033259if_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
-    r5.pdf, 124 pp., SHA-256 67616fb473bfdbf3)."
-  scope := "Adaptive polynomial-time Turing reductions to a bitstring language in IP. \
-    The complement-membership hypothesis in the exercise is redundant. Lean uses \
+  review := .recorded
+  reviewNote := "Reset from prior source check (commit f8f729208858, #23185; Goldreich2007DraftR5 \
+    Chapter 9 Exercise 9.2(2), printed p. 445 / PDF p. 63) after updating PolyTimeTuringReducible \
+    to quantify over all admissible oracles agreeing on Set.range encB. On encBits this coincides \
+    with PWithOracle via polyTimeTuringReducible_bits_iff_mem_PWithOracle (pending fresh review)."
+  scope := "Adaptive polynomial-time Turing reductions (via admissible oracles, equivalent to \
+    PWithOracle on encBits) to a bitstring language in IP. The complement-membership hypothesis \
+    in the exercise is redundant because IP = PSPACE and P^PSPACE subset PSPACE. Lean uses \
     completeness 2/3 and soundness 1/3, equivalent to the perfectly complete class. \
-    Outside check: PR #6158, review 5939165280."
+    Prior outside check: PR #6158, review 5939165280."
 
 register_result "goldreich-gap-linear-equations-np-hard" where
   title := "Approximating the maximum satisfied fraction of binary linear equations is NP-hard"

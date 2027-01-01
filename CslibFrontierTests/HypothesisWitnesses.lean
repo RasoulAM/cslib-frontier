@@ -17,10 +17,13 @@ Some public theorems take a hypothesis that no other declaration or test dischar
 supplies an instance of each such hypothesis, so that the theorems are known to apply.
 
 * `NPTuringHard.P_eq_NP_of_mem_P`, `PPTuringHard.P_eq_PP_of_mem_P` and
-  `PSPACETuringHard.P_eq_PSPACE_of_mem_P` apply to the words that encode satisfiable formulas,
-  formulas satisfied by a strict majority of assignments, and true quantified formulas. These
-  languages of words are hard under polynomial-time many-one reductions (Cook–Levin, `MAJSAT`,
+  `PSPACETuringHard.P_eq_PSPACE_of_mem_P` apply both to the word languages encoding satisfiable
+  formulas, formulas satisfied by a strict majority of assignments, and true quantified formulas,
+  and directly on the typed encodings `(encCNF, SAT)`, `(encCNF, MAJSAT)`, and `(encQBF, TQBF)`.
+  These languages are hard under polynomial-time many-one reductions (Cook–Levin, `MAJSAT`,
   `TQBF`), hence under Turing reductions.
+* A negative promise-subtype witness shows that no language `H ∉ P encBits` Turing-reduces to
+  `(Set.univ : Set {w // w ∈ H})` under the subtype encoding.
 * `Crypto.Game.IndistinguishableWithError` holds with error `0` between a game family and itself,
   and its conversion `IndistinguishableWithError.indistinguishable` applies.
 -/
@@ -56,6 +59,26 @@ example (h : encCNF '' MAJSAT ∈ P encBits) : P encBits = PP encBits :=
 /-- `PSPACETuringHard.P_eq_PSPACE_of_mem_P` applies. -/
 example (h : encQBF '' TQBF ∈ P encBits) : P encBits = PSPACE encBits :=
   image_TQBF_pspaceTuringHard.P_eq_PSPACE_of_mem_P h
+
+/-- `NPTuringHard.P_eq_NP_of_mem_P` applies directly on the typed encoding `(encCNF, SAT)`. -/
+example (h : SAT ∈ P encCNF) : P encBits = NP encBits :=
+  NPTuringHard.P_eq_NP_of_mem_P CookLevin.SAT_npHard.polyTimeTuringHard h
+
+/-- `PPTuringHard.P_eq_PP_of_mem_P` applies directly on the typed encoding `(encCNF, MAJSAT)`. -/
+example (h : MAJSAT ∈ P encCNF) : P encBits = PP encBits :=
+  PPTuringHard.P_eq_PP_of_mem_P MAJSAT_ppHard.polyTimeTuringHard h
+
+/-- `PSPACETuringHard.P_eq_PSPACE_of_mem_P` applies directly on the typed encoding
+`(encQBF, TQBF)`. -/
+example (h : TQBF ∈ P encQBF) : P encBits = PSPACE encBits :=
+  PSPACETuringHard.P_eq_PSPACE_of_mem_P TQBF_pspaceHard.polyTimeTuringHard h
+
+/-- Negative subtype witness: `Set.univ` on `{w // w ∈ H}` is in `P`, so no `H ∉ P encBits`
+Turing-reduces to it. -/
+example {H : Set (List Bool)} (hH : H ∉ P encBits) :
+    ¬ PolyTimeTuringReducible encBits ⟨Subtype.val, Subtype.val_injective⟩ H
+        (Set.univ : Set {w : List Bool // w ∈ H}) :=
+  fun hred => hH (hred.mem_P univ_mem_P)
 
 /-! ### Concrete indistinguishability bounds -/
 

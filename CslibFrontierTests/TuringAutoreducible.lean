@@ -13,7 +13,7 @@ Tests for `PolyTimeTuringAutoreducible`:
 * Unconditional Turing autoreducibility of sets in `P`.
 * Non-vacuous instances: empty language and full language are Turing autoreducible.
 * Fixed-point-free many-one reduction implies Turing autoreducible.
-* Autoreduction induces a Turing reduction of `A` to `A`.
+* Disjunctive and conjunctive truth-table autoreducibility imply Turing autoreducibility.
 -/
 
 open Cslib.Complexity
@@ -61,14 +61,12 @@ theorem coEmpty_dtt_autoreducible :
   · cases w <;> simp
 
 example :
-    PolyTimeTuringReducible encBits encBits paritySet paritySet ∧
     PolyTimeTuringAutoreducible encBits ({[]}ᶜ : Set (List Bool)) ∧
     PolyTimeTuringAutoreducible encBits ({[]} : Set (List Bool)) := by
   have hctt : PolyTimeCTTAutoreducible encBits ({[]} : Set (List Bool)) := by
     simpa using polyTimeDTTAutoreducible_iff_polyTimeCTTAutoreducible_compl.mp
       coEmpty_dtt_autoreducible
-  exact ⟨paritySet_autoreducible.polyTimeTuringReducible,
-    coEmpty_dtt_autoreducible.polyTimeTuringAutoreducible,
+  exact ⟨coEmpty_dtt_autoreducible.polyTimeTuringAutoreducible,
     hctt.polyTimeTuringAutoreducible⟩
 
 end CslibFrontierTests.TuringAutoreducible
