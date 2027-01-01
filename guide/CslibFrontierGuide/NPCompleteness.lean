@@ -406,7 +406,7 @@ example : NPHard encCliqueInstance Clique :=
 The module documentation of `CslibFrontier.Computability.Complexity.Reduction` indexes the same
 results by problem, with the module to import for each.
 
-# When does “at most k” mean “exactly k”?
+# Vertex cover budget: when does “at most k” mean “exactly k”?
 %%%
 tag := "vertex-cover-budget"
 %%%
