@@ -49,8 +49,9 @@ registered in `CslibFrontierResults.Entries.CKKSChebyshevNative`. Eleven stage t
 and five PPT) for `ckksChebDouble`, `ckksChebBabyStep`, `ckksChebBabyTableResidues`,
 `ckksChebGiantChainResidues`, `ckksChebCombineStep`, and `ckksChebBSGSRec_fold_eq` remain public,
 along with the reusable encoding-bound predicate `ctBounded` and helpers `ctBounded_enc_le`,
-`ctBounded_input_le`, `ckksChebBSGSResidues_ctBounded`, and
-`computableInPolyTime_ckksEncDec`.
+`ctBounded_input_le`, `keys_enc_le`, `keys_qs_getD_le`, `ckksScalarResidues_ctBounded`,
+`ckksMulRescaleResidues_ctBounded`, `ckksChebBSGSResidues_ctBounded`,
+`computableInPolyTime_keysLookup`, and `computableInPolyTime_ckksEncDec`.
 Noise bounds are chained from `CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean`.
 Coefficient synthesis (Remez / Chebyshev interpolation), `ModRaise`, and linear transforms are out
 of scope.
@@ -76,9 +77,14 @@ of scope.
   polynomial-time Turing machine certificates (only `d` is unary on headline theorems, and
   `maxBaby`/`maxSteps` are derived from `leafCoeffs` inside `ckksChebBSGSResidues`).
 * `Cslib.Crypto.RLWE.CKKS.ctBounded_enc_le`, `Cslib.Crypto.RLWE.CKKS.ctBounded_input_le`,
+  `Cslib.Crypto.RLWE.CKKS.keys_enc_le`, `Cslib.Crypto.RLWE.CKKS.keys_qs_getD_le`,
+  `Cslib.Crypto.RLWE.CKKS.ckksScalarResidues_ctBounded`,
+  `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_ctBounded`,
   `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_ctBounded`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_keysLookup`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncDec`: reusable ciphertext length/bit-length
-  bounds and encrypt-evaluate-decrypt wrapper for leveled CKKS polynomial-time composition.
+  bounds, leveled-key field lookups, and encrypt-evaluate-decrypt wrapper for leveled CKKS
+  polynomial-time composition.
 
 ## References
 
@@ -101,7 +107,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.Chebyshev 
 /-! ### 3. Encoding-Length Bounds and `@[fun_prop]` Polynomial-Time Certificates -/
 
 /-- Component length and per-residue bit-length bound for a residue-list ciphertext. -/
-def ctBounded (maxLen maxBits : ℕ) (ct : List ℕ × List ℕ) : Prop :=
+@[expose] def ctBounded (maxLen maxBits : ℕ) (ct : List ℕ × List ℕ) : Prop :=
   ct.1.length ≤ maxLen ∧ ct.2.length ≤ maxLen ∧
     (∀ r ∈ ct.1, (encNat r).length ≤ maxBits) ∧ (∀ r ∈ ct.2, (encNat r).length ≤ maxBits)
 
@@ -127,7 +133,9 @@ private theorem ctAllZero_bounded {maxLen maxBits : ℕ} {ct : List ℕ × List 
     (hzB : (encNat 0).length ≤ maxBits) : ctBounded maxLen maxBits ct :=
   ⟨h1, h2, fun r hr => (hz1 r hr).symm ▸ hzB, fun r hr => (hz2 r hr).symm ▸ hzB⟩
 
-private theorem keys_enc_le (keys : CKKSLeveledKeysResidues) :
+/-- The encoded modulus and scale lists of `CKKSLeveledKeysResidues` are bounded by the encoded
+bundle length. -/
+theorem keys_enc_le (keys : CKKSLeveledKeysResidues) :
     (encList encNat keys.qs).length ≤ (encCKKSLeveledKeysResidues keys).length ∧
       (encList encIntBin keys.deltas).length ≤ (encCKKSLeveledKeysResidues keys).length := by
   enc_len [encCKKSLeveledKeysResidues_apply]
@@ -142,12 +150,15 @@ private theorem encElem_getD_le {β : Type} (e : β ↪ List Bool) {maxBits : �
   · rw [hdef]
     exact hd
 
-private theorem keys_qs_getD_le {maxBits : ℕ} (keys : CKKSLeveledKeysResidues) (k : ℕ)
+/-- The encoded modulus at index `k` (or default `0`) of `keys` has length at most `maxBits`. -/
+theorem keys_qs_getD_le {maxBits : ℕ} (keys : CKKSLeveledKeysResidues) (k : ℕ)
     (hk : (encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits) :
     (encNat (keys.qs.getD k 0)).length ≤ maxBits :=
   encElem_getD_le encNat 0 ((keys_enc_le keys).1.trans (by omega)) (by omega)
 
-private theorem ckksScalarResidues_ctBounded (d k maxLen maxBits : ℕ)
+/-- A constant ciphertext emitted by `ckksScalarResidues` from `keys` obeys
+`ctBounded maxLen maxBits`. -/
+theorem ckksScalarResidues_ctBounded (d k maxLen maxBits : ℕ)
     (keys : CKKSLeveledKeysResidues) (hd : d ≤ maxLen)
     (hk : (encNat 0).length + (encIntBin 0).length +
       (encCKKSLeveledKeysResidues keys).length ≤ maxBits) :
@@ -274,7 +285,8 @@ private theorem ckksMulRescaleResidues_zero_target (d q b ℓ maxLen : ℕ)
       (ctTensorResidues d (q'' + 1) c₁ c₂)
     exact ctModSwitchResidues_zero_target (q'' + 1) maxLen _ ⟨hb.1.trans hd, hb.2.1.trans hd⟩
 
-private theorem ckksMulRescaleResidues_ctBounded (d q q' b ℓ maxLen maxBits : ℕ)
+/-- Output ciphertext of `ckksMulRescaleResidues` obeys `ctBounded maxLen maxBits`. -/
+theorem ckksMulRescaleResidues_ctBounded (d q q' b ℓ maxLen maxBits : ℕ)
     (rlk : List (List ℕ × List ℕ)) (c₁ c₂ : List ℕ × List ℕ) (hd : d ≤ maxLen)
     (hq'B : (encNat q').length ≤ maxBits) (hzB : (encNat 0).length ≤ maxBits) :
     ctBounded maxLen maxBits (ckksMulRescaleResidues d q q' b ℓ rlk c₁ c₂) := by
@@ -403,7 +415,9 @@ private theorem computableInPolyTime_minUnary {α : Type} {enc : α ↪ List Boo
   (show (fun x => min (a x) (cap x)) = fun x => min (cap x) (a x) from
     funext fun _ => Nat.min_comm _ _) ▸ ComputableInPolyTime.binary_min_unary' hcap ha
 
-private theorem computableInPolyTime_keysLookup {α : Type} {enc : α ↪ List Bool}
+/-- Simultaneous uniform polynomial-time lookups of `qs`, `deltas`, `b`, `ksLens`, and `rlks`
+from a `CKKSLeveledKeysResidues` bundle at binary levels `hi` and `lo`. -/
+theorem computableInPolyTime_keysLookup {α : Type} {enc : α ↪ List Bool}
     {keys : α → CKKSLeveledKeysResidues} {hi lo : α → ℕ}
     (hk : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
     (hhi : ComputableInPolyTime hi enc encNat) (hlo : ComputableInPolyTime lo enc encNat) :

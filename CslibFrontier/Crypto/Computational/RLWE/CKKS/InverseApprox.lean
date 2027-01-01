@@ -50,9 +50,8 @@ division (`ckksDiv`):
   `r = 0`). On `ckksDiv_phase_and_error_le` and `decrypt_ckksDiv_error_le`, the denominator
   hypotheses remain guarded by `r ≠ 0 →`, while `hrlk` and numerator hypotheses are always used
   by the outer multiplication.
-* `ckksInv` and `ckksDiv` are kept unexposed (matching `ckksChebBSGS`), their internal loop helper
-  is `private`, and `ckksInvLoopErr`, `ckksInvErr`, and `ckksDivErr` are `@[expose]` so ordinary
-  `module` clients can evaluate concrete budgets.
+* `ckksInvLoop`, `ckksInv`, `ckksDiv`, `ckksInvLoopErr`, `ckksInvErr`, and `ckksDivErr`
+  are `@[expose]` so ordinary `module` clients can unfold definitions and evaluate concrete budgets.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -62,7 +61,8 @@ No `CslibFrontierResults/` entry is claimed.
   `∏ i : Fin r, (1 + (1 - x) ^ (2 ^ i.val))`.
 * `Cslib.Crypto.RLWE.CKKS.ckksInvLoopErr`, `Cslib.Crypto.RLWE.CKKS.ckksInvErr`,
   `Cslib.Crypto.RLWE.CKKS.ckksDivErr`: `@[expose]` canonical-embedding `ℓ_∞` error bounds.
-* `Cslib.Crypto.RLWE.CKKS.ckksInv`: depth-`r` leveled CKKS reciprocal from level `ℓ + r` to `ℓ`.
+* `Cslib.Crypto.RLWE.CKKS.ckksInvLoop`, `Cslib.Crypto.RLWE.CKKS.ckksInv`: synchronized `(acc, y)`
+  loop and depth-`r` leveled CKKS reciprocal from level `ℓ + r` to `ℓ`.
 * `Cslib.Crypto.RLWE.CKKS.ckksDiv`: leveled CKKS division from levels `(ℓ + 1, ℓ + 1 + r)` to `ℓ`.
 
 ## Main results
@@ -185,15 +185,17 @@ private theorem ckksOne_phase_and_error_le {m : ℕ} (P : LeveledParams m) (ℓ 
 
 /-- Synchronized `(acc, y)` product-form reciprocal loop performing `2 * s + 1` `mulRescale`
 calls, skipping the unused final squaring of `y` when `s = 0`. -/
-private noncomputable def ckksInvLoop {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksInvLoop {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :
     (s ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + s + 1)) →
     Ciphertext (2 ^ m) (P.q (ℓ + s + 1)) → Ciphertext (2 ^ m) (P.q ℓ)
   | 0, ℓ, acc, y =>
-      RLWE.materializeCiphertext (mulRescale P rlk ℓ acc (ckksOne P (ℓ + 1) + y))
+      RLWE.materializeCiphertext (mulRescale P rlk ℓ acc
+        (⟨0, (round (P.Δ (ℓ + 1)) : ZMod (P.q (ℓ + 1))) • 1⟩ + y))
   | s + 1, ℓ, acc, y =>
       let lvl := ℓ + s + 1
-      let acc' := RLWE.materializeCiphertext (mulRescale P rlk lvl acc (ckksOne P (lvl + 1) + y))
+      let acc' := RLWE.materializeCiphertext (mulRescale P rlk lvl acc
+        (⟨0, (round (P.Δ (lvl + 1)) : ZMod (P.q (lvl + 1))) • 1⟩ + y))
       let y' := RLWE.materializeCiphertext (mulRescale P rlk lvl y y)
       ckksInvLoop P rlk s ℓ acc' y'
 
@@ -211,13 +213,14 @@ synchronized `(acc, y)` reciprocal loop. -/
 
 /-- Depth-`r` leveled homomorphic CKKS reciprocal from level `ℓ + r` to level `ℓ`. Returns the
 trivial encryption of `1` at `r = 0` and uses `2 * r - 1` `mulRescale` calls for `r ≥ 1`. -/
-noncomputable def ckksInv {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksInv {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (r ℓ : ℕ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + r))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   match r with
-  | 0 => ckksOne P ℓ
+  | 0 => ⟨0, (round (P.Δ ℓ) : ZMod (P.q ℓ)) • 1⟩
   | s + 1 =>
-      let acc₀ := ckksOne P (ℓ + s + 1)
+      let acc₀ : Ciphertext (2 ^ m) (P.q (ℓ + s + 1)) :=
+        ⟨0, (round (P.Δ (ℓ + s + 1)) : ZMod (P.q (ℓ + s + 1))) • 1⟩
       ckksInvLoop P rlk s ℓ acc₀ (acc₀ - ct_x)
 
 /-- `ckksInv` depends on `rlk` only at active levels `[ℓ + 1, ℓ + r]`. -/
@@ -312,7 +315,7 @@ private theorem ckksInvLoop_phase_and_error_le {m : ℕ} (P : LeveledParams m)
     obtain ⟨v', hv'_ph, hv'_err⟩ := mulRescale_one_add_phase_and_error_le P hrlk acc y v_acc v_y
       t_acc t_y hM_acc hM_y hph_acc hph_y hE_acc hE_y
     refine ⟨v', ?_, fun j => ?_⟩
-    · simpa only [ckksInvLoop, RLWE.materializeCiphertext_eq] using hv'_ph
+    · simpa only [ckksInvLoop, ckksOne, RLWE.materializeCiphertext_eq] using hv'_ph
     · simpa only [ckksInvLoopErr, invApprox_succ, invApprox_zero, one_mul, pow_zero, pow_one,
         sub_sub_cancel] using hv'_err j
   | s + 1, ℓ, acc, y, v_acc, v_y, t_acc, t_y, M_acc, M_y, E_acc, E_y,
@@ -420,7 +423,7 @@ theorem decrypt_ckksInv_error_le {m r ℓ : ℕ} (P : LeveledParams m)
 
 /-- Leveled homomorphic CKKS division of `ct_a` (level `ℓ + 1`) by `ct_b` (level `ℓ + 1 + r`),
 outputting level `ℓ`. -/
-noncomputable def ckksDiv {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksDiv {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (r ℓ : ℕ) (ct_a : Ciphertext (2 ^ m) (P.q (ℓ + 1)))
     (ct_b : Ciphertext (2 ^ m) (P.q (ℓ + 1 + r))) : Ciphertext (2 ^ m) (P.q ℓ) :=
