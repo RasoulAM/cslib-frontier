@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Models.AIROM.Core
 public import CslibFrontier.Foundations.Data.BitString.Threshold
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.RunProb
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Uniform
@@ -28,10 +29,10 @@ This module provides generic infrastructure shared across salted `AI-ROM` / `BF-
 over `(Salt x K x X -> R)` random oracles:
 
 * `cylinderAcc` and `uniformOracle` helpers (`cylinderAcc_sample_le`,
-  `abs_cylinderAcc_sample_sub_le`, `cylinderAcc_or_le`, `cylinderAcc_sample_unif_eq`,
-  `uniformOracle_cylinder_toReal`, `blindMacLoop`, `cylinderAcc_verify_le`,
-  `cylinderAcc_blindMacLoop_le`).
-* Presampling balance helper (`airom_sqrt_of_exp_le`).
+  `abs_cylinderAcc_sample_sub_le`, `abs_cylinderAcc_sample_sub_tsum_le`, `cylinderAcc_or_le`,
+  `cylinderAcc_sample_unif_eq`, `uniformOracle_cylinder_toReal`, `blindMacLoop`,
+  `cylinderAcc_verify_le`, `cylinderAcc_blindMacLoop_le`).
+* Presampling balance helpers (`airom_sqrt_of_exp_le`, `airom_sqrt_of_two_mul_le`).
 * `(a, k)`-slice planting and key-hit flagging (`plantOracle`, `toPMF_bind_plantOracle`,
   `flagKeyOracle`, `evalFlag`, `prob_evalFlag_inl`, `evalFlag_true`, `prob_evalFlag_inr`,
   `abs_plant_step_le`, `sum_evalFlag_le`, `sum_toReal_plantOracle_eq`, `bfrom_slice_avg_diff_le`,
@@ -102,6 +103,42 @@ public theorem abs_cylinderAcc_sample_sub_le {D R α : Type} [Fintype D] [Decida
       (Finset.sum_le_sum fun a _ => ih a)) (by positivity)).trans_eq ?_
     rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
       inv_mul_cancel_left₀ (by positivity)]
+
+/-- Difference bound comparing `cylinderAcc` against a scaled `ProbComp` with a pointwise error
+function `e` after a private `ProbComp` sample. -/
+public theorem abs_cylinderAcc_sample_sub_tsum_le {D R α : Type} [Fintype D] [DecidableEq D]
+    [Fintype R] [DecidableEq R] (μ : PMF (D → R)) (J : Finset D) (z : D → R)
+    (p : ProbComp α) (f : α → ProbOracleComp (fun _ : D => R) Bool) (g : α → ProbComp Bool)
+    (e : α → ℝ) (he : ∀ v, 0 ≤ e v ∧ e v ≤ 1) {c : ℝ}
+    (hpt : ∀ v, |cylinderAcc μ J z (f v) - c * Pr[g v]| ≤ c * e v) :
+    |cylinderAcc μ J z (ProbOracleComp.sample p >>= f) - c * Pr[p >>= g]| ≤
+      c * ∑' v, (ProbComp.eval p v).toReal * e v := by
+  induction p using OracleComp.induction with
+  | pure v =>
+    have hts : ∑' v', (ProbComp.eval (pure v) v').toReal * e v' = e v := by
+      rw [tsum_eq_single v]
+      · simp [ProbComp.eval_pure]
+      · intro v' hne
+        simp [ProbComp.eval_pure, PMF.pure_apply, hne]
+    exact (hpt v).trans_eq (by rw [hts])
+  | query_bind d cont ih =>
+    have hunif (next : Fin (d + 1) → ProbComp Bool) :
+        Pr[OracleComp.query d >>= next] =
+          ((d + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (d + 1), Pr[next a] := by
+      change Pr[ProbComp.unifFin d >>= next] = _
+      rw [ProbComp.probability_bind, ProbComp.eval_unifFin,
+        Probability.PMF.sum_uniformOfFintype_toReal_mul_eq_div, Fintype.card_fin, div_eq_inv_mul]
+    rw [show ProbOracleComp.sample (PFunctor.FreeM.bind (OracleComp.query d) cont) >>= f =
+        OracleComp.query (Sum.inl d) >>= fun a => ProbOracleComp.sample (cont a) >>= f from
+          sample_query_bind d cont f,
+      show PFunctor.FreeM.bind (OracleComp.query d) cont >>= g =
+        OracleComp.query d >>= fun a => cont a >>= g from bind_assoc (m := ProbComp) _ _ _,
+      cylinderAcc_query_inl, hunif, ProbComp.tsum_bind_unifFin_mul cont e he,
+      mul_left_comm c, mul_left_comm c, ← mul_sub, abs_mul, abs_of_nonneg (by positivity),
+      Finset.mul_sum, ← Finset.sum_sub_distrib]
+    refine mul_le_mul_of_nonneg_left ((Finset.abs_sum_le_sum_abs _ _).trans ?_) (by positivity)
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun a _ => ih a
 
 /-- Union bound on `cylinderAcc` for the disjunction of two Boolean oracle computations. -/
 public theorem cylinderAcc_or_le {D R : Type} [Fintype D] [DecidableEq D] [Fintype R]
@@ -245,19 +282,10 @@ public theorem cylinderAcc_blindMacLoop_le {M R State : Type}
               field_simp [hR_pos.ne']
     · exact cylinderAcc_verify_le log z m t
 
-/-- Optimize the presampling budget `P` in an exponential `AI-ROM` distinguishing bound into a
-balanced square-root bound. -/
-public theorem airom_sqrt_of_exp_le {adv SK num rest slack : ℝ}
-    (hSK : 0 < SK) (hnum : 0 ≤ num)
-    (hbd : ∀ P : ℕ, 1 ≤ P →
-      adv ≤ (P : ℝ) / SK + rest +
-        2 * (1 - Real.exp (-(Real.log 2 * num / (P : ℝ)))) + (2 : ℝ) ^ (-slack)) :
-    adv ≤ (1 + 2 * Real.log 2) * Real.sqrt (num / SK) + 1 / SK + rest +
-      (2 : ℝ) ^ (-slack) := by
-  set P : ℕ := max 1 (Nat.ceil (Real.sqrt (num * SK)))
-  have h1 := hbd P (le_max_left _ _)
-  have hlin : 1 - Real.exp (-(Real.log 2 * num / (P : ℝ))) ≤ Real.log 2 * num / (P : ℝ) := by
-    linarith [Real.add_one_le_exp (-(Real.log 2 * num / (P : ℝ)))]
+private theorem presample_budget_bounds {SK num : ℝ} (hSK : 0 < SK) (hnum : 0 ≤ num) :
+    let P : ℕ := max 1 (Nat.ceil (Real.sqrt (num * SK)))
+    1 ≤ P ∧ Real.sqrt (num * SK) ≤ (P : ℝ) ∧ (P : ℝ) / SK ≤ Real.sqrt (num / SK) + 1 / SK := by
+  intro P
   have hP_ge : Real.sqrt (num * SK) ≤ (P : ℝ) :=
     (Nat.le_ceil _).trans (by exact_mod_cast le_max_right 1 _)
   have hP_le : (P : ℝ) ≤ Real.sqrt (num * SK) + 1 := by
@@ -269,6 +297,22 @@ public theorem airom_sqrt_of_exp_le {adv SK num rest slack : ℝ}
     rw [add_div, Real.sqrt_div hnum, Real.sqrt_mul hnum]
     field_simp [(Real.sqrt_pos.mpr hSK).ne', hSK.ne']
     rw [mul_add, mul_left_comm, Real.mul_self_sqrt hSK.le, mul_one]
+  exact ⟨le_max_left _ _, hP_ge, hterm1⟩
+
+/-- Optimize the presampling budget `P` in an exponential `AI-ROM` distinguishing bound into a
+balanced square-root bound. -/
+public theorem airom_sqrt_of_exp_le {adv SK num rest slack : ℝ}
+    (hSK : 0 < SK) (hnum : 0 ≤ num)
+    (hbd : ∀ P : ℕ, 1 ≤ P →
+      adv ≤ (P : ℝ) / SK + rest +
+        2 * (1 - Real.exp (-(Real.log 2 * num / (P : ℝ)))) + (2 : ℝ) ^ (-slack)) :
+    adv ≤ (1 + 2 * Real.log 2) * Real.sqrt (num / SK) + 1 / SK + rest +
+      (2 : ℝ) ^ (-slack) := by
+  set P : ℕ := max 1 (Nat.ceil (Real.sqrt (num * SK)))
+  obtain ⟨hP1, hP_ge, hterm1⟩ := presample_budget_bounds hSK hnum
+  have h1 := hbd P hP1
+  have hlin : 1 - Real.exp (-(Real.log 2 * num / (P : ℝ))) ≤ Real.log 2 * num / (P : ℝ) := by
+    linarith [Real.add_one_le_exp (-(Real.log 2 * num / (P : ℝ)))]
   have hterm2 : 2 * (Real.log 2 * num / (P : ℝ)) ≤ 2 * Real.log 2 * Real.sqrt (num / SK) := by
     have hlog_nn : 0 ≤ Real.log 2 := Real.log_nonneg (by norm_num)
     by_cases hnum0 : num = 0
@@ -283,6 +327,28 @@ public theorem airom_sqrt_of_exp_le {adv SK num rest slack : ℝ}
       calc 2 * (Real.log 2 * num / (P : ℝ)) = 2 * Real.log 2 * (num / (P : ℝ)) := by ring
         _ ≤ 2 * Real.log 2 * Real.sqrt (num / SK) := by gcongr
   linarith
+
+/-- Optimize the presampling budget `P` in a multiplicative-regime `AI-ROM` search bound into a
+balanced square-root bound. -/
+public theorem airom_sqrt_of_two_mul_le {adv SK num rest slack : ℝ}
+    (hSK : 0 < SK) (hnum : 0 ≤ num) (hadv : adv ≤ 1) (hrest : 0 ≤ rest)
+    (hbd : ∀ P : ℕ, 1 ≤ P → num ≤ (P : ℝ) →
+      adv ≤ 2 * ((P : ℝ) / SK + rest) + (2 : ℝ) ^ (-slack)) :
+    adv ≤ 2 * (Real.sqrt (num / SK) + 1 / SK + rest) + (2 : ℝ) ^ (-slack) := by
+  by_cases hbig : SK ≤ num
+  · have h1 : (1 : ℝ) ≤ Real.sqrt (num / SK) := by
+      rw [Real.le_sqrt zero_le_one (by positivity), one_pow]
+      exact (one_le_div hSK).mpr hbig
+    have hnn : 0 ≤ 1 / SK + rest := by positivity
+    linarith [Real.rpow_nonneg zero_le_two (-slack)]
+  · push Not at hbig
+    set P : ℕ := max 1 (Nat.ceil (Real.sqrt (num * SK)))
+    obtain ⟨hP1, hP_ge, hterm1⟩ := presample_budget_bounds hSK hnum
+    have hnum_le_P : num ≤ (P : ℝ) :=
+      (by
+        rw [Real.le_sqrt hnum (by positivity)]
+        nlinarith : num ≤ Real.sqrt (num * SK)).trans hP_ge
+    linarith [hbd P hP1 hnum_le_P]
 
 /-! ### Slice-Planting and Key-Hit Engine -/
 
