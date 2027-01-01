@@ -4,7 +4,7 @@ Primary source: Venkatesan Guruswami, Atri Rudra, and Madhu Sudan, *Essential Co
 
 Snapshot verified against `origin/main` commit `582296583b79fff0908c7c4756e19d8457967b05` (`CslibFrontier/`, `CslibFrontierResults/`, and pinned upstream CSLib). Source inspection only; no Lean build was run. Every numbered body item (`C.S.I`), algorithm box (`Alg. C.S.I`), and end-of-chapter exercise (`Ex. C.N`) across Chapters 1–24 was verified directly against the 26 August 2025 PDF.
 
-Chapter 1 was checked again against the same draft and now includes the chapter-specific Lean proofs and remaining scope recorded below. The entries for Proposition 14.1.1 and Algorithm 14.1.1 and the counts below include a later update to the snapshot. Chapter 12 and the counts below also include the later weighted soft-decision, list-recovery, binary-prime strict PPT, and deterministic `F_{2^r}` Reed–Solomon list decoders as partial entries.
+Chapter 1 was checked again against the same draft and now includes the chapter-specific Lean proofs and remaining scope recorded below. The entries for Proposition 14.1.1 and Algorithm 14.1.1 include a later update to the snapshot. Chapter 12 also includes the later weighted soft-decision, list-recovery, binary-prime strict PPT, and deterministic `F_{2^r}` Reed–Solomon list decoders as partial entries.
 
 ## Coverage summary by kind
 
