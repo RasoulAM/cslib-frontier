@@ -8,7 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Complexity.Classes.Toda
-import CslibFrontier.Computability.Complexity.Classes.Toda.Counting
 import CslibFrontier.Computability.Complexity.Classes.Toda.FormulaAmplification
 import CslibFrontier.Computability.Complexity.Classes.Toda.RandomParitySAT
 
@@ -20,6 +19,7 @@ set_option linter.privateModule false
 namespace CslibFrontierTests.Toda
 
 open Cslib Cslib.Complexity Cslib.Complexity.Toda Cslib.Logic.PL Finset Turing.MultiTapeTM
+open Cslib.BitString.LinearHash
 
 /-! ### Parity-P and class operators -/
 
@@ -50,14 +50,18 @@ example : acceptCount (succVerifier fun x : Unit × List Bool => x.2.headD false
 
 /-! ### Valiant–Vazirani, counting, and oracle boundaries -/
 
-example : hashesToZero 1 [true, false, true] [true, false] = true ∧
-    hashesToZero 1 [true, false, true] [false, true] = false ∧
-    hashesToZero 0 [] [true, true] = true ∧
+example : hashZero 1 2 [true, false, true] [true, false] = true ∧
+    hashZero 1 2 [true, false, true] [false, true] = false ∧
+    hashZero 0 2 [] [true, true] = true ∧
     Odd (1 + ∏ j : Fin 3, (1 + ![2, 3, 4] j)) ∧
     ∑ i ∈ range 5, (-2 : ℤ) ^ i * ((5 : ℕ).choose (i + 1) : ℤ) = 1 ∧
     BitString.wordLt [false, true] [true, false] = true ∧
     BitString.wordLt [true, false] [true, false] = false ∧
     (parityCoeff 3 0, parityCoeff 3 1, parityCoeff 3 2) = (1, 6, 4) := by decide
+
+/-- A short block uses its actual witness width to locate the affine offset. -/
+example : trialVerifier (fun (_ : Unit × List Bool) => true) () [] [] 2 1
+    [true, true, false] [true] = true := by decide
 
 example : ((univ.filter fun w : Fin (0 + 1 + ((0 + 1) + (0 + (0 + 1) * 1)) + 1 + 1) → Bool =>
     sharpTest (fun _ z => z.headD false) 0 1 (List.ofFn w) = true).card).testBit (0 + 1) =

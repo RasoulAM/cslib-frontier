@@ -15,10 +15,10 @@ public import CslibFrontier.Probability.PMF
 public import CslibFrontier.Probability.Product
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.InformationTheory.Hamming
+import CslibFrontier.Foundations.Data.BitString.BinaryOrder
 import CslibFrontier.Probability.BoundedDifferences
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Monotone-linear decoupling, finite Hoeffding bounds, and modular uniform sampling
@@ -265,83 +265,19 @@ theorem exp_neg_four_log_le {X : ℕ} (hX : 1 ≤ X) {t : ℝ}
 @[expose] def modIdx {K M : ℕ} (hM : 0 < M) (v : BitString K) : Fin M :=
   ⟨binaryValue (List.ofFn v) % M, Nat.mod_lt _ hM⟩
 
-private def finBinaryEquiv (K : ℕ) : BitString K ≃ Fin (2 ^ K) where
-  toFun v := ⟨binaryValue (List.ofFn v), by simpa using binaryValue_lt_two_pow (List.ofFn v)⟩
-  invFun n := BitString.ofList K (binaryWord K n.val)
-  left_inv v := by
-    funext i
-    have hlen : (binaryWord K (binaryValue (List.ofFn v))).length = K :=
-      length_binaryWord (by simpa using binaryValue_lt_two_pow (List.ofFn v))
-    have hval := binaryValue_binaryWord K (binaryValue (List.ofFn v))
-    have heq : binaryWord K (binaryValue (List.ofFn v)) = List.ofFn v :=
-      binaryValue_injective_of_length_eq (hlen.trans (List.length_ofFn (f := v)).symm) hval
-    simp [BitString.ofList, heq]
-  right_inv n := by
-    apply Fin.ext
-    have hlen : (binaryWord K n.val).length = K := length_binaryWord n.isLt
-    simp only [BitString.ofFn_ofList hlen]
-    exact binaryValue_binaryWord K n.val
-
 /-- At least `2^K / M` strings in `BitString K` map to each `a : Fin M` under `modIdx`. -/
 theorem card_filter_binaryValue_mod_eq_ge {K M : ℕ} (hM : 0 < M) (a : Fin M) :
     2 ^ K / M ≤ #{v : BitString K | modIdx hM v = a} := by
-  have h1 : #{v : BitString K | modIdx hM v = a} =
-      #{n : Fin (2 ^ K) | n.val % M = a.val} := by
-    refine Finset.card_equiv (finBinaryEquiv K) fun v => ?_
-    simp [modIdx, finBinaryEquiv, Fin.ext_iff]
-  rw [h1]
-  have hf : ∀ k ∈ Finset.univ (α := Fin (2 ^ K / M)),
-      (⟨k.val * M + a.val, by
-        have hk : k.val + 1 ≤ 2 ^ K / M := k.isLt
-        have hmul := Nat.mul_le_mul_right M hk
-        have hle := Nat.div_mul_le_self (2 ^ K) M
-        nlinarith [a.isLt]⟩ : Fin (2 ^ K)) ∈
-      (Finset.univ.filter fun n : Fin (2 ^ K) => n.val % M = a.val) := by
-    intro k _
-    rw [Finset.mem_filter]
-    refine ⟨Finset.mem_univ _, ?_⟩
-    dsimp only
-    rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt a.isLt]
-  have hinj : ∀ k₁ ∈ Finset.univ (α := Fin (2 ^ K / M)),
-      ∀ k₂ ∈ Finset.univ (α := Fin (2 ^ K / M)),
-      (⟨k₁.val * M + a.val, by
-        have hk : k₁.val + 1 ≤ 2 ^ K / M := k₁.isLt
-        have hmul := Nat.mul_le_mul_right M hk
-        have hle := Nat.div_mul_le_self (2 ^ K) M
-        nlinarith [a.isLt]⟩ : Fin (2 ^ K)) =
-      (⟨k₂.val * M + a.val, by
-        have hk : k₂.val + 1 ≤ 2 ^ K / M := k₂.isLt
-        have hmul := Nat.mul_le_mul_right M hk
-        have hle := Nat.div_mul_le_self (2 ^ K) M
-        nlinarith [a.isLt]⟩ : Fin (2 ^ K)) → k₁ = k₂ := by
-    intro k₁ _ k₂ _ heq
-    have hval := congrArg Fin.val heq
-    have hmul : k₁.val = k₂.val :=
-      Nat.eq_of_mul_eq_mul_right hM (Nat.add_right_cancel hval)
-    exact Fin.ext hmul
-  simpa using Finset.card_le_card_of_injOn _ hf hinj
+  simp only [modIdx, Fin.ext_iff]
+  rw [card_filter_binaryValue_mod_eq a.isLt]
+  exact Nat.le_add_right _ _
 
 /-- At most `2^K / M + 1` strings in `BitString K` map to each `a : Fin M` under `modIdx`. -/
 theorem card_filter_binaryValue_mod_eq_le {K M : ℕ} (hM : 0 < M) (a : Fin M) :
     #{v : BitString K | modIdx hM v = a} ≤ 2 ^ K / M + 1 := by
-  have h1 : #{v : BitString K | modIdx hM v = a} =
-      #{n : Fin (2 ^ K) | n.val % M = a.val} := by
-    refine Finset.card_equiv (finBinaryEquiv K) fun v => ?_
-    simp [modIdx, finBinaryEquiv, Fin.ext_iff]
-  rw [h1]
-  have hlt (n : Fin (2 ^ K)) : n.val / M < 2 ^ K / M + 1 :=
-    Nat.div_lt_of_lt_mul ((n.isLt).trans (Nat.lt_mul_div_succ (2 ^ K) hM))
-  have hf : ∀ n ∈ Finset.univ.filter (fun n : Fin (2 ^ K) => n.val % M = a.val),
-      (⟨n.val / M, hlt n⟩ : Fin (2 ^ K / M + 1)) ∈ Finset.univ := fun _ _ => mem_univ _
-  have hinj : ∀ n₁ ∈ Finset.univ.filter (fun n : Fin (2 ^ K) => n.val % M = a.val),
-      ∀ n₂ ∈ Finset.univ.filter (fun n : Fin (2 ^ K) => n.val % M = a.val),
-      (⟨n₁.val / M, hlt n₁⟩ : Fin (2 ^ K / M + 1)) = ⟨n₂.val / M, hlt n₂⟩ → n₁ = n₂ := by
-    intro n₁ hn₁ n₂ hn₂ heq
-    rw [mem_filter] at hn₁ hn₂
-    have hd : n₁.val / M = n₂.val / M := congrArg Fin.val heq
-    apply Fin.ext
-    rw [← Nat.div_add_mod n₁.val M, ← Nat.div_add_mod n₂.val M, hd, hn₁.2, hn₂.2]
-  simpa using Finset.card_le_card_of_injOn _ hf hinj
+  simp only [modIdx, Fin.ext_iff]
+  rw [card_filter_binaryValue_mod_eq a.isLt]
+  split <;> omega
 
 private lemma sum_modIdx_eq_sum_card_mul {K M : ℕ} (hM : 0 < M) (g : Fin M → ℝ) :
     ∑ v : BitString K, g (modIdx hM v) =

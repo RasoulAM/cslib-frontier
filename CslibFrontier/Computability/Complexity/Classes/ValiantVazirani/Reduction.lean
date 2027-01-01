@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.ThreeSAT
 public import CslibFrontier.Computability.Complexity.Problems.USAT
-public import CslibFrontier.Foundations.Data.BitString.List
-public import CslibFrontier.Foundations.Data.BitString.List.Binary
 public import CslibFrontier.Foundations.Data.BitString.WordCount
 public import CslibFrontier.Languages.Probabilistic.Iteration
 public import CslibFrontier.Logics.Propositional.CNF.Encoding
@@ -24,10 +22,9 @@ import CslibFrontier.Foundations.Data.BitString.Affine
 import CslibFrontier.Foundations.Data.Finset.Sampling
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Logics.Propositional.CNF.PolyTime
-import CslibFrontier.Probability.PairwiseIndependentHash.Shift
+import CslibFrontier.Probability.BitString.AffineHash.Word
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Data.Fin.Tuple.Take
-import Mathlib.Data.List.GetD
 
 /-!
 # The Valiant–Vazirani randomized isolation reduction
@@ -52,8 +49,6 @@ injective `Cslib.Complexity.splitVarToNat`.
 
 * `Cslib.Complexity.ValiantVazirani.computableInPolyTime_reduce`: polynomial time.
 * `Cslib.Complexity.ValiantVazirani.reduce_mem_UNSAT`: soundness.
-* `Cslib.Complexity.ValiantVazirani.three_mul_two_pow_le_card_filter_card_filter_eq_one`: the
-  Valiant–Vazirani lemma for affine seeds, in integers.
 * `Cslib.Complexity.ValiantVazirani.three_mul_two_pow_le_card_reduce_mem_USAT`,
   `Cslib.Complexity.ValiantVazirani.three_div_le_dens_reduce_mem_USAT`: success probability
   `Ω(1 / n)`.
@@ -249,7 +244,8 @@ private theorem eval_hashCNF (σ : Var → Bool) (vars : List ℕ) (k : ℕ) (w 
   · obtain ⟨h0, hL, hs⟩ := h ⟨i, hi⟩
     exact ⟨h0, hL, fun j hj => (hs j hj).trans (by rw [List.getD_ofFn_of_lt _ hj]; rfl)⟩
 
-open BitString.LinearHash (affineHash isPairwiseIndependentHash_affineHash)
+open BitString.LinearHash
+  (affineHash unpackAffineSeed_eq_ofList three_mul_two_pow_le_card_isolatingSeed)
 
 /-- The variables `vars` read off an assignment of the original variables. -/
 def point (vars : List ℕ) (σ : ℕ → Bool) : BitString vars.length := fun j => σ vars[j]
@@ -431,44 +427,31 @@ private theorem goodRows_le (φ : CNF ℕ) : goodRows φ ≤ φ.vars.length + 2 
 private theorem goodRows_lt_two_pow_hashBits (φ : CNF ℕ) : goodRows φ < 2 ^ hashBits φ :=
   (goodRows_le φ).trans_lt (lt_two_pow_hashBits φ)
 
-/-- **The Valiant–Vazirani lemma in integers**: for a nonempty set `S` of bit strings of length
-`M`, with `k = log₂ #S + 2` random equations, exactly one element of `S` satisfies them for at
-least `3 / 16` of the `2 ^ (k M + k)` affine seeds. -/
-theorem three_mul_two_pow_le_card_filter_card_filter_eq_one {M : ℕ} {S : Finset (BitString M)}
-    (hS : S.Nonempty) :
-    3 * 2 ^ ((Nat.log 2 S.card + 2) * M + (Nat.log 2 S.card + 2)) ≤
-      16 * (Finset.univ.filter fun p :
-        (Fin (Nat.log 2 S.card + 2) → BitString M) × BitString (Nat.log 2 S.card + 2) =>
-          (S.filter fun x => affineHash p x = 0).card = 1).card := by
-  classical
-  set k := Nat.log 2 S.card + 2 with hk
-  have hY : Fintype.card (BitString k) = 2 ^ k := by simp
-  have hlog := Nat.pow_log_le_self 2 hS.card_pos.ne'
-  have hlog' := Nat.lt_pow_succ_log_self (b := 2) (by decide) S.card
-  have hdens :=
-    (isPairwiseIndependentHash_affineHash k M).three_sixteenths_le_dens_filter_card_filter_eq_one
-    (S := S) 0 (by rw [hY, hk, pow_add]; omega) (by rw [hY, hk, pow_add, pow_succ] at *; omega)
-  rw [Finset.dens, Fintype.card_prod, Fintype.card_fun, Fintype.card_fun, Fintype.card_fun,
-    Fintype.card_bool, Fintype.card_fin, Fintype.card_fin, le_div_iff₀ (by positivity)] at hdens
-  have h : (3 * 2 ^ (k * M + k) : ℚ≥0) ≤ 16 * (Finset.univ.filter fun p :
-      (Fin k → BitString M) × BitString k =>
-        (S.filter fun x => affineHash p x = 0).card = 1).card := by
-    rw [pow_add, pow_mul', ← mul_assoc]
-    convert mul_le_mul_of_nonneg_left hdens (by norm_num : (0 : ℚ≥0) ≤ 16) using 1
-    push_cast; ring
-  exact_mod_cast h
-
 open Classical in
 /-- The Valiant–Vazirani lemma for the formula: with `goodRows φ` random equations, at least
-`3 / 16` of the `2 ^ (k * n + k)` seeds isolate a solution of a satisfiable `φ`. -/
-private theorem three_mul_two_pow_le_card_isolates {φ : CNF ℕ} (hφ : φ.Satisfiable) :
-    3 * 2 ^ (goodRows φ * φ.vars.length + goodRows φ) ≤
-      16 * (Finset.univ.filter fun p :
-        (Fin (goodRows φ) → BitString φ.vars.length) × BitString (goodRows φ) =>
-          Isolates φ p).card := by
-  delta goodRows
-  convert three_mul_two_pow_le_card_filter_card_filter_eq_one (solutions_nonempty hφ) using 4
-  exact Iff.rfl
+`3 / 16` of the words long enough to specify the equations isolate a solution of `φ`. -/
+private theorem three_mul_two_pow_le_card_isolates {φ : CNF ℕ} (hφ : φ.Satisfiable) {m : ℕ}
+    (hm : goodRows φ * φ.vars.length + goodRows φ ≤ m) :
+    3 * 2 ^ m ≤ 16 * (Finset.univ.filter fun r : BitString m =>
+      Isolates φ (matrix (goodRows φ) φ.vars.length (List.ofFn r),
+        offset (goodRows φ) φ.vars.length (List.ofFn r))).card := by
+  have hlo := Nat.pow_log_le_self 2 (solutions_nonempty hφ).card_pos.ne'
+  have hhi := Nat.lt_pow_succ_log_self (b := 2) Nat.one_lt_two (solutions φ).card
+  rw [pow_succ] at hhi
+  have hl : 2 * (solutions φ).card ≤ 2 ^ goodRows φ := by
+    rw [goodRows, pow_add]
+    omega
+  have hu : 2 ^ goodRows φ ≤ 4 * (solutions φ).card := by
+    rw [goodRows, pow_add]
+    omega
+  have h := three_mul_two_pow_le_card_isolatingSeed (S := solutions φ) hl hu hm
+  refine h.trans_eq (congrArg (fun s : Finset (BitString m) => 16 * s.card)
+    (Finset.filter_congr fun r _ => ?_))
+  unfold Isolates
+  refine iff_of_eq (congrArg (fun s : Finset (BitString φ.vars.length) => s.card = 1)
+    (Finset.filter_congr fun x _ => ?_))
+  exact iff_of_eq (congrArg (fun p => affineHash p x = 0)
+    (unpackAffineSeed_eq_ofList (goodRows φ) φ.vars.length (List.ofFn r)))
 
 /-! ### Counting random words -/
 
@@ -481,49 +464,6 @@ theorem take_ofFn {m a : ℕ} (h : a ≤ m) (r : Fin m → Bool) :
 theorem drop_ofFn {m a : ℕ} (h : a ≤ m) (r : Fin m → Bool) :
     (List.ofFn r).drop a = List.ofFn fun j : Fin (m - a) => r ⟨a + j, by omega⟩ :=
   List.ext_getElem (by simp) fun i _ _ => by simp
-
-/-- The coefficients only read the first `k * width + k` bits. -/
-theorem matrix_take (k width : ℕ) (w : List Bool) :
-    matrix k width (w.take (k * width + k)) = matrix k width w := by
-  funext i j
-  simp only [matrix, BitString.block_apply, BitString.ofList, List.getD_eq_getElem?_getD,
-    List.getElem?_take]
-  rw [ite_eq_left (by have := (finProdFinEquiv (i, j)).isLt; omega)]
-
-/-- The offsets only read the first `k * width + k` bits. -/
-theorem offset_take (k width : ℕ) (w : List Bool) :
-    offset k width (w.take (k * width + k)) = offset k width w := by
-  funext i
-  simp only [offset, BitString.ofList, List.getD_eq_getElem?_getD, List.getElem?_drop,
-    List.getElem?_take]
-  rw [ite_eq_left (by omega)]
-
-/-- The coefficients of a word of exactly `k * width + k` bits are its first blocks. -/
-private theorem matrix_ofFn_append {k width : ℕ} (a : BitString (k * width)) (b : BitString k) :
-    matrix k width (List.ofFn (Fin.append a b)) = BitString.blocksEquiv a := by
-  rw [matrix, List.ofFn_fin_append, BitString.ofList_ofFn_append]; rfl
-
-/-- The offsets of a word of exactly `k * width + k` bits are its last `k` bits. -/
-private theorem offset_ofFn_append {k width : ℕ} (a : BitString (k * width)) (b : BitString k) :
-    offset k width (List.ofFn (Fin.append a b)) = b := by
-  rw [offset, List.ofFn_fin_append, List.drop_left' (by simp), BitString.ofList_ofFn]
-
-/-- Reading the coefficients and offsets is a bijection from words of exactly
-`k * width + k` bits. -/
-theorem card_filter_seed {k width : ℕ}
-    (U : (Fin k → BitString width) × BitString k → Prop) [DecidablePred U] :
-    (Finset.univ.filter fun v : Fin (k * width + k) → Bool =>
-      U (matrix k width (List.ofFn v), offset k width (List.ofFn v))).card =
-      (Finset.univ.filter U).card := by
-  refine Finset.card_nbij' (fun v => (matrix k width (List.ofFn v), offset k width (List.ofFn v)))
-    (fun p => Fin.append (BitString.blocksEquiv.symm p.1) p.2)
-    (fun _ hv => by simpa using hv) (fun p hp => ?_) (fun v _ => ?_) (fun _ _ => ?_)
-  · simp only [Finset.coe_filter, Finset.mem_univ, true_and, Set.mem_ofPred_eq] at hp ⊢
-    rwa [matrix_ofFn_append, offset_ofFn_append, Equiv.apply_symm_apply]
-  · conv_rhs => rw [← Fin.append_castAdd_natAdd (f := v)]
-    conv_lhs => rw [← Fin.append_castAdd_natAdd (f := v)]
-    simp only [matrix_ofFn_append, offset_ofFn_append, Equiv.symm_apply_apply]
-  · simp only [matrix_ofFn_append, offset_ofFn_append, Equiv.apply_symm_apply, Prod.mk.eta]
 
 open Classical in
 /-- The random words of length `m` for which the reduction outputs a uniquely satisfiable formula
@@ -547,28 +487,24 @@ private theorem three_mul_two_pow_le_card {φ : CNF ℕ} (hφ : φ.Satisfiable) 
     exact reduceWith_mem_USAT hr.2
   have hsplit := BitString.card_filter_take_drop (show t ≤ m by omega)
     (fun w => BitString.binaryValue w = k) (fun w => Isolates φ (matrix k n w, offset k n w))
-  have hrest := BitString.card_filter_take_drop (show k * n + k ≤ m - t by omega)
-    (fun w => Isolates φ (matrix k n w, offset k n w)) (fun _ => True)
-  simp only [and_true, Finset.filter_true, Finset.card_univ, Fintype.card_fun,
-    Fintype.card_bool, Fintype.card_fin, matrix_take, offset_take] at hrest
-  rw [card_filter_seed (fun p => Isolates φ p)] at hrest
+  have hrest := three_mul_two_pow_le_card_isolates hφ (show k * n + k ≤ m - t by omega)
   obtain ⟨u, hu⟩ := BitString.exists_binaryValue_eq (goodRows_lt_two_pow_hashBits φ)
   have hone : 1 ≤ (Finset.univ.filter fun u : Fin t → Bool =>
       BitString.binaryValue (List.ofFn u) = k).card :=
     Finset.card_pos.2 ⟨u, by simpa using hu⟩
-  calc 3 * 2 ^ m = 3 * 2 ^ (k * n + k) * 1 * (2 ^ t * 2 ^ (m - t - (k * n + k))) := by
-        conv_lhs => rw [show m = (k * n + k) + t + (m - t - (k * n + k)) by omega]
-        rw [pow_add, pow_add]; ring
-    _ ≤ 16 * (Finset.univ.filter fun p => Isolates φ p).card *
+  calc 3 * 2 ^ m = 3 * 2 ^ (m - t) * 1 * 2 ^ t := by
+        rw [mul_one, Nat.mul_assoc, ← pow_add, Nat.sub_add_cancel (show t ≤ m by omega)]
+    _ ≤ 16 * (Finset.univ.filter fun r : BitString (m - t) =>
+          Isolates φ (matrix k n (List.ofFn r), offset k n (List.ofFn r))).card *
           (Finset.univ.filter fun u : Fin t → Bool =>
-            BitString.binaryValue (List.ofFn u) = k).card *
-          (2 ^ t * 2 ^ (m - t - (k * n + k))) :=
-        Nat.mul_le_mul_right _ (Nat.mul_le_mul (three_mul_two_pow_le_card_isolates hφ) hone)
+            BitString.binaryValue (List.ofFn u) = k).card * 2 ^ t :=
+        Nat.mul_le_mul_right _ (Nat.mul_le_mul hrest hone)
     _ = 16 * 2 ^ t * (Finset.univ.filter fun r : Fin m → Bool =>
           BitString.binaryValue ((List.ofFn r).take t) = k ∧
             Isolates φ (matrix k n ((List.ofFn r).drop t),
               offset k n ((List.ofFn r).drop t))).card := by
-        rw [hsplit, hrest]; ring
+        rw [hsplit]
+        ring
     _ ≤ _ := Nat.mul_le_mul_left _ (Finset.card_le_card hsub)
 
 /-- The number of random bits the reduction reads on `φ`: `hashBits φ` selector bits, then the

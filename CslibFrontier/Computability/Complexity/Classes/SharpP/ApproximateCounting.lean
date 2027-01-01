@@ -329,26 +329,6 @@ of a `K`-bit string. -/
 private def levelHash (M K j : ℕ) (s : BitString K) (x : BitString M) : BitString j :=
   LinearHash.affineHash (unpackAffineSeed j M (List.ofFn s)) x
 
-/-- An affine seed is read from its first `j M + j` bits. -/
-private theorem unpackAffineSeed_take (j M : ℕ) (w : List Bool) :
-    unpackAffineSeed j M (w.take (j * M + j)) = unpackAffineSeed j M w := by
-  refine Prod.ext (funext fun i => List.ofFn_injective ?_) (List.ofFn_injective ?_)
-  · rw [ofFn_unpackAffineSeed_fst, ofFn_unpackAffineSeed_fst, List.take_take,
-      min_eq_left (Nat.le_add_right _ _)]
-  · rw [ofFn_unpackAffineSeed_snd, ofFn_unpackAffineSeed_snd, List.drop_take,
-      Nat.add_sub_cancel_left, listRow_zero, listRow_zero, ofList_take]
-
-/-- Reading a seed from the first `j M + j` of `K ≥ j M + j` uniform bits gives a uniform seed. -/
-private theorem dens_filter_unpackAffineSeed {j M K : ℕ} (hK : j * M + j ≤ K)
-    (g : (Fin j → BitString M) × BitString j → Prop) [DecidablePred g] :
-    dens {s : BitString K | g (unpackAffineSeed j M (List.ofFn s))} =
-      dens {s : BitString (j * M + j) | g (affineSeedEquiv j M s)} := by
-  have key := card_filter_take hK fun w => g (unpackAffineSeed j M w)
-  simp only [unpackAffineSeed_take] at key
-  simp only [Finset.dens, affineSeedEquiv_apply, BitString.card, key, Nat.cast_mul, Nat.cast_pow,
-    Nat.cast_ofNat]
-  rw [← Nat.sub_add_cancel hK, pow_add, Nat.add_sub_cancel, mul_div_mul_left _ _ (by positivity)]
-
 /-- **Prefix-seeded affine hashing is pairwise independent** when the `K`-bit string holds the
 `j M + j` bits of a seed. -/
 private theorem isPairwiseIndependentHash_levelHash {M K j : ℕ} (hK : j * M + j ≤ K) :

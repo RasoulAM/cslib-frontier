@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.Data.BitString.Binary
 public import Mathlib.Order.PiLex
 import CslibFrontier.Foundations.Data.BitString.List.BinaryOrder
+import CslibFrontier.Foundations.Data.Fin.ResidueCount
 import CslibFrontier.Foundations.Data.List.OfFnPositions
 
 /-!
@@ -17,11 +18,16 @@ import CslibFrontier.Foundations.Data.List.OfFnPositions
 
 Reversing the coordinates of `BitString.equivFin` puts the most significant bit first, so
 lexicographic comparison agrees with numeric comparison on values that fit the width.
+
+Likewise, `card_filter_binaryValue_mod_eq` counts words with a given remainder by counting
+integers in the interval represented by the words.
 -/
 
 public section
 
 namespace Cslib.BitString
+
+open scoped Finset
 
 /-- Write the `w`-bit representation of `x` with its most significant bit at index zero.
 The coordinates reverse `equivFin`, so for `x < 2 ^ w` this has the same bits as
@@ -71,5 +77,20 @@ theorem highBits_eq_iff {w u v : ℕ} (hu : u < 2 ^ w) (hv : v < 2 ^ w) :
     highBits w u = highBits w v ↔ u = v :=
   ⟨fun h => congrArg Fin.val ((strictMono_highBits w).injective
     (a₁ := ⟨u, hu⟩) (a₂ := ⟨v, hv⟩) (congrArg toLex h)), fun h => h ▸ rfl⟩
+
+/-- Reading a `w`-bit word most significant bit first and taking its remainder modulo `m` gives
+each residue one word per complete block of `m`, and one more in the final partial block. -/
+theorem card_filter_binaryValue_mod_eq {w m i : ℕ} (hi : i < m) :
+    #{r : BitString w | binaryValue (List.ofFn r) % m = i} =
+      2 ^ w / m + if i < 2 ^ w % m then 1 else 0 := by
+  rw [← ForMathlib.Fin.card_filter_mod_eq (n := 2 ^ w) hi]
+  symm
+  let e := (equivFin w).symm.trans (Equiv.arrowCongr Fin.revPerm (Equiv.refl Bool))
+  refine Finset.card_equiv e fun x => ?_
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  have he : e x = highBits w x.val := by
+    funext j
+    exact (equivFin_symm_apply x j.rev).trans (highBits_apply_testBit x.isLt j).symm
+  rw [he, binaryValue_ofFn_highBits, min_eq_left (Nat.le_sub_one_of_lt x.isLt)]
 
 end Cslib.BitString

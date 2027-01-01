@@ -5,6 +5,7 @@ Authors: Samuel Schlesinger
 -/
 
 import CslibFrontier.Computability.Complexity.Classes.ValiantVazirani
+import CslibFrontier.Computability.Complexity.Classes.ValiantVazirani.ParityReduction
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Probability.Isolation
 
@@ -59,6 +60,25 @@ example : CNF.Satisfiable (reduce ([[(0, true)]], [false, true, true, true])) �
       [(3, true), (1, true), (0, false)]] by decide]
   rintro ⟨σ, hσ⟩
   cases h₀ : σ 0 <;> cases h₁ : σ 1 <;> cases h₃ : σ 3 <;> simp [h₀, h₁, h₃] at hσ
+
+/-! ### Odd-satisfiability reduction on general Boolean formulas -/
+
+private def tautology : QBF ℕ := .or (.var 37) (.not (.var 37))
+
+private def contradiction : QBF ℕ := .and (.var 37) (.not (.var 37))
+
+open Classical in
+example :
+    ∃ (f : QBF ℕ × List Bool → CNF ℕ) (seedLength : QBF ℕ → ℕ),
+      (∀ r, SharpSAT (f (.top, r)) = 1) ∧
+      (∀ r, SharpSAT (f (contradiction, r)) = 0) ∧
+      1 / 8 ≤ Finset.dens (Finset.univ.filter fun r : BitString (seedLength tautology) =>
+        f (tautology, List.ofFn r) ∈ ParitySAT) := by
+  obtain ⟨f, seedLength, -, -, hzero, hconst, hprob⟩ := exists_polyTime_parityReduction
+  refine ⟨f, seedLength, fun r => ?_, hzero contradiction (by decide) (by decide), ?_⟩
+  · exact (hconst .top (by decide) (by decide) r).trans (by decide)
+  · have hn : tautology.distinctFreeVars.length = 1 := by decide
+    simpa only [hn, max_self, Nat.cast_one, mul_one] using hprob tautology (by decide) (by decide)
 
 /-! ### Isolation lemma: unique vs tied minimum weight -/
 
