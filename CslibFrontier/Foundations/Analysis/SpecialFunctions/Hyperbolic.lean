@@ -249,4 +249,9 @@ theorem log_cosh_ge_sq_div_two_sub_quartic (x : ℝ) :
     zero_pow (by norm_num : 2 ≠ 0), zero_pow (by norm_num : 4 ≠ 0), zero_div, sub_self] at h
   linarith
 
+/-- For every `x : ℝ`, `Real.cosh x ≤ Real.exp |x|`. -/
+theorem cosh_le_exp_abs (x : ℝ) : cosh x ≤ exp |x| := by
+  rw [cosh_eq]
+  linarith [exp_le_exp.mpr (le_abs_self x), exp_le_exp.mpr (neg_le_abs x)]
+
 end Cslib.ForMathlib.Real

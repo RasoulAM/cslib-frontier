@@ -13,8 +13,11 @@ public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Analysis.InnerProductSpace.Basic
 public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Analysis.SpecialFunctions.Exp
+public import Mathlib.Data.Nat.Factorial.DoubleFactorial
 import CslibFrontier.Foundations.Algebra.LogConvex
 import CslibFrontier.Foundations.Data.BitString.Sign.BigOperators
+import CslibFrontier.Foundations.Data.Finset.Expect
+import CslibFrontier.Foundations.Data.Nat.DoubleFactorial
 import CslibFrontier.Foundations.Probability.Gaussian.ExpSq
 import CslibFrontier.Probability.KWiseIndependent
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Series
@@ -51,7 +54,8 @@ moment-generating-function bounds used for random sign projections.
 ## Main results
 
 * `Cslib.BitString.expect_sq_sum_mul_signVal`, `Cslib.BitString.expect_sum_mul_signVal_pow_four`,
-  `Cslib.BitString.expect_sum_mul_signVal_pow_four_le`: the second and fourth moments.
+  `Cslib.BitString.expect_sum_mul_signVal_pow_four_le`,
+  `Cslib.BitString.expect_sum_signVal_even_pow_le`: second, fourth, and all-order even moments.
 * `Cslib.BitString.sqrt_sum_sq_div_three_le_expect_abs_sum_mul_signVal`,
   `Cslib.BitString.two_pow_mul_sqrt_sum_sq_div_three_le_sum_abs`: elementary Khintchine `L¹`–`L²`
   lower bound for arbitrary real weights, in average and hypercube-sum forms.
@@ -75,6 +79,7 @@ moment-generating-function bounds used for random sign projections.
 public section
 
 open Finset Real
+open scoped Nat
 open scoped BigOperators
 
 namespace Cslib.BitString
@@ -273,5 +278,101 @@ theorem expect_exp_mul_sq_sum_mul_signVal_le (a : ι → ℝ) {t : ℝ} (ht : 0 
                 ring_nf
     _ = (√(1 - 2 * (t * ∑ i, a i ^ 2)))⁻¹ := by
         rw [integral_exp_mul_sq_gaussianReal hta', NNReal.coe_one, mul_one]
+
+private theorem choose_two_mul_doubleFactorial_le {l r : ℕ} (hr : r ≤ l) :
+    Nat.choose (2 * l) (2 * r) * (2 * r - 1)‼ ≤ (2 * l - 1)‼ * Nat.choose l r := by
+  let f : Bool → ℕ := fun b => if b then l - r else r
+  have hne : (false : Bool) ≠ true := Bool.false_ne_true
+  have hsum : ∑ b ∈ ({false, true} : Finset Bool), f b = l := by
+    rw [Finset.sum_pair hne]
+    simp only [f, Bool.false_eq_true, ↓reduceIte]
+    omega
+  have hid := Cslib.ForMathlib.doubleFactorial_mul_multinomial hsum
+  rw [Nat.binomial_eq_choose hne, Nat.binomial_eq_choose hne, Finset.prod_pair hne] at hid
+  dsimp only [f] at hid
+  simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_sub_of_le hr,
+    show 2 * r + 2 * (l - r) = 2 * l by omega] at hid
+  rw [hid, ← mul_assoc]
+  exact Nat.le_mul_of_pos_right _ (Nat.doubleFactorial_pos _)
+
+private theorem avg_add_sub_one_pow_two_mul (x : ℝ) (l : ℕ) :
+    ((x + 1) ^ (2 * l) + (x + (-1)) ^ (2 * l)) / 2 =
+      ∑ r ∈ range (l + 1), (Nat.choose (2 * l) (2 * r) : ℝ) * x ^ (2 * r) := by
+  rw [add_pow, add_pow, ← sum_add_distrib, sum_div]
+  have hterm : ∀ k ∈ range (2 * l + 1),
+      (x ^ k * (1 : ℝ) ^ (2 * l - k) * (Nat.choose (2 * l) k : ℝ) +
+        x ^ k * (-1 : ℝ) ^ (2 * l - k) * (Nat.choose (2 * l) k : ℝ)) / 2 =
+      if Even k then (Nat.choose (2 * l) k : ℝ) * x ^ k else 0 := fun k hk => by
+    have hkle : k ≤ 2 * l := Nat.lt_succ_iff.mp (mem_range.mp hk)
+    rcases Nat.even_or_odd k with he | ho
+    · have he' : Even (2 * l - k) := by
+        rcases he with ⟨j, rfl⟩
+        exact ⟨l - j, by omega⟩
+      rw [ite_eq_left he, one_pow, he'.neg_one_pow]
+      ring
+    · have ho' : Odd (2 * l - k) := by
+        rcases ho with ⟨j, rfl⟩
+        exact ⟨l - j - 1, by omega⟩
+      rw [ite_eq_right (Nat.not_even_iff_odd.mpr ho), one_pow, ho'.neg_one_pow]
+      ring
+  rw [sum_congr rfl hterm, ← sum_filter]
+  refine (sum_bij (fun r _ => 2 * r)
+    (fun r hr => mem_filter.mpr
+      ⟨mem_range.mpr (by
+        have := mem_range.mp hr
+        omega), ⟨r, by omega⟩⟩)
+    (fun _ _ _ _ h => by omega)
+    (fun k hk => by
+      rcases (mem_filter.mp hk).2 with ⟨r, rfl⟩
+      have hkr := mem_range.mp (mem_filter.mp hk).1
+      exact ⟨r, mem_range.mpr (by omega), by omega⟩)
+    (fun _ _ => rfl)).symm
+
+/-- **Gaussian-moment upper bound on even Rademacher moments:** for all `N, l : ℕ`,
+`𝔼[(∑_{j=1}^N ε_j)^{2 l}] ≤ (2 l - 1)‼ * N^l`. -/
+theorem expect_sum_signVal_even_pow_le (N : ℕ) :
+    ∀ l : ℕ, (𝔼 ε : Fin N → Bool, (∑ j : Fin N, signVal (ε j)) ^ (2 * l)) ≤
+      ((2 * l - 1)‼ : ℝ) * (N : ℝ) ^ l := by
+  induction N with
+  | zero =>
+    intro l
+    cases l with
+    | zero => simp
+    | succ l => simp
+  | succ N ih =>
+    intro l
+    rw [Fin.expect_univ_cons_bool, ← expect_add_distrib, div_eq_mul_inv, expect_mul]
+    have hbin (s : Fin N → Bool) :
+        ((∑ j : Fin (N + 1), signVal ((Fin.cons false s : Fin (N + 1) → Bool) j)) ^ (2 * l) +
+          (∑ j : Fin (N + 1), signVal ((Fin.cons true s : Fin (N + 1) → Bool) j)) ^ (2 * l)) / 2 =
+          ∑ r ∈ range (l + 1),
+            (Nat.choose (2 * l) (2 * r) : ℝ) * (∑ j : Fin N, signVal (s j)) ^ (2 * r) := by
+      have hf : (∑ j : Fin (N + 1), signVal ((Fin.cons false s : Fin (N + 1) → Bool) j)) =
+          (∑ j : Fin N, signVal (s j)) + 1 := by simp [Fin.sum_univ_succ, add_comm]
+      have ht : (∑ j : Fin (N + 1), signVal ((Fin.cons true s : Fin (N + 1) → Bool) j)) =
+          (∑ j : Fin N, signVal (s j)) + (-1) := by simp [Fin.sum_univ_succ, add_comm]
+      rw [hf, ht]
+      exact avg_add_sub_one_pow_two_mul _ l
+    simp_rw [← div_eq_mul_inv, hbin]
+    rw [expect_sum_comm]
+    calc ∑ r ∈ range (l + 1),
+            𝔼 s : Fin N → Bool,
+              (Nat.choose (2 * l) (2 * r) : ℝ) * (∑ j : Fin N, signVal (s j)) ^ (2 * r)
+        = ∑ r ∈ range (l + 1), (Nat.choose (2 * l) (2 * r) : ℝ) *
+            𝔼 s : Fin N → Bool, (∑ j : Fin N, signVal (s j)) ^ (2 * r) :=
+          sum_congr rfl fun r _ => (mul_expect _ _ _).symm
+      _ ≤ ∑ r ∈ range (l + 1), (Nat.choose (2 * l) (2 * r) : ℝ) *
+            (((2 * r - 1)‼ : ℝ) * (N : ℝ) ^ r) :=
+          sum_le_sum fun r _ => mul_le_mul_of_nonneg_left (ih r) (Nat.cast_nonneg _)
+      _ ≤ ∑ r ∈ range (l + 1), (((2 * l - 1)‼ : ℝ) * (Nat.choose l r : ℝ)) * (N : ℝ) ^ r := by
+          refine sum_le_sum fun r hr => ?_
+          rw [← mul_assoc]
+          refine mul_le_mul_of_nonneg_right ?_ (pow_nonneg (Nat.cast_nonneg _) _)
+          exact_mod_cast choose_two_mul_doubleFactorial_le (Nat.lt_succ_iff.mp (mem_range.mp hr))
+      _ = ((2 * l - 1)‼ : ℝ) * ((N : ℝ) + 1) ^ l := by
+          rw [add_pow, mul_sum]
+          exact sum_congr rfl fun r _ => by ring
+      _ = ((2 * l - 1)‼ : ℝ) * ((N + 1 : ℕ) : ℝ) ^ l := by
+          rw [Nat.cast_add, Nat.cast_one]
 
 end Cslib.BitString
