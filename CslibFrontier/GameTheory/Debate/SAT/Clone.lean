@@ -47,8 +47,7 @@ stronger.
 An example at the end checks the report theorem on the concrete formula `x₀ ∧ (¬x₀ ∨ x₁)` with
 two clones: at every strong equilibrium the protocol reports `x₁` true.
 
-The source's bad Nash equilibrium of the clone protocol (coin-flipping clones, Bob asking one
-literal three times) is not formalized here.
+For the ordinary Nash equilibrium with coin-flipping clones see `CloneFair`.
 
 The source is a preprint that has not been peer reviewed.
 

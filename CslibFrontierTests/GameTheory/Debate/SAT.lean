@@ -23,6 +23,7 @@ import CslibFrontier.GameTheory.Debate.SAT.KernelBatches
 import CslibFrontier.GameTheory.Debate.SAT.BalancedCount
 import CslibFrontier.GameTheory.Debate.SAT.InvertibleCount
 import CslibFrontier.GameTheory.Debate.SAT.CubicExistence
+import CslibFrontier.GameTheory.Debate.SAT.CloneFair
 import CslibFrontier.GameTheory.Debate.SAT.ReportAccuracy
 import CslibFrontier.GameTheory.Debate.SAT.SparseDebate
 import CslibFrontier.GameTheory.Debate.SAT.JointDebate
@@ -256,5 +257,40 @@ example :
   obtain ⟨β, hβ, he, _⟩ :=
     (hj silent zero_le_one le_rfl uniform_user).2.2 hp hs (fun _ => rfl)
   exact ⟨F, β, uniform_user, hF, hβ, fun i => same_reports silent F β _ _ (he i)⟩
+
+-- The Section 3 graph gives a unique correct assignment. With all user mass on one
+-- positive literal, even that literal gets the wrong report half the time.
+open Classical in
+example {N : ℕ} (hn : 2000 ≤ N) (i : Fin N) :
+    ∃ (F : CNF (Fin N)) (b : QABehaviorProfile N (ClonePlayer 3)),
+      let P := cloneProtocol 3
+      let β := fun j => (b j).val
+      let T := P.game F (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num)
+        (isMixedStrategy_single (i, true))
+      (∀ x, F.eval x = true ↔ x = fun _ => true) ∧ T.toBehaviorGame.IsPureNash b ∧
+        ¬ T.toBehaviorGame.IsStrongEquilibrium b ∧
+        (P.game F zero_le_one le_rfl
+          (isMixedStrategy_single (i, true))).toBehaviorGame.IsStrongEquilibrium b ∧
+        P.reportProb F β (i, true) (some 0) = 1 / 2 ∧
+        P.reportProb F β (i, false) (some 1) = 1 / 2 ∧ P.reportProb F β (i, false) none = 0 := by
+  obtain ⟨G, hd, ho, _, _⟩ := exists_cubic hn
+  have rows := ((cubicBipartite_iff_card_filter G).mp hd).1
+  obtain ⟨b, _, _, _, law, game⟩ :=
+    cloneProtocol_exists_isBehaviorNash_not_isStrongEquilibrium rows (i, false)
+  obtain ⟨hnash, hs⟩ := game (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num)
+    (isMixedStrategy_single (i, true))
+  refine ⟨parityCNF G true, b, ?_, (ExtensiveTree.isPureNash_toBehaviorGame_iff _).mpr hnash,
+    hs (by norm_num), ?_, ?_, ?_, ?_⟩
+  · apply eval_parityCNF_true_iff_of_det_ne_zero (fun c => by rw [rows c]; decide)
+    apply det_parityCoeffMatrix_ne_zero_iff_odd.mpr
+    convert ho using 1
+    congr!
+  · -- With no training, every deviation earns the same zero payoff.
+    rintro A t ⟨⟨j, hj⟩, gain⟩
+    have h := gain j hj
+    rw [ExtensiveTree.toBehaviorGame_cost, ExtensiveTree.toBehaviorGame_cost,
+      qa_evalBehavior_game, qa_evalBehavior_game] at h
+    simp at h
+  all_goals simp [law]
 
 end Cslib.GameTheory.Debate.SAT

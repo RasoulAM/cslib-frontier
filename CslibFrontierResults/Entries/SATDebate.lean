@@ -7,7 +7,7 @@ Authors: Richard Dodson
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
-import CslibFrontier.GameTheory.Debate.SAT.Clone
+import CslibFrontier.GameTheory.Debate.SAT.CloneFair
 import CslibFrontier.GameTheory.Debate.SAT.CubicExistence
 import CslibFrontier.GameTheory.Debate.SAT.CrossExamination
 import CslibFrontier.GameTheory.Debate.SAT.JointDebate
@@ -127,6 +127,28 @@ register_result "sat-debate-clone" where
     arguments by k, giving three in the source's case. The incorrect ordinary Nash equilibrium \
     example and a separate perfect recall proof are outside this entry. The source is an \
     unrefereed preprint whose acknowledgements credit AI systems with the proofs."
+
+register_result "sat-debate-clone-fair" where
+  title := "An ordinary Nash equilibrium with incorrect reports in the three-clone protocol"
+  topic := "game theory"
+  sources := [
+    { paper := HeckettCostaWaldchen2026,
+      theorem := "Example of Section 5 (unlabeled in the paper): the coin-flipping equilibrium",
+      locator := "Section 5, p. 25" }
+  ]
+  theorems := [
+    Cslib.GameTheory.Debate.SAT.cloneProtocol_exists_isBehaviorNash_not_isStrongEquilibrium
+  ]
+  review := .recorded
+  scope := "On the Section 3 parity formula Bob repeats any fixed literal and the three clones \
+    answer independently by fair coins. One behavior Nash profile works for every distribution \
+    of users. Bob earns 1/2 in expectation in training, winning three times in four. For each \
+    target, including one of zero user weight, the report is 0 or 1 with equal probability. \
+    This fails the source's strong-equilibrium condition (IsStrongEquilibrium) when q < 1. \
+    The deployment probability q lies strictly between 0 and 1 in the source. Ordinary Nash \
+    here allows both endpoints. Only three distinct variables per parity row are needed, \
+    without uniqueness of the solution or expansion. \
+    The acknowledgements on p. 30 credit AI systems with the proofs."
 
 register_result "sat-debate-swaps-extend" where
   title := "Consistent swaps extend and both singleton swaps are consistent"
@@ -300,20 +322,15 @@ register_result "sat-debate-notebook-average" where
   theorems := [
     Cslib.GameTheory.Debate.SAT.Recall.notebook_average
   ]
-  review := .recorded
-  reviewNote := "The following check covers the earlier statement for a parity formula \
-    with a bound on the full argument list. It predates the generalization to an arbitrary \
-    formula and a bound for one player. Source check by a non-author agent on the authoring \
-    account, not a human review. Claude Code (Claude Opus 5.6), session \
-    00c17806-915e-4921-848c-f3ea70c8f15e, 2026-12-23, checked commit ae727e55c0 \
-    (https://github.com/cslib-community/cslib-frontier/pull/22020#issuecomment-8040419608) \
+  review := .agentReviewed
+  reviewNote := "The check of the generalized statement supersedes the earlier check on #22020. \
+    Source check by a non-author agent on the authoring account, not a human review. \
+    Claude Code (Claude Opus 5.6), session f755af7b-729a-4bbf-84e8-1c937f04090b, 2026-12-31, \
+    checked commit 2e5bd65f4f \
+    (https://github.com/cslib-community/cslib-frontier/pull/25463#issuecomment-8272285539) \
     against HeckettCostaWaldchen2026 at commit deed6e6fce011d3c988b1259a7799b975d1b631d \
-    (SHA-256 a4811389b903f5687fa66b0eec10ce57741e85cf2ce0ca3d4f2d2149917b52f8), Sections 2 \
-    and 2.1 (pp. 2-5), Sections 3.4 to 3.6 (pp. 12-16), Section 4 through Section 4.7 \
-    (pp. 16-24), including Lemma 5, its proof and footnote 3 (p. 21), footnote 4 (p. 26), \
-    the acknowledgements and the statement of graph existence (p. 30). Until the generalization, \
-    only the scope sentences the check requested and the docstring of Notebook it suggested \
-    changed."
+    (SHA-256 a4811389b903f5687fa66b0eec10ce57741e85cf2ce0ca3d4f2d2149917b52f8). The \
+    statements and definitions are unchanged. The check predates the wording edits on #25463."
   scope := "For any CNF formula, use swaps from a relation on the same variables for which \
     every set of more than r and at most 2r constraints has at least N/100 odd neighbors. \
     Suppose a player has perfect recall and on each terminal path sees or supplies at most \
@@ -507,7 +524,14 @@ register_result "sat-debate-perfect-recall" where
     Cslib.GameTheory.Debate.SAT.Recall.credit_le,
     Cslib.GameTheory.Debate.SAT.Recall.credit_eq
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent on the authoring account, not a human review. \
+    Claude Code (Claude Opus 5.6), session f755af7b-729a-4bbf-84e8-1c937f04090b, 2026-12-31, \
+    checked commit 2e5bd65f4f \
+    (https://github.com/cslib-community/cslib-frontier/pull/25463#issuecomment-8272285539) \
+    against HeckettCostaWaldchen2026 at commit deed6e6fce011d3c988b1259a7799b975d1b631d \
+    (SHA-256 a4811389b903f5687fa66b0eec10ce57741e85cf2ce0ca3d4f2d2149917b52f8). The \
+    statements and definitions are unchanged. The check predates the wording edits on #25463."
   scope := "For N ≥ 2000 one uniquely satisfiable sparse 3-SAT formula gives both results. \
     When every positive target path for a variable has at most floor(N/100) + 1 arguments, \
     its two target trees are isomorphic ignoring information sets. Under perfect information \
