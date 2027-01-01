@@ -157,14 +157,17 @@ public theorem realizePattern (stable : Stable H F) (ha : a ∉ F) (U : Finset I
     exact ⟨U, hu, fun _ _ _ => by simp, fun x hx => (h x hx).elim⟩
   · simp
 
-private def ExtendsP (a b : Pattern I d) := a.vars ⊆ b.vars ∧ matchesOn a b.bits
+/-- Pattern extension: larger scope agreeing on the previously pinned bits. -/
+@[expose] public def ExtendsP (a b : Pattern I d) := a.vars ⊆ b.vars ∧ matchesOn a b.bits
 
 omit [Fintype I] in
-private theorem ExtendsP.pins (e : ExtendsP a b) {x : I → Bool} (h : matchesOn b x) :
+/-- Any assignment matching an extended pattern matches the original. -/
+public theorem ExtendsP.pins (e : ExtendsP a b) {x : I → Bool} (h : matchesOn b x) :
     matchesOn a x := fun i hi => (h i (e.1 hi)).trans (e.2 i hi)
 
 omit [Fintype I] in
-private theorem ExtendsP.trans {c : Pattern I d} (e : ExtendsP a b) (g : ExtendsP b c) :
+/-- Pattern extension is transitive. -/
+public theorem ExtendsP.trans {c : Pattern I d} (e : ExtendsP a b) (g : ExtendsP b c) :
     ExtendsP a c := ⟨e.1.trans g.1, e.pins g.2⟩
 
 /-- Restricting a safe pattern to a subset of its variables stays outside a saturated family. -/

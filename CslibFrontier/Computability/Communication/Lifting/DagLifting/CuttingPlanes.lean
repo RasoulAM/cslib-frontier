@@ -274,30 +274,24 @@ end LiftedCNF
 section CuttingPlanesRefutations
 
 private theorem isSemanticRefutation_ineq_step {X Y : Type*}
-    [DecidableEq X] [DecidableEq Y] {φ : CNF (X ⊕ Y)} {k : ℕ}
+    {O : Type*} {R : (X → Bool) → (Y → Bool) → O → Prop}
+    {init : Set (Set ((X ⊕ Y) → Bool))} {k : ℕ}
     {D : Fin k → Set ((X ⊕ Y) → Bool)} {I : Fin k → Ineq (X ⊕ Y)}
-    (hderiv : IsSemanticDerivation ((fun J : Ineq (X ⊕ Y) => {σ | J.Holds σ}) '' φ.toIneqs) D)
+    (hderiv : IsSemanticDerivation init D)
     (hI : ∀ j, D j = {σ | (I j).Holds σ})
     {lhsX : Fin k → (X → Bool) → ℤ} {rhsY : Fin k → (Y → Bool) → ℤ}
     (hlt_iff : ∀ j x y, lhsX j x < rhsY j y ↔ ¬ (I j).Holds (Sum.elim x y))
-    (c₀ : Clause (X ⊕ Y)) (j : Fin k) :
-    (∃ c, ∀ x y, lhsX j x < rhsY j y → c ∈ φ ∧ c.eval (Sum.elim x y) = false) ∨
+    (c₀ : O)
+    (tag : ∀ A ∈ init, ∃ o, ∀ x y, Sum.elim x y ∉ A → R x y o) (j : Fin k) :
+    (∃ c, ∀ x y, lhsX j x < rhsY j y → R x y c) ∨
       ∃ i₁ i₂ : Fin j.val, ∀ x y, lhsX j x < rhsY j y →
         lhsX (Fin.castLE j.isLt.le i₁) x < rhsY (Fin.castLE j.isLt.le i₁) y ∨
         lhsX (Fin.castLE j.isLt.le i₂) x < rhsY (Fin.castLE j.isLt.le i₂) y := by
   rcases hderiv j with hinit | huniv | ⟨i₁, i₂, hi₁, hi₂, hsub⟩
-  · obtain ⟨_, ⟨c, hc, rfl⟩, hJeq⟩ := hinit
-    refine .inl ⟨c, fun x y hlt => ⟨hc, ?_⟩⟩
-    rw [hlt_iff] at hlt
-    have hnotMem : Sum.elim x y ∉ D j := by
-      rw [hI]
-      exact hlt
-    rw [← hJeq] at hnotMem
-    change ¬ c.toIneq.Holds (Sum.elim x y) at hnotMem
-    rw [Clause.holds_toIneq_iff] at hnotMem
-    cases hc' : c.eval (Sum.elim x y)
-    · rfl
-    · exact absurd hc' hnotMem
+  · obtain ⟨o, ho⟩ := tag _ hinit
+    refine .inl ⟨o, fun x y h => ho _ _ ?_⟩
+    rw [hI]
+    exact (hlt_iff _ _ _).mp h
   · refine .inl ⟨c₀, fun x y hlt => ?_⟩
     exfalso
     rw [hlt_iff] at hlt
@@ -325,25 +319,26 @@ private theorem isSemanticRefutation_ineq_step {X Y : Type*}
     rw [hI] at hm
     exact hlt hm
 
-private theorem exists_triangleDag_search_of_isSemanticRefutation_ineq {X Y : Type*}
-    [DecidableEq X] [DecidableEq Y] {φ : CNF (X ⊕ Y)} {k : ℕ}
+/-- A semantic refutation by integer inequalities solves any relation
+for which each initial line has a fixed answer on its falsity set. -/
+theorem exists_triangleDag_of_tagged_inequalities {X Y : Type*}
+    {O : Type*} {R : (X → Bool) → (Y → Bool) → O → Prop}
+    {init : Set (Set ((X ⊕ Y) → Bool))} {k : ℕ}
     {D : Fin k → Set ((X ⊕ Y) → Bool)} {I : Fin k → Ineq (X ⊕ Y)}
-    (hD : IsSemanticRefutation ((fun J : Ineq (X ⊕ Y) => {σ | J.Holds σ}) '' φ.toIneqs) D)
-    (hI : ∀ j, D j = {σ | (I j).Holds σ}) :
-    Nonempty (TriangleDag (fun (x : X → Bool) (y : Y → Bool) c =>
-      c ∈ φ ∧ c.eval (Sum.elim x y) = false) k) := by
-  have hunsat : ¬ φ.Satisfiable := by
-    rintro ⟨σ, hσ⟩
-    refine hD.not_exists_forall_mem ⟨σ, ?_⟩
-    rintro _ ⟨J, hJ, rfl⟩
-    exact (CNF.holds_toIneqs_iff σ φ).2 hσ J hJ
-  let c₀ : Clause (X ⊕ Y) := φ.head (CNF.ne_nil_of_not_satisfiable hunsat)
+    (hD : IsSemanticRefutation init D) (hI : ∀ j, D j = {σ | (I j).Holds σ})
+    (tag : ∀ A ∈ init, ∃ o, ∀ x y, Sum.elim x y ∉ A → R x y o) :
+    Nonempty (TriangleDag R k) := by
+  have ex : ∃ A ∈ init, (fun _ => false) ∉ A := by
+    by_contra! h
+    exact hD.not_exists_forall_mem ⟨_, h⟩
+  obtain ⟨A, hA, _⟩ := ex
+  obtain ⟨c₀, _⟩ := tag _ hA
   obtain ⟨hderiv, root, hrootEmpty⟩ := hD
   let lhsX : Fin k → (X → Bool) → ℤ := fun j => Ineq.leftSumOn id (I j).coeff
   let rhsY : Fin k → (Y → Bool) → ℤ := fun j y => (I j).bound - Ineq.rightSumOn id (I j).coeff y
   have hlt_iff : ∀ j x y, lhsX j x < rhsY j y ↔ ¬ (I j).Holds (Sum.elim x y) :=
     fun j => (I j).leftSum_lt_sub_rightSum_iff
-  refine ⟨⟨lhsX, rhsY, root, ?_, isSemanticRefutation_ineq_step hderiv hI hlt_iff c₀⟩⟩
+  refine ⟨⟨lhsX, rhsY, root, ?_, isSemanticRefutation_ineq_step hderiv hI hlt_iff c₀ tag⟩⟩
   intro x y
   rw [hlt_iff]
   intro holds
@@ -352,6 +347,20 @@ private theorem exists_triangleDag_search_of_isSemanticRefutation_ineq {X Y : Ty
     exact holds
   rw [hrootEmpty] at hm
   exact hm
+
+/-- Any semantic refutation by integer inequalities yields a triangle DAG for
+the search problem of finding a falsified clause, for any bipartition. -/
+theorem exists_triangleDag_search_of_isSemanticRefutation_ineq {X Y : Type*}
+    [DecidableEq X] [DecidableEq Y] {φ : CNF (X ⊕ Y)} {k : ℕ}
+    {D : Fin k → Set ((X ⊕ Y) → Bool)} {I : Fin k → Ineq (X ⊕ Y)}
+    (hD : IsSemanticRefutation ((fun J : Ineq (X ⊕ Y) => {σ | J.Holds σ}) '' φ.toIneqs) D)
+    (hI : ∀ j, D j = {σ | (I j).Holds σ}) :
+    Nonempty (TriangleDag (fun (x : X → Bool) (y : Y → Bool) c =>
+      c ∈ φ ∧ c.eval (Sum.elim x y) = false) k) := by
+  apply exists_triangleDag_of_tagged_inequalities hD hI
+  rintro _ ⟨_, ⟨c, hc, rfl⟩, rfl⟩
+  refine ⟨c, fun x y bad => ⟨hc, Bool.eq_false_iff.mpr fun h => bad ?_⟩⟩
+  exact (Clause.holds_toIneq_iff _ _).mpr h
 
 /-- Every `k`-line semantic refutation (`IsSemanticRefutation`) of
 `(fun I => {σ | I.Holds σ}) '' (liftedCNF φ b).toIneqs` whose lines are arbitrary-weight integer

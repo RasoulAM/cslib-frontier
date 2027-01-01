@@ -99,6 +99,33 @@ structure TriangleDag {X Y O : Type*} (R : X → Y → O → Prop) (s : ℕ) whe
           aliceWeight (Fin.castLE v.isLt.le i₁) x < bobWeight (Fin.castLE v.isLt.le i₁) y ∨
             aliceWeight (Fin.castLE v.isLt.le i₂) x < bobWeight (Fin.castLE v.isLt.le i₂) y
 
+/-- A binary triangle DAG supplies an answer at every pair of inputs. -/
+theorem TriangleDag.answer {X Y O : Type*} {s : ℕ} {R : X → Y → O → Prop}
+    (D : TriangleDag R s) (x : X) (y : Y) : ∃ o, R x y o := by
+  classical
+  let B : Finset (Fin s) := {j : Fin s | D.aliceWeight j x < D.bobWeight j y}
+  have ne : B.Nonempty := ⟨D.root, mem_filter.mpr ⟨mem_univ _, D.rootUniv _ _⟩⟩
+  have lt := (mem_filter.mp (B.min'_mem ne)).2
+  rcases D.step (B.min' ne) with ⟨T, leaf⟩ | ⟨i, j, step⟩
+  · exact ⟨T, leaf _ _ lt⟩
+  · have no (i : Fin (B.min' ne).val) :
+        ¬ D.aliceWeight (i.castLE (B.min' ne).isLt.le) x <
+          D.bobWeight (i.castLE (B.min' ne).isLt.le) y :=
+      fun h => (show i.castLE (B.min' ne).isLt.le < B.min' ne from i.isLt).not_ge
+        (B.min'_le _ (mem_filter.mpr ⟨mem_univ _, h⟩))
+    exact ((step _ _ lt).elim (no i) (no j)).elim
+
+/-- Precompose a triangle DAG with maps of both inputs and relabel its answers by `f`. -/
+def TriangleDag.comap {X Y O X' Y' O' : Type*} {s : ℕ} {R : X → Y → O → Prop}
+    {R' : X' → Y' → O' → Prop} (D : TriangleDag R s) (A : X' → X) (B : Y' → Y) (f : O → O')
+    (hf : ∀ x y o, R (A x) (B y) o → R' x y (f o)) : TriangleDag R' s where
+  aliceWeight j x := D.aliceWeight j (A x)
+  bobWeight j y := D.bobWeight j (B y)
+  root := D.root
+  rootUniv _ _ := D.rootUniv _ _
+  step j := (D.step j).imp (fun ⟨o, h⟩ => ⟨f o, fun x y lt => hf x y o (h _ _ lt)⟩)
+    fun ⟨i₁, i₂, h⟩ => ⟨i₁, i₂, fun _ _ => h _ _⟩
+
 /-- A binary **rectangle-DAG** with `s` topologically ordered nodes solving a search problem `R` on
 `X × Y`. -/
 structure RectangleDag {X Y O : Type*} (R : X → Y → O → Prop) (s : ℕ) where
