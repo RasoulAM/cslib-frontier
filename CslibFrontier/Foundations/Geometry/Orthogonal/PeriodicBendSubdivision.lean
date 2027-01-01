@@ -228,6 +228,16 @@ theorem bendSubdivisionDrawing_endpoints (D : PeriodicDrawing G) :
   rw [cellOffset_eq_of_gridSize_eq (D.bendSubdivisionDrawing_gridSize)]
   exact ⟨rfl, rfl⟩
 
+/-- Each lifted subdivision edge is the two-point route between its placed endpoints. -/
+theorem liftRoute_bendSubdivision_eq_endpoints (D : PeriodicDrawing G)
+    (e : D.bendSubdivisionGraph.EdgeCopy) :
+    D.bendSubdivisionDrawing.liftRoute e =
+      [D.bendSubdivisionDrawing.liftPoint e.source,
+        D.bendSubdivisionDrawing.liftPoint e.target] := by
+  have h := D.bendSubdivisionDrawing.liftRoute_endpoints D.bendSubdivisionDrawing_endpoints e
+  simp only [liftRoute, bendSubdivisionDrawing, translate, List.map_cons, List.map_nil] at h ⊢
+  exact congrArg₂ (fun a b => [a, b]) (Option.some.inj h.1) (Option.some.inj h.2)
+
 private def Bend.parentEdge {D : PeriodicDrawing G} (b : Bend D) (z : Fin d → ℤ) : G.EdgeCopy :=
   ⟨b.edge, z - D.cellIndex b.point⟩
 
