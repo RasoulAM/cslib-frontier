@@ -7,10 +7,10 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Protocols.UC.AdaptiveToStaticConcrete
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveToStaticSeparation
 public import CslibFrontier.Crypto.Protocols.UC.PPT.AdaptiveToStaticExecCut
 import CslibFrontier.Crypto.Negligible.Basic
-import CslibFrontier.Crypto.Protocols.UC.AdaptiveToStaticConcrete
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -29,7 +29,9 @@ router (no equivalence to Canetti's ITM UC model [Canetti2020] or ordinary stati
   `Bool`-view `.erasing` separation on `staticVsAdaptReal` vs. `staticVsAdaptIdeal` (matched
   `.static` `steadyExecCut` emulation over every control port, vs. exact `1 / 2` adaptive advantage
   refuting `steadyExecCut` to `all` and `AdaptiveBoundedEmulation .adaptive`).
-* `UC.Computational.exists_unitErasing_adaptiveBoundedEmulation_static_not_adaptive`:
+* `UC.Computational.adaptLeak_adaptiveBoundedEmulation_static`,
+  `UC.Computational.not_adaptiveEmulatesOn_adaptive_adaptLeak`,
+  `UC.Computational.exists_unitErasing_adaptiveBoundedEmulation_static_not_adaptive`:
   `2`-party `Unit`-view `.erasing` separation with static `AdaptiveBoundedEmulation` over every
   control port (proved via exact static execution equality) and exact adaptive advantage `1`, using
   a shared-state `AdaptiveProtocol.onCorrupt` hook rather than isolated per-party local states.
@@ -257,7 +259,10 @@ private noncomputable abbrev aNet2 :
     WordPort (AdaptiveNetQ 2 Unit Unit) (AdaptiveNetR Bool Unit Unit) :=
   WordPort.adaptiveNet p2 uPort Decoder.unit
 
-private theorem adaptLeakReal_isPPT : adaptLeakReal.IsPPT p2 uPort Decoder.unit := by
+/-- `adaptLeakReal` is strict PPT. -/
+theorem adaptLeakReal_isPPT :
+    adaptLeakReal.IsPPT (WordPort.party (WordPort.ofDecoder Decoder.unit Decoder.bool))
+      (WordPort.ofDecoder Decoder.unit Decoder.unit) Decoder.unit := by
   let dSt := Decoder.finite (Bool × Bool)
   let EIn := encHandlerCall (encPPTParam 0) (encFinite (Unit ⊕ Unit)) encBits
   let br : Unit ⊕ Unit → PPTParam 0 × ((Unit ⊕ Unit) × List Bool) × List Bool →
@@ -303,7 +308,10 @@ private theorem adaptLeakReal_isPPT : adaptLeakReal.IsPPT p2 uPort Decoder.unit 
     corrupt_le := fun _ _ (s : Bool × Bool) =>
       (length_encFinite_lt (α := Bool × Bool) _).le.trans (Nat.le_add_left _ _) }⟩
 
-private theorem adaptLeakIdeal_isPPT : adaptLeakIdeal.IsPPT p2 uPort Decoder.unit := by
+/-- `adaptLeakIdeal` is strict PPT. -/
+theorem adaptLeakIdeal_isPPT :
+    adaptLeakIdeal.IsPPT (WordPort.party (WordPort.ofDecoder Decoder.unit Decoder.bool))
+      (WordPort.ofDecoder Decoder.unit Decoder.unit) Decoder.unit := by
   let EIn := encHandlerCall (encPPTParam 0) (encFinite (Unit ⊕ Unit)) encBits
   let br : Unit ⊕ Unit → PPTParam 0 × ((Unit ⊕ Unit) × List Bool) × List Bool →
       List Bool × List Bool
@@ -339,9 +347,12 @@ private theorem adaptLeakIdeal_isPPT : adaptLeakIdeal.IsPPT p2 uPort Decoder.uni
     corruptGrowth := fun _ => 0, corruptGrowth_poly := .const 0
     corrupt_le := fun _ _ _ => le_rfl }⟩
 
-private theorem adaptLeak_reachable (P : AdaptiveProtocol 2 Unit Bool Unit Unit Unit) :
-    P.IsReachableReplyBounded p2 uPort encUnit :=
-  .of_isReplyBounded P.onCorrupt
+/-- Any `2`-party `Unit`-view protocol with empty `net` output is reachably reply-bounded. -/
+theorem adaptLeak_reachable (P : AdaptiveProtocol 2 Unit Bool Unit Unit Unit) :
+    P.IsReachableReplyBounded (WordPort.party (WordPort.ofDecoder Decoder.unit Decoder.bool))
+      (WordPort.ofDecoder Decoder.unit Decoder.unit) encUnit := by
+  change P.IsReachableReplyBounded p2 uPort encUnit
+  exact .of_isReplyBounded P.onCorrupt
     ⟨fun _ => (p2.reply none).length + (p2.reply (some false)).length +
         (p2.reply (some true)).length, .const _, fun _ q _ x _ => by
       rcases q with _ | _
@@ -351,7 +362,11 @@ private theorem adaptLeak_reachable (P : AdaptiveProtocol 2 Unit Bool Unit Unit 
         · cases b <;> omega
       · exact Nat.zero_le _⟩ (.const 0) fun _ _ _ => le_rfl
 
-private theorem adaptLeakEnv_isPPT : adaptLeakEnv.IsPPT p2 aNet2 := by
+/-- `adaptLeakEnv` is strict PPT. -/
+theorem adaptLeakEnv_isPPT :
+    adaptLeakEnv.IsPPT (WordPort.party (WordPort.ofDecoder Decoder.unit Decoder.bool))
+      (WordPort.adaptiveNet (WordPort.party (WordPort.ofDecoder Decoder.unit Decoder.bool))
+        (WordPort.ofDecoder Decoder.unit Decoder.unit) Decoder.unit) := by
   let iE := WordInterface.adaptiveExec p2 aNet2
   have hlast : IsOraclePPTOn encEnvParam encBool fun e =>
       ProbOracleComp.lowerWith iE e.replyBound
@@ -377,6 +392,60 @@ private theorem adaptLeakEnv_isPPT : adaptLeakEnv.IsPPT p2 aNet2 := by
     (by fun_prop) (iE.isOraclePPTOn_lowerWith_queryIgnore (fun _ => .inr (.corrupt 0))
       (.const (iE.channel (.inr (.corrupt 0)))) (.const (iE.request (.inr (.corrupt 0))))
       (by fun_prop) hlast)
+
+private theorem sampled_advantage_adaptLeak_eq_one
+    (S : AdaptiveAdversary 2 Unit Bool Unit Unit Unit
+      (AdaptiveNetQ 2 Unit Unit) (AdaptiveNetR Bool Unit Unit))
+    (draw : Sampler) (κ : ℕ) :
+    Game.advantage
+      (sampled (adaptiveExec .adaptive adaptLeakReal
+        (adaptiveDummyAdversary (fun _ => ∅) Unit Unit) adaptLeakEnv) draw κ)
+      (sampled (adaptiveExec .adaptive adaptLeakIdeal S adaptLeakEnv) draw κ) = 1 := by
+  simpa only [sampled, adaptiveExec, adaptLeakEnv, PMF.bind_const, adaptiveAdvantage] using
+    adaptiveAdvantage_adaptLeak_eq_one S κ []
+
+/-- `adaptLeakReal` is statically `AdaptiveBoundedEmulation`-equivalent to `adaptLeakIdeal` over
+every control port `ctrl` (proved via exact static execution equality with identity simulator). -/
+theorem adaptLeak_adaptiveBoundedEmulation_static {AdvQ AdvR : Type} (ctrl : WordPort AdvQ AdvR) :
+    let uP : WordPort Unit Unit := WordPort.ofDecoder Decoder.unit Decoder.unit
+    let bP : WordPort Unit Bool := WordPort.ofDecoder Decoder.unit Decoder.bool
+    let pP : WordPort (Fin 2 × Unit) (Option Bool) := WordPort.party bP
+    AdaptiveBoundedEmulation .static pP ctrl uP Decoder.unit uP Decoder.unit
+      adaptLeakReal adaptLeakIdeal :=
+  ⟨WordPort.computable_partyIndex bPort, adaptLeakReal_isPPT, adaptLeakIdeal_isPPT,
+    fun A hA => ⟨A, hA, fun _ ⟨hZ', hcapA, _⟩ =>
+      ⟨hZ', hcapA,
+        (adaptLeak_reachable adaptLeakIdeal).replyCapOn_router Decoder.unit rfl .static _ _⟩,
+      fun Z _ => Close.of_eval_eq fun κ z =>
+        congrArg ProbComp.eval (adaptiveExec_static_adaptLeak_eq A Z κ z)⟩⟩
+
+/-- In `.adaptive` mode, `adaptLeakReal` vs. `adaptLeakIdeal` refutes `AdaptiveEmulatesOn .adaptive`
+from `steadyExecCut` to `all`, and hence `AdaptiveBoundedEmulation .adaptive`. -/
+theorem not_adaptiveEmulatesOn_adaptive_adaptLeak :
+    let uP : WordPort Unit Unit := WordPort.ofDecoder Decoder.unit Decoder.unit
+    let bP : WordPort Unit Bool := WordPort.ofDecoder Decoder.unit Decoder.bool
+    let pP : WordPort (Fin 2 × Unit) (Option Bool) := WordPort.party bP
+    let aNet := WordPort.adaptiveNet pP uP Decoder.unit
+    ¬ AdaptiveEmulatesOn .adaptive pP aNet
+        (AdaptiveProfile.steadyExecCut .adaptive pP uP Decoder.unit aNet adaptLeakReal)
+        (AdaptiveProfile.all aNet) adaptLeakReal adaptLeakIdeal ∧
+      ¬ AdaptiveBoundedEmulation .adaptive pP aNet uP Decoder.unit uP Decoder.unit
+        adaptLeakReal adaptLeakIdeal := by
+  have hnot : ¬ AdaptiveEmulatesOn .adaptive p2 aNet2
+      (AdaptiveProfile.steadyExecCut .adaptive p2 uPort Decoder.unit aNet2 adaptLeakReal)
+      (AdaptiveProfile.all aNet2) adaptLeakReal adaptLeakIdeal := fun hem => by
+    let D := adaptiveDummyAdversary (n := 2) (In := Unit) (Out := Bool) (View := Unit)
+      (fun _ => ∅) Unit Unit
+    obtain ⟨S, w⟩ := hem D ⟨Machine.isPPTFamily_id _, .const ∅, steadyAdversaryAdmissible_dummy 0 _⟩
+    have hcl := w.close adaptLeakEnv
+      ⟨adaptLeakEnv_isPPT, adaptiveAdversaryCap_dummy p2 aNet2 _ adaptLeakEnv,
+        (adaptLeak_reachable adaptLeakReal).replyCapOn_router Decoder.unit rfl .adaptive _ _⟩
+      _ (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+    exact not_negligible_const one_ne_zero
+      ((congrArg Negligible (funext fun κ =>
+        (sampled_advantage_adaptLeak_eq_one S _ κ).symm)).mpr hcl)
+  exact ⟨hnot, fun hb => hnot (hb.emulates.mono (fun _ ⟨h1, h2, _⟩ => ⟨h1, h2⟩)
+    (fun _ h => ⟨h.1, trivial⟩) (fun _ _ _ h => h) (fun _ _ _ _ _ _ h => ⟨h.1, trivial⟩))⟩
 
 /-- Execution-capped exact advantage `= 1` adaptive-vs-static separation for `Unit`-view `.erasing`
 protocols: `AdaptiveBoundedEmulation .static` holds over every control port (proved via exact
@@ -409,37 +478,12 @@ theorem exists_unitErasing_adaptiveBoundedEmulation_static_not_adaptive :
       ¬ AdaptiveEmulatesOn .adaptive pP aNet
           (AdaptiveProfile.steadyExecCut .adaptive pP uP Decoder.unit aNet P)
           (AdaptiveProfile.all aNet) P Q ∧
-      ¬ AdaptiveBoundedEmulation .adaptive pP aNet uP Decoder.unit uP Decoder.unit P Q := by
-  have hadv : ∀ S draw κ,
-      Game.advantage
-        (sampled (adaptiveExec .adaptive adaptLeakReal
-          (adaptiveDummyAdversary (fun _ => ∅) Unit Unit) adaptLeakEnv) draw κ)
-        (sampled (adaptiveExec .adaptive adaptLeakIdeal S adaptLeakEnv) draw κ) = 1 := by
-    intro S draw κ
-    simpa only [sampled, adaptiveExec, adaptLeakEnv, PMF.bind_const, adaptiveAdvantage] using
-      adaptiveAdvantage_adaptLeak_eq_one S κ []
-  have hnot : ¬ AdaptiveEmulatesOn .adaptive p2 aNet2
-      (AdaptiveProfile.steadyExecCut .adaptive p2 uPort Decoder.unit aNet2 adaptLeakReal)
-      (AdaptiveProfile.all aNet2) adaptLeakReal adaptLeakIdeal := fun hem => by
-    let D := adaptiveDummyAdversary (n := 2) (In := Unit) (Out := Bool) (View := Unit)
-      (fun _ => ∅) Unit Unit
-    obtain ⟨S, w⟩ := hem D ⟨Machine.isPPTFamily_id _, .const ∅, steadyAdversaryAdmissible_dummy 0 _⟩
-    have hcl := w.close adaptLeakEnv
-      ⟨adaptLeakEnv_isPPT, adaptiveAdversaryCap_dummy p2 aNet2 _ adaptLeakEnv,
-        (adaptLeak_reachable adaptLeakReal).replyCapOn_router Decoder.unit rfl .adaptive _ _⟩
-      _ (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
-    exact not_negligible_const one_ne_zero
-      ((congrArg Negligible (funext fun κ => (hadv S _ κ).symm)).mpr hcl)
-  refine ⟨adaptLeakReal, adaptLeakIdeal, adaptLeakEnv, rfl, rfl, adaptLeakReal_isPPT,
-    adaptLeakIdeal_isPPT, fun ctrl =>
-      ⟨WordPort.computable_partyIndex bPort, adaptLeakReal_isPPT, adaptLeakIdeal_isPPT,
-        fun A hA => ⟨A, hA, fun Z ⟨hZ', hcapA, _⟩ =>
-          ⟨hZ', hcapA,
-            (adaptLeak_reachable adaptLeakIdeal).replyCapOn_router Decoder.unit rfl .static _ _⟩,
-          fun Z _ => Close.of_eval_eq fun κ z =>
-            congrArg ProbComp.eval (adaptiveExec_static_adaptLeak_eq A Z κ z)⟩⟩,
-    adaptLeakEnv_isPPT, hadv, hnot, fun hb => hnot (hb.emulates.mono (fun _ ⟨h1, h2, _⟩ => ⟨h1, h2⟩)
-      (fun _ h => ⟨h.1, trivial⟩) (fun _ _ _ h => h) (fun _ _ _ _ _ _ h => ⟨h.1, trivial⟩))⟩
+      ¬ AdaptiveBoundedEmulation .adaptive pP aNet uP Decoder.unit uP Decoder.unit P Q :=
+  ⟨adaptLeakReal, adaptLeakIdeal, adaptLeakEnv, rfl, rfl, adaptLeakReal_isPPT,
+    adaptLeakIdeal_isPPT, fun ctrl => adaptLeak_adaptiveBoundedEmulation_static ctrl,
+    adaptLeakEnv_isPPT, sampled_advantage_adaptLeak_eq_one,
+    not_adaptiveEmulatesOn_adaptive_adaptLeak.1,
+    not_adaptiveEmulatesOn_adaptive_adaptLeak.2⟩
 
 end UnitViewSep
 

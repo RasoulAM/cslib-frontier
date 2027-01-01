@@ -711,9 +711,10 @@ private theorem not_protocolCap_static_echoTrapSim_clampStatic :
 /-- Sharpness of ideal-side `AdaptiveProtocolCap .static` under `clampStatic`: there exist a
 1-party `.erasing`, strict-PPT protocol `P`, a strict-PPT simulator `S` carrying a full matched
 `AdaptiveWitness .adaptive` from `execCut` to `execCut` against `D.clampStatic`, and a 1-query
-strict-PPT environment `Z₁` admitted by `execCut .static` for `(P, D)`, such that `S.clampStatic`
-violates `AdaptiveProtocolCap .static` (and hence `(AdaptiveProfile.execCut .static ... P).Tests`)
-with exact exponential threshold `2 ^ (κ + 1) + 2 ≤ L`. -/
+strict-PPT environment `Z₁` (`∀ κ z, IsQueryBounded (Z₁ κ z) 1`) admitted by `execCut .static`
+for `(P, D)`, such that `S.clampStatic` violates `AdaptiveProtocolCap .static` (and hence
+`(AdaptiveProfile.execCut .static ... P).Tests`) with exact exponential threshold
+`2 ^ (κ + 1) + 2 ≤ L`. -/
 theorem exists_adaptive_execCut_clampStatic_protocolCap_failure :
     let uPort : WordPort Unit Unit := WordPort.ofDecoder Decoder.unit Decoder.unit
     let bitsP : WordPort (List Bool) (List Bool) := WordPort.ofDecoder Decoder.bits Decoder.bits
@@ -728,6 +729,7 @@ theorem exists_adaptive_execCut_clampStatic_protocolCap_failure :
       (Z₁ : AdaptiveEnvironment 1 Unit Unit
         (AdaptiveNetQ 1 Unit (List Bool)) (AdaptiveNetR Unit (List Bool) Unit)),
       P.memory = .erasing ∧ P.IsPPT pP bitsP Decoder.unit ∧
+      (∀ κ z, ProbOracleComp.IsQueryBounded (Z₁ κ z) 1) ∧
       (AdaptiveProfile.execCut .static pP bitsP Decoder.unit aNet P).Tests pP aNet D Z₁ ∧
       AdaptiveWitness .adaptive pP aNet
         (AdaptiveProfile.execCut .adaptive pP bitsP Decoder.unit aNet P)
@@ -736,7 +738,9 @@ theorem exists_adaptive_execCut_clampStatic_protocolCap_failure :
       ¬ AdaptiveProtocolCap .static pP bitsP Decoder.unit P S.clampStatic Z₁ ∧
       ¬ (AdaptiveProfile.execCut .static pP bitsP Decoder.unit aNet P).Tests
           pP aNet S.clampStatic Z₁ :=
-  ⟨echoGateProto, echoTrapSim, oneNetEnv, rfl, echoGateProto_isPPT, oneNetEnv_tests_static,
+  ⟨echoGateProto, echoTrapSim, oneNetEnv, rfl, echoGateProto_isPPT,
+    fun _ _ => (OracleComp.IsCostBounded.query _).bind (m := 0) fun _ => .pure _ 0,
+    oneNetEnv_tests_static,
     ⟨⟨echoTrapSim_isPPT, .const ∅⟩,
       fun Z ⟨hZ, _, hcapX⟩ => ⟨hZ,
         (echoTrapSim_isReplyBounded.isReachableReplyBounded.liftRight
@@ -769,7 +773,7 @@ private example :
       (Z₁ : AdaptiveEnvironment 1 Unit Unit
         (AdaptiveNetQ 1 Unit (List Bool)) (AdaptiveNetR Unit (List Bool) Unit)),
       ¬ AdaptiveProtocolCap .static p1E bW Decoder.unit P S.clampStatic Z₁ :=
-  let ⟨P, S, Z₁, _, _, _, _, hnot, _⟩ := exists_adaptive_execCut_clampStatic_protocolCap_failure
+  let ⟨P, S, Z₁, _, _, _, _, _, hnot, _⟩ := exists_adaptive_execCut_clampStatic_protocolCap_failure
   ⟨⟨adaptiveEmulatesOn_static_steadyExecCut_sep _, not_adaptiveEmulatesOn_adaptive_sep.2⟩,
     ⟨P, S, Z₁, hnot⟩⟩
 
