@@ -490,6 +490,45 @@ theorem bendSubdivisionLiftedFan_endpoints (D : PeriodicDrawing G) (hG : G.IsWel
   simp only [dilateRoute, translate, List.head?_map, List.getLast?_map, hh, hl,
     Option.map_some, zero_add, and_true]
 
+/-- Positive dilation preserves orthogonality of a placed fan. -/
+theorem bendSubdivisionLiftedFan_orthogonal (D : PeriodicDrawing G) (hG : G.IsWellFormed)
+    (hd : D.bendSubdivisionGraph.DegreeAtMost 4) (k : ℕ) {m : ℕ} (hm : m ≠ 0)
+    (i : PeriodicGraph.Incidence D.bendSubdivisionGraph.EdgeCopy) :
+    Orthogonal.IsOrthogonal (D.bendSubdivisionLiftedFan hG hd k m i) := by
+  unfold bendSubdivisionLiftedFan
+  dsimp only
+  rw [isOrthogonal_dilateRoute_iff hm, isOrthogonal_translate_iff]
+  exact bendSubdivisionFanRoute_orthogonal (D := D) _ _
+
+/-- Positive dilation preserves simplicity of a placed fan. -/
+theorem bendSubdivisionLiftedFan_simple (D : PeriodicDrawing G) (hG : G.IsWellFormed)
+    (hd : D.bendSubdivisionGraph.DegreeAtMost 4) (k : ℕ) {m : ℕ} (hm : m ≠ 0)
+    (i : PeriodicGraph.Incidence D.bendSubdivisionGraph.EdgeCopy) :
+    IsSimple (D.bendSubdivisionLiftedFan hG hd k m i) := by
+  unfold bendSubdivisionLiftedFan
+  dsimp only
+  rw [isSimple_dilateRoute_iff hm, isSimple_translate_iff]
+  exact bendSubdivisionFanRoute_simple ..
+
+/-- Translating an incidence translates its fan by the scaled period. -/
+theorem bendSubdivisionLiftedFan_translate (D : PeriodicDrawing G) (hG : G.IsWellFormed)
+    (hd : D.bendSubdivisionGraph.DegreeAtMost 4) (k m : ℕ)
+    (i : PeriodicGraph.Incidence D.bendSubdivisionGraph.EdgeCopy) (z : Fin d → ℤ) :
+    D.bendSubdivisionLiftedFan hG hd k m (i.translate z) =
+      translate ((m * k) • D.bendSubdivisionDrawing.cellOffset z)
+        (D.bendSubdivisionLiftedFan hG hd k m i) := by
+  have h := congrArg (fun v => k • D.bendSubdivisionDrawing.liftPoint v) (i.vertexCopy_translate z)
+  simp only [PeriodicDrawing.liftPoint_translate, nsmul_add] at h
+  have hcomp (a b : Point) (r : Route) :
+      dilateRoute m (translate (a + b) r) = translate (m • b) (dilateRoute m (translate a r)) := by
+    simp only [dilateRoute, translate, List.map_map, Function.comp_def, ← add_assoc, nsmul_add]
+  unfold bendSubdivisionLiftedFan
+  dsimp only
+  rw [h, hcomp, ← mul_smul]
+  congr 2
+  cases i with
+  | mk e target => cases target <;> rfl
+
 /-- The fans of distinct incidences at a common lifted vertex meet only at that vertex. -/
 theorem bendSubdivisionLiftedFan_contact {D : PeriodicDrawing G} (hD : D.IsPlanar)
     (hG : G.IsWellFormed) (hd : D.bendSubdivisionGraph.DegreeAtMost 4) (k m : ℕ)
@@ -1124,7 +1163,8 @@ theorem bendSubdivisionRasterCore_near (D : PeriodicDrawing G) (hG : G.IsWellFor
   exact ⟨x, hx, (dist_triangle p q x).trans (by linarith only [hpq, hqx])⟩
 
 omit [DecidableEq V] in
-private theorem bendSubdivision_span_le {D : PeriodicDrawing G} (hD : D.HasEndpoints)
+/-- Every lifted subdivision segment spans at most twice the grid size in each coordinate. -/
+theorem bendSubdivision_span_le {D : PeriodicDrawing G} (hD : D.HasEndpoints)
     (hL : D.IsLocal) (e : D.bendSubdivisionGraph.EdgeCopy) :
     let a := D.bendSubdivisionDrawing.liftPoint e.source
     let b := D.bendSubdivisionDrawing.liftPoint e.target
@@ -1495,12 +1535,7 @@ theorem bendSubdivisionLiftedFan_disjoint {D : PeriodicDrawing G} (hD : D.IsPlan
   have hG' := D.bendSubdivisionGraph_wellFormed hG
   have hab : a ≠ b := fun h => hne (D.liftPoint_bendSubdivision_injOn hD
     (i.vertex_mem hG') (j.vertex_mem hG') h)
-  have hseg : Disjoint (segment a a) (segment b b) := by
-    simp only [segment, segment_same, Set.disjoint_singleton]
-    exact realPoint_injective.ne hab
-  have hsep : (m * k : ℕ) ≤ dist (realPoint ((m * k) • a)) (realPoint ((m * k) • b)) :=
-    dist_dilated_segments_ge (Or.inl rfl) (Or.inl rfl) hseg
-      (left_mem_segment ℝ _ _) (left_mem_segment ℝ _ _)
+  have hsep := dist_dilated_points_ge hab (m * k)
   refine Set.disjoint_left.mpr fun p hi hj => ?_
   have hx := bendSubdivisionLiftedFan_near D hG hd k m hi
   have hy := bendSubdivisionLiftedFan_near D hG hd k m hj

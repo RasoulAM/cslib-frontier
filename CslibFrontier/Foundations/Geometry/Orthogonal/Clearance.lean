@@ -73,6 +73,15 @@ theorem dist_dilated_segments_ge {a b c d : Point}
   simpa only [mul_one] using mul_le_mul_of_nonneg_left
     (dist_segment_ge_one hab hcd hdisj hp hq) (Nat.cast_nonneg k)
 
+/-- Distinct lattice points have distance at least `k` after dilation by `k`. -/
+theorem dist_dilated_points_ge {a b : Point} (hne : a ≠ b) (k : ℕ) :
+    (k : ℝ) ≤ dist (realPoint (k • a)) (realPoint (k • b)) := by
+  have hdisj : Disjoint (segment a a) (segment b b) := by
+    simp only [segment, segment_same, Set.disjoint_singleton]
+    exact realPoint_injective.ne hne
+  exact dist_dilated_segments_ge (Or.inl rfl) (Or.inl rfl) hdisj
+    (left_mem_segment ℝ _ _) (left_mem_segment ℝ _ _)
+
 private theorem axis_of_mem_segmentPieces {r : Route} (hr : IsOrthogonal r)
     {e : Point × Point} (he : e ∈ segmentPieces r) : e.1.1 = e.2.1 ∨ e.1.2 = e.2.2 := by
   match r with
