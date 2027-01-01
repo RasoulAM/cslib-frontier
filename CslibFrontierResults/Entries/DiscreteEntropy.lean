@@ -10,6 +10,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Probability.BinaryEntropy
 import CslibFrontier.Probability.Divergence
+import CslibFrontier.Probability.Divergence.Coin
 import CslibFrontier.Probability.Divergence.MixtureDerivative
 import CslibFrontier.Probability.Entropy.CrossEntropy
 import CslibFrontier.Probability.Entropy.Infinite
@@ -40,6 +41,39 @@ register_result "binary-entropy-endpoint-slopes" where
   scope := "For entropy in bits, the derivative tends to positive infinity as the probability \
     decreases to zero and negative infinity as it increases to one. The one-sided limits \
     exclude both endpoint values of the totalized derivative."
+
+register_result "binary-divergence-coins" where
+  title := "Binary divergence and its quadratic lower bound"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 2.1",
+      locator := "CUP prepublication 2024-08-16, pp. 22–23 (PDF pp. 47–48), (2.6)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.klDiv_coin,
+    Cslib.Probability.PMF.ofReal_two_mul_sub_sq_le_klDiv_coin
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    47784004fd27fb2bfe2df742c1e067b6b590e398 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25285#independent-source-check)."
+  scope := "All Bernoulli parameters including deterministic laws. Divergence in nats."
+
+register_result "binary-divergence-event" where
+  title := "Divergence of event probabilities"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Corollary 2.19",
+      locator := "CUP prepublication 2024-08-16, p. 35 (PDF p. 60)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.klDiv_coin_measureReal_le
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    a866258a250453828ffe8ab1e6571adb41174ea8 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25285#independent-source-check)."
+  scope := "Measurable events including null and certain events."
 
 register_result "discrete-entropy-relabeling" where
   title := "Zero entropy characterizes point masses and relabeling preserves entropy"

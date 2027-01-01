@@ -10,7 +10,8 @@ module
 public import CslibFrontier.Computability.Circuit.Monotone.MatchingExponential.Removal.Contraction
 public import CslibFrontier.Probability.PMF.Coin
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogRatio
-import CslibFrontier.Probability.BinaryKL
+import CslibFrontier.Probability.Divergence
+import CslibFrontier.Probability.Divergence.Coin
 import CslibFrontier.Probability.Divergence.Finite
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Expect
@@ -46,18 +47,11 @@ private theorem expect_coin (p : I) (φ : Bool → ℝ) :
     PMF.expect (PMF.coin p) φ = p * φ true + (1 - p) * φ false := by
   simp [PMF.expect, PMF.coin_apply_toReal]
 
-
-private theorem support_subset_coin {q : I} (q0 : 0 < (q : ℝ)) (q1 : (q : ℝ) < 1) (P : PMF Bool) :
-    P.support ⊆ (PMF.coin q).support := fun b _ => (PMF.mem_support_iff _ _).2 fun zero => by
-  have := PMF.coin_apply_toReal q b
-  rw [zero, ENNReal.toReal_zero] at this
-  cases b <;> simp at this <;> linarith
-
-/-- The divergence of a `p`-coin from a `q`-coin is the binary divergence. -/
+/-- Real form of binary divergence for an interior reference coin. -/
 private theorem klDiv_coin (p q : I) (q0 : 0 < (q : ℝ)) (q1 : (q : ℝ) < 1) :
     D[PMF.coin p, PMF.coin q] = binaryKL p q := by
-  rw [binaryKL_eq_mul_log q0 q1, PMF.toReal_efDiv_klFun (support_subset_coin q0 q1 _), expect_coin]
-  simp only [PMF.coin_apply_toReal, ite_true, Bool.false_eq_true, ite_false]
+  rw [← PMF.klDiv_toMeasure_eq_efDiv, PMF.klDiv_coin, ite_eq_left (Or.inr ⟨q0, q1⟩),
+    ENNReal.toReal_ofReal (binaryKL_nonneg p.property ⟨q0.le, q1.le⟩)]
 
 private theorem term_bounds {p q : ℝ} (p0 : 0 ≤ p) (q0 : 0 < q) :
     p - q ≤ p * log (p / q) ∧ p * log (p / q) ≤ p * (p / q - 1) := by
