@@ -7,11 +7,13 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Circuit.Boolean.FirstOrder.Encoded
 import CslibFrontier.Computability.Circuit.Boolean.FirstOrder.FiniteVariable
+import CslibFrontier.Logics.SecondOrder.Encoding
 import Mathlib.Tactic.FinCases
 
 /-!
-# Tests for variable-count-aware `FO^v[arb] → DAG` circuit compilation
+# Tests for first-order circuit compilation
 
 Ordinary-`import` client checks (no `import all`, zero `native_decide`, zero `sorry`) covering:
 1. Concrete evaluation of compiled `FO^2[arb]` circuits on `n = 2`, plus a variable-reusing
@@ -24,6 +26,7 @@ Ordinary-`import` client checks (no `import all`, zero `native_decide`, zero `so
    parity), exercising `exists_circuit_graphExpansion_computes`, `exists_circuit_sum_arb`, and
    `exists_circuit_realize_structure` with accepting and rejecting witnesses.
 4. Boundary cases `n = 0` and `v = 0`.
+5. Raw input tables, including a nullary flag, a directed edge and a bad header.
 -/
 
 set_option linter.privateModule false
@@ -31,6 +34,7 @@ set_option linter.privateModule false
 open FirstOrder Language
 open Cslib.Circuits
 open Cslib.Circuits.Boolean
+open Cslib.Circuits.Boolean.ModelChecking (SpecMatches)
 open Cslib.Circuits.Boolean.ModelChecking.FiniteVariable
 open Cslib.Logic.FO (Atom atomsOf)
 open Cslib.Logic.FO.FiniteVariable (GenFormula)
@@ -579,3 +583,54 @@ example :
   simp only [GenFormula.realize_falsum, not_false_eq_true]
 
 end CslibFrontierTests.Computability.Circuit.Boolean.FirstOrder.FiniteVariable
+
+namespace CslibFrontierTests.Computability.Circuit.Boolean.FirstOrder
+
+open Cslib.Logic.ESO (varLanguage)
+open Cslib.Circuits.Boolean.ModelChecking (encodedLanguage)
+
+private abbrev arity : Fin 2 → ℕ := ![0, 2]
+
+private abbrev vocab := varLanguage.vocabulary arity (Equiv.refl (Fin 2))
+
+private def flagAndEdge : Atom (varLanguage arity) 2 → Bool
+  | ⟨⟨_, ⟨0, _⟩⟩, _⟩ => true
+  | ⟨⟨_, ⟨1, h⟩⟩, t⟩ => decide (t (Fin.cast h (0 : Fin 2)) < t (Fin.cast h (1 : Fin 2)))
+
+-- The flag precedes the table. Its only edge is 0 → 1, not 1 → 0.
+example : vocab.encodeLex flagAndEdge = [false, false, true, true, false, true, false, false] := by
+  decide +kernel
+
+-- With no vertices the edge table disappears, but the flag still takes one bit.
+example : vocab.encodeLex (n := 0) (fun _ => false) = [true, false] ∧
+    (varLanguage.vocabulary Fin.elim0 (Equiv.refl (Fin 0))).encodeLex (n := 0) (fun _ => true) =
+      [true] := by
+  decide +kernel
+
+-- The two copies of the same symbol have different sources: a wire and a fixed fact.
+private abbrev flags : ((varLanguage arity).sum (varLanguage arity)).Sentence :=
+  Relations.boundedFormula (.inl (⟨0, rfl⟩ : (varLanguage arity).Relations 0)) ![] ⊓
+  Relations.boundedFormula (.inr (⟨0, rfl⟩ : (varLanguage arity).Relations 0)) ![]
+
+example (stop bit fixed : Bool) :
+    [stop, bit] ∈ encodedLanguage vocab (fun _ _ => fixed) flags ↔
+      stop = true ∧ bit = true ∧ fixed = true := by
+  constructor
+  · rintro ⟨n, x, h, hφ⟩
+    have hn : vocab.lexLength 0 = vocab.lexLength n := by
+      rw [← vocab.length_encodeLex x, ← h]
+      change vocab.lexLength 0 = 2
+      decide +kernel
+    obtain rfl := vocab.strictMono_lexLength.injective hn
+    have hy : List.ofFn ![stop, bit] = vocab.encodeLex x := by
+      rw [← h]
+      simp [List.ofFn_succ]
+    obtain ⟨hp, rfl⟩ := (vocab.ofFn_eq_encodeLex_iff ![stop, bit] x).mp hy
+    rw [Sentence.realize_inf] at hφ
+    exact ⟨hp 0, hφ.1, hφ.2⟩
+  · rintro ⟨rfl, rfl, rfl⟩
+    refine ⟨0, fun _ => true, by decide +kernel, ?_⟩
+    rw [Sentence.realize_inf]
+    exact ⟨rfl, rfl⟩
+
+end CslibFrontierTests.Computability.Circuit.Boolean.FirstOrder

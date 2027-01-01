@@ -8,16 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Circuit.Boolean.FirstOrder.AtomSpec
 public import CslibFrontier.Computability.Circuit.Boolean.Unbounded
 public import CslibFrontier.Computability.Circuit.Clique
 public import CslibFrontier.Computability.Circuit.Depth
 public import CslibFrontier.Computability.Circuit.Simulation
 public import CslibFrontier.Foundations.ModelTheory.Graph
-public import CslibFrontier.Logics.FirstOrder.Atom
 public import CslibFrontier.Logics.FirstOrder.FiniteVariable.Basic
 import CslibFrontier.Computability.Circuit.Simps
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.Fintype.Card
 import Mathlib.Tactic.Ring
 
 /-!
@@ -48,8 +46,8 @@ Thus every `v`-variable formula `φ` compiles to an unbounded fan-in DAG circuit
 
 The core compiler `toCircuitAll` / `toCircuit` is parameterized by an atom specification
 `spec : Atom L n → Fin N ⊕ Bool`, mapping each atomic fact on `Fin n` either to a circuit input
-wire (`.inl i`) or to a hard-wired Boolean constant (`.inr b`). This single mechanism uniformly
-covers:
+wire (`.inl i`) or to a hard-wired Boolean constant (`.inr b`). The agreement predicate
+`ModelChecking.SpecMatches` is shared with the formula compiler. This mechanism covers:
 1. pure relational structures (`exists_circuit_realize_structure`),
 2. arbitrary built-in numerical relations `FO^v[arb]` via sum languages `L_in.sum L_num`
    (`exists_circuit_sum_arb`),
@@ -71,8 +69,6 @@ compiles to constant-depth circuits with `n ^ k` variable-exponent size scaling
   `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.formulaDepth`,
   `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.andOrDepth`: syntax size, circuit depth,
   and AND/OR depth measures for `GenFormula`.
-* `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.SpecMatches`: agreement between an atom
-  specification `Atom L n → Fin N ⊕ Bool`, an input word, and an `L.Structure (Fin n)`.
 * `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.toCircuitAll`,
   `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.toCircuit`: multi-assignment and
   single-assignment DAG compilers into `Circuit Unbounded.signature`.
@@ -114,7 +110,7 @@ public section
 namespace Cslib.Circuits.Boolean.ModelChecking.FiniteVariable
 
 open FirstOrder FirstOrder.Language
-open Cslib.Logic.FO (Atom Model atomsOf equivModel)
+open Cslib.Logic.FO (Atom Model atomStructure atomsOf equivModel)
 open Cslib.Logic.FO.FiniteVariable (GenFormula ExistentialQuant)
 open Cslib.BitString.Graph (Edge edgeCount edgeEquiv edge graph graph_adj)
 
@@ -389,15 +385,6 @@ section CoreCompiler
 
 variable {L : Language} {v n N : ℕ}
 
-/-- Agreement between an atom specification `spec : Atom L n → Fin N ⊕ Bool`, a circuit input
-`x : Fin N → Bool`, and an `L`-structure on `Fin n`: every atomic fact `R(t)` holds in the
-structure iff its wire reads `true` (for input atoms `.inl i`) or its constant is `true`
-(for hard-wired atoms `.inr b`). -/
-@[expose] def SpecMatches (spec : Atom L n → Fin N ⊕ Bool) (x : Fin N → Bool)
-    [L.Structure (Fin n)] : Prop :=
-  ∀ {l : ℕ} (R : L.Relations l) (t : Fin l → Fin n),
-    Structure.RelMap R t ↔ (match spec ⟨⟨l, R⟩, t⟩ with | .inl i => x i | .inr b => b) = true
-
 /-- Compile a `v`-variable formula into an unbounded fan-in DAG circuit with `n ^ v` outputs,
 one for every assignment `a : Fin v → Fin n` (indexed through `finFunctionFinEquiv`). Repeated
 subformulas and quantified bodies are evaluated once and shared across all assignments. -/
@@ -626,22 +613,11 @@ section PureRelational
 
 variable {L : Language} [L.IsRelational] {v n N : ℕ}
 
-private def relationalSpec (e : Atom L n ≃ Fin N) : Atom L n → Fin N ⊕ Bool :=
-  fun a => .inl (e a)
-
-private theorem specMatches_relationalSpec_model (e : Atom L n ≃ Fin N) (x : Atom L n → Bool) :
-    @SpecMatches L n N (relationalSpec e) (x ∘ e.symm)
-      (inferInstanceAs (L.Structure (Model x))) := by
-  intro l R t
-  let α : Atom L n := ⟨⟨l, R⟩, t⟩
-  change x α = true ↔ (x ∘ e.symm) (e α) = true
-  simp only [Function.comp_apply, Equiv.symm_apply_apply]
-
 private theorem eval_toCircuit_model (e : Atom L n ≃ Fin N) (x : Atom L n → Bool)
     (φ : Cslib.Logic.FO.FiniteVariable.Formula L v) (a : Fin v → Fin n) :
     (toCircuit (relationalSpec e) φ a).eval Unbounded.interpretation (x ∘ e.symm) 0 = true ↔
       φ.Realize (M := Model x) a :=
-  @eval_toCircuit L v n N (inferInstanceAs (L.Structure (Model x)))
+  @eval_toCircuit L v n N (atomStructure x)
     (relationalSpec e) (x ∘ e.symm) (specMatches_relationalSpec_model e x) φ a
 
 private theorem realize_iff_atomsOf {M : Type*} [L.Structure M] (eM : M ≃ Fin n)
@@ -680,46 +656,6 @@ section SumArb
 
 variable {L_in L_num : Language} {v n N : ℕ}
 
-private def sumSpec (e : Atom L_in n ≃ Fin N) (numStruct : L_num.Structure (Fin n))
-    [∀ l (R : L_num.Relations l) t, Decidable (numStruct.RelMap R t)] :
-    Atom (L_in.sum L_num) n → Fin N ⊕ Bool
-  | ⟨⟨l, .inl R⟩, t⟩ => .inl (e ⟨⟨l, R⟩, t⟩)
-  | ⟨⟨_, .inr R⟩, t⟩ => .inr (decide (numStruct.RelMap R t))
-
-private theorem specMatches_sumSpec (e : Atom L_in n ≃ Fin N) (s : L_in.Structure (Fin n))
-    (numStruct : L_num.Structure (Fin n))
-    [∀ l (R : L_num.Relations l) t, Decidable (numStruct.RelMap R t)] :
-    letI : L_in.Structure (Fin n) := s
-    letI : L_num.Structure (Fin n) := numStruct
-    SpecMatches (sumSpec e numStruct) (atomsOf (L := L_in) (Equiv.refl _) ∘ e.symm) := by
-  classical
-  let : L_in.Structure (Fin n) := s
-  let : L_num.Structure (Fin n) := numStruct
-  intro l R t
-  cases R with
-  | inl R =>
-    let α : Atom L_in n := ⟨⟨l, R⟩, t⟩
-    change s.RelMap R t ↔ atomsOf (L := L_in) (Equiv.refl _) (e.symm (e α)) = true
-    rw [Equiv.symm_apply_apply]
-    simp only [α, atomsOf, Equiv.refl_symm, Equiv.coe_refl, Function.id_comp]
-    exact decide_eq_true_iff.symm
-  | inr R =>
-    simp only [sumSpec, decide_eq_true_eq]
-    rfl
-
-private theorem eval_toCircuit_sum (e : Atom L_in n ≃ Fin N) (s : L_in.Structure (Fin n))
-    (numStruct : L_num.Structure (Fin n))
-    [∀ l (R : L_num.Relations l) t, Decidable (numStruct.RelMap R t)]
-    (φ : Cslib.Logic.FO.FiniteVariable.Formula (L_in.sum L_num) v) (a : Fin v → Fin n) :
-    letI : L_in.Structure (Fin n) := s
-    letI : L_num.Structure (Fin n) := numStruct
-    (toCircuit (sumSpec e numStruct) φ a).eval Unbounded.interpretation
-        (atomsOf (L := L_in) (Equiv.refl _) ∘ e.symm) 0 = true ↔
-      φ.Realize a := by
-  let : L_in.Structure (Fin n) := s
-  let : L_num.Structure (Fin n) := numStruct
-  exact eval_toCircuit (specMatches_sumSpec e s numStruct) φ a
-
 /-- **`FO^v[arb]` sum-language compilation theorem**: for every `v`-variable formula over
 `L_in.sum L_num` and every arbitrary built-in numerical structure
 `numStruct : L_num.Structure (Fin n)`, there is a constant-depth DAG circuit of size
@@ -738,13 +674,13 @@ theorem exists_circuit_sum_arb (e : Atom L_in n ≃ Fin N)
       C.depthWith Unbounded.andOrCost ≤ andOrDepth φ ∧
       C.size ≤ 2 * formulaSize φ * n ^ v ∧
       C.program.cost Unbounded.andOrCost ≤ formulaSize φ * n ^ v := by
-  classical
-  exact ⟨toCircuit (sumSpec e numStruct) φ a,
-    fun s => eval_toCircuit_sum e s numStruct φ a,
-    depth_toCircuit_le _ φ a,
-    depthWith_andOrCost_toCircuit_le _ φ a,
-    size_toCircuit_le _ φ a,
-    cost_andOrCost_toCircuit_le _ φ a⟩
+  let _ := numStruct
+  let spec := sumSpec e (atomsOf (L := L_num) (Equiv.refl (Fin n)))
+  refine ⟨toCircuit spec φ a, fun s => ?_, depth_toCircuit_le spec φ a,
+    depthWith_andOrCost_toCircuit_le spec φ a, size_toCircuit_le spec φ a,
+    cost_andOrCost_toCircuit_le spec φ a⟩
+  let _ := s
+  exact eval_toCircuit (specMatches_sumSpec e s numStruct) φ a
 
 end SumArb
 

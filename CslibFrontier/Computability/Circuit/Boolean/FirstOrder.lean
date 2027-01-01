@@ -7,12 +7,11 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Circuit.Boolean.FirstOrder.AtomSpec
 public import CslibFrontier.Computability.Circuit.Boolean.Unbounded
 public import CslibFrontier.Computability.Circuit.Formula
-public import CslibFrontier.Logics.FirstOrder.Atom
 public import CslibFrontier.Logics.FirstOrder.Interpretation
 import CslibFrontier.Computability.Circuit.Simps
-import Mathlib.Algebra.BigOperators.Fin
 
 /-!
 # First-order model checking in constant depth
@@ -25,12 +24,17 @@ the `n` elements turns a first-order formula into a formula of negations and unb
 conjunctions and disjunctions over the atomic facts (`ModelChecking.toUnbounded`), which computes
 whether the structure satisfies it (`ModelChecking.eval_toUnbounded`). Its depth is bounded
 independently of `n` (`ModelChecking.depth_toUnbounded_le`) and its size is polynomial in `n`
-(`ModelChecking.size_toUnbounded_le`). This is the easy, nonuniform half of the characterization
-of AC⁰ by first-order logic [Immerman, Chapter 5][Immerman1999],
-[Barrington, Immerman and Straubing][BarringtonImmermanStraubing1990], for relational vocabularies
-and without numerical predicates such as order or `BIT`; it reads as membership in AC⁰ once the
-atomic facts are the input bits, which needs a relation symbol of positive arity for the number of
-facts to grow with `n`.
+(`ModelChecking.size_toUnbounded_le`).
+
+Each relation atom can read an input wire or be a fixed Boolean constant. The compiler needs no
+enumeration of the whole signature, even when there are infinitely many numerical predicates.
+`ModelChecking.relationalSpec` reads all atomic facts from the input, while `ModelChecking.sumSpec`
+reads only the input vocabulary and fixes the numerical relations for the given universe size.
+This is the formula-expansion argument for the nonuniform upper bound from first-order logic to
+AC⁰ [Immerman, Chapter 5][Immerman1999],
+[Barrington, Immerman and Straubing][BarringtonImmermanStraubing1990]. The bounds here are in
+`n`, not the input length: with only relation tables as inputs, a positive-arity input relation
+ensures that the number of bits grows with `n`.
 
 Sentences are those of Mathlib's model theory (`FirstOrder.Language.Sentence`), and the statements
 are about structures rather than an encoding of structures as bit strings.
@@ -50,6 +54,8 @@ are provided by `CslibFrontier.Logics.FirstOrder.Atom`.
 
 ## Main results
 
+* `Cslib.Circuits.Boolean.ModelChecking.eval_toUnbounded`: the compiled formula decides
+  realization on any structure whose relations agree with the wiring and input.
 * `Cslib.Circuits.Boolean.ModelChecking.exists_formula_realize_structure`: every first-order
   sentence is decided on the structures with `n` elements by unbounded fan-in formulas of constant
   depth and polynomial size.
@@ -68,7 +74,7 @@ are provided by `CslibFrontier.Logics.FirstOrder.Atom`.
 namespace Cslib.Circuits.Boolean.ModelChecking
 
 open FirstOrder FirstOrder.Language
-open Cslib.Logic.FO (Atom Model atomsOf realize_iff_atomsOf termVar realize_termVar)
+open Cslib.Logic.FO (Atom Model atomStructure atomsOf realize_iff_atomsOf termVar realize_termVar)
 
 variable {L : Language} [L.IsRelational] {n N : ℕ}
 
@@ -83,7 +89,7 @@ def constUnbounded (b : Bool) : Formula Unbounded.signature N :=
 
 /-! ### The compiled connectives
 
-Both the order-free compiler below and the ordered one
+Both the relational compiler below and the ordered one
 (`CslibFrontier.Computability.Circuit.Boolean.FirstOrder.Ordered`) compile atomic facts to inputs
 or constants, an implication `φ → ψ` to `¬φ ∨ ψ`, and a universal quantifier to a conjunction over
 the `n` elements. The lemmas here give the semantics of these gadgets and the inductive steps of
@@ -163,41 +169,52 @@ theorem leafSize_all_le {A : Fin n → Formula Unbounded.signature N} {a : ℕ}
     (Formula.gate (σ := Unbounded.signature) (.and n) A).leafSize ≤ (n + 2) ^ (a + 1) := by
   circuit_bound [pow_succ, Unbounded.Op.arity]
 
-/-- A first-order formula, with values `xs` for its bound variables, as a formula over the
-unbounded fan-in basis reading the atomic facts through `e`: atomic formulas are inputs or
-constants, an implication is a disjunction with one negated argument, and a universal quantifier
-is a conjunction over the `n` elements. A term of the relational language `L` is a variable
-(`Cslib.Logic.FO.termVar`), here a bound one, with value given by `xs`. -/
-def toUnbounded (e : Atom L n ≃ Fin N) :
+/-- Compile a first-order formula with bound-variable assignment `xs` over the unbounded fan-in
+basis. The wiring `spec` maps each relation atom to an input or a constant; equality compares
+the values of the variables (`Cslib.Logic.FO.termVar`). An implication becomes a disjunction
+with one negated argument, and a universal quantifier a conjunction over the `n` elements. -/
+def toUnbounded (spec : Atom L n → Fin N ⊕ Bool) :
     ∀ {k}, L.BoundedFormula Empty k → (Fin k → Fin n) → Formula Unbounded.signature N
   | _, .falsum, _ => constUnbounded false
   | _, .equal t₁ t₂, xs =>
     constUnbounded (decide (Sum.elim Empty.elim xs (termVar t₁) =
       Sum.elim Empty.elim xs (termVar t₂)))
-  | _, .rel R ts, xs => .input (e ⟨⟨_, R⟩, fun i => Sum.elim Empty.elim xs (termVar (ts i))⟩)
+  | _, .rel R ts, xs =>
+    match spec ⟨⟨_, R⟩, fun i => Sum.elim Empty.elim xs (termVar (ts i))⟩ with
+    | .inl i => .input i
+    | .inr b => constUnbounded b
   | _, .imp φ ψ, xs =>
-    .gate (.or 2) ![.gate .not ![toUnbounded e φ xs], toUnbounded e ψ xs]
-  | _, .all φ, xs => .gate (.and n) fun a => toUnbounded e φ (Fin.snoc xs a)
+    .gate (.or 2) ![.gate .not ![toUnbounded spec φ xs], toUnbounded spec ψ xs]
+  | _, .all φ, xs => .gate (.and n) fun a => toUnbounded spec φ (Fin.snoc xs a)
 
-/-- **The formula decides the first-order formula** on the structure given by its atomic facts. -/
-theorem eval_toUnbounded (e : Atom L n ≃ Fin N) (x : Atom L n → Bool) {k : ℕ}
-    (φ : L.BoundedFormula Empty k) (xs : Fin k → Model x) :
-    (toUnbounded e φ xs).eval Unbounded.interpretation (x ∘ e.symm) = true ↔
+/-- The compiled formula decides realization whenever the input and wiring agree with the
+relations of the structure on `Fin n`. -/
+theorem eval_toUnbounded [L.Structure (Fin n)] {spec : Atom L n → Fin N ⊕ Bool}
+    {x : Fin N → Bool} (hspec : SpecMatches spec x) {k : ℕ}
+    (φ : L.BoundedFormula Empty k) (xs : Fin k → Fin n) :
+    (toUnbounded spec φ xs).eval Unbounded.interpretation x = true ↔
       φ.Realize Empty.elim xs := by
   induction φ with
   | falsum => simp [toUnbounded, BoundedFormula.Realize]
   | equal t₁ t₂ =>
     simp only [toUnbounded, eval_constUnbounded, decide_eq_true_iff, BoundedFormula.Realize,
       realize_termVar]
-    exact Iff.rfl
   | rel R ts =>
-    simp only [toUnbounded, Formula.eval_input, Function.comp_apply, BoundedFormula.Realize,
-      realize_termVar]
-    exact iff_of_eq (congrArg (fun a => x a = true) (e.symm_apply_apply _))
+    simp only [toUnbounded, BoundedFormula.Realize, realize_termVar]
+    rw [hspec R]
+    cases spec ⟨⟨_, R⟩, fun i => Sum.elim Empty.elim xs (termVar (ts i))⟩ <;> simp
   | imp φ ψ ihφ ihψ => simp only [toUnbounded, eval_imp_iff, ihφ, ihψ, BoundedFormula.Realize]
   | all φ ih =>
     simp only [toUnbounded, eval_all_iff, BoundedFormula.Realize]
     exact forall_congr' fun a => ih _
+
+/-- For a sentence, agreement of the atomic facts suffices to decide satisfaction. -/
+theorem eval_toUnbounded_sentence [L.Structure (Fin n)] {spec : Atom L n → Fin N ⊕ Bool}
+    {x : Fin N → Bool} (hspec : SpecMatches spec x) (φ : L.Sentence) :
+    (toUnbounded spec φ Fin.elim0).eval Unbounded.interpretation x = true ↔ Fin n ⊨ φ := by
+  rw [eval_toUnbounded hspec, Sentence.Realize, Formula.Realize,
+    Subsingleton.elim (Empty.elim : Empty → Fin n) default,
+    Subsingleton.elim (Fin.elim0 : Fin 0 → Fin n) default]
 
 /-- A measure of the depth of a first-order formula: atomic formulas count one, an implication two
 more than its arguments, and a quantifier one more than its body. -/
@@ -222,30 +239,49 @@ theorem foSize_pos {k : ℕ} (φ : L.BoundedFormula Empty k) : 0 < foSize φ := 
   cases φ <;> simp [foSize]
 
 /-- **The depth does not depend on the universe.** -/
-theorem depth_toUnbounded_le (e : Atom L n ≃ Fin N) {k : ℕ} (φ : L.BoundedFormula Empty k)
-    (xs : Fin k → Fin n) : (toUnbounded e φ xs).depth ≤ foDepth φ := by
+theorem depth_toUnbounded_le (spec : Atom L n → Fin N ⊕ Bool) {k : ℕ}
+    (φ : L.BoundedFormula Empty k) (xs : Fin k → Fin n) :
+    (toUnbounded spec φ xs).depth ≤ foDepth φ := by
   induction φ with
-  | falsum | equal | rel => simp [toUnbounded, foDepth]
+  | falsum | equal => simp [toUnbounded, foDepth]
+  | rel =>
+    simp only [toUnbounded, foDepth]
+    split <;> simp
   | imp φ ψ ihφ ihψ => exact depth_imp_le (ihφ xs) (ihψ xs)
   | all φ ih => exact depth_all_le fun a => ih _
 
 /-- **The size is polynomial in the universe.** -/
-theorem size_toUnbounded_le (e : Atom L n ≃ Fin N) {k : ℕ} (φ : L.BoundedFormula Empty k)
-    (xs : Fin k → Fin n) : (toUnbounded e φ xs).size ≤ foSize φ * (n + 2) ^ foSize φ := by
+theorem size_toUnbounded_le (spec : Atom L n → Fin N ⊕ Bool) {k : ℕ}
+    (φ : L.BoundedFormula Empty k) (xs : Fin k → Fin n) :
+    (toUnbounded spec φ xs).size ≤ foSize φ * (n + 2) ^ foSize φ := by
   induction φ with
-  | falsum | equal | rel => simp [toUnbounded, foSize]
+  | falsum | equal => simp [toUnbounded, foSize]
+  | rel =>
+    simp only [toUnbounded, foSize]
+    split <;> simp
   | imp φ ψ ihφ ihψ => exact size_imp_le (ihφ xs) (ihψ xs)
   | all φ ih => exact size_all_le (foSize_pos φ) fun a => ih _
 
 /-- **The number of leaves is polynomial in the universe.** -/
-theorem leafSize_toUnbounded_le (e : Atom L n ≃ Fin N) {k : ℕ} (φ : L.BoundedFormula Empty k)
-    (xs : Fin k → Fin n) : (toUnbounded e φ xs).leafSize ≤ (n + 2) ^ foSize φ := by
+theorem leafSize_toUnbounded_le (spec : Atom L n → Fin N ⊕ Bool) {k : ℕ}
+    (φ : L.BoundedFormula Empty k) (xs : Fin k → Fin n) :
+    (toUnbounded spec φ xs).leafSize ≤ (n + 2) ^ foSize φ := by
   induction φ with
-  | falsum | equal | rel => simp [toUnbounded, foSize]
+  | falsum | equal => simp [toUnbounded, foSize]
+  | rel =>
+    simp only [toUnbounded, foSize]
+    split <;> simp
   | imp φ ψ ihφ ihψ => exact leafSize_imp_le (ihφ xs) (ihψ xs)
   | all φ ih => exact leafSize_all_le fun a => ih _
 
 /-! ### Arbitrary finite structures -/
+
+private theorem eval_toUnbounded_model (e : Atom L n ≃ Fin N) (x : Atom L n → Bool)
+    (φ : L.Sentence) :
+    (toUnbounded (relationalSpec e) φ Fin.elim0).eval Unbounded.interpretation (x ∘ e.symm) =
+      true ↔ Model x ⊨ φ :=
+  @eval_toUnbounded_sentence L _ n N (atomStructure x) (relationalSpec e) (x ∘ e.symm)
+    (specMatches_relationalSpec_model e x) φ
 
 section Structures
 
@@ -253,13 +289,9 @@ variable {M : Type*} [L.Structure M]
 
 /-- The translation of a sentence decides it on every structure, through its atomic facts. -/
 theorem eval_toUnbounded_atomsOf (e : Atom L n ≃ Fin N) (eM : M ≃ Fin n) (φ : L.Sentence) :
-    (toUnbounded e φ Fin.elim0).eval Unbounded.interpretation (atomsOf (L := L) eM ∘ e.symm) =
-      true ↔ M ⊨ φ :=
-  ((eval_toUnbounded e _ φ Fin.elim0).trans (by
-      rw [Sentence.Realize, Formula.Realize,
-        Subsingleton.elim (Empty.elim : Empty → Model (atomsOf (L := L) eM)) default,
-        Subsingleton.elim (Fin.elim0 : Fin 0 → Model (atomsOf (L := L) eM)) default])).trans
-    (realize_iff_atomsOf eM φ).symm
+    (toUnbounded (relationalSpec e) φ Fin.elim0).eval Unbounded.interpretation
+      (atomsOf (L := L) eM ∘ e.symm) = true ↔ M ⊨ φ :=
+  (eval_toUnbounded_model e (atomsOf (L := L) eM) φ).trans (realize_iff_atomsOf eM φ).symm
 
 end Structures
 
@@ -272,11 +304,8 @@ theorem exists_formula_realize (φ : L.Sentence) (e : Atom L n ≃ Fin N) :
       (∀ x : Atom L n → Bool, F.eval Unbounded.interpretation (x ∘ e.symm) = true ↔
         Model x ⊨ φ) ∧
       F.depth ≤ foDepth φ ∧ F.size ≤ foSize φ * (n + 2) ^ foSize φ :=
-  ⟨toUnbounded e φ Fin.elim0, fun x => (eval_toUnbounded e x φ Fin.elim0).trans (by
-      rw [Sentence.Realize, Formula.Realize,
-        Subsingleton.elim (Empty.elim : Empty → Model x) default,
-        Subsingleton.elim (Fin.elim0 : Fin 0 → Model x) default]),
-    depth_toUnbounded_le e φ _, size_toUnbounded_le e φ _⟩
+  ⟨toUnbounded (relationalSpec e) φ Fin.elim0, fun x => eval_toUnbounded_model e x φ,
+    depth_toUnbounded_le _ φ _, size_toUnbounded_le _ φ _⟩
 
 /-- The same formula decides the sentence on every structure with `n` elements, through any
 enumeration of it. -/

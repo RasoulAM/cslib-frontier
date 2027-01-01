@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Reduction.LinearApproximation
+public import CslibFrontier.Logics.FirstOrder.Encoding
 public import CslibFrontier.Logics.SecondOrder.Encoding
 public import Mathlib.ModelTheory.Complexity
 public import Mathlib.SetTheory.Cardinal.Finite
