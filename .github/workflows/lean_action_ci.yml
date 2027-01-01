@@ -662,9 +662,10 @@ jobs:
       # when no build snapshot matched these pins and no handoff was installed; on same-repo
       # `pull_request` targeting `main` and `merge_group` it runs only when `.lake/packages`,
       # build snapshots, and handoffs all missed AND `scripts/cache/restore.py --require-pin-change`
-      # confirms `lean-toolchain` or `lake-manifest.json` changed relative to the base commit
-      # (failing closed when the base or `git diff` is unavailable), so non-bump PRs and merge
-      # groups never touch the bump bucket. Fork PRs are excluded explicitly by `head.repo.full_name`
+      # verifies a change to `lean-toolchain` or `lake-manifest.json`. A group queued behind
+      # the upgrade may already have the new pins in its base. Only main queue builds can
+      # trace that change back through one queue window (#25803). Missing history or a
+      # failed diff cannot establish a change. Fork PRs are excluded by `head.repo.full_name`
       # (and receive no repository variables). A miss, a closed bucket (403), a malformed mapping or
       # a timeout whose processes were confirmed stopped costs time and nothing else: the script
       # exits 0 for all of them. It exits 125 only when it could not confirm that its downloader
@@ -715,6 +716,9 @@ jobs:
             fi
             BASE=${BASE:-$RECORDED_BASE}
             args+=(--require-pin-change="$BASE")
+            if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+              args+=(--include-queued-bump)
+            fi
           fi
           status=0
           python3 -B scripts/cache/restore.py "${args[@]}" || status=$?

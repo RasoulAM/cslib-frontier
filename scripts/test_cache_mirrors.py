@@ -872,11 +872,13 @@ class OtherBranchTests(MirrorFixture):
         return older, newer
 
     def from_branch(self, *suffixes, branch="bump/next", require_pin_change=None,
-                    expect=0, **changes):
+                    expect=0, include_queued_bump=False, **changes):
         args = [sys.executable, "-B", str(REPO / "scripts/cache/restore.py"), "--missing",
                 "--checkout", str(self.root), "--from-branch", branch]
         if require_pin_change is not None:
             args.append(f"--require-pin-change={require_pin_change}")
+        if include_queued_bump:
+            args.append("--include-queued-bump")
         for suffix in suffixes:
             args += ["--origin", self.base + suffix]
         # The configured origins must never be asked for another branch's outputs.
@@ -906,6 +908,77 @@ class OtherBranchTests(MirrorFixture):
         self.assertIn(f"Remote cache: {head} (candidate 1/2)", changed.stdout)
         self.assertEqual([p.name for p in self.artifacts.iterdir()], ["0000000000000001.art"])
         self.assertTrue(self.requests)
+
+    def queue_event(self):
+        return dict(GITHUB_REPOSITORY=restore.REPOSITORY, GITHUB_EVENT_NAME="merge_group",
+                    GITHUB_REF="refs/heads/gh-readonly-queue/main/pr-42-" + self.git("rev-parse", "HEAD^"),
+                    GITHUB_SHA=self.git("rev-parse", "HEAD"))
+
+    def test_inherited_pins_in_one_queue_window_only(self):
+        _, head = self.branches(main_mathlib="a" * 40)
+        bump = self.commit_pins("b" * 40, "squash", 1_700_004_000)
+        self.revision_mappings = {head: self.MAPPING}
+        for i in range(restore.QUEUE_WINDOW):
+            self.git("commit", "--allow-empty", "-qm", f"queued change {i}")
+        base = self.git("rev-parse", "HEAD^")
+        event = self.queue_event()
+        # The flag is opt-in. The same history on a PR or another queue is insufficient.
+        self.from_branch("/by-rev", require_pin_change=base, **event)
+        for key, value in (("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REPOSITORY", "a/fork"),
+                           ("GITHUB_REF", "refs/heads/gh-readonly-queue/dev/pr-42"),
+                           ("GITHUB_SHA", base), ("require_pin_change", bump)):
+            with self.subTest(key=key):
+                args = dict(event, require_pin_change=base)
+                args[key] = value
+                self.from_branch("/by-rev", include_queued_bump=True, **args)
+        self.assertEqual(self.requests, [])
+        result = self.from_branch("/by-rev", require_pin_change=base, include_queued_bump=True, **event)
+        self.assertIn(f"inherited a pin change at {bump}", result.stdout)
+        self.assertIn(f"Remote cache: {head}", result.stdout)
+        self.assertTrue((self.artifacts / "0000000000000001.art").exists())
+        self.requests.clear()
+        self.git("commit", "--allow-empty", "-qm", "outside the window")
+        self.from_branch("/by-rev", require_pin_change=event["GITHUB_SHA"],
+                         include_queued_bump=True, **self.queue_event())
+        self.assertEqual(self.requests, [])
+
+    def test_queue_stops_at_a_merge_or_incomplete_history(self):
+        self.branches(main_mathlib="a" * 40)
+        bump = self.commit_pins("b" * 40, "squash", 1_700_004_000)
+        self.git("checkout", "-qb", "side")
+        self.git("commit", "--allow-empty", "-qm", "side change")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "merge side", "side")
+        env = dict(self.env, **self.queue_event())
+        self.assertIsNone(restore.queued_bump(self.root, env, bump))
+        # A shallow boundary has no visible parent. Never treat it as the bump.
+        with patch.object(restore, "run", side_effect=lambda args, **kw: (
+                subprocess.CompletedProcess(args, 0, f"{env['GITHUB_SHA']} {bump}\n{bump}\n")
+                if args[1] == "rev-list" else bounded.run(args, **kw))):
+            self.assertIsNone(restore.queued_bump(self.root, env, bump))
+
+    def test_queue_stops_on_build_input_change_or_diff_error(self):
+        _, head = self.branches(main_mathlib="a" * 40)
+        bump = self.commit_pins("b" * 40, "squash", 1_700_004_000)
+        self.revision_mappings = {head: self.MAPPING}
+        self.git("commit", "--allow-empty", "-qm", "queued change")
+        env = dict(self.env, **self.queue_event())
+        with patch.object(restore, "run", side_effect=lambda args, **kw: (
+                subprocess.CompletedProcess(args, 128) if args[0:2] == ["git", "diff"]
+                else bounded.run(args, **kw))):
+            self.assertIsNone(restore.queued_bump(self.root, env, bump))
+        (self.root / "lakefile.toml").write_text("# change\n")
+        self.git("add", "lakefile.toml")
+        self.git("commit", "-qm", "different build inputs")
+        base = self.git("rev-parse", "HEAD")
+        self.git("commit", "--allow-empty", "-qm", "another queued change")
+        self.from_branch("/by-rev", require_pin_change=base, include_queued_bump=True, **self.queue_event())
+        self.assertEqual(self.requests, [])
+        # Even a new transition within the window cannot use the older pins' archives.
+        changed = self.commit_pins("d" * 40, "second upgrade", 1_700_005_000)
+        self.git("commit", "--allow-empty", "-qm", "next group")
+        self.from_branch("/by-rev", require_pin_change=changed, include_queued_bump=True, **self.queue_event())
+        self.assertEqual(self.requests, [])
 
     def test_bump_publication_only_after_an_eligible_miss(self):
         _, head = self.branches(main_mathlib="a" * 40)
@@ -1076,6 +1149,24 @@ class OtherBranchTests(MirrorFixture):
             unchanged = self.commit_pins("b" * 40, "same pins", 1_700_005_000)
             self.assertIsNone(restore.landed_bump_head(self.root, dict(env, GITHUB_SHA=unchanged)))
             self.assertTrue(all(call.args[0][0] == "git" for call in called.call_args_list))
+
+        # The branch was deleted before the next group reached the cache step.
+        # Query the squash's PR, never the trailing group's PR.
+        queue = dict(self.env, **self.queue_event())
+        with patch.object(restore, "run", side_effect=lookup):
+            status, body = 0, json.dumps([pr, pr])
+            self.requests.clear()
+            options = dict(missing=True, branch="bump/next", require_pin_change=sha,
+                           include_queued_bump=True, explicit=[self.base + "/by-rev"])
+            self.assertFalse(restore.restore(self.root, queue, **options))
+            self.assertEqual(self.requests, [])
+            body = None
+            self.assertTrue(restore.restore(self.root, queue, **options))
+            self.assertTrue(self.requests)
+            output.write_text("")
+            options["explicit"] = [self.base + "/forbidden"]
+            self.assertFalse(restore.restore(self.root, dict(queue, GITHUB_OUTPUT=str(output)), **options))
+            self.assertEqual(output.read_text(), "bump-miss=true\n")
 
     def test_recovery_switch_and_argument_checks(self):
         self.branches()
@@ -1466,6 +1557,8 @@ class PublicationPermissionTests(unittest.TestCase):
                           "continue-on-error: true", "--from-branch bump/next",
                           'echo "exit-status=$status" >> "$GITHUB_OUTPUT"'):
             self.assertIn(condition, step)
+        self.assertRegex(step, r'if \[ "\$GITHUB_EVENT_NAME" = merge_group \]; then\s+'
+                               r'args\+=\(--include-queued-bump\)\s+fi')
         # An unconfirmed downloader shutdown (exit 125) stops the job before `lake build`.
         stop = lean_job.split("- name: Stop after an unconfirmed bump-cache shutdown\n", 1)[1]
         stop = stop.split("\n      - name:", 1)[0]

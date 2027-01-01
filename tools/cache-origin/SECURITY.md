@@ -43,8 +43,9 @@ changing only the HTTP password is insufficient.
 The **bump bucket** is a third origin and a second publisher, and belongs to the same incident
 ([`scripts/cache/README.md`](../../scripts/cache/README.md#the-bumpnext-bucket)). Manual Lean CI
 runs on `bump/next` publish to it under the `bump-cache-writer` identity, and pin-changing
-same-repo PRs into `main`, their merge-group builds, and the first builds of `main` on new pins
-read it. When a bucket lookup misses, those same jobs can also import the verified
+same-repo PRs into `main`, their merge-group builds, cold main groups that inherit the pin
+change within eight first-parent commits, and the first builds of `main` on new pins read it.
+When a bucket lookup misses, those same jobs can also import the verified
 `bump-publication-…` artifact directly from a successful `bump/next` dispatch.
 Later dispatches on `bump/next` and same-repository repair PRs into it can also import that
 artifact after a miss. A dispatch can publish the reused outputs again. Closing the bucket

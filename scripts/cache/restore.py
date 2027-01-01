@@ -58,6 +58,10 @@ _BRANCH_SEGMENT = (
 BRANCH_NAME = re.compile(rf"\A{_BRANCH_SEGMENT}(?:/{_BRANCH_SEGMENT})*\Z")
 # How many first-parent commits of `--from-branch` are fetched and asked for.
 BRANCH_DEPTH = 5
+# One window of main's merge queue (max_entries_to_build). A group can start while
+# the bump ahead of it is still running, or after that bump has landed (#25803).
+QUEUE_WINDOW = 8
+REPOSITORY = "cslib-community/cslib-frontier"
 
 
 def origins(env, explicit=None):
@@ -314,25 +318,62 @@ def pins_changed_from(root, base, env):
     return False
 
 
+def queued_bump(root, env, base):
+    """Find a main group's recent pin bump and its parent in locally available history.
+
+    Follow only single-parent commits. Stop at the first changed build input. The
+    caller must still verify a pin change against the returned parent, so editing
+    just the lakefile never enables a lookup.
+    """
+    sha = env.get("GITHUB_SHA", "")
+    if (env.get("GITHUB_EVENT_NAME") != "merge_group"
+            or env.get("GITHUB_REPOSITORY") != REPOSITORY
+            or not env.get("GITHUB_REF", "").startswith("refs/heads/gh-readonly-queue/main/")
+            or not COMMIT_SHA.fullmatch(sha)):
+        return None
+    result = run(["git", "rev-list", "--first-parent", "--parents",
+                  f"--max-count={QUEUE_WINDOW + 1}", "HEAD"],
+                 cwd=root, env=env, capture_output=True, timeout=10)
+    if result.returncode:
+        return None
+    expected = sha
+    for distance, line in enumerate(result.stdout.splitlines()):
+        pair = line.split()
+        if (len(pair) != 2 or pair[0] != expected or not COMMIT_SHA.fullmatch(pair[1])
+                or (distance == 0 and pair[1] != base)):
+            return None
+        commit, parent = pair
+        diff = run(["git", "diff", "--quiet", parent, commit, "--", *PIN_FILES, "lakefile.toml"],
+                   cwd=root, env=env, capture_output=True, timeout=10)
+        if diff.returncode:
+            return (commit, parent) if distance and diff.returncode == 1 else None
+        expected = parent
+    return None
+
+
 def landed_bump_head(root, env):
     """GitHub can delete bump/next before the first main build fetches it (#20713).
 
     Only a pin-changing squash on main can use this fallback. Ask GitHub which PR
     actually landed, never infer a head from PR text or a commit subject.
     """
-    repo = "cslib-community/cslib-frontier"
     sha = env.get("GITHUB_SHA", "")
     if (env.get("GITHUB_EVENT_NAME") != "push" or env.get("GITHUB_REF") != "refs/heads/main"
-            or env.get("GITHUB_REPOSITORY") != repo or not COMMIT_SHA.fullmatch(sha)):
+            or env.get("GITHUB_REPOSITORY") != REPOSITORY or not COMMIT_SHA.fullmatch(sha)):
         return None
     commit = run(["git", "rev-list", "--parents", "-1", "HEAD"], cwd=root, env=env,
                  capture_output=True, timeout=10)
     parts = commit.stdout.split() if commit.returncode == 0 else []
     if len(parts) != 2 or parts[0] != sha or not pins_changed_from(root, parts[1], env):
         return None
+    return merged_bump_head(root, env, sha)
+
+
+def merged_bump_head(root, env, sha):
+    """Resolve a verified pin-changing squash to its unique merged staging PR."""
     # This is public metadata. The cache reader needs no token or new permissions.
     result = run(["curl", "-q", "-fsS", "--max-time", "10", "--max-filesize", "2097152",
-                  f"https://api.github.com/repos/{repo}/commits/{sha}/pulls"],
+                  f"https://api.github.com/repos/{REPOSITORY}/commits/{sha}/pulls"],
                  cwd=root, env=env, capture_output=True, timeout=15)
     if result.returncode:
         return None
@@ -343,7 +384,7 @@ def landed_bump_head(root, env):
         pr = pulls[0]
         head, base = pr["head"], pr["base"]
         if (pr["merged_at"] and pr["merge_commit_sha"] == sha
-                and head["repo"]["full_name"] == base["repo"]["full_name"] == repo
+                and head["repo"]["full_name"] == base["repo"]["full_name"] == REPOSITORY
                 and base["ref"] == "main" and head["ref"] == "bump/next"
                 and COMMIT_SHA.fullmatch(head["sha"])):
             return head["sha"]
@@ -524,7 +565,8 @@ def one_origin(root, origin, work, missing, branch=None):
     return subprocess.run(args, cwd=root, env=env).returncode
 
 
-def restore(root, env, missing=False, explicit=None, branch=None, require_pin_change=None):
+def restore(root, env, missing=False, explicit=None, branch=None, require_pin_change=None,
+            include_queued_bump=False):
     if disabled(env):
         print("DISABLE_CACHE_RESTORE is set; skipping optional cache restoration.", flush=True)
         return False
@@ -533,8 +575,15 @@ def restore(root, env, missing=False, explicit=None, branch=None, require_pin_ch
     if not urls:
         print("COMPLEXITYLIB_CACHE_URL is empty; skipping the cslib-frontier cache.", flush=True)
         return False
+    inherited = None
+    if include_queued_bump and missing and branch == "bump/next" and require_pin_change:
+        inherited = queued_bump(root, env, require_pin_change)
+    if inherited:
+        require_pin_change = inherited[1]
     if require_pin_change is not None and not pins_changed_from(root, require_pin_change, env):
         return False
+    if inherited:
+        print(f"Merge group inherited a pin change at {inherited[0]}.", flush=True)
     # Reserve a minute of Lean CI's ten-minute restore step for cleanup and process startup.
     retry_deadline = time.monotonic() + 540
     shallow = run(["git", "rev-parse", "--is-shallow-repository"], timeout=10,
@@ -554,7 +603,11 @@ def restore(root, env, missing=False, explicit=None, branch=None, require_pin_ch
                        timeout=60, cwd=root, env=env, capture_output=True).returncode == 0
 
         if not fetch(f"refs/heads/{branch}"):
-            head = landed_bump_head(root, env) if branch == "bump/next" and missing else None
+            head = None
+            if inherited:
+                head = merged_bump_head(root, env, inherited[0])
+            elif branch == "bump/next" and missing:
+                head = landed_bump_head(root, env)
             if head and fetch(head):
                 print(f"Using the merged {branch} head {head} after branch fetch failed.", flush=True)
             else:
@@ -635,6 +688,8 @@ def main():
     parser.add_argument("--require-pin-change", metavar="BASE",
                         help="skip restoration unless HEAD differs from BASE in lean-toolchain or "
                              "lake-manifest.json (fails closed if BASE or git diff is unavailable)")
+    parser.add_argument("--include-queued-bump", action="store_true",
+                        help="also accept a recent pin change inherited by a main merge group")
     parser.add_argument("--one", help=argparse.SUPPRESS)
     parser.add_argument("--work", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -647,10 +702,13 @@ def main():
     if args.from_branch is not None and not args.origin:
         # Another branch's outputs come only from the origin the caller names for them.
         parser.error("--from-branch needs --origin")
+    if args.include_queued_bump and not (args.require_pin_change and args.missing
+                                         and args.from_branch == "bump/next"):
+        parser.error("--include-queued-bump needs --require-pin-change, --missing and --from-branch bump/next")
     try:
         with interruptible():
             restored = restore(args.checkout, os.environ, args.missing, args.origin,
-                               args.from_branch, args.require_pin_change)
+                               args.from_branch, args.require_pin_change, args.include_queued_bump)
     except UnsafeShutdown as error:
         print(f"error: {error}", file=sys.stderr)
         return 125

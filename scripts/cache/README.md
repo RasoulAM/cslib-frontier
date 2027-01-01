@@ -725,7 +725,7 @@ repository variable `BUMP_CACHE_BUCKET` is set.
 | --- | --- | --- |
 | The daily manual run of Lean CI on `bump/next` | writes | After every check has passed, the build job stages its outputs as `main` does; the separate job `publish-bump-cache` verifies that staged publication and uploads it. It is the only job of the workflow that requests the writer identity. |
 | A run on `bump/next`, or a pull request into it | reads | The remote-cache step asks the bump bucket before the configured origins (`COMPLEXITYLIB_CACHE_EXTRA_URLS`), for ancestors of the checkout as usual: earlier heads of `bump/next` are ancestors. |
-| Pin-changing same-repo PRs into `main`, their merge groups, and the first builds of `main` on new pins | read | See below. |
+| Pin-changing same-repo PRs into `main`, their merge groups, cold groups immediately behind them, and the first builds of `main` on new pins | read | See below. |
 | A [local upgrade preview](#preview-an-upgrade) against `bump/next` | reads | The merge includes the staged tip as an ancestor, so the existing reader can reuse its outputs. |
 | Everything else (ordinary PRs into `main`, fork PRs, ordinary merge groups, ordinary local builds) | nothing | They neither read nor write it. |
 
@@ -739,13 +739,20 @@ pins at the main origins. The step *Restore build outputs published by bump/next
 - a same-repo `pull_request` targeting `main` (`head.repo.full_name == github.repository`) or a
   `merge_group` build when `.lake/packages`, build snapshots, the cache volume (for merge groups),
   and handoffs all missed **and** `scripts/cache/restore.py --require-pin-change` verifies that
-  `lean-toolchain` or `lake-manifest.json` changed relative to the base commit (failing closed
-  with a diagnostic whenever the base commit or `git diff` is unavailable, so non-bump runs never
-  fall through to the bump bucket; fork PRs are excluded both by `head.repo.full_name` and by
-  `vars.BUMP_CACHE_BUCKET != ''`).
+  `lean-toolchain` or `lake-manifest.json` changed relative to the base commit. Fork PRs are
+  excluded. A missing base or failed diff cannot establish a pin change.
 
-GitHub can delete `bump/next` as soon as the PR merges. If fetching it fails on a pin-changing
-squash pushed to `main`, the reader asks GitHub's public API for the PR merged at that commit.
+GitHub can start a group behind the upgrade before the first `main` snapshot exists. The
+recorded base of this group already has the new pins. Only for `main` merge groups,
+`--include-queued-bump` checks up to eight ancestors in the history already available to CI
+(one queue window, #25803). The checkout must match the event and its parent must match
+the recorded base. Every commit back to the upgrade must have a single parent and leave
+the toolchain, manifest and lakefile unchanged. The reader verifies the pin change against
+the upgrade's parent. It stops at a history gap, a merge or the first changed build input.
+
+GitHub can delete `bump/next` as soon as the PR merges. If fetching it fails on the first
+`main` push or a group following the upgrade, the reader asks GitHub's public API for the PR
+merged at the verified pin-changing commit.
 It retries the fetch at the recorded head only for a single matching `bump/next` PR from this
 repository into `main`. A missing or ambiguous record leaves the build to compile normally.
 
@@ -768,7 +775,7 @@ up to five revisions along one first-parent chain.
   repair PR into `bump/next` starts with the base parent of its test merge. Both use the
   history already fetched by the ordinary remote reader after it exhausted the bump
   bucket and configured origins. A single-URL override skips this route.
-- An upgrade PR into `main`, its merge group or the first `main` build starts at the
+- An upgrade PR into `main`, its merge group, a qualifying group behind it or the first `main` build starts at the
   live or recorded branch head fetched by the dedicated bump reader above.
 
 The reader intersects these revisions with recent successful
