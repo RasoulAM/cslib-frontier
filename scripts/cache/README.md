@@ -685,6 +685,33 @@ Lake can reuse its immutable artifact cache, but expect dependency downloads and
 independent package checkouts, and compilation when outputs are unavailable. This option cannot
 be combined with `--copy-cslib` or `--copy-packages`.
 
+## Preview an upgrade
+
+From a full clone, including a fork, run one of these commands with Git 2.42 or newer.
+No GitHub token or push access is needed.
+
+```bash
+python3 scripts/preview_bump.py
+python3 scripts/preview_bump.py CslibFrontier.Foundations.GroupTheory.Perm.StringIso
+```
+
+The first command runs the [focused check](../../manual/workflows/contributing.md#choose-a-local-check)
+against Frontier's public `bump/next` tip. If that branch is absent after landing, it uses
+`main`. When possible, it puts your starting commit on the same pins for comparison so the
+check covers your changes without including unrelated work that landed on `main` since staging.
+Exit 3 means the change needs a different check. The second command runs a strict
+build of just the named Lake targets. Both commands print the two revisions and leave the
+local merge in a detached worktree under `.worktrees/`. Commit your changes first. Staged,
+unstaged and untracked files stay in the original checkout. A merge conflict or a change
+that would override the selected pins stops the preview before the build.
+
+The preview tries the [bump cache](#the-bumpnext-bucket) first on `bump/next`. Existing
+cache overrides and opt-outs still apply. A miss can mean a cold build. Repeat the command
+to reuse the clean preview at the same revisions. For repairs, work in the printed directory,
+run `scripts/build.sh <target> --wfail --iofail` there and transfer just the fixes to your
+branch. Keep the local merge private. Once you have saved your changes, remove the preview
+from the original checkout with `git worktree remove <printed-directory>`.
+
 ## The bump/next bucket
 
 `bump/next` (policy/build-and-files.md, "The bump/next branch") is `main` on the next pins, so
@@ -699,7 +726,8 @@ repository variable `BUMP_CACHE_BUCKET` is set.
 | The daily manual run of Lean CI on `bump/next` | writes | After every check has passed, the build job stages its outputs as `main` does; the separate job `publish-bump-cache` verifies that staged publication and uploads it. It is the only job of the workflow that requests the writer identity. |
 | A run on `bump/next`, or a pull request into it | reads | The remote-cache step asks the bump bucket before the configured origins (`COMPLEXITYLIB_CACHE_EXTRA_URLS`), for ancestors of the checkout as usual: earlier heads of `bump/next` are ancestors. |
 | Pin-changing same-repo PRs into `main`, their merge groups, and the first builds of `main` on new pins | read | See below. |
-| Everything else (ordinary PRs into `main`, fork PRs, ordinary merge groups, local checkouts) | nothing | They neither read nor write it. |
+| A [local upgrade preview](#preview-an-upgrade) against `bump/next` | reads | The merge includes the staged tip as an ancestor, so the existing reader can reuse its outputs. |
+| Everything else (ordinary PRs into `main`, fork PRs, ordinary merge groups, ordinary local builds) | nothing | They neither read nor write it. |
 
 **Bump PRs, bump merge groups, and `main` after a bump.** A pin-bump pull request into `main`,
 its merge-queue build, and the first build of `main` after the bump lands have no `.lake/build`
@@ -855,10 +883,10 @@ requests they have read (policy/build-and-files.md, "The bump/next branch"), enf
 `refs/heads/bump/next`, whichever job or workflow file of that branch asks, and the writer
 cannot write to the main bucket. Pin-changing same-repo pull requests into `main` and their merge
 groups also read the bump bucket when normal caches miss (neither writes to any cache or stages a
-handoff without a `.lake/packages` cache hit); ordinary pull requests into `main`, fork pull
-requests, ordinary merge groups and local checkouts never ask the bump bucket, though they are not
-isolated from it: once a build of `main` has reused
-its outputs, `main` saves them in its snapshot and publishes them to the main GCS bucket and to
+handoff without a `.lake/packages` cache hit). A [local upgrade preview](#preview-an-upgrade)
+opts into the same trusted bucket. Ordinary pull requests into `main`, fork pull requests,
+ordinary merge groups and default local builds consume these outputs indirectly. Once a build
+of `main` has reused them, `main` saves them in its snapshot and publishes them to the main GCS bucket and to
 MIT as its own, and every reader of those gets them. `DISABLE_BUMP_CACHE_ON_MAIN` stops further
 lookups without a commit and recalls nothing; the
 [recovery procedure](../../tools/cache-origin/SECURITY.md#if-a-publisher-origin-or-restored-output-is-compromised)

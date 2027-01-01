@@ -167,6 +167,7 @@ Choose the command that answers your question.
 | Question | Command | What to watch for |
 |---|---|---|
 | Did I break a client? | `scripts/check.sh --focused` | Ordinary checkpoint. Defers only an unchanged global axiom leaf. |
+| Will my committed work build on the next pins? | `python3 scripts/preview_bump.py` | [Preview an upgrade](../../scripts/cache/README.md#preview-an-upgrade) in a separate worktree. Pass Lake targets for a smaller build. |
 | Do I need the global test locally too? | `scripts/check.sh --quick --no-full-fallback` | Includes the affected axiom test. Both modes return 3 for unsupported plans. |
 | Does my working tree match the planned PR? | `python3 scripts/pr_preflight.py --title "…" --body-file pr.md` | Includes uncommitted edits. Add `--head HEAD` for committed files and check which steps were skipped. |
 | What can I check while editing? | `python3 scripts/quick_check.py --pre-pr` | Checks changed sources. Some checks need fresh outputs. Duplicate theorem search is omitted. |
