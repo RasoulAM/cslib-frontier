@@ -34,9 +34,8 @@ last few bits. A finite `K` is `(sid bs, *)`-correcting exactly when it is uniqu
 (decided by Sardinas–Patterson) and this automaton accepts no word
 (`Channel.isCorrecting_sid_iff`); `Channel.decidableIsCorrectingSid` decides it.
 
-Not covered: SID channels that allow insertions or deletions. Their outputs can have other
-lengths than the input, and the joint automaton would also have to track the lag between the
-two inputs; we do not formalize that case.
+`ChannelsSIDDecide` proves Theorem 4.2 for all SID channels, including insertions and
+deletions, with a different automaton.
 
 ## Main results
 

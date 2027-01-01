@@ -130,7 +130,7 @@ private theorem ofPair_eq_of_append_eq [DecidableEq γ] {p₁ p₂ q₁ q₂ s t
 
 /-- If every accepted run shorter than twice the number of states has equal outputs, then every
 accepted run has equal outputs. -/
-private theorem forall_filterMap_eq_of_short [Fintype σ]
+theorem forall_filterMap_eq_of_short [Fintype σ]
     (h : ∀ z ∈ D.accepts, z.length < 2 * Fintype.card σ → z.filterMap o₁ = z.filterMap o₂)
     {z : List Γ} (hz : z ∈ D.accepts) : z.filterMap o₁ = z.filterMap o₂ := by
   classical
