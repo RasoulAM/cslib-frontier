@@ -10,6 +10,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Probability.BinaryEntropy
 import CslibFrontier.Probability.Divergence
+import CslibFrontier.Probability.Divergence.MixtureDerivative
 import CslibFrontier.Probability.Entropy.CrossEntropy
 import CslibFrontier.Probability.Entropy.Infinite
 import CslibFrontier.Probability.Entropy.Submodularity
@@ -127,6 +128,59 @@ register_result "geometric-entropy" where
     (https://github.com/cslib-community/cslib-frontier/pull/25006#issuecomment-8249575803)."
   scope := "For 0 ≤ r < 1 the entropy is the binary entropy of r in bits divided by 1 − r. \
     Real.binEntropy_one_sub gives symmetry, and division by log 2 converts nats to bits."
+
+register_result "mixture-divergence-derivatives" where
+  title := "Right derivatives of divergence along probability mixtures"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Proposition 2.20",
+      locator := "CUP prepublication 2024-08-16, pp. 36–37 (PDF pp. 61–62), (2.29)" }
+  ]
+  theorems := [
+    Cslib.Probability.klDiv_lawMix_left_ne_top,
+    Cslib.Probability.hasDerivWithinAt_klDiv_lawMix_left,
+    Cslib.Probability.klDiv_lawMix_right_ne_top,
+    Cslib.Probability.hasDerivWithinAt_klDiv_lawMix_right,
+    Cslib.Probability.hasDerivWithinAt_klDiv_lawMix_right_zero_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    272b8e73dff676d42527400f53adf236e14a79bb \
+    (https://github.com/cslib-community/cslib-frontier/pull/25302#independent-source-check)."
+  scope := "Finite forward divergence. Reverse derivative equals the singular mass."
+
+register_result "mixture-divergence-quadratic-limit" where
+  title := "Local quadratic limit of KL divergence"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Proposition 2.21",
+      locator := "CUP prepublication 2024-08-16, pp. 37–38 (PDF pp. 62–63), (2.30)–(2.31)" }
+  ]
+  theorems := [
+    Cslib.Probability.tendsto_klDiv_lawMix_div_sq
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    272b8e73dff676d42527400f53adf236e14a79bb \
+    (https://github.com/cslib-community/cslib-frontier/pull/25302#independent-source-check)."
+  scope := "Full right limit in nats. Infinite chi-square divergence is included."
+
+register_result "kl-mixture-first-variation" where
+  title := "Right derivatives of KL under one or two mixture perturbations"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Remark 2.2",
+      locator := "CUP prepublication 2024-08-16, p. 37 (PDF p. 62)" }
+  ]
+  theorems := [
+    Cslib.Probability.hasDerivWithinAt_klDiv_lawMix_fixed,
+    Cslib.Probability.hasDerivWithinAt_klDiv_lawMix_both
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    272b8e73dff676d42527400f53adf236e14a79bb \
+    (https://github.com/cslib-community/cslib-frontier/pull/25302#independent-source-check)."
+  scope := "In nats under sufficient integrability and finite-divergence conditions."
 
 register_result "logarithmic-tail-infinite-entropy" where
   title := "An inverse logarithmic tail with infinite Shannon entropy"

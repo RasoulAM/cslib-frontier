@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Matthew Doty. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Matthew Doty
+Authors: Matthew Doty, Brandon Weeks
 -/
 
 module
@@ -9,9 +9,14 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
+public import Mathlib.InformationTheory.KullbackLeibler.Basic
+import CslibFrontier.Probability.FDivergence.Generators
 
 /-!
-# Second moments of density ratios from a pointwise chi-square bound
+# Pearson divergence and second moments of density ratios
+
+`Cslib.Probability.chiSquareDiv` extends the discrete definition to measures.
+It is infinite for non-absolutely-continuous laws and bounds KL divergence in nats.
 
 For probability densities `p`, `q` with respect to a measure `ρ`, with `q > 0`, the second moment
 of the ratio is `∫ p² / q = 1 + ∫ (p - q)² / q`, the order-2 Rényi moment `1 + χ²(p ‖ q)`.
@@ -26,6 +31,29 @@ public section
 namespace Cslib.Probability
 
 open MeasureTheory
+
+open InformationTheory
+open scoped ENNReal
+
+variable {α : Type*} [MeasurableSpace α]
+
+/-- Pearson χ²-divergence for measures, infinite unless the first is absolutely
+continuous with respect to the second. -/
+@[expose] noncomputable def chiSquareDiv (P Q : Measure α) : ℝ≥0∞ :=
+  open scoped Classical in
+  if P ≪ Q then ∫⁻ x, ENNReal.ofReal (((P.rnDeriv Q x).toReal - 1) ^ 2) ∂Q else ⊤
+
+/-- The χ²-divergence dominates relative entropy in nats, with no support
+or integrability restriction. -/
+theorem klDiv_le_chiSquareDiv (P Q : Measure α) [IsFiniteMeasure P] [IsFiniteMeasure Q] :
+    klDiv P Q ≤ chiSquareDiv P Q := by
+  rw [chiSquareDiv]
+  split
+  · next ha =>
+    rw [klDiv_eq_lintegral_klFun_of_ac ha]
+    exact lintegral_mono fun x => ENNReal.ofReal_le_ofReal
+      (PMF.klFun_le_chiSquareGen ENNReal.toReal_nonneg)
+  · exact le_top
 
 /-- **Second moments from a pointwise chi-square bound.** If `p`, `q` are integrable with integral
 `1` (no sign is assumed on `p`), `q > 0`, and `(p - q)² / q ≤ h` pointwise for an integrable
