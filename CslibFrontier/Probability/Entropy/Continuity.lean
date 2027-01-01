@@ -44,6 +44,7 @@ entropy of the coin (`conditionalEntropy_bind_le`); the coin contributes the mod
 * `Cslib.Probability.PMF.conditionalEntropy_bind_le`: a mixture adds at most the entropy of the
   mixing law.
 * `Cslib.Probability.PMF.abs_conditionalEntropy_sub_le`: continuity of conditional entropy.
+* `Cslib.Probability.PMF.abs_entropy_sub_le`: continuity of Shannon entropy.
 * `Cslib.Probability.PMF.sub_le_conditionalEntropy_of_dist_le`: transfer of a lower bound on
   conditional entropy to a statistically close law.
 * `Cslib.Probability.PMF.abs_condMutualInfo_sub_le`: continuity of conditional mutual
@@ -267,6 +268,14 @@ theorem abs_conditionalEntropy_sub_le [Fintype β] [Fintype α] {P Q : PMF (β �
   simpa using abs_sub_le_of_mix conditionalEntropy zero_le_one conditionalEntropy_nonneg
     conditionalEntropy_le_log_card
     (fun hd _ _ _ _ hm => by simpa using conditionalEntropy_add_mul_le_of_mix_eq hd hm) h
+
+/-- **Continuity of Shannon entropy** [Winter2016]: for distributions `p` and `q` on a finite
+alphabet `α` with `dist p q ≤ ε`,
+`|H(p) - H(q)| ≤ ε log₂ |α| + (1 + ε) h₂(ε / (1 + ε))`. -/
+theorem abs_entropy_sub_le [Fintype α] {p q : PMF α} {ε : ℝ} (h : dist p q ≤ ε) :
+    |entropy p - entropy q| ≤ ε * Real.logb 2 (Fintype.card α) + condEntropyModulus ε := by
+  simpa only [conditionalEntropy_map_const] using
+    abs_conditionalEntropy_sub_le ((dist_map_le p q ((), ·)).trans h)
 
 /-- **Transfer** of a lower bound on conditional entropy to a law at statistical distance at
 most `ε`: if `t ≤ H(X | Y)_Q` and `dist P Q ≤ ε`, then
