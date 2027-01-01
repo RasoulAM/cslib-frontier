@@ -9,6 +9,7 @@ Christian Reitwiessner
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Complexity.Problems.TseitinThreeSAT
 import CslibFrontier.Computability.DecisionTree.Leaves
 import CslibFrontier.Computability.PolyTime.CSP.Derandomize
 import CslibFrontier.Computability.PropertyTesting.LocalTesterExercises
@@ -795,6 +796,58 @@ example : ¬ IsDictatorVsNoNotables e3LinArity paritySem (1 / 2) 1 (hastadTest 0
   not_isDictatorVsNoNotables_e3Lin_one (hastadTest 0 1)
 
 end DvNNTransforms
+
+section CNFSplitTseitin
+
+open Cslib.Logic.PL Cslib.Complexity Cslib.Circuits Cslib.Circuits.Boolean
+
+-- Exercise 7.11(a): splitting a single width-4 clause gives exactly `(4 - 2) * 1 = 2` clauses
+-- and `(4 - 3) * 1 = 1` auxiliary variable.
+example :
+    let φ : CNF ℕ := [[(0, true), (1, true), (2, true), (3, true)]]
+    φ.to3CNF.length = 2 ∧
+      (φ.to3CNF.vars.filterMap Sum.getRight?).toFinset.card = 1 := by
+  decide
+
+-- Exercise 7.11(b): `toExactThreeDistinctNat` drops tautologies, deduplicates repeated literals,
+-- pads short clauses to exact width 3 with distinct variables, and preserves satisfiability.
+example :
+    let φ : CNF ℕ := [[(0, true), (0, false)], [(1, true), (1, true)], []]
+    (toExactThreeDistinctNat φ).IsExactThreeDistinct ∧
+      (toExactThreeDistinctNat φ).length = 12 ∧
+      toExactThreeDistinctNat φ ∉ EUThreeSAT := by
+  refine ⟨isExactThreeDistinct_toExactThreeDistinctNat _, by decide, ?_⟩
+  rw [mem_EUThreeSAT_toExactThreeDistinctNat_iff]
+  rintro ⟨σ, hσ⟩
+  have h := (CNF.eval_eq_true_iff _ _).1 hσ [] (by simp)
+  simp at h
+
+-- Exercise 7.13(a) and (c): Tseitin circuit-to-3CNF and composed EU3SAT reduction on both a
+-- satisfiable circuit (`SAT.toCircuit [[(0, true)]]`) and an unsatisfiable circuit
+-- (`SAT.toCircuit [[]]`).
+example :
+    let cSat := SAT.toCircuit [[(0, true)]]
+    let cUnsat := SAT.toCircuit [[]]
+    (circuitToThreeSAT cSat).length = 1 + 3 * cSat.2.size ∧
+      circuitToThreeSAT cSat ∈ ThreeSAT ∧
+      circuitToEUThreeSAT cSat ∈ EUThreeSAT ∧
+      circuitToThreeSAT cUnsat ∉ ThreeSAT ∧
+      circuitToEUThreeSAT cUnsat ∉ EUThreeSAT := by
+  let cSat := SAT.toCircuit [[(0, true)]]
+  let cUnsat := SAT.toCircuit [[]]
+  have hsat : cSat ∈ CircuitSAT :=
+    (SAT.toCircuit_mem_CircuitSAT_iff _).2 ⟨fun _ => true, by decide⟩
+  have hunsat : cUnsat ∉ CircuitSAT := by
+    rw [SAT.toCircuit_mem_CircuitSAT_iff]
+    rintro ⟨σ, hσ⟩
+    simp at hσ
+  exact ⟨length_circuitToThreeSAT cSat,
+    (mem_ThreeSAT_circuitToThreeSAT_iff cSat).2 hsat,
+    (mem_EUThreeSAT_circuitToEUThreeSAT_iff cSat).2 hsat,
+    by rwa [mem_ThreeSAT_circuitToThreeSAT_iff],
+    by rwa [mem_EUThreeSAT_circuitToEUThreeSAT_iff]⟩
+
+end CNFSplitTseitin
 
 section AxiomGuards
 
