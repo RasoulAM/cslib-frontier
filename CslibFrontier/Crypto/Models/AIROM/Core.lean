@@ -96,6 +96,9 @@ formalized here.
   distribution independent of offline preprocessing.
 * `Cslib.Crypto.AIROM.emptyOracle_toPMF_eq_uniform`: an empty bit-fixing oracle induces
   `uniformOracle`.
+* `Cslib.Crypto.AIROM.pointUpdate_sensitivity_le`,
+  `Cslib.Crypto.AIROM.expected_pointUpdate_sensitivity_le`: single-point oracle update
+  sensitivity bounds for `k`-query Boolean oracle programs.
 
 ## References
 
@@ -1146,11 +1149,120 @@ private theorem prob_run_eq_of_isQueryBounded_zero {D R : Type}
     | inr _ =>
       simp at hk
 
-private theorem abs_sum_mul_sub_le {ι : Type*} [Fintype ι] (w f g : ι → ℝ) (hw : ∀ i, 0 ≤ w i) :
+/-- Pull a scalar factor `c` out of a weighted double sum and commute the summation order. -/
+theorem sum_mul_scalar_sum_comm {ι κ : Type*} [Fintype ι] [Fintype κ]
+    (a : ι → ℝ) (c : ℝ) (f : ι → κ → ℝ) :
+    (∑ i : ι, a i * (c * ∑ j : κ, f i j)) = c * ∑ j : κ, ∑ i : ι, a i * f i j := by
+  calc (∑ i : ι, a i * (c * ∑ j : κ, f i j))
+      = ∑ i : ι, ∑ j : κ, c * (a i * f i j) := by
+        refine Finset.sum_congr rfl fun i _ => ?_
+        simp_rw [Finset.mul_sum, mul_left_comm]
+    _ = ∑ j : κ, ∑ i : ι, c * (a i * f i j) := Finset.sum_comm
+    _ = c * ∑ j : κ, ∑ i : ι, a i * f i j := by
+        simp_rw [← Finset.mul_sum]
+
+/-- Uniform average over `Fin (m + 1)` of terms bounded by `B` is at most `B`. -/
+theorem inv_mul_sum_fin_le (m : ℕ) (f : Fin (m + 1) → ℝ) {B : ℝ} (h : ∀ a, f a ≤ B) :
+    ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1), f a ≤ B :=
+  calc ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1), f a
+      ≤ ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ _a : Fin (m + 1), B := by
+        gcongr with a
+        exact h a
+    _ = B := by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← mul_assoc,
+          inv_mul_cancel₀ (by positivity), one_mul]
+
+/-- Bound the absolute difference of two weighted sums with nonnegative weights `w` by the
+`w`-weighted sum of pointwise absolute differences. -/
+theorem abs_sum_mul_sub_le {ι : Type*} [Fintype ι] (w f g : ι → ℝ) (hw : ∀ i, 0 ≤ w i) :
     |(∑ i, w i * f i) - (∑ i, w i * g i)| ≤ ∑ i, w i * |f i - g i| := by
   rw [← Finset.sum_sub_distrib]
   refine (Finset.abs_sum_le_sum_abs _ _).trans_eq (Finset.sum_congr rfl fun i _ => ?_)
   rw [← mul_sub, abs_mul, abs_of_nonneg (hw i)]
+
+/-- Point-update sensitivity of any `k`-query Boolean oracle program: summing the output shift over
+all single-point updates `Function.update H x y` is at most `k`. -/
+theorem pointUpdate_sensitivity_le {D R : Type} [Fintype D] [DecidableEq D]
+    {prog : ProbOracleComp (fun _ : D => R) Bool} {k : ℕ}
+    (hprog : prog.IsQueryBounded k) (H : D → R) (y : R) :
+    ∑ x : D, |Pr[ProbOracleComp.run prog fun q => pure (Function.update H x y q)] -
+      Pr[ProbOracleComp.run prog fun q => pure (H q)]| ≤ (k : ℝ) := by
+  induction hprog with
+  | pure b n => simp
+  | liftBind q cont n _ ih =>
+    cases q with
+    | inl m =>
+      simp only [Sum.elim_inl, add_zero]
+      trans ∑ x : D, ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1),
+          |Pr[ProbOracleComp.run (cont a) fun q => pure (Function.update H x y q)] -
+            Pr[ProbOracleComp.run (cont a) fun q => pure (H q)]|
+      · refine Finset.sum_le_sum fun x _ => ?_
+        rw [prob_run_query_inl, prob_run_query_inl, ← mul_sub, abs_mul,
+          abs_of_nonneg (by positivity), ← Finset.sum_sub_distrib]
+        exact mul_le_mul_of_nonneg_left (Finset.abs_sum_le_sum_abs _ _) (by positivity)
+      · rw [← Finset.mul_sum, Finset.sum_comm]
+        exact inv_mul_sum_fin_le m _ ih
+    | inr q =>
+      have heq :
+          ∑ x : D, |Pr[ProbOracleComp.run (OracleComp.query (Sum.inr q) >>= cont)
+              fun q => pure (Function.update H x y q)] -
+            Pr[ProbOracleComp.run (OracleComp.query (Sum.inr q) >>= cont) fun q => pure (H q)]| =
+          ∑ x : D, |Pr[ProbOracleComp.run (cont (Function.update H x y q))
+              fun d => pure (Function.update H x y d)] -
+            Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| :=
+        Finset.sum_congr rfl fun x _ => by rw [prob_run_query_inr, prob_run_query_inr]
+      rw [heq, ← Finset.add_sum_erase _ _ (Finset.mem_univ q)]
+      simp only [Sum.elim_inr]
+      have hq_le : |Pr[ProbOracleComp.run (cont (Function.update H q y q))
+            fun d => pure (Function.update H q y d)] -
+          Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| ≤ 1 := by
+        simpa only [Game.coe_advantage, Game.coe_succProbability] using
+          NNReal.coe_le_one.mpr (Game.advantage_le_one
+            (ProbComp.eval (ProbOracleComp.run (cont (Function.update H q y q))
+              fun d => pure (Function.update H q y d)))
+            (ProbComp.eval (ProbOracleComp.run (cont (H q)) fun d => pure (H d))))
+      have hrest :
+          ∑ x ∈ Finset.univ.erase q,
+            |Pr[ProbOracleComp.run (cont (Function.update H x y q))
+                fun d => pure (Function.update H x y d)] -
+              Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| ≤ (n : ℝ) := by
+        calc _ = ∑ x ∈ Finset.univ.erase q,
+              |Pr[ProbOracleComp.run (cont (H q)) fun d => pure (Function.update H x y d)] -
+                Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| :=
+              Finset.sum_congr rfl fun x hx => by
+                rw [Function.update_of_ne (Ne.symm (Finset.ne_of_mem_erase hx))]
+          _ ≤ ∑ x : D,
+              |Pr[ProbOracleComp.run (cont (H q)) fun d => pure (Function.update H x y d)] -
+                Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| :=
+              Finset.sum_le_univ_sum_of_nonneg fun _ => abs_nonneg _
+          _ ≤ (n : ℝ) := ih (H q)
+      cast_linarith
+
+/-- Expected point-update sensitivity of a family of `k`-query Boolean oracle programs
+`prog : R → ProbOracleComp (fun _ : D => R) Bool` averaged over uniform `y : R` and an arbitrary
+oracle distribution `μ : PMF (D → R)`. -/
+theorem expected_pointUpdate_sensitivity_le {D R : Type} [Fintype D] [DecidableEq D]
+    [Fintype R] [Nonempty R] (μ : PMF (D → R))
+    {prog : R → ProbOracleComp (fun _ : D => R) Bool} {k : ℕ}
+    (hprog : ∀ y : R, (prog y).IsQueryBounded k) :
+    ∑ x : D, (Fintype.card R : ℝ)⁻¹ * ∑ y : R, ∑ H : D → R, (μ H).toReal *
+      |Pr[ProbOracleComp.run (prog y) fun q => pure (Function.update H x y q)] -
+        Pr[ProbOracleComp.run (prog y) fun q => pure (H q)]| ≤ (k : ℝ) := by
+  have hR_pos : (0 : ℝ) < Fintype.card R := by exact_mod_cast Fintype.card_pos (α := R)
+  rw [← Finset.mul_sum, Finset.sum_comm]
+  calc _ = (Fintype.card R : ℝ)⁻¹ * ∑ y : R, ∑ H : D → R, (μ H).toReal *
+          ∑ x : D, |Pr[ProbOracleComp.run (prog y) fun q => pure (Function.update H x y q)] -
+            Pr[ProbOracleComp.run (prog y) fun q => pure (H q)]| := by
+        congr 1
+        refine Finset.sum_congr rfl fun y _ => ?_
+        rw [Finset.sum_comm]
+        exact Finset.sum_congr rfl fun H _ => (Finset.mul_sum _ _ _).symm
+    _ ≤ (Fintype.card R : ℝ)⁻¹ * ∑ _y : R, ∑ H : D → R, (μ H).toReal * (k : ℝ) := by
+        gcongr with y _ H _
+        exact pointUpdate_sensitivity_le (hprog y) H y
+    _ = (k : ℝ) := by
+        simp only [← Finset.sum_mul, Probability.PMF.sum_toReal, one_mul, Finset.sum_const,
+          Finset.card_univ, nsmul_eq_mul, ← mul_assoc, inv_mul_cancel₀ hR_pos.ne', one_mul]
 
 private theorem card_bitString_rpow (S : ℕ) :
     (Fintype.card (BitString S) : ℝ) = (2 : ℝ) ^ (S : ℝ) := by

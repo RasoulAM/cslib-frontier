@@ -125,97 +125,6 @@ theorem roInvertGame_eq {D R : Type} [Fintype D] [Nonempty D] [DecidableEq D] [F
     [Nonempty R] [DecidableEq R] {S : ℕ} (A : AIROMAdversary D R S R D) :
     roInvertGame A = airomGame roInvertExp A := rfl
 
-private theorem sum_mul_scalar_sum_comm {ι κ : Type*} [Fintype ι] [Fintype κ]
-    (a : ι → ℝ) (c : ℝ) (f : ι → κ → ℝ) :
-    (∑ i : ι, a i * (c * ∑ j : κ, f i j)) = c * ∑ j : κ, ∑ i : ι, a i * f i j := by
-  calc (∑ i : ι, a i * (c * ∑ j : κ, f i j))
-      = ∑ i : ι, ∑ j : κ, c * (a i * f i j) := by
-        refine Finset.sum_congr rfl fun i _ => ?_
-        rw [Finset.mul_sum, Finset.mul_sum]
-        exact Finset.sum_congr rfl fun j _ => by ring
-    _ = ∑ j : κ, ∑ i : ι, c * (a i * f i j) := Finset.sum_comm
-    _ = c * ∑ j : κ, ∑ i : ι, a i * f i j := by
-        rw [Finset.mul_sum]
-        exact Finset.sum_congr rfl fun j _ => (Finset.mul_sum _ _ _).symm
-
-private theorem inv_mul_sum_fin_le (m : ℕ) (f : Fin (m + 1) → ℝ) {B : ℝ} (h : ∀ a, f a ≤ B) :
-    ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1), f a ≤ B :=
-  calc ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1), f a
-      ≤ ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ _a : Fin (m + 1), B := by
-        gcongr with a
-        exact h a
-    _ = B := by
-        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← mul_assoc,
-          inv_mul_cancel₀ (by positivity), one_mul]
-
-/-- Point-update sensitivity of any `k`-query Boolean oracle program: summing the output shift over
-all single-point updates `Function.update H x y` is at most `k`. -/
-theorem pointUpdate_sensitivity_le {D R : Type} [Fintype D] [DecidableEq D]
-    {prog : ProbOracleComp (fun _ : D => R) Bool} {k : ℕ}
-    (hprog : prog.IsQueryBounded k) (H : D → R) (y : R) :
-    ∑ x : D, |Pr[ProbOracleComp.run prog fun q => pure (Function.update H x y q)] -
-      Pr[ProbOracleComp.run prog fun q => pure (H q)]| ≤ (k : ℝ) := by
-  induction hprog with
-  | pure b n => simp
-  | liftBind q cont n _ ih =>
-    cases q with
-    | inl m =>
-      simp only [Sum.elim_inl, add_zero]
-      calc ∑ x : D, |Pr[ProbOracleComp.run (OracleComp.query (Sum.inl m) >>= cont)
-              fun q => pure (Function.update H x y q)] -
-            Pr[ProbOracleComp.run (OracleComp.query (Sum.inl m) >>= cont) fun q => pure (H q)]|
-          = ∑ x : D, |((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1),
-              Pr[ProbOracleComp.run (cont a) fun q => pure (Function.update H x y q)] -
-            ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1),
-              Pr[ProbOracleComp.run (cont a) fun q => pure (H q)]| :=
-            Finset.sum_congr rfl fun x _ => by rw [prob_run_query_inl, prob_run_query_inl]
-        _ ≤ ∑ x : D, ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1),
-              |Pr[ProbOracleComp.run (cont a) fun q => pure (Function.update H x y q)] -
-                Pr[ProbOracleComp.run (cont a) fun q => pure (H q)]| := by
-            refine Finset.sum_le_sum fun x _ => ?_
-            rw [← mul_sub, abs_mul, abs_of_nonneg (by positivity), ← Finset.sum_sub_distrib]
-            exact mul_le_mul_of_nonneg_left (Finset.abs_sum_le_sum_abs _ _) (by positivity)
-        _ = ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1), ∑ x : D,
-              |Pr[ProbOracleComp.run (cont a) fun q => pure (Function.update H x y q)] -
-                Pr[ProbOracleComp.run (cont a) fun q => pure (H q)]| := by
-            rw [← Finset.mul_sum, Finset.sum_comm]
-        _ ≤ (n : ℝ) := inv_mul_sum_fin_le m _ ih
-    | inr q =>
-      have heq :
-          ∑ x : D, |Pr[ProbOracleComp.run (OracleComp.query (Sum.inr q) >>= cont)
-              fun q => pure (Function.update H x y q)] -
-            Pr[ProbOracleComp.run (OracleComp.query (Sum.inr q) >>= cont) fun q => pure (H q)]| =
-          ∑ x : D, |Pr[ProbOracleComp.run (cont (Function.update H x y q))
-              fun d => pure (Function.update H x y d)] -
-            Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| :=
-        Finset.sum_congr rfl fun x _ => by rw [prob_run_query_inr, prob_run_query_inr]
-      rw [heq, ← Finset.add_sum_erase _ _ (Finset.mem_univ q)]
-      simp only [Sum.elim_inr]
-      have hq_le : |Pr[ProbOracleComp.run (cont (Function.update H q y q))
-            fun d => pure (Function.update H q y d)] -
-          Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| ≤ 1 := by
-        simpa only [Game.coe_advantage, Game.coe_succProbability] using
-          NNReal.coe_le_one.mpr (Game.advantage_le_one
-            (ProbComp.eval (ProbOracleComp.run (cont (Function.update H q y q))
-              fun d => pure (Function.update H q y d)))
-            (ProbComp.eval (ProbOracleComp.run (cont (H q)) fun d => pure (H d))))
-      have hrest :
-          ∑ x ∈ Finset.univ.erase q,
-            |Pr[ProbOracleComp.run (cont (Function.update H x y q))
-                fun d => pure (Function.update H x y d)] -
-              Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| ≤ (n : ℝ) := by
-        calc _ = ∑ x ∈ Finset.univ.erase q,
-              |Pr[ProbOracleComp.run (cont (H q)) fun d => pure (Function.update H x y d)] -
-                Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| :=
-              Finset.sum_congr rfl fun x hx => by
-                rw [Function.update_of_ne (Ne.symm (Finset.ne_of_mem_erase hx))]
-          _ ≤ ∑ x : D,
-              |Pr[ProbOracleComp.run (cont (H q)) fun d => pure (Function.update H x y d)] -
-                Pr[ProbOracleComp.run (cont (H q)) fun d => pure (H d)]| :=
-              Finset.sum_le_univ_sum_of_nonneg fun _ => abs_nonneg _
-          _ ≤ (n : ℝ) := ih (H q)
-      cast_linarith
-
 section PreimageBounds
 
 variable {D R : Type} [Fintype D] [DecidableEq D] [Fintype R] [Nonempty R] [DecidableEq R]
@@ -360,29 +269,6 @@ theorem bfrom_roPreimage_le {P T : ℕ} (O : BitFixingOracle D R P)
         gcongr
         cast_linarith [(Finset.card_image_le (f := O.vals)).trans O.card_le]
 
-private theorem expected_pointUpdate_sensitivity_le {P T : ℕ} (O : BitFixingOracle D R P)
-    (B : R → ProbOracleComp (fun _ : D => R) D) (hB : ∀ y, (B y).IsQueryBounded T) :
-    ∑ x : D, (Fintype.card R : ℝ)⁻¹ * ∑ y : R, ∑ H : D → R, (O.toPMF H).toReal *
-      |Pr[(hitTargetProg y (B y)).run fun q => pure (Function.update H x y q)] -
-        Pr[(hitTargetProg y (B y)).run fun q => pure (H q)]| ≤ ((T + 1 : ℕ) : ℝ) := by
-  have hR_pos : (0 : ℝ) < Fintype.card R := by exact_mod_cast Fintype.card_pos (α := R)
-  rw [← Finset.mul_sum, Finset.sum_comm]
-  calc _ = (Fintype.card R : ℝ)⁻¹ * ∑ y : R, ∑ H : D → R, (O.toPMF H).toReal *
-          ∑ x : D, |Pr[(hitTargetProg y (B y)).run fun q => pure (Function.update H x y q)] -
-            Pr[(hitTargetProg y (B y)).run fun q => pure (H q)]| := by
-        congr 1
-        refine Finset.sum_congr rfl fun y _ => ?_
-        rw [Finset.sum_comm]
-        exact Finset.sum_congr rfl fun H _ => (Finset.mul_sum _ _ _).symm
-    _ ≤ (Fintype.card R : ℝ)⁻¹ * ∑ _y : R, ∑ H : D → R, (O.toPMF H).toReal * ((T + 1 : ℕ) : ℝ) := by
-        gcongr with y _ H _
-        exact pointUpdate_sensitivity_le (by
-          unfold hitTargetProg
-          simpa using (hB y).bind fun x' => (IsQueryBounded.query x').bind fun _ => .pure _ 0) H y
-    _ = ((T + 1 : ℕ) : ℝ) := by
-        simp only [← Finset.sum_mul, Probability.PMF.sum_toReal, one_mul, Finset.sum_const,
-          Finset.card_univ, nsmul_eq_mul, ← mul_assoc, inv_mul_cancel₀ hR_pos.ne', one_mul]
-
 /-- **BF-ROM OWF Inversion Bound.** Against any `P`-bit-fixing oracle `O`, every `T`-query
 algorithm inverts `y = H x` (`x ← $ᵗ D`) with probability at most
 `(P + T + 1) / |D| + (P + T + 1) / |R|`. -/
@@ -457,7 +343,9 @@ theorem bfrom_roInvert_le [Nonempty D] {P T : ℕ} (O : BitFixingOracle D R P)
           mul_add, mul_add, inv_mul_eq_div, ← mul_assoc, inv_mul_cancel₀ hD_pos.ne', one_mul,
           inv_mul_eq_div]
         gcongr
-        exact expected_pointUpdate_sensitivity_le O B hB
+        exact expected_pointUpdate_sensitivity_le O.toPMF fun y => by
+          unfold hitTargetProg
+          simpa using (hB y).bind fun x' => (IsQueryBounded.query x').bind fun _ => .pure _ 0
     _ ≤ ((P + T + 1 : ℕ) : ℝ) / (Fintype.card D : ℝ) +
           ((P + T + 1 : ℕ) : ℝ) / (Fintype.card R : ℝ) := by
         have hcomb : (O.fixed.card : ℝ) / (Fintype.card D : ℝ) +
