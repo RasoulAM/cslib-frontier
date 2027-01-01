@@ -328,6 +328,23 @@ theorem toPMF_of_fixed_eq_empty {P : ℕ} (O : BitFixingOracle D R P) (h : O.fix
   simp only [toPMF, h, Finset.notMem_empty, ↓reduceIte]
   exact Probability.PMF.pi_uniformOfFintype
 
+/-- Averaging `g (Function.update H x y)` over `O.toPMF` for an unfixed coordinate `x ∉ O.fixed`
+restricts `O.toPMF` to `{H | H x = y}` scaled by `|R|`. -/
+theorem sum_toPMF_update_eq [DecidableEq R] {P : ℕ} (O : BitFixingOracle D R P) {x : D}
+    (hx : x ∉ O.fixed) (y : R) (g : (D → R) → ℝ) :
+    ∑ H : D → R, (O.toPMF H).toReal * g (Function.update H x y) =
+      (Fintype.card R : ℝ) * ∑ H : D → R, (O.toPMF H).toReal * (if H x = y then g H else 0) := by
+  have hR : (0 : ℝ) < Fintype.card R := by exact_mod_cast Fintype.card_pos (α := R)
+  have hbind := congrArg (fun μ : PMF (D → R) =>
+      ∑ H : D → R, (μ H).toReal * (if H x = y then g H else 0))
+    (O.toPMF_bind_update_uniform hx)
+  rw [Probability.PMF.sum_bind_mul] at hbind
+  simp_rw [Probability.PMF.sum_map_mul, Function.update_self,
+    Probability.PMF.uniformOfFintype_apply_toReal, ← Finset.mul_sum] at hbind
+  simp only [Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte, ← Finset.mul_sum,
+    mul_left_comm] at hbind
+  rw [← hbind, ← mul_assoc, mul_inv_cancel₀ hR.ne', one_mul]
+
 /-- Resampling all coordinates in the range of an injection `e : N → D` whose image is disjoint
 from `O.fixed` with an independent uniform oracle `f ← uniformOracle N R` preserves `O.toPMF`. -/
 theorem toPMF_bind_bind_extend {N ε : Type} [Fintype N] [DecidableEq N] {P : ℕ}

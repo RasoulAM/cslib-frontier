@@ -77,6 +77,8 @@ This complements the existing flagging and logging primitives in
   are `IdenticalUntilBad` for `(· = true)` when they agree on every unflagged reply.
 * `Cslib.ProbOracleComp.runWith_latchHandler_eq_eval_runLog`: bridge from `latchHandler` to
   `ProbOracleComp.runLog` via `List.any`.
+* `Cslib.ProbOracleComp.closeTo_eval_run_of_agree_latch`: `CloseTo` bound for two oracles agreeing
+  on unflagged replies, bounded by `ProbOracleComp.runLog` hitting `bad`.
 * `Cslib.ProbOracleComp.runWith_firstHitHandler_map_isSome`: projecting `firstHitHandler` along
   `Option.isSome` yields `latchHandler`.
 * `Cslib.ProbOracleComp.exists_of_mem_support_runWith_firstHitHandler`: any witness recorded by
@@ -363,6 +365,25 @@ theorem runWith_latchHandler_eq_eval_runLog {Q R α : Type}
     (fun q log => ?_) program []
   simp only [OracleComp.latchHandler_apply, ProbComp.eval_map, PMF.monad_map_eq_map, PMF.map_comp,
     Function.comp_def, List.any_append, List.any_cons, List.any_nil, Bool.or_false]
+
+/-- Two probabilistic oracles that assign equal probability to every unflagged reply induce
+`CloseTo` executions within the probability that `ProbOracleComp.runLog` against the first oracle
+hits `bad`. -/
+theorem closeTo_eval_run_of_agree_latch {Q R α : Type}
+    (first second : Q → ProbComp R) (bad : Q → R → Bool)
+    (program : ProbOracleComp (fun _ : Q => R) α)
+    (hagree : ∀ q r, bad q r = false → ProbComp.eval (first q) r = ProbComp.eval (second q) r) :
+    Probability.CloseTo
+      (ProbComp.eval (program.run first))
+      (ProbComp.eval (program.run second))
+      ((ProbComp.eval (program.runLog first)).map
+        (fun z => z.2.any fun p => bad p.1 p.2) true) := by
+  have hc := ((identicalUntilBad_latchHandler (fun q => ProbComp.eval (first q))
+    (fun q => ProbComp.eval (second q)) bad hagree).closeTo_run program false).map Prod.fst
+  rw [runWith_latchHandler_map_fst, runWith_latchHandler_map_fst, ← eval_run, ← eval_run,
+    runWith_latchHandler_eq_eval_runLog, PMF.toOuterMeasure_map_apply] at hc
+  rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
+  exact hc
 
 /-- Projecting the `Option W` state of `OracleComp.firstHitHandler` along `Option.isSome` yields
 `OracleComp.latchHandler` with predicate `fun q r => (hit q r).isSome`. -/

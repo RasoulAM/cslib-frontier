@@ -445,19 +445,11 @@ private theorem avg_adv_fixedPad_extend_le {q T : ℕ} [Fintype K] [Nonempty K]
   refine (Finset.sum_le_sum (g := fun k => (PMF.uniformOfFintype K) k * (logμ.map fun z =>
       z.2.any fun p => bad k p.1 p.2) true) fun k _ =>
     mul_le_mul_of_nonneg_left ?_ zero_le).trans ?_
-  · have hclose := ((ProbOracleComp.identicalUntilBad_latchHandler (fun x => PMF.pure (H₀ x))
-      (fun x => PMF.pure (Function.extend (fun r => (a, k, r)) f H₀ x)) (bad k) fun x _ hx => by
+  · rw [Game.advantage_comm, ← Game.closeTo_iff_coe_advantage_le]
+    exact ProbOracleComp.closeTo_eval_run_of_agree_latch (fun x => pure (H₀ x))
+      (fun x => pure (Function.extend (fun r => (a, k, r)) f H₀ x)) (bad k) prog fun x _ hx => by
         rw [Function.extend_apply' _ _ _ fun ⟨r, hr⟩ =>
-          Bool.false_ne_true (hx.symm.trans (by simp [← hr, bad]))]).closeTo_run prog false).map
-      Prod.fst
-    rw [ProbOracleComp.runWith_latchHandler_map_fst, ProbOracleComp.runWith_latchHandler_map_fst,
-      interpret_pure_eq_eval_run, interpret_pure_eq_eval_run,
-      show (fun x => PMF.pure (H₀ x)) = fun x => ProbComp.eval (pure (H₀ x)) from rfl,
-      Game.closeTo_iff_coe_advantage_le, Game.advantage_comm,
-      ProbOracleComp.runWith_latchHandler_eq_eval_runLog (fun x => pure (H₀ x)) (bad k) prog,
-      PMF.toOuterMeasure_map_apply] at hclose
-    rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
-    exact hclose
+          Bool.false_ne_true (hx.symm.trans (by simp [← hr, bad]))]
   · rw [show (∑ k : K, (PMF.uniformOfFintype K) k * (logμ.map fun z => z.2.any fun p =>
         bad k p.1 p.2) true) = ((PMF.uniformOfFintype K).bind fun k => logμ.map fun z =>
           z.2.any fun p => bad k p.1 p.2) true by rw [PMF.bind_apply, tsum_fintype]]
