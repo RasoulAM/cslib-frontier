@@ -864,11 +864,11 @@ example (b₀ b₁ c : Bool) :
     (encodeCoinsAndInputs 2 1 1 ![c] ![![b₀], ![b₁]]).tail = [b₁, c] :=
   rfl
 
-/-- Concrete end-to-end instantiation of the proper-coalition variant of Theorem 7.5.12
-(`exists_perfectSemiHonestPrivate_ot14_of_polyTime`) on the polynomial-time family indexed by
-`a : ℕ` (`encUnary`) with `m = 2`, `coins a = a`, `n a = a`, `k a = a`, and cross-party /
-coin-dependent shift functionality `F (a, w) = w.tail` (under which party 0's output depends on
-party 1's input and party 1's output depends on the shared coins for `a ≥ 1`). -/
+/-- Concrete end-to-end instantiation of the joint-runner proper-coalition step after Theorem 7.5.12
+(`exists_perfectSemiHonestPrivateProper_jointRunner_ot14_of_polyTime`) on the polynomial-time
+family indexed by `a : ℕ` (`encUnary`) with `m = 2`, `coins a = a`, `n a = a`, `k a = a`, and
+cross-party / coin-dependent shift functionality `F (a, w) = w.tail` (under which party 0's output
+depends on party 1's input and party 1's output depends on the shared coins for `a ≥ 1`). -/
 example :
     ∃ C : (a : ℕ) → Cslib.Circuits.Circuit Boolean.signature (2 * a + a) (2 * a),
       Turing.MultiTapeTM.ComputableInPolyTime (fun a => (C a).code)
@@ -879,29 +879,113 @@ example :
         (gmwOT14RandomizedProtocol 2 a a a (C a)) ot14World
         (wordRandomizedFunctionality 2 id id id (fun p : ℕ × List Bool => p.2.tail) a)
         (gmwOT14RandomizedSim 2 a a a (C a))) ∧
-      Cslib.Probability.IsOraclePPTOn
-        (encFamilyRunInput Turing.MultiTapeTM.encUnary 2 id)
-        Turing.MultiTapeTM.encBits
-        (fun inp =>
-          (gmwOT14RandomizedProtocol 2 inp.index inp.index inp.index (C inp.index)).runEncoded
-            (encGMWPartyView 2 inp.index inp.index inp.index (C inp.index))
-            (fun _ y => List.ofFn y) inp.inputs) ∧
+      Protocol.Family.IsJointRunnerOraclePPT Turing.MultiTapeTM.encUnary 2 id
+        (fun a => gmwOT14RandomizedProtocol 2 a a a (C a))
+        (fun a => encGMWPartyViewEmb 2 a a a (C a))
+        (fun _ _ => ⟨List.ofFn, List.ofFn_injective⟩) ∧
       (∀ (I : Finset (Fin 2)), I ≠ Finset.univ →
-        Cslib.Probability.IsPPTOn
-          (encFamilySimInput Turing.MultiTapeTM.encUnary 2 id id I)
-          Turing.MultiTapeTM.encBits
-          (fun inp =>
-            encodeCoalitionView
-                (encGMWPartyView 2 inp.index inp.index inp.index (C inp.index)) I <$>
-              gmwOT14RandomizedSim 2 inp.index inp.index inp.index (C inp.index) I
-                inp.inputs inp.outputs)) :=
-  exists_perfectSemiHonestPrivate_ot14_of_polyTime 2
+        CoalitionSimulator.Family.IsPPT Turing.MultiTapeTM.encUnary 2 id id I
+          (fun a => encGMWPartyViewEmb 2 a a a (C a))
+          (fun a => gmwOT14RandomizedSim 2 a a a (C a) I)) :=
+  exists_perfectSemiHonestPrivateProper_jointRunner_ot14_of_polyTime 2
     Turing.MultiTapeTM.ComputableInPolyTime.id'
     Turing.MultiTapeTM.ComputableInPolyTime.id'
     Turing.MultiTapeTM.ComputableInPolyTime.id'
     ((Turing.MultiTapeTM.ComputableInPolyTime.bitsTail.comp
         (Turing.MultiTapeTM.ComputableInPolyTime.snd
           Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encBits)))
+
+/-- One-round 2-party protocol separating `Protocol.Family.IsJointRunnerOraclePPT` from per-party
+local polynomial-time computation: party 1 always sends `false`, while party 0's local output map
+emits `2 ^ a` `true` bits on the off-path message `true` and `[]` on `false`. -/
+private def offPathExpProto (a : ℕ) :
+    Protocol 2 ot14Spec [.message (spec := ot14Spec) 1 0 Bool]
+      (fun _ => BitString 0) (fun _ => Unit) (fun _ => List Bool) where
+  sampleCoins _ := pure ()
+  steps := .message (sender := 1) (receiver := 0) (fun _ => false)
+    (.done fun i st => match i with
+      | 0 => if st.2 rfl then List.replicate (2 ^ a) true else []
+      | 1 => [])
+
+/-- Injective bit-list embedding of each party's `PartyView` in `offPathExpProto`. -/
+private def offPathViewEmb :
+    (i : Fin 2) →
+      PartyView (fun _ => BitString 0) (fun _ => Unit)
+        [.message (spec := ot14Spec) 1 0 Bool] i ↪ List Bool
+  | 0 =>
+    ⟨fun v => [v.received.1 rfl], fun v₁ v₂ h =>
+      PartyView.ext (funext fun j => j.elim0) rfl
+        (Prod.ext (Round.received_message_ext fun _ => (List.cons.inj h).1) rfl)⟩
+  | 1 =>
+    ⟨fun _ => [], fun _ _ _ =>
+      PartyView.ext (funext fun j => j.elim0) rfl
+        (Prod.ext (Round.received_message_eq_of_ne (show (1 : Fin 2) ≠ 0 by decide) _ _) rfl)⟩
+
+/-- Unconditional separation witness: even with injective view and output embeddings
+(`offPathViewEmb` and `encBits`), `offPathExpProto` satisfies
+`Protocol.Family.IsJointRunnerOraclePPT` because on-path party 1 always sends `false`, yet party
+0's local output map `Protocol.outputOfView 0` is not `ComputableInPolyTime` (its output on the
+off-path view with received bit `true` has exponential length `2 ^ a` in unary `a`). -/
+example :
+    Protocol.Family.IsJointRunnerOraclePPT Turing.MultiTapeTM.encUnary 2 (fun _ => 0)
+      offPathExpProto (fun _ => offPathViewEmb) (fun _ _ => Turing.MultiTapeTM.encBits) ∧
+    ¬ Turing.MultiTapeTM.ComputableInPolyTime
+      (fun p : ℕ × PartyView (fun _ => BitString 0) (fun _ => Unit)
+          [.message (spec := ot14Spec) 1 0 Bool] 0 =>
+        (offPathExpProto p.1).outputOfView 0 p.2)
+      (Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encUnary (offPathViewEmb 0))
+      Turing.MultiTapeTM.encBits := by
+  let c₀ : List Bool :=
+    Turing.MultiTapeTM.encProd (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encBits)
+      (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encBits) ([[false], []], [[], []])
+  refine ⟨?_, fun h => ?_⟩
+  · refine (Turing.MultiTapeTM.ComputableInPolyTime.const (α := FamilyRunInput ℕ 2 (fun _ => 0))
+      (encIn := encFamilyRunInput Turing.MultiTapeTM.encUnary 2 (fun _ => 0))
+      c₀).isOraclePPTOn.congr fun inp _ _ _ => ?_
+    have hrun :
+        (offPathExpProto inp.index).runEncoded (fun i => offPathViewEmb i)
+            (fun _ => Turing.MultiTapeTM.encBits) inp.inputs =
+          pure c₀ := by
+      simp only [Protocol.runEncoded, offPathExpProto, Steps.runEncoded, OracleComp.pi_succ,
+        OracleComp.pi_zero, pure_bind, map_pure, ProbOracleComp.sample_pure,
+        encodeViewsAndOutputs, offPathViewEmb, Protocol.outputOfView, Steps.outputAt,
+        Round.deliverMessage, List.finRange_succ, List.finRange_zero, List.map_cons,
+        List.map_nil, Fin.succ_zero_eq_one, c₀]
+      rfl
+    rw [hrun]
+  · obtain ⟨bound, hbound, hle⟩ := h.polyBounded_length
+    obtain ⟨d, hd⟩ := hbound.comp
+      (by fun_prop : Cslib.PolynomiallyBounded (fun a : ℕ => 2 * a + 2))
+    obtain ⟨M, hM⟩ := Filter.eventually_atTop.mp hd
+    let j : ℕ := max d M + 1
+    let k : ℕ := 2 * j + 1
+    let N : ℕ := 2 ^ k
+    have hj : j < 2 ^ j := Nat.lt_two_pow_self
+    have hkN : k < N := Nat.lt_two_pow_self
+    have hkd : k * d < N := by
+      have h1 : k < 2 ^ (j + 1) := by
+        rw [pow_succ]
+        omega
+      calc k * d < 2 ^ (j + 1) * 2 ^ j := Nat.mul_lt_mul'' h1 (by omega)
+        _ = N := by rw [← pow_add, show j + 1 + j = k by omega]
+    have hNd : N ^ d < 2 ^ N := by
+      rw [show N ^ d = 2 ^ (k * d) by simp [N, pow_mul]]
+      exact Nat.pow_lt_pow_right one_lt_two hkd
+    let vTrue : PartyView (m := 2) (fun _ => BitString 0) (fun _ => Unit)
+        [.message (spec := ot14Spec) 1 0 Bool] 0 :=
+      ⟨Fin.elim0, (), (fun _ => true, ())⟩
+    have hlenN := hle (N, vTrue)
+    dsimp only at hlenN
+    have hv : offPathViewEmb 0 vTrue = [true] := rfl
+    have hin : (Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encUnary (offPathViewEmb 0)
+        (N, vTrue)).length = 2 * N + 2 := by
+      simp [Turing.MultiTapeTM.encUnary_apply, hv]
+    have hout : (Turing.MultiTapeTM.encBits ((offPathExpProto N).outputOfView 0 vTrue)).length =
+        2 ^ N := by
+      simp [offPathExpProto, Protocol.outputOfView, Steps.outputAt, vTrue]
+    rw [hin, hout] at hlenN
+    have hboundN : bound (2 * N + 2) ≤ N ^ d := hM N (by omega)
+    omega
 
 /-! The family input records keep the former `Sigma` words. -/
 

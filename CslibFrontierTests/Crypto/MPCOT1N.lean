@@ -431,6 +431,47 @@ example (F : PrimeOrderGroupFamily) (k : ℕ) (hk : k ≤ 2) :
     (mul_le_mul hk3 hpow (by positivity) (by positivity)).trans_lt (by norm_num)
   exact hle.trans_lt ((add_lt_add_of_le_of_lt h1 h2).trans_eq (by norm_num))
 
+/-- Single-tuple two-setup instantiation and constant-group negative witness: one existential
+overhead tuple `(kGlue, sGlue, c, dGlue)` from `bcrOT1NDDHProb_of_ddhControlWithin` serves two
+distinct setup distributions `setup₁` and `setup₂` simultaneously, while `not_ddhControlWithin_pure`
+refutes any constant-group `WithinDDHControl` bound dropping below `(F.order d)⁻¹`. -/
+example (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (setup₁ setup₂ : ℕ → PMF F.Desc)
+    {ε₁ ε₂ εPure : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0}
+    (hDDH₁ : Game.IndistinguishableWithin (F.ddhRealGame setup₁) (F.ddhRandomGame setup₁)
+      F.WithinDDHControl ε₁)
+    (hDDH₂ : Game.IndistinguishableWithin (F.ddhRealGame setup₂) (F.ddhRandomGame setup₂)
+      F.WithinDDHControl ε₂)
+    (hlt : ∀ b : Probability.ControlTime.ControlProfile, PolynomiallyBounded b.profile →
+      ∃ n, εPure n b < (F.order d : ℝ≥0)⁻¹) :
+    (∃ kGlue sGlue c dGlue : ℕ, 1 ≤ c ∧ 1 ≤ dGlue ∧
+      Game.IndistinguishableWithin
+        (gmwSetupIdealGame setup₁ {1} (fun nSec d => bcrOT1NDDHProbSim F nSec d 2 {1})
+          (fun _ => ot1NFunctionality 4 Bool) (fun _ _ => bcrZeroGenInput 2))
+        (gmwSetupRealGame setup₁ (fun nSec d => bcrOT1NDDHProbProtocol F nSec d 2)
+          (fun _ => noOracleWorld) {1} (fun _ _ => bcrZeroGenInput 2))
+        (WithinOT1NDDHControl F 2 {1})
+        (fun nSec B => bcrOT1NDDHConcreteBound {1} 2 ε₁ nSec
+          (Probability.ControlTime.samplePrepareControlProfile kGlue sGlue c dGlue B)) ∧
+      Game.IndistinguishableWithin
+        (gmwSetupIdealGame setup₂ {1} (fun nSec d => bcrOT1NDDHProbSim F nSec d 2 {1})
+          (fun _ => ot1NFunctionality 4 Bool) (fun _ _ => bcrZeroGenInput 2))
+        (gmwSetupRealGame setup₂ (fun nSec d => bcrOT1NDDHProbProtocol F nSec d 2)
+          (fun _ => noOracleWorld) {1} (fun _ _ => bcrZeroGenInput 2))
+        (WithinOT1NDDHControl F 2 {1})
+        (fun nSec B => bcrOT1NDDHConcreteBound {1} 2 ε₂ nSec
+          (Probability.ControlTime.samplePrepareControlProfile kGlue sGlue c dGlue B))) ∧
+    ¬ Game.IndistinguishableWithin (F.ddhRealGame fun _ => PMF.pure d)
+        (F.ddhRandomGame fun _ => PMF.pure d) F.WithinDDHControl εPure := by
+  have hx : Turing.MultiTapeTM.ComputableInPolyTime (fun _ : ℕ × F.Desc => bcrZeroGenInput 2)
+      (Turing.MultiTapeTM.encProd Turing.MultiTapeTM.encUnary F.encDesc)
+      (Turing.MultiTapeTM.encDPi (bcrOT1NInEnc 2)) :=
+    Turing.MultiTapeTM.ComputableInPolyTime.const _
+  obtain ⟨kGlue, sGlue, c, dGlue, hc, hd, hconc⟩ :=
+    bcrOT1NDDHProb_of_ddhControlWithin (F := F) 2 {1} (x := fun _ _ => bcrZeroGenInput 2) hx
+  exact ⟨⟨kGlue, sGlue, c, dGlue, hc, hd, hconc hDDH₁, hconc hDDH₂⟩,
+    not_ddhControlWithin_pure F d hlt⟩
+
 example :
     ¬ ∃ (S : ℕ → CoalitionSimulator (seqBatchOTSchedule 2 Bool)
         ((ot1NSpec 3 Bool).Query ()) (BCRCoins 1 Bool)

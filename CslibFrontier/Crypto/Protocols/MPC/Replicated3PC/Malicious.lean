@@ -14,36 +14,43 @@ import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# 1-Corrupted Active Simulation with Abort for Replicated 3PC Batch Multiplication
+# 1-Corrupted Active Simulation with Selective Abort for Replicated 3PC Batch Multiplication
 
-This module proves 1-corrupted active simulation with abort for 1-round 3-party replicated secret
-sharing (RSS) multiplication paired with post-execution batched verification (`batchMulVerifyActive`
-from `CslibFrontier.Crypto.Protocols.MPC.Replicated3PC.BatchVerify`), motivated by
+This module proves standalone 1-corrupted active simulation with **selective abort** (not
+unanimous abort) for 1-round 3-party replicated secret sharing (RSS) multiplication paired with
+post-execution batched verification (`batchMulVerifyActive` from
+`CslibFrontier.Crypto.Protocols.MPC.Replicated3PC.BatchVerify`), motivated by
 [FurukawaLindellNofWeinstein2017], [ArakiBarakFurukawaLichterLindellNofOharaWatzmanWeinstein2017],
 and [ChidaGenkinHamadaIkarashiKikuchiLindellNof2018].
 
-Against any single actively corrupted (possibly rushing, adaptive) party `c : Fin 3` running an
-arbitrary strategy `adv : Mal3Adversary M F`, Stage-2 aborts propagate consistently into Stage 3
-(an honest party that aborts while opening `ρ` sends no Stage-3 `T`-share to either `c` or the
-other honest party), and we prove:
+Against any single **statically corrupted** party `c : Fin 3` (fixed before sampling
+`Mal3RealRand`) running an arbitrary **deterministic, rushing, round-adaptive** strategy
+`adv : Mal3Adversary M F`, Stage-2 aborts propagate into Stage 3 for both honest parties (an honest
+party that aborts while opening `ρ` sends no Stage-3 `T`-share to either `c` or the other honest
+party), whereas Stage-3 `T`-opening decisions (`acceptedNext` and `acceptedPrev`) evaluate
+`advOpenT (c + 1) = tC` and `advOpenT (c + 2) = tC1` independently, yielding **selective abort**
+(in Stage 3, `c` can cause `c + 1` to accept and receive `some _` while `c + 2` aborts and receives
+`none`). We prove:
 
-1. **Exact view/error/acceptance simulation (`malicious3PC_sim_equiv`):** the real joint
-   distribution `malicious3PCReal` of `c`'s complete transcript view, extracted effective additive
-   errors `(e, e_dot)`, and both honest parties' acceptance flags `(acceptedNext, acceptedPrev)`
-   equals `malicious3PCSim`, which receives only `c`'s input views
-   `(partyHold (a m) c, partyHold (b m) c)` and never inspects honest hidden shares
-   `a m (c + 2), b m (c + 2)`.
+1. **Exact view/error/acceptance simulation (`malicious3PC_sim_equiv`):** over any finite
+   commutative ring `F`, the real joint distribution `malicious3PCReal` of `c`'s complete
+   transcript view, extracted effective additive errors `(e, e_dot)`, and both honest parties'
+   acceptance flags `(acceptedNext, acceptedPrev)` equals `malicious3PCSim`, which receives only
+   `c`'s input views `(partyHold (a m) c, partyHold (b m) c)` and never inspects honest hidden
+   shares `a m (c + 2), b m (c + 2)`.
 2. **Joint cheating-and-accepting bound (`malicious3PC_active_cheat_prob_le`):** over any finite
-   field `F`, the probability that `adv` injects any nonzero multiplication error (`∃ m, e_m ≠ 0`)
-   while *either* honest party accepts (`acceptedNext = true ∨ acceptedPrev = true`) is at most
-   `1 / Fintype.card F`.
-3. **Joint real/ideal active security with abort (`malicious3PC_active_secure_with_abort`):** the
-   real joint distribution `malicious3PCRealJoint` of `c`'s complete transcript view and both honest
-   parties' delivered replicated output shares (`some` on accept, `none` on abort) is within
-   statistical distance `CloseTo ... (1 / Fintype.card F)` of the ideal zero-error
-   multiplication-with-abort execution `malicious3PCIdealJoint`, whose simulator sees only `c`'s
-   input views and whose ideal functionality supplies only `reconstruct (a m) * reconstruct (b m)`
-   to assemble consistent zero-error output shares on accept.
+   field `F`, the probability that a statically corrupted deterministic rushing round-adaptive
+   `adv` injects any nonzero multiplication error (`∃ m, e_m ≠ 0`) while *either* honest party
+   accepts (`acceptedNext = true ∨ acceptedPrev = true`) is at most `1 / Fintype.card F`.
+3. **Joint real/ideal active security with selective abort
+   (`malicious3PC_active_secure_with_selective_abort`):** over any finite field `F`, the real joint
+   distribution `malicious3PCRealJoint` of `c`'s complete transcript view and both honest parties'
+   delivered replicated output shares (`some` on accept, `none` on abort, allowing selective abort
+   in Stage 3) is within statistical distance `CloseTo ... (1 / Fintype.card F)` of the ideal
+   zero-error multiplication-with-selective-abort execution `malicious3PCIdealJoint`, whose
+   simulator sees only `c`'s input views and whose ideal functionality supplies only
+   `reconstruct (a m) * reconstruct (b m)` to assemble consistent zero-error output shares for each
+   accepting honest party.
 4. **Honest completeness (`malicious3PC_honest_complete`):** under `mal3HonestAdversary c`, all
    extracted errors vanish and both honest parties accept with probability `1`.
 
@@ -55,10 +62,25 @@ other honest party), and we prove:
   and exact-`PMF` / `CloseTo` simulation proof rather than a source-indexed formalization of
   specific cited theorems (proceedings PDFs were not inspected firsthand; no internal section or
   theorem numbers are claimed).
-* Models a single fixed batch of `M` multiplications with explicit uniform zero-sharings, uniform
-  mask shares `a'`, and an explicit uniform challenge `r : Fin M → F`, rather than full reactive
-  arithmetic-circuit UC composition, `MPC.Malicious.StatisticallyMaliciousSecure` over
-  `MPC.Protocol`, or PRG-derived correlated randomness.
+* **Static, deterministic, rushing, round-adaptive adversary without explicit message drops:**
+  corruption index `c : Fin 3` is fixed statically before sampling `Mal3RealRand` (only messages
+  are round-adaptive, seeing prior honest messages including rushing Stage-1/2/3 shares). Each
+  adversary field is deterministic (`→ F`, not `ProbComp F`) and has no explicit `Option F` message
+  drop (a dropped Stage-1 share is modeled by substituting a default field element such as `0`;
+  in Stage 2 and Stage 3 over `[Field F]`, `1 ≠ 0` ensures mismatched shares can force abort,
+  whereas over the degenerate zero ring `ZMod 1` in `[CommRing F]` lemma `malicious3PC_sim_equiv`
+  no mismatch exists). Because the security bounds are information-theoretic and hold uniformly for
+  every deterministic `adv : Mal3Adversary M F`, they extend to randomized adversaries via
+  coin-tape averaging.
+* **Selective abort (not unanimous abort):** Stage-2 `ρ`-opening mismatches propagate to abort both
+  honest parties, but Stage-3 `T`-opening checks evaluate `advOpenT (c + 1) = tC` and
+  `advOpenT (c + 2) = tC1` independently, so `c` can cause `acceptedNext = true` and
+  `acceptedPrev = false` (delivering `outputNext = some _` and `outputPrev = none`) simultaneously.
+* **Standalone single-batch ideal setup (no `MPC.Protocol` bridge):** models a single fixed batch
+  of `M` multiplications with explicit uniform zero-sharings, uniform mask shares `a'`, and an
+  explicit uniform challenge `r : Fin M → F`, rather than full reactive arithmetic-circuit UC
+  composition, `MPC.Malicious.StatisticallyMaliciousSecure` over `MPC.Protocol`, a bridge to
+  `rss3MulProtocol` / `rss3OpenProtocol`, or PRG-derived correlated randomness.
 * Corrupted party `c` is excluded from honest acceptance and output delivery (`acceptedNext`,
   `acceptedPrev`, `outputNext`, `outputPrev` correspond strictly to honest parties `c + 1` and
   `c + 2`).
@@ -68,8 +90,9 @@ other honest party), and we prove:
 * `Cslib.Crypto.Protocols.MPC.Replicated3PC.Mal3Stage1View`,
   `Cslib.Crypto.Protocols.MPC.Replicated3PC.Mal3Adversary`,
   `Cslib.Crypto.Protocols.MPC.Replicated3PC.Mal3ExecOutcome`,
-  `Cslib.Crypto.Protocols.MPC.Replicated3PC.Mal3JointOutcome`: active adversary view, strategy,
-  transcript/error/acceptance outcome, and joint view-plus-honest-output-share outcome.
+  `Cslib.Crypto.Protocols.MPC.Replicated3PC.Mal3JointOutcome`: static deterministic rushing
+  round-adaptive active adversary view, strategy, transcript/error/acceptance outcome, and joint
+  view-plus-honest-output-share outcome (with selective abort).
 * `Cslib.Crypto.Protocols.MPC.Replicated3PC.Mal3RealRand`,
   `Cslib.Crypto.Protocols.MPC.Replicated3PC.Mal3SimRand`: structured randomness spaces for the real
   execution and the 1-corrupted ideal simulator.
@@ -82,7 +105,7 @@ other honest party), and we prove:
   `Cslib.Crypto.Protocols.MPC.Replicated3PC.malicious3PCIdealJointDet`,
   `Cslib.Crypto.Protocols.MPC.Replicated3PC.malicious3PCIdealJoint`,
   `Cslib.Crypto.Protocols.MPC.Replicated3PC.mal3HonestAdversary`: real/simulated view executions,
-  joint real/ideal executions with honest output shares, and honest party strategy.
+  joint real/ideal executions with selective abort, and honest party strategy.
 
 ## Main results
 
@@ -90,9 +113,9 @@ other honest party), and we prove:
   for `c`'s transcript view, extracted additive errors, and honest acceptance flags.
 * `Cslib.Crypto.Protocols.MPC.Replicated3PC.malicious3PC_active_cheat_prob_le`: joint cheating
   probability bound `≤ 1 / Fintype.card F` for either honest party accepting with nonzero error.
-* `Cslib.Crypto.Protocols.MPC.Replicated3PC.malicious3PC_active_secure_with_abort`: `CloseTo`
-  bound `≤ 1 / Fintype.card F` between joint real execution and ideal zero-error multiplication
-  with abort.
+* `Cslib.Crypto.Protocols.MPC.Replicated3PC.malicious3PC_active_secure_with_selective_abort`:
+  `CloseTo` bound `≤ 1 / Fintype.card F` between standalone single-batch joint real execution and
+  ideal zero-error multiplication with selective abort.
 * `Cslib.Crypto.Protocols.MPC.Replicated3PC.malicious3PC_honest_complete`: probability-1 honest
   completeness with zero extracted errors.
 
@@ -100,15 +123,15 @@ other honest party), and we prove:
 
 * [J. Furukawa, Y. Lindell, A. Nof, O. Weinstein, *High-Throughput Secure Three-Party Computation
   for Malicious Adversaries and an Honest Majority*][FurukawaLindellNofWeinstein2017],
-  EUROCRYPT 2017, LNCS 10211, pp. 225–255 (background motivation).
+  EUROCRYPT 2017, LNCS 10211, pp. 225-255 (background motivation).
 * [T. Araki, A. Barak, J. Furukawa, T. Lichter, Y. Lindell, A. Nof, K. Ohara, A. Watzman,
-  O. Weinstein, *Optimized Honest-Majority MPC for Malicious Adversaries — Breaking the
+  O. Weinstein, *Optimized Honest-Majority MPC for Malicious Adversaries: Breaking the
   1 Billion-Gate Per Second
   Barrier*][ArakiBarakFurukawaLichterLindellNofOharaWatzmanWeinstein2017], IEEE S&P 2017,
-  pp. 843–862 (background motivation).
+  pp. 843-862 (background motivation).
 * [K. Chida, D. Genkin, K. Hamada, D. Ikarashi, R. Kikuchi, Y. Lindell, A. Nof, *Fast Large-Scale
   Honest-Majority MPC for Malicious Adversaries*][ChidaGenkinHamadaIkarashiKikuchiLindellNof2018],
-  CRYPTO 2018, LNCS 10993, pp. 34–64 (background motivation).
+  CRYPTO 2018, LNCS 10993, pp. 34-64 (background motivation).
 -/
 
 public section
@@ -116,7 +139,7 @@ public section
 namespace Cslib.Crypto.Protocols.MPC.Replicated3PC
 
 open Cslib.Probability
-open scoped BigOperators ENNReal
+open scoped BigOperators ENNReal NNReal
 
 /-- Corrupted party `c`'s Stage-1 view (inputs, local zero-shares, and shares received from
 `c + 1` in the multiplication and dot-product round). -/
@@ -136,8 +159,10 @@ open scoped BigOperators ENNReal
   /-- Masking dot-product share `c' (c + 1)` received by `c` from honest party `c + 1`. -/
   z'Next : F
 
-/-- Arbitrary (possibly rushing, adaptive) active adversary corrupting a single party `c : Fin 3`.
--/
+/-- Deterministic, rushing, round-adaptive active adversary strategy for a statically corrupted
+party `c : Fin 3` (fixed before sampling `Mal3RealRand`). Messages are field-valued (`F`, with no
+explicit `Option F` message drops; Stage-1 missing shares are represented via a default field
+element such as `0`, and IT bounds lift to randomized adversaries by coin-tape averaging). -/
 structure Mal3Adversary (M : ℕ) (F : Type*) where
   /-- Stage-1 outgoing multiplication shares sent by `c` to `c + 2`. -/
   mulMsg : Mal3Stage1View M F → Fin M → F
@@ -366,15 +391,15 @@ honest parties' delivered replicated output shares (`some` on accept, `none` on 
     outputPrev := if out.acceptedPrev then some (fun m => partyHold (cShare m) (c + 2)) else none }
 
 /-- Real joint distribution of corrupted party `c`'s transcript view and both honest parties'
-delivered output shares with abort. -/
+delivered output shares with selective abort. -/
 @[expose] noncomputable def malicious3PCRealJoint {M : ℕ} {F : Type} [CommRing F] [Fintype F]
     [DecidableEq F] (a b : Fin M → RSS3Share F) (c : Fin 3) (adv : Mal3Adversary M F) :
     PMF (Mal3JointOutcome M F) :=
   (PMF.uniformOfFintype (Mal3RealRand M F)).map (malicious3PCRealJointDet a b c adv)
 
-/-- Deterministic ideal multiplication-with-abort execution: runs `malicious3PCSimDet` using only
-`c`'s input views `(aView, bView)` (never seeing `idealProd` or honest hidden shares), then
-delivers consistent zero-error replicated shares of `idealProd` (`reconstruct (idealShare m) =
+/-- Deterministic ideal multiplication-with-selective-abort execution: runs `malicious3PCSimDet`
+using only `c`'s input views `(aView, bView)` (never seeing `idealProd` or honest hidden shares),
+then delivers consistent zero-error replicated shares of `idealProd` (`reconstruct (idealShare m) =
 idealProd m`) to each accepting honest party and `none` to any aborting honest party. -/
 @[expose] def malicious3PCIdealJointDet {M : ℕ} {F : Type*} [CommRing F] [DecidableEq F]
     (aView bView : Fin M → F × F) (idealProd : Fin M → F) (c : Fin 3) (adv : Mal3Adversary M F)
@@ -393,8 +418,8 @@ idealProd m`) to each accepting honest party and `none` to any aborting honest p
     outputPrev :=
       if sim.acceptedPrev then some (fun m => partyHold (idealShare m) (c + 2)) else none }
 
-/-- Ideal multiplication-with-abort joint distribution of corrupted party `c`'s simulated view and
-both honest parties' zero-error output shares. -/
+/-- Ideal multiplication-with-selective-abort joint distribution of corrupted party `c`'s
+simulated view and both honest parties' zero-error output shares. -/
 @[expose] noncomputable def malicious3PCIdealJoint {M : ℕ} {F : Type} [CommRing F] [Fintype F]
     [DecidableEq F] (aView bView : Fin M → F × F) (idealProd : Fin M → F) (c : Fin 3)
     (adv : Mal3Adversary M F) : PMF (Mal3JointOutcome M F) :=
@@ -587,11 +612,14 @@ private theorem malicious3PCRealDet_eq_simDet {M : ℕ} {F : Type*} [CommRing F]
     simp only [a', batchMulRhoShare_ofPartyHold_self, batchMulRhoShare_ofPartyHold_next]
     rfl
 
-/-- **Exact View, Error, and Acceptance Simulation (`malicious3PC_sim_equiv`)**: against any single
-actively corrupted (possibly rushing, adaptive) party `c : Fin 3`, the real joint distribution of
-`c`'s complete transcript view, extracted additive errors `(e, e_dot)`, and both honest parties'
-acceptance flags equals `malicious3PCSim`, which takes only `c`'s input views `(aView, bView)` and
-never sees honest hidden shares `a m (c + 2), b m (c + 2)`. -/
+/-- **Exact View, Error, and Acceptance Simulation (`malicious3PC_sim_equiv`)**: over any finite
+commutative ring `F` and against any single statically corrupted party `c : Fin 3` running a
+deterministic, rushing, round-adaptive strategy `adv : Mal3Adversary M F` (with no explicit
+`Option F` message drops; note that over the degenerate zero ring `ZMod 1`, Stage-2/3 mismatches
+cannot force abort), the real joint distribution of `c`'s complete transcript view, extracted
+additive errors `(e, e_dot)`, and both honest parties' selective-abort acceptance flags equals
+`malicious3PCSim`, which takes only `c`'s input views `(aView, bView)` and never sees honest hidden
+shares `a m (c + 2), b m (c + 2)`. -/
 theorem malicious3PC_sim_equiv {M : ℕ} {F : Type} [CommRing F] [Fintype F] [DecidableEq F]
     (a b : Fin M → RSS3Share F) (c : Fin 3) (adv : Mal3Adversary M F) :
     malicious3PCReal a b c adv =
@@ -640,11 +668,12 @@ private def mal3SplitChallengeEquiv (M : ℕ) (F : Type*) :
   left_inv _ := rfl
   right_inv _ := rfl
 
-/-- **Joint Active Cheating-and-Accepting Soundness Bound**: in the real execution against any
-single actively corrupted party `c : Fin 3` running an arbitrary rushing adaptive strategy `adv`,
-the probability that `adv` injects any nonzero multiplication error (`∃ m, e_m ≠ 0`) while *either*
-honest party accepts (`acceptedNext = true ∨ acceptedPrev = true`) is at most `1 / Fintype.card F`.
--/
+/-- **Joint Active Cheating-and-Accepting Soundness Bound**: in the standalone single-batch real
+execution over any finite field `F` against any statically corrupted party `c : Fin 3` running a
+deterministic, rushing, round-adaptive strategy `adv : Mal3Adversary M F` (no explicit `Option F`
+message drops; IT bound lifts to randomized adversaries by coin-tape averaging), the probability
+that `adv` injects any nonzero multiplication error (`∃ m, e_m ≠ 0`) while *either* honest party
+accepts (`acceptedNext = true ∨ acceptedPrev = true`) is at most `1 / Fintype.card F`. -/
 theorem malicious3PC_active_cheat_prob_le {M : ℕ} {F : Type} [Field F] [Fintype F]
     [DecidableEq F] (a b : Fin M → RSS3Share F) (c : Fin 3) (adv : Mal3Adversary M F) :
     (malicious3PCReal a b c adv).toOuterMeasure
@@ -716,19 +745,27 @@ private theorem closeTo_map_of_eq_off {Ω α : Type*} (μ : PMF Ω) (f g : Ω �
   exact ((MeasureTheory.measure_mono hsub).trans (MeasureTheory.measure_union_le _ _)).trans
     (add_le_add le_rfl hBad)
 
-/-- **1-Corrupted Active Simulation with Abort (`malicious3PC_active_secure_with_abort`)**:
-over any finite field `F` and against any rushing adaptive active adversary `adv` corrupting party
-`c : Fin 3`, the real joint distribution `malicious3PCRealJoint` of `c`'s complete transcript view
-and both honest parties' delivered replicated output shares (`some` on accept, `none` on abort) is
-within statistical distance `1 / Fintype.card F` of `malicious3PCIdealJoint`, whose simulator sees
-only `c`'s input views and whose ideal functionality delivers consistent zero-error shares of
-`fun m => reconstruct (a m) * reconstruct (b m)`. -/
-theorem malicious3PC_active_secure_with_abort {M : ℕ} {F : Type} [Field F] [Fintype F]
+/-- **Standalone 1-Corrupted Active Simulation with Selective Abort
+(`malicious3PC_active_secure_with_selective_abort`)**: over any finite field `F` and against any
+statically corrupted party `c : Fin 3` running a deterministic, rushing, round-adaptive active
+strategy `adv : Mal3Adversary M F` (no explicit `Option F` message drops; Stage-1 drops modeled by
+field-element substitution such as `0`; IT bound lifts to randomized adversaries by coin-tape
+averaging), the real joint distribution `malicious3PCRealJoint` of `c`'s complete transcript view
+and both honest parties' delivered replicated output shares (`some` on accept, `none` on abort,
+with **selective abort** rather than unanimous abort in Stage 3) is within statistical distance
+`1 / Fintype.card F` of `malicious3PCIdealJoint`, whose simulator sees only `c`'s input views and
+whose ideal functionality delivers consistent zero-error shares of
+`fun m => reconstruct (a m) * reconstruct (b m)` to each accepting honest party.
+
+Scope: this is a standalone single-batch model with ideal explicit uniform setup (`a'`, `α`, `α'`,
+`r`), without a bridge to `MPC.Protocol` (`rss3MulProtocol` / `rss3OpenProtocol`), reactive
+composition, or `MPC.Malicious.StatisticallyMaliciousSecure`. -/
+theorem malicious3PC_active_secure_with_selective_abort {M : ℕ} {F : Type} [Field F] [Fintype F]
     [DecidableEq F] (a b : Fin M → RSS3Share F) (c : Fin 3) (adv : Mal3Adversary M F) :
     CloseTo (malicious3PCRealJoint a b c adv)
       (malicious3PCIdealJoint (fun m => partyHold (a m) c) (fun m => partyHold (b m) c)
         (fun m => reconstruct (a m) * reconstruct (b m)) c adv)
-      (1 / (Fintype.card F : ℝ≥0∞)) := by
+      ((1 / (Fintype.card F : ℝ≥0) : ℝ≥0)) := by
   let aView := fun m => partyHold (a m) c
   let bView := fun m => partyHold (b m) c
   let prod := fun m => reconstruct (a m) * reconstruct (b m)
@@ -743,7 +780,9 @@ theorem malicious3PC_active_secure_with_abort {M : ℕ} {F : Type} [Field F] [Fi
       ((malicious3PCRealDet a b c adv ω).acceptedNext = true ∨
         (malicious3PCRealDet a b c adv ω).acceptedPrev = true)}
   have hBad : (PMF.uniformOfFintype (Mal3RealRand M F)).toOuterMeasure B ≤
-      1 / (Fintype.card F : ℝ≥0∞) := by
+      ((1 / (Fintype.card F : ℝ≥0) : ℝ≥0)) := by
+    rw [ENNReal.coe_div (Nat.cast_ne_zero.mpr Fintype.card_ne_zero), ENNReal.coe_one,
+      ENNReal.coe_natCast]
     simpa [malicious3PCReal, PMF.toOuterMeasure_map_apply, B] using
       malicious3PC_active_cheat_prob_le a b c adv
   rw [hIdeal]
