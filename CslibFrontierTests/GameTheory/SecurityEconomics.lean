@@ -7,33 +7,32 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.GameTheory.Security.AdverseSelection
 import CslibFrontier.GameTheory.Security.Interdependent
 import CslibFrontier.GameTheory.Security.ProtocolAdoption
 import CslibFrontier.GameTheory.Security.SystemReliability
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Inv
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 set_option linter.privateModule false
 
 /-!
 # Checked instances and boundary witnesses for security economics games
 
-Concrete, non-vacuous checks for `CslibFrontier.GameTheory.Security.SystemReliability` and
+Concrete, non-vacuous checks for `CslibFrontier.GameTheory.Security.SystemReliability`,
+`CslibFrontier.GameTheory.Security.AdverseSelection`, and
 `CslibFrontier.GameTheory.Security.Interdependent`:
 
 1. **Smooth strictly concave reliability curve `P(z) = 1 - (z + 1)⁻¹`**:
    * Total-effort wrong-agent and strict underprovision witness (`val = ![9, 40]`,
      `unitCost = ![1, 5 / 2]`): unique pure Nash equilibrium `![0, 3]` vs. social optimum `![6, 0]`
      with disjoint contributor supports, plus Varian's Fact 8 liability rule restoring `![6, 0]`.
-   * Weakest-link continuum `[0, 1]`, negligence due-care rule (`val = ![4, 32]`,
-     `unitCost = ![1, 3]`, `zOpt = 2`), and the **`Fin 1` model-boundary witness** showing `![0]` is
-     not a pure Nash equilibrium when `|ι| = 1` (`[Nontrivial ι]` in
-     `isPureNash_weakestLinkGame_iff` is essential).
+   * Weakest-link continuum `[0, 1]`, budget-balanced compensatory negligence due-care rule
+     (`val = ![4, 32]`, `unitCost = ![1, 3]`, `zOpt = 2`, with off-equilibrium compensation,
+     equal-split cost, budget-balance, and non-Nash checks at `![0, 2]` and `![0, 0]`), and the
+     **`Fin 1` model-boundary witness** showing `![0]` is not a pure Nash equilibrium when
+     `|ι| = 1` (`[Nontrivial ι]` in `isPureNash_weakestLinkGame_iff` is essential).
    * Fact 4 strict probability separation (`2 / 3 < 8 / 9`) and Fact 9 mutual strict-liability
      inadequacy (`val = ![32, 49]`, `unitCost = ![1, 8]`, `zOpt = 2`, `xOpt = 8`), paired with a
      non-identical balanced-ratio boundary witness (`val = ![18, 9]`, `unitCost = ![1, 2]`,
@@ -41,7 +40,12 @@ Concrete, non-vacuous checks for `CslibFrontier.GameTheory.Security.SystemReliab
    * Best-shot coexistence of the champion equilibrium `![0, 3]` and Varian's §3.3 **slacker
      equilibrium** `![2, 0]` (`val = ![9, 16]`, `unitCost = ![1, 1]`, where higher-ratio player `1`
      free-rides because `16 / 3 < 7`).
-   * Tight `n` Price-of-Anarchy bound and `exists_totalEffortGame_socialCost_gt_mul` check.
+   * Tight `n` Price-of-Anarchy bound and `exists_totalEffortGame_socialCost_gt_mul` check
+     retaining all validity conjuncts and exact profiles `0` and `Pi.single 0 1`.
+   * Akerlof adverse-selection competitive equilibria (`IsAdverseSelectionEq`) vs. relaxed
+     buyer-IR outcomes (`IsBuyerIROutcome`): positive pooling, lemons-only unraveling, and valid
+     no-trade equilibria, paired with negative witnesses rejecting strictly positive-profit prices,
+     spurious lemons-only exclusion when `v_L > c_H`, and low or negative no-trade prices.
 2. **Kunreuther–Heal (2003) Table 2 (`p = 1/10, q = 4/5, L = 1000, c = 95`)**:
    * Coexistence of pure Nash equilibria `![true, true]` (cost `95`) and `![false, false]` (cost
      `172`), absence of asymmetric pure Nash equilibria, mixed Nash (`θ = 3 / 8`, cost `145`) vs.
@@ -259,6 +263,59 @@ theorem negligenceSpec_checked :
       (fun i => (hVal i).le) hCost (reliabilityCurve_le_one 2) hSoc
   · exact negligenceSpec.socialCost_weakestLinkGame_const_le hCost hSoc
 
+/-- **Off-equilibrium compensatory negligence checks on `negligenceSpec`** (`zDue = 2`):
+- At `![0, 2]`, negligent agent `0` pays `36` (own loss `4` plus compensating agent `1`'s `32`),
+  while compliant agent `1` pays only effort `6` (`socialCost = 42`, matching `weakestLinkGame`).
+- At `![0, 0]`, both negligent agents split the failure loss equally (`18` each, `socialCost = 36`),
+  and `![0, 0]` is **not** a pure Nash equilibrium because agent `1` lowers cost `18 -> 6` by
+  meeting due care `2`.
+- Budget balance holds on every profile via `socialCost_weakestLinkNegligenceGame`. -/
+theorem negligenceSpec_compensatory_offEq_checked :
+    (negligenceSpec.weakestLinkNegligenceGame 2).cost 0 ![0, 2] = 36 ∧
+    (negligenceSpec.weakestLinkNegligenceGame 2).cost 1 ![0, 2] = 6 ∧
+    (negligenceSpec.weakestLinkNegligenceGame 2).cost 0 ![0, 0] = 18 ∧
+    (negligenceSpec.weakestLinkNegligenceGame 2).cost 1 ![0, 0] = 18 ∧
+    ¬ (negligenceSpec.weakestLinkNegligenceGame 2).IsPureNash ![0, 0] ∧
+    (∀ x, (negligenceSpec.weakestLinkNegligenceGame 2).socialCost x =
+      negligenceSpec.weakestLinkGame.socialCost x) := by
+  have hneg02 : (univ.filter fun k : Fin 2 => (![(0 : ℝ≥0), 2] k) < 2) = {0} := by
+    ext k
+    fin_cases k <;> norm_num
+  have hneg00 : (univ.filter fun k : Fin 2 => (![(0 : ℝ≥0), 0] k) < 2) = univ := by
+    ext k
+    fin_cases k <;> norm_num
+  have hw02 : weakestLink ![(0 : ℝ≥0), 2] = 0 := by
+    refine le_antisymm ?_ zero_le
+    simpa only [weakestLink, Matrix.cons_val_zero] using inf'_le ![(0 : ℝ≥0), 2] (mem_univ 0)
+  have hw00 : weakestLink ![(0 : ℝ≥0), 0] = 0 := by
+    refine le_antisymm ?_ zero_le
+    simpa only [weakestLink, Matrix.cons_val_zero] using inf'_le ![(0 : ℝ≥0), 0] (mem_univ 0)
+  have hc0_02 : (negligenceSpec.weakestLinkNegligenceGame 2).cost 0 ![0, 2] = 36 := by
+    simp only [SystemReliabilitySpec.weakestLinkNegligenceGame, hneg02, singleton_nonempty,
+      card_singleton, Nat.cast_one, div_one, hw02]
+    norm_num [Fin.sum_univ_two, negligenceSpec, reliabilityCurve]
+  have hc1_02 : (negligenceSpec.weakestLinkNegligenceGame 2).cost 1 ![0, 2] = 6 := by
+    simp only [SystemReliabilitySpec.weakestLinkNegligenceGame, hneg02, singleton_nonempty, hw02]
+    norm_num [negligenceSpec]
+  have hc0_00 : (negligenceSpec.weakestLinkNegligenceGame 2).cost 0 ![0, 0] = 18 := by
+    simp only [SystemReliabilitySpec.weakestLinkNegligenceGame, hneg00, univ_nonempty, card_univ,
+      Fintype.card_fin, Nat.cast_ofNat, hw00]
+    norm_num [Fin.sum_univ_two, negligenceSpec, reliabilityCurve]
+  have hc1_00 : (negligenceSpec.weakestLinkNegligenceGame 2).cost 1 ![0, 0] = 18 := by
+    simp only [SystemReliabilitySpec.weakestLinkNegligenceGame, hneg00, univ_nonempty, card_univ,
+      Fintype.card_fin, Nat.cast_ofNat, hw00]
+    norm_num [Fin.sum_univ_two, negligenceSpec, reliabilityCurve]
+  have hNotNash00 : ¬ (negligenceSpec.weakestLinkNegligenceGame 2).IsPureNash ![0, 0] := by
+    intro hN
+    have hdev := hN 1 2
+    have hupd : update ![(0 : ℝ≥0), 0] 1 2 = ![0, 2] := by
+      ext k
+      fin_cases k <;> simp
+    rw [hupd, hc1_00, hc1_02] at hdev
+    norm_num at hdev
+  exact ⟨hc0_02, hc1_02, hc0_00, hc1_00, hNotNash00,
+    negligenceSpec.socialCost_weakestLinkNegligenceGame 2⟩
+
 /-- **Model-boundary witness (`|ι| = 1`)**: when `ι = Fin 1`, `fun _ => 0` is **not** a pure Nash
 equilibrium of `weakestLinkGame`, confirming that `[Nontrivial ι]` in
 `isPureNash_weakestLinkGame_iff` cannot be dropped. -/
@@ -315,13 +372,143 @@ theorem bestShot_champion_and_slacker_checked :
     R.socialCost_bestShotGame_le_card_mul (fun i => by fin_cases i <;> norm_num [R])
       monotoneOn_reliabilityCurve reliabilityCurve_le_one zero_lt_one (fun _ => rfl) hSlack x'
 
-/-- Non-vacuous check of `exists_totalEffortGame_socialCost_gt_mul` at `n = 3, β = 5 / 2 < 3`. -/
-example : ∃ (R : SystemReliabilitySpec (Fin 3)) (x x' : Fin 3 → ℝ≥0),
-    R.totalEffortGame.IsPureNash x ∧
-    (5 / 2 : ℝ) * R.totalEffortGame.socialCost x' < R.totalEffortGame.socialCost x := by
-  obtain ⟨R, x, x', _, _, _, _, _, _, hN, _, hgt⟩ :=
-    exists_totalEffortGame_socialCost_gt_mul (n := 3) (by decide) (β := 5 / 2) (by norm_num)
-  exact ⟨R, x, x', hN, hgt⟩
+/-- Non-vacuous check of `exists_totalEffortGame_socialCost_gt_mul` at `n = 3, β = 5 / 2 < 3`,
+retaining equal positive valuations, equal positive unit costs, concavity, monotonicity,
+`[0, 1]`-valued reliability on `ℝ≥0`, uniqueness of the pure Nash equilibrium `0`, and strict
+Price-of-Anarchy separation against `Pi.single 0 1`. -/
+example : ∃ R : SystemReliabilitySpec (Fin 3),
+    (∀ i, 0 < R.val i) ∧ (∀ i, R.val i = R.val 0) ∧
+    (∀ i, R.unitCost i = R.unitCost 0) ∧ 0 < R.unitCost 0 ∧
+    ConcaveOn ℝ (Set.Ici 0) R.prob ∧ MonotoneOn R.prob (Set.Ici 0) ∧
+    (∀ z : ℝ≥0, 0 ≤ R.prob z ∧ R.prob z ≤ 1) ∧
+    R.totalEffortGame.IsPureNash 0 ∧ (∀ y, R.totalEffortGame.IsPureNash y → y = 0) ∧
+    (5 / 2 : ℝ) * R.totalEffortGame.socialCost (Pi.single 0 1) <
+      R.totalEffortGame.socialCost 0 :=
+  exists_totalEffortGame_socialCost_gt_mul (n := 3) (by decide) (β := 5 / 2) (by norm_num)
+
+/-! ### 3b. Akerlof adverse-selection competitive equilibria vs. relaxed buyer-IR outcomes -/
+
+/-- **Competitive vs. relaxed adverse-selection separation** on
+`M := twoTypeLemonsMarket 1 1 100 200 10 20` (`v_L = 100 > 20 = c_H`, pooled average `150`):
+1. Break-even pooling `(150, ![1, 1])` is a competitive equilibrium, and every competitive
+   equilibrium price is nonnegative via `IsAdverseSelectionEq.price_nonneg`.
+2. Four non-competitive outcomes - positive-profit pooling `(25, ![1, 1])`, spurious lemons-only
+   exclusion `(15, ![1, 0])`, low no-trade `(5, ![0, 0])`, and negative no-trade `(-1, ![0, 0])` -
+   satisfy `IsBuyerIROutcome` yet are rejected by `IsAdverseSelectionEq`.
+3. In fact, no price supports lemons-only `![1, 0]` or no-trade `![0, 0]` competitively. -/
+theorem lemonsMarket_competitive_separation_checked :
+    let M := twoTypeLemonsMarket 1 1 100 200 10 20
+    M.IsAdverseSelectionEq 150 ![1, 1] ∧
+    (∀ p q, M.IsAdverseSelectionEq p q → 0 ≤ p) ∧
+    (M.IsBuyerIROutcome 25 ![1, 1] ∧ ¬ M.IsAdverseSelectionEq 25 ![1, 1]) ∧
+    (M.IsBuyerIROutcome 15 ![1, 0] ∧ ¬ M.IsAdverseSelectionEq 15 ![1, 0]) ∧
+    (M.IsBuyerIROutcome 5 ![0, 0] ∧ ¬ M.IsAdverseSelectionEq 5 ![0, 0]) ∧
+    (M.IsBuyerIROutcome (-1) ![0, 0] ∧ ¬ M.IsAdverseSelectionEq (-1) ![0, 0]) ∧
+    (∀ p, ¬ M.IsAdverseSelectionEq p ![1, 0]) ∧
+    (∀ p, ¬ M.IsAdverseSelectionEq p ![0, 0]) := by
+  intro M
+  have hPool : M.IsAdverseSelectionEq 150 ![1, 1] := by
+    have hiff := twoType_pooling_eq_iff (w_L := 1) (w_H := 1) (v_L := 100) (v_H := 200)
+      (c_L := 10) (c_H := 20) (by norm_num) (by norm_num) (by norm_num)
+    norm_num at hiff
+    exact hiff
+  have hNonneg : ∀ p q, M.IsAdverseSelectionEq p q → 0 ≤ p := fun p q hEq =>
+    hEq.price_nonneg ⟨0, by norm_num [M, twoTypeLemonsMarket]⟩ fun t _ => by
+      fin_cases t <;> norm_num [M, twoTypeLemonsMarket]
+  have hIR25 : M.IsBuyerIROutcome 25 ![1, 1] := by
+    refine ⟨fun t => by fin_cases t <;> norm_num, fun t => by fin_cases t <;> norm_num [M,
+      twoTypeLemonsMarket], fun t _ => by fin_cases t <;> norm_num [M, twoTypeLemonsMarket],
+      fun t ht => by fin_cases t <;> norm_num [M, twoTypeLemonsMarket] at ht, fun _ => ?_⟩
+    norm_num [LemonsMarket.avgBuyerVal, Fin.sum_univ_two, M, twoTypeLemonsMarket]
+  have hNo25 : ¬ M.IsAdverseSelectionEq 25 ![1, 1] := fun hEq => by
+    have hzp := hEq.buyerZeroProfit (by norm_num [Fin.sum_univ_two])
+    norm_num [LemonsMarket.avgBuyerVal, Fin.sum_univ_two, M, twoTypeLemonsMarket] at hzp
+  have hIR15 : M.IsBuyerIROutcome 15 ![1, 0] := by
+    refine ⟨fun t => by fin_cases t <;> norm_num,
+      fun t => by fin_cases t <;> norm_num [M, twoTypeLemonsMarket],
+      fun t ht => ?_, fun t ht => ?_, fun _ => ?_⟩
+    · fin_cases t
+      · norm_num [M, twoTypeLemonsMarket]
+      · norm_num [M, twoTypeLemonsMarket] at ht
+    · fin_cases t
+      · norm_num [M, twoTypeLemonsMarket] at ht
+      · norm_num
+    · norm_num [LemonsMarket.avgBuyerVal, Fin.sum_univ_two, M, twoTypeLemonsMarket]
+  have hNoLemon : ∀ p, ¬ M.IsAdverseSelectionEq p ![1, 0] := fun p hEq => by
+    have hzp := hEq.buyerZeroProfit (by norm_num [Fin.sum_univ_two])
+    norm_num [LemonsMarket.avgBuyerVal, Fin.sum_univ_two, M, twoTypeLemonsMarket] at hzp
+    have hfull := hEq.sellerFull 1 (by norm_num [M, twoTypeLemonsMarket, hzp])
+    norm_num [M, twoTypeLemonsMarket] at hfull
+  have hIR0 : ∀ p < (10 : ℝ), M.IsBuyerIROutcome p ![0, 0] := fun p hp =>
+    ⟨fun t => by fin_cases t <;> norm_num, fun t => by fin_cases t <;> norm_num [M,
+      twoTypeLemonsMarket], fun t ht => by fin_cases t <;> norm_num [M, twoTypeLemonsMarket] at ht
+        <;> linarith,
+      fun t _ => by fin_cases t <;> norm_num, fun hpos => by norm_num [Fin.sum_univ_two] at hpos⟩
+  have hNoTrade : ∀ p, ¬ M.IsAdverseSelectionEq p ![0, 0] := fun p hEq => by
+    obtain ⟨t, _, hvt⟩ := hEq.noTradeBuyerClear (by norm_num [Fin.sum_univ_two])
+      ⟨0, by norm_num [M, twoTypeLemonsMarket]⟩
+    have hp10 : p ≤ 10 := by
+      by_contra hlt
+      have hp_gt : M.sellerRes 0 < p := by
+        simp only [M, twoTypeLemonsMarket, Matrix.cons_val_zero]
+        linarith
+      have hfull := hEq.sellerFull 0 hp_gt
+      norm_num [M, twoTypeLemonsMarket] at hfull
+    fin_cases t <;> norm_num [M, twoTypeLemonsMarket] at hvt <;> linarith
+  exact ⟨hPool, hNonneg, ⟨hIR25, hNo25⟩, ⟨hIR15, hNoLemon 15⟩,
+    ⟨hIR0 5 (by norm_num), hNoTrade 5⟩, ⟨hIR0 (-1) (by norm_num), hNoTrade (-1)⟩,
+    hNoLemon, hNoTrade⟩
+
+/-- **Competitive lemons-only unraveling and valid no-trade shutdown**:
+- On `M_unrav := twoTypeLemonsMarket 1 1 100 200 80 160` (`v_avg = 150 < 160 = c_H`), lemons-only
+  `(100, ![1, 0])` is a competitive equilibrium, pooling `(150, ![1, 1])` is not, and every
+  competitive equilibrium excludes high quality (`q 1 = 0`) and prices positive trade at `100`.
+- On `M_shut := twoTypeLemonsMarket 10 1 5 100 10 20` (`v_L = 5 < 10 = c_L`), `(7, ![0, 0])` is a
+  legitimate competitive no-trade equilibrium (supported by lemon valuation `5 ≤ 7`), whereas
+  `(2, ![0, 0])` is rejected because every supplied type is worth at least `5 > 2`. -/
+theorem lemonsMarket_unraveling_and_shutdown_checked :
+    let M_unrav := twoTypeLemonsMarket 1 1 100 200 80 160
+    let M_shut := twoTypeLemonsMarket 10 1 5 100 10 20
+    M_unrav.IsAdverseSelectionEq 100 ![1, 0] ∧
+    ¬ M_unrav.IsAdverseSelectionEq 150 ![1, 1] ∧
+    (∀ p q, M_unrav.IsAdverseSelectionEq p q → q 1 = 0 ∧ (0 < ∑ t, q t → p = 100)) ∧
+    M_shut.IsAdverseSelectionEq 7 ![0, 0] ∧
+    ¬ M_shut.IsAdverseSelectionEq 2 ![0, 0] := by
+  intro M_unrav M_shut
+  have hLemons : M_unrav.IsAdverseSelectionEq 100 ![1, 0] :=
+    (twoType_lemonsOnly_eq (w_L := 1) (w_H := 1) (v_L := 100) (v_H := 200)
+      (c_L := 80) (c_H := 160) (by norm_num) (by norm_num) (by norm_num) (by norm_num)).1
+  have hNoPool : ¬ M_unrav.IsAdverseSelectionEq 150 ![1, 1] := by
+    have hiff := twoType_pooling_eq_iff (w_L := 1) (w_H := 1) (v_L := 100) (v_H := 200)
+      (c_L := 80) (c_H := 160) (by norm_num) (by norm_num) (by norm_num)
+    norm_num at hiff
+    exact hiff
+  have hUnrav : ∀ p q, M_unrav.IsAdverseSelectionEq p q →
+      q 1 = 0 ∧ (0 < ∑ t, q t → p = 100) := fun p q hEq => by
+    obtain ⟨hq1, _, _⟩ := twoType_unraveling_of_pooledVal_lt (w_L := 1) (w_H := 1)
+      (v_L := 100) (v_H := 200) (c_L := 80) (c_H := 160)
+      (by norm_num) (by norm_num) (by norm_num) (by norm_num) hEq.toIsBuyerIROutcome
+    refine ⟨hq1, fun hpos => ?_⟩
+    have hzp := hEq.buyerZeroProfit hpos
+    have hq0_pos : 0 < q 0 := by
+      simpa only [Fin.sum_univ_two, hq1, add_zero] using hpos
+    simp only [LemonsMarket.avgBuyerVal, Fin.sum_univ_two, hq1, zero_mul, add_zero,
+      M_unrav, twoTypeLemonsMarket, Matrix.cons_val_zero] at hzp
+    rw [hzp, mul_div_cancel_left₀ (100 : ℝ) hq0_pos.ne']
+  have hShut7 : M_shut.IsAdverseSelectionEq 7 ![0, 0] :=
+    ⟨⟨fun t => by fin_cases t <;> norm_num,
+      fun t => by fin_cases t <;> norm_num [M_shut, twoTypeLemonsMarket],
+      fun t ht => by fin_cases t <;> norm_num [M_shut, twoTypeLemonsMarket] at ht,
+      fun t _ => by fin_cases t <;> norm_num,
+      fun hpos => by norm_num [Fin.sum_univ_two] at hpos⟩,
+     fun hpos => by norm_num [Fin.sum_univ_two] at hpos,
+     fun _ _ => ⟨0, by norm_num [M_shut, twoTypeLemonsMarket],
+      by norm_num [M_shut, twoTypeLemonsMarket]⟩⟩
+  have hNoShut2 : ¬ M_shut.IsAdverseSelectionEq 2 ![0, 0] := fun hEq => by
+    obtain ⟨t, _, hvt⟩ := hEq.noTradeBuyerClear (by norm_num [Fin.sum_univ_two])
+      ⟨0, by norm_num [M_shut, twoTypeLemonsMarket]⟩
+    fin_cases t <;> norm_num [M_shut, twoTypeLemonsMarket] at hvt
+  exact ⟨hLemons, hNoPool, hUnrav, hShut7, hNoShut2⟩
 
 /-- **Payoff-maximization vs. `CostGame`-minimization bridge** (`payoff`, `socialPayoff`,
 `isStandaloneOpt_iff_payoff_le`, `socialCost_eq_sum_val_sub_socialPayoff`): on `wrongAgentSpec`,

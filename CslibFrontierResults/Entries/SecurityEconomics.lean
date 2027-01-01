@@ -74,7 +74,11 @@ register_result "varian-system-reliability-equilibria-and-welfare" where
     0 < xOpt with DifferentiableAt ℝ R.prob xOpt (without requiring monotonicity of R.prob or an \
     explicit FOC hypothesis); Fact 5 is proved on equilibrium system \
     reliability prob (totalEffort _) and prob (weakestLink _) across sub-populations S ⊆ T via \
-    SystemReliabilitySpec.restrict; Fact 9 covers both §7.2 mutual strict liability \
+    SystemReliabilitySpec.restrict; Fact 8 (totalEffortLiabilityGame, §7.1, pp. 8-9) models \
+    Varian's decoupled Pigouvian failure fine on a least-cost avoider iMin paid outside the game \
+    (no transfer to other agents, matching Fact 8 rather than the subsequent strict-liability \
+    remark, so off-equilibrium socialCost exceeds totalEffortGame.socialCost by that fine); \
+    Fact 9 covers both §7.2 mutual strict liability \
     (weakestLinkStrictLiabilityGame, using budget-balanced 1 / (|ι| - 1) cross-compensation that \
     reduces identically to Varian's two-agent eqs. (7)-(11) for |ι| = 2: given [Nontrivial ι] and \
     positive unit costs, balanced strict-liability valuation-cost ratios (v_1 * c_1 = v_2 * c_2 \
@@ -84,9 +88,14 @@ register_result "varian-system-reliability-equilibria-and-welfare" where
     asymmetric ratios, positive unit costs, strict concavity of R.prob on [0, ∞), and a positive \
     differentiable social optimum 0 < zOpt with DifferentiableAt ℝ R.prob zOpt, every pure Nash \
     equilibrium strictly underprovides effort with strictly higher social cost, since asymmetry \
-    alone permits a zero-effort social optimum zOpt = 0 that is also pure Nash) and the negligence \
-    due-care rule (weakestLinkNegligenceGame, making fun _ => zOpt pure Nash for any social \
-    optimum zOpt under 0 ≤ R.val i, 0 ≤ R.unitCost i, and R.prob zOpt ≤ 1). \
+    alone permits a zero-effort social optimum zOpt = 0 that is also pure Nash) and the §7.2 \
+    budget-balanced compensatory negligence due-care rule (weakestLinkNegligenceGame, where \
+    compliant agents bear zero failure loss whenever any peer is negligent and negligent agents \
+    split (∑ j, R.val j) * (1 - R.prob (weakestLink x)) equally across {k | x k < zDue}, \
+    preserving socialCost = weakestLinkGame.socialCost on every profile via \
+    socialCost_weakestLinkNegligenceGame, matching Varian's §7.2 unilateral-deviation payoff at \
+    singleton negligent sets, and making fun _ => zOpt pure Nash for any social optimum zOpt \
+    under 0 ≤ R.val i, 0 ≤ R.unitCost i, and R.prob zOpt ≤ 1). \
     SystemReliabilitySpec places no condition on prob: the pure-Nash results for Facts 1, 2, 3, \
     5, 7, and 8 assume prob strictly concave on [0, ∞) and positive valuations; Fact 5 also \
     assumes prob nondecreasing; in Fact 9, none of the mutual strict-liability theorems \

@@ -51,9 +51,9 @@ valuations, positive unit costs, and `prob` nondecreasing with `prob ≤ 1`.
 * `Cslib.GameTheory.SystemReliabilitySpec.totalEffortLiabilityGame`,
   `Cslib.GameTheory.SystemReliabilitySpec.weakestLinkStrictLiabilitySpec`,
   `Cslib.GameTheory.SystemReliabilitySpec.weakestLinkStrictLiabilityGame`,
-  `Cslib.GameTheory.SystemReliabilitySpec.weakestLinkNegligenceGame`: Varian's §7.1 strict
-  liability fine on a least-cost avoider, §7.2 mutual strict liability, and §7.2 negligence rule
-  with due-care standard.
+  `Cslib.GameTheory.SystemReliabilitySpec.weakestLinkNegligenceGame`: Varian's §7.1 decoupled
+  Pigouvian failure fine on a least-cost avoider, §7.2 budget-balanced mutual strict liability,
+  and §7.2 budget-balanced compensatory negligence rule with due-care standard.
 
 ## Main results
 
@@ -96,13 +96,15 @@ valuations, positive unit costs, and `prob` nondecreasing with `prob ≤ 1`.
   `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_weakestLinkStrictLiabilityGame_of_ratio_eq`,
   `Cslib.GameTheory.SystemReliabilitySpec.not_isPureNash_weakestLinkStrictLiabilityGame_socialOpt`,
   `Cslib.GameTheory.SystemReliabilitySpec.weakestLink_lt_socialOpt_of_isPureNash_strictLiability`,
+  `Cslib.GameTheory.SystemReliabilitySpec.socialCost_weakestLinkNegligenceGame`,
   `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_weakestLinkNegligenceGame_const`
-  ([Varian2004], §7.1-§7.2, Facts 8 and 9): internalizing failure externalities via a Pigouvian
-  liability fine in total effort induces social optimality; in weakest link, mutual strict liability
-  succeeds under balanced valuation-cost ratios (`v_1 * c_1 = v_2 * c_2` for two agents) but fails
-  to induce social optimality and strictly underprovides effort in every pure Nash equilibrium under
-  asymmetric ratios, whereas a due-care negligence rule restores the social optimum as a pure Nash
-  equilibrium.
+  ([Varian2004], §7.1-§7.2, Facts 8 and 9): internalizing failure externalities via a decoupled
+  Pigouvian failure fine in total effort induces social optimality; in weakest link, budget-balanced
+  mutual strict liability succeeds under balanced valuation-cost ratios (`v_1 * c_1 = v_2 * c_2`
+  for two agents) but fails to induce social optimality and strictly underprovides effort in every
+  pure Nash equilibrium under asymmetric ratios, whereas a budget-balanced compensatory due-care
+  negligence rule preserves `socialCost` on every profile and restores the social optimum as a pure
+  Nash equilibrium.
 * `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_bestShotGame_single_iff`,
   `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_bestShotGame_champion`,
   `Cslib.GameTheory.SystemReliabilitySpec.exists_eq_single_of_isPureNash_bestShotGame`
@@ -112,10 +114,11 @@ valuations, positive unit costs, and `prob` nondecreasing with `prob ≤ 1`.
 * `Cslib.GameTheory.SystemReliabilitySpec.expected_socialCost_le_of_isCoarseCorrelatedEquilibrium`,
   `Cslib.GameTheory.SystemReliabilitySpec.socialCost_totalEffortGame_le_card_mul`,
   `Cslib.GameTheory.SystemReliabilitySpec.socialCost_bestShotGame_le_card_mul`,
-  `Cslib.GameTheory.exists_totalEffortGame_socialCost_gt_mul` (original): tight
-  `(∑ i, c_i) / c_min` (equal to `|ι|` for identical unit costs) robust Price of Anarchy over all
-  coarse correlated equilibria for both total-effort and best-shot reliability games, with matching
-  `n / (1 + ε)` pure-Nash tightness.
+  `Cslib.GameTheory.exists_totalEffortGame_socialCost_gt_mul` (original):
+  `(∑ i, c_i) / c_min` (equal to `|ι|` for identical unit costs) robust Price-of-Anarchy upper
+  bounds over all coarse correlated equilibria for both total-effort and best-shot reliability
+  games, with matching `n / (1 + ε)` pure-Nash tightness proved for identical-cost total-effort
+  games.
 
 ## References
 
@@ -647,9 +650,10 @@ theorem wrongAgent_support_disjoint {xBar : ι → ℝ≥0} {iMin iStar : ι}
     totalEffort, sum_pi_single_nnreal, sum_mul_pi_single] at hle_single
   linarith
 
-/-- Total-effort game with Varian's §7.1 Pigouvian failure fine: the designated least-cost avoider
-`iMin` additionally pays the failure externality `(∑ j ≠ iMin, val j) * (1 - prob (totalEffort x))`
-when the system fails. -/
+/-- Total-effort game with Varian's §7.1 decoupled Pigouvian failure fine ([Varian2004], §7.1,
+Fact 8, pp. 8-9): the designated least-cost avoider `iMin` additionally pays the external failure
+fine `(∑ j ≠ iMin, val j) * (1 - prob (totalEffort x))` outside the game (non-`iMin` agents are
+not compensated, so `socialCost` exceeds `totalEffortGame.socialCost` by that fine). -/
 @[expose] def totalEffortLiabilityGame (iMin : ι) : CostGame ι (fun _ => ℝ≥0) where
   cost i x :=
     if i = iMin then
@@ -1203,39 +1207,84 @@ theorem weakestLink_lt_socialOpt_of_isPureNash_strictLiability
     weakestLink_const]
   exact hSoc.strict_lt_of_ne hConc hVal hz_lt.ne
 
-/-- Weakest-link game under Varian's §7.2 **negligence rule** with due-care threshold `zDue`
-([Varian2004], §7.2, pp. 10–11): an agent meeting due care (`zDue ≤ x i`) bears no external
-liability, whereas an agent choosing `x i < zDue` must compensate the other agents' failure losses
-`(∑ j ≠ i, val j) * (1 - prob (weakestLink x))`. -/
+/-- Weakest-link game under Varian's §7.2 **compensatory negligence rule** with due-care threshold
+`zDue` ([Varian2004], §7.2, pp. 10-11): let `neg := univ.filter (fun k => x k < zDue)` be the set
+of negligent agents.
+- If no agent is negligent (`neg = ∅`), each agent `i` bears its own expected failure loss
+  `val i * (1 - prob (weakestLink x))` plus effort cost `unitCost i * x i`.
+- If at least one agent is negligent (`neg.Nonempty`), compliant agents (`zDue ≤ x i`) are fully
+  compensated for failure losses and pay only `unitCost i * x i`, while negligent agents
+  (`x i < zDue`) divide the total system failure loss `(∑ j, val j) * (1 - prob (weakestLink x))`
+  equally across `neg`. This is a budget-balanced `n`-agent completion of Varian's §7.2 prose:
+  when a single agent `i` is negligent (`neg = {i}`), agent `i` bears its own failure loss plus
+  full compensation `(∑ j ≠ i, val j) * (1 - prob (weakestLink x))` for all other agents. -/
 @[expose] def weakestLinkNegligenceGame (zDue : ℝ≥0) : CostGame ι (fun _ => ℝ≥0) where
   cost i x :=
-    if zDue ≤ x i then
-      R.val i * (1 - R.prob (weakestLink x)) + R.unitCost i * (x i : ℝ)
+    let neg := univ.filter fun k => x k < zDue
+    if neg.Nonempty then
+      (if x i < zDue then
+        ((∑ j, R.val j) / (neg.card : ℝ)) * (1 - R.prob (weakestLink x))
+      else 0) + R.unitCost i * (x i : ℝ)
     else
-      (∑ j, R.val j) * (1 - R.prob (weakestLink x)) + R.unitCost i * (x i : ℝ)
+      R.val i * (1 - R.prob (weakestLink x)) + R.unitCost i * (x i : ℝ)
 
-/-- **Varian's Fact 9** ([Varian2004], §7.2, pp. 10–11): under the negligence rule with due-care
-standard set to the socially optimal weakest-link effort `zOpt`, the symmetric socially optimal
-profile `fun _ => zOpt` is a pure Nash equilibrium for arbitrary heterogeneous `(val, unitCost)`
-with `0 ≤ val i`, `0 ≤ unitCost i`, and `prob ≤ 1` at `zOpt`. -/
+omit [DecidableEq ι] in
+/-- **Budget balance of compensatory negligence**: on every effort profile `x`, the sum of
+individual costs under `R.weakestLinkNegligenceGame zDue` equals `R.weakestLinkGame.socialCost x`
+(negligence payments are pure internal transfers with no external fine or double-counting). -/
+theorem socialCost_weakestLinkNegligenceGame (zDue : ℝ≥0) (x : ι → ℝ≥0) :
+    (R.weakestLinkNegligenceGame zDue).socialCost x = R.weakestLinkGame.socialCost x := by
+  simp only [CostGame.socialCost, weakestLinkNegligenceGame, weakestLinkGame, toCostGame]
+  set neg := univ.filter fun k => x k < zDue
+  by_cases hne : neg.Nonempty
+  · have hcard : (neg.card : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hne.card_pos.ne'
+    simp only [hne, ↓reduceIte, sum_add_distrib, ← sum_mul]
+    congr 1
+    rw [sum_ite, sum_const_zero, add_zero]
+    have hfilt : univ.filter (fun k => x k < zDue) = neg := rfl
+    rw [hfilt, sum_const, nsmul_eq_mul, ← mul_assoc, mul_div_cancel₀ _ hcard]
+  · simp only [hne, ↓reduceIte, sum_add_distrib, ← sum_mul]
+
+/-- **Varian's Fact 9** ([Varian2004], §7.2, pp. 10-11): under the compensatory negligence rule with
+due-care standard set to the socially optimal weakest-link effort `zOpt`, the symmetric socially
+optimal profile `fun _ => zOpt` is a pure Nash equilibrium for arbitrary heterogeneous
+`(val, unitCost)` with `0 ≤ val i`, `0 ≤ unitCost i`, and `prob ≤ 1` at `zOpt`. -/
 theorem isPureNash_weakestLinkNegligenceGame_const {zOpt : ℝ≥0}
     (hVal : ∀ i, 0 ≤ R.val i) (hCost : ∀ i, 0 ≤ R.unitCost i)
     (hProb_le_one : R.prob zOpt ≤ 1)
     (hSoc : IsStandaloneOpt R.prob (∑ i, R.val i) (∑ i, R.unitCost i) zOpt) :
     (R.weakestLinkNegligenceGame zOpt).IsPureNash (fun _ => zOpt) := by
   intro i a
+  have hneg0 : ¬ (univ.filter fun _ : ι => zOpt < zOpt).Nonempty := by simp
   by_cases ha : zOpt ≤ a
-  · rcases em (∃ j, j ≠ i) with ⟨j, hj⟩ | hother
-    · simp only [weakestLinkNegligenceGame, le_rfl, ha, ↓reduceIte, weakestLink_const,
+  · have hneg_ge :
+        ¬ (univ.filter fun k : ι => Function.update (fun _ => zOpt) i a k < zOpt).Nonempty := by
+      simp only [Finset.not_nonempty_iff_eq_empty, Finset.filter_eq_empty_iff]
+      intro k _
+      by_cases hk : k = i
+      · subst hk
+        simpa only [Function.update_self] using not_lt_of_ge ha
+      · simpa only [Function.update_of_ne hk] using lt_irrefl zOpt
+    rcases em (∃ j, j ≠ i) with ⟨j, hj⟩ | hother
+    · simp only [weakestLinkNegligenceGame, hneg0, hneg_ge, ↓reduceIte, weakestLink_const,
         weakestLink_update_const_of_ge hj ha, Function.update_self]
       exact add_le_add_right (mul_le_mul_of_nonneg_left (NNReal.coe_le_coe.mpr ha) (hCost i)) _
     · push Not at hother
-      simp only [weakestLinkNegligenceGame, le_rfl, ha, ↓reduceIte, weakestLink_const,
+      simp only [weakestLinkNegligenceGame, hneg0, hneg_ge, ↓reduceIte, weakestLink_const,
         weakestLink_update_const_of_subsingleton hother, Function.update_self]
       simpa only [Fintype.sum_eq_single i fun j hj => (hj (hother j)).elim] using hSoc a
   · have hlt : a < zOpt := lt_of_not_ge ha
-    simp only [weakestLinkNegligenceGame, le_rfl, ha, ↓reduceIte, weakestLink_const,
-      weakestLink_update_const_of_le i hlt.le, Function.update_self]
+    have hneg_lt :
+        (univ.filter fun k : ι => Function.update (fun _ => zOpt) i a k < zOpt) = {i} := by
+      ext k
+      simp only [mem_filter, mem_univ, true_and, mem_singleton]
+      by_cases hk : k = i
+      · subst hk
+        simp [hlt]
+      · simp [hk]
+    simp only [weakestLinkNegligenceGame, hneg0, hneg_lt, singleton_nonempty, card_singleton,
+      Nat.cast_one, div_one, Function.update_self, hlt, ↓reduceIte, weakestLink_const,
+      weakestLink_update_const_of_le i hlt.le]
     have hV_gap := mul_le_mul_of_nonneg_right (single_le_sum (fun j _ => hVal j) (mem_univ i))
       (sub_nonneg.mpr hProb_le_one)
     have hC_other : 0 ≤ (∑ j ∈ univ.erase i, R.unitCost j) * ((zOpt : ℝ) - (a : ℝ)) :=
@@ -1243,7 +1292,8 @@ theorem isPureNash_weakestLinkNegligenceGame_const {zOpt : ℝ≥0}
     have hC_split : (∑ j, R.unitCost j) * (zOpt : ℝ) - (∑ j, R.unitCost j) * (a : ℝ) =
         R.unitCost i * ((zOpt : ℝ) - (a : ℝ)) +
           (∑ j ∈ univ.erase i, R.unitCost j) * ((zOpt : ℝ) - (a : ℝ)) := by
-      rw [← add_sum_erase _ _ (mem_univ i)]; ring
+      rw [← add_sum_erase _ _ (mem_univ i)]
+      ring
     linarith [hSoc a]
 
 end WeakestLink
@@ -1450,7 +1500,7 @@ theorem exists_eq_single_of_isPureNash_bestShotGame [Nonempty ι] {xBar : ι →
 
 end BestShot
 
-/-! ### Tight robust Price of Anarchy for total-effort and best-shot reliability games -/
+/-! ### Robust Price of Anarchy for total-effort and best-shot reliability games -/
 
 section PriceOfAnarchy
 
@@ -1559,17 +1609,20 @@ end PriceOfAnarchy
 
 end SystemReliabilitySpec
 
-/-- **Asymptotic tightness of the `n` Price-of-Anarchy bound** (original): for every `n ≥ 1` and
-every ratio `β < n`, there exists an `n`-agent identical-valuation, identical-cost
-`SystemReliabilitySpec` with concave, monotone, `[0, 1]`-valued reliability whose unique pure Nash
-equilibrium `0` strictly exceeds `β` times the social cost of `Pi.single ⟨0, hn⟩ 1`. -/
+/-- **Asymptotic tightness of the `n` Price-of-Anarchy bound for identical-cost total-effort
+games** (original): for every `n ≥ 1` and every ratio `β < n`, there exists an `n`-agent
+identical-valuation, identical-cost `SystemReliabilitySpec` with concave, monotone,
+`[0, 1]`-valued reliability on `[0, ∞)` whose unique pure Nash equilibrium `0` strictly exceeds
+`β` times the social cost of `Pi.single ⟨0, hn⟩ 1`. -/
 theorem exists_totalEffortGame_socialCost_gt_mul {n : ℕ} (hn : 0 < n) {β : ℝ} (hβ : β < n) :
-    ∃ (R : SystemReliabilitySpec (Fin n)) (x x' : Fin n → ℝ≥0),
-      (∀ i, 0 < R.val i) ∧ (∀ i, R.unitCost i = R.unitCost ⟨0, hn⟩) ∧ 0 < R.unitCost ⟨0, hn⟩ ∧
+    ∃ R : SystemReliabilitySpec (Fin n),
+      (∀ i, 0 < R.val i) ∧ (∀ i, R.val i = R.val ⟨0, hn⟩) ∧
+      (∀ i, R.unitCost i = R.unitCost ⟨0, hn⟩) ∧ 0 < R.unitCost ⟨0, hn⟩ ∧
       ConcaveOn ℝ (Set.Ici 0) R.prob ∧ MonotoneOn R.prob (Set.Ici 0) ∧
-      (∀ z : ℝ≥0, R.prob z ≤ 1) ∧
-      R.totalEffortGame.IsPureNash x ∧ (∀ y, R.totalEffortGame.IsPureNash y → y = x) ∧
-      β * R.totalEffortGame.socialCost x' < R.totalEffortGame.socialCost x := by
+      (∀ z : ℝ≥0, 0 ≤ R.prob z ∧ R.prob z ≤ 1) ∧
+      R.totalEffortGame.IsPureNash 0 ∧ (∀ y, R.totalEffortGame.IsPureNash y → y = 0) ∧
+      β * R.totalEffortGame.socialCost (Pi.single ⟨0, hn⟩ 1) <
+        R.totalEffortGame.socialCost 0 := by
   have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
   set ε : ℝ := if β ≤ 0 then 1 else ((n : ℝ) - β) / (2 * β)
   have hε : 0 < ε := by
@@ -1609,9 +1662,10 @@ theorem exists_totalEffortGame_socialCost_gt_mul {n : ℕ} (hn : 0 < n) {β : �
       SystemReliabilitySpec.sum_pi_single_nnreal, NNReal.coe_one, min_self, sub_self, mul_zero,
       zero_add, mul_one] using
       SystemReliabilitySpec.sum_mul_pi_single (fun _ : Fin n => 1 + ε) ⟨0, hn⟩ (1 : ℝ≥0)
-  refine ⟨R, 0, x', fun _ => zero_lt_one, fun _ => rfl, by linarith,
+  refine ⟨R, fun _ => zero_lt_one, fun _ => rfl, fun _ => rfl, by linarith,
     (concaveOn_id (convex_Ici 0)).inf (concaveOn_const 1 (convex_Ici 0)),
-    fun _ _ _ _ hab => min_le_min_right 1 hab, fun _ => min_le_right _ _, hNash0, hUnique, ?_⟩
+    fun _ _ _ _ hab => min_le_min_right 1 hab,
+    fun z => ⟨le_min z.coe_nonneg zero_le_one, min_le_right _ _⟩, hNash0, hUnique, ?_⟩
   rw [hsoc0, hsoc']
   by_cases h0 : β ≤ 0
   · nlinarith
