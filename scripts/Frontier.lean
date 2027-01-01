@@ -59,9 +59,11 @@ private def run (cmd : String) (args : Array String) : IO String := do
 private def field {α : Type} [FromJson α] (j : Json) (name : String) : IO α :=
   IO.ofExcept (j.getObjValAs? α name)
 
-/-- Keep untrusted titles, paths and comments on one terminal line. -/
+/-- Keep terminal previews on one line and strip directional controls. JSON retains the source. -/
 private def clean (s : String) : String := s.map fun c =>
-  if c.toNat < 32 || (127 ≤ c.toNat && c.toNat ≤ 159) then ' ' else c
+  let n := c.toNat
+  if n < 32 || (127 ≤ n && n ≤ 159) || n == 0x061C || n == 0x200E || n == 0x200F ||
+      (0x202A ≤ n && n ≤ 0x202E) || (0x2066 ≤ n && n ≤ 0x2069) then ' ' else c
 
 private def excerpt (s : String) (limit : Nat) : String :=
   clean (s.take limit).toString ++ if s.length > limit then "…" else ""
@@ -240,7 +242,9 @@ private def itemQuery := "query($number:Int!) {
     issueOrPullRequest(number:$number) {
       __typename
       ... on Issue { " ++ itemFields ++ "
-        closedByPullRequestsReferences(first:10) { totalCount nodes { url state } }
+        closedByPullRequestsReferences(first:10,includeClosedPrs:true) {
+          totalCount nodes { url state }
+        }
       }
       ... on PullRequest { " ++ itemFields ++ "
         headRefOid headRefName baseRefName baseRefOid isDraft

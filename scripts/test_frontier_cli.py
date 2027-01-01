@@ -54,6 +54,11 @@ set -eu
 [ "$1 $2 $3 $4 $5" = "api --hostname github.com graphql -f" ]
 case "$6" in
   "query=query("*"pullRequest(number:"*) printf '%s' "$FILES" ;;
+  "query=query("*"issueOrPullRequest("*)
+    case "$6" in
+      *"closedByPullRequestsReferences("*"includeClosedPrs:true"*) printf '%s' "$RESPONSE" ;;
+      *) exit 98 ;;
+    esac ;;
   "query=query("*) printf '%s' "$RESPONSE" ;;
   *) exit 99 ;;
 esac
@@ -69,9 +74,10 @@ esac
 """)
         git.chmod(0o755)
 
-    def cli(self, *args, data=None, files=None, stdin=None, code=0):
+    def cli(self, *args, data=None, files=None, stdin=None, code=0, human=False):
         proc = subprocess.run(
-            [self.root / "frontier", *args, "--json"], cwd=self.root.parent, timeout=60,
+            [self.root / "frontier", *args] + ([] if human else ["--json"]),
+            cwd=self.root.parent, timeout=60,
             text=True, input=json.dumps(stdin), capture_output=True,
             env={**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}",
                  "RESPONSE": json.dumps(data), "FILES": json.dumps(files)},
@@ -81,6 +87,8 @@ esac
             self.assertTrue(proc.stderr)
             self.assertEqual(proc.stdout, "")
             return
+        if human:
+            return proc.stdout
         result = json.loads(proc.stdout)
         self.assertEqual(result["schema"], 1)
         self.assertEqual(result["command"], args[0])
@@ -173,6 +181,22 @@ exit 2
         self.assertEqual(out["assignees"], pr["assignees"])
         self.cli("status", "1", data=data, files=[chunk(review)] * 2, code=2)
         self.cli("status", "1", data=data, files=[chunk(review), chunk(approval, "b")], code=2)
+
+    def test_issue_preview_includes_closed_attempts_and_keeps_text_direction(self):
+        controls = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+        title = f"λ{controls}bound"
+        refs = [{"url": "https://example.org/2", "state": "CLOSED"},
+                {"url": "https://example.org/3", "state": "MERGED"}]
+        issue = dict(__typename="Issue", title=title, state="CLOSED", url="https://example.org/1",
+                     author=None, assignees={"nodes": []}, bodyText="Previous attempts",
+                     comments={"totalCount": 0, "nodes": []},
+                     closedByPullRequestsReferences={"totalCount": 2, "nodes": refs})
+        data = {"data": {"repository": {"issueOrPullRequest": issue}}}
+        preview = self.cli("status", "1", data=data, human=True)
+        self.assertIn("λ" + " " * len(controls) + "bound", preview)
+        for ref in refs:
+            self.assertIn(f"{ref['state']} {ref['url']}", preview)
+        self.assertEqual(self.cli("status", "1", data=data)["title"], title)
 
     def test_drafts_and_later_files_are_visible(self):
         a = item(isDraft=True, changedFiles=2, files=paths("SQLX/F.lean"))
