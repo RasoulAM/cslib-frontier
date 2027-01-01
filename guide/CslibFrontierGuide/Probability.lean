@@ -13,6 +13,7 @@ import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.ExpectCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.Union
+import CslibFrontier.Probability.SmallBias.Fooling
 
 open Verso.Genre Manual
 open Verso.Genre.Manual.InlineLean
@@ -38,6 +39,7 @@ import CslibFrontier.Foundations.Data.Code.Hadamard
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.ExpectCalculus
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.SmallBias.Fooling
 
 open Cslib Cslib.BitString Cslib.Probability
 open Cslib.Probability.PMF
@@ -222,6 +224,62 @@ Each side sends one bit per test, so the number of bits sent does not depend on 
 files. Two conditions matter here. Both sides need the same random strings, and the files must be
 chosen without knowing them. If someone knows the random strings in advance, they can look for two
 different files that pass every test.
+
+# Is pairwise independence enough?
+%%%
+tag := "probability-pairwise-independence"
+%%%
+
+No. Every pair of random bits can look independent even when an event
+involving all of them has the wrong probability.
+
+Take two uniform seed bits and append their parity. Any two of the three
+output bits are uniform and independent. In Lean, this says that the output
+distribution of {name}`Cslib.BitString.evenParityGen` is `2`-wise independent:
+
+```lean
+example :
+    IsKWiseIndependent 2 (evenParityGen 2).outputDist :=
+  isKWiseIndependent_outputDist_evenParityGen 2
+```
+
+But the three bits always have even parity, so the third is determined by the
+first two:
+
+```lean
+example (s : BitString 2) :
+    parity 3 (evenParityGen 2 s) = false :=
+  parity_evenParityGen 2 s
+```
+
+This changes a three-way event. Exactly one of the four seeds makes all three
+output bits false. With three fully independent uniform bits, exactly one of
+the eight possible strings is all false:
+
+```lean
+example :
+    (Finset.univ.filter fun s : BitString 2 =>
+      ∀ i, evenParityGen 2 s i = false).card = 1 := by
+  decide
+
+example :
+    (Finset.univ.filter fun x : BitString 3 =>
+      ∀ i, x i = false).card = 1 := by
+  decide
+```
+
+Thus this three-way all-false event has probability `1 / 4` in the
+pairwise-independent sample space, not the independent value `1 / 8`.
+These fractions are an explicit derivation from the checked counts and the
+uniform seed spaces. The product
+rule used by {name}`parity_tests` needs joint independence of all the
+repetitions in the event, not merely independence of each pair.
+
+The same distinction matters for randomized data structures. The Count-Min
+guarantee samples independent row seeds; see
+{ref "count-min-accuracy"}[Randomness and Accuracy]. Pairwise-independent
+hash values within one row answer a different question from independence
+between the rows.
 
 # Averages
 %%%
