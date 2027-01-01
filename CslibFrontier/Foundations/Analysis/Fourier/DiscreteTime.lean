@@ -14,6 +14,7 @@ import CslibFrontier.Foundations.RingTheory.RootsOfUnity.Principal
 import Mathlib.Analysis.MeanInequalities
 import Mathlib.Analysis.Normed.Group.FunctionSeries
 import Mathlib.Analysis.Normed.Module.FiniteDimension
+import Mathlib.Analysis.SpecialFunctions.Complex.Circle
 import Mathlib.LinearAlgebra.Complex.FiniteDimensional
 import Mathlib.RingTheory.RootsOfUnity.Complex
 
@@ -74,9 +75,9 @@ variable {h x : ℤ → ℂ} {M : ℕ}
 theorem coe_fourierChar_add (a b : ℝ) : (𝐞 (a + b) : ℂ) = 𝐞 a * 𝐞 b := by
   rw [AddChar.map_add_eq_mul, Circle.coe_mul]
 
-private theorem char_intCast (n : ℤ) : (𝐞 (n : ℝ) : ℂ) = 1 := by
-  rw [Real.fourierChar_apply, Complex.exp_eq_one_iff]
-  exact ⟨n, by push_cast; ring⟩
+/-- An integer number of cycles has unit phase factor. -/
+theorem coe_fourierChar_intCast (n : ℤ) : (𝐞 (n : ℝ) : ℂ) = 1 := by
+  rw [Real.fourierChar_apply' (Int.cast _), Circle.exp_two_pi_mul_int, Circle.coe_one]
 
 private theorem norm_term (x : ℤ → ℂ) (f : ℝ) (n : ℤ) : ‖x n * 𝐞 (-(n * f))‖ = ‖x n‖ := by
   rw [norm_mul, Circle.norm_coe, mul_one]
@@ -84,6 +85,27 @@ private theorem norm_term (x : ℤ → ℂ) (f : ℝ) (n : ℤ) : ‖x n * 𝐞 
 private theorem summable_term (hx : Summable x) (f : ℝ) :
     Summable fun n => x n * 𝐞 (-(n * f)) :=
   .of_norm (by simpa only [norm_term] using hx.norm)
+
+/-- Translate the spectrum by multiplying each sample by a complex exponential. -/
+noncomputable def modulate (r : ℝ) (x : ℤ → ℂ) (n : ℤ) : ℂ :=
+  x n * 𝐞 (n * r)
+
+/-- Modulation preserves absolute summability. -/
+theorem summable_modulate (hx : Summable x) (r : ℝ) : Summable (modulate r x) :=
+  (summable_term hx (-r)).congr fun n => by simp [modulate]
+
+/-- A positive modulation translates the spectrum to higher frequencies. -/
+theorem dtft_modulate (r : ℝ) (x : ℤ → ℂ) (f : ℝ) :
+    dtft (modulate r x) f = dtft x (f - r) := by
+  apply tsum_congr
+  intro n
+  rw [modulate, mul_assoc, ← coe_fourierChar_add, show (n : ℝ) * r + -(n * f) =
+    -(n * (f - r)) by ring]
+
+/-- Constant gain commutes with the discrete-time Fourier transform. -/
+theorem dtft_smul (z : ℂ) (x : ℤ → ℂ) (f : ℝ) :
+    dtft (z • x) f = z * dtft x f := by
+  simp only [dtft, Pi.smul_apply, smul_eq_mul, mul_assoc, tsum_mul_left]
 
 /-- Decimation along a nonzero stride preserves absolute summability. -/
 theorem summable_decimate (hM : M ≠ 0) (hx : Summable x) : Summable (decimate M x) :=
@@ -258,7 +280,7 @@ theorem dtft_convolution (hh : Summable h) (hx : Summable x) (f : ℝ) :
 theorem dtft_add_intCast (x : ℤ → ℂ) (f : ℝ) (j : ℤ) : dtft x (f + j) = dtft x f := by
   refine tsum_congr fun n => ?_
   rw [show -((n : ℝ) * (f + j)) = -(n * f) + ((-(n * j) : ℤ) : ℝ) by push_cast; ring,
-    coe_fourierChar_add, char_intCast, mul_one]
+    coe_fourierChar_add, coe_fourierChar_intCast, mul_one]
 
 /-- **Overlapping two periods samples the spectrum.** If a signal is zero outside of two periods of
 `P` samples, the sum of the two periods has at each harmonic `k / P` the transform of the whole
@@ -276,7 +298,7 @@ theorem sum_add_mul_fourierChar {P : ℕ} (hx : ∀ n : ℤ, n < 0 ∨ 2 * P ≤
     rw [show (-(((P + j : ℕ) : ℤ) * (k / P : ℝ)) : ℝ) = (-k : ℤ) + -(j * (k / P : ℝ)) by
       push_cast
       field_simp
-      ring, coe_fourierChar_add, char_intCast, one_mul]
+      ring, coe_fourierChar_add, coe_fourierChar_intCast, one_mul]
   rw [dtft_eq_sum hs, sum_map, sum_range_add, ← sum_add_distrib]
   refine sum_congr rfl fun j _ => ?_
   simp only [Nat.castEmbedding_apply]
