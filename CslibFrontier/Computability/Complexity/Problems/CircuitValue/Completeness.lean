@@ -12,9 +12,7 @@ public import CslibFrontier.Computability.Complexity.Classes.LogSpace
 public import CslibFrontier.Computability.Circuit.Boolean.Tableau.Correct
 public import CslibFrontier.Computability.Circuit.Boolean.Tableau.Space
 public import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Writer
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Doubled
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import Mathlib.Data.List.GetD
+import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Projections
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Space
 
@@ -51,12 +49,12 @@ copies the input.
 * `Cslib.Complexity.CircuitValue.run_writer`: the writer writes the encoded instance.
 * `Cslib.Complexity.CircuitValue.computableInLogSpace_tableauInstance`: the instances are
   computable in logarithmic space.
-* `Cslib.Complexity.CircuitValue.computableInPolyTime_tableauCode`: the whole code is
-  constructed in polynomial time from the unary input length.
+* `Cslib.Complexity.CircuitValue.computableInLogSpace_tableauCode`: the whole code is written
+  in logarithmic space from the unary input length.
 * `Cslib.Complexity.CircuitValue.eval_tableau_of_computesFun`: the tableau circuit of a machine
   computing `f` within the time bound evaluates to `f a` on the encoding of `a`.
-* `Cslib.Complexity.CircuitValue.exists_uniformCircuits`: polynomial-time Boolean functions
-  admit polynomial-time circuit constructors, correct on the encoding's image.
+* `Cslib.Complexity.CircuitValue.exists_logspaceUniformCircuits`: polynomial-time Boolean
+  functions admit logarithmic-space circuit constructors, correct on the encoding's image.
 * `Cslib.Complexity.CircuitValue.logSpaceHard`: the circuit value problem is `P`-hard under
   logarithmic-space reductions.
 * `Cslib.Complexity.CircuitValue.logSpaceComplete`: the circuit value problem is `P`-complete
@@ -252,23 +250,20 @@ receives only the length, in unary, rather than any assignment to those wires. -
 noncomputable def tableauCode (n : ℕ) : List (Op × List ℕ) × List ℕ :=
   (Tableau.circuit tm n (timeBound C d n)).code
 
-/-- Writing the tableau code takes polynomial time in the unary input length. This reuses the
-certified logarithmic-space writer and discards its dummy input assignment. -/
+/-- Print the tableau code in logarithmic space from the unary input length. The unary word
+itself serves as the dummy assignment; the code projection discards it and the input count. -/
+theorem computableInLogSpace_tableauCode :
+    ComputableInLogSpace (tableauCode tm C d) encUnary encCode := by
+  have hwriter := (computableInLogSpace_tableauInstance tm C d).comp'
+    (computableInLogSpace_delimit encUnary)
+  refine (CircuitValueInstance.code_logSpace hwriter).congr_fun fun n => ?_
+  change tableauCode tm C d n = tableauCode tm C d (encUnary n).length
+  rw [encUnary_apply, List.length_replicate]
+
+/-- Writing the tableau code takes polynomial time in the unary input length. -/
 theorem computableInPolyTime_tableauCode :
-    ComputableInPolyTime (tableauCode tm C d) encUnary encCode := by
-  have hwriter : ComputableInPolyTime
-      (fun w => encCircuitValue (tableauInstance tm C d w)) (encDelimited encBits) encBits :=
-    (computableInLogSpace_tableauInstance tm C d).computableInPolyTime.of_enc_eq fun _ => rfl
-  have hcode := ComputableInPolyTime.dropDelimited.comp
-    (ComputableInPolyTime.undelimit.comp hwriter)
-  have hframe : ComputableInPolyTime (fun w : List Bool => w)
-      encBits (encDelimited encBits) :=
-    (computableInLogSpace_delimit encBits).computableInPolyTime
-  refine (hcode.comp (hframe.comp (ComputableInPolyTime.bitsReplicate false))).of_enc_eq
-    fun n => ?_
-  simp [tableauCode, tableauInstance, encCircuitValue_apply, encProd_apply,
-    undelimit_delimit_append, dropDelimited_delimit_append, Tableau.code_circuit,
-    List.length_replicate]
+    ComputableInPolyTime (tableauCode tm C d) encUnary encCode :=
+  (computableInLogSpace_tableauCode tm C d).computableInPolyTime
 
 /-- **Correctness of the tableau.** If `tm` decides `f` within time `t ≤ C (n + 1) ^ d` on inputs
 of length `n`, the tableau circuit for `timeBound C d |enc a|` steps evaluates to `f a` on the
@@ -286,21 +281,31 @@ theorem eval_tableau_of_computesFun {α : Type} {enc : α ↪ List Bool} {f : α
   rw [hout, encBool_apply]
   cases f a <;> simp [OutView.ofList]
 
-/-- Every polynomial-time Boolean function has circuits whose codes are constructed in
-polynomial time from the unary encoded input length. Correctness is required on the encoding's
-image; no decoder or efficient membership test for that image is assumed. -/
-theorem exists_uniformCircuits {α : Type} {enc : α ↪ List Bool} {f : α → Bool}
+/-- Every polynomial-time Boolean function has circuits whose codes are printed in logarithmic
+space from the unary encoded input length. Correctness is required on the encoding's image;
+no decoder or efficient membership test for that image is assumed. -/
+theorem exists_logspaceUniformCircuits {α : Type} {enc : α ↪ List Bool} {f : α → Bool}
     (hf : ComputableInPolyTime f enc encBool) :
     ∃ circuits : (n : ℕ) → Circuit signature n 1,
-      ComputableInPolyTime (fun n => (circuits n).code) encUnary encCode ∧
+      ComputableInLogSpace (fun n => (circuits n).code) encUnary encCode ∧
       ∀ a, (circuits (enc a).length).eval interpretation (fun i => (enc a)[i]) 0 = f a := by
   obtain ⟨t, _, ht, -, tapes, Control, hfin, machine, hmachine⟩ := hf
   have := Fintype.ofFinite Control
   classical
   obtain ⟨C, d, hbound⟩ := polynomiallyBounded_iff_le.mp ht
   exact ⟨fun n => Tableau.circuit machine n (timeBound C d n),
-    computableInPolyTime_tableauCode machine C d,
+    computableInLogSpace_tableauCode machine C d,
     eval_tableau_of_computesFun machine C d hmachine hbound⟩
+
+/-- Every polynomial-time Boolean function has circuits whose codes are constructed in
+polynomial time from the unary encoded input length. -/
+theorem exists_uniformCircuits {α : Type} {enc : α ↪ List Bool} {f : α → Bool}
+    (hf : ComputableInPolyTime f enc encBool) :
+    ∃ circuits : (n : ℕ) → Circuit signature n 1,
+      ComputableInPolyTime (fun n => (circuits n).code) encUnary encCode ∧
+      ∀ a, (circuits (enc a).length).eval interpretation (fun i => (enc a)[i]) 0 = f a := by
+  obtain ⟨circuits, hcode, heval⟩ := exists_logspaceUniformCircuits hf
+  exact ⟨circuits, hcode.computableInPolyTime, heval⟩
 
 end Construction
 

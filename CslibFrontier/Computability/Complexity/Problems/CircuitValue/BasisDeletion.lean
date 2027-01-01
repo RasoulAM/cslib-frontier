@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Complexity.Problems.CircuitValue
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace
 import CslibFrontier.Computability.Circuit.Encoding.SimulationLogSpace
 import CslibFrontier.Computability.Circuit.Monotone.Encoding
+import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Projections
 import CslibFrontier.Computability.Complexity.Problems.MonotoneCircuitValue.Completeness
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
 
@@ -67,14 +68,12 @@ bit in the input assignment. -/
 namespace CircuitValueWithout
 
 private theorem mem_P (ban : Op) : CircuitValueWithout ban ∈ P encCircuitValue := by
-  have raw : ComputableInPolyTime (fun x : CircuitValueInstance =>
-      ((x.arity, x.circuit.code), List.ofFn x.input)) encCircuitValue
-      (encProd (encProd encUnary encCode) encBits) := .of_eq fun _ => rfl
+  have gates := (CircuitValueInstance.code_logSpace .id).fst'
   have test : ComputableInPolyTime (fun p : Op × (Op × List ℕ) => decide (p.2.1 ≠ p.1))
       (encProd encOp encGate) encBool := by
     exact (ComputableInPolyTime.of_finite (encIn := encProd encOp encOp)
       (fun q : Op × Op => decide (q.2 ≠ q.1))).comp' (.pair (by fun_prop) (by fun_prop))
-  have check := ComputableInPolyTime.allWith test (.const ban) raw.fst'.snd'.fst'
+  have check := ComputableInPolyTime.allWith test (.const ban) gates.computableInPolyTime
   refine ⟨_, CircuitValue.computableInPolyTime_eval.bool_and' check, fun x => ?_⟩
   simp [CircuitValueWithout, List.all_eq_true]
 

@@ -7,14 +7,11 @@ Authors: Dave Golland
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Circuit.Encoding.RewireLogSpace
 public import CslibFrontier.Computability.Circuit.Encoding.Simulation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace
-import CslibFrontier.Computability.Circuit.Encoding.ArgumentBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.MapRange
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Tabulation
-import CslibFrontier.Foundations.Data.List.Blocks
-import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.LogSpace
 
 /-!
@@ -33,10 +30,8 @@ A compiler for unbounded fan-in gates can generate blocks whose size depends on
 the source circuit. A compiler for a fixed finite basis can instead keep a table
 of replacements in its finite control.
 
-## Main definitions
-
-* `Cslib.Circuits.Circuit.encBlockGate` encodes local wire indices in unary while a
-  replacement is being generated. The source and result still use binary wire indices.
+`Cslib.Circuits.Circuit.encBlockGate` encodes local wire indices in unary while a
+replacement is being generated. The source and result still use binary wire indices.
 
 ## Main results
 
@@ -57,46 +52,26 @@ namespace Cslib.Circuits.Circuit
 
 open Turing.MultiTapeTM ComputableInLogSpace
 
-/-- A gate in a replacement template: `encProd` pairs the operation with a framed
-list of unary local wire numbers. The finished circuit uses binary addresses (`encGate`). -/
-abbrev encBlockGate {Op : Type} (encOp : Op ↪ List Bool) : Op × List ℕ ↪ List Bool :=
-  encProd encOp (encList encUnary)
-
 variable {σ τ : Signature} {m : ℕ} {src : σ.Op ↪ List Bool} {dst : τ.Op ↪ List Bool}
-  {α : Type} {enc : α ↪ List Bool} {c : α → Σ n, Circuit σ n m} {i w B : α → ℕ}
+  {α : Type} {enc : α ↪ List Bool} {c : α → Σ n, Circuit σ n m} {i B : α → ℕ}
 
 private theorem readCode (hc : ComputableInLogSpace c enc (encCircuit src m)) :
     ComputableInLogSpace (fun a => ((c a).1, (c a).2.code)) enc
       (encProd encUnary (encCode src)) :=
   hc.congr fun _ => rfl
 
-/-- The source encoding uses binary references. Expanding one to unary is safe here
-because the encoding already pays for every input and every gate. -/
-private theorem readWire (hc : ComputableInLogSpace c enc (encCircuit src m))
-    (hw : ComputableInLogSpace w enc encNat)
-    (hle : ∀ a, w a ≤ (c a).1 + (c a).2.size) :
-    ComputableInLogSpace w enc encUnary := by
-  apply hw.toUnary_of_polyBounded
-  exact (hc.polyBounded_length.add hc.polyBounded_length).mono fun a =>
-    (hle a).trans (Nat.add_le_add (le_length_encCircuit src _) (size_le_length_encCircuit src _))
+private theorem readUnaryCode (hc : ComputableInLogSpace c enc (encCircuit src m)) :
+    ComputableInLogSpace (fun a => (c a).2.code) enc (encBlockCode src) :=
+  computableInLogSpace_code_unaryWires (c := fun a => (c a).2)
+    (hc.polyBounded_length.mono fun a => le_length_encCircuit src (c a)) (readCode hc).snd'
 
 private def sourceRow (d : σ.Op) (s : Σ n, Circuit σ n m) (j : ℕ) :=
   s.2.code.1.getD j (d, [])
 
-private theorem argument_le (d : σ.Op) (s : Σ n, Circuit σ n m) (j k : ℕ) :
-    (sourceRow d s j).2.getD k 0 ≤ s.1 + s.2.size := by
-  unfold sourceRow
-  rcases List.getD_mem_or s.2.code.1 j (d, []) with h | h
-  · apply List.getD_le_of_forall_le
-    intro v hv
-    simpa only [Program.length_code] using (s.2.program.code_arguments_lt _ h v hv).le
-  · rw [h]
-    simp
-
 private theorem readRow (d : σ.Op) (hc : ComputableInLogSpace c enc (encCircuit src m))
     (hi : ComputableInLogSpace i enc encUnary) :
-    ComputableInLogSpace (fun a => sourceRow d (c a) (i a)) enc (encGate src) :=
-  ((optionGetD (d, [])).comp' (getElem?' (readCode hc).snd'.fst' hi)).congr_fun fun _ =>
+    ComputableInLogSpace (fun a => sourceRow d (c a) (i a)) enc (encBlockGate src) :=
+  ((optionGetD (d, [])).comp' (getElem?' (readUnaryCode hc).fst' hi)).congr_fun fun _ =>
     List.getD_eq_getElem?_getD ..
 
 private theorem writeBlock (d : σ.Op) {rows : α → List (τ.Op × List ℕ)}
@@ -115,9 +90,8 @@ private theorem writeBlock (d : σ.Op) {rows : α → List (τ.Op × List ℕ)}
   have hsize := hb.comp' input
   have args := (readRow d (hc.comp' input) hindex).snd'
   have arity := listLength.comp' args
-  have href := readWire (hc.comp' input)
-    (((optionGetD 0).comp' (getElem?' args port)).congr_fun fun _ =>
-      List.getD_eq_getElem?_getD ..) fun _ => argument_le ..
+  have href := ((optionGetD 0).comp' (getElem?' args port)).congr_fun fun _ =>
+    List.getD_eq_getElem?_getD ..
   apply unaryToBinary
   logspace [simulateWireNumber]
 
@@ -125,28 +99,11 @@ private theorem writeOutputs (hb : ComputableInLogSpace B enc encUnary)
     (hc : ComputableInLogSpace c enc (encCircuit src m)) :
     ComputableInLogSpace (fun a => (c a).2.code.2.map (simulateWireNumber (c a).1 (B a)))
       enc (encList encNat) := by
-  have hn := (readCode hc).fst'
-  have ho := (readCode hc).snd'.snd'
-  have hw : ComputableInLogSpace (fun p : α × ℕ => (c p.1).2.code.2.getD p.2 0)
-      (encProd enc encUnary) encUnary := by
-    refine readWire (hc.comp' (fst _ _)) (((optionGetD 0).comp'
-      (getElem?' (ho.comp' (fst _ _)) (snd _ _))).congr_fun fun _ =>
-        List.getD_eq_getElem?_getD ..) ?_
-    intro p
-    simp only [code, List.getD_eq_getElem?_getD, List.getElem?_ofFn]
-    split
-    · exact (Wire.toNat_lt _).le
-    · exact Nat.zero_le _
-  have hout : ComputableInLogSpace (fun p : α × ℕ =>
-      simulateWireNumber (c p.1).1 (B p.1) ((c p.1).2.code.2.getD p.2 0))
-      (encProd enc encUnary) encNat := by
-    apply unaryToBinary
-    have hn' := hn.comp' (fst enc encUnary)
-    have hb' := hb.comp' (fst enc encUnary)
-    logspace [simulateWireNumber]
-  refine ((listLength.comp' ho).map_range hout).congr_fun fun a => ?_
-  simpa only [List.map_map, Function.comp_def] using congrArg
-    (List.map (simulateWireNumber (c a).1 (B a))) (List.map_getD_range (c a).2.code.2 0).symm
+  have hn := (readCode hc).fst'.comp' (fst enc encUnary)
+  have hb' := hb.comp' (fst enc encUnary)
+  refine mapWithInput (readUnaryCode hc).snd' ?_
+  apply unaryToBinary
+  logspace [simulateWireNumber]
 
 /-- Given a generator for local gate replacements, connect them in logarithmic space.
 The generator sees the input and the operation, not the global addresses. Its blocks

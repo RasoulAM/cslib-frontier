@@ -15,7 +15,7 @@ public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized
 public import CslibFrontier.Computability.Complexity.Classes.PH
 public import CslibFrontier.Computability.Complexity.Classes.Space.PolyLog
 public import CslibFrontier.Computability.Complexity.Problems.CircuitValue
-import CslibFrontier.Computability.Circuit.Boolean.CodeSubstitution
+import CslibFrontier.Computability.Circuit.Boolean.Encoding.PrefixLogSpace
 import CslibFrontier.Computability.Circuit.Boolean.UniformNC.NondeterministicLogSpace
 import CslibFrontier.Computability.Circuit.Encoding.Check
 import CslibFrontier.Computability.Circuit.Encoding.PartialDecoder
@@ -29,9 +29,8 @@ import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Completeness
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.PolynomialPadding
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.NatPow
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.BitsGetElem
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Composition.SmallSpace
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.MapRange
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Tabulation
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Eq
@@ -39,7 +38,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
-import CslibFrontier.Tactic.Space
 import CslibFrontier.Computability.Complexity.Classes.Time.PolyTime
 
 /-!
@@ -371,16 +369,8 @@ private theorem computableInLogSpace_tableauCircuit {k : ℕ} {State : Type} [Fi
       (fun N : ℕ =>
         (⟨N, Tableau.circuit tm N (CircuitValue.timeBound C d N)⟩ : Σ n, Circuit signature n 1))
       encUnary (encCircuit 1) :=
-  ((ComputableInLogSpace.of_undelimit (f := fun x : CircuitValueInstance =>
-      (⟨x.arity, x.circuit⟩ : Σ n, Circuit signature n 1)) (encIn := encCircuitValue)
-      (encOut := encCircuit 1) fun _ => by
-        simp only [encCircuitValue_apply, encCircuit_apply, encProd_apply,
-          undelimit_delimit_append]).comp
-    ((CircuitValue.computableInLogSpace_tableauInstance tm C d).comp
-      (computableInLogSpace_delimit encUnary))).congr_fun fun N => by
-    have hlen : (encUnary N).length = N := List.length_replicate
-    dsimp only [Function.comp_apply, CircuitValue.tableauInstance]
-    rw [hlen]
+  ((ComputableInLogSpace.id (encIn := encUnary)).pair
+    (CircuitValue.computableInLogSpace_tableauCode tm C d)).congr fun _ => rfl
 
 /-- Evaluating a fixed `Polynomial ℕ` in unary is computable in logarithmic space. -/
 private theorem computableInLogSpace_polynomial_eval (p : Polynomial ℕ) :
@@ -784,60 +774,12 @@ private theorem computableInLogSpace_prefixCircuit_family
     ComputableInLogSpace
       (fun n => (⟨n, prefixCircuit (r n) (U ((r n).length + n))⟩ : Σ n, Circuit signature n 1))
       encUnary (encCircuit 1) := by
-  have hcode : ComputableInLogSpace (fun n => (U ((r n).length + n)).code) encUnary encCode :=
-    (of_dropDelimited (f := fun c : Σ N, Circuit signature N 1 => c.2.code) (encIn := encCircuit 1)
-      (encOut := encCode) fun _ => (dropDelimited_delimit_append _ _).symm).comp
-      (hU.comp' ((bitsLength.comp' hr).unaryAdd .id))
-  obtain ⟨rew, hrew_eq, hrew⟩ : ∃ rew : ℕ → ℕ → ℕ,
-      (∀ n w, w < (r n).length + n + (U ((r n).length + n)).size → rew n w = prefixWire (r n) n w) ∧
-      ComputableInLogSpace (fun p : ℕ × ℕ => rew p.1 p.2) (encProd encUnary encNat) encNat := by
-    let B (n : ℕ) : ℕ := (r n).length + n + (U ((r n).length + n)).size
-    have hB : ComputableInLogSpace B encUnary encUnary :=
-      ((bitsLength.comp' hr).unaryAdd .id).unaryAdd
-        ((listLength.comp' hcode.fst').congr_fun fun _ => (Circuit.length_code_fst _).symm)
-    let clamp (p : ℕ × ℕ) : ℕ := if (encNat p.2).length ≤ (encNat (B p.1)).length then p.2 else 0
-    have hFst := fst encUnary encNat
-    have hclamp : ComputableInLogSpace clamp (encProd encUnary encNat) encNat :=
-      ite_decide (unaryLe (bitsLength.comp' (snd encUnary encNat).encoding_comp)
-        (bitsLength.comp' (hB.comp' hFst).unaryToBinary.encoding_comp)) (.snd _ _) (.const 0)
-    obtain ⟨_, C, -, hC⟩ := (hB.comp' hFst).unaryToBinary_inSpace
-    let f : ℕ × ℕ × ℕ × Bool → ℕ := fun (rLen, n, w, b) =>
-      if w < rLen then n + if b then 1 else 0
-      else if w < rLen + n then w - rLen else n + 2 + (w - (rLen + n))
-    refine ⟨fun n w => prefixWire (r n) n (clamp (n, w)),
-      fun n w hw => by simp only [clamp, length_encNat_mono (n := B n) hw.le, ↓reduceIte], ?_⟩
-    refine (comp_logSpace_of_length_log (g := f)
-      (((bitsLength.comp' (hr.comp' hFst)).unaryToBinary).pair (hFst.unaryToBinary.pair
-        (hclamp.pair ((optionGetD false).comp'
-          (computableInLogSpace_bitsGetElem?.comp' ((hr.comp' hFst).pair hclamp))))))
-      ⟨6 * C + 4, fun ⟨n, w⟩ => ?_⟩ (by space [f])).congr_fun fun _ =>
-        by simp only [prefixWire, f, List.getD_eq_getElem?_getD]
-    have hcl : (encNat (clamp (n, w))).length ≤ (encNat (B n)).length := by
-      by_cases h : w.bits.length ≤ (B n).bits.length <;> simp [clamp, h]
-    have hBlen : _ ≤ C * (Nat.log2 (encProd encUnary encNat (n, w)).length + 1) := hC (n, w)
-    have := length_encNat_mono (n := B n) (Nat.le_add_right_of_le (Nat.le_add_right (r n).length n))
-    have := length_encNat_mono (m := n) (n := B n) (Nat.le_add_right_of_le (Nat.le_add_left _ _))
-    simp only [length_encProd, encBool_apply, List.length_singleton] at hBlen ⊢
-    nlinarith
-  let mkG (n : ℕ) (g : Op × List ℕ) : Op × List ℕ := (g.1, g.2.map (rew n))
-  have hgateRew : ComputableInLogSpace (fun p : ℕ × (Op × List ℕ) => mkG p.1 p.2)
-      (encProd encUnary encGate) encGate :=
-    pair (fst' (.snd encUnary encGate)) ((snd' (.snd encUnary encGate)).mapWithInput
-      (f := fun (x : ℕ × (Op × List ℕ)) (w : ℕ) => rew x.1 w)
-      (hrew.comp' (pair ((fst encUnary encGate).comp' (.fst _ _)) (.snd _ _))))
-  have hgates' := listAppend (const (encIn := encUnary) (encMid := encList encGate)
-    [(Op.const false, []), (Op.const true, [])]) (hcode.fst'.mapWithInput (f := mkG) hgateRew)
-  refine (((ComputableInLogSpace.id (encIn := encUnary)).pair
-    (hgates'.pair (hcode.snd'.mapWithInput (f := rew) hrew))).congr_fun
-    (g := fun n => (n, prefixCode (r n) n (U ((r n).length + n)).code)) fun n => ?_).congr
-    fun n => by rw [encCircuit_apply, code_prefixCircuit]
-  refine Prod.ext rfl (Prod.ext ?_ ?_)
-  · refine congrArg (_ ++ ·) (List.map_congr_left fun g hg => ?_)
-    obtain ⟨idx, rfl⟩ := List.mem_ofFn.mp (by rwa [Circuit.code, Program.code_eq_ofFn_lines] at hg)
-    exact Prod.ext rfl (List.map_congr_left fun _ hw =>
-      match List.mem_ofFn.mp hw with | ⟨_, hk⟩ => hk ▸ (hrew_eq n _ (Wire.toNat_lt _)).symm)
-  · exact List.map_congr_left fun _ hw =>
-      match List.mem_ofFn.mp hw with | ⟨_, hi⟩ => hi ▸ (hrew_eq n _ (Wire.toNat_lt _)).symm
+  have hcode : ComputableInLogSpace (fun N => (N, (U N).code))
+      encUnary (encProd encUnary encCode) := hU.congr fun _ => rfl
+  have hp := computableInLogSpace_code_prefixCircuit (n := fun n => n) (m := fun _ => 1)
+    (c := fun n => U ((r n).length + n)) hr .id
+    (hcode.snd'.comp' ((bitsLength.comp' hr).unaryAdd .id))
+  exact ((ComputableInLogSpace.id (encIn := encUnary)).pair hp).congr fun _ => rfl
 
 /-- **`P ⊆ LogspaceUniformNC k ↔ circuitValueBits ∈ LogspaceUniformNC k`** for every `k : ℕ`:
 hardwiring the length-dependent tableau prefix into an `L`-uniform `NCᵏ` circuit family for

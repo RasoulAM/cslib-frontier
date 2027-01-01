@@ -15,6 +15,7 @@ public import Mathlib.Data.Nat.Dist
 import CslibFrontier.Computability.Circuit.CastLE
 import CslibFrontier.Computability.Circuit.Encoding.Combinators
 import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Completeness
+import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Projections
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.BitCount
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.BitsGetElem
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.MapRange
@@ -85,26 +86,22 @@ def StrictGateMajority : Set CircuitValueInstance :=
     x ∈ StrictGateMajority ↔ x.circuit.size < 2 * x.trueGateCount :=
   Iff.rfl
 
-private theorem raw_logSpace :
-    ComputableInLogSpace
-      (fun x : CircuitValueInstance => ((x.arity, x.circuit.code), List.ofFn x.input))
-      encCircuitValue (encProd (encProd encUnary encCode) encBits) :=
-  .of_eq fun _ => rfl
+open CircuitValueInstance (arity_logSpace code_logSpace input_logSpace)
 
 private theorem gateCount_logSpace :
     ComputableInLogSpace (fun x : CircuitValueInstance => x.circuit.size)
       encCircuitValue encUnary :=
-  (ComputableInLogSpace.listLength.comp' raw_logSpace.fst'.snd'.fst').congr_fun
+  (ComputableInLogSpace.listLength.comp' (code_logSpace .id).fst').congr_fun
     fun x => x.circuit.length_code_fst.symm
 
 private def votes (x : CircuitValueInstance) : List Bool :=
   List.ofFn (x.circuit.program.eval interpretation x.input)
 
 private theorem votes_polyTime : ComputableInPolyTime votes encCircuitValue encBits := by
-  have hvalues := Boolean.computableInPolyTime_evalCode raw_logSpace.snd'.computableInPolyTime
-    raw_logSpace.fst'.snd'.fst'.computableInPolyTime
+  have hvalues := Boolean.computableInPolyTime_evalCode (input_logSpace .id).computableInPolyTime
+    (code_logSpace .id).fst'.computableInPolyTime
   have h := ComputableInPolyTime.bitsDropWithInput hvalues
-    raw_logSpace.fst'.fst'.computableInPolyTime
+    (arity_logSpace .id).computableInPolyTime
   change ComputableInPolyTime (fun x : CircuitValueInstance =>
     (evalCode interpretation false (List.ofFn x.input) x.circuit.program.code).drop x.arity)
     encCircuitValue encBits at h
@@ -154,8 +151,8 @@ private def pad (k : ℕ) (x : CircuitValueInstance) : CircuitValueInstance wher
 open ComputableInLogSpace in
 private theorem pad_logSpace (k : ℕ) :
     ComputableInLogSpace (pad k) encCircuitValue encCircuitValue := by
-  have hg := raw_logSpace.fst'.snd'.fst'
-  have ho := raw_logSpace.fst'.snd'.snd'
+  have hg := (code_logSpace .id).fst'
+  have ho := (code_logSpace .id).snd'
   have hw : ComputableInLogSpace (fun x : CircuitValueInstance => (x.circuit.outputs 0).toNat)
       encCircuitValue encNat :=
     (listHeadD 0).comp' ho
@@ -164,8 +161,8 @@ private theorem pad_logSpace (k : ℕ) :
       encCircuitValue encGate := by logspace
   have hm := unaryAdd (unaryMulConst k gateCount_logSpace) (.const 1)
   have hcopies := hm.map_range (hline.comp' (fst encCircuitValue encUnary))
-  refine (pair (pair raw_logSpace.fst'.fst' (pair (hg.listAppend hcopies) ho))
-    raw_logSpace.snd').congr fun x => ?_
+  refine (pair (pair (arity_logSpace .id) (pair (hg.listAppend hcopies) ho))
+    (input_logSpace .id)).congr fun x => ?_
   rw [encCircuitValue_apply]
   simp only [pad, Circuit.code, code_copies, Wire.toNat_castAdd, List.map_const',
     List.length_range]
@@ -304,14 +301,14 @@ private theorem halfEstimate_logSpace :
     unfold firstGate
     simp only [List.getD_eq_getElem?_getD]
     exact (optionGetD (Op.const false, [])).comp'
-      (raw_logSpace.fst'.snd'.fst'.getElem?' (.const 0))
+      ((code_logSpace .id).fst'.getElem?' (.const 0))
   let arg (x : CircuitValueInstance) (i : ℕ) :=
     (List.ofFn x.input).getD ((firstGate x).2.getD i 0) false
   have harg (i : ℕ) : ComputableInLogSpace (fun x => arg x i) encCircuitValue encBool := by
     have hi := (optionGetD 0).comp' (hgate.snd'.getElem?' (.const i))
     simp only [arg, List.getD_eq_getElem?_getD]
     exact (optionGetD false).comp'
-      (computableInLogSpace_bitsGetElem?.comp' (pair raw_logSpace.snd' hi))
+      (computableInLogSpace_bitsGetElem?.comp' (pair (input_logSpace .id) hi))
   let vote : Op × Bool × Bool → ℕ := fun (op, b, c) =>
     (interpretation op fun j => if j.val = 0 then b else c).toNat
   have hv : ComputableInLogSpace (fun x => (firstVote x).toNat) encCircuitValue encUnary := by
