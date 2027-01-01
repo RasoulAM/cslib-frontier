@@ -125,10 +125,12 @@ public inductive Exchange (H : I → Finset J) :
 
 /-! ## Saturated exclusions and simultaneous pruning -/
 
-private def Stable (H : I → Finset J) (F : Set (Pattern I d)) :=
+/-- A forbidden-pattern family closed under bounded-degree rejection. -/
+@[expose] public def Stable (H : I → Finset J) (F : Set (Pattern I d)) :=
   ∀ b, Reject H F b → b ∈ F
 
-private theorem saturated (h : Survives H d) :
+/-- Survival at width `d` yields a saturated exclusion family avoiding the empty pattern. -/
+public theorem saturated (h : Survives H d) :
     ∃ F : Set (Pattern I d), Stable H F ∧ empty I d ∉ F := by
   let L : ℕ → Set (Pattern I d) := Nat.rec ∅ (fun _ S => S ∪ {b | Reject H S b})
   have step (i : ℕ) (b : Pattern I d) : b ∈ L (i + 1) ↔ b ∈ L i ∨ Reject H (L i) b := Iff.rfl
@@ -143,7 +145,8 @@ private theorem saturated (h : Survives H d) :
     | succ j ih => exact fun hx => ((step j _).mp hx).elim ih (hn j)
   exact hx i
 
-private theorem realize (stable : Stable H F) (ha : a ∉ F) (U : Finset I) (hu : #U ≤ 2 * d) :
+/-- Every safe pattern extends to an assignment allowed on any scope of size at most `2 * d`. -/
+public theorem realizePattern (stable : Stable H F) (ha : a ∉ F) (U : Finset I) (hu : #U ≤ 2 * d) :
     ∃ x, Allowed H F a U x := by
   by_contra! h
   apply ha
@@ -164,9 +167,10 @@ omit [Fintype I] in
 private theorem ExtendsP.trans {c : Pattern I d} (e : ExtendsP a b) (g : ExtendsP b c) :
     ExtendsP a c := ⟨e.1.trans g.1, e.pins g.2⟩
 
-private theorem restrict_safe (hb : b ∉ F) (U : Finset I) (hu : #U ≤ d) (sub : U ⊆ b.vars)
+/-- Restricting a safe pattern to a subset of its variables stays outside a saturated family. -/
+public theorem restrict_safe (hb : b ∉ F) (U : Finset I) (hu : #U ≤ d) (sub : U ⊆ b.vars)
     (stable : Stable H F) : (⟨U, hu, b.bits⟩ : Pattern I d) ∉ F := by
-  obtain ⟨x, hx⟩ := realize stable hb U (by omega)
+  obtain ⟨x, hx⟩ := realizePattern stable hb U (by omega)
   exact fun h => hx.2.2 _ h Subset.rfl fun i hi => hx.1 i (sub hi)
 
 open scoped Classical in
@@ -263,7 +267,7 @@ private def projectBit (H : I → Finset J) (F : Set (Pattern I d)) (a : Pattern
 private theorem project_possible (st : Stable H F) (ha : a ∉ F) (hs : #a.vars < d)
     (x : I → Bool) (i : I) : Possible H F a (i, projectBit H F a x i) := by
   classical
-  obtain ⟨y, hy⟩ := realize st ha (insert i a.vars) ((card_insert_le _ _).trans (by omega))
+  obtain ⟨y, hy⟩ := realizePattern st ha (insert i a.vars) ((card_insert_le _ _).trans (by omega))
   unfold projectBit
   split
   · exact ‹Free H F a i› _
@@ -355,7 +359,7 @@ private theorem choose_bit (st : Stable H F) (ha : a ∉ F) (size : #a.vars ≤ 
   have he : ExtendsP a t := ⟨subset_union_left, e.2⟩
   have ht' : Sees H F a t P := ⟨subset_union_right, p.2⟩
   have hi : #(insert i U) ≤ d := (card_insert_le _ _).trans (by omega)
-  obtain ⟨x, hx⟩ := realize st ht (insert i U) (by omega)
+  obtain ⟨x, hx⟩ := realizePattern st ht (insert i U) (by omega)
   let c : Pattern I d := ⟨insert i U, hi, x⟩
   have tc : ExtendsP t c := ⟨subset_insert _ _, hx.1⟩
   refine ⟨c, projectBit H F a x i, fun bad => hx.2.2 c bad Subset.rfl (fun _ _ => rfl),
@@ -405,7 +409,8 @@ private def imageLine (H : I → Finset J) (F : Set (Pattern I d)) (a : Pattern 
 
 omit [Fintype I] in
 open scoped Classical in
-private theorem monomial_value (m : Literal I →₀ ℕ) (u : K) (x : I → Bool) :
+/-- Evaluating a literal monomial on a Boolean assignment yields its coefficient when held. -/
+public theorem monomial_value (m : Literal I →₀ ℕ) (u : K) (x : I → Bool) :
     eval (Literal.toPolyAssignment K x) (MvPolynomial.monomial m u) =
       if Holds m.support x then u else 0 := by
   rw [eval_monomial, Finsupp.prod]
@@ -595,11 +600,14 @@ private theorem certificate (st : Stable H F) (hw : ∀ j, #(incidentAt H j) ≤
 /-! ## Simultaneous pruning of a hybrid tree -/
 
 open scoped Classical in
-private def footprint (ls : List (MvPolynomial (Literal I) K)) : Finset (Finset (Literal I)) :=
+/-- Distinct literal supports appearing across a list of polynomials. -/
+@[expose] public def footprint (ls : List (MvPolynomial (Literal I) K)) :
+    Finset (Finset (Literal I)) :=
   ls.toFinset.biUnion fun p => p.support.image Finsupp.support
 
 omit [Fintype I] in
-private theorem footprint_bound (ls : List (MvPolynomial (Literal I) K)) :
+/-- The number of distinct monomial supports is at most the total PC size. -/
+public theorem footprint_bound (ls : List (MvPolynomial (Literal I) K)) :
     #(footprint ls) ≤ PC.size ls := by
   classical
   induction ls with
@@ -607,6 +615,14 @@ private theorem footprint_bound (ls : List (MvPolynomial (Literal I) K)) :
   | cons p ls ih =>
     rw [PC.size_cons, footprint, List.toFinset_cons, biUnion_insert]
     exact (card_union_le _ _).trans (Nat.add_le_add card_image_le ih)
+
+omit [Fintype I] in
+/-- Every monomial support appearing in a polynomial of `ls` lies in `footprint ls`. -/
+public theorem in_footprint {ls : List (MvPolynomial (Literal I) K)}
+    {f : MvPolynomial (Literal I) K} (hf : f ∈ ls) {m : Literal I →₀ ℕ} (hm : m ∈ f.support) :
+    m.support ∈ footprint ls := by
+  classical
+  exact mem_biUnion.mpr ⟨f, List.mem_toFinset.mpr hf, mem_image_of_mem _ hm⟩
 
 private theorem next_valid (st : Stable H F) (hw : ∀ j, #(incidentAt H j) ≤ d)
     (ha : a ∉ F) (size : #a.vars ≤ r) (hd : 4 * r ≤ d) (hr : 0 < r)
@@ -668,9 +684,7 @@ private theorem tree_bound {s : ℕ} (proof : Exchange H P Γ s) (hw : ∀ j, #(
       refine next a ha sz (fun T ht => small _ (mem_union_right _ ht)) ?_
         (next_valid st hw ha sz hd hr v hm (sm _ (mem_insert_self _ _)) hC input pr one ?_)
       · exact Set.forall_mem_insert.mpr ⟨hC, hm⟩
-      · intro f hf m hmem
-        exact small _ (mem_union_left _ (mem_biUnion.mpr
-          ⟨f, List.mem_toFinset.mpr hf, mem_image_of_mem _ hmem⟩))
+      · exact fun f hf m hmem => small _ (mem_union_left _ (in_footprint hf hmem))
 
 private theorem cannot_refute {s : ℕ} (tree : Exchange H P Γ s) {x : I → Bool}
     (cover : Cover H x) (path : Holds P x) (valid : ∀ T ∈ Γ, ¬ Holds T x) : False := by
@@ -753,7 +767,7 @@ public theorem Survives.exchange_size (h : Survives H d) (hw : ∀ j, #(incident
   obtain ⟨F, st, he⟩ := saturated h
   have hn : r ≤ Fintype.card I := by
     by_contra! hsmall
-    obtain ⟨x, hx⟩ := realize st he univ (by rw [card_univ]; omega)
+    obtain ⟨x, hx⟩ := realizePattern st he univ (by rw [card_univ]; omega)
     exact exchange_iff_no_cover.mp ⟨s, tree⟩ ⟨x, fun l hl => hx.2.1 l hl (subset_univ _)⟩
   obtain ⟨M, hM, bad⟩ := tree_bound tree hw st hd hr
   have large : ¬ #M * (Fintype.card (Literal I) - r) ^ r < Fintype.card (Literal I) ^ r := by
