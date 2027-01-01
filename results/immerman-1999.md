@@ -57,11 +57,11 @@ Note on pagination: `ch0_1_2.pdf` is a February 25, 2015 author recompile (first
   Immerman shares a chapter counter across Examples, Remarks, Meta-Propositions, Frameworks,
   Provisos, Exercises and Open Problems. The audit skips pure Figures, Tables and display Equations.
   The following categories are excluded from the formalizable denominator.
-  1. **Toy worked examples & prose remarks (11 items):** Illustrative examples on fixed small structures or genealogical databases (`Example 1.2`, `1.4`, `1.6`, `1.27`, `6.8`, `Prop. 6.7`) and informal commentary remarks (`Remark 3.6`, `5.7`, `5.13`, plus `Framework 3.12` and `Meta-Proposition 3.11`, which state an informal cross-chapter proof blueprint).
-  2. **Redundant proof-completion exercises (4 items):** Exercises whose statement is purely "Prove Proposition/Theorem/Observation X.Y" (`Ex. 1.23`, `1.30`, `7.24`, `13.33`) for an item already audited in the same chapter, avoiding double-counting.
-  3. **Routine syntax/formula-writing drills (9 items):** Introductory exercises writing ad-hoc formulas or evaluating one small example (`Ex. 1.5`, `1.8`, `1.29`, `3.4`, `6.46`, `7.3`, `7.4`, `7.5`) plus local syntactic shorthand (`Def. 1.16` boolean variables).
-  4. **Explicit open research problems (3 items):** `Open Problem 6.47` (`REACH` rank `o(log n)` with `BIT`, implying `NC^1 ⊊ NL`), `Open Problem 7.12` (`SO∃(arity k) = NTIME[n^k]`), and `Open Problem 7.13` (`FO ⊆ DTIME[n^k]`).
-  5. **Proof-local combinatorial helper claims (2 items):** `Lemma 13.3` (`Stars(k, s)` bound specific to one switching-lemma encoding) and `Claim 13.22` (notation-bound `D_k` labeling step inside Theorem 13.11).
+  1. **Toy worked examples & prose remarks:** Illustrative examples on fixed small structures or genealogical databases (`Example 1.2`, `1.4`, `1.6`, `1.27`, `6.8`, `Prop. 6.7`) and informal commentary remarks (`Remark 3.6`, `5.7`, `5.13`, plus `Framework 3.12` and `Meta-Proposition 3.11`, which state an informal cross-chapter proof blueprint).
+  2. **Redundant proof-completion exercises:** Exercises whose statement is purely "Prove Proposition/Theorem/Observation X.Y" (`Ex. 1.23`, `1.30`, `7.24`, `13.33`) for an item already audited in the same chapter, avoiding double-counting.
+  3. **Routine syntax/formula-writing drills:** Introductory exercises writing ad-hoc formulas or evaluating one small example (`Ex. 1.5`, `1.8`, `1.29`, `3.4`, `6.46`, `7.3`, `7.4`, `7.5`) plus local syntactic shorthand (`Def. 1.16` boolean variables).
+  4. **Explicit open research problems:** `Open Problem 6.47` (`REACH` rank `o(log n)` with `BIT`, implying `NC^1 ⊊ NL`), `Open Problem 7.12` (`SO∃(arity k) = NTIME[n^k]`), and `Open Problem 7.13` (`FO ⊆ DTIME[n^k]`).
+  5. **Proof-local combinatorial helper claims:** `Lemma 13.3` (`Stars(k, s)` bound specific to one switching-lemma encoding) and `Claim 13.22` (notation-bound `D_k` labeling step inside Theorem 13.11).
 
 ## Chapter 0: Introduction
 
