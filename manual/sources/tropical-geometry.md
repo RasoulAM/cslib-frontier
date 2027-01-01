@@ -39,7 +39,16 @@ The input is a nonempty list of distinct labels with a symmetric, zero-diagonal 
 Unlike the proof on p. 173, the algorithm shortens the retained limb before the recursive call.
 The bound for all outside pairs preserves triangles, including when two labels coincide in the reduced table.
 Grafting restores every entry and yields exactly the input labels in a rooted binary tree with nonnegative rational lengths.
-Recognition of invalid tables, zero-edge contraction and uniqueness are outside this theorem.
+
+[Recognition.lean](../../CslibFrontier/Algorithms/Lean/TreeReconstruction/Recognition.lean) tests arbitrary rational tables on nonempty lists of distinct labels.
+Each ordered quartet checks a diagonal entry, symmetry and the four-point inequality from Lemma 4.3.6.
+Repeated endpoints recover the triangle inequality.
+On success, all $n^4$ tests pass and reconstruction realizes the table.
+On failure, the scan stops within that bound and returns a violating quartet.
+[Necessity.lean](../../CslibFrontier/Algorithms/Lean/TreeReconstruction/Necessity.lean) rules out any such binary tree by showing that nested or disjoint leaf sets force the inequality even with zero edge lengths.
+The scan and test count are library contributions.
+The count excludes reconstruction and gives no machine runtime bound.
+Zero-edge contraction and uniqueness remain outside these results.
 
 [Assignment/Valuation.lean](../../CslibFrontier/Algorithms/Lean/Assignment/Valuation.lean) combines the Hungarian certificate for §1.2 with integral transport exchange and the §4.4 characterization.
 For a complete integer matrix it evaluates maximal minors and proves the resulting costs satisfy the tropical Plücker relations.
