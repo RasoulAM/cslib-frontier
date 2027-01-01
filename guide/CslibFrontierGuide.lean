@@ -19,6 +19,7 @@ import CslibFrontierGuide.WordRAM
 import CslibFrontierGuide.Algorithms
 import CslibFrontierGuide.Matching
 import CslibFrontierGuide.Streaming
+import CslibFrontierGuide.PropertyTesting
 import CslibFrontierGuide.BooleanAnalysis
 import CslibFrontierGuide.ErrorCorrectingCodes
 import CslibFrontierGuide.GameTheoryAndLearning
@@ -64,7 +65,8 @@ of bits, distributions, independent samples and averages. The other chapters fol
 * *Algorithms and data structures:* *Word RAM Programs* (writing a small machine program, counting
   its instructions, proving it correct and polynomial time), *Verified Algorithms* (pure executable
   algorithms, exact `FreeM` query/comparison bounds and machine-certified Word-RAM specifications),
-  *Unweighted Graph Matching*, and *Streaming and Sketching* (the Count-Min sketch).
+  *Unweighted Graph Matching*, *Streaming and Sketching* (the Count-Min sketch), and
+  *Property Testing* (linearity tests, amplification and query costs).
 * *Discrete analysis, economics and learning:* *Analysis of Boolean Functions* (Fourier expansion,
   influences, noise stability, Kalai's proof of Arrow's theorem and Huang's sensitivity theorem),
   *Error-Correcting Codes* (distance, the Hamming and Singleton bounds, Reed–Solomon codes,
@@ -123,6 +125,8 @@ type, docstring and source. Other entry points:
 {include 1 CslibFrontierGuide.Matching}
 
 {include 1 CslibFrontierGuide.Streaming}
+
+{include 1 CslibFrontierGuide.PropertyTesting}
 
 {include 1 CslibFrontierGuide.BooleanAnalysis}
 
