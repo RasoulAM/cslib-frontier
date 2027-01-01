@@ -45,6 +45,7 @@ jobs:
       origin: ${{ steps.select.outputs.origin }}
       tooling: ${{ steps.select.outputs.tooling }}
       cold_cache: ${{ steps.cold-cache.outputs.needed }}
+      bump_base: ${{ steps.bump-base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +55,26 @@ jobs:
         env:
           FORCE_FULL_CI: ${{ vars.FORCE_FULL_CI }}
         run: python3 -B scripts/ci/select_checks.py
+      # Ask only for the common ancestor. The API can truncate its list of files.
+      # The first parent of a repair PR merge is the actual bump/next tip it contains.
+      # If the comparison fails, the compatibility tests and full build still run.
+      - id: bump-base
+        if: >-
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next') ||
+          (github.event_name == 'pull_request' && github.base_ref == 'bump/next' &&
+           github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$GITHUB_SHA
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            head=$(git rev-parse HEAD^1)
+          fi
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$head?per_page=1" --jq .merge_base_commit.sha)
+          [[ $base =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
       - id: cold-cache
         if: >-
           steps.select.outputs.lean == 'true' &&
@@ -811,6 +832,16 @@ jobs:
             echo "has_private_changes=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+      # Stop on a broken bump before paying for the whole library. Use the same checkout
+      # and strict flags so the next build reuses these outputs and still checks every target.
+      - name: "lake build (bump/next compatibility)"
+        if: >-
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next') ||
+          (github.event_name == 'pull_request' && github.base_ref == 'bump/next' &&
+           github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          BUMP_BASE: ${{ needs.select-checks.outputs.bump_base }}
+        run: python3 -B scripts/ci/bump_preflight.py
       # Build the library, the `CslibFrontierTests` library test driver, and the Lean helper
       # executables in one Lake DAG so ready test modules backfill idle cores while long-pole
       # library stragglers finish. Pull requests, pushes and manual runs build every target, so

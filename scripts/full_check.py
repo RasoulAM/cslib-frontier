@@ -165,6 +165,8 @@ CI_ONLY = {
         "advisory; never fails the job. Run `scripts/check_semantic_advisory.py --base REF` to see it",
     "lake lint (affected modules)":
         "pull requests only (#5163); local full_check runs whole-library `lake lint` above",
+    "lake build (bump/next compatibility)":
+        "bump/next dispatches and same-repo repair PRs check a subset of the full build first",
     "lake build (merge group, fail fast)":
         "merge groups only; the `lake build` step with `--fail-fast`, so a failing group ends sooner",
     "Sample runner disk use": "hosted-runner disk telemetry",

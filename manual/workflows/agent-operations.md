@@ -155,6 +155,12 @@ ran `check_restack.py` posts the `Scope: restack of` verdict.
 ### Repair bump/next daily and land weekly
 
 The daily job checks the previous head before starting Lean CI on the new one.
+On dispatches and same-repository repair PRs, [the compatibility check](../../scripts/ci/bump_preflight.py)
+runs after cache restoration. It builds `NonVacuity` and `ArithmeticRelativeRank` with the
+Lean repairs since the latest common ancestor of `main` and `bump/next`, including the PR.
+If that comparison is unavailable or covers more than 32 additional modules, it runs the two
+tests alone. A failure stops the job, so recheck the complete build after fixing it.
+On success the full build reuses the outputs.
 The [completion reporter](../../.github/workflows/bump-ci-result.yml) checks the live head
 and latest attempt again after collecting diagnostics. It reports failures in the same issue
 and can close a CI-only report on success. Pin, push, merge and tag problems stay with the

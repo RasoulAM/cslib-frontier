@@ -417,6 +417,27 @@ class WorkflowParityTests(unittest.TestCase):
                     self.assertIn(required, condition)
                 self.assertNotIn("||", condition)
 
+    def test_bump_compatibility_checks_follow_cache_recovery_before_full_build(self):
+        lookup = next(step for step in job_steps(self.text, "select-checks") if step.get("id") == "bump-base")
+        steps = self.named_by_job["lean-checks"]
+        names = [s["name"] for s in steps]
+        i = names.index("lake build (bump/next compatibility)")
+        step = steps[i]
+        self.assertLess(names.index("Recover a missed bump cache from the verified Actions publication"), i)
+        self.assertEqual(names[i + 1], "lake build")
+        self.assertEqual(step["if"], "(github.event_name == 'workflow_dispatch' && "
+                         "github.ref == 'refs/heads/bump/next') || (github.event_name == 'pull_request' && "
+                         "github.base_ref == 'bump/next' && github.event.pull_request.head.repo.full_name == "
+                         "github.repository)")
+        self.assertEqual(lookup["if"], step["if"])
+        self.assertEqual(lookup["continue-on-error"], "true")
+        self.assertIn("bump_base: ${{ steps.bump-base.outputs.sha }}", self.text)
+        self.assertIn("head=$(git rev-parse HEAD^1)", lookup["run"])
+        self.assertIn('compare/main...$head?per_page=1" --jq .merge_base_commit.sha', lookup["run"])
+        self.assertNotIn("continue-on-error", step)
+        self.assertEqual(step["env"], ["BUMP_BASE: ${{ needs.select-checks.outputs.bump_base }}"])
+        self.assertEqual(step["run"], "python3 -B scripts/ci/bump_preflight.py")
+
     def test_merge_groups_build_the_same_targets_with_fail_fast(self):
         # The merge-group build must check exactly what the mirrored build checks; it may only
         # stop scheduling after the first failure. Exactly one of the two runs for every event.

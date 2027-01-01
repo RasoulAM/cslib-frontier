@@ -26,6 +26,97 @@ def git(root: pathlib.Path, *args: str) -> str:
                           cwd=root, check=True, capture_output=True, text=True).stdout.strip()
 
 
+class CompatibilityTests(unittest.TestCase):
+    """Run the actual preflight with local Git history and a stand-in Lake."""
+
+    clients = ("CslibFrontierTests.NonVacuity", "CslibFrontierTests.ArithmeticRelativeRank")
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = pathlib.Path(temp.name)
+        self.root = self.directory / "work"
+        self.root.mkdir()
+        self.enterContext(mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
+        git(self.root, "init", "-q", "-b", "main")
+        self.base = self.commit("CslibFrontier/Old.lean")
+        git(self.root, "checkout", "-qb", "bump/next")
+        self.commit("lake-manifest.json")
+        self.lake = self.directory / "lake"
+        self.lake.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        self.lake.chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{self.directory}{os.pathsep}{os.environ['PATH']}",
+                    "GITHUB_ACTIONS": "true", "BUMP_BASE": self.base}
+
+    def commit(self, *files: str) -> str:
+        for name in files:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("changed\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "change")
+        return git(self.root, "rev-parse", "HEAD")
+
+    def check_targets(self, *extra: str) -> None:
+        result = subprocess.run([sys.executable, "-B", ROOT / "scripts/ci/bump_preflight.py"],
+                                cwd=self.root, env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = ["build", "--wfail", "--iofail", *sorted(self.clients + extra)]
+        self.assertEqual(result.stdout.splitlines()[-len(expected):], expected)
+
+    def test_compatibility_clients_exist_at_this_revision(self) -> None:
+        for module in self.clients:
+            source = ROOT / (module.replace(".", "/") + ".lean")
+            self.assertTrue(source.is_file(), f"update the bump compatibility check for {module}")
+
+    def test_pin_only_missing_base_and_wide_changes_keep_the_two_tests(self) -> None:
+        self.check_targets()
+        self.commit("CslibFrontier/Fix.lean")
+        for missing in ("", "--all", "a" * 40):
+            self.env["BUMP_BASE"] = missing
+            self.check_targets()
+        self.env["BUMP_BASE"] = self.base
+        self.commit(*(f"CslibFrontier/Many{i}.lean" for i in range(32)))
+        self.check_targets()
+
+    def test_repairs_survive_main_merge_and_shallow_checkout(self) -> None:
+        self.commit("CslibFrontier/Fix.lean")
+        git(self.root, "checkout", "-q", "main")
+        self.env["BUMP_BASE"] = self.commit("CslibFrontier/FromMain.lean")
+        git(self.root, "checkout", "-q", "bump/next")
+        git(self.root, "merge", "--no-edit", "main")
+        self.commit("CslibFrontierResults/Entries/Fix.lean", "CslibFrontierTests/NonVacuity.lean")
+        git(self.directory, "clone", "--depth=1", self.root.as_uri(), "runner")
+        self.root = self.directory / "runner"
+        self.check_targets("CslibFrontier.Fix", "CslibFrontierResults.Entries.Fix")
+
+    def test_renames_deletions_and_non_module_paths(self) -> None:
+        (self.root / "CslibFrontier/Old.lean").rename(self.root / "CslibFrontier/New.lean")
+        (self.root / "CslibFrontier/Link.lean").symlink_to("New.lean")
+        self.commit("CslibFrontierTests/Other.lean", "CslibFrontier/A:deps.lean",
+                    "CslibFrontier/A.B.lean", "CslibFrontier/junk\nCslibFrontier/Extra.lean",
+                    "CslibFrontier.lean", "scripts/Test.lean", "guide/CslibFrontierGuide/Guide.lean")
+        self.check_targets("CslibFrontier.New", "CslibFrontierTests.Other")
+
+    def test_lake_failure_reaches_the_completion_reporter(self) -> None:
+        self.lake.write_text("#!/bin/sh\necho '✖ [1/2] Building CslibFrontierTests.NonVacuity'\n"
+                             "echo 'error: missing instance' >&2\nexit 17\n")
+        result = subprocess.run([sys.executable, "-B", ROOT / "scripts/ci/bump_preflight.py"],
+                                cwd=self.root, env=self.env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(result.returncode, 17)
+        step = "lake build (bump/next compatibility)"
+        job = {"id": 2, "name": "lean-checks", "conclusion": "failure",
+               "steps": [{"name": step, "conclusion": "failure"},
+                         {"name": "lake build", "conclusion": "skipped"}]}
+        with mock.patch.object(bump_next, "gh_json", return_value={"jobs": [job]}):
+            digest = bump_next.ci_failure_digest(
+                "o/r", "https://github.com/o/r/actions/runs/123", cwd=self.root,
+                fetch_log=lambda repo, jid, cwd: (result.stdout, False))
+        self.assertEqual(digest.failed_steps, (step,))
+        self.assertEqual(digest.failures, (("CslibFrontierTests.NonVacuity", "missing instance"),))
+
+
 class RequirementRevTests(unittest.TestCase):
     def test_real_lakefiles(self) -> None:
         for path, name in (("lakefile.toml", "cslib"), ("docbuild/lakefile.toml", "doc-gen4"),
