@@ -12,10 +12,10 @@ Snapshot verified against `origin/main` commit `582296583b79fff0908c7c4756e19d84
 
 Items marked **Not reusable** are excluded from the formalizable denominator.
 
-1. **Unsolved Research Problems and Conjectures (43 items):** Open `Research Problem` entries (in-text and exercise-labeled, excluding the 2 sensitivity problems `14.5` and `14.16` resolved by Huang 2019 which are formalized and counted as **Covered**) plus 4 named conjectures (`4.19` Log-Rank, `4.20` Nisan–Wigderson monochromatic rectangle, `4.21` Positive Rank, `4.27` Chromatic Number). Unsolved conjectures are not formalizable theorems.
-2. **Expository remarks (61 items) and illustrative examples (25 items):** Numbered `Remark` and `Example` environments sharing the main theorem counter in `bool-V7.pdf` (literature notes, informal commentary, and fixed small examples such as `Maj₃` in Example 14.35 or the 2-variable triangle trick in Example 19.1) do not state reusable library theorems.
-3. **Proof-internal intermediate claims (72 items):** Local `Claim` steps nested inside a single theorem's proof and referencing proof-local symbols; under `policy/taste.md` these belong as `private` lemmas inside their parent proof rather than public API.
-4. **Routine/duplicate exercises (16 items):** Elementary notation checks, one-line arithmetic/Fourier identities (`Ex. 2.6`, `2.7`, `2.13`, `8.1`, `14.13`, `14.14`, `18.3`), Mathlib background (`Ex. 8.2` Vandermonde), and proof-exercise duplicates (`Ex. 19.9`).
+1. **Unsolved Research Problems and Conjectures:** Open `Research Problem` entries (in-text and exercise-labeled, excluding the 2 sensitivity problems `14.5` and `14.16` resolved by Huang 2019 which are formalized and counted as **Covered**) plus 4 named conjectures (`4.19` Log-Rank, `4.20` Nisan–Wigderson monochromatic rectangle, `4.21` Positive Rank, `4.27` Chromatic Number). Unsolved conjectures are not formalizable theorems.
+2. **Expository remarks and illustrative examples:** Numbered `Remark` and `Example` environments sharing the main theorem counter in `bool-V7.pdf` (literature notes, informal commentary, and fixed small examples such as `Maj₃` in Example 14.35 or the 2-variable triangle trick in Example 19.1) do not state reusable library theorems.
+3. **Proof-internal intermediate claims:** Local `Claim` steps nested inside a single theorem's proof and referencing proof-local symbols; under `policy/taste.md` these belong as `private` lemmas inside their parent proof rather than public API.
+4. **Routine/duplicate exercises:** Elementary notation checks, one-line arithmetic/Fourier identities (`Ex. 2.6`, `2.7`, `2.13`, `8.1`, `14.13`, `14.14`, `18.3`), Mathlib background (`Ex. 8.2` Vandermonde), and proof-exercise duplicates (`Ex. 19.9`).
 
 ### Highlights of current `origin/main` coverage
 
