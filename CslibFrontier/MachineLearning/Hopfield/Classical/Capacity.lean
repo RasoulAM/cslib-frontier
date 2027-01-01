@@ -12,6 +12,7 @@ public import CslibFrontier.MachineLearning.Hopfield.Classical.Dynamics
 public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.InformationTheory.Hamming
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogEstimates
 import CslibFrontier.Foundations.Data.BitString.Sign.BigOperators
 import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Foundations.Data.Finset.Expect.Bounds
@@ -435,15 +436,6 @@ theorem mprv_all_recovery_prob_le {M N : ℕ} (withDiag : Bool)
 
 /-! ### Asymptotic MPRV capacity thresholds (`C < 1/2` and `C < 1/4`) -/
 
-private theorem tendsto_log_natCast_atTop :
-    Tendsto (fun N : ℕ => Real.log (N : ℝ)) atTop atTop :=
-  Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
-
-private theorem tendsto_exp_neg_mul_log_natCast {γ : ℝ} (hγ : 0 < γ) :
-    Tendsto (fun N : ℕ => Real.exp (-γ * Real.log (N : ℝ))) atTop (𝓝 0) :=
-  Real.tendsto_exp_atBot.comp
-    (tendsto_log_natCast_atTop.const_mul_atTop_of_neg (neg_lt_zero.mpr hγ))
-
 private theorem mprv_exponent_eventually_ge {C ρ κ : ℝ} (hC : 0 < C) (hρ1 : ρ < 1 / 2)
     (hκ0 : 0 ≤ κ) (hκ : κ < 1 / (2 * C)) {M : ℕ → ℕ}
     (hM : ∀ᶠ N in atTop, (M N : ℝ) ≤ C * (1 - 2 * ρ) ^ 2 * (N : ℝ) / Real.log (N : ℝ)) :
@@ -469,7 +461,7 @@ private theorem mprv_exponent_eventually_ge {C ρ κ : ℝ} (hC : 0 < C) (hρ1 :
       _ ≤ (1 - δ) ^ 2 := pow_le_pow_left₀ (Real.sqrt_nonneg _) (by linarith [hδ_def]) 2
   have hlog_big : ∀ᶠ N : ℕ in atTop,
       max 1 (max (C * s ^ 2) (C * s / δ)) ≤ Real.log (N : ℝ) :=
-    tendsto_log_natCast_atTop.eventually (eventually_ge_atTop _)
+    Cslib.ForMathlib.Real.tendsto_log_natCast_atTop.eventually (eventually_ge_atTop _)
   filter_upwards [eventually_ge_atTop 2, hM, hlog_big] with N hN2 hMN hlog
   have hlog_pos : 0 < Real.log (N : ℝ) := lt_of_lt_of_le zero_lt_one ((le_max_left _ _).trans hlog)
   have hlog_cs2 : C * s ^ 2 ≤ Real.log (N : ℝ) :=
@@ -535,7 +527,7 @@ private theorem mprv_recovery_tendsto_zero_aux {k : ℕ} (hk : 1 ≤ k) {C ρ : 
   have hκ_gt : (k : ℝ) < κ := by dsimp only [κ]; linarith
   have hκ_lt : κ < 1 / (2 * C') := by dsimp only [κ]; linarith
   refine squeeze_zero' (Eventually.of_forall hf0) ?_
-    (tendsto_exp_neg_mul_log_natCast (sub_pos.mpr hκ_gt))
+    (Cslib.ForMathlib.Real.tendsto_exp_neg_mul_log_natCast (sub_pos.mpr hκ_gt))
   filter_upwards [mprv_exponent_eventually_ge hC'0 hρ1 (by linarith) hκ_lt hM'] with
     N ⟨hN2, hMN, hsig, hexp⟩
   refine (hfb N hN2 hMN hsig).trans ?_

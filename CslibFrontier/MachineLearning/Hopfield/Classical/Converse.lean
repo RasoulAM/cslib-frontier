@@ -12,6 +12,7 @@ public import CslibFrontier.MachineLearning.Hopfield.Classical.Dynamics
 public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Hyperbolic
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogEstimates
 import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Foundations.Data.Finset.Expect.Bounds
 import CslibFrontier.Foundations.Data.Finset.Expect.Chebyshev
@@ -534,11 +535,8 @@ private theorem tendsto_converse_ub {C ε δ : ℝ} (hC : 0 < C) (hε : 0 < ε) 
         (8 / (ε ^ 2 * ((C / 2) * (N : ℝ) / Real.log (N : ℝ))) +
           2 * Real.exp (-2 * Real.log (N : ℝ))) +
         Real.exp (-(1 / 4 : ℝ) * (N : ℝ) ^ (2 * δ))) atTop (𝓝 0) := by
-  have hlog : Tendsto (fun N : ℕ => Real.log (N : ℝ)) atTop atTop :=
-    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
   have t1 : Tendsto (fun N : ℕ => Real.exp (-Real.log (N : ℝ))) atTop (𝓝 0) :=
-    (Real.tendsto_exp_atBot.comp (hlog.const_mul_atTop_of_neg (by norm_num : (-1 : ℝ) < 0))).congr
-      fun N => by simp
+    (Cslib.ForMathlib.Real.tendsto_exp_neg_mul_log_natCast one_pos).congr fun N => by simp
   have t2 : Tendsto (fun N : ℕ =>
       8 / (ε ^ 2 * ((C / 2) * (N : ℝ) / Real.log (N : ℝ)))) atTop (𝓝 0) := by
     have h0 : Tendsto (fun N : ℕ =>
@@ -553,8 +551,7 @@ private theorem tendsto_converse_ub {C ε δ : ℝ} (hC : 0 < C) (hε : 0 < ε) 
     field_simp [hε.ne', hC.ne', hNne, hlogne]
     ring
   have t3 : Tendsto (fun N : ℕ => 2 * Real.exp (-2 * Real.log (N : ℝ))) atTop (𝓝 0) := by
-    simpa using (Real.tendsto_exp_atBot.comp
-      (hlog.const_mul_atTop_of_neg (by norm_num : (-2 : ℝ) < 0))).const_mul 2
+    simpa using (Cslib.ForMathlib.Real.tendsto_exp_neg_mul_log_natCast two_pos).const_mul 2
   have t4 : Tendsto (fun N : ℕ => Real.exp (-(1 / 4 : ℝ) * (N : ℝ) ^ (2 * δ))) atTop (𝓝 0) :=
     Real.tendsto_exp_atBot.comp
       (((tendsto_rpow_atTop (by positivity : 0 < 2 * δ)).comp
@@ -573,13 +570,12 @@ private theorem converse_growth_eventually {C ε δ : ℝ} (hC : 0 < C) (hε0 : 
       Real.log (N : ℝ) / (N : ℝ) ^ (1 / 3 : ℝ) < min 1 (ε * ((1 - ε) * C) ^ 2 / 48) ∧
       Real.log (N : ℝ) / (N : ℝ) < C * ε / 8 := by
   have h1ε_pos : 0 < (1 - ε) * C := mul_pos (by linarith) hC
-  have hlog : Tendsto (fun N : ℕ => Real.log (N : ℝ)) atTop atTop :=
-    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
   have hN1 : ∀ᶠ N : ℕ in atTop, Real.log (N : ℝ) / (N : ℝ) < C * ε / 8 := by
     filter_upwards [(tendsto_log_div_rpow_natCast one_pos).eventually
       (gt_mem_nhds (by positivity : 0 < C * ε / 8))] with N hN
     simpa [Real.rpow_one] using hN
-  filter_upwards [eventually_ge_atTop 4, hM_lo, hlog.eventually (eventually_ge_atTop 1),
+  filter_upwards [eventually_ge_atTop 4, hM_lo,
+    Cslib.ForMathlib.Real.tendsto_log_natCast_atTop.eventually (eventually_ge_atTop 1),
     hM_hi.eventually (gt_mem_nhds (by positivity : (0 : ℝ) < ε ^ 2 / 4)),
     ((tendsto_rpow_atTop h1δ).comp tendsto_natCast_atTop_atTop).eventually (eventually_ge_atTop 4),
     ((tendsto_rpow_neg_atTop hδ0).comp tendsto_natCast_atTop_atTop).eventually
@@ -876,7 +872,7 @@ example :
   · refine squeeze_zero' (Eventually.of_forall fun _ => by positivity) ?_
       (show Tendsto (fun N : ℕ => (Real.log (N : ℝ))⁻¹ + (N : ℝ)⁻¹) atTop (𝓝 0) by
         simpa using (tendsto_inv_atTop_zero.comp
-          (Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop)).add
+          Cslib.ForMathlib.Real.tendsto_log_natCast_atTop).add
           (tendsto_inv_atTop_zero.comp tendsto_natCast_atTop_atTop))
     filter_upwards [eventually_ge_atTop 3] with N hN
     have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr (by omega)
