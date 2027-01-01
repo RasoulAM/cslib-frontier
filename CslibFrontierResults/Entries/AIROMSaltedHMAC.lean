@@ -28,12 +28,13 @@ register_result "airom-salted-hmac-prf" where
   scope := "Library-original formalization of adaptive PRF security for single-key salted nested \
     domain-separated HMAC HMAC_H(a, k, m) = H(a, true, k, Sum.inl (H(a, false, k, Sum.inr m))) \
     over a salted random oracle H : Salt x Bool x K x (Tag + M) -> Tag in the BF-ROM and AI-ROM, \
-    built on CslibFrontier.Crypto.Models.AIROM.Core. The domain bit Bool separates inner (false, \
-    ipad) and outer (true, opad) calls, and Tag + M separates outer tags from arbitrary finite \
-    messages M. Reusing BitFixingOracle.toPMF_bind_bind_extend, identicalUntilBad_latchHandler, \
-    identicalUntilBad_withLatch, runWith_withLatch_map_fst, bind_uniformOfFintype_map_true_le, \
-    toOuterMeasure_uniformOfFintype_mem_list_le, and \
-    toOuterMeasure_not_injective_uniformOfFintype_le yields the unconditional (P, T)-BF-ROM PRF \
+    built on CslibFrontier.Crypto.Models.AIROM.{Core,SaltedSlice,AdaptivePRF,Composition}. The \
+    domain bit Bool separates inner (false, ipad) and outer (true, opad) calls, and Tag + M \
+    separates outer tags from arbitrary finite messages M. Reusing \
+    BitFixingOracle.toPMF_bind_bind_extend, identicalUntilBad_latchHandler, \
+    bind_uniformOfFintype_map_true_le, toOuterMeasure_uniformOfFintype_mem_list_le, \
+    AdaptivePRF.{compilePrfLoop_spec, uniformOracle_sum_split}, and \
+    Composition.advantage_compose_twoUniversal_le yields the unconditional (P, T)-BF-ROM PRF \
     bound P / (|Salt| * |K|) + ((q + 1) * T) / |K| + q.choose 2 / |Tag| for all P, q, T : Nat \
     (including P = 0, q = 0, T = 0). Lifting through Core yields concrete (S, T)-AI-ROM bounds \
     (including the balanced square-root regime) \

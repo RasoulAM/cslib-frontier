@@ -10,9 +10,8 @@ module
 public import CslibFrontier.Crypto.Models.AIROM.SaltedHMAC.Defs
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Mixture
-import CslibFrontier.Crypto.Models.AIROM.SaltedHMAC.Composition
+import CslibFrontier.Crypto.Models.AIROM.Composition
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
-import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogTwoPow
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Probability.PMF.UniformBound
@@ -69,57 +68,23 @@ private theorem eval_realLoop_extend_eq_pure (a : Salt) (k : K)
       ProbComp.eval ((saltedHmacRealLoop a k B r st).run fun x => pure (H x)) =
         ProbComp.eval ((hmacLoop a (fun m => pure (f (Sum.inr (f (Sum.inl m))))) B r st).run
           fun x => pure (H x))
-  | 0, _ => by rw [saltedHmacRealLoop, hmacLoop, hmacLoop]
+  | 0, _ => by
+    rw [saltedHmacRealLoop, hmacLoop, hmacLoop, AdaptivePRF.saltedPrfLoop,
+      AdaptivePRF.saltedPrfLoop]
   | r' + 1, st => by
     have hf := (hmacEmb_injective (M := M) (Tag := Tag) a k).extend_apply f H₀
     simp only [Sum.forall, hmacEmb] at hf
     dsimp only
-    rw [saltedHmacRealLoop, hmacLoop, hmacLoop]
+    rw [saltedHmacRealLoop, hmacLoop, hmacLoop, AdaptivePRF.saltedPrfLoop,
+      AdaptivePRF.saltedPrfLoop]
     simp only [run_bind, ProbComp.eval_bind]
     refine congrArg (PMF.bind _) (funext fun resp => ?_)
     cases resp with
     | inr _ => rfl
     | inl p =>
-      simpa [saltedHmacRealLoop, run_bind, run_query, run_pure, hf.1, hf.2] using
+      simpa [saltedHmacRealLoop, saltedHmacEvalM, hmacLoop, run_bind, run_query, run_pure,
+        hf.1, hf.2] using
         eval_realLoop_extend_eq_pure a k H₀ f B r' (some (p.2, f (Sum.inr (f (Sum.inl p.1)))))
-
-private noncomputable def compileLoop (H₀ : Salt × Bool × K × (Tag ⊕ M) → Tag) (a : Salt)
-    (B : Salt × Option (State × Tag) →
-      ProbOracleComp (fun _ : Salt × Bool × K × (Tag ⊕ M) => Tag) ((M × State) ⊕ Bool)) :
-    ℕ → Option (State × Tag) → ProbOracleComp (fun _ : M => Tag) Bool
-  | r, st => do
-    match ← ProbOracleComp.sample ((B (a, st)).run fun x => pure (H₀ x)) with
-    | Sum.inr b => return b
-    | Sum.inl (m, st') =>
-      match r with
-      | 0 => return false
-      | r' + 1 =>
-        let t ← ProbOracleComp.query m
-        compileLoop H₀ a B r' (some (st', t))
-
-private theorem compileLoop_spec (H₀ : Salt × Bool × K × (Tag ⊕ M) → Tag) (a : Salt)
-    (B : Salt × Option (State × Tag) →
-      ProbOracleComp (fun _ : Salt × Bool × K × (Tag ⊕ M) => Tag) ((M × State) ⊕ Bool)) :
-    ∀ (r : ℕ) (st : Option (State × Tag)),
-      (compileLoop H₀ a B r st).IsQueryBounded r ∧
-      ∀ g : M → Tag,
-        ProbComp.eval ((hmacLoop a (fun m => pure (g m)) B r st).run fun x => pure (H₀ x)) =
-          ProbComp.eval ((compileLoop H₀ a B r st).run fun m => pure (g m))
-  | r, st => by
-    unfold hmacLoop compileLoop
-    refine ⟨((IsQueryBounded.sample _).bind (m := r) fun resp => ?_).mono (by simp), fun g => ?_⟩
-    · match resp, r with
-      | .inr b, _ => exact .pure b _
-      | .inl _, 0 => exact .pure false 0
-      | .inl p, r' + 1 =>
-        exact ((IsQueryBounded.query p.1).bind (m := r') fun t =>
-          (compileLoop_spec H₀ a B r' (some (p.2, t))).1).mono (Nat.add_comm 1 r').le
-    · simp only [run_bind, run_sample, ProbComp.eval_bind]
-      refine congrArg (PMF.bind _) (funext fun resp => ?_)
-      match resp, r with
-      | .inr _, _ => rfl
-      | .inl _, 0 => rfl
-      | .inl p, r' + 1 => simpa using (compileLoop_spec H₀ a B r' (some (p.2, g p.1))).2 g
 
 private theorem adv_hmac_extend_pw_le [DecidableEq Salt] [DecidableEq K]
     (a : Salt) (k : K) (H₀ : Salt × Bool × K × (Tag ⊕ M) → Tag) (f : M ⊕ Tag → Tag)
@@ -224,18 +189,6 @@ private theorem avg_decouple_salt_le {P q T : ℕ}
     exact mul_le_mul_of_nonneg_left (avg_adv_hmac_extend_le a p.1 p.2 hB) zero_le).trans_eq
     (by rw [← Finset.sum_mul, (tsum_fintype μ).symm.trans μ.tsum_coe, one_mul])
 
-private theorem uniformOracle_sum_split [Fintype M] [DecidableEq M]
-    [Fintype Tag] [Nonempty Tag] [DecidableEq Tag] {ε : Type}
-    (g : (M ⊕ Tag → Tag) → PMF ε) :
-    (uniformOracle (M ⊕ Tag) Tag).bind g =
-      (uniformOracle M Tag).bind fun fIn =>
-        (uniformOracle Tag Tag).bind fun fOut => g (Sum.elim fIn fOut) := by
-  rw [uniformOracle, ← Probability.PMF.uniformOfFintype_map_equiv
-    (Equiv.sumArrowEquivProdArrow M Tag Tag).symm, PMF.bind_map,
-    ← Probability.PMF.uniformOfFintype_prod, PMF.bind_bind]
-  simp only [PMF.bind_map, Function.comp_def]
-  rfl
-
 /-- **BF-ROM Salted Nested HMAC PRF Bound.** Holds unconditionally for all `P, q, T : Nat`
 (including `P = 0`, `q = 0`, and `T = 0`). -/
 public theorem bfrom_saltedHmacPRF_le
@@ -261,8 +214,9 @@ public theorem bfrom_saltedHmacPRF_le
   · rw [show bfromGame O (saltedHmacRealExp q) B = (PMF.uniformOfFintype Salt).bind fun a =>
         (PMF.uniformOfFintype K).bind fun k => O.toPMF.bind fun H =>
           ProbComp.eval ((saltedHmacRealLoop a k B q none).run fun x => pure (H x)) by
-      simp only [saltedHmacRealExp, bfromGame, evalAgainstOracle, run_bind, run_sample,
-        ProbComp.eval_bind, ProbComp.eval_uniform]
+      simp only [saltedHmacRealExp, AdaptivePRF.saltedPrfRealExperiment, saltedHmacRealLoop,
+        hmacLoop, bfromGame, evalAgainstOracle, run_bind, run_sample, ProbComp.eval_bind,
+        ProbComp.eval_uniform]
       exact (PMF.bind_comm ..).trans (congrArg (PMF.bind _) (funext fun _ => PMF.bind_comm ..))]
     refine (NNReal.coe_le_coe.mpr ((Game.advantage_bind_uniformOfFintype_le_avg _ _).trans
       (div_le_div_of_nonneg_right (Finset.sum_le_sum fun a _ =>
@@ -277,15 +231,18 @@ public theorem bfrom_saltedHmacPRF_le
   · rw [show bfromGame O (saltedHmacRandExp q) B = (PMF.uniformOfFintype Salt).bind fun a =>
         O.toPMF.bind fun H₀ => (uniformOracle M Tag).bind fun rf =>
           ProbComp.eval ((saltedHmacRandLoop a rf B q none).run fun x => pure (H₀ x)) by
-      simp only [saltedHmacRandExp, bfromGame, evalAgainstOracle, uniformOracle, run_bind,
-        run_sample, ProbComp.eval_bind, ProbComp.eval_uniform]
+      simp only [saltedHmacRandExp, AdaptivePRF.saltedPrfRandExperiment, saltedHmacRandLoop,
+        hmacLoop, bfromGame, evalAgainstOracle, uniformOracle, run_bind, run_sample,
+        ProbComp.eval_bind, ProbComp.eval_uniform]
       exact PMF.bind_comm ..]
     refine Game.advantage_bind_le (PMF.uniformOfFintype Salt) _ _ fun a =>
       Game.advantage_bind_le O.toPMF _ _ fun H₀ => ?_
-    rw [uniformOracle_sum_split]
-    have hspec := compileLoop_spec H₀ a B q none
-    simp_rw [Sum.elim_inl, Sum.elim_inr, saltedHmacRandLoop, hspec.2]
-    exact advantage_compose_uniform_le _ hspec.1
+    rw [AdaptivePRF.uniformOracle_sum_split]
+    have hspec := AdaptivePRF.compilePrfLoop_spec H₀ a B q none
+    simp_rw [Sum.elim_inl, Sum.elim_inr, saltedHmacRandLoop, hmacLoop, hspec.2]
+    simpa only [id_eq] using
+      advantage_compose_twoUniversal_le (uniformOracle M Tag) id
+        isTwoUniversal_uniformOracle_id _ hspec.1
 
 end BFROM
 
@@ -343,43 +300,6 @@ public theorem airom_saltedHmacPRF_le_sqrt {S q T : ℕ}
 
 end AIROM
 
-private theorem prf_asymp_step {S q T Scard Kcard Tcard n : ℕ} {adv : ℝ}
-    (hS_pos : 0 < Scard) (hK : 2 ^ n ≤ Kcard) (hT : 2 ^ n ≤ Tcard)
-    (hsqrt : adv ≤ (1 + 2 * Real.log 2) *
-        Real.sqrt (((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + 2 * q : ℕ) : ℝ) /
-          ((Scard : ℝ) * (Kcard : ℝ))) +
-      1 / ((Scard : ℝ) * (Kcard : ℝ)) + (((q + 1) * T : ℕ) : ℝ) / (Kcard : ℝ) +
-      (q.choose 2 : ℝ) / (Tcard : ℝ) + (2 : ℝ) ^ (-((n + 1 : ℕ) : ℝ))) :
-    adv ≤ 3 * Real.sqrt (((S : ℝ) / ((Scard : ℝ) * (Kcard : ℝ)) +
-        ((n + 1 : ℕ) : ℝ) / (2 : ℝ) ^ n) * (((q + 1) * T + 2 * q : ℕ) : ℝ)) +
-      ((1 + (q + 1) * T + q * q : ℕ) : ℝ) / (2 : ℝ) ^ n + ((2 : ℝ) ^ (n + 1))⁻¹ := by
-  have hSK_ge : (2 : ℝ) ^ n ≤ (Scard : ℝ) * (Kcard : ℝ) := by
-    exact_mod_cast hK.trans (Nat.le_mul_of_pos_left _ hS_pos)
-  have hrad : ((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + 2 * q : ℕ) : ℝ) /
-      ((Scard : ℝ) * (Kcard : ℝ)) ≤
-      ((S : ℝ) / ((Scard : ℝ) * (Kcard : ℝ)) + ((n + 1 : ℕ) : ℝ) / (2 : ℝ) ^ n) *
-        (((q + 1) * T + 2 * q : ℕ) : ℝ) := by
-    rw [add_mul, add_div, mul_div_right_comm, mul_div_right_comm, ← add_mul]
-    gcongr
-  have hlog : 1 + 2 * Real.log 2 ≤ 3 := by linarith [Real.log_two_lt_one]
-  have ht_sqrt := mul_le_mul hlog (Real.sqrt_le_sqrt hrad) (Real.sqrt_nonneg _) (by norm_num)
-  have ht1 : 1 / ((Scard : ℝ) * (Kcard : ℝ)) ≤ 1 / (2 : ℝ) ^ n := by gcongr
-  have ht2 : (((q + 1) * T : ℕ) : ℝ) / (Kcard : ℝ) ≤ (((q + 1) * T : ℕ) : ℝ) / (2 : ℝ) ^ n := by
-    gcongr
-    exact_mod_cast hK
-  have hch : q.choose 2 ≤ q * q := by
-    rw [Nat.choose_two_right]
-    exact (Nat.div_le_self _ _).trans (Nat.mul_le_mul_left _ (Nat.sub_le _ 1))
-  have ht3 : (q.choose 2 : ℝ) / (Tcard : ℝ) ≤ ((q * q : ℕ) : ℝ) / (2 : ℝ) ^ n :=
-    (div_le_div_of_nonneg_right (by exact_mod_cast hch) (by positivity)).trans
-      (div_le_div_of_nonneg_left (by positivity) (by positivity) (by exact_mod_cast hT))
-  rw [Real.rpow_neg zero_le_two, Real.rpow_natCast] at hsqrt
-  linarith [show 1 / (2 : ℝ) ^ n + (((q + 1) * T : ℕ) : ℝ) / (2 : ℝ) ^ n +
-      ((q * q : ℕ) : ℝ) / (2 : ℝ) ^ n =
-      ((1 + (q + 1) * T + q * q : ℕ) : ℝ) / (2 : ℝ) ^ n by
-    push_cast
-    ring]
-
 /-- **Asymptotic `AI-ROM` Salted Nested HMAC PRF Security.** Accepts canonical `n`-bit parameters
 `Salt n = K n = Tag n = BitString n` with `S n <= 2 ^ n`. -/
 public theorem negligible_airom_saltedHmacPRF
@@ -411,7 +331,7 @@ public theorem negligible_airom_saltedHmacPRF
           ((n + 1 : ℕ) : ℝ) / (2 : ℝ) ^ n) * (poly1 n : ℝ)) +
         (poly2 n : ℝ) / (2 : ℝ) ^ n + ((2 : ℝ) ^ (n + 1))⁻¹ := by
     filter_upwards [hK, hTag] with n hKn hTn
-    exact prf_asymp_step Fintype.card_pos hKn hTn
+    exact AdaptivePRF.airom_prf_asymp_step Fintype.card_pos hKn hTn
       (airom_saltedHmacPRF_le_sqrt (q := q n) (A n) (hA n)
         (slack := ((n + 1 : ℕ) : ℝ)) (by positivity))
   have hSK' : Negligible (fun n => (S n : ℝ≥0) /
