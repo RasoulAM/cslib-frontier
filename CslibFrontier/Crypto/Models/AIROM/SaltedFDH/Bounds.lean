@@ -58,7 +58,9 @@ variable {PK Salt M X State : Type}
   [Fintype PK] [Nonempty PK] [Fintype Salt] [Nonempty Salt] [DecidableEq Salt]
   [Fintype M] [DecidableEq M] [Fintype X] [Nonempty X] [DecidableEq X]
 
-private theorem exp_log_two_le_two {S T_exp P : ℕ} {slack : ℝ} (hslack : 0 < slack)
+/-- Helper for `*_le_two_of_*`: under `0 < slack`, `0 < T_exp`, and `(S + slack) * T_exp <= P`,
+`1 <= P` and `exp (log 2 * (S + slack) * T_exp / P) <= 2`. -/
+public theorem exp_log_two_le_two {S T_exp P : ℕ} {slack : ℝ} (hslack : 0 < slack)
     (hT : 0 < T_exp) (hregime : ((S : ℝ) + slack) * (T_exp : ℝ) ≤ (P : ℝ)) :
     1 ≤ P ∧ Real.exp (Real.log 2 * ((S : ℝ) + slack) * (T_exp : ℝ) / (P : ℝ)) ≤ 2 := by
   have hT_pos : (0 : ℝ) < (T_exp : ℝ) := by exact_mod_cast hT
@@ -165,7 +167,9 @@ end ConcreteAIROM
 
 section Asymptotic
 
-private theorem negligible_of_airom_fdh_bound {Salt X : ℕ → Type}
+/-- Generic asymptotic `Negligible` lift for salted `AI-ROM` bounds of the form
+`2 * ((S + n + 1) * polyQ / |Salt| + 1 / |X| + polyQ * eps_inv) + 2 ^ (-(n + 1))`. -/
+public theorem negligible_of_airom_fdh_bound {Salt X : ℕ → Type}
     [∀ n, Fintype (Salt n)] [∀ n, Fintype (X n)]
     {S polyQ : ℕ → ℕ} {eps_inv : ℕ → ℝ≥0} {g : ℕ → Game}
     (hpolyQ : PolynomiallyBounded polyQ)

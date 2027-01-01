@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
+public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Coupling
 import CslibFrontier.Probability.PMF.Support
@@ -38,6 +40,8 @@ bounded cache for every query still to come. Private samples use none.
   types.
 * `Cslib.ProbOracleComp.snd_eq_of_mem_support_runWith_zero`: a `0`-query program leaves the
   initial oracle state unchanged on every support element of `runWith`.
+* `Cslib.ProbOracleComp.eval_run_eq_of_isQueryBounded_zero`: evaluating a `0`-query program
+  against any two deterministic oracles yields the same output distribution.
 * `Cslib.ProbOracleComp.runWith_map_state_of_budget_invariant`: budget- and query-predicate-indexed
   state bisimulation for `runWith` on a query-bounded program.
 -/
@@ -184,5 +188,24 @@ theorem snd_eq_of_mem_support_runWith_zero {State : Type}
   (ProbOracleComp.IsQueryBounded.run_interpret_invariant oracle (fun r s' => r = 0 ∧ s' = s)
     (fun _ _ ⟨hr, _⟩ => nomatch hr) (fun _ _ _ ⟨hr, _⟩ => nomatch hr)
     h ⟨rfl, rfl⟩ res.1 res.2 (runWith_eq_run_interpret oracle program s ▸ hm)).2
+
+/-- Evaluating a `0`-query program against any two deterministic oracles yields the same output
+distribution. -/
+theorem eval_run_eq_of_isQueryBounded_zero {p : ProbOracleComp spec α} (hp : p.IsQueryBounded 0)
+    (H₁ H₂ : ∀ q, spec q) :
+    ProbComp.eval (p.run fun q => pure (H₁ q)) = ProbComp.eval (p.run fun q => pure (H₂ q)) := by
+  have h := congrArg (PMF.map Prod.fst) <| runWith_of_isQueryBounded_zero
+    (fun q (_ : Unit) => PMF.pure (H₁ q, ())) (fun q (_ : Unit) => PMF.pure (H₂ q, ())) hp ()
+  have hlift (H : ∀ q, spec q) :
+      (runWith (fun q (_ : Unit) => PMF.pure (H q, ())) p ()).map Prod.fst =
+        ProbComp.eval (p.run fun q => pure (H q)) := by
+    have h1 : (fun q (_ : Unit) => PMF.pure (H q, ())) =
+        (fun q (state : Unit) => (PMF.pure (H q)).map (·, state)) := by
+      funext q ⟨⟩
+      simp [PMF.pure_map]
+    rw [h1, runWith_readOnly (fun q (_ : Unit) => PMF.pure (H q)), PMF.map_comp]
+    simp only [Function.comp_def, OracleComp.evalWith_eq_interpret, interpret_pure_eq_eval_run]
+    exact PMF.map_id _
+  rwa [hlift H₁, hlift H₂] at h
 
 end Cslib.ProbOracleComp

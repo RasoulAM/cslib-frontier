@@ -50,24 +50,6 @@ private abbrev FdhAdv (PK Salt M X State : Type) :=
   SaltedFdhChallenge PK Salt X State →
     ProbOracleComp (fun _ : Salt × M => X) (SaltedFdhQuery M Salt X State)
 
-private def plantSlice [DecidableEq Salt] (a : Salt) (H0 : Salt × M → X) (h : M → X) :
-    Salt × M → X :=
-  fun p => if p.1 = a then h p.2 else H0 p
-
-private theorem extend_eq_plantSlice [DecidableEq Salt] (a : Salt) (H0 : Salt × M → X)
-    (h : M → X) :
-    Function.extend (fun m : M => (a, m)) h H0 = plantSlice a H0 h := by
-  funext ⟨a', m'⟩
-  by_cases ha : a' = a
-  · subst ha
-    have hinj : Function.Injective (fun m : M => (a', m)) := fun _ _ hm => by simpa using hm
-    simp [plantSlice, hinj.extend_apply]
-  · have hnot : ¬ ∃ m : M, (a, m) = (a', m') := by
-      rintro ⟨_, hm⟩
-      cases hm
-      exact ha rfl
-    simp [plantSlice, ha, Function.extend_apply' _ _ _ hnot]
-
 private structure FullState (M : Type) where
   seen : List M
   roList : List M
