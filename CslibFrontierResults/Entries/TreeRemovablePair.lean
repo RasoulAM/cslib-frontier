@@ -23,4 +23,4 @@ register_result "tree-removable-pair" where
     against the induction step on p. 173."
   scope := "Ordered distinct triples on rational symmetric tables satisfying triangle and \
     four-point inequalities. No separation or zero diagonal required. The residual triangle \
-    bound for all outside pairs is additional. Recursive reconstruction remains open."
+    bound for all outside pairs is additional."

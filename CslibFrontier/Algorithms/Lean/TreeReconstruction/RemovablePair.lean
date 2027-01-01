@@ -23,7 +23,7 @@ and the ordered four-point inequalities suffice, even when limbs vanish.
 The final bound is a table-only strengthening for reconstruction. It permits
 shortening the retained limb by the computed amount without breaking a triangle
 between two other labels. We make no assumption about the first edge of a tree
-realizing the smaller table. Constructing that tree remains open.
+realizing the smaller table. See `Reconstruct` for the construction.
 -/
 
 public section
@@ -43,7 +43,7 @@ structure Triple (α : Type*) where
   deriving DecidableEq
 
 /-- Only distinct labels in the current subproblem are candidates. -/
-def Triple.Valid (t : Triple α) (s : List α) : Prop :=
+@[expose] def Triple.Valid (t : Triple α) (s : List α) : Prop :=
   t.i ∈ s ∧ t.j ∈ s ∧ t.k ∈ s ∧ t.i ≠ t.j ∧ t.i ≠ t.k ∧ t.j ≠ t.k
 
 /-- Twice the length contributed by the third label in a three-leaf realization. -/
@@ -117,7 +117,7 @@ private theorem cross (hd : FourPoint d s) (ht : t.Valid s)
 The removed row is recovered from the retained row by a constant shift away
 from the pair, and shortening the retained limb preserves the lower triangle
 bound for every two outside labels. This is the numerical step of Lemma 4.3.6,
-not yet the construction of a realizing tree. -/
+used by the recursive reconstruction. -/
 theorem removablePair (hd : FourPoint d s) (ht : t.Valid s)
     (hm : ∀ u : Triple α, u.Valid s → score d u ≤ score d t) :
     let x := limb d t.i t.j t.k

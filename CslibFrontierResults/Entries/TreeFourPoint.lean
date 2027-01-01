@@ -23,4 +23,4 @@ register_result "tree-four-point-necessity" where
     against the draft, pp. 171–173, including its allowance for zero lengths."
   scope := "Arbitrary ordered points of a finite metric tree, including interior points \
     and repetitions. Permuting the inequality excludes a unique maximum. Edges have \
-    strictly positive real length. Zero-edge contraction and reconstruction remain open."
+    strictly positive real length. Zero-edge contraction remains open."

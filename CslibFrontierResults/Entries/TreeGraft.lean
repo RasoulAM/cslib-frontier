@@ -17,4 +17,4 @@ register_result "tree-graft" where
   theorems := [Cslib.Algorithms.Lean.TreeReconstruction.WeightedTree.graft_spec]
   scope := "Rooted binary trees with distinct leaf labels and nonnegative rational lengths. \
     Inspired by Maclagan–Sturmfels (2014 draft), Lemma 4.3.6, p. 173. The old leaf already \
-    marks the attachment point. No edge subdivision or recursive reconstruction is claimed."
+    marks the attachment point. The graft does not subdivide an edge."

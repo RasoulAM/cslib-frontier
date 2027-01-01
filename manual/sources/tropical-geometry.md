@@ -33,7 +33,13 @@ An additional bound for every pair of remaining outside labels avoids identifyin
 The retained leaf already marks the intended attachment point, so the algorithm replaces it with two leaves on nonnegative rational limbs.
 Each old edge separates the new leaf from exactly the same labels as the retained leaf.
 The path length update adds the contributions of the two new edges, including when either length is zero.
-Zero-edge contraction and the full converse remain open.
+
+[Reconstruct.lean](../../CslibFrontier/Algorithms/Lean/TreeReconstruction/Reconstruct.lean) implements the constructive direction of Lemma 4.3.6 on p. 173 (PDF 179) for rational distances.
+The input is a nonempty list of distinct labels with a symmetric, zero-diagonal table satisfying the triangle and four-point inequalities.
+Unlike the proof on p. 173, the algorithm shortens the retained limb before the recursive call.
+The bound for all outside pairs preserves triangles, including when two labels coincide in the reduced table.
+Grafting restores every entry and yields exactly the input labels in a rooted binary tree with nonnegative rational lengths.
+Recognition of invalid tables, zero-edge contraction and uniqueness are outside this theorem.
 
 [Assignment/Valuation.lean](../../CslibFrontier/Algorithms/Lean/Assignment/Valuation.lean) combines the Hungarian certificate for §1.2 with integral transport exchange and the §4.4 characterization.
 For a complete integer matrix it evaluates maximal minors and proves the resulting costs satisfy the tropical Plücker relations.

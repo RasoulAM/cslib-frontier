@@ -18,8 +18,8 @@ import Mathlib.Tactic.Abel
 An independent construction for the converse direction of [MaclaganSturmfels2014],
 Lemma 4.3.6, p. 173. Instead of subdividing an existing edge, we expect the
 recursive call to have already moved the retained leaf to the attachment point.
-The two new edges may have length zero. Constructing the reduced table and
-proving the full converse remain open.
+The two new edges may have length zero. The recursive construction appears in
+`Reconstruct`.
 -/
 
 public section
@@ -39,7 +39,7 @@ namespace WeightedTree
 variable {α : Type*}
 
 /-- Leaf labels in traversal order, retaining multiplicities. -/
-def leaves : WeightedTree α → List α
+@[expose] def leaves : WeightedTree α → List α
   | leaf a => [a]
   | fork _ l _ r => l.leaves ++ r.leaves
 
@@ -47,12 +47,12 @@ variable [DecidableEq α]
 
 /-- An edge of length `w` above the leaves `s` contributes exactly when it separates
 the endpoints. -/
-def crossing (w : ℚ≥0) (s : List α) (a b : α) : ℚ :=
+@[expose] def crossing (w : ℚ≥0) (s : List α) (a b : α) : ℚ :=
   if decide (a ∈ s) = decide (b ∈ s) then 0 else w
 
 /-- Sum the lengths of edges separating `a` from `b`. For distinct leaf labels these
 are exactly the edges of their unique path. Absent labels are placed at the root. -/
-def pathLength : WeightedTree α → α → α → ℚ
+@[expose] def pathLength : WeightedTree α → α → α → ℚ
   | leaf _, _, _ => 0
   | fork x l y r, a, b =>
     l.pathLength a b + r.pathLength a b + crossing x l.leaves a b + crossing y r.leaves a b
