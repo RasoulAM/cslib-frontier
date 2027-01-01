@@ -2,7 +2,7 @@
 
 Pat Morin, *Open Data Structures*. These descriptions paraphrase the [Open Data Structures project](https://opendatastructures.org/) under [CC BY 2.5 Canada](https://creativecommons.org/licenses/by/2.5/ca/). Each row links to the full prompt, including its subparts. Library snapshot, dispositions and the companion algorithm and theorem tables appear in the [main audit](morin-2019.md). **Missing** means that the requested endpoint was not located. **Not reusable** marks a worked trace, a language-specific drill or an empirical question. **Source issue** flags a problem with the printed specification.
 
-The 170 row identifiers follow the Java edition. The pseudocode edition omits Java 2.1 and 11.9, shifting the subsequent exercise numbers in those chapters down by one. Pseudocode 2.6 is a placeholder, and 11.13 omits the request to handle signed inputs. Several other exercises vary the language or library named in the instructions. The commented-out floating-point sorting exercise has no printed number. [Published Java edition](https://opendatastructures.org/ods-java.pdf) · [Published pseudocode edition](https://opendatastructures.org/ods-python.pdf)
+The row identifiers follow the Java edition. The pseudocode edition omits Java 2.1 and 11.9, shifting the subsequent exercise numbers in those chapters down by one. Pseudocode 2.6 is a placeholder, and 11.13 omits the request to handle signed inputs. Several other exercises vary the language or library named in the instructions. The commented-out floating-point sorting exercise has no printed number. [Published Java edition](https://opendatastructures.org/ods-java.pdf) · [Published pseudocode edition](https://opendatastructures.org/ods-python.pdf)
 
 ## Chapter 1. Introduction
 
