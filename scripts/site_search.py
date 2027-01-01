@@ -119,6 +119,38 @@ def parse_class_inclusions(docs: Path) -> dict[str, object]:
     return {"classes": classes, "theorems": theorems}
 
 
+def guide_content_keywords(markup: str) -> str:
+    """Extract visible section and result-link labels from a rendered Guide page."""
+    main = re.search(r"<main\b[^>]*>(.*?)</main>", markup, re.IGNORECASE | re.DOTALL)
+    if main is None:
+        return ""
+    body = main.group(1)
+    labels = [
+        clean_html_text(raw).replace("🔗", " ")
+        for raw in re.findall(r"<h2\b[^>]*>(.*?)</h2>", body, re.IGNORECASE | re.DOTALL)
+    ]
+    labels += [
+        clean_html_text(raw_label)
+        for _quote, _href, raw_label in re.findall(
+            r"""<a\b[^>]*\bhref\s*=\s*(["'])([^"']*viz/results\.html\#r=[^"']*)\1[^>]*>
+                (.*?)
+                </a>""",
+            body,
+            re.IGNORECASE | re.DOTALL | re.VERBOSE,
+        )
+    ]
+    seen: set[str] = set()
+    keywords: list[str] = []
+    for label in labels:
+        clean = " ".join(label.split())
+        clean = re.sub(r"^\d+(?:\.\d+)*\.?(?:\s+|$)", "", clean).strip()
+        folded = clean.casefold()
+        if clean and folded not in seen:
+            seen.add(folded)
+            keywords.append(clean)
+    return " ".join(keywords)
+
+
 def discover_guide_entries(docs: Path) -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
     """Return `(top_chapters, search_items)` discovered from `docs/guide/`."""
     guide_dir = docs / "guide"
@@ -155,12 +187,14 @@ def discover_guide_entries(docs: Path) -> tuple[list[tuple[str, str]], list[dict
         subtitle = "Checked Lean guide" if depth <= 0 else (
             "Guide chapter" if depth == 1 else f"Guide · {parts[1].replace('-', ' ')}"
         )
+        path_keywords = " ".join(p.replace("-", " ") for p in parts[1:-1])
+        content_keywords = guide_content_keywords(html_page.read_text(encoding="utf-8"))
         search_items.append({
             "title": clean_title or title,
             "kind": "Guide",
             "subtitle": subtitle,
             "url": url,
-            "keywords": " ".join(p.replace("-", " ") for p in parts[1:-1]),
+            "keywords": f"{path_keywords} {content_keywords}".strip(),
         })
     return chapters, search_items
 

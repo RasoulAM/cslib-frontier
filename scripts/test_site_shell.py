@@ -24,6 +24,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_docs
+import site_search
 import site_shell
 import site_workflows
 
@@ -51,6 +52,19 @@ class SiteShellTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    def test_guide_content_keywords_uses_visible_main_labels(self):
+        markup = (
+            '<header><h2>Outside the article</h2></header><main>'
+            '<h2>13.1 When is distance shortest?<a class="permalink">🔗</a></h2>'
+            '<a href="../viz/results.html#r=distance">'
+            '<span>Shortest distance record</span></a>'
+            '<h3>Implementation detail</h3></main>'
+        )
+        self.assertEqual(
+            site_search.guide_content_keywords(markup),
+            "When is distance shortest? Shortest distance record",
+        )
 
     def test_viewport_meta_keeps_user_zoom_available(self):
         blocked = (
@@ -275,6 +289,7 @@ class SiteShellTests(unittest.TestCase):
             '<!DOCTYPE html><html><head><base href="./../"/>'
             "<title>SQL Query Semantics — A Guide to cslib-frontier</title></head><body>"
             '<header><h1>guide</h1></header><main id="sql-query-semantics">'
+            '<h2>13.1 When is distance shortest?<a class="permalink">🔗</a></h2>'
             '<a href="SQL-Query-Semantics/Evaluation/">Eval</a>'
             "</main></body></html>",
         )
@@ -662,6 +677,10 @@ class SiteShellTests(unittest.TestCase):
         # No duplicate page entry for viz/standards.html
         self.assertNotIn("Cryptographic Standards Explorer", by_title)
         self.assertEqual(by_title["SQL Query Semantics"]["kind"], "Guide")
+        guide_keywords = by_title["SQL Query Semantics"]["keywords"]
+        self.assertIn("When is distance shortest?", guide_keywords)
+        self.assertNotIn("13.1", guide_keywords)
+        self.assertNotIn("🔗", guide_keywords)
         self.assertEqual(by_title["NP"]["kind"], "Class")
         self.assertEqual(
             by_title["P ⊆ NP"]["url"],
