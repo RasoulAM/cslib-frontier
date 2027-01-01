@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Algorithms.Lean.Submodular.DoubleGreedy
 public import CslibFrontier.Algorithms.ThreeSum.RealToInt.ConvToInt
 public import CslibFrontier.Algorithms.ThreeSum.RealToInt.ListingToDecision
+public import CslibFrontier.Algorithms.ThreeSum.RealToInt.PeelingTrace
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -66,6 +67,14 @@ flagship theorems in `ConvToInt`, `ModeledReduction`, `LinearHash`, `ListingToDe
   * Drop `hA : #A ≤ n`: `listing_to_decision_drop_card_A` (`n = 1`, `T = 1`, `A = {0,1,2,3,4}`).
   * Drop `hB : #B ≤ n`: `listing_to_decision_drop_card_B` (`n = 1`, `T = 1`, `B = {0,1,2,3,4}`).
   * Drop `hC : #C ≤ n`: `listing_to_decision_drop_card_C` (`n = 1`, `T = 1`, `C = {0,1,2,3,4}`).
+* `Cslib.Algorithms.ThreeSum.RealToInt.peelingTrace_iff_hasSymmRealConv` and
+  `Cslib.Algorithms.ThreeSum.RealToInt.peelingTrace_oracleQueries_bounds`:
+  * Parametric `n ≥ 5` sparse-terminal positive regression witness with `#(activeDom n a) = n - 2`:
+    `peelingTrace_sparse_terminal_positive_witness`.
+  * Parametric `n ≥ 5` sparse-terminal negative regression witness with `#(activeDom n a) = n - 2`:
+    `peelingTrace_sparse_terminal_negative_witness`.
+  * Drop `hintOracle` completeness on the `n = 5, K = 10` sparse-terminal witness:
+    `peelingTrace_iff_drop_hintOracle_complete`.
 * `Cslib.Algorithms.Lean.Submodular`:
   * `div_three_le_doubleGreedyDet`: drop `hOPT : OPT ⊆ xs.toFinset`
     (`doubleGreedyDet_drop_opt_subset`).
@@ -925,7 +934,213 @@ theorem listing_to_decision_drop_card_C :
 
 end ListingToDecision
 
-/-! ### 4. Double Greedy (`DoubleGreedy.lean`) -/
+/-! ### 4. Multi-Round Peeling Trace (`PeelingTrace.lean`) -/
+
+section PeelingTrace
+
+open Cslib.Algorithms.ThreeSum Cslib.Algorithms.ThreeSum.RealToInt
+
+private lemma sparseFamily_activeDom_valid {n : ℕ} (hn : 5 ≤ n) (v1 v2 : ℝ) :
+    let a : ℤ → Option ℝ := fun i =>
+      if i = -2 then some v1 else if i = 1 then some v2
+      else if 5 ≤ i ∧ i ≤ n then some 5 else none
+    activeDom n a = {-2, 1} ∪ Finset.Icc (5 : ℤ) n ∧
+    #(activeDom n a) = n - 2 ∧
+    #(validConvTriples n a) = 3 := by
+  intro a
+  have hact : activeDom n a = {-2, 1} ∪ Finset.Icc (5 : ℤ) n := by
+    ext i
+    simp only [activeDom, idxDom, mem_filter, mem_Icc, mem_union, mem_insert, mem_singleton]
+    dsimp only [a]
+    split_ifs <;> simp only [Option.isSome_some, Option.isSome_none, Bool.false_eq_true,
+      and_false, and_true, false_iff] <;> omega
+  have hcardA : #(activeDom n a) = n - 2 := by
+    rw [hact, card_union_of_disjoint (Finset.disjoint_left.mpr fun x hx1 hx2 => by
+        simp only [mem_insert, mem_singleton, mem_Icc] at hx1 hx2
+        omega), Int.card_Icc]
+    have h2 : #({-2, 1} : Finset ℤ) = 2 := by decide
+    omega
+  have hval_eq : validConvTriples n a = {(-2, 1, 1), (1, -2, 1), (1, 1, -2)} := by
+    ext ⟨i, j, k⟩
+    simp only [validConvTriples, hact, mem_filter, mem_product, mem_union, mem_insert,
+      mem_singleton, mem_Icc, Prod.mk.injEq]
+    omega
+  have hcardV : #(validConvTriples n a) = 3 := by
+    rw [hval_eq]
+    decide
+  exact ⟨hact, hcardA, hcardV⟩
+
+private lemma sparseFamily_trace_setup {n K L M : ℕ} (hn : 5 ≤ n) (hK : 1 ≤ K) (hLM : L ≤ M)
+    (hLK : 20736 * K ^ 2 ≤ L) (hsparseK : 3 * K < #(convIdxTriples n)) (v1 v2 : ℝ)
+    (intOracle : ∀ {m : ℕ}, (Fin m → ℤ) → Bool)
+    (hintOracle : ∀ {m : ℕ} (x : Fin m → ℤ), intOracle x = true ↔ HasSolution x) :
+    let a : ℤ → Option ℝ := fun i =>
+      if i = -2 then some v1 else if i = 1 then some v2
+      else if 5 ≤ i ∧ i ≤ n then some 5 else none
+    IsEmpty (PeelingRoundStep n K L M a) ∧
+    ∃ t : PeelingTrace n K L M a,
+      t.numRounds = 0 ∧
+      t.terminalSeq = a ∧
+      (1, 1, -2) ∈ t.terminalOut intOracle ∧
+      ∀ sched : t.SeedSchedule, t.oracleQueries intOracle sched ≠ [] := by
+  intro a
+  obtain ⟨hact, _, hcardV⟩ := sparseFamily_activeDom_valid hn v1 v2
+  change activeDom n a = {-2, 1} ∪ Finset.Icc (5 : ℤ) n at hact
+  change #(validConvTriples n a) = 3 at hcardV
+  have hsparse : K * #(validConvTriples n a) < #(convIdxTriples n) := by
+    rw [hcardV]
+    omega
+  have hempty : IsEmpty (PeelingRoundStep n K L M a) := ⟨fun r => by
+    have hle : #(approxConvTriples n a (2 * r.Δ)) ≤ #(validConvTriples n a) := card_filter_le _ _
+    have := r.h2Δ
+    have := Nat.mul_le_mul_left K hle
+    omega⟩
+  obtain ⟨t⟩ := exists_peelingTrace (n := n) (K := K) (L := L) (M := M) (a := a) hK hLM hLK
+  cases t with
+  | step r _ => exact hempty.elim r
+  | done _ hterm =>
+    have hT : #((activeDom n a ×ˢ activeDom n a ×ˢ activeDom n a).filter fun (u, v, w) =>
+        id u + id v + id w = 0) ≤ #(convIdxTriples n) / K :=
+      (Nat.le_div_iff_mul_le hK).mpr (mul_comm _ K ▸ hsparse.le)
+    have h1 : (1 : ℤ) ∈ activeDom n a := by
+      rw [hact]
+      exact mem_union_left _ (by decide)
+    have hm2 : (-2 : ℤ) ∈ activeDom n a := by
+      rw [hact]
+      exact mem_union_left _ (by decide)
+    have hmem :
+        (1, 1, -2) ∈ (PeelingTrace.done a hterm : PeelingTrace n K L M a).terminalOut
+          intOracle := by
+      have hlist := listing_mem_of_image_preimage_le intOracle hintOracle
+        (N := #(activeDom n a)) (T := #(convIdxTriples n) / K) id
+        le_rfl le_rfl le_rfl hT h1 h1 hm2 rfl
+      simpa only [PeelingTrace.terminalOut, PeelingTrace.terminalSeq, image_id, id_eq] using hlist.1
+    refine ⟨hempty, PeelingTrace.done a hterm, rfl, rfl, hmem, fun sched hnil => ?_⟩
+    simp only [PeelingTrace.oracleQueries, hsparse, ↓reduceIte, PeelingTrace.terminalBoxes,
+      PeelingTrace.terminalSeq, listThreeSumBoxes, List.append_eq_nil_iff] at hnil
+    unfold PeelingTrace.terminalOut PeelingTrace.terminalSeq listThreeSumOut listThreeSumBoxes
+      at hmem
+    dsimp only at hmem
+    have hnil_run : ∀ (o : Finset ℤ → Finset ℤ → Finset ℤ → Bool) (T r : ℕ),
+        (runHalvingRounds o T r []).1 = [] := by
+      intro o T r
+      induction r with
+      | zero => rfl
+      | succ r ih =>
+        simp only [runHalvingRounds, halveRound, List.map_nil, List.flatMap_nil, List.take_nil, ih]
+    rw [hnil.1, List.filter_nil, List.take_nil, hnil_run, List.map_nil, List.foldr_nil] at hmem
+    exact notMem_empty _ hmem
+
+/-- Parametric positive sparse-terminal regression witness for `peelingTrace_iff_hasSymmRealConv`
+and `peelingTrace_oracleQueries_bounds`: for every `n ≥ 5` and `1 ≤ K` with
+`3 * K < #(convIdxTriples n)`, `a` has linear active domain `#(activeDom n a) = n - 2` yet only
+`3` valid triples, forcing `PeelingRoundStep` empty, `t.numRounds = 0`, nonempty `intOracle`
+listing queries within the `+ 1` sparse-terminal bound, and `t.HasTerminalWitness intOracle`. -/
+theorem peelingTrace_sparse_terminal_positive_witness {n K L M : ℕ} (hn : 5 ≤ n) (hK : 1 ≤ K)
+    (hLM : L ≤ M) (hLK : 20736 * K ^ 2 ≤ L) (hsparseK : 3 * K < #(convIdxTriples n))
+    (intOracle : ∀ {m : ℕ}, (Fin m → ℤ) → Bool)
+    (hintOracle : ∀ {m : ℕ} (x : Fin m → ℤ), intOracle x = true ↔ HasSolution x) :
+    let a : ℤ → Option ℝ := fun i =>
+      if i = -2 then some (-2) else if i = 1 then some 1
+      else if 5 ≤ i ∧ i ≤ n then some 5 else none
+    let T₁ := #(convIdxTriples n) / K
+    let k₁ := Nat.sqrt T₁ + 1
+    let blk₁Max := (2 * n + 1 + k₁ - 1) / k₁ + 1
+    #(activeDom n a) = n - 2 ∧
+    IsEmpty (PeelingRoundStep n K L M a) ∧
+    ∃ t : PeelingTrace n K L M a,
+      t.numRounds = 0 ∧
+      t.HasTerminalWitness intOracle ∧
+      ∀ sched : t.SeedSchedule,
+        t.oracleQueries intOracle sched ≠ [] ∧
+        (t.oracleQueries intOracle sched).length ≤ 3 * k₁ ^ 2 + 2 * T₁ * Nat.clog 2 blk₁Max := by
+  intro a T₁ k₁ blk₁Max
+  obtain ⟨_, hcardA, _⟩ := sparseFamily_activeDom_valid hn (-2) 1
+  obtain ⟨hempty, t, hrounds, _, _, hne⟩ :=
+    sparseFamily_trace_setup hn hK hLM hLK hsparseK (-2) 1 intOracle hintOracle
+  have hsym : HasSymmRealConv n a :=
+    ⟨1, mem_Icc.mpr (by omega), 1, mem_Icc.mpr (by omega), -2, mem_Icc.mpr (by omega),
+      by omega, 1, 1, -2, by simp [a], by simp [a], by simp [a], by norm_num⟩
+  have hw := (peelingTrace_iff_hasSymmRealConv intOracle hintOracle t).mp hsym
+  have hterm : t.HasTerminalWitness intOracle := by
+    cases t with
+    | done _ _ => exact hw.resolve_left id
+    | step r _ => exact (hempty.false r).elim
+  refine ⟨hcardA, hempty, t, hrounds, hterm, fun sched => ⟨hne sched, ?_⟩⟩
+  have hb := (peelingTrace_oracleQueries_bounds intOracle t sched).1
+  simpa only [hrounds, Nat.zero_add, one_mul, zero_mul, add_zero] using hb
+
+/-- Parametric negative sparse-terminal regression witness for `peelingTrace_iff_hasSymmRealConv`:
+for every `n ≥ 5` and `1 ≤ K` with `3 * K < #(convIdxTriples n)`, setting `a (-2) = some 1` and
+`a 1 = some 1` preserves `#(activeDom n a) = n - 2`, `t.numRounds = 0`, and nonempty `intOracle`
+listing queries while falsifying both `HasRoundWitness` and `HasTerminalWitness`. -/
+theorem peelingTrace_sparse_terminal_negative_witness {n K L M : ℕ} (hn : 5 ≤ n) (hK : 1 ≤ K)
+    (hLM : L ≤ M) (hLK : 20736 * K ^ 2 ≤ L) (hsparseK : 3 * K < #(convIdxTriples n))
+    (intOracle : ∀ {m : ℕ}, (Fin m → ℤ) → Bool)
+    (hintOracle : ∀ {m : ℕ} (x : Fin m → ℤ), intOracle x = true ↔ HasSolution x) :
+    let a : ℤ → Option ℝ := fun i =>
+      if i = -2 then some 1 else if i = 1 then some 1
+      else if 5 ≤ i ∧ i ≤ n then some 5 else none
+    #(activeDom n a) = n - 2 ∧
+    IsEmpty (PeelingRoundStep n K L M a) ∧
+    ∃ t : PeelingTrace n K L M a,
+      t.numRounds = 0 ∧
+      ¬ (t.HasRoundWitness intOracle ∨ t.HasTerminalWitness intOracle) ∧
+      ∀ sched : t.SeedSchedule, t.oracleQueries intOracle sched ≠ [] := by
+  intro a
+  obtain ⟨_, hcardA, _⟩ := sparseFamily_activeDom_valid hn 1 1
+  obtain ⟨hempty, t, hrounds, _, _, hne⟩ :=
+    sparseFamily_trace_setup hn hK hLM hLK hsparseK 1 1 intOracle hintOracle
+  refine ⟨hcardA, hempty, t, hrounds, fun hw => ?_, hne⟩
+  obtain ⟨i, _, j, _, k, _, _, x, y, z, hxi, hyj, hzk, hxyz⟩ :=
+    (peelingTrace_iff_hasSymmRealConv intOracle hintOracle t).mpr hw
+  have hpos {u : ℤ} {v : ℝ} (hu : a u = some v) : 1 ≤ v := by
+    dsimp only [a] at hu
+    split_ifs at hu <;> cases hu <;> norm_num
+  linarith [hpos hxi, hpos hyj, hpos hzk]
+
+/-- Necessity of `hintOracle` completeness in `peelingTrace_iff_hasSymmRealConv`: at `n = 5`,
+`K = 10`, `L = M = 2073600`, the sparse-terminal positive instance satisfies `HasSymmRealConv 5 a`
+yet a sound constant-`false` oracle yields `t.terminalOut (fun _ => false) = ∅`, falsifying
+`t.HasRoundWitness oracle ∨ t.HasTerminalWitness oracle`. -/
+theorem peelingTrace_iff_drop_hintOracle_complete :
+    let a : ℤ → Option ℝ := fun i =>
+      if i = -2 then some (-2) else if i = 1 then some 1
+      else if 5 ≤ i ∧ i ≤ 5 then some 5 else none
+    let badOracle : ∀ {m : ℕ}, (Fin m → ℤ) → Bool := fun _ => false
+    (∀ {m : ℕ} (x : Fin m → ℤ), badOracle x = true → HasSolution x) ∧
+    ∃ t : PeelingTrace 5 10 2073600 2073600 a,
+      HasSymmRealConv 5 a ∧
+      ¬ (t.HasRoundWitness badOracle ∨ t.HasTerminalWitness badOracle) := by
+  intro a badOracle
+  have hconv_ge : 36 ≤ #(convIdxTriples 5) := by
+    have hcard : #(Finset.Icc (0 : ℤ) 5 ×ˢ Finset.Icc (-5 : ℤ) 0) = 36 := by decide
+    refine hcard.symm.trans_le <|
+      Finset.card_le_card_of_injOn (fun (i, j) => (i, j, -(i + j))) ?_ ?_
+    · rintro ⟨i, j⟩ hij
+      simp only [mem_coe, mem_product, mem_Icc, convIdxTriples, idxDom, mem_filter] at hij ⊢
+      refine ⟨⟨by omega, by omega, by omega⟩, by omega⟩
+    · rintro ⟨i₁, j₁⟩ _ ⟨i₂, j₂⟩ _ h
+      grind
+  obtain ⟨_, _, hcardV⟩ := sparseFamily_activeDom_valid (n := 5) le_rfl (-2) 1
+  change #(validConvTriples 5 a) = 3 at hcardV
+  have hsparse : 10 * #(validConvTriples 5 a) < #(convIdxTriples 5) := by omega
+  let t : PeelingTrace 5 10 2073600 2073600 a := .done a (Or.inr ⟨by decide, hsparse⟩)
+  refine ⟨fun _ h => (Bool.false_ne_true h).elim, t,
+    ⟨1, by decide, 1, by decide, -2, by decide, by decide, 1, 1, -2,
+      by simp [a], by simp [a], by simp [a], by norm_num⟩, ?_⟩
+  rintro (hfalse | hdense | ⟨_, _, i, j, k, hmem, _⟩)
+  · exact hfalse
+  · dsimp only [t, PeelingTrace.terminalSeq] at hdense
+    have hle : #(approxConvTriples 5 a 0) ≤ #(validConvTriples 5 a) := card_filter_le _ _
+    omega
+  · unfold PeelingTrace.terminalOut at hmem
+    rw [listThreeSumOut_empty_of_filter_nil _ _ _ _ _ _ (fun _ _ _ => rfl)] at hmem
+    exact notMem_empty _ hmem
+
+end PeelingTrace
+
+/-! ### 5. Double Greedy (`DoubleGreedy.lean`) -/
 
 section DoubleGreedy
 
