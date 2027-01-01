@@ -12,6 +12,8 @@ public import Mathlib.SetTheory.Cardinal.Finite
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.List.FinRange
+import Mathlib.Data.List.Nodup
 import Mathlib.Data.List.OfFn
 
 /-!
@@ -159,6 +161,34 @@ theorem IsWellFormed.sum_degrees [DecidableEq V] (hG : G.IsWellFormed) :
   rw [← List.ofFn_getElem_eq_map, List.sum_ofFn, ← hcard,
     ← Fintype.card_congr (Equiv.sigmaFiberEquiv index), Fintype.card_sigma]
   exact Finset.sum_congr rfl fun v _ => (Fintype.card_congr (fiber v)).symm
+
+/-- The incident protoedge ends in edge-index order, with the source before the target. -/
+@[expose] def protoEndsList [DecidableEq V] (G : PeriodicGraph V d) (v : V) :
+    List (Incidence (Fin G.edges.length)) :=
+  (((List.finRange G.edges.length).product [false, true]).map
+    (fun p => (⟨p.1, p.2⟩ : Incidence _))).filter (fun i => decide (G.protoVertex i = v))
+
+/-- The incidence list contains exactly the ends with the specified protovertex. -/
+@[simp] theorem mem_protoEndsList [DecidableEq V] {v : V}
+    {i : Incidence (Fin G.edges.length)} : i ∈ G.protoEndsList v ↔ G.protoVertex i = v := by
+  obtain ⟨e, b⟩ := i
+  cases b <;> simp [protoEndsList]
+
+/-- Each incidence occurs only once, even when both ends of its edge name the same vertex. -/
+theorem protoEndsList_nodup [DecidableEq V] (G : PeriodicGraph V d) (v : V) :
+    (G.protoEndsList v).Nodup := by
+  apply List.Nodup.filter
+  refine ((List.nodup_finRange _).product (by decide : [false, true].Nodup)).map ?_
+  intro a b h
+  exact Prod.ext (congrArg Incidence.edge h) (congrArg Incidence.atTarget h)
+
+/-- The incidence list has one entry for each unit of degree. -/
+theorem protoEndsList_length [DecidableEq V] (G : PeriodicGraph V d) (v : V) :
+    (G.protoEndsList v).length = G.degree v := by
+  rw [degree, Fintype.card_subtype, ← List.toFinset_card_of_nodup (G.protoEndsList_nodup v)]
+  congr 1
+  ext i
+  simp
 
 /-- The finite degree bound over listed protovertices. -/
 @[expose] def DegreeAtMost [DecidableEq V] (G : PeriodicGraph V d) (n : ℕ) : Prop :=
