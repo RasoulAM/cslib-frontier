@@ -47,6 +47,7 @@ sort satisfy it.
 * `Cslib.BitonicSort.cmpRun_eq_cmpRunImpl`: proved compiler replacement of `cmpRun` by
   `cmpRunImpl`.
 * `Cslib.BitonicSort.cmpRun_schedule`: the comparator network is Batcher's sorter.
+* `Cslib.BitonicSort.length_schedule`: the schedule has `numBitonicLayers τ` layers.
 * `Cslib.BitonicSort.stage_cmpFlags`: the comparator network is a stage of the switching network.
 
 ## References
@@ -551,6 +552,14 @@ private theorem mem_mergeLayers {D m : ℕ} {p : ℕ × ℕ} (hp : p ∈ mergeLa
 theorem schedule_succ (τ : ℕ) :
     schedule (τ + 1) = schedule τ ++ mergeLayers (τ + 1) (τ + 1) :=
   rfl
+
+/-- `schedule τ` contains exactly `Cslib.BitonicSort.numBitonicLayers τ` layers. -/
+theorem length_schedule (τ : ℕ) : (schedule τ).length = numBitonicLayers τ := by
+  induction τ with
+  | zero => rfl
+  | succ τ ih =>
+    rw [schedule_succ, List.length_append, ih, mergeLayers, List.length_map,
+      List.length_reverse, List.length_range, numBitonicLayers_succ]
 
 /-- Every layer of the schedule has exponent below its merge level, at most `τ`. -/
 theorem mem_schedule {τ : ℕ} {p : ℕ × ℕ} (hp : p ∈ schedule τ) : p.2 < p.1 ∧ p.1 ≤ τ := by
