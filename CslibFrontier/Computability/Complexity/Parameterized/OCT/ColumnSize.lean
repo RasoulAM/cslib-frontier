@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.MonomialTime
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
+public import CslibFrontier.Computability.Complexity.Parameterized.OCT.MinorEncoding
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.PolyTime.ParityFactorEval.Univariate
 import CslibFrontier.Foundations.Data.List.Blocks
@@ -37,11 +37,6 @@ namespace Cslib.Complexity.OCT.Coefficients
 open Shadow Turing.MultiTapeTM
 
 variable {U S : Type*} [DecidableEq S] {n j : ℕ}
-
-/-- A pair of lists of signed binary coefficients, framing the first list before
-appending the second. Both lists keep their original padding. -/
-abbrev encFormPair : (List ℤ × List ℤ) ↪ List Bool :=
-  encProd (encList encIntBin) (encList encIntBin)
 
 /-- A pair in the Cartesian product of the two multiplicity enumerations. -/
 abbrev Key := List ℕ × List ℕ

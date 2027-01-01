@@ -98,7 +98,7 @@ theorem computableInPolyTime_iterate {α : Type} {enc : α ↪ List Bool}
     {n d : α → ℕ} {rows : α → InputRows}
     (hn : ComputableInPolyTime n enc encUnary) (hd : ComputableInPolyTime d enc encUnary)
     (hrows : ComputableInPolyTime rows enc
-      (encList (encList encFormPair)))
+      Weights.encMinorTable)
     {L : α → ℕ} (hL : PolyBounded (fun x => (enc x).length) L)
     (hsize : ∀ x, ∀ i ≤ (rows x).length, (encProd encUnary encColumn
       ((advance (n x) (d x) (rows x))^[i] (initial (n x)))).length ≤ L x) :

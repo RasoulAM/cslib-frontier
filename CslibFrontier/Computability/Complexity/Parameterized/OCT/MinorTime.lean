@@ -7,6 +7,7 @@ Authors: SiliconRaven
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Parameterized.OCT.MinorEncoding
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Weights
 public import CslibFrontier.Computability.PolyTime.Int.Table
 import CslibFrontier.Computability.Complexity.Parameterized.OCT.TransferTime
@@ -33,10 +34,6 @@ public section
 namespace Cslib.Complexity.OCT.Weights
 
 open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime Transfer
-
-/-- Row-major lists with delimited rows and entries. Each entry pairs the delimited
-copy list with the original list, both storing delimited signed binary coefficients. -/
-abbrev encMinorTable := encList (encList (encProd (encList encIntBin) (encList encIntBin)))
 
 /-- Tabulate the two minors for each interior and each of the two ports per boundary
 vertex. Port numbers start after the full row block in each pattern. -/

@@ -104,7 +104,7 @@ theorem computableInPolyTime_column {α : Type} {enc : α ↪ List Bool}
     (hn : ComputableInPolyTime n enc encUnary) (hd : ComputableInPolyTime d enc encUnary)
     (hrows : ComputableInPolyTime (fun x => (us x).map fun u =>
       List.ofFn fun i => (a x u (e x i), b x u (e x i))) enc
-      (encList (encList encFormPair)))
+      Weights.encMinorTable)
     (hc : PolyBounded (fun x => (enc x).length)
       (fun x => (n x + (us x).length - 1).choose (us x).length)) :
     ComputableInPolyTime (fun x => column (e x) (d x) (a x) (b x) (us x).length (us x))
@@ -113,10 +113,9 @@ theorem computableInPolyTime_column {α : Type} {enc : α ↪ List Bool}
     simpa only [List.length_map] using length_list' hrows
   let rows (x : α) := (us x).reverse.map fun u =>
     List.ofFn fun i => (a x u (e x i), b x u (e x i))
-  have hr : ComputableInPolyTime rows enc
-      (encList (encList encFormPair)) := by
+  have hr : ComputableInPolyTime rows enc Weights.encMinorTable := by
     simpa only [rows, List.map_reverse] using listReverseWithInput hrows
-  let B (x : α) := (encList (encList encFormPair) (rows x)).length +
+  let B (x : α) := (Weights.encMinorTable (rows x)).length +
     ((n x + (us x).length - 1).choose (us x).length + 1)
   have hB : PolyBounded (fun x => (enc x).length) B :=
     hr.polyBounded_length.add (hc.add (.const 1))
@@ -137,7 +136,7 @@ theorem computableInPolyTime_column {α : Type} {enc : α ↪ List Bool}
       have hl := (length_le_encList_of_mem encFormPair
         (List.mem_ofFn.mpr ⟨k, rfl⟩)).trans (length_le_encList_of_mem (encList encFormPair) hm)
       simp only [encFormPair, Encoding.length_encProd] at hl
-      unfold B encFormPair
+      unfold B Weights.encMinorTable encFormPair
       omega
     have hcount := length_codes_le (n x) hi
     rw [length_codes] at hcount
@@ -170,7 +169,7 @@ theorem computableInPolyTime_columns {α β : Type}
     (hcard : ∀ x, ∀ Y ∈ candidates x, Y.card = j x)
     (hrows : ComputableInPolyTime (fun x => (candidates x).map fun Y =>
       (tag x Y, (Y.sort (· ≤ ·)).map fun u => List.ofFn fun i => (a x u (e x i), b x u (e x i))))
-      enc (encList (encProd tagEnc (encList (encList encFormPair))))) :
+      enc (encList (encProd tagEnc Weights.encMinorTable))) :
     ComputableInPolyTime (fun x => (candidates x).map fun Y =>
       (tag x Y, column (e x) (d x) (a x) (b x) (j x) (Y.sort (· ≤ ·))))
       enc (encList (encProd tagEnc encColumn)) := by
@@ -180,7 +179,7 @@ theorem computableInPolyTime_columns {α β : Type}
   have src := fst enc encUnary
   let input (x : α) := (candidates x).map fun Y => (tag x Y, rows x Y)
   have project : ComputableInPolyTime (fun x => ((input x).map Prod.fst, (input x).map Prod.snd))
-      enc (encProd (encList tagEnc) (encList (encList (encList encFormPair)))) := by
+      enc (encProd (encList tagEnc) (encList Weights.encMinorTable)) := by
     polytime
   simp only [input, List.map_map, Function.comp_def] at project
   have ht := project.fst'

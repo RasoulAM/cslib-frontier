@@ -50,15 +50,14 @@ private theorem select_nonempty {α β : Type} {enc : α ↪ List Bool} {tagEnc 
     (∀ x, candidates x ≠ []) →
     ComputableInPolyTime (fun x => (candidates x).map fun Y =>
       (tag x Y, (Y.sort (· ≤ ·)).map fun u => List.ofFn fun i => (a x u (e x i), b x u (e x i))))
-      enc (encList (encProd tagEnc (encList (encList encFormPair)))) →
+      enc (encList (encProd tagEnc Weights.encMinorTable)) →
     ∃ ys : ∀ x, List (Finset (U x)),
       ComputableInPolyTime (fun x => (ys x).map (tag x)) enc (encList tagEnc) ∧
       ∀ x, (ys x).Nodup ∧ (ys x).toFinset = layer x (j x + 1) := by
   intro xs layer candidates nonempty hrows
   have sizes (x : α) (Y : Finset (U x)) (h : Y ∈ candidates x) : Y.card = j x + 1 :=
     (layer_sized (xs x) (xs x) (d x) (a x) (b x) (j x)).upShadow
-      (show Y ∈ (layer x (j x)).upShadow by
-        simpa only [candidates, (columns_spec _).2] using List.mem_toFinset.mpr h)
+      (show Y ∈ (layer x (j x)).upShadow from mem_columns.mp h)
   have rows := mapWithInput (f := fun _ p => p.2) hrows (snd enc _).snd'
   have first := listGetDWithInput rows (const 0) []
   have hk : ComputableInPolyTime (fun x => j x + 1) enc encUnary := by
@@ -132,7 +131,7 @@ theorem exists_computableInPolyTime_succ {α β : Type} {enc : α ↪ List Bool}
     let candidates := fun x => Layers.columns (layer x (j x)).upShadow
     ComputableInPolyTime (fun x => (candidates x).map fun Y =>
       (tag x Y, (Y.sort (· ≤ ·)).map fun u => List.ofFn fun i => (a x u (e x i), b x u (e x i))))
-      enc (encList (encProd tagEnc (encList (encList encFormPair)))) →
+      enc (encList (encProd tagEnc Weights.encMinorTable)) →
     ∃ ys : ∀ x, List (Finset (U x)),
       ComputableInPolyTime (fun x => (ys x).map (tag x)) enc (encList tagEnc) ∧
       ∀ x, (ys x).Nodup ∧ (ys x).toFinset = layer x (j x + 1) := by

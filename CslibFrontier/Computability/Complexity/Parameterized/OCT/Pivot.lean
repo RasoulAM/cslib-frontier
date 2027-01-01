@@ -141,6 +141,17 @@ theorem run_subset [DecidableEq ι] (n d : ℕ) (l : List (ι × ρ)) (A : ι �
   fun _ h => List.mem_toFinset.mpr
     (List.map_subset Prod.fst (grow_spec n d l A).1 (List.mem_toFinset.mp h))
 
+/-- Each step can add at most one label, even with truncated entries or repeated pairs. -/
+theorem card_run_le [DecidableEq ι] (n d : ℕ) (l : List (ι × ρ)) (A : ι → ρ → List ℤ) :
+    (run n d l A).card ≤ n := by
+  refine (List.toFinset_card_le _).trans ?_
+  rw [List.length_map]
+  induction n with
+  | zero => exact le_rfl
+  | succ n ih =>
+    rw [Function.iterate_succ_apply', grow, extend, List.length_append]
+    exact Nat.add_le_add ih Option.length_toList_le
+
 private theorem first_nonzero {A : List ℤ} {p : Polynomial ℤ} (h : ofCoeffList A = p)
     (hp : p ≠ 0) :
     A.findIdx (· != 0) = p.natTrailingDegree ∧ p.natTrailingDegree < A.length := by
