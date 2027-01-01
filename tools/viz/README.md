@@ -115,9 +115,10 @@ PNG, an SVG (when <= 250 KB) and a CSV (videos are MP4). Serve the directory or 
 `results.html` displays four independent assurance signals on every result, strictly following
 [AGENTS.md](../../AGENTS.md):
 
-1. **Kernel verification:** `0 sorry` (when the Lean census verifies zero `sorryAx` anywhere in
-   the theorem's transitive dependency cone), `Contains sorryAx`, `Partial cone`, or
-   `No .olean census` (on source-only builds).
+1. **Kernel verification:** `Kernel-checked` on per-result cards (and `All N: 0 sorry` on the
+   results index summary when every indexed result has zero `sorryAx` anywhere in its transitive
+   dependency cone), `Contains sorryAx`, `Partial cone`, or `No .olean census` (on source-only
+   builds).
 2. **Formalization model:** `Executable Lean`, `Word RAM`, `FreeM Query`, `ProbComp / Crypto`,
    `Multi-tape TM`, `Circuit`, or `Mathematical`.
 3. **Source-review status:** `Human source-checked`, `Outside-fleet agent check`,
