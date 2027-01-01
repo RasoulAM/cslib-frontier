@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Logics.Propositional.ResLP.Local
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.LTF
 import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.RandomRestriction
-import CslibFrontier.Foundations.Combinatorics.Expander.MultigraphExistence
+public import CslibFrontier.Foundations.Combinatorics.Expander.MultigraphExistence
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Ring
@@ -684,7 +684,8 @@ theorem host_expands (g : E → Sym2 V) (bg : F → Sym2 (Site V E h))
     exact mem_edgeCut.mpr ⟨v, hv, w, hw, eq⟩
   · exact fun _ _ _ _ eq => Sum.inr.inj eq
 
-theorem expander_data [Nontrivial V] :
+/-- Connectivity, edge expansion and balanced-cut size for the fixed expander. -/
+public theorem expander_data [Nontrivial V] :
     let G := RotationMap.expander V
     (toSimpleGraph G.edgeEnds).Connected ∧ Expands G.edgeEnds ∧
     (Fintype.card V : ℕ∞) ≤ 18000 * minBalancedCut G.edgeEnds := by

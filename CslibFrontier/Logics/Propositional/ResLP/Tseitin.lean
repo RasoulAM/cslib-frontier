@@ -155,7 +155,8 @@ variable {V F A : Type} [DecidableEq F] [DecidableEq A]
 
 variable [Fintype F] (Q : A → Ineq (F × Bool))
 
-def scores : Scores F A where
+/-- Real affine scores of the integer atoms, with the bound moved to the left. -/
+@[expose] public def scores : Scores F A where
   coeff a i := (Q a).coeff i
   const a := -((Q a).bound : ℝ)
 
@@ -215,7 +216,8 @@ theorem initial {L : Finset A} (h : Axiom (formula G r) Q L) :
       decide
     · exact ⟨a, by simp, by simp [holds, lo, Ineq.Holds, h]⟩
 
-theorem translate {D : ℕ → Finset A} {n : ℕ}
+/-- Interpret every step of a syntactic refutation in the affine relaxation. -/
+public theorem translate {D : ℕ → Finset A} {n : ℕ}
     (proof : Refutation (formula G r) Q D n) : Refutes G r (scores Q) D n := by
   refine ⟨?_, proof.endLine⟩
   intro i hi
