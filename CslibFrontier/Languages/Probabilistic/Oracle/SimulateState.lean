@@ -28,11 +28,13 @@ protocol challengers) while remaining inside the free-monadic `ProbOracleComp` l
   `StateT σ (ProbOracleComp spec') α`.
 * `Cslib.ProbOracleComp.fuseStateHandler`: fuse two nested stateful oracle handlers over the
   product state `σ × τ`.
+* `Cslib.ProbOracleComp.logHandler`: forward every query while logging `(query, reply)` pairs.
 
 ## Main results
 
 * `Cslib.ProbOracleComp.simulateState_isQueryBounded`: a `k`-query stateful handler scales a
   `Q`-query budget to `k * Q`.
+* `Cslib.ProbOracleComp.isQueryBounded_logHandler`: `logHandler` makes one query per call.
 * `Cslib.ProbOracleComp.QueriesSatisfy.simulateState`,
   `Cslib.ProbOracleComp.simulateState_queriesSatisfy`: outer query predicates propagate through
   stateful substitution.
@@ -74,6 +76,12 @@ targeting an outer oracle `spec'`, forwarding private `unifFin` samples unchange
       (fun n => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin n)))
       handler)
     program
+
+/-- Stateful handler forwarding every oracle query while logging `(query, reply)` pairs, oldest
+first. -/
+@[expose] def logHandler {Q R : Type} :
+    Q → StateT (List (Q × R)) (ProbOracleComp (fun _ : Q => R)) R :=
+  fun q log => query q >>= fun r => pure (r, log ++ [(q, r)])
 
 /-- Stateful substitution leaves a returned value and state unchanged. -/
 @[simp] theorem simulateState_pure
@@ -133,6 +141,11 @@ theorem simulateState_isQueryBounded {Query Query' : Type}
     ((simulateState handler program).run s₀).IsQueryBounded (k * Q) := by
   exact IsCostBounded.run_interpret hh ((isCostBounded_scale hp k).of_le fun q => by
     cases q <;> simp) s₀
+
+/-- `logHandler` makes at most one outer oracle query per call. -/
+theorem isQueryBounded_logHandler {Q R : Type} (q : Q) (log : List (Q × R)) :
+    (logHandler q log).IsQueryBounded 1 :=
+  (IsQueryBounded.query (spec := fun _ : Q => R) q).bind (m := 0) fun _ => .pure _ 0
 
 /-- If every external query of `program` satisfies `p`, and every handler call on a query
 satisfying `p` satisfies `p'`, then `(simulateState handler program).run s₀` satisfies `p'`. -/

@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.RunLogAgree
+import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunLog
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.Uniform
@@ -65,28 +66,10 @@ variable {Salt PK R C State Req : Type} {mLen : ℕ}
 
 private theorem run_simulateState_log {Q M α : Type}
     (p : ProbOracleComp (fun _ : Q => M) α) (H : Q → M) :
-    ((simulateState saltedPKELogHandler p).run []).run (fun x => pure (H x)) =
+    ((simulateState logHandler p).run []).run (fun x => pure (H x)) =
       p.runLog fun x => pure (H x) := by
   rw [run_simulateState, runLog]
   rfl
-
-private theorem runState_log_append {Q M α : Type} (H : Q → M)
-    (p : ProbOracleComp (fun _ : Q => M) α) (l : List (Q × M)) :
-    (runState p fun q log => (fun r => (r, log ++ [(q, r)])) <$> pure (H q)).run l =
-      (fun z => (z.1, l ++ z.2)) <$> runLog p fun x => pure (H x) := by
-  induction p generalizing l with
-  | pure _ => simp [runState_pure, runLog]
-  | liftBind q cont ih =>
-    cases q with
-    | inl m =>
-      change ProbComp.unifFin m >>= (fun a => (runState (cont a) _).run l) =
-        (fun z => (z.1, l ++ z.2)) <$> (ProbComp.unifFin m >>= fun a => runLog (cont a) _)
-      simp only [ih, map_bind]
-    | inr q =>
-      change (runState (cont (H q)) _).run (l ++ [(q, H q)]) =
-        (fun z => (z.1, l ++ z.2)) <$> (runState (cont (H q)) _).run [(q, H q)]
-      rw [ih (H q) (l ++ [(q, H q)]), ih (H q) [(q, H q)], Functor.map_map]
-      simp [List.append_assoc]
 
 private theorem bind_eval_runLog_fixedPad_eq_blind
     (sel : Req → BitString mLen) (B : SaltedPKEOnline Salt PK R C State Req mLen)

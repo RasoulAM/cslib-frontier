@@ -159,11 +159,6 @@ variable {Salt PK R C State Req : Type} {mLen : ℕ}
   | .inr b => pure b
   | .inl (_, st) => saltedPKEStage2 B a pk st ⟨y, u⟩
 
-/-- Stateful handler forwarding every oracle query while logging `(query, reply)` pairs. -/
-@[expose] public def saltedPKELogHandler {Q M : Type} :
-    Q → StateT (List (Q × M)) (ProbOracleComp (fun _ : Q => M)) M :=
-  fun q log => ProbOracleComp.query q >>= fun r => pure (r, log ++ [(q, r)])
-
 end Bodies
 
 section Experiments
@@ -228,7 +223,7 @@ omit [Fintype R] [Nonempty R] in
   let pk ← ProbOracleComp.sample pkGen
   let r ← ProbOracleComp.sample ($ᵗ R)
   let u ← ProbOracleComp.sample ($ᵗ BitString mLen)
-  let (_, log) ← (simulateState saltedPKELogHandler (saltedPKEBlindBody B a pk (f pk r) u)).run []
+  let (_, log) ← (simulateState logHandler (saltedPKEBlindBody B a pk (f pk r) u)).run []
   return log.any fun p => decide (p.1 = (a, pk, r))
 
 /-- One-wayness preimage-extraction experiment: given `(pk, y)` with `y = f pk r`, run `B` on a
@@ -243,7 +238,7 @@ blind challenge `(y, u)` and extract a candidate preimage `r'` from its query lo
   let y := f pk r
   let a ← ProbOracleComp.sample ($ᵗ Salt)
   let u ← ProbOracleComp.sample ($ᵗ BitString mLen)
-  let (_, log) ← (simulateState saltedPKELogHandler (saltedPKEBlindBody B a pk y u)).run []
+  let (_, log) ← (simulateState logHandler (saltedPKEBlindBody B a pk y u)).run []
   match log.findSome? fun ((a', pk', r'), _) =>
       if a' = a ∧ pk' = pk ∧ f pk r' = y then some r' else none with
   | some r' => pure (decide (f pk r' = y))
@@ -264,7 +259,7 @@ the blind challenge `(f pk r, u)`. -/
   | .inr _ => pure false
   | .inl (_, st) =>
     let (_, log) ←
-      (simulateState saltedPKELogHandler (B (a, pk, some (st, ⟨f pk r, u⟩)))).run []
+      (simulateState logHandler (B (a, pk, some (st, ⟨f pk r, u⟩)))).run []
     return log.any fun p => decide (p.1 = (a, pk, r))
 
 /-- Stage-2-only one-wayness preimage-extraction experiment from `B`'s post-challenge query log. -/
@@ -281,7 +276,7 @@ the blind challenge `(f pk r, u)`. -/
   match ← B (a, pk, none) with
   | .inr _ => pure false
   | .inl (_, st) =>
-    let (_, log) ← (simulateState saltedPKELogHandler (B (a, pk, some (st, ⟨y, u⟩)))).run []
+    let (_, log) ← (simulateState logHandler (B (a, pk, some (st, ⟨y, u⟩)))).run []
     match log.findSome? fun ((a', pk', r'), _) =>
         if a' = a ∧ pk' = pk ∧ f pk r' = y then some r' else none with
     | some r' => pure (decide (f pk r' = y))
@@ -385,12 +380,6 @@ public theorem isQueryBounded_saltedPKEUniformExperiment [Fintype C] [Nonempty C
     (IsQueryBounded.sample ($ᵗ C)).bind fun y => (IsQueryBounded.sample ($ᵗ BitString mLen)).bind
       fun u => isQueryBounded_blindBody hB a pk y u).mono (by omega)
 
-private theorem isQueryBounded_logHandler {Q M : Type} (q : Q) (log : List (Q × M)) :
-    (saltedPKELogHandler q log).IsQueryBounded 1 := by
-  unfold saltedPKELogHandler
-  exact ((IsQueryBounded.query (spec := fun _ : Q => M) q).bind (m := 0) fun _ => .pure _ 0).mono
-    (by omega)
-
 /-- `saltedPKEHitExperiment` lifts a per-stage `T`-query adversary to `2 * T` queries. -/
 public theorem isQueryBounded_saltedPKEHitExperiment
     [DecidableEq Salt] [DecidableEq PK] [DecidableEq R] {T : ℕ}
@@ -399,7 +388,7 @@ public theorem isQueryBounded_saltedPKEHitExperiment
     (saltedPKEHitExperiment pkGen f B).IsQueryBounded (2 * T) :=
   ((IsQueryBounded.sample ($ᵗ Salt)).bind fun a => (IsQueryBounded.sample pkGen).bind fun pk =>
     (IsQueryBounded.sample ($ᵗ R)).bind fun r => (IsQueryBounded.sample ($ᵗ BitString mLen)).bind
-      fun u => (simulateState_isQueryBounded saltedPKELogHandler isQueryBounded_logHandler
+      fun u => (simulateState_isQueryBounded logHandler isQueryBounded_logHandler
         (isQueryBounded_blindBody hB a pk (f pk r) u) []).bind fun _ => .pure _ 0).mono (by omega)
 
 /-- `saltedPKEInvertExperiment` lifts a per-stage `T`-query adversary to `2 * T` queries. -/
@@ -410,7 +399,7 @@ public theorem isQueryBounded_saltedPKEInvertExperiment
     (saltedPKEInvertExperiment pkGen f B).IsQueryBounded (2 * T) :=
   ((IsQueryBounded.sample pkGen).bind fun pk => (IsQueryBounded.sample ($ᵗ R)).bind fun r =>
     (IsQueryBounded.sample ($ᵗ Salt)).bind fun a => (IsQueryBounded.sample ($ᵗ BitString mLen)).bind
-      fun u => (simulateState_isQueryBounded saltedPKELogHandler isQueryBounded_logHandler
+      fun u => (simulateState_isQueryBounded logHandler isQueryBounded_logHandler
         (isQueryBounded_blindBody hB a pk (f pk r) u) []).bind (m := 0) fun ⟨_, log⟩ => by
         dsimp only
         cases log.findSome? _ <;> exact .pure _ 0).mono (by omega)

@@ -34,7 +34,7 @@ Provides:
   (`sivH0_plantOracle`, `sivH1_plantOracle`, `sivEncPair`, `sivDecPair`,
   `sum_uniformOracle_sivSplit`);
 * lazy single-coordinate conditioning (`fixPoint`, `toPMF_sum_fresh`,
-  `toPMF_emptyOracle`, `toPMF_decEq_eq`) on `BitFixingOracle`;
+  `toPMF_decEq_eq`) on `BitFixingOracle`;
 * the shared SIV cache invariant (`SivCacheInv`) and forgery-check bound (`sivDec_hit_prob_le`);
 * pure oracle-run bind induction helpers (`sum_run_pure_bind_le`, `abs_sum_run_pure_bind_sub_le`,
   `abs_run_pure_bind_sub_le`) and fresh-encryption expectation helpers (`sum_sivEnc_swap`,
@@ -218,15 +218,6 @@ public theorem toPMF_sum_fresh {D R : Type} [Fintype D] [DecidableEq D] [Fintype
   simp_rw [hpt H, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ]
   simp only [↓reduceIte]
   rw [← mul_assoc, ← mul_assoc, inv_mul_cancel₀ hR_ne, one_mul]
-
-/-- The empty `BitFixingOracle` coincides with `uniformOracle`. -/
-@[simp] public theorem toPMF_emptyOracle {D R : Type} [Fintype D] [DecidableEq D]
-    [Fintype R] [Nonempty R] (d : R) :
-    (⟨∅, le_rfl, fun _ => d⟩ : BitFixingOracle D R 0).toPMF = uniformOracle D R := by
-  ext H
-  refine (ENNReal.toReal_eq_toReal_iff' (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp ?_
-  rw [toPMF_apply_toReal]
-  simp [uniformOracle]
 
 /-! ### Shared SIV Cache Invariant and Forgery-Check Bound -/
 

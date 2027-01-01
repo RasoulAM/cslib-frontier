@@ -26,6 +26,8 @@ for `pure`, `query`, `map`, single-query programs `do let reply ← query q; ret
 * `Cslib.ProbOracleComp.runLog_query_bind_pure`,
   `Cslib.ProbOracleComp.IsQueryBounded.query_bind_pure`: logged execution and one-query bound for
   a single query followed by deterministic postprocessing.
+* `Cslib.ProbOracleComp.runState_log_append`: a logged run started from a nonempty log prepends
+  that log to the transcript of `runLog`.
 * `Cslib.ProbOracleComp.runLog_simulate_query`: substituting `q ↦ query (encode q)` runs the
   original program against `oracle ∘ encode` and maps the logged requests by `encode`.
 -/
@@ -67,6 +69,24 @@ theorem IsQueryBounded.query_bind_pure (q : Q) (f : R → α) :
       pure (f reply)).IsQueryBounded 1 := by
   simpa only [bind_pure_comp, IsQueryBounded, OracleComp.isCostBounded_map_iff] using
     IsQueryBounded.query q
+
+/-- A logged run started from `log` is `runLog` with `log` prepended to its transcript. -/
+theorem runState_log_append (A : ProbOracleComp (fun _ : Q => R) α) (oracle : Q → ProbComp R)
+    (log : List (Q × R)) :
+    (A.runState fun q seen => (fun reply => (reply, seen ++ [(q, reply)])) <$> oracle q).run log =
+      (fun z => (z.1, log ++ z.2)) <$> A.runLog oracle := by
+  induction A using ProbOracleComp.induction generalizing log with
+  | pure a => simp
+  | sample_bind n cont ih =>
+    simp only [runLog, runState_bind, runState_sample, StateT.run_bind, StateT.run_lift,
+      bind_assoc, pure_bind, map_bind]
+    exact bind_congr fun value => ih value log
+  | query_bind q cont ih =>
+    simp only [runLog, runState_bind, runState_query, StateT.run_bind]
+    simp only [StateT.run, bind_map_left, map_bind]
+    refine bind_congr fun reply => (ih reply _).trans ?_
+    refine .trans ?_ (congrArg _ (ih reply [(q, reply)])).symm
+    simp [Functor.map_map, List.append_assoc]
 
 private theorem runState_simulate_query (encode : Q → T)
     (A : ProbOracleComp (fun _ : Q => R) α) (oracle : T → ProbComp R)
