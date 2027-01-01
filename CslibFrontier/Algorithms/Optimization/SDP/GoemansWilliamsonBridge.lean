@@ -41,7 +41,7 @@ modules in `CslibFrontier.Algorithms.Lean`:
 
 ## Main definitions
 
-* `Cslib.Algorithms.Optimization.SDP.boolSign`, `BooleanSdpSolution`, `BooleanTwoSdpSolution`:
+* `Cslib.Algorithms.Optimization.SDP.BooleanSdpSolution`, `BooleanTwoSdpSolution`:
   Boolean `{±1}` (`LC-BIN`) and constraint-local triangle-inequality 2-CSP (`BS`) relaxations
   [Raghavendra2009Thesis, Lemmas 4.1.1--4.1.2].
 * `Cslib.Algorithms.Optimization.SDP.BasicSdpSolution.toOptionVec`: canonical `Option V → E`
@@ -88,22 +88,6 @@ open scoped RealInnerProductSpace BigOperators
 namespace Cslib.Algorithms.Optimization.SDP
 
 /-! ### Boolean `{±1}` (`LC-BIN`) and 2-CSP (`BS`) equivalences (Thesis Lemmas 4.1.1--4.1.2) -/
-
-/-- Sign encoding of Booleans matching Goemans-Williamson (`true ↦ 1`, `false ↦ -1`, opposite to
-`Cslib.BitString.signVal`, which uses the Fourier convention `false ↦ 1`, `true ↦ -1`). -/
-@[expose] def boolSign (b : Bool) : ℝ :=
-  if b then 1 else -1
-
-/-- `boolSign true = 1`. -/
-@[simp, scoped grind =] theorem boolSign_true : boolSign true = 1 := rfl
-/-- `boolSign false = -1`. -/
-@[simp, scoped grind =] theorem boolSign_false : boolSign false = -1 := rfl
-/-- Every Boolean sign squares to `1`. -/
-@[simp, scoped grind =] theorem boolSign_mul_self (b : Bool) : boolSign b * boolSign b = 1 := by
-  cases b <;> norm_num
-/-- Negating a Boolean flips its sign. -/
-@[simp, scoped grind =] theorem boolSign_not (b : Bool) : boolSign (!b) = -boolSign b := by
-  cases b <;> norm_num
 
 private theorem inner_self_eq_one {F : Type*} [NormedAddCommGroup F] [InnerProductSpace ℝ F]
     {x : F} (hx : ‖x‖ = 1) : ⟪x, x⟫ = 1 := by

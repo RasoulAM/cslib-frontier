@@ -30,6 +30,8 @@ and PSD Gram-matrix form [Raghavendra2009Thesis, Sections 4.3--4.5, 4.8, 7.2, an
 
 ## Main definitions
 
+* `Cslib.Algorithms.Optimization.SDP.boolSign`: Boolean `{±1}` sign encoding (`true ↦ 1`,
+  `false ↦ -1`).
 * `Cslib.Algorithms.Optimization.SDP.WeightedPayoffConstraint`, `WeightedGCSP`,
   `WeightedMaxCSPBridge.toWeightedGCSP`: weighted arity-`k` GCSPs and `WeightedMaxCSP` bridge.
 * `Cslib.Algorithms.Optimization.SDP.IsScopeConsistent`, `localPairProb`: scope consistency
@@ -72,6 +74,27 @@ open Finset Set
 open scoped RealInnerProductSpace BigOperators
 
 namespace Cslib.Algorithms.Optimization.SDP
+
+/-! ### Boolean `{±1}` sign encoding -/
+
+/-- Sign encoding of Booleans matching Goemans-Williamson (`true ↦ 1`, `false ↦ -1`, opposite to
+`Cslib.BitString.signVal`, which uses the Fourier convention `false ↦ 1`, `true ↦ -1`). -/
+@[expose] def boolSign (b : Bool) : ℝ :=
+  if b then 1 else -1
+
+/-- `boolSign true = 1`. -/
+@[simp, scoped grind =] theorem boolSign_true : boolSign true = 1 := rfl
+/-- `boolSign false = -1`. -/
+@[simp, scoped grind =] theorem boolSign_false : boolSign false = -1 := rfl
+/-- Every Boolean sign squares to `1`. -/
+@[simp, scoped grind =] theorem boolSign_mul_self (b : Bool) : boolSign b * boolSign b = 1 := by
+  cases b <;> simp
+/-- The absolute value of a Boolean sign is `1`. -/
+@[simp, scoped grind =] theorem abs_boolSign (b : Bool) : |boolSign b| = 1 := by
+  cases b <;> simp
+/-- Negating a Boolean flips its sign. -/
+@[simp, scoped grind =] theorem boolSign_not (b : Bool) : boolSign (!b) = -boolSign b := by
+  cases b <;> simp
 
 /-! ### Weighted generalized CSP instances -/
 

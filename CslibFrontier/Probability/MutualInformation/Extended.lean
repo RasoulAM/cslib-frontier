@@ -62,6 +62,18 @@ theorem extendedMutualInfo_eq_ofReal [Finite α] [Finite β] (P : PMF (α × β)
     ← PMF.toMeasure_map _ _ measurable_snd]
   rfl
 
+/-- On finite alphabets with measurable singletons, measure-theoretic mutual information in nats
+equals `Real.log 2` times the discrete mutual information in bits. -/
+theorem measureMutualInfo_toMeasure [Finite α] [Finite β]
+    [MeasurableSpace α] [MeasurableSpace β] [MeasurableSingletonClass α]
+    [MeasurableSingletonClass β] (P : PMF (α × β)) :
+    measureMutualInfo P.toMeasure = ENNReal.ofReal (Real.log 2 * mutualInfo P) := by
+  have hlog : 0 < Real.log 2 := Real.log_pos one_lt_two
+  have h := congrArg (· * ENNReal.ofReal (Real.log 2))
+    ((extendedMutualInfo_eq_measureMutualInfo P).symm.trans (extendedMutualInfo_eq_ofReal P))
+  rwa [ENNReal.div_mul_cancel (ENNReal.ofReal_pos.2 hlog).ne' ENNReal.ofReal_ne_top,
+    mul_comm, ← ENNReal.ofReal_mul hlog.le] at h
+
 /-- Coordinatewise observations eventually isolating each atom recover discrete mutual
 information, even if the marginal entropies are infinite. -/
 theorem tendsto_extendedMutualInfo_map [Countable α] [Countable β] {ι : Type*} {l : Filter ι}

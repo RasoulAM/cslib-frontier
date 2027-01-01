@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.BinaryEntropy
+public import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.Analysis.Complex.ExponentialBounds
 
 /-!
@@ -40,6 +41,8 @@ single proof.
   binary entropy gap `Real.log 2 - Real.binEntropy p` in nats.
 * `Cslib.Probability.binaryEntropy_le_one_sub_sq_div_four`: elementary base-2 quadratic bound
   `binaryEntropy p ≤ 1 - (2 * p - 1) ^ 2 / 4`.
+* `Cslib.Probability.binEntropy_le_four_mul_sqrt_mul_one_sub`: unconditional square-root upper
+  bound `Real.binEntropy x ≤ 4 * Real.sqrt (x * (1 - x))` in nats.
 -/
 
 public section
@@ -207,15 +210,53 @@ theorem binaryEntropy_le_one_sub_sq_div_four {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p 
   rw [binaryEntropy, div_le_iff₀ hlog2_pos]
   nlinarith [sq_nonneg (2 * p - 1)]
 
+/-- **Square-root upper bound on binary entropy (in nats)**: for all `x : ℝ`,
+`Real.binEntropy x ≤ 4 * Real.sqrt (x * (1 - x))`. -/
+theorem binEntropy_le_four_mul_sqrt_mul_one_sub (x : ℝ) :
+    Real.binEntropy x ≤ 4 * Real.sqrt (x * (1 - x)) := by
+  have hneg {t : ℝ} (ht : t < 0) : Real.binEntropy t ≤ 0 := by
+    rw [Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub, Real.negMulLog, Real.negMulLog,
+      ← Real.log_neg_eq_log]
+    have hle : Real.log (-t) ≤ Real.log (1 - t) := Real.log_le_log (by linarith) (by linarith)
+    have hnn : 0 ≤ Real.log (1 - t) := Real.log_nonneg (by linarith)
+    nlinarith
+  rcases lt_or_ge x 0 with hx0 | hx0
+  · exact (hneg hx0).trans (by positivity)
+  rcases lt_or_ge 1 x with hx1 | hx1
+  · have hsym : Real.binEntropy x = Real.binEntropy (1 - x) := by
+      rw [Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub,
+        Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub, sub_sub_cancel, add_comm]
+    exact (hsym.trans_le (hneg (by linarith))).trans (by positivity)
+  have hterm {t : ℝ} (ht0 : 0 ≤ t) (ht1 : t ≤ 1) :
+      -t * Real.log t ≤ 2 * Real.sqrt (t * (1 - t)) := by
+    rcases ht0.eq_or_lt with rfl | htpos
+    · simp
+    have hlog := Real.log_le_sub_one_of_pos (inv_pos.2 (Real.sqrt_pos.2 htpos))
+    rw [Real.log_inv, Real.log_sqrt ht0] at hlog
+    have hmul := mul_le_mul_of_nonneg_left hlog (by positivity : 0 ≤ 2 * t)
+    have hinv : t * (Real.sqrt t)⁻¹ = Real.sqrt t := by
+      rw [← div_eq_mul_inv, div_eq_iff (Real.sqrt_pos.2 htpos).ne', Real.mul_self_sqrt ht0]
+    nlinarith [hmul, hinv, Real.sq_sqrt ht0, Real.sq_sqrt (mul_nonneg ht0 (sub_nonneg.2 ht1)),
+      Real.sqrt_nonneg t, Real.sqrt_nonneg (t * (1 - t)),
+      mul_nonneg ht0 (show 0 ≤ Real.sqrt t - t by
+        nlinarith [Real.sq_sqrt ht0, Real.sqrt_nonneg t])]
+  rw [Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub, Real.negMulLog, Real.negMulLog]
+  have hb := hterm (sub_nonneg.2 hx1) (by linarith)
+  rw [show (1 - x) * (1 - (1 - x)) = x * (1 - x) by ring] at hb
+  linarith [hterm hx0 hx1, hb]
+
 /-! ### Non-vacuity and boundary witnesses -/
 
-/-- Exact tightness at `p = 2⁻¹` and strict slack at `p = 3 / 4` and `p = 0`. -/
+/-- Exact tightness at `p = 2⁻¹` and strict slack at `p = 3 / 4`, `p = 0`, and outside `[0, 1]`. -/
 private example :
     binaryEntropy 0 = 0 ∧
     binaryEntropy (2 : ℝ)⁻¹ = 1 ∧
     binaryEntropy 1 = 0 ∧
-    binaryEntropy (3 / 4 : ℝ) ≤ 15 / 16 := by
-  refine ⟨by simp, by simp, by simp, ?_⟩
+    binaryEntropy (3 / 4 : ℝ) ≤ 15 / 16 ∧
+    Real.binEntropy (-1 : ℝ) ≤ 4 * Real.sqrt ((-1 : ℝ) * (1 - (-1))) ∧
+    Real.binEntropy (2 : ℝ) ≤ 4 * Real.sqrt ((2 : ℝ) * (1 - 2)) := by
+  refine ⟨by simp, by simp, by simp, ?_,
+    binEntropy_le_four_mul_sqrt_mul_one_sub (-1), binEntropy_le_four_mul_sqrt_mul_one_sub 2⟩
   have h := binaryEntropy_le_one_sub_sq_div_four (p := (3 / 4 : ℝ)) (by norm_num) (by norm_num)
   linarith
 
