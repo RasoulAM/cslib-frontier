@@ -10,8 +10,8 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.PolyTransfer
 public import Mathlib.Algebra.Polynomial.CoeffList
-import CslibFrontier.Computability.Complexity.Parameterized.OCT.Coefficients
-import CslibFrontier.Computability.Complexity.Parameterized.OCT.Pivot
+public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Coefficients
+public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Pivot
 
 /-!
 # Selecting shadow layers by polynomial minors
@@ -91,6 +91,37 @@ The degree bound `d` refers to a single entry in either input matrix. -/
     let s := Finset.upShadow (layer d a b j)
     Pivot.run rs.toFinset.card ((j + 1) * (d + d)) (columns s ×ˢ rs)
       (fun Y => build xs ys d a b (j + 1) (Y.sort (· ≤ ·)))
+
+/-- The exact scan order for one successor layer, including the order within ties. -/
+theorem layer_succ (d : ℕ) (a : U → S → List ℤ) (b : U → T → List ℤ) (j : ℕ) :
+    layer xs ys d a b (j + 1) =
+      let rs := monomials xs (j + 1) ×ˢ monomials ys (j + 1)
+      let s := Finset.upShadow (layer xs ys d a b j)
+      Pivot.run rs.toFinset.card ((j + 1) * (d + d)) (columns s ×ˢ rs)
+        (fun Y => build xs ys d a b (j + 1) (Y.sort (· ≤ ·))) := by
+  rw [layer]
+  rfl
+
+/-- Even with truncated products the pivot scan can only select candidates. -/
+theorem layer_succ_subset (d : ℕ) (a : U → S → List ℤ) (b : U → T → List ℤ) (j : ℕ) :
+    layer xs ys d a b (j + 1) ⊆ (layer xs ys d a b j).upShadow := by
+  rw [layer_succ]
+  refine Finset.Subset.trans (Pivot.run_subset _ _ _ _) ?_
+  intro Y hY
+  obtain ⟨⟨Z, r⟩, hm, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp hY)
+  rw [← (columns_spec (layer xs ys d a b j).upShadow).2]
+  exact List.mem_toFinset.mpr (List.mem_product.mp hm).1
+
+/-- The layer index determines the size of every selected set, independently of
+the truncation width and of the input polynomials. -/
+theorem layer_sized (d : ℕ) (a : U → S → List ℤ) (b : U → T → List ℤ) (j : ℕ) :
+    (layer xs ys d a b j : Set (Finset U)).Sized j := by
+  induction j with
+  | zero =>
+    intro Y hY
+    have : Y = ∅ := Finset.mem_singleton.mp hY
+    simp [this]
+  | succ j ih => exact fun Y hY => ih.upShadow (layer_succ_subset xs ys d a b j hY)
 
 /-- The computed layers agree with selection at zero after decoding the coefficient lists. -/
 theorem layer_eq (hx : ∀ x, x ∈ xs) (hy : ∀ y, y ∈ ys)

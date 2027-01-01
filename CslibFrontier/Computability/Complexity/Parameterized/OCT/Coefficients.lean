@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Shadow
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffNorm1
-import CslibFrontier.Foundations.Data.Polynomial.CoeffList.Jet
+public import CslibFrontier.Foundations.Data.Polynomial.CoeffList.Jet
 
 /-!
 # Computing shadow columns with integer coefficient lists
@@ -52,6 +52,10 @@ The input alphabet may contain repetitions. -/
   | j + 1 =>
     let prev := monomials xs j
     (xs.flatMap fun x => prev.map (Sym.cons x)).dedup
+
+/-- Each level enumerates without repetition, even if the alphabet repeats letters. -/
+theorem nodup_monomials [DecidableEq S] (xs : List S) (j : ℕ) : (monomials xs j).Nodup := by
+  cases j <;> simp [monomials, List.nodup_dedup]
 
 /-- A complete alphabet generates every monomial, including the constant at level zero. -/
 theorem mem_monomials [DecidableEq S] {xs : List S} (hx : ∀ x, x ∈ xs) (a : Sym S j) :
@@ -182,6 +186,47 @@ label at positive degree gives the zero column. -/
         mulJet width (mulJet (d + d + 1) (a u s) (b u t)) ((table.lookup row).getD [])
       else []
 
+/-- Every level retains at most the prescribed jet width, including when the
+label list ends before that level. -/
+theorem length_build_le [Semiring R] (d : ℕ) (a : U → S → List R) (b : U → T → List R)
+    (j : ℕ) (us : List U) (r : Row S T j) :
+    (build xs ys d a b j us r).length ≤ j * (d + d) + 1 := by
+  cases j with
+  | zero => simp [build, Sym.eq_nil_of_card_zero r.1, Sym.eq_nil_of_card_zero r.2, Prod.ext_iff]
+  | succ j => cases us <;> simp [build]
+
+/-- The initial column has one entry and keeps its constant coefficient. -/
+theorem build_zero [Semiring R] (d : ℕ) (a : U → S → List R) (b : U → T → List R)
+    (us : List U) : build xs ys d a b 0 us (Sym.nil, Sym.nil) = [1] := by
+  simp [build]
+
+/-- With no label to process, a positive level has only empty entries. -/
+theorem build_nil [Semiring R] (d : ℕ) (a : U → S → List R) (b : U → T → List R)
+    (j : ℕ) (r : Row S T (j + 1)) : build xs ys d a b (j + 1) [] r = [] := by
+  simp [build]
+
+open Cslib.ForMathlib.Polynomial.CoeffList in
+/-- For complete alphabets the next level sums over every preceding row.
+The table lookup can be replaced by its entry without trimming either product. -/
+theorem build_cons [Semiring R] (hx : ∀ x, x ∈ xs) (hy : ∀ y, y ∈ ys)
+    (d : ℕ) (a : U → S → List R) (b : U → T → List R)
+    (j : ℕ) (u : U) (us : List U) (r : Row S T (j + 1)) :
+    build xs ys d a b (j + 1) (u :: us) r =
+      let width := (j + 1) * (d + d) + 1
+      sumJet width Finset.univ fun i : S × T × Row S T j =>
+        let (s, t, q) := i
+        if r = (Sym.cons s q.1, Sym.cons t q.2) then
+          mulJet width (mulJet (d + d + 1) (a u s) (b u t)) (build xs ys d a b j us q)
+        else [] := by
+  have all (q : Row S T j) : q ∈ monomials xs j ×ˢ monomials ys j :=
+    List.mem_product.mpr ⟨mem_monomials hx _, mem_monomials hy _⟩
+  have full : (monomials xs j ×ˢ monomials ys j).toFinset = Finset.univ :=
+    Finset.eq_univ_iff_forall.mpr fun q => List.mem_toFinset.mpr (all q)
+  simp only [build, full, Finset.univ_product_univ]
+  congr 1
+  funext ⟨s, t, q⟩
+  simp [destination, List.lookup_graph _ (all q)]
+
 open Cslib.ForMathlib.Polynomial.CoeffList in
 /-- Reading the table gives the polynomial shadow coefficient. Only the degrees
 of the represented entries matter, regardless of input padding. -/
@@ -196,21 +241,16 @@ theorem build_spec [Semiring R] (hx : ∀ x, x ∈ xs) (hy : ∀ y, y ∈ ys)
   | zero => simp only [build, Shadow.coeff, Pi.single_apply]; split <;> simp [ofCoeffList_cons]
   | succ j ih =>
     cases us with
-    | nil => simp [build, coeff]
+    | nil => simp [build_nil, coeff]
     | cons u us =>
       have deg := coeff_degree ha hb (j + 1) (u :: us) r
-      have all (q : Row S T j) : q ∈ monomials xs j ×ˢ monomials ys j :=
-        List.mem_product.mpr ⟨mem_monomials hx _, mem_monomials hy _⟩
-      have full : (monomials xs j ×ˢ monomials ys j).toFinset = Finset.univ :=
-        Finset.eq_univ_iff_forall.mpr fun q => List.mem_toFinset.mpr (all q)
       rw [Shadow.coeff, step_eq] at deg ⊢
-      simp only [build, full, Finset.univ_product_univ]
+      rw [build_cons xs ys hx hy]
       refine ofCoeffList_sumJet ?_ (Nat.lt_succ_of_le deg)
       rintro ⟨s, t, q⟩ _
-      simp only [term]
-      split
-      · rw [List.lookup_graph _ (all q), Option.getD_some]
-        have h := natDegree_mul_le.trans (Nat.add_le_add (ha u s) (hb u t))
+      by_cases hrow : r = (Sym.cons s q.1, Sym.cons t q.2) <;>
+        simp only [term, destination, hrow, ↓reduceIte]
+      · have h := natDegree_mul_le.trans (Nat.add_le_add (ha u s) (hb u t))
         refine ofCoeffList_mulJet (ofCoeffList_mulJet rfl rfl (Nat.lt_succ_of_le h))
           (ih us q) (Nat.lt_succ_of_le ?_)
         rw [Nat.succ_mul, add_comm]
