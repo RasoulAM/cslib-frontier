@@ -166,20 +166,6 @@ private noncomputable def twoStageLog (a : Salt) (pk u : G)
         pure l2
 
 omit [AddCommGroup G] [Module (ZMod q) G] in
-private theorem eval_run_trace {α : Type}
-    (H : SaltedECIESDomain Salt G → BitString mLen)
-    (p : ProbOracleComp (fun _ : SaltedECIESDomain Salt G => BitString mLen) α)
-    (init : List (SaltedECIESDomain Salt G)) :
-    ProbComp.eval
-        (((ProbOracleComp.simulateState (queryTrace Salt G mLen) p).run init).run
-          fun d => pure (H d)) =
-      ProbOracleComp.runWith
-        (OracleComp.traceHandler (fun d => PMF.pure (H d)) (fun d _ => [d])) p init := by
-  rw [← ProbOracleComp.interpret_pure_eq_eval_run,
-    ProbOracleComp.interpret_simulateState_traceHandler]
-  simp only [ProbOracleComp.query, OracleComp.interpret_query]
-
-omit [AddCommGroup G] [Module (ZMod q) G] in
 private theorem unif_bind_match_add {α β : Type} (μ : PMF α) (fst : α → Sum (Req × State) Bool)
     (sel : Req → BitString mLen) (gInr : α → Bool → PMF β)
     (gInl : α → State → BitString mLen → PMF β) :
@@ -217,7 +203,7 @@ private theorem length_twoStageLog_le {T : ℕ} (a : Salt) (pk u : G)
   unfold twoStageLog at hl
   rw [run_bind, ProbComp.eval_bind, PMF.mem_support_bind_iff] at hl
   obtain ⟨⟨r1, l1⟩, h1, h2⟩ := hl
-  rw [eval_run_trace] at h1
+  rw [ProbOracleComp.eval_run_simulateState_traceHandler] at h1
   have hl1 : l1.length ≤ T := by
     simpa only [List.length_nil, zero_add] using
       length_le_of_mem_support_runWith_traceHandler (hB (a, pk, none)) _ _ (fun _ _ => le_rfl) h1
@@ -231,7 +217,7 @@ private theorem length_twoStageLog_le {T : ℕ} (a : Salt) (pk u : G)
     obtain ⟨ct, _, h3⟩ := h2
     rw [run_bind, ProbComp.eval_bind, PMF.mem_support_bind_iff] at h3
     obtain ⟨⟨_, l2⟩, h4, h5⟩ := h3
-    rw [eval_run_trace] at h4
+    rw [ProbOracleComp.eval_run_simulateState_traceHandler] at h4
     have hl2 := length_le_of_mem_support_runWith_traceHandler
       (hB (a, pk, some (p.2, (u, ct)))) _ _ (fun _ _ => le_rfl) h4
     simp only [run_pure, ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at h5
@@ -388,7 +374,7 @@ private theorem bfrom_unfixed_sel_rand_le {P T : ℕ} [Fintype Salt] [DecidableE
       ).probOracleComp.closeTo_run (loop y) []).map Prod.fst
     simp only [runWith_traceHandler_map_fst, interpret_pure_eq_eval_run] at hc
     exact (Game.coe_advantage_map_le_of_closeTo hc.symm post).trans_eq <| by
-      rw [← eval_run_trace H (loop y) []]
+      rw [← ProbOracleComp.eval_run_simulateState_traceHandler H (fun d _ => [d]) (loop y) []]
   · exact (by simp only [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_map_apply,
       Set.preimage_ofPred_eq, qStar, U, loop, o] : _ = _).le.trans
       (unif_bind_trace_coreLoop sel a (x • g) (r • g) B H ▸

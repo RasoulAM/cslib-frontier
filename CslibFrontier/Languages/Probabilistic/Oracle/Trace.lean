@@ -70,6 +70,9 @@ unlogged calls and single-event calls reduce without extra list rewriting.
 * `Cslib.ProbOracleComp.interpret_simulateState_traceHandler`: interpreting a
   `simulateState`-wrapped `traceHandler` against a memoryless `PMF` oracle collapses to `runWith`
   of `traceHandler`.
+* `Cslib.ProbOracleComp.eval_run_simulateState_traceHandler`: evaluating a `simulateState`-wrapped
+  `traceHandler` on `ProbOracleComp.query` against a pure oracle collapses to `runWith` of
+  `traceHandler`.
 * `Cslib.ProbOracleComp.runWith_traceHandler_eq_eval_runLog`: bridge from newest-first
   `traceHandler` to oldest-first `ProbOracleComp.runLog`.
 * `Cslib.ProbOracleComp.tsum_uniformOfFintype_toOuterMeasure_mem_runWith_traceHandler_le`,
@@ -338,6 +341,19 @@ theorem interpret_simulateState_traceHandler
   rw [← hunit _ (handler q)]
   simp only [runWith_map, PMF.monad_map_eq_map, PMF.map_comp, Function.comp_def]
   rfl
+
+/-- Evaluating a `simulateState`-wrapped `traceHandler` on `ProbOracleComp.query` against a pure
+oracle `H` collapses to `runWith` of `traceHandler` on `fun q => PMF.pure (H q)`. -/
+theorem eval_run_simulateState_traceHandler
+    (H : ∀ q : Query, spec q)
+    (emit : (q : Query) → spec q → List Ev)
+    (program : ProbOracleComp spec α) (init : List Ev) :
+    ProbComp.eval
+        (((simulateState (traceHandler (ProbOracleComp.query (spec := spec)) emit) program).run
+          init).run fun q => pure (H q)) =
+      runWith (traceHandler (fun q => PMF.pure (H q)) emit) program init := by
+  rw [← interpret_pure_eq_eval_run, interpret_simulateState_traceHandler]
+  simp only [ProbOracleComp.query, OracleComp.interpret_query]
 
 /-- Running `traceHandler` against the evaluated replies of a memoryless `ProbComp` oracle from `[]`
 matches `ProbOracleComp.runLog` with its oldest-first log reversed and mapped through `emit`. -/

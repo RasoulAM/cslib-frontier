@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Models.AIROM.Core
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
 import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Probability.PMF.Uniform
 
 /-!
 # Domain-Equivalence Transport and Pointwise Helpers for `BitFixingOracle`
@@ -34,6 +35,9 @@ pointwise mass and empty-oracle lemmas for `BitFixingOracle.toPMF`.
 * `Cslib.Crypto.AIROM.isQueryBounded_reindexProg`, `Cslib.Crypto.AIROM.run_reindexProg`,
   `Cslib.Crypto.AIROM.evalAgainstOracle_reindex`: query-bound, execution, and `BF-ROM` evaluation
   transport for `reindexProg`.
+* `Cslib.Crypto.AIROM.evalAgainstOracle_sample_bind`,
+  `Cslib.Crypto.AIROM.evalAgainstOracle_sample_pair`: commute `evalAgainstOracle` past uniform
+  samples.
 -/
 
 namespace Cslib.Crypto.AIROM
@@ -155,5 +159,26 @@ public theorem evalAgainstOracle_reindex {D₁ D₂ R : Type}
   rw [evalAgainstOracle, ← toPMF_map_comp_equiv e O, PMF.bind_map]
   exact congrArg ((mapBitFixingOracle e O).toPMF.bind ·)
     (funext fun H' => congrArg ProbComp.eval (run_reindexProg e (fun x => pure (H' x)) p).symm)
+
+/-- Evaluating a `ProbOracleComp.sample` followed by `f` against an oracle distribution `μ`
+commutes with sampling from `PMF.uniformOfFintype`. -/
+public theorem evalAgainstOracle_sample_bind {D R α : Type} [Fintype α] [Nonempty α]
+    (μ : PMF (D → R)) (f : α → ProbOracleComp (fun _ : D => R) Bool) :
+    evalAgainstOracle μ (ProbOracleComp.sample ($ᵗ α) >>= f) =
+      (PMF.uniformOfFintype α).bind fun a => evalAgainstOracle μ (f a) := by
+  simp only [evalAgainstOracle, run_bind, run_sample, ProbComp.eval_bind, ProbComp.eval_uniform]
+  exact PMF.bind_comm ..
+
+/-- Evaluating two independent `ProbOracleComp.sample` calls followed by `f` against `μ` collapses
+to a single uniform draw from `α × β`. -/
+public theorem evalAgainstOracle_sample_pair {D R α β : Type} [Fintype α] [Nonempty α]
+    [Fintype β] [Nonempty β] (μ : PMF (D → R))
+    (f : α → β → ProbOracleComp (fun _ : D => R) Bool) :
+    evalAgainstOracle μ
+        (ProbOracleComp.sample ($ᵗ α) >>= fun a => ProbOracleComp.sample ($ᵗ β) >>= f a) =
+      (PMF.uniformOfFintype (α × β)).bind fun (a, b) => evalAgainstOracle μ (f a b) := by
+  simp only [evalAgainstOracle_sample_bind]
+  exact Probability.PMF.uniformOfFintype_bind_bind_equiv (Equiv.refl _)
+    fun (a, b) => evalAgainstOracle μ (f a b)
 
 end Cslib.Crypto.AIROM
