@@ -13,6 +13,7 @@ public import CslibFrontier.DataStructure.PrefixSums.Spec
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import Mathlib.Algebra.BigOperators.Group.List.Basic
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.SumTakeDrop
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.List.GetD
 
@@ -130,27 +131,6 @@ theorem Valid.getElem_le_sum {t : FenwickTree ℕ} {s : List ℕ} (hv : Valid t 
 
 /-! ## Bridging `List` slice sums and `Finset.Ico` sums -/
 
-private theorem sum_drop_take_eq_sum_Ico {α : Type*} [AddCommMonoid α]
-    (s : List α) {l r : ℕ} (hr : r ≤ s.length) :
-    ((s.take r).drop l).sum = ∑ i ∈ Finset.Ico l r, s.getD i 0 := by
-  induction r with
-  | zero =>
-    rw [List.take_zero, List.drop_nil, List.sum_nil, Finset.Ico_eq_empty (by omega),
-      Finset.sum_empty]
-  | succ r ih =>
-    rcases le_or_gt (r + 1) l with hle | hlt
-    · rw [List.drop_eq_nil_of_le ((List.length_take_le (r + 1) s).trans hle), List.sum_nil,
-        Finset.Ico_eq_empty (by omega), Finset.sum_empty]
-    · have hrl : l ≤ r := by omega
-      have hrs : r < s.length := by omega
-      have htake : s.take (r + 1) = s.take r ++ [s[r]'hrs] := by
-        rw [List.take_add_one, getElem?_pos s r hrs, Option.toList_some]
-      have hlen_r : (s.take r).length = r := List.length_take_of_le (Nat.le_of_lt hrs)
-      rw [htake, List.drop_append_of_le_length (by rw [hlen_r]; exact hrl),
-        List.sum_append, List.sum_singleton, ih (Nat.le_of_lt hrs),
-        Nat.Ico_succ_right_eq_insert_Ico hrl, Finset.sum_insert Finset.right_notMem_Ico,
-        List.getD_eq_getElem _ _ hrs, add_comm]
-
 private theorem take_eq_take_append_drop {α : Type*} (s : List α) {l r : ℕ} (h : l ≤ r) :
     s.take r = s.take l ++ (s.take r).drop l := by
   simpa only [List.take_take, Nat.min_eq_left h] using (List.take_append_drop l (s.take r)).symm
@@ -161,8 +141,8 @@ private theorem valid_iff_sum_Ico {α : Type*} [AddCommMonoid α]
       ∀ (m : ℕ) (_ : 1 ≤ m) (_ : m ≤ t.tree.size),
         t.tree[m - 1]'(by omega) = ∑ i ∈ Finset.Ico (m - lowbit m) m, s.getD i 0 := by
   unfold Valid
-  exact and_congr_right fun hsz => forall₃_congr fun m _ hm =>
-    by rw [sum_drop_take_eq_sum_Ico s (hsz ▸ hm)]
+  exact and_congr_right fun _ => forall₃_congr fun _ _ _ =>
+    by rw [Cslib.ForMathlib.List.sum_drop_take_eq_sum_Ico s]
 
 /-! ## Zero-initialized Fenwick tree -/
 
@@ -470,7 +450,7 @@ theorem BuildInv.getElem_le_sum {s : List ℕ} {m : ℕ} {tree : Array ℕ}
         ≤ ∑ i ∈ Finset.Ico 0 s.length, s.getD i 0 :=
           Finset.sum_le_sum_of_subset hsub
       _ = ((s.take s.length).drop 0).sum :=
-          (sum_drop_take_eq_sum_Ico s (Nat.le_refl _)).symm
+          (Cslib.ForMathlib.List.sum_drop_take_eq_sum_Ico s).symm
       _ = s.sum := by simp only [List.take_length, List.drop_zero]
   rcases lt_or_ge idx m with hlt | hge
   · rw [hinv.done_eq idx hidx1 hlt hidx_sz]

@@ -14,6 +14,7 @@ public import CslibFrontier.Computability.Languages.SardinasPatterson
 public import CslibFrontier.Foundations.Computability.MyhillNerodeMinimalDFAAndSyntacticMonoid
 import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import CslibFrontier.Foundations.Data.List.SumTakeDrop
 
 /-!
 # Deciding correcting codes for substitution SID channels
@@ -56,77 +57,25 @@ namespace Channel
 
 namespace SIDCorrecting
 
-/-! ### Window checks on bit lists -/
+/-! ### Window checks
 
-/-- The bounds of `bs` together with the bound `({sub}, 0, 1)` that forbids substitutions when
-no bound of `bs` counts them. -/
-def effBounds (bs : List SIDBound) : List SIDBound :=
-  if ∀ b ∈ bs, SIDKind.sub ∉ b.kinds then ⟨{.sub}, 0, 1⟩ :: bs else bs
+The window checks are shared with `ChannelsSIDDecide`: entries of any type, each weighted by a
+bound, are checked newest first, one bound at a time. -/
 
-/-- The bits `z` (the newest first) pass the window check of every bound of `bs` that counts
-substitutions. -/
-def WindowsOk (bs : List SIDBound) (z : List Bool) : Prop :=
-  ∀ b ∈ bs, SIDKind.sub ∈ b.kinds → (z.take b.l).count true ≤ b.m
+section Windows
 
-instance (bs : List SIDBound) : DecidablePred (WindowsOk bs) := fun z => by
-  unfold WindowsOk; infer_instance
+variable {β : Type*}
 
-/-- The window checks along the bits `s`, after the bits `r` (the newest first). -/
-def WinOk (bs : List SIDBound) : List Bool → List Bool → Prop
+/-- The checks `P` along the entries `s`, after the entries `r` (the newest first). -/
+def WinAll (P : List β → Prop) : List β → List β → Prop
   | _, [] => True
-  | r, b :: s => WindowsOk bs (b :: r) ∧ WinOk bs (b :: r) s
+  | r, x :: s => P (x :: r) ∧ WinAll P (x :: r) s
 
-/-- The indicator of the bit list `s`, `0` beyond its end. -/
-def ind (s : List Bool) (k : ℕ) : ℕ := if s.getD k false then 1 else 0
-
-theorem count_drop_take (s : List Bool) (j : ℕ) :
-    ∀ i ≤ s.length, ((s.take i).drop j).count true = ∑ k ∈ Finset.Ico j i, ind s k
-  | 0, _ => by simp
-  | i + 1, hi => by
-    rw [List.take_add_one, List.getElem?_eq_getElem (by omega)]
-    rcases le_or_gt j i with hj | hj
-    · rw [List.drop_append_of_le_length (by simp; omega), Finset.sum_Ico_succ_top hj,
-        List.count_append, count_drop_take s j i (by omega)]
-      rcases hb : s[i] <;>
-        simp [ind, List.getD_eq_getElem?_getD,
-          List.getElem?_eq_getElem (show i < s.length by omega),
-          hb]
-    · rw [Finset.Ico_eq_empty_of_le (by omega), List.drop_eq_nil_of_le (by simp; omega)]
-      simp
-
-theorem count_take_reverse_take (s : List Bool) {i : ℕ} (hi : i ≤ s.length) (l : ℕ) :
-    ((s.take i).reverse.take l).count true = ∑ k ∈ Finset.Ico (i - l) i, ind s k := by
-  rw [List.take_reverse, List.count_reverse, List.length_take, min_eq_left hi,
-    count_drop_take s _ i hi]
-
-theorem isWindowedSum_ind_iff (s : List Bool) (m l : ℕ) :
-    IsWindowedSum m l (ind s) ↔ ∀ i ≤ s.length, ((s.take i).reverse.take l).count true ≤ m := by
-  constructor
-  · intro h i hi
-    rw [count_take_reverse_take s hi]
-    exact (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico le_rfl (by omega))).trans
-      (h (i - l))
-  · intro h a
-    have hz : ∀ k, s.length ≤ k → ind s k = 0 := fun k hk => by
-      simp [ind, List.getD_eq_getElem?_getD, List.getElem?_eq_none hk]
-    rcases le_or_gt (a + l) s.length with ha | ha
-    · have := h (a + l) ha
-      rwa [count_take_reverse_take s ha, Nat.add_sub_cancel] at this
-    rcases le_or_gt s.length a with ha' | ha'
-    · rw [Finset.sum_eq_zero fun k hk => hz k (by simp at hk; omega)]
-      exact Nat.zero_le _
-    rw [← Finset.sum_Ico_consecutive _ ha'.le ha.le,
-      Finset.sum_eq_zero (s := Finset.Ico s.length (a + l)) fun k hk => hz k (by simp at hk; omega),
-      add_zero]
-    have := h s.length le_rfl
-    rw [count_take_reverse_take s le_rfl] at this
-    exact (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico (by omega) le_rfl)).trans this
-
-theorem winOk_iff (bs : List SIDBound) : ∀ (r s : List Bool),
-    WinOk bs r s ↔ ∀ i, 0 < i → i ≤ s.length → WindowsOk bs ((s.take i).reverse ++ r)
-  | r, [] => by simp only [WinOk, List.length_nil, true_iff]; intro i _ _; omega
-  | r, b :: s => by
-    rw [WinOk, winOk_iff bs (b :: r) s]
+theorem winAll_iff (P : List β → Prop) : ∀ (r s : List β),
+    WinAll P r s ↔ ∀ i, 0 < i → i ≤ s.length → P ((s.take i).reverse ++ r)
+  | r, [] => by simp only [WinAll, List.length_nil, true_iff]; intro i _ _; omega
+  | r, x :: s => by
+    rw [WinAll, winAll_iff P (x :: r) s]
     constructor
     · rintro ⟨h0, h1⟩ (_ | i) hi hi'
       · omega
@@ -137,42 +86,115 @@ theorem winOk_iff (bs : List SIDBound) : ∀ (r s : List Bool),
       exact ⟨by simpa using h 1 one_pos (by simp), fun i hi hi' => by
         simpa using h (i + 1) (by omega) (by simpa using hi')⟩
 
-theorem winOk_nil_iff (bs : List SIDBound) (s : List Bool) :
-    WinOk bs [] s ↔ ∀ b ∈ bs, SIDKind.sub ∈ b.kinds → IsWindowedSum b.m b.l (ind s) := by
-  rw [winOk_iff]
-  simp only [List.append_nil, WindowsOk, isWindowedSum_ind_iff]
+theorem sum_take_reverse_take (v : List ℕ) {i : ℕ} (hi : i ≤ v.length) (l : ℕ) :
+    ((v.take i).reverse.take l).sum = ∑ k ∈ Finset.Ico (i - l) i, v.getD k 0 := by
+  rw [List.take_reverse, List.sum_reverse, List.length_take, min_eq_left hi,
+    Cslib.ForMathlib.List.sum_drop_take_eq_sum_Ico v]
+
+theorem isWindowedSum_getD_iff (v : List ℕ) (m l : ℕ) :
+    IsWindowedSum m l (fun k => v.getD k 0) ↔
+      ∀ i ≤ v.length, ((v.take i).reverse.take l).sum ≤ m := by
   constructor
-  · intro h b hb hs i hi
+  · intro h i hi
+    rw [sum_take_reverse_take v hi]
+    exact (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico le_rfl (by omega))).trans
+      (h (i - l))
+  · intro h a
+    have hz : ∀ k, v.length ≤ k → v.getD k 0 = 0 := fun k hk => by
+      simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none hk]
+    rcases le_or_gt (a + l) v.length with ha | ha
+    · have := h (a + l) ha
+      rwa [sum_take_reverse_take v ha, Nat.add_sub_cancel] at this
+    rcases le_or_gt v.length a with ha' | ha'
+    · rw [Finset.sum_eq_zero fun k hk => hz k (by simp at hk; omega)]
+      exact Nat.zero_le _
+    rw [← Finset.sum_Ico_consecutive _ ha'.le ha.le,
+      Finset.sum_eq_zero (s := Finset.Ico v.length (a + l)) fun k hk => hz k (by simp at hk; omega),
+      add_zero]
+    have := h v.length le_rfl
+    rw [sum_take_reverse_take v le_rfl] at this
+    exact (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico (by omega) le_rfl)).trans this
+
+/-- The entries `z` (the newest first), weighted by `w b`, pass the window check of every bound
+`b ∈ B` with `c b`. -/
+def WindowSums (B : List SIDBound) (c : SIDBound → Prop) (w : SIDBound → β → ℕ) (z : List β) :
+    Prop :=
+  ∀ b ∈ B, c b → ((z.map (w b)).take b.l).sum ≤ b.m
+
+instance (B : List SIDBound) (c : SIDBound → Prop) [DecidablePred c] (w : SIDBound → β → ℕ) :
+    DecidablePred (WindowSums B c w) := fun z => by
+  unfold WindowSums; infer_instance
+
+/-- The window checks along all of `s` are the windowed-sum bounds on the weights of `s`. -/
+theorem winAll_windowSums_nil_iff (B : List SIDBound) (c : SIDBound → Prop)
+    (w : SIDBound → β → ℕ) (s : List β) :
+    WinAll (WindowSums B c w) [] s ↔
+      ∀ b ∈ B, c b → IsWindowedSum b.m b.l fun k => (s.map (w b)).getD k 0 := by
+  simp only [winAll_iff, List.append_nil, WindowSums, isWindowedSum_getD_iff, List.length_map,
+    ← List.map_take, ← List.map_reverse]
+  constructor
+  · intro h b hb hc i hi
     rcases Nat.eq_zero_or_pos i with rfl | hi0
     · simp
-    · exact h i hi0 hi b hb hs
-  · intro h i _ hi b hb hs
-    exact h b hb hs i hi
+    · exact h i hi0 hi b hb hc
+  · intro h i _ hi b hb hc
+    exact h b hb hc i hi
 
-/-- The last `L` bits of `r` (the newest first), padded with `false`. -/
-def pad (L : ℕ) (r : List Bool) : List.Vector Bool L :=
-  ⟨(r ++ List.replicate L false).take L, by simp⟩
+/-- The last `L` entries of `r` (the newest first), padded with `d`. -/
+def pad (d : β) (L : ℕ) (r : List β) : List.Vector β L :=
+  ⟨(r ++ List.replicate L d).take L, by simp⟩
 
-/-- Adds the newest bit `b` to the history `h` and forgets the oldest one. -/
-def push {L : ℕ} (b : Bool) (h : List.Vector Bool L) : List.Vector Bool L :=
-  ⟨(b :: h.toList).take L, by simp⟩
+/-- Adds the newest entry `x` to the history `h` and forgets the oldest one. -/
+def push {L : ℕ} (x : β) (h : List.Vector β L) : List.Vector β L :=
+  ⟨(x :: h.toList).take L, by simp⟩
 
-theorem push_pad (L : ℕ) (b : Bool) (r : List Bool) : push b (pad L r) = pad L (b :: r) := by
+theorem push_pad (d : β) (L : ℕ) (x : β) (r : List β) : push x (pad d L r) = pad d L (x :: r) := by
   apply Subtype.ext
   cases L <;> simp [push, pad, List.Vector.toList, List.take_take]
 
+theorem take_toList_pad (d : β) {L l : ℕ} (hl : l ≤ L) (r : List β) :
+    (pad d L r).toList.take l = (r ++ List.replicate L d).take l := by
+  simp [pad, List.Vector.toList, List.take_take, min_eq_left hl]
+
+end Windows
+
+/-! ### Window checks on bit lists -/
+
+/-- The bounds of `bs` together with the bound `({sub}, 0, 1)` that forbids substitutions when
+no bound of `bs` counts them. -/
+def effBounds (bs : List SIDBound) : List SIDBound :=
+  if ∀ b ∈ bs, SIDKind.sub ∉ b.kinds then ⟨{.sub}, 0, 1⟩ :: bs else bs
+
+/-- The bits `z` (the newest first) pass the window check of every bound of `bs` that counts
+substitutions. -/
+abbrev WindowsOk (bs : List SIDBound) : List Bool → Prop :=
+  WindowSums bs (SIDKind.sub ∈ ·.kinds) fun _ => Bool.toNat
+
+/-- The indicator of the bit list `s`, `0` beyond its end. -/
+def ind (s : List Bool) (k : ℕ) : ℕ := if s.getD k false then 1 else 0
+
+theorem getD_map_toNat (s : List Bool) : (fun k => (s.map Bool.toNat).getD k 0) = ind s := by
+  funext k
+  rcases h : s[k]? with _ | b
+  · simp [ind, List.getD_eq_getElem?_getD, h]
+  · cases b <;> simp [ind, List.getD_eq_getElem?_getD, h]
+
+theorem winOk_nil_iff (bs : List SIDBound) (s : List Bool) :
+    WinAll (WindowsOk bs) [] s ↔
+      ∀ b ∈ bs, SIDKind.sub ∈ b.kinds → IsWindowedSum b.m b.l (ind s) := by
+  rw [winAll_windowSums_nil_iff, getD_map_toNat]
+
 theorem windowsOk_pad {bs : List SIDBound} {L : ℕ} (hL : ∀ b ∈ bs, b.l ≤ L + 1) (b : Bool)
-    (r : List Bool) : WindowsOk bs (b :: (pad L r).toList) ↔ WindowsOk bs (b :: r) := by
-  have key : ∀ l ≤ L + 1, ((b :: (pad L r).toList).take l).count true =
-      ((b :: r).take l).count true := by
-    intro l hl
-    rcases l with _ | l
+    (r : List Bool) : WindowsOk bs (b :: (pad false L r).toList) ↔ WindowsOk bs (b :: r) := by
+  have key : ∀ l ≤ L + 1, (((b :: (pad false L r).toList).map Bool.toNat).take l).sum =
+      (((b :: r).map Bool.toNat).take l).sum := by
+    rintro (_ | l) hl
     · simp
-    simp only [pad, List.Vector.toList, List.take_succ_cons, List.take_take,
-      min_eq_left (show l ≤ L by omega), List.count_cons, List.take_append, List.count_append,
-      List.take_replicate]
-    simp [List.count_replicate]
-  simp only [WindowsOk]
+    rw [List.map_cons, List.map_cons, List.take_succ_cons, List.take_succ_cons, List.sum_cons,
+      List.sum_cons, ← List.map_take, take_toList_pad _ (by omega), List.take_append,
+      List.map_append, List.sum_append, List.take_replicate]
+    simp [← List.map_take]
+  simp only [WindowsOk, WindowSums]
   exact forall₂_congr fun bd hbd => by rw [key bd.l (hL bd hbd)]
 
 /-! ### Factorizations as sequences of codeword positions -/
@@ -296,6 +318,22 @@ theorem map_sym_flatMap_trace (L : List K) :
     apply List.ext_getElem (by simp [trace])
     intro i _ _
     simp [trace, CodePos.sym]
+
+/-- The finite messages over `K` are the symbol lists of the traces through `K` that start and
+end at codeword boundaries. -/
+theorem mem_finMessages_iff_trace {u : WordSchema α} :
+    u ∈ finMessages (K : Set (List α)) ↔
+      ∃ t : List (CodePos K), Trace none t ∧ u = .fin (t.map CodePos.sym) := by
+  constructor
+  · rintro ⟨L, hL, rfl⟩
+    refine ⟨(L.pmap Subtype.mk fun c h => by simpa using hL c h).flatMap trace,
+      (trace_none_iff _).2 ⟨_, rfl⟩, ?_⟩
+    simp only [map_sym_flatMap_trace, List.map_pmap, List.pmap_eq_map, List.map_id']
+  · rintro ⟨t, ht, rfl⟩
+    obtain ⟨L, rfl⟩ := (trace_none_iff _).1 ht
+    refine ⟨L.map Subtype.val, fun w hw => ?_, by rw [map_sym_flatMap_trace]⟩
+    obtain ⟨c, -, rfl⟩ := List.mem_map.1 hw
+    exact c.property
 
 /-! ### Outputs of substitution SID channels -/
 
@@ -492,7 +530,7 @@ of equal length, with two substitution sets that cover the positions where the w
 respect the bounds `effBounds bs`. -/
 def jointDFA : DFA (JointLetter K) (JointState bs K) where
   step := jointStep bs K
-  start := some (none, none, pad _ [], pad _ [], false)
+  start := some (none, none, pad false _ [], pad false _ [], false)
   accept := {s | JointAccepting bs K s}
 
 instance : DecidablePred (· ∈ (jointDFA bs K).accept) :=
@@ -507,12 +545,14 @@ theorem evalFrom_none (x : List (JointLetter K)) : (jointDFA bs K).evalFrom none
 
 theorem jointAccepting_evalFrom_iff : ∀ (x : List (JointLetter K)) (q₁ q₂ : Option (CodePos K))
     (r₁ r₂ : List Bool) (d : Bool),
-    JointAccepting bs K ((jointDFA bs K).evalFrom (some (q₁, q₂, pad _ r₁, pad _ r₂, d)) x) ↔
+    JointAccepting bs K
+      ((jointDFA bs K).evalFrom (some (q₁, q₂, pad false _ r₁, pad false _ r₂, d)) x) ↔
       Trace q₁ (x.map (·.pos₁)) ∧ Trace q₂ (x.map (·.pos₂)) ∧
       (∀ a ∈ x, a.pos₁.sym ≠ a.pos₂.sym → a.sub₁ = true ∨ a.sub₂ = true) ∧
-      WinOk (effBounds bs) r₁ (x.map (·.sub₁)) ∧ WinOk (effBounds bs) r₂ (x.map (·.sub₂)) ∧
+      WinAll (WindowsOk (effBounds bs)) r₁ (x.map (·.sub₁)) ∧
+      WinAll (WindowsOk (effBounds bs)) r₂ (x.map (·.sub₂)) ∧
       (d = true ∨ ∃ a ∈ x, a.pos₁.sym ≠ a.pos₂.sym)
-  | [], q₁, q₂, r₁, r₂, d => by simp [JointAccepting, Trace, WinOk]
+  | [], q₁, q₂, r₁, r₂, d => by simp [JointAccepting, Trace, WinAll]
   | a :: x, q₁, q₂, r₁, r₂, d => by
     have hp := windowsOk_pad (le_histLen bs)
     rw [DFA.evalFrom_cons, jointDFA_step, jointStep]
@@ -520,7 +560,7 @@ theorem jointAccepting_evalFrom_iff : ∀ (x : List (JointLetter K)) (q₁ q₂ 
     · rw [push_pad, push_pad, jointAccepting_evalFrom_iff x]
       obtain ⟨h1, h2, h3, h4, h5⟩ := hc
       rw [hp] at h4 h5
-      simp only [List.map_cons, Trace, WinOk, List.mem_cons,
+      simp only [List.map_cons, Trace, WinAll, List.mem_cons,
         exists_eq_or_imp, forall_eq_or_imp, Bool.or_eq_true, decide_eq_true_eq]
       tauto
     · rw [evalFrom_none]
@@ -540,17 +580,9 @@ theorem exists_mem_accepts_jointDFA_imp {K : Finset (List α)} {x : List (JointL
       ¬Disjoint ((sid bs).outputs u) ((sid bs).outputs w) := by
   have := (jointAccepting_evalFrom_iff bs K x none none [] [] false).1 hx
   obtain ⟨ht₁, ht₂, hd, hw₁, hw₂, hne⟩ := this
-  obtain ⟨L₁, hL₁⟩ := (trace_none_iff _).1 ht₁
-  obtain ⟨L₂, hL₂⟩ := (trace_none_iff _).1 ht₂
-  have hu : x.map (·.pos₁.sym) = (L₁.map Subtype.val).flatten := by
-    rw [← map_sym_flatMap_trace, ← hL₁, List.map_map]; rfl
-  have hw : x.map (·.pos₂.sym) = (L₂.map Subtype.val).flatten := by
-    rw [← map_sym_flatMap_trace, ← hL₂, List.map_map]; rfl
-  have hmem : ∀ L : List K, ∀ w ∈ L.map Subtype.val, w ∈ (K : Set (List α)) := fun L w hw => by
-    obtain ⟨c, -, rfl⟩ := List.mem_map.1 hw
-    exact c.property
-  refine ⟨.fin (x.map (·.pos₁.sym)), ⟨L₁.map Subtype.val, hmem L₁, by rw [hu]⟩,
-    .fin (x.map (·.pos₂.sym)), ⟨L₂.map Subtype.val, hmem L₂, by rw [hw]⟩, ?_, ?_⟩
+  refine ⟨.fin (x.map (·.pos₁.sym)),
+    mem_finMessages_iff_trace.2 ⟨_, ht₁, by rw [List.map_map]; rfl⟩, .fin (x.map (·.pos₂.sym)),
+    mem_finMessages_iff_trace.2 ⟨_, ht₂, by rw [List.map_map]; rfl⟩, ?_, ?_⟩
   · simp only [ne_eq, WordSchema.fin.injEq]
     intro h
     obtain ⟨a, ha, hne⟩ := hne.resolve_left (by simp)
@@ -606,27 +638,13 @@ theorem exists_mem_accepts_jointDFA_of (hsub : ∀ b ∈ bs, b.kinds ⊆ {.sub})
     (hw : w ∈ finMessages (K : Set (List α))) (hne : u ≠ w)
     (hnd : ¬Disjoint ((sid bs).outputs u) ((sid bs).outputs w)) :
     ∃ x, x ∈ (jointDFA bs K).accepts := by
-  obtain ⟨L₁, hL₁, rfl⟩ := hu
-  obtain ⟨L₂, hL₂, rfl⟩ := hw
+  obtain ⟨t₁, ht₁, rfl⟩ := mem_finMessages_iff_trace.1 hu
+  obtain ⟨t₂, ht₂, rfl⟩ := mem_finMessages_iff_trace.1 hw
   obtain ⟨z, hz₁, hz₂⟩ := Set.not_disjoint_iff.1 hnd
   obtain ⟨hlen, s₁, s₂, hs₁, hs₂, hd, hw₁, hw₂⟩ := common_output_imp hsub hz₁ hz₂
-  let t₁ := (L₁.pmap Subtype.mk fun c h => by simpa using hL₁ c h).flatMap (trace (K := K))
-  let t₂ := (L₂.pmap Subtype.mk fun c h => by simpa using hL₂ c h).flatMap (trace (K := K))
-  have ht₁ : t₁.map CodePos.sym = L₁.flatten := by
-    simp only [t₁, map_sym_flatMap_trace, List.map_pmap, List.pmap_eq_map, List.map_id']
-  have ht₂ : t₂.map CodePos.sym = L₂.flatten := by
-    simp only [t₂, map_sym_flatMap_trace, List.map_pmap, List.pmap_eq_map, List.map_id']
-  have hl₁ : t₁.length = L₁.flatten.length := by rw [← ht₁, List.length_map]
-  have hl₂ : t₂.length = t₁.length := by rw [hl₁, hlen, ← ht₂, List.length_map]
-  have hsym : ∀ i (hi : i < t₁.length), t₁[i].sym = L₁.flatten[i]'(hl₁ ▸ hi) ∧
-      (t₂[i]'(hl₂ ▸ hi)).sym = L₂.flatten[i]'(hlen ▸ hl₁ ▸ hi) := fun i hi =>
-    ⟨(List.getElem_map ..).symm.trans (List.getElem_of_eq ht₁ (by simpa using hi)),
-      (List.getElem_map ..).symm.trans (List.getElem_of_eq ht₂ (by simpa [hl₂] using hi))⟩
-  refine exists_mem_accepts_jointDFA_of_traces ((trace_none_iff _).2 ⟨_, rfl⟩)
-    ((trace_none_iff _).2 ⟨_, rfl⟩) hl₂ (hs₁.trans hl₁.symm) (hs₂.trans hl₁.symm)
-    (fun i hi h => hd i (hl₁ ▸ hi) (by rwa [← (hsym i hi).1, ← (hsym i hi).2])) hw₁ hw₂ ?_
-  rw [ht₁, ht₂]
-  exact fun h => hne (congrArg _ h)
+  exact exists_mem_accepts_jointDFA_of_traces ht₁ ht₂ (by simpa using hlen.symm)
+    (by simpa using hs₁) (by simpa using hs₂) (fun i hi h => hd i (by simpa using hi)
+      (by simpa using h)) hw₁ hw₂ fun h => hne (congrArg _ h)
 
 /-- **[JurgensenKonstantinidis1997, Theorem 4.2, p. 535], for substitution SID channels and
 `η = *`.** If every bound of `bs` counts only substitutions, a finite `K` is
