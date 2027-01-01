@@ -38,19 +38,34 @@ import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# Computational ROM security of Diffie–Hellman OPRF (`OPRF1` and `OPRF2`)
+# Standalone non-interactive ROM PRF security of 2HashDH and OPRF2 deviating-sender bounds
 
 Building on `CslibFrontier/Crypto/Protocols/OPRF/Scheme.lean`, this module formalizes the
-random-oracle pseudorandomness of `F'(k, x) := H'(x, k • H(x))` ([BonehShoup2023], Section 11.6.3,
-eq. (11.21), pp. 454–456) and its certified strict-PPT reduction to standard Computational
-Diffie–Hellman (`CDH`) ([BonehShoup2023], Exercise 11.3, p. 458), together with the
-deviating-sender wrong-output randomness bound for `OPRF2` (p. 456).
+standalone non-interactive random-oracle pseudorandomness of `F'(k, x) := H'(x, k • H(x))`
+([BonehShoup2023], Section 11.6.3, eq. (11.21), pp. 454-456) and its certified strict-PPT
+reduction to standard Computational Diffie-Hellman (`CDH`) ([BonehShoup2023], Exercise 11.3,
+p. 458), together with the validated word-level deviating-sender output randomness bound for
+`OPRF2` (p. 456).
 
-* **ROM PRF game (`oprfPRFWordRealGame`, `oprfPRFWordIdealGame`, `OPRFWordPRF`):** models a
-  fair-coin word distinguisher given `(n, d, pk)` (`pk = F.encode d (k • g)` when
-  `includePK = true` for `OPRF2`, and `pk = []` when `includePK = false` for `OPRF1`) and oracle
-  access `OPRFOp` to `.hashIn` (`H`), `.hashOut` (`H'`), and `.eval` (`F'(k, ·)` in real vs. an
-  independent random function `R(·)` in ideal).
+## Scope
+
+`OPRFWordPRF` captures non-interactive ROM PRF security of the underlying keyed function
+`F'(k, x) = H'(x, k • H(x))` keyed by `kp.secretKey` without (`includePK = false`, passing
+`pk = []`, underlying `OPRF1`) or with (`includePK = true`, passing `pk = F.encode d (k • g)`,
+underlying `OPRF2`) a published public key. `OPRFOp` exposes only `.hashIn`, `.hashOut`, and
+`.eval` (`oprfPRFWordRealGame` invokes only `oprfKeyGenWord` from
+`CslibFrontier/Crypto/Protocols/OPRF/Scheme.lean`).
+Interactive `OPRF1`/`OPRF2` protocol execution (`oprfBlind1Word`, `oprfSenderEvalWord`,
+`oprfUnblind1Word`), a blind-evaluation oracle `v ↦ k • v`, receiver-view exposure of the
+intermediate element `k • H(x)`, and malicious-receiver one-more protocol security (which requires
+one-more Diffie-Hellman / OMDH, [BonehShoup2023] pp. 455-456, rather than standard CDH) are
+explicitly out of scope here.
+
+* **Non-interactive ROM PRF game (`oprfPRFWordRealGame`, `oprfPRFWordIdealGame`, `OPRFWordPRF`):**
+  models a fair-coin word distinguisher given `(n, d, pk)` (`pk = F.encode d (k • g)` when
+  `includePK = true`, and `pk = []` when `includePK = false`, still keyed by `kp.secretKey`) and
+  oracle access `OPRFOp` to `.hashIn` (`H`), `.hashOut` (`H'`), and `.eval` (`F'(k, ·)` in real
+  vs. an independent random function `R(·)` in ideal).
 * **Concrete single-parameter CDH reduction (`oprfPRFConcreteError`,
   `oprfPRFConcreteError_mono`, `oprfPRFConcreteError_lt_one`, `advantage_oprfPRFWord_le`):** using
   eager-versus-lazy random-oracle presampling (`RandomOracle.eval_link_roEagerPkg_eq_roLazyPkg`)
@@ -64,16 +79,21 @@ deviating-sender wrong-output randomness bound for `OPRF2` (p. 456).
 * **Asymptotic recovery and fixed-curve sharpness (`WordCDH.oprfWordPRF`, `CDH.oprfWordPRF`,
   `oprfIdentityHashDistinguisher`, `expected_inv_order_le_two_mul_advantage_oprfPRFWord`,
   `not_oprfWordPRF_of_order_le`):** on growing-order families where expected inverse group order
-  and CDH advantage are negligible, asymptotic `OPRFWordPRF` follows with zero novel hardness
-  assumptions; conversely, the 2-query strict oracle-PPT distinguisher
-  `oprfIdentityHashDistinguisher` achieves advantage at least `(2 * q)⁻¹` whenever `H([])` hits the
-  identity, refuting asymptotic `OPRFWordPRF` on every bounded-order or single-curve family and
-  confirming sharpness of the inverse-order floor in `oprfPRFConcreteError`.
+  and CDH advantage are negligible, asymptotic non-interactive `OPRFWordPRF` follows from standard
+  `CDH`/`WordCDH` with zero novel hardness assumptions; conversely, the 2-query strict oracle-PPT
+  distinguisher `oprfIdentityHashDistinguisher` achieves advantage at least `(2 * q)⁻¹` whenever
+  `H([])` hits the identity, refuting asymptotic `OPRFWordPRF` on every bounded-order or
+  single-curve family and confirming sharpness of the inverse-order floor in
+  `oprfPRFConcreteError`.
 * **Deviating-sender `OPRF2` security (`oprf2_deviating_sender_hit_le`,
-  `closeTo_oprf2_deviating_sender_rom_eval`):** over a `DecodablePrimeOrderGroupFamily`, when a
-  deviating `OPRF2` sender adds `dev v ≠ 0` to `k • v`, the fair-coin receiver's validated
-  unblinded output hits any fixed set of `Q` sender queries to `H'` with probability at most
-  `Q / (F.order d - 1) + 2 / 2 ^ n`, leaving `H'(x, unblinded)` close to uniform.
+  `closeTo_oprf2_deviating_sender_rom_eval`):** over a `DecodablePrimeOrderGroupFamily`, for any
+  arbitrary word-level sender reply function `senderReply : List Bool → List Bool` applied to
+  `st.requestWord` (which may selectively answer honestly, deviate within the subgroup, or emit
+  malformed/non-subgroup words rejected as `none` by `oprfUnblind2Word`) and any `vWord`-adaptive
+  query list or `H'` cache of length at most `Q`, a wrong unblinded output hits the adaptive query
+  list with probability at most `Q / (F.order d - 1) + 2 / 2 ^ n`, and the joint distribution of
+  `(st.requestWord, evalOut)` is within `Q / (F.order d - 1) + 2 / 2 ^ n` of the ideal
+  abort/honest/fresh-uniform distribution.
 
 ## Main definitions
 
@@ -129,9 +149,11 @@ open scoped ENNReal NNReal
 
 /-! ### Oracle interface, games, and security definition -/
 
-/-- Oracle operations available to a ROM distinguisher against Diffie–Hellman OPRF: `hashIn`
-queries `H : {0,1}^* → G`, `hashOut` queries `H' : {0,1}^* × G → {0,1}^ℓ` (on words), and
-`eval` queries the OPRF evaluation oracle `x ↦ H'(x, k • H(x))` (real) or `R(x)` (ideal). -/
+/-- Oracle operations available to a non-interactive ROM PRF distinguisher against
+`F'(k, x) = H'(x, k • H(x))`: `hashIn` queries `H : {0,1}^* → G`, `hashOut` queries
+`H' : {0,1}^* × G → {0,1}^ℓ` (on words), and `eval` queries the direct evaluation oracle
+`x ↦ H'(x, k • H(x))` (real) or `R(x)` (ideal). Does not provide an interactive blind-evaluation
+oracle `v ↦ k • v` or expose the intermediate group element `k • H(x)`. -/
 inductive OPRFOp where
   /-- Evaluate the hash-to-group random oracle `H(x)`. -/
   | hashIn
@@ -194,9 +216,12 @@ updating both `cH` and `cH'`. -/
       let (y, cEval₁) ← memoize (fun _ => BitString.sampleList outLen) req.2 cEval
       return (y, (cH, cH', cEval₁))
 
-/-- Real ROM OPRF game ([BonehShoup2023], eq. (11.21), pp. 454–456): draws `d ← setup n` and
-key pair `kp ← oprfKeyGenWord F n d`, passes `pk = kp.publicKey` (`OPRF2`, `includePK = true`) or
-`[]` (`OPRF1`, `includePK = false`), and runs `adversary` against `oprfPRFRealHandler`. -/
+/-- Real non-interactive ROM PRF game for `F'(k, x) = H'(x, k • H(x))` ([BonehShoup2023],
+eq. (11.21), pp. 454-456, and Exercise 11.3, p. 458): draws `d ← setup n` and key pair
+`kp ← oprfKeyGenWord F n d`, passes `pk = kp.publicKey` (`includePK = true`, with published public
+key `u = k • g`) or `pk = []` (`includePK = false`, without published public key, still keyed by
+`kp.secretKey`), and runs `adversary` against `oprfPRFRealHandler`. Does not invoke interactive
+blinding/evaluation/unblinding or expose `v ↦ k • v` or `k • H(x)`. -/
 @[expose] noncomputable def oprfPRFWordRealGame (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (includePK : Bool) (outLen : ℕ → ℕ)
     (adversary : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp Bool) (n : ℕ) : Game :=
@@ -206,9 +231,9 @@ key pair `kp ← oprfKeyGenWord F n d`, passes `pk = kp.publicKey` (`OPRF2`, `in
     Prod.fst <$> ((adversary (n, d, pk)).runState fun q =>
       oprfPRFRealHandler F n d (outLen n) kp.secretKey q).run ([], [])
 
-/-- Ideal ROM OPRF game: draws `d ← setup n` and key pair `kp ← oprfKeyGenWord F n d`, passes `pk`
-as in the real game, and runs `adversary` against the independent random function `.eval` of
-`oprfPRFIdealHandler`. -/
+/-- Ideal non-interactive ROM PRF game: draws `d ← setup n` and key pair
+`kp ← oprfKeyGenWord F n d`, passes `pk` as in `oprfPRFWordRealGame`, and runs `adversary` against
+the independent random function `.eval` of `oprfPRFIdealHandler`. -/
 @[expose] noncomputable def oprfPRFWordIdealGame (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (includePK : Bool) (outLen : ℕ → ℕ)
     (adversary : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp Bool) (n : ℕ) : Game :=
@@ -218,11 +243,14 @@ as in the real game, and runs `adversary` against the independent random functio
     Prod.fst <$> ((adversary (n, d, pk)).runState fun q =>
       oprfPRFIdealHandler F n d (outLen n) q).run ([], [], [])
 
-/-- Word-level ROM pseudorandomness of the Diffie–Hellman OPRF ([BonehShoup2023], §11.6.3,
-eq. (11.21)): every uniform strict oracle-PPT adversary has negligible advantage distinguishing the
-real `F'(k, x) = H'(x, k • H(x))` game (`oprfPRFWordRealGame`) from the ideal random-function
-game (`oprfPRFWordIdealGame`). Setting `includePK = true` models `OPRF2` (with public key
-`u = k • g`) and `includePK = false` models `OPRF1` (without public key). -/
+/-- Standalone non-interactive word-level ROM PRF security of `F'(k, x) = H'(x, k • H(x))`
+([BonehShoup2023], §11.6.3, eq. (11.21), and §11.8, Exercise 11.3): every uniform strict
+oracle-PPT adversary has negligible advantage distinguishing the real `F'(k, x)` game
+(`oprfPRFWordRealGame`) from the ideal random-function game (`oprfPRFWordIdealGame`). Both modes
+are keyed by `kp.secretKey`: `includePK = true` publishes `u = k • g` (underlying `OPRF2`) and
+`includePK = false` passes `pk = []` without a published public key (underlying `OPRF1`).
+Interactive blind evaluation (`v ↦ k • v`), `k • H(x)` receiver-view leakage, and OMDH-based
+malicious-receiver `OPRF1`/`OPRF2` protocol security are out of scope. -/
 @[expose] def OPRFWordPRF (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
     (includePK : Bool) (outLen : ℕ → ℕ) : Prop :=
   ∀ adversary : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp Bool,
@@ -1562,12 +1590,15 @@ theorem oprfPRFConcreteError_lt_one {Q n : ℕ} {invOrder cdhProb : ℝ≥0}
     NNReal.coe_ofNat, NNReal.coe_one]
   linarith
 
-/-- **Concrete single-parameter CDH-to-OPRF advantage bound** ([BonehShoup2023], §11.6.3,
-eq. (11.21) and Exercise 11.3, p. 458): applies to EVERY `PrimeOrderGroupFamily`, EVERY `setup`
-(including fixed single-curve suites such as P-256, P-384, Ristretto255, and BLS12-381 G1), EVERY
-`includePK` (`OPRF1` or `OPRF2`), and EVERY `outLen` (including constant RFC 9497 output lengths).
-For any distinguisher making at most `Q` queries on valid inputs `(n, d, pk)` for
-`d ∈ (setup n).support`, its advantage is bounded by `oprfPRFConcreteError`. -/
+/-- **Concrete single-parameter CDH-to-non-interactive-ROM-PRF advantage bound** for
+`F'(k, x) = H'(x, k • H(x))` ([BonehShoup2023], §11.6.3, eq. (11.21) and §11.8, Exercise 11.3,
+p. 458): applies to EVERY `PrimeOrderGroupFamily`, EVERY `setup` (including fixed single-curve
+suites such as P-256, P-384, Ristretto255, and BLS12-381 G1), EVERY `includePK` (without or with
+published public key `u = k • g`), and EVERY `outLen` (including constant RFC 9497 output lengths).
+For any distinguisher making at most `Q` `OPRFOp` queries on valid inputs `(n, d, pk)` for
+`d ∈ (setup n).support`, its non-interactive PRF advantage is bounded by `oprfPRFConcreteError`.
+Interactive blind evaluation (`v ↦ k • v`) and OMDH-based malicious-receiver `OPRF1`/`OPRF2`
+protocol security are out of scope. -/
 theorem advantage_oprfPRFWord_le (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
     (includePK : Bool) (outLen : ℕ → ℕ)
     (adversary : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp Bool) (n Q : ℕ)
@@ -1612,18 +1643,22 @@ theorem advantage_oprfPRFWord_le (F : PrimeOrderGroupFamily) (setup : ℕ → PM
     push_cast [ENNReal.coe_div (pow_ne_zero n two_ne_zero)]
     rfl
 
-/-- **Word-level CDH implies Diffie–Hellman OPRF pseudorandomness** ([BonehShoup2023], §11.6.3,
-eq. (11.21) and Exercise 11.3, p. 458): every uniform strict oracle-PPT distinguisher against
-`OPRF2` (`includePK = true`) or `OPRF1` (`includePK = false`) has negligible advantage under
+/-- **Word-level CDH implies standalone non-interactive ROM PRF security of `F'(k, x)`**
+([BonehShoup2023], §11.6.3, eq. (11.21) and §11.8, Exercise 11.3, p. 458): every uniform strict
+oracle-PPT distinguisher against the standalone non-interactive ROM PRF
+`F'(k, x) = H'(x, k • H(x))` with published public key (`includePK = true`) or without published
+public key (`includePK = false`, still keyed by `kp.secretKey`) has negligible advantage under
 `WordCDH`, whenever `outLen` is polynomial-time computable in unary and `setup` outputs group
 descriptions of polynomially bounded length.
 
-**Asymptotic scope:** Both `F.WordCDH setup` and `OPRFWordPRF F setup includePK outLen` require
-negligible expected inverse group order (and are provably `False` on fixed single-curve families
-such as P-256, P-384, Ristretto255, and BLS12-381 G1; see `not_oprfWordPRF_of_order_le`). On fixed
-concrete curves, use the explicit concrete bound `advantage_oprfPRFWord_le` together with
-`oprfPRFConcreteError_lt_one` (and
-`DecodablePrimeOrderGroupFamily.succProbability_cdhWordGame_le_cdhGame` for typed CDH). -/
+**Model and asymptotic scope:** `OPRFWordPRF` covers only non-interactive `.hashIn`/`.hashOut`/
+`.eval` queries; interactive blind evaluation (`v ↦ k • v`), `k • H(x)` receiver-view exposure,
+and OMDH-based malicious-receiver `OPRF1`/`OPRF2` protocol security are out of scope. Both
+`F.WordCDH setup` and `OPRFWordPRF F setup includePK outLen` require negligible expected inverse
+group order (and are provably `False` on fixed single-curve families such as P-256, P-384,
+Ristretto255, and BLS12-381 G1; see `not_oprfWordPRF_of_order_le`). On fixed concrete curves, use
+the explicit concrete bound `advantage_oprfPRFWord_le` together with `oprfPRFConcreteError_lt_one`
+(and `DecodablePrimeOrderGroupFamily.succProbability_cdhWordGame_le_cdhGame` for typed CDH). -/
 theorem WordCDH.oprfWordPRF {F : PrimeOrderGroupFamily} {setup : ℕ → PMF F.Desc}
     {includePK : Bool} {outLen : ℕ → ℕ}
     (hCDH : F.WordCDH setup)
@@ -1648,11 +1683,14 @@ theorem WordCDH.oprfWordPRF {F : PrimeOrderGroupFamily} {setup : ℕ → PMF F.D
       (fun d hd pk hpk => hQ_bound n d (hdesc_le n d hd) pk hpk)
   negligible using hle
 
-/-- **Typed CDH implies Diffie–Hellman OPRF pseudorandomness** for every
-`DecodablePrimeOrderGroupFamily` ([BonehShoup2023], §11.6.3, eq. (11.21) and Exercise 11.3,
+/-- **Typed CDH implies standalone non-interactive ROM PRF security of `F'(k, x)`** for every
+`DecodablePrimeOrderGroupFamily` ([BonehShoup2023], §11.6.3, eq. (11.21) and §11.8, Exercise 11.3,
 p. 458): derived directly from `WordCDH.oprfWordPRF` via `cdh_iff_encoded`.
 
-**Asymptotic scope:** Applies to growing-order families satisfying `F.toPrimeOrderGroupFamily.CDH
+**Model and asymptotic scope:** Covers standalone non-interactive ROM PRF security without
+(`includePK = false`) or with (`includePK = true`) published public key (excluding interactive
+blind-evaluation oracles, `k • H(x)` exposure, and OMDH malicious-receiver `OPRF1`/`OPRF2`
+protocol security). Applies to growing-order families satisfying `F.toPrimeOrderGroupFamily.CDH
 setup`; on fixed concrete curves, use the explicit concrete bound `advantage_oprfPRFWord_le`
 together with `F.succProbability_cdhWordGame_le_cdhGame` and `oprfPRFConcreteError_lt_one`. -/
 theorem CDH.oprfWordPRF {F : DecodablePrimeOrderGroupFamily} {setup : ℕ → PMF F.Desc}
@@ -1888,139 +1926,192 @@ theorem not_oprfWordPRF_of_order_le (F : PrimeOrderGroupFamily) (setup : ℕ →
 
 /-! ### Deviating-sender `OPRF2` security in the random-oracle model -/
 
-/-- **Deviating-sender `OPRF2` oracle-hit bound** ([BonehShoup2023], §11.6.3, p. 456): over any
-`DecodablePrimeOrderGroupFamily`, when a deviating sender adds `dev v ≠ 0` to `k • v`, the
-fair-coin receiver's validated `H'` query word
-`some (encProd encBits encBits (xWord, uWord))` (where `uWord` comes from `oprfUnblind2Word`) hits
-any fixed list `queries` of `H'` queries with probability at most
-`queries.length / (F.order d - 1) + 2 / 2 ^ n`. -/
-theorem oprf2_deviating_sender_hit_le (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
-    (k : ZMod (F.order d)) (h : F.Carrier d) (dev : F.Carrier d → F.Carrier d)
-    (hdev : ∀ v, dev v ≠ 0) (xWord : List Bool) (queries : List (List Bool)) :
-    ((ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).map fun opt => do
-      let st ← opt
-      let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
-        (st.maskExp : ZMod (F.order d)) h
-      let uWord ← oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
-        (F.encode d (k • v + dev v))
-      some (encProd encBits encBits (xWord, uWord))).toOuterMeasure
-      {q | ∃ qWord ∈ queries, q = some qWord} ≤
-      ((queries.length : ℝ≥0∞) / (F.order d - 1 : ℕ)) + ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+private theorem uniform_units_hit_queries_le (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (k : ZMod (F.order d)) (h : F.Carrier d) (xWord : List Bool) (queries : List (List Bool)) :
+    (PMF.uniformOfFintype (ZMod (F.order d))ˣ).toOuterMeasure
+      {ρ | encProd encBits encBits (xWord, F.encode d (k • h + ρ • F.generator d)) ∈ queries} ≤
+      (queries.length : ℝ≥0∞) / (F.order d - 1 : ℕ) := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   let q := F.order d
-  let f : F.Carrier d → List Bool := fun u => encProd encBits encBits (xWord, F.encode d u)
-  rw [Cslib.Probability.PMF.map_congr_on_support _ _ (Option.map fun st =>
-      let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
-        (st.maskExp : ZMod (F.order d)) h
-      f (maskedUnblind (k • F.generator d) (expToUnit (F.order d) st.blindExp)
-        (st.maskExp : ZMod (F.order d)) (k • v + dev v))) fun opt hopt => by
-    supp_cases hopt [oprfBlind2Word, F.isElem_encode] with ⟨ρ, hρsup, _, _, rfl⟩
-    dsimp only [Option.bind_eq_bind, Option.bind_some, Option.map_some, f]
-    rw [oprfUnblind2Word_encode
-      (F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hρsup)]
-    rfl]
-  have hj := (oprf2_deviating_sender_joint F n d k h dev hdev).map (Option.map fun p => f p.2)
-  simp only [pmf_norm, PMF.bind_const, Option.map_map, Function.comp_def, Option.map_some] at hj
-  let g : (ZMod q)ˣ → List Bool := fun ρ => f (k • h + (ρ : ZMod q) • F.generator d)
+  let g : (ZMod q)ˣ → List Bool := fun ρ =>
+    encProd encBits encBits (xWord, F.encode d (k • h + ρ • F.generator d))
   have hginj : Function.Injective g := fun ρ₁ ρ₂ hρ =>
-    Units.ext (F.smul_generator_injective d (add_left_cancel (F.encode_injective d
-      (by simpa [g, f] using congrArg dropDelimited hρ))))
-  have hunif : ((PMF.uniformOfFintype (ZMod q)ˣ).map fun ρ => some (g ρ)).toOuterMeasure
-      {w | ∃ qWord ∈ queries, w = some qWord} ≤
-      (queries.length : ℝ≥0∞) / (q - 1 : ℕ) := by
-    have hfilt : (Finset.univ.filter fun ρ : (ZMod q)ˣ => g ρ ∈ queries).card ≤ queries.length :=
-      ((Finset.card_image_of_injective _ hginj).symm.trans_le (Finset.card_le_card fun w hw => by
-        rcases Finset.mem_image.mp hw with ⟨_, hmem, rfl⟩
-        exact List.mem_toFinset.mpr (Finset.mem_filter.mp hmem).2)).trans
-        (List.toFinset_card_le queries)
-    rw [PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_apply, tsum_fintype]
-    have hsum : ∑ ρ : (ZMod q)ˣ,
-          ((fun ρ => some (g ρ)) ⁻¹' {w | ∃ qWord ∈ queries, w = some qWord}).indicator
-          (PMF.uniformOfFintype (ZMod q)ˣ) ρ =
-        ∑ ρ : (ZMod q)ˣ, if g ρ ∈ queries then ((q - 1 : ℕ) : ℝ≥0∞)⁻¹ else 0 :=
-      Finset.sum_congr rfl fun ρ _ => by
-        by_cases hmem : g ρ ∈ queries <;>
-          simp [Set.indicator, hmem, PMF.uniformOfFintype_apply, ZMod.card_units_eq_totient,
-            Nat.totient_prime Fact.out]
-    rw [hsum, Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const, nsmul_eq_mul,
-      div_eq_mul_inv]
-    gcongr
-  exact (hj {w | ∃ qWord ∈ queries, w = some qWord}).trans (add_le_add hunif le_rfl)
+    Units.ext (F.smul_generator_injective d (by
+      have h1 : F.encode d (k • h + ρ₁ • F.generator d) =
+          F.encode d (k • h + ρ₂ • F.generator d) := by
+        simpa [g] using congrArg dropDelimited hρ
+      simpa only [Units.smul_def] using add_left_cancel (F.encode_injective d h1)))
+  have hfilt : (Finset.univ.filter fun ρ : (ZMod q)ˣ => g ρ ∈ queries).card ≤ queries.length :=
+    ((Finset.card_image_of_injective _ hginj).symm.trans_le (Finset.card_le_card fun w hw => by
+      rcases Finset.mem_image.mp hw with ⟨_, hmem, rfl⟩
+      exact List.mem_toFinset.mpr (Finset.mem_filter.mp hmem).2)).trans
+      (List.toFinset_card_le queries)
+  rw [PMF.toOuterMeasure_apply, tsum_fintype]
+  have hsum : ∑ ρ : (ZMod q)ˣ,
+        ({ρ : (ZMod q)ˣ | g ρ ∈ queries}).indicator (PMF.uniformOfFintype (ZMod q)ˣ) ρ =
+      ∑ ρ : (ZMod q)ˣ, if g ρ ∈ queries then ((q - 1 : ℕ) : ℝ≥0∞)⁻¹ else 0 :=
+    Finset.sum_congr rfl fun ρ _ => by
+      by_cases hmem : g ρ ∈ queries <;>
+        simp [Set.indicator, hmem, PMF.uniformOfFintype_apply, ZMod.card_units_eq_totient,
+          Nat.totient_prime Fact.out]
+  rw [hsum, Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const, nsmul_eq_mul,
+    div_eq_mul_inv]
+  gcongr
 
-/-- **Deviating-sender `OPRF2` output randomness in the ROM** ([BonehShoup2023], §11.6.3, p. 456):
-over any `DecodablePrimeOrderGroupFamily`, against any fixed cache of `cache.length` prior queries
-to `H'`, a deviating sender adding `dev v ≠ 0` to `k • v` leaves the fair-coin receiver's
-validated word-level unblinded ROM evaluation `some <$> H'(x, uWord)` within statistical distance
-`cache.length / (F.order d - 1) + 2 / 2 ^ n` of `(BitString.uniformList outLen).map some`. -/
+/-- **Deviating-sender `OPRF2` adaptive oracle-hit bound** ([BonehShoup2023], §11.6.3 and
+Remark 11.3, p. 456): over any `DecodablePrimeOrderGroupFamily`, for any arbitrary word-level
+sender reply function `senderReply : List Bool → List Bool` (which may selectively answer honestly,
+deviate within the subgroup, or emit malformed/non-subgroup words rejected by `oprfUnblind2Word`)
+and any `vWord`-dependent query list `queries : List Bool → List (List Bool)` of length at most
+`Q`, the probability that validated `oprfUnblind2Word` outputs a wrong unblinded word
+`uWord ≠ F.encode d (k • h)` whose `H'` query `(xWord, uWord)` lands in `queries st.requestWord`
+is at most `Q / (F.order d - 1) + 2 / 2 ^ n`. -/
+theorem oprf2_deviating_sender_hit_le (F : DecodablePrimeOrderGroupFamily) (n Q : ℕ) (d : F.Desc)
+    (k : ZMod (F.order d)) (h : F.Carrier d) (senderReply : List Bool → List Bool)
+    (xWord : List Bool) (queries : List Bool → List (List Bool))
+    (hQ : ∀ vWord, (queries vWord).length ≤ Q) :
+    ((ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).map
+      (Option.map fun st =>
+        (st.requestWord,
+          oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
+            (senderReply st.requestWord)))).toOuterMeasure
+      {p | ∃ vWord uWord, p = some (vWord, some uWord) ∧
+        uWord ≠ F.encode d (k • h) ∧
+        encProd encBits encBits (xWord, uWord) ∈ queries vWord} ≤
+      ((Q : ℝ≥0∞) / (F.order d - 1 : ℕ)) + ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  let S : Set (Option (List Bool × Option (List Bool))) :=
+    {p | ∃ vWord uWord, p = some (vWord, some uWord) ∧
+      uWord ≠ F.encode d (k • h) ∧
+      encProd encBits encBits (xWord, uWord) ∈ queries vWord}
+  have hj := oprf2_deviating_sender_joint F n d k h senderReply S
+  refine hj.trans (add_le_add ?_ le_rfl)
+  rw [PMF.toOuterMeasure_bind_apply]
+  refine (tsum_le_tsum fun τ => mul_le_mul_of_nonneg_left (a := (PMF.uniformOfFintype _) τ)
+    (c := ((Q : ℝ≥0∞) / (F.order d - 1 : ℕ))) ?_ zero_le).trans_eq (by
+      rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
+  dsimp only
+  rw [PMF.toOuterMeasure_map_apply]
+  cases he : F.isElem (d, senderReply (F.encode d (τ • F.generator d)))
+  · simp [S]
+  · by_cases hhon :
+        senderReply (F.encode d (τ • F.generator d)) = F.encode d (k • τ • F.generator d)
+    · simp [S, hhon]
+    · have hsub : (fun ρ : (ZMod (F.order d))ˣ =>
+          some (F.encode d (τ • F.generator d),
+            some (F.encode d (k • h + ρ • F.generator d)))) ⁻¹' S ⊆
+          {ρ | encProd encBits encBits (xWord, F.encode d (k • h +
+            ρ • F.generator d)) ∈ queries (F.encode d (τ • F.generator d))} := by
+        intro ρ hρ
+        rcases hρ with ⟨v', u', heq, _, hmem⟩
+        cases heq
+        exact hmem
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hhon]
+      refine ((PMF.uniformOfFintype _).toOuterMeasure.mono hsub).trans
+        ((uniform_units_hit_queries_le F d k h xWord
+          (queries (F.encode d (τ • F.generator d)))).trans ?_)
+      gcongr
+      exact hQ (F.encode d (τ • F.generator d))
+
+/-- **Deviating-sender `OPRF2` joint output randomness in the ROM** ([BonehShoup2023], §11.6.3 and
+Remark 11.3, p. 456): over any `DecodablePrimeOrderGroupFamily`, for any arbitrary word-level
+sender reply function `senderReply : List Bool → List Bool` applied directly to `st.requestWord`
+and any `vWord`-adaptive prior `H'` cache `cache : List Bool → List (List Bool × List Bool)` of
+length at most `Q`, the joint distribution of `(st.requestWord, evalOut)` from validated
+`oprfUnblind2Word` and `RandomOracle.answer` is within statistical distance
+`Q / (F.order d - 1) + 2 / 2 ^ n` of the ideal joint law over uniform `τ : ZMod (F.order d)`
+(`v = τ • g`, `vWord = F.encode d v`) that aborts with `none` when `senderReply vWord` fails
+`F.isElem`, evaluates `H'` at `(xWord, F.encode d (k • h))` when `senderReply vWord = F.encode d
+(k • v)`, and draws fresh uniform `BitString.uniformList outLen` otherwise. -/
 theorem closeTo_oprf2_deviating_sender_rom_eval (F : DecodablePrimeOrderGroupFamily)
-    (n outLen : ℕ) (d : F.Desc) (k : ZMod (F.order d)) (h : F.Carrier d)
-    (dev : F.Carrier d → F.Carrier d) (hdev : ∀ v, dev v ≠ 0) (xWord : List Bool)
-    (cache : List (List Bool × List Bool)) :
+    (n Q outLen : ℕ) (d : F.Desc) (k : ZMod (F.order d)) (h : F.Carrier d)
+    (senderReply : List Bool → List Bool) (xWord : List Bool)
+    (cache : List Bool → List (List Bool × List Bool))
+    (hQ : ∀ vWord, (cache vWord).length ≤ Q) :
     CloseTo
       ((ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).bind fun opt =>
         match opt with
         | none => PMF.pure none
         | some st =>
-          let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
-            (st.maskExp : ZMod (F.order d)) h
           match oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
-              (F.encode d (k • v + dev v)) with
-          | none => PMF.pure none
+              (senderReply st.requestWord) with
+          | none => PMF.pure (some (st.requestWord, none))
           | some uWord =>
             (RandomOracle.answer (fun _ => BitString.uniformList outLen)
-              (encProd encBits encBits (xWord, uWord)) (RandomOracle.ofList cache)).map
-              (fun p => some p.1))
-      ((BitString.uniformList outLen).map some)
-      (((cache.length : ℝ≥0∞) / (F.order d - 1 : ℕ)) + ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞)) := by
-  let qDist : PMF (Option (List Bool)) :=
-    (ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).map fun opt => do
-      let st ← opt
-      let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
-        (st.maskExp : ZMod (F.order d)) h
-      let uWord ← oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
-        (F.encode d (k • v + dev v))
-      some (encProd encBits encBits (xWord, uWord))
-  let queries := cache.map Prod.fst
-  let evalOpt : Option (List Bool) → PMF (Option (List Bool))
+              (encProd encBits encBits (xWord, uWord))
+              (RandomOracle.ofList (cache st.requestWord))).map
+              (fun p => some (st.requestWord, some p.1)))
+      ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun τ =>
+        let v := τ • F.generator d
+        let vWord := F.encode d v
+        let wWord := senderReply vWord
+        if !F.isElem (d, wWord) then
+          PMF.pure (some (vWord, none))
+        else if wWord = F.encode d (k • v) then
+          (RandomOracle.answer (fun _ => BitString.uniformList outLen)
+            (encProd encBits encBits (xWord, F.encode d (k • h)))
+            (RandomOracle.ofList (cache vWord))).map
+            (fun p => some (vWord, some p.1))
+        else
+          (BitString.uniformList outLen).map fun y => some (vWord, some y))
+      (((Q : ℝ≥0∞) / (F.order d - 1 : ℕ)) + ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞)) := by
+  let evalJoint : Option (List Bool × Option (List Bool)) →
+      PMF (Option (List Bool × Option (List Bool)))
     | none => PMF.pure none
-    | some qWord => (RandomOracle.answer (fun _ => BitString.uniformList outLen) qWord
-        (RandomOracle.ofList cache)).map (fun p => some p.1)
-  have hnone0 : none ∉ qDist.support := by
-    intro hmem
-    simp only [qDist, PMF.mem_support_map_iff] at hmem
-    obtain ⟨opt, hopt, hopt_none⟩ := hmem
-    supp_cases hopt [oprfBlind2Word, F.isElem_encode] with ⟨ρ, hρsup, _, _, rfl⟩
-    simp [oprfUnblind2Word_encode
-      (F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hρsup)] at hopt_none
-  have hclose : CloseTo (qDist.bind evalOpt) ((BitString.uniformList outLen).map some)
-      (qDist.toOuterMeasure {q | ∃ qWord ∈ queries, q = some qWord}) := by
-    refine (PMF.bind_const qDist ((BitString.uniformList outLen).map some)) ▸
-      (CloseTo.bind_right_tsum qDist (f := evalOpt)
-        (g := fun _ => (BitString.uniformList outLen).map some)
-        (err := fun qOpt => if ∃ qWord ∈ queries, qOpt = some qWord then (1 : ℝ≥0∞) else 0)
-        fun qOpt hqOpt => ?_).mono (le_of_eq ?_)
-    · cases qOpt with
-      | none => exact absurd hqOpt hnone0
-      | some qWord =>
-        by_cases hmem : qWord ∈ queries
-        · simp only [Option.some.injEq, exists_eq_right', hmem, ↓reduceIte]
-          exact fun S => (PMF.toOuterMeasure_le_one _ S).trans le_add_self
-        · have hnone : (RandomOracle.ofList cache) qWord = none :=
-            List.lookup_eq_none_iff.mpr fun p hp =>
-              bne_iff_ne.mpr fun heq => hmem (List.mem_map.mpr ⟨p, hp, heq.symm⟩)
-          simp only [evalOpt, Option.some.injEq, exists_eq_right', hmem, ↓reduceIte,
-            RandomOracle.answer_of_none _ _ _ hnone, pmf_norm, CloseTo.refl]
-    · rw [PMF.toOuterMeasure_apply]
-      exact tsum_congr fun qOpt => by
-        by_cases hmem : ∃ qWord ∈ queries, qOpt = some qWord <;> simp [Set.indicator, hmem]
-  have hbound := hclose.mono (oprf2_deviating_sender_hit_le F n d k h dev hdev xWord queries)
-  simp only [qDist, queries, List.length_map, PMF.bind_map, Function.comp_def] at hbound
-  refine Eq.subst (motive := fun μ => CloseTo μ _ _) ?_ hbound
-  refine congrArg (PMF.bind _) (funext fun opt => ?_)
-  cases opt with
-  | none => rfl
-  | some st =>
-    dsimp only [Option.bind_eq_bind, Option.bind_some]
-    cases oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp _ <;> rfl
+    | some (vWord, none) => PMF.pure (some (vWord, none))
+    | some (vWord, some uWord) =>
+      (RandomOracle.answer (fun _ => BitString.uniformList outLen)
+        (encProd encBits encBits (xWord, uWord))
+        (RandomOracle.ofList (cache vWord))).map fun p => some (vWord, some p.1)
+  have hstep1 := (oprf2_deviating_sender_joint F n d k h senderReply).bind_left evalJoint
+  rw [PMF.bind_map, PMF.bind_bind] at hstep1
+  convert (hstep1.trans (CloseTo.bind_right (PMF.uniformOfFintype (ZMod (F.order d)))
+    fun τ _ => ?_)).mono (le_of_eq (add_comm _ _)) using 1
+  · refine congrArg (PMF.bind _) (funext fun opt => ?_)
+    cases opt with
+    | none => rfl
+    | some st =>
+      dsimp only [Function.comp_apply, Option.map_some]
+      cases oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
+          (senderReply st.requestWord) <;> rfl
+  · dsimp only
+    cases he : F.isElem (d, senderReply (F.encode d (τ • F.generator d)))
+    · simp only [Bool.not_false, ↓reduceIte, PMF.bind_map, Function.comp_def, evalJoint,
+        PMF.bind_const]
+      exact (CloseTo.refl _).mono zero_le
+    · by_cases hhon :
+          senderReply (F.encode d (τ • F.generator d)) = F.encode d (k • τ • F.generator d)
+      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hhon, PMF.bind_map,
+          Function.comp_def, evalJoint, PMF.bind_const]
+        exact (CloseTo.refl _).mono zero_le
+      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hhon, PMF.bind_map,
+          Function.comp_def, evalJoint]
+        let qs := (cache (F.encode d (τ • F.generator d))).map Prod.fst
+        let qOf (ρ : (ZMod (F.order d))ˣ) := encProd encBits encBits
+          (xWord, F.encode d (k • h + ρ • F.generator d))
+        rw [← PMF.bind_const (PMF.uniformOfFintype (ZMod (F.order d))ˣ)
+          ((BitString.uniformList outLen).map fun y =>
+            some (F.encode d (τ • F.generator d), some y))]
+        refine (CloseTo.bind_right_tsum (PMF.uniformOfFintype (ZMod (F.order d))ˣ)
+          (err := fun ρ => if qOf ρ ∈ qs then (1 : ℝ≥0∞) else 0) fun ρ _ => ?_).mono ?_
+        · by_cases hmem : qOf ρ ∈ qs
+          · simp only [hmem, ↓reduceIte]
+            exact fun S => (PMF.toOuterMeasure_le_one _ S).trans le_add_self
+          · have hnone :
+                (RandomOracle.ofList (cache (F.encode d (τ • F.generator d)))) (qOf ρ) = none :=
+              List.lookup_eq_none_iff.mpr fun p hp =>
+                bne_iff_ne.mpr fun heq => hmem (List.mem_map.mpr ⟨p, hp, heq.symm⟩)
+            simp only [hmem, ↓reduceIte, qOf, RandomOracle.answer_of_none _ _ _ hnone,
+              PMF.map_comp, Function.comp_def]
+            exact CloseTo.refl _
+        · refine (le_of_eq (by
+              rw [PMF.toOuterMeasure_apply]
+              exact tsum_congr fun ρ => by
+                simp only [Set.indicator, Set.mem_ofPred_eq, qOf]
+                split_ifs <;> simp)).trans
+            ((uniform_units_hit_queries_le F d k h xWord qs).trans ?_)
+          rw [List.length_map]
+          gcongr
+          exact hQ (F.encode d (τ • F.generator d))
 
 end Cslib.Crypto.Protocols.OPRF

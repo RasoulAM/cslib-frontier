@@ -465,33 +465,25 @@ register_result "dh-oprf-rom-pseudorandomness-from-cdh" where
   ]
   scope := "Certifies a uniform strict-PPT ROM reduction for standalone non-interactive PRF \
     security (OPRFWordPRF) of F'(k, x) = H'(x, k • H(x)) to standard WordCDH (over any \
-    PrimeOrderGroupFamily) and CDH (over a DecodablePrimeOrderGroupFamily), both without public \
-    key (includePK = false, still keyed by kp.secretKey, for OPRF1) and with public key \
-    pk = k • g (includePK = true, for OPRF2), assuming unary-polytime outLen \
-    (ComputableInPolyTime outLen encUnary encUnary) and polynomially bounded (F.encDesc d).length \
-    on setup support. OPRFOp exposes only .hashIn (H), .hashOut (H'), and .eval (returning \
-    H'(x, k • H(x)) in real vs. independent R(x) in ideal): there is no interactive OPRF1/OPRF2 \
-    protocol execution, no blind-evaluation oracle v ↦ k • v, no exposed intermediate unblinded \
-    element k • H(x), and no receiver privacy or malicious-receiver OPRF security (interactive \
+    PrimeOrderGroupFamily) and CDH (over a DecodablePrimeOrderGroupFamily), both without \
+    published public key (includePK = false, still keyed by kp.secretKey with pk = [], \
+    underlying OPRF1) and with published public key pk = k • g (includePK = true, underlying \
+    OPRF2), assuming unary-polytime outLen (ComputableInPolyTime outLen encUnary encUnary) and \
+    polynomially bounded (F.encDesc d).length on setup support. OPRFOp exposes only .hashIn (H), \
+    .hashOut (H'), and .eval (returning H'(x, k • H(x)) in real vs. independent R(x) in ideal): \
+    there is no interactive OPRF1/OPRF2 protocol execution, no blind-evaluation oracle \
+    v ↦ k • v, no exposed intermediate unblinded element k • H(x), and no receiver privacy or \
+    one-more Diffie-Hellman (OMDH) malicious-receiver OPRF1/OPRF2 protocol security (interactive \
     blinding/evaluation/unblinding and receiver blindness live separately in OPRF/Scheme.lean, \
     and algebraic/PMF blinding laws are registered in oprf-dh-blinding-laws). Both real and ideal \
     handlers sample H via oprfSampleGroupWord using approximate fair-coin F.sampleExp n d \
-    (within 1 / 2 ^ n of uniform). Also proves closeTo_oprf2_deviating_sender_rom_eval: assuming \
-    a deterministic deviation dev : F.Carrier d → F.Carrier d with everywhere-nonzero \
-    hdev : ∀ v, dev v ≠ 0 and a pre-v fixed H' cache (non-adaptive; no post-v adaptive queries), \
-    bounds only the marginal output H'(x, uWord) (dropping v and the updated RO state) within \
-    cache.length / (F.order d - 1) + 2 / 2 ^ n of BitString.uniformList outLen."
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
-    BonehShoup2023 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, v0.6, Jan \
-    2023, SHA-256 67bc4507f7558c99f0ecc331651da224f0a73b2453fdd8ff5e67c8d4e56cc7dd; Section \
-    11.6.3 printed pp. 454-456 / PDF pp. 470-472 with Equation (11.21) on p. 454 and unnumbered \
-    Protocol OPRF2 deviating-sender analysis on p. 456; Section 11.8 Exercise 11.3 printed p. \
-    458 / PDF p. 474): verified all 4 theorems and opened definitions in OPRF/Security.lean; \
-    corrected the locator section attribution for Exercise 11.3 (Section 11.8 rather than \
-    Section 11.6.3) and added the unnumbered Protocol OPRF2 deviating-sender analysis to \
-    sources."
+    (within 1 / 2 ^ n of uniform). Also proves closeTo_oprf2_deviating_sender_rom_eval: for any \
+    arbitrary word-level sender reply function senderReply : List Bool → List Bool applied to \
+    st.requestWord (which may selectively answer honestly, deviate within the subgroup, or emit \
+    malformed/non-subgroup words rejected as none by oprfUnblind2Word) and any vWord-adaptive \
+    H' cache of length at most Q, bounds the joint (st.requestWord, evalOut) distribution within \
+    Q / (F.order d - 1) + 2 / 2 ^ n of the ideal abort/honest/fresh-uniform distribution."
+  review := .recorded
 
 register_result "okvs-opprf-table-layer-ideal-oprf-hybrid" where
   title := "Concrete programmed-query OKVS-based OPPRF table-layer correctness and key-leaking \
