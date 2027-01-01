@@ -157,10 +157,11 @@ theorem score_comp (hg : DifferentiableAt ℝ g t) {x : Ω}
   simp only [map_smul, smul_eq_mul, score, LinearMap.toMatrix'_apply]
   rfl
 
-/-- Change of parameter (2.35). Differentiability at the parameter is enough,
-so the formula includes maps that need not be invertible. -/
+/-- Change of parameter (2.35). The parameter map need only be
+differentiable at the parameter. Log-density derivatives are needed almost
+everywhere on points with nonzero density. -/
 theorem fisherMatrix_comp (μ : Measure Ω) (hg : DifferentiableAt ℝ g t)
-    (hp : ∀ᵐ x ∂μ, DifferentiableAt ℝ (fun θ => log (p θ x)) (g t))
+    (hp : ∀ᵐ x ∂μ, p (g t) x ≠ 0 → DifferentiableAt ℝ (fun θ => log (p θ x)) (g t))
     (hi : ∀ i j, Integrable (fun x => p (g t) x * score p (g t) x i * score p (g t) x j) μ) :
     let A := LinearMap.toMatrix' (fderiv ℝ g t).toLinearMap
     fisherMatrix μ (p ∘ g) t = Aᵀ * fisherMatrix μ p (g t) * A := by
@@ -172,7 +173,9 @@ theorem fisherMatrix_comp (μ : Measure Ω) (hg : DifferentiableAt ℝ g t)
     _ = ∫ x, ∑ k, ∑ l, F k l x ∂μ := by
       apply integral_congr_ae
       filter_upwards [hp] with x hx
-      rw [score_comp hg hx, score_comp hg hx]
+      by_cases h : p (g t) x = 0
+      · simp [F, h]
+      rw [score_comp hg (hx h), score_comp hg (hx h)]
       simp only [F, A, Function.comp_apply, Finset.mul_sum, Finset.sum_mul]
       apply Finset.sum_congr rfl
       intro k _

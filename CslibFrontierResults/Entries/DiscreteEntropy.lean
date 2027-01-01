@@ -900,8 +900,8 @@ register_result "fisher-information-transformation" where
   ]
   review := .agentReviewed
   reviewNote := "Independent AI agent codex-pw-source2 checked commit \
-    37cd9345f38e5cf1acb3ea30fdf55b3ea8ce20d5 \
-    (https://github.com/cslib-community/cslib-frontier/pull/25573#independent-source-check)."
+    84463167b06013934be5c54e44db794a47567ad0 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25613#independent-source-check)."
   scope := "Differentiability and integrability assumptions are explicit. Independent \
     repetition requires centered scores."
 
