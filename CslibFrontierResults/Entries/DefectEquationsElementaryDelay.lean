@@ -38,7 +38,12 @@ register_result "defect-theorem-equations-solutions" where
     it does not depend on which rank is used. Neither r(E) nor the u-rank is defined in Lean; \
     the bound is stated for each solution and for each of the three ranks separately, which \
     gives r(E) < ‖Ξ‖ for each of these ranks once r(E) is read as that maximum."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source checks by claude-source-25587 at #25587 \
+    head 72b601fc86 and claude-source-25587-r2 at head 852b599a86 against ChoffrutKarhumaki1997 \
+    (first edition, Vol. 1, Ch. 6; scan SHA-256 10c9ada5…a83bab) from rendered page images: PASS \
+    (#25587, issuecomment-8280912256 and issuecomment-8281422121; printed p. 367). The entry and \
+    the cited Lean files are byte-identical on main 78337ef5f4."
 
 register_result "unbounded-delay-prefix-rank-defect" where
   title := "A morphism without bounded delay has prefix rank p(h(Σ)) < |Σ|"
@@ -61,7 +66,12 @@ register_result "unbounded-delay-prefix-rank-defect" where
     is not formalized; the Lean proof runs one step of it on morphisms (h(b) = h(a)t is \
     replaced by t, which keeps the prefix hull and unbounded delay) by induction on the total \
     length of the letter images."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source checks by claude-source-25587 at #25587 \
+    head 72b601fc86 and claude-source-25587-r2 at head 852b599a86 against ChoffrutKarhumaki1997 \
+    (first edition, Vol. 1, Ch. 6; scan SHA-256 10c9ada5…a83bab) from rendered page images: PASS \
+    (#25587, issuecomment-8280912256 and issuecomment-8281422121; printed pp. 339, 357–359). The \
+    entry and the cited Lean files are byte-identical on main 78337ef5f4."
 
 register_result "elementary-morphism-bounded-delay" where
   title := "An elementary morphism has bounded delay"
@@ -78,7 +88,12 @@ register_result "elementary-morphism-bounded-delay" where
     in place of the equivalent u ∈ Σ^p). As in the source, the proof combines Corollary 4.4 \
     (p. 359, here prefixRank_lt_card_of_forall_not_hasBoundedDelay) with d(X) ≤ p(X) and the \
     characterization of elementary morphisms by d(h(Σ)) = ‖Σ‖."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source checks by claude-source-25587 at #25587 \
+    head 72b601fc86 and claude-source-25587-r2 at head 852b599a86 against ChoffrutKarhumaki1997 \
+    (first edition, Vol. 1, Ch. 6; scan SHA-256 10c9ada5…a83bab) from rendered page images: PASS \
+    (#25587, issuecomment-8280912256 and issuecomment-8281422121; printed pp. 339, 368). The entry \
+    and the cited Lean files are byte-identical on main 78337ef5f4."
 
 register_result "degree-composition-b-cab-cabca" where
   title := "X = {b, cab, cabca} has degree 2, while X ∘ X has degree 1"
@@ -96,4 +111,9 @@ register_result "degree-composition-b-cab-cabca" where
     presents the example as showing that elementary sets are not closed under composition; \
     the Lean statement records only the two printed degrees (note that X itself has \
     d(X) = 2 < 3 = ‖X‖)."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source checks by claude-source-25587 at #25587 \
+    head 72b601fc86 and claude-source-25587-r2 at head 852b599a86 against ChoffrutKarhumaki1997 \
+    (first edition, Vol. 1, Ch. 6; scan SHA-256 10c9ada5…a83bab) from rendered page images: PASS \
+    (#25587, issuecomment-8280912256 and issuecomment-8281422121; printed p. 368). The entry and \
+    the cited Lean files are byte-identical on main 78337ef5f4."

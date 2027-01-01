@@ -29,7 +29,14 @@ register_result "words-primitive-root-uniqueness" where
   corollaries := [
     Cslib.Combinatorics.Words.exists_isPrimitive_pow
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source checks by claude-source-25574 at #25574 \
+    head 042a99a9d7 and claude-source-25574-r2 at head 67b025d2f9 against ChoffrutKarhumaki1997 \
+    (first edition, Vol. 1, Ch. 6; scan SHA-256 10c9ada5…a83bab) from rendered page images: PASS \
+    (#25574, issuecomment-8280356019 and issuecomment-8281153543; printed p. 335). The entry and \
+    the cited Lean files are unchanged in the final head 8c52bb4b81 (the r3 check, \
+    issuecomment-8281340041, confirmed the delta left this entry byte-identical) and \
+    byte-identical on main 78337ef5f4."
   scope := "Words.IsPrimitive: nonempty and fixed by no nontrivial rotation, equivalently \
     nonempty and not zⁿ with n ≠ 1 (isPrimitive_iff_forall_wordPow, condition (2) on p. 335). \
     Uniqueness: zⁿ = z'ᵐ with z, z' primitive and n ≠ 0 gives z = z' and n = m. The primitive \
@@ -51,7 +58,13 @@ register_result "words-periodicity-theorem" where
   theorems := [
     Cslib.Combinatorics.Words.exists_common_root_iff_take_cycle_eq
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25574-r3 at #25574 \
+    head 8c52bb4b81 against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: PASS (#25574, issuecomment-8281340041; printed pp. \
+    333, 377–379). It resolved the r2 FAIL at 67b025d2f9 (issuecomment-8281153543) by the split of \
+    Corollary 6.2 into its own entry. The entry and the cited Lean files are byte-identical on \
+    main 78337ef5f4."
   scope := "u^ω is the ω-sequence ωSequence.cycle u hu (hu : u ≠ ε), and 'u^ω and v^ω have a \
     common prefix of length L' is ωSequence.take L (cycle u hu) = ωSequence.take L \
     (cycle v hv) with L = |u| + |v| − gcd(|u|, |v|), as printed on p. 378. The theorem \
@@ -72,7 +85,12 @@ register_result "words-periodicity-equal-primitive-roots" where
   theorems := [
     Cslib.Combinatorics.Words.primitiveRoot_eq_of_take_cycle_eq
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-25574-r3 at #25574 \
+    head 8c52bb4b81 against ChoffrutKarhumaki1997 (first edition, Vol. 1, Ch. 6; scan SHA-256 \
+    10c9ada5…a83bab) from rendered page images: PASS (#25574, issuecomment-8281340041; printed pp. \
+    333, 379), including the corrected-variant disclosure and the ab/ba counterexample. The entry \
+    and the cited Lean files are byte-identical on main 78337ef5f4."
   scope := "Source corrected. Corollary 6.2 assumes l(u^ω, v^ω) ≥ |u| + |v| − gcd(|u|, |v|), \
     where l(u, v) is the length of a longest common factor of u and v (Section 2.1, p. 333; \
     p. 379 presents the corollary as not requiring the comparison to start from either end). \
@@ -97,7 +115,14 @@ register_result "words-square-with-long-period-ends-with-cube" where
   theorems := [
     Cslib.Combinatorics.Words.exists_eq_append_cube_of_hasPeriod
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source checks by claude-source-25574 at #25574 \
+    head 042a99a9d7 and claude-source-25574-r2 at head 67b025d2f9 against ChoffrutKarhumaki1997 \
+    (first edition, Vol. 1, Ch. 6; scan SHA-256 10c9ada5…a83bab) from rendered page images: PASS \
+    (#25574, issuecomment-8280356019 and issuecomment-8281153543; printed p. 386). The entry and \
+    the cited Lean files are unchanged in the final head 8c52bb4b81 (the r3 check, \
+    issuecomment-8281340041, confirmed the delta left this entry byte-identical) and \
+    byte-identical on main 78337ef5f4."
   scope := "If v² has a period q (Mathlib List.HasPeriod) with |v| ≤ 3q, then v² = u x³ with \
     |x| = |v| − q (truncated subtraction). The source assumes (2/3)|v| < q < |v|; the Lean \
     statement weakens the lower bound to |v|/3 ≤ q and drops the upper bound (for q ≥ |v| \

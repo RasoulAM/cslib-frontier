@@ -29,7 +29,12 @@ register_result "lyndon-factorization" where
     Cslib.Combinatorics.Words.IsLyndon.append,
     Cslib.Combinatorics.Words.isLyndon_singleton
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source checks by claude-source-25586 at #25586 \
+    head 2de03c17b9 and claude-source-25586-r2 at head 228e372aac against ChoffrutKarhumaki1997 \
+    (first edition, Vol. 1, Ch. 6; scan SHA-256 10c9ada5…a83bab) from rendered page images: PASS \
+    (#25586, issuecomment-8280910987 and issuecomment-8281366935; printed pp. 334–336). The entry \
+    and the cited Lean files are byte-identical on main 78337ef5f4."
   scope := "Proposition 2.1 (p. 336): each u ∈ Σ⁺ has a unique factorization u = l₁ ⋯ lₙ with \
     lⱼ Lyndon and lₙ ≼_l ⋯ ≼_l l₁. Lean: for every w : List α over any linearly ordered \
     alphabet α, ∃! ls, IsLyndonFactorization w ls, where the structure asks that every factor \
