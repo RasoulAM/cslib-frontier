@@ -10,6 +10,7 @@ import CslibFrontier.Probability.Chernoff
 import CslibFrontier.Probability.Freivalds
 import CslibFrontier.Probability.HashFamily
 import CslibFrontier.Probability.IID.Event
+import CslibFrontier.Probability.MarkovChain.MixingLowerBound
 import CslibFrontier.Probability.PMF.ExpectCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.Union
@@ -37,6 +38,7 @@ error-correcting codes.
 ```
 import CslibFrontier.Foundations.Data.Code.Hadamard
 import CslibFrontier.Probability.IID.Event
+import CslibFrontier.Probability.MarkovChain.MixingLowerBound
 import CslibFrontier.Probability.PMF.ExpectCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.SmallBias.Fooling
@@ -315,6 +317,129 @@ example (n : ℕ) :
   simp [one, div_eq_mul_inv]
 ```
 
+# Markov chain mixing: Does stationarity suffice?
+%%%
+tag := "probability-stationary-not-mixing"
+%%%
+
+No. Suppose a random walk has just two states, `0` and `1`, and never moves.
+The uniform law stays uniform, but a walk starting at `0` still sits at
+`0` after a million steps. Its law has total-variation distance `1 / 2`
+from uniform, not zero.
+
+On a finite state space, a {name}`Cslib.Probability.MarkovChain`
+assigns each state `x` a probability distribution `P x` for the next state. A law `π` is stationary
+({name}`Cslib.Probability.MarkovChain.IsStationary`) when one step starting
+with that law leaves it unchanged. The identity chain `1`, which never
+moves, has a stationary uniform law:
+
+```lean
+example : (1 : MarkovChain (Fin 2)).IsStationary
+    (PMF.uniformOfFintype (Fin 2)) := PMF.bind_pure _
+```
+
+Mixing asks a different question. Let `d(t)` be, after `t` steps, the largest
+total-variation distance from `π` over all fixed starting states
+({name}`Cslib.Probability.MarkovChain.distToStationary`). Total variation
+is the largest absolute difference in probabilities assigned to the same event.
+The mixing time ({name}`Cslib.Probability.MarkovChain.mixingTime`)
+is the first natural-number time at which this worst-case distance is at
+most the chosen tolerance `ε`, or `⊤` if no such time exists.
+
+## Why a bottleneck matters
+%%%
+tag := "probability-mixing-bottleneck"
+%%%
+
+For a set `A` of strictly positive stationary mass at most `1 / 2`,
+the stationary probability flow out of `A`, divided by its stationary
+mass, is the chance of leaving `A` in one step conditioned
+on starting there under `π`. The smallest such ratio is the
+_conductance_ `Φ` ({name}`Cslib.Probability.MarkovChain.conductance`).
+The identity chain has `Φ = 0`: the cut consisting only of state `0` has
+mass `1 / 2` and no outgoing flow.
+
+Levin and Peres, Theorem 7.4, gives a lower bound via bottlenecks.
+Under a stationary start conditioned on lying in `A`, a union bound on
+crossing the cut during `t` steps gives an escape probability of at most
+`t` times the cut ratio: before conditioning, stationarity gives the same
+one-step flow at each time. Some starting state in `A` must therefore still
+assign large probability to `A`. Minimizing the cut ratio gives the
+checked inequality `d(t) ≥ 1 / 2 - t Φ`
+{name}`Cslib.Probability.MarkovChain.IsStationary.half_sub_mul_conductance_le_distToStationary`
+when the stationary support contains at least two states. In particular,
+zero conductance prevents mixing below distance `1 / 2`:
+
+```lean
+example {S : Type} [Fintype S] [DecidableEq S]
+    (P : MarkovChain S) (π : PMF S) (hπ : P.IsStationary π)
+    (hs : π.support.Nontrivial) (hΦ : P.conductance π = 0) :
+    P.mixingTime π (1 / 4) = ⊤ :=
+  hπ.mixingTime_eq_top_of_conductance_eq_zero hs hΦ (by norm_num)
+```
+
+The support condition matters: conductance is also defined as zero when
+there are no valid cuts, as for a point-mass stationary law.
+The [checked two-state tests][mixing-tests] establish the identity-chain
+example and contrast it with a walk that switches state with probability
+`1 / 8` and stays put with probability `7 / 8` at each step. The stationary
+law is still uniform. This time `Φ = 1 / 8`, and the worst-case distance
+after `t` steps is `(3 / 4) ^ t / 2`. The tests certify that the mixing
+time for tolerance `1 / 4` is exactly `3`. The general lower bound
+from Theorem 7.4 certifies at least `2` steps:
+
+```lean
+example {S : Type} [Fintype S] [DecidableEq S]
+    (P : MarkovChain S) (π : PMF S) (hπ : P.IsStationary π)
+    (hΦ : P.conductance π = 1 / 8) (t : ℕ)
+    (ht : P.mixingTime π (1 / 4) ≤ t) : (2 : ℕ) ≤ t := by
+  have hp : 0 < P.conductance π := by
+    rw [hΦ]
+    norm_num
+  have h := hπ.one_div_four_mul_conductance_le_mixingTime hp ht
+  rw [hΦ] at h
+  norm_num at h
+  exact h
+```
+
+## When does positive conductance help?
+%%%
+tag := "probability-mixing-laziness"
+%%%
+
+Positive conductance is not itself a mixing guarantee. A deterministic
+flip between the two states has uniform reversible law and cut ratio
+`1` on both singleton cuts, but it alternates forever. The
+[checked periodic example][mixing-periodic-tests] verifies distance
+`1 / 2` at every time. Its lazy version, which flips a fair coin to decide
+whether to take the original step or stay, mixes in exactly one step
+at tolerance `1 / 4`; see the [checked lazy example][mixing-lazy-tests].
+Laziness cannot fix a disconnected chain like the identity. Even when
+all states can reach each other, as in the flip, existence of paths is not
+convergence of distributions; compare {ref "reachability"}[Reachability].
+
+For a finite reversible chain with positive conductance and a positive
+lower bound on the stationary mass of every state, the
+{name}`Cslib.Probability.MarkovChain.IsReversible.mixingTime_lazy_le_of_conductance_pos`
+theorem gives a finite upper bound for the mixing time of the *lazy*
+chain at every positive tolerance. With stationary mass lower bound
+`π_min` and tolerance `ε`, the upper bound is the nonnegative-integer
+ceiling of `(4 / Φ ^ 2) * (log(1 / π_min) / 2 + log(1 / (2 * ε)))`,
+where `log` is natural logarithm. It uses the conductance–spectral-gap
+comparison and the spectral mixing bound. Reversibility means detailed
+balance: the stationary flow from `x` to `y` equals the reverse flow.
+
+These are bounds on the number of transitions in a discrete-time
+probability model, not machine-running-time or implementation guarantees.
+The [bottleneck-ratio result record][mixing-lower-result] links Theorem 7.4
+of [Levin and Peres' second edition][mixing-source] to the precise Lean
+declaration and its zero-conductance corollary; the
+[Cheeger inequality record][mixing-upper-result] links the upper bound
+to Theorems 12.4 and 13.10 and credits Lawler–Sokal and Sinclair–Jerrum.
+Both records report independent agent source review, not human review.
+The prose and cut-flow explanation here are editorial; the Lean examples,
+linked declarations and existing tests are the proof evidence.
+
 # Where to Go Next
 %%%
 tag := "probability-next"
@@ -342,3 +467,9 @@ tag := "probability-next"
 The [probability guide][probability-guide] lists the main modules.
 
 [probability-guide]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Probability/AGENTS.md
+[mixing-tests]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontierTests/MarkovChainMixingLowerBound.lean
+[mixing-periodic-tests]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontierTests/MarkovChain.lean
+[mixing-lazy-tests]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontierTests/MarkovChainSpectral.lean
+[mixing-source]: https://pages.uoregon.edu/dlevin/MARKOV/mcmt2e.pdf#page=106
+[mixing-lower-result]: https://www.cslib.io/cslib-frontier/viz/results.html#r=markov-bottleneck-ratio-mixing-lower-bound
+[mixing-upper-result]: https://www.cslib.io/cslib-frontier/viz/results.html#r=reversible-markov-cheeger-inequality
