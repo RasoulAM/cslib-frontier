@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Calculus.Deriv.Basic
+public import Mathlib.Data.Fintype.Basic
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Slope
@@ -33,6 +34,8 @@ correlation along spherical flows) without requiring differentiability of `f` it
 
 * `Cslib.ForMathlib.le_of_barrier_deriv_nonneg`: pairwise bound `f t₀ ≤ f T` on `[t₀, T]`.
 * `Cslib.ForMathlib.monotoneOn_Ici_of_barrier_deriv_nonneg`: monotonicity of `f` on `[0, ∞)`.
+* `Cslib.ForMathlib.fin_inf'_le_of_deriv_nonneg`: monotonicity of `min_i f_i(t)` on `[a, b]`
+  whenever every minimizer `i` has `f'_i(s) ≥ 0`.
 -/
 
 public section
@@ -147,5 +150,88 @@ theorem monotoneOn_Ici_of_barrier_deriv_nonneg {f : ℝ → ℝ} (hf : Continuou
   have hf1 : 0 < f t₁ := lt_of_lt_of_le hf0
     (le_of_barrier_deriv_nonneg hf ht₁ hf0 fun tstar ε ht _ => hbar 0 tstar ε le_rfl ht)
   exact le_of_barrier_deriv_nonneg hf ht₁₂ hf1 fun tstar ε ht _ => hbar t₁ tstar ε ht₁ ht
+
+private theorem exists_global_min_finset {ι : Type*} [Finite ι] [Nonempty ι]
+    {g : ι → ℝ → ℝ} {a b : ℝ} (hab : a ≤ b)
+    (hc : ∀ i, ContinuousOn (g i) (Icc a b)) :
+    ∃ i₀ : ι, ∃ s₀ ∈ Icc a b, ∀ j : ι, ∀ t ∈ Icc a b, g i₀ s₀ ≤ g j t := by
+  cases nonempty_fintype ι
+  have hex (i : ι) : ∃ s ∈ Icc a b, ∀ t ∈ Icc a b, g i s ≤ g i t := by
+    obtain ⟨s, hs, hsm⟩ := isCompact_Icc.exists_isMinOn (nonempty_Icc.mpr hab) (hc i)
+    exact ⟨s, hs, fun t ht => hsm ht⟩
+  choose sm hsm_mem hsm_le using hex
+  obtain ⟨i₀, _, hi₀⟩ :=
+    Finset.exists_min_image Finset.univ (fun i => g i (sm i)) Finset.univ_nonempty
+  exact ⟨i₀, sm i₀, hsm_mem i₀, fun j t ht =>
+    (hi₀ j (Finset.mem_univ j)).trans (hsm_le j t ht)⟩
+
+private theorem not_isMinOn_of_pos_deriv {g : ℝ → ℝ} {g' a b s₀ : ℝ}
+    (hs₀ : s₀ ∈ Icc a b) (hs₀_gt : a < s₀) (hd : HasDerivAt g g' s₀) (hg' : 0 < g')
+    (hmin : ∀ t ∈ Icc a b, g s₀ ≤ g t) : False := by
+  obtain ⟨δ, hδ, hδ_spec⟩ :=
+    Metric.tendsto_nhdsWithin_nhds.mp (hasDerivAt_iff_tendsto_slope_zero.mp hd) g' hg'
+  let t : ℝ := -min (δ / 2) (s₀ - a)
+  have ht_neg : t < 0 := neg_lt_zero.mpr (lt_min (half_pos hδ) (sub_pos.mpr hs₀_gt))
+  have ht_dist : dist t 0 < δ := by
+    rw [Real.dist_eq, sub_zero, abs_of_neg ht_neg]
+    dsimp only [t]
+    rw [neg_neg]
+    exact (min_le_left _ _).trans_lt (half_lt_self hδ)
+  have hclose := hδ_spec ht_neg.ne ht_dist
+  rw [Real.dist_eq, smul_eq_mul] at hclose
+  have hquot_pos : 0 < t⁻¹ * (g (s₀ + t) - g s₀) := by linarith [(abs_lt.mp hclose).1]
+  have hmem : s₀ + t ∈ Icc a b := by
+    refine ⟨?_, by linarith [hs₀.2]⟩
+    dsimp only [t]
+    linarith [min_le_right (δ / 2) (s₀ - a)]
+  have hge : 0 ≤ g (s₀ + t) - g s₀ := sub_nonneg.mpr (hmin (s₀ + t) hmem)
+  linarith [mul_nonpos_of_nonpos_of_nonneg (inv_lt_zero.mpr ht_neg).le hge]
+
+/-- Monotonicity of a finite pointwise minimum `s ↦ min_i f i s` on `[a, b]`: if each `f i` is
+differentiable on `[a, b]` and every active minimizer `i` at `s ∈ [a, b]` has nonnegative
+derivative `0 ≤ f' i s`, then `min_i f i a ≤ min_i f i b`. -/
+theorem fin_inf'_le_of_deriv_nonneg {ι : Type*} [Fintype ι] [Nonempty ι]
+    {f f' : ι → ℝ → ℝ} {a b : ℝ} (hab : a ≤ b)
+    (hd : ∀ i s, s ∈ Icc a b → HasDerivAt (f i) (f' i s) s)
+    (hmin : ∀ s ∈ Icc a b, ∀ i : ι, (∀ j, f i s ≤ f j s) → 0 ≤ f' i s) :
+    Finset.univ.inf' Finset.univ_nonempty (fun i => f i a) ≤
+      Finset.univ.inf' Finset.univ_nonempty (fun i => f i b) := by
+  rcases eq_or_lt_of_le hab with rfl | hlt
+  · exact le_rfl
+  set ma := Finset.univ.inf' Finset.univ_nonempty (fun i => f i a)
+  set mb := Finset.univ.inf' Finset.univ_nonempty (fun i => f i b)
+  by_contra hgt
+  push Not at hgt
+  let ε : ℝ := (ma - mb) / (2 * (b - a))
+  have hε : 0 < ε := div_pos (sub_pos.mpr hgt) (by linarith)
+  have hmb_lt : mb + ε * (b - a) < ma := by
+    have hmul : ε * (b - a) = (ma - mb) / 2 := by
+      dsimp only [ε]
+      field_simp [sub_ne_zero.mpr hlt.ne']
+    linarith
+  let g : ι → ℝ → ℝ := fun i s => f i s + ε * (s - a)
+  obtain ⟨i₀, s₀, hs₀, hglob⟩ := exists_global_min_finset (g := g) hab fun i =>
+    ContinuousOn.add (fun s hs => (hd i s hs).continuousAt.continuousWithinAt)
+      (continuousOn_const.mul (continuousOn_id.sub continuousOn_const))
+  have hi₀_min (j : ι) : f i₀ s₀ ≤ f j s₀ := by
+    have := hglob j s₀ hs₀
+    dsimp only [g] at this
+    linarith
+  have hs₀_gt : a < s₀ := by
+    rcases eq_or_lt_of_le hs₀.1 with heq | h
+    · exfalso
+      obtain ⟨jb, _, hjb⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty (fun i => f i b)
+      have h1 : g i₀ s₀ ≤ g jb b := hglob jb b ⟨hab, le_rfl⟩
+      have h2 : ma ≤ f i₀ a := Finset.inf'_le (fun i => f i a) (Finset.mem_univ i₀)
+      dsimp only [g] at h1
+      rw [← heq, sub_self, mul_zero, add_zero] at h1
+      change mb = f jb b at hjb
+      linarith
+    · exact h
+  have hdg : HasDerivAt (g i₀) (f' i₀ s₀ + ε) s₀ :=
+    ((hd i₀ s₀ hs₀).add (((hasDerivAt_id s₀).sub_const a).const_mul ε)).congr_deriv
+      (by rw [mul_one])
+  exact not_isMinOn_of_pos_deriv hs₀ hs₀_gt hdg (by linarith [hmin s₀ hs₀ i₀ hi₀_min])
+    fun t ht => hglob i₀ t ht
 
 end Cslib.ForMathlib
