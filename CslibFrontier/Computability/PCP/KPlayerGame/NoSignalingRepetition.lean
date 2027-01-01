@@ -20,6 +20,7 @@ import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Probability.ProductConditioning.SideInformation
 import CslibFrontier.Probability.StatisticalDistance.Event
+import CslibFrontier.Probability.StatisticalDistance.Redraw
 import Mathlib.Algebra.Order.Chebyshev
 
 /-!
@@ -666,31 +667,15 @@ private theorem dist_pair_bind_conditionalSnd_le {α' α β γ : Type*}
       dist (R.map Prod.fst) μ := by
   have := Fintype.ofFinite α
   intro k
-  set M := (R.map fun p => ((e p.1).1, p.2)).bind fun ac =>
-    (conditionalSnd (μ.map e) ac.1).map fun b => (e.symm (ac.1, b), ac.2)
   have hμ : μ = (μ.map fun q => (e q).1).bind fun a =>
       (conditionalSnd (μ.map e) a).map fun b => e.symm (a, b) := by
     have hrec := congrArg (PMF.map e.symm) (Cslib.Probability.PMF.bind_conditionalSnd (μ.map e))
     simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, Equiv.symm_apply_apply] at hrec
     simpa only [show (fun q : α' => q) = id from rfl, PMF.map_id] using hrec.symm
-  let ker (a : α) : PMF (α' × γ) :=
-    (conditionalSnd (μ.map e) a).bind fun b => (k a).map fun c => (e.symm (a, b), c)
-  have hL : M = (R.map fun p => (e p.1).1).bind ker := by
-    dsimp only [M]
-    rw [← Cslib.Probability.PMF.bind_conditionalSnd (R.map fun p => ((e p.1).1, p.2)),
-      PMF.map_comp, PMF.bind_bind]
-    refine congrArg (PMF.bind _) (funext fun a => ?_)
-    simp only [ker, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
-    exact PMF.bind_comm (k a) (conditionalSnd (μ.map e) a) _
-  have hR : (μ.bind fun q => (k (e q).1).map (q, ·)) = (μ.map fun q => (e q).1).bind ker := by
-    conv_lhs => rw [hμ]
-    simp only [ker, PMF.bind_bind, PMF.bind_map, Function.comp_def, Equiv.apply_symm_apply]
-  have hmid : dist M (μ.bind fun q => (k (e q).1).map (q, ·)) ≤ dist (R.map Prod.fst) μ := by
-    rw [hL, hR]
-    refine (dist_bind_le _ _ ker).trans ?_
-    simpa only [PMF.map_comp, Function.comp_def] using
-      dist_map_le (R.map Prod.fst) μ (fun q => (e q).1)
-  exact (dist_triangle R M (μ.bind fun q => (k (e q).1).map (q, ·))).trans (add_le_add le_rfl hmid)
+  exact (Cslib.Probability.PMF.dist_bind_conditionalSnd_le_of_redraw R μ (fun q => (e q).1)
+    (fun a b => e.symm (a, b)) (fun a b => congrArg Prod.fst (e.apply_symm_apply (a, b)))
+    (conditionalSnd (μ.map e)) hμ.symm).trans
+      (add_le_add le_rfl (dist_map_le (R.map Prod.fst) μ (fun q => (e q).1)))
 
 /-- Combined almost-no-signaling error for player `p : Fin 2` across free coordinates `j ∉ C`,
 combining `sum_dist_filter_player0_cond_le` (directly for `p = 0`, and via `Equiv.swap 0 1`

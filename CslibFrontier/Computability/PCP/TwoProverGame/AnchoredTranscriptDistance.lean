@@ -13,6 +13,7 @@ import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.FilteredKernel
 import CslibFrontier.Probability.PMF.Filter
 import CslibFrontier.Probability.PMF.Marginal
+import CslibFrontier.Probability.StatisticalDistance.Redraw
 import Mathlib.Algebra.Order.Chebyshev
 
 /-!
@@ -53,14 +54,6 @@ variable {M U R : Type*}
 private noncomputable def redraw (p : PMF (M × R)) (k : M → PMF U) : PMF ((M × U) × R) :=
   p.bind fun (m, r) => (k m).map fun u => ((m, u), r)
 
-private theorem redraw_eq (p : PMF (M × R)) (k : M → PMF U) :
-    redraw p k = ((p.map Prod.fst).bind (fun m => (k m).map (m, ·))).bind
-      fun z => (conditionalSnd p z.1).map (z, ·) := by
-  conv_lhs => rw [← bind_conditionalSnd p]
-  simp only [redraw, PMF.bind_bind, PMF.bind_map, Function.comp_def]
-  congr 1 with m : 1
-  exact PMF.bind_comm _ _ _
-
 variable [Fintype M] [Fintype U] [Fintype R]
 
 /-- Use the same prior trial marginal on both sides of the comparison. -/
@@ -78,18 +71,13 @@ private theorem dist_prior_completions_le (prior : PMF (M × U)) (J : PMF ((M ×
     exact bind_congr_on_support _ _ _ fun z hz => congrArg (PMF.map (z, ·)) (hK z hz).symm
   have h₁ := dist_bind_le prior (J.map Prod.fst) (fun z => (K z.2).map (z, ·))
   rw [hJ, dist_comm prior] at h₁
-  have h₂ : dist (redraw P (conditionalSnd prior)) (prior.bind fun z => (L z.1).map (z, ·)) ≤
-      dist (J.map Prod.fst) prior := by
-    rw [redraw_eq]
-    refine (dist_bind_le _ _ _).trans ?_
-    nth_rewrite 2 [← bind_conditionalSnd prior]
-    refine (dist_bind_le _ _ _).trans ?_
-    rw [show P.map Prod.fst = (J.map Prod.fst).map Prod.fst from
-      (PMF.map_comp ..).trans (PMF.map_comp Prod.fst J Prod.fst).symm]
-    exact dist_map_le _ _ Prod.fst
+  have h₂ : dist J (prior.bind fun z => (L z.1).map (z, ·)) ≤
+      dist J (redraw P (conditionalSnd prior)) + dist (J.map Prod.fst) prior :=
+    (dist_bind_conditionalSnd_le_of_redraw J prior Prod.fst Prod.mk (fun _ _ => rfl)
+      (conditionalSnd prior) (bind_conditionalSnd prior)).trans
+        (add_le_add le_rfl (dist_map_le _ _ Prod.fst))
   linarith [dist_triangle (prior.bind fun z => (K z.2).map (z, ·)) J
-      (prior.bind fun z => (L z.1).map (z, ·)),
-    dist_triangle J (redraw P (conditionalSnd prior)) (prior.bind fun z => (L z.1).map (z, ·))]
+    (prior.bind fun z => (L z.1).map (z, ·))]
 
 /-- Retain one question-pair slice of the average conditional distance. -/
 private theorem mass_mul_dist_slice_le (prior : PMF (M × U)) (K : U → PMF R) (L : M → PMF R)
