@@ -681,39 +681,39 @@ enc_structure encWordDleqSimTranscript : WordDleqSimTranscript where
   commitment : encWordDleqCommitment, response : encNat
 
 /-- Word-level RFC 9497 `ComputeComposites`: given composite weights `coeffs`, base element words
-`cs`, and evaluated element words `ds`, verify that all three lists have equal length and that
+`cs`, and evaluated element words `ds`, check that all three lists have equal positive length and
 every word in `cs` and `ds` passes `F.isElem`, returning `some ⟨∑ d_i • C_i, ∑ d_i • D_i⟩` via
-`PrimeOrderGroupFamily.groupMsmWord`, or `none` on length mismatch or invalid group words
+`PrimeOrderGroupFamily.groupMsmWord`, or `none` on empty, mismatched, or invalid lists
 (IRTF RFC 9497, Sections 2.2.1-2.2.2). -/
 @[expose] def wordComputeComposites (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (coeffs : List ℕ) (cs ds : List (List Bool)) : Option WordCompositePair :=
-  if decide (coeffs.length = cs.length ∧ cs.length = ds.length) &&
+  if decide (0 < cs.length ∧ coeffs.length = cs.length ∧ cs.length = ds.length) &&
       cs.all (fun w => F.isElem (d, w)) && ds.all (fun w => F.isElem (d, w)) then
     some ⟨F.toPrimeOrderGroupFamily.groupMsmWord d coeffs cs,
           F.toPrimeOrderGroupFamily.groupMsmWord d coeffs ds⟩
   else
     none
 
-/-- `wordComputeComposites` returns `none` if and only if the list lengths do not match or some
-word in `cs` or `ds` fails `F.isElem`. -/
+/-- `wordComputeComposites` returns `none` iff the lists are empty, differ in length, or a word
+in `cs` or `ds` fails `F.isElem`. -/
 @[simp, scoped grind =]
 theorem wordComputeComposites_eq_none_iff (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (coeffs : List ℕ) (cs ds : List (List Bool)) :
     wordComputeComposites F d coeffs cs ds = none ↔
-      ¬ (coeffs.length = cs.length ∧ cs.length = ds.length) ∨
+      ¬ (0 < cs.length ∧ coeffs.length = cs.length ∧ cs.length = ds.length) ∨
         (∃ w ∈ cs, F.isElem (d, w) = false) ∨
         (∃ w ∈ ds, F.isElem (d, w) = false) := by
   unfold wordComputeComposites
-  by_cases hlen : coeffs.length = cs.length ∧ cs.length = ds.length <;>
+  by_cases hlen : 0 < cs.length ∧ coeffs.length = cs.length ∧ cs.length = ds.length <;>
     cases hcs : cs.all (fun w => F.isElem (d, w)) <;>
     cases hds : ds.all (fun w => F.isElem (d, w)) <;>
     simp_all [List.all_eq_true, List.all_eq_false]
 
-/-- On equal-length vectors of weights `coeffs : Fin k → ℕ` and canonically encoded elements
+/-- On equal-length nonempty weights `coeffs : Fin k → ℕ` and canonically encoded elements
 `cs, ds : Fin k → F.Carrier d`, `wordComputeComposites` computes the exact encoded linear
 combinations `(∑ i, coeffs i • cs i, ∑ i, coeffs i • ds i)`. -/
 theorem wordComputeComposites_ofFn (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) {k : ℕ}
-    (coeffs : Fin k → ℕ) (cs ds : Fin k → F.Carrier d) :
+    [NeZero k] (coeffs : Fin k → ℕ) (cs ds : Fin k → F.Carrier d) :
     wordComputeComposites F d (List.ofFn coeffs)
         (List.ofFn fun i => F.encode d (cs i))
         (List.ofFn fun i => F.encode d (ds i)) =
@@ -733,7 +733,8 @@ theorem wordComputeComposites_ofFn (F : DecodablePrimeOrderGroupFamily) (d : F.D
     congr 1
     refine Finset.sum_congr rfl fun i _ => ?_
     simp [List.getD_eq_getElem?_getD]
-  simp only [wordComputeComposites, List.length_ofFn, and_self, decide_true, hall cs, hall ds,
+  simp only [wordComputeComposites, List.length_ofFn, Nat.pos_of_ne_zero (NeZero.ne k),
+    and_self, decide_true, hall cs, hall ds,
     Bool.and_self, ↓reduceIte, hmsm cs, hmsm ds]
 
 /-- Replace every non-group word in `ws` with `F.encode d 0` so `groupMsmWord` runs with an
@@ -810,7 +811,8 @@ theorem computableInPolyTime_wordComputeComposites {F : DecodablePrimeOrderGroup
   have ⟨_, _⟩ := computableInPolyTime_all_isElem_and_sanitizedMsm hd hcoeffs hds
   have hsan : ComputableInPolyTime
       (fun a =>
-        if decide ((coeffs a).length = (cs a).length ∧ (cs a).length = (ds a).length) &&
+        if decide (0 < (cs a).length ∧ (coeffs a).length = (cs a).length ∧
+            (cs a).length = (ds a).length) &&
             (cs a).all (fun w => F.isElem (d a, w)) &&
             (ds a).all (fun w => F.isElem (d a, w)) then
           some (WordCompositePair.mk
@@ -1145,13 +1147,13 @@ theorem computableInPolyTime_wordDleqVerify {F : DecodablePrimeOrderGroupFamily}
       simp [wordDleqVerify, h, WordDleqCommitment.ext_iff]
 
 /-- **End-to-end word-level completeness of RFC 9497 batched Chaum-Pedersen DLEQ**: for any valid
-batch `ds i = sk • cs i`, canonical challenge `c < F.order d`, and weights `coeffs : Fin k → ℕ`,
+nonempty batch `ds i = sk • cs i`, canonical challenge `c < F.order d`, and weights `coeffs`,
 `wordComputeComposites` succeeds with `comp`, and every commitment state produced by the fair-coin
 prover `wordDleqCommit` paired with `wordDleqRespond` is accepted by `wordDleqVerify` against
 `pk = sk • g`. -/
 theorem wordDleqVerify_wordDleqRespond_wordDleqCommit (F : DecodablePrimeOrderGroupFamily)
-    {n : ℕ} {d : F.Desc} (sk c : ℕ) (hc : c < F.order d) {k : ℕ} (coeffs : Fin k → ℕ)
-    (cs ds : Fin k → F.Carrier d)
+    {n : ℕ} {d : F.Desc} (sk c : ℕ) (hc : c < F.order d) {k : ℕ} [NeZero k]
+    (coeffs : Fin k → ℕ) (cs ds : Fin k → F.Carrier d)
     (hvalid : ∀ i : Fin k, ds i = (sk : ZMod (F.order d)) • cs i) :
     ∃ comp,
       wordComputeComposites F d (List.ofFn coeffs)

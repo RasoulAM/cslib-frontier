@@ -221,6 +221,9 @@ private instance : DecidableEq (schnorrGroups.Carrier d23) := fun x y =>
 private abbrev d23Cfg (mode : Mode) : GroupWireConfig schnorrDecodableGroups d23 :=
   GroupWireConfig.ofI2osp schnorrDecodableGroups d23 mode .p256Sha256 2
 
+private abbrev d23Pk : List Bool :=
+  schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23)
+
 private abbrev d23H : HashOracles :=
   ⟨fun _ _ => [false, true], fun _ _ => 3, fun _ => [4]⟩
 
@@ -313,7 +316,7 @@ example :
     let ds : Fin 2 → schnorrDecodableGroups.Carrier d23 := ![(3 : ZMod 11) • g, (6 : ZMod 11) • g]
     let prf : WordDleqProof := ⟨3, 2⟩
     let stmt : BatchedStatement (schnorrDecodableGroups.Carrier d23) :=
-      ⟨(3 : ZMod 11) • g, List.ofFn cs, List.ofFn ds, by simp⟩
+      ⟨(3 : ZMod 11) • g, List.ofFn cs, List.ofFn ds, by simp, by simp⟩
     let hashes := cfg.toDLEQHashes schnorrDecodableGroups d23 d23H
     let comp : CompositePair (schnorrDecodableGroups.Carrier d23) := ⟨g, (3 : ZMod 11) • g⟩
     let comm := reconstructCommitment g ((3 : ZMod (schnorrDecodableGroups.order d23)) • g)
@@ -363,6 +366,31 @@ example :
       obtain ⟨_, -, hchal⟩ := hchal
       exact absurd hchal (show 3 % schnorrDecodableGroups.order d23 ≠ 0 by decide)
 
+/-- Empty DLEQ statements are rejected for every wire configuration and candidate proof,
+also at the batch APIs of both verifiable modes. -/
+example (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
+    (cfg : GroupWireConfig F d) (H : HashOracles) (sk : ℕ) (pk : List Bool) (info : List Byte)
+    (prf : WordDleqProof) :
+    wordDleqGenerateProof F n d cfg H sk pk [] [] = pure none ∧
+      wordDleqVerifyProof F d cfg H pk [] [] prf = false ∧
+      (cfg.mode ≠ .oprf →
+        wordProtocolBlindEvaluateBatch F n d cfg H sk pk [] info = pure none ∧
+        wordProtocolFinalizeBatch F d cfg H pk [] info [] [] (some prf) = none) := by
+  have hempty (key : List Bool) : wordComputeCompositesWithWire F d cfg H key [] [] = none := by
+    unfold wordComputeCompositesWithWire
+    cases wordDeriveCompositeCoeffs F d cfg H key [] [] <;> simp
+  refine ⟨by simp [wordDleqGenerateProof, hempty], by simp [wordDleqVerifyProof, hempty], ?_⟩
+  intro hm
+  cases hm' : cfg.mode with
+  | oprf => contradiction
+  | voprf =>
+    simp [wordProtocolBlindEvaluateBatch, wordProtocolFinalizeBatch, wordDleqGenerateProof,
+      wordDleqVerifyProof, hm', hempty]
+  | poprf =>
+    simp [wordProtocolBlindEvaluateBatch, wordProtocolFinalizeBatch, wordDleqGenerateProof,
+      wordDleqVerifyProof, hm', hempty]
+    grind
+
 /-- Concrete `d23` `wordDleqVerifyProof_generateProof` completeness on a 2-element valid batch
 and `wordDleqVerify_of_wordDleqVerifyCompositeProof` witness extraction on any accepted proof. -/
 example {opt : Option WordDleqProof}
@@ -410,20 +438,21 @@ example (prf : WordDleqProof)
 /-- Concrete `d23` end-to-end correctness across `.oprf`, `.voprf`, and `.poprf`, including
 hypothesis-relaxation checks: in `.oprf` mode both `info` and `H.hash` outputs may exceed `65536`
 bytes, and in `.voprf` mode `info` may exceed `65536` bytes. -/
-example {optSt : Option OPRF1BlindState}
+example {optSt : Option WordBlindState}
     (hSt : optSt ∈
-      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HLong [1]).eval.support)
+      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HLong
+        d23Pk [1] d23BigInfo).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈ (match optSt with
       | none => (pure none : ProbComp (Option (List Bool × Option WordDleqProof)))
       | some st => wordProtocolBlindEvaluate schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HLong 3
-          (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+          d23Pk
           st.requestWord d23BigInfo).eval.support) :
     (do
       let st ← optSt
       let (ev, prf) ← optEval
       wordProtocolFinalize schnorrDecodableGroups d23 (d23Cfg .oprf) d23HLong
-        (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+        d23Pk
         [1] d23BigInfo st ev prf) =
       wordProtocolEvaluate schnorrDecodableGroups d23 (d23Cfg .oprf) d23HLong 3 [1] d23BigInfo ∧
     (wordProtocolEvaluate schnorrDecodableGroups d23 (d23Cfg .oprf) d23HLong 3 [1]
@@ -433,20 +462,21 @@ example {optSt : Option OPRF1BlindState}
     (by decide) (fun hm => by cases hm) (show (3 : ZMod 11) ≠ 0 by decide) (d23_hSer .oprf)
     (fun hne => absurd rfl hne) hSt hEval
 
-example {optSt : Option OPRF1BlindState}
+example {optSt : Option WordBlindState}
     (hSt : optSt ∈
-      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .voprf) d23H [1]).eval.support)
+      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .voprf) d23H
+        d23Pk [1] d23BigInfo).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈ (match optSt with
       | none => (pure none : ProbComp (Option (List Bool × Option WordDleqProof)))
       | some st => wordProtocolBlindEvaluate schnorrDecodableGroups 4 d23 (d23Cfg .voprf) d23H 3
-          (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+          d23Pk
           st.requestWord d23BigInfo).eval.support) :
     (do
       let st ← optSt
       let (ev, prf) ← optEval
       wordProtocolFinalize schnorrDecodableGroups d23 (d23Cfg .voprf) d23H
-        (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+        d23Pk
         [1] d23BigInfo st ev prf) =
       wordProtocolEvaluate schnorrDecodableGroups d23 (d23Cfg .voprf) d23H 3 [1] d23BigInfo ∧
     (wordProtocolEvaluate schnorrDecodableGroups d23 (d23Cfg .voprf) d23H 3 [1] d23BigInfo).isSome =
@@ -456,20 +486,21 @@ example {optSt : Option OPRF1BlindState}
     (by decide) (fun hm => by cases hm) (show (3 : ZMod 11) ≠ 0 by decide) (d23_hSer .voprf)
     (fun _ => d23_hSeedLen) hSt hEval
 
-example {optSt : Option OPRF1BlindState}
+example {optSt : Option WordBlindState}
     (hSt : optSt ∈
-      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H [1]).eval.support)
+      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H
+        d23Pk [1] [1, 2]).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈ (match optSt with
       | none => (pure none : ProbComp (Option (List Bool × Option WordDleqProof)))
       | some st => wordProtocolBlindEvaluate schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H 3
-          (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+          d23Pk
           st.requestWord [1, 2]).eval.support) :
     (do
       let st ← optSt
       let (ev, prf) ← optEval
       wordProtocolFinalize schnorrDecodableGroups d23 (d23Cfg .poprf) d23H
-        (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+        d23Pk
         [1] [1, 2] st ev prf) =
       wordProtocolEvaluate schnorrDecodableGroups d23 (d23Cfg .poprf) d23H 3 [1] [1, 2] ∧
     (wordProtocolEvaluate schnorrDecodableGroups d23 (d23Cfg .poprf) d23H 3 [1] [1, 2]).isSome =
@@ -483,9 +514,10 @@ example {optSt : Option OPRF1BlindState}
 
 /-- Concrete `d23` checks of individual mode correctness theorems (`wordProtocol_correct_oprf`,
 `wordProtocol_correct_voprf`, `wordProtocol_correct_poprf`) and singleton batch equivalences. -/
-example {optSt : Option OPRF1BlindState}
+example {optSt : Option WordBlindState}
     (hSt : optSt ∈
-      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23H [1]).eval.support)
+      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23H
+        [false, true] [1] []).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈ (match optSt with
       | none => (pure none : ProbComp (Option (List Bool × Option WordDleqProof)))
@@ -505,20 +537,21 @@ example {optSt : Option OPRF1BlindState}
     [false, true] [1] [] (schnorrDecodableGroups.generator_ne_zero d23) rfl hSt hEval
     hSerOut hFin).1
 
-example {optSt : Option OPRF1BlindState}
+example {optSt : Option WordBlindState}
     (hSt : optSt ∈
-      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .voprf) d23H [1]).eval.support)
+      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .voprf) d23H
+        d23Pk [1] []).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈ (match optSt with
       | none => (pure none : ProbComp (Option (List Bool × Option WordDleqProof)))
       | some st => wordProtocolBlindEvaluate schnorrDecodableGroups 4 d23 (d23Cfg .voprf) d23H 3
-          (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+          d23Pk
           st.requestWord []).eval.support) :
     (do
       let st ← optSt
       let (ev, prf) ← optEval
       wordProtocolFinalize schnorrDecodableGroups d23 (d23Cfg .voprf) d23H
-        (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+        d23Pk
         [1] [] st ev prf) =
       wordProtocolEvaluate schnorrDecodableGroups d23 (d23Cfg .voprf) d23H 3 [1] [] := by
   obtain ⟨unbB, hSerOut, hLen⟩ :=
@@ -529,20 +562,21 @@ example {optSt : Option OPRF1BlindState}
     [1] [] (schnorrDecodableGroups.generator_ne_zero d23) rfl (d23_hSer .voprf) d23_hSeedLen
     hSt hEval hSerOut hFin).1
 
-example {optSt : Option OPRF1BlindState}
+example {optSt : Option WordBlindState}
     (hSt : optSt ∈
-      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H [1]).eval.support)
+      (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H
+        d23Pk [1] [1, 2]).eval.support)
     {optEval : Option (List Bool × Option WordDleqProof)}
     (hEval : optEval ∈ (match optSt with
       | none => (pure none : ProbComp (Option (List Bool × Option WordDleqProof)))
       | some st => wordProtocolBlindEvaluate schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H 3
-          (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+          d23Pk
           st.requestWord [1, 2]).eval.support) :
     (do
       let st ← optSt
       let (ev, prf) ← optEval
       wordProtocolFinalize schnorrDecodableGroups d23 (d23Cfg .poprf) d23H
-        (schnorrDecodableGroups.encode d23 ((3 : ZMod 11) • schnorrDecodableGroups.generator d23))
+        d23Pk
         [1] [1, 2] st ev prf) =
       wordProtocolEvaluate schnorrDecodableGroups d23 (d23Cfg .poprf) d23H 3 [1] [1, 2] := by
   obtain ⟨unbB, hSerOut, hLen⟩ := d23_hSer .poprf
@@ -553,16 +587,47 @@ example {optSt : Option OPRF1BlindState}
     [1] [1, 2] (schnorrDecodableGroups.generator_ne_zero d23) rfl rfl (by decide) (d23_hSer .poprf)
     d23_hSeedLen hSt hEval hSerOut hFin).1
 
+/-- The order-11 POPRF client rejects a missing or changed key even when the request,
+evaluation and public key are all nonidentity elements. A stale second state aborts a batch. -/
+example (prf : WordDleqProof) :
+    let req := [false, true]
+    let ev := [false, false, true]
+    let tpk := schnorrDecodableGroups.encode d23
+      ((6 : ZMod 11) • schnorrDecodableGroups.generator d23)
+    let st : WordBlindState := ⟨⟨1, req⟩, some tpk⟩
+    let stale := {st with tweakedPK := some d23Pk}
+    let finish := fun s => wordProtocolFinalize schnorrDecodableGroups d23
+      (d23Cfg .poprf) d23H d23Pk [1] [1, 2] s ev (some prf)
+    finish {st with tweakedPK := none} = none ∧ finish stale = none ∧
+      wordProtocolFinalizeBatch schnorrDecodableGroups d23 (d23Cfg .poprf) d23H d23Pk
+        [[1], [1]] [1, 2] [st, stale] [ev, ev] (some prf) = none := by
+  intro req ev tpk st stale finish
+  have htpk : WordPPT.wordPoprfTweakedPK schnorrDecodableGroups d23 d23Pk 3 = some tpk := by
+    exact (WordPPT.wordPoprfTweakedPK_smul_generator schnorrDecodableGroups d23 3 3).trans rfl
+  simp [finish, wordProtocolFinalize, wordProtocolFinalizeBatch, st, stale, d23Cfg,
+    GroupWireConfig.ofI2osp, d23H, htpk, show d23Pk ≠ tpk from by decide]
+
+/-- The nonzero public key `8 • g` with public tweak `3` in the order-11 group gives the
+identity. The client aborts before sending the nonidentity hashed input. -/
+example :
+    wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H
+        (schnorrDecodableGroups.encode d23 ((8 : ZMod 11) • schnorrDecodableGroups.generator d23))
+        [1] [1, 2] = pure none := by
+  apply wordProtocolBlind_poprf_eq_none_of_bad_tweak 4 rfl _ rfl
+  simp only [WordPPT.wordPoprfTweakedPK, WordPPT.wordCheckNonzero,
+    schnorrDecodableGroups_isElem]
+  decide
+
 /-- Concrete `d23` abort and nonzero-guard probes: identity `hashToGroup`, zero-tweak `.poprf`
 (including empty batch `[]`), identity `st.requestWord` in `.oprf`, identity `evalWord`, identity
 `pkWord` in `.voprf` (single and empty-batch), zero `tpk` in `.poprf`, and missing/bad proofs in
 `.voprf` and `.poprf`. -/
 example :
-    let idSt : OPRF1BlindState := ⟨1, [true]⟩
-    let okSt : OPRF1BlindState := ⟨1, [false, true]⟩
+    let idSt : WordBlindState := ⟨⟨1, [true]⟩, none⟩
+    let okSt : WordBlindState := ⟨⟨1, [false, true]⟩, none⟩
     let tpkZeroPk :=
       schnorrDecodableGroups.encode d23 ((8 : ZMod 11) • schnorrDecodableGroups.generator d23)
-    wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HId [1] = pure none ∧
+    wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HId [] [1] [] = pure none ∧
       wordProtocolBlindEvaluate schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H 8
         tpkZeroPk [false, true] [1, 2] = pure none ∧
       wordProtocolBlindEvaluateBatch schnorrDecodableGroups 4 d23 (d23Cfg .poprf) d23H 8
@@ -598,7 +663,7 @@ example :
         decide),
     by
       have h1 := wordProtocolFinalizeBatch_singleton schnorrDecodableGroups d23 (d23Cfg .oprf) d23H
-        [false, true] [1] [] ⟨1, [true]⟩ [false, true] none
+        [false, true] [1] [] ⟨⟨1, [true]⟩, none⟩ [false, true] none
       rw [wordProtocolFinalize_eq_none_of_request_wordCheckNonzero_false (d23Cfg .oprf) _ _ _ _ _ _
         _ (by
           simp only [WordPPT.wordCheckNonzero, schnorrDecodableGroups_isElem]
@@ -649,7 +714,7 @@ and batch): non-canonical `[false, true, false]` (`ofBits = 2`), out-of-range `(
 or identity public keys are rejected by `wordProtocolFinalize` and
 `wordProtocolFinalizeBatch`. -/
 example (prfOpt : Option WordDleqProof) :
-    let okSt : OPRF1BlindState := ⟨1, [false, true]⟩
+    let okSt : WordBlindState := ⟨⟨1, [false, true]⟩, none⟩
     let badTrail : List Bool := [false, true, false]
     let badRange : List Bool := (25 : ℕ).bits
     let idPk : List Bool := [true]
@@ -675,15 +740,16 @@ example (prfOpt : Option WordDleqProof) :
       (hbad : WordPPT.wordCheckNonzero schnorrDecodableGroups d23 pk = false) :
       WordPPT.wordPoprfTweakedPK schnorrDecodableGroups d23 pk 3 = none ∧
       wordProtocolFinalize schnorrDecodableGroups d23 (d23Cfg .poprf) d23H pk [1] [1, 2]
-        ⟨1, [false, true]⟩ [false, true] prfOpt = none ∧
+        ⟨⟨1, [false, true]⟩, none⟩ [false, true] prfOpt = none ∧
       wordProtocolFinalizeBatch schnorrDecodableGroups d23 (d23Cfg .poprf) d23H pk [[1]] [1, 2]
-        [⟨1, [false, true]⟩] [[false, true]] prfOpt = none := by
+        [⟨⟨1, [false, true]⟩, none⟩] [[false, true]] prfOpt = none := by
     have h0 := (WordPPT.wordPoprfTweakedPK_eq_none_iff schnorrDecodableGroups d23 pk 3).mpr
       (Or.inl hbad)
     have h1 := wordProtocolFinalize_poprf_eq_none_of_pk_wordCheckNonzero_false
-      (cfg := d23Cfg .poprf) rfl d23H [1] [1, 2] ⟨1, [false, true]⟩ [false, true] prfOpt hbad
+      (cfg := d23Cfg .poprf) rfl d23H [1] [1, 2] ⟨⟨1, [false, true]⟩, none⟩
+        [false, true] prfOpt hbad
     have h2 := wordProtocolFinalizeBatch_singleton schnorrDecodableGroups d23 (d23Cfg .poprf) d23H
-      pk [1] [1, 2] ⟨1, [false, true]⟩ [false, true] prfOpt
+      pk [1] [1, 2] ⟨⟨1, [false, true]⟩, none⟩ [false, true] prfOpt
     rw [h1] at h2
     exact ⟨h0, h1, h2⟩
   have h1 := hchk [false, true, false] (by
@@ -752,13 +818,13 @@ example :
         none ∧
       finalize (fun _ u => u) ([1] : List Byte) r g = some (r⁻¹ • g) ∧
       voprfFinalize g hashesV (fun _ u => u) pk ([1] : List Byte) r g ⟨0, prf⟩ = none ∧
-      poprfFinalize g hashesP (fun _ _ u => u) H3 pk ([1] : List Byte) ([1, 2] : List Byte) r g
-        ⟨0, prf⟩ = none ∧
+      poprfFinalize g hashesP (fun _ _ u => u) H3 pk ([1] : List Byte) ([1, 2] : List Byte)
+        ⟨r, g, tpk⟩ ⟨0, prf⟩ = none ∧
       (∀ p : BatchedProof (schnorrDecodableGroups.order d23),
         voprfFinalize g hashesV (fun _ u => u) pk ([1] : List Byte) r g ⟨0, p⟩ = none) ∧
       (∀ p : BatchedProof (schnorrDecodableGroups.order d23),
-        poprfFinalize g hashesP (fun _ _ u => u) H3 pk ([1] : List Byte) ([1, 2] : List Byte) r g
-          ⟨0, p⟩ = none) := by
+        poprfFinalize g hashesP (fun _ _ u => u) H3 pk ([1] : List Byte) ([1, 2] : List Byte)
+          ⟨r, g, tpk⟩ ⟨0, p⟩ = none) := by
   intro g pk r H3 tpk hashesV hashesP stmtV stmtP prf
   have hgNe : g ≠ 0 := schnorrDecodableGroups.generator_ne_zero d23
   have hpkNe : pk ≠ 0 := fun h => by
@@ -802,7 +868,7 @@ example :
     fun p => voprfFinalize_of_evaluated_zero g hashesV (fun _ u => u) pk ([1] : List Byte) r g
       (resp := ⟨0, p⟩) rfl,
     fun p => poprfFinalize_of_evaluated_zero g hashesP (fun _ _ u => u) H3 pk ([1] : List Byte)
-      ([1, 2] : List Byte) r g (resp := ⟨0, p⟩) rfl⟩
+      ([1, 2] : List Byte) ⟨r, g, tpk⟩ (resp := ⟨0, p⟩) rfl⟩
 
 /-- Concrete `d23` server key-pair regression probes: valid nonzero key pair `(3, 3•g)` succeeds
 in `wordCheckKeyPair` and `wordProtocolEvaluate`; zero and order-multiple keys (`sk = 0, 11`) are
@@ -981,12 +1047,12 @@ example (cfg : GroupWireConfig ristretto255DecodableGroupFamily ()) (hmode : cfg
 
 example :
     CloseTo
-      (PMF.map (Option.map OPRF1BlindState.requestWord)
-        (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HTwo [1]).eval)
-      (PMF.map (Option.map OPRF1BlindState.requestWord)
-        (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HTwo [2]).eval)
+      (PMF.map (Option.map (fun st : WordBlindState => st.requestWord))
+        (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HTwo [] [1] []).eval)
+      (PMF.map (Option.map (fun st : WordBlindState => st.requestWord))
+        (wordProtocolBlind schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HTwo [] [2] []).eval)
       (2 / 2 ^ 4 : ℝ≥0) :=
-  wordProtocolBlind_receiver_blindness schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HTwo
+  wordProtocolBlind_receiver_blindness schnorrDecodableGroups 4 d23 (d23Cfg .oprf) d23HTwo [] []
     (h₀ := schnorrDecodableGroups.generator d23)
     (h₁ := (2 : ZMod 11) • schnorrDecodableGroups.generator d23)
     (schnorrDecodableGroups.generator_ne_zero d23)

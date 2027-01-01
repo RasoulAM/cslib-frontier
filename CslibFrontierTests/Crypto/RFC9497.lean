@@ -110,9 +110,9 @@ private example :
 `poprfFinalize_poprfBlindEvaluate_eq_poprfEvaluate`). -/
 private example :
     (do
-      let blinded ← blind H1_7 2 blind7
-      let resp ← poprfBlindEvaluate g7 testHashes7 H3_7 sk7 2 blinded (6 : ZMod 7)
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 blind7 blinded resp) =
+      let st ← poprfBlind g7 H1_7 H3_7 pk7 2 2 blind7
+      let resp ← poprfBlindEvaluate g7 testHashes7 H3_7 sk7 2 st.blinded (6 : ZMod 7)
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 st resp) =
       poprfEvaluate H1_7 H2_poprf7 H3_7 sk7 2 2 ∧
     poprfEvaluate H1_7 H2_poprf7 H3_7 sk7 2 2 = some (2, 2, (6 : ZMod 7)) := by
   refine ⟨poprfFinalize_poprfBlindEvaluate_eq_poprfEvaluate (by decide) testHashes7 H1_7
@@ -144,27 +144,31 @@ private example :
 reject with `none`. -/
 private example :
     (do
-      let blinded ← blind H1_7 2 blind7
-      let resp ← poprfBlindEvaluate g7 testHashes7 H3_7 sk7 2 blinded (6 : ZMod 7)
+      let st ← poprfBlind g7 H1_7 H3_7 pk7 2 2 blind7
+      let resp ← poprfBlindEvaluate g7 testHashes7 H3_7 sk7 2 st.blinded (6 : ZMod 7)
       let forgedProof : VerifiableEvaluation 7 (ZMod 7) :=
         ⟨resp.evaluatedElement, ⟨resp.proof.c + 1, resp.proof.s⟩⟩
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 blind7 blinded forgedProof) = none ∧
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 st forgedProof) = none ∧
     (do
-      let blinded ← blind H1_7 2 blind7
-      let resp ← poprfBlindEvaluate g7 testHashes7 H3_7 sk7 2 blinded (6 : ZMod 7)
+      let st ← poprfBlind g7 H1_7 H3_7 pk7 2 2 blind7
+      let resp ← poprfBlindEvaluate g7 testHashes7 H3_7 sk7 2 st.blinded (6 : ZMod 7)
       let forgedElem : VerifiableEvaluation 7 (ZMod 7) :=
         ⟨resp.evaluatedElement + 1, resp.proof⟩
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 blind7 blinded forgedElem) = none := by
-  simp only [blind, poprfBlindEvaluate, poprfFinalize,
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 st forgedElem) = none := by
+  simp only [poprfBlind, blind, poprfBlindEvaluate, poprfFinalize,
     show tweakedKey H3_7 sk7 2 = (5 : ZMod 7) by decide, inv_five_zmod7,
     H1_7, H2_poprf7, H3_7, testHashes7, DLEQHashes.weights, BatchedStatement.singleton,
     computeComposites, reconstructCommitment, generateProof, verifyProof, tweakedPublicKey]
   decide
 
+/-- The shared input to algebraic proof generation and verification excludes empty lists. -/
+private example {G : Type} (stmt : BatchedStatement G) : stmt.Cs ≠ [] ∧ stmt.Ds ≠ [] := by
+  simp only [← List.length_pos_iff, ← stmt.length_eq, stmt.length_pos, and_self]
+
 /-- Multi-element (`m = 2`) batched DLEQ accepts a valid batch and rejects a corrupted batch. -/
 private example :
-    let validStmt : BatchedStatement (ZMod 7) := ⟨pk7, [2, 4], [6, 5], rfl⟩
-    let badStmt : BatchedStatement (ZMod 7) := ⟨pk7, [2, 4], [6, 4], rfl⟩
+    let validStmt : BatchedStatement (ZMod 7) := ⟨pk7, [2, 4], [6, 5], rfl, by decide⟩
+    let badStmt : BatchedStatement (ZMod 7) := ⟨pk7, [2, 4], [6, 4], rfl, by decide⟩
     let dValid := testHashes7.weights validStmt
     let dBad := testHashes7.weights badStmt
     let prfValid := generateProof g7 testHashes7.challenge validStmt dValid sk7 (5 : ZMod 7)
@@ -192,11 +196,12 @@ private example :
 /-- Concrete instantiation of `computeComposites_falseBatch_prob_eq` on the corrupted 2-element
 batch over `ZMod 7`: exact false-batch probability `1 / 7 < 1`. -/
 private example :
-    let badStmt : BatchedStatement (ZMod 7) := ⟨pk7, [2, 4], [6, 4], rfl⟩
+    let badStmt : BatchedStatement (ZMod 7) := ⟨pk7, [2, 4], [6, 4], rfl, by decide⟩
     ((PMF.uniformOfFintype (Fin badStmt.Cs.length → ZMod 7)).map fun d =>
       let comp := computeComposites badStmt d
       decide (comp.Z = sk7 • comp.M)) true = (7 : ℝ≥0∞)⁻¹ ∧ (7 : ℝ≥0∞)⁻¹ < 1 := by
-  refine ⟨computeComposites_falseBatch_prob_eq (ZMod.card 7) ⟨pk7, [2, 4], [6, 4], rfl⟩ sk7
+  refine ⟨computeComposites_falseBatch_prob_eq (ZMod.card 7)
+      ⟨pk7, [2, 4], [6, 4], rfl, by decide⟩ sk7
     ⟨⟨1, by decide⟩, by decide⟩, ?_⟩
   norm_num
 
@@ -204,7 +209,7 @@ private example :
 `simulateTranscript`, nonzero-nonce commitment boundary `Pr[t2 = 0] = 0` on `honestTranscript`,
 and negative separation `Pr[t2 = 0] = 1 / 7` against an unconditioned uniform `(c, s)` simulator. -/
 private example :
-    let validStmt : BatchedStatement (ZMod 7) := ⟨pk7, [2, 4], [6, 5], rfl⟩
+    let validStmt : BatchedStatement (ZMod 7) := ⟨pk7, [2, 4], [6, 5], rfl, by decide⟩
     let dValid := testHashes7.weights validStmt
     let comp := computeComposites validStmt dValid
     let unconditionedSim : PMF (BatchedTranscript 7 (ZMod 7)) := do
@@ -268,10 +273,10 @@ private example :
         ⟨2, ⟨0, 0⟩⟩ = none ∧
       voprfFinalize g7 testHashes7 H2_oprf7 pk7 2 blind7 (2 : ZMod 7) ⟨0, ⟨0, 0⟩⟩ = none ∧
       poprfBlindEvaluate g7 testHashes7 H3_7 sk7 2 (0 : ZMod 7) (1 : ZMod 7) = none ∧
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 blind7 (0 : ZMod 7) ⟨2, ⟨0, 0⟩⟩ = none ∧
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 (0 : ZMod 7) 2 2 blind7 (2 : ZMod 7)
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 ⟨blind7, 0, 5⟩ ⟨2, ⟨0, 0⟩⟩ = none ∧
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 (0 : ZMod 7) 2 2 ⟨blind7, 2, 2⟩
         ⟨2, ⟨0, 0⟩⟩ = none ∧
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 blind7 (2 : ZMod 7) ⟨0, ⟨0, 0⟩⟩ = none ∧
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 ⟨blind7, 2, 5⟩ ⟨0, ⟨0, 0⟩⟩ = none ∧
       poprfEvaluate H1_7 H2_poprf7 H3_7 sk7 0 2 = none := by
   refine ⟨by decide, by decide, by decide, by decide, by decide, by simp, by simp, by decide,
     by decide, by simp, by grind, by decide, by decide⟩
@@ -290,22 +295,22 @@ private example :
       verifyProof g7 testHashes7.challenge stmtV (testHashes7.weights stmtV) prfV = true ∧
       verifyProof g7 testHashes7.challenge stmtP (testHashes7.weights stmtP) prfP = true ∧
       voprfFinalize g7 testHashes7 H2_oprf7 pk7 2 blind7 (2 : ZMod 7) ⟨0, prfV⟩ = none ∧
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 blind7 (2 : ZMod 7) ⟨0, prfP⟩ = none ∧
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 ⟨blind7, 2, 5⟩ ⟨0, prfP⟩ = none ∧
       (∀ prf : BatchedProof 7,
         voprfFinalize g7 testHashes7 H2_oprf7 pk7 2 blind7 (2 : ZMod 7) ⟨0, prf⟩ = none) ∧
       (∀ prf : BatchedProof 7,
-        poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 blind7 (2 : ZMod 7) ⟨0, prf⟩ =
+        poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 ⟨blind7, 2, 5⟩ ⟨0, prf⟩ =
           none) := by
   refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
     fun prf => voprfFinalize_of_evaluated_zero g7 testHashes7 H2_oprf7 pk7 2 blind7 (2 : ZMod 7)
       (resp := ⟨0, prf⟩) rfl,
-    fun prf => poprfFinalize_of_evaluated_zero g7 testHashes7 H2_poprf7 H3_7 pk7 2 2 blind7
-      (2 : ZMod 7) (resp := ⟨0, prf⟩) rfl⟩
+    fun prf => poprfFinalize_of_evaluated_zero g7 testHashes7 H2_poprf7 H3_7 pk7 2 2
+      ⟨blind7, 2, 5⟩ (resp := ⟨0, prf⟩) rfl⟩
 
 /-- Counterexample at `sk = 0` showing `hsk : sk ≠ 0` is essential in
 `finalize_blindEvaluate_eq_evaluate`, `voprfFinalize_voprfBlindEvaluate_eq_evaluate`, and
 `poprfFinalize_poprfBlindEvaluate_eq_poprfEvaluate`: `finalize`, `voprfFinalize`, and
-`poprfFinalize` reject `sk = 0` (even when `tweakedPublicKey g7 H3_7 0 2 = 2 ≠ 0`), while
+`poprfBlind` reject `sk = 0` (even when `tweakedPublicKey g7 H3_7 0 2 = 2 ≠ 0`), while
 `evaluate` and `poprfEvaluate` succeed. -/
 private example :
     (do
@@ -319,37 +324,32 @@ private example :
     evaluate H1_7 H2_oprf7 (0 : ZMod 7) 2 = some (2, (0 : ZMod 7)) ∧
     tweakedPublicKey g7 H3_7 ((0 : ZMod 7) • g7) 2 = (2 : ZMod 7) ∧
     (do
-      let blinded ← blind H1_7 2 blind7
-      let resp ← poprfBlindEvaluate g7 testHashes7 H3_7 (0 : ZMod 7) 2 blinded (6 : ZMod 7)
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 ((0 : ZMod 7) • g7) 2 2 blind7 blinded resp) =
+      let st ← poprfBlind g7 H1_7 H3_7 ((0 : ZMod 7) • g7) 2 2 blind7
+      let resp ← poprfBlindEvaluate g7 testHashes7 H3_7 (0 : ZMod 7) 2 st.blinded (6 : ZMod 7)
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 ((0 : ZMod 7) • g7) 2 2 st resp) =
       none ∧
     poprfEvaluate H1_7 H2_poprf7 H3_7 (0 : ZMod 7) 2 2 = some (2, 2, (1 : ZMod 7)) := by
   refine ⟨by decide, by decide, by decide, by decide, ?_, ?_⟩
-  · simp only [zero_smul]
-    cases blind H1_7 2 blind7 with
-    | none => simp
-    | some b =>
-      cases poprfBlindEvaluate g7 testHashes7 H3_7 (0 : ZMod 7) 2 b (6 : ZMod 7) with
-      | none => simp
-      | some resp => simp
+  · simp [poprfBlind]
   · simp only [poprfEvaluate, show tweakedKey H3_7 (0 : ZMod 7) 2 = (2 : ZMod 7) by decide,
       inv_two_zmod7, H1_7, H2_poprf7]
     decide
 
 /-- Zero-tweak `POPRF` abort when `info = 4` (`sk7 + H3_7 4 = 3 + 4 = 0` in `ZMod 7`):
-`poprfBlindEvaluate`, `poprfEvaluate`, and `poprfFinalize` all abort with `none`. -/
+`poprfBlind`, `poprfBlindEvaluate`, `poprfEvaluate`, and `poprfFinalize` all abort with `none`. -/
 private example :
     tweakedKey H3_7 sk7 4 = 0 ∧
       tweakedPublicKey g7 H3_7 pk7 4 = 0 ∧
+      poprfBlind g7 H1_7 H3_7 pk7 2 4 blind7 = none ∧
       poprfBlindEvaluate g7 testHashes7 H3_7 sk7 4 (2 : ZMod 7) (1 : ZMod 7) = none ∧
       poprfEvaluate H1_7 H2_poprf7 H3_7 sk7 2 4 = none ∧
-      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 4 blind7 (2 : ZMod 7)
+      poprfFinalize g7 testHashes7 H2_poprf7 H3_7 pk7 2 4 ⟨blind7, 2, 0⟩
         ⟨2, ⟨0, 0⟩⟩ = none := by
   decide
 
 /-- Counterexample at degenerate generator `g = 0` showing `hg : g ≠ 0` is essential in
 `voprfFinalize_voprfBlindEvaluate_eq_evaluate` and
-`poprfFinalize_poprfBlindEvaluate_eq_poprfEvaluate`: finalization aborts (`pk = 0` /
+`poprfFinalize_poprfBlindEvaluate_eq_poprfEvaluate`: the protocol aborts (`pk = 0` /
 `tweakedPK = 0`) while direct evaluation succeeds. -/
 private example :
     (do
@@ -359,12 +359,12 @@ private example :
         blinded resp) = none ∧
     evaluate H1_7 H2_oprf7 sk7 2 = some (2, (6 : ZMod 7)) ∧
     (do
-      let blinded ← blind H1_7 2 blind7
-      let resp ← poprfBlindEvaluate (0 : ZMod 7) testHashes7 H3_7 sk7 2 blinded (6 : ZMod 7)
-      poprfFinalize (0 : ZMod 7) testHashes7 H2_poprf7 H3_7 (sk7 • (0 : ZMod 7)) 2 2 blind7
-        blinded resp) = none ∧
+      let st ← poprfBlind (0 : ZMod 7) H1_7 H3_7 (sk7 • (0 : ZMod 7)) 2 2 blind7
+      let resp ← poprfBlindEvaluate (0 : ZMod 7) testHashes7 H3_7 sk7 2 st.blinded (6 : ZMod 7)
+      poprfFinalize (0 : ZMod 7) testHashes7 H2_poprf7 H3_7 (sk7 • (0 : ZMod 7)) 2 2 st resp) =
+      none ∧
     poprfEvaluate H1_7 H2_poprf7 H3_7 sk7 2 2 = some (2, 2, (6 : ZMod 7)) := by
-  simp only [blind, voprfBlindEvaluate, voprfFinalize, evaluate, poprfBlindEvaluate,
+  simp only [blind, voprfBlindEvaluate, voprfFinalize, evaluate, poprfBlind, poprfBlindEvaluate,
     poprfFinalize, poprfEvaluate, show tweakedKey H3_7 sk7 2 = (5 : ZMod 7) by decide,
     inv_five_zmod7, H1_7, H2_oprf7, H2_poprf7, H3_7, testHashes7, DLEQHashes.weights,
     BatchedStatement.singleton, computeComposites, reconstructCommitment, generateProof,

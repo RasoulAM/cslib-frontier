@@ -45,10 +45,8 @@ directly to `BatchVerify.eval_batchCheckAdd_le_inv_q` and `BatchVerify.eval_batc
 ## Scope
 
 This module models group arithmetic, hash-derived weights/challenges as explicit functions, and
-exact finite-`PMF` laws over uniform weights, nonces, and challenges. Note that `BatchedStatement`
-currently permits empty element lists (`Cs = Ds = []`), whereas RFC 9497 Sections 2.2.1–2.2.2
-require non-empty element lists (`m ≥ 1`); enforcing non-emptiness is deferred to a coordinated
-follow-up with `Protocol.lean` and `WordPPT.lean` (tracked under `#17987` and `#21329`).
+exact finite-`PMF` laws over uniform weights, nonces, and challenges. The equal-length
+lists in `BatchedStatement` are nonempty as required by RFC 9497 Sections 2.2.1–2.2.2.
 Random-oracle programming, Fiat–Shamir forking reductions, and strict-PPT word-level realizations
 are out of scope here and tracked under `#17987` (Milestones 3–5).
 
@@ -114,7 +112,7 @@ open scoped ENNReal
 /-! ### Statements, proofs, and hash configuration -/
 
 /-- A batched Chaum–Pedersen DLEQ statement over an additive group `G`: a public key `pk`
-together with equal-length lists `Cs` and `Ds` claiming a common discrete logarithm `sk`
+together with nonempty equal-length lists `Cs` and `Ds` claiming a common discrete logarithm `sk`
 satisfying `pk = sk • g` and `Ds[i] = sk • Cs[i]` for every index `i`. -/
 @[ext] structure BatchedStatement (G : Type) where
   /-- Prover's public key `pk = sk • g`. -/
@@ -125,6 +123,8 @@ satisfying `pk = sk • g` and `Ds[i] = sk • Cs[i]` for every index `i`. -/
   Ds : List G
   /-- The base and evaluated element lists have equal length. -/
   length_eq : Cs.length = Ds.length
+  /-- RFC 9497 Sections 2.2.1 and 2.2.2 require at least one pair. -/
+  length_pos : 0 < Cs.length
   deriving DecidableEq
 
 /-- A single-element `BatchedStatement` claiming `pk = sk • g` and `D = sk • C`. -/
@@ -133,6 +133,7 @@ satisfying `pk = sk • g` and `Ds[i] = sk • Cs[i]` for every index `i`. -/
   Cs := [C]
   Ds := [D]
   length_eq := rfl
+  length_pos := Nat.zero_lt_one
 
 /-- Composite group elements `(M, Z)` formed by a linear combination of a batch:
 `M = ∑ i, d_i • C_i` and `Z = ∑ i, d_i • D_i`. -/
@@ -235,10 +236,7 @@ theorem computeComposites_Z_eq_smul_M {stmt : BatchedStatement G} {sk : ZMod q}
 /-- Generate a batched Chaum-Pedersen DLEQ proof for `stmt` with weights `d`, secret key `sk`, and
 explicit commitment nonce `r`, using RFC 9497's sign convention `s = r - c * sk`
 ([DavidsonFazHernandezSullivanWood2023], Section 2.2.1; RFC 9497 samples `r` via nonzero
-`RandomScalar()`, modeled distributionally in `honestTranscript`). Note that `BatchedStatement`
-currently permits empty lists (`Cs = Ds = []`), whereas RFC 9497 Section 2.2.1 requires non-empty
-element lists (`m ≥ 1`); enforcing non-emptiness is deferred to a coordinated follow-up with
-`Protocol.lean` and `WordPPT.lean` (`#17987`, `#21329`). -/
+`RandomScalar()`, modeled distributionally in `honestTranscript`). -/
 @[expose] def generateProof (g : G) (H_chal : G → G → G → G → G → ZMod q)
     (stmt : BatchedStatement G) (d : Fin stmt.Cs.length → ZMod q) (sk r : ZMod q) :
     BatchedProof q :=
@@ -248,10 +246,7 @@ element lists (`m ≥ 1`); enforcing non-emptiness is deferred to a coordinated 
 
 /-- Verify a batched Chaum–Pedersen DLEQ proof against `stmt` and weights `d` under RFC 9497's
 sign convention (`t2 = s • g + c • pk`, `t3 = s • M + c • Z`, checking
-`c = H_chal pk M Z t2 t3`; [DavidsonFazHernandezSullivanWood2023], Section 2.2.2). Note that
-`BatchedStatement` currently permits empty lists (`Cs = Ds = []`), whereas RFC 9497 Section 2.2.2
-requires non-empty element lists (`m ≥ 1`); enforcing non-emptiness is deferred to a coordinated
-follow-up with `Protocol.lean` and `WordPPT.lean` (`#17987`, `#21329`). -/
+`c = H_chal pk M Z t2 t3`; [DavidsonFazHernandezSullivanWood2023], Section 2.2.2). -/
 @[expose] def verifyProof (g : G) (H_chal : G → G → G → G → G → ZMod q)
     (stmt : BatchedStatement G) (d : Fin stmt.Cs.length → ZMod q) (proof : BatchedProof q) :
     Bool :=
@@ -426,12 +421,12 @@ theorem batchedDLEQ_honestVerifierZK [Fact q.Prime] [DecidableEq G] {g : G} (hg 
     (d : Fin stmt.Cs.length → ZMod q) :
     honestTranscript g (computeComposites stmt d).M sk =
       simulateTranscript hg stmt.pk (computeComposites stmt d) := by
-  rcases stmt with ⟨pk, Cs, Ds, hlen⟩
+  rcases stmt with ⟨pk, Cs, Ds, hlen, hpos⟩
   rcases hvalid with ⟨hpk, hDs⟩
   dsimp only at hpk hDs ⊢
   subst hpk
-  have hZ : (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).Z =
-      sk • (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).M :=
+  have hZ : (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).Z =
+      sk • (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).M :=
     computeComposites_Z_eq_smul_M hDs d
   let e (c : ZMod q) : (ZMod q)ˣ ≃ {s : ZMod q // s • g + c • (sk • g) ≠ 0} :=
     { toFun := fun r => ⟨(r : ZMod q) - c * sk, by
@@ -446,13 +441,13 @@ theorem batchedDLEQ_honestVerifierZK [Fact q.Prime] [DecidableEq G] {g : G} (hg 
   have hinner (c : ZMod q) :
       ((PMF.uniformOfFintype (ZMod q)ˣ).bind fun r =>
         PMF.pure (⟨⟨(r : ZMod q) • g,
-          (r : ZMod q) • (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).M⟩,
+          (r : ZMod q) • (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).M⟩,
           ⟨c, (r : ZMod q) - c * sk⟩⟩ : BatchedTranscript q G)) =
       (@PMF.uniformOfFintype {s : ZMod q // s • g + c • (sk • g) ≠ 0} _
         (nonempty_response_t2_ne_zero hg (sk • g) c)).bind fun s =>
         PMF.pure ⟨⟨s.val • g + c • (sk • g),
-          s.val • (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).M +
-            c • (sk • (computeComposites ⟨sk • g, Cs, Ds, hlen⟩ d).M)⟩,
+          s.val • (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).M +
+            c • (sk • (computeComposites ⟨sk • g, Cs, Ds, hlen, hpos⟩ d).M)⟩,
           ⟨c, s.val⟩⟩ := by
     have : Nonempty {s : ZMod q // s • g + c • (sk • g) ≠ 0} :=
       nonempty_response_t2_ne_zero hg (sk • g) c

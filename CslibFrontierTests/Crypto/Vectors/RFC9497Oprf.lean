@@ -752,14 +752,15 @@ theorem rfc9497_a33_deriveKeyPair_and_tweak :
    pTk_eq,
    by rw [tweakedPublicKey_smul_eq, encodeCompressed_eq_encOpt, pTpk_toRaw]; decide +kernel⟩
 /-- Official RFC 9497 Appendix A.3.3.1 [DavidsonFazHernandezSullivanWood2023]:
-Mode `0x02` POPRF Test Vector 1 (`blind`, `poprfBlindEvaluate`, swapped-role 64-byte
+Mode `0x02` POPRF Test Vector 1 (`poprfBlind`, `poprfBlindEvaluate`, swapped-role 64-byte
 DLEQ `proof`, and `poprfFinalize`). -/
 theorem rfc9497_a33_tv1_poprf :
     let H1 := h1Torsion Wire.modePOPRF; let sk : ZMod p256N := (poprfSkNat : ZMod p256N)
     let pk := sk • torsionG; let tk := tweakedKey h3Poprf sk poprfInfo
     let bl := a3Blind1Unit • H1 a3Input1; let ev := tk⁻¹ • bl
     let out := hexBytes "193a92520bd8fd1f37accb918040a57108daa110dc4f659abe212636d245c592"
-    blind H1 a3Input1 a3Blind1Unit = some bl ∧
+    poprfBlind torsionG H1 h3Poprf pk a3Input1 poprfInfo a3Blind1Unit =
+      some ⟨a3Blind1Unit, bl, tk • torsionG⟩ ∧
     encodeCompressed bl.val =
       hexBytes "031563e127099a8f61ed51eeede05d747a8da2be329b40ba1f0db0b2bd9dd4e2c0" ∧
     poprfBlindEvaluate torsionG poprfHashes h3Poprf sk poprfInfo bl (a3ProofNonceNat : ZMod p256N) =
@@ -769,8 +770,8 @@ theorem rfc9497_a33_tv1_poprf :
     encodeProofP256 poprfTv1Proof =
       hexBytes ("f8a33690b87736c854eadfcaab58a59b8d9c03b569110b6f31f8bf7577f3fbb8" ++
         "5a8a0c38468ccde1ba942be501654adb106167c8eb178703ccb42bccffb9231a") ∧
-    poprfFinalize torsionG poprfHashes h2Poprf h3Poprf pk a3Input1 poprfInfo a3Blind1Unit bl
-      ⟨ev, poprfTv1Proof⟩ = some out := by
+    poprfFinalize torsionG poprfHashes h2Poprf h3Poprf pk a3Input1 poprfInfo
+      ⟨a3Blind1Unit, bl, tk • torsionG⟩ ⟨ev, poprfTv1Proof⟩ = some out := by
   have hBlNe := torsion_ne_zero (by rw [pBl_toRaw]; rfl)
   have hGen : generateProof torsionG poprfHashes.challenge (sStmt (pTk • torsionG) pEv pBl)
       (poprfHashes.weights _) pTk (a3ProofNonceNat : ZMod p256N) = poprfTv1Proof := by
@@ -783,26 +784,29 @@ theorem rfc9497_a33_tv1_poprf :
     rw [← hGen]; exact verifyProof_generateProof torsionG poprfHashes.challenge
       ((BatchedStatement.valid_singleton_iff _ _ _ _ _).mpr
         ⟨rfl, by rw [pEv, smul_smul, mul_inv_cancel₀ pTk_ne_zero, one_smul]⟩) _ _
-  refine ⟨by simp only [blind, ite_eq_right pP2_toRaw.right],
+  have htpk : pTk • torsionG ≠ 0 := torsion_ne_zero (by rw [pTpk_toRaw]; rfl)
+  refine ⟨by simp only [poprfBlind, tweakedPublicKey_smul_eq, ite_eq_right (not_or.mpr
+      ⟨pPk_ne_zero, htpk⟩), blind, ite_eq_right pP2_toRaw.right, Option.map_some],
     by rw [encodeCompressed_eq_encOpt, pBl_toRaw]; decide +kernel,
     by simp only [poprfBlindEvaluate, ite_eq_right (not_or.mpr ⟨hBlNe, pTk_ne_zero⟩), hGen],
     by rw [encodeCompressed_eq_encOpt, pEv_toRaw]; decide +kernel,
     encodeProofP256_eq (by decide) (by decide) (by decide +kernel), ?_⟩
   rw [poprfFinalize, tweakedPublicKey_smul_eq,
     ite_eq_right (not_or.mpr ⟨hBlNe, not_or.mpr ⟨pPk_ne_zero,
-      not_or.mpr ⟨torsion_ne_zero (by rw [pTpk_toRaw]; rfl),
+      not_or.mpr ⟨htpk,
         torsion_ne_zero (by rw [pEv_toRaw]; rfl)⟩⟩⟩),
-    ite_eq_left hVer, unblind_smul]
+    ite_eq_left ⟨rfl, hVer⟩, unblind_smul]
   simp only [h2Poprf, encodeCompressed_eq_encOpt, Option.some.injEq]
   rw [pTk_inv_eq, toRaw_sub_smul (by decide), pP2_toRaw.left]; decide +kernel
 /-- Spec-derived wrong-`info` rejection on RFC 9497 Appendix A.3.3.1:
-finalizing under `poprfWrongInfo` (`"test infp"`, differing in the final byte from `"test info"`)
+using a client key tweaked under `poprfWrongInfo` (`"test infp"` instead of `"test info"`)
 fails DLEQ verification and returns `none`. -/
 theorem rfc9497_a33_tv1_wrong_info_rejection :
     let sk : ZMod p256N := (poprfSkNat : ZMod p256N); let pk := sk • torsionG
     let tk := tweakedKey h3Poprf sk poprfInfo
     let bl := a3Blind1Unit • h1Torsion Wire.modePOPRF a3Input1
-    poprfFinalize torsionG poprfHashes h2Poprf h3Poprf pk a3Input1 poprfWrongInfo a3Blind1Unit bl
+    poprfFinalize torsionG poprfHashes h2Poprf h3Poprf pk a3Input1 poprfWrongInfo
+      ⟨a3Blind1Unit, bl, tweakedPublicKey torsionG h3Poprf pk poprfWrongInfo⟩
       ⟨tk⁻¹ • bl, poprfTv1Proof⟩ = none := by
   have htW : tweakedKey h3Poprf pSk poprfWrongInfo = (pTW : ZMod p256N) := by
     change (poprfSkNat : ZMod p256N) + (h2sRawNat Wire.modePOPRF _ : ZMod p256N) = _
@@ -827,7 +831,7 @@ theorem rfc9497_a33_tv1_wrong_info_rejection :
     ⟨torsion_ne_zero (by rw [pBl_toRaw]; rfl), not_or.mpr ⟨pPk_ne_zero,
       not_or.mpr ⟨torsion_ne_zero (by rw [htpkW]; rfl),
         torsion_ne_zero (by rw [pEv_toRaw]; rfl)⟩⟩⟩),
-    ite_eq_right (Bool.eq_false_iff.mp hVerW')]
+    ite_eq_right (fun h => Bool.eq_false_iff.mp hVerW' h.2)]
 /-! ### Spec-derived concrete `BatchedDLEQ` witness directly on `P256Subgroup` -/
 private def p256SubgroupVoprfHashes : DLEQHashes p256N P256Subgroup :=
   p256DLEQHashes (fun x => encodeCompressed x.val) Wire.modeVOPRF

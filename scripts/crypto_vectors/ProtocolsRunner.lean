@@ -1357,7 +1357,27 @@ def evalOprfRow (op : String) (cols : List String) : Bool :=
         SHA2.sha512Bytes ((Wire.poprfFinalizeInput x inf (encodeFastR255 unb)).getD [])
       let h3 (inf : List Byte) : ZMod q :=
         r255HashToScalar Wire.modePOPRF ((Wire.framedInfo inf).getD [])
-      match RFC9497.blind h1 inp r with
+      if modeByte == Wire.modePOPRF then
+        let pk := sk • fastR255Gen
+        match RFC9497.poprfBlind fastR255Gen h1 h3 pk inp info r with
+        | none => false
+        | some st =>
+          let bOk := bytesToHex (encodeFastR255 st.blinded) == blindedH
+          let nonce : ZMod q := (bytesToNatLE (hexToBytes proofRandH) : ZMod q)
+          let hashes := r255DLEQHashes Wire.modePOPRF
+          match RFC9497.poprfBlindEvaluate fastR255Gen hashes h3 sk info st.blinded nonce with
+          | none => false
+          | some ve =>
+            let prfBytes := natToBytesLE 32 ve.proof.c.val ++ natToBytesLE 32 ve.proof.s.val
+            let fin := RFC9497.poprfFinalize fastR255Gen hashes h2Poprf h3 pk inp info st ve
+            let dir := RFC9497.poprfEvaluate h1 h2Poprf h3 sk inp info
+            let badFin := RFC9497.poprfFinalize
+              fastR255Gen hashes h2Poprf h3 pk inp (info ++ [0x01]) st ve
+            bOk && bytesToHex (encodeFastR255 pk) == pkH &&
+            bytesToHex (encodeFastR255 ve.evaluatedElement) == evalH &&
+            bytesToHex prfBytes == proofH &&
+            fin == some (hexToBytes outH) && dir == some (hexToBytes outH) && badFin.isNone
+      else match RFC9497.blind h1 inp r with
       | none => false
       | some blinded =>
         let bOk := bytesToHex (encodeFastR255 blinded) == blindedH
@@ -1384,22 +1404,7 @@ def evalOprfRow (op : String) (cols : List String) : Bool :=
             bytesToHex (encodeFastR255 ve.evaluatedElement) == evalH &&
             bytesToHex prfBytes == proofH &&
             fin == some (hexToBytes outH) && badFin.isNone
-        else
-          let pk := sk • fastR255Gen
-          let nonce : ZMod q := (bytesToNatLE (hexToBytes proofRandH) : ZMod q)
-          let hashes := r255DLEQHashes Wire.modePOPRF
-          match RFC9497.poprfBlindEvaluate fastR255Gen hashes h3 sk info blinded nonce with
-          | none => false
-          | some ve =>
-            let prfBytes := natToBytesLE 32 ve.proof.c.val ++ natToBytesLE 32 ve.proof.s.val
-            let fin := RFC9497.poprfFinalize fastR255Gen hashes h2Poprf h3 pk inp info r blinded ve
-            let dir := RFC9497.poprfEvaluate h1 h2Poprf h3 sk inp info
-            let badFin := RFC9497.poprfFinalize
-              fastR255Gen hashes h2Poprf h3 pk inp (info ++ [0x01]) r blinded ve
-            bOk && bytesToHex (encodeFastR255 pk) == pkH &&
-            bytesToHex (encodeFastR255 ve.evaluatedElement) == evalH &&
-            bytesToHex prfBytes == proofH &&
-            fin == some (hexToBytes outH) && dir == some (hexToBytes outH) && badFin.isNone
+        else false
     else
       let q := P256.p256N
       let sk : ZMod q := (os2ip (hexToBytes skH) : ZMod q)
@@ -1418,7 +1423,27 @@ def evalOprfRow (op : String) (cols : List String) : Bool :=
         SHA2.sha256Bytes ((Wire.poprfFinalizeInput x inf (encodeFastP256Comp unb)).getD [])
       let h3 (inf : List Byte) : ZMod q :=
         p256HashToScalar Wire.modePOPRF ((Wire.framedInfo inf).getD [])
-      match RFC9497.blind h1 inp r with
+      if modeByte == Wire.modePOPRF then
+        let pk := sk • fastP256Gen
+        match RFC9497.poprfBlind fastP256Gen h1 h3 pk inp info r with
+        | none => false
+        | some st =>
+          let bOk := bytesToHex (encodeFastP256Comp st.blinded) == blindedH
+          let nonce : ZMod q := (os2ip (hexToBytes proofRandH) : ZMod q)
+          let hashes := p256DLEQHashes Wire.modePOPRF
+          match RFC9497.poprfBlindEvaluate fastP256Gen hashes h3 sk info st.blinded nonce with
+          | none => false
+          | some ve =>
+            let prfBytes := (i2osp 32 ve.proof.c.val).getD [] ++ (i2osp 32 ve.proof.s.val).getD []
+            let fin := RFC9497.poprfFinalize fastP256Gen hashes h2Poprf h3 pk inp info st ve
+            let dir := RFC9497.poprfEvaluate h1 h2Poprf h3 sk inp info
+            let badFin := RFC9497.poprfFinalize
+              fastP256Gen hashes h2Poprf h3 pk inp (info ++ [0x01]) st ve
+            bOk && bytesToHex (encodeFastP256Comp pk) == pkH &&
+            bytesToHex (encodeFastP256Comp ve.evaluatedElement) == evalH &&
+            bytesToHex prfBytes == proofH &&
+            fin == some (hexToBytes outH) && dir == some (hexToBytes outH) && badFin.isNone
+      else match RFC9497.blind h1 inp r with
       | none => false
       | some blinded =>
         let bOk := bytesToHex (encodeFastP256Comp blinded) == blindedH
@@ -1445,22 +1470,7 @@ def evalOprfRow (op : String) (cols : List String) : Bool :=
             bytesToHex (encodeFastP256Comp ve.evaluatedElement) == evalH &&
             bytesToHex prfBytes == proofH &&
             fin == some (hexToBytes outH) && badFin.isNone
-        else
-          let pk := sk • fastP256Gen
-          let nonce : ZMod q := (os2ip (hexToBytes proofRandH) : ZMod q)
-          let hashes := p256DLEQHashes Wire.modePOPRF
-          match RFC9497.poprfBlindEvaluate fastP256Gen hashes h3 sk info blinded nonce with
-          | none => false
-          | some ve =>
-            let prfBytes := (i2osp 32 ve.proof.c.val).getD [] ++ (i2osp 32 ve.proof.s.val).getD []
-            let fin := RFC9497.poprfFinalize fastP256Gen hashes h2Poprf h3 pk inp info r blinded ve
-            let dir := RFC9497.poprfEvaluate h1 h2Poprf h3 sk inp info
-            let badFin := RFC9497.poprfFinalize
-              fastP256Gen hashes h2Poprf h3 pk inp (info ++ [0x01]) r blinded ve
-            bOk && bytesToHex (encodeFastP256Comp pk) == pkH &&
-            bytesToHex (encodeFastP256Comp ve.evaluatedElement) == evalH &&
-            bytesToHex prfBytes == proofH &&
-            fin == some (hexToBytes outH) && dir == some (hexToBytes outH) && badFin.isNone
+        else false
   | _ => false
 
 /-! ### 8. Row Dispatcher & Result Accounting -/
@@ -1846,7 +1856,7 @@ def evalRow (cols : List String) : Except FailureRecord String :=
     if evalOprfRow op rest then .ok "rfc9497_oprf"
     else .error ⟨"rfc9497_oprf", op, cid,
       "CslibFrontier/Crypto/Protocols/OPRF/RFC9497/Spec.lean",
-      "Cslib.Crypto.Protocols.OPRF.RFC9497.blind", 167, "true", "false"⟩
+      "Cslib.Crypto.Protocols.OPRF.RFC9497.blind", 172, "true", "false"⟩
 
   | "rfc9578_privacy_pass" :: "privacypass_a1" :: cid ::
       _skIH :: pkIH :: chalH :: nonceH :: _blindH :: reqH :: respH :: tokH :: _ =>
