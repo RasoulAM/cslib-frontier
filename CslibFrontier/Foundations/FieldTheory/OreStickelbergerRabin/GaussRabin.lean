@@ -17,8 +17,6 @@ public import Mathlib.NumberTheory.Divisors
 
 import CslibFrontier.Foundations.FieldTheory.OreStickelbergerRabin.NormalBasis
 import Mathlib.FieldTheory.Finite.Extension
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
@@ -43,6 +41,8 @@ irreducibility criterion [Rabin1980b], [LidlNiederreiter1997].
   factorization `X ^ (|F| ^ n) - X = ∏ d ∈ n.divisors, ∏ f ∈ monicIrredOfDeg F d, f`.
 * `Cslib.FieldTheory.OreStickelberger.mul_card_monicIrredOfDeg_eq_sum_moebius`: Gauss–Dedekind
   Möbius inversion formula `n * I_q(n) = ∑ d ∣ n, μ(n / d) * q ^ d` and positivity `1 ≤ I_q(n)`.
+* `Cslib.FieldTheory.OreStickelberger.mul_card_monicIrredOfDeg_bounds`: for positive degree,
+  the fraction of monic polynomials that are irreducible lies between `1/(2n)` and `1/n`.
 * `Cslib.FieldTheory.OreStickelberger.rabin_irreducible_iff`: Rabin's irreducibility criterion
   checking only maximal proper divisors `deg f / p` for prime factors `p ∣ deg f`.
 
@@ -58,6 +58,7 @@ factors; comparing degrees yields the divisor-sum identity inverted by Mathlib's
 
 ## References
 
+* [V. Guruswami, A. Rudra and M. Sudan, *Essential Coding Theory*][GuruswamiRudraSudan2025].
 * [M. O. Rabin, *Probabilistic Algorithms in Finite Fields*][Rabin1980b].
 * [R. Lidl, H. Niederreiter, *Finite Fields*][LidlNiederreiter1997].
 * C. F. Gauss, *Disquisitiones Arithmeticae*, 1801.
@@ -311,6 +312,68 @@ theorem X_pow_card_pow_sub_X_eq_prod [DecidableEq F] {n : ℕ} (hn : 1 ≤ n) :
       exact dvd_trans (Finset.dvd_prod_of_mem (f := id) hr_mem)
         (Finset.dvd_prod_of_mem (f := fun d => ∏ f ∈ monicIrredOfDeg F d, f) hd_mem)
 
+/-- The degree comparison in the Gauss–Dedekind factorization counts all roots
+in the extension of degree `m`, grouped by degree of the minimal polynomial. -/
+theorem sum_mul_card_monicIrredOfDeg [DecidableEq F] {m : ℕ} (hm : 1 ≤ m) :
+    ∑ d ∈ m.divisors, d * (monicIrredOfDeg F d).card = Fintype.card F ^ m := by
+  set q := Fintype.card F
+  have hq2 : 2 ≤ q := Fintype.one_lt_card
+  have hfac := X_pow_card_pow_sub_X_eq_prod F hm
+  have hqm_gt : 1 < q ^ m := lt_of_lt_of_le (by omega : 1 < q) (Nat.le_self_pow (by omega) q)
+  have hlhs_deg : ((Polynomial.X : Polynomial F) ^ (q ^ m) - Polynomial.X).natDegree = q ^ m := by
+    exact Polynomial.natDegree_X_pow_sub_X hqm_gt
+  have hrhs_deg : (∏ d ∈ m.divisors, ∏ f ∈ monicIrredOfDeg F d, f).natDegree =
+      ∑ d ∈ m.divisors, d * (monicIrredOfDeg F d).card := by
+    rw [Polynomial.natDegree_prod_of_monic _ _ (fun d _ =>
+      Polynomial.monic_prod_of_monic _ _ fun f hf =>
+        ((mem_monicIrredOfDeg_iff F d f).mp hf).left)]
+    refine Finset.sum_congr rfl fun d _ => ?_
+    rw [Polynomial.natDegree_prod_of_monic _ _ (fun f hf =>
+      ((mem_monicIrredOfDeg_iff F d f).mp hf).left)]
+    have hcongr : ∑ f ∈ monicIrredOfDeg F d, f.natDegree = ∑ _ ∈ monicIrredOfDeg F d, d :=
+      Finset.sum_congr rfl fun f hf => ((mem_monicIrredOfDeg_iff F d f).mp hf).right.left
+    rw [hcongr, Finset.sum_const, smul_eq_mul, mul_comm]
+  rw [← hrhs_deg, ← hfac, hlhs_deg]
+
+/-- Uniform constants in the order estimate of [GuruswamiRudraSudan2025, Theorem 5.1.9,
+p. 97]. This also covers degree one and non-prime finite fields. -/
+theorem mul_card_monicIrredOfDeg_bounds [DecidableEq F] {n : ℕ} (hn : 1 ≤ n) :
+    n * (monicIrredOfDeg F n).card ≤ Fintype.card F ^ n ∧
+      Fintype.card F ^ n ≤ 2 * (n * (monicIrredOfDeg F n).card) := by
+  set q := Fintype.card F
+  have hq : 2 ≤ q := Fintype.one_lt_card
+  have hsum (m : ℕ) (hm : 1 ≤ m) :
+      m * (monicIrredOfDeg F m).card +
+        ∑ d ∈ m.properDivisors, d * (monicIrredOfDeg F d).card = q ^ m := by
+    rw [← sum_mul_card_monicIrredOfDeg F hm, ← Nat.insert_self_properDivisors (by omega),
+      Finset.sum_insert Nat.self_notMem_properDivisors]
+  -- There are at most k = ⌊n/2⌋ proper divisors, each contributing at most q^k.
+  let k := n / 2
+  have hsub : n.properDivisors ⊆ Finset.Icc 1 k := by
+    intro d hd
+    refine Finset.mem_Icc.mpr ⟨Nat.pos_of_mem_properDivisors hd, ?_⟩
+    obtain ⟨hdvd, hlt⟩ := Nat.mem_properDivisors.mp hd
+    have := Nat.le_of_dvd (Nat.sub_pos_of_lt hlt) (Nat.dvd_sub hdvd (dvd_refl d))
+    unfold k
+    omega
+  have hcard : n.properDivisors.card ≤ k := by
+    simpa only [Nat.card_Icc, Nat.add_sub_cancel] using Finset.card_le_card hsub
+  have hk := (Nat.mul_le_pow (a := 2) (by decide) k).trans (Nat.pow_le_pow_left hq k)
+  have hrest : 2 * (∑ d ∈ n.properDivisors, d * (monicIrredOfDeg F d).card) ≤ q ^ n := by
+    calc
+      _ ≤ 2 * (n.properDivisors.card • q ^ k) := by
+        refine Nat.mul_le_mul_left _ (Finset.sum_le_card_nsmul _ _ _ fun d hd => ?_)
+        refine le_trans ?_ (Nat.pow_le_pow_right (by omega : 0 < q) (Finset.mem_Icc.mp (hsub hd)).2)
+        exact (Nat.le_add_right _ _).trans_eq (hsum d (Nat.pos_of_mem_properDivisors hd))
+      _ ≤ q ^ k * q ^ k := by
+        rw [smul_eq_mul, ← mul_assoc]
+        exact Nat.mul_le_mul_right _ ((Nat.mul_le_mul_left 2 hcard).trans hk)
+      _ ≤ q ^ n := by
+        rw [← pow_add]
+        exact Nat.pow_le_pow_right (by omega) (by unfold k; omega)
+  have := hsum n hn
+  omega
+
 /-- Gauss–Dedekind Möbius formula for the number of monic irreducible polynomials of degree `n`
 over a finite field `F` (using Mathlib's `ArithmeticFunction.moebius`), together with positivity
 `1 ≤ (monicIrredOfDeg F n).card`. -/
@@ -318,35 +381,11 @@ theorem mul_card_monicIrredOfDeg_eq_sum_moebius [DecidableEq F] {n : ℕ} (hn : 
     (n : ℤ) * ((monicIrredOfDeg F n).card : ℤ) =
       ∑ d ∈ n.divisors, ArithmeticFunction.moebius (n / d) * (Fintype.card F : ℤ) ^ d ∧
     1 ≤ (monicIrredOfDeg F n).card := by
-  classical
   set q := Fintype.card F
-  have hq2 : 2 ≤ q := Fintype.one_lt_card
-  -- Step 1: degree comparison of `X_pow_card_pow_sub_X_eq_prod` gives
-  -- `q ^ m = ∑ k ∣ m, k * I_q(k)`.
   have hdeg_sum : ∀ m : ℕ, 1 ≤ m →
       ∑ k ∈ m.divisors, (k : ℤ) * ((monicIrredOfDeg F k).card : ℤ) = (q : ℤ) ^ m := by
     intro m hm
-    have hfac := X_pow_card_pow_sub_X_eq_prod F hm
-    have hqm_gt : 1 < q ^ m := lt_of_lt_of_le (by omega : 1 < q) (Nat.le_self_pow (by omega) q)
-    have hlhs_deg : ((Polynomial.X : Polynomial F) ^ (q ^ m) - Polynomial.X).natDegree = q ^ m := by
-      compute_degree!
-      · simp [show q ≠ 1 by lia, show m ≠ 0 by lia]
-      · omega
-    have hrhs_deg : (∏ d ∈ m.divisors, ∏ f ∈ monicIrredOfDeg F d, f).natDegree =
-        ∑ d ∈ m.divisors, d * (monicIrredOfDeg F d).card := by
-      rw [Polynomial.natDegree_prod_of_monic _ _ (fun d _ =>
-        Polynomial.monic_prod_of_monic _ _ fun f hf =>
-          ((mem_monicIrredOfDeg_iff F d f).mp hf).left)]
-      refine Finset.sum_congr rfl fun d _ => ?_
-      rw [Polynomial.natDegree_prod_of_monic _ _ (fun f hf =>
-        ((mem_monicIrredOfDeg_iff F d f).mp hf).left)]
-      have hcongr : ∑ f ∈ monicIrredOfDeg F d, f.natDegree = ∑ _ ∈ monicIrredOfDeg F d, d :=
-        Finset.sum_congr rfl fun f hf => ((mem_monicIrredOfDeg_iff F d f).mp hf).right.left
-      rw [hcongr, Finset.sum_const, smul_eq_mul, mul_comm]
-    have hnat : ∑ d ∈ m.divisors, d * (monicIrredOfDeg F d).card = q ^ m := by
-      rw [← hrhs_deg, ← hfac, hlhs_deg]
-    exact_mod_cast hnat
-  -- Step 2: apply Möbius inversion to `hdeg_sum`.
+    exact_mod_cast sum_mul_card_monicIrredOfDeg F hm
   have hmoeb : (n : ℤ) * ((monicIrredOfDeg F n).card : ℤ) =
       ∑ d ∈ n.divisors, ArithmeticFunction.moebius (n / d) * (q : ℤ) ^ d := by
     have hinv := (ArithmeticFunction.sum_eq_iff_sum_mul_moebius_eq (R := ℤ)
@@ -355,47 +394,10 @@ theorem mul_card_monicIrredOfDeg_eq_sum_moebius [DecidableEq F] {n : ℕ} (hn : 
     simpa only [Int.cast_id,
       Nat.sum_divisorsAntidiagonal' (f := fun a b => ArithmeticFunction.moebius a * (q : ℤ) ^ b)]
       using hinv.symm
-  -- Step 3: lower-bound the Möbius sum by `q ^ n - ∑_{k < n} q ^ k > 0`.
-  have hpos : 1 ≤ (monicIrredOfDeg F n).card := by
-    have hmu_bound : ∀ m : ℕ, -1 ≤ ArithmeticFunction.moebius m := fun m => by
-      rcases ArithmeticFunction.moebius_eq_or m with h | h | h <;> omega
-    have hsplit : ∑ d ∈ n.divisors, ArithmeticFunction.moebius (n / d) * (q : ℤ) ^ d =
-        (q : ℤ) ^ n +
-          ∑ d ∈ n.divisors.erase n, ArithmeticFunction.moebius (n / d) * (q : ℤ) ^ d := by
-      rw [← Finset.add_sum_erase _ _ (Nat.mem_divisors.mpr ⟨dvd_rfl, by omega⟩),
-        Nat.div_self (by omega), ArithmeticFunction.moebius_apply_one, one_mul]
-    have hrest_ge : -(∑ k ∈ Finset.range n, (q : ℤ) ^ k) ≤
-        ∑ d ∈ n.divisors.erase n, ArithmeticFunction.moebius (n / d) * (q : ℤ) ^ d := by
-      have h1 : -(∑ d ∈ n.divisors.erase n, (q : ℤ) ^ d) ≤
-          ∑ d ∈ n.divisors.erase n, ArithmeticFunction.moebius (n / d) * (q : ℤ) ^ d := by
-        rw [← Finset.sum_neg_distrib]
-        refine Finset.sum_le_sum fun d _ => ?_
-        have hqpow : (0 : ℤ) ≤ (q : ℤ) ^ d := by positivity
-        have hm := hmu_bound (n / d)
-        nlinarith
-      have h2 : ∑ d ∈ n.divisors.erase n, (q : ℤ) ^ d ≤ ∑ k ∈ Finset.range n, (q : ℤ) ^ k := by
-        refine Finset.sum_le_sum_of_subset_of_nonneg (fun d hd => ?_) (fun k _ _ => by positivity)
-        have hne := (Finset.mem_erase.mp hd).left
-        have hle :=
-          Nat.le_of_dvd (by omega) (Nat.mem_divisors.mp (Finset.mem_erase.mp hd).right).left
-        exact Finset.mem_range.mpr (lt_of_le_of_ne hle hne)
-      linarith
-    have hgeom : (∑ k ∈ Finset.range n, (q : ℤ) ^ k) < (q : ℤ) ^ n := by
-      have hmul : ((q : ℤ) - 1) * ∑ k ∈ Finset.range n, (q : ℤ) ^ k = (q : ℤ) ^ n - 1 := by
-        have := mul_geom_sum (q : ℤ) n
-        linarith
-      have hq1 : (1 : ℤ) ≤ (q : ℤ) - 1 := by omega
-      have hnn : (0 : ℤ) ≤ ∑ k ∈ Finset.range n, (q : ℤ) ^ k :=
-        Finset.sum_nonneg fun k _ => by positivity
-      nlinarith
-    have hpos_int : (0 : ℤ) < (n : ℤ) * ((monicIrredOfDeg F n).card : ℤ) := by
-      rw [hmoeb, hsplit]
-      linarith
-    by_contra h0
-    have hz : (monicIrredOfDeg F n).card = 0 := by omega
-    rw [hz, Nat.cast_zero, mul_zero] at hpos_int
-    exact lt_irrefl 0 hpos_int
-  exact ⟨hmoeb, hpos⟩
+  refine ⟨hmoeb, Nat.pos_of_ne_zero fun hz => ?_⟩
+  have h := (mul_card_monicIrredOfDeg_bounds F hn).2
+  rw [hz, mul_zero, mul_zero] at h
+  exact (Nat.not_le_of_lt (pow_pos Fintype.card_pos n)) h
 
 /-- M. O. Rabin's (1980) deterministic irreducibility criterion over finite fields [Rabin1980b]:
 a polynomial `f ∈ F[X]` is irreducible if and only if `1 ≤ f.natDegree`,

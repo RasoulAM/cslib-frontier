@@ -251,6 +251,23 @@ theorem le_minDist_reedSolomon (hα : Function.Injective α) (k : ℕ) :
   (le_minDist_iff_hammingNorm _).2 fun _ hw hw0 =>
     Nat.cast_le.2 (le_hammingNorm_of_mem_reedSolomon hα hw hw0)
 
+/-- The nodal polynomial on any `k - 1` positions gives a Reed–Solomon word at distance
+`n - k + 1` from the zero word [GuruswamiRudraSudan2025, Exercise 5.2]. The positive
+dimension assumption excludes the zero code, which has no distinct pair. -/
+theorem reedSolomon_nodal_mem_and_hammingNorm (hα : Function.Injective α) (hk : 1 ≤ k)
+    (hkn : k ≤ Fintype.card ι) {S : Finset ι} (hS : #S = k - 1) :
+    (fun i => (Lagrange.nodal S α).eval (α i)) ∈ reedSolomon α k ∧
+      hammingNorm (fun i => (Lagrange.nodal S α).eval (α i)) = Fintype.card ι - k + 1 := by
+  classical
+  refine ⟨eval_mem_reedSolomon α ?_, ?_⟩
+  · exact ((Lagrange.degree_nodal (v := α)).trans (congrArg Nat.cast hS)).trans_lt
+      (by exact_mod_cast (by omega : k - 1 < k))
+  · have hne : ({i | (Lagrange.nodal S α).eval (α i) ≠ 0} : Finset ι) = univ \ S := by
+      ext i
+      simp [Lagrange.eval_nodal_eq_zero_iff, hα.eq_iff]
+    rw [hammingNorm, hne, card_univ_sdiff, hS]
+    omega
+
 /-- **The distance of Reed–Solomon codes.** With distinct points, the Reed–Solomon code with
 degree bound `1 ≤ k ≤ n` has minimum distance exactly `n - k + 1`. -/
 theorem minDist_reedSolomon (hα : Function.Injective α) (hk : 1 ≤ k)
@@ -260,15 +277,7 @@ theorem minDist_reedSolomon (hα : Function.Injective α) (hk : 1 ≤ k)
   refine le_antisymm ?_ (le_minDist_reedSolomon hα k)
   obtain ⟨S, -, hS⟩ := exists_subset_card_eq (s := (univ : Finset ι)) (n := k - 1)
     ((card_univ (α := ι)).symm ▸ (Nat.sub_le k 1).trans hkn)
-  have hw := eval_mem_reedSolomon α (k := k) <|
-    ((Lagrange.degree_nodal (v := α)).trans (congrArg Nat.cast hS)).trans_lt
-      (by exact_mod_cast (by omega : k - 1 < k))
-  have hnorm : hammingNorm (fun i => (Lagrange.nodal S α).eval (α i)) = Fintype.card ι - k + 1 := by
-    have hne : ({i | (Lagrange.nodal S α).eval (α i) ≠ 0} : Finset ι) = univ \ S := by
-      ext i
-      simp [Lagrange.eval_nodal_eq_zero_iff, hα.eq_iff]
-    rw [hammingNorm, hne, card_univ_sdiff, hS]
-    omega
+  obtain ⟨hw, hnorm⟩ := reedSolomon_nodal_mem_and_hammingNorm hα hk hkn hS
   exact (minDist_le_hammingDist hw (zero_mem _) (hammingNorm_pos_iff.1 (by omega))).trans_eq
     (by rw [hammingDist_zero_right, hnorm])
 
