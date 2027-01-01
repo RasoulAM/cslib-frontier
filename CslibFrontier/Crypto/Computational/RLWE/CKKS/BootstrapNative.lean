@@ -15,7 +15,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKS.ModRaiseNative
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
-import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.ChebyshevNative
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
@@ -66,8 +65,10 @@ with level-table and input-modulus guards gated on non-trivial regimes:
 `m ≠ 0 → P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top` (`ckksBootstrapResidues_eq`),
 `m ≠ 0 → P.q ℓ_out ≠ 1 → P.q (ℓ_out + r + b + s + 1) ≠ 1 → q₀ ≠ 0` and
 `m ≠ 0 → P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top` (`ckksBootstrapDecryptResidues_eq`),
-matching `m ≠ 0 →` guards on the three `decode_*_eq_decrypt`
-bridges, and `2 * B_v < q₀` plus `P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top` on
+matching `m ≠ 0 →` guards on the three `decode_*_eq_decrypt` bridges (with
+`decode_ckksBootstrapDecryptResidues_eq_decrypt` quantified over arbitrary `Δ : ℝ` and additionally
+gating `hq₀`/`htop` on `Δ ≠ 0 →`, holding unconditionally at `Δ = 0`), and `2 * B_v < q₀` plus
+`P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top` on
 `decode_ckksBootstrapDecryptResidues_error_le` (where `j : Fin (2 ^ m / 2)` forces `1 ≤ m`). Note
 that `LeveledParams` allows non-monotone `P.q` with intermediate `P.q k = 1`, which are not
 separately gated. All 14 headline theorems are registered in
@@ -702,40 +703,46 @@ theorem decode_ckksEvalModResidues_eq_decrypt {m b s r ℓ_out top : ℕ} (P : L
     exact decode_ckksDecryptIntResidues_eq_decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ_out)
       (fun _ _ => (P.q_pos ℓ_out).ne') (castPoly s_key) _
 
-/-- Decoding `ckksBootstrapDecryptResidues` agrees with `CKKS.decrypt` on `ckksBootstrap` for all
-`m, b, s, r, ℓ_out, q₀, top : ℕ` with
-`m ≠ 0 → P.q ℓ_out ≠ 1 → P.q (ℓ_out + r + b + s + 1) ≠ 1 → q₀ ≠ 0` and
-`m ≠ 0 → P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top`. -/
+/-- Decoding `ckksBootstrapDecryptResidues` at an arbitrary scale `Δ : ℝ` agrees with
+`CKKS.decrypt` on `ckksBootstrap` for all `m, b, s, r, ℓ_out, q₀, top : ℕ` with
+`m ≠ 0 → Δ ≠ 0 → P.q ℓ_out ≠ 1 → P.q (ℓ_out + r + b + s + 1) ≠ 1 → q₀ ≠ 0` and
+`m ≠ 0 → Δ ≠ 0 → P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top` (holding unconditionally at `m = 0`
+or `Δ = 0`, including `q₀ = 0` and `top < ℓ_out`). -/
 theorem decode_ckksBootstrapDecryptResidues_eq_decrypt {m b s r ℓ_out q₀ top : ℕ}
-    (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec}
+    (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec} (Δ : ℝ)
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
-    (hq₀ : m ≠ 0 → P.q ℓ_out ≠ 1 → P.q (ℓ_out + r + b + s + 1) ≠ 1 → q₀ ≠ 0)
-    (htop : m ≠ 0 → P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top)
+    (hq₀ : m ≠ 0 → Δ ≠ 0 → P.q ℓ_out ≠ 1 → P.q (ℓ_out + r + b + s + 1) ≠ 1 → q₀ ≠ 0)
+    (htop : m ≠ 0 → Δ ≠ 0 → P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top)
     (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
     (s_key : Negacyclic ℤ (2 ^ m)) (a : Negacyclic (ZMod q₀) (2 ^ m))
     (msg e : Negacyclic ℤ (2 ^ m)) :
-    decode (pow_ne_zero m two_ne_zero) (P.Δ ℓ_out) (Negacyclic.ofCoeffs fun i =>
+    decode (pow_ne_zero m two_ne_zero) Δ (Negacyclic.ofCoeffs fun i =>
         (ckksBootstrapDecryptResidues (2 ^ m) b s r ℓ_out q₀ (bootstrapKeysResidues P keys top)
           (bootstrapDiagsResidues diags) (chebBSGSLeafCoeffs P b s (ℓ_out + r) c)
           (List.ofFn s_key.coeffs) (polyResidues a.coeffs) (List.ofFn msg.coeffs)
           (List.ofFn e.coeffs)).getD i.val 0) =
-      decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ_out) (castPoly (q := P.q ℓ_out) s_key)
+      decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly (q := P.q ℓ_out) s_key)
         (ckksBootstrap P keys diags c (encrypt (castPoly s_key) a msg e)) := by
   by_cases hm : m = 0
   · subst hm
     exact funext fun j => Fin.elim0 (by simpa using j)
-  · have hpoly : (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) =>
-        (ckksBootstrapDecryptResidues (2 ^ m) b s r ℓ_out q₀ (bootstrapKeysResidues P keys top)
-          (bootstrapDiagsResidues diags) (chebBSGSLeafCoeffs P b s (ℓ_out + r) c)
-          (List.ofFn s_key.coeffs) (polyResidues a.coeffs) (List.ofFn msg.coeffs)
-          (List.ofFn e.coeffs)).getD i.val 0) =
-        centerLiftPoly ((ckksBootstrap P keys diags c
-          (encrypt (castPoly s_key) a msg e)).phase (castPoly (q := P.q ℓ_out) s_key)) := by
-      rw [ckksBootstrapDecryptResidues_eq P keys hq₀ htop diags c s_key a msg e]
-      ext i
-      simp [List.getD_eq_getElem?_getD, i.isLt]
-    rw [hpoly]
-    exact funext fun j => (decrypt_apply _ _ _ _ j).symm
+  · by_cases hΔ : Δ = 0
+    · subst hΔ
+      funext j
+      simp [decrypt_apply, decode_apply]
+    · have hpoly : (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) =>
+          (ckksBootstrapDecryptResidues (2 ^ m) b s r ℓ_out q₀ (bootstrapKeysResidues P keys top)
+            (bootstrapDiagsResidues diags) (chebBSGSLeafCoeffs P b s (ℓ_out + r) c)
+            (List.ofFn s_key.coeffs) (polyResidues a.coeffs) (List.ofFn msg.coeffs)
+            (List.ofFn e.coeffs)).getD i.val 0) =
+          centerLiftPoly ((ckksBootstrap P keys diags c
+            (encrypt (castPoly s_key) a msg e)).phase (castPoly (q := P.q ℓ_out) s_key)) := by
+        rw [ckksBootstrapDecryptResidues_eq P keys (fun _ => hq₀ hm hΔ) (fun _ => htop hm hΔ)
+          diags c s_key a msg e]
+        ext i
+        simp [List.getD_eq_getElem?_getD, i.isLt]
+      rw [hpoly]
+      exact funext fun j => (decrypt_apply _ _ _ _ j).symm
 
 /-- End-to-end approximate decryption error bound chaining `ckksBootstrapDecryptResidues` directly
 to `CKKS.decrypt_ckksBootstrap_error_le` (existence of `j : Fin (2 ^ m / 2)` forces `1 ≤ m`). -/
@@ -772,19 +779,8 @@ theorem decode_ckksBootstrapDecryptResidues_error_le {m b s r ℓ_out q₀ B_v t
       E_msg / Δ_msg +
         ckksBootstrapErr P b s r ℓ_out q₀ B_v ksC2s ksS2c c B_range Δ_out ε_c2s ε_s2c ε_approx /
           (Δ_out * Δ_msg) := by
-  have heq := ckksBootstrapDecryptResidues_eq P keys (fun _ _ => by omega) (fun _ => htop) diags c
-    s_key a msg e
-  have hpoly : (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) =>
-      (ckksBootstrapDecryptResidues (2 ^ m) b s r ℓ_out q₀ (bootstrapKeysResidues P keys top)
-        (bootstrapDiagsResidues diags) (chebBSGSLeafCoeffs P b s (ℓ_out + r) c)
-        (List.ofFn s_key.coeffs) (polyResidues a.coeffs) (List.ofFn msg.coeffs)
-        (List.ofFn e.coeffs)).getD i.val 0) =
-      centerLiftPoly ((ckksBootstrap P keys diags c (encrypt (castPoly s_key) a msg e)).phase
-        (castPoly (q := P.q ℓ_out) s_key)) := by
-    rw [heq]
-    ext i
-    simp [List.getD_eq_getElem?_getD, i.isLt]
-  rw [hpoly, ← decrypt_apply]
+  rw [decode_ckksBootstrapDecryptResidues_eq_decrypt P (Δ_out * Δ_msg) keys
+    (fun _ _ _ _ => by omega) (fun _ _ => htop) diags c s_key a msg e]
   exact decrypt_ckksBootstrap_error_le hBv P s_key keys hkeys diags c hBr hΔ_out hΔ_msg hK hdiags
     happrox (encrypt (castPoly s_key) a msg e) (msg + e) z hv_in (by rw [phase_encrypt, map_add])
     hz hnowrap j
@@ -1153,7 +1149,7 @@ private example :
       (top := 4) P keys (fun _ _ _ => by decide) (fun _ _ => le_rfl) diags c, hdecN]
   have hdecode := decode_ckksBootstrapDecryptResidues_eq_decrypt
     (m := 1) (b := 1) (s := 1) (r := 1) (ℓ_out := 0) (q₀ := 17) (top := 4)
-    P keys (fun _ _ _ => by decide) (fun _ _ => le_rfl) diags c s_key a msg e
+    P (P.Δ 0) keys (fun _ _ _ _ => by decide) (fun _ _ _ => le_rfl) diags c s_key a msg e
   rw [hdecN] at hdecode
   exact ⟨hboot, hdec, hdecode⟩
 
@@ -1596,7 +1592,34 @@ private example :
   exact ⟨ckksBootstrapDecryptResidues_eq (b := 0) (s := 0) (r := 0) (ℓ_out := 0) (q₀ := 0)
       (top := 1) Pt keys (fun _ _ h => absurd rfl h) (fun _ _ => le_rfl) diags c0 s1 a1 0 0,
     decode_ckksBootstrapDecryptResidues_eq_decrypt (b := 0) (s := 0) (r := 0) (ℓ_out := 0)
-      (q₀ := 0) (top := 1) Pt keys (fun _ _ h => absurd rfl h) (fun _ _ => le_rfl)
+      (q₀ := 0) (top := 1) Pt (Pt.Δ 0) keys (fun _ _ _ h => absurd rfl h) (fun _ _ _ => le_rfl)
       diags c0 s1 a1 0 0⟩
+
+-- Boundary agreement at `Δ = 0` with `m = 1, P.q ℓ_out = 16, P.q L_top = 32, q₀ = 0, top = 0`
+-- on `decode_ckksBootstrapDecryptResidues_eq_decrypt`.
+private example :
+    ∃ Pz : LeveledParams 1,
+      let rlk (k : ℕ) : KeySwitchKey (2 ^ 1) (Pz.q k) (Pz.ksLen k) := ⟨fun _ => ⟨0, 0⟩⟩
+      let keys : BootstrapKeys Pz 1 0 ⟨2, 2, 1⟩ ⟨2, 2, 1⟩ :=
+        ⟨rlk, fun _ => ⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩, fun _ => ⟨fun _ => ⟨0, 0⟩⟩⟩
+      let diags : BootstrapDiags 1 := ⟨fun _ _ => 0, fun _ _ => 0⟩
+      let c0 : Fin (2 ^ (0 + 0)) → ℝ := ![1 / 2]
+      let s1 : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs ![-1, 0]
+      let a1 : Negacyclic (ZMod 0) (2 ^ 1) := Negacyclic.ofCoeffs ![0, 1]
+      decode (pow_ne_zero 1 two_ne_zero) 0 (Negacyclic.ofCoeffs fun i =>
+          (ckksBootstrapDecryptResidues 2 0 0 0 0 0 (bootstrapKeysResidues Pz keys 0)
+            (bootstrapDiagsResidues diags) (chebBSGSLeafCoeffs Pz 0 0 0 c0)
+            (List.ofFn s1.coeffs) (polyResidues a1.coeffs)
+            (List.ofFn (0 : Negacyclic ℤ (2 ^ 1)).coeffs)
+            (List.ofFn (0 : Negacyclic ℤ (2 ^ 1)).coeffs)).getD i.val 0) =
+        decrypt (pow_ne_zero 1 two_ne_zero) 0 (castPoly (q := Pz.q 0) s1)
+          (ckksBootstrap (b := 0) (s := 0) (r := 0) (ℓ_out := 0)
+            Pz keys diags c0 (encrypt (castPoly s1) a1 0 0)) := by
+  obtain ⟨Pz, _, _, _, _⟩ := witParams1_exists
+  refine ⟨Pz, ?_⟩
+  intro rlk keys diags c0 s1 a1
+  exact decode_ckksBootstrapDecryptResidues_eq_decrypt (b := 0) (s := 0) (r := 0) (ℓ_out := 0)
+    (q₀ := 0) (top := 0) Pz 0 keys (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+    diags c0 s1 a1 0 0
 
 end Cslib.Crypto.RLWE.CKKS

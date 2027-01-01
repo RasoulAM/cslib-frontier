@@ -53,7 +53,9 @@ register_result "ckks-bootstrap-native-equiv" where
     ℓ_out + r + b + s + 1 ≤ top (ckksBootstrapResidues_eq), \
     m ≠ 0 → P.q ℓ_out ≠ 1 → P.q (ℓ_out + r + b + s + 1) ≠ 1 → q₀ ≠ 0 and \
     m ≠ 0 → P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top (ckksBootstrapDecryptResidues_eq), \
-    matching m ≠ 0 → guards on the three decode_*_eq_decrypt bridges, and 2 * B_v < q₀ plus \
+    matching m ≠ 0 → guards on the three decode_*_eq_decrypt bridges (with \
+    decode_ckksBootstrapDecryptResidues_eq_decrypt quantified over arbitrary Δ : ℝ and gating \
+    hq₀/htop on Δ ≠ 0 →, holding unconditionally at Δ = 0), and 2 * B_v < q₀ plus \
     P.q ℓ_out ≠ 1 → ℓ_out + r + b + s + 1 ≤ top on decode_ckksBootstrapDecryptResidues_error_le \
     (where j : Fin (2 ^ m / 2) forces 1 ≤ m). LeveledParams allows non-monotone P.q with \
     intermediate P.q k = 1, which are not separately gated. The decrypt pipeline takes a signed \
