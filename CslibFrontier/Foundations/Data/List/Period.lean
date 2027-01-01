@@ -33,6 +33,8 @@ matching (`CslibFrontier.Algorithms.Lean.TwoWayMatching`).
 * `Cslib.ForMathlib.List.hasPeriod_iff_getElem`: `w.HasPeriod p` iff `w[i] = w[i + p]` for all
   `i + p < w.length`.
 * `Cslib.ForMathlib.List.HasPeriod.of_dvd`: every multiple of a period of `w` is a period of `w`.
+* `Cslib.ForMathlib.List.eq_of_hasPeriod_of_prefix`: two words of equal length with period `|w|`
+  and common prefix `w ≠ []` are equal.
 * `Cslib.ForMathlib.List.hasPeriod_map_iff`: invariance of `List.HasPeriod` under maps injective on
   letters of `w`.
 * `Cslib.ForMathlib.List.minPeriod_pos`, `Cslib.ForMathlib.List.minPeriod_le_length`,
@@ -79,6 +81,20 @@ theorem HasPeriod.of_dvd {w : List α} {d p : ℕ} (hd : w.HasPeriod d) (hdvd : 
   intro i hi
   rw [← hd.getElem?_mod d i w (by omega), ← hd.getElem?_mod d (i + d * m) w (by omega),
     Nat.add_mul_mod_self_left]
+
+/-- Two words with period `|w|`, the same length, and the common nonempty prefix `w` are equal. -/
+theorem eq_of_hasPeriod_of_prefix {w u v : List α} (hw : w ≠ []) (hu : u.HasPeriod w.length)
+    (hv : v.HasPeriod w.length) (hwu : w <+: u) (hwv : w <+: v)
+    (hlen : u.length = v.length) : u = v := by
+  apply ext_getElem?
+  intro i
+  by_cases hi : i < u.length
+  · rw [← hu.getElem?_mod _ _ _ hi, ← hv.getElem?_mod _ _ _ (hlen ▸ hi)]
+    have hm : i % w.length < w.length := Nat.mod_lt _ (length_pos_iff.mpr hw)
+    obtain ⟨t, rfl⟩ := hwu
+    obtain ⟨t', rfl⟩ := hwv
+    rw [getElem?_append_left hm, getElem?_append_left hm]
+  · rw [getElem?_eq_none (by omega), getElem?_eq_none (by omega)]
 
 /-- `List.HasPeriod` is invariant under letter maps injective on the letters occurring in `w`. -/
 theorem hasPeriod_map_iff {f : α → β} {w : List α}

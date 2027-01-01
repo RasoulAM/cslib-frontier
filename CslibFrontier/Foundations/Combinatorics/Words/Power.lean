@@ -9,6 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Computability.Language
+public import Mathlib.Data.List.PeriodicityLemma
+
+import CslibFrontier.Foundations.Data.List.Period
 
 /-!
 # Powers of finite words
@@ -32,6 +35,9 @@ languages.
 * `Cslib.Combinatorics.Words.wordPow_map`, `Cslib.Combinatorics.Words.wordPow_flatMap`,
   `Cslib.Combinatorics.Words.wordPow_singleton`, `Cslib.Combinatorics.Words.wordPow_getElem`:
   mapping, morphic images, powers of letters and indexing.
+* `Cslib.Combinatorics.Words.hasPeriod_wordPow`,
+  `Cslib.Combinatorics.Words.eq_wordPow_take_of_hasPeriod`: `u ^ p` has period `|u|`, and a word
+  with a period `d` dividing its length is a power of its prefix of length `d`.
 * `Cslib.Combinatorics.Words.exists_eq_wordPow_append_not_prefix`,
   `Cslib.Combinatorics.Words.wordPow_append_inj`: splitting off a maximal power of `c`, and
   uniqueness of `cᵉ v w` when no word starting with `v` starts with `c`.
@@ -128,6 +134,37 @@ theorem wordPow_getElem {u : List α} (hu : 0 < u.length) :
       congr 1
       have heq : j = u.length + (j - u.length) := by omega
       conv_rhs => rw [heq, Nat.add_mod_left]
+
+/-- A power of `w` has period `|w|`. -/
+theorem hasPeriod_wordPow (k : ℕ) (w : List α) : (wordPow w k).HasPeriod w.length := by
+  cases k with
+  | zero => exact List.hasPeriod_empty _
+  | succ k =>
+    unfold List.HasPeriod
+    rw [wordPow_succ', List.take_left' rfl, List.prefix_append_right_inj, ← wordPow_succ']
+    exact ⟨w, (wordPow_succ w k).symm⟩
+
+/-- A word with a period `d` dividing its length is the `|w| / d`-th power of its prefix of
+length `d`. -/
+theorem eq_wordPow_take_of_hasPeriod {w : List α} {d : ℕ} (hper : w.HasPeriod d)
+    (hd : d ∣ w.length) : w = wordPow (w.take d) (w.length / d) := by
+  rcases eq_or_ne w [] with rfl | hw
+  · simp [wordPow_zero]
+  have hlen := List.length_pos_iff.mpr hw
+  have hd0 : 0 < d := Nat.pos_of_ne_zero (by rintro rfl; rw [Nat.zero_dvd] at hd; omega)
+  have hdle : d ≤ w.length := Nat.le_of_dvd hlen hd
+  have htl : (w.take d).length = d := List.length_take_of_le hdle
+  obtain ⟨k, hk⟩ : ∃ k, w.length / d = k + 1 :=
+    Nat.exists_eq_add_one.mpr (Nat.div_pos hdle hd0)
+  have hne : w.take d ≠ [] := by
+    rw [← List.length_pos_iff, htl]
+    exact hd0
+  have hper' : w.HasPeriod (w.take d).length := by rw [htl]; exact hper
+  refine Cslib.ForMathlib.List.eq_of_hasPeriod_of_prefix hne hper'
+    (hasPeriod_wordPow _ _) (List.take_prefix _ _) ?_ ?_
+  · rw [hk, wordPow_succ']
+    exact List.prefix_append _ _
+  · rw [wordPow_length, htl, Nat.div_mul_cancel hd]
 
 /-- Every word is a power of a nonempty word `c` followed by a word that does not start with `c`. -/
 theorem exists_eq_wordPow_append_not_prefix {c : List α} (hc : c ≠ []) (w : List α) :
