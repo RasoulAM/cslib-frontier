@@ -41,6 +41,16 @@ include hM
 theorem expand_mul (k : ℤ) : expand M x (M * k) = x k := by
   rw [expand, ite_eq_left (dvd_mul_right _ _), Int.mul_ediv_cancel_left _ (by omega)]
 
+/-- Inserting zeros at a positive rate preserves and reflects absolute summability. -/
+theorem summable_expand {x : ℤ → ℂ} : Summable (expand M x) ↔ Summable x := by
+  have hi : Function.Injective (fun j : ℤ => (M : ℤ) * j) :=
+    mul_right_injective₀ (by exact_mod_cast hM)
+  rw [← hi.summable_iff (f := expand M x) (by
+    intro j hn
+    have hd : ¬ (M : ℤ) ∣ j := fun ⟨i, he⟩ => hn ⟨i, he.symm⟩
+    simp [expand, hd])]
+  simp only [Function.comp_def, expand_mul hM]
+
 private theorem tsum_expand_mul (g : ℤ → ℂ) :
     ∑' k, expand M h k * g k = ∑' k : ℤ, h k * g (M * k) := by
   have hi : Function.Injective (fun k : ℤ => (M : ℤ) * k) :=

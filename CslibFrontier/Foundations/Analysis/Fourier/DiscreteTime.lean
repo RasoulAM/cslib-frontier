@@ -85,6 +85,26 @@ private theorem summable_term (hx : Summable x) (f : ℝ) :
     Summable fun n => x n * 𝐞 (-(n * f)) :=
   .of_norm (by simpa only [norm_term] using hx.norm)
 
+/-- Decimation along a nonzero stride preserves absolute summability. -/
+theorem summable_decimate (hM : M ≠ 0) (hx : Summable x) : Summable (decimate M x) :=
+  hx.comp_injective (i := fun j : ℤ => M * j) (mul_right_injective₀ (by exact_mod_cast hM))
+
+/-- Transform a finite superposition of absolutely summable signals. -/
+theorem dtft_sum {ι : Type*} [Fintype ι] {a : ι → ℤ → ℂ} (hs : ∀ i, Summable (a i)) (f : ℝ) :
+    dtft (∑ i, a i) f = ∑ i, dtft (a i) f := by
+  simp only [dtft, Finset.sum_apply, sum_mul]
+  rw [Summable.tsum_finsetSum (fun i _ => summable_term (hs i) f)]
+
+/-- A time delay adds a linear phase, also for the zero convention on divergent series. -/
+theorem dtft_delay (x : ℤ → ℂ) (m : ℤ) (f : ℝ) :
+    dtft (fun n => x (n - m)) f = (𝐞 (-(m * f)) : ℂ) * dtft x f := by
+  rw [dtft, dtft, ← (Equiv.addRight m).tsum_eq, ← tsum_mul_left]
+  apply tsum_congr
+  intro k
+  simp only [Equiv.coe_addRight, add_sub_cancel_right, Int.cast_add, add_mul, neg_add,
+    coe_fourierChar_add]
+  ring
+
 /-- The transform of a signal with finite support is a finite sum. -/
 theorem dtft_eq_sum {s : Finset ℤ} (hs : ∀ n ∉ s, x n = 0) (f : ℝ) :
     dtft x f = ∑ n ∈ s, x n * 𝐞 (-(n * f)) :=
@@ -126,6 +146,14 @@ private def fiberEquiv (n : ℤ) : ℤ ≃ DiscreteConvolution.addFiber n where
 theorem convolution_apply (h x : ℤ → ℂ) (n : ℤ) : (h ⋆ᵣ₊ x) n = ∑' k, h k * x (n - k) := by
   rw [DiscreteConvolution.addRingConvolution_apply, ← (fiberEquiv n).tsum_eq]
   rfl
+
+/-- Convolution with a unit impulse at `p` delays the signal by `p` samples. -/
+theorem convolution_single (h : ℤ → ℂ) (p n : ℤ) :
+    (h ⋆ᵣ₊ Pi.single p 1) n = h (n - p) := by
+  rw [convolution_apply, tsum_eq_single (n - p)]
+  · simp
+  intro b hb
+  simp [show n - b ≠ p by omega]
 
 /-- **Cauchy-Schwarz inequality for filters.** If the impulse response and the input have finite
 energy, the convolution sum converges absolutely, and no output sample exceeds the product of the
@@ -268,6 +296,32 @@ private theorem sum_char_div (hM : M ≠ 0) (n : ℤ) :
   rw [sum_congr rfl fun i _ => root i,
     ForMathlib.IsPrimitiveRoot.geom_sum_zpow (Complex.isPrimitiveRoot_exp M hM)]
   simp only [dvd_neg]
+
+/-- A finite tone isolates one alias among the `M` translates of a given frequency.
+This lets us test necessity of cancellation using only absolutely summable inputs. -/
+theorem alias_probe (f : ℝ) {j : ℕ} (hj : j < M) :
+    ∃ x : ℤ → ℂ, Summable x ∧ ∀ k : ℕ, k < M →
+      dtft x (f + k / M) = if k = j then (M : ℂ) else 0 := by
+  let s := (range M).map (Nat.castEmbedding : ℕ ↪ ℤ)
+  let x (n : ℤ) : ℂ := if n ∈ s then 𝐞 (n * (f + j / M)) else 0
+  have hs : ∀ n ∉ s, x n = 0 := by intro n hn; simp [x, hn]
+  refine ⟨x, summable_of_ne_finset_zero hs, ?_⟩
+  intro k hk
+  rw [dtft_eq_sum hs, sum_map]
+  have hc := sum_char_div (Nat.ne_zero_of_lt hj) ((k : ℤ) - j)
+  have he : (M : ℤ) ∣ (k : ℤ) - j ↔ k = j := by
+    rw [← Int.modEq_iff_dvd, Int.ModEq, Int.emod_eq_of_lt (by omega) (by omega),
+      Int.emod_eq_of_lt (by omega) (by omega)]
+    omega
+  simp only [he] at hc
+  rw [← hc]
+  refine sum_congr rfl fun n hn => ?_
+  have ht : (Nat.castEmbedding : ℕ ↪ ℤ) n ∈ s := mem_map.mpr ⟨n,hn,rfl⟩
+  unfold x
+  rw [ite_eq_left ht, ← coe_fourierChar_add, Nat.castEmbedding_apply]
+  congr 3
+  push_cast
+  ring
 
 /-- **Decimation folds the spectrum.** Keeping every `M`th sample averages the `M` parts of the
 spectrum that fall on the same frequency at the lower rate. The source shifts by `-i / M` where this

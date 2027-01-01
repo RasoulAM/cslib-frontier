@@ -31,16 +31,6 @@ namespace Cslib.DiscreteTime
 
 variable {M : ℕ} {h g x : ℤ → ℂ}
 
-/-- Inserting zeros at a positive rate preserves and reflects absolute summability. -/
-theorem summable_expand (hM : M ≠ 0) : Summable (expand M x) ↔ Summable x := by
-  have hi : Function.Injective (fun j : ℤ => (M : ℤ) * j) :=
-    mul_right_injective₀ (by exact_mod_cast hM)
-  rw [← hi.summable_iff (f := expand M x) (by
-    intro j hn
-    have hd : ¬ (M : ℤ) ∣ j := fun ⟨i, he⟩ => hn ⟨i, he.symm⟩
-    simp [expand, hd])]
-  simp only [Function.comp_def, expand_mul hM]
-
 /-- Successive zero insertions multiply their rates. -/
 theorem expand_mul_rate (M L : ℕ) (x : ℤ → ℂ) :
     expand M (expand L x) = expand (M * L) x := by
