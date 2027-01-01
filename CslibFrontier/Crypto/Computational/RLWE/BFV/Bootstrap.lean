@@ -82,11 +82,11 @@ No `CslibFrontierResults/` entry is claimed.
   `d * bfvDigitExtractNoiseWith degBd d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk)` and its
   Beigel–Tarui specialization `bfvBootstrapNoise` (the formulas themselves do not depend on `q_in`
   or `B_in`).
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffWith`: unexposed single-coefficient BFV bootstrapping
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffWith`: `@[expose]` single-coefficient BFV bootstrapping
   (modulus switch, `bfvHomCoeffPhase`, and `bfvDigitExtractWith`).
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeff`: `@[expose]` specialization of `bfvBootstrapCoeffWith`
   to `digitLiftPoly p`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapWith`: unexposed full-polynomial BFV bootstrapping defined by
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapWith`: `@[expose]` full-polynomial BFV bootstrapping defined by
   applying `bfvBootstrapCoeffWith` to each `i : Fin d` and repacking with
   `negacyclicMonomial i.val`.
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrap`: `@[expose]` specialization of `bfvBootstrapWith` to
@@ -323,9 +323,9 @@ theorem bfvBootstrapNoise_eq_with (d Q p e r B_bk : ℕ) (P : LeveledParams Q) :
 `liftPoly : ℕ → Polynomial ℤ`: switches `ct_in` to `p ^ (e + r)`, evaluates the shifted `i`-th
 decryption-phase coefficient homomorphically via `bfvHomCoeffPhase`, and strips the lowest `r`
 noise digits via `bfvDigitExtractWith liftPoly`. -/
-noncomputable def bfvBootstrapCoeffWith (liftPoly : ℕ → Polynomial ℤ) {d q_in Q : ℕ} (p e r : ℕ)
-    (P : LeveledParams Q) (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
-    (ct_in : Ciphertext d q_in) (i : Fin d) : Ciphertext d Q :=
+@[expose] noncomputable def bfvBootstrapCoeffWith (liftPoly : ℕ → Polynomial ℤ) {d q_in Q : ℕ}
+    (p e r : ℕ) (P : LeveledParams Q) (rlk : KeySwitchKey d Q P.ksLen)
+    (bk : Fin d → Ciphertext d Q) (ct_in : Ciphertext d q_in) (i : Fin d) : Ciphertext d Q :=
   let ct_ms := ciphertextModSwitch (p ^ (e + r)) ct_in
   bfvDigitExtractWith liftPoly d Q p e r P rlk (bfvHomCoeffPhase p e r bk ct_ms i)
 
@@ -341,9 +341,9 @@ noncomputable def bfvBootstrapCoeffWith (liftPoly : ℕ → Polynomial ℤ) {d q
 `liftPoly : ℕ → Polynomial ℤ`: applies `bfvBootstrapCoeffWith liftPoly` to each coefficient index
 `i : Fin d`, multiplies by `negacyclicMonomial i.val`, and sums the `mask` and `body`
 components. -/
-noncomputable def bfvBootstrapWith (liftPoly : ℕ → Polynomial ℤ) {d q_in Q : ℕ} (p e r : ℕ)
-    (P : LeveledParams Q) (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
-    (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
+@[expose] noncomputable def bfvBootstrapWith (liftPoly : ℕ → Polynomial ℤ) {d q_in Q : ℕ}
+    (p e r : ℕ) (P : LeveledParams Q) (rlk : KeySwitchKey d Q P.ksLen)
+    (bk : Fin d → Ciphertext d Q) (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
   let term : Fin d → Ciphertext d Q := fun i =>
     Ciphertext.mulConst (negacyclicMonomial i.val)
       (bfvBootstrapCoeffWith liftPoly p e r P rlk bk ct_in i)
