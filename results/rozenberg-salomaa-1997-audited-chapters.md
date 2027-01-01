@@ -41,7 +41,7 @@ located: Theorem 3.3 (Hashiguchi's decidability of star height), deferred: the c
 without proof, and its proof (Hashiguchi's distance automata) is a separate project. The rows of
 Theorems 3.8 and 3.9 were updated at Frontier `16551d2c150b041b0f3fa751404c88a95f31b851`.
 
-**Not reusable (13 items).** Examples 1.1, 2.1–2.4 and 3.1–3.4 work through fixed automata,
+**Not reusable.** Examples 1.1, 2.1–2.4 and 3.1–3.4 work through fixed automata,
 morphisms or expressions and state nothing general. Examples 4.4 and 4.5 apply Lemmas 4.3 and 4.4
 to `{aⁿbⁿ}`; given those iff-characterizations, their conclusions are just the non-regularity of
 the padded languages. Lemma 2.1 completes partial DFAs, but every DFA model in the library (Mathlib
@@ -150,7 +150,7 @@ abstract storage types of §9; open PR #23175 for 𝓛_rdecodable), in Theorem 6
 11.10(5). Theorem 11.10(1)–(3) and Theorem 11.11 landed in
 [#22830](https://github.com/cslib-community/cslib-frontier/pull/22830).
 
-**Not reusable (4 items).** Remark 2.1 says that equivalent factorizations of a finite or
+**Not reusable.** Remark 2.1 says that equivalent factorizations of a finite or
 one-sided infinite schema are equal; the Lean factorizations of such schemata are compared by
 equality, so there is nothing to prove. Remark 7.1 is `Set.compl_subset_compl` once a dependence
 system is identified with its dependent sets. Definition 8.1 introduces implicational conditions
