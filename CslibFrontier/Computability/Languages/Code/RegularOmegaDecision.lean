@@ -40,14 +40,12 @@ questions in finite automata, hence decidable.
 For `η = −ω`, a language is a `(−ω)`-code iff its reversal is an ω-code, and the reversal of a
 regular language is accepted by the subset construction on the reversed transitions.
 
-## Not formalized: `η = ζ`
+## Not formalized here: `η = ζ`
 
 For ζ-codes the procedure would have to detect two bi-infinite factorizations of the same
-bi-infinite word that are not shifts of each other. A cycle in `pairDFA M` only gives two
-factorizations of a periodic bi-infinite word, and on a periodic word two factorizations can be
-shifts of each other even when the tracks differ, so cycles alone do not give a witness. An exact
-procedure is not formalized here. The source's procedure for `ζ` is in a paper not consulted
-here.
+bi-infinite word that are not shifts of each other. A decidable sufficient condition is
+`Cslib.Language.isZetaCode_accepts_of_not_hasDisjointCycle` (in a downstream module); the exact
+procedure is not formalized. The source's procedure for `ζ` is in a paper not consulted here.
 
 ## Main definitions
 

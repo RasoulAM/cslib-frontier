@@ -1181,6 +1181,23 @@ theorem zetaFlatten_one_add {φ : ℤ → List α} (hφ : ∀ i, φ i ≠ []) (i
       exact this.trans rfl
 
 
+/-- Moving the origin of a bi-infinite concatenation of nonempty words `n` words to the right
+moves it by the total length of the words `φ 0, …, φ (n - 1)`. -/
+theorem zetaFlatten_natCast_add {φ : ℤ → List α} (hφ : ∀ i, φ i ≠ []) (n : ℕ) (m : ℤ) :
+    zetaFlatten (fun i => φ (n + i)) m =
+      zetaFlatten φ ((⟨fun k => φ k⟩ : ωSequence (List α)).cumLen n + m) := by
+  induction n generalizing m with
+  | zero => simp
+  | succ n ih =>
+    have := zetaFlatten_one_add (φ := fun i => φ (n + i)) (fun i => hφ _) m
+    rw [show (fun i => φ (((n + 1 : ℕ) : ℤ) + i)) = fun i => φ (n + (1 + i)) from
+      funext fun i => by congr 1; push_cast; omega, this, add_zero, ih, cumLen_succ]
+    congr 1
+    push_cast
+    change _ = _ + ((φ n).length : ℤ) + m
+    omega
+
+
 /-- Every position `q` of a bi-infinite concatenation of nonempty words lies in some word
 `φ p`, at offset `r`: moving the origin to the start of `φ p` moves it to `q - r`. -/
 theorem exists_shift_of_position {φ : ℤ → List α} (hφ : ∀ i, φ i ≠ []) (q : ℤ) :

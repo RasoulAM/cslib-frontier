@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Languages.Code.Intercode
+public import CslibFrontier.Computability.Languages.Code.RegularDecision
 public import CslibFrontier.Foundations.Computability.MyhillNerodeMinimalDFAAndSyntacticMonoid
 
 /-!
@@ -35,7 +36,6 @@ separate row `L_inter` (intercodes of some index) are not formalized here.
 
 ## Main definitions
 
-* `Cslib.Language.markFirst`: flag the first letter of a word.
 * `Cslib.Language.segmentDFA`, `Cslib.Language.intercodeDFA`: the automata above.
 
 ## Main results
@@ -58,17 +58,11 @@ open DFA
 
 variable {α σ : Type*}
 
-/-- `markFirst w` pairs each letter of `w` with a flag that is `true` exactly at the first letter.
-Concatenating `markFirst` over a list of nonempty words flags where each word starts. -/
-@[expose] def markFirst : List α → List (α × Bool)
-  | [] => []
-  | a :: t => (a, true) :: t.map (·, false)
-
 private theorem map_fst_flatten_markFirst (ws : List (List α)) :
     ((ws.map markFirst).flatten).map Prod.fst = ws.flatten := by
   induction ws with
   | nil => rfl
-  | cons w ws ih => cases w <;> simp [markFirst, ih, Function.comp_def]
+  | cons w ws ih => cases w <;> simp [ih, Function.comp_def]
 
 /-- The check of segment `i`, counted from `1`, in the check list `cs`; index `0` (before the
 first segment) passes every state. -/
@@ -139,7 +133,7 @@ private theorem evalFrom_segmentDFA_mem_accept_iff (hcs : cs.length = m) (segs :
   | cons s segs ih =>
     obtain ⟨a, t, rfl⟩ := List.exists_cons_of_ne_nil (hsegs _ List.mem_cons_self)
     have ih' := ih (fun s hs => hsegs s (List.mem_cons_of_mem _ hs))
-    simp only [List.map_cons, List.flatten_cons, markFirst, List.cons_append, evalFrom_cons,
+    simp only [List.map_cons, List.flatten_cons, markFirst_cons, List.cons_append, evalFrom_cons,
       evalFrom_of_append]
     by_cases h : i.val < cs.length ∧ segmentCheck cs i p = true
     · have hstep : (segmentDFA M cs.length cs).step (some (p, i)) (a, true) =
@@ -169,7 +163,7 @@ private theorem exists_eq_map_false_append (l : List (α × Bool)) :
     obtain ⟨t, segs, hs, rfl⟩ := ih
     obtain ⟨a, _ | _⟩ := x
     · exact ⟨a :: t, segs, hs, rfl⟩
-    · refine ⟨[], (a :: t) :: segs, ?_, by simp [markFirst]⟩
+    · refine ⟨[], (a :: t) :: segs, ?_, by simp⟩
       simpa using hs
 
 /-- `segmentDFA M m cs` accepts exactly the words obtained by flagging the first letters of `m`

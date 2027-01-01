@@ -51,4 +51,11 @@ theorem mem_extract_iff {s : ωSequence α} {m n : ℕ} {x : α} :
     rw [Nat.add_sub_cancel' h₁] at this
     exact this ▸ List.getElem_mem _
 
+/-- Segments commute with letterwise maps. -/
+theorem map_extract {β : Type*} (f : α → β) (xs : ωSequence α) (m n : ℕ) :
+    (xs.extract m n).map f = (xs.map f).extract m n := by
+  refine List.ext_getElem (by simp) fun t h₁ _ => ?_
+  simp only [List.getElem_map, List.length_map, length_extract] at h₁ ⊢
+  rw [get_extract h₁, get_extract h₁, get_map]
+
 end Cslib.ωSequence

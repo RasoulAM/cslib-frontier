@@ -35,6 +35,8 @@ whether any is accepting.
 
 ## Main definitions
 
+* `Cslib.Language.markFirst`, `Cslib.Language.markLast`: flag the first, respectively last,
+  letter of a word.
 * `Cslib.Language.pairDFA`: the automaton of pairs of distinct cut-marked factorizations.
 * `Cslib.Language.reverseDFA`: a DFA for the reversed language, by the subset construction on
   the reversed transitions (`accepts_reverseDFA`).
@@ -60,6 +62,17 @@ open InformationTheory
 universe u v
 
 variable {α : Type u} {σ : Type v}
+
+/-- `markFirst w` pairs each letter of `w` with a flag that is `true` exactly at the first letter.
+Concatenating `markFirst` over a list of nonempty words flags where each word starts. -/
+@[expose] def markFirst : List α → List (α × Bool)
+  | [] => []
+  | a :: t => (a, true) :: t.map (·, false)
+
+@[simp] theorem markFirst_nil : markFirst ([] : List α) = [] := rfl
+
+@[simp] theorem markFirst_cons (a : α) (t : List α) :
+    markFirst (a :: t) = (a, true) :: t.map (·, false) := rfl
 
 /-- Mark every letter of a word with whether it is the last letter. -/
 def markLast : List α → List (α × Bool)
