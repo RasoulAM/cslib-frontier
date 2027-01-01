@@ -8,9 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PairedCorrectness
-public import CslibFrontier.Logics.Propositional.CNF.Compact.ModelCount
-import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PathAssignments
-import Mathlib.Data.List.GetD
+import CslibFrontier.Logics.Propositional.CNF.Compact.ModelCount
 
 /-!
 # Parsimony of the actual paired-port compiler

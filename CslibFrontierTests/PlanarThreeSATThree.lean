@@ -10,6 +10,7 @@ import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.WitnessReadbac
 namespace CslibFrontierTests.PlanarThreeSATThree
 
 open Cslib.Complexity Cslib.Logic.PL
+open PlanarThreeSATThree (ofPlanarWitness toPlanarWitness)
 
 private theorem emptyDrawing : Graph.IsPlanarOrthogonalDrawing
     (SAT.incidenceGraph ([] : CNF ℕ)) ⟨[], []⟩ := by
@@ -60,10 +61,49 @@ example : ThreeSAT.modelWitness [] (PlanarThreeSATThree.ofPlanarWitness ([], [])
   exact PlanarThreeSATThree.modelWitness_ofPlanarWitness
     (PlanarThreeSATThree.modelWitness_iff.mp hWord).1
 
--- The model-word readback fixture has a genuine crossing after occurrence splitting.
+example : toPlanarWitness ([], []) = [] := by decide +kernel
+
+private def repeatedLabelInput : CNF ℕ := [[(2 ^ 100, true), (7, true), (2 ^ 100, true)]]
+
+-- This fixture has a genuine crossing after occurrence splitting.
 set_option linter.hashCommand false in
-#guard (SAT.PlanarCompile.crossingSites
-  (toThreeSATThree [[(2 ^ 100, true), (7, true), (2 ^ 100, true)]])).contains (10, 58)
+#guard (SAT.PlanarCompile.crossingSites (toThreeSATThree repeatedLabelInput)).contains (10, 58)
+
+example :
+    let target := toPlanarThreeSAT repeatedLabelInput
+    let w₀ := toPlanarWitness (repeatedLabelInput, [true, false])
+    let w₁ := toPlanarWitness (repeatedLabelInput, [false, true])
+    PlanarThreeSATThree.modelWitness target w₀ ∧
+    PlanarThreeSATThree.modelWitness target w₁ ∧
+    ofPlanarWitness (repeatedLabelInput, w₀) = [true, false] ∧
+    ofPlanarWitness (repeatedLabelInput, w₁) = [false, true] ∧
+    ¬ PlanarThreeSATThree.modelWitness target (false :: w₀) := by
+  intro target w₀ w₁
+  have h₀ : ThreeSAT.modelWitness repeatedLabelInput [true, false] := by
+    unfold ThreeSAT.modelWitness
+    decide +kernel
+  have h₁ : ThreeSAT.modelWitness repeatedLabelInput [false, true] := by
+    unfold ThreeSAT.modelWitness
+    decide +kernel
+  have hw₀ : PlanarThreeSATThree.modelWitness target w₀ :=
+    PlanarThreeSATThree.modelWitness_toPlanarWitness h₀
+  refine ⟨hw₀, PlanarThreeSATThree.modelWitness_toPlanarWitness h₁,
+    PlanarThreeSATThree.ofPlanarWitness_toPlanarWitness h₀,
+    PlanarThreeSATThree.ofPlanarWitness_toPlanarWitness h₁, fun hb => ?_⟩
+  have h := (PlanarThreeSATThree.modelWitness_iff.mp hb).1.2.1.trans
+    (PlanarThreeSATThree.modelWitness_iff.mp hw₀).1.2.1.symm
+  rw [List.length_cons] at h
+  exact Nat.succ_ne_self w₀.length h
+
+example :
+    let φ : CNF ℕ := [[(7, true), (7, false), (7, true), (7, false)]]
+    φ.Satisfiable ∧ ¬ ∃ w, PlanarThreeSATThree.modelWitness (toPlanarThreeSAT φ) w := by
+  intro φ
+  refine ⟨⟨fun _ => false, by decide⟩, ?_⟩
+  rintro ⟨w, hw⟩
+  have h : (φ.all fun c => decide (c.length ≤ 3)) = false := by decide
+  exact Bool.noConfusion (h.symm.trans (PlanarThreeSATThree.modelWitness_ofPlanarWitness
+    (PlanarThreeSATThree.modelWitness_iff.mp hw).1).1)
 
 example : ¬(toPlanarThreeSAT [[(7, true)], [(7, false)]]).Satisfiable := by
   intro h

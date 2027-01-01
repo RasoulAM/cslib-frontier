@@ -111,6 +111,20 @@ theorem getElem_wire (sites : List Point) (r : Route) (i : ℕ) (hi : i < r.leng
         signal sites r[i] (r.getD (i + 1) r[i]) lane) := by
   simp only [wire, List.getElem_map, List.getElem_zipIdx, Nat.zero_add, List.getElem_dropLast]
 
+private theorem exists_wire_cell {sites : List Point} {r : Route} {c : PairedWire.Cell Variable}
+    (hc : c ∈ wire sites r) :
+    ∃ (p : Point) (k : ℕ) (hk : k < r.length), r[k] = p ∧ p ∈ r.dropLast ∧
+      c = fun lane => (signal sites p (r.getD (k - 1) p) lane,
+        signal sites p (r.getD (k + 1) p) lane) := by
+  unfold wire at hc
+  obtain ⟨⟨p, k⟩, hpk, rfl⟩ := List.mem_map.mp hc
+  obtain ⟨hk, heq⟩ := List.mem_zipIdx' hpk
+  have hr : k < r.length := by
+    simp only [List.length_dropLast] at hk
+    omega
+  exact ⟨p, k, hr, (List.getElem_dropLast hk).symm.trans heq.symm,
+    List.fst_mem_of_mem_zipIdx hpk, rfl⟩
+
 /-- All four actual entry and exit values within each retained wire cell agree. -/
 theorem wire_cells_agree {φ : CNF ℕ}
     (hw : ∀ c ∈ φ, c.length ≤ 3) (hv : ∀ v, φ.vars.count v ≤ 3)
@@ -118,13 +132,7 @@ theorem wire_cells_agree {φ : CNF ℕ}
     ∀ o ∈ Cslib.Logic.PL.occurrences φ,
       ∀ c ∈ wire (crossingSites φ) (occurrencePath φ o), c.Agree σ := by
   intro o ho c hc
-  unfold wire at hc
-  obtain ⟨⟨p, k⟩, hpk, rfl⟩ := List.mem_map.mp hc
-  obtain ⟨hk, heq⟩ := List.mem_zipIdx' hpk
-  have hk' : k < (occurrencePath φ o).length := by
-    simp only [List.length_dropLast] at hk; omega
-  have heq' : (occurrencePath φ o)[k] = p := (List.getElem_dropLast hk).symm.trans heq.symm
-  have hpod : p ∈ (occurrencePath φ o).dropLast := List.fst_mem_of_mem_zipIdx hpk
+  obtain ⟨p, k, hk', heq', hpod, rfl⟩ := exists_wire_cell hc
   have hpo : p ∈ occurrencePath φ o := List.dropLast_subset _ hpod
   by_cases hp : p ∈ crossingSites φ
   · obtain ⟨hl, hr, hb, ht⟩ := PlanarCompile.side_cardinal p
@@ -299,13 +307,7 @@ theorem extendAssignment_compatible {φ : CNF ℕ}
   refine ⟨?_, fun _ _ => OrdinaryRing.eval_constant _,
     fun _ _ => PairedCrossover.eval_canonicalExtension _ _⟩
   intro o ho c hc lane
-  unfold wire at hc
-  obtain ⟨⟨p, k⟩, hpk, rfl⟩ := List.mem_map.mp hc
-  obtain ⟨hk, heq⟩ := List.mem_zipIdx' hpk
-  have hk' : k < (occurrencePath φ o).length := by
-    simp only [List.length_dropLast] at hk; omega
-  have heq' : (occurrencePath φ o)[k] = p := (List.getElem_dropLast hk).symm.trans heq.symm
-  have hpod : p ∈ (occurrencePath φ o).dropLast := List.fst_mem_of_mem_zipIdx hpk
+  obtain ⟨p, k, hk', heq', hpod, rfl⟩ := exists_wire_cell hc
   have hpo : p ∈ occurrencePath φ o := List.dropLast_subset _ hpod
   by_cases hp : p ∈ crossingSites φ
   · obtain ⟨hl, hr, hb, ht⟩ := PlanarCompile.side_cardinal p

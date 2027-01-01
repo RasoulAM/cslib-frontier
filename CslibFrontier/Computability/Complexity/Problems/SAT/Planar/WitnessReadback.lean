@@ -275,38 +275,4 @@ theorem PlanarThreeSATThree.computableInPolyTime_toPlanarWitness :
   exact SAT.computableInPolyTime_readAssignment
     (SAT.computableInPolyTime_distinctVars.comp (by fun_prop)) (by fun_prop) (.snd _ _)
 
-private def repeatedLabelInput : CNF ℕ := [[(2 ^ 100, true), (7, true), (2 ^ 100, true)]]
-
-private theorem repeatedLabel_readback {a b : Bool} (hab : (a || b) = true) :
-    ∃ w, PlanarThreeSATThree.modelWitness (toPlanarThreeSAT repeatedLabelInput) w ∧
-      ofPlanarWitness (repeatedLabelInput, w) = [a, b] := by
-  have h : ThreeSAT.modelWitness repeatedLabelInput [a, b] := by
-    unfold ThreeSAT.modelWitness
-    cases a <;> cases b <;> (first | contradiction | decide +kernel)
-  exact ⟨_, PlanarThreeSATThree.modelWitness_toPlanarWitness h,
-    PlanarThreeSATThree.ofPlanarWitness_toPlanarWitness h⟩
-
-private example : PlanarThreeSATThree.toPlanarWitness ([], []) = [] := by decide +kernel
-
-private example :
-    (∃ w, PlanarThreeSATThree.modelWitness (toPlanarThreeSAT repeatedLabelInput) w ∧
-      ofPlanarWitness (repeatedLabelInput, w) = [true, false] ∧
-      ¬ PlanarThreeSATThree.modelWitness (toPlanarThreeSAT repeatedLabelInput) (false :: w)) ∧
-      (∃ w, PlanarThreeSATThree.modelWitness (toPlanarThreeSAT repeatedLabelInput) w ∧
-        ofPlanarWitness (repeatedLabelInput, w) = [false, true]) := by
-  refine ⟨?_, repeatedLabel_readback rfl⟩
-  obtain ⟨w, hw, hr⟩ := repeatedLabel_readback (a := true) (b := false) rfl
-  refine ⟨w, hw, hr, fun hb => ?_⟩
-  have h := hb.1.2.1.trans hw.1.2.1.symm
-  exact Nat.succ_ne_self _ h
-
-private example :
-    let φ : CNF ℕ := [[(7, true), (7, false), (7, true), (7, false)]]
-    φ.Satisfiable ∧ ¬ ∃ w, PlanarThreeSATThree.modelWitness (toPlanarThreeSAT φ) w := by
-  intro φ
-  refine ⟨⟨fun _ => false, by decide⟩, ?_⟩
-  rintro ⟨w, hw⟩
-  have h : (φ.all fun c => decide (c.length ≤ 3)) = false := by decide
-  exact Bool.noConfusion (h.symm.trans (PlanarThreeSATThree.modelWitness_ofPlanarWitness hw.1).1)
-
 end Cslib.Complexity

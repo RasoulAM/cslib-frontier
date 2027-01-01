@@ -8,11 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.Paths
-public import CslibFrontier.Computability.Complexity.Problems.SAT.Incidence.Degree
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PathPolyTime
+import CslibFrontier.Computability.Complexity.Problems.SAT.Incidence.Degree
 import CslibFrontier.Computability.Geometry.Orthogonal.PointPolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Membership
 import CslibFrontier.Foundations.Data.List.Filter
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.List.GetD

@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PairedCounting
 import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PairedOccurrence
+import CslibFrontier.Logics.Propositional.CNF.Compact.ModelCount
 import CslibFrontier.Logics.Propositional.CNF.Planar.PairedCrossover
 import CslibFrontier.Logics.Propositional.CNF.Planar.PairedWire
 import Mathlib.Data.Fintype.Pi
