@@ -16,12 +16,9 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Probabilistic.Oracle.Memoize
-import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
@@ -50,12 +47,15 @@ nonempty bounded lists of bit blocks, as used in the independent-key CMAC constr
 
 * `toOuterMeasure_prefixCompatible_cachedIdealQueries_le`: bound the probability of an encoding
   conflict among the valid messages cached by an ideal PRF.
-* `advantage_randomizedPrecomposition_le`: fixed-level concrete advantage bound charged explicitly
-  to `guardedReduction` and `guardedConflictDistinguisher`.
+* `advantage_randomizedPrecomposition_le`: concrete Boneh-Shoup Theorem 6.9 eq. (6.22) advantage
+  bound charged explicitly to `guardedReduction` and `guardedConflictDistinguisher`.
+* `isQueryBounded_guardedReduction`, `isQueryBounded_guardedConflictDistinguisher`: external
+  query-budget preservation for `guardedReduction` and `guardedConflictDistinguisher`.
 * `isPrefixFreeOn_guardedReduction`, `isPrefixFreeOn_guardedConflictDistinguisher`: unconditional
   `IsPrefixFreeOn` certificates for `guardedReduction` and `guardedConflictDistinguisher`.
-* `exists_prefixFreeReductions_randomizedPrecomposition`: the concrete advantage bound with
-  certified prefix-free reductions.
+* `isOraclePPT_guardedReduction`, `isOraclePPT_guardedConflictDistinguisher`,
+  `isPrefixFreeOraclePPT_guardedReduction`, `isPrefixFreeOraclePPT_guardedConflictDistinguisher`:
+  uniform strict oracle-PPT and prefix-free oracle-PPT certificates for both reductions.
 * `randomizedPrecomposition_indistinguishable`: asymptotic PRF security for randomized
   precomposition in the strict oracle-PPT word model.
 * `randomizedBlockPrecomposition_indistinguishable`: the specialization for encoders whose
@@ -1013,10 +1013,17 @@ private theorem ideal_guardedConflictDistinguisher_le (seed : ℕ → ProbComp (
     exact ⟨a, ha, b, hb, fun h => hne (Subtype.ext (hea.symm.trans (h.trans heb))),
       by simpa only [hea, heb] using hprefix⟩
 
-/-- Fixed-level concrete advantage bound for randomized prefix-free precomposition toward
-[BonehShoup2023], v0.6, Theorem 6.9, printed p. 237, equation (6.22), charged explicitly to
-`guardedReduction` and `guardedConflictDistinguisher` for any distinguisher making at most `Q`
-queries at level `n`. -/
+/-- Concrete bound for equation (6.22) of [BonehShoup2023], v0.6, Theorem 6.9, printed p. 237,
+in the word model, with `(Q.choose 2 : ℝ≥0) * ε` counting unordered pairs of queries. Charges the
+bound directly to the explicit named black-box reductions `guardedReduction` and
+`guardedConflictDistinguisher` for any distinguisher making at most `Q` queries at level `n`.
+Their external query-budget preservation (`isQueryBounded_guardedReduction`,
+`isQueryBounded_guardedConflictDistinguisher`), unconditional prefix-freeness
+(`isPrefixFreeOn_guardedReduction`, `isPrefixFreeOn_guardedConflictDistinguisher`), and uniform
+strict oracle-PPT certificates (`isOraclePPT_guardedReduction`,
+`isOraclePPT_guardedConflictDistinguisher`, `isPrefixFreeOraclePPT_guardedReduction`,
+`isPrefixFreeOraclePPT_guardedConflictDistinguisher`) are proved separately without a
+post-adversary existential wrapper. -/
 theorem advantage_randomizedPrecomposition_le {seed : ℕ → ProbComp (List Bool)}
     {valid targetValid : ℕ → List Bool → Bool}
     {encode : ℕ → List Bool → List Bool → List Bool} {outLen : ℕ → ℕ}
@@ -1060,58 +1067,15 @@ theorem advantage_randomizedPrecomposition_le {seed : ℕ → ProbComp (List Boo
   rw [← eval_prfIdealGameOn_guardedReduction seed valid targetValid encode outLen A n htarget]
   game_trans using [hreal.trans hconflict, le_rfl]
 
-/-- Concrete bound for equation (6.22) of [BonehShoup2023], v0.6, Theorem 6.9, printed p. 237,
-in the word model, with `Q.choose 2 * ε n` counting unordered pairs of queries. The guarded
-output and conflict distinguishers are strict oracle-PPT and prefix-free. The same programs
-work at every level and query cap, and each preserves the source's external query budget.
-The seed and the uniform PRF key are sampled independently. -/
-theorem exists_prefixFreeReductions_randomizedPrecomposition
-    {seed : ℕ → ProbComp (List Bool)} {valid targetValid : ℕ → List Bool → Bool}
-    {encode : ℕ → List Bool → List Bool → List Bool} {outLen : ℕ → ℕ}
-    {F : List Bool → List Bool → List Bool} {ε : ℕ → ℝ≥0}
-    (hseed : IsPPTOn encUnary encBits seed)
-    (hvalid : ComputableInPolyTime (fun p => valid p.1 p.2) (encProd encUnary encBits) encBool)
-    (heval : ComputableInPolyTime (fun p => encode p.1 p.2.1 p.2.2) (encKeyedInput encBits) encBits)
-    (houtLen : ComputableInPolyTime outLen encUnary encUnary)
-    (hencode : ∀ n, IsRandPrefixFreeEncoding (ProbComp.eval (seed n))
-      (fun key (q : {w : List Bool // valid n w = true}) => encode n key q.val) (ε n : ℝ≥0∞))
-    (htarget : ∀ n key, key ∈ (ProbComp.eval (seed n)).support →
-      ∀ q, valid n q = true → targetValid n (encode n key q) = true)
-    (hwidth : ∀ k q, targetValid k.length q = true → (F k q).length = outLen k.length)
-    {A : OracleDistinguisher} (hA : IsOraclePPT (Operation := Unit) encBool A) :
-    ∃ B C : OracleDistinguisher, IsPrefixFreeOraclePPT targetValid outLen B ∧
-      IsPrefixFreeOraclePPT targetValid outLen C ∧
-      ∀ n Q, (A n []).IsQueryBounded Q →
-        (B n []).IsQueryBounded Q ∧ (C n []).IsQueryBounded Q ∧
-        Game.advantage
-          (ProbComp.eval (randomizedPrecompositionRealGame seed valid encode F A n))
-          (ProbComp.eval (prfIdealGameOn valid outLen A n)) ≤
-          Game.advantage (ProbComp.eval (prfRealGameOn targetValid F B n))
-              (ProbComp.eval (prfIdealGameOn targetValid outLen B n)) +
-            Game.advantage (ProbComp.eval (prfRealGameOn targetValid F C n))
-              (ProbComp.eval (prfIdealGameOn targetValid outLen C n)) +
-            (Q.choose 2 : ℝ≥0) * ε n := by
-  refine ⟨guardedReduction seed valid encode outLen A,
-    guardedConflictDistinguisher seed valid encode outLen A,
-    isPrefixFreeOraclePPT_guardedReduction hseed hvalid heval houtLen hA targetValid outLen,
-    isPrefixFreeOraclePPT_guardedConflictDistinguisher hseed hvalid heval houtLen hA
-      targetValid outLen, ?_⟩
-  intro n Q hQ
-  refine ⟨isQueryBounded_guardedReduction seed valid encode outLen A hQ,
-    isQueryBounded_guardedConflictDistinguisher seed valid encode outLen A hQ, ?_⟩
-  exact advantage_randomizedPrecomposition_le (ε n) (hencode n) (htarget n)
-    (fun k q hk hq => by simpa only [hk] using (hwidth k q (by simpa only [hk] using hq)).le)
-    hQ
-
 /-- Asymptotic randomized precomposition in the strict oracle-PPT word model, toward
-[BonehShoup2023], v0.6, Theorem 6.9, pp. 237–238. The real game implements (6.21) with a
+[BonehShoup2023], v0.6, Theorem 6.9, pp. 237-238. The real game implements (6.21) with a
 uniform `n`-bit PRF key and an independent efficiently samplable encoding key. Validity
 predicates describe the source and target word domains, with malformed queries getting empty
 replies. Valid encodings must lie in the target query domain, and randomized prefix-freeness
-is required only on the source domain. The two certified reductions give the concrete pair
-factor `Q.choose 2 * ε` in place of the coarser factor in (6.22).
-See `randomizedBlockPrecomposition_indistinguishable` for the bounded-block target
-specialization. -/
+is required only on the source domain. The explicit reductions `guardedReduction` and
+`guardedConflictDistinguisher` give the concrete pair factor `Q.choose 2 * ε` in place of the
+coarser factor in (6.22). See `randomizedBlockPrecomposition_indistinguishable` for the
+bounded-block target specialization. -/
 theorem randomizedPrecomposition_indistinguishable
     {seed : ℕ → ProbComp (List Bool)} {valid targetValid : ℕ → List Bool → Bool}
     {encode : ℕ → List Bool → List Bool → List Bool} {outLen : ℕ → ℕ}
@@ -1131,14 +1095,17 @@ theorem randomizedPrecomposition_indistinguishable
       (fun A n => ProbComp.eval (prfIdealGameOn valid outLen A n))
       (IsOraclePPT (Operation := Unit) encBool) := by
   intro A hA
-  obtain ⟨B, C, hB, hC, hbound⟩ := exists_prefixFreeReductions_randomizedPrecomposition
-    hseed hvalid heval houtLen hencode htarget hF.length_eq hA
+  have hB := isPrefixFreeOraclePPT_guardedReduction hseed hvalid heval houtLen hA
+    targetValid outLen
+  have hC := isPrefixFreeOraclePPT_guardedConflictDistinguisher hseed hvalid heval houtLen hA
+    targetValid outLen
   obtain ⟨c, d, hbudget⟩ := hA.query_bounds
   let Q (n : ℕ) := c * (n + 2) ^ d
-  have _ := hF.secure B hB
-  have _ := hF.secure C hC
-  negligible using fun n => (hbound n (Q n) (by simpa only [Q, List.length_nil, Nat.add_zero]
-    using (hbudget n []).1)).2.2
+  have _ := hF.secure _ hB
+  have _ := hF.secure _ hC
+  negligible using fun n => advantage_randomizedPrecomposition_le (ε n) (hencode n) (htarget n)
+    (fun k q hk hq => by simpa only [hk] using (hF.length_eq k q (by simpa only [hk] using hq)).le)
+    (by simpa only [Q, List.length_nil, Nat.add_zero] using (hbudget n []).1)
 
 /-- Lifting a bounded-block randomized prefix-free encoder to flattened bit lists preserves
 randomized prefix-freeness whenever positive block width holds on valid source queries. -/

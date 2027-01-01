@@ -8,13 +8,14 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Computational.CMAC.Cascade
+import CslibFrontier.Crypto.Computational.CMAC.Concrete
 import CslibFrontier.Crypto.Computational.CMAC.SingleMaskConcrete
 import CslibFrontier.Crypto.Computational.PseudorandomFunction.RandomizedPrefixFree.Concrete
+import CslibFrontier.Crypto.Computational.PseudorandomFunction.TwoQueryCollapse
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Foundations.Data.List.Last
 import CslibFrontier.Languages.Probabilistic.QueryCount.Congr
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.PPT
 
 /-!
@@ -693,5 +694,310 @@ example :
     (NNReal.coe_lt_coe.mp <| by
       rw [NNReal.coe_sub (NNReal.coe_le_coe.mp (by norm_num))]
       norm_num)
+
+/-! ### Explicit CMAC black-box reductions (`CMAC/Concrete.lean`) and Theorem 6.9 eq. (6.22) -/
+
+/-- External-`module` definitional transparency for `cmacToPrfDistinguisher` and
+`cmacToPrfConflictDistinguisher`. -/
+example (ℓ : ℕ → ℕ) (A : OracleDistinguisher) :
+    cmacToPrfDistinguisher ℓ A =
+      cbcMacToPrfDistinguisher (fun i => ℓ i + 1)
+        (guardedReduction (fun n => BitString.sampleList (n + n)) (boundedBitWordValid id ℓ)
+          cmacRpfWord id A) ∧
+    cmacToPrfConflictDistinguisher ℓ A =
+      cbcMacToPrfDistinguisher (fun i => ℓ i + 1)
+        (guardedConflictDistinguisher (fun n => BitString.sampleList (n + n))
+          (boundedBitWordValid id ℓ) cmacRpfWord id A) :=
+  ⟨rfl, rfl⟩
+
+/-- Non-uniform fixed-`n = 128` witness instantiating `advantage_cmacIndependentMasks_le` and
+standalone black-box query bounds without `IsOraclePPT` or `ComputableInPolyTime ℓ`, with explicit
+`< 1` additive loss `65 / 2 ^ 128 < 1` at `(q = 2, ℓ = 3)`. -/
+example (P : ℕ → Prop) [DecidablePred P]
+    {family : List Bool → List Bool → List Bool}
+    (hlen : ∀ key query : List Bool, query.length = key.length →
+      (family key query).length = key.length) :
+    let adv : OracleDistinguisher := fun n _ => do
+      let y₀ ← ProbOracleComp.query ((), if P n then [] else [true])
+      let y₁ ← ProbOracleComp.query ((), [false])
+      return y₀ == y₁
+    (cmacToPrfDistinguisher (fun _ => 3) adv 128 []).IsQueryBounded 8 ∧
+    (cmacToPrfConflictDistinguisher (fun _ => 3) adv 128 []).IsQueryBounded 8 ∧
+    Game.advantage
+        (ProbComp.eval (randomizedPrecompositionRealGame
+          (fun n => BitString.sampleList (n + n)) (boundedBitWordValid id (fun _ => 3))
+          cmacRpfWord (cbcMacFamily family) adv 128))
+        (ProbComp.eval (prfIdealGameOn (boundedBitWordValid id (fun _ => 3)) id adv 128)) ≤
+      Game.advantage
+          (ProbComp.eval (prfRealGame id family (cmacToPrfDistinguisher (fun _ => 3) adv) 128))
+          (ProbComp.eval (prfIdealGame id id (cmacToPrfDistinguisher (fun _ => 3) adv) 128)) +
+        Game.advantage
+          (ProbComp.eval
+            (prfRealGame id family (cmacToPrfConflictDistinguisher (fun _ => 3) adv) 128))
+          (ProbComp.eval
+            (prfIdealGame id id (cmacToPrfConflictDistinguisher (fun _ => 3) adv) 128)) +
+        (2 : ℝ≥0) ^ 2 * ((3 : ℝ≥0) + 1) ^ 2 / 2 ^ 128 + ((2 : ℕ).choose 2 : ℝ≥0) / 2 ^ 128 ∧
+    ((2 : ℝ≥0) ^ 2 * ((3 : ℝ≥0) + 1) ^ 2 / 2 ^ 128 + ((2 : ℕ).choose 2 : ℝ≥0) / 2 ^ 128 < 1) := by
+  intro adv
+  have hq : (adv 128 []).IsQueryBounded 2 :=
+    ((ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
+      (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0).mono (by decide)
+  refine ⟨isQueryBounded_cmacToPrfDistinguisher (fun _ => 3) adv hq,
+    isQueryBounded_cmacToPrfConflictDistinguisher (fun _ => 3) adv hq,
+    advantage_cmacIndependentMasks_le hlen (fun _ => 3) adv hq, ?_⟩
+  rw [← NNReal.coe_lt_coe]
+  push_cast
+  norm_num
+
+/-- Uniform strict `IsOraclePPT` certificates for `cmacToPrfDistinguisher` and
+`cmacToPrfConflictDistinguisher`, plus `n = 128` negative refutations when mask independence is
+dropped (`k₁ = k₂`) or when the block family is constant zero. -/
+example :
+    IsOraclePPT encBool (cmacToPrfDistinguisher (fun _ => 1) cmacSingleMaskCollisionAdv) ∧
+    IsOraclePPT encBool (cmacToPrfConflictDistinguisher (fun _ => 1) cmacSingleMaskCollisionAdv) ∧
+    (¬ Game.IndistinguishableWithin
+      (fun A m => ProbComp.eval (randomizedPrecompositionRealGame BitString.sampleList
+        (boundedBitWordValid id (fun _ => 1)) cmacSingleMaskWord
+        (cbcMacFamily fun k _ => k) A m))
+      (fun A m => ProbComp.eval (prfIdealGameOn (boundedBitWordValid id (fun _ => 1)) id A m))
+      Game.WithinQueries (fun _ _ => 1 / 2)) ∧
+    (¬ Game.IndistinguishableWithin
+      (fun A m => ProbComp.eval (randomizedPrecompositionRealGame
+        (fun n => BitString.sampleList (n + n)) (boundedBitWordValid id (fun _ => 1))
+        cmacRpfWord (cbcMacFamily fun k _ => List.replicate k.length false) A m))
+      (fun A m => ProbComp.eval (prfIdealGameOn (boundedBitWordValid id (fun _ => 1)) id A m))
+      Game.WithinQueries (fun _ _ => 1 / 2)) := by
+  have hhalf : (1 / 2 : ℝ≥0) < 1 - ((2 : ℝ≥0) ^ 128)⁻¹ := by
+    rw [← NNReal.coe_lt_coe, NNReal.coe_sub (inv_le_one_of_one_le₀ (one_le_pow₀ one_le_two))]
+    push_cast
+    norm_num
+  refine ⟨isOraclePPT_cmacToPrfDistinguisher (ComputableInPolyTime.const 1)
+      isOraclePPT_cmacSingleMaskCollisionAdv,
+    isOraclePPT_cmacToPrfConflictDistinguisher (ComputableInPolyTime.const 1)
+      isOraclePPT_cmacSingleMaskCollisionAdv,
+    not_indistinguishableWithin_cmacSingleMask_queries (fun _ => 1) (n := 128) le_rfl hhalf, ?_⟩
+  have hconst (k w : List Bool) (hk : k.length = 128) (hw : 128 ∣ w.length) :
+      cbcMacFamily (fun key _ => List.replicate key.length false) k w =
+        List.replicate 128 false := by
+    have hfold (bs : List (List Bool)) :
+        bs.foldl (fun _ _ => (List.replicate 128 false).take 128) (List.replicate 128 false) =
+          List.replicate 128 false := by
+      induction bs with
+      | nil => rfl
+      | cons _ tl ih => simpa using ih
+    rw [cbcMacFamily, cbcMacWord, hk, ite_eq_left (beq_iff_eq.mpr (Nat.mod_eq_zero_of_dvd hw))]
+    exact hfold _
+  refine not_randomizedPrecomposition_indistinguishableWithin_of_extension
+    (x₀ := fun _ => []) (x₁ := fun _ => [false]) (ext := fun _ y => y) (n := 128) (r := 2)
+    (by decide) (by decide) (by decide) ?_ ?_
+    (isQueryBounded_twoQueryRelationDistinguisher _ _ _ _ 128 []) hhalf
+  · intro key _ k hk
+    have hv0 := nonemptyBlockWordValid_spec.mp
+      (nonemptyBlockWordValid_cmacRpfWord (blockWidth := id) (ℓ := fun _ => 1) (n := 128)
+        key [] (by decide))
+    have hv1 := nonemptyBlockWordValid_spec.mp
+      (nonemptyBlockWordValid_cmacRpfWord (blockWidth := id) (ℓ := fun _ => 1) (n := 128)
+        key [false] (by decide))
+    dsimp only [id_eq] at hv0 hv1
+    rw [hconst k _ hk hv0.2.1, hconst k _ hk hv1.2.1]
+    simp
+  · intro key _ k hk
+    have hv0 := nonemptyBlockWordValid_spec.mp
+      (nonemptyBlockWordValid_cmacRpfWord (blockWidth := id) (ℓ := fun _ => 1) (n := 128)
+        key [] (by decide))
+    have hv1 := nonemptyBlockWordValid_spec.mp
+      (nonemptyBlockWordValid_cmacRpfWord (blockWidth := id) (ℓ := fun _ => 1) (n := 128)
+        key [false] (by decide))
+    dsimp only [id_eq] at hv0 hv1
+    rw [hconst k _ hk hv0.2.1, hconst k _ hk hv1.2.1]
+
+/-- Direct explicit-reduction check for Boneh-Shoup Theorem 6.9 eq. (6.22)
+(`advantage_randomizedPrecomposition_le` alongside `isOraclePPT_guardedReduction` and
+`isOraclePPT_guardedConflictDistinguisher`). -/
+example :
+    let seed := fun _ : ℕ => BitString.sampleList 2
+    let A := twoQueryRelationDistinguisher id (fun _ => []) (fun _ => [false, false]) (fun _ y => y)
+    IsOraclePPT encBool (guardedReduction seed randBlockValid randBlockEncode id A) ∧
+    IsOraclePPT encBool (guardedConflictDistinguisher seed randBlockValid randBlockEncode id A) ∧
+    Game.advantage
+        (ProbComp.eval (randomizedPrecompositionRealGame seed randBlockValid randBlockEncode
+          (fun k _ => k) A 2))
+        (ProbComp.eval (prfIdealGameOn randBlockValid id A 2)) ≤
+      Game.advantage
+          (ProbComp.eval (prfRealGameOn (nonemptyBlockWordValid (fun _ => 2) (fun _ => 2))
+            (fun k _ => k) (guardedReduction seed randBlockValid randBlockEncode id A) 2))
+          (ProbComp.eval (prfIdealGameOn (nonemptyBlockWordValid (fun _ => 2) (fun _ => 2)) id
+            (guardedReduction seed randBlockValid randBlockEncode id A) 2)) +
+        Game.advantage
+          (ProbComp.eval (prfRealGameOn (nonemptyBlockWordValid (fun _ => 2) (fun _ => 2))
+            (fun k _ => k)
+            (guardedConflictDistinguisher seed randBlockValid randBlockEncode id A) 2))
+          (ProbComp.eval (prfIdealGameOn (nonemptyBlockWordValid (fun _ => 2) (fun _ => 2)) id
+            (guardedConflictDistinguisher seed randBlockValid randBlockEncode id A) 2)) +
+        ((2 : ℕ).choose 2 : ℝ≥0) * (1 / 4 : ℝ≥0) := by
+  intro seed A
+  have hvalid : ComputableInPolyTime (fun p : ℕ × List Bool => randBlockValid p.1 p.2)
+      (encProd encUnary encBits) encBool := by
+    unfold randBlockValid
+    polytime
+  have heval : ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
+      randBlockEncode p.1 p.2.1 p.2.2) (encKeyedInput encBits) encBits := by
+    unfold randBlockEncode
+    polytime
+  have hA : IsOraclePPT (Operation := Unit) encBool A :=
+    isOraclePPT_twoQueryRelationDistinguisher .id' (ComputableInPolyTime.const [])
+      (ComputableInPolyTime.const [false, false]) (ComputableInPolyTime.snd encUnary encBits)
+  have hseed : IsPPTOn encUnary encBits seed := by ppt
+  have hflat := isRandPrefixFreeEncoding_flatMap_ofFn (fun _ _ => by decide)
+    (isRandPrefixFreeEncoding_randBlockRpf 2) (randBlockEncode_eq_flatMap 2)
+  refine ⟨isOraclePPT_guardedReduction hseed hvalid heval .id' hA,
+    isOraclePPT_guardedConflictDistinguisher hseed hvalid heval .id' hA,
+    advantage_randomizedPrecomposition_le (1 / 4 : ℝ≥0) hflat
+      (fun key _ msg hmsg =>
+        targetValid_flatMap_ofFn (randBlockEncode_eq_flatMap 2) key msg hmsg
+          (hflat.ne_nil key ⟨msg, hmsg⟩))
+      (fun _ _ hk _ => hk.le) (isQueryBounded_twoQueryRelationDistinguisher _ _ _ _ 2 [])⟩
+
+/-! ### `Precomposition/Concrete.lean` and `TwoQueryCollapse.lean` checks -/
+
+/-- Pointwise black-box advantage equality `advantage_precompose_injective_eq` at arbitrary `A`. -/
+example (F : List Bool → List Bool → List Bool) (A : OracleDistinguisher) (n : ℕ) :
+    Game.advantage
+        (ProbComp.eval (prfRealGameOn (fun m w => decide (w.length ≤ m))
+          (fun k q => F k (tagEncode k.length q)) A n))
+        (ProbComp.eval (prfIdealGameOn (fun m w => decide (w.length ≤ m)) id A n)) =
+      Game.advantage
+        (ProbComp.eval (prfRealGameOn (fun m w => decide (w.length ≤ m + 2)) F
+          (PRF.reduction (fun m w => decide (w.length ≤ m)) tagEncode A) n))
+        (ProbComp.eval (prfIdealGameOn (fun m w => decide (w.length ≤ m + 2)) id
+          (PRF.reduction (fun m w => decide (w.length ≤ m)) tagEncode A) n)) :=
+  advantage_precompose_injective_eq (fun q hq => by
+    simp only [decide_eq_true_eq, tagEncode, List.length_append, List.length_singleton] at hq ⊢
+    omega) (tagEncode_inj n) A
+
+/-- Kernel-checked `2`-query Shannon key-length collapse on `prfRealGameOn` at `n = 128`, covering
+both general length-preserving `prfRealGameOn` and the `toBitwise` target domain
+`nonemptyBlockWordValid` on concrete single-block queries `0 ^ (blockWidth 128)` and
+`1 :: 0 ^ (blockWidth 128 - 1)`. -/
+example (F : List Bool → List Bool → List Bool) {blockWidth maxBlocks : ℕ → ℕ}
+    (hw : 1 ≤ blockWidth 128) :
+    let x₀ : ℕ → List Bool := fun m => List.replicate (blockWidth m) false
+    let x₁ : ℕ → List Bool := fun m => true :: List.replicate (blockWidth m - 1) false
+    let targetValid := PRF.nonemptyBlockWordValid blockWidth fun m => maxBlocks m + 1
+    Game.WithinQueries 128 2 (prfOnTwoQueryKeyEnumDist F x₀ x₁) ∧
+    ProbComp.eval (prfRealGameOn targetValid F (prfOnTwoQueryKeyEnumDist F x₀ x₁) 128) =
+      PMF.pure true ∧
+    Game.succProbability
+        (ProbComp.eval (prfIdealGameOn targetValid id (prfOnTwoQueryKeyEnumDist F x₀ x₁) 128)) ≤
+      (2 : ℝ≥0) ^ 128 / ((2 : ℝ≥0) ^ 128 * (2 : ℝ≥0) ^ 128) ∧
+    1 - (2 : ℝ≥0) ^ 128 / ((2 : ℝ≥0) ^ 128 * (2 : ℝ≥0) ^ 128) ≤
+      Game.advantage
+        (ProbComp.eval (prfRealGameOn targetValid F (prfOnTwoQueryKeyEnumDist F x₀ x₁) 128))
+        (ProbComp.eval (prfIdealGameOn targetValid id (prfOnTwoQueryKeyEnumDist F x₀ x₁) 128)) ∧
+    (¬ Game.IndistinguishableWithin
+      (fun B m => ProbComp.eval (prfRealGameOn targetValid F B m))
+      (fun B m => ProbComp.eval (prfIdealGameOn targetValid id B m))
+      Game.WithinQueries (fun _ _ => 1 / 2)) := by
+  intro x₀ x₁ targetValid
+  have hv₀ : targetValid 128 (x₀ 128) = true := by
+    rw [nonemptyBlockWordValid_spec]
+    refine ⟨?_, by simp [x₀], ?_⟩
+    · simp only [x₀, List.length_replicate]
+      omega
+    · simpa [x₀] using Nat.mul_le_mul_right (blockWidth 128) (Nat.succ_pos (maxBlocks 128))
+  have hv₁ : targetValid 128 (x₁ 128) = true := by
+    rw [nonemptyBlockWordValid_spec]
+    have hlen : (x₁ 128).length = blockWidth 128 := by
+      simp only [x₁, List.length_cons, List.length_replicate]
+      omega
+    rw [hlen]
+    refine ⟨by omega, dvd_refl _, ?_⟩
+    simpa using Nat.mul_le_mul_right (blockWidth 128) (Nat.succ_pos (maxBlocks 128))
+  have hne : x₀ 128 ≠ x₁ 128 := by
+    obtain ⟨m, hm⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : blockWidth 128 ≠ 0)
+    intro heq
+    simp only [x₀, x₁, hm, List.replicate_succ] at heq
+    exact Bool.noConfusion (List.cons.inj heq).1
+  have hlt : (1 / 2 : ℝ≥0) < 1 - (1 : ℝ≥0) / (2 : ℝ≥0) ^ 128 := by
+    have h2 : (2 : ℝ≥0) < (2 : ℝ≥0) ^ 128 := by
+      calc (2 : ℝ≥0) < 2 ^ 2 := by norm_num
+        _ ≤ 2 ^ 128 := pow_le_pow_right₀ one_le_two (by decide)
+    have hinv : (1 : ℝ≥0) / (2 : ℝ≥0) ^ 128 < 1 / 2 :=
+      div_lt_div_of_pos_left one_pos zero_lt_two h2
+    rw [← NNReal.coe_lt_coe, NNReal.coe_sub (div_le_one_of_le₀ (one_le_pow₀ one_le_two) zero_le)]
+    have hinv' : ((1 : ℝ≥0) / (2 : ℝ≥0) ^ 128 : ℝ) < (1 / 2 : ℝ≥0) := NNReal.coe_lt_coe.mpr hinv
+    push_cast at hinv' ⊢
+    linarith
+  refine ⟨withinQueries_prfOnTwoQueryKeyEnumDist F x₀ x₁ le_rfl,
+    eval_prfRealGameOn_prfOnTwoQueryKeyEnumDist hv₀ hv₁, ?_, ?_,
+    not_prfOn_indistinguishableWithin_queries_of_le_outLen F hv₀ hv₁ hne le_rfl le_rfl hlt⟩
+  · simpa only [id_eq] using
+      succProbability_prfIdealGameOn_prfOnTwoQueryKeyEnumDist_le (outLen := id) F hv₀ hv₁ hne
+  · simpa only [id_eq] using advantage_prfOnTwoQueryKeyEnumDist_ge (outLen := id)
+      F hv₀ hv₁ hne
+
+private def twoBitToOneBitTable : BitString 2 ≃ (BitString 1 → BitString 1) where
+  toFun k x _ := if x 0 then k 1 else k 0
+  invFun f i := if i = 0 then f (fun _ => false) 0 else f (fun _ => true) 0
+  left_inv k := by
+    funext i
+    fin_cases i <;> rfl
+  right_inv f := by
+    funext x j
+    fin_cases j
+    have hx : x = (fun _ => x 0) := funext fun i => by
+      fin_cases i
+      rfl
+    cases hb : x 0 <;> rw [hx, hb] <;> rfl
+
+private def twoBitOneBitF (k q : List Bool) : List Bool :=
+  if q == [false] then [k.headD false] else [(k.drop 1).headD false]
+
+private theorem eval_prfRealGameOn_twoBitOneBit_eq_ideal (B : OracleDistinguisher) :
+    ProbComp.eval (prfRealGameOn (fun _ w => w.length == 1) twoBitOneBitF B 2) =
+      ProbComp.eval (prfIdealGameOn (fun _ w => w.length == 1) (fun _ => 1) B 2) := by
+  rw [eval_prfIdealGameOn_length_eq (fun _ => 1) (fun _ => 1) B 2]
+  simp only [prfRealGameOn, prfIdealGame, ProbComp.eval_bind, BitString.eval_sampleList,
+    BitString.uniformList, ProbComp.eval_uniform, PMF.bind_map, Function.comp_def]
+  rw [← PMF.uniformOfFintype_map_equiv twoBitToOneBitTable, PMF.bind_map]
+  refine congrArg (PMF.bind _) (funext fun k => congrArg ProbComp.eval (congrArg (B 2 []).run ?_))
+  funext ⟨_, q⟩
+  rcases q with _ | ⟨b, _ | ⟨b', rest⟩⟩
+  · simp [prfOracleOn, randomFunctionOracle]
+  · cases b <;> simp [prfOracleOn, randomFunctionOracle, twoBitOneBitF, twoBitToOneBitTable,
+      BitString.ofList]
+  · simp [prfOracleOn, randomFunctionOracle]
+
+/-- Sharpness of the `q = 2` exact-zero (`2 * outLen n ≤ n`) Shannon key-length boundary:
+at `n = 2`, `outLen = 1`, the `2`-bit-key `1`-bit-output family gives exact `0 < 1` distinguishing
+error at `q = 2` queries under `precompose_injective_indistinguishableWithin_queries`. -/
+example :
+    let valid : ℕ → List Bool → Bool := fun _ w => (w == [false, false]) || (w == [true, true])
+    let encode : ℕ → List Bool → List Bool := fun _ w => w.take 1
+    let ε : ℕ → ℕ → ℝ≥0 := fun n _ => if n = 2 then 0 else 1
+    Game.IndistinguishableWithin
+      (fun A n => ProbComp.eval
+        (prfRealGameOn valid (fun k q => twoBitOneBitF k (encode k.length q)) A n))
+      (fun A n => ProbComp.eval (prfIdealGameOn valid (fun _ => 1) A n))
+      Game.WithinQueries ε ∧ (ε 2 2 = 0 ∧ (0 : ℝ≥0) < 1) := by
+  intro valid encode ε
+  have hbase : Game.IndistinguishableWithin
+      (fun B n => ProbComp.eval (prfRealGameOn (fun _ w => w.length == 1) twoBitOneBitF B n))
+      (fun B n => ProbComp.eval (prfIdealGameOn (fun _ w => w.length == 1) (fun _ => 1) B n))
+      Game.WithinQueries ε := by
+    intro n _ B _
+    by_cases hn : n = 2
+    · subst hn
+      dsimp only [ε]
+      rw [ite_eq_left rfl, eval_prfRealGameOn_twoBitOneBit_eq_ideal B, Game.advantage_self]
+    · simp only [ε, hn, ↓reduceIte]
+      exact Game.advantage_le_one _ _
+  refine ⟨precompose_injective_indistinguishableWithin_queries hbase ?_ ?_, rfl, zero_lt_one⟩
+  · intro _ q hq
+    simp only [valid, Bool.or_eq_true, beq_iff_eq] at hq
+    rcases hq with rfl | rfl <;> rfl
+  · intro _ x hx y hy hxy
+    simp only [Set.mem_ofPred_eq, valid, Bool.or_eq_true, beq_iff_eq] at hx hy
+    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;> simp_all [encode]
 
 end ConcretePrecompositionAndRandomizedPrefixFreeTests

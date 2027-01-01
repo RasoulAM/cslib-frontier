@@ -22,8 +22,14 @@ For positive security, `randomizedPrecomposition_indistinguishableWithin_of_redu
 `randomizedBlockPrecomposition_indistinguishableWithin_of_reduction_within` are conditional
 algebraic reduction steps parameterized by admissibility hypotheses (`hmapB`, `hmapC`) on
 `guardedReduction` and `guardedConflictDistinguisher`, and carry no encoded TM/Word-RAM running-time
-or `#5285` description-size certificate (`#4088`, `#5285`, `#5293`). Negative breaks use
-`twoQueryRelationDistinguisher` over arbitrary `{Within}`.
+or `#5285` description-size certificate (`#4088`, `#5285`, `#5293`). Instantiating `WithinPfx` with
+pure `Game.WithinQueries` inherits the `2`-query Shannon key-length barrier on `prfRealGameOn`
+(`Cslib.Crypto.PRF.advantage_prfOnTwoQueryKeyEnumDist_ge` in
+`CslibFrontier/Crypto/Computational/PseudorandomFunction/TwoQueryCollapse.lean`).
+The explicit fixed-level Theorem 6.9 eq. (6.22) bound (`advantage_randomizedPrecomposition_le`) and
+uniform strict oracle-PPT endpoints (`randomizedPrecomposition_indistinguishable`,
+`randomizedBlockPrecomposition_indistinguishable`) live in `RandomizedPrefixFree.lean`. Negative
+breaks use `twoQueryRelationDistinguisher` over arbitrary `{Within}`.
 
 ## Main results
 
