@@ -35,30 +35,42 @@ Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSami2007, pp. 680–683,
   possible for `k ≤ 1`, and strictly more demanding than Grim's `1 / 2 ≤ δ` for every finite `k`).
 * **Finite-state stationary Markov repeated-game framework:** uses `StationaryMDP`,
   `mdpContPayoff`, `IsOptimalPolicy`, and `isOptimalPolicy_iff_noOneShotDev` from
-  `CslibFrontier.MachineLearning.ReinforcementLearning.MDP` to model a player facing an i.i.d.
-  partner-type distribution with bounded stage payoffs and Markov state transitions against all
-  history-dependent policies.
+  `CslibFrontier.MachineLearning.ReinforcementLearning.MDP` for pre-match optimality against
+  positive-probability partner types, and adds `postMatchContPayoff`, `IsPostMatchOptimalPolicy`,
+  and `isPostMatchOptimalPolicy_stationary_iff` to require optimality at every history, state, and
+  realized partner type (including zero-probability off-path partner types). All five MDP models
+  below characterize single-agent best response against an exogenous i.i.d. mean-field partner
+  distribution rather than a full multi-agent population SPNE.
 * **Random-matching population games (§27.2, p. 681; Exercise 27.5, p. 697):**
-  * **Reputational-Grim (`repGrimMDP`, `isOptimalPolicy_repGrim_iff`):** with shared reputations,
-    optimal over all history-dependent policies if and only if `1 / 2 ≤ δ`.
-  * **Personalized-Grim (`persGrimMDP`, `isOptimalPolicy_persGrim_iff`):** in a population of
-    `N + 1` players (`N ≥ 1` potential partners, uniform `1 / N` matching per period), optimal over
-    all history-dependent policies in each pairwise game if and only if `N / (N + 1) ≤ δ`.
-* **Infinite-horizon whitewashing games (§27.3–27.3.1, pp. 682–683; Exercise 27.4, p. 697):**
+  * **Reputational-Grim (`repGrimMDP`, `isPostMatchOptimalPolicy_repGrim_iff`,
+    `isOptimalPolicy_repGrim_iff`):** with shared reputations including off-path bad partners and
+    standing-preserving punishment, single-agent post-match (and pre-match) optimality against the
+    on-path partner distribution holds if and only if `1 / 2 ≤ δ`.
+  * **Personalized-Grim (`persGrimMDP`, `isPostMatchOptimalPolicy_persGrim_iff`,
+    `isOptimalPolicy_persGrim_iff`):** tracks the full `N`-partner standing vector `Fin N → Bool`
+    under uniform `1 / N` matching across `Fin N` Personalized-Grim partners (`N ≥ 1`), with
+    single-agent optimality over all history-dependent policies if and only if `N / (N + 1) ≤ δ`.
+* **Infinite-horizon whitewashing games (§27.3-27.3.1, pp. 682-683; Exercise 27.4, p. 697):**
   * **Free whitewashing breaks Reputational-Grim (`not_isOptimalPolicy_freeWhitewashGrim`):** with
     zero registration fee, Reputational-Grim fails for every `0 ≤ δ < 1`.
-  * **Entry-fee Reputational-Grim (`entryFeeMDP`, `isOptimalPolicy_entryFee_iff`):** optimal over
-    all history-dependent whitewashing policies if and only if `1 / 2 ≤ δ ∧ 1 / δ ≤ f`.
+  * **Entry-fee Reputational-Grim (`entryFeeMDP`, `isPostMatchOptimalPolicy_entryFee_iff`,
+    `isOptimalPolicy_entryFee_iff`):** with off-path bad partners and standing-preserving
+    punishment, single-agent post-match (and pre-match) optimality over all history-dependent
+    whitewashing policies holds if and only if `1 / 2 ≤ δ ∧ 1 / δ ≤ f`.
   * **Static-model exclusion flaw (`excludePostInitialMDP`,
-    `isOptimalPolicy_excludePostInitial_iff`, `mdpContPayoff_excludePostInitial`, §27.3.1,
-    p. 683):** without exogenous arrivals, permanently defecting against post-initial newcomers
-    is optimal iff `1 / 2 ≤ δ` and yields continuation payoff `1` on the compliant path
-    (`s = true`, welfare `2`) and `0` once excluded (`s = false`).
+    `isPostMatchOptimalPolicy_excludePostInitial_iff`, `isOptimalPolicy_excludePostInitial_iff`,
+    `mdpContPayoff_excludePostInitial`, §27.3.1, p. 683):** without exogenous arrivals, permanently
+    defecting against post-initial newcomers (including off-path excluded partners with
+    standing-preserving punishment) is single-agent post-match optimal iff `1 / 2 ≤ δ` and yields
+    continuation payoff `1` on the compliant path (`s = true`, welfare `2`) and `0` once excluded
+    (`s = false`).
   * **Dynamic turnover and execution-noise Pay-Your-Dues (`pydDynamicMDP`,
-    `isOptimalPolicy_pydDynamic_iff`, §27.3–27.3.1, pp. 682–683):** with stationary newcomer
-    fraction `q ∈ [0, 1)` and accidental-defection probability `ε ∈ [0, 1)`, deriving continuation
-    values from the strategy yields exact SPNE threshold `1 ≤ δ * (2 - q - 2 * ε + 2 * q * ε)`,
-    specializing to `1 / 2 ≤ δ` at `q = 0, ε = 0`.
+    `isPostMatchOptimalPolicy_pydDynamic_iff`, `isOptimalPolicy_pydDynamic_iff`, §27.3-27.3.1,
+    pp. 682-683):** over all three partner standings `ReputationStanding` (`newcomer` with weight
+    `q ∈ [0, 1)`, `goodVeteran` with weight `1 - q`, and off-path `badVeteran` with weight `0`)
+    and accidental-defection probability `ε ∈ [0, 1)`, single-agent post-match (and pre-match)
+    optimality holds iff `1 ≤ δ * (2 - q - 2 * ε + 2 * q * ε)`, specializing to `1 / 2 ≤ δ` at
+    `q = 0, ε = 0`.
 * **Social cost of cheap pseudonyms and Pay-Your-Dues welfare optimality (§27.3–27.3.1,
   pp. 682–683; [FriedmanResnick2001]):**
   * **Transition-consistent stationary newcomer share (`pydDynamicMDP_nextNewcomerProb`,
@@ -91,6 +103,7 @@ Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSami2007, pp. 680–683,
 ## Main definitions
 
 * `Cslib.GameTheory.Reputation.grimKState`, `grimK`
+* `Cslib.GameTheory.Reputation.postMatchContPayoff`, `IsPostMatchOptimalPolicy`
 * `Cslib.GameTheory.Reputation.repGrimMDP`, `persGrimMDP`, `entryFeeMDP`,
   `excludePostInitialMDP`, `pydDynamicMDP`
 * `Cslib.GameTheory.Reputation.stationaryNewcomerShare`, `pydSocialWelfare`,
@@ -98,18 +111,27 @@ Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSami2007, pp. 680–683,
 
 ## Main results
 
-* `Cslib.GameTheory.Reputation.isSPNE_grimK_iff`: finite `k`-period punishment SPNE threshold
-  `1 + δ ^ (k + 1) ≤ 2 * δ`.
-* `Cslib.GameTheory.Reputation.isOptimalPolicy_repGrim_iff` and
-  `isOptimalPolicy_persGrim_iff`: random-matching Reputational-Grim (`1 / 2 ≤ δ`) and
-  Personalized-Grim (`N / (N + 1) ≤ δ`) SPNE characterizations.
+* `Cslib.GameTheory.Reputation.isSPNE_grimK_iff`: finite `k`-period punishment two-player SPNE
+  threshold `1 + δ ^ (k + 1) ≤ 2 * δ`.
+* `Cslib.GameTheory.Reputation.isPostMatchOptimalPolicy_stationary_iff`: stationary one-shot
+  characterization of single-agent post-match optimality across all partner types (including
+  zero-probability off-path partners).
+* `Cslib.GameTheory.Reputation.isPostMatchOptimalPolicy_repGrim_iff`,
+  `isOptimalPolicy_repGrim_iff`, `isPostMatchOptimalPolicy_persGrim_iff`, and
+  `isOptimalPolicy_persGrim_iff`: single-agent stationary-MDP optimality characterizations for
+  Reputational-Grim (`1 / 2 ≤ δ`, including off-path bad partners) and `N`-partner
+  Personalized-Grim (`N / (N + 1) ≤ δ`).
 * `Cslib.GameTheory.Reputation.not_isOptimalPolicy_freeWhitewashGrim`,
-  `isOptimalPolicy_entryFee_iff`, `mdpContPayoff_excludePostInitial`, and
-  `isOptimalPolicy_excludePostInitial_iff`: free whitewashing breakdown, entry-fee SPNE threshold
-  `1 / 2 ≤ δ ∧ 1 / δ ≤ f`, and post-initial exclusion continuation payoff `if s then 1 else 0`
-  (`1` on compliant state `true`) with SPNE threshold `1 / 2 ≤ δ`.
-* `Cslib.GameTheory.Reputation.isOptimalPolicy_pydDynamic_iff`: Pay-Your-Dues SPNE threshold
-  `1 ≤ δ * (2 - q - 2 * ε + 2 * q * ε)` with turnover `q` and execution noise `ε`.
+  `isPostMatchOptimalPolicy_entryFee_iff`, `isOptimalPolicy_entryFee_iff`,
+  `mdpContPayoff_excludePostInitial`, `isPostMatchOptimalPolicy_excludePostInitial_iff`, and
+  `isOptimalPolicy_excludePostInitial_iff`: free whitewashing breakdown, single-agent entry-fee
+  threshold `1 / 2 ≤ δ ∧ 1 / δ ≤ f`, and post-initial exclusion continuation payoff
+  `if s then 1 else 0` (`1` on compliant state `true`) with single-agent optimality threshold
+  `1 / 2 ≤ δ` across both on-path and off-path partner types.
+* `Cslib.GameTheory.Reputation.isPostMatchOptimalPolicy_pydDynamic_iff` and
+  `isOptimalPolicy_pydDynamic_iff`: single-agent Pay-Your-Dues optimality threshold
+  `1 ≤ δ * (2 - q - 2 * ε + 2 * q * ε)` across all `ReputationStanding` partner types with
+  turnover `q` and execution noise `ε`.
 * `Cslib.GameTheory.Reputation.pydDynamicMDP_nextNewcomerProb`,
   `stationaryNewcomerShare_bounds_and_eq`, `eq_stationaryNewcomerShare_of_balance`:
   exact stationary newcomer-share fixed point of `pydDynamicMDP`'s transition dynamics.
@@ -288,141 +310,289 @@ theorem not_isSPNE_grimK_one {δ : ℝ} :
   simp only [Nat.reduceAdd] at h
   nlinarith [h, sq_pos_of_pos (sub_pos.mpr hδ₁)]
 
+/-! ### Post-match optimality across all realized partner types -/
+
+/-- Realized post-match continuation payoff in a stationary MDP after finite history `h`, current
+state `s`, and observed partner type `p`, under deterministic history-dependent policy `π`. Unlike
+`StationaryMDP.mdpContPayoff` (which averages over `M.partnerDist` before the match), this
+evaluates the realized `(s, p)` encounter directly, including zero-probability off-path partner
+types `M.partnerDist p = 0`. -/
+@[expose] noncomputable def postMatchContPayoff {S P A : Type*} [Fintype S] [Fintype P]
+    (M : StationaryMDP S P A) (γ : ℝ) (π : MDPPolicy S P A)
+    (h : List (S × P)) (s : S) (p : P) : ℝ :=
+  M.bellmanVal γ s p (π h s p) (M.mdpContPayoff γ π (h ++ [(s, p)]))
+
+/-- **Post-match optimality** for a single-agent stationary repeated-game MDP: no deterministic
+history-dependent policy `π'` strictly improves `postMatchContPayoff` at any finite history `h`,
+state `s`, and realized partner type `p`, including zero-probability off-path partner types
+`M.partnerDist p = 0`. This characterizes single-agent post-match best response against an
+exogenous i.i.d. mean-field partner distribution rather than a full multi-agent population SPNE. -/
+@[expose] def IsPostMatchOptimalPolicy {S P A : Type*} [Fintype S] [Fintype P]
+    (M : StationaryMDP S P A) (γ : ℝ) (π : MDPPolicy S P A) : Prop :=
+  ∀ (h : List (S × P)) (s : S) (p : P) (π' : MDPPolicy S P A),
+    postMatchContPayoff M γ π' h s p ≤ postMatchContPayoff M γ π h s p
+
+/-- Post-match optimality across all partner types implies pre-match `StationaryMDP.IsOptimalPolicy`
+(averaging over `M.partnerDist`). -/
+theorem IsPostMatchOptimalPolicy.isOptimalPolicy {S P A : Type*} [Fintype S] [Fintype P]
+    {M : StationaryMDP S P A} {γ : ℝ} (hγ₀ : 0 ≤ γ) (hγ₁ : γ < 1) {π : MDPPolicy S P A}
+    (hpost : IsPostMatchOptimalPolicy M γ π) : M.IsOptimalPolicy γ π := by
+  intro h s π'
+  rw [M.mdpContPayoff_bellman hγ₀ hγ₁ π' h s, M.mdpContPayoff_bellman hγ₀ hγ₁ π h s]
+  exact sum_le_sum fun p _ =>
+    mul_le_mul_of_nonneg_left (hpost h s p π') (M.isMixedStrategy_partnerDist.nonneg p)
+
+/-- Stationary one-shot characterization of `IsPostMatchOptimalPolicy`: when `V` satisfies the
+stationary Bellman equation for `act`, `stationaryPolicy act` is post-match optimal across all
+histories, states, and partner types (without requiring `0 < M.partnerDist p`) if and only if no
+stage action `a` improves `M.bellmanVal γ s p · V` at any `(s, p)`. -/
+theorem isPostMatchOptimalPolicy_stationary_iff {S P A : Type*} [Fintype S] [Fintype P]
+    {M : StationaryMDP S P A} {γ : ℝ} (hγ₀ : 0 ≤ γ) (hγ₁ : γ < 1)
+    {act : S → P → A} {V : S → ℝ}
+    (hV : ∀ s : S, V s = ∑ p : P, M.partnerDist p *
+      ((1 - γ) * M.stagePayoff s p (act s p) +
+        γ * ∑ s' : S, M.nextDist s p (act s p) s' * V s')) :
+    IsPostMatchOptimalPolicy M γ (stationaryPolicy act) ↔
+      ∀ (s : S) (p : P) (a : A),
+        M.bellmanVal γ s p a V ≤ M.bellmanVal γ s p (act s p) V := by
+  have hval (h : List (S × P)) : M.mdpContPayoff γ (stationaryPolicy act) h = V :=
+    funext fun s' => M.mdpContPayoff_stationary_eq hγ₀ hγ₁ hV h s'
+  constructor
+  · intro hpost s p a
+    classical
+    let π' : MDPPolicy S P A := fun h' s' p' =>
+      if h' = [] ∧ s' = s ∧ p' = p then a else act s' p'
+    have hexp (t : ℕ) : ∀ (h' : List (S × P)) (s' : S), h' ≠ [] →
+        M.expectedStagePayoff π' t h' s' =
+          M.expectedStagePayoff (stationaryPolicy act) t h' s' := by
+      induction t with
+      | zero =>
+        intro h' s' hne
+        simp [StationaryMDP.expectedStagePayoff, π', hne]
+      | succ t ih =>
+        intro h' s' hne
+        simp only [StationaryMDP.expectedStagePayoff, π', hne, false_and, ↓reduceIte,
+          stationaryPolicy_apply]
+        refine sum_congr rfl fun p' _ => congrArg _ <| sum_congr rfl fun s'' _ =>
+          congrArg _ (ih _ s'' (by simp))
+    have htail : M.mdpContPayoff γ π' [(s, p)] = V := by
+      rw [← hval [(s, p)]]
+      funext s'
+      exact congrArg (discountedPayoff γ) (funext fun t => hexp t [(s, p)] s' (by simp))
+    have hdev := hpost [] s p π'
+    simpa only [postMatchContPayoff, List.nil_append, π', true_and, ↓reduceIte,
+      stationaryPolicy_apply, htail, hval] using hdev
+  · intro hbell
+    have hopt : M.IsOptimalPolicy γ (stationaryPolicy act) :=
+      (M.isOptimalPolicy_stationary_iff hγ₀ hγ₁ hV).2 fun s p a _ => hbell s p a
+    intro h s p π'
+    simp only [postMatchContPayoff, stationaryPolicy_apply, hval]
+    exact (M.bellmanVal_mono hγ₀ s p (π' h s p) fun s' => by
+      simpa only [hval] using hopt (h ++ [(s, p)]) s' π').trans (hbell s p (π' h s p))
+
 /-! ### Random-matching population games: Reputational-Grim and Personalized-Grim -/
 
-/-- Random-matching population environment for **Reputational-Grim**
-([FriedmanResnickSami2007, §27.2, p. 681]): `s : Bool` records whether the player's public
-reputation is good (`true`) or bad (`false`); partners (all good on the equilibrium path) play `C`
-against good reputations and `D` against bad ones. -/
-@[expose] def repGrimMDP : StationaryMDP Bool Unit PDAction where
-  partnerDist _ := 1
-  isMixedStrategy_partnerDist := isMixedStrategy_iff.mpr ⟨fun _ => zero_le_one, by simp⟩
-  stagePayoff s _ a := pdPayoff a (if s then .cooperate else .defect)
+/-- Single-agent random-matching MDP for **Reputational-Grim** ([FriedmanResnickSami2007, §27.2,
+p. 681]): `s : Bool` is the player's public standing (`true` = good, `false` = bad) and `p : Bool`
+is the matched partner's public standing (`true` = good with on-path probability `1`, `false` =
+off-path bad with probability `0`). A partner cooperates iff `s && p`; transitions enforce
+standing-preserving punishment (`s && (!p || decide (a = .cooperate))`), so defecting against a
+bad partner preserves good standing. -/
+@[expose] def repGrimMDP : StationaryMDP Bool Bool PDAction where
+  partnerDist
+    | true => 1
+    | false => 0
+  isMixedStrategy_partnerDist :=
+    isMixedStrategy_iff.mpr ⟨fun p => by cases p <;> norm_num, by simp⟩
+  stagePayoff s p a := pdPayoff a (if s && p then .cooperate else .defect)
   payoffBound := 2
   abs_stagePayoff_le _ _ _ := abs_pdPayoff_le_two _ _
-  nextDist s _ a s' := if s' = (s && decide (a = .cooperate)) then 1 else 0
-  isMixedStrategy_nextDist s _ a := by
-    simpa only [← Pi.single_apply] using isMixedStrategy_single (s && decide (a = .cooperate))
-
-/-- Reputational-Grim stationary rule: cooperate while in good standing (`true`), defect when bad
-(`false`) [FriedmanResnickSami2007, §27.2, p. 681]. -/
-@[expose] def repGrimAct : Bool → Unit → PDAction
-  | true, () => .cooperate
-  | false, () => .defect
-
-/-- **Reputational-Grim SPNE characterization** ([FriedmanResnickSami2007, §27.2, p. 681]):
-in the random-matching population game, Reputational-Grim is optimal over all history-dependent
-policies if and only if `1 / 2 ≤ δ`, independently of population size. -/
-theorem isOptimalPolicy_repGrim_iff {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) :
-    repGrimMDP.IsOptimalPolicy δ (stationaryPolicy repGrimAct) ↔ 1 / 2 ≤ δ := by
-  let V : Bool → ℝ := fun s => if s then 1 else 0
-  have hV : ∀ s : Bool, V s = ∑ p : Unit, repGrimMDP.partnerDist p *
-      ((1 - δ) * repGrimMDP.stagePayoff s p (repGrimAct s p) +
-        δ * ∑ s' : Bool, repGrimMDP.nextDist s p (repGrimAct s p) s' * V s') := by
-    intro s; cases s <;> simp [V, repGrimMDP, repGrimAct, pdPayoff]
-  rw [repGrimMDP.isOptimalPolicy_stationary_iff hδ₀ hδ₁ hV]
-  refine ⟨fun h => ?_, fun hδ s p a _ => ?_⟩
-  · have hdev := h true () .defect (by simp [repGrimMDP])
-    simp only [repGrimMDP, repGrimAct, V, pdPayoff, Fintype.sum_bool] at hdev
-    norm_num at hdev
-    linarith
-  · cases s <;> cases a <;>
-      simp only [repGrimMDP, repGrimAct, V, pdPayoff, Fintype.sum_bool] <;>
-      norm_num <;> linarith
-
-/-- Pairwise random-matching environment for **Personalized-Grim** in a population of `N + 1`
-players (`N ≥ 1` potential partners, [FriedmanResnickSami2007, §27.2, p. 681; Exercise 27.5,
-p. 697]): in each round, the focal opponent `j` is matched with probability `1 / N` (`p = true`),
-while another cooperative opponent is matched with probability `(N - 1) / N` (`p = false`).
-State `s : Bool` records whether the private `j`-game is still cooperative (`true`) or in
-permanent punishment (`false`). -/
-@[expose] noncomputable def persGrimMDP {N : ℕ} (hN : 1 ≤ N) :
-    StationaryMDP Bool Bool PDAction where
-  partnerDist
-    | true => 1 / (N : ℝ)
-    | false => ((N : ℝ) - 1) / (N : ℝ)
-  isMixedStrategy_partnerDist := by
-    have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr hN
-    have hN1 : (1 : ℝ) ≤ N := Nat.one_le_cast.mpr hN
-    refine isMixedStrategy_iff.mpr ⟨fun p => ?_, ?_⟩
-    · cases p
-      · exact div_nonneg (by linarith) hNpos.le
-      · positivity
-    · rw [Fintype.sum_bool]
-      field_simp [hNpos.ne']
-      ring
-  stagePayoff s p a := if p then pdPayoff a (if s then .cooperate else .defect) else 1
-  payoffBound := 2
-  abs_stagePayoff_le s p a := by
-    cases p
-    · norm_num
-    · exact abs_pdPayoff_le_two _ _
-  nextDist s p a s' :=
-    if s' = (if p then s && decide (a = .cooperate) else s) then 1 else 0
+  nextDist s p a s' := if s' = (s && (!p || decide (a = .cooperate))) then 1 else 0
   isMixedStrategy_nextDist s p a := by
     simpa only [← Pi.single_apply] using
-      isMixedStrategy_single (if p then s && decide (a = .cooperate) else s)
+      isMixedStrategy_single (s && (!p || decide (a = .cooperate)))
 
-/-- Personalized-Grim stationary rule in the pairwise `j`-subgame: cooperate when meeting `j` in
-good standing (`s = true`), defect against `j` once broken (`s = false`). -/
-@[expose] def persGrimAct : Bool → Bool → PDAction
-  | true, _ => .cooperate
-  | false, _ => .defect
+/-- Reputational-Grim stationary rule: cooperate when both self and partner are in good standing
+(`true, true`), and defect otherwise [FriedmanResnickSami2007, §27.2, p. 681]. -/
+@[expose] def repGrimAct : Bool → Bool → PDAction
+  | true, true => .cooperate
+  | _, _ => .defect
 
-/-- **Exercise 27.5 (infinite-horizon random-matching SPNE)** ([FriedmanResnickSami2007, §27.2,
-p. 681; Exercise 27.5, p. 697]): in a population of `N + 1` players (`1 ≤ N`), Personalized-Grim
-is optimal over all history-dependent policies if and only if `(N : ℝ) / (N + 1) ≤ δ`. -/
-theorem isOptimalPolicy_persGrim_iff {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) {N : ℕ} (hN : 1 ≤ N) :
-    (persGrimMDP hN).IsOptimalPolicy δ (stationaryPolicy persGrimAct) ↔
+private theorem repGrim_bellman (δ : ℝ) (s : Bool) :
+    (if s then (1 : ℝ) else 0) = ∑ p : Bool, repGrimMDP.partnerDist p *
+      ((1 - δ) * repGrimMDP.stagePayoff s p (repGrimAct s p) +
+        δ * ∑ s' : Bool,
+          repGrimMDP.nextDist s p (repGrimAct s p) s' * (if s' then (1 : ℝ) else 0)) := by
+  cases s <;> simp [repGrimMDP, repGrimAct, pdPayoff]
+
+/-- **Single-agent post-match optimality characterization of Reputational-Grim**
+([FriedmanResnickSami2007, §27.2, p. 681]): against the exogenous on-path partner distribution
+extended with off-path bad partners (`p = false`) and standing-preserving punishment,
+Reputational-Grim is post-match optimal across all histories, states, and partner standings if and
+only if `1 / 2 ≤ δ`. -/
+theorem isPostMatchOptimalPolicy_repGrim_iff {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) :
+    IsPostMatchOptimalPolicy repGrimMDP δ (stationaryPolicy repGrimAct) ↔ 1 / 2 ≤ δ := by
+  rw [isPostMatchOptimalPolicy_stationary_iff hδ₀ hδ₁ (repGrim_bellman δ)]
+  refine ⟨fun h => ?_, fun hδ s p a => ?_⟩
+  · have hdev := h true true .defect
+    simp only [StationaryMDP.bellmanVal, repGrimMDP, repGrimAct, pdPayoff, Fintype.sum_bool] at hdev
+    norm_num at hdev
+    linarith
+  · cases s <;> cases p <;> cases a <;>
+      simp only [StationaryMDP.bellmanVal, repGrimMDP, repGrimAct, pdPayoff, Fintype.sum_bool] <;>
+      norm_num <;> linarith
+
+/-- **Single-agent stationary-MDP optimality characterization of Reputational-Grim**
+([FriedmanResnickSami2007, §27.2, p. 681]): against positive-probability on-path partners
+(`p = true`), Reputational-Grim is optimal over all deterministic history-dependent policies if and
+only if `1 / 2 ≤ δ` (strengthened to all partner standings including off-path bad partners by
+`isPostMatchOptimalPolicy_repGrim_iff`). -/
+theorem isOptimalPolicy_repGrim_iff {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) :
+    repGrimMDP.IsOptimalPolicy δ (stationaryPolicy repGrimAct) ↔ 1 / 2 ≤ δ := by
+  refine ⟨fun h => ?_, fun hδ =>
+    ((isPostMatchOptimalPolicy_repGrim_iff hδ₀ hδ₁).2 hδ).isOptimalPolicy hδ₀ hδ₁⟩
+  have hdev := (repGrimMDP.isOptimalPolicy_stationary_iff hδ₀ hδ₁ (repGrim_bellman δ)).1 h
+    true true .defect (by simp [repGrimMDP])
+  simp only [repGrimMDP, repGrimAct, pdPayoff, Fintype.sum_bool] at hdev
+  norm_num at hdev
+  linarith
+
+/-- Full `N`-partner random-matching MDP for **Personalized-Grim** against `N` partners (`1 ≤ N`,
+[FriedmanResnickSami2007, §27.2, p. 681; Exercise 27.5, p. 697]): state `s : Fin N → Bool` tracks
+the player's independent pairwise standing with every partner `j : Fin N` (`true` = cooperative,
+`false` = permanent punishment), and each round matches a partner `j : Fin N` uniformly with
+probability `1 / N`. Choosing action `a` against partner `j` yields `pdPayoff a (if s j then C else
+D)` and updates only coordinate `j` to `s j && decide (a = .cooperate)`. -/
+@[expose] noncomputable def persGrimMDP {N : ℕ} (hN : 1 ≤ N) :
+    StationaryMDP (Fin N → Bool) (Fin N) PDAction where
+  partnerDist _ := 1 / (N : ℝ)
+  isMixedStrategy_partnerDist := by
+    have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr hN
+    refine isMixedStrategy_iff.mpr ⟨fun _ => by positivity, ?_⟩
+    simp [hNpos.ne']
+  stagePayoff s j a := pdPayoff a (if s j then .cooperate else .defect)
+  payoffBound := 2
+  abs_stagePayoff_le _ _ _ := abs_pdPayoff_le_two _ _
+  nextDist s j a s' :=
+    if s' = Function.update s j (s j && decide (a = .cooperate)) then 1 else 0
+  isMixedStrategy_nextDist s j a := by
+    simpa only [← Pi.single_apply] using
+      isMixedStrategy_single (Function.update s j (s j && decide (a = .cooperate)))
+
+/-- Personalized-Grim stationary rule against `N` partners: cooperate with partner `j` while the
+pairwise `j`-standing is good (`s j = true`) and defect against partner `j` once broken
+(`s j = false`) [FriedmanResnickSami2007, §27.2, p. 681; Exercise 27.5, p. 697]. -/
+@[expose] def persGrimAct {N : ℕ} (s : Fin N → Bool) (j : Fin N) : PDAction :=
+  if s j then .cooperate else .defect
+
+private noncomputable def persGrimVal {N : ℕ} (s : Fin N → Bool) : ℝ :=
+  ((univ.filter fun j : Fin N => s j).card : ℝ) / (N : ℝ)
+
+private theorem persGrimVal_update_false {N : ℕ} {s : Fin N → Bool} {j : Fin N}
+    (hs : s j = true) :
+    persGrimVal (Function.update s j false) = persGrimVal s - 1 / (N : ℝ) := by
+  have hj : j ∈ univ.filter fun k : Fin N => s k := mem_filter.mpr ⟨mem_univ j, hs⟩
+  have hfilt : (univ.filter fun k : Fin N => Function.update s j false k) =
+      (univ.filter fun k : Fin N => s k).erase j := by
+    ext k
+    by_cases hk : k = j
+    · subst hk
+      simp
+    · simp [hk]
+  have hpos : 1 ≤ (univ.filter fun k : Fin N => s k).card := card_pos.mpr ⟨j, hj⟩
+  simp only [persGrimVal, hfilt, card_erase_of_mem hj, Nat.cast_sub hpos, Nat.cast_one, sub_div]
+
+private theorem persGrim_bellman {δ : ℝ} {N : ℕ} (hN : 1 ≤ N) (s : Fin N → Bool) :
+    persGrimVal s = ∑ j : Fin N, (persGrimMDP hN).partnerDist j *
+      ((1 - δ) * (persGrimMDP hN).stagePayoff s j (persGrimAct s j) +
+        δ * ∑ s' : Fin N → Bool,
+          (persGrimMDP hN).nextDist s j (persGrimAct s j) s' * persGrimVal s') := by
+  have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr hN
+  have hterm (j : Fin N) :
+      (1 - δ) * (persGrimMDP hN).stagePayoff s j (persGrimAct s j) +
+        δ * ∑ s' : Fin N → Bool,
+          (persGrimMDP hN).nextDist s j (persGrimAct s j) s' * persGrimVal s' =
+      (1 - δ) * (if s j then (1 : ℝ) else 0) + δ * persGrimVal s := by
+    have hupd : Function.update s j (s j && decide (persGrimAct s j = .cooperate)) = s := by
+      cases hs : s j <;> simp [persGrimAct, hs]
+    have hst : (persGrimMDP hN).stagePayoff s j (persGrimAct s j) =
+        if s j then (1 : ℝ) else 0 := by
+      cases hs : s j <;> simp [persGrimMDP, persGrimAct, hs, pdPayoff]
+    rw [hst]
+    simp [persGrimMDP, hupd]
+  simp_rw [hterm]
+  simp only [persGrimMDP, ← mul_sum, sum_add_distrib, ← mul_sum, sum_boole, sum_const,
+    card_fin, nsmul_eq_mul, persGrimVal]
+  field_simp [hNpos.ne']
+  ring
+
+/-- **Exercise 27.5 (single-agent post-match optimality against `N` Personalized-Grim partners)**
+([FriedmanResnickSami2007, §27.2, p. 681; Exercise 27.5, p. 697]): in the full `N`-partner state
+space `Fin N → Bool` (`1 ≤ N`), `stationaryPolicy persGrimAct` is post-match optimal over all
+deterministic history-dependent policies against `N` Personalized-Grim partners if and only if
+`(N : ℝ) / (N + 1) ≤ δ`. -/
+theorem isPostMatchOptimalPolicy_persGrim_iff {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1)
+    {N : ℕ} (hN : 1 ≤ N) :
+    IsPostMatchOptimalPolicy (persGrimMDP hN) δ (stationaryPolicy persGrimAct) ↔
       (N : ℝ) / ((N : ℝ) + 1) ≤ δ := by
   have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr hN
-  let V : Bool → ℝ := fun s => if s then 1 else ((N : ℝ) - 1) / (N : ℝ)
-  have hV : ∀ s : Bool, V s = ∑ p : Bool, (persGrimMDP hN).partnerDist p *
-      ((1 - δ) * (persGrimMDP hN).stagePayoff s p (persGrimAct s p) +
-        δ * ∑ s' : Bool, (persGrimMDP hN).nextDist s p (persGrimAct s p) s' * V s') := by
-    intro s
-    cases s <;> simp only [V, persGrimMDP, persGrimAct, pdPayoff, Fintype.sum_bool, ↓reduceIte,
-      Bool.false_eq_true, Bool.true_and, Bool.false_and, decide_true, decide_false, reduceCtorEq,
-      zero_mul, one_mul, add_zero, zero_add] <;>
-      field_simp [hNpos.ne'] <;> ring
-  rw [(persGrimMDP hN).isOptimalPolicy_stationary_iff hδ₀ hδ₁ hV]
-  refine ⟨fun h => ?_, fun hδ s p a _ => ?_⟩
-  · have hdev := h true true .defect (by simp [persGrimMDP, hNpos])
-    simp only [persGrimMDP, persGrimAct, V, pdPayoff, Fintype.sum_bool, ↓reduceIte,
-      Bool.false_eq_true, Bool.true_and, decide_true, decide_false, reduceCtorEq,
-      zero_mul, one_mul, add_zero, zero_add] at hdev
+  have hsum (x : Fin N → Bool) :
+      (∑ s' : Fin N → Bool, (if s' = x then (1 : ℝ) else 0) * persGrimVal s') = persGrimVal x := by
+    simp
+  rw [isPostMatchOptimalPolicy_stationary_iff hδ₀ hδ₁ (persGrim_bellman hN)]
+  refine ⟨fun h => ?_, fun hδ s j a => ?_⟩
+  · let allGood : Fin N → Bool := fun _ => true
+    let j0 : Fin N := ⟨0, hN⟩
+    have hdev := h allGood j0 .defect
+    have hupd : Function.update allGood j0 true = allGood := by simp [allGood]
+    simp only [StationaryMDP.bellmanVal, persGrimMDP, persGrimAct, allGood, pdPayoff, ↓reduceIte,
+      Bool.true_and, decide_true, decide_false, reduceCtorEq, hsum, hupd] at hdev
+    rw [persGrimVal_update_false (s := allGood) (j := j0) rfl] at hdev
     rw [div_le_iff₀ (by positivity)]
     have hmul := mul_le_mul_of_nonneg_right hdev hNpos.le
     field_simp [hNpos.ne'] at hmul
     nlinarith
-  · cases p with
+  · cases hs : s j with
     | false =>
-      cases s <;> cases a <;> simp [persGrimMDP, persGrimAct, V]
+      have hupd : Function.update s j false = s := by simp [hs]
+      cases a <;>
+        simp only [StationaryMDP.bellmanVal, persGrimMDP, persGrimAct, hs, pdPayoff, Bool.false_and,
+          Bool.false_eq_true, ↓reduceIte, hsum, hupd]
+      · linarith
+      · exact le_rfl
     | true =>
-      cases s with
-      | false =>
-        cases a with
-        | cooperate =>
-          simp only [persGrimMDP, persGrimAct, V, pdPayoff, Fintype.sum_bool, ↓reduceIte,
-            Bool.false_eq_true, Bool.false_and, one_mul]
-          linarith
-        | defect => exact le_rfl
-      | true =>
-        cases a with
-        | cooperate => exact le_rfl
-        | defect =>
-          simp only [persGrimMDP, persGrimAct, V, pdPayoff, Fintype.sum_bool, ↓reduceIte,
-            Bool.false_eq_true, Bool.true_and, decide_true, decide_false, reduceCtorEq,
-            zero_mul, one_mul, add_zero, zero_add]
-          rw [div_le_iff₀ (by positivity)] at hδ
-          rw [← sub_nonneg]
-          have hrew : (1 - δ) * 1 + δ * 1 - ((1 - δ) * 2 + δ * (((N : ℝ) - 1) / (N : ℝ))) =
-              (δ * ((N : ℝ) + 1) - (N : ℝ)) / (N : ℝ) := by
-            field_simp [hNpos.ne']; ring
-          rw [hrew]
-          exact div_nonneg (by linarith) hNpos.le
+      have hupd : Function.update s j true = s := by simp [hs]
+      cases a with
+      | cooperate => simp [persGrimAct, hs]
+      | defect =>
+        simp only [StationaryMDP.bellmanVal, persGrimMDP, persGrimAct, hs, pdPayoff, Bool.true_and,
+          ↓reduceIte, decide_true, decide_false, reduceCtorEq, hsum, hupd,
+          persGrimVal_update_false hs]
+        rw [div_le_iff₀ (by positivity)] at hδ
+        have hrew : (1 - δ) * 1 + δ * persGrimVal s -
+            ((1 - δ) * 2 + δ * (persGrimVal s - 1 / (N : ℝ))) =
+            (δ * ((N : ℝ) + 1) - (N : ℝ)) / (N : ℝ) := by
+          field_simp [hNpos.ne']
+          ring
+        linarith [div_nonneg (show 0 ≤ δ * ((N : ℝ) + 1) - (N : ℝ) by linarith) hNpos.le]
 
-/-! ### Infinite-horizon whitewashing repeated games: Entry Fees & Static Flaw (§27.3–27.3.1) -/
+/-- **Exercise 27.5 (single-agent stationary-MDP optimality against `N` Personalized-Grim
+partners)** ([FriedmanResnickSami2007, §27.2, p. 681; Exercise 27.5, p. 697]): in the full
+`N`-partner state space `Fin N → Bool` (`1 ≤ N`, where every partner `j : Fin N` has positive
+matching probability `1 / N`), `stationaryPolicy persGrimAct` is optimal over all deterministic
+history-dependent policies if and only if `(N : ℝ) / (N + 1) ≤ δ`. -/
+theorem isOptimalPolicy_persGrim_iff {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) {N : ℕ} (hN : 1 ≤ N) :
+    (persGrimMDP hN).IsOptimalPolicy δ (stationaryPolicy persGrimAct) ↔
+      (N : ℝ) / ((N : ℝ) + 1) ≤ δ := by
+  have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr hN
+  refine ⟨fun h => ?_, fun hδ =>
+    ((isPostMatchOptimalPolicy_persGrim_iff hδ₀ hδ₁ hN).2 hδ).isOptimalPolicy hδ₀ hδ₁⟩
+  have hosd := ((persGrimMDP hN).isOptimalPolicy_stationary_iff hδ₀ hδ₁ (persGrim_bellman hN)).1 h
+  exact (isPostMatchOptimalPolicy_persGrim_iff hδ₀ hδ₁ hN).1
+    ((isPostMatchOptimalPolicy_stationary_iff hδ₀ hδ₁ (persGrim_bellman hN)).2
+      fun s j a => hosd s j a (by simp [persGrimMDP, hNpos]))
+
+/-! ### Infinite-horizon whitewashing repeated games: Entry Fees & Static Flaw (§27.3-27.3.1) -/
 
 /-- State of a player in the entry-fee Reputational-Grim game [FriedmanResnickSami2007, §27.3,
 p. 682]: `entering` (paying upfront registration fee `f` this period, treated as good), `good`
@@ -448,180 +618,218 @@ structure WhitewashAction where
   whitewash : Bool
   deriving DecidableEq, Repr
 
-/-- Whitewashing repeated game with registration fee `f` under Reputational-Grim
-([FriedmanResnickSami2007, §27.3, p. 682]): an `entering` player pays `f` and faces `C`, a `good`
-player pays `0` and faces `C`, a `bad` player faces `D`, and setting `whitewash = true` transitions
-to `entering` next period. -/
-@[expose] def entryFeeMDP (f : ℝ) : StationaryMDP EntryStanding Unit WhitewashAction where
-  partnerDist _ := 1
-  isMixedStrategy_partnerDist := isMixedStrategy_iff.mpr ⟨fun _ => zero_le_one, by simp⟩
-  stagePayoff s _ a :=
+/-- Single-agent whitewashing MDP with registration fee `f` under Reputational-Grim
+([FriedmanResnickSami2007, §27.3, p. 682]): `p : Bool` records the partner's public standing
+(`true` = good on-path with probability `1`, `false` = off-path bad with probability `0`). An
+`entering` player pays `f`, `entering`/`good` players face `C` from good partners and `D` from bad
+partners, `bad` players face `D`, whitewashing transitions to `entering`, and defecting against a
+bad partner preserves good standing. -/
+@[expose] def entryFeeMDP (f : ℝ) : StationaryMDP EntryStanding Bool WhitewashAction where
+  partnerDist
+    | true => 1
+    | false => 0
+  isMixedStrategy_partnerDist :=
+    isMixedStrategy_iff.mpr ⟨fun p => by cases p <;> norm_num, by simp⟩
+  stagePayoff s p a :=
     match s with
-    | .entering => pdPayoff a.act .cooperate - f
-    | .good => pdPayoff a.act .cooperate
+    | .entering => pdPayoff a.act (if p then .cooperate else .defect) - f
+    | .good => pdPayoff a.act (if p then .cooperate else .defect)
     | .bad => pdPayoff a.act .defect
   payoffBound := 2 + |f|
-  abs_stagePayoff_le s _ a := by
+  abs_stagePayoff_le s p a := by
     cases s
-    · calc |pdPayoff a.act .cooperate - f| ≤ |pdPayoff a.act .cooperate| + |f| := abs_sub _ _
+    · calc |pdPayoff a.act (if p then .cooperate else .defect) - f|
+          ≤ |pdPayoff a.act (if p then .cooperate else .defect)| + |f| := abs_sub _ _
         _ ≤ 2 + |f| := add_le_add (abs_pdPayoff_le_two _ _) le_rfl
-    · linarith [abs_pdPayoff_le_two a.act .cooperate, abs_nonneg f]
+    · linarith [abs_pdPayoff_le_two a.act (if p then .cooperate else .defect), abs_nonneg f]
     · linarith [abs_pdPayoff_le_two a.act .defect, abs_nonneg f]
-  nextDist s _ a s' :=
+  nextDist s p a s' :=
     let next : EntryStanding :=
       if a.whitewash then .entering
-      else if s ≠ .bad ∧ a.act = .cooperate then .good
+      else if s ≠ .bad ∧ (!p ∨ a.act = .cooperate) then .good
       else .bad
     if s' = next then 1 else 0
-  isMixedStrategy_nextDist s _ a := by
+  isMixedStrategy_nextDist s p a := by
     simpa only [← Pi.single_apply] using isMixedStrategy_single
       (if a.whitewash then EntryStanding.entering
-        else if s ≠ .bad ∧ a.act = .cooperate then .good else .bad)
+        else if s ≠ .bad ∧ (!p ∨ a.act = .cooperate) then .good else .bad)
 
 /-- Reputational-Grim policy with optimal bad-standing whitewashing choice under registration fee
-`f` and discount factor `δ`: cooperate without whitewashing at `entering` and `good`; at `bad`,
-defect and whitewash iff re-entry value `1 - (1 - δ) * f` is positive. -/
-@[expose] noncomputable def entryFeeAct (δ f : ℝ) : EntryStanding → Unit → WhitewashAction
-  | .entering, () => ⟨.cooperate, false⟩
-  | .good, () => ⟨.cooperate, false⟩
-  | .bad, () => ⟨.defect, decide (0 < 1 - (1 - δ) * f)⟩
+`f` and discount factor `δ`: cooperate without whitewashing against good partners at `entering` and
+`good`, defect without whitewashing against off-path bad partners, and at `bad` defect and
+whitewash iff re-entry value `1 - (1 - δ) * f` is positive. -/
+@[expose] noncomputable def entryFeeAct (δ f : ℝ) : EntryStanding → Bool → WhitewashAction
+  | .entering, true => ⟨.cooperate, false⟩
+  | .entering, false => ⟨.defect, false⟩
+  | .good, true => ⟨.cooperate, false⟩
+  | .good, false => ⟨.defect, false⟩
+  | .bad, _ => ⟨.defect, decide (0 < 1 - (1 - δ) * f)⟩
+
+private noncomputable def entryFeeVal (δ f : ℝ) : EntryStanding → ℝ
+  | .entering => 1 - (1 - δ) * f
+  | .good => 1
+  | .bad => δ * max 0 (1 - (1 - δ) * f)
+
+private theorem entryFee_bellman (δ f : ℝ) (s : EntryStanding) :
+    entryFeeVal δ f s = ∑ p : Bool, (entryFeeMDP f).partnerDist p *
+      ((1 - δ) * (entryFeeMDP f).stagePayoff s p (entryFeeAct δ f s p) +
+        δ * ∑ s' : EntryStanding,
+          (entryFeeMDP f).nextDist s p (entryFeeAct δ f s p) s' * entryFeeVal δ f s') := by
+  have hsum : ∀ x : EntryStanding,
+      (∑ s' : EntryStanding, (if s' = x then (1 : ℝ) else 0) * entryFeeVal δ f s') =
+        entryFeeVal δ f x := fun x => by simp
+  cases s with
+  | entering | good =>
+    simp only [entryFeeMDP, entryFeeAct, hsum, Fintype.sum_bool, one_mul, zero_mul,
+      add_zero, pdPayoff, ↓reduceIte, Bool.false_eq_true, ne_eq, reduceCtorEq, not_false_eq_true,
+      or_true, and_self]
+    simp only [entryFeeVal]
+    ring
+  | bad =>
+    simp only [entryFeeMDP, entryFeeAct, hsum, Fintype.sum_bool, one_mul, zero_mul,
+      add_zero, pdPayoff, mul_zero, zero_add]
+    by_cases hpos : 0 < 1 - (1 - δ) * f
+    · simp [hpos, entryFeeVal, max_eq_right hpos.le]
+    · simp [hpos, entryFeeVal, max_eq_left (not_lt.mp hpos)]
 
 /-- **Whitewashing breaks Reputational-Grim without fees** ([FriedmanResnickSami2007, §27.3,
 p. 682]): when `f = 0`, Reputational-Grim fails optimality for every `0 ≤ δ < 1`. -/
 theorem not_isOptimalPolicy_freeWhitewashGrim {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) :
     ¬ (entryFeeMDP 0).IsOptimalPolicy δ (stationaryPolicy (entryFeeAct δ 0)) := by
-  let V : EntryStanding → ℝ := fun
-    | .entering => 1
-    | .good => 1
-    | .bad => δ
-  have hV : ∀ s : EntryStanding, V s = ∑ p : Unit, (entryFeeMDP 0).partnerDist p *
-      ((1 - δ) * (entryFeeMDP 0).stagePayoff s p (entryFeeAct δ 0 s p) +
-        δ * ∑ s' : EntryStanding,
-          (entryFeeMDP 0).nextDist s p (entryFeeAct δ 0 s p) s' * V s') := by
-    intro s
-    have hsum : ∀ x : EntryStanding,
-        (∑ s' : EntryStanding, (if s' = x then (1 : ℝ) else 0) * V s') = V x := fun x => by
-      simp
-    cases s with
-    | entering =>
-      simp only [entryFeeMDP, entryFeeAct, hsum, Fintype.sum_unique, one_mul, pdPayoff, sub_zero,
-        Bool.false_eq_true, ↓reduceIte, ne_eq, reduceCtorEq, not_false_eq_true, and_self, V]
-      ring
-    | good =>
-      simp only [entryFeeMDP, entryFeeAct, hsum, Fintype.sum_unique, one_mul, pdPayoff,
-        Bool.false_eq_true, ↓reduceIte, ne_eq, reduceCtorEq, not_false_eq_true, and_self, V]
-      ring
-    | bad =>
-      simp only [entryFeeMDP, entryFeeAct, hsum, Fintype.sum_unique, one_mul, pdPayoff, mul_zero,
-        sub_zero, zero_lt_one, decide_true, ↓reduceIte, V]
-      ring
-  rw [(entryFeeMDP 0).isOptimalPolicy_stationary_iff hδ₀ hδ₁ hV]
+  rw [(entryFeeMDP 0).isOptimalPolicy_stationary_iff hδ₀ hδ₁ (entryFee_bellman δ 0)]
   intro h
-  have hdev := h .good () ⟨.defect, true⟩ (by simp [entryFeeMDP])
+  have hdev := h .good true ⟨.defect, true⟩ (by simp [entryFeeMDP])
   have hsum : ∀ x : EntryStanding,
-      (∑ s' : EntryStanding, (if s' = x then (1 : ℝ) else 0) * V s') = V x := fun x => by simp
-  simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, ↓reduceIte, Bool.false_eq_true, ne_eq,
-    reduceCtorEq, not_false_eq_true, and_self, V] at hdev
+      (∑ s' : EntryStanding, (if s' = x then (1 : ℝ) else 0) * entryFeeVal δ 0 s') =
+        entryFeeVal δ 0 x := fun x => by simp
+  simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, ↓reduceIte, Bool.false_eq_true,
+    ne_eq, reduceCtorEq, not_false_eq_true, or_true, and_self] at hdev
+  simp only [entryFeeVal, mul_zero, sub_zero] at hdev
   linarith
 
-/-- **Entry-fee whitewashing SPNE characterization** ([FriedmanResnickSami2007, §27.3, p. 682];
-[FriedmanResnick2001]): for `0 < δ < 1`, Reputational-Grim with registration fee `f` is optimal
-over all history-dependent whitewashing policies if and only if `1 / 2 ≤ δ ∧ 1 / δ ≤ f`. -/
-theorem isOptimalPolicy_entryFee_iff {δ f : ℝ} (hδ₀ : 0 < δ) (hδ₁ : δ < 1) :
-    (entryFeeMDP f).IsOptimalPolicy δ (stationaryPolicy (entryFeeAct δ f)) ↔
+/-- **Single-agent post-match optimality characterization of entry-fee Reputational-Grim**
+([FriedmanResnickSami2007, §27.3, p. 682]; [FriedmanResnick2001]): for `0 < δ < 1`, against the
+on-path good-partner distribution extended with off-path bad partners and standing-preserving
+punishment, `stationaryPolicy (entryFeeAct δ f)` is post-match optimal across all histories,
+states, and partner standings if and only if `1 / 2 ≤ δ ∧ 1 / δ ≤ f`. -/
+theorem isPostMatchOptimalPolicy_entryFee_iff {δ f : ℝ} (hδ₀ : 0 < δ) (hδ₁ : δ < 1) :
+    IsPostMatchOptimalPolicy (entryFeeMDP f) δ (stationaryPolicy (entryFeeAct δ f)) ↔
       1 / 2 ≤ δ ∧ 1 / δ ≤ f := by
-  let vEnt : ℝ := 1 - (1 - δ) * f
-  let V : EntryStanding → ℝ := fun
-    | .entering => vEnt
-    | .good => 1
-    | .bad => δ * max 0 vEnt
   have hsum : ∀ x : EntryStanding,
-      (∑ s' : EntryStanding, (if s' = x then (1 : ℝ) else 0) * V s') = V x := fun x => by simp
-  have hV : ∀ s : EntryStanding, V s = ∑ p : Unit, (entryFeeMDP f).partnerDist p *
-      ((1 - δ) * (entryFeeMDP f).stagePayoff s p (entryFeeAct δ f s p) +
-        δ * ∑ s' : EntryStanding,
-          (entryFeeMDP f).nextDist s p (entryFeeAct δ f s p) s' * V s') := by
-    intro s
-    cases s with
-    | entering | good =>
-      simp only [entryFeeMDP, entryFeeAct, hsum, Fintype.sum_unique, one_mul, pdPayoff,
-        Bool.false_eq_true, ↓reduceIte, ne_eq, reduceCtorEq, not_false_eq_true, and_self, V, vEnt]
-      ring
-    | bad =>
-      simp only [entryFeeMDP, entryFeeAct, hsum, Fintype.sum_unique, one_mul, pdPayoff, mul_zero,
-        zero_add, V]
-      by_cases hpos : 0 < vEnt
-      · simp only [vEnt] at hpos
-        simp [hpos, vEnt, max_eq_right hpos.le]
-      · simp only [vEnt] at hpos
-        simp [hpos, vEnt, max_eq_left (not_lt.mp hpos)]
-  rw [(entryFeeMDP f).isOptimalPolicy_stationary_iff hδ₀.le hδ₁ hV]
-  refine ⟨fun h => ⟨?_, ?_⟩, fun ⟨hδ, hf⟩ s _ ⟨act, w⟩ _ => ?_⟩
-  · have hnoWW := h .good () ⟨.defect, false⟩ (by simp [entryFeeMDP])
-    simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, ↓reduceIte, Bool.false_eq_true, ne_eq,
-      reduceCtorEq, not_false_eq_true, and_self, and_false, V, vEnt] at hnoWW
+      (∑ s' : EntryStanding, (if s' = x then (1 : ℝ) else 0) * entryFeeVal δ f s') =
+        entryFeeVal δ f x := fun x => by simp
+  rw [isPostMatchOptimalPolicy_stationary_iff hδ₀.le hδ₁ (entryFee_bellman δ f)]
+  refine ⟨fun h => ⟨?_, ?_⟩, fun ⟨hδ, hf⟩ s p ⟨act, w⟩ => ?_⟩
+  · have hnoWW := h .good true ⟨.defect, false⟩
+    simp only [StationaryMDP.bellmanVal, entryFeeMDP, entryFeeAct, hsum, pdPayoff,
+      ↓reduceIte, Bool.false_eq_true, ne_eq, reduceCtorEq, not_false_eq_true, Bool.not_true,
+      false_or, or_true, and_self, and_false] at hnoWW
+    simp only [entryFeeVal] at hnoWW
     have h0 : 0 ≤ max 0 (1 - (1 - δ) * f) := le_max_left _ _
     linarith [mul_nonneg hδ₀.le (mul_nonneg hδ₀.le h0)]
-  · have hWW := h .good () ⟨.defect, true⟩ (by simp [entryFeeMDP])
-    simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, ↓reduceIte, Bool.false_eq_true, ne_eq,
-      reduceCtorEq, not_false_eq_true, and_self, V, vEnt] at hWW
+  · have hWW := h .good true ⟨.defect, true⟩
+    simp only [StationaryMDP.bellmanVal, entryFeeMDP, entryFeeAct, hsum, pdPayoff,
+      ↓reduceIte, Bool.false_eq_true, ne_eq, reduceCtorEq, not_false_eq_true, or_true,
+      and_self] at hWW
+    simp only [entryFeeVal] at hWW
     rw [div_le_iff₀ hδ₀]
     nlinarith
   · have hδf : 1 ≤ f * δ := (div_le_iff₀ hδ₀).mp hf
-    have hnoWW_bound : (1 - δ) * 2 + δ * (δ * max 0 vEnt) ≤ (1 - δ) * 1 + δ * 1 := by
-      rcases le_total 0 vEnt with h0 | h0
+    have hf_pos : 0 < f := by nlinarith
+    have hvEnt_le : 1 - (1 - δ) * f ≤ 1 := by nlinarith
+    have hnoWW_bound : (1 - δ) * 2 + δ * (δ * max 0 (1 - (1 - δ) * f)) ≤ (1 - δ) * 1 + δ * 1 := by
+      rcases le_total 0 (1 - (1 - δ) * f) with h0 | h0
       · rw [max_eq_right h0]
-        have hvEnt_bound : δ * vEnt ≤ 2 * δ - 1 := by
-          simp only [vEnt]
-          nlinarith
+        have hvEnt_bound : δ * (1 - (1 - δ) * f) ≤ 2 * δ - 1 := by nlinarith
         nlinarith
       · rw [max_eq_left h0]
         linarith
     cases s with
     | entering | good =>
-      cases act <;> cases w <;>
-        simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, ↓reduceIte, Bool.false_eq_true,
-          ne_eq, reduceCtorEq, not_false_eq_true, and_self, and_false, V, vEnt] <;>
+      cases p <;> cases act <;> cases w <;>
+        simp only [StationaryMDP.bellmanVal, entryFeeMDP, entryFeeAct, hsum, pdPayoff,
+          ↓reduceIte, Bool.false_eq_true, Bool.not_true, Bool.not_false, ne_eq, reduceCtorEq,
+          not_false_eq_true, true_or, false_or, or_true, and_self, and_false] <;>
+        simp only [entryFeeVal] <;>
         nlinarith [hnoWW_bound]
     | bad =>
       by_cases hpos : 0 < 1 - (1 - δ) * f
       · have hmul : δ * (δ * (1 - (1 - δ) * f)) ≤ δ * (1 - (1 - δ) * f) :=
           mul_le_mul_of_nonneg_left (mul_le_of_le_one_left hpos.le hδ₁.le) hδ₀.le
-        cases act <;> cases w <;>
-          simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, hpos, decide_true, ↓reduceIte,
-            Bool.false_eq_true, ne_eq, reduceCtorEq, not_true_eq_false, false_and, and_false] <;>
-          simp only [V, vEnt, max_eq_right hpos.le] <;>
+        cases p <;> cases act <;> cases w <;>
+          simp only [StationaryMDP.bellmanVal, entryFeeMDP, entryFeeAct, hsum, pdPayoff,
+            hpos, decide_true, ↓reduceIte, Bool.false_eq_true, ne_eq, reduceCtorEq,
+            not_true_eq_false, false_and] <;>
+          simp only [entryFeeVal, max_eq_right hpos.le] <;>
           linarith
-      · cases act <;> cases w <;>
-          simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, hpos, decide_false, ↓reduceIte,
-            Bool.false_eq_true, ne_eq, reduceCtorEq, not_true_eq_false, false_and, and_false] <;>
-          simp only [V, vEnt, max_eq_left (not_lt.mp hpos)] <;>
+      · cases p <;> cases act <;> cases w <;>
+          simp only [StationaryMDP.bellmanVal, entryFeeMDP, entryFeeAct, hsum, pdPayoff,
+            hpos, decide_false, ↓reduceIte, Bool.false_eq_true, ne_eq, reduceCtorEq,
+            not_true_eq_false, false_and] <;>
+          simp only [entryFeeVal, max_eq_left (not_lt.mp hpos)] <;>
           nlinarith [not_lt.mp hpos]
+
+/-- **Single-agent stationary-MDP optimality characterization of entry-fee Reputational-Grim**
+([FriedmanResnickSami2007, §27.3, p. 682]; [FriedmanResnick2001]): for `0 < δ < 1`, against
+positive-probability on-path good partners, Reputational-Grim with registration fee `f` is optimal
+over all deterministic history-dependent whitewashing policies if and only if
+`1 / 2 ≤ δ ∧ 1 / δ ≤ f` (strengthened to all partner standings including off-path bad partners by
+`isPostMatchOptimalPolicy_entryFee_iff`). -/
+theorem isOptimalPolicy_entryFee_iff {δ f : ℝ} (hδ₀ : 0 < δ) (hδ₁ : δ < 1) :
+    (entryFeeMDP f).IsOptimalPolicy δ (stationaryPolicy (entryFeeAct δ f)) ↔
+      1 / 2 ≤ δ ∧ 1 / δ ≤ f := by
+  refine ⟨fun h => ?_, fun hcond =>
+    ((isPostMatchOptimalPolicy_entryFee_iff hδ₀ hδ₁).2 hcond).isOptimalPolicy hδ₀.le hδ₁⟩
+  have hosd :=
+    ((entryFeeMDP f).isOptimalPolicy_stationary_iff hδ₀.le hδ₁ (entryFee_bellman δ f)).1 h
+  have hsum : ∀ x : EntryStanding,
+      (∑ s' : EntryStanding, (if s' = x then (1 : ℝ) else 0) * entryFeeVal δ f s') =
+        entryFeeVal δ f x := fun x => by simp
+  refine ⟨?_, ?_⟩
+  · have hnoWW := hosd .good true ⟨.defect, false⟩ (by simp [entryFeeMDP])
+    simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, ↓reduceIte, Bool.false_eq_true,
+      ne_eq, reduceCtorEq, not_false_eq_true, Bool.not_true, false_or, or_true, and_self,
+      and_false] at hnoWW
+    simp only [entryFeeVal] at hnoWW
+    have h0 : 0 ≤ max 0 (1 - (1 - δ) * f) := le_max_left _ _
+    linarith [mul_nonneg hδ₀.le (mul_nonneg hδ₀.le h0)]
+  · have hWW := hosd .good true ⟨.defect, true⟩ (by simp [entryFeeMDP])
+    simp only [entryFeeMDP, entryFeeAct, hsum, pdPayoff, ↓reduceIte, Bool.false_eq_true,
+      ne_eq, reduceCtorEq, not_false_eq_true, or_true, and_self] at hWW
+    simp only [entryFeeVal] at hWW
+    rw [div_le_iff₀ hδ₀]
+    nlinarith
 
 /-- Static-model flaw of §27.3.1 ([FriedmanResnickSami2007, §27.3.1, p. 683]): without exogenous
 arrivals, any newcomer after period `0` is provably a whitewasher, so permanently defecting
 against post-period-`0` arrivals (`s = false`) while cooperating among original compliant players
-(`s = true`) deters both defection and whitewashing with zero welfare loss. -/
-@[expose] def excludePostInitialMDP : StationaryMDP Bool Unit WhitewashAction where
-  partnerDist _ := 1
-  isMixedStrategy_partnerDist := isMixedStrategy_iff.mpr ⟨fun _ => zero_le_one, by simp⟩
-  stagePayoff s _ a := pdPayoff a.act (if s then .cooperate else .defect)
+(`s = true`) deters both defection and whitewashing with zero welfare loss. Partner type `p : Bool`
+includes both on-path compliant partners (`true`, weight `1`) and off-path excluded partners
+(`false`, weight `0`) with standing-preserving punishment. -/
+@[expose] def excludePostInitialMDP : StationaryMDP Bool Bool WhitewashAction where
+  partnerDist
+    | true => 1
+    | false => 0
+  isMixedStrategy_partnerDist :=
+    isMixedStrategy_iff.mpr ⟨fun p => by cases p <;> norm_num, by simp⟩
+  stagePayoff s p a := pdPayoff a.act (if s && p then .cooperate else .defect)
   payoffBound := 2
   abs_stagePayoff_le _ _ _ := abs_pdPayoff_le_two _ _
-  nextDist s _ a s' :=
-    if s' = (!a.whitewash && s && decide (a.act = .cooperate)) then 1 else 0
-  isMixedStrategy_nextDist s _ a := by
+  nextDist s p a s' :=
+    if s' = (!a.whitewash && s && (!p || decide (a.act = .cooperate))) then 1 else 0
+  isMixedStrategy_nextDist s p a := by
     simpa only [← Pi.single_apply] using
-      isMixedStrategy_single (!a.whitewash && s && decide (a.act = .cooperate))
+      isMixedStrategy_single (!a.whitewash && s && (!p || decide (a.act = .cooperate)))
 
 /-- Stationary policy for the static post-initial exclusion norm: cooperate without whitewashing
-when original and compliant (`true`), defect when excluded (`false`). -/
-@[expose] def excludePostInitialAct : Bool → Unit → WhitewashAction
-  | true, () => ⟨.cooperate, false⟩
-  | false, () => ⟨.defect, false⟩
+when both self and partner are original compliant players (`true, true`), and defect without
+whitewashing otherwise. -/
+@[expose] def excludePostInitialAct : Bool → Bool → WhitewashAction
+  | true, true => ⟨.cooperate, false⟩
+  | _, _ => ⟨.defect, false⟩
 
 private theorem excludePostInitial_bellman (δ : ℝ) (s : Bool) :
-    (if s then (1 : ℝ) else 0) = ∑ p : Unit, excludePostInitialMDP.partnerDist p *
+    (if s then (1 : ℝ) else 0) = ∑ p : Bool, excludePostInitialMDP.partnerDist p *
       ((1 - δ) * excludePostInitialMDP.stagePayoff s p (excludePostInitialAct s p) +
         δ * ∑ s' : Bool,
           excludePostInitialMDP.nextDist s p (excludePostInitialAct s p) s' *
@@ -633,35 +841,59 @@ p. 683]): starting from state `s` after any finite history `h`, permanent exclus
 discounted payoff `1` on the compliant path (`s = true`, welfare `2`) and `0` once excluded
 (`s = false`). -/
 theorem mdpContPayoff_excludePostInitial {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1)
-    (h : List (Bool × Unit)) (s : Bool) :
+    (h : List (Bool × Bool)) (s : Bool) :
     excludePostInitialMDP.mdpContPayoff δ (stationaryPolicy excludePostInitialAct) h s =
       if s then 1 else 0 :=
   excludePostInitialMDP.mdpContPayoff_stationary_eq hδ₀ hδ₁ (excludePostInitial_bellman δ) h s
 
-/-- **Static-model flaw** ([FriedmanResnickSami2007, §27.3.1, p. 683]): without exogenous
-newcomers, permanent exclusion of post-initial arrivals is optimal over all history-dependent
-whitewashing policies iff `1 / 2 ≤ δ` (with equilibrium payoff proved in
-`mdpContPayoff_excludePostInitial`). -/
+/-- **Static-model flaw (post-match optimality)** ([FriedmanResnickSami2007, §27.3.1, p. 683]):
+without exogenous newcomers, permanent exclusion of post-initial arrivals is single-agent
+post-match optimal across all histories, states, and partner standings (including off-path excluded
+partners) if and only if `1 / 2 ≤ δ`. -/
+theorem isPostMatchOptimalPolicy_excludePostInitial_iff {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) :
+    IsPostMatchOptimalPolicy excludePostInitialMDP δ (stationaryPolicy excludePostInitialAct) ↔
+      1 / 2 ≤ δ := by
+  rw [isPostMatchOptimalPolicy_stationary_iff hδ₀ hδ₁ (excludePostInitial_bellman δ)]
+  refine ⟨fun h => ?_, fun hδ s p ⟨act, w⟩ => ?_⟩
+  · have hdev := h true true ⟨.defect, true⟩
+    simp only [StationaryMDP.bellmanVal, excludePostInitialMDP, excludePostInitialAct, pdPayoff,
+      Fintype.sum_bool] at hdev
+    norm_num at hdev
+    linarith
+  · cases s <;> cases p <;> cases act <;> cases w <;>
+      simp only [StationaryMDP.bellmanVal, excludePostInitialMDP, excludePostInitialAct, pdPayoff,
+        Fintype.sum_bool] <;>
+      norm_num <;> linarith
+
+/-- **Static-model flaw (pre-match stationary-MDP optimality)** ([FriedmanResnickSami2007, §27.3.1,
+p. 683]): without exogenous newcomers, permanent exclusion of post-initial arrivals is single-agent
+optimal against positive-probability on-path partners iff `1 / 2 ≤ δ` (with equilibrium payoff
+proved in `mdpContPayoff_excludePostInitial` and off-path post-match optimality in
+`isPostMatchOptimalPolicy_excludePostInitial_iff`). -/
 theorem isOptimalPolicy_excludePostInitial_iff {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) :
     excludePostInitialMDP.IsOptimalPolicy δ (stationaryPolicy excludePostInitialAct) ↔
       1 / 2 ≤ δ := by
-  rw [excludePostInitialMDP.isOptimalPolicy_stationary_iff hδ₀ hδ₁ (excludePostInitial_bellman δ)]
-  refine ⟨fun h => ?_, fun hδ s _ ⟨act, w⟩ _ => ?_⟩
-  · have hdev := h true () ⟨.defect, true⟩ (by simp [excludePostInitialMDP])
-    simp only [excludePostInitialMDP, excludePostInitialAct, pdPayoff, Fintype.sum_bool] at hdev
-    norm_num at hdev
-    linarith
-  · cases s <;> cases act <;> cases w <;>
-      simp only [excludePostInitialMDP, excludePostInitialAct, pdPayoff, Fintype.sum_bool] <;>
-      norm_num <;> linarith
+  refine ⟨fun h => ?_, fun hδ =>
+    ((isPostMatchOptimalPolicy_excludePostInitial_iff hδ₀ hδ₁).2 hδ).isOptimalPolicy hδ₀ hδ₁⟩
+  have hdev := (excludePostInitialMDP.isOptimalPolicy_stationary_iff hδ₀ hδ₁
+    (excludePostInitial_bellman δ)).1 h true true ⟨.defect, true⟩ (by simp [excludePostInitialMDP])
+  simp only [excludePostInitialMDP, excludePostInitialAct, pdPayoff, Fintype.sum_bool] at hdev
+  norm_num at hdev
+  linarith
 
-/-! ### Dynamic turnover & accidental-defection noise Pay-Your-Dues (§27.3–27.3.1, Ex. 27.4) -/
+/-! ### Dynamic turnover & accidental-defection noise Pay-Your-Dues (§27.3-27.3.1, Ex. 27.4) -/
 
 instance : Nonempty ReputationStanding := ⟨.newcomer⟩
 
 instance : Fintype ReputationStanding where
   elems := {.newcomer, .goodVeteran, .badVeteran}
   complete := fun s => by cases s <;> simp
+
+/-- Expand a finite sum over `ReputationStanding` into its three constructors. -/
+theorem sum_reputationStanding (f : ReputationStanding → ℝ) :
+    (∑ p : ReputationStanding, f p) = f .newcomer + f .goodVeteran + f .badVeteran := by
+  change ∑ p ∈ ({.newcomer, .goodVeteran, .badVeteran} : Finset ReputationStanding), f p = _
+  simp [add_assoc]
 
 private theorem sum_two_mul {X : Type*} [Fintype X] [DecidableEq X] {a b : X} (hab : a ≠ b)
     (c₁ c₂ : ℝ) (f : X → ℝ) :
@@ -677,73 +909,58 @@ private theorem isMixedStrategy_two {X : Type*} [Fintype X] [DecidableEq X] {a b
   isMixedStrategy_iff.mpr ⟨fun x => by split_ifs <;> linarith, by
     simpa only [mul_one, sub_add_cancel] using sum_two_mul hab (1 - ε) ε (fun _ => 1)⟩
 
-/-- Dynamic turnover and execution-noise **Pay-Your-Dues (`PYD`)** repeated game
-([FriedmanResnickSami2007, §27.3–27.3.1, pp. 682–683; Exercise 27.4, p. 697]):
-a player meets a newcomer with probability `q ∈ [0, 1)` (`p = true`) and a good veteran with
-probability `1 - q` (`p = false`). Any intended `C` accidentally slips to `D` with probability
-`ε ∈ [0, 1)`, in which case the player enters the next period as a whitewashing newcomer. -/
+/-- Dynamic turnover and execution-noise **Pay-Your-Dues (`PYD`)** single-agent repeated-game MDP
+([FriedmanResnickSami2007, §27.3-27.3.1, pp. 682-683; Exercise 27.4, p. 697]): partner standing
+`p : ReputationStanding` is drawn from `(q, 1 - q, 0)` on `(.newcomer, .goodVeteran, .badVeteran)`
+for newcomer fraction `q ∈ [0, 1)`. Partners intend `pydAction p s`; any intended `C` accidentally
+slips to `D` with probability `ε ∈ [0, 1)`, resetting a compliant player to `.newcomer`, whereas
+prescribed punishment `D` (including against off-path `.badVeteran` partners) preserves/earns
+`.goodVeteran` standing. -/
 @[expose] def pydDynamicMDP {q ε : ℝ} (hq₀ : 0 ≤ q) (hq₁ : q ≤ 1) (hε₀ : 0 ≤ ε) (hε₁ : ε ≤ 1) :
-    StationaryMDP ReputationStanding Bool WhitewashAction where
+    StationaryMDP ReputationStanding ReputationStanding WhitewashAction where
   partnerDist
-    | true => q
-    | false => 1 - q
+    | .newcomer => q
+    | .goodVeteran => 1 - q
+    | .badVeteran => 0
   isMixedStrategy_partnerDist := isMixedStrategy_iff.mpr
-    ⟨fun p => by cases p <;> linarith, by rw [Fintype.sum_bool]; ring⟩
+    ⟨fun p => by cases p <;> linarith, by rw [sum_reputationStanding]; ring⟩
   stagePayoff s p a :=
-    let partnerCoopProb : ℝ :=
-      match s, p with
-      | .goodVeteran, _ => 1 - ε
-      | .newcomer, true => 1 - ε
-      | .newcomer, false => 0
-      | .badVeteran, _ => 0
+    let partnerCoopProb : ℝ := if pydAction p s = .cooperate then 1 - ε else 0
     let selfCoopProb : ℝ := if a.act = .cooperate then 1 - ε else 0
     2 * partnerCoopProb - selfCoopProb
   payoffBound := 2
   abs_stagePayoff_le s p a := by
     cases s <;> cases p <;> cases a.act <;>
-      simp only [↓reduceIte, reduceCtorEq, mul_zero, sub_zero, zero_sub] <;>
+      simp only [pydAction, ↓reduceIte, reduceCtorEq, mul_zero, sub_zero, zero_sub] <;>
       rw [abs_le] <;> constructor <;> linarith
   nextDist s p a s' :=
-    let partnerStanding : ReputationStanding := if p then .newcomer else .goodVeteran
     if a.whitewash then (if s' = .newcomer then 1 else 0)
-    else match s with
-    | .badVeteran => if s' = .badVeteran then 1 else 0
-    | .newcomer =>
+    else if s = .badVeteran then (if s' = .badVeteran then 1 else 0)
+    else match pydAction s p with
+    | .cooperate =>
       if a.act = .cooperate then
         (if s' = .goodVeteran then 1 - ε else if s' = .newcomer then ε else 0)
       else (if s' = .badVeteran then 1 else 0)
-    | .goodVeteran =>
-      match partnerStanding with
-      | .goodVeteran =>
-        if a.act = .cooperate then
-          (if s' = .goodVeteran then 1 - ε else if s' = .newcomer then ε else 0)
-        else (if s' = .badVeteran then 1 else 0)
-      | .newcomer =>
-        if a.act = .defect then (if s' = .goodVeteran then 1 else 0)
-        else (if s' = .badVeteran then 1 - ε else if s' = .goodVeteran then ε else 0)
-      | .badVeteran => if s' = .goodVeteran then 1 else 0
+    | .defect =>
+      if a.act = .defect then (if s' = .goodVeteran then 1 else 0)
+      else (if s' = .badVeteran then 1 - ε else if s' = .goodVeteran then ε else 0)
   isMixedStrategy_nextDist s p a := by
     cases a.whitewash <;> simp only [Bool.false_eq_true, ↓reduceIte]
-    · cases s
-      · cases a.act <;> simp only [↓reduceIte, reduceCtorEq]
-        · exact isMixedStrategy_two (by decide) hε₀ hε₁
-        · simpa only [← Pi.single_apply] using isMixedStrategy_single ReputationStanding.badVeteran
-      · cases p <;> cases a.act <;> simp only [Bool.false_eq_true, ↓reduceIte, reduceCtorEq]
-        · exact isMixedStrategy_two (by decide) hε₀ hε₁
-        · simpa only [← Pi.single_apply] using isMixedStrategy_single ReputationStanding.badVeteran
-        · exact isMixedStrategy_two (by decide) hε₀ hε₁
-        · simpa only [← Pi.single_apply] using isMixedStrategy_single ReputationStanding.goodVeteran
-      · simpa only [← Pi.single_apply] using isMixedStrategy_single ReputationStanding.badVeteran
+    · cases s <;> cases p <;> cases a.act <;>
+        simp only [pydAction, ↓reduceIte, reduceCtorEq]
+      all_goals
+        first
+        | exact isMixedStrategy_two (by decide) hε₀ hε₁
+        | simpa only [← Pi.single_apply] using isMixedStrategy_single ReputationStanding.badVeteran
+        | simpa only [← Pi.single_apply] using isMixedStrategy_single ReputationStanding.goodVeteran
     · simpa only [← Pi.single_apply] using isMixedStrategy_single ReputationStanding.newcomer
 
-/-- Stationary Pay-Your-Dues policy with whitewashing from `.badVeteran`
-([FriedmanResnickSami2007, §27.3–27.3.1, pp. 682–683]): follow `pydAction` without whitewashing
-when `.newcomer` or `.goodVeteran`, and defect + whitewash when `.badVeteran`. -/
-@[expose] def pydDynamicAct : ReputationStanding → Bool → WhitewashAction
-  | .newcomer, _ => ⟨.cooperate, false⟩
-  | .goodVeteran, true => ⟨.defect, false⟩
-  | .goodVeteran, false => ⟨.cooperate, false⟩
-  | .badVeteran, _ => ⟨.defect, true⟩
+/-- Stationary Pay-Your-Dues policy across all `ReputationStanding` partner types with whitewashing
+from `.badVeteran` ([FriedmanResnickSami2007, §27.3-27.3.1, pp. 682-683]): follow `pydAction s p`
+without whitewashing when `.newcomer` or `.goodVeteran`, and defect + whitewash when
+`.badVeteran`. -/
+@[expose] def pydDynamicAct (s p : ReputationStanding) : WhitewashAction :=
+  ⟨pydAction s p, decide (s = .badVeteran)⟩
 
 /-- Exact stationary `goodVeteran` continuation value under dynamic PYD with newcomer fraction `q`
 and accidental-defection probability `ε`. -/
@@ -765,45 +982,49 @@ theorem pydVetValue_sub_pydNewValue (δ q ε : ℝ) :
   congr 1
   ring
 
-/-- **Dynamic turnover and noise Pay-Your-Dues SPNE characterization**
-([FriedmanResnickSami2007, §27.3–27.3.1, pp. 682–683; Exercise 27.4, p. 697]):
-for `0 < δ < 1`, newcomer fraction `0 ≤ q < 1`, and execution noise `0 ≤ ε < 1`, Pay-Your-Dues is
-optimal over all history-dependent whitewashing policies if and only if
+private noncomputable def pydDynamicVal (δ q ε : ℝ) : ReputationStanding → ℝ
+  | .goodVeteran => pydVetValue δ q ε
+  | .newcomer => pydNewValue δ q ε
+  | .badVeteran => δ * pydNewValue δ q ε
+
+private theorem pydDynamic_bellman {δ q ε : ℝ} (hq₀ : 0 ≤ q) (hq₁ : q ≤ 1)
+    (hε₀ : 0 ≤ ε) (hε₁ : ε ≤ 1) (hden : 1 - δ * q * ε ≠ 0) (s : ReputationStanding) :
+    pydDynamicVal δ q ε s = ∑ p : ReputationStanding,
+      (pydDynamicMDP hq₀ hq₁ hε₀ hε₁).partnerDist p *
+        ((1 - δ) * (pydDynamicMDP hq₀ hq₁ hε₀ hε₁).stagePayoff s p (pydDynamicAct s p) +
+          δ * ∑ s' : ReputationStanding,
+            (pydDynamicMDP hq₀ hq₁ hε₀ hε₁).nextDist s p (pydDynamicAct s p) s' *
+              pydDynamicVal δ q ε s') := by
+  cases s <;>
+    simp only [pydDynamicMDP, pydDynamicAct, pydAction, sum_reputationStanding, Bool.false_eq_true,
+      ↓reduceIte, decide_true, decide_false, reduceCtorEq, zero_mul, one_mul, add_zero,
+      zero_add] <;>
+    simp only [pydDynamicVal, pydVetValue, pydNewValue] <;>
+    grind
+
+/-- **Single-agent post-match optimality characterization of dynamic Pay-Your-Dues**
+([FriedmanResnickSami2007, §27.3-27.3.1, pp. 682-683; Exercise 27.4, p. 697]): for `0 < δ < 1`,
+newcomer fraction `0 ≤ q < 1`, and execution noise `0 ≤ ε < 1`, `stationaryPolicy pydDynamicAct`
+is post-match optimal across all histories, states, and all three `ReputationStanding` partner
+types (including zero-probability `.newcomer` at `q = 0` and off-path `.badVeteran`) if and only if
 `1 ≤ δ * (2 - q - 2 * ε + 2 * q * ε)`. At `q = 0, ε = 0`, this reduces to `1 / 2 ≤ δ`. -/
-theorem isOptimalPolicy_pydDynamic_iff {δ q ε : ℝ} (hδ₀ : 0 < δ) (hδ₁ : δ < 1)
+theorem isPostMatchOptimalPolicy_pydDynamic_iff {δ q ε : ℝ} (hδ₀ : 0 < δ) (hδ₁ : δ < 1)
     (hq₀ : 0 ≤ q) (hq₁ : q < 1) (hε₀ : 0 ≤ ε) (hε₁ : ε < 1) :
-    (pydDynamicMDP hq₀ hq₁.le hε₀ hε₁.le).IsOptimalPolicy δ (stationaryPolicy pydDynamicAct) ↔
+    IsPostMatchOptimalPolicy (pydDynamicMDP hq₀ hq₁.le hε₀ hε₁.le) δ
+        (stationaryPolicy pydDynamicAct) ↔
       1 ≤ δ * (2 - q - 2 * ε + 2 * q * ε) := by
   have hden_pos : 0 < 1 - δ * q * ε := by nlinarith [mul_nonneg hq₀ hε₀]
-  have hden : 1 - δ * q * ε ≠ 0 := hden_pos.ne'
-  let V : ReputationStanding → ℝ := fun
-    | .goodVeteran => pydVetValue δ q ε
-    | .newcomer => pydNewValue δ q ε
-    | .badVeteran => δ * pydNewValue δ q ε
-  have hsum_single (x : ReputationStanding) :
-      (∑ s' : ReputationStanding, (if s' = x then (1 : ℝ) else 0) * V s') = V x := by simp
-  have hsum_ge := sum_two_mul (by decide : ReputationStanding.goodVeteran ≠ .newcomer) (1 - ε) ε V
-  have hsum_bg := sum_two_mul (by decide : ReputationStanding.badVeteran ≠ .goodVeteran) (1 - ε) ε V
-  have hV : ∀ s : ReputationStanding,
-      V s = ∑ p : Bool, (pydDynamicMDP hq₀ hq₁.le hε₀ hε₁.le).partnerDist p *
-        ((1 - δ) * (pydDynamicMDP hq₀ hq₁.le hε₀ hε₁.le).stagePayoff s p (pydDynamicAct s p) +
-          δ * ∑ s' : ReputationStanding,
-            (pydDynamicMDP hq₀ hq₁.le hε₀ hε₁.le).nextDist s p (pydDynamicAct s p) s' * V s') := by
-    intro s
-    cases s <;>
-      simp only [pydDynamicMDP, pydDynamicAct, Fintype.sum_bool, Bool.false_eq_true, ↓reduceIte,
-        reduceCtorEq, hsum_single, hsum_ge] <;>
-      simp only [V, pydVetValue, pydNewValue] <;>
-      grind
-  rw [(pydDynamicMDP hq₀ hq₁.le hε₀ hε₁.le).isOptimalPolicy_stationary_iff hδ₀.le hδ₁ hV]
+  rw [isPostMatchOptimalPolicy_stationary_iff hδ₀.le hδ₁
+    (pydDynamic_bellman hq₀ hq₁.le hε₀ hε₁.le hden_pos.ne')]
   have hgap := pydVetValue_sub_pydNewValue δ q ε
   have hgap_nonneg : 0 ≤ pydVetValue δ q ε - pydNewValue δ q ε := by
     rw [hgap]
     exact div_nonneg (mul_nonneg (mul_nonneg (by linarith) (by linarith)) (by linarith)) hden_pos.le
-  refine ⟨fun h => ?_, fun hthresh s p ⟨act, w⟩ _ => ?_⟩
-  · have hdev := h .goodVeteran false ⟨.defect, true⟩ (by simp [pydDynamicMDP]; linarith)
-    simp only [pydDynamicMDP, pydDynamicAct, Bool.false_eq_true, ↓reduceIte, reduceCtorEq,
-      hsum_single, hsum_ge, V] at hdev
+  refine ⟨fun h => ?_, fun hthresh s p ⟨act, w⟩ => ?_⟩
+  · have hdev := h .goodVeteran .goodVeteran ⟨.defect, true⟩
+    simp only [StationaryMDP.bellmanVal, pydDynamicMDP, pydDynamicAct, pydAction,
+      sum_reputationStanding, Bool.false_eq_true, ↓reduceIte, decide_false, reduceCtorEq,
+      zero_mul, one_mul, add_zero, pydDynamicVal] at hdev
     have h1 : 1 - δ ≤ δ * (pydVetValue δ q ε - pydNewValue δ q ε) :=
       le_of_mul_le_mul_left (by linarith : (1 - ε) * (1 - δ) ≤ _) (by linarith)
     rw [hgap, mul_div_assoc', le_div_iff₀ hden_pos] at h1
@@ -816,13 +1037,13 @@ theorem isOptimalPolicy_pydDynamic_iff {δ q ε : ℝ} (hδ₀ : 0 < δ) (hδ₁
           (1 - δ) * ((2 * q - 1) * (1 - ε)) +
             δ * (1 - ε) * (pydVetValue δ q ε - pydNewValue δ q ε) := by
         simp only [pydVetValue, pydNewValue]
-        field_simp [hden]
+        field_simp [hden_pos.ne']
         ring
       have hge : (1 - δ) * (2 * q * (1 - ε)) ≤ (1 - δ) * pydNewValue δ q ε := by
         rw [hbell]
         nlinarith [mul_le_mul_of_nonneg_left hic (by linarith : 0 ≤ 1 - ε)]
-      exact nonneg_of_mul_nonneg_right ((by positivity : 0 ≤ (1 - δ) * (2 * q * (1 - ε))).trans hge)
-        (by linarith)
+      exact nonneg_of_mul_nonneg_right
+        ((by positivity : 0 ≤ (1 - δ) * (2 * q * (1 - ε))).trans hge) (by linarith)
     have h1 : (1 - ε) * (1 - δ) ≤ (1 - ε) * (δ * (pydVetValue δ q ε - pydNewValue δ q ε)) :=
       mul_le_mul_of_nonneg_left hic (by linarith)
     have hbad_le_new : δ * pydNewValue δ q ε ≤ pydNewValue δ q ε := by nlinarith
@@ -832,28 +1053,54 @@ theorem isOptimalPolicy_pydDynamic_iff {δ q ε : ℝ} (hδ₀ : 0 < δ) (hδ₁
     have h7 : 0 ≤ δ * ((1 - ε) * (pydVetValue δ q ε - pydNewValue δ q ε)) :=
       mul_nonneg hδ₀.le (mul_nonneg (by linarith) hgap_nonneg)
     cases s <;> cases p <;> cases act <;> cases w <;>
-      simp only [pydDynamicMDP, pydDynamicAct, Bool.false_eq_true, ↓reduceIte, reduceCtorEq,
-        hsum_single, hsum_ge, hsum_bg, V] <;>
+      simp only [StationaryMDP.bellmanVal, pydDynamicMDP, pydDynamicAct, pydAction,
+        sum_reputationStanding, Bool.false_eq_true, ↓reduceIte, decide_true, decide_false,
+        reduceCtorEq, zero_mul, one_mul, add_zero, zero_add, pydDynamicVal] <;>
       nlinarith
 
-/-! ### Stationary newcomer share and Friedman–Resnick optimality (§27.3.1, p. 683) -/
+/-- **Single-agent stationary-MDP optimality characterization of dynamic Pay-Your-Dues**
+([FriedmanResnickSami2007, §27.3-27.3.1, pp. 682-683; Exercise 27.4, p. 697]): for `0 < δ < 1`,
+newcomer fraction `0 ≤ q < 1`, and execution noise `0 ≤ ε < 1`, `stationaryPolicy pydDynamicAct`
+is optimal against positive-probability on-path partner types if and only if
+`1 ≤ δ * (2 - q - 2 * ε + 2 * q * ε)` (strengthened to all partner standings including
+zero-probability `.newcomer` at `q = 0` and off-path `.badVeteran` by
+`isPostMatchOptimalPolicy_pydDynamic_iff`). -/
+theorem isOptimalPolicy_pydDynamic_iff {δ q ε : ℝ} (hδ₀ : 0 < δ) (hδ₁ : δ < 1)
+    (hq₀ : 0 ≤ q) (hq₁ : q < 1) (hε₀ : 0 ≤ ε) (hε₁ : ε < 1) :
+    (pydDynamicMDP hq₀ hq₁.le hε₀ hε₁.le).IsOptimalPolicy δ (stationaryPolicy pydDynamicAct) ↔
+      1 ≤ δ * (2 - q - 2 * ε + 2 * q * ε) := by
+  have hden_pos : 0 < 1 - δ * q * ε := by nlinarith [mul_nonneg hq₀ hε₀]
+  refine ⟨fun h => ?_, fun hthresh =>
+    ((isPostMatchOptimalPolicy_pydDynamic_iff hδ₀ hδ₁ hq₀ hq₁ hε₀ hε₁).2 hthresh).isOptimalPolicy
+      hδ₀.le hδ₁⟩
+  have hosd := ((pydDynamicMDP hq₀ hq₁.le hε₀ hε₁.le).isOptimalPolicy_stationary_iff hδ₀.le hδ₁
+    (pydDynamic_bellman hq₀ hq₁.le hε₀ hε₁.le hden_pos.ne')).1 h
+  have hdev := hosd .goodVeteran .goodVeteran ⟨.defect, true⟩ (by simp [pydDynamicMDP]; linarith)
+  simp only [pydDynamicMDP, pydDynamicAct, pydAction, sum_reputationStanding, Bool.false_eq_true,
+    ↓reduceIte, decide_false, reduceCtorEq, zero_mul, one_mul, add_zero, pydDynamicVal] at hdev
+  have h1 : 1 - δ ≤ δ * (pydVetValue δ q ε - pydNewValue δ q ε) :=
+    le_of_mul_le_mul_left (by linarith : (1 - ε) * (1 - δ) ≤ _) (by linarith)
+  rw [pydVetValue_sub_pydNewValue, mul_div_assoc', le_div_iff₀ hden_pos] at h1
+  nlinarith
+
+/-! ### Stationary newcomer share and Friedman-Resnick optimality (§27.3.1, p. 683) -/
 
 /-- Expected newcomer-transition probability of a stationary `(q, 1 - q)` population of
 `(newcomer, goodVeteran)` players under `pydDynamicMDP` and `pydDynamicAct`:
-newcomers always intend `C` and slip to `.newcomer` with probability `ε`, whereas good veterans
-intend `D` against newcomers (staying `.goodVeteran` with probability `1`) and intend `C` only
-against good veterans (slipping with probability `(1 - q) * ε`), giving total surviving-player
-newcomer rate `q * ε + (1 - q) ^ 2 * ε`. -/
+newcomers always intend `C` against on-path partners and slip to `.newcomer` with probability `ε`,
+whereas good veterans intend `D` against newcomers (staying `.goodVeteran` with probability `1`)
+and intend `C` only against good veterans (slipping with probability `(1 - q) * ε`), giving total
+surviving-player newcomer rate `q * ε + (1 - q) ^ 2 * ε`. -/
 theorem pydDynamicMDP_nextNewcomerProb {q ε : ℝ} (hq₀ : 0 ≤ q) (hq₁ : q ≤ 1)
     (hε₀ : 0 ≤ ε) (hε₁ : ε ≤ 1) :
     let M := pydDynamicMDP hq₀ hq₁ hε₀ hε₁
-    q * (∑ p : Bool, M.partnerDist p *
+    q * (∑ p : ReputationStanding, M.partnerDist p *
         M.nextDist .newcomer p (pydDynamicAct .newcomer p) .newcomer) +
-      (1 - q) * (∑ p : Bool, M.partnerDist p *
+      (1 - q) * (∑ p : ReputationStanding, M.partnerDist p *
         M.nextDist .goodVeteran p (pydDynamicAct .goodVeteran p) .newcomer) =
       q * ε + (1 - q) ^ 2 * ε := by
-  simp only [pydDynamicMDP, pydDynamicAct, Fintype.sum_bool, Bool.false_eq_true, ↓reduceIte,
-    reduceCtorEq]
+  simp only [pydDynamicMDP, pydDynamicAct, pydAction, sum_reputationStanding, Bool.false_eq_true,
+    ↓reduceIte, decide_false, reduceCtorEq]
   ring
 
 /-- Unique stationary newcomer share `q ∈ [0, 1)` solving the transition-consistent balance

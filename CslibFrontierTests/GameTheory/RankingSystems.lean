@@ -19,16 +19,20 @@ import CslibFrontier.MachineLearning.ReinforcementLearning.ValueIteration
 * Whitewashing Pay-Your-Dues welfare optimality (`altNorm` vs. `pyd`), stationary newcomer share,
   discount-factor boundaries (`δ = 0`, `δ = -1`, `δ = 4 / 7` vs. `1 / 2`), ordinary-`import`
   unfolding of `WhitewashingWelfare` MDPs/`mdpContPayoff`/policies, `excludePostInitialMDP`
-  field/payoff checks, and slack vs. binding `socialWelfare_eq_bound_iff` witnesses.
-* Sequential peer prediction: static misreport gain vs. history-conditioned restoration on `Fin 3`
-  and ex-post budget-balanced sequential transfer on `Fin 4`.
+  field/payoff checks, `persGrimMDP` full `N`-partner optimality vs. non-focal defection failure,
+  `IsPostMatchOptimalPolicy` vs. `IsOptimalPolicy` off-path witnesses (`pydDynamicMDP` at `q = 0`
+  and standing-preserving vs. image-scoring `repGrimMDP`), and slack vs. binding
+  `socialWelfare_eq_bound_iff` witnesses.
+* Sequential peer prediction: static misreport gain vs. history-conditioned restoration on `Fin 3`,
+  all-rater budget-balanced batched full-history witness on `Fin 5`, finite full-history
+  obstruction, and `hobi`-violation misreport witness on `Fin 4`.
 -/
 
 set_option linter.privateModule false
 
 namespace CslibFrontierTests.GameTheory.RankingSystems
 
-open Cslib.GameTheory.Reputation Cslib.MachineLearning.ReinforcementLearning
+open Cslib.GameTheory Cslib.GameTheory.Reputation Cslib.MachineLearning.ReinforcementLearning
 
 private noncomputable def halfEdge : TrustGraph (Fin 2) where
   weight i j := if i = 0 ∧ j = 1 then 1 / 2 else 0
@@ -162,13 +166,16 @@ theorem test_isWhitewashIC_discount_boundaries :
 example :
     grimKState 2 [⟨.defect, .cooperate⟩] = 2 ∧
     grimK 2 [⟨.defect, .cooperate⟩] = .defect ∧
-    stationaryPolicy excludePostInitialAct [] true () = ⟨.cooperate, false⟩ ∧
-    repGrimMDP.stagePayoff true () .cooperate = 1 ∧
-    (persGrimMDP (N := 2) (by decide)).partnerDist true = 1 / 2 ∧
-    (entryFeeMDP 1).stagePayoff .entering () ⟨.cooperate, false⟩ = 0 ∧
-    entryFeeAct (1 / 2) 4 .bad = (fun () => ⟨.defect, false⟩) ∧
-    excludePostInitialMDP.stagePayoff false () ⟨.defect, false⟩ = 0 ∧
-    excludePostInitialMDP.nextDist true () ⟨.defect, true⟩ false = 1 ∧
+    stationaryPolicy excludePostInitialAct [] true true = ⟨.cooperate, false⟩ ∧
+    repGrimMDP.stagePayoff true true .cooperate = 1 ∧
+    (persGrimMDP (N := 2) (by decide)).partnerDist 0 = 1 / 2 ∧
+    (persGrimMDP (N := 2) (by decide)).stagePayoff (fun _ => true) 1 .defect = 2 ∧
+    (persGrimMDP (N := 2) (by decide)).nextDist (fun _ => true) 1 .defect
+      (Function.update (fun _ => true) 1 false) = 1 ∧
+    (entryFeeMDP 1).stagePayoff .entering true ⟨.cooperate, false⟩ = 0 ∧
+    entryFeeAct (1 / 2) 4 .bad = (fun _ => ⟨.defect, false⟩) ∧
+    excludePostInitialMDP.stagePayoff false true ⟨.defect, false⟩ = 0 ∧
+    excludePostInitialMDP.nextDist true true ⟨.defect, true⟩ false = 1 ∧
     excludePostInitialMDP.mdpContPayoff (2 / 3) (stationaryPolicy excludePostInitialAct) [] true =
       discountedPayoff (2 / 3) (fun t =>
         excludePostInitialMDP.expectedStagePayoff
@@ -177,11 +184,13 @@ example :
       (stationaryPolicy pydDynamicAct) 0 [] .newcomer = -1 ∧
     pydVetValue (4 / 5) (1 / 4) 0 - pydNewValue (4 / 5) (1 / 4) 0 = 7 / 20 := by
   refine ⟨by decide, by decide, rfl, rfl, by norm_num [persGrimMDP],
+    by simp [persGrimMDP, pdPayoff], by simp [persGrimMDP],
     by simp [entryFeeMDP, pdPayoff], ?_, by simp [excludePostInitialMDP, pdPayoff],
     by simp [excludePostInitialMDP], rfl, ?_, by norm_num [pydVetValue, pydNewValue]⟩
-  · funext ()
+  · funext p
     norm_num [entryFeeAct]
-  · simp [pydDynamicMDP, StationaryMDP.expectedStagePayoff, stationaryPolicy, pydDynamicAct]
+  · simp [pydDynamicMDP, StationaryMDP.expectedStagePayoff, stationaryPolicy, pydDynamicAct,
+      pydAction, sum_reputationStanding]
 
 /-- Boundary witnesses for `pydContValue`, `pydAction`, and `pyd_strict_incentive_of_gt_half`:
 at `δ = 3 / 4`, a `badVeteran` defects against a `goodVeteran` and whitewashes at end-of-round for
@@ -226,23 +235,29 @@ example :
       1 ∧
     excludePostInitialMDP.mdpContPayoff (2 / 3) (stationaryPolicy excludePostInitialAct) [] false =
       0 ∧
+    IsPostMatchOptimalPolicy excludePostInitialMDP (2 / 3)
+      (stationaryPolicy excludePostInitialAct) ∧
     excludePostInitialMDP.mdpContPayoff (2 / 3) (fun _ _ _ => ⟨.defect, true⟩) [] true ≤
       excludePostInitialMDP.mdpContPayoff (2 / 3) (stationaryPolicy excludePostInitialAct)
         [] true ∧
     (∀ a : WhitewashAction,
-      (1 - (2 / 3 : ℝ)) * excludePostInitialMDP.stagePayoff true () a +
+      (1 - (2 / 3 : ℝ)) * excludePostInitialMDP.stagePayoff true true a +
         (2 / 3) * ∑ s' : Bool,
-          excludePostInitialMDP.nextDist true () a s' *
+          excludePostInitialMDP.nextDist true true a s' *
             excludePostInitialMDP.mdpContPayoff (2 / 3) (stationaryPolicy excludePostInitialAct)
-              [(true, ())] s' ≤
+              [(true, true)] s' ≤
       (1 - (2 / 3 : ℝ)) *
-          excludePostInitialMDP.stagePayoff true ()
-            (stationaryPolicy excludePostInitialAct [] true ()) +
+          excludePostInitialMDP.stagePayoff true true
+            (stationaryPolicy excludePostInitialAct [] true true) +
         (2 / 3) * ∑ s' : Bool,
-          excludePostInitialMDP.nextDist true ()
-            (stationaryPolicy excludePostInitialAct [] true ()) s' *
+          excludePostInitialMDP.nextDist true true
+            (stationaryPolicy excludePostInitialAct [] true true) s' *
             excludePostInitialMDP.mdpContPayoff (2 / 3) (stationaryPolicy excludePostInitialAct)
-              [(true, ())] s') := by
+              [(true, true)] s') := by
+  have hExclPost :
+      IsPostMatchOptimalPolicy excludePostInitialMDP (2 / 3)
+        (stationaryPolicy excludePostInitialAct) :=
+    (isPostMatchOptimalPolicy_excludePostInitial_iff (by norm_num) (by norm_num)).2 (by norm_num)
   have hExclOpt :
       excludePostInitialMDP.IsOptimalPolicy (2 / 3) (stationaryPolicy excludePostInitialAct) :=
     (isOptimalPolicy_excludePostInitial_iff (by norm_num) (by norm_num)).2 (by norm_num)
@@ -256,8 +271,9 @@ example :
       (ite_eq_left rfl),
     (mdpContPayoff_excludePostInitial (by norm_num) (by norm_num) [] false).trans
       (ite_eq_right Bool.false_ne_true),
+    hExclPost,
     hExclOpt [] true _,
-    fun a => hExclDev [] true () a (by simp [excludePostInitialMDP])⟩
+    fun a => hExclDev [] true true a (by simp [excludePostInitialMDP])⟩
 
 example :
     AnonymousNewcomerNorm.purePYD.socialWelfare (1 / 4) ≠
@@ -290,14 +306,14 @@ example :
   exact ⟨hBoundNe, hBoundEq⟩
 
 /-- Cross-check: `ValueIteration` recovers the exact optimal values of `repGrimMDP` at
-`δ = 2 / 3` (`1` in good standing, `0` in bad standing, and unnormalized value `3` in good
-standing). -/
+`δ = 2 / 3` (`1` in good standing, `0` in bad standing, and unnormalized continuation payoff `3`
+in good standing). -/
 example :
     letI : Nonempty PDAction := ⟨.cooperate⟩
     letI : Fintype PDAction := ⟨{.cooperate, .defect}, fun a => by cases a <;> simp⟩
     repGrimMDP.optimalValue (γ := 2 / 3) (by norm_num) (by norm_num) true = 1 ∧
     repGrimMDP.optimalValue (γ := 2 / 3) (by norm_num) (by norm_num) false = 0 ∧
-    repGrimMDP.unnormalizedOptimalValue (γ := 2 / 3) (by norm_num) (by norm_num) true = 3 := by
+    repGrimMDP.unnormalizedContPayoff (2 / 3) (stationaryPolicy repGrimAct) [] true = 3 := by
   let : Nonempty PDAction := ⟨.cooperate⟩
   let : Fintype PDAction := ⟨{.cooperate, .defect}, fun a => by cases a <;> simp⟩
   have hopt : repGrimMDP.IsOptimalPolicy (2 / 3) (stationaryPolicy repGrimAct) :=
@@ -306,7 +322,7 @@ example :
       repGrimMDP.optimalValue (γ := 2 / 3) (by norm_num) (by norm_num) :=
     (repGrimMDP.isOptimalPolicy_stationary_iff_eq_optimalValue (by norm_num) (by norm_num)
       repGrimAct).mp hopt
-  have hV : ∀ s : Bool, (if s then (1 : ℝ) else 0) = ∑ p : Unit, repGrimMDP.partnerDist p *
+  have hV : ∀ s : Bool, (if s then (1 : ℝ) else 0) = ∑ p : Bool, repGrimMDP.partnerDist p *
       ((1 - (2 / 3 : ℝ)) * repGrimMDP.stagePayoff s p (repGrimAct s p) +
         (2 / 3) * ∑ s' : Bool, repGrimMDP.nextDist s p (repGrimAct s p) s' *
           (if s' then (1 : ℝ) else 0)) := fun s => by
@@ -319,7 +335,165 @@ example :
     rw [← congrFun hval false,
       repGrimMDP.mdpContPayoff_stationary_eq (by norm_num) (by norm_num) hV [] false]
     simp
-  exact ⟨htrue, hfalse, by simp [StationaryMDP.unnormalizedOptimalValue, htrue]; norm_num⟩
+  refine ⟨htrue, hfalse, ?_⟩
+  rw [repGrimMDP.unnormalizedContPayoff_eq_mdpContPayoff_div (by norm_num),
+    repGrimMDP.mdpContPayoff_stationary_eq (by norm_num) (by norm_num) hV [] true]
+  norm_num
+
+/-! ### Full N-partner Personalized-Grim and post-match optimality regression witnesses -/
+
+/-- Positive and negative witnesses for `persGrimMDP` at `N = 2`, `δ = 3 / 4`:
+`stationaryPolicy persGrimAct` is post-match and pre-match optimal, whereas always defecting
+against partner `1` earns `9 / 10 < 1` from all-good and fails `IsOptimalPolicy`. -/
+theorem test_persGrimMDP_two_partner_witnesses :
+    let h2 : 1 ≤ 2 := by decide
+    let badAct : (Fin 2 → Bool) → Fin 2 → PDAction :=
+      fun s j => if j = 0 then (if s 0 then .cooperate else .defect) else .defect
+    IsPostMatchOptimalPolicy (persGrimMDP h2) (3 / 4) (stationaryPolicy persGrimAct) ∧
+    (persGrimMDP h2).IsOptimalPolicy (3 / 4) (stationaryPolicy persGrimAct) ∧
+    ¬ (persGrimMDP h2).IsOptimalPolicy (3 / 4) (stationaryPolicy badAct) := by
+  intro h2 badAct
+  have hpost :
+      IsPostMatchOptimalPolicy (persGrimMDP h2) (3 / 4) (stationaryPolicy persGrimAct) :=
+    (isPostMatchOptimalPolicy_persGrim_iff (by norm_num) (by norm_num) h2).2 (by norm_num)
+  have hopt : (persGrimMDP h2).IsOptimalPolicy (3 / 4) (stationaryPolicy persGrimAct) :=
+    (isOptimalPolicy_persGrim_iff (by norm_num) (by norm_num) h2).2 (by norm_num)
+  refine ⟨hpost, hopt, fun hbad => ?_⟩
+  let W : (Fin 2 → Bool) → ℝ := fun s =>
+    match s 0, s 1 with
+    | true, true => 9 / 10
+    | false, true => 2 / 5
+    | true, false => 1 / 2
+    | false, false => 0
+  let V : (Fin 2 → Bool) → ℝ := fun s =>
+    match s 0, s 1 with
+    | true, true => 1
+    | false, true => 1 / 2
+    | true, false => 1 / 2
+    | false, false => 0
+  have hsumW (x : Fin 2 → Bool) :
+      (∑ s' : Fin 2 → Bool, (if s' = x then (1 : ℝ) else 0) * W s') = W x := by simp
+  have hsumV (x : Fin 2 → Bool) :
+      (∑ s' : Fin 2 → Bool, (if s' = x then (1 : ℝ) else 0) * V s') = V x := by simp
+  have hW : ∀ s : Fin 2 → Bool, W s = ∑ j : Fin 2, (persGrimMDP h2).partnerDist j *
+      ((1 - (3 / 4 : ℝ)) * (persGrimMDP h2).stagePayoff s j (badAct s j) +
+        (3 / 4) * ∑ s' : Fin 2 → Bool,
+          (persGrimMDP h2).nextDist s j (badAct s j) s' * W s') := by
+    intro s
+    cases h0 : s 0 <;> cases h1 : s 1 <;>
+      simp only [persGrimMDP, badAct, Fin.sum_univ_two, hsumW, pdPayoff, ↓reduceIte,
+        Fin.one_eq_zero_iff, h0, h1] <;>
+      simp only [W, Function.update_self, Function.update_of_ne (by decide : (0 : Fin 2) ≠ 1),
+        Function.update_of_ne (by decide : (1 : Fin 2) ≠ 0), h0, h1] <;>
+      norm_num
+  have hV : ∀ s : Fin 2 → Bool, V s = ∑ j : Fin 2, (persGrimMDP h2).partnerDist j *
+      ((1 - (3 / 4 : ℝ)) * (persGrimMDP h2).stagePayoff s j (persGrimAct s j) +
+        (3 / 4) * ∑ s' : Fin 2 → Bool,
+          (persGrimMDP h2).nextDist s j (persGrimAct s j) s' * V s') := by
+    intro s
+    cases h0 : s 0 <;> cases h1 : s 1 <;>
+      simp only [persGrimMDP, persGrimAct, Fin.sum_univ_two, hsumV, pdPayoff, ↓reduceIte,
+        h0, h1] <;>
+      simp only [V, Function.update_self, Function.update_of_ne (by decide : (0 : Fin 2) ≠ 1),
+        Function.update_of_ne (by decide : (1 : Fin 2) ≠ 0), h0, h1] <;>
+      norm_num
+  have hcmp := hbad [] (fun _ => true) (stationaryPolicy persGrimAct)
+  rw [(persGrimMDP h2).mdpContPayoff_stationary_eq (by norm_num) (by norm_num) hV,
+    (persGrimMDP h2).mdpContPayoff_stationary_eq (by norm_num) (by norm_num) hW] at hcmp
+  norm_num [V, W] at hcmp
+
+/-- Positive and negative post-match optimality witnesses for `pydDynamicMDP` at `q = 0`, `ε = 0`,
+`δ = 3 / 4` and `entryFeeMDP`: `pydDynamicAct` and `entryFeeAct` satisfy `IsPostMatchOptimalPolicy`,
+whereas misbehaving on the zero-probability `.newcomer` partner (`badAct`) still satisfies
+pre-match `IsOptimalPolicy` yet strictly fails `IsPostMatchOptimalPolicy` (`5 / 8 < 5 / 4`). -/
+theorem test_pydDynamicMDP_postMatch_witnesses :
+    let M := pydDynamicMDP (q := 0) (ε := 0) le_rfl zero_le_one le_rfl zero_le_one
+    let badAct : ReputationStanding → ReputationStanding → WhitewashAction :=
+      fun s p => if s = .goodVeteran ∧ p = .newcomer then ⟨.cooperate, true⟩ else pydDynamicAct s p
+    IsPostMatchOptimalPolicy M (3 / 4) (stationaryPolicy pydDynamicAct) ∧
+    IsPostMatchOptimalPolicy (entryFeeMDP 2) (3 / 4) (stationaryPolicy (entryFeeAct (3 / 4) 2)) ∧
+    M.IsOptimalPolicy (3 / 4) (stationaryPolicy badAct) ∧
+    ¬ IsPostMatchOptimalPolicy M (3 / 4) (stationaryPolicy badAct) := by
+  intro M badAct
+  have hpyd : IsPostMatchOptimalPolicy M (3 / 4) (stationaryPolicy pydDynamicAct) :=
+    (isPostMatchOptimalPolicy_pydDynamic_iff (by norm_num) (by norm_num) le_rfl zero_lt_one le_rfl
+      zero_lt_one).2 (by norm_num)
+  have hfee :
+      IsPostMatchOptimalPolicy (entryFeeMDP 2) (3 / 4) (stationaryPolicy (entryFeeAct (3 / 4) 2)) :=
+    (isPostMatchOptimalPolicy_entryFee_iff (by norm_num) (by norm_num)).2 ⟨by norm_num, by norm_num⟩
+  let V : ReputationStanding → ℝ := fun
+    | .goodVeteran => 1
+    | .newcomer => 1 / 2
+    | .badVeteran => 3 / 8
+  have hV : ∀ s : ReputationStanding, V s = ∑ p : ReputationStanding, M.partnerDist p *
+      ((1 - (3 / 4 : ℝ)) * M.stagePayoff s p (badAct s p) +
+        (3 / 4) * ∑ s' : ReputationStanding, M.nextDist s p (badAct s p) s' * V s') := by
+    intro s
+    cases s <;>
+      simp [M, pydDynamicMDP, badAct, pydDynamicAct, pydAction, sum_reputationStanding, V] <;>
+      norm_num
+  have hbadOpt : M.IsOptimalPolicy (3 / 4) (stationaryPolicy badAct) := by
+    rw [M.isOptimalPolicy_stationary_iff (by norm_num) (by norm_num) hV]
+    intro s p ⟨act, w⟩ hp
+    cases p
+    · simp [M, pydDynamicMDP] at hp
+    · cases s <;> cases act <;> cases w <;>
+        simp [M, pydDynamicMDP, badAct, pydDynamicAct, pydAction, V] <;>
+        norm_num
+    · simp [M, pydDynamicMDP] at hp
+  have hbadNotPost : ¬ IsPostMatchOptimalPolicy M (3 / 4) (stationaryPolicy badAct) := by
+    rw [isPostMatchOptimalPolicy_stationary_iff (by norm_num) (by norm_num) hV]
+    intro h
+    have hdev := h .goodVeteran .newcomer ⟨.defect, false⟩
+    simp [StationaryMDP.bellmanVal, M, pydDynamicMDP, badAct, pydAction, V] at hdev
+    norm_num at hdev
+  exact ⟨hpyd, hfee, hbadOpt, hbadNotPost⟩
+
+private def imageScoreGrimMDP : StationaryMDP Bool Bool PDAction where
+  partnerDist
+    | true => 1
+    | false => 0
+  isMixedStrategy_partnerDist :=
+    isMixedStrategy_iff.mpr ⟨fun p => by cases p <;> norm_num, by simp⟩
+  stagePayoff s p a := pdPayoff a (if s && p then .cooperate else .defect)
+  payoffBound := 2
+  abs_stagePayoff_le _ _ _ := abs_pdPayoff_le_two _ _
+  nextDist s _ a s' := if s' = (s && decide (a = .cooperate)) then 1 else 0
+  isMixedStrategy_nextDist s _ a := by
+    simpa only [← Pi.single_apply] using isMixedStrategy_single (s && decide (a = .cooperate))
+
+/-- Separation between standing-preserving punishment (`repGrimMDP`) and image scoring
+(`imageScoreGrimMDP`, which taints a good player who defects against a bad partner) at `δ = 3 / 4`:
+`repGrimAct` is post-match optimal under `repGrimMDP`, satisfies pre-match `IsOptimalPolicy` under
+`imageScoreGrimMDP`, yet fails `IsPostMatchOptimalPolicy` under `imageScoreGrimMDP` (`0 < 1 / 2`
+against an off-path bad partner). -/
+theorem test_repGrim_standing_vs_imageScoring_witnesses :
+    IsPostMatchOptimalPolicy repGrimMDP (3 / 4) (stationaryPolicy repGrimAct) ∧
+    imageScoreGrimMDP.IsOptimalPolicy (3 / 4) (stationaryPolicy repGrimAct) ∧
+    ¬ IsPostMatchOptimalPolicy imageScoreGrimMDP (3 / 4) (stationaryPolicy repGrimAct) := by
+  have hrep : IsPostMatchOptimalPolicy repGrimMDP (3 / 4) (stationaryPolicy repGrimAct) :=
+    (isPostMatchOptimalPolicy_repGrim_iff (by norm_num) (by norm_num)).2 (by norm_num)
+  have hV : ∀ s : Bool, (if s then (1 : ℝ) else 0) = ∑ p : Bool, imageScoreGrimMDP.partnerDist p *
+      ((1 - (3 / 4 : ℝ)) * imageScoreGrimMDP.stagePayoff s p (repGrimAct s p) +
+        (3 / 4) * ∑ s' : Bool,
+          imageScoreGrimMDP.nextDist s p (repGrimAct s p) s' * (if s' then (1 : ℝ) else 0)) := by
+    intro s
+    cases s <;> simp [imageScoreGrimMDP, repGrimAct, pdPayoff]
+  have himgOpt : imageScoreGrimMDP.IsOptimalPolicy (3 / 4) (stationaryPolicy repGrimAct) := by
+    rw [imageScoreGrimMDP.isOptimalPolicy_stationary_iff (by norm_num) (by norm_num) hV]
+    intro s p a hp
+    cases p
+    · simp [imageScoreGrimMDP] at hp
+    · cases s <;> cases a <;>
+        simp [imageScoreGrimMDP, repGrimAct, pdPayoff] <;> norm_num
+  have himgNotPost : ¬ IsPostMatchOptimalPolicy imageScoreGrimMDP (3 / 4)
+      (stationaryPolicy repGrimAct) := by
+    rw [isPostMatchOptimalPolicy_stationary_iff (by norm_num) (by norm_num) hV]
+    intro h
+    have hdev := h true false .cooperate
+    simp [StationaryMDP.bellmanVal, imageScoreGrimMDP, repGrimAct, pdPayoff] at hdev
+    norm_num at hdev
+  exact ⟨hrep, himgOpt, himgNotPost⟩
 
 /-! ### Sequential peer prediction misreport vs. history-conditioned restoration -/
 
@@ -373,36 +547,126 @@ example :
       (isStrictlyProper_quadraticScore.mono hsub) (by simp [obs]) (by decide) (by simp [obs])
       h hrel_upd 1 0 (by decide)
 
-example :
+/-- Positive all-rater batched full-history witness on `Fin 5` (`B_1 = {0, 1}`, `B_2 = {2, 3, 4}`)
+giving simultaneous strict truthfulness for every rater `i : Fin 5` and exact ex-post budget
+balance `∑ i = 0`, paired with the negative finite full-history singleton-arrival obstruction. -/
+theorem test_balancedSequential_fin5_allRaters_and_fullHistory_obstruction :
+    let r : Fin 5 → Fin 5 := ![2, 2, 3, 4, 2]
+    let obs : Fin 5 → Finset (Fin 5) := fun k => if k.val < 2 then ∅ else {0, 1}
+    let b : Fin 5 ≃ Fin 5 :=
+      { toFun := ![1, 0, 3, 4, 2]
+        invFun := ![1, 0, 4, 2, 3]
+        left_inv := fun i => by fin_cases i <;> rfl
+        right_inv := fun i => by fin_cases i <;> rfl }
+    (∀ x : Fin 5 → Fin 2,
+      ∑ i : Fin 5,
+        asymmetricBinaryModel.balancedSequentialScoringTransfer
+          (quadraticScore (Fin 2)) obs r b x i = 0) ∧
+    (∀ (i : Fin 5) (h : Fin 5 → Fin 2) (s_i report : Fin 2), report ≠ s_i →
+      asymmetricBinaryModel.sequentialInterimTransfer
+          (asymmetricBinaryModel.balancedSequentialScoringTransfer (quadraticScore (Fin 2)) obs r b)
+          (PeerPredictionModel.truthfulStrategy (Fin 5)) (obs i) i s_i h report <
+        asymmetricBinaryModel.sequentialInterimTransfer
+          (asymmetricBinaryModel.balancedSequentialScoringTransfer (quadraticScore (Fin 2)) obs r b)
+          (PeerPredictionModel.truthfulStrategy (Fin 5)) (obs i) i s_i h s_i) ∧
+    (∀ n : ℕ, 1 ≤ n →
+      let fullObs : Fin n → Finset (Fin n) := fun i => univ.filter (· < i)
+      (¬ ∃ rf : Fin n → Fin n, ∀ i, rf i ≠ i ∧ rf i ∉ fullObs i) ∧
+      (¬ ∃ bf : Fin n → Fin n, ∀ i, bf i ≠ i ∧ i ∉ fullObs (bf i))) := by
+  intro r obs b
+  have hsub : openProbSimplex (Fin 2) ⊆ probSimplex (Fin 2) := fun _ hp => hp.1
+  refine ⟨fun x =>
+      asymmetricBinaryModel.sum_balancedSequentialScoringTransfer_eq_zero _ _ _ _ x,
+    fun i h s_i report hne => ?_,
+    fun _ hn => not_forall_unobserved_ref_and_balancer_fullHistory hn⟩
+  have hrel_upd : (asymmetricBinaryModel.updateByObs (obs i) h).StochasticallyRelevant :=
+    asymmetricBinaryModel.updateByObs_stochasticallyRelevant_of_fin2
+      asymmetricBinaryModel_stochasticallyRelevant (obs i) h
+  fin_cases i <;>
+    exact asymmetricBinaryModel.truthful_isStrictBestResponse_balancedSequentialScoringTransfer
+      (isStrictlyProper_quadraticScore.mono hsub)
+      (by simp [obs]) (by decide) (by simp [obs, r])
+      (by decide) (by decide) (by simp [obs, b])
+      h hrel_upd s_i report hne
+
+private noncomputable def skewedBinaryModel : PeerPredictionModel (Fin 2) (Fin 2) where
+  prior
+    | 0 => 1 / 100
+    | 1 => 99 / 100
+  isMixedStrategy_prior := isMixedStrategy_iff.mpr
+    ⟨fun θ => by fin_cases θ <;> norm_num, by
+      simp only [Fin.sum_univ_two]
+      norm_num⟩
+  prior_pos θ := by fin_cases θ <;> norm_num
+  likelihood
+    | 0, 0 => 9 / 10
+    | 0, 1 => 1 / 10
+    | 1, 0 => 1 / 10
+    | 1, 1 => 9 / 10
+  isMixedStrategy_likelihood θ := isMixedStrategy_iff.mpr
+    ⟨fun s => by fin_cases θ <;> fin_cases s <;> norm_num,
+     by fin_cases θ <;> simp [Fin.sum_univ_two] <;> norm_num⟩
+  likelihood_pos θ s := by fin_cases θ <;> fin_cases s <;> norm_num
+
+/-- Necessity of `hobi : i ∉ obs (b i)` in
+`truthful_isStrictBestResponse_balancedSequentialScoringTransfer`: on `Fin 4` with `r k = k + 1`,
+`obs k = if k = 1 ∨ k = 2 then {0} else ∅`, and `b = Equiv.addRight 2`, `0 ∈ obs (b 0) = {0}`
+violates `hobi` at `i = 0`, and under `skewedBinaryModel` and `quadraticScore (Fin 2)` rater `0`
+with signal `0` strictly profits by misreporting `1`. -/
+theorem test_balancedSequential_hobi_violation_misreport :
     let r : Fin 4 → Fin 4 := fun k => k + 1
     let obs : Fin 4 → Finset (Fin 4) := fun k => if k = 1 ∨ k = 2 then {0} else ∅
     let b : Fin 4 ≃ Fin 4 := Equiv.addRight 2
     let h : Fin 4 → Fin 2 := ![0, 1, 0, 1]
-    (∀ x : Fin 4 → Fin 2,
-      ∑ i : Fin 4,
-        asymmetricBinaryModel.balancedSequentialScoringTransfer
-          (quadraticScore (Fin 2)) obs r b x i = 0) ∧
-    asymmetricBinaryModel.sequentialInterimTransfer
-        (asymmetricBinaryModel.balancedSequentialScoringTransfer (quadraticScore (Fin 2)) obs r b)
-        (PeerPredictionModel.truthfulStrategy (Fin 4)) (obs 1) 1 1 h 0 <
-      asymmetricBinaryModel.sequentialInterimTransfer
-        (asymmetricBinaryModel.balancedSequentialScoringTransfer (quadraticScore (Fin 2)) obs r b)
-        (PeerPredictionModel.truthfulStrategy (Fin 4)) (obs 1) 1 1 h 1 := by
-  let r : Fin 4 → Fin 4 := fun k => k + 1
-  let obs : Fin 4 → Finset (Fin 4) := fun k => if k = 1 ∨ k = 2 then {0} else ∅
-  let b : Fin 4 ≃ Fin 4 := Equiv.addRight 2
-  let h : Fin 4 → Fin 2 := ![0, 1, 0, 1]
-  have hsub : openProbSimplex (Fin 2) ⊆ probSimplex (Fin 2) := fun _ hp => hp.1
-  have hrel_upd : (asymmetricBinaryModel.updateByObs (obs 1) h).StochasticallyRelevant :=
-    asymmetricBinaryModel.updateByObs_stochasticallyRelevant_of_fin2
-      asymmetricBinaryModel_stochasticallyRelevant (obs 1) h
-  refine ⟨fun x =>
-      asymmetricBinaryModel.sum_balancedSequentialScoringTransfer_eq_zero _ _ _ _ x, ?_⟩
-  exact asymmetricBinaryModel.truthful_isStrictBestResponse_balancedSequentialScoringTransfer
-    (isStrictlyProper_quadraticScore.mono hsub)
-    (by simp [obs]) (by decide) (by simp [obs])
-    (by decide) (by decide) (by simp [obs])
-    h hrel_upd 1 0 (by decide)
+    skewedBinaryModel.StochasticallyRelevant ∧
+    (0 : Fin 4) ∈ obs (b 0) ∧
+    skewedBinaryModel.sequentialInterimTransfer
+        (skewedBinaryModel.balancedSequentialScoringTransfer (quadraticScore (Fin 2)) obs r b)
+        (PeerPredictionModel.truthfulStrategy (Fin 4)) (obs 0) 0 0 h 0 <
+      skewedBinaryModel.sequentialInterimTransfer
+        (skewedBinaryModel.balancedSequentialScoringTransfer (quadraticScore (Fin 2)) obs r b)
+        (PeerPredictionModel.truthfulStrategy (Fin 4)) (obs 0) 0 0 h 1 := by
+  intro r obs b h
+  have hpp00 : skewedBinaryModel.peerPosterior 0 0 = 1 / 6 := by
+    simp [PeerPredictionModel.peerPosterior, PeerPredictionModel.typePosterior,
+      PeerPredictionModel.signalProb, skewedBinaryModel, Fin.sum_univ_two]
+    norm_num
+  have hpp10 : skewedBinaryModel.peerPosterior 1 0 = 45 / 446 := by
+    simp [PeerPredictionModel.peerPosterior, PeerPredictionModel.typePosterior,
+      PeerPredictionModel.signalProb, skewedBinaryModel, Fin.sum_univ_two]
+    norm_num
+  have hrel : skewedBinaryModel.StochasticallyRelevant := by
+    rw [PeerPredictionModel.stochasticallyRelevant_iff]
+    intro s₁ s₂ hne
+    refine ⟨0, ?_⟩
+    fin_cases s₁ <;> fin_cases s₂
+    · exact absurd rfl hne
+    · change skewedBinaryModel.peerPosterior 0 0 ≠ skewedBinaryModel.peerPosterior 1 0
+      linarith
+    · change skewedBinaryModel.peerPosterior 1 0 ≠ skewedBinaryModel.peerPosterior 0 0
+      linarith
+    · exact absurd rfl hne
+  refine ⟨hrel, by simp [obs, b], ?_⟩
+  let e4 : (Fin 4 → Fin 2) ≃ Fin 2 × Fin 2 × Fin 2 × Fin 2 :=
+    { toFun := fun f => (f 0, f 1, f 2, f 3)
+      invFun := fun ⟨a, x, c, d⟩ => ![a, x, c, d]
+      left_inv := fun f => by
+        ext i
+        fin_cases i <;> rfl
+      right_inv := fun ⟨a, x, c, d⟩ => rfl }
+  simp only [PeerPredictionModel.sequentialInterimTransfer,
+    PeerPredictionModel.balancedSequentialScoringTransfer,
+    PeerPredictionModel.sequentialScoringTransfer, PeerPredictionModel.truthfulStrategy,
+    PeerPredictionModel.condSignalProbGiven, PeerPredictionModel.jointSignalProb,
+    PeerPredictionModel.peerPosterior, PeerPredictionModel.typePosterior,
+    PeerPredictionModel.signalProb, PeerPredictionModel.updateByObs,
+    PeerPredictionModel.historyTypePosterior, PeerPredictionModel.subsetProb,
+    PeerPredictionModel.subsetLikelihood, quadraticScore_score]
+  rw [← e4.symm.sum_comp, ← e4.symm.sum_comp]
+  simp only [e4, Equiv.coe_fn_symm_mk, Fintype.sum_prod_type, Fin.sum_univ_two, Fin.prod_univ_four,
+    obs, r, b, Equiv.coe_addRight, skewedBinaryModel, Matrix.cons_val_zero, Matrix.cons_val_one,
+    Matrix.cons_val, Function.update_self]
+  norm_num
 
 end SequentialPeerPrediction
 

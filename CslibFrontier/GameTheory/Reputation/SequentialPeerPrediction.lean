@@ -10,13 +10,6 @@ module
 public import CslibFrontier.GameTheory.PredictionMarket.ScoringRules
 public import CslibFrontier.GameTheory.Reputation.PeerPrediction
 import CslibFrontier.Tactic.SumRing
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Fintype.Pi
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 /-!
 # General-Scoring-Rule and Sequential Peer Prediction
@@ -49,13 +42,20 @@ from [FriedmanResnickSami2007], §27.4.2 (pp. 686–688) and Exercise 27.6 (p. 6
    (`asymmetricBinaryModel_quadratic_misreport_strict_gain`).
 3. **Sequential history-conditioned peer prediction (§27.4.2, p. 688):** re-conditioning the
    inferred distribution on both rater `i`'s report and the observed history `obs i`
-   (`sequentialScoringTransfer`) restores strict optimality of truthful reporting for every
-   strictly proper scoring rule on `openProbSimplex S`
+   (`sequentialScoringTransfer`) restores per-rater strict optimality of truthful reporting for
+   every strictly proper scoring rule on `openProbSimplex S` whenever `r i` is unobserved
    (`truthful_isStrictBestResponse_sequentialScoringTransfer`), with stochastic relevance preserved
    automatically across every history for every binary-type model
-   (`updateByObs_stochasticallyRelevant_of_fin2`), and admits exact ex-post budget-balanced
-   sequential transfers (`sum_balancedSequentialScoringTransfer_eq_zero`,
-   `truthful_isStrictBestResponse_balancedSequentialScoringTransfer`).
+   (`updateByObs_stochasticallyRelevant_of_fin2`). Subtracting a balancing peer's sequential score
+   gives exact ex-post budget balance across all raters
+   (`sum_balancedSequentialScoringTransfer_eq_zero`) and preserves per-rater strict truthfulness at
+   any rater `i` whose report does not affect `b i`'s transfer
+   (`truthful_isStrictBestResponse_balancedSequentialScoringTransfer`). On finite `I`, simultaneous
+   all-rater feasibility fails for full-history singleton arrivals `obs i = {j : Fin n | j < i}`
+   (`not_forall_unobserved_ref_and_balancer_fullHistory`: the last rater has no unobserved
+   reference peer and the first rater is observed by every other rater); all-rater feasibility on
+   finite `I` requires either partial observation or batched full-history release with every batch
+   of size `|B_s| ≥ 2` and the final batch of size `|B_m| ≥ 3`.
 
 ## Main definitions
 
@@ -100,12 +100,19 @@ from [FriedmanResnickSami2007], §27.4.2 (pp. 686–688) and Exercise 27.6 (p. 6
 * `Cslib.GameTheory.Reputation.asymmetricBinaryModel_quadratic_misreport_strict_gain`:
   Exercise 27.6 witness for the static quadratic scoring rule with `j ≠ r(i)`.
 * `PeerPredictionModel.truthful_isStrictBestResponse_sequentialScoringTransfer`: **§27.4.2
-  sequential peer prediction** ([FriedmanResnickSami2007, p. 688]): conditioning on observed prior
-  reports restores strict truthfulness.
+  sequential peer prediction** ([FriedmanResnickSami2007, p. 688]): per-rater strict best-response
+  truthfulness when conditioning on observed prior reports `obs i` with unobserved reference peer
+  `r i`.
 * `PeerPredictionModel.sum_balancedSequentialScoringTransfer_eq_zero`: exact ex-post budget
   balance for sequential history-conditioned transfers.
-* `PeerPredictionModel.truthful_isStrictBestResponse_balancedSequentialScoringTransfer`: strict
-  sequential truthfulness of budget-balanced sequential peer prediction.
+* `PeerPredictionModel.truthful_isStrictBestResponse_balancedSequentialScoringTransfer`: per-rater
+  strict best-response truthfulness of budget-balanced sequential peer prediction at any rater `i`
+  satisfying `b i ≠ i`, `r (b i) ≠ i`, and `i ∉ obs (b i)`.
+* `Cslib.GameTheory.Reputation.not_forall_unobserved_ref_and_balancer_fullHistory`: finite-stream
+  obstruction showing that full-history singleton arrivals `obs i = {j : Fin n | j < i}` (`1 ≤ n`)
+  admit neither an all-rater unobserved reference map `r` nor an all-rater non-observing balancer
+  `b` (so simultaneous all-rater feasibility on finite `I` requires partial observation or batched
+  full-history release with `|B_s| ≥ 2` and `|B_m| ≥ 3`).
 
 ## References
 
@@ -624,13 +631,17 @@ theorem sequentialInterimTransfer_sequentialScoringTransfer_truthful [DecidableE
         exact M.sum_condSignalProbGiven_mul_ref hi hri hr s_i h fun s_r =>
           T.score ((M.updateByObs (obs i) h).peerPosterior report) s_r
 
-/-- **Sequential history-conditioned peer prediction restores strict truthfulness**
-([FriedmanResnickSami2007, §27.4.2, p. 688]): when rater `i` observes earlier truthful reports
-`h` on `obs i` (`i ∉ obs i`) and is scored against an unobserved reference rater `r i` (`r i ≠ i`,
-`r i ∉ obs i`) using `sequentialScoringTransfer T obs r` for any scoring rule `T` strictly proper
-on `openProbSimplex S`, if `(M.updateByObs (obs i) h).StochasticallyRelevant` holds (automatic for
-every binary-type model by `updateByObs_stochasticallyRelevant_of_fin2`), then truthfully reporting
-her private signal `s_i` is the **unique strict best response** for every `report ≠ s_i`. -/
+/-- **Per-rater strict best-response truthfulness of sequential history-conditioned peer
+prediction** ([FriedmanResnickSami2007, §27.4.2, p. 688]): for a fixed rater `i` observing earlier
+truthful reports `h` on `obs i` (`i ∉ obs i`) and scored against an unobserved reference rater
+`r i` (`r i ≠ i`, `r i ∉ obs i`) under `sequentialScoringTransfer T obs r` for any scoring rule `T`
+strictly proper on `openProbSimplex S`, if `(M.updateByObs (obs i) h).StochasticallyRelevant` holds
+(automatic for binary-type models by `updateByObs_stochasticallyRelevant_of_fin2`), then truthful
+reporting of `s_i` is rater `i`'s unique strict best response. This is a per-rater result: on any
+nonempty finite full-history singleton arrival stream `obs k = {j : Fin n | j < k}`, `r k ≠ k ∧
+r k ∉ obs k` cannot hold simultaneously for all `k` (it fails at `k = n - 1`; see
+`not_forall_unobserved_ref_and_balancer_fullHistory`), so all-rater feasibility on finite `I`
+requires partial observation or batched full-history release with final batch size `≥ 2`. -/
 theorem truthful_isStrictBestResponse_sequentialScoringTransfer [DecidableEq S] {I : Type*}
     [Fintype I] [DecidableEq I] {T : ScoringRule S} (hT : T.IsStrictlyProperOn (openProbSimplex S))
     {obs : I → Finset I} {r : I → I} {i : I} (hi : i ∉ obs i) (hri : r i ≠ i) (hr : r i ∉ obs i)
@@ -659,9 +670,15 @@ theorem sum_balancedSequentialScoringTransfer_eq_zero {I : Type*} [Fintype I] (T
     ∑ i : I, M.balancedSequentialScoringTransfer T obs r b x i = 0 := by
   simp [balancedSequentialScoringTransfer, sum_sub_distrib, Equiv.sum_comp]
 
-/-- **Strict sequential truthfulness of budget-balanced sequential peer prediction**: when `b i`'s
-transfer does not depend on `x i` (`b i ≠ i`, `r (b i) ≠ i`, `i ∉ obs (b i)`), subtracting
-`b i`'s sequential score preserves strict optimality of truthful reporting for rater `i`. -/
+/-- **Per-rater strict best-response truthfulness of budget-balanced sequential peer prediction**:
+for a fixed rater `i` whose report does not enter `b i`'s sequential score (`b i ≠ i`,
+`r (b i) ≠ i`, `i ∉ obs (b i)`), subtracting `b i`'s sequential score preserves strict optimality
+of truthful reporting for rater `i`. This is a per-rater result: on any nonempty finite
+full-history singleton arrival stream `obs k = {j : Fin n | j < k}`, `b k ≠ k ∧ k ∉ obs (b k)`
+cannot hold for all `k` (it fails at `k = 0`; see
+`not_forall_unobserved_ref_and_balancer_fullHistory`), and even under finite batched full-history
+release `B_1, ..., B_m`, bijectivity of `b` with `∀ k, k ∉ obs (b k)` forces `b(B_s) = B_s` for
+every batch `s`, requiring `|B_s| ≥ 2` and `|B_m| ≥ 3` (or partial observation). -/
 theorem truthful_isStrictBestResponse_balancedSequentialScoringTransfer [DecidableEq S]
     {I : Type*} [Fintype I] [DecidableEq I] {T : ScoringRule S}
     (hT : T.IsStrictlyProperOn (openProbSimplex S)) {obs : I → Finset I} {r : I → I} {b : I ≃ I}
@@ -687,6 +704,37 @@ theorem truthful_isStrictBestResponse_balancedSequentialScoringTransfer [Decidab
   linarith
 
 end PeerPredictionModel
+
+/-- **Finite full-history obstruction for sequential peer prediction**: on any nonempty finite
+singleton arrival stream `obs i = {j : Fin n | j < i}` (`1 ≤ n`), no reference map
+`r : Fin n → Fin n` leaves `r i` unobserved for every rater (the last rater `n - 1` observes every
+other rater), and no balancing map `b : Fin n → Fin n` avoids `i ∈ obs (b i)` for every rater (the
+first rater `0` is observed by every other rater). Thus simultaneous all-rater feasibility on
+finite `I` requires partial observation or batched full-history release with `|B_s| ≥ 2` and
+`|B_m| ≥ 3`. -/
+theorem not_forall_unobserved_ref_and_balancer_fullHistory {n : ℕ} (hn : 1 ≤ n) :
+    let obs : Fin n → Finset (Fin n) := fun i => univ.filter (· < i)
+    (¬ ∃ r : Fin n → Fin n, ∀ i, r i ≠ i ∧ r i ∉ obs i) ∧
+    (¬ ∃ b : Fin n → Fin n, ∀ i, b i ≠ i ∧ i ∉ obs (b i)) := by
+  intro obs
+  refine ⟨?_, ?_⟩
+  · rintro ⟨r, hr⟩
+    let last : Fin n := ⟨n - 1, by omega⟩
+    obtain ⟨hne, hnot⟩ := hr last
+    have hlt : r last < last := Fin.lt_def.mpr (by
+      have hval := (r last).isLt
+      have hne' : (r last).val ≠ n - 1 := fun e => hne (Fin.ext e)
+      change (r last).val < n - 1
+      omega)
+    exact hnot (mem_filter.mpr ⟨mem_univ _, hlt⟩)
+  · rintro ⟨b, hb⟩
+    let first : Fin n := ⟨0, hn⟩
+    obtain ⟨hne, hnot⟩ := hb first
+    have hlt : first < b first := Fin.lt_def.mpr (by
+      have hne' : (b first).val ≠ 0 := fun e => hne (Fin.ext e)
+      change 0 < (b first).val
+      omega)
+    exact hnot (mem_filter.mpr ⟨mem_univ _, hlt⟩)
 
 /-! ### Exercise 27.6: Explicit `j ≠ r(i)` counterexample to static transfers (p. 697) -/
 
