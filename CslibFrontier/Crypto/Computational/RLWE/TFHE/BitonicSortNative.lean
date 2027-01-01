@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+public import CslibFrontier.Crypto.Computational.RLWE.BitonicLayerNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.BitonicSort
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Native
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.NativeParams
@@ -15,7 +16,7 @@ public import CslibFrontier.Init
 
 import Batteries.Data.Vector.Lemmas
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryTestBit
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.LengthSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
 import CslibFrontier.Tactic.EncLen
@@ -164,20 +165,13 @@ open Cslib Cslib.BitonicSort Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
   else pairs.map Prod.snd ++ pairs.map Prod.fst ++ tail
 
 /-- One compare-exchange layer pass of the iterative TFHE Batcher bitonic sorter at stage `kj.1`
-and step `kj.2`, splitting `cts` into blocks of size `2 * min (2 ^ min kj.2 cts.length.size)
-cts.length`. -/
+and step `kj.2`, delegating to `Cslib.Crypto.RLWE.bitonicLayerStep`. -/
 @[expose] def tfheBitonicLayerStepResidues (d q b_g b_ks ℓ ℓ_ks S B r : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
     (ksk : List (List (List ℕ × ℕ))) (depth : ℕ) (ascending : Bool)
     (cts : List (List ℕ × ℕ)) (kj : ℕ × ℕ) : List (List ℕ × ℕ) :=
-  let half := min (2 ^ min kj.2 cts.length.size) cts.length
-  let chunk := 2 * half
-  let nChunks := if chunk = 0 then 0 else cts.length / chunk
-  ((List.range nChunks).flatMap fun b =>
-    let dir := if kj.1 + 1 = depth then ascending else !(b.testBit (kj.1 - kj.2))
-    tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk dir
-      ((cts.drop (min (b * chunk) cts.length)).take chunk)) ++
-    cts.drop (min (nChunks * chunk) cts.length)
+  bitonicLayerStep (tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk)
+    depth ascending cts kj
 
 /-- Iterative native TFHE bitonic merge stage matching `tfheBitonicMergeVec` over
 `m := cts.length.size - 1` halving compare-exchange steps in direction `ascending`. -/
@@ -196,8 +190,7 @@ all `depth * (depth + 1) / 2` comparator layers without requiring `depth` or `n`
     (ksk : List (List (List ℕ × ℕ)))
     (ascending : Bool) (cts : List (List ℕ × ℕ)) : List (List ℕ × ℕ) :=
   let depth := cts.length.size - 1
-  let schedule := (List.range depth).flatMap fun k => (List.range (k + 1)).reverse.map (k, ·)
-  schedule.foldl (fun acc kj =>
+  (bitonicSortSchedule depth).foldl (fun acc kj =>
     tfheBitonicLayerStepResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk depth ascending acc kj) cts
 
 /-- Native stride-`S`, `⌊q / (2 * d)⌋`-scaled LWE decoder via `lwePhaseResidues` and
@@ -375,108 +368,10 @@ theorem tfheBitonicLayerStepResidues_length (d q b_g b_ks ℓ ℓ_ks S B r : ℕ
     (ksk : List (List (List ℕ × ℕ))) (depth : ℕ) (ascending : Bool)
     (cts : List (List ℕ × ℕ)) (kj : ℕ × ℕ) :
     (tfheBitonicLayerStepResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk
-      depth ascending cts kj).length = cts.length := by
-  rw [tfheBitonicLayerStepResidues]
-  dsimp only
-  set half := min (2 ^ min kj.2 cts.length.size) cts.length
-  by_cases hch : 2 * half = 0
-  · simp [hch]
-  · have hmul : cts.length / (2 * half) * (2 * half) ≤ cts.length := Nat.div_mul_le_self _ _
-    have hmap : ((List.range (cts.length / (2 * half))).map fun b =>
-        ((cts.drop (min (b * (2 * half)) cts.length)).take (2 * half)).length) =
-        List.replicate (cts.length / (2 * half)) (2 * half) :=
-      List.ext_getElem (by simp) fun b hb _ => by
-        simp only [List.length_map, List.length_range] at hb
-        have hle := (Nat.mul_le_mul_right (2 * half) hb).trans hmul
-        have hble := (Nat.mul_le_mul_right (2 * half) (Nat.le_succ b)).trans hle
-        have hsub : 2 * half ≤ cts.length - b * (2 * half) :=
-          Nat.le_sub_of_add_le (by
-            rw [Nat.add_comm, ← Nat.succ_mul]
-            exact hle)
-        simp only [List.getElem_map, List.getElem_range, List.getElem_replicate,
-          List.length_take, List.length_drop, Nat.min_eq_left hble, Nat.min_eq_left hsub]
-    simp only [hch, ↓reduceIte, List.length_append, List.length_flatMap,
-      tfheCompareLayerResidues_length, hmap, List.sum_replicate, smul_eq_mul,
-      List.length_drop, Nat.min_eq_left hmul]
-    omega
-
-private theorem flatMapChunks_append (d q b_g b_ks ℓ ℓ_ks S B r : ℕ)
-    (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
-    (ksk : List (List (List ℕ × ℕ))) (half q₁ q₂ : ℕ) (dir : ℕ → Bool)
-    (u₁ u₂ : List (List ℕ × ℕ)) (h₁ : u₁.length = q₁ * (2 * half))
-    (h₂ : u₂.length = q₂ * (2 * half)) :
-    ((List.range (if 2 * half = 0 then 0 else (u₁ ++ u₂).length / (2 * half))).flatMap fun b =>
-        tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk (dir b)
-          (((u₁ ++ u₂).drop (min (b * (2 * half)) (u₁ ++ u₂).length)).take (2 * half))) ++
-        (u₁ ++ u₂).drop (min ((if 2 * half = 0 then 0 else (u₁ ++ u₂).length / (2 * half)) *
-          (2 * half)) (u₁ ++ u₂).length) =
-      (((List.range (if 2 * half = 0 then 0 else u₁.length / (2 * half))).flatMap fun b =>
-        tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk (dir b)
-          ((u₁.drop (min (b * (2 * half)) u₁.length)).take (2 * half))) ++
-        u₁.drop (min ((if 2 * half = 0 then 0 else u₁.length / (2 * half)) * (2 * half))
-          u₁.length)) ++
-      (((List.range (if 2 * half = 0 then 0 else u₂.length / (2 * half))).flatMap fun b =>
-        tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk (dir (q₁ + b))
-          ((u₂.drop (min (b * (2 * half)) u₂.length)).take (2 * half))) ++
-        u₂.drop (min ((if 2 * half = 0 then 0 else u₂.length / (2 * half)) * (2 * half))
-          u₂.length)) := by
-  by_cases hch : 2 * half = 0
-  · simp [hch]
-  · have hpos : 0 < 2 * half := Nat.pos_of_ne_zero hch
-    have hd1 : u₁.length / (2 * half) = q₁ := by rw [h₁, Nat.mul_div_cancel _ hpos]
-    have hd2 : u₂.length / (2 * half) = q₂ := by rw [h₂, Nat.mul_div_cancel _ hpos]
-    have hd12 : (u₁ ++ u₂).length / (2 * half) = q₁ + q₂ := by
-      rw [List.length_append, h₁, h₂, ← Nat.add_mul, Nat.mul_div_cancel _ hpos]
-    simp only [hch, ↓reduceIte, hd1, hd2, hd12, show u₁.drop (min (q₁ * (2 * half)) u₁.length) = []
-      by simp [h₁], show u₂.drop (min (q₂ * (2 * half)) u₂.length) = [] by simp [h₂],
-      show (u₁ ++ u₂).drop (min ((q₁ + q₂) * (2 * half)) (u₁ ++ u₂).length) = []
-        by simp [h₁, h₂, Nat.add_mul], List.append_nil, List.range_add, List.flatMap_append,
-      List.flatMap_map]
-    congr 1
-    · refine congrArg List.flatten (List.map_congr_left fun b hb => ?_)
-      have hle := Nat.mul_le_mul_right (2 * half) (List.mem_range.mp hb)
-      have hlb := (Nat.mul_le_mul_right (2 * half) (Nat.le_succ b)).trans hle
-      congr 1
-      rw [Nat.min_eq_left (by
-          rw [List.length_append, h₁, h₂]
-          exact hlb.trans (Nat.le_add_right _ _)),
-        Nat.min_eq_left (h₁ ▸ hlb), List.drop_append_of_le_length (h₁ ▸ hlb),
-        List.take_append_of_le_length (by
-          rw [List.length_drop, h₁]
-          exact Nat.le_sub_of_add_le (by
-            rw [Nat.add_comm, ← Nat.succ_mul]
-            exact hle))]
-    · refine congrArg List.flatten (List.map_congr_left fun b hb => ?_)
-      have hle := Nat.mul_le_mul_right (2 * half) (List.mem_range.mp hb).le
-      congr 1
-      rw [Nat.min_eq_left (by
-          rw [List.length_append, h₁, h₂, Nat.add_mul]
-          exact Nat.add_le_add_left hle _),
-        Nat.min_eq_left (h₂ ▸ hle),
-        show (q₁ + b) * (2 * half) = u₁.length + b * (2 * half) by rw [Nat.add_mul, h₁],
-        List.drop_append, List.drop_eq_nil_of_le (Nat.le_add_right _ _), List.nil_append,
-        Nat.add_sub_cancel_left]
-
-private theorem half_len_eq {u : List (List ℕ × ℕ)} {k j : ℕ}
-    (hu : u.length = arity k) (hj : j ≤ k) :
-    min (2 ^ min j u.length.size) u.length = 2 ^ j := by
-  rw [hu, arity_eq_two_pow, Nat.size_pow, Nat.min_eq_left (by omega : j ≤ k + 1)]
-  exact Nat.min_eq_left (Nat.pow_le_pow_right (by decide) hj)
-
-private theorem flatMapChunks_congr_dir (d q b_g b_ks ℓ ℓ_ks S B r : ℕ)
-    (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
-    (ksk : List (List (List ℕ × ℕ))) (half q₁ : ℕ) (u : List (List ℕ × ℕ))
-    (hu : u.length = q₁ * (2 * half)) (hpos : 0 < half) (f₁ f₂ : ℕ → Bool)
-    (hf : ∀ b < q₁, f₁ b = f₂ b) :
-    ((List.range (if 2 * half = 0 then 0 else u.length / (2 * half))).flatMap fun b =>
-        tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk (f₁ b)
-          ((u.drop (min (b * (2 * half)) u.length)).take (2 * half))) =
-      ((List.range (if 2 * half = 0 then 0 else u.length / (2 * half))).flatMap fun b =>
-        tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk (f₂ b)
-          ((u.drop (min (b * (2 * half)) u.length)).take (2 * half))) := by
-  simp only [show 2 * half ≠ 0 by omega, ↓reduceIte, hu,
-    Nat.mul_div_cancel _ (by omega : 0 < 2 * half)]
-  exact congrArg List.flatten (List.map_congr_left fun b hb => by rw [hf b (List.mem_range.mp hb)])
+      depth ascending cts kj).length = cts.length :=
+  bitonicLayerStep_length _
+    (fun dir u _ => tfheCompareLayerResidues_length d q b_g b_ks ℓ ℓ_ks S B r bk ksk dir u)
+    depth ascending cts kj
 
 /-- Power-of-two halving law for `tfheBitonicLayerStepResidues`: any stage `k < depth` splits
 across two equal `arity depth`-element halves, orienting the left half ascending and the right
@@ -489,38 +384,9 @@ theorem tfheBitonicLayerStepResidues_append (d q b_g b_ks ℓ ℓ_ks S B r : ℕ
         (depth + 1) asc (u₁ ++ u₂) (k, j) =
       tfheBitonicLayerStepResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk depth true u₁ (k, j) ++
       tfheBitonicLayerStepResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk depth false u₂ (k, j) := by
-  obtain ⟨q₁, hq₁⟩ := (arity_eq_two_pow depth ▸ Nat.pow_dvd_pow 2 (by omega) :
-    2 ^ (j + 1) ∣ arity depth)
-  have hm1 : 2 ^ (depth - 1 - j) = q₁ := Nat.eq_of_mul_eq_mul_left (Nat.two_pow_pos (j + 1)) (by
-    rw [← pow_add, show j + 1 + (depth - 1 - j) = depth by omega, ← arity_eq_two_pow, hq₁])
-  have hlen : arity depth = q₁ * (2 * 2 ^ j) := by rw [hq₁, pow_succ', Nat.mul_comm]
-  rw [tfheBitonicLayerStepResidues, tfheBitonicLayerStepResidues, tfheBitonicLayerStepResidues]
-  dsimp only
-  rw [half_len_eq (by simp [hu₁, hu₂, arity] : (u₁ ++ u₂).length = arity (depth + 1)) (by omega),
-    half_len_eq hu₁ (by omega), half_len_eq hu₂ (by omega),
-    flatMapChunks_append d q b_g b_ks ℓ ℓ_ks S B r bk ksk (2 ^ j) q₁ q₁ _ u₁ u₂
-      (hu₁.trans hlen) (hu₂.trans hlen)]
-  congr 1
-  · exact congrArg (· ++ _) (flatMapChunks_congr_dir _ _ _ _ _ _ _ _ _ _ _ _ q₁ u₁
-      (hu₁.trans hlen) (Nat.two_pow_pos j) _ _ fun b hb => by
-      by_cases hk' : k + 1 = depth
-      · have hq : q₁ = 2 ^ (k - j) := hm1.symm.trans (congrArg (2 ^ ·) (by omega))
-        simp [hk', Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt (hq ▸ hb)]
-      · simp only [show k + 1 ≠ depth + 1 by omega, hk', ↓reduceIte])
-  · exact congrArg (· ++ _) (flatMapChunks_congr_dir _ _ _ _ _ _ _ _ _ _ _ _ q₁ u₂
-      (hu₂.trans hlen) (Nat.two_pow_pos j) _ _ fun b hb => by
-      by_cases hk' : k + 1 = depth
-      · have hq : q₁ = 2 ^ (k - j) := hm1.symm.trans (congrArg (2 ^ ·) (by omega))
-        simp [hk', Nat.testBit_eq_decide_div_mod_eq, show (q₁ + b) / 2 ^ (k - j) = 1 by
-          rw [hq, Nat.add_div_left _ (Nat.two_pow_pos _), Nat.div_eq_of_lt (hq ▸ hb)]]
-      · obtain ⟨c, hc⟩ : 2 * 2 ^ (k - j) ∣ q₁ :=
-          hm1 ▸ pow_succ' 2 (k - j) ▸ Nat.pow_dvd_pow 2 (by omega)
-        have hdiv : ((q₁ + b) / 2 ^ (k - j)) % 2 = (b / 2 ^ (k - j)) % 2 := by
-          rw [hc, show 2 * 2 ^ (k - j) * c + b = b + 2 ^ (k - j) * (2 * c) by ring,
-            Nat.add_mul_div_left _ _ (Nat.two_pow_pos _)]
-          omega
-        simp only [show k + 1 ≠ depth + 1 by omega, hk', ↓reduceIte,
-          Nat.testBit_eq_decide_div_mod_eq, hdiv])
+  obtain ⟨hjr, hL, hR⟩ := bitonicSortStep_split_dirs depth asc hk hj
+  exact bitonicLayerStep_append_pow _ (depth + 1) depth asc true false u₁ u₂ depth k j
+    (hu₁.trans (arity_eq_two_pow depth)) (hu₂.trans (arity_eq_two_pow depth)) hjr hL hR
 
 /-- `tfheBitonicMergeResidues` agrees with `tfheBitonicMergeVec` on canonical residue lists for
 all `m, q : ℕ` (including `m = 0`, `q = 0`, and `q = 1`). -/
@@ -541,20 +407,18 @@ theorem tfheBitonicMergeResidues_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_k
     | nil => rfl
     | cons j js ihj =>
       have hjk : j < k := hjs j (by simp)
-      obtain ⟨q₁, hq₁⟩ := (arity_eq_two_pow k ▸ Nat.pow_dvd_pow 2 hjk : 2 ^ (j + 1) ∣ arity k)
-      have hlen_k : arity k = q₁ * (2 * 2 ^ j) := by rw [hq₁, pow_succ', Nat.mul_comm]
       rw [List.foldl_cons, List.foldl_cons, List.foldl_cons,
         show step (k + 2) ascending (a₁ ++ a₂) (k + 1, j) =
           step (k + 1) ascending a₁ (k, j) ++ step (k + 1) ascending a₂ (k, j) from by
-        dsimp only [step]
-        rw [tfheBitonicLayerStepResidues, tfheBitonicLayerStepResidues,
-          tfheBitonicLayerStepResidues]
-        dsimp only
-        simp only [↓reduceIte]
-        rw [half_len_eq (by simp [ha₁, ha₂, arity] : (a₁ ++ a₂).length = arity (k + 1)) (by omega),
-          half_len_eq ha₁ hjk.le, half_len_eq ha₂ hjk.le]
-        exact flatMapChunks_append d q b_g b_ks ℓ ℓ_ks S B r (bkResidues bk)
-          (lweKSKResidues ksk) (2 ^ j) q₁ q₁ _ a₁ a₂ (ha₁.trans hlen_k) (ha₂.trans hlen_k)]
+        have hstep_eq : ∀ u, step (k + 1) ascending u (k, j) =
+            step (k + 2) ascending u (k + 1, j) :=
+          fun u => by simp [step, tfheBitonicLayerStepResidues, bitonicLayerStep]
+        rw [hstep_eq a₁, hstep_eq a₂]
+        exact bitonicLayerStep_append_pow
+          (tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r (bkResidues bk) (lweKSKResidues ksk))
+          (k + 2) (k + 2) ascending ascending ascending a₁ a₂ k (k + 1) j
+          (ha₁.trans (arity_eq_two_pow k)) (ha₂.trans (arity_eq_two_pow k)) hjk
+          (fun _ _ => rfl) (fun _ _ => by simp)]
       exact ihj (fun x hx => hjs x (List.mem_cons_of_mem _ hx)) _ _
         ((tfheBitonicLayerStepResidues_length ..).trans ha₁)
         ((tfheBitonicLayerStepResidues_length ..).trans ha₂)
@@ -566,20 +430,13 @@ theorem tfheBitonicMergeResidues_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_k
   | zero => simp [tfheBitonicMergeVec]
   | succ k ih =>
     let cmp := tfheCompareLayerVec b_g b_ks S B r bk ksk ascending cts
-    have hlen : (cts.toList.map lweCtResidues).length = 2 * 2 ^ k := by
-      simp [arity_eq_two_pow, pow_succ, Nat.mul_comm]
-    have hch : 2 * 2 ^ k ≠ 0 := Nat.mul_ne_zero (by decide) (Nat.two_pow_pos k).ne'
     have hlay : step (k + 2) ascending (cts.toList.map lweCtResidues) (k + 1, k) =
         cmp.toList.map lweCtResidues := by
-      dsimp only [step]
-      rw [tfheBitonicLayerStepResidues]
-      dsimp only
-      rw [half_len_eq (by simp : (cts.toList.map lweCtResidues).length = arity (k + 1))
-        (Nat.le_succ k), ite_eq_right hch, hlen, Nat.div_self (Nat.pos_of_ne_zero hch)]
-      simp only [↓reduceIte, List.range_one, List.flatMap_singleton, Nat.zero_mul, Nat.zero_min,
-        Nat.one_mul, Nat.min_self, List.drop_zero, ← hlen, List.take_length, List.drop_length,
-        List.append_nil]
-      exact tfheCompareLayerResidues_eq b_g b_ks S B r bk ksk ascending cts
+      have h := bitonicLayerStep_eq_cmpLayer
+        (tfheCompareLayerResidues d q b_g b_ks ℓ ℓ_ks S B r (bkResidues bk) (lweKSKResidues ksk))
+        (k + 1) ascending (cts.toList.map lweCtResidues) k (by simp [arity_eq_two_pow])
+      simpa only [step, tfheBitonicLayerStepResidues] using
+        h.trans (tfheCompareLayerResidues_eq b_g b_ks S B r bk ksk ascending cts)
     rw [List.range_succ, List.reverse_append, List.reverse_singleton, List.foldl_append,
       List.foldl_cons, List.foldl_nil, show tfheBitonicLayerStepResidues d q b_g b_ks ℓ ℓ_ks
         S B r (bkResidues bk) (lweKSKResidues ksk) (k + 1 + 1) ascending =
@@ -615,17 +472,18 @@ theorem tfheBitonicSortResidues_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks
       rw [List.foldl_cons, List.foldl_cons, List.foldl_cons, hA i u₁ u₂ (hi i (by simp)) hu₁ hu₂]
       exact ih (fun x hx => hi x (List.mem_cons_of_mem _ hx)) _ _
         ((hL true i u₁ (hi i (by simp))).trans hu₁) ((hL false i u₂ (hi i (by simp))).trans hu₂)
+  have hsz {α} (l : List α) m (hl : l.length = arity m) :=
+    show l.length.size - 1 = m by simp [hl, arity_eq_two_pow, Nat.size_pow]
   have hsort (D : ℕ) (asc : Bool) (v : Vector (LWECiphertext n q) (arity D)) :
       (List.range D).foldl (fun acc k => stg D asc k acc) (v.toList.map lweCtResidues) =
         (tfheBitonicSortVec b_g b_ks S B r bk ksk D asc v).toList.map lweCtResidues := by
     induction D generalizing asc with
     | zero => simp [tfheBitonicSortVec]
     | succ D ih =>
-      have hlen_stg k a' u : (stg D a' k u).length = u.length := by
-        dsimp only [stg]
-        induction (List.range (k + 1)).reverse generalizing u with
-        | nil => rfl
-        | cons _ _ ih' => exact (ih' _).trans (tfheBitonicLayerStepResidues_length ..)
+      have hlen_stg k a' u : (stg D a' k u).length = u.length :=
+        (List.range (k + 1)).reverse.rec (motive := fun l => ∀ u, (l.foldl
+          (fun a j => step D a' a (k, j)) u).length = u.length)
+          (fun _ => rfl) (fun _ _ ih' _ => (ih' _).trans (tfheBitonicLayerStepResidues_length ..)) u
       have hsplit : v.toList.map lweCtResidues = _ := toList_map_halves (m := arity D) v
       rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, hsplit,
         hfold_app (P := (· < D)) D asc stg (fun a' k u _ => hlen_stg k a' u) (fun k _ _ hk h1 h2 =>
@@ -640,16 +498,13 @@ theorem tfheBitonicSortResidues_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks
         (Fin.append (tfheBitonicSortVec b_g b_ks S B r bk ksk D true (Vector.ofFn (v.get ∘
           Fin.castAdd (arity D)))).get (tfheBitonicSortVec b_g b_ks S B r bk ksk D false
           (Vector.ofFn (v.get ∘ Fin.natAdd (arity D)))).get))
-      rw [tfheBitonicMergeResidues, show (List.map lweCtResidues _).length.size - 1 = D + 1 by
-        simp [arity_eq_two_pow, Nat.size_pow]] at hm
-      dsimp only [stg, step] at hm ⊢
-      simp only [tfheBitonicLayerStepResidues, ↓reduceIte] at hm ⊢
+      rw [tfheBitonicMergeResidues, hsz _ (D + 1) (by simp)] at hm
+      simp only [stg, step, tfheBitonicLayerStepResidues, bitonicLayerStep, ↓reduceIte] at hm ⊢
       exact hm
-  rw [tfheBitonicSortResidues, show (List.ofFn fun i : Fin (arity depth) =>
-      lweCtResidues (cts i)).length.size - 1 = depth by simp [arity_eq_two_pow, Nat.size_pow],
-    List.foldl_flatMap, show (List.ofFn fun i : Fin (arity depth) => lweCtResidues (cts i)) =
-      (Vector.ofFn cts).toList.map lweCtResidues from
-        List.ext_getElem (by simp) fun _ _ _ => by simp]
+  dsimp only [tfheBitonicSortResidues]
+  rw [bitonicSortSchedule_eq_flatMap, hsz _ depth (by simp), List.foldl_flatMap,
+    show (List.ofFn fun i : Fin (arity depth) => lweCtResidues (cts i)) =
+      (Vector.ofFn cts).toList.map lweCtResidues from List.ext_getElem (by simp) (by simp)]
   have h := hsort depth ascending (Vector.ofFn cts)
   simp only [List.foldl_map] at h ⊢
   refine h.trans (List.ext_getElem (by simp) fun i h1 _ => ?_)
@@ -840,14 +695,9 @@ theorem tfheBitonicLayerStepResidues_bound (d q b_g b_ks ℓ ℓ_ks S B r depth 
     ∀ ct ∈ tfheBitonicLayerStepResidues d q b_g b_ks ℓ ℓ_ks S B r bk ksk
         depth ascending cts kj,
       ct.1.length ≤ maxLen ∧ (∀ c ∈ ct.1, (encNat c).length ≤ maxBits) ∧
-        (encNat ct.2).length ≤ maxBits := by
-  intro ct hct
-  rw [tfheBitonicLayerStepResidues] at hct
-  rcases List.mem_append.mp hct with h1 | h2
-  · obtain ⟨_, _, hb⟩ := List.mem_flatMap.mp h1
-    exact tfheCompareLayer_ctBounded _ _ _ _ _ _ _ _ _ _ _ hqB _ _ _ _
-      (fun x hx => hcts x (List.mem_of_mem_drop (List.mem_of_mem_take hx))) ct hb
-  · exact hcts ct (List.mem_of_mem_drop h2)
+        (encNat ct.2).length ≤ maxBits :=
+  bitonicLayerStep_mem _ depth ascending cts kj
+    (fun _ _ hu => tfheCompareLayer_ctBounded _ _ _ _ _ _ _ _ _ _ _ hqB _ _ _ _ hu) hcts
 
 /-- `tfheReluLUTResidues` is computable in polynomial time with unary `d` and binary
 `q, S, B, r`. -/
@@ -947,64 +797,8 @@ theorem computableInPolyTime_tfheBitonicLayerStepResidues {α : Type} {enc : α 
       (fun x => tfheBitonicLayerStepResidues (d x) (q x) (b_g x) (b_ks x) (ℓ x) (ℓ_ks x)
         (S x) (B x) (r x) (bk x) (ksk x) (depth x) (asc x) (cts x) (kj x))
       enc (encList encLWECtResidues) := by
-  have hctsLen : ComputableInPolyTime (fun x => (cts x).length) enc encUnary := by realize_ppt
-  let chunk (x : α) : ℕ := 2 * min (2 ^ min (kj x).2 (cts x).length.size) (cts x).length
-  have hchunk : ComputableInPolyTime chunk enc encUnary := by
-    have hsz : ComputableInPolyTime (fun x => (cts x).length.size) enc encUnary :=
-      ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp hctsLen)
-    have hexp : ComputableInPolyTime (fun x => min (kj x).2 (cts x).length.size) enc encUnary :=
-      (ComputableInPolyTime.binary_min_unary' hsz
-        (by realize_ppt : ComputableInPolyTime (fun x => (kj x).2) enc encNat)).of_enc_eq
-        fun _ => congrArg encUnary (Nat.min_comm _ _)
-    have hhalf := ComputableInPolyTime.binary_min_unary' hctsLen
-      (ComputableInPolyTime.binary_two_pow.comp hexp)
-    exact (ComputableInPolyTime.unary_add.comp (hhalf.pair hhalf)).of_enc_eq fun x =>
-      congrArg encUnary (by
-        dsimp only [chunk, Function.comp_def]
-        rw [Nat.min_comm]
-        omega)
-  have hnChunks : ComputableInPolyTime
-      (fun x => if chunk x = 0 then 0 else (cts x).length / chunk x) enc encUnary :=
-    (ComputableInPolyTime.binary_min_unary' hctsLen (ComputableInPolyTime.binary_div'
-      (ComputableInPolyTime.unary_to_binary.comp hctsLen)
-      (ComputableInPolyTime.unary_to_binary.comp hchunk))).of_enc_eq fun x =>
-      congrArg encUnary (by
-        split_ifs with h0
-        · simp [h0]
-        · exact (Nat.min_eq_right (Nat.div_le_self _ _)).symm)
-  have hflat := ComputableInPolyTime.flatMapWithInput (encA := encUnary) (encB := encLWECtResidues)
-    (f := fun (x : α) (b : ℕ) =>
-      tfheCompareLayerResidues (d x) (q x) (b_g x) (b_ks x) (ℓ x) (ℓ_ks x)
-        (S x) (B x) (r x) (bk x) (ksk x)
-        (if (kj x).1 + 1 = depth x then asc x else !(b.testBit ((kj x).1 - (kj x).2)))
-        (((cts x).drop (min (b * chunk x) (cts x).length)).take (chunk x)))
-    (by realize_ppt : ComputableInPolyTime
-      (fun x => List.range (if chunk x = 0 then 0 else (cts x).length / chunk x))
-      enc (encList encUnary))
-    (by
-      have hfs := ComputableInPolyTime.fst enc encUnary
-      have hb := ComputableInPolyTime.snd enc encUnary
-      have hoff : ComputableInPolyTime (fun p : α × ℕ =>
-          min (p.2 * chunk p.1) (cts p.1).length) (encProd enc encUnary) encUnary :=
-        (ComputableInPolyTime.binary_min_unary' (hctsLen.comp hfs)
-          (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.unary_to_binary.comp hb)
-            (ComputableInPolyTime.unary_to_binary.comp (hchunk.comp hfs)))).of_enc_eq
-          fun _ => congrArg encUnary (Nat.min_comm _ _)
-      have hsub := ComputableInPolyTime.binary_sub'
-        (by realize_ppt : ComputableInPolyTime (fun p : α × ℕ => (kj p.1).1) _ encNat)
-        (by realize_ppt : ComputableInPolyTime (fun p : α × ℕ => (kj p.1).2) _ encNat)
-      have ht := ComputableInPolyTime.binary_testBit_binary
-        (ComputableInPolyTime.unary_to_binary.comp hb) hsub
-      realize_ppt)
-  have htail : ComputableInPolyTime (fun x =>
-      min ((if chunk x = 0 then 0 else (cts x).length / chunk x) * chunk x) (cts x).length)
-      enc encUnary :=
-    (ComputableInPolyTime.binary_min_unary' hctsLen (ComputableInPolyTime.binary_mul'
-      (ComputableInPolyTime.unary_to_binary.comp hnChunks)
-      (ComputableInPolyTime.unary_to_binary.comp hchunk))).of_enc_eq
-      fun _ => congrArg encUnary (Nat.min_comm _ _)
-  exact (ComputableInPolyTime.listAppend encLWECtResidues).comp
-    (hflat.prod (ComputableInPolyTime.listDropWithInput hcts htail))
+  unfold tfheBitonicLayerStepResidues
+  exact computableInPolyTime_bitonicLayerStep (by realize_ppt) (by realize_ppt) hdepth hasc hcts hkj
 
 private theorem computableInPolyTime_foldLayerSchedule {α : Type} {enc : α ↪ List Bool}
     {d q b_g b_ks ℓ ℓ_ks S B r depth : α → ℕ}
@@ -1086,10 +880,7 @@ theorem computableInPolyTime_tfheBitonicMergeResidues {α : Type} {enc : α ↪ 
       (fun x => tfheBitonicMergeResidues (d x) (q x) (b_g x) (b_ks x) (ℓ x) (ℓ_ks x)
         (S x) (B x) (r x) (bk x) (ksk x) (asc x) (cts x))
       enc (encList encLWECtResidues) := by
-  have hm : ComputableInPolyTime (fun x => (cts x).length.size - 1) enc encUnary := by
-    have hs := ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
-      (by realize_ppt : ComputableInPolyTime (fun x => (cts x).length) enc encUnary))
-    realize_ppt
+  have hm := ComputableInPolyTime.length_size_sub_one_unary hcts
   have hmB := ComputableInPolyTime.unary_to_binary.comp hm
   have h := computableInPolyTime_foldLayerSchedule (depth := fun x => (cts x).length.size - 1 + 1)
     (sched := fun x => (List.range ((cts x).length.size - 1)).reverse.map
@@ -1129,25 +920,9 @@ theorem computableInPolyTime_tfheBitonicSortResidues {α : Type} {enc : α ↪ L
       (fun x => tfheBitonicSortResidues (d x) (q x) (b_g x) (b_ks x) (ℓ x) (ℓ_ks x)
         (S x) (B x) (r x) (bk x) (ksk x) (asc x) (cts x))
       enc (encList encLWECtResidues) := by
-  have hd_u : ComputableInPolyTime (fun x => (cts x).length.size - 1) enc encUnary := by
-    have hs := ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
-      (by realize_ppt : ComputableInPolyTime (fun x => (cts x).length) enc encUnary))
-    realize_ppt
-  have hd_b := ComputableInPolyTime.unary_to_binary.comp hd_u
-  have hschedU : ComputableInPolyTime (fun x => (List.range ((cts x).length.size - 1)).flatMap
-      fun k => (List.range (k + 1)).reverse.map (k, ·)) enc (encList (encProd encUnary encUnary)) :=
-    by realize_ppt
-  have hschedB : ComputableInPolyTime (fun x => (List.range ((cts x).length.size - 1)).flatMap
-      fun k => (List.range (k + 1)).reverse.map (k, ·)) enc (encList (encProd encNat encNat)) :=
-    (ComputableInPolyTime.mapWith (encP := encBool) (encA := encProd encUnary encUnary)
-      (encB := encProd encNat encNat)
-      ((ComputableInPolyTime.unary_to_binary.comp
-          (by realize_ppt : ComputableInPolyTime
-            (fun p : Bool × (ℕ × ℕ) => p.2.1) _ encUnary)).prod
-       (ComputableInPolyTime.unary_to_binary.comp
-          (by realize_ppt : ComputableInPolyTime
-            (fun p : Bool × (ℕ × ℕ) => p.2.2) _ encUnary)))
-      (ComputableInPolyTime.const false) hschedU).of_enc_eq fun _ => congrArg _ (by simp)
+  have hd_b := ComputableInPolyTime.unary_to_binary.comp
+    (ComputableInPolyTime.length_size_sub_one_unary hcts)
+  have hschedB := computableInPolyTime_bitonicSortSchedule hcts
   exact computableInPolyTime_foldLayerSchedule (depth := fun x => (cts x).length.size - 1)
     hd hq hb_g hb_ks hℓ hℓ_ks hS hB hr hbk hksk hd_b hasc hcts hschedB
 

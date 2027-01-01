@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Native
 public import CslibFrontier.Crypto.Computational.RLWE.TreePack
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.LengthSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.RealizePPT
 
@@ -500,8 +501,8 @@ theorem computableInPolyTime_packTreeResidues {α : Type} {enc : α ↪ List Boo
     (encA := encUnary) (step := fun p xs t => pairAdjacent (packStepResidues p.1.1 p.1.2 p.2.1.1
       p.2.1.2 (p.1.1.size - 1 - 1 - t) (p.2.2.getD (p.1.1.size - 1 - 1 - t) [])) xs)
     ((hd.prod hq).prod ((hb.prod hℓ).prod hksk))
-    (ComputableInPolyTime.range.comp (computableInPolyTime_sizeSubOne
-      ((ComputableInPolyTime.length encLWECtResidues).comp hcts))) hleaves hstep
+    (ComputableInPolyTime.range.comp
+      (ComputableInPolyTime.length_size_sub_one_unary hcts)) hleaves hstep
     (fun x xs => xs.length ≤ (cts x).length ∧ (∀ c ∈ xs, c.1.length ≤ d x ∧ c.2.length ≤ d x) ∧
       (xs = leaves x ∨ ∀ c ∈ xs, (∀ r ∈ c.1, r < q x) ∧ (∀ r ∈ c.2, r < q x)))
     (fun x => ⟨by simp [leaves, bitRevPerm_length], fun c hc => by
@@ -602,7 +603,7 @@ theorem computableInPolyTime_packLWEsSparseResidues {α : Type} {enc : α ↪ Li
       (fun x => packLWEsSparseResidues (d x) (q x) (b x) (ℓ x) (ksk x) (cts x))
       enc encCtResidues := by
   have hs := ComputableInPolyTime.unary_sub' (computableInPolyTime_sizeSubOne hd)
-    (computableInPolyTime_sizeSubOne ((ComputableInPolyTime.length encLWECtResidues).comp hcts))
+    (ComputableInPolyTime.length_size_sub_one_unary hcts)
   exact computableInPolyTime_traceDownResidues hd hq hb hℓ hs hksk
     (computableInPolyTime_packTreeResidues hd hq hb hℓ hksk hcts)
 

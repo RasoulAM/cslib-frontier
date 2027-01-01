@@ -763,13 +763,6 @@ private theorem slotBitonicStageBFV_phase_and_noise_le {m t q : ℕ} [Fact t.Pri
 @[expose] def slotBitonicSortBFVNoise (m t q b ℓ B_ksk B_s B : ℕ) : ℕ :=
   slotBitonicRunBFVNoise m t q b ℓ B_ksk B_s (numBitonicLayers (m - 1)) B
 
-private theorem length_schedule (τ : ℕ) : (schedule τ).length = numBitonicLayers τ := by
-  induction τ with
-  | zero => rfl
-  | succ τ ih =>
-    rw [schedule_succ, List.length_append, ih, mergeLayers, List.length_map,
-      List.length_reverse, List.length_range, numBitonicLayers_succ]
-
 private theorem cmpRun_cons_row_eq {m t : ℕ} (hm : 1 ≤ m) (asc : Bool) (p : ℕ × ℕ)
     (rest : List (ℕ × ℕ)) (hrest : ∀ q ∈ rest, q.2 < m - 1)
     (u u1 : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (row : Fin 2)

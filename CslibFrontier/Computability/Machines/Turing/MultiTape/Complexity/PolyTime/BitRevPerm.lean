@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.S
 public import CslibFrontier.Foundations.Data.Nat.Radix.Reversal
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.LengthSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Elem
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.RealizePPT
@@ -210,11 +211,7 @@ theorem ComputableInPolyTime.bitRevPerm {α β : Type} {enc : α ↪ List Bool}
   have hstep := ComputableInPolyTime.flatMapWith (encP := encUnit) hbody
     (ComputableInPolyTime.const ()) ((ComputableInPolyTime.snd _ _).comp
       (ComputableInPolyTime.fst (encProd encUnit (encList (encList encA))) encUnary))
-  have hkU : ComputableInPolyTime (fun x => (xs x).length.size - 1) enc encUnary := by
-    have hs : ComputableInPolyTime (fun x => (xs x).length.size) enc encUnary :=
-      ComputableInPolyTime.binary_size.comp
-        (ComputableInPolyTime.unary_to_binary.comp ((ComputableInPolyTime.length encA).comp hxs))
-    realize_ppt
+  have hkU := ComputableInPolyTime.length_size_sub_one_unary hxs
   have hlenB := hxs.polyBounded_length
   have hxsB := hlenB.mono fun _ => length_le_length_encList encA _
   exact (ComputableInPolyTime.flatten encA).comp (ComputableInPolyTime.foldlWith_inv
