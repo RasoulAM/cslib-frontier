@@ -50,7 +50,8 @@ and five PPT) for `ckksChebDouble`, `ckksChebBabyStep`, `ckksChebBabyTableResidu
 `ckksChebGiantChainResidues`, `ckksChebCombineStep`, and `ckksChebBSGSRec_fold_eq` remain public,
 along with the reusable encoding-bound predicate `ctBounded` and helpers `ctBounded_enc_le`,
 `ctBounded_input_le`, `keys_qs_getD_le`, `ctModSwitchResidues_ctBounded`,
-`ckksChebBSGSResidues_ctBounded`, and `computableInPolyTime_ckksEncDec`.
+`ckksDropLevelsResidues_ctBounded`, `ckksChebBSGSResidues_ctBounded`, and
+`computableInPolyTime_ckksEncDec`.
 Noise bounds are chained from `CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean`.
 Coefficient synthesis (Remez / Chebyshev interpolation), `ModRaise`, and linear transforms are out
 of scope.
@@ -77,6 +78,7 @@ of scope.
   `maxBaby`/`maxSteps` are derived from `leafCoeffs` inside `ckksChebBSGSResidues`).
 * `Cslib.Crypto.RLWE.CKKS.ctBounded_enc_le`, `Cslib.Crypto.RLWE.CKKS.ctBounded_input_le`,
   `Cslib.Crypto.RLWE.CKKS.keys_qs_getD_le`, `Cslib.Crypto.RLWE.CKKS.ctModSwitchResidues_ctBounded`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDropLevelsResidues_ctBounded`,
   `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_ctBounded`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncDec`: reusable ciphertext length/bit-length
   bounds and encrypt-evaluate-decrypt wrapper for leveled CKKS polynomial-time composition.
@@ -261,6 +263,31 @@ private theorem ckksLinCombRescaleResidues_ctBounded (d q q' maxLen maxBits : �
   · simp only [ckksLinCombRescaleResidues, hq, ↓reduceIte]
     exact ctModSwitchResidues_ctBounded q q' maxLen maxBits hq'B hzB _
       (linComb_foldl_length_le q maxLen _ _ ⟨by simpa using hd, by simpa using hd⟩)
+
+/-- One level-drop step preserves `ctBounded maxLen maxBits` when `d ≤ maxLen` and `q'` and `0` fit
+in `maxBits`. -/
+private theorem ckksDropLevelResidues_ctBounded (d q q' maxLen maxBits : ℕ) (delta : ℤ)
+    (ct : List ℕ × List ℕ) (hd : d ≤ maxLen) (hq'B : (encNat q').length ≤ maxBits)
+    (hzB : (encNat 0).length ≤ maxBits) :
+    ctBounded maxLen maxBits (ckksDropLevelResidues d q q' delta ct) :=
+  ckksLinCombRescaleResidues_ctBounded d q q' maxLen maxBits [delta] [ct] hd hq'B hzB
+
+/-- Dropping `k` levels preserves `ctBounded maxLen maxBits` when `d ≤ maxLen` and `0` plus `keys`
+fit in `maxBits`. -/
+theorem ckksDropLevelsResidues_ctBounded (d maxLen maxBits : ℕ)
+    (keys : CKKSLeveledKeysResidues) (k ℓ : ℕ) (ct : List ℕ × List ℕ) (hd : d ≤ maxLen)
+    (hk : (encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits)
+    (hct : ctBounded maxLen maxBits ct) :
+    ctBounded maxLen maxBits (ckksDropLevelsResidues d k ℓ keys ct) :=
+  Nat.rec (motive := fun n => ctBounded maxLen maxBits ((List.range n).foldl (fun acc i =>
+      ckksDropLevelResidues d (keys.qs.getD (ℓ + min k keys.qs.length - 1 - i + 1) 0)
+        (keys.qs.getD (ℓ + min k keys.qs.length - 1 - i) 0)
+        (keys.deltas.getD (ℓ + min k keys.qs.length - 1 - i + 1) 0) acc) ct)) hct
+    (fun _ _ => by
+      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      exact ckksDropLevelResidues_ctBounded d _ _ maxLen maxBits _ _ hd
+        (keys_qs_getD_le keys _ hk) ((Nat.le_add_right _ _).trans hk))
+    (min k keys.qs.length)
 
 private theorem ckksMulRescaleResidues_zero_target (d q b ℓ maxLen : ℕ)
     (rlk : List (List ℕ × List ℕ)) (c₁ c₂ : List ℕ × List ℕ) (hd : d ≤ maxLen) :
@@ -580,7 +607,7 @@ theorem computableInPolyTime_ckksDropLevelsResidues {α : Type} {enc : α ↪ Li
         (par.1.2.deltas.getD (lvl + 1) 0) acc)
     hpar hrange hct hstep (fun x acc => ctBounded (maxLen x) (maxBits x) acc)
     (fun x => ctBounded_input_le (ct x) (Nat.add_le_add_right (Nat.le_add_right _ _) _))
-    (fun x _ _ _ _ => ckksLinCombRescaleResidues_ctBounded _ _ _ (maxLen x) (maxBits x) _ _
+    (fun x _ _ _ _ => ckksDropLevelResidues_ctBounded _ _ _ (maxLen x) (maxBits x) _ _
       (Nat.le_add_right _ _) (keys_qs_getD_le (keys x) _ (Nat.le_add_right _ _))
       ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)))
     hsize (fun _ _ hinv => ctBounded_enc_le hinv)

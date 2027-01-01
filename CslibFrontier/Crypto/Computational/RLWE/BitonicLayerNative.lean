@@ -107,21 +107,17 @@ theorem bitonicSortSchedule_eq_map_schedule :
 
 /-- `bitonicSortSchedule depth` contains exactly `Cslib.BitonicSort.numBitonicLayers depth` layers.
 -/
-theorem bitonicSortSchedule_length :
-    ∀ depth, (bitonicSortSchedule depth).length = BitonicSort.numBitonicLayers depth
-  | 0 => rfl
-  | depth + 1 => by
-    rw [bitonicSortSchedule_succ, List.length_append, bitonicSortSchedule_length depth,
-      BitonicSort.numBitonicLayers_succ]
-    simp
+theorem bitonicSortSchedule_length (depth : ℕ) :
+    (bitonicSortSchedule depth).length = BitonicSort.numBitonicLayers depth := by
+  rw [bitonicSortSchedule_eq_map_schedule, List.length_map, BitonicSort.length_schedule]
 
 /-- Every pair `(k, j)` in `bitonicSortSchedule depth` satisfies `k < depth` and `j ≤ k`. -/
 theorem mem_bitonicSortSchedule {depth : ℕ} {p : ℕ × ℕ} (hp : p ∈ bitonicSortSchedule depth) :
     p.1 < depth ∧ p.2 ≤ p.1 := by
-  simp only [bitonicSortSchedule, List.mem_flatMap, List.mem_range, List.mem_map,
-    List.mem_reverse] at hp
-  obtain ⟨_, hk, _, hj, rfl⟩ := hp
-  exact ⟨hk, Nat.lt_succ_iff.mp hj⟩
+  rw [bitonicSortSchedule_eq_map_schedule, List.mem_map] at hp
+  obtain ⟨q, hq, rfl⟩ := hp
+  have ⟨h1, h2⟩ := BitonicSort.mem_schedule hq
+  exact ⟨by omega, by omega⟩
 
 /-! ### 3. Structural and Halving Laws for `bitonicLayerStep` -/
 

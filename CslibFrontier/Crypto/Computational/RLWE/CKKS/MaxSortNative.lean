@@ -519,9 +519,9 @@ theorem decode_ckksBitonicSortDecryptResidues_error_le {m k₁ k₂ ℓ r top : 
         simp only [BitonicSort.numBitonicLayers, List.ofFn_eq_map,
           show List.finRange (BitonicSort.arity 0) = [⟨0, by decide⟩] from rfl,
           List.map_cons, List.map_nil, ckksBitonicSortDecryptResidues, ckksBitonicSortResidues,
-          bitonicSortSchedule, List.length_singleton, show (1 : ℕ).size = 1 from rfl, Nat.sub_self,
-          List.range_zero, List.flatMap_nil, List.zip_nil_left, List.foldl_nil, Nat.add_zero,
-          List.getD_cons_zero]
+          ckksRunBitonicLayersResidues, bitonicSortSchedule, List.length_singleton,
+          show (1 : ℕ).size = 1 from rfl, Nat.sub_self, List.range_zero, List.flatMap_nil,
+          List.zip_nil_left, List.foldl_nil, Nat.add_zero, List.getD_cons_zero]
         exact ckksDecryptIntResidues_encrypt_zero _ _ _ _ _ _
           (by simpa [List.ofFn_eq_map] using hz)]
       simpa [ckksBitonicSortErr, BitonicSort.numBitonicLayers, BitonicSort.sort] using hb
@@ -532,25 +532,6 @@ theorem decode_ckksBitonicSortDecryptResidues_error_le {m k₁ k₂ ℓ r top : 
       cast_linarith [P.Δ_pos ℓ]
 
 /-! ### 2. Local Ciphertext Bounds for Fold Invariants -/
-
-private theorem dropLevels_ctBounded (d maxLen maxBits : ℕ) (K : CKKSLeveledKeysResidues)
-    (k ℓ : ℕ) (ct : List ℕ × List ℕ) (hd : d ≤ maxLen)
-    (hk : (encNat 0).length + (encCKKSLeveledKeysResidues K).length ≤ maxBits)
-    (hct : ctBounded maxLen maxBits ct) :
-    ctBounded maxLen maxBits (ckksDropLevelsResidues d k ℓ K ct) :=
-  Nat.rec (motive := fun n => ctBounded maxLen maxBits ((List.range n).foldl (fun acc i =>
-      ckksDropLevelResidues d (K.qs.getD (ℓ + min k K.qs.length - 1 - i + 1) 0)
-        (K.qs.getD (ℓ + min k K.qs.length - 1 - i) 0)
-        (K.deltas.getD (ℓ + min k K.qs.length - 1 - i + 1) 0) acc) ct)) hct (fun _ _ => by
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      dsimp only [ckksDropLevelResidues, ckksLinCombRescaleResidues]
-      split_ifs
-      · simp [ctBounded, hd]
-      · exact ctModSwitchResidues_ctBounded _ _ maxLen maxBits
-          (keys_qs_getD_le K _ hk) ((Nat.le_add_right _ _).trans hk) _
-          ⟨by simpa [ctAddResidues, addResidues] using (min_le_left _ _).trans (by simp [hd]),
-           by simpa [ctAddResidues, addResidues] using
-                (min_le_left _ _).trans (by simp [hd])⟩) (min k K.qs.length)
 
 private theorem ctAddSub_drop_relu_ctBounded (d lvl maxLen maxBits : ℕ)
     (K : CKKSLeveledKeysResidues)
@@ -564,7 +545,8 @@ private theorem ctAddSub_drop_relu_ctBounded (d lvl maxLen maxBits : ℕ)
       ctBounded maxLen maxBits (ctSubResidues qLo dr rel) := by
   let dr := ckksDropLevelsResidues d (1 + 3 * (sL.length + 1)) lvl K x
   let rel := ckksReluResidues d lvl K sL cL y
-  obtain ⟨hd1, hd2, hb1, hb2⟩ := dropLevels_ctBounded d maxLen maxBits K _ lvl x hd hk hx
+  obtain ⟨hd1, hd2, hb1, hb2⟩ :=
+    ckksDropLevelsResidues_ctBounded d maxLen maxBits K _ lvl x hd hk hx
   have hrz : K.qs.getD lvl 0 = 0 → ∀ r ∈ rel.1 ++ rel.2, r = 0 := fun hq0 => by
     cases hq : K.qs.getD (lvl + 1) 0 with
     | zero => simp [rel, ckksReluResidues, show K.qs[lvl]?.getD 0 = 0 from hq0,
@@ -633,15 +615,10 @@ private theorem encListCt_input_bnd {d : ℕ} (cts : List (List ℕ × List ℕ)
         (encList encCtResidues cts).length) c := fun c hc => by
   have hcl : 2 * (encCtResidues c).length + 1 ≤ (encList encCtResidues cts).length :=
     length_two_encElem_le_encList encCtResidues hc
-  have h1 : (encList encNat c.1).length ≤ (encCtResidues c).length := by
-    enc_len [encCtResidues]
-  have h2 : (encList encNat c.2).length ≤ (encCtResidues c).length := by
-    enc_len [encCtResidues]
-  have hl1 := (Cslib.Encoding.length_le_length_encList encNat c.1).trans h1
-  have hl2 := (Cslib.Encoding.length_le_length_encList encNat c.2).trans h2
-  refine ⟨by omega, by omega,
-    fun r hr => (length_le_encList_of_mem encNat hr).trans (by omega),
-    fun r hr => (length_le_encList_of_mem encNat hr).trans (by omega)⟩
+  obtain ⟨hl1, hl2, hb1, hb2⟩ := ctBounded_input_le (d := d) c
+    (maxBits := (encNat 0).length + (encCKKSLeveledKeysResidues keys).length +
+      (encList encCtResidues cts).length) (by omega)
+  exact ⟨hl1.trans (by omega), hl2.trans (by omega), hb1, hb2⟩
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 
@@ -849,14 +826,7 @@ private theorem ppt_tournStep :
     let encSt := encProd (encList encCtResidues) encNat
     ComputableInPolyTime (fun q : ((ℕ × CKKSLeveledKeysResidues) ×
       (List (List ℕ × List ℕ) × ℕ)) × CKKSReluRoundLeaves =>
-      let ((d, K), (cts, cur)) := q.1
-      let rl := q.2
-      let lv := cur - (1 + 3 * (rl.stepLeaves.length + 1))
-      (pairAdjacent (fun a b =>
-        ctAddResidues (K.qs.getD lv 0)
-          (ckksDropLevelsResidues d (1 + 3 * (rl.stepLeaves.length + 1)) lv K b)
-          (ckksReluResidues d lv K rl.stepLeaves rl.compLeaf
-            (ctSubResidues (K.qs.getD cur 0) a b))) cts, lv))
+      ckksTournamentStepResidues q.1.1.1 q.1.1.2 q.1.2 q.2)
       (encProd (encProd encP encSt) encCKKSReluRoundLeaves) encSt := by
   let encP := encProd encUnary encCKKSLeveledKeysResidues
   let encSt := encProd (encList encCtResidues) encNat
@@ -928,10 +898,7 @@ theorem computableInPolyTime_ckksTournamentMaxResidues {α : Type} {enc : α ↪
   have hfold := ComputableInPolyTime.foldlWith_inv
     (encP := encProd encUnary encCKKSLeveledKeysResidues) (encA := encCKKSReluRoundLeaves)
     (encB := encProd (encList encCtResidues) encNat)
-    (step := fun (d0, K) (c0, cur) rl => let lv := cur - (1 + 3 * (rl.stepLeaves.length + 1))
-      (pairAdjacent (fun a b => ctAddResidues (K.qs.getD lv 0) (ckksDropLevelsResidues d0
-        (1 + 3 * (rl.stepLeaves.length + 1)) lv K b) (ckksReluResidues d0 lv K rl.stepLeaves
-        rl.compLeaf (ctSubResidues (K.qs.getD cur 0) a b))) c0, lv))
+    (step := fun (d0, K) st rl => ckksTournamentStepResidues d0 K st rl)
     (hd.prod hkeys) hrounds (hcts.prod hstart) ppt_tournStep
     (fun x st => st.1.length ≤ (cts x).length ∧
       st.2 ≤ ℓ x + (roundLeaves x).foldl
@@ -958,10 +925,7 @@ private theorem ppt_layerPairStep :
     let encSt := encProd (encList encCtResidues) encNat
     ComputableInPolyTime (fun q : (((ℕ × CKKSLeveledKeysResidues) × (ℕ × Bool)) ×
       (List (List ℕ × List ℕ) × ℕ)) × ((ℕ × ℕ) × CKKSReluRoundLeaves) =>
-      let (((d, K), (depth, asc)), (cts, cur)) := q.1
-      let (kj, rl) := q.2
-      let lv := cur - (1 + 3 * (rl.stepLeaves.length + 1))
-      (ckksBitonicLayerStepResidues d lv K rl.stepLeaves rl.compLeaf depth asc cts kj, lv))
+      ckksBitonicLayerFoldStepResidues q.1.1.1.1 q.1.1.1.2 q.1.1.2.1 q.1.1.2.2 q.1.2 q.2.1 q.2.2)
       (encProd (encProd encP encSt) encPair) encSt := by
   let encArg := encProd (encProd (encProd (encProd encUnary encCKKSLeveledKeysResidues)
     (encProd encNat encBool)) (encProd (encList encCtResidues) encNat))
@@ -973,26 +937,22 @@ private theorem ppt_layerPairStep :
   exact (computableInPolyTime_ckksBitonicLayerStepResidues (by polytime) hlv (by polytime)
     (by polytime) (by polytime) (by polytime) (by polytime) (by polytime) (by polytime)).prod hlv
 
-private theorem ppt_foldLayerPairs {α : Type} {enc : α ↪ List Bool}
+private theorem ppt_runBitonicLayers {α : Type} {enc : α ↪ List Bool}
     {d ℓ depth : α → ℕ} {keys : α → CKKSLeveledKeysResidues} {asc : α → Bool}
+    {sched : α → List (ℕ × ℕ)} {layerLeaves : α → List CKKSReluRoundLeaves}
     {cts : α → List (List ℕ × List ℕ)}
-    {pairs : α → List ((ℕ × ℕ) × CKKSReluRoundLeaves)}
     (hd : ComputableInPolyTime d enc encUnary) (hℓ : ComputableInPolyTime ℓ enc encNat)
     (hdepth : ComputableInPolyTime depth enc encNat)
     (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
     (hasc : ComputableInPolyTime asc enc encBool)
-    (hcts : ComputableInPolyTime cts enc (encList encCtResidues))
-    (hpairs : ComputableInPolyTime pairs enc
-      (encList (encProd (encProd encNat encNat) encCKKSReluRoundLeaves))) :
+    (hsched : ComputableInPolyTime sched enc (encList (encProd encNat encNat)))
+    (hlayers : ComputableInPolyTime layerLeaves enc (encList encCKKSReluRoundLeaves))
+    (hcts : ComputableInPolyTime cts enc (encList encCtResidues)) :
     ComputableInPolyTime (fun x =>
-      let start := ℓ x + (pairs x).foldl
-        (fun a (_, rl) => a + (1 + 3 * (rl.stepLeaves.length + 1))) 0
-      ((pairs x).foldl (fun st (kj, rl) =>
-        let lv := st.2 - (1 + 3 * (rl.stepLeaves.length + 1))
-        (ckksBitonicLayerStepResidues (d x) lv (keys x) rl.stepLeaves rl.compLeaf
-          (depth x) (asc x) st.1 kj, lv))
-        (cts x, start)).1)
-      enc (encList encCtResidues) := by
+      ckksRunBitonicLayersResidues (d x) (ℓ x) (keys x) (depth x) (asc x) (sched x)
+        (layerLeaves x) (cts x)) enc (encList encCtResidues) := by
+  have hpairs := (ComputableInPolyTime.zip (encProd encNat encNat)
+    encCKKSReluRoundLeaves).comp (hsched.prod hlayers)
   have hstart := ppt_foldStart (f := fun p => p.2.stepLeaves) hℓ hpairs (by polytime)
     (fun b => (Cslib.Encoding.length_le_length_encList encIntTable b.2.stepLeaves).trans
       (by enc_len [encProd_apply, encCKKSReluRoundLeaves_apply]))
@@ -1000,12 +960,12 @@ private theorem ppt_foldLayerPairs {α : Type} {enc : α ↪ List Bool}
     (encP := encProd (encProd encUnary encCKKSLeveledKeysResidues) (encProd encNat encBool))
     (encA := encProd (encProd encNat encNat) encCKKSReluRoundLeaves)
     (encB := encProd (encList encCtResidues) encNat)
-    (step := fun ((d0, K), (dp, a0)) (cts0, cur) (kj, rl) =>
-      let lv := cur - (1 + 3 * (rl.stepLeaves.length + 1))
-      (ckksBitonicLayerStepResidues d0 lv K rl.stepLeaves rl.compLeaf dp a0 cts0 kj, lv))
+    (step := fun ((d0, K), (dp, a0)) st p =>
+      ckksBitonicLayerFoldStepResidues d0 K dp a0 st p.1 p.2)
     ((hd.prod hkeys).prod (hdepth.prod hasc)) hpairs (hcts.prod hstart) ppt_layerPairStep
     (fun x st => st.1.length = (cts x).length ∧
-      st.2 ≤ ℓ x + (pairs x).foldl (fun a b => a + (1 + 3 * (b.2.stepLeaves.length + 1))) 0 ∧
+      st.2 ≤ ℓ x + ((sched x).zip (layerLeaves x)).foldl
+        (fun a b => a + (1 + 3 * (b.2.stepLeaves.length + 1))) 0 ∧
       ∀ c ∈ st.1, ctBounded (d x + (encList encCtResidues (cts x)).length)
         ((encNat 0).length + (encCKKSLeveledKeysResidues (keys x)).length +
           (encList encCtResidues (cts x)).length) c)
@@ -1043,9 +1003,7 @@ theorem computableInPolyTime_ckksBitonicMergeResidues {α : Type} {enc : α ↪ 
       (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd encNat encUnary)))
     hmB (by realize_ppt : ComputableInPolyTime
       (fun x => (List.range ((cts x).length.size - 1)).reverse) enc (encList encUnary))
-  have hpairs := (ComputableInPolyTime.zip (encProd encNat encNat)
-    encCKKSReluRoundLeaves).comp (hsched.prod hlayers)
-  exact ppt_foldLayerPairs hd hℓ (by realize_ppt) hkeys hasc hcts hpairs
+  exact ppt_runBitonicLayers hd hℓ (by realize_ppt) hkeys hasc hsched hlayers hcts
 
 /-- `ckksBitonicSortResidues` is computable in uniform polynomial time with unary `d` and binary
 `ℓ`, `keys`, `layerLeaves`, `ascending`, and `cts`. -/
@@ -1064,9 +1022,8 @@ theorem computableInPolyTime_ckksBitonicSortResidues {α : Type} {enc : α ↪ L
       enc (encList encCtResidues) := by
   have hs := ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
     ((ComputableInPolyTime.length_list encCtResidues).comp hcts))
-  have hpairs := (ComputableInPolyTime.zip (encProd encNat encNat)
-    encCKKSReluRoundLeaves).comp ((computableInPolyTime_bitonicSortSchedule hcts).prod hlayers)
-  exact ppt_foldLayerPairs hd hℓ (by realize_ppt) hkeys hasc hcts hpairs
+  exact ppt_runBitonicLayers hd hℓ (by realize_ppt) hkeys hasc
+    (computableInPolyTime_bitonicSortSchedule hcts) hlayers hcts
 
 /-- `ckksAbsDecryptResidues` is computable in uniform polynomial time with unary `d` and binary
 `ℓ`, `keys`, `stepLeaves`, `s_key`, `a`, `msg`, and `e`. -/
@@ -1256,33 +1213,30 @@ private theorem msWitKeysEq_of (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5
   simp only [leveledKeysResidues, msWitKeys, hQ, hΔ, hb, hks, hrlk,
     show round (16 : ℝ) = 16 by norm_num, List.ofFn_succ, List.ofFn_zero, Fin.val_zero,
     Fin.val_succ, List.replicate_succ, List.replicate_zero]
-private theorem witInput_eq_of (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5 + 4 * j))
-    (lvl : ℕ) (inp : CKKSPlainInput) (ha : inp.a.length = 2) (hm : inp.msg.length = 2)
-    (he : inp.e.length = 2) (hbound : ∀ r ∈ inp.a, r < 2 ^ (5 + 4 * lvl)) :
-    CKKSPlainInput.mk
-      (polyResidues (Negacyclic.ofCoeffs fun i : Fin (2 ^ 1) =>
-        (inp.a.getD i.val 0 : ZMod (P.q lvl))).coeffs)
-      (List.ofFn (Negacyclic.ofCoeffs fun i : Fin (2 ^ 1) => inp.msg.getD i.val 0).coeffs)
-      (List.ofFn (Negacyclic.ofCoeffs fun i : Fin (2 ^ 1) => inp.e.getD i.val 0).coeffs) = inp := by
-  rcases inp with ⟨a, msg, e⟩
-  match a, ha, msg, hm, e, he with
-  | [a0, a1], _, [m0, m1], _, [e0, e1], _ =>
-    have ha0 : a0 < 2 ^ (5 + 4 * lvl) := hbound a0 (by simp)
-    have ha1 : a1 < 2 ^ (5 + 4 * lvl) := hbound a1 (by simp)
-    simp [polyResidues, hQ, List.ofFn_succ, List.ofFn_zero,
-      ZMod.val_natCast, Nat.mod_eq_of_lt ha0, Nat.mod_eq_of_lt ha1]
+private theorem witInput_eq {m : ℕ} (P : LeveledParams m) (lvl : ℕ) (inp : CKKSPlainInput)
+    (ha : inp.a.length = 2 ^ m) (hm : inp.msg.length = 2 ^ m) (he : inp.e.length = 2 ^ m)
+    (hb : ∀ r ∈ inp.a, r < P.q lvl) :
+    polyResidues (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) =>
+        (inp.a.getD i.val 0 : ZMod (P.q lvl))).coeffs = inp.a ∧
+    List.ofFn (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) => inp.msg.getD i.val 0).coeffs = inp.msg ∧
+    List.ofFn (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) => inp.e.getD i.val 0).coeffs = inp.e :=
+  have hz (l : List ℤ) (hl : l.length = 2 ^ m) :
+      List.ofFn (Negacyclic.ofCoeffs fun i : Fin (2 ^ m) => l.getD i.val 0).coeffs = l :=
+    List.ext_getElem (by simp [hl]) fun _ _ h2 => by simp only [List.getElem_ofFn,
+      List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2, Option.getD_some]
+  ⟨List.ext_getElem (by simp [polyResidues, ha]) fun i _ h2 => by simp only [polyResidues,
+      List.getElem_ofFn, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2, Option.getD_some,
+      ZMod.val_natCast, Nat.mod_eq_of_lt (hb inp.a[i] (List.getElem_mem h2))],
+   hz inp.msg hm, hz inp.e he⟩
 private theorem msWitMkCtR_eq_of (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5 + 4 * j))
     (lvl : ℕ) (inp : CKKSPlainInput) (ha : inp.a.length = 2) (hm : inp.msg.length = 2)
     (he : inp.e.length = 2) (hbound : ∀ r ∈ inp.a, r < 2 ^ (5 + 4 * lvl)) :
     ctResidues (msMkCt (P := P) lvl inp) = msWitCtR lvl inp := by
   have : NeZero (P.q lvl) := ⟨(P.q_pos lvl).ne'⟩
-  have h := witInput_eq_of P hQ lvl inp ha hm he hbound
+  have ⟨hA, hM, hE⟩ := witInput_eq P lvl inp ha hm he (fun r hr => hQ lvl ▸ hbound r hr)
   dsimp only [msMkCt, msWitCtR]
   rw [← ckksEncryptResidues_eq (fun _ => (P.q_pos lvl).ne'),
-    ← intResidues_castPoly (fun _ => P.q_pos lvl)]
-  cases inp
-  obtain ⟨ha', hm', he'⟩ := CKKSPlainInput.mk.inj h
-  rw [ha', hm', he']
+    ← intResidues_castPoly (fun _ => P.q_pos lvl), hA, hM, hE]
   simp [msWitSKey, msWitKeyS, hQ, List.ofFn_succ, List.ofFn_zero]
 
 private def witPair {α : Type} (x y : α) : Fin (BitonicSort.arity 1) → α :=
@@ -1461,7 +1415,8 @@ private example :
         from rfl, List.map_cons, List.map_nil, phase_q1_eq_zero P rfl,
         centerLiftPoly, Negacyclic.coeffs_ofCoeffs]
       decide +kernel]
-    simp only [ckksBitonicSortDecryptResidues, ckksBitonicSortResidues, bitonicSortSchedule,
+    simp only [ckksBitonicSortDecryptResidues, ckksBitonicSortResidues,
+      ckksRunBitonicLayersResidues, bitonicSortSchedule,
       List.length_singleton, show (1 : ℕ).size = 1 from rfl, Nat.sub_self, List.range_zero,
       List.flatMap_nil, List.zip_nil_left, List.foldl_nil, Nat.add_zero, K0, leveledKeysResidues, P,
       List.ofFn_eq_map, List.finRange_succ, List.finRange_zero, List.map_cons, List.map_nil,
@@ -1623,9 +1578,11 @@ private theorem witPairInps_eq (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5
       (polyResidues (witPair (witMkA (P := P) lvl witIn0) (witMkA lvl witIn1) i).coeffs)
       (List.ofFn (witPair (witMkZ witIn0.msg) (witMkZ witIn1.msg) i).coeffs)
       (List.ofFn (witPair (witMkZ witIn0.e) (witMkZ witIn1.e) i).coeffs)) = [witIn0, witIn1] := by
+  have h0' := witInput_eq P lvl witIn0 rfl rfl rfl (fun r hr => hQ lvl ▸ h0 r hr)
+  have h1' := witInput_eq P lvl witIn1 rfl rfl rfl (fun r hr => hQ lvl ▸ h1 r hr)
   rw [witOfFn_arity1]
-  simp only [witPair, ↓reduceIte, one_ne_zero, witMkA, witMkZ,
-    witInput_eq_of P hQ lvl witIn0 rfl rfl rfl h0, witInput_eq_of P hQ lvl witIn1 rfl rfl rfl h1]
+  simp only [witPair, ↓reduceIte, one_ne_zero, witMkA, witMkZ, h0'.1, h0'.2.1, h0'.2.2,
+    h1'.1, h1'.2.1, h1'.2.2]
 
 -- Genuine `LeveledParams 1` link witnesses tying all six `*_eq`, four `*Decrypt*_eq`, and four
 -- `decode_*_eq_decrypt` theorems to the pinned outputs.
@@ -1708,19 +1665,21 @@ private example :
   have hk := msWitKeysEq_of P hQ hΔ hb hks rlk hrlk
   have hs : List.ofFn msWitSKey.coeffs = msWitKeyS := by
     simp [msWitSKey, msWitKeyS, List.ofFn_succ, List.ofFn_zero]
-  have hP lvl inp ha hm he hb : polyResidues (witMkA (P := P) lvl inp).coeffs = inp.a :=
-    congrArg CKKSPlainInput.a (witInput_eq_of P hQ lvl inp ha hm he hb)
-  have hZ : ∀ l : List ℤ, l.length = 2 → List.ofFn (witMkZ l).coeffs = l := fun l hl => by
-    match l, hl with | [x, y], _ => simp [witMkZ, List.ofFn_succ, List.ofFn_zero]
-  have hrA : ckksAbsDecryptResidues (2 ^ 1) 0 msWitKeys [] msWitKeyS witIn0.a witIn0.msg
-      witIn0.e = [-12, 4] := by decide +kernel
-  have hrC : ckksCompareSwapDecryptResidues (2 ^ 1) 0 msWitKeys [] msWitCompLeaf msWitKeyS
-      witIn0.a witIn1.a witIn0.msg witIn0.e witIn1.msg witIn1.e = ([-3, 15], [3, 10]) := by
-    decide +kernel
-  have hrT : ckksTournamentMaxDecryptResidues (2 ^ 1) 0 msWitKeys (witR0 1) msWitKeyS
-      [witIn0, witIn1] = [3, 10] := by decide +kernel
-  have hrS : ckksBitonicSortDecryptResidues (2 ^ 1) 0 msWitKeys (witR0 1) true msWitKeyS
-      [witIn0, witIn1] = [[-3, 15], [3, 10]] := by decide +kernel
+  have hP lvl inp (ha : inp.a.length = 2) (hm : inp.msg.length = 2) (he : inp.e.length = 2)
+      (hbd : ∀ r ∈ inp.a, r < 2 ^ (5 + 4 * lvl)) :
+      polyResidues (witMkA (P := P) lvl inp).coeffs = inp.a :=
+    (witInput_eq P lvl inp ha hm he (fun r hr => hQ lvl ▸ hbd r hr)).1
+  have hZ (l : List ℤ) (hl : l.length = 2) : List.ofFn (witMkZ l).coeffs = l :=
+    (witInput_eq P 0 ⟨[0, 0], l, [0, 0]⟩ rfl hl rfl (by simp [P.q_pos 0])).2.1
+  have hrA := (by decide +kernel : ckksAbsDecryptResidues (2 ^ 1) 0 msWitKeys [] msWitKeyS
+    witIn0.a witIn0.msg witIn0.e = [-12, 4])
+  have hrC := (by decide +kernel : ckksCompareSwapDecryptResidues (2 ^ 1) 0 msWitKeys []
+    msWitCompLeaf msWitKeyS witIn0.a witIn1.a witIn0.msg witIn0.e witIn1.msg witIn1.e =
+      ([-3, 15], [3, 10]))
+  have hrT := (by decide +kernel : ckksTournamentMaxDecryptResidues (2 ^ 1) 0 msWitKeys (witR0 1)
+    msWitKeyS [witIn0, witIn1] = [3, 10])
+  have hrS := (by decide +kernel : ckksBitonicSortDecryptResidues (2 ^ 1) 0 msWitKeys (witR0 1)
+    true msWitKeyS [witIn0, witIn1] = [[-3, 15], [3, 10]])
   have ⟨hC1, hC2⟩ := decode_ckksCompareSwapDecryptResidues_eq_decrypt (k := 0) (top := 12) P rlk
     (fun _ _ => by decide) msWitSKey (witMkA 4 witIn0) (witMkA 4 witIn1)
     (witMkZ witIn0.msg) (witMkZ witIn0.e) (witMkZ witIn1.msg) (witMkZ witIn1.e)
