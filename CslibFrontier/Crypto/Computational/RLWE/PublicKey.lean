@@ -1289,20 +1289,132 @@ private example (s e_pk u e₀ e₁ : Negacyclic ℤ 2) (a : Negacyclic (ZMod 97
   ⟨bfv_decrypt_encryptDet s e_pk u e₀ e₁ a m hs he hu he₀ he₁ (by norm_num [pkNoiseBound]),
     bgv_decrypt_encryptDet s e_pk u e₀ e₁ a m hs he hu he₀ he₁ (by norm_num [pkNoiseBound])⟩
 
--- A growing family with random binary samplers satisfies the efficiency hypotheses of
--- `Family.isPPTOn_keyGen`, `Family.isPPTOn_encrypt` and `Family.indCPAOn_of_decisionModuleLWEWith`,
--- and has `η` coprime to `q`.
+-- Growing power-of-two cyclotomic `Family` witness (`d κ = 2 ^ Nat.size (κ + 1)`,
+-- `q κ = 288 * (d κ) ^ 3 + 1`, i.i.d. `{0, 1}` samplers) satisfying the efficiency and coprimality
+-- hypotheses of `Family.isPPTOn_keyGen`, `Family.isPPTOn_encrypt`,
+-- `Family.computableInPolyTime_validMessages`, and `Family.indCPAOn_of_decisionModuleLWEWith`
+-- together with the fresh BFV (`η = 1`) and BGV (`η = 3`) decryption budgets at `t = 3` for every
+-- `κ : ℕ`.
 private example :
-    ComputableInPolyTime (fun κ => κ + 1) encUnary encUnary ∧
-      ComputableInPolyTime (fun κ => 2 * κ + 3) encUnary encNat ∧
-      ComputableInPolyTime (fun _ => 1) encUnary encNat ∧
-      IsPPTOn encUnary (encList encNat)
-        (fun κ => OracleComp.replicate (κ + 1) (ProbComp.sampleModNat 1 2)) ∧
-      ∀ κ, Nat.Coprime 1 (2 * κ + 3) := by
+    let d : ℕ → ℕ := fun κ => 2 ^ Nat.size (κ + 1)
+    let q : ℕ → ℕ := fun κ => 288 * (d κ) ^ 3 + 1
+    let samp : ℕ → ProbComp (List ℕ) :=
+      fun κ => OracleComp.replicate (d κ) (ProbComp.sampleModNat 1 2)
+    let mkFam : ℕ → Family := fun η0 =>
+      { d, q, η := fun _ => η0, neZero_q := fun _ => ⟨by positivity⟩
+        sampleS := samp, sampleEPk := samp, sampleU := samp, sampleE0 := samp, sampleE1 := samp }
+    let Fbfv := mkFam 1
+    let Fbgv := mkFam 3
+    ComputableInPolyTime Fbfv.d encUnary encUnary ∧
+      ComputableInPolyTime Fbfv.q encUnary encNat ∧
+      IsPPTOn encUnary (encProd encBits encBits) Fbfv.keyGen ∧
+      IsPPTOn (encKeyedInput encBits) encBits (fun ⟨κ, pk, msg⟩ => Fbfv.encrypt κ pk msg) ∧
+      IsPPTOn encUnary (encProd encBits encBits) Fbgv.keyGen ∧
+      IsPPTOn (encKeyedInput encBits) encBits (fun ⟨κ, pk, msg⟩ => Fbgv.encrypt κ pk msg) ∧
+      ComputableInPolyTime (fun ⟨κ, pk, m₀, m₁⟩ => Fbfv.validMessages κ pk m₀ m₁)
+        (Encryption.encChallengePairInput encBits) encBool ∧
+      (∀ κ, Nat.Coprime (Fbfv.η κ) (Fbfv.q κ) ∧ Nat.Coprime (Fbgv.η κ) (Fbgv.q κ)) ∧
+      (∀ κ, 2 * (3 * pkNoiseBound (Fbfv.d κ) 1 1 1 1 + (Fbfv.q κ % 3) * (3 - 1)) < Fbfv.q κ ∧
+        2 * (3 / 2 + 3 * pkNoiseBound (Fbgv.d κ) 1 1 1 1) < Fbgv.q κ) := by
+  intro d q samp mkFam Fbfv Fbgv
+  have hd_le (κ : ℕ) : 2 ≤ d κ ∧ d κ ≤ 2 * (κ + 1) := by
+    have hs : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
+    have hlow : 2 ^ (Nat.size (κ + 1) - 1) ≤ κ + 1 :=
+      Nat.lt_size.mp (Nat.sub_lt hs Nat.zero_lt_one)
+    refine ⟨le_trans (by decide) (Nat.pow_le_pow_right (by decide) hs), ?_⟩
+    calc d κ = 2 * 2 ^ (Nat.size (κ + 1) - 1) := by
+          rw [show d κ = 2 ^ Nat.size (κ + 1) from rfl, ← pow_succ', Nat.sub_add_cancel hs]
+      _ ≤ 2 * (κ + 1) := Nat.mul_le_mul_left 2 hlow
+  have hd_bin : ComputableInPolyTime Fbfv.d encUnary encNat :=
+    ComputableInPolyTime.binary_two_pow.comp
+      (ComputableInPolyTime.binary_size.comp
+        (ComputableInPolyTime.unary_to_binary.comp (by realize_ppt)))
+  have hd : ComputableInPolyTime Fbfv.d encUnary encUnary :=
+    (ComputableInPolyTime.binary_min_unary'
+      (by realize_ppt : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1)) encUnary encUnary)
+      hd_bin).of_enc_eq fun κ => congrArg encUnary (Nat.min_eq_right (hd_le κ).2).symm
+  have hq : ComputableInPolyTime Fbfv.q encUnary encNat :=
+    ComputableInPolyTime.binary_add'
+      (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.const 288)
+        ((ComputableInPolyTime.binary_mul' hd_bin
+          (ComputableInPolyTime.binary_mul' hd_bin hd_bin)).of_enc_eq
+            fun κ => congrArg encNat (by ring)))
+      (ComputableInPolyTime.const 1)
+  have h1 : ComputableInPolyTime Fbfv.η encUnary encNat := ComputableInPolyTime.const 1
+  have h3 : ComputableInPolyTime Fbgv.η encUnary encNat := ComputableInPolyTime.const 3
   have hbit : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
     isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
-  exact ⟨by realize_ppt, by realize_ppt, ComputableInPolyTime.const 1, by realize_ppt,
-    fun _ => Nat.coprime_one_left _⟩
+  have hd_raw : ComputableInPolyTime d encUnary encUnary := hd
+  have hsamp : IsPPTOn encUnary (encList encNat) samp := by realize_ppt [samp]
+  have hcop3 (κ : ℕ) : Nat.Coprime 3 (q κ) := by
+    rw [show q κ = 1 + 96 * (d κ) ^ 3 * 3 by
+      dsimp only [q]
+      ring]
+    exact (Nat.coprime_add_mul_right_right 3 1 _).mpr (Nat.coprime_one_right 3)
+  have hbudget (κ : ℕ) :
+      2 * (3 * pkNoiseBound (d κ) 1 1 1 1 + (q κ % 3) * (3 - 1)) < q κ ∧
+        2 * (3 / 2 + 3 * pkNoiseBound (d κ) 1 1 1 1) < q κ := by
+    have h2 := (hd_le κ).1
+    have hmod : q κ % 3 ≤ 2 := Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
+    have hsq : 4 ≤ d κ * d κ := by nlinarith
+    have hcub : 4 * d κ ≤ (d κ) ^ 3 := by
+      rw [pow_succ, pow_two]
+      nlinarith
+    simp only [pkNoiseBound, q]
+    omega
+  exact ⟨hd, hq, Family.isPPTOn_keyGen hd hq h1 hsamp hsamp,
+    Family.isPPTOn_encrypt hd hq h1 hsamp hsamp hsamp,
+    Family.isPPTOn_keyGen hd hq h3 hsamp hsamp,
+    Family.isPPTOn_encrypt hd hq h3 hsamp hsamp hsamp,
+    Family.computableInPolyTime_validMessages hd hq,
+    fun κ => ⟨Nat.coprime_one_left _, hcop3 κ⟩, hbudget⟩
+
+-- Negative schedule witness: on the non-power-of-two linear schedule `(d κ = κ + 1, q κ = 2κ + 3)`
+-- with `{0, 1}` errors, `pkNoiseBound (κ + 1) 1 1 1 1 = q κ`, BFV decryption at `κ = 0` (`d = 1`,
+-- `q = 3`, `t = 2`) decodes an encryption of `0` to `1 ≠ 0`, and at odd degree `d = 3` (`X + 1 ∣
+-- X^3 + 1`) alternating evaluation is a ring homomorphism into `ZMod 7`.
+private example :
+    (∀ κ, pkNoiseBound (κ + 1) 1 1 1 1 = 2 * κ + 3) ∧
+      BFV.decrypt 2 (castPoly (0 : Negacyclic ℤ 1))
+        (encryptDet 1 (keyGenDet 1 (castPoly (0 : Negacyclic ℤ 1)) (0 : Negacyclic (ZMod 3) 1)
+            (castPoly (Negacyclic.ofCoeffs ![1])))
+          (castPoly (Negacyclic.ofCoeffs ![1])) (castPoly (0 : Negacyclic ℤ 1))
+          (castPoly (Negacyclic.ofCoeffs ![1]))
+          (castPoly ((BFV.delta 3 2 : ℤ) • BFV.plainLift (0 : Negacyclic (ZMod 2) 1)))) ≠ 0 ∧
+      ∀ p r : Negacyclic (ZMod 7) 3,
+        let ev : Negacyclic (ZMod 7) 3 → ZMod 7 :=
+          fun x => x.coeffs 0 - x.coeffs 1 + x.coeffs 2
+        ev (p * r) = ev p * ev r := by
+  refine ⟨fun κ => by
+      simp only [pkNoiseBound]
+      omega,
+    ?_, fun p r => ?_⟩
+  · intro h
+    have h0 := congrArg (fun x : Negacyclic (ZMod 2) 1 => x.coeffs 0) h
+    have hph : (encryptDet 1 (keyGenDet 1 (castPoly (0 : Negacyclic ℤ 1))
+        (0 : Negacyclic (ZMod 3) 1) (castPoly (Negacyclic.ofCoeffs ![1])))
+        (castPoly (Negacyclic.ofCoeffs ![1])) (castPoly (0 : Negacyclic ℤ 1))
+        (castPoly (Negacyclic.ofCoeffs ![1]))
+        (castPoly ((BFV.delta 3 2 : ℤ) • BFV.plainLift (0 : Negacyclic (ZMod 2) 1)))).phase
+        (castPoly (0 : Negacyclic ℤ 1)) = Negacyclic.ofCoeffs ![2] := by
+      rw [phase_encryptDet_keyGenDet]
+      ext i
+      fin_cases i
+      decide
+    rw [BFV.decrypt, Negacyclic.coeffs_ofCoeffs, hph, Negacyclic.coeffs_ofCoeffs,
+      Matrix.cons_val_zero, Negacyclic.coeffs_zero, Pi.zero_apply] at h0
+    have hms : ZMod.modulusSwitch 2 (2 : ZMod 3) = (1 : ZMod 2) := by
+      rw [ZMod.modulusSwitch, show ((2 : ZMod 3).valMinAbs : ℚ) = -1 by decide, round_eq,
+        show ((2 : ℕ) : ℚ) / ((3 : ℕ) : ℚ) * -1 + 1 / 2 = ((-1 : ℤ) : ℚ) + 5 / 6 by norm_num,
+        Int.floor_intCast_add, show ⌊(5 / 6 : ℚ)⌋ = 0 by norm_num]
+      decide
+    rw [hms] at h0
+    exact one_ne_zero h0
+  · simp only [Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct, rotMatrix,
+      Matrix.of_apply, Fin.sum_univ_three]
+    dsimp only [Fin.val_zero, Fin.val_one, Fin.val_two]
+    norm_num
+    ring
 
 -- With `η = q = 2` the key error vanishes for every mask `a`, so the key satisfies
 -- `keyGenDet 2 s a e = ⟨a, a * s⟩` and, for `d ≥ 1`, is not pseudorandom: the coprimality
