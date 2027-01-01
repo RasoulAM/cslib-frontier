@@ -8,13 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Classes.Alternation.Game
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.GuessVerify
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.BlockReplay
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Bounds
+import CslibFrontier.Computability.Complexity.Classes.Alternation.CertificateBlocks
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.FunProp
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputFromTape
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.Fin.Embedding
@@ -46,6 +44,9 @@ computable in unary, and whose verifier runs, within time `O(t n)`, with `n + L 
 `ATIME t` (`Cslib.Complexity.mem_ATIME_of_alternation`). The term `n` pays for copying the instance
 next to the moves, since the input head is sequential. Both results come from one private bound on
 the time of the guess-then-verify machine in terms of the times of its two deterministic phases.
+The certificate-block adapter uses the same normalization and tape redirection. It prepares owner
+markers instead of `true` bits, and bounds the verifier on all filled frames of the prescribed
+length, regardless of the verifier's output.
 
 ## Main results
 
@@ -56,6 +57,8 @@ the time of the guess-then-verify machine in terms of the times of its two deter
   in `AP`.
 * `Cslib.Complexity.mem_ATIME_of_alternation`: a game of `O(t n)` moves with a verifier within time
   `O(t n)` is in `ATIME t`.
+* `Cslib.Complexity.exists_certificateBlockATM`: fixed polynomial-width certificate blocks compile
+  to one alternating machine with a polynomial clock and at most one switch per block boundary.
 
 ## References
 
@@ -171,6 +174,67 @@ open _root_.Turing _root_.Turing.MultiTapeTM
 
 variable {α : Type} {enc : α ↪ List Bool} {A : Set α}
 
+/-- Deterministic preparation and verification on the same tape. Preparation writes the word
+`g a`; verification reads a filled frame of exactly `L a` moves. The clocks do not depend on the
+contents of the moves. -/
+private structure GuessVerifyPhases (enc : α ↪ List Bool) (g : α → List Bool) (L : α → ℕ)
+    (W : List Bool × α → Bool) (tprep tverify : α → ℕ) where
+  tapeCount : ℕ
+  PrepState : Type
+  VerifyState : Type
+  prepFinite : Finite PrepState
+  verifyFinite : Finite VerifyState
+  tape : Fin tapeCount
+  prep : MultiTapeTM tapeCount Bool PrepState
+  verify : MultiTapeTM tapeCount Bool VerifyState
+  prep_run (a : α) : prep.runFrom (Cfg.init prep.q₀ (enc a)) (tprep a) =
+    wordsCfg (enc a) none (Function.update (fun _ => []) tape (g a)) []
+  verify_run (a : α) (z : List Bool) (hz : z.length = L a) :
+    let out := verify.runFrom (wordsCfg (enc a) (some verify.q₀)
+      (Function.update (fun _ => []) tape (delimit z ++ enc a)) []) (tverify a)
+    out.state = none ∧ out.output = [W (z, a)]
+
+private theorem normalizeGuessVerifyPhases {g : α → List Bool} {L : α → ℕ}
+    {W : List Bool × α → Bool}
+    {tg sg : α → ℕ} {tv sv : List Bool × α → ℕ} {tvBound : α → ℕ}
+    (hTg : ComputableInTimeAndSpace g enc encBits tg sg)
+    (hTv : ComputableInTimeAndSpace W (encProd encBits enc) encBool tv sv)
+    (htv : ∀ a (z : List Bool), z.length = L a → tv (z, a) ≤ tvBound a) :
+    ∃ cg cv : ℕ, Nonempty (GuessVerifyPhases enc g L W
+      (fun a => cg * (tg a + 1) + (g a).length + 2) (fun a => cv * (tvBound a + 1) + 4)) := by
+  obtain ⟨cg, _, k₁, S₁, hfin₁, Tg, hTg⟩ := Internal.NormalForm.exactBounds hTg
+  obtain ⟨cv, _, k₂, S₂, hfin₂, Tv, hTv⟩ := Internal.NormalForm.exactBounds hTv
+  let : Finite S₁ := hfin₁
+  let : Finite S₂ := hfin₂
+  have hk₁ : k₁ + 1 ≤ k₁ + 1 + (k₂ + 2) := by omega
+  have hk₂ : k₂ + 2 ≤ k₁ + 1 + (k₂ + 2) := by omega
+  let B : Fin (k₁ + 1 + (k₂ + 2)) := ⟨0, by omega⟩
+  let prep := Tg.outputToWord.extendTapes (Fin.embeddingAt hk₁ (Fin.last k₁) B)
+  let verify := (Tv.inputFromWord true).extendTapes (Fin.embeddingAt hk₂ (Fin.natAdd k₂ 0) B)
+  refine ⟨cg, cv, ⟨{
+    tapeCount := k₁ + 1 + (k₂ + 2)
+    PrepState := S₁ ⊕ RewindWorkState
+    VerifyState := MarkWorkState ⊕ S₂ ⊕ MarkWorkState
+    prepFinite := inferInstance
+    verifyFinite := inferInstance
+    tape := B
+    prep := prep
+    verify := verify
+    prep_run := ?_
+    verify_run := ?_ }⟩⟩
+  · intro a
+    obtain ⟨_, _, hrun, ⟨rfl, rfl⟩, -⟩ := transformsTapes_iff_runFrom.mp
+      ((hTg a).outputToWord_onTape (Fin.embeddingAt_source hk₁ (Fin.last k₁) B))
+      (enc a) (fun _ => []) [] ⟨rfl, rfl⟩
+    exact Cfg.init_eq_wordsCfg .. ▸ hrun
+  · intro a z hz
+    have hs := (hTv (z, a)).mono (Nat.mul_le_mul_left cv (Nat.add_le_add_right (htv a z hz) 1))
+      le_rfl
+    obtain ⟨_, _, hrun, ⟨rfl, rfl⟩, -⟩ := transformsTapes_iff_runFrom.mp
+      (hs.inputFromWord_extendTapes true (Fin.embeddingAt_source hk₂ (Fin.natAdd k₂ 0) B))
+      (enc a) _ [] rfl
+    exact ⟨congrArg Cfg.state hrun, congrArg Cfg.output hrun⟩
+
 /-- **The guess-then-verify machine decides a game within the time of its phases.** Suppose that
 the preparation phase writes the frame of `L a` bits `true` followed by `enc a` within `tg a`
 steps, and that the verifier computes `W (z, a)` from the frame of any `L a` moves `z` followed by
@@ -186,38 +250,15 @@ private theorem decidableInTime_guessVerify {L : α → ℕ} {W : List Bool × �
     (hA : ∀ a, a ∈ A ↔ Alternation true (List.replicate (L a) 1) fun z => W (z, a) = true) :
     ∃ C, MultiTapeATM.DecidableInTime A enc fun a =>
       C * (tg a + (enc a).length + L a + tvBound a + 1) := by
-  obtain ⟨cg, _, k₁, S₁, _, Tg, hTg⟩ := Internal.NormalForm.exactBounds hTg
-  obtain ⟨cv, _, k₂, S₂, _, Tv, hTv⟩ := Internal.NormalForm.exactBounds hTv
-  have hk₁ : k₁ + 1 ≤ k₁ + 1 + (k₂ + 2) := by omega
-  have hk₂ : k₂ + 2 ≤ k₁ + 1 + (k₂ + 2) := by omega
-  let B : Fin (k₁ + 1 + (k₂ + 2)) := ⟨0, by omega⟩
-  let prep := Tg.outputToWord.extendTapes (Fin.embeddingAt hk₁ (Fin.last k₁) B)
-  let verify := (Tv.inputFromWord true).extendTapes (Fin.embeddingAt hk₂ (Fin.natAdd k₂ 0) B)
-  have hprep (a : α) : prep.runFrom (Cfg.init prep.q₀ (enc a))
-      (cg * (tg a + 1) + (delimit (List.replicate (L a) true) ++ enc a).length + 2) =
-      wordsCfg (enc a) none (Function.update (fun _ => []) B
-        (delimit (List.replicate (L a) true) ++ enc a)) [] := by
-    obtain ⟨_, _, hrun, ⟨rfl, rfl⟩, -⟩ := transformsTapes_iff_runFrom.mp
-      ((hTg a).outputToWord_onTape (Fin.embeddingAt_source hk₁ (Fin.last k₁) B))
-      (enc a) (fun _ => []) [] ⟨rfl, rfl⟩
-    exact Cfg.init_eq_wordsCfg .. ▸ hrun
-  have hverify (a : α) (z : List Bool) (hz : z.length = L a) :
-      (verify.runFrom (wordsCfg (enc a) (some verify.q₀)
-        (Function.update (fun _ => []) B (delimit z ++ enc a)) [])
-        (cv * (tvBound a + 1) + 4)).state = none ∧
-      (verify.runFrom (wordsCfg (enc a) (some verify.q₀)
-        (Function.update (fun _ => []) B (delimit z ++ enc a)) [])
-        (cv * (tvBound a + 1) + 4)).output = [W (z, a)] := by
-    have hs := (hTv (z, a)).mono (Nat.mul_le_mul_left cv (Nat.add_le_add_right (htv a z hz) 1))
-      le_rfl
-    obtain ⟨_, _, hrun, ⟨rfl, rfl⟩, -⟩ := transformsTapes_iff_runFrom.mp
-      (hs.inputFromWord_extendTapes true (Fin.embeddingAt_source hk₂ (Fin.natAdd k₂ 0) B))
-      (enc a) _ [] rfl
-    exact ⟨congrArg Cfg.state hrun, congrArg Cfg.output hrun⟩
-  refine ⟨cg + cv + 10, k₁ + 1 + (k₂ + 2), _, inferInstance,
-    MultiTapeATM.guessVerify B prep verify, fun a => ?_⟩
-  obtain ⟨T, hT, hhalt, hacc⟩ := MultiTapeATM.guessVerify_spec (hprep a) (hverify a)
-  have hrun : (MultiTapeATM.guessVerify B prep verify).toPTM.toNTM.RunsInTime (enc a) T :=
+  obtain ⟨cg, cv, ⟨phases⟩⟩ := normalizeGuessVerifyPhases hTg hTv htv
+  let : Finite phases.PrepState := phases.prepFinite
+  let : Finite phases.VerifyState := phases.verifyFinite
+  let atm := MultiTapeATM.guessVerify phases.tape phases.prep phases.verify
+  refine ⟨cg + cv + 10, phases.tapeCount, _, inferInstance, atm, fun a => ?_⟩
+  obtain ⟨T, hT, hhalt, hacc⟩ :=
+    MultiTapeATM.guessVerify_spec (L := L a) (V := fun z => W (z, a))
+      (phases.prep_run a) (phases.verify_run a)
+  have hrun : atm.toPTM.toNTM.RunsInTime (enc a) T :=
     MultiTapeATM.runsInTime_iff_haltsWithin.mpr hhalt
   have hTle : T ≤ (cg + cv + 10) * (tg a + (enc a).length + L a + tvBound a + 1) := by
     simp only [List.length_append, length_delimit, List.length_replicate] at hT
@@ -225,6 +266,105 @@ private theorem decidableInTime_guessVerify {L : α → ℕ} {W : List Bool × �
       Nat.zero_le (cv * (tg a + (enc a).length + L a))]
   refine ⟨hrun.mono hTle, ?_⟩
   rw [hA a, MultiTapeATM.accepts_iff_acceptsWithin hrun, hacc]
+
+/-- Normalize the phases for fixed polynomial block widths. The same phase witnesses supply
+preparation and verification to the native certificate machine; the bound includes scanning and
+rewinding. -/
+private theorem certificateBlockPhases (first : Bool) (ps : List (Polynomial ℕ))
+    {V : α × List Bool → Bool}
+    (hV : ComputableInPolyTime V (encProd enc encBits) encBool) :
+    let widths (a : α) := ps.map fun p => p.eval (enc a).length
+    ∃ tprep tverify : α → ℕ,
+      PolyBounded (fun a => (enc a).length)
+        (fun a => tprep a + (5 * (widths a).sum + 3 + tverify a)) ∧
+      Nonempty (GuessVerifyPhases enc
+        (fun a => delimit (MultiTapeATM.certificateBlockMarkers first (widths a)) ++ enc a)
+        (fun a => (widths a).sum) (fun x => V (x.2, x.1)) tprep tverify) := by
+  dsimp only
+  let widths (a : α) := ps.map fun p => p.eval (enc a).length
+  let L (a : α) := (widths a).sum
+  let g (a : α) := delimit (MultiTapeATM.certificateBlockMarkers first (widths a)) ++ enc a
+  have hg : ComputableInPolyTime g enc encBits :=
+    MultiTapeATM.computableInPolyTime_certificateBlockFrame enc first ps
+  have hgLen : PolyBounded (fun a => (enc a).length) (fun a => (g a).length) := by
+    simpa only [encBits_apply] using hg.polyBounded_length
+  have hlen (a : α) : (g a).length = 2 * L a + 1 + (enc a).length := by
+    simp only [g, L, List.length_append, length_delimit,
+      MultiTapeATM.length_certificateBlockMarkers]
+  have hL : PolyBounded (fun a => (enc a).length) L :=
+    hgLen.mono fun a => by rw [hlen]; omega
+  have hV' : ComputableInPolyTime (fun x : List Bool × α => V (x.2, x.1))
+      (encProd encBits enc) encBool := by polytime
+  obtain ⟨tg, sg, htg, -, hTg⟩ := hg
+  obtain ⟨tv, sv, htv, -, hTv⟩ := hV'
+  obtain ⟨C, d, htvLe⟩ := polynomiallyBounded_iff_le.mp htv
+  let tvBound (a : α) := C * ((g a).length + 1) ^ d
+  have hcap (a : α) (z : List Bool) (hz : z.length = L a) :
+      tv (encProd encBits enc (z, a)).length ≤ tvBound a := by
+    have hsize : (encProd encBits enc (z, a)).length = (g a).length := by
+      rw [length_encProd, encBits_apply, hlen, hz]
+    simpa only [tvBound, hsize] using htvLe (encProd encBits enc (z, a)).length
+  obtain ⟨cg, cv, phases⟩ := normalizeGuessVerifyPhases hTg hTv hcap
+  refine ⟨_, _, ?_, phases⟩
+  change PolyBounded (fun a => (enc a).length) (fun a =>
+    (cg * (tg (enc a).length + 1) + (g a).length + 2) +
+      (5 * L a + 3 + (cv * (tvBound a + 1) + 4)))
+  growth_poly [PolyBounded.of_polynomiallyBounded _ htg,
+    (PolyBounded.of_forall_le (size := id) C d fun _ => le_rfl).comp hgLen]
+
+/-- Compile fixed polynomial-width certificate blocks and a polynomial-time verifier to one
+native alternating machine. Its initial owner is `first` (`true` for universal), and its
+polynomial clock and owner-change bound apply to every branch, regardless of acceptance. -/
+theorem exists_certificateBlockATM (first : Bool) (ps : List (Polynomial ℕ))
+    {V : α × List Bool → Bool}
+    (hV : ComputableInPolyTime V (encProd enc encBits) encBool) :
+    let widths (a : α) := ps.map fun p => p.eval (enc a).length
+    ∃ (T : ℕ → ℕ), PolynomiallyBounded T ∧
+      ∃ (k : ℕ) (State : Type) (_ : Finite State) (atm : MultiTapeATM k Bool State),
+        atm.universal atm.toPTM.initial = first ∧ ∀ a : α,
+          atm.toPTM.toNTM.RunsInTime (enc a) (T (enc a).length) ∧
+          (atm.Accepts (enc a) ↔ Alternation (!first) (widths a) fun z => V (a, z) = true) ∧
+          ∀ coins : List Bool, atm.switchCount (atm.universal atm.toPTM.initial) coins
+            (atm.toPTM.toNTM.initCfg (enc a)) ≤ ps.length - 1 := by
+  dsimp only
+  let widths (a : α) := ps.map fun p => p.eval (enc a).length
+  obtain ⟨tprep, tverify, ⟨T, hT, hclock⟩, ⟨phases⟩⟩ := certificateBlockPhases first ps hV
+  let : Finite phases.PrepState := phases.prepFinite
+  let : Finite phases.VerifyState := phases.verifyFinite
+  let atm := MultiTapeATM.guessVerify phases.tape phases.prep phases.verify
+    (.markers first (MultiTapeATM.certificateBlockOwner first (ps.length - 1)))
+  refine ⟨T, hT, phases.tapeCount, _, inferInstance, atm, rfl, ?_⟩
+  intro a
+  have hwidth : (widths a).length = ps.length := by simp only [widths, List.length_map]
+  obtain ⟨t, ht, hhalt, hacc⟩ :=
+    MultiTapeATM.certificateBlocks_spec first (widths a) (V := fun z => V (a, z))
+      (phases.prep_run a) (phases.verify_run a)
+  have hrun : atm.toPTM.toNTM.RunsInTime (enc a) t :=
+    MultiTapeATM.runsInTime_iff_haltsWithin.mpr (by simpa only [atm, hwidth] using hhalt)
+  refine ⟨hrun.mono (ht.trans (hclock a)),
+    (MultiTapeATM.accepts_iff_acceptsWithin hrun).trans ?_, ?_⟩
+  · simpa only [atm, hwidth] using hacc
+  · intro coins
+    simpa only [atm, hwidth] using
+      MultiTapeATM.certificateBlocks_switchCount_le (verify := phases.verify)
+        first (widths a) (phases.prep_run a) coins
+
+private example (first : Bool) :
+    ∃ (k : ℕ) (State : Type) (atm : MultiTapeATM k Bool State),
+      atm.universal atm.toPTM.initial = first ∧
+      (atm.Accepts (encBool false) ↔ first = true) := by
+  have hV : ComputableInPolyTime (fun x : Bool × List Bool => x.2.headD false)
+      (encProd encBool encBits) encBool :=
+    (ComputableInPolyTime.headD (encA := encBool) (encL := encBits) false).comp
+      (ComputableInPolyTime.snd encBool encBits)
+  obtain ⟨_, _, k, State, _, atm, hfirst, hatm⟩ :=
+    exists_certificateBlockATM (enc := encBool) first [0, 1] hV
+  refine ⟨k, State, atm, hfirst, (hatm false).2.1.trans ?_⟩
+  simp only [List.map_cons, List.map_nil, Polynomial.eval_zero, Polynomial.eval_one,
+    alternation_zero_cons, Bool.not_not]
+  cases first with
+  | false => exact ⟨fun h => h [false] rfl, fun h => nomatch h⟩
+  | true => exact ⟨fun _ => rfl, fun _ => ⟨[true], rfl, rfl⟩⟩
 
 /-- **Games of polynomially many moves are in `AP`** [Chandra, Kozen and
 Stockmeyer][ChandraKozenStockmeyer1981]: a problem with a polynomial-time game verifier is decided
