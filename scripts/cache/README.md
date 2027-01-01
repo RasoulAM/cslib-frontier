@@ -766,12 +766,34 @@ handoff, so that no build starts beside a cache writer that may still be running
 that the incident of November 17, 2026 taught, applied more strictly: outputs built on other
 pins match nothing, so they are never downloaded.
 
-Tests and results files are not `module` files, and their input hashes cover more of each
-dependency's outputs. A run that compiles its dependencies itself, as every run on `bump/next`
-and the first build of `main` do (neither has a packages entry in the Actions cache), may
-therefore find the published test outputs stale and compile those; the library's modules are
-unaffected ([#9983](https://github.com/cslib-community/cslib-frontier/issues/9983)). How much
-of a published set the first build of `main` reuses has not been measured.
+**Measure reuse in the Lean job.** A successful download says what was available.
+Lake checks each module's inputs before unpacking it. Use the completed `lean-checks` job ID
+from the job URL to count the last operation logged for each Frontier submodule. This skips
+native build targets such as `:c.o` and avoids counting the preliminary Lake tests twice.
+
+```bash
+job=164488429499
+gh api "repos/cslib-community/cslib-frontier/actions/jobs/$job/logs" |
+  LC_ALL=C awk '
+    $4 ~ /^(Unpacked|Built|Replayed)$/ {
+      sub(/\r$/, "", $5)
+      if ($5 ~ /^CslibFrontier(Tests|Results)?\.[^:]+$/) last[$5] = $4
+    }
+    END { for (m in last) n[last[m]]++; for (op in n) print op, n[op] }'
+```
+
+Compare jobs on the same tree. Count only `Unpacked` as archive reuse. A local snapshot
+can leave up-to-date modules silent, so these counts describe the logged operations only.
+For [#25296](https://github.com/cslib-community/cslib-frontier/pull/25296), the
+[upgrade PR](https://github.com/cslib-community/cslib-frontier/actions/runs/53110245236/job/164462445500)
+unpacked 29,494 of 30,251 modules. The
+[merge group](https://github.com/cslib-community/cslib-frontier/actions/runs/53117103909/job/164483832524)
+and [first main build](https://github.com/cslib-community/cslib-frontier/actions/runs/53118562556/job/164488429499)
+each unpacked 29,829 and built 422. The PR's 335 extra builds were 327 tests and eight results.
+
+Files without a `module` header depend on more outputs from their imports.
+When a runner compiles its own dependencies, compare the affected modules and their dependency
+traces across jobs before blaming the download ([#9983](https://github.com/cslib-community/cslib-frontier/issues/9983)).
 
 **Writer.** `bump-cache-writer` can create and read objects in the bump bucket and nothing else.
 Its Workload Identity pool, `github-bump`, is separate from the main writer's pool `github`: the
