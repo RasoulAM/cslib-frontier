@@ -16,6 +16,7 @@ public import CslibFrontier.Probability.MinEntropy
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.Data.Fintype.Pi
 import CslibFrontier.Crypto.Game.MultiplicativeConcrete
+import CslibFrontier.Foundations.Data.Finset.ScalarSum
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Filter
 import CslibFrontier.Probability.PMF.UniformEval
@@ -86,7 +87,9 @@ formalized here.
   decomposition of any high min-entropy oracle distribution into `(P, δ)`-dense components plus a
   bounded residual tail ([CorettiDodisGuoSteinberger2018], Section 2.1 Claim 2 and Appendix A
   Claims 25-26, printed pp. 11 and 40-41 / PDF pp. 12 and 41-42 of the author full version).
-* `Cslib.Crypto.AIROM.airom_to_bfrom_search`, `Cslib.Crypto.AIROM.airom_to_bfrom_search_two`,
+* `Cslib.Crypto.AIROM.airom_to_bfrom_search_of_le`, `Cslib.Crypto.AIROM.airom_to_bfrom_search`,
+  `Cslib.Crypto.AIROM.airom_to_bfrom_search_two_of_le`,
+  `Cslib.Crypto.AIROM.airom_to_bfrom_search_two`,
   `Cslib.Crypto.AIROM.airom_to_bfrom_distinguish`: bit-fixing presampling theorems lifting `BF-ROM`
   search and distinguishing bounds to the `AI-ROM` ([CorettiDodisGuoSteinberger2018], Section 2.2,
   Theorems 5-6, printed pp. 15-16 / PDF pp. 16-17 of the author full version; sharpening
@@ -113,6 +116,7 @@ public section
 
 namespace Cslib.Crypto.AIROM
 
+open Cslib.ForMathlib.Finset (inv_mul_sum_fin_le)
 open Cslib.Probability Cslib.ProbOracleComp
 open scoped NNReal ENNReal Probability
 
@@ -264,6 +268,13 @@ and independent uniform draws from `R` on all remaining coordinates. -/
 noncomputable def toPMF {P : ℕ} (O : BitFixingOracle D R P) : PMF (D → R) :=
   Probability.PMF.pi fun d =>
     if d ∈ O.fixed then PMF.pure (O.vals d) else PMF.uniformOfFintype R
+
+/-- Unfold `BitFixingOracle.toPMF` into a product `Probability.PMF.pi` over coordinates. -/
+theorem toPMF_eq_pi {P : ℕ} (O : BitFixingOracle D R P) :
+    O.toPMF = Probability.PMF.pi fun d =>
+      if d ∈ O.fixed then PMF.pure (O.vals d) else PMF.uniformOfFintype R := by
+  unfold toPMF
+  rfl
 
 /-- Support characterization for `O.toPMF`. -/
 @[scoped grind =]
@@ -1197,29 +1208,6 @@ private theorem prob_run_eq_of_isQueryBounded_zero {D R : Type}
     | inr _ =>
       simp at hk
 
-/-- Pull a scalar factor `c` out of a weighted double sum and commute the summation order. -/
-theorem sum_mul_scalar_sum_comm {ι κ : Type*} [Fintype ι] [Fintype κ]
-    (a : ι → ℝ) (c : ℝ) (f : ι → κ → ℝ) :
-    (∑ i : ι, a i * (c * ∑ j : κ, f i j)) = c * ∑ j : κ, ∑ i : ι, a i * f i j := by
-  calc (∑ i : ι, a i * (c * ∑ j : κ, f i j))
-      = ∑ i : ι, ∑ j : κ, c * (a i * f i j) := by
-        refine Finset.sum_congr rfl fun i _ => ?_
-        simp_rw [Finset.mul_sum, mul_left_comm]
-    _ = ∑ j : κ, ∑ i : ι, c * (a i * f i j) := Finset.sum_comm
-    _ = c * ∑ j : κ, ∑ i : ι, a i * f i j := by
-        simp_rw [← Finset.mul_sum]
-
-/-- Uniform average over `Fin (m + 1)` of terms bounded by `B` is at most `B`. -/
-theorem inv_mul_sum_fin_le (m : ℕ) (f : Fin (m + 1) → ℝ) {B : ℝ} (h : ∀ a, f a ≤ B) :
-    ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1), f a ≤ B :=
-  calc ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ a : Fin (m + 1), f a
-      ≤ ((m + 1 : ℕ) : ℝ)⁻¹ * ∑ _a : Fin (m + 1), B := by
-        gcongr with a
-        exact h a
-    _ = B := by
-        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← mul_assoc,
-          inv_mul_cancel₀ (by positivity), one_mul]
-
 /-- Bound the absolute difference of two weighted sums with nonnegative weights `w` by the
 `w`-weighted sum of pointwise absolute differences. -/
 theorem abs_sum_mul_sub_le {ι : Type*} [Fintype ι] (w f g : ι → ℝ) (hw : ∀ i, 0 ≤ w i) :
@@ -1524,12 +1512,11 @@ theorem airom_to_bfrom_search {S T T_exp P : ℕ}
     exact_mod_cast le_bfromMaxSucc O exp (A.online σ) (hA σ)
 
 /-- **CDGS Search Presampling Specialization (universal `BF-ROM` bound form,
-`(S + slack) * T_exp <= P`).**
-When the presampling budget `P` dominates `(S + slack) * T_exp` and every `P`-bit-fixing oracle
-yields success probability at most `ε` for `A.online σ`, the multiplicative loss is at most `2`
-([CorettiDodisGuoSteinberger2018], Section 2.2.3, Theorem 6, printed pp. 15-16 / PDF pp. 16-17 of
-the author full version). Valid even at `T_exp = 0, P = 0` since a zero-query experiment is
-oracle-independent. -/
+`(S + slack) * T_exp ≤ P`).** When the presampling budget `P` dominates `(S + slack) * T_exp`, if
+every `P`-bit-fixing oracle yields success probability at most `ε` for `A.online σ`, then
+`Pr[airomGame exp A] ≤ 2 * ε + 2 ^ (-slack)` ([CorettiDodisGuoSteinberger2018], Section 2.2.3,
+Theorem 6, printed pp. 15-16 / PDF pp. 16-17 of the author full version). Valid even at
+`T_exp = 0, P = 0` since a zero-query experiment is oracle-independent. -/
 theorem airom_to_bfrom_search_two_of_le {S T T_exp P : ℕ}
     (exp : (γ → ProbOracleComp (fun _ : D => R) α) → ProbOracleComp (fun _ : D => R) Bool)
     (hexp : ∀ B : γ → ProbOracleComp (fun _ : D => R) α,

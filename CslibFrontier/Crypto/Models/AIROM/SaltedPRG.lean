@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Models.AIROM.Core
+import CslibFrontier.Foundations.Data.Finset.ScalarSum
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
 import CslibFrontier.Probability.PMF.Bind
@@ -93,6 +94,7 @@ public section
 
 namespace Cslib.Crypto.AIROM
 
+open Cslib.ForMathlib.Finset (sum_mul_scalar_sum_comm)
 open Cslib.Probability Cslib.ProbOracleComp
 open scoped NNReal Probability
 

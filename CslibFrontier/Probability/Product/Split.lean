@@ -36,6 +36,8 @@ constant, and the other coordinates stay uniform.
 * `Cslib.Probability.PMF.pi_map_restrict`, `Cslib.Probability.PMF.pi_map_comp_injective`:
   restricting an independent product, or reading it along an injection, gives the independent
   product of the selected factors.
+* `Cslib.Probability.PMF.pi_splice_eq`: splicing two independent draws from an independent
+  product along a predicate preserves the product law.
 * `Cslib.Probability.PMF.pi_eq_bind_map_resample_injOn`: resampling a subset of coordinates along a
   map injective on that subset preserves an i.i.d. product law.
 * `Cslib.Probability.PMF.pi_map_sumPiEquivProdPi`, `Cslib.Probability.PMF.bind_pi_sum`: an
@@ -108,6 +110,24 @@ theorem pi_map_comp_subtypeEquiv {κ : Type*} [Fintype κ] (P : ι → Prop) (p 
   have h := pi_map_piCongrLeft_symm (fun i : {i // P i} => p i) e
   rw [← pi_map_restrict P, PMF.map_comp] at h
   exact h
+
+/-- Splicing two independent draws from `pi p` along a predicate `P` preserves `pi p`. -/
+theorem pi_splice_eq (P : ι → Prop) [DecidablePred P] (p : ∀ i, PMF (α i)) :
+    ((pi p).bind fun f => (pi p).map fun g i => if P i then f i else g i) = pi p := by
+  calc ((pi p).bind fun f => (pi p).map fun g i => if P i then f i else g i)
+      = ((pi p).map fun f (i : {i // P i}) => f i).bind fun a =>
+          ((pi p).map fun g (i : {i // ¬P i}) => g i).map fun b =>
+            (Equiv.piEquivPiSubtypeProd P α).symm (a, b) := by
+          rw [PMF.bind_map]
+          congr 1 with f : 1
+          dsimp only [Function.comp_def]
+          rw [PMF.map_comp]
+          congr 1 with g : 1
+    _ = (pi fun i : {i // P i} => p i).bind fun a =>
+          (pi fun i : {i // ¬P i} => p i).map fun b =>
+            (Equiv.piEquivPiSubtypeProd P α).symm (a, b) := by
+          rw [pi_map_restrict P p, pi_map_restrict (fun i => ¬P i) p]
+    _ = pi p := (pi_eq_bind_map_piEquivPiSubtypeProd_symm P p).symm
 
 /-- Reading an independent product along an injection `e` of index types gives the independent
 product of the factors along `e`: the coordinates `a (e k)` are independent with laws `p (e k)`. -/

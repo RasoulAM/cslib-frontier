@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Models.AIROM.Core
+import CslibFrontier.Foundations.Data.Finset.ScalarSum
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformEval
@@ -62,6 +63,7 @@ public section
 
 namespace Cslib.Crypto.AIROM
 
+open Cslib.ForMathlib.Finset (sum_mul_scalar_sum_comm inv_mul_sum_fin_le)
 open Cslib.Probability Cslib.ProbOracleComp
 open scoped NNReal Probability
 
@@ -396,21 +398,11 @@ theorem airom_roInvert_le_two [Nonempty D] {S T P : ℕ} (A : AIROMAdversary D R
       2 * (((P + T + 1 : ℕ) : ℝ) / (Fintype.card D : ℝ) +
             ((P + T + 1 : ℕ) : ℝ) / (Fintype.card R : ℝ)) +
         (2 : ℝ) ^ (-slack) := by
-  have hbf : (bfromMaxSucc D R P T roInvertExp : ℝ) ≤
-      ((P + T + 1 : ℕ) : ℝ) / (Fintype.card D : ℝ) +
-        ((P + T + 1 : ℕ) : ℝ) / (Fintype.card R : ℝ) := by
-    let bound : ℝ≥0 :=
-      ((P + T + 1 : ℕ) : ℝ≥0) / (Fintype.card D : ℝ≥0) +
-        ((P + T + 1 : ℕ) : ℝ≥0) / (Fintype.card R : ℝ≥0)
-    have hle : bfromMaxSucc D R P T roInvertExp ≤ bound :=
-      bfromMaxSucc_le fun O B hB => by
-        rw [← NNReal.coe_le_coe]
-        simpa [bound] using bfrom_roInvert_le O B hB
-    simpa [bound] using NNReal.coe_le_coe.mpr hle
   rw [roInvertGame_eq]
-  exact (airom_to_bfrom_search_two roInvertExp (fun _ hB => isQueryBounded_roInvertExp hB)
-    A hA hslack hregime).trans
-    (add_le_add (mul_le_mul_of_nonneg_left hbf zero_le_two) le_rfl)
+  exact airom_to_bfrom_search_two_of_le roInvertExp (fun _ hB => isQueryBounded_roInvertExp hB)
+    A hA hslack hregime fun O σ => by
+      simpa only [Game.coe_succProbability] using
+        bfrom_roInvert_le O (A.online σ) (hA.online_bounded σ)
 
 end PreimageBounds
 
