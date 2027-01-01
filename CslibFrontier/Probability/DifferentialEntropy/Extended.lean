@@ -74,10 +74,10 @@ theorem extendedDiffEntropy_eq_diffEntropy {P μ : Measure α}
     integral_eq_lintegral_pos_part_sub_lintegral_neg_part hi, EReal.coe_sub,
     EReal.coe_ennreal_toReal h₁, EReal.coe_ennreal_toReal h₂]
 
-/-- For a law with density, entropy is expected negative log density, including
+/-- For a σ-finite measure with density, entropy integrates negative log density, including
 the possibility that both parts diverge. This applies to the conditional density by
 taking the reference to be the product with the second marginal. -/
-theorem extendedDiffEntropy_eq_expectation {P μ : Measure α} [IsProbabilityMeasure P]
+theorem extendedDiffEntropy_eq_expectation {P μ : Measure α} [SigmaFinite P]
     [SigmaFinite μ] (hp : P ≪ μ) :
     extendedDiffEntropy P μ =
       let a := ∫⁻ x, ENNReal.ofReal (-Real.log (P.rnDeriv μ x).toReal) ∂P
@@ -94,11 +94,11 @@ theorem extendedDiffEntropy_eq_expectation {P μ : Measure α} [IsProbabilityMea
     aux Real.log (by fun_prop), Real.negMulLog_def, neg_mul, mul_neg, neg_neg]
 
 open MeasurableSpace in
-/-- For a joint law with a density relative to the reference times its second marginal,
+/-- For a finite joint measure with a density relative to the reference times its second marginal,
 the density used in conditional differential entropy gives the conditional law of the
 first coordinate for almost every observation. -/
 theorem condKernel_swap_eq_withDensity [StandardBorelSpace α] [Nonempty α]
-    {P : Measure (α × β)} [IsProbabilityMeasure P] {μ : Measure α} [SigmaFinite μ]
+    {P : Measure (α × β)} [IsFiniteMeasure P] {μ : Measure α} [SigmaFinite μ]
     (hp : P ≪ μ.prod P.snd) :
     ∀ᵐ y ∂P.snd, (P.map Prod.swap).condKernel y =
       μ.withDensity fun x => P.rnDeriv (μ.prod P.snd) (x, y) := by

@@ -9,7 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.DifferentialEntropy
-public import CslibFrontier.Foundations.Probability.Gaussian.Real
+public import Mathlib.Probability.Distributions.Gaussian.Real
+import CslibFrontier.Foundations.Probability.Gaussian.Real
 
 /-!
 # Differential entropy of a real Gaussian

@@ -13,6 +13,7 @@ import CslibFrontier.Probability.AdditiveChannel.Reverse
 import CslibFrontier.Probability.DifferentialEntropy.Affine
 import CslibFrontier.Probability.DifferentialEntropy.Extended
 import CslibFrontier.Probability.DifferentialEntropy.Gaussian
+import CslibFrontier.Probability.DifferentialEntropy.Histogram
 import CslibFrontier.Probability.DifferentialEntropy.Uniform
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Divergence.Chain
@@ -117,6 +118,22 @@ register_result "binary-divergence-event" where
     (https://github.com/cslib-community/cslib-frontier/pull/25285#independent-source-check)."
   scope := "Measurable events including null and certain events."
 
+register_result "differential-entropy-histograms" where
+  title := "The range of differential entropy for densities"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Warning after Example 2.4 and footnote 1",
+      locator := "CUP prepublication 2024-08-16, p. 27 (PDF p. 52)" }
+  ]
+  theorems := [
+    Cslib.Probability.exists_extendedDiffEntropy_eq
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    61a441ea5711ceef6d34d9201fa78af068a3d66c \
+    (https://github.com/cslib-community/cslib-frontier/pull/25644#independent-source-check)."
+  scope := "Lebesgue densities on the real line. Both signs may diverge."
+
 register_result "discrete-entropy-relabeling" where
   title := "Zero entropy characterizes point masses and relabeling preserves entropy"
   topic := "probability"
@@ -184,11 +201,11 @@ register_result "extended-differential-entropy" where
   ]
   review := .agentReviewed
   reviewNote := "Independent AI agent codex-pw-source2 checked commit \
-    e2690b9e5b2d2a3d28883a54bc1a44d1e386010c \
-    (https://github.com/cslib-community/cslib-frontier/pull/25594#independent-source-check)."
+    61a441ea5711ceef6d34d9201fa78af068a3d66c \
+    (https://github.com/cslib-community/cslib-frontier/pull/25644#independent-source-check)."
   scope := "The density formula takes arbitrary measures without normalization. \
-    The expectation identity uses a probability law and a σ-finite reference. \
-    Conditional density via the joint law."
+    The integral identity uses σ-finite data and reference measures. \
+    Conditional density for a finite joint measure."
 
 register_result "gaussian-differential-entropy" where
   title := "Differential entropy of a nondegenerate real Gaussian"
