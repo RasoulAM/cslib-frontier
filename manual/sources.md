@@ -12808,8 +12808,12 @@ The module does not claim pseudorandomness, constant-time execution, RSA functio
 ## rfc9420
 
 Richard Barnes, Benjamin Beurdouche, Raphael Robert, Jon Millican, Emad Omara and Katriel Cohn-Gordon.
-*The Messaging Layer Security (MLS) Protocol*, RFC 9420, July 2023 (bibliography key `RFC9420`). https://doi.org/10.17487/RFC9420 . Bibliographic metadata only (`references.bib`); the RFC text was not inspected locally in this pass, so high-level protocol references record design correspondence rather than verified section locators.
-Cited in `CslibFrontier/Crypto/Protocols/Messaging/TreeKEM.lean` and `CslibFrontier/Crypto/Protocols/Messaging/MLS.lean`.
+*The Messaging Layer Security (MLS) Protocol*, RFC 9420, July 2023 (bibliography key `RFC9420`). https://doi.org/10.17487/RFC9420 . For the fixed-height TreeKEM model, the [RFC Editor text](https://www.rfc-editor.org/rfc/rfc9420.html) was checked for §§4.1.1–4.1.2 (Figure 10 and path filtering), 7.1, 7.4–7.5 (parent records and path updates), 12.1.1 (Add), and 12.4.3.1 (unmerged-leaf checks).
+`CslibFrontier/Crypto/Protocols/Messaging/TreeKEM.lean` handles Add into an available leaf and subsequent commits.
+`TreeKEM/Unmerged.lean` proves preservation of the stored-list invariants.
+`MLS.lean` uses the filtered updates for epoch processing.
+The computational bridges still assume populated copath nodes with no unmerged leaves.
+Same-commit proposal batches, Welcome processing, dynamic growth and MLS wire serialization are outside this model.
 
 <a id="richardsonrosulekxu2024"></a>
 ## richardsonrosulekxu2024

@@ -797,7 +797,7 @@ theorem eval_mlsSingleEpochFS_word_eq
     (hcop : ∀ cs k (hk : k < m),
       (baseTree cs).node (copathNode sender k hk) =
         ⟨some ((wordTreeKEMScheme encaps decaps deriveKP treeKDF htreeLen n).deriveKeyPair
-          (cs k hk)).1⟩)
+          (cs k hk)).1, []⟩)
     (A : MLSEpochFSAdversary)
     (hctxEnc : ∀ ctx, (encCtx ctx).length = ctxLen n)
     (hnextCtx :
@@ -1286,7 +1286,7 @@ theorem eval_mlsCommitEpoch_word_eq
     (hcop : ∀ cs k (hk : k < m),
       (baseTree cs).node (copathNode sender k hk) =
         ⟨some ((wordTreeKEMScheme encaps decaps deriveKP treeKDF htreeLen n).deriveKeyPair
-          (cs k hk)).1⟩)
+          (cs k hk)).1, []⟩)
     (A : MLSPCSAdversary)
     (hctxEnc : ∀ ctx, (encCtx ctx).length = ctxLen n)
     (holdCtx :
@@ -1385,7 +1385,8 @@ theorem eval_mlsCommitEpoch_word_eq
       let S := wordTreeKEMScheme encaps decaps deriveKP treeKDF htreeLen n
       obtain ⟨_, _, _, _, _, hcommOld⟩ := (mem_support_treeKEMCreateCommit_some_iff (S := S)).mp hc1
       have hcsOld : cOld.commitSecret.val = treeKDF (wordPathSecret treeKDF o m) [true, false] := by
-        rw [hcommOld]
+        have hfull := pathMask_of_populated (baseTree cs) sender fun k hk => by simp [hcop]
+        simp only [hcommOld, hleaf, hfull, pathRank_all]
         change treeKDF (pathSecretAt S ⟨List.ofFn (BitString.ofList n o), List.length_ofFn⟩ m).val
           [true, false] = _
         rw [val_pathSecretAt_wordTreeKEMScheme]
@@ -1743,7 +1744,8 @@ private example :
         fun j ctx => j + ctx.treeHash + ctx.confirmedTranscriptHash,
         (· + 1), (· + 2), (· + 3)⟩
     let hashTree (t : PublicRatchetTree 2 ℕ) : ℕ := ((t.node (rootPos 2)).publicKey).getD 0
-    let hashTr (prev : ℕ) (u : UpdatePath 2 ℕ ℕ) : ℕ := prev + u.pathPublicKeys 2 (by decide)
+    let hashTr (prev : ℕ) (u : UpdatePath 2 ℕ ℕ) : ℕ :=
+      prev + (u.pathPublicKeys 2 (by decide)).getD 0
     let sender : LeafIndex 2 := ⟨0, by decide⟩
     let member : LeafIndex 2 := ⟨2, by decide⟩
     let hne : sender ≠ member := by decide
@@ -1755,7 +1757,7 @@ private example :
       ⟨⟨applyRemovePublic t0 sender, applyRemovePrivate memSt.memberState.priv sender⟩,
         ⟨42, 5, 0, 20⟩, 7, 0, 0⟩
     let upd : UpdatePath 2 ℕ ℕ :=
-      ⟨sender, fun k _ => 105 + 10 * k,
+      ⟨sender, fun k _ => some (105 + 10 * k),
         fun k _ => if k = 0 then [⟨copathNode sender 0 (by decide), 116⟩]
           else [⟨copathNode sender 1 (by decide), 127⟩]⟩
     let validCtx : GroupContext ℕ ℕ ℕ := ⟨42, 6, 125, 145⟩
@@ -1767,12 +1769,16 @@ private example :
     mlsProcessCommit S sched hashTree hashTr memSt upd ⟨42, 6, 125, 999⟩ = none := by
   decide
 
-private abbrev WitnessTreeHash : Type := List (List (Option (List Bool)))
+private abbrev WitnessTreeHash : Type := List (List (List Bool))
+
+private def witnessEncodeNode {h : ℕ} (node : PublicTreeNode h (List Bool)) : List Bool :=
+  encProd (encSilentOption encBits) (encList encNat)
+    (node.publicKey, node.unmergedLeaves.map LeafIndex.val)
 
 private def witnessFullHashTree {h : ℕ} (t : PublicRatchetTree h (List Bool)) : WitnessTreeHash :=
   List.ofFn fun lvl : Fin (h + 1) =>
     List.ofFn fun off : Fin (2 ^ (h - lvl.val)) =>
-      (t.node ⟨lvl.val, off.val, Nat.lt_succ_iff.mp lvl.isLt, off.isLt⟩).publicKey
+      witnessEncodeNode (t.node ⟨lvl.val, off.val, Nat.lt_succ_iff.mp lvl.isLt, off.isLt⟩)
 
 private theorem injective_witnessFullHashTree (h : ℕ) :
     Function.Injective (witnessFullHashTree (h := h)) := by
@@ -1781,12 +1787,13 @@ private theorem injective_witnessFullHashTree (h : ℕ) :
   funext ⟨lvl, off, hle, hlt⟩
   have h1 := congrFun (List.ofFn_inj.mp heq) ⟨lvl, Nat.lt_succ_of_le hle⟩
   have h2 := congrFun (List.ofFn_inj.mp h1) ⟨off, hlt⟩
-  rcases hA : n₁ ⟨lvl, off, hle, hlt⟩ with ⟨pk₁⟩
-  rcases hB : n₂ ⟨lvl, off, hle, hlt⟩ with ⟨pk₂⟩
-  exact congrArg PublicTreeNode.mk (by simpa [hA, hB] using h2)
+  obtain ⟨hpk, hls⟩ := Prod.mk.inj
+    ((encProd (encSilentOption encBits) (encList encNat)).injective h2)
+  have hi : Function.Injective (LeafIndex.val (h := h)) := fun _ _ he => LeafIndex.ext he
+  exact congrArg₂ PublicTreeNode.mk hpk (List.map_injective_iff.mpr hi hls)
 
 private abbrev WitnessUpdateRecord : Type :=
-  ℕ × List (List Bool) × List (List ((ℕ × ℕ) × List Bool × List Bool))
+  ℕ × List (Option (List Bool)) × List (List ((ℕ × ℕ) × List Bool × List Bool))
 
 private abbrev WitnessTranscriptHash : Type := List WitnessUpdateRecord
 
@@ -1822,7 +1829,7 @@ private theorem injective_witnessFullHashTranscript (h : ℕ) :
 
 private def encWitnessCtx :
     (Bool × ℕ × WitnessTranscriptHash × WitnessTreeHash) ↪ List Bool :=
-  let encTH : WitnessTreeHash ↪ List Bool := encList (encList (encSilentOption encBits))
+  let encTH : WitnessTreeHash ↪ List Bool := encList (encList encBits)
   let encEntry : ((ℕ × ℕ) × List Bool × List Bool) ↪ List Bool :=
     (Function.Embedding.mk (fun ((l, o), (c1, c2)) => (l, o, c1, c2))
       (by rintro ⟨⟨l1, o1⟩, ⟨a1, b1⟩⟩ ⟨⟨l2, o2⟩, ⟨a2, b2⟩⟩ h
@@ -1831,7 +1838,8 @@ private def encWitnessCtx :
           obtain ⟨rfl, rfl⟩ := Prod.mk.inj h2
           rfl)).trans (encProd encNat (encProd encNat (encProd encBits encBits)))
   let encTR : WitnessTranscriptHash ↪ List Bool :=
-    encList (encProd encNat (encProd (encList encBits) (encList (encList encEntry))))
+    encList (encProd encNat (encProd (encList (encSilentOption encBits))
+      (encList (encList encEntry))))
   encProd encBool (encProd encNat (encProd encTR encTH))
 
 private def witnessRawEncCtx (ctx : GroupContext Bool WitnessTreeHash WitnessTranscriptHash) :
@@ -1882,21 +1890,21 @@ private def reconstructCommitTree {m n : ℕ}
     (tr : MLSCommitTranscript) : PublicRatchetTree m (List Bool) :=
   ⟨fun p =>
     if p = directNode sender p.level p.level_le then
-      ⟨some (tr.pathPublicKeys.getD p.level [])⟩
+      ⟨some (tr.pathPublicKeys.getD p.level []), []⟩
     else if hlt : p.level < m then
       if p = copathNode sender p.level hlt then
-        ⟨some (tr.copathEntries.getD (m - 1 - p.level) ⟨[], [], []⟩).publicKey⟩
+        ⟨some (tr.copathEntries.getD (m - 1 - p.level) ⟨[], [], []⟩).publicKey, []⟩
       else if h0 : p.level = 0 then
-        ⟨some (S.deriveKeyPair (leafSecrets ⟨p.offset, by simpa [h0] using p.offset_lt⟩)).1⟩
+        ⟨some (S.deriveKeyPair (leafSecrets ⟨p.offset, by simpa [h0] using p.offset_lt⟩)).1, []⟩
       else PublicTreeNode.blank
     else if h0 : p.level = 0 then
-      ⟨some (S.deriveKeyPair (leafSecrets ⟨p.offset, by simpa [h0] using p.offset_lt⟩)).1⟩
+      ⟨some (S.deriveKeyPair (leafSecrets ⟨p.offset, by simpa [h0] using p.offset_lt⟩)).1, []⟩
     else PublicTreeNode.blank⟩
 
 private def reconstructCommitUpdatePath {m : ℕ} (sender : LeafIndex m) (tr : MLSCommitTranscript) :
     UpdatePath m (List Bool) (List Bool × List Bool) where
   sender := sender
-  pathPublicKeys k _ := tr.pathPublicKeys.getD k []
+  pathPublicKeys k _ := some (tr.pathPublicKeys.getD k [])
   copathCiphertexts k hk :=
     let e := tr.copathEntries.getD (m - 1 - k) ⟨[], [], []⟩
     [⟨copathNode sender k hk, (e.kemCiphertext, e.maskedSecret)⟩]
@@ -1905,7 +1913,7 @@ private theorem extractLevelEntries_copath_spec {m n : ℕ}
     (S : TreeKEMScheme (List Bool) (List Bool) (List Bool × List Bool)
       { s : List Bool // s.length = n })
     {tree : PublicRatchetTree m (List Bool)} {sender : LeafIndex m}
-    (hcop : ∀ k (hk : k < m), ∃ pk, (tree.node (copathNode sender k hk)).publicKey = some pk)
+    (hcop : ∀ k (hk : k < m), ∃ pk, tree.node (copathNode sender k hk) = ⟨some pk, []⟩)
     (s0 : { s : List Bool // s.length = n }) :
     ∀ j (hj : j ≤ m) {cts},
       cts ∈ (ProbComp.eval (encryptCopathLevels S tree sender s0 j hj)).support →
@@ -1917,10 +1925,10 @@ private theorem extractLevelEntries_copath_spec {m n : ℕ}
   | 0, _, _, _, _, hk => nomatch hk
   | j + 1, hj, _, hcts, k, hk => by
     supp_cases hcts [encryptCopathLevels] with ⟨prev, hprev, lvlCts, hlvl, rfl⟩
-    obtain ⟨pk, hpk⟩ := hcop j hj
-    have hnb : (tree.node (copathNode sender j hj)).isBlank = false := by
-      simp [PublicTreeNode.isBlank, hpk]
-    rw [resolution_of_isBlank_false tree hnb, encryptToResolution, encryptToResolution, hpk] at hlvl
+    obtain ⟨pk, hn⟩ := hcop j hj
+    rw [resolution_singleton tree (by simp [hn]) (by rw [hn]),
+      encryptToResolution, encryptToResolution, hn] at hlvl
+    have hpk : (tree.node (copathNode sender j hj)).publicKey = some pk := by rw [hn]
     supp_cases hlvl with ⟨ct, _, rfl⟩
     by_cases hkj : k < j
     · have hsub : j + 1 - 1 - k = j - 1 - k + 1 := by omega
@@ -1953,8 +1961,6 @@ private theorem reconstruct_commit_tree_and_upd {m n : ℕ}
   dsimp only at hcts ⊢
   rw [hleaf] at hcts ⊢
   set t0 := populatedCopathTree S sender cs leafSecrets
-  set upd : UpdatePath m (List Bool) (List Bool × List Bool) :=
-    ⟨sender, fun k _ => (S.deriveKeyPair (pathSecretAt S sec k)).1, cts⟩
   have hcopEq (k : ℕ) (hk : k < m) : base.node (copathNode sender k hk) =
       t0.node (copathNode sender k hk) :=
     hbase _ fun h => by
@@ -1963,12 +1969,20 @@ private theorem reconstruct_commit_tree_and_upd {m n : ℕ}
         ForMathlib.Nat.pairSwap] at hoff
       split_ifs at hoff <;> omega
   have hcop : ∀ k (hk : k < m),
-      ∃ pk, (base.node (copathNode sender k hk)).publicKey = some pk := fun k hk =>
+      ∃ pk, base.node (copathNode sender k hk) = ⟨some pk, []⟩ := fun k hk =>
     ⟨(S.deriveKeyPair (cs k hk)).1, by rw [hcopEq k hk, populatedCopathTree_copathNode]⟩
+  have hfull := pathMask_of_populated base sender fun k hk => by
+    obtain ⟨pk, hn⟩ := hcop k hk
+    rw [hn]
+    rfl
+  simp only [hfull, pathPublicKey, pathRank_all, ↓reduceIte]
+  set upd : UpdatePath m (List Bool) (List Bool × List Bool) :=
+    ⟨sender, fun k _ => some (S.deriveKeyPair (pathSecretAt S sec k)).1, cts⟩
   have hspec := extractLevelEntries_copath_spec S hcop sec m le_rfl hcts
   have hpkGet (k : ℕ) (hk : k ≤ m) :
-      (extractPathPublicKeys upd).getD k [] = upd.pathPublicKeys k hk := by
-    rw [extractPathPublicKeys, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
+      some ((extractPathPublicKeys upd).getD k []) = upd.pathPublicKeys k hk := by
+    unfold upd
+    rw [extractPathPublicKeys_full, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
       dite_eq_left (Nat.lt_succ_of_le hk)]
     rfl
   refine ⟨?_, ?_⟩
@@ -1986,9 +2000,10 @@ private theorem reconstruct_commit_tree_and_upd {m n : ℕ}
           rw [hcopEq p.level hlt] at he
           change t0.node p = _
           rw [hc']
-          rcases hnode : t0.node (copathNode sender p.level hlt) with ⟨pk0⟩
-          rw [hnode] at he
-          exact congrArg PublicTreeNode.mk (by simpa [extractUpdatePathEntries] using he)
+          rw [populatedCopathTree_copathNode] at he ⊢
+          simp only [Option.some.injEq] at he
+          rw [he]
+          rfl
         · simp [t0, populatedCopathTree, hlt, hc']
       · simp [t0, populatedCopathTree, hlt]
   · refine congrArg₂ (UpdatePath.mk sender) (funext fun k => funext fun hk => (hpkGet k hk).symm)
@@ -2032,7 +2047,7 @@ private example (d bound n : ℕ) (gid : Bool) (epoch : ℕ)
     let leafsT : LeafIndex 2 → { s : List Bool // s.length = 1 } :=
       fun ℓ => if ℓ = ⟨2, by decide⟩ then ⟨[true], rfl⟩ else ⟨[false], rfl⟩
     let upd2 : UpdatePath 2 (List Bool) (List Bool × List Bool) :=
-      ⟨⟨0, by decide⟩, fun _ _ => [false],
+      ⟨⟨0, by decide⟩, fun _ _ => some [false],
         fun k hk => [⟨copathNode ⟨0, by decide⟩ k hk, ([false], [false])⟩]⟩
     let ctxF : GroupContext Bool WitnessTreeHash WitnessTranscriptHash :=
       ⟨true, 1, witnessFullHashTree (applyUpdatePathPublic
