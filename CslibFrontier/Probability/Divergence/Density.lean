@@ -73,14 +73,18 @@ variable [MeasurableSpace α] {P Q μ : Measure α} [IsProbabilityMeasure P]
 
 -- Uniqueness here uses integrability of the density, so the ambient measure
 -- need not be sigma-finite.
-private theorem density_factorization (hp : P ≪ μ) (hq : Q ≪ μ) (h : P ≪ Q) :
+private theorem density_factorization (hp : P ≪ μ) (h : P ≪ Q)
+    (hs : P.rnDeriv Q =ᵐ[Q.singularPart μ] 0) :
     P.rnDeriv μ =ᵐ[μ] Q.rnDeriv μ * P.rnDeriv Q := by
   rw [← withDensity_eq_iff (Measure.measurable_rnDeriv _ _).aemeasurable
     ((Measure.measurable_rnDeriv _ _).mul (Measure.measurable_rnDeriv _ _)).aemeasurable
     (by rw [Measure.lintegral_rnDeriv hp, measure_univ]; exact ENNReal.one_ne_top),
     withDensity_mul _ (Measure.measurable_rnDeriv _ _) (Measure.measurable_rnDeriv _ _),
-    Measure.withDensity_rnDeriv_eq _ _ hp, Measure.withDensity_rnDeriv_eq _ _ hq,
-    Measure.withDensity_rnDeriv_eq _ _ h]
+    Measure.withDensity_rnDeriv_eq _ _ hp]
+  have e := congrArg (fun ν : Measure α => ν.withDensity (P.rnDeriv Q))
+    (Q.haveLebesgueDecomposition_add μ)
+  rwa [Measure.withDensity_rnDeriv_eq _ _ h, withDensity_add_measure,
+    withDensity_congr_ae hs, withDensity_zero, zero_add] at e
 
 omit [IsProbabilityMeasure P] [IsProbabilityMeasure Q] in
 /-- Support inclusion for densities when the data law is dominated. Any singular
@@ -119,10 +123,11 @@ theorem lintegral_neg_logRatio_le_exp_neg_one (P : Measure α)
   exact mul_le_of_le_one_left'
     (Measure.lintegral_rnDeriv_le.trans_eq (measure_univ : Q Set.univ = 1))
 
-/-- Density formula in nats for probability laws with a common dominating measure.
+/-- Density formula in nats for probability laws when the data law is dominated.
+The reference law may also have a singular part.
 If the reference vanishes on a set of positive data mass the divergence is infinite.
 Otherwise this is the signed integral, even when the positive part diverges. -/
-theorem klDiv_eq_lintegral_logRatio (hp : P ≪ μ) (hq : Q ≪ μ) [Decidable (P ≪ Q)] :
+theorem klDiv_eq_lintegral_logRatio (hp : P ≪ μ) [Decidable (P ≪ Q)] :
     klDiv P Q = if P ≪ Q then
       (∫⁻ x, ENNReal.ofReal ((P.rnDeriv μ x).toReal *
         Real.log ((P.rnDeriv μ x).toReal / (Q.rnDeriv μ x).toReal)) ∂μ) -
@@ -138,15 +143,34 @@ theorem klDiv_eq_lintegral_logRatio (hp : P ≪ μ) (hq : Q ≪ μ) [Decidable (
         klTerm_add_neg hu hv hz)
     rw [lintegral_add_right _ (Measure.measurable_rnDeriv _ _),
       lintegral_add_right _ (by fun_prop), lintegral_add_right _ (Measure.measurable_rnDeriv _ _),
-      Measure.lintegral_rnDeriv hp, Measure.lintegral_rnDeriv hq, measure_univ, measure_univ,
-      lintegral_rnDeriv_mul hq (by fun_prop)] at he
-    have hratio : P.rnDeriv Q =ᵐ[Q] fun x => P.rnDeriv μ x / Q.rnDeriv μ x := by
-      filter_upwards [hq.ae_le (density_factorization hp hq h), Measure.rnDeriv_pos hq,
-        hq.ae_le (Measure.rnDeriv_ne_top Q μ)] with x hx hn ht
-      rw [hx, Pi.mul_apply, mul_comm, ENNReal.mul_div_cancel_right hn.ne' ht]
-    rw [klDiv_eq_lintegral_klFun_of_ac h,
-      lintegral_congr_ae (hratio.mono fun x hx => by
-        rw [hx, ENNReal.toReal_div]), ← (ENNReal.add_left_inj ENNReal.one_ne_top).mp he,
+      Measure.lintegral_rnDeriv hp, measure_univ] at he
+    have hs : P.rnDeriv Q =ᵐ[Q.singularPart μ] 0 :=
+      Measure.rnDeriv_eq_zero_of_mutuallySingular
+        ((Q.mutuallySingular_singularPart μ).symm.mono_ac hp Measure.AbsolutelyContinuous.rfl)
+        (Measure.absolutelyContinuous_of_le (Q.singularPart_le μ))
+    have hk : klDiv P Q = Q.singularPart μ Set.univ +
+        ∫⁻ x, Q.rnDeriv μ x * ENNReal.ofReal
+          (klFun ((P.rnDeriv μ x).toReal / (Q.rnDeriv μ x).toReal)) ∂μ := by
+      rw [klDiv_eq_lintegral_klFun_of_ac h]
+      conv_lhs => arg 1; rw [Q.haveLebesgueDecomposition_add μ]
+      rw [lintegral_add_measure, lintegral_withDensity_eq_lintegral_mul _
+        (Measure.measurable_rnDeriv _ _) (by fun_prop)]
+      congr 1
+      · rw [lintegral_congr_ae (hs.mono fun x hx => by rw [hx])]
+        simp [klFun_zero]
+      · apply lintegral_congr_ae
+        filter_upwards [density_factorization hp h hs, Measure.rnDeriv_ne_top Q μ] with x hx ht
+        rcases eq_or_ne (Q.rnDeriv μ x) 0 with hz | hz
+        · simp [hz]
+        rw [Pi.mul_apply, mul_comm] at hx
+        rw [Pi.mul_apply, hx, ← ENNReal.toReal_div,
+          ENNReal.mul_div_cancel_right hz ht]
+    have hm : Q.singularPart μ Set.univ + (∫⁻ x, Q.rnDeriv μ x ∂μ) = 1 := by
+      rw [← setLIntegral_univ, ← withDensity_apply _ MeasurableSet.univ, ← add_apply,
+        ← Q.haveLebesgueDecomposition_add μ, measure_univ]
+    replace he := congrArg (Q.singularPart μ Set.univ + ·) he
+    rw [← add_assoc, ← add_assoc, ← hk, add_left_comm _ _ (∫⁻ x, Q.rnDeriv μ x ∂μ), hm] at he
+    rw [← (ENNReal.add_left_inj ENNReal.one_ne_top).mp he,
       ENNReal.add_sub_cancel_right (ne_top_of_le_ne_top ENNReal.ofReal_ne_top
         (lintegral_neg_logRatio_le_exp_neg_one P Q μ))]
 
@@ -184,7 +208,7 @@ theorem klDiv_toMeasure_eq_tsum
     intro s hs
     rw [Measure.count_eq_zero_iff.mp hs, measure_empty]
   simpa only [toMeasure_absolutelyContinuous_iff, rnDeriv_toMeasure_count, lintegral_count]
-    using klDiv_eq_lintegral_logRatio (hac p) (hac q)
+    using klDiv_eq_lintegral_logRatio (Q := q.toMeasure) (hac p)
 
 end PMF
 
