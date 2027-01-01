@@ -17,6 +17,7 @@ public import CslibFrontier.Computability.WordRAM.Time
 public import CslibFrontier.Foundations.NumberTheory.Harmonic
 import CslibFrontier.Computability.WordRAM.Randomized.LoopSegment
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
+import CslibFrontier.Foundations.Data.List.SortedCount
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.UpdateSimp
 
@@ -1025,14 +1026,6 @@ def callPotential (n : ℕ) (x : Data 16) : ℕ :=
 noncomputable def expPotential (n : ℕ) (x : Data 16) : ℝ≥0∞ :=
   ENNReal.ofReal (((readStack n x).map fun p => subCost (p.2 - p.1)).sum)
 
-private theorem countP_lt_add_gt_add_count (u : List ℕ) (piv : ℕ) :
-    u.countP (· < piv) + u.countP (piv < ·) + u.count piv = u.length := by
-  induction u with
-  | nil => simp
-  | cons a tl ih =>
-    simp only [List.countP_cons, List.count_cons, List.length_cons, beq_iff_eq]
-    grind
-
 /-- Pushing the children `(vlo, vlo + m₁)` and `(vhi - m₂, vhi)` of a popped segment, each only when
 it has at least two elements, adds at most `f m₁ + f m₂` to a sum of nonnegative `f` over the
 segment widths of the stack. -/
@@ -1068,7 +1061,9 @@ private theorem outerBody_worstCase_step {w : ℕ} {input : List ℕ} {x : Data 
   let a := u.countP (· < u[k.val]'hk_u)
   let b := u.countP (u[k.val]'hk_u < ·)
   have hm12_le : a + b ≤ m - 1 := by
-    have := countP_lt_add_gt_add_count u (u[k.val]'hk_u)
+    have hlen := u.length_eq_countP_add_countP (fun x => decide (x ≤ u[k.val]'hk_u))
+    simp only [decide_eq_true_eq, not_le,
+      ← Cslib.ForMathlib.List.countP_lt_add_count_eq_countP_le] at hlen
     have := List.count_pos_iff.mpr (List.getElem_mem hk_u)
     omega
   have hsq : 11 * m + 33 + (20 * a ^ 2 + 20 * b ^ 2) ≤ 20 * m ^ 2 := by
