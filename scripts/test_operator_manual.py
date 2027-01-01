@@ -870,6 +870,16 @@ class BookInputs(unittest.TestCase):
             book.validate_manifest(self.root, self.output, ["README.md"])
 
 
+class ManualMath(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("pandoc"), "PDF tooling is optional for source checks")
+    def test_backslash_delimiters_keep_tex_commands_in_math_mode(self):
+        for formula in (r"d^{n/\log n}", r"\mathbb R^E"):
+            with self.subTest(formula=formula):
+                ast = book.base.ast_for(r"\(" + formula + r"\)")
+                self.assertEqual(ast["blocks"][0]["c"],
+                                 [{"t": "Math", "c": [{"t": "InlineMath"}, formula]}])
+
+
 class MissingGlyphs(unittest.TestCase):
     def test_log_lines_name_each_missing_character_once(self):
         log = ("Missing character: There is no 𝔼 (U+1D53C) in font [DejaVuSansMono.ttf]:mode=node;\n"
@@ -965,7 +975,7 @@ class PortableLinks(unittest.TestCase):
 
 
 class ListsAfterParagraphs(unittest.TestCase):
-    """Cases follow pandoc's `markdown+autolink_bare_uris` reader, which builds the PDFs."""
+    """Cases follow the Pandoc Markdown reader used to build the PDFs."""
 
     def test_list_starting_below_a_paragraph_line_is_found(self):
         for text, lines in (
