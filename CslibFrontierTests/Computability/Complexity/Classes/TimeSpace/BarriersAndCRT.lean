@@ -11,9 +11,9 @@ import CslibFrontier.Computability.Complexity.Classes.Alternation.DeterministicS
 import CslibFrontier.Computability.Complexity.Classes.Alternation.Game
 import CslibFrontier.Computability.Complexity.Classes.TimeSpace.AltTradingMacroBarrier
 import CslibFrontier.Computability.Complexity.Classes.TimeSpace.ArithmeticNepomnjascii.CRT
-import CslibFrontier.Computability.Complexity.Classes.TimeSpace.BoundedGuessSeparation
 import CslibFrontier.Computability.Complexity.Classes.TimeSpace.PPSTSegregator
 import CslibFrontier.Computability.Complexity.Classes.TimeSpace.PPSTSpeedup
+import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Randomized
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.SublinearPrefix
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.PolyTime
@@ -434,6 +434,12 @@ private theorem parityPrefixVerifier_decidable (k : ℕ) (stepOdd stepEven : Boo
         Nat.mul_le_mul_left _ (Nat.add_le_add_right hlen 1)
       _ = (c + 1) * (encProd encBits encBits p).length + (c + 1) := Nat.mul_succ _ _
 
+private lemma parityPrefixVerifier_suffix_inv (k : ℕ) (stepOdd stepEven : Bool → Bool → Bool)
+    (initOdd initEven : Bool) (x w u : List Bool) (hw : w.length = k) :
+    parityPrefixVerifier k stepOdd stepEven initOdd initEven (x, w ++ u) =
+      parityPrefixVerifier k stepOdd stepEven initOdd initEven (x, w) := by
+  simp only [parityPrefixVerifier, List.take_append_of_le_length hw.ge]
+
 /-- Non-vacuity of `SigmaKTIMEGUESS 1`: odd-parity bitstrings lie in
 `SigmaKTIMEGUESS 1 encBits id (fun _ => 1)` via `parityOneBitVerifier` (`c₁ > 0`, linear space),
 reading all bits of `x` and the 1-bit witness `w`. -/
@@ -445,7 +451,8 @@ example :
   obtain ⟨c₁, c₂, -, s, hdec⟩ :=
     parityPrefixVerifier_decidable 1 (· || ·) (fun _ _ => false) false false
   refine ⟨by simp [parityLang], by simp [parityLang], rfl, rfl,
-    mem_SigmaKTIMEGUESS_one_iff.mpr ⟨parityOneBitVerifier, ⟨c₁, c₂, s, hdec⟩, fun x => ?_⟩⟩
+    mem_SigmaKTIMEGUESS_one_iff.mpr ⟨parityOneBitVerifier, ⟨c₁, c₂, s, hdec⟩,
+      fun x w hw u => parityPrefixVerifier_suffix_inv 1 _ _ _ _ x w u hw, fun x => ?_⟩⟩
   cases hx : x.foldl xor false
   · refine iff_of_false (by simp [parityLang, hx]) fun ⟨w, hw, hVw⟩ => ?_
     rcases List.length_eq_one_iff.mp hw with ⟨b, rfl⟩
@@ -463,25 +470,36 @@ example :
       parityLang ∈ SigmaKTIMEGUESS 2 encBits id (fun _ => 1) := by
   obtain ⟨c₁, c₂, -, s, hdec⟩ := parityPrefixVerifier_decidable 2 (· || ·) (· && ·) false true
   refine ⟨by simp [parityLang], by simp [parityLang], rfl,
-    mem_SigmaKTIMEGUESS_iff.mpr ⟨parityTwoBitVerifier, ⟨c₁, c₂, s, hdec⟩, fun x => ?_⟩⟩
+    mem_SigmaKTIMEGUESS_iff.mpr ⟨parityTwoBitVerifier, ⟨c₁, c₂, s, hdec⟩,
+      fun x w hw u => parityPrefixVerifier_suffix_inv 2 _ _ _ _ x w u (by simpa using hw),
+      fun x => ?_⟩⟩
   simp only [List.replicate_succ, List.replicate_zero, alternation_true_cons,
     alternation_false_cons, alternation_nil, List.append_nil]
   cases hx : x.foldl xor false
   · refine iff_of_false (by simp [parityLang, hx]) fun ⟨w₁, hw₁, hall⟩ => ?_
     rcases List.length_eq_one_iff.mp hw₁ with ⟨b₁, rfl⟩
     have hfalse := hall [false] rfl
-    simp [parityTwoBitVerifier, parityPrefixVerifier, hx] at hfalse
+    cases b₁ <;>
+      simp [parityTwoBitVerifier, parityPrefixVerifier, Cslib.BitString.transposeBits, hx,
+        List.range_succ] at hfalse
   · refine iff_of_true (by simp [parityLang, hx]) ⟨[true], rfl, fun w₂ hw₂ => ?_⟩
     rcases List.length_eq_one_iff.mp hw₂ with ⟨b₂, rfl⟩
-    simp [parityTwoBitVerifier, parityPrefixVerifier, hx]
+    cases b₂ <;>
+      simp [parityTwoBitVerifier, parityPrefixVerifier, Cslib.BitString.transposeBits, hx,
+        List.range_succ]
 
 /-- Non-vacuity of `BPTIMERAND`: odd-parity bitstrings lie in `BPTIMERAND encBits id (fun _ => 2)`
 via `parityTwoBitVerifier` with genuine two-sided error (`3/4` acceptance on odd-parity inputs and
-`1/4` acceptance on even-parity inputs). -/
+`1/4` acceptance on even-parity inputs), together with unconditional monotonicity in `r` and
+converse bridges into native `BPTIME` and `NTIME`. -/
 example :
     acceptCount parityTwoBitVerifier [true] 2 = 3 ∧
       acceptCount parityTwoBitVerifier [false] 2 = 1 ∧
-      parityLang ∈ BPTIMERAND encBits id (fun _ => 2) := by
+      parityLang ∈ BPTIMERAND encBits id (fun _ => 2) ∧
+      parityLang ∈ BPTIMERAND encBits id (fun _ => 5) ∧
+      parityLang ∈ BPTIME encBits (fun n => n + n) ∧
+      parityLang ∈ SigmaKTIMEGUESS 1 encBits id (fun _ => 4) ∧
+      parityLang ∈ NTIME encBits (fun n => n + n) := by
   have hacc_odd (x : List Bool) (hx : x.foldl xor false = true) :
       acceptCount parityTwoBitVerifier x 2 = 3 := by
     have hcongr : acceptCount parityTwoBitVerifier x 2 =
@@ -497,15 +515,51 @@ example :
     rw [hcongr]
     decide
   obtain ⟨c₁, c₂, -, s, hdec⟩ := parityPrefixVerifier_decidable 2 (· || ·) (· && ·) false true
-  refine ⟨hacc_odd [true] rfl, hacc_even [false] rfl,
-    mem_BPTIMERAND_iff.mpr ⟨parityTwoBitVerifier, ⟨c₁, c₂, s, hdec⟩, fun x => ?_⟩⟩
-  cases hx : x.foldl xor false
-  · refine ⟨fun h => by simp [parityLang, hx] at h, fun _ => ?_⟩
-    rw [hacc_even x hx]
-    omega
-  · refine ⟨fun _ => ?_, fun h => (h (by simp [parityLang, hx])).elim⟩
-    rw [hacc_odd x hx]
-    omega
+  have hbp : parityLang ∈ BPTIMERAND encBits id (fun _ => 2) := by
+    refine mem_BPTIMERAND_iff.mpr ⟨parityTwoBitVerifier, ⟨c₁, c₂, s, hdec⟩,
+      fun x w hw u => parityPrefixVerifier_suffix_inv 2 _ _ _ _ x w u hw, fun x => ?_⟩
+    cases hx : x.foldl xor false
+    · refine ⟨fun h => by simp [parityLang, hx] at h, fun _ => ?_⟩
+      rw [hacc_even x hx]
+      omega
+    · refine ⟨fun _ => ?_, fun h => (h (by simp [parityLang, hx])).elim⟩
+      rw [hacc_odd x hx]
+      omega
+  obtain ⟨d₁, d₂, -, s₁, hdec₁⟩ :=
+    parityPrefixVerifier_decidable 1 (· || ·) (fun _ _ => false) false false
+  have hnt : parityLang ∈ SigmaKTIMEGUESS 1 encBits id (fun _ => 1) := by
+    refine mem_SigmaKTIMEGUESS_one_iff.mpr ⟨parityOneBitVerifier, ⟨d₁, d₂, s₁, hdec₁⟩,
+      fun x w hw u => parityPrefixVerifier_suffix_inv 1 _ _ _ _ x w u hw, fun x => ?_⟩
+    cases hx : x.foldl xor false
+    · refine iff_of_false (by simp [parityLang, hx]) fun ⟨w, hw, hVw⟩ => ?_
+      rcases List.length_eq_one_iff.mp hw with ⟨b, rfl⟩
+      simp [parityOneBitVerifier, parityPrefixVerifier, hx] at hVw
+    · refine iff_of_true (by simp [parityLang, hx]) ⟨[true], rfl, ?_⟩
+      simp [parityOneBitVerifier, parityPrefixVerifier, hx]
+  exact ⟨hacc_odd [true] rfl, hacc_even [false] rfl, hbp,
+    BPTIMERAND_mono_rand (fun _ => by decide) hbp,
+    BPTIMERAND_subset_BPTIME timeConstructible_id hbp,
+    SigmaKTIMEGUESS_mono_guess (fun _ => by decide) hnt,
+    SigmaKTIMEGUESS_one_subset_NTIME timeConstructible_id hnt⟩
+
+/-- Negative / anti-advice-leak witness: for **arbitrary** (including uncomputable `≤ 1`) bounds
+`r, g : ℕ → ℕ`, the undecidable `selfHaltingProblem` cannot enter `BPTIMERAND encBits id r` or
+`SigmaKTIMEGUESS k encBits id g`; the exact-length verifier `fun p => decide (p.2.length = 1)`
+fails suffix-padding invariance at `w = []`; and `Cslib.BitString.transposeBits 2 2` keeps bit `0`
+in block `0` and bit `1` in block `1`. -/
+example (k : ℕ) (r g : ℕ → ℕ) :
+    Turing.MultiTapeTM.selfHaltingProblem ∉ BPTIMERAND encBits id r ∧
+      Turing.MultiTapeTM.selfHaltingProblem ∉ SigmaKTIMEGUESS k encBits id g ∧
+      decide (([] ++ [false]).length = 1) ≠ decide (([] : List Bool).length = 1) ∧
+      Cslib.BitString.transposeBits 2 2 [true, false, false, true] = [true, false, false, true] ∧
+      Cslib.BitString.transposeBits 2 2 [true, true, false, false] = [true, false, true, false] ∧
+      ComputableInSpaceWithOutput (fun q : List Bool × ℕ => Cslib.BitString.transposeBits 2 q.2 q.1)
+        (encProd encBits encNat) encBits (fun q => q.1.length + 3 * q.2) := by
+  refine ⟨fun h => ?_, fun h => ?_, by decide, by decide, by decide, transposeBits_inSpace 2⟩
+  · obtain ⟨_, _, _, hdec⟩ := BPTIMERAND_id_subset_DSPACE_id r h
+    exact Turing.MultiTapeTM.not_isDecidable_selfHaltingProblem ⟨_, _, hdec⟩
+  · obtain ⟨_, _, _, hdec⟩ := SigmaKTIMEGUESS_id_subset_DSPACE_id k g h
+    exact Turing.MultiTapeTM.not_isDecidable_selfHaltingProblem ⟨_, _, hdec⟩
 
 end CslibFrontierTests.Computability.Complexity.Classes.TimeSpace.BoundedGuessSeparation
 

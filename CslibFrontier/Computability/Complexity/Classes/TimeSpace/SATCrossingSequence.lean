@@ -52,18 +52,25 @@ In particular, `SAT ∉ TISP encCNF t s` whenever `t(n) * (s(n) + 1) = o(n²)`, 
 ## Model scope
 
 Because `Turing.MultiTapeTM` (`Cslib.Complexity.TISP`) has a **single sequential read-only input
-tape**, Cobham's (1966) crossing-sequence argument already yields `T(n) · S(n) = Ω(n²)` for
-inequality embedded in 2-variable `UnitClauseSAT` (`oneSATFamily j x y ∈ SAT ↔ x ≠ y`). By
-contrast, on random-access machines (`RAM` / indexed input access), `oneSATFamily` is decidable in
-`O(n log n)` time and `O(log n)` space, so random-access time–space lower bounds for `SAT` (such
-as the alternation-trading bounds of [Williams2008]) are strictly incomparable with the
-sequential-input lower bounds proved here.
+tape**, Cobham's (1966) crossing-sequence argument already yields `T(n) * S(n) = Ω(n²)` for
+inequality embedded in at-most-3-variable `UnitClauseSAT` (`oneSATFamily j x y ∈ SAT ↔ x ≠ y`,
+using two huge-index variables plus buffer variable `0`). This tight `Ω(n²)` bound (with no
+`1 / log n` loss) also relies crucially on `CNF ℕ` / `encCNF` permitting non-contiguous, sparse
+`Θ(n)`-bit variable indices (`oneSATVar j x = 2 ^ (11 * j) + x`) together with the `16 * j`
+repeated `[(0, true)]` buffer clauses in `oneSATFamily`: when occurring variables are restricted
+to a contiguous prefix `{0, ..., v - 1}`, `1-SAT` is solvable even on a sequential `MultiTapeTM`
+in time `T(n) = O(n² / log² n)` and space `S(n) = O(log n)`, giving
+`T(n) * (S(n) + 1) = O(n² / log n) = o(n²)`. By contrast, on random-access machines (`RAM` /
+indexed input access), `oneSATFamily` is decidable in `O(n log n)` time and `O(log n)` space, so
+random-access time-space lower bounds for `SAT` (such as the alternation-trading bounds of
+[Williams2008]) are strictly incomparable with the sequential-input lower bounds proved here.
 
 ## Main definitions
 
 * `Cslib.Complexity.UnitClauseSAT`: satisfiable 1-CNF formulas (every clause has length `1`).
-* `Cslib.Complexity.oneSATVar`, `Cslib.Complexity.oneSATFamily`: the 2-variable huge-index
-  1-CNF family with constant `encCNF` length `352 * j + 38`.
+* `Cslib.Complexity.oneSATVar`, `Cslib.Complexity.oneSATFamily`: the at-most-3-variable (two
+  huge-index variables plus buffer variable `0`), `(16 * j + 2)`-clause 1-CNF family with constant
+  `encCNF` length `352 * j + 38`.
 
 ## Main results
 
@@ -95,7 +102,7 @@ namespace Cslib.Complexity
 
 open _root_.Turing _root_.Turing.MultiTapeTM Cslib.Logic.PL Filter Asymptotics
 
-/-! ### The 2-clause huge-variable `1-SAT` family -/
+/-! ### The `(16 * j + 2)`-clause huge-variable `1-SAT` family -/
 
 /-- Satisfiable 1-CNF formulas (every clause is a unit clause). -/
 @[expose] def UnitClauseSAT : Set (CNF ℕ) :=
@@ -463,7 +470,8 @@ theorem SAT_notMem_TISP_of_mul_littleO_sq_nat {t s : ℕ → ℕ}
     SAT ∉ TISP encCNF t s :=
   notMem_TISP_of_decides_oneSATFamily (fun _ _ _ _ _ _ => oneSATFamily_mem_SAT_iff) ho
 
-/-- Pure-`ℕ` `TISP` lower bound for unit-clause `1-SAT`. -/
+/-- Pure-`ℕ` `TISP` lower bound for unit-clause `1-SAT` under `encCNF` (relying on sparse
+`Θ(n)`-bit variable indices and repeated buffer clauses; see `Model scope`). -/
 theorem UnitClauseSAT_notMem_TISP_of_mul_littleO_sq_nat {t s : ℕ → ℕ}
     (ho : ∀ C : ℕ, ∃ N : ℕ, ∀ n ≥ N, C * (t n * (s n + 1)) < n ^ 2) :
     UnitClauseSAT ∉ TISP encCNF t s :=
@@ -496,7 +504,8 @@ theorem SAT_notMem_TISP_of_mul_littleO_sq {t s : ℕ → ℕ}
     SAT ∉ TISP encCNF t s :=
   SAT_notMem_TISP_of_mul_littleO_sq_nat (littleO_sq_nat_of_isLittleO ho)
 
-/-- Asymptotic `IsLittleO` `TISP` lower bound for unit-clause `1-SAT`. -/
+/-- Asymptotic `IsLittleO` `TISP` lower bound for unit-clause `1-SAT` under `encCNF` (relying on
+sparse `Θ(n)`-bit variable indices and repeated buffer clauses; see `Model scope`). -/
 theorem UnitClauseSAT_notMem_TISP_of_mul_littleO_sq {t s : ℕ → ℕ}
     (ho : (fun n : ℕ => ((t n * (s n + 1) : ℕ) : ℝ)) =o[atTop]
       (fun n : ℕ => ((n ^ 2 : ℕ) : ℝ))) :

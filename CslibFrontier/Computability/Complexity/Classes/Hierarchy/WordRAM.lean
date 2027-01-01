@@ -10,18 +10,17 @@ module
 public import CslibFrontier.Computability.Complexity.Classes.Time.WordRAM
 import CslibFrontier.Computability.Complexity.Classes.Constructible.Log
 import CslibFrontier.Computability.Complexity.Classes.Hierarchy.TimePolylog
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 
 /-!
 # A time hierarchy for the word RAM
 
-For a time-constructible, polynomially bounded `T` with `n ≤ T n`, some problem is decided by one
-fixed word-RAM program over `Basis.additive` within `O(T(n) ^ 5)` instructions at every word size
-of at least `logWidth k n`, for a constant `k > 0`, and no such program, for any `k > 0`, decides
-it within `O(T n)` instructions at every word size of at least `logWidth k n`
-(`Cslib.WordRAM.exists_mem_RAMTIME_pow_five_notMem_RAMTIME`). Equivalently,
+For a time-constructible, polynomially bounded `T` with `n ≤ T n` (the polynomial-time regime
+where `logWidth k n` matches `Ω(log(n + T n))`-bit words and `DTIME_subset_RAMTIME_additive`
+applies), some problem is decided by one fixed word-RAM program over `Basis.additive` within
+`O(T(n) ^ 5)` instructions at every word size of at least `logWidth k n`, for a constant `k > 0`,
+and no such program, for any `k > 0`, decides it within `O(T n)` instructions at every word size of
+at least `logWidth k n` (`Cslib.WordRAM.exists_mem_RAMTIME_pow_five_notMem_RAMTIME`). Equivalently,
 `RAMTIME .additive encBits T ⊂ RAMTIME .additive encBits (T ^ 5)`
 (`Cslib.WordRAM.RAMTIME_ssubset_RAMTIME_pow_five`).
 

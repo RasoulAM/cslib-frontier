@@ -15,6 +15,7 @@ public import Mathlib.Data.Matrix.Mul
 public import Mathlib.LinearAlgebra.Matrix.Permutation
 public import Mathlib.LinearAlgebra.Matrix.Rank
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.ZModLinAlg.Augmented
+import CslibFrontier.Foundations.Data.BitString.List.Transpose
 import CslibFrontier.Foundations.Data.Code.ParityCheck
 import CslibFrontier.Tactic.RealizePPT
 
@@ -154,24 +155,6 @@ theorem wordHash_eq {r c : ℕ} {Mbits vbits : List Bool} (hv : vbits.length = c
   rw [wordHash_eq (List.length_replicate (n := n) (a := false)),
     bitsToZMod_replicate_false, Matrix.mulVec_zero,
     ← bitsToZMod_replicate_false, zmodToBits_bitsToZMod (List.length_replicate ..)]
-
-/-- Transpose an `r × c` row-major matrix word into a `c × r` row-major word. -/
-private def transposeBits (r c : ℕ) (Mbits : List Bool) : List Bool :=
-  (List.range c).flatMap fun j => (List.range r).map fun i => Mbits.getD (i * c + j) false
-
-@[simp] private theorem length_transposeBits (r c : ℕ) (Mbits : List Bool) :
-    (transposeBits r c Mbits).length = c * r := by
-  simp [transposeBits, List.length_flatMap, List.map_const', List.sum_replicate]
-
-private theorem getD_transposeBits {r c : ℕ} (Mbits : List Bool) {j i : ℕ} (hj : j < c)
-    (hi : i < r) :
-    (transposeBits r c Mbits).getD (j * r + i) false = Mbits.getD (i * c + j) false := by
-  rw [← getD_listRow hi, show listRow r j (transposeBits r c Mbits) =
-      (List.range r).map fun i => Mbits.getD (i * c + j) false by
-    simpa [transposeBits, hj] using listRow_flatMap_append (α := ℕ) (width := r)
-      (fun j => (List.range r).map fun i => Mbits.getD (i * c + j) false)
-      (List.range c) (fun _ _ => by simp) [] j (by simpa using hj)]
-  simp [List.getD_eq_getElem?_getD, hi]
 
 private theorem matFromBits_transposeBits (r c : ℕ) (Mbits : List Bool) :
     matFromBits c r (transposeBits r c Mbits) = (matFromBits r c Mbits).transpose := by

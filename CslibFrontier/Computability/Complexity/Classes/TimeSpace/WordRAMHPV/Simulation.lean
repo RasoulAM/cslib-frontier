@@ -42,7 +42,10 @@ The explicit-stack call-tree lowering is decomposed across `WordRAMHPV/Simulatio
   `w = logWidth k x.length` and budget `hpvBudgetMax T` is computable in space
   `O(hpvBudgetMax T * (w + Nat.log2 (T + 2) + 1) + 1)`.
 * `Cslib.WordRAM.HPV.RAMTIME_subset_DSPACE`: for every `LinearSpaceBasis B`, every encoding `enc`,
-  and every `t : ℕ → ℕ` satisfying `∀ n, n ≤ t n`, `RAMTIME B enc t ⊆ DSPACE enc t`.
+  and every `t : ℕ → ℕ` satisfying `∀ n, n ≤ t n`, `RAMTIME B enc t ⊆ DSPACE enc t` (note: because
+  `RAMTIME` pins word width to `logWidth k n` independently of `t`, every `LinearSpaceBasis`
+  program is already capped at `2 ^ w = poly(n)` addressable words / `PSPACE`, so the nontrivial
+  Hopcroft-Paul-Valiant compression operates in the polynomial-time / `O(log n)`-word regime).
 -/
 
 public section
@@ -406,10 +409,15 @@ private lemma hpvLoop_inSpace {B : Basis} {α : Type} {enc : α ↪ List Bool}
       (evalTM_of_executes hevalTM_eq hex hfit (finalSt a).1).2.2 (hev ▸ hnf) (hev ▸ hh)] using
       hiff.symm
 
-/-- **Hopcroft–Paul–Valiant simulation (`RAMTIME ⊆ DSPACE`).**
+/-- **Hopcroft-Paul-Valiant simulation (`RAMTIME ⊆ DSPACE`).**
 For every Word-RAM instruction basis `B` satisfying `LinearSpaceBasis B`, every binary encoding
 `enc : α ↪ List Bool`, and every time bound `t : ℕ → ℕ` with `∀ n, n ≤ t n`,
-`RAMTIME B enc t ⊆ DSPACE enc t`. -/
+`RAMTIME B enc t ⊆ DSPACE enc t`.
+
+Because `RAMTIME B enc t` pins the word-size threshold to `logWidth k n` independently of `t`,
+addressable memory at `w = logWidth k n` is already capped at `2 ^ w = poly(n)` words (trapping
+superpolynomial `RAMTIME` inside `PSPACE`); thus for superpolynomial `t` this `O(t)` space bound is
+strictly coarser than the `poly(n)`-space ceiling of the `O(log n)`-word model. -/
 theorem RAMTIME_subset_DSPACE {B : Basis} (hB : LinearSpaceBasis B) {α : Type}
     {enc : α ↪ List Bool} {t : ℕ → ℕ} (ht : ∀ n, n ≤ t n) :
     RAMTIME B enc t ⊆ DSPACE enc t := by

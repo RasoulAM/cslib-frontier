@@ -34,16 +34,19 @@ open _root_.Turing _root_.Turing.MultiTapeTM
 
 /-! ### 1. Concrete `oneSATFamily` satisfiability, length, and splicing witnesses -/
 
-/-- At `j = 1`, `oneSATFamily 1 0 1` is satisfiable 1-CNF, `oneSATFamily 1 0 0` is unsatisfiable,
-and its `encCNF` encoding has exact length `352 * 1 + 38 = 390`. -/
+/-- At `j = 1`, `oneSATFamily 1 0 1` is satisfiable 1-CNF with `18` clauses (`16` repeated buffer
+clauses plus `2` payload clauses) and `3` distinct variables `{0, 2048, 2049}`, `oneSATFamily 1 0 0`
+is unsatisfiable, and its `encCNF` encoding has exact length `352 * 1 + 38 = 390`. -/
 example :
     oneSATFamily 1 0 1 ∈ SAT ∧
     oneSATFamily 1 0 1 ∈ UnitClauseSAT ∧
     oneSATFamily 1 0 0 ∉ SAT ∧
+    (oneSATFamily 1 0 1).length = 18 ∧
+    ((oneSATFamily 1 0 1).flatten.map Prod.fst).toFinset = {0, 2048, 2049} ∧
     (encCNF (oneSATFamily 1 0 1)).length = 390 := by
   refine ⟨oneSATFamily_mem_SAT_iff.mpr (by decide),
     oneSATFamily_mem_UnitClauseSAT_iff.mpr (by decide),
-    fun h => (oneSATFamily_mem_SAT_iff.mp h) rfl, ?_⟩
+    fun h => (oneSATFamily_mem_SAT_iff.mp h) rfl, by decide, by decide, ?_⟩
   simpa using length_encCNF_oneSATFamily (j := 1) (x := 0) (y := 1) (by decide) (by decide)
 
 /-- Concrete buffer-splicing identity at `j = 1`, cut `p = 150 ∈ [107, 283]`. -/

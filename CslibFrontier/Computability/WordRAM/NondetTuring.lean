@@ -29,7 +29,11 @@ Re-exports the streaming prefilter (`NondetTuring.Prefilter`), verifier definiti
 (`NondetTuring.Defs`), soundness/completeness (`NondetTuring.SoundComplete`), and quasilinear
 verifier complexity bounds (`NondetTuring.Complexity`), and derives the complexity-class corollary
 `RAMTIME .additive enc T ⊆ NTIME ∩ coNTIME` at quasilinear time
-`(n + T n + 1) · (Nat.size (n + T n + 1) + 1) ^ d`.
+`(n + T n + 1) · (Nat.size (n + T n + 1) + 1) ^ d`. Note that `RAMTIME .additive enc T` pins word
+width to `logWidth k n` independently of `T`, matching `Ω(log(n + T n))`-bit word RAMs for
+polynomially bounded `T` (including the quasilinear regime of [GurevichShelah1989]) while capping
+addressable memory at `2 ^ w = poly(n)` words (`PSPACE`) for superpolynomial `T`, unlike the
+unbounded-register RAM model of [CookReckhow1973].
 
 ## Main results
 
@@ -237,7 +241,9 @@ private theorem listMax_bitsToNats_le (bs : List Bool) :
 bound `T`, there exists a uniform constant `d` (independent of the problem `A`, register count,
 and Word-RAM program length) such that `RAMTIME .additive enc T ⊆ NTIME ∩ coNTIME` at time
 `(n + T n + 1) · (Nat.size (n + T n + 1) + 1) ^ d`, improving on the deterministic
-`O((n + T n + 1)^4 · (log n + 1)^3)` overhead of `RAMTIME_additive_subset_DTIME`. -/
+`O((n + T n + 1)^4 · (log n + 1)^3)` overhead of `RAMTIME_additive_subset_DTIME`. Because
+`RAMTIME .additive enc T` pins word width to `logWidth k n` independently of `T`, addressable memory
+is capped at `2 ^ w = poly(n)` words (`PSPACE`) for superpolynomial `T`. -/
 public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc : α ↪ List Bool}
     {T : ℕ → ℕ} (hT : TimeConstructible T) :
     ∃ d, ∀ {A : Set α}, A ∈ RAMTIME .additive enc T →
