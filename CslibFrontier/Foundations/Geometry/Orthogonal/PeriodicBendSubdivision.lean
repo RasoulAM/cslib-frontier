@@ -106,13 +106,22 @@ structure BendSegment (D : PeriodicDrawing G) where
   /-- The index of the source point of the segment. -/
   index : Fin ((D.protoRoute edge).length - 1)
 
-private theorem BendSegment.eq_of_indices {D : PeriodicDrawing G} {s t : BendSegment D}
-    (he : s.edge = t.edge) (hi : s.index.val = t.index.val) : s = t := by
-  rcases s with ⟨e, i⟩
-  rcases t with ⟨f, j⟩
-  cases he
-  cases Fin.ext hi
-  rfl
+/-- The parent edge index and segment index determine the segment occurrence. -/
+theorem BendSegment.eq_iff_indices_eq {D : PeriodicDrawing G} {s t : BendSegment D} :
+    s = t ↔ s.edge = t.edge ∧ s.index.val = t.index.val := by
+  constructor
+  · rintro rfl
+    exact ⟨rfl, rfl⟩
+  · rintro ⟨he, hi⟩
+    rcases s with ⟨e, i⟩
+    rcases t with ⟨f, j⟩
+    cases he
+    cases Fin.ext hi
+    rfl
+
+instance {D : PeriodicDrawing G} : DecidableEq (BendSegment D) := fun s t =>
+  decidable_of_iff (s.edge = t.edge ∧ s.index.val = t.index.val)
+    (BendSegment.eq_iff_indices_eq (s := s) (t := t)).symm
 
 private def BendSegment.source {D : PeriodicDrawing G} (s : BendSegment D) :
     PeriodicGraph.VertexCopy (V ⊕ Bend D) d :=
@@ -241,7 +250,8 @@ theorem liftRoute_bendSubdivision_eq_endpoints (D : PeriodicDrawing G)
 private def Bend.parentEdge {D : PeriodicDrawing G} (b : Bend D) (z : Fin d → ℤ) : G.EdgeCopy :=
   ⟨b.edge, z - D.cellIndex b.point⟩
 
-private theorem liftPoint_bendSubdivision_original (D : PeriodicDrawing G)
+/-- The lift of an original vertex has the same placement in the bend subdivision. -/
+theorem liftPoint_bendSubdivision_original (D : PeriodicDrawing G)
     (v : PeriodicGraph.VertexCopy V d) :
     D.bendSubdivisionDrawing.liftPoint ⟨Sum.inl v.vertex, v.cell⟩ = D.liftPoint v := by
   change D.vertexPosition v.vertex + D.bendSubdivisionDrawing.cellOffset v.cell =
@@ -553,13 +563,22 @@ private theorem bendSegmentAt_record (D : PeriodicDrawing G)
     simpa only [List.length_map, bendSubdivisionGraph] using i.isLt
   exact List.getElem_map BendSegment.record (h := hi)
 
+private theorem mem_bendSegments (D : PeriodicDrawing G) (s : BendSegment D) : s ∈ D.bendSegments :=
+  List.mem_flatMap.mpr ⟨s.edge, List.mem_finRange _, List.mem_ofFn.mpr ⟨s.index, rfl⟩⟩
+
+private def bendSegmentIndex (D : PeriodicDrawing G) (s : BendSegment D) :
+    Fin D.bendSubdivisionGraph.edges.length :=
+  ⟨D.bendSegments.idxOf s, by
+    simpa only [bendSubdivisionGraph, List.length_map] using
+      List.idxOf_lt_length_iff.mpr (D.mem_bendSegments s)⟩
+
+private theorem bendSegmentAt_bendSegmentIndex (D : PeriodicDrawing G) (s : BendSegment D) :
+    D.bendSegmentAt (D.bendSegmentIndex s) = s :=
+  List.getElem_idxOf (List.idxOf_lt_length_iff.mpr (D.mem_bendSegments s))
+
 private theorem bendSegmentAt_surjective (D : PeriodicDrawing G) :
-    Function.Surjective D.bendSegmentAt := by
-  intro s
-  have hs : s ∈ D.bendSegments :=
-    List.mem_flatMap.mpr ⟨s.edge, List.mem_finRange _, List.mem_ofFn.mpr ⟨s.index, rfl⟩⟩
-  obtain ⟨i, hi⟩ := List.mem_iff_get.mp hs
-  exact ⟨⟨i.val, by simpa only [bendSubdivisionGraph, List.length_map] using i.isLt⟩, hi⟩
+    Function.Surjective D.bendSegmentAt := fun s =>
+  ⟨D.bendSegmentIndex s, D.bendSegmentAt_bendSegmentIndex s⟩
 
 private def BendSegment.endIndex {D : PeriodicDrawing G} (s : BendSegment D) (target : Bool) :
     Fin (D.protoRoute s.edge).length :=
@@ -645,7 +664,7 @@ theorem bendSubdivision_degree_original_le [DecidableEq V] (D : PeriodicDrawing 
     simp only [originalIncidence] at hi hj
     exact hi.trans ((by rw [hedge, hb] : _ = _).trans hj.symm)
   exact Subtype.ext (congrArg₂ PeriodicGraph.Incidence.mk
-    (D.bendSegmentAt_injective (BendSegment.eq_of_indices hedge hindex)) hb)
+    (D.bendSegmentAt_injective (BendSegment.eq_iff_indices_eq.mpr ⟨hedge, hindex⟩)) hb)
 
 /-- A new vertex has at most two incidences, one for each side of the original bend. -/
 private theorem Bend.subdivision_degree_le_two {D : PeriodicDrawing G} [DecidableEq V]
@@ -663,7 +682,8 @@ private theorem Bend.subdivision_degree_le_two {D : PeriodicDrawing G} [Decidabl
     rw [hb] at hi
     omega
   exact Subtype.ext (congrArg₂ PeriodicGraph.Incidence.mk
-    (D.bendSegmentAt_injective (BendSegment.eq_of_indices (hi.1.trans hj.1.symm) hindex)) hb)
+    (D.bendSegmentAt_injective
+      (BendSegment.eq_iff_indices_eq.mpr ⟨hi.1.trans hj.1.symm, hindex⟩)) hb)
 
 private theorem Bend.exists_protoEnd {D : PeriodicDrawing G} (b : Bend D) (target : Bool) :
     ∃ i : D.bendSubdivisionGraph.ProtoEnds (Sum.inr b), i.val.atTarget = target := by
@@ -757,13 +777,82 @@ theorem bendSegmentCopy_injective (D : PeriodicDrawing G) :
   rw [sub_left_inj] at hcell
   rw [hcell]
 
+/-- The lifted subdivision edge for a specified segment of an original edge copy. -/
+def BendSegmentCopy.subdivisionEdge {D : PeriodicDrawing G} (s : BendSegmentCopy D) :
+    D.bendSubdivisionGraph.EdgeCopy :=
+  ⟨D.bendSegmentIndex s.segment, s.cell + s.segment.source.cell⟩
+
+private theorem BendSegmentCopy.subdivisionEdge_source_eq {D : PeriodicDrawing G}
+    (s : BendSegmentCopy D) :
+    s.subdivisionEdge.source = s.segment.source.translate s.cell := by
+  rw [subdivisionEdge, PeriodicGraph.EdgeCopy.source]
+  change (⟨(D.bendSubdivisionGraph.edges.get (D.bendSegmentIndex s.segment)).source,
+    s.cell + s.segment.source.cell⟩ : PeriodicGraph.VertexCopy _ _) = _
+  rw [D.bendSegmentAt_record, D.bendSegmentAt_bendSegmentIndex]
+  simp only [BendSegment.record, PeriodicGraph.VertexCopy.translate, add_comm]
+
+private theorem BendSegmentCopy.subdivisionEdge_target_eq {D : PeriodicDrawing G}
+    (s : BendSegmentCopy D) :
+    s.subdivisionEdge.target = s.segment.target.translate s.cell := by
+  rw [subdivisionEdge, PeriodicGraph.EdgeCopy.target]
+  change (⟨(D.bendSubdivisionGraph.edges.get (D.bendSegmentIndex s.segment)).target,
+    s.cell + s.segment.source.cell +
+      (D.bendSubdivisionGraph.edges.get (D.bendSegmentIndex s.segment)).offset⟩ :
+      PeriodicGraph.VertexCopy _ _) = _
+  rw [D.bendSegmentAt_record, D.bendSegmentAt_bendSegmentIndex]
+  simp only [BendSegment.record, PeriodicGraph.VertexCopy.translate]
+  congr 1
+  abel
+
+/-- Consecutive segments of the same original lifted edge share their subdivision vertex. -/
+theorem BendSegmentCopy.subdivisionEdge_target_eq_source {D : PeriodicDrawing G}
+    (e : G.EdgeCopy) (i j : Fin ((D.protoRoute e.index).length - 1)) (h : i.val + 1 = j.val) :
+    (⟨⟨e.index, i⟩, e.cell⟩ : BendSegmentCopy D).subdivisionEdge.target =
+      (⟨⟨e.index, j⟩, e.cell⟩ : BendSegmentCopy D).subdivisionEdge.source := by
+  rw [subdivisionEdge_target_eq, subdivisionEdge_source_eq]
+  apply congrArg (PeriodicGraph.VertexCopy.translate e.cell)
+  apply congrArg (D.bendOccurrence e.index)
+  exact Fin.ext h
+
+/-- The first segment starts at the original lifted source vertex. -/
+theorem BendSegmentCopy.subdivisionEdge_source_first {D : PeriodicDrawing G}
+    (e : G.EdgeCopy) (i : Fin ((D.protoRoute e.index).length - 1)) (hi : i.val = 0) :
+    (⟨⟨e.index, i⟩, e.cell⟩ : BendSegmentCopy D).subdivisionEdge.source =
+      ⟨Sum.inl e.source.vertex, e.source.cell⟩ := by
+  rw [subdivisionEdge_source_eq]
+  simp only [BendSegment.source, bendOccurrence, hi, dite_true,
+    PeriodicGraph.VertexCopy.translate, PeriodicGraph.EdgeCopy.source, zero_add]
+
+/-- The last segment ends at the original lifted target vertex. -/
+theorem BendSegmentCopy.subdivisionEdge_target_last {D : PeriodicDrawing G}
+    (e : G.EdgeCopy) (i : Fin ((D.protoRoute e.index).length - 1))
+    (hi : i.val + 2 = (D.protoRoute e.index).length) :
+    (⟨⟨e.index, i⟩, e.cell⟩ : BendSegmentCopy D).subdivisionEdge.target =
+      ⟨Sum.inl e.target.vertex, e.target.cell⟩ := by
+  rw [subdivisionEdge_target_eq]
+  simp only [BendSegment.target, bendOccurrence, Nat.add_one_ne_zero, dite_false, hi, dite_true,
+    PeriodicGraph.VertexCopy.translate, PeriodicGraph.EdgeCopy.target, add_comm e.cell]
+
+/-- The constructed subdivision edge represents the requested original segment copy. -/
+@[simp] theorem bendSegmentCopy_subdivisionEdge {D : PeriodicDrawing G} (s : BendSegmentCopy D) :
+    D.bendSegmentCopy s.subdivisionEdge = s := by
+  obtain ⟨u, z⟩ := s
+  simp only [BendSegmentCopy.subdivisionEdge, bendSegmentCopy, bendSegmentAt_bendSegmentIndex,
+    add_sub_cancel_right]
+
 /-- Every original segment occurrence is represented by a lifted subdivision edge. -/
 theorem bendSegmentCopy_surjective (D : PeriodicDrawing G) :
-    Function.Surjective D.bendSegmentCopy := by
-  rintro ⟨s, z⟩
-  obtain ⟨i, hi⟩ := D.bendSegmentAt_surjective s
-  refine ⟨⟨i, z + s.source.cell⟩, ?_⟩
-  simp only [bendSegmentCopy, hi, add_sub_cancel_right]
+    Function.Surjective D.bendSegmentCopy := fun s =>
+  ⟨s.subdivisionEdge, bendSegmentCopy_subdivisionEdge s⟩
+
+/-- The inverse indexing of lifted subdivision edges commutes with period translation. -/
+theorem BendSegmentCopy.subdivisionEdge_translate {D : PeriodicDrawing G} (s : BendSegmentCopy D)
+    (z : Fin d → ℤ) :
+    (⟨s.segment, s.cell + z⟩ : BendSegmentCopy D).subdivisionEdge =
+      s.subdivisionEdge.translate z := by
+  simp only [subdivisionEdge, PeriodicGraph.EdgeCopy.translate]
+  congr 1
+  abel
 
 /-- In any period cell, a segment of an original edge is the route of a straight edge
 of the bend subdivision, with both grid endpoints retained. -/
@@ -891,7 +980,8 @@ theorem bendSubdivisionRay_translate (D : PeriodicDrawing G)
     liftPoint_translate, liftPoint_translate, add_sub_add_right_eq_sub]
   rfl
 
-private theorem bendSubdivisionDrawing_segmentEnds {D : PeriodicDrawing G} (hD : D.HasEndpoints)
+/-- The subdivision's lifted endpoints are the grid endpoints of the represented segment. -/
+theorem bendSubdivisionDrawing_segmentEnds {D : PeriodicDrawing G} (hD : D.HasEndpoints)
     (e : D.bendSubdivisionGraph.EdgeCopy) :
     (D.bendSegmentCopy e).start = D.bendSubdivisionDrawing.liftPoint e.source ∧
       (D.bendSegmentCopy e).finish = D.bendSubdivisionDrawing.liftPoint e.target := by
