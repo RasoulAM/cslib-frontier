@@ -39,6 +39,9 @@ Both belong to `PromiseP` / `P`, decided by the constant-`false` algorithm.
 
 ## Main results
 
+* `Cslib.Complexity.UniqueGames.Propagation.computableInPolyTime_labellingList`: for every
+  `[NeZero L]`, extracting the propagated label table as a list is computable in polynomial time
+  under `Graph.encoding (encPi (encFinEnum (Fin L)))`.
 * `Cslib.Complexity.UniqueGames.Propagation.computableInPolyTime_isSome_solve`: for every
   `[NeZero L]`, `(solve (List.finRange L) ·).isSome` is computable in polynomial time under
   `Graph.encoding (encPi (encFinEnum (Fin L)))`.
@@ -334,6 +337,26 @@ private theorem poly_run (L : ℕ) [NeZero L] :
   enc_len [init, length_encUGState_eq, htab, encUGVerts, runBound]
 
 end PolyTime
+
+/-- Extracting the propagated vertex labels for `0, …, slots g - 1` as a list is computable in
+polynomial time under the `UniqueGamesConjecture` graph encoding. -/
+theorem computableInPolyTime_labellingList (L : ℕ) [NeZero L] :
+    ComputableInPolyTime
+      (fun g : Graph (Fin L → Fin L) =>
+        (run (List.finRange L) g).table.map fun o => o.elim default fun f => f default)
+      (Graph.encoding (encPi (encFinEnum (Fin L)))) (encList (encFinEnum (Fin L))) := by
+  have hval : ComputableInPolyTime
+      (fun o : Option (Fin L → Fin L) => o.elim default fun f => f default)
+      (encSilentOption (encUGFn L)) (encFinEnum (Fin L)) := .of_finite _
+  have := encUGState_table_polyTime L (poly_run L)
+  polytime
+
+/-- Reading the `v`-th entry of the propagated label list matches `labelling`. -/
+theorem getD_labellingList (L : ℕ) [NeZero L] (g : Graph (Fin L → Fin L)) (v : ℕ) :
+    ((run (List.finRange L) g).table.map fun o => o.elim default fun f => f default).getD v
+      default = labelling (List.finRange L) g v := by
+  simp only [labelling, State.get, List.getD_eq_getElem?_getD, List.getElem?_map]
+  cases ((run (List.finRange L) g).table)[v]? <;> rfl
 
 /-- Label propagation over `List.finRange L` is polynomial-time computable in the multi-tape
 Turing machine model under the `UniqueGamesConjecture` graph encoding. -/

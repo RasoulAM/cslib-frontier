@@ -11,6 +11,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Problems.TseitinThreeSAT
 import CslibFrontier.Computability.DecisionTree.Leaves
+import CslibFrontier.Computability.PCP.Approximation.MaxCut.ExactAndThreshold
 import CslibFrontier.Computability.PolyTime.CSP.Derandomize
 import CslibFrontier.Computability.PropertyTesting.LocalTesterExercises
 import CslibFrontier.Computability.PropertyTesting.PCPP
@@ -848,6 +849,70 @@ example :
     by rwa [mem_EUThreeSAT_circuitToEUThreeSAT_iff]⟩
 
 end CNFSplitTseitin
+
+section MaxCutExactAndThreshold
+
+open Cslib.Complexity Cslib.Complexity.SimpleMaxCut Cslib.Complexity.UniqueGames.Propagation
+open Turing.MultiTapeTM
+
+/-- Four-cycle `C₄` (bipartite, 4 edges) and triangle `K₃` (non-bipartite, 3 edges). -/
+private def c4Graph : Cslib.Complexity.Graph :=
+  ⟨[0, 1, 2, 3], [(0, 1), (1, 2), (2, 3), (3, 0)]⟩
+
+private def k3Graph : Cslib.Complexity.Graph :=
+  ⟨[0, 1, 2], [(0, 1), (1, 2), (0, 2)]⟩
+
+/-- Exercise 7.14 concrete check: `toFlipUniqueGame` solves `C₄` (`bipartiteCut` cuts all 4 edges)
+and rejects `K₃`, and handles edgeless graphs as well as duplicate vertices, self-loops,
+duplicate/reversed edges, isolated vertices, and undeclared edge endpoints. -/
+private def messyBipartiteGraph : Cslib.Complexity.Graph :=
+  ⟨[0, 1, 0, 2], [(0, 0), (0, 1), (1, 0), (0, 1), (1, 99)]⟩
+
+example :
+    (solve (List.finRange 2) (toFlipUniqueGame c4Graph)).isSome = true ∧
+    (solve (List.finRange 2) (toFlipUniqueGame k3Graph)).isSome = false ∧
+    crossCount (simpleEdges c4Graph) (fun v => decide (v ∈ bipartiteCut c4Graph)) = 4 ∧
+    (solve (List.finRange 2) (toFlipUniqueGame ⟨[], []⟩)).isSome = true ∧
+    (solve (List.finRange 2) (toFlipUniqueGame messyBipartiteGraph)).isSome = true ∧
+    simpleEdges messyBipartiteGraph = [(0, 1)] ∧
+    crossCount (simpleEdges messyBipartiteGraph)
+      (fun v => decide (v ∈ bipartiteCut messyBipartiteGraph)) = 1 := by
+  decide
+
+/-- Theorem 7.34 concrete padding check: `padWithEvenCliques 2 3 2` on `K₃` (3 edges, max cut 2)
+yields `(2 + 3 * 6) * 3 = 60` edges and max cut `2 * 2 + 3 * 4 * 3 = 40`. -/
+example :
+    (padWithEvenCliques 2 3 2 k3Graph).induced.edgeFinset.card = 60 ∧
+    maxCut (padWithEvenCliques 2 3 2 k3Graph) = 40 := by
+  have hedges : k3Graph.induced.edgeFinset.card = 3 := by
+    rw [← length_simpleEdges]
+    decide
+  have hmax : maxCut k3Graph = 2 := by
+    refine le_antisymm ?_ ?_
+    · obtain ⟨s, hs⟩ := maxCut_eq_crossCount_sup k3Graph
+      rw [← hs]
+      have hsub : simpleEdges k3Graph = [(0, 1), (0, 2), (1, 2)] := by decide
+      rw [hsub]
+      simp only [crossCount, List.countP_cons, List.countP_nil]
+      cases s 0 <;> cases s 1 <;> cases s 2 <;> decide
+    · have hcross : crossCount (simpleEdges k3Graph) (fun v => decide (v = 0)) = 2 := by decide
+      exact hcross ▸ crossCount_simpleEdges_le_maxCut k3Graph _
+  rw [card_edgeFinset_padWithEvenCliques, maxCut_padWithEvenCliques, hedges, hmax]
+  norm_num
+
+/-- Exercise 7.14 and Theorem 7.34 main complexity statements instantiate at concrete thresholds. -/
+example :
+    GapSimpleMaxCut 1 (3 / 4) ∈ PromiseP encGraph ∧
+    NPHard encGraph {G : Cslib.Complexity.Graph |
+      (3 / 4 : ℝ) * G.induced.edgeFinset.card ≤ SimpleMaxCut.maxCut G} ∧
+    NPHard (encCSP encBool encNat) {F : Cslib.Logic.PL.CSP Bool ℕ |
+      (∀ e ∈ F, e.scope.length = 3 ∧ e.scope.Nodup) ∧
+        (3 / 4 : ℝ) ≤ 1 - F.unsatVal Cslib.Logic.PL.CSP.paritySem} :=
+  ⟨GapSimpleMaxCut_one_mem_PromiseP _,
+    SimpleMaxCutThreshold_npHard (by norm_num) (by norm_num),
+    ExactThreeLinThreshold_npHard (by norm_num) (by norm_num)⟩
+
+end MaxCutExactAndThreshold
 
 section AxiomGuards
 
