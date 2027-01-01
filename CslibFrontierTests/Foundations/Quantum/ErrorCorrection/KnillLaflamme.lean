@@ -376,7 +376,7 @@ example :
   exact ⟨fourQubitProjector_codeDim, fourQubitProjector_hasDistance, hnot3,
     exists_logical_not_mem_connectedTransversalSubgroup fourQubitProjector_hasDistance le_rfl⟩
 
--- `[[5, 1, 3]]` satisfies Shor–Laflamme weight-enumerator agreement `A_j = B_j` for `j < 3`, and
+-- `[[5, 1, 3]]` satisfies Shor-Laflamme weight-enumerator agreement `A_j = B_j` for `j < 3`, and
 -- Quantum Singleton excludes any distance-2 code on a single qubit.
 example (P : QuditOp 1 2) :
     (∀ j < 3, shorLaflammeA fiveQubitProjector j = shorLaflammeB fiveQubitProjector j) ∧
@@ -384,5 +384,164 @@ example (P : QuditOp 1 2) :
   ⟨(hasDistance_iff_weightEnumerator_eq fiveQubitProjector_isCodeProjector
       (by rw [fiveQubitProjector_codeDim])).mp fiveQubitProjector_hasDistance,
     quantum_singleton_bound_lt (by omega) (by omega)⟩
+
+/-! ### Unknown-site single-qubit recovery: positive `[[5, 1, 3]]` vs negative `[[4, 2, 2]]` -/
+
+private noncomputable def fourQubitSingleSiteKraus (i : Fin 4) :
+    Fin 2 × Fin 2 → QuditOp 4 2 :=
+  fun p => ((2 : ℂ)⁻¹) • oneLocalOp i (hermPauli2 p.1 p.2)
+
+private noncomputable def fourQubitAnySiteKraus :
+    Fin 4 × (Fin 2 × Fin 2) → QuditOp 4 2 :=
+  fun ⟨i, a, b⟩ => ((4 : ℂ)⁻¹) • oneLocalOp i (hermPauli2 a b)
+
+private theorem fourQubitSingleSiteKraus_isCPTP (i : Fin 4) :
+    IsCPTP (fourQubitSingleSiteKraus i) := by
+  rw [IsCPTP]
+  have hunit (a b : Fin 2) : (hermPauli2 a b)ᴴ * hermPauli2 a b = 1 := by
+    ext x y
+    fin_cases a <;> fin_cases b <;> fin_cases x <;> fin_cases y <;>
+      simp [hermPauli2, weylHeisenberg_zero_zero, weylHeisenberg_q2_one_zero,
+        weylHeisenberg_q2_zero_one, weylHeisenberg_q2_one_one, Matrix.mul_apply,
+        Fin.sum_univ_two]
+  have hterm (p : Fin 2 × Fin 2) :
+      (fourQubitSingleSiteKraus i p)ᴴ * fourQubitSingleSiteKraus i p =
+        ((4 : ℂ)⁻¹) • (1 : QuditOp 4 2) := by
+    simp only [fourQubitSingleSiteKraus, conjTranspose_smul, oneLocalOp_conjTranspose,
+      Matrix.smul_mul, Matrix.mul_smul, smul_smul, oneLocalOp_mul, hunit, oneLocalOp_one]
+    congr 1
+    norm_num
+  simp only [hterm, Finset.sum_const, Finset.card_univ, Fintype.card_prod, Fintype.card_fin,
+    ← Nat.cast_smul_eq_nsmul ℂ, smul_smul]
+  norm_num
+
+private theorem oneLocalOp_X0_mul_X1_eq_fourQubitLogicalX :
+    oneLocalOp (0 : Fin 4) (hermPauli2 1 0) * oneLocalOp (1 : Fin 4) (hermPauli2 1 0) =
+      fourQubitLogicalX := by
+  have h1loc (i : Fin 4) (A : Matrix (Fin 2) (Fin 2) ℂ) :
+      oneLocalOp i A = transversalMatrix fun j => if j = i then A else 1 := by
+    ext x y
+    rw [oneLocalOp, transversalMatrix]
+    split_ifs with hxy
+    · rw [Finset.prod_eq_single i (fun j _ hji => by simp [hji, Matrix.one_apply, hxy j hji])
+        (fun hi => (hi (Finset.mem_univ i)).elim)]
+      simp
+    · push Not at hxy
+      obtain ⟨j, hji, hne⟩ := hxy
+      exact (Finset.prod_eq_zero (Finset.mem_univ j) (by simp [hji, hne])).symm
+  rw [h1loc, h1loc, transversalMatrix_mul, fourQubitLogicalX, hermPauliN]
+  congr 1
+  funext i
+  fin_cases i <;> simp [hermPauli2, weylHeisenberg_zero_zero]
+
+private theorem fourQubitProjector_not_anySite_recovery :
+    ¬ ExistsRecoveryChannel fourQubitProjector fourQubitAnySiteKraus := by
+  intro hrec
+  obtain ⟨c, hc⟩ := knillLaflamme_of_exists_recovery hrec
+  have h01 := hc (0, (1, 0)) (1, (1, 0))
+  have hX0H : (oneLocalOp (0 : Fin 4) (hermPauli2 1 0))ᴴ =
+      oneLocalOp (0 : Fin 4) (hermPauli2 1 0) := by
+    rw [oneLocalOp_conjTranspose]
+    congr 1
+    ext x y
+    fin_cases x <;> fin_cases y <;> simp [hermPauli2, weylHeisenberg_q2_one_zero]
+  simp only [fourQubitAnySiteKraus, conjTranspose_smul, hX0H, Matrix.mul_smul, Matrix.smul_mul,
+    smul_smul, Matrix.mul_assoc] at h01
+  rw [← Matrix.mul_assoc (oneLocalOp (0 : Fin 4) (hermPauli2 1 0)),
+    oneLocalOp_X0_mul_X1_eq_fourQubitLogicalX, ← Matrix.mul_assoc] at h01
+  have hscaled := congrArg ((16 : ℂ) • ·) h01
+  simp only [smul_smul] at hscaled
+  norm_num at hscaled
+  set d : ℂ := 16 * c (0, (1, 0)) (1, (1, 0))
+  have hXP : fourQubitLogicalX * fourQubitProjector = d • fourQubitProjector := by
+    calc fourQubitLogicalX * fourQubitProjector
+        = fourQubitLogicalX * (fourQubitProjector * fourQubitProjector) := by
+            rw [fourQubitProjector_isCodeProjector.idempotent]
+      _ = fourQubitProjector * fourQubitLogicalX * fourQubitProjector := by
+            rw [← Matrix.mul_assoc, fourQubitLogicalX_preserves]
+      _ = d • fourQubitProjector := hscaled
+  have hP0 : fourQubitProjector ≠ 0 :=
+    fourQubitProjector_isCodeProjector.ne_zero_iff_codeDim_pos.mpr
+      (fourQubitProjector_codeDim.symm ▸ by decide)
+  have hPZ_ne : fourQubitProjector * fourQubitLogicalZ ≠ 0 := fun h0 => by
+    have hZZ : fourQubitLogicalZ * fourQubitLogicalZᴴ = 1 := by
+      simpa only [star_eq_conjTranspose] using
+        mem_unitaryGroup_iff.mp fourQubitLogicalZ_mem_unitaryGroup
+    exact hP0 (by
+      rw [← Matrix.mul_one fourQubitProjector, ← hZZ, ← Matrix.mul_assoc, h0, Matrix.zero_mul])
+  have hanti : (-d) • (fourQubitProjector * fourQubitLogicalZ) =
+      d • (fourQubitProjector * fourQubitLogicalZ) := by
+    calc (-d) • (fourQubitProjector * fourQubitLogicalZ)
+        = -(fourQubitLogicalZ * (d • fourQubitProjector)) := by
+            rw [Matrix.mul_smul, ← neg_smul, fourQubitLogicalZ_preserves]
+      _ = -(fourQubitLogicalZ * (fourQubitLogicalX * fourQubitProjector)) := by rw [hXP]
+      _ = (-(fourQubitLogicalZ * fourQubitLogicalX)) * fourQubitProjector := by
+            rw [Matrix.neg_mul, Matrix.mul_assoc]
+      _ = (fourQubitLogicalX * fourQubitLogicalZ) * fourQubitProjector := by
+            rw [fourQubitLogicalX_anticomm_logicalZ]
+      _ = (fourQubitLogicalX * fourQubitProjector) * fourQubitLogicalZ := by
+            rw [Matrix.mul_assoc, fourQubitLogicalZ_preserves, ← Matrix.mul_assoc]
+      _ = d • (fourQubitProjector * fourQubitLogicalZ) := by rw [hXP, Matrix.smul_mul]
+  have hd0 : d = 0 := by
+    have h2d : ((2 : ℂ) * d) • (fourQubitProjector * fourQubitLogicalZ) = 0 := by
+      rw [show (2 : ℂ) * d = d - (-d) by ring, sub_smul, hanti, sub_self]
+    exact (mul_eq_zero.mp ((smul_eq_zero.mp h2d).resolve_right hPZ_ne)).resolve_left two_ne_zero
+  rw [hd0, zero_smul] at hXP
+  have hXX : fourQubitLogicalXᴴ * fourQubitLogicalX = 1 := by
+    simpa only [star_eq_conjTranspose] using
+      mem_unitaryGroup_iff'.mp fourQubitLogicalX_mem_unitaryGroup
+  exact hP0 (by
+    rw [← Matrix.one_mul fourQubitProjector, ← hXX, Matrix.mul_assoc, hXP, Matrix.mul_zero])
+
+-- Positive unknown-site recovery on `[[5, 1, 3]]` contrasted with `[[4, 2, 2]]`: `[[4, 2, 2]]`
+-- admits per-site known-site recovery for every `i : Fin 4`, yet admits no unknown-site recovery
+-- channel for `fourQubitAnySiteKraus` and no single site-independent channel recovering every
+-- `fourQubitSingleSiteKraus i`.
+example :
+    IsCPTP anySiteDepolarizingKraus ∧
+      (∀ i : Fin 5, IsCPTP (singleQubitDepolarizingKraus i)) ∧
+      ExistsRecoveryChannel fiveQubitProjector anySiteDepolarizingKraus ∧
+      (∃ (β : Type) (_ : Fintype β) (R : β → QuditOp 5 2),
+        IsCPTP R ∧ ∀ (i : Fin 5) (ρ : QuditOp 5 2),
+          IsCodeState fiveQubitProjector ρ →
+          krausApply R (krausApply (singleQubitDepolarizingKraus i) ρ) = ρ) ∧
+      (∀ i : Fin 4, ExistsRecoveryChannel fourQubitProjector (fourQubitSingleSiteKraus i)) ∧
+      ¬ ExistsRecoveryChannel fourQubitProjector fourQubitAnySiteKraus ∧
+      ¬ ∃ (β : Type) (_ : Fintype β) (R : β → QuditOp 4 2),
+        IsCPTP R ∧ ∀ (i : Fin 4) (ρ : QuditOp 4 2),
+          IsCodeState fourQubitProjector ρ →
+          krausApply R (krausApply (fourQubitSingleSiteKraus i) ρ) = ρ := by
+  refine ⟨anySiteDepolarizingKraus_isCPTP, singleQubitDepolarizingKraus_isCPTP,
+    fiveQubitProjector_anySiteDepolarizing_recovery, fiveQubitProjector_singleQubit_recovery,
+    ?_, fourQubitProjector_not_anySite_recovery, ?_⟩
+  · intro i
+    refine (knillLaflamme_iff_exists_recovery fourQubitProjector_isCodeProjector
+      (fourQubitSingleSiteKraus_isCPTP i)).mp ?_
+    exact fourQubitProjector_hasDistance.knillLaflamme_of_support_union_lt (fun _ => {i}) _
+      (fun p => by
+        obtain ⟨A, hA⟩ := oneLocalOp_isSupportedOn i (hermPauli2 p.1 p.2)
+        exact ⟨_, by rw [fourQubitSingleSiteKraus, hA, liftOp_smul]⟩)
+      (fun _ _ => by simp)
+  · rintro ⟨β, hβ, R, hR_cptp, hR_rec⟩
+    apply fourQubitProjector_not_anySite_recovery
+    refine ⟨fourQubitProjector_isCodeProjector, β, hβ, R, hR_cptp, fun ρ hρ => ?_⟩
+    have hmix : krausApply fourQubitAnySiteKraus ρ =
+        ((4 : ℂ)⁻¹) • ∑ i : Fin 4, krausApply (fourQubitSingleSiteKraus i) ρ := by
+      rw [krausApply, Fintype.sum_prod_type, Finset.smul_sum]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [krausApply, Finset.smul_sum]
+      refine Finset.sum_congr rfl fun p _ => ?_
+      simp only [fourQubitAnySiteKraus, fourQubitSingleSiteKraus, conjTranspose_smul,
+        Matrix.smul_mul, Matrix.mul_smul, smul_smul]
+      congr 1
+      norm_num
+    have hkraus_sum : krausApply R (∑ i : Fin 4, krausApply (fourQubitSingleSiteKraus i) ρ) =
+        ∑ i : Fin 4, krausApply R (krausApply (fourQubitSingleSiteKraus i) ρ) := by
+      simp only [krausApply, Matrix.mul_sum, Matrix.sum_mul]
+      exact Finset.sum_comm
+    rw [hmix, krausApply_smul, hkraus_sum]
+    simp only [hR_rec _ ρ hρ, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      ← Nat.cast_smul_eq_nsmul ℂ, smul_smul]
+    norm_num
 
 end CslibFrontierTests.Foundations.Quantum.ErrorCorrection.KnillLaflamme

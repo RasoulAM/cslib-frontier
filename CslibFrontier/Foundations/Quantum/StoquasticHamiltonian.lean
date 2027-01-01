@@ -30,11 +30,12 @@ theory:
    `Cslib.Quantum.stoquastic_exists_nonneg_groundState`): replacing every amplitude `ψ_i` by
    `|ψ_i|` preserves the norm and can only lower the Rayleigh quotient of a stoquastic
    Hamiltonian, yielding a normalized entrywise nonnegative real ground-state eigenvector.
-3. **Irreducibility and Perron–Frobenius uniqueness** (`Cslib.Quantum.OffDiagAdj`,
+3. **Irreducibility and Perron-Frobenius uniqueness** (`Cslib.Quantum.OffDiagAdj`,
    `Cslib.Quantum.IsIrreducible`, `Cslib.Quantum.stoquastic_irreducible_unique_pos_groundState`):
-   if the negative off-diagonal graph of `H` is strongly connected, then every nonzero nonnegative
-   ground state is strictly positive in every coordinate, and the ground-state eigenspace is
-   one-dimensional (every ground state `φ` satisfies `φ = ⟪ψ₀, φ⟫_ℂ • ψ₀`).
+   if the off-diagonal nonzero-entry graph of `H` is strongly connected, then every nonzero
+   nonnegative ground state of a stoquastic `H` is strictly positive in every coordinate, and the
+   ground-state eigenspace is one-dimensional (every ground state `φ` satisfies
+   `φ = ⟪ψ₀, φ⟫_ℂ • ψ₀`).
 4. **Collatz–Wielandt variational bounds** (`Cslib.Quantum.collatzWielandt_lower`,
    `Cslib.Quantum.collatzWielandt_upper`): for any stoquastic `H` and any entrywise strictly
    positive real test vector `x : ι → ℝ`, the ground-state energy lies between the minimum and
@@ -47,8 +48,8 @@ theory:
 * `Cslib.Quantum.absState`: entrywise modulus state `|ψ|_i = ‖ψ_i‖`.
 * `Cslib.Quantum.IsNonnegRealState`, `Cslib.Quantum.IsPosRealState`: entrywise nonnegative and
   strictly positive real states in `EuclideanSpace ℂ ι`.
-* `Cslib.Quantum.OffDiagAdj`, `Cslib.Quantum.IsIrreducible`: off-diagonal negative-entry
-  adjacency and strong connectivity.
+* `Cslib.Quantum.OffDiagAdj`, `Cslib.Quantum.IsIrreducible`: off-diagonal nonzero-entry
+  adjacency and strong connectivity (standard matrix irreducibility).
 
 ## Main results
 
@@ -158,12 +159,12 @@ positive. -/
 @[expose] def IsPosRealState {ι : Type*} (ψ : EuclideanSpace ℂ ι) : Prop :=
   ∀ i, (ψ.ofLp i).im = 0 ∧ 0 < (ψ.ofLp i).re
 
-/-- Directed off-diagonal adjacency graph of `H`: there is an edge `i → j` iff `i ≠ j` and
-`(H i j).re < 0`. -/
+/-- Directed off-diagonal nonzero-entry adjacency graph of `H`: there is an edge `i → j` iff
+`i ≠ j` and `H i j ≠ 0`. -/
 @[expose] def OffDiagAdj {ι : Type*} (H : Matrix ι ι ℂ) (i j : ι) : Prop :=
-  i ≠ j ∧ (H i j).re < 0
+  i ≠ j ∧ H i j ≠ 0
 
-/-- A matrix `H` is **irreducible** if its off-diagonal negative-entry graph `OffDiagAdj H` is
+/-- A matrix `H` is **irreducible** if its off-diagonal nonzero-entry graph `OffDiagAdj H` is
 strongly connected (`∀ i j, ReflTransGen (OffDiagAdj H) i j`). -/
 @[expose] def IsIrreducible {ι : Type*} (H : Matrix ι ι ℂ) : Prop :=
   ∀ i j : ι, Relation.ReflTransGen (OffDiagAdj H) i j
@@ -240,8 +241,9 @@ private theorem realMatrix_mulVec_of_eigenvector {H : Matrix ι ι ℂ} (hH : Is
     Pi.smul_apply, smul_eq_mul, Complex.re_sum, Complex.mul_re, Complex.ofReal_re,
     Complex.ofReal_im, zero_mul, sub_zero, hH.im_eq_zero, hψ_im, mul_zero] using hi
 
-/-- One-step positivity propagation along an off-diagonal negative edge `OffDiagAdj H i j` for any
-nonnegative real eigenvector of a stoquastic matrix `H`. -/
+/-- One-step positivity propagation along an off-diagonal edge `OffDiagAdj H i j` for any
+nonnegative real eigenvector of a stoquastic matrix `H` (whose nonzero off-diagonal entries are
+strictly negative reals). -/
 private theorem pos_of_offDiagAdj_pos {H : Matrix ι ι ℂ} (hH : IsStoquastic H)
     {ψ : EuclideanSpace ℂ ι} (hψ : IsNonnegRealState ψ) {μ : ℝ}
     (heig : Matrix.toEuclideanCLM (𝕜 := ℂ) H ψ = (μ : ℂ) • ψ)
@@ -251,7 +253,11 @@ private theorem pos_of_offDiagAdj_pos {H : Matrix ι ι ℂ} (hH : IsStoquastic 
   have hi0 : (ψ.ofLp i).re = 0 := le_antisymm (not_lt.mp hi) (hψ i).2
   have hrow := realMatrix_mulVec_of_eigenvector hH (fun k => (hψ k).1) heig i
   rw [hi0, mul_zero, Matrix.mulVec, dotProduct, ← add_sum_erase _ _ (mem_univ j)] at hrow
-  have hj_neg : realMatrix H i j * (ψ.ofLp j).re < 0 := mul_neg_of_neg_of_pos hadj.2 hj
+  have hij_re_ne : (H i j).re ≠ 0 := fun hre0 =>
+    hadj.2 (Complex.ext hre0 (hH.im_eq_zero i j))
+  have hij_re_neg : (H i j).re < 0 :=
+    lt_of_le_of_ne (hH.offDiag_re_nonpos i j hadj.1) hij_re_ne
+  have hj_neg : realMatrix H i j * (ψ.ofLp j).re < 0 := mul_neg_of_neg_of_pos hij_re_neg hj
   have herase : ∑ k ∈ univ.erase j, realMatrix H i k * (ψ.ofLp k).re ≤ 0 :=
     sum_nonpos fun k _ => by
       rcases eq_or_ne k i with rfl | hki

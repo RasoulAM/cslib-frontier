@@ -637,6 +637,46 @@ theorem frustratedTriangle_sign_problem_witness :
     rw [frustratedTriangle_groundEnergy]
     linarith
 
+/-! ### Witness 4b: General matrix irreducibility (positive and negative witnesses) -/
+
+-- Standard nonzero-off-diagonal irreducibility holds on non-stoquastic Hermitian matrices
+-- (Pauli X, Pauli Y, `-Pauli X`, and `frustratedTriangle`) and fails on diagonal matrices.
+example :
+    IsIrreducible !![(0 : ℂ), 1; 1, 0] ∧
+      IsIrreducible !![(0 : ℂ), -Complex.I; Complex.I, 0] ∧
+      IsIrreducible (-!![(0 : ℂ), 1; 1, 0]) ∧
+      IsIrreducible frustratedTriangle ∧
+      ¬ IsIrreducible (Matrix.diagonal ![(1 : ℂ), 2]) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro i j
+    fin_cases i <;> fin_cases j
+    · exact Relation.ReflTransGen.refl
+    · exact Relation.ReflTransGen.single ⟨by decide, by simp⟩
+    · exact Relation.ReflTransGen.single ⟨by decide, by simp⟩
+    · exact Relation.ReflTransGen.refl
+  · intro i j
+    fin_cases i <;> fin_cases j
+    · exact Relation.ReflTransGen.refl
+    · exact Relation.ReflTransGen.single ⟨by decide, by simp [Complex.I_ne_zero]⟩
+    · exact Relation.ReflTransGen.single ⟨by decide, by simp [Complex.I_ne_zero]⟩
+    · exact Relation.ReflTransGen.refl
+  · intro i j
+    fin_cases i <;> fin_cases j
+    · exact Relation.ReflTransGen.refl
+    · exact Relation.ReflTransGen.single ⟨by decide, by simp⟩
+    · exact Relation.ReflTransGen.single ⟨by decide, by simp⟩
+    · exact Relation.ReflTransGen.refl
+  · intro i j
+    by_cases hij : i = j
+    · subst hij
+      exact Relation.ReflTransGen.refl
+    · exact Relation.ReflTransGen.single ⟨hij, by simp [frustratedTriangle, hij]⟩
+  · intro hIrr
+    have hpath := hIrr (0 : Fin 2) (1 : Fin 2)
+    cases hpath with
+    | tail _ hstep =>
+      exact hstep.2 (Matrix.diagonal_apply_ne _ hstep.1)
+
 /-! ### Witness 5: Concrete `UniformStoqVerifierFamily` and `StoqMA` inclusion witnesses -/
 
 /-- Minimal 1-witness-qubit stoquastic verifier (`width = n + 1`, `witnessLength = 1`,

@@ -120,6 +120,98 @@ private noncomputable def chain3Interaction : LocalInteraction path3 2 1 1 2 whe
 
 example : Nonempty (LocalInteraction path3 2 1 1 2) := ⟨chain3Interaction⟩
 
+private theorem path3_degree_le_two (v : Fin 3) : path3.degree v ≤ 2 := by
+  fin_cases v <;> decide
+
+private theorem path3_edist_zero_two : (2 : ℕ∞) ≤ setEdist path3 {0} {2} := by
+  rw [le_setEdist_iff]
+  intro u hu v hv
+  rw [Finset.mem_singleton] at hu hv
+  subst hu
+  subst hv
+  rw [SimpleGraph.edist_eq_sInf, le_sInf_iff]
+  rintro _ ⟨w, rfl⟩
+  cases w with
+  | cons h1 w1 =>
+    cases w1 with
+    | nil =>
+      simp only [path3, Fin.val_zero, Fin.val_two] at h1
+      omega
+    | cons _ _ =>
+      simp only [SimpleGraph.Walk.length_cons, Nat.cast_add, Nat.cast_one]
+      exact_mod_cast (by omega : 2 ≤ _ + 1 + 1)
+
+-- Positive and negative rate-vs-velocity witness on `chain3Interaction` (`Δ = 2, r = 1, J = 1,
+-- N_site = 2`): exercises `lieb_robinson_commutator_bound_velocity` and
+-- `bhv_local_evolution_truncation_velocity` at `μ = 1 / 100`, verifies that `L = 100` exceeds
+-- `lrRate * 1` yet still has `exp(lrRate * 1 - μ * 100) > 1` whereas `L = 1300 > lrVelocity * 1`
+-- decays below `1`, confirms rate and velocity coincide at `μ = 1`, and checks `μ = 0` yields no
+-- spatial `L`-decay.
+example :
+    0 ≤ lrRate 2 1 1 2 (1 / 100) ∧
+    0 ≤ bhvRate 2 1 1 2 (1 / 100) ∧
+    ‖commutator (heisenbergEvol chain3Interaction.hamiltonian 1 (siteZ 0)) (siteZ 2)‖ ≤
+      2 * ‖siteZ 0‖ * ‖siteZ 2‖ * (({0} : Finset (Fin 3)).card : ℝ) *
+        Real.exp ((1 / 100) * (lrVelocity 2 1 1 2 (1 / 100) * |(1 : ℝ)| - (2 : ℕ))) ∧
+    ‖heisenbergEvol chain3Interaction.hamiltonian 1 (siteZ 0) -
+        heisenbergEvol (chain3Interaction.restrict (graphBall path3 {0} 2)).hamiltonian 1
+          (siteZ 0)‖ ≤
+      ‖siteZ 0‖ * (({0} : Finset (Fin 3)).card : ℝ) *
+        Real.exp ((1 / 100) * (bhvVelocity 2 1 1 2 (1 / 100) * |(1 : ℝ)| - (2 : ℕ))) ∧
+    lrRate 2 1 1 2 (1 / 100) * |(1 : ℝ)| < (100 : ℝ) ∧
+    1 < Real.exp (lrRate 2 1 1 2 (1 / 100) * |(1 : ℝ)| - (1 / 100) * (100 : ℝ)) ∧
+    Real.exp ((1 / 100) * (lrVelocity 2 1 1 2 (1 / 100) * |(1 : ℝ)| - (100 : ℝ))) =
+      Real.exp (lrRate 2 1 1 2 (1 / 100) * |(1 : ℝ)| - (1 / 100) * (100 : ℝ)) ∧
+    Real.exp ((1 / 100) * (lrVelocity 2 1 1 2 (1 / 100) * |(1 : ℝ)| - (1300 : ℝ))) < 1 ∧
+    lrVelocity 2 1 1 2 1 = lrRate 2 1 1 2 1 ∧
+    bhvVelocity 2 1 1 2 1 = bhvRate 2 1 1 2 1 ∧
+    (∀ (L : ℕ) (t : ℝ),
+      Real.exp (lrRate 2 1 1 2 0 * |t| - 0 * (L : ℝ)) = Real.exp (12 * |t|) ∧
+      Real.exp (bhvRate 2 1 1 2 0 * |t| - 0 * (L : ℝ)) = Real.exp (36 * |t|)) := by
+  have hμ : (0 : ℝ) < 1 / 100 := by norm_num
+  have hrate : lrRate 2 1 1 2 (1 / 100) = 12 * Real.exp (1 / 100) := by
+    unfold lrRate
+    norm_num
+  have hvel : lrVelocity 2 1 1 2 (1 / 100) = 1200 * Real.exp (1 / 100) := by
+    rw [lrVelocity, hrate]
+    ring
+  have hexp_lo : (101 / 100 : ℝ) ≤ Real.exp (1 / 100) := by
+    linarith [Real.add_one_le_exp (1 / 100 : ℝ)]
+  have hexp_hi : Real.exp (1 / 100) ≤ 100 / 99 := by
+    have hneg : (99 / 100 : ℝ) ≤ Real.exp (-(1 / 100 : ℝ)) := by
+      linarith [Real.add_one_le_exp (-(1 / 100 : ℝ))]
+    rw [Real.exp_neg] at hneg
+    have hpos : (0 : ℝ) < Real.exp (1 / 100) := Real.exp_pos _
+    rw [le_inv_comm₀ (by norm_num) hpos] at hneg
+    linarith
+  refine ⟨lrRate_nonneg 2 1 zero_le_one 2 (1 / 100), bhvRate_nonneg 2 1 zero_le_one 2 (1 / 100),
+    lieb_robinson_commutator_bound_velocity path3_degree_le_two chain3Interaction
+      (siteZ_isSupportedOn 0) (siteZ_isSupportedOn 2) path3_edist_zero_two hμ 1,
+    bhv_local_evolution_truncation_velocity path3_degree_le_two chain3Interaction
+      (siteZ_isSupportedOn 0) 2 hμ 1,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hrate]
+    norm_num
+    linarith
+  · rw [hrate]
+    norm_num
+    linarith
+  · rw [hvel, hrate]
+    ring_nf
+  · rw [hvel]
+    norm_num
+    linarith
+  · simp [lrVelocity]
+  · simp [bhvVelocity]
+  · intro L t
+    constructor
+    · unfold lrRate
+      norm_num
+    · unfold bhvRate lrRate
+      norm_num
+      rw [Real.exp_log (by norm_num : (0 : ℝ) < 3)]
+      norm_num
+
 end LocalInteractionWitness
 
 section LayeredProjectorWitness

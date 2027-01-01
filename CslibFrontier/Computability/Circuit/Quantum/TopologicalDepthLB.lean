@@ -851,7 +851,10 @@ evolving a normalized product state (`χ = 0`) under a time-independent finite-r
 Hamiltonian `H` (`e^{-i t H}`, specializing time-dependent `H(t)` and finite correlation length
 `χ` in the paper) on a graph of maximum degree at most `Δ` for time `t` generates connected
 correlations between regions `X, Y` at distance `L ≥ 1` bounded by
-`2 ‖A‖ ‖B‖ (|X| + |Y|) exp(v_BHV |t| - μ ⌊(L - 1) / 2⌋)`. -/
+`2 ‖A‖ ‖B‖ (|X| + |Y|) exp(r_BHV |t| - μ ⌊(L - 1) / 2⌋)` with growth rate
+`r_BHV = bhvRate Δ r J N_site μ`. For `μ > 0`, `v = r_BHV / μ` (`bhvVelocity`) is the single-ball
+truncation velocity; because the bound uses two balls of radius `⌊(L - 1) / 2⌋`, the separation
+front advances at `2 v` up to integer rounding (matching BHV's `L - 2 v t`). -/
 theorem bhv_connectedCorr_le {n q Δ r N_site : ℕ} {J : ℝ}
     {G : SimpleGraph (Fin n)} [DecidableRel G.Adj]
     (hΔ : ∀ v, G.degree v ≤ Δ) (H : LocalInteraction G q r J N_site)
@@ -862,7 +865,7 @@ theorem bhv_connectedCorr_le {n q Δ r N_site : ℕ} {J : ℝ}
     {μ : ℝ} (hμ : 0 ≤ μ) (t : ℝ) :
     ‖connectedCorr (WithLp.toLp 2 (unitaryEvol H.hamiltonian t *ᵥ (piProdState φ).ofLp)) A B‖ ≤
       2 * ‖A‖ * ‖B‖ * ((X.card : ℝ) + (Y.card : ℝ)) *
-        Real.exp (bhvVelocity Δ r J N_site μ * |t| - μ * (((L - 1) / 2 : ℕ) : ℝ)) := by
+        Real.exp (bhvRate Δ r J N_site μ * |t| - μ * (((L - 1) / 2 : ℕ) : ℝ)) := by
   set ℓ : ℕ := (L - 1) / 2
   set ω : EuclideanSpace ℂ (QuditConfig n q) := piProdState φ
   have hω : ‖ω‖ = 1 := norm_piProdState_eq_one hφ
@@ -902,7 +905,9 @@ case)** ([Bravyi, Hastings, and Verstraete][BravyiHastingsVerstraete2006],
 `arXiv:quant-ph/0603121v1`, pp. 2–3): preparing a target unit state `ψ_target` up to fidelity
 `1 - ε` from a product state (`χ = 0`) under a time-independent finite-range local Hermitian
 Hamiltonian `H` (`e^{-i t H}`) requires evolution time `|t|` bounded below logarithmically in the
-support prefactor and linearly in the correlation separation `L`. -/
+support prefactor and linearly in the correlation separation `L`. For `μ > 0`, `v = bhvRate / μ`
+is the single-ball truncation velocity, so the two-ball radius `⌊(L - 1) / 2⌋` gives a separation
+front advancing at `2 v` up to integer rounding (matching BHV's `L - 2 v t`). -/
 theorem bhv_state_prep_time_lower_bound {n q Δ r N_site : ℕ} {J : ℝ}
     {G : SimpleGraph (Fin n)} [DecidableRel G.Adj]
     (hΔ : ∀ v, G.degree v ≤ Δ) (H : LocalInteraction G q r J N_site)
@@ -910,7 +915,7 @@ theorem bhv_state_prep_time_lower_bound {n q Δ r N_site : ℕ} {J : ℝ}
     {X Y : Finset (Fin n)} {A B : QuditOp n q}
     (hA : IsSupportedOn X A) (hB : IsSupportedOn Y B)
     {L : ℕ} (hL1 : 1 ≤ L) (hL : (L : ℕ∞) ≤ setEdist G X Y)
-    {μ : ℝ} (hμ : 0 ≤ μ) (hv_pos : 0 < bhvVelocity Δ r J N_site μ)
+    {μ : ℝ} (hμ : 0 ≤ μ) (hv_pos : 0 < bhvRate Δ r J N_site μ)
     {ψ_target : EuclideanSpace ℂ (QuditConfig n q)} (hψ_norm : ‖ψ_target‖ = 1)
     {ε : ℝ}
     (hcorr_pos : 0 < ‖connectedCorr ψ_target A B‖ - 6 * ‖A‖ * ‖B‖ * Real.sqrt (2 * ε))
@@ -920,7 +925,7 @@ theorem bhv_state_prep_time_lower_bound {n q Δ r N_site : ℕ} {J : ℝ}
     (μ * (((L - 1) / 2 : ℕ) : ℝ) -
         Real.log (2 * ‖A‖ * ‖B‖ * ((X.card : ℝ) + (Y.card : ℝ)) /
           (‖connectedCorr ψ_target A B‖ - 6 * ‖A‖ * ‖B‖ * Real.sqrt (2 * ε)))) /
-      bhvVelocity Δ r J N_site μ ≤ |t| := by
+      bhvRate Δ r J N_site μ ≤ |t| := by
   have hcorr_norm_pos : 0 < ‖connectedCorr ψ_target A B‖ := by
     have : 0 ≤ 6 * ‖A‖ * ‖B‖ * Real.sqrt (2 * ε) := by positivity
     linarith
@@ -950,7 +955,7 @@ theorem bhv_state_prep_time_lower_bound {n q Δ r N_site : ℕ} {J : ℝ}
   have hM_pos : 0 < M := mul_pos
     (lt_of_lt_of_le hcorr_norm_pos (norm_connectedCorr_le_two_mul hψ_norm A B))
     (by exact_mod_cast hXY_pos)
-  have hdiv : c / M ≤ Real.exp (bhvVelocity Δ r J N_site μ * |t| - μ * (((L - 1) / 2 : ℕ) : ℝ)) :=
+  have hdiv : c / M ≤ Real.exp (bhvRate Δ r J N_site μ * |t| - μ * (((L - 1) / 2 : ℕ) : ℝ)) :=
     (div_le_iff₀ hM_pos).mpr
       (by linarith [hlb.trans (bhv_connectedCorr_le hΔ H hφ hA hB hL1 hL hμ t)])
   have hlog := Real.log_le_log (div_pos hcorr_pos hM_pos) hdiv
@@ -967,7 +972,7 @@ theorem bhv_state_prep_time_linear_lb {n q Δ r N_site : ℕ} {J : ℝ}
     {X Y : Finset (Fin n)} {A B : QuditOp n q}
     (hA : IsSupportedOn X A) (hB : IsSupportedOn Y B)
     {L : ℕ} (hL1 : 1 ≤ L) (hL : (L : ℕ∞) ≤ setEdist G X Y)
-    {μ : ℝ} (hμ : 0 ≤ μ) (hv_pos : 0 < bhvVelocity Δ r J N_site μ)
+    {μ : ℝ} (hμ : 0 ≤ μ) (hv_pos : 0 < bhvRate Δ r J N_site μ)
     {ψ_target : EuclideanSpace ℂ (QuditConfig n q)} (hψ_norm : ‖ψ_target‖ = 1)
     {ε : ℝ}
     (hcorr_pos : 0 < ‖connectedCorr ψ_target A B‖ - 6 * ‖A‖ * ‖B‖ * Real.sqrt (2 * ε))
@@ -977,7 +982,7 @@ theorem bhv_state_prep_time_linear_lb {n q Δ r N_site : ℕ} {J : ℝ}
     {t : ℝ}
     (hfid : 1 - ε ≤
       ‖⟪WithLp.toLp 2 (unitaryEvol H.hamiltonian t *ᵥ (piProdState φ).ofLp), ψ_target⟫_ℂ‖ ^ 2) :
-    (μ / (2 * bhvVelocity Δ r J N_site μ)) * (((L - 1) / 2 : ℕ) : ℝ) ≤ |t| := by
+    (μ / (2 * bhvRate Δ r J N_site μ)) * (((L - 1) / 2 : ℕ) : ℝ) ≤ |t| := by
   have hbase := bhv_state_prep_time_lower_bound hΔ H hφ hA hB
     hL1 hL hμ hv_pos hψ_norm hcorr_pos hfid
   rw [div_le_iff₀ hv_pos] at hbase
@@ -989,18 +994,22 @@ theorem bhv_state_prep_time_linear_lb {n q Δ r N_site : ℕ} {J : ℝ}
 [BravyiHastingsVerstraete2006], `arXiv:quant-ph/0603121v1`, p. 3): evolving any `n`-qubit product
 state under a time-independent finite-range local Hermitian Hamiltonian `H` (`e^{-i t H}`) on
 `SimpleGraph.pathGraph n` (`n ≥ 2`) to fidelity `1 - ε` (`6 √(2 ε) < 1`) with `ghzState n` requires
-`(μ * ⌊(n - 2) / 2⌋ - log(4 / (1 - 6 √(2 ε)))) / v_BHV(2, r, J, N_site, μ) ≤ |t|`. -/
+`(μ * ⌊(n - 2) / 2⌋ - log(4 / (1 - 6 √(2 ε)))) / r_BHV(2, r, J, N_site, μ) ≤ |t|` with growth rate
+`r_BHV = bhvRate 2 r J N_site μ`. For `μ > 0`, `v = r_BHV / μ` (`bhvVelocity`) is the single-ball
+truncation velocity; because the bound uses two balls of radius `⌊(n - 2) / 2⌋ = ⌊(L - 1) / 2⌋`
+around the endpoints at distance `L = n - 1`, the separation front advances at `2 v` up to integer
+rounding (matching BHV's `L - 2 v t`). -/
 theorem bhv_ghz_time_lower_bound {n r N_site : ℕ} {J : ℝ} (hn : 2 ≤ n)
     (H : LocalInteraction (SimpleGraph.pathGraph n) 2 r J N_site)
     {φ : Fin n → EuclideanSpace ℂ (Fin 2)} (hφ : ∀ i, ‖φ i‖ = 1)
-    {μ : ℝ} (hμ : 0 ≤ μ) (hv_pos : 0 < bhvVelocity 2 r J N_site μ)
+    {μ : ℝ} (hμ : 0 ≤ μ) (hv_pos : 0 < bhvRate 2 r J N_site μ)
     {ε : ℝ} (hε_lt : 6 * Real.sqrt (2 * ε) < 1)
     {t : ℝ}
     (hfid : 1 - ε ≤
       ‖⟪WithLp.toLp 2 (unitaryEvol H.hamiltonian t *ᵥ (piProdState φ).ofLp),
         reindexVec (qubitConfigEquiv n) (ghzState n)⟫_ℂ‖ ^ 2) :
     (μ * (((n - 2) / 2 : ℕ) : ℝ) - Real.log (4 / (1 - 6 * Real.sqrt (2 * ε)))) /
-      bhvVelocity 2 r J N_site μ ≤ |t| := by
+      bhvRate 2 r J N_site μ ≤ |t| := by
   classical
   have hn1 : 1 ≤ n := by omega
   let A : QuditOp n 2 := qubitToQuditOp (singleQubitOp ⟨0, by omega⟩ pauliZ)
@@ -1025,16 +1034,16 @@ theorem bhv_ghz_time_lower_bound {n r N_site : ℕ} {J : ℝ} (hn : 2 ≤ n)
 
 /-- Non-vacuity parameter-regime witness for `bhv_ghz_time_lower_bound`: on a connected
 nearest-neighbor chain (`SimpleGraph.pathGraph 100`, `r = 1`, `N_site = 2`, `J = 1`, `μ = 1`,
-`ε = 1 / 200`), the BHV velocity is strictly positive, the fidelity threshold `6 √(2 ε) < 1`
+`ε = 1 / 200`), the BHV growth rate is strictly positive, the fidelity threshold `6 √(2 ε) < 1`
 holds, and the explicit continuous-time lower bound is strictly positive. -/
 private example :
-    0 < bhvVelocity 2 1 1 2 1 ∧
+    0 < bhvRate 2 1 1 2 1 ∧
     6 * Real.sqrt (2 * (1 / 200 : ℝ)) < 1 ∧
     0 < ((1 : ℝ) * (((100 - 2) / 2 : ℕ) : ℝ) -
           Real.log (4 / (1 - 6 * Real.sqrt (2 * (1 / 200 : ℝ))))) /
-        bhvVelocity 2 1 1 2 1 := by
-  have hv : 0 < bhvVelocity 2 1 1 2 1 := by
-    unfold bhvVelocity lrVelocity
+        bhvRate 2 1 1 2 1 := by
+  have hv : 0 < bhvRate 2 1 1 2 1 := by
+    unfold bhvRate lrRate
     positivity
   have hsqrt : Real.sqrt (2 * (1 / 200 : ℝ)) = 1 / 10 := by
     rw [show (2 : ℝ) * (1 / 200) = (1 / 10) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
