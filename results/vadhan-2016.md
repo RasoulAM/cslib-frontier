@@ -15,8 +15,8 @@ Items marked **Not reusable** are excluded from the formalizable denominator. Th
 end-of-section exercise sets. As in [Vadhan (2012)](vadhan-2012.md), numbered `Open Problem` entries
 count as `Exercise` and prose `Remark` entries as `Lemma`.
 
-1. **Unsolved Open Problems (19 items, classified under `Exercise`):** Open Problems 5.24–5.26, 6.9–6.11, 6.13, 7.4, 7.8–7.10, 8.10, 9.6–9.7, 10.3, 10.6–10.8, and 11.1 state open research questions and conjectures without proof and are not formalizable library theorem endpoints.
-2. **Editorial prose remark (1 item, classified under `Lemma`):** Remark 4.5 discusses rounding the Private Multiplicative Weights fractional hypothesis to an integral synthetic dataset and speeding up offline query batches via the exponential mechanism, without stating a formal theorem.
+1. **Unsolved Open Problems (classified under `Exercise`):** Open Problems 5.24–5.26, 6.9–6.11, 6.13, 7.4, 7.8–7.10, 8.10, 9.6–9.7, 10.3, 10.6–10.8, and 11.1 state open research questions and conjectures without proof and are not formalizable library theorem endpoints.
+2. **Editorial prose remark (classified under `Lemma`):** Remark 4.5 discusses rounding the Private Multiplicative Weights fractional hypothesis to an integral synthetic dataset and speeding up offline query batches via the exponential mechanism, without stating a formal theorem.
 
 ### Notable unnumbered material covered on `origin/main`
 
