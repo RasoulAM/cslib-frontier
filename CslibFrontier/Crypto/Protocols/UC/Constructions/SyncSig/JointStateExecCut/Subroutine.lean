@@ -515,7 +515,8 @@ end PolyPack
 
 /-! ### 4. Exact execution identities and bisimulation with `fMultiSyncSigWord.multiSession` -/
 
-private theorem jucPackMultiIdealQ_unpack {m n : ℕ} [NeZero m] (q : MultiSyncSigIdealQ n) :
+/-- `jucPackMultiIdealQ m` is a left inverse to `jucUnpackMultiIdealQ m`. -/
+theorem jucPackMultiIdealQ_unpack {m n : ℕ} [NeZero m] (q : MultiSyncSigIdealQ n) :
     jucPackMultiIdealQ m (jucUnpackMultiIdealQ m q) = q := by
   rcases q with ⟨i, ⟨k, x⟩⟩ | ⟨k, bq⟩ <;>
     simp only [jucPackMultiIdealQ, jucUnpackMultiIdealQ]

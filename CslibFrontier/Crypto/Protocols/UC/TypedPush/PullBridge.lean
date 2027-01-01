@@ -337,7 +337,9 @@ private theorem ucAdvComp_handle_advQuery (q : AdvQ) (sA : (A κ C).State) :
 abbrev UCSched (n : ℕ) (In Out NetQ NetR AdvQ AdvR : Type) : Type :=
   SchedulerState (ucEnvSig n In Out AdvQ AdvR) (ucNodeSig n In Out NetQ NetR AdvQ AdvR)
 
-private noncomputable def runEnvStep (f : ℕ) (ts : UCSched n In Out NetQ NetR AdvQ AdvR)
+/-- Advance one environment pull computation inside `ucTypedPushSystem` for `f` remaining
+steps. -/
+@[expose] noncomputable def runEnvStep (f : ℕ) (ts : UCSched n In Out NetQ NetR AdvQ AdvR)
     (st : SystemState (ucTypedPushSystem π A C Z κ))
     (prog : ProbOracleComp (UC.execSpec n In Out AdvQ AdvR) Bool) : ProbComp (Option Bool) :=
   (fun x => x.1.output) <$>
@@ -345,7 +347,9 @@ private noncomputable def runEnvStep (f : ℕ) (ts : UCSched n In Out NetQ NetR 
       runFrom (ucTypedPushSystem π A C Z κ) f
         (ts.stepEnv (ucWiring n In Out NetQ NetR AdvQ AdvR) x.1) { st with env := x.2 })
 
-private noncomputable def runAdvStep (f : ℕ) (ts : UCSched n In Out NetQ NetR AdvQ AdvR)
+/-- Advance one adversary pull computation inside `ucTypedPushSystem` for `f` remaining
+steps. -/
+@[expose] noncomputable def runAdvStep (f : ℕ) (ts : UCSched n In Out NetQ NetR AdvQ AdvR)
     (st : SystemState (ucTypedPushSystem π A C Z κ))
     (sub : ProbOracleComp (UC.netSpec (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
       (AdvR × (A κ C).State)) : ProbComp (Option Bool) :=
@@ -354,7 +358,8 @@ private noncomputable def runAdvStep (f : ℕ) (ts : UCSched n In Out NetQ NetR 
       runFrom (ucTypedPushSystem π A C Z κ) f
         (ts.stepNode (ucWiring n In Out NetQ NetR AdvQ AdvR) .adv x.1) (st.updateNode .adv x.2))
 
-private theorem runEnvStep_sample (f : ℕ) (ts : UCSched n In Out NetQ NetR AdvQ AdvR)
+/-- Private sampling in `runEnvStep` factors directly out as `ProbComp.unifFin`. -/
+theorem runEnvStep_sample (f : ℕ) (ts : UCSched n In Out NetQ NetR AdvQ AdvR)
     (st : SystemState (ucTypedPushSystem π A C Z κ)) (k : ℕ)
     (cont : Fin (k + 1) → ProbOracleComp (UC.execSpec n In Out AdvQ AdvR) Bool) :
     runEnvStep π A C Z κ f ts st (PFunctor.FreeM.bind (OracleComp.query (Sum.inl k)) cont) =
@@ -362,7 +367,8 @@ private theorem runEnvStep_sample (f : ℕ) (ts : UCSched n In Out NetQ NetR Adv
   simp only [runEnvStep, map_bind]
   rfl
 
-private theorem runAdvStep_sample (f : ℕ) (ts : UCSched n In Out NetQ NetR AdvQ AdvR)
+/-- Private sampling in `runAdvStep` factors directly out as `ProbComp.unifFin`. -/
+theorem runAdvStep_sample (f : ℕ) (ts : UCSched n In Out NetQ NetR AdvQ AdvR)
     (st : SystemState (ucTypedPushSystem π A C Z κ)) (k : ℕ)
     (cont : Fin (k + 1) →
       ProbOracleComp (UC.netSpec (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
@@ -372,7 +378,8 @@ private theorem runAdvStep_sample (f : ℕ) (ts : UCSched n In Out NetQ NetR Adv
   simp only [runAdvStep, map_bind]
   rfl
 
-private theorem runAdvStep_pure_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR AdvQ AdvR}
+/-- Returning `(r, sA')` in `runAdvStep` consumes `1` step and delivers `.advReply r` to `env`. -/
+theorem runAdvStep_pure_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR AdvQ AdvR}
     (ho : ts.output = none) (q : AdvQ)
     (cont : AdvR → ProbOracleComp (UC.execSpec n In Out AdvQ AdvR) Bool)
     (s₁ : UCAdvState n In Out NetQ NetR AdvR (A κ C).State) (sP : (π κ C).State)
@@ -388,7 +395,8 @@ private theorem runAdvStep_pure_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR 
     (d := .deliver ⟨.advReply, r⟩) ho rfl]
   rfl
 
-private theorem runAdvStep_net_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR AdvQ AdvR}
+/-- Issuing a network query in `runAdvStep` consumes `2` steps (protocol reply and resume). -/
+theorem runAdvStep_net_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR AdvQ AdvR}
     (ho : ts.output = none) (hh : ts.halted = ∅)
     (sE : Option (UCEnvCont n In Out AdvQ AdvR))
     (s₁ : UCAdvState n In Out NetQ NetR AdvR (A κ C).State) (sP : (π κ C).State)
@@ -427,7 +435,8 @@ private theorem runAdvStep_net_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR A
       (i := .adv) (input := ⟨.netReply, y.1⟩) ho rfl (by simp [hh])]
     rfl
 
-private theorem runEnvStep_party_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR AdvQ AdvR}
+/-- Issuing a party query in `runEnvStep` consumes `2` steps (protocol reply and resume). -/
+theorem runEnvStep_party_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR AdvQ AdvR}
     (ho : ts.output = none) (hh : ts.halted = ∅)
     (sE : Option (UCEnvCont n In Out AdvQ AdvR)) (sA : (A κ C).State) (sP : (π κ C).State)
     (i : Fin n) (x : In)
@@ -461,7 +470,8 @@ private theorem runEnvStep_party_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR
       (d := .deliver ⟨.partyReply, y.1⟩) ho rfl]
     rfl
 
-private theorem runEnvStep_adv_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR AdvQ AdvR}
+/-- Issuing an adversary query in `runEnvStep` consumes `1` step and enters `runAdvStep`. -/
+theorem runEnvStep_adv_succ (f : ℕ) {ts : UCSched n In Out NetQ NetR AdvQ AdvR}
     (ho : ts.output = none) (hh : ts.halted = ∅)
     (sE : Option (UCEnvCont n In Out AdvQ AdvR)) (sA : (A κ C).State) (sP : (π κ C).State)
     (q : AdvQ) (cont : AdvR → ProbOracleComp (UC.execSpec n In Out AdvQ AdvR) Bool) :

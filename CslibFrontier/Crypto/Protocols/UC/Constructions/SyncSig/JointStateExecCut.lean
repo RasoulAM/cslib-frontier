@@ -538,11 +538,13 @@ theorem not_isReplyBounded_multiSyncSigSim (S : WordSignatureScheme) (n rounds :
     List.length_replicate] at h1 h2
   omega
 
-/-! ### 3. Closed non-vacuous inline witnesses (`<= 35L` each) -/
+/-! ### 3. Forwarding multi-hybrid witness and closed non-vacuous examples (`<= 35L` each) -/
 
-private abbrev unitNetPort : WordPort Unit Unit := WordPort.ofDecoder Decoder.unit Decoder.unit
+/-- Empty unit network `WordPort Unit Unit` used by minimal forwarding hybrids. -/
+abbrev unitNetPort : WordPort Unit Unit := WordPort.ofDecoder Decoder.unit Decoder.unit
 
-private def fwdMulti (m n : ℕ) (SubIn SubOut : Type) :
+/-- Minimal forwarding `MultiHybridProtocol` routing `(i, req)` to sub-session `req.ssid`. -/
+@[expose] def fwdMulti (m n : ℕ) (SubIn SubOut : Type) :
     MultiHybridProtocol m n (SubSessionInput (Fin m) SubIn) SubOut Unit Unit SubIn SubOut :=
   fun _ _ => ⟨PUnit, pure PUnit.unit, fun
     | .inl (i, req) => StateT.lift (ProbOracleComp.query ⟨req.ssid, i, req.input⟩)
@@ -622,7 +624,8 @@ private theorem fwdMultiStep_isPPT {m n : ℕ} [NeZero m] [NeZero n] {SubIn SubO
   · exact ((ComputableInPolyTime.const (([], []) : List Bool × List Bool)
       (encIn := eCall)).isOraclePPTOn).of_eq fun (_, (_, _), _) => rfl
 
-private noncomputable def fwdMultiSteady {m n : ℕ} [NeZero m] [NeZero n] {SubIn SubOut : Type}
+/-- `SteadyMultiHybrid` witness for `fwdMulti` over `(jointSubPartyPort m n subIn, unitNetPort)`. -/
+noncomputable def fwdMultiSteady {m n : ℕ} [NeZero m] [NeZero n] {SubIn SubOut : Type}
     (subIn : WordPort SubIn SubOut) :
     SteadyMultiHybrid (jointSubPartyPort m n subIn) unitNetPort subIn
       (fwdMulti m n SubIn SubOut) :=
