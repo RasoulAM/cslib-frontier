@@ -14,6 +14,7 @@ import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Divergence.Chain
 import CslibFrontier.Probability.Divergence.Coin
 import CslibFrontier.Probability.Divergence.Density
+import CslibFrontier.Probability.Divergence.FisherMatrix
 import CslibFrontier.Probability.Divergence.LogRatio
 import CslibFrontier.Probability.Divergence.Mixture
 import CslibFrontier.Probability.Divergence.MixtureDerivative
@@ -810,6 +811,62 @@ register_result "discrete-entropy-random-subset" where
   scope := "Entropy in bits can be infinite. For a finite vector, independent selection uses one \
     vector law for each subset. Conditional entropy is expanded as the average of the selected \
     marginal entropies. The infimum is the minimum for nonempty finite index types."
+
+register_result "fisher-information-transformation" where
+  title := "Fisher information under reparametrization and independent repetition"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Remark 2.3",
+      locator := "CUP prepublication 2024-08-16, pp. 39–40 (PDF pp. 64–65)" }
+  ]
+  theorems := [
+    Cslib.Probability.score_comp,
+    Cslib.Probability.fisherMatrix_comp,
+    Cslib.Probability.score_prod,
+    Cslib.Probability.fisherMatrix_prod
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    37cd9345f38e5cf1acb3ea30fdf55b3ea8ce20d5 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25573#independent-source-check)."
+  scope := "Differentiability and integrability assumptions are explicit. Independent \
+    repetition requires centered scores."
+
+register_result "categorical-fisher-information" where
+  title := "Fisher information, inverse and determinant for the categorical model"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 2.6",
+      locator := "CUP prepublication 2024-08-16, p. 40 (PDF p. 65)" }
+  ]
+  theorems := [
+    Cslib.Probability.fisherMatrix_categoricalMass,
+    Cslib.Probability.inv_fisherMatrix_categoricalMass,
+    Cslib.Probability.det_fisherMatrix_categoricalMass
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    37cd9345f38e5cf1acb3ea30fdf55b3ea8ce20d5 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25573#independent-source-check)."
+  scope := "Open probability simplex with one dependent mass."
+
+register_result "location-fisher-information" where
+  title := "Location Fisher information and expected negative log Hessian"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 2.7",
+      locator := "CUP prepublication 2024-08-16, p. 40 (PDF p. 65)" }
+  ]
+  theorems := [
+    Cslib.Probability.fisherMatrix_location,
+    Cslib.Probability.fisherMatrix_location_eq_neg_hessian
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    37cd9345f38e5cf1acb3ea30fdf55b3ea8ce20d5 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25573#independent-source-check)."
+  scope := "The location identity uses totalized derivatives and integrals. The Hessian \
+    identity requires differentiability and integrability for integration by parts."
 
 register_result "discrete-han-chain" where
   title := "Mean entropy of coordinate subsets is increasing and concave"
