@@ -18,6 +18,10 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.TreeDecomposit
    1-separator, while `S = {1, 3}` is an inclusion-minimal 2-separator (`¬ IsGraphSeparator G {1}`
    and `¬ IsGraphSeparator G {3}`), exercising `isSafeForTreewidth_of_card_eq_two` under its
    local inclusion-minimality hypothesis.
+3. On the empty graph on `Fin 2`, `Set.univ` has empty complement and is not a graph separator, so
+   it is not safe for treewidth (preventing the empty-`Finset.sup` fallback `0 = tw(⊥)`).
+4. On the complete graph `K_3`, `{0}` leaves a connected complement `{1, 2}` and is not a graph
+   separator, so it is not safe for treewidth.
 -/
 
 namespace CslibFrontierTests.SafeSeparators
@@ -73,7 +77,7 @@ public theorem not_isSafeForTreewidth_path4 :
       (f := fun C : (path4.induce Sᶜ).ConnectedComponent =>
         (inducedPlusClique path4 S (Subtype.val '' C.supp)).treewidth)
       (Finset.mem_univ C2)
-    exact (hle_sup.trans hsafe.le).trans path4_treewidth_le_one
+    exact (hle_sup.trans hsafe.2.le).trans path4_treewidth_le_one
   set H := inducedPlusClique path4 S (Subtype.val '' C2.supp)
   have h1mem : (1 : Fin 4) ∈ S ∪ Subtype.val '' C2.supp := Or.inl (by simp [S])
   have h2mem : (2 : Fin 4) ∈ S ∪ Subtype.val '' C2.supp :=
@@ -191,5 +195,24 @@ public theorem isSafeForTreewidth_cycle4Pendant_one_three :
           · exact SimpleGraph.Adj.reachable (show cycle4Pendant.Adj 0 4 by decide)
         exact (h0 u).symm.trans (h0 v)
     exact hsep.2 (hnot x (by simpa using hx))
+
+/-- On the empty graph on `Fin 2`, `Set.univ` has empty complement and is therefore not a
+separator, so it is not safe for treewidth. -/
+public theorem not_isSafeForTreewidth_bot_univ :
+    ¬ IsSafeForTreewidth (⊥ : SimpleGraph (Fin 2)) Set.univ := by
+  intro hsafe
+  obtain ⟨v, hv⟩ := hsafe.1.1
+  exact hv trivial
+
+/-- On the complete graph `K_3`, `{0}` leaves the connected complement `{1, 2}` and is therefore
+not a separator, so it is not safe for treewidth. -/
+public theorem not_isSafeForTreewidth_top_singleton :
+    ¬ IsSafeForTreewidth (⊤ : SimpleGraph (Fin 3)) ({(0 : Fin 3)} : Set (Fin 3)) := by
+  intro hsafe
+  refine hsafe.1.2 { preconnected := fun u v => ?_, nonempty := ⟨⟨1, by simp⟩⟩ }
+  by_cases h : u = v
+  · exact h ▸ .refl u
+  · exact SimpleGraph.Adj.reachable (show (⊤ : SimpleGraph (Fin 3)).Adj u.val v.val from
+      Subtype.coe_ne_coe.mpr h)
 
 end CslibFrontierTests.SafeSeparators

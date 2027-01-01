@@ -32,8 +32,8 @@ Report UU-CS-2003-027, §2 Definition 4 and Lemma 5).
 
 * `IsGraphSeparator`: `S` disconnects `G` (its complement is nonempty and disconnected).
 * `inducedPlusClique`: the induced subgraph on `S ∪ V'` with a clique added on `S`.
-* `IsSafeForTreewidth`: the supremum over components `C` of `G \ S` of
-  `(inducedPlusClique G S C).treewidth` equals `G.treewidth`.
+* `IsSafeForTreewidth`: `S` is a graph separator of `G` and the supremum over components `C` of
+  `G \ S` of `(inducedPlusClique G S C).treewidth` equals `G.treewidth`.
 
 ## Main results
 
@@ -71,12 +71,14 @@ together with all pairs of distinct vertices in `S`. -/
     · exact G.loopless.irrefl u.val h
     · exact hne rfl⟩
 
-/-- A separator `S` of a finite graph `G` is **safe for treewidth** if the maximum treewidth
-over all connected components `C` of `G \ S` of `G[S ∪ C] + clique(S)` equals `G.treewidth`. -/
+/-- A vertex subset `S` of a finite graph `G` is **safe for treewidth** if `S` is a graph
+separator of `G` and the maximum treewidth over all connected components `C` of `G \ S` of
+`G[S ∪ C] + clique(S)` equals `G.treewidth`. -/
 @[expose] def IsSafeForTreewidth [Finite V] (G : SimpleGraph V) (S : Set V) : Prop :=
-  let _ := Fintype.ofFinite (G.induce Sᶜ).ConnectedComponent
-  (Finset.univ : Finset (G.induce Sᶜ).ConnectedComponent).sup
-    (fun C => (inducedPlusClique G S (Subtype.val '' C.supp)).treewidth) = G.treewidth
+  IsGraphSeparator G S ∧
+    let _ := Fintype.ofFinite (G.induce Sᶜ).ConnectedComponent
+    (Finset.univ : Finset (G.induce Sᶜ).ConnectedComponent).sup
+      (fun C => (inducedPlusClique G S (Subtype.val '' C.supp)).treewidth) = G.treewidth
 
 end Definitions
 
@@ -194,10 +196,10 @@ theorem isSafeForTreewidth_of_card_le_one (G : SimpleGraph V) (S : Finset V)
     IsSafeForTreewidth G (S : Set V) := by
   classical
   have := Fintype.ofFinite (G.induce (S : Set V)ᶜ).ConnectedComponent
-  exact le_antisymm (Finset.sup_le fun C _ => SimpleGraph.treewidth_le_of_hom
+  exact ⟨hsep, le_antisymm (Finset.sup_le fun C _ => SimpleGraph.treewidth_le_of_hom
       ⟨Subtype.val, fun {u v} h => h.elim id fun ⟨hu, hv, hne⟩ =>
         absurd (Finset.card_le_one.1 hcard u.val hu v.val hv) hne⟩ Subtype.val_injective)
-    (treewidth_le_sup_inducedPlusClique G S hsep)
+    (treewidth_le_sup_inducedPlusClique G S hsep)⟩
 
 omit [Finite V] in
 /-- Given distinct vertices `a, b` with `S = {a, b}` such that neither `{a}` nor `{b}` is a
@@ -252,8 +254,8 @@ theorem isSafeForTreewidth_of_card_eq_two (G : SimpleGraph V) (S : Finset V)
   have := Fintype.ofFinite V
   have := Fintype.ofFinite (G.induce (S : Set V)ᶜ).ConnectedComponent
   obtain ⟨a, b, hab, rfl⟩ := Finset.card_eq_two.mp hcard
-  refine le_antisymm (Finset.sup_le fun C _ => ?_)
-    (treewidth_le_sup_inducedPlusClique G ({a, b} : Finset V) hsep)
+  refine ⟨hsep, le_antisymm (Finset.sup_le fun C _ => ?_)
+    (treewidth_le_sup_inducedPlusClique G ({a, b} : Finset V) hsep)⟩
   obtain ⟨C₁, hC₁_ne⟩ : ∃ C₁, C₁ ≠ C := by
     by_contra! h
     exact hsep.2 { preconnected := fun _ _ => ConnectedComponent.exact ((h _).trans (h _).symm)
