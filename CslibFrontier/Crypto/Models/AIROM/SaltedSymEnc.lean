@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.BitString.Basic
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Mixture
+import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Foundations.Data.BitString.Threshold
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Latch
@@ -21,7 +22,6 @@ import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.Negligible
-import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
@@ -855,67 +855,6 @@ public theorem airom_saltedSymEncRealRand_le {S q T P : ℕ}
     (fun _ hB => (isQueryBounded_saltedSymEncRandExp hB).mono (Nat.le_add_right _ _))
     A hA hP hslack fun O σ => bfrom_saltedSymEncRealRand_le O (A.online σ) (hA.online_bounded σ)
 
-private theorem airom_sqrt_of_exp_le {S q T Scard Kcard Ncard : ℕ} {c slack adv : ℝ}
-    (hScard : 0 < Scard) (hKcard : 0 < Kcard) (hslack : 0 < slack)
-    (hbd : ∀ P : ℕ, 1 ≤ P →
-      adv ≤ (P : ℝ) / ((Scard : ℝ) * (Kcard : ℝ)) +
-        c * (((q + 1) * T : ℕ) : ℝ) / (Kcard : ℝ) + (q.choose 2 : ℝ) / (Ncard : ℝ) +
-        2 * (1 - Real.exp
-          (-(Real.log 2 * ((S : ℝ) + slack) * (((q + 1) * T + q : ℕ) : ℝ) / (P : ℝ)))) +
-        (2 : ℝ) ^ (-slack)) :
-    let T_exp : ℝ := (((q + 1) * T + q : ℕ) : ℝ)
-    let SK : ℝ := (Scard : ℝ) * (Kcard : ℝ)
-    adv ≤ (1 + 2 * Real.log 2) * Real.sqrt (((S : ℝ) + slack) * T_exp / SK) +
-      1 / SK + c * (((q + 1) * T : ℕ) : ℝ) / (Kcard : ℝ) +
-      (q.choose 2 : ℝ) / (Ncard : ℝ) + (2 : ℝ) ^ (-slack) := by
-  intro T_exp SK
-  set num : ℝ := ((S : ℝ) + slack) * T_exp
-  set P : ℕ := max 1 (Nat.ceil (Real.sqrt (num * SK)))
-  have hSK_pos : 0 < SK := by positivity
-  have hnum_nn : 0 ≤ num := by positivity
-  have h1 := hbd P (le_max_left _ _)
-  have hlin : 1 - Real.exp (-(Real.log 2 * ((S : ℝ) + slack) * T_exp / (P : ℝ))) ≤
-      Real.log 2 * num / (P : ℝ) := by
-    have h := Real.add_one_le_exp (-(Real.log 2 * num / (P : ℝ)))
-    have harg : Real.log 2 * ((S : ℝ) + slack) * T_exp / (P : ℝ) = Real.log 2 * num / (P : ℝ) := by
-      dsimp only [num]
-      ring
-    linarith [harg ▸ h]
-  have hP_ge : Real.sqrt (num * SK) ≤ (P : ℝ) :=
-    (Nat.le_ceil _).trans (by exact_mod_cast le_max_right 1 _)
-  have hP_le : (P : ℝ) ≤ Real.sqrt (num * SK) + 1 := by
-    have hle1 : (1 : ℝ) ≤ Real.sqrt (num * SK) + 1 := by linarith [Real.sqrt_nonneg (num * SK)]
-    have hle2 : (Nat.ceil (Real.sqrt (num * SK)) : ℝ) ≤ Real.sqrt (num * SK) + 1 :=
-      (Nat.ceil_lt_add_one (Real.sqrt_nonneg _)).le
-    have hcast : (P : ℝ) = max (1 : ℝ) (Nat.ceil (Real.sqrt (num * SK)) : ℝ) := by
-      simp [P]
-    rw [hcast]
-    exact max_le hle1 hle2
-  have hterm1 : (P : ℝ) / SK ≤ Real.sqrt (num / SK) + 1 / SK := by
-    refine (div_le_div_of_nonneg_right hP_le hSK_pos.le).trans_eq ?_
-    rw [add_div, Real.sqrt_div hnum_nn, Real.sqrt_mul hnum_nn]
-    have hs : 0 < Real.sqrt SK := Real.sqrt_pos.mpr hSK_pos
-    have hq_eq : Real.sqrt num * Real.sqrt SK / SK = Real.sqrt num / Real.sqrt SK := by
-      field_simp [hs.ne', hSK_pos.ne']
-      rw [Real.sq_sqrt hSK_pos.le]
-    rw [hq_eq]
-  have hterm2 : 2 * (Real.log 2 * num / (P : ℝ)) ≤ 2 * Real.log 2 * Real.sqrt (num / SK) := by
-    have hlog_nn : 0 ≤ Real.log 2 := Real.log_nonneg (by norm_num)
-    by_cases hnum0 : num = 0
-    · simp [hnum0]
-    · have hnum_pos : 0 < num := lt_of_le_of_ne hnum_nn (Ne.symm hnum0)
-      have hdiv : num / (P : ℝ) ≤ Real.sqrt (num / SK) :=
-        (div_le_div_of_nonneg_left hnum_nn (Real.sqrt_pos.mpr (mul_pos hnum_pos hSK_pos))
-          hP_ge).trans_eq <| by
-          rw [Real.sqrt_mul hnum_nn, Real.sqrt_div hnum_nn]
-          have hs1 := Real.sqrt_pos.mpr hnum_pos
-          have hs2 := Real.sqrt_pos.mpr hSK_pos
-          field_simp [hs1.ne', hs2.ne']
-          rw [Real.sq_sqrt hnum_pos.le]
-      calc 2 * (Real.log 2 * num / (P : ℝ)) = 2 * Real.log 2 * (num / (P : ℝ)) := by ring
-        _ ≤ 2 * Real.log 2 * Real.sqrt (num / SK) := by gcongr
-  linarith
-
 /-- **Balanced Square-Root `AI-ROM` IND$-CPA Bound.** -/
 public theorem airom_saltedSymEncRealRand_le_sqrt {S q T : ℕ}
     (A : AIROMAdversary (Salt × K × N) (BitString mLen) S
@@ -927,9 +866,19 @@ public theorem airom_saltedSymEncRealRand_le_sqrt {S q T : ℕ}
       (1 + 2 * Real.log 2) * Real.sqrt (((S : ℝ) + slack) * T_exp / SK) +
         1 / SK + (((q + 1) * T : ℕ) : ℝ) / (Fintype.card K : ℝ) +
         (q.choose 2 : ℝ) / (Fintype.card N : ℝ) + (2 : ℝ) ^ (-slack) := by
-  simpa only [one_mul] using
-    airom_sqrt_of_exp_le (c := 1) Fintype.card_pos Fintype.card_pos hslack fun P hP => by
-      simpa only [one_mul] using airom_saltedSymEncRealRand_le (q := q) (P := P) A hA hP hslack
+  have h := airom_sqrt_of_exp_le
+    (adv := (Game.advantage (saltedSymEncRealGame q A) (saltedSymEncRandGame q A) : ℝ))
+    (SK := (Fintype.card Salt : ℝ) * (Fintype.card K : ℝ))
+    (num := ((S : ℝ) + slack) * (((q + 1) * T + q : ℕ) : ℝ))
+    (rest := (((q + 1) * T : ℕ) : ℝ) / (Fintype.card K : ℝ) +
+      (q.choose 2 : ℝ) / (Fintype.card N : ℝ))
+    (slack := slack) (by positivity) (by positivity) fun P hP => by
+      have hp := airom_saltedSymEncRealRand_le (q := q) (P := P) A hA hP hslack
+      have harg : Real.log 2 * ((S : ℝ) + slack) * (((q + 1) * T + q : ℕ) : ℝ) / (P : ℝ) =
+          Real.log 2 * (((S : ℝ) + slack) * (((q + 1) * T + q : ℕ) : ℝ)) / (P : ℝ) := by ring
+      rw [harg] at hp
+      linarith
+  linarith
 
 /-- **AI-ROM Salted Encryption Left-vs-Right IND-CPA Bound.** -/
 public theorem airom_saltedSymEncLR_le {S q T P : ℕ}
@@ -967,8 +916,18 @@ private theorem airom_asymp_step {S q T Scard Kcard Ncard n : ℕ} {c adv : ℝ}
       (1 + c * ((q + 1) * T : ℕ) + (q * q : ℕ)) / (2 : ℝ) ^ n +
       ((2 : ℝ) ^ (n + 1))⁻¹ := by
   have hK_pos : 0 < Kcard := Nat.lt_of_lt_of_le (by positivity) hK
-  have hsqrt := airom_sqrt_of_exp_le hS_pos hK_pos (by positivity : (0 : ℝ) < ((n + 1 : ℕ) : ℝ)) hbd
-  dsimp only at hsqrt
+  have hsqrt := airom_sqrt_of_exp_le
+    (adv := adv)
+    (SK := (Scard : ℝ) * (Kcard : ℝ))
+    (num := ((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + q : ℕ) : ℝ))
+    (rest := c * (((q + 1) * T : ℕ) : ℝ) / (Kcard : ℝ) + (q.choose 2 : ℝ) / (Ncard : ℝ))
+    (slack := ((n + 1 : ℕ) : ℝ)) (by positivity) (by positivity) fun P hP => by
+      have hp := hbd P hP
+      have harg : Real.log 2 * ((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + q : ℕ) : ℝ) /
+          (P : ℝ) = Real.log 2 * (((S : ℝ) + ((n + 1 : ℕ) : ℝ)) * (((q + 1) * T + q : ℕ) : ℝ)) /
+          (P : ℝ) := by ring
+      rw [harg] at hp
+      linarith
   have hSK_ge : (2 : ℝ) ^ n ≤ (Scard : ℝ) * (Kcard : ℝ) := by
     exact_mod_cast hK.trans (Nat.le_mul_of_pos_left Kcard hS_pos)
   have hlog : 1 + 2 * Real.log 2 ≤ 3 := by

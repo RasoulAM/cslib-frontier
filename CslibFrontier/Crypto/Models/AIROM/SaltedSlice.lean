@@ -15,6 +15,7 @@ import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
+import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
@@ -26,12 +27,14 @@ over `(Salt x K x X -> R)` random oracles:
 
 * `cylinderAcc` and `uniformOracle` helpers (`cylinderAcc_sample_le`,
   `abs_cylinderAcc_sample_sub_le`, `cylinderAcc_or_le`, `cylinderAcc_sample_unif_eq`,
-  `uniformOracle_cylinder_toReal`).
+  `uniformOracle_cylinder_toReal`, `blindMacLoop`, `cylinderAcc_verify_le`,
+  `cylinderAcc_blindMacLoop_le`).
+* Presampling balance helper (`airom_sqrt_of_exp_le`).
 * `(a, k)`-slice planting and key-hit flagging (`plantOracle`, `toPMF_bind_plantOracle`,
   `flagKeyOracle`, `evalFlag`, `prob_evalFlag_inl`, `evalFlag_true`, `prob_evalFlag_inr`,
   `abs_plant_step_le`, `sum_evalFlag_le`, `sum_toReal_plantOracle_eq`, `bfrom_slice_avg_le`).
-* Unsalted-table hitting and expected-image-size helpers (`prob_uniformOracle_exists_eq`,
-  `expected_image_card_uniformOracle`, `image_card_le_sum_extend`).
+* Unsalted-table hitting, embedding, and expected-image-size helpers (`tableEmb`,
+  `prob_uniformOracle_exists_eq`, `expected_image_card_uniformOracle`, `image_card_le_sum_extend`).
 -/
 
 namespace Cslib.Crypto.AIROM
@@ -153,6 +156,129 @@ public theorem uniformOracle_cylinder_toReal {D R : Type} [Fintype D] [Decidable
     Probability.PMF.uniformOfFintype_pi_map_restrict, PMF.toOuterMeasure_apply_singleton,
     PMF.uniformOfFintype_apply]
   simp
+
+/-- Adaptive `r`-signing-query blind MAC game running against a uniform random oracle `M -> R`,
+with each round's adversary interaction abstracted into `step`. -/
+@[expose] public noncomputable def blindMacLoop {M R State : Type} [DecidableEq M] [DecidableEq R]
+    (step : Option (State × R) → ProbComp ((M × State) ⊕ (M × R))) :
+    ℕ → List M → Option (State × R) → ProbOracleComp (fun _ : M => R) Bool
+  | r, log, st => do
+    match ← ProbOracleComp.sample (step st) with
+    | Sum.inr (m, t) =>
+      let t' ← ProbOracleComp.query m
+      return decide (m ∉ log ∧ t' = t)
+    | Sum.inl (m, st') =>
+      match r with
+      | 0 => return false
+      | r' + 1 =>
+        let t ← ProbOracleComp.query m
+        blindMacLoop step r' (m :: log) (some (st', t))
+
+/-- Cylinder acceptance bound for a single fresh-message MAC forgery verification. -/
+public theorem cylinderAcc_verify_le {M R : Type}
+    [Fintype M] [DecidableEq M] [Fintype R] [Nonempty R] [DecidableEq R]
+    (log : List M) (z : M → R) (m : M) (t : R) :
+    cylinderAcc (uniformOracle M R) log.toFinset z
+      (ProbOracleComp.query m >>= fun t' => pure (decide (m ∉ log ∧ t' = t))) ≤
+      (1 / (Fintype.card R : ℝ)) * (1 / (Fintype.card R : ℝ) ^ log.toFinset.card) := by
+  have hR_pos : (0 : ℝ) < Fintype.card R := by exact_mod_cast Fintype.card_pos (α := R)
+  by_cases hm : m ∈ log.toFinset
+  · change cylinderAcc _ _ _ (OracleComp.query (Sum.inr m) >>= _) ≤ _
+    rw [cylinderAcc_query_inr_mem _ z hm]
+    simp only [List.mem_toFinset.mp hm, not_true_eq_false, false_and, decide_false,
+      cylinderAcc_pure_false]
+    positivity
+  · change cylinderAcc _ _ _ (OracleComp.query (Sum.inr m) >>= _) ≤ _
+    rw [cylinderAcc_split_coord _ z hm, Finset.sum_eq_single t]
+    · simp only [show m ∉ log from fun h => hm (List.mem_toFinset.mpr h), not_false_eq_true,
+        true_and, decide_true, cylinderAcc_pure_true, uniformOracle_cylinder_toReal,
+        Finset.card_insert_of_notMem hm, pow_succ]
+      exact (show (1 : ℝ) / ((Fintype.card R : ℝ) ^ log.toFinset.card * (Fintype.card R : ℝ)) =
+        1 / (Fintype.card R : ℝ) * (1 / (Fintype.card R : ℝ) ^ log.toFinset.card) by
+          field_simp [hR_pos.ne']).le
+    · intro y _ hne
+      simp [hne, cylinderAcc_pure_false]
+    · intro h
+      exact absurd (Finset.mem_univ _) h
+
+/-- Cylinder acceptance bound for `blindMacLoop` against a uniform random oracle `M -> R`. -/
+public theorem cylinderAcc_blindMacLoop_le {M R State : Type}
+    [Fintype M] [DecidableEq M] [Fintype R] [Nonempty R] [DecidableEq R]
+    (step : Option (State × R) → ProbComp ((M × State) ⊕ (M × R))) :
+    ∀ (r : ℕ) (log : List M) (st : Option (State × R)) (z : M → R),
+      cylinderAcc (uniformOracle M R) log.toFinset z (blindMacLoop step r log st) ≤
+        (1 / (Fintype.card R : ℝ)) * (1 / (Fintype.card R : ℝ) ^ log.toFinset.card)
+  | 0, log, st, z => by
+    unfold blindMacLoop
+    refine cylinderAcc_sample_le _ _ _ _ _ ?_
+    rintro (p | p)
+    · rw [cylinderAcc_pure_false]
+      positivity
+    · exact cylinderAcc_verify_le log z p.1 p.2
+  | r' + 1, log, st, z => by
+    have hR_pos : (0 : ℝ) < Fintype.card R := by exact_mod_cast Fintype.card_pos (α := R)
+    unfold blindMacLoop
+    refine cylinderAcc_sample_le _ _ _ _ _ ?_
+    rintro (⟨m, st'⟩ | ⟨m, t⟩)
+    · change cylinderAcc _ _ _ (OracleComp.query (Sum.inr m) >>= _) ≤ _
+      by_cases hm : m ∈ log.toFinset
+      · have hfin : (m :: log).toFinset = log.toFinset := by
+          rw [List.toFinset_cons, Finset.insert_eq_of_mem hm]
+        rw [cylinderAcc_query_inr_mem _ z hm]
+        simpa only [hfin] using
+          cylinderAcc_blindMacLoop_le step r' (m :: log) (some (st', z m)) z
+      · rw [cylinderAcc_split_coord _ z hm]
+        calc ∑ y : R, cylinderAcc (uniformOracle M R) (insert m log.toFinset)
+                (Function.update z m y) (blindMacLoop step r' (m :: log) (some (st', y)))
+            ≤ ∑ _y : R, (1 / (Fintype.card R : ℝ)) *
+                (1 / (Fintype.card R : ℝ) ^ (log.toFinset.card + 1)) := by
+              refine Finset.sum_le_sum fun y _ => ?_
+              have hstep := cylinderAcc_blindMacLoop_le step r' (m :: log) (some (st', y))
+                (Function.update z m y)
+              rwa [List.toFinset_cons, Finset.card_insert_of_notMem hm] at hstep
+          _ = (1 / (Fintype.card R : ℝ)) * (1 / (Fintype.card R : ℝ) ^ log.toFinset.card) := by
+              rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, pow_succ]
+              field_simp [hR_pos.ne']
+    · exact cylinderAcc_verify_le log z m t
+
+/-- Optimize the presampling budget `P` in an exponential `AI-ROM` distinguishing bound into a
+balanced square-root bound. -/
+public theorem airom_sqrt_of_exp_le {adv SK num rest slack : ℝ}
+    (hSK : 0 < SK) (hnum : 0 ≤ num)
+    (hbd : ∀ P : ℕ, 1 ≤ P →
+      adv ≤ (P : ℝ) / SK + rest +
+        2 * (1 - Real.exp (-(Real.log 2 * num / (P : ℝ)))) + (2 : ℝ) ^ (-slack)) :
+    adv ≤ (1 + 2 * Real.log 2) * Real.sqrt (num / SK) + 1 / SK + rest +
+      (2 : ℝ) ^ (-slack) := by
+  set P : ℕ := max 1 (Nat.ceil (Real.sqrt (num * SK)))
+  have h1 := hbd P (le_max_left _ _)
+  have hlin : 1 - Real.exp (-(Real.log 2 * num / (P : ℝ))) ≤ Real.log 2 * num / (P : ℝ) := by
+    linarith [Real.add_one_le_exp (-(Real.log 2 * num / (P : ℝ)))]
+  have hP_ge : Real.sqrt (num * SK) ≤ (P : ℝ) :=
+    (Nat.le_ceil _).trans (by exact_mod_cast le_max_right 1 _)
+  have hP_le : (P : ℝ) ≤ Real.sqrt (num * SK) + 1 := by
+    rw [show (P : ℝ) = max (1 : ℝ) (Nat.ceil (Real.sqrt (num * SK)) : ℝ) by simp [P]]
+    exact max_le (by linarith [Real.sqrt_nonneg (num * SK)])
+      (Nat.ceil_lt_add_one (Real.sqrt_nonneg _)).le
+  have hterm1 : (P : ℝ) / SK ≤ Real.sqrt (num / SK) + 1 / SK := by
+    refine (div_le_div_of_nonneg_right hP_le hSK.le).trans_eq ?_
+    rw [add_div, Real.sqrt_div hnum, Real.sqrt_mul hnum]
+    field_simp [(Real.sqrt_pos.mpr hSK).ne', hSK.ne']
+    rw [mul_add, mul_left_comm, Real.mul_self_sqrt hSK.le, mul_one]
+  have hterm2 : 2 * (Real.log 2 * num / (P : ℝ)) ≤ 2 * Real.log 2 * Real.sqrt (num / SK) := by
+    have hlog_nn : 0 ≤ Real.log 2 := Real.log_nonneg (by norm_num)
+    by_cases hnum0 : num = 0
+    · simp [hnum0]
+    · have hnum_pos : 0 < num := lt_of_le_of_ne hnum (Ne.symm hnum0)
+      have hdiv : num / (P : ℝ) ≤ Real.sqrt (num / SK) :=
+        (div_le_div_of_nonneg_left hnum (Real.sqrt_pos.mpr (mul_pos hnum_pos hSK))
+          hP_ge).trans_eq <| by
+          rw [Real.sqrt_mul hnum, Real.sqrt_div hnum]
+          field_simp [(Real.sqrt_pos.mpr hnum_pos).ne', (Real.sqrt_pos.mpr hSK).ne']
+          rw [Real.sq_sqrt hnum_pos.le]
+      calc 2 * (Real.log 2 * num / (P : ℝ)) = 2 * Real.log 2 * (num / (P : ℝ)) := by ring
+        _ ≤ 2 * Real.log 2 * Real.sqrt (num / SK) := by gcongr
+  linarith
 
 /-! ### Slice-Planting and Key-Hit Engine -/
 
@@ -509,6 +635,12 @@ end SliceEngine
 /-! ### Unsalted-Table Hitting and Expected-Image Helpers -/
 
 section UnsaltedTable
+
+/-- Embedding of self-maps `R -> R` into `BitString S` whenever `|R -> R| <= 2 ^ S`. -/
+public noncomputable def tableEmb {R : Type} [Fintype R] [DecidableEq R]
+    {S : ℕ} (hS : Fintype.card (R → R) ≤ 2 ^ S) : (R → R) ↪ BitString S :=
+  open scoped Classical in
+  Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa [Fintype.card_fun] using hS))
 
 /-- Probability that at least one coordinate in the image of `e : K -> D` under a uniform
 random oracle equals `t`. -/
