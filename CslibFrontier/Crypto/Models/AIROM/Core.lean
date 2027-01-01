@@ -169,6 +169,15 @@ random oracle `H`, compute `σ := A.preprocess H`, and execute `exp (A.online σ
   (uniformOracle D R).bind fun H =>
     ProbComp.eval ((exp (A.online (A.preprocess H))).run fun x => pure (H x))
 
+/-- `airomGame` is independent of the choice of `DecidableEq D` instance. -/
+theorem airomGame_congr_decEq {D R γ α : Type} [Fintype D] [Fintype R] [Nonempty R]
+    {S : ℕ} (d₁ d₂ : DecidableEq D)
+    (exp : (γ → ProbOracleComp (fun _ : D => R) α) → ProbOracleComp (fun _ : D => R) Bool)
+    (A : AIROMAdversary D R S γ α) :
+    @airomGame D R γ α _ d₁ _ _ S exp A = @airomGame D R γ α _ d₂ _ _ S exp A := by
+  cases Subsingleton.elim d₁ d₂
+  rfl
+
 /-! ### Bit-Fixing Random Oracle Model (`BF-ROM`) -/
 
 /-- A `P`-bit-fixing random oracle specification on `D → R`: fixes at most `P` coordinates
