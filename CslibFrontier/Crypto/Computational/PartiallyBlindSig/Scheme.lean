@@ -59,7 +59,8 @@ non-identity commitment fallback shifts use `F.sampleNonzeroExp n d` within stat
 `2 ^ (-n)` per draw of uniform nonzero exponents, while
 `DecodablePrimeOrderGroupFamily.pbsVerifyWord`, `pbsViewValidWord`, `pbsSignSessionHonest`,
 `pbsROMVerify`, and `pbsStaticInfoEncodedROMScheme` validate canonical non-identity subgroup
-elements (`pbsKeyValid`), canonical nonzero secret scalars (`pbsSecretKeyValid`), canonical
+elements (`pbsKeyValid`), canonical move-1 commitment subgroup membership (`pbsCommitValid`),
+canonical nonzero secret scalars (`pbsSecretKeyValid`), canonical
 response/signature scalars, and non-identity commitments on both OR branches (`cm.a ≠ encode 0` and
 `cm.b ≠ encode 0`); `pbsStaticInfoNativeROMScheme` models static-tag unblinded signing on a shared
 public tag `z`. Interactive two-session partial blindness and computational ROM EUF-CMA security
@@ -79,6 +80,7 @@ under `F.DiscreteLog` live in `CslibFrontier.Crypto.Computational.PartiallyBlind
   non-identity commitment shift helpers, and canonical scalar checks.
 * `pbsSampleSignerCoins`, `pbsSampleBlindingCoins`, `pbsIdealBlindingCoins`,
   `pbsStaticInfoKeyGen`, `DecodablePrimeOrderGroupFamily.pbsKeyValid`,
+  `DecodablePrimeOrderGroupFamily.pbsCommitValid`,
   `DecodablePrimeOrderGroupFamily.pbsVerifyWord`,
   `DecodablePrimeOrderGroupFamily.pbsViewValidWord`,
   `DecodablePrimeOrderGroupFamily.pbsSignSessionHonest`,
@@ -121,7 +123,7 @@ under `F.DiscreteLog` live in `CslibFrontier.Crypto.Computational.PartiallyBlind
 
 * Masayuki Abe and Tatsuaki Okamoto, *Provably Secure Partially Blind Signatures*, CRYPTO 2000.
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Sections 19.2 and 19.6.
+  Version 0.6][BonehShoup2023], Sections 19.2, 19.6, and 19.7.2.
 -/
 
 public section
@@ -1681,6 +1683,37 @@ theorem pbsKeyValid_eq_true_iff (d : F.Desc) (pk z : List Bool) :
     ComputableInPolyTime (fun p => F.pbsKeyValid (d p) (pk p) (z p)) encIn encBool := by
   realize_ppt [pbsKeyValid]
 
+/-- Boolean canonical subgroup-membership check on a word-level commitment pair `(a, b)`:
+`true` iff both `cm.a` and `cm.b` are canonical encodings in `F.Carrier d`. -/
+@[expose] def pbsCommitValid (d : F.Desc) (cm : PbsCommitPairWord) : Bool :=
+  F.isElem (d, cm.a) && F.isElem (d, cm.b)
+
+/-- Every canonically encoded `toPbsCommitPairWord` satisfies `pbsCommitValid`. -/
+@[simp] theorem pbsCommitValid_toWord (d : F.Desc) (cm : CommitPair (F.Carrier d)) :
+    F.pbsCommitValid d (F.toPbsCommitPairWord d cm) = true := by
+  simp [pbsCommitValid, toPbsCommitPairWord]
+
+/-- `pbsCommitValid d cm = true` iff `cm` encodes a canonical `CommitPair (F.Carrier d)`. -/
+theorem pbsCommitValid_eq_true_iff (d : F.Desc) (cm : PbsCommitPairWord) :
+    F.pbsCommitValid d cm = true ↔
+      ∃ cm' : CommitPair (F.Carrier d), F.toPbsCommitPairWord d cm' = cm := by
+  constructor
+  · intro h
+    simp only [pbsCommitValid, Bool.and_eq_true] at h
+    obtain ⟨a, -, ha⟩ := F.exists_decode_eq_some_of_isElem h.1
+    obtain ⟨b, -, hb⟩ := F.exists_decode_eq_some_of_isElem h.2
+    exact ⟨⟨a, b⟩, PbsCommitPairWord.ext ha hb⟩
+  · rintro ⟨cm', rfl⟩
+    exact F.pbsCommitValid_toWord d cm'
+
+/-- Composition polynomial-time certificate for `pbsCommitValid`. -/
+@[fun_prop] theorem computableInPolyTime_pbsCommitValid {α : Type} {encIn : α ↪ List Bool}
+    {d : α → F.Desc} {cm : α → PbsCommitPairWord}
+    (hd : ComputableInPolyTime d encIn F.encDesc)
+    (hcm : ComputableInPolyTime cm encIn encPbsCommitPairWord) :
+    ComputableInPolyTime (fun p => F.pbsCommitValid (d p) (cm p)) encIn encBool := by
+  realize_ppt [pbsCommitValid]
+
 /-- Word-level signature verification enforcing canonical non-identity subgroup membership on
 `(pk, z)` (`F.pbsKeyValid d pk z`), non-identity reconstructed commitments on both OR branches
 (`!(cm.a == F.encode d 0)` and `!(cm.b == F.encode d 0)`), canonical `< F.order d` binary
@@ -1805,6 +1838,27 @@ theorem pbsViewValidWord_eq_true_iff (d : F.Desc) (u zv : F.Carrier d)
       ⟨hu, hzv, hcan, hca, hcb, ⟨ha, hb, hc⟩⟩,
     fun ⟨hu, hzv, hcan, hca, hcb, ⟨ha, hb, hc⟩⟩ =>
       ⟨⟨⟨⟨⟨⟨⟨hu, hzv⟩, hcan⟩, hca⟩, hcb⟩, ha⟩, hb⟩, hc⟩⟩
+
+/-- `pbsViewValidWord` rejects any commitment word failing canonical subgroup membership
+`pbsCommitValid`. -/
+theorem pbsViewValidWord_eq_false_of_pbsCommitValid_eq_false (d : F.Desc) (pk z : List Bool)
+    (cm : PbsCommitPairWord) (e : List Bool) (resp : PbsSignerRespWord)
+    (hcm : F.pbsCommitValid d cm = false) :
+    F.pbsViewValidWord d pk z cm e resp = false := by
+  rw [Bool.eq_false_iff]
+  intro hv
+  simp only [pbsViewValidWord, Bool.and_eq_true, beq_iff_eq] at hv
+  obtain ⟨⟨⟨⟨⟨⟨hkey, -⟩, -⟩, -⟩, haEq⟩, hbEq⟩, -⟩ := hv
+  obtain ⟨u, zv, -, -, rfl, rfl⟩ := (F.pbsKeyValid_eq_true_iff d pk z).mp hkey
+  have ha : cm.a = F.encode d ((ofBits resp.r : ZMod (F.order d)) • F.generator d +
+      (ofBits resp.c : ZMod (F.order d)) • u) := by
+    simpa only [F.smul_encode, F.add_encode] using haEq
+  have hb : cm.b = F.encode d ((ofBits resp.s : ZMod (F.order d)) • F.generator d +
+      (ofBits resp.d : ZMod (F.order d)) • zv) := by
+    simpa only [F.smul_encode, F.add_encode] using hbEq
+  have hvalid : F.pbsCommitValid d cm = true := by
+    simp only [pbsCommitValid, ha, hb, F.isElem_encode, Bool.and_self]
+  exact Bool.false_ne_true (hcm.symm.trans hvalid)
 
 /-- Composition polynomial-time certificate for `pbsViewValidWord`. -/
 @[fun_prop] theorem computableInPolyTime_pbsViewValidWord {α : Type} {encIn : α ↪ List Bool}

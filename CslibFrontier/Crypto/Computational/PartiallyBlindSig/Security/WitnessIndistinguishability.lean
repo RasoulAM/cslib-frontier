@@ -52,7 +52,7 @@ applications of `F.closeTo_pbsSampleSignerCoins n d`.
 
 * Masayuki Abe and Tatsuaki Okamoto, *Provably Secure Partially Blind Signatures*, CRYPTO 2000.
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Section 19.6.
+  Version 0.6][BonehShoup2023], Sections 19.7.2 and 19.8.
 -/
 
 public section
