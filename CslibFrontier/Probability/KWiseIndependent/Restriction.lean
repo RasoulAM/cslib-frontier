@@ -44,6 +44,10 @@ This module provides exact natural-number fiber-cardinality identities for restr
   `(𝔼 s, f s) = 𝔼 a : Y, 𝔼 s : {s // h s x = a}, f s.val` across single-point hash fibers.
 * `Cslib.Probability.IsKWiseIndependentHash.pi_sigma`: dependent product of `k`-wise
   independent hash families over disjoint index fibers `Σ j, W j`.
+* `Cslib.Probability.IsKWiseIndependentHash.coordwise_perm`: coordinatewise output permutations
+  preserve `k`-wise independent hash families.
+* `Cslib.Probability.IsKWiseIndependentHash.mixture`: a uniform mixture of `k`-wise independent
+  hash families is `k`-wise independent.
 * `Cslib.Probability.dens_le_of_hash_fiber`: uniform fiber-wise upper bound on `(dens {θ | Bad θ})`
   under `(k + 1)`-wise independence by conditioning on `h θ x = v₀`.
 -/
@@ -220,6 +224,30 @@ theorem pi_sigma {J : Type*} [Fintype J] [DecidableEq J]
           ((single_le_sum (fun _ _ => Nat.zero_le _) (mem_univ j)).trans (hcard_sum ▸ hT))
           (yj j)
     rw [hprod, prod_inv_distrib, prod_pow_eq_pow_sum, hcard_sum]
+
+omit [Nonempty Y] in
+/-- Coordinatewise output permutations preserve `k`-wise independent hash families. -/
+theorem coordwise_perm {k : ℕ} {h : ι → X → Y} (hh : IsKWiseIndependentHash k h)
+    (e : X → Equiv.Perm Y) : IsKWiseIndependentHash k (fun i x => e x (h i x)) where
+  dens_filter_restrict_eq {T} hT z := by
+    rw [← hh.dens_filter_restrict_eq hT fun x => (e x.val).symm (z x)]
+    exact congrArg dens (filter_congr fun _ _ => by
+      simp [funext_iff, Finset.restrict, Equiv.eq_symm_apply])
+
+omit [Nonempty Y] in
+open scoped BigOperators in
+/-- A uniform mixture of `k`-wise independent hash families is `k`-wise independent. -/
+theorem mixture {G : Type*} [Fintype G] [Nonempty G] {k : ℕ} {h : G → ι → X → Y}
+    (hh : ∀ g, IsKWiseIndependentHash k (h g)) :
+    IsKWiseIndependentHash k (fun p : G × ι => h p.1 p.2) where
+  dens_filter_restrict_eq {T} hT y := by
+    classical
+    have hdens : dens {p : G × ι | T.restrict (h p.1 p.2) = y} =
+        (∑ g : G, dens {i : ι | T.restrict (h g i) = y}) / (Fintype.card G : ℚ≥0) := by
+      simp only [dens, Fintype.card_prod, Nat.cast_mul, card_filter, Fintype.sum_prod_type,
+        Nat.cast_sum, sum_div, div_mul_eq_div_div, mul_comm (Fintype.card G : ℚ≥0)]
+    rw [hdens, sum_congr rfl fun g _ => (hh g).dens_filter_restrict_eq hT y, sum_const, card_univ,
+      nsmul_eq_mul, mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)]
 
 end Cslib.Probability.IsKWiseIndependentHash
 
