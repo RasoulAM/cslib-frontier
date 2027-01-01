@@ -9,9 +9,9 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Impossibility.SyncNet.Defs
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.Concrete
+import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Crypto.Protocols.UC.Impossibility.MultiPartyPlain.TypedPush
 import CslibFrontier.Crypto.Protocols.UC.Impossibility.SyncNet.Ideal
-import CslibFrontier.Crypto.Protocols.UC.Impossibility.SyncNet.Real
-import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 
 /-!
 # Typed-Push (`UC.TypedPush`) Lift of Plain-Model UC `fSyncNet` Impossibility
@@ -19,9 +19,8 @@ import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 This module lifts the plain-model unauthenticated-network UC impossibility and concrete
 quantitative MITM trade-offs for `fSyncNet` from
 `CslibFrontier.Crypto.Protocols.UC.Impossibility.SyncNet` into the statically typed three-role
-single-token push runtime `ucTypedPushSystem` / `ucTypedPushGame`
-(`CslibFrontier.Crypto.Protocols.UC.TypedPush.PullBridgeConcrete`,
-`CslibFrontier.Crypto.Protocols.UC.TypedPush.Concrete`).
+single-token push runtime `ucTypedPushSystem` / `ucTypedPushGame`, specializing
+`CslibFrontier/Crypto/Protocols/UC/Impossibility/MultiPartyPlain/TypedPush.lean`.
 
 ## Main results
 
@@ -54,8 +53,8 @@ minimal.
 
 namespace Cslib.Crypto.Protocols.UC.SyncNetImpossibility.TypedPush
 
-open Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.SyncNetImpossibility
-open Cslib.Crypto.Protocols.UC.TypedPush
+open Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.MultiPartyPlain
+open Cslib.Crypto.Protocols.UC.SyncNetImpossibility Cslib.Crypto.Protocols.UC.TypedPush
 open scoped NNReal ENNReal
 
 section Lift
@@ -72,10 +71,9 @@ public theorem eval_run_honestEnv_real_typedPush (P : PlainSyncNetProtocol n W S
     (hfuelR : ucPullBridgeFuel (sc κ).queryBound 1 ≤ fuelR) :
     (run (ucTypedPushSystem P.toProtocol (dummyAdversary n _ _) ∅
         (honestEnv Msg sc) κ) z fuelR).eval =
-      (P.acceptGame κ (sc κ)).map some := by
-  rw [eval_run_ucTypedPushSystem P.toProtocol (dummyAdversary n _ _) ∅ _ κ z
-      (isExtQueryBounded_honestEnv Msg sc κ z) (Machine.isExtQueryBounded_id _) hfuelR,
-    eval_exec_real_honestEnv]
+      (P.acceptGame κ (sc κ)).map some :=
+  MultiPartyPlain.TypedPush.eval_run_honestEnv_real_typedPush P
+    (fun κ => (sc κ).toPlain) κ z hfuelR
 
 omit [DecidableEq W] in
 /-- Exact real `C = empty` completion law for `forgeEnv` in `ucTypedPushSystem` at sufficient fuel
@@ -85,10 +83,9 @@ public theorem eval_run_forgeEnv_real_typedPush (P : PlainSyncNetProtocol n W S 
     (hfuelR : ucPullBridgeFuel (sc κ).queryBound 1 ≤ fuelR) :
     (run (ucTypedPushSystem P.toProtocol (dummyAdversary n _ _) ∅
         (forgeEnv P sc) κ) z fuelR).eval =
-      (P.acceptGame κ (sc κ)).map some := by
-  rw [eval_run_ucTypedPushSystem P.toProtocol (dummyAdversary n _ _) ∅ _ κ z
-      (isExtQueryBounded_forgeEnv P sc κ z) (Machine.isExtQueryBounded_id _) hfuelR,
-    eval_exec_real_forgeEnv]
+      (P.acceptGame κ (sc κ)).map some :=
+  MultiPartyPlain.TypedPush.eval_run_forgeEnv_real_typedPush P
+    (fun κ => (sc κ).toPlain) κ z hfuelR
 
 omit [DecidableEq W] in
 /-- Exact real `C = empty` completion law for `mitmEnv` in `ucTypedPushSystem` at sufficient fuel
@@ -100,47 +97,11 @@ public theorem eval_run_mitmEnv_real_typedPush (P : PlainSyncNetProtocol n W S M
     (run (ucTypedPushSystem P.toProtocol (dummyAdversary n _ _) ∅
         (mitmEnv P sender target scA scB) κ) z fuelR).eval =
       ((P.acceptGame κ (scA κ)).bind fun a =>
-        (P.acceptGame κ (scB κ)).bind fun b => PMF.pure (a && b)).map some := by
-  rw [eval_run_ucTypedPushSystem P.toProtocol (dummyAdversary n _ _) ∅ _ κ z
-      (isExtQueryBounded_mitmEnv P sender target scA scB κ z)
-      (Machine.isExtQueryBounded_id _) hfuelR,
-    eval_exec_real_mitmEnv P hne]
+        (P.acceptGame κ (scB κ)).bind fun b => PMF.pure (a && b)).map some :=
+  MultiPartyPlain.TypedPush.eval_run_mitmEnv_real_typedPush P hne
+    (fun κ => (scA κ).toPlain) (fun κ => (scB κ).toPlain) κ z hfuelR
 
 /-! ### 2. Concrete and asymptotic `ucTypedPushGame` refutations -/
-
-private theorem not_typedPush_indistinguishableWithin_of_pull {Resource : Type*}
-    (P : PlainSyncNetProtocol n W S Msg)
-    (Sim : ExecAdversary n (SyncNetIn W) (SyncNetOut n W)
-      (SyncNetBackQ n W) (SyncNetBackR W)
-      (RoutedNetQ n (SyncNetIn W) (PlainSyncNetNetQ n Msg))
-      (RoutedNetR (SyncNetOut n W) (Option Msg)))
-    {Within : ℕ → Resource → UCTest n (SyncNetIn W) (SyncNetOut n W)
-      (RoutedNetQ n (SyncNetIn W) (PlainSyncNetNetQ n Msg))
-      (RoutedNetR (SyncNetOut n W) (Option Msg)) → Prop}
-    {fuelR fuelI : ℕ → List Bool → ℕ} {ε : ℕ → Resource → ℝ≥0}
-    {κ : ℕ} {r : Resource} {Z : Environment n (SyncNetIn W) (SyncNetOut n W)
-      (RoutedNetQ n (SyncNetIn W) (PlainSyncNetNetQ n Msg))
-      (RoutedNetR (SyncNetOut n W) (Option Msg))}
-    {z : List Bool} {b : ℕ} {realProb : ℝ≥0}
-    (hExt : ProbOracleComp.IsQueryBounded (Z κ z) b)
-    (hfR : ucPullBridgeFuel b 1 ≤ fuelR κ z)
-    (hReal : Game.succProbability (exec P.toProtocol (dummyAdversary n _ _) ∅ Z κ z).eval =
-      realProb)
-    (hIdeal : (exec (fSyncNet n rounds W).toProtocol Sim ∅ Z κ z).eval = PMF.pure false)
-    (hW : Within κ r ⟨∅, Z, z⟩)
-    (hlt : ε κ r < realProb) :
-    ¬ Game.IndistinguishableWithin
-        (ucTypedPushGame P.toProtocol (dummyAdversary n _ _) fuelR)
-        (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI) Within ε := fun hInd => by
-  have hbd := hInd κ r _ hW
-  have hid : ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI ⟨∅, Z, z⟩ κ =
-      PMF.pure false :=
-    eval_exec_ucTypedPushSystem_eq_pure_false_of_pull_false (fSyncNet n rounds W).toProtocol Sim ∅
-      Z κ z hIdeal (fuelI κ z)
-  rw [ucTypedPushGame_eq_ucGame (test := ⟨∅, _, z⟩) P.toProtocol (dummyAdversary n _ _) fuelR
-      hExt (Machine.isExtQueryBounded_id _) hfR,
-    hid, Game.advantage_pure_false, ucGame, hReal] at hbd
-  exact not_lt_of_ge hbd hlt
 
 /-- Concrete `ucTypedPushGame` packet-impersonation refutation for arbitrary unbounded simulators
 `Sim` and arbitrary ideal fuel schedules `fuelI`. -/
@@ -163,10 +124,9 @@ public theorem not_plainSyncNet_pkt_typedPush_indistinguishableWithin_of_lt {Res
     ¬ Game.IndistinguishableWithin
         (ucTypedPushGame P.toProtocol (dummyAdversary n _ _) fuelR)
         (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI) Within ε :=
-  not_typedPush_indistinguishableWithin_of_pull P Sim
-    (isExtQueryBounded_forgeEnv P sc κ z) hfR
-    (congrArg Game.succProbability (eval_exec_real_forgeEnv P sc κ z))
-    (eval_exec_fSyncNet_forgeEnv_pkt_eq_pure_false P sc sender pkt Sim κ z hne hpred) hW hlt
+  MultiPartyPlain.TypedPush.not_forgeEnv_typedPush_indistinguishableWithin_of_lt
+    (fSyncNet n rounds W) P (fun κ => (sc κ).toPlain) Sim
+    (eval_exec_fSyncNet_forgeEnv_pkt_eq_pure_false P sc sender pkt Sim κ z hne hpred) hW hfR hlt
 
 /-- Concrete `ucTypedPushGame` PKI-impersonation refutation for arbitrary unbounded simulators
 `Sim` and arbitrary ideal fuel schedules `fuelI`. -/
@@ -189,10 +149,9 @@ public theorem not_plainSyncNet_pki_typedPush_indistinguishableWithin_of_lt {Res
     ¬ Game.IndistinguishableWithin
         (ucTypedPushGame P.toProtocol (dummyAdversary n _ _) fuelR)
         (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI) Within ε :=
-  not_typedPush_indistinguishableWithin_of_pull P Sim
-    (isExtQueryBounded_forgeEnv P sc κ z) hfR
-    (congrArg Game.succProbability (eval_exec_real_forgeEnv P sc κ z))
-    (eval_exec_fSyncNet_forgeEnv_pki_eq_pure_false P sc sender pk Sim κ z hne hpred) hW hlt
+  MultiPartyPlain.TypedPush.not_forgeEnv_typedPush_indistinguishableWithin_of_lt
+    (fSyncNet n rounds W) P (fun κ => (sc κ).toPlain) Sim
+    (eval_exec_fSyncNet_forgeEnv_pki_eq_pure_false P sc sender pk Sim κ z hne hpred) hW hfR hlt
 
 /-- Concrete `ucTypedPushGame` two-session MITM packet-substitution refutation for arbitrary
 unbounded simulators `Sim` and arbitrary ideal fuel schedules `fuelI`. -/
@@ -220,11 +179,10 @@ public theorem not_plainSyncNet_subst_typedPush_indistinguishableWithin_of_lt {R
     ¬ Game.IndistinguishableWithin
         (ucTypedPushGame P.toProtocol (dummyAdversary n _ _) fuelR)
         (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI) Within ε :=
-  not_typedPush_indistinguishableWithin_of_pull P Sim
-    (isExtQueryBounded_mitmEnv P sender target scA scB κ z) hfR
-    (succProbability_exec_real_mitmEnv P hne scA scB κ z)
+  MultiPartyPlain.TypedPush.not_mitmEnv_typedPush_indistinguishableWithin_of_lt
+    (fSyncNet n rounds W) P hne (fun κ => (scA κ).toPlain) (fun κ => (scB κ).toPlain) Sim
     (eval_exec_fSyncNet_mitmEnv_subst_eq_pure_false P sender target scA scB pkt1 Sim κ z
-      htB hpredB hnoA hnoB) hW hlt
+      htB hpredB hnoA hnoB) hW hfR hlt
 
 /-- Concrete `ucTypedPushGame` two-session MITM PKI-equivocation refutation for arbitrary unbounded
 simulators `Sim` and arbitrary ideal fuel schedules `fuelI`. -/
@@ -251,11 +209,10 @@ public theorem not_plainSyncNet_pki_equiv_typedPush_indistinguishableWithin_of_l
     ¬ Game.IndistinguishableWithin
         (ucTypedPushGame P.toProtocol (dummyAdversary n _ _) fuelR)
         (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI) Within ε :=
-  not_typedPush_indistinguishableWithin_of_pull P Sim
-    (isExtQueryBounded_mitmEnv P sender target scA scB κ z) hfR
-    (succProbability_exec_real_mitmEnv P hne scA scB κ z)
+  MultiPartyPlain.TypedPush.not_mitmEnv_typedPush_indistinguishableWithin_of_lt
+    (fSyncNet n rounds W) P hne (fun κ => (scA κ).toPlain) (fun κ => (scB κ).toPlain) Sim
     (eval_exec_fSyncNet_mitmEnv_pki_eq_pure_false P sender target scA scB pk0 pk1 Sim κ z
-      hne hpk htB hpredB hkeyA) hW hlt
+      hne hpk htB hpredB hkeyA) hW hfR hlt
 
 /-- Asymptotic per-`(C, Z)` statistical impossibility against `fSyncNet n rounds W` in
 `ucTypedPushGame` via single-session packet impersonation (`forgeEnv`). -/
@@ -285,27 +242,15 @@ public theorem not_plainSyncNet_pkt_typedPush_negligible
         ∃ ν : ℕ → ℝ≥0, Negligible ν ∧
           ∀ κ z, Game.advantage
             (ucTypedPushGame P.toProtocol (dummyAdversary n _ _) fuelR ⟨C, Z, z⟩ κ)
-            (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI ⟨C, Z, z⟩ κ) ≤ ν κ := by
-  intro hall
-  obtain ⟨ν, hν, hbd⟩ := hall ∅ (forgeEnv P sc) (Polynomial.C n * pInit + pB * (pStep + 1))
-    (fun κ z => (isQueryBounded_forgeEnv P sc κ z
-      (hInit κ) (hIn κ) (hS κ) (hR κ)).mono <| by
-        simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_one]
-        exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (hpB κ)) _)
-  have hsmall : ∀ᶠ κ in Filter.atTop, ν κ < c := by
-    simpa only [pow_zero, one_mul] using (hν 0).eventually_lt_const hc
-  obtain ⟨κ, ⟨h1, hfuel⟩, h2⟩ := ((hacc.and hfR).and hsmall).exists
-  have hle := hbd κ []
-  have hid : ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI
-      ⟨∅, forgeEnv P sc, []⟩ κ = PMF.pure false :=
-    eval_exec_ucTypedPushSystem_eq_pure_false_of_pull_false (fSyncNet n rounds W).toProtocol Sim ∅
-      (forgeEnv P sc) κ []
-      (eval_exec_fSyncNet_forgeEnv_pkt_eq_pure_false P sc sender pkt Sim κ [] (hne κ) (hpred κ))
-      (fuelI κ [])
-  rw [ucTypedPushGame_eq_ucGame (test := ⟨∅, _, []⟩) P.toProtocol (dummyAdversary n _ _) fuelR
-      (isExtQueryBounded_forgeEnv P sc κ []) (Machine.isExtQueryBounded_id _) hfuel,
-    hid, Game.advantage_pure_false, ucGame, eval_exec_real_forgeEnv] at hle
-  exact not_lt_of_ge (h1.trans hle) h2
+            (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI ⟨C, Z, z⟩ κ) ≤ ν κ :=
+  MultiPartyPlain.TypedPush.not_forgeEnv_typedPush_negligible
+    (fSyncNet n rounds W) P (fun κ => (sc κ).toPlain) pInit pStep pB
+    (Filter.Eventually.of_forall fun κ i _ => hInit κ i)
+    (Filter.Eventually.of_forall fun κ => SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (Filter.Eventually.of_forall hpB) fuelR fuelI hfR
+    (fun h => not_negligible_const hc.ne' (negligible_of_eventually_le h hacc)) Sim
+    (Filter.Eventually.of_forall fun κ =>
+      eval_exec_fSyncNet_forgeEnv_pkt_eq_pure_false P sc sender pkt Sim κ [] (hne κ) (hpred κ))
 
 /-- Asymptotic per-`(C, Z)` statistical impossibility against `fSyncNet n rounds W` in
 `ucTypedPushGame` via two-session MITM packet substitution (`mitmEnv`). -/
@@ -341,30 +286,19 @@ public theorem not_plainSyncNet_subst_typedPush_negligible
         ∃ ν : ℕ → ℝ≥0, Negligible ν ∧
           ∀ κ z, Game.advantage
             (ucTypedPushGame P.toProtocol (dummyAdversary n _ _) fuelR ⟨C, Z, z⟩ κ)
-            (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI ⟨C, Z, z⟩ κ) ≤ ν κ := by
-  intro hall
-  obtain ⟨ν, hν, hbd⟩ := hall ∅ (mitmEnv P sender target scA scB)
-    (2 * (Polynomial.C n * pInit) + pB * (pStep + 1))
-    (fun κ z => (isQueryBounded_mitmEnv P sender target scA scB κ z
-      (hInit κ) (hIn κ) (hS κ) (hR κ)).mono <| by
-        simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_ofNat,
-          Polynomial.eval_C, Polynomial.eval_one]
-        exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (hpB κ)) _)
-  have hsmall : ∀ᶠ κ in Filter.atTop, ν κ < c := by
-    simpa only [pow_zero, one_mul] using (hν 0).eventually_lt_const hc
-  obtain ⟨κ, ⟨h1, hfuel⟩, h2⟩ := ((hacc.and hfR).and hsmall).exists
-  have hle := hbd κ []
-  have hid : ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI
-      ⟨∅, mitmEnv P sender target scA scB, []⟩ κ = PMF.pure false :=
-    eval_exec_ucTypedPushSystem_eq_pure_false_of_pull_false (fSyncNet n rounds W).toProtocol Sim ∅
-      (mitmEnv P sender target scA scB) κ []
-      (eval_exec_fSyncNet_mitmEnv_subst_eq_pure_false P sender target scA scB pkt1 Sim κ []
-        (htB κ) (hpredB κ) (hnoA κ) (hnoB κ)) (fuelI κ [])
-  rw [ucTypedPushGame_eq_ucGame (test := ⟨∅, _, []⟩) P.toProtocol (dummyAdversary n _ _) fuelR
-      (isExtQueryBounded_mitmEnv P sender target scA scB κ []) (Machine.isExtQueryBounded_id _)
-      hfuel,
-    hid, Game.advantage_pure_false, ucGame, succProbability_exec_real_mitmEnv P hne] at hle
-  exact not_lt_of_ge (h1.trans hle) h2
+            (ucTypedPushGame (fSyncNet n rounds W).toProtocol Sim fuelI ⟨C, Z, z⟩ κ) ≤ ν κ :=
+  MultiPartyPlain.TypedPush.not_mitmEnv_typedPush_negligible
+    (fSyncNet n rounds W) P hne (fun κ => (scA κ).toPlain) (fun κ => (scB κ).toPlain)
+    pInit pStep pB
+    (Filter.Eventually.of_forall fun κ i _ => hInit κ i)
+    (Filter.Eventually.of_forall fun κ i _ => hInit κ i)
+    (Filter.Eventually.of_forall fun κ => SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (Filter.Eventually.of_forall fun κ => SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (Filter.Eventually.of_forall hpB) fuelR fuelI hfR
+    (fun h => not_negligible_const hc.ne' (negligible_of_eventually_le h hacc)) Sim
+    (Filter.Eventually.of_forall fun κ =>
+      eval_exec_fSyncNet_mitmEnv_subst_eq_pure_false P sender target scA scB pkt1 Sim κ []
+        (htB κ) (hpredB κ) (hnoA κ) (hnoB κ))
 
 end Lift
 
@@ -394,16 +328,19 @@ private def pktSc : SyncNetScenario 2 Bool :=
 
 private theorem boolPktProtocol_acceptGame :
     boolPktProtocol.acceptGame 0 pktSc = PMF.pure true := by
-  simp only [PlainSyncNetProtocol.acceptGame, pktSc, runDirectSched, runDirectInputs, pure_bind]
-  rw [initMap_pure_eq _ 0 false (fun _ => rfl)]
+  simp only [PlainSyncNetProtocol.acceptGame, PlainNetProtocol.acceptGame, SyncNetScenario.toPlain,
+    pktSc, MultiPartyPlain.runDirectSched, directSchedStep, directDeliverStep,
+    MultiPartyPlain.runDirectInputs, pure_bind]
+  rw [MultiPartyPlain.initMap_pure_eq _ 0 false (fun _ => rfl)]
   simp [boolPktProtocol, hasDeliveredPkt, List.mem_finRange]
 
 private theorem halfBoolPktProtocol_acceptProb :
     halfBoolPktProtocol.acceptProb 0 pktSc = (1 / 2 : ℝ≥0) := by
-  rw [PlainSyncNetProtocol.acceptProb, PlainSyncNetProtocol.acceptGame]
+  rw [PlainSyncNetProtocol.acceptProb, PlainNetProtocol.acceptProb, PlainNetProtocol.acceptGame]
   refine (congrArg Game.succProbability (?_ : _ = (ProbComp.uniform Bool).eval)).trans ?_
-  · simp only [pktSc, runDirectSched, runDirectInputs, pure_bind]
-    rw [initMap_pure_eq _ 0 false (fun _ => rfl)]
+  · simp only [SyncNetScenario.toPlain, pktSc, MultiPartyPlain.runDirectSched, directSchedStep,
+      directDeliverStep, MultiPartyPlain.runDirectInputs, pure_bind]
+    rw [MultiPartyPlain.initMap_pure_eq _ 0 false (fun _ => rfl)]
     simp only [halfBoolPktProtocol, boolPktProtocol, List.mem_finRange, ↓reduceIte,
       Finset.mem_singleton, decide_true, Function.update_self,
       Function.update_of_ne (by decide : (1 : Fin 2) ≠ 0),
@@ -438,18 +375,11 @@ private example :
           (ucTypedPushGame halfBoolPktProtocol.toProtocol (dummyAdversary 2 _ _) (fun _ _ => 17))
           (ucTypedPushGame (fSyncNet 2 1 Bool).toProtocol Sim fuelI)
           (fun _ (_ : Unit) _ => True) (fun _ _ => (1 / 4 : ℝ≥0)) :=
-  ⟨by
-      rw [halfBoolPktProtocol_acceptProb]
-      norm_num,
-   by
-      rw [halfBoolPktProtocol_acceptProb]
-      norm_num,
+  ⟨by norm_num [halfBoolPktProtocol_acceptProb],
+   by norm_num [halfBoolPktProtocol_acceptProb],
    fun Sim fuelI =>
      not_plainSyncNet_pkt_typedPush_indistinguishableWithin_of_lt halfBoolPktProtocol
        (fun _ => pktSc) 0 true Sim (κ := 0) (r := ()) (z := []) (by decide) rfl trivial
-       (by decide)
-       (by
-         rw [halfBoolPktProtocol_acceptProb]
-         norm_num)⟩
+       (by decide) (by norm_num [halfBoolPktProtocol_acceptProb])⟩
 
 end Cslib.Crypto.Protocols.UC.SyncNetImpossibility.TypedPush

@@ -10,8 +10,9 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.DummyAdversary
 public import CslibFrontier.Crypto.Protocols.UC.Impossibility.SyncNet.Defs
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Crypto.Protocols.UC.Impossibility.MultiPartyPlain
 import CslibFrontier.Crypto.Protocols.UC.Impossibility.SyncNet.Ideal
-import CslibFrontier.Crypto.Protocols.UC.Impossibility.SyncNet.Real
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 
 /-!
@@ -20,7 +21,8 @@ import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 This module proves original concrete quantitative MITM trade-offs and statistical call-bounded UC
 impossibility theorems at `C = empty` (all `n` parties honest) for any plain-model
 unauthenticated-network protocol `PlainSyncNetProtocol` (`Defs.lean`) targeting `fSyncNet n rounds
-W` (`CslibFrontier/Crypto/Protocols/UC/Functionality/SyncNet.lean`).
+W` (`CslibFrontier/Crypto/Protocols/UC/Functionality/SyncNet.lean`), built on the polymorphic
+plain-model engine (`CslibFrontier/Crypto/Protocols/UC/Impossibility/MultiPartyPlain.lean`).
 
 ## Attacks and quantitative trade-offs
 
@@ -87,7 +89,8 @@ handshake protocol cannot achieve any of these guarantees.
 
 namespace Cslib.Crypto.Protocols.UC.SyncNetImpossibility
 
-open Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Probability
+open Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.MultiPartyPlain
+open Cslib.Probability
 open scoped NNReal ENNReal
 
 /-! ### Quantitative advantage identities and UC impossibility -/
@@ -103,10 +106,10 @@ public theorem advantage_forgeEnv_pkt_eq_acceptProb {n rounds : ℕ} {W S Msg : 
     (κ : ℕ) (z : List Bool) (hne : sender ≠ (sc κ).target)
     (hpred : (sc κ).pred = hasDeliveredPkt pkt) :
     advantage P.toProtocol (fSyncNet n rounds W).toProtocol (dummyAdversary n _ _) Sim ∅
-        (forgeEnv P sc) κ z = P.acceptProb κ (sc κ) := by
-  rw [advantage, eval_exec_real_forgeEnv,
-    eval_exec_fSyncNet_forgeEnv_pkt_eq_pure_false P sc sender pkt Sim κ z hne hpred,
-    Game.advantage_pure_false, PlainSyncNetProtocol.acceptProb]
+        (forgeEnv P sc) κ z = P.acceptProb κ (sc κ) :=
+  advantage_forgeEnv_eq_acceptProb_of_ideal_false (fSyncNet n rounds W) P
+    (fun κ => (sc κ).toPlain) Sim κ z
+    (eval_exec_fSyncNet_forgeEnv_pkt_eq_pure_false P sc sender pkt Sim κ z hne hpred)
 
 /-- Exact single-session PKI-impersonation advantage at `C = empty` equals `P.acceptProb`. -/
 public theorem advantage_forgeEnv_pki_eq_acceptProb {n rounds : ℕ} {W S Msg : Type}
@@ -119,10 +122,10 @@ public theorem advantage_forgeEnv_pki_eq_acceptProb {n rounds : ℕ} {W S Msg : 
     (κ : ℕ) (z : List Bool) (hne : sender ≠ (sc κ).target)
     (hpred : (sc κ).pred = hasRegisteredKey sender pk) :
     advantage P.toProtocol (fSyncNet n rounds W).toProtocol (dummyAdversary n _ _) Sim ∅
-        (forgeEnv P sc) κ z = P.acceptProb κ (sc κ) := by
-  rw [advantage, eval_exec_real_forgeEnv,
-    eval_exec_fSyncNet_forgeEnv_pki_eq_pure_false P sc sender pk Sim κ z hne hpred,
-    Game.advantage_pure_false, PlainSyncNetProtocol.acceptProb]
+        (forgeEnv P sc) κ z = P.acceptProb κ (sc κ) :=
+  advantage_forgeEnv_eq_acceptProb_of_ideal_false (fSyncNet n rounds W) P
+    (fun κ => (sc κ).toPlain) Sim κ z
+    (eval_exec_fSyncNet_forgeEnv_pki_eq_pure_false P sc sender pk Sim κ z hne hpred)
 
 /-- Exact two-session MITM packet-substitution advantage at `C = empty` equals
 `P.acceptProb (scA k) * P.acceptProb (scB k)`. -/
@@ -141,11 +144,11 @@ public theorem advantage_mitmEnv_subst_eq_mul {n rounds : ℕ} {W S Msg : Type}
       match q.2 with | .sendRound _ pkts => pkt1 ∉ pkts | _ => True) :
     advantage P.toProtocol (fSyncNet n rounds W).toProtocol (dummyAdversary n _ _) Sim ∅
         (mitmEnv P sender target scA scB) κ z =
-      P.acceptProb κ (scA κ) * P.acceptProb κ (scB κ) := by
-  rw [advantage,
-    eval_exec_fSyncNet_mitmEnv_subst_eq_pure_false P sender target scA scB pkt1 Sim κ z
-      htB hpredB hnoA hnoB,
-    Game.advantage_pure_false, succProbability_exec_real_mitmEnv P hne]
+      P.acceptProb κ (scA κ) * P.acceptProb κ (scB κ) :=
+  advantage_mitmEnv_eq_mul_of_ideal_false (fSyncNet n rounds W) P hne
+    (fun κ => (scA κ).toPlain) (fun κ => (scB κ).toPlain) Sim κ z
+    (eval_exec_fSyncNet_mitmEnv_subst_eq_pure_false P sender target scA scB pkt1 Sim κ z
+      htB hpredB hnoA hnoB)
 
 /-- Exact two-session MITM PKI-equivocation advantage at `C = empty` equals
 `P.acceptProb (scA k) * P.acceptProb (scB k)`. -/
@@ -162,11 +165,11 @@ public theorem advantage_mitmEnv_pki_eq_mul {n rounds : ℕ} {W S Msg : Type}
       match q.2 with | .registerKey pk => pk = pk0 | _ => True) :
     advantage P.toProtocol (fSyncNet n rounds W).toProtocol (dummyAdversary n _ _) Sim ∅
         (mitmEnv P sender target scA scB) κ z =
-      P.acceptProb κ (scA κ) * P.acceptProb κ (scB κ) := by
-  rw [advantage,
-    eval_exec_fSyncNet_mitmEnv_pki_eq_pure_false P sender target scA scB pk0 pk1 Sim κ z
-      hne hpk htB hpredB hkeyA,
-    Game.advantage_pure_false, succProbability_exec_real_mitmEnv P hne]
+      P.acceptProb κ (scA κ) * P.acceptProb κ (scB κ) :=
+  advantage_mitmEnv_eq_mul_of_ideal_false (fSyncNet n rounds W) P hne
+    (fun κ => (scA κ).toPlain) (fun κ => (scB κ).toPlain) Sim κ z
+    (eval_exec_fSyncNet_mitmEnv_pki_eq_pure_false P sender target scA scB pk0 pk1 Sim κ z
+      hne hpk htB hpredB hkeyA)
 
 /-- Concrete statistical impossibility against `dummyAdversary` via packet impersonation. -/
 public theorem not_emulatesDummyWithin_fSyncNet_pkt {n rounds : ℕ} {W S Msg : Type}
@@ -180,15 +183,16 @@ public theorem not_emulatesDummyWithin_fSyncNet_pkt {n rounds : ℕ} {W S Msg : 
     (hpB : ∀ κ', (sc κ').queryBound ≤ pB.eval κ')
     (hne : sender ≠ (sc κ).target) (hpred : (sc κ).pred = hasDeliveredPkt pkt)
     (hgap : err (Polynomial.C n * pInit + pB * (pStep + 1)) κ < P.acceptProb κ (sc κ)) :
-    ¬ EmulatesDummyWithin P.toProtocol (fSyncNet n rounds W).toProtocol pD err := by
-  rintro ⟨Sim, _, hadv⟩
-  have hle := hadv ∅ (forgeEnv P sc) (Polynomial.C n * pInit + pB * (pStep + 1))
-    (fun κ' z' => (isQueryBounded_forgeEnv P sc κ' z'
-      (hInit κ') (hIn κ') (hS κ') (hR κ')).mono <| by
-        simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_one]
-        exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (hpB κ')) _) κ []
-  rw [advantage_forgeEnv_pkt_eq_acceptProb P sc sender pkt Sim κ [] hne hpred] at hle
-  exact not_lt_of_ge hle hgap
+    ¬ EmulatesDummyWithin P.toProtocol (fSyncNet n rounds W).toProtocol pD err :=
+  not_emulatesDummyWithin_forgeEnv (fSyncNet n rounds W) P (sc κ).toPlain pD
+    (Polynomial.C n * pInit + pB * (pStep + 1)) err κ
+    (fun i _ => hInit κ i) (SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (by
+      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_one]
+      exact Nat.add_le_add (Nat.mul_le_mul_right _ (Nat.sub_le n 1))
+        (Nat.mul_le_mul_right _ (hpB κ)))
+    (fun Sim => eval_exec_fSyncNet_forgeEnv_pkt_eq_pure_false P (fun _ => sc κ) sender pkt Sim
+      κ [] hne hpred) hgap
 
 /-- Concrete statistical UC impossibility (`RealizesWithin`) via packet impersonation. -/
 public theorem not_realizesWithin_fSyncNet_pkt {n rounds : ℕ} {W S Msg : Type}
@@ -218,19 +222,14 @@ public theorem not_realizes_fSyncNet_pkt {n rounds : ℕ} {W S Msg : Type}
     (hpB : ∀ κ, (sc κ).queryBound ≤ pB.eval κ)
     (hne : ∀ κ, sender ≠ (sc κ).target) (hpred : ∀ κ, (sc κ).pred = hasDeliveredPkt pkt)
     {c : ℝ≥0} (hc : 0 < c) (hacc : ∀ᶠ κ in Filter.atTop, c ≤ P.acceptProb κ (sc κ)) :
-    ¬ Realizes P.toProtocol (fSyncNet n rounds W) := by
-  intro hreal
-  obtain ⟨Sim, _, _, hsim⟩ := (emulates_iff_emulatesDummy _ _).mp hreal
-  obtain ⟨ν, hν, hadv⟩ := hsim (Polynomial.C n * pInit + pB * (pStep + 1))
-  have hsmall : ∀ᶠ κ in Filter.atTop, ν κ < c := by
-    simpa only [pow_zero, one_mul] using (hν 0).eventually_lt_const hc
-  obtain ⟨κ, h1, h2⟩ := (hacc.and hsmall).exists
-  have hle := hadv ∅ (forgeEnv P sc) (fun κ' z' =>
-    (isQueryBounded_forgeEnv P sc κ' z' (hInit κ') (hIn κ') (hS κ') (hR κ')).mono <| by
-      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_one]
-      exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (hpB κ')) _) κ []
-  rw [advantage_forgeEnv_pkt_eq_acceptProb P sc sender pkt Sim κ [] (hne κ) (hpred κ)] at hle
-  exact not_lt_of_ge (h1.trans hle) h2
+    ¬ Realizes P.toProtocol (fSyncNet n rounds W) :=
+  not_realizes_forgeEnv (fSyncNet n rounds W) P (fun κ => (sc κ).toPlain) pInit pStep pB
+    (Filter.Eventually.of_forall fun κ i _ => hInit κ i)
+    (Filter.Eventually.of_forall fun κ => SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (Filter.Eventually.of_forall hpB)
+    (fun Sim => Filter.Eventually.of_forall fun κ =>
+      eval_exec_fSyncNet_forgeEnv_pkt_eq_pure_false P sc sender pkt Sim κ [] (hne κ) (hpred κ))
+    (fun h => not_negligible_const hc.ne' (negligible_of_eventually_le h hacc))
 
 /-- Concrete statistical impossibility against `dummyAdversary` via PKI impersonation. -/
 public theorem not_emulatesDummyWithin_fSyncNet_pki {n rounds : ℕ} {W S Msg : Type}
@@ -244,15 +243,16 @@ public theorem not_emulatesDummyWithin_fSyncNet_pki {n rounds : ℕ} {W S Msg : 
     (hpB : ∀ κ', (sc κ').queryBound ≤ pB.eval κ')
     (hne : sender ≠ (sc κ).target) (hpred : (sc κ).pred = hasRegisteredKey sender pk)
     (hgap : err (Polynomial.C n * pInit + pB * (pStep + 1)) κ < P.acceptProb κ (sc κ)) :
-    ¬ EmulatesDummyWithin P.toProtocol (fSyncNet n rounds W).toProtocol pD err := by
-  rintro ⟨Sim, _, hadv⟩
-  have hle := hadv ∅ (forgeEnv P sc) (Polynomial.C n * pInit + pB * (pStep + 1))
-    (fun κ' z' => (isQueryBounded_forgeEnv P sc κ' z'
-      (hInit κ') (hIn κ') (hS κ') (hR κ')).mono <| by
-        simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_one]
-        exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (hpB κ')) _) κ []
-  rw [advantage_forgeEnv_pki_eq_acceptProb P sc sender pk Sim κ [] hne hpred] at hle
-  exact not_lt_of_ge hle hgap
+    ¬ EmulatesDummyWithin P.toProtocol (fSyncNet n rounds W).toProtocol pD err :=
+  not_emulatesDummyWithin_forgeEnv (fSyncNet n rounds W) P (sc κ).toPlain pD
+    (Polynomial.C n * pInit + pB * (pStep + 1)) err κ
+    (fun i _ => hInit κ i) (SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (by
+      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_one]
+      exact Nat.add_le_add (Nat.mul_le_mul_right _ (Nat.sub_le n 1))
+        (Nat.mul_le_mul_right _ (hpB κ)))
+    (fun Sim => eval_exec_fSyncNet_forgeEnv_pki_eq_pure_false P (fun _ => sc κ) sender pk Sim
+      κ [] hne hpred) hgap
 
 /-- Asymptotic statistical UC impossibility (`Realizes`) via PKI impersonation. -/
 public theorem not_realizes_fSyncNet_pki {n rounds : ℕ} {W S Msg : Type}
@@ -265,19 +265,14 @@ public theorem not_realizes_fSyncNet_pki {n rounds : ℕ} {W S Msg : Type}
     (hpB : ∀ κ, (sc κ).queryBound ≤ pB.eval κ)
     (hne : ∀ κ, sender ≠ (sc κ).target) (hpred : ∀ κ, (sc κ).pred = hasRegisteredKey sender pk)
     {c : ℝ≥0} (hc : 0 < c) (hacc : ∀ᶠ κ in Filter.atTop, c ≤ P.acceptProb κ (sc κ)) :
-    ¬ Realizes P.toProtocol (fSyncNet n rounds W) := by
-  intro hreal
-  obtain ⟨Sim, _, _, hsim⟩ := (emulates_iff_emulatesDummy _ _).mp hreal
-  obtain ⟨ν, hν, hadv⟩ := hsim (Polynomial.C n * pInit + pB * (pStep + 1))
-  have hsmall : ∀ᶠ κ in Filter.atTop, ν κ < c := by
-    simpa only [pow_zero, one_mul] using (hν 0).eventually_lt_const hc
-  obtain ⟨κ, h1, h2⟩ := (hacc.and hsmall).exists
-  have hle := hadv ∅ (forgeEnv P sc) (fun κ' z' =>
-    (isQueryBounded_forgeEnv P sc κ' z' (hInit κ') (hIn κ') (hS κ') (hR κ')).mono <| by
-      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_one]
-      exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (hpB κ')) _) κ []
-  rw [advantage_forgeEnv_pki_eq_acceptProb P sc sender pk Sim κ [] (hne κ) (hpred κ)] at hle
-  exact not_lt_of_ge (h1.trans hle) h2
+    ¬ Realizes P.toProtocol (fSyncNet n rounds W) :=
+  not_realizes_forgeEnv (fSyncNet n rounds W) P (fun κ => (sc κ).toPlain) pInit pStep pB
+    (Filter.Eventually.of_forall fun κ i _ => hInit κ i)
+    (Filter.Eventually.of_forall fun κ => SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (Filter.Eventually.of_forall hpB)
+    (fun Sim => Filter.Eventually.of_forall fun κ =>
+      eval_exec_fSyncNet_forgeEnv_pki_eq_pure_false P sc sender pk Sim κ [] (hne κ) (hpred κ))
+    (fun h => not_negligible_const hc.ne' (negligible_of_eventually_le h hacc))
 
 /-- Concrete statistical impossibility against `dummyAdversary` via two-session MITM packet
 substitution: rules out error `< P.acceptProb (scA k) * P.acceptProb (scB k)`. -/
@@ -297,18 +292,19 @@ public theorem not_emulatesDummyWithin_fSyncNet_subst {n rounds : ℕ} {W S Msg 
       match q.2 with | .sendRound _ pkts => pkt1 ∉ pkts | _ => True)
     (hgap : err (2 * (Polynomial.C n * pInit) + pB * (pStep + 1)) κ <
       P.acceptProb κ (scA κ) * P.acceptProb κ (scB κ)) :
-    ¬ EmulatesDummyWithin P.toProtocol (fSyncNet n rounds W).toProtocol pD err := by
-  rintro ⟨Sim, _, hadv⟩
-  have hle := hadv ∅ (mitmEnv P sender target scA scB)
-    (2 * (Polynomial.C n * pInit) + pB * (pStep + 1))
-    (fun κ' z' => (isQueryBounded_mitmEnv P sender target scA scB κ' z'
-      (hInit κ') (hIn κ') (hS κ') (hR κ')).mono <| by
-        simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_ofNat,
-          Polynomial.eval_C, Polynomial.eval_one]
-        exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (hpB κ')) _) κ []
-  rw [advantage_mitmEnv_subst_eq_mul P sender target scA scB pkt1 Sim κ []
-    hne htB hpredB hnoA hnoB] at hle
-  exact not_lt_of_ge hle hgap
+    ¬ EmulatesDummyWithin P.toProtocol (fSyncNet n rounds W).toProtocol pD err :=
+  not_emulatesDummyWithin_mitmEnv (fSyncNet n rounds W) P hne (scA κ).toPlain (scB κ).toPlain pD
+    (2 * (Polynomial.C n * pInit) + pB * (pStep + 1)) err κ
+    (fun i _ => hInit κ i) (fun i _ => hInit κ i)
+    (SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (by
+      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_ofNat,
+        Polynomial.eval_C, Polynomial.eval_one]
+      exact Nat.add_le_add (Nat.mul_le_mul_left 2 (Nat.mul_le_mul_right _ (Nat.sub_le n 1)))
+        (Nat.mul_le_mul_right _ (hpB κ)))
+    (fun Sim => eval_exec_fSyncNet_mitmEnv_subst_eq_pure_false P sender target
+      (fun _ => scA κ) (fun _ => scB κ) pkt1 Sim κ [] htB hpredB hnoA hnoB) hgap
 
 /-- Concrete statistical impossibility against `dummyAdversary` via two-session MITM PKI
 equivocation: rules out error `< P.acceptProb (scA k) * P.acceptProb (scB k)`. -/
@@ -326,18 +322,19 @@ public theorem not_emulatesDummyWithin_fSyncNet_pki_equiv {n rounds : ℕ} {W S 
       match q.2 with | .registerKey pk => pk = pk0 | _ => True)
     (hgap : err (2 * (Polynomial.C n * pInit) + pB * (pStep + 1)) κ <
       P.acceptProb κ (scA κ) * P.acceptProb κ (scB κ)) :
-    ¬ EmulatesDummyWithin P.toProtocol (fSyncNet n rounds W).toProtocol pD err := by
-  rintro ⟨Sim, _, hadv⟩
-  have hle := hadv ∅ (mitmEnv P sender target scA scB)
-    (2 * (Polynomial.C n * pInit) + pB * (pStep + 1))
-    (fun κ' z' => (isQueryBounded_mitmEnv P sender target scA scB κ' z'
-      (hInit κ') (hIn κ') (hS κ') (hR κ')).mono <| by
-        simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_ofNat,
-          Polynomial.eval_C, Polynomial.eval_one]
-        exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (hpB κ')) _) κ []
-  rw [advantage_mitmEnv_pki_eq_mul P sender target scA scB pk0 pk1 Sim κ []
-    hne hpk htB hpredB hkeyA] at hle
-  exact not_lt_of_ge hle hgap
+    ¬ EmulatesDummyWithin P.toProtocol (fSyncNet n rounds W).toProtocol pD err :=
+  not_emulatesDummyWithin_mitmEnv (fSyncNet n rounds W) P hne (scA κ).toPlain (scB κ).toPlain pD
+    (2 * (Polynomial.C n * pInit) + pB * (pStep + 1)) err κ
+    (fun i _ => hInit κ i) (fun i _ => hInit κ i)
+    (SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (SessionStepBounded.of_forall (hIn κ) (hS κ) (hR κ))
+    (by
+      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_ofNat,
+        Polynomial.eval_C, Polynomial.eval_one]
+      exact Nat.add_le_add (Nat.mul_le_mul_left 2 (Nat.mul_le_mul_right _ (Nat.sub_le n 1)))
+        (Nat.mul_le_mul_right _ (hpB κ)))
+    (fun Sim => eval_exec_fSyncNet_mitmEnv_pki_eq_pure_false P sender target
+      (fun _ => scA κ) (fun _ => scB κ) pk0 pk1 Sim κ [] hne hpk htB hpredB hkeyA) hgap
 
 /-! ### Concrete witness protocols and closed non-vacuous examples -/
 
@@ -386,8 +383,10 @@ private theorem plainForwardSyncNetProtocol_pkt_acceptGame {n : ℕ} {W : Type} 
         { preSched := [], inputs := [(sender, .sendRound 0 {pkt})],
           postSched := [(sender, target)], target := target, pred := hasDeliveredPkt pkt } =
       PMF.pure true := by
-  simp only [PlainSyncNetProtocol.acceptGame, runDirectSched, runDirectInputs, pure_bind]
-  rw [initMap_pure_eq _ κ {} (fun _ => rfl)]
+  simp only [PlainSyncNetProtocol.acceptGame, PlainNetProtocol.acceptGame, SyncNetScenario.toPlain,
+    MultiPartyPlain.runDirectSched, directSchedStep, directDeliverStep,
+    MultiPartyPlain.runDirectInputs, pure_bind]
+  rw [MultiPartyPlain.initMap_pure_eq _ κ {} (fun _ => rfl)]
   simp [plainForwardSyncNetProtocol, hasDeliveredPkt, List.mem_finRange,
     Function.update_of_ne (Ne.symm hne)]
 
@@ -396,7 +395,9 @@ private theorem plainForwardSyncNetProtocol_pkt_acceptProb {n : ℕ} {W : Type} 
     (plainForwardSyncNetProtocol n W).acceptProb κ
         { preSched := [], inputs := [(sender, .sendRound 0 {pkt})],
           postSched := [(sender, target)], target := target, pred := hasDeliveredPkt pkt } = 1 := by
-  rw [PlainSyncNetProtocol.acceptProb, plainForwardSyncNetProtocol_pkt_acceptGame hne]
+  rw [PlainSyncNetProtocol.acceptProb, PlainNetProtocol.acceptProb,
+    show PlainNetProtocol.acceptGame (plainForwardSyncNetProtocol n W) κ _ = PMF.pure true from
+      plainForwardSyncNetProtocol_pkt_acceptGame hne κ pkt]
   exact Game.succProbability_pure_true
 
 private theorem plainForwardSyncNetProtocol_pki_acceptProb {n : ℕ} {W : Type} [DecidableEq W]
@@ -405,9 +406,10 @@ private theorem plainForwardSyncNetProtocol_pki_acceptProb {n : ℕ} {W : Type} 
         { preSched := [], inputs := [(sender, .registerKey pk)],
           postSched := [(sender, target)], target := target,
           pred := hasRegisteredKey sender pk } = 1 := by
-  rw [PlainSyncNetProtocol.acceptProb, PlainSyncNetProtocol.acceptGame]
-  simp only [runDirectSched, runDirectInputs, pure_bind]
-  rw [initMap_pure_eq _ κ {} (fun _ => rfl)]
+  rw [PlainSyncNetProtocol.acceptProb, PlainNetProtocol.acceptProb, PlainNetProtocol.acceptGame]
+  simp only [SyncNetScenario.toPlain, MultiPartyPlain.runDirectSched, directSchedStep,
+    directDeliverStep, MultiPartyPlain.runDirectInputs, pure_bind]
+  rw [MultiPartyPlain.initMap_pure_eq _ κ {} (fun _ => rfl)]
   simp [plainForwardSyncNetProtocol, hasRegisteredKey, List.mem_finRange,
     Function.update_of_ne (Ne.symm hne), Game.succProbability_pure_true]
 
@@ -417,10 +419,11 @@ private theorem halfSyncNetProtocol_pkt_acceptProb {n : ℕ} {W : Type} [Decidab
         { preSched := [], inputs := [(sender, .sendRound 0 {pkt})],
           postSched := [(sender, target)], target := target, pred := hasDeliveredPkt pkt } =
       (1 / 2 : ℝ≥0) := by
-  rw [PlainSyncNetProtocol.acceptProb, PlainSyncNetProtocol.acceptGame]
+  rw [PlainSyncNetProtocol.acceptProb, PlainNetProtocol.acceptProb, PlainNetProtocol.acceptGame]
   refine (congrArg Game.succProbability (?_ : _ = (ProbComp.uniform Bool).eval)).trans ?_
-  · simp only [runDirectSched, runDirectInputs, pure_bind]
-    rw [initMap_pure_eq _ κ {} (fun _ => rfl)]
+  · simp only [SyncNetScenario.toPlain, MultiPartyPlain.runDirectSched, directSchedStep,
+      directDeliverStep, MultiPartyPlain.runDirectInputs, pure_bind]
+    rw [MultiPartyPlain.initMap_pure_eq _ κ {} (fun _ => rfl)]
     simp only [halfSyncNetProtocol, List.mem_finRange, ↓reduceIte, Function.update_self,
       Function.update_of_ne (Ne.symm hne), pure_bind, bind_assoc, ProbComp.eval_bind,
       Finset.empty_union, max_eq_right (Nat.zero_le 1)]
@@ -435,10 +438,11 @@ private theorem halfSyncNetProtocol_pki_acceptProb {n : ℕ} {W : Type} [Decidab
         { preSched := [], inputs := [(sender, .registerKey pk)],
           postSched := [(sender, target)], target := target,
           pred := hasRegisteredKey sender pk } = (1 / 2 : ℝ≥0) := by
-  rw [PlainSyncNetProtocol.acceptProb, PlainSyncNetProtocol.acceptGame]
+  rw [PlainSyncNetProtocol.acceptProb, PlainNetProtocol.acceptProb, PlainNetProtocol.acceptGame]
   refine (congrArg Game.succProbability (?_ : _ = (ProbComp.uniform Bool).eval)).trans ?_
-  · simp only [runDirectSched, runDirectInputs, pure_bind]
-    rw [initMap_pure_eq _ κ {} (fun _ => rfl)]
+  · simp only [SyncNetScenario.toPlain, MultiPartyPlain.runDirectSched, directSchedStep,
+      directDeliverStep, MultiPartyPlain.runDirectInputs, pure_bind]
+    rw [MultiPartyPlain.initMap_pure_eq _ κ {} (fun _ => rfl)]
     simp only [halfSyncNetProtocol, List.mem_finRange, ↓reduceIte, Function.update_self,
       Function.update_of_ne (Ne.symm hne), pure_bind, bind_assoc, ProbComp.eval_bind,
       Finset.empty_union, max_eq_right (Nat.zero_le 1)]
@@ -497,7 +501,8 @@ private example :
     (fun _ _ _ _ _ => by
       rw [Polynomial.eval_zero]
       exact OracleComp.IsCostBounded.pure _ 0)
-    (fun _ => by simp [SyncNetScenario.queryBound])
+    (fun _ => by simp [SyncNetScenario.queryBound, PlainNetScenario.queryBound,
+      SyncNetScenario.toPlain])
     (fun _ => by decide) (fun _ => rfl) (c := 1) one_pos
     (Filter.Eventually.of_forall fun κ => by
       rw [plainForwardSyncNetProtocol_pkt_acceptProb (by decide : (0 : Fin 2) ≠ 1)])
@@ -521,7 +526,8 @@ private example :
     (fun _ _ _ _ _ => by
       rw [Polynomial.eval_zero]
       exact OracleComp.IsCostBounded.pure _ 0)
-    (fun _ => by simp [SyncNetScenario.queryBound])
+    (fun _ => by simp [SyncNetScenario.queryBound, PlainNetScenario.queryBound,
+      SyncNetScenario.toPlain])
     (fun _ => by decide) (fun _ => rfl) (c := 1) one_pos
     (Filter.Eventually.of_forall fun κ => by
       rw [plainForwardSyncNetProtocol_pki_acceptProb (by decide : (0 : Fin 3) ≠ 2)])
@@ -564,22 +570,18 @@ private example :
       ((0 : Polynomial ℕ).eval κ) := fun _ _ => by
     rw [Polynomial.eval_zero]
     exact OracleComp.IsCostBounded.pure _ 0
-  refine ⟨by
-      rw [hhalf]
-      norm_num,
-    by
-      rw [hhalf]
-      norm_num,
+  refine ⟨by norm_num [hhalf], by norm_num [hhalf],
     not_emulatesDummyWithin_fSyncNet_pkt (halfSyncNetProtocol 2 Bool) (fun _ => scPkt true)
       0 true 0 1 4 0 (fun _ _ => (1 / 4 : ℝ≥0)) 0 h0 hIn hS hR
-      (fun _ => by simp [scPkt, SyncNetScenario.queryBound]) (by decide) rfl
-      (by
-        rw [hhalf]
-        norm_num),
+      (fun _ => by simp [scPkt, SyncNetScenario.queryBound, PlainNetScenario.queryBound,
+        SyncNetScenario.toPlain])
+      (by decide) rfl (by norm_num [hhalf]),
     not_emulatesDummyWithin_fSyncNet_subst (halfSyncNetProtocol 2 Bool) 0 1
       (fun _ => scPkt true) (fun _ => scPkt false) false 0 1 8 0 (fun _ _ => (1 / 8 : ℝ≥0)) 0
       (by decide) h0 hIn hS hR
-      (fun _ => by simp [scPkt, SyncNetScenario.queryBound]) rfl rfl
+      (fun _ => by simp [scPkt, SyncNetScenario.queryBound, PlainNetScenario.queryBound,
+        SyncNetScenario.toPlain])
+      rfl rfl
       (fun q hq _ => by
         simp only [scPkt, List.mem_singleton] at hq
         simp [hq])
@@ -587,28 +589,27 @@ private example :
         simp only [scPkt, List.mem_singleton] at hq
         rw [hq] at hi
         exact absurd hi (by decide))
-      (by
-        rw [hhalf, hhalf]
-        norm_num),
+      (by norm_num [hhalf]),
     not_emulatesDummyWithin_fSyncNet_pki_equiv (halfSyncNetProtocol 2 Bool) 0 1
       (fun _ => scPki [true]) (fun _ => scPki [false]) [true] [false] 0 1 8 0
       (fun _ _ => (1 / 8 : ℝ≥0)) 0 (by decide) (by decide) h0 hIn hS hR
-      (fun _ => by simp [scPki, SyncNetScenario.queryBound]) rfl rfl
+      (fun _ => by simp [scPki, SyncNetScenario.queryBound, PlainNetScenario.queryBound,
+        SyncNetScenario.toPlain])
+      rfl rfl
       (fun q hq _ => by
         simp only [scPki, List.mem_singleton] at hq
         simp [hq])
-      (by
-        rw [hhalfK, hhalfK]
-        norm_num)⟩
+      (by norm_num [hhalfK])⟩
 
 -- Closed zero-baseline witness (`acceptProb = 0`, matching `fSyncNet`'s exact `0` baseline).
 private example :
     rejectSyncNetProtocol.acceptProb 0
       { preSched := [], inputs := [(0, .sendRound 0 {true})], postSched := [(0, 1)],
         target := 1, pred := hasDeliveredPkt true } = 0 := by
-  rw [PlainSyncNetProtocol.acceptProb, PlainSyncNetProtocol.acceptGame]
-  simp only [runDirectSched, runDirectInputs, pure_bind]
-  rw [initMap_pure_eq _ 0 () (fun _ => rfl)]
+  rw [PlainSyncNetProtocol.acceptProb, PlainNetProtocol.acceptProb, PlainNetProtocol.acceptGame]
+  simp only [SyncNetScenario.toPlain, MultiPartyPlain.runDirectSched, directSchedStep,
+    MultiPartyPlain.runDirectInputs, pure_bind]
+  rw [MultiPartyPlain.initMap_pure_eq _ 0 () (fun _ => rfl)]
   simp [rejectSyncNetProtocol, hasDeliveredPkt, List.mem_finRange, Game.succProbability_pure_false]
 
 -- Closed multi-phase random-mask handshake witness (`preSched = [(0, 1), (1, 0)]`,
@@ -641,13 +642,15 @@ private example :
     (fun _ _ _ m _ => by
       simp only [Polynomial.eval_one, handshakeSyncNetProtocol]
       cases m.1 <;> exact OracleComp.IsCostBounded.pure _ 1)
-    (fun _ => by simp [SyncNetScenario.queryBound])
+    (fun _ => by simp [SyncNetScenario.queryBound, PlainNetScenario.queryBound,
+      SyncNetScenario.toPlain])
     (fun _ => by decide) (fun _ => rfl) (c := 1) one_pos
     (Filter.Eventually.of_forall fun κ => by
-      rw [PlainSyncNetProtocol.acceptProb, PlainSyncNetProtocol.acceptGame]
+      rw [PlainSyncNetProtocol.acceptProb, PlainNetProtocol.acceptProb, PlainNetProtocol.acceptGame]
       refine le_of_eq ((congrArg Game.succProbability ?_).trans Game.succProbability_pure_true).symm
-      simp only [runDirectSched, runDirectInputs]
-      rw [initMap_pure_eq _ κ (none, none, ∅) (fun _ => rfl)]
+      simp only [SyncNetScenario.toPlain, MultiPartyPlain.runDirectSched, directSchedStep,
+        directDeliverStep, MultiPartyPlain.runDirectInputs]
+      rw [MultiPartyPlain.initMap_pure_eq _ κ (none, none, ∅) (fun _ => rfl)]
       simp only [handshakeSyncNetProtocol, List.mem_finRange, ↓reduceIte,
         Function.update_self, Function.update_of_ne (by decide : (1 : Fin 2) ≠ 0),
         Function.update_of_ne (by decide : (0 : Fin 2) ≠ 1), pure_bind, bind_assoc,
