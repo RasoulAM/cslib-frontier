@@ -237,19 +237,194 @@ class QueueEstimateTests(unittest.TestCase):
                  patch.object(queue_pr, "gh_graphql", return_value=response):
                 self.assertEqual(queue_pr.fetch_pr("o", "r", 12).get("queueDepth"), depth)
 
-    def test_every_run_prints_the_estimate_first_even_when_refused(self) -> None:
-        for fields, status in (({}, 0), ({"isDraft": True}, 1)):
-            out = io.StringIO()
-            with self.subTest(fields=fields), \
-                 patch.object(queue_pr, "fetch_pr",
-                              return_value=pr(check_run(), queueDepth=3, **fields)), \
-                 patch.object(queue_pr, "check_queue_prefix", return_value=None), \
-                 patch.object(queue_pr, "gh_graphql", return_value={
-                     "enqueuePullRequest": {"mergeQueueEntry": {"position": 4}}}), \
-                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                self.assertEqual(queue_pr.main(["12", SHA]), status, out.getvalue())
-                self.assertTrue(out.getvalue().startswith(
-                    "Merge queue: 3 entries ahead of #12; roughly 19 min"), out.getvalue())
+    def test_estimate_prints_only_after_confirmed_enqueue_or_when_already_queued(self) -> None:
+        # Refused PR must NOT print a queue-position estimate.
+        out_refused = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr",
+                          return_value=pr(check_run(), queueDepth=3, isDraft=True)), \
+             patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql") as m_gql, \
+             contextlib.redirect_stdout(out_refused), contextlib.redirect_stderr(out_refused):
+            self.assertEqual(queue_pr.main(["12", SHA]), 1, out_refused.getvalue())
+            m_gql.assert_not_called()
+            self.assertNotIn("Merge queue:", out_refused.getvalue())
+
+        # Failed enqueuePullRequest must NOT print a queue-position estimate.
+        out_fail = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr", return_value=pr(check_run(), queueDepth=3)), \
+             patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql", side_effect=queue_pr.GhError("API error")), \
+             contextlib.redirect_stdout(out_fail), contextlib.redirect_stderr(out_fail):
+            self.assertEqual(queue_pr.main(["12", SHA]), 2, out_fail.getvalue())
+            self.assertNotIn("Merge queue:", out_fail.getvalue())
+
+        # Already-queued PR prints status first, then estimate based on actual position.
+        out_queued = io.StringIO()
+        with patch.object(
+                queue_pr, "fetch_pr",
+                return_value=pr(check_run(), queueDepth=5,
+                                mergeQueueEntry={"position": 2, "state": "QUEUED"}),
+        ), contextlib.redirect_stdout(out_queued), contextlib.redirect_stderr(out_queued):
+            self.assertEqual(queue_pr.main(["12", SHA]), 0, out_queued.getvalue())
+            lines = out_queued.getvalue().splitlines()
+            self.assertIn("already queued", lines[0])
+            self.assertIn("1 entry ahead of #12; roughly 16 min", out_queued.getvalue())
+
+        # Successful enqueue prints confirmation first, then estimate using returned position.
+        out_ok = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr", return_value=pr(check_run(), queueDepth=3)), \
+             patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql", return_value={
+                 "enqueuePullRequest": {"mergeQueueEntry": {"position": 4, "state": "QUEUED"}}}), \
+             contextlib.redirect_stdout(out_ok), contextlib.redirect_stderr(out_ok):
+            self.assertEqual(queue_pr.main(["12", SHA]), 0, out_ok.getvalue())
+            lines = out_ok.getvalue().splitlines()
+            self.assertTrue(lines[0].startswith(f"#12 queued at {SHA[:12]} (position 4)."), lines)
+            self.assertIn("Merge queue: 3 entries ahead of #12; roughly 19 min", out_ok.getvalue())
+
+
+class StackedAsyncEnqueueTests(unittest.TestCase):
+    STACK_ERR = (
+        "gh: This pull request is part of a stack and must be enqueued using the "
+        "asynchronous merge REST API."
+    )
+
+    def test_stacked_main_pr_falls_back_to_merge_async_and_enqueues(self) -> None:
+        out = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr", return_value=pr(check_run(), queueDepth=2)), \
+             patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql", side_effect=queue_pr.GhError(self.STACK_ERR)), \
+             patch.object(queue_pr, "gh_rest_json",
+                          return_value={"status": "enqueued", "details": {"position": 3}}) as m_rest, \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = queue_pr.main(["12", SHA])
+        self.assertEqual(rc, 0, out.getvalue())
+        m_rest.assert_called_once_with(
+            "PUT", "repos/cslib-community/cslib-frontier/pulls/12/merge-async",
+            sha=SHA, merge_action="merge_queue",
+        )
+        self.assertIn("position 3", out.getvalue())
+        self.assertIn("Merge queue: 2 entries ahead of #12", out.getvalue())
+
+    def test_stacked_main_pr_polls_pending_until_enqueued(self) -> None:
+        out = io.StringIO()
+        with patch.object(
+                queue_pr, "fetch_pr",
+                side_effect=[
+                    pr(check_run(), queueDepth=1),
+                    pr(check_run(), queueDepth=2, mergeQueueEntry={"position": 2, "state": "QUEUED"}),
+                ],
+        ), patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql", side_effect=queue_pr.GhError(self.STACK_ERR)), \
+             patch.object(
+                 queue_pr, "gh_rest_json",
+                 side_effect=[
+                     {"status": "pending", "details": {"uuid": "req-abc"}},
+                     {"status": "enqueued"},
+                 ],
+             ) as m_rest, \
+             patch.object(queue_pr.time, "sleep"), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = queue_pr.main(["12", SHA])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertEqual(m_rest.call_count, 2)
+        self.assertEqual(
+            m_rest.call_args_list[1],
+            call("GET", "repos/cslib-community/cslib-frontier/pulls/12/merge-async/req-abc"),
+        )
+        self.assertIn("position 2", out.getvalue())
+
+    def test_stacked_merge_async_refuses_merged_status_and_prints_no_estimate(self) -> None:
+        out = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr", return_value=pr(check_run(), queueDepth=2)), \
+             patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql", side_effect=queue_pr.GhError(self.STACK_ERR)), \
+             patch.object(queue_pr, "gh_rest_json", return_value={"status": "merged"}), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = queue_pr.main(["12", SHA])
+        self.assertEqual(rc, 2, out.getvalue())
+        self.assertIn("merged", out.getvalue())
+        self.assertNotIn("Merge queue:", out.getvalue())
+
+    def test_stacked_merge_async_refuses_non_main_base_and_jump(self) -> None:
+        with self.assertRaises(queue_pr.GhError) as cm:
+            queue_pr.enqueue_stacked_async("o", "r", 12, SHA, base_ref="feature-lower", jump=False)
+        self.assertIn("Depends-on:", str(cm.exception))
+        with self.assertRaises(queue_pr.GhError) as cm_j:
+            queue_pr.enqueue_stacked_async("o", "r", 12, SHA, base_ref="main", jump=True)
+        self.assertIn("--jump", str(cm_j.exception))
+
+    def test_stacked_merge_async_fails_closed_when_pending_never_confirms(self) -> None:
+        out = io.StringIO()
+        with patch.object(queue_pr, "fetch_pr", return_value=pr(check_run(), queueDepth=2)), \
+             patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql", side_effect=queue_pr.GhError(self.STACK_ERR)), \
+             patch.object(queue_pr, "gh_rest_json",
+                          return_value={"status": "pending", "details": {"uuid": "req-stuck"}}), \
+             patch.object(queue_pr.time, "sleep"), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = queue_pr.main(["12", SHA])
+        self.assertEqual(rc, 2, out.getvalue())
+        self.assertIn("still pending", out.getvalue())
+        self.assertNotIn("Merge queue:", out.getvalue())
+
+    def test_stacked_merge_async_polls_statusless_202_uuid_and_rejects_merged_flag(self) -> None:
+        out = io.StringIO()
+        with patch.object(
+                queue_pr, "fetch_pr",
+                side_effect=[
+                    pr(check_run(), queueDepth=1),
+                    pr(check_run(), queueDepth=2, mergeQueueEntry={"position": 2, "state": "QUEUED"}),
+                ],
+        ), patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+             patch.object(queue_pr, "gh_graphql", side_effect=queue_pr.GhError(self.STACK_ERR)), \
+             patch.object(
+                 queue_pr, "gh_rest_json",
+                 side_effect=[
+                     {"uuid": "req/with space"},
+                     {"status": "enqueued"},
+                 ],
+             ) as m_rest, \
+             patch.object(queue_pr.time, "sleep"), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = queue_pr.main(["12", SHA])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertEqual(m_rest.call_count, 2)
+        self.assertEqual(
+            m_rest.call_args_list[1],
+            call("GET", "repos/cslib-community/cslib-frontier/pulls/12/merge-async/req%2Fwith%20space"),
+        )
+        self.assertIn("position 2", out.getvalue())
+
+        # Direct merged=True without status must fail closed.
+        with patch.object(queue_pr, "gh_rest_json", return_value={"merged": True, "uuid": "req-m"}), \
+             self.assertRaises(queue_pr.GhError) as cm_m:
+            queue_pr.enqueue_stacked_async("o", "r", 12, SHA, base_ref="main", jump=False)
+        self.assertIn("merged", str(cm_m.exception))
+
+    def test_stacked_merge_async_pending_fallback_rejects_moved_head_or_bool_position(self) -> None:
+        other_sha = "b" * 40
+        for bad_refresh in (
+            pr(check_run(), headRefOid=other_sha, mergeQueueEntry={"position": 1, "state": "QUEUED"}),
+            pr(check_run(), state="CLOSED", mergeQueueEntry={"position": 1, "state": "QUEUED"}),
+            pr(check_run(), mergeQueueEntry={"position": True, "state": "QUEUED"}),
+            pr(check_run(), mergeQueueEntry={"position": 0, "state": "QUEUED"}),
+        ):
+            with self.subTest(bad_refresh=bad_refresh["headRefOid"], state=bad_refresh["state"]):
+                out = io.StringIO()
+                with patch.object(
+                        queue_pr, "fetch_pr",
+                        side_effect=[pr(check_run(), queueDepth=1), bad_refresh],
+                ), patch.object(queue_pr, "check_queue_prefix", return_value=None), \
+                     patch.object(queue_pr, "gh_graphql", side_effect=queue_pr.GhError(self.STACK_ERR)), \
+                     patch.object(queue_pr, "gh_rest_json",
+                                  return_value={"status": "pending", "details": {"uuid": "req-moved"}}), \
+                     patch.object(queue_pr.time, "sleep"), \
+                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    rc = queue_pr.main(["12", SHA])
+                self.assertEqual(rc, 2, out.getvalue())
+                self.assertIn("still pending", out.getvalue())
+                self.assertNotIn("Merge queue:", out.getvalue())
 
 
 class PaginationTests(unittest.TestCase):
