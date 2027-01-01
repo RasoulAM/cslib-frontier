@@ -652,6 +652,50 @@ theorem cylinderAcc_le_cylinder (μ : PMF (D → R)) (J : Finset D) (z : D → R
     exact mul_le_of_le_one_right ENNReal.toReal_nonneg (Probability.PMF.toReal_apply_le_one _ _)
   · exact le_rfl
 
+/-- Fresh-query target-hitting `cylinderAcc` bound: if at most one response `r : R` satisfies
+`hit r`, and every non-hitting response `r` satisfies the inductive `cylinderAcc` bound `(n / |R|)
+/ |R|^(|J| + 1)`, then querying a fresh coordinate `q ∉ O.fixed ∪ J` satisfies `((n + 1) / |R|)
+/ |R|^|J|`. -/
+theorem cylinderAcc_query_inr_hit_le [Nonempty R] {P : ℕ} (O : BitFixingOracle D R P)
+    {n : ℕ} {J : Finset D} {z : D → R} (hJI : Disjoint J O.fixed) {q : D} (hqI : q ∉ O.fixed)
+    (hqJ : q ∉ J) (hit : R → Prop) (huniq : ∀ r₁ r₂, hit r₁ → hit r₂ → r₁ = r₂)
+    (f : R → ProbOracleComp (fun _ : D => R) Bool)
+    (ih : ∀ r, ¬ hit r →
+      cylinderAcc O.toPMF (insert q J) (Function.update z q r) (f r) ≤
+        ((n : ℝ) / (Fintype.card R : ℝ)) * (1 / (Fintype.card R : ℝ) ^ (J.card + 1))) :
+    cylinderAcc O.toPMF J z (OracleComp.query (Sum.inr q) >>= fun r =>
+        open Classical in if hit r then pure true else f r) ≤
+      (((n + 1 : ℕ) : ℝ) / (Fintype.card R : ℝ)) * (1 / (Fintype.card R : ℝ) ^ J.card) := by
+  classical
+  have hJI' : Disjoint (insert q J) O.fixed := Finset.disjoint_insert_left.mpr ⟨hqI, hJI⟩
+  have hcard : (insert q J).card = J.card + 1 := Finset.card_insert_of_notMem hqJ
+  set base : ℝ := 1 / (Fintype.card R : ℝ) ^ (J.card + 1)
+  set tail : ℝ := ((n : ℝ) / (Fintype.card R : ℝ)) * base
+  rw [cylinderAcc_split_coord O.toPMF z hqJ]
+  have hterm : ∑ r : R, cylinderAcc O.toPMF (insert q J) (Function.update z q r)
+        (if hit r then pure true else f r) ≤ ∑ r : R, (if hit r then base else tail) := by
+    refine Finset.sum_le_sum fun r _ => ?_
+    by_cases hr : hit r
+    · rw [ite_eq_left hr, ite_eq_left hr, cylinderAcc_pure_true,
+        O.toPMF_cylinder_toReal hJI', hcard]
+    · rw [ite_eq_right hr, ite_eq_right hr]
+      exact ih r hr
+  have hsum : ∑ r : R, (if hit r then base else tail) ≤ base + (Fintype.card R : ℝ) * tail := by
+    by_cases hex : ∃ r0 : R, hit r0
+    · obtain ⟨r0, hr0⟩ := hex
+      have hiff (r : R) : hit r ↔ r = r0 := ⟨fun h => huniq r r0 h hr0, fun h => h ▸ hr0⟩
+      refine (Finset.sum_le_sum fun r _ => show _ ≤ (if r = r0 then base else 0) + tail by
+        simp only [hiff r]
+        split_ifs <;> linarith [show 0 ≤ base by positivity, show 0 ≤ tail by positivity]).trans
+        (by simp [Finset.sum_add_distrib])
+    · simp only [not_exists.mp hex, ↓reduceIte, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+      linarith [show 0 ≤ base by positivity]
+  refine (hterm.trans hsum).trans_eq ?_
+  simp only [tail, base, pow_succ]
+  push_cast
+  field_simp [Nat.cast_ne_zero.mpr (Fintype.card_ne_zero (α := R))]
+  ring
+
 /-- Core inductive inequality for the dense-to-bit-fixing theorem on cylinders. -/
 private theorem cylinderAcc_dense_le [Nonempty R] {P : ℕ} (O : BitFixingOracle D R P) {δ : ℝ}
     (hδ : 0 ≤ δ) {μ : PMF (D → R)} (hdense : IsDenseOn O.fixed O.vals δ μ)
