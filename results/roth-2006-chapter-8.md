@@ -6,18 +6,20 @@ Chapter 8, *Cyclic codes*, printed pp. 242–265.
 The chapter PDF used for this audit has SHA-256
 `c197499ce97905539ee1709989c560432940142d2767b6bf0c2e5f80d9cba751`.
 
-All seven numbered results have Lean routes below, and so do the six problems of §8.2. The problems
-of §§8.3–8.5 and some worked examples are open. The
-[Lean registry](../CslibFrontierResults/Entries/RothChapterEight.lean) records Problems 8.2, 8.3, 8.5 and 8.6. The
+All seven numbered results have Lean routes below, and so do all problems except Problem 8.13. The
+minimum distances of the two Golay codes in Examples 8.12 and 8.13 are open in their cyclic form. The
+[Lean registry](../CslibFrontierResults/Entries/RothChapterEight.lean) records Problems 8.2, 8.3, 8.5,
+8.6, 8.12, 8.15 and 8.19, and the method behind Problems 8.7, 8.10 and 8.16. The
 [generator and check polynomials](../CslibFrontierResults/Entries/CyclicCodes.lean), the
 [BCH bound](../CslibFrontierResults/Entries/BCHBound.lean) and
 [BCH codes](../CslibFrontierResults/Entries/BCHResults.lean) have entries by topic. Problem 8.4 has an
 entry for [burst errors](../CslibFrontierResults/Entries/BurstLimit.lean).
 
 Names below are in `Cslib.Code` unless qualified. `BMF` abbreviates
-`Cslib.Code.BerlekampMasseyBCHForney`. "Tests" is
-[CyclicCodes.lean](../CslibFrontierTests/CyclicCodes.lean), which derives the book's form of a
-result from the library theorems named in the row.
+`Cslib.Code.BerlekampMasseyBCHForney`. "Tests" are
+[CyclicCodes.lean](../CslibFrontierTests/CyclicCodes.lean) for §8.2 and Examples 8.1 and 8.5, and
+[CyclicCodeRoots.lean](../CslibFrontierTests/CyclicCodeRoots.lean) for the rest. They derive the
+book's form of a result from the library theorems.
 
 The author's
 [second-printing changes](https://ronny.cswp.cs.technion.ac.il/wp-content/uploads/sites/54/2016/05/changes2007.pdf)
@@ -47,12 +49,13 @@ have no item for this chapter. The remarks on Problems 8.12, 8.13 and 8.17 below
 | Equations (8.2), (8.3) · 245 | `BMF.range_vecMulLinear_cyclicGeneratorMatrix` and `BMF.rank_cyclicGeneratorMatrix`. |
 | Example 8.5 · 247 | The tests prove the factorization of `x^7 − 1` and the entries of the parity-check matrix. |
 | Parity-check matrix from the roots · 249 | `parityCheckCode_rootParityCheck` and `rank_rootParityCheck`. |
-| Example 8.6 · 249–250 | Open: the numerical instance. |
+| Example 8.6 · 249–250 | `finrank_cyclicCodeOfGen_rootGenerator`. The tests compute the roots and the dimension. |
 | BCH codes, equations (8.5)–(8.7) · 250–251 | `mem_bchCode_iff`, `card_excessRoots`, `redundancy_bchCode_le`, `redundancy_bchCode_binary_narrow` and `redundancy_bchCode_binary_normalized`. |
-| Example 8.7 · 252–253 | Open: the numerical instance. |
+| Example 8.7 · 252–253 | The tests prove the dimension 5 and the minimum distance 7, with the Griesmer bound for the upper bound. |
 | Examples 8.8, 8.9 · 253–254 | `cyclicHamming_parameters`, whose binary case is Example 8.8. |
 | Example 8.10 · 254 | `binary_reciprocal_parameters`. |
-| Examples 8.11, 8.12, 8.13 · 255–256 | Open: the numerical instances, with the cyclic forms of the two Golay codes. |
+| Example 8.11 · 255 | The tests prove the dimension 2 and the minimum distance 6. |
+| Examples 8.12, 8.13 · 255–256 | The tests prove the roots, the dimensions 12 and 6, and the BCH bounds 5 and 4. Open: the minimum distances 7 and 5 of these cyclic codes. |
 
 ## Problems
 
@@ -64,18 +67,18 @@ have no item for this chapter. The remarks on Problems 8.12, 8.13 and 8.17 below
 | 8.4 · 257 | Covered | `BMF.IsCyclicSubmodule.detects_bursts_iff` and `BMF.IsCyclicSubmodule.recovers_burst_erasures_iff`. Both limits are `n − k`. |
 | 8.5 · 257 | Covered | `coeff_prod_X_sub_C_pow_ne_zero` and `orthogonal_bchCode_self`. The tests use the integer exponents of the book. |
 | 8.6 · 257–258 | Covered | `BMF.IsCyclicSubmodule.eq_cyclicCodeOfGen_X_sub_one` (1), `X_sub_one_pow_dvd_sum_pow` (2), `BMF.IsCyclicSubmodule.eq_reedSolomon` (3) and `BMF.IsCyclicSubmodule.isMDSCode_iff_finrank` (4). The tests take the length `q` over the field with `q` elements. |
-| 8.7 · 258 | Open | The redundancies shared by binary cyclic codes of lengths 15 and 17. |
-| 8.8 · 258 | Open | The quaternary cyclic codes of length 85 and dimension 81. |
-| 8.9 · 258–259 | Open | The Reed–Solomon codes whose binary subfield code has checks 1 and 3. |
-| 8.10 · 259 | Open | The intersection of a normalized binary BCH code with its reversal. |
-| 8.11 · 259–260 | Open | The quaternary codes of length 17. |
-| 8.12 · 260 | Open | The redundancy of primitive BCH codes, from Problem 7.1. Part 2 needs `D ≥ 2`: for `D = 1` the code has no prescribed roots and its redundancy is 0, but the formula gives 1. |
+| 8.7 · 258 | Covered | `ncard_isCyclicSubmodule_finrank_eq`. The tests prove that pairs exist for the redundancies 0, 1, 8 and 9, and that there are six pairs for 9. They also have the splitting field, the conjugates of `α`, and the factors of `x^17 − 1`, of degrees 1, 8 and 8. |
+| 8.8 · 258 | Covered | The tests, from `BMF.IsCyclicSubmodule.exists_eq_cyclicCodeOfGen_rootGenerator` and `three_le_minDist_cyclicCodeOfGen_iff`. The roots have order 17 or 85, and both occur, or 5 for two quadratic factors. Distance 3 forces order 85 and the field with 256 elements. |
+| 8.9 · 258–259 | Covered | The tests. They give the parents by their roots, without writing the parity-check matrices. The parents with the roots `1, …, 4`, `1, 2, 3` and `2, 3, 4` give the code, so part 3 has no unique solution. The largest dimension is `n − 2` for `m ≥ 3`. |
+| 8.10 · 259 | Covered | `comp_rev_mem_cyclicCodeOfGen_rootGenerator_iff` and `cyclicCodeOfGen_rootGenerator_inf`. The tests prove the reversed generator, the lower bound for the intersection, the dimension 2 with the check polynomial `x^2 + x + 1` for `m = 4`, and the dimension 10 for `m = 5`. |
+| 8.11 · 259–260 | Covered | The tests. The conjugacy class of `α` has 4 elements, the splitting field has degree 4, and `x^17 − 1` has one factor of degree 1 and four of degree 4. The largest dimension is 9, with the exponents 2, 6–11 and 15, and the largest Reed–Solomon dimension is 15, with the exponents 7, 8 or 9, 10 for the given `α`. With another element of order 17 the two exponents are any one of 2, 8, 9, 15 and any one of 6, 7, 10, 11. |
+| 8.12 · 260 | Covered | `finrank_bchCode_primitive_narrow` (1) and `finrank_bchCode_primitive_normalized` (2). Part 2 needs `D ≥ 2`: for `D = 1` the code has no prescribed roots and its redundancy is 0, but the formula gives 1. |
 | 8.13 · 260–262 | Open | Shortened binary Reed–Muller codes are cyclic. Part 5 needs `r < m`, since for `r = m` the rank in its hint exceeds the number of columns. |
-| 8.14 · 262 | Open | The code of length 9 over the field with eight elements. |
-| 8.15 · 262 | Open | Cyclic MDS codes of length `q + 1`. |
-| 8.16 · 262–263 | Open | The ternary cyclic codes of length 13. |
-| 8.17 · 263 | Open | A binary code of length 15 and its reversal. The printed reversal has 16 coordinates, for a code of length 15. |
-| 8.18 · 263 | Open | Decoding a quaternary BCH code of length 15 from a shorter syndrome. |
-| 8.19 · 264 | Open | The necessary conditions for a cyclic Hamming code. `three_le_minDist_cyclicCodeOfGen_minpoly_iff` has the coprimality condition for an irreducible generator. |
+| 8.14 · 262 | Covered | The tests. The roots have the exponents 2–7, and the code is MDS of dimension 3. The Reed–Solomon code has dimension 6 and minimum distance 4. |
+| 8.15 · 262 | Covered | `exists_isCyclicSubmodule_isMDSCode_card_add_one` (3)–(4). The tests have parts 1 and 2. |
+| 8.16 · 262–263 | Covered | `ncard_isCyclicSubmodule_finrank_eq`. The tests prove the counts for every dimension, the roots, the dimension 3 and the minimum distance 9. |
+| 8.17 · 263 | Covered | The tests prove the dimension 6, the minimum distance 6, and the dimension 2 and the minimum distance 10 of the intersection. The printed reversal has 16 coordinates, for a code of length 15. |
+| 8.18 · 263 | Covered | The tests prove parts 1–4 and, for part 5, the step that recovers the missing syndrome at `α` from the one at `α^4`. |
+| 8.19 · 264 | Covered | `three_le_minDist_cyclicCodeOfGen_iff`, which has both directions and proves irreducibility without steps 1–6. The tests have the arithmetic of parts 1 and 2, the splitting field (7) and part 8. Parts 3–6 are steps of the book's proof of irreducibility. |
 
 The notes on p. 265 are outside this audit.

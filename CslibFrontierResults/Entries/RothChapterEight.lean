@@ -8,6 +8,10 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
+import CslibFrontier.Foundations.Data.Code.BCHPrimitiveDimension
+import CslibFrontier.Foundations.Data.Code.CyclicDefiningSet
+import CslibFrontier.Foundations.Data.Code.CyclicHamming
+import CslibFrontier.Foundations.Data.Code.CyclicMDSLength
 import CslibFrontier.Foundations.Data.Code.CyclicPrimePowerLength
 import CslibFrontier.Foundations.Data.Code.CyclicReedSolomonDual
 import CslibFrontier.Foundations.Data.Code.CyclicWindows
@@ -111,3 +115,122 @@ register_result "roth-cyclic-prime-power-length" where
     dimension, which are the combinations of the rows of the book's matrix. Part 4 assumes \
     m ≥ 2. The dimension is then at most 1 or at least n − 1. The book's list omits the zero \
     code, which satisfies the definition of MDS used here because it has no nonzero codeword."
+
+register_result "roth-cyclic-root-exponents" where
+  title := "Dimension, number and reversal of cyclic codes from their root exponents"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006,
+      theorem := "§8.3, roots of a cyclic code (used for Problems 8.7, 8.10 and 8.16)",
+      locator := "Ch. 8, §§8.3–8.4, pp. 248–251, Prop. 8.7, p. 253, and Problems, pp. 258–263" }
+  ]
+  theorems := [
+    Cslib.Code.finrank_cyclicCodeOfGen_rootGenerator,
+    Cslib.Code.ncard_isCyclicSubmodule_finrank_eq,
+    Cslib.Code.comp_rev_mem_cyclicCodeOfGen_rootGenerator_iff]
+  corollaries := [
+    Cslib.Code.finrank_bchCode_eq_sub_card_cosetClosure,
+    Cslib.Code.cyclicCodeOfGen_rootGenerator_eq_iff,
+    Cslib.Code.cyclicCodeOfGen_rootGenerator_inf,
+    Cslib.Code.le_minDist_cyclicCodeOfGen_rootGenerator]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 8 (DOI \
+    10.1017/CBO9780511808968.009; PDF SHA-256 \
+    c197499ce97905539ee1709989c560432940142d2767b6bf0c2e5f80d9cba751), printed pp. 247–264, \
+    at commit fa36792f1f68. Compared the three theorems with §8.3, Proposition 8.7 and \
+    Problems 8.7, 8.10 and 8.16, and recomputed the closures, dimensions and counts. \
+    Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/25468#issuecomment-8272411912"
+  scope := "The book poses these problems for particular lengths and fields. The theorems \
+    give a method for every finite field with q elements. The element α has order n in an \
+    extension of the field, so a positive n is coprime to q. A code is given by exponents s \
+    of prescribed roots α ^ s, and the closure consists of the residues of s q ^ i modulo n. \
+    The dimension is n minus the size of the closure. An arithmetic progression in the \
+    closure whose step is coprime to n gives the BCH bound; the book has step 1 in \
+    Proposition 8.7. The count assumes that q is coprime to n and takes one exponent from \
+    each cyclotomic coset; the cyclic codes of dimension k correspond to the sets of these \
+    exponents whose cosets have n − k elements together. Reversal replaces each exponent s \
+    by n − s. The numerical answers of Problems 8.7, 8.10 and 8.16 are checked in \
+    CslibFrontierTests, and are not part of the registered statements."
+
+register_result "roth-primitive-bch-dimension" where
+  title := "The dimension of primitive BCH codes with small designed distance"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 8.12",
+      locator := "Ch. 8, Problems, p. 260" }
+  ]
+  theorems := [
+    Cslib.Code.finrank_bchCode_primitive_narrow,
+    Cslib.Code.finrank_bchCode_primitive_normalized]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 8 (DOI \
+    10.1017/CBO9780511808968.009; PDF SHA-256 \
+    c197499ce97905539ee1709989c560432940142d2767b6bf0c2e5f80d9cba751), printed pp. 247–264, \
+    at commit fa36792f1f68. Compared both parts with Problem 8.12, recomputed the dimensions \
+    for small q and m, and confirmed that the printed formula of part 2 fails at designed \
+    distance 1. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/25468#issuecomment-8272411912"
+  scope := "The field has q elements, the length is q ^ m − 1 and α has order q ^ m − 1 in \
+    an extension. Part 1 also admits m = 0, where both sides are 0. It has the designed \
+    distance D = s + 1 and part 2 has D = s + 2, where s ≤ q ^ ⌈m/2⌉. Part 2 also assumes s \
+    < q ^ m − 1, which follows from D ≤ n. The statements add the redundancy to the \
+    dimension instead of subtracting, and write ⌈(q − 1)s/q⌉ as s − ⌊s/q⌋. Part 2 does not \
+    include D = 1, for which the book's formula fails: the code then has no prescribed roots \
+    and its redundancy is 0, not 1."
+
+register_result "roth-cyclic-mds-length-q-add-one" where
+  title := "Cyclic MDS codes of length q + 1"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 8.15(3)–(4)",
+      locator := "Ch. 8, Problems, p. 262" }
+  ]
+  theorems := [
+    Cslib.Code.exists_isCyclicSubmodule_isMDSCode_card_add_one,
+    Cslib.Code.finrank_bchCode_card_add_one,
+    Cslib.Code.isMDSCode_bchCode_card_add_one]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 8 (DOI \
+    10.1017/CBO9780511808968.009; PDF SHA-256 \
+    c197499ce97905539ee1709989c560432940142d2767b6bf0c2e5f80d9cba751), printed pp. 247–264, \
+    at commit fa36792f1f68. Compared the statements with Problem 8.15(3)–(4) and recomputed \
+    the root exponents for q up to 16. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/25468#issuecomment-8272411912"
+  scope := "For a field with q elements and k ≤ q + 1 there is a cyclic MDS code of length q \
+    + 1 and dimension k if q is even or k is odd. The dimension 0 is included for even q; \
+    the book starts at k = 1. The codes are BCH codes whose s root exponents b, …, b + s − 1 \
+    satisfy 2b + s ≡ 1 modulo q + 1, which makes the run symmetric under negation. MDS means \
+    that every nonzero codeword has weight at least n − k + 1. Parts 1 and 2 on the \
+    splitting field and the minimal polynomials are checked in CslibFrontierTests."
+
+register_result "roth-cyclic-hamming-converse" where
+  title := "Which cyclic codes with the length and dimension of a Hamming code correct one error"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 8.19",
+      locator := "Ch. 8, Problems, p. 264" }
+  ]
+  theorems := [Cslib.Code.three_le_minDist_cyclicCodeOfGen_iff]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 8 (DOI \
+    10.1017/CBO9780511808968.009; PDF SHA-256 \
+    c197499ce97905539ee1709989c560432940142d2767b6bf0c2e5f80d9cba751), printed pp. 247–264, \
+    at commit fa36792f1f68. Compared the equivalence with Problem 8.19 and checked it by \
+    brute force for small q and n, with equality and with strict inequality in the length \
+    condition. Six-point record: \
+    https://github.com/cslib-community/cslib-frontier/pull/25468#issuecomment-8272411912"
+  scope := "The generator g is a divisor of Xⁿ − 1 of degree m over the field with q \
+    elements, and q ^ m ≤ n(q − 1) + 1; the book has equality. It need not be monic. The \
+    minimum distance is at least three iff the exponent of g is n, g is irreducible, and n \
+    is coprime to q − 1. The exponent is the order of the root of g in F[X]/(g). The book \
+    assumes m > 1 and asks for the forward direction; its Examples 8.4 and 8.9 give the \
+    other one. If the inequality is strict or m = 0, both sides are false. For n = 1 and m = \
+    1 the code is zero, and its minimum distance is infinite by convention. The proof of \
+    irreducibility does not follow the book's steps 1–6, whose arithmetic is in \
+    CslibFrontierTests. It counts the products of nonzero constants and powers of X modulo \
+    g."

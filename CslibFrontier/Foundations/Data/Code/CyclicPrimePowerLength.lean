@@ -82,10 +82,7 @@ theorem BerlekampMasseyBCHForney.IsCyclicSubmodule.eq_cyclicCodeOfGen_X_sub_one 
     C = cyclicCodeOfGen n ((X - 1) ^ (n - Module.finrank F C)) := by
   have hpos : 0 < n := hn ▸ pow_pos (Fact.out : p.Prime).pos m
   obtain ⟨g, ⟨hm, hd, rfl⟩, _⟩ := (isCyclicSubmodule_iff_existsUnique_monic_gen hpos _).mp hc
-  have hle : g.natDegree ≤ n := by
-    have h := natDegree_le_of_dvd hd (monic_X_pow_sub_one (R := F) hpos.ne').ne_zero
-    rwa [← C_1, natDegree_X_pow_sub_C] at h
-  rw [finrank_cyclicCodeOfGen _ g hm.ne_zero, Nat.sub_sub_self hle,
+  rw [Nat.sub_eq_of_eq_add' (finrank_cyclicCodeOfGen_add_natDegree hpos hd).symm,
     ← eq_X_sub_one_pow_of_dvd hm (hn ▸ hd)]
 
 /-- In characteristic `p`, the polynomial `∑ j, j ^ i * X ^ j` over `j < p ^ m` is divisible by

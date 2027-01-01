@@ -51,7 +51,8 @@ variable {F E : Type*} [Field F] [Fintype F] [CommRing E] [IsDomain E] [Algebra 
   {n s : ℕ}
 
 omit [IsDomain E] [Algebra F E] in
-private theorem isOfFinOrder_of_orderOf_eq (hn : 0 < n)
+/-- An element of order `q ^ n - 1` has finite order if `n` is positive. -/
+theorem isOfFinOrder_of_orderOf_eq_card_pow_sub_one (hn : 0 < n)
     (hα : orderOf α = Fintype.card F ^ n - 1) : IsOfFinOrder α := by
   rw [← orderOf_pos_iff, hα]
   exact Nat.sub_pos_of_lt (Nat.one_lt_pow hn.ne' Fintype.one_lt_card)
@@ -61,7 +62,7 @@ private theorem le_mul_of_orderOf_eq (hn : 0 < n) (hα : orderOf α = Fintype.ca
     (hs : 0 < s) : (minpoly F (α ^ s)).natDegree ∣ n ∧
       Fintype.card F ^ n - 1 ≤ s * (Fintype.card F ^ (minpoly F (α ^ s)).natDegree - 1) := by
   have hq : 1 < Fintype.card F := Fintype.one_lt_card
-  have hf := isOfFinOrder_of_orderOf_eq hn hα
+  have hf := isOfFinOrder_of_orderOf_eq_card_pow_sub_one hn hα
   have hret (i : ℕ) := (natDegree_minpoly_pow_dvd_iff_modEq (F := F) hf (s := s) (i := i)).trans
     ((Nat.ModEq.comm).trans (Nat.modEq_iff_dvd' (Nat.le_mul_of_pos_right s (by positivity))))
   simp only [← Nat.mul_sub_one, hα] at hret
@@ -103,7 +104,7 @@ theorem natDegree_minpoly_pow_card_pow_add_one {k : ℕ} (hk : 0 < k)
   have hfac : (Fintype.card F ^ k + 1) * (Fintype.card F ^ k - 1) =
       Fintype.card F ^ (2 * k) - 1 := by
     rw [mul_comm 2, pow_mul, ← Nat.sq_sub_sq, one_pow]
-  have hf := isOfFinOrder_of_orderOf_eq (by omega) hα
+  have hf := isOfFinOrder_of_orderOf_eq_card_pow_sub_one (by omega) hα
   have hdvd : (minpoly F (α ^ (Fintype.card F ^ k + 1))).natDegree ∣ k := by
     rw [natDegree_minpoly_pow_dvd_iff_modEq hf, hα, ← hfac]
     refine ((Nat.modEq_iff_dvd' (Nat.le_mul_of_pos_right _ (by positivity))).mpr ?_).symm

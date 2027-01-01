@@ -12,13 +12,14 @@ public import CslibFrontier.Foundations.Data.Code.Basic
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.CyclicCodes
 public import Mathlib.FieldTheory.Minpoly.Basic
 public import Mathlib.GroupTheory.OrderOfElement
+public import Mathlib.RingTheory.AdjoinRoot
 import CslibFrontier.Foundations.Data.Code.BCHBound
 import CslibFrontier.Foundations.Data.Code.HammingBound
 import CslibFrontier.Foundations.Data.Code.Linear
+import CslibFrontier.Foundations.Data.Code.Singleton
 import CslibFrontier.Foundations.FieldTheory.Finite.ConjugateRoots
+import CslibFrontier.Foundations.FieldTheory.Finite.PolynomialExponent
 import Mathlib.FieldTheory.Finite.GaloisField
-import Mathlib.FieldTheory.Minpoly.Field
-import Mathlib.FieldTheory.Minpoly.Finite
 
 /-!
 # Cyclic Hamming codes
@@ -32,11 +33,14 @@ field, giving a codeword with two nonzero entries.
 ## Main results
 
 * `three_le_minDist_cyclicCodeOfGen_minpoly_iff` gives the coprimality criterion.
+* `three_le_minDist_cyclicCodeOfGen_iff` characterizes the generators of cyclic codes with the
+  length and redundancy of a Hamming code and minimum distance at least three.
 * `cyclicHamming_parameters` gives the exact dimension and minimum distance at Hamming lengths.
 
 ## References
 
-* [R. M. Roth, *Introduction to Coding Theory*, 2006, Examples 8.4, 8.8 and 8.9][Roth2006]
+* [R. M. Roth, *Introduction to Coding Theory*, 2006, Examples 8.4, 8.8 and 8.9,
+  and Problem 8.19][Roth2006]
 -/
 
 public section
@@ -157,5 +161,120 @@ theorem cyclicHamming_parameters (hm : 1 < Module.finrank F E)
   have h3 : hammingDist x 0 ≤ 3 := by
     exact (hammingDist_triangle_right x 0 y).trans (by omega)
   exact (minDist_le_hammingDist hx H.zero_mem h0).trans (by exact_mod_cast h3)
+
+/-! ### Necessity of the Hamming conditions -/
+
+section Converse
+
+variable {F} {g : F[X]}
+
+/-- A finite commutative ring in which at most one element is not a unit is a field. -/
+private theorem isField_of_card_le {R : Type*} [CommRing R] [Nontrivial R] [Fintype R]
+    [Fintype Rˣ] (h : Fintype.card R ≤ Fintype.card Rˣ + 1) : IsField R := by
+  classical
+  refine ⟨⟨0, 1, zero_ne_one⟩, mul_comm, fun {a} ha => ?_⟩
+  have hsurj : (univ : Finset Rˣ).image Units.val = univ.erase 0 := by
+    apply eq_of_subset_of_card_le
+    · intro x hx
+      obtain ⟨u, _, rfl⟩ := mem_image.mp hx
+      simp
+    · rw [card_erase_of_mem (mem_univ _), card_univ,
+        card_image_of_injective _ Units.val_injective, card_univ]
+      omega
+  have : a ∈ (univ : Finset Rˣ).image Units.val := by rw [hsurj]; simp [ha]
+  obtain ⟨u, _, rfl⟩ := mem_image.mp this
+  exact ⟨↑u⁻¹, u.mul_inv⟩
+
+/-- At distance three the products `a * x ^ i`, for `a ≠ 0` and `i < n`, are distinct units
+modulo `g`. -/
+private theorem mul_card_le_card_units (hn : 0 < n) (hdvd : g ∣ X ^ n - 1)
+    [Nontrivial (AdjoinRoot g)] [Fintype (AdjoinRoot g)ˣ]
+    (hd : 3 ≤ minDist (cyclicCodeOfGen n g : Set (Fin n → F))) :
+    n * (Fintype.card F - 1) ≤ Fintype.card (AdjoinRoot g)ˣ := by
+  let R := AdjoinRoot g
+  have key {e : ℕ} (he : 0 < e) (hen : e < n) (a : F) : ¬ g ∣ X ^ e - C a := fun h =>
+    absurd (hd.trans (minDist_le_two_of_dvd_X_pow_sub_C he hen h)) (by decide)
+  have hroot : AdjoinRoot.root g ^ n = 1 :=
+    orderOf_dvd_iff_pow_eq_one.mp (dvd_X_pow_sub_one_iff_orderOf_root_dvd.mp hdvd)
+  have hx : IsUnit (AdjoinRoot.root g) := IsUnit.of_pow_eq_one hroot hn.ne'
+  let φ : Fˣ × Fin n → Rˣ := fun p => Units.map (algebraMap F R).toMonoidHom p.1 * hx.unit ^ p.2.val
+  have hlt {a b : Fˣ} {i j : Fin n} (hij : i < j) : φ (a, i) ≠ φ (b, j) := by
+    intro h
+    have h' : algebraMap F R a = algebraMap F R b * AdjoinRoot.root g ^ (j.val - i.val) := by
+      have h1 := congrArg Units.val h
+      simp only [φ, Units.val_mul, Units.coe_map, Units.val_pow_eq_pow_val, IsUnit.unit_spec] at h1
+      apply (hx.pow i.val).mul_left_injective
+      simp only [mul_assoc, ← pow_add, Nat.sub_add_cancel hij.le]
+      exact h1
+    apply key (Nat.sub_pos_of_lt hij) (by omega) (↑(b⁻¹ * a) : F)
+    rw [← AdjoinRoot.mk_eq_zero, map_sub, map_pow, AdjoinRoot.mk_X, AdjoinRoot.mk_C, sub_eq_zero,
+      ← AdjoinRoot.algebraMap_eq, Units.val_mul, map_mul, h', ← mul_assoc, ← map_mul]
+    simp
+  have hφ : Function.Injective φ := by
+    rintro ⟨a, i⟩ ⟨b, j⟩ h
+    rcases lt_trichotomy i j with hij | rfl | hij
+    · exact absurd h (hlt hij)
+    · exact Prod.ext (Units.map_injective (algebraMap F R).injective (mul_right_cancel h)) rfl
+    · exact absurd h.symm (hlt hij)
+  have hle := Fintype.card_le_of_injective φ hφ
+  rwa [Fintype.card_prod, Fintype.card_units, Fintype.card_fin, mul_comm] at hle
+
+private theorem irreducible_of_three_le_minDist (hg : g ≠ 0) (hn : 0 < n)
+    (hdvd : g ∣ X ^ n - 1)
+    (hlen : Fintype.card F ^ g.natDegree ≤ n * (Fintype.card F - 1) + 1)
+    (hd : 3 ≤ minDist (cyclicCodeOfGen n g : Set (Fin n → F))) : Irreducible g := by
+  have hdeg : g.natDegree ≠ 0 := fun h0 => by
+    have hk := finrank_cyclicCodeOfGen_add_natDegree hn hdvd
+    have := finrank_add_le_card_add_one (d := 3)
+      (fun h => by rw [h, finrank_bot] at hk; omega) hd
+    rw [Fintype.card_fin] at this; omega
+  have : Nontrivial (AdjoinRoot g) := AdjoinRoot.nontrivial g (by
+    rw [degree_eq_natDegree hg]; exact_mod_cast hdeg)
+  have := (AdjoinRoot.powerBasis hg).finite
+  have := Module.finite_of_finite (M := AdjoinRoot g) F
+  have := Fintype.ofFinite (AdjoinRoot g)
+  have := Fintype.ofFinite (AdjoinRoot g)ˣ
+  rw [← AdjoinRoot.isField_iff_irreducible]
+  apply isField_of_card_le
+  rw [Module.card_eq_pow_finrank (K := F), (AdjoinRoot.powerBasis hg).finrank,
+    AdjoinRoot.powerBasis_dim]
+  exact hlen.trans (Nat.add_le_add_right (mul_card_le_card_units hn hdvd hd) 1)
+
+omit [Fintype F] [DecidableEq F] in
+/-- The minimal polynomial of the root of `g` differs from `g` by a unit. -/
+private theorem cyclicCodeOfGen_minpoly_root (hg : g ≠ 0) :
+    cyclicCodeOfGen n (minpoly F (AdjoinRoot.root g)) = cyclicCodeOfGen n g := by
+  have hu : IsUnit (C g.leadingCoeff⁻¹) := isUnit_C.mpr (by simpa using hg)
+  ext c
+  rw [mem_cyclicCodeOfGen_iff, mem_cyclicCodeOfGen_iff, AdjoinRoot.minpoly_root hg,
+    hu.mul_right_dvd]
+
+/-- **The cyclic codes with Hamming parameters** ([Roth2006], Problem 8.19, p. 264). Let `g` be a
+divisor of `X ^ n - 1` of degree `m`, where `q ^ m ≤ n * (q - 1) + 1`. The code generated by `g` has
+minimum distance at least three iff the exponent of `g` is `n`, `g` is irreducible and `n` is
+coprime to `q - 1`. The exponent is the order of the root of `g`, as in
+`dvd_X_pow_sub_one_iff_orderOf_root_dvd`. The book has `n = (q ^ m - 1) / (q - 1)` and `m > 1`, and
+asks for the forward direction. The other one is in its Examples 8.4 and 8.9. -/
+theorem three_le_minDist_cyclicCodeOfGen_iff {g : F[X]} (hn : 0 < n) (hdvd : g ∣ X ^ n - 1)
+    (hlen : Fintype.card F ^ g.natDegree ≤ n * (Fintype.card F - 1) + 1) :
+    3 ≤ minDist (cyclicCodeOfGen n g : Set (Fin n → F)) ↔
+      orderOf (AdjoinRoot.root g) = n ∧ Irreducible g ∧ n.Coprime (Fintype.card F - 1) := by
+  have hg : g ≠ 0 := ne_zero_of_dvd_ne_zero (monic_X_pow_sub_one hn.ne').ne_zero hdvd
+  have hiff (hi : Irreducible g) (he : orderOf (AdjoinRoot.root g) = n) :
+      3 ≤ minDist (cyclicCodeOfGen n g : Set (Fin n → F)) ↔ n.Coprime (Fintype.card F - 1) := by
+    have := Fact.mk hi
+    rw [← cyclicCodeOfGen_minpoly_root hg]
+    exact three_le_minDist_cyclicCodeOfGen_minpoly_iff F hn he
+  refine ⟨fun hd => ?_, fun ⟨he, hi, hc⟩ => (hiff hi he).mpr hc⟩
+  have ho := dvd_X_pow_sub_one_iff_orderOf_root_dvd.mp hdvd
+  have he : orderOf (AdjoinRoot.root g) = n := by
+    by_contra hne
+    exact absurd (hd.trans (minDist_le_two_of_dvd_X_pow_sub_C (a := 1) (Nat.pos_of_dvd_of_pos ho hn)
+      ((Nat.le_of_dvd hn ho).lt_of_ne hne)
+      (by simpa using dvd_X_pow_sub_one_iff_orderOf_root_dvd.mpr (dvd_refl _)))) (by decide)
+  have hi := irreducible_of_three_le_minDist hg hn hdvd hlen hd
+  exact ⟨he, hi, (hiff hi he).mp hd⟩
+
+end Converse
 
 end Cslib.Code

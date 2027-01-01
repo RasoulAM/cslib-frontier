@@ -9,7 +9,10 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.FieldTheory.Minpoly.IsConjRoot
+public import Mathlib.FieldTheory.Separable
+public import Mathlib.GroupTheory.OrderOfElement
 import Mathlib.FieldTheory.Minpoly.Finite
+import Mathlib.RingTheory.Polynomial.Cyclotomic.Roots
 
 /-!
 # Generator polynomial of a code with prescribed roots
@@ -25,12 +28,15 @@ before taking their product counts each conjugacy class exactly once.
 ## Main results
 
 * `rootGenerator_self_eq_prod` gives the linear factors for roots in the base field.
-* `rootGenerator_monic` needs integrality only at the prescribed points.
-* `rootGenerator_dvd_X_pow_sub_one` handles prescribed roots of unity.
+* `rootGenerator_monic` needs integrality only at the prescribed points, and
+  `rootGenerator_image_pow_monic` applies to powers of one integral element.
+* `rootGenerator_dvd_X_pow_sub_one` handles prescribed roots of unity,
+  and `rootGenerator_image_pow_dvd_X_pow_sub_one` handles powers of one root of unity.
 * `natDegree_rootGenerator_le` bounds the degree by the number of classes
   times the extension degree.
 
 * `rootGenerator_dvd_iff` identifies divisibility with vanishing at the prescribed roots.
+* `separable_and_splits_of_dvd_X_pow_sub_one` applies to every divisor of `X ^ n - 1`.
 * `aeval_rootGenerator_eq_zero_iff` describes the full set of roots in the extension.
 * `rootGenerator_rootSet` reconstructs a monic separable polynomial from its roots.
 * `exists_rootGenerator_eq` selects a set of roots with no repeated conjugacy class.
@@ -84,6 +90,11 @@ theorem rootGenerator_monic (hs : ∀ x ∈ s, IsIntegral F x) : (rootGenerator 
   rw [rootGenerator_eq_prod]
   exact monic_prod_of_monic _ _ (monic_of_mem_minpoly_image F s hs)
 
+/-- Prescribed powers of one integral element give a monic generator. -/
+theorem rootGenerator_image_pow_monic [DecidableEq E] {ι : Type*} {α : E} (hα : IsIntegral F α)
+    (S : Finset ι) (f : ι → ℕ) : (rootGenerator F (S.image fun i => α ^ f i)).Monic :=
+  rootGenerator_monic F _ (Finset.forall_mem_image.mpr fun i _ => hα.pow (f i))
+
 /-- Each conjugacy class contributes its degree once to the generator degree. -/
 theorem natDegree_rootGenerator [DecidableEq F] (hs : ∀ x ∈ s, IsIntegral F x) :
     (rootGenerator F s).natDegree = ∑ p ∈ s.image (minpoly F), p.natDegree := by
@@ -128,6 +139,28 @@ theorem rootGenerator_dvd_X_pow_sub_one {s : Finset E} {n : ℕ} (h : ∀ x ∈ 
   rw [rootGenerator_dvd_iff]
   intro x hx
   simp [h x hx]
+
+/-- Prescribed powers of an `n`th root of unity give a divisor of `X ^ n - 1`. -/
+theorem rootGenerator_image_pow_dvd_X_pow_sub_one [DecidableEq E] {ι : Type*} {α : E} {n : ℕ}
+    (hα : α ^ n = 1) (S : Finset ι) (f : ι → ℕ) :
+    rootGenerator F (S.image fun i => α ^ f i) ∣ X ^ n - 1 :=
+  rootGenerator_dvd_X_pow_sub_one F (Finset.forall_mem_image.mpr fun i _ => by
+    rw [pow_right_comm, hα, one_pow])
+
+variable {F} in
+/-- If the extension has an element of order `n`, every divisor of `X ^ n - 1` is separable and
+splits there. -/
+theorem separable_and_splits_of_dvd_X_pow_sub_one {α : E} {n : ℕ} (hn : 0 < n)
+    (hα : orderOf α = n) {g : F[X]} (hg : g ∣ X ^ n - 1) :
+    g.Separable ∧ (g.map (algebraMap F E)).Splits := by
+  have hp := IsPrimitiveRoot.iff_orderOf.mpr hα
+  have hne : (X ^ n - 1 : F[X]) ≠ 0 := by simpa using X_pow_sub_C_ne_zero hn (1 : F)
+  have : NeZero n := ⟨hn.ne'⟩
+  have hnF : (n : F) ≠ 0 := fun h => hp.neZero'.out (by
+    simpa using congrArg (algebraMap F E) h)
+  refine ⟨(X_pow_sub_one_separable_iff.mpr hnF).of_dvd hg,
+    Splits.of_dvd ?_ (Polynomial.map_ne_zero hne) (Polynomial.map_dvd _ hg)⟩
+  simpa using X_pow_sub_one_splits hp
 
 /-- The generator has as roots precisely the conjugates of the prescribed elements. -/
 theorem aeval_rootGenerator_eq_zero_iff (hs : ∀ x ∈ s, IsIntegral F x) (y : E) :
