@@ -88,9 +88,7 @@ theorem exists_computes_iff_mem_eval_map [Fintype K] [Finite Λ] [Finite σ] [�
     ∃ (k : ℕ) (State : Type) (_ : Finite State) (tm : MultiTapeTM k Bool State),
       ∀ a w, tm.Computes (encIn a) w ↔ w ∈ (StateTransition.eval (step M) (start a)).map read := by
   let fin : Option (Cfg Γ Λ σ) → List Bool := fun o => (o.map read).getD []
-  have hfin : ComputableInPolyTime fin (encSilentOption encCfg) encBits :=
-    optionGetDWithInput (optionMapWithInput (f := fun _ c => read c) id'
-      (hread.comp (snd _ _))) (const [])
+  have hfin : ComputableInPolyTime fin (encSilentOption encCfg) encBits := by polytime [fin]
   obtain ⟨k, State, hState, tm, _, _, hterm, hdiv⟩ := exists_partial_iterateWhile
     (encState := encSilentOption encCfg) (encOut := encBits)
     (init := fun a => some (start a)) (step := haltRound M) (fin := fin)

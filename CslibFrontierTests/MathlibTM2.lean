@@ -8,8 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Machines.Turing.TM2.Computable
-import CslibFrontier.Computability.Machines.Turing.TM2.PolySpace
-import CslibFrontier.Computability.Machines.Turing.TM2.PolyTime
 -- The PSPACE examples below use `mem_PSPACE_iff_tm2` in both directions.
 import CslibFrontier.Computability.Machines.Turing.TM2.Reverse.Transfer -- shake: keep
 import Mathlib.Logic.Equiv.Bool
