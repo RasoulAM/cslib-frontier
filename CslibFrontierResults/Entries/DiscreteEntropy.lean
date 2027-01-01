@@ -17,6 +17,7 @@ import CslibFrontier.Probability.Divergence.Mixture
 import CslibFrontier.Probability.Divergence.MixtureDerivative
 import CslibFrontier.Probability.Divergence.Product
 import CslibFrontier.Probability.Divergence.Quantization
+import CslibFrontier.Probability.Entropy.BinaryGaussian
 import CslibFrontier.Probability.Entropy.CrossEntropy
 import CslibFrontier.Probability.Entropy.Infinite
 import CslibFrontier.Probability.Entropy.Kernel
@@ -342,6 +343,29 @@ register_result "kl-simple-tests" where
     (https://github.com/cslib-community/cslib-frontier/pull/25474#independent-source-check)."
   scope := "Real simple tests in nats. Negative objectives are clipped at zero, \
     attained by the zero test. Includes infinite divergence."
+
+register_result "binary-gaussian-equivocation" where
+  title := "Equivocation of a bit in Gaussian noise"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Example 1.4(2)",
+      locator := "CUP prepublication 2024-08-16, p. 10 (PDF p. 35)" }
+  ]
+  theorems := [
+    Cslib.Probability.binaryGaussian_comp_uniform,
+    Cslib.Probability.posterior_binaryGaussian_true,
+    Cslib.Probability.kernelConditionalEntropy_binaryGaussian,
+    Cslib.Probability.monotone_kernelConditionalEntropy_binaryGaussian,
+    Cslib.Probability.kernelConditionalEntropy_binaryGaussian_zero,
+    Cslib.Probability.tendsto_kernelConditionalEntropy_binaryGaussian_zero,
+    Cslib.Probability.tendsto_kernelConditionalEntropy_binaryGaussian_atTop
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    c6a4ff0ce6dd83abe962701c2d323a8a7570b398 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25487#independent-source-check)."
+  scope := "Monotonicity for finite priors. Posterior almost everywhere and limits for a fair bit."
+
 
 register_result "mixture-divergence-derivatives" where
   title := "Right derivatives of divergence along probability mixtures"

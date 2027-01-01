@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Davide Paglieri
 -/
 
 module
@@ -199,6 +199,15 @@ end ProbabilityTheory
 namespace Cslib.ForMathlib.ProbabilityTheory
 
 open _root_.ProbabilityTheory
+
+/-- Scaling a standard normal by the standard deviation and translating by the mean
+gives the real Gaussian law, including the point mass at zero variance. -/
+theorem gaussianReal_eq_map_affine (μ : ℝ) {v : ℝ≥0} :
+    Measure.map (fun x : ℝ => Real.sqrt (v : ℝ) * x + μ) (gaussianReal 0 1) =
+      gaussianReal μ v := by
+  refine (gaussianReal_add_const (gaussianReal_const_mul HasLaw.id _) μ).map_eq.trans ?_
+  rw [mul_zero, zero_add, mul_one]
+  exact congrArg _ (NNReal.eq (Real.sq_sqrt v.coe_nonneg))
 
 /-- Reflection invariance of Bochner integrals under a centered real Gaussian `gaussianReal 0 v`. -/
 theorem integral_neg_gaussianReal_zero (v : ℝ≥0) (f : ℝ → ℝ) :
