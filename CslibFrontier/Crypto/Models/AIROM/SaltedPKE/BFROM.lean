@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Models.AIROM.SaltedPKE.Defs
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Mixture
+import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.RunLogAgree
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunLog
@@ -63,13 +64,6 @@ open scoped NNReal ENNReal Probability
 section Helpers
 
 variable {Salt PK R C State Req : Type} {mLen : ℕ}
-
-private theorem run_simulateState_log {Q M α : Type}
-    (p : ProbOracleComp (fun _ : Q => M) α) (H : Q → M) :
-    ((simulateState logHandler p).run []).run (fun x => pure (H x)) =
-      p.runLog fun x => pure (H x) := by
-  rw [run_simulateState, runLog]
-  rfl
 
 private theorem bind_eval_runLog_fixedPad_eq_blind
     (sel : Req → BitString mLen) (B : SaltedPKEOnline Salt PK R C State Req mLen)
@@ -242,15 +236,6 @@ private theorem avg_salt_pk_r_split_fixed
   rw [ENNReal.toReal_add hd hc', ENNReal.toReal_div, ENNReal.toReal_mul, ENNReal.toReal_mul,
     ENNReal.toReal_natCast, ENNReal.toReal_natCast, ENNReal.toReal_natCast] at hr
   simpa only [ENNReal.coe_toReal, Game.coe_succProbability] using hr
-
-private theorem bind_comm_triple {α β γ δ ε : Type}
-    (μ : PMF α) (ν₁ : PMF β) (ν₂ : PMF γ) (ν₃ : PMF δ) (k : α → β → γ → δ → PMF ε) :
-    (μ.bind fun h => ν₁.bind fun a => ν₂.bind fun b => ν₃.bind fun c => k h a b c) =
-      ν₁.bind fun a => ν₂.bind fun b => ν₃.bind fun c => μ.bind fun h => k h a b c := by
-  rw [PMF.bind_comm]
-  refine congrArg (PMF.bind ν₁) (funext fun _ => ?_)
-  rw [PMF.bind_comm]
-  exact congrArg (PMF.bind ν₂) (funext fun _ => PMF.bind_comm ..)
 
 private theorem findSome_preimage_eq_any
     [DecidableEq Salt] [DecidableEq PK] [DecidableEq C]

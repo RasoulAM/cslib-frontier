@@ -45,7 +45,7 @@ over `(Salt x K x X -> R)` random oracles:
   (`tableEmb`, `prob_uniformOracle_apply_eq`, `prob_uniformOracle_exists_eq`,
   `expected_image_card_uniformOracle`, `image_card_le_sum_extend`,
   `prob_uniformOracle_majBit_agree`, `one_sub_inv_pow_le_two_fifths`,
-  `negligible_bitString_two_pow`).
+  `negligible_bitString_two_pow`, `bind_comm_triple`, `pmf_uniform_first_bit_beq`).
 -/
 
 namespace Cslib.Crypto.AIROM
@@ -1149,5 +1149,26 @@ public theorem negligible_bitString_two_pow :
     exact le_of_eq (by field_simp)
   have hp : PolynomiallyBounded (fun _ : ℕ => 1) := .const 1
   negligible eventually hle
+
+/-- Commute an outer `PMF.bind` past three nested `PMF.bind` calls. -/
+public theorem bind_comm_triple {α β γ δ ε : Type}
+    (μ : PMF α) (ν₁ : PMF β) (ν₂ : PMF γ) (ν₃ : PMF δ) (k : α → β → γ → δ → PMF ε) :
+    (μ.bind fun h => ν₁.bind fun a => ν₂.bind fun b => ν₃.bind fun c => k h a b c) =
+      ν₁.bind fun a => ν₂.bind fun b => ν₃.bind fun c => μ.bind fun h => k h a b c := by
+  rw [PMF.bind_comm]
+  refine congrArg (PMF.bind ν₁) (funext fun _ => ?_)
+  rw [PMF.bind_comm]
+  exact congrArg (PMF.bind ν₂) (funext fun _ => PMF.bind_comm ..)
+
+/-- Under a uniform `BitString (mLen + 1)` distribution, bit `0` equals any fixed `b : Bool`
+with probability `2⁻¹`. -/
+public theorem pmf_uniform_first_bit_beq {mLen : ℕ} (b : Bool) :
+    ((PMF.uniformOfFintype (BitString (mLen + 1))).bind
+      fun u => PMF.pure (u 0 == b)) true = 2⁻¹ := by
+  have hm := Probability.PMF.uniformOfFintype_pi_map_eval (π := fun _ : Fin (mLen + 1) => Bool) 0
+  have hcomp : (fun u : BitString (mLen + 1) => PMF.pure (u 0 == b)) =
+      (fun x : Bool => PMF.pure (x == b)) ∘ fun u => u 0 := rfl
+  rw [hcomp, ← PMF.bind_map, hm, PMF.bind_apply, tsum_bool]
+  cases b <;> simp [PMF.uniformOfFintype_apply]
 
 end Cslib.Crypto.AIROM

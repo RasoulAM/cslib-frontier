@@ -15,7 +15,6 @@ import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Latch
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Probability.PMF.UniformPi
@@ -1105,15 +1104,6 @@ private theorem succProb_maj_real_eq {N Req : Type} [Fintype N] [Nonempty N] [De
         (sel req 0)]
   rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, ← mul_assoc,
     inv_mul_cancel₀ (by exact_mod_cast Fintype.card_ne_zero (α := N)), one_mul]
-
-private theorem pmf_uniform_first_bit_beq {mLen : ℕ} (b : Bool) :
-    ((PMF.uniformOfFintype (BitString (mLen + 1))).bind
-      fun ct => PMF.pure (ct 0 == b)) true = 2⁻¹ := by
-  have hm := Probability.PMF.uniformOfFintype_pi_map_eval (π := fun _ : Fin (mLen + 1) => Bool) 0
-  have hcomp : (fun ct : BitString (mLen + 1) => PMF.pure (ct 0 == b)) =
-      (fun x : Bool => PMF.pure (x == b)) ∘ (fun ct => ct 0) := rfl
-  rw [hcomp, ← PMF.bind_map, hm, PMF.bind_apply, tsum_bool]
-  cases b <;> simp [PMF.uniformOfFintype_apply]
 
 /-- **Unsalted IND$-CPA Constant-Advantage Break.** Exact advantage `1 / 4` with `S >= |N|` bits.
 -/

@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Models.AIROM.SaltedPKE.Defs
 public import CslibFrontier.Crypto.Models.AIROM.SaltedPKE.BFROM
 public import CslibFrontier.Crypto.Models.AIROM.SaltedPKE.AIROM
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Crypto.Models.AIROM.SaltedSlice
 import CslibFrontier.Tactic.Negligible
 import Mathlib.Tactic.Linarith
 
@@ -129,13 +129,6 @@ private theorem succProb_unsalted_ideal_eq {Req : Type}
     (hS : Fintype.card PK * Fintype.card C ≤ S) :
     (Game.succProbability (saltedPKEIdealGame pkGen f
       (unsaltedPKETableAdversary (mLen := mLen) f req hS)) : ℝ) = 1 / 2 := by
-  have hbit (b : Bool) : ((PMF.uniformOfFintype (BitString (mLen + 1))).bind
-      fun u => PMF.pure (u 0 == b)) true = 2⁻¹ := by
-    have hm := Probability.PMF.uniformOfFintype_pi_map_eval (π := fun _ : Fin (mLen + 1) => Bool) 0
-    have hcomp : (fun u : BitString (mLen + 1) => PMF.pure (u 0 == b)) =
-        (fun x : Bool => PMF.pure (x == b)) ∘ fun u => u 0 := rfl
-    rw [hcomp, ← PMF.bind_map, hm, PMF.bind_apply, tsum_bool]
-    cases b <;> simp [PMF.uniformOfFintype_apply]
   have hrun (H : SaltedPKEDomain Unit PK R → BitString (mLen + 1)) :
       ProbComp.eval ((saltedPKEIdealExperiment pkGen f
         ((unsaltedPKETableAdversary (mLen := mLen) f req hS).online
@@ -151,7 +144,7 @@ private theorem succProb_unsalted_ideal_eq {Req : Type}
             (unsaltedPKEEmb hS (unsaltedPKETable f H)) (pk, f pk r)) true) = 2⁻¹ from
       fun _ _ => by
         rw [← PMF.bind_apply]
-        exact hbit _, ENNReal.tsum_mul_right, PMF.tsum_coe,
+        exact pmf_uniform_first_bit_beq (mLen := mLen) _, ENNReal.tsum_mul_right, PMF.tsum_coe,
       one_mul]
   rw [Game.coe_succProbability, saltedPKEIdealGame, airomGame, PMF.bind_apply]
   simp_rw [hrun, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
