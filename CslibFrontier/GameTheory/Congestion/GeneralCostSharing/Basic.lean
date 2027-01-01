@@ -23,7 +23,8 @@ import Mathlib.Tactic.NormNum
 # General network cost-sharing games, priority shares, and weighted proportional shares
 
 Core definitions and foundational properties for general network cost-sharing schemes
-([TardosWexler2007], Section 19.3.5, p. 501, and Exercise 19.10, p. 514):
+([TardosWexler2007], Section 19.3.5, pp. 500-502 [definitions on p. 501], and Exercise 19.10,
+p. 514):
 
 1. **General network cost-sharing games (`NetworkCostSharingGame`)**: resource sets
    `resources : ∀ i, S i → Finset E`, fixed edge costs `edgeCost : E → ℝ`, and per-edge shares
@@ -70,10 +71,11 @@ open Finset
 
 /-! ### Section 19.3.5: General cost-sharing games -/
 
-/-- A **general network cost-sharing game** ([TardosWexler2007], Section 19.3.5, p. 501): each
-player `i : ι` selects a strategy `a : S i` using resource set `resources i a : Finset E`, each
-edge `e : E` has fixed cost `edgeCost e`, and `share e i U` (`ξ_e(i, U)`) specifies player `i`'s
-cost share for edge `e` when the set of users of `e` is `U : Finset ι`. -/
+/-- A **general network cost-sharing game** ([TardosWexler2007], Section 19.3.5, pp. 500-502;
+definitions on p. 501): each player `i : ι` selects a strategy `a : S i` using resource set
+`resources i a : Finset E`, each edge `e : E` has fixed cost `edgeCost e`, and `share e i U`
+(`ξ_e(i, U)`) specifies player `i`'s cost share for edge `e` when the set of users of `e` is
+`U : Finset ι`. -/
 structure NetworkCostSharingGame (ι : Type*) (S : ι → Type*) (E : Type*) where
   /-- Resources (edges) used by player `i` under strategy `a`. -/
   resources : ∀ i, S i → Finset E
@@ -92,13 +94,13 @@ variable {ι : Type*} {S : ι → Type*} {E : Type*} (G : NetworkCostSharingGame
 @[expose] def IsNonneg : Prop :=
   ∀ e i U, 0 ≤ G.share e i U
 
-/-- **Fairness** ([TardosWexler2007], Section 19.3.5, p. 501): players not using edge `e` pay `0`.
--/
+/-- **Fairness** ([TardosWexler2007], Section 19.3.5, pp. 500-502; p. 501): players not using edge
+`e` pay `0`. -/
 @[expose] def IsFair : Prop :=
   ∀ e i U, i ∉ U → G.share e i U = 0
 
-/-- **Budget-balance** ([TardosWexler2007], Section 19.3.5, p. 501): the shares on every used edge
-sum to the edge cost `c_e`. -/
+/-- **Budget-balance** ([TardosWexler2007], Section 19.3.5, pp. 500-502; p. 501): the shares on
+every used edge sum to the edge cost `c_e`. -/
 @[expose] def IsBudgetBalanced : Prop :=
   ∀ e (U : Finset ι), U.Nonempty → ∑ i ∈ U, G.share e i U = G.edgeCost e
 
@@ -149,10 +151,10 @@ end NetworkCostSharingGame
 
 section PriorityScheme
 
-/-- **Ordered-priority cost-sharing method** ([TardosWexler2007], Proof of Theorem 19.15, p. 501):
-given a linear ordering `order : Fin (Fintype.card ι) ≃ ι` of players, the player in `U` with
-minimum index `order.symm i` pays the full edge cost `edgeCost e`, while all other players pay `0`.
--/
+/-- **Ordered-priority cost-sharing method** ([TardosWexler2007], Section 19.3.5, pp. 500-502;
+proof of Theorem 19.15, p. 501): given a linear ordering `order : Fin (Fintype.card ι) ≃ ι` of
+players, the player in `U` with minimum index `order.symm i` pays the full edge cost `edgeCost e`,
+while all other players pay `0`. -/
 noncomputable def priorityShare {ι E : Type*} [Fintype ι] [DecidableEq ι]
     (order : Fin (Fintype.card ι) ≃ ι) (edgeCost : E → ℝ) (e : E) (i : ι) (U : Finset ι) : ℝ :=
   if i ∈ U ∧ ∀ j ∈ U, order.symm i ≤ order.symm j then edgeCost e else 0

@@ -7,7 +7,9 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (test driver)
 
+import CslibFrontier.GameTheory.Congestion.AtomicSplittable
 import CslibFrontier.GameTheory.Congestion.CapacityAugmentation
+import CslibFrontier.GameTheory.Congestion.GeneralCostSharing
 import CslibFrontier.GameTheory.Congestion.WardropNoRegret
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
@@ -33,15 +35,20 @@ Checked concrete instances exercising the nonatomic selfish routing developments
   matching the `4/3` upper bound of `HasAffineLatencies.cost_le_four_thirds_restrictPaths` along
   the explicit two-path embedding `Fin 2 ↪ Fin 3`.
 * **Capacity augmentation and concave Pigou bound**: `2r` augmentation and `speedup 2` hold on
-  polynomial Pigou networks (`x ^ 4`) while failing in unweighted atomic congestion games
-  (`972 > 128`); for affine latencies `(5/4) r` suffices (`δ = 1/4`) whereas `δ = 1/8 < 1/4` fails
-  on Pigou (`7/8 < 1`); for general latencies no factor below `1 / δ` suffices at rate `1 + δ`;
-  `Real.sqrt` belongs to `concaveLatencies`, so its price of anarchy is at
-  most `4/3` (with `pigouRatio Real.sqrt 1 (4/9) = 27/23 ≤ 4/3`).
+  polynomial Pigou networks (`x ^ 4`) while failing in directed-network unweighted atomic selfish
+  routing (`112 > 100`); for affine latencies `(5/4) r` suffices (`δ = 1/4`) whereas
+  `δ = 1/8 < 1/4` fails on Pigou (`7/8 < 1`); for general latencies no factor below `1 / δ`
+  suffices at rate `1 + δ`; `Real.sqrt` belongs to `concaveLatencies`, so its price of anarchy is
+  at most `4/3` (with `pigouRatio Real.sqrt 1 (4/9) = 27/23 ≤ 4/3`).
 * **Online no-regret routing**: on `pigouNetwork (fun x => x) 1`, a two-day flow sequence with
   average external regret `1/8` has time average `![3/4, 1/4]`, which is `(1/8)`-Wardrop (actual
   Wardrop gap `1/16 ≤ 1/8`), whereas quadratic `x ^ 2` breaks literal `ε`-preservation
   (`45/64 > 44/64`) and satisfies the Lipschitz `O(ε + √ε)` bound.
+* **Nonoblivious single-sink cost sharing (Theorem 19.15)**: on the complete graph on `Fin 3` with
+  common sink `0`, two players at sources `1` and `2`, and unit edge costs,
+  `exists_nonoblivious_costSharing_poa_le_two` produces a nonnegative, fair, budget-balanced
+  scheme admitting a pure Nash equilibrium with social cost at most twice any connecting Steiner
+  edge set (at most `4` against `{s(0, 1), s(0, 2)}`) and at most twice any strategy profile.
 -/
 
 set_option linter.privateModule false
@@ -519,7 +526,8 @@ example :
   exact ⟨hreg, havg, happ, hgap⟩
 
 open Classical in
-/-- Per-day convergence checks ([BlumMansour2007AGT], Section 4.7, pp. 97–98) on `linearPigou`:
+/-- Per-day convergence checks ([BlumMansour2007AGT], Section 4.7, pp. 96-99; pp. 97-98) on
+`linearPigou`:
 (a) on `![3 / 4, 1 / 4]` (`(1 / 16)`-Wardrop), `sum_within_excessLatency_ge_of_isApproxWardrop_unit`
     at `β = 1 / 4` guarantees at least `3 / 4` of users within `1 / 4` of the best path;
 (b) at zero average regret (`f t = ![1, 0]`), `isWardrop_of_hasAvgRegretLe_zero` certifies every
@@ -625,5 +633,170 @@ example :
       norm_num [linearPigou, pigouNetwork]
   exact ⟨not_hasAvgRegretLe_zero _ _ _, hnot_feas, hreg1,
     linearPigou_hasAffineLatencies.isApproxWardrop_timeAverageFlow hreg1⟩
+
+/-! ### 6. Atomic `2r` capacity-augmentation counterexample checks -/
+
+/-- Positive and negative checks on the directed-network Exercise 18.8(b) counterexample
+`exists_atomic_pureNash_socialCost_gt_doubled`, `FiveArcNetwork.dipathEquiv`,
+`FiveArcNetwork.isDipath_iff`, `atomicAugmentCounterexample`, and `atomicAugmentDoubled`:
+* the extracted witness provides a simple directed acyclic network whose `pathEquiv` certifies
+  that EVERY Boolean strategy choice produces a legal `Multidigraph.IsDipath` (with distinct
+  paths for `false` vs. `true` and exact bijection with all simple `s_i`-`t` dipaths), matching
+  `C₁.resources`, degree-4 polynomial latencies `polynomialLatencies 4`, continuous nonnegative
+  nondecreasing real latencies `c`, copy-symmetric `s_star`, doubled loads
+  `C₂.load s_star e = 2 * C₁.load (fun i => s_star (0, i)) e`, and violates
+  `socialCost s ≤ socialCost s_star`;
+* `FiveArcNetwork.isDipath_iff` accepts `[1, 2]` for commodity `0` and `[3, 2]` for commodity `1`
+  while rejecting cross-commodity `[4]` for commodity `0`;
+* the concrete games expose their resources and latencies directly, while splitting a single
+  player copy `Function.update (fun _ => true) (0, 0) false` breaks copy-symmetry. -/
+example :
+    (∃ (src tgt : Fin 5 → Fin 4) (source : Fin 3 → Fin 4) (sink : Fin 4)
+        (pathEquiv : ∀ i : Fin 3,
+          Bool ≃ {q : List (Fin 5) // Cslib.Multidigraph.IsDipath src tgt (source i) sink q})
+        (c : Fin 5 → ℝ → ℝ)
+        (C₁ : CongestionGame (Fin 3) (fun _ => Bool) (Fin 5))
+        (C₂ : CongestionGame (Fin 2 × Fin 3) (fun _ => Bool) (Fin 5))
+        (s : Fin 3 → Bool) (s_star : Fin 2 × Fin 3 → Bool),
+        (∀ i b, Cslib.Multidigraph.IsDipath src tgt (source i) sink (pathEquiv i b).val) ∧
+        (∀ i, (pathEquiv i false).val ≠ (pathEquiv i true).val) ∧
+        (∀ i b, C₁.resources i b = (pathEquiv i b).val.toFinset) ∧
+        (∀ e, c e ∈ polynomialLatencies 4) ∧
+        (∀ e, ContinuousOn (c e) (Set.Ici 0)) ∧
+        (∀ i, s_star (0, i) = s_star (1, i)) ∧
+        (∀ e, C₂.load s_star e = 2 * C₁.load (fun i => s_star (0, i)) e) ∧
+        ¬ (C₁.toCostGame.socialCost s ≤ C₂.toCostGame.socialCost s_star)) ∧
+    Cslib.Multidigraph.IsDipath FiveArcNetwork.src FiveArcNetwork.tgt
+      (FiveArcNetwork.source 0) FiveArcNetwork.sink [1, 2] ∧
+    ¬ Cslib.Multidigraph.IsDipath FiveArcNetwork.src FiveArcNetwork.tgt
+      (FiveArcNetwork.source 0) FiveArcNetwork.sink [4] ∧
+    CongestionGame.atomicAugmentCounterexample.resources 0 false = {0} ∧
+    CongestionGame.atomicAugmentCounterexample.latency 2 3 = 81 ∧
+    CongestionGame.atomicAugmentDoubled.resources (1, 1) true = {4} ∧
+    CongestionGame.atomicAugmentDoubled.latency 2 2 = 16 ∧
+    ¬ (∀ i : Fin 3,
+        Function.update (fun _ : Fin 2 × Fin 3 => true) (0, 0) false (0, i) =
+          Function.update (fun _ : Fin 2 × Fin 3 => true) (0, 0) false (1, i)) := by
+  obtain ⟨src, tgt, source, sink, pathEquiv, c, C₁, C₂, s, s_star,
+      _, _, hres1, _, hpoly, hcont, _, _, _, _, hsym, hload_dbl, _, _, _, hlt⟩ :=
+    CongestionGame.exists_atomic_pureNash_socialCost_gt_doubled
+  refine ⟨⟨src, tgt, source, sink, pathEquiv, c, C₁, C₂, s, s_star,
+      fun i b => (pathEquiv i b).property,
+      fun i h => Bool.false_ne_true ((pathEquiv i).injective (Subtype.ext h)),
+      hres1, hpoly, hcont, hsym, hload_dbl, not_le.2 hlt⟩,
+    FiveArcNetwork.isDipath_pathArcs 0 true,
+    fun h => by
+      obtain ⟨b, hb, _⟩ := (FiveArcNetwork.isDipath_iff 0 [4]).1 h
+      cases b <;> simp [FiveArcNetwork.pathArcs] at hb,
+    ?_, ?_, ?_, ?_, ?_⟩
+  · decide
+  · simp only [CongestionGame.atomicAugmentCounterexample, CongestionGame.atomicAugmentLatency]
+    norm_num
+  · decide
+  · simp only [CongestionGame.atomicAugmentDoubled, CongestionGame.atomicAugmentLatency]
+    norm_num
+  · intro h
+    have h0 := h 0
+    simp at h0
+
+/-! ### 7. Five-arc player-splitting paradox and three-edge common-terminal negative check -/
+
+/-- Three-edge common-terminal affine atomic splittable game (`s_0 = s_1`, `t_0 = t_1`, latencies
+`x, 2x, 2`) where both commodities have access to all three parallel edges `{0}, {1}, {2}`. -/
+private def commonTerminal3Edge : AtomicSplittableGame (Fin 2) (Fin 2) (Fin 6) (Fin 3) where
+  commodity p := if p.val < 3 then 0 else 1
+  resources p := {⟨p.val % 3, Nat.mod_lt _ (by decide)⟩}
+  playerCommodity i := i
+  rate _ := 1
+  latency
+    | 0, x => x
+    | 1, x => 2 * x
+    | 2, _ => 2
+
+/-- Positive check of the five-arc dipath enumeration `isDipath_splittingParadox_iff` and
+`splitting_strictly_decreases_equilibrium_cost`, paired with the negative boundary witness that the
+three-edge common-terminal variant `commonTerminal3Edge` breaks `splittingParadoxEq` (shifting
+`1 / 2` from edge `2` to edge `0` reduces player `1`'s cost by `7 / 20`). -/
+example :
+    Cslib.Multidigraph.IsDipath FiveArcNetwork.src FiveArcNetwork.tgt
+      (FiveArcNetwork.source 0) FiveArcNetwork.sink [1, 2] ∧
+    Cslib.Multidigraph.IsDipath FiveArcNetwork.src FiveArcNetwork.tgt
+      (FiveArcNetwork.source 1) FiveArcNetwork.sink [3, 2] ∧
+    ¬ Cslib.Multidigraph.IsDipath FiveArcNetwork.src FiveArcNetwork.tgt
+      (FiveArcNetwork.source 1) FiveArcNetwork.sink [0] ∧
+    (AtomicSplittableGame.splittingParadoxGame.splitPlayer 0).cost
+        AtomicSplittableGame.splittingParadoxSplitEq <
+      AtomicSplittableGame.splittingParadoxGame.cost AtomicSplittableGame.splittingParadoxEq ∧
+    ¬ commonTerminal3Edge.IsEquilibrium
+        (fun i => if i = 0 then ![4 / 5, 1 / 5, 0, 0, 0, 0] else ![0, 0, 0, 0, 2 / 5, 3 / 5]) := by
+  have hpar := AtomicSplittableGame.splitting_strictly_decreases_equilibrium_cost
+  refine ⟨(AtomicSplittableGame.isDipath_splittingParadox_iff 0 [1, 2]).2
+      ⟨1, ⟨rfl, rfl⟩, fun p ⟨_, hp⟩ => by
+        fin_cases p <;> simp [AtomicSplittableGame.splittingParadoxPathArcs,
+          FiveArcNetwork.pathArcs] at hp ⊢⟩,
+    (AtomicSplittableGame.isDipath_splittingParadox_iff 1 [3, 2]).2
+      ⟨2, ⟨rfl, rfl⟩, fun p ⟨_, hp⟩ => by
+        fin_cases p <;> simp [AtomicSplittableGame.splittingParadoxPathArcs,
+          FiveArcNetwork.pathArcs] at hp ⊢⟩,
+    fun h => by
+      obtain ⟨p, ⟨hp1, hp2⟩, _⟩ := (AtomicSplittableGame.isDipath_splittingParadox_iff 1 [0]).1 h
+      fin_cases p <;>
+        simp [AtomicSplittableGame.splittingParadoxGame,
+          AtomicSplittableGame.splittingParadoxPathArcs, FiveArcNetwork.pathArcs] at hp1 hp2,
+    (hpar.2.2.2.2.2.2 _ _ AtomicSplittableGame.splittingParadoxEq_isEquilibrium.1
+      AtomicSplittableGame.splittingParadoxSplitEq_isEquilibrium.1).2.2, ?_⟩
+  intro heq
+  let g : Fin 6 → ℝ := ![0, 0, 0, 1 / 2, 2 / 5, 1 / 10]
+  have hg : commonTerminal3Edge.IsPlayerFeasible 1 g := by
+    refine ⟨fun p => by fin_cases p <;> norm_num [g],
+      fun p hp => by fin_cases p <;> simp [commonTerminal3Edge, g] at hp ⊢, ?_⟩
+    rw [Finset.sum_filter, Fin.sum_univ_six]
+    norm_num [commonTerminal3Edge, g]
+  have hle := heq.2 1 g hg
+  rw [AtomicSplittableGame.playerCost_eq_sum_playerEdgeFlow,
+    AtomicSplittableGame.playerCost_eq_sum_playerEdgeFlow, Fin.sum_univ_three, Fin.sum_univ_three]
+    at hle
+  simp_rw [AtomicSplittableGame.edgeFlow, Fin.sum_univ_two, AtomicSplittableGame.playerEdgeFlow,
+    Finset.sum_filter, Fin.sum_univ_six] at hle
+  norm_num [commonTerminal3Edge, Function.update, g] at hle
+
+/-! ### 8. Nonoblivious single-sink cost-sharing PoA ≤ 2 (Theorem 19.15) -/
+
+/-- Concrete instantiation of `exists_nonoblivious_costSharing_poa_le_two` on the complete graph
+on `Fin 3` with common sink `0`, two players at sources `1` and `2`, and unit edge costs:
+extracts a nonnegative, fair, budget-balanced cost-sharing scheme admitting a pure Nash
+equilibrium, together with the factor-2 bound against both the connecting star
+`{s(0, 1), s(0, 2)}` (social cost `≤ 4`) and every strategy profile `s'`. -/
+example :
+    let G : SimpleGraph (Fin 3) := ⊤
+    let edgeCost : Sym2 (Fin 3) → ℝ := fun _ => 1
+    let source : Fin 2 → Fin 3 := Fin.succ
+    ∃ share : Sym2 (Fin 3) → Fin 2 → Finset (Fin 2) → ℝ,
+      let CG : NetworkCostSharingGame (Fin 2) (fun i => G.Path (source i) 0) (Sym2 (Fin 3)) :=
+        ⟨fun _ p => p.val.edges.toFinset, edgeCost, share⟩
+      CG.IsNonneg ∧ CG.IsFair ∧ CG.IsBudgetBalanced ∧
+      (∃ s, CG.toCostGame.IsPureNash s ∧ CG.toCostGame.socialCost s ≤ 4) ∧
+      (∀ s, CG.toCostGame.IsPureNash s →
+        ∀ s', CG.toCostGame.socialCost s ≤ 2 * CG.toCostGame.socialCost s') := by
+  let G : SimpleGraph (Fin 3) := ⊤
+  let edgeCost : Sym2 (Fin 3) → ℝ := fun _ => 1
+  let source : Fin 2 → Fin 3 := Fin.succ
+  obtain ⟨share, hnn, hfair, hbb, ⟨s, hs⟩, hpoa⟩ :=
+    exists_nonoblivious_costSharing_poa_le_two G edgeCost source 0
+      (fun _ => zero_le_one) (fun i => SimpleGraph.Adj.reachable (by fin_cases i <;> decide))
+  refine ⟨share, hnn, hfair, hbb, ⟨s, hs, ?_⟩, fun s₀ hs₀ => (hpoa s₀ hs₀).2⟩
+  let F : Finset (Sym2 (Fin 3)) := {s(0, 1), s(0, 2)}
+  have hsteiner := (hpoa s hs).1 F
+    (fun e he => by
+      simp only [F, Finset.mem_coe, Finset.mem_insert, Finset.mem_singleton] at he
+      rcases he with rfl | rfl <;> simp [G])
+    (fun i => by
+      fin_cases i
+      · exact SimpleGraph.Adj.reachable (by simp [SimpleGraph.fromEdgeSet_adj, F, source])
+      · exact SimpleGraph.Adj.reachable (by simp [SimpleGraph.fromEdgeSet_adj, F, source]))
+  have hsum : ∑ e ∈ F, edgeCost e = 2 := by
+    rw [Finset.sum_pair (by decide)]
+    norm_num [edgeCost]
+  linarith
 
 end CslibFrontierTests.GameTheory.RoutingBeckmann

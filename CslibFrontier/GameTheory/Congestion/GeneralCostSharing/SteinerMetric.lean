@@ -31,7 +31,7 @@ Internal graph-metric and Prim-ordering lemmas supporting the nonoblivious `PoA 
 
 ## References
 
-* [TardosWexler2007], Section 19.3.5, Theorem 19.15 (p. 501).
+* [TardosWexler2007], Section 19.3.5, pp. 500-502 (Theorem 19.15 on p. 501).
 -/
 
 public section

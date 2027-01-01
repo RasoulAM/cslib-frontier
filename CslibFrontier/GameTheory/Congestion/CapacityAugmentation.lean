@@ -8,15 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.GameTheory.Congestion.Basic
+public import CslibFrontier.GameTheory.Congestion.FiveArcNetwork
 public import CslibFrontier.GameTheory.Congestion.MarginalCostPricing
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Analysis.Convex.SpecificFunctions.Pow
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Capacity augmentation, concave and polynomial Pigou bounds, and Braess's paradox
@@ -46,8 +41,12 @@ atomic separation counterexamples, and network-design paradoxes from Roughgarden
     Roughgarden–Tardos `2r` theorem and the `c̃_e(x) = c_e(x/2)/2` link-speedup corollary).
   * Nonlinear Pigou networks `x ^ d` show that `1 / δ` (and `1` at `r = 2`) is best possible as
     `d → ∞`.
-  * A 4-resource unweighted atomic congestion game with polynomial latency `k ^ 4` shows that the
-    `2r` capacity-augmentation theorem fails in atomic selfish routing (`972 > 128`).
+  * A four-vertex, five-arc simple directed acyclic network (shared via
+    `Cslib.GameTheory.FiveArcNetwork`, with concrete witnesses `atomicAugmentLatency`,
+    `atomicAugmentCounterexample`, and `atomicAugmentDoubled`) whose exact simple source-to-sink
+    directed path equivalence (`FiveArcNetwork.dipathEquiv`) and degree-4 nonnegative-coefficient
+    polynomial latencies (`80`, `0`, `x ^ 4`, `0`, `17`) show that the `2r` capacity-augmentation
+    theorem fails in unweighted atomic selfish routing (`112 > 100`).
   * For nonnegative affine latencies, the exact smallest augmentation threshold is `δ = 1 / 4`
     (rate `(5 / 4) r`).
 * **Braess's paradox and subnetwork bounds** (`braessInitial`, `braessAugmented`,
@@ -66,6 +65,11 @@ atomic separation counterexamples, and network-design paradoxes from Roughgarden
 * `Cslib.GameTheory.NonatomicCongestionGame.scaleRate`: demand-scaled game `(G, α r, c)`.
 * `Cslib.GameTheory.NonatomicCongestionGame.speedup`: link-speedup game with latencies
   `c_e(x / α) / α`.
+* `Cslib.GameTheory.CongestionGame.atomicAugmentLatency`,
+  `Cslib.GameTheory.CongestionGame.atomicAugmentCounterexample`,
+  `Cslib.GameTheory.CongestionGame.atomicAugmentDoubled`: the explicit three-player and doubled
+  six-player unweighted atomic selfish routing games on `Cslib.GameTheory.FiveArcNetwork`
+  witnessing Exercise 18.8(b).
 * `Cslib.GameTheory.NonatomicCongestionGame.restrictPaths`: subnetwork restriction along an
   injection `ι : P₁ ↪ P₂`.
 * `Cslib.GameTheory.NonatomicCongestionGame.braessInitial`,
@@ -91,7 +95,8 @@ atomic separation counterexamples, and network-design paradoxes from Roughgarden
   ([Roughgarden2007Routing], Example 18.28 and Exercise 18.8(d)): tightness on nonlinear Pigou
   networks.
 * `Cslib.GameTheory.CongestionGame.exists_atomic_pureNash_socialCost_gt_doubled`
-  ([Roughgarden2007Routing], Exercise 18.8(b)): atomic counterexample to `2r` augmentation.
+  ([Roughgarden2007Routing], Exercise 18.8(b)): directed-network atomic counterexample to `2r`
+  capacity augmentation on `Cslib.GameTheory.FiveArcNetwork`.
 * `Cslib.GameTheory.NonatomicCongestionGame.HasAffineLatencies.cost_le_of_scaleRate` and
   `Cslib.GameTheory.NonatomicCongestionGame.affine_scaleRate_bound_iff`
   ([Roughgarden2007Routing], Exercise 18.8(e)): exact affine augmentation threshold `δ = 1/4`.
@@ -592,64 +597,139 @@ end NonatomicCongestionGame
 
 namespace CongestionGame
 
-/-- Four-player, four-resource unweighted atomic congestion game with nondecreasing polynomial
-latency `k ^ 4`: player `i`'s strategy `true` uses `{i}`, and `false` uses the other three
-resources `Finset.univ.erase i`. -/
-private def atomicAugmentCounterexample : CongestionGame (Fin 4) (fun _ => Bool) (Fin 4) where
-  resources i b := if b then {i} else Finset.univ.erase i
-  latency _ k := (k : ℝ) ^ 4
+/-- Continuous, nonnegative, nondecreasing degree-4 polynomial arc latency functions on `[0, ∞)`
+for the five-arc atomic capacity-augmentation network (`FiveArcNetwork`): `80` on `s_0 -> t`,
+`0` on `s_0 -> u`, `x ^ 4` on the shared arc `u -> t`, `0` on `s_1 -> u`, and `17` on
+`s_1 -> t`. -/
+@[expose] def atomicAugmentLatency : Fin 5 → ℝ → ℝ
+  | 0, _ => 80
+  | 1, _ => 0
+  | 2, x => x ^ 4
+  | 3, _ => 0
+  | 4, _ => 17
 
-/-- Eight-player unweighted atomic congestion game representing doubled traffic `2r` (two players
-per commodity `i ∈ Fin 4`) on the exact same resources and `k ^ 4` latencies. -/
-private def atomicAugmentDoubled : CongestionGame (Fin 2 × Fin 4) (fun _ => Bool) (Fin 4) where
-  resources p b := if b then {p.2} else Finset.univ.erase p.2
-  latency _ k := (k : ℝ) ^ 4
+/-- Three-player, five-arc unweighted atomic selfish routing game on the simple directed acyclic
+network `FiveArcNetwork` ([Roughgarden2007Routing], §18.2.2, pp. 465-466, and Exercise 18.8(b),
+p. 485): player `0` routes commodity `0` (`s_0 -> t`), players `1, 2` route commodity `1`
+(`s_1 -> t`), each player's strategies `Bool` enumerate all simple source-to-sink directed paths
+via `FiveArcNetwork.dipathEquiv`, and arc latencies are `atomicAugmentLatency`. -/
+@[expose] def atomicAugmentCounterexample : CongestionGame (Fin 3) (fun _ => Bool) (Fin 5) where
+  resources i b := (FiveArcNetwork.pathArcs (if i = 0 then 0 else 1) b).toFinset
+  latency e k := atomicAugmentLatency e k
 
-/-- **Atomic counterexample to `2r` capacity augmentation** ([Roughgarden2007Routing],
-Exercise 18.8(b)): there is a four-commodity network with nonnegative nondecreasing polynomial
-latency `k ^ 4` such that the unweighted `4`-player atomic congestion game `C₁` has a pure Nash
-equilibrium `s` of social cost `972`, whereas the doubled `8`-player atomic congestion game `C₂`
-(two unit-weight players per commodity, and equivalently a `4`-player weight-`2` profile) has a
-profile `s*` of social cost `128 < 972`. -/
+/-- Six-player unweighted atomic selfish routing game representing doubled traffic `2r` (two
+unit-weight players per original player `i : Fin 3`) on the exact same five-arc directed network
+and arc latencies as `atomicAugmentCounterexample` ([Roughgarden2007Routing], Exercise 18.8(b),
+p. 485). -/
+@[expose] def atomicAugmentDoubled : CongestionGame (Fin 2 × Fin 3) (fun _ => Bool) (Fin 5) where
+  resources p b := (FiveArcNetwork.pathArcs (if p.2 = 0 then 0 else 1) b).toFinset
+  latency e k := atomicAugmentLatency e k
+
+/-- For any doubled congestion game `C₂` with `C₂.resources p b = C₁.resources p.2 b` and any
+copy-symmetric profile `s` (`∀ i, s (0, i) = s (1, i)`), every resource load in `C₂` equals twice
+the load of the `ι`-player profile `fun i => s (0, i)` in `C₁`. -/
+private theorem load_doubled_eq_two_mul {ι E : Type*} {S : ι → Type*} [Fintype ι] [DecidableEq E]
+    {C₁ : CongestionGame ι S E} {C₂ : CongestionGame (Fin 2 × ι) (fun p => S p.2) E}
+    (hres : ∀ p b, C₂.resources p b = C₁.resources p.2 b)
+    {s : ∀ p : Fin 2 × ι, S p.2} (hsym : ∀ i : ι, s (0, i) = s (1, i)) (e : E) :
+    C₂.load s e = 2 * C₁.load (fun i => s (0, i)) e := by
+  simp only [load, Finset.card_filter, Fintype.sum_prod_type, Fin.sum_univ_two, hres]
+  have hcongr :
+      ∑ i : ι, (if e ∈ C₁.resources i (s (1, i)) then 1 else 0) =
+        ∑ i : ι, (if e ∈ C₁.resources i (s (0, i)) then 1 else 0) :=
+    Finset.sum_congr rfl fun i _ => by rw [hsym i]
+  rw [hcongr, two_mul]
+
+/-- **Directed-network atomic counterexample to `2r` capacity augmentation**
+([Roughgarden2007Routing], §18.2.2, pp. 465-466, Theorem 18.29, p. 479, and Exercise 18.8(b),
+p. 485): on the four-vertex, five-arc simple directed acyclic network `FiveArcNetwork` with
+degree-4 nonnegative-coefficient polynomial latencies `c e ∈ polynomialLatencies 4` (instantiated
+by `atomicAugmentLatency`: `80`, `0`, `x ^ 4`, `0`, `17` on the concrete games
+`atomicAugmentCounterexample` and `atomicAugmentDoubled`), each player `i : Fin 3`'s strategies
+`Bool` are in explicit equivalence `pathEquiv i` with all simple `source i`-`sink` directed paths
+(`Multidigraph.IsDipath`). The unweighted three-player game `C₁` admits a pure Nash equilibrium
+`s` of social cost `112`, whereas the doubled six-player game `C₂` (two unit-weight players per
+original player on the exact same directed network and latencies) has a copy-symmetric profile
+`s_star` (`∀ i, s_star (0, i) = s_star (1, i)`, doubling every arc load
+`C₂.load s_star e = 2 * C₁.load (fun i => s_star (0, i)) e`) of social cost `100 < 112`. -/
 theorem exists_atomic_pureNash_socialCost_gt_doubled :
-    ∃ (C₁ : CongestionGame (Fin 4) (fun _ => Bool) (Fin 4))
-      (C₂ : CongestionGame (Fin 2 × Fin 4) (fun _ => Bool) (Fin 4))
-      (s : Fin 4 → Bool) (s_star : Fin 2 × Fin 4 → Bool),
+    ∃ (src tgt : Fin 5 → Fin 4) (source : Fin 3 → Fin 4) (sink : Fin 4)
+      (pathEquiv : ∀ i : Fin 3,
+        Bool ≃ {q : List (Fin 5) // Multidigraph.IsDipath src tgt (source i) sink q})
+      (c : Fin 5 → ℝ → ℝ)
+      (C₁ : CongestionGame (Fin 3) (fun _ => Bool) (Fin 5))
+      (C₂ : CongestionGame (Fin 2 × Fin 3) (fun _ => Bool) (Fin 5))
+      (s : Fin 3 → Bool) (s_star : Fin 2 × Fin 3 → Bool),
+      Function.Injective (fun e => (src e, tgt e)) ∧
+      (∀ e, src e < tgt e) ∧
+      (∀ i b, C₁.resources i b = (pathEquiv i b).val.toFinset) ∧
       (∀ p b, C₂.resources p b = C₁.resources p.2 b) ∧
+      (∀ e, c e ∈ polynomialLatencies 4) ∧
+      (∀ e, ContinuousOn (c e) (Ici 0)) ∧
+      (∀ e, MonotoneOn (c e) (Ici 0)) ∧
+      (∀ e x, 0 ≤ x → 0 ≤ c e x) ∧
+      (∀ e k, C₁.latency e k = c e k) ∧
       (∀ e, C₂.latency e = C₁.latency e) ∧
-      (∀ e, Monotone (C₁.latency e)) ∧
-      (∀ e k, 0 ≤ C₁.latency e k) ∧
+      (∀ i, s_star (0, i) = s_star (1, i)) ∧
+      (∀ e, C₂.load s_star e = 2 * C₁.load (fun i => s_star (0, i)) e) ∧
       C₁.toCostGame.IsPureNash s ∧
-      C₁.toCostGame.socialCost s = 972 ∧
-      C₂.toCostGame.socialCost s_star = 128 ∧
+      C₁.toCostGame.socialCost s = 112 ∧
+      C₂.toCostGame.socialCost s_star = 100 ∧
       C₂.toCostGame.socialCost s_star < C₁.toCostGame.socialCost s := by
-  have hc1 : atomicAugmentCounterexample.toCostGame.socialCost (fun _ => false) = 972 := by
-    rw [socialCost_toCostGame]
-    have h : ∑ e : Fin 4, atomicAugmentCounterexample.load (fun _ => false) e *
-        atomicAugmentCounterexample.load (fun _ => false) e ^ 4 = 972 := by decide
-    change ∑ e : Fin 4, (atomicAugmentCounterexample.load (fun _ => false) e : ℝ) *
-        (atomicAugmentCounterexample.load (fun _ => false) e : ℝ) ^ 4 = 972
-    exact_mod_cast h
-  have hc2 : atomicAugmentDoubled.toCostGame.socialCost (fun _ => true) = 128 := by
-    rw [socialCost_toCostGame]
-    have h : ∑ e : Fin 4, atomicAugmentDoubled.load (fun _ => true) e *
-        atomicAugmentDoubled.load (fun _ => true) e ^ 4 = 128 := by decide
-    change ∑ e : Fin 4, (atomicAugmentDoubled.load (fun _ => true) e : ℝ) *
-        (atomicAugmentDoubled.load (fun _ => true) e : ℝ) ^ 4 = 128
-    exact_mod_cast h
-  refine ⟨atomicAugmentCounterexample, atomicAugmentDoubled, fun _ => false, fun _ => true,
-    fun _ _ => rfl, fun _ => rfl,
-    fun _ a b hab => pow_le_pow_left₀ (Nat.cast_nonneg a) (by exact_mod_cast hab) 4,
-    fun _ k => pow_nonneg (Nat.cast_nonneg k) 4, ?_, hc1, hc2, by linarith⟩
+  have hpoly : ∀ e, atomicAugmentLatency e ∈ polynomialLatencies 4 := fun e => by
+    fin_cases e
+    · exact const_mem_polynomialLatencies 80 (by norm_num)
+    · exact const_mem_polynomialLatencies 0 le_rfl
+    · exact pow_mem_polynomialLatencies 4
+    · exact const_mem_polynomialLatencies 0 le_rfl
+    · exact const_mem_polynomialLatencies 17 (by norm_num)
+  have hload1 : ∀ e : Fin 5, atomicAugmentCounterexample.load (fun _ => false) e =
+      match e with | 0 => 1 | 1 => 0 | 2 => 2 | 3 => 2 | 4 => 0 := by decide
+  have hload1t : ∀ e : Fin 5, atomicAugmentCounterexample.load (fun _ => true) e =
+      match e with | 0 => 0 | 1 => 1 | 2 => 1 | 3 => 0 | 4 => 2 := by decide
+  have hload_dbl : ∀ e : Fin 5, atomicAugmentDoubled.load (fun _ => true) e =
+      2 * atomicAugmentCounterexample.load (fun _ => true) e :=
+    load_doubled_eq_two_mul (C₁ := atomicAugmentCounterexample) (C₂ := atomicAugmentDoubled)
+      (s := fun _ => true) (fun _ _ => rfl) (fun _ => rfl)
+  have hc1 : atomicAugmentCounterexample.toCostGame.socialCost (fun _ => false) = 112 := by
+    rw [socialCost_toCostGame, Fin.sum_univ_five]
+    simp only [hload1]
+    norm_num [atomicAugmentCounterexample, atomicAugmentLatency]
+  have hc2 : atomicAugmentDoubled.toCostGame.socialCost (fun _ => true) = 100 := by
+    rw [socialCost_toCostGame, Fin.sum_univ_five]
+    simp only [hload_dbl, hload1t]
+    norm_num [atomicAugmentDoubled, atomicAugmentLatency]
+  refine ⟨FiveArcNetwork.src, FiveArcNetwork.tgt,
+    fun i => FiveArcNetwork.source (if i = 0 then 0 else 1), FiveArcNetwork.sink,
+    fun i => FiveArcNetwork.dipathEquiv (if i = 0 then 0 else 1), atomicAugmentLatency,
+    atomicAugmentCounterexample, atomicAugmentDoubled, fun _ => false, fun _ => true,
+    FiveArcNetwork.arc_injective, FiveArcNetwork.src_lt_tgt, fun _ _ => rfl, fun _ _ => rfl, hpoly,
+    fun e => by fin_cases e <;> first | exact continuousOn_const | exact continuousOn_pow 4,
+    fun e => monotoneOn_of_mem_polynomialLatencies (hpoly e),
+    fun e _ hx => nonneg_of_mem_polynomialLatencies (hpoly e) hx,
+    fun _ _ => rfl, fun _ => rfl, fun _ => rfl, hload_dbl, ?_, hc1, hc2, by linarith⟩
+  have hres (i : Fin 3) (b : Bool) : atomicAugmentCounterexample.resources i b =
+      match i, b with
+      | 0, false => {0} | 0, true => {1, 2}
+      | 1, false => {3, 2} | 1, true => {4}
+      | 2, false => {3, 2} | 2, true => {4} := by
+    fin_cases i <;> cases b <;> decide
+  have hlat (e : Fin 5) (k : ℕ) :
+      atomicAugmentCounterexample.latency e k = atomicAugmentLatency e k := rfl
   intro i t
-  simp only [toCostGame_cost, atomicAugmentCounterexample, ← Nat.cast_pow, ← Nat.cast_sum,
-    Nat.cast_le]
-  change (∑ e ∈ (if false then {i} else Finset.univ.erase i),
-      atomicAugmentCounterexample.load (fun _ => false) e ^ 4) ≤
-    ∑ e ∈ (if (Function.update (fun _ => false) i t) i then {i} else Finset.univ.erase i),
-      atomicAugmentCounterexample.load (Function.update (fun _ => false) i t) e ^ 4
-  revert i t
-  decide
+  fin_cases i <;> cases t <;>
+    simp only [toCostGame_cost, hres, hlat, Function.update_self, Fin.zero_eta, Fin.mk_one]
+  · exact le_rfl
+  · have h2 : atomicAugmentCounterexample.load (Function.update (fun _ => false) 0 true) 2 = 3 := by
+      decide
+    rw [Finset.sum_singleton, Finset.sum_pair (by decide), h2]
+    norm_num [atomicAugmentLatency]
+  · exact le_rfl
+  · rw [Finset.sum_pair (by decide), Finset.sum_singleton, hload1 2]
+    norm_num [atomicAugmentLatency]
+  · exact le_rfl
+  · rw [Finset.sum_pair (by decide), Finset.sum_singleton, hload1 2]
+    norm_num [atomicAugmentLatency]
 
 end CongestionGame
 

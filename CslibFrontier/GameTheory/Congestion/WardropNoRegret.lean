@@ -19,9 +19,10 @@ import Mathlib.Tactic.Ring
 /-!
 # Convergence of regret-minimizing flows to approximate Wardrop equilibria
 
-In online routing ([BlumMansour2007AGT], Section 4.7, following Blum, Even-Dar and Ligett, 2006),
-a population of nonatomic users routes traffic over `T` days, producing feasible daily flows
-`f 0, …, f (T - 1)`. Following [BlumMansour2007AGT], Section 4.7, p. 97:
+In online routing ([BlumMansour2007AGT], Section 4.7, pp. 96-99, following Blum, Even-Dar and
+Ligett, 2006), a population of nonatomic users routes traffic over `T` days, producing feasible
+daily flows `f 0, …, f (T - 1)`. Following [BlumMansour2007AGT], Section 4.7 (pp. 96-99; definitions
+on p. 97):
 
 * A feasible flow `f` is **`ε`-Wardrop** (`IsApproxWardrop`, "`ε`-Nash" in [BlumMansour2007AGT],
   p. 97) if the excess total travel cost of `f` over rerouting along any feasible flow `g` (at the
@@ -37,9 +38,9 @@ a population of nonatomic users routes traffic over `T` days, producing feasible
   which in the single-commodity unit-rate model equals the source's `R(T) ≤ ε * T` against every
   fixed path (`hasAvgRegretLe_unit_iff`).
 
-This module formalizes [BlumMansour2007AGT], Section 4.7, pp. 96–98 (Theorem 4.18 and the
-per-day `(1 - δ)`-fraction convergence theorem of Blum, Even-Dar and Ligett, 2006), together with
-nonlinear time-average extensions:
+This module formalizes [BlumMansour2007AGT], Section 4.7 (pp. 96-99; Theorem 4.18 on p. 97 and the
+per-day `(1 - δ)`-fraction convergence discussion of Blum, Even-Dar and Ligett, 2006 on pp. 97-98),
+together with nonlinear time-average extensions:
 
 * **Theorem 4.18 for affine latencies**
   (`HasAffineLatencies.isApproxWardrop_timeAverageFlow`,
@@ -63,7 +64,8 @@ nonlinear time-average extensions:
   `isWardrop_of_hasAvgRegretLe_zero`,
   `card_isApproxWardrop_ge_of_lipschitz`,
   `sum_within_excessLatency_ge_of_isApproxWardrop_unit`,
-  `card_daily_user_approx_wardrop_ge_of_lipschitz`, [BlumMansour2007AGT], Section 4.7, pp. 97–98):
+  `card_daily_user_approx_wardrop_ge_of_lipschitz`, [BlumMansour2007AGT], Section 4.7, pp. 96-99;
+  bounded-slope discussion on pp. 97-98):
   for *any* nondecreasing `L`-Lipschitz latencies on `[0, ∞)`, bounding edge-latency fluctuations
   via `(c_e(x_t) - c_e(x̂))^2 ≤ L * (x_t - x̂) * (c_e(x_t) - c_e(x̂))` proves that:
   1. `timeAverageFlow f T` is `(ε + 2 * totalFlow * √(|E| * L * ε))`-Wardrop (improving to
@@ -111,8 +113,8 @@ nonlinear time-average extensions:
   `Cslib.GameTheory.NonatomicCongestionGame.sum_within_excessLatency_ge_of_isApproxWardrop_unit`,
   and `Cslib.GameTheory.NonatomicCongestionGame.card_daily_user_approx_wardrop_ge_of_lipschitz`
   (plus `isApproxWardrop_timeAverageFlow_of_convexOn_of_lipschitz`; [BlumMansour2007AGT],
-  Section 4.7, pp. 97–98): time-average and per-day `(1 - δ)`-fraction convergence for general
-  nonlinear nondecreasing bounded-slope latencies.
+  Section 4.7, pp. 96-99; bounded-slope discussion on pp. 97-98): time-average and per-day
+  `(1 - δ)`-fraction convergence for general nonlinear nondecreasing bounded-slope latencies.
 
 ## References
 
@@ -127,7 +129,7 @@ namespace Cslib.GameTheory
 open Finset
 
 /-- The **time-averaged path flow** `(1 / T) ∑ t < T, f t` over `T` steps
-([BlumMansour2007AGT], Section 4.7, Theorem 4.18). -/
+([BlumMansour2007AGT], Section 4.7, pp. 96-99; Theorem 4.18, p. 97). -/
 @[expose] noncomputable def timeAverageFlow {P : Type*} (f : ℕ → P → ℝ) (T : ℕ) (p : P) : ℝ :=
   (∑ t ∈ range T, f t p) / T
 
@@ -156,15 +158,16 @@ section Definitions
 variable {K P E : Type*} [Fintype P] [DecidableEq E] (G : NonatomicCongestionGame K P E)
 
 /-- An **`ε`-approximate Wardrop equilibrium** ("`ε`-Nash flow" in [BlumMansour2007AGT],
-Section 4.7, p. 97): a feasible flow `f` whose cost exceeds the latency under `f` of any feasible
-rerouting `g` by at most `ε`. -/
+Section 4.7, pp. 96-99; defined on p. 97): a feasible flow `f` whose cost exceeds the latency under
+`f` of any feasible rerouting `g` by at most `ε`. -/
 @[expose] def IsApproxWardrop [DecidableEq K] (ε : ℝ) (f : P → ℝ) : Prop :=
   G.IsFeasible f ∧ ∀ g, G.IsFeasible g → G.cost f ≤ ∑ p, g p * G.pathLatency f p + ε
 
 /-- A sequence of flows `f 0, …, f (T - 1)` has **average external regret at most `ε`**
-([BlumMansour2007AGT], Section 4.7, p. 97) over a positive horizon `T > 0` if each `f t` (`t < T`)
-is feasible and the average flow cost exceeds that of any fixed feasible benchmark flow `g` by at
-most `ε`. Requiring `0 < T` avoids vacuous acceptance via `0 / 0 = 0` at `T = 0`. -/
+([BlumMansour2007AGT], Section 4.7, pp. 96-99; `R(T)` on p. 97) over a positive horizon `T > 0` if
+each `f t` (`t < T`) is feasible and the average flow cost exceeds that of any fixed feasible
+benchmark flow `g` by at most `ε`. Requiring `0 < T` avoids vacuous acceptance via `0 / 0 = 0` at
+`T = 0`. -/
 @[expose] def HasAvgRegretLe [DecidableEq K] (f : ℕ → P → ℝ) (T : ℕ) (ε : ℝ) : Prop :=
   0 < T ∧ (∀ t < T, G.IsFeasible (f t)) ∧ ∀ g, G.IsFeasible g →
     (∑ t ∈ range T, G.cost (f t)) / T ≤
@@ -213,7 +216,7 @@ private theorem min_le_sum_mul_of_unitFeasible {G : NonatomicCongestionGame Unit
 
 /-- In a single-commodity unit-rate network (`K = Unit`, `G.rate () = 1`), `G.IsApproxWardrop ε f`
 is equivalent to `G.IsFeasible f ∧ ∀ p, G.cost f ≤ G.pathLatency f p + ε`, matching
-`C(f) ≤ ε + min_p pathLatency f p` in [BlumMansour2007AGT], Section 4.7, p. 97. -/
+`C(f) ≤ ε + min_p pathLatency f p` in [BlumMansour2007AGT], Section 4.7 (pp. 96-99; p. 97). -/
 theorem isApproxWardrop_unit_iff {G : NonatomicCongestionGame Unit P E}
     (hr : G.rate () = 1) {ε : ℝ} {f : P → ℝ} :
     G.IsApproxWardrop ε f ↔ G.IsFeasible f ∧ ∀ p, G.cost f ≤ G.pathLatency f p + ε := by
@@ -227,7 +230,7 @@ theorem isApproxWardrop_unit_iff {G : NonatomicCongestionGame Unit P E}
 /-- In a single-commodity unit-rate network (`K = Unit`, `G.rate () = 1`), `G.HasAvgRegretLe f T ε`
 is equivalent to `0 < T` and feasibility of each `f t` together with
 `∀ p, (∑ t < T, G.cost (f t)) / T ≤ (∑ t < T, G.pathLatency (f t) p) / T + ε`, i.e.,
-`R(T) ≤ ε * T` in [BlumMansour2007AGT], Section 4.7, p. 97. -/
+`R(T) ≤ ε * T` in [BlumMansour2007AGT], Section 4.7 (pp. 96-99; p. 97). -/
 theorem hasAvgRegretLe_unit_iff {G : NonatomicCongestionGame Unit P E}
     (hr : G.rate () = 1) {f : ℕ → P → ℝ} {T : ℕ} {ε : ℝ} :
     G.HasAvgRegretLe f T ε ↔
@@ -363,10 +366,11 @@ theorem HasAffineLatencies.isApproxWardrop_timeAverageFlow [DecidableEq K] [Fini
         linear_combination -(b e) * huv⟩)
     hreg
 
-/-- Single-commodity unit-rate form of Theorem 4.18 ([BlumMansour2007AGT], Section 4.7, p. 97,
-verbatim): if `G` has nonnegative affine latencies, `G.rate () = 1`, each `f t` (`t < T`) is
-feasible, and `R(T) ≤ ε * T` against every path `p`, then `timeAverageFlow f T` satisfies
-`G.cost (timeAverageFlow f T) ≤ G.pathLatency (timeAverageFlow f T) p + ε` for every path `p`. -/
+/-- Single-commodity unit-rate form of Theorem 4.18 ([BlumMansour2007AGT], Section 4.7, pp. 96-99;
+Theorem 4.18 on p. 97, verbatim): if `G` has nonnegative affine latencies, `G.rate () = 1`, each
+`f t` (`t < T`) is feasible, and `R(T) ≤ ε * T` against every path `p`, then `timeAverageFlow f T`
+satisfies `G.cost (timeAverageFlow f T) ≤ G.pathLatency (timeAverageFlow f T) p + ε` for every path
+`p`. -/
 theorem HasAffineLatencies.isApproxWardrop_timeAverageFlow_unit [Finite E]
     {G : NonatomicCongestionGame Unit P E} (hG : G.HasAffineLatencies) (hr : G.rate () = 1)
     {f : ℕ → P → ℝ} {T : ℕ} (hT : 0 < T) {ε : ℝ}
@@ -379,10 +383,10 @@ theorem HasAffineLatencies.isApproxWardrop_timeAverageFlow_unit [Finite E]
   linarith [hR p]
 
 /-- **Original quadratic counterexample to literal `ε`-preservation without concavity/linearity**
-(inspired by [BlumMansour2007AGT], Section 4.7, pp. 97–98): on `pigouNetwork (· ^ 2) 1`, the
-two-day sequence `f 0 = ![0, 1]`, `f 1 = ![1 / 2, 1 / 2]` has average external regret `44 / 64`,
-whereas `timeAverageFlow f 2 = ![1 / 4, 3 / 4]` has Wardrop gap `45 / 64 > 44 / 64` and is
-therefore *not* `(44 / 64)`-Wardrop. -/
+(inspired by [BlumMansour2007AGT], Section 4.7, pp. 96-99; discussion on pp. 97-98): on
+`pigouNetwork (· ^ 2) 1`, the two-day sequence `f 0 = ![0, 1]`, `f 1 = ![1 / 2, 1 / 2]` has
+average external regret `44 / 64`, whereas `timeAverageFlow f 2 = ![1 / 4, 3 / 4]` has Wardrop
+gap `45 / 64 > 44 / 64` and is therefore *not* `(44 / 64)`-Wardrop. -/
 theorem exists_not_isApproxWardrop_timeAverageFlow_sq :
     ∃ (f : ℕ → Fin 2 → ℝ),
       (pigouNetwork (fun x : ℝ => x ^ 2) 1).HasAvgRegretLe f 2 (44 / 64) ∧
@@ -410,7 +414,7 @@ theorem exists_not_isApproxWardrop_timeAverageFlow_sq :
 
 end JensenAndAffine
 
-/-! ### Bounded-slope time-average and per-day convergence (Section 4.7, pp. 97–98) -/
+/-! ### Bounded-slope time-average and per-day convergence (Section 4.7, pp. 96-99; pp. 97-98) -/
 
 section BoundedSlopeNonlinear
 
@@ -550,10 +554,10 @@ private theorem abs_avgPathLatency_sub_pathLatency_le [DecidableEq K] [Fintype E
         exact avg_sum_abs_latency_sub_le hm hlip hreg
 
 /-- **Bounded-slope time-average convergence to approximate Wardrop equilibrium**
-([BlumMansour2007AGT], Section 4.7, pp. 97–98): if every resource latency is nondecreasing and
-`L`-Lipschitz on `[0, ∞)`, then any flow sequence `f` with average external regret at
-most `ε` over `T` steps has time-average flow `timeAverageFlow f T` that is
-`(ε + 2 * (∑ p, f 0 p) * √(|E| * L * ε))`-Wardrop. -/
+([BlumMansour2007AGT], Section 4.7, pp. 96-99; bounded-slope discussion on pp. 97-98): if every
+resource latency is nondecreasing and `L`-Lipschitz on `[0, ∞)`, then any flow sequence `f` with
+average external regret at most `ε` over `T` steps has time-average flow `timeAverageFlow f T` that
+is `(ε + 2 * (∑ p, f 0 p) * √(|E| * L * ε))`-Wardrop. -/
 theorem isApproxWardrop_timeAverageFlow_of_lipschitz [DecidableEq K] [Fintype E] {L : ℝ}
     (hm : ∀ e, MonotoneOn (G.latency e) (Set.Ici 0))
     (hlip : ∀ e x y, 0 ≤ x → x ≤ y → G.latency e y - G.latency e x ≤ L * (y - x))
@@ -586,8 +590,8 @@ theorem isApproxWardrop_timeAverageFlow_of_lipschitz [DecidableEq K] [Fintype E]
   linarith [hreg.2.2 g hg]
 
 /-- **Original sharpened bounded-slope time-average bound for convex latencies** (inspired by
-[BlumMansour2007AGT], Section 4.7, pp. 97–98): when resource latencies are convex, nondecreasing
-and `L`-Lipschitz on `[0, ∞)`, convexity gives
+[BlumMansour2007AGT], Section 4.7, pp. 96-99; bounded-slope discussion on pp. 97-98): when resource
+latencies are convex, nondecreasing and `L`-Lipschitz on `[0, ∞)`, convexity gives
 `G.cost (timeAverageFlow f T) ≤ (∑ t < T, G.cost (f t)) / T` directly, eliminating one of the two
 fluctuation error terms. -/
 theorem isApproxWardrop_timeAverageFlow_of_convexOn_of_lipschitz [DecidableEq K] [Fintype E] {L : ℝ}
@@ -620,7 +624,7 @@ theorem isWardrop_timeAverageFlow_of_hasAvgRegretLe_zero [DecidableEq K] [Finite
   simp only [mul_zero, Real.sqrt_zero, add_zero] at h
   exact G.isApproxWardrop_zero_iff.1 h
 
-/-! ### Per-day `(1 - δ)`-fraction convergence (Section 4.7, pp. 97–98) -/
+/-! ### Per-day `(1 - δ)`-fraction convergence (Section 4.7, pp. 96-99; pp. 97-98) -/
 
 /-- Per-day nonnegative Wardrop slack witness `Z t`: each daily flow `f t` (`t < T`) is
 `(Z t)`-Wardrop with `0 ≤ Z t`, and the time average `(∑ t < T, Z t) / T` is at most
@@ -693,9 +697,9 @@ theorem isWardrop_of_hasAvgRegretLe_zero [DecidableEq K] [Finite E] {L : ℝ} (_
   exact G.isApproxWardrop_zero_iff.1 (hZt0 ▸ hZw t ht)
 
 open Classical in
-/-- **Per-day approximate Wardrop fraction bound** ([BlumMansour2007AGT], Section 4.7, pp. 97–98):
-for nondecreasing `L`-Lipschitz latencies on `[0, ∞)`, average external regret at most
-`ε` over `T` days, and any threshold `η > 0`, at least a
+/-- **Per-day approximate Wardrop fraction bound** ([BlumMansour2007AGT], Section 4.7, pp. 96-99;
+bounded-slope discussion on pp. 97-98): for nondecreasing `L`-Lipschitz latencies on `[0, ∞)`,
+average external regret at most `ε` over `T` days, and any threshold `η > 0`, at least a
 `1 - (ε + 4 * (∑ p, f 0 p) * √(|E| * L * ε)) / η` fraction of days `t < T` have `f t` `η`-Wardrop.
 -/
 theorem card_isApproxWardrop_ge_of_lipschitz [DecidableEq K] [Fintype E] {L : ℝ}
@@ -742,8 +746,8 @@ noncomputable def approxBestPaths (G : NonatomicCongestionGame K P E) (β : ℝ)
   simp only [approxBestPaths, mem_filter, mem_univ, true_and]
 
 /-- **User-fraction latency bound on an `η`-Wardrop day** ([BlumMansour2007AGT], Section 4.7,
-p. 97): in a single-commodity unit-rate network (`K = Unit`, `G.rate () = 1`), if `f` is `η`-Wardrop
-and `β > 0`, then at least a `1 - η / β` fraction of users traverse a path in
+pp. 96-99; p. 97): in a single-commodity unit-rate network (`K = Unit`, `G.rate () = 1`), if `f` is
+`η`-Wardrop and `β > 0`, then at least a `1 - η / β` fraction of users traverse a path in
 `G.approxBestPaths β f`. -/
 theorem sum_within_excessLatency_ge_of_isApproxWardrop_unit {G : NonatomicCongestionGame Unit P E}
     (hr : G.rate () = 1) {η β : ℝ} (hβ : 0 < β) {f : P → ℝ} (hf : G.IsApproxWardrop η f) :
@@ -775,8 +779,9 @@ theorem sum_within_excessLatency_ge_of_isApproxWardrop_unit {G : NonatomicConges
 
 open Classical in
 /-- **Per-day `(1 - δ)`-of-days, `(1 - δ)`-of-users convergence to approximate Wardrop equilibrium**
-([BlumMansour2007AGT], Section 4.7, pp. 97–98, following Blum, Even-Dar and Ligett, 2006): in a
-single-commodity unit-rate network with nondecreasing `L`-Lipschitz latencies on `[0, ∞)` (`L ≥ 0`),
+([BlumMansour2007AGT], Section 4.7, pp. 96-99; bounded-slope discussion on pp. 97-98, following
+Blum, Even-Dar and Ligett, 2006): in a single-commodity unit-rate network with nondecreasing
+`L`-Lipschitz latencies on `[0, ∞)` (`L ≥ 0`),
 if daily feasible flows `f 0, …, f (T - 1)` have average external regret at most `ε` (`T > 0`),
 then for every `δ > 0` satisfying `ε + 4 * √(|E| * L * ε) ≤ δ ^ 3`, at least a `1 - δ` fraction of
 days `t < T` have the property that at least a `1 - δ` fraction of users on day `t` experience
