@@ -25,6 +25,8 @@ Kernel-checked examples (without `native_decide`) exercising `Cslib.DataStructur
    splitting (`splitChildCode`), and overwrites of both internal/promoted keys and leaf keys,
    followed by `lookupCode.eval` verification on all 9 present keys, 5 absent boundary/gap keys,
    instruction step bounds, and preservation of sentinels `3 ↦ 777` and `150 ↦ 888`.
+   The order queries `minCode`, `maxCode`, `predCode` and `succCode` are run on the same tree and
+   on the empty arena.
 3. End-to-end non-vacuity theorem chaining `initCode_spec`, `insertCode_log_spec`,
    `insertProgram_spec`, `lookupProgram_spec`, `Rep.setKey`, `Rep.setKeyVal`, `Rep.isWF`, and
    width/randomness independence predicates.
@@ -106,6 +108,53 @@ def finalState? : Option (Data 20) :=
   [some (0, 0), some (0, 0), some (0, 0), some (0, 0), some (0, 0)]
 #guard (finalState?.bind fun y => (runLookup y 35).map fun r => decide (r.2.2 ≤ 122)) ==
   some true
+
+/-! ### Order queries on the same tree
+
+The tree holds the keys `5, 10, 15, 20, 30, 35, 40, 50, 60` at height `2`. Each query returns
+`(rFound, rKey, rVal)`. -/
+
+private def runOrder (c : Code .standard 20) (x : Data 20) (k : ℕ) : Option (ℕ × ℕ × ℕ × ℕ) :=
+  match c.eval 12 400 (x.set rKey k) with
+  | none => none
+  | some (y, steps) => some (y.regs rFound, y.regs rKey, y.regs rVal, steps)
+
+private def orderResult (c : Code .standard 20) (k : ℕ) : Option (ℕ × ℕ × ℕ) :=
+  finalState?.bind fun y => (runOrder c y k).map fun r => (r.1, r.2.1, r.2.2.1)
+
+-- The empty tree has no least or greatest entry, no predecessor and no successor.
+#guard [minCode, maxCode, predCode, succCode].map
+    (fun c => initState?.bind fun p => (runOrder c p.1 20).map fun r => (r.1, r.2.1, r.2.2.1)) ==
+  [some (0, 0, 0), some (0, 0, 0), some (0, 0, 0), some (0, 0, 0)]
+
+#guard orderResult minCode 0 == some (1, 5, 50)
+#guard orderResult maxCode 0 == some (1, 60, 600)
+
+-- Strict predecessors: below the least key, at stored keys of both levels, and in gaps.
+#guard [0, 5, 6, 10, 20, 33, 35, 40, 60, 99].map (orderResult predCode) ==
+  [some (0, 0, 0), some (0, 0, 0), some (1, 5, 50), some (1, 5, 50), some (1, 15, 1555),
+   some (1, 30, 300), some (1, 30, 300), some (1, 35, 350), some (1, 50, 500),
+   some (1, 60, 600)]
+
+-- Strict successors: above the greatest key, at stored keys of both levels, and in gaps.
+#guard [0, 5, 6, 10, 20, 33, 35, 40, 60, 99].map (orderResult succCode) ==
+  [some (1, 5, 50), some (1, 10, 100), some (1, 10, 100), some (1, 15, 1555),
+   some (1, 30, 300), some (1, 35, 350), some (1, 40, 4444), some (1, 50, 500),
+   some (0, 0, 0), some (0, 0, 0)]
+
+-- The step counts are within the bounds at `t = 2`, height `2`:
+-- `13 * 2 + 25`, `16 * 2 + 25`, `(16 * 2 + 27) * 2 + 17` and `(16 * 2 + 31) * 2 + 17`.
+#guard [(minCode, 51), (maxCode, 57), (predCode, 135), (succCode, 143)].map
+    (fun cb => finalState?.bind fun y =>
+      (runOrder cb.1 y 35).map fun r => decide (r.2.2.2 ≤ cb.2)) ==
+  [some true, some true, some true, some true]
+
+-- The queries leave memory alone: the sentinels and the root pointer are unchanged.
+#guard [minCode, maxCode, predCode, succCode].map
+    (fun c => finalState?.bind fun y =>
+      (c.eval 12 400 (y.set rKey 35)).map fun r =>
+        decide (r.1.mem 3 = 777 ∧ r.1.mem 150 = 888 ∧ r.1.mem 4 = y.mem 4)) ==
+  [some true, some true, some true, some true]
 
 /-! ## 3. Non-vacuity theorem chaining `Rep`, `ExecWithin`, `lookupProgram_spec`, and
 `insertProgram_spec` -/

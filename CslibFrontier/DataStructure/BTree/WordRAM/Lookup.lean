@@ -49,21 +49,6 @@ namespace Cslib.DataStructure.BTree.WordRAM
 open Cslib.WordRAM Cslib.DataStructure
 open Reg
 
-private def lookupDescendOrStop : Code .standard 20 := ram[
-  rTmp1 ← rSrc - rOne;
-  rTmp1 ← rTmp1 - rOne;
-  rTmp2 ← *rTmp1;
-  if rTmp2 = rZero then [
-    rTmp1 ← rTmp1 + rDeg;
-    rTmp1 ← rTmp1 + rDeg;
-    rTmp1 ← rTmp1 + rDeg;
-    rTmp1 ← rTmp1 + rDeg;
-    rTmp1 ← rTmp1 + rSlot;
-    rCur ← *rTmp1
-  ] else [
-    rActive ← #0
-  ] ]
-
 private def lookupBranch : Code .standard 20 := ram[
   if rSlot < rNumK then [
     rTmp1 ← rSrc + rSlot;
@@ -106,28 +91,6 @@ def lookupCode : Code .standard 20 := ram[
     rActive ← #1;
     ⟪descendLoop lookupStep⟫
   ] ]
-
-private theorem lookupDescendOrStop_spec {w base capNodes t u slot : ℕ} {x : Data 20}
-    (ht : 2 ≤ t) (hu_cap : u < capNodes) (hslot : slot ≤ 2 * t - 1)
-    (hbdd : x.Bounded w) (hfit : Fits w (base + arenaWords t capNodes))
-    (hz : x.regs rZero = 0) (ho : x.regs rOne = 1) (hdeg : x.regs rDeg = t)
-    (hsrc : x.regs rSrc = nodeAddr base t u + 2) (hslot_reg : x.regs rSlot = slot) :
-    ∃ y, ExecWithin w lookupDescendOrStop x y 10 ∧
-      y.Bounded w ∧ y.mem = x.mem ∧
-      y.regs rZero = 0 ∧ y.regs rOne = 1 ∧ y.regs rBase = x.regs rBase ∧
-      y.regs rDeg = t ∧ y.regs rStride = x.regs rStride ∧ y.regs rKey = x.regs rKey ∧
-      y.regs rFound = x.regs rFound ∧ y.regs rVal = x.regs rVal ∧
-      (if leafFlag base t x.mem u = 0 then
-        y.regs rCur = childAt base t x.mem u slot ∧ y.regs rActive = x.regs rActive
-      else y.regs rActive = 0) := by
-  have ha_le := nodeAddr_add_le_arena (base := base) hu_cap (o := 6 * t) le_rfl
-  set au := nodeAddr base t u
-  apply WP.exists_execWithin
-  refine WP.bounded hbdd ?_
-  wram_exec * (disch := nat_farkas_disch) [lookupDescendOrStop,
-    id (by nat_farkas : au + 2 - 1 - 1 = au), id (by nat_farkas : au + t + t + t + t = au + 4 * t)]
-  all_goals refine fun hb => ⟨by nat_farkas, hb, rfl, ?_⟩
-  all_goals wram_simp * (disch := nat_farkas_disch) [leafFlag, childAt, hc, au]
 
 private theorem lookupStep_spec {w base capNodes t u k : ℕ} {x : Data 20}
     (ht : 2 ≤ t) (hu_cap : u < capNodes) (hm_le : numKeys base t x.mem u ≤ 2 * t - 1)
@@ -298,13 +261,13 @@ def lookupProgram : Program .standard 20 := lookupCode.program rVal
 
 /-- `lookupCode` does not read the runtime word width `w`. -/
 theorem not_readsWidth_lookupCode : ¬lookupCode.ReadsWidth := by
-  simp [lookupCode, descendLoop, lookupStep, lookupBranch, lookupDescendOrStop,
-    Code.ReadsWidth, Op.ReadsWidth, Op.bin, not_readsWidth_loadAndScan]
+  simp [lookupCode, descendLoop, lookupStep, lookupBranch, Code.ReadsWidth, Op.ReadsWidth,
+    Op.bin, not_readsWidth_loadAndScan, not_readsWidth_lookupDescendOrStop]
 
 /-- `lookupCode` is deterministic (`rand`-free). -/
 theorem isRandFree_lookupCode : lookupCode.IsRandFree := by
-  simp [lookupCode, descendLoop, lookupStep, lookupBranch, lookupDescendOrStop,
-    Code.IsRandFree, isRandFree_loadAndScan]
+  simp [lookupCode, descendLoop, lookupStep, lookupBranch, Code.IsRandFree,
+    isRandFree_loadAndScan, isRandFree_lookupDescendOrStop]
 
 /-- `lookupProgram` does not read the runtime word width `w`. -/
 theorem not_readsWidth_lookupProgram : ¬lookupProgram.ReadsWidth :=

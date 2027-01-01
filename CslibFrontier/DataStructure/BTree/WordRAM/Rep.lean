@@ -58,11 +58,12 @@ namespace Reg
 @[expose] def rBase : Fin 20 := 0
 /-- Persistent minimum degree `t` (`2 ≤ t`). -/
 @[expose] def rDeg : Fin 20 := 1
-/-- Search or insertion key `k`. -/
+/-- Search or insertion key `k`; the order queries return the key of their entry here. -/
 @[expose] def rKey : Fin 20 := 2
-/-- Insertion value `v` (input to `insertCode`) / lookup value (output of `lookupCode`). -/
+/-- Insertion value `v` (input to `insertCode`) / value of the entry found (output of `lookupCode`
+and of the order queries). -/
 @[expose] def rVal : Fin 20 := 3
-/-- Lookup hit flag (`1` when `k` is present, `0` when absent). -/
+/-- Hit flag (`1` when `lookupCode` finds `k` or an order query has an entry, `0` otherwise). -/
 @[expose] def rFound : Fin 20 := 4
 end Reg
 
