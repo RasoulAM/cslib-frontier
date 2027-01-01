@@ -10,6 +10,7 @@ module
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.UnaryArithmetic
 import CslibFrontier.Crypto.Computational.RLWE.BGV.Concrete
+import CslibFrontier.Crypto.Computational.RLWE.BGV.LeveledNative
 import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.BitonicSort
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -1399,5 +1400,215 @@ private theorem witBGV_sort_ok {q : ℕ} (hq : q = 2 ^ (2 ^ 19)) :
 private example := witBGV_sort_ok (q := 2 ^ (2 ^ 19)) rfl
 
 end SlotBatchingBitonicSortWitnesses
+
+/-! ### Native Polytime Leveled BGV Circuit and DAG Witnesses -/
+
+section LeveledNativeWitnesses
+
+private def lnS : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![1, -1]
+private def lnM0 : Negacyclic (ZMod 3) 2 := Negacyclic.ofCoeffs ![1, 1]
+private def lnM1 : Negacyclic (ZMod 3) 2 := Negacyclic.ofCoeffs ![2, 1]
+private def lnMasks : ℕ → Negacyclic (ZMod 30001) 2
+  | 0 => Negacyclic.ofCoeffs ![31, 145]
+  | _ => Negacyclic.ofCoeffs ![73, 412]
+private def lnErrs : ℕ → Negacyclic ℤ 2
+  | 0 => Negacyclic.ofCoeffs ![1, -1]
+  | _ => Negacyclic.ofCoeffs ![0, 1]
+private def lnMsgs : ℕ → Negacyclic (ZMod 3) 2
+  | 0 => lnM0
+  | _ => lnM1
+
+private def lnParams (q1 : ℕ) (ks : ℕ) (hmod : 127 ≡ q1 [MOD 3]) (hle : 127 ≤ q1)
+    (hdec : q1 ≤ 2 ^ ks) : LeveledParams 2 3 1 where
+  q := fun j => if j = 0 then 127 else q1
+  b := fun _ => 1
+  ksLen := fun _ => ks
+  freshBd := 4
+  kskBd := 1
+  secretBd := 1
+  ht := by decide
+  hq_pos j _ := by
+    by_cases hj : j = 0
+    · simp [hj]
+    · simp [hj]
+      omega
+  hq_mono j hj := by
+    have hj0 : j = 0 := by omega
+    subst hj0
+    simpa using hle
+  hq_mod j hj := by
+    have hj0 : j = 0 := by omega
+    subst hj0
+    simpa using hmod
+  hq_decomp j _ := by
+    by_cases hj : j = 0
+    · simp [hj]
+      omega
+    · simp [hj]
+      omega
+
+private def lnERlk {ks : ℕ} : ℕ → Fin ks → Negacyclic ℤ 2 :=
+  fun _ _ => Negacyclic.ofCoeffs ![1, 0]
+
+private def lnRlk {q1 ks : ℕ} (hmod : 127 ≡ q1 [MOD 3]) (hle : 127 ≤ q1)
+    (hdec : q1 ≤ 2 ^ ks) :
+    let P := lnParams q1 ks hmod hle hdec
+    ∀ j, KeySwitchKey 2 (P.q j) (P.ksLen j) :=
+  let P := lnParams q1 ks hmod hle hdec
+  fun j =>
+    let s : Negacyclic (ZMod (P.q j)) 2 := castPoly lnS
+    { entries := fun r =>
+        let a : Negacyclic (ZMod (P.q j)) 2 := Negacyclic.ofCoeffs ![11 + r.val, 23 + r.val]
+        ⟨a, a * s + (2 ^ (r.val * P.b j) : ZMod (P.q j)) • (s ^ 2) +
+          ((3 : ℕ) : ZMod (P.q j)) • castPoly (lnERlk j r)⟩ }
+
+private def lnCircuit : Circuit 2 3 1 0 :=
+  .add (.mulModSwitch (by decide) (.add (.input 0) (.input 1)) (.input 1))
+    (.modSwitch (by decide) (.input 0))
+
+private theorem lnRlk_valid {q1 ks : ℕ} (hmod : 127 ≡ q1 [MOD 3]) (hle : 127 ≤ q1)
+    (hdec : q1 ≤ 2 ^ ks) :
+    (lnParams q1 ks hmod hle hdec).ValidRelinKeys lnS (lnRlk hmod hle hdec) lnERlk := by
+  refine ⟨fun j _ r => ?_, fun _ _ _ i => ?_⟩
+  · simp only [lnRlk, Ciphertext.phase, add_assoc, add_sub_cancel_left]
+    rw [castPoly_smul_nat (c := 3)]
+    simp only [lnParams]
+  · change |(![1, 0] : Fin 2 → ℤ) i| ≤ (1 : ℕ)
+    fin_cases i <;> decide
+
+-- Active depth-1 leveled BGV witness (`d = 2, t = 3, L = 1, q₁ = 30001, q₀ = 127`, `b = 1`,
+-- `ksLen = 15`, non-zero secret/errors/KSK noise) exercising all 3 gate tags and pinning the
+-- compiled end-to-end output `[2, 2]` via `decide +kernel`.
+private example :
+    let P := lnParams 30001 15 (by decide) (by decide) (by decide)
+    let rlk := lnRlk (q1 := 30001) (ks := 15) (by decide) (by decide) (by decide)
+    let comp := compileBGVCircuit 2 lnCircuit
+    bgvEncryptEvalDecryptResidues 2 3 (bgvLeveledKeysResidues P rlk) comp (List.ofFn lnS.coeffs) 1
+        (List.ofFn fun i : Fin 2 => polyResidues (lnMasks i.val).coeffs)
+        (List.ofFn fun i : Fin 2 => List.ofFn (lnErrs i.val).coeffs)
+        (List.ofFn fun i : Fin 2 => polyResidues (lnMsgs i.val).coeffs) 0 =
+      [2, 2] := by
+  decide +kernel
+
+private example :
+    let P := lnParams 30001 15 (by decide) (by decide) (by decide)
+    let rlk := lnRlk (q1 := 30001) (ks := 15) (by decide) (by decide) (by decide)
+    let comp := compileBGVCircuit 2 lnCircuit
+    bgvEncryptEvalDecryptResidues 2 3 (bgvLeveledKeysResidues P rlk) comp (List.ofFn lnS.coeffs) 1
+        (List.ofFn fun i : Fin 2 => polyResidues (lnMasks i.val).coeffs)
+        (List.ofFn fun i : Fin 2 => List.ofFn (lnErrs i.val).coeffs)
+        (List.ofFn fun i : Fin 2 => polyResidues (lnMsgs i.val).coeffs) 0 =
+      polyResidues (lnCircuit.evalPlain lnMsgs).coeffs :=
+  bgvEncryptEvalDecryptResidues_compile_eq_plain (A := 2) (B_e := 1) (B := (10 : ℝ))
+    (lnParams 30001 15 (by decide) (by decide) (by decide)) lnS
+    (fun _ i => by fin_cases i <;> decide)
+    (lnRlk (by decide) (by decide) (by decide)) lnERlk
+    (fun _ => lnRlk_valid (by decide) (by decide) (by decide))
+    lnMasks lnErrs lnMsgs
+    (fun _ i hi j => by
+      match i, hi with
+      | 0, _ => fin_cases j <;> decide
+      | 1, _ => fin_cases j <;> decide)
+    (fun _ => by decide)
+    (fun _ => ⟨by norm_num, by norm_num [lnParams],
+      fun j hj => by
+        have hj0 : j = 0 := by omega
+        subst hj0
+        norm_num [lnParams],
+      fun j hj => by
+        have hj0 : j = 0 := by omega
+        subst hj0
+        norm_num [lnParams]⟩)
+    (fun _ => by norm_num [lnParams])
+    lnCircuit (fun _ => by decide) (fun _ => by simp [lnCircuit, Circuit.AllInputsLt])
+
+-- Shared-wire DAG witness at `d = 2, t = 3, L = 1, q₁ = 1021, q₀ = 127` with fan-out 3 on wire 2:
+-- `w2 = w0 + w1`, `w3 = w2 * w2` (switch 1 → 0), `w4 = modSwitch w2` (1 → 0), `w5 = w3 + w4`.
+private example :
+    let P := lnParams 1021 10 (by decide) (by decide) (by decide)
+    let rlk := lnRlk (q1 := 1021) (ks := 10) (by decide) (by decide) (by decide)
+    let keys := bgvLeveledKeysResidues P rlk
+    let s1 : Negacyclic (ZMod 1021) 2 := castPoly lnS
+    let ct0 := encrypt 3 s1 (Negacyclic.ofCoeffs ![31, 145]) (lnErrs 0) lnM0
+    let ct1 := encrypt 3 s1 (Negacyclic.ofCoeffs ![73, 412]) (lnErrs 1) lnM1
+    let dag : BGVCircuitResidues :=
+      ⟨[⟨0, 1, 0, 1⟩, ⟨1, 0, 2, 2⟩, ⟨2, 0, 2, 0⟩, ⟨0, 0, 3, 4⟩], 5⟩
+    bgvEvalCircuitDecryptResidues 2 3 keys dag (List.ofFn lnS.coeffs)
+      [ctResidues ct0, ctResidues ct1] 0 = [2, 2] := by
+  decide +kernel
+
+private example :
+    let P := lnParams 1021 10 (by decide) (by decide) (by decide)
+    let rlk := lnRlk (q1 := 1021) (ks := 10) (by decide) (by decide) (by decide)
+    let keys := bgvLeveledKeysResidues P rlk
+    let s1 : Negacyclic (ZMod 1021) 2 := castPoly lnS
+    let ct0 := encrypt 3 s1 (Negacyclic.ofCoeffs ![31, 145]) (lnErrs 0) lnM0
+    let ct1 := encrypt 3 s1 (Negacyclic.ofCoeffs ![73, 412]) (lnErrs 1) lnM1
+    let w2 := ct0 + ct1
+    let w3 := modSwitch 3 1021 127 (mulRelin 1 10 (rlk 1) w2 w2)
+    let w4 := modSwitch 3 1021 127 w2
+    let dag : BGVCircuitResidues :=
+      ⟨[⟨0, 1, 0, 1⟩, ⟨1, 0, 2, 2⟩, ⟨2, 0, 2, 0⟩, ⟨0, 0, 3, 4⟩], 5⟩
+    bgvEvalCircuitResidues 2 3 keys dag [ctResidues ct0, ctResidues ct1] =
+      ctResidues (w3 + w4) := by
+  dsimp only
+  set P := lnParams 1021 10 (by decide) (by decide) (by decide)
+  set rlk := lnRlk (q1 := 1021) (ks := 10) (by decide) (by decide) (by decide)
+  set s1 : Negacyclic (ZMod 1021) 2 := castPoly lnS
+  set ct0 := encrypt 3 s1 (Negacyclic.ofCoeffs ![31, 145]) (lnErrs 0) lnM0
+  set ct1 := encrypt 3 s1 (Negacyclic.ofCoeffs ![73, 412]) (lnErrs 1) lnM1
+  set t0 := [ctResidues ct0, ctResidues ct1]
+  have h2 : bgvEvalGateResidues 2 3 (bgvLeveledKeysResidues P rlk) t0 ⟨0, 1, 0, 1⟩ =
+      ctResidues (ct0 + ct1) :=
+    bgvEvalGateResidues_add_eq (ℓ := 1) P rlk t0 0 1 (fun _ => by decide) ct0 ct1 (fun _ => rfl)
+      (fun _ => rfl)
+  set t1 := t0 ++ [ctResidues (ct0 + ct1)]
+  have h3 : bgvEvalGateResidues 2 3 (bgvLeveledKeysResidues P rlk) t1 ⟨1, 0, 2, 2⟩ =
+      ctResidues (modSwitch 3 1021 127 (mulRelin 1 10 (rlk 1) (ct0 + ct1) (ct0 + ct1))) :=
+    bgvEvalGateResidues_mulModSwitch_eq (ℓ := 0) P rlk t1 2 2 (fun _ => by decide)
+      (ct0 + ct1) (ct0 + ct1) (fun _ => rfl) (fun _ => rfl)
+  set t2 :=
+    t1 ++ [ctResidues (modSwitch 3 1021 127 (mulRelin 1 10 (rlk 1) (ct0 + ct1) (ct0 + ct1)))]
+  have h4 : bgvEvalGateResidues 2 3 (bgvLeveledKeysResidues P rlk) t2 ⟨2, 0, 2, 0⟩ =
+      ctResidues (modSwitch 3 1021 127 (ct0 + ct1)) :=
+    bgvEvalGateResidues_modSwitch_eq (ℓ := 0) P rlk t2 2 0 (fun _ => by decide) (ct0 + ct1)
+      (fun _ => rfl)
+  set t3 := t2 ++ [ctResidues (modSwitch 3 1021 127 (ct0 + ct1))]
+  have h5 := bgvEvalGateResidues_add_eq (ℓ := 0) P rlk t3 3 4 (fun _ => by decide)
+    (modSwitch 3 1021 127 (mulRelin 1 10 (rlk 1) (ct0 + ct1) (ct0 + ct1)))
+    (modSwitch 3 1021 127 (ct0 + ct1)) (fun _ => rfl) (fun _ => rfl)
+  simp only [bgvEvalCircuitResidues, bgvEvalTraceResidues, List.foldl_cons, List.foldl_nil]
+  rw [h2, h3, h4, h5]
+  rfl
+
+-- Boundary checks: `tag = 9`, out-of-range wire/level, `d = 0`, and `qHi = 0` on tags 1/2.
+private example :
+    let keys : BGVLeveledKeysResidues := ⟨[127, 1021], [1, 1], [10, 10], [[], []]⟩
+    bgvEvalGateResidues 2 3 keys [([1, 2], [3, 4])] ⟨9, 0, 0, 0⟩ = ([0, 0], [0, 0]) ∧
+      bgvEvalGateResidues 2 3 keys [([1, 2], [3, 4])] ⟨0, 5, 0, 0⟩ = ([0, 0], [0, 0]) ∧
+      bgvEvalGateResidues 2 3 keys [([1, 2], [3, 4])] ⟨1, 1, 0, 0⟩ = ([0, 0], [0, 0]) ∧
+      bgvEvalGateResidues 2 3 keys [([1, 2], [3, 4])] ⟨2, 1, 0, 0⟩ = ([0, 0], [0, 0]) ∧
+      bgvEvalGateResidues 0 3 keys [] ⟨0, 0, 0, 0⟩ = ([], []) ∧
+      bgvEvalCircuitResidues 2 3 keys ⟨[], 7⟩ [([1, 2], [3, 4])] = ([0, 0], [0, 0]) := by
+  decide +kernel
+
+-- Separation for `c.AllInputsLt n`: with `n = 1` and `c = modSwitch (input 1)`, wire 1 is OOB.
+private example :
+    let P := lnParams 1021 10 (by decide) (by decide) (by decide)
+    let rlk := lnRlk (q1 := 1021) (ks := 10) (by decide) (by decide) (by decide)
+    let s1 : Negacyclic (ZMod 1021) 2 := castPoly lnS
+    let cts (idx : ℕ) : Ciphertext 2 (P.q 1) :=
+      if idx = 0 then encrypt 3 s1 0 0 0
+      else encrypt 3 s1 (Negacyclic.ofCoeffs ![73, 412]) (lnErrs 1) lnM1
+    let c : Circuit 2 3 1 0 := .modSwitch (by decide) (.input 1)
+    let comp := compileBGVCircuit 1 c
+    ¬ c.AllInputsLt 1 ∧
+      bgvEvalCircuitResidues 2 3 (bgvLeveledKeysResidues P rlk) comp
+        (List.ofFn fun i : Fin 1 => ctResidues (cts i.val)) ≠
+        ctResidues (c.evalCt P rlk cts) := by
+  refine ⟨by simp [Circuit.AllInputsLt], ?_⟩
+  decide +kernel
+
+end LeveledNativeWitnesses
 
 end CslibFrontierTests.Crypto.BGV
