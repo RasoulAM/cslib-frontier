@@ -97,6 +97,10 @@ adaptive step counts, lazy rescaling, and IND-CPA security reductions are out of
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksCompareDecryptResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksReluDecryptResidues`: uniform `@[fun_prop]`
   polynomial-time Turing machine certificates (only `d` is unary).
+* `Cslib.Crypto.RLWE.CKKS.signStepLeafTables_length`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDecryptInt_q1_eq_zero`,
+  `Cslib.Crypto.RLWE.CKKS.decode_of_eq_centerLift`: shared CKKS helper lemmas for downstream
+  leveled pipelines.
 
 ## References
 
@@ -204,7 +208,8 @@ secret key `s_key` modulo both input and output level moduli. -/
 private abbrev ctLenS (d : ℕ) (c : List ℕ × List ℕ) := c.1.length = d ∧ c.2.length = d
 private abbrev ctZS (d : ℕ) := (List.replicate d 0, List.replicate d 0)
 
-private theorem signStepLeafTables_length {m : ℕ} (P : LeveledParams m) :
+/-- `signStepLeafTables P k ℓ` has length `k`. -/
+theorem signStepLeafTables_length {m : ℕ} (P : LeveledParams m) :
     ∀ k ℓ, (signStepLeafTables P k ℓ).length = k
   | 0, _ => rfl
   | k + 1, ℓ => congrArg (· + 1) (signStepLeafTables_length P k ℓ)
@@ -325,9 +330,9 @@ private theorem ckksEncryptResidues_len (d q : ℕ) (s a : List ℕ) (m e : List
     ctLenS d (ckksEncryptResidues d q s a m e) := by
   simp [ckksEncryptResidues, padResidues, ctLenS]
 
-private theorem ckksDecryptInt_q1_eq_zero {m q : ℕ} (hq : q = 1) (s : List ℕ)
-    (ct : List ℕ × List ℕ) : ckksDecryptIntResidues (2 ^ m) q s ct = List.replicate (2 ^ m) 0 := by
-  subst hq
+/-- Centered integer CKKS decryption at modulus `1` returns all zeros. -/
+theorem ckksDecryptInt_q1_eq_zero (d : ℕ) (s : List ℕ) (ct : List ℕ × List ℕ) :
+    ckksDecryptIntResidues d 1 s ct = List.replicate d 0 := by
   simp [ckksDecryptIntResidues, subResidues, padResidues, negacyclicMulResidues,
     valMinAbsResidue]
 
@@ -358,7 +363,7 @@ theorem ckksIterSignDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
     cases k with
     | zero =>
       rw [leveledKeys_qs_getD P rlk (by simpa using htop (Or.inl rfl)), hq,
-        ckksDecryptInt_q1_eq_zero rfl]
+        ckksDecryptInt_q1_eq_zero]
       simp
     | succ k' =>
       rw [(ckksIterSignResidues_len_q1 (2 ^ m) ℓ (leveledKeysResidues P rlk top)
@@ -457,7 +462,9 @@ theorem ckksReluDecryptResidues_eq {m k ℓ top : ℕ} (P : LeveledParams m)
       ckksReluResidues_eq P rlk htop,
       ckksDecryptIntResidues_eq (fun _ => (P.q_pos _).ne')]
 
-private theorem decode_of_eq_centerLift {m ℓ : ℕ} (P : LeveledParams m)
+/-- `CKKS.decode` of a coefficient list matching `centerLiftPoly (ct.phase _)` equals
+`CKKS.decrypt`. -/
+theorem decode_of_eq_centerLift {m ℓ : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) (P.q ℓ)) (xs : List ℤ)
     (h : xs = List.ofFn (centerLiftPoly (ct.phase (castPoly (q := P.q ℓ) s_key))).coeffs) :
     decode (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (Negacyclic.ofCoeffs fun i => xs.getD i.val 0) =
