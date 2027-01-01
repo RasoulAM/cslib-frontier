@@ -1188,6 +1188,16 @@ In *Computer Science: Research and Applications*, 351–377, Springer US, 1992. 
 Bibliographic metadata only (`references.bib`, verified via DOI); the full text was not inspected locally and no internal theorem numbers are attributed here.
 Cited as background in [SuccinctGraph.lean](../CslibFrontier/Computability/Complexity/Problems/SuccinctGraph.lean) on the complexity of succinct graph problems.
 
+<a id="balcer-vadhan-2018"></a>
+## balcer-vadhan-2018
+
+Victor Balcer and Salil Vadhan.
+"Differential Privacy on Finite Computers."
+*9th Innovations in Theoretical Computer Science Conference (ITCS 2018)*, LIPIcs vol. 94, Schloss Dagstuhl–Leibniz-Zentrum für Informatik, 2018 (bibliography key `BalcerVadhan2018`).
+Full version preprint arXiv:1709.05396v3 (https://arxiv.org/abs/1709.05396v3, dated December 24, 2018, posted January 17, 2019, 51 pp., SHA-256 `f650d58505d8f15803831afec0eb0b491ab4363f107af0073d1d16f00b7559a8`); published ITCS 2018 LIPIcs pagination was not inspected locally.
+Checked firsthand against arXiv:1709.05396v3 on 2026-12-30 UTC: §1 Theorem 1.5 (p. 5), §2.1 Lemma 2.3 (group privacy, p. 7), §3 Algorithm 3.1 and Lemma 3.2 Part (i) eq. (1) (pure DP via background mixture, p. 12), §4 Definition 4.1, Lemma 4.4, Algorithm 4.5, and Theorem 4.6 (counting-query privacy and Bounded Geometric Mechanism, pp. 13–15), §5.1 Algorithm 5.1, Theorem 5.2 Parts (i)–(iii), and Figure 3 row 1 (`BasicHistogram` and Bounded Geometric Histogram, pp. 21–23), and §7 Theorems 7.1 and 7.2 (per-query, simultaneous, and sparse-histogram lower bounds, pp. 39–40).
+Cited in [FiniteHistograms.lean](../CslibFrontier/Privacy/DifferentialPrivacy/FiniteHistograms.lean) at the `PMF` distributional level without Word-RAM running-time bounds (omitting Lemma 3.2 Part (ii), Theorem 5.2 Part (iv), rational-CDF samplers `GeoSample`/`FastSample` in Theorems 4.7/4.10/5.3/5.6, polynomial-time sparse histograms in §6 Theorem 6.11, and compact `(n + 1)`-wise independent histograms in §8 Theorem 8.6; making `[Nontrivial X]`, `0 < n'`, and `0 < δ` explicit in §7 lower bounds; and using `m = ⌊2 a⌋₊ + 1` in Theorem 7.2 to repair the printed `m = ⌈2 a⌉` / `h_x ≥ a` slip at `a = 0` on p. 40).
+
 <a id="ballewang18"></a>
 ## ballewang18
 
