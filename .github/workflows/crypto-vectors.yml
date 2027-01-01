@@ -2,7 +2,7 @@ name: Nightly crypto test vectors
 
 # Runs executable `CslibFrontier/Crypto/` specifications against SHA-256-pinned external
 # test-vector suites (C2SP Wycheproof, OpenSSL/Python differential fuzzing, NIST ACVP
-# symmetric suites, and IETF RFC/CFRG protocol suites) via `lake env lean --run` (zero
+# symmetric and ML-KEM suites, and IETF RFC/CFRG protocol suites) via `lake env lean --run` (zero
 # `native_decide`).
 #
 # Supply-chain invariant: all external test-vector repositories are fetched strictly as
@@ -164,7 +164,7 @@ jobs:
                 CslibFrontier.Crypto.Primitives.Curves.P384 \
                 CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.Concrete.X25519Group \
                 CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.Concrete.P256Group \
-                CslibFrontier.Crypto.Protocols.KEM.MLKEM.ByteEncoding \
+                CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.Concrete.MLKEMAdapter \
                 CslibFrontier.Crypto.Computational.MLDSA.FIPS204
               ;;
             diff-fuzz)
@@ -250,15 +250,19 @@ jobs:
           set -euo pipefail
           OUT="${RUNNER_TEMP}/crypto-vectors-out"
           WP="${RUNNER_TEMP}/wycheproof"
+          ACVP="${RUNNER_TEMP}/acvp"
           mkdir -p "$OUT"
           python3 -B scripts/crypto_vectors/fetch_and_verify.py wycheproof \
             --pin scripts/crypto_vectors/wycheproof_pin.json \
             --dest "$WP"
+          python3 -B scripts/crypto_vectors/fetch_and_verify.py acvp-rfc \
+            --pin scripts/crypto_vectors/acvp_rfc_pin.json --group mlkem \
+            --acvp-dest "$ACVP" --rfc-dest "${RUNNER_TEMP}/rfc"
           python3 -B scripts/crypto_vectors/extract_cobblestone.py "$WP/testvectors_v1" "$OUT"
           lake env lean --run scripts/crypto_vectors/Harness_Wycheproof.lean \
             "$WP/testvectors_v1" "$OUT/wycheproof_results.json" all "$OUT"
-          lake env lean --run scripts/crypto_vectors/Harness_MLKEM.lean \
-            "$WP/testvectors_v1" "$OUT/mlkem_results.json"
+          timeout 15m lake env lean --run scripts/crypto_vectors/Harness_MLKEM.lean \
+            "$WP/testvectors_v1" "$OUT/mlkem_results.json" "$ACVP/gen-val/json-files"
           lake env lean --run scripts/crypto_vectors/Harness_MLDSA.lean \
             "$WP/testvectors_v1" "$OUT/mldsa_results.json" 1 2
 

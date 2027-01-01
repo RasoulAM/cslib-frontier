@@ -193,13 +193,47 @@ class CryptoVectorPinTests(unittest.TestCase):
         pin = json.loads((CV_DIR / "acvp_rfc_pin.json").read_text(encoding="utf-8"))
         self.assertEqual(set(pin["repositories"]), set(fav.GROUP_REPOS["all"]))
         acvp_suites = set(pin["repositories"]["usnistgov/ACVP-Server"]["suites"])
-        self.assertEqual(acvp_suites, set(fav.ACVP_SYMMETRIC_SUITES))
+        self.assertTrue(fav.ACVP_MLKEM_SUITES.isdisjoint(fav.ACVP_SYMMETRIC_SUITES))
+        self.assertEqual(acvp_suites, fav.ACVP_SYMMETRIC_SUITES | fav.ACVP_MLKEM_SUITES)
         expected_rfcs = set(fav.GROUP_RFCS["symmetric"]) | set(fav.GROUP_RFCS["protocols"])
         self.assertEqual(set(pin["rfc_documents"]), expected_rfcs)
         forbidden_suffixes = (".go", ".py", ".rs", ".patch", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock")
         for repo_key, meta in pin["repositories"].items():
             for rel in meta.get("files", {}):
                 self.assertFalse(rel.endswith(forbidden_suffixes), f"non-data pin {repo_key}:{rel}")
+
+    def test_mlkem_group_verifies_both_projections_before_the_nightly_run(self):
+        wf = (ROOT / ".github" / "workflows" / "crypto-vectors.yml").read_text(encoding="utf-8")
+        self.assertLess(wf.index("--group mlkem"), wf.index("Harness_MLKEM.lean"))
+        with tempfile.TemporaryDirectory(prefix="crypto-vectors-mlkem-") as td:
+            root = Path(td)
+            pin = json.loads((CV_DIR / "acvp_rfc_pin.json").read_text(encoding="utf-8"))
+            repo = pin["repositories"]["usnistgov/ACVP-Server"]
+            suites = repo["suites"]
+            selected = ("ML-KEM-keyGen-FIPS203", "ML-KEM-encapDecap-FIPS203")
+            for name in selected:
+                data = root / "gen-val" / "json-files" / name / "internalProjection.json"
+                data.parent.mkdir(parents=True)
+                data.write_bytes(name.encode())
+                suites[name]["internalProjection_sha256"] = fav.sha256_file(data)
+
+            def verify():
+                manifest = root / "pin.json"
+                manifest.write_text(json.dumps(pin), encoding="utf-8")
+                with mock.patch.object(fav.subprocess, "check_output", return_value=repo["commit_sha"]):
+                    return fav.fetch_and_verify_acvp_rfc(
+                        manifest, root, root / "rfc", group="mlkem", verify_only=True
+                    )
+
+            self.assertEqual(verify(), (2, 0))
+            for name in selected:
+                saved = suites.pop(name)
+                with self.assertRaisesRegex(ValueError, "missing ML-KEM suite pins"):
+                    verify()
+                suites[name] = {"internalProjection_sha256": "0" * 64}
+                with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                    verify()
+                suites[name] = saved
 
     def test_rfc_download_rejects_path_traversal_on_fresh_dir(self):
         with tempfile.TemporaryDirectory(prefix="crypto-vectors-rfc-") as td:
