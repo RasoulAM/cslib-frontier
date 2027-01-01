@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.RingTheory.AdjoinRoot
 public import Mathlib.RingTheory.Trace.Defs
 import CslibFrontier.Foundations.FieldTheory.Finite.ArtinSchreierCount
 import Mathlib.Algebra.Polynomial.SpecificDegree
@@ -24,6 +25,7 @@ because squaring is bijective (`bijective_frobenius`).
 
 * `Cslib.natCard_sq_add_mul_add_eq_zero`: the number of roots for `a ≠ 0`.
 * `Cslib.irreducible_X_sq_add_C_mul_X_add_C_iff_trace`: the irreducibility criterion.
+* `Cslib.reciprocal_root_trace`: the root and inverse-root traces for a reciprocal quadratic.
 
 ## References
 
@@ -35,6 +37,49 @@ public section
 namespace Cslib
 
 open Polynomial
+
+/-- In characteristic two, the root of an irreducible `X² + aX + 1` is nonzero.
+The sum of the root and its inverse is `a`, and each has relative trace `a`. -/
+theorem reciprocal_root_trace {K : Type*} [Field K] [CharP K 2] (a : K)
+    [Fact (Irreducible (X ^ 2 + C a * X + C 1 : K[X]))] :
+    let g : K[X] := X ^ 2 + C a * X + C 1
+    let b := AdjoinRoot.root g
+    b ≠ 0 ∧ b + b⁻¹ = algebraMap K (AdjoinRoot g) a ∧
+      Algebra.trace K (AdjoinRoot g) b = a ∧ Algebra.trace K (AdjoinRoot g) b⁻¹ = a := by
+  let g : K[X] := X ^ 2 + C a * X + C 1
+  let E := AdjoinRoot g
+  let b := AdjoinRoot.root g
+  have : CharP E 2 := charP_of_injective_algebraMap (algebraMap K E).injective 2
+  have hg : Irreducible g := Fact.out
+  have hm : g.Monic := by dsimp only [g]; monicity!
+  have hd : g.natDegree = 2 := by dsimp only [g]; compute_degree!
+  have hbg : aeval b g = 0 := by rw [AdjoinRoot.aeval_eq, AdjoinRoot.mk_self]
+  have heq : b ^ 2 + algebraMap K E a * b + 1 = 0 := by
+    simpa only [g, map_add, map_mul, map_pow, aeval_X, aeval_C, map_one] using hbg
+  have hb : b ≠ 0 := by
+    intro hz
+    simp only [hz, zero_pow (by decide : 2 ≠ 0), mul_zero, zero_add, one_ne_zero] at heq
+  have hsum : b + b⁻¹ = algebraMap K E a := by
+    have h := congrArg (· * b⁻¹) heq
+    change (b ^ 2 + algebraMap K E a * b + 1) * b⁻¹ = 0 * b⁻¹ at h
+    rw [add_mul, add_mul, pow_two, mul_assoc b, mul_assoc (algebraMap K E a),
+      mul_inv_cancel₀ hb, mul_one, mul_one, one_mul, zero_mul, add_right_comm,
+      CharTwo.add_eq_zero] at h
+    exact h
+  have hdim : Module.finrank K E = 2 := finrank_quotient_span_eq_natDegree.trans hd
+  have hmin : minpoly K b = g := (minpoly.eq_of_irreducible_of_monic hg hbg hm).symm
+  have ht : Algebra.trace K E b = a := by
+    have h := (AdjoinRoot.powerBasis hm.ne_zero).trace_gen_eq_nextCoeff_minpoly
+    change Algebra.trace K E b = -(minpoly K b).nextCoeff at h
+    rw [h, hmin, nextCoeff_of_natDegree_pos (hd ▸ two_pos), hd]
+    rw [show g = X ^ 2 + C a * X + C 1 from rfl, coeff_add, coeff_add,
+      coeff_X_pow, coeff_C_mul, coeff_X_one, coeff_C]
+    simp [CharTwo.neg_eq]
+  have hti : Algebra.trace K E b⁻¹ = a := by
+    have h := congrArg (Algebra.trace K E) hsum
+    rw [map_add, Algebra.trace_algebraMap, hdim, two_nsmul, CharTwo.add_self_eq_zero, ht] at h
+    exact (CharTwo.add_eq_zero.mp h).symm
+  exact ⟨hb, hsum, ht, hti⟩
 
 variable {K : Type*} [Field K] [Finite K] [Algebra (ZMod 2) K]
 

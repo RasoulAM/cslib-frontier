@@ -8,6 +8,7 @@ module
 -- upstream: candidate (Mathlib, `Mathlib/RingTheory/AdjoinRoot.lean`)
 
 public import CslibFrontier.Init
+public import Mathlib.FieldTheory.IntermediateField.Adjoin.Defs
 public import Mathlib.RingTheory.AdjoinRoot
 
 /-!
@@ -30,6 +31,8 @@ These facts are used both for Galois rings (`GaloisRing.residue`, reduction modu
 * `AdjoinRoot.map_surjective_of_surjective`: reducing the coefficients is surjective when `φ` is.
 * `AdjoinRoot.map_eq_zero_iff`: an element of `R[X] / (g)` vanishes in `S[X] / (g.map φ)` exactly
   when the coefficients of its reduced representative do.
+* `Cslib.ForMathlib.AdjoinRoot.adjoin_root_tower_eq_top_of_mem`: the second root generates
+  the tower if it already generates the first root.
 -/
 
 public section
@@ -61,6 +64,30 @@ theorem map_mk (q : S[X]) (h : q ∣ g.map φ) (P : R[X]) :
     · simp only [RingHom.comp_apply, mk_C, map_of, coe_mapRingHom, Polynomial.map_C]
     · simp only [RingHom.comp_apply, mk_X, map_root, coe_mapRingHom, Polynomial.map_X]
   exact congrArg (fun F : R[X] →+* AdjoinRoot q => F P) this
+
+end Cslib.ForMathlib.AdjoinRoot
+
+namespace Cslib.ForMathlib.AdjoinRoot
+
+open _root_.AdjoinRoot
+open scoped IntermediateField
+
+/-- In a tower of two root extensions, the second root generates the full extension over
+the base if the intermediate generator belongs to its simple extension over the base. -/
+theorem adjoin_root_tower_eq_top_of_mem {F : Type*} [Field F] {f : F[X]}
+    [Fact (Irreducible f)] {g : (AdjoinRoot f)[X]} [Fact (Irreducible g)]
+    (h : algebraMap (AdjoinRoot f) (AdjoinRoot g) (root f) ∈ F⟮root g⟯) :
+    F⟮root g⟯ = ⊤ := by
+  let L := F⟮root g⟯
+  have htop : Algebra.adjoin F
+      (algebraMap (AdjoinRoot f) (AdjoinRoot g) '' {root f} ∪ {root g}) = ⊤ := by
+    rw [← Algebra.adjoin_eq_adjoin_union F {root f} {root g} AdjoinRoot.adjoinRoot_eq_top,
+      AdjoinRoot.adjoinRoot_eq_top, Subalgebra.restrictScalars_top]
+  have hle : ⊤ ≤ L.toSubalgebra := by
+    rw [← htop, Algebra.adjoin_le_iff, Set.image_singleton, Set.union_subset_iff,
+      Set.singleton_subset_iff, Set.singleton_subset_iff]
+    exact ⟨h, IntermediateField.mem_adjoin_simple_self F (root g)⟩
+  exact top_unique fun _ hy => hle hy
 
 end Cslib.ForMathlib.AdjoinRoot
 
