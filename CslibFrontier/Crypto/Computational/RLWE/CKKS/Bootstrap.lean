@@ -67,13 +67,16 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.ValidBootstrapDiags`: slotwise approximation predicate for
   `BootstrapDiags` at scales `Δ_c2s` and `Δ_s2c`.
 * `Cslib.Crypto.RLWE.CKKS.ckksDoubleAngle`: `r`-step homomorphic double-angle map
-  `y ↦ 2 * y ^ 2 - 1` from level `ℓ + r` down to `ℓ`.
+  `y ↦ 2 * y ^ 2 - 1` from level `ℓ + r` down to `ℓ` (with interface unfolding identities
+  `ckksDoubleAngle_zero` and `ckksDoubleAngle_succ`).
 * `Cslib.Crypto.RLWE.CKKS.doubleAngleErr`: exposed worst-case canonical-embedding error recurrence
   for `ckksDoubleAngle`.
 * `Cslib.Crypto.RLWE.CKKS.ckksEvalMod`: homomorphic modular reduction composing `ckksChebBSGS` and
-  `ckksDoubleAngle` from `ℓ_out + r + b + s + 1` down to `ℓ_out`.
+  `ckksDoubleAngle` from `ℓ_out + r + b + s + 1` down to `ℓ_out` (with interface unfolding
+  identity `ckksEvalMod_def`).
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFromRaised`: post-raise stages (`CoeffToSlot → EvalMod →
-  SlotToCoeff`) refreshing a raised ciphertext from `P.q L_top` down to `P.q ℓ_out`.
+  SlotToCoeff`) refreshing a raised ciphertext from `P.q L_top` down to `P.q ℓ_out` (with interface
+  unfolding identity `ckksBootstrapFromRaised_def`).
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrap`: full four-stage CKKS bootstrapping pipeline from `q₀` to
   `P.q ℓ_out`.
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrapErr`: exposed total worst-case canonical-embedding error
@@ -191,6 +194,22 @@ noncomputable def ckksDoubleAngle {m : ℕ} (P : LeveledParams m)
     (r ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + r)) → Ciphertext (2 ^ m) (P.q ℓ)
   | 0, _, ct => ct
   | r + 1, ℓ, ct => ckksDoubleAngle P rlk r ℓ (doubleAngleStepCt P rlk (ℓ + r) ct)
+
+/-- Base unfolding identity for `ckksDoubleAngle` at `r = 0`. -/
+theorem ckksDoubleAngle_zero {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (ℓ : ℕ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ + 0))) :
+    ckksDoubleAngle P rlk 0 ℓ ct = ct := by rw [ckksDoubleAngle]
+
+/-- Step unfolding identity for `ckksDoubleAngle` at `r + 1`. -/
+theorem ckksDoubleAngle_succ {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (r ℓ : ℕ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ + (r + 1)))) :
+    ckksDoubleAngle P rlk (r + 1) ℓ ct =
+      let sq := mulRescale P rlk (ℓ + r) ct ct
+      ckksDoubleAngle P rlk r ℓ
+        (sq + sq - ⟨0, (round (P.Δ (ℓ + r)) : ZMod (P.q (ℓ + r))) • 1⟩) := by
+  rw [ckksDoubleAngle, doubleAngleStepCt]
 
 /-- `ckksDoubleAngle` depends on `rlk` only at active levels `ℓ + 1 ≤ k ≤ ℓ + r`. -/
 theorem ckksDoubleAngle_congr_rlk {m : ℕ} (P : LeveledParams m)
@@ -336,6 +355,15 @@ noncomputable def ckksEvalMod {m : ℕ} (P : LeveledParams m)
     Ciphertext (2 ^ m) (P.q ℓ_out) :=
   ckksDoubleAngle P rlk r ℓ_out (ckksChebBSGS P rlk b s (ℓ_out + r) c ct)
 
+/-- Unfolding identity for `ckksEvalMod`. -/
+theorem ckksEvalMod_def {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (b s r ℓ_out : ℕ)
+    (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ_out + r + b + s + 1))) :
+    ckksEvalMod P rlk b s r ℓ_out c ct =
+      ckksDoubleAngle P rlk r ℓ_out (ckksChebBSGS P rlk b s (ℓ_out + r) c ct) := by
+  rw [ckksEvalMod]
+
 /-- `ckksEvalMod` depends on `rlk` only at active levels `ℓ_out + 1 ≤ k ≤ ℓ_out + r + b + s + 1`
 with `k ≠ ℓ_out + r + s + 1`. -/
 theorem ckksEvalMod_congr_rlk {m : ℕ} (P : LeveledParams m)
@@ -426,6 +454,19 @@ noncomputable def ckksBootstrapFromRaised {m b s r ℓ_out : ℕ} (P : LeveledPa
   let ctLo_ev := ckksEvalMod P keys.rlk b s r ℓ_out c ctLo
   let ctHi_ev := ckksEvalMod P keys.rlk b s r ℓ_out c ctHi
   slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true) ctLo_ev ctHi_ev
+
+/-- Unfolding identity for `ckksBootstrapFromRaised`. -/
+theorem ckksBootstrapFromRaised_def {m b s r ℓ_out : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec} (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_raised : Ciphertext (2 ^ m) (P.q (ℓ_out + r + b + s + 1))) :
+    ckksBootstrapFromRaised P keys diags c ct_raised =
+      let ctLo := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s false) ct_raised
+      let ctHi := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s true) ct_raised
+      let ctLo_ev := ckksEvalMod P keys.rlk b s r ℓ_out c ctLo
+      let ctHi_ev := ckksEvalMod P keys.rlk b s r ℓ_out c ctHi
+      slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true) ctLo_ev ctHi_ev :=
+  by rw [ckksBootstrapFromRaised]
 
 /-- Full four-stage CKKS bootstrapping (`ModRaise → CoeffToSlot → EvalMod → SlotToCoeff`),
 refreshing `ct_in` from modulus `q₀` to `P.q ℓ_out` across `L_top = ℓ_out + r + b + s + 1` down to
