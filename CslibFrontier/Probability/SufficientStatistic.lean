@@ -254,4 +254,32 @@ theorem exists_factorization_not_sufficient :
   ext t
   simp [he, P, Measure.dirac_apply, Set.indicator]
 
+/-- If the output laws are dominated by an s-finite measure, a common reverse
+channel on each countable subfamily suffices. A single countable subfamily
+determines the joint measure under every output law. -/
+theorem IsSufficientStatistic.of_countable
+    {P : Θ → Measure X} [∀ θ, IsProbabilityMeasure (P θ)]
+    {K : Kernel X T} [IsMarkovKernel K] {ν : Measure T} [SFinite ν]
+    (hν : ∀ θ, K ∘ₘ P θ ≪ ν)
+    (h : ∀ s : Set Θ, s.Countable → IsSufficientStatistic (fun i : s => P i) K) :
+    IsSufficientStatistic P K := by
+  obtain ⟨μ, hμ, hνμ, _⟩ := exists_isFiniteMeasure_absolutelyContinuous ν
+  obtain ⟨s, hs, w, hQ, hd⟩ := finite_mixture μ (fun θ => (K ∘ₘ P θ).rnDeriv μ)
+    (fun θ => Measure.measurable_rnDeriv _ _) (fun θ => K ∘ₘ P θ)
+    (fun θ => (Measure.withDensity_rnDeriv_eq _ _ ((hν θ).trans hνμ)).symm)
+  have := hs.to_subtype
+  obtain ⟨R, hR, hr⟩ := h s hs
+  refine ⟨R, hR, fun θ => ?_⟩
+  obtain ⟨L, hL, hl⟩ := h (insert θ s) (hs.insert θ)
+  let Q := Measure.sum fun i : s => w i • (K ∘ₘ P i)
+  have he : Q ⊗ₘ R = Q ⊗ₘ L := by
+    simp only [Q, Measure.compProd_sum_left, Measure.compProd_smul_left]
+    congr 1
+    funext i
+    rw [hr i, hl ⟨i, Set.mem_insert_of_mem θ i.property⟩]
+  refine Eq.trans ?_ (hl ⟨θ, by simp⟩)
+  rw [← Measure.withDensity_rnDeriv_eq _ Q (hd θ),
+    Measure.withDensity_compProd (Measure.measurable_rnDeriv _ _),
+    Measure.withDensity_compProd (Measure.measurable_rnDeriv _ _), he]
+
 end Cslib.Probability
