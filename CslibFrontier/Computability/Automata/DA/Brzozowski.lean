@@ -15,11 +15,31 @@ public import Mathlib.Data.Finset.Powerset
 import Cslib.Computability.Languages.Language
 
 /-!
-# Brzozowski derivatives and a certified residual automaton
+# Normalized derivatives, pure `+`-ACI finiteness, and certified residual automata
 
-This module develops normalized Brzozowski derivatives for Mathlib's `RegularExpression`
-and constructs certified, executable deterministic finite automata (`Cslib.Automata.DA.FinAcc`)
-directly from derivative states ([Brzozowski1964], [Yu1997]).
+This module develops Antimirov-style normalized derivatives (`RegularExpression.norm`), pure
+`+`-ACI derivative finiteness (`Cslib.ForMathlib.RegularExpression.ACIEquiv`), and certified,
+executable deterministic finite automata (`Cslib.Automata.DA.FinAcc`) for Mathlib's non-extended
+Kleene `RegularExpression` (`0`, `1`, `char`, `+`, `*`, `star`; after [Brzozowski1964],
+Antimirov (1996), and [Yu1997]).
+
+## Scope
+
+* **Regular-expression fragment:** Mathlib's `RegularExpression` includes only the Kleene
+  operations (`0`, `1`, `char`, `+`, `*`, `star`), omitting the extended Boolean connectives
+  (intersection and complement) of [Brzozowski1964]. Finiteness for extended regular expressions
+  remains open.
+* **Normalized vs. pure `+`-ACI quotients:** `RegularExpression.norm` maps an expression to a
+  `Finset` of summands using associativity, commutativity, and idempotence (ACI) of `+`, additive
+  zero `0`, left zero annihilation `0 * Q = 0`, left unit `1 * Q = Q`, and right distributivity
+  `(P + Q) * R = P * R + Q * R` on the left spine (without recursing into `star` bodies or right
+  factors of `p * Q`), following Antimirov (1996)'s partial-derivative normalization. Its
+  finiteness theorem `finite_range_norm_derivWord` has infinite pure `+`-ACI fibers and does not
+  imply pure `+`-ACI finiteness. Pure `+`-ACI congruence
+  (`Cslib.ForMathlib.RegularExpression.ACIEquiv`, without `0`/`1` laws or distributivity) is
+  formalized separately, and `Cslib.ForMathlib.RegularExpression.finite_range_aciQuot_derivWord`
+  proves finiteness of iterated derivatives of Kleene regular expressions modulo `ACIEquiv` (the
+  Kleene fragment of [Brzozowski1964], Theorem 5.2).
 
 Mathlib already provides `RegularExpression.deriv` and proves `rmatch_iff_matches'`, while
 CSLib already constructs the noncomputable deterministic automaton of the semantic Nerode
@@ -29,16 +49,18 @@ normalize expressions into finite sets of summands (`RegularExpression.norm`), a
 
 1. **Normalization preserves language and commutes with derivation.**
    `RegularExpression.norm` maps a regular expression to a `Finset (RegularExpression α)`,
-   identifying expressions modulo associativity, commutativity, and idempotence of `+`,
-   additive zero, left zero annihilation, left unit `1 * Q = Q`, and right distributivity
-   `(P + Q) * R = P * R + Q * R`. Its union language `matchesFinset r.norm` equals `r.matches'`,
-   and the normalized step `derivNorm` satisfies `derivNorm r.norm a = (r.deriv a).norm`.
-2. **Brzozowski finiteness with an explicit computable bound.**
+   identifying expressions modulo left-spine ACI of `+`, additive zero, `0 * Q = 0`, `1 * Q = Q`,
+   and right distributivity `(P + Q) * R = P * R + Q * R`. Its union language
+   `matchesFinset r.norm` equals `r.matches'`, and the normalized step `derivNorm` satisfies
+   `derivNorm r.norm a = (r.deriv a).norm`.
+2. **Derivative finiteness modulo `norm` (with explicit bound) and modulo pure `+`-ACI.**
    Every iterated normalized derivative `(r.derivWord w).norm` is a subset of the explicitly
    constructed finite set `r.derivAtoms`, whose cardinality is at most `r.size + 1`.
-   Consequently, the set of reachable normalized derivatives—and hence the set of left quotients
-   of `r.matches'`—is finite with cardinality at most `2 ^ r.derivAtoms.card`, over any
-   alphabet with decidable equality (finite or infinite).
+   Consequently, the set of reachable normalized derivatives (and hence the set of left quotients
+   of `r.matches'`) is finite with cardinality at most `2 ^ r.derivAtoms.card`, over any
+   alphabet with decidable equality (finite or infinite). Separately,
+   `finite_range_aciQuot_derivWord` proves finiteness of iterated derivatives modulo pure `+`-ACI
+   congruence `ACIEquiv` on Mathlib's Kleene `RegularExpression`.
 3. **Certified executable residual automata.**
    * `RegularExpression.brzozowskiDA` builds a computable `Cslib.Automata.DA.FinAcc` over any
      alphabet `[DecidableEq α]` on the computable finite state space `r.BrzozowskiState`
@@ -63,6 +85,8 @@ computable (zero `noncomputable`).
   single-letter derivative.
 * `RegularExpression.derivAtoms`: explicit finite set of derivative summands closed under
   `derivNorm`.
+* `Cslib.ForMathlib.RegularExpression.ACIEquiv`, `Cslib.ForMathlib.RegularExpression.aciSetoid`:
+  pure `+`-ACI congruence similarity (without `0`/`1` or distributivity laws) and its `Setoid`.
 * `RegularExpression.BrzozowskiState`, `RegularExpression.brzozowskiDA`: executable finite
   residual deterministic automaton over any alphabet with `[DecidableEq α]`.
 * `RegularExpression.reachableDerivFinset`, `RegularExpression.reachableDerivDA`: computable
@@ -80,8 +104,10 @@ computable (zero `noncomputable`).
   `RegularExpression.card_derivAtoms_le_size_add_one`,
   `RegularExpression.finite_range_norm_derivWord`,
   `RegularExpression.ncard_range_norm_derivWord_le`,
-  `RegularExpression.finite_range_leftQuotient_matches'`: Brzozowski finiteness and explicit
-  state-count bounds.
+  `RegularExpression.finite_range_leftQuotient_matches'`: Antimirov-style normalized-derivative
+  finiteness, explicit state-count bounds, and semantic left-quotient finiteness.
+* `Cslib.ForMathlib.RegularExpression.finite_range_aciQuot_derivWord`: finiteness of iterated
+  derivatives of Mathlib Kleene regular expressions modulo pure `+`-ACI congruence `ACIEquiv`.
 * `RegularExpression.language_brzozowskiDA`, `RegularExpression.mem_reachableDerivFinset_iff`,
   `RegularExpression.reachable_reachableDerivDA`, `RegularExpression.language_reachableDerivDA`:
   soundness, completeness, and reachability of the certified residual automata.
@@ -205,12 +231,13 @@ theorem rmatch_eq_matchEpsilon_derivWord [DecidableEq α] (r : RegularExpression
     (r.deriv a).matches' = r.matches'.leftQuotient [a] :=
   matches'_derivWord r [a]
 
-/-! ### 3. ACI-plus normalization and normalized derivatives -/
+/-! ### 3. Antimirov-style left-spine normalization and normalized derivatives -/
 
-/-- Normalize a regular expression into a finite set of summands, identifying expressions
-modulo associativity, commutativity, and idempotence of `+`, additive zero `0`, left zero
-annihilation `0 * Q = 0`, left unit `1 * Q = Q`, and right distributivity
-`(P + Q) * R = P * R + Q * R`. -/
+/-- Normalize a regular expression into a finite set of summands via left-spine Antimirov-style
+normalization, identifying expressions modulo associativity, commutativity, and idempotence of `+`,
+additive zero `0`, left zero annihilation `0 * Q = 0`, left unit `1 * Q = Q`, and right
+distributivity `(P + Q) * R = P * R + Q * R` on the left spine (without recursing into `star`
+bodies or right factors of `p * Q`). -/
 @[expose] def norm [DecidableEq α] : RegularExpression α → Finset (RegularExpression α)
   | 0 => ∅
   | 1 => {1}
@@ -424,7 +451,7 @@ theorem matchesFinset_foldl_derivNorm [DecidableEq α]
     rw [List.foldl_cons, ih, matchesFinset_derivNorm, ← Language.leftQuotient_append,
       List.singleton_append]
 
-/-! ### 4. Explicit finite closure and Brzozowski's finiteness theorem -/
+/-! ### 4. Explicit finite closure and derivative finiteness -/
 
 /-- Explicit finite set of regular-expression summands containing `r.norm` and closed under
 `derivNorm`. Every reachable normalized derivative `(r.derivWord w).norm` is a subset of
@@ -608,10 +635,14 @@ theorem card_derivAtoms_le_size_add_one [DecidableEq α] (r : RegularExpression 
     _ ≤ (r.derivAtoms.erase 1).card + 1 := Finset.card_insert_le _ _
     _ ≤ r.size + 1 := Nat.add_le_add_right (card_derivAtoms_erase_one_le_size r) 1
 
-/-- **Brzozowski's finiteness theorem** ([Brzozowski1964]; mentioned in [Yu1997, §4.3]): the set
-of all reachable normalized derivatives of `r`—modulo `RegularExpression.norm` (associativity,
-commutativity, and idempotence of `+`, additive zero, `0 * Q = 0`, `1 * Q = Q`, and right
-distributivity)—is finite over any alphabet with `[DecidableEq α]`. -/
+/-- Finiteness of normalized derivatives of a Mathlib Kleene `RegularExpression` modulo the
+Antimirov-style left-spine quotient `RegularExpression.norm` (ACI of `+`, additive zero `0`,
+`0 * Q = 0`, `1 * Q = Q`, and right distributivity `(P + Q) * R = P * R + Q * R` on the left spine;
+after [Brzozowski1964], Antimirov (1996), and [Yu1997, §4.3]). This covers Mathlib's non-extended
+Kleene fragment (without Boolean intersection or complement) and quotients by `norm` rather than
+pure `+`-ACI similarity alone (see
+`Cslib.ForMathlib.RegularExpression.finite_range_aciQuot_derivWord` for the pure `+`-ACI Kleene
+finiteness theorem). -/
 theorem finite_range_norm_derivWord [DecidableEq α] (r : RegularExpression α) :
     (Set.range fun w : List α => (r.derivWord w).norm).Finite :=
   r.derivAtoms.powerset.finite_toSet.subset <| by
@@ -631,8 +662,8 @@ theorem ncard_range_norm_derivWord_le [DecidableEq α] (r : RegularExpression α
     _ = r.derivAtoms.powerset.card := Set.ncard_coe_finset _
     _ = 2 ^ r.derivAtoms.card := Finset.card_powerset _
 
-/-- Finiteness of semantic left quotients of `r.matches'` (the Myhill–Nerode bridge of
-[Yu1997, §4.3]) directly from Brzozowski derivative finiteness. -/
+/-- Finiteness of semantic left quotients of `r.matches'` (the Myhill-Nerode bridge of
+[Yu1997, §4.3]) directly from normalized-derivative finiteness. -/
 theorem finite_range_leftQuotient_matches' (r : RegularExpression α) :
     (Set.range r.matches'.leftQuotient).Finite := by
   classical
@@ -837,7 +868,10 @@ private example :
   decide
 
 -- Star-of-star collapse: raw `RegularExpression.deriv` grows (`derivWord [0] ≠ derivWord [0, 0]`),
--- while normalized derivatives collapse to 2 reachable states.
+-- while `norm` collapses both to `{(char 0).star * (char 0).star.star}` (2 reachable states).
+-- This 2-state collapse relies on `0`/`1`/right-distributivity in `norm`, not pure `+`-ACI alone
+-- (see the `ACIEquiv` vs. `norm` separation witnesses in
+-- `CslibFrontierTests.Computability.Automata.DA.MooreMinimization`).
 private example :
     let r : RegularExpression (Fin 1) := (char (0 : Fin 1)).star.star
     r.derivWord [0] ≠ r.derivWord [0, 0] ∧
@@ -860,3 +894,161 @@ private example :
   decide
 
 end RegularExpression
+
+namespace Cslib.ForMathlib.RegularExpression
+
+open _root_.RegularExpression
+
+variable {α : Type u}
+
+/-! ### 8. Pure `+`-ACI similarity and finiteness on Kleene regular expressions -/
+
+/-- Pure `+`-ACI similarity on `RegularExpression α`: the congruence relation generated by
+associativity, commutativity, and idempotence of `+` alone (without `0 + P = P`, `0 * Q = 0`,
+`1 * Q = Q`, or right distributivity; cf. [Brzozowski1964], Definition 5.2). -/
+inductive ACIEquiv : RegularExpression α → RegularExpression α → Prop
+  | refl (r : RegularExpression α) : ACIEquiv r r
+  | symm {r s : RegularExpression α} : ACIEquiv r s → ACIEquiv s r
+  | trans {r s t : RegularExpression α} : ACIEquiv r s → ACIEquiv s t → ACIEquiv r t
+  | add_assoc (P Q R : RegularExpression α) : ACIEquiv ((P + Q) + R) (P + (Q + R))
+  | add_comm (P Q : RegularExpression α) : ACIEquiv (P + Q) (Q + P)
+  | add_idem (P : RegularExpression α) : ACIEquiv (P + P) P
+  | add_congr {P₁ P₂ Q₁ Q₂ : RegularExpression α} :
+      ACIEquiv P₁ P₂ → ACIEquiv Q₁ Q₂ → ACIEquiv (P₁ + Q₁) (P₂ + Q₂)
+  | mul_congr {P₁ P₂ Q₁ Q₂ : RegularExpression α} :
+      ACIEquiv P₁ P₂ → ACIEquiv Q₁ Q₂ → ACIEquiv (P₁ * Q₁) (P₂ * Q₂)
+  | star_congr {P₁ P₂ : RegularExpression α} : ACIEquiv P₁ P₂ → ACIEquiv P₁.star P₂.star
+
+/-- `Setoid` of pure `+`-ACI similarity (`ACIEquiv`) on `RegularExpression α`. -/
+@[expose] def aciSetoid (α : Type u) : Setoid (RegularExpression α) where
+  r := ACIEquiv
+  iseqv := ⟨ACIEquiv.refl, ACIEquiv.symm, ACIEquiv.trans⟩
+
+private def aciAdd (x y : Quotient (aciSetoid α)) : Quotient (aciSetoid α) :=
+  Quotient.lift₂ (fun P Q => Quotient.mk (aciSetoid α) (P + Q))
+    (fun _ _ _ _ (h₁ : ACIEquiv _ _) (h₂ : ACIEquiv _ _) =>
+      Quotient.sound (ACIEquiv.add_congr h₁ h₂)) x y
+
+@[instance_reducible]
+private def aciSemilatticeSup (α : Type u) : SemilatticeSup (Quotient (aciSetoid α)) where
+  sup := aciAdd
+  le a b := aciAdd a b = b
+  le_refl a := Quotient.inductionOn a fun P => Quotient.sound (ACIEquiv.add_idem P)
+  le_trans a b c hab hbc := by
+    rw [← hbc, (show aciAdd a (aciAdd b c) = aciAdd (aciAdd a b) c from
+      Quotient.inductionOn₃ a b c fun P Q R => Quotient.sound (ACIEquiv.add_assoc P Q R).symm),
+      hab]
+  le_antisymm a b hab hba :=
+    hba.symm.trans ((show aciAdd a b = aciAdd b a from
+      Quotient.inductionOn₂ a b fun P Q => Quotient.sound (ACIEquiv.add_comm P Q)).symm.trans hab)
+  le_sup_left a b := Quotient.inductionOn₂ a b fun P Q =>
+    Quotient.sound ((ACIEquiv.add_assoc P P Q).symm.trans
+      (ACIEquiv.add_congr (ACIEquiv.add_idem P) (ACIEquiv.refl Q)))
+  le_sup_right a b := Quotient.inductionOn₂ a b fun P Q =>
+    Quotient.sound ((ACIEquiv.add_comm Q (P + Q)).trans
+      ((ACIEquiv.add_assoc P Q Q).trans
+        (ACIEquiv.add_congr (ACIEquiv.refl P) (ACIEquiv.add_idem Q))))
+  sup_le a b c hac hbc := by
+    rw [(show aciAdd (aciAdd a b) c = aciAdd a (aciAdd b c) from
+      Quotient.inductionOn₃ a b c fun P Q R => Quotient.sound (ACIEquiv.add_assoc P Q R)),
+      hbc, hac]
+
+private inductive InAddClosure (G : Set (RegularExpression α)) : RegularExpression α → Prop
+  | of {r : RegularExpression α} : r ∈ G → InAddClosure G r
+  | add {r s : RegularExpression α} :
+      InAddClosure G r → InAddClosure G s → InAddClosure G (r + s)
+
+private theorem finite_image_inAddClosure {G : Set (RegularExpression α)}
+    (hG : (Quotient.mk (aciSetoid α) '' G).Finite) :
+    (Quotient.mk (aciSetoid α) '' {r | InAddClosure G r}).Finite := by
+  classical
+  let _ : SemilatticeSup (Quotient (aciSetoid α)) := aciSemilatticeSup α
+  let q := Quotient.mk (aciSetoid α)
+  have hsup : ∀ r, InAddClosure G r → ∃ T : Finset (Quotient (aciSetoid α)), ∃ hT : T.Nonempty,
+      (↑T : Set _) ⊆ q '' G ∧ q r = T.sup' hT id := fun r hr => by
+    induction hr with
+    | of h => exact ⟨{q _}, Finset.singleton_nonempty _,
+        by simpa using Set.mem_image_of_mem q h, (Finset.sup'_singleton _).symm⟩
+    | add _ _ ih₁ ih₂ =>
+      obtain ⟨T₁, hT₁, hs₁, he₁⟩ := ih₁
+      obtain ⟨T₂, hT₂, hs₂, he₂⟩ := ih₂
+      exact ⟨T₁ ∪ T₂, hT₁.mono Finset.subset_union_left,
+        by simpa [Finset.coe_union] using Set.union_subset hs₁ hs₂,
+        by rw [show q (_ + _) = q _ ⊔ q _ from rfl, he₁, he₂,
+          ← Finset.sup'_union hT₁ hT₂ id]⟩
+  let dom := hG.toFinset.powerset.filter Finset.Nonempty
+  refine (Set.finite_range fun T : dom =>
+    T.val.sup' (Finset.mem_filter.mp T.property).2 id).subset fun _ ⟨r, hr, hreq⟩ => ?_
+  obtain ⟨T, hT, hsub, heq⟩ := hsup r hr
+  exact ⟨⟨T, Finset.mem_filter.mpr
+    ⟨Finset.mem_powerset.mpr fun x hx => hG.mem_toFinset.mpr (hsub hx), hT⟩⟩, heq.symm.trans hreq⟩
+
+/-- **Pure `+`-ACI derivative finiteness on Kleene regular expressions** (the Kleene fragment of
+[Brzozowski1964], Theorem 5.2): the set of iterated derivatives of any Mathlib
+`RegularExpression` modulo pure `+`-ACI congruence `ACIEquiv` (without `0`/`1` identities or
+distributivity) is finite over any alphabet with `[DecidableEq α]`. Extended Boolean connectives
+(intersection and complement) are not part of Mathlib's `RegularExpression` and remain open. -/
+theorem finite_range_aciQuot_derivWord [DecidableEq α] (r : RegularExpression α) :
+    (Set.range fun w : List α => Quotient.mk (aciSetoid α) (r.derivWord w)).Finite := by
+  let q := Quotient.mk (aciSetoid α)
+  have hzero (u : List α) : (0 : RegularExpression α).derivWord u = 0 := u.rec rfl fun _ _ ih => ih
+  have hrev {G : Set (RegularExpression α)} (s : RegularExpression α) (hs : s ∈ G)
+      (hG : ∀ a, ∀ g ∈ G, InAddClosure G (g.deriv a)) (w : List α) :
+      InAddClosure G (s.derivWord w) :=
+    List.reverseRecOn w (.of hs) fun v a ih => by
+      rw [derivWord_append, derivWord_cons, derivWord_nil]
+      exact InAddClosure.rec (fun hg => hG a _ hg) (fun _ _ => .add) ih
+  have hmul {G : Set (RegularExpression α)} (P R : RegularExpression α)
+      (hP : ∀ u, P.derivWord u * R ∈ G) (hR : ∀ a, R.deriv a ∈ G) (a : α) (u : List α) :
+      InAddClosure G ((P.derivWord u * R).deriv a) := by
+    have h1 : (P.derivWord u).deriv a * R ∈ G := by
+      simpa only [derivWord_append, derivWord_cons, derivWord_nil] using hP (u ++ [a])
+    simp only [deriv]
+    split_ifs
+    · exact .add (.of h1) (.of (hR a))
+    · exact .of h1
+  let mulR (R : RegularExpression α) : Quotient (aciSetoid α) → Quotient (aciSetoid α) :=
+    Quotient.lift (fun X => q (X * R)) fun _ _ h =>
+      @Quotient.sound _ (aciSetoid α) _ _ (ACIEquiv.mul_congr h (ACIEquiv.refl R))
+  induction r with
+  | zero => exact (Set.finite_singleton (q 0)).subset fun _ ⟨w, hw⟩ => hw ▸ congrArg q (hzero w)
+  | epsilon =>
+    exact ({q 1, q 0} : Set _).toFinite.subset fun _ ⟨w, hw⟩ =>
+      hw ▸ w.casesOn (Or.inl rfl) fun _ u => Or.inr (congrArg q (hzero u))
+  | char c =>
+    refine ({q (char c), q 1, q 0} : Set _).toFinite.subset fun _ ⟨w, hw⟩ =>
+      hw ▸ w.casesOn (Or.inl rfl) fun a u => ?_
+    simp only [derivWord_cons, deriv]
+    split_ifs
+    · exact u.casesOn (Or.inr (Or.inl rfl)) fun _ v => Or.inr (Or.inr (congrArg q (hzero v)))
+    · exact Or.inr (Or.inr (congrArg q (hzero u)))
+  | plus P Q ihP ihQ =>
+    have hadd (w : List α) : ∀ A B : RegularExpression α,
+        (A + B).derivWord w = A.derivWord w + B.derivWord w :=
+      w.rec (fun _ _ => rfl) fun a _ ih A B => ih (A.deriv a) (B.deriv a)
+    exact ((ihP.prod ihQ).image fun p => aciAdd p.1 p.2).subset fun _ ⟨w, hw⟩ =>
+      ⟨(q (P.derivWord w), q (Q.derivWord w)), ⟨⟨w, rfl⟩, ⟨w, rfl⟩⟩,
+        hw ▸ congrArg q (hadd w P Q).symm⟩
+  | comp P Q ihP ihQ =>
+    let G := Set.range (fun u => P.derivWord u * Q) ∪ Set.range Q.derivWord
+    have hG : (q '' G).Finite := by
+      rw [Set.image_union, ← Set.range_comp, ← Set.range_comp]
+      exact (Set.range_comp (mulR Q) (fun u => q (P.derivWord u)) ▸ ihP.image (mulR Q)).union ihQ
+    refine (finite_image_inAddClosure hG).subset fun _ ⟨w, hw⟩ =>
+      hw ▸ ⟨_, hrev (P * Q) (Or.inl ⟨[], rfl⟩) (fun a _ hg => ?_) w, rfl⟩
+    rcases hg with ⟨u, rfl⟩ | ⟨u, rfl⟩
+    · exact hmul P Q (fun v => Or.inl ⟨v, rfl⟩) (fun b => Or.inr ⟨[b], rfl⟩) a u
+    · exact .of (Or.inr ⟨u ++ [a], by rw [derivWord_append, derivWord_cons, derivWord_nil]⟩)
+  | star P ihP =>
+    let G := {P.star} ∪ Set.range (fun u => P.derivWord u * P.star)
+    have hG : (q '' G).Finite := by
+      rw [Set.image_union, Set.image_singleton, ← Set.range_comp]
+      exact (Set.finite_singleton _).union
+        (Set.range_comp (mulR P.star) (fun u => q (P.derivWord u)) ▸ ihP.image (mulR P.star))
+    refine (finite_image_inAddClosure hG).subset fun _ ⟨w, hw⟩ =>
+      hw ▸ ⟨_, hrev P.star (Or.inl rfl) (fun a _ hg => ?_) w, rfl⟩
+    rcases hg with rfl | ⟨u, rfl⟩
+    · exact .of (Or.inr ⟨[a], rfl⟩)
+    · exact hmul P P.star (fun v => Or.inr ⟨v, rfl⟩) (fun b => Or.inr ⟨[b], rfl⟩) a u
+
+end Cslib.ForMathlib.RegularExpression

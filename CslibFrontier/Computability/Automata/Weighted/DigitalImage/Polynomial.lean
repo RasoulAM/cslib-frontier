@@ -34,10 +34,16 @@ picture languages [GiammarresiRestivo1997]:
    closed forms for bilinear (`x * y`) and quadratic (`x²`, `y²`) multiresolution images.
 2. **Minimal Hankel-rank average-preserving WFA realization:** connects `DigitalImage.gridSeries`
    to `Cslib.Automata.Weighted.Hankel`, showing that the Hankel row space of `gridSeries k P`
-   coincides with the span of its quadtree subblock shifts, so every finite `2 ^ k × 2 ^ k` picture
-   admits an average-preserving WFA of minimal state count equal to its exact Hankel rank (bounded
-   by `Fintype.card (GridState k)` and strictly smaller for constant grids at `k ≥ 1`), and proves
-   exact Hankel ranks `1` for nonzero constants and `2` for `rampX` / `rampY`.
+   coincides with the span of its quadtree subblock shifts, so the canonical
+   piecewise-constant-upsampled multiresolution completion `gridSeries k P` of every finite
+   `2 ^ k × 2 ^ k` picture `P` admits an average-preserving WFA of minimal state count equal to
+   `(gridSeries k P).hankelRank` (bounded by `Fintype.card (GridState k)` and strictly smaller for
+   constant grids at `k ≥ 1`). State minimality in `exists_minimal_averagePreserving_rep_grid`
+   holds among WFAs realizing `gridSeries k P` at all resolutions, not among arbitrary (or
+   average-preserving) WFAs satisfying `render r'.series k = P` at resolution `k` alone (for
+   instance, `rampX` has `2` states and renders `P := render rampX.series 2`, whereas
+   `3 ≤ (gridSeries 2 P).hankelRank`). Also proves exact Hankel ranks `1` for nonzero constants
+   and `2` for `rampX` / `rampY`.
 3. **Bridge to `Cslib.Picture` (Handbook III.4):** establishes the exact bijection
    `squarePictureEquivGrid` between `2 ^ k × 2 ^ k` downward-row pictures (`Picture Γ`) and
    southwest-indexed digital-image grids (compatible with `WangTile.Rectangle.toPicture`), defines
@@ -70,7 +76,9 @@ picture languages [GiammarresiRestivo1997]:
   a minimal-state average-preserving WFA achieving its exact Hankel rank.
 * `hankelRowSpace_gridSeries`, `hankelRank_gridSeries_eq_finrank_subblocks`,
   `exists_minimal_averagePreserving_rep_grid`: exact Hankel-rank characterization and minimal-state
-  average-preserving WFA realization of finite `2 ^ k × 2 ^ k` pictures.
+  average-preserving WFA realization of the canonical piecewise-constant-upsampled completion
+  `gridSeries k P` (minimal among WFAs realizing `gridSeries k P` at all resolutions, not among all
+  WFAs rendering `P` at resolution `k`).
 * `hankelRank_polyRep_le`, `hankelRank_gridSeries_const_le`, `hankelRank_gridSeries_const_eq_one`,
   `hankelRank_rampX`, `hankelRank_rampY`, `card_gridState`: sharp Hankel-rank bounds and exact
   computations separating minimal WFAs from the full quadtree automaton `repOfGrid`.
@@ -413,10 +421,13 @@ theorem hankelRank_gridSeries_eq_finrank_subblocks (k : ℕ) (P : Fin (2 ^ k) �
     ne_top_of_le_ne_top (ENat.natCast_ne_top _) (hankelRank_gridSeries_le_card_gridState k P)
   rw [(Series.hankelRank_eq_finrank_hankelRowSpace hfin).2, hankelRowSpace_gridSeries]
 
-/-- **Minimal-state average-preserving WFA for finite digital images**: every `2 ^ k × 2 ^ k`
-picture `P` over a field `K` with `(2 : K) ≠ 0` admits an average-preserving WFA of exact minimal
-state count `n = (gridSeries k P).hankelRank.toNat ≤ Fintype.card (GridState k)` realizing
-`gridSeries k P` (and therefore rendering `P` at resolution `k`). -/
+/-- **Minimal-state average-preserving WFA for `gridSeries k P`**: over a field `K` with
+`(2 : K) ≠ 0`, the canonical piecewise-constant-upsampled multiresolution completion
+`gridSeries k P` of any `2 ^ k × 2 ^ k` picture `P` admits an average-preserving WFA of state count
+`n = (gridSeries k P).hankelRank.toNat ≤ Fintype.card (GridState k)` realizing `gridSeries k P`
+(and therefore rendering `P` at resolution `k`). State minimality (`n ≤ Fintype.card Q`) holds
+among all WFAs `r'` realizing `gridSeries k P` at all resolutions (`r'.series = gridSeries k P`),
+not among arbitrary (or average-preserving) WFAs satisfying only `render r'.series k = P`. -/
 theorem exists_minimal_averagePreserving_rep_grid [NeZero (2 : K)]
     (k : ℕ) (P : Fin (2 ^ k) → Fin (2 ^ k) → K) :
     let n := (gridSeries k P).hankelRank.toNat
@@ -704,6 +715,73 @@ private example :
   refine ⟨?_, hankelRank_gridSeries_const_eq_one 2 one_ne_zero, hankelRank_rampX⟩
   rw [card_gridState]
   decide
+
+/-- Positive instantiation of `exists_minimal_averagePreserving_rep_grid` on
+`P := render (rampX (K := ℚ)).series 2`, paired with the negative separation showing that
+minimality holds only for the full piecewise-constant completion `gridSeries 2 P` (which satisfies
+`3 ≤ (gridSeries 2 P).hankelRank`), whereas the 2-state average-preserving WFA `rampX` already
+renders `P` at resolution `2`. -/
+private example :
+    let P := render (rampX (K := ℚ)).series 2
+    (rampX (K := ℚ)).IsAveragePreserving ∧
+      render (rampX (K := ℚ)).series 2 = P ∧
+      Fintype.card Bool = 2 ∧
+      3 ≤ (gridSeries 2 P).hankelRank ∧
+      (rampX (K := ℚ)).series ≠ gridSeries 2 P ∧
+      ∃ r : Rep ℚ Quadrant (Fin (gridSeries 2 P).hankelRank.toNat),
+        r.IsAveragePreserving ∧ r.series = gridSeries 2 P ∧ render r.series 2 = P ∧
+        2 < (gridSeries 2 P).hankelRank.toNat := by
+  intro P
+  have hP : ∀ x y : Fin 4, P x y = (2 * (x.val : ℚ) + 1) / 8 := fun x y => by
+    rw [show P x y = render (rampX (K := ℚ)).series 2 x y from rfl, render_rampX]
+    norm_num
+  have huniq : ∀ {j : ℕ}, j ≤ 2 →
+      render (rampX (K := ℚ)).series j = render (repOfGrid 2 P).series j := fun hj =>
+    render_repOfGrid_unique (K := ℚ) 2 P (rampX_isAveragePreserving (K := ℚ)).series rfl hj
+  have hpa0 : pixelAddress 0 ⟨0, by decide⟩ ⟨0, by decide⟩ = [] := by decide
+  have hpa1 : pixelAddress 1 ⟨0, by decide⟩ ⟨0, by decide⟩ = [.sw] := by decide
+  have h0 : gridSeries 2 P [] = 1 / 2 := by
+    have h := congrFun (congrFun (huniq (j := 0) (by decide)) ⟨0, by decide⟩) ⟨0, by decide⟩
+    rw [render_rampX] at h
+    simp only [render, repOfGrid_series, hpa0] at h
+    norm_num at h
+    exact h.symm
+  have h1 : gridSeries 2 P [.sw] = 1 / 4 := by
+    have h := congrFun (congrFun (huniq (j := 1) (by decide)) ⟨0, by decide⟩) ⟨0, by decide⟩
+    rw [render_rampX] at h
+    simp only [render, repOfGrid_series, hpa1] at h
+    norm_num at h
+    exact h.symm
+  have hle2 : ∀ w : List Quadrant, 2 ≤ w.length →
+      gridSeries 2 P w = (2 * (decodeX (w.take 2) : ℚ) + 1) / 8 := fun w hw => by
+    rw [gridSeries_of_le_length 2 P hw, hP]
+  let M : Matrix (Fin 3) (Fin 3) ℚ :=
+    (gridSeries 2 P).hankelMatrix.submatrix ![[.sw, .sw], [.sw], []] ![[], [.sw], [.sw, .se]]
+  have hbx0 : decodeX [.sw, .sw] = 0 := by decide
+  have hbx1 : decodeX [.sw, .se] = 1 := by decide
+  have hdet : M.det = -(1 / 512 : ℚ) := by
+    simp only [M, Matrix.det_fin_three, Matrix.submatrix_apply, Series.hankelMatrix,
+      Matrix.of_apply, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two,
+      Matrix.head_cons, Matrix.tail_cons, List.nil_append, List.append_nil, List.cons_append]
+    rw [h0, h1, hle2 [.sw, .sw] (by decide), hle2 [.sw, .sw, .sw] (by decide),
+      hle2 [.sw, .sw, .sw, .se] (by decide), hle2 [.sw, .sw, .se] (by decide),
+      hle2 [.sw, .se] (by decide)]
+    simp only [List.take_succ_cons, List.take_zero, hbx0, hbx1]
+    norm_num
+  have hrank3 : (3 : ℕ∞) ≤ (gridSeries 2 P).hankelRank := by
+    refine le_trans (b := M.eRank) ?_ (Matrix.eRank_submatrix_le _ _ _)
+    simpa [Matrix.eRank_toNat_eq_rank,
+      Matrix.rank_of_det_ne_zero (A := M) (hdet.symm ▸ by norm_num)] using
+      ENat.natCast_toNat_le_self M.eRank
+  obtain ⟨hcoe, _, r, hap, hser, hren, hmin⟩ :=
+    exists_minimal_averagePreserving_rep_grid (K := ℚ) 2 P
+  have h3le : 3 ≤ (gridSeries 2 P).hankelRank.toNat := Nat.cast_le.mp (hrank3.trans_eq hcoe.symm)
+  have hne : (rampX (K := ℚ)).series ≠ gridSeries 2 P := fun heq => by
+    have hle := hmin Bool (rampX (K := ℚ)) heq
+    rw [Fintype.card_bool] at hle
+    omega
+  exact ⟨rampX_isAveragePreserving, rfl, Fintype.card_bool, hrank3, hne, r, hap, hser, hren,
+    by omega⟩
 
 /-- Asymmetric `2 × 2` `Picture Bool` witness checking row/column vs southwest `(x, y)` indexing:
 top-left `(r=0, c=0)` maps to northwest `(x=0, y=1)`, while bottom-right `(r=1, c=1)` maps to
