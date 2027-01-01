@@ -14,7 +14,8 @@ import CslibFrontier.Computability.Languages.TestSet
 -/
 
 register_result "ehrenfeucht-finite-test-set" where
-  title := "Ehrenfeucht's Conjecture: finite test sets for morphism equality"
+  title := "Compactness of word equations and Ehrenfeucht's Conjecture: finite test sets for \
+    morphism equality"
   topic := "combinatorics on words"
   sources := [
     { paper := HarjuKarhumaki1997, theorem := "Theorem 6.1",
@@ -24,7 +25,11 @@ register_result "ehrenfeucht-finite-test-set" where
       theorem := "Ehrenfeucht's Conjecture (*) and constant-free free-monoid case of Theorem \
         (compactness of word equations)",
       locator := "Russian original Mat. Zametki 40(3), 1986 (Math-Net.Ru mzm5162): statement (*) \
-        p. 321 & deduction p. 322; Theorem pp. 321-324 eqs. (2)-(3)" }
+        p. 321 & deduction p. 322; Theorem pp. 321-324 eqs. (2)-(3)" },
+    { paper := ChoffrutKarhumaki1997,
+      theorem := "Theorem 7.5",
+      locator := "Section 7.6, p. 400; systems of equations, solutions and equivalence defined in \
+        Section 7.5, p. 398" }
   ]
   theorems := [
     Cslib.Language.exists_finite_testSet,
@@ -56,4 +61,19 @@ register_result "ehrenfeucht-finite-test-set" where
     effective test-set construction is claimed. Guba1986 (Russian original Mat. Zametki \
     40(3):321-324, 1986) was inspected locally; paywalled HarjuKarhumaki1997 and \
     AlbertLawrence1985 were not locally inspected, so AlbertLawrence1985 locators remain \
-    unverified."
+    unverified. ChoffrutKarhumaki1997 Theorem 7.5 (p. 400): each system of equations with a \
+    finite number of unknowns over a free monoid is equivalent to one of its finite subsystems. \
+    On p. 398 such a system is S : u_i = v_i (i ∈ I) with u_i, v_i ∈ Ξ* for a finite set Ξ of \
+    unknowns and no constants; its solutions in a free monoid Σ* are the morphisms h : Ξ* → Σ* \
+    with h(u_i) = h(v_i) for all i, and two systems are equivalent when they have the same \
+    solutions. exists_finite_equivalent_subsystem states this with Ξ = α (`Finite α`), S an \
+    arbitrary set E of pairs of words (empty sides allowed, as on p. 398) and solutions \
+    σ : FreeMonoid α →* FreeMonoid β for an arbitrary β : Type v (of any cardinality, as the \
+    proof on p. 400 allows). It chooses one finite F ⊆ E for all β at once, which implies the \
+    printed statement for each fixed Σ. Like the source it covers only constant-free equations in \
+    free monoids. The printed proof encodes words as n-ary numbers and applies Hilbert's Basis \
+    Theorem; the Lean proof applies Hilbert's Basis Theorem through the embedding into 2 × 2 \
+    integer matrices, which p. 402 names as an alternative. The test-set form of Ehrenfeucht's \
+    Conjecture (exists_finite_testSet) is displayed, unnumbered, on p. 399, where the source \
+    restates it as the case S : u_i = ū_i (ū_i a copy of u_i in a disjoint alphabet) of the \
+    equation form."

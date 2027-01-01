@@ -9,9 +9,11 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Combinatorics.Words.FineWilfThueMorseMorseHedlundAndShirshov.ThueMorse
 import CslibFrontier.Foundations.Combinatorics.Words.FineWilfThueMorseMorseHedlundAndShirshov.FibonacciWord
+import CslibFrontier.Foundations.Combinatorics.Words.SquareFree
 
 /-!
-# Collected results: the Thue–Morse word is overlap-free; the Fibonacci word has complexity n + 1
+# Collected results: the Thue–Morse word is overlap-free; an infinite ternary square-free word
+exists; the Fibonacci word has complexity n + 1
 -/
 
 register_result "thue-morse-overlap-free" where
@@ -36,6 +38,33 @@ register_result "thue-morse-overlap-free" where
     has the form c u c u c with c a letter (an overlap, i.e. a 2⁺-repetition), and, as a \
     consequence, that no factor is a cube u u u with u ≠ []. The source gives no separate proof \
     (it refers to the technique of Examples 8.1 and 8.2); the Lean proof is our own."
+
+register_result "thue-ternary-infinite-square-free-word" where
+  title := "There is an infinite square-free (2-free) word over a three-letter alphabet"
+  topic := "combinatorics on words"
+  sources := [
+    { paper := ChoffrutKarhumaki1997,
+      theorem := "Theorem 8.2",
+      locator := "Section 8.2, p. 413; k-free defined in Section 2.3, p. 337" }
+  ]
+  theorems := [Cslib.Combinatorics.Words.thueTernary_surjective_and_squareFree]
+  corollaries := [Cslib.Word.exists_isSquareFree_length, Cslib.Word.infinite_setOf_isSquareFree]
+  review := .recorded
+  scope := "thueTernary : ℕ → Fin 3 is an infinite word over the three-letter alphabet Fin 3. \
+    The theorem says that no factor of it is a square u u with u ≠ [], which is 2-freeness as \
+    defined on p. 337 (no factor that is a repetition of order at least 2, for k = 2 the same as \
+    no square factor). It also says that all three letters occur, which the source does not \
+    state. Theorem 8.2 is an existence statement; the Lean witness is built differently from the \
+    printed one. thueTernary n encodes the pair (t(n), t(n + 1)) of consecutive letters of \
+    thueMorse (01 ↦ 0, 00 and 11 ↦ 1, 10 ↦ 2), while the proof on p. 413 takes w_2 = φ⁻¹(w_T) \
+    for φ(a) = abb, φ(b) = ab, φ(c) = a. Under 0 ↦ a, 1 ↦ b, 2 ↦ c the first 16 letters of \
+    thueTernary are the printed prefix abcacbabcbacabca of w_2, but Lean does not prove \
+    thueTernary = φ⁻¹(w_T). As in the source, square-freeness comes from the overlap-freeness of \
+    thueMorse (Theorem 8.1, entry thue-morse-overlap-free): the Lean proof turns a square in \
+    thueTernary into an overlap in thueMorse instead of using the bounded delay of φ. The \
+    corollaries are the finite-word form (ternary square-free words of every length, and \
+    infinitely many of them). They are proved separately from Leech's 13-uniform morphism in \
+    SquareFree.lean and are the headline theorems of the entry thue-ternary-square-free-words."
 
 register_result "fibonacci-word-complexity" where
   title := "The Fibonacci word has exactly n + 1 factors of length n"
