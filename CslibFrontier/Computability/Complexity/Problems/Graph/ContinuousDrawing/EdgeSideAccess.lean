@@ -71,7 +71,8 @@ private theorem sameComponent_subdivision_first {H : Graph}
   exact SameComponent.refl (RotationSystem.vertex_mem hH (first d))
 
 /-- Simultaneously realize the sectors at the original corners and at the
-marked interior points of a continuous embedding. For each directed edge,
+marked interior points of a continuous embedding. Every subdivided edge endpoint
+is a declared vertex of the subdivided graph. For each directed edge,
 both access paths reach the original complement component of its face.
 The side at the mark is specified by the clockwise sector of the second
 directed piece in the subdivided drawing. The face map separates face orbits
@@ -85,7 +86,8 @@ theorem IsEmbedding.exists_face_map_with_edge_side_accesses (h : D.IsEmbedding)
       (edge : (Fin G.edges.length × Bool) ≃ Fin H.edges.length)
       (f : r.Face → {C : Set ℂ | ∃ z ∉ D.support, connectedComponentIn D.supportᶜ z = C})
       (ε : ℝ),
-      P.IsEmbedding ∧ P.support = D.support ∧ r.NumericalGenusZero ∧
+      P.IsEmbedding ∧ (∀ v ∈ H.incidenceVertices, v ∈ H.vertices) ∧
+      P.support = D.support ∧ r.NumericalGenusZero ∧
       (∀ e (b : Bool) (t : unitInterval), P.route (edge (e, b)) t =
         D.route e (Icc.convexComb (if b then m e else 0) (if b then 1 else m e) t)) ∧
       R.ClockwiseOrder s ∧ 0 < ε ∧ (∀ v ∈ G.vertices, Q.radius v < ε) ∧
@@ -143,7 +145,7 @@ theorem IsEmbedding.exists_face_map_with_edge_side_accesses (h : D.IsEmbedding)
     have he : (Quotient.mk _ (E (d, false)) : s.Face) = Quotient.mk _ (E (d, b)) :=
       Quotient.sound ((horbit (d, false) (d, b)).mpr .rfl)
     rw [he, hface]
-  refine ⟨H, P, Q, R, r, s, ei, f, ε, hP, hsupport, hgenus, hroute,
+  refine ⟨H, P, Q, R, r, s, ei, f, ε, hP, hH, hsupport, hgenus, hroute,
     hs R hR, hε, hQ, hr, hwalk, transport.surjective.comp (hsurj.comp hlift), ?_, ?_⟩
   · intro d e hde
     change transport (g (Quotient.mk _ (E (d, false)))) =

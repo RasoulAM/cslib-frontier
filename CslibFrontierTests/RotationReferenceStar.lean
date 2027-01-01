@@ -154,9 +154,8 @@ example :
             (referenceDrawing doubleLoop).direction (subdivisionDart doubleLoop d.val) ∧
           (T d).IsSimple ∧ (T d).support \ Metric.ball (D.vertex 0) 1 = {D.cutPort 1 d.val}) ∧
         Pairwise (fun d e => (T d).support ∩ (T e).support = {D.vertex 0})) ∧
-      (∃ ρ > (0 : ℝ), ∃ E F : PolygonalDrawing (subdivisionGraph doubleLoop),
-        F.IsEmbedding ∧ F.vertex = E.vertex ∧ F.vertex 0 = D.vertex 0 ∧
-        (∀ e, (subdivisionEdgeIndex doubleLoop e).piece = 1 → F.route e = E.route e) ∧
+      (∃ ρ > (0 : ℝ), ∃ F : PolygonalDrawing (subdivisionGraph doubleLoop),
+        F.IsEmbedding ∧ F.vertex 0 = D.vertex 0 ∧
         (∀ d : Dart doubleLoop.graph,
           F.vertex (subdivisionDart doubleLoop d).reverse.vertex = D.cutPort ρ d ∧
           F.direction (subdivisionDart doubleLoop d) =
@@ -216,10 +215,9 @@ example :
     simp only [he, Complex.real_smul, Complex.arg_ofReal_mul ha _, PolygonalDrawing.direction]
   · obtain ⟨ε, hε, hall⟩ := exists_subdivision_embedding_with_reference_spokes hI hD
       (PolygonalDrawing.bouquet_realizes r hloop) hfix
-    obtain ⟨E, F, _, hF, hvertices, hcenter, hports, hmiddle, _, hfixed⟩ :=
+    obtain ⟨F, hF, hcenter, hports, _, hfixed⟩ :=
       hall (ε / 2) ⟨half_pos hε, half_lt_self hε⟩
-    refine ⟨ε / 2, half_pos hε, E, F, hF, hvertices, hcenter 0 (by decide +kernel),
-      hmiddle, ?_, ?_⟩
+    refine ⟨ε / 2, half_pos hε, F, hF, hcenter 0 (by decide +kernel), ?_, ?_⟩
     · intro d
       have hd : (doubleLoop.orders.getD d.vertex none).isSome := by
         rcases d with ⟨e, b⟩

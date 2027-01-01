@@ -9,15 +9,15 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferenceSpokes
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.SubdivisionEmbedding
-import CslibFrontier.Foundations.Geometry.Polygonal.Segment
 import CslibFrontier.Foundations.Geometry.Polygonal.RoutePath
 
 /-!
 # Installing reference directions in the recognition subdivision
 
 For a polygonal embedding realizing the prescribed word at each fixed vertex, sufficiently
-small disjoint cut disks let us replace the end pieces at fixed vertices by reference spokes.
-All subdivision vertices, middle pieces, and end pieces at free vertices are retained.
+small disjoint cut disks yield a subdivision embedding placing original vertices and cut ports
+at their exact coordinates, preserving outgoing directions at free vertices, and aligning
+outgoing germs at fixed vertices with positive multiples of the reference spokes.
 This is original geometry.
 -/
 
@@ -59,20 +59,18 @@ private theorem orientSpoke_ends (p : Route) (b : Bool) :
   cases b <;> first | exact ⟨rfl, rfl⟩ | exact ⟨p.endpoint_reverse true, p.endpoint_reverse false⟩
 
 /-- Install the reference germs at every prescribed vertex of the actual twice subdivision.
-The original directions at free vertices retain their old end pieces. The retained drawing
-and the modified drawing have identical vertex points and middle routes. -/
+The resulting subdivision embedding places original vertices and cut ports at their exact
+coordinates, preserves outgoing directions at free vertices, and aligns outgoing germs at fixed
+vertices with positive multiples of the reference spokes. -/
 theorem exists_subdivision_embedding_with_reference_spokes {I : FixedRotationInput} (hI : Valid I)
     {D : PolygonalDrawing I.graph} (hD : D.IsEmbedding)
     {r : RotationSystem I.graph} (hReal : D.Realizes r) (hfixed : Realizes I r) :
     ∃ ε > (0 : ℝ), ∀ ρ ∈ Set.Ioo 0 ε,
-      ∃ E F : PolygonalDrawing (subdivisionGraph I), E.IsEmbedding ∧ F.IsEmbedding ∧
-        F.vertex = E.vertex ∧
+      ∃ F : PolygonalDrawing (subdivisionGraph I), F.IsEmbedding ∧
         (∀ v ∈ I.graph.vertices, F.vertex v = D.vertex v) ∧
         (∀ d : Dart I.graph, F.vertex (subdivisionDart I d).reverse.vertex = D.cutPort ρ d) ∧
-        (∀ e, (subdivisionEdgeIndex I e).piece = 1 → F.route e = E.route e) ∧
         (∀ d : Dart I.graph, I.orders.getD d.vertex none = none →
-          F.route (subdivisionDart I d).1 = E.route (subdivisionDart I d).1 ∧
-            F.direction (subdivisionDart I d) = D.direction d) ∧
+          F.direction (subdivisionDart I d) = D.direction d) ∧
         ∀ d : Dart I.graph, (I.orders.getD d.vertex none).isSome →
           ∃ a > (0 : ℝ), F.germ (subdivisionDart I d) =
             a • (referenceDrawing I).germ (subdivisionDart I d) := by
@@ -249,12 +247,10 @@ theorem exists_subdivision_embedding_with_reference_spokes {I : FixedRotationInp
         obtain ⟨b, hb, hbv⟩ := hvertex e i s hs v hv hvx
         obtain ⟨c, hc, hcv⟩ := hvertex f j t ht v hv (heq.symm.trans hvx)
         exact ⟨b, c, hb, hc, hbv.trans hcv.symm⟩⟩
-  refine ⟨E, F, hE, hEmbed, rfl, hcenter, hport, fun e he => hkeep (fun h => h.1 he),
-    fun d hd => ?_, fun d hd => ?_⟩
+  refine ⟨F, hEmbed, hcenter, hport, fun d hd => ?_, fun d hd => ?_⟩
   · have hne : ¬ changed (subdivisionDart I d).1 :=
       fun he => Option.not_isSome_iff_eq_none.mpr hd ((hchange d).mp he)
-    exact ⟨hkeep hne, by
-      simpa only [PolygonalDrawing.direction, PolygonalDrawing.germ, F, hkeep hne] using hdir d⟩
+    simpa only [PolygonalDrawing.direction, PolygonalDrawing.germ, F, hkeep hne] using hdir d
   · obtain ⟨_, _, ⟨a, ha, hg⟩, _, _⟩ := hspoke d hd
     refine ⟨a, ha, ?_⟩
     change (route (subdivisionDart I d).1).germ d.2 = _
