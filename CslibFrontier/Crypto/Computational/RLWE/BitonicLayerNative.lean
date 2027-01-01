@@ -11,6 +11,7 @@ public import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Layered
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Basic
 public import CslibFrontier.Init
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.LengthSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryTestBit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.RealizePPT
@@ -20,8 +21,7 @@ import CslibFrontier.Tactic.RealizePPT
 
 Scheme-independent executable Batcher bitonic sorting schedule and chunked compare-exchange layer
 traversal for native RLWE sorting realizations (currently `TFHE.BitonicSortNative`, reusable by
-other RLWE schemes), tied directly to `Cslib.BitonicSort.schedule` and
-`Cslib.BitonicSort.numBitonicLayers` from
+other RLWE schemes), defined directly from `Cslib.BitonicSort.schedule` in
 `CslibFrontier/Algorithms/Lean/Sort/Bitonic/Layered.lean` (background: [Batcher1968]).
 
 ## Main definitions
@@ -34,9 +34,8 @@ other RLWE schemes), tied directly to `Cslib.BitonicSort.schedule` and
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.bitonicSortSchedule_eq_map_schedule`,
-  `Cslib.Crypto.RLWE.bitonicSortSchedule_length`: equivalence to `Cslib.BitonicSort.schedule` and
-  length `Cslib.BitonicSort.numBitonicLayers`.
+* `Cslib.Crypto.RLWE.bitonicSortSchedule_eq_flatMap`: explicit range-based expansion of
+  `bitonicSortSchedule` as stages `0, …, depth - 1`, each running exponents `k, …, 0`.
 * `Cslib.Crypto.RLWE.bitonicLayerStep_length`,
   `Cslib.Crypto.RLWE.bitonicLayerStep_mem`,
   `Cslib.Crypto.RLWE.bitonicLayerStep_eq_cmpLayer`,
@@ -67,7 +66,7 @@ open Cslib Cslib.BitonicSort Turing.MultiTapeTM
 /-- Zero-based `(stage, exponent)` schedule for a `depth`-stage Batcher bitonic sorter: stages
 `0, …, depth - 1`, each running exponents `k, …, 0`. -/
 @[expose] def bitonicSortSchedule (depth : ℕ) : List (ℕ × ℕ) :=
-  (List.range depth).flatMap fun k => (List.range (k + 1)).reverse.map (k, ·)
+  (BitonicSort.schedule depth).map fun p => (p.1 - 1, p.2)
 
 /-- One compare-exchange layer pass at stage `kj.1` and exponent `kj.2`. Partitions `cts` into
 blocks of size `chunk := 2 * min (2 ^ min kj.2 cts.length.size) cts.length` via repeated drops,
@@ -85,26 +84,16 @@ any trailing partial block unchanged. -/
 
 /-! ### 2. Schedule Laws -/
 
-private theorem bitonicSortSchedule_succ (depth : ℕ) :
-    bitonicSortSchedule (depth + 1) =
-      bitonicSortSchedule depth ++ (List.range (depth + 1)).reverse.map (depth, ·) := by
-  simp [bitonicSortSchedule, List.range_succ]
-
-/-- `bitonicSortSchedule depth` equals `Cslib.BitonicSort.schedule depth` with its one-based stage
-index shifted down by one. -/
-theorem bitonicSortSchedule_eq_map_schedule :
-    ∀ depth, bitonicSortSchedule depth = (BitonicSort.schedule depth).map fun p => (p.1 - 1, p.2)
+/-- Explicit range-based expansion of `bitonicSortSchedule` as stages `0, …, depth - 1`, each
+running exponents `k, …, 0`. -/
+theorem bitonicSortSchedule_eq_flatMap :
+    ∀ depth, bitonicSortSchedule depth =
+      (List.range depth).flatMap fun k => (List.range (k + 1)).reverse.map (k, ·)
   | 0 => rfl
   | depth + 1 => by
-    rw [bitonicSortSchedule_succ, BitonicSort.schedule_succ, List.map_append,
-      bitonicSortSchedule_eq_map_schedule depth]
-    simp [BitonicSort.mergeLayers]
-
-/-- `bitonicSortSchedule depth` contains exactly `Cslib.BitonicSort.numBitonicLayers depth` layers.
--/
-theorem bitonicSortSchedule_length (depth : ℕ) :
-    (bitonicSortSchedule depth).length = BitonicSort.numBitonicLayers depth := by
-  rw [bitonicSortSchedule_eq_map_schedule, List.length_map, BitonicSort.length_schedule]
+    rw [bitonicSortSchedule, BitonicSort.schedule_succ, List.map_append, ← bitonicSortSchedule,
+      bitonicSortSchedule_eq_flatMap depth]
+    simp [BitonicSort.mergeLayers, List.range_succ]
 
 /-! ### 3. Structural and Halving Laws for `bitonicLayerStep` -/
 
@@ -258,14 +247,6 @@ theorem bitonicSortStep_split_dirs (r : ℕ) (asc : Bool) {k j : ℕ} (hk : k < 
 
 /-! ### 4. Uniform Polynomial-Time Certificates -/
 
-private theorem computableInPolyTime_lenSizeSubOne {α β : Type} {enc : α ↪ List Bool}
-    {encB : β ↪ List Bool} {xs : α → List β}
-    (hxs : ComputableInPolyTime xs enc (encList encB)) :
-    ComputableInPolyTime (fun x => (xs x).length.size - 1) enc encUnary := by
-  have hs := ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
-    ((ComputableInPolyTime.length_list encB).comp hxs))
-  realize_ppt
-
 /-- Generating `bitonicSortSchedule ((xs x).length.size - 1)` with binary `(stage, exponent)`
 pairs from a framed list encoding runs in uniform polynomial time. -/
 @[fun_prop]
@@ -274,18 +255,20 @@ theorem computableInPolyTime_bitonicSortSchedule {α β : Type} {enc : α ↪ Li
     (hxs : ComputableInPolyTime xs enc (encList encB)) :
     ComputableInPolyTime (fun x => bitonicSortSchedule ((xs x).length.size - 1))
       enc (encList (encProd encNat encNat)) := by
-  have hd := computableInPolyTime_lenSizeSubOne hxs
-  have hschedU : ComputableInPolyTime (fun x => bitonicSortSchedule ((xs x).length.size - 1))
-      enc (encList (encProd encUnary encUnary)) := by
-    unfold bitonicSortSchedule
-    realize_ppt
+  have hd := ComputableInPolyTime.length_size_sub_one_unary hxs
+  have hschedU : ComputableInPolyTime (fun x => (List.range ((xs x).length.size - 1)).flatMap
+      fun k => (List.range (k + 1)).reverse.map (k, ·))
+      enc (encList (encProd encUnary encUnary)) := by realize_ppt
   exact (ComputableInPolyTime.mapWith (encP := encBool) (encA := encProd encUnary encUnary)
     (encB := encProd encNat encNat)
     ((ComputableInPolyTime.unary_to_binary.comp (by realize_ppt :
         ComputableInPolyTime (fun p : Bool × (ℕ × ℕ) => p.2.1) _ encUnary)).prod
      (ComputableInPolyTime.unary_to_binary.comp (by realize_ppt :
         ComputableInPolyTime (fun p : Bool × (ℕ × ℕ) => p.2.2) _ encUnary)))
-    (ComputableInPolyTime.const false) hschedU).of_enc_eq fun _ => congrArg _ (by simp)
+    (ComputableInPolyTime.const false) hschedU).of_enc_eq fun _ =>
+    congrArg _ (by
+      rw [bitonicSortSchedule_eq_flatMap]
+      simp)
 
 /-- `bitonicLayerStep` is computable in uniform polynomial time given polynomial-time ascending and
 descending compare-layer callbacks and binary `depth` and `kj`. -/
@@ -307,7 +290,7 @@ theorem computableInPolyTime_bitonicLayerStep {α β : Type} {enc : α ↪ List 
   have hL : ComputableInPolyTime (fun x => (cts x).length) enc encUnary := by realize_ppt
   let chunk (x : α) : ℕ := 2 * min (2 ^ min (kj x).2 (cts x).length.size) (cts x).length
   have hch : ComputableInPolyTime chunk enc encUnary := by
-    have hsz := ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp hL)
+    have hsz := ComputableInPolyTime.length_size_unary hcts
     have hexp := (ComputableInPolyTime.binary_min_unary' hsz
       (by realize_ppt : ComputableInPolyTime (fun x => (kj x).2) enc encNat)).of_enc_eq
       fun _ => congrArg encUnary (Nat.min_comm _ _)

@@ -16,6 +16,7 @@ public import CslibFrontier.Init
 
 import Batteries.Data.Vector.Lemmas
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.LengthSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
 import CslibFrontier.Tactic.EncLen
@@ -500,8 +501,8 @@ theorem tfheBitonicSortResidues_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks
       rw [tfheBitonicMergeResidues, hsz _ (D + 1) (by simp)] at hm
       simp only [stg, step, tfheBitonicLayerStepResidues, bitonicLayerStep, ↓reduceIte] at hm ⊢
       exact hm
-  dsimp only [tfheBitonicSortResidues, bitonicSortSchedule]
-  rw [hsz _ depth (by simp), List.foldl_flatMap,
+  dsimp only [tfheBitonicSortResidues]
+  rw [bitonicSortSchedule_eq_flatMap, hsz _ depth (by simp), List.foldl_flatMap,
     show (List.ofFn fun i : Fin (arity depth) => lweCtResidues (cts i)) =
       (Vector.ofFn cts).toList.map lweCtResidues from List.ext_getElem (by simp) (by simp)]
   have h := hsort depth ascending (Vector.ofFn cts)
@@ -879,9 +880,7 @@ theorem computableInPolyTime_tfheBitonicMergeResidues {α : Type} {enc : α ↪ 
       (fun x => tfheBitonicMergeResidues (d x) (q x) (b_g x) (b_ks x) (ℓ x) (ℓ_ks x)
         (S x) (B x) (r x) (bk x) (ksk x) (asc x) (cts x))
       enc (encList encLWECtResidues) := by
-  have hs := ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
-    ((ComputableInPolyTime.length_list encLWECtResidues).comp hcts))
-  have hm : ComputableInPolyTime (fun x => (cts x).length.size - 1) enc encUnary := by realize_ppt
+  have hm := ComputableInPolyTime.length_size_sub_one_unary hcts
   have hmB := ComputableInPolyTime.unary_to_binary.comp hm
   have h := computableInPolyTime_foldLayerSchedule (depth := fun x => (cts x).length.size - 1 + 1)
     (sched := fun x => (List.range ((cts x).length.size - 1)).reverse.map
@@ -921,9 +920,8 @@ theorem computableInPolyTime_tfheBitonicSortResidues {α : Type} {enc : α ↪ L
       (fun x => tfheBitonicSortResidues (d x) (q x) (b_g x) (b_ks x) (ℓ x) (ℓ_ks x)
         (S x) (B x) (r x) (bk x) (ksk x) (asc x) (cts x))
       enc (encList encLWECtResidues) := by
-  have hs := ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
-    ((ComputableInPolyTime.length_list encLWECtResidues).comp hcts))
-  have hd_b : ComputableInPolyTime (fun x => (cts x).length.size - 1) enc encNat := by realize_ppt
+  have hd_b := ComputableInPolyTime.unary_to_binary.comp
+    (ComputableInPolyTime.length_size_sub_one_unary hcts)
   have hschedB := computableInPolyTime_bitonicSortSchedule hcts
   exact computableInPolyTime_foldLayerSchedule (depth := fun x => (cts x).length.size - 1)
     hd hq hb_g hb_ks hℓ hℓ_ks hS hB hr hbk hksk hd_b hasc hcts hschedB
