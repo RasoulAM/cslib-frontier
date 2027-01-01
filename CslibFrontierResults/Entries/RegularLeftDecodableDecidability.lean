@@ -41,6 +41,8 @@ register_result "regular-left-decodable-decidability" where
     invariant under reversal, and the bounded-delay procedure \
     Cslib.Language.decidableRightDecodableAccepts (entry \
     regular-deciphering-delay-decidability) runs on that DFA. L_unif-synch for infinite \
-    regular languages is the entry regular-uniform-synchronization-decidability. Not \
-    formalized: the ω-code entry K^ω and L_precirc. The source assumes an \
+    regular languages is the entry regular-uniform-synchronization-decidability. The ω-code \
+    entry K^ω (Table 9.1, p. 576, referring to Theorem 3.2 for regular languages) is the entry \
+    regular-omega-code-decidability, which also decides (−ω)-codes. Not formalized: the ζ-code \
+    case and L_precirc. The source assumes an \
     alphabet with |X| > 1 (p. 522); the results here hold for every finite alphabet."
