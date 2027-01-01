@@ -29,3 +29,10 @@ The authors use “the convention that ε₁ = 0” because the first product is
 Lemma 2.7.1 on p. 99 bounds the deviation of a product of n perturbed unit factors by 1.01 n u for n u ≤ 0.01.
 Equation (2.7.11) applies this to the sum of absolute products.
 The Lean proof uses Mathlib’s exponential bound and its quadratic remainder.
+
+Section 3.2.5, printed p. 114, Theorem 3.2.1 assumes nonsingularity of the leading blocks of sizes 1 through n−1.
+It adds nonsingularity of the full matrix for uniqueness and the determinant conclusion.
+Section 3.2.8, printed p. 116, Algorithm 3.2.1 divides the entries strictly below the pivot and updates the trailing matrix by an outer product.
+The packed output stores the strict lower multipliers and the upper factor with its diagonal.
+The last pivot may vanish because its column has no entries left to divide.
+The exact field extension checks intermediate pivots and extends uniqueness and the determinant formula to a singular final pivot.

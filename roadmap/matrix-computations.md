@@ -26,6 +26,7 @@ The proposed milestones select representative results and do not cover every exe
 - **Dot-product roundoff completed in the relative-error model (§2.7.6).** [The recurrence](../CslibFrontier/Algorithms/LinearAlgebra/DotProductError.lean) satisfies (2.7.11) for `n u ≤ 0.01`. Establish local bounds and range checks separately for each concrete format.
 - **Sensitivity (§§2.1–2.6).** Connect matrix norms, singular values and subspace distances to perturbation bounds.
   Use a residual and a condition estimate to bound forward error for a nonsingular solve, with an ill-conditioned example showing why residual size alone is insufficient.
+- **Exact unpivoted LU (§§3.2.5, 3.2.8).** [Packed elimination](../CslibFrontier/Algorithms/LinearAlgebra/PackedLU.lean) verifies the leading-minor criterion, reconstruction and determinant, with uniqueness even for a zero final pivot. Refine the functional updates to shared storage before charging the stated cubic work.
 - **Dense systems (§§3.1–3.6).** Add back substitution and use both triangular solves after pivoted LU.
   Prove the permutation and factorization invariant, characterize pivot failure, and carry growth factors into roundoff bounds before analyzing iterative refinement and parallel LU.
 - **Structured systems (§§4.1–4.8).** Start with Cholesky on symmetric positive definite inputs and prove positivity of successive pivots in exact arithmetic.
