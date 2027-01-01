@@ -11,16 +11,7 @@ public import CslibFrontier.GameTheory.Market.EisenbergGale
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.SumRing
-import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Algebra.Order.Floor.Ring
-import Mathlib.Data.Fintype.Option
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.GCongr
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Money-good reduction and the Garg–Kapoor auction algorithm for linear Arrow–Debreu markets
@@ -81,14 +72,17 @@ This module formalizes Sections 5.11 and 5.12 of [Vazirani2007] (pp. 121–124):
   clearing allocation provides every agent utility at least `(1 - ε)^2` times her optimal bundle
   utility at the terminating prices.
 * `Cslib.GameTheory.Market.LinearExchangeMarket.auctionAlgorithm_spec`,
-  `Cslib.GameTheory.Market.LinearExchangeMarket.auctionAlgorithm_turns_le_real`: **Theorem 5.26**
-  ([Vazirani2007], p. 124): for unit-supply linear Arrow–Debreu markets with positive endowments
-  and utilities in `[v_min, v_max]`, `auctionAlgorithm` terminates with a `(1 - ε)^2`-approximate
-  equilibrium, at least one good at price `1`, all prices bounded by
-  `p_max = (1 + ε) v_max / v_min`, and explicit iteration, round, and agent-turn bounds matching
-  `O((m n / ε^2) log(v_max / v_min) log(n v_max / (ε a_min v_min)))`. Note that this certifies
-  exact combinatorial iteration, round, and agent-turn counts rather than a Word-RAM or
-  Turing-machine bit-complexity running time.
+  `Cslib.GameTheory.Market.LinearExchangeMarket.auctionAlgorithm_turns_le_real`: combinatorial step
+  towards Theorem 5.26 ([Vazirani2007], Section 5.12, p. 124), not its running-time claim:
+  `auctionAlgorithm` is `noncomputable` (choosing maximum bang-per-buck goods via classical choice
+  and leaving inner outbidding list scans uncharged) and certifies combinatorial iteration, round,
+  and agent-turn counters only. For unit-supply linear Arrow–Debreu markets with positive
+  endowments and utilities in `[v_min, v_max]`, it terminates with a `(1 - ε)^2`-approximate
+  equilibrium, budget- and supply-feasible `(1 - ε)^2`-optimal pre-redistribution holdings, at
+  least one good at price `1`, all prices bounded by `p_max = (1 + ε) v_max / v_min`, and
+  combinatorial turn bounds matching
+  `O((m n / ε^2) log(v_max / v_min) log(n v_max / (ε a_min v_min)))` (a machine-level Word-RAM or
+  Turing-machine running-time theorem remains open under #7789).
 
 ## Source notes
 
@@ -639,6 +633,41 @@ theorem linearUtility_holdings_ge (hinv : AuctionInv E ε s) (hε : 0 < ε) (i :
       s.high i g * ((1 + ε) * s.price g) / (1 + ε) * E.maxBangPerBuck s.price i by ring,
     mul_add (E.utility i g) (s.low i g) (s.high i g)]
 
+/-- Pre-redistribution holdings `low + high` already deliver at least `(1 - ε)^2` of optimal
+utility for agent `i` once `totalSurplus ≤ ε * ∑ g, E.endowment i g`. -/
+private theorem optUtility_le_linearUtility_holdings (hinv : AuctionInv E ε s)
+    (hε : 0 < ε) (hε1 : ε ≤ 1) (i : I)
+    (hstop : s.totalSurplus E ε ≤ ε * ∑ g : G, E.endowment i g) :
+    (1 - ε) ^ 2 * E.optUtility s.price i ≤
+      linearUtility (E.utility i) (fun g => s.low i g + s.high i g) := by
+  have h1ε : 0 < 1 + ε := by linarith
+  have hinc_ge : ∑ g : G, E.endowment i g ≤ E.toExchangeMarket.income s.price i := by
+    simpa [ExchangeMarket.income_eq, expenditure_eq_sum] using
+      income_mono E (hinv.one_le_price hε) i
+  have hsur_le : s.surplus E ε i ≤ ε * E.toExchangeMarket.income s.price i :=
+    (Finset.single_le_sum (fun j _ => hinv.surplus_nonneg j) (Finset.mem_univ i)).trans
+      (hstop.trans (mul_le_mul_of_nonneg_left hinc_ge hε.le))
+  have hsp_ge : (1 - ε) * E.toExchangeMarket.income s.price i ≤ s.spent ε i := by
+    have : s.surplus E ε i = E.toExchangeMarket.income s.price i - s.spent ε i := rfl
+    linarith
+  have hratio : (1 - ε) ^ 2 ≤ (1 - ε) / (1 + ε) := by
+    rw [le_div_iff₀ h1ε]
+    nlinarith [mul_nonneg (sub_nonneg.2 hε1) (sq_nonneg ε)]
+  have hα_nn := E.maxBangPerBuck_nonneg (hinv.price_pos hε) i
+  have hinc_nn := E.toExchangeMarket.income_nonneg (fun g => (hinv.price_pos hε g).le) i
+  have h1 : (1 - ε) ^ 2 * E.optUtility s.price i ≤
+      (s.spent ε i / (1 + ε)) * E.maxBangPerBuck s.price i := by
+    calc (1 - ε) ^ 2 * E.optUtility s.price i
+        ≤ ((1 - ε) / (1 + ε)) * E.optUtility s.price i := by
+            gcongr
+            exact mul_nonneg hinc_nn hα_nn
+      _ = ((1 - ε) * E.toExchangeMarket.income s.price i / (1 + ε)) *
+            E.maxBangPerBuck s.price i := by
+            rw [optUtility]
+            ring
+      _ ≤ (s.spent ε i / (1 + ε)) * E.maxBangPerBuck s.price i := by gcongr
+  exact h1.trans (hinv.linearUtility_holdings_ge hε i)
+
 /-- **Lemma 5.25** ([Vazirani2007], Section 5.12, p. 124): once `totalSurplus ≤ ε * amin` (where
 every agent's total endowment satisfies `amin ≤ ∑ g, E.endowment i g`), assigning any remaining
 unsold goods to `i₀` produces an exact market-clearing `(1 - ε)^2`-approximate equilibrium
@@ -649,7 +678,6 @@ theorem isApproxEquilibrium_finalAllocation [DecidableEq I] (hinv : AuctionInv E
     (hamin : ∀ i, amin ≤ ∑ g : G, E.endowment i g)
     (hstop : s.totalSurplus E ε ≤ ε * amin) (i₀ : I) :
     E.IsApproxEquilibrium ε (s.finalAllocation i₀) s.price := by
-  have h1ε : 0 < 1 + ε := by linarith
   refine ⟨hinv.price_pos hε, fun i g => ?_, fun g => ?_, fun i => ?_⟩
   · exact add_nonneg (add_nonneg (hinv.low_nonneg i g) (hinv.high_nonneg i g))
       (by split_ifs; exacts [hinv.unsold_nonneg g, le_rfl])
@@ -657,36 +685,14 @@ theorem isApproxEquilibrium_finalAllocation [DecidableEq I] (hinv : AuctionInv E
     simp only [AuctionState.finalAllocation, Finset.sum_add_distrib, Finset.sum_ite_eq',
       Finset.mem_univ, ↓reduceIte, AuctionState.unsold]
     ring
-  · have hinc_ge : amin ≤ E.toExchangeMarket.income s.price i :=
-      (hamin i).trans <| by
-        simpa [ExchangeMarket.income_eq, expenditure_eq_sum] using
-          income_mono E (hinv.one_le_price hε) i
-    have hsur_le : s.surplus E ε i ≤ ε * E.toExchangeMarket.income s.price i :=
-      (Finset.single_le_sum (fun j _ => hinv.surplus_nonneg j) (Finset.mem_univ i)).trans
-        (hstop.trans (mul_le_mul_of_nonneg_left hinc_ge hε.le))
-    have hsp_ge : (1 - ε) * E.toExchangeMarket.income s.price i ≤ s.spent ε i := by
-      have : s.surplus E ε i = E.toExchangeMarket.income s.price i - s.spent ε i := rfl
-      linarith
-    have hratio : (1 - ε) ^ 2 ≤ (1 - ε) / (1 + ε) := by
-      rw [le_div_iff₀ h1ε]
-      nlinarith [mul_nonneg (sub_nonneg.2 hε1) (sq_nonneg ε)]
-    have hα_nn := E.maxBangPerBuck_nonneg (hinv.price_pos hε) i
-    have hinc_nn := E.toExchangeMarket.income_nonneg (fun g => (hinv.price_pos hε g).le) i
-    have h1 : (1 - ε) ^ 2 * E.optUtility s.price i ≤
-        (s.spent ε i / (1 + ε)) * E.maxBangPerBuck s.price i := by
-      calc (1 - ε) ^ 2 * E.optUtility s.price i
-          ≤ ((1 - ε) / (1 + ε)) * E.optUtility s.price i := by
-              gcongr; exact mul_nonneg hinc_nn hα_nn
-        _ = ((1 - ε) * E.toExchangeMarket.income s.price i / (1 + ε)) *
-              E.maxBangPerBuck s.price i := by rw [optUtility]; ring
-        _ ≤ (s.spent ε i / (1 + ε)) * E.maxBangPerBuck s.price i := by gcongr
-    have h2 : linearUtility (E.utility i) (fun g => s.low i g + s.high i g) ≤
+  · have h2 : linearUtility (E.utility i) (fun g => s.low i g + s.high i g) ≤
         linearUtility (E.utility i) (s.finalAllocation i₀ i) := by
       rw [linearUtility_eq_sum, linearUtility_eq_sum]
       exact Finset.sum_le_sum fun g _ => mul_le_mul_of_nonneg_left
         (by simp only [AuctionState.finalAllocation]; split_ifs <;> linarith [hinv.unsold_nonneg g])
         (E.utility_nonneg i g)
-    exact (h1.trans (hinv.linearUtility_holdings_ge hε i)).trans h2
+    exact (hinv.optUtility_le_linearUtility_holdings hε hε1 i
+      (hstop.trans (mul_le_mul_of_nonneg_left (hamin i) hε.le))).trans h2
 
 /-- Pre-redistribution holdings `low + high` are budget-feasible at current prices `s.price`. -/
 theorem isBudgetFeasible_holdings (hinv : AuctionInv E ε s) (hε : 0 < ε) (i : I) :
@@ -1261,7 +1267,7 @@ private theorem agentTurn_spec [Nonempty G] {E : LinearExchangeMarket I G} {ε :
 
 end Transitions
 
-/-! ### Rounds, iterations, and full Garg–Kapoor algorithm (Lemmas 5.23–5.25, Theorem 5.26) -/
+/-! ### Rounds, iterations, and combinatorial step towards Theorem 5.26 (Lemmas 5.23-5.25) -/
 
 section Algorithm
 
@@ -1661,24 +1667,28 @@ noncomputable def auctionAlgorithm [Nonempty I] [Nonempty G]
     preAllocation := fun i g => sf.low i g + sf.high i g
     stats := st }
 
-/-- **Theorem 5.26** ([Vazirani2007], Section 5.12, p. 124): on any unit-supply linear
-Arrow–Debreu exchange market with positive agent endowments (`0 < ∑_g e_{i g}`) and positive
-utilities (`0 < u_{i g}`), for every `0 < ε ≤ 1`, `auctionAlgorithm E ε agents i₀` outputs a
-`(1 - ε)^2`-approximate market equilibrium `(x, p)` such that:
+/-- Combinatorial step towards Theorem 5.26 of [Vazirani2007] (Section 5.12, p. 124), not its
+running-time claim: `auctionAlgorithm` is `noncomputable` (choosing maximum bang-per-buck goods via
+classical choice and leaving inner outbidding list scans uncharged) and certifies combinatorial
+iteration, round, and agent-turn counters only; a machine-level Word-RAM or Turing-machine
+running-time theorem remains open under #7789.
+
+On any unit-supply linear Arrow–Debreu exchange market with positive agent endowments
+(`0 < ∑_g e_{i g}`) and positive utilities (`0 < u_{i g}`), for every `0 < ε ≤ 1`,
+`auctionAlgorithm E ε agents i₀` outputs a `(1 - ε)^2`-approximate market equilibrium `(x, p)` such
+that:
 
 1. `E.IsApproxEquilibrium ε x p` (exact market clearing and `(1 - ε)^2`-optimal utility for every
    agent; Lemma 5.25);
-2. pre-redistribution holdings `preAllocation` are budget-feasible and already deliver at least
-   `(1 - ε)^2` of optimal utility for every agent;
+2. pre-redistribution holdings `preAllocation` are budget-feasible, supply-feasible
+   (`∑ i, preAllocation i g ≤ 1`), already deliver at least `(1 - ε)^2` of optimal utility for
+   every agent, satisfy `preAllocation i g ≤ allocation i g` everywhere, and agree with
+   `allocation i` for every `i ≠ i₀`;
 3. every price lies in `[1, p_max]` with `p_max = (1 + ε) * (u_max / u_min)`, and at least one
    good has price `1` at termination;
-4. iterations are bounded by `n · ⌊log_{1+ε} p_max⌋ + 1` (Lemma 5.24), rounds are bounded by
-   `iterations · (⌊log_{1+ε}(n · p_max / (ε · a_min))⌋ + 1)` (Lemma 5.23), and agent turns are
-   bounded by `m · rounds`.
-
-This theorem certifies the exact combinatorial iteration, round, and agent-turn bounds matching
-`O((m n / ε^2) log(u_max / u_min) log(n u_max / (ε a_min u_min)))`; it is not a Word-RAM or
-Turing-machine bit-complexity theorem. -/
+4. combinatorial iterations are bounded by `n · ⌊log_{1+ε} p_max⌋ + 1` (Lemma 5.24), rounds are
+   bounded by `iterations · (⌊log_{1+ε}(n · p_max / (ε · a_min))⌋ + 1)` (Lemma 5.23), and agent
+   turns are bounded by `m · rounds`. -/
 theorem auctionAlgorithm_spec [Nonempty I] [Nonempty G] {E : LinearExchangeMarket I G}
     {ε : ℝ} (hε : 0 < ε) (hε1 : ε ≤ 1)
     {agents : List I} (hnodup : agents.Nodup) (hmem : ∀ k : I, k ∈ agents)
@@ -1692,6 +1702,11 @@ theorem auctionAlgorithm_spec [Nonempty I] [Nonempty G] {E : LinearExchangeMarke
     E.IsApproxEquilibrium ε out.allocation out.price ∧
     (∀ i, IsBudgetFeasible out.price (E.toExchangeMarket.income out.price i)
       (out.preAllocation i)) ∧
+    (∀ i, (1 - ε) ^ 2 * E.optUtility out.price i ≤
+      linearUtility (E.utility i) (out.preAllocation i)) ∧
+    (∀ g, ∑ i : I, out.preAllocation i g ≤ 1) ∧
+    (∀ i g, out.preAllocation i g ≤ out.allocation i g) ∧
+    (∀ i, i ≠ i₀ → out.allocation i = out.preAllocation i) ∧
     (∀ g, 1 ≤ out.price g ∧ out.price g ≤ pmax) ∧
     (∃ g, out.price g = 1) ∧
     out.stats.iterations ≤ iterFuel ∧
@@ -1712,13 +1727,25 @@ theorem auctionAlgorithm_spec [Nonempty I] [Nonempty G] {E : LinearExchangeMarke
         simp [AuctionState.totalPriceSteps, AuctionState.init]
       simp only [hinit0, zero_add, iterFuel, auctionIterBound, pmax] at hsteps hbd
       omega
-  exact ⟨hinv.isApproxEquilibrium_finalAllocation hunit hε hε1 E.minEndowment_le hstop i₀,
+  refine ⟨hinv.isApproxEquilibrium_finalAllocation hunit hε hε1 E.minEndowment_le hstop i₀,
     fun i => hinv.isBudgetFeasible_holdings hε i,
+    fun i => hinv.optUtility_le_linearUtility_holdings hε hε1 i
+      (hstop.trans (mul_le_mul_of_nonneg_left (E.minEndowment_le i) hε.le)),
+    fun g => sub_nonneg.1 (hinv.unsold_nonneg g), fun i g => ?_, fun i hi => ?_,
     fun g => ⟨hinv.one_le_price hε g, hpmax_f g⟩, hinv.exists_price_eq_one ‹Nonempty G›,
     hiters, hrounds, hturns⟩
+  · simp only [out, auctionAlgorithm, AuctionState.finalAllocation]
+    split_ifs
+    · linarith [hinv.unsold_nonneg g]
+    · linarith
+  · funext g
+    simp [out, auctionAlgorithm, AuctionState.finalAllocation, hi]
 
-/-- Real-valued `O((m n / ε^2) log(pmax) log(n pmax / (ε amin)))` agent-turn corollary of
-**Theorem 5.26** ([Vazirani2007], Section 5.12, p. 124) for `0 < ε ≤ 1`. -/
+/-- Combinatorial step towards Theorem 5.26 of [Vazirani2007] (Section 5.12, p. 124), not its
+running-time claim: real-valued `O((m n / ε^2) log(pmax) log(n pmax / (ε amin)))` combinatorial
+agent-turn counter bound for `auctionAlgorithm` when `0 < ε ≤ 1` (leaving classical choice and
+inner outbidding list scans uncharged; a machine-level running-time theorem remains open under
+#7789). -/
 theorem auctionAlgorithm_turns_le_real [Nonempty I] [Nonempty G] {E : LinearExchangeMarket I G}
     {ε : ℝ} (hε : 0 < ε) (hε1 : ε ≤ 1)
     {agents : List I} (hnodup : agents.Nodup) (hmem : ∀ k : I, k ∈ agents)
@@ -1732,7 +1759,7 @@ theorem auctionAlgorithm_turns_le_real [Nonempty I] [Nonempty G] {E : LinearExch
         ((2 * (Fintype.card G : ℝ) / ε) * Real.log pmax + 1) *
         ((2 / ε) * max 0 (Real.log ((Fintype.card G : ℝ) * pmax / (ε * E.minEndowment))) + 1) := by
   intro out pmax
-  obtain ⟨-, -, -, -, hiters, hrounds, hturns⟩ :=
+  obtain ⟨-, -, -, -, -, -, -, -, hiters, hrounds, hturns⟩ :=
     auctionAlgorithm_spec hε hε1 hnodup hmem hunit hend_pos hu_pos i₀
   have hpmax1 : 1 ≤ pmax := by
     nlinarith [(one_le_div (E.minUtility_pos hu_pos)).2 E.minUtility_le_maxUtility]
