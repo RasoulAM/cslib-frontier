@@ -1840,18 +1840,18 @@ private theorem sdkg_zmod5_disqual_indistinguishableWithin
       DKG.DealerMessages params4Mod5 (ZMod 5))
     (WithinDist : ℕ → ℕ →
       (ℕ → DKG.Distinguisher (Fin 4) (ZMod 5) (Fin 4 → ZMod 5) (ZMod 5)
-        (DKG.SDKGNonRushingDisqualFullView params4Mod5 (ZMod 5) ({0} : Finset (Fin 4)))
+        (DKG.SDKGStaticSingleShotDisqualFullView params4Mod5 (ZMod 5) ({0} : Finset (Fin 4)))
         ({0} : Finset (Fin 4))) → Prop) :
     Game.IndistinguishableWithin
-      (DKG.dkgRealGameFam (fun _ => DKG.sdkgNonRushingDisqualRealExec params4Mod5
+      (DKG.dkgRealGameFam (fun _ => DKG.sdkgStaticSingleShotDisqualRealExec params4Mod5
         (1 : ZMod 5) (2 : ZMod 5))
         (fun _ => ({0} : Finset (Fin 4))) corruptMsgs)
       (DKG.dkgIdealGameFam (fun _ => DKG.dlKeyGen params4Mod5 (1 : ZMod 5))
         (fun _ => ({0} : Finset (Fin 4)))
-        (fun n => DKG.sdkgNonRushingDisqualSimulator params4Mod5
+        (fun n => DKG.sdkgStaticSingleShotDisqualSimulator params4Mod5
           (1 : ZMod 5) (2 : ZMod 5) (1 : Fin 4) (corruptMsgs n)))
       WithinDist (fun _ _ => 0) :=
-  DKG.sdkgNonRushingDisqual_indistinguishableWithin (fun _ => params4Mod5)
+  DKG.sdkgStaticSingleShotDisqual_indistinguishableWithin (fun _ => params4Mod5)
     (fun _ => (1 : ZMod 5)) (fun _ => by decide) (fun _ => (2 : ZMod 5))
     (fun _ => ({0} : Finset (Fin 4))) (fun _ => by rw [authorized]; decide)
     (fun _ => (1 : Fin 4)) (fun _ => by decide) corruptMsgs WithinDist
@@ -1862,15 +1862,15 @@ private theorem sdkg_zmod5_post_reduction
     {TargetAdversary TargetResource : Type*}
     (post : TargetAdversary → ℕ →
       DKG.JointOutcome (Fin 4) (ZMod 5) (Fin 4 → ZMod 5) (ZMod 5)
-        (DKG.SDKGNonRushingDisqualFullView params4Mod5 (ZMod 5) ({0} : Finset (Fin 4)))
+        (DKG.SDKGStaticSingleShotDisqualFullView params4Mod5 (ZMod 5) ({0} : Finset (Fin 4)))
         ({0} : Finset (Fin 4)) → PMF Bool)
     (TargetWithin : ℕ → TargetResource → TargetAdversary → Prop) :
     Game.IndistinguishableWithin
-      (fun A n => (DKG.sdkgNonRushingDisqualRealExec params4Mod5 (1 : ZMod 5) (2 : ZMod 5)
+      (fun A n => (DKG.sdkgStaticSingleShotDisqualRealExec params4Mod5 (1 : ZMod 5) (2 : ZMod 5)
         ({0} : Finset (Fin 4)) corruptMsgs).bind (post A n))
       (fun A n => (DKG.idealExecution (DKG.dlKeyGen params4Mod5 (1 : ZMod 5))
         ({0} : Finset (Fin 4))
-        (DKG.sdkgNonRushingDisqualSimulator params4Mod5 (1 : ZMod 5) (2 : ZMod 5) (1 : Fin 4)
+        (DKG.sdkgStaticSingleShotDisqualSimulator params4Mod5 (1 : ZMod 5) (2 : ZMod 5) (1 : Fin 4)
           corruptMsgs)).bind (post A n))
       TargetWithin (fun _ _ => 0) := by
   have hsim := sdkg_zmod5_disqual_indistinguishableWithin (fun _ => corruptMsgs)
@@ -1955,18 +1955,18 @@ private theorem advantage_sdkgStatic_emptyQ
       (SDKGView (params n) (G n) ∅ (C n)) (C n))
     (n₀ : ℕ) (hg : g n₀ ≠ 0) :
     Game.advantage
-      (dkgRealGameFam (fun n => sdkgStaticRealExec (params n) (g n) (h n) ∅) C corruptCoins
-        (fun k => pkZeroDistinguisher (C k) (iStar k)) n₀)
+      (dkgRealGameFam (fun n => sdkgStaticSingleShotHonestFormatRealExec (params n) (g n) (h n) ∅)
+        C corruptCoins (fun k => pkZeroDistinguisher (C k) (iStar k)) n₀)
       (dkgIdealGameFam (fun n => dlKeyGen (params n) (g n)) C sim
         (fun k => pkZeroDistinguisher (C k) (iStar k)) n₀) =
       1 - (Fintype.card (F n₀) : ℝ≥0)⁻¹ := by
   classical
   have hreal :
-      dkgRealGameFam (fun n => sdkgStaticRealExec (params n) (g n) (h n) ∅) C corruptCoins
-        (fun k => pkZeroDistinguisher (C k) (iStar k)) n₀ = PMF.pure true := by
+      dkgRealGameFam (fun n => sdkgStaticSingleShotHonestFormatRealExec (params n) (g n) (h n) ∅)
+        C corruptCoins (fun k => pkZeroDistinguisher (C k) (iStar k)) n₀ = PMF.pure true := by
     refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun outcome hout => ?_
-    have hpk := sdkgStaticRealExec_empty_honest_pk (params n₀) (g n₀) (h n₀) (C n₀)
-      (corruptCoins n₀) hout (iStar n₀)
+    have hpk := sdkgStaticSingleShotHonestFormatRealExec_empty_honest_pk (params n₀) (g n₀) (h n₀)
+      (C n₀) (corruptCoins n₀) hout (iStar n₀)
     simp [pkZeroDistinguisher, hpk]
   have hideal_true := emptyQStatic_ideal_pkZero_true params g C iStar sim n₀ hg
   refine NNReal.coe_injective ?_
@@ -2033,7 +2033,7 @@ private theorem sdkgNonRushingDisqual_ideal_collinear_false
     (params : ∀ n, Params (F n) (Party n)) (g : ∀ n, G n)
     (C : ∀ n, Finset (Party n)) (p₁ p₂ p₃ : ∀ n, {p : Party n // p ∉ C n})
     (sim : ∀ n, Simulator (Party n) (G n) (Party n → G n) (F n)
-      (SDKGNonRushingDisqualFullView (params n) (G n) (C n)) (C n))
+      (SDKGStaticSingleShotDisqualFullView (params n) (G n) (C n)) (C n))
     (n₀ : ℕ) (ht : (params n₀).threshold = 1) :
     dkgIdealGameFam (fun n => dlKeyGen (params n) (g n)) C sim
         (fun k => collinearSkewDistinguisher (params k) (C k) (p₁ k) (p₂ k) (p₃ k)) n₀ =
@@ -2110,13 +2110,13 @@ private theorem advantage_sdkgNonRushingDisqual_g_zero_eq_one
     (C : ∀ n, Finset (Party n)) (p₁ p₂ p₃ : ∀ n, {p : Party n // p ∉ C n})
     (corruptMsgs : ∀ n, {j : Party n // j ∈ C n} → DealerMessages (params n) (G n))
     (sim : ∀ n, Simulator (Party n) (G n) (Party n → G n) (F n)
-      (SDKGNonRushingDisqualFullView (params n) (G n) (C n)) (C n))
+      (SDKGStaticSingleShotDisqualFullView (params n) (G n) (C n)) (C n))
     (n₀ : ℕ) (ht : (params n₀).threshold = 1) (hg : g n₀ = 0)
     (j₀ : Party n₀) (hC : C n₀ = {j₀})
     (hmsg : corruptMsgs n₀ ⟨j₀, by simp [hC]⟩ = zeroGenSkewMsg (params n₀) (p₃ n₀).val)
     (hp₁₂ : p₁ n₀ ≠ p₂ n₀) (hp₁₃ : p₁ n₀ ≠ p₃ n₀) (hp₂₃ : p₂ n₀ ≠ p₃ n₀) :
     Game.advantage
-      (dkgRealGameFam (fun n => sdkgNonRushingDisqualRealExec (params n) (g n) (h n)) C
+      (dkgRealGameFam (fun n => sdkgStaticSingleShotDisqualRealExec (params n) (g n) (h n)) C
         corruptMsgs
         (fun k => collinearSkewDistinguisher (params k) (C k) (p₁ k) (p₂ k) (p₃ k)) n₀)
       (dkgIdealGameFam (fun n => dlKeyGen (params n) (g n)) C sim
@@ -2124,12 +2124,12 @@ private theorem advantage_sdkgNonRushingDisqual_g_zero_eq_one
   classical
   have hideal := sdkgNonRushingDisqual_ideal_collinear_false params g C p₁ p₂ p₃ sim n₀ ht
   have hreal :
-      dkgRealGameFam (fun n => sdkgNonRushingDisqualRealExec (params n) (g n) (h n)) C
+      dkgRealGameFam (fun n => sdkgStaticSingleShotDisqualRealExec (params n) (g n) (h n)) C
         corruptMsgs
         (fun k => collinearSkewDistinguisher (params k) (C k) (p₁ k) (p₂ k) (p₃ k)) n₀ =
         PMF.pure true := by
     refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun outcome hout => ?_
-    obtain ⟨honestCoins, hsk⟩ := mem_support_sdkgNonRushingDisqualRealExec
+    obtain ⟨honestCoins, hsk⟩ := mem_support_sdkgStaticSingleShotDisqualRealExec
       (params n₀) (g n₀) (h n₀) (C n₀) (corruptMsgs n₀) hout
     have hne := sdkgNonRushingDisqual_g_zero_skew_ne_zero (params n₀) (h n₀) j₀
       (C n₀) hC ht (p₁ n₀) (p₂ n₀) (p₃ n₀) hp₁₂ hp₁₃ hp₂₃ (corruptMsgs n₀) hmsg honestCoins
@@ -2144,7 +2144,8 @@ private theorem sdkgStatic_emptyQ_zmod5_not_indistinguishableWithin
     (sim : ℕ → DKG.Simulator (Fin 4) (ZMod 5) (Fin 4 → ZMod 5) (ZMod 5)
       (DKG.SDKGView params4Mod5 (ZMod 5) ∅ ({0} : Finset (Fin 4))) ({0} : Finset (Fin 4))) :
     ¬ Game.IndistinguishableWithin
-      (DKG.dkgRealGameFam (fun _ => DKG.sdkgStaticRealExec params4Mod5 (1 : ZMod 5) (2 : ZMod 5) ∅)
+      (DKG.dkgRealGameFam (fun _ =>
+          DKG.sdkgStaticSingleShotHonestFormatRealExec params4Mod5 (1 : ZMod 5) (2 : ZMod 5) ∅)
         (fun _ => ({0} : Finset (Fin 4))) corruptCoins)
       (DKG.dkgIdealGameFam (fun _ => DKG.dlKeyGen params4Mod5 (1 : ZMod 5))
         (fun _ => ({0} : Finset (Fin 4))) sim)
@@ -2161,10 +2162,10 @@ private theorem sdkgStatic_emptyQ_zmod5_not_indistinguishableWithin
 
 private theorem sdkgNonRushingDisqual_g0_zmod5_not_indistinguishableWithin
     (sim : ℕ → DKG.Simulator (Fin 4) (ZMod 5) (Fin 4 → ZMod 5) (ZMod 5)
-      (DKG.SDKGNonRushingDisqualFullView params4Mod5 (ZMod 5) ({0} : Finset (Fin 4)))
+      (DKG.SDKGStaticSingleShotDisqualFullView params4Mod5 (ZMod 5) ({0} : Finset (Fin 4)))
       ({0} : Finset (Fin 4))) :
     ¬ Game.IndistinguishableWithin
-      (DKG.dkgRealGameFam (fun _ => DKG.sdkgNonRushingDisqualRealExec params4Mod5
+      (DKG.dkgRealGameFam (fun _ => DKG.sdkgStaticSingleShotDisqualRealExec params4Mod5
         (0 : ZMod 5) (2 : ZMod 5))
         (fun _ => ({0} : Finset (Fin 4))) (fun _ _ => zeroGenSkewMsg params4Mod5 (3 : Fin 4)))
       (DKG.dkgIdealGameFam (fun _ => DKG.dlKeyGen params4Mod5 (0 : ZMod 5))

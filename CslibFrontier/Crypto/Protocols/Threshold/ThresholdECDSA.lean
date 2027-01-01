@@ -96,10 +96,12 @@ the pairwise `MtA` / committee multiplication layer in
    `presigReuseRecoverEffNonce`, `presigReuseRecoverSk`, `presigReuseKeyRecoveryGame`):**
    - Reusing the same presignature across any two distinct messages `m₁ ≠ m₂` with `∑ k_i ≠ 0`
      forces `s₁ ≠ s₂` (`presigReuse_s_ne`), recovers `k = (s₁ - s₂) * (m₁ - m₂)⁻¹` and
-     `k⁻¹ = (m₁ - m₂) * (s₁ - s₂)⁻¹`, recovers the exact aggregate secret key
-     `x = r⁻¹ * (s₁ * k⁻¹ - m₁)` (`presigReuseRecoverSk_eq_secretKey`), and wins
-     `presigReuseKeyRecoveryGame` with exact `Game.advantage = 1`
-     (`advantage_presigReuseKeyRecoveryGame_eq_one`).
+     `k⁻¹ = (m₁ - m₂) * (s₁ - s₂)⁻¹`, and recovers the exact aggregate secret key
+     `x = r⁻¹ * (s₁ * k⁻¹ - m₁)` (`presigReuseRecoverSk_eq_secretKey`).
+   - Sampling a valid ECDSA key `x ← U((ZMod q)ˣ)` and rejecting degenerate `s₁ = 0 ∨ s₂ = 0`
+     signatures (matching `ecdsaSignSession` and `ecdsaVerify`), `presigReuseRecoverSk` wins
+     `presigReuseKeyRecoveryGame` with advantage at least `1 - 2 / (q - 1)` in `ℝ≥0`
+     (`advantage_presigReuseKeyRecoveryGame_ge`).
 
 ## Scope
 
@@ -173,8 +175,9 @@ multi-query ROM/GGM, and word-level strict-PPT realizations—remain open and ar
   `Cslib.Crypto.Protocols.Threshold.ThresholdECDSA.presigReuseRecoverInvNonce_eq`,
   `Cslib.Crypto.Protocols.Threshold.ThresholdECDSA.presigReuseRecoverEffNonce_eq`,
   `Cslib.Crypto.Protocols.Threshold.ThresholdECDSA.presigReuseRecoverSk_eq_secretKey`,
-  `Cslib.Crypto.Protocols.Threshold.ThresholdECDSA.advantage_presigReuseKeyRecoveryGame_eq_one`:
-  presignature-reuse key-recovery exactness and `Game.advantage = 1` witness.
+  `Cslib.Crypto.Protocols.Threshold.ThresholdECDSA.advantage_presigReuseKeyRecoveryGame_ge`:
+  presignature-reuse key-recovery exactness and `≥ 1 - 2 / (q - 1)` advantage witness on valid
+  `s₁ ≠ 0 ∧ s₂ ≠ 0` executions.
 
 ## References
 
@@ -248,7 +251,8 @@ secret shares `k_i` and `σ_i` (where `∑ σ_i = k * x`). -/
 variable {q : ℕ} {Party : Type*} {G : Type} [AddCommGroup G] [Module (ZMod q) G]
 
 /-- Execute the offline presigning phase over committee `S` from additive key shares `xShare`,
-presigning secrets `sec`, and pairwise `MtA` transcript `mta`. -/
+presigning secrets `sec`, and pairwise `MtA` transcript `mta`. Uses `ZMod q` totalized inversion
+`0⁻¹ = 0` when `δ = 0`; valid executions require `∑ k_i ≠ 0` and `∑ γ_i ≠ 0`. -/
 @[expose] def presignBuild [DecidableEq Party] (S : Finset Party) (g : G) (rx : G → ZMod q)
     (xShare : Party → ZMod q) (sec : PresignSecrets Party q)
     (mta : PresignMtATranscript Party q) : Presignature Party q G :=
@@ -277,7 +281,9 @@ completed `Presignature` and message hash `m'`. -/
   (presig.pub.r, ∑ i ∈ S, partialSigs i)
 
 /-- Complete GG20 / CGGMP21 threshold ECDSA signing pipeline: build the presignature via pairwise
-`MtA` and aggregate honest online partial signatures on message hash `m'`. -/
+`MtA` and aggregate honest online partial signatures on message hash `m'`. Inherits `ZMod q`
+totalized inversion `0⁻¹ = 0` on degenerate `δ = 0` and emits raw `(r, s)` without aborting on
+`r = 0` or `s = 0` (which `ecdsaVerify` rejects). -/
 @[expose] def thresholdECDSASign [DecidableEq Party] (S : Finset Party) (g : G) (rx : G → ZMod q)
     (xShare : Party → ZMod q) (sec : PresignSecrets Party q)
     (mta : PresignMtATranscript Party q) (m' : ZMod q) : ZMod q × ZMod q :=
@@ -442,10 +448,12 @@ variable {q : ℕ} {Party : Type*} {G : Type} [AddCommGroup G] [Module (ZMod q) 
   deltaShare := committeeMulShare S sec.uShare sec.gammaShare mta.ugMtA
   wShare := committeeMulShare S sec.gammaShare xShare mta.gxMtA
 
-/-- Algebraic threshold realization (via the Bar-Ilan–Beaver online inversion trick on `u * γ` and
+/-- Algebraic threshold realization (via the Bar-Ilan-Beaver online inversion trick on `u * γ` and
 `γ * x`) of additive presignature rerandomization `R' = R + τ • g` inspired by [GrothShoup2022]:
 each party shifts `δ'_i = δ_i + τ * γ_i`, reveals `δ' = ∑ δ'_i = (u + τ) * γ`, and outputs partial
-signature `s_i = δ'⁻¹ * (γ_i * m' + r' * w_i)` where `r' = rx (R + τ • g)`. -/
+signature `s_i = δ'⁻¹ * (γ_i * m' + r' * w_i)` where `r' = rx (R + τ • g)`. Uses `ZMod q`
+totalized inversion `0⁻¹ = 0` when `δ' = 0`; valid executions require `(∑ u_i) + τ ≠ 0`,
+`∑ γ_i ≠ 0`, `r' ≠ 0`, and `s' ≠ 0`. -/
 @[expose] def rerandPresignSign (S : Finset Party) (g : G) (rx : G → ZMod q)
     (presig : RerandPresignature Party q G) (τ m' : ZMod q) : ZMod q × ZMod q :=
   let r' := rx (presig.noncePoint + τ • g)
@@ -1221,7 +1229,7 @@ theorem advantage_staleRefreshKeyRecovery_eq_one [DecidableEq Party] [NeZero q]
 
 end ProactiveRefresh
 
-/-! ### 4. Checked Presignature-Reuse Key-Recovery Attack Witness (`Game.advantage = 1`) -/
+/-! ### 4. Checked Presignature-Reuse Key-Recovery Attack Witness (`≥ 1 - 2 / (q - 1)`) -/
 
 section PresigReuseAttack
 
@@ -1324,52 +1332,103 @@ theorem presigReuseRecoverSk_eq_secretKey [Fact q.Prime] [DecidableEq Party] (S 
   field_simp [hk, hr']
   ring
 
-/-- Presignature-reuse key-recovery game: samples a uniform secret key `x ← U(ZMod q)` and uniform
-additive shares `xShare` over `S`, signs two messages `m₁, m₂` using the SAME presignature secrets
-`sec` and `MtA` masks, gives `(m₁, m₂, sig₁, sig₂)` to adversary `A`, and outputs `true` iff `A`
-recovers `x`. -/
+/-- Presignature-reuse key-recovery game: samples a valid nonzero secret key `x ← U((ZMod q)ˣ)`
+(matching `thresholdECDSASign_correct` and `ecdsaSignSession`) and uniform additive shares
+`xShare` over `S`, signs two messages `m₁, m₂` using the SAME presignature secrets `sec` and `MtA`
+masks, aborts with `false` if either signature is degenerate (`sig₁.2 = 0 ∨ sig₂.2 = 0`), and
+otherwise gives `(m₁, m₂, sig₁, sig₂)` to adversary `A` and outputs `true` iff `A` recovers `x`. -/
 @[expose] noncomputable def presigReuseKeyRecoveryGame [NeZero q] [DecidableEq Party]
     (S : Finset Party) (p₀ : Party) (g : G) (rx : G → ZMod q) (sec : PresignSecrets Party q)
     (deltaMasks sigmaMasks : Party → Party → ZMod q) (m₁ m₂ : ZMod q)
     (A : ZMod q → ZMod q → ZMod q × ZMod q → ZMod q × ZMod q → PMF (ZMod q)) : Game :=
-  (PMF.uniformOfFintype (ZMod q)).bind fun x =>
+  (PMF.uniformOfFintype (ZMod q)ˣ).bind fun x =>
     (PMF.uniformOfFintype (S.erase p₀ → ZMod q)).bind fun r_x =>
-      let xShare := additiveShareFromFree S p₀ r_x x
+      let xShare := additiveShareFromFree S p₀ r_x (x : ZMod q)
       let mta : PresignMtATranscript Party q :=
         ⟨idealMtAMatrix sec.kShare sec.gammaShare deltaMasks,
           idealMtAMatrix sec.kShare xShare sigmaMasks⟩
       let sig₁ := thresholdECDSASign S g rx xShare sec mta m₁
       let sig₂ := thresholdECDSASign S g rx xShare sec mta m₂
-      (A m₁ m₂ sig₁ sig₂).map fun x' => decide (x' = x)
+      if sig₁.2 = 0 ∨ sig₂.2 = 0 then PMF.pure false
+      else (A m₁ m₂ sig₁ sig₂).map fun x' => decide (x' = (x : ZMod q))
 
-/-- Checked presignature-reuse key-recovery attack witness (`Game.advantage = 1`): fixed-instance
+private theorem card_units_filter_linear_eq_zero_le_one [Fact q.Prime] {k r : ZMod q}
+    (hk : k ≠ 0) (hr : r ≠ 0) (m : ZMod q) :
+    (Finset.univ.filter fun x : (ZMod q)ˣ => k * (m + r * (x : ZMod q)) = 0).card ≤ 1 := by
+  refine Finset.card_le_one.mpr fun x₁ hx₁ x₂ hx₂ => ?_
+  have h1 := (mul_eq_zero.mp (Finset.mem_filter.mp hx₁).2).resolve_left hk
+  have h2 := (mul_eq_zero.mp (Finset.mem_filter.mp hx₂).2).resolve_left hk
+  exact Units.ext (mul_left_cancel₀ hr (add_left_cancel (h1.trans h2.symm)))
+
+/-- Checked presignature-reuse key-recovery attack witness (`≥ 1 - 2 / (q - 1)`): fixed-instance
 exact-PMF witness showing that when a threshold presignature is reused across any two distinct
 messages `m₁ ≠ m₂` (with `∑ k_i ≠ 0`, `∑ γ_i ≠ 0`, and `rx (k⁻¹ • g) ≠ 0`), `presigReuseRecoverSk`
-recovers the uniform secret key `x` with exact `Game.advantage = 1`. -/
-theorem advantage_presigReuseKeyRecoveryGame_eq_one [Fact q.Prime] [DecidableEq Party]
+recovers the uniform nonzero secret key `x ∈ (ZMod q)ˣ` on every non-degenerate run
+(`sig₁.2 ≠ 0 ∧ sig₂.2 ≠ 0`), achieving `Game.advantage ≥ 1 - 2 / (q - 1)` in `ℝ≥0`. -/
+theorem advantage_presigReuseKeyRecoveryGame_ge [Fact q.Prime] [DecidableEq Party]
     (S : Finset Party) {p₀ : Party} (hp₀ : p₀ ∈ S) (g : G) (rx : G → ZMod q)
     (sec : PresignSecrets Party q) (deltaMasks sigmaMasks : Party → Party → ZMod q)
     {m₁ m₂ : ZMod q} (hm : m₁ ≠ m₂)
     (hk : ∑ i ∈ S, sec.kShare i ≠ 0) (hγ : ∑ i ∈ S, sec.gammaShare i ≠ 0)
     (hr : rx ((∑ i ∈ S, sec.kShare i)⁻¹ • g) ≠ 0) :
-    Game.advantage
-      (presigReuseKeyRecoveryGame S p₀ g rx sec deltaMasks sigmaMasks m₁ m₂
-        (fun m₁ m₂ sig₁ sig₂ => PMF.pure (presigReuseRecoverSk m₁ m₂ sig₁.1 sig₁.2 sig₂.2)))
-      (PMF.pure false) = 1 := by
-  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (by simp)
-  supp_cases hb [presigReuseKeyRecoveryGame, PMF.pure_map] with ⟨x, r_x, rfl⟩
-  let xShare := additiveShareFromFree S p₀ r_x x
-  let mta : PresignMtATranscript Party q :=
-    ⟨idealMtAMatrix sec.kShare sec.gammaShare deltaMasks,
-      idealMtAMatrix sec.kShare xShare sigmaMasks⟩
-  have hr1 : (thresholdECDSASign S g rx xShare sec mta m₁).1 ≠ 0 := by
-    change rx (presignBuild S g rx xShare sec mta).pub.noncePoint ≠ 0
-    rwa [presignBuild_noncePoint S g rx xShare sec mta hk hγ
-      (idealMtAMatrix_validOn S sec.kShare sec.gammaShare deltaMasks)]
-  have hrec := presigReuseRecoverSk_eq_secretKey S g rx xShare sec mta hm hk hr1
-    (idealMtAMatrix_validOn S sec.kShare xShare sigmaMasks)
-  rw [sum_additiveShareFromFree hp₀] at hrec
-  exact decide_eq_true hrec
+    1 - 2 / ((q - 1 : ℕ) : ℝ≥0) ≤
+      Game.advantage
+        (presigReuseKeyRecoveryGame S p₀ g rx sec deltaMasks sigmaMasks m₁ m₂
+          (fun m₁ m₂ sig₁ sig₂ => PMF.pure (presigReuseRecoverSk m₁ m₂ sig₁.1 sig₁.2 sig₂.2)))
+        (PMF.pure false) := by
+  let k : ZMod q := ∑ i ∈ S, sec.kShare i
+  let r : ZMod q := rx (k⁻¹ • g)
+  let badPred : (ZMod q)ˣ → Prop := fun x =>
+    k * (m₁ + r * (x : ZMod q)) = 0 ∨ k * (m₂ + r * (x : ZMod q)) = 0
+  have hgame :
+      presigReuseKeyRecoveryGame S p₀ g rx sec deltaMasks sigmaMasks m₁ m₂
+          (fun m₁ m₂ sig₁ sig₂ => PMF.pure (presigReuseRecoverSk m₁ m₂ sig₁.1 sig₁.2 sig₂.2)) =
+        (PMF.uniformOfFintype (ZMod q)ˣ).map fun x => decide (¬ badPred x) := by
+    rw [presigReuseKeyRecoveryGame, ← PMF.bind_pure_comp]
+    refine congrArg (PMF.bind (PMF.uniformOfFintype (ZMod q)ˣ)) (funext fun x => ?_)
+    refine (congrArg (PMF.bind (PMF.uniformOfFintype (S.erase p₀ → ZMod q)))
+      (funext fun r_x => ?_)).trans (PMF.bind_const _ _)
+    let xShare := additiveShareFromFree S p₀ r_x (x : ZMod q)
+    let mta : PresignMtATranscript Party q :=
+      ⟨idealMtAMatrix sec.kShare sec.gammaShare deltaMasks,
+        idealMtAMatrix sec.kShare xShare sigmaMasks⟩
+    have hrEq : (presignBuild S g rx xShare sec mta).pub.r = r := congrArg rx
+      (presignBuild_noncePoint S g rx xShare sec mta hk hγ
+        (idealMtAMatrix_validOn S sec.kShare sec.gammaShare deltaMasks))
+    have hσ := idealMtAMatrix_validOn S sec.kShare xShare sigmaMasks
+    have hcond : ((thresholdECDSASign S g rx xShare sec mta m₁).2 = 0 ∨
+        (thresholdECDSASign S g rx xShare sec mta m₂).2 = 0) ↔ badPred x := by
+      rw [thresholdECDSASign_snd _ _ _ _ _ _ m₁ hσ, thresholdECDSASign_snd _ _ _ _ _ _ m₂ hσ,
+        hrEq, sum_additiveShareFromFree hp₀]
+    have hrec := (presigReuseRecoverSk_eq_secretKey S g rx xShare sec mta hm hk
+      (show (presignBuild S g rx xShare sec mta).pub.r ≠ 0 by rwa [hrEq]) hσ).trans
+      (sum_additiveShareFromFree hp₀ r_x (x : ZMod q))
+    dsimp only [xShare, mta] at hcond hrec
+    by_cases hbad : badPred x
+    · rw [ite_eq_left (hcond.mpr hbad)]
+      exact congrArg PMF.pure (decide_eq_false (not_not.mpr hbad)).symm
+    · rw [ite_eq_right (mt hcond.mp hbad), PMF.pure_map, hrec]
+      exact congrArg PMF.pure ((decide_eq_true rfl).trans (decide_eq_true hbad).symm)
+  rw [Game.advantage_pure_false, Game.succProbability, hgame, PMF.map_apply, tsum_fintype]
+  have hcardU : Fintype.card (ZMod q)ˣ = q - 1 := by
+    rw [ZMod.card_units_eq_totient, Nat.totient_prime Fact.out]
+  have hbadCard : (Finset.univ.filter badPred).card ≤ 2 := by
+    rw [show Finset.univ.filter badPred = _ from Finset.filter_or _ _ Finset.univ]
+    exact (Finset.card_union_le _ _).trans (Nat.add_le_add
+      (card_units_filter_linear_eq_zero_le_one hk hr m₁)
+      (card_units_filter_linear_eq_zero_le_one hk hr m₂))
+  have hfilt : (Finset.univ.filter fun x : (ZMod q)ˣ => true = decide (¬ badPred x)) =
+      Finset.univ.filter (fun x => ¬ badPred x) := Finset.filter_congr fun _ _ => by simp
+  have hsum := Finset.card_filter_add_card_filter_not (s := (Finset.univ : Finset (ZMod q)ˣ))
+    badPred
+  simp only [PMF.uniformOfFintype_apply, hcardU, Finset.sum_ite, Finset.sum_const_zero, add_zero,
+    Finset.sum_const, nsmul_eq_mul, ENNReal.toNNReal_mul, ENNReal.toNNReal_inv,
+    ENNReal.toNNReal_natCast, hfilt]
+  rw [← div_eq_mul_inv, tsub_le_iff_right, ← add_div,
+    one_le_div (Nat.cast_pos.mpr (Nat.sub_pos_of_lt (Fact.out : q.Prime).one_lt))]
+  exact_mod_cast (show q - 1 ≤ (Finset.univ.filter fun x => ¬ badPred x).card + 2 by
+    rw [Finset.card_univ, hcardU] at hsum
+    omega)
 
 end PresigReuseAttack
 
@@ -1499,6 +1558,138 @@ private example
       (Finset.subset_univ C₂) (Finset.mem_univ 0) (by decide) zOther 2 9 D,
     advantage_corruptRefreshDealer_eq_one S C₁ C₂ (Finset.mem_univ 0) (Finset.mem_univ 1)
       (by decide) zOther hcov (by decide)⟩
+
+/-- Positive presignature-reuse witness (`q = 11`, `Fin 3`, `m₁ = 3`, `m₂ = 6`): reusing the same
+presignature across `m₁` and `m₂` produces two `ecdsaVerify`-valid signatures from which
+`presigReuseRecoverSk` recovers `xUnit = 9`, and `advantage_presigReuseKeyRecoveryGame_ge` gives
+a nontrivial advantage bound `4 / 5 ≤ Game.advantage`. -/
+private example :
+    let xShares : Fin 3 → ZMod 11 := ![2, 3, 4]
+    let kShares : Fin 3 → ZMod 11 := ![1, 2, 4]
+    let gShares : Fin 3 → ZMod 11 := ![3, 1, 2]
+    let sec : PresignSecrets (Fin 3) 11 := ⟨kShares, gShares⟩
+    let dMasks : Fin 3 → Fin 3 → ZMod 11 := fun _ _ => 1
+    let sMasks : Fin 3 → Fin 3 → ZMod 11 := fun _ _ => 2
+    let mta : PresignMtATranscript (Fin 3) 11 :=
+      ⟨idealMtAMatrix kShares gShares dMasks, idealMtAMatrix kShares xShares sMasks⟩
+    let xUnit : (ZMod 11)ˣ := ⟨9, 5, by decide, by decide⟩
+    let sig₁ := thresholdECDSASign Finset.univ (1 : ZMod 11) id xShares sec mta 3
+    let sig₂ := thresholdECDSASign Finset.univ (1 : ZMod 11) id xShares sec mta 6
+    ecdsaVerify (1 : ZMod 11) id (ecdsaPublicKey (1 : ZMod 11) xUnit) 3 sig₁ = true ∧
+    ecdsaVerify (1 : ZMod 11) id (ecdsaPublicKey (1 : ZMod 11) xUnit) 6 sig₂ = true ∧
+    presigReuseRecoverSk 3 6 sig₁.1 sig₁.2 sig₂.2 = (xUnit : ZMod 11) ∧
+    (4 : ℝ≥0) / 5 ≤ Game.advantage
+      (presigReuseKeyRecoveryGame (Finset.univ : Finset (Fin 3)) (0 : Fin 3) (1 : ZMod 11) id sec
+        dMasks sMasks 3 6
+        (fun m₁ m₂ s₁ s₂ => PMF.pure (presigReuseRecoverSk m₁ m₂ s₁.1 s₁.2 s₂.2)))
+      (PMF.pure false) := by
+  intro xShares kShares gShares sec dMasks sMasks mta xUnit sig₁ sig₂
+  have hx : ∑ i ∈ (Finset.univ : Finset (Fin 3)), xShares i = (xUnit : ZMod 11) := by decide
+  have hk : ∑ i ∈ (Finset.univ : Finset (Fin 3)), sec.kShare i ≠ 0 := by decide
+  have hγ : ∑ i ∈ (Finset.univ : Finset (Fin 3)), sec.gammaShare i ≠ 0 := by decide
+  have hksum : ∑ i ∈ (Finset.univ : Finset (Fin 3)), sec.kShare i = 7 := by decide
+  have h78 : (7 : ZMod 11) * 8 = 1 := by decide
+  have h80 : (8 : ZMod 11) ≠ 0 := by decide
+  have hs10 : (7 : ZMod 11) * (3 + 8 * 9) ≠ 0 := by decide
+  have hs20 : (7 : ZMod 11) * (6 + 8 * 9) ≠ 0 := by decide
+  have : Fact (Nat.Prime 11) := ⟨by decide⟩
+  have hδ := idealMtAMatrix_validOn (Finset.univ : Finset (Fin 3)) kShares gShares dMasks
+  have hσ := idealMtAMatrix_validOn (Finset.univ : Finset (Fin 3)) kShares xShares sMasks
+  have hinv7 : ((∑ i ∈ (Finset.univ : Finset (Fin 3)), sec.kShare i)⁻¹ : ZMod 11) = 8 := by
+    rw [hksum]
+    exact inv_eq_of_mul_eq_one_right h78
+  have hr : id ((∑ i ∈ (Finset.univ : Finset (Fin 3)), sec.kShare i)⁻¹ • (1 : ZMod 11)) ≠ 0 := by
+    rw [hinv7]
+    simpa only [id_eq, smul_eq_mul, mul_one] using h80
+  have hr1 : sig₁.1 ≠ 0 := by
+    change id (presignBuild Finset.univ (1 : ZMod 11) id xShares sec mta).pub.noncePoint ≠ 0
+    rwa [presignBuild_noncePoint Finset.univ (1 : ZMod 11) id xShares sec mta hk hγ hδ]
+  have hs_ne : ∀ m : ZMod 11, (7 : ZMod 11) * (m + 8 * 9) ≠ 0 →
+      (thresholdECDSASign Finset.univ (1 : ZMod 11) id xShares sec mta m).2 ≠ 0 := fun m hm => by
+    rw [thresholdECDSASign_snd Finset.univ (1 : ZMod 11) id xShares sec mta m hσ]
+    change (∑ i ∈ Finset.univ, sec.kShare i) *
+      (m + id (presignBuild Finset.univ (1 : ZMod 11) id xShares sec mta).pub.noncePoint *
+        (∑ i ∈ Finset.univ, xShares i)) ≠ 0
+    rw [presignBuild_noncePoint Finset.univ (1 : ZMod 11) id xShares sec mta hk hγ hδ, hinv7,
+      hksum, hx]
+    simpa only [id_eq, smul_eq_mul, mul_one] using hm
+  refine ⟨thresholdECDSASign_correct Finset.univ (1 : ZMod 11) one_ne_zero id xShares hx sec mta 3
+      hk hγ hδ hσ hr1 (hs_ne 3 hs10),
+    thresholdECDSASign_correct Finset.univ (1 : ZMod 11) one_ne_zero id xShares hx sec mta 6
+      hk hγ hδ hσ hr1 (hs_ne 6 hs20),
+    (presigReuseRecoverSk_eq_secretKey Finset.univ (1 : ZMod 11) id xShares sec mta (by decide) hk
+      hr1 hσ).trans hx, ?_⟩
+  refine le_trans ?_ (advantage_presigReuseKeyRecoveryGame_ge (Finset.univ : Finset (Fin 3))
+    (Finset.mem_univ 0) (1 : ZMod 11) id sec dMasks sMasks (by decide) hk hγ hr)
+  have hle1 : (2 : ℝ≥0) / ((11 - 1 : ℕ) : ℝ≥0) ≤ 1 := by
+    rw [← NNReal.coe_le_coe]
+    push_cast
+    norm_num
+  rw [← NNReal.coe_le_coe, NNReal.coe_sub hle1]
+  push_cast
+  norm_num
+
+/-- Negative boundary witness (`q = 3`, `S = {0}`, `m₁ = 1`, `m₂ = 2`): for every unit key
+`x ∈ (ZMod 3)ˣ` (`x = 1` makes `sig₂.2 = 0` and `x = 2` makes `sig₁.2 = 0`), at least one reused
+signature is degenerate, so `presigReuseKeyRecoveryGame` aborts to `PMF.pure false` and every
+adversary has `Game.advantage = 0` (refuting an unguarded `Game.advantage = 1` claim). -/
+private example
+    (A : ZMod 3 → ZMod 3 → ZMod 3 × ZMod 3 → ZMod 3 × ZMod 3 → PMF (ZMod 3)) :
+    let sec : PresignSecrets (Fin 1) 3 := ⟨fun _ => 1, fun _ => 1⟩
+    let zMask : Fin 1 → Fin 1 → ZMod 3 := fun _ _ => 0
+    presigReuseKeyRecoveryGame ({0} : Finset (Fin 1)) (0 : Fin 1) (1 : ZMod 3) id sec
+        zMask zMask 1 2 A = PMF.pure false ∧
+      Game.advantage
+        (presigReuseKeyRecoveryGame ({0} : Finset (Fin 1)) (0 : Fin 1) (1 : ZMod 3) id sec
+          zMask zMask 1 2 A)
+        (PMF.pure false) = 0 := by
+  intro sec zMask
+  have hpure :
+      presigReuseKeyRecoveryGame ({0} : Finset (Fin 1)) (0 : Fin 1) (1 : ZMod 3) id sec
+        zMask zMask 1 2 A = PMF.pure false := by
+    rw [presigReuseKeyRecoveryGame]
+    refine (congrArg (PMF.bind (PMF.uniformOfFintype (ZMod 3)ˣ)) (funext fun x => ?_)).trans
+      (PMF.bind_const _ _)
+    refine (congrArg (PMF.bind (PMF.uniformOfFintype (({0} : Finset (Fin 1)).erase 0 → ZMod 3)))
+      (funext fun r_x => ?_)).trans (PMF.bind_const _ _)
+    let xShare := additiveShareFromFree ({0} : Finset (Fin 1)) 0 r_x (x : ZMod 3)
+    let mta : PresignMtATranscript (Fin 1) 3 :=
+      ⟨idealMtAMatrix sec.kShare sec.gammaShare zMask, idealMtAMatrix sec.kShare xShare zMask⟩
+    have hdeg :
+        (thresholdECDSASign ({0} : Finset (Fin 1)) (1 : ZMod 3) id xShare sec mta 1).2 = 0 ∨
+        (thresholdECDSASign ({0} : Finset (Fin 1)) (1 : ZMod 3) id xShare sec mta 2).2 = 0 := by
+      have h12 : (1 : ZMod 3) + 2 = 0 := by decide
+      have h21 : (2 : ZMod 3) + 1 = 0 := by decide
+      have : Fact (Nat.Prime 3) := ⟨by decide⟩
+      have hδ := idealMtAMatrix_validOn ({0} : Finset (Fin 1)) sec.kShare sec.gammaShare zMask
+      have hσ := idealMtAMatrix_validOn ({0} : Finset (Fin 1)) sec.kShare xShare zMask
+      rw [thresholdECDSASign_snd _ _ _ _ _ _ 1 hσ, thresholdECDSASign_snd _ _ _ _ _ _ 2 hσ,
+        sum_additiveShareFromFree (Finset.mem_singleton_self 0)]
+      have hnp := presignBuild_noncePoint ({0} : Finset (Fin 1)) (1 : ZMod 3) id xShare sec mta
+        (by simp [sec]) (by simp [sec]) hδ
+      change (∑ i ∈ ({0} : Finset (Fin 1)), sec.kShare i) *
+          (1 + id (presignBuild ({0} : Finset (Fin 1))
+            (1 : ZMod 3) id xShare sec mta).pub.noncePoint * (x : ZMod 3)) = 0 ∨
+        (∑ i ∈ ({0} : Finset (Fin 1)), sec.kShare i) *
+          (2 + id (presignBuild ({0} : Finset (Fin 1))
+            (1 : ZMod 3) id xShare sec mta).pub.noncePoint * (x : ZMod 3)) = 0
+      rw [hnp]
+      have hx : (x : ZMod 3) = 1 ∨ (x : ZMod 3) = 2 := by
+        fin_cases x
+        · exact Or.inl rfl
+        · exact Or.inr rfl
+      rcases hx with hx | hx
+      · rw [hx]
+        simp only [sec, Finset.sum_singleton, inv_one, one_smul, id_eq, one_mul]
+        exact Or.inr h21
+      · rw [hx]
+        simp only [sec, Finset.sum_singleton, inv_one, one_smul, id_eq, one_mul]
+        exact Or.inl h12
+    dsimp only
+    exact ite_eq_left hdeg
+  refine ⟨hpure, ?_⟩
+  rw [hpure]
+  exact Game.advantage_self _
 
 end BoundaryChecks
 

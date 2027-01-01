@@ -12,6 +12,7 @@ import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
 import CslibFrontier.Crypto.Computational.Paillier.ModulusGeneration
 import CslibFrontier.Crypto.Protocols.Threshold.LindellECDSA.Word
 import CslibFrontier.Probability.PMF.EventCalculus
+import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontierTests.Crypto.PrimeFieldGroups
@@ -24,17 +25,22 @@ Concrete executable and theorem-level non-vacuity witnesses and negative boundar
 `Cslib.Crypto.Protocols.Threshold.LindellECDSA`:
 
 * **Concrete non-vacuity witness (`q = 7`, `N = 29 * 41 = 1189`, `B_ρ = 140`, `G = ZMod 7`)**:
-  instantiates `lindell2PSign_correct`, `lindell_party1_session_view_stat_sim_le` (`≤ 1 / 20`),
-  `lindell_modulus_sizing_bound` (`σ = 4`), and `lindell_malformed_c3_verify_eq_decide`
-  separating `x₁_lo = 2 < 4` (`true`) from `x₁_hi = 5 ≥ 4` (`false`).
+  instantiates `lindell2PSign_correct`, `lindell_semiHonest_party1_session_view_stat_sim_le`
+  (`≤ 1 / 20`), `lindell_modulus_sizing_bound` (`σ = 4`), and
+  `lindell_malformed_c3_verify_eq_decide` separating `x₁_lo = 2 < 4` (`true`) from `x₁_hi = 5 ≥ 4`
+  (`false`).
 * **Pointwise 2-to-1 `rx` fiber witnesses**: instantiates `lindell_malformed_c3_verify_eq_decide`
   on both the non-injective `rxSquare a = a ^ 2` over `ZMod 7` and a wraparound/infinity-colliding
   map `rxWrap` with a 4-to-1 fiber elsewhere and `rxWrap 0 = rxWrap 3`.
-* **Semi-honest Corrupt-Party-2 hybrid witness**: exercises `lindellParty2RealView`,
-  `lindellParty2HybridView`, and `eval_lindellParty2RealView_eq_hybrid` at `q = 7, N = 1189`.
+* **Semi-honest Corrupt-Party-2 hybrid witness**: exercises `lindellSemiHonestParty2RealView`,
+  `lindellSemiHonestParty2HybridView`, and `eval_lindellSemiHonestParty2RealView_eq_hybrid` at
+  `q = 7, N = 1189`.
 * **Negative boundaries**:
   - Violating `B_ρ * q + q ^ 2 ≤ N` (`B_ρ = 200` with `ρ = 180`) causes wraparound modulo `1189` so
     `lindell2PSign` disagrees with `ecdsaSign` and fails `ecdsaVerify`.
+  - Violating semi-honest `hc_key`'s canonical `< q` range (`x₁_nat = 13` on `c₃`, TVD `≥ 11 / 140`,
+    and `x₁_nat = 20` on the full session view, TVD `≥ 19 / 280`, both strictly exceeding
+    `7 / 140 = q / B_ρ` at `q = 7, N = 1189, B_ρ = 140` while preserving `Q₁ = x₁ • g`).
   - Degenerate zero-coordinate signatures `(0, s)` and `(r, 0)`, point-at-infinity recovery `X = 0`
     even when `rx 0 = 1 ≠ 0`, and unvalidated public key `Q = 0` are rejected by `ecdsaVerify`.
   - Wraparound collision on `q = 5, N = 77` (modeling `E(𝔽_7)` of prime order `5`): when the
@@ -44,14 +50,15 @@ Concrete executable and theorem-level non-vacuity witnesses and negative boundar
   word signing (`q = 5, N = 11 * 13 = 143`, `lindellWordParty1Finish` on `lindellWordScaleAddC3`,
   `s = 0` rejection, and `ecdsaWordRecoverNoncePoint`), `LindellWordSchedule schnorrGroups`,
   `lindellWordParty1Finish_mem_support_lindellWordParty2Msg`,
-  `closeTo_lindellWordParty1RealView_simView` (against factored
+  `closeTo_lindellWordSemiHonestParty1RealView_simView` (against factored
   `ecdsaWordIdeal >>= lindellWordSemiHonestParty1Sim` with abort term `1 / 10`),
   `isPPTOn_lindellWordSemiHonestParty1Sim`, `computableInPolyTime_ecdsaWordSign`, positive
-  asymptotic `lindell_party1_word_stat_indistinguishable`, negative small-`q` `s = 0` abort
-  separation, negative zero-`r` fiber separation, negative key-leakage secrecy-boundary separation
-  from `PrimeOrderGroupFamily.DiscreteLog`, and universal plus concrete negative boundary checks
-  for zero/out-of-range scalars, `B_ρ = 0`, `pk = []`, `encNat 1`, `cKey = encNat 0`,
-  `c₃ ∈ {encNat 0, encNat 1}`, `vTilde = 0`, and trailing-`false` framing separation.
+  asymptotic `lindell_semiHonest_party1_word_stat_indistinguishable`, negative small-`q` `s = 0`
+  abort separation, negative zero-`r` fiber separation, negative key-leakage secrecy-boundary
+  separation from `PrimeOrderGroupFamily.DiscreteLog`, and universal plus concrete negative
+  boundary checks for zero/out-of-range scalars, `B_ρ = 0`, `pk = []`, `encNat 1`,
+  `cKey = encNat 0`, `c₃ ∈ {encNat 0, encNat 1}`, `vTilde = 0`, and trailing-`false` framing
+  separation.
 -/
 
 set_option linter.privateModule false
@@ -74,6 +81,13 @@ private theorem totient_1189 : (1189 : ℕ).totient = 1120 := by
 private theorem coprime_1189_totient : (1189 : ℕ).Coprime (1189 : ℕ).totient := by
   rw [totient_1189]
   decide
+
+/-- An event containing the entire support of a `PMF` has measure `1`. -/
+private theorem toOuterMeasure_eq_one_of_support {α : Type*} (μ : PMF α) (E : Set α)
+    (h : ∀ a ∈ μ.support, a ∈ E) : μ.toOuterMeasure E = 1 := by
+  have hc : μ.toOuterMeasure Eᶜ = 0 :=
+    PMF.toOuterMeasure_eq_zero_of_forall_notMem_support μ fun a ha hna => hna (h a ha)
+  simpa only [compl_compl, hc, tsub_zero] using PMF.toOuterMeasure_compl μ Eᶜ
 
 section Concrete
 
@@ -107,7 +121,7 @@ private theorem two_mul_k1_ecdsaSign_ne_1189 (rx : ZMod 7 → ZMod 7) (x₁ x₂
   simpa only [mul_assoc] using h
 
 /-- Concrete non-vacuity witness at `q = 7`, `N = 29 * 41 = 1189`, `B_ρ = 140` over `G = ZMod 7`
-(`g = 1`, `rx = id`), certifying correctness, full-session Corrupt-Party-1 statistical simulation
+(`g = 1`, `rx = id`), certifying correctness, semi-honest Corrupt-Party-1 statistical simulation
 (`≤ 1 / 20`), modulus sizing (`σ = 4`), and active 1-bit selective-failure separation at `τ = 4`. -/
 theorem witness_lindell_q7_N1189 :
     let x₁_lo : (ZMod 7)ˣ := Units.mk0 (2 : ZMod 7) (by decide)
@@ -123,8 +137,8 @@ theorem witness_lindell_q7_N1189 :
     (ecdsaVerify (1 : ZMod 7) id (lindellJointPublicKey (1 : ZMod 7) x₁_lo x₂) 2
       (lindell2PSign 1189 (B_ρ := 140) (1 : ZMod 7) id c_key_lo x₂ k₁ k₂ 2
         ⟨50, by omega⟩ 1) = true) ∧
-    (dist (lindellParty1RealView 1189 140 (1 : ZMod 7) id c_key_lo x₁_lo k₁ 2)
-      (lindellParty1SimView 1189 140 (1 : ZMod 7) id x₁_lo k₁ 2) ≤ (1 : ℝ) / 20) ∧
+    (dist (lindellSemiHonestParty1RealView 1189 140 (1 : ZMod 7) id c_key_lo x₁_lo k₁ 2)
+      (lindellSemiHonestParty1SimView 1189 140 (1 : ZMod 7) id x₁_lo k₁ 2) ≤ (1 : ℝ) / 20) ∧
     (7 ^ 2 * 2 ^ 4 + 7 ^ 2 ≤ 1189) ∧
     (ecdsaVerify (1 : ZMod 7) id (lindellJointPublicKey (1 : ZMod 7) x₁_lo x₂) 2
       (r, lindellParty1Finish 1189 7 (1189 : ℕ).totient k₁
@@ -161,8 +175,8 @@ theorem witness_lindell_q7_N1189 :
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · exact lindell2PSign_correct hcop hguard (1 : ZMod 7) (by decide) id hc_lo x₂ k₁ k₂ 2
       ⟨50, by omega⟩ 1 (hsig_eq ▸ hr_ne) (hsig_eq ▸ hs_lo_ne)
-  · exact (lindell_party1_session_view_stat_sim_le 1189 140 (1 : ZMod 7) id hcop hguard hc_lo k₁
-      2).trans_eq (by norm_num)
+  · exact (lindell_semiHonest_party1_session_view_stat_sim_le 1189 140 (1 : ZMod 7) id hcop hguard
+      hc_lo k₁ 2).trans_eq (by norm_num)
   · exact @lindell_modulus_sizing_bound 7 1189 140 4 ⟨by norm_num⟩ hguard (by norm_num)
   · exact (lindell_malformed_c3_verify_eq_decide hcop hndvd (by norm_num)
       (by decide) (by decide) (1 : ZMod 7) (by decide) id hc_lo x₂ k₁ k₂ 2 1 hsym hr_ne hs_lo_ne
@@ -282,25 +296,207 @@ theorem witness_lindell_pointwise_fiber_q7_N1189 :
       (by decide) (by decide) (1 : ZMod 7) (by decide) rxWrap hc_hi x₂ k₁ k₂ 2 1 hsym hr_ne
       hs_hi_ne hne_neg_hi).trans (by decide)
 
-/-- Concrete non-vacuity witness for semi-honest Section 3B (`lindellParty2RealView`,
-`lindellParty2HybridView`, and `eval_lindellParty2RealView_eq_hybrid`) at `q = 7, N = 1189`: the
-real and Schnorr-HVZK hybrid view laws coincide, and any view in the hybrid support preserves
-`v.state.pk = x₂ • v.state.pk1`. -/
+/-- Concrete non-vacuity witness for semi-honest Section 3B (`lindellSemiHonestParty2RealView`,
+`lindellSemiHonestParty2HybridView`, and `eval_lindellSemiHonestParty2RealView_eq_hybrid`) at
+`q = 7, N = 1189`: the real and Schnorr-HVZK hybrid view laws coincide, and any view in the hybrid
+support preserves `v.state.pk = x₂ • v.state.pk1`. -/
 theorem witness_lindell_party2_q7_N1189 :
     let x₂ : (ZMod 7)ˣ := Units.mk0 (3 : ZMod 7) (by decide)
     let k₂ : (ZMod 7)ˣ := Units.mk0 (3 : ZMod 7) (by decide)
     let ι : ZMod 7 ↪ ZMod 7 := Function.Embedding.refl (ZMod 7)
-    ProbComp.eval (lindellParty2RealView 1189 ι (1 : ZMod 7) id x₂ k₂ 2) =
-        ProbComp.eval (lindellParty2HybridView 1189 ι (1 : ZMod 7) id x₂ k₂ 2) ∧
-      ∀ v ∈ (ProbComp.eval (lindellParty2HybridView 1189 ι (1 : ZMod 7) id x₂ k₂ 2)).support,
+    ProbComp.eval (lindellSemiHonestParty2RealView 1189 ι (1 : ZMod 7) id x₂ k₂ 2) =
+        ProbComp.eval (lindellSemiHonestParty2HybridView 1189 ι (1 : ZMod 7) id x₂ k₂ 2) ∧
+      ∀ v ∈ (ProbComp.eval
+          (lindellSemiHonestParty2HybridView 1189 ι (1 : ZMod 7) id x₂ k₂ 2)).support,
         v.state.pk = (x₂ : ZMod 7) • v.state.pk1 := by
   intro x₂ k₂ ι
-  refine ⟨eval_lindellParty2RealView_eq_hybrid 1189 ι (1 : ZMod 7) id x₂ k₂ 2, fun v hv => ?_⟩
-  simp only [lindellParty2HybridView, ProbComp.eval_bind, ProbComp.eval_pure,
+  refine ⟨eval_lindellSemiHonestParty2RealView_eq_hybrid 1189 ι (1 : ZMod 7) id x₂ k₂ 2,
+    fun v hv => ?_⟩
+  simp only [lindellSemiHonestParty2HybridView, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hv
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := hv
   dsimp only
   rw [smul_smul, mul_inv_cancel₀ (Units.ne_zero x₂), one_smul]
+
+/-- In `lindellParty1SimC3 1189 7 140`, every supported ciphertext decrypts to `< 980`. -/
+private theorem simC3_decrypt_lt_980 (k₁ : (ZMod 7)ˣ) (s : ZMod 7) {c₃ : (ZMod (1189 ^ 2))ˣ}
+    (hc₃ : c₃ ∈ (lindellParty1SimC3 1189 7 140 k₁ s).support) :
+    (paillierDecrypt 1189 (1189 : ℕ).totient c₃).val < 980 := by
+  simp only [lindellParty1SimC3, lindellParty1SimSPrime, PMF.mem_support_bind_iff,
+    PMF.mem_support_map_iff] at hc₃
+  obtain ⟨_, ⟨ρ, _, rfl⟩, hc⟩ := hc₃
+  obtain ⟨r₃, rfl⟩ := mem_support_paillierEncrypt.1 hc
+  have hlt : ρ.val * 7 + ((k₁ : ZMod 7) * s).val < 980 := by
+    have hρ := ρ.isLt
+    have hs := ZMod.val_lt ((k₁ : ZMod 7) * s)
+    omega
+  rw [paillierDecrypt_oneAddPowHom_mul coprime_1189_totient, toAdd_ofAdd,
+    ZMod.val_natCast, Nat.mod_eq_of_lt (by omega)]
+  exact hlt
+
+/-- For any supported `c_key` encrypting `x₁_nat`, `lindellParty1RealC3` hits decrypted plaintexts
+`≥ 980` with exact probability `(Finset.univ.filter (fun ρ : Fin 140 => 980 ≤ ρ.val * 7 +
+mTilde + vTilde * x₁_nat)).card / 140` when `139 * 7 + mTilde + vTilde * x₁_nat < 1189`. -/
+private theorem realC3_toOuterMeasure_ge_980 {x₁_nat : ℕ} {c_key : (ZMod (1189 ^ 2))ˣ}
+    (hc : c_key ∈ (ProbComp.eval (paillierEncrypt 1189 (x₁_nat : ZMod 1189))).support)
+    (x₂ k₂ : (ZMod 7)ˣ) (r m' : ZMod 7)
+    (hbound : 139 * 7 + lindellMtilde k₂ m' + lindellVtilde k₂ x₂ r * x₁_nat < 1189) :
+    (lindellParty1RealC3 1189 7 140 c_key x₂ k₂ r m').toOuterMeasure
+        {c₃ | 980 ≤ (paillierDecrypt 1189 (1189 : ℕ).totient c₃).val} =
+      ((Finset.univ.filter fun ρ : Fin 140 =>
+        980 ≤ ρ.val * 7 + lindellMtilde k₂ m' + lindellVtilde k₂ x₂ r * x₁_nat).card : ℝ≥0∞) /
+        140 := by
+  rw [lindellParty1RealC3, PMF.toOuterMeasure_bind_apply, tsum_fintype]
+  have hpt : ∀ ρ : Fin 140,
+      ((PMF.uniformOfFintype (ZMod 1189)ˣ).map
+        (lindellParty2Msg 1189 7 140 c_key x₂ k₂ r m' ρ)).toOuterMeasure
+          {c₃ | 980 ≤ (paillierDecrypt 1189 (1189 : ℕ).totient c₃).val} =
+        if 980 ≤ ρ.val * 7 + lindellMtilde k₂ m' + lindellVtilde k₂ x₂ r * x₁_nat then 1 else 0 :=
+    fun ρ => by
+      have hdec : ∀ r₃ : (ZMod 1189)ˣ,
+          (paillierDecrypt 1189 (1189 : ℕ).totient
+            (lindellParty2Msg 1189 7 140 c_key x₂ k₂ r m' ρ r₃)).val =
+            ρ.val * 7 + lindellMtilde k₂ m' + lindellVtilde k₂ x₂ r * x₁_nat := fun r₃ => by
+        have hlt : ρ.val * 7 + lindellMtilde k₂ m' + lindellVtilde k₂ x₂ r * x₁_nat < 1189 := by
+          have hρ := ρ.isLt
+          omega
+        rw [lindellParty2Msg,
+          paillierDecrypt_lindellEvalC3 coprime_1189_totient 7 x₁_nat _ _ ρ.val hc,
+          ZMod.val_natCast, Nat.mod_eq_of_lt hlt]
+      split_ifs with h
+      · exact toOuterMeasure_eq_one_of_support _ _ fun c₃ hc₃ => by
+          rw [PMF.mem_support_map_iff] at hc₃
+          obtain ⟨r₃, _, rfl⟩ := hc₃
+          simpa only [Set.mem_ofPred_eq, hdec r₃] using h
+      · exact PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun c₃ hc₃ hE => by
+          rw [PMF.mem_support_map_iff] at hc₃
+          obtain ⟨r₃, _, rfl⟩ := hc₃
+          simp only [Set.mem_ofPred_eq, hdec r₃] at hE
+          exact h hE
+  simp only [hpt, PMF.uniformOfFintype_apply, Fintype.card_fin, mul_ite, mul_one, mul_zero,
+    Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const, nsmul_eq_mul,
+    Nat.cast_ofNat, div_eq_mul_inv]
+
+/-- Lower bound on `dist μ ν` from an event `E` with `ν.toOuterMeasure E = 0`. -/
+private theorem dist_ge_of_toOuterMeasure_zero {α : Type*} [Fintype α] {μ ν : PMF α} {E : Set α}
+    {a b : ℕ} (hb : 0 < (b : ℝ)) (hμ : μ.toOuterMeasure E = (a : ℝ≥0∞) / b)
+    (hν : ν.toOuterMeasure E = 0) :
+    (a : ℝ) / b ≤ dist μ ν := by
+  have hcl := closeTo_of_dist_le_ofReal (le_rfl : dist μ ν ≤ dist μ ν) E
+  rw [hμ, hν, zero_add] at hcl
+  rw [← ENNReal.ofReal_le_ofReal_iff dist_nonneg, ENNReal.ofReal_div_of_pos hb,
+    ENNReal.ofReal_natCast, ENNReal.ofReal_natCast]
+  exact hcl
+
+/-- **Negative boundary (non-reduced `x₁_nat = 13` breaks `c₃` simulation bound `q / B_ρ`)**: at
+`q = 7, N = 1189, B_ρ = 140`, `x₁ = 6`, encrypting `x₁_nat = 13 = 6 + 7` (preserving
+`Q₁ = 13 • g = 6 • g` and violating only `hc_key`'s canonical `< 7` range) pushes `s'_real` onto
+`{11, ..., 150} * 7 + 6`, giving `dist ≥ 11 / 140 > 7 / 140 = q / B_ρ` on
+`lindellParty1RealC3` vs `lindellParty1SimC3`. -/
+theorem boundary_nonreduced_x1_13_breaks_c3_sim :
+    let x₁ : (ZMod 7)ˣ := Units.mk0 (6 : ZMod 7) (by decide)
+    let c_key : (ZMod (1189 ^ 2))ˣ :=
+      oneAddPowHom 1189 (.ofAdd (13 : ZMod 1189)) * powSelfHom 1189 1
+    let s : ZMod 7 :=
+      ((1 * 1 : (ZMod 7)ˣ) : ZMod 7)⁻¹ * (5 + 1 * ((x₁ * x₁ : (ZMod 7)ˣ) : ZMod 7))
+    ((13 : ZMod 7) • (1 : ZMod 7) = (x₁ : ZMod 7) • (1 : ZMod 7)) ∧
+    ((11 : ℝ) / 140 ≤ dist (lindellParty1RealC3 1189 7 140 c_key x₁ 1 1 5)
+      (lindellParty1SimC3 1189 7 140 1 s)) ∧
+    ¬ (dist (lindellParty1RealC3 1189 7 140 c_key x₁ 1 1 5)
+      (lindellParty1SimC3 1189 7 140 1 s) ≤ (7 : ℝ) / 140) := by
+  intro x₁ c_key s
+  have hc13 : c_key ∈ (ProbComp.eval (paillierEncrypt 1189 (13 : ZMod 1189))).support :=
+    mem_support_paillierEncrypt.2 ⟨1, rfl⟩
+  have hm : lindellMtilde (1 : (ZMod 7)ˣ) 5 = 5 := by
+    simp only [lindellMtilde, Units.val_one, inv_one, one_mul]
+    decide
+  have hv : lindellVtilde (1 : (ZMod 7)ˣ) x₁ 1 = 6 := by
+    simp only [lindellVtilde, Units.val_one, inv_one, one_mul, mul_one, x₁, Units.val_mk0]
+    decide
+  have hbound : 139 * 7 + lindellMtilde (1 : (ZMod 7)ˣ) 5 +
+      lindellVtilde (1 : (ZMod 7)ˣ) x₁ 1 * 13 < 1189 := by
+    rw [hm, hv]
+    decide
+  have hreal := realC3_toOuterMeasure_ge_980 hc13 x₁ 1 1 5 hbound
+  have hcard : (Finset.univ.filter fun ρ : Fin 140 =>
+      980 ≤ ρ.val * 7 + lindellMtilde (1 : (ZMod 7)ˣ) 5 +
+        lindellVtilde (1 : (ZMod 7)ˣ) x₁ 1 * 13).card = 11 := by
+    rw [hm, hv]
+    decide
+  rw [hcard] at hreal
+  have hsim0 : (lindellParty1SimC3 1189 7 140 1 s).toOuterMeasure
+      {c₃ | 980 ≤ (paillierDecrypt 1189 (1189 : ℕ).totient c₃).val} = 0 :=
+    PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun c₃ hc₃ hE =>
+      Nat.not_lt_of_ge hE (simC3_decrypt_lt_980 1 s hc₃)
+  have hge := dist_ge_of_toOuterMeasure_zero (a := 11) (b := 140) (by norm_num)
+    (by simpa only [Nat.cast_ofNat] using hreal) hsim0
+  exact ⟨by decide, by simpa only [Nat.cast_ofNat] using hge, by
+    simpa only [Nat.cast_ofNat] using (by linarith : ¬ (dist _ _ ≤ (7 : ℝ) / 140))⟩
+
+/-- **Negative boundary (non-reduced `x₁_nat = 20` breaks session-view bound `q / B_ρ`)**: at
+`q = 7, N = 1189, B_ρ = 140`, `G = ZMod 7, g = 1, rx = id, k₁ = 1, m' = 0, x₁ = 6`, encrypting
+`x₁_nat = 20 = 6 + 2 * 7` (preserving `Q₁ = 20 • g = 6 • g`) yields
+`dist ≥ 19 / 280 > 7 / 140 = q / B_ρ` between `lindellSemiHonestParty1RealView` and
+`lindellSemiHonestParty1SimView`, showing `hc_key`'s canonical `< q` range is substantive. -/
+theorem boundary_nonreduced_x1_20_breaks_session_view_sim :
+    let x₁ : (ZMod 7)ˣ := Units.mk0 (6 : ZMod 7) (by decide)
+    let c_key : (ZMod (1189 ^ 2))ˣ :=
+      oneAddPowHom 1189 (.ofAdd (20 : ZMod 1189)) * powSelfHom 1189 1
+    ((20 : ZMod 7) • (1 : ZMod 7) = (x₁ : ZMod 7) • (1 : ZMod 7)) ∧
+    ((19 : ℝ) / 280 ≤ dist (lindellSemiHonestParty1RealView 1189 140 (1 : ZMod 7) id c_key x₁ 1 0)
+      (lindellSemiHonestParty1SimView 1189 140 (1 : ZMod 7) id x₁ 1 0)) ∧
+    ¬ (dist (lindellSemiHonestParty1RealView 1189 140 (1 : ZMod 7) id c_key x₁ 1 0)
+      (lindellSemiHonestParty1SimView 1189 140 (1 : ZMod 7) id x₁ 1 0) ≤ (7 : ℝ) / 140) := by
+  intro x₁ c_key
+  let E : Set (ZMod (1189 ^ 2))ˣ := {c₃ | 980 ≤ (paillierDecrypt 1189 (1189 : ℕ).totient c₃).val}
+  have hc20 : c_key ∈ (ProbComp.eval (paillierEncrypt 1189 (20 : ZMod 1189))).support :=
+    mem_support_paillierEncrypt.2 ⟨1, rfl⟩
+  have hsim0 : ((lindellSemiHonestParty1SimView 1189 140 (1 : ZMod 7) id x₁ 1 0).map
+      (·.c3)).toOuterMeasure E = 0 :=
+    PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun c₃ hc₃ hE => by
+      simp only [lindellSemiHonestParty1SimView, PMF.map_bind, PMF.map_comp, Function.comp_def,
+        ← Function.id_def, PMF.map_id, PMF.mem_support_bind_iff] at hc₃
+      obtain ⟨sess, _, hc₃⟩ := hc₃
+      exact Nat.not_lt_of_ge hE (simC3_decrypt_lt_980 1 sess.sig.2 hc₃)
+  have hcardU : Fintype.card (ZMod 7)ˣ = 6 := by decide
+  have hstep : ∀ x₂ k₂ : (ZMod 7)ˣ,
+      (lindellParty1RealC3 1189 7 140 c_key x₂ k₂
+        (id ((k₂ : ZMod 7) • (1 : ZMod 7))) 0).toOuterMeasure E =
+        ((Finset.univ.filter fun ρ : Fin 140 =>
+          980 ≤ ρ.val * 7 + (x₂ : ZMod 7).val * 20).card : ℝ≥0∞) / 140 := fun x₂ k₂ => by
+    have hm0 : lindellMtilde k₂ 0 = 0 := by simp only [lindellMtilde, mul_zero, ZMod.val_zero]
+    have hvx : lindellVtilde k₂ x₂ (id ((k₂ : ZMod 7) • (1 : ZMod 7))) = (x₂ : ZMod 7).val := by
+      simp only [lindellVtilde, id_eq, smul_eq_mul, mul_one, inv_mul_cancel₀ (Units.ne_zero k₂),
+        one_mul]
+    have hlt : 139 * 7 + lindellMtilde k₂ 0 +
+        lindellVtilde k₂ x₂ (id ((k₂ : ZMod 7) • (1 : ZMod 7))) * 20 < 1189 := by
+      rw [hm0, hvx]
+      have hx := ZMod.val_lt (x₂ : ZMod 7)
+      omega
+    simpa only [hm0, hvx, add_zero] using realC3_toOuterMeasure_ge_980 hc20 x₂ k₂ _ 0 hlt
+  have hreal : ((lindellSemiHonestParty1RealView 1189 140 (1 : ZMod 7) id c_key x₁ 1 0).map
+      (·.c3)).toOuterMeasure E = 19 / 280 := by
+    simp only [lindellSemiHonestParty1RealView, PMF.map_bind, PMF.map_comp, Function.comp_def,
+      ← Function.id_def, PMF.map_id, PMF.toOuterMeasure_bind_apply, tsum_fintype,
+      PMF.uniformOfFintype_apply, hcardU, Nat.cast_ofNat, one_mul, hstep, Finset.sum_const,
+      Finset.card_univ, nsmul_eq_mul, ← mul_assoc,
+      ENNReal.mul_inv_cancel (by norm_num : (6 : ℝ≥0∞) ≠ 0) (by norm_num), ← Finset.mul_sum,
+      div_eq_mul_inv, ← Finset.sum_mul, ← Nat.cast_sum]
+    rw [show ∑ x₂ : (ZMod 7)ˣ, (Finset.univ.filter fun ρ : Fin 140 =>
+        980 ≤ ρ.val * 7 + (x₂ : ZMod 7).val * 20).card = 57 by decide, Nat.cast_ofNat]
+    have hrat : ((6 : ℝ≥0)⁻¹ * 57 * 140⁻¹ : ℝ≥0) = 19 * 280⁻¹ := by
+      rw [← NNReal.coe_inj]
+      push_cast
+      norm_num
+    have hcoe := congrArg ENNReal.ofNNReal hrat
+    simpa only [ENNReal.coe_mul, ENNReal.coe_inv (by norm_num : (6 : ℝ≥0) ≠ 0),
+      ENNReal.coe_inv (by norm_num : (140 : ℝ≥0) ≠ 0),
+      ENNReal.coe_inv (by norm_num : (280 : ℝ≥0) ≠ 0), ENNReal.coe_ofNat] using hcoe
+  have hge := (dist_ge_of_toOuterMeasure_zero (a := 19) (b := 280) (by norm_num)
+    (by simpa only [Nat.cast_ofNat] using hreal) hsim0).trans
+    (PMF.dist_map_le _ _ LindellSemiHonestParty1View.c3)
+  exact ⟨by decide, by simpa only [Nat.cast_ofNat] using hge, by
+    simpa only [Nat.cast_ofNat] using (by linarith : ¬ (dist _ _ ≤ (7 : ℝ) / 140))⟩
 
 /-- **Negative boundary (guard violation causes wraparound corruption)**: setting `B_ρ = 200` at
 `q = 7`, `N = 1189` violates `B_ρ * q + q ^ 2 ≤ N` (`200 * 7 + 49 = 1449 > 1189`), and at `ρ = 180`
@@ -510,7 +706,7 @@ private theorem testWordSchedule_rxZeroCard : testWordSchedule.rxZeroCard schnor
 /-- Concrete word-level non-vacuity witness on `schnorrGroups` `(23, 11, 2)` and `N = 59 * 61 =
 3599` (`B_ρ = 300`, `n = 6`): instantiates
 `lindellWordParty1Finish_mem_support_lindellWordParty2Msg`, `closeTo_lindellWordParty2Msg_simC3`
-(including at `B_ρ = 0`), `closeTo_lindellWordParty1RealView_simView` (against factored
+(including at `B_ρ = 0`), `closeTo_lindellWordSemiHonestParty1RealView_simView` (against factored
 `ecdsaWordIdeal >>= lindellWordSemiHonestParty1Sim` with abort bound `1 / 10` and total error
 `< 1`), `ecdsaWordRecoverNoncePoint_eq`, `isPPTOn_lindellWordSemiHonestParty1Sim`, and
 `computableInPolyTime_ecdsaWordSign` across the nonempty `Paillier.encrypt` support. -/
@@ -532,19 +728,21 @@ theorem witness_lindell_word_schnorr23_N3599 :
               (ZMod 11)ˣ) : ZMod 11))).val))
         ((11 : ℝ≥0∞) / 0 + 12 / 2 ^ 6) ∧
       CloseTo
-        (ProbComp.eval (lindellWordParty1RealView schnorrGroups testWordSchedule 6 schnorr23
-          (encNat balMod3599.modulus)
-          (encProd encNat encNat (balMod3599.modulus, balMod3599.totient)) cKey))
-        (ProbComp.eval (lindellWordParty1SimView schnorrGroups testWordSchedule 6 schnorr23
-          (encNat balMod3599.modulus)
-          (encProd encNat encNat (balMod3599.modulus, balMod3599.totient)) cKey))
+        (ProbComp.eval
+          (lindellWordSemiHonestParty1RealView schnorrGroups testWordSchedule 6 schnorr23
+            (encNat balMod3599.modulus)
+            (encProd encNat encNat (balMod3599.modulus, balMod3599.totient)) cKey))
+        (ProbComp.eval
+          (lindellWordSemiHonestParty1SimView schnorrGroups testWordSchedule 6 schnorr23
+            (encNat balMod3599.modulus)
+            (encProd encNat encNat (balMod3599.modulus, balMod3599.totient)) cKey))
         ((11 : ℝ≥0∞) / 300 + 16 / 2 ^ 6 + 1 / 10)) ∧
     ecdsaWordRecoverNoncePoint schnorrGroups schnorr23
         (schnorrGroups.smul (schnorr23, 4, schnorrGroups.encode schnorr23
           (schnorrGroups.generator schnorr23))) 2 7 3 =
       schnorrGroups.smul (schnorr23, 10, schnorrGroups.encode schnorr23
         (schnorrGroups.generator schnorr23)) ∧
-    IsPPTOn (encLindellParty1SimInput schnorrGroups) encLindellParty1WordView
+    IsPPTOn (encLindellSemiHonestParty1SimInput schnorrGroups) encLindellSemiHonestParty1WordView
       (fun inp => lindellWordSemiHonestParty1Sim schnorrGroups testWordSchedule inp.secParam
         inp.desc inp.paillierPk inp.paillierSk inp.cKey inp.pk inp.sig) ∧
     ComputableInPolyTime (fun d : schnorrGroups.Desc =>
@@ -590,8 +788,9 @@ theorem witness_lindell_word_schnorr23_N3599 :
     have hord : schnorrGroups.order schnorr23 = 11 := rfl
     have hB : testWordSchedule.blindingBound 6 schnorr23 = 300 := rfl
     rw [← h3] at hcKey
-    have hsim := closeTo_lindellWordParty1RealView_simView schnorrGroups testWordSchedule 6
-      schnorr23 balMod3599 hsize hguard hcKey
+    have hsim :=
+      closeTo_lindellWordSemiHonestParty1RealView_simView schnorrGroups testWordSchedule 6
+        schnorr23 balMod3599 hsize hguard hcKey
     rw [testWordSchedule_rxZeroCard, hord, hB] at hsim
     simpa only [zero_add, Nat.cast_one, Nat.reduceSub, Nat.cast_ofNat] using hsim
 
@@ -825,17 +1024,20 @@ private theorem bertrand_balancedPick_guard (n : ℕ) :
 `PrimeFieldGroups.primeFields`, using Bertrand's postulate (`2 ^ n < q_n ≤ 2 ^ (n + 1)`) for
 `setup`, `Paillier.balancedModulusSetup (2 * n + 3)` for `gen`, and `B_ρ n d = q * 2 ^ n`,
 `lindellWordSemiHonestParty1Sim` is uniform strict PPT and
-`lindell_party1_word_stat_indistinguishable` yields `StatisticallyIndistinguishable` real and
-factored ideal-world ensembles. -/
+`lindell_semiHonest_party1_word_stat_indistinguishable` yields `StatisticallyIndistinguishable`
+real and factored ideal-world ensembles. -/
 theorem witness_lindell_word_asymptotic_stat_indistinguishable :
     let setup : ℕ → PMF PrimeFieldGroups.primeFields.Desc := fun n => PMF.pure (bertrandPrime n)
     let gen : ℕ → ProbComp BalancedModulus.Desc := fun n => pure (balancedPick (2 * n + 3))
-    IsPPTOn (encLindellParty1SimInput PrimeFieldGroups.primeFields) encLindellParty1WordView
+    IsPPTOn (encLindellSemiHonestParty1SimInput PrimeFieldGroups.primeFields)
+      encLindellSemiHonestParty1WordView
       (fun inp => lindellWordSemiHonestParty1Sim PrimeFieldGroups.primeFields asympWordSchedule
         inp.secParam inp.desc inp.paillierPk inp.paillierSk inp.cKey inp.pk inp.sig) ∧
     StatisticallyIndistinguishable
-      (lindellWordParty1RealEnsemble PrimeFieldGroups.primeFields setup gen asympWordSchedule)
-      (lindellWordParty1SimEnsemble PrimeFieldGroups.primeFields setup gen asympWordSchedule) := by
+      (lindellWordSemiHonestParty1RealEnsemble PrimeFieldGroups.primeFields setup gen
+        asympWordSchedule)
+      (lindellWordSemiHonestParty1SimEnsemble PrimeFieldGroups.primeFields setup gen
+        asympWordSchedule) := by
   intro setup gen
   have hsize : ∀ n, ∀ d_p ∈ (ProbComp.eval (gen n)).support,
       n ≤ d_p.p.size ∧ n ≤ d_p.q.size := fun n d_p hd_p => by
@@ -867,7 +1069,7 @@ theorem witness_lindell_word_asymptotic_stat_indistinguishable :
       (asympWordSchedule.rxZeroCard d : ℝ≥0) / PrimeFieldGroups.primeFields.order d ≤ 0 :=
     fun _ d _ => by simp only [asympWordSchedule_rxZeroCard, Nat.cast_zero, zero_div, le_rfl]
   exact ⟨isPPTOn_lindellWordSemiHonestParty1Sim PrimeFieldGroups.primeFields asympWordSchedule,
-    lindell_party1_word_stat_indistinguishable PrimeFieldGroups.primeFields setup gen
+    lindell_semiHonest_party1_word_stat_indistinguishable PrimeFieldGroups.primeFields setup gen
       asympWordSchedule hsize hguard (by negligible) hstat (by negligible) hord negligible_zero hrx⟩
 
 /-- Small-order (`q = 11`) schedule with `rxWord _ _ = 1`, `msg _ _ = 10`, and
@@ -894,30 +1096,23 @@ private def smallQSchedule : LindellWordSchedule schnorrGroups where
   computableInPolyTime_corruptKeyShare := .const 1
   computableInPolyTime_corruptNonceShare := .const 1
 
-/-- An event containing the entire support of a `PMF` has measure `1`. -/
-private theorem toOuterMeasure_eq_one_of_support {α : Type*} (μ : PMF α) (E : Set α)
-    (h : ∀ a ∈ μ.support, a ∈ E) : μ.toOuterMeasure E = 1 := by
-  have hc : μ.toOuterMeasure Eᶜ = 0 :=
-    PMF.toOuterMeasure_eq_zero_of_forall_notMem_support μ fun a ha hna => hna (h a ha)
-  simpa only [compl_compl, hc, tsub_zero] using PMF.toOuterMeasure_compl μ Eᶜ
-
-/-- In `smallQSchedule`, no word in the support of `lindellWordParty1SimEnsemble` has
+/-- In `smallQSchedule`, no word in the support of `lindellWordSemiHonestParty1SimEnsemble` has
 `sigR = 1 ∧ sigS = none`. -/
 private theorem smallQ_simEnsemble_toOuterMeasure_eq_zero
     (gen : ℕ → ProbComp BalancedModulus.Desc) (n : ℕ) :
-    (lindellWordParty1SimEnsemble schnorrGroups (fun _ => PMF.pure schnorr23) gen
+    (lindellWordSemiHonestParty1SimEnsemble schnorrGroups (fun _ => PMF.pure schnorr23) gen
       smallQSchedule n).toOuterMeasure
-      {w | ∃ d v, w = encProd schnorrGroups.encDesc encLindellParty1WordView (d, v) ∧
+      {w | ∃ d v, w = encProd schnorrGroups.encDesc encLindellSemiHonestParty1WordView (d, v) ∧
         v.sigR = 1 ∧ v.sigS = none} = 0 := by
   rw [PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
   intro w hw hE
   rcases hE with ⟨d, v, rfl, hr1, hsNone⟩
-  simp only [lindellWordParty1SimEnsemble, lindellWordParty1SimView,
+  simp only [lindellWordSemiHonestParty1SimEnsemble, lindellWordSemiHonestParty1SimView,
     lindellWordSemiHonestParty1Sim, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hw
   obtain ⟨_, _, _, _, _, _, v', hv', henc⟩ := hw
   have hv : v = v' := (Prod.mk.inj ((encProd schnorrGroups.encDesc
-    encLindellParty1WordView).injective henc)).2
+    encLindellSemiHonestParty1WordView).injective henc)).2
   subst hv
   obtain ⟨⟨_, sig⟩, _, hv'⟩ := hv'
   cases sig with
@@ -978,18 +1173,19 @@ private theorem smallQ_realView_toOuterMeasure_ge (n : ℕ) (d_p : BalancedModul
     (hguard : 11 * 2 ^ n * 11 + 11 ^ 2 ≤ d_p.modulus) {cKey : List Bool}
     (hcKey : cKey ∈ (ProbComp.eval (Paillier.encrypt n (encNat d_p.modulus) 1)).support) :
     ProbComp.eval (schnorrGroups.sampleNonzeroExp n schnorr23) 1 ≤
-      ((ProbComp.eval (lindellWordParty1RealView schnorrGroups smallQSchedule n schnorr23
+      ((ProbComp.eval (lindellWordSemiHonestParty1RealView schnorrGroups smallQSchedule n schnorr23
         (encNat d_p.modulus) (encProd encNat encNat (d_p.modulus, d_p.totient)) cKey)).bind
-        fun v => PMF.pure (encProd schnorrGroups.encDesc encLindellParty1WordView
+        fun v => PMF.pure (encProd schnorrGroups.encDesc encLindellSemiHonestParty1WordView
           (schnorr23, v))).toOuterMeasure
-        {w | ∃ d v, w = encProd schnorrGroups.encDesc encLindellParty1WordView (d, v) ∧
+        {w | ∃ d v, w = encProd schnorrGroups.encDesc encLindellSemiHonestParty1WordView (d, v) ∧
           v.sigR = 1 ∧ v.sigS = none} := by
   let E : Set (List Bool) := {w | ∃ d v,
-    w = encProd schnorrGroups.encDesc encLindellParty1WordView (d, v) ∧
+    w = encProd schnorrGroups.encDesc encLindellSemiHonestParty1WordView (d, v) ∧
     v.sigR = 1 ∧ v.sigS = none}
   have hinner : ∀ k₂ ∈ (ProbComp.eval (schnorrGroups.sampleNonzeroExp n schnorr23)).support,
       ((ProbComp.eval (lindellWordParty2Msg n (encNat d_p.modulus) 11 (11 * 2 ^ n) cKey 1 k₂ 1
-        10)).bind fun c₃ => PMF.pure (encProd schnorrGroups.encDesc encLindellParty1WordView
+        10)).bind fun c₃ => PMF.pure (encProd schnorrGroups.encDesc
+          encLindellSemiHonestParty1WordView
           (schnorr23,
             ⟨encNat d_p.modulus, encProd encNat encNat (d_p.modulus, d_p.totient), cKey,
               schnorrGroups.smul (schnorr23, 1, schnorrGroups.encode schnorr23
@@ -1022,8 +1218,8 @@ private theorem smallQ_realView_toOuterMeasure_ge (n : ℕ) (d_p : BalancedModul
     rw [hs0] at hfin
     simp only [ne_eq, not_true_eq_false, and_false, ↓reduceIte] at hfin
     exact ⟨_, _, rfl, rfl, hfin⟩
-  simp only [lindellWordParty1RealView, smallQSchedule, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.bind_bind, PMF.pure_bind]
+  simp only [lindellWordSemiHonestParty1RealView, smallQSchedule, ProbComp.eval_bind,
+    ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
   rw [PMF.toOuterMeasure_bind_apply]
   refine le_trans ?_ (le_tsum (f := fun x₂ => ProbComp.eval
     (schnorrGroups.sampleNonzeroExp n schnorr23) x₂ * _) (1 : ℕ))
@@ -1066,8 +1262,8 @@ theorem boundary_word_small_q_not_stat_indistinguishable :
       smallQSchedule.blindingBound n schnorr23) ∧
     smallQSchedule.rxZeroCard schnorr23 = 0 ∧
     ¬ StatisticallyIndistinguishable
-      (lindellWordParty1RealEnsemble schnorrGroups setup gen smallQSchedule)
-      (lindellWordParty1SimEnsemble schnorrGroups setup gen smallQSchedule) := by
+      (lindellWordSemiHonestParty1RealEnsemble schnorrGroups setup gen smallQSchedule)
+      (lindellWordSemiHonestParty1SimEnsemble schnorrGroups setup gen smallQSchedule) := by
   intro setup gen
   refine ⟨?_, ?_, ?_⟩
   · refine negligible_of_le (by negligible : Negligible fun n => (1 : ℝ≥0) / 2 ^ n) fun n => ?_
@@ -1080,19 +1276,22 @@ theorem boundary_word_small_q_not_stat_indistinguishable :
     decide
   · rintro ⟨ε, hε, hclose⟩
     let E : Set (List Bool) := {w | ∃ d v,
-      w = encProd schnorrGroups.encDesc encLindellParty1WordView (d, v) ∧
+      w = encProd schnorrGroups.encDesc encLindellSemiHonestParty1WordView (d, v) ∧
       v.sigR = 1 ∧ v.sigS = none}
     have hle : ∀ n, (1 / 10 : ℝ≥0) ≤ ε n + 1 / 2 ^ n := fun n => by
       have hreal : ProbComp.eval (schnorrGroups.sampleNonzeroExp n schnorr23) 1 ≤
-          (lindellWordParty1RealEnsemble schnorrGroups setup gen smallQSchedule n).toOuterMeasure
-            E := by
-        have hstep : lindellWordParty1RealEnsemble schnorrGroups setup gen smallQSchedule n =
+          (lindellWordSemiHonestParty1RealEnsemble schnorrGroups setup gen smallQSchedule
+            n).toOuterMeasure E := by
+        have hstep :
+            lindellWordSemiHonestParty1RealEnsemble schnorrGroups setup gen smallQSchedule n =
             (ProbComp.eval (Paillier.encrypt n (encNat (balancedPick (n + 5)).modulus) 1)).bind
-              fun cKey => (ProbComp.eval (lindellWordParty1RealView schnorrGroups smallQSchedule n
-                schnorr23 (encNat (balancedPick (n + 5)).modulus)
-                (encProd encNat encNat ((balancedPick (n + 5)).modulus,
-                  (balancedPick (n + 5)).totient)) cKey)).bind fun v =>
-                PMF.pure (encProd schnorrGroups.encDesc encLindellParty1WordView (schnorr23, v)) :=
+              fun cKey => (ProbComp.eval
+                (lindellWordSemiHonestParty1RealView schnorrGroups smallQSchedule n schnorr23
+                  (encNat (balancedPick (n + 5)).modulus)
+                  (encProd encNat encNat ((balancedPick (n + 5)).modulus,
+                    (balancedPick (n + 5)).totient)) cKey)).bind fun v =>
+                PMF.pure (encProd schnorrGroups.encDesc encLindellSemiHonestParty1WordView
+                  (schnorr23, v)) :=
           (PMF.pure_bind _ _).trans (by simp only [gen, Paillier.keyGen, pmf_norm]; rfl)
         rw [hstep, PMF.toOuterMeasure_bind_apply]
         calc ProbComp.eval (schnorrGroups.sampleNonzeroExp n schnorr23) 1
@@ -1137,38 +1336,41 @@ private theorem eval_ecdsaWordIdeal_zero_rx (F : PrimeOrderGroupFamily)
 /-- **Negative boundary (zero-`r` fiber necessity)**: for any `PrimeOrderGroupFamily`, setup
 `setup : ℕ → PMF F.Desc`, and schedule whose `rx` projection vanishes identically on
 `(setup n).support` (`rxZeroCard d = q - 1`), `realView` always emits a nonzero nonce point while
-`lindellWordParty1SimView` always emits `F.encode d 0`, so the ensembles are at statistical
-distance `1` and cannot be `StatisticallyIndistinguishable`. -/
+`lindellWordSemiHonestParty1SimView` always emits `F.encode d 0`, so the ensembles are at
+statistical distance `1` and cannot be `StatisticallyIndistinguishable`. -/
 theorem boundary_word_zero_rx_not_stat_indistinguishable (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (gen : ℕ → ProbComp BalancedModulus.Desc)
     (cfg : LindellWordSchedule F)
     (hrx0 : ∀ n, ∀ d ∈ (setup n).support, ∀ P, cfg.rx d P = 0) :
     ¬ StatisticallyIndistinguishable
-      (lindellWordParty1RealEnsemble F setup gen cfg)
-      (lindellWordParty1SimEnsemble F setup gen cfg) := by
+      (lindellWordSemiHonestParty1RealEnsemble F setup gen cfg)
+      (lindellWordSemiHonestParty1SimEnsemble F setup gen cfg) := by
   rintro ⟨ε, hε, hclose⟩
   have hle : ∀ n, (1 : ℝ≥0) ≤ ε n := fun n => by
     let E : Set (List Bool) := {w | ∃ d v,
-      w = encProd F.encDesc encLindellParty1WordView (d, v) ∧ v.noncePoint = F.encode d 0}
-    have hsim1 : (lindellWordParty1SimEnsemble F setup gen cfg n).toOuterMeasure E = 1 :=
+      w = encProd F.encDesc encLindellSemiHonestParty1WordView (d, v) ∧ v.noncePoint = F.encode d 0}
+    have hsim1 : (lindellWordSemiHonestParty1SimEnsemble F setup gen cfg n).toOuterMeasure E = 1 :=
       toOuterMeasure_eq_one_of_support _ E fun w hw => by
-        simp only [lindellWordParty1SimEnsemble, ProbComp.eval_bind, ProbComp.eval_pure,
+        simp only [lindellWordSemiHonestParty1SimEnsemble, ProbComp.eval_bind, ProbComp.eval_pure,
           PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hw
         obtain ⟨d, hd, _, _, _, _, v', hv', rfl⟩ := hw
-        rw [lindellWordParty1SimView, ProbComp.eval_bind,
+        rw [lindellWordSemiHonestParty1SimView, ProbComp.eval_bind,
           eval_ecdsaWordIdeal_zero_rx F cfg n d (hrx0 n d hd), PMF.bind_map] at hv'
         simp only [Function.comp_def, lindellWordSemiHonestParty1Sim, ProbComp.eval_pure,
           PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hv'
         obtain ⟨_, _, rfl⟩ := hv'
         exact ⟨d, _, rfl, by dsimp only; rw [F.smul_encode, Nat.cast_zero, zero_smul]⟩
-    have hreal0 : (lindellWordParty1RealEnsemble F setup gen cfg n).toOuterMeasure E = 0 := by
+    have hreal0 :
+        (lindellWordSemiHonestParty1RealEnsemble F setup gen cfg n).toOuterMeasure E = 0 := by
       rw [PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
       intro w hw hE
       rcases hE with ⟨d, v, rfl, hzero⟩
-      simp only [lindellWordParty1RealEnsemble, lindellWordParty1RealView, ProbComp.eval_bind,
-        ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hw
+      simp only [lindellWordSemiHonestParty1RealEnsemble, lindellWordSemiHonestParty1RealView,
+        ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+        PMF.mem_support_pure_iff] at hw
       obtain ⟨d', _, _, _, _, _, v', hv', henc⟩ := hw
-      obtain ⟨hd, hv⟩ := Prod.mk.inj ((encProd F.encDesc encLindellParty1WordView).injective henc)
+      obtain ⟨hd, hv⟩ := Prod.mk.inj
+        ((encProd F.encDesc encLindellSemiHonestParty1WordView).injective henc)
       subst hd; subst hv
       obtain ⟨_, _, k₂, hk₂, _, _, rfl⟩ := hv'
       simp only [F.smul_encode, ZMod.natCast_mod, Nat.cast_mul] at hzero
@@ -1182,9 +1384,9 @@ theorem boundary_word_zero_rx_not_stat_indistinguishable (F : PrimeOrderGroupFam
     exact_mod_cast h1
   exact not_negligible_const one_ne_zero (negligible_of_le hε hle)
 
-/-- Broken key-leaking real ensemble: extends `lindellWordParty1RealView` with public group
-description `d` and the cleartext joint secret key `x₁ * x₂ % q` alongside the public key `v.pk`.
--/
+/-- Broken key-leaking real ensemble: extends `lindellWordSemiHonestParty1RealView` with public
+group description `d` and the cleartext joint secret key `x₁ * x₂ % q` alongside the public key
+`v.pk`. -/
 private noncomputable def leakyKeyRealEnsemble (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (gen : ℕ → ProbComp BalancedModulus.Desc)
     (cfg : LindellWordSchedule F) (n : ℕ) : PMF (List Bool) :=
@@ -1201,18 +1403,19 @@ private noncomputable def leakyKeyRealEnsemble (F : PrimeOrderGroupFamily)
       let nonceWord := F.smul (d, cfg.corruptNonceShare n d % q * k₂ % q, gWord)
       let r := cfg.rxWord d nonceWord % q
       let c₃ ← lindellWordParty2Msg n pk q (cfg.blindingBound n d) cKey x₂ k₂ r (cfg.msg n d % q)
-      let v : LindellParty1WordView :=
+      let v : LindellSemiHonestParty1WordView :=
         ⟨pk, sk, cKey, pkWord, F.smul (d, x₂, gWord), nonceWord, F.smul (d, k₂, gWord), r,
           c₃.bind (lindellWordParty1Finish sk q (cfg.corruptNonceShare n d % q)), c₃⟩
-      return encProd F.encDesc (encProd encBits (encProd encLindellParty1WordView encNat))
+      return encProd F.encDesc (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))
         (d, pkWord, v, x)
 
 /-- Factored ideal ensemble paired with any secret-free simulator `Sim` outputting an extended
-view `(v, guess)` from `LindellParty1SimInput F` (built from `ecdsaWordIdeal`). -/
+view `(v, guess)` from `LindellSemiHonestParty1SimInput F` (built from `ecdsaWordIdeal`). -/
 private noncomputable def leakyKeyIdealEnsemble (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (gen : ℕ → ProbComp BalancedModulus.Desc)
     (cfg : LindellWordSchedule F)
-    (Sim : LindellParty1SimInput F → ProbComp (LindellParty1WordView × ℕ)) (n : ℕ) :
+    (Sim : LindellSemiHonestParty1SimInput F → ProbComp (LindellSemiHonestParty1WordView × ℕ))
+    (n : ℕ) :
     PMF (List Bool) :=
   (setup n).bind fun d =>
     ProbComp.eval do
@@ -1220,15 +1423,15 @@ private noncomputable def leakyKeyIdealEnsemble (F : PrimeOrderGroupFamily)
       let cKey ← Paillier.encrypt n pk (cfg.corruptKeyShare n d % F.order d)
       let (pkWord, sig) ← ecdsaWordIdeal F cfg n d
       let out ← Sim ⟨n, d, pk, sk, cKey, pkWord, sig⟩
-      return encProd F.encDesc (encProd encBits (encProd encLindellParty1WordView encNat))
+      return encProd F.encDesc (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))
         (d, pkWord, out)
 
 /-- Discrete-logarithm adversary built from any secret-free simulator `Sim` for
 `leakyKeyIdealEnsemble` when `sig = none`. -/
 private noncomputable def leakySimToDLAdv (F : PrimeOrderGroupFamily)
     (gen : ℕ → ProbComp BalancedModulus.Desc) (cfg : LindellWordSchedule F)
-    (Sim : LindellParty1SimInput F → ProbComp (LindellParty1WordView × ℕ)) (n : ℕ)
-    (input : F.Desc × List Bool) : ProbComp (List Bool) := do
+    (Sim : LindellSemiHonestParty1SimInput F → ProbComp (LindellSemiHonestParty1WordView × ℕ))
+    (n : ℕ) (input : F.Desc × List Bool) : ProbComp (List Bool) := do
   let (pk, sk) ← Paillier.keyGen gen n
   let cKey ← Paillier.encrypt n pk (cfg.corruptKeyShare n input.1 % F.order input.1)
   let out ← Sim ⟨n, input.1, pk, sk, cKey, input.2, none⟩
@@ -1239,9 +1442,9 @@ equals the winning probability of `leakySimToDLAdv` on `F.sampleNonzeroExp n d`.
 private theorem leakyKeyIdealAt_validKey_eq (F : PrimeOrderGroupFamily)
     (gen : ℕ → ProbComp BalancedModulus.Desc) (cfg : LindellWordSchedule F) (n : ℕ) (d : F.Desc)
     (hrx0 : ∀ P, cfg.rx d P = 0)
-    (Sim : LindellParty1SimInput F → ProbComp (LindellParty1WordView × ℕ)) :
+    (Sim : LindellSemiHonestParty1SimInput F → ProbComp (LindellSemiHonestParty1WordView × ℕ)) :
     let E : Set (List Bool) := {w | ∃ d' pkWord v x,
-      w = encProd F.encDesc (encProd encBits (encProd encLindellParty1WordView encNat))
+      w = encProd F.encDesc (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))
         (d', pkWord, v, x) ∧
       F.smul (d', x, F.encode d' (F.generator d')) = pkWord}
     (ProbComp.eval do
@@ -1249,21 +1452,22 @@ private theorem leakyKeyIdealAt_validKey_eq (F : PrimeOrderGroupFamily)
         let cKey ← Paillier.encrypt n pk (cfg.corruptKeyShare n d % F.order d)
         let (pkWord, sig) ← ecdsaWordIdeal F cfg n d
         let out ← Sim ⟨n, d, pk, sk, cKey, pkWord, sig⟩
-        return encProd F.encDesc (encProd encBits (encProd encLindellParty1WordView encNat))
+        return encProd F.encDesc
+          (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))
           (d, pkWord, out)).toOuterMeasure E =
       (((ProbComp.eval (F.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))).bind
         fun α => (ProbComp.eval (leakySimToDLAdv F gen cfg Sim n
           (d, F.encode d (α • F.generator d)))).map fun guess =>
           decide ((ofBits guess : ZMod (F.order d)) = α)) true := by
   intro E
-  have hmem : ∀ (α : ZMod (F.order d)) (out : LindellParty1WordView × ℕ),
-      (encProd F.encDesc (encProd encBits (encProd encLindellParty1WordView encNat))
+  have hmem : ∀ (α : ZMod (F.order d)) (out : LindellSemiHonestParty1WordView × ℕ),
+      (encProd F.encDesc (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))
         (d, F.encode d (α • F.generator d), out) ∈ E) ↔
         (ofBits (encNat out.2) : ZMod (F.order d)) = α := fun α out => by
     constructor
     · rintro ⟨d', pkW, v, x, henc, hsmul⟩
       have hpair := (encProd F.encDesc
-        (encProd encBits (encProd encLindellParty1WordView encNat))).injective henc
+        (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))).injective henc
       obtain ⟨hd', hrest⟩ := Prod.mk.inj hpair
       subst hd'
       obtain ⟨hpk, hout⟩ := Prod.mk.inj hrest
@@ -1276,7 +1480,8 @@ private theorem leakyKeyIdealAt_validKey_eq (F : PrimeOrderGroupFamily)
       exact ⟨d, F.encode d (α • F.generator d), out.1, out.2, rfl, by rw [F.smul_encode, heq]⟩
   simp only [leakySimToDLAdv, ProbComp.eval_bind, ProbComp.eval_pure,
     eval_ecdsaWordIdeal_zero_rx F cfg n d hrx0, PMF.bind_map, Function.comp_def, F.smul_encode]
-  let encOut := encProd F.encDesc (encProd encBits (encProd encLindellParty1WordView encNat))
+  let encOut :=
+    encProd F.encDesc (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))
   have hswap :
       ((ProbComp.eval (Paillier.keyGen gen n)).bind fun a =>
         (ProbComp.eval (Paillier.encrypt n a.1 (cfg.corruptKeyShare n d % F.order d))).bind
@@ -1318,9 +1523,9 @@ private theorem leakyKeyIdealEnsemble_validKey_le (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (gen : ℕ → ProbComp BalancedModulus.Desc)
     (cfg : LindellWordSchedule F) (n : ℕ)
     (hrx0 : ∀ d ∈ (setup n).support, ∀ P, cfg.rx d P = 0)
-    (Sim : LindellParty1SimInput F → ProbComp (LindellParty1WordView × ℕ)) :
+    (Sim : LindellSemiHonestParty1SimInput F → ProbComp (LindellSemiHonestParty1WordView × ℕ)) :
     let E : Set (List Bool) := {w | ∃ d pkWord v x,
-      w = encProd F.encDesc (encProd encBits (encProd encLindellParty1WordView encNat))
+      w = encProd F.encDesc (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))
         (d, pkWord, v, x) ∧
       F.smul (d, x, F.encode d (F.generator d)) = pkWord}
     (leakyKeyIdealEnsemble F setup gen cfg Sim n).toOuterMeasure E ≤
@@ -1368,15 +1573,16 @@ private theorem leakyKeyIdealEnsemble_validKey_le (F : PrimeOrderGroupFamily)
 group setup `setup : ℕ → PMF F.Desc` satisfying `F.DiscreteLog setup`, specializing to vanishing
 `rx` (`hrx0`, so `ecdsaWordIdeal` always returns `sig = none` and the DL reduction can invoke `Sim`
 without signing queries), no uniform strict PPT secret-free simulator `Sim` receiving
-`LindellParty1SimInput F` can statistically simulate `leakyKeyRealEnsemble` (which leaks the joint
-secret key `x₁ * x₂ % q` in cleartext). -/
+`LindellSemiHonestParty1SimInput F` can statistically simulate `leakyKeyRealEnsemble` (which leaks
+the joint secret key `x₁ * x₂ % q` in cleartext). -/
 theorem boundary_word_key_leakage_breaks_sim_of_discreteLog (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (gen : ℕ → ProbComp BalancedModulus.Desc)
     (hgen : IsPPTOn encUnary BalancedModulus.encDesc gen) (cfg : LindellWordSchedule F)
     (hrx0 : ∀ n, ∀ d ∈ (setup n).support, ∀ P, cfg.rx d P = 0)
     (hDL : F.DiscreteLog setup)
-    (Sim : LindellParty1SimInput F → ProbComp (LindellParty1WordView × ℕ))
-    (hSim : IsPPTOn (encLindellParty1SimInput F) (encProd encLindellParty1WordView encNat) Sim) :
+    (Sim : LindellSemiHonestParty1SimInput F → ProbComp (LindellSemiHonestParty1WordView × ℕ))
+    (hSim : IsPPTOn (encLindellSemiHonestParty1SimInput F)
+      (encProd encLindellSemiHonestParty1WordView encNat) Sim) :
     ¬ StatisticallyIndistinguishable
       (leakyKeyRealEnsemble F setup gen cfg)
       (leakyKeyIdealEnsemble F setup gen cfg Sim) := by
@@ -1395,7 +1601,7 @@ theorem boundary_word_key_leakage_breaks_sim_of_discreteLog (F : PrimeOrderGroup
         ε n + 1 / 2 ^ n := fun n => by
     let p := Game.succProbability (F.discreteLogGame setup (leakySimToDLAdv F gen cfg Sim) n)
     let E : Set (List Bool) := {w | ∃ d pkWord v x,
-      w = encProd F.encDesc (encProd encBits (encProd encLindellParty1WordView encNat))
+      w = encProd F.encDesc (encProd encBits (encProd encLindellSemiHonestParty1WordView encNat))
         (d, pkWord, v, x) ∧
       F.smul (d, x, F.encode d (F.generator d)) = pkWord}
     have hreal1 : (leakyKeyRealEnsemble F setup gen cfg n).toOuterMeasure E = 1 :=

@@ -68,9 +68,10 @@ In [BonehShoup2023], Attack Game 22.8 answers each message query `mⱼ` with all
 (avoiding `[Fintype Party]`) while enforcing the same message-level freshness
 `m ∉ queriedMessages log` together with `¬ S.access.authorized corrupt`: any partial-signing query
 on `m` marks `m` queried, matching the single-signer BLS simulation `map_realView_eq_map_simView`
-(Theorem 22.14(b), p. 981). The strictly stronger per-party gap-security game (Remark 22.17, p. 990,
-generalizing Attack Game 22.9 / Definition 22.25, pp. 988–989; Remark 22.16, p. 987) is not
-formalized here and does not reduce to plain single-signer BLS via `map_realView_eq_map_simView`.
+(Theorem 22.14(b), stated on p. 981 and proved via Lemma 22.15 on p. 982). The strictly stronger
+per-party gap-security game (Remark 22.17, p. 990, generalizing Attack Game 22.9 / Definition
+22.25, pp. 988-989; Remark 22.16, p. 987) is not formalized here and does not reduce to plain
+single-signer BLS via `map_realView_eq_map_simView`.
 
 This file does not prove Theorem 22.17: the random-oracle model for `H` and the reduction to
 single-signer BLS (and co-CDH) are not formalized. `AccessSignatureScheme.Secure` is a parametric
@@ -128,9 +129,9 @@ shares with `w` and forges with probability `1` (`succProbability_combineForger`
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Construction 22.2, Construction 22.3 (pp. 984–985), Attack
-  Game 22.8 and Definition 22.24 (p. 986), Theorem 22.17 (pp. 986–987), Remark 22.16 (p. 987), and
-  Remark 22.17 (p. 990).
+  Version 0.6][BonehShoup2023], Construction 22.2, Theorem 22.14 and Lemma 22.15 (pp. 981-982),
+  Construction 22.3 (pp. 984-985), Attack Game 22.8 and Definition 22.24 (p. 986),
+  Theorem 22.17 (pp. 986-987), Remark 22.16 (p. 987), and Remark 22.17 (p. 990).
 -/
 
 public section
@@ -316,9 +317,10 @@ private theorem linearShare_eq_of_mulVec_eq_zero (P : MonotoneSpanProgram F Part
     (k' : LinearKey P) (h σ : G) (i : Party) : Fin (P.rowDim i) → G :=
   fun r => linearShare P k' 0 i r • h + Matrix.mulVec (P.matrix i) v r • σ
 
-/-- **Simulation identity** (the simulation step of [BonehShoup2023], Theorem 22.14(b) (p. 981) and
-Theorem 22.17 (pp. 986–987)): for `v 0 = 1`, every party's shares in the exponent of `secret` over
-`h` are the simulated values from the shifted key `k - secret • tail v` and `secret • h`. -/
+/-- **Simulation identity** (the simulation step of [BonehShoup2023], Theorem 22.14(b) (stated on
+p. 981; Lemma 22.15 and simulation proof on p. 982) and Theorem 22.17 (pp. 986-987)): for
+`v 0 = 1`, every party's shares in the exponent of `secret` over `h` are the simulated values from
+the shifted key `k - secret • tail v` and `secret • h`. -/
 theorem linearShareSmul_eq_simShareSmul (P : MonotoneSpanProgram F Party)
     {v : Fin (P.tailDim + 1) → F} (hv0 : v 0 = 1) (k : LinearKey P) (secret : F) (h : G)
     (i : Party) :
@@ -359,11 +361,12 @@ partial signatures. -/
   partials h := simShareSmul P v k' h (sign h)
 
 /-- **Exact simulation of an unauthorized coalition** (the information-theoretic step of
-[BonehShoup2023], Theorem 22.14(b) (p. 981) and Theorem 22.17 (pp. 986–987)): if `v 0 = 1` and
-`Mᵢ v = 0` for every `i ∈ s` (such a `v` exists exactly when `P` rejects `s`), then under every
-translation-invariant key source `Q` the real view of `s` has the law of the simulated view built
-from `secret • g` and `h ↦ secret • h` alone. (Note: `SourceClass.translationInvariant`
-on `LinearKey P` is empty when `F` is infinite and `P.tailDim ≥ 1`.) -/
+[BonehShoup2023], Theorem 22.14(b) (stated on p. 981; Lemma 22.15 and simulation proof on p. 982)
+and Theorem 22.17 (pp. 986-987)): if `v 0 = 1` and `Mᵢ v = 0` for every `i ∈ s` (such a `v` exists
+exactly when `P` rejects `s`), then under every translation-invariant key source `Q` the real view
+of `s` has the law of the simulated view built from `secret • g` and `h ↦ secret • h` alone.
+(Note: `SourceClass.translationInvariant` on `LinearKey P` is empty when `F` is infinite and
+`P.tailDim ≥ 1`.) -/
 theorem map_realView_eq_map_simView (P : MonotoneSpanProgram F Party) {s : Finset Party}
     {v : Fin (P.tailDim + 1) → F} (hv0 : v 0 = 1)
     (hv : ∀ i ∈ s, Matrix.mulVec (P.matrix i) v = 0) {Q : PMF (LinearKey P)}

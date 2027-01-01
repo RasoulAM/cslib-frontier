@@ -70,11 +70,14 @@ computational and interactive milestones tracked in `#18284`):
 ## Scope
 
 Fixed-instance algebraic and exact-`PMF` steps over concrete `(q, N, B_β)` with exact uniform
-sampling (`PMF.uniformOfFintype`). The privacy games model responder (`b`) privacy against an
-honest-`c_a` initiator (Alice). Remaining gaps toward full GG20 / CGGMP21 `MtA` security—initiator
-(`a`) privacy against Bob from Paillier IND-CPA / DCR, Paillier range and well-formedness ZK proofs
-(`Π^enc`, `Π^aff-g`, `Π^log*`), interactive UC composition, and word-level strict-PPT
-realizations—remain open and are tracked in `#18284`.
+sampling (`PMF.uniformOfFintype`). The pairwise responder-privacy games (`mtaPaillierRealGame`,
+`advantage_mtaPaillierPrivacy_le_exact`, `advantage_mtaPaillierPrivacy_le`) model responder (`b`)
+privacy per single initiator Paillier modulus `N` against an honest-`c_a` initiator (Alice), while
+committee multiplication `paillierMtAMatrix` and `paillierMtAMatrix_validOn` support independent
+per-initiator Paillier moduli `N : Party → ℕ`. Remaining gaps toward full GG20 / CGGMP21 `MtA`
+security (initiator (`a`) privacy against Bob from Paillier IND-CPA / DCR, Paillier range and
+well-formedness ZK proofs (`Π^enc`, `Π^aff-g`, `Π^log*`), interactive UC composition, and
+word-level strict-PPT realizations) remain open and are tracked in `#18284`.
 
 ## Main definitions
 
@@ -418,23 +421,27 @@ theorem mtaPaillier_correct {q N : ℕ} [NeZero q] [NeZero N] (hcop : N.Coprime 
     Nat.mod_eq_of_lt hnowrap]
   simp only [Nat.cast_add, Nat.cast_mul, ZMod.natCast_zmod_val, add_neg_cancel_right]
 
-/-- Pairwise Paillier `MtA` matrix constructed from per-party ciphertexts `c_a`, masks, and
-rerandomizers. -/
-@[expose] def paillierMtAMatrix {Party : Type*} (N q : ℕ) [NeZero N]
-    (c_a : Party → (ZMod (N ^ 2))ˣ) (b : Party → ZMod q)
-    (masks : Party → Party → ℕ) (rands : Party → Party → (ZMod N)ˣ) : MtAMatrix Party q where
-  pair i j := mtaPaillierShares N q (c_a i) (b j) (masks i j) (rands i j)
+/-- Pairwise Paillier `MtA` matrix with per-initiator moduli `N i`, ciphertexts `c_a i` encrypted
+under party `i`'s Paillier public key `N i`, integer masks, and per-pair rerandomizers. -/
+@[expose] def paillierMtAMatrix {Party : Type*} (N : Party → ℕ) [∀ i, NeZero (N i)] (q : ℕ)
+    (c_a : ∀ i, (ZMod (N i ^ 2))ˣ) (b : Party → ZMod q)
+    (masks : Party → Party → ℕ) (rands : ∀ i, Party → (ZMod (N i))ˣ) : MtAMatrix Party q where
+  pair i j := mtaPaillierShares (N i) q (c_a i) (b j) (masks i j) (rands i j)
 
-/-- A Paillier `MtA` matrix whose pairs satisfy the no-wraparound bound is `ValidOn S a b` and
-therefore plugs directly into `sum_committeeMulShare`. -/
-theorem paillierMtAMatrix_validOn {Party : Type*} {q N : ℕ} [NeZero q] [NeZero N]
-    (hcop : N.Coprime N.totient) (S : Finset Party) (a b : Party → ZMod q)
-    (c_a : Party → (ZMod (N ^ 2))ˣ) (masks : Party → Party → ℕ)
-    (rands : Party → Party → (ZMod N)ˣ)
-    (hc_a : ∀ i ∈ S, c_a i ∈ (ProbComp.eval (paillierEncrypt N ((a i).val : ZMod N))).support)
-    (hnowrap : ∀ i ∈ S, ∀ j ∈ S, i ≠ j → (a i).val * (b j).val + masks i j < N) :
+/-- A per-initiator-modulus Paillier `MtA` matrix whose pairs satisfy each initiator's coprimality,
+encryption-support, and no-wraparound bounds is `ValidOn S a b` and therefore plugs directly into
+`sum_committeeMulShare`. -/
+theorem paillierMtAMatrix_validOn {Party : Type*} {q : ℕ} {N : Party → ℕ} [NeZero q]
+    [∀ i, NeZero (N i)] (S : Finset Party) (a b : Party → ZMod q)
+    (c_a : ∀ i, (ZMod (N i ^ 2))ˣ) (masks : Party → Party → ℕ)
+    (rands : ∀ i, Party → (ZMod (N i))ˣ)
+    (hcop : ∀ i ∈ S, (N i).Coprime (N i).totient)
+    (hc_a : ∀ i ∈ S,
+      c_a i ∈ (ProbComp.eval (paillierEncrypt (N i) ((a i).val : ZMod (N i)))).support)
+    (hnowrap : ∀ i ∈ S, ∀ j ∈ S, i ≠ j → (a i).val * (b j).val + masks i j < N i) :
     (paillierMtAMatrix N q c_a b masks rands).ValidOn S a b := fun i hi j hj hne =>
-  mtaPaillier_correct hcop (hc_a i hi) (b j) (masks i j) (hnowrap i hi j hj hne) (rands i j)
+  mtaPaillier_correct (hcop i hi) (hc_a i hi) (b j) (masks i j) (hnowrap i hi j hj hne)
+    (rands i j)
 
 end PaillierMtA
 
@@ -681,5 +688,55 @@ private example :
   · rw [← NNReal.coe_lt_coe]
     push_cast
     linarith
+
+/-- Per-initiator-modulus positive and negative boundary check (`q = 11`, `N 0 = 59 * 61 = 3599`,
+`N 1 = 67 * 71 = 4757`): distinct per-party Paillier moduli satisfy `paillierMtAMatrix_validOn` and
+`sum_committeeMulShare` at `mask = 2500`, whereas `masks 0 1 = 3550` (`3599 ≤ 9 * 10 + 3550 = 3640
+< 4757`) wraps around only on the smaller initiator modulus `N 0`, breaking `ValidOn`. -/
+private example :
+    let N : Fin 2 → ℕ := ![3599, 4757]
+    letI : ∀ i : Fin 2, NeZero (N i) := fun i => by fin_cases i <;> exact ⟨by decide⟩
+    let a : Fin 2 → ZMod 11 := ![9, 4]
+    let b : Fin 2 → ZMod 11 := ![3, 10]
+    let c_a : ∀ i : Fin 2, (ZMod (N i ^ 2))ˣ := fun i =>
+      oneAddPowHom (N i) (.ofAdd ((a i).val : ZMod (N i))) * powSelfHom (N i) 1
+    let rands : ∀ i : Fin 2, Fin 2 → (ZMod (N i))ˣ := fun _ _ => 1
+    let mOk := paillierMtAMatrix N 11 c_a b (fun _ _ => 2500) rands
+    let mBad := paillierMtAMatrix N 11 c_a b (fun _ _ => 3550) rands
+    mOk.ValidOn Finset.univ a b ∧
+    (∑ i ∈ (Finset.univ : Finset (Fin 2)), committeeMulShare Finset.univ a b mOk i =
+      (∑ i ∈ (Finset.univ : Finset (Fin 2)), a i) *
+        (∑ j ∈ (Finset.univ : Finset (Fin 2)), b j)) ∧
+    ((a 0).val * (b 1).val + 3550 < N 1) ∧
+    ¬ mBad.ValidOn Finset.univ a b := by
+  intro N a b c_a rands mOk mBad
+  let : ∀ i : Fin 2, NeZero (N i) := fun i => by fin_cases i <;> exact ⟨by decide⟩
+  have hcop0 : (3599 : ℕ).Coprime (3599 : ℕ).totient := by
+    rw [show (3599 : ℕ) = 59 * 61 by decide]
+    exact Paillier.coprime_totient (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide)
+  have hcop1 : (4757 : ℕ).Coprime (4757 : ℕ).totient := by
+    rw [show (4757 : ℕ) = 67 * 71 by decide]
+    exact Paillier.coprime_totient (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide)
+  have hcop : ∀ i ∈ (Finset.univ : Finset (Fin 2)), (N i).Coprime (N i).totient := fun i _ => by
+    fin_cases i
+    · exact hcop0
+    · exact hcop1
+  have hc_a : ∀ i ∈ (Finset.univ : Finset (Fin 2)),
+      c_a i ∈ (ProbComp.eval (paillierEncrypt (N i) ((a i).val : ZMod (N i)))).support :=
+    fun i _ => mem_support_paillierEncrypt.2 ⟨1, rfl⟩
+  have hvalid : mOk.ValidOn Finset.univ a b :=
+    paillierMtAMatrix_validOn Finset.univ a b c_a (fun _ _ => 2500) rands hcop hc_a fun i _ j _ _ =>
+      by fin_cases i <;> fin_cases j <;> decide
+  refine ⟨hvalid, sum_committeeMulShare Finset.univ a b mOk hvalid, by decide, fun hbad => ?_⟩
+  have h01 := hbad 0 (Finset.mem_univ 0) 1 (Finset.mem_univ 1) (by decide)
+  simp only [mBad, paillierMtAMatrix, mtaPaillierShares_alpha, mtaPaillierShares_beta,
+    mtaPaillierDecrypt] at h01
+  rw [paillierDecrypt_mtaPaillierEval (hcop 0 (Finset.mem_univ 0)) (a 0).val (b 1).val 3550
+    (hc_a 0 (Finset.mem_univ 0)) (rands 0 1)] at h01
+  dsimp only [N, a, b] at h01
+  revert h01
+  decide
 
 end Cslib.Crypto.Protocols.Threshold.ThresholdECDSA
