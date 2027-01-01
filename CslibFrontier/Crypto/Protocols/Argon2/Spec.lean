@@ -29,8 +29,8 @@ XOR overwrite, and finalization `H'_T(B[0][q-1] ⊕ … ⊕ B[p-1][q-1])`.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.Argon2.Argon2Type`, `Argon2Params`, `Argon2Params.Valid`, `Argon2Input`:
-  RFC 9106 Section 3.1 variant tags, parameter records, validity bounds, and inputs.
+* `Cslib.Crypto.Protocols.Argon2.Argon2Type`, `Argon2Params`, `Argon2Params.Valid`, `Argon2Input`,
+  `Argon2Input.Valid`: RFC 9106 Section 3.1 variant tags, parameters, inputs and their bounds.
 * `Cslib.Crypto.Protocols.Argon2.Row16`, `Block`, `blockXor`, `fBlaMka`, `gb`, `blake2bRoundP`,
   `compressG`: RFC 9106 Sections 3.5–3.6 1024-byte blocks and compression function `G`.
 * `Cslib.Crypto.Protocols.Argon2.initialHash`, `initialBlock`: RFC 9106 Section 3.2 `H_0` and
@@ -38,12 +38,14 @@ XOR overwrite, and finalization `H'_T(B[0][q-1] ⊕ … ⊕ B[p-1][q-1])`.
 * `Cslib.Crypto.Protocols.Argon2.RefTarget`, `isDataIndependent`, `nextAddresses`,
   `dataIndependentRefTarget`, `dataDependentRefTarget`, `stepRefTarget`, `mapIndices`: RFC 9106
   Section 3.4 reference block indexing.
-* `Cslib.Crypto.Protocols.Argon2.argon2`, `argon2AccessTrace`, `argon2DataIndependentTrace`:
-  full Argon2 tag computation and memory-access reference trace.
+* `Cslib.Crypto.Protocols.Argon2.argon2?`: checks the parameters and all four byte lengths before
+  running the total tag computation `argon2`. The memory-access traces `argon2AccessTrace` and
+  `argon2DataIndependentTrace` describe the unchecked computation.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.Argon2.argon2_length`: the output tag always has length `params.tagLen`.
+* `Cslib.Crypto.Protocols.Argon2.argon2_length`, `length_of_argon2?_eq_some`: the computed tag and
+  every tag returned by the checked entry point have length `params.tagLen`.
 * `Cslib.Crypto.Protocols.Argon2.fillMemory_eq_trace`: the address-cached filling loop `fillMemory`
   computes the exact same final memory matrix as the traced specification loop `tracePassesLoop`.
 * `Cslib.Crypto.Protocols.Argon2.argon2i_access_data_independent`: the full memory-access trace of
@@ -215,6 +217,16 @@ structure Argon2Input where
   /-- Optional associated data `X`. -/
   associatedData : List Byte := []
   deriving DecidableEq, Repr, Inhabited
+
+/-- RFC 9106 Section 3.1 requires each byte length to fit in the 32-bit field used by
+`initialHash`. A 16-byte salt is recommended for password hashing. -/
+@[expose] def Argon2Input.Valid (input : Argon2Input) : Prop :=
+  input.password.length < 2 ^ 32 ∧ input.salt.length < 2 ^ 32 ∧
+  input.secret.length < 2 ^ 32 ∧ input.associatedData.length < 2 ^ 32
+
+instance (input : Argon2Input) : Decidable input.Valid := by
+  unfold Argon2Input.Valid
+  infer_instance
 
 /-! ### 1024-byte blocks and compression function `G` (RFC 9106 Sections 3.5–3.6) -/
 
@@ -959,8 +971,8 @@ Figure 7). -/
 @[expose] def finalBlock (params : Argon2Params) (mem : Memory) : Block :=
   finalBlockLoop mem (params.laneLength - 1) params.lanes 0 Block.zero
 
-/-- Complete RFC 9106 Argon2 function (`Argon2d`, `Argon2i`, `Argon2id`) returning the `tagLen`-byte
-tag `H'^T(C)` (RFC 9106 Section 3.2, Steps 1–8). -/
+/-- Total Argon2 computation (RFC 9106 Section 3.2, Steps 1–8) returning the `tagLen`-byte
+tag `H'^T(C)`. Use `argon2?` to enforce the input domain from Section 3.1. -/
 @[expose] def argon2 (params : Argon2Params) (input : Argon2Input) : List Byte :=
   let mem := fillMemory params input
   let c := finalBlock params mem
@@ -971,6 +983,28 @@ tag `H'^T(C)` (RFC 9106 Section 3.2, Steps 1–8). -/
 theorem argon2_length (params : Argon2Params) (input : Argon2Input) :
     (argon2 params input).length = params.tagLen :=
   hPrime_length params.tagLen _
+
+/-- Checked Argon2d, Argon2i and Argon2id entry point. Reject parameters or byte lengths outside
+RFC 9106 Section 3.1 before initial hashing and memory filling. -/
+@[expose] def argon2? (params : Argon2Params) (input : Argon2Input) : Option (List Byte) :=
+  if params.Valid ∧ input.Valid then some (argon2 params input) else none
+
+/-- The checked entry point returns exactly the tag computed on the RFC 9106 domain. -/
+theorem argon2?_eq_some_iff (params : Argon2Params) (input : Argon2Input) (tag : List Byte) :
+    argon2? params input = some tag ↔
+      params.Valid ∧ input.Valid ∧ argon2 params input = tag := by
+  simp [argon2?, and_assoc]
+
+/-- Rejection occurs exactly when a parameter or an input length is invalid. -/
+theorem argon2?_eq_none_iff (params : Argon2Params) (input : Argon2Input) :
+    argon2? params input = none ↔ ¬ (params.Valid ∧ input.Valid) := by
+  simp [argon2?]
+
+/-- Any tag returned by `argon2?` has the requested length. -/
+theorem length_of_argon2?_eq_some {params : Argon2Params} {input : Argon2Input} {tag : List Byte}
+    (h : argon2? params input = some tag) : tag.length = params.tagLen := by
+  obtain ⟨_, _, rfl⟩ := (argon2?_eq_some_iff ..).mp h
+  exact argon2_length ..
 
 /-! ### Memory-access traces and data-independence / hybrid theorems -/
 

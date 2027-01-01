@@ -24,9 +24,9 @@ kernel via `decide +kernel` (pure kernel reduction, zero extra axioms):
    digest and exact 32-byte final tag `c814d9d1…672b6ce8`.
 4. **RFC 9106 Section 5.3 (`Argon2id`, `m=32, t=3, p=4, T=32`)**: exact 64-byte `H_0` pre-hashing
    digest and exact 32-byte final tag `0d640df5…6b01e659`.
-5. **Non-vacuity and external `module` interface witnesses**: concrete `Argon2Params.Valid`
-   checks, `Argon2i` access-trace equality across distinct secret inputs, and external `module`
-   edge-membership checks on `argon2iMemoryDAG` without `import all`.
+5. **Non-vacuity and external `module` interface witnesses**: checked `argon2?` tags, parameter
+   and input bounds, `Argon2i` access-trace equality across distinct secret inputs, and external
+   `module` edge-membership checks on `argon2iMemoryDAG` without `import all`.
 -/
 
 set_option linter.privateModule false
@@ -88,6 +88,25 @@ private example :
     paramsArgon2id.segmentLength = 2 := by
   decide
 
+/-- Section 3.1 allows short salts and empty optional inputs. A zero pass count fails. -/
+private example :
+    (argon2? paramsArgon2id { password := [1], salt := [2] }).isSome ∧
+    argon2? { paramsArgon2id with passes := 0 } rfcInput = none := by
+  decide
+
+/-- Check the inclusive maximum and the first rejected byte for each field symbolically. -/
+private example (xs : List Byte) (h : xs.length = 2 ^ 32 - 1) :
+    let input : Argon2Input := ⟨xs, xs, xs, xs⟩
+    argon2? paramsArgon2id input = some (argon2 paramsArgon2id input) ∧
+    argon2? paramsArgon2id { input with password := 0 :: xs } = none ∧
+    argon2? paramsArgon2id { input with salt := 0 :: xs } = none ∧
+    argon2? paramsArgon2id { input with secret := 0 :: xs } = none ∧
+    argon2? paramsArgon2id { input with associatedData := 0 :: xs } = none := by
+  have hp : paramsArgon2id.Valid := by decide
+  simp only [argon2?_eq_some_iff, argon2?_eq_none_iff, hp, Argon2Input.Valid,
+    List.length_cons, h, eq_self]
+  decide
+
 /-! ### 3. RFC 9106 Section 5.1: `Argon2d` Test Vector -/
 
 private def h0Argon2d : List Byte :=
@@ -111,7 +130,7 @@ theorem rfc9106_argon2d_h0 : initialHash paramsArgon2d rfcInput = h0Argon2d := b
   decide +kernel
 
 /-- RFC 9106 Section 5.1 full 32-byte tag for `Argon2d` (`m=32, t=3, p=4`). -/
-theorem rfc9106_argon2d_tag : argon2 paramsArgon2d rfcInput = tagArgon2d := by
+theorem rfc9106_argon2d_tag : argon2? paramsArgon2d rfcInput = some tagArgon2d := by
   decide +kernel
 
 /-! ### 4. RFC 9106 Section 5.2: `Argon2i` Test Vector -/
@@ -137,7 +156,7 @@ theorem rfc9106_argon2i_h0 : initialHash paramsArgon2i rfcInput = h0Argon2i := b
   decide +kernel
 
 /-- RFC 9106 Section 5.2 full 32-byte tag for `Argon2i` (`m=32, t=3, p=4`). -/
-theorem rfc9106_argon2i_tag : argon2 paramsArgon2i rfcInput = tagArgon2i := by
+theorem rfc9106_argon2i_tag : argon2? paramsArgon2i rfcInput = some tagArgon2i := by
   decide +kernel
 
 /-! ### 5. RFC 9106 Section 5.3: `Argon2id` Test Vector -/
@@ -163,7 +182,7 @@ theorem rfc9106_argon2id_h0 : initialHash paramsArgon2id rfcInput = h0Argon2id :
   decide +kernel
 
 /-- RFC 9106 Section 5.3 full 32-byte tag for `Argon2id` (`m=32, t=3, p=4`). -/
-theorem rfc9106_argon2id_tag : argon2 paramsArgon2id rfcInput = tagArgon2id := by
+theorem rfc9106_argon2id_tag : argon2? paramsArgon2id rfcInput = some tagArgon2id := by
   decide +kernel
 
 /-! ### 6. Concrete Non-Vacuity & External `module` Edge-Interface Checks -/
