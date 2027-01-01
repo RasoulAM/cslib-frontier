@@ -10,6 +10,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Data.Code.BCHPrimitiveDimension
 import CslibFrontier.Foundations.Data.Code.CyclicDefiningSet
+import CslibFrontier.Foundations.Data.Code.CyclicGolay
 import CslibFrontier.Foundations.Data.Code.CyclicHamming
 import CslibFrontier.Foundations.Data.Code.CyclicMDSLength
 import CslibFrontier.Foundations.Data.Code.CyclicPrimePowerLength
@@ -247,6 +248,33 @@ register_result "roth-cyclic-mds-length-q-add-one" where
     satisfy 2b + s ≡ 1 modulo q + 1, which makes the run symmetric under negation. MDS means \
     that every nonzero codeword has weight at least n − k + 1. Parts 1 and 2 on the \
     splitting field and the minimal polynomials are checked in CslibFrontierTests."
+
+register_result "roth-cyclic-golay-codes" where
+  title := "The binary and ternary Golay codes as cyclic codes"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Examples 8.12 and 8.13",
+      locator := "Ch. 8, §8.5, pp. 255–256" }
+  ]
+  theorems := [
+    Cslib.Code.finrank_and_minDist_binaryGolay_cyclic,
+    Cslib.Code.finrank_and_minDist_ternaryGolay_cyclic]
+  review := .agentReviewed
+  reviewNote := "Six-point source check on 2026-12-31 by a separate Claude Fable 5.2 agent \
+    session, not the author (0 human reviews). Read Roth (2006), chapter 8 (DOI \
+    10.1017/CBO9780511808968.009; PDF SHA-256 \
+    c197499ce97905539ee1709989c560432940142d2767b6bf0c2e5f80d9cba751), printed pp. 253–256, \
+    at commit 91384e9b9117. Compared both statements with Examples 8.12 and 8.13 and checked \
+    the parameters by enumerating all codewords. Corrected the section number. Six-point \
+    record: https://github.com/cslib-community/cslib-frontier/pull/25508#issuecomment-8275737791"
+  scope := "The binary code of length 23 has the root α of order 23, and the ternary code of \
+    length 11 has the root α of order 11, in any extension field. They have the parameters \
+    [23, 12, 7] and [11, 6, 5] and attain the sphere-packing bound with radius 3 and 2. Since \
+    α⁻¹ has the same order, the statements also cover the code with the root α⁻¹. The book \
+    states the distances without a proof and compares them with the BCH bounds 5 and 4. The \
+    proof here compares a codeword with its cyclic shifts. That restricts its weight modulo \
+    4 or 3. The theorems do not identify these codes with the other constructions of the Golay \
+    codes in the library."
 
 register_result "roth-cyclic-hamming-converse" where
   title := "Which cyclic codes with the length and dimension of a Hamming code correct one error"

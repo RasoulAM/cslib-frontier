@@ -35,6 +35,7 @@ fast integer multiplication.
 * `Cslib.dft_coeff_eq_eval`: the DFT of a coefficient vector evaluates the polynomial.
 * `Cslib.dft_cyclicConv`: the convolution theorem ([CLRS2009], Theorem 30.8, in cyclic form),
   for any `ω` with `ω ^ n = 1`.
+* `Cslib.dft_comp_neg`: negating the indices commutes with the transform.
 * `Cslib.dft_dft_neg`, `Cslib.dft_dft_comp_neg`: the left and right inversion formulas
   `dft ω (dft ω a) (-j) = n * a j` and `dft ω (fun i => dft ω a (-i)) j = n * a j` for a principal
   `n`-th root of unity `ω`.
@@ -111,6 +112,14 @@ theorem dft_cyclicConv {n : ℕ} {ω : R} (hω : ω ^ n = 1) (a b : Fin n → R)
   simp only [Equiv.coe_addRight, add_sub_cancel_right, pow_val_add hω m i]
   ring
 
+/-- The transform of a vector with negated indices is the transform at the negated index. -/
+theorem dft_comp_neg {n : ℕ} {ω : R} (hω : ω ^ n = 1) (a : Fin n → R) (j : Fin n) :
+    dft ω (fun i => a (-i)) j = dft ω a (-j) := by
+  rw [dft, dft, ← Fintype.sum_equiv (Equiv.neg (Fin n)) _ _ fun i => ?_]
+  simp only [Equiv.neg_apply, neg_neg]
+  rw [pow_eq_pow_mod (i.val * (-j : Fin n).val) hω, pow_eq_pow_mod ((-i : Fin n).val * j.val) hω,
+    ← Fin.val_mul, ← Fin.val_mul, neg_mul, mul_neg]
+
 /-- **DFT inversion**: for a principal `n`-th root of unity `ω`, applying the transform twice and
 negating the index multiplies by `n`. When `n` is a unit, `a = n⁻¹ • (dft ω (dft ω a) ∘ Neg.neg)`.
 -/
@@ -132,13 +141,7 @@ theorem dft_dft_neg {n : ℕ} [NeZero n] {ω : R} (hω : IsPrincipalRoot ω n) (
 /-- **Right DFT inversion**: applying `dft ω` to `i ↦ dft ω a (-i)` multiplies by `n`. -/
 theorem dft_dft_comp_neg {n : ℕ} [NeZero n] {ω : R} (hω : IsPrincipalRoot ω n) (a : Fin n → R)
     (j : Fin n) : dft ω (fun i => dft ω a (-i)) j = n * a j := by
-  have hsum : dft ω (fun i => dft ω a (-i)) j = dft ω (dft ω a) (-j) := by
-    rw [dft, dft, ← Fintype.sum_equiv (Equiv.neg (Fin n)) _ _ fun i => ?_]
-    simp only [Equiv.neg_apply, neg_neg]
-    rw [pow_eq_pow_mod (i.val * (-j : Fin n).val) hω.pow_eq_one,
-      pow_eq_pow_mod ((-i : Fin n).val * j.val) hω.pow_eq_one, ← Fin.val_mul, ← Fin.val_mul,
-      neg_mul, mul_neg]
-  rw [hsum, dft_dft_neg hω]
+  rw [dft_comp_neg hω.pow_eq_one, dft_dft_neg hω]
 
 /-- Splitting a sum over `Fin (2 * m)` into its even- and odd-indexed halves. -/
 theorem sum_even_add_sum_odd {M : Type*} [AddCommMonoid M] {n m : ℕ} (hn : n = 2 * m)

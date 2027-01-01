@@ -10,6 +10,7 @@ module
 import CslibFrontier.Foundations.Data.Code.BCHBound
 import CslibFrontier.Foundations.Data.Code.BCHPrimitiveDimension
 import CslibFrontier.Foundations.Data.Code.CyclicDefiningSet
+import CslibFrontier.Foundations.Data.Code.CyclicGolay
 import CslibFrontier.Foundations.Data.Code.CyclicHamming
 import CslibFrontier.Foundations.Data.Code.CyclicReedMuller
 import CslibFrontier.Foundations.Data.Code.Duality
@@ -86,23 +87,27 @@ example (hF : Fintype.card F = 2) (hα : orderOf α = 9) :
   rw [hk, hF] at h8
   exact absurd h8 (by decide)
 
-/-- Example 8.12: the roots and the dimension of the binary Golay code, and its BCH bound. -/
+/-- Example 8.12: the roots of the binary Golay code. The run `1, 2, 3, 4` gives the BCH bound 5,
+and the minimum distance is 7. The code with the root `α ^ 22`, the inverse of `α`, has the same
+minimum distance. -/
 example (hF : Fintype.card F = 2) (hα : orderOf α = 23) :
     cosetClosure 2 23 {1} = {1, 2, 3, 4, 6, 8, 9, 12, 13, 16, 18} ∧
-      finrank F (code F 23 α {1}) = 12 ∧ 5 ≤ minDist (code F 23 α {1} : Set (Fin 23 → F)) := by
-  refine ⟨by decide +kernel, ?_, le_minDist_cyclicCodeOfGen_rootGenerator F hα _ 1
-    (a := 1) (δ := 5) (by decide) (by rw [hF]; decide +kernel)⟩
-  rw [finrank_cyclicCodeOfGen_rootGenerator F hα, hF]
-  decide +kernel
+      minDist (code F 23 α {1} : Set (Fin 23 → F)) = 7 ∧
+        minDist (code F 23 (α ^ 22) {1} : Set (Fin 23 → F)) = 7 :=
+  ⟨by decide +kernel, (finrank_and_minDist_binaryGolay_cyclic hF hα).2.1,
+    (finrank_and_minDist_binaryGolay_cyclic hF
+      ((Nat.Coprime.orderOf_pow (by rw [hα]; decide)).trans hα)).2.1⟩
 
-/-- Example 8.13: the roots and the dimension of the ternary Golay code, and its BCH bound. -/
+/-- Example 8.13: the roots of the ternary Golay code. The run `3, 4, 5` gives the BCH bound 4,
+and the minimum distance is 5. The code with the root `α ^ 10`, the inverse of `α`, has the same
+minimum distance. -/
 example (hF : Fintype.card F = 3) (hα : orderOf α = 11) :
     cosetClosure 3 11 {1} = {1, 3, 4, 5, 9} ∧
-      finrank F (code F 11 α {1}) = 6 ∧ 4 ≤ minDist (code F 11 α {1} : Set (Fin 11 → F)) := by
-  refine ⟨by decide +kernel, ?_, le_minDist_cyclicCodeOfGen_rootGenerator F hα _ 3
-    (a := 1) (δ := 4) (by decide) (by rw [hF]; decide +kernel)⟩
-  rw [finrank_cyclicCodeOfGen_rootGenerator F hα, hF]
-  decide +kernel
+      minDist (code F 11 α {1} : Set (Fin 11 → F)) = 5 ∧
+        minDist (code F 11 (α ^ 10) {1} : Set (Fin 11 → F)) = 5 :=
+  ⟨by decide +kernel, (finrank_and_minDist_ternaryGolay_cyclic hF hα).2.1,
+    (finrank_and_minDist_ternaryGolay_cyclic hF
+      ((Nat.Coprime.orderOf_pow (by rw [hα]; decide)).trans hα)).2.1⟩
 
 /-! ### Factors of `X ^ n - 1` -/
 

@@ -6,10 +6,10 @@ Chapter 8, *Cyclic codes*, printed pp. 242–265.
 The chapter PDF used for this audit has SHA-256
 `c197499ce97905539ee1709989c560432940142d2767b6bf0c2e5f80d9cba751`.
 
-All seven numbered results have Lean routes below, and so do all problems. The
-minimum distances of the two Golay codes in Examples 8.12 and 8.13 are open in their cyclic form. The
+All seven numbered results have Lean routes below, and so do all problems and worked examples. The
 [Lean registry](../CslibFrontierResults/Entries/RothChapterEight.lean) records Problems 8.2, 8.3, 8.5,
-8.6, 8.12, 8.13, 8.15 and 8.19, and the method behind Problems 8.7, 8.10 and 8.16. The
+8.6, 8.12, 8.13, 8.15 and 8.19, Examples 8.12 and 8.13, and the method behind Problems 8.7, 8.10 and
+8.16. The
 [generator and check polynomials](../CslibFrontierResults/Entries/CyclicCodes.lean), the
 [BCH bound](../CslibFrontierResults/Entries/BCHBound.lean) and
 [BCH codes](../CslibFrontierResults/Entries/BCHResults.lean) have entries by topic. Problem 8.4 has an
@@ -55,7 +55,7 @@ have no item for this chapter. The remarks on Problems 8.12, 8.13 and 8.17 below
 | Examples 8.8, 8.9 · 253–254 | `cyclicHamming_parameters`, whose binary case is Example 8.8. |
 | Example 8.10 · 254 | `binary_reciprocal_parameters`. |
 | Example 8.11 · 255 | The tests prove the dimension 2 and the minimum distance 6. |
-| Examples 8.12, 8.13 · 255–256 | The tests prove the roots, the dimensions 12 and 6, and the BCH bounds 5 and 4. Open: the minimum distances 7 and 5 of these cyclic codes. |
+| Examples 8.12, 8.13 · 255–256 | `finrank_and_minDist_binaryGolay_cyclic` and `finrank_and_minDist_ternaryGolay_cyclic`: the parameters [23, 12, 7] and [11, 6, 5], and that both codes are perfect. The tests have the root exponents and the codes with the root `α⁻¹`. |
 
 ## Problems
 
