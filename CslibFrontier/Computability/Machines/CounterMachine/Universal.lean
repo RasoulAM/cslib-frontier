@@ -24,7 +24,7 @@ import CslibFrontier.Foundations.Computability.ComputablePred
 Counter machines (Minsky machines) recognize exactly the recursively enumerable sets of natural
 numbers [Minsky1967]: a predicate `P` on `ℕ` is r.e. exactly when there is a counter machine `M`
 with `P n ↔ M.Halts n` for all `n`, the input `n` sitting in register `0` as usual. In particular
-the halting problem many-one reduces to the halting of one fixed counter machine.
+the halting problem is the halting set of one fixed counter machine.
 
 The halting set of a counter machine is r.e. because the step function, restricted to the
 finitely many registers the program names, is primitive recursive, and running a computable step

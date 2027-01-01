@@ -282,7 +282,7 @@ theorem exists_witness :
       ∃ h : ℕ → ℕ, Computable h ∧
         ∀ c, c ∈ Nat.RecursiveIn.KleenePost.halting ↔ ∃ x ∈ B.eval, h c ∣ x := by
   classical
-  obtain ⟨F, h3, g, hg, hgE⟩ := Fractran.exists_halting_reduces
+  obtain ⟨F, h3, hE⟩ := Fractran.exists_halting_reduces
   obtain ⟨B, hB, hk, hl, D, hD, lam, -, h4, hlam, hBe⟩ :=
     exists_circuit_eval_eq_image_J (T := Addr.T F) (Addr.constructible_acceptingWitness h3) 0
   have hT1 : 1 ≤ Addr.T F := by unfold Addr.T; omega
@@ -332,21 +332,21 @@ theorem exists_witness :
     Primrec.ite (Primrec.nat_lt.comp (Primrec.const _) hd)
       (Primrec.nat_add.comp (hpow.comp (Primrec.const 2) hd) (Primrec.const 1))
       ((Primrec.list_getD 0).comp (Primrec.const l) Primrec.id)
-  refine ⟨B, hB, hk, hl, hfun ∘ g, hh.to_comp.comp hg, fun c => ?_⟩
-  rw [hgE c, Function.comp_apply]
-  by_cases hbig : lam + 3 < 2 ^ 2 ^ (g c + 1) + 1
+  refine ⟨B, hB, hk, hl, hfun, hh.to_comp, fun c => ?_⟩
+  rw [hE c]
+  by_cases hbig : lam + 3 < 2 ^ 2 ^ (c + 1) + 1
   · simp only [hfun, hbig, ite_true]
     exact (hkey _ hbig).symm
-  · have hlt : g c < lam + 3 := by
-      have h1 := Nat.lt_two_pow_self (n := g c + 1)
-      have h2 := Nat.lt_two_pow_self (n := 2 ^ (g c + 1))
+  · have hlt : c < lam + 3 := by
+      have h1 := Nat.lt_two_pow_self (n := c + 1)
+      have h2 := Nat.lt_two_pow_self (n := 2 ^ (c + 1))
       omega
     simp only [hfun, hbig, ite_false, l, List.getD_eq_getElem?_getD, List.getElem?_map,
       List.getElem?_range hlt, Option.map_some, Option.getD_some]
-    split_ifs with hE
-    · obtain ⟨z, u, hW, -⟩ := hreal _ hE
-      exact iff_of_true hE ⟨_, by rw [hBe]; exact ⟨_, hW, rfl⟩, one_dvd _⟩
-    · refine iff_of_false hE ?_
+    split_ifs with hmem
+    · obtain ⟨z, u, hW, -⟩ := hreal _ hmem
+      exact iff_of_true hmem ⟨_, by rw [hBe]; exact ⟨_, hW, rfl⟩, one_dvd _⟩
+    · refine iff_of_false hmem ?_
       rintro ⟨x, hx, h0⟩
       exact (hpos x hx).ne' (Nat.eq_zero_of_zero_dvd h0)
 

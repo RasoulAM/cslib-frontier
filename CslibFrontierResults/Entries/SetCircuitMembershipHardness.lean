@@ -39,9 +39,13 @@ register_result "set-circuit-mc21-tt-hard" where
     not_rePred_MCRestricted,
     not_rePred_not_MCRestricted
   ]
-  review := .recorded
-  reviewNote := "Recorded by the author session pending an independent non-author primary-source \
-    check of the source item."
+  review := .agentReviewed
+  reviewNote := "Agent source check (0 human reviews) by source-check-codex-edemaine-24820 on \
+    2026-12-31 at d7dd004c59 (cslib-frontier#24820) against Anonymous2026SetCircuits (paper.pdf \
+    at 927c97c4cce007f3667047c57d3002d389da8283: Definitions 2.1-2.2 pp. 2-3, Theorem 3.1 \
+    pp. 3-4, Corollary 3.3 p. 4, Lemma 3.5 pp. 4 and 11-12, Lemma 6.2 p. 9). Accepted \
+    deviations: Lemma 3.5 over all natural labels with exceptional nonmembers sent to 0, and only \
+    the hardness direction of Lemma 6.2; both are stated in scope."
   scope := "Circuits are flat lists of gates (const, union, inter, compl, add, mul) in topological \
     order, the codes of cslib circuits over the signature of these operations with their library \
     semantics (mem_MC_iff_exists_circuit); a sum or product is complex when neither predecessor \
