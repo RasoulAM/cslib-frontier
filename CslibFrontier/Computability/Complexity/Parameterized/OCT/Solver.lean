@@ -13,8 +13,8 @@ public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Preproces
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.RegionQueries
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Rates
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.TapeGuard
-import CslibFrontier.Computability.Complexity.Parameterized.OCT.Layers
-import CslibFrontier.Computability.Complexity.Parameterized.OCT.Weights
+public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Layers
+public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Weights
 
 /-!
 # Fixed-schedule and fuel-limited compression for Odd Cycle Transversal
@@ -73,6 +73,20 @@ Deduplicate the lifted regions before listing them. -/
   let ports := List.ofFn (portEnum A.base)
   Layers.columns (Reduction.lift Z m b
     (Layers.layer ports ports (grid W ↥Z) r.copies r.originals))
+
+/-- Evaluating the region list with the supplied numbering uses the retained
+vertices in their induced order and the two port labels for every boundary vertex. -/
+theorem regions_eq (Z : Finset H) (m b : ℕ) :
+    let e := onList G.h hg.hnodup hg.htotal
+    let _ := LinearOrder.lift' e.symm e.symm.injective
+    let A : Input W ↥Z :=
+      ⟨(Fintype.orderIsoFinOfCardEq ↥Z rfl).toEquiv, onList G.w hg.wnodup hg.wtotal⟩
+    let _ := torsoDec G hg Z (torsoTable G hg Z) rfl
+    let r := A.rows (torso (portGraph G.outside G.cross G.base) (portEmbedding Z))
+    let ports := List.ofFn (portEnum A.base)
+    regions G hg Z m b = Layers.columns (Reduction.lift Z m b
+      (Layers.layer ports ports (grid W ↥Z) r.copies r.originals)) := by
+  rfl
 
 /-- Every feasible compression is feasible in some listed region. The region size
 and count bounds hold even when the cut cover is the entire interior. -/
@@ -190,6 +204,18 @@ def attempt : Option (Option (Iterative.Assignment W H)) :=
     Solver.withSetup G hg p x.k x.index fun hw hh n rs =>
       Fuel.run lim x.fuel G hw hh x.k n rs
   else none
+
+/-- The branch taken by a compression attempt. The exact region order and padded
+arity agree with the arguments supplied to the fuel-limited evaluator. -/
+theorem attempt_eq :
+    let hw := fun u => List.mem_toFinset.mp (hg.wtotal.symm ▸ Finset.mem_univ u)
+    let hh := fun v => List.mem_toFinset.mp (hg.htotal.symm ▸ Finset.mem_univ v)
+    attempt G hg p lim x =
+      if Resources.base x.k x.inputLength (Isolation.budget x.c x.k) x.index ≤ x.fuel then
+        Fuel.run lim x.fuel G hw hh x.k (Rates.padded Reduction.paddingFactor (x.k + 1) x.index)
+          (Solver.regions G hg (Preprocess.wrap p G hg) (x.k + 1) (Rates.block (x.k + 1) x.index))
+      else none := by
+  rfl
 
 /-- Agreement on definite answers suffices, without any assumption on the speed of the
 backend, the quality of the cut cover or the boundary size. -/

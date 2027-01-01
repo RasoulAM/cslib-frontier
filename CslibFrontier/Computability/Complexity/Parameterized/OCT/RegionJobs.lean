@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Promotion
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Complexity.Parameterized.OCT.ConflictTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
+import CslibFrontier.Foundations.Data.List.IdxOf
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -31,6 +32,8 @@ contributes to input size. Producing the family of candidate regions is separate
   the four certificate rows from the selected tag and assignment bits.
 * `Cslib.Complexity.OCT.RegionSearch.exists_clocked_scanRows` composes query generation,
   the clocked scan and witness decoding without requiring complete lists.
+* `Cslib.Complexity.OCT.RegionSearch.scanRows_map` proves that renaming both vertex lists
+  preserves every row, including the colors obtained by component extension.
 * `Cslib.Complexity.OCT.Fuel.run_rows` identifies that result on complete lists.
 
 ## References
@@ -277,6 +280,75 @@ witness on fixed names. This also runs on partial lists from infinite name types
   (scan check t (jobs G k n region tags)).map
     (Option.map fun p => (readWitness G (region p.1) p.2).rows G)
 
+namespace RegionSearch
+
+section Reindex
+variable {W H W' H' β : Type*} {G : Instance W H} {F : Instance W' H'}
+  [DecidableEq H] [DecidableEq H'] (r : G.Renaming F)
+
+private def promoteRenaming (J : Finset H) (J' : Finset H') (agree : ∀ v, r.g v ∈ J' ↔ v ∈ J) :
+    (promote G J).Renaming (promote F J') where
+  f := r.f.sumMap r.g
+  g := r.g
+  hw := by
+    simp only [promote, r.hw, r.hh, List.filter_map, List.map_append, List.map_map,
+      Function.comp_def, agree, Function.Embedding.coe_sumMap, Sum.map_inl, Sum.map_inr]
+  hh := by simp only [promote, r.hh, List.filter_map, Function.comp_def, agree]
+  hi := by
+    rintro (u | v) (w | z)
+    · exact r.hi u w
+    · exact r.hc u z
+    · exact r.hc w v
+    · exact r.ho v z
+  hc := by
+    rintro (u | v) z
+    · exact r.hc u z
+    · exact or_congr (r.ho v z) (r.ho z v)
+  ho := r.ho
+  hb := r.hb
+
+variable [DecidableEq W] [DecidableEq W'] [DecidableRel G.cross] [DecidableRel F.cross]
+  [DecidableRel G.outside] [DecidableRel F.outside]
+
+private theorem rows_map (J : Finset H) (J' : Finset H') (agree : ∀ v, r.g v ∈ J' ↔ v ∈ J)
+    (bits : List Bool) :
+    (readWitness F J' bits).rows F = (readWitness G J bits).rows G := by
+  let p := promoteRenaming r J J' agree
+  have ix (u) : (promote F J').w.idxOf (p.f u) = (promote G J).w.idxOf u := by
+    rw [p.hw, Cslib.ForMathlib.List.idxOf_map_of_injective p.f.injective]
+  have il (u) : (promote F J').w.idxOf (.inl (r.f u)) = (promote G J).w.idxOf (.inl u) :=
+    ix (.inl u)
+  have ir (v) : (promote F J').w.idxOf (.inr (r.g v)) = (promote G J).w.idxOf (.inr v) :=
+    ix (.inr v)
+  have ext (v : H) := extension_map _ _ p.f p.g p.hw p.hh p.hc p.ho p.hb
+    (fun u => bits.getD (3 * (promote F J').w.idxOf u) false)
+    (fun u => bits.getD (3 * (promote F J').w.idxOf u + 2) false) v
+  simp only [Function.comp_def, ix] at ext
+  simp only [Iterative.Assignment.rows, readWitness, r.hw, r.hh, List.map_map, Function.comp_def,
+    agree, il, ir]
+  exact congrArg _ (List.map_congr_left fun v _ => if_congr Iff.rfl rfl (ext v))
+
+variable [DecidableRel G.inside] [DecidableRel F.inside]
+
+/-- Renaming the lists preserves the ordered SAT scan and all four certificate
+rows. Tags need only agree on the original vertices. -/
+theorem scanRows_map (check : PL.CNF ℕ × ℕ → Option Bool) (t k n : ℕ)
+    (region : β → Finset H) (region' : β → Finset H')
+    (agree : ∀ b v, r.g v ∈ region' b ↔ v ∈ region b) (tags : List β) :
+    scanRows F check t k n region' tags = scanRows G check t k n region tags := by
+  have eq : jobs F k n region' tags = jobs G k n region tags := by
+    apply List.map_congr_left
+    intro b _
+    let p := promoteRenaming r _ _ (agree b)
+    simp only [declare_map _ _ p, p.hw, List.length_map]
+  rw [scanRows, scanRows, eq]
+  congr 2
+  funext z
+  exact rows_map r _ _ (agree z.1) z.2
+
+end Reindex
+end RegionSearch
+
 /-- On complete lists the machine result is the fuel evaluator's answer in row order.
 The outer option records timeout and the inner one distinguishes a negative answer. -/
 theorem Fuel.run_rows {W H β : Type*} [DecidableEq W] [DecidableEq H]
@@ -297,13 +369,9 @@ theorem Fuel.run_rows {W H β : Type*} [DecidableEq W] [DecidableEq H]
   exact (readWitness_eq _ _ (CNF.region_all G (region p.1) hw hh).1
     (n - (CNF.labels (CNF.region G (region p.1))).length) p.2).symm
 
-/-- One clocked SAT procedure works at all arities. Given polynomial-time access
-to a compression instance and a supplied family of regions, compute the selected
-witness as four ordered bit strings on success. The name types need not be finite.
+section
 
-The computation is polynomial in the encoded input, including the cost of producing
-the unary fuel. The separate bound is on each simulated SAT query. -/
-theorem RegionSearch.exists_clocked_scanRows {α W H β : Type} [DecidableEq W] [DecidableEq H]
+variable {α W H β : Type} [DecidableEq W] [DecidableEq H]
     {enc : α ↪ List Bool} {ew : W ↪ List Bool} {eh : H ↪ List Bool} {eb : β ↪ List Bool}
     {A : α → Instance W H} [∀ a, DecidableRel (A a).inside]
     [∀ a, DecidableRel (A a).cross] [∀ a, DecidableRel (A a).outside]
@@ -321,7 +389,30 @@ theorem RegionSearch.exists_clocked_scanRows {α W H β : Type} [DecidableEq W] 
     (hk : ComputableInPolyTime k enc encNat) (hn : ComputableInPolyTime n enc encUnary)
     (ht : ComputableInPolyTime tags enc (encList eb))
     (hm : ComputableInPolyTime (fun p : α × β × H => decide (p.2.2 ∈ region p.1 p.2.1))
-      (encProbe enc eb eh) encBool) :
+      (encProbe enc eb eh) encBool)
+
+include hb hf hw hh hin hcross hout hk hn ht hm
+
+/-- Compose fixed-name query generation and row decoding with a supplied clocked
+scan. The same checker can be reused across different input types and encodings. -/
+theorem RegionSearch.computableInPolyTime_scanRows {check : PL.CNF ℕ × ℕ → Option Bool}
+    (hscan : ComputableInPolyTime (fun p : List (β × DeclaredCNF) × ℕ => scan check p.2 p.1)
+      (encProd (encList (encProd eb encDeclaredCNF)) encUnary)
+      (encSilentOption (encSilentOption (encProd eb encBits)))) :
+    ComputableInPolyTime (fun a => scanRows (A a) check (t a) (k a) (n a) (region a) (tags a))
+      enc (encSilentOption (encSilentOption encAssignmentRows)) := by
+  have hj := computableInPolyTime_jobs hw hh hin hcross hout hk hn ht hm
+  have hs := hscan.comp' (hj.prod hf)
+  have hd := computableInPolyTime_readWitness hw hh hcross hout hb hm
+  polytime [scanRows]
+
+/-- One clocked SAT procedure works at all arities. Given polynomial-time access
+to a compression instance and a supplied family of regions, compute the selected
+witness as four ordered bit strings on success. The name types need not be finite.
+
+The computation is polynomial in the encoded input, including the cost of producing
+the unary fuel. The separate bound is on each simulated SAT query. -/
+theorem RegionSearch.exists_clocked_scanRows :
     ∃ (check : PL.CNF ℕ × ℕ → Option Bool) (dec : SatSearch.SAT) (e : ℕ) (B : ℝ),
       Spec dec ∧ 0 ≤ B ∧
       (∀ n (F : Formula n), Counter.Width3 F →
@@ -331,9 +422,9 @@ theorem RegionSearch.exists_clocked_scanRows {α W H β : Type} [DecidableEq W] 
         enc (encSilentOption (encSilentOption encAssignmentRows)) := by
   obtain ⟨check, dec, e, B, scanTime, spec, pos, bound⟩ := exists_clocked_scan
   refine ⟨check, dec, e, B, spec, pos, bound, ?_⟩
-  have hj := computableInPolyTime_jobs hw hh hin hcross hout hk hn ht hm
-  have hs := (scanTime eb).comp' (hj.prod hf)
-  have hd := computableInPolyTime_readWitness hw hh hcross hout hb hm
-  polytime [scanRows]
+  exact RegionSearch.computableInPolyTime_scanRows hb hf hw hh hin hcross hout hk hn ht hm
+    (scanTime eb)
+
+end
 
 end Cslib.Complexity.OCT

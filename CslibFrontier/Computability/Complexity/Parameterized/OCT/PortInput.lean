@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.EssentialBypass
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
+import CslibFrontier.Foundations.Data.List.Product
 import CslibFrontier.Tactic.PolyTime
 import Batteries.Data.Vector.Lemmas
 
@@ -45,6 +46,23 @@ Every occurrence contributes its own positions, even on incomplete lists. -/
   ⟨vs.flatMap fun u => vs.map fun v => decide (D.Adj u v),
     vs.map fun u => u.elim (fun _ => false) (fun p => p.elim (fun _ => true) (fun _ => false)),
     vs.map fun u => u.elim (fun _ => false) (fun p => p.elim (fun _ => false) (fun _ => true))⟩
+
+/-- Changing the names on both lists preserves every adjacency bit and both
+terminal masks. Neither injectivity nor agreement of boundary edges is needed. -/
+theorem portInput_map {W H W' H' : Type*} (G : Instance W H) (F : Instance W' H')
+    [DecidableRel G.outside] [DecidableRel G.cross] [DecidableRel F.outside]
+    [DecidableRel F.cross] (f : W → W') (g : H → H')
+    (hw : F.w = G.w.map f) (hh : F.h = G.h.map g)
+    (hc : ∀ x y, F.cross (f x) (g y) ↔ G.cross x y)
+    (ho : ∀ x y, F.outside (g x) (g y) ↔ G.outside x y)
+    (hb : ∀ y, F.base (g y) = G.base y) :
+    portInput F = portInput G := by
+  have ep := Cslib.ForMathlib.List.product_map_map G.w [false, true] f (@id Bool)
+  simp only [List.map_id_fun, id_eq] at ep
+  simp only [portInput, portGraph, hh, List.map_map, Function.comp_def, hw, ep, List.map_append,
+    decide_false, List.map_const', List.flatMap_append, List.flatMap_map, ho, Prod.map_fst, hc, hb,
+    Prod.map_snd, id_eq, Sum.elim_inl, Sum.elim_inr, CutInput.mk.injEq, and_self, and_true]
+  congr!
 
 /-- With exact enumerations, the computed input uses the same numbering as the
 cut-cover procedure on the original instance. -/
