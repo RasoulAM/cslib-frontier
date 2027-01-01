@@ -13,7 +13,9 @@ import CslibFrontier.Computability.BlumComplexity.Compression
 import CslibFrontier.Computability.BlumComplexity.Fuel
 import CslibFrontier.Computability.BlumComplexity.Gap
 import CslibFrontier.Computability.BlumComplexity.HonestEnumeration
+import CslibFrontier.Computability.BlumComplexity.NativeFirstHalt
 import CslibFrontier.Computability.BlumComplexity.RecursiveRelatedness
+import CslibFrontier.Computability.Machines.Turing.MultiTape.HaltsAt
 
 /-!
 # Blum complexity measure boundary and non-vacuity tests
@@ -28,6 +30,8 @@ Checks for `Cslib.BlumComplexity`:
 * a best program preserves both the zero output and divergence of the even member of that family,
   and the cost comparison with a program for that member applies at arbitrarily large inputs;
 * a uniformly decidable graph under one everywhere bound for a zero program and a diverging one;
+* the same fixed native interpreter returns the empty word at a positive cost for zero and gives
+  no cost to a diverging program;
 * `fuelMeasure.complexityClass id = ∅` while `(· + 1)` and an almost-everywhere bound admit
   `fun _ => 0`;
 * `fuelPlusInput : BlumMeasure` provides a second concrete `BlumMeasure` instance for recursive
@@ -56,6 +60,27 @@ private theorem evalnFuel_zero (n : ℕ) : evalnFuel Code.zero n = Part.some (n 
 private theorem mem_eval_zero (n : ℕ) : 0 ∈ Code.zero.eval n := by
   rw [Code.eval]
   exact Part.mem_some 0
+
+open Turing Turing.MultiTapeTM in
+example :
+    ∃ (k : ℕ) (State : Type) (tm : MultiTapeTM k Bool State) (Φ : BlumMeasure) (loop : Code),
+      (∀ n, loop.eval n = Part.none) ∧
+      tm.Computes (encNat (Encodable.encode (Code.zero, (0 : ℕ)))) [] ∧
+      (∃ t > 0, t ∈ Φ.cost Code.zero 0) ∧
+      ¬tm.Halts (encNat (Encodable.encode (loop, (0 : ℕ)))) ∧ ¬(Φ.cost loop 0).Dom := by
+  obtain ⟨k, State, _, tm, Φ, h⟩ := exists_nativeFirstHaltMeasure
+  have hnone : Partrec (fun _ : ℕ => (Part.none : Part ℕ)) := Partrec.none
+  obtain ⟨loop, hloop⟩ := Code.exists_code.1 (Partrec.nat_iff.1 hnone)
+  have hzero := h Code.zero 0
+  have hout : tm.Computes (encNat (Encodable.encode (Code.zero, (0 : ℕ)))) [] :=
+    (hzero.1 []).mpr (by
+      simpa only [show encNat 0 = [] from rfl] using Part.mem_map encNat (mem_eval_zero 0))
+  obtain ⟨t, ht⟩ := Part.dom_iff_mem.1
+    ((hzero.2.2).mpr ((halts_iff_exists_computes).mpr ⟨[], hout⟩))
+  have htpos : 0 < t := haltsAt_pos ((hzero.2.1 t).mp ht)
+  have hdiv : ¬(Φ.cost loop 0).Dom := by simp [Φ.dom_cost_iff, hloop]
+  exact ⟨k, State, tm, Φ, loop, congrFun hloop, hout, ⟨t, htpos, ht⟩,
+    fun hh => hdiv ((h loop 0).2.2.mpr hh), hdiv⟩
 
 -- The bound `id` is below the fuel at every input, so its class is empty.
 example : fuelMeasure.complexityClass id = ∅ := by

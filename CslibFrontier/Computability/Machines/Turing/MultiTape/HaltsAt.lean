@@ -19,6 +19,7 @@ computed output.
 
 ## Main results
 
+* `Turing.MultiTapeTM.haltsAt_pos`: an initialized machine cannot halt at step zero.
 * `Turing.MultiTapeTM.exists_haltsAt_of_runsInTime`: the first halt is no later than the time
   bound.
 * `Turing.MultiTapeTM.output_haltsAt`: the output at the first halt is the computed output.
@@ -29,6 +30,12 @@ namespace Turing.MultiTapeTM
 section Halting
 
 variable {k : ℕ} {State Symbol : Type*} {tm : MultiTapeTM k Symbol State}
+
+/-- The machine starts in a state, so it halts at a positive time. -/
+public lemma haltsAt_pos {input : List Symbol} {h : ℕ} (hh : tm.HaltsAt (tm.initCfg input) h) :
+    0 < h :=
+  Nat.pos_of_ne_zero fun h0 => by
+    simpa [h0, runFrom, MultiTapeNTM.initCfg, Cfg.Halted] using hh.halted
 
 /-- The output at the first halt is the computed output. -/
 public lemma output_haltsAt {input output : List Symbol} {h : ℕ}
