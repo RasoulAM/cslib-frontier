@@ -707,7 +707,12 @@ pins at the main origins. The step *Restore build outputs published by bump/next
   fall through to the bump bucket; fork PRs are excluded both by `head.repo.full_name` and by
   `vars.BUMP_CACHE_BUCKET != ''`).
 
-It fetches the five newest first-parent commits of `bump/next`, keeps those whose `lean-toolchain`
+GitHub can delete `bump/next` as soon as the PR merges. If fetching it fails on a pin-changing
+squash pushed to `main`, the reader asks GitHub's public API for the PR merged at that commit.
+It retries the fetch at the recorded head only for a single matching `bump/next` PR from this
+repository into `main`. A missing or ambiguous record leaves the build to compile normally.
+
+From the live or recorded head it takes the five newest first-parent commits, keeps those whose `lean-toolchain`
 and `lake-manifest.json` are byte-identical to the checkout's (a commit that cannot be read is
 dropped), and asks the bump bucket, and no other origin, for their mappings, newest first
 (`restore.py --origin … --from-branch bump/next --missing`). The mapping passes the same checks

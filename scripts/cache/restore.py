@@ -314,6 +314,44 @@ def pins_changed_from(root, base, env):
     return False
 
 
+def landed_bump_head(root, env):
+    """GitHub can delete bump/next before the first main build fetches it (#20713).
+
+    Only a pin-changing squash on main can use this fallback. Ask GitHub which PR
+    actually landed, never infer a head from PR text or a commit subject.
+    """
+    repo = "cslib-community/cslib-frontier"
+    sha = env.get("GITHUB_SHA", "")
+    if (env.get("GITHUB_EVENT_NAME") != "push" or env.get("GITHUB_REF") != "refs/heads/main"
+            or env.get("GITHUB_REPOSITORY") != repo or not COMMIT_SHA.fullmatch(sha)):
+        return None
+    commit = run(["git", "rev-list", "--parents", "-1", "HEAD"], cwd=root, env=env,
+                 capture_output=True, timeout=10)
+    parts = commit.stdout.split() if commit.returncode == 0 else []
+    if len(parts) != 2 or parts[0] != sha or not pins_changed_from(root, parts[1], env):
+        return None
+    # This is public metadata. The cache reader needs no token or new permissions.
+    result = run(["curl", "-q", "-fsS", "--max-time", "10", "--max-filesize", "2097152",
+                  f"https://api.github.com/repos/{repo}/commits/{sha}/pulls"],
+                 cwd=root, env=env, capture_output=True, timeout=15)
+    if result.returncode:
+        return None
+    try:
+        pulls = json.loads(result.stdout)
+        if not isinstance(pulls, list) or len(pulls) != 1:
+            return None
+        pr = pulls[0]
+        head, base = pr["head"], pr["base"]
+        if (pr["merged_at"] and pr["merge_commit_sha"] == sha
+                and head["repo"]["full_name"] == base["repo"]["full_name"] == repo
+                and base["ref"] == "main" and head["ref"] == "bump/next"
+                and COMMIT_SHA.fullmatch(head["sha"])):
+            return head["sha"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        pass
+    return None
+
+
 def branch_ref(branch):
     if not isinstance(branch, str) or not BRANCH_NAME.fullmatch(branch):
         raise ValueError(f"invalid branch name: {branch!r}")
@@ -510,12 +548,19 @@ def restore(root, env, missing=False, explicit=None, branch=None, require_pin_ch
                 print("warning: could not deepen clone; using available history", file=sys.stderr)
     if branch:
         # The branch's commits are not ancestors of this checkout, so fetch its newest ones.
-        fetched = run(["git", "fetch", "--quiet", "--no-tags", f"--depth={BRANCH_DEPTH}", "origin",
-                       f"+refs/heads/{branch}:{branch_ref(branch)}"], timeout=60, cwd=root, env=env)
-        if fetched.returncode:
-            print(f"note: could not fetch {branch}; lake build will compile missing outputs",
-                  flush=True)
-            return False
+        def fetch(source):
+            return run(["git", "fetch", "--quiet", "--no-tags", f"--depth={BRANCH_DEPTH}",
+                        "origin", f"+{source}:{branch_ref(branch)}"],
+                       timeout=60, cwd=root, env=env, capture_output=True).returncode == 0
+
+        if not fetch(f"refs/heads/{branch}"):
+            head = landed_bump_head(root, env) if branch == "bump/next" and missing else None
+            if head and fetch(head):
+                print(f"Using the merged {branch} head {head} after branch fetch failed.", flush=True)
+            else:
+                print(f"note: could not fetch {branch}; lake build will compile missing outputs",
+                      flush=True)
+                return False
 
     def attempt(index, origin, timeout):
         print(f"cslib-frontier cache origin {index}/{len(urls)}: {origin}", flush=True)
