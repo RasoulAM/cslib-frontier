@@ -12,6 +12,7 @@ public import Mathlib.Data.Fin.Tuple.Take
 public import Mathlib.InformationTheory.KullbackLeibler.Basic
 public import Mathlib.MeasureTheory.Constructions.Pi
 public import Mathlib.Probability.Kernel.Composition.MeasureComp
+import CslibFrontier.Foundations.MeasureTheory.MeasurableSpace.Embedding
 import CslibFrontier.Probability.Divergence.Mixture
 import CslibFrontier.Probability.Divergence.Product
 import CslibFrontier.Probability.PMF.Coin
@@ -175,22 +176,6 @@ theorem klDiv_pi_eq_sum_iff (P : Measure (∀ i, α i)) [IsProbabilityMeasure P]
     simpa only [zero_add] using ENNReal.add_left_inj h
       (b := klDiv P (Measure.pi fun i => P.map (Function.eval i))) (c := 0)
 
-private def splitLast (α : Fin (n + 1) → Type*) [∀ i, MeasurableSpace (α i)] :
-    (∀ i, α i) ≃ᵐ (∀ j : Fin n, α j.castSucc) × α (Fin.last n) where
-  toEquiv := (Fin.snocEquiv α).symm.trans (Equiv.prodComm _ _)
-  measurable_toFun := (Measurable.of_eval fun j => measurable_pi_apply j.castSucc).prodMk
-    (measurable_pi_apply _)
-  measurable_invFun := by
-    apply Measurable.of_eval
-    intro i
-    change Measurable fun p : (∀ j : Fin n, α j.castSucc) × α (Fin.last n) =>
-      Fin.snoc p.1 p.2 i
-    refine Fin.lastCases ?_ (fun j => ?_) i
-    · simp only [Fin.snoc_last]
-      exact measurable_snd
-    · simp only [Fin.snoc_castSucc]
-      exact (measurable_pi_apply _).comp measurable_fst
-
 /-- Full divergence chain rule (2.26) for arbitrary versions of the conditional
 laws of each coordinate given the preceding coordinates. The two factorization
 hypotheses express precisely that the kernels disintegrate the prefix laws. Each
@@ -239,9 +224,11 @@ theorem klDiv_eq_sum_conditional
       (fun i => by
         rw [Measure.map_map ((ht i).prodMk (measurable_pi_apply i)) hg, Measure.map_map (ht i) hg]
         exact hL i.castSucc)
-    have hp : P.map (splitLast α) = P.map g ⊗ₘ K (Fin.last n) := hK (Fin.last n)
-    have hq : Q.map (splitLast α) = Q.map g ⊗ₘ L (Fin.last n) := hL (Fin.last n)
-    rw [← klDiv_map_measurableEmbedding (splitLast α).measurableEmbedding, hp, hq,
+    let split := fun x : ∀ i, α i => (g x, x (Fin.last n))
+    have he : MeasurableEmbedding split := ForMathlib.MeasurableEmbedding.splitLast α
+    have hp : P.map split = P.map g ⊗ₘ K (Fin.last n) := hK (Fin.last n)
+    have hq : Q.map split = Q.map g ⊗ₘ L (Fin.last n) := hL (Fin.last n)
+    rw [← klDiv_map_measurableEmbedding he, hp, hq,
       klDiv_compProd_eq_add_lintegral, hs, Fin.sum_univ_castSucc]
     congr 1
     apply Finset.sum_congr rfl
