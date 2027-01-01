@@ -638,40 +638,6 @@ end JointComp
 
 section PullCompat
 
-private theorem eval_run_execSystem_of_kernel {PIn POut AIn AOut NIn NOut : Type}
-    {P₁ P₂ : PushComponent (pushProtoSig PIn POut NIn NOut)}
-    (A : PushComponent (pushAdvSig AIn AOut NIn NOut))
-    (Z : EnvComponent (pushEnvSig PIn POut AIn AOut))
-    (K : P₁.State → PMF P₂.State) (hInit : P₂.init.eval = P₁.init.eval.bind K)
-    (hStep : ∀ inp s₁, (K s₁).bind (fun s₂ => (P₂.handle inp s₂).eval) =
-      (P₁.handle inp s₁).eval.bind fun y => (K y.2).map fun s₂ => (y.1, s₂))
-    (aux : List Bool) (fuel : ℕ) :
-    (run (execSystem P₂ A Z) aux fuel).eval = (run (execSystem P₁ A Z) aux fuel).eval := by
-  let ctx : AmbientContext (pushEnvSig PIn POut AIn AOut)
-      (fun _ : Unit => pushAdvSig AIn AOut NIn NOut) (pushProtoSig PIn POut NIn NOut) :=
-    { env := Z, outComp := fun _ => A
-      fromEnv := fun | .partyQuery => .toSub .partyQuery | .advQuery => .toOuter () .advQuery
-      fromOuter := fun | (), .advReply => .toEnv .advReply | (), .netQuery => .toSub .netQuery
-      fromSub := fun | .partyReply => .toEnv .partyReply | .netReply => .toNode () .netReply }
-  let e : Unit ⊕ Unit ≃ PushRole :=
-    ⟨fun | .inl () => .adv | .inr () => .proto, fun | .adv => .inl () | .proto => .inr (),
-      fun | .inl () | .inr () => rfl, fun | .adv | .proto => rfl⟩
-  have hsig : (fun j => Sum.elim (fun _ : Unit => pushAdvSig AIn AOut NIn NOut)
-      (fun _ : Unit => pushProtoSig PIn POut NIn NOut) (e.symm j)) =
-      pushNodeSig PIn POut AIn AOut NIn NOut := funext fun | .adv | .proto => rfl
-  have heq : ∀ P, (run (execSystem P A Z) aux fuel).eval =
-      (run (plugSystem ctx (singleSubSystem P)) aux fuel).eval := fun P => by
-    rw [← eval_run_reindexSystem e]
-    refine congrArg ProbComp.eval (run_congr_sig hsig
-      (reindexSystem e (plugSystem ctx (singleSubSystem P))) (execSystem P A Z) rfl
-      (fun | .adv | .proto => HEq.rfl)
-      (fun q => by cases q <;> exact reindexDest_toNode_heq e hsig rfl HEq.rfl)
-      (fun i p₁ p₂ hp => ?_) aux fuel).symm
-    cases i <;> cases eq_of_heq hp <;> cases p₁ <;>
-      first | exact reindexDest_toEnv_heq e hsig | exact reindexDest_toNode_heq e hsig rfl HEq.rfl
-  rw [heq P₂, heq P₁]
-  exact eval_run_plugSystem_single_of_kernel ctx K hInit hStep aux fuel
-
 variable {I : Type} [DecidableEq I] {n : ℕ} {SubIn SubOut BackQ BackR AdvQ AdvR : Type}
 
 /-- Exact `run` agreement at every fuel between `ucProtoComp (F.multiSessionProtocol I) κ C` and
@@ -694,7 +660,7 @@ theorem eval_run_execSystem_ucProtoComp_multiSessionProtocol
       rw [← ProbOracleComp.sample_map] <;> cases s sid <;> simp [map_bind]
   have hcr := UC.handle_corruptRouter_map_state C ((F.multiSession I).toProtocol κ C)
     (F.multiSessionProtocol I κ C) mkS hmap
-  refine (eval_run_execSystem_of_kernel A Z (fun s => PMF.pure (mkS s))
+  refine (eval_run_execSystem_of_protoKernel A Z (fun s => PMF.pure (mkS s))
     (by simp [ucProtoComp, UC.IdealFunctionality.multiSession,
       UC.IdealFunctionality.multiSessionProtocol, UC.IdealFunctionality.toProtocol, mkS])
     (fun inp s => (PMF.pure_bind _ _).trans ?_) aux fuel).symm
@@ -764,11 +730,11 @@ theorem eval_run_execSystem_ucUntagJointProto_pushMultiSession
   let P₁ := ucUntagJointProto (pushMultiSession I uF)
   let ghost : PushComponent S₀ := ⟨P₀.State × List I, pure (fun _ => none, []),
     fun a ⟨s, xs⟩ => (fun y => (y.1, (y.2, (rejTag C a).elim xs (xs ++ [·])))) <$> P₀.handle a s⟩
-  have h1 := eval_run_execSystem_of_kernel (P₁ := ghost) (P₂ := P₀) A Z (PMF.pure ·.1)
+  have h1 := eval_run_execSystem_of_protoKernel (P₁ := P₀) (P₂ := ghost) A Z (PMF.pure ·.1)
     (by simp [P₀, ghost, ucProtoComp, IdealFunctionality.multiSessionProtocol])
     (fun _ ⟨_, _⟩ => (PMF.pure_bind _ _).trans (by simp [ghost, pmf_norm])) aux fuel
   let K : ghost.State → PMF P₁.State := fun p => (samplePending (F.init κ C) p.2 p.1).map (⟨·, ∅⟩)
-  refine (eval_run_execSystem_of_kernel (P₁ := ghost) (P₂ := P₁) A Z K
+  refine (eval_run_execSystem_of_protoKernel (P₁ := P₁) (P₂ := ghost) A Z K
     ((ProbComp.eval_pure _).trans ((PMF.pure_map (fun x => (⟨x, ∅⟩ : P₁.State)) _).symm.trans
       ((PMF.pure_bind (_, []) K).symm.trans (congrArg (·.bind K) (ProbComp.eval_pure _).symm))))
     (fun inp ⟨s, xs⟩ => ?_) aux fuel).trans

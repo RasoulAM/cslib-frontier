@@ -71,8 +71,9 @@ worktapes from [Canetti2020] §7.1.1:
   `withWriteOnce_applyInitialCorruptions_eq`,
   `mem_support_closeEval_adaptiveRouter_withWriteOnce_tapePrefix`: prefix monotonicity of
   per-party write-once tapes across party calls, network calls, corruptions, and router runs.
-* `Cslib.Crypto.Protocols.UC.AdaptiveProtocol.PolyBounded.withWriteOnce`,
-  `mapNetRAdversary_machine_isBounded`, `AdaptiveAdversary.PolyBounded.mapNetR`,
+* `Cslib.Crypto.Protocols.UC.isBounded_withWriteOnce`,
+  `AdaptiveProtocol.PolyBounded.withWriteOnce`, `mapNetRAdversary_machine_isBounded`,
+  `AdaptiveAdversary.PolyBounded.mapNetR`,
   `mapNetRAdversary_comp`, `runFrom_adaptiveExecMachine_mapNetR`,
   `runFrom_adaptiveRouter_withWriteOnce_noCorrupt`, `adaptiveExec_withWriteOnce_project`,
   `adaptiveExec_withWriteOnce_erasing`, `adaptiveExec_withWriteOnce_erasing_eq`,
@@ -396,18 +397,24 @@ theorem mem_support_closeEval_adaptiveRouter_withWriteOnce_tapePrefix
           (withWriteOnce_handle_inr_tapes_eq P mem κ nq rs'.inner hs').symm ▸ List.prefix_refl _,
         Finset.Subset.rfl⟩
 
+/-- Wrapping `P` with `AdaptiveProtocol.withWriteOnce` preserves pointwise `Machine.IsBounded`
+call budgets at a fixed security parameter `κ` with zero overhead. -/
+theorem isBounded_withWriteOnce (P : AdaptiveProtocol n In Out NetQ NetR View)
+    (mem : PartyMemory) {κ tP : ℕ} (hP : (P.machine κ).IsBounded tP) :
+    ((P.withWriteOnce mem).machine κ).IsBounded tP :=
+  ⟨(OracleComp.isCostBounded_map_iff _ _ _).mpr hP.1, fun q s => by
+    rcases q with ⟨i, x⟩ | nq <;> dsimp only [AdaptiveProtocol.withWriteOnce, StateT.run]
+    · exact OracleComp.IsCostBounded.bind (isQueryBounded_recordCoins (hP.2 (.inl (i, x))
+        s.inner)) fun _ => OracleComp.IsCostBounded.pure _ 0
+    · exact OracleComp.IsCostBounded.bind (hP.2 (.inr nq) s.inner)
+        fun _ => OracleComp.IsCostBounded.pure _ 0⟩
+
 /-- Wrapping an `AdaptiveProtocol` in `withWriteOnce` preserves its per-activation call budget
 with zero overhead. -/
 theorem AdaptiveProtocol.PolyBounded.withWriteOnce
     {P : AdaptiveProtocol n In Out NetQ NetR View} {p : Polynomial ℕ} (mem : PartyMemory)
     (hP : P.PolyBounded p) : (P.withWriteOnce mem).PolyBounded p := fun κ =>
-  ⟨(OracleComp.isCostBounded_map_iff _ _ _).mpr (hP κ).1, fun q s => by
-    rcases q with ⟨i, x⟩ | nq <;> dsimp only [AdaptiveProtocol.withWriteOnce, StateT.run]
-    · exact OracleComp.IsCostBounded.bind
-        (isQueryBounded_recordCoins ((hP κ).2 (.inl (i, x)) s.inner))
-        fun _ => OracleComp.IsCostBounded.pure _ 0
-    · exact OracleComp.IsCostBounded.bind ((hP κ).2 (.inr nq) s.inner)
-        fun _ => OracleComp.IsCostBounded.pure _ 0⟩
+  isBounded_withWriteOnce P mem (hP κ)
 
 end WriteOnce
 

@@ -8,8 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Adaptive
+public import CslibFrontier.Crypto.Protocols.UC.AdaptiveDummyAdversary
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.PullBridgeConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -64,12 +67,18 @@ statistical, unbounded-local-computation, call-bounded, snapshot adaptive-corrup
   trace-prefix monotonicity, `.static`-mode freeze, and `.adv` wire-log provenance for arbitrary
   native adversaries and environments.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_init_adaptiveTypedPushSystem`,
-  `eval_run_adaptiveTypedPushSystem`, `eval_exec_adaptiveTypedPushSystem`,
-  `eval_run_adaptiveTypedPushSystem_none_eq_zero`,
-  `eval_exec_adaptiveTypedPushSystem_of_polyBounded`,
-  `adaptiveTypedPush_of_close`, `isPPT_adaptiveTypedPush`: exact output-distribution equality with
-  `UC.adaptiveExec`, zero timeout mass at `ucPullBridgeFuel bZ tA ≤ fuel`, and computational
-  closeness / strict-PPT output-law lifts.
+  `eval_run_adaptiveTypedPushSystem_of_cost`, `eval_run_adaptiveTypedPushSystem`,
+  `eval_exec_adaptiveTypedPushSystem`, `eval_run_adaptiveTypedPushSystem_none_eq_zero`,
+  `eval_exec_adaptiveTypedPushSystem_of_polyBounded`, `adaptiveTypedPush_of_close`,
+  `isPPT_adaptiveTypedPush`: exact output-distribution equality with `UC.adaptiveExec`, zero
+  timeout mass at weighted cost `b + 1 ≤ fuel` or `ucPullBridgeFuel bZ tA ≤ fuel`, and
+  computational closeness / strict-PPT output-law lifts.
+* `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_adaptiveTypedPushSystem_some_le`: unconditional
+  sub-distribution upper bound against `UC.adaptiveExec` for every `fuel : ℕ`.
+* `Cslib.Crypto.Protocols.UC.TypedPush.HasMinAdaptiveDummyStepsFor`, `HasMinAdaptiveDummySteps`,
+  `eval_run_adaptiveTypedPushSystem_dummy_some_eq_zero`,
+  `eval_run_adaptiveTypedPushSystem_dummy_eq_none`: exact-step timeout lower bounds under
+  `UC.adaptiveDummyAdversary`.
 
 (Unconditional all-fuel mode independence and static-bridge agreement live in
 `CslibFrontier/Crypto/Protocols/UC/TypedPush/Adaptive/StaticBridge.lean`.)
@@ -597,26 +606,19 @@ private theorem runAdapt_proto_step {α : Type} (f : ℕ)
   rw [adaptSysState_updProto mode P A Z κ sE sA sP sP']
   rfl
 
-private abbrev RunAdaptEnvOK (bZ tA : ℕ)
-    (prog : ProbOracleComp (UC.adaptiveExecSpec n In Out AdvQ AdvR) Bool) : Prop :=
-  ∀ (f : ℕ) (ts : AdaptSched n In Out NetQ NetR View AdvQ AdvR)
-    (sE : Option (AdaptiveEnvCont n In Out AdvQ AdvR)) (sA : (A.machine κ).State)
-    (sP : UC.AdaptiveRouterState (P.machine κ).State View n),
-    ts.output = none → ts.halted = ∅ → 2 * bZ * (tA + 1) ≤ f →
-    runAdaptEnv mode P A Z κ f ts (adaptSysState mode P A Z κ sE (.idle sA) sP) prog =
-      (some ∘ Prod.fst) <$>
-        Machine.closeProgram ((UC.adaptiveExecMachine mode P A κ).runFrom prog (sA, sP))
-
 private theorem runAdaptAdv_eq
     (sub : ProbOracleComp (UC.netSpec (UC.AdaptiveNetQ n In NetQ) (UC.AdaptiveNetR Out NetR View))
       (AdvR × (A.machine κ).State))
-    {bA bZ tA : ℕ} (hsub : ProbOracleComp.IsQueryBounded sub bA)
+    {bA rem : ℕ} (hsub : ProbOracleComp.IsQueryBounded sub bA)
     (cont : AdvR → ProbOracleComp (UC.adaptiveExecSpec n In Out AdvQ AdvR) Bool)
-    (houter : ∀ r, RunAdaptEnvOK mode P A Z κ bZ tA (cont r))
+    (houter : ∀ r f ts sE sA sP, ts.output = none → ts.halted = ∅ → rem ≤ f →
+      runAdaptEnv mode P A Z κ f ts (adaptSysState mode P A Z κ sE (.idle sA) sP) (cont r) =
+        (some ∘ Prod.fst) <$>
+          Machine.closeProgram ((UC.adaptiveExecMachine mode P A κ).runFrom (cont r) (sA, sP)))
     {q : AdvQ} {f : ℕ} {ts : AdaptSched n In Out NetQ NetR View AdvQ AdvR}
     {s₁ : AdaptiveAdvState n In Out NetQ NetR View AdvR (A.machine κ).State}
     {sP : UC.AdaptiveRouterState (P.machine κ).State View n}
-    (ho : ts.output = none) (hh : ts.halted = ∅) (hf : 2 * bA + 1 + 2 * bZ * (tA + 1) ≤ f) :
+    (ho : ts.output = none) (hh : ts.halted = ∅) (hf : 2 * bA + 1 + rem ≤ f) :
     runAdaptAdv mode P A Z κ f ts (adaptSysState mode P A Z κ (some ⟨.inr q, cont⟩) s₁ sP) sub =
       (some ∘ Prod.fst) <$>
         (Machine.closeProgram ((UC.adaptiveRouter mode P κ (A.initial κ)).runFrom
@@ -643,6 +645,8 @@ private theorem runAdaptAdv_eq
         Machine.closeProgram_bind, Machine.closeProgram_sample, bind_assoc, map_bind]
       exact bind_congr fun a => ih a (hkA a) ho hh hf
     · simp only [Sum.elim_inr] at hle hkA
+      obtain ⟨b', rfl⟩ : ∃ b', bA = b' + 1 := ⟨bA - 1, by omega⟩
+      simp only [Nat.add_sub_cancel] at hkA
       obtain ⟨f', rfl⟩ : ∃ f', f = f' + 1 + 1 := ⟨f - 2, by omega⟩
       rw [runAdaptAdv, UC.advance_query]
       simp only [map_pure, pure_bind, adaptiveAdvAction, adaptSysState_updAdv]
@@ -659,30 +663,34 @@ private theorem runAdaptAdv_eq
 
 private theorem runAdaptEnv_eq
     (prog : ProbOracleComp (UC.adaptiveExecSpec n In Out AdvQ AdvR) Bool)
-    {bZ tA : ℕ} (hprog : ProbOracleComp.IsQueryBounded prog bZ)
-    (hA : ∀ q s, ProbOracleComp.IsQueryBounded (((A.machine κ).handle q).run s) tA) :
-    RunAdaptEnvOK mode P A Z κ bZ tA prog := by
+    {b tA : ℕ}
+    (hprog : OracleComp.IsCostBounded
+      (Sum.elim (fun _ => 0) (Sum.elim (fun _ => 2) (fun _ => 2 * (tA + 1)))) prog b)
+    (hA : ∀ q s, ProbOracleComp.IsQueryBounded (((A.machine κ).handle q).run s) tA)
+    {f : ℕ} {ts : AdaptSched n In Out NetQ NetR View AdvQ AdvR}
+    {sE : Option (AdaptiveEnvCont n In Out AdvQ AdvR)} {sA : (A.machine κ).State}
+    {sP : UC.AdaptiveRouterState (P.machine κ).State View n}
+    (ho : ts.output = none) (hh : ts.halted = ∅) (hf : b ≤ f) :
+    runAdaptEnv mode P A Z κ f ts (adaptSysState mode P A Z κ sE (.idle sA) sP) prog =
+      (some ∘ Prod.fst) <$>
+        Machine.closeProgram ((UC.adaptiveExecMachine mode P A κ).runFrom prog (sA, sP)) := by
   let S := adaptiveTypedPushSystem mode P A Z κ
   let W := adaptiveWiring n In Out NetQ NetR View AdvQ AdvR
-  induction prog using OracleComp.induction generalizing bZ with
-  | pure b =>
-    intro f ts sE sA sP _ _ _
+  induction prog using OracleComp.induction generalizing b f ts sE sA sP with
+  | pure b' =>
     simp only [runAdaptEnv, UC.advance_pure, map_pure, pure_bind, adaptiveEnvAction]
     rw [runFrom_of_output_isSome S f (by simp)]
     rfl
   | query_bind u cont ih =>
-    intro f ts sE sA sP ho hh hf
     obtain ⟨hle, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hprog
     rcases u with k | q
     · rw [runAdaptEnv_sample,
         UC.machine_runFrom_sample (UC.adaptiveExecMachine mode P A κ) k cont (sA, sP)]
       uc_norm
-      exact bind_congr fun a => ih a (hcont a) f ts sE sA sP ho hh hf
-    · simp only [Sum.elim_inr] at hle hcont
-      obtain ⟨b', rfl⟩ : ∃ b', bZ = b' + 1 := ⟨bZ - 1, by omega⟩
-      simp only [Nat.add_sub_cancel] at hcont
-      rcases q with pq | q
-      · obtain ⟨f', rfl⟩ := Nat.exists_eq_add_of_le' (by nlinarith : 2 ≤ f)
+      exact bind_congr fun a => ih a (hcont a) ho hh hf
+    · rcases q with pq | q
+      · simp only [Sum.elim_inr, Sum.elim_inl] at hle hcont
+        obtain ⟨f', rfl⟩ := Nat.exists_eq_add_of_le' (by omega : 2 ≤ f)
         rw [runAdaptEnv, UC.advance_query]
         simp only [map_pure, pure_bind, adaptiveEnvAction]
         refine (runAdapt_proto_step mode P A Z κ (f' + 1) (ts.stepEnv W (.emit .partyQuery pq))
@@ -696,15 +704,136 @@ private theorem runAdaptEnv_eq
           show S.env.handle (.deliver ⟨.partyReply, AdaptivePartyR.ofSpec pq r⟩)
               (adaptSysState mode P A Z κ (some ⟨.inl pq, cont⟩) (.idle sA) sP').env = _ from
             adaptiveEnvComp_handle_ofSpec Z κ pq r cont]
-        exact ih r (hcont r) f' _ _ sA sP' ho (by simp [hh]) (by nlinarith)
-      · obtain ⟨f', rfl⟩ : ∃ f', f = f' + 1 := ⟨f - 1, (Nat.sub_add_cancel (by nlinarith)).symm⟩
+        exact ih r (hcont r) ho (by simp [hh]) (by omega)
+      · simp only [Sum.elim_inr] at hle hcont
+        obtain ⟨f', rfl⟩ : ∃ f', f = f' + 1 := ⟨f - 1, by omega⟩
         rw [runAdaptEnv, UC.advance_query]
         simp only [map_pure, pure_bind, adaptiveEnvAction]
         rw [runFrom_succ_node S f' (ts := ts.stepEnv W (.emit .advQuery q))
           (i := .adv) (input := ⟨.advQuery, q⟩) ho rfl (by simp [hh]),
           adaptiveExecMachine_runFrom_inr, Machine.closeProgram_bind]
-        exact runAdaptAdv_eq mode P A Z κ (((A.machine κ).handle q).run sA) (hA q sA) cont
-          (fun r => ih r (hcont r)) ho (by simp [hh]) (by nlinarith)
+        exact runAdaptAdv_eq mode P A Z κ (((A.machine κ).handle q).run sA)
+          (rem := b - 2 * (tA + 1)) (hA q sA) cont
+          (fun r _ _ _ _ _ ho' hh' hf' => ih r (hcont r) ho' hh' hf')
+          ho (by simp [hh]) (by omega)
+
+private theorem eval_runAdaptAdv_some_le
+    (sub : ProbOracleComp (UC.netSpec (UC.AdaptiveNetQ n In NetQ) (UC.AdaptiveNetR Out NetR View))
+      (AdvR × (A.machine κ).State))
+    (cont : AdvR → ProbOracleComp (UC.adaptiveExecSpec n In Out AdvQ AdvR) Bool) (b : Bool)
+    (houter : ∀ r f (ts : AdaptSched n In Out NetQ NetR View AdvQ AdvR) sE sA sP,
+      ts.output = none → ts.halted = ∅ →
+      (runAdaptEnv mode P A Z κ f ts
+        (adaptSysState mode P A Z κ sE (.idle sA) sP) (cont r)).eval (some b) ≤
+        ((some ∘ Prod.fst) <$>
+          Machine.closeProgram ((UC.adaptiveExecMachine mode P A κ).runFrom (cont r) (sA, sP))).eval
+          (some b))
+    {q : AdvQ} {f : ℕ} {ts : AdaptSched n In Out NetQ NetR View AdvQ AdvR}
+    {s₁ : AdaptiveAdvState n In Out NetQ NetR View AdvR (A.machine κ).State}
+    {sP : UC.AdaptiveRouterState (P.machine κ).State View n}
+    (ho : ts.output = none) (hh : ts.halted = ∅) :
+    (runAdaptAdv mode P A Z κ f ts
+        (adaptSysState mode P A Z κ (some ⟨.inr q, cont⟩) s₁ sP) sub).eval (some b) ≤
+      ((some ∘ Prod.fst) <$>
+        (Machine.closeProgram ((UC.adaptiveRouter mode P κ (A.initial κ)).runFrom
+            (UC.liftAdaptiveNet sub) sP) >>= fun ((r, sA'), sP') =>
+          Machine.closeProgram ((UC.adaptiveExecMachine mode P A κ).runFrom
+            (cont r) (sA', sP')))).eval (some b) := by
+  let S := adaptiveTypedPushSystem mode P A Z κ
+  let W := adaptiveWiring n In Out NetQ NetR View AdvQ AdvR
+  let R := UC.adaptiveRouter mode P κ (A.initial κ)
+  induction sub using OracleComp.induction generalizing f ts s₁ sP with
+  | pure res =>
+    rcases res with ⟨r, sA'⟩
+    rcases f with _ | f'
+    · simp [runAdaptAdv, adaptiveAdvAction, runFrom_zero, ho]
+    · rw [runAdaptAdv, UC.advance_pure, map_pure, pure_bind]
+      simp only [adaptiveAdvAction, adaptSysState_updAdv, UC.liftAdaptiveNet]
+      rw [runFrom_succ_env S f' (ts := ts.stepNode W .adv (.emit .advReply r))
+        (d := .deliver ⟨.advReply, r⟩) ho rfl]
+      exact houter r f' (ts.stepNode W .adv (.emit .advReply r))
+        (some ⟨.inr q, cont⟩) sA' sP ho hh
+  | query_bind u kA ih =>
+    rcases u with k | nq
+    · rw [runAdaptAdv_sample, show R.runFrom (UC.liftAdaptiveNet _) sP = _ from
+        UC.liftRight_runFrom_sample (UC.adaptivePartySpec n In Out) R k kA sP,
+        Machine.closeProgram_bind, Machine.closeProgram_sample, bind_assoc, map_bind,
+        ProbComp.eval_bind, ProbComp.eval_bind]
+      exact Probability.PMF.bind_apply_mono_on_support _ _ fun a _ => ih a ho hh
+    · rcases f with _ | f'
+      · rw [runAdaptAdv, UC.advance_query]
+        simp [adaptiveAdvAction, runFrom_zero, ho]
+      · rw [runAdaptAdv, UC.advance_query]
+        simp only [map_pure, pure_bind, adaptiveAdvAction, adaptSysState_updAdv]
+        refine (congrArg (fun p : ProbComp _ => p.eval (some b))
+          (runAdapt_proto_step mode P A Z κ f' (ts.stepNode W .adv (.emit .netQuery nq))
+            _ _ sP _ .netReply (fun x => x) _ ho rfl (by simp [hh])
+            (adaptProto_handle_net mode P A Z κ nq sP))).trans_le ?_
+        rw [show R.runFrom (UC.liftAdaptiveNet _) sP = _ from
+          UC.liftRight_runFrom_query (UC.adaptivePartySpec n In Out) R nq kA sP,
+          Machine.closeProgram_bind, bind_assoc, map_bind, ProbComp.eval_bind, ProbComp.eval_bind]
+        refine Probability.PMF.bind_apply_mono_on_support _ _ fun ⟨nr, sP'⟩ _ => ?_
+        rcases f' with _ | f''
+        · simp [runFrom_zero, ho]
+        · rw [runFrom_succ_node S f''
+            (ts := (ts.stepNode W .adv (.emit .netQuery nq)).stepNode W .proto
+              (.emit .netReply nr)) (i := .adv) (input := ⟨.netReply, nr⟩) ho rfl (by simp [hh])]
+          exact ih nr ho (by simp [hh])
+
+private theorem eval_runAdaptEnv_some_le
+    (prog : ProbOracleComp (UC.adaptiveExecSpec n In Out AdvQ AdvR) Bool) (b : Bool)
+    {f : ℕ} {ts : AdaptSched n In Out NetQ NetR View AdvQ AdvR}
+    {sE : Option (AdaptiveEnvCont n In Out AdvQ AdvR)} {sA : (A.machine κ).State}
+    {sP : UC.AdaptiveRouterState (P.machine κ).State View n}
+    (ho : ts.output = none) (hh : ts.halted = ∅) :
+    (runAdaptEnv mode P A Z κ f ts (adaptSysState mode P A Z κ sE (.idle sA) sP) prog).eval
+        (some b) ≤
+      ((some ∘ Prod.fst) <$>
+        Machine.closeProgram ((UC.adaptiveExecMachine mode P A κ).runFrom prog (sA, sP))).eval
+        (some b) := by
+  let S := adaptiveTypedPushSystem mode P A Z κ
+  let W := adaptiveWiring n In Out NetQ NetR View AdvQ AdvR
+  induction prog using OracleComp.induction generalizing f ts sE sA sP with
+  | pure b' =>
+    simp only [runAdaptEnv, UC.advance_pure, map_pure, pure_bind, adaptiveEnvAction]
+    rw [runFrom_of_output_isSome S f (by simp)]
+    exact le_rfl
+  | query_bind u cont ih =>
+    rcases u with k | q
+    · rw [runAdaptEnv_sample,
+        UC.machine_runFrom_sample (UC.adaptiveExecMachine mode P A κ) k cont (sA, sP)]
+      uc_norm
+      exact Probability.PMF.bind_apply_mono_on_support _ _ fun a _ => by
+        simpa only [ProbComp.eval_map, Function.comp_def] using ih a ho hh
+    · rcases f with _ | f'
+      · rw [runAdaptEnv, UC.advance_query]
+        rcases q with _ | _ <;> simp [adaptiveEnvAction, runFrom_zero, ho]
+      · rcases q with pq | q
+        · rw [runAdaptEnv, UC.advance_query]
+          simp only [map_pure, pure_bind, adaptiveEnvAction]
+          refine (congrArg (fun p : ProbComp _ => p.eval (some b))
+            (runAdapt_proto_step mode P A Z κ f' (ts.stepEnv W (.emit .partyQuery pq))
+              (some ⟨.inl pq, cont⟩) (.idle sA) sP _ .partyReply (AdaptivePartyR.ofSpec pq) _
+              ho rfl (by simp [hh]) (adaptProto_handle_party mode P A Z κ pq sP))).trans_le ?_
+          rw [adaptiveExecMachine_runFrom_inl, Machine.closeProgram_bind, map_bind,
+            ProbComp.eval_bind, ProbComp.eval_bind]
+          refine Probability.PMF.bind_apply_mono_on_support _ _ fun ⟨r, sP'⟩ _ => ?_
+          rcases f' with _ | f''
+          · simp [runFrom_zero, ho]
+          · rw [runFrom_succ_env S f'' (ts := (ts.stepEnv W (.emit .partyQuery pq)).stepNode W
+                .proto (.emit .partyReply (AdaptivePartyR.ofSpec pq r)))
+              (d := .deliver ⟨.partyReply, AdaptivePartyR.ofSpec pq r⟩) ho rfl,
+              show S.env.handle (.deliver ⟨.partyReply, AdaptivePartyR.ofSpec pq r⟩)
+                  (adaptSysState mode P A Z κ (some ⟨.inl pq, cont⟩) (.idle sA) sP').env = _ from
+                adaptiveEnvComp_handle_ofSpec Z κ pq r cont]
+            exact ih r ho (by simp [hh])
+        · rw [runAdaptEnv, UC.advance_query]
+          simp only [map_pure, pure_bind, adaptiveEnvAction]
+          rw [runFrom_succ_node S f' (ts := ts.stepEnv W (.emit .advQuery q))
+            (i := .adv) (input := ⟨.advQuery, q⟩) ho rfl (by simp [hh]),
+            adaptiveExecMachine_runFrom_inr, Machine.closeProgram_bind]
+          exact eval_runAdaptAdv_some_le mode P A Z κ (((A.machine κ).handle q).run sA) cont b
+            (fun r _ _ _ _ _ ho' hh' => ih r ho' hh') ho (by simp [hh])
 
 /-- Finite-role initialization characterization for `adaptiveTypedPushSystem`: samples
 `(A.machine κ).init` and `(UC.adaptiveRouter mode P κ (A.initial κ)).init` independently, leaving
@@ -725,6 +854,32 @@ section BridgeTheorems
 
 variable {n : ℕ} {In Out NetQ NetR View AdvQ AdvR : Type}
 
+/-- **Weighted-cost adaptive pull-to-push output equivalence (`run`)**: when every path of `Z κ z`
+has weighted scheduler-step cost at most `b` (charging `0` per private sample, `2` per party or
+`.status` query, and `2 * (tA + 1)` per adversary query), each activation of `A.machine κ` makes at
+most `tA` external queries, and `b + 1 ≤ fuel`, running `adaptiveTypedPushSystem mode P A Z κ`
+produces the exact same `Option Bool` distribution as `(UC.adaptiveExec mode P A Z κ z).eval.map
+some`. -/
+theorem eval_run_adaptiveTypedPushSystem_of_cost
+    (mode : UC.CorruptionMode) (P : UC.AdaptiveProtocol n In Out NetQ NetR View)
+    (A : UC.AdaptiveAdversary n In Out NetQ NetR View AdvQ AdvR)
+    (Z : UC.AdaptiveEnvironment n In Out AdvQ AdvR)
+    (κ : ℕ) (z : List Bool) {b tA fuel : ℕ}
+    (hZ : OracleComp.IsCostBounded
+      (Sum.elim (fun _ => 0) (Sum.elim (fun _ => 2) (fun _ => 2 * (tA + 1)))) (Z κ z) b)
+    (hA : ∀ q s, ProbOracleComp.IsQueryBounded (((A.machine κ).handle q).run s) tA)
+    (hfuel : b + 1 ≤ fuel) :
+    (run (adaptiveTypedPushSystem mode P A Z κ) z fuel).eval =
+      (UC.adaptiveExec mode P A Z κ z).eval.map some := by
+  obtain ⟨f', rfl⟩ : ∃ f', fuel = f' + 1 := ⟨fuel - 1, by omega⟩
+  uc_norm [eval_run, eval_init_adaptiveTypedPushSystem mode P A Z κ,
+    eval_adaptiveExec_eq_bind mode P A Z κ z]
+  refine congrArg (A.machine κ).init.eval.bind (funext fun sA =>
+    congrArg (UC.adaptiveRouter mode P κ (A.initial κ)).init.eval.bind (funext fun sP => ?_))
+  rw [runFrom_succ_env (adaptiveTypedPushSystem mode P A Z κ) f' (d := .start z) rfl rfl]
+  exact (ProbComp.eval_map ..).symm.trans ((congrArg ProbComp.eval
+    (runAdaptEnv_eq mode P A Z κ (Z κ z) hZ hA rfl rfl (by omega))).trans (ProbComp.eval_map ..))
+
 /-- **Adaptive pull-to-push output equivalence (`run`)**: when `Z κ z` makes at most `bZ` external
 queries, each activation of `A.machine κ` makes at most `tA` external queries, and
 `ucPullBridgeFuel bZ tA ≤ fuel`, `run (adaptiveTypedPushSystem mode P A Z κ) z fuel` has the exact
@@ -739,16 +894,171 @@ theorem eval_run_adaptiveTypedPushSystem
     (hfuel : ucPullBridgeFuel bZ tA ≤ fuel) :
     (run (adaptiveTypedPushSystem mode P A Z κ) z fuel).eval =
       (UC.adaptiveExec mode P A Z κ z).eval.map some := by
+  have hcost := hZ.mul_of_le (c := 2 * (tA + 1))
+    (cost' := Sum.elim (fun _ => 0) (Sum.elim (fun _ => 2) (fun _ => 2 * (tA + 1)))) fun
+      | .inl _ => by simp
+      | .inr (.inl _) => show 2 ≤ 1 * (2 * (tA + 1)) by omega
+      | .inr (.inr _) => by simp
+  refine eval_run_adaptiveTypedPushSystem_of_cost mode P A Z κ z hcost hA ?_
   unfold ucPullBridgeFuel at hfuel
-  obtain ⟨f', rfl⟩ : ∃ f', fuel = f' + 1 := ⟨fuel - 1, by omega⟩
+  rwa [← Nat.mul_assoc, Nat.mul_comm bZ 2]
+
+/-- **Unconditional adaptive pull-to-push sub-distribution bound (`run`)**: at every scheduler
+budget `fuel : ℕ` and every decision bit `b : Bool`, with no query-bound premises on `Z` or `A`, the
+probability that `adaptiveTypedPushSystem mode P A Z κ` outputs `some b` is at most the probability
+that `UC.adaptiveExec mode P A Z κ z` outputs `b` (early fuel exhaustion emits `none`). -/
+theorem eval_run_adaptiveTypedPushSystem_some_le
+    (mode : UC.CorruptionMode) (P : UC.AdaptiveProtocol n In Out NetQ NetR View)
+    (A : UC.AdaptiveAdversary n In Out NetQ NetR View AdvQ AdvR)
+    (Z : UC.AdaptiveEnvironment n In Out AdvQ AdvR)
+    (κ : ℕ) (z : List Bool) (fuel : ℕ) (b : Bool) :
+    (run (adaptiveTypedPushSystem mode P A Z κ) z fuel).eval (some b) ≤
+      (UC.adaptiveExec mode P A Z κ z).eval b := by
+  rcases fuel with _ | f
+  · simp [eval_run_zero]
+  rw [← Probability.PMF.map_apply_of_injective (UC.adaptiveExec mode P A Z κ z).eval
+    (Option.some_injective Bool) b]
   uc_norm [eval_run, eval_init_adaptiveTypedPushSystem mode P A Z κ,
     eval_adaptiveExec_eq_bind mode P A Z κ z]
-  refine congrArg (A.machine κ).init.eval.bind (funext fun sA =>
-    congrArg (UC.adaptiveRouter mode P κ (A.initial κ)).init.eval.bind (funext fun sP => ?_))
-  rw [runFrom_succ_env (adaptiveTypedPushSystem mode P A Z κ) f' (d := .start z) rfl rfl]
-  exact (ProbComp.eval_map ..).symm.trans ((congrArg ProbComp.eval
-    (runAdaptEnv_eq mode P A Z κ (Z κ z) hZ hA f' (SchedulerState.initial z) none sA sP
-      rfl rfl (by omega))).trans (ProbComp.eval_map ..))
+  refine Probability.PMF.bind_apply_mono_on_support _ _ fun sA _ =>
+    Probability.PMF.bind_apply_mono_on_support _ _ fun sP _ => ?_
+  simp only [← ProbComp.eval_map]
+  rw [runFrom_succ_env _ f (d := .start z) rfl rfl]
+  exact eval_runAdaptEnv_some_le mode P A Z κ (Z κ z) b (f := f)
+    (ts := SchedulerState.initial z) (sE := none) (sA := sA) (sP := sP) rfl rfl
+
+/-- Every execution path of `prog` deciding a bit `b` with `P b = true` consumes at least `k`
+scheduler steps before its final deciding activation under `UC.adaptiveDummyAdversary` (`0` per
+private sample, `2` per party or `.status` query, `4` per adversary query). -/
+@[expose] def HasMinAdaptiveDummyStepsFor (P : Bool → Bool) :
+    ProbOracleComp (UC.adaptiveExecSpec n In Out AdvQ AdvR) Bool → ℕ → Prop
+  | .pure b, k => bif P b then k = 0 else True
+  | .liftBind (.inl _) cont, k => ∀ a, HasMinAdaptiveDummyStepsFor P (cont a) k
+  | .liftBind (.inr (.inl _)) cont, k => ∀ o, HasMinAdaptiveDummyStepsFor P (cont o) (k - 2)
+  | .liftBind (.inr (.inr _)) cont, k => ∀ r, HasMinAdaptiveDummyStepsFor P (cont r) (k - 4)
+
+/-- Every execution path of `prog` consumes at least `k` scheduler steps before its final deciding
+activation under `UC.adaptiveDummyAdversary`. -/
+@[expose] def HasMinAdaptiveDummySteps
+    (prog : ProbOracleComp (UC.adaptiveExecSpec n In Out AdvQ AdvR) Bool) (k : ℕ) : Prop :=
+  HasMinAdaptiveDummyStepsFor (fun _ => true) prog k
+
+private theorem eval_runAdaptEnv_dummy_some_eq_zero
+    (mode : UC.CorruptionMode) (P : UC.AdaptiveProtocol n In Out NetQ NetR View)
+    (C₀ : ℕ → Finset (Fin n))
+    (Z : UC.AdaptiveEnvironment n In Out (UC.AdaptiveNetQ n In NetQ)
+      (UC.AdaptiveNetR Out NetR View)) (κ : ℕ)
+    (prog : ProbOracleComp (UC.adaptiveExecSpec n In Out (UC.AdaptiveNetQ n In NetQ)
+      (UC.AdaptiveNetR Out NetR View)) Bool)
+    {Pred : Bool → Bool} {b : Bool} (hb : Pred b = true) {k f : ℕ}
+    (hprog : HasMinAdaptiveDummyStepsFor Pred prog k) (hf : f < k)
+    {ts : AdaptSched n In Out NetQ NetR View (UC.AdaptiveNetQ n In NetQ)
+      (UC.AdaptiveNetR Out NetR View)}
+    {sE : Option (AdaptiveEnvCont n In Out (UC.AdaptiveNetQ n In NetQ)
+      (UC.AdaptiveNetR Out NetR View))}
+    {sP : UC.AdaptiveRouterState (P.machine κ).State View n}
+    (ho : ts.output = none) (hh : ts.halted = ∅) :
+    let A := UC.adaptiveDummyAdversary C₀ NetQ NetR
+    (runAdaptEnv mode P A Z κ f ts (adaptSysState mode P A Z κ sE (.idle ()) sP) prog).eval
+      (some b) = 0 := by
+  intro A
+  let S := adaptiveTypedPushSystem mode P A Z κ
+  let W := adaptiveWiring n In Out NetQ NetR View (UC.AdaptiveNetQ n In NetQ)
+    (UC.AdaptiveNetR Out NetR View)
+  have hbind {α β : Type} (p : ProbComp α) (c : α → ProbComp β) {x : β}
+      (hc : ∀ y, (c y).eval x = 0) : (p >>= c).eval x = 0 := by
+    simp only [ProbComp.eval_bind, PMF.bind_apply, hc, mul_zero, tsum_zero]
+  induction prog using OracleComp.induction generalizing k f ts sE sP with
+  | pure b' =>
+    have hne : b ≠ b' := by
+      rintro rfl
+      have hk : bif Pred b then k = 0 else True := hprog
+      simp only [hb, Bool.cond_true] at hk
+      omega
+    rw [runAdaptEnv, UC.advance_pure, map_pure, pure_bind]
+    simp [adaptiveEnvAction, runFrom_of_output_isSome, hne]
+  | query_bind u cont ih =>
+    rcases u with m | q
+    · rw [runAdaptEnv_sample, ProbComp.eval_bind, PMF.bind_apply]
+      simp only [ih _ (hprog _) hf ho hh, mul_zero, tsum_zero]
+    · rw [runAdaptEnv, UC.advance_query, map_pure, pure_bind]
+      rcases f with _ | f
+      · rcases q with _ | _ <;> simp [adaptiveEnvAction, runFrom_zero, ho]
+      rcases q with pq | q <;> simp only [adaptiveEnvAction]
+      · refine (congrArg (fun p : ProbComp _ => p.eval (some b)) (runAdapt_proto_step mode P A Z κ f
+          (ts.stepEnv W (.emit .partyQuery pq)) (some ⟨.inl pq, cont⟩) (.idle ()) sP _ .partyReply
+          (AdaptivePartyR.ofSpec pq) _ ho rfl (by simp [hh])
+          (adaptProto_handle_party mode P A Z κ pq sP))).trans (hbind _ _ fun ⟨r, sP'⟩ => ?_)
+        rcases f with _ | f
+        · simp [runFrom_zero, ho]
+        · rw [runFrom_succ_env S f
+            (ts := (ts.stepEnv W (.emit .partyQuery pq)).stepNode W .proto
+              (.emit .partyReply (AdaptivePartyR.ofSpec pq r)))
+            (d := .deliver ⟨.partyReply, AdaptivePartyR.ofSpec pq r⟩) ho rfl,
+            show S.env.handle _ _ = _ from adaptiveEnvComp_handle_ofSpec Z κ pq r cont]
+          exact ih r (hprog r) (by omega) ho (by simp [hh])
+      · let ts₁ := ts.stepEnv W (.emit .advQuery q)
+        rw [runFrom_succ_node_of_pure S f (ts := ts₁) (i := .adv) (input := ⟨.advQuery, q⟩)
+          (out := .emit .netQuery q) (s' := .waiting fun r => pure (r, ())) ho rfl
+          (by simp [ts₁, hh]) rfl, adaptSysState_updAdv]
+        rcases f with _ | f
+        · simp [runFrom_zero, ts₁, ho]
+        refine (congrArg (fun p : ProbComp _ => p.eval (some b)) (runAdapt_proto_step mode P A Z κ f
+          (ts₁.stepNode W .adv (.emit .netQuery q)) (some ⟨.inr q, cont⟩)
+          (.waiting fun r => pure (r, ())) sP _ .netReply (fun x => x) _ ho rfl (by simp [ts₁, hh])
+          (adaptProto_handle_net mode P A Z κ q sP))).trans (hbind _ _ fun ⟨nr, sP'⟩ => ?_)
+        rcases f with _ | f
+        · simp [runFrom_zero, ts₁, ho]
+        let ts₃ := (ts₁.stepNode W .adv (.emit .netQuery q)).stepNode W .proto (.emit .netReply nr)
+        rw [runFrom_succ_node_of_pure S f (ts := ts₃) (i := .adv) (input := ⟨.netReply, nr⟩)
+          (out := .emit .advReply nr) (s' := .idle ()) ho rfl (by simp [ts₃, ts₁, hh])
+          (by simp [S, adaptiveTypedPushSystem, execSystem, adaptiveAdvComp, UC.advance_pure,
+            adaptiveAdvAction])]
+        erw [adaptSysState_updAdv]
+        rcases f with _ | f
+        · simp [runFrom_zero, ts₃, ts₁, ho]
+        rw [runFrom_succ_env S f (ts := ts₃.stepNode S.wiring .adv (.emit .advReply nr))
+          (d := .deliver ⟨.advReply, nr⟩) ho rfl]
+        exact ih nr (hprog nr) (by omega) ho (by simp [ts₃, ts₁, hh])
+
+/-- **Exact-step decision lower bound under `UC.adaptiveDummyAdversary`**: if every execution path
+of `Z κ z` deciding a bit selected by `Pred` requires at least `k` scheduler steps before its
+final deciding activation, then every run with `fuel ≤ k` decides each such bit with probability
+`0`. -/
+theorem eval_run_adaptiveTypedPushSystem_dummy_some_eq_zero
+    (mode : UC.CorruptionMode) (P : UC.AdaptiveProtocol n In Out NetQ NetR View)
+    (C₀ : ℕ → Finset (Fin n))
+    (Z : UC.AdaptiveEnvironment n In Out (UC.AdaptiveNetQ n In NetQ)
+      (UC.AdaptiveNetR Out NetR View))
+    (κ : ℕ) (z : List Bool) {Pred : Bool → Bool} {b : Bool} {k fuel : ℕ}
+    (hZ : HasMinAdaptiveDummyStepsFor Pred (Z κ z) k) (hb : Pred b = true) (hfuel : fuel ≤ k) :
+    (run (adaptiveTypedPushSystem mode P (UC.adaptiveDummyAdversary C₀ NetQ NetR) Z κ)
+      z fuel).eval (some b) = 0 := by
+  rcases fuel with _ | f
+  · simp [eval_run_zero]
+  uc_norm [eval_run, eval_init_adaptiveTypedPushSystem mode P
+    (UC.adaptiveDummyAdversary C₀ NetQ NetR) Z κ]
+  simp only [PMF.bind_apply]
+  refine tsum_eq_zero_iff.mpr fun _sA => mul_eq_zero_of_right _ <|
+    tsum_eq_zero_iff.mpr fun sP => mul_eq_zero_of_right _ ?_
+  rw [← ProbComp.eval_map, runFrom_succ_env _ f (d := .start z) rfl rfl]
+  exact eval_runAdaptEnv_dummy_some_eq_zero mode P C₀ Z κ (Z κ z) hb hZ (by omega)
+    (ts := SchedulerState.initial z) (sE := none) (sP := sP) rfl rfl
+
+/-- **Exact-step timeout lower bound under `UC.adaptiveDummyAdversary`**: if every execution path
+of `Z κ z` requires at least `k` scheduler steps before its final deciding activation, then every
+run with `fuel ≤ k` times out with probability `1`. -/
+theorem eval_run_adaptiveTypedPushSystem_dummy_eq_none
+    (mode : UC.CorruptionMode) (P : UC.AdaptiveProtocol n In Out NetQ NetR View)
+    (C₀ : ℕ → Finset (Fin n))
+    (Z : UC.AdaptiveEnvironment n In Out (UC.AdaptiveNetQ n In NetQ)
+      (UC.AdaptiveNetR Out NetR View))
+    (κ : ℕ) (z : List Bool) {k fuel : ℕ}
+    (hZ : HasMinAdaptiveDummySteps (Z κ z) k) (hfuel : fuel ≤ k) :
+    (run (adaptiveTypedPushSystem mode P (UC.adaptiveDummyAdversary C₀ NetQ NetR) Z κ)
+      z fuel).eval = PMF.pure none :=
+  eval_run_eq_pure_none_of_some_eq_zero _ z fun _ =>
+    eval_run_adaptiveTypedPushSystem_dummy_some_eq_zero mode P C₀ Z κ z hZ rfl hfuel
 
 /-- **Adaptive pull-to-push output equivalence (`exec`)**: under `ucPullBridgeFuel bZ tA ≤ fuel`,
 `exec (adaptiveTypedPushSystem mode P A Z κ) z fuel` has the exact same Boolean output distribution
