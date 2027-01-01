@@ -11,7 +11,7 @@ public import CslibFrontier.Init
 public import Mathlib.Algebra.Order.Field.Basic
 public import Mathlib.Data.Fintype.Option
 public import Mathlib.LinearAlgebra.Matrix.DotProduct
-import Mathlib.Data.Fintype.Lattice
+import CslibFrontier.Foundations.Order.FiniteBounds
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -118,17 +118,21 @@ theorem combination_mulVec_self (a : ι → K) : combination a *ᵥ a = 0 := by
 
 variable [IsStrictOrderedRing K]
 
-omit [DecidableEq ι] [Fintype ι] [IsStrictOrderedRing K] in
+omit [DecidableEq ι] [Fintype ι] in
 /-- Between two finite families, with every lower value below every upper value, lies a point. -/
 private theorem exists_between_of_le {α β : Type*} [Finite α] [Finite β] (f : α → K) (g : β → K)
     (h : ∀ a b, f a ≤ g b) : ∃ t, (∀ a, f a ≤ t) ∧ ∀ b, t ≤ g b := by
-  rcases isEmpty_or_nonempty α with _ | _
-  · rcases isEmpty_or_nonempty β with _ | _
-    · exact ⟨0, isEmptyElim, isEmptyElim⟩
-    · obtain ⟨b₀, hb₀⟩ := Finite.exists_min g
-      exact ⟨g b₀, isEmptyElim, hb₀⟩
-  · obtain ⟨a₀, ha₀⟩ := Finite.exists_max f
-    exact ⟨f a₀, ha₀, h a₀⟩
+  classical
+  let _ := Fintype.ofFinite α
+  let _ := Fintype.ofFinite β
+  obtain ⟨t, hlo, hhi⟩ :=
+    Cslib.ForMathlib.Finset.exists_between_of_pairwise_mixed
+      (Finset.univ : Finset α) (Finset.univ : Finset β) f g (fun _ => false) (fun _ => false)
+      (by
+        intro a _ b _
+        simpa using h a b)
+  exact ⟨t, fun a => by simpa using hlo a (Finset.mem_univ _),
+    fun b => by simpa using hhi b (Finset.mem_univ _)⟩
 
 /-- **One step of Fourier–Motzkin elimination**: the system `t • a + v ≤ b` is solvable in `t`
 exactly when the combined system without `t` holds. -/
