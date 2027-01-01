@@ -102,32 +102,6 @@ private theorem compHybridSim_bhOTP_ext (F : DecodablePrimeOrderGroupFamily) (d 
     (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) (Viewρ := Viewρ)
     .adaptive F d A.initial κ)
 
-private theorem close_push_compose (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
-    {A : AdaptiveAdversary 2 In Out (NetQ ⊕ RoutedNetQ 2 SmtInput BHNetQ)
-      (NetR ⊕ RoutedNetR (List Bool) BHNetR) (AdaptiveHybridView Viewρ BHView) AdvQ AdvR}
-    {Z : AdaptiveEnvironment 2 In Out AdvQ AdvR}
-    (hcl : Close (adaptiveExec .adaptive (composeAdaptive ρ (bhOTPChannelSampled F d)) A Z)
-      (adaptiveExec .adaptive (composeAdaptive ρ (fsmtGroupAdaptive F d))
-        (compAdaptiveSim (adaptiveHybridSim .adaptive A.initial
-          (bhOTPSimSampled F d A.initial)) A) Z))
-    {bZ : ℕ → List Bool → ℕ} {tA : ℕ → ℕ} {fuel₁ fuel₂ : ℕ → List Bool → ℕ}
-    (hZ : ∀ κ z, ProbOracleComp.IsQueryBounded (Z κ z) (bZ κ z))
-    (hA : ∀ κ, (A.machine κ).IsExtQueryBounded (tA κ))
-    (hf₁ : ∀ κ z, ucPullBridgeFuel (bZ κ z) (tA κ) ≤ fuel₁ κ z)
-    (hf₂ : ∀ κ z, ucPullBridgeFuel (bZ κ z) (5 * tA κ) ≤ fuel₂ κ z) :
-    Close
-      (fun κ z => TypedPush.exec (adaptiveTypedPushSystem .adaptive
-        (composeAdaptive ρ (bhOTPChannelSampled F d)) A Z κ) z (fuel₁ κ z))
-      (fun κ z => TypedPush.exec (adaptiveTypedPushSystem .adaptive
-        (composeAdaptive ρ (fsmtGroupAdaptive F d))
-        (compAdaptiveSim (adaptiveHybridSim .adaptive A.initial
-          (bhOTPSimSampled F d A.initial)) A) Z κ) z (fuel₂ κ z)) :=
-  (Close.of_eval_eq fun κ z =>
-    eval_exec_adaptiveTypedPushSystem .adaptive _ A Z κ z (hZ κ z) (hA κ) (hf₁ κ z)).trans
-    (hcl.trans (Close.of_eval_eq fun κ z =>
-      (eval_exec_adaptiveTypedPushSystem .adaptive _ _ Z κ z (hZ κ z)
-        (compHybridSim_bhOTP_ext F d (hA κ)) (hf₂ κ z)).symm))
-
 /-- Pointwise single-session composed `UC.TypedPush` zero-timeout completion and unified DDH /
 nonempty-corruption bound for any view-stable outer hybrid caller `ρ` (monolithic `.proto`
 embedding of `composeAdaptive`; no call bound on `ρ`, no `CorruptSync`, no PPT, and tight `5 * tA`
@@ -295,9 +269,9 @@ theorem adaptiveTypedPush_compose_bhOTPChannelSampled_close_of_ddh
         (composeAdaptive ρ (fsmtGroupAdaptive F d))
         (compAdaptiveSim (adaptiveHybridSim .adaptive A.initial
           (bhOTPSimSampled F d A.initial)) A) Z κ) z (fuel₂ κ z)) :=
-  close_push_compose F d
+  adaptiveTypedPush_of_close
     (close_composeAdaptive_bhOTPChannelSampled_fsmt_of_ddh F hddh hparty herase hρ hρR hA hZ hcap)
-    hbZ htA hfuel₁ hfuel₂
+    hbZ htA (fun κ => compHybridSim_bhOTP_ext F d (htA κ)) hfuel₁ hfuel₂
 
 /-- Bundled composed `AdaptiveProfile.execCut` asymptotic `UC.TypedPush` realization under
 `PrimeOrderGroupFamily.DDH` for any `.erasing`, strict-PPT, reachably reply-bounded outer hybrid
@@ -341,7 +315,8 @@ theorem adaptiveTypedPush_compose_bhOTPChannelSampled_execCut_of_ddh
           (composeAdaptive ρ (fsmtGroupAdaptive F d)) S Z κ) z (fuel₂ κ z)) :=
   let hw := composeAdaptive_bhOTPChannelSampled_execCut_witness_of_ddh
     F hd hddh control hparty hρ hρE hρR hA
-  ⟨hw.eligible, hw.carry Z hZ, close_push_compose F d (hw.close Z hZ) hbZ htA hfuel₁ hfuel₂⟩
+  ⟨hw.eligible, hw.carry Z hZ, adaptiveTypedPush_of_close (hw.close Z hZ) hbZ htA
+    (fun κ => compHybridSim_bhOTP_ext F d (htA κ)) hfuel₁ hfuel₂⟩
 
 /-- DDH-free, steadiness-free closed uniform strict-PPT output laws (`IsPPT encBool`) for both the
 real and simulated ideal composed `adaptiveTypedPushSystem` runs in `.adaptive` mode (output laws
@@ -371,14 +346,11 @@ theorem isPPT_adaptiveTypedPush_compose_bhOTPChannelSampled
         (composeAdaptive ρ (fsmtGroupAdaptive F d))
         (compAdaptiveSim (adaptiveHybridSim .adaptive A.initial
           (bhOTPSimSampled F d A.initial)) A) Z κ) z (fuel₂ κ z)) :=
-  ⟨(isPPT_adaptiveExec_composeAdaptive_bhOTPChannelSampled .adaptive F hd control
-      hparty hρ hρE hρR hA hAinit hZ hcap).congr fun κ z =>
-      (eval_exec_adaptiveTypedPushSystem .adaptive _ A Z κ z
-        (hbZ κ z) (htA κ) (hfuel₁ κ z)).symm,
-    (isPPT_adaptiveExec_composeAdaptive_fsmtGroupAdaptive_bhOTPSimSampled F hd control
-      hparty hρ hρE hρR hA hAinit hZ hcap).congr fun κ z =>
-      (eval_exec_adaptiveTypedPushSystem .adaptive _ _ Z κ z
-        (hbZ κ z) (compHybridSim_bhOTP_ext F d (htA κ)) (hfuel₂ κ z)).symm⟩
+  ⟨isPPT_adaptiveTypedPush (isPPT_adaptiveExec_composeAdaptive_bhOTPChannelSampled .adaptive F hd
+      control hparty hρ hρE hρR hA hAinit hZ hcap) hbZ htA hfuel₁,
+    isPPT_adaptiveTypedPush (isPPT_adaptiveExec_composeAdaptive_fsmtGroupAdaptive_bhOTPSimSampled
+      F hd control hparty hρ hρE hρR hA hAinit hZ hcap) hbZ
+      (fun κ => compHybridSim_bhOTP_ext F d (htA κ)) hfuel₂⟩
 
 end Compose
 

@@ -446,25 +446,6 @@ theorem isBounded_bhOTPSimSampled (F : DecodablePrimeOrderGroupFamily) (d : ℕ 
       not_false_eq_true, Bool.false_eq_true, or_true, or_false, and_true, and_false,
       ↓reduceIte] <;> omega
 
-private theorem isExtQueryBounded_liftSimSubNet {n : ℕ}
-    {In Out NetQ NetR SubIn SubOut NQ₂ NR₂ Viewρ View₂ α : Type}
-    (expectedC : Finset (Fin n))
-    {program : ProbOracleComp (netSpec (AdaptiveNetQ n SubIn NQ₂)
-      (AdaptiveNetR SubOut NR₂ View₂)) α} {m : ℕ}
-    (h : ProbOracleComp.IsQueryBounded program m) :
-    ProbOracleComp.IsQueryBounded
-      (liftSimSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) (Viewρ := Viewρ)
-        expectedC program) m := by
-  refine OracleComp.IsCostBounded.interpret (fun q => ?_) h
-  rcases q with k | (⟨_, _⟩ | _ | _)
-  · exact OracleComp.IsCostBounded.query (Sum.inl k)
-  · exact (OracleComp.isCostBounded_map_iff ..).mpr (ProbOracleComp.IsQueryBounded.query _)
-  · dsimp only [OracleComp.sumHandler]
-    split_ifs
-    · exact (OracleComp.isCostBounded_map_iff ..).mpr (ProbOracleComp.IsQueryBounded.query _)
-    · exact .pure _ _
-  · exact (OracleComp.isCostBounded_map_iff ..).mpr (ProbOracleComp.IsQueryBounded.query _)
-
 /-- Tight all-states per-activation external-query budget `5` for
 `adaptiveHybridSim mode C₀ (bhOTPSimSampled F d C₀)` in every `CorruptionMode`: because
 `bhOTPSimSampled` makes at most `4` external queries on `.corrupt i`, the extra outer `.corrupt i`

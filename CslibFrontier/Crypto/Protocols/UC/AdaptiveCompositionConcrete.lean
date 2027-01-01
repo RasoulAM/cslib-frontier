@@ -9,9 +9,9 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveConcrete
 public import CslibFrontier.Crypto.Protocols.UC.CompositionConcrete
+public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Crypto.Game.AttackReplay
-import CslibFrontier.Crypto.Protocols.UC.MachineClosenessConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Languages.Probabilistic.ZeroCoin
@@ -42,9 +42,12 @@ expose caller-supplied `AdaptiveProtocol.view` snapshots.
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.composeAdaptive_isBounded`,
-  `Cslib.Crypto.Protocols.UC.absorbAdaptiveHybrid_isQueryBounded_at`: concrete non-polynomial
+  `Cslib.Crypto.Protocols.UC.absorbAdaptiveHybrid_isQueryBounded_at`,
+  `Cslib.Crypto.Protocols.UC.isExtQueryBounded_liftSimSubNet`,
+  `Cslib.Crypto.Protocols.UC.isExtQueryBounded_adaptiveHybridSim`: concrete non-polynomial
   call-budget preservation for `composeAdaptive` (via `adaptiveCompSimBound`) and
-  `absorbAdaptiveHybrid` (via `adaptiveAbsorbBound`).
+  `absorbAdaptiveHybrid` (via `adaptiveAbsorbBound`), plus external-query budgets for
+  `liftSimSubNet` and `adaptiveHybridSim`.
 * `Cslib.Crypto.Protocols.UC.composeAdaptive_dummy_indistinguishableWithin_of_corruptSync`,
   `Cslib.Crypto.Protocols.UC.composeAdaptive_indistinguishableWithin_of_corruptSync`: concrete
   `CorruptSync` adaptive composition using `adaptiveAbsorbBound` without `.status` probe overhead.
@@ -125,6 +128,51 @@ theorem absorbAdaptiveHybrid_isQueryBounded_at (mode : CorruptionMode) (C₀ : �
   rw [absorbAdaptiveHybrid_apply, Machine.link]
   exact (Machine.isQueryBounded_sample hInit).bind fun s =>
     (OracleComp.isCostBounded_map_iff _ _ _).mpr (hRun s)
+
+/-- Lifting a subroutine-simulator program through `liftSimSubNet` preserves its external-only
+`ProbOracleComp.IsQueryBounded` query budget with zero overhead (private samples are not
+counted). -/
+theorem isExtQueryBounded_liftSimSubNet {α : Type} (expectedC : Finset (Fin n))
+    {program : ProbOracleComp
+      (netSpec (AdaptiveNetQ n SubIn NQ₂) (AdaptiveNetR SubOut NR₂ View₂)) α} {t : ℕ}
+    (h : ProbOracleComp.IsQueryBounded program t) :
+    ProbOracleComp.IsQueryBounded
+      (liftSimSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) (Viewρ := Viewρ)
+        expectedC program) t := by
+  refine OracleComp.IsCostBounded.interpret (fun q => ?_) h
+  rcases q with k | (⟨_, _⟩ | _ | _)
+  · exact OracleComp.IsCostBounded.query (Sum.inl k)
+  · exact (OracleComp.isCostBounded_map_iff ..).mpr (ProbOracleComp.IsQueryBounded.query _)
+  · dsimp only [OracleComp.sumHandler]
+    split_ifs
+    · exact (OracleComp.isCostBounded_map_iff ..).mpr (ProbOracleComp.IsQueryBounded.query _)
+    · exact .pure _ _
+  · exact (OracleComp.isCostBounded_map_iff ..).mpr (ProbOracleComp.IsQueryBounded.query _)
+
+/-- Pointwise-at-`κ` external-query budget for `adaptiveHybridSim`: if the subroutine simulator
+`S_D` makes at most `tS` external network queries per activation, then
+`adaptiveHybridSim mode C₀ S_D` makes at most `tS + 1` (the extra query corrupts a party in the
+outer hybrid). Private samples are not counted. -/
+theorem isExtQueryBounded_adaptiveHybridSim (mode : CorruptionMode) (C₀ : ℕ → Finset (Fin n))
+    {S_D : AdaptiveAdversary n SubIn SubOut NQ₂ NR₂ View₂
+      (AdaptiveNetQ n SubIn NQ₁) (AdaptiveNetR SubOut NR₁ View₁)} {κ tS : ℕ}
+    (hS : (S_D.machine κ).IsExtQueryBounded tS) :
+    ((adaptiveHybridSim (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) (Viewρ := Viewρ)
+      mode C₀ S_D).machine κ).IsExtQueryBounded (tS + 1) := by
+  rintro q ⟨sS, expectedC⟩
+  rcases q with ⟨_, _⟩ | i | (_ | q)
+  · exact ((OracleComp.isCostBounded_map_iff ..).mpr
+      (ProbOracleComp.IsQueryBounded.query _)).mono (by omega)
+  · refine (congrArg (ProbOracleComp.IsQueryBounded · _)
+      (adaptiveHybridSimMachine_handle_corrupt mode _ _ i (sS, expectedC))).mpr ?_
+    split_ifs
+    · exact .pure _ _
+    · exact ((isExtQueryBounded_liftSimSubNet _ (hS (.corrupt i) sS)).bind fun _ =>
+        (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0).mono le_rfl
+  · exact ((OracleComp.isCostBounded_map_iff ..).mpr
+      (ProbOracleComp.IsQueryBounded.query _)).mono (by omega)
+  · exact ((isExtQueryBounded_liftSimSubNet _ (hS (routedToAdaptiveNetQ q) sS)).bind
+      fun _ => .pure _ 0).mono (Nat.le_succ _)
 
 /-! ### `CorruptSync` and transitive concrete adaptive composition -/
 

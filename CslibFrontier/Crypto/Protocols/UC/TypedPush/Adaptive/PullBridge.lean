@@ -66,8 +66,10 @@ statistical, unbounded-local-computation, call-bounded, snapshot adaptive-corrup
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_init_adaptiveTypedPushSystem`,
   `eval_run_adaptiveTypedPushSystem`, `eval_exec_adaptiveTypedPushSystem`,
   `eval_run_adaptiveTypedPushSystem_none_eq_zero`,
-  `eval_exec_adaptiveTypedPushSystem_of_polyBounded`: exact output-distribution equality with
-  `UC.adaptiveExec` and zero timeout mass at `ucPullBridgeFuel bZ tA ≤ fuel`.
+  `eval_exec_adaptiveTypedPushSystem_of_polyBounded`,
+  `adaptiveTypedPush_of_close`, `isPPT_adaptiveTypedPush`: exact output-distribution equality with
+  `UC.adaptiveExec`, zero timeout mass at `ucPullBridgeFuel bZ tA ≤ fuel`, and computational
+  closeness / strict-PPT output-law lifts.
 
 (Unconditional all-fuel mode independence and static-bridge agreement live in
 `CslibFrontier/Crypto/Protocols/UC/TypedPush/Adaptive/StaticBridge.lean`.)
@@ -792,6 +794,45 @@ theorem eval_exec_adaptiveTypedPushSystem_of_polyBounded
   eval_exec_adaptiveTypedPushSystem mode P A Z κ z
     ((hZ κ z).of_le fun q => by cases q <;> simp)
     (fun q s => ((hA κ).2 q s).of_le fun q' => by cases q' <;> simp) hfuel
+
+/-- Computational closeness of two adaptive pull executions carries over to the embedded push
+executions, once each side has the fuel for its own external-query budget. -/
+theorem adaptiveTypedPush_of_close {NQ₁ NR₁ V₁ NQ₂ NR₂ V₂ : Type} {mode : UC.CorruptionMode}
+    {P : UC.AdaptiveProtocol n In Out NQ₁ NR₁ V₁}
+    {Q : UC.AdaptiveProtocol n In Out NQ₂ NR₂ V₂}
+    {A : UC.AdaptiveAdversary n In Out NQ₁ NR₁ V₁ AdvQ AdvR}
+    {S : UC.AdaptiveAdversary n In Out NQ₂ NR₂ V₂ AdvQ AdvR}
+    {Z : UC.AdaptiveEnvironment n In Out AdvQ AdvR}
+    (h : UC.Computational.Close (UC.adaptiveExec mode P A Z) (UC.adaptiveExec mode Q S Z))
+    {bZ : ℕ → List Bool → ℕ} {tA tS : ℕ → ℕ} {fuel₁ fuel₂ : ℕ → List Bool → ℕ}
+    (hZ : ∀ κ z, ProbOracleComp.IsQueryBounded (Z κ z) (bZ κ z))
+    (hA : ∀ κ q s, ProbOracleComp.IsQueryBounded (((A.machine κ).handle q).run s) (tA κ))
+    (hS : ∀ κ q s, ProbOracleComp.IsQueryBounded (((S.machine κ).handle q).run s) (tS κ))
+    (hf₁ : ∀ κ z, ucPullBridgeFuel (bZ κ z) (tA κ) ≤ fuel₁ κ z)
+    (hf₂ : ∀ κ z, ucPullBridgeFuel (bZ κ z) (tS κ) ≤ fuel₂ κ z) :
+    UC.Computational.Close
+      (fun κ z => exec (adaptiveTypedPushSystem mode P A Z κ) z (fuel₁ κ z))
+      (fun κ z => exec (adaptiveTypedPushSystem mode Q S Z κ) z (fuel₂ κ z)) :=
+  (UC.Computational.Close.of_eval_eq fun κ z => eval_exec_adaptiveTypedPushSystem mode P A Z κ z
+      (hZ κ z) (hA κ) (hf₁ κ z)).trans
+    (h.trans (UC.Computational.Close.of_eval_eq fun κ z => (eval_exec_adaptiveTypedPushSystem
+      mode Q S Z κ z (hZ κ z) (hS κ) (hf₂ κ z)).symm))
+
+/-- A strict-PPT output law of an adaptive pull execution carries over to the embedded push
+execution. It does not bound the running time of the scheduler. -/
+theorem isPPT_adaptiveTypedPush {mode : UC.CorruptionMode}
+    {P : UC.AdaptiveProtocol n In Out NetQ NetR View}
+    {A : UC.AdaptiveAdversary n In Out NetQ NetR View AdvQ AdvR}
+    {Z : UC.AdaptiveEnvironment n In Out AdvQ AdvR}
+    (h : IsPPT Turing.MultiTapeTM.encBool (UC.adaptiveExec mode P A Z))
+    {bZ fuel : ℕ → List Bool → ℕ} {tA : ℕ → ℕ}
+    (hZ : ∀ κ z, ProbOracleComp.IsQueryBounded (Z κ z) (bZ κ z))
+    (hA : ∀ κ q s, ProbOracleComp.IsQueryBounded (((A.machine κ).handle q).run s) (tA κ))
+    (hf : ∀ κ z, ucPullBridgeFuel (bZ κ z) (tA κ) ≤ fuel κ z) :
+    IsPPT Turing.MultiTapeTM.encBool
+      (fun κ z => exec (adaptiveTypedPushSystem mode P A Z κ) z (fuel κ z)) :=
+  h.congr fun κ z =>
+    (eval_exec_adaptiveTypedPushSystem mode P A Z κ z (hZ κ z) (hA κ) (hf κ z)).symm
 
 end BridgeTheorems
 

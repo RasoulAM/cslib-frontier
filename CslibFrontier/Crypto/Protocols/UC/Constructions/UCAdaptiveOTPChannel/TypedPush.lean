@@ -136,29 +136,6 @@ private theorem sampled_push_eq {n : ℕ} {In Out NetQ NetR View AdvQ AdvR : Typ
   PMF.bind_congr_on_support _ _ _ fun z hz =>
     eval_exec_adaptiveTypedPushSystem mode P A Z κ z (hZ z hz) hA (hf z hz)
 
-private theorem close_push_bhOTP (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
-    {AdvQ AdvR : Type}
-    {A : AdaptiveAdversary 2 SmtInput (List Bool) BHNetQ BHNetR BHView AdvQ AdvR}
-    {Z : AdaptiveEnvironment 2 SmtInput (List Bool) AdvQ AdvR}
-    (hcl : Close (adaptiveExec .adaptive (bhOTPChannelSampled F d) A Z)
-      (adaptiveExec .adaptive (fsmtGroupAdaptive F d)
-        (compAdaptiveSim (bhOTPSimSampled F d A.initial) A) Z))
-    {bZ : ℕ → List Bool → ℕ} {tA : ℕ → ℕ} {fuel₁ fuel₂ : ℕ → List Bool → ℕ}
-    (hZ : ∀ κ z, ProbOracleComp.IsQueryBounded (Z κ z) (bZ κ z))
-    (hA : ∀ κ, (A.machine κ).IsExtQueryBounded (tA κ))
-    (hf₁ : ∀ κ z, ucPullBridgeFuel (bZ κ z) (tA κ) ≤ fuel₁ κ z)
-    (hf₂ : ∀ κ z, ucPullBridgeFuel (bZ κ z) (5 * tA κ) ≤ fuel₂ κ z) :
-    Close
-      (fun κ z => TypedPush.exec (adaptiveTypedPushSystem .adaptive (bhOTPChannelSampled F d)
-        A Z κ) z (fuel₁ κ z))
-      (fun κ z => TypedPush.exec (adaptiveTypedPushSystem .adaptive (fsmtGroupAdaptive F d)
-        (compAdaptiveSim (bhOTPSimSampled F d A.initial) A) Z κ) z (fuel₂ κ z)) :=
-  (Close.of_eval_eq fun κ z =>
-    eval_exec_adaptiveTypedPushSystem .adaptive _ A Z κ z (hZ κ z) (hA κ) (hf₁ κ z)).trans
-    (hcl.trans (Close.of_eval_eq fun κ z =>
-      (eval_exec_adaptiveTypedPushSystem .adaptive _ _ Z κ z (hZ κ z)
-        (compSim_bhOTP_ext F d (hA κ)) (hf₂ κ z)).symm))
-
 private theorem sampled_bhOTP_advantage_le (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
     {AdvQ AdvR : Type}
     (A : AdaptiveAdversary 2 SmtInput (List Bool) BHNetQ BHNetR BHView AdvQ AdvR)
@@ -292,7 +269,8 @@ theorem adaptiveTypedPush_bhOTPChannelSampled_close_of_nonempty
         A Z κ) z (fuel₁ κ z))
       (fun κ z => TypedPush.exec (adaptiveTypedPushSystem .adaptive (fsmtGroupAdaptive F d)
         (compAdaptiveSim (bhOTPSimSampled F d A.initial) A) Z κ) z (fuel₂ κ z)) :=
-  close_push_bhOTP F d (close_bhOTPChannelSampled_fsmt_of_nonempty F d A hne Z) hZ hA hfuel₁ hfuel₂
+  adaptiveTypedPush_of_close (close_bhOTPChannelSampled_fsmt_of_nonempty F d A hne Z)
+    hZ hA (fun κ => compSim_bhOTP_ext F d (hA κ)) hfuel₁ hfuel₂
 
 /-- Concrete `AdaptiveProfile.execCut` DDH reduction lemma lifted to `adaptiveTypedPushSystem` (not
 a runtime-indexed security theorem): for polynomial-time computable `d` and every
@@ -381,11 +359,11 @@ theorem adaptiveTypedPush_bhOTPChannelSampled_close_of_ddh
         A Z κ) z (fuel₁ κ z))
       (fun κ z => TypedPush.exec (adaptiveTypedPushSystem .adaptive (fsmtGroupAdaptive F d)
         (compAdaptiveSim (bhOTPSimSampled F d A.initial) A) Z κ) z (fuel₂ κ z)) :=
-  close_push_bhOTP F d
+  adaptiveTypedPush_of_close
     ((Close.of_eval_eq fun _ _ => by rw [adaptiveExec_eq_adaptiveExec_dummy]).trans
       ((close_bhOTPChannelSampled_fsmt_of_ddh F hddh (ppt_bhDummyInterface hAZ)).trans
         (Close.of_eval_eq fun _ _ => by rw [adaptiveExec_compAdaptiveSim])))
-    hZ hA hfuel₁ hfuel₂
+    hZ hA (fun κ => compSim_bhOTP_ext F d (hA κ)) hfuel₁ hfuel₂
 
 /-- Bundled `AdaptiveProfile.execCut` asymptotic `UC.TypedPush` realization of `fsmtGroupAdaptive`
 by `bhOTPChannelSampled` under `PrimeOrderGroupFamily.DDH` (`.adaptive` mode, no steadiness
@@ -417,7 +395,8 @@ theorem adaptiveTypedPush_bhOTPChannelSampled_execCut_of_ddh
         (fun κ z => TypedPush.exec (adaptiveTypedPushSystem .adaptive (fsmtGroupAdaptive F d)
           S Z κ) z (fuel₂ κ z)) :=
   let hw := bhOTPChannelSampled_execCut_witness_of_ddh F hd hddh control hA
-  ⟨hw.eligible, hw.carry Z hZ, close_push_bhOTP F d (hw.close Z hZ) hbZ htA hfuel₁ hfuel₂⟩
+  ⟨hw.eligible, hw.carry Z hZ, adaptiveTypedPush_of_close (hw.close Z hZ) hbZ htA
+    (fun κ => compSim_bhOTP_ext F d (htA κ)) hfuel₁ hfuel₂⟩
 
 /-- DDH-free closed uniform strict-PPT output laws (`IsPPT encBool`) for both the real and simulated
 ideal `adaptiveTypedPushSystem` runs in every `CorruptionMode`, on `execCut`-eligible `A` and
@@ -450,12 +429,12 @@ theorem isPPT_adaptiveTypedPush_bhOTPChannelSampled (mode : CorruptionMode)
       bhViewDecoder rfl .adaptive A.initial _⟩
   obtain ⟨⟨hSP, hSinit⟩, htests⟩ := bhOTPChannelSampled_execCut_concrete_ddh F hd control hA
   obtain ⟨⟨_, hcapS, _⟩, _, _⟩ := htests Z hT
-  exact ⟨(isPPT_adaptiveExec_bhOTPChannelSampled mode F hd control hA.1 hA.2 hZ hcap).congr
-      fun κ z => (eval_exec_adaptiveTypedPushSystem mode _ A Z κ z
-        (hbZ κ z) (htA κ) (hfuel₁ κ z)).symm,
-    (isPPT_adaptiveExec_fsmtGroupAdaptive mode F hd control hSP hSinit hZ hcapS).congr
-      fun κ z => (eval_exec_adaptiveTypedPushSystem mode _ _ Z κ z
-        (hbZ κ z) (compSim_bhOTP_ext F d (htA κ)) (hfuel₂ κ z)).symm⟩
+  exact ⟨isPPT_adaptiveTypedPush
+      (isPPT_adaptiveExec_bhOTPChannelSampled mode F hd control hA.1 hA.2 hZ hcap)
+      hbZ htA hfuel₁,
+    isPPT_adaptiveTypedPush
+      (isPPT_adaptiveExec_fsmtGroupAdaptive mode F hd control hSP hSinit hZ hcapS)
+      hbZ (fun κ => compSim_bhOTP_ext F d (htA κ)) hfuel₂⟩
 
 private theorem eval_exec_plugRouter {n : ℕ} {In Out NetQ NetR View AdvQ AdvR : Type}
     (mode : CorruptionMode) (P : AdaptiveProtocol n In Out NetQ NetR View)
