@@ -11,8 +11,11 @@ import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Probability.BinaryEntropy
 import CslibFrontier.Probability.AdditiveChannel.Reverse
 import CslibFrontier.Probability.Divergence
+import CslibFrontier.Probability.Divergence.Chain
 import CslibFrontier.Probability.Divergence.Coin
+import CslibFrontier.Probability.Divergence.Mixture
 import CslibFrontier.Probability.Divergence.MixtureDerivative
+import CslibFrontier.Probability.Divergence.Product
 import CslibFrontier.Probability.Divergence.Quantization
 import CslibFrontier.Probability.Entropy.CrossEntropy
 import CslibFrontier.Probability.Entropy.Infinite
@@ -185,6 +188,92 @@ register_result "xor-equivocation" where
     c65b5162177fbc73b67cc91269c3aae9ca9c8e4e \
     (https://github.com/cslib-community/cslib-frontier/pull/25396#independent-source-check)."
   scope := "Uniform input. The flip probability is the disagreement probability."
+
+register_result "measurable-conditional-divergence" where
+  title := "Measurability and the integral chain rule for divergence"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Lemma 2.13, Definition 2.14 and Theorem 2.15",
+      locator := "CUP prepublication 2024-08-16, pp. 31–32 (PDF pp. 56–57), (2.24)" }
+  ]
+  theorems := [
+    Cslib.Probability.measurable_klDiv_kernel,
+    Cslib.Probability.klDiv_compProd_right_eq_lintegral,
+    Cslib.Probability.klDiv_compProd_eq_add_lintegral
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    b835094b06bf2ba5b417b1a93ea78bb52b7b2ebf \
+    (https://github.com/cslib-community/cslib-frontier/pull/25348#independent-source-check)."
+  scope := "Finite measures. Countable inputs or countably generated outputs."
+
+register_result "divergence-product-decomposition" where
+  title := "Divergence decomposition against product laws"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 2.16(c), corrected equality criterion",
+      locator := "CUP prepublication 2024-08-16, p. 33 (PDF p. 58), (2.27)" }
+  ]
+  theorems := [
+    Cslib.Probability.klDiv_pi_eq_add_sum,
+    Cslib.Probability.klDiv_pi_eq_sum_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    f77d47a90f19fce94968881f9f004fb033485517 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25348#independent-source-check)."
+  scope := "Arbitrary measurable factors in (2.27), including equality at infinite marginal sum."
+
+register_result "divergence-conditioning-equality" where
+  title := "Equality in convexity of divergence for mixtures"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 2.16(e), corrected equality criterion",
+      locator := "CUP prepublication 2024-08-16, pp. 33–34 (PDF pp. 58–59)" }
+  ]
+  theorems := [
+    Cslib.Probability.klDiv_comp_le_lintegral,
+    Cslib.Probability.klDiv_comp_eq_lintegral_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    f77d47a90f19fce94968881f9f004fb033485517 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25348#independent-source-check)."
+  scope := "Finite mixing measure and finite kernels with Markov reverse versions. \
+    Infinite output divergence also gives equality."
+
+register_result "divergence-processing-equality" where
+  title := "Equality in data processing for a common channel"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 2.17, corrected equality criterion",
+      locator := "CUP prepublication 2024-08-16, pp. 34–35 (PDF pp. 59–60), (2.28)" }
+  ]
+  theorems := [
+    Cslib.Probability.klDiv_comp_right_eq_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    f77d47a90f19fce94968881f9f004fb033485517 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25348#independent-source-check)."
+  scope := "Finite inputs to one Markov kernel. Equality holds for infinite output \
+    divergence or vanishing reverse conditional divergence."
+
+register_result "divergence-embedding" where
+  title := "Divergence is invariant under measurable embeddings"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Corollary 2.18",
+      locator := "CUP prepublication 2024-08-16, p. 35 (PDF p. 60)" }
+  ]
+  theorems := [
+    Cslib.Probability.klDiv_map_measurableEmbedding
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    7251d573fd272e18dae879a17ff7fcedd2546d48 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25348#independent-source-check)."
+  scope := "Includes measurable injections between standard Borel spaces."
 
 register_result "geometric-entropy" where
   title := "Entropy of the number of failures before a success"
