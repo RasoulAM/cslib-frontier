@@ -49,8 +49,8 @@ registered in `CslibFrontierResults.Entries.CKKSChebyshevNative`. Eleven stage t
 and five PPT) for `ckksChebDouble`, `ckksChebBabyStep`, `ckksChebBabyTableResidues`,
 `ckksChebGiantChainResidues`, `ckksChebCombineStep`, and `ckksChebBSGSRec_fold_eq` remain public,
 along with the reusable encoding-bound predicate `ctBounded` and helpers `ctBounded_enc_le`,
-`ctBounded_input_le`, `ckksChebBSGSResidues_ctBounded`, and
-`computableInPolyTime_ckksEncDec`.
+`ctBounded_input_le`, `keys_qs_getD_le`, `ctModSwitchResidues_ctBounded`,
+`ckksChebBSGSResidues_ctBounded`, and `computableInPolyTime_ckksEncDec`.
 Noise bounds are chained from `CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean`.
 Coefficient synthesis (Remez / Chebyshev interpolation), `ModRaise`, and linear transforms are out
 of scope.
@@ -76,6 +76,7 @@ of scope.
   polynomial-time Turing machine certificates (only `d` is unary on headline theorems, and
   `maxBaby`/`maxSteps` are derived from `leafCoeffs` inside `ckksChebBSGSResidues`).
 * `Cslib.Crypto.RLWE.CKKS.ctBounded_enc_le`, `Cslib.Crypto.RLWE.CKKS.ctBounded_input_le`,
+  `Cslib.Crypto.RLWE.CKKS.keys_qs_getD_le`, `Cslib.Crypto.RLWE.CKKS.ctModSwitchResidues_ctBounded`,
   `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_ctBounded`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncDec`: reusable ciphertext length/bit-length
   bounds and encrypt-evaluate-decrypt wrapper for leveled CKKS polynomial-time composition.
@@ -101,7 +102,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.Chebyshev 
 /-! ### 3. Encoding-Length Bounds and `@[fun_prop]` Polynomial-Time Certificates -/
 
 /-- Component length and per-residue bit-length bound for a residue-list ciphertext. -/
-def ctBounded (maxLen maxBits : ℕ) (ct : List ℕ × List ℕ) : Prop :=
+@[expose] def ctBounded (maxLen maxBits : ℕ) (ct : List ℕ × List ℕ) : Prop :=
   ct.1.length ≤ maxLen ∧ ct.2.length ≤ maxLen ∧
     (∀ r ∈ ct.1, (encNat r).length ≤ maxBits) ∧ (∀ r ∈ ct.2, (encNat r).length ≤ maxBits)
 
@@ -142,7 +143,8 @@ private theorem encElem_getD_le {β : Type} (e : β ↪ List Bool) {maxBits : �
   · rw [hdef]
     exact hd
 
-private theorem keys_qs_getD_le {maxBits : ℕ} (keys : CKKSLeveledKeysResidues) (k : ℕ)
+/-- The encoded modulus at index `k` (or default `0`) of `keys` has length at most `maxBits`. -/
+theorem keys_qs_getD_le {maxBits : ℕ} (keys : CKKSLeveledKeysResidues) (k : ℕ)
     (hk : (encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits) :
     (encNat (keys.qs.getD k 0)).length ≤ maxBits :=
   encElem_getD_le encNat 0 ((keys_enc_le keys).1.trans (by omega)) (by omega)
@@ -179,7 +181,8 @@ private theorem ctModSwitchResidues_zero_target (q maxLen : ℕ) (ct : List ℕ 
   exact ⟨by simpa [ctModSwitchResidues] using hl.1, by simpa [ctModSwitchResidues] using hl.2,
     hz ct.1, hz ct.2⟩
 
-private theorem ctModSwitchResidues_ctBounded (q q' maxLen maxBits : ℕ)
+/-- Modulus-switching a ciphertext with component lengths at most `maxLen` stays `ctBounded`. -/
+theorem ctModSwitchResidues_ctBounded (q q' maxLen maxBits : ℕ)
     (hq'B : (encNat q').length ≤ maxBits) (hzB : (encNat 0).length ≤ maxBits)
     (ct : List ℕ × List ℕ) (hl : ct.1.length ≤ maxLen ∧ ct.2.length ≤ maxLen) :
     ctBounded maxLen maxBits (ctModSwitchResidues q q' ct) := by

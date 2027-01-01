@@ -42,8 +42,9 @@ register_result "ckks-max-sort-native-equiv" where
     from CslibFrontier/Crypto/Computational/RLWE/CKKS/MaxSort.lean in \
     CslibFrontier/Crypto/Computational/RLWE/CKKS/MaxSortNative/Core.lean (re-exported by \
     CslibFrontier/Crypto/Computational/RLWE/CKKS/MaxSortNative.lean), reusing \
-    CslibFrontier/Crypto/Computational/RLWE/CKKS/SignApproxNative.lean and \
-    CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative/Core.lean. All exactness theorems \
+    CslibFrontier/Crypto/Computational/RLWE/CKKS/SignApproxNative.lean, \
+    CslibFrontier/Crypto/Computational/RLWE/CKKS/ChebyshevNative/Core.lean, and \
+    CslibFrontier/Crypto/Computational/RLWE/BitonicLayerNative.lean. All exactness theorems \
     quantify over P : LeveledParams m (supplying P.q_pos at every level), with level-table bounds \
     guarded on non-trivial output modulus/size: P.q ℓ ≠ 1 → ℓ + 1 + 3 * k ≤ top \
     (ckksAbsResidues_eq, ckksAbsDecryptResidues_eq), P.q ℓ ≠ 1 → ℓ + 1 + 3 * (k + 1) ≤ top \
@@ -57,8 +58,14 @@ register_result "ckks-max-sort-native-equiv" where
     (ckksBitonicSortDecryptResidues_eq). leveledKeysResidues, signStepLeafTables, \
     chebBSGSLeafCoeffs, reluRoundLeaves, and stageRoundLeaves are noncomputable. The four \
     centered integer decrypt pipelines take a signed secret key s_key reduced modulo both input \
-    and output level moduli. Does not prove new noise bounds, polynomial-approximation bounds, \
-    non-power-of-two padding, bootstrapping, or IND-CPA security reductions."
+    and output level moduli. The tournament maximum drops an unpaired trailing ciphertext each \
+    round via pairAdjacent and returns the zero ciphertext when empty. The raw half-split compare \
+    layer drops an odd last element, \
+    ckksBitonicLayerStepResidues partitions into blocks via repeated drops, and merge/sort run \
+    layers paired by zip retaining any partial-block remainder (exact theorems assume power-of-two \
+    arity and the canonical stageRoundLeaves schedule). Does not prove new noise bounds, \
+    polynomial-approximation bounds, non-power-of-two padding, bootstrapping, or IND-CPA security \
+    reductions."
 
 register_result "ckks-max-sort-native-decode" where
   title := "Complex-slot CKKS.decode bridges and analytic error bounds for native leveled CKKS \
@@ -124,9 +131,9 @@ register_result "ckks-max-sort-native-polytime" where
     roundLeaves, layerLeaves, ascending, depth, kj, signed secret key s_key, plaintext input \
     records CKKSPlainInput, masks, messages, errors, and ciphertexts in binary \
     (encNat / encBool / encIntBin / encList / encCtResidues / encCKKSLeveledKeysResidues / \
-    encCKKSPlainInput / encIntTable / encList encIntTable / encRoundLeaves). Sign iteration count \
-    k, round count r, merge height m, and sort depth are derived directly from the encoded table \
-    and ciphertext \
+    encCKKSPlainInput / encIntTable / encList encIntTable / encCKKSReluRoundLeaves). Sign \
+    iteration count k, round count r, merge height m, and sort depth are derived directly from \
+    the encoded table and ciphertext \
     list lengths, so there are no unary k, r, m, or depth arguments. Precomputed leveled key \
     bundles (keys) and leaf tables (stepLeaves, compLeaves, roundLeaves, layerLeaves) are passed \
     as binary inputs, so the bounds are polynomial in their encoded sizes rather than in binary \

@@ -99,8 +99,10 @@ adaptive step counts, lazy rescaling, and IND-CPA security reductions are out of
   polynomial-time Turing machine certificates (only `d` is unary).
 * `Cslib.Crypto.RLWE.CKKS.signStepLeafTables_length`,
   `Cslib.Crypto.RLWE.CKKS.ckksDecryptInt_q1_eq_zero`,
-  `Cslib.Crypto.RLWE.CKKS.decode_of_eq_centerLift`: shared CKKS helper lemmas for downstream
-  leveled pipelines.
+  `Cslib.Crypto.RLWE.CKKS.phase_q1_eq_zero`,
+  `Cslib.Crypto.RLWE.CKKS.decode_of_eq_centerLift`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksMulRescaleAt`: shared CKKS helper lemmas for
+  downstream leveled pipelines.
 
 ## References
 
@@ -336,7 +338,8 @@ theorem ckksDecryptInt_q1_eq_zero (d : ℕ) (s : List ℕ) (ct : List ℕ × Lis
   simp [ckksDecryptIntResidues, subResidues, padResidues, negacyclicMulResidues,
     valMinAbsResidue]
 
-private theorem phase_q1_eq_zero {m ℓ : ℕ} (P : LeveledParams m) (hq : P.q ℓ = 1)
+/-- Any ciphertext phase modulo `P.q ℓ = 1` is identically zero. -/
+theorem phase_q1_eq_zero {m ℓ : ℕ} (P : LeveledParams m) (hq : P.q ℓ = 1)
     (ct : Ciphertext (2 ^ m) (P.q ℓ)) (s : Negacyclic (ZMod (P.q ℓ)) (2 ^ m)) :
     ct.phase s = 0 := by
   have : Subsingleton (ZMod (P.q ℓ)) := hq ▸ inferInstance
@@ -704,6 +707,33 @@ theorem computableInPolyTime_ckksCompareResidues {α : Type} {enc : α ↪ List 
     (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 3) enc encNat) hkeys hsteps hdiff
   exact computableInPolyTime_ckksChebBSGSResidues hd (.const 1) (.const 1) hℓ hkeys hcomp hsgn
 
+/-- Adjacent-level `ckksMulRescaleResidues` lookup at `(ℓ + 1, ℓ)` is computable in uniform
+polynomial time with unary `d` and binary `ℓ`, `keys`, `c₁`, and `c₂`. -/
+@[fun_prop]
+theorem computableInPolyTime_ckksMulRescaleAt {α : Type} {enc : α ↪ List Bool}
+    {d ℓ : α → ℕ} {keys : α → CKKSLeveledKeysResidues} {c₁ c₂ : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary) (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hc₁ : ComputableInPolyTime c₁ enc encCtResidues)
+    (hc₂ : ComputableInPolyTime c₂ enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => ckksMulRescaleResidues (d x) ((keys x).qs.getD (ℓ x + 1) 0)
+        ((keys x).qs.getD (ℓ x) 0) (keys x).b ((keys x).ksLens.getD (ℓ x + 1) 0)
+        ((keys x).rlks.getD (ℓ x + 1) []) (c₁ x) (c₂ x))
+      enc encCtResidues := by
+  have hqs : ComputableInPolyTime (fun x => (keys x).qs) enc (encList encNat) := by polytime
+  have hq1 := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs
+    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat)
+  have hq0 := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs hℓ
+  have hks := ComputableInPolyTime.listGetD_binary (encA := encNat) 0
+    (by polytime : ComputableInPolyTime (fun x => (keys x).ksLens) enc (encList encNat))
+    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat)
+  have hrlk := ComputableInPolyTime.listGetD_binary (encA := encKeySwitchKeyResidues) []
+    (by polytime : ComputableInPolyTime (fun x => (keys x).rlks) enc
+      (encList encKeySwitchKeyResidues))
+    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat)
+  exact computableInPolyTime_ckksMulRescaleResidues hd hq1 hq0 (by polytime) hks hrlk hc₁ hc₂
+
 /-- `ckksReluResidues` is computable in uniform polynomial time with unary `d` and binary `ℓ`,
 `keys`, `stepLeaves`, `compLeaves`, and `ct`. -/
 @[fun_prop]
@@ -732,18 +762,7 @@ theorem computableInPolyTime_ckksReluResidues {α : Type} {enc : α ↪ List Boo
   have hind := computableInPolyTime_ckksCompareResidues hd
     (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat) hkeys hsteps hcomp
     hct hzero
-  have hqs : ComputableInPolyTime (fun x => (keys x).qs) enc (encList encNat) := by polytime
-  have hq1 := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs
-    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat)
-  have hq0 := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs hℓ
-  have hks := ComputableInPolyTime.listGetD_binary (encA := encNat) 0
-    (by polytime : ComputableInPolyTime (fun x => (keys x).ksLens) enc (encList encNat))
-    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat)
-  have hrlk := ComputableInPolyTime.listGetD_binary (encA := encKeySwitchKeyResidues) []
-    (by polytime : ComputableInPolyTime (fun x => (keys x).rlks) enc
-      (encList encKeySwitchKeyResidues))
-    (by realize_ppt : ComputableInPolyTime (fun x => ℓ x + 1) enc encNat)
-  exact computableInPolyTime_ckksMulRescaleResidues hd hq1 hq0 (by polytime) hks hrlk hdrop hind
+  exact computableInPolyTime_ckksMulRescaleAt hd hℓ hkeys hdrop hind
 
 /-- `ckksIterSignDecryptResidues` is computable in uniform polynomial time with unary `d` and binary
 `ℓ`, `keys`, `stepLeaves`, `s_key`, `a`, `msg`, and `e`. -/

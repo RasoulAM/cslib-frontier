@@ -86,8 +86,12 @@ inherits the analytic input and no-wrap-around hypotheses from
 * `Cslib.Crypto.RLWE.CKKS.decode_ckksChebBSGSDecryptResidues_eq_decrypt`,
   `Cslib.Crypto.RLWE.CKKS.decode_ckksChebBSGSDecryptResidues_error_le`: end-to-end decoding
   equivalence and error bound against `CKKS.decrypt` and `CKKS.decrypt_ckksChebBSGS_error_le`.
-* `Cslib.Crypto.RLWE.CKKS.leveledKeys_qs_getD`, `Cslib.Crypto.RLWE.CKKS.keys_q1`,
-  `Cslib.Crypto.RLWE.CKKS.ctResidues_q1`, `Cslib.Crypto.RLWE.CKKS.mulRescale_len_q1`,
+* `Cslib.Crypto.RLWE.CKKS.leveledKeys_qs_getD`,
+  `Cslib.Crypto.RLWE.CKKS.leveledKeys_ksLens_getD`,
+  `Cslib.Crypto.RLWE.CKKS.leveledKeys_rlks_getD`,
+  `Cslib.Crypto.RLWE.CKKS.keys_q1`, `Cslib.Crypto.RLWE.CKKS.ctResidues_q1`,
+  `Cslib.Crypto.RLWE.CKKS.linComb_len_q1`, `Cslib.Crypto.RLWE.CKKS.mulRescale_len_q1`,
+  `Cslib.Crypto.RLWE.CKKS.ctResidues_cast`,
   `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_len_q1`: shared key-lookup and `q ≤ 1` collapse
   lemmas reused by downstream native CKKS evaluators.
 
@@ -304,12 +308,15 @@ private theorem leveledKeys_deltas_getD {m top k : ℕ} (P : LeveledParams m)
     (leveledKeysResidues P rlk top).deltas.getD k 0 = round (P.Δ k) :=
   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) 0
 
-private theorem leveledKeys_ksLens_getD {m top k : ℕ} (P : LeveledParams m)
+/-- Looking up level `k ≤ top` in `(leveledKeysResidues P rlk top).ksLens` recovers `P.ksLen k`. -/
+theorem leveledKeys_ksLens_getD {m top k : ℕ} (P : LeveledParams m)
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hk : k ≤ top) :
     (leveledKeysResidues P rlk top).ksLens.getD k 0 = P.ksLen k :=
   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) 0
 
-private theorem leveledKeys_rlks_getD {m top k : ℕ} (P : LeveledParams m)
+/-- Looking up level `k ≤ top` in `(leveledKeysResidues P rlk top).rlks` recovers
+`kskResidues (rlk k)`. -/
+theorem leveledKeys_rlks_getD {m top k : ℕ} (P : LeveledParams m)
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hk : k ≤ top) :
     (leveledKeysResidues P rlk top).rlks.getD k [] = kskResidues (rlk k) :=
   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) []
@@ -378,7 +385,9 @@ private theorem linComb_foldl_len (d q : ℕ) :
        by simp [ctAddResidues, addResidues, ctScalarMulResidues, ha.2,
             Nat.min_eq_left (hp p List.mem_cons_self).2]⟩
 
-private theorem linComb_len_q1 (d q q' : ℕ) (cs : List ℤ) (cts : List (List ℕ × List ℕ))
+/-- `ckksLinCombRescaleResidues` preserves component length `d` and collapses to zero when `q' ≤ 1`.
+-/
+theorem linComb_len_q1 (d q q' : ℕ) (cs : List ℤ) (cts : List (List ℕ × List ℕ))
     (hcts : ∀ c ∈ cts, d ≤ c.1.length ∧ d ≤ c.2.length) :
     ((ckksLinCombRescaleResidues d q q' cs cts).1.length = d ∧
       (ckksLinCombRescaleResidues d q q' cs cts).2.length = d) ∧
@@ -520,14 +529,6 @@ private theorem ckksChebBabyTable_take_len (d b ℓ maxBaby : ℕ) (K : CKKSLeve
                 exact (ckksChebBabyStep_mem _ _ _ _ _ ih x hx).1.elim fun h1 h2 => ⟨h1.ge, h2.ge⟩)
               (min b (k + 2)) c (List.mem_of_mem_take hc)
 
-/-- `pairAdjacent f l` has length `l.length / 2`. -/
-private theorem pairAdjacent_length {α β : Type*} (f : α → α → β) :
-    ∀ l : List α, (pairAdjacent f l).length = l.length / 2
-  | [] | [_] => by simp [pairAdjacent]
-  | _ :: _ :: xs => by
-      simp only [pairAdjacent, List.length_cons, pairAdjacent_length f xs]
-      omega
-
 private theorem foldl_combine_len_q1 (d : ℕ) (K : CKKSLeveledKeysResidues) :
     ∀ (gs cur : List (List ℕ × List ℕ)) (ℓ : ℕ),
       let out := gs.foldl (ckksChebCombineStep d K) (cur, ℓ + gs.length)
@@ -639,7 +640,8 @@ theorem ckksChebBSGSResidues_len_q1 (d b s ℓ : ℕ) (K : CKKSLeveledKeysResidu
           (fun h => Nat.lt_of_lt_of_eq Nat.lt_two_pow_self (congrArg (2 ^ ·) h.symm))
       exact hz.symm ▸ by simp [ctLen, ctZ]
 
-private theorem ctResidues_cast {m : ℕ} {P : LeveledParams m} {ℓ₁ ℓ₂ : ℕ} (h : ℓ₁ = ℓ₂)
+/-- Transporting a ciphertext along a level equality preserves its residue-list encoding. -/
+theorem ctResidues_cast {m : ℕ} {P : LeveledParams m} {ℓ₁ ℓ₂ : ℕ} (h : ℓ₁ = ℓ₂)
     (ct : Ciphertext (2 ^ m) (P.q ℓ₁)) :
     ctResidues (congrArg P.q h ▸ ct) = ctResidues ct := by
   subst h
@@ -1062,14 +1064,6 @@ theorem ckksChebGiantChainResidues_eq {m s ℓ maxSteps top : ℕ} (P : LeveledP
           leveledKeys_deltas_getD P rlk (by omega : ℓ + 1 ≤ top),
           leveledKeys_rlks_getD P rlk (by omega : ℓ + 1 + 1 ≤ top)]
         exact congrArg (· :: _) (ckksChebDouble_eq P rlk hd)
-
-private theorem pairAdjacent_append_even {α β : Type*} (f : α → α → β) :
-    ∀ (xs ys : List α), xs.length % 2 = 0 →
-      pairAdjacent f (xs ++ ys) = pairAdjacent f xs ++ pairAdjacent f ys
-  | [], _, _ => rfl
-  | [_], _, h => by simp at h
-  | _ :: _ :: xs, ys, h => congrArg (_ :: ·) (pairAdjacent_append_even f xs ys
-      (by rwa [List.length_cons, List.length_cons, Nat.add_assoc, Nat.add_mod_right] at h))
 
 /-- One call to `ckksChebCombineStep` pairs `[qCt, rCt]` at level `ℓ + 1` with giant step `hd`
 into `[mulRescale P rlk ℓ hd qCt + ckksDropLevel P ℓ rCt]` at level `ℓ`. -/

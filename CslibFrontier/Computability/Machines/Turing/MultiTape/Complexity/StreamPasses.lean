@@ -44,6 +44,9 @@ the filtered list in workspace).
 * `Turing.MultiTapeTM.streamEvens_ofFn`: `streamEvens` over even-length `List.ofFn` (with cast).
 * `Turing.MultiTapeTM.streamEvens_tail_ofFn`: `streamEvens` over the tail of even-length
   `List.ofFn` (with cast).
+* `Turing.MultiTapeTM.pairAdjacent_length`: length of `pairAdjacent f L` is `L.length / 2`.
+* `Turing.MultiTapeTM.pairAdjacent_append_even`: `pairAdjacent` distributes over `++` when the
+  left list has even length.
 * `Turing.MultiTapeTM.pairAdjacent_ofFn`: `pairAdjacent` over `List.ofFn` on even-length domains
   (including an `n = 2 * m` length cast).
 * `Turing.MultiTapeTM.ComputableInOWithOutput.pairAdjacent_mem_args`: length and input-membership
@@ -164,6 +167,23 @@ element. -/
   | [] => []
   | [_] => []
   | a :: b :: rest => f a b :: pairAdjacent f rest
+
+/-- `pairAdjacent f l` has length `l.length / 2`. -/
+theorem pairAdjacent_length {α β : Type*} (f : α → α → β) :
+    ∀ l : List α, (pairAdjacent f l).length = l.length / 2
+  | [] | [_] => by simp [pairAdjacent]
+  | _ :: _ :: xs => by
+    simp only [pairAdjacent, List.length_cons, pairAdjacent_length f xs]
+    omega
+
+/-- `pairAdjacent f` distributes over `xs ++ ys` when `xs` has even length. -/
+theorem pairAdjacent_append_even {α β : Type*} (f : α → α → β) :
+    ∀ (xs ys : List α), xs.length % 2 = 0 →
+      pairAdjacent f (xs ++ ys) = pairAdjacent f xs ++ pairAdjacent f ys
+  | [], _, _ => rfl
+  | [_], _, h => by simp at h
+  | _ :: _ :: xs, ys, h => congrArg (_ :: ·) (pairAdjacent_append_even f xs ys
+      (by rwa [List.length_cons, List.length_cons, Nat.add_assoc, Nat.add_mod_right] at h))
 
 /-- `pairAdjacent g` over an even-length `List.ofFn f` pairs consecutive entries `(2j, 2j + 1)`. -/
 theorem pairAdjacent_ofFn {α β : Type*} (g : α → α → β) :
