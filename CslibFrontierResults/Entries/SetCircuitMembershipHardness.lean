@@ -91,11 +91,14 @@ register_result "set-circuit-mc-tt-complete" where
     ttReducible_MC_halting,
     ttReducible_MCRestricted_halting
   ]
-  review := .recorded
-  reviewNote := "Recorded by the authoring agent; an independent non-author source check against \
-    Anonymous2026SetCircuits Theorem 3.1 / Corollary 3.3 / Lemma 3.4 and \
-    Barth2017EmptinessIntegerCircuits Corollary 16(3) \
-    is pending."
+  review := .agentReviewed
+  reviewNote := "Agent source check (0 human reviews) by codex-edemaine-source-25559-delta on \
+    2027-01-01 at dc7e07df6a (cslib-frontier#25559) against Anonymous2026SetCircuits (paper.pdf \
+    at 927c97c4cce007f3667047c57d3002d389da8283: Theorem 3.1 p. 3, proof p. 4; Corollary 3.3 \
+    and its proof p. 4; Lemma 3.4 p. 4; Table 1 p. 5) and Barth2017EmptinessIntegerCircuits \
+    (Corollary 16(3), Section 5.2 p. 33:8), superseding an earlier locator objection. Accepted \
+    deviations: topologically ordered gate lists with the last gate as output, and a direct proof \
+    of the upper bound instead of Barth's transfer from emptiness; both are stated in scope."
   scope := "Circuits, their semantics and complex gates are as in set-circuit-mc21-tt-hard. A set \
     A of a Primcodable type is computably truth-table reducible to the Kleene halting set exactly \
     when some computable map f sends each a to a circuit with a in A iff 0 is in the output of the \
