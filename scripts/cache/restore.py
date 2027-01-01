@@ -595,11 +595,6 @@ def restore(root, env, missing=False, explicit=None, branch=None, require_pin_ch
             return False
         if retry is None and status in (TRANSIENT_LOOKUP, 124):
             retry = index, origin
-    # Signal only after a successful branch fetch and an actual miss. A skipped pin
-    # check, no compatible candidate, or an unsafe shutdown never gets here.
-    if branch == "bump/next" and missing and env.get("GITHUB_OUTPUT"):
-        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            print("bump-miss=true", file=output)
     # One more chance before a multi-hour cold build (#13289). Keep the normal fallbacks
     # first, never retry a clean miss, and leave partial Lake downloads in place.
     if (retry and missing and not branch and explicit is None
@@ -614,6 +609,14 @@ def restore(root, env, missing=False, explicit=None, branch=None, require_pin_ch
             remaining = retry_deadline - time.monotonic()
             if remaining > 0 and attempt(*retry, min(timeout, remaining)) == 0:
                 return True
+    # Landing jobs fetch the bump branch explicitly. Dispatches and repair PRs
+    # try its bucket as an extra origin. A single-URL override skips extras.
+    # Signal only after the configured origins and any retry have all missed.
+    used_extra = (not branch and explicit is None and "COMPLEXITYLIB_CACHE_URL" not in env
+                  and env.get("COMPLEXITYLIB_CACHE_EXTRA_URLS", "").strip())
+    if (branch == "bump/next" or used_extra) and missing and env.get("GITHUB_OUTPUT"):
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("bump-miss=true", file=output)
     print("note: no configured origin completed restoration; lake build will compile missing outputs",
           file=sys.stderr, flush=True)
     return False

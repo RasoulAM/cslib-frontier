@@ -1722,7 +1722,7 @@ class AncestorHandoffTests(unittest.TestCase):
         def recover(download=self.fail):
             handoff.restore_publication(self.root, env, bump=True, api=api, downloader=download)
 
-        for key, value in (("PR_HEAD_REPOSITORY", "a/fork"), ("GITHUB_BASE_REF", "bump/next"),
+        for key, value in (("PR_HEAD_REPOSITORY", "a/fork"), ("GITHUB_BASE_REF", "lower"),
                            ("DISABLE_BUILD_HANDOFF", "1"), ("DISABLE_PR_BUILD_HANDOFF", "1"),
                            ("CACHE_RECOVERY_GENERATION", "1"), ("GITHUB_EVENT_NAME", "workflow_dispatch")):
             with self.subTest(key=key), patch.dict(env, {key: value}), self.assertRaises(handoff.Rejected):
@@ -1748,6 +1748,44 @@ class AncestorHandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(handoff.Rejected, "changed during download"):
                 recover(lambda *args, **kwargs: self.git("update-ref", ref, self.chain[1]))
             self.assertEqual(unstage.call_count, 3)
+
+    def test_bump_dispatch_and_repair_only_use_the_checked_out_base_chain(self):
+        env = dict(self.pr_merge(), GITHUB_BASE_REF="bump/next", PR_HEAD_REPOSITORY=REPOSITORY)
+        head, base = self.chain[:2]
+        side = self.git("rev-parse", "HEAD^2")
+        self.git("update-ref", "refs/cache-candidates/bump/next", side)
+        # A dispatch on the PR head, even a successful one, is off the base chain.
+        self.api = AncestorAPI()
+        for run, sha in enumerate((side, head, base), 301):
+            self.api.add(sha, run, f"bump-publication-{sha}-1",
+                         event="workflow_dispatch", head_branch="bump/next")
+
+        def api(url, **kwargs):
+            if "status=success" in url:
+                return {"workflow_runs": [runs[0] for runs in self.api.runs.values()]}
+            return self.api(url, **kwargs)
+
+        def recover(download=self.fail):
+            handoff.restore_publication(self.root, env, bump=True, api=api, downloader=download)
+
+        for key, value in (("GITHUB_BASE_REF", "BUMP/next"), ("PR_HEAD_REPOSITORY", "a/fork"),
+                           ("GITHUB_REF", "refs/pull/1/head"), ("DISABLE_PR_BUILD_HANDOFF", "1")):
+            with self.subTest(key=key), patch.dict(env, {key: value}), self.assertRaises(handoff.Rejected):
+                recover()
+        with self.assertRaises(handoff.Rejected):
+            handoff.pr_base_context(self.root, env, publication=True)
+        with patch.object(handoff, "unstage_publication") as unstage:
+            for event, ref in (("pull_request", "refs/pull/1/merge"),
+                               ("workflow_dispatch", "refs/heads/bump/next")):
+                with patch.dict(env, GITHUB_EVENT_NAME=event, GITHUB_REF=ref):
+                    recover(lambda *args, **kwargs: self.assertEqual(args[1], 303))
+                    self.assertEqual(unstage.call_args.args[2], base)
+                    with patch.dict(self.api.artifacts[303], expired=True), self.assertRaises(handoff.Rejected):
+                        recover()
+            self.assertEqual(unstage.call_count, 2)
+        with patch.dict(env, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/Bump/next"), \
+                self.assertRaises(handoff.Rejected):
+            recover()
 
     def test_bump_publication_rejects_different_pins(self):
         env = dict(self.pr_merge(change="lake-manifest.json"), PR_HEAD_REPOSITORY=REPOSITORY)

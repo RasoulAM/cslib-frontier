@@ -563,6 +563,15 @@ class AncestorHandoffFailurePolicyTests(unittest.TestCase):
             elif step["id"] == "bump-publication":
                 self.assertIn("steps.bump-cache.outcome == 'success'", step["if"])
                 self.assertIn("steps.bump-cache.outputs.bump-miss == 'true'", step["if"])
+                for condition in ("steps.remote-cache.outcome == 'success'",
+                                  "steps.remote-cache.outputs.bump-miss == 'true'",
+                                  "vars.BUMP_CACHE_BUCKET != ''",
+                                  "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next'",
+                                  "github.event_name == 'pull_request' && github.base_ref == 'bump/next'",
+                                  "github.event.pull_request.head.repo.full_name == github.repository"):
+                    self.assertIn(condition, step["if"])
+                for source in ("lake-cache", "legacy-lake-cache", "lake-cache-fallback"):
+                    self.assertIn(f"steps.{source}.outputs.cache-matched-key == ''", step["if"])
                 for source in ("remote-cache", "pr-publication"):
                     self.assertIn(f"steps.{source}.outputs.restored != 'true'", step["if"])
                 self.assertIn("steps.lake-volume.outputs.hit != 'true'", step["if"])

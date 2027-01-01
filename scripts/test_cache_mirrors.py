@@ -328,6 +328,22 @@ class MirrorTests(MirrorFixture):
             self.assertEqual(restore.main(), 0)
             self.assertEqual(output.read_text(), "miss=true\n")
 
+    def test_bump_dispatch_and_repair_signal_only_after_exhausting_all_origins(self):
+        output = self.root / "step-output"
+
+        def lookup(main="/miss", extra="/forbidden", **changes):
+            output.write_text("")
+            self.fetch(main, missing=True, COMPLEXITYLIB_CACHE_EXTRA_URLS=self.base + extra,
+                       GITHUB_OUTPUT=str(output), **changes)
+            return output.read_text()
+
+        self.assertEqual(lookup(), "bump-miss=true\n")
+        self.assertEqual(lookup(DISABLE_CACHE_RESTORE="1"), "")
+        self.assertEqual(lookup(COMPLEXITYLIB_CACHE_URL=""), "")
+        self.assertEqual(lookup(COMPLEXITYLIB_CACHE_URL=self.base + "/miss"), "")
+        self.assertEqual(lookup("/primary"), "restored=true\n")
+        self.assertEqual(lookup(extra="/primary"), "restored=true\n")
+
     def test_all_misses_report_source_fallback(self):
         result = self.fetch("/miss", "/other/miss")
         self.assertIn("lake build will compile missing outputs", result.stderr)

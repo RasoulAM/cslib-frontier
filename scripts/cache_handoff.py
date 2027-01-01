@@ -1269,13 +1269,14 @@ def install_handoff(root: Path, context: dict, workflow_id: int, run: dict, arti
             _remove_tree(stage)
 
 
-def pr_base_context(root: Path, env: dict, *, publication=False) -> dict:
+def pr_base_context(root: Path, env: dict, *, publication=False, bump=False) -> dict:
     """Read the base parent from GitHub's synthetic merge commit, even in a depth-one checkout."""
     require(str(env.get("DISABLE_PR_BUILD_HANDOFF", "")).strip().lower() in ("", "0", "false", "no"),
             "PR build handoff is disabled by DISABLE_PR_BUILD_HANDOFF")
     context = source_context(root, env, "pull_request")
     base = env.get("GITHUB_BASE_REF", "")
-    require(base == "main" or (publication and base and base != "bump/next"),
+    require(base == "main" or (bump and base == "bump/next")
+            or (publication and base and base != "bump/next"),
             "Unsupported PR base for this cache")
     require(re.fullmatch(r"refs/pull/[1-9][0-9]*/merge", env.get("GITHUB_REF", "")),
             "Expected a pull request merge ref")
@@ -1382,18 +1383,33 @@ def unstage_publication(root: Path, directory: Path, revision: str, env: dict) -
         raise
 
 
-def bump_context(root: Path, env: dict) -> dict:
+def bump_context(root: Path, env: dict) -> tuple[dict, list[str]]:
     """Only serve consumers already eligible for the bump bucket."""
+    import restore as remote
+
     event = env.get("GITHUB_EVENT_NAME")
-    if event == "pull_request":
-        require(env.get("GITHUB_BASE_REF") == "main" and
-                env.get("PR_HEAD_REPOSITORY") == env.get("GITHUB_REPOSITORY"),
-                "Expected a same-repository PR targeting main")
-        return pr_base_context(root, env)
-    require(event == "push" or (event == "merge_group" and
-            env.get("GITHUB_REF", "").startswith("refs/heads/gh-readonly-queue/main/")),
-            "Expected a main push or main merge group")
-    return source_context(root, env, event)
+    if event == "workflow_dispatch":
+        require(env.get("GITHUB_REF") == "refs/heads/bump/next", "Expected a bump/next dispatch")
+        context = source_context(root, env, event)
+    elif event == "pull_request":
+        require(env.get("PR_HEAD_REPOSITORY") == env.get("GITHUB_REPOSITORY"),
+                "Expected a same-repository PR targeting main or bump/next")
+        context = pr_base_context(root, env, bump=True)
+    else:
+        require(event == "push" or (event == "merge_group" and
+                env.get("GITHUB_REF", "").startswith("refs/heads/gh-readonly-queue/main/")),
+                "Expected a main push or main merge group")
+        context = source_context(root, env, event)
+
+    if event == "workflow_dispatch" or (event == "pull_request" and env["GITHUB_BASE_REF"] == "bump/next"):
+        # The ordinary remote reader deepened HEAD. Skip the running dispatch or
+        # synthetic PR merge, following only its base parent and never the PR head.
+        parents = first_parents(root)[1:1 + remote.BRANCH_DEPTH]
+        if event == "pull_request":
+            require(parents and parents[0] == context["source_sha"], "Bump PR base is missing")
+        return context, parents
+    # Landing jobs fetch the protected branch or verified merged head separately.
+    return context, remote.branch_revisions(root, "bump/next")
 
 
 def restore_publication(root: Path, env: dict, *, bump=False, api=gh_get,
@@ -1402,22 +1418,20 @@ def restore_publication(root: Path, env: dict, *, bump=False, api=gh_get,
     import restore as remote
 
     def consumer():
-        return bump_context(root, env) if bump else pr_base_context(root, env, publication=True)
+        if bump:
+            return bump_context(root, env)
+        return pr_base_context(root, env, publication=True), remote.base_revisions(root)
 
-    base = consumer()
+    base, parents = consumer()
     # The publication format predates recovery generations. Never import it after a rotation.
     require(base["cache_recovery_generation"] == "0", "Unversioned publication after recovery")
     if bump:
-        # Only the preceding bucket step fetches this ref. It uses the protected
-        # branch or, after deletion, the verified merged head on a main push.
         branch, prefix = "bump/next", "bump"
-        parents = remote.branch_revisions(root, branch)
     else:
         require(env.get("RUNNER_ENVIRONMENT") == "github-hosted", "Expected a GitHub-hosted runner")
         if (root / ".lake/build/lib/lean/CslibFrontier").exists():
             return
         branch, prefix = "main", "lake"
-        parents = remote.base_revisions(root)
         require(parents and parents[0] == base["source_sha"], "PR base is missing")
     repository = base["repository"]
     workflow = authoritative_workflow(api, repository)
@@ -1445,8 +1459,7 @@ def restore_publication(root: Path, env: dict, *, bump=False, api=gh_get,
         current = latest_success(api, context, workflow, publication=branch)
         require((current["id"], current["run_attempt"]) == (run["id"], run["run_attempt"])
                 and named_artifact(api, context, current, name)["id"] == artifact["id"]
-                and consumer() == base
-                and (not bump or remote.branch_revisions(root, branch) == parents),
+                and consumer() == (base, parents),
                 "Publication source changed during download")
         unstage_publication(root, Path(temp), sha, env)
     _record_restored(env)
