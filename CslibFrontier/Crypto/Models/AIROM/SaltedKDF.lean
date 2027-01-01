@@ -47,6 +47,8 @@ or an independent uniform `f j info`), and makes up to `T` random-oracle queries
   corresponding `AI-ROM` distinguishing games.
 * `Cslib.Crypto.AIROM.unsaltedKdfTableAdversary`: zero-RO-query, two-derivation-query
   preprocessing adversary storing a table `Out -> Out` for the unsalted KDF (`Salt = Unit`).
+* `Cslib.Crypto.AIROM.unsaltedKdfOneQueryAdversary`: zero-RO-query, single-derivation-query
+  preprocessing adversary storing a table `IKM -> Out` for the unsalted KDF (`Salt = Unit`).
 
 ## Main results
 
@@ -64,6 +66,11 @@ or an independent uniform `f j info`), and makes up to `T` random-oracle queries
 * `Cslib.Crypto.AIROM.negligible_airom_saltedKdf`: asymptotic `Negligible` corollary for
   polynomially bounded `(U, q, T)` and advice `S` satisfying
   `|U n| * (S n + n + 1) * 2 ^ (2 * n) <= |Salt n| * |IKM n|` and `2 ^ n <= |IKM n|`.
+* `Cslib.Crypto.AIROM.negligible_airom_saltedKdf_of_polyAdvice`: asymptotic `Negligible` corollary
+  for polynomially bounded `(U, S, q, T)` whenever `2 ^ n <= |IKM n|` (even without large salts).
+* `Cslib.Crypto.AIROM.negligible_airom_saltedKdf_zeroRO`: asymptotic `Negligible` corollary for
+  zero-RO-query adversaries (`T = 0`) and polynomially bounded `(U, S, q)` whenever
+  `2 ^ n <= |Salt n| * |IKM n|` (even for small `|IKM n|`).
 * `Cslib.Crypto.AIROM.unsaltedKdfTableAdversary_isQueryBounded`: the unsalted table adversary
   makes zero online random-oracle queries.
 * `Cslib.Crypto.AIROM.advantage_unsaltedKdfTableAdversary_ge`: distinguishing advantage lower bound
@@ -71,6 +78,11 @@ or an independent uniform `f j info`), and makes up to `T` random-oracle queries
 * `Cslib.Crypto.AIROM.salted_vs_unsalted_kdf_separation`: concrete separation witness on
   `U = Unit`, `IKM = Out = BitString 3`, `Info = Bool`, `S = 24`, `q = 2`, `T = 0`
   (`>= 1 / 2` unsalted vs `< 1 / 2` with `Salt = BitString 30`).
+* `Cslib.Crypto.AIROM.unsaltedKdfOneQueryAdversary_isQueryBounded`,
+  `Cslib.Crypto.AIROM.advantage_unsaltedKdfOneQueryAdversary_ge`,
+  `Cslib.Crypto.AIROM.salted_vs_unsalted_kdf_oneQuery_separation`: single-derivation-query
+  `(IKM -> Out)` table attack achieving `1 - |IKM| / |Out|` and concrete separation at
+  `U = Unit`, `IKM = BitString 2`, `Info = Unit`, `Out = BitString 4`, `S = 16`, `q = 1`, `T = 0`.
 
 ## Implementation notes
 
@@ -970,6 +982,174 @@ public theorem negligible_airom_saltedKdf
       linarith
   negligible eventually hle
 
+private theorem airom_saltedKdf_le_half_pow
+    {U Salt IKM Info Out State : Type}
+    [Fintype U] [DecidableEq U]
+    [Fintype Salt] [Nonempty Salt] [DecidableEq Salt]
+    [Fintype IKM] [Nonempty IKM] [DecidableEq IKM]
+    [Fintype Info] [DecidableEq Info] [Fintype Out] [Nonempty Out]
+    (n q : ℕ) {S T : ℕ}
+    (hcardSK : 2 ^ n ≤ Fintype.card Salt * Fintype.card IKM)
+    (A : AIROMAdversary (Salt × IKM × Info) Out S
+      ((U → Salt) × Option (State × Out)) ((U × Info × State) ⊕ Bool))
+    (hA : A.IsQueryBounded T) :
+    Game.advantage (saltedKdfRealGame q A) (saltedKdfIdealGame q A) ≤
+      (((Fintype.card U * Fintype.card U : ℕ) : ℝ≥0) +
+          Real.toNNReal (2 * Real.log 2) *
+            (((S + (n + 1)) * (q * (T + 1) + T) : ℕ) : ℝ≥0)) /
+          (2 : ℝ≥0) ^ (n / 2) +
+        (((Fintype.card U * (q + 1) * T : ℕ) : ℝ≥0) / (Fintype.card IKM : ℝ≥0)) +
+        ((2 : ℝ≥0) ^ (n + 1))⁻¹ := by
+  rw [← NNReal.coe_le_coe]
+  have hbound := airom_saltedKdf_le (q := q) A hA (P := 2 ^ (n / 2))
+    Nat.one_le_two_pow (slack := (n + 1 : ℕ)) (by positivity)
+  have hc_eq : (Real.toNNReal (2 * Real.log 2) : ℝ) = 2 * Real.log 2 :=
+    Real.coe_toNNReal _ (mul_nonneg zero_le_two (Real.log_nonneg (by norm_num)))
+  have h2pow : ((2 ^ (n / 2) : ℕ) : ℝ) = (2 : ℝ) ^ (n / 2) := by push_cast; rfl
+  have hslack : (2 : ℝ) ^ (-((n + 1 : ℕ) : ℝ)) = ((2 : ℝ) ^ (n + 1))⁻¹ := by
+    rw [Real.rpow_neg zero_le_two, Real.rpow_natCast]
+  have hSK : (2 : ℝ) ^ n ≤ (Fintype.card Salt : ℝ) * (Fintype.card IKM : ℝ) := by
+    exact_mod_cast hcardSK
+  have ht1 : ((Fintype.card U * (2 ^ (n / 2) : ℕ) : ℕ) : ℝ) /
+      ((Fintype.card Salt : ℝ) * (Fintype.card IKM : ℝ)) ≤
+      (Fintype.card U : ℝ) / (2 : ℝ) ^ (n / 2) := by
+    rw [Nat.cast_mul, h2pow]
+    calc (Fintype.card U : ℝ) * (2 : ℝ) ^ (n / 2) /
+          ((Fintype.card Salt : ℝ) * (Fintype.card IKM : ℝ))
+        ≤ (Fintype.card U : ℝ) * (2 : ℝ) ^ (n / 2) / (2 : ℝ) ^ n := by gcongr
+      _ ≤ (Fintype.card U : ℝ) / (2 : ℝ) ^ (n / 2) := by
+          rw [div_le_div_iff₀ (by positivity) (by positivity), mul_assoc, ← pow_add]
+          exact mul_le_mul_of_nonneg_left
+            (pow_le_pow_right₀ (by norm_num) (by omega)) (Nat.cast_nonneg _)
+  have ht2 : ((Fintype.card U * (Fintype.card U - 1) : ℕ) : ℝ) /
+      (2 * ((Fintype.card Salt : ℝ) * (Fintype.card IKM : ℝ))) ≤
+      ((Fintype.card U * (Fintype.card U - 1) : ℕ) : ℝ) / (2 : ℝ) ^ (n / 2) := by
+    refine div_le_div_of_nonneg_left (Nat.cast_nonneg _) (by positivity) ?_
+    have hhalf : (2 : ℝ) ^ (n / 2) ≤ (2 : ℝ) ^ n :=
+      pow_le_pow_right₀ (by norm_num) (Nat.div_le_self n 2)
+    linarith
+  have hu_eq : (Fintype.card U : ℝ) + ((Fintype.card U * (Fintype.card U - 1) : ℕ) : ℝ) =
+      ((Fintype.card U * Fintype.card U : ℕ) : ℝ) := by
+    cases hU : Fintype.card U with
+    | zero => simp
+    | succ m =>
+      push_cast
+      ring
+  have hrew : 2 * Real.log 2 * ((S : ℝ) + ((n + 1 : ℕ) : ℝ)) *
+      ((q * (T + 1) + T : ℕ) : ℝ) / (2 : ℝ) ^ (n / 2) =
+      2 * Real.log 2 * (((S + (n + 1)) * (q * (T + 1) + T) : ℕ) : ℝ) / (2 : ℝ) ^ (n / 2) := by
+    push_cast
+    ring
+  rw [h2pow, hslack, hrew] at hbound
+  simp only [NNReal.coe_add, NNReal.coe_div, NNReal.coe_mul, NNReal.coe_natCast, NNReal.coe_pow,
+    NNReal.coe_inv, NNReal.coe_ofNat, hc_eq]
+  rw [add_div, ← hu_eq, add_div]
+  linarith
+
+/-- **Asymptotic `AI-ROM` Multi-User, Multi-Context Salted KDF Security (Polynomial Advice).**
+Any `(S n, T n)`-`AI-ROM` adversary family with polynomially bounded user counts `|U n|`, advice
+`S n`, derivation queries `q n`, and per-round RO queries `T n` has negligible distinguishing
+advantage whenever `2 ^ n <= |IKM n|` eventually holds (even without large salts, e.g.
+`Salt = Unit`). -/
+public theorem negligible_airom_saltedKdf_of_polyAdvice
+    {U Salt IKM Info Out State : ℕ → Type}
+    [∀ n, Fintype (U n)] [∀ n, DecidableEq (U n)]
+    [∀ n, Fintype (Salt n)] [∀ n, Nonempty (Salt n)] [∀ n, DecidableEq (Salt n)]
+    [∀ n, Fintype (IKM n)] [∀ n, Nonempty (IKM n)] [∀ n, DecidableEq (IKM n)]
+    [∀ n, Fintype (Info n)] [∀ n, DecidableEq (Info n)]
+    [∀ n, Fintype (Out n)] [∀ n, Nonempty (Out n)]
+    {S q T : ℕ → ℕ}
+    (hU : PolynomiallyBounded (fun n => Fintype.card (U n)))
+    (hS : PolynomiallyBounded S) (hq : PolynomiallyBounded q) (hT : PolynomiallyBounded T)
+    (hIKM : ∀ᶠ n in Filter.atTop, 2 ^ n ≤ Fintype.card (IKM n))
+    (A : ∀ n, AIROMAdversary (Salt n × IKM n × Info n) (Out n) (S n)
+      ((U n → Salt n) × Option (State n × Out n)) ((U n × Info n × State n) ⊕ Bool))
+    (hA : ∀ n, (A n).IsQueryBounded (T n)) :
+    Negligible (fun n => Game.advantage (saltedKdfRealGame (q n) (A n))
+      (saltedKdfIdealGame (q n) (A n))) := by
+  let c : ℝ≥0 := Real.toNNReal (2 * Real.log 2)
+  let poly (n : ℕ) : ℕ :=
+    Fintype.card (U n) * Fintype.card (U n) +
+      Fintype.card (U n) * (q n + 1) * T n +
+      (S n + (n + 1)) * (q n * (T n + 1) + T n)
+  have hpoly : PolynomiallyBounded poly :=
+    ((hU.mul hU).add ((hU.mul (hq.add (.const 1))).mul hT)).add
+      ((hS.add (PolynomiallyBounded.id.add (.const 1))).mul
+        ((hq.mul (hT.add (.const 1))).add hT))
+  have hle : ∀ᶠ n in Filter.atTop,
+      Game.advantage (saltedKdfRealGame (q n) (A n)) (saltedKdfIdealGame (q n) (A n)) ≤
+        ((1 + c : ℝ≥0) * (poly n : ℝ≥0)) / (2 : ℝ≥0) ^ (n / 2) + ((2 : ℝ≥0) ^ (n + 1))⁻¹ := by
+    filter_upwards [hIKM] with n hIKMn
+    have hcardSK : 2 ^ n ≤ Fintype.card (Salt n) * Fintype.card (IKM n) :=
+      hIKMn.trans (Nat.le_mul_of_pos_left _ Fintype.card_pos)
+    have hIKM_half : (2 : ℝ≥0) ^ (n / 2) ≤ Fintype.card (IKM n) := by
+      exact_mod_cast (Nat.pow_le_pow_right (by norm_num) (Nat.div_le_self n 2)).trans hIKMn
+    have ht3 : (((Fintype.card (U n) * (q n + 1) * T n : ℕ) : ℝ≥0) /
+          (Fintype.card (IKM n) : ℝ≥0)) ≤
+        (((Fintype.card (U n) * (q n + 1) * T n : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ (n / 2)) := by
+      gcongr
+    refine (airom_saltedKdf_le_half_pow n (q n) hcardSK (A n) (hA n)).trans ?_
+    refine add_le_add ?_ le_rfl
+    refine (add_le_add le_rfl ht3).trans ?_
+    rw [← add_div]
+    refine div_le_div_of_nonneg_right ?_ zero_le
+    set a : ℝ≥0 := ((Fintype.card (U n) * Fintype.card (U n) : ℕ) : ℝ≥0)
+    set b : ℝ≥0 := ((Fintype.card (U n) * (q n + 1) * T n : ℕ) : ℝ≥0)
+    set d : ℝ≥0 := (((S n + (n + 1)) * (q n * (T n + 1) + T n) : ℕ) : ℝ≥0)
+    have hpoly_eq : (poly n : ℝ≥0) = a + b + d := by
+      dsimp only [poly, a, b, d]
+      push_cast
+      rfl
+    rw [hpoly_eq]
+    calc a + c * d + b ≤ a + c * d + b + (c * a + c * b + d) := le_add_of_nonneg_right zero_le
+      _ = (1 + c) * (a + b + d) := by ring
+  negligible eventually hle
+
+/-- **Asymptotic `AI-ROM` Zero-RO-Query Salted KDF Security (Even for Small `IKM`).** When the
+online distinguisher makes zero random-oracle queries (`T = 0`), any `(S n, 0)`-`AI-ROM` adversary
+family with polynomially bounded user counts `|U n|`, advice `S n`, and derivation queries `q n`
+has negligible distinguishing advantage whenever `2 ^ n <= |Salt n| * |IKM n|` eventually holds.
+Notice that `|IKM n|` alone need not grow exponentially: salting amortizes the advice `S n`
+across `|Salt n| * |IKM n|`. -/
+public theorem negligible_airom_saltedKdf_zeroRO
+    {U Salt IKM Info Out State : ℕ → Type}
+    [∀ n, Fintype (U n)] [∀ n, DecidableEq (U n)]
+    [∀ n, Fintype (Salt n)] [∀ n, Nonempty (Salt n)] [∀ n, DecidableEq (Salt n)]
+    [∀ n, Fintype (IKM n)] [∀ n, Nonempty (IKM n)] [∀ n, DecidableEq (IKM n)]
+    [∀ n, Fintype (Info n)] [∀ n, DecidableEq (Info n)]
+    [∀ n, Fintype (Out n)] [∀ n, Nonempty (Out n)]
+    {S q : ℕ → ℕ}
+    (hU : PolynomiallyBounded (fun n => Fintype.card (U n)))
+    (hS : PolynomiallyBounded S) (hq : PolynomiallyBounded q)
+    (hSK : ∀ᶠ n in Filter.atTop, 2 ^ n ≤ Fintype.card (Salt n) * Fintype.card (IKM n))
+    (A : ∀ n, AIROMAdversary (Salt n × IKM n × Info n) (Out n) (S n)
+      ((U n → Salt n) × Option (State n × Out n)) ((U n × Info n × State n) ⊕ Bool))
+    (hA : ∀ n, (A n).IsQueryBounded 0) :
+    Negligible (fun n => Game.advantage (saltedKdfRealGame (q n) (A n))
+      (saltedKdfIdealGame (q n) (A n))) := by
+  let c : ℝ≥0 := Real.toNNReal (2 * Real.log 2)
+  let poly (n : ℕ) : ℕ := Fintype.card (U n) * Fintype.card (U n) + (S n + (n + 1)) * q n
+  have hpoly : PolynomiallyBounded poly :=
+    (hU.mul hU).add ((hS.add (PolynomiallyBounded.id.add (.const 1))).mul hq)
+  have hle : ∀ᶠ n in Filter.atTop,
+      Game.advantage (saltedKdfRealGame (q n) (A n)) (saltedKdfIdealGame (q n) (A n)) ≤
+        ((1 + c : ℝ≥0) * (poly n : ℝ≥0)) / (2 : ℝ≥0) ^ (n / 2) + ((2 : ℝ≥0) ^ (n + 1))⁻¹ := by
+    filter_upwards [hSK] with n hSKn
+    refine (airom_saltedKdf_le_half_pow n (q n) hSKn (A n) (hA n)).trans ?_
+    refine add_le_add ?_ le_rfl
+    simp only [Nat.mul_zero, Nat.cast_zero, zero_div, add_zero, Nat.zero_add, mul_one]
+    refine div_le_div_of_nonneg_right ?_ zero_le
+    set a : ℝ≥0 := ((Fintype.card (U n) * Fintype.card (U n) : ℕ) : ℝ≥0)
+    set d : ℝ≥0 := (((S n + (n + 1)) * q n : ℕ) : ℝ≥0)
+    have hpoly_eq : (poly n : ℝ≥0) = a + d := by
+      dsimp only [poly, a, d]
+      push_cast
+      rfl
+    rw [hpoly_eq]
+    calc a + c * d ≤ a + c * d + (c * a + d) := le_add_of_nonneg_right zero_le
+      _ = (1 + c) * (a + d) := by ring
+  negligible eventually hle
+
 /-! ### Unsalted Fixed-Advice Separation Witness -/
 
 private noncomputable def unsaltedKdfTable {IKM Info Out : Type}
@@ -1176,6 +1356,179 @@ public theorem salted_vs_unsalted_kdf_separation :
       norm_num
     rw [show Fintype.card (BitString 30) = 2 ^ 30 by simp [BitString],
       show Fintype.card (BitString 3) = 8 by simp [BitString], Fintype.card_unit, h2pow] at h
+    linarith
+
+/-! ### Single-Query Unsalted `(IKM -> Out)` Separation Witness -/
+
+private noncomputable def ikmTableEmb {IKM Out : Type} [Fintype IKM] [DecidableEq IKM]
+    [Fintype Out] {S : ℕ} (hS : Fintype.card (IKM → Out) ≤ 2 ^ S) :
+    (IKM → Out) ↪ BitString S :=
+  open scoped Classical in
+  Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa [Fintype.card_fun] using hS))
+
+/-- Zero-RO-query, single-derivation-query preprocessing adversary against the unsalted
+(`Salt = Unit`, `U = Unit`) KDF when `|IKM -> Out| <= 2 ^ S`: `preprocess H` encodes the column
+`ikm |-> H ((), ikm, info₀)` into `S` advice bits, and `online` queries `info₀` once and checks
+whether the reply lies in the stored column image. -/
+public noncomputable def unsaltedKdfOneQueryAdversary {IKM Info Out : Type}
+    [Fintype IKM] [DecidableEq IKM] [Fintype Out] [Nonempty Out] [DecidableEq Out]
+    (info₀ : Info) {S : ℕ} (hS : Fintype.card (IKM → Out) ≤ 2 ^ S) :
+    AIROMAdversary (Unit × IKM × Info) Out S
+      ((Unit → Unit) × Option (Unit × Out)) ((Unit × Info × Unit) ⊕ Bool) where
+  preprocess H := ikmTableEmb hS fun ikm => H ((), ikm, info₀)
+  online σ c :=
+    match c.2 with
+    | none => pure (Sum.inl ((), info₀, ()))
+    | some (_, y) =>
+      open scoped Classical in
+      let dec := Function.invFun (ikmTableEmb hS)
+      pure (Sum.inr (decide (∃ ikm : IKM, dec σ ikm = y)))
+
+/-- `unsaltedKdfOneQueryAdversary` makes zero online random-oracle queries. -/
+@[simp] public theorem unsaltedKdfOneQueryAdversary_isQueryBounded {IKM Info Out : Type}
+    [Fintype IKM] [DecidableEq IKM] [Fintype Out] [Nonempty Out] [DecidableEq Out]
+    (info₀ : Info) {S : ℕ} (hS : Fintype.card (IKM → Out) ≤ 2 ^ S) :
+    (unsaltedKdfOneQueryAdversary info₀ hS).IsQueryBounded 0 :=
+  AIROMAdversary.isQueryBounded_of_forall fun _ c => by
+    dsimp only [unsaltedKdfOneQueryAdversary]
+    cases c.2 <;> exact .pure _ 0
+
+private theorem ideal_oneQueryTableHit_prob_le {IKM Info Out : Type}
+    [Fintype IKM] [Fintype Info] [DecidableEq Info] [Fintype Out] [Nonempty Out] [DecidableEq Out]
+    (info₀ : Info) (decH : IKM → Out) :
+    Pr[(PMF.uniformOfFintype (Unit → Info → Out)).bind fun f =>
+        PMF.pure (decide (∃ ikm : IKM, decH ikm = f () info₀))] ≤
+      (Fintype.card IKM : ℝ) / (Fintype.card Out : ℝ) := by
+  classical
+  let targets : List Out := (Finset.univ : Finset IKM).toList.map decH
+  have hproj : (PMF.uniformOfFintype (Unit → Info → Out)).map (fun f => f () info₀) =
+      PMF.uniformOfFintype Out := by
+    rw [show (fun f : Unit → Info → Out => f () info₀) =
+        (fun g : Info → Out => g info₀) ∘ Equiv.funUnique Unit (Info → Out) from rfl,
+      ← PMF.map_comp, Probability.PMF.uniformOfFintype_map_equiv _,
+      Probability.PMF.uniformOfFintype_pi_map_eval]
+  have hbind : (PMF.uniformOfFintype (Unit → Info → Out)).bind
+      (fun f => PMF.pure (decide (∃ ikm : IKM, decH ikm = f () info₀))) =
+      (PMF.uniformOfFintype Out).map (fun y => decide (y ∈ targets)) := by
+    rw [← hproj, PMF.map_comp, ← PMF.bind_pure_comp]
+    refine congrArg _ (funext fun f => ?_)
+    simp [targets, eq_comm]
+  have hle : ((PMF.uniformOfFintype Out).map (fun y => decide (y ∈ targets))) true ≤
+      (Fintype.card IKM : ℝ≥0∞) * ((1 : ℝ≥0∞) / Fintype.card Out) := by
+    rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply,
+      show (fun y => decide (y ∈ targets)) ⁻¹' {true} = {a | a ∈ targets} from
+        Set.ext fun _ => by simp]
+    simpa [targets] using Probability.PMF.toOuterMeasure_uniformOfFintype_mem_list_le targets
+  rw [show Pr[(PMF.uniformOfFintype (Unit → Info → Out)).bind fun f =>
+        PMF.pure (decide (∃ ikm : IKM, decH ikm = f () info₀))] =
+      (((PMF.uniformOfFintype Out).map (fun y => decide (y ∈ targets))) true).toReal from
+    congrArg (fun ν : PMF Bool => (ν true).toReal) hbind]
+  ennreal_to_real at hle
+  simpa only [one_div, one_mul, div_eq_mul_inv] using hle
+
+/-- **Unsalted Single-Query `(IKM -> Out)` Table Attack Lower Bound.** Whenever
+`|IKM -> Out| <= 2 ^ S`, the zero-RO-query single-derivation-query adversary
+`unsaltedKdfOneQueryAdversary` distinguishes the unsalted (`Salt = Unit`, `U = Unit`) KDF from
+uniform with advantage at least `1 - |IKM| / |Out|` (even when `Info = Unit`). -/
+public theorem advantage_unsaltedKdfOneQueryAdversary_ge {IKM Info Out : Type}
+    [Fintype IKM] [Nonempty IKM] [DecidableEq IKM]
+    [Fintype Info] [DecidableEq Info] [Fintype Out] [Nonempty Out] [DecidableEq Out]
+    (info₀ : Info) {S : ℕ} (hS : Fintype.card (IKM → Out) ≤ 2 ^ S) :
+    1 - (Fintype.card IKM : ℝ) / (Fintype.card Out : ℝ) ≤
+      (Game.advantage
+        (saltedKdfRealGame (U := Unit) (Salt := Unit) 1
+          (unsaltedKdfOneQueryAdversary info₀ hS))
+        (saltedKdfIdealGame (U := Unit) (Salt := Unit) 1
+          (unsaltedKdfOneQueryAdversary info₀ hS)) : ℝ) := by
+  classical
+  let A := unsaltedKdfOneQueryAdversary info₀ hS
+  have hunit : PMF.uniformOfFintype (Unit → Unit) = PMF.pure (fun _ => ()) :=
+    PMF.ext fun a => by
+      simp [PMF.uniformOfFintype_apply, PMF.pure_apply, Subsingleton.elim a (fun _ => ())]
+  have hreal_eq : saltedKdfRealGame 1 A = PMF.pure true := by
+    simp only [saltedKdfRealGame, airomGame, saltedKdfRealExp, saltedKdfLoop, A,
+      unsaltedKdfOneQueryAdversary, run_bind, run_sample, run_query, run_pure, pure_bind,
+      ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, hunit, PMF.pure_bind]
+    refine (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun H _ => ?_).trans
+      (PMF.bind_const _ _)
+    refine (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true)
+      fun ikm _ => ?_).trans (PMF.bind_const _ _)
+    have hinv := Function.leftInverse_invFun (ikmTableEmb hS).injective
+      (fun ikm' => H ((), ikm', info₀))
+    change PMF.pure (decide (∃ ikm', Function.invFun (ikmTableEmb hS)
+      (ikmTableEmb hS fun ikm'' => H ((), ikm'', info₀)) ikm' = H ((), ikm (), info₀))) =
+      PMF.pure true
+    rw [hinv]
+    exact congrArg PMF.pure (decide_eq_true ⟨ikm (), rfl⟩)
+  have hreal_succ : (1 : ℝ) ≤ (Game.succProbability (saltedKdfRealGame 1 A) : ℝ) := by
+    rw [hreal_eq]
+    simp [Game.succProbability]
+  have hideal_succ :
+      (Game.succProbability (saltedKdfIdealGame 1 A) : ℝ) ≤
+        (Fintype.card IKM : ℝ) / (Fintype.card Out : ℝ) := by
+    rw [Game.coe_succProbability]
+    simp only [saltedKdfIdealGame, airomGame, saltedKdfIdealExp, saltedKdfLoop, A,
+      unsaltedKdfOneQueryAdversary, run_bind, run_sample, run_pure, pure_bind,
+      ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, hunit, PMF.pure_bind]
+    rw [Probability.PMF.bind_apply_toReal]
+    calc ∑ H : (Unit × IKM × Info) → Out,
+          ((uniformOracle (Unit × IKM × Info) Out) H).toReal *
+            Pr[(PMF.uniformOfFintype (Unit → Info → Out)).bind fun f =>
+              PMF.pure (decide (∃ ikm : IKM,
+                Function.invFun (ikmTableEmb hS) (ikmTableEmb hS fun ikm' => H ((), ikm', info₀))
+                  ikm = f () info₀))]
+        ≤ ∑ H : (Unit × IKM × Info) → Out,
+            ((uniformOracle (Unit × IKM × Info) Out) H).toReal *
+              ((Fintype.card IKM : ℝ) / (Fintype.card Out : ℝ)) := by
+          refine Finset.sum_le_sum fun H _ => mul_le_mul_of_nonneg_left ?_ ENNReal.toReal_nonneg
+          exact ideal_oneQueryTableHit_prob_le info₀ _
+      _ = (Fintype.card IKM : ℝ) / (Fintype.card Out : ℝ) := by
+          rw [← Finset.sum_mul, Probability.PMF.sum_toReal, one_mul]
+  rw [Game.coe_advantage]
+  exact (by linarith : _ ≤ _ - _).trans (le_abs_self _)
+
+/-- **Single-Query Unsalted vs Salted KDF Separation Witness.** At `(U, IKM, Info, Out, S, T, q) =
+(Unit, BitString 2, Unit, BitString 4, 16, 0, 1)`:
+1. Without salting (`Salt = Unit`), `unsaltedKdfOneQueryAdversary` makes zero online RO queries and
+   one derivation query and achieves advantage at least `3 / 4`.
+2. With salting (`Salt = BitString 16`), every `(16, 0)`-`AI-ROM` adversary has advantage `< 1 / 8`.
+-/
+public theorem salted_vs_unsalted_kdf_oneQuery_separation :
+    (∃ (hS : Fintype.card (BitString 2 → BitString 4) ≤ 2 ^ 16),
+      (unsaltedKdfOneQueryAdversary () hS).IsQueryBounded 0 ∧
+      (3 / 4 : ℝ) ≤ (Game.advantage
+        (saltedKdfRealGame (U := Unit) (Salt := Unit) 1
+          (unsaltedKdfOneQueryAdversary () hS))
+        (saltedKdfIdealGame (U := Unit) (Salt := Unit) 1
+          (unsaltedKdfOneQueryAdversary () hS)) : ℝ)) ∧
+    (∀ {State : Type}
+      (A : AIROMAdversary (BitString 16 × BitString 2 × Unit) (BitString 4) 16
+        ((Unit → BitString 16) × Option (State × BitString 4))
+        ((Unit × Unit × State) ⊕ Bool)),
+      A.IsQueryBounded 0 →
+      (Game.advantage (saltedKdfRealGame 1 A) (saltedKdfIdealGame 1 A) : ℝ) < 1 / 8) := by
+  refine ⟨?_, ?_⟩
+  · have hS : Fintype.card (BitString 2 → BitString 4) ≤ 2 ^ 16 := by simp [BitString]
+    refine ⟨hS, unsaltedKdfOneQueryAdversary_isQueryBounded () hS, ?_⟩
+    have hadv := advantage_unsaltedKdfOneQueryAdversary_ge (IKM := BitString 2) (Info := Unit)
+      (Out := BitString 4) () hS
+    have hcardK : (Fintype.card (BitString 2) : ℝ) = 4 := by norm_num [BitString]
+    have hcardR : (Fintype.card (BitString 4) : ℝ) = 16 := by norm_num [BitString]
+    rw [hcardK, hcardR] at hadv
+    linarith
+  · intro State A hA
+    have hbound := airom_saltedKdf_le (q := 1) (T := 0) (P := 2048) (slack := 5)
+      A hA (by decide) (by norm_num)
+    have hcardS : (Fintype.card (BitString 16) : ℝ) = 65536 := by norm_num [BitString]
+    have hcardK : (Fintype.card (BitString 2) : ℝ) = 4 := by norm_num [BitString]
+    have hlog : Real.log 2 < 1 :=
+      (Real.log_lt_iff_lt_exp two_pos).mpr
+        (by linarith [Real.add_one_lt_exp (one_ne_zero : (1 : ℝ) ≠ 0)])
+    have h2pow : (2 : ℝ) ^ (-(5 : ℝ)) = 1 / 32 := by
+      rw [Real.rpow_neg zero_le_two]
+      norm_num
+    rw [hcardS, hcardK, Fintype.card_unit, h2pow] at hbound
+    simp only [Nat.cast_ofNat] at hbound
     linarith
 
 /-! ### Non-Vacuity Witnesses -/

@@ -9,8 +9,10 @@ module
 
 public import CslibFrontier.Languages.Probabilistic.Oracle.SimulateState
 public import CslibFrontier.Languages.Probabilistic.UntilBad
+public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
+import CslibFrontier.Probability.PMF.UniformBound
 
 /-!
 # Computable newest-first event tracing for oracle handlers
@@ -70,6 +72,9 @@ unlogged calls and single-event calls reduce without extra list rewriting.
   of `traceHandler`.
 * `Cslib.ProbOracleComp.runWith_traceHandler_eq_eval_runLog`: bridge from newest-first
   `traceHandler` to oldest-first `ProbOracleComp.runLog`.
+* `Cslib.ProbOracleComp.tsum_uniformOfFintype_toOuterMeasure_mem_runWith_traceHandler_le`,
+  `Cslib.ProbOracleComp.closeTo_bind_uniformOfFintype_interpret_of_emit_notMem`: uniform-event
+  trace-hit union bound and identical-until-bad `CloseTo` averaging for `traceHandler`.
 -/
 
 public section
@@ -186,6 +191,7 @@ end OracleComp
 namespace ProbOracleComp
 
 open OracleComp (sumHandler traceHandler withTrace)
+open scoped ENNReal
 
 variable {Query Query' σ Ev α : Type} {spec : Query → Type} {spec' : Query' → Type}
 
@@ -348,6 +354,76 @@ theorem runWith_traceHandler_eq_eval_runLog {Q R Ev α : Type}
   simp only [OracleComp.traceHandler_apply, ProbComp.eval_map, PMF.monad_map_eq_map, PMF.map_comp,
     Function.comp_def, List.reverse_append, List.reverse_singleton, List.singleton_append,
     List.flatMap_cons]
+
+/-- Averaged over a uniform event `e` drawn from `Probability.PMF.uniformOfFintype Ev`, a
+`cost`-bounded `ProbOracleComp` run against `traceHandler` emits `e` in its log with probability at
+most `Q / |Ev|`. -/
+theorem tsum_uniformOfFintype_toOuterMeasure_mem_runWith_traceHandler_le
+    [Fintype Ev] [Nonempty Ev] {cost : Query → ℕ} {program : ProbOracleComp spec α} {Q : ℕ}
+    (hQ : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost) program Q)
+    (oracle : (q : Query) → PMF (spec q))
+    (emit : (q : Query) → spec q → List Ev)
+    (hemit : ∀ q r, (emit q r).length ≤ cost q) :
+    ∑' e : Ev, (Probability.PMF.uniformOfFintype Ev e) *
+        (runWith (traceHandler oracle emit) program []).toOuterMeasure {z | e ∈ z.2} ≤
+      (Q : ℝ≥0∞) * (Fintype.card Ev : ℝ≥0∞)⁻¹ := by
+  classical
+  set P := runWith (traceHandler oracle emit) program []
+  have hhit : ((Probability.PMF.uniformOfFintype Ev).bind fun e =>
+      P.map fun z => decide (e ∈ z.2)) true ≤
+      (Q : ℝ≥0∞) * (Fintype.card Ev : ℝ≥0∞)⁻¹ := by
+    refine Probability.PMF.bind_uniformOfFintype_map_true_le P (fun e z => decide (e ∈ z.2)) _
+      fun z hz => ?_
+    have hlen : z.2.length ≤ Q := by
+      simpa using length_le_of_mem_support_runWith_traceHandler hQ oracle emit hemit hz
+    simpa only [decide_eq_true_eq, one_div] using
+      (Probability.PMF.toOuterMeasure_uniformOfFintype_mem_list_le z.2).trans
+        (mul_le_mul_left (Nat.cast_le.mpr hlen) _)
+  refine le_trans (le_of_eq ?_) hhit
+  rw [PMF.bind_apply]
+  refine tsum_congr fun e => ?_
+  rw [← PMF.toOuterMeasure_apply_singleton (P.map fun z => decide (e ∈ z.2)) true,
+    PMF.toOuterMeasure_map_apply]
+  simp [Set.preimage]
+
+/-- If `oracle1 e` and `oracle2` agree whenever `e` is not in `emit q r`, and `emit` emits at most
+`cost q` events per query, then running a `cost`-bounded `ProbOracleComp` against `oracle1 e` for a
+uniform `e` drawn from `Probability.PMF.uniformOfFintype Ev` is within statistical distance
+`Q / |Ev|` of running against `oracle2`. -/
+theorem closeTo_bind_uniformOfFintype_interpret_of_emit_notMem
+    [Fintype Ev] [Nonempty Ev] {cost : Query → ℕ}
+    (oracle₁ : Ev → (q : Query) → PMF (spec q))
+    (oracle₂ : (q : Query) → PMF (spec q))
+    (emit : (q : Query) → spec q → List Ev)
+    (hemit : ∀ q r, (emit q r).length ≤ cost q)
+    (hagree : ∀ e q r, e ∉ emit q r → oracle₁ e q r = oracle₂ q r)
+    {prog : ProbOracleComp spec α} {Q : ℕ}
+    (hQ : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost) prog Q) :
+    Probability.CloseTo
+      ((Probability.PMF.uniformOfFintype Ev).bind fun e =>
+        OracleComp.interpret (sumHandler ProbComp.unifOracle (oracle₁ e)) prog)
+      (OracleComp.interpret (sumHandler ProbComp.unifOracle oracle₂) prog)
+      ((Q : ℝ≥0∞) * (Fintype.card Ev : ℝ≥0∞)⁻¹) := by
+  classical
+  have hpoint (e : Ev) : Probability.CloseTo
+      (OracleComp.interpret (sumHandler ProbComp.unifOracle (oracle₁ e)) prog)
+      (OracleComp.interpret (sumHandler ProbComp.unifOracle oracle₂) prog)
+      ((runWith (traceHandler oracle₂ emit) prog []).toOuterMeasure {z | e ∈ z.2}) := by
+    have hub : IdenticalUntilBad (traceHandler (oracle₁ e) emit) (traceHandler oracle₂ emit)
+        (fun log => e ∈ log) :=
+      (OracleComp.identicalUntilBad_traceHandler (oracle₁ e) oracle₂ emit (e ∈ ·)
+        (fun h he => h he) fun q r hq => hagree e q r hq).probOracleComp
+    have hclose := (hub.closeTo_run prog []).map Prod.fst
+    rw [hub.bad_eq, runWith_traceHandler_map_fst, runWith_traceHandler_map_fst] at hclose
+    exact hclose
+  intro event
+  rw [← PMF.bind_const (Probability.PMF.uniformOfFintype Ev)
+    (OracleComp.interpret (sumHandler ProbComp.unifOracle oracle₂) prog),
+    PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply]
+  refine (tsum_le_tsum fun e => mul_le_mul_right (hpoint e event) _).trans ?_
+  simp only [mul_add, tsum_add]
+  exact add_le_add le_rfl
+    (tsum_uniformOfFintype_toOuterMeasure_mem_runWith_traceHandler_le hQ oracle₂ emit hemit)
 
 -- `withTrace` recovers `OracleComp.withTranscript` definitionally for `fun _ q r _ => [⟨q, r⟩]`.
 private example {Q S : Type} {R : Q → Type} (oracle : (q : Q) → StateT S PMF (R q)) :

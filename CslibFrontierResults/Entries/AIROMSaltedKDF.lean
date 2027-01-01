@@ -25,8 +25,12 @@ register_result "airom-salted-kdf-pseudorandomness" where
     Cslib.Crypto.AIROM.airom_saltedKdf_le,
     Cslib.Crypto.AIROM.airom_saltedKdf_le_sqrt,
     Cslib.Crypto.AIROM.negligible_airom_saltedKdf,
+    Cslib.Crypto.AIROM.negligible_airom_saltedKdf_of_polyAdvice,
+    Cslib.Crypto.AIROM.negligible_airom_saltedKdf_zeroRO,
     Cslib.Crypto.AIROM.advantage_unsaltedKdfTableAdversary_ge,
-    Cslib.Crypto.AIROM.salted_vs_unsalted_kdf_separation
+    Cslib.Crypto.AIROM.salted_vs_unsalted_kdf_separation,
+    Cslib.Crypto.AIROM.advantage_unsaltedKdfOneQueryAdversary_ge,
+    Cslib.Crypto.AIROM.salted_vs_unsalted_kdf_oneQuery_separation
   ]
   review := .recorded
   scope := "Library-original formalization of adaptive multi-user, multi-context key-derivation \
@@ -43,12 +47,20 @@ register_result "airom-salted-kdf-pseudorandomness" where
     |U| * (q + 1) * T / |IKM| (bfrom_saltedKdf_le; the collision term vanishes when U = Unit). \
     Lifting through airom_to_bfrom_distinguish_exp_of_le and airom_to_bfrom_distinguish_of_le \
     yields exponential and linear (S, T)-AI-ROM bounds (airom_saltedKdf_le_exp, \
-    airom_saltedKdf_le), an AM-GM balanced bound (airom_saltedKdf_le_sqrt), and an asymptotic \
-    Negligible theorem (negligible_airom_saltedKdf) for polynomially bounded (|U|, q, T) and \
+    airom_saltedKdf_le), an AM-GM balanced bound (airom_saltedKdf_le_sqrt), and three asymptotic \
+    Negligible theorems: negligible_airom_saltedKdf for polynomially bounded (|U|, q, T) and \
     arbitrary advice S eventually satisfying |U n| * (S n + n + 1) * 2 ^ (2 * n) <= \
-    |Salt n| * |IKM n| and 2 ^ n <= |IKM n|. Finally, unsaltedKdfTableAdversary (zero online RO \
-    queries) breaks the unsalted Salt = Unit, U = Unit KDF whenever |Out -> Out| <= 2 ^ S with \
-    advantage at least (|Out| / |IKM|) * (1 - (1 - 1 / |Out|) ^ |IKM|) - 1 / |Out| \
-    (advantage_unsaltedKdfTableAdversary_ge), and salted_vs_unsalted_kdf_separation gives a \
-    concrete separation at IKM = Out = BitString 3, Info = Bool, S = 24, q = 2, T = 0 (>= 1 / 2 \
-    unsalted vs < 1 / 2 with Salt = BitString 30)."
+    |Salt n| * |IKM n| and 2 ^ n <= |IKM n|; negligible_airom_saltedKdf_of_polyAdvice for \
+    polynomially bounded (|U|, S, q, T) whenever 2 ^ n <= |IKM n| (even without large salts); and \
+    negligible_airom_saltedKdf_zeroRO for zero-RO-query adversaries (T = 0) and polynomially \
+    bounded (|U|, S, q) whenever 2 ^ n <= |Salt n| * |IKM n| (even for small |IKM n|). Finally, \
+    two unsalted (Salt = Unit, U = Unit) fixed-advice table separations are proved: \
+    unsaltedKdfTableAdversary (2 derivation queries, |Out -> Out| <= 2 ^ S) achieves advantage >= \
+    (|Out| / |IKM|) * (1 - (1 - 1 / |Out|) ^ |IKM|) - 1 / |Out| \
+    (advantage_unsaltedKdfTableAdversary_ge; separated at IKM = Out = BitString 3, Info = Bool, \
+    S = 24, q = 2, T = 0 with >= 1 / 2 unsalted vs < 1 / 2 for Salt = BitString 30 in \
+    salted_vs_unsalted_kdf_separation), and unsaltedKdfOneQueryAdversary (1 derivation query, \
+    |IKM -> Out| <= 2 ^ S) achieves advantage >= 1 - |IKM| / |Out| \
+    (advantage_unsaltedKdfOneQueryAdversary_ge; separated at IKM = BitString 2, Info = Unit, \
+    Out = BitString 4, S = 16, q = 1, T = 0 with >= 3 / 4 unsalted vs < 1 / 8 for \
+    Salt = BitString 16 in salted_vs_unsalted_kdf_oneQuery_separation)."
