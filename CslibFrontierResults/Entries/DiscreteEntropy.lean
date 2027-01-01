@@ -275,6 +275,23 @@ register_result "divergence-embedding" where
     (https://github.com/cslib-community/cslib-frontier/pull/25348#independent-source-check)."
   scope := "Includes measurable injections between standard Borel spaces."
 
+register_result "divergence-full-chain" where
+  title := "Chain rule for divergence of finite tuples"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Theorem 2.16(c)",
+      locator := "CUP prepublication 2024-08-16, p. 33 (PDF p. 58), (2.26)" }
+  ]
+  theorems := [
+    Cslib.Probability.klDiv_eq_sum_conditional
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    f77d47a90f19fce94968881f9f004fb033485517 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25348#independent-source-check)."
+  scope := "Given conditional versions. Each step requires a countable prefix space or a \
+    countably generated next coordinate."
+
 register_result "geometric-entropy" where
   title := "Entropy of the number of failures before a success"
   topic := "probability"
