@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Crypto.Computational.RLWE.BFV.CompareNoise
 import CslibFrontier.Crypto.Computational.RLWE.BFV.Concrete
+import CslibFrontier.Crypto.Computational.RLWE.BFV.LeveledNative
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.SlotBatching
@@ -51,6 +52,10 @@ External-module witnesses for `CslibFrontier.Crypto.Computational.RLWE.BFV`:
 7. **Canonical public-key word decryption** (`section PublicKeyCanonicalDecryptTests`): positive
    and fail-closed negative witnesses for `phaseWordResidues`, `bfvDecryptWord`, `bgvDecryptWord`,
    `bfvSlotDecryptWord`, and `bgvSlotDecryptWord`.
+8. **Native leveled BFV DAG circuit evaluation** (`section BFVLeveledNativeTests`): active
+   multi-output shared-DAG witness exercising all four gate types (`add`, `mul`, `const`,
+   `automorph`) with fan-out at least 2, boundary cases (`d = 0`, `q = 0`, `q = 1`, `t = 0`,
+   `t = 1`, `m = 0`, `g = 0`, `o = 0`, `n = 0`), and closed `≠` guard-separation witnesses.
 -/
 
 set_option linter.privateModule false
@@ -1530,5 +1535,169 @@ example :
     rfl
 
 end PublicKeyCanonicalDecryptTests
+
+section BFVLeveledNativeTests
+
+open Cslib.Circuits
+
+/-- Shared 5-gate 3-output DAG over `d = 2`, `t = 3`, `m = 1`:
+gate 0: `p = x₀ * x₁` (fan-out 3: read by gate 2, gate 4, and output 2);
+gate 1: `c = 1`;
+gate 2: `s = p + c`;
+gate 3: `τ₃(s)` (output 0, separating `-X ≢ X` modulo `3`);
+gate 4: `p + p` (output 1, live duplicate-operand fan-out). -/
+private def leveledSharedDag : Circuit (circuitSignature 2 3 1) 2 3 :=
+  let p0 := Program.empty.gate ⟨CircuitOp.arith .mul, ![Wire.input 0, Wire.input 1]⟩
+  let p1 := p0.gate ⟨CircuitOp.arith (.const 1), Fin.elim0⟩
+  let p2 := p1.gate ⟨CircuitOp.arith .add, ![Wire.gate 0, Wire.gate 1]⟩
+  let p3 := p2.gate ⟨CircuitOp.automorph 0, ![Wire.gate 2]⟩
+  let p4 := p3.gate ⟨CircuitOp.arith .add, ![Wire.gate 0, Wire.gate 0]⟩
+  ⟨p4, ![Wire.gate 3, Wire.gate 4, Wire.gate 0]⟩
+
+/-- Active shared-DAG multi-output witness exercising `add`, `mul`, `const`, and `automorph` with
+distinct non-identity inputs `x₀ = 1 + X`, `x₁ = 2 + 2 X` and all 5 gates live at `d = 2`, `t = 3`,
+`q = 4096` (`4096 % 3 = 1 ≠ 0`), `b = 4`, `ksLen = 3`, pinned to distinct nonzero residue outputs
+`[[1, 2], [0, 2], [0, 1]]` via `bfvEvalCircuitResidues_eq`,
+`bfvEvalCircuitDecryptResidues_eq_plain`, and `bfvEncryptEvalDecryptCircuitResidues_eq_plain`. -/
+example :
+    let P : LeveledParams 4096 := ⟨4, 3, 1, 1, by norm_num⟩
+    let auts : Fin 1 → {k : ℕ // Odd k ∧ k.Coprime 2} := fun _ => ⟨3, by decide, by decide⟩
+    let s : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![1, -1]
+    let sq : Negacyclic (ZMod 4096) 2 := castPoly s
+    let keyA : Fin 3 → Negacyclic (ZMod 4096) 2 := fun _ => Negacyclic.ofCoeffs ![5, 7]
+    let keyE : Fin 3 → Negacyclic ℤ 2 := fun _ => Negacyclic.ofCoeffs ![1, -1]
+    let rlk : KeySwitchKey 2 4096 3 := kskEncrypt 4 sq (sq ^ 2) keyA keyE
+    let autk : Fin 1 → KeySwitchKey 2 4096 3 := fun _ =>
+      kskEncrypt 4 sq (galoisAutomorph 3 (by decide) sq) keyA keyE
+    let aIn : Fin 2 → Negacyclic (ZMod 4096) 2 := fun _ => Negacyclic.ofCoeffs ![11, 13]
+    let vIn : Fin 2 → Negacyclic ℤ 2 := fun _ => Negacyclic.ofCoeffs ![1, -1]
+    let inputs : Fin 2 → Negacyclic (ZMod 3) 2 :=
+      ![Negacyclic.ofCoeffs ![1, 1], Negacyclic.ofCoeffs ![2, 2]]
+    let cts : Fin 2 → Ciphertext 2 4096 := fun i => encrypt 3 sq (aIn i) (vIn i) (inputs i)
+    let keys := bfvLeveledEvalKeysResidues P auts rlk autk
+    let circ := bfvCircuitResidues leveledSharedDag
+    bfvEvalCircuitResidues 2 3 4096 keys circ (List.ofFn fun i => ctResidues (cts i)) =
+        List.ofFn (fun j => ctResidues (leveledSharedDag.eval
+          (ctInterpretation P auts rlk autk) cts j)) ∧
+      bfvEvalCircuitDecryptResidues 2 3 4096 keys circ (polyResidues sq.coeffs)
+          (List.ofFn fun i => ctResidues (cts i)) = [[1, 2], [0, 2], [0, 1]] ∧
+      bfvEncryptEvalDecryptCircuitResidues 2 3 4096 keys circ (polyResidues sq.coeffs)
+          (List.ofFn fun i => polyResidues (aIn i).coeffs)
+          (List.ofFn fun i => List.ofFn (vIn i).coeffs)
+          (List.ofFn fun i => polyResidues (inputs i).coeffs) = [[1, 2], [0, 2], [0, 1]] := by
+  intro P auts s sq keyA keyE rlk autk aIn vIn inputs cts keys circ
+  have hkeys : (3 : ℕ) ≠ 0 → (2 : ℕ) ≠ 0 → (3 : ℕ) ≠ 1 →
+      P.ValidKeys auts s rlk keyE autk (fun _ => keyE) := fun _ _ _ =>
+    ⟨fun i => by fin_cases i <;> decide, isKSK_kskEncrypt _ _ _ _ _,
+      fun _ i => by fin_cases i <;> decide,
+      fun _ => isKSK_kskEncrypt _ _ _ _ _,
+      fun _ _ i => by fin_cases i <;> decide⟩
+  have hdec : (3 : ℕ) ≠ 0 → (2 : ℕ) ≠ 0 → (3 : ℕ) ≠ 1 →
+      ∀ j : Fin 3,
+        2 * (3 * leveledSharedDag.eval (noiseInterpretation P) (fun _ => 1) j +
+          (4096 % 3) * (3 - 1)) < 4096 := fun _ _ _ j => by fin_cases j <;> decide +kernel
+  have hplain : List.ofFn (fun j =>
+      polyResidues (leveledSharedDag.eval (plainInterpretation auts) inputs j).coeffs) =
+      [[1, 2], [0, 2], [0, 1]] := by decide +kernel
+  have heq_ct := bfvEvalCircuitResidues_eq P auts rlk autk leveledSharedDag cts
+    (fun _ _ _ => by decide)
+  have heq_dec : bfvEvalCircuitDecryptResidues 2 3 4096 keys circ (polyResidues sq.coeffs)
+      (List.ofFn fun i => ctResidues (cts i)) = [[1, 2], [0, 2], [0, 1]] := by
+    rw [bfvEvalCircuitDecryptResidues_eq_plain P auts hkeys
+      (fun _ _ _ idx => ⟨vIn idx, phase_encrypt 3 sq (aIn idx) (vIn idx) (inputs idx),
+        fun i => by fin_cases i <;> decide⟩) leveledSharedDag (fun _ _ => by decide) hdec, hplain]
+  have heq_e2e : bfvEncryptEvalDecryptCircuitResidues 2 3 4096 keys circ (polyResidues sq.coeffs)
+      (List.ofFn fun i => polyResidues (aIn i).coeffs)
+      (List.ofFn fun i => List.ofFn (vIn i).coeffs)
+      (List.ofFn fun i => polyResidues (inputs i).coeffs) = [[1, 2], [0, 2], [0, 1]] := by
+    rw [bfvEncryptEvalDecryptCircuitResidues_eq_plain P auts hkeys aIn vIn inputs
+      (fun _ => 1) (fun _ _ _ _ i => by fin_cases i <;> decide) leveledSharedDag
+      (fun _ _ => by decide) hdec, hplain]
+  exact ⟨heq_ct, heq_dec, heq_e2e⟩
+
+/-- Direct kernel evaluation of `bfvEvalCircuitDecryptResidues` on `leveledSharedDag` without
+rewriting through the equivalence theorems. -/
+example :
+    let P : LeveledParams 4096 := ⟨4, 3, 1, 1, by norm_num⟩
+    let auts : Fin 1 → {k : ℕ // Odd k ∧ k.Coprime 2} := fun _ => ⟨3, by decide, by decide⟩
+    let sq : Negacyclic (ZMod 4096) 2 := castPoly (Negacyclic.ofCoeffs ![1, -1])
+    let keyA : Fin 3 → Negacyclic (ZMod 4096) 2 := fun _ => Negacyclic.ofCoeffs ![5, 7]
+    let keyE : Fin 3 → Negacyclic ℤ 2 := fun _ => Negacyclic.ofCoeffs ![1, -1]
+    let rlk : KeySwitchKey 2 4096 3 := kskEncrypt 4 sq (sq ^ 2) keyA keyE
+    let autk : Fin 1 → KeySwitchKey 2 4096 3 := fun _ =>
+      kskEncrypt 4 sq (galoisAutomorph 3 (by decide) sq) keyA keyE
+    let aIn : Fin 2 → Negacyclic (ZMod 4096) 2 := fun _ => Negacyclic.ofCoeffs ![11, 13]
+    let vIn : Fin 2 → Negacyclic ℤ 2 := fun _ => Negacyclic.ofCoeffs ![1, -1]
+    let inputs : Fin 2 → Negacyclic (ZMod 3) 2 :=
+      ![Negacyclic.ofCoeffs ![1, 1], Negacyclic.ofCoeffs ![2, 2]]
+    let cts : Fin 2 → Ciphertext 2 4096 := fun i => encrypt 3 sq (aIn i) (vIn i) (inputs i)
+    bfvEvalCircuitDecryptResidues 2 3 4096 (bfvLeveledEvalKeysResidues P auts rlk autk)
+      (bfvCircuitResidues leveledSharedDag) (polyResidues sq.coeffs)
+      (List.ofFn fun i => ctResidues (cts i)) = [[1, 2], [0, 2], [0, 1]] := by
+  decide +kernel
+
+/-- Boundary checks covering `d = 0`, `q = 0`, `q = 1`, `t = 0`, `t = 1`, `m = 0`, `g = 0`,
+`o = 0`, `n = 0`, and `tag ≥ 3` with missing `auts`/`autk` entries defaulting to `(1, [])`. -/
+example :
+    let zKeys : BFVLeveledEvalKeysResidues := ⟨1, 1, [([0], [0])], [], []⟩
+    let emptyCirc : BFVCircuitResidues := ⟨[], []⟩
+    let idCirc : BFVCircuitResidues := ⟨[], [0]⟩
+    bfvEvalCircuitDecryptResidues 0 2 17 ⟨0, 0, [], [], []⟩ idCirc [] [([], [])] = [[]] ∧
+      bfvEvalCircuitDecryptResidues 1 2 0 zKeys idCirc [0] [([0], [1])] = [[0]] ∧
+      bfvEvalCircuitDecryptResidues 1 2 1 zKeys idCirc [0] [([0], [0])] = [[0]] ∧
+      bfvEvalCircuitDecryptResidues 1 0 17 zKeys idCirc [0] [([0], [5])] = [[0]] ∧
+      bfvEvalCircuitDecryptResidues 1 1 17 zKeys idCirc [0] [([0], [5])] = [[0]] ∧
+      bfvEvalCircuitDecryptResidues 1 2 17 zKeys emptyCirc [0] [] = [] ∧
+      bfvEvalCircuitDecryptResidues 1 2 17 zKeys idCirc [0] [] = [[0]] ∧
+      bfvEvalGateResidues 1 3 17 zKeys [([2], [3])] ⟨9, 0, 0, 5, []⟩ = ([0], [3]) := by
+  decide
+
+/-- Guard separation witnesses (`≠`):
+1. `q = 0` on an `add` gate separates `bfvEvalCircuitResidues` from `ctInterpretation`;
+2. `q = 0` on an `automorph` gate separates `bfvEvalCircuitResidues` from `ctInterpretation`;
+3. `t = 0` with `d = 1, o = 1, q = 2` satisfies `hdec` yet separates decrypt from plaintext;
+4. violating `hdec` (`d = 1, o = 1, t = 2, q = 8, B = 3`) separates decrypt from plaintext. -/
+example :
+    let P0 : LeveledParams 0 := ⟨0, 0, 0, 0, by decide⟩
+    let auts : Fin 1 → {k : ℕ // Odd k ∧ k.Coprime 1} := fun _ => ⟨1, by decide, by decide⟩
+    let rlk0 : KeySwitchKey 1 0 0 := ⟨Fin.elim0⟩
+    let autk0 : Fin 1 → KeySwitchKey 1 0 0 := fun _ => ⟨Fin.elim0⟩
+    let addC : Circuit (circuitSignature 1 2 1) 2 1 :=
+      ⟨Program.empty.gate ⟨CircuitOp.arith .add, ![Wire.input 0, Wire.input 1]⟩,
+        fun _ => Wire.gate 0⟩
+    let autC : Circuit (circuitSignature 1 2 1) 1 1 :=
+      ⟨Program.empty.gate ⟨CircuitOp.automorph 0, ![Wire.input 0]⟩, fun _ => Wire.gate 0⟩
+    let cts2 : Fin 2 → Ciphertext 1 0 := fun _ => ⟨0, 1⟩
+    let cts1 : Fin 1 → Ciphertext 1 0 := fun _ => ⟨0, 1⟩
+    let P2 : LeveledParams 2 := ⟨1, 1, 0, 0, by decide⟩
+    let P8 : LeveledParams 8 := ⟨1, 3, 0, 0, by decide⟩
+    let idT0 : Circuit (circuitSignature 1 0 0) 1 1 := Circuit.wiring _ id
+    let idT2 : Circuit (circuitSignature 1 2 0) 1 1 := Circuit.wiring _ id
+    let inT0 : Fin 1 → Negacyclic (ZMod 0) 1 := fun _ => 1
+    let ctT0 : Fin 1 → Ciphertext 1 2 := fun _ => encrypt 0 0 0 0 1
+    let ctT2 : Fin 1 → Ciphertext 1 8 := fun _ => encrypt 2 0 0 (Negacyclic.ofCoeffs fun _ => 3) 0
+    bfvEvalCircuitResidues 1 2 0 (bfvLeveledEvalKeysResidues P0 auts rlk0 autk0)
+        (bfvCircuitResidues addC) (List.ofFn fun i => ctResidues (cts2 i)) ≠
+      List.ofFn (fun j => ctResidues (addC.eval (ctInterpretation P0 auts rlk0 autk0) cts2 j)) ∧
+    bfvEvalCircuitResidues 1 2 0 (bfvLeveledEvalKeysResidues P0 auts rlk0 autk0)
+        (bfvCircuitResidues autC) (List.ofFn fun i => ctResidues (cts1 i)) ≠
+      List.ofFn (fun j => ctResidues (autC.eval (ctInterpretation P0 auts rlk0 autk0) cts1 j)) ∧
+    (2 * (0 * idT0.eval (noiseInterpretation P2) (fun _ => 0) 0 + (2 % 0) * (0 - 1)) < 2 ∧
+      bfvEvalCircuitDecryptResidues 1 0 2
+          (bfvLeveledEvalKeysResidues (d := 1) P2 Fin.elim0 ⟨fun _ => ⟨0, 0⟩⟩ Fin.elim0)
+          (bfvCircuitResidues idT0) (polyResidues (0 : Negacyclic (ZMod 2) 1).coeffs)
+          (List.ofFn fun i => ctResidues (ctT0 i)) ≠
+        List.ofFn (fun j =>
+          polyResidues (idT0.eval (plainInterpretation Fin.elim0) inT0 j).coeffs)) ∧
+    (¬ 2 * (2 * 3 + (8 % 2) * (2 - 1)) < 8 ∧
+      bfvEvalCircuitDecryptResidues 1 2 8
+          (bfvLeveledEvalKeysResidues (d := 1) P8 Fin.elim0 ⟨fun _ => ⟨0, 0⟩⟩ Fin.elim0)
+          (bfvCircuitResidues idT2) (polyResidues (0 : Negacyclic (ZMod 8) 1).coeffs)
+          (List.ofFn fun i => ctResidues (ctT2 i)) ≠
+        List.ofFn (fun j =>
+          polyResidues (idT2.eval (plainInterpretation Fin.elim0) (fun _ => 0) j).coeffs)) := by
+  decide +kernel
+
+end BFVLeveledNativeTests
 
 end CslibFrontierTests.Crypto.BFV
