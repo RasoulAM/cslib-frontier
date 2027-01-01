@@ -1065,8 +1065,9 @@ theorem value_pow_le_exp_of_isFreeGame [Fintype P] [DecidableEq P] [Nonempty P]
     exact h.trans_eq (congrArg Real.exp (by ring))
 
 /-- **Exponential parallel repetition for `α`-anchored multiplayer games**
-([DinurHarshaVenkatYuen2017, Corollary 7(2), p. 7], using the corrected `α ^ |P| / (2 * |P|^2)`
-spectral-gap bound, valid for all `α ∈ [0, 1]`). -/
+([DinurHarshaVenkatYuen2017, Corollary 7(2), p. 7]). For `α < 1` the proof uses the corrected
+spectral-gap lower bound `α ^ |P| / (2 * |P|^2)`. At `α = 1` the question support is a singleton
+and the gap is zero. The repetition inequality still holds by a separate argument. -/
 theorem value_pow_le_exp_of_anchored [Fintype P] [DecidableEq P] [Nonempty P]
     [∀ i, Finite (Q i)] [∀ i, Fintype (A i)] (G : KPlayerGame P Q A) {α : I}
     {ε : ℝ} (hval : (G.anchored α).value ≤ 1 - ε) (n : ℕ) :
@@ -1094,8 +1095,9 @@ theorem value_pow_le_exp_of_anchored [Fintype P] [DecidableEq P] [Nonempty P]
       ring))
 
 /-- **Base-game form of anchored multiplayer parallel repetition**: anchoring any finite game `G`
-with `G.value ≤ 1 - ε` at any rate `α ∈ [0, 1]` yields exponential decay for
-`(G.anchored α).pow n`. -/
+with `G.value ≤ 1 - ε` gives exponential decay for `ε > 0` and `0 < α < 1`. At either endpoint
+the bound reduces to `1`. At `α = 1` every question is masked, so with nonempty answer alphabets
+the repeated game has value `1` for every `n`. -/
 theorem value_pow_anchored_le_exp [Fintype P] [DecidableEq P] [Nonempty P]
     [∀ i, Finite (Q i)] [∀ i, Fintype (A i)] (G : KPlayerGame P Q A) {α : I}
     {ε : ℝ} (hval : G.value ≤ 1 - ε) (n : ℕ) :
@@ -1193,6 +1195,28 @@ private example (n : ℕ) :
           max 1 (Real.log (Fintype.card (∀ _ : Fin 3, Bool) : ℝ)))) := by
   intro α
   exact ghzGame.value_pow_anchored_le_exp (α := α) (by norm_num [value_ghzGame]) n
+
+/-- Full anchoring collapses the GHZ question support and removes all soundness amplification,
+even though the original game has value `3 / 4`. -/
+private example (n : ℕ) :
+    (ghzGame.anchored 1).connectionSpectralGap = 0 ∧ ((ghzGame.anchored 1).pow n).value = 1 := by
+  constructor
+  · have hnone : ∀ q ∈ (ghzGame.anchored 1).questions.support, q = fun _ => none := by
+      intro q hq
+      rw [PMF.mem_support_iff, ghzGame.anchored_questions_apply, mul_ne_zero_iff,
+        Finset.prod_ne_zero_iff] at hq
+      funext i
+      have h := hq.1 i (mem_univ i)
+      cases hi : q i with
+      | none => rfl
+      | some a => simp [hi] at h
+    rw [connectionSpectralGap_eq]
+    apply (ghzGame.anchored 1).connectionChain.spectralGap_eq_zero_of_support_subsingleton
+    intro x hx y hy
+    exact (hnone x hx).trans (hnone y hy).symm
+  · refine le_antisymm ((ghzGame.anchored 1).pow n).value_le_one ?_
+    have hv : (ghzGame.anchored 1).value = 1 := by norm_num [ghzGame.value_anchored]
+    simpa only [hv, one_pow] using (ghzGame.anchored 1).pow_value_le_value_pow n
 
 /-- Boundary witness at `k = 1` player with singleton answer alphabet `Unit` (`log |A| = 0`,
 exercising the `max 1 (log |A|)` floor) for free games at every `n : ℕ`. -/
