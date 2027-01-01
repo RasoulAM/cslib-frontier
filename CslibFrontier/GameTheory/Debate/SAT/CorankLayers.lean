@@ -11,7 +11,7 @@ public import CslibFrontier.GameTheory.Debate.SAT.CubicBipartite
 public import CslibFrontier.GameTheory.Debate.SAT.Switch
 import CslibFrontier.GameTheory.Debate.SAT.OrderedSwitch
 import CslibFrontier.GameTheory.Debate.SAT.SwitchCount
-import CslibFrontier.Computability.Circuit.Arithmetic.SumROABPPit.MatrixRank
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
 
 /-!
 # Counting balanced cubic graphs by corank
@@ -228,9 +228,10 @@ private theorem zero_layer (N : ℕ) :
   intro G hg
   obtain ⟨hm, hk⟩ := mem_filter.mp hg
   exact mem_filter.mpr ⟨mem_univ _, (mem_filter.mp hm).2.1,
-    (Cslib.Circuits.Arithmetic.SumROABPPit.rank_eq_full_iff_det_ne_zero _).mp (by
+    (Cslib.ForMathlib.Matrix.det_ne_zero_iff_rank_eq_card _).mpr (by
       have h := (parityCoeffMatrix G).rank_le_width
       unfold level at hk
+      rw [Fintype.card_fin]
       omega)⟩
 
 open Classical in

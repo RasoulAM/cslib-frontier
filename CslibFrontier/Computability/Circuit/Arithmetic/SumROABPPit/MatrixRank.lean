@@ -24,7 +24,7 @@ shared across `ConcentrationW2`, `RankPreservationW2`, and `RankAndSchur`, reusi
 
 ## Main results
 
-* `isUnit_iff_rank_eq`, `rank_eq_full_iff_det_ne_zero`, `genericRank_eq_full_iff_det_ne_zero`:
+* `isUnit_iff_rank_eq`, `genericRank_eq_full_iff_det_ne_zero`:
   full-rank characterizations for square field and polynomial matrices.
 * `rank_map_le_genericRank`, `genericRank_map_eq`: specialization upper bound and scalar-extension
   invariance for `genericRank`.
@@ -46,21 +46,8 @@ open MvPolynomial
 /-- A square matrix over a field is invertible iff its rank equals its dimension. -/
 theorem isUnit_iff_rank_eq {K : Type*} [Field K] {w : ℕ} (A : Matrix (Fin w) (Fin w) K) :
     IsUnit A ↔ A.rank = w := by
-  constructor
-  · intro hA
-    simpa only [Fintype.card_fin] using Matrix.rank_of_isUnit A hA
-  · intro hr
-    obtain ⟨B, hAB⟩ :=
-      Matrix.exists_mul_eq_one_of_rank_eq_card (hr.trans (Fintype.card_fin w).symm)
-    refine (Matrix.isUnit_iff_isUnit_det A).mpr (isUnit_iff_ne_zero.mpr fun hz => ?_)
-    have h := congrArg Matrix.det hAB
-    rw [Matrix.det_mul, Matrix.det_one, hz, zero_mul] at h
-    exact zero_ne_one h
-
-/-- A square matrix over a field has full rank iff its determinant is nonzero. -/
-theorem rank_eq_full_iff_det_ne_zero {K : Type*} [Field K] {w : ℕ} (A : Matrix (Fin w) (Fin w) K) :
-    A.rank = w ↔ A.det ≠ 0 := by
-  rw [← isUnit_iff_rank_eq, Matrix.isUnit_iff_isUnit_det, isUnit_iff_ne_zero]
+  rw [Matrix.isUnit_iff_isUnit_det, isUnit_iff_ne_zero,
+    Cslib.ForMathlib.Matrix.det_ne_zero_iff_rank_eq_card, Fintype.card_fin]
 
 /-- A polynomial matrix has generic rank zero iff it is the zero matrix. -/
 theorem genericRank_eq_zero_iff {σ F : Type*} [Field F] {m k : ℕ}
@@ -110,7 +97,9 @@ theorem genericRank_eq_full_iff_det_ne_zero {σ F : Type*} [Field F] {w : ℕ}
   let ι := algebraMap (MvPolynomial σ F) (FractionRing (MvPolynomial σ F))
   have hinj := IsFractionRing.injective (MvPolynomial σ F) (FractionRing (MvPolynomial σ F))
   change (A.map ι).rank = w ↔ A.det ≠ 0
-  rw [rank_eq_full_iff_det_ne_zero]
+  rw [show (A.map ι).rank = w ↔ (A.map ι).det ≠ 0 by
+    simpa only [Fintype.card_fin] using
+      (Cslib.ForMathlib.Matrix.det_ne_zero_iff_rank_eq_card (A.map ι)).symm]
   change (ι.mapMatrix A).det ≠ 0 ↔ A.det ≠ 0
   rw [← ι.map_det A]
   exact ⟨fun h hd => h (by rw [hd, map_zero]), fun h hd => h (hinj (hd.trans (map_zero ι).symm))⟩
@@ -148,7 +137,9 @@ theorem rank_one_iff_two_by_two {K : Type*} [Field K] (A : Matrix (Fin 2) (Fin 2
     A.rank = 1 ↔ A ≠ 0 ∧ A.det = 0 := by
   have hle : A.rank ≤ 2 := Matrix.rank_le_height A
   have h0 := Matrix.rank_eq_zero_iff (C := A)
-  have h2 := rank_eq_full_iff_det_ne_zero A
+  have h2 : A.rank = 2 ↔ A.det ≠ 0 := by
+    simpa only [Fintype.card_fin] using
+      (Cslib.ForMathlib.Matrix.det_ne_zero_iff_rank_eq_card A).symm
   constructor
   · intro h
     refine ⟨fun hz => Nat.one_ne_zero (h.symm.trans (h0.mpr hz)), ?_⟩
@@ -190,7 +181,9 @@ theorem rank_map_eq_genericRank_two_by_two {σ F L : Type*} [Field F] [Field L]
     exact Nat.zero_le _
   by_cases h2 : genericRank A = 2
   · rw [h2]
-    refine le_of_eq ((rank_eq_full_iff_det_ne_zero _).mpr ?_).symm
+    refine le_of_eq
+      (((Cslib.ForMathlib.Matrix.det_ne_zero_iff_rank_eq_card _).mp ?_).trans
+        (Fintype.card_fin 2)).symm
     change (φ.mapMatrix A).det ≠ 0
     rw [← φ.map_det A]
     exact hdet ((genericRank_eq_full_iff_det_ne_zero A).mp h2)

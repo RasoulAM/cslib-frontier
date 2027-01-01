@@ -39,6 +39,8 @@ matrix of rank `r` factors through `r`-dimensional space (`Matrix.exists_eq_mul_
 * `Matrix.natCast_rank_eq_rank_toLin'`: the natural matrix rank agrees with linear-map rank.
 * `Matrix.exists_eq_mul_rank`: rank factorization `A = C * D` through `Fin A.rank`.
 * `Matrix.exists_submatrix_det_ne_zero`: existence of a nonsingular `A.rank × A.rank` minor.
+* `Cslib.ForMathlib.Matrix.det_ne_zero_iff_rank_eq_card`: a square matrix over a field has nonzero
+  determinant iff it has full rank.
 * `Matrix.exists_mul_mul_eq_one_rank`: the identity of size `A.rank` factors through `A`.
 * `Matrix.rank_map_of_field`: the rank over a field is invariant under a change of scalars.
 * `Matrix.rank_map_le_rank_map_of_injective`: general specialization-vs.-embedding rank
@@ -330,6 +332,13 @@ theorem rank_submatrix_add_le_of_eq_const {X Y R : Type*} [Field R] [Finite Y]
 end Matrix
 
 namespace Cslib.ForMathlib.Matrix
+
+/-- A square matrix over a field has nonzero determinant iff its rank equals its dimension. -/
+theorem det_ne_zero_iff_rank_eq_card {n K : Type*} [Field K] [Fintype n] [DecidableEq n]
+    (A : Matrix n n K) : A.det ≠ 0 ↔ A.rank = Fintype.card n :=
+  ⟨Matrix.rank_of_det_ne_zero, fun h hd => by
+    obtain ⟨B, hAB⟩ := Matrix.exists_mul_eq_one_of_rank_eq_card h
+    exact zero_ne_one (α := K) <| by simpa [Matrix.det_mul, hd] using congrArg Matrix.det hAB⟩
 
 variable {A F : Type*} [Field F]
 
