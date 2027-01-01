@@ -126,8 +126,37 @@ example :
       byzR3 := fun _ _ => some [false, false, false, false, false]
     }
     (∀ i : Fin 4, boundedGradecastOutput 2 F 0 1 sched i = ⟨[true, false], 2⟩) ∧
-      boundedGradecastHonestBitsSent 2 F 0 1 sched = 56 := by
+      boundedGradecastHonestBitsSent 2 F 0 1 sched = 84 := by
   decide
+
+-- `k = 0` boundary witnesses: silent dealer (`none`) produces grade `0` at cost `0` bits,
+-- whereas sending the empty bitstring (`some []`) produces grade `2` and costs `28` presence bits
+-- (`(2 * 3 + 1) * 4 * (0 + 1) = 28`, matching `boundedGradecastHonestBitsSent_le` tightly).
+example :
+    let F : Finset (Fin 4) := {3}
+    let sched0 : GradecastSchedule (Fin 4) (List Bool) := {
+      dealerInput := none
+      byzR1 := fun _ => none
+      byzR2 := fun _ _ => none
+      byzR3 := fun _ _ => none
+    }
+    let sched1 : GradecastSchedule (Fin 4) (List Bool) := {
+      dealerInput := some []
+      byzR1 := fun _ => none
+      byzR2 := fun _ _ => none
+      byzR3 := fun _ _ => none
+    }
+    (∀ i : Fin 4, boundedGradecastOutput 0 F 0 1 sched0 i = ⟨[], 0⟩) ∧
+      boundedGradecastHonestBitsSent 0 F 0 1 sched0 = 0 ∧
+      (∀ i : Fin 4, boundedGradecastOutput 0 F 0 1 sched1 i = ⟨[], 2⟩) ∧
+      boundedGradecastHonestBitsSent 0 F 0 1 sched1 = 28 ∧
+      boundedGradecastHonestBitsSent 0 F 0 1 sched1 ≤
+        (2 * (Finset.univ \ F).card + if (0 : Fin 4) ∈ F then 0 else 1) *
+          Fintype.card (Fin 4) * (0 + 1) := by
+  refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+  exact boundedGradecastHonestBitsSent_le 0 {3} 0 1 _ (fun _ v hv => by
+    cases hv
+    exact le_rfl)
 
 -- Sharpness of `v.length ≤ k` in `boundedGradecast_validity`: a 3-bit dealer message under `k = 2`
 -- is truncated to its 2-bit prefix `[true, false] ≠ [true, false, true]`.

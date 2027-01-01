@@ -7,7 +7,6 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Distributed.CausalBroadcast.Causal
 import CslibFrontier.Computability.Distributed.CausalBroadcast.TotalOrder
 
 /-! Asynchronous causal broadcast versus total-order (atomic) broadcast (checked as a `module`
@@ -360,7 +359,7 @@ def concreteSlotExec : ConsensusSlotExec (Fin 3) ℕ ({2} : Set (Fin 3)) where
     · omega
     · exact hne rfl
     · exact hne rfl
-  cons_agreement p q t₁ t₂ k hk₁ hk₂ m := by
+  cons_agreement p _ q _ t₁ t₂ k hk₁ hk₂ m := by
     rcases concreteDecided_slot_mem p t₁ k hk₁ m with ⟨hk0, hp_iff⟩ | ⟨hk1, hp_iff⟩ <;>
       rcases concreteDecided_slot_mem q t₂ k hk₂ m with ⟨hk0', hq_iff⟩ | ⟨hk1', hq_iff⟩
     · exact hp_iff.trans hq_iff.symm
@@ -395,17 +394,258 @@ def concreteSlotExec : ConsensusSlotExec (Fin 3) ℕ ({2} : Set (Fin 3)) where
     · obtain ⟨t₀, b₀, hp₀⟩ := hall 0 (by decide)
       rcases hp₀ with ⟨_, hk0, _⟩ | ⟨_, hk0, _⟩ | ⟨_, hk1, _⟩ <;> omega
 
-/-- Verify both executable `aDelivered` logs and `totalOrderBroadcast_of_consensusSlotExec` on
-`concreteSlotExec`. -/
+/-- Verify executable `aDelivered` logs, `totalOrderBroadcast_of_consensusSlotExec`, and
+`ConsensusSlotExec.uniformTotalOrder` on the uniform witness `concreteSlotExec`. -/
 example :
     concreteSlotExec.aDelivered 0 2 = [10, 30, 20] ∧
     concreteSlotExec.aDelivered 1 2 = [10, 30, 20] ∧
     concreteSlotExec.aDelivered 2 2 = [10, 30] ∧
     (∀ p t, (concreteSlotExec.aDelivered p t).Nodup) ∧
     (∀ m ∈ concreteSlotExec.correctBcast, ∀ p ∉ ({2} : Set (Fin 3)),
-      ∃ t, m ∈ concreteSlotExec.aDelivered p t) := by
+      ∃ t, m ∈ concreteSlotExec.aDelivered p t) ∧
+    ((concreteSlotExec.aDelivered 0 2).idxOf 10 < (concreteSlotExec.aDelivered 0 2).idxOf 30 ↔
+      (concreteSlotExec.aDelivered 2 2).idxOf 10 < (concreteSlotExec.aDelivered 2 2).idxOf 30) := by
   have htot := totalOrderBroadcast_of_consensusSlotExec concreteSlotExec
-  exact ⟨by decide, by decide, by decide, htot.1, htot.2.2.2.2⟩
+  have hunif : ∀ p q t₁ t₂ k (hk₁ : k < (concreteSlotExec.decidedBatches p t₁).length)
+      (hk₂ : k < (concreteSlotExec.decidedBatches q t₂).length) m,
+      m ∈ (concreteSlotExec.decidedBatches p t₁)[k] ↔
+        m ∈ (concreteSlotExec.decidedBatches q t₂)[k] := by
+    intro p q t₁ t₂ k hk₁ hk₂ m
+    rcases concreteDecided_slot_mem p t₁ k hk₁ m with ⟨hk0, hp_iff⟩ | ⟨hk1, hp_iff⟩ <;>
+      rcases concreteDecided_slot_mem q t₂ k hk₂ m with ⟨hk0', hq_iff⟩ | ⟨hk1', hq_iff⟩
+    · exact hp_iff.trans hq_iff.symm
+    · omega
+    · omega
+    · exact hp_iff.trans hq_iff.symm
+  exact ⟨by decide, by decide, by decide, htot.1, htot.2.2.2.2,
+    concreteSlotExec.uniformTotalOrder hunif 0 2 2 2 10 30
+      (by decide) (by decide) (by decide) (by decide)⟩
+
+/-- Reliable-broadcast delivery trace for the 2-slot non-uniform `Fin 3, F = {2}` witness. -/
+def nonUniformRDeliv (p : Fin 3) (t : ℕ) : Finset ℕ :=
+  if t = 0 then (if p = 2 then {20} else {10}) else {10, 20}
+
+/-- Decided Consensus batches for the 2-slot non-uniform `Fin 3, F = {2}` witness: correct
+processes `0, 1` decide `[[10], [20]]` while faulty `2` decides `[[20], [10]]`. -/
+def nonUniformDecided (p : Fin 3) (t : ℕ) : List (List ℕ) :=
+  if t = 0 then []
+  else if t = 1 then (if p = 2 then [[20]] else [[10]])
+  else (if p = 2 then [[20], [10]] else [[10], [20]])
+
+private def nonUniformProposed (p : Fin 3) (k t : ℕ) (batch : List ℕ) : Prop :=
+  (p ≠ 2 ∧ k = 0 ∧ t = 0 ∧ batch = [10]) ∨
+  (p = 2 ∧ k = 0 ∧ t = 0 ∧ batch = [20]) ∨
+  (p ≠ 2 ∧ k = 1 ∧ t = 1 ∧ batch = [20]) ∨
+  (p = 2 ∧ k = 1 ∧ t = 1 ∧ batch = [10])
+
+private theorem nonUniform_rDelivered_mono (p : Fin 3) {t₁ t₂ : ℕ} (hle : t₁ ≤ t₂) :
+    nonUniformRDeliv p t₁ ⊆ nonUniformRDeliv p t₂ := by
+  dsimp only [nonUniformRDeliv]
+  split_ifs <;> first | omega | decide
+
+private theorem nonUniform_rb_integrity (p : Fin 3) (t : ℕ) (m : ℕ)
+    (hm : m ∈ nonUniformRDeliv p t) : m ∈ ({10, 20} : Set ℕ) := by
+  dsimp only [nonUniformRDeliv] at hm
+  split_ifs at hm <;>
+    simp_all only [Finset.mem_insert, Finset.mem_singleton, Set.mem_insert_iff,
+      Set.mem_singleton_iff] <;>
+    tauto
+
+private theorem nonUniform_rb_validity (m : ℕ) (hm : m ∈ ({10, 20} : Set ℕ))
+    (q : Fin 3) (_ : q ∉ ({2} : Set (Fin 3))) : ∃ t, m ∈ nonUniformRDeliv q t := by
+  refine ⟨1, ?_⟩
+  simp only [nonUniformRDeliv, one_ne_zero, ↓reduceIte, Finset.mem_insert, Finset.mem_singleton]
+  simpa only [Set.mem_insert_iff, Set.mem_singleton_iff] using hm
+
+private theorem nonUniform_rb_agreement (p : Fin 3) (_ : p ∉ ({2} : Set (Fin 3)))
+    (q : Fin 3) (_ : q ∉ ({2} : Set (Fin 3))) (m : ℕ) (t : ℕ)
+    (hm : m ∈ nonUniformRDeliv p t) : ∃ t', m ∈ nonUniformRDeliv q t' := by
+  refine ⟨1, ?_⟩
+  simp only [nonUniformRDeliv, one_ne_zero, ↓reduceIte, Finset.mem_insert, Finset.mem_singleton]
+  dsimp only [nonUniformRDeliv] at hm
+  split_ifs at hm <;>
+    simp_all only [Finset.mem_insert, Finset.mem_singleton] <;>
+    tauto
+
+private theorem nonUniform_decidedBatches_prefix (p : Fin 3) {t₁ t₂ : ℕ} (hle : t₁ ≤ t₂) :
+    nonUniformDecided p t₁ <+: nonUniformDecided p t₂ := by
+  dsimp only [nonUniformDecided]
+  split_ifs <;> first | omega | decide
+
+private theorem nonUniform_propose_spec (p : Fin 3) (k t : ℕ) (batch : List ℕ)
+    (hprop : nonUniformProposed p k t batch) :
+    (nonUniformDecided p t).length = k ∧ batch ≠ [] ∧
+      ∀ m, m ∈ batch ↔
+        m ∈ nonUniformRDeliv p t ∧ m ∉ runConsensusSlots (nonUniformDecided p t) := by
+  rcases hprop with ⟨hp, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ |
+    ⟨hp, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩
+  · refine ⟨by simp [nonUniformDecided], by decide, fun m => ?_⟩
+    simp [nonUniformRDeliv, nonUniformDecided, hp, runConsensusSlots]
+  · refine ⟨by simp [nonUniformDecided], by decide, fun m => ?_⟩
+    simp [nonUniformRDeliv, nonUniformDecided, runConsensusSlots]
+  · have hrun : runConsensusSlots [[10]] = [10] := by decide
+    refine ⟨by simp [nonUniformDecided, hp], by decide, fun m => ?_⟩
+    simp only [nonUniformRDeliv, nonUniformDecided, one_ne_zero, ↓reduceIte, hp, hrun,
+      List.mem_singleton, Finset.mem_insert, Finset.mem_singleton]
+    omega
+  · have hrun : runConsensusSlots [[20]] = [20] := by decide
+    refine ⟨by simp [nonUniformDecided], by decide, fun m => ?_⟩
+    simp only [nonUniformRDeliv, nonUniformDecided, one_ne_zero, ↓reduceIte, hrun,
+      List.mem_singleton, Finset.mem_insert, Finset.mem_singleton]
+    omega
+
+private theorem nonUniform_decide_requires_propose (p : Fin 3) (t k : ℕ)
+    (hk : k < (nonUniformDecided p t).length) :
+    ∃ t_p ≤ t, ∃ batch, nonUniformProposed p k t_p batch := by
+  dsimp only [nonUniformDecided] at hk
+  split_ifs at hk with ht0 ht1 hp2 hp2'
+  · simp at hk
+  · simp only [List.length_singleton] at hk
+    have hk0 : k = 0 := by omega
+    subst hk0
+    exact ⟨0, Nat.zero_le _, [20], Or.inr (Or.inl ⟨hp2, rfl, rfl, rfl⟩)⟩
+  · simp only [List.length_singleton] at hk
+    have hk0 : k = 0 := by omega
+    subst hk0
+    exact ⟨0, Nat.zero_le _, [10], Or.inl ⟨hp2, rfl, rfl, rfl⟩⟩
+  · simp only [List.length_cons, List.length_nil] at hk
+    have hk01 : k = 0 ∨ k = 1 := by omega
+    rcases hk01 with rfl | rfl
+    · exact ⟨0, Nat.zero_le _, [20], Or.inr (Or.inl ⟨hp2', rfl, rfl, rfl⟩)⟩
+    · exact ⟨1, by omega, [10], Or.inr (Or.inr (Or.inr ⟨hp2', rfl, rfl, rfl⟩))⟩
+  · simp only [List.length_cons, List.length_nil] at hk
+    have hk01 : k = 0 ∨ k = 1 := by omega
+    rcases hk01 with rfl | rfl
+    · exact ⟨0, Nat.zero_le _, [10], Or.inl ⟨hp2', rfl, rfl, rfl⟩⟩
+    · exact ⟨1, by omega, [20], Or.inr (Or.inr (Or.inl ⟨hp2', rfl, rfl, rfl⟩))⟩
+
+private theorem nonUniform_task3_fair (p : Fin 3) (hp : p ∉ ({2} : Set (Fin 3)))
+    (t k : ℕ) (hlen : (nonUniformDecided p t).length = k)
+    (hne : ∃ m, m ∈ nonUniformRDeliv p t ∧ m ∉ runConsensusSlots (nonUniformDecided p t)) :
+    ∃ t' batch, nonUniformProposed p k t' batch := by
+  obtain ⟨m, hm_r, hm_na⟩ := hne
+  have hp2 : p ≠ 2 := by simpa using hp
+  simp only [nonUniformRDeliv, nonUniformDecided, hp2, ↓reduceIte] at hlen hm_r hm_na
+  split_ifs at hlen hm_r hm_na
+  · subst hlen
+    exact ⟨0, [10], Or.inl ⟨hp2, rfl, rfl, rfl⟩⟩
+  · subst hlen
+    exact ⟨1, [20], Or.inr (Or.inr (Or.inl ⟨hp2, rfl, rfl, rfl⟩))⟩
+  · exfalso
+    have hrun : runConsensusSlots [[10], [20]] = [10, 20] := by decide
+    rw [hrun] at hm_na
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hm_r
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm_na
+    omega
+
+private theorem nonUniform_faulty_bounded_slots (r : Fin 3) (hr : r ∈ ({2} : Set (Fin 3))) :
+    ∃ K : ℕ, ∀ k ≥ K, ∀ t batch, ¬ nonUniformProposed r k t batch := by
+  simp only [Set.mem_singleton_iff] at hr
+  subst hr
+  refine ⟨2, fun k hk _ _ hprop => ?_⟩
+  rcases hprop with ⟨hne, _, _, _⟩ | ⟨_, rfl, _, _⟩ | ⟨hne, _, _, _⟩ | ⟨_, rfl, _, _⟩
+  · exact hne rfl
+  · omega
+  · exact hne rfl
+  · omega
+
+private theorem nonUniform_cons_agreement (p : Fin 3) (hp : p ∉ ({2} : Set (Fin 3)))
+    (q : Fin 3) (hq : q ∉ ({2} : Set (Fin 3))) (t₁ t₂ k : ℕ)
+    (hk₁ : k < (nonUniformDecided p t₁).length) (hk₂ : k < (nonUniformDecided q t₂).length)
+    (m : ℕ) :
+    m ∈ (nonUniformDecided p t₁)[k] ↔ m ∈ (nonUniformDecided q t₂)[k] := by
+  have hp2 : p ≠ 2 := by simpa using hp
+  have hq2 : q ≠ 2 := by simpa using hq
+  simp only [nonUniformDecided, hp2, hq2, ↓reduceIte] at hk₁ hk₂ ⊢
+  by_cases ht10 : t₁ = 0 <;> by_cases ht11 : t₁ = 1 <;>
+    by_cases ht20 : t₂ = 0 <;> by_cases ht21 : t₂ = 1 <;>
+    simp only [ht10, ht11, ht20, ht21, ↓reduceIte] at hk₁ hk₂ ⊢ <;>
+    rcases k with _ | _ | k <;>
+    simp_all
+
+private theorem nonUniform_cons_validity (p : Fin 3) (t k : ℕ)
+    (hk : k < (nonUniformDecided p t).length) :
+    ∃ r t_r batch, t_r ≤ t ∧ nonUniformProposed r k t_r batch ∧
+      ∀ m, m ∈ (nonUniformDecided p t)[k] ↔ m ∈ batch := by
+  dsimp only [nonUniformDecided] at hk ⊢
+  split_ifs at hk ⊢ with ht0 ht1 hp2 hp2'
+  · simp at hk
+  · simp only [List.length_singleton] at hk
+    have hk0 : k = 0 := by omega
+    subst hk0
+    exact ⟨2, 0, [20], Nat.zero_le _, Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl⟩), fun _ => Iff.rfl⟩
+  · simp only [List.length_singleton] at hk
+    have hk0 : k = 0 := by omega
+    subst hk0
+    exact ⟨0, 0, [10], Nat.zero_le _, Or.inl ⟨by decide, rfl, rfl, rfl⟩, fun _ => Iff.rfl⟩
+  · simp only [List.length_cons, List.length_nil] at hk
+    have hk01 : k = 0 ∨ k = 1 := by omega
+    rcases hk01 with rfl | rfl
+    · exact ⟨2, 0, [20], Nat.zero_le _, Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl⟩), fun _ => Iff.rfl⟩
+    · exact ⟨2, 1, [10], by omega, Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, rfl⟩)),
+        fun _ => Iff.rfl⟩
+  · simp only [List.length_cons, List.length_nil] at hk
+    have hk01 : k = 0 ∨ k = 1 := by omega
+    rcases hk01 with rfl | rfl
+    · exact ⟨0, 0, [10], Nat.zero_le _, Or.inl ⟨by decide, rfl, rfl, rfl⟩, fun _ => Iff.rfl⟩
+    · exact ⟨0, 1, [20], by omega, Or.inr (Or.inr (Or.inl ⟨by decide, rfl, rfl, rfl⟩)),
+        fun _ => Iff.rfl⟩
+
+private theorem nonUniform_cons_termination (k : ℕ)
+    (hall : ∀ p ∉ ({2} : Set (Fin 3)), ∃ t batch, nonUniformProposed p k t batch)
+    (q : Fin 3) (hq : q ∉ ({2} : Set (Fin 3))) :
+    ∃ t, k < (nonUniformDecided q t).length := by
+  have hq2 : q ≠ 2 := by simpa using hq
+  rcases k with _ | _ | k
+  · exact ⟨1, by simp [nonUniformDecided, hq2]⟩
+  · exact ⟨2, by simp [nonUniformDecided, hq2]⟩
+  · obtain ⟨_, _, hp₀⟩ := hall 0 (by decide)
+    rcases hp₀ with ⟨_, hk0, _⟩ | ⟨_, hk0, _⟩ | ⟨_, hk1, _⟩ | ⟨_, hk1, _⟩ <;> omega
+
+/-- Non-uniform 2-slot `ConsensusSlotExec` on `Fin 3, F = {2}`: satisfies non-uniform Consensus
+Agreement (`p, q ∉ {2}`), Uniform Validity, Termination, and all Reliable Broadcast and Task 3
+invariants, while faulty process `2` decides `[20]` then `[10]` (violating Uniform Agreement). -/
+def nonUniformSlotExec : ConsensusSlotExec (Fin 3) ℕ ({2} : Set (Fin 3)) where
+  bcast := {10, 20}
+  correctBcast := {10, 20}
+  correctBcast_sub := Set.Subset.refl _
+  rDelivered := nonUniformRDeliv
+  decidedBatches := nonUniformDecided
+  Proposed := nonUniformProposed
+  rDelivered_mono := nonUniform_rDelivered_mono
+  rb_integrity := nonUniform_rb_integrity
+  rb_validity := nonUniform_rb_validity
+  rb_agreement := nonUniform_rb_agreement
+  decidedBatches_prefix := nonUniform_decidedBatches_prefix
+  propose_spec := nonUniform_propose_spec
+  decide_requires_propose := nonUniform_decide_requires_propose
+  task3_fair := nonUniform_task3_fair
+  faulty_bounded_slots := nonUniform_faulty_bounded_slots
+  cons_agreement := nonUniform_cons_agreement
+  cons_validity := nonUniform_cons_validity
+  cons_termination := nonUniform_cons_termination
+
+/-- Positive and negative witness for non-uniform `ConsensusSlotExec`: `nonUniformSlotExec`
+satisfies `totalOrderBroadcast_of_consensusSlotExec` (non-uniform Total Order on correct `0, 1`),
+yet `aDelivered 0 2 = [10, 20]` vs. `aDelivered 2 2 = [20, 10]` shows Uniform Total Order fails
+without Uniform Consensus Agreement. -/
+example :
+    nonUniformSlotExec.aDelivered 0 2 = [10, 20] ∧
+    nonUniformSlotExec.aDelivered 1 2 = [10, 20] ∧
+    nonUniformSlotExec.aDelivered 2 2 = [20, 10] ∧
+    ((nonUniformSlotExec.aDelivered 0 2).idxOf 10 <
+        (nonUniformSlotExec.aDelivered 0 2).idxOf 20 ↔
+      (nonUniformSlotExec.aDelivered 1 2).idxOf 10 <
+        (nonUniformSlotExec.aDelivered 1 2).idxOf 20) ∧
+    ¬ ((nonUniformSlotExec.aDelivered 0 2).idxOf 10 <
+        (nonUniformSlotExec.aDelivered 0 2).idxOf 20 ↔
+      (nonUniformSlotExec.aDelivered 2 2).idxOf 10 <
+        (nonUniformSlotExec.aDelivered 2 2).idxOf 20) := by
+  have htot := totalOrderBroadcast_of_consensusSlotExec nonUniformSlotExec
+  exact ⟨by decide, by decide, by decide,
+    htot.2.2.1 0 (by decide) 1 (by decide) 2 2 10 20
+      (by decide) (by decide) (by decide) (by decide),
+    by decide⟩
 
 /-! ### 4. Sequencer Reorder Trace (`t = 0`), `Cslib.FLP` Impossibility (`t ≥ 1`), & Dichotomy -/
 

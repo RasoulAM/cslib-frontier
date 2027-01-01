@@ -20,11 +20,12 @@ import Mathlib.Data.Fintype.EquivFin
 
 Lifts single-honest-view termination
 (`CslibFrontier.Computability.Distributed.PartialSynchrony.Termination`) via the shared round-robin
-coordinator `Cslib.Distributed.rotatingCoordinator` to post-`GST` bounded termination, proves the
-matching resiliency lower bounds (`2t < n` for crash/omission faults and `3t < n` for
-unauthenticated Byzantine faults), and establishes the exact solvability characterizations of
-deterministic consensus under partial synchrony
-([Dwork, Lynch and Stockmeyer, Table I, p. 291][DworkLynchStockmeyer1988]).
+coordinator `Cslib.Distributed.rotatingCoordinator` to post-`GST` bounded termination in the
+section 3.1 basic round model, proves the matching resiliency lower bounds (`2t < n` for
+crash/fail-stop and general send-and-receive omission faults, and `3t < n` for unauthenticated
+Byzantine faults), and establishes the exact solvability characterizations of deterministic
+consensus in the §3.1 basic round model of partial synchrony
+([Dwork, Lynch and Stockmeyer, §3.1 and Table I, p. 291][DworkLynchStockmeyer1988]).
 
 ## Main definitions
 
@@ -45,9 +46,11 @@ deterministic consensus under partial synchrony
 * `Cslib.Distributed.PartialSynchrony.not_partialSync_of_le_three_t`,
   `Cslib.Distributed.PartialSynchrony.not_solvesByzantinePartialSync`: fixed-round and unbounded
   unauthenticated Byzantine impossibility for `2 ≤ Fintype.card P ≤ 3 * t`.
-* `Cslib.Distributed.PartialSynchrony.not_omissionPartialSync_weakUnanimity`,
-  `Cslib.Distributed.PartialSynchrony.not_solvesOmissionPartialSync`: crash/omission impossibility
-  for `2 ≤ Fintype.card P ≤ 2 * t` over `[Nontrivial V]`.
+* `Cslib.Distributed.PartialSynchrony.not_crashPartialSync_weakUnanimity`,
+  `Cslib.Distributed.PartialSynchrony.not_omissionPartialSync_weakUnanimity`,
+  `Cslib.Distributed.PartialSynchrony.not_solvesOmissionPartialSync`: round-0 crash/fail-stop and
+  general (send-and-receive) omission impossibility for `2 ≤ Fintype.card P ≤ 2 * t` over
+  `[Nontrivial V]`.
 * `Cslib.Distributed.PartialSynchrony.exists_solvesByzantinePartialSync_iff`,
   `Cslib.Distributed.PartialSynchrony.exists_solvesOmissionPartialSync_iff`: sharp characterizations
   `Fintype.card P ≤ 1 ∨ 3 * t < Fintype.card P` and `Fintype.card P ≤ 1 ∨ 2 * t < Fintype.card P`.
@@ -154,10 +157,11 @@ theorem omission_terminates_after_gst {F : Finset P}
     (fun hr i val h => omission_irrevocable _ deliver x hr i val h)
     fun _ hl hsync => omission_terminates_in_honest_view _ hprocs hn hF x hl hsync
 
-/-- `omissionQuorumProtocol` with `rotatingCoordinator` solves crash/omission partial-synchrony
-consensus whenever `2 * t < Fintype.card P` (witnessing the existence half of
+/-- `omissionQuorumProtocol` with `rotatingCoordinator` solves general (send-and-receive) omission
+partial-synchrony consensus whenever `2 * t < Fintype.card P` (witnessing the existence half of
 [Dwork, Lynch and Stockmeyer, Theorem 3.1, p. 297][DworkLynchStockmeyer1988] in the §3.1 basic round
-model via a three-subround rotating-coordinator view-locking protocol). -/
+model via a three-subround rotating-coordinator view-locking protocol; this also covers crash and
+send-omission schedules as special cases of `IsGST`). -/
 theorem solvesOmissionPartialSync_omissionQuorumProtocol
     (hprocs : ∀ p : P, p ∈ procs) (fallback : P) (hn : 2 * t < Fintype.card P) :
     (omissionQuorumProtocol P V procs
@@ -314,17 +318,93 @@ private theorem omissionState_eq_of_prefix {P V State Msg : Type*}
       · simp only [↓reduceIte,
           omissionState_eq_of_prefix π hx hd r (by omega) j (hclosed hd₂)]
 
-/-- **Weak-unanimity crash/omission lower bound (`not_omissionPartialSync_weakUnanimity`,
-[Dwork, Lynch and Stockmeyer, Theorem 4.3, pp. 305–306][DworkLynchStockmeyer1988]):** in the §3.1
+/-- **Weak-unanimity crash/omission lower bound (`not_crashPartialSync_weakUnanimity`,
+[Dwork, Lynch and Stockmeyer, Theorem 4.3, pp. 305-306][DworkLynchStockmeyer1988]):** in the §3.1
 basic round model, when `2 ≤ Fintype.card P ≤ 2 * t` and `V` has at least two values, no
-deterministic protocol achieves post-`GST` termination against `≤ t` omission faults together with
-failure-free (`F = ∅`, `∃ gst, IsGST deliver ∅ gst`) agreement and weak unanimity.
+deterministic protocol achieves termination on round-0 crash schedules for `≤ t` faulty processes
+(`∀ r j i, i ∉ F → (deliver r j i = true ↔ j ∉ F)`) together with failure-free (`F = ∅`,
+`∃ gst, IsGST deliver ∅ gst`) agreement and weak unanimity.
 
-Matches the partition-and-healing proof of Theorem 4.3: partitioning `P` into `A` and `Aᶜ` of size
-`≤ t` forces `a ∈ A` to decide at some round `R₀` on all-`v₀` inputs (which must equal `v₀` by
-healing the partition after `R₀` so `IsGST _ ∅ R₀` holds and invoking weak unanimity) and `b ∉ A` to
-decide `v₁` at some round `R₁` on all-`v₁` inputs (healing after `R₁`), contradicting failure-free
-agreement on the mixed-input schedule that heals at `max R₀ R₁`. -/
+Directly covers fail-stop/crash, send-omission, and general (send-and-receive) omission models:
+partitioning `P` into `A` and `Aᶜ` of size `≤ t` forces `a ∈ A` to decide at some round `R₀` on
+all-`v₀` inputs under a round-0 crash schedule for `Aᶜ` (matching `healAt R₀` on `A` via
+`omissionState_eq_of_prefix`, so weak unanimity forces `v₀`) and `b ∉ A` to decide `v₁` at some
+round `R₁` on all-`v₁` inputs under a round-0 crash schedule for `A`, contradicting failure-free
+agreement on the mixed-input schedule healing at `max R₀ R₁`. -/
+theorem not_crashPartialSync_weakUnanimity {P V S M : Type*}
+    [Fintype P] [Nontrivial V]
+    (π : PartialSyncProtocol P V S M) {t : ℕ}
+    (h2 : 2 ≤ Fintype.card P) (h2t : Fintype.card P ≤ 2 * t)
+    (hag : ∀ deliver x r₁ r₂ i j v₁ v₂, (∃ gst, IsGST deliver ∅ gst) →
+      π.omissionDecision deliver x r₁ i = some v₁ →
+      π.omissionDecision deliver x r₂ j = some v₂ → v₁ = v₂)
+    (hwu : ∀ deliver x v, (∃ gst, IsGST deliver ∅ gst) → (∀ i, x i = v) →
+      ∀ r i w, π.omissionDecision deliver x r i = some w → w = v)
+    (hterm : ∀ F : Finset P, F.card ≤ t → ∀ x,
+      ∃ deliver, (∀ r j i, i ∉ F → (deliver r j i = true ↔ j ∉ F)) ∧
+        ∀ i ∉ F, ∃ r, (π.omissionDecision deliver x r i).isSome = true) :
+    False := by
+  classical
+  obtain ⟨v₀, v₁, hne⟩ := exists_pair_ne V
+  obtain ⟨A, -, hA_card⟩ := Finset.exists_subset_card_eq
+    (s := (Finset.univ : Finset P)) (n := Fintype.card P / 2) (by finset_card)
+  let B : Finset P := Finset.univ \ A
+  obtain ⟨a, haA⟩ : A.Nonempty := by finset_card
+  obtain ⟨b, hbB⟩ : B.Nonempty := by finset_card
+  have hbA : b ∉ A := (Finset.mem_sdiff.1 hbB).2
+  have haB : a ∉ B := fun h => (Finset.mem_sdiff.1 h).2 haA
+  have hnotB (p : P) : p ∉ B ↔ p ∈ A := by simp [B]
+  let partDeliver : ℕ → P → P → Bool := fun _ j i => decide (j ∈ A ↔ i ∈ A)
+  let healAt (T : ℕ) : ℕ → P → P → Bool := fun r j i => if r < T then partDeliver r j i else true
+  have hgst_heal : ∀ T, IsGST (healAt T) ∅ T := fun T r hr _ _ _ _ => by
+    simp only [healAt, Nat.not_lt.mpr hr, ↓reduceIte]
+  obtain ⟨dA, hdA, htermA⟩ := hterm B (by finset_card) (fun _ => v₀)
+  obtain ⟨R₀, hR₀⟩ := htermA a haB
+  obtain ⟨w₀, hw₀⟩ := Option.isSome_iff_exists.1 hR₀
+  have hA_eq (T : ℕ) (x : P → V) (hx : ∀ i, i ∈ A → x i = v₀) (hT : R₀ ≤ T) :
+      π.omissionDecision (healAt T) x R₀ a = π.omissionDecision dA (fun _ => v₀) R₀ a :=
+    congrArg (π.output a) (omissionState_eq_of_prefix π (S := (· ∈ A)) hx
+      (fun r hr j i hi => by
+        have hiff : dA r j i = true ↔ j ∈ A := by
+          simpa only [hnotB] using hdA r j i ((hnotB i).2 hi)
+        refine ⟨?_, hiff.1⟩
+        simp only [healAt, hr, ↓reduceIte, partDeliver, hi, iff_true]
+        exact Bool.eq_iff_iff.2 (by simpa only [decide_eq_true_eq] using hiff.symm))
+      R₀ hT a haA)
+  rw [hwu (healAt R₀) (fun _ => v₀) v₀ ⟨R₀, hgst_heal R₀⟩ (fun _ => rfl) R₀ a w₀
+    ((hA_eq R₀ (fun _ => v₀) (fun _ _ => rfl) le_rfl).trans hw₀)] at hw₀
+  obtain ⟨dB, hdB, htermB⟩ := hterm A (by omega) (fun _ => v₁)
+  obtain ⟨R₁, hR₁⟩ := htermB b hbA
+  obtain ⟨w₁, hw₁⟩ := Option.isSome_iff_exists.1 hR₁
+  have hB_eq (T : ℕ) (x : P → V) (hx : ∀ i, i ∉ A → x i = v₁) (hT : R₁ ≤ T) :
+      π.omissionDecision (healAt T) x R₁ b = π.omissionDecision dB (fun _ => v₁) R₁ b :=
+    congrArg (π.output b) (omissionState_eq_of_prefix π (S := (· ∉ A)) hx
+      (fun r hr j i hi => by
+        have hiff : dB r j i = true ↔ j ∉ A := hdB r j i hi
+        refine ⟨?_, hiff.1⟩
+        simp only [healAt, hr, ↓reduceIte, partDeliver, hi, iff_false]
+        exact Bool.eq_iff_iff.2 (by simpa only [decide_eq_true_eq] using hiff.symm))
+      R₁ hT b hbA)
+  rw [hwu (healAt R₁) (fun _ => v₁) v₁ ⟨R₁, hgst_heal R₁⟩ (fun _ => rfl) R₁ b w₁
+    ((hB_eq R₁ (fun _ => v₁) (fun _ _ => rfl) le_rfl).trans hw₁)] at hw₁
+  let G := max R₀ R₁
+  let xMix : P → V := fun i => if i ∈ A then v₀ else v₁
+  have hdec_a : π.omissionDecision (healAt G) xMix R₀ a = some v₀ :=
+    (hA_eq G xMix (fun i hi => by simp only [xMix, hi, ↓reduceIte]) (le_max_left R₀ R₁)).trans hw₀
+  have hdec_b : π.omissionDecision (healAt G) xMix R₁ b = some v₁ :=
+    (hB_eq G xMix (fun i hi => by simp only [xMix, hi, ↓reduceIte]) (le_max_right R₀ R₁)).trans hw₁
+  exact hne (hag (healAt G) xMix R₀ R₁ a b v₀ v₁ ⟨G, hgst_heal G⟩ hdec_a hdec_b)
+
+/-- **General-omission weak-unanimity lower bound (`not_omissionPartialSync_weakUnanimity`,
+[Dwork, Lynch and Stockmeyer, Theorem 4.3, pp. 305-306][DworkLynchStockmeyer1988]):** in the §3.1
+basic round model, when `2 ≤ Fintype.card P ≤ 2 * t` and `V` has at least two values, no
+deterministic protocol achieves post-`GST` termination against `≤ t` general (send-and-receive)
+omission faults (`IsGST deliver F gst`) together with failure-free
+(`F = ∅`, `∃ gst, IsGST deliver ∅ gst`) agreement and weak unanimity.
+
+Specializes `not_crashPartialSync_weakUnanimity` to general omission schedules (`IsGST`); callers
+holding only fail-stop/crash or send-omission termination can instantiate
+`not_crashPartialSync_weakUnanimity` directly. -/
 theorem not_omissionPartialSync_weakUnanimity {P V S M : Type*}
     [Fintype P] [Nontrivial V]
     (π : PartialSyncProtocol P V S M) {t : ℕ}
@@ -338,64 +418,16 @@ theorem not_omissionPartialSync_weakUnanimity {P V S M : Type*}
       IsGST deliver F gst → ∀ i ∉ F, ∃ r, (π.omissionDecision deliver x r i).isSome = true) :
     False := by
   classical
-  obtain ⟨v₀, v₁, hne⟩ := exists_pair_ne V
-  obtain ⟨A, -, hA_card⟩ := Finset.exists_subset_card_eq
-    (s := (Finset.univ : Finset P)) (n := Fintype.card P / 2) (by finset_card)
-  let B : Finset P := Finset.univ \ A
-  obtain ⟨a, haA⟩ : A.Nonempty := by finset_card
-  obtain ⟨b, hbB⟩ : B.Nonempty := by finset_card
-  have hbA : b ∉ A := (Finset.mem_sdiff.1 hbB).2
-  have haB : a ∉ B := fun h => (Finset.mem_sdiff.1 h).2 haA
-  -- Partitioned schedule: deliver within `A` and within `Aᶜ`, drop across `A ↔ Aᶜ`.
-  let partDeliver : ℕ → P → P → Bool := fun _ j i => decide (j ∈ A ↔ i ∈ A)
-  let healAt (T : ℕ) : ℕ → P → P → Bool := fun r j i => if r < T then partDeliver r j i else true
-  have hgst_heal : ∀ T, IsGST (healAt T) ∅ T := fun T r hr _ _ _ _ => by
-    simp only [healAt, Nat.not_lt.mpr hr, ↓reduceIte]
-  have hgstB : IsGST partDeliver B 0 := fun _ _ j hj i hi => by
-    simp only [B, Finset.mem_sdiff, Finset.mem_univ, true_and, not_not] at hj hi
-    simp only [partDeliver, hj, hi, decide_true]
-  have hgstA : IsGST partDeliver A 0 := fun _ _ j hj i hi => by
-    simp only [partDeliver, hj, hi, decide_true]
-  -- Healing a partitioned unanimous run at its decision round does not change the decision.
-  have hheal : ∀ (v : V) R p, π.omissionDecision (healAt R) (fun _ => v) R p =
-      π.omissionDecision partDeliver (fun _ => v) R p := fun v R p =>
-    congrArg (π.output p) (omissionState_eq_of_prefix π (d₁ := healAt R) (d₂ := partDeliver)
-      (x₁ := fun _ => v) (x₂ := fun _ => v) (S := fun _ => True) (fun _ _ => rfl)
-      (fun r hr _ _ _ => ⟨by simp only [healAt, hr, ↓reduceIte], fun _ => trivial⟩) R le_rfl p
-      trivial)
-  -- Scenario A (`B` faulty, all inputs `v₀`): `a ∈ A` decides at `R₀`; healing at `R₀` yields `v₀`.
-  obtain ⟨R₀, hR₀⟩ := hterm B (by finset_card) partDeliver 0 (fun _ => v₀) hgstB a haB
-  obtain ⟨w₀, hw₀⟩ := Option.isSome_iff_exists.1 hR₀
-  rw [hwu (healAt R₀) (fun _ => v₀) v₀ ⟨R₀, hgst_heal R₀⟩ (fun _ => rfl) R₀ a w₀
-    ((hheal v₀ R₀ a).trans hw₀)] at hw₀
-  -- Scenario B (`A` faulty, all inputs `v₁`): `b ∉ A` decides at `R₁`; healing at `R₁` yields `v₁`.
-  obtain ⟨R₁, hR₁⟩ := hterm A (by omega) partDeliver 0 (fun _ => v₁) hgstA b hbA
-  obtain ⟨w₁, hw₁⟩ := Option.isSome_iff_exists.1 hR₁
-  rw [hwu (healAt R₁) (fun _ => v₁) v₁ ⟨R₁, hgst_heal R₁⟩ (fun _ => rfl) R₁ b w₁
-    ((hheal v₁ R₁ b).trans hw₁)] at hw₁
-  -- Scenario C (`F = ∅`, mixed inputs `xMix`, healing at `G = max R₀ R₁`).
-  let G := max R₀ R₁
-  let xMix : P → V := fun i => if i ∈ A then v₀ else v₁
-  have hdec_a : π.omissionDecision (healAt G) xMix R₀ a = some v₀ :=
-    (congrArg (π.output a) (omissionState_eq_of_prefix π (d₁ := healAt G) (d₂ := partDeliver)
-      (x₁ := xMix) (x₂ := fun _ => v₀) (S := fun i => i ∈ A)
-      (fun i hi => by simp only [xMix, hi, ↓reduceIte])
-      (fun r hr j i hi => ⟨by simp only [healAt, G, hr, ↓reduceIte], fun hp => by
-        simpa only [partDeliver, hi, iff_true, decide_eq_true_eq] using hp⟩)
-      R₀ (le_max_left R₀ R₁) a haA)).trans hw₀
-  have hdec_b : π.omissionDecision (healAt G) xMix R₁ b = some v₁ :=
-    (congrArg (π.output b) (omissionState_eq_of_prefix π (d₁ := healAt G) (d₂ := partDeliver)
-      (x₁ := xMix) (x₂ := fun _ => v₁) (S := fun i => i ∉ A)
-      (fun i hi => by simp only [xMix, hi, ↓reduceIte])
-      (fun r hr j i hi => ⟨by simp only [healAt, G, hr, ↓reduceIte], fun hp => by
-        simpa only [partDeliver, hi, iff_false, decide_eq_true_eq] using hp⟩)
-      R₁ (le_max_right R₀ R₁) b hbA)).trans hw₁
-  exact hne (hag (healAt G) xMix R₀ R₁ a b v₀ v₁ ⟨G, hgst_heal G⟩ hdec_a hdec_b)
+  exact not_crashPartialSync_weakUnanimity π h2 h2t hag hwu fun F hF x =>
+    ⟨fun _ j _ => decide (j ∉ F), fun _ j _ _ => decide_eq_true_iff,
+      hterm F hF (fun _ j _ => decide (j ∉ F)) 0 x fun _ _ j hj _ _ => by simp [hj]⟩
 
-/-- **Crash/omission lower bound (`not_solvesOmissionPartialSync`,
-[Dwork, Lynch and Stockmeyer, Theorem 4.3, pp. 305–306][DworkLynchStockmeyer1988]):** when
-`2 ≤ Fintype.card P ≤ 2 * t` and `V` has at least two values, no deterministic protocol solves
-`SolvesOmissionPartialSync t` (immediate from `not_omissionPartialSync_weakUnanimity`). -/
+/-- **General (send-and-receive) omission lower bound (`not_solvesOmissionPartialSync`,
+[Dwork, Lynch and Stockmeyer, Theorem 4.3, pp. 305-306][DworkLynchStockmeyer1988]):** in the §3.1
+basic round model, when `2 ≤ Fintype.card P ≤ 2 * t` and `V` has at least two values, no
+deterministic protocol solves `SolvesOmissionPartialSync t` (immediate from
+`not_omissionPartialSync_weakUnanimity`; for fail-stop/crash or send-omission termination, see
+`not_crashPartialSync_weakUnanimity`). -/
 theorem not_solvesOmissionPartialSync {P V S M : Type*}
     [Fintype P] [Nontrivial V]
     (π : PartialSyncProtocol P V S M) {t : ℕ}
@@ -410,9 +442,9 @@ theorem not_solvesOmissionPartialSync {P V S M : Type*}
 
 /-- **Sharp characterization of unauthenticated Byzantine consensus under partial synchrony
 (`exists_solvesByzantinePartialSync_iff`,
-[Dwork, Lynch and Stockmeyer, Table I, p. 291][DworkLynchStockmeyer1988]):** over any nontrivial
-value domain `[Nontrivial V]`, deterministic consensus tolerating `t` unauthenticated Byzantine
-faults under partial synchrony is solvable if and only if
+[Dwork, Lynch and Stockmeyer, §3.1 and Table I, p. 291][DworkLynchStockmeyer1988]):** in the §3.1
+basic round model over any nontrivial value domain `[Nontrivial V]`, deterministic consensus
+tolerating `t` unauthenticated Byzantine faults under partial synchrony is solvable if and only if
 `Fintype.card P ≤ 1 ∨ 3 * t < Fintype.card P`. -/
 theorem exists_solvesByzantinePartialSync_iff.{u, v} (P : Type u) (V : Type v)
     [Fintype P] [DecidableEq P] [Nontrivial V] (t : ℕ) :
@@ -431,10 +463,11 @@ theorem exists_solvesByzantinePartialSync_iff.{u, v} (P : Type u) (V : Type v)
       solvesByzantinePartialSync_byzQuorumProtocol
         (fun p => List.mem_ofFn.2 ⟨e p, e.symm_apply_apply p⟩) _ h3t⟩
 
-/-- **Sharp characterization of crash/omission consensus under partial synchrony
-(`exists_solvesOmissionPartialSync_iff`,
-[Dwork, Lynch and Stockmeyer, Table I, p. 291][DworkLynchStockmeyer1988]):** over any nontrivial
-value domain `[Nontrivial V]`, deterministic consensus tolerating `t` crash/omission faults under
+/-- **Sharp characterization of general (send-and-receive) omission consensus under partial
+synchrony (`exists_solvesOmissionPartialSync_iff`,
+[Dwork, Lynch and Stockmeyer, §3.1 and Table I, p. 291][DworkLynchStockmeyer1988]):** in the §3.1
+basic round model over any nontrivial value domain `[Nontrivial V]`, deterministic consensus
+tolerating `t` general (send-and-receive) omission faults (`SolvesOmissionPartialSync t`) under
 partial synchrony is solvable if and only if `Fintype.card P ≤ 1 ∨ 2 * t < Fintype.card P`. -/
 theorem exists_solvesOmissionPartialSync_iff.{u, v} (P : Type u) (V : Type v)
     [Fintype P] [Nontrivial V] (t : ℕ) :

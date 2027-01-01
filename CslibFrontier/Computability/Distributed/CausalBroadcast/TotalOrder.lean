@@ -24,12 +24,14 @@ and establishes:
    combining `not_exists_oneShotTotalOrderBroadcast_ge_one` and `zeroFaultTotalOrderAlg_solves`.
 2. **Abstract Slot-Trace Reduction Step from Consensus + Reliable Broadcast
    (`ConsensusSlotExec`, `totalOrderBroadcast_of_consensusSlotExec`):**
-   Models the batch-delivery reduction of [ChandraToueg1996], §7.1 (Figure 7, Lemmas 7.1.2–7.1.5 &
-   Theorem 7.1.6, pp. 249–252) and [HadzilacosToueg1994], §7.2.2 (Figure 14 & Theorem 14,
-   pp. 60–63) over `[LinearOrder Msg]` (`canonicalBatch`, `runConsensusSlots`), proving duplicate
-   freedom, uniform integrity (`ConsensusSlotExec.integrity`), uniform total order
-   (`ConsensusSlotExec.uniformTotalOrder`), agreement (`ConsensusSlotExec.agreement`), and validity
-   (`ConsensusSlotExec.validity`).
+   Models the batch-delivery reduction of [ChandraToueg1996], §7.1 (Figure 7, Lemmas 7.1.2-7.1.5 &
+   Theorem 7.1.6, pp. 249-252) and [HadzilacosToueg1994], §7.2.2 (Figure 14 & Theorem 14,
+   pp. 60-63) over `[LinearOrder Msg]` (`canonicalBatch`, `runConsensusSlots`), proving duplicate
+   freedom, uniform integrity (`ConsensusSlotExec.integrity`), total order on correct processes
+   (`ConsensusSlotExec.totalOrder`), agreement (`ConsensusSlotExec.agreement`), and validity
+   (`ConsensusSlotExec.validity`) from non-uniform Consensus Agreement (`p ∉ F, q ∉ F`), together
+   with uniform total order (`ConsensusSlotExec.uniformTotalOrder`) under an explicit Uniform
+   Consensus Agreement hypothesis.
 3. **Single-Group Causal vs. One-Shot Total-Order Fault-Tolerance Dichotomy Step
    (`causal_vs_oneShotTotalOrder_dichotomy`):**
    Contrasts `∀ t < Fintype.card P` solvability of `BSSSolvesAtomicMulticastCausalBroadcast` against
@@ -64,11 +66,13 @@ and establishes:
 * `Cslib.Distributed.CausalBroadcast.canonicalBatch_ext`,
   `Cslib.Distributed.CausalBroadcast.runConsensusSlots_nodup`,
   `Cslib.Distributed.CausalBroadcast.ConsensusSlotExec.integrity`,
+  `Cslib.Distributed.CausalBroadcast.ConsensusSlotExec.totalOrder`,
   `Cslib.Distributed.CausalBroadcast.ConsensusSlotExec.uniformTotalOrder`,
   `Cslib.Distributed.CausalBroadcast.ConsensusSlotExec.agreement`,
   `Cslib.Distributed.CausalBroadcast.ConsensusSlotExec.validity`,
   `Cslib.Distributed.CausalBroadcast.totalOrderBroadcast_of_consensusSlotExec`: slot-trace
-  reduction from Consensus + Reliable Broadcast to Total-Order Broadcast.
+  reduction from non-uniform Consensus + Reliable Broadcast to Total-Order Broadcast (and Uniform
+  Total Order when Uniform Consensus Agreement holds).
 * `Cslib.Distributed.CausalBroadcast.causal_vs_oneShotTotalOrder_dichotomy`: fault-tolerance
   dichotomy step contrasting `∀ t < Fintype.card P` single-group atomic-multicast causal broadcast
   against `t = 0`-only one-shot total-order broadcast.
@@ -286,9 +290,9 @@ structure ConsensusSlotExec (P Msg : Type*) [LinearOrder Msg] (F : Set P) where
   /-- Slot bound used in [ChandraToueg1996], Lemma 7.1.4, p. 251. Each faulty process proposes in
   only finitely many slots. This bound on slot indices permits retries in the same slot. -/
   faulty_bounded_slots : ∀ r ∈ F, ∃ K_r, ∀ k, K_r ≤ k → ∀ t batch, ¬ Proposed r k t batch
-  /-- Consensus **Uniform Agreement** per slot `k`: any two processes that decide slot `k` decide
-  extensionally equal message sets `msgSet^k`. -/
-  cons_agreement : ∀ p q t₁ t₂ k (hk₁ : k < (decidedBatches p t₁).length)
+  /-- Consensus **Agreement** per slot `k` ([ChandraToueg1996], §5, p. 239): any two correct
+  processes `p, q ∉ F` that decide slot `k` decide extensionally equal message sets `msgSet^k`. -/
+  cons_agreement : ∀ p ∉ F, ∀ q ∉ F, ∀ t₁ t₂ k (hk₁ : k < (decidedBatches p t₁).length)
     (hk₂ : k < (decidedBatches q t₂).length) m,
     m ∈ (decidedBatches p t₁)[k] ↔ m ∈ (decidedBatches q t₂)[k]
   /-- Consensus **Uniform Validity** per slot `k`: any decided batch in slot `k` was proposed by
@@ -339,17 +343,36 @@ private theorem runConsensusSlots_eq_of_equiv {b₁ b₂ : List (List Msg)}
 
 private theorem aDelivered_prefix_of_length_le (E : ConsensusSlotExec P Msg F)
     {p q : P} {t₁ t₂ : ℕ}
+    (hag : ∀ k (hk₁ : k < (E.decidedBatches p t₁).length)
+      (hk₂ : k < (E.decidedBatches q t₂).length) m,
+      m ∈ (E.decidedBatches p t₁)[k] ↔ m ∈ (E.decidedBatches q t₂)[k])
     (hle : (E.decidedBatches p t₁).length ≤ (E.decidedBatches q t₂).length) :
     E.aDelivered p t₁ <+: E.aDelivered q t₂ := by
   let n := (E.decidedBatches p t₁).length
   have heq : E.aDelivered p t₁ = runConsensusSlots ((E.decidedBatches q t₂).take n) := by
     apply runConsensusSlots_eq_of_equiv
     · simp [n, Nat.min_eq_left hle]
-    · intro k hk₁ hk₂ m
+    · intro k hk₁ _ m
       rw [List.getElem_take]
-      exact E.cons_agreement p q t₁ t₂ k hk₁ (Nat.lt_of_lt_of_le hk₁ hle) m
+      exact hag k hk₁ (Nat.lt_of_lt_of_le hk₁ hle) m
   rw [heq]
   exact runConsensusSlots_prefix_of_prefix (List.take_prefix n (E.decidedBatches q t₂))
+
+private theorem idxOf_lt_iff_of_slotAgreement (E : ConsensusSlotExec P Msg F)
+    {p q : P} {t₁ t₂ : ℕ} {m₁ m₂ : Msg}
+    (hag : ∀ k (hk₁ : k < (E.decidedBatches p t₁).length)
+      (hk₂ : k < (E.decidedBatches q t₂).length) m,
+      m ∈ (E.decidedBatches p t₁)[k] ↔ m ∈ (E.decidedBatches q t₂)[k])
+    (hm₁p : m₁ ∈ E.aDelivered p t₁) (hm₂p : m₂ ∈ E.aDelivered p t₁)
+    (hm₁q : m₁ ∈ E.aDelivered q t₂) (hm₂q : m₂ ∈ E.aDelivered q t₂) :
+    (E.aDelivered p t₁).idxOf m₁ < (E.aDelivered p t₁).idxOf m₂ ↔
+      (E.aDelivered q t₂).idxOf m₁ < (E.aDelivered q t₂).idxOf m₂ := by
+  rcases le_total (E.decidedBatches p t₁).length (E.decidedBatches q t₂).length with hle | hge
+  · have hpref := E.aDelivered_prefix_of_length_le hag hle
+    rw [hpref.idxOf_eq_of_mem hm₁p, hpref.idxOf_eq_of_mem hm₂p]
+  · have hpref := E.aDelivered_prefix_of_length_le
+      (fun k hk₂ hk₁ m => (hag k hk₁ hk₂ m).symm) hge
+    rw [hpref.idxOf_eq_of_mem hm₁q, hpref.idxOf_eq_of_mem hm₂q]
 
 /-- **Lemma 7.1.2 of [ChandraToueg1996]** (pp. 250–251; Lemma 3 of [HadzilacosToueg1994],
 pp. 61–62): if any correct process `p ∉ F` proposes in slot `k`, then every correct process `q ∉ F`
@@ -387,10 +410,10 @@ private theorem ct_lemma_7_1_2 (E : ConsensusSlotExec P Msg F) :
       · have heq_k : (E.decidedBatches q T).length = k := by omega
         have ha_eq : runConsensusSlots (E.decidedBatches q T) =
             runConsensusSlots (E.decidedBatches p t_p) := by
-          have h1 := E.aDelivered_prefix_of_length_le (p := q) (q := p) (t₁ := T) (t₂ := t_p)
-            (by omega)
-          have h2 := E.aDelivered_prefix_of_length_le (p := p) (q := q) (t₁ := t_p) (t₂ := T)
-            (by omega)
+          have h1 := E.aDelivered_prefix_of_length_le
+            (E.cons_agreement q hq p hp T t_p) (by omega)
+          have h2 := E.aDelivered_prefix_of_length_le
+            (E.cons_agreement p hp q hq t_p T) (by omega)
           exact List.IsPrefix.eq_of_length h1 (le_antisymm h1.length_le h2.length_le)
         have hm₀_rT : m₀ ∈ E.rDelivered q T :=
           E.rDelivered_mono q (Nat.le_max_right t₁ t₂) hm₀_rq
@@ -410,18 +433,31 @@ theorem integrity (E : ConsensusSlotExec P Msg F) (p : P) (t : ℕ) (m : Msg)
     (((E.propose_spec r k t_r propBatch hprop).2.2 m).mp hm_prop).1
   exact E.rb_integrity r t_r m hm_rdeliv
 
-/-- **Uniform Total Order** for `ConsensusSlotExec`: any two processes (faulty or correct) that
-both A-deliver `m₁` and `m₂` deliver them in the exact same order. -/
-theorem uniformTotalOrder (E : ConsensusSlotExec P Msg F) (p q : P) (t₁ t₂ : ℕ) (m₁ m₂ : Msg)
+/-- **Total Order** for `ConsensusSlotExec` ([ChandraToueg1996], §7.1 Theorem 7.1.6, p. 252;
+[HadzilacosToueg1994], §7.2.2 Theorem 14, p. 62): any two correct processes `p, q ∉ F` that both
+A-deliver `m₁` and `m₂` deliver them in the exact same order. -/
+theorem totalOrder (E : ConsensusSlotExec P Msg F) {p q : P} (hp : p ∉ F) (hq : q ∉ F)
+    (t₁ t₂ : ℕ) (m₁ m₂ : Msg)
     (hm₁p : m₁ ∈ E.aDelivered p t₁) (hm₂p : m₂ ∈ E.aDelivered p t₁)
     (hm₁q : m₁ ∈ E.aDelivered q t₂) (hm₂q : m₂ ∈ E.aDelivered q t₂) :
     (E.aDelivered p t₁).idxOf m₁ < (E.aDelivered p t₁).idxOf m₂ ↔
-      (E.aDelivered q t₂).idxOf m₁ < (E.aDelivered q t₂).idxOf m₂ := by
-  rcases le_total (E.decidedBatches p t₁).length (E.decidedBatches q t₂).length with hle | hge
-  · have hpref := E.aDelivered_prefix_of_length_le hle
-    rw [hpref.idxOf_eq_of_mem hm₁p, hpref.idxOf_eq_of_mem hm₂p]
-  · have hpref := E.aDelivered_prefix_of_length_le hge
-    rw [hpref.idxOf_eq_of_mem hm₁q, hpref.idxOf_eq_of_mem hm₂q]
+      (E.aDelivered q t₂).idxOf m₁ < (E.aDelivered q t₂).idxOf m₂ :=
+  E.idxOf_lt_iff_of_slotAgreement (E.cons_agreement p hp q hq t₁ t₂) hm₁p hm₂p hm₁q hm₂q
+
+/-- **Uniform Total Order** for `ConsensusSlotExec`: when the underlying Consensus instances
+additionally satisfy **Uniform Agreement** across all processes (including faulty processes in
+`F`, cf. [ChandraToueg1996], Lemma 6.2.1), any two processes `p, q : P` that both A-deliver `m₁`
+and `m₂` deliver them in the exact same order. -/
+theorem uniformTotalOrder (E : ConsensusSlotExec P Msg F)
+    (hunif : ∀ p q t₁ t₂ k (hk₁ : k < (E.decidedBatches p t₁).length)
+      (hk₂ : k < (E.decidedBatches q t₂).length) m,
+      m ∈ (E.decidedBatches p t₁)[k] ↔ m ∈ (E.decidedBatches q t₂)[k])
+    (p q : P) (t₁ t₂ : ℕ) (m₁ m₂ : Msg)
+    (hm₁p : m₁ ∈ E.aDelivered p t₁) (hm₂p : m₂ ∈ E.aDelivered p t₁)
+    (hm₁q : m₁ ∈ E.aDelivered q t₂) (hm₂q : m₂ ∈ E.aDelivered q t₂) :
+    (E.aDelivered p t₁).idxOf m₁ < (E.aDelivered p t₁).idxOf m₂ ↔
+      (E.aDelivered q t₂).idxOf m₁ < (E.aDelivered q t₂).idxOf m₂ :=
+  E.idxOf_lt_iff_of_slotAgreement (hunif p q t₁ t₂) hm₁p hm₂p hm₁q hm₂q
 
 /-- **Agreement** for `ConsensusSlotExec`: if a correct process `p ∉ F` A-delivers `m`, then every
 correct process `q ∉ F` eventually A-delivers `m`. -/
@@ -435,7 +471,7 @@ theorem agreement (E : ConsensusSlotExec P Msg F) {p q : P} (hp : p ∉ F) (hq :
   obtain ⟨t₂, ht₂_lt⟩ := hdec_k q hq
   refine ⟨t₂, (mem_runConsensusSlots _ m).mpr
     ⟨(E.decidedBatches q t₂)[k], List.getElem_mem _,
-      (E.cons_agreement p q t₁ t₂ k hk_lt ht₂_lt m).mp hm_in⟩⟩
+      (E.cons_agreement p hp q hq t₁ t₂ k hk_lt ht₂_lt m).mp hm_in⟩⟩
 
 /-- **Validity** for `ConsensusSlotExec` ([ChandraToueg1996], Lemma 7.1.4–7.1.5, pp. 251–252):
 every message broadcast by a correct process (`m ∈ E.correctBcast`) is eventually A-delivered by
@@ -497,31 +533,32 @@ theorem validity [Finite P] (E : ConsensusSlotExec P Msg F) {m : Msg} (hm_cb : m
 end ConsensusSlotExec
 
 /-- Abstract discrete-time (`t : ℕ`) slot-trace reduction step from Reliable Broadcast and
-sequential Consensus slot specifications (`ConsensusSlotExec`) to Total-Order Broadcast properties
-(toward #7297, after [ChandraToueg1996], §7.1, Figure 7 & Theorem 7.1.6, pp. 249–252 and
-[HadzilacosToueg1994], §7.2.2, Figure 14 & Theorem 14, pp. 60–63):
+sequential non-uniform Consensus slot specifications (`ConsensusSlotExec`) to Total-Order
+Broadcast properties (toward #7297, after [ChandraToueg1996], §7.1, Figure 7 & Theorem 7.1.6,
+pp. 249-252 and [HadzilacosToueg1994], §7.2.2, Figure 14 & Theorem 14, pp. 60-63):
 
 For any finite process set `P`, any crash-fault set `F : Set P`, and any `[LinearOrder Msg]`, every
 abstract slot execution `E : ConsensusSlotExec P Msg F` satisfies:
 1. **Uniform No Duplicates:** `(E.aDelivered p t).Nodup` for all `p : P` (faulty or correct);
 2. **Uniform Integrity:** `m ∈ E.aDelivered p t → m ∈ E.bcast` for all `p : P`;
-3. **Uniform Total Order:** for all `p, q : P` (faulty or correct) and `t₁, t₂ : ℕ`, if `m₁, m₂`
-   have been A-delivered at both `(p, t₁)` and `(q, t₂)`, then `p` delivered `m₁` before `m₂` iff
-   `q` delivered `m₁` before `m₂`;
+3. **Total Order:** for all correct processes `p, q ∉ F` and `t₁, t₂ : ℕ`, if `m₁, m₂` have been
+   A-delivered at both `(p, t₁)` and `(q, t₂)`, then `p` delivered `m₁` before `m₂` iff `q`
+   delivered `m₁` before `m₂` (for Uniform Total Order across faulty processes as well under
+   Uniform Consensus Agreement, see `ConsensusSlotExec.uniformTotalOrder`);
 4. **Agreement:** if `p ∉ F` A-delivers `m` at `t₁`, then every `q ∉ F` eventually A-delivers `m`;
 5. **Validity:** for every `m ∈ E.correctBcast` and every `p ∉ F`, `p` eventually A-delivers `m`. -/
 theorem totalOrderBroadcast_of_consensusSlotExec {P Msg : Type*} [Finite P] [LinearOrder Msg]
     {F : Set P} (E : ConsensusSlotExec P Msg F) :
     (∀ p t, (E.aDelivered p t).Nodup) ∧
     (∀ p t m, m ∈ E.aDelivered p t → m ∈ E.bcast) ∧
-    (∀ p q t₁ t₂ m₁ m₂,
+    (∀ p ∉ F, ∀ q ∉ F, ∀ t₁ t₂ m₁ m₂,
       m₁ ∈ E.aDelivered p t₁ → m₂ ∈ E.aDelivered p t₁ →
       m₁ ∈ E.aDelivered q t₂ → m₂ ∈ E.aDelivered q t₂ →
       ((E.aDelivered p t₁).idxOf m₁ < (E.aDelivered p t₁).idxOf m₂ ↔
         (E.aDelivered q t₂).idxOf m₁ < (E.aDelivered q t₂).idxOf m₂)) ∧
     (∀ p ∉ F, ∀ q ∉ F, ∀ m t₁, m ∈ E.aDelivered p t₁ → ∃ t₂, m ∈ E.aDelivered q t₂) ∧
     (∀ m ∈ E.correctBcast, ∀ p ∉ F, ∃ t, m ∈ E.aDelivered p t) :=
-  ⟨fun _ _ => runConsensusSlots_nodup _, E.integrity, E.uniformTotalOrder,
+  ⟨fun _ _ => runConsensusSlots_nodup _, E.integrity, fun _ hp _ hq => E.totalOrder hp hq,
     fun _ hp _ hq _ _ hm => E.agreement hp hq hm, fun _ hm _ hp => E.validity hm hp⟩
 
 end ConsensusToTotalOrder
