@@ -30,8 +30,8 @@ over `(Salt x K x X -> R)` random oracles:
 
 * `cylinderAcc` and `uniformOracle` helpers (`cylinderAcc_sample_le`,
   `abs_cylinderAcc_sample_sub_le`, `abs_cylinderAcc_sample_sub_tsum_le`, `cylinderAcc_or_le`,
-  `cylinderAcc_sample_unif_eq`, `uniformOracle_cylinder_toReal`, `blindMacLoop`,
-  `cylinderAcc_verify_le`, `cylinderAcc_blindMacLoop_le`).
+  `cylinderAcc_sample_unif_eq`, `uniformOracle_cylinder_toReal`, `sum_uniformOracle_sumElim`,
+  `blindMacLoop`, `cylinderAcc_verify_le`, `cylinderAcc_blindMacLoop_le`).
 * Presampling balance and asymptotic step helpers (`airom_sqrt_of_exp_le`,
   `airom_sqrt_of_two_mul_le`, `airom_asymp_step`).
 * `(a, k)`-slice planting and key-hit flagging (`plantOracle`, `toPMF_bind_plantOracle`,
@@ -39,8 +39,9 @@ over `(Salt x K x X -> R)` random oracles:
   `abs_plant_step_le`, `sum_evalFlag_le`, `sum_toReal_plantOracle_eq`, `bfrom_salted_adv_eq_avg`,
   `bfrom_slice_avg_diff_le`, `bfrom_slice_avg_le`).
 * Unsalted-table hitting, embedding, expected-image-size, and 3-way majority-bit helpers
-  (`tableEmb`, `prob_uniformOracle_exists_eq`, `expected_image_card_uniformOracle`,
-  `image_card_le_sum_extend`, `prob_uniformOracle_majBit_agree`).
+  (`tableEmb`, `prob_uniformOracle_apply_eq`, `prob_uniformOracle_exists_eq`,
+  `expected_image_card_uniformOracle`, `image_card_le_sum_extend`,
+  `prob_uniformOracle_majBit_agree`).
 -/
 
 namespace Cslib.Crypto.AIROM
@@ -198,6 +199,27 @@ public theorem uniformOracle_cylinder_toReal {D R : Type} [Fintype D] [Decidable
     Probability.PMF.uniformOfFintype_pi_map_restrict, PMF.toOuterMeasure_apply_singleton,
     PMF.uniformOfFintype_apply]
   simp
+
+/-- Split a uniform random oracle over a sum domain `A + B` into independent uniform functions
+on `A` and `B` via `Sum.elim`. -/
+public theorem sum_uniformOracle_sumElim {A B R : Type}
+    [Fintype A] [DecidableEq A] [Fintype B] [DecidableEq B]
+    [Fintype R] [Nonempty R] (φ : (A ⊕ B → R) → ℝ) :
+    ∑ f : A ⊕ B → R, (uniformOracle (A ⊕ B) R f).toReal * φ f =
+      ∑ fA : A → R, (uniformOracle A R fA).toReal *
+        ∑ fB : B → R, (uniformOracle B R fB).toReal * φ (Sum.elim fA fB) := by
+  let e : (A → R) × (B → R) ≃ (A ⊕ B → R) := (Equiv.sumArrowEquivProdArrow A B R).symm
+  have hmap : (PMF.uniformOfFintype ((A → R) × (B → R))).map e = uniformOracle (A ⊕ B) R := by
+    simpa [uniformOracle] using Probability.PMF.uniformOfFintype_map_equiv e
+  rw [← hmap, Probability.PMF.sum_map_mul, Fintype.sum_prod_type]
+  simp_rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl fun fA _ => Finset.sum_congr rfl fun fB _ => ?_
+  have hw : (PMF.uniformOfFintype ((A → R) × (B → R)) (fA, fB)).toReal =
+      (uniformOracle A R fA).toReal * (uniformOracle B R fB).toReal := by
+    simp only [uniformOracle, Probability.PMF.uniformOfFintype_apply_toReal, Fintype.card_prod,
+      Nat.cast_mul, mul_inv]
+  rw [hw, mul_assoc]
+  rfl
 
 /-- Adaptive `r`-signing-query blind MAC game running against a uniform random oracle `M -> R`,
 with each round's adversary interaction abstracted into `step`. -/
@@ -882,6 +904,40 @@ public noncomputable def tableEmb {R : Type} [Fintype R] [DecidableEq R]
     {S : ℕ} (hS : Fintype.card (R → R) ≤ 2 ^ S) : (R → R) ↪ BitString S :=
   open scoped Classical in
   Classical.choice (Function.Embedding.nonempty_of_card_le (by simpa [Fintype.card_fun] using hS))
+
+/-- For distinct domain coordinates `p != q`, a uniform random function `g : D -> R` satisfies
+`g p = f (g q)` with probability `1 / |R|`. -/
+public theorem prob_uniformOracle_apply_eq {D R : Type}
+    [Fintype D] [DecidableEq D] [Fintype R] [Nonempty R] [DecidableEq R]
+    {p q : D} (hne : p ≠ q) (f : R → R) :
+    ∑ g : D → R, (uniformOracle D R g).toReal *
+        (if g p = f (g q) then (1 : ℝ) else 0) =
+      1 / (Fintype.card R : ℝ) := by
+  have hupd : (PMF.uniformOfFintype R).bind
+      (fun y => (uniformOracle D R).map fun g => Function.update g p y) =
+      uniformOracle D R := by
+    simpa [uniformOracle] using Probability.PMF.uniformOfFintype_update p (γ := R)
+  have hrew := congrArg (fun ν : PMF (D → R) =>
+    ∑ g, (ν g).toReal * (if g p = f (g q) then (1 : ℝ) else 0)) hupd.symm
+  simp only [Probability.PMF.sum_bind_mul, Probability.PMF.sum_map_mul] at hrew
+  rw [hrew]
+  simp_rw [Finset.mul_sum]
+  rw [Finset.sum_comm]
+  calc _ = ∑ g : D → R, (uniformOracle D R g).toReal *
+        ∑ y : R, (PMF.uniformOfFintype R y).toReal *
+          (if y = f (g q) then (1 : ℝ) else 0) :=
+      Finset.sum_congr rfl fun g _ => by
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun y _ => by
+          simp only [Function.update_self, Function.update_of_ne hne.symm]
+          ring
+    _ = 1 / (Fintype.card R : ℝ) := by
+      have hin (g : D → R) :
+          ∑ y : R, (PMF.uniformOfFintype R y).toReal *
+            (if y = f (g q) then (1 : ℝ) else 0) = 1 / (Fintype.card R : ℝ) := by
+        simp [one_div]
+      simp_rw [hin]
+      rw [← Finset.sum_mul, Probability.PMF.sum_toReal, one_mul]
 
 /-- Probability that at least one coordinate in the image of `e : K -> D` under a uniform
 random oracle equals `t`. -/
