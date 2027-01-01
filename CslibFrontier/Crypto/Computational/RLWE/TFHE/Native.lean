@@ -621,9 +621,7 @@ theorem blindRotateResidues_eq {d q ℓ n : ℕ} [NeZero q] (b_g : ℕ)
     (tv : Negacyclic (ZMod q) d) :
     blindRotateResidues d q b_g ℓ (bkResidues bk) (polyResidues a) b.val (polyResidues tv.coeffs) =
       ctResidues (blindRotate b_g bk a b tv) := by
-  have hzero : List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod q) d).coeffs := by
-    apply List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
-  rw [blindRotateResidues, hzero]
+  rw [blindRotateResidues, ← polyResidues_zero]
   change blindRotateAccResidues d q b_g ℓ (bkResidues bk) (polyResidues a) b.val
     (ctResidues ⟨0, tv⟩) = _
   rw [blindRotateAccResidues_eq, blindRotateAcc_eq, blindRotate_eq]
