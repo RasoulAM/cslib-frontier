@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
 """Hold a pull-request or merge-group Lean build while `main` builds its first cache on new pins.
 
-The snapshot it waits for is the `.lake/packages` entry of the Actions cache
-(scripts/cache/README.md).
+After a pin change the first successful build of `main` saves its dependencies to the
+`.lake/packages` Actions cache. It publishes the Frontier modules in separate jobs afterwards.
+For the first five minutes after the save, allow a push already running at save time to finish.
+This is a timing hint, not proof of publication. See scripts/cache/README.md.
 
-After a change of `lean-toolchain` or `lake-manifest.json`, no snapshot matches until the first
-`main` build on the new pins has saved one, and a build that starts before then compiles
-everything from scratch. `--should-wait` runs as a bounded pre-check in `select-checks` (`id:
-cold-cache`), emitting `needed=false` so `cold-cache-gate` skips when the snapshot already exists,
-when this commit itself changes the pins, or when no `main` build is running (failing safe to
-`needed=true` on missing inputs or probe errors). When `cold-cache-gate` runs, the build starts at
-once when the snapshot exists, when this commit itself changes the pins, when no `main` build is
-running, or at the deadline for its event (`deadline`). Repeated errors also let it start, and the
-script always exits 0. Needs `gh` with `actions: read`.
+`--should-wait` in `select-checks` skips the wait job when the snapshot is ready, the commit
+changes pins or there is no relevant push. Missing inputs or probe errors enable the wait job.
+The job uses the same probes, starting the build on repeated errors or at the existing deadline.
+Needs `gh` with `actions: read`.
 
-A build released at the deadline has no snapshot and compiles from scratch. A merge group must
+A build released at the deadline may still need to compile from scratch. A merge group must
 still finish that build before the merge queue's check timeout fails it, so its deadline is that
 timeout less COLD_BUILD and MARGIN, counted from the creation of this workflow run. Time the group
 spent before the gate started (`select-checks`, waiting for a runner, checkout) therefore shortens
@@ -40,23 +37,56 @@ MARGIN = 20 * 60
 # Pull requests have no check timeout. This is under the six-hour limit on a hosted job.
 PULL_REQUEST_WAIT = 300 * 60
 POLL = 5 * 60
+PUBLICATION_GRACE = 5 * 60
 RETRY = 60
 MAX_ERRORS = 3
 # The longest a round of probes can take: three subprocesses, each with a 60-second timeout.
 ROUND = 3 * 60
 
 
-def snapshot_exists(repository: str, prefix: str) -> bool:
-    """Whether `main` has an Actions cache entry whose key starts with `prefix`."""
-    return gh(f"repos/{repository}/actions/caches?ref=refs/heads/main&per_page=1"
-              f"&key={quote(prefix, safe='')}")["total_count"] > 0
+def snapshot_created(repository: str, prefix: str) -> float | None:
+    """Creation time of the matching main packages entry, or None before it is saved."""
+    caches = gh(f"repos/{repository}/actions/caches?ref=refs/heads/main&per_page=1"
+                f"&key={quote(prefix, safe='')}")["actions_caches"]
+    if not caches:
+        return None
+    created = caches[0]["created_at"]
+    if not isinstance(created, str):
+        raise ValueError("invalid package cache creation time")
+    return timestamp(created).timestamp()
 
 
-def main_is_building(repository: str) -> bool:
-    """Whether a push run of the Lean workflow on `main` is queued or in progress."""
+def main_is_building(repository: str, saved: float | None = None) -> bool:
+    """A later push cannot be the one that saved the packages."""
     runs = gh(f"repos/{repository}/actions/workflows/{WORKFLOW}/runs"
               "?branch=main&event=push&per_page=10")["workflow_runs"]
-    return any(run["status"] in ACTIVE for run in runs)
+    for run in runs:
+        if run["status"] not in ACTIVE:
+            continue
+        if saved is None:
+            return True
+        started = run.get("run_started_at")
+        if isinstance(started, str) and timestamp(started).timestamp() <= saved:
+            return True
+    return False
+
+
+def probe(repository: str, prefix: str) -> tuple[str, float]:
+    """Reason and seconds to the next probe. Zero means start the build now."""
+    saved = snapshot_created(repository, prefix)
+    if saved is not None and not 0 <= time.time() - saved < PUBLICATION_GRACE:
+        return "snapshot exists", 0
+    if changes_pins():
+        return "this commit changes the pins", 0
+    if not main_is_building(repository, saved):
+        return ("no main build is running" if saved is None else "snapshot exists"), 0
+    if saved is None:
+        return "no main snapshot yet and a main build is running", POLL
+    # Anchor the grace period to the save, not the first probe to notice it.
+    remaining = saved + PUBLICATION_GRACE - time.time()
+    if remaining <= 0:
+        return "snapshot exists", 0
+    return "waiting for main to publish Frontier modules", min(RETRY, remaining)
 
 
 def changes_pins() -> bool:
@@ -108,23 +138,20 @@ def gate(repository: str, prefix: str, deadline: float) -> tuple[str, int]:
     errors = 0
     while time.monotonic() <= last_round:
         try:
-            if snapshot_exists(repository, prefix):
-                return "snapshot exists", int(time.monotonic() - start)
-            if changes_pins():
-                return "this commit changes the pins", int(time.monotonic() - start)
-            if not main_is_building(repository):
-                return "no main build is running", int(time.monotonic() - start)
-            errors, step = 0, POLL
+            why, step = probe(repository, prefix)
+            if not step:
+                return why, int(time.monotonic() - start)
+            errors = 0
         except Error as error:
             errors += 1
             print(f"Probe failed ({errors} of {MAX_ERRORS}): {reason(error)}")
             if errors == MAX_ERRORS:
                 return "repeated errors", int(time.monotonic() - start)
-            step = RETRY
+            why, step = "retrying after probe failure", RETRY
         now = time.monotonic()
         if now >= last_round:
             break
-        print(f"No main snapshot for {prefix} yet; waited {int(now - start) // 60} min.")
+        print(f"{why} ({int(now - start) // 60} min elapsed).", flush=True)
         time.sleep(min(step, last_round - now))
     return "no time is left to wait", int(time.monotonic() - start)
 
@@ -134,15 +161,10 @@ def should_wait(repository: str, prefix: str) -> tuple[bool, str]:
     if not repository or not prefix:
         return True, "missing environment variable(s)"
     try:
-        if snapshot_exists(repository, prefix):
-            return False, "snapshot exists"
-        if changes_pins():
-            return False, "this commit changes the pins"
-        if not main_is_building(repository):
-            return False, "no main build is running"
+        why, step = probe(repository, prefix)
+        return bool(step), why
     except Error as error:
         return True, f"probe failed: {reason(error)}"
-    return True, "no main snapshot yet and a main build is running"
 
 
 def main(argv: list[str] | None = None) -> int:

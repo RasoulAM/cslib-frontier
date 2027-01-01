@@ -322,13 +322,22 @@ misses were in the first seven hours), and no job saw a file written by a merge-
 
 ## Cold-cache gate
 
-After a change of `lean-toolchain` or `lake-manifest.json`, the `cold-cache-gate` job holds
-pull-request and merge-group Lean builds until `main` has saved the `.lake/packages` entry for
-the new pins, which it does after its first successful build on them, so that they do not compile
-from scratch. The `cold-cache` step inside `select-checks` first runs `cold_cache_gate.py
---should-wait` and skips `cold-cache-gate` (`needed=false`) whenever the snapshot already exists,
-this commit itself changes the pins, or no `main` build is running (failing safe to `cold-cache-gate`
-on probe failure or timeout). The limits and release conditions are in
+After a pin change the first successful Lean build on `main` saves `.lake/packages`.
+This supplies dependencies. Separate jobs publish the Frontier modules. During
+[#25296](https://github.com/cslib-community/cslib-frontier/pull/25296) the
+[packages entry](https://github.com/cslib-community/cslib-frontier/actions/runs/53118562556/job/164488429499)
+appeared nearly five minutes before the
+[MIT publication](https://github.com/cslib-community/cslib-frontier/actions/runs/53118562556/job/164492865171).
+Merge groups that started between the two had to compile Frontier when they missed the cache volume.
+
+The `cold-cache` step in `select-checks` and the `cold-cache-gate` job use the same test.
+Pull requests and merge groups wait for the packages entry while a push to `main` is active.
+For up to five minutes from the save, they also allow a push already running at save time
+to finish, checking once a minute. A later push cannot prolong this wait. This gives
+publishers time to finish without requiring a successful upload. The original build deadline
+still applies. A commit changing the pins skips the wait, as does a build with an older entry.
+
+Probe errors enable the wait job. Repeated errors in that job let the build start. See
 `scripts/ci/cold_cache_gate.py`. Set the repository variable `DISABLE_COLD_CACHE_GATE` to `1` or
 `true` (`gh variable set DISABLE_COLD_CACHE_GATE --body 1`) to skip the job without a commit.
 
@@ -378,8 +387,8 @@ requests and merge groups) makes those jobs try the handoff first and restore th
 when the handoff installed no build. Jobs without a usable handoff, pushes to `main`, manual runs
 and pull requests from forks keep the default order.
 
-The Guide and daily-lint workflows restore both entries and save neither. The cold-cache gate
-waits for the packages entry. `DISABLE_CACHE_RESTORE` disables all of these steps, and
+The Guide and daily-lint workflows restore both entries and save neither. The [cold-cache gate](#cold-cache-gate)
+uses the packages entry to time the wait for publication. `DISABLE_CACHE_RESTORE` disables all of these steps, and
 `CACHE_RECOVERY_GENERATION` is part of both keys.
 
 During the transition, a job that finds no build snapshot restores the newest whole-`.lake`

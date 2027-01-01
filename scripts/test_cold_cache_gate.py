@@ -11,12 +11,13 @@ MAX_WAIT = 150 * 60
 LAST_ROUND = MAX_WAIT - gate.ROUND
 
 
-def run(*, snapshot=False, pins=False, building=True, costs=(0, 0, 0), deadline=None):
+def run(*, snapshot=None, pins=False, building=True, costs=(0, 0, 0), deadline=None):
     """Run the gate on a clock simulated from 0; return its result, the sleeps, and the elapsed.
 
     Each probe gives its constant answer, or the next of a list of answers, raising the exceptions
     among them. `costs` are the seconds the snapshot, pins, and main-build probes each take.
     """
+    # Snapshot creation times use the simulated wall clock, starting at 1000.
     clock = [0]
 
     def probe(answer, cost):
@@ -36,9 +37,10 @@ def run(*, snapshot=False, pins=False, building=True, costs=(0, 0, 0), deadline=
         sleeps.append(seconds)
         clock[0] += seconds
 
-    with mock.patch.object(gate, "snapshot_exists", probe(snapshot, costs[0])), \
+    with mock.patch.object(gate, "snapshot_created", probe(snapshot, costs[0])), \
             mock.patch.object(gate, "changes_pins", probe(pins, costs[1])), \
             mock.patch.object(gate, "main_is_building", probe(building, costs[2])), \
+            mock.patch.object(gate.time, "time", lambda: 1000 + clock[0]), \
             mock.patch.object(gate.time, "sleep", sleep), \
             mock.patch.object(gate.time, "monotonic", lambda: clock[0]), \
             mock.patch("builtins.print"):
@@ -49,7 +51,7 @@ def run(*, snapshot=False, pins=False, building=True, costs=(0, 0, 0), deadline=
 
 class GateTests(unittest.TestCase):
     def test_warm_cache_starts_at_once_without_other_probes(self):
-        self.assertEqual(run(snapshot=True, pins=[AssertionError], building=[AssertionError]),
+        self.assertEqual(run(snapshot=0, pins=[AssertionError], building=[AssertionError]),
                          (("snapshot exists", 0), [], 0))
 
     def test_the_bump_itself_is_not_held(self):
@@ -59,8 +61,27 @@ class GateTests(unittest.TestCase):
         self.assertEqual(run(building=False), (("no main build is running", 0), [], 0))
 
     def test_waits_until_main_saves_the_snapshot(self):
-        self.assertEqual(run(snapshot=[False, False, True]),
+        self.assertEqual(run(snapshot=[None, None, 1000]),
                          (("snapshot exists", 600), [300, 300], 600))
+
+    def test_first_packages_save_waits_for_the_publisher_to_finish(self):
+        # Clock starts at 1000. The save at 1270 happens just before our second poll.
+        self.assertEqual(run(snapshot=[None, 1270, 1270], building=[True, True, False]),
+                         (("snapshot exists", 360), [300, 60], 360))
+
+    def test_publication_grace_counts_from_save_even_if_first_seen_late(self):
+        self.assertEqual(run(snapshot=775), (("snapshot exists", 75), [60, 15], 75))
+        self.assertEqual(run(snapshot=1000, pins=True),
+                         (("this commit changes the pins", 0), [], 0))
+        self.assertEqual(run(snapshot=1001, building=[AssertionError]),
+                         (("snapshot exists", 0), [], 0))
+
+    def test_grace_cannot_spend_the_reserved_cold_build_time(self):
+        self.assertEqual(run(snapshot=1000, deadline=gate.ROUND + 42),
+                         (("no time is left to wait", 42), [42], 42))
+        (why, _), _, elapsed = run(snapshot=1000, costs=(60, 60, 60), deadline=gate.ROUND)
+        self.assertEqual(why, "no time is left to wait")
+        self.assertLessEqual(elapsed, gate.ROUND)
 
     def test_stops_waiting_when_the_main_build_ends_without_a_snapshot(self):
         self.assertEqual(run(building=[True, True, False]),
@@ -95,7 +116,7 @@ class GateTests(unittest.TestCase):
                     (("no time is left to wait", 0), [], 0))
 
     def test_a_transient_error_is_retried(self):
-        self.assertEqual(run(snapshot=[API_ERROR, API_ERROR, False, True]),
+        self.assertEqual(run(snapshot=[API_ERROR, API_ERROR, None, 1000]),
                          (("snapshot exists", 420), [60, 60, 300], 420))
 
     def test_repeated_errors_let_the_build_start(self):
@@ -177,16 +198,17 @@ class DeadlineTests(unittest.TestCase):
 
 
 class HardeningTests(unittest.TestCase):
-    def test_snapshot_exists_url_encodes_prefix(self):
+    def test_snapshot_created_url_encodes_prefix(self):
         captured = []
 
         def fake_gh(endpoint):
             captured.append(endpoint)
-            return {"total_count": 1}
+            return {"actions_caches": [{"created_at": CREATED}]}
 
         prefix = "lake-0&per_page=100#frag+a b/c%20"
         with mock.patch.object(gate, "gh", side_effect=fake_gh):
-            self.assertTrue(gate.snapshot_exists("owner/repo", prefix))
+            self.assertEqual(gate.snapshot_created("owner/repo", prefix),
+                             gate.timestamp(CREATED).timestamp())
         self.assertEqual(
             captured,
             [
@@ -194,6 +216,28 @@ class HardeningTests(unittest.TestCase):
                 "&key=lake-0%26per_page%3D100%23frag%2Ba%20b%2Fc%2520"
             ],
         )
+
+    def test_absent_or_malformed_cache_metadata(self):
+        for caches, failed in (([], False), ([{"created_at": None}], True)):
+            with self.subTest(caches=caches), \
+                    mock.patch.object(gate, "gh", return_value={"actions_caches": caches}), \
+                    mock.patch.object(gate, "changes_pins", return_value=True):
+                self.assertEqual(gate.should_wait("owner/repo", "lake-packages")[0], failed)
+
+    def test_precheck_waits_only_for_a_push_active_at_the_save(self):
+        cache = {"actions_caches": [{"created_at": "2027-01-01T09:33:47.156056Z"}]}
+        now = gate.timestamp("2027-01-01T09:34:28Z").timestamp()
+        for status, start, wait in (
+                ("in_progress", "2027-01-01T09:20:39Z", True),
+                ("completed", "2027-01-01T09:20:39Z", False),
+                ("queued", None, False),
+                ("in_progress", "2027-01-01T09:34:01Z", False)):
+            pushes = {"workflow_runs": [{"status": status, "run_started_at": start}]}
+            with self.subTest(status=status, start=start), \
+                    mock.patch.object(gate.time, "time", return_value=now), \
+                    mock.patch.object(gate, "changes_pins", return_value=False), \
+                    mock.patch.object(gate, "gh", side_effect=[cache, pushes]):
+                self.assertEqual(gate.should_wait("owner/repo", "lake-packages")[0], wait)
 
     def test_main_exits_zero_when_required_env_vars_are_missing(self):
         cases = (
@@ -232,13 +276,13 @@ class HardeningTests(unittest.TestCase):
     def test_should_wait_skips_redundant_gate_when_warm_or_no_main_build(self):
         env = {"GITHUB_REPOSITORY": "owner/repo", "LAKE_KEY_PREFIX": "lake-packages-0"}
         for snapshot, pins, building, expected in (
-            (True, False, True, "needed=false\n"),
-            (False, True, True, "needed=false\n"),
-            (False, False, False, "needed=false\n"),
-            (False, False, True, "needed=true\n"),
+            (0, False, True, "needed=false\n"),
+            (None, True, True, "needed=false\n"),
+            (None, False, False, "needed=false\n"),
+            (None, False, True, "needed=true\n"),
             (API_ERROR, False, True, "needed=true\n"),
-            (False, API_ERROR, True, "needed=true\n"),
-            (False, False, API_ERROR, "needed=true\n"),
+            (None, API_ERROR, True, "needed=true\n"),
+            (None, False, API_ERROR, "needed=true\n"),
         ):
             def call_or_raise(val):
                 if isinstance(val, Exception):
@@ -248,7 +292,7 @@ class HardeningTests(unittest.TestCase):
             with self.subTest(snapshot=snapshot, pins=pins, building=building):
                 lines = []
                 with mock.patch.dict(gate.os.environ, env, clear=True), \
-                        mock.patch.object(gate, "snapshot_exists",
+                        mock.patch.object(gate, "snapshot_created",
                                           lambda *_, v=snapshot: call_or_raise(v)), \
                         mock.patch.object(gate, "changes_pins",
                                           lambda v=pins: call_or_raise(v)), \
@@ -262,7 +306,7 @@ class HardeningTests(unittest.TestCase):
         for missing_env in ({}, {"GITHUB_REPOSITORY": "owner/repo"}, {"LAKE_KEY_PREFIX": "lake-packages-0"}):
             with self.subTest(env=missing_env), \
                     mock.patch.dict(gate.os.environ, missing_env, clear=True), \
-                    mock.patch.object(gate, "snapshot_exists", side_effect=AssertionError("must not probe")):
+                    mock.patch.object(gate, "snapshot_created", side_effect=AssertionError("must not probe")):
                 lines = []
                 with mock.patch("builtins.print",
                                 side_effect=lambda *a, file=None, **kw:
