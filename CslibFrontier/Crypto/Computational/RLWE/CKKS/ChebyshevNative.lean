@@ -60,6 +60,8 @@ of scope.
 
 * `Cslib.Crypto.RLWE.CKKS.ctBounded`: reusable component length and per-residue bit-length bound
   for residue-list ciphertexts.
+* `Cslib.Crypto.RLWE.CKKS.ckksTestRlk`: concrete degree-2 relinearization key residue fixture
+  shared by downstream CKKS native witnesses.
 
 ## Main results
 
@@ -85,6 +87,8 @@ of scope.
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncDec`: reusable ciphertext length/bit-length
   bounds, leveled-key field lookups, and encrypt-evaluate-decrypt wrapper for leveled CKKS
   polynomial-time composition.
+* `Cslib.Crypto.RLWE.CKKS.ckksTestParams_exists`: concrete `LeveledParams 1` existence witness
+  matching `ckksTestRlk`, shared by downstream CKKS native witnesses.
 
 ## References
 
@@ -977,6 +981,58 @@ theorem computableInPolyTime_ckksChebBSGSDecryptResidues {α : Type} {enc : α �
     fun _ hct => computableInPolyTime_ckksChebBSGSResidues hd hb hs hℓ hkeys hleaf hct
 
 /-! ### 4. Concrete Active, Boundary, and Input-Separation Witnesses -/
+
+/-- Concrete degree-2 relinearization key residue fixture at level `k`, shared by downstream
+CKKS native witness suites. -/
+@[expose] def ckksTestRlk (k : ℕ) : List (List ℕ × List ℕ) :=
+  List.ofFn fun j : Fin (2 * k + 3) =>
+    ([(2 * k + 3 * j.val + 5) % 2 ^ (5 + 4 * k), (3 * k + 5 * j.val + 7) % 2 ^ (5 + 4 * k)],
+     [(5 * k + 7 * j.val + 11) % 2 ^ (5 + 4 * k), (7 * k + 11 * j.val + 13) % 2 ^ (5 + 4 * k)])
+
+/-- Concrete `LeveledParams 1` and relinearization-key existence witness matching `ckksTestRlk`,
+with `q j = 2 ^ (5 + 4 * j)`, `Δ j = 16`, `b = 2`, and `ksLen j = 2 * j + 3`. -/
+theorem ckksTestParams_exists :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      (∀ j, P.q j = 2 ^ (5 + 4 * j)) ∧ (∀ j, P.Δ j = 16) ∧ P.b = 2 ∧
+      (∀ j, P.ksLen j = 2 * j + 3) ∧ (∀ k, kskResidues (rlk k) = ckksTestRlk k) := by
+  let P : LeveledParams 1 := {
+    q := fun ℓ => 2 ^ (5 + 4 * ℓ)
+    q_pos := fun _ => Nat.pow_pos (by decide)
+    Δ := fun _ => 16
+    Δ_pos := fun _ => by norm_num
+    scale_step := fun ℓ => by
+      rw [show 5 + 4 * (ℓ + 1) = (5 + 4 * ℓ) + 4 by omega, Nat.cast_pow, Nat.cast_pow,
+        pow_add, Nat.cast_ofNat]
+      have hpos : (2 : ℝ) ^ (5 + 4 * ℓ) ≠ 0 := pow_ne_zero _ (by norm_num)
+      field_simp
+      rw [pow_add]
+      ring
+    b := 2
+    ksLen := fun ℓ => 2 * ℓ + 3
+    q_le_gadget := fun _ => Nat.pow_le_pow_right (by decide) (by omega)
+    kskBound := 1
+    secretBound := 1
+    freshBound := 1
+  }
+  refine ⟨P, fun k => ⟨fun j =>
+      ⟨Negacyclic.ofCoeffs fun i => (((ckksTestRlk k).getD j.val ([], [])).1.getD i.val 0),
+       Negacyclic.ofCoeffs fun i => (((ckksTestRlk k).getD j.val ([], [])).2.getD i.val 0)⟩⟩,
+    fun _ => rfl, fun _ => rfl, rfl, fun _ => rfl, fun k => ?_⟩
+  have hlen : (ckksTestRlk k).length = P.ksLen k := by simp only [ckksTestRlk, P, List.length_ofFn]
+  refine List.ext_getElem (by
+    rw [show (kskResidues _).length = P.ksLen k from List.length_ofFn]
+    exact hlen.symm) fun j hj _ => ?_
+  have hj' : j < (ckksTestRlk k).length := by
+    have : j < P.ksLen k := by simpa only [kskResidues, List.length_ofFn] using hj
+    omega
+  have hval (n : ℕ) : (n : ZMod (P.q k)).val = n % 2 ^ (5 + 4 * k) :=
+    ZMod.val_natCast (2 ^ (5 + 4 * k)) n
+  simp only [kskResidues, List.getElem_ofFn]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj', Option.getD_some]
+  simp only [ctResidues, polyResidues, List.ofFn_succ, List.ofFn_zero, Fin.val_zero,
+    Fin.val_succ, hval, List.getD_eq_getElem?_getD]
+  simp only [ckksTestRlk, List.getElem_ofFn]
+  simp
 
 private def witKeys : CKKSLeveledKeysResidues where
   qs := [16, 32, 64, 128]

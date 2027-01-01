@@ -17,6 +17,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.ChebyshevNative
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.OfFnGetD
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -817,17 +818,12 @@ theorem computableInPolyTime_ckksReluDecryptResidues {α : Type} {enc : α ↪ L
 
 /-! ### 4. Concrete Active, Boundary, and Input-Separation Witnesses -/
 
-private def witRlk (k : ℕ) : List (List ℕ × List ℕ) :=
-  List.ofFn fun j : Fin (2 * k + 3) =>
-    ([(2 * k + 3 * j.val + 5) % 2 ^ (5 + 4 * k), (3 * k + 5 * j.val + 7) % 2 ^ (5 + 4 * k)],
-     [(5 * k + 7 * j.val + 11) % 2 ^ (5 + 4 * k), (7 * k + 11 * j.val + 13) % 2 ^ (5 + 4 * k)])
-
 private def sgnWitKeys : CKKSLeveledKeysResidues where
   qs := List.ofFn fun k : Fin 8 => 2 ^ (5 + 4 * k.val)
   deltas := List.replicate 8 16
   b := 2
   ksLens := List.ofFn fun k : Fin 8 => 2 * k.val + 3
-  rlks := List.ofFn fun k : Fin 8 => witRlk k.val
+  rlks := List.ofFn fun k : Fin 8 => ckksTestRlk k.val
 
 private def witSignStep : List (List ℤ) := [[0, -4], [0, 20]]
 private def witCompLeaf : List (List ℤ) := [[0, -2], [8, 10]]
@@ -865,33 +861,15 @@ private theorem witCompEq_of (P : LeveledParams 1) (hΔ : ∀ j, P.Δ j = 16) (�
 private theorem witKeysEq_of (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5 + 4 * j))
     (hΔ : ∀ j, P.Δ j = 16) (hb : P.b = 2) (hks : ∀ j, P.ksLen j = 2 * j + 3)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k))
-    (hrlk : ∀ k, kskResidues (rlk k) = witRlk k) :
+    (hrlk : ∀ k, kskResidues (rlk k) = ckksTestRlk k) :
     leveledKeysResidues P rlk 7 = sgnWitKeys := by
   simp only [leveledKeysResidues, sgnWitKeys, hQ, hΔ, hb, hks, hrlk,
     show round (16 : ℝ) = 16 by norm_num, List.ofFn_succ, List.ofFn_zero, Fin.val_zero,
     Fin.val_succ, List.replicate_succ, List.replicate_zero]
 
-private theorem witOfFn2 {α : Type} (l : List α) (d : α) (hl : l.length = 2) :
-    List.ofFn (fun i : Fin (2 ^ 1) => l.getD i.val d) = l := by
-  match l, hl with
-  | [x, y], _ => simp [List.ofFn_succ, List.ofFn_zero]
-
-private theorem witPolyRes2 (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5 + 4 * j))
-    (lvl : ℕ) (aL : List ℕ) (ha : aL.length = 2) (hbound : ∀ r ∈ aL, r < 2 ^ (5 + 4 * lvl)) :
-    polyResidues
-        (Negacyclic.ofCoeffs fun i : Fin (2 ^ 1) => (aL.getD i.val 0 : ZMod (P.q lvl))).coeffs =
-      aL := by
-  match aL, ha with
-  | [x, y], _ =>
-    have hx : x < 2 ^ (5 + 4 * lvl) := hbound x List.mem_cons_self
-    have hy : y < 2 ^ (5 + 4 * lvl) := hbound y (.tail _ List.mem_cons_self)
-    simp [polyResidues, hQ, List.ofFn_succ, List.ofFn_zero,
-      ZMod.val_natCast, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy]
-
 private theorem witMkCtR_eq_of (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5 + 4 * j))
     (lvl : ℕ) (mL eL : List ℤ) (aL : List ℕ)
-    (hm : mL.length = 2) (he : eL.length = 2) (ha : aL.length = 2)
-    (hbound : ∀ r ∈ aL, r < 2 ^ (5 + 4 * lvl)) :
+    (ha : aL.length = 2) (hbound : ∀ r ∈ aL, r < 2 ^ (5 + 4 * lvl)) :
     ctResidues (encrypt (castPoly (q := P.q lvl) sgnWitSKey)
       (Negacyclic.ofCoeffs fun i => aL.getD i.val 0)
       (Negacyclic.ofCoeffs fun i => mL.getD i.val 0)
@@ -900,13 +878,12 @@ private theorem witMkCtR_eq_of (P : LeveledParams 1) (hQ : ∀ j, P.q j = 2 ^ (5
   dsimp only [witCtR]
   rw [← ckksEncryptResidues_eq (fun _ => (P.q_pos lvl).ne'),
     ← intResidues_castPoly (fun _ => P.q_pos lvl),
-    witPolyRes2 P hQ lvl aL ha hbound]
-  simp only [sgnWitSKey, Negacyclic.coeffs_ofCoeffs, hQ, witOfFn2 _ _ hm, witOfFn2 _ _ he,
-    witOfFn2 _ _ (show witKeyS.length = 2 by rfl)]
+    polyResidues_ofCoeffs_getD (d := 2 ^ 1) (q := P.q lvl) aL ha (by simpa only [hQ] using hbound)]
+  simp only [sgnWitSKey, Negacyclic.coeffs_ofCoeffs, hQ]
   rfl
 
--- Active evaluations on `witCtR` matching `wit_params_exists` (`q ℓ = 2 ^ (5 + 4 * ℓ), Δ ℓ = 16,
--- b = 2, ksLen ℓ = 2 * ℓ + 3`) for `k = 0` and `k = 1` across Sign, Compare, ReLU, and decrypt.
+-- Active evaluations on `witCtR` matching `ckksTestParams_exists` (`q ℓ = 2 ^ (5 + 4 * ℓ),`
+-- `Δ ℓ = 16, b = 2, ksLen ℓ = 2 * ℓ + 3`) for `k = 0` and `k = 1` across Sign, Compare, ReLU.
 private example :
     witCtR 0 witMsgA witErrA witMaskA = ([17, 29], [3, 7]) ∧
     witCtR 3 witMsgA witErrA witMaskA = ([17, 29], [3, 131047]) ∧
@@ -1061,32 +1038,6 @@ private example :
 
 -- Genuine `LeveledParams 1` link witnesses tying `*_eq`, `*DecryptResidues_eq`, and
 -- `decode_*DecryptResidues_eq_decrypt` at `k = 0` and `k = 1` to the concrete outputs above.
-private theorem wit_params_exists :
-    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
-      (∀ j, P.q j = 2 ^ (5 + 4 * j)) ∧ (∀ j, P.Δ j = 16) ∧ P.b = 2 ∧
-      (∀ j, P.ksLen j = 2 * j + 3) ∧ (∀ k, kskResidues (rlk k) = witRlk k) := by
-  let P : LeveledParams 1 :=
-    ⟨fun ℓ => 2 ^ (5 + 4 * ℓ), fun _ => Nat.pow_pos (by decide),
-     fun _ => 16, fun _ => by norm_num,
-     fun ℓ => by
-       have : (2 : ℝ) ^ (5 + 4 * (ℓ + 1)) = (2 : ℝ) ^ (5 + 4 * ℓ) * 16 := by
-         rw [show 5 + 4 * (ℓ + 1) = (5 + 4 * ℓ) + 4 by omega, pow_add]
-         norm_num
-       have hpos : (2 : ℝ) ^ (5 + 4 * ℓ) ≠ 0 := pow_ne_zero _ (by norm_num)
-       rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, this]
-       field_simp,
-     2, fun ℓ => 2 * ℓ + 3, fun _ => Nat.pow_le_pow_right (by decide) (by omega), 1, 1, 1⟩
-  let rlk (k : ℕ) : KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k) :=
-    ⟨fun j => ⟨Negacyclic.ofCoeffs fun i => (((witRlk k).getD j.val ([], [])).1.getD i.val 0),
-      Negacyclic.ofCoeffs fun i => (((witRlk k).getD j.val ([], [])).2.getD i.val 0)⟩⟩
-  refine ⟨P, rlk, fun _ => rfl, fun _ => rfl, rfl, fun _ => rfl, fun k => ?_⟩
-  simp only [kskResidues, ctResidues, polyResidues, rlk, witRlk, P, List.ofFn_succ,
-    List.ofFn_zero, Fin.val_zero, Fin.val_succ, List.getD_cons_zero, List.getD_cons_succ,
-    ZMod.val_natCast]
-  have hmod (n : ℕ) : n % 2 ^ (5 + 4 * k) % 2 ^ (5 + 4 * k) = n % 2 ^ (5 + 4 * k) :=
-    Nat.mod_mod _ _
-  simp [hmod]
-
 private example :
     ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
       let mkCt (ℓ : ℕ) (mL eL : List ℤ) (aL : List ℕ) :=
@@ -1101,30 +1052,30 @@ private example :
           (mkCt 6 witMsgB witErrB witMaskB)) = ([19, 24], [23, 28]) ∧
       ctResidues (ckksRelu P rlk 0 0 (mkCt 4 witMsgA witErrA witMaskA)) = ([30, 14], [15, 19]) ∧
       ctResidues (ckksRelu P rlk 1 0 (mkCt 7 witMsgA witErrA witMaskA)) = ([13, 27], [23, 26]) := by
-  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := wit_params_exists
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := ckksTestParams_exists
   have hk := witKeysEq_of P hQ hΔ hb hks rlk hrlk
-  have hm := fun lvl mL eL aL hm he ha hb' => witMkCtR_eq_of P hQ lvl mL eL aL hm he ha hb'
+  have hm := fun lvl mL eL aL ha hb' => witMkCtR_eq_of P hQ lvl mL eL aL ha hb'
   refine ⟨P, rlk, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [← ckksIterSignResidues_eq (top := 7) P rlk (fun h => absurd rfl h),
-      hk, show signStepLeafTables P 0 0 = [] from rfl, hm 0 _ _ _ rfl rfl rfl (by decide)]
+      hk, show signStepLeafTables P 0 0 = [] from rfl, hm 0 _ _ _ rfl (by decide)]
     decide +kernel
   · rw [← ckksIterSignResidues_eq (top := 7) P rlk (fun _ _ => by omega),
-      hk, witStepEq_of P hΔ 0, hm 3 _ _ _ rfl rfl rfl (by decide)]
+      hk, witStepEq_of P hΔ 0, hm 3 _ _ _ rfl (by decide)]
     decide +kernel
   · rw [← ckksCompareResidues_eq (top := 7) P rlk (fun _ => by omega),
       hk, show signStepLeafTables P 0 (0 + 3) = [] from rfl, witCompEq_of P hΔ 0,
-      hm 3 _ _ _ rfl rfl rfl (by decide), hm 3 _ _ _ rfl rfl rfl (by decide)]
+      hm 3 _ _ _ rfl (by decide), hm 3 _ _ _ rfl (by decide)]
     decide +kernel
   · rw [← ckksCompareResidues_eq (top := 7) P rlk (fun _ => by omega),
-      hk, witStepEq_of P hΔ 3, witCompEq_of P hΔ 0, hm 6 _ _ _ rfl rfl rfl (by decide),
-      hm 6 _ _ _ rfl rfl rfl (by decide)]
+      hk, witStepEq_of P hΔ 3, witCompEq_of P hΔ 0, hm 6 _ _ _ rfl (by decide),
+      hm 6 _ _ _ rfl (by decide)]
     decide +kernel
   · rw [← ckksReluResidues_eq (top := 7) P rlk (fun _ => by omega),
       hk, show signStepLeafTables P 0 (0 + 1 + 3) = [] from rfl, witCompEq_of P hΔ 1,
-      hm 4 _ _ _ rfl rfl rfl (by decide)]
+      hm 4 _ _ _ rfl (by decide)]
     decide +kernel
   · rw [← ckksReluResidues_eq (top := 7) P rlk (fun _ => by omega),
-      hk, witStepEq_of P hΔ 4, witCompEq_of P hΔ 1, hm 7 _ _ _ rfl rfl rfl (by decide)]
+      hk, witStepEq_of P hΔ 4, witCompEq_of P hΔ 1, hm 7 _ _ _ rfl (by decide)]
     decide +kernel
 
 private example :
@@ -1142,11 +1093,12 @@ private example :
       let cS (k : ℕ) := ckksIterSign P rlk k 0 (mkCt (0 + 3 * k) witMsgA witErrA witMaskA)
       (pC (cS 0) = [-15, -13] ∧ dec [-15, -13] = dC (cS 0)) ∧
       (pC (cS 1) = [10, -11] ∧ dec [10, -11] = dC (cS 1)) := by
-  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := wit_params_exists
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := ckksTestParams_exists
   have hk := witKeysEq_of P hQ hΔ hb hks rlk hrlk
-  have hs : List.ofFn sgnWitSKey.coeffs = witKeyS := witOfFn2 witKeyS 0 rfl
-  have hz (l : List ℤ) (hl : l.length = 2) := witOfFn2 l 0 hl
-  have hp := fun lvl aL ha hb' => witPolyRes2 P hQ lvl aL ha hb'
+  have hs : List.ofFn sgnWitSKey.coeffs = witKeyS := List.ofFn_getD_eq_of_length 0 rfl
+  have hz (l : List ℤ) (hl : l.length = 2) := List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 hl
+  have hp (lvl : ℕ) (aL : List ℕ) (ha : aL.length = 2) (hb' : ∀ r ∈ aL, r < 2 ^ (5 + 4 * lvl)) :=
+    polyResidues_ofCoeffs_getD (d := 2 ^ 1) (q := P.q lvl) aL ha (by simpa only [hQ] using hb')
   let mZ (l : List ℤ) : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => l.getD i.val 0
   let aN (lvl : ℕ) (l : List ℕ) : Negacyclic (ZMod (P.q lvl)) (2 ^ 1) :=
     Negacyclic.ofCoeffs fun i => l.getD i.val 0
@@ -1186,11 +1138,12 @@ private example :
         (mkCt (0 + 3 * (k + 1)) witMsgB witErrB witMaskB)
       (pC (cC 0) = [-10, 15] ∧ dec [-10, 15] = dC (cC 0)) ∧
       (pC (cC 1) = [2, 1] ∧ dec [2, 1] = dC (cC 1)) := by
-  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := wit_params_exists
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := ckksTestParams_exists
   have hk := witKeysEq_of P hQ hΔ hb hks rlk hrlk
-  have hs : List.ofFn sgnWitSKey.coeffs = witKeyS := witOfFn2 witKeyS 0 rfl
-  have hz (l : List ℤ) (hl : l.length = 2) := witOfFn2 l 0 hl
-  have hp := fun lvl aL ha hb' => witPolyRes2 P hQ lvl aL ha hb'
+  have hs : List.ofFn sgnWitSKey.coeffs = witKeyS := List.ofFn_getD_eq_of_length 0 rfl
+  have hz (l : List ℤ) (hl : l.length = 2) := List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 hl
+  have hp (lvl : ℕ) (aL : List ℕ) (ha : aL.length = 2) (hb' : ∀ r ∈ aL, r < 2 ^ (5 + 4 * lvl)) :=
+    polyResidues_ofCoeffs_getD (d := 2 ^ 1) (q := P.q lvl) aL ha (by simpa only [hQ] using hb')
   let mZ (l : List ℤ) : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => l.getD i.val 0
   let aN (lvl : ℕ) (l : List ℕ) : Negacyclic (ZMod (P.q lvl)) (2 ^ 1) :=
     Negacyclic.ofCoeffs fun i => l.getD i.val 0
@@ -1233,11 +1186,12 @@ private example :
       let cR (k : ℕ) := ckksRelu P rlk k 0 (mkCt (0 + 1 + 3 * (k + 1)) witMsgA witErrA witMaskA)
       (pC (cR 0) = [-5, 3] ∧ dec [-5, 3] = dC (cR 0)) ∧
       (pC (cR 1) = [-1, 8] ∧ dec [-1, 8] = dC (cR 1)) := by
-  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := wit_params_exists
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := ckksTestParams_exists
   have hk := witKeysEq_of P hQ hΔ hb hks rlk hrlk
-  have hs : List.ofFn sgnWitSKey.coeffs = witKeyS := witOfFn2 witKeyS 0 rfl
-  have hz (l : List ℤ) (hl : l.length = 2) := witOfFn2 l 0 hl
-  have hp := fun lvl aL ha hb' => witPolyRes2 P hQ lvl aL ha hb'
+  have hs : List.ofFn sgnWitSKey.coeffs = witKeyS := List.ofFn_getD_eq_of_length 0 rfl
+  have hz (l : List ℤ) (hl : l.length = 2) := List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 hl
+  have hp (lvl : ℕ) (aL : List ℕ) (ha : aL.length = 2) (hb' : ∀ r ∈ aL, r < 2 ^ (5 + 4 * lvl)) :=
+    polyResidues_ofCoeffs_getD (d := 2 ^ 1) (q := P.q lvl) aL ha (by simpa only [hQ] using hb')
   let mZ (l : List ℤ) : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => l.getD i.val 0
   let aN (lvl : ℕ) (l : List ℕ) : Negacyclic (ZMod (P.q lvl)) (2 ^ 1) :=
     Negacyclic.ofCoeffs fun i => l.getD i.val 0

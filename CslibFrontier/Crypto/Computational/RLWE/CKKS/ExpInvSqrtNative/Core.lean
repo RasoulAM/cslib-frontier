@@ -15,7 +15,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKS.SqrtApprox
 public import CslibFrontier.Init
 
 import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
-import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.OfFnPositions
 import CslibFrontier.Foundations.Data.List.OfFnZip
 import CslibFrontier.Tactic.LinarithCast
@@ -44,10 +43,11 @@ with level-table bounds guarded on non-trivial output modulus/iteration count:
 `r ≠ 0 → P.q ℓ ≠ 1 → ℓ + 2 * r ≤ top` (`ckksSqrtResidues_eq`),
 `P.q ℓ ≠ 1 → ℓ + 2 * r ≤ top` (`ckksInvSqrtResidues_eq`, `ckksInvSqrtDecryptResidues_eq`),
 `(r = 0 ∨ P.q ℓ ≠ 1) → ℓ + 2 * r ≤ top` (`ckksSqrtDecryptResidues_eq`),
-`m ≠ 0 → ...` on all five `decode_*_eq_decrypt` bridges, unconditional `ℓ + r + 1 ≤ top` /
-`ℓ + 1 + r ≤ top` on `decode_ckks{Exp,Div}DecryptResidues_error_le`, and `2 < P.q ℓ → ℓ + ... ≤ top`
-on `decode_ckks{Inv,Sqrt,InvSqrt}DecryptResidues_error_le` (where `j : Fin (2 ^ m / 2)` forces
-`m ≥ 1`, and at `r = 0, P.q ℓ ≤ 2`, no-wrap-around forces trivial `0` outputs).
+`m ≠ 0 → ...` on all five `decode_*_eq_decrypt` bridges, `P.q ℓ ≠ 1 → ℓ + r + 1 ≤ top` /
+`P.q ℓ ≠ 1 → ℓ + 1 + r ≤ top` on `decode_ckks{Exp,Div}DecryptResidues_error_le`, and
+`2 < P.q ℓ → ℓ + ... ≤ top` on `decode_ckks{Inv,Sqrt,InvSqrt}DecryptResidues_error_le` (where
+`j : Fin (2 ^ m / 2)` forces `m ≥ 1`, and at `r = 0, P.q ℓ ≤ 2`, no-wrap-around forces trivial `0`
+outputs).
 
 `ckksRepeatSquareResidues` and `ckksInvResidues` clamp the iteration count against
 `keys.qs.length`, while `ckksWilkesLoopResidues`, `ckksSqrtResidues`, and `ckksInvSqrtResidues`
@@ -66,11 +66,15 @@ IND-CPA security reductions are out of scope.
   `Cslib.Crypto.RLWE.CKKS.ckksWilkesConsts` (noncomputable): named bundle, binary encoding, and
   precomputed integer constants for each Wilkes–Goldschmidt iteration.
 * `Cslib.Crypto.RLWE.CKKS.ckksRepeatSquareResidues`, `Cslib.Crypto.RLWE.CKKS.ckksExpResidues`,
-  `Cslib.Crypto.RLWE.CKKS.ckksInvResidues`, `Cslib.Crypto.RLWE.CKKS.ckksDivResidues`,
+  `Cslib.Crypto.RLWE.CKKS.CKKSInvState`, `Cslib.Crypto.RLWE.CKKS.encCKKSInvState`,
+  `Cslib.Crypto.RLWE.CKKS.ckksInvStepResidues`, `Cslib.Crypto.RLWE.CKKS.ckksInvResidues`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDivResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksWilkesStepAResidues`,
+  `Cslib.Crypto.RLWE.CKKS.CKKSWilkesState`, `Cslib.Crypto.RLWE.CKKS.encCKKSWilkesState`,
+  `Cslib.Crypto.RLWE.CKKS.ckksWilkesStepResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksWilkesLoopResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksSqrtResidues`, `Cslib.Crypto.RLWE.CKKS.ckksInvSqrtResidues`: native
-  residue-list leveled CKKS evaluators.
+  residue-list leveled CKKS evaluators, fold states, and shared fold steps.
 * `Cslib.Crypto.RLWE.CKKS.ckksExpDecryptResidues`, `Cslib.Crypto.RLWE.CKKS.ckksInvDecryptResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksDivDecryptResidues`,
   `Cslib.Crypto.RLWE.CKKS.ckksSqrtDecryptResidues`,
@@ -175,6 +179,25 @@ remains binary. -/
   let base := ctAddResidues q_mid scaled (ckksScalarResidues d q_mid d_mid)
   ckksRepeatSquareResidues d r ℓ keys base
 
+/-- Fold state `(acc, y)` for the native Goldschmidt reciprocal loop. -/
+@[ext] structure CKKSInvState where
+  /-- Current reciprocal accumulator ciphertext. -/
+  acc : List ℕ × List ℕ
+  /-- Current residual ciphertext. -/
+  y : List ℕ × List ℕ
+  deriving DecidableEq
+
+/-- Binary encoding of `CKKSInvState` via `enc_structure`. -/
+enc_structure encCKKSInvState : CKKSInvState where
+  acc : encCtResidues, y : encCtResidues
+
+/-- One native Goldschmidt reciprocal fold step updating `(acc, y)` at `(qh, ql, dh, kl, rk)`. -/
+@[expose] def ckksInvStepResidues (d b : ℕ) (st : CKKSInvState) (qh ql : ℕ) (dh : ℤ) (kl : ℕ)
+    (rk : List (List ℕ × List ℕ)) : CKKSInvState :=
+  let one_hi := ckksScalarResidues d qh dh
+  ⟨ckksMulRescaleResidues d qh ql b kl rk st.acc (ctAddResidues qh one_hi st.y),
+   ckksMulRescaleResidues d qh ql b kl rk st.y st.y⟩
+
 /-- Native leveled CKKS Goldschmidt reciprocal matching `CKKS.ckksInv`, clamping loop iterations to
 `min (r - 1) keys.qs.length` and folding over linear `drop`/`take`/`zip`/`reverse` key slices when
 `r ≥ 1` so `r` remains binary. -/
@@ -194,14 +217,12 @@ remains binary. -/
     let ksL := (keys.ksLens.drop (ℓ + 2)).take steps
     let rlk := (keys.rlks.drop (ℓ + 2)).take steps
     let sched := ((qHi.zip qLo).zip (dHi.zip (ksL.zip rlk))).reverse
-    let (pAcc, pY) := sched.foldl (fun (acc, y) ((qh, ql), (dh, (kl, rk))) =>
-      let one_hi := ckksScalarResidues d qh dh
-      (ckksMulRescaleResidues d qh ql keys.b kl rk acc (ctAddResidues qh one_hi y),
-       ckksMulRescaleResidues d qh ql keys.b kl rk y y)) (acc₀, y₀)
+    let st := sched.foldl (fun st ((qh, ql), (dh, (kl, rk))) =>
+      ckksInvStepResidues d keys.b st qh ql dh kl rk) ⟨acc₀, y₀⟩
     let q1 := keys.qs.getD (ℓ + 1) 0
     let one_1 := ckksScalarResidues d q1 (keys.deltas.getD (ℓ + 1) 0)
     ckksMulRescaleResidues d q1 (keys.qs.getD ℓ 0) keys.b (keys.ksLens.getD (ℓ + 1) 0)
-      (keys.rlks.getD (ℓ + 1) []) pAcc (ctAddResidues q1 one_1 pY)
+      (keys.rlks.getD (ℓ + 1) []) st.acc (ctAddResidues q1 one_1 st.y)
 
 /-- Native leveled CKKS division matching `CKKS.ckksDiv`. -/
 @[expose] def ckksDivResidues (d r ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
@@ -225,30 +246,47 @@ from `next + 2` to `next`. -/
   ckksMulRescaleResidues d q_mid q_next keys.b (keys.ksLens.getD mid 0)
     (keys.rlks.getD mid []) ct_a_drop ct_factor
 
+/-- Fold state `(curA, curB, rem)` for the native Wilkes–Goldschmidt loop. -/
+@[ext] structure CKKSWilkesState where
+  /-- Current square-root / inverse-square-root accumulator ciphertext. -/
+  curA : List ℕ × List ℕ
+  /-- Current residual ciphertext. -/
+  curB : List ℕ × List ℕ
+  /-- Remaining iteration count. -/
+  rem : ℕ
+  deriving DecidableEq
+
+/-- Binary encoding of `CKKSWilkesState` via `enc_structure`. -/
+enc_structure encCKKSWilkesState : CKKSWilkesState where
+  curA : encCtResidues, curB : encCtResidues, rem : encNat
+
+/-- One native synchronized Wilkes–Goldschmidt loop step updating `(curA, curB, rem)`, skipping
+the residual update when `rem ≤ 1`. -/
+@[expose] def ckksWilkesStepResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
+    (st : CKKSWilkesState) (c : WilkesStepConsts) : CKKSWilkesState :=
+  let next := ℓ + 2 * (st.rem - 1)
+  let mid := next + 1
+  let ct_a' := ckksWilkesStepAResidues d next keys c.cHalf st.curA st.curB
+  if st.rem ≤ 1 then
+    ⟨ct_a', st.curB, st.rem - 1⟩
+  else
+    let q_top := keys.qs.getD (mid + 1) 0
+    let q_mid := keys.qs.getD mid 0
+    let q_next := keys.qs.getD next 0
+    let ct_b2 := ckksMulRescaleResidues d q_top q_mid keys.b
+      (keys.ksLens.getD (mid + 1) 0) (keys.rlks.getD (mid + 1) []) st.curB st.curB
+    let ct_b3 := ctSubResidues q_mid
+      (ckksLinCombRescaleResidues d q_top q_mid [c.cQuarter] [st.curB])
+      (ckksScalarResidues d q_mid c.cThreeQuarter)
+    let ct_b' := ckksMulRescaleResidues d q_mid q_next keys.b
+      (keys.ksLens.getD mid 0) (keys.rlks.getD mid []) ct_b2 ct_b3
+    ⟨ct_a', ct_b', st.rem - 1⟩
+
 /-- Native synchronized Wilkes–Goldschmidt loop running `wilkesConsts.length` iterations from
 level `ℓ + 2 * wilkesConsts.length` to `ℓ`, skipping the residual update on the final step. -/
 @[expose] def ckksWilkesLoopResidues (d ℓ : ℕ) (keys : CKKSLeveledKeysResidues)
     (wilkesConsts : List WilkesStepConsts) (ct_a ct_b : List ℕ × List ℕ) : List ℕ × List ℕ :=
-  let ((out, _), _) := wilkesConsts.foldl (fun ((curA, curB), rem) c =>
-    let next := ℓ + 2 * (rem - 1)
-    let mid := next + 1
-    let ct_a' := ckksWilkesStepAResidues d next keys c.cHalf curA curB
-    if rem ≤ 1 then
-      ((ct_a', curB), rem - 1)
-    else
-      let q_top := keys.qs.getD (mid + 1) 0
-      let q_mid := keys.qs.getD mid 0
-      let q_next := keys.qs.getD next 0
-      let ct_b2 := ckksMulRescaleResidues d q_top q_mid keys.b
-        (keys.ksLens.getD (mid + 1) 0) (keys.rlks.getD (mid + 1) []) curB curB
-      let ct_b3 := ctSubResidues q_mid
-        (ckksLinCombRescaleResidues d q_top q_mid [c.cQuarter] [curB])
-        (ckksScalarResidues d q_mid c.cThreeQuarter)
-      let ct_b' := ckksMulRescaleResidues d q_mid q_next keys.b
-        (keys.ksLens.getD mid 0) (keys.rlks.getD mid []) ct_b2 ct_b3
-      ((ct_a', ct_b'), rem - 1))
-    ((ct_a, ct_b), wilkesConsts.length)
-  out
+  (wilkesConsts.foldl (ckksWilkesStepResidues d ℓ keys) ⟨ct_a, ct_b, wilkesConsts.length⟩).curA
 
 /-- Native leveled CKKS square root matching `CKKS.ckksSqrt`, deriving `r = wilkesConsts.length`.
 Returns `ct_x` unchanged when `wilkesConsts` is empty. -/
@@ -339,37 +377,9 @@ reducing the signed secret key `s_key` modulo both `q_{ℓ+2*r}` and `q_ℓ`. -/
 
 private abbrev zCt (d : ℕ) : List ℕ × List ℕ := (List.replicate d 0, List.replicate d 0)
 
-private theorem keyLookup_eq {m top k : ℕ} (P : LeveledParams m)
-    (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hk : k ≤ top) :
-    let K := leveledKeysResidues P rlk top
-    K.qs.getD k 0 = P.q k ∧ K.deltas.getD k 0 = round (P.Δ k) ∧
-      K.ksLens.getD k 0 = P.ksLen k ∧ K.rlks.getD k [] = kskResidues (rlk k) :=
-  ⟨leveledKeys_qs_getD P rlk hk, List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) 0,
-   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) 0,
-   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) []⟩
-
-private theorem scalar_q1 (d q : ℕ) (c : ℤ) (hq : q ≤ 1) (hc : q = 0 → c = 0) :
-    ckksScalarResidues d q c = zCt d := by
-  cases d with
-  | zero => simp [ckksScalarResidues, zCt]
-  | succ d' =>
-    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hq with rfl | rfl
-    · simp [ckksScalarResidues, hc rfl, zCt, List.replicate_succ]
-    · simp [ckksScalarResidues, zCt, List.replicate_succ]
-
 private theorem add_zCt_q1 (d q : ℕ) :
     ctAddResidues q (zCt d) (zCt d) = zCt d := by
   simp [ctAddResidues, addResidues, zCt, List.zip_replicate, List.map_replicate]
-
-private theorem linComb_singleton_q1 (d q q' : ℕ) (c : ℤ) (ct : List ℕ × List ℕ)
-    (h1 : ct.1.length = d) (h2 : ct.2.length = d) (hq' : q' ≤ 1) :
-    ckksLinCombRescaleResidues d q q' [c] [ct] = zCt d := by
-  by_cases hq : q = 0
-  · simp [ckksLinCombRescaleResidues, hq, zCt]
-  · simp [ckksLinCombRescaleResidues, hq, ctAddResidues, addResidues, ctScalarMulResidues,
-      ctModSwitchResidues, zCt,
-      Cslib.ForMathlib.ZMod.modulusSwitchResidue_eq_zero_of_le_one (Or.inr hq'),
-      Function.comp_def, List.map_const', h1, h2]
 
 private theorem linComb_singleton_eq {m ℓ : ℕ} (P : LeveledParams m) (c : ℝ)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + 1))) :
@@ -380,11 +390,6 @@ private theorem linComb_singleton_eq {m ℓ : ℕ} (P : LeveledParams m) (c : �
 private theorem scalar_one_eq {m ℓ : ℕ} (P : LeveledParams m) :
     ckksScalarResidues (2 ^ m) (P.q ℓ) (round (P.Δ ℓ)) = ctResidues (ckksScalar P ℓ 1) := by
   simpa only [mul_one] using ckksScalarResidues_eq P (ℓ := ℓ) 1
-
-private theorem trivialOne_eq_scalar {m ℓ : ℕ} (P : LeveledParams m) :
-    (⟨0, (round (P.Δ ℓ) : ZMod (P.q ℓ)) • 1⟩ : Ciphertext (2 ^ m) (P.q ℓ)) =
-      ckksScalar P ℓ 1 := by
-  simp [ckksScalar]
 
 private theorem rev_ofFn_succ {α : Type} {n : ℕ} (f : Fin (n + 1) → α) :
     (List.ofFn f).reverse =
@@ -418,7 +423,7 @@ theorem ckksRepeatSquareResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
         simp only [leveledKeysResidues, List.length_ofFn]
         omega
       have hcond : ¬ (r + 1 ≠ 0 ∧ (leveledKeysResidues P rlk top).qs.getD ℓ 0 ≤ 1) := by
-        obtain ⟨hqℓ, _, _, _⟩ := keyLookup_eq P rlk (by omega : ℓ ≤ top)
+        have hqℓ := leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top)
         have hpos := P.q_pos ℓ
         rw [hqℓ]
         omega
@@ -445,7 +450,8 @@ private theorem ckksExpResidues_q1 (d r ℓ : ℕ) (K : CKKSLeveledKeysResidues)
   | zero =>
     simp only [ckksExpResidues, ckksRepeatSquareResidues, add_zero, Nat.zero_min, List.take_zero,
       List.zip_nil_left, List.reverse_nil, List.foldl_nil, ne_eq, not_true_eq_false, false_and,
-      ↓reduceIte, linComb_singleton_q1 d _ _ _ _ h1 h2 hq, scalar_q1 d _ _ hq hd, add_zCt_q1]
+      ↓reduceIte, (linComb_len_q1 d _ _ _ [ct] (by simp [h1.ge, h2.ge])).2 hq,
+      (ckksScalar_len_q1 d _ _).2 hq hd, add_zCt_q1]
   | succ r' =>
     exact ckksRepeatSquareResidues_q1 d (r' + 1) ℓ K _ r'.succ_ne_zero hq
 
@@ -464,17 +470,12 @@ theorem ckksExpResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
       (by simp [ctResidues, polyResidues]) hk.1 hk.2
   · have htop' := htop hq
     have : NeZero (P.q (ℓ + r)) := ⟨(P.q_pos _).ne'⟩
-    obtain ⟨hq1, _, _, _⟩ := keyLookup_eq P rlk htop'
-    obtain ⟨hq0, hd0, _, _⟩ := keyLookup_eq P rlk (by omega : ℓ + r ≤ top)
+    have hq1 := leveledKeys_qs_getD P rlk htop'
+    have hq0 := leveledKeys_qs_getD P rlk (by omega : ℓ + r ≤ top)
+    have hd0 := leveledKeys_deltas_getD P rlk (by omega : ℓ + r ≤ top)
     rw [ckksExpResidues]
     dsimp only
-    rw [hq1, hq0, hd0,
-      show ckksLinCombRescaleResidues (2 ^ m) (P.q (ℓ + r + 1)) (P.q (ℓ + r))
-          [round (P.Δ (ℓ + r + 1) * ((1 : ℝ) / 2 ^ r))] [ctResidues ct] =
-        ctResidues (ckksLinCombRescale P (ℓ + r) (fun _ : Fin 1 => (1 : ℝ) / 2 ^ r) (fun _ => ct))
-        from by
-          simpa [List.ofFn_succ, List.ofFn_zero] using
-            ckksLinCombRescaleResidues_eq P (fun _ : Fin 1 => (1 : ℝ) / 2 ^ r) (fun _ => ct),
+    rw [hq1, hq0, hd0, linComb_singleton_eq P ((1 : ℝ) / 2 ^ r) ct,
       scalar_one_eq P, ctAddResidues_eq]
     exact ckksRepeatSquareResidues_eq P rlk (fun _ _ => by omega) (ckksExpBase P r ℓ ct)
 
@@ -484,7 +485,7 @@ private theorem ckksInvResidues_q1 (d r ℓ : ℕ) (K : CKKSLeveledKeysResidues)
     ckksInvResidues d r ℓ K ct = zCt d := by
   by_cases hr : r = 0
   · rw [ckksInvResidues, ite_eq_left hr]
-    exact scalar_q1 d _ _ hq hd
+    exact (ckksScalar_len_q1 d _ _).2 hq hd
   · simp only [ckksInvResidues, hr, ↓reduceIte]
     exact (mulRescale_len_q1 d _ _ _ _ _ _ _).2 hq
 
@@ -498,45 +499,45 @@ private theorem ckksInvLoop_fold_eq {m s ℓ top : ℕ} (P : LeveledParams m)
     let ksL := (K.ksLens.drop (ℓ + 2)).take s
     let rlkL := (K.rlks.drop (ℓ + 2)).take s
     let sched := ((qHi.zip qLo).zip (dHi.zip (ksL.zip rlkL))).reverse
-    let (pAcc, pY) := sched.foldl (fun (a, b) ((qh, ql), (dh, (kl, rk))) =>
-      let one_hi := ckksScalarResidues (2 ^ m) qh dh
-      (ckksMulRescaleResidues (2 ^ m) qh ql K.b kl rk a (ctAddResidues qh one_hi b),
-       ckksMulRescaleResidues (2 ^ m) qh ql K.b kl rk b b)) (ctResidues acc, ctResidues y)
+    let st := sched.foldl (fun st ((qh, ql), (dh, (kl, rk))) =>
+      ckksInvStepResidues (2 ^ m) K.b st qh ql dh kl rk) ⟨ctResidues acc, ctResidues y⟩
     let q1 := K.qs.getD (ℓ + 1) 0
     let one_1 := ckksScalarResidues (2 ^ m) q1 (K.deltas.getD (ℓ + 1) 0)
     ckksMulRescaleResidues (2 ^ m) q1 (K.qs.getD ℓ 0) K.b (K.ksLens.getD (ℓ + 1) 0)
-        (K.rlks.getD (ℓ + 1) []) pAcc (ctAddResidues q1 one_1 pY) =
+        (K.rlks.getD (ℓ + 1) []) st.acc (ctAddResidues q1 one_1 st.y) =
       ctResidues (ckksInvLoop P rlk s ℓ acc y) := by
   induction s with
   | zero =>
     have : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos _).ne'⟩
-    obtain ⟨hq1, hd1, hks1, hrlk1⟩ := keyLookup_eq P rlk (by omega : ℓ + 1 ≤ top)
-    obtain ⟨hq0, _, _, _⟩ := keyLookup_eq P rlk (by omega : ℓ ≤ top)
+    have hq1 := leveledKeys_qs_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hd1 := leveledKeys_deltas_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hks1 := leveledKeys_ksLens_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hrlk1 := leveledKeys_rlks_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hq0 := leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top)
     dsimp only
     rw [List.take_zero, List.zip_nil_left, List.zip_nil_left, List.reverse_nil, List.foldl_nil,
       hq1, hd1, hks1, hrlk1, hq0,
       show (leveledKeysResidues P rlk top).b = P.b from rfl, scalar_one_eq P, ctAddResidues_eq,
       ckksMulRescaleResidues_eq]
-    simp [ckksInvLoop, mulRescale, ckksScalar, materializeCiphertext_eq]
+    simp [ckksInvLoop, mulRescale, materializeCiphertext_eq]
   | succ s ih =>
     have : NeZero (P.q (ℓ + s + 1 + 1)) := ⟨(P.q_pos _).ne'⟩
     dsimp only [leveledKeysResidues]
     rw [drop_take_ofFn _ (by omega), drop_take_ofFn _ (by omega), drop_take_ofFn _ (by omega),
       drop_take_ofFn _ (by omega), drop_take_ofFn _ (by omega), zip_ofFn, zip_ofFn, zip_ofFn,
       zip_ofFn, rev_ofFn_succ, List.foldl_cons]
-    dsimp only
+    dsimp only [ckksInvStepResidues]
     rw [show ℓ + 2 + s = ℓ + s + 1 + 1 by omega, show ℓ + 1 + s = ℓ + s + 1 by omega,
       scalar_one_eq P, ctAddResidues_eq, ckksMulRescaleResidues_eq, ckksMulRescaleResidues_eq]
     have hstep := ih (by omega)
       (materializeCiphertext (mulRescale P rlk (ℓ + s + 1) acc
-        (⟨0, (round (P.Δ (ℓ + s + 2)) : ZMod (P.q (ℓ + s + 2))) • 1⟩ + y)))
+        (ckksScalar P (ℓ + s + 2) 1 + y)))
       (materializeCiphertext (mulRescale P rlk (ℓ + s + 1) y y))
-    dsimp only [leveledKeysResidues] at hstep
+    dsimp only [leveledKeysResidues, ckksInvStepResidues] at hstep
     rw [drop_take_ofFn _ (by omega), drop_take_ofFn _ (by omega), drop_take_ofFn _ (by omega),
       drop_take_ofFn _ (by omega), drop_take_ofFn _ (by omega), zip_ofFn, zip_ofFn, zip_ofFn,
       zip_ofFn, reverse_ofFn] at hstep
-    simpa only [ckksInvLoop, mulRescale, ckksScalar, materializeCiphertext_eq, mul_one,
-      Fin.val_castSucc] using hstep
+    simpa only [ckksInvLoop, mulRescale, materializeCiphertext_eq, Fin.val_castSucc] using hstep
 
 /-- `ckksInvResidues` agrees with `ctResidues (CKKS.ckksInv P rlk r ℓ ct_x)` for all
 `m, r, ℓ, top : ℕ` with `P.q ℓ ≠ 1 → ℓ + r ≤ top`. -/
@@ -552,22 +553,23 @@ theorem ckksInvResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
   · have htop' := htop hq
     cases r with
     | zero =>
-      obtain ⟨hq0, hd0, _, _⟩ := keyLookup_eq P rlk (by omega : ℓ ≤ top)
-      rw [ckksInvResidues, ite_eq_left rfl, hq0, hd0, ckksInv, trivialOne_eq_scalar]
+      have hq0 := leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top)
+      have hd0 := leveledKeys_deltas_getD P rlk (by omega : ℓ ≤ top)
+      rw [ckksInvResidues, ite_eq_left rfl, hq0, hd0, ckksInv]
       exact scalar_one_eq P (ℓ := ℓ)
     | succ s =>
       have : NeZero (P.q (ℓ + s + 1)) := ⟨(P.q_pos _).ne'⟩
       have hmin : min s (leveledKeysResidues P rlk top).qs.length = s := by
         simp only [leveledKeysResidues, List.length_ofFn]
         omega
-      obtain ⟨hqt, hdt, _, _⟩ := keyLookup_eq P rlk (by omega : ℓ + s + 1 ≤ top)
+      have hqt := leveledKeys_qs_getD P rlk (by omega : ℓ + s + 1 ≤ top)
+      have hdt := leveledKeys_deltas_getD P rlk (by omega : ℓ + s + 1 ≤ top)
       rw [ckksInvResidues, ite_eq_right s.succ_ne_zero, Nat.add_sub_cancel, hmin]
       dsimp only
       rw [hqt, hdt, scalar_one_eq P, ctSubResidues_eq]
-      let acc₀ : Ciphertext (2 ^ m) (P.q (ℓ + s + 1)) :=
-        ⟨0, (round (P.Δ (ℓ + s + 1)) : ZMod (P.q (ℓ + s + 1))) • 1⟩
+      let acc₀ : Ciphertext (2 ^ m) (P.q (ℓ + s + 1)) := ckksScalar P (ℓ + s + 1) 1
       have h := ckksInvLoop_fold_eq P rlk htop' acc₀ (acc₀ - ct_x)
-      simpa only [ckksInv, acc₀, trivialOne_eq_scalar] using h
+      simpa only [ckksInv, acc₀] using h
 
 /-- `ckksDivResidues` agrees with `ctResidues (CKKS.ckksDiv P rlk r ℓ ct_a ct_b)` for all
 `m, r, ℓ, top : ℕ` with `P.q ℓ ≠ 1 → ℓ + 1 + r ≤ top`. -/
@@ -582,8 +584,10 @@ theorem ckksDivResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
   · rw [ctResidues_q1 P hq]
     exact (mulRescale_len_q1 _ _ _ _ _ _ _ _).2 (keys_q1 (top := top) P rlk hq).1
   · have htop' := htop hq
-    obtain ⟨hq1, _, hks1, hrlk1⟩ := keyLookup_eq P rlk (by omega : ℓ + 1 ≤ top)
-    obtain ⟨hq0, _, _, _⟩ := keyLookup_eq P rlk (by omega : ℓ ≤ top)
+    have hq1 := leveledKeys_qs_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hks1 := leveledKeys_ksLens_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hrlk1 := leveledKeys_rlks_getD P rlk (by omega : ℓ + 1 ≤ top)
+    have hq0 := leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top)
     rw [ckksDivResidues, hq1, hq0, hks1, hrlk1,
       show (leveledKeysResidues P rlk top).b = P.b from rfl,
       ckksInvResidues_eq P rlk (fun _ => htop') ct_b, ckksMulRescaleResidues_eq]
@@ -600,28 +604,12 @@ private theorem ckksWilkesLoopResidues_q1 (d ℓ : ℕ) (K : CKKSLeveledKeysResi
   | [], _, _, h, _ => absurd rfl h
   | [c], ct_a, ct_b, _, hq => by
     simp only [ckksWilkesLoopResidues, List.length_singleton, List.foldl_cons, List.foldl_nil,
-      Nat.sub_self, mul_zero, add_zero, le_refl, ↓reduceIte, ckksWilkesStepAResidues]
+      ckksWilkesStepResidues, Nat.sub_self, mul_zero, add_zero, le_refl, ↓reduceIte,
+      ckksWilkesStepAResidues]
     exact (mulRescale_len_q1 d _ _ _ _ _ _ _).2 hq
   | c :: c' :: cs, ct_a, ct_b, _, hq => by
-    have hfold : ∀ (l : List WilkesStepConsts) st, st.2 = l.length → l ≠ [] →
-        (let ((out, _), _) := l.foldl (fun ((curA, curB), rem) c =>
-          let next := ℓ + 2 * (rem - 1)
-          let mid := next + 1
-          let ct_a' := ckksWilkesStepAResidues d next K c.cHalf curA curB
-          if rem ≤ 1 then ((ct_a', curB), rem - 1)
-          else
-            let q_top := K.qs.getD (mid + 1) 0
-            let q_mid := K.qs.getD mid 0
-            let q_next := K.qs.getD next 0
-            let ct_b2 := ckksMulRescaleResidues d q_top q_mid K.b
-              (K.ksLens.getD (mid + 1) 0) (K.rlks.getD (mid + 1) []) curB curB
-            let ct_b3 := ctSubResidues q_mid
-              (ckksLinCombRescaleResidues d q_top q_mid [c.cQuarter] [curB])
-              (ckksScalarResidues d q_mid c.cThreeQuarter)
-            let ct_b' := ckksMulRescaleResidues d q_mid q_next K.b
-              (K.ksLens.getD mid 0) (K.rlks.getD mid []) ct_b2 ct_b3
-            ((ct_a', ct_b'), rem - 1)) st
-         out) = zCt d := by
+    have hfold : ∀ (l : List WilkesStepConsts) st, st.rem = l.length → l ≠ [] →
+        (l.foldl (ckksWilkesStepResidues d ℓ K) st).curA = zCt d := by
       intro l
       induction l with
       | nil => exact fun _ _ h => absurd rfl h
@@ -630,20 +618,21 @@ private theorem ckksWilkesLoopResidues_q1 (d ℓ : ℕ) (K : CKKSLeveledKeysResi
         cases xs with
         | nil =>
           simp only [List.length_singleton] at hlen
-          simp only [List.foldl_cons, List.foldl_nil, hlen, Nat.sub_self, mul_zero, add_zero,
-            le_refl, ↓reduceIte, ckksWilkesStepAResidues]
+          simp only [List.foldl_cons, List.foldl_nil, ckksWilkesStepResidues, hlen, Nat.sub_self,
+            mul_zero, add_zero, le_refl, ↓reduceIte, ckksWilkesStepAResidues]
           exact (mulRescale_len_q1 d _ _ _ _ _ _ _).2 hq
         | cons y ys =>
           rw [List.foldl_cons]
-          have hgt : ¬ st.2 ≤ 1 := by
+          have hgt : ¬ st.rem ≤ 1 := by
             simp only [List.length_cons] at hlen
             omega
+          dsimp only [ckksWilkesStepResidues]
           simp only [hgt, ↓reduceIte]
           exact ih _ (by
             simp only [List.length_cons] at hlen ⊢
             omega) (List.cons_ne_nil y ys)
     rw [ckksWilkesLoopResidues]
-    exact hfold (c :: c' :: cs) ((ct_a, ct_b), (c :: c' :: cs).length) rfl (List.cons_ne_nil _ _)
+    exact hfold (c :: c' :: cs) ⟨ct_a, ct_b, (c :: c' :: cs).length⟩ rfl (List.cons_ne_nil _ _)
 
 private theorem ckksWilkesStepAResidues_eq {m next top : ℕ} (P : LeveledParams m)
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (htop : next + 2 ≤ top)
@@ -652,9 +641,13 @@ private theorem ckksWilkesStepAResidues_eq {m next top : ℕ} (P : LeveledParams
         (round (P.Δ (next + 2) * (-(1 / 2 : ℝ)))) (ctResidues ct_a) (ctResidues ct_b) =
       ctResidues (ckksWilkesStepA P rlk next ct_a ct_b) := by
   have : NeZero (P.q (next + 1)) := ⟨(P.q_pos _).ne'⟩
-  obtain ⟨hqt, hdt, _, _⟩ := keyLookup_eq P rlk (by omega : next + 1 + 1 ≤ top)
-  obtain ⟨hqm, hdm, hksm, hrlkm⟩ := keyLookup_eq P rlk (by omega : next + 1 ≤ top)
-  obtain ⟨hqn, _, _, _⟩ := keyLookup_eq P rlk (by omega : next ≤ top)
+  have hqt := leveledKeys_qs_getD P rlk (by omega : next + 1 + 1 ≤ top)
+  have hdt := leveledKeys_deltas_getD P rlk (by omega : next + 1 + 1 ≤ top)
+  have hqm := leveledKeys_qs_getD P rlk (by omega : next + 1 ≤ top)
+  have hdm := leveledKeys_deltas_getD P rlk (by omega : next + 1 ≤ top)
+  have hksm := leveledKeys_ksLens_getD P rlk (by omega : next + 1 ≤ top)
+  have hrlkm := leveledKeys_rlks_getD P rlk (by omega : next + 1 ≤ top)
+  have hqn := leveledKeys_qs_getD P rlk (by omega : next ≤ top)
   rw [ckksWilkesStepAResidues]
   dsimp only
   rw [hqt, hdt, hqm, hdm, hksm, hrlkm, hqn,
@@ -672,21 +665,26 @@ private theorem ckksWilkesLoop_fold_eq {m top : ℕ} (P : LeveledParams m)
         ctResidues (ckksWilkesLoop P rlk s ℓ ct_a ct_b)
   | 0, ℓ, htop, ct_a, ct_b => by
     simp only [ckksWilkesLoopResidues, ckksWilkesConsts, List.length_singleton, List.foldl_cons,
-      List.foldl_nil, Nat.sub_self, mul_zero, add_zero, le_refl, ↓reduceIte, ckksWilkesLoop]
+      List.foldl_nil, ckksWilkesStepResidues, Nat.sub_self, mul_zero, add_zero, le_refl, ↓reduceIte,
+      ckksWilkesLoop]
     exact ckksWilkesStepAResidues_eq P rlk (by omega) ct_a ct_b
   | s + 1, ℓ, htop, ct_a, ct_b => by
     let next := ℓ + 2 * (s + 1)
     let mid := next + 1
     have : NeZero (P.q mid) := ⟨(P.q_pos _).ne'⟩
-    obtain ⟨hqt, _, hkst, hrlkt⟩ := keyLookup_eq P rlk (by omega : mid + 1 ≤ top)
-    obtain ⟨hqm, _, hksm, hrlkm⟩ := keyLookup_eq P rlk (by omega : mid ≤ top)
-    obtain ⟨hqn, _, _, _⟩ := keyLookup_eq P rlk (by omega : next ≤ top)
+    have hqt := leveledKeys_qs_getD P rlk (by omega : mid + 1 ≤ top)
+    have hkst := leveledKeys_ksLens_getD P rlk (by omega : mid + 1 ≤ top)
+    have hrlkt := leveledKeys_rlks_getD P rlk (by omega : mid + 1 ≤ top)
+    have hqm := leveledKeys_qs_getD P rlk (by omega : mid ≤ top)
+    have hksm := leveledKeys_ksLens_getD P rlk (by omega : mid ≤ top)
+    have hrlkm := leveledKeys_rlks_getD P rlk (by omega : mid ≤ top)
+    have hqn := leveledKeys_qs_getD P rlk (by omega : next ≤ top)
     have hlen : (ckksWilkesConsts P (s + 2) ℓ).length = s + 2 := ckksWilkesConsts_length P _ ℓ
     have hgt : ¬ s + 2 ≤ 1 := by omega
     rw [ckksWilkesLoopResidues, hlen]
     dsimp only [ckksWilkesConsts]
     rw [List.foldl_cons]
-    dsimp only
+    dsimp only [ckksWilkesStepResidues]
     have hstepA : ckksWilkesStepAResidues (2 ^ m) next (leveledKeysResidues P rlk top)
         (round (P.Δ (mid + 1) * (-(1 / 2 : ℝ)))) (ctResidues ct_a) (ctResidues ct_b) =
       ctResidues (ckksWilkesStepA P rlk next ct_a ct_b) :=
@@ -726,7 +724,8 @@ theorem ckksSqrtResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
         (keys_q1 (top := top) P rlk hq).1
     · have htop' := htop s.succ_ne_zero hq
       have : NeZero (P.q (ℓ + 2 * (s + 1))) := ⟨(P.q_pos _).ne'⟩
-      obtain ⟨hqt, hdt, _, _⟩ := keyLookup_eq P rlk htop'
+      have hqt := leveledKeys_qs_getD P rlk htop'
+      have hdt := leveledKeys_deltas_getD P rlk htop'
       have hlen : (ckksWilkesConsts P (s + 1) ℓ).length = s + 1 := ckksWilkesConsts_length P _ ℓ
       change ckksWilkesLoopResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
           (ckksWilkesConsts P (s + 1) ℓ) (ctResidues ct_x) _ = _
@@ -748,20 +747,22 @@ theorem ckksInvSqrtResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
   · rw [ctResidues_q1 P hq]
     have hk := keys_q1 (top := top) P rlk hq
     cases r with
-    | zero => exact scalar_q1 _ _ _ hk.1 hk.2
+    | zero => exact (ckksScalar_len_q1 _ _ _).2 hk.1 hk.2
     | succ s =>
       dsimp only [ckksInvSqrtResidues, ckksWilkesConsts]
       exact ckksWilkesLoopResidues_q1 _ ℓ _ _ _ _ (List.cons_ne_nil _ _) hk.1
   · have htop' := htop hq
     cases r with
     | zero =>
-      obtain ⟨hq0, hd0, _, _⟩ := keyLookup_eq P rlk (by omega : ℓ ≤ top)
+      have hq0 := leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top)
+      have hd0 := leveledKeys_deltas_getD P rlk (by omega : ℓ ≤ top)
       dsimp only [ckksInvSqrtResidues, ckksWilkesConsts]
       rw [hq0, hd0, ckksInvSqrt]
       exact scalar_one_eq P (ℓ := ℓ)
     | succ s =>
       have : NeZero (P.q (ℓ + 2 * (s + 1))) := ⟨(P.q_pos _).ne'⟩
-      obtain ⟨hqt, hdt, _, _⟩ := keyLookup_eq P rlk htop'
+      have hqt := leveledKeys_qs_getD P rlk htop'
+      have hdt := leveledKeys_deltas_getD P rlk htop'
       have hlen : (ckksWilkesConsts P (s + 1) ℓ).length = s + 1 := ckksWilkesConsts_length P _ ℓ
       change ckksWilkesLoopResidues (2 ^ m) ℓ (leveledKeysResidues P rlk top)
           (ckksWilkesConsts P (s + 1) ℓ) _ _ = _
@@ -934,7 +935,7 @@ theorem ckksInvSqrtDecryptResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
     cases r with
     | zero =>
       dsimp only [ckksInvSqrtResidues, ckksWilkesConsts]
-      rw [scalar_q1 _ _ _ hk.1 hk.2, decryptInt_of_zero_ct]
+      rw [(ckksScalar_len_q1 _ _ _).2 hk.1 hk.2, decryptInt_of_zero_ct]
     | succ s =>
       dsimp only [ckksInvSqrtResidues, ckksWilkesConsts]
       rw [ckksWilkesLoopResidues_q1 _ ℓ _ _ _ _ (List.cons_ne_nil _ _) hk.1, decryptInt_of_zero_ct]
@@ -1052,7 +1053,7 @@ theorem decode_ckksExpDecryptResidues_error_le {m r ℓ top : ℕ} (P : LeveledP
     (s_key : Negacyclic ℤ (2 ^ m))
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
     (hs : r = 0 → ∀ i, |s_key.coeffs i| ≤ P.secretBound)
-    (hrlk : r ≠ 0 → P.ValidRelinKeys s_key rlk) (htop : ℓ + r + 1 ≤ top)
+    (hrlk : r ≠ 0 → P.ValidRelinKeys s_key rlk) (htop : P.q ℓ ≠ 1 → ℓ + r + 1 ≤ top)
     (a : Negacyclic (ZMod (P.q (ℓ + r + 1))) (2 ^ m)) (msg e : Negacyclic ℤ (2 ^ m))
     (x : Fin (2 ^ m / 2) → ℝ) {B E : ℝ} (hx : ∀ j, |x j| ≤ B)
     (hE : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) (msg + e) j -
@@ -1065,7 +1066,7 @@ theorem decode_ckksExpDecryptResidues_error_le {m r ℓ top : ℕ} (P : LeveledP
           (polyResidues a.coeffs) (List.ofFn msg.coeffs) (List.ofFn e.coeffs)).getD i.val 0) j -
       (Real.exp (x j) : ℂ)‖ ≤
       ckksExpErr P r ℓ B E / P.Δ ℓ + x j ^ 2 / 2 ^ r * Real.exp (x j) := by
-  rw [decode_ckksExpDecryptResidues_eq_decrypt P rlk (fun _ _ => htop) s_key a msg e]
+  rw [decode_ckksExpDecryptResidues_eq_decrypt P rlk (fun _ => htop) s_key a msg e]
   exact decrypt_ckksExp_error_le P s_key rlk r ℓ hs hrlk (encrypt (castPoly s_key) a msg e)
     (msg + e) x (by rw [phase_encrypt, map_add]) hx hE hnowrap j hlow
 
@@ -1161,7 +1162,7 @@ private theorem decode_scalar_q0_eq_zero {m ℓ top : ℕ} (P : LeveledParams m)
         ((List.ofFn s_key.coeffs).map fun c => (c % (K.qs.getD ℓ 0 : ℤ)).toNat)
         (ckksScalarResidues (2 ^ m) (K.qs.getD ℓ 0) (K.deltas.getD ℓ 0))).getD i.val 0) =
     decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
-      (⟨0, (round (P.Δ ℓ) : ZMod (P.q ℓ)) • 1⟩ : Ciphertext (2 ^ m) (P.q ℓ)) := by
+      (ckksScalar P ℓ 1) := by
   have hq0 := keys_qs_getD_zero_of_not_le P rlk hlt
   have hlend : (leveledKeysResidues P rlk top).deltas.length ≤ ℓ := by
     simp only [leveledKeysResidues, List.length_ofFn]
@@ -1171,9 +1172,9 @@ private theorem decode_scalar_q0_eq_zero {m ℓ top : ℕ} (P : LeveledParams m)
   have hround : round (P.Δ ℓ) = 0 :=
     round_eq_zero_iff.mpr ⟨by linarith [P.Δ_pos ℓ], hΔ⟩
   refine decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s_key) _ _ ?_
-  simp only [hq0, hd0, scalar_q1 (2 ^ m) 0 0 (by omega) (fun _ => rfl), hround, Int.cast_zero,
-    zero_smul, Nat.cast_zero, Int.emod_zero, Ciphertext.phase, centerLiftPoly,
-    Negacyclic.coeffs_ofCoeffs, decryptInt_of_zero_ct]
+  simp only [hq0, hd0, (ckksScalar_len_q1 (2 ^ m) 0 0).2 (by omega) (fun _ => rfl), ckksScalar,
+    mul_one, hround, Int.cast_zero, zero_smul, Nat.cast_zero, Int.emod_zero, Ciphertext.phase,
+    centerLiftPoly, Negacyclic.coeffs_ofCoeffs, decryptInt_of_zero_ct]
   simp
 
 private theorem decode_eq_of_low_q_cases {m ℓ top : ℕ} (P : LeveledParams m) (r : ℕ) {A B : ℝ}
@@ -1241,7 +1242,7 @@ theorem decode_ckksInvDecryptResidues_error_le {m r ℓ top : ℕ} (P : LeveledP
 theorem decode_ckksDivDecryptResidues_error_le {m r ℓ top : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m))
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j))
-    (hrlk : P.ValidRelinKeys s_key rlk) (htop : ℓ + 1 + r ≤ top)
+    (hrlk : P.ValidRelinKeys s_key rlk) (htop : P.q ℓ ≠ 1 → ℓ + 1 + r ≤ top)
     (a_a : Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
     (a_b : Negacyclic (ZMod (P.q (ℓ + 1 + r))) (2 ^ m))
     (msg_a e_a msg_b e_b : Negacyclic ℤ (2 ^ m))
@@ -1260,7 +1261,7 @@ theorem decode_ckksDivDecryptResidues_error_le {m r ℓ top : ℕ} (P : LeveledP
           (List.ofFn msg_a.coeffs) (List.ofFn e_a.coeffs)
           (List.ofFn msg_b.coeffs) (List.ofFn e_b.coeffs)).getD i.val 0) j - a j / b j‖ ≤
       ckksDivErr P M_a M_y r ℓ E_a E_b / P.Δ ℓ + ‖a j‖ * (‖1 - b j‖ ^ (2 ^ r) / ‖b j‖) := by
-  rw [decode_ckksDivDecryptResidues_eq_decrypt P rlk (fun _ _ => htop) s_key a_a a_b
+  rw [decode_ckksDivDecryptResidues_eq_decrypt P rlk (fun _ => htop) s_key a_a a_b
     msg_a e_a msg_b e_b]
   exact decrypt_ckksDiv_error_le P hrlk (encrypt (castPoly s_key) a_a msg_a e_a)
     (encrypt (castPoly s_key) a_b msg_b e_b) (msg_a + e_a) (msg_b + e_b) a b hM_a hM_y

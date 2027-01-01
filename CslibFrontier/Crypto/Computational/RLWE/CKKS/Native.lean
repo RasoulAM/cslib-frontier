@@ -74,6 +74,7 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.CKKS.ckksEncryptResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.polyResidues_ofCoeffs_getD`,
   `Cslib.Crypto.RLWE.CKKS.decode_eq_of_centerLift`,
   `Cslib.Crypto.RLWE.CKKS.decode_ckksDecryptIntResidues_eq_decrypt`,
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_zero_q`,
@@ -209,6 +210,17 @@ theorem ckksDecryptIntResidues_eq {d q : ℕ} (hq : d ≠ 0 → q ≠ 0)
     exact congrArg List.ofFn <| funext fun i => by
       simp only [Function.comp_apply, valMinAbsResidue_val, coeffs_centerLiftPoly,
         Ciphertext.phase, Negacyclic.coeffs_sub, Pi.sub_apply]
+
+/-- For any modulus `q` and length-`d` residue list whose entries are all `< q`, converting via
+`Negacyclic.ofCoeffs` and `polyResidues` recovers the original list. -/
+theorem polyResidues_ofCoeffs_getD {d q : ℕ} (aL : List ℕ)
+    (ha : aL.length = d) (hbd : ∀ r ∈ aL, r < q) :
+    polyResidues (Negacyclic.ofCoeffs fun i : Fin d => (aL.getD i.val 0 : ZMod q)).coeffs = aL :=
+  List.ext_getElem (by simp [polyResidues, ha]) fun i _ hia => by
+    have hq : 0 < q := lt_of_le_of_lt (Nat.zero_le _) (hbd aL[i] (List.getElem_mem hia))
+    have : NeZero q := ⟨hq.ne'⟩
+    simp [polyResidues, List.getD_eq_getElem?_getD, hia, ZMod.val_natCast,
+      Nat.mod_eq_of_lt (hbd aL[i] (List.getElem_mem hia))]
 
 /-- Applying `CKKS.decode` to a coefficient list matching `centerLiftPoly (ct.phase s)`
 recovers `CKKS.decrypt hd Δ s ct`. -/

@@ -7,7 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.CKKS
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev
 public import CslibFrontier.Init
 
 import Mathlib.Tactic.Linarith
@@ -163,26 +163,6 @@ theorem norm_invApprox_le_of_le {K : Type*} [NormedField K] {r : ℕ} {z : K} {M
 
 /-! ### 2. Depth-`r` Leveled CKKS Reciprocal -/
 
-/-- Trivial noiseless-mask encryption of the constant `1` at level `ℓ`. -/
-private noncomputable def ckksOne {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) :
-    Ciphertext (2 ^ m) (P.q ℓ) :=
-  ⟨0, (round (P.Δ ℓ) : ZMod (P.q ℓ)) • (1 : Negacyclic (ZMod (P.q ℓ)) (2 ^ m))⟩
-
-private theorem ckksOne_phase_and_error_le {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
-    (s : Negacyclic ℤ (2 ^ m)) :
-    (ckksOne P ℓ).phase (castPoly (q := P.q ℓ) s) =
-      castPoly (q := P.q ℓ) (round (P.Δ ℓ) • (1 : Negacyclic ℤ (2 ^ m))) ∧
-    ∀ j : Fin (2 ^ m / 2),
-      ‖embedInt (pow_ne_zero m two_ne_zero) (round (P.Δ ℓ) • (1 : Negacyclic ℤ (2 ^ m))) j -
-        (P.Δ ℓ : ℂ) * 1‖ ≤ 1 / 2 := by
-  refine ⟨by simp [ckksOne, Ciphertext.phase, Int.cast_smul_eq_zsmul], fun j => ?_⟩
-  rw [map_zsmul, map_one, Pi.smul_apply, Pi.one_apply, zsmul_eq_mul, mul_one, mul_one,
-    show (round (P.Δ ℓ) : ℂ) - (P.Δ ℓ : ℂ) = (((round (P.Δ ℓ) : ℝ) - P.Δ ℓ : ℝ) : ℂ) by
-      push_cast
-      ring,
-    Complex.norm_real, Real.norm_eq_abs, abs_sub_comm]
-  exact abs_sub_round (P.Δ ℓ)
-
 /-- Synchronized `(acc, y)` product-form reciprocal loop performing `2 * s + 1` `mulRescale`
 calls, skipping the unused final squaring of `y` when `s = 0`. -/
 @[expose] noncomputable def ckksInvLoop {m : ℕ} (P : LeveledParams m)
@@ -190,12 +170,11 @@ calls, skipping the unused final squaring of `y` when `s = 0`. -/
     (s ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + s + 1)) →
     Ciphertext (2 ^ m) (P.q (ℓ + s + 1)) → Ciphertext (2 ^ m) (P.q ℓ)
   | 0, ℓ, acc, y =>
-      RLWE.materializeCiphertext (mulRescale P rlk ℓ acc
-        (⟨0, (round (P.Δ (ℓ + 1)) : ZMod (P.q (ℓ + 1))) • 1⟩ + y))
+      RLWE.materializeCiphertext (mulRescale P rlk ℓ acc (ckksScalar P (ℓ + 1) 1 + y))
   | s + 1, ℓ, acc, y =>
       let lvl := ℓ + s + 1
       let acc' := RLWE.materializeCiphertext (mulRescale P rlk lvl acc
-        (⟨0, (round (P.Δ (lvl + 1)) : ZMod (P.q (lvl + 1))) • 1⟩ + y))
+        (ckksScalar P (lvl + 1) 1 + y))
       let y' := RLWE.materializeCiphertext (mulRescale P rlk lvl y y)
       ckksInvLoop P rlk s ℓ acc' y'
 
@@ -217,10 +196,9 @@ trivial encryption of `1` at `r = 0` and uses `2 * r - 1` `mulRescale` calls for
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (r ℓ : ℕ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + r))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   match r with
-  | 0 => ⟨0, (round (P.Δ ℓ) : ZMod (P.q ℓ)) • 1⟩
+  | 0 => ckksScalar P ℓ 1
   | s + 1 =>
-      let acc₀ : Ciphertext (2 ^ m) (P.q (ℓ + s + 1)) :=
-        ⟨0, (round (P.Δ (ℓ + s + 1)) : ZMod (P.q (ℓ + s + 1))) • 1⟩
+      let acc₀ := ckksScalar P (ℓ + s + 1) 1
       ckksInvLoop P rlk s ℓ acc₀ (acc₀ - ct_x)
 
 /-- `ckksInv` depends on `rlk` only at active levels `[ℓ + 1, ℓ + r]`. -/
@@ -268,24 +246,26 @@ private theorem mulRescale_one_add_phase_and_error_le {m lvl : ℕ} (P : Leveled
     (hE_y : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v_y j -
       (P.Δ (lvl + 1) : ℂ) * t_y j‖ ≤ E_y) :
     ∃ v' : Negacyclic ℤ (2 ^ m),
-      (mulRescale P rlk lvl acc (ckksOne P (lvl + 1) + y)).phase
+      (mulRescale P rlk lvl acc (ckksScalar P (lvl + 1) 1 + y)).phase
         (castPoly (q := P.q lvl) s_key) = castPoly (q := P.q lvl) v' ∧
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v' j -
         (P.Δ lvl : ℂ) * (t_acc j * (1 + t_y j))‖ ≤
         mulRescaleErr P lvl M_acc (1 + M_y) E_acc (1 / 2 + E_y) := by
-  obtain ⟨h1_ph, h1_err⟩ := ckksOne_phase_and_error_le P (lvl + 1) s_key
-  have hf_ph : (ckksOne P (lvl + 1) + y).phase (castPoly (q := P.q (lvl + 1)) s_key) =
-      castPoly (q := P.q (lvl + 1)) (round (P.Δ (lvl + 1)) • 1 + v_y) := by
+  obtain ⟨v₁, h1_ph, h1_err⟩ := ckksScalar_phase_and_error_le (ℓ := lvl + 1) P s_key 1
+  have h1_err' j : ‖embedInt (pow_ne_zero m two_ne_zero) v₁ j - (P.Δ (lvl + 1) : ℂ) * 1‖ ≤
+      1 / 2 := by simpa only [Complex.ofReal_one] using h1_err j
+  have hf_ph : (ckksScalar P (lvl + 1) 1 + y).phase (castPoly (q := P.q (lvl + 1)) s_key) =
+      castPoly (q := P.q (lvl + 1)) (v₁ + v_y) := by
     rw [Ciphertext.phase_add, h1_ph, hph_y, map_add]
-  have hf_err j : ‖embedInt (pow_ne_zero m two_ne_zero) (round (P.Δ (lvl + 1)) • 1 + v_y) j -
+  have hf_err j : ‖embedInt (pow_ne_zero m two_ne_zero) (v₁ + v_y) j -
       (P.Δ (lvl + 1) : ℂ) * (1 + t_y j)‖ ≤ 1 / 2 + E_y := by
     rw [map_add, Pi.add_apply, mul_add, add_sub_add_comm]
-    exact (norm_add_le _ _).trans (add_le_add (h1_err j) (hE_y j))
+    exact (norm_add_le _ _).trans (add_le_add (h1_err' j) (hE_y j))
   have hMf j : ‖1 + t_y j‖ ≤ 1 + M_y :=
     (norm_add_le 1 (t_y j)).trans (by rw [norm_one]
                                       exact add_le_add_right (hM_y j) 1)
   exact mulRescale_phase_and_error_le_of_validRelinKeys P hrlk
-    acc (ckksOne P (lvl + 1) + y) v_acc _ t_acc (fun j => 1 + t_y j)
+    acc (ckksScalar P (lvl + 1) 1 + y) v_acc _ t_acc (fun j => 1 + t_y j)
     hM_acc hMf hph_acc hf_ph hE_acc hf_err
 
 private theorem ckksInvLoop_phase_and_error_le {m : ℕ} (P : LeveledParams m)
@@ -315,7 +295,7 @@ private theorem ckksInvLoop_phase_and_error_le {m : ℕ} (P : LeveledParams m)
     obtain ⟨v', hv'_ph, hv'_err⟩ := mulRescale_one_add_phase_and_error_le P hrlk acc y v_acc v_y
       t_acc t_y hM_acc hM_y hph_acc hph_y hE_acc hE_y
     refine ⟨v', ?_, fun j => ?_⟩
-    · simpa only [ckksInvLoop, ckksOne, RLWE.materializeCiphertext_eq] using hv'_ph
+    · simpa only [ckksInvLoop, RLWE.materializeCiphertext_eq] using hv'_ph
     · simpa only [ckksInvLoopErr, invApprox_succ, invApprox_zero, one_mul, pow_zero, pow_one,
         sub_sub_cancel] using hv'_err j
   | s + 1, ℓ, acc, y, v_acc, v_y, t_acc, t_y, M_acc, M_y, E_acc, E_y,
@@ -334,7 +314,8 @@ private theorem ckksInvLoop_phase_and_error_le {m : ℕ} (P : LeveledParams m)
       rw [norm_mul]
       exact mul_le_mul (hM_y j) (hM_y j) (norm_nonneg _) ((norm_nonneg _).trans (hM_y j))
     obtain ⟨v', hv'_ph, hv'_err⟩ := ckksInvLoop_phase_and_error_le P hrlk s ℓ
-      (RLWE.materializeCiphertext (mulRescale P rlk (ℓ + s + 1) acc (ckksOne P (ℓ + s + 2) + y)))
+      (RLWE.materializeCiphertext (mulRescale P rlk (ℓ + s + 1) acc
+        (ckksScalar P (ℓ + s + 2) 1 + y)))
       (RLWE.materializeCiphertext (mulRescale P rlk (ℓ + s + 1) y y))
       v_acc' v_y' (fun j => t_acc j * (1 + t_y j)) (fun j => t_y j * t_y j)
       hM_acc' hM_y'
@@ -364,26 +345,27 @@ theorem ckksInv_phase_and_error_le {m r ℓ : ℕ} (P : LeveledParams m)
         ckksInvErr P M_y r ℓ E_in := by
   cases r with
   | zero =>
-    obtain ⟨h1_ph, h1_err⟩ := ckksOne_phase_and_error_le P ℓ s
-    exact ⟨round (P.Δ ℓ) • 1, h1_ph, fun j => by
-      simpa only [ckksInv, ckksInvErr, invApprox_zero] using h1_err j⟩
+    obtain ⟨v₁, h1_ph, h1_err⟩ := ckksScalar_phase_and_error_le (ℓ := ℓ) P s 1
+    exact ⟨v₁, h1_ph, fun j => by
+      simpa only [ckksInv, ckksInvErr, invApprox_zero, Complex.ofReal_one] using h1_err j⟩
   | succ k =>
     have hr : k + 1 ≠ 0 := Nat.succ_ne_zero k
-    obtain ⟨h1_ph, h1_err⟩ := ckksOne_phase_and_error_le P (ℓ + k + 1) s
-    have hy_ph : (ckksOne P (ℓ + k + 1) - ct_x).phase (castPoly (q := P.q (ℓ + k + 1)) s) =
-        castPoly (q := P.q (ℓ + k + 1)) (round (P.Δ (ℓ + k + 1)) • 1 - v_x) := by
+    obtain ⟨v₁, h1_ph, h1_err⟩ := ckksScalar_phase_and_error_le (ℓ := ℓ + k + 1) P s 1
+    have h1_err' j : ‖embedInt (pow_ne_zero m two_ne_zero) v₁ j - (P.Δ (ℓ + k + 1) : ℂ) * 1‖ ≤
+        1 / 2 := by simpa only [Complex.ofReal_one] using h1_err j
+    have hy_ph : (ckksScalar P (ℓ + k + 1) 1 - ct_x).phase (castPoly (q := P.q (ℓ + k + 1)) s) =
+        castPoly (q := P.q (ℓ + k + 1)) (v₁ - v_x) := by
       have hct : ct_x.phase (castPoly (q := P.q (ℓ + k + 1)) s) =
           castPoly (q := P.q (ℓ + k + 1)) v_x := hph hr
       rw [Ciphertext.phase_sub, h1_ph, hct, map_sub]
-    have hy_err j : ‖embedInt (pow_ne_zero m two_ne_zero) (round (P.Δ (ℓ + k + 1)) • 1 - v_x) j -
+    have hy_err j : ‖embedInt (pow_ne_zero m two_ne_zero) (v₁ - v_x) j -
         (P.Δ (ℓ + k + 1) : ℂ) * (1 - z j)‖ ≤ 1 / 2 + E_in := by
       rw [map_sub, Pi.sub_apply, mul_sub, sub_sub_sub_comm]
-      exact (norm_sub_le _ _).trans (add_le_add (h1_err j) (hE_in hr j))
+      exact (norm_sub_le _ _).trans (add_le_add (h1_err' j) (hE_in hr j))
     obtain ⟨v', hv'_ph, hv'_err⟩ := ckksInvLoop_phase_and_error_le P (hrlk hr) k ℓ
-      (ckksOne P (ℓ + k + 1)) (ckksOne P (ℓ + k + 1) - ct_x)
-      (round (P.Δ (ℓ + k + 1)) • 1) (round (P.Δ (ℓ + k + 1)) • 1 - v_x)
-      (fun _ => 1) (fun j => 1 - z j)
-      (fun _ => by rw [norm_one]) (hM_y hr) h1_ph hy_ph h1_err hy_err
+      (ckksScalar P (ℓ + k + 1) 1) (ckksScalar P (ℓ + k + 1) 1 - ct_x)
+      v₁ (v₁ - v_x) (fun _ => 1) (fun j => 1 - z j)
+      (fun _ => by rw [norm_one]) (hM_y hr) h1_ph hy_ph h1_err' hy_err
     refine ⟨v', hv'_ph, fun j => ?_⟩
     simpa only [one_mul, sub_sub_cancel, ckksInvErr] using hv'_err j
 

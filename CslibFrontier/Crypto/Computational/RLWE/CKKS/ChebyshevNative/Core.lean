@@ -86,8 +86,11 @@ inherits the analytic input and no-wrap-around hypotheses from
 * `Cslib.Crypto.RLWE.CKKS.decode_ckksChebBSGSDecryptResidues_eq_decrypt`,
   `Cslib.Crypto.RLWE.CKKS.decode_ckksChebBSGSDecryptResidues_error_le`: end-to-end decoding
   equivalence and error bound against `CKKS.decrypt` and `CKKS.decrypt_ckksChebBSGS_error_le`.
-* `Cslib.Crypto.RLWE.CKKS.leveledKeys_qs_getD`, `Cslib.Crypto.RLWE.CKKS.keys_q1`,
-  `Cslib.Crypto.RLWE.CKKS.ctResidues_q1`, `Cslib.Crypto.RLWE.CKKS.mulRescale_len_q1`,
+* `Cslib.Crypto.RLWE.CKKS.leveledKeys_qs_getD`, `Cslib.Crypto.RLWE.CKKS.leveledKeys_deltas_getD`,
+  `Cslib.Crypto.RLWE.CKKS.leveledKeys_ksLens_getD`,
+  `Cslib.Crypto.RLWE.CKKS.leveledKeys_rlks_getD`, `Cslib.Crypto.RLWE.CKKS.keys_q1`,
+  `Cslib.Crypto.RLWE.CKKS.ctResidues_q1`, `Cslib.Crypto.RLWE.CKKS.ckksScalar_len_q1`,
+  `Cslib.Crypto.RLWE.CKKS.linComb_len_q1`, `Cslib.Crypto.RLWE.CKKS.mulRescale_len_q1`,
   `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_len_q1`: shared key-lookup and `q ≤ 1` collapse
   lemmas reused by downstream native CKKS evaluators.
 
@@ -299,17 +302,22 @@ theorem leveledKeys_qs_getD {m top k : ℕ} (P : LeveledParams m)
     (leveledKeysResidues P rlk top).qs.getD k 0 = P.q k :=
   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) 0
 
-private theorem leveledKeys_deltas_getD {m top k : ℕ} (P : LeveledParams m)
+/-- Looking up level `k ≤ top` in `(leveledKeysResidues P rlk top).deltas` recovers
+`round (P.Δ k)`. -/
+theorem leveledKeys_deltas_getD {m top k : ℕ} (P : LeveledParams m)
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hk : k ≤ top) :
     (leveledKeysResidues P rlk top).deltas.getD k 0 = round (P.Δ k) :=
   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) 0
 
-private theorem leveledKeys_ksLens_getD {m top k : ℕ} (P : LeveledParams m)
+/-- Looking up level `k ≤ top` in `(leveledKeysResidues P rlk top).ksLens` recovers `P.ksLen k`. -/
+theorem leveledKeys_ksLens_getD {m top k : ℕ} (P : LeveledParams m)
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hk : k ≤ top) :
     (leveledKeysResidues P rlk top).ksLens.getD k 0 = P.ksLen k :=
   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) 0
 
-private theorem leveledKeys_rlks_getD {m top k : ℕ} (P : LeveledParams m)
+/-- Looking up level `k ≤ top` in `(leveledKeysResidues P rlk top).rlks` recovers
+`kskResidues (rlk k)`. -/
+theorem leveledKeys_rlks_getD {m top k : ℕ} (P : LeveledParams m)
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hk : k ≤ top) :
     (leveledKeysResidues P rlk top).rlks.getD k [] = kskResidues (rlk k) :=
   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) []
@@ -353,19 +361,22 @@ theorem ctResidues_q1 {m ℓ : ℕ} (P : LeveledParams m) (hq : P.q ℓ = 1)
     simp [polyResidues, show ∀ i, p.coeffs i = 0 from fun i => Subsingleton.elim _ 0]
   exact Prod.ext (hz ct.mask) (hz ct.body)
 
-private theorem ckksScalar_len_q1 (d q : ℕ) (dl : ℤ) :
-    ctLen d (ckksScalarResidues d q dl) ∧
-      (q ≤ 1 → (q = 0 → dl = 0) → ckksScalarResidues d q dl = ctZ d) := by
-  refine ⟨by cases d <;> simp [ckksScalarResidues, ctLen], fun hq hd => ?_⟩
+/-- `ckksScalarResidues` produces component length `d` and collapses to zero when `q ≤ 1` (with
+`dl = 0` at `q = 0`). -/
+theorem ckksScalar_len_q1 (d q : ℕ) (dl : ℤ) :
+    ((ckksScalarResidues d q dl).1.length = d ∧ (ckksScalarResidues d q dl).2.length = d) ∧
+      (q ≤ 1 → (q = 0 → dl = 0) → ckksScalarResidues d q dl =
+        (List.replicate d 0, List.replicate d 0)) := by
+  refine ⟨by cases d <;> simp [ckksScalarResidues], fun hq hd => ?_⟩
   cases d with
-  | zero => simp [ckksScalarResidues, ctZ]
+  | zero => simp [ckksScalarResidues]
   | succ d' =>
     cases q with
-    | zero => simp [ckksScalarResidues, hd rfl, ctZ, List.replicate_succ]
+    | zero => simp [ckksScalarResidues, hd rfl, List.replicate_succ]
     | succ k =>
       have hk : k = 0 := by omega
       subst hk
-      simp [ckksScalarResidues, ctZ, List.replicate_succ]
+      simp [ckksScalarResidues, List.replicate_succ]
 
 private theorem linComb_foldl_len (d q : ℕ) :
     ∀ (ps : List (ℤ × (List ℕ × List ℕ))) a,
@@ -378,7 +389,9 @@ private theorem linComb_foldl_len (d q : ℕ) :
        by simp [ctAddResidues, addResidues, ctScalarMulResidues, ha.2,
             Nat.min_eq_left (hp p List.mem_cons_self).2]⟩
 
-private theorem linComb_len_q1 (d q q' : ℕ) (cs : List ℤ) (cts : List (List ℕ × List ℕ))
+/-- `ckksLinCombRescaleResidues` preserves component length `d` and collapses to zero when
+`q' ≤ 1`. -/
+theorem linComb_len_q1 (d q q' : ℕ) (cs : List ℤ) (cts : List (List ℕ × List ℕ))
     (hcts : ∀ c ∈ cts, d ≤ c.1.length ∧ d ≤ c.2.length) :
     ((ckksLinCombRescaleResidues d q q' cs cts).1.length = d ∧
       (ckksLinCombRescaleResidues d q q' cs cts).2.length = d) ∧
@@ -969,7 +982,7 @@ theorem ckksChebBabyTableResidues_eq {m r ℓ maxBaby top : ℕ} (P : LeveledPar
     · have hk := keys_q1 (top := top) P rlk hq
       simp only [List.range_zero, List.foldl_nil, add_zero, (ckksScalar_len_q1 _ _ _).2 hk.1 hk.2,
         ctResidues_q1 P hq ct_x]
-      exact List.ext_getElem (by simp) fun | 0, _, _ | 1, _, _ => by simp [ctResidues_q1 P hq, ctZ]
+      exact List.ext_getElem (by simp) fun | 0, _, _ | 1, _, _ => by simp [ctResidues_q1 P hq]
     · have htop' := htop hq
       simp only [List.range_zero, List.foldl_nil, add_zero, ckksScalarResidues_eq,
         leveledKeys_qs_getD P rlk (by omega : ℓ ≤ top),

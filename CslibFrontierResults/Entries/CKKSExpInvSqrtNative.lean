@@ -65,7 +65,7 @@ register_result "ckks-exp-inv-sqrt-native-equiv" where
     ckksDivDecryptResidues_eq), r ≠ 0 → P.q ℓ ≠ 1 → ℓ + 2 * r ≤ top (ckksSqrtResidues_eq), \
     P.q ℓ ≠ 1 → ℓ + 2 * r ≤ top (ckksInvSqrtResidues_eq, ckksInvSqrtDecryptResidues_eq), \
     (r = 0 ∨ P.q ℓ ≠ 1) → ℓ + 2 * r ≤ top (ckksSqrtDecryptResidues_eq), m ≠ 0 → ... on all five \
-    decode_*_eq_decrypt bridges, unconditional ℓ + r + 1 ≤ top / ℓ + 1 + r ≤ top on \
+    decode_*_eq_decrypt bridges, P.q ℓ ≠ 1 → ℓ + r + 1 ≤ top / P.q ℓ ≠ 1 → ℓ + 1 + r ≤ top on \
     decode_ckks{Exp,Div}DecryptResidues_error_le, and 2 < P.q ℓ → ℓ + ... ≤ top on \
     decode_ckks{Inv,Sqrt,InvSqrt}DecryptResidues_error_le (where j : Fin (2 ^ m / 2) forces \
     m ≥ 1, and at r = 0, P.q ℓ ≤ 2, no-wrap-around forces trivial 0 outputs). \
