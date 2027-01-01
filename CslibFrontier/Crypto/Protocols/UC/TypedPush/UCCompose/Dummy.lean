@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.UCCompose.Defs
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Crypto.Protocols.UC.TypedPush.UCCompose.Budgets
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Support
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Tactic.SuppCases
 
@@ -432,10 +433,6 @@ private theorem eval_coin_bind_eq_half {α β : Type} (g : Fin 2 → α) (p : Pr
     Fintype.card_fin, tsum_fintype]
   simp [PMF.pure_apply, one_div]
 
-private theorem exists_pure_of_isQueryBounded_zero {α : Type} {p : ProbComp α}
-    (hp : p.IsQueryBounded 0) : ∃ r, p = pure r := by
-  cases hp with | pure r _ => exact ⟨r, rfl⟩
-
 /-- Sharp fuel-insufficiency separation witness: for a `0`-bounded simulator `sTrue`, at
 `fuel = 4 < 5 = pushExecFuel 1 0`, `(πTrue, pushDummyAdversary)` times out (5 steps needed) while
 `(φUnit, sTrue)` already decides `true` (3 steps), yielding advantage `1`; at
@@ -629,7 +626,7 @@ private example :
       ((pushExec φDet sCoin Z 0 [] 5).eval true).toReal| = 0
     rw [hCoin, hSim, sub_self, abs_zero]
   · have hS0 : (S 0).IsBounded 0 := by simpa only [Polynomial.eval_zero] using (hS 0).1
-    obtain ⟨r, hr⟩ := exists_pure_of_isQueryBounded_zero (by
+    obtain ⟨r, hr⟩ := OracleComp.exists_eq_pure_of_isQueryBounded_zero (by
       simpa using isQueryBounded_run (execSystem (φDet 0) (S 0) (Z 0)) [] 5
         (EnvComponent.isBounded_ofPure _ _ _)
         (fun | .adv => hS0 | .proto => PushComponent.isBounded_ofPure _ _ _))

@@ -19,6 +19,8 @@ support of private `ProbComp` samples and leading external queries.
 
 ## Main results
 
+* `Cslib.OracleComp.exists_eq_pure_of_isQueryBounded_zero`: a `0`-query-bounded oracle computation
+  is pure.
 * `Cslib.ProbOracleComp.not_isQueryBounded_zero_of_query_bind`: a program that starts with an
   external query is not `0`-query bounded.
 * `Cslib.ProbOracleComp.isCostBounded_sample_bind_on_support`: a private sample costs no external
@@ -35,7 +37,16 @@ namespace Cslib.ProbOracleComp
 
 open Cslib
 
+universe u v
+
 variable {Query α β : Type} {spec : Query → Type}
+
+/-- A `0`-query-bounded oracle computation is pure. -/
+theorem _root_.Cslib.OracleComp.exists_eq_pure_of_isQueryBounded_zero {ι : Type u}
+    {spec : OracleSpec.{u, v} ι} {α : Type v} {program : OracleComp spec α}
+    (h : program.IsQueryBounded 0) : ∃ a, program = pure a := by
+  cases h with
+  | pure a _ => exact ⟨a, rfl⟩
 
 /-- A program that starts with an external query is not `0`-query bounded. -/
 theorem not_isQueryBounded_zero_of_query_bind {q : Query}

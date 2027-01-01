@@ -53,6 +53,8 @@ and its forgery experiments are instances of `worldGame`.
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.ROMSignature.ForgerSpec`: the disjoint sum of signing and hash calls.
+* `Cslib.Crypto.Protocols.ROMSignature.forgerSpecFintype`: pointwise `Fintype` witness on the
+  reply types of `ForgerSpec`.
 * `Cslib.Crypto.Protocols.ROMSignature.Scheme`: key generation, signing and verification.
 * `Cslib.Crypto.Protocols.ROMSignature.Forger`: a forger with explicit coins.
 * `Cslib.Crypto.Protocols.ROMSignature.signingCost`,
@@ -119,6 +121,14 @@ open Probability OracleComp
 names a point and returns its digest. -/
 abbrev ForgerSpec (M Query Sig Digest : Type) : OracleSpec (M ⊕ Query) :=
   (fun _ : M => Sig) ⊕ₒ (fun _ : Query => Digest)
+
+/-- Pointwise `Fintype` witness on the reply types of `ForgerSpec` when both signatures and digests
+are finite. -/
+@[instance_reducible] def forgerSpecFintype {M Query Sig Digest : Type}
+    [Fintype Sig] [Fintype Digest] :
+    (r : M ⊕ Query) → Fintype (ForgerSpec M Query Sig Digest r)
+  | .inl _ => inferInstanceAs (Fintype Sig)
+  | .inr _ => inferInstanceAs (Fintype Digest)
 
 /-- A signature scheme in the random-oracle model, with public keys `PK`, secret keys `SK`,
 messages `M`, signatures `Sig`, and oracle `H : Query → Digest`. Signing first draws coins. -/

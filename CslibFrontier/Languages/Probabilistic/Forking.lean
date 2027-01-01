@@ -56,6 +56,8 @@ this form by drawing its coins in advance. The statements are exact; no efficien
   an event bounded by the acceptance probability and a fork bounded by the reduction's game.
 * `Cslib.OracleComp.mem_support_fork`: both runs of a successful fork ask the same queries up to
   the named one, and answer it differently.
+* `Cslib.OracleComp.runWithAnswers_congr_default`: independence of `runWithAnswers` from the
+  default fallback answer when enough answers are supplied.
 * `Cslib.OracleComp.take_runWithAnswers`: a program's first `n + 1` queries depend only on its
   first `n` answers.
 * `Cslib.OracleComp.runWithAnswers_run_interpret_invariant`: an invariant of a handler's state
@@ -148,6 +150,26 @@ theorem IsQueryBounded.length_runWithAnswers_le (default : H)
   induction h generalizing answers with
   | pure _ n => exact Nat.zero_le n
   | liftBind _ _ _ _ ih => exact Nat.succ_le_succ (ih _ _)
+
+/-- `runWithAnswers` is independent of the default fallback answer `d` whenever
+`program.IsQueryBounded n` and `n ≤ answers.length`. -/
+theorem runWithAnswers_congr_default (d₁ d₂ : H)
+    {program : OracleComp (fun _ : Query => H) α} {n : ℕ} (h : program.IsQueryBounded n) :
+    ∀ {answers : List H}, n ≤ answers.length →
+      runWithAnswers d₁ program answers = runWithAnswers d₂ program answers := by
+  induction h with
+  | pure _ _ =>
+    intro _ _
+    rfl
+  | liftBind _ _ _ _ ih =>
+    intro answers hlen
+    cases answers with
+    | nil =>
+      simp only [List.length_nil] at hlen
+      omega
+    | cons x xs =>
+      simp only [List.length_cons] at hlen
+      exact congrArg (fun p => (p.1, _ :: p.2)) (ih x (answers := xs) (by omega))
 
 /-- The result component of a `runWithAnswers` output pair `(result, queries)`. -/
 abbrev runWithAnswersOutput {α γ : Type} (out : α × γ) : α := out.1

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Support
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -67,13 +68,6 @@ open scoped NNReal
 
 variable {n : ℕ} {In Out NetQ NetR View AdvQ AdvR : Type}
   {NetQ₁ NetR₁ View₁ NetQ₂ NetR₂ View₂ : Type}
-
-/-! ### Zero-call programs -/
-
-private theorem exists_eq_pure_of_isQueryBounded_zero {ι : Type} {spec : OracleSpec ι} {α : Type}
-    {p : OracleComp spec α} (h : p.IsQueryBounded 0) : ∃ a, p = pure a := by
-  cases h with
-  | pure a _ => exact ⟨a, rfl⟩
 
 /-! ### Minimal dummy-simulation call budget -/
 
@@ -383,8 +377,8 @@ theorem eval_adaptiveExec_corruptProbe_of_isBounded_zero (mode : CorruptionMode)
       (AdaptiveNetQ n In NetQ₁) (AdaptiveNetR Out NetR₁ View₁))
     (i : Fin n) {κ : ℕ} (hS : (S.machine κ).IsBounded 0) (z : List Bool) :
     (adaptiveExec mode Q S (corruptProbeEnv i NetQ₁ NetR₁ View₁) κ z).eval = PMF.pure false := by
-  obtain ⟨sA, hA⟩ := exists_eq_pure_of_isQueryBounded_zero hS.1
-  obtain ⟨⟨r, sA'⟩, hq⟩ := exists_eq_pure_of_isQueryBounded_zero (hS.2 (.corrupt i) sA)
+  obtain ⟨sA, hA⟩ := OracleComp.exists_eq_pure_of_isQueryBounded_zero hS.1
+  obtain ⟨⟨r, sA'⟩, hq⟩ := OracleComp.exists_eq_pure_of_isQueryBounded_zero (hS.2 (.corrupt i) sA)
   let R := adaptiveRouter mode Q κ (S.initial κ)
   let L := liftAdaptiveAdversary (n := n) (In := In) (Out := Out) (S.machine κ)
   have hst : ∀ (a : (S.machine κ).State) (s : (adaptiveRouter mode Q κ (S.initial κ)).State),
