@@ -86,6 +86,10 @@ inherits the analytic input and no-wrap-around hypotheses from
 * `Cslib.Crypto.RLWE.CKKS.decode_ckksChebBSGSDecryptResidues_eq_decrypt`,
   `Cslib.Crypto.RLWE.CKKS.decode_ckksChebBSGSDecryptResidues_error_le`: end-to-end decoding
   equivalence and error bound against `CKKS.decrypt` and `CKKS.decrypt_ckksChebBSGS_error_le`.
+* `Cslib.Crypto.RLWE.CKKS.leveledKeys_qs_getD`, `Cslib.Crypto.RLWE.CKKS.keys_q1`,
+  `Cslib.Crypto.RLWE.CKKS.ctResidues_q1`, `Cslib.Crypto.RLWE.CKKS.mulRescale_len_q1`,
+  `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_len_q1`: shared key-lookup and `q ≤ 1` collapse
+  lemmas reused by downstream native CKKS evaluators.
 
 ## References
 
@@ -289,7 +293,8 @@ signed secret key `s_key` and reducing it modulo both input and output level mod
 
 /-! ### 2. Exact Semantic Equivalences and Analytic Bridges -/
 
-private theorem leveledKeys_qs_getD {m top k : ℕ} (P : LeveledParams m)
+/-- Looking up level `k ≤ top` in `(leveledKeysResidues P rlk top).qs` recovers `P.q k`. -/
+theorem leveledKeys_qs_getD {m top k : ℕ} (P : LeveledParams m)
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hk : k ≤ top) :
     (leveledKeysResidues P rlk top).qs.getD k 0 = P.q k :=
   List.getD_ofFn_of_lt _ (Nat.lt_succ_of_le hk) 0
@@ -323,7 +328,9 @@ private theorem leveledKeys_step_eq {m top ℓ : ℕ} (P : LeveledParams m)
 private abbrev ctLen (d : ℕ) (c : List ℕ × List ℕ) := c.1.length = d ∧ c.2.length = d
 private abbrev ctZ (d : ℕ) := (List.replicate d 0, List.replicate d 0)
 
-private theorem keys_q1 {m top ℓ : ℕ} (P : LeveledParams m)
+/-- When `P.q ℓ = 1`, `leveledKeysResidues` reports modulus `≤ 1` at level `ℓ`, and reports
+scale `0` whenever the looked-up modulus is `0` (out of range). -/
+theorem keys_q1 {m top ℓ : ℕ} (P : LeveledParams m)
     (rlk : (j : ℕ) → KeySwitchKey (2 ^ m) (P.q j) (P.ksLen j)) (hq : P.q ℓ = 1) :
     let K := leveledKeysResidues P rlk top
     K.qs.getD ℓ 0 ≤ 1 ∧ (K.qs.getD ℓ 0 = 0 → K.deltas.getD ℓ 0 = 0) := by
@@ -336,8 +343,10 @@ private theorem keys_q1 {m top ℓ : ℕ} (P : LeveledParams m)
       List.getElem?_eq_none (List.length_ofFn.symm ▸ hnone)]
     simp
 
-private theorem ctResidues_q1 {m ℓ : ℕ} (P : LeveledParams m) (hq : P.q ℓ = 1)
-    (ct : Ciphertext (2 ^ m) (P.q ℓ)) : ctResidues ct = ctZ (2 ^ m) := by
+/-- A ciphertext modulo `P.q ℓ = 1` encodes as the pair of length-`2 ^ m` zero residue lists. -/
+theorem ctResidues_q1 {m ℓ : ℕ} (P : LeveledParams m) (hq : P.q ℓ = 1)
+    (ct : Ciphertext (2 ^ m) (P.q ℓ)) :
+    ctResidues ct = (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0) := by
   have : Subsingleton (ZMod (P.q ℓ)) := hq ▸ inferInstance
   have hz (p : Negacyclic (ZMod (P.q ℓ)) (2 ^ m)) :
       polyResidues p.coeffs = List.replicate (2 ^ m) 0 := by
@@ -360,38 +369,45 @@ private theorem ckksScalar_len_q1 (d q : ℕ) (dl : ℤ) :
 
 private theorem linComb_foldl_len (d q : ℕ) :
     ∀ (ps : List (ℤ × (List ℕ × List ℕ))) a,
-      (∀ p ∈ ps, ctLen d p.2) → ctLen d a →
+      (∀ p ∈ ps, d ≤ p.2.1.length ∧ d ≤ p.2.2.length) → ctLen d a →
       ctLen d (ps.foldl (fun a p => ctAddResidues q a (ctScalarMulResidues q p.1 p.2)) a)
   | [], _, _, ha => ha
   | p :: ps, _, hp, ha => linComb_foldl_len d q ps _ (fun x hx => hp x (.tail _ hx))
-      ⟨by simp [ctAddResidues, addResidues, ctScalarMulResidues, ha.1, (hp p List.mem_cons_self).1],
-       by simp [ctAddResidues, addResidues, ctScalarMulResidues, ha.2, (hp p List.mem_cons_self).2]⟩
+      ⟨by simp [ctAddResidues, addResidues, ctScalarMulResidues, ha.1,
+            Nat.min_eq_left (hp p List.mem_cons_self).1],
+       by simp [ctAddResidues, addResidues, ctScalarMulResidues, ha.2,
+            Nat.min_eq_left (hp p List.mem_cons_self).2]⟩
 
 private theorem linComb_len_q1 (d q q' : ℕ) (cs : List ℤ) (cts : List (List ℕ × List ℕ))
-    (hcts : ∀ c ∈ cts, ctLen d c) :
-    ctLen d (ckksLinCombRescaleResidues d q q' cs cts) ∧
-      (q' ≤ 1 → ckksLinCombRescaleResidues d q q' cs cts = ctZ d) := by
+    (hcts : ∀ c ∈ cts, d ≤ c.1.length ∧ d ≤ c.2.length) :
+    ((ckksLinCombRescaleResidues d q q' cs cts).1.length = d ∧
+      (ckksLinCombRescaleResidues d q q' cs cts).2.length = d) ∧
+      (q' ≤ 1 → ckksLinCombRescaleResidues d q q' cs cts =
+        (List.replicate d 0, List.replicate d 0)) := by
   by_cases hq : q = 0
-  · simp [ckksLinCombRescaleResidues, hq, ctLen, ctZ]
+  · simp [ckksLinCombRescaleResidues, hq]
   · have hl := linComb_foldl_len d q (cs.zip cts) (ctZ d)
       (fun p hp => hcts p.2 (List.of_mem_zip hp).2) (by simp)
     exact ⟨by simpa [ckksLinCombRescaleResidues, hq, ctModSwitchResidues, ctLen] using hl,
       fun hq' => by
-        simp [ckksLinCombRescaleResidues, hq, ctModSwitchResidues, ctZ,
+        simp [ckksLinCombRescaleResidues, hq, ctModSwitchResidues,
           Cslib.ForMathlib.ZMod.modulusSwitchResidue_eq_zero_of_le_one (Or.inr hq'), hl.1, hl.2]⟩
 
-private theorem mulRescale_len_q1 (d q q' b ℓ : ℕ) (rlk : List (List ℕ × List ℕ))
+/-- `ckksMulRescaleResidues` preserves component length `d` and collapses to zero when `q' ≤ 1`. -/
+theorem mulRescale_len_q1 (d q q' b ℓ : ℕ) (rlk : List (List ℕ × List ℕ))
     (c₁ c₂ : List ℕ × List ℕ) :
-    ctLen d (ckksMulRescaleResidues d q q' b ℓ rlk c₁ c₂) ∧
-      (q' ≤ 1 → ckksMulRescaleResidues d q q' b ℓ rlk c₁ c₂ = ctZ d) := by
+    ((ckksMulRescaleResidues d q q' b ℓ rlk c₁ c₂).1.length = d ∧
+      (ckksMulRescaleResidues d q q' b ℓ rlk c₁ c₂).2.length = d) ∧
+      (q' ≤ 1 → ckksMulRescaleResidues d q q' b ℓ rlk c₁ c₂ =
+        (List.replicate d 0, List.replicate d 0)) := by
   cases q with
-  | zero => simp [ckksMulRescaleResidues_zero_q, ctLen, ctZ]
+  | zero => simp [ckksMulRescaleResidues_zero_q]
   | succ q'' =>
     have hl : ctLen d (mulRelinResidues d (q'' + 1) b ℓ rlk c₁ c₂) := by
       simp [ctLen, mulRelinResidues, relinResidues, keySwitchResidues, keySwitchWithResidues,
         ctSubResidues, subResidues, padResidues, negacyclicInnerResidues, ctTensorResidues]
     exact ⟨by simpa [ckksMulRescaleResidues, ctModSwitchResidues, ctLen] using hl, fun hq' => by
-      simp [ckksMulRescaleResidues, ctModSwitchResidues, ctZ,
+      simp [ckksMulRescaleResidues, ctModSwitchResidues,
         Cslib.ForMathlib.ZMod.modulusSwitchResidue_eq_zero_of_le_one (Or.inr hq'), hl.1, hl.2]⟩
 
 private theorem chebBSGSLeafCoeffs_len {m : ℕ} (P : LeveledParams m) (b : ℕ) :
@@ -417,12 +433,12 @@ private theorem chebBSGSLeafCoeffs_getD0_len {m : ℕ} (P : LeveledParams m) (b 
       exact chebBSGSLeafCoeffs_getD0_len P b s (ℓ + 1) _
 
 private theorem ckksChebBabyStep_mem (d ℓ maxBaby : ℕ) (K : CKKSLeveledKeysResidues)
-    (prev : List (List ℕ × List ℕ)) (hp : ∀ c ∈ prev, ctLen d c) :
+    (prev : List (List ℕ × List ℕ)) (hp : ∀ c ∈ prev, d ≤ c.1.length ∧ d ≤ c.2.length) :
     ∀ c ∈ ckksChebBabyStep d ℓ maxBaby K prev, ctLen d c ∧
       (K.qs.getD ℓ 0 ≤ 1 → (K.qs.getD ℓ 0 = 0 → K.deltas.getD ℓ 0 = 0) → c = ctZ d) := by
   intro c hc
-  have hdl c' (h' : ctLen d c') := linComb_len_q1 d (K.qs.getD (ℓ + 1) 0) (K.qs.getD ℓ 0)
-    [K.deltas.getD (ℓ + 1) 0] [c'] (by simpa using h')
+  have hdl c' (h' : d ≤ c'.1.length ∧ d ≤ c'.2.length) := linComb_len_q1 d (K.qs.getD (ℓ + 1) 0)
+    (K.qs.getD ℓ 0) [K.deltas.getD (ℓ + 1) 0] [c'] (by simpa using h')
   have hsc := ckksScalar_len_q1 d (K.qs.getD ℓ 0) (K.deltas.getD ℓ 0)
   have ht a e (ha : ctLen d a) (he : ctLen d e) (az : K.qs.getD ℓ 0 ≤ 1 → a = ctZ d)
       (ez : K.qs.getD ℓ 0 ≤ 1 → (K.qs.getD ℓ 0 = 0 → K.deltas.getD ℓ 0 = 0) → e = ctZ d) :
@@ -452,7 +468,7 @@ private theorem ckksChebBabyStep_mem (d ℓ maxBaby : ℕ) (K : CKKSLeveledKeysR
           rcases List.getD_mem_or prev 1 (ctZ d) with h | h
           · exact hp _ h
           · rw [h]
-            simp [ctLen])
+            simp)
         exact ht _ _ hm.1 hx1.1 hm.2 (fun hq _ => hx1.2 hq)
       · obtain rfl := List.mem_singleton.mp hs'
         have hm := mulRescale_len_q1 d (K.qs.getD (ℓ + 1) 0) (K.qs.getD ℓ 0) K.b
@@ -481,23 +497,28 @@ private theorem ckksChebBabyStep_len_q1 (d ℓ maxBaby : ℕ) (K : CKKSLeveledKe
         List.map_const', List.sum_replicate, smul_eq_mul, List.length_nil]
       omega
   exact ⟨hlen, fun hq hd => List.eq_replicate_iff.mpr ⟨hlen, fun c hc =>
-    (ckksChebBabyStep_mem d ℓ maxBaby K prev hp c hc).2 hq hd⟩⟩
+    (ckksChebBabyStep_mem d ℓ maxBaby K prev (fun x hx => ⟨(hp x hx).1.ge, (hp x hx).2.ge⟩)
+      c hc).2 hq hd⟩⟩
 
-private theorem ckksChebBabyTable_len (d b ℓ maxBaby : ℕ) (K : CKKSLeveledKeysResidues)
-    (ct : List ℕ × List ℕ) (hct : ctLen d ct) :
-    ∀ c ∈ ckksChebBabyTableResidues d b ℓ maxBaby K ct, ctLen d c := by
-  have hfold : ∀ n prev, (∀ c ∈ prev, ctLen d c) →
-      ∀ c ∈ (List.range n).foldl (fun p i =>
-        ckksChebBabyStep d (ℓ + min b maxBaby - 1 - i) maxBaby K p) prev, ctLen d c := by
-    intro n
-    induction n with
-    | zero => exact fun _ hp => hp
-    | succ n ih =>
-      intro prev hp c hc
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil] at hc
-      exact (ckksChebBabyStep_mem d _ maxBaby K _ (ih prev hp) c hc).1
-  exact hfold (min b maxBaby) _ fun c hc => (List.mem_cons.mp hc).elim
-    (· ▸ (ckksScalar_len_q1 d _ _).1) (fun h => List.mem_singleton.mp h ▸ hct)
+private theorem ckksChebBabyTable_take_len (d b ℓ maxBaby : ℕ) (K : CKKSLeveledKeysResidues)
+    (ct : List ℕ × List ℕ) (hct : 2 ≤ maxBaby → d ≤ ct.1.length ∧ d ≤ ct.2.length) :
+    ∀ c ∈ (ckksChebBabyTableResidues d b ℓ maxBaby K ct).take maxBaby,
+      d ≤ c.1.length ∧ d ≤ c.2.length := by
+  have hsc q dl := (ckksScalar_len_q1 d q dl).1.elim fun h1 h2 => And.intro h1.ge h2.ge
+  match maxBaby with
+  | 0 => simp
+  | 1 => exact b.casesOn (by simpa [ckksChebBabyTableResidues] using hsc _ _)
+           (fun _ => by simpa [ckksChebBabyTableResidues, ckksChebBabyStep] using hsc _ _)
+  | k + 2 => exact fun c hc => Nat.rec (motive := fun n => ∀ x ∈ (List.range n).foldl (fun p i =>
+              ckksChebBabyStep d (ℓ + min b (k + 2) - 1 - i) (k + 2) K p) [ckksScalarResidues d
+              (K.qs.getD (ℓ + min b (k + 2)) 0) (K.deltas.getD (ℓ + min b (k + 2)) 0), ct],
+              d ≤ x.1.length ∧ d ≤ x.2.length)
+              (fun x hx => (List.mem_cons.mp hx).elim (· ▸ hsc _ _)
+                (List.mem_singleton.mp · ▸ hct (by omega)))
+              (fun _ ih x hx => by
+                rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil] at hx
+                exact (ckksChebBabyStep_mem _ _ _ _ _ ih x hx).1.elim fun h1 h2 => ⟨h1.ge, h2.ge⟩)
+              (min b (k + 2)) c (List.mem_of_mem_take hc)
 
 /-- `pairAdjacent f l` has length `l.length / 2`. -/
 private theorem pairAdjacent_length {α β : Type*} (f : α → α → β) :
@@ -507,109 +528,116 @@ private theorem pairAdjacent_length {α β : Type*} (f : α → α → β) :
       simp only [pairAdjacent, List.length_cons, pairAdjacent_length f xs]
       omega
 
-private theorem foldl_combine_q1 (d : ℕ) (K : CKKSLeveledKeysResidues) (ℓ : ℕ)
-    (hq : K.qs.getD ℓ 0 ≤ 1) :
-    ∀ (gs cur : List (List ℕ × List ℕ)), gs.length ≠ 0 → cur.length = 2 ^ gs.length →
-      (∀ c ∈ cur, ctLen d c) →
-      gs.foldl (ckksChebCombineStep d K) (cur, ℓ + gs.length) = ([ctZ d], ℓ) := by
-  have hst (st : List (List ℕ × List ℕ) × ℕ) x (h2 : ∀ c ∈ st.1, ctLen d c) :
-      (ckksChebCombineStep d K st x).1.length = st.1.length / 2 ∧
-      (ckksChebCombineStep d K st x).2 = st.2 - 1 ∧
-      ∀ c ∈ (ckksChebCombineStep d K st x).1, ctLen d c :=
-    ⟨by simp [ckksChebCombineStep, pairAdjacent_length], rfl, fun c hc => by
-      dsimp only [ckksChebCombineStep] at hc
+private theorem foldl_combine_len_q1 (d : ℕ) (K : CKKSLeveledKeysResidues) :
+    ∀ (gs cur : List (List ℕ × List ℕ)) (ℓ : ℕ),
+      let out := gs.foldl (ckksChebCombineStep d K) (cur, ℓ + gs.length)
+      out.1.length = cur.length / 2 ^ gs.length ∧ out.2 = ℓ ∧
+        ((∀ c ∈ cur, ctLen d c) →
+          (∀ c ∈ out.1, ctLen d c) ∧ (gs ≠ [] → K.qs.getD ℓ 0 ≤ 1 → ∀ c ∈ out.1, c = ctZ d)) := by
+  intro gs cur
+  induction gs using List.reverseRecOn with
+  | nil => exact fun _ => ⟨by simp, by simp, fun hcl => ⟨hcl, fun h => absurd rfl h⟩⟩
+  | append_singleton gs' g ih =>
+    intro ℓ
+    simp only [List.foldl_append, List.foldl_cons, List.foldl_nil,
+      List.length_append, List.length_singleton]
+    have hih := ih (ℓ + 1)
+    rw [show (ℓ + 1) + gs'.length = ℓ + (gs'.length + 1) by omega] at hih
+    generalize gs'.foldl (ckksChebCombineStep d K) (cur, ℓ + (gs'.length + 1)) = st at hih ⊢
+    obtain ⟨hlen, hlvl, hmem⟩ := hih
+    refine ⟨by
+        rw [ckksChebCombineStep, pairAdjacent_length, hlen, Nat.div_div_eq_div_mul, ← pow_succ],
+      by simp [ckksChebCombineStep, hlvl], fun hcl => ?_⟩
+    have hstep (c : List ℕ × List ℕ) (hc : c ∈ (ckksChebCombineStep d K st g).1) :
+        ctLen d c ∧ (K.qs.getD ℓ 0 ≤ 1 → c = ctZ d) := by
       obtain ⟨qCt, _, rCt, hr', rfl⟩ :=
         (ComputableInOWithOutput.pairAdjacent_mem_args st.1).2 c hc
-      have hm := (mulRescale_len_q1 d (K.qs.getD st.2 0) (K.qs.getD (st.2 - 1) 0) K.b
-        (K.ksLens.getD st.2 0) (K.rlks.getD st.2 []) x qCt).1
-      have hd' := (linComb_len_q1 d (K.qs.getD st.2 0) (K.qs.getD (st.2 - 1) 0)
-        [K.deltas.getD st.2 0] [rCt] (by simpa using h2 rCt hr')).1
-      simp only [ctLen, ckksDropLevelResidues, ctAddResidues, addResidues,
-        List.length_map, List.length_zip, hm.1, hm.2, hd'.1, hd'.2, min_self, and_self]⟩
-  have hpre : ∀ (l : List (List ℕ × List ℕ)) st,
-      st.1.length = 2 * 2 ^ l.length → (∀ c ∈ st.1, ctLen d c) →
-      (l.foldl (ckksChebCombineStep d K) st).1.length = 2 ∧
-      (l.foldl (ckksChebCombineStep d K) st).2 = st.2 - l.length ∧
-      ∀ c ∈ (l.foldl (ckksChebCombineStep d K) st).1, ctLen d c := fun l =>
-    List.rec (fun st h1 h2 => ⟨by simpa using h1, by simp, h2⟩) (fun x xs ih st h1 h2 =>
-      let hs := hst st x h2
-      let hr := ih _ (by
-        rw [List.length_cons, pow_succ] at h1
-        omega) hs.2.2
-      ⟨hr.1, by
-        simp [hr.2.1, hs.2.1]
-        omega, hr.2.2⟩) l
-  intro gs cur hgs hcur hcl
-  rcases List.eq_nil_or_concat gs with rfl | ⟨gs', g, rfl⟩
-  · exact absurd rfl hgs
-  simp only [List.concat_eq_append, List.foldl_append, List.foldl_cons, List.foldl_nil,
-    List.length_append, List.length_singleton] at hcur ⊢
-  obtain ⟨hlen, hlvl, hcs⟩ := hpre gs' (cur, ℓ + (gs'.length + 1))
-    (pow_succ' 2 gs'.length ▸ hcur) hcl
-  generalize hres : gs'.foldl (ckksChebCombineStep d K) (cur, ℓ + (gs'.length + 1)) = st
-  rw [hres] at hlen hlvl hcs
-  rcases st with ⟨cs, lvl⟩
-  match cs with
-  | [] | [_] | _ :: _ :: _ :: _ => simp at hlen
-  | [qCt, rCt] =>
-    have hlv : lvl = ℓ + 1 := by
-      dsimp only at hlvl
-      omega
-    subst hlv
-    dsimp only [ckksChebCombineStep, ckksDropLevelResidues]
-    simp only [Nat.add_sub_cancel, pairAdjacent,
-      (mulRescale_len_q1 d (K.qs.getD (ℓ + 1) 0) (K.qs.getD ℓ 0) K.b
-        (K.ksLens.getD (ℓ + 1) 0) (K.rlks.getD (ℓ + 1) []) g qCt).2 hq,
-      (linComb_len_q1 d (K.qs.getD (ℓ + 1) 0) (K.qs.getD ℓ 0) [K.deltas.getD (ℓ + 1) 0] [rCt]
-        (by simpa using hcs rCt (by simp))).2 hq,
-      ctAddResidues, addResidues, ctZ, List.zip_replicate, List.map_replicate, add_zero,
-      Nat.zero_mod, min_self]
+      have hm := mulRescale_len_q1 d (K.qs.getD (ℓ + 1) 0) (K.qs.getD ℓ 0) K.b
+        (K.ksLens.getD (ℓ + 1) 0) (K.rlks.getD (ℓ + 1) []) g qCt
+      have hrc := (hmem hcl).1 rCt hr'
+      have hd' := linComb_len_q1 d (K.qs.getD (ℓ + 1) 0) (K.qs.getD ℓ 0)
+        [K.deltas.getD (ℓ + 1) 0] [rCt] (by simpa using And.intro hrc.1.ge hrc.2.ge)
+      rw [hlvl, Nat.add_sub_cancel]
+      exact ⟨by
+          simp only [ctLen, ckksDropLevelResidues, ctAddResidues, addResidues, List.length_map,
+            List.length_zip, hm.1.1, hm.1.2, hd'.1.1, hd'.1.2, min_self, and_self],
+        fun hq => by
+          rw [ckksDropLevelResidues, hm.2 hq, hd'.2 hq]
+          simp only [ctAddResidues, addResidues, ctZ, List.zip_replicate, List.map_replicate,
+            add_zero, Nat.zero_mod, min_self]⟩
+    exact ⟨fun c hc => (hstep c hc).1, fun _ hq c hc => (hstep c hc).2 hq⟩
 
-private theorem ckksChebBSGS_q1 {m b s ℓ top : ℕ} (P : LeveledParams m)
-    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (hq : P.q ℓ = 1)
-    (c : Fin (2 ^ (b + s)) → ℝ) (ct : List ℕ × List ℕ) (hct : ctLen (2 ^ m) ct) :
-    ckksChebBSGSResidues (2 ^ m) b s ℓ (leveledKeysResidues P rlk top)
-      (chebBSGSLeafCoeffs P b s ℓ c) ct = ctZ (2 ^ m) := by
-  let K := leveledKeysResidues P rlk top
-  let bt := ckksChebBabyTableResidues (2 ^ m) b (ℓ + s + 1) (2 ^ b) K ct
-  have hb : ∀ x ∈ bt.take (2 ^ b), ctLen (2 ^ m) x := fun x hx =>
-    ckksChebBabyTable_len (2 ^ m) b (ℓ + s + 1) (2 ^ b) K ct hct x (List.mem_of_mem_take hx)
-  rw [ckksChebBSGSResidues]
-  dsimp only
-  rw [chebBSGSLeafCoeffs_getD0_len, chebBSGSLeafCoeffs_len]
+private theorem foldl_combine_q1_singleton (d : ℕ) (K : CKKSLeveledKeysResidues)
+    (gs cur : List (List ℕ × List ℕ)) (ℓ : ℕ) (hgs : gs ≠ [])
+    (hlen : cur.length = 2 ^ gs.length) (hcl : ∀ c ∈ cur, ctLen d c)
+    (hq : K.qs.getD ℓ 0 ≤ 1) :
+    gs.foldl (ckksChebCombineStep d K) (cur, ℓ + gs.length) = ([ctZ d], ℓ) := by
+  have hf := foldl_combine_len_q1 d K gs cur ℓ
+  have hlen1 : (gs.foldl (ckksChebCombineStep d K) (cur, ℓ + gs.length)).1.length = 1 := by
+    rw [hf.1, hlen, Nat.div_self (Nat.two_pow_pos _)]
+  rcases hcs : (gs.foldl (ckksChebCombineStep d K) (cur, ℓ + gs.length)).1 with _ | ⟨x, xs⟩
+  · rw [hcs] at hlen1
+    simp at hlen1
+  · have hnil : xs = [] := List.eq_nil_of_length_eq_zero <| by
+      rw [hcs] at hlen1
+      simpa using hlen1
+    have hx0 := (hf.2.2 hcl).2 hgs hq x (hcs.symm ▸ List.mem_cons_self)
+    exact Prod.ext (by rw [hcs, hnil, hx0]) hf.2.1
+
+private theorem ckksChebGiantChain_len (d s ℓ maxSteps : ℕ) (K : CKKSLeveledKeysResidues)
+    (g : List ℕ × List ℕ) :
+    (ckksChebGiantChainResidues d s ℓ maxSteps K g).length = min s maxSteps := by
+  dsimp only [ckksChebGiantChainResidues]
+  split_ifs with h
+  · exact h.symm
+  · suffices ∀ (f : _ → _ → _) n, ((List.range n).foldl (fun a i => f a i :: a) [g]).length = 1 + n
+      from (this _ _).trans (by omega)
+    exact fun _ => Nat.rec rfl fun _ ih => by simp [List.range_succ, ih, Nat.add_assoc]
+
+/-- `ckksChebBSGSResidues` preserves component length `d` and collapses to the zero ciphertext
+pair when `K.qs.getD ℓ 0 ≤ 1`, assuming `d ≤ ct.1.length ∧ d ≤ ct.2.length` whenever `ct` is
+read (`2 ^ s ≤ leafCoeffs.length` and `2 ≤ (leafCoeffs.getD 0 []).length`). -/
+theorem ckksChebBSGSResidues_len_q1 (d b s ℓ : ℕ) (K : CKKSLeveledKeysResidues)
+    (leafCoeffs : List (List ℤ)) (ct : List ℕ × List ℕ)
+    (hct : 2 ^ s ≤ leafCoeffs.length → 2 ≤ (leafCoeffs.getD 0 []).length →
+      d ≤ ct.1.length ∧ d ≤ ct.2.length) :
+    ((ckksChebBSGSResidues d b s ℓ K leafCoeffs ct).1.length = d ∧
+      (ckksChebBSGSResidues d b s ℓ K leafCoeffs ct).2.length = d) ∧
+      (K.qs.getD ℓ 0 ≤ 1 → ckksChebBSGSResidues d b s ℓ K leafCoeffs ct =
+        (List.replicate d 0, List.replicate d 0)) := by
+  dsimp only [ckksChebBSGSResidues]
   cases s with
-  | zero =>
-    simp only [ckksChebGiantChainResidues, Nat.zero_min, ↓reduceIte, List.reverse_nil,
-      List.foldl_nil, chebBSGSLeafCoeffs, List.map_singleton, List.getD_cons_zero]
-    exact (linComb_len_q1 _ _ _ _ _ hb).2 (keys_q1 (top := top) P rlk hq).1
+  | zero => cases leafCoeffs with
+    | nil => simp [ckksChebGiantChainResidues]
+    | cons l0 _ => simpa [ckksChebGiantChainResidues] using linComb_len_q1 d _ _ l0 _
+                     (ckksChebBabyTable_take_len d b (ℓ + 1) l0.length K ct (hct (by simp)))
   | succ s' =>
-    have hfl : ∀ n a, ((List.range n).foldl (fun acc i => ckksChebDouble (2 ^ m)
-        (K.qs.getD (ℓ + (s' + 1) - 1 - i + 1) 0) (K.qs.getD (ℓ + (s' + 1) - 1 - i) 0) K.b
-        (K.ksLens.getD (ℓ + (s' + 1) - 1 - i + 1) 0) (K.deltas.getD (ℓ + (s' + 1) - 1 - i) 0)
-        (K.rlks.getD (ℓ + (s' + 1) - 1 - i + 1) []) (acc.getD 0 (ctZ (2 ^ m))) :: acc) a).length =
-        a.length + n :=
-      Nat.rec (fun _ => by simp) fun n ih a => by
-        rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
-          List.length_cons, ih]
-        omega
-    let gs := (ckksChebGiantChainResidues (2 ^ m) (s' + 1) ℓ (2 ^ (s' + 1)) K
-      (ckksDropLevelResidues (2 ^ m) (K.qs.getD (ℓ + (s' + 1) + 1) 0)
-        (K.qs.getD (ℓ + (s' + 1)) 0) (K.deltas.getD (ℓ + (s' + 1) + 1) 0)
-        (bt.getD (2 ^ b) (ctZ (2 ^ m))))).reverse
-    have hrev : gs.length = s' + 1 := by
-      simp only [gs, List.length_reverse, ckksChebGiantChainResidues,
-        Nat.min_eq_left Nat.lt_two_pow_self.le, Nat.succ_ne_zero, ↓reduceIte,
-        Nat.add_sub_cancel, hfl, List.length_singleton, Nat.add_comm 1 s']
-    have hf := foldl_combine_q1 (2 ^ m) K ℓ (keys_q1 (top := top) P rlk hq).1 gs
-      ((chebBSGSLeafCoeffs P b (s' + 1) ℓ c).map fun leaf =>
-        ckksLinCombRescaleResidues (2 ^ m) (K.qs.getD (ℓ + (s' + 1) + 1) 0)
-          (K.qs.getD (ℓ + (s' + 1)) 0) leaf (bt.take (2 ^ b)))
-      (by simp [hrev]) (by rw [hrev, List.length_map, chebBSGSLeafCoeffs_len])
-      (fun _ hc =>
+    let mb := (leafCoeffs.getD 0 []).length
+    let bt := ckksChebBabyTableResidues d b (ℓ + (s' + 1) + 1) mb K ct
+    let gs := (ckksChebGiantChainResidues d (s' + 1) ℓ leafCoeffs.length K
+      (ckksDropLevelResidues d (K.qs.getD (ℓ + (s' + 1) + 1) 0) (K.qs.getD (ℓ + (s' + 1)) 0)
+        (K.deltas.getD (ℓ + (s' + 1) + 1) 0) (bt.getD mb (ctZ d)))).reverse
+    let cur0 := leafCoeffs.map fun leaf => ckksLinCombRescaleResidues d
+      (K.qs.getD (ℓ + (s' + 1) + 1) 0) (K.qs.getD (ℓ + (s' + 1)) 0) leaf (bt.take mb)
+    have hrev := (List.length_reverse : gs.length = _).trans (ckksChebGiantChain_len _ _ _ _ _ _)
+    let out := (gs.foldl (ckksChebCombineStep d K) (cur0, ℓ + (s' + 1))).1
+    change ctLen d (out.getD 0 (ctZ d)) ∧ (K.qs.getD ℓ 0 ≤ 1 → out.getD 0 (ctZ d) = ctZ d)
+    by_cases hL : 2 ^ (s' + 1) ≤ leafCoeffs.length
+    · have hgs : gs.length = _ := hrev.trans (Nat.min_eq_left (Nat.lt_two_pow_self.le.trans hL))
+      have hf := (hgs ▸ foldl_combine_len_q1 d K gs cur0 ℓ).2.2 fun _ hc =>
         let ⟨_, _, h⟩ := List.mem_map.mp hc
-        h ▸ (linComb_len_q1 _ _ _ _ _ hb).1)
-    rw [hrev] at hf
-    exact congrArg (fun p => p.1.getD 0 (ctZ (2 ^ m))) hf
+        h ▸ (linComb_len_q1 _ _ _ _ _ (ckksChebBabyTable_take_len _ _ _ _ _ _ (hct hL))).1
+      rcases hcs : out with _ | ⟨c, _⟩
+      · simp [ctLen, ctZ]
+      · have hc := hcs.symm ▸ List.mem_cons_self
+        exact ⟨hf.1 c hc, fun hq => hf.2 (fun h => by cases h ▸ hgs) hq c hc⟩
+    · have hf := (foldl_combine_len_q1 d K gs cur0 (ℓ + (s' + 1) - gs.length)).1
+      rw [Nat.sub_add_cancel ((hrev ▸ Nat.min_le_left _ _).trans (Nat.le_add_left _ _))] at hf
+      have hz : out = [] := List.eq_nil_of_length_eq_zero <| hf.trans <| by
+        rw [List.length_map, hrev]
+        exact Nat.div_eq_of_lt <| (min_choice _ _).elim (fun h => h ▸ Nat.lt_of_not_ge hL)
+          (fun h => Nat.lt_of_lt_of_eq Nat.lt_two_pow_self (congrArg (2 ^ ·) h.symm))
+      exact hz.symm ▸ by simp [ctLen, ctZ]
 
 private theorem ctResidues_cast {m : ℕ} {P : LeveledParams m} {ℓ₁ ℓ₂ : ℕ} (h : ℓ₁ = ℓ₂)
     (ct : Ciphertext (2 ^ m) (P.q ℓ₁)) :
@@ -758,10 +786,12 @@ theorem ckksDropLevelsResidues_eq {m r ℓ top : ℕ} (P : LeveledParams m)
           | succ n ih =>
             intro acc ha
             rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-            exact (linComb_len_q1 _ _ _ _ _ (by simpa using ih acc ha)).1
+            exact (linComb_len_q1 _ _ _ _ _ (by
+              simpa using And.intro (ih acc ha).1.ge (ih acc ha).2.ge)).1
         rw [show ℓ + (k + 1) - 1 - k = ℓ by omega]
-        exact (linComb_len_q1 _ _ _ _ _ (by simpa using hlen k _ (by simp [ctLen, ctResidues,
-          polyResidues]))).2 (keys_q1 (top := top) P rlk hq).1
+        have hk' := hlen k (ctResidues ct) (by simp [ctLen, ctResidues, polyResidues])
+        exact (linComb_len_q1 _ _ _ _ _ (by
+          simpa using And.intro hk'.1.ge hk'.2.ge)).2 (keys_q1 (top := top) P rlk hq).1
     · have htop' := htop (Nat.succ_ne_zero r') hq
       have hmin (k : ℕ) (hk : ℓ + k ≤ top) :
           min k (leveledKeysResidues P rlk top).qs.length = k := by
@@ -966,7 +996,8 @@ theorem ckksChebBabyTableResidues_eq {m r ℓ maxBaby top : ℕ} (P : LeveledPar
             rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
             exact ⟨(ckksChebBabyStep_pow_len_q1 (2 ^ m) _ n maxBaby K _ hc hl
               ((Nat.pow_le_pow_right (by decide) hn).trans hmax')).1,
-              fun c hc' => (ckksChebBabyStep_mem (2 ^ m) _ maxBaby K _ hc c hc').1⟩
+              fun c hc' => (ckksChebBabyStep_mem (2 ^ m) _ maxBaby K _
+                (fun x hx => ⟨(hc x hx).1.ge, (hc x hx).2.ge⟩) c hc').1⟩
       obtain ⟨hl, hc⟩ := hfold r' (Nat.le_succ r')
       exact ckksChebBabyStep_q1_ofFn P rlk hq hmax' ct_x _ hc hl
     · have htop' := htop hq
@@ -1050,9 +1081,9 @@ theorem ckksChebCombineStep_eq {m top ℓ : ℕ} (P : LeveledParams m)
       ([ctResidues (mulRescale P rlk ℓ hd qCt + ckksDropLevel P ℓ rCt)], ℓ) := by
   by_cases hq : P.q ℓ = 1
   · rw [ctResidues_q1 P hq]
-    exact foldl_combine_q1 (2 ^ m) _ ℓ (keys_q1 (top := top) P rlk hq).1 [ctResidues hd]
-      [ctResidues qCt, ctResidues rCt] (by simp) (by simp)
-      (by simp [ctLen, ctResidues, polyResidues])
+    exact foldl_combine_q1_singleton (2 ^ m) (leveledKeysResidues P rlk top)
+      [ctResidues hd] [ctResidues qCt, ctResidues rCt] ℓ (by simp) (by simp)
+      (by simp [ctLen, ctResidues, polyResidues]) (keys_q1 (top := top) P rlk hq).1
   have : NeZero (P.q ℓ) := ⟨(P.q_pos ℓ).ne'⟩
   obtain ⟨hq1, hq0, hd1, _, hrlk, hks⟩ := leveledKeys_step_eq P rlk (htop hq)
   dsimp only [ckksChebCombineStep, pairAdjacent]
@@ -1096,8 +1127,9 @@ theorem ckksChebBSGSRec_fold_eq {m b top : ℕ} (P : LeveledParams m)
       by_cases hq : P.q ℓ = 1
       · simp only [giantChainResidues, List.reverse_nil, List.foldl_nil, chebBSGSLeafCoeffs,
           List.map_singleton, add_zero, ctResidues_q1 P hq]
-        exact Prod.ext (congrArg ([·]) ((linComb_len_q1 _ _ _ _ _ (ctResidues_ofFn_len _)).2
-          (keys_q1 P rlk hq).1)) rfl
+        exact Prod.ext (congrArg ([·]) ((linComb_len_q1 _ _ _ _ _
+          (fun x hx => ⟨(ctResidues_ofFn_len _ x hx).1.ge,
+            (ctResidues_ofFn_len _ x hx).2.ge⟩)).2 (keys_q1 P rlk hq).1)) rfl
       have htop' := htop hq
       simp only [giantChainResidues, List.reverse_nil, List.foldl_nil, chebBSGSLeafCoeffs,
         List.map_singleton, add_zero, leveledKeys_qs_getD P rlk (by omega : ℓ + 1 ≤ top),
@@ -1108,14 +1140,16 @@ theorem ckksChebBSGSRec_fold_eq {m b top : ℕ} (P : LeveledParams m)
       by_cases hq : P.q ℓ = 1
       · have hrev : (giantChainResidues (.cons hd tl)).reverse.length = s + 1 := by
           simp [giantChainResidues_length]
-        have hf := foldl_combine_q1 (2 ^ m) K ℓ (keys_q1 (top := top) P rlk hq).1
-          (giantChainResidues (.cons hd tl)).reverse ((chebBSGSLeafCoeffs P b (s + 1) ℓ c).map
-            (ckksLinCombRescaleResidues (2 ^ m) (K.qs.getD (ℓ + (s + 1) + 1) 0)
-              (K.qs.getD (ℓ + (s + 1)) 0) · (List.ofFn fun i => ctResidues (baby i))))
-          (by simp [hrev]) (by simp [hrev, chebBSGSLeafCoeffs_len]) (fun _ hc =>
-            let ⟨_, _, h⟩ := List.mem_map.mp hc
-            h ▸ (linComb_len_q1 _ _ _ _ _ (ctResidues_ofFn_len _)).1)
         rw [ctResidues_q1 P hq]
+        have hf := foldl_combine_q1_singleton (2 ^ m) K (giantChainResidues (.cons hd tl)).reverse
+          ((chebBSGSLeafCoeffs P b (s + 1) ℓ c).map
+            (ckksLinCombRescaleResidues (2 ^ m) (K.qs.getD (ℓ + (s + 1) + 1) 0)
+              (K.qs.getD (ℓ + (s + 1)) 0) · (List.ofFn fun i => ctResidues (baby i)))) ℓ
+          (List.ne_nil_of_length_pos (by omega)) (by simp [hrev, chebBSGSLeafCoeffs_len])
+          (fun _ hx => let ⟨_, _, h⟩ := List.mem_map.mp hx
+            h ▸ (linComb_len_q1 _ _ _ _ _ (fun y hy =>
+              ⟨(ctResidues_ofFn_len _ y hy).1.ge, (ctResidues_ofFn_len _ y hy).2.ge⟩)).1)
+          (keys_q1 (top := top) P rlk hq).1
         rwa [hrev] at hf
       have htop' := htop hq
       have ⟨hlev, hlev1⟩ : ℓ + (s + 1) = (ℓ + 1) + s ∧ ℓ + (s + 1) + 1 = (ℓ + 1) + s + 1 :=
@@ -1150,7 +1184,9 @@ theorem ckksChebBSGSResidues_eq {m b s ℓ top : ℕ} (P : LeveledParams m)
         (chebBSGSLeafCoeffs P b s ℓ c) (ctResidues ct_x) =
       ctResidues (ckksChebBSGS P rlk b s ℓ c ct_x) := by
   by_cases hq : P.q ℓ = 1
-  · rw [ckksChebBSGS_q1 P rlk hq c (ctResidues ct_x) (by simp [ctLen, ctResidues, polyResidues]),
+  · rw [(ckksChebBSGSResidues_len_q1 (2 ^ m) b s ℓ (leveledKeysResidues P rlk top)
+          (chebBSGSLeafCoeffs P b s ℓ c) (ctResidues ct_x)
+          (fun _ _ => by simp [ctResidues, polyResidues])).2 (keys_q1 P rlk hq).1,
       ctResidues_q1 P hq]
   have htop' := htop hq
   let tblSpec := ckksBabyTable P rlk b (ℓ + s + 1)
@@ -1201,8 +1237,9 @@ theorem ckksChebBSGSDecryptResidues_eq {m b s ℓ top : ℕ} (P : LeveledParams 
   · have : Subsingleton (ZMod (P.q ℓ)) := hq ▸ inferInstance
     rw [ckksChebBSGSDecryptResidues]
     dsimp only
-    rw [ckksChebBSGS_q1 P rlk hq c _
-      (by simp [ctLen, ckksEncryptResidues, padResidues]),
+    rw [(ckksChebBSGSResidues_len_q1 (2 ^ m) b s ℓ (leveledKeysResidues P rlk top)
+          (chebBSGSLeafCoeffs P b s ℓ c) _
+          (fun _ _ => by simp [ckksEncryptResidues, padResidues])).2 (keys_q1 P rlk hq).1,
       ckksDecryptIntResidues_zero_ct _ _ _ _ (fun _ h => List.eq_of_mem_replicate h)
         (fun _ h => List.eq_of_mem_replicate h)]
     have hp0 : ((ckksChebBSGS P rlk b s ℓ c (encrypt (castPoly s_key) a msg e)).phase
@@ -1243,12 +1280,14 @@ theorem decode_ckksChebBSGSDecryptResidues_eq_decrypt {m b s ℓ top : ℕ}
   · have hct := ctResidues_q1 P hq (ckksChebBSGS P rlk b s ℓ c (encrypt (castPoly s_key) a msg e))
     rw [ckksChebBSGSDecryptResidues]
     dsimp only
-    rw [ckksChebBSGS_q1 P rlk hq c _
-        (by simp [ctLen, ckksEncryptResidues, padResidues]),
+    rw [(ckksChebBSGSResidues_len_q1 (2 ^ m) b s ℓ (leveledKeysResidues P rlk top)
+          (chebBSGSLeafCoeffs P b s ℓ c) _
+          (fun _ _ => by simp [ckksEncryptResidues, padResidues])).2 (keys_q1 P rlk hq).1,
       ckksDecryptIntResidues_zero_ct _ _ _ _ (fun _ h => List.eq_of_mem_replicate h)
         (fun _ h => List.eq_of_mem_replicate h),
       ← ckksDecryptIntResidues_zero_ct (2 ^ m) (P.q ℓ) (polyResidues (castPoly s_key).coeffs)
-        (ctZ (2 ^ m)) (fun _ h => List.eq_of_mem_replicate h)
+        (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0)
+        (fun _ h => List.eq_of_mem_replicate h)
         (fun _ h => List.eq_of_mem_replicate h), ← hct]
     exact decode_ckksDecryptIntResidues_eq_decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
       (fun _ _ => (P.q_pos ℓ).ne') (castPoly (q := P.q ℓ) s_key) _

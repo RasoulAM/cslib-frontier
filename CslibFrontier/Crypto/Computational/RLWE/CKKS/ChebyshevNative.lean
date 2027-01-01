@@ -47,10 +47,18 @@ The 14 headline theorems (6 `*_eq`, `decode_ckksChebBSGSDecryptResidues_eq_decry
 `decode_ckksChebBSGSDecryptResidues_error_le`, and 6 headline `@[fun_prop]` PPT witnesses) are
 registered in `CslibFrontierResults.Entries.CKKSChebyshevNative`. Eleven stage theorems (six `*_eq`
 and five PPT) for `ckksChebDouble`, `ckksChebBabyStep`, `ckksChebBabyTableResidues`,
-`ckksChebGiantChainResidues`, `ckksChebCombineStep`, and `ckksChebBSGSRec_fold_eq` remain public.
+`ckksChebGiantChainResidues`, `ckksChebCombineStep`, and `ckksChebBSGSRec_fold_eq` remain public,
+along with the reusable encoding-bound predicate `ctBounded` and helpers `ctBounded_enc_le`,
+`ctBounded_input_le`, `ckksChebBSGSResidues_ctBounded`, and
+`computableInPolyTime_ckksEncDec`.
 Noise bounds are chained from `CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean`.
 Coefficient synthesis (Remez / Chebyshev interpolation), `ModRaise`, and linear transforms are out
 of scope.
+
+## Main definitions
+
+* `Cslib.Crypto.RLWE.CKKS.ctBounded`: reusable component length and per-residue bit-length bound
+  for residue-list ciphertexts.
 
 ## Main results
 
@@ -67,6 +75,10 @@ of scope.
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksChebBSGSDecryptResidues`: uniform `@[fun_prop]`
   polynomial-time Turing machine certificates (only `d` is unary on headline theorems, and
   `maxBaby`/`maxSteps` are derived from `leafCoeffs` inside `ckksChebBSGSResidues`).
+* `Cslib.Crypto.RLWE.CKKS.ctBounded_enc_le`, `Cslib.Crypto.RLWE.CKKS.ctBounded_input_le`,
+  `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSResidues_ctBounded`,
+  `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncDec`: reusable ciphertext length/bit-length
+  bounds and encrypt-evaluate-decrypt wrapper for leveled CKKS polynomial-time composition.
 
 ## References
 
@@ -88,11 +100,14 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.Chebyshev 
 
 /-! ### 3. Encoding-Length Bounds and `@[fun_prop]` Polynomial-Time Certificates -/
 
-private def ctBounded (maxLen maxBits : ℕ) (ct : List ℕ × List ℕ) : Prop :=
+/-- Component length and per-residue bit-length bound for a residue-list ciphertext. -/
+def ctBounded (maxLen maxBits : ℕ) (ct : List ℕ × List ℕ) : Prop :=
   ct.1.length ≤ maxLen ∧ ct.2.length ≤ maxLen ∧
     (∀ r ∈ ct.1, (encNat r).length ≤ maxBits) ∧ (∀ r ∈ ct.2, (encNat r).length ≤ maxBits)
 
-private theorem ctBounded_enc_le {maxLen maxBits : ℕ} {ct : List ℕ × List ℕ}
+/-- A ciphertext satisfying `ctBounded maxLen maxBits` has encoded length at most
+`3 * (maxLen * (2 * maxBits + 1)) + 1`. -/
+theorem ctBounded_enc_le {maxLen maxBits : ℕ} {ct : List ℕ × List ℕ}
     (h : ctBounded maxLen maxBits ct) :
     (encCtResidues ct).length ≤ 3 * (maxLen * (2 * maxBits + 1)) + 1 := by
   obtain ⟨hl1, hl2, hb1, hb2⟩ := h
@@ -366,7 +381,9 @@ private theorem ctBounded_input_ct {d : ℕ} (ct : List ℕ × List ℕ) :
   · have := length_two_encElem_le_encList encNat hr
     omega
 
-private theorem ctBounded_input_le {d maxBits : ℕ} (ct : List ℕ × List ℕ)
+/-- An input ciphertext `ct` satisfies `ctBounded (d + (encCtResidues ct).length) maxBits ct`
+whenever `(encNat 0).length + (encCtResidues ct).length ≤ maxBits`. -/
+theorem ctBounded_input_le {d maxBits : ℕ} (ct : List ℕ × List ℕ)
     (hb : (encNat 0).length + (encCtResidues ct).length ≤ maxBits) :
     ctBounded (d + (encCtResidues ct).length) maxBits ct :=
   let ⟨hl1, hl2, hb1, hb2⟩ := ctBounded_input_ct (d := d) ct
@@ -793,6 +810,41 @@ theorem computableInPolyTime_ckksChebCombineStep {α : Type} {enc : α ↪ List 
     (((hd.prod hkeys).prod (hst.snd'.prod hg)).prod hst.fst')
   exact hpa.prod (by realize_ppt)
 
+private theorem ckksChebCombineStep_ctBounded (d maxLen maxBits : ℕ)
+    (keys : CKKSLeveledKeysResidues) (st : List (List ℕ × List ℕ) × ℕ) (g : List ℕ × List ℕ)
+    (hd : d ≤ maxLen)
+    (hk : (encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits) :
+    ∀ ct ∈ (ckksChebCombineStep d keys st g).1, ctBounded maxLen maxBits ct := fun _ hct' =>
+  let ⟨qCt, _, rCt, _, h⟩ := (ComputableInOWithOutput.pairAdjacent_mem_args st.1).2 _ hct'
+  h ▸ ctAdd_bounded_of_mul d (keys.qs.getD st.2 0) (keys.qs.getD (st.2 - 1) 0)
+    keys.b (keys.ksLens.getD st.2 0) maxLen maxBits (keys.rlks.getD st.2 []) g qCt _ hd
+    (keys_qs_getD_le keys _ hk) ((Nat.le_add_right _ _).trans hk) fun hq0 => by
+      rw [hq0]
+      exact (ckksLinCombRescaleResidues_zero_target d (keys.qs.getD st.2 0) maxLen
+        [keys.deltas.getD st.2 0] [rCt] hd).2.2
+
+/-- Every ciphertext produced by `ckksChebBSGSResidues` obeys `ctBounded maxLen maxBits` whenever
+`d ≤ maxLen` and `(encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits`. -/
+theorem ckksChebBSGSResidues_ctBounded (d b s ℓ maxLen maxBits : ℕ)
+    (keys : CKKSLeveledKeysResidues) (leafCoeffs : List (List ℤ)) (ct_x : List ℕ × List ℕ)
+    (hd : d ≤ maxLen)
+    (hk : (encNat 0).length + (encCKKSLeveledKeysResidues keys).length ≤ maxBits) :
+    ctBounded maxLen maxBits (ckksChebBSGSResidues d b s ℓ keys leafCoeffs ct_x) := by
+  have hzB : (encNat 0).length ≤ maxBits := (Nat.le_add_right _ _).trans hk
+  have hfold : ∀ (gs : List (List ℕ × List ℕ)) (st : List (List ℕ × List ℕ) × ℕ),
+      (∀ ct ∈ st.1, ctBounded maxLen maxBits ct) →
+      ∀ ct ∈ (gs.foldl (ckksChebCombineStep d keys) st).1, ctBounded maxLen maxBits ct :=
+    fun gs => List.rec (fun _ h => h)
+      (fun g _ ih st _ => ih _ (ckksChebCombineStep_ctBounded d maxLen maxBits keys st g hd hk)) gs
+  have hget (l : List (List ℕ × List ℕ)) (hl : ∀ ct ∈ l, ctBounded maxLen maxBits ct) :
+      ctBounded maxLen maxBits (l.getD 0 (List.replicate d 0, List.replicate d 0)) := by
+    cases l with
+    | nil => exact ctBounded_zero hd hzB
+    | cons c _ => exact hl c List.mem_cons_self
+  exact hget _ (hfold _ _ fun _ hct => let ⟨_, _, h⟩ := List.mem_map.mp hct
+    h ▸ ckksLinCombRescaleResidues_ctBounded _ _ _ maxLen maxBits _ _ hd
+      (keys_qs_getD_le keys _ hk) hzB)
+
 /-- `ckksChebBSGSResidues` is computable in uniform polynomial time with unary `d` and binary
 `b`, `s`, `ℓ`, `keys`, `leafCoeffs`, and `ct_x` (`maxBaby` and `maxSteps` are derived from
 `leafCoeffs`). -/
@@ -845,21 +897,50 @@ theorem computableInPolyTime_ckksChebBSGSResidues {α : Type} {enc : α ↪ List
         (Nat.le_add_right _ _))⟩)
     (fun x st g _ hinv =>
       ⟨(ComputableInOWithOutput.pairAdjacent_mem_args st.1).1.trans hinv.1,
-       (Nat.sub_le _ _).trans hinv.2.1, fun ct hct' =>
-        let ⟨qCt, _, rCt, _, h⟩ := (ComputableInOWithOutput.pairAdjacent_mem_args st.1).2 ct hct'
-        h ▸ ctAdd_bounded_of_mul (d x) ((keys x).qs.getD st.2 0) ((keys x).qs.getD (st.2 - 1) 0)
-          (keys x).b ((keys x).ksLens.getD st.2 0) (maxLen x) (maxBits x)
-          ((keys x).rlks.getD st.2 []) g qCt _ (Nat.le_add_right _ _)
-          (keys_qs_getD_le (keys x) _ (Nat.le_add_right _ _))
-          ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)) fun hq0 => by
-            rw [hq0]
-            exact (ckksLinCombRescaleResidues_zero_target (d x) ((keys x).qs.getD st.2 0)
-              (maxLen x) [(keys x).deltas.getD st.2 0] [rCt] (Nat.le_add_right _ _)).2.2⟩)
+       (Nat.sub_le _ _).trans hinv.2.1,
+       ckksChebCombineStep_ctBounded (d x) (maxLen x) (maxBits x) (keys x) st g
+         (Nat.le_add_right _ _) (Nat.le_add_right _ _)⟩)
     hsize (fun _ _ hinv =>
       have := length_encList_le_mul encCtResidues hinv.1 fun _ h => ctBounded_enc_le (hinv.2.2 _ h)
       have := length_encNat_mono hinv.2.1
       by simpa only [encProd_apply, List.length_append, length_delimit] using by omega)
   exact ComputableInPolyTime.listGetD_dyn (.comp (.fst _ _) hres) (.const 0) hzero
+
+/-- Encrypt-evaluate-decrypt uniform polynomial-time wrapper for leveled CKKS operators taking an
+input ciphertext at level `idx x` and returning centered integer decryptions at level `ℓ x`. -/
+theorem computableInPolyTime_ckksEncDec {α : Type} {enc : α ↪ List Bool}
+    {d ℓ idx : α → ℕ} {keys : α → CKKSLeveledKeysResidues} {s_key : α → List ℤ}
+    {a : α → List ℕ} {msg e : α → List ℤ}
+    {f : α → List ℕ × List ℕ → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary) (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hidx : ComputableInPolyTime idx enc encNat)
+    (hkeys : ComputableInPolyTime keys enc encCKKSLeveledKeysResidues)
+    (hskey : ComputableInPolyTime s_key enc (encList encIntBin))
+    (ha : ComputableInPolyTime a enc (encList encNat))
+    (hm : ComputableInPolyTime msg enc (encList encIntBin))
+    (he : ComputableInPolyTime e enc (encList encIntBin))
+    (hf : ∀ ct, ComputableInPolyTime ct enc encCtResidues →
+      ComputableInPolyTime (fun x => f x (ct x)) enc encCtResidues) :
+    ComputableInPolyTime (fun x =>
+      let q_top := (keys x).qs.getD (idx x) 0
+      let q_out := (keys x).qs.getD (ℓ x) 0
+      let s_top := (s_key x).map fun c => (c % (q_top : ℤ)).toNat
+      let s_out := (s_key x).map fun c => (c % (q_out : ℤ)).toNat
+      ckksDecryptIntResidues (d x) q_out s_out (f x (ckksEncryptResidues (d x) q_top s_top
+        (a x) (msg x) (e x)))) enc (encList encIntBin) := by
+  have hqs : ComputableInPolyTime (fun x => (keys x).qs) enc (encList encNat) := by polytime
+  have hqt := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs hidx
+  have hq0 := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqs hℓ
+  have hst := ComputableInPolyTime.mapWith
+    (ComputableInPolyTime.intBin_emodNat' (ComputableInPolyTime.snd enc encIntBin)
+      (hqt.comp (ComputableInPolyTime.fst enc encIntBin)))
+    ComputableInPolyTime.id' hskey
+  have hs0 := ComputableInPolyTime.mapWith
+    (ComputableInPolyTime.intBin_emodNat' (ComputableInPolyTime.snd enc encIntBin)
+      (hq0.comp (ComputableInPolyTime.fst enc encIntBin)))
+    ComputableInPolyTime.id' hskey
+  exact computableInPolyTime_ckksDecryptIntResidues hd hq0 hs0
+    (hf _ (computableInPolyTime_ckksEncryptResidues hd hqt hst ha hm he))
 
 /-- `ckksChebBSGSDecryptResidues` is computable in uniform polynomial time with unary `d` and binary
 `b`, `s`, `ℓ`, `keys`, `leafCoeffs`, `s_key`, `a`, `m`, and `e`. -/
@@ -881,22 +962,9 @@ theorem computableInPolyTime_ckksChebBSGSDecryptResidues {α : Type} {enc : α �
     ComputableInPolyTime
       (fun x => ckksChebBSGSDecryptResidues (d x) (b x) (s x) (ℓ x) (keys x)
         (leafCoeffs x) (s_key x) (a x) (m x) (e x))
-      enc (encList encIntBin) := by
-  have hqsr : ComputableInPolyTime (fun x => (keys x).qs) enc (encList encNat) := by polytime
-  have hqt := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqsr (by realize_ppt :
-    ComputableInPolyTime (fun x => ℓ x + b x + s x + 1) enc encNat)
-  have hq0 := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hqsr hℓ
-  have hst := ComputableInPolyTime.mapWith
-    (ComputableInPolyTime.intBin_emodNat' (ComputableInPolyTime.snd enc encIntBin)
-      (hqt.comp (ComputableInPolyTime.fst enc encIntBin)))
-    ComputableInPolyTime.id' hskey
-  have hs0 := ComputableInPolyTime.mapWith
-    (ComputableInPolyTime.intBin_emodNat' (ComputableInPolyTime.snd enc encIntBin)
-      (hq0.comp (ComputableInPolyTime.fst enc encIntBin)))
-    ComputableInPolyTime.id' hskey
-  have hct := computableInPolyTime_ckksEncryptResidues hd hqt hst ha hm he
-  have hout := computableInPolyTime_ckksChebBSGSResidues hd hb hs hℓ hkeys hleaf hct
-  exact computableInPolyTime_ckksDecryptIntResidues hd hq0 hs0 hout
+      enc (encList encIntBin) :=
+  computableInPolyTime_ckksEncDec hd hℓ (by realize_ppt) hkeys hskey ha hm he
+    fun _ hct => computableInPolyTime_ckksChebBSGSResidues hd hb hs hℓ hkeys hleaf hct
 
 /-! ### 4. Concrete Active, Boundary, and Input-Separation Witnesses -/
 
