@@ -18,7 +18,6 @@ import CslibFrontier.Foundations.Data.Nat.Primrec
 import CslibFrontier.Foundations.Computability.StateTransition
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.IterateWhile
 import CslibFrontier.Computability.Machines.Turing.TM2.PolyTime
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeTermination
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -37,17 +36,21 @@ The proof runs Mathlib's compiler of partial recursive codes to stack machines
 (`Turing.PartrecToTM2.finProgram`). One step of a stack machine with finite labels, state and
 alphabets is computed in polynomial time on encoded configurations
 (`Turing.TM2.stepTotal_polyTime`).
-A native loop repeats it until the configuration halts (`Turing.TM2.isComputable_of_eval` for
-total functions, `Turing.TM2.isRE_of_eval_dom` for halting domains via partial iteration
-`Turing.MultiTapeTM.exists_partial_iterateWhile`). The loop needs no bound on the number of steps
-or the size of the stacks.
+A native loop repeats it until the configuration halts, then reads the output word
+(`Turing.TM2.exists_computes_iff_mem_eval_map`). It diverges if the stack machine does, so the same
+simulation also realizes partial recursive functions on natural numbers with binary input and
+output. The loop needs no bound on the number of steps or the size of the stacks.
 
 ## Main results
 
+* `Turing.TM2.exists_computes_iff_mem_eval_map`: a single finite-control binary multi-tape machine
+  realizes the partial output of stack-machine evaluation.
 * `Turing.TM2.isComputable_of_eval`: a halting run of a stack machine with finite labels, state
   and alphabets, from a configuration computed in polynomial time, is computed by a total machine.
 * `Turing.TM2.isRE_of_eval_dom`: the halting domain of a stack machine with finite labels, state
   and alphabets, from a configuration computed in polynomial time, is recursively enumerable.
+* `Turing.MultiTapeTM.exists_computes_iff_mem_map_encNat_of_partrec`: one finite-control machine
+  computes exactly the binary outputs of a partial recursive function on natural numbers.
 * `Computable.isComputable`: computable functions are computable by total multi-tape machines.
 * `Turing.MultiTapeTM.isComputable_iff_computable`: with these encodings, computability by total
   multi-tape machines is Mathlib's computability.
@@ -66,51 +69,6 @@ open Cslib.ForMathlib.StateTransition.EvalsTo (iterate_getD)
 
 variable {K : Type} [DecidableEq K] {Γ : K → Type} {Λ σ : Type} {M : Λ → Stmt Γ Λ σ}
 
-/-- **Halting stack-machine runs are natively computable.** Suppose a stack machine with finite
-labels, state and alphabets halts from a configuration `start a` computed in polynomial time, and a
-polynomial-time `read` of the halted configuration is the encoded value `f a`. Then `f` is computed
-by a total binary multi-tape machine. No bound on the running time or the stacks is assumed. -/
-theorem isComputable_of_eval [Fintype K] [Finite Λ] [Finite σ] [∀ k, Finite (Γ k)]
-    {α β : Type} {encIn : α ↪ List Bool} {encOut : β ↪ List Bool}
-    {f : α → β} {start : α → Cfg Γ Λ σ} {read : Cfg Γ Λ σ → List Bool}
-    (hstart : ComputableInPolyTime start encIn encCfg)
-    (hread : ComputableInPolyTime read encCfg encBits)
-    (hf : ∀ a, ∃ b ∈ StateTransition.eval (step M) (start a), read b = encOut (f a)) :
-    IsComputable f encIn encOut := by
-  choose b hb hread_eq using hf
-  have hrun (a : α) :
-      ∃ T, (stepTotal M)^[T] (start a) = b a ∧
-        ∀ n < T, ((stepTotal M)^[n] (start a)).l.isSome := by
-    obtain ⟨run⟩ := reaches_iff_nonempty_evalsTo.mp (mem_eval.1 (hb a)).1
-    rw [funext (stepTotal_of_step M)]
-    exact ⟨run.steps, (iterate_getD run).1, fun n hn =>
-      label_isSome_of_step ((iterate_getD run).2 n hn)⟩
-  choose T hT hlt using hrun
-  have hiter (a : α) := iterate_haltRound (M := M) (hlt a)
-  have hhalt (a : α) : (b a).l = none := by
-    rcases hba : b a with ⟨_ | _, _, _⟩
-    · rfl
-    · exact absurd (hba ▸ (mem_eval.1 (hb a)).2) (by simp [step])
-  let fin : Option (Cfg Γ Λ σ) → List Bool := fun o => (o.map read).getD []
-  have hfin : ComputableInPolyTime fin (encSilentOption encCfg) encBits :=
-    optionGetDWithInput (optionMapWithInput (f := fun _ c => read c) id'
-      (hread.comp (snd _ _))) (const [])
-  obtain ⟨c, d, hc⟩ := exists_computableInTimeAndSpace_iterateWhile
-    (init := fun a => some (start a)) (step := haltRound M) (fin := fin)
-    ((optionSome encCfg).comp hstart) haltRound_polyTime hfin (r := T)
-    (l := fun a => (Finset.range (T a + 1)).sup fun n =>
-      (encSilentOption encCfg ((haltRound M)^[n] (some (start a)))).length)
-    (fun a n hn => Finset.le_sup (f := fun n =>
-      (encSilentOption encCfg ((haltRound M)^[n] (some (start a)))).length)
-      (Finset.mem_range.2 (Nat.lt_succ_of_le hn)))
-    (fun a n hn => by rw [hiter a (n + 1) hn]; simp)
-    (fun a => by
-      rw [Function.iterate_succ_apply', hiter a (T a) le_rfl, hT a]
-      simp [haltRound, hhalt a])
-  obtain ⟨k, State, hState, tm, htm⟩ := hc
-  exact ComputableInTimeAndSpace.isComputable ⟨k, State, hState, tm, fun a => by
-    simpa [fin, hiter a (T a) le_rfl, hT a, hread_eq a] using htm a⟩
-
 private lemma eval_dom_of_iterate_label_eq_none (c₀ : Cfg Γ Λ σ) {m : ℕ}
     (hm : ((stepTotal M)^[m] c₀).l = none) :
     (StateTransition.eval (step M) c₀).Dom := by
@@ -119,20 +77,26 @@ private lemma eval_dom_of_iterate_label_eq_none (c₀ : Cfg Γ Λ σ) {m : ℕ}
   refine Part.dom_iff_mem.mpr ⟨_, mem_eval.mpr ⟨reaches_iff_nonempty_evalsTo.mpr ⟨h.toEvalsTo⟩, ?_⟩⟩
   rcases hb : (stepTotal M)^[m] c₀ with ⟨_ | _, _, _⟩ <;> simp_all [step]
 
-/-- **Stack-machine halting domains are recursively enumerable.** Suppose a stack machine with
-finite labels, state and alphabets starts from a configuration `start a` computed in polynomial
-time. Then the set of inputs `a` from which the run halts is recursively enumerable under `encIn`.
--/
-theorem isRE_of_eval_dom [Fintype K] [Finite Λ] [Finite σ] [∀ k, Finite (Γ k)]
+/-- One binary multi-tape machine with finitely many states computes exactly the partial readout
+of a stack machine with finite labels, state and alphabets. Initialization and readout are
+polynomial-time computable; the stack-machine run itself need not halt. -/
+theorem exists_computes_iff_mem_eval_map [Fintype K] [Finite Λ] [Finite σ] [∀ k, Finite (Γ k)]
     {α : Type} {encIn : α ↪ List Bool} {start : α → Cfg Γ Λ σ}
-    (hstart : ComputableInPolyTime start encIn encCfg) :
-    IsRE {a | (StateTransition.eval (step M) (start a)).Dom} encIn := by
+    {read : Cfg Γ Λ σ → List Bool}
+    (hstart : ComputableInPolyTime start encIn encCfg)
+    (hread : ComputableInPolyTime read encCfg encBits) :
+    ∃ (k : ℕ) (State : Type) (_ : Finite State) (tm : MultiTapeTM k Bool State),
+      ∀ a w, tm.Computes (encIn a) w ↔ w ∈ (StateTransition.eval (step M) (start a)).map read := by
+  let fin : Option (Cfg Γ Λ σ) → List Bool := fun o => (o.map read).getD []
+  have hfin : ComputableInPolyTime fin (encSilentOption encCfg) encBits :=
+    optionGetDWithInput (optionMapWithInput (f := fun _ c => read c) id'
+      (hread.comp (snd _ _))) (const [])
   obtain ⟨k, State, hState, tm, _, _, hterm, hdiv⟩ := exists_partial_iterateWhile
     (encState := encSilentOption encCfg) (encOut := encBits)
-    (init := fun a => some (start a)) (step := haltRound M) (fin := fun _ => [])
-    ((optionSome encCfg).comp hstart) haltRound_polyTime (const [])
-  refine ⟨k, State, hState, tm, fun a => ⟨fun hdom => ?_, fun hhalt => ?_⟩⟩
-  · obtain ⟨b, hb⟩ := Part.dom_iff_mem.mp hdom
+    (init := fun a => some (start a)) (step := haltRound M) (fin := fin)
+    ((optionSome encCfg).comp hstart) haltRound_polyTime hfin
+  have hreadout (a : α) (b : Cfg Γ Λ σ) (hb : b ∈ StateTransition.eval (step M) (start a)) :
+      tm.Computes (encIn a) (read b) := by
     obtain ⟨run⟩ := reaches_iff_nonempty_evalsTo.mp (mem_eval.1 hb).1
     have hT : (stepTotal M)^[run.steps] (start a) = b := by
       rw [funext (stepTotal_of_step M)]
@@ -145,25 +109,65 @@ theorem isRE_of_eval_dom [Fintype K] [Finite Λ] [Finite σ] [∀ k, Finite (Γ 
       rcases hba : b with ⟨_ | _, _, _⟩
       · rfl
       · exact absurd (hba ▸ (mem_eval.1 hb).2) (by simp [step])
-    exact (hterm a run.steps
+    have hcomp := (hterm a run.steps
       ((Finset.range (run.steps + 1)).sup fun n =>
         (encSilentOption encCfg ((haltRound M)^[n] (some (start a)))).length)
       (fun n hn => Finset.le_sup (f := fun n =>
         (encSilentOption encCfg ((haltRound M)^[n] (some (start a)))).length)
         (Finset.mem_range.2 (Nat.lt_succ_of_le hn)))
-      (fun n hn => by rw [hiter (n + 1) hn]; simp)
+      (fun n hn => by
+        rw [hiter (n + 1) hn]
+        simp)
       (by
         rw [Function.iterate_succ_apply', hiter run.steps le_rfl, hT]
-        simp [haltRound, hhalt_b])).1.halts
-  · by_contra hndom
-    have hsome : ∀ m, ((stepTotal M)^[m] (start a)).l.isSome := by
-      intro m
-      cases h : ((stepTotal M)^[m] (start a)).l with
-      | none => exact absurd (eval_dom_of_iterate_label_eq_none (start a) h) hndom
-      | some _ => rfl
-    refine hdiv a (fun n => ?_) hhalt
-    rw [iterate_haltRound (M := M) (T := n + 1) (fun m _ => hsome m) (n + 1) le_rfl]
-    simp
+        simp [haltRound, hhalt_b])).1
+    simpa only [hiter run.steps le_rfl, hT, fin, encBits_apply, Option.map_some, Option.getD_some]
+      using hcomp
+  refine ⟨k, State, hState, tm, fun a w => ⟨fun hw => ?_, fun hmem => ?_⟩⟩
+  · by_cases hdom : (StateTransition.eval (step M) (start a)).Dom
+    · obtain ⟨b, hb⟩ := Part.dom_iff_mem.mp hdom
+      rw [hw.unique (hreadout a b hb)]
+      exact Part.mem_map read hb
+    · have hsome (n : ℕ) : ((stepTotal M)^[n] (start a)).l.isSome := by
+        cases h : ((stepTotal M)^[n] (start a)).l with
+        | none => exact absurd (eval_dom_of_iterate_label_eq_none (start a) h) hdom
+        | some _ => rfl
+      exact (hdiv a (fun n => by
+        rw [iterate_haltRound (M := M) (T := n + 1) (fun m _ => hsome m) (n + 1) le_rfl]
+        simp) hw.halts).elim
+  · obtain ⟨b, hb, rfl⟩ := (Part.mem_map_iff read).mp hmem
+    exact hreadout a b hb
+
+/-- **Halting stack-machine runs are natively computable.** Suppose a stack machine with finite
+labels, state and alphabets halts from a configuration `start a` computed in polynomial time, and a
+polynomial-time `read` of the halted configuration is the encoded value `f a`. Then `f` is computed
+by a total binary multi-tape machine. No bound on the running time or the stacks is assumed. -/
+theorem isComputable_of_eval [Fintype K] [Finite Λ] [Finite σ] [∀ k, Finite (Γ k)]
+    {α β : Type} {encIn : α ↪ List Bool} {encOut : β ↪ List Bool}
+    {f : α → β} {start : α → Cfg Γ Λ σ} {read : Cfg Γ Λ σ → List Bool}
+    (hstart : ComputableInPolyTime start encIn encCfg)
+    (hread : ComputableInPolyTime read encCfg encBits)
+    (hf : ∀ a, ∃ b ∈ StateTransition.eval (step M) (start a), read b = encOut (f a)) :
+    IsComputable f encIn encOut := by
+  obtain ⟨k, State, hState, tm, htm⟩ := exists_computes_iff_mem_eval_map (M := M) hstart hread
+  exact MultiTapeTM.isComputable_iff.mpr
+    ⟨k, State, hState, tm, fun a => (htm a _).mpr ((Part.mem_map_iff read).mpr (hf a))⟩
+
+/-- **Stack-machine halting domains are recursively enumerable.** Suppose a stack machine with
+finite labels, state and alphabets starts from a configuration `start a` computed in polynomial
+time. Then the set of inputs `a` from which the run halts is recursively enumerable under `encIn`.
+-/
+theorem isRE_of_eval_dom [Fintype K] [Finite Λ] [Finite σ] [∀ k, Finite (Γ k)]
+    {α : Type} {encIn : α ↪ List Bool} {start : α → Cfg Γ Λ σ}
+    (hstart : ComputableInPolyTime start encIn encCfg) :
+    IsRE {a | (StateTransition.eval (step M) (start a)).Dom} encIn := by
+  obtain ⟨k, State, hState, tm, htm⟩ :=
+    exists_computes_iff_mem_eval_map (M := M) (read := fun _ => []) hstart (const [])
+  refine ⟨k, State, hState, tm, fun a => ?_⟩
+  change ((StateTransition.eval (step M) (start a)).map (fun _ => ([] : List Bool))).Dom ↔
+    tm.Halts (encIn a)
+  rw [Part.dom_iff_mem, halts_iff_exists_computes]
+  simp only [htm a]
 
 end Turing.TM2
 
@@ -199,6 +203,39 @@ private theorem finInit_polyTime {α : Type} {encIn : α ↪ List Bool}
           [Γ'.cons]) encIn (encList (encFinite Γ')))
   all_goals polytime [init]
 
+/-- A partial recursive function on natural numbers is realized by one binary multi-tape machine
+with finitely many states. On `encNat n` it computes exactly the encoded value of `f n`, and
+diverges when `f n` is undefined. -/
+theorem Turing.MultiTapeTM.exists_computes_iff_mem_map_encNat_of_partrec {f : ℕ →. ℕ}
+    (hf : Partrec f) :
+    ∃ (k : ℕ) (State : Type) (_ : Finite State) (tm : MultiTapeTM k Bool State),
+      ∀ n w, tm.Computes (encNat n) w ↔ w ∈ (f n).map encNat := by
+  obtain ⟨c, hc⟩ := ToPartrec.Code.exists_code (Nat.Partrec'.part_iff₁.2 hf)
+  obtain ⟨k, State, hState, tm, htm⟩ := Turing.TM2.exists_computes_iff_mem_eval_map
+    (M := finProgram c) (start := fun n => finInit c [n]) (read := readDigits c)
+    (finInit_polyTime c (ComputableInPolyTime.id' (encIn := encNat)))
+    (by polytime [readDigits])
+  refine ⟨k, State, hState, tm, fun n w => (htm n w).trans ?_⟩
+  have hsingle : (pure : ℕ → List ℕ) = (fun m => [m]) := funext List.pure_def
+  have hcode : c.eval [n] = (f n).map (fun m => [m]) := by
+    simpa only [List.Vector.head, Part.map_eq_map, hsingle] using hc ⟨[n], rfl⟩
+  have heval :
+      (StateTransition.eval (TM2.step (finProgram c)) (finInit c [n])).map
+        (TM2.Cfg.mapLabel Subtype.val) = (f n).map (fun m => halt [m]) := by
+    simpa only [Part.map_eq_map, hcode, Part.map_map, Function.comp_def] using eval_finProgram c [n]
+  simp only [Part.mem_map_iff]
+  constructor
+  · rintro ⟨b, hb, hread⟩
+    have h := Part.mem_map (TM2.Cfg.mapLabel Subtype.val) hb
+    rw [heval] at h
+    obtain ⟨m, hm, hhalt⟩ := (Part.mem_map_iff _).1 h
+    exact ⟨m, hm, (encNat_apply m).trans ((readDigits_halt c m b hhalt.symm).symm.trans hread)⟩
+  · rintro ⟨m, hm, hword⟩
+    have h := Part.mem_map (fun m => halt [m]) hm
+    rw [← heval] at h
+    obtain ⟨b, hb, hhalt⟩ := (Part.mem_map_iff _).1 h
+    exact ⟨b, hb, (readDigits_halt c m b hhalt).trans ((encNat_apply m).symm.trans hword)⟩
+
 /-- **Computable functions are computed by multi-tape Turing machines.** A function that is
 `Computable` in Mathlib's sense is computed by a total binary multi-tape Turing machine with
 finitely many states, from the binary digits `encNat` of the `Encodable` index of the input to
@@ -211,19 +248,12 @@ theorem Computable.isComputable {α β : Type} [Primcodable α] [Primcodable β]
   have hg : Computable g :=
     Computable.option_getD (Computable.option_map Computable.decode
       ((Computable.encode.comp hf).comp Computable.snd).to₂) (Computable.const 0)
-  obtain ⟨c, hc⟩ := ToPartrec.Code.exists_code (Nat.Partrec'.part_iff₁.2 hg)
-  have heval (a : α) : c.eval [Encodable.encode a] = pure [Encodable.encode (f a)] := by
-    simpa [g, Encodable.encodek, List.Vector.head] using hc ⟨[Encodable.encode a], rfl⟩
-  refine Turing.TM2.isComputable_of_eval (M := finProgram c)
-    (start := fun a => finInit c [Encodable.encode a]) (read := readDigits c)
-    (finInit_polyTime c (ComputableInPolyTime.of_eq fun _ => rfl))
-    (by polytime [readDigits]) fun a => ?_
-  have h : halt [Encodable.encode (f a)] ∈ halt <$> c.eval [Encodable.encode a] := by
-    rw [heval a]
-    exact Part.mem_map halt (Part.mem_some _)
-  rw [← eval_finProgram] at h
-  obtain ⟨b, hb, hbhalt⟩ := (Part.mem_map_iff _).1 h
-  exact ⟨b, hb, readDigits_halt c _ b hbhalt⟩
+  obtain ⟨k, State, hState, tm, htm⟩ :=
+    exists_computes_iff_mem_map_encNat_of_partrec (f := fun n => Part.some (g n)) hg
+  refine MultiTapeTM.isComputable_iff.mpr ⟨k, State, hState, tm, fun a => ?_⟩
+  apply (htm (Encodable.encode a) (encNat (Encodable.encode (f a)))).mpr
+  rw [show g (Encodable.encode a) = Encodable.encode (f a) by simp [g, Encodable.encodek]]
+  exact Part.mem_map encNat (Part.mem_some _)
 
 /-- **Computability by multi-tape machines is computability.** With the binary digits `encNat` of
 the `Encodable` index of the input and output, a function is computed by a total binary

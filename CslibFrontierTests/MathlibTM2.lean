@@ -7,19 +7,37 @@ Authors: Erik Demaine
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.TM2.Computable
 import CslibFrontier.Computability.Machines.Turing.TM2.PolySpace
 import CslibFrontier.Computability.Machines.Turing.TM2.PolyTime
 -- The PSPACE examples below use `mem_PSPACE_iff_tm2` in both directions.
 import CslibFrontier.Computability.Machines.Turing.TM2.Reverse.Transfer -- shake: keep
 import Mathlib.Logic.Equiv.Bool
 
-/-! # Regression checks for Mathlib TM2 polynomial-time, reverse, and polynomial-space bridges -/
+/-! # Regression checks for Mathlib TM2 computability, time, reverse, and space bridges -/
 
 set_option linter.privateModule false
 
 namespace CslibFrontierTests.MathlibTM2
 
 open Turing Turing.MultiTapeTM
+
+-- A halting empty output is distinct from divergence.
+example :
+    ∃ (k : ℕ) (State : Type) (_ : Finite State) (tm : MultiTapeTM k Bool State),
+      tm.Computes (encNat 0) [] ∧ tm.Computes (encNat 2) (encNat 2) ∧ ¬tm.Halts (encNat 1) := by
+  have heven : Partrec (fun n : ℕ => cond n.bodd Part.none (Part.some n)) :=
+    Partrec.cond Computable.nat_bodd Partrec.none Partrec.some
+  obtain ⟨k, State, hState, tm, htm⟩ := exists_computes_iff_mem_map_encNat_of_partrec heven
+  refine ⟨k, State, hState, tm, ?_, ?_, ?_⟩
+  · have hzero := (htm 0 (encNat 0)).2 (Part.mem_map encNat (Part.mem_some 0))
+    simpa only [encNat_apply, Nat.zero_bits] using hzero
+  · exact (htm 2 (encNat 2)).2 (Part.mem_map encNat (Part.mem_some 2))
+  · rw [halts_iff_exists_computes]
+    rintro ⟨w, hw⟩
+    have hn : w ∈ (Part.none : Part ℕ).map encNat := (htm 1 w).1 hw
+    rw [Part.map_none] at hn
+    exact Part.notMem_none w hn
 
 private def prependMachine : FinTM2 :=
   { idComputer Bool with m := fun _ => .push () (fun _ => false) .halt }
