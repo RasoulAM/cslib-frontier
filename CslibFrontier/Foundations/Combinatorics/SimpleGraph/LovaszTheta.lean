@@ -165,7 +165,7 @@ theorem lovaszTheta_le_of_rep [Finite V] {E : Type*} [NormedAddCommGroup E]
   let u' : V → S := fun v => ⟨u v, Submodule.subset_span (Set.mem_insert_of_mem _ ⟨v, rfl⟩)⟩
   have hu' : G.IsOrthonormalRepresentation u' := ⟨hu.norm_eq_one, hu.inner_eq_zero⟩
   exact csInf_le bddBelow_feasible ⟨ht, _, b.repr ∘ u',
-    b.repr ⟨c, Submodule.subset_span (Set.mem_insert _ _)⟩, hu'.map b.repr.toLinearIsometry,
+    b.repr ⟨c, Submodule.subset_span (Set.mem_insert_self _ _)⟩, hu'.map b.repr.toLinearIsometry,
     (b.repr.norm_map _).trans hc, fun v => (b.repr.inner_map_map _ _).symm ▸ h v⟩
 
 /-- Bessel's inequality bound: an orthonormal representation with handle `c` and

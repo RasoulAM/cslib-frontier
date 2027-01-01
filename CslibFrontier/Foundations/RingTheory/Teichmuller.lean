@@ -78,7 +78,7 @@ end
 quotient map. -/
 noncomputable def residueSection [PerfectRing (R ⧸ I) p] : (R ⧸ I) →+* R :=
   haveI := charP_quotient p I
-  (coeff R p 0).comp (((quotientRingEquiv p I).symm : _ →+* _).comp
+  (coeff R p 0).comp ((quotientRingEquiv p I).symm.toRingHom.comp
     (lift p _ _ (RingHom.id (R ⧸ I))))
 
 @[simp] theorem mk_residueSection [PerfectRing (R ⧸ I) p] (a : R ⧸ I) :

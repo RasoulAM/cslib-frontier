@@ -436,7 +436,7 @@ private example :
   have hp23 : IsCoprime p2.asIdeal p3.asIdeal := by
     apply HeightOneSpectrum.isCoprime_of_ne
     intro h
-    have h2 : (2 : ℤ) ∈ p3.asIdeal := h ▸ Ideal.subset_span (Set.mem_singleton (2 : ℤ))
+    have h2 : (2 : ℤ) ∈ p3.asIdeal := h ▸ Ideal.subset_span (Set.mem_singleton_self (2 : ℤ))
     have h32 : (3 : ℤ) ∣ (2 : ℤ) := Ideal.mem_span_singleton.mp h2
     omega
   have hI_ne : I ≠ ⊥ := mt Ideal.mul_eq_bot.mp (not_or.mpr ⟨p2.ne_bot, p3.ne_bot⟩)

@@ -785,7 +785,7 @@ omit [Fintype F] in
 private theorem add_pow_char_pow_succ {p a : ℕ} [Fact p.Prime] [CharP F p] (u v : F) :
     (u + v) ^ (p ^ a + 1) =
       u ^ (p ^ a + 1) + v * u ^ (p ^ a) + v ^ (p ^ a) * u + v ^ (p ^ a + 1) := by
-  rw [pow_succ, add_pow_char_pow u v p a, pow_succ u (p ^ a), pow_succ v (p ^ a)]
+  rw [pow_succ, add_pow_char_pow p a u v, pow_succ u (p ^ a), pow_succ v (p ^ a)]
   ring
 
 omit [Fintype F] in

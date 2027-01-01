@@ -556,7 +556,7 @@ namespace CslibFrontierTests.Logics.FirstOrder.Spectrum
 open Cslib.Logic.FO
 
 example : ¬ IsFOSpectrum ({0, 2} : Set ℕ) := fun h =>
-  Nat.lt_irrefl 0 (pos_of_mem_isFOSpectrum h (Set.mem_insert 0 _))
+  Nat.lt_irrefl 0 (pos_of_mem_isFOSpectrum h (Set.mem_insert_self 0 _))
 
 example :
     evenPos ∈ {S | IsBoundedAritySpectrum 2 S} ∧

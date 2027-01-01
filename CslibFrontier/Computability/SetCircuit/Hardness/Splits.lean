@@ -197,12 +197,12 @@ theorem Constructible.insert_rulesOnSplits {T k ℓ s K : ℕ} {F : Set (Set ℕ
       insert Z₂ (insert Z₁ F) ∪ Set.range X ∪ Set.range Bad ∪
         Set.range fun o => U' o + W' o := fun m _ => Or.inr ⟨some m, rfl⟩
   have h₅ := (h₄.insert_biUnion Finset.univ hmem).insert_compl
-    (X := ⋃ m ∈ (Finset.univ : Finset (Fin K')), X m + Bad m) (Set.mem_insert _ _)
+    (X := ⋃ m ∈ (Finset.univ : Finset (Fin K')), X m + Bad m) (Set.mem_insert_self _ _)
   have h₆ := h₅.insert_inter (X := Z₁ + Z₂) (Y := (⋃ m ∈ (Finset.univ : Finset (Fin K')),
     X m + Bad m)ᶜ) (Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _ (Or.inr ⟨none, rfl⟩)))
     (by simp)
   refine h₆.subset (Set.insert_subset ?_ ?_)
-  · convert Set.mem_insert _ _ using 1
+  · convert Set.mem_insert_self _ _ using 1
     rw [iUnion_bad_eq hK' φ hUeq,
       show Z₁ + Z₂ = {N | IsShaped T N} from (shaped_eq_add hU₀eq).symm]
     ext N

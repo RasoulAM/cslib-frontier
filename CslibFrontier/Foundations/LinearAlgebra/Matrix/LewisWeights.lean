@@ -985,7 +985,7 @@ theorem exists_lewis_weights_general (v : X → ι → ℝ) {p : ℝ} (hp : 0 < 
         map_add' := fun s t => by simp [map_add, add_dotProduct]
         map_smul' := fun c s => by simp [map_smul, smul_dotProduct] }
     have hφ0 : ∀ s : S, φ s = 0 := fun ⟨y, hy⟩ =>
-      Submodule.span_induction (p := fun y hy => φ ⟨y, hy⟩ = 0)
+      Submodule.span_induction (motive := fun y hy => φ ⟨y, hy⟩ = 0)
         (fun _ ⟨x, hx⟩ => hx ▸ hu' x) (map_zero φ)
         (fun a c ha_mem hc_mem ha hc => by
           rw [show (⟨a + c, Submodule.add_mem _ ha_mem hc_mem⟩ : S) =

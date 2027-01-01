@@ -61,7 +61,7 @@ private noncomputable def compile (machine : MultiTapePTM k Bool State Oracle)
 
 private theorem runFrom_prepareInput (prepare : MultiTapeTM (r + 2) Bool PrepareState)
     (coins input outer : List Bool) (t s : ℕ)
-    (h : TransformsTapes prepare (fun inp ws => inp = outer ∧ ws = fun _ => [])
+    (h : TransformsInSpace prepare (fun inp ws => inp = outer ∧ ws = fun _ => [])
       (fun _ _ ws' emitted =>
         ws' = Fin.append (fun _ : Fin r => []) ![coins, input] ∧ emitted = []) t s) :
     (prepareInput (k := k) prepare).runFrom ((prepareInput prepare).initCfg outer) (t + 2) =
@@ -130,7 +130,7 @@ private theorem run_interpret_compile [DecidableEq Oracle]
     (oracle : (q : Query) → StateT Store PMF (spec q)) (coinLaw : PMF Bool)
     (hcoin : ∀ s, (OracleComp.interpret oracle coin).run s = coinLaw.map (fun bit => (bit, s)))
     (coins input outer : List Bool) (time space padding : ℕ) (store : Store)
-    (hprepare : TransformsTapes prepare (fun inp ws => inp = outer ∧ ws = fun _ => [])
+    (hprepare : TransformsInSpace prepare (fun inp ws => inp = outer ∧ ws = fun _ => [])
       (fun _ _ ws' emitted =>
         ws' = Fin.append (fun _ : Fin r => []) ![coins, input] ∧ emitted = []) time space) :
     (OracleComp.interpret oracle ((compile machine prepare).runConfigFrom coin query

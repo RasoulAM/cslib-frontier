@@ -932,12 +932,14 @@ private theorem abs_discCubic_pencil_of_det_zero {A B : Matrix (Fin 3) (Fin 3) �
       Matrix.isHermitian_conjTranspose_mul_self A
   let Q : Matrix (Fin 3) (Fin 3) ℝ := (hH.eigenvectorUnitary : Matrix (Fin 3) (Fin 3) ℝ)
   have hQQ : Qᵀ * Q = 1 := by
-    simpa [Q, Matrix.star_eq_conjTranspose] using Unitary.coe_star_mul_self hH.eigenvectorUnitary
+    simpa [Q, Matrix.star_eq_conjTranspose, Matrix.conjTranspose_eq_transpose_of_trivial] using
+      Unitary.coe_star_mul_self hH.eigenvectorUnitary
   have hQ_sq : Q.det ^ 2 = 1 := by
     have hdet := congrArg Matrix.det hQQ
     simpa only [Matrix.det_mul, Matrix.det_transpose, Matrix.det_one, ← sq] using hdet
   have hQ_diag : Qᵀ * (Aᵀ * A) * Q = Matrix.diagonal hH.eigenvalues := by
-    simpa [Q, Matrix.star_eq_conjTranspose, Unitary.conjStarAlgAut_star_apply] using
+    simpa [Q, Matrix.star_eq_conjTranspose, Matrix.conjTranspose_eq_transpose_of_trivial,
+      Unitary.conjStarAlgAut_star_apply] using
       hH.conjStarAlgAut_star_eigenvectorUnitary
   let A₁ := A * Q
   let B₁ := B * Q

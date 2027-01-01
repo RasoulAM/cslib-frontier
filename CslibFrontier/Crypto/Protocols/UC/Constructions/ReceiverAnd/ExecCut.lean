@@ -1036,7 +1036,7 @@ private theorem execCut_tests_innerTester {NQ NR Q R : Type}
     rw [ProbComp.eval_bind, PMF.mem_support_bind_iff]
     refine ⟨sK', hsK, ?_⟩
     rw [ProbComp.eval_pure, PMF.support_pure]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   exact repliesFitOn_runFrom_inOT party raw otParty subNet (fun r => hcR ⟨r, rfl⟩) e.secParam C
     (corruptRouter C (π e.secParam C)) o (hreach e _ o sO (none, sK) hinit)
 

@@ -598,7 +598,7 @@ private theorem not_steady_stashAdv {NQ NR : Type} (net : WordPort NQ NR) (q0 : 
             (.inr q0) (.inr (rFn m f)) cap
             (Finset.le_sup (f := fun g => (replyOf g).length) (Finset.mem_univ f)), ?_⟩, rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : (Fin m → Bool) → Fin (L + 1) × (Fin L → Bool) := fun f =>
@@ -1068,7 +1068,7 @@ example (S : WordSignatureScheme) (H : List Bool → List Bool → List Bool) :
     have hmem : res ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty 0
         (((fplatQuote.toProtocol 0 ∅).handle (.inl (0, .pollParams))).run st)) := by
       rw [hrun, ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     have hle := hbound ⟨0, 0, ∅⟩ (.inl (0, .pollParams)) st res hmem
     change (attestPartyPort.reply (some (.params pk []))).length ≤ bound ⟨0, 0, ∅⟩ at hle
     have hlen : pk.length ≤ (attestPartyPort.reply (some (.params pk []))).length := by

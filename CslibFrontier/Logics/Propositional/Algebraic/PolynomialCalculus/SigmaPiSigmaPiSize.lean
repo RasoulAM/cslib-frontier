@@ -371,7 +371,7 @@ private theorem finrank_range_le_nDivisionHilbert {ι κ : Type*} [Fintype ι] [
     (c := nDivisionHilbert (Fintype.card ι) (Fintype.card κ) k)
     (fun g hg => by rw [mem_singleton.1 hg]; exact (finrank_map_mulLeft_nDivisionIndicator k).le)
     (by rwa [card_singleton, one_mul])
-  refine hRf (hR.map_axiom 0 (Set.mem_insert _ _) _ ?_)
+  refine hRf (hR.map_axiom 0 (Set.mem_insert_self _ _) _ ?_)
   rw [sub_zero]
   exact nDivisionIndicator_mul_eq_zero_iff.1 (hann _ (mem_singleton_self _))
 
@@ -583,7 +583,7 @@ theorem finrank_range_le_exp_mul_ncard_topProductTerms [Fintype V]
   let π' : Fin t → SigmaPiSigmaPi (V × Unit) := fun j => (π j).map (List.map (unitLift V))
   have hR' : IsPseudoReduction (nDivisionIdeal V Unit) (unitLift V '' F) R' := hbot.symm ▸
     ⟨fun f hf q hq => hR.map_axiom ((unitLift V).symm f)
-      (hf.elim (fun h => h ▸ Set.mem_insert _ _) fun ⟨g, hg, hfg⟩ =>
+      (hf.elim (fun h => h ▸ Set.mem_insert_self _ _) fun ⟨g, hg, hfg⟩ =>
         Set.mem_insert_of_mem _ (hfg ▸ (unitLift V).symm_apply_apply g ▸ hg))
       ((lowDegreeUnitEquiv B).symm q) (Ideal.mem_bot.2 <| sub_eq_zero.2 <|
         congrArg (unitLift V).symm (sub_eq_zero.1 (Ideal.mem_bot.1 hq))),

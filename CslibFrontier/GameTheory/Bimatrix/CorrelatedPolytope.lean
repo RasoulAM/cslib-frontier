@@ -818,7 +818,7 @@ private theorem chickenGame_ncard_pureBestResponse₁_le {y : Fin 2 → ℝ} (hy
         (Set.ncard_singleton 0)).trans hsupp_ge
       rw [Set.mem_ofPred_eq, isPureBestResponse₁_iff] at hi
       fin_cases i
-      · exact Set.mem_singleton 0
+      · exact Set.mem_singleton_self 0
       · have h0 : (chickenGame.A *ᵥ y) 0 ≤ (chickenGame.A *ᵥ y) 1 := hi 0
         linarith
     · refine ((Set.ncard_le_ncard (t := {1}) (fun i hi => ?_) (Set.toFinite _)).trans_eq
@@ -827,7 +827,7 @@ private theorem chickenGame_ncard_pureBestResponse₁_le {y : Fin 2 → ℝ} (hy
       fin_cases i
       · have h1 : (chickenGame.A *ᵥ y) 1 ≤ (chickenGame.A *ᵥ y) 0 := hi 1
         linarith
-      · exact Set.mem_singleton 1
+      · exact Set.mem_singleton_self 1
 
 /-- The `2 × 2` Chicken game is nondegenerate. -/
 theorem chickenGame_isNondegenerate : chickenGame.IsNondegenerate := by

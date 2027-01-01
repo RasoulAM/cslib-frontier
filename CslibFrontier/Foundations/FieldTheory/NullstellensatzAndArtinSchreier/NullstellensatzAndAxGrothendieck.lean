@@ -163,8 +163,8 @@ theorem elimination_ideal_closure {K : Type u} [Field K] [IsAlgClosed K] {n : â„
         simp only [Set.forall_mem_image, MvPolynomial.mem_vanishingIdeal_iff,
           MvPolynomial.aeval_eq_eval, MvPolynomial.eval_rename],
       MvPolynomial.vanishingIdeal_zeroLocus_eq_radical (K := K) I]
-    simp only [elimI, Ideal.mem_radical_iff, Ideal.mem_comap, AlgHom.toRingHom_eq_coe,
-      RingHom.coe_coe, map_pow]
+    simp only [elimI, Ideal.mem_radical_iff, Ideal.mem_comap, AlgHom.toRingHom_eq_ofClass,
+      RingHom.coe_ofClass, map_pow]
   Â· rw [zeroLocus_nonempty_iff_ne_top I, zeroLocus_nonempty_iff_ne_top elimI]
     simp only [elimI, ne_eq, Ideal.eq_top_iff_one, Ideal.mem_comap, map_one]
 

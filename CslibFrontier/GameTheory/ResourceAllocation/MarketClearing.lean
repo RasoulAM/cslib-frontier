@@ -91,7 +91,7 @@ private theorem elasticityEfficiencyBound_le_F {c y : ℝ} (hc : 1 ≤ c) (hy0 :
   have hden1 : 0 < 1 + (c - 1) * y := by
     have := mul_nonneg (sub_nonneg.2 hc) hy0
     linarith
-  rw [div_add' _ _ _ hden1.ne', div_le_div_iff₀ (by positivity) hden1, ← hs_sq]
+  rw [div_add _ _ _ hden1.ne', div_le_div_iff₀ (by positivity) hden1, ← hs_sq]
   have hdiff : ((1 - y) ^ 2 + y * (1 + (s ^ 2 - 1) * y)) * (s + 1) ^ 2 -
       (2 * s + 1) * (1 + (s ^ 2 - 1) * y) = s ^ 2 * ((s + 1) * y - 1) ^ 2 := by ring
   linarith [mul_nonneg (sq_nonneg s) (sq_nonneg ((s + 1) * y - 1))]

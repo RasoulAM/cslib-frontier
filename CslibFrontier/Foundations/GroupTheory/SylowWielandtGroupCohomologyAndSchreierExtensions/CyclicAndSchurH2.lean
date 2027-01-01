@@ -142,7 +142,7 @@ private lemma cyclicNormSum_mem_invariants (ρ : Multiplicative (ZMod n) →* Ad
     induction k with
     | zero => simp [zNat]
     | succ k ih =>
-      rw [← zOne_mul_zNat, map_mul, AddMonoid.End.coe_mul, Function.comp_apply, ih, hact1]
+      rw [← zOne_mul_zNat, map_mul, FunLike.coe_mul_eq_comp, Function.comp_apply, ih, hact1]
   simpa only [zNat, ZMod.natCast_zmod_val, ofAdd_toAdd] using hnat (Multiplicative.toAdd g).val
 
 private lemma cyclicCocycle_eq_std_of_apply_one (ρ : Multiplicative (ZMod n) →* AddMonoid.End A)
@@ -278,7 +278,7 @@ theorem isCoboundary2_cyclicStdCocycle_iff (ρ : Multiplicative (ZMod n) →* Ad
         (∑ j ∈ Finset.range (x + y).val, ρ (zNat j) b) +
         (∑ j ∈ Finset.range x.val, ρ (zNat j) b)
     have hshift : ∀ j : ℕ, ρ g (ρ (zNat j) b) = ρ (zNat (x.val + j)) b := fun j => by
-      rw [← Function.comp_apply (f := ρ g), ← AddMonoid.End.coe_mul, ← map_mul,
+      rw [← Function.comp_apply (f := ρ g), ← FunLike.coe_mul_eq_comp, ← map_mul,
         show g * zNat j = zNat (x.val + j) by simp [zNat, x]]
     have hcat : (∑ j ∈ Finset.range x.val, ρ (zNat j) b) +
         (∑ j ∈ Finset.range y.val, ρ (zNat (x.val + j)) b) =
@@ -306,7 +306,7 @@ realizing `DihedralGroup 4` (`D_8`). -/
   map_one_left _ := zero_mul _
   map_one_right _ := mul_zero _
   cocycle_eq u v w := by
-    simp only [one_apply, AddMonoid.End.coe_one, id_eq, toAdd_mul, Prod.fst_add,
+    simp only [one_apply, FunLike.coe_one_eq_id, id_eq, toAdd_mul, Prod.fst_add,
       Prod.snd_add]
     ring
 
@@ -321,7 +321,7 @@ realizing `QuaternionGroup 2` (`Q_8`). -/
   map_one_left _ := by simp
   map_one_right _ := by simp
   cocycle_eq u v w := by
-    simp only [one_apply, AddMonoid.End.coe_one, id_eq, toAdd_mul, Prod.fst_add,
+    simp only [one_apply, FunLike.coe_one_eq_id, id_eq, toAdd_mul, Prod.fst_add,
       Prod.snd_add]
     ring
 
@@ -339,7 +339,7 @@ private lemma not_isCoboundary2_of_asym_v4
       Multiplicative.ofAdd (1, 0) * Multiplicative.ofAdd (0, 1) := by decide
   apply hasym
   rw [h1, h2]
-  simp only [coboundary2, one_apply, AddMonoid.End.coe_one, id_eq, hcomm]
+  simp only [coboundary2, one_apply, FunLike.coe_one_eq_id, id_eq, hcomm]
   abel
 
 /-- Schur's `D_8` central `2`-cocycle is not a coboundary (the extension is non-split). -/

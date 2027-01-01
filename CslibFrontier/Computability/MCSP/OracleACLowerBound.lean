@@ -103,7 +103,7 @@ private theorem polynomialRestrictions_ofFn_eq (b : Fin n) {τ : ℕ}
       (List.ofFn fun r => polynomialHashWord b.pos.ne' (cs r) ((equivFin n).symm i)).findSome?
         (decodeRestrictionWord b) := funext fun i => by
   rw [polynomialRestrictions_apply,
-    List.ofFn_comp' cs fun c => polynomialHashWord b.pos.ne' c ((equivFin n).symm i),
+    List.ofFn_comp cs fun c => polynomialHashWord b.pos.ne' c ((equivFin n).symm i),
     List.findSome?_map]
   rfl
 

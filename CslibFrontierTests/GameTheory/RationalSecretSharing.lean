@@ -767,7 +767,7 @@ noncomputable def forgedProto :
   prefs := testPrefs
   scheme := forgedAccessScheme
   source := uniformOfFintype (ZMod 3 × Bool)
-  source_mem := Set.mem_singleton _
+  source_mem := Set.mem_singleton_self _
   genuine := 1
   dummy := 0
   genuine_ne_dummy := by decide

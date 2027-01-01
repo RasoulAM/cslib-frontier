@@ -363,7 +363,7 @@ private theorem exists_simplex_z_eval_ne_zero {E : Type*} [CommRing E] [IsDomain
       simp only [Fin.sum_univ_succ, Fin.cons_zero, Fin.cons_succ]
       omega
     · change MvPolynomial.eval (b ∘ Fin.cons e₀ e') Q ≠ 0
-      rw [Fin.comp_cons, MvPolynomial.eval_eq_eval_mv_eval']
+      rw [Fin.comp_cons, MvPolynomial.eval_eq_eval_mv_eval]
       exact hu_eval
 
 /-- Total degree of `P ∈ E[Fin K ⊕ Fin K]` restricted to the `z`-variables (`Sum.inr`). -/

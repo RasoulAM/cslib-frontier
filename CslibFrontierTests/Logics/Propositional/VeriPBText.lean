@@ -345,8 +345,8 @@ example : checkRedOutput G none outProof (some [1])
 
 /-! ### The compiled checker agrees -/
 
-open CslibFrontierTests.Logics.Propositional.VeriPBFast in
 section
+open CslibFrontierTests.Logics.Propositional.VeriPBFast
 
 
 #guard agree F none none proof
@@ -2583,8 +2583,8 @@ The compiled checker `Cslib.Logic.PL.VeriPB.checkRedFast` reaches the same final
 reference run on each fixture, or both reject
 (`CslibFrontierTests.Logics.Propositional.VeriPBFast.agree`). -/
 
-open CslibFrontierTests.Logics.Propositional.VeriPBFast in
 section
+open CslibFrontierTests.Logics.Propositional.VeriPBFast
 
 #guard agreeOPB php32 php32Proof
 #guard agreeOPB php32 (php32Proof.replace "UNSAT : 12" "UNSAT : 11")

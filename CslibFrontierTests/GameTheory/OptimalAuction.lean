@@ -351,7 +351,7 @@ example :
     Measure.dirac (1 / 2 : ℝ) {1 / 2} = 1 ∧
       (myerson (allocation (ι := Fin 2))).IsBayesNash
         (fun _ => Measure.dirac (1 / 2)) (fun _ => 1) (fun _ v => v) :=
-  ⟨Measure.dirac_apply_of_mem (mem_singleton _),
+  ⟨Measure.dirac_apply_of_mem (mem_singleton_self _),
     myerson_isBayesNash_id (B := 1) (fun _ => (ae_dirac_iff measurableSet_Icc).2 (by norm_num))
       mechanism_isDSIC.isMonotone measurable_allocation fun b _ i => by
         rcases (allocation_mem_singleItemFeasible b).1 i with h | h <;> rw [h] <;> norm_num⟩
@@ -409,7 +409,7 @@ example :
         Integrable (fun w => myersonPayment x (Function.update w 0 2) 0)
           (Measure.pi fun _ : Fin 1 => Measure.dirac (-1 : ℝ))) := by
   intro x
-  refine ⟨Measure.dirac_apply_of_mem (mem_singleton _),
+  refine ⟨Measure.dirac_apply_of_mem (mem_singleton_self _),
     integrable_myerson_update (B := 1) (0 : Fin 1) (fun j hj => absurd (Subsingleton.elim j 0) hj)
       (Measurable.ite (measurableSet_le measurable_const (measurable_pi_apply 0))
         measurable_const measurable_const)

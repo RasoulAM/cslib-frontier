@@ -428,7 +428,7 @@ private theorem isBinAbsorbing_rightCenter_of_rightTotal {sig : AlgSig} {α β :
       have hQcov : ∀ i : Fin 2, ∀ a : α, ∃ p ∈ Q, a ∈ (p i).val := fun i a => by
         fin_cases i
         · exact ⟨y, mem_subgen (Set.mem_insert_of_mem x rfl), hy0' ▸ trivial⟩
-        · exact ⟨x, mem_subgen (Set.mem_insert x {y}), hx1' ▸ trivial⟩
+        · exact ⟨x, mem_subgen (Set.mem_insert_self x {y}), hx1' ▸ trivial⟩
       obtain ⟨F, hF, hFQ, hFbaf, hFcov⟩ :=
         exists_baf_nonemptySubalgPow_cover hAbaf Q (isSubalg_subgen _ _) hQcov
       have hall : ∀ i : Fin 2, ∀ p : F, p.val i = topP := fun i => by

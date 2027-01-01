@@ -74,13 +74,13 @@ public theorem transformsTapes_passTM (hVN : V ≠ N) (hVF : V ≠ F) (hNF : N �
       (fun input p ws => input = x ∧ p.val = 1 ∧ ws = Function.update (fun _ => []) V v₀)
       (fun input _ _ p' ws' e => input = x ∧ p'.val = 1 + x.length ∧
         ws' = Function.update (fun _ => []) V v₁ ∧ e = em) tLoop sLoop)
-    (hEe : TransformsTapes Ee (fun _ ws => ws = Function.update (fun _ => []) V v₁)
+    (hEe : TransformsInSpace Ee (fun _ ws => ws = Function.update (fun _ => []) V v₁)
       (fun _ ws ws' e => ws' = ws ∧ e = ee) tEe sEe)
-    (hNe : TransformsTapes Ne (fun _ ws => ws = Function.update (fun _ => []) V v₁)
+    (hNe : TransformsInSpace Ne (fun _ ws => ws = Function.update (fun _ => []) V v₁)
       (fun _ ws ws' e => ws' = Function.update ws N v' ∧ e = []) tNe sNe)
-    (hC : TransformsTapes Cm (fun _ ws => ws = Function.update (fun _ => []) V v')
+    (hC : TransformsInSpace Cm (fun _ ws => ws = Function.update (fun _ => []) V v')
       (fun _ ws ws' e => ws' = Function.update ws C c' ∧ e = []) tC sC) :
-    TransformsTapes (passTM r E Nm Ee Ne Cm V N F C hVN hVF hNF)
+    TransformsInSpace (passTM r E Nm Ee Ne Cm V N F C hVN hVF hNF)
       (fun inp ws => inp = x ∧ ws = passTapes V C v₀ c)
       (fun _ _ ws' e => ws' = passTapes V C v' c' ∧ e = em ++ ee)
       (3 * (c.length + 1) + (tLoop +
@@ -89,7 +89,7 @@ public theorem transformsTapes_passTM (hVN : V ≠ N) (hVF : V ≠ F) (hNF : N �
       (c.length + 1 + K + (sLoop +
         ((sEe + (sNe + ((v₁.length + 1 + K) + ((4 * v'.length + K + 15) +
           (v'.length + 1 + K))))) + (sC + K)))) := by
-  have hclear := ((transformsTapes_clearWork_tapeEmb C c).imp
+  have hclear := ((transformsInSpace_clearWork_tapeEmb C c).imp
     (P' := fun inp ws => inp = x ∧ ws = passTapes V C v₀ c)
     (Q' := fun _ _ ws' e => ws' = Function.update (fun _ => []) V v₀ ∧ e = [])
     (fun _ _ ⟨_, h⟩ => by simp [h, passTapes])
@@ -120,13 +120,13 @@ tidily. -/
 public theorem computesTidily_multiPassTM {pass : MultiTapeTM K Bool SP} (hVC : V ≠ C)
     (x : List Bool) (passes : ℕ) (vs cs es : ℕ → List Bool) (ef : List Bool)
     {tI sI tP sP tF sF : ℕ}
-    (hI : TransformsTapes I (fun inp ws => inp = x ∧ ws = fun _ => [])
+    (hI : TransformsInSpace I (fun inp ws => inp = x ∧ ws = fun _ => [])
       (fun _ _ ws' em => ws' = Function.update (fun _ => []) V (vs 0) ∧ em = []) tI sI)
-    (hpass : ∀ i ≤ passes, TransformsTapes pass
+    (hpass : ∀ i ≤ passes, TransformsInSpace pass
       (fun inp ws => inp = x ∧ ws = passTapes V C (vs i) (cs i))
       (fun _ _ ws' em => ws' = passTapes V C (vs (i + 1)) (cs (i + 1)) ∧ em = es i) tP sP)
     (hfirst : cs 0 = []) (hcs : ∀ i < passes, cs (i + 1) ≠ []) (hlast : cs (passes + 1) = [])
-    (hF : TransformsTapes Fm
+    (hF : TransformsInSpace Fm
       (fun _ ws => ws = Function.update (fun _ => []) V (vs (passes + 1)))
       (fun _ ws ws' em => ws' = ws ∧ em = ef) tF sF) :
     (multiPassTM I pass Fm V C).ComputesTidilyInTimeAndSpace x
@@ -135,9 +135,9 @@ public theorem computesTidily_multiPassTM {pass : MultiTapeTM K Bool SP} (hVC : 
       (sI + ((2 * K * sP + K) + (sF + ((vs (passes + 1)).length + 1 + K)))) := by
   let P (n : ℕ) (inp : List Bool) (ws : Fin K → List Bool) (em : List Bool) : Prop :=
     inp = x ∧ ws = passTapes V C (vs n) (cs n) ∧ em = ((List.range n).map es).flatten
-  have hround : ∀ n < passes, ∀ acc, TransformsTapes pass (fun inp ws => P n inp ws acc)
+  have hround : ∀ n < passes, ∀ acc, TransformsInSpace pass (fun inp ws => P n inp ws acc)
       (fun inp _ ws' e => P (n + 1) inp ws' (acc ++ e) ∧ ws' C ≠ []) tP sP := by
-    -- vendored: `TransformsTapes` is stated with run paths since cslib #1117
+    -- vendored: cslib #1117 put the original `TransformsTapes` on run paths
     refine fun n hn acc => transformsTapes_iff_runFrom.mpr ?_
     rintro inp ws out ⟨hin, hws, rfl⟩
     obtain ⟨ws', e, hrun, ⟨h, rfl⟩, hsp⟩ :=
@@ -147,9 +147,9 @@ public theorem computesTidily_multiPassTM {pass : MultiTapeTM K Bool SP} (hVC : 
   let R (inp : List Bool) (ws : Fin K → List Bool) (em : List Bool) : Prop :=
     inp = x ∧ ws = Function.update (fun _ => []) V (vs (passes + 1)) ∧
       em = ((List.range (passes + 1)).map es).flatten
-  have hstop : ∀ acc, TransformsTapes pass (fun inp ws => P passes inp ws acc)
+  have hstop : ∀ acc, TransformsInSpace pass (fun inp ws => P passes inp ws acc)
       (fun inp _ ws' e => R inp ws' (acc ++ e) ∧ ws' C = []) tP sP := by
-    -- vendored: `TransformsTapes` is stated with run paths since cslib #1117
+    -- vendored: cslib #1117 put the original `TransformsTapes` on run paths
     refine fun acc => transformsTapes_iff_runFrom.mpr ?_
     rintro inp ws out ⟨hin, hws, rfl⟩
     obtain ⟨ws', e, hrun, ⟨h, rfl⟩, hsp⟩ :=
@@ -157,17 +157,18 @@ public theorem computesTidily_multiPassTM {pass : MultiTapeTM K Bool SP} (hVC : 
     refine ⟨ws', _, hrun, ⟨⟨hin, by rw [h, hlast, passTapes_nil hVC], by simp [List.range_succ]⟩,
       ?_⟩, hsp⟩
     simp [h, passTapes, hlast]
-  have hloop := transformsTapes_repeatUntilBlank C hround hstop
-  have hclear : TransformsTapes ((clearWork Bool).extendTapes (tapeEmb V))
+  have hloop := transformsInSpace_repeatUntilBlank C hround hstop
+  have hclear : TransformsInSpace ((clearWork Bool).extendTapes (tapeEmb V))
       (fun _ ws => ws = Function.update (fun _ => []) V (vs (passes + 1)))
       (fun _ _ ws' em => ws' = (fun _ => []) ∧ em = [])
       (3 * ((vs (passes + 1)).length + 1)) ((vs (passes + 1)).length + 1 + K) :=
-    (transformsTapes_clearWork_tapeEmb V (vs (passes + 1))).imp (fun _ _ h => by simp [h])
+    (transformsInSpace_clearWork_tapeEmb V (vs (passes + 1))).imp (fun _ _ h => by simp [h])
       (fun _ _ _ _ hws ⟨h, he⟩ => ⟨by rw [h, hws]; simp, he⟩) le_rfl le_rfl
   have hfin := (hF.imp (fun _ _ h => h) (fun _ _ _ _ hws ⟨h, he⟩ => ⟨h.trans hws, he⟩) le_rfl
     le_rfl).seq_eq hclear
-  have hmain := transformsTapes_seq hloop hfin fun _ _ _ _ _ h => h.2.1
-  refine (transformsTapes_seq hI hmain fun _ _ _ _ ⟨hin, _⟩ ⟨h, _⟩ =>
+  have hmain := transformsInSpace_seq hloop hfin fun _ _ _ _ _ h => h.2.1
+  rw [Turing.MultiTapeTM.computesTidily_iff_transformsInSpace]
+  refine (transformsInSpace_seq hI hmain fun _ _ _ _ ⟨hin, _⟩ ⟨h, _⟩ =>
     ⟨hin, by rw [h, hfirst, passTapes_nil hVC], rfl⟩).imp (fun _ _ h => h) ?_ le_rfl le_rfl
   rintro _ _ _ _ _ ⟨_, _, _, ⟨-, rfl⟩, ⟨_, _, _, ⟨-, -, rfl⟩, ⟨rfl, rfl⟩, rfl⟩, rfl⟩
   simp

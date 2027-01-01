@@ -34,15 +34,15 @@ example :
   decide
 
 example :
-    padicValNat 2 ((3 + 1).choose 3) = kummerCarryCount 2 3 1 ∧
-      (2 - 1) * padicValNat 2 ((3 + 1).choose 3) + (Nat.digits 2 (3 + 1)).sum =
+    multiplicity 2 ((3 + 1).choose 3) = kummerCarryCount 2 3 1 ∧
+      (2 - 1) * multiplicity 2 ((3 + 1).choose 3) + (Nat.digits 2 (3 + 1)).sum =
         (Nat.digits 2 3).sum + (Nat.digits 2 1).sum ∧
       kummerCarryCount 2 3 1 =
         ((Finset.Icc 1 (3 + 1)).filter (fun j => 2 ^ j ≤ 3 % 2 ^ j + 1 % 2 ^ j)).card :=
   kummer_choose_padicVal_eq_carries Nat.prime_two 3 1
 
 example :
-    (3 - 1) * padicValNat 3 (Nat.multinomial ({0, 1, 2} : Finset ℕ) (fun i => i + 1)) +
+    (3 - 1) * multiplicity 3 (Nat.multinomial ({0, 1, 2} : Finset ℕ) (fun i => i + 1)) +
         (Nat.digits 3 (∑ i ∈ ({0, 1, 2} : Finset ℕ), (i + 1))).sum =
       ∑ i ∈ ({0, 1, 2} : Finset ℕ), (Nat.digits 3 (i + 1)).sum :=
   kummer_multinomial_padicVal Nat.prime_three {0, 1, 2} (fun i => i + 1)
@@ -55,8 +55,8 @@ example :
     (odd_choose_iff_and_glaisher_count 5).right⟩
 
 example :
-    (((7 : ℕ).factorial / 5 ^ padicValNat 5 (7 : ℕ).factorial : ℕ) : ℤ) ≡
-      (-1 : ℤ) ^ padicValNat 5 (7 : ℕ).factorial *
+    (((7 : ℕ).factorial / 5 ^ multiplicity 5 (7 : ℕ).factorial : ℕ) : ℤ) ≡
+      (-1 : ℤ) ^ multiplicity 5 (7 : ℕ).factorial *
         (∏ j ∈ Finset.range 2, (((7 / 5 ^ j) % 5).factorial : ℤ)) [ZMOD (5 : ℤ)] ∧
       ¬ 5 ∣ (3 + 4).choose 3 / 5 ^ kummerCarryCount 5 3 4 ∧
       (((3 + 4).choose 3 / 5 ^ kummerCarryCount 5 3 4 : ℕ) : ℤ) *
@@ -68,11 +68,11 @@ example :
     (stickelberger_and_anton_unit_modEq (p := 5) (by norm_num)).right 3 4 2 (by decide)⟩
 
 example :
-    5 ^ (3 + padicValNat 5 5 + padicValNat 5 1 + padicValNat 5 (5 - 1) +
-        padicValNat 5 ((5 : ℕ).choose 1)) ∣
+    5 ^ (3 + multiplicity 5 5 + multiplicity 5 1 + multiplicity 5 (5 - 1) +
+        multiplicity 5 ((5 : ℕ).choose 1)) ∣
       (5 * 5).choose (5 * 1) - (5 : ℕ).choose 1 ∧
-      3 ^ (2 + padicValNat 3 3 + padicValNat 3 1 + padicValNat 3 (3 - 1) +
-          padicValNat 3 ((3 : ℕ).choose 1)) ∣
+      3 ^ (2 + multiplicity 3 3 + multiplicity 3 1 + multiplicity 3 (3 - 1) +
+          multiplicity 3 ((3 : ℕ).choose 1)) ∣
         (3 * 3).choose (3 * 1) - (3 : ℕ).choose 1 ∧
       ¬ 3 ^ 3 ∣ (3 * 2).choose (3 * 1) - (2 : ℕ).choose 1 :=
   ⟨jacobsthal_kazandzidis_choose_dvd.left 5 5 1 (by norm_num) (by decide) (by decide) (by decide),

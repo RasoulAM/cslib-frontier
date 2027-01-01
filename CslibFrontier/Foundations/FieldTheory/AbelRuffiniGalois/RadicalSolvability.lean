@@ -317,7 +317,7 @@ private theorem isRadicalIntermediate_top_of_solvable_gal {K : Type u} [Field K]
           rw [IntermediateField.adjoin_simple_toSubalgebra_of_isAlgebraic
             (IsAlgebraic.of_finite F α)] at hx_top
           refine Algebra.adjoin_induction
-            (p := fun y _ => y.val ∈ IntermediateField.adjoin K ((F : Set E) ∪ {α.val}))
+            (motive := fun y _ => y.val ∈ IntermediateField.adjoin K ((F : Set E) ∪ {α.val}))
             (fun z hz => ?_) (fun r => ?_)
             (fun _ _ _ _ ih1 ih2 => add_mem ih1 ih2)
             (fun _ _ _ _ ih1 ih2 => mul_mem ih1 ih2) hx_top
@@ -451,7 +451,7 @@ theorem galois_solvableByRadicals_iff {K : Type u} [Field K] [CharZero K] (f : P
           have : NeZero n := ⟨by omega⟩
           obtain ⟨k, _, hk⟩ := hζ.eq_pow_of_pow_eq_one hy'
           rw [← hk, map_pow, map_pow, hζ_eq]
-        exact AlgEquiv.ext fun x => Algebra.adjoin_induction (p := fun y _ => σ y = τ y)
+        exact AlgEquiv.ext fun x => Algebra.adjoin_induction (motive := fun y _ => σ y = τ y)
           hroots_eq hL_eq
           (fun _ _ _ _ ih1 ih2 => by rw [map_add, map_add, ih1, ih2])
           (fun _ _ _ _ ih1 ih2 => by rw [map_mul, map_mul, ih1, ih2])

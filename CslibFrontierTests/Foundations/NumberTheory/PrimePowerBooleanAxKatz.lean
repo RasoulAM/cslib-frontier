@@ -323,14 +323,14 @@ theorem threshold_and_general_majority_witnesses :
       let f : (Fin 3 → Bool) → Bool := fun x => decide (x 0 = true ∧ x 1 != x 2);
       (∀ x : Fin 3 → Bool, evalOnBool P x = 0 ↔ f x = false) ∧
       3 ≤ (2 ^ 1 - 1 + 2 ^ 0 *
-        padicValNat 2 (univ.filter fun x : Fin 3 → Bool => f x = false).card) * P.totalDegree ∧
+        multiplicity 2 (univ.filter fun x : Fin 3 → Bool => f x = false).card) * P.totalDegree ∧
       2 ≤ P.totalDegree) ∧
     (let P : MvPolynomial (Fin 3) (ZMod (3 ^ 1)) := X 0 + X 1 - X 0 * X 1 + X 2;
       let f : (Fin 3 → Bool) → Bool := fun x => decide (x 0 = true ∨ x 1 = true ∨ x 2 = true);
       let Δ := ∑ x : Fin 3 → Bool,
         (if boolCubeWeight x % 2 = 0 then (1 : ℤ) else -1) * (if f x = false then 1 else 0);
       (∀ x : Fin 3 → Bool, evalOnBool P x = 0 ↔ f x = false) ∧
-      3 ≤ (3 ^ 1 - 1 + (3 - 1) * 3 ^ 0 * padicValNat 3 Δ.natAbs) * P.totalDegree ∧
+      3 ≤ (3 ^ 1 - 1 + (3 - 1) * 3 ^ 0 * multiplicity 3 Δ.natAbs) * P.totalDegree ∧
       2 ≤ P.totalDegree) := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro P
@@ -358,8 +358,8 @@ theorem threshold_and_general_majority_witnesses :
       exact htab (boolCubeWeight x) (boolCubeWeight_le x)
     have h := le_mul_totalDegree_of_threshold (p := 2) (e := 1) (n := 4) (k := 3)
       le_rfl (by decide) (by decide) P fun x y hx hy => sep_of_zero_iff hrep x y hx (by omega)
-    have hval : padicValNat 2 (Nat.choose 3 2) = 0 := by
-      rw [show Nat.choose 3 2 = 3 by decide, Nat.padicValNat_def]
+    have hval : multiplicity 2 (Nat.choose 3 2) = 0 := by
+      rw [show Nat.choose 3 2 = 3 by decide]
       exact multiplicity_eq_of_dvd_of_not_dvd (by decide) (by decide)
     rw [show 4 - 1 = 3 by decide, show 3 - 1 = 2 by decide, hval] at h
     exact ⟨hrep, by omega⟩
@@ -375,8 +375,7 @@ theorem threshold_and_general_majority_witnesses :
     have h := le_mul_totalDegree_of_bool_zero_iff_two_pow (e := 1) (n := 3) le_rfl f P
       (weakRep_of_zero_iff hrep) hfalse htrue
     have hcard : (univ.filter fun x : Fin 3 → Bool => f x = false).card = 6 := by decide
-    have hval : padicValNat 2 6 = 1 := by
-      rw [Nat.padicValNat_def]
+    have hval : multiplicity 2 6 = 1 := by
       exact multiplicity_eq_of_dvd_of_not_dvd (by decide) (by decide)
     have hdeg : 2 ≤ P.totalDegree := by
       have h' := h
@@ -393,11 +392,11 @@ theorem threshold_and_general_majority_witnesses :
     have hΔ : Δ ≠ 0 := by rw [hΔeq]; decide
     have h := le_mul_totalDegree_of_bool_zero_iff (p := 3) (e := 1) (n := 3) le_rfl f P
       (weakRep_of_zero_iff hrep) hΔ
-    have hval : padicValNat 3 Δ.natAbs = 0 := by
-      rw [hΔeq, Int.natAbs_one, Nat.padicValNat_def]
+    have hval : multiplicity 3 Δ.natAbs = 0 := by
+      rw [hΔeq, Int.natAbs_one]
       exact multiplicity_eq_of_dvd_of_not_dvd (by decide) (by decide)
     have hdeg : 2 ≤ P.totalDegree := by
-      have h' : 3 ≤ (3 ^ 1 - 1 + (3 - 1) * 3 ^ 0 * padicValNat 3 Δ.natAbs) * P.totalDegree := h
+      have h' : 3 ≤ (3 ^ 1 - 1 + (3 - 1) * 3 ^ 0 * multiplicity 3 Δ.natAbs) * P.totalDegree := h
       rw [hval] at h'
       omega
     exact ⟨hrep, h, hdeg⟩

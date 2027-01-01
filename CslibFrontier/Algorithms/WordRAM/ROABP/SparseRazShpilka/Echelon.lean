@@ -679,7 +679,7 @@ private theorem ghostBasisInv_insertRow (hprime : p.Prime) {S : Set (Fin n)}
   set r := reduceRowNat p st row
   have hsub := Submodule.span_mono (R := ZMod p) (Set.subset_insert qpoly spanSet)
   have hq_mem : qpoly ∈ Submodule.span (ZMod p) (insert qpoly spanSet) :=
-    Submodule.subset_span (Set.mem_insert _ _)
+    Submodule.subset_span (Set.mem_insert_self _ _)
   cases hfn : firstNonzero? w r with
   | none =>
     have hr0 : ∀ j, r j = 0 := (firstNonzero?_eq_none_iff r).mp hfn
@@ -846,7 +846,7 @@ theorem processLayerNat_spec (hprime : p.Prime)
   have hq_supp : ∀ g u, curr.has u = 1 → qFull g u ∈ supported (ZMod p) (insert v S) :=
     fun _ u hu => Subalgebra.mul_mem _
       (MvPolynomial.supported_mono (Set.subset_insert v S) (hb.supported u hu))
-      (Subalgebra.pow_mem _ (MvPolynomial.X_mem_supported.mpr (Set.mem_insert v S)) _)
+      (Subalgebra.pow_mem _ (MvPolynomial.X_mem_supported.mpr (Set.mem_insert_self v S)) _)
   let groupSet (k : ℕ) : Set (active × Fin exps.length) := {pair | pair.snd.val < k}
   let groupTarget (k : ℕ) (j : Fin w) : MvPolynomial (Fin n) (ZMod p) :=
     ∑ g : Fin exps.length, if g.val < k then

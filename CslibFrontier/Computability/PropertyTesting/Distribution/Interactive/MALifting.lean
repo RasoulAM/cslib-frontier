@@ -235,7 +235,7 @@ assumption on `Proof` (hardwiring one honest proof for `q`). -/
 theorem singleton_ma_to_tester [Fintype α] {Proof : Type} {M : MADistVerifier α Proof}
     {q : PMF α} {ε : ℝ} (hM : IsMADistTester M {q} ε (2 / 3) (1 / 3)) :
     ∃ T : (Fin M.samples → α) → PMF Bool, Cslib.DistributionTesting.IsTester T {q} ε := by
-  obtain ⟨π, hπ⟩ := hM.complete q (Set.mem_singleton q)
+  obtain ⟨π, hπ⟩ := hM.complete q (Set.mem_singleton_self q)
   rw [MADistVerifier.acceptProb_eq] at hπ
   refine ⟨M.verify π, ⟨fun p hp => ?_, fun p hfar => ?_⟩⟩
   · rw [Set.mem_singleton_iff.mp hp]

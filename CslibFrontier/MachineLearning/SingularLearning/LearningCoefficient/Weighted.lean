@@ -56,7 +56,7 @@ private theorem sublevel_inside_ball (hw : ∀ i, 0 < wt i) (hd : 0 < D)
     (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x)
     (hr : 0 < r) :
     ∀ᶠ ε in 𝓝[>] (0 : ℝ), {x | f x ≤ ε} ⊆ Metric.ball 0 r := by
-  obtain ⟨c, hpos, hmin⟩ := (isCompact_sphere (0 : ι → ℝ) r).exists_forall_le'
+  obtain ⟨c, hpos, hmin⟩ := (isCompact_sphere (0 : ι → ℝ) r).exists_forall_le
     hc.continuousOn (a := 0) (fun x hx => hp x (by rintro rfl; simp [hr.ne] at hx))
   filter_upwards [nhdsWithin_le_nhds (Iio_mem_nhds hpos)] with ε hε
   intro x hx

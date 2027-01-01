@@ -310,7 +310,7 @@ theorem abs_streamPrefix_diffDigit_sub_lt {z : ℝ} {N : ℕ → ℤ}
     (hN : IsScaledApprox z N) (T : ℕ) :
     |streamPrefix (diffDigit N) T - z| < 2 / (2 : ℝ) ^ T := by
   have hpos : (0 : ℝ) < (2 : ℝ) ^ T := by positivity
-  rw [streamPrefix_diffDigit, div_sub' hpos.ne', abs_div, abs_of_pos hpos]
+  rw [streamPrefix_diffDigit, div_sub hpos.ne', abs_div, abs_of_pos hpos]
   exact div_lt_div_of_pos_right (hN T) hpos
 
 /-- **Lemma 10.1 (exact representation)** [OpenAI2026LogSpace, Lemma 10.1]: the difference digits

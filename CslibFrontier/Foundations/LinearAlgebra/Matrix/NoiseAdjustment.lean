@@ -275,7 +275,7 @@ theorem HasFirstOrderExpansion.opNorm_symmEstimator_sub_le {ι : Type*} [Fintype
   have hquad (i j : ι) (hij : i ≤ j) :
       |unitSum i j ⬝ᵥ ((Θhat - Θ) *ᵥ unitSum i j)| ≤ 4 * C * δ + 4 * ε / δ := by
     have hC : 0 ≤ C := @HasFirstOrderExpansion.nonneg_const _ _ ⟨i⟩ _ _ _ hB
-    rw [sub_mulVec, dotProduct_sub, quad_symmEstimator_unitSum _ hij, div_sub' hδ.ne',
+    rw [sub_mulVec, dotProduct_sub, quad_symmEstimator_unitSum _ hij, div_sub hδ.ne',
       abs_div, abs_of_pos hδ]
     have hCsq : C * (δ * (unitSum i j ⬝ᵥ unitSum i j)) ^ 2 ≤ C * (δ * 2) ^ 2 :=
       mul_le_mul_of_nonneg_left (pow_le_pow_left₀

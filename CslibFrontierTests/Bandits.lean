@@ -1190,7 +1190,7 @@ example :
   have hR : ∀ i j : Bool, ‖mpPayoff i j - 0‖ ≤ 1 := fun i j => by
     cases i <;> cases j <;> norm_num [mpPayoff]
   obtain ⟨rule, _, hbd⟩ := exists_approachStrategy_of_response hcomplete hcvx
-    (Set.mem_singleton 0) mpPayoff zero_le_one hR mpPayoff_response
+    (Set.mem_singleton_self 0) mpPayoff zero_le_one hR mpPayoff_response
   refine ⟨halfspace_of_response mpPayoff_response, rule, fun adv T hT => ?_⟩
   exact ⟨(hbd adv T hT).1, (hbd adv T hT).2.1,
     ((hbd adv 16 (by decide)).2.2 1 one_pos).trans_eq (by norm_num)⟩

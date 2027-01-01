@@ -285,7 +285,7 @@ theorem isPairConsistent_insert {C : Type} (i₀ : P) (x₀ : Q i₀) (S : Set (
         IsPairConsistent S y a := by
   constructor
   · intro h
-    exact ⟨h i₀ x₀ (Set.mem_insert _ _), fun i x hx => h i x (Set.mem_insert_of_mem _ hx)⟩
+    exact ⟨h i₀ x₀ (Set.mem_insert_self _ _), fun i x hx => h i x (Set.mem_insert_of_mem _ hx)⟩
   · rintro ⟨h0, hS⟩ i x hx c₁ c₂ h1 h2
     rcases Set.mem_insert_iff.mp hx with heq | hxS
     · cases heq

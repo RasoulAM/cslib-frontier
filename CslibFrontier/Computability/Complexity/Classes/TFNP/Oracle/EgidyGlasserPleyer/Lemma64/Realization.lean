@@ -211,7 +211,7 @@ private theorem Safe.exists_agree_succ (ht : t.Safe) {F : Finset (List Bool)} (h
   obtain ⟨wt, hvt, hlet, hdomt, hWt⟩ := ht.extend w' k hv hle hdom'
     (insert u {v | v.length = stage k + 1 ∧ T v = some true})
     (by rintro v (rfl | ⟨h, -⟩) <;> [exact length_eq_of_mem_searchSpace huS; exact h])
-    ⟨u, Set.mem_insert _ _, huS⟩
+    ⟨u, Set.mem_insert_self _ _, huS⟩
   have hbelow := fun v hv hlt => eq_of_length_lt hT hvt (extends_of_le hlet) hdom' hdomt hWt huT
     hagree (v := v) hv hlt
   let ŵ : PartialOracle := fun v => if v.length = stage (k + 1) ∧ v ∈ T.dom then T v else wt v

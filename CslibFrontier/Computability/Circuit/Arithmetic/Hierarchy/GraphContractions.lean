@@ -740,7 +740,7 @@ theorem path_exists_affineABP (K : Type u) [CommSemiring K] (n : ℕ) :
             (fun i x y => X (pathMiddleVar m q i x y)) z) =
           chainPrefix m (fun x => X (e (pathLeftVar m q x)))
             (fun i x y => X (e (pathMiddleVar m q i x y))) z := by
-        simpa only [AlgHom.toRingHom_eq_coe, RingHom.coe_coe, rename_X] using
+        simpa only [AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, rename_X] using
           map_chainPrefix (MvPolynomial.rename e).toRingHom m
             (fun x => (X (pathLeftVar m q x) : MvPolynomial ((path q).TableVar q) K))
             (fun i x y => X (pathMiddleVar m q i x y)) z

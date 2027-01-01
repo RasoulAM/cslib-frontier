@@ -797,10 +797,10 @@ theorem bnFamilySpan_le_bnCondSpan_of_isMoral {m : ℕ} {G : BayesNetDAG m} (hmo
             funext fun j => False.elim (hemp ⟨j.val, j.property⟩)
           simp only [heq, ↓reduceIte]
         rw [hconst]
-        exact Submodule.subset_span (Set.mem_insert _ _)
+        exact Submodule.subset_span (Set.mem_insert_self _ _)
   rw [bnFamilySpan, Submodule.span_le]
   rintro v (rfl | ⟨⟨k, d, b⟩, rfl⟩)
-  · exact Submodule.subset_span (Set.mem_insert _ _)
+  · exact Submodule.subset_span (Set.mem_insert_self _ _)
   · have hpa := hparent_mem k.val k rfl d
     have hcond : bnCondSecurityPayoff G price ⟨k, d⟩ ∈ bnCondSpan G price :=
       Submodule.subset_span (Set.mem_insert_of_mem _ ⟨⟨k, d⟩, rfl⟩)
@@ -1187,12 +1187,12 @@ theorem IsCARAMarketEquilibrium.marginal_eq_caraEqStatePrice {S : Type*} [Fintyp
         log_marginal_eq (hP j ω') (hZ_pos j)]
       sum_ring]
     exact Submodule.sub_mem _ (Submodule.sub_mem _ (hlog j)
-      (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert _ _))))
+      (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_self _ _))))
       (Submodule.sum_mem _ fun s _ =>
         Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_of_mem _ ⟨s, rfl⟩)))
   have hμ_eq (j₁ j₂ : ι) : μ j₁ = μ j₂ :=
     eq_of_sum_sub_mul_log_eq_zero (hμ_pos j₁) (hμ_pos j₂)
-      (Submodule.span_induction (p := fun v _ => ∑ ω', (μ j₁ ω' - μ j₂ ω') * v ω' = 0)
+      (Submodule.span_induction (motive := fun v _ => ∑ ω', (μ j₁ ω' - μ j₂ ω') * v ω' = 0)
         (fun v hv => by rcases hv with rfl | ⟨s, rfl⟩
                         · simp only [mul_one, sum_sub_distrib, hμ_sum1, sub_self]
                         · simp only [sub_mul, sum_sub_distrib, hμ_orth, sub_self])
@@ -1344,17 +1344,17 @@ private theorem span_bnFamilyNetPayoff_eq {m : ℕ} (G : BayesNetDAG m)
       bnFamilySpan G := by
   refine le_antisymm (Submodule.span_le.mpr fun v hv => ?_) (Submodule.span_le.mpr fun v hv => ?_)
   · rcases hv with rfl | ⟨s, rfl⟩
-    · exact Submodule.subset_span (Set.mem_insert _ _)
+    · exact Submodule.subset_span (Set.mem_insert_self _ _)
     · rw [show bnFamilyNetPayoff G q s = bnFamilyIndicator G s - q s • (fun _ => (1 : ℝ)) from
         funext fun ω => by simp [bnFamilyNetPayoff_apply]]
       exact Submodule.sub_mem _ (Submodule.subset_span (Set.mem_insert_of_mem _ ⟨s, rfl⟩))
-        (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert _ _)))
+        (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_self _ _)))
   · rcases hv with rfl | ⟨s, rfl⟩
-    · exact Submodule.subset_span (Set.mem_insert _ _)
+    · exact Submodule.subset_span (Set.mem_insert_self _ _)
     · rw [show bnFamilyIndicator G s = bnFamilyNetPayoff G q s + q s • (fun _ => (1 : ℝ)) from
         funext fun ω => by simp [bnFamilyNetPayoff_apply]]
       exact Submodule.add_mem _ (Submodule.subset_span (Set.mem_insert_of_mem _ ⟨s, rfl⟩))
-        (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert _ _)))
+        (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_self _ _)))
 
 private theorem cara_bnFamily_equilibrium_exists {m : ℕ} {G : BayesNetDAG m}
     {cpts : ι → BNCPT G} (hpos : ∀ i, (cpts i).IsPos) {τ : ι → ℝ} (hτ : ∀ i, 0 < τ i)

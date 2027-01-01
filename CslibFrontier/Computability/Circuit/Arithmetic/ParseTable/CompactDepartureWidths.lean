@@ -183,7 +183,7 @@ theorem VertexIteration.deps_departure_mem_quantities :
       (2 ^ T.degrees.headD T.port) (T.inputLanes r 0) ((x.1, d), x.2)) at hp
     unfold refreshDeps at hp
     rw [decodeArc_arcNumber] at hp
-    exact VertexIteration.refreshKeys_mem_quantities hp (Or.inl ⟨x, Set.mem_singleton x, rfl⟩)
+    exact VertexIteration.refreshKeys_mem_quantities hp (Or.inl ⟨x, Set.mem_singleton_self x, rfl⟩)
   | k + 1, n, _, _, .cons block rest, x, d, p, hp => by
     simp only [VertexIteration.deps, Nat.add_eq_zero_iff, one_ne_zero, and_false, false_and,
       ite_false] at hp

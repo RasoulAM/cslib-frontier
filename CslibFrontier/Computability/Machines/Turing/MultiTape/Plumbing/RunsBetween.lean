@@ -19,7 +19,7 @@ import Mathlib.Tactic.Ring
 /-!
 # Runs between configurations with shifted words
 
-`Turing.MultiTapeTM.TransformsTapes` describes machines that start and halt with every word at
+`Turing.MultiTapeTM.TransformsInSpace` describes machines that start and halt with every word at
 the start of its tape and every head on the first cell of its word. Some machines keep a word at a
 drifting position, for example a stack that grows to the left. This file describes runs between
 arbitrary configurations and transports specifications to configurations whose words sit anywhere.
@@ -32,7 +32,7 @@ configuration shifted by `δ` is `tapesCfg input ws δ δ out`.
 
 `Turing.MultiTapeTM.RunsBetween tm c c' t s` says that `tm`, started in its initial state on the
 tapes of `c`, has halted on the tapes of `c'` after `t` steps, using at most `s` cells. Such runs
-compose sequentially, embed into machines with more tapes, follow from `TransformsTapes`
+compose sequentially, embed into machines with more tapes, follow from `TransformsInSpace`
 specifications at any shift, and accumulate along the loop `Turing.MultiTapeTM.whileCond`.
 
 ## Main definitions
@@ -47,7 +47,7 @@ specifications at any shift, and accumulate along the loop `Turing.MultiTapeTM.w
 * `Turing.MultiTapeTM.HaltsAt.seq`: exact halting times add under sequential composition.
 * `Turing.MultiTapeTM.RunsBetween.shift`, `.seq`, `.extendTapes`, `.of_transformsTapes`,
   `.of_transformsTapes_eq`: shifting, composition, tape embedding, and transport from
-  `TransformsTapes`.
+  `TransformsInSpace`.
 * `Turing.MultiTapeTM.step_tapesCfg`: one step from a shifted word configuration.
 * `Turing.MultiTapeTM.runsBetween_whileCond`: loops, with the costs of the rounds adding up.
 -/
@@ -229,11 +229,11 @@ theorem extendTapes (e : Fin k ↪ Fin k') {c : Cfg k' Symbol Unit input}
   exact ⟨(runFrom_extendTapes ..).trans (congrArg (embed e · c.workTapes c.workTapePos) h.1),
     (space_extendTapes_le tm e _ t).trans (Nat.add_le_add_right h.2 _)⟩
 
-/-- A `TransformsTapes` specification, read as runs between shifted word configurations. -/
+/-- A `TransformsInSpace` specification, read as runs between shifted word configurations. -/
 theorem of_transformsTapes
     {P : (input : List Symbol) → (Fin k → List Symbol) → Prop}
     {Q : (input : List Symbol) → (Fin k → List Symbol) → (Fin k → List Symbol) →
-      List Symbol → Prop} (h : TransformsTapes tm P Q t s) {ws : Fin k → List Symbol}
+      List Symbol → Prop} (h : TransformsInSpace tm P Q t s) {ws : Fin k → List Symbol}
     (hP : P input ws) (δ : Fin k → ℤ) (out : List Symbol) :
     ∃ ws' e, Q input ws ws' e ∧
       RunsBetween tm (tapesCfg input ws δ δ out) (tapesCfg input ws' δ δ (out ++ e)) t s := by
@@ -243,12 +243,12 @@ theorem of_transformsTapes
       tapesCfg_zero_withState ws out _ ▸ hsp⟩
   exact ⟨ws', e, hQ, by simpa [shift_tapesCfg] using h0.shift δ⟩
 
-/-- A `TransformsTapes` specification whose postcondition determines the words and the emitted
+/-- A `TransformsInSpace` specification whose postcondition determines the words and the emitted
 word, read as a run between shifted word configurations. -/
 theorem of_transformsTapes_eq
     {P : (input : List Symbol) → (Fin k → List Symbol) → Prop} {ws ws' : Fin k → List Symbol}
     {e : List Symbol}
-    (h : TransformsTapes tm P (fun _ _ ws'' e' => ws'' = ws' ∧ e' = e) t s)
+    (h : TransformsInSpace tm P (fun _ _ ws'' e' => ws'' = ws' ∧ e' = e) t s)
     (hP : P input ws) (δ : Fin k → ℤ) (out : List Symbol) :
     RunsBetween tm (tapesCfg input ws δ δ out) (tapesCfg input ws' δ δ (out ++ e)) t s := by
   obtain ⟨_, _, ⟨rfl, rfl⟩, h'⟩ := of_transformsTapes h hP δ out

@@ -657,7 +657,7 @@ theorem advantage_zmodCSIDHEavesdropper_const (q : zmodTranslationFamily.Desc) (
         zmodCSIDHEavesdropper n)
       ((zmodTranslationFamily.csidhKeyExchange (fun _ => PMF.pure q)).idealGame
         (fun _ => zmodTranslationFamily.csidhIdealKey) zmodCSIDHEavesdropper n) =
-      1 - (PNat.val q : ℝ≥0)⁻¹ := by
+      1 - ((Pos.val q : ℕ) : ℝ≥0)⁻¹ := by
   rw [zmodTranslationFamily.realGame_csidhKeyExchange,
     zmodTranslationFamily.idealGame_csidhKeyExchange]
   exact advantage_gaDDH_zmodGADDHAttacker_const q n
@@ -665,7 +665,7 @@ theorem advantage_zmodCSIDHEavesdropper_const (q : zmodTranslationFamily.Desc) (
 /-- **Negative attack witness on trivial group-action CSIDH**: CSIDH over `zmodTranslationFamily`
 is not `EavSecureForTarget` whenever every supported modulus satisfies `2 ≤ q`. -/
 theorem not_eavSecure_zmodCSIDHKeyExchange {setup : ℕ → PMF zmodTranslationFamily.Desc}
-    (hq : ∀ n, ∀ q ∈ (setup n).support, 2 ≤ PNat.val q) :
+    (hq : ∀ n, ∀ q ∈ (setup n).support, 2 ≤ Pos.val q) :
     ¬ (zmodTranslationFamily.csidhKeyExchange setup).EavSecureForTarget
         zmodTranslationFamily.encCSIDHTranscript zmodTranslationFamily.encCSIDHKey
         fun _ => zmodTranslationFamily.csidhIdealKey := by
@@ -680,7 +680,7 @@ theorem not_eavSecure_zmodCSIDHKeyExchange {setup : ℕ → PMF zmodTranslationF
 `csidhKeyExchangeProb` over `zmodTranslationFamily` is not `EavSecureForTarget` whenever every
 supported modulus satisfies `2 ≤ q`. -/
 theorem not_eavSecure_zmodCSIDHKeyExchangeProb {setup : ℕ → PMF zmodTranslationFamily.Desc}
-    (hq : ∀ n, ∀ q ∈ (setup n).support, 2 ≤ PNat.val q) :
+    (hq : ∀ n, ∀ q ∈ (setup n).support, 2 ≤ Pos.val q) :
     ¬ (zmodTranslationFamily.csidhKeyExchangeProb setup).EavSecureForTarget
         zmodTranslationFamily.encCSIDHTranscript zmodTranslationFamily.encCSIDHKey
         fun _ => zmodTranslationFamily.csidhIdealKey := by

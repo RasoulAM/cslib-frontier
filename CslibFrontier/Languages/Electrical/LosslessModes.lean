@@ -198,8 +198,8 @@ noncomputable abbrev pencilAt (c : Netlist) (s : ℂ) : Matrix (Fin c.size) (Fin
 /-- The entries of the pencil at `s`: `s E - F`. -/
 theorem pencilAt_apply (s : ℂ) (r j : Fin c.size) :
     pencilAt c s r j = s * (c.eEntry r j : ℂ) - (c.fEntry r j : ℂ) := by
-  simp only [pencilAt, RingHom.mapMatrix_apply, Matrix.map_apply, pencil, AlgHom.toRingHom_eq_coe,
-    AlgHom.coe_toRingHom, map_sub, map_mul, aeval_C, aeval_X, eq_ratCast]
+  simp only [pencilAt, RingHom.mapMatrix_apply, Matrix.map_apply, pencil, AlgHom.coe_toRingHom,
+    map_sub, map_mul, aeval_C, aeval_X, eq_ratCast]
   ring
 
 private theorem det_pencilAt (s : ℂ) : (pencilAt c s).det = aeval s c.charPoly :=

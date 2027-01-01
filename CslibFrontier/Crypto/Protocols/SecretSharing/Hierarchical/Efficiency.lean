@@ -605,7 +605,7 @@ theorem full_birkhoffReconstruct {F : Type*} [Field F] [DecidableEq F] {N N' : â
       funext x
       simp only [birkhoffReconstruct, w, msh, Finset.sum_filter, mul_ite, mul_zero]
     rw [heq]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   Â· dsimp +zetaDelta [Builder.add, Builder.start]
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_prod, Fintype.card_fin,
       smul_eq_mul, mul_one]

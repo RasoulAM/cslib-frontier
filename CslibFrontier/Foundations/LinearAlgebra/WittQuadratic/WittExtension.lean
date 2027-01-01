@@ -783,7 +783,7 @@ private theorem exists_hyperplane_split_under_inj (U : Submodule K (Fin n → K)
     rintro ⟨x, hx, hxr⟩
     have hx_eq : x = ⟨r, hr_in⟩ := Subtype.ext hxr
     have hmem_both : (⟨r, hr_in⟩ : U) ∈ Rsub ⊓ U'sub :=
-      ⟨Submodule.subset_span (Set.mem_singleton _), hx_eq ▸ hx⟩
+      ⟨Submodule.subset_span (Set.mem_singleton_self _), hx_eq ▸ hx⟩
     rw [hcompl.inf_eq_bot, Submodule.mem_bot] at hmem_both
     exact hr_ne (congrArg Subtype.val hmem_both)
   have hU_eq_sup : U = Submodule.span K {r} ⊔ U' := by
@@ -796,7 +796,7 @@ private theorem exists_hyperplane_split_under_inj (U : Submodule K (Fin n → K)
       rw [Submodule.mem_span_singleton] at ha
       rcases ha with ⟨c, rfl⟩
       refine Submodule.mem_sup.mpr ⟨c • r, Submodule.smul_mem _ c
-        (Submodule.subset_span (Set.mem_singleton r)), b.val, ⟨b, hb, rfl⟩, ?_⟩
+        (Submodule.subset_span (Set.mem_singleton_self r)), b.val, ⟨b, hb, rfl⟩, ?_⟩
       exact congrArg Subtype.val hab
     · exact sup_le ((Submodule.span_singleton_le_iff_mem r U).mpr hr_in) hU'_le
   have hU'_dim : Module.finrank K U' + 1 = Module.finrank K U := by
@@ -826,7 +826,7 @@ private theorem exists_hyperplane_split_under_inj (U : Submodule K (Fin n → K)
       rcases ha with ⟨c, rfl⟩
       rw [map_add, map_smul]
       exact Submodule.mem_sup.mpr ⟨c • f ⟨r, hr_in⟩,
-        Submodule.smul_mem _ c (Submodule.subset_span (Set.mem_singleton _)),
+        Submodule.smul_mem _ c (Submodule.subset_span (Set.mem_singleton_self _)),
         f b, ⟨b, hb, rfl⟩, rfl⟩
     · refine sup_le ((Submodule.span_singleton_le_iff_mem _ _).mpr ⟨⟨r, hr_in⟩, rfl⟩) ?_
       rintro _ ⟨b, _, rfl⟩
@@ -1002,7 +1002,7 @@ private theorem witt_isometric_extension_step (h2 : (2 : K) ≠ 0)
         have hr_in : r ∈ (Utilde ⊓ orthCompl A Utilde : Submodule K (Fin n → K)) :=
           heq ▸ hr_mem
         have h0 : symmPair A r z = 0 :=
-          hr_in.right z (Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton z)))
+          hr_in.right z (Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton_self z)))
         rw [symmPair_comm hA r z, hz_r] at h0
         exact one_ne_zero h0
     exact Submodule.finrank_lt_finrank_of_lt hsub

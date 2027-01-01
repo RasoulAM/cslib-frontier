@@ -1038,7 +1038,7 @@ theorem ovPushProg_storeTriple {pReh pPool : ι} (hReh : (σ pReh).canWrite = tr
       (fun _ _ hm => by
         simp only [StoreFootprint.only, Set.mem_ofPred_eq] at hm ⊢
         subst hm
-        exact Set.mem_insert_of_mem _ (Set.mem_singleton _))
+        exact Set.mem_insert_of_mem _ (Set.mem_singleton_self _))
       Set.Subset.rfl fun _ _ _ h => ⟨rfl, h.2⟩
   have hcomp : StoreTriple (σ := σ) w s (ovPushProg pReh pPool hReh hPool (e, (u, ent)))
       (46 * e.pool.slabSize + 68) (StoreFootprint.only {pReh, pPool}) fun _ s' => s' = s3 := by
@@ -1048,9 +1048,9 @@ theorem ovPushProg_storeTriple {pReh pPool : ι} (hReh : (σ pReh).canWrite = tr
       (Set.empty_subset _) hro ?_ (by omega)
     rw [pure_bind]
     refine StoreTriple.bind_eq_only (c₁ := 16) (c₂ := 46 * e.pool.slabSize + 50)
-      (Set.singleton_subset_iff.mpr (Set.mem_insert _ _)) htr1 ?_ (by omega)
+      (Set.singleton_subset_iff.mpr (Set.mem_insert_self _ _)) htr1 ?_ (by omega)
     exact StoreTriple.bind_eq_only (c₁ := 4) (c₂ := 46 * e.pool.slabSize + 46)
-      (Set.singleton_subset_iff.mpr (Set.mem_insert _ _))
+      (Set.singleton_subset_iff.mpr (Set.mem_insert_self _ _))
       (htr2.mono le_rfl (fun _ => Set.Subset.rfl) Set.Subset.rfl
         fun (a : Unit) _ _ h => ⟨Subsingleton.elim a (), h⟩)
       (htr3'.mono le_rfl (fun _ => Set.Subset.rfl) Set.Subset.rfl fun _ _ _ h => h.2) (by omega)
@@ -1281,7 +1281,7 @@ theorem ovPopProg_storeTriple {pReh pPool : ι} (hReh : (σ pReh).canWrite = tru
       (fun _ _ hm => by
         simp only [StoreFootprint.only, Set.mem_ofPred_eq] at hm ⊢
         subst hm
-        exact Set.mem_insert_of_mem _ (Set.mem_singleton _))
+        exact Set.mem_insert_of_mem _ (Set.mem_singleton_self _))
       Set.Subset.rfl fun _ _ _ h => ⟨h.1.trans hmv_eq, h.2⟩
   have hcomp : StoreTriple (σ := σ) w s (ovPopProg pReh pPool hReh hPool (e, u))
       (36 * e.pool.slabSize + 22) (StoreFootprint.only {pReh, pPool}) fun res s' =>
@@ -1294,7 +1294,7 @@ theorem ovPopProg_storeTriple {pReh pPool : ι} (hReh : (σ pReh).canWrite = tru
     refine StoreTriple.bind_eq_only (c₁ := 8) (c₂ := 36 * e.pool.slabSize + 12)
       (Set.empty_subset _) htr1 ?_ (by omega)
     refine StoreTriple.bind_eq_only (c₁ := 4) (c₂ := 36 * e.pool.slabSize + 8)
-      (Set.singleton_subset_iff.mpr (Set.mem_insert _ _))
+      (Set.singleton_subset_iff.mpr (Set.mem_insert_self _ _))
       (htr2.mono le_rfl (fun _ => Set.Subset.rfl) Set.Subset.rfl
         fun (a : Unit) _ _ h => ⟨Subsingleton.elim a (), h⟩)
       ?_ (by omega)

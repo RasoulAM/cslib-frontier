@@ -353,7 +353,7 @@ private theorem tvDist_modelCond_torusLWECond_le (G : Matrix (Fin n') (Fin n) �
     have hs0 : s = 0 := funext fun j => Int.cast_eq_zero.mp (congrArg (· j) hv0)
     have hβ0 : β = 0 := by simp [β, show α = 0 by nlinarith [sq_nonneg (r * B)], hB0, hv0]
     rw [hσ, hβ0, show torusGaussian 0 = Measure.dirac 0 by
-        simp [torusGaussian, gaussianReal_zero_var, Measure.map_dirac' AddCircle.measurable_mk'],
+        simp [torusGaussian, gaussianReal_zero_var, Measure.map_dirac' AddCircle.measurable_mk],
       Measure.prod_dirac,
       Measure.map_map (measurable_gridMod_shift (torusPhase q s) a') measurable_prodMk_right,
       Measure.map_dirac' (measurable_const.prodMk (measurable_const_add _))]
@@ -385,20 +385,20 @@ private theorem tvDist_modelCond_torusLWECond_le (G : Matrix (Fin n') (Fin n) �
     (tvDist_map_mod_one_conv_map_inner_discreteGaussian_le_of_smoothingParameter_le
       (gridLattice n q) r σ hr hσ_pos (-switchImage G a') (toVecℤ s) ε hε hεhalf hη))
   congr 1
-  · rw [neg_neg, Measure.conv, Measure.map_map hψ AddCircle.measurable_mk',
-      Measure.map_map (hψ.comp AddCircle.measurable_mk') measurable_add,
+  · rw [neg_neg, Measure.conv, Measure.map_map hψ AddCircle.measurable_mk,
+      Measure.map_map (hψ.comp AddCircle.measurable_mk) measurable_add,
       Measure.map_map (continuous_const.inner continuous_id :
         Continuous fun x : EuclideanSpace ℝ (Fin n) => ⟪toVecℤ s, x⟫).measurable
         (measurable_of_countable _),
       ← Measure.map_id (μ := gaussianReal 0 _),
       Measure.map_prod_map _ _ (measurable_of_countable _) measurable_id,
-      Measure.map_map ((hψ.comp AddCircle.measurable_mk').comp measurable_add)
+      Measure.map_map ((hψ.comp AddCircle.measurable_mk).comp measurable_add)
         ((measurable_of_countable _).prodMap measurable_id)]
     conv_lhs =>
       rw [torusGaussian, ← Measure.map_id (μ := (discreteGaussian _ _ _ _).toMeasure),
-        Measure.map_prod_map _ _ measurable_id AddCircle.measurable_mk',
+        Measure.map_prod_map _ _ measurable_id AddCircle.measurable_mk,
         Measure.map_map (measurable_gridMod_shift (torusPhase q s) a')
-          (measurable_id.prodMap AddCircle.measurable_mk')]
+          (measurable_id.prodMap AddCircle.measurable_mk)]
     refine congrArg (Measure.map · _) (funext fun ⟨v, e⟩ => Prod.ext rfl ?_)
     simp only [Function.comp_def, Prod.map_apply, id_eq, ← sub_eq_add_neg, torusPhase,
       phase_eq_switched_add_inner G s a' v, add_assoc]

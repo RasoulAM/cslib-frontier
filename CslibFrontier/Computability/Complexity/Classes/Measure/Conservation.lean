@@ -146,7 +146,7 @@ theorem le_diagStep {d : List Bool → ℝ} (hd : IsMartingale d)
   have hQ : (0 : ℝ) < Q := by positivity
   have hmul : ∀ v, |(dhat (w.length + 2, v) : ℝ) - Q * d v| ≤ 1 := fun v => by
     have := happ (w.length + 2) v
-    rwa [div_sub' hQ.ne', abs_div, abs_of_pos hQ, div_le_div_iff_of_pos_right hQ] at this
+    rwa [div_sub hQ.ne', abs_div, abs_of_pos hQ, div_le_div_iff_of_pos_right hQ] at this
   have h0 := abs_le.mp (hmul (w ++ [false]))
   have h1 := abs_le.mp (hmul (w ++ [true]))
   have havg : Q * d w = (Q * d (w ++ [false]) + Q * d (w ++ [true])) / 2 := by

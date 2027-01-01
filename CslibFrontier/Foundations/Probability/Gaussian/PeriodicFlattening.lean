@@ -323,7 +323,7 @@ private example :
   let L : Submodule ℤ ℝ := Submodule.span ℤ (Set.range (Basis.singleton Unit ℝ))
   have hspan : L = Submodule.span ℤ ({(1 : ℝ)} : Set ℝ) := by
     simp only [L, Set.range_unique, Basis.singleton_apply]
-  have h1mem : (1 : ℝ) ∈ L := hspan ▸ Submodule.subset_span (Set.mem_singleton 1)
+  have h1mem : (1 : ℝ) ∈ L := hspan ▸ Submodule.subset_span (Set.mem_singleton_self 1)
   have : DiscreteTopology (LinearMap.BilinForm.dualSubmodule (innerₗ ℝ) L) :=
     ZLattice.discreteTopology_dualSubmodule L
   have : IsZLattice ℝ (LinearMap.BilinForm.dualSubmodule (innerₗ ℝ) L) :=

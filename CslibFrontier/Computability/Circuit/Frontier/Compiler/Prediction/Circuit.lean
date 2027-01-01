@@ -237,7 +237,7 @@ public theorem exists_eraseFirst_circuit {n d a b : ℕ} {I : Type*} [Fintype I]
   obtain ⟨g₂, p₂, hg₂, _, hout⟩ := (hpre.trans (hpay.union hacc)) c'.size c'.program Set.Subset.rfl
   choose wp hwp using fun ji =>
     mem_available.mp (hout (Set.mem_union_left _ (Set.mem_range_self ji)))
-  obtain ⟨wa, hwa⟩ := mem_available.mp (hout (Set.mem_union_right _ (Set.mem_singleton _)))
+  obtain ⟨wa, hwa⟩ := mem_available.mp (hout (Set.mem_union_right _ (Set.mem_singleton_self _)))
   refine ⟨⟨p₂, Sum.elim wp (fun _ => wa) ∘ output.symm⟩, ?_, fun z => ?_⟩
   · simp only [c', Circuit.mapInputs] at hg₂ ⊢
     lia

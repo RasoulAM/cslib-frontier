@@ -83,7 +83,7 @@ private theorem multiset_map_X_prod_eq_monomial (R : Type u) [CommRing R] {n : �
     (m.map (MvPolynomial.X : Fin n → MvPolynomial (Fin n) R)).prod =
       MvPolynomial.monomial (Finsupp.equivFunOnFinite.symm fun i => m.count i) (1 : R) := by
   induction m using Multiset.induction_on with
-  | empty =>
+  | zero =>
     simp only [Multiset.map_zero, Multiset.prod_zero, Multiset.count_zero]
     have h0 : (Finsupp.equivFunOnFinite.symm fun _ : Fin n => (0 : ℕ)) = 0 := by
       ext

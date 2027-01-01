@@ -420,7 +420,7 @@ theorem ideal_mul_rearr4 {R : Type*} [CommRing R] (A B C D : Ideal R) :
 /-- A primitive ideal with `a ≥ 1` is nonzero. -/
 theorem primIdeal_ne_bot {n a : ℕ} {r : ℤ} (ha : 1 ≤ a) : primIdeal n a r ≠ ⊥ := fun h0 =>
   qScalar_eq_zero_iff.not.mpr (by omega : (a : ℤ) ≠ 0)
-    (Ideal.mem_bot.mp (by rw [← h0]; exact Ideal.subset_span (Set.mem_insert _ _)))
+    (Ideal.mem_bot.mp (by rw [← h0]; exact Ideal.subset_span (Set.mem_insert_self _ _)))
 
 /-- Quotient ideal `{y | c * y ∈ J}` by a scalar `c : ℤ`. -/
 @[expose] def idealDivScalar {n : ℕ} (c : ℤ) (J : Ideal (QuadOrder n)) : Ideal (QuadOrder n) where
@@ -526,7 +526,7 @@ theorem mem_scale_primIdeal_iff {n s a : ℕ} {r : ℤ}
           ⟨c * w.v * kv, by rw [hc, hkv, Nat.cast_mul]; ring⟩
   · rintro ⟨⟨kv, hkv⟩, ⟨ku, hku⟩⟩
     rw [quadOrder_eq_hnf_comb hkv hku]
-    exact Ideal.add_mem _ (Ideal.mul_mem_left _ _ (Ideal.subset_span (Set.mem_insert _ _)))
+    exact Ideal.add_mem _ (Ideal.mul_mem_left _ _ (Ideal.subset_span (Set.mem_insert_self _ _)))
       (Ideal.mul_mem_left _ _ (Ideal.subset_span (Set.mem_insert_of_mem _ rfl)))
 
 /-- Membership criterion for `primIdeal n a r` when `a ∣ r² + t r + m₀`. -/
@@ -1043,7 +1043,7 @@ theorem exists_coprime_primIdeal_in_class {n : ℕ} (hn5 : 5 ≤ n) (hsf : Squar
   let γ : QuadOrder n := qScalar x * qScalar (a₀ : ℤ) + qScalar y * qConj ⟨r₀, 1⟩
   have hγ_mem : γ ∈ conjIdeal (primIdeal n a₀ r₀) := by
     rw [conjIdeal_primIdeal_eq]
-    exact Ideal.add_mem _ (Ideal.mul_mem_left _ _ (Ideal.subset_span (Set.mem_insert _ _)))
+    exact Ideal.add_mem _ (Ideal.mul_mem_left _ _ (Ideal.subset_span (Set.mem_insert_self _ _)))
       (Ideal.mul_mem_left _ _ (Ideal.subset_span (Set.mem_insert_of_mem _ rfl)))
   have hNγ : qNormZ γ = (a₀ : ℤ) * Qval := by
     simp only [γ, Qval, qNormZ, qo_add_u, qo_add_v, qo_mul_u, qo_mul_v, qScalar, qConj]

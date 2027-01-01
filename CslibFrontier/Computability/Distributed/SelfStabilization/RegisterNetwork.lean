@@ -124,7 +124,7 @@ writes the least value of `M` and `a + r` over its edges, where `a` is the weigh
 @[expose] noncomputable def distanceUpdate (n M : ℕ) : RegisterAlgorithm n (Fin (M + 1)) where
   step _ isSource w _ r := if isSource then 0 else
     ⟨sInf (insert M {x | ∃ u a, ∃ b : Fin (M + 1), w u = some a ∧ r u = some b ∧ x = a + b}),
-      Nat.lt_succ_of_le (Nat.sInf_le (Set.mem_insert _ _))⟩
+      Nat.lt_succ_of_le (Nat.sInf_le (Set.mem_insert_self _ _))⟩
   output _ _ _ r := r
 
 private lemma next_source (N : RegisterNetwork n) (c : Fin n → Fin (M + 1)) :
@@ -145,7 +145,7 @@ private lemma le_next (N : RegisterNetwork n) (c : Fin n → Fin (M + 1)) {v : F
     m ≤ ((distanceUpdate n M).next N c v : ℕ) := by
   simp only [RegisterAlgorithm.next, distanceUpdate, decide_eq_false hv, Bool.false_eq_true,
     ↓reduceIte]
-  refine le_csInf ⟨M, Set.mem_insert _ _⟩ fun x hx => ?_
+  refine le_csInf ⟨M, Set.mem_insert_self _ _⟩ fun x hx => ?_
   rcases hx with hx | ⟨u, a, b, hu, hb, hx⟩
   · exact hm.trans_eq hx.symm
   · simp only [hu, Option.map_some, Option.some.injEq] at hb

@@ -637,7 +637,7 @@ theorem tardosTrafficGame_isNondegenerate : tardosTrafficGame.IsNondegenerate :=
           intro i hi
           rw [Set.mem_ofPred_eq, isPureBestResponse₁_iff] at hi
           fin_cases i
-          · exact Set.mem_singleton 0
+          · exact Set.mem_singleton_self 0
           · exfalso
             have h01 : (tardosTrafficGame.A *ᵥ y) 0 ≤ (tardosTrafficGame.A *ᵥ y) 1 := hi 0
             linarith
@@ -650,7 +650,7 @@ theorem tardosTrafficGame_isNondegenerate : tardosTrafficGame.IsNondegenerate :=
           · exfalso
             have h10 : (tardosTrafficGame.A *ᵥ y) 1 ≤ (tardosTrafficGame.A *ᵥ y) 0 := hi 1
             linarith
-          · exact Set.mem_singleton 1
+          · exact Set.mem_singleton_self 1
         exact ((Set.ncard_le_ncard hsub (Set.toFinite _)).trans_eq (Set.ncard_singleton 1)).trans
           hge1
   refine isNondegenerate_iff.2 ⟨fun x hx => ?_, hrow⟩

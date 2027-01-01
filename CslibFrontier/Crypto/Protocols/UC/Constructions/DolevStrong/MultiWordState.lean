@@ -1315,7 +1315,7 @@ private theorem dsSub_step_bounds {n t : ℕ} [NeZero n] (sender : Fin n) (C : F
         (dsWordProtocol_handle_eq_pure sender t 0 C q st)).trans
         (ProbOracleComp.lowerWith_pure _ _ _)
     rw [heq]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   have h := hsp ⟨0, 0, C⟩ q st y₀ hmem
   rw [pow_one] at h
   exact h

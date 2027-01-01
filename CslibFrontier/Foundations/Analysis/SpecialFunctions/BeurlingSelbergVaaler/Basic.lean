@@ -421,7 +421,7 @@ private theorem vaalerJHat_of_Ioo {t : ℝ} (ht0 : 0 < t) (ht1 : t < 1) :
     ne_of_gt (Real.sin_pos_of_pos_of_lt_pi (mul_pos Real.pi_pos ht0) (by nlinarith [Real.pi_pos]))
   simp only [vaalerJHat, ne_of_gt ht0, ↓reduceIte, abs_of_pos ht0, ht1, Real.cot_eq_cos_div_sin,
     ← mul_div_assoc]
-  rw [div_add' _ _ _ hsin]
+  rw [div_add _ _ _ hsin]
 
 /-- `vaalerJHat t` is strictly positive on `(-1, 1)`. -/
 theorem vaalerJHat_pos_of_abs_lt_one {t : ℝ} (ht : |t| < 1) : 0 < vaalerJHat t := by

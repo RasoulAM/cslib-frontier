@@ -115,7 +115,8 @@ theorem exists_circuit_columns {K ι : Type*} [Field K] [Finite ι] {k : ℕ}
     rw [himage, (hli.span_image_extend_eq_span_image hsub).trans hT] at h
     simpa using h.symm
   let e : Fin (k + 1) ≃ B := (Fintype.equivFinOfCardEq hcard).symm
-  let p := e.trans (Equiv.swap (e (Fin.last k)) ⟨i, hli.subset_extend hsub (Set.mem_singleton i)⟩)
+  let p := e.trans (Equiv.swap (e (Fin.last k))
+    ⟨i, hli.subset_extend hsub (Set.mem_singleton_self i)⟩)
   let J : Fin k → ι := fun q => (p q.castSucc).val
   have hJ : Fin.lastCases i J = fun q => (p q).val :=
     funext <| Fin.lastCases (by simp [p]) fun _ => by simp [J]

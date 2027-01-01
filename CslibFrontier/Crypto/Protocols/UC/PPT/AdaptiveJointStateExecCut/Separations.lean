@@ -487,7 +487,7 @@ private example :
     fun ⟨b, _, hle⟩ => ?_⟩
   let big := List.replicate (b ⟨0, 0, ∅⟩ + 1) true
   have h : big.length ≤ b ⟨0, 0, ∅⟩ := hle ⟨0, 0, ∅⟩ (.inr ()) big (big, big)
-    (ProbOracleComp.lowerWith_pure WordInterface.empty 0 (big, big) ▸ Set.mem_singleton _)
+    (ProbOracleComp.lowerWith_pure WordInterface.empty 0 (big, big) ▸ Set.mem_singleton_self _)
   exact Nat.not_succ_le_self _ (by simpa only [big, List.length_replicate] using h)
 
 /-- Witness 2 (concrete `execCut` and `m = 0` boundary non-vacuity). -/

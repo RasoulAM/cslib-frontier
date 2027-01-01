@@ -313,7 +313,7 @@ private theorem checkPhase (s : σ) (g : Option Bool) (r : ℕ) :
 /-- A pass from the boundary of `s`, followed by its continuation check, leads to the boundary of
 the successor of `s` under the choice of the pass. -/
 private theorem passPhase (s : σ) (b flag : Bool) (g : Option Bool) {t r : ℕ}
-    (ht : TransformsTapes (R.P b)
+    (ht : TransformsInSpace (R.P b)
       (fun inp ws => inp = input ∧ ws = R.boundary s flag)
       (fun _ _ ws' e => ws' = R.boundary (M.step input s b) (!M.halted (M.step input s b)) ∧ e = [])
       t r) :
@@ -331,7 +331,7 @@ private theorem passPhase (s : σ) (b flag : Bool) (g : Option Bool) {t r : ℕ}
 
 /-- The initializer, followed by its continuation check, leads to the boundary of the start. -/
 private theorem initPhase (s : σ) {t r : ℕ}
-    (ht : TransformsTapes R.I (fun inp ws => inp = input ∧ ws = fun _ => [])
+    (ht : TransformsInSpace R.I (fun inp ws => inp = input ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = R.boundary s (!M.halted s) ∧ e = []) t r) :
     PhaseAcceptance R.atm r (R.atm.toPTM.toNTM.initCfg input)
       (R.boundaryCfg M input s none) := by
@@ -350,7 +350,7 @@ private theorem initPhase (s : σ) {t r : ℕ}
 
 /-- The initializer's specification transfers acceptance to the first round boundary. -/
 theorem accepts_atm_iff (s : σ) {t r : ℕ}
-    (ht : TransformsTapes R.I (fun inp ws => inp = input ∧ ws = fun _ => [])
+    (ht : TransformsInSpace R.I (fun inp ws => inp = input ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = R.boundary s (!M.halted s) ∧ e = []) t r) :
     R.atm.Accepts input ↔ ∃ n, R.atm.AcceptsWithin n (R.boundaryCfg M input s none) := by
   obtain ⟨τ, hτ⟩ := (R.initPhase M input s ht).depth
@@ -359,7 +359,7 @@ theorem accepts_atm_iff (s : σ) {t r : ℕ}
 
 private theorem finishPhase (s : σ)
     (hh : M.halted s = true) (g : Option Bool) {t r : ℕ}
-    (ht : TransformsTapes R.F (fun inp ws => inp = input ∧ ws = R.boundary s false)
+    (ht : TransformsInSpace R.F (fun inp ws => inp = input ∧ ws = R.boundary s false)
       (fun _ _ _ e => e = [M.accept s]) t r) :
     ∃ ws, PhaseAcceptance R.atm r (R.boundaryCfg M input s g)
       (wordsCfg input none ws [M.accept s]) := by
@@ -377,7 +377,7 @@ private theorem finishPhase (s : σ)
 /-- A correct finalizer transfers acceptance to the verdict of the halted abstract state. -/
 theorem exists_acceptsWithin_boundaryCfg_of_halted (s : σ)
     (hh : M.halted s = true) (g : Option Bool) {t r : ℕ}
-    (ht : TransformsTapes R.F (fun inp ws => inp = input ∧ ws = R.boundary s false)
+    (ht : TransformsInSpace R.F (fun inp ws => inp = input ∧ ws = R.boundary s false)
       (fun _ _ _ e => e = [M.accept s]) t r) :
     ∃ τ, ∀ n, R.atm.AcceptsWithin n (R.boundaryCfg M input s g) ↔ τ ≤ n ∧ M.accept s = true := by
   obtain ⟨_, h⟩ := R.finishPhase M input s hh g ht
@@ -400,7 +400,7 @@ private theorem next_choose (s : σ) (hh : M.halted s = false) (g : Option Bool)
 /-- Correct pass routines transfer acceptance to the chosen successors of a live abstract round,
 preserving a universal choice when the recorded guess is `true`. -/
 theorem exists_acceptsWithin_boundaryCfg_of_live (s : σ) (hh : M.halted s = false) (g : Option Bool)
-    (hP : ∀ b, ∃ t r, TransformsTapes (R.P b)
+    (hP : ∀ b, ∃ t r, TransformsInSpace (R.P b)
       (fun inp ws => inp = input ∧ ws = R.boundary s true)
       (fun _ _ ws' e => ws' = R.boundary (M.step input s b) (!M.halted (M.step input s b)) ∧ e = [])
       t r) :
@@ -427,7 +427,7 @@ theorem exists_acceptsWithin_boundaryCfg_of_live (s : σ) (hh : M.halted s = fal
 /-- Inserting the initializer and its continuation check preserves the accepting window
 when the initializer fits that window. -/
 theorem acceptsInWindow_init (s : σ) {t r : ℕ}
-    (ht : TransformsTapes R.I (fun inp ws => inp = input ∧ ws = fun _ => [])
+    (ht : TransformsInSpace R.I (fun inp ws => inp = input ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = R.boundary s (!M.halted s) ∧ e = []) t r)
     (h : R.atm.AcceptsInWindow r (R.boundaryCfg M input s none)) :
     R.atm.AcceptsInWindow r (R.atm.toPTM.toNTM.initCfg input) :=
@@ -436,7 +436,7 @@ theorem acceptsInWindow_init (s : σ) {t r : ℕ}
 /-- A halted accepting round has an accepting tree in the window if its finalizer fits. -/
 theorem acceptsInWindow_boundaryCfg_of_halted (s : σ) (hh : M.halted s = true)
     (ha : M.accept s = true) (g : Option Bool) {t r : ℕ}
-    (ht : TransformsTapes R.F (fun inp ws => inp = input ∧ ws = R.boundary s false)
+    (ht : TransformsInSpace R.F (fun inp ws => inp = input ∧ ws = R.boundary s false)
       (fun _ _ _ e => e = [M.accept s]) t r) :
     R.atm.AcceptsInWindow r (R.boundaryCfg M input s g) := by
   obtain ⟨_, h⟩ := R.finishPhase M input s hh g ht
@@ -447,7 +447,7 @@ tree fit. This lemma does not drop the other move at a universal state: the call
 for both choices there. -/
 theorem acceptsInWindow_next_boundaryCfg (s : σ) (hh : M.halted s = false)
     (g : Option Bool) (b : Bool) {t r : ℕ}
-    (ht : TransformsTapes (R.P b) (fun inp ws => inp = input ∧ ws = R.boundary s true)
+    (ht : TransformsInSpace (R.P b) (fun inp ws => inp = input ∧ ws = R.boundary s true)
       (fun _ _ ws' e => ws' = R.boundary (M.step input s b) (!M.halted (M.step input s b)) ∧ e = [])
       t r)
     (h : R.atm.AcceptsInWindow r

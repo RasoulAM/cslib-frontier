@@ -499,7 +499,7 @@ private theorem mem_accepts_trackDFA {t : List (β × Option α)} :
       exact List.forall_mem_cons.mpr ⟨⟨by simpa [emptyPrefix] using hf, hs⟩, hL⟩
   · rintro ⟨L, hL, rfl⟩
     rw [DFA.mem_accepts, DFA.eval, trackDFA_evalFrom_encodeLabeled hL]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
 
 private theorem mem_accepts_labeledPairDFA {z : List (PairLetter α β)} :
     z ∈ (labeledPairDFA f).accepts ↔ z.map (fun x => (x.letter, x.left)) ∈ (trackDFA f).accepts ∧

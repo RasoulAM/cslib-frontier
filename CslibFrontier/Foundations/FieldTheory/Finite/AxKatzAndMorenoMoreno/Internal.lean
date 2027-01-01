@@ -317,7 +317,7 @@ private theorem commonZeros_dvd_of_character_sums {K : Type*} [CommSemiring K] [
       refine Finset.sum_congr rfl fun i hi => ?_
       rw [← sum_digits_pow_mul_pow_sub_one (k := s),
         ← show ∑ m ∈ (P i).support, k_ext i m = (p ^ f) ^ s * (p ^ f - 1) from hk_sum i hi,
-        Nat.factorization_def _ hp_prime, ← Nat.padicValNat_def]
+        Nat.factorization_def _ hp_prime]
       exact Cslib.NumberTheory.SylvesterSchurAndKummer.kummer_multinomial_padicVal hp_prime
         (P i).support (k_ext i)
     rw [show (∏ x ∈ I.attach, (Nat.multinomial (P x.val).support (k x.val x.property) : R)) =

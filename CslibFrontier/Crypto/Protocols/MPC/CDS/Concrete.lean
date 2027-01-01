@@ -808,7 +808,7 @@ theorem exists_nonSilent_cds_no_share_reconstruct {Resource : Type*}
     { randDist := PMF.uniformOfFintype Bool
       enc := fun i b s r => if i = 0 then (if b then xor s r else r) else r
       dec := fun _ m => xor (m 0) (m 1) }
-  have hauth : A.authorized {0} := ⟨{0}, Set.mem_singleton _, Finset.Subset.rfl⟩
+  have hauth : A.authorized {0} := ⟨{0}, Set.mem_singleton_self _, Finset.Subset.rfl⟩
   have hcorr : cds.IsCorrect (accessPred A) := CDSScheme.isCorrect_of_forall _ _ fun x hx s r => by
     obtain ⟨b, hb, hsub⟩ := hx
     rw [Set.mem_singleton_iff.mp hb] at hsub
@@ -822,7 +822,7 @@ theorem exists_nonSilent_cds_no_share_reconstruct {Resource : Type*}
       cases h0 : x 0
       · rfl
       · exfalso
-        exact hx ⟨{0}, Set.mem_singleton _, Finset.singleton_subset_iff.mpr
+        exact hx ⟨{0}, Set.mem_singleton_self _, Finset.singleton_subset_iff.mpr
           (Finset.mem_filter.mpr ⟨Finset.mem_univ 0, h0⟩)⟩
     refine congrArg cds.randDist.map (funext fun r => funext fun i => ?_)
     fin_cases i

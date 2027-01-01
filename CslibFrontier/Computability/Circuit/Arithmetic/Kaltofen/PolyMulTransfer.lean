@@ -240,7 +240,8 @@ theorem exists_circuit_polyMulTarget_algebra (F : Type*) [CommRing F] [IsDomain 
       simp [polyMulTarget_eq_sum]
   refine ⟨c, hsize, fun {A} _ _ ab ↦ funext fun k ↦ ?_⟩
   have hmap := c.map_eval_arith (MvPolynomial.aeval ab).toRingHom MvPolynomial.C MvPolynomial.X k
-  simp only [Function.comp_def, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, MvPolynomial.aeval_C,
+  simp only [Function.comp_def, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass,
+    MvPolynomial.aeval_C,
     MvPolynomial.aeval_X] at hmap
   rw [← hmap, hpoly k]
   simp [polyMulTarget_eq_sum]

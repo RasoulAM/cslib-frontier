@@ -193,7 +193,7 @@ private theorem oracleView_step_from_detStep {M : MultiTapeMachine k Bool State 
           have ham0 : amov () = 0 := of_decide_eq_true ham
           have hfits := (fitsNextFn_eq hrep.tapes.input hf ans a).mp hfit
           have hstep : OracleStep M O cfg (cfg.step a qsym amov) :=
-            oracleStep_of_step hrep hs (htr ▸ Set.mem_singleton _)
+            oracleStep_of_step hrep hs (htr ▸ Set.mem_singleton_self _)
           exact ⟨a, qsym, amov, ham0, hstep, hrep.step a qsym amov ham0, hfits,
             hd.trans (nextOracleID_eq hrep.tapes.input hf ans a), he⟩
         · rw [hd] at hlt
@@ -415,7 +415,7 @@ private theorem macroEdge_sound_queryPhase {M : MultiTapeMachine k Bool State Un
       · exact ⟨false, by simp [hmemO], hu'⟩
     obtain ⟨b, hb, hu'⟩ := hbr'
     refine .inr ⟨_, _, _, (hreach₁.trans hreachM).tail (oracleStep_of_query hrepM hsM
-      (htrQ ▸ Set.mem_singleton _) (by simp [← hqword, hb])), by simp [Config.receive],
+      (htrQ ▸ Set.mem_singleton_self _) (by simp [← hqword, hb])), by simp [Config.receive],
       hrepM.receive nxt b, fits_withState hfM nxt, ?_⟩
     rw [hu', hsub]
     exact frozenReceiveID_eq_of_unique_query hrepM.tapes.input hfM hsM htrQ b
@@ -902,7 +902,7 @@ private theorem queryPhase_first_stop {M : MultiTapeMachine k Bool State Unit Se
   have hlen_le : j - (i + 1) ≤ oracleV k State c w :=
     nonquery_segment_length_le_V hs hT p hi1_le hj_le fun m hm1 hmj => by
       obtain ⟨-, a', qsym', amov', ham', hnxt, q', hsq', htr_eq⟩ := hseg_step m hm1 hmj
-      exact ⟨a', qsym', amov', ham', hnxt, q', hsq', htr_eq ▸ Set.mem_singleton _⟩
+      exact ⟨a', qsym', amov', ham', hnxt, q', hsq', htr_eq ▸ Set.mem_singleton_self _⟩
   obtain ⟨vJ, hrepJ, hfJ, hidJ, hbufJ⟩ :=
     det_trace_of_nonquery_prefix hs p hi1_le hj_le hrep1 hf1 hbuf1
       fun m hm1 hmj => (hseg_step m hm1 hmj).2

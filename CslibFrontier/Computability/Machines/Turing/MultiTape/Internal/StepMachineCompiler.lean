@@ -242,18 +242,18 @@ private theorem computesTidily_stepTM {K : ℕ} {SI SE SN SM SC : Type*} {I : Mu
     (hps : ∀ n < rounds, ps (n + 1) = moveInputPos (ps n) (moveOfCell (ms n).head?))
     (hcs : ∀ n < rounds, cs n ≠ []) (hlast : cs rounds = [])
     {tI sI sR : ℕ} {tE sE tN sN tM sM tC sC : ℕ → ℕ}
-    (hI : TransformsTapes I (fun inp ws => inp = x ∧ ws = fun _ => [])
+    (hI : TransformsInSpace I (fun inp ws => inp = x ∧ ws = fun _ => [])
       (fun _ _ ws' em => ws' = Function.update (fun _ => []) V (slot ++ ws 0) ∧ em = []) tI sI)
-    (hE : ∀ n < rounds, TransformsTapes E (fun _ v => v = Function.update (fun _ => []) V
+    (hE : ∀ n < rounds, TransformsInSpace E (fun _ v => v = Function.update (fun _ => []) V
         (peekWord (inputSymbolAt x (ps n)) ++ ws n))
       (fun _ v v' em => v' = v ∧ em = es n) (tE n) (sE n))
-    (hN : ∀ n < rounds, TransformsTapes Nm (fun _ v => v = Function.update (fun _ => []) V
+    (hN : ∀ n < rounds, TransformsInSpace Nm (fun _ v => v = Function.update (fun _ => []) V
         (peekWord (inputSymbolAt x (ps n)) ++ ws n))
       (fun _ v v' em => v' = Function.update v N (slot ++ ws (n + 1)) ∧ em = []) (tN n) (sN n))
-    (hM : ∀ n < rounds, TransformsTapes Mm
+    (hM : ∀ n < rounds, TransformsInSpace Mm
       (fun _ v => v = Function.update (fun _ => []) V (slot ++ ws (n + 1)))
       (fun _ v v' em => v' = Function.update v M (ms n) ∧ em = []) (tM n) (sM n))
-    (hC : ∀ n ≤ rounds, TransformsTapes Cm
+    (hC : ∀ n ≤ rounds, TransformsInSpace Cm
       (fun _ v => v = Function.update (fun _ => []) V (slot ++ ws n))
       (fun _ v v' em => v' = Function.update v C (cs n) ∧ em = []) (tC n) (sC n))
     (hsR : ∀ n < rounds, stepRoundSpace K (cs n).length
@@ -292,7 +292,7 @@ private theorem computesTidily_stepTM {K : ℕ} {SI SE SN SM SC : Type*} {I : Mu
     (fun _ _ _ _ ⟨hin, _, hv, he⟩ => ⟨by simp [condAt, hv, stepTapes, hlast], hin,
       by simp [hv, stepTapes, hlast, hVC.symm], he⟩)
   -- clear the state and rewind the input
-  have hclear := ((transformsTapes_clearWork_tapeEmb V (slot ++ ws rounds)).imp
+  have hclear := ((transformsInSpace_clearWork_tapeEmb V (slot ++ ws rounds)).imp
     (P' := fun _ v => v = Function.update (fun _ => []) V (slot ++ ws rounds))
     (Q' := fun _ _ v' em => v' = (fun _ => []) ∧ em = []) (fun _ _ h => by simp [h])
     (fun _ _ _ _ hv ⟨h, he⟩ => ⟨by rw [h, hv]; simp, he⟩) le_rfl le_rfl).freezeInput.imp
@@ -302,10 +302,11 @@ private theorem computesTidily_stepTM {K : ℕ} {SI SE SN SM SC : Type*} {I : Mu
     fun _ _ _ _ _ _ h _ => h.1
   have hmain := transformsTapesAt_seq hloop hend fun _ _ _ _ _ _ _ ⟨hin, hv, _⟩ => ⟨hin, hv⟩
   -- the initial state and flag
-  have hstart := transformsTapes_seq hI (hC 0 (Nat.zero_le _)) fun _ _ _ _ _ ⟨h, _⟩ => h
+  have hstart := transformsInSpace_seq hI (hC 0 (Nat.zero_le _)) fun _ _ _ _ _ ⟨h, _⟩ => h
   have hall := transformsTapesAt_seq hstart.transformsTapesAt hmain
     fun _ _ _ p' _ _ ⟨_, hin, _⟩ ⟨hp', _, _, _, ⟨hv₁, _⟩, ⟨hv₂, _⟩, _⟩ =>
       ⟨hin, by simp [hp', hp₀], by rw [hv₂, hv₁]; rfl, by simp⟩
+  rw [Turing.MultiTapeTM.computesTidily_iff_transformsInSpace]
   refine (hall.transformsTapes ?_).imp (fun _ _ ⟨hin, hv⟩ => ⟨rfl, hin, hv⟩) ?_ ?_ ?_
   · rintro _ _ _ _ _ _ ⟨_, _, _, _, -, ⟨_, _, _, _, -, ⟨_, _, _, _, -, ⟨hp, -⟩, -⟩, -⟩, -⟩
     exact hp

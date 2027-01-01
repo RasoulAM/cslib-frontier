@@ -450,7 +450,7 @@ theorem weightedDegree_multiset_prod {R : Type*} [CommSemiring R] [NoZeroDivisor
     {fs : Multiset R[X][Y]} (hfs : ∀ P ∈ fs, P ≠ 0) :
     weightedDegree d fs.prod = (fs.map (weightedDegree d)).sum := by
   induction fs using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons P s ih =>
     have : Nontrivial R[X][Y] := ⟨P, 0, hfs P (Multiset.mem_cons_self P s)⟩
     simp [weightedDegree_mul (hfs P (Multiset.mem_cons_self P s))

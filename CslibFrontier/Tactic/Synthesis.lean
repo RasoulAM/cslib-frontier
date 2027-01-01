@@ -187,7 +187,7 @@ private meta partial def proveMemGo (u : Level) (α S f : Expr) (hyps : LocalWir
       if ← isDefEqMode true rhs S then return some h
     if let some g := matchSetSingleton? S then
       if ← isDefEqMode true f g then
-        return some (mkApp2 (mkConst ``Set.mem_singleton [u]) α f)
+        return some (mkApp2 (mkConst ``Set.mem_singleton_self [u]) α f)
     for (h, rhs) in hyps.forallMems do
       if ← isDefEqMode true rhs S then
         let st ← saveState
@@ -202,7 +202,7 @@ private meta partial def proveMemGo (u : Level) (α S f : Expr) (hyps : LocalWir
     if !red then
       if let some g := matchSetSingleton? S then
         if ← isDefEqMode false f g then
-          return some (mkApp2 (mkConst ``Set.mem_singleton [u]) α g)
+          return some (mkApp2 (mkConst ``Set.mem_singleton_self [u]) α g)
   if let some (A, B) := matchSetUnion? S then
     if let some pf ← proveMemGo u α B f hyps matching rangeMode? then
       return some (mkApp5 (mkConst ``Set.mem_union_right [u]) α f B A pf)

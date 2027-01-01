@@ -66,7 +66,7 @@ every other work tape unchanged, and nothing emitted. -/
 theorem ComputesTidilyInTimeAndSpace.onWords {tm : MultiTapeTM k Symbol State}
     {input output : List Symbol} {t s : ℕ} (mark : Symbol)
     (h : tm.ComputesTidilyInTimeAndSpace input output t s) :
-    TransformsTapes (tm.onWords mark)
+    TransformsInSpace (tm.onWords mark)
       (fun _ ws => ws = Function.update (fun _ => []) (Fin.natAdd (k + 1) 0) input)
       (fun _ ws ws' emitted =>
         ws' = Function.update ws ((Fin.last k).castAdd 2) output ∧ emitted = [])
@@ -92,7 +92,7 @@ theorem ComputesTidilyInTimeAndSpace.onWords_extendTapes
     (h : tm.ComputesTidilyInTimeAndSpace input output t s)
     {e : Fin (k + 1 + 2) ↪ Fin K} {V O : Fin K} (hi : e (Fin.natAdd (k + 1) 0) = V)
     (ho : e ((Fin.last k).castAdd 2) = O) :
-    TransformsTapes ((tm.onWords mark).extendTapes e)
+    TransformsInSpace ((tm.onWords mark).extendTapes e)
       (fun _ ws => ws = Function.update (fun _ => []) V input)
       (fun _ ws ws' em => ws' = Function.update ws O output ∧ em = [])
       (t + output.length + 6)

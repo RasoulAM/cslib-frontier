@@ -1439,7 +1439,7 @@ private example :
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Set.mem_singleton_iff.mp h)
       exact le_rfl
     · exact P.proto.runBitCount_le_reachedCostOn (x := (false, 0)) (y := ((), 0))
-        (Set.mem_singleton _)
+        (Set.mem_singleton_self _)
 
 private example :
     let μ := PMF.uniformOfFintype (Bool × Unit)

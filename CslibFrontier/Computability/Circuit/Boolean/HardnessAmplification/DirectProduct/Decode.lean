@@ -361,7 +361,7 @@ theorem card_filter_dpDecode_ne_le (C' : (Fin k → U) → Fin k → V) (f : U �
           (Nat.cast_nonneg m)))
       (by positivity)
   have hE : (E : ℝ) ≤ B * N ^ m / a + N ^ m * Real.exp (-(m * (c * θ / N))) := by
-    rw [div_add' _ _ _ ha0.ne', le_div_iff₀ ha0]
+    rw [div_add _ _ _ ha0.ne', le_div_iff₀ ha0]
     nlinarith
   simp only [c, Nat.cast_pow] at hE
   linarith [div_le_div_of_nonneg_left (by positivity : (0 : ℝ) ≤ B * N ^ m) hθ ha]

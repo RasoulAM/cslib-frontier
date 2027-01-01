@@ -101,7 +101,7 @@ theorem exists_polygonal_embedding_with_sector_samples (cuts : D.DiskCuts)
       hyK.elim (fun he => hz (he ▸ hy)) (Set.disjoint_left.mp hdisj hy)
   obtain ⟨Q, hQ, _, hQr, hQK, hjoin, hsideQ⟩ :=
     replacement K hK hdisjK
-  have hQz : z ∉ Q.support := fun hm => Set.disjoint_left.mp hQK hm (mem_insert _ _)
+  have hQz : z ∉ Q.support := fun hm => Set.disjoint_left.mp hQK hm (mem_insert_self _ _)
   obtain ⟨f, hf, hside, _⟩ := hQ.exists_face_map_complement hQr hG hE
   obtain ⟨F, hF⟩ := hf ⟨_, z, hQz, rfl⟩
   obtain ⟨d, rfl⟩ := Quotient.exists_rep F
@@ -110,7 +110,7 @@ theorem exists_polygonal_embedding_with_sector_samples (cuts : D.DiskCuts)
   have hQd : sample d ∉ Q.support := fun hm => Set.disjoint_left.mp hQK hm hsd
   have heq : connectedComponentIn Q.supportᶜ (sample d) =
       connectedComponentIn Q.supportᶜ z := hsame.trans (congrArg Subtype.val hF)
-  exact ⟨d, (hjoin z (mem_insert _ _) (sample d) hsd).mpr
+  exact ⟨d, (hjoin z (mem_insert_self _ _) (sample d) hsd).mpr
     ((joinedIn_iff_connectedComponentIn_eq Q.isCompact_support.isClosed.isOpen_compl
       hQz hQd).mpr heq.symm)⟩
 

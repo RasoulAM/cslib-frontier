@@ -795,7 +795,7 @@ private theorem forgeMachine_keyTagged_inr {n : ℕ} [NeZero n] (S : WordSignatu
           (.inr (.inr nq))).run fs := by
   have hpinj : ∀ {α : Type} {a b : α}, (pure a : ProbComp α) = pure b → a = b := fun h =>
     OracleComp.eq_of_mem_supportWith_pure
-      (Eq.mp (congrArg (fun c => _ ∈ OracleComp.support c) h) (Set.mem_singleton _))
+      (Eq.mp (congrArg (fun c => _ ∈ OracleComp.support c) h) (Set.mem_singleton_self _))
   dsimp only [syncSigForgeMachine, StateT.run, tagForgeState]
   by_cases hl : fs.latch.isSome = true
   · simp [hl, syncSigExecDefault]

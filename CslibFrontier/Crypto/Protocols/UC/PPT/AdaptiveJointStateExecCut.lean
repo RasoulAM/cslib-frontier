@@ -295,7 +295,7 @@ private theorem support_runFrom_multiSub_zero {n : ℕ} {SubIn SubOut BackQ Back
   | pure _ =>
     rw [Machine.runFrom_pure, ProbOracleComp.lowerWith_pure] at hx
     rcases Prod.mk.inj (OracleComp.eq_of_mem_supportWith_pure hx) with ⟨rfl, _⟩
-    exact ProbOracleComp.lowerWith_pure _ b _ ▸ Set.mem_singleton _
+    exact ProbOracleComp.lowerWith_pure _ b _ ▸ Set.mem_singleton_self _
   | sample_bind _ _ ih =>
     supp_cases hx [Machine.runFrom_bind, Machine.runFrom_sample, bind_map_left,
       ProbOracleComp.lowerWith_bind, ProbOracleComp.lowerWith_sample] with ⟨u, hu, hrest⟩

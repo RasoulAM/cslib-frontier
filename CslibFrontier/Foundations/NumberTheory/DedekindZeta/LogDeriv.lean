@@ -836,7 +836,7 @@ private example :
   have : (Ideal.span {(2 : ℤ)}).IsPrime :=
     (Ideal.span_singleton_prime (by norm_num : (2 : ℤ) ≠ 0)).mpr
       (Int.prime_iff_natAbs_prime.mpr (by simpa using Nat.prime_two))
-  have hP2_map : Ideal.map (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ) (Ideal.span {(2 : ℤ)}) =
+  have hP2_map : Ideal.map Rat.ringOfIntegersEquiv.symm.toRingHom (Ideal.span {(2 : ℤ)}) =
       P2 := by rw [Ideal.map_span]; simp [P2]
   have hP2_prime : P2.IsPrime :=
     hP2_map ▸ Ideal.map_isPrime_of_equiv Rat.ringOfIntegersEquiv.symm

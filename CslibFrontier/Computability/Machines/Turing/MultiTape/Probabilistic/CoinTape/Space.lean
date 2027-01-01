@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Nondeterministic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Space
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Space
 
 /-!
 # Workspace windows for fixed coin tapes

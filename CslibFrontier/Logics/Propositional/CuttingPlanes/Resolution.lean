@@ -123,7 +123,7 @@ theorem CuttingPlanes.derivableInSize_toIneq_resolvent {c₁ c₂ : Clause V} {v
   set A := c₁.toFinset.erase (v, true)
   set B := c₂.toFinset.erase (v, false)
   set D := (A ∪ B) \ (A ∩ B)
-  have hd := ((DerivableInSize.hyp (Γ := {c₁.toIneq, c₂.toIneq}) (Set.mem_insert _ _)).add
+  have hd := ((DerivableInSize.hyp (Γ := {c₁.toIneq, c₂.toIneq}) (Set.mem_insert_self _ _)).add
     (DerivableInSize.hyp (Set.mem_insert_of_mem _ rfl))).add_sum D
     (fun l _ => DerivableInSize.literal l)
   rw [toIneq_add_toIneq_add_symmDiff hv₁ hv₂] at hd

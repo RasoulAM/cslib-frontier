@@ -391,7 +391,7 @@ theorem roundedGaussian_toMeasure_eq_map_torusGaussian (q : ℕ) [NeZero q] (α 
     (roundedGaussian q α).toMeasure =
       (torusGaussian α).map (roundUnitAddCircle q) := by
   rw [roundedGaussian_toMeasure, torusGaussian,
-    Measure.map_map (measurable_roundUnitAddCircle q) AddCircle.measurable_mk']
+    Measure.map_map (measurable_roundUnitAddCircle q) AddCircle.measurable_mk]
   rfl
 
 /-- Exact atom probabilities of `roundedGaussian q α`. -/

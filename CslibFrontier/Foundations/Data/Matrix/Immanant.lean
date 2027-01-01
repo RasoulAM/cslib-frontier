@@ -284,10 +284,12 @@ theorem immanant_ne_zero_of_corrupted_lt {F σ : Type*} [CommRing F] [IsDomain F
     have h := congrArg φ.toRingHom (hM_eq_N.symm.trans h0)
     rwa [map_immanant, hcomp, map_zero] at h
   have hupper : ∀ i j : Fin n, j < i → (N.map φ.toRingHom) i j = 0 := fun i j hji ↦ by
-    simp only [Matrix.map_apply, hN_free i j hji.le, AlgHom.toRingHom_eq_coe, RingHom.coe_coe,
+    simp only [Matrix.map_apply, hN_free i j hji.le,
+      AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass,
       φ, aeval_X, (hbelow_iff i j).mpr hji, ↓reduceIte]
   have hdiag : ∀ i : Fin n, (N.map φ.toRingHom) i i = X (emb (σr i, σc i)) := fun i ↦ by
-    simp only [Matrix.map_apply, hN_free i i le_rfl, AlgHom.toRingHom_eq_coe, RingHom.coe_coe,
+    simp only [Matrix.map_apply, hN_free i i le_rfl,
+      AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass,
       φ, aeval_X, mt (hbelow_iff i i).mp (lt_irrefl i), ↓reduceIte]
   rw [immanant_upperTriangular _ _ hupper] at hφ0
   simp_rw [hdiag] at hφ0

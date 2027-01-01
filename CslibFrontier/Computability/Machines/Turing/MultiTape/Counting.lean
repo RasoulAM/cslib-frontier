@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Equivalence
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Nondeterministic
 import CslibFrontier.Foundations.Semantics.LTS.RelSeries
 public import CslibFrontier.Foundations.Semantics.LTS.PartialStep
 public import Mathlib.Data.Fintype.Pi

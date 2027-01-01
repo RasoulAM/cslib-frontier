@@ -49,7 +49,7 @@ theorem sum_digits_eq_mod_add_div (p x : ℕ) :
   | p + 2 =>
     rcases eq_or_ne x 0 with rfl | hx
     · simp
-    · rw [digits_def' (by omega) (pos_of_ne_zero hx), List.sum_cons]
+    · rw [digits_def (by omega) (pos_of_ne_zero hx), List.sum_cons]
 
 /-- Multiplying by a power of the base does not affect the digit sum. -/
 theorem sum_digits_mul_pow (hp : 0 < p) (x j : ℕ) :

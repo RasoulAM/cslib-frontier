@@ -151,7 +151,7 @@ theorem isKAntichainFamily_iff_exists_antichain_coloring {k : ℕ} {S : Finset �
   classical
   rw [exists_antichain_coloring_iff, isKAntichainFamily_iff, forall_subset_card_le_iff]
   exact forall_congr' fun C =>
-    imp_congr_left (IsChain.image_embedding_iff (φ := OrderEmbedding.subtype _))
+    imp_congr_left (IsLEChain.image_embedding_iff (φ := OrderEmbedding.subtype _))
 
 /-- `S` is a `k`-chain family iff `S` is covered by `k` chains (by Dilworth's theorem). -/
 theorem isKChainFamily_iff_exists_chain_coloring {k : ℕ} {S : Finset α} :
@@ -180,9 +180,9 @@ theorem isKAntichainFamily_one_iff {S : Finset α} :
 /-- A `1`-chain family is a chain. -/
 theorem isKChainFamily_one_iff {S : Finset α} :
     IsKChainFamily 1 S ↔ IsChain (· ≤ ·) (S : Set α) := by
-  rw [isKChainFamily_iff_exists_chain_coloring, exists_fin_one_iff,
-    ← IsChain.image_embedding_iff (φ := OrderEmbedding.subtype _)]
-  simp
+  rw [isKChainFamily_iff_exists_chain_coloring, exists_fin_one_iff]
+  simpa [IsLEChain] using
+    (IsLEChain.image_embedding_iff (s := (Set.univ : Set S)) (φ := OrderEmbedding.subtype _)).symm
 
 /-- A partition of a poset `α` into pairwise disjoint nonempty chains. -/
 structure IsChainPartition (𝒞 : Finset (Finset α)) : Prop where

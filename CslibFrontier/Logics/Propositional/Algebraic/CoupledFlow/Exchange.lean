@@ -708,7 +708,7 @@ private theorem refute_path (hn : ¬ ∃ x, Cover H x) (P : Finset (Literal I))
     push Not at nc
     obtain ⟨j, hj, bad⟩ := nc
     refine ⟨_, .publish (K := ℚ) (C := ∅) (G := [1]) (ls := [1]) ?_
-      (.mem .nil List.mem_cons_self) List.mem_cons_self (.stop (Set.mem_insert _ _))⟩
+      (.mem .nil List.mem_cons_self) List.mem_cons_self (.stop (Set.mem_insert_self _ _))⟩
     intro f hf
     obtain rfl := List.mem_singleton.mp hf
     refine .inr ⟨by simp, .inr (.inl ⟨j, hj, fun y path _ good => ?_⟩)⟩

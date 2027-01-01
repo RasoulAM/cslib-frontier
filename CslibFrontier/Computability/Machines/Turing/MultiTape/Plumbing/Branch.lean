@@ -140,9 +140,9 @@ lemma transformsTapes_of_step {S : Type*} {tm : MultiTapeTM k Symbol S}
     (hstep : ∀ input ws out, P input ws →
       (branch i tm₁ tm₂).step (wordsCfg input (some none) ws out) =
         (wordsCfg input (some tm.q₀) ws out).mapState (Option.map f))
-    (h : TransformsTapes tm P Q t s) :
-    TransformsTapes (branch i tm₁ tm₂) P Q (1 + t) (k + s) := by
-  -- vendored: `TransformsTapes` is stated with run paths since cslib #1117
+    (h : TransformsInSpace tm P Q t s) :
+    TransformsInSpace (branch i tm₁ tm₂) P Q (1 + t) (k + s) := by
+  -- vendored: cslib #1117 put the original `TransformsTapes` on run paths
   refine transformsTapes_iff_runFrom.mpr fun input ws out hP => ?_
   obtain ⟨ws', e, hrun', hQ, hsp⟩ := transformsTapes_iff_runFrom.mp h input ws out hP
   rw [show (branch i tm₁ tm₂).q₀ = none from rfl]
@@ -236,9 +236,9 @@ public theorem transformsTapes_branch (i : Fin k)
     {P : (input : List Symbol) → (Fin k → List Symbol) → Prop}
     {Q : (input : List Symbol) → (Fin k → List Symbol) → (Fin k → List Symbol) →
       List Symbol → Prop} {t₁ s₁ t₂ s₂ : ℕ}
-    (h₁ : TransformsTapes tm₁ (fun inp ws => P inp ws ∧ ws i ≠ []) Q t₁ s₁)
-    (h₂ : TransformsTapes tm₂ (fun inp ws => P inp ws ∧ ws i = []) Q t₂ s₂) :
-    TransformsTapes (branch i tm₁ tm₂) P Q (max t₁ t₂ + 1) (max s₁ s₂ + k) := by
+    (h₁ : TransformsInSpace tm₁ (fun inp ws => P inp ws ∧ ws i ≠ []) Q t₁ s₁)
+    (h₂ : TransformsInSpace tm₂ (fun inp ws => P inp ws ∧ ws i = []) Q t₂ s₂) :
+    TransformsInSpace (branch i tm₁ tm₂) P Q (max t₁ t₂ + 1) (max s₁ s₂ + k) := by
   intro input ws out hP
   by_cases hi : ws i = []
   · exact ((transformsTapes_of_step (f := some ∘ .inr)

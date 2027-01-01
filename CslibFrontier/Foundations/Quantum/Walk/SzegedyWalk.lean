@@ -1382,8 +1382,8 @@ theorem orthogonal_iSup_invBlock (P : MarkovChain V) : (⨆ j : V, invBlock P j)
     simpa only [map_zero, WithLp.ofLp_zero, Pi.zero_apply, OrthonormalBasis.repr_apply_apply,
       ← toEuclideanLin_inner_adjoint_aux] using
       (Submodule.mem_orthogonal _ _).mp hψ _ (Submodule.mem_iSup_of_mem j (hM j))
-  exact ⟨hker _ fun j => Submodule.subset_span (Set.mem_insert _ _),
-    hker _ fun j => Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _))⟩
+  exact ⟨hker _ fun j => Submodule.subset_span (Set.mem_insert_self _ _),
+    hker _ fun j => Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton_self _))⟩
 
 /-- The orthogonal complement of `busyOrth P` is `⨆ j, invBlock P j`. -/
 theorem orthogonal_busyOrth (P : MarkovChain V) : (busyOrth P)ᗮ = ⨆ j : V, invBlock P j := by
@@ -2193,8 +2193,8 @@ theorem szegedySpanBlock_eq_span_blockVecs (P : MarkovChain V) (v : V → ℂ) {
         (Submodule.smul_mem _ _ (Submodule.subset_span (by simp))))
   · rintro _ (rfl | rfl) <;>
       exact Submodule.sub_mem _
-        (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _)))
-        (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert _ _)))
+        (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)))
+        (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_self _ _)))
 
 /-- Coordinate characterization of membership in `szegedySpanBlock P v` when `|μ| < 1`. -/
 theorem mem_szegedySpanBlock_iff_exists_coords (P : MarkovChain V) (v : V → ℂ) {μ : ℝ}

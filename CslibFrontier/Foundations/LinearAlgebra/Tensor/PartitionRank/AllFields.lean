@@ -429,7 +429,7 @@ private lemma exists_basis_with_one (F E : Type*) [Field F] [Fintype F] [Field E
     Fintype.equivFinOfCardEq (by rw [← Module.finrank_eq_card_basis b0, hfinFE])
   let ω : Module.Basis (Fin m) F E := b0.reindex eIdx
   have h1mem : (1 : E) ∈ hli.extend (Set.subset_univ _) :=
-    hli.subset_extend (Set.subset_univ _) (Set.mem_singleton 1)
+    hli.subset_extend (Set.subset_univ _) (Set.mem_singleton_self 1)
   refine ⟨ω, eIdx ⟨1, h1mem⟩, ?_⟩
   simp only [ω, Module.Basis.reindex_apply, Equiv.symm_apply_apply, b0,
     Module.Basis.extend_apply_self]

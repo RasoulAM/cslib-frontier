@@ -1,17 +1,17 @@
 /-
 Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Christian Reitwiessner
+Authors: Christian Reitwiessner, Samuel Schlesinger, Aviv Bar Natan
 -/
 
 module
 -- upstream: vendored crei:crei/tidy-universal @7f7c0696 (unsubmitted)
 -- `ComputableInTimeAndSpace.exists_no_work_tapes` is from cslib PR #1138 @b1635b2e.
--- The runs of combined machines are local (candidate): the `runFrom` forms of `combineLeftHom` and
--- `combineRightHom` from cslib #1151.
+-- The combined runs use an exact homomorphism on live left steps and all right steps.
 
 public import Cslib.Computability.Machines.Turing.MultiTape.Deterministic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Space
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Nondeterministic
 
 /-!
 # Runs one step at a time, the halting step, and machines computing in zero space
@@ -42,10 +42,32 @@ in zero space. Local additions give the runs of machines built with `combine`.
 
 @[expose] public section
 
+namespace Turing.MultiTapeNTM
+
+variable {k : ℕ} {State Symbol : Type*} {input : List Symbol} {tm : MultiTapeTM k Symbol State}
+
+/-- A step-preserving map sends the path of `t` steps from `cfg` to the path of `t` steps from the
+image of `cfg`. -/
+lemma RunPath.map_ofDeterministic {k' : ℕ} {State' : Type*} {input' : List Symbol}
+    {tm' : MultiTapeTM k' Symbol State'} (f : (tm.stepRel input).Hom (tm'.stepRel input'))
+    (cfg : Cfg k Symbol State input) (t : ℕ) :
+    (RunPath.ofDeterministic tm cfg t).map f = .ofDeterministic tm' (f cfg) t :=
+  ((RunPath.ofDeterministic tm cfg t).map f).eq_ofDeterministic
+
+end Turing.MultiTapeNTM
+
 namespace Turing.MultiTapeTM
 
 variable {k : ℕ} {State Symbol : Type*} {input : List Symbol}
 variable {tm : MultiTapeTM k Symbol State}
+
+/-- Running from the image of a configuration under a step-preserving map reaches the image of the
+original run. -/
+lemma runFrom_map {k' : ℕ} {State' : Type*} {input' : List Symbol}
+    {tm' : MultiTapeTM k' Symbol State'} (f : (tm.stepRel input).Hom (tm'.stepRel input'))
+    (cfg : Cfg k Symbol State input) (t : ℕ) :
+    tm'.runFrom (f cfg) t = f (tm.runFrom cfg t) :=
+  congrArg RelSeries.last (MultiTapeNTM.RunPath.map_ofDeterministic f cfg t).symm
 
 /-- One more step of a run. -/
 lemma runFrom_succ (cfg : Cfg k Symbol State input) (t : ℕ) :
@@ -122,12 +144,21 @@ variable {State₀ State₁ : Type*} {tm₀ : MultiTapeTM k Symbol State₀}
   {tm₁ : MultiTapeTM k Symbol State₁} {next₀ : Option State₀ → Option (State₀ ⊕ State₁)}
   {next₁ : Option State₁ → Option (State₀ ⊕ State₁)} {q₀ : State₀ ⊕ State₁}
 
+/-- If `next₀` keeps the live states of `tm₀` in `tm₀`, the combined machine mirrors the running
+steps of `tm₀`, its states relabeled along `next₀`. -/
+@[simps! apply]
+noncomputable def combineRunningLeftHom {input : List Symbol}
+    (h : ∀ q, next₀ (some q) = some (.inl q)) :
+    (tm₀.runningStepRel input).Hom ((combine tm₀ tm₁ next₀ next₁ q₀).stepRel input) :=
+  follows_combine_left.runningStepHom (Cfg.mapState next₀) (fun _ _ hq => by simp [hq, h])
+    (fun _ => rfl) fun _ _ => rfl
+
 /-- If `next₀` keeps the live states of `tm₀` in `tm₀`, a step of `tm₀` from a running
 configuration is a step of the combined machine, its states relabeled along `next₀`. -/
 lemma step_combine_left (h : ∀ q, next₀ (some q) = some (.inl q))
     {cfg : Cfg k Symbol State₀ input} (hcfg : ¬cfg.Halted) :
     (combine tm₀ tm₁ next₀ next₁ q₀).step (cfg.mapState next₀) = (tm₀.step cfg).mapState next₀ :=
-  step_iff.mp ((combineLeftHom h).map_rel ⟨hcfg, step_iff.mpr rfl⟩)
+  step_iff.mp ((combineRunningLeftHom h).map_rel ⟨hcfg, step_iff.mpr rfl⟩)
 
 /-- A step of `tm₁` is a step of the combined machine, if the steps of `tm₁` stay in `tm₁`. -/
 lemma step_combine_right (cfg : Cfg k Symbol State₁ input) :

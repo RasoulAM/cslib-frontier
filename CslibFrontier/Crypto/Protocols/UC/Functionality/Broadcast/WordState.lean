@@ -405,7 +405,7 @@ theorem not_isReplyBounded_fbc [NeZero n] (sender : Fin n) :
   have h := hle p (.inr .poll) s (.status (some w) none ∅, s) (by
     dsimp only [IdealFunctionality.toProtocol, fbc, StateT.run]
     rw [ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _)
+    exact Set.mem_singleton_self _)
   change ((broadcastBackPort n .bits).reply (.status (some w) none ∅)).length ≤ bound p at h
   change (encSilentOption (encProd (encSilentOption encBits) _) (some (some w, none, ∅))).length ≤
     bound p at h

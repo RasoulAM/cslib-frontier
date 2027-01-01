@@ -235,7 +235,7 @@ theorem hittingTime_self (v : V) : hittingTime P v v = 0 := by
 /-- **First-step equation** for expected hitting times. -/
 theorem hittingTime_eq_of_ne {v x : V} (hx : x ≠ v) :
     hittingTime P v x = 1 + ∑ y, P x y * hittingTime P v y := by
-  rw [hittingTime, tsum_eq_zero_add' CompleteLattice.summable, survival_zero_of_ne hx]
+  rw [hittingTime, tsum_eq_zero_add CompleteLattice.summable, survival_zero_of_ne hx]
   simp_rw [survival_succ_of_ne hx, hittingTime, ← ENNReal.tsum_mul_left]
   rw [Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]
 
@@ -245,7 +245,7 @@ theorem returnTime_eq_tsum_returnSurvival (v : V) :
 
 /-- **First-step equation** for the expected return time. -/
 theorem returnTime_eq (v : V) : returnTime P v = 1 + ∑ y, P v y * hittingTime P v y := by
-  rw [returnTime_eq_tsum_returnSurvival, tsum_eq_zero_add' CompleteLattice.summable,
+  rw [returnTime_eq_tsum_returnSurvival, tsum_eq_zero_add CompleteLattice.summable,
     returnSurvival_zero]
   simp_rw [returnSurvival_succ, hittingTime, ← ENNReal.tsum_mul_left]
   rw [Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]

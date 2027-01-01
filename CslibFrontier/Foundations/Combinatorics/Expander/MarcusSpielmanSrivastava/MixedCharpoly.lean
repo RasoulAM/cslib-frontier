@@ -101,7 +101,7 @@ section RealStability
 private lemma ringHomClass_map_det {V A B F : Type*} [Fintype V] [DecidableEq V] [CommRing A]
     [CommRing B] [FunLike F A B] [RingHomClass F A B] (f : F) (M : Matrix V V A) :
     f M.det = (M.map f).det :=
-  RingHom.map_det (f : A →+* B) M
+  RingHom.map_det (RingHom.ofClass f) M
 
 /-- Determinantal real stability of `w I - diag(d₀) + ∑_i c_i z_{k_i} u_i u_iᵀ` for arbitrary real
 diagonal `d₀ : V → ℝ` and nonnegative weights `c_i ≥ 0`. -/

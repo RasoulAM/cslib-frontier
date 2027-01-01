@@ -54,7 +54,7 @@ theorem interpret_id_mem_supportWith {possible : (q : ι) → Set (spec q)}
     {answer : (q : ι) → spec q} (h : ∀ q, answer q ∈ possible q) (program : OracleComp spec α) :
     interpret (m := Id) answer program ∈ supportWith possible program := by
   induction program using PFunctor.FreeM.induction with
-  | pure a => exact Set.mem_singleton _
+  | pure a => exact Set.mem_singleton_self _
   | lift_bind q cont ih =>
     exact Set.mem_biUnion (h q) (ih (answer q))
 

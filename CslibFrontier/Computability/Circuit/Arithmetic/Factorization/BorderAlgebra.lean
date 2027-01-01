@@ -126,7 +126,7 @@ theorem mapLaurentLinear_mul_basis {F E : Type*} [CommSemiring F] [CommSemiring 
     rw [HahnSeries.C_mul_eq_smul, HahnSeries.coeff_smul, smul_eq_mul]
     change B.coord c (B i * B j) *
       (a.map (B.coord i : ZeroHom E F) * b.map (B.coord j : ZeroHom E F)).coeff k = _
-    rw [HahnSeries.coeff_mul_left' a.isPWO_support (HahnSeries.support_map_subset a _),
+    rw [HahnSeries.coeff_mul_left a.isPWO_support (HahnSeries.support_map_subset a _),
       Finset.mul_sum]
     refine Finset.sum_subset (fun pq hpq => Finset.mem_antidiagonal.mpr
       ⟨(Finset.mem_antidiagonal.mp hpq).1,
@@ -197,7 +197,8 @@ theorem computedWithin_coord_descent {F E σ : Type*} [CommSemiring F] [CommSemi
   let hmul {s : Set ((Fin n' → U) → U)} {f g : (Fin n' → U) → U} {a b : ℕ}
       (hf : Synthesis I s {f} a) (hg : Synthesis I s {g} b) :=
     Synthesis.combine hf hg
-      (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ (Set.mem_singleton _)))
+      (Synthesis.arith_mul (Set.mem_insert_self _ _)
+        (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)))
   have hstep : ∀ t ≤ S, Synthesis I (inputs n') (targets t) (t * (m * (4 * m ^ 2 + 2))) :=
     Nat.rec (fun _ => (show targets 0 = ∅ from Set.eq_empty_of_forall_notMem
         fun _ ⟨k, hk, _⟩ => Nat.not_lt_zero k hk) ▸

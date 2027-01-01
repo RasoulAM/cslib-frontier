@@ -402,11 +402,12 @@ theorem allConsistent_garbleGates (H : L → ℕ → L) (col : L →+ ZMod 2) (�
     cases g with
     | affine terms b y =>
       refine ⟨rfl, ?_⟩
-      rw [heq (.inr y) (Set.mem_insert _ _), termSum_congr terms fun p hp => hfin p.1 (hg.1 p hp)]
+      rw [heq (.inr y) (Set.mem_insert_self _ _),
+        termSum_congr terms fun p hp => hfin p.1 (hg.1 p hp)]
       exact Function.update_self _ _ _
     | switch x y c =>
       refine ⟨by rw [hfin c hg.2.1]; rfl, ?_⟩
-      rw [heq (.inr y) (Set.mem_insert _ _), hfin x hg.1, hfin c hg.2.1]
+      rw [heq (.inr y) (Set.mem_insert_self _ _), hfin x hg.1, hfin c hg.2.1]
       exact Function.update_self _ _ _
     | join x y =>
       change Material.shift (K y - K x) = Material.shift (_ - _)

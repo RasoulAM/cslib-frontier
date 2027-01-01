@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Languages.ContextSensitive.LinearBound
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Space
 import CslibFrontier.Tactic.UpdateSimp
 import Mathlib.Basic.Finite.Sum
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Space
 
 /-!
 # Linear-bounded automaton tape compression and exact space
@@ -21,7 +22,7 @@ LBAs (Definition 2.6).
 
 ## Space-model note
 
-`Turing.MultiTapeNTM.RunsInSpace.numTapes_le` proves `k ≤ s` unconditionally because the initial
+`Turing.MultiTapeNTM.RunsInSpace.le` proves `k ≤ s` unconditionally because the initial
 configuration visits cell `0` on each work tape, so for `k = 1`, `RunsInSpace ... 0` is impossible
 on `w = []`. The sharpest possible work-tape budget on `Turing.MultiTapeNTM 1` is `max w.length 1`:
 exact `w.length` cells for `w ≠ []`, and `1` cell on `w = []`.
@@ -54,7 +55,7 @@ variable {T : Type*}
 
 /-- An LBA runs in exact space when every computation prefix on `M.framedInput w` visits at most
 `max w.length 1` work-tape cells: exact `w.length` cells for `w ≠ []`, and `1` cell for `w = []`
-(the minimum allowed by `Turing.MultiTapeNTM.RunsInSpace.numTapes_le`). -/
+(the minimum allowed by `Turing.MultiTapeNTM.RunsInSpace.le`). -/
 @[expose] def IsExactSpace (M : LinearBoundedAutomaton T) : Prop :=
   ∀ w : List T, M.ntm.RunsInSpace (M.framedInput w) (max w.length 1)
 
@@ -413,7 +414,7 @@ def compress (M : LinearBoundedAutomaton T) (K : ℕ) (hK : 0 < K) : LinearBound
   spaceCoeff := M.spaceCoeff
   spaceConst := M.spaceConst
   runsInLinearSpace w := by
-    have h1 : 1 ≤ M.spaceCoeff * w.length + M.spaceConst := (M.runsInLinearSpace w).numTapes_le
+    have h1 : 1 ≤ M.spaceCoeff * w.length + M.spaceConst := (M.runsInLinearSpace w).le
     have hdiv := Nat.div_le_self (M.spaceCoeff * w.length + M.spaceConst - 1) K
     exact (ioMap_framedInput M K w).symm ▸ (compNTM_runsInSpace hK (M.runsInLinearSpace w)).mono
       (by omega)

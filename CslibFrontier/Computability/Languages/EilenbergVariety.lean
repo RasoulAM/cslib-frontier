@@ -516,7 +516,7 @@ theorem biUnion_mem (𝒱 : PosPlusVariety.{u}) {A : Type u} [Finite A] {ι : Ty
   induction s, hs using Set.Finite.induction_on with
   | empty => simpa using 𝒱.empty_mem' A
   | @insert a t _ _ ih =>
-    exact Set.biUnion_insert a t f ▸ 𝒱.union_mem' (hf a (Set.mem_insert a t))
+    exact Set.biUnion_insert a t f ▸ 𝒱.union_mem' (hf a (Set.mem_insert_self a t))
       (ih fun i hi => hf i (Set.mem_insert_of_mem a hi))
 
 theorem biInter_mem (𝒱 : PosPlusVariety.{u}) {A : Type u} [Finite A] {ι : Type*}
@@ -525,7 +525,7 @@ theorem biInter_mem (𝒱 : PosPlusVariety.{u}) {A : Type u} [Finite A] {ι : Ty
   induction s, hs using Set.Finite.induction_on with
   | empty => simpa using 𝒱.univ_mem' A
   | @insert a t _ _ ih =>
-    exact Set.biInter_insert a t f ▸ 𝒱.inter_mem' (hf a (Set.mem_insert a t))
+    exact Set.biInter_insert a t f ▸ 𝒱.inter_mem' (hf a (Set.mem_insert_self a t))
       (ih fun i hi => hf i (Set.mem_insert_of_mem a hi))
 
 theorem iInter_mem (𝒱 : PosPlusVariety.{u}) {A : Type u} [Finite A] {ι : Type*} [Finite ι]

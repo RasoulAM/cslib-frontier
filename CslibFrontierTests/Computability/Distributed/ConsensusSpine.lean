@@ -177,10 +177,10 @@ theorem concrete_singleSlot_to_smr_witness :
     match s with
     | 0 =>
       cases hc
-      exact Set.mem_insert _ _
+      exact Set.mem_insert_self _ _
     | 1 =>
       cases hc
-      exact Set.mem_insert_of_mem _ (Set.mem_insert _ _)
+      exact Set.mem_insert_of_mem _ (Set.mem_insert_self _ _)
     | _ + 2 =>
       cases hc
       exact Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _ rfl)

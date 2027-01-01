@@ -314,7 +314,7 @@ theorem isBlock_reachable_of_adj_invariant {G : Type*} [Group G] {α : Type*} [M
     (Γ : SimpleGraph α) (hinv : ∀ (g : G) (x y : α), Γ.Adj x y → Γ.Adj (g • x) (g • y))
     (a : α) :
     MulAction.IsBlock G {x : α | Γ.Reachable a x} :=
-  isBlock_setOf_equiv_of_smul_invariant Γ.reachable_is_equivalence
+  isBlock_setOf_equiv_of_smul_invariant (Equivalence.of_isEquiv Γ.Reachable)
     (fun g _ _ hxy => hxy.map ⟨fun v => g • v, fun hadj => hinv g _ _ hadj⟩) a
 
 /-- Orbital-graph characterization of preprimitivity (Higman's criterion; [DixonMortimer1996]):

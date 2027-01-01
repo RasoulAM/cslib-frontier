@@ -859,7 +859,7 @@ private theorem multiBCSub_step_len {cSub : ℕ}
     rcases q with ⟨i, x⟩ | bq <;>
       simp only [res, IdealFunctionality.toProtocol, StateT.run, ProbOracleComp.sample_pure,
         ProbOracleComp.lowerWith_pure] <;>
-      exact Set.mem_singleton _)
+      exact Set.mem_singleton_self _)
   rwa [pow_one] at hb
 
 private theorem computable_multiBCBox_branch {Q IQ R : Type}
@@ -1304,7 +1304,7 @@ theorem not_isReplyBounded_fMultiBCWord (n : ℕ) [NeZero n] (cap msgCap : ℕ �
     simp only [Nat.zero_lt_one, and_self, ↓reduceIte, List.lookup_cons, beq_self_eq_true,
       Option.getD_some, BroadcastState.onBackdoor, upsertAssoc, ProbOracleComp.sample_pure,
       ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton _)
+    exact Set.mem_singleton_self _)
   change (encSilentOption (encProd (encSilentOption encBits) _) (some (some w, none, ∅))).length ≤
     bound p at h
   enc_len [w] at h

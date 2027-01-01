@@ -1732,7 +1732,7 @@ example :
           .bind (.query trivial) fun _ => .bind (.query trivial) fun _ => .pure _
   have hinit : s0 ∈ ((fapake sampleKey).init 128 ∅).eval.support := by
     simp only [fapake, ProbComp.eval_pure, PMF.support_pure, Finset.notMem_empty, decide_false, s0]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   refine ⟨?_, fun s' k₀ k₁ hx h0 h1 =>
     fapake_honest_partner_key_consistency sampleKey 128 sid prog hprog hinit hx h0 h1⟩
   let s6 : APAKEState (List Bool) :=
@@ -2307,7 +2307,7 @@ private example (allow : Bool) (keyLen : ℕ → ℕ) :
         APAKEState.fileViews, StateT.run, ProbOracleComp.lowerWith_sample,
         ProbOracleComp.support_sample, ProbComp.eval_pure, PMF.support_pure, List.map_cons,
         List.map_nil, s]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     have hle := hb p (.inr .listFiles) s _ hmem
     have hgt := hlen w
     change (apakeBackPort.reply (.fileList [(⟨w⟩, false)])).length ≤ bound p at hle
@@ -2324,7 +2324,7 @@ private example (allow : Bool) (keyLen : ℕ → ℕ) :
       simp only [fapakeCleanProto, cleanAPAKEState, fapakeOnBackdoor, APAKEState.fileViews,
         StateT.run, ProbOracleComp.lowerWith_sample, ProbOracleComp.support_sample,
         ProbComp.eval_pure, PMF.support_pure, List.map_cons, List.map_nil, s]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     have hle := hb p (.inr .listFiles) s _ hmem
     have hgt := hlen w
     change (apakeBackPort.reply (.fileList [(⟨w⟩, false)])).length ≤ bound p at hle
@@ -2360,7 +2360,7 @@ private example (allow : Bool) (saltLen outLen keyLen kcLen : ℕ → ℕ) :
         Finset.notMem_empty, ↓reduceIte, List.map_nil, List.lookup_cons, beq_self_eq_true,
         Option.map_some, pure_bind, ProbOracleComp.lowerWith_sample, ProbOracleComp.support_sample,
         ProbComp.eval_pure, PMF.support_pure, st]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     have hle : (pakeToApakeLocalNetPort.reply (.inl (.serverSalt (some (⟨w⟩, []))))).length ≤
         bound p := hb p (.inr (.outer (.readServerSalt ⟨[]⟩))) st _ hmem
     have hgt := hlen w
@@ -2419,7 +2419,7 @@ private example (saltLen outLen keyLen kcLen : ℕ → ℕ) :
         PAKEtoAPAKESimState.getClient, StateT.run, List.map_nil, Bool.false_eq_true, ↓reduceIte,
         List.lookup_cons, beq_self_eq_true, Option.bind_some, Option.map_some, pure_bind,
         ProbOracleComp.lowerWith_pure, OracleComp.supportWith_pure, q, s, cr]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     have hle : (pakeToApakeLocalNetPort.reply (.inl (.confirmTag (some w)))).length + 1 ≤
         bound p := hb p q s _ hmem
     rw [length_localNet_reply_outer] at hle

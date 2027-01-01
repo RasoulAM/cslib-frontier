@@ -38,7 +38,7 @@ private theorem gather (h : T.Finite)
   induction T, h using Set.Finite.induction_on with
   | empty => exact ⟨S, .refl, Set.empty_subset _⟩
   | @insert x T _ _ ih =>
-    obtain ⟨R, p, hx⟩ := ht x (Set.mem_insert _ _)
+    obtain ⟨R, p, hx⟩ := ht x (Set.mem_insert_self _ _)
     obtain ⟨R', q, hq⟩ := ih fun y hy => ht y (Or.inr hy)
     exact ⟨_, p.union q, Set.insert_subset (Or.inl hx) (hq.trans Set.subset_union_right)⟩
 
@@ -56,7 +56,7 @@ stable under every free operation, including nullary ones. -/
         exact ha i)
       have q := p.gate op args (fun i => hR (Set.mem_range_self i))
       rw [hw] at q
-      exact ⟨_, q, Set.mem_insert _ _⟩)
+      exact ⟨_, q, Set.mem_insert_self _ _⟩)
     (by
       rintro S T h ht x ⟨R, p, hx⟩
       suffices R ⊆ T from this hx

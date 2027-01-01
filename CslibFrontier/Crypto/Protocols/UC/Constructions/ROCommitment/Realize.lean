@@ -281,7 +281,7 @@ private theorem mem_support_of_runFrom_lift {ιL ιR α : Type} {L : ιL → Typ
     change (a, s') ∈ (Machine.closeEval (M.runFrom (Machine.liftRightProgram L (pure b)) s)).support
       at h
     supp_cases h [Machine.liftRightProgram_pure, Machine.runFrom_pure, Machine.closeEval_pure]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   | liftBind op cont ih =>
     cases op with
     | inl k =>

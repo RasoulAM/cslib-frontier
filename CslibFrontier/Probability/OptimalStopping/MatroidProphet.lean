@@ -187,11 +187,11 @@ private theorem optWeight_add_contract_pair_le {N : Matroid E} {e f : E}
     by_cases he0 : e ∈ B₀
     · refine ⟨e, he0, he_not_Bef, hef, Or.inl rfl, ?_, ?_⟩
       · simpa [Set.insert_sdiff_singleton, Set.insert_eq_of_mem he0] using hB₀.indep
-      · have he_mem : e ∈ (Bef : Set E) ∪ ({e, f} : Set E) := Or.inr (Set.mem_insert e {f})
+      · have he_mem : e ∈ (Bef : Set E) ∪ ({e, f} : Set E) := Or.inr (Set.mem_insert_self e {f})
         simpa [Set.insert_sdiff_singleton, Set.insert_eq_of_mem he_mem] using hBef_prop.1.indep
     · obtain ⟨x, hxB₀, hxB₂, hBe, hBf⟩ :=
         Cslib.ForMathlib.Matroid.exists_symm_exchange hB₀ hBef_prop.1
-          (Or.inr (Set.mem_insert e {f})) he0
+          (Or.inr (Set.mem_insert_self e {f})) he0
       exact ⟨x, hxB₀, fun h => hxB₂ (Or.inl h), fun h => hxB₂ (Or.inr (by simp [h])),
         Or.inr he0, hBe.indep, hBf.indep⟩
   obtain ⟨x, hxB₀, hx_not_Bef, hxf, hex, hBe, hBf⟩ := hexch

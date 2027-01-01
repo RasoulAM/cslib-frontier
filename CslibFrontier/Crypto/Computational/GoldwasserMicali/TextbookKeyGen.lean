@@ -671,7 +671,7 @@ theorem toOuterMeasure_not_exists_keyDesc_textbookKeyGen_le
   refine tsum_le_tsum fun o => ?_
   cases o with
   | none =>
-    rw [Set.indicator_of_mem (Set.mem_singleton none)]
+    rw [Set.indicator_of_mem (Set.mem_singleton_self none)]
     exact Set.indicator_le_self' (fun _ _ => zero_le) none
   | some keys =>
     rw [Set.indicator_of_notMem (s := {none}) (by simp)]

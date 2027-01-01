@@ -296,8 +296,8 @@ private theorem exists_nonzero_poly_mem_prime_of_jacobianMinorsIdeal_le {n k : �
     obtain ⟨H, hHmem, hHne⟩ := Submodule.exists_mem_ne_zero_of_ne_bot hker
     have hcomp : φ.comp (aeval f) = aeval (R := R) g := algHom_ext fun j => by simp [g]
     have h0 : φ (aeval f H) = 0 := by
-      simpa only [AlgHom.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.mem_ker,
-        RingHom.coe_coe] using
+      simpa only [AlgHom.comp_apply, AlgHom.toRingHom_eq_ofClass, RingHom.mem_ker,
+        RingHom.coe_ofClass] using
         (congrArg (fun ψ : MvPolynomial (Fin k) R →ₐ[R] K => ψ H) hcomp).trans hHmem
     exact ⟨H, hHne, Ideal.Quotient.eq_zero_iff_mem.mp
       (IsFractionRing.injective A K (by rwa [map_zero]))⟩
@@ -495,7 +495,7 @@ theorem exists_eval_ne_zero_in_box : ∀ {m : ℕ} (H : MvPolynomial (Fin m) ℝ
     obtain ⟨t, htbox, htne⟩ :=
       ((Set.Ioo_infinite (hab 0)).sdiff (Polynomial.finite_setOfPred_isRoot hu)).nonempty
     refine ⟨Fin.cons t x', Fin.cases htbox hx'box, fun h0 => htne ?_⟩
-    rw [eval_eq_eval_mv_eval' x' t H] at h0
+    rw [eval_eq_eval_mv_eval x' t H] at h0
     simpa only [Set.mem_ofPred_eq, Polynomial.IsRoot, u, Q, e, Polynomial.eval_map] using h0
 
 /-- **Sard's theorem for real polynomial maps (empty interior)**: the Fréchet critical values of

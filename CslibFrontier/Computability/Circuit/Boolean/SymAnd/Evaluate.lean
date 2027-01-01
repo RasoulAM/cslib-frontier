@@ -120,7 +120,7 @@ theorem count_eq_subsetZeta (C : SymAnd ι) (T : Finset ι) :
   obtain ⟨gates, out⟩ := C
   simp only [count, subsetZeta, gateMultiplicity]
   induction gates using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons G gs ih =>
     rw [Multiset.countP_cons, ih]
     simp only [Multiset.count_cons, sum_add_distrib, sum_ite_eq', mem_powerset]

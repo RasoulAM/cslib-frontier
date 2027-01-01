@@ -435,7 +435,7 @@ theorem noChainTheory_models_kptDisjunction (k : ℕ) :
   fo_simp [minElemFormula, realize_orderRelAtom]
   intro x zs
   have hMod : (M : Type) ⊨ closeAll (Fin (k + 2)) (noChainFormula (k + 1)) :=
-    (Theory.model_iff (noChainTheory (k + 1))).mp M.is_model _ (Set.mem_singleton _)
+    (Theory.model_iff (noChainTheory (k + 1))).mp M.is_model _ (Set.mem_singleton_self _)
   let u : Fin (k + 2) → M := Fin.cons x zs
   rcases (realize_noChainFormula (k + 1) u).mp ((realize_closeAll (Fin (k + 2)) _).mp hMod u) with
     ⟨j, hj⟩

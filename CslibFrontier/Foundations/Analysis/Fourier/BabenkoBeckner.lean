@@ -133,7 +133,7 @@ private lemma fourier_integral_pairing_eq {V : Type*} [NormedAddCommGroup V]
     Real.continuous_fourierChar continuous_inner (ψ.integrable (μ := volume))
     (memLp_one_iff_integrable.1 (Lp.memLp f₁))).symm
   rw [hflip] at h
-  simpa only [Real.Lp.fourierTransform_apply, SchwartzMap.fourier_coe, Real.fourier_eq,
+  simpa only [Real.Lp.fourierTransform_apply, ← SchwartzMap.fourier_coe, Real.fourier_eq,
     VectorFourier.fourierIntegral, innerₗ_apply_apply] using h
 
 private lemma fourierTransformₗᵢ_ae_eq_fourier {f : ℝ → ℂ} (hf1 : Integrable f volume)
@@ -580,7 +580,7 @@ private lemma schwartzFourierLpLM_norm_le {V : Type*} [NormedAddCommGroup V]
     pow_nonneg (becknerConst_pos hpq.lt).le _
   change ‖(𝓕 ψ : 𝓢(V, ℂ)).toLp (ENNReal.ofReal q) (volume : Measure V)‖ ≤
     becknerConst p ^ Module.finrank ℝ V * ‖ψ.toLp (ENNReal.ofReal p) (volume : Measure V)‖
-  rw [SchwartzMap.norm_toLp, SchwartzMap.norm_toLp, SchwartzMap.fourier_coe]
+  rw [SchwartzMap.norm_toLp, SchwartzMap.norm_toLp, ← SchwartzMap.fourier_coe]
   have hψ_nt :=
     (ψ.memLp (ENNReal.ofReal p) (ENNReal.ofReal_pos.2 hpq.pos).ne' volume).eLpNorm_lt_top.ne
   ennreal_to_real using eLpNorm_fourier_le_beckner hp2 hpq (ψ : V → ℂ) ψ.integrable

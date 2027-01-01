@@ -5,6 +5,7 @@ Authors: Samuel Schlesinger
 -/
 
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Characterization
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 
 /-! Native guess-and-verify clients: exact framing, retained input, output collisions, zero-length
 witnesses, first-halting clock padding, and instantiated finite/nonblocking machine contracts. -/

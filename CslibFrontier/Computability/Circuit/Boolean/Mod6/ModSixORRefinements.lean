@@ -144,7 +144,7 @@ private lemma quartic_ne {w : ℕ} (hw : 0 < w) (hm : w ≤ 36) (b : ZMod 6)
     (hb : b = 0 ∨ b = 1) : quarticValue w b ≠ 0 := by
   have h : ∀ k : Fin 37, 0 < k.val →
       quarticValue k.val 0 ≠ 0 ∧ quarticValue k.val 1 ≠ 0 := by
-    simp only [quarticValue, Nat.choose_eq_fast_choose]
+    simp only [quarticValue, Nat.choose_eq_fastChoose]
     decide +kernel
   rcases hb with rfl | rfl
   · exact (h ⟨w, by omega⟩ hw).1
@@ -230,11 +230,11 @@ private lemma patterns (a b c d : ZMod 3) :
       val3 a b c d 20 = 0 ∧ val3 a b c d 29 = 0 ∨
       val3 a b c d 28 = 0 ∧ val3 a b c d 37 = 0) := by
   revert a b c d
-  simp only [val3, Nat.choose_eq_fast_choose]
+  simp only [val3, Nat.choose_eq_fastChoose]
   decide +kernel
 
 local macro "check_hits" : tactic =>
-  `(tactic| (simp only [hits, Nat.choose_eq_fast_choose]; decide +kernel))
+  `(tactic| (simp only [hits, Nat.choose_eq_fastChoose]; decide +kernel))
 
 private lemma parity_obstruction [Fintype ι] {Z : Binary ι} (hc : 37 ≤ Fintype.card ι)
     (hd : Z.totalDegree ≤ 4) (h0 : eval (pt (∅ : Finset ι)) Z = 1)

@@ -17,6 +17,7 @@ public import CslibFrontier.Languages.Probabilistic.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Simulation
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Sampling
 import CslibFrontier.Tactic.SuppCases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # Tidy combinators for probabilistic oracle machines

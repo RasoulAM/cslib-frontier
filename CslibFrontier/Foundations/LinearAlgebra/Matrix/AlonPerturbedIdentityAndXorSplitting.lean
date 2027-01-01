@@ -133,7 +133,7 @@ theorem rank_hadamardPow_charP_le_prod_digits {K α β : Type*} [Field K] {p : �
     rcases Nat.eq_zero_or_pos k with rfl | hk
     · simpa only [Nat.digits_zero, List.map_nil, List.prod_nil, Nat.choose_zero_right] using
         rank_hadamardPow_le_choose (k := 0) M
-    · rw [Nat.digits_def' hp hk, List.map_cons, List.prod_cons]
+    · rw [Nat.digits_def hp hk, List.map_cons, List.prod_cons]
       let Af : Matrix α β K := M.map (frobenius K p)
       have hhad : M.map (fun x => x ^ k) =
           Matrix.of fun i j =>

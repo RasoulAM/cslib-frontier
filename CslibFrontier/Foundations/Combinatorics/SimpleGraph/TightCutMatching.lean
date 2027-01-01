@@ -290,7 +290,7 @@ private theorem exists_contractShore_of_residual
   have hverts : N'.verts = T := map_verts_eq hN.2
   have hadj {a b : V} (hab : N'.Adj a b) : a ∈ T ∧ b ∈ T :=
     ⟨hverts ▸ hab.fst_mem, hverts ▸ hab.snd_mem⟩
-  refine ⟨insert s(u, v) N'.edgeSet, ⟨?_, ?_⟩, Set.mem_insert _ _⟩
+  refine ⟨insert s(u, v) N'.edgeSet, ⟨?_, ?_⟩, Set.mem_insert_self _ _⟩
   · intro e he'
     rcases Set.mem_insert_iff.mp he' with rfl | he'
     · exact hlink.edge_mem
@@ -302,7 +302,7 @@ private theorem exists_contractShore_of_residual
   · intro w _
     cases w with
     | none =>
-      refine ⟨s(u, v), ⟨Set.mem_insert _ _, hlink.inc_left⟩, ?_⟩
+      refine ⟨s(u, v), ⟨Set.mem_insert_self _ _, hlink.inc_left⟩, ?_⟩
       intro e h
       rcases Set.mem_insert_iff.mp h.1 with he' | he'
       · exact he'
@@ -317,7 +317,7 @@ private theorem exists_contractShore_of_residual
       by_cases hx : x.val = v
       · have heq : x = ⟨v, hv⟩ := Subtype.ext hx
         subst x
-        refine ⟨s(u, v), ⟨Set.mem_insert _ _, hlink.inc_right⟩, ?_⟩
+        refine ⟨s(u, v), ⟨Set.mem_insert_self _ _, hlink.inc_right⟩, ?_⟩
         intro e h
         rcases Set.mem_insert_iff.mp h.1 with he' | he'
         · exact he'
@@ -698,7 +698,7 @@ private example :
     Set.eq_empty_of_subset_empty (contractShore_edgeSet_subset.trans (by simp [G]))
   refine ⟨hLv, hRv, hL, hR, edgeSet_eq_empty S, edgeSet_eq_empty Sᶜ, ?_⟩
   rintro ⟨F, hF, huniq⟩
-  obtain ⟨e, ⟨he, _⟩, _⟩ := huniq _ (hLv.symm ▸ Set.mem_singleton _)
+  obtain ⟨e, ⟨he, _⟩, _⟩ := huniq _ (hLv.symm ▸ Set.mem_singleton_self _)
   exact Set.notMem_empty e (edgeSet_eq_empty S ▸ hF he)
 
 private theorem path_four_leaf_residual :

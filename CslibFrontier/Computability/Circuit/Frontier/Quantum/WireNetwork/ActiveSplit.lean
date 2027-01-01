@@ -339,7 +339,7 @@ theorem range_subset_activeSet {n N : ℕ} (e : Fin n ↪ Fin N) (q_extra : Fin 
 
 theorem mem_activeSet_extra {n N : ℕ} (e : Fin n ↪ Fin N) (q_extra : Fin N)
     (C : Quantum.Circuit N) : q_extra ∈ activeSet e q_extra C :=
-  Set.mem_insert _ _
+  Set.mem_insert_self _ _
 
 theorem touchingIn_activeSet {n N : ℕ} (e : Fin n ↪ Fin N) (q_extra : Fin N)
     (C : Quantum.Circuit N) : TouchingIn (activeSet e q_extra C) C :=

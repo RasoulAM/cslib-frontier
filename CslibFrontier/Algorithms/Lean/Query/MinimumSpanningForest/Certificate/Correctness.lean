@@ -163,7 +163,7 @@ private theorem wellFormed_instanceChild {inst : Instance V E} (hwf : inst.WellF
     have := hwf.length_record e (hS he)
     have := inst.level.pos
     simp only [Instance.child_record, List.length_append, List.length_singleton,
-      Instance.child_level, PNat.add_coe, PNat.one_coe]
+      Instance.child_level, PNat.val_add, PNat.val_one]
     omega
   card_record_le e he P hP :=
     (List.mem_append.1 hP).elim (hwf.card_record_le e (hS he) P) fun hP =>

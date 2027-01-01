@@ -48,7 +48,7 @@ private def total : F →ₗ[Bool] Bool := face false + face true
 private theorem total_mul {f g : F} (hf : f ∈ Submodule.span Bool A)
     (hg : g ∈ Submodule.span Bool A) : total (f * g) = 0 := by
   induction hf, hg using Submodule.span_induction₂ with
-  | mem_mem x y hx hy =>
+  | mem x y hx hy =>
     rcases hx with rfl | ⟨i, rfl⟩ <;> rcases hy with rfl | ⟨j, rfl⟩
     · rfl
     · fin_cases j <;> rfl
@@ -76,7 +76,7 @@ private theorem affine {f : F}
     (ht : total f = 0) : f ∈ Submodule.span Bool A := by
   obtain ⟨a, y, hy, rfl⟩ := Submodule.mem_span_insert.mp hl
   obtain ⟨b, z, hz, rfl⟩ := Submodule.mem_span_insert.mp hy
-  have hz₁ := total_mul hz (g := 1) (Submodule.subset_span (Set.mem_insert _ _))
+  have hz₁ := total_mul hz (g := 1) (Submodule.subset_span (Set.mem_insert_self _ _))
   have hz₂ := face_zero ((Submodule.span_mono ((Set.subset_insert _ _).trans
     (Set.subset_insert _ _))) hz)
   have h := face_zero hr
@@ -96,7 +96,7 @@ private theorem only_affine {T : Set F} {k : ℕ} (p : PaidPath I andCost (input
   | refl => rw [freeClosure_eq_span]
   | @gate T k _ op args ha hw ih =>
     have hr := ((freeClosure I andCost).le_closure _).trans h
-    have hf := hr (Set.mem_insert _ _)
+    have hf := hr (Set.mem_insert_self _ _)
     specialize ih ((Set.subset_insert _ _).trans hr)
     cases op with
     | one | xor => exact (Nat.lt_irrefl 0 hw).elim
@@ -104,7 +104,7 @@ private theorem only_affine {T : Set F} {k : ℕ} (p : PaidPath I andCost (input
       have hg := affine hf.1 hf.2 (total_mul (ih (ha 0)) (ih (ha 1)))
       rw [freeClosure_eq_span]
       exact Submodule.span_le.mpr (Set.insert_subset
-        (Submodule.subset_span (Set.mem_insert _ _)) (Set.insert_subset hg ih))
+        (Submodule.subset_span (Set.mem_insert_self _ _)) (Set.insert_subset hg ih))
 
 private theorem addMul {T : Set F} {k : ℕ} (p : StatePath I andCost (inputs 3) T k)
     {f g : F} (hf : f ∈ T) (hg : g ∈ T) :
@@ -126,13 +126,13 @@ theorem exists_unreachable_inter :
       L ⊓ R = ⊥ ∧ (fun p : X => p 0 && p 1 && p 2) ∈ L.carrier ∩ R.carrier ∧
       ∀ k, ¬ PaidPath I andCost (inputs 3) (L.carrier ∩ R.carrier) k := by
   have h (i : Fin 3) : coord i ∈ inputs 3 := ⟨i, rfl⟩
-  have ht (q : F) : triple ∈ state q := Submodule.subset_span (Set.mem_insert _ _)
+  have ht (q : F) : triple ∈ state q := Submodule.subset_span (Set.mem_insert_self _ _)
   have hl : PaidPath I andCost (inputs 3) (state (coord 0 * coord 1)) 2 :=
-    reach (addMul (addMul .refl (h 0) (h 1)) (Set.mem_insert _ _) (Or.inr (h 2)))
+    reach (addMul (addMul .refl (h 0) (h 1)) (Set.mem_insert_self _ _) (Or.inr (h 2)))
   have hr : PaidPath I andCost (inputs 3) (state (coord 1 * coord 2)) 2 := by
     apply reach
     rw [triple, mul_assoc]
-    exact addMul (addMul .refl (h 1) (h 2)) (Or.inr (h 0)) (Set.mem_insert _ _)
+    exact addMul (addMul .refl (h 1) (h 2)) (Or.inr (h 0)) (Set.mem_insert_self _ _)
   let L : MultiplicativeState 3 := ⟨_, 2, hl⟩
   let R : MultiplicativeState 3 := ⟨_, 2, hr⟩
   refine ⟨L, R, hl, hr, ?_, ⟨ht _, ht _⟩, ?_⟩
@@ -143,7 +143,7 @@ theorem exists_unreachable_inter :
       (Set.subset_inter (show L ⊓ R ≤ L from inf_le_left) (show L ⊓ R ≤ R from inf_le_right))
   · intro k p
     have ha := only_affine p Set.Subset.rfl (a := triple) ⟨ht _, ht _⟩
-    have hh := total_mul ha (g := 1) (Submodule.subset_span (Set.mem_insert _ _))
+    have hh := total_mul ha (g := 1) (Submodule.subset_span (Set.mem_insert_self _ _))
     rw [mul_one] at hh
     exact (by decide : total triple ≠ 0) hh
 

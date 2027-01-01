@@ -225,8 +225,7 @@ variable {P : PairingGroupFamily} {desc : P.G₀.Desc} {d : ℕ}
 theorem kzgQuotient_mul_X_sub_C {F : Type*} [Field F] (f : Polynomial F) (z : F) :
     kzgQuotient f z * (X - C z) = f - C (f.eval z) := by
   rw [kzgQuotient, mul_comm]
-  exact EuclideanDomain.mul_div_cancel' (Polynomial.X_sub_C_ne_zero z)
-    Polynomial.X_sub_C_dvd_sub_C_eval
+  exact EuclideanDomain.mul_div_cancel Polynomial.X_sub_C_dvd_sub_C_eval
 
 theorem kzgQuotient_natDegree_le {F : Type*} [Field F]
     {f : Polynomial F} {z : F} {d : ℕ} (hf : f.natDegree ≤ d) :
@@ -448,8 +447,7 @@ theorem kzgMultiQuotient_mul_nodal {F : Type*} [Field F] [DecidableEq F]
     kzgMultiQuotient f S * _root_.Lagrange.nodal S id =
       f - _root_.Lagrange.interpolate S id (fun z => f.eval z) := by
   rw [kzgMultiQuotient, mul_comm]
-  exact EuclideanDomain.mul_div_cancel' _root_.Lagrange.nodal_ne_zero
-    (nodal_dvd_sub_interpolate f S)
+  exact EuclideanDomain.mul_div_cancel (nodal_dvd_sub_interpolate f S)
 
 /-- Multi-point KZG quotient on the empty set is the polynomial itself. -/
 theorem kzgMultiQuotient_empty {F : Type*} [Field F] [DecidableEq F] (f : Polynomial F) :

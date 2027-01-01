@@ -322,7 +322,7 @@ theorem exists_norm_le (h : IsStorage A B C G P μ γ) (hg : ∀ k, IsClippingLa
   have h₁ := hneg (x t) ((le_max_left _ _).trans he.ge)
   have h₂ : field A B C g f e (x t) ⬝ᵥ P *ᵥ x t = x t ⬝ᵥ P *ᵥ field A B C g f e (x t) := by
     rw [dotProduct_mulVec, ← mulVec_transpose, dotProduct_comm,
-      show Pᵀ = P by simpa using h.posDef.isHermitian.eq]
+      h.posDef.isHermitian.isSymm.eq]
   linarith
 
 /-- **A solution on `[0, ∞)` exists from every start**, for locally Lipschitz laws. -/

@@ -113,7 +113,7 @@ private theorem minPeriod_spec [DecidableEq α] {w : List α} (hw : w ≠ []) :
   cases hfind : (List.range w.length).find? (fun k => decide (w.HasPeriod (k + 1))) with
   | none =>
     have hnone := find?_range_eq_none.mp hfind (w.length - 1) (by omega)
-    have hper : w.HasPeriod (w.length - 1 + 1) := hasPeriod_of_length_le w _ (by omega)
+    have hper : w.HasPeriod (w.length - 1 + 1) := List.HasPeriod.of_length_le (by omega)
     simp [hper] at hnone
   | some k =>
     obtain ⟨hper, hmem, hmin⟩ := find?_range_eq_some.mp hfind

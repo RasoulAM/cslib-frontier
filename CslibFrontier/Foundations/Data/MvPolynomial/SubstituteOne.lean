@@ -45,7 +45,9 @@ theorem aeval_update_X_C_monomial (j : σ) (c : R) (m : σ →₀ ℕ) (a : R) :
     aeval (Function.update (X : σ → MvPolynomial σ R) j (C c)) (monomial m a) =
       monomial (m.erase j) (a * c ^ m j) := by
   rw [aeval_monomial, algebraMap_eq, monomial_eq (s := m.erase j), C_mul, mul_assoc,
-    ← Finsupp.mul_prod_erase' m j _ fun _ => pow_zero _, Function.update_self, ← C_pow]
+    ← Finsupp.mul_prod_erase' m j
+      (fun i k => Function.update (X : σ → MvPolynomial σ R) j (C c) i ^ k) (pow_zero _),
+    Function.update_self, ← C_pow]
   congr 2
   refine Finsupp.prod_congr fun i hi => ?_
   rw [Finsupp.support_erase] at hi

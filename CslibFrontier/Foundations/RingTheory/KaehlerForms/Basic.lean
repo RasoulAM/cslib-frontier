@@ -281,9 +281,9 @@ theorem kaehlerMapAlgHom_toAlgHom [Algebra A B] [IsScalarTower R A B] (ω : Ω[A
   exact LinearMap.congr_fun heq ω
 
 /-- An `R`-algebra equivalence `A ≃ₐ[R] B` induces a semilinear equivalence of Kähler
-differentials `Ω[A⁄R] ≃ₛₗ[RingHomClass.toRingHom e.toRingEquiv] Ω[B⁄R]`. -/
+differentials `Ω[A⁄R] ≃ₛₗ[e.toRingEquiv.toRingHom] Ω[B⁄R]`. -/
 def kaehlerEquivOfAlgEquiv (e : A ≃ₐ[R] B) :
-    Ω[A⁄R] ≃ₛₗ[RingHomClass.toRingHom e.toRingEquiv] Ω[B⁄R] where
+    Ω[A⁄R] ≃ₛₗ[e.toRingEquiv.toRingHom] Ω[B⁄R] where
   __ := kaehlerMapAlgHom e.toAlgHom
   invFun := kaehlerMapAlgHom e.symm.toAlgHom
   left_inv x := by
@@ -431,9 +431,9 @@ theorem map_wedgeLeft (φ : A →ₐ[R] B) (k : ℕ) (ω : Ω[A⁄R]) (η : Diff
   exact LinearMap.congr_fun h η
 
 /-- An `R`-algebra equivalence `A ≃ₐ[R] B` induces a semilinear equivalence
-`DiffForm R A d ≃ₛₗ[RingHomClass.toRingHom e.toRingEquiv] DiffForm R B d`. -/
+`DiffForm R A d ≃ₛₗ[e.toRingEquiv.toRingHom] DiffForm R B d`. -/
 def equivOfAlgEquiv (e : A ≃ₐ[R] B) (d : ℕ) :
-    DiffForm R A d ≃ₛₗ[RingHomClass.toRingHom e.toRingEquiv] DiffForm R B d where
+    DiffForm R A d ≃ₛₗ[e.toRingEquiv.toRingHom] DiffForm R B d where
   __ := map e.toAlgHom d
   invFun := map e.symm.toAlgHom d
   left_inv ω := by

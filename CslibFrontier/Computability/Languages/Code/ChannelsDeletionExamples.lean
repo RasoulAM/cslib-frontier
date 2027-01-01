@@ -118,7 +118,7 @@ private theorem exists_of_mem_delOuts {l : ℕ} :
       · rintro i (rfl | hi)
         · omega
         · have := hDk i hi; omega
-      · rw [eraseFrom_cons_of_mem a w (Set.mem_insert k D)]
+      · rw [eraseFrom_cons_of_mem a w (Set.mem_insert_self k D)]
         exact eraseFrom_congr fun i hi _ =>
           ⟨fun h => (Set.mem_insert_iff.mp h).resolve_left (by omega), Set.mem_insert_of_mem k⟩
 

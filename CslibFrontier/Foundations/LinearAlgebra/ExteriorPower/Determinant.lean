@@ -382,13 +382,13 @@ theorem exteriorPowerSL_apply_ιMulti {M : Type v} [AddCommGroup M] [Module R M]
 /-- The group homomorphism `SL(n, R) →* SL(⋀^k (Fin n → R))` over any commutative ring `R`. -/
 def matrixSLToExteriorPower (R : Type u) [CommRing R] (n k : ℕ) :
     Matrix.SpecialLinearGroup (Fin n) R →* SpecialLinearGroup R (⋀[R]^k (Fin n → R)) :=
-  (exteriorPowerSL R (Fin n → R) k).comp Matrix.SpecialLinearGroup.toLin'_equiv.toMonoidHom
+  (exteriorPowerSL R (Fin n → R) k).comp Matrix.SpecialLinearGroup.toLin'Equiv.toMonoidHom
 
 /-- Unfolding `matrixSLToExteriorPower R n k g` as `exteriorPowerSL` applied to
-`Matrix.SpecialLinearGroup.toLin'_equiv g`. -/
+`Matrix.SpecialLinearGroup.toLin'Equiv g`. -/
 theorem matrixSLToExteriorPower_eq (n k : ℕ) (g : Matrix.SpecialLinearGroup (Fin n) R) :
     matrixSLToExteriorPower R n k g =
-      exteriorPowerSL R (Fin n → R) k (Matrix.SpecialLinearGroup.toLin'_equiv g) := by
+      exteriorPowerSL R (Fin n → R) k (Matrix.SpecialLinearGroup.toLin'Equiv g) := by
   unfold matrixSLToExteriorPower; rfl
 
 /-- Action of `matrixSLToExteriorPower R n k g` on pure wedges `ιMulti R k v`. -/
@@ -396,7 +396,7 @@ theorem matrixSLToExteriorPower_apply_ιMulti (n k : ℕ) (g : Matrix.SpecialLin
     (v : Fin k → Fin n → R) :
     matrixSLToExteriorPower R n k g (exteriorPower.ιMulti R k v) =
       exteriorPower.ιMulti R k (fun i => Matrix.mulVec g.val (v i)) := by
-  change exteriorPowerSL R (Fin n → R) k (Matrix.SpecialLinearGroup.toLin'_equiv g)
+  change exteriorPowerSL R (Fin n → R) k (Matrix.SpecialLinearGroup.toLin'Equiv g)
       (exteriorPower.ιMulti R k v) = _
   rw [exteriorPowerSL_apply_ιMulti]; rfl
 

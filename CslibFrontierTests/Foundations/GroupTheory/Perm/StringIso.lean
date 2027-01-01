@@ -149,7 +149,7 @@ example :
         · exact h0
         · exact h1
         · exact hg2
-      exact hgs ▸ Subgroup.subset_closure (Set.mem_singleton s)
+      exact hgs ▸ Subgroup.subset_closure (Set.mem_singleton_self s)
   refine ⟨hτ, h1, hs, hsne, ?_⟩
   rw [hHeq]
   exact IsoAnswer.isCorrect_ofCoset_aut (isInvariant_univ ⊤) hτ
@@ -189,8 +189,8 @@ example :
   · intro B hB
     simp only [bs, List.mem_cons, List.not_mem_nil, or_false] at hB
     rcases hB with rfl | rfl
-    · exact ⟨0, Set.mem_insert 0 _⟩
-    · exact ⟨2, Set.mem_insert 2 _⟩
+    · exact ⟨0, Set.mem_insert_self 0 _⟩
+    · exact ⟨2, Set.mem_insert_self 2 _⟩
   · refine List.pairwise_cons.2 ⟨fun B hB => ?_, List.pairwise_singleton _ _⟩
     simp only [List.mem_singleton] at hB
     subst hB
@@ -212,7 +212,7 @@ example :
       fin_cases u <;> decide
   · rw [mem_blockKernel]
     intro h
-    have h0 := (h.2 B₀ List.mem_cons_self 0).2 (Set.mem_insert 0 _)
+    have h0 := (h.2 B₀ List.mem_cons_self 0).2 (Set.mem_insert_self 0 _)
     simp only [B₀, Equiv.swap_apply_left, Set.mem_insert_iff, Set.mem_singleton_iff] at h0
     revert h0
     decide

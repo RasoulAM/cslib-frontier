@@ -156,7 +156,7 @@ theorem isBent_bentDual_and_involutive {k : ℕ} {f : (Fin (2 * k) → ZMod 2) �
 private theorem digits_sum_pos_of_pos {a : ℕ} (ha : 0 < a) : 1 ≤ (Nat.digits 2 a).sum := by
   induction a using Nat.strong_induction_on with
   | ind a ih =>
-    rw [Nat.digits_def' (by omega : 1 < 2) ha]
+    rw [Nat.digits_def (by omega : 1 < 2) ha]
     simp only [List.sum_cons]
     by_cases hmod : a % 2 = 0
     · have hq : 0 < a / 2 := by omega

@@ -636,7 +636,7 @@ theorem isAntichain_oShuffle_not_iShuffle {n : ℕ} :
     have := congrArg length he
     simp [blocks_one_odd, blocks] at this
     omega
-  refine ⟨?_, fun h => h (Set.mem_insert_of_mem _ rfl) (Set.mem_insert _ _) hne
+  refine ⟨?_, fun h => h (Set.mem_insert_of_mem _ rfl) (Set.mem_insert_self _ _) hne
     ⟨[false], replicate n ([true], [false]), by simp, ?_, ?_⟩⟩
   · refine IsAntichain.singleton.insert (fun b hb _ => ?_) (fun b hb _ hR => ?_)
     · rw [Set.mem_singleton_iff.mp hb, blocks_one_odd]
@@ -660,7 +660,7 @@ theorem isAntichain_iShuffle_not_oShuffle {n : ℕ} (hn : 0 < n) :
       have := congrArg length he
       simp [blocks_one_odd, blocks] at this
       omega
-  refine ⟨?_, fun h => h (Set.mem_insert_of_mem _ rfl) (Set.mem_insert _ _) hne
+  refine ⟨?_, fun h => h (Set.mem_insert_of_mem _ rfl) (Set.mem_insert_self _ _) hne
     ⟨[false], replicate n ([true], [false]), by simp, ?_, ?_⟩⟩
   · refine IsAntichain.singleton.insert (fun b hb _ => ?_) (fun b hb _ hR => ?_)
     · rw [Set.mem_singleton_iff.mp hb, blocks_one_odd]
@@ -684,7 +684,7 @@ theorem isAntichain_pShuffle_not_sShuffle {n : ℕ} (hn : 0 < n) :
     have := congrArg length he
     simp [hV, blocks] at this
     omega
-  refine ⟨?_, fun h => h (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl) hne
+  refine ⟨?_, fun h => h (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl) hne
     ⟨replicate n ([false], [true]), by simp, ?_, ?_⟩⟩
   · refine IsAntichain.singleton.insert (fun b hb _ hR => ?_) (fun b hb _ => ?_)
     · rw [Set.mem_singleton_iff.mp hb, hV] at hR
@@ -708,7 +708,7 @@ theorem isAntichain_sShuffle_not_pShuffle {n : ℕ} (hn : 0 < n) :
     have := congrArg length he
     simp [hV, blocks] at this
     omega
-  refine ⟨?_, fun h => h (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl) hne
+  refine ⟨?_, fun h => h (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl) hne
     ⟨replicate n ([true], [false]), by simp, ?_, ?_⟩⟩
   · refine IsAntichain.singleton.insert (fun b hb _ hR => ?_) (fun b hb _ => ?_)
     · rw [Set.mem_singleton_iff.mp hb, hV] at hR

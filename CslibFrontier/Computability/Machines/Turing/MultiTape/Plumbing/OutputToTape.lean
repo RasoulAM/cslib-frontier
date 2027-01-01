@@ -11,8 +11,9 @@ public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTap
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.RewindWork
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Sequential
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # Writing the output as a word on a work tape
@@ -88,7 +89,7 @@ with `output` on its last work tape, every other work tape blank, and nothing em
 public theorem ComputesTidilyInTimeAndSpace.outputToWord {tm : MultiTapeTM k Symbol State}
     {input output : List Symbol} {t s : ℕ}
     (h : tm.ComputesTidilyInTimeAndSpace input output t s) :
-    TransformsTapes tm.outputToWord
+    TransformsInSpace tm.outputToWord
       (fun inp ws => inp = input ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = Function.update (fun _ => []) (Fin.last k) output ∧ e = [])
       (t + output.length + 2) (s + 2 * output.length + k + 4) := by
@@ -119,7 +120,7 @@ public theorem ComputesTidilyInTimeAndSpace.outputToWord_extendTapes
     {k n : ℕ} {Symbol State : Type*} {machine : MultiTapeTM k Symbol State}
     {input output : List Symbol} {t s : ℕ}
     (h : machine.ComputesTidilyInTimeAndSpace input output t s) (e : Fin (k + 1) ↪ Fin n) :
-    TransformsTapes (machine.outputToWord.extendTapes e)
+    TransformsInSpace (machine.outputToWord.extendTapes e)
       (fun inp ws => inp = input ∧ ∀ j, ws (e j) = [])
       (fun _ ws ws' emitted => ws' = Function.update ws (e (Fin.last k)) output ∧ emitted = [])
       (t + output.length + 2) (s + 2 * output.length + k + 4 + (n - (k + 1))) := by
@@ -140,7 +141,7 @@ public theorem ComputesTidilyInTimeAndSpace.outputToWord_onTape
     {tm : MultiTapeTM k Symbol State} {input output : List Symbol} {t s K : ℕ}
     (h : tm.ComputesTidilyInTimeAndSpace input output t s)
     {e : Fin (k + 1) ↪ Fin K} {V : Fin K} (he : e (Fin.last k) = V) :
-    TransformsTapes (tm.outputToWord.extendTapes e)
+    TransformsInSpace (tm.outputToWord.extendTapes e)
       (fun inp ws => inp = input ∧ ws = fun _ => [])
       (fun _ _ ws' em => ws' = Function.update (fun _ => []) V output ∧ em = [])
       (t + output.length + 2) (s + 2 * output.length + k + 4 + (K - (k + 1))) := by

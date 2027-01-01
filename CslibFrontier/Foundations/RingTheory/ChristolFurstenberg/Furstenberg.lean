@@ -208,11 +208,11 @@ private theorem exists_prod_span_of_algebraic {f g : FormalSeries F}
   have hx_mem := pow_mem_span_of_monic_aeval hMf_monic hdf_pos hMf_aeval m
   have hy_mem := pow_mem_span_of_monic_aeval hMg_monic hdg_pos hMg_aeval n
   refine Submodule.span_induction
-    (p := fun u _ => ∀ v ∈ Submodule.span K (Set.range fun j : Fin Mg.natDegree => y ^ j.val),
+    (motive := fun u _ => ∀ v ∈ Submodule.span K (Set.range fun j : Fin Mg.natDegree => y ^ j.val),
       u * v ∈ W)
     ?_ ?_ ?_ ?_ hx_mem (y ^ n) hy_mem
   · rintro _ ⟨a, rfl⟩ v hv
-    refine Submodule.span_induction (p := fun v _ => x ^ a.val * v ∈ W) ?_ ?_ ?_ ?_ hv
+    refine Submodule.span_induction (motive := fun v _ => x ^ a.val * v ∈ W) ?_ ?_ ?_ ?_ hv
     · rintro _ ⟨b, rfl⟩
       exact Submodule.subset_span
         (Finset.mem_coe.mpr (Finset.mem_image_of_mem gen (Finset.mem_univ (a, b))))

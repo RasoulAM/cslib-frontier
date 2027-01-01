@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Probabilistic.ControlTime.Composition
 public import CslibFrontier.Crypto.Computational.TargetCollisionResistant
 public import CslibFrontier.Foundations.Data.BitString.List.Operations
+public import CslibFrontier.Foundations.Data.Nat.TrailingZeros
 public import Mathlib.NumberTheory.Padics.PadicVal.Basic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.ReplaceRow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PadicVal
@@ -38,14 +39,14 @@ key bits):
 
 1. **XOR-masked sequential cascade (`shoupState`, `shoupCascade`,
    `exists_shoupCascade_step_collision`)**: iterates `i = 1, ..., t` with mask
-   `BitString.listRow b (padicValNat 2 i) masks` and `s`-bit chunk `shoupChunk b s i x`,
+   `BitString.listRow b (trailingZeros i) masks` and `s`-bit chunk `shoupChunk b s i x`,
    extracting an in-range step collision (`1 ≤ i ≤ t`) from any fixed-length message collision
    when `b ≤ L ≤ b + t * s`.
 2. **Mask-reconstruction bijection (`shoupPackMasks`, `shoupStepInput_shoupPackMasks`,
    `uniformList_map_shoupPackMasks`, `computableInPolyTime_shoupPackMasks`)**: reconstructs the
-   XOR masks via one downward scan using binary trailing-zero (`padicValNat 2`) last-occurrence
+   XOR masks via one downward scan using binary trailing-zero (`trailingZeros`) last-occurrence
    breakpoints, proving both that step `iStar` receives
-   `listRow b (padicValNat 2 iStar) T ++ shoupChunk b s iStar x` and that `T ↦ shoupPackMasks ... T`
+   `listRow b (trailingZeros iStar) T ++ shoupChunk b s iStar x` and that `T ↦ shoupPackMasks ... T`
    preserves `BitString.uniformList (shoupMasksLen b t)` via an explicit left-inverse.
 3. **Target collision-resistant composition (`shoupComposeKeyLen`, `shoupComposeEval`,
    `shoupComposeChoose`, `shoupComposeFindWith`, `shoupComposeAdversary`,
@@ -100,10 +101,10 @@ open scoped BigOperators ENNReal NNReal
 
 private theorem two_prime_fact : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
 
-private theorem pow_mul_div_padicValNat_odd {m v : ℕ} (hm : 1 ≤ m) (hv : padicValNat 2 m = v) :
+private theorem pow_mul_div_trailingZeros_odd {m v : ℕ} (hm : 1 ≤ m) (hv : trailingZeros m = v) :
     2 ^ v * (m / 2 ^ v) = m ∧ (m / 2 ^ v) % 2 = 1 := by
   have := two_prime_fact
-  have hv_mult : multiplicity 2 m = v := Nat.padicValNat_def.symm.trans hv
+  have hv_mult : multiplicity 2 m = v := trailingZeros_eq_multiplicity.symm.trans hv
   have hm_eq : 2 ^ v * (m / 2 ^ v) = m := Nat.mul_div_cancel' (hv_mult ▸ pow_multiplicity_dvd 2 m)
   have hnd : ¬ 2 ^ (v + 1) ∣ m := hv_mult ▸ pow_succ_multiplicity_not_dvd (p := 2) (by omega)
   rw [← hm_eq, pow_succ] at hnd
@@ -111,12 +112,12 @@ private theorem pow_mul_div_padicValNat_odd {m v : ℕ} (hm : 1 ≤ m) (hv : pad
   exact ⟨hm_eq, by omega⟩
 
 private theorem shoup_fact1 {A B : ℕ} (hA : 1 ≤ A) (hAB : A < B)
-    (hv : padicValNat 2 A = padicValNat 2 B) :
-    ∃ C, A < C ∧ C < B ∧ padicValNat 2 A < padicValNat 2 C := by
+    (hv : trailingZeros A = trailingZeros B) :
+    ∃ C, A < C ∧ C < B ∧ trailingZeros A < trailingZeros C := by
   have := two_prime_fact
-  set v := padicValNat 2 A
-  obtain ⟨hA_eq, ha_odd⟩ := pow_mul_div_padicValNat_odd hA (rfl : padicValNat 2 A = v)
-  obtain ⟨hB_eq, hb_odd⟩ := pow_mul_div_padicValNat_odd (by omega) hv.symm
+  set v := trailingZeros A
+  obtain ⟨hA_eq, ha_odd⟩ := pow_mul_div_trailingZeros_odd hA (rfl : trailingZeros A = v)
+  obtain ⟨hB_eq, hb_odd⟩ := pow_mul_div_trailingZeros_odd (by omega) hv.symm
   set a := A / 2 ^ v
   set b := B / 2 ^ v
   have hpow : 0 < 2 ^ v := Nat.two_pow_pos v
@@ -124,18 +125,18 @@ private theorem shoup_fact1 {A B : ℕ} (hA : 1 ≤ A) (hAB : A < B)
   refine ⟨2 ^ v * (a + 1),
     hA_eq ▸ Nat.mul_lt_mul_of_pos_left (Nat.lt_succ_self _) hpow,
     hB_eq ▸ Nat.mul_lt_mul_of_pos_left (by omega) hpow, ?_⟩
-  rw [Nat.padicValNat_def]
+  rw [trailingZeros_eq_multiplicity]
   exact (multiplicity_dvd_iff_le (by positivity)).mp
     (pow_succ 2 v ▸ mul_dvd_mul_left (2 ^ v) (show 2 ∣ a + 1 by omega))
 
 private theorem shoup_fact2 {A B ν : ℕ} (_hA : 1 ≤ A) (hAB : A < B)
-    (hν : ν < min (padicValNat 2 A) (padicValNat 2 B)) :
-    ∃ C, A < C ∧ C < B ∧ padicValNat 2 C = ν := by
+    (hν : ν < min (trailingZeros A) (trailingZeros B)) :
+    ∃ C, A < C ∧ C < B ∧ trailingZeros C = ν := by
   have := two_prime_fact
   obtain ⟨qa, hqa⟩ := (multiplicity_dvd_iff_le (by omega)).mpr
-    (Nat.padicValNat_def (p := 2) ▸ (Nat.lt_min.mp hν).1)
+    (trailingZeros_eq_multiplicity ▸ (Nat.lt_min.mp hν).1)
   obtain ⟨qb, hqb⟩ := (multiplicity_dvd_iff_le (by omega)).mpr
-    (Nat.padicValNat_def (p := 2) ▸ (Nat.lt_min.mp hν).2)
+    (trailingZeros_eq_multiplicity ▸ (Nat.lt_min.mp hν).2)
   have hq : qa < qb := Nat.lt_of_mul_lt_mul_left (hqa.symm ▸ hqb.symm ▸ hAB)
   have hstep : A + 2 ^ (ν + 1) ≤ B := by
     calc A + 2 ^ (ν + 1) = 2 ^ (ν + 1) * (qa + 1) := by rw [hqa, mul_add, mul_one]
@@ -147,11 +148,11 @@ private theorem shoup_fact2 {A B ν : ℕ} (_hA : 1 ≤ A) (hAB : A < B)
     rw [hqa, pow_succ]
     ring
   refine ⟨A + 2 ^ ν, by omega, by omega, ?_⟩
-  rw [hA_add, Nat.padicValNat_def, Nat.multiplicity_mul hpow.ne' (by omega),
+  rw [hA_add, trailingZeros_eq_multiplicity, Nat.multiplicity_mul hpow.ne' (by omega),
     Nat.multiplicity_prime_pow, multiplicity_eq_zero_of_not_dvd (by omega), add_zero]
 
 private def shoupIsLastOcc (iStar k : ℕ) : Bool :=
-  decide (1 ≤ k ∧ k ≤ iStar ∧ iStar < k + 2 ^ (padicValNat 2 k + 1))
+  decide (1 ≤ k ∧ k ≤ iStar ∧ iStar < k + 2 ^ (trailingZeros k + 1))
 
 private def shoupLastOcc (iStar j : ℕ) : ℕ :=
   let q := iStar / 2 ^ j
@@ -163,11 +164,11 @@ private theorem shoupIsLastOcc_self {iStar : ℕ} (hi : 1 ≤ iStar) :
   exact ⟨hi, le_rfl, Nat.lt_add_of_pos_right (Nat.two_pow_pos _)⟩
 
 private theorem shoupIsLastOcc_unique {iStar k m : ℕ} (hk : shoupIsLastOcc iStar k = true)
-    (hkm : k ≤ m) (hmi : m ≤ iStar) (hv : padicValNat 2 m = padicValNat 2 k) : m = k := by
+    (hkm : k ≤ m) (hmi : m ≤ iStar) (hv : trailingZeros m = trailingZeros k) : m = k := by
   simp only [shoupIsLastOcc, decide_eq_true_eq] at hk
-  set v := padicValNat 2 k
-  obtain ⟨hk_eq, ha_odd⟩ := pow_mul_div_padicValNat_odd hk.1 (rfl : padicValNat 2 k = v)
-  obtain ⟨hm_eq, hb_odd⟩ := pow_mul_div_padicValNat_odd (by omega) hv
+  set v := trailingZeros k
+  obtain ⟨hk_eq, ha_odd⟩ := pow_mul_div_trailingZeros_odd hk.1 (rfl : trailingZeros k = v)
+  obtain ⟨hm_eq, hb_odd⟩ := pow_mul_div_trailingZeros_odd (by omega) hv
   set a := k / 2 ^ v
   set b := m / 2 ^ v
   have hle : a ≤ b := Nat.le_of_mul_le_mul_left (hk_eq.symm ▸ hm_eq.symm ▸ hkm) (Nat.two_pow_pos v)
@@ -177,11 +178,11 @@ private theorem shoupIsLastOcc_unique {iStar k m : ℕ} (hk : shoupIsLastOcc iSt
   rw [← hm_eq, ← hk_eq, show b = a by omega]
 
 private theorem shoupLastOcc_ge {iStar k : ℕ} (hk : 1 ≤ k) (hki : k ≤ iStar) :
-    k ≤ shoupLastOcc iStar (padicValNat 2 k) := by
-  obtain ⟨hk_eq, hka_odd⟩ := pow_mul_div_padicValNat_odd hk rfl
-  have hkq : k / 2 ^ padicValNat 2 k ≤ iStar / 2 ^ padicValNat 2 k := Nat.div_le_div_right hki
+    k ≤ shoupLastOcc iStar (trailingZeros k) := by
+  obtain ⟨hk_eq, hka_odd⟩ := pow_mul_div_trailingZeros_odd hk rfl
+  have hkq : k / 2 ^ trailingZeros k ≤ iStar / 2 ^ trailingZeros k := Nat.div_le_div_right hki
   unfold shoupLastOcc
-  calc k = 2 ^ padicValNat 2 k * (k / 2 ^ padicValNat 2 k) := hk_eq.symm
+  calc k = 2 ^ trailingZeros k * (k / 2 ^ trailingZeros k) := hk_eq.symm
     _ ≤ _ := Nat.mul_le_mul_left _ (by split_ifs <;> omega)
 
 private theorem shoupLastOcc_le {iStar j : ℕ} : shoupLastOcc iStar j ≤ iStar := by
@@ -201,19 +202,19 @@ private theorem shoupLastOcc_oddPart {iStar j : ℕ} (hi : 1 ≤ iStar)
   exact ⟨hpow, by split_ifs <;> omega, by split_ifs <;> omega⟩
 
 @[local grind =]
-private theorem padicValNat_two_shoupLastOcc {iStar j : ℕ} (hi : 1 ≤ iStar)
-    (hj : j ≤ Nat.log 2 iStar) : padicValNat 2 (shoupLastOcc iStar j) = j := by
+private theorem trailingZeros_shoupLastOcc {iStar j : ℕ} (hi : 1 ≤ iStar)
+    (hj : j ≤ Nat.log 2 iStar) : trailingZeros (shoupLastOcc iStar j) = j := by
   have := two_prime_fact
   obtain ⟨hpow, hodd_pos, hodd_mod⟩ := shoupLastOcc_oddPart hi hj
   dsimp only [shoupLastOcc]
-  rw [Nat.padicValNat_def, Nat.multiplicity_mul hpow.ne' (by omega),
+  rw [trailingZeros_eq_multiplicity, Nat.multiplicity_mul hpow.ne' (by omega),
     Nat.multiplicity_prime_pow, multiplicity_eq_zero_of_not_dvd (by omega), add_zero]
 
 @[local grind =]
 private theorem shoupIsLastOcc_shoupLastOcc {iStar j : ℕ} (hi : 1 ≤ iStar)
     (hj : j ≤ Nat.log 2 iStar) : shoupIsLastOcc iStar (shoupLastOcc iStar j) = true := by
   obtain ⟨hpow, hodd_pos, _⟩ := shoupLastOcc_oddPart hi hj
-  simp only [shoupIsLastOcc, decide_eq_true_eq, padicValNat_two_shoupLastOcc hi hj]
+  simp only [shoupIsLastOcc, decide_eq_true_eq, trailingZeros_shoupLastOcc hi hj]
   refine ⟨Nat.mul_pos hpow hodd_pos, shoupLastOcc_le, ?_⟩
   have hle : iStar / 2 ^ j + 1 ≤
       (if (iStar / 2 ^ j) % 2 = 1 then iStar / 2 ^ j else iStar / 2 ^ j - 1) + 2 := by
@@ -225,38 +226,39 @@ private theorem shoupIsLastOcc_shoupLastOcc {iStar j : ℕ} (hi : 1 ≤ iStar)
         simp only [shoupLastOcc, mul_add, pow_succ]
 
 @[local grind =]
-private theorem shoupLastOcc_padicValNat_eq {iStar k : ℕ} (hk : shoupIsLastOcc iStar k = true) :
-    shoupLastOcc iStar (padicValNat 2 k) = k := by
+private theorem shoupLastOcc_trailingZeros_eq {iStar k : ℕ} (hk : shoupIsLastOcc iStar k = true) :
+    shoupLastOcc iStar (trailingZeros k) = k := by
   have hk' := (decide_eq_true_eq.mp hk)
   exact shoupIsLastOcc_unique hk (shoupLastOcc_ge hk'.1 hk'.2.1) shoupLastOcc_le
-    (padicValNat_two_shoupLastOcc (by omega)
-      (Nat.padicValNat_def ▸ (multiplicity_le_nat_log k).trans (Nat.log_mono_right hk'.2.1)))
+    (trailingZeros_shoupLastOcc (by omega)
+      (trailingZeros_eq_multiplicity ▸
+        (multiplicity_le_nat_log k).trans (Nat.log_mono_right hk'.2.1)))
 
 private theorem shoupLastOcc_gt_between {iStar lo hi i : ℕ}
     (hhi_last : shoupIsLastOcc iStar hi = true)
     (hbetween : ∀ m, lo < m → m < hi → shoupIsLastOcc iStar m = false)
     (h1 : 1 ≤ i) (hlo : lo < i) (hhi : i < hi) :
-    hi < shoupLastOcc iStar (padicValNat 2 i) := by
+    hi < shoupLastOcc iStar (trailingZeros i) := by
   have hhi_info := decide_eq_true_eq.mp hhi_last
   have lastOcc_ge_hi : ∀ m, 1 ≤ m → lo < m → m < hi →
-      hi ≤ shoupLastOcc iStar (padicValNat 2 m) ∧
-      padicValNat 2 (shoupLastOcc iStar (padicValNat 2 m)) = padicValNat 2 m := by
+      hi ≤ shoupLastOcc iStar (trailingZeros m) ∧
+      trailingZeros (shoupLastOcc iStar (trailingZeros m)) = trailingZeros m := by
     intro m hm1 hmlo hmhi
-    have hlog : padicValNat 2 m ≤ Nat.log 2 iStar :=
-      Nat.padicValNat_def ▸
+    have hlog : trailingZeros m ≤ Nat.log 2 iStar :=
+      trailingZeros_eq_multiplicity ▸
         (multiplicity_le_nat_log m).trans (Nat.log_mono_right (hmhi.le.trans hhi_info.2.1))
     have hge := shoupLastOcc_ge hm1 (hmhi.le.trans hhi_info.2.1)
     exact ⟨not_lt.mp fun hlt => by grind, by grind⟩
   obtain ⟨hp_ge, hp_val⟩ := lastOcc_ge_hi i h1 hlo hhi
   refine lt_of_le_of_ne hp_ge fun hpeq => ?_
-  have hv_iB : padicValNat 2 i = padicValNat 2 hi := by grind
+  have hv_iB : trailingZeros i = trailingZeros hi := by grind
   obtain ⟨C₀, hC₀1, hC₀2, hC₀v⟩ := shoup_fact1 h1 hhi hv_iB
-  let S := (Finset.Ioo i hi).filter fun c => padicValNat 2 i < padicValNat 2 c
-  obtain ⟨C, hCm, hCmax⟩ := S.exists_max_image (padicValNat 2)
+  let S := (Finset.Ioo i hi).filter fun c => trailingZeros i < trailingZeros c
+  obtain ⟨C, hCm, hCmax⟩ := S.exists_max_image trailingZeros
     ⟨C₀, Finset.mem_filter.mpr ⟨Finset.mem_Ioo.mpr ⟨hC₀1, hC₀2⟩, hC₀v⟩⟩
   have ⟨hClt, hCv⟩ := Finset.mem_filter.mp hCm
   have ⟨hiC, Chi⟩ := Finset.mem_Ioo.mp hClt
-  set D := shoupLastOcc iStar (padicValNat 2 C)
+  set D := shoupLastOcc iStar (trailingZeros C)
   obtain ⟨hD_ge, hD_val⟩ := lastOcc_ge_hi C (by omega) (hlo.trans hiC) Chi
   have hBD : hi < D := lt_of_le_of_ne hD_ge fun h => by grind
   obtain ⟨E, hCE, hED, hEv⟩ := shoup_fact1 (by omega) (Chi.trans hBD) hD_val.symm
@@ -277,7 +279,7 @@ private theorem computableInPolyTime_shoupIsLastOcc {γ : Type} {encIn : γ ↪ 
     (hi : ComputableInPolyTime iStar encIn encUnary)
     (hk : ComputableInPolyTime k encIn encUnary) :
     ComputableInPolyTime (fun a => shoupIsLastOcc (iStar a) (k a)) encIn encBool := by
-  have _ : ComputableInPolyTime (fun a => decide (iStar a < k a + 2 ^ (padicValNat 2 (k a) + 1)))
+  have _ : ComputableInPolyTime (fun a => decide (iStar a < k a + 2 ^ (trailingZeros (k a) + 1)))
       encIn encBool :=
     ComputableInPolyTime.binary_lt'
       (ComputableInPolyTime.unary_to_binary.comp hi) (by polytime)
@@ -316,7 +318,7 @@ theorem length_shoupChunk (b s i : ℕ) (x : List Bool) :
 /-- Input to `step` at step `i` (`1 ≤ i ≤ t`): `(state ⊕ M_{ν₂(i)}) ++ chunk_i(x)`. -/
 @[expose] def shoupStepInput (b s : ℕ) (masks x : List Bool) (i : ℕ) (state : List Bool) :
     List Bool :=
-  BitString.listXor b [state, BitString.listRow b (padicValNat 2 i) masks] ++
+  BitString.listXor b [state, BitString.listRow b (trailingZeros i) masks] ++
     shoupChunk b s i x
 
 @[simp]
@@ -407,7 +409,7 @@ private theorem shoupAdvance_shoupState {b s : ℕ} (step : List Bool → List B
 private theorem shoupAdvance_congr {b s : ℕ} (step : List Bool → List Bool)
     (m₁ m₂ x : List Bool) {lo hi : ℕ} (_hlo : lo ≤ hi) (initH : List Bool)
     (hagree : ∀ i, lo < i → i ≤ hi →
-      BitString.listRow b (padicValNat 2 i) m₁ = BitString.listRow b (padicValNat 2 i) m₂) :
+      BitString.listRow b (trailingZeros i) m₁ = BitString.listRow b (trailingZeros i) m₂) :
     shoupAdvance b s step m₁ x lo hi initH = shoupAdvance b s step m₂ x lo hi initH := by
   suffices h : ∀ d ≤ hi - lo,
       (shoupIterStep b s step m₁ x)^[d] (lo, initH) =
@@ -565,7 +567,7 @@ private enc_structure encShoupPackAcc : ShoupPackAcc where
 private def shoupSegStart (b s : ℕ) (step : List Bool → List Bool) (x T0 : List Bool)
     (lo : ℕ) : List Bool :=
   if decide (lo = 0) then BitString.listRow b 0 x
-  else step (BitString.listRow b (padicValNat 2 lo) T0 ++ shoupChunk b s lo x)
+  else step (BitString.listRow b (trailingZeros lo) T0 ++ shoupChunk b s lo x)
 
 private def shoupPackStep (b s t iStar : ℕ) (step : List Bool → List Bool) (x T : List Bool)
     (acc : ShoupPackAcc) : ShoupPackAcc :=
@@ -575,8 +577,8 @@ private def shoupPackStep (b s t iStar : ℕ) (step : List Bool → List Bool) (
       (shoupSegStart b s step x T k)
     let newMask := BitString.listXor b [hEnd, acc.activeS]
     let newMasks := BitString.replaceRow b (shoupMaskCount t)
-      (padicValNat 2 acc.activeOwner) newMask acc.masks
-    let nextS := BitString.listRow b (padicValNat 2 k) T
+      (trailingZeros acc.activeOwner) newMask acc.masks
+    let nextS := BitString.listRow b (trailingZeros k) T
     ⟨k, k, nextS, newMasks⟩
   else
     ⟨k, acc.activeOwner, acc.activeS, acc.masks⟩
@@ -590,7 +592,7 @@ def shoupPackMasks (b s t iStar : ℕ) (step : List Bool → List Bool)
     (x T : List Bool) : List Bool :=
   let T0 := BitString.listRow (shoupMasksLen b t) 0 T
   ((shoupPackStep b s t iStar step x T0)^[iStar]
-    ⟨iStar, iStar, BitString.listRow b (padicValNat 2 iStar) T0, T0⟩).masks
+    ⟨iStar, iStar, BitString.listRow b (trailingZeros iStar) T0, T0⟩).masks
 
 theorem length_shoupPackMasks (b s t iStar : ℕ) (step : List Bool → List Bool)
     (x T : List Bool) :
@@ -610,12 +612,12 @@ theorem length_shoupPackMasks (b s t iStar : ℕ) (step : List Bool → List Boo
     dsimp only [shoupPackStep]
     split <;> simp [BitString.length_replaceRow, shoupMasksLen, h]
 
-private theorem padicValNat_two_lt_maskCount {a t : ℕ} (h : a ≤ t) :
-    padicValNat 2 a < shoupMaskCount t :=
+private theorem trailingZeros_lt_maskCount {a t : ℕ} (h : a ≤ t) :
+    trailingZeros a < shoupMaskCount t :=
   Nat.lt_succ_of_le <|
-    Nat.padicValNat_def ▸ (multiplicity_le_nat_log a).trans (Nat.log_mono_right h)
+    trailingZeros_eq_multiplicity ▸ (multiplicity_le_nat_log a).trans (Nat.log_mono_right h)
 
-local grind_pattern padicValNat_two_lt_maskCount => padicValNat 2 a, shoupMaskCount t
+local grind_pattern trailingZeros_lt_maskCount => trailingZeros a, shoupMaskCount t
 
 private def ShoupSeg (iStar lo p bound : ℕ) : Prop :=
   bound ≤ lo ∧ lo < p ∧ p ≤ iStar ∧
@@ -630,15 +632,15 @@ private theorem shoupAdvance_replaceRow_congr {b s t iStar own lo p : ℕ}
     (hp_last : shoupIsLastOcc iStar p = true)
     (hbtw : ∀ m, lo < m → m < p → shoupIsLastOcc iStar m = false) :
     shoupAdvance b s step
-        (BitString.replaceRow b (shoupMaskCount t) (padicValNat 2 own) newMask masks) x
+        (BitString.replaceRow b (shoupMaskCount t) (trailingZeros own) newMask masks) x
         lo (p - 1) initH =
       shoupAdvance b s step masks x lo (p - 1) initH := by
   refine shoupAdvance_congr step _ masks x (by omega) initH fun i hi1 hi2 => ?_
-  have hj_lt : padicValNat 2 i < shoupMaskCount t := by grind
+  have hj_lt : trailingZeros i < shoupMaskCount t := by grind
   rw [BitString.listRow_replaceRow hlen masks hj_lt]
-  have hgt : p < shoupLastOcc iStar (padicValNat 2 i) :=
+  have hgt : p < shoupLastOcc iStar (trailingZeros i) :=
     shoupLastOcc_gt_between hp_last hbtw (by omega) hi1 (by omega)
-  have hne : padicValNat 2 i ≠ padicValNat 2 own := by grind
+  have hne : trailingZeros i ≠ trailingZeros own := by grind
   simp only [hne, ↓reduceIte]
 
 private def shoupPackInv (b s t iStar : ℕ) (step : List Bool → List Bool) (x T0 : List Bool)
@@ -650,13 +652,13 @@ private def shoupPackInv (b s t iStar : ℕ) (step : List Bool → List Bool) (x
     st.rem ≤ st.activeOwner ∧ st.activeOwner ≤ iStar ∧
     shoupIsLastOcc iStar st.activeOwner = true ∧
     (∀ i', st.rem ≤ i' → i' < st.activeOwner → shoupIsLastOcc iStar i' = false) ∧
-    st.activeS = BitString.listRow b (padicValNat 2 st.activeOwner) T0
+    st.activeS = BitString.listRow b (trailingZeros st.activeOwner) T0
   else st.activeOwner = 0) ∧
   (∀ lo p, ShoupSeg iStar lo p (if m < iStar then st.activeOwner else 0) →
-    BitString.listRow b (padicValNat 2 p) st.masks =
+    BitString.listRow b (trailingZeros p) st.masks =
       BitString.listXor b
         [shoupAdvance b s step st.masks x lo (p - 1) (shoupSegStart b s step x T0 lo),
-         BitString.listRow b (padicValNat 2 p) T0])
+         BitString.listRow b (trailingZeros p) T0])
 
 private theorem shoupPackStep_preserves_inv {b s t iStar : ℕ} (step : List Bool → List Bool)
     (hit : iStar ≤ t) (x T0 : List Bool) {m : ℕ} (hm : m < iStar) {st : ShoupPackAcc}
@@ -669,16 +671,16 @@ private theorem shoupPackStep_preserves_inv {b s t iStar : ℕ} (step : List Boo
   dsimp only [shoupPackStep]
   by_cases htrig : (decide (k = 0) || shoupIsLastOcc iStar k) = true
   · simp only [← hk_eq, htrig, ↓reduceIte, hs_eq]
-    have hown_log : padicValNat 2 st.activeOwner ≤ Nat.log 2 iStar :=
-      Nat.lt_succ_iff.mp (padicValNat_two_lt_maskCount h_own_le)
-    have hown_lt : padicValNat 2 st.activeOwner < shoupMaskCount t := by grind
+    have hown_log : trailingZeros st.activeOwner ≤ Nat.log 2 iStar :=
+      Nat.lt_succ_iff.mp (trailingZeros_lt_maskCount h_own_le)
+    have hown_lt : trailingZeros st.activeOwner < shoupMaskCount t := by grind
     set newMask := BitString.listXor b
       [shoupAdvance b s step st.masks x k (st.activeOwner - 1) (shoupSegStart b s step x T0 k),
-       BitString.listRow b (padicValNat 2 st.activeOwner) T0]
+       BitString.listRow b (trailingZeros st.activeOwner) T0]
     set newMasks := BitString.replaceRow b (shoupMaskCount t)
-      (padicValNat 2 st.activeOwner) newMask st.masks
+      (trailingZeros st.activeOwner) newMask st.masks
     have hmlen : newMask.length = b := BitString.length_listXor _ _
-    have hrow_ne {j : ℕ} (hne : j ≠ padicValNat 2 st.activeOwner) (hj : j < shoupMaskCount t) :
+    have hrow_ne {j : ℕ} (hne : j ≠ trailingZeros st.activeOwner) (hj : j < shoupMaskCount t) :
         BitString.listRow b j newMasks = BitString.listRow b j st.masks := by
       simp only [newMasks, BitString.listRow_replaceRow hmlen st.masks hj, hne, ↓reduceIte]
     refine ⟨?_, fun j hj1 hj2 => by rw [hrow_ne (by omega) hj2, hhi_j j hj1 hj2],
@@ -697,10 +699,10 @@ private theorem shoupPackStep_preserves_inv {b s t iStar : ℕ} (step : List Boo
     · have hown_lo : st.activeOwner ≤ lo := by
         by_contra hlt
         rcases h_lo_cond with rfl | hl <;> grind
-      have hp_ne : padicValNat 2 p ≠ padicValNat 2 st.activeOwner := fun heq => by
-        have := shoupLastOcc_padicValNat_eq h_p_last
+      have hp_ne : trailingZeros p ≠ trailingZeros st.activeOwner := fun heq => by
+        have := shoupLastOcc_trailingZeros_eq h_p_last
         grind
-      rw [hrow_ne hp_ne (padicValNat_two_lt_maskCount (h_p_le.trans hit)),
+      rw [hrow_ne hp_ne (trailingZeros_lt_maskCount (h_p_le.trans hit)),
         hsegs lo p ⟨hown_lo, h_lo_p, h_p_le, h_lo_cond, h_p_last, h_btw⟩,
         shoupAdvance_replaceRow_congr step st.masks newMask x _ hmlen hit h_p_le h_lo_p
           (hown_lo.trans h_lo_p.le) h_own_last h_p_last h_btw]
@@ -738,10 +740,10 @@ private theorem shoupPack_breakUniq {iStar lo₁ lo₂ u v : ℕ} (h1u : lo₁ <
 private theorem shoupState_eq_shoupAdvance {b s iStar : ℕ} (step : List Bool → List Bool)
     (masks x T0 : List Bool)
     (hsegs : ∀ lo p, ShoupSeg iStar lo p 0 →
-      BitString.listRow b (padicValNat 2 p) masks =
+      BitString.listRow b (trailingZeros p) masks =
         BitString.listXor b
           [shoupAdvance b s step masks x lo (p - 1) (shoupSegStart b s step x T0 lo),
-           BitString.listRow b (padicValNat 2 p) T0]) :
+           BitString.listRow b (trailingZeros p) T0]) :
     ∀ k ≤ iStar, ∃ lo ≤ k, (lo = 0 ∨ shoupIsLastOcc iStar lo = true) ∧
       (∀ m, lo < m → m ≤ k → shoupIsLastOcc iStar m = false) ∧
       shoupState b s step masks x k =
@@ -786,7 +788,7 @@ private theorem shoupPackMasks_spec (b s t iStar : ℕ) (step : List Bool → Li
   let T0 := BitString.listRow (shoupMasksLen b t) 0 T
   have hinv : ∀ m ≤ iStar, shoupPackInv b s t iStar step x T0 m
       ((shoupPackStep b s t iStar step x T0)^[m]
-        ⟨iStar, iStar, BitString.listRow b (padicValNat 2 iStar) T0, T0⟩) := fun m => by
+        ⟨iStar, iStar, BitString.listRow b (trailingZeros iStar) T0, T0⟩) := fun m => by
     induction m with
     | zero =>
       intro _
@@ -807,7 +809,7 @@ private theorem shoupPackMasks_spec (b s t iStar : ℕ) (step : List Bool → Li
   simp only [lt_irrefl, ↓reduceIte] at hsegs
   let masks := shoupPackMasks b s t iStar step x T
   have hmasks : ((shoupPackStep b s t iStar step x T0)^[iStar]
-      ⟨iStar, iStar, BitString.listRow b (padicValNat 2 iStar) T0, T0⟩).masks = masks := rfl
+      ⟨iStar, iStar, BitString.listRow b (trailingZeros iStar) T0, T0⟩).masks = masks := rfl
   rw [hmasks] at hhi hsegs
   have hT0 (j : ℕ) (hj : j < shoupMaskCount t) :
       BitString.listRow b j T0 = BitString.listRow b j T :=
@@ -826,7 +828,7 @@ private theorem shoupPackMasks_spec (b s t iStar : ℕ) (step : List Bool → Li
     (p - 1) (by omega)
   rw [shoupPack_breakUniq hlo_lt hlo'_le (by omega) hlo_c hlo'_c hbtw hbtw'] at hst'
   have hrow := hsegs lo p ⟨Nat.zero_le _, hlo_lt, hp_info.2.1, hlo_c, hp_last, hbtw⟩
-  rw [padicValNat_two_shoupLastOcc hi_pos hj,
+  rw [trailingZeros_shoupLastOcc hi_pos hj,
     hT0 j (Nat.lt_succ_of_le (hj.trans (Nat.log_mono_right hit)))] at hrow
   have hlen_st : (shoupAdvance b s step masks x lo (p - 1)
       (shoupSegStart b s step x T0 lo)).length = b :=
@@ -842,11 +844,11 @@ theorem shoupStepInput_shoupPackMasks {b s t iStar : ℕ}
     (hi_pos : 1 ≤ iStar) (hit : iStar ≤ t) (x T : List Bool) :
     let masks := shoupPackMasks b s t iStar step x T
     shoupStepInput b s masks x iStar (shoupState b s step masks x (iStar - 1)) =
-      BitString.listRow b (padicValNat 2 iStar) T ++ shoupChunk b s iStar x := by
+      BitString.listRow b (trailingZeros iStar) T ++ shoupChunk b s iStar x := by
   intro masks
   have hp := (shoupPackMasks_spec b s t iStar step hstep hi_pos hit x T).2
-    (padicValNat 2 iStar) (Nat.lt_succ_iff.mp (padicValNat_two_lt_maskCount le_rfl))
-  rw [shoupLastOcc_padicValNat_eq (shoupIsLastOcc_self hi_pos)] at hp
+    (trailingZeros iStar) (Nat.lt_succ_iff.mp (trailingZeros_lt_maskCount le_rfl))
+  rw [shoupLastOcc_trailingZeros_eq (shoupIsLastOcc_self hi_pos)] at hp
   dsimp only [shoupStepInput]
   rw [hp, BitString.listXor_pair_comm b (BitString.listXor b _),
     BitString.listXor_pair_self_left_of_length _ (BitString.length_listRow _ _ _)]
@@ -965,7 +967,7 @@ theorem computableInPolyTime_shoupPackMasks {γ : Type} {encIn : γ ↪ List Boo
   obtain ⟨heff, _⟩ := ComputableInPolyTime.iterateWith_spec
     (by fun_prop : ComputableInPolyTime (fun a : γ => (a, iStar a, x a, T0 a)) encIn encPar) hi
     (by fun_prop : ComputableInPolyTime (fun a : γ => (⟨iStar a, iStar a,
-      BitString.listRow (b a) (padicValNat 2 (iStar a)) (T0 a), T0 a⟩ : ShoupPackAcc))
+      BitString.listRow (b a) (trailingZeros (iStar a)) (T0 a), T0 a⟩ : ShoupPackAcc))
       encIn encShoupPackAcc)
     hiter_step
     (fun a _ acc => acc.rem ≤ iStar a ∧ acc.activeOwner ≤ iStar a ∧
@@ -1071,7 +1073,7 @@ noncomputable def shoupComposeChoose (outLen s t : ℕ → ℕ)
   let choice ← adversary.choose n
   let T ← BitString.sampleList (shoupMasksLen (outLen n) (t n))
   let iStar := min (rawSlot + 1) (t n)
-  let w₀ := BitString.listRow (outLen n) (padicValNat 2 iStar) T ++
+  let w₀ := BitString.listRow (outLen n) (trailingZeros iStar) T ++
     shoupChunk (outLen n) (s n) iStar choice.1
   return (w₀, encShoupState ⟨iStar, choice.1, choice.2, T⟩)
 
@@ -1257,7 +1259,7 @@ theorem exists_withinControlProfile_shoupComposeChoose
   let post : (ℕ × (ℕ × List Bool)) × (List Bool × List Bool) → List Bool × List Bool :=
     fun q =>
       let iStar := min (q.1.2.1 + 1) (t q.1.1)
-      (BitString.listRow (outLen q.1.1) (padicValNat 2 iStar) q.1.2.2 ++
+      (BitString.listRow (outLen q.1.1) (trailingZeros iStar) q.1.2.2 ++
         shoupChunk (outLen q.1.1) (s q.1.1) iStar q.2.1,
         encShoupState ⟨iStar, q.2.1, q.2.2, q.1.2.2⟩)
   have hpost : ComputableInPolyTime post (encProd encMid (encProd encBits encBits))
@@ -1363,7 +1365,7 @@ private noncomputable def shoupSlotTrial (baseKeyLen outLen s t : ℕ → ℕ)
   let step := h n (BitString.listRow (baseKeyLen n) 0 k)
   let masks := shoupPackMasks (outLen n) (s n) (t n) iStar step choice.1 T
   let x₁ ← ProbComp.eval (adversary.find n choice.2 (BitString.listRow (baseKeyLen n) 0 k ++ masks))
-  let w₀ := BitString.listRow (outLen n) (padicValNat 2 iStar) T ++
+  let w₀ := BitString.listRow (outLen n) (trailingZeros iStar) T ++
     shoupChunk (outLen n) (s n) iStar choice.1
   let w₁ := shoupStepInput (outLen n) (s n) masks x₁ iStar
     (shoupState (outLen n) (s n) step masks x₁ (iStar - 1))

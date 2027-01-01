@@ -156,7 +156,7 @@ theorem linearConcatCode_span_eq_productCode {E : Type*} [Field E] [Algebra F E]
   · rintro _ ⟨u, hu, rfl⟩
     change u ∈ outer at hu
     have h : ∀ z : E, encode (z • u) ∈ productCode C₁ C₂ := by
-      refine Submodule.span_induction (p := fun v _ =>
+      refine Submodule.span_induction (motive := fun v _ =>
         ∀ z : E, encode (z • v) ∈ productCode C₁ C₂) ?_ ?_ ?_ ?_ hu
       · rintro _ ⟨v, hv, rfl⟩ z
         rw [funext (hmul z v)]

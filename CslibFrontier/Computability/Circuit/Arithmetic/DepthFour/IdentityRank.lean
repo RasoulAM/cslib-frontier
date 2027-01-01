@@ -796,9 +796,10 @@ private theorem quad_k3_third_prod_mem_ideal {K : Type*} [Field K] {n : Nat}
   obtain ⟨v, hv⟩ := (I.terms j).dvd_evalTerm hQ
   have hTr_mem : (I.terms r).evalTerm ∈ Ideal.span ({P, Q} : Set (MvPolynomial (Fin n) K)) :=
     eq_neg_of_add_eq_zero_right (sum3_perm _ I.sum_eq_zero hij hir hjr) ▸ Submodule.neg_mem _
-      (Submodule.add_mem _ (hu ▸ Ideal.mul_mem_right u _ (Ideal.subset_span (Set.mem_insert P _)))
+      (Submodule.add_mem _
+        (hu ▸ Ideal.mul_mem_right u _ (Ideal.subset_span (Set.mem_insert_self P _)))
         (hv ▸ Ideal.mul_mem_right v _
-          (Ideal.subset_span (Set.mem_insert_of_mem P (Set.mem_singleton Q)))))
+          (Ideal.subset_span (Set.mem_insert_of_mem P (Set.mem_singleton_self Q)))))
   rw [show (I.terms r).factors.prod = C (I.terms r).coeff⁻¹ * (I.terms r).evalTerm by
     simp [QuadProductTerm.evalTerm, ← mul_assoc, ← map_mul,
       inv_mul_cancel₀ (I.terms r).coeff_ne_zero]]

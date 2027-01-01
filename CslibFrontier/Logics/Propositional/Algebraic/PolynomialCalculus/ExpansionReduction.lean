@@ -1096,7 +1096,7 @@ example : clause.expansionOperator (AdmissibleOrder.graded (Fin 2)) 3 2
     ⟨monomial ℚ univ, monomial_mem_lowDegree (by simp)⟩ = 0 :=
   (clause.isPseudoReduction_expansionOperator clause_clusters_card clause_expander
     (by norm_num) clause_isCompatible clause_isRespectful (by norm_num)).map_axiom _
-    (Set.mem_insert_of_mem _ (Or.inr (Set.mem_iUnion.2 ⟨0, Set.mem_singleton _⟩))) _ (by simp)
+    (Set.mem_insert_of_mem _ (Or.inr (Set.mem_iUnion.2 ⟨0, Set.mem_singleton_self _⟩))) _ (by simp)
 
 /-! ### Non-vacuity witness with positive slack: two twin clauses
 

@@ -391,7 +391,7 @@ private theorem exists_bin_quot_root {p : Polynomial (ZMod 2)} {n : ℕ}
   let : Field E := Ideal.Quotient.field 𝔪
   let ι : ZMod 2 →+* E := (Ideal.Quotient.mk 𝔪).comp Polynomial.C
   let α : E := Ideal.Quotient.mk 𝔪 Polynomial.X
-  have hp_mem : p ∈ 𝔪 := hle_𝔪 (Ideal.subset_span (Set.mem_singleton _))
+  have hp_mem : p ∈ 𝔪 := hle_𝔪 (Ideal.subset_span (Set.mem_singleton_self _))
   have hroot : Polynomial.eval₂ ι α p = 0 := by
     rw [← Polynomial.hom_eval₂ p Polynomial.C (Ideal.Quotient.mk 𝔪) Polynomial.X,
       Polynomial.eval₂_C_X, Ideal.Quotient.eq_zero_iff_mem]

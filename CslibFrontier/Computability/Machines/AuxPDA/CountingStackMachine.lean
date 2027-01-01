@@ -437,12 +437,12 @@ private theorem polynomiallyBounded_windowTime (k mS c : ℕ) :
     rw [← h]
     exact Nat.le_mul_of_pos_right _ (by decide)
 
-/-- Extract a halting `runningStepRel` path staying inside `window s` from a `TransformsTapes`
+/-- Extract a halting `runningStepRel` path staying inside `window s` from a `TransformsInSpace`
 certificate. -/
 private theorem transformsTapes_running (D : MultiTapeTM k Bool S)
     {input : List Bool} {ws : Fin k → List Bool} {out : List Bool} {t s : ℕ}
     {Q : List Bool → (Fin k → List Bool) → (Fin k → List Bool) → List Bool → Prop}
-    (hT : TransformsTapes D (fun inp w => inp = input ∧ w = ws) Q t s) :
+    (hT : TransformsInSpace D (fun inp w => inp = input ∧ w = ws) Q t s) :
     ∃ ws' e, Q input ws ws' e ∧
       ∃ q : RelSeries (D.runningStepRel input),
         q.head = wordsCfg input (some D.q₀) ws out ∧
@@ -454,12 +454,12 @@ private theorem transformsTapes_running (D : MultiTapeTM k Bool S)
   exact ⟨ws', e, hQ, q, hhead'.trans hqhead, hlast'.trans hqlast, fun c hc => hwin c (hmem c hc)⟩
 
 /-- Extract a halting `runningStepRel` path whose length obeys the deterministic window pigeonhole
-bound from a `TransformsTapes` certificate on tapes whose initial lengths fit in `s`. -/
+bound from a `TransformsInSpace` certificate on tapes whose initial lengths fit in `s`. -/
 private theorem transformsTapes_runningPath_le [Finite S] (D : MultiTapeTM k Bool S)
     {input : List Bool} {ws : Fin k → List Bool} {out : List Bool} {s mS : ℕ}
     {Q : List Bool → (Fin k → List Bool) → (Fin k → List Bool) → List Bool → Prop}
     (hm : Nat.card S ≤ mS) (hwsLen : ∀ i, (ws i).length ≤ s)
-    (hT : ∃ t, TransformsTapes D (fun inp w => inp = input ∧ w = ws) Q t s) :
+    (hT : ∃ t, TransformsInSpace D (fun inp w => inp = input ∧ w = ws) Q t s) :
     ∃ ws' e, Q input ws ws' e ∧
       ∃ q : RelSeries (D.runningStepRel input),
         q.head = wordsCfg input (some D.q₀) ws out ∧
@@ -1000,7 +1000,7 @@ private theorem auxInWindow_of_drop {input : List Bool}
 private theorem finish_inWindow {input : List Bool} {ws : Fin k → List Bool} {out : List Bool}
     {stk : List BitStackSym} {t s : ℕ}
     {Q : List Bool → (Fin k → List Bool) → (Fin k → List Bool) → List Bool → Prop}
-    (hF : TransformsTapes F (fun inp w => inp = input ∧ w = ws) Q t s)
+    (hF : TransformsInSpace F (fun inp w => inp = input ∧ w = ws) Q t s)
     (p : (countingAuxPDA I P F C).toAuxPDA.RunPath input)
     (hhead : p.head = ⟨wordsCfg input (some (.finish F.q₀)) ws out, stk⟩) :
     AuxInWindow I P F C p s := by
@@ -1036,7 +1036,7 @@ private theorem check_pass_inWindow {input : List Bool}
     (hhead : p.head = ⟨wordsCfg input (some .check) ws out, stk⟩)
     (hb : p ⟨1, hone⟩ =
       ⟨wordsCfg input (some (.pass stk.head? b (P stk.head? b).q₀)) ws out, stk⟩)
-    (htP : TransformsTapes (P stk.head? b) (fun inp w => inp = input ∧ w = ws)
+    (htP : TransformsInSpace (P stk.head? b) (fun inp w => inp = input ∧ w = ws)
       (fun _ _ w' _ => Inv w' (applySafeStackOp (decodeOpCells (w' C)[1]? (w' C)[2]?) stk)) tP s) :
     AuxInWindow I P F C p s ∨
       ∃ (cut : Fin (p.length + 1)) (ws' : Fin k → List Bool) (out' : List Bool)
@@ -1100,10 +1100,10 @@ private theorem check_inWindow {input : List Bool}
     (Inv : (Fin k → List Bool) → List BitStackSym → Prop) {s : ℕ} (hs2 : 2 ≤ s)
     (hP : ∀ top b ws stk, Inv ws stk → top = stk.head? →
       (((ws C).head? = some false ∧ b = false) ∨ (ws C).head? = some true) →
-      ∃ t, TransformsTapes (P top b) (fun inp w => inp = input ∧ w = ws)
+      ∃ t, TransformsInSpace (P top b) (fun inp w => inp = input ∧ w = ws)
         (fun _ _ w' _ => Inv w' (applySafeStackOp (decodeOpCells (w' C)[1]? (w' C)[2]?) stk)) t s)
     (hF : ∀ ws stk, Inv ws stk →
-      ∃ t Q, TransformsTapes F (fun inp w => inp = input ∧ w = ws) Q t s)
+      ∃ t Q, TransformsInSpace F (fun inp w => inp = input ∧ w = ws) Q t s)
     (p : (countingAuxPDA I P F C).toAuxPDA.RunPath input)
     {ws : Fin k → List Bool} {out : List Bool} {stk : List BitStackSym}
     (hInv : Inv ws stk) (hhead : p.head = ⟨wordsCfg input (some .check) ws out, stk⟩) :
@@ -1175,14 +1175,14 @@ private theorem reachable_step_of_live {σ : Type*} {M : CountingStackMachine σ
 private theorem runsInSpace_of_transforms {σ : Type*} (M : CountingStackMachine σ)
     {input : List Bool} (start : σ) (boundary : σ → Fin k → List Bool)
     (hC_eq : ∀ u, boundary u C = stackFlagWord (M.halted u) (M.branches u) (M.stackOp u)) {s : ℕ}
-    (hI : ∃ t, TransformsTapes I (fun inp ws => inp = input ∧ ws = fun _ => [])
+    (hI : ∃ t, TransformsInSpace I (fun inp ws => inp = input ∧ ws = fun _ => [])
       (fun _ _ ws' e => ws' = boundary start ∧ e = []) t s)
     (hP : ∀ u stk b, M.Reachable input start u stk → M.halted u = false →
       (M.branches u = false ∧ b = false ∨ M.branches u = true) →
-      ∃ t, TransformsTapes (P stk.head? b) (fun inp w => inp = input ∧ w = boundary u)
+      ∃ t, TransformsInSpace (P stk.head? b) (fun inp w => inp = input ∧ w = boundary u)
         (fun _ _ w' e => w' = boundary (M.stepState input u stk b) ∧ e = []) t s)
     (hF : ∀ u stk, M.Reachable input start u stk →
-      ∃ t, TransformsTapes F (fun inp w => inp = input ∧ w = boundary u)
+      ∃ t, TransformsInSpace F (fun inp w => inp = input ∧ w = boundary u)
         (fun _ _ _ e => e = [M.accept u]) t s) :
     (countingAuxPDA I P F C).toAuxPDA.RunsInSpace input (k * (2 * s + 5)) := by
   let s' := max s 2

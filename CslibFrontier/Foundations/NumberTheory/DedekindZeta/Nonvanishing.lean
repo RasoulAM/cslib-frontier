@@ -27,8 +27,8 @@ Introduction, fact 2, p. 666 / PDF p. 23), together with the genuine simple pole
 ([Landau1903], Part II, Introduction, fact 1, p. 666 / PDF p. 23, which states continuation
 holomorphic away from a simple pole at `s = 1` in `Re(s) > 1 - 1/[K:ℚ]`). Beyond Landau's facts 1
 and 2, Hecke ([Hecke1917Zeta], via `zetaContinuation`) supplies the whole-plane meromorphic
-continuation to `ℂ`, and Mathlib (`NumberField.dedekindZeta_residue`) supplies the exact residue
-identification `g 1 = (NumberField.dedekindZeta_residue K : ℂ) ≠ 0` as additional conclusions.
+continuation to `ℂ`, and Mathlib (`NumberField.dedekindZetaResidue`) supplies the exact residue
+identification `g 1 = (NumberField.dedekindZetaResidue K : ℂ) ≠ 0` as additional conclusions.
 
 ## Main results
 
@@ -38,7 +38,7 @@ identification `g 1 = (NumberField.dedekindZeta_residue K : ℂ) ≠ 0` as addit
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.exists_zetaContinuation_ne_zero_of_re_eq_one`:
   unconditional existence of the meromorphic continuation `f` of `NumberField.dedekindZeta K`
   with `(s - 1) * f s` agreeing away from `1` with an entire `g` satisfying
-  `g 1 = (NumberField.dedekindZeta_residue K : ℂ) ≠ 0`, `f s ≠ 0` everywhere on
+  `g 1 = (NumberField.dedekindZetaResidue K : ℂ) ≠ 0`, `f s ≠ 0` everywhere on
   `{s | s.re = 1 ∧ s ≠ 1}`, non-vanishing on a punctured neighborhood of `1`, and a genuine pole
   (`¬ ContinuousAt f 1`) at `s = 1`.
 
@@ -84,7 +84,7 @@ simple pole at `s = 1` in `Re(s) > 1 - 1/[K:ℚ]`): there exists a meromorphic c
 `f : ℂ → ℂ` of `NumberField.dedekindZeta K`, holomorphic on `{1}ᶜ` and meromorphic at `s = 1`,
 such that:
 1. `(s - 1) * f s` agrees away from `1` with an entire function `g` satisfying
-   `g 1 = (dedekindZeta_residue K : ℂ) ≠ 0`;
+   `g 1 = (dedekindZetaResidue K : ℂ) ≠ 0`;
 2. `f s = dedekindZeta K s` for all `1 < s.re`;
 3. `f s ≠ 0` for all `s` with `s.re = 1` and `s ≠ 1`;
 4. `f` is nonzero on a punctured neighborhood of `1` and has a genuine pole (`¬ ContinuousAt f 1`)
@@ -92,28 +92,28 @@ such that:
 
 As additional conclusions beyond Landau's facts 1 and 2, Hecke ([Hecke1917Zeta], via
 `zetaContinuation`) supplies the whole-plane meromorphic continuation to `ℂ` and Mathlib
-(`NumberField.dedekindZeta_residue`) supplies the exact residue identification
-`g 1 = (dedekindZeta_residue K : ℂ)`. -/
+(`NumberField.dedekindZetaResidue`) supplies the exact residue identification
+`g 1 = (dedekindZetaResidue K : ℂ)`. -/
 theorem exists_zetaContinuation_ne_zero_of_re_eq_one
     (K : Type*) [Field K] [NumberField K] :
     ∃ f : ℂ → ℂ,
       DifferentiableOn ℂ f ({1}ᶜ : Set ℂ) ∧
       MeromorphicAt f 1 ∧
       (∃ g : ℂ → ℂ, Differentiable ℂ g ∧ (∀ s ≠ 1, (s - 1) * f s = g s) ∧
-        g 1 = (dedekindZeta_residue K : ℂ) ∧ g 1 ≠ 0) ∧
+        g 1 = (dedekindZetaResidue K : ℂ) ∧ g 1 ≠ 0) ∧
       (∀ s : ℂ, 1 < s.re → f s = dedekindZeta K s) ∧
       (∀ s : ℂ, s.re = 1 → s ≠ 1 → f s ≠ 0) ∧
       (∀ᶠ s in 𝓝[≠] (1 : ℂ), f s ≠ 0) ∧
       ¬ ContinuousAt f 1 := by
   obtain ⟨f, hf_diff, hf_mero, ⟨g, hg_diff, hg_eq⟩, hf_eq⟩ := zetaContinuation K
-  have hg1 : g 1 = (dedekindZeta_residue K : ℂ) := by
+  have hg1 : g 1 = (dedekindZetaResidue K : ℂ) := by
     have hmap : Tendsto (fun x : ℝ ↦ (1 : ℝ) + x) (𝓝[>] 0) (𝓝[>] 1) := by
       refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
       · have hc : Continuous (fun x : ℝ ↦ (1 : ℝ) + x) := by fun_prop
         simpa using (hc.continuousAt (x := (0 : ℝ))).tendsto.mono_left nhdsWithin_le_nhds
       · filter_upwards [self_mem_nhdsWithin] with x hx using by simpa using hx
     have hlim_rhs : Tendsto (fun x : ℝ ↦ g (1 + (x : ℂ))) (𝓝[>] 0)
-        (𝓝 (dedekindZeta_residue K : ℂ)) := by
+        (𝓝 (dedekindZetaResidue K : ℂ)) := by
       refine ((NumberField.tendsto_sub_one_mul_dedekindZeta_nhdsGT K).comp hmap).congr' ?_
       filter_upwards [self_mem_nhdsWithin] with x hx
       have hne : (1 : ℂ) + (x : ℂ) ≠ 1 := by
@@ -127,7 +127,7 @@ theorem exists_zetaContinuation_ne_zero_of_re_eq_one
     exact tendsto_nhds_unique hlim_lhs hlim_rhs
   have hg1_ne : g 1 ≠ 0 := by
     rw [hg1]
-    exact Complex.ofReal_ne_zero.mpr (dedekindZeta_residue_ne_zero K)
+    exact Complex.ofReal_ne_zero.mpr (dedekindZetaResidue_ne_zero K)
   have hev_ne : ∀ᶠ s in 𝓝[≠] (1 : ℂ), f s ≠ 0 := by
     have hg_ne : ∀ᶠ s in 𝓝 (1 : ℂ), g s ≠ 0 :=
       (hg_diff.continuous.continuousAt (x := 1)).eventually_ne hg1_ne

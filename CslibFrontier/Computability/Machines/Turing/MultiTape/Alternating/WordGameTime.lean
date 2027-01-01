@@ -96,7 +96,7 @@ theorem exists_wordGame {α π : Type} {enc : α ↪ List Bool}
     have hN := (hTF p).onWords_extendTapes true heFi heFo
     simp only [encBits_apply] at hN
     have h := transformsTapes_frozenRound hNO hNM hOM
-      (fun inp ws out _ => transformsTapes_nop _ Bool inp ws out trivial) hN
+      (fun inp ws out _ => transformsInSpace_nop _ Bool inp ws out trivial) hN
     obtain ⟨ws, em, hrun, ⟨rfl, rfl⟩, _⟩ := transformsTapes_iff_runFrom.mp h input _ [] rfl
     have ht : 1 + (cF * (tF p + 1) + (F p).length + 6 +
         (3 * ((encPos p).length + 1) +

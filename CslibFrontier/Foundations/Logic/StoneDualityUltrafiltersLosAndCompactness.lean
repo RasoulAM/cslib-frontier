@@ -476,8 +476,8 @@ theorem tarski_ultrafilter_extension_and_separation {B : Type u} [BooleanAlgebra
         rw [hbot] at hle
         exact hne (le_bot_iff.mp hle)
       rcases (h2 {x, yᶜ}).mp hFIP with ⟨U, hU⟩
-      have hxU : x ∈ U.val := hU (Set.mem_insert x {yᶜ})
-      have hycU : yᶜ ∈ U.val := hU (Set.mem_insert_of_mem x (Set.mem_singleton yᶜ))
+      have hxU : x ∈ U.val := hU (Set.mem_insert_self x {yᶜ})
+      have hycU : yᶜ ∈ U.val := hU (Set.mem_insert_of_mem x (Set.mem_singleton_self yᶜ))
       exact ⟨U, hxU, (primeFilter_compl_mem_iff U y).mp hycU⟩
     · rintro ⟨U, hxU, hyU⟩ hle
       exact hyU (Order.PFilter.mem_of_le hle hxU)

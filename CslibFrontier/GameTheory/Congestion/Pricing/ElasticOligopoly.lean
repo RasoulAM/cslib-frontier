@@ -900,7 +900,7 @@ theorem elastic_oligopoly_surplus_two_thirds {Link : Type*} [Fintype Link] [Deci
       rw [← hsplit xS] at hxS_env
       let compSet : Finset Link := Finset.univ.erase i₀
       have hxi₀_lb : dU / U2 + dU * ∑ q ∈ compSet, (latencyDeriv q (x q))⁻¹ ≤ x i₀ := by
-        rw [div_add' _ _ _ hU2_pos.ne', div_le_iff₀ hU2_pos]
+        rw [div_add _ _ _ hU2_pos.ne', div_le_iff₀ hU2_pos]
         dsimp only [U2, compSet] at hmarkup ⊢
         linarith [hdU_eq_diff ▸ hmarkup]
       have hdU_budget : ∑ q ∈ compSet, (dU ^ 2 / latencyDeriv q (x q) + dU * x q) ≤

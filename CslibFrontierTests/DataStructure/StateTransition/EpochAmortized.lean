@@ -109,7 +109,7 @@ private theorem dict_bad_prob_le :
       ((2 * dictModel.epochCap : ℕ) : ℝ≥0∞) ≤ 1 := by
   have hmeas : dictModel.seedLaw.toOuterMeasure ({0} : Set (Fin 64)) = (64 : ℝ≥0∞)⁻¹ := by
     rw [PMF.toOuterMeasure_apply, tsum_eq_single (0 : Fin 64)]
-    · simp only [Set.indicator_of_mem (Set.mem_singleton (0 : Fin 64)), dictModel,
+    · simp only [Set.indicator_of_mem (Set.mem_singleton_self (0 : Fin 64)), dictModel,
         uniformOfFintype_apply, Fintype.card_fin, Nat.cast_ofNat]
     · intro θ hθ
       simp only [Set.indicator_of_notMem (Set.mem_singleton_iff.not.mpr hθ)]
@@ -429,7 +429,7 @@ private theorem allReactive_next_fast {st : ℕ} (P : allReactiveModel.EpochPiec
       (fun _ _ hfx => Set.mem_singleton_iff.mpr (not_not.mp hfx)) ?_
     have hmeas : allReactiveModel.seedLaw.toOuterMeasure ({0} : Set (Fin 4)) = (4 : ℝ≥0∞)⁻¹ := by
       rw [PMF.toOuterMeasure_apply, tsum_eq_single (0 : Fin 4)]
-      · simp only [Set.indicator_of_mem (Set.mem_singleton (0 : Fin 4)), allReactiveModel,
+      · simp only [Set.indicator_of_mem (Set.mem_singleton_self (0 : Fin 4)), allReactiveModel,
           uniformOfFintype_apply, Fintype.card_fin, Nat.cast_ofNat]
       · intro θ hθ
         simp only [Set.indicator_of_notMem (Set.mem_singleton_iff.not.mpr hθ)]

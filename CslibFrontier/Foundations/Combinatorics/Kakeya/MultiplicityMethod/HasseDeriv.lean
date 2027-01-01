@@ -70,7 +70,7 @@ theorem coeff_shift_eq_eval_mvHasseDeriv (a : σ → R) (P : MvPolynomial σ R) 
   have hev : (MvPolynomial.aeval a : MvPolynomial σ R →ₐ[R] R).toRingHom = MvPolynomial.eval a :=
     MvPolynomial.ringHom_ext (fun _ => by simp) (fun _ => by simp)
   rw [mvHasseDeriv, ← MvPolynomial.coeff_map, ← hev]
-  simpa only [AlgHom.toRingHom_eq_coe, MvPolynomial.aeval_X] using
+  simpa only [AlgHom.toRingHom_eq_ofClass, MvPolynomial.aeval_X] using
     congrArg (fun q => q.coeff α) h.symm
 
 @[simp]

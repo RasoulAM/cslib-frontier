@@ -400,7 +400,7 @@ private theorem Joins.exists_finset {A : Set E} {x y : V} (h : Joins ends A x y)
     · rw [coe_insert]
       exact Set.insert_subset hg hA₀
     · rw [coe_insert]
-      exact (hj.mono (Set.subset_insert _ _)).trans (Joins.of_mem (Set.mem_insert _ _) hcd)
+      exact (hj.mono (Set.subset_insert _ _)).trans (Joins.of_mem (Set.mem_insert_self _ _) hcd)
 
 -- The finite case, by removing an edge outside `A'`: the acyclic set would have a cycle
 -- if the edge were needed.

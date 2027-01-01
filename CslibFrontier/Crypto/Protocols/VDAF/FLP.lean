@@ -666,8 +666,7 @@ private theorem query_proveWithBlinds_eq (flp : FLP F inputLen numMul)
     simp only [diff, eval_sub, eval_mul, eval_leftPoly_gate, eval_rightPoly_gate,
       eval_targetPoly_gate, hx k, sub_self]
   set q : F[X] := diff / flp.vanishingPoly
-  have hmul : flp.vanishingPoly * q = diff := EuclideanDomain.mul_div_cancel'
-    (Lagrange.nodal_monic.ne_zero) hdvd
+  have hmul : flp.vanishingPoly * q = diff := EuclideanDomain.mul_div_cancel hdvd
   have hdiff_deg : diff.natDegree ≤ 2 * numMul := by
     have h1 := flp.natDegree_leftPoly_le x b_f
     have h2 := flp.natDegree_rightPoly_le x b_g

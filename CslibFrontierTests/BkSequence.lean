@@ -70,14 +70,14 @@ private theorem not_isBkSet_two_zero_one_two :
     apply h
     · intro a ha
       rcases Multiset.mem_cons.mp ha with rfl | ha'
-      · exact Set.mem_insert 0 _
+      · exact Set.mem_insert_self 0 _
       · rw [Multiset.mem_singleton.mp ha']
-        exact Set.mem_insert_of_mem 0 (Set.mem_insert_of_mem 1 (Set.mem_singleton 2))
+        exact Set.mem_insert_of_mem 0 (Set.mem_insert_of_mem 1 (Set.mem_singleton_self 2))
     · intro b hb
       rcases Multiset.mem_cons.mp hb with rfl | hb'
-      · exact Set.mem_insert_of_mem 0 (Set.mem_insert 1 _)
+      · exact Set.mem_insert_of_mem 0 (Set.mem_insert_self 1 _)
       · rw [Multiset.mem_singleton.mp hb']
-        exact Set.mem_insert_of_mem 0 (Set.mem_insert 1 _)
+        exact Set.mem_insert_of_mem 0 (Set.mem_insert_self 1 _)
     · rfl
     · rfl
     · rfl

@@ -11,6 +11,7 @@ module
 
 public import CslibFrontier.Init
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Deterministic
 
 /-!
 # Runs from embedded tape configurations

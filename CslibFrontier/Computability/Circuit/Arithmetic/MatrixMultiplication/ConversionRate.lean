@@ -341,7 +341,7 @@ theorem three_mul_div_le_mmRate_cycSym_of_leLogValue {T : Tensor K X Y Z} {ρ v 
     field_simp
   have hle : 3 * N * (v - δ * ρ / 3) / ρ / N ≤ (Real.logb 2 e / ρ + Real.logb 2 m) / N := by
     refine div_le_div_of_nonneg_right ?_ hN'.le
-    rw [div_add' _ _ _ hρ0.ne', div_le_div_iff_of_pos_right hρ0]
+    rw [div_add _ _ _ hρ0.ne', div_le_div_iff_of_pos_right hρ0]
     linarith
   linarith
 

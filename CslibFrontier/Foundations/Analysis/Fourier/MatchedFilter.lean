@@ -130,7 +130,7 @@ private theorem fourier_delay (a : ℝ) (p : L²) :
       filter_upwards [Lp.coeFn_lpSMul (r := 2) (hφ.toLp _) ((𝓕 g).toLp 2), hφ.coeFn_toLp,
         (𝓕 g).coeFn_toLp two_ne_zero, (𝓕 (g.compSubConstCLM ℂ a)).coeFn_toLp two_ne_zero]
         with f h₂ h₃ h₄ h₅
-      rw [h₂, h₅, Pi.smul_apply', h₃, h₄, SchwartzMap.fourier_coe, SchwartzMap.fourier_coe]
+      rw [h₂, h₅, Pi.smul_apply', h₃, h₄, ← SchwartzMap.fourier_coe, ← SchwartzMap.fourier_coe]
       have := congrFun (VectorFourier.fourierIntegral_comp_add_right 𝐞 volume
         (innerₗ ℝ) (g : ℝ → ℂ) (-a)) f
       simpa [Real.fourier_eq, VectorFourier.fourierIntegral, sub_eq_add_neg, Function.comp_def,

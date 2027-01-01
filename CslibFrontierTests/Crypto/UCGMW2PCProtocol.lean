@@ -3384,7 +3384,7 @@ private example (b : ℕ) :
     OracleComp.support (ProbOracleComp.lowerWith (WordInterface.net hcomMulIdealNetPort) b
       (simHandleWord cap 1 C (hcomMulRealNetPort.queryDecoder.decode w) s))
   rw [hdec, hstep, ProbOracleComp.lowerWith_pure]
-  exact Set.mem_singleton _
+  exact Set.mem_singleton_self _
 
 -- Concrete `eval_exec_fHComMulWord_hComMulSimWord_eq` check on a boundary `cap = 0` execution
 -- whose environment inspects a routed adversary query and outputs `true` deterministically.
@@ -4779,7 +4779,7 @@ private theorem not_steady_saveReplyAdv :
           (.inl ((0 : Fin 2), .query)) (rawOf k) cap
           (Finset.le_sup (f := fun j => (replyOf j).length) (Finset.mem_univ k))
       · rw [ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _
+        exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : Fin N → Fin (L + 1) × (Fin L → Bool) := fun k =>
@@ -5554,7 +5554,7 @@ private theorem not_steady_mpSaveReplyAdv (n : ℕ) [NeZero n] :
       · exact (WordInterface.net net).mem_support_lowerWith_query (mhProbe n) (rawOf k) cap
           (Finset.le_sup (f := fun j => (replyOf j).length) (Finset.mem_univ k))
       · rw [ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _
+        exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ : Fin N → Fin (L + 1) × (Fin L → Bool) := fun k =>
@@ -7164,7 +7164,7 @@ private theorem not_steady_sideSaveAdv :
         (.inr (.inl ())) (rawOf k) cap
         (Finset.le_sup (f := fun j => (repOf j).length) (Finset.mem_univ k)), ?_⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ (k : Fin N) : Fin (L + 1) × (Fin L → Bool) :=
@@ -8512,7 +8512,7 @@ private theorem not_steady_saveReplyAdv (n : ℕ) [NeZero n] :
         (.inr (.inl ())) (rawOf k) cap
         (Finset.le_sup (f := fun j => (repOf j).length) (Finset.mem_univ k)), ?_⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ (k : Fin N) : Fin (L + 1) × (Fin L → Bool) :=
@@ -8900,7 +8900,7 @@ private theorem not_steady_ptSaveReplyAdv {NQ NR : Type}
       refine ⟨rawOf k, (WordInterface.net net).mem_support_lowerWith_query q0 (rawOf k) cap
         (Finset.le_sup (f := fun j => (repOf j).length) (Finset.mem_univ k)), ?_⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
   let φ (k : Fin N) : Fin (L + 1) × (Fin L → Bool) :=

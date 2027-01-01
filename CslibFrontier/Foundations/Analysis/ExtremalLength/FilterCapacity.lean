@@ -201,9 +201,8 @@ private theorem exists_reduced {N D : ℝ[X]} (hD : D ≠ 0) :
   set Dc := D.map ofRealHom
   have hDc : Dc ≠ 0 := (Polynomial.map_ne_zero_iff ofRealHom.injective).mpr hD
   set g := gcd Nc Dc
-  have hg : g ≠ 0 := gcd_ne_zero_of_right hDc
-  have hNg : Nc = g * (Nc / g) := (EuclideanDomain.mul_div_cancel' hg (gcd_dvd_left _ _)).symm
-  have hDg : Dc = g * (Dc / g) := (EuclideanDomain.mul_div_cancel' hg (gcd_dvd_right _ _)).symm
+  have hNg : Nc = g * (Nc / g) := (EuclideanDomain.mul_div_cancel (gcd_dvd_left Nc Dc)).symm
+  have hDg : Dc = g * (Dc / g) := (EuclideanDomain.mul_div_cancel (gcd_dvd_right Nc Dc)).symm
   have hev : ∀ (R : ℝ[X]) (x : ℝ), (R.map ofRealHom).eval (x : ℂ) = ((R.eval x : ℝ) : ℂ) :=
     fun R x => by rw [eval_map]; exact eval₂_at_apply ofRealHom x
   refine ⟨Nc / g, Dc / g, right_div_gcd_ne_zero hDc,

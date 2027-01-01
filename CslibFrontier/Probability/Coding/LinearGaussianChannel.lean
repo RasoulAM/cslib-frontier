@@ -177,13 +177,14 @@ private noncomputable def rotation (H : Matrix (Fin n) κ ℝ) : Matrix (Fin n) 
 
 private theorem rotation_mul_transpose (H : Matrix (Fin n) κ ℝ) :
     rotation H * (rotation H)ᵀ = 1 := by
-  simpa [rotation, star_eq_conjTranspose] using
+  simpa [rotation, star_eq_conjTranspose, conjTranspose_eq_transpose_of_trivial] using
     (Unitary.mem_iff.1 (isHermitian_mul_conjTranspose_self H).eigenvectorUnitary.property).2
 
 private theorem transpose_rotation_mul_mul (H : Matrix (Fin n) κ ℝ) :
     (rotation H)ᵀ * (H * Hᵀ) * rotation H = diagonal (gain H) := by
   simpa [Unitary.conjStarAlgAut_apply, star_eq_conjTranspose, Function.comp_def, gain,
-    rotation] using (isHermitian_mul_conjTranspose_self H).conjStarAlgAut_star_eigenvectorUnitary
+    rotation, conjTranspose_eq_transpose_of_trivial] using
+    (isHermitian_mul_conjTranspose_self H).conjStarAlgAut_star_eigenvectorUnitary
 
 /-- Independent Gaussian samples of a common variance keep their law under the rotation. -/
 private theorem pi_gaussianReal_map_rotation (H : Matrix (Fin n) κ ℝ) (v : ℝ≥0) :

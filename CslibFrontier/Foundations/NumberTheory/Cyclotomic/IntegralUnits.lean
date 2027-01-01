@@ -176,11 +176,11 @@ theorem isPrimitiveRoot_cyclotomicZeta (q : ℕ) [NeZero q] :
 
 /-- The canonical primitive `q`-th root of unity `ζ_q` in `𝒪_q = integralUnitsRing q`. -/
 @[expose] noncomputable def zetaElem (q : ℕ) [NeZero q] : integralUnitsRing q :=
-  ⟨cyclotomicZeta q, Subring.subset_closure (Set.mem_insert_of_mem _ (Set.mem_singleton _))⟩
+  ⟨cyclotomicZeta q, Subring.subset_closure (Set.mem_insert_of_mem _ (Set.mem_singleton_self _))⟩
 
 /-- The inverse `q⁻¹` in `𝒪_q = integralUnitsRing q`. -/
 @[expose] noncomputable def invQElem (q : ℕ) [NeZero q] : integralUnitsRing q :=
-  ⟨(q : CyclotomicField q ℚ)⁻¹, Subring.subset_closure (Set.mem_insert _ _)⟩
+  ⟨(q : CyclotomicField q ℚ)⁻¹, Subring.subset_closure (Set.mem_insert_self _ _)⟩
 
 /-- Coercion of `zetaElem q` to `CyclotomicField q ℚ`. -/
 @[simp] theorem coe_zetaElem (q : ℕ) [NeZero q] :
@@ -279,13 +279,13 @@ private theorem isIntegral_of_mem_intZetaSubring (q : ℕ) [NeZero q] {x : Cyclo
 private theorem exists_pow_mul_mem_intZetaSubring (q : ℕ) [NeZero q] (x : integralUnitsRing q) :
     ∃ m : ℕ, (q : CyclotomicField q ℚ) ^ m * (x : CyclotomicField q ℚ) ∈ intZetaSubring q := by
   refine Subring.closure_induction
-    (p := fun y _ => ∃ m : ℕ, (q : CyclotomicField q ℚ) ^ m * y ∈ intZetaSubring q)
+    (motive := fun y _ => ∃ m : ℕ, (q : CyclotomicField q ℚ) ^ m * y ∈ intZetaSubring q)
     ?_ ⟨0, by simp⟩ ⟨0, by simp⟩ ?_ ?_ ?_ x.property
   · rintro y (rfl | rfl)
     · refine ⟨1, ?_⟩
       rw [pow_one, mul_inv_cancel₀ (Nat.cast_ne_zero.mpr (NeZero.ne q))]
       exact (intZetaSubring q).one_mem
-    · exact ⟨0, by rw [pow_zero, one_mul]; exact Subring.subset_closure (Set.mem_singleton _)⟩
+    · exact ⟨0, by rw [pow_zero, one_mul]; exact Subring.subset_closure (Set.mem_singleton_self _)⟩
   · rintro a b _ _ ⟨m₁, hm₁⟩ ⟨m₂, hm₂⟩
     refine ⟨max m₁ m₂, ?_⟩
     have h₁ : (q : CyclotomicField q ℚ) ^ (max m₁ m₂ - m₁) * ((q : CyclotomicField q ℚ) ^ m₁ * a) =
@@ -337,7 +337,7 @@ theorem exists_maximal_ideal_above_prime (q p : ℕ) [NeZero q] (hp : p.Prime) (
   have hne : Ideal.span {(p : integralUnitsRing q)} ≠ ⊤ := fun htop =>
     not_isUnit_prime_of_not_dvd q p hp hpq (Ideal.span_singleton_eq_top.mp htop)
   obtain ⟨𝔓, hmax, hle⟩ := Ideal.exists_le_maximal _ hne
-  exact ⟨𝔓, hmax, hle (Ideal.subset_span (Set.mem_singleton _))⟩
+  exact ⟨𝔓, hmax, hle (Ideal.subset_span (Set.mem_singleton_self _))⟩
 
 /-- If `𝔓` is a maximal ideal of `𝒪_q` containing a prime `p`, then `𝒪_q / 𝔓` has characteristic
 `p`. -/
@@ -410,7 +410,7 @@ private theorem adjoin_zeta_quotient_eq_top (q p : ℕ) [NeZero q] [Fact p.Prime
     · change Ideal.Quotient.mk 𝔓 (invQElem q) ∈ _
       rw [hinv]
       exact Subalgebra.algebraMap_mem _ _
-    · exact Algebra.subset_adjoin (Set.mem_singleton _)
+    · exact Algebra.subset_adjoin (Set.mem_singleton_self _)
   | zero => exact zero_mem _
   | one => exact one_mem _
   | add a b ha hb iha ihb =>

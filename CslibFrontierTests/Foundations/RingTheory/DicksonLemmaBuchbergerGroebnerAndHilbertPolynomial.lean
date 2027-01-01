@@ -56,9 +56,9 @@ example :
     refine huniq ({α, β} : Finset (Fin 2 →₀ ℕ)) ⟨?_, ?_, ?_⟩
     · intro x hx
       rcases Finset.mem_insert.mp hx with rfl | hx'
-      · exact ⟨α, Set.mem_insert α _, le_rfl⟩
+      · exact ⟨α, Set.mem_insert_self α _, le_rfl⟩
       · rw [Finset.mem_singleton.mp hx']
-        exact ⟨β, Set.mem_insert_of_mem α (Set.mem_singleton β), le_rfl⟩
+        exact ⟨β, Set.mem_insert_of_mem α (Set.mem_singleton_self β), le_rfl⟩
     · intro u hu v hv huv
       rcases Finset.mem_insert.mp hu with rfl | hu' <;>
         rcases Finset.mem_insert.mp hv with rfl | hv'
@@ -81,9 +81,9 @@ example :
       · rintro ⟨x, hx, hxγ⟩
         have hx' : x ∈ ({α, β} : Set (Fin 2 →₀ ℕ)) := by
           rcases Finset.mem_insert.mp hx with rfl | hx1
-          · exact Set.mem_insert _ _
+          · exact Set.mem_insert_self _ _
           · rw [Finset.mem_singleton.mp hx1]
-            exact Set.mem_insert_of_mem _ (Set.mem_singleton _)
+            exact Set.mem_insert_of_mem _ (Set.mem_singleton_self _)
         exact ⟨x, ⟨x, hx', le_rfl⟩, hxγ⟩
       · rintro ⟨y, ⟨x, hx, hxy⟩, hyγ⟩
         have hx' : x ∈ ({α, β} : Finset (Fin 2 →₀ ℕ)) := by
@@ -145,7 +145,7 @@ example :
           groebnerNormalForm MonomialOrder.lex hG Y := by
   intro X Y I
   obtain ⟨G, hG⟩ := (exists_isGroebnerBasis_and_span MonomialOrder.lex I).left
-  have hmem : X - Y ∈ I := Ideal.subset_span (Set.mem_singleton (X - Y))
+  have hmem : X - Y ∈ I := Ideal.subset_span (Set.mem_singleton_self (X - Y))
   refine ⟨G, hG, (mem_ideal_iff_groebnerNormalForm_eq_zero MonomialOrder.lex hG (X - Y)).mp hmem,
     ?_⟩
   rw [map_add, map_smul, groebnerNormalFormLinearMap_apply, groebnerNormalFormLinearMap_apply]
@@ -172,7 +172,7 @@ example :
   obtain ⟨G, hG⟩ := (exists_isGroebnerBasis_and_span MonomialOrder.lex I).left
   obtain ⟨r₀, _, huniq⟩ := existsUnique_groebnerNormalForm MonomialOrder.lex hG (X - Y)
   have h0 : (X - Y) - 0 ∈ I ∧ IsNormalRem MonomialOrder.lex G 0 :=
-    ⟨by rw [sub_zero]; exact Ideal.subset_span (Set.mem_singleton _), fun α hα =>
+    ⟨by rw [sub_zero]; exact Ideal.subset_span (Set.mem_singleton_self _), fun α hα =>
       False.elim (by rw [MvPolynomial.support_zero] at hα; exact Finset.notMem_empty α hα)⟩
   exact ⟨G, hG, fun r hrI hrem => (huniq r ⟨hrI, hrem⟩).trans (huniq 0 h0).symm⟩
 
@@ -438,8 +438,8 @@ example :
   have hfd : FiniteDimensional ℚ (MvPolynomial (Fin 2) ℚ ⧸ I) := by
     refine hmac.left.mpr fun i => ?_
     fin_cases i
-    · exact ⟨2, X ^ 2, Ideal.subset_span (Set.mem_insert _ _), hX2_ne, hdegX2⟩
-    · exact ⟨2, Y ^ 2, Ideal.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _)),
+    · exact ⟨2, X ^ 2, Ideal.subset_span (Set.mem_insert_self _ _), hX2_ne, hdegX2⟩
+    · exact ⟨2, Y ^ 2, Ideal.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)),
         hY2_ne, hdegY2⟩
   refine ⟨hfd, ?_⟩
   rw [hmac.right hfd, stdMonoms_eq_of_isGroebnerBasis ord hGgb]

@@ -1369,7 +1369,7 @@ private example :
   · fin_cases j
     fin_cases i <;>
       simp [Matrix.transpose_apply, Cslib.ForMathlib.Matrix.slackMatrix_apply, dotProduct]
-  · obtain ⟨v, hv0, _, hv1⟩ := L.exists_preimage (Set.mem_singleton (fun _ : Fin 1 => (1 : ℝ)))
+  · obtain ⟨v, hv0, _, hv1⟩ := L.exists_preimage (Set.mem_singleton_self (fun _ : Fin 1 => (1 : ℝ)))
     have hv : v = 0 := hv0
     have h01 : (0 : ℝ) = 1 := by
       simpa only [hv, map_zero, Pi.zero_apply] using congrFun hv1 0

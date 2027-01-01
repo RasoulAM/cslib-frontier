@@ -592,7 +592,7 @@ example :
       IsValidAlgebraicRep (q := 11) coeffs [(1 : ZMod 11), 4, 7] (7 : ZMod 11) := by
   have htrack : IsTrackedGGMProg (q := 11) (1 : ZMod 11)
       {x | x ∈ [(1 : ZMod 11), 4, 7]} (ggmLinProg 4 7) :=
-    IsTrackedGGMProg.op (by simp) (by simp) (IsTrackedGGMProg.pure (Set.mem_insert _ _))
+    IsTrackedGGMProg.op (by simp) (by simp) (IsTrackedGGMProg.pure (Set.mem_insert_self _ _))
   have h7 : (7 : ZMod 11) ∈ (runGroupOracle (q := 11) (1 : ZMod 11) (ggmLinProg 4 7)).support := by
     simp only [runGroupOracle, ggmLinProg, ProbOracleComp.query, OracleComp.interpret_bind,
       OracleComp.interpret_query, OracleComp.interpret_pure, OracleComp.sumHandler, groupAnswer,
@@ -627,7 +627,7 @@ example (x y : ZMod 11) :
       (pure (5 : ZMod 11)) := by
   have htrack : IsTrackedGGMProg (q := 11) (1 : ZMod 11) {z | z ∈ [(1 : ZMod 11), x, y]}
       (ggmNonGenericCdhProg x y) :=
-    IsTrackedGGMProg.label (IsTrackedGGMProg.pure (Set.mem_insert _ _))
+    IsTrackedGGMProg.label (IsTrackedGGMProg.pure (Set.mem_insert_self _ _))
   have hxy :
       x * y ∈ (runGroupOracle (q := 11) (1 : ZMod 11) (ggmNonGenericCdhProg x y)).support := by
     simp [runGroupOracle, ggmNonGenericCdhProg, ProbOracleComp.query, OracleComp.sumHandler,

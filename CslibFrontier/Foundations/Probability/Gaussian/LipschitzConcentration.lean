@@ -297,7 +297,7 @@ private theorem integrable_exp_mul_norm_stdGaussian (c : ℝ) :
   refine (hint.const_mul (exp (c ^ 2 / (4 * a)))).mono' (by fun_prop) (.of_forall fun x => ?_)
   rw [norm_of_nonneg (exp_pos _).le, ← exp_add]
   refine exp_le_exp.mpr ?_
-  rw [div_add' _ _ _ (by positivity), le_div_iff₀ (by positivity)]
+  rw [div_add _ _ _ (by positivity), le_div_iff₀ (by positivity)]
   nlinarith [sq_nonneg (2 * a * ‖x‖ - c)]
 
 /-- Every Lipschitz function on `E` is integrable under `stdGaussian E`. -/

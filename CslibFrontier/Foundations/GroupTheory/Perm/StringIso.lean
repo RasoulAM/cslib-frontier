@@ -1124,7 +1124,7 @@ theorem branchSubgroup_append_singleton (τ₀ : Perm Ω) (cs : List (PermCoset 
        fun _ hpc => (List.mem_append.1 hpc).elim
         (fun h => Subgroup.mem_sup_left (Subgroup.mem_sup_left (hmemR h)))
         fun h => List.mem_singleton.1 h ▸
-          Subgroup.mem_sup_right (Subgroup.subset_closure (Set.mem_singleton _))⟩)
+          Subgroup.mem_sup_right (Subgroup.subset_closure (Set.mem_singleton_self _))⟩)
     (sup_le (sup_le (branchSubgroup_le_iff.2
         ⟨fun _ h _ hg => hmemG (List.mem_append_left _ h) hg,
          fun _ h => hmemR (List.mem_append_left _ h)⟩)

@@ -171,7 +171,7 @@ private lemma eval_linearSubst [Fintype τ] (A : Matrix σ τ ℝ)
     (P : MvPolynomial σ ℝ) (x : τ → ℝ) :
     MvPolynomial.eval x (linearSubst A P) =
       MvPolynomial.eval (A.mulVec x) P := by
-  rw [← MvPolynomial.coe_aeval_eq_eval, ← MvPolynomial.coe_aeval_eq_eval]
+  rw [← MvPolynomial.toRingHom_aeval_eq_eval, ← MvPolynomial.toRingHom_aeval_eq_eval]
   exact AlgHom.congr_fun (MvPolynomial.algHom_ext (f := (aeval x).comp (linearSubst A))
     (g := aeval (A.mulVec x)) fun i => by simp [linearSubst, mulVec, dotProduct]) P
 

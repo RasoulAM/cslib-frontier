@@ -285,7 +285,7 @@ theorem isTester_identity_of_uniform {k : ℕ} {T : (Fin k → IdentityDomain q)
     simp [Set.mem_singleton_iff.mp hq', bind_identityKernel_self]
   · intro p hp _ hq'
     rw [Set.mem_singleton_iff.mp hq', ← bind_identityKernel_self]
-    linarith [hp q (Set.mem_singleton q), dist_le_three_mul_dist_bind_identityKernel q p]
+    linarith [hp q (Set.mem_singleton_self q), dist_le_three_mul_dist_bind_identityKernel q p]
 
 omit [DecidableEq α] in
 /-- The reduction for uniformity testers on any domain of size `4 n`: a `k`-sample uniformity

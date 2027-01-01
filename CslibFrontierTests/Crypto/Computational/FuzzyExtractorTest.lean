@@ -837,7 +837,7 @@ example (decode : (κ : ℕ) → Matrix (Fin κ) (Fin κ) (ZMod (2 ^ 1)) → (Fi
     (by
       have h := decisionLWEWithErrors_uniform id (fun κ => id κ + (1 + 1) * id κ) fun _ => 1
       rwa [DecisionLWE, funext fun κ => Probability.PMF.pi_uniformOfFintype])
-    _ (Set.mem_singleton _) oneShiftReuseAdversary
+    _ (Set.mem_singleton_self _) oneShiftReuseAdversary
     ⟨isPPT_oneShiftReuseAdversary, fun _ _ _ =>
       OracleCodec.isQueryBounded_adapt _
         ((OracleComp.isCostBounded_map_iff _ _ _).mpr (ProbOracleComp.IsQueryBounded.query _))⟩
@@ -909,7 +909,7 @@ private example (decode : (κ : ℕ) → Matrix (Fin κ) (Fin κ) (ZMod (2 ^ 1))
       (by
         have h := decisionLWEWithErrors_uniform id (fun κ => id κ + (1 + 1) * id κ) fun _ => 1
         rwa [DecisionLWE, funext fun κ => Probability.PMF.pi_uniformOfFintype])
-      _ (Set.mem_singleton _) malformedPlusOneShiftAdversary
+      _ (Set.mem_singleton_self _) malformedPlusOneShiftAdversary
       ⟨isPPT_malformedPlusOneShiftAdversary, isQueryBounded_typed_malformedPlusOneShiftAdversary⟩
 
 /-- Exact encoded view length for `m = n = l = id` and `w = 1`. -/
@@ -1018,7 +1018,7 @@ private example (decode : (κ : ℕ) → Matrix (Fin κ) (Fin κ) (ZMod (2 ^ 1))
       (fun Q _ => by
         have h := decisionLWEWithErrors_uniform id (fun κ => id κ + (Q κ + 1) * id κ) fun _ => 1
         rwa [DecisionLWE, funext fun κ => Probability.PMF.pi_uniformOfFintype])
-      _ (Set.mem_singleton _) offViewScalingAdversary isPPT_offViewScalingAdversary
+      _ (Set.mem_singleton_self _) offViewScalingAdversary isPPT_offViewScalingAdversary
 
 /-- Negative boundary witness: a word adversary sending `2` valid shift requests fails the typed
 `IsQueryBounded 1` admissibility condition of `stronglyReusable_lweEncryptFuzzyExtractor`. -/

@@ -166,7 +166,7 @@ theorem isMADistTester_genericMAVerifier {α : Type} [Fintype α] [DecidableEq �
     refine ⟨g, ?_⟩
     rw [MADistVerifier.acceptProb_eq]
     simp only [genericMAVerifier, hnear, ↓reduceIte]
-    have hamp := (IsTester.amplify (hid g) r).1 g.toPMF (Set.mem_singleton _)
+    have hamp := (IsTester.amplify (hid g) r).1 g.toPMF (Set.mem_singleton_self _)
     have hdp := (Cslib.DistributionTesting.abs_acceptProb_sub_le
       (majorityRule (Cslib.DistributionTesting.identityTester g.toPMF k (ε / 2)) r)
       p g.toPMF).trans (dist_iid_le p g.toPMF (2 * r * k))

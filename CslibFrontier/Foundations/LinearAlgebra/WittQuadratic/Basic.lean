@@ -581,7 +581,7 @@ theorem householderRefl_det {A : Matrix (Fin n) (Fin n) K} (hA : A.IsSymm)
         ring
       have hdecomp : α • v + (x - α • v) = x := by abel
       exact Submodule.mem_sup.mpr ⟨α • v,
-        Submodule.smul_mem L α (Submodule.subset_span (Set.mem_singleton v)),
+        Submodule.smul_mem L α (Submodule.subset_span (Set.mem_singleton_self v)),
         x - α • v, hw, hdecomp⟩
   -- Build the adapted basis `b` with `b (inl ()) = v` and `b (inr i) ∈ H`.
   let bL : Module.Basis Unit K L :=

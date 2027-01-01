@@ -38,13 +38,13 @@ open scoped Cslib.NumberTheory.ZsigmondyAndWolstenholme
 -- Odd-prime subtraction LTE: v_3(4^9 - 1^9) = v_3(3) + v_3(9)
 example :
     padicValInt 3 ((4 : ℤ) ^ 9 - (1 : ℤ) ^ 9) =
-      padicValInt 3 ((4 : ℤ) - 1) + padicValNat 3 9 :=
+      padicValInt 3 ((4 : ℤ) - 1) + multiplicity 3 9 :=
   lte_odd_prime_sub (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
 
 -- Odd-prime addition LTE: v_3(5^9 + 1^9) = v_3(6) + v_3(9)
 example :
     padicValInt 3 ((5 : ℤ) ^ 9 + (1 : ℤ) ^ 9) =
-      padicValInt 3 ((5 : ℤ) + 1) + padicValNat 3 9 :=
+      padicValInt 3 ((5 : ℤ) + 1) + multiplicity 3 9 :=
   lte_odd_prime_add (by decide) (by decide) ⟨4, by norm_num⟩ (by decide) (by decide) (by decide)
 
 -- p = 2 odd-exponent LTE: v_2(5^3 - 1^3) = v_2(4)
@@ -55,7 +55,7 @@ example :
 -- p = 2 even-exponent LTE: v_2(5^4 - 3^4) = v_2(2) + v_2(8) + v_2(4) - 1
 example :
     padicValInt 2 ((5 : ℤ) ^ 4 - (3 : ℤ) ^ 4) =
-      padicValInt 2 ((5 : ℤ) - 3) + padicValInt 2 ((5 : ℤ) + 3) + padicValNat 2 4 - 1 :=
+      padicValInt 2 ((5 : ℤ) - 3) + padicValInt 2 ((5 : ℤ) + 3) + multiplicity 2 4 - 1 :=
   lte_two_even (by decide) ⟨2, by norm_num⟩ (by decide) (by decide) (by decide) (by decide)
 
 -- Zsigmondy subtraction: positive instance (2, 1, 5) and both exceptional families

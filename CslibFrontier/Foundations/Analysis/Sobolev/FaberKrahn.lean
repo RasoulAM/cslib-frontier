@@ -694,7 +694,7 @@ private theorem plancherel_of_continuous_hasCompactSupport {n : ℕ}
               (Lp.fourier_toTemperedDistribution_eq G).symm,
           TemperedDistribution.fourier_apply, Lp.toTemperedDistribution_apply,
           integral_congr_ae (hG_ae.mono fun x hx => by rw [hx])]
-        simpa [hφS_apply, SchwartzMap.fourier_coe, Complex.real_smul] using!
+        simpa [hφS_apply, ← SchwartzMap.fourier_coe, Complex.real_smul] using!
           VectorFourier.integral_fourierIntegral_smul_eq_flip
             (L := innerₗ (EuclideanSpace ℝ (Fin n))) Real.continuous_fourierChar
             continuous_inner φS.integrable hgc_int
@@ -733,7 +733,7 @@ private theorem grad_l2_eq_fourier_of_contDiff {n : ℕ} {u : EuclideanSpace ℝ
       4 * Real.pi ^ 2 * ⟪ξ, e i⟫ ^ 2 * ‖𝓕 (fun x => (u x : ℂ)) ξ‖ ^ 2 := by
     rw [SchwartzMap.fourier_lineDerivOp_eq, smul_apply, SchwartzMap.smulLeftCLM_apply_apply
       (show (inner ℝ · (e i) : EuclideanSpace ℝ (Fin n) → ℝ).HasTemperateGrowth from by fun_prop),
-      SchwartzMap.fourier_coe uS]
+      ← SchwartzMap.fourier_coe uS]
     simp only [smul_eq_mul, Complex.real_smul, norm_mul, Complex.norm_I, Complex.norm_real,
       Complex.norm_ofNat, Real.norm_eq_abs, abs_of_pos Real.pi_pos, mul_one, mul_pow, sq_abs]
     change (2 ^ 2 * Real.pi ^ 2 * (⟪ξ, e i⟫ ^ 2 * ‖𝓕 (fun x => (u x : ℂ)) ξ‖ ^ 2)) = _

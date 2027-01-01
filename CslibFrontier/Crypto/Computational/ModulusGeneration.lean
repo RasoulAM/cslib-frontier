@@ -545,7 +545,7 @@ theorem toOuterMeasure_genModulus_diag_le (n : ℕ) :
             simp only [diag, Set.mem_preimage, Set.mem_ofPred_eq, Option.bind_some, Option.map_some,
               Option.some.injEq, Prod.mk.injEq] at hb
             rcases hb with ⟨r, ⟨_, rfl, rfl⟩, _⟩
-            exact Set.mem_singleton _
+            exact Set.mem_singleton_self _
         exact hle.trans (eval_randomPrime_prime_le hn hp_lo hp_hi hp_prime)
       · have h0 : ((ProbComp.eval (randomPrime n)).bind fun b =>
             PMF.pure ((some p).bind fun p' => b.map fun q => (p' * q, p', q))).toOuterMeasure

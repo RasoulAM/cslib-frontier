@@ -64,7 +64,8 @@ theorem Synthesis.arith_sum {ι : Type*} [AddCommMonoid R] [Mul R] (indices : Fi
     (h : ∀ i ∈ indices, Synthesis (arithInterpretationWith K constant) s {summand i} (cost i)) :
     Synthesis (arithInterpretationWith K constant) s {fun x => ∑ i ∈ indices, summand i x}
       (∑ i ∈ indices, (cost i + 1)) := by
-  have := Synthesis.finset_fold (· + ·) 1 (fun f g => Synthesis.arith_add (Set.mem_insert f {g})
+  have := Synthesis.finset_fold (· + ·) 1 (fun f g => Synthesis.arith_add
+    (Set.mem_insert_self f {g})
     (Set.mem_insert_of_mem f rfl)) indices (Synthesis.of_mem hzero) h
   simpa only [Finset.sum_eq_fold, Nat.add_zero] using this
 
@@ -74,7 +75,8 @@ theorem Synthesis.arith_prod {ι : Type*} [Add R] [CommMonoid R] (indices : Fins
     (h : ∀ i ∈ indices, Synthesis (arithInterpretationWith K constant) s {factor i} (cost i)) :
     Synthesis (arithInterpretationWith K constant) s {fun x => ∏ i ∈ indices, factor i x}
       (∑ i ∈ indices, (cost i + 1)) := by
-  have := Synthesis.finset_fold (· * ·) 1 (fun f g => Synthesis.arith_mul (Set.mem_insert f {g})
+  have := Synthesis.finset_fold (· * ·) 1 (fun f g => Synthesis.arith_mul
+    (Set.mem_insert_self f {g})
     (Set.mem_insert_of_mem f rfl)) indices (Synthesis.of_mem hone) h
   simpa only [Finset.prod_eq_fold, Nat.add_zero] using this
 

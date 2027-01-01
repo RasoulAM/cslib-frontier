@@ -236,7 +236,7 @@ variable {K : Type*} [Field K] {n : ℕ} [NeZero n] {ζ : K}
 /-- A primitive root of order `n` gives the splitting hypothesis for `ZMod n`. -/
 theorem admissible_zmod (hζ : IsPrimitiveRoot ζ n) : Admissible (ZMod n) K := by
   rw [Admissible, ZMod.card, ZMod.exponent]
-  exact ⟨hζ.neZero'.out, ζ, hζ⟩
+  exact ⟨hζ.neZero.out, ζ, hζ⟩
 
 private noncomputable def cyclicCharacter (hζ : IsPrimitiveRoot ζ n) (j : Fin n) :
     Character (ZMod n) K :=

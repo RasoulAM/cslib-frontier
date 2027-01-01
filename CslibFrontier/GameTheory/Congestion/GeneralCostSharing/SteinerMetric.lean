@@ -480,7 +480,7 @@ theorem exists_spanningTree_le_two_mul_steiner [Finite V] {G : SimpleGraph V}
   let ew := eulerCircuit H_mult sink
   have hew : IsEulerCircuit H_mult sink ew := isEulerCircuit_double hT'_u
   have hew_reach : ∀ v ∈ ew, G.Reachable v sink := fun v hv =>
-    (reachable_is_equivalence _).eqvGen_iff.mp ((eqvGen_mem_of_isEulerCircuit hew hv).mono
+    (Equivalence.of_isEquiv G.Reachable).eqvGen_iff.mp ((eqvGen_mem_of_isEulerCircuit hew hv).mono
       fun a b hab => (List.mem_append.mp hab).elim
         (fun h => (hT_all_adj (a, b) (List.mem_filter.mp h).1).reachable)
         (fun h => by

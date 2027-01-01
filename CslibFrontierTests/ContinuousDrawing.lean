@@ -230,7 +230,7 @@ example :
   have h₀ := htime ⟨0, by decide⟩
   have h₁ := htime ⟨1, by decide⟩
   exact ⟨cuts, h₀.1, h₀.2, h₁.1, h₁.2,
-    fun v hv hm => Set.disjoint_left.mp (hclear v hv) hm (mem_singleton _)⟩
+    fun v hv hm => Set.disjoint_left.mp (hclear v hv) hm (mem_singleton_self _)⟩
 
 -- The adjacent edges keep distinct contacts at their shared vertex and miss the isolated disk.
 example :
@@ -484,7 +484,7 @@ example : ∃ cuts : loopDrawing.DiskCuts, Disjoint cuts.support (insert 0 (sphe
     exact (hj z (mem_insert_of_mem _ hz) w (mem_insert_of_mem _ hw)).mpr
       ((hcircle.joinedIn z hz w hw).mono houter)
   · intro z hz hjoin
-    have horig := (hj 0 (mem_insert _ _) z (mem_insert_of_mem _ hz)).mp hjoin
+    have horig := (hj 0 (mem_insert_self _ _) z (mem_insert_of_mem _ hz)).mp hjoin
     exact not_joinedIn_loopDrawing_compl_of_norm
       (by rw [mem_sphere_zero_iff_norm.mp hz]; norm_num) horig
 
@@ -628,7 +628,7 @@ example : ∃ cuts : loopDrawing.DiskCuts, (∀ v ∈ oneLoop.vertices, cuts.rad
     loopDrawing_embedding.exists_diskCuts_preserving_frontiers hdecl
       (show (0 : ℝ) < 1 / 100 by norm_num) hK hKvertex
   have hsmall v hv := (hscale v hv).1.trans_le (hscale v hv).2
-  have h0W : (0 : ℂ) ∈ W := hKW (mem_insert _ _)
+  have h0W : (0 : ℂ) ∈ W := hKW (mem_insert_self _ _)
   have h0cut : (0 : ℂ) ∉ cuts.support := by
     intro hm
     have hmem : (0 : ℂ) ∈ cuts.support ∩ W := ⟨hm, h0W⟩
@@ -642,7 +642,7 @@ example : ∃ cuts : loopDrawing.DiskCuts, (∀ v ∈ oneLoop.vertices, cuts.rad
   have hcomponent : connectedComponentIn cuts.supportᶜ (0 : ℂ) = (e C).val :=
     (connectedComponentIn_eq (hz.symm ▸ h0component)).symm.trans hz
   have hm : (-1 : ℂ) ∈ frontier C.val ∩ W :=
-    ⟨hboundary, hKW (mem_insert_of_mem _ (mem_singleton _))⟩
+    ⟨hboundary, hKW (mem_insert_of_mem _ (mem_singleton_self _))⟩
   rw [hfrontiers C] at hm
   exact ⟨cuts, hsmall, h0cut, hcomponent.symm ▸ hm.1⟩
 -- Every component of the cut complement of the embedded loop has a sector representative.

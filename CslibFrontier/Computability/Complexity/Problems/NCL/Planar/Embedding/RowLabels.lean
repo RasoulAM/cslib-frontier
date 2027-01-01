@@ -79,9 +79,9 @@ private def relabel {Γ : List Color → List Color → Type} {a b : List Color}
     {Label : Type*} {xs ys : List Label} (L : Labeling D xs ys) (f : Label → ℕ) :
     Labeling D (xs.map f) (ys.map f) where
   label := f ∘ L.label
-  top_eq := (List.ofFn_comp' (fun i : Fin a.length => L.label (.inl i)) f).trans
+  top_eq := (List.ofFn_comp (fun i : Fin a.length => L.label (.inl i)) f).trans
     (congrArg (List.map f) L.top_eq)
-  bot_eq := (List.ofFn_comp' (fun i : Fin b.length => L.label (D.bottom i)) f).trans
+  bot_eq := (List.ofFn_comp (fun i : Fin b.length => L.label (D.bottom i)) f).trans
     (congrArg (List.map f) L.bot_eq)
 
 private noncomputable def extendLabels {Γ : List Color → List Color → Type} {I : Interp Γ}

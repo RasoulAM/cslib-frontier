@@ -1075,7 +1075,7 @@ private example :
   · exact absurd (hM.eq_of_adj_left (u := (1 : Fin 3)) (v := 0) (w := 2)
       (Or.inl (by simp [SimpleGraph.subgraphOfAdj_adj, Sym2.eq_swap]))
       (Or.inr (by simp [SimpleGraph.subgraphOfAdj_adj]))) (by decide)
-  · obtain ⟨_, hw, -⟩ := hM (Set.mem_singleton 0)
+  · obtain ⟨_, hw, -⟩ := hM (Set.mem_singleton_self 0)
     exact hw
 
 end Cslib.Algorithms.Lean.MaxFlow.EDCS

@@ -201,12 +201,13 @@ theorem Cost.run (hD : 0 < D) {c : ℕ} {h : Inp → ℕ} (hc : Cost D A c h) :
     have a1 := ih1 hs hH
     have a2 := ih2 (hs.trans (Set.subset_insert h1 H)) a1
     have a3 := a2.snoc (fun x => ⟨φ (h1 x) (h2 x), hφ x⟩) (Or.inr (Or.inr ⟨h1,
-      Set.mem_insert_of_mem _ (Set.mem_insert _ _), h2, Set.mem_insert _ _,
+      Set.mem_insert_of_mem _ (Set.mem_insert_self _ _), h2, Set.mem_insert_self _ _,
       fun a b => if hlt : φ a b < D then ⟨φ a b, hlt⟩ else ⟨0, hD⟩, by
         intro x a b ha hb
         simp only [ha, hb, dite_eq_left (hφ x)]⟩))
     rw [← add_assoc, ← add_assoc]
-    exact a3.mono fun f hf => (Set.mem_insert_iff.mp hf).elim (fun hf => hf ▸ Set.mem_insert _ _)
+    exact a3.mono fun f hf => (Set.mem_insert_iff.mp hf).elim
+      (fun hf => hf ▸ Set.mem_insert_self _ _)
       fun hf => Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _ hf))
   | mono _ _ ih => exact fun hs hH => (ih hs hH).le hD (by omega)
 
@@ -224,7 +225,7 @@ theorem SlpN.stage (hD : 0 < D)
       refine ((hf i).run hD Set.subset_union_left ih).mono ?_
       rintro g (hg | ⟨j, hj, rfl⟩)
       · exact Set.mem_insert_of_mem _ (Or.inl hg)
-      · exact (mem_insert.mp (mem_coe.mp hj)).elim (fun h => h ▸ Set.mem_insert _ _) fun h =>
+      · exact (mem_insert.mp (mem_coe.mp hj)).elim (fun h => h ▸ Set.mem_insert_self _ _) fun h =>
           Set.mem_insert_of_mem _ (Or.inr ⟨j, mem_coe.mpr h, rfl⟩)
   simpa only [coe_univ, Set.image_univ, card_univ] using this univ
 

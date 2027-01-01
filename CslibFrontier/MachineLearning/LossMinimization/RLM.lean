@@ -159,7 +159,7 @@ theorem exists_isRLM_tikhonov [ProperSpace E] {ℓ : E → Z → ℝ} {K : Set E
       have h3 : r * ‖w‖ ≤ r * ‖w‖ ^ 2 :=
         mul_le_mul_of_nonneg_left (le_self_pow₀ h1 two_ne_zero) hr.le
       linarith [hlow w hwK, le_abs_self (f w₀ - min c 0)]
-    exact hf.exists_isMinOn' hK hw₀ hev
+    exact hf.exists_isMinOn hK hw₀ hev
   choose A hAK hAmin using h
   exact ⟨A, ⟨hAK, hAmin⟩⟩
 

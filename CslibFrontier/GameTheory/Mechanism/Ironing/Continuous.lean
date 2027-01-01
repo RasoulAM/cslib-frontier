@@ -131,7 +131,7 @@ theorem integral_mul_sub_eq_setIntegral_Ioi {μ : Measure ℝ} [SFinite μ]
         hlt.not_ge (csInf_le hU_bdd (Or.inr ⟨hz, hle.trans_eq (hg'_eq z hz)⟩))
       rw [hF_def, indicator_of_notMem hnot,
         indicator_of_notMem (show z ∉ Ioi _ from not_lt.2 hlt.le)]
-    · obtain ⟨w, hw, hwz⟩ := exists_lt_of_csInf_lt ⟨h, mem_insert _ _⟩ hgt
+    · obtain ⟨w, hw, hwz⟩ := exists_lt_of_csInf_lt ⟨h, mem_insert_self _ _⟩ hgt
       have hwU : w ∈ Icc 0 h ∧ t ≤ g w := hw.resolve_left fun hwh => not_lt.2 hz.2 (hwh ▸ hwz)
       have hmem : (z, t) ∈ S := (hwU.2.trans (hgm hwU.1 hz hwz.le)).trans_eq (hg'_eq z hz).symm
       rw [hF_def, indicator_of_mem hmem, indicator_of_mem (show z ∈ Ioi _ from hgt)]

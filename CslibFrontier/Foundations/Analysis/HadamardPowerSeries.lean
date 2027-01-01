@@ -34,7 +34,7 @@ import Mathlib.Tactic.Ring
 # Hadamard Three Circles Theorem and Extremal Power Series Bound
 
 This module formalizes Hadamard's Three Circles Theorem on complex annuli (derived from Mathlib's
-`Complex.HadamardThreeLines.norm_le_interp_of_mem_verticalClosedStrip'` via `f ∘ Complex.exp`),
+`Complex.HadamardThreeLines.norm_le_interp_of_mem_verticalClosedStrip` via `f ∘ Complex.exp`),
 together with the sharp `Θ(1 / (log M)^2)` extremal
 `[0, 1]` supremum-norm bound for complex power series with `c 0 = 0`, `c 1 = 1`, and `ℓ₁`
 coefficient length `∑' i, ‖c i‖ ≤ M` (`M ≥ 3 / 2`) from De, Nadimpalli, and Servedio
@@ -122,7 +122,7 @@ theorem hadamard_three_circles_rpow {f : ℂ → ℂ} {r₁ r₂ r M₁ M₂ : �
     simp only [HadamardThreeLines.verticalClosedStrip, mem_preimage, Complex.log_re, hz, mem_Icc]
     exact ⟨Real.log_le_log hr₁ hr.1, Real.log_le_log hr_pos hr.2⟩
   have hz_ne : z ≠ 0 := norm_pos_iff.mp (hz ▸ hr_pos)
-  have hbound := HadamardThreeLines.norm_le_interp_of_mem_verticalClosedStrip'
+  have hbound := HadamardThreeLines.norm_le_interp_of_mem_verticalClosedStrip
     (f := f ∘ Complex.exp) hl_lt hw₀ hdiff
     ⟨C, by rintro _ ⟨w, hw, rfl⟩; exact hC ⟨_, hmap_closed hw, rfl⟩⟩
     (fun w hw ↦ hb₁ _ (by rw [Complex.norm_exp, mem_singleton_iff.mp hw, Real.exp_log hr₁]))

@@ -14,6 +14,7 @@ public import Mathlib.Data.Fin.VecNotation
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Run.FirstStep
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Cursor
 import Mathlib.Tactic.FinCases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # Moving words between the ends of tapes

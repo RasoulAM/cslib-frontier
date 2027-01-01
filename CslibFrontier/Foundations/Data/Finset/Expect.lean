@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Expect
+public import Mathlib.Algebra.Module.Rat
 public import Mathlib.Algebra.Order.Field.Basic
 public import Mathlib.Algebra.Order.Module.Defs
 public import Mathlib.Analysis.Real.Sqrt

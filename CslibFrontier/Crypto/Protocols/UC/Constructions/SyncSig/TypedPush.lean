@@ -509,7 +509,7 @@ private example {n : ℕ} (S : WordSignatureScheme) (sender : Fin n) (rounds : �
   · have hy : ((.inl none : SyncSigRealR n), st) ∈
         OracleComp.support (((syncSigSim S n sender rounds κ C).handle q).run st) := by
       rw [heq]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     dsimp only [syncSigSim, StateT.run, q] at hy
     split_ifs at hy
     · obtain ⟨_, -, hy'⟩ := OracleComp.mem_supportWith_bind_iff.mp hy

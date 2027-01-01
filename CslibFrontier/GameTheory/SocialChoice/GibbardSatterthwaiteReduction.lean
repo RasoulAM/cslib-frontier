@@ -195,7 +195,7 @@ theorem nisanSWF_isPareto [Nonempty V] (hf : f.IsStrategyProof) (hs : Function.S
   obtain ⟨i⟩ := ‹Nonempty V›
   exact hf.isMaskinMonotone.apply_ne (hs a) ((P i).ne_of_prefers (h i)) (P := P.toTopSet {b, a})
     fun j => ((P j).toTopSet_prefers_iff_of_mem (Set.mem_insert_of_mem _ rfl)
-      (Set.mem_insert _ _)).2 (h j)
+      (Set.mem_insert_self _ _)).2 (h j)
 
 /-- When `A` has at least two alternatives, surjectivity of `f` forces `V` to be nonempty, so
 `nisanSWF` is weakly Pareto without an explicit `[Nonempty V]` assumption. -/
@@ -229,7 +229,7 @@ social comparison of `a` and `b` depends only on the voters' comparisons of `a` 
 theorem nisanSWF_isIIA (hf : f.IsStrategyProof) (hs : Function.Surjective f) :
     (f.nisanSWF hf hs).IsIIA := fun P Q a b h => by
   change f (P.toTopSet {a, b}) = a ↔ f (Q.toTopSet {a, b}) = a
-  rw [hf.isMaskinMonotone.apply_toTopSet_congr (Set.mem_insert a _) (hs a)
+  rw [hf.isMaskinMonotone.apply_toTopSet_congr (Set.mem_insert_self a _) (hs a)
     (P := P) (Q := Q) fun i x y hx hy => ?_]
   simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx hy
   rcases hx with rfl | rfl <;> rcases hy with rfl | rfl
@@ -244,12 +244,12 @@ contrapositively deduce non-dictatorship). -/
 theorem nisanSWF_isDictator_iff (hf : f.IsStrategyProof) (hs : Function.Surjective f) {i : V} :
     (f.nisanSWF hf hs).IsDictator i ↔ f.IsDictator i := by
   refine ⟨fun hi P x _ hxP => (P i).prefers_of_not_prefers hxP fun hnx =>
-    hi P x (f P) hnx (hf.isMaskinMonotone.apply_toTopSet_of_mem (Set.mem_insert (f P) {x})),
+    hi P x (f P) hnx (hf.isMaskinMonotone.apply_toTopSet_of_mem (Set.mem_insert_self (f P) {x})),
     fun hi P a b hab hba => (P i).asymm hab ?_⟩
   have hba' : f (P.toTopSet {b, a}) = b := hba
   have htop := hi (P.toTopSet {b, a}) a (hs a) (hba'.symm ▸ (P i).ne_of_prefers hab)
   rw [hba'] at htop
-  exact ((P i).toTopSet_prefers_iff_of_mem (Set.mem_insert b {a})
+  exact ((P i).toTopSet_prefers_iff_of_mem (Set.mem_insert_self b {a})
     (Set.mem_insert_of_mem b rfl)).1 htop
 
 /-- Strengthening of the non-dictatorship conclusion of [Nisan2007], Lemma 9.11: `nisanSWF` is

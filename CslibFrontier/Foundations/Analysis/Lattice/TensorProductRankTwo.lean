@@ -397,7 +397,7 @@ theorem mem_tensorLattice_pair_span {R₁ : Submodule ℤ E₁} {R₂ : Submodul
     {w : E₁ ⊗[ℝ] E₂} (hw : w ∈ tensorLattice R₁ R₂) :
     ∃ y₁ ∈ R₂, ∃ y₂ ∈ R₂, w = v₁ ⊗ₜ[ℝ] y₁ + v₂ ⊗ₜ[ℝ] y₂ := by
   refine Submodule.span_induction
-    (p := fun u _ => ∃ y₁ ∈ R₂, ∃ y₂ ∈ R₂, u = v₁ ⊗ₜ[ℝ] y₁ + v₂ ⊗ₜ[ℝ] y₂)
+    (motive := fun u _ => ∃ y₁ ∈ R₂, ∃ y₂ ∈ R₂, u = v₁ ⊗ₜ[ℝ] y₁ + v₂ ⊗ₜ[ℝ] y₂)
     (fun _ hxy => by
       obtain ⟨x, hx, y, hy, rfl⟩ := hxy
       obtain ⟨c₁, c₂, h⟩ := hR₁ x hx

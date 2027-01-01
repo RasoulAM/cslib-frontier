@@ -217,7 +217,7 @@ private theorem recode_roundtrip (hk : 1 ≤ k) (f : ∀ i, μ i → α i) (g : 
   funext i
   obtain ⟨y, hy, he⟩ := hq.exists_eqOn (s := {i}) (by simpa using hk) hx
   change g i (f i (x i)) = x i
-  rw [← he (Set.mem_singleton i)]
+  rw [← he (Set.mem_singleton_self i)]
   exact h y hy i
 
 /-- At positive order a coordinatewise code only needs a decoder on occurring

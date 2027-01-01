@@ -242,7 +242,8 @@ private theorem cost_biUnion_le_sum_of_pairwiseDisjoint [DecidableEq A] {G : Cos
     rw [Finset.coe_insert] at hdisj
     rw [Finset.biUnion_insert, Finset.sum_insert hSP]
     exact (hsub ((Finset.disjoint_biUnion_right S P id).2 fun T hT =>
-      hdisj (Set.mem_insert S ↑P) (Set.mem_insert_of_mem S hT) fun hST => hSP (hST ▸ hT))).trans
+      hdisj (Set.mem_insert_self S ↑P) (Set.mem_insert_of_mem S hT)
+        fun hST => hSP (hST ▸ hT))).trans
       (add_le_add le_rfl (ih (hdisj.subset (Set.subset_insert S ↑P))))
 
 private theorem integralBalanced_support_spec [DecidableEq A] (G : CostSharingGame A)

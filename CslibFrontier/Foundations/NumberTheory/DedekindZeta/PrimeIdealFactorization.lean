@@ -103,7 +103,7 @@ theorem idealPrimeFactors_idealOfPrimeFactors (m : Multiset (HeightOneSpectrum R
         (l.map HeightOneSpectrum.asIdeal) hl = l := by
     intro l hl
     induction l using Multiset.induction_on with
-    | empty => simp
+    | zero => simp
     | cons P l ih =>
         simp only [Multiset.map_cons, Multiset.pmap_cons]
         congr 1

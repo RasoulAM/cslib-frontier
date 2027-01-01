@@ -383,7 +383,7 @@ theorem mistakes_winnow_le {α θ : ℝ} (hα : 1 < α) (hθ : 1 ≤ α * θ) (t
       Real.logb_mul hα0.ne' hθ0.ne', Real.logb_self_eq_one hα] at hlog
     linarith
   have hv : (v : ℝ) ≤ n / θ + (α * u - u) := by
-    rw [div_add' _ _ _ hθ0.ne', le_div_iff₀ hθ0, mul_comm (v : ℝ), ← sub_one_mul,
+    rw [div_add _ _ _ hθ0.ne', le_div_iff₀ hθ0, mul_comm (v : ℝ), ← sub_one_mul,
       mul_right_comm (α - 1)]
     linarith
   rw [mistakes, hm, Nat.cast_add, mul_assoc]

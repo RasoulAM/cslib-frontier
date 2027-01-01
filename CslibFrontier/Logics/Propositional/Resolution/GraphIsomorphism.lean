@@ -607,7 +607,7 @@ theorem card_colorClass_eq_of_bijPebbleWinsForever {k : ℕ} (hk : 0 < k)
   obtain ⟨f, hf⟩ := hI.step hI₀ ⟨0, hk⟩
   have hf_col : ∀ v : V, colG v = colH (f v) := fun v => by
     have hpiso := Cslib.Logic.FO.partialIsoOn_coloredGraph_iff.1 (hI.partialIsoOn (hf v))
-    have h0 := hpiso.1 ⟨0, hk⟩ (Set.mem_insert _ _)
+    have h0 := hpiso.1 ⟨0, hk⟩ (Set.mem_insert_self _ _)
     simpa only [Function.update_self] using h0
   refine Finset.card_bij (fun v _ => f v) (fun v hv => by simp_all [← hf_col])
     (fun _ _ _ _ h => f.injective h) fun w hw => ⟨f.symm w, ?_, f.apply_symm_apply w⟩

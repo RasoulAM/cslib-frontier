@@ -502,7 +502,7 @@ private lemma bernoulliAverage_indicator_univ {ι : Type*} [Fintype ι] [Decidab
       r ^ Fintype.card ι := by
   rw [BitString.bernoulliAverage, sum_eq_single (fun _ : ι => true)]
   · simp only [BitString.bernoulliWeight, ↓reduceIte, prod_const, card_univ, filter_true,
-      Set.indicator_of_mem (Set.mem_singleton _), Pi.one_apply, mul_one]
+      Set.indicator_of_mem (Set.mem_singleton_self _), Pi.one_apply, mul_one]
   · intro w _ hw
     have hne : (univ.filter fun i : ι => w i = true) ≠ univ := fun heq =>
       hw <| funext fun i =>
@@ -605,7 +605,7 @@ theorem thinning_le_bernoulli_drop_isUpperSet :
     · intro h
       exact False.elim (h (mem_univ _))
   have hnotU : ¬ IsUpperSet U := fun hU => by
-    have hmem : (univ : Finset Unit) ∈ U := hU (empty_subset univ) (Set.mem_singleton ∅)
+    have hmem : (univ : Finset Unit) ∈ U := hU (empty_subset univ) (Set.mem_singleton_self ∅)
     exact absurd (Set.mem_singleton_iff.mp hmem) (by decide)
   refine ⟨1 / 2, 1 / 2, 1, μ, U, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num,
     by norm_num, fun j => by dsimp only [μ]; split_ifs <;> norm_num, hsp, hnotU, ?_⟩
@@ -613,7 +613,8 @@ theorem thinning_le_bernoulli_drop_isUpperSet :
       (fun x => U.indicator (1 : Finset Unit → ℝ) (retain j x))) = 1 := by
     rw [sum_eq_single (∅ : Finset Unit)]
     · simp only [μ, ↓reduceIte, one_mul, retain, filter_empty, U,
-        Set.indicator_of_mem (Set.mem_singleton ∅), Pi.one_apply, BitString.bernoulliAverage_const]
+        Set.indicator_of_mem (Set.mem_singleton_self ∅), Pi.one_apply,
+        BitString.bernoulliAverage_const]
     · intro j _ hj
       simp only [μ, ite_eq_right hj, zero_mul]
     · intro h
@@ -622,7 +623,8 @@ theorem thinning_le_bernoulli_drop_isUpperSet :
       U.indicator (1 : Finset Unit → ℝ) (univ.filter fun i => w i)) = 1 / 2 := by
     rw [BitString.bernoulliAverage, sum_eq_single (fun _ : Unit => false)]
     · simp only [BitString.bernoulliWeight, Bool.false_eq_true, ↓reduceIte, prod_const, card_univ,
-        Fintype.card_unit, pow_one, filter_false, U, Set.indicator_of_mem (Set.mem_singleton ∅),
+        Fintype.card_unit, pow_one, filter_false, U,
+        Set.indicator_of_mem (Set.mem_singleton_self ∅),
         Pi.one_apply, mul_one]
       norm_num
     · intro w _ hw
@@ -889,7 +891,8 @@ theorem bennett_tail_drop_aemeasurable :
       exact (Real.exp_pos _).le
   · have hset : {b : Bool | (1 : ℝ) ≤ X b} = {true} := by
       ext b; cases b <;> simp [X]
-    rw [hset, Measure.real, Measure.dirac_apply_of_mem (Set.mem_singleton true), ENNReal.toReal_one]
+    rw [hset, Measure.real, Measure.dirac_apply_of_mem (Set.mem_singleton_self true),
+      ENNReal.toReal_one]
     exact not_one_le_exp_bennett_unit
 
 /-- Necessity of `hε : 0 ≤ ε` in `measure_ge_le_bennett_of_mgf_le`: for `X = 0` under `dirac ()`,

@@ -438,7 +438,7 @@ private def zetaWeight (j d : ℕ) : ℝ≥0∞ :=
 private theorem tsum_zetaWeight {j : ℕ} (hj : 2 ≤ j) :
     ∑' d : ℕ, zetaWeight j d = ENNReal.ofReal (riemannZeta j).re := by
   have hsum := hasSum_re_zeta hj
-  rw [tsum_eq_zero_add' (f := zetaWeight j) CompleteLattice.summable, zetaWeight,
+  rw [tsum_eq_zero_add (f := zetaWeight j) CompleteLattice.summable, zetaWeight,
     ite_eq_left rfl, zero_add, ← hsum.tsum_eq,
     ENNReal.ofReal_tsum_of_nonneg (fun _ => by positivity) hsum.summable]
   refine tsum_congr fun d => ?_
@@ -611,7 +611,7 @@ theorem tsum_isColumnHNF_det_inv_pow {n : ℕ} (hn : 1 ≤ n) (f : ℕ → ℝ�
   rw [hlaw z, mul_assoc]
   congr 1
   simp only [Fin.prod_univ_succ, Fin.cons_zero, Fin.cons_succ, Fin.val_zero, Fin.val_succ, zero_add]
-  rw [tsum_eq_zero_add' CompleteLattice.summable]
+  rw [tsum_eq_zero_add CompleteLattice.summable]
   have hz0 : zetaWeight 1 0 = 0 := rfl
   rw [hz0, zero_mul, zero_mul, zero_add, ← ENNReal.tsum_mul_left]
   refine tsum_congr fun d => ?_

@@ -540,7 +540,7 @@ example :
   have hfin : ∀ g ∈ lowDegree ℝ ℕ D, ∃ U : Finset ℕ,
       ∀ x y : ℕ → Bool, (∀ i ∈ U, x i = y i) → g x = g y := by
     intro g hg
-    refine Submodule.span_induction (p := fun g _ => ∃ U : Finset ℕ,
+    refine Submodule.span_induction (motive := fun g _ => ∃ U : Finset ℕ,
       ∀ x y : ℕ → Bool, (∀ i ∈ U, x i = y i) → g x = g y) ?_ ?_ ?_ ?_ hg
     · rintro _ ⟨S, _, rfl⟩
       refine ⟨S, fun x y hxy => ?_⟩

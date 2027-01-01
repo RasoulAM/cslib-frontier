@@ -8,7 +8,7 @@ module
 -- upstream: vendored crei:crei/tidy-universal @7f7c0696 (unsubmitted)
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ReadInput
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WhileInput
 public import CslibFrontier.Foundations.Data.Fin.Embedding
@@ -64,11 +64,11 @@ and every other tape blank, emitting `emit`, if `E` emits `emit` from `w` and `N
 to tape `N`. -/
 public theorem transformsTapes_frozenRound (hVN : V ≠ N) (hVF : V ≠ F) (hNF : N ≠ F)
     {w emit next : List Bool} {tE sE tN sN : ℕ}
-    (hE : TransformsTapes E (fun _ ws => ws = Function.update (fun _ => []) V w)
+    (hE : TransformsInSpace E (fun _ ws => ws = Function.update (fun _ => []) V w)
       (fun _ ws ws' em => ws' = ws ∧ em = emit) tE sE)
-    (hN : TransformsTapes Nm (fun _ ws => ws = Function.update (fun _ => []) V w)
+    (hN : TransformsInSpace Nm (fun _ ws => ws = Function.update (fun _ => []) V w)
       (fun _ ws ws' em => ws' = Function.update ws N next ∧ em = []) tN sN) :
-    TransformsTapes (frozenRound E Nm V N F hVN hVF hNF)
+    TransformsInSpace (frozenRound E Nm V N F hVN hVF hNF)
       (fun _ ws => ws = Function.update (fun _ => []) V w)
       (fun _ _ ws' em => ws' = Function.update (fun _ => []) V next ∧ em = emit)
       (tE + (tN + (3 * (w.length + 1) + ((3 * next.length + 10) + 3 * (next.length + 1)))))
@@ -82,14 +82,14 @@ public theorem transformsTapes_frozenRound (hVN : V ≠ N) (hVF : V ≠ F) (hNF 
     funext l
     simp only [W₃, W₂, W₁, W₀, Function.update_apply]
     split_ifs <;> simp_all
-  have h₀ : TransformsTapes E (fun _ ws => ws = W₀) (fun _ _ ws' em => ws' = W₀ ∧ em = emit)
+  have h₀ : TransformsInSpace E (fun _ ws => ws = W₀) (fun _ _ ws' em => ws' = W₀ ∧ em = emit)
       tE sE := hE.imp (fun _ _ h => h) (fun _ _ _ _ hws ⟨h, he⟩ => ⟨h.trans hws, he⟩) le_rfl le_rfl
-  have h₁ : TransformsTapes Nm (fun _ ws => ws = W₀) (fun _ _ ws' em => ws' = W₁ ∧ em = [])
+  have h₁ : TransformsInSpace Nm (fun _ ws => ws = W₀) (fun _ _ ws' em => ws' = W₁ ∧ em = [])
       tN sN := hN.imp (fun _ _ h => h) (fun _ _ _ _ hws ⟨h, he⟩ => ⟨by rw [h, hws], he⟩)
       le_rfl le_rfl
-  have h₂ : TransformsTapes ((clearWork Bool).extendTapes (tapeEmb V)) (fun _ ws => ws = W₁)
+  have h₂ : TransformsInSpace ((clearWork Bool).extendTapes (tapeEmb V)) (fun _ ws => ws = W₁)
       (fun _ _ ws' em => ws' = W₂ ∧ em = []) (3 * (w.length + 1)) (w.length + 1 + K) :=
-    (transformsTapes_clearWork_tapeEmb V w).imp (fun _ _ h => by simp [h, W₁, W₀, hVN])
+    (transformsInSpace_clearWork_tapeEmb V w).imp (fun _ _ h => by simp [h, W₁, W₀, hVN])
       (fun _ _ _ _ hws ⟨h, he⟩ => ⟨by rw [h, hws], he⟩) le_rfl le_rfl
   have h₃ := (transformsTapes_copyWord (threeTapes V N F hVN hVF hNF) true next).imp
     (P' := fun _ ws => ws = W₂) (Q' := fun _ _ ws' em => ws' = W₃ ∧ em = [])
@@ -98,10 +98,10 @@ public theorem transformsTapes_frozenRound (hVN : V ≠ N) (hVF : V ≠ F) (hNF 
       change W₂ N = next ∧ W₂ V = [] ∧ W₂ F = []
       simp [W₂, W₁, W₀, hVN.symm, hVF.symm, hNF.symm])
     (fun _ _ _ _ hws ⟨h, he⟩ => ⟨by rw [h, hws]; rfl, he⟩) le_rfl le_rfl
-  have h₄ : TransformsTapes ((clearWork Bool).extendTapes (tapeEmb N)) (fun _ ws => ws = W₃)
+  have h₄ : TransformsInSpace ((clearWork Bool).extendTapes (tapeEmb N)) (fun _ ws => ws = W₃)
       (fun _ _ ws' em => ws' = Function.update (fun _ => []) V next ∧ em = [])
       (3 * (next.length + 1)) (next.length + 1 + K) :=
-    (transformsTapes_clearWork_tapeEmb N next).imp
+    (transformsInSpace_clearWork_tapeEmb N next).imp
       (fun _ _ h => by simp [h, W₃, W₂, W₁, hVN.symm])
       (fun _ _ _ _ hws ⟨h, he⟩ => ⟨by rw [h, hws, hW₄], he⟩) le_rfl le_rfl
   refine (h₀.seq_eq (h₁.seq_eq (h₂.seq_eq (h₃.seq_eq h₄)))).imp (fun _ _ h => h)
@@ -137,11 +137,11 @@ on tape `V`, emits `emit` and moves the input head over the token. -/
 public theorem transformsTapesAt_streamRound (hVN : V ≠ N) (hVF : V ≠ F) (hNF : N ≠ F)
     (x : List Bool) (p₀ : Fin (x.length + 2)) (hp₀ : p₀.val ≠ 0) (v : List Bool)
     {emit next : List Bool} {tE sE tN sN : ℕ}
-    (hE : TransformsTapes E
+    (hE : TransformsInSpace E
       (fun _ ws => ws = Function.update (fun _ => []) V
         (v ++ (r.read r.q₀ (x.drop (p₀.val - 1))).1))
       (fun _ ws ws' em => ws' = ws ∧ em = emit) tE sE)
-    (hN : TransformsTapes Nm
+    (hN : TransformsInSpace Nm
       (fun _ ws => ws = Function.update (fun _ => []) V
         (v ++ (r.read r.q₀ (x.drop (p₀.val - 1))).1))
       (fun _ ws ws' em => ws' = Function.update ws N next ∧ em = []) tN sN) :
@@ -197,11 +197,11 @@ public theorem transformsTapesAt_streamLoop_after_of_round {SR : Type*}
     (round : MultiTapeTM K Bool SR)
     (roundSpec : ∀ (x : List Bool) (p₀ : Fin (x.length + 2)) (hp₀ : p₀.val ≠ 0)
       (v : List Bool) {emit next : List Bool} {tE sE tN sN : ℕ},
-      TransformsTapes E
+      TransformsInSpace E
         (fun _ ws => ws = Function.update (fun _ => []) V
           (v ++ (r.read r.q₀ (x.drop (p₀.val - 1))).1))
         (fun _ ws ws' em => ws' = ws ∧ em = emit) tE sE →
-      TransformsTapes Nm
+      TransformsInSpace Nm
         (fun _ ws => ws = Function.update (fun _ => []) V
           (v ++ (r.read r.q₀ (x.drop (p₀.val - 1))).1))
         (fun _ ws ws' em => ws' = Function.update ws N next ∧ em = []) tN sN →
@@ -221,10 +221,10 @@ public theorem transformsTapesAt_streamLoop_after_of_round {SR : Type*}
     (cont vs es : ℕ → List Bool) {sR : ℕ} {tE sE tN sN : ℕ → ℕ}
     (hread : ∀ j (hj : j < toks.length),
       r.read r.q₀ (toks.flatten.drop ((toks.take j).flatten).length) = (cont j, toks[j].length))
-    (hE : ∀ j < toks.length, TransformsTapes E
+    (hE : ∀ j < toks.length, TransformsInSpace E
       (fun _ ws => ws = Function.update (fun _ => []) V (vs j ++ cont j))
       (fun _ ws ws' em => ws' = ws ∧ em = es j) (tE j) (sE j))
-    (hN : ∀ j < toks.length, TransformsTapes Nm
+    (hN : ∀ j < toks.length, TransformsInSpace Nm
       (fun _ ws => ws = Function.update (fun _ => []) V (vs j ++ cont j))
       (fun _ ws ws' em => ws' = Function.update ws N (vs (j + 1)) ∧ em = []) (tN j) (sN j))
     (hsR : ∀ j < toks.length, (vs j ++ cont j).length + 2 + (K - 1) +
@@ -309,10 +309,10 @@ public theorem transformsTapesAt_streamLoop_after (hVN : V ≠ N) (hVF : V ≠ F
     (cont vs es : ℕ → List Bool) {sR : ℕ} {tE sE tN sN : ℕ → ℕ}
     (hread : ∀ j (hj : j < toks.length),
       r.read r.q₀ (toks.flatten.drop ((toks.take j).flatten).length) = (cont j, toks[j].length))
-    (hE : ∀ j < toks.length, TransformsTapes E
+    (hE : ∀ j < toks.length, TransformsInSpace E
       (fun _ ws => ws = Function.update (fun _ => []) V (vs j ++ cont j))
       (fun _ ws ws' em => ws' = ws ∧ em = es j) (tE j) (sE j))
-    (hN : ∀ j < toks.length, TransformsTapes Nm
+    (hN : ∀ j < toks.length, TransformsInSpace Nm
       (fun _ ws => ws = Function.update (fun _ => []) V (vs j ++ cont j))
       (fun _ ws ws' em => ws' = Function.update ws N (vs (j + 1)) ∧ em = []) (tN j) (sN j))
     (hsR : ∀ j < toks.length, (vs j ++ cont j).length + 2 + (K - 1) +
@@ -345,10 +345,10 @@ public theorem transformsTapesAt_streamLoop (hVN : V ≠ N) (hVF : V ≠ F) (hNF
     {sR : ℕ} {tE sE tN sN : ℕ → ℕ}
     (hread : ∀ j (hj : j < toks.length),
       r.read r.q₀ (toks.flatten.drop ((toks.take j).flatten).length) = (cont j, toks[j].length))
-    (hE : ∀ j < toks.length, TransformsTapes E
+    (hE : ∀ j < toks.length, TransformsInSpace E
       (fun _ ws => ws = Function.update (fun _ => []) V (vs j ++ cont j))
       (fun _ ws ws' em => ws' = ws ∧ em = es j) (tE j) (sE j))
-    (hN : ∀ j < toks.length, TransformsTapes Nm
+    (hN : ∀ j < toks.length, TransformsInSpace Nm
       (fun _ ws => ws = Function.update (fun _ => []) V (vs j ++ cont j))
       (fun _ ws ws' em => ws' = Function.update ws N (vs (j + 1)) ∧ em = []) (tN j) (sN j))
     (hsR : ∀ j < toks.length, (vs j ++ cont j).length + 2 + (K - 1) +
@@ -378,7 +378,7 @@ public theorem computesInTimeAndSpace_streamTM_after (hVN : V ≠ N) (hVF : V �
         ws = Function.update (fun _ => []) V v₀)
       (fun input _ _ p' ws' e => input = x ∧ p'.val = 1 + x.length ∧
         ws' = Function.update (fun _ => []) V v₁ ∧ e = em) tLoop sLoop)
-    (hF : TransformsTapes Fm (fun _ ws => ws = Function.update (fun _ => []) V v₁)
+    (hF : TransformsInSpace Fm (fun _ ws => ws = Function.update (fun _ => []) V v₁)
       (fun _ ws ws' e => ws' = ws ∧ e = ef) tF sF) :
     (streamTM r I E Nm Fm V N F hVN hVF hNF).ComputesInTimeAndSpace x (em ++ ef)
       (tI + tLoop + ((tF + 3 * (v₁.length + 1)) + (x.length + 2)))
@@ -391,11 +391,11 @@ public theorem computesInTimeAndSpace_streamTM_after (hVN : V ≠ N) (hVF : V �
     (Q' := fun _ _ ws' e => ws' = Function.update (fun _ => []) V v₁ ∧ e = ef)
     (fun _ _ h => h)
     (fun _ _ _ _ hws ⟨h, he⟩ => ⟨h.trans hws, he⟩) le_rfl le_rfl
-  have hclear : TransformsTapes ((clearWork Bool).extendTapes (tapeEmb V))
+  have hclear : TransformsInSpace ((clearWork Bool).extendTapes (tapeEmb V))
       (fun _ ws => ws = Function.update (fun _ => []) V v₁)
       (fun _ _ ws' e => ws' = (fun _ => []) ∧ e = [])
       (3 * (v₁.length + 1)) (v₁.length + 1 + K) :=
-    (transformsTapes_clearWork_tapeEmb V v₁).imp (fun _ _ h => by simp [h])
+    (transformsInSpace_clearWork_tapeEmb V v₁).imp (fun _ _ h => by simp [h])
       (fun _ _ _ _ hws ⟨h, he⟩ => ⟨by rw [h, hws]; simp, he⟩) le_rfl le_rfl
   have hfin := (hF'.seq_eq hclear).freezeInput_eq x (1 + x.length)
   have hrw := (transformsTapesAt_rewindInput (k := K) x).imp
@@ -406,6 +406,7 @@ public theorem computesInTimeAndSpace_streamTM_after (hVN : V ≠ N) (hVF : V �
         exact ⟨hin, rfl, hws, he⟩) le_rfl le_rfl
   have hall := hI'.seq_eq (hloop.seq_eq (hfin.seq_eq hrw))
   exact ComputesTidilyInTimeAndSpace.computesInTimeAndSpace <|
+    computesTidily_iff_transformsInSpace.mpr <|
     (hall.transformsTapes (fun _ _ _ _ _ _ h => Fin.ext h.2.1)).imp
       (fun _ _ ⟨hin, hws⟩ => ⟨hin, rfl, hws⟩)
       (fun _ _ _ _ _ ⟨_, _, hws, he⟩ => ⟨hws, by simpa using he⟩) (by omega) (by omega)

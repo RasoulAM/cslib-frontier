@@ -653,7 +653,7 @@ theorem strictHalfSpec_subset_lagrangian {n : ℕ} {g : (Fin n → ZMod 2) → �
     intro u hu
     rw [eq_sympOrth_of_isLagrangian hL, mem_sympOrth]
     intro v hv
-    refine Submodule.span_induction (p := fun w _ => pauliSymp u w = 0)
+    refine Submodule.span_induction (motive := fun w _ => pauliSymp u w = 0)
       (fun w hw => strictHalfSpec_isotropic g u hu w hw)
       (pauliSymp_zero_right u)
       (fun w₁ w₂ _ _ h₁ h₂ => by rw [pauliSymp_add_right, h₁, h₂, add_zero])
@@ -672,7 +672,7 @@ theorem convDist_specSet_sdiff_sympOrth_gt {n : ℕ} {g : (Fin n → ZMod 2) →
   have hu_orth : u ∈ sympOrth L := by
     rw [mem_sympOrth]
     intro v hv
-    refine Submodule.span_induction (p := fun w _ => pauliSymp u w = 0)
+    refine Submodule.span_induction (motive := fun w _ => pauliSymp u w = 0)
       (fun w hw => by simpa using hw)
       (pauliSymp_zero_right u)
       (fun w₁ w₂ _ _ h₁ h₂ => by rw [pauliSymp_add_right, h₁, h₂, add_zero])

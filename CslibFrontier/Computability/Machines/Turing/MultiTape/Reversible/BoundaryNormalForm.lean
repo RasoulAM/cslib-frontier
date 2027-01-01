@@ -575,7 +575,7 @@ private theorem normalizeBoundaryTM_spec_empty {k : ℕ} {State : Type*}
   refine ⟨⟨2, by rw [h2], by rw [h2]⟩,
     (runsInTime_of_halted (by rw [h2])).mono (by omega), fun p => ?_⟩
   refine ((MultiTapeNTM.RunPath.space_le_sum_card (S := fun _ => ({0} : Finset ℤ)) p.toRunPath
-    fun _ hc i => ?_).trans (by simp)).trans hM.2.2.numTapes_le
+    fun _ hc i => ?_).trans (by simp)).trans hM.2.2.le
   obtain ⟨j, rfl⟩ := hc
   rw [runPath_apply_eq_runFrom, p.head_eq, Finset.mem_singleton]
   rcases j.val with _ | _ | m

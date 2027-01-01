@@ -789,7 +789,7 @@ theorem truthValue_entails_explosion [DecidableEq ι] (p q : Formula α) :
     (truthValue ι).Entails {p, Formula.neg p} q := by
   intro v hv
   have hp : p.eval v = .det true := by
-    have h := hv p (Set.mem_insert p _)
+    have h := hv p (Set.mem_insert_self p _)
     rwa [eval_truthValue] at h
   have hnp : (Formula.neg p).eval v = .det true := by
     have h := hv (Formula.neg p) (Set.mem_insert_of_mem p rfl)
@@ -837,7 +837,7 @@ theorem not_paraconsistentTruthValue_entails_conj_explosion_of_nonempty [Decidab
   refine not_paraconsistentTruthValue_entails_explosion_of_nonempty (ι := ι) hab fun v hv =>
     hent v fun γ hγ => ?_
   rw [Set.mem_singleton_iff.mp hγ, eval_paraconsistentTruthValue, Formula.eval, Formula.eval]
-  have ha := hv (Formula.atom a) (Set.mem_insert _ _)
+  have ha := hv (Formula.atom a) (Set.mem_insert_self _ _)
   have hna := hv (Formula.neg (Formula.atom a)) (Set.mem_insert_of_mem _ rfl)
   rw [eval_paraconsistentTruthValue] at ha hna
   cases h : v a with

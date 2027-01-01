@@ -134,7 +134,7 @@ private theorem evalSum_product (lab : Label n g τ → MvPolynomial τ K)
     (M N : Multiset (Multiset (Label n g τ))) :
     evalSum lab ((M ×ˢ N).map fun x => x.1 + x.2) = evalSum lab M * evalSum lab N := by
   induction M using Multiset.induction_on with
-  | empty => simp [evalSum_apply]
+  | zero => simp [evalSum_apply]
   | cons T M ih =>
     rw [Multiset.cons_product, Multiset.map_add, map_add, ih, Multiset.map_map]
     simp only [evalSum_apply, Multiset.map_cons, Multiset.sum_cons, add_mul, Multiset.map_map,

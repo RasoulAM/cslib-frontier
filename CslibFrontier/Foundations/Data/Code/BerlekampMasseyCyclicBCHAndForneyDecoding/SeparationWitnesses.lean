@@ -149,7 +149,7 @@ private theorem exists_zmod2_root_of_dvd_X_pow_sub_one {p : Polynomial (ZMod 2)}
     omega
   obtain ⟨𝔪, h𝔪_max, hle_𝔪⟩ := Ideal.exists_le_maximal _ hne_top
   let _ : Field (Polynomial (ZMod 2) ⧸ 𝔪) := Ideal.Quotient.field 𝔪
-  have hp_mem : p ∈ 𝔪 := hle_𝔪 (Ideal.subset_span (Set.mem_singleton _))
+  have hp_mem : p ∈ 𝔪 := hle_𝔪 (Ideal.subset_span (Set.mem_singleton_self _))
   refine ⟨Polynomial (ZMod 2) ⧸ 𝔪, inferInstance, (Ideal.Quotient.mk 𝔪).comp Polynomial.C,
     Ideal.Quotient.mk 𝔪 Polynomial.X, ?_, ?_⟩
   · rw [← Polynomial.hom_eval₂ p Polynomial.C (Ideal.Quotient.mk 𝔪) Polynomial.X,

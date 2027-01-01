@@ -281,7 +281,7 @@ theorem tracedResidue_cartier (η : k⸨X⸩) :
   rw [tracedResidue_apply, tracedResidue_apply, residue_cartier]
   let e := (iterateFrobeniusEquiv k p u).symm
   exact Algebra.trace_eq_of_algEquiv (.ofCommutes e fun r =>
-    RingHom.congr_fun (RingHom.ext_zmod ((e : k →+* k).comp (algebraMap _ _)) (algebraMap _ _)) r) _
+    RingHom.congr_fun (RingHom.ext_zmod (e.toRingHom.comp (algebraMap _ _)) (algebraMap _ _)) r) _
 
 /-- Suppose each row of `W` writes `D` times the Cartier transform of the test `η i` as a
 prime-field combination of the tests, `D - z` vanishes at the place, and every test has pole

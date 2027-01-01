@@ -312,7 +312,7 @@ private theorem ConstrB.insert_biUnion {ι : Type*} (h : ConstrB p k ℓ F) (s :
   | insert a s ha ih =>
     have ih := ih fun i hi => hX i (by simp [hi])
     have := ih.insert_union (X := X a) (Set.mem_insert_of_mem _ (hX a (by simp)))
-      (Set.mem_insert _ _)
+      (Set.mem_insert_self _ _)
     rw [Finset.set_biUnion_insert]
     exact this.mono (Set.insert_subset_insert (Set.subset_insert _ _)) le_rfl le_rfl
 
@@ -324,7 +324,7 @@ private theorem ConstrB.insert_biInter {ι : Type*} (h : ConstrB p k ℓ F) (s :
   | insert a s ha ih =>
     have ih := ih fun i hi => hX i (by simp [hi])
     have := ih.insert_inter (X := X a) (Set.mem_insert_of_mem _ (hX a (by simp)))
-      (Set.mem_insert _ _)
+      (Set.mem_insert_self _ _)
     rw [Finset.set_biInter_insert]
     exact this.mono (Set.insert_subset_insert (Set.subset_insert _ _)) le_rfl le_rfl
 

@@ -179,8 +179,8 @@ private theorem exists_regular_parikh_eq_of_isSemilinearSet {s : Set (α → ℕ
   | empty => exact ⟨0, IsRegular.zero, by simp [_root_.Language.zero_def]⟩
   | @insert s S _ _ ih =>
     obtain ⟨L, hL, heqL⟩ := exists_regular_parikh_eq_of_isLinearSet
-      (hlinear s (Set.mem_insert _ _))
-      ((Set.subset_sUnion_of_mem (Set.mem_insert _ _)).trans hrange)
+      (hlinear s (Set.mem_insert_self _ _))
+      ((Set.subset_sUnion_of_mem (Set.mem_insert_self _ _)).trans hrange)
     obtain ⟨K, hK, heqK⟩ := ih (fun t ht => hlinear t (Set.mem_insert_of_mem _ ht))
       ((Set.sUnion_mono (Set.subset_insert _ _)).trans hrange)
     exact ⟨L + K, hL.add hK, (Set.image_union parikh (L : Set _) (K : Set _)).trans
@@ -584,7 +584,7 @@ private theorem finite_pumpParikhs [DecidableEq α] (B : g.NT) :
             (finite_forestParikhs_of_tree (finite_treeParikhs H) _)).insert 0).subset ?_
     rintro _ ⟨p, hh, rfl⟩
     cases p with
-    | hole => exact mem_insert 0 _
+    | hole => exact mem_insert_self 0 _
     | node A pre C post hr before mid after =>
       refine mem_insert_of_mem _ (mem_biUnion hr (mem_iUnion.mpr ⟨⟨pre.length, by simp⟩, ?_⟩))
       simp only [Pump.height] at hh

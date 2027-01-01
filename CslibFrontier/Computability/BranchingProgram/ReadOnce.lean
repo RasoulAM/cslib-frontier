@@ -170,7 +170,7 @@ theorem finalState_blocks {m n : ℕ} (P : ReadOnceProgram (m * n) S X) (x : Fin
     P.blocks.finalState x = P.finalState (blocksEquiv.symm x) := by
   have hrun := List.foldlIdx_flatten P.stepAt (List.ofFn fun i => List.ofFn (x i))
     (fun _ hl => Exists.elim (List.mem_ofFn.1 hl) fun _ h => h ▸ List.length_ofFn) P.start 0
-  rw [Nat.mul_zero, ← ofFn_blocksEquiv_symm, ← finalState_eq, List.ofFn_comp', List.foldlIdx_map,
+  rw [Nat.mul_zero, ← ofFn_blocksEquiv_symm, ← finalState_eq, List.ofFn_comp, List.foldlIdx_map,
     List.foldlIdx_ofFn] at hrun
   simpa only [finalState, Nat.zero_add, blocks] using hrun.symm
 

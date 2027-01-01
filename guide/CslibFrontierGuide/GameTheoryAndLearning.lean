@@ -300,7 +300,7 @@ theorem card_le_one_of_shatters (W : Finset ℕ)
   obtain ⟨c, ⟨t, rfl⟩, hcb⟩ := hW {b} hb_sub
   -- Step 3: Evaluate set equality at `b` to deduce `b < t`.
   have hb_in : b ∈ (fun n => decide (n < t)) ⁻¹' {true} ∩ (W : Set ℕ) := by
-    rw [hcb]; exact Set.mem_singleton b
+    rw [hcb]; exact Set.mem_singleton_self b
   have hbt : b < t := of_decide_eq_true hb_in.1
   -- Step 4: Since `a < b < t`, `a` also lies in the intersection, so `a = b`!
   have ha_in : a ∈ (fun n => decide (n < t)) ⁻¹' {true} ∩ (W : Set ℕ) :=

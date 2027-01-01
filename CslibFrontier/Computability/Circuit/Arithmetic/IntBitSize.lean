@@ -121,7 +121,7 @@ private theorem synthesis_natCast (m : ℕ) :
           simp [two_mul]
         rw [h, hsize]
         exact (Synthesis.combine hdouble (synthesis_sign 1) (Synthesis.arith_add
-          (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))).mono subset_rfl subset_rfl
+          (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))).mono subset_rfl subset_rfl
           (by omega)
 
 /-- An integer is built from `0`, `1` and `-1` with at most three gates per binary digit of its
@@ -136,7 +136,7 @@ private theorem synthesis_intCast (z : ℤ) :
       simp
     rw [h, Int.natAbs_neg, Int.natAbs_natCast]
     exact (Synthesis.combine (synthesis_natCast m) (synthesis_sign (-1)) (Synthesis.arith_mul
-      (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))).mono subset_rfl subset_rfl
+      (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))).mono subset_rfl subset_rfl
       (by omega)
 
 /-- The sign constants simulate integer constants at a cost of three gates per bit of the encoded

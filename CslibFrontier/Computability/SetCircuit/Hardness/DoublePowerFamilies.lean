@@ -133,13 +133,13 @@ theorem purelyConstructible_Pow_PP_Q3_dplus {ι : Type*} [Finite ι] (r₀ π c 
       obtain ⟨U, hU, hUeq⟩ := exists_up_dpow_mod (c := c i) (hπ i)
       have hPP : PP ∈ G := hG (by simp)
       have g := ((hG'.insert_of_ultimatelyPeriodic hU).insert_inter (X := PP) (Y := U)
-        (Set.mem_insert_of_mem _ hPP) (Set.mem_insert _ _)).insert_of_ultimatelyPeriodic
+        (Set.mem_insert_of_mem _ hPP) (Set.mem_insert_self _ _)).insert_of_ultimatelyPeriodic
         (ultimatelyPeriodic_lt (dpow (r₀ i)))
       have g := (g.insert_inter (X := PP ∩ U) (Y := {n | dpow (r₀ i) < n}) (by simp)
         (by simp)).insert_affine (X := PP ∩ U ∩ {n | dpow (r₀ i) < n}) (by simp) 1 2
       refine g.subset (Set.insert_subset ?_ ?_)
       · rw [dplus_eq (hr₀ i) hUeq]
-        exact Set.mem_insert _ _
+        exact Set.mem_insert_self _ _
       · intro X hX
         simp [hX]
   have h2 := h1.union_range_mul_V (X := fun i => dplus (R i)) (fun i => Or.inr ⟨i, rfl⟩)

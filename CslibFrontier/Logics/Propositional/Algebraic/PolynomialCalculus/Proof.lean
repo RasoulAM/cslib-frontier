@@ -183,7 +183,7 @@ theorem exists_isProof_monomial_mul {F : List (MvPolynomial V R)}
   classical
   rw [← Finsupp.toMultiset_toFinsupp m]
   induction Finsupp.toMultiset m using Multiset.induction_on with
-  | empty =>
+  | zero =>
     refine ⟨[f], IsProof.nil.mem hf, ?_, ?_, ?_⟩ <;> simp [Multiset.toFinsupp_zero]
   | cons v s ih =>
     rw [← Multiset.singleton_add, Multiset.toFinsupp_add, Multiset.toFinsupp_singleton]

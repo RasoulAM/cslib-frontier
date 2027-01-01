@@ -12,7 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Tra
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Oracle
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Sequential
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Closed
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WordsCfg
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
@@ -35,7 +35,7 @@ oracle state.
 
 ## Main results
 
-* `Turing.MultiTapePTM.RunsWords.of_transformsTapes`: lift deterministic `TransformsTapes` phases.
+* `Turing.MultiTapePTM.RunsWords.of_transformsTapes`: lift deterministic `TransformsInSpace` phases.
 * `Turing.MultiTapePTM.RunsWords.law_bind`: the law of a run composed of two phases, from the
   law of each phase, when the first phase's tapes determine its program value.
 * `Turing.MultiTapePTM.RunsWords.seq_bind`: sequence two `RunsWords` phases.
@@ -54,10 +54,11 @@ oracle state.
 
 ## References
 
-`RunsWords` and `ComputesTidily` adapt the deterministic `TransformsTapes` and tidy-machine
-notions of cslib's `Plumbing/TransformsTapes` and `Plumbing/Tidy`, by Christian Reitwiessner, in
-the run form of crei:crei/tidy-universal @7f7c0696, to the probabilistic oracle machines of the
-cslib `crypto` branch at `5ff69ca93402e7c947208dc56396d6d86203ccd8`.
+`RunsWords` and `ComputesTidily` adapt Christian Reitwiessner's deterministic specifications
+in `Plumbing/TransformsTapes` and `Plumbing/Tidy` at crei:crei/tidy-universal @7f7c0696.
+That branch calls the per-run predicate `TransformsTapes` (here `TransformsInSpace`).
+The probabilistic oracle machines come from the cslib `crypto` branch at
+`5ff69ca93402e7c947208dc56396d6d86203ccd8`.
 -/
 
 @[expose] public section
@@ -260,11 +261,11 @@ theorem of_mapped_program (f : α → β) {ws₁' : β → Fin k → List Bool}
     machine.RunsWords x ws₀ out₀ time program (fun a => ws₁' (f a)) (fun a => emit' (f a)) :=
   (map_iff f ws₁' emit').mp h
 
-/-- Lift a deterministic `TransformsTapes` specification to `ofDeterministic`. -/
+/-- Lift a deterministic `TransformsInSpace` specification to `ofDeterministic`. -/
 theorem of_transformsTapes {tm : MultiTapeTM k Bool State}
     {P : List Bool → (Fin k → List Bool) → Prop}
     {Q : List Bool → (Fin k → List Bool) → (Fin k → List Bool) → List Bool → Prop}
-    {t s : ℕ} (htm : TransformsTapes tm P Q t s)
+    {t s : ℕ} (htm : TransformsInSpace tm P Q t s)
     (hP : P x ws₀) {ws' : Fin k → List Bool} {emitted : List Bool}
     (hQ : ∀ ws₁ em, Q x ws₀ ws₁ em → ws₁ = ws' ∧ em = emitted) :
     (ofDeterministic tm : MultiTapePTM k Bool State Operation).RunsWords
@@ -639,8 +640,8 @@ theorem of_deterministic {tm : MultiTapeTM k Bool State} {output : List Bool} {t
     (ofDeterministic tm : MultiTapePTM k Bool State Operation).ComputesTidily
       x t (pure output) := by
   intro out₀
-  have h := RunsWords.of_transformsTapes (Operation := Operation) (out₀ := out₀) htm
-    ⟨rfl, rfl⟩ (fun _ _ hQ => hQ)
+  have h := RunsWords.of_transformsTapes (Operation := Operation) (out₀ := out₀)
+    (computesTidily_iff_transformsInSpace.mp htm) ⟨rfl, rfl⟩ (fun _ _ hQ => hQ)
   simpa only [map_pure] using h.of_map (fun _ => output) (fun _ _ => []) id
 
 /-- Any supported output of a `ComputesTidily` machine has length at most `time`. -/

@@ -449,7 +449,7 @@ private theorem irreducible_X_pow_sub_C_of_prime {q : ℕ} (hq : q.Prime) {ζ : 
           (-1 : S) ^ m.card * (algebraMap K S ζ) ^ s * α ^ m.card := by
       intro m
       induction m using Multiset.induction_on with
-      | empty =>
+      | zero =>
         intro _
         exact ⟨0, by simp⟩
       | cons r m ih =>
@@ -861,7 +861,7 @@ private theorem irreducible_artinSchreierPoly_iff (a : K) :
         ∃ s : ℕ, m.sum = (m.card : S) * α + (s : S) := by
       intro m
       induction m using Multiset.induction_on with
-      | empty =>
+      | zero =>
         intro _
         exact ⟨0, by simp⟩
       | cons r m ih =>
@@ -917,7 +917,7 @@ private theorem isCyclicSplittingField_artinSchreierPoly {a : K}
       hprod_S] at hr
     obtain ⟨j, _, hj⟩ := exists_eq_of_eval_prod_X_sub_C_eq_zero hr
     rw [hj]
-    exact add_mem (Algebra.subset_adjoin (Set.mem_singleton α)) (natCast_mem _ j)
+    exact add_mem (Algebra.subset_adjoin (Set.mem_singleton_self α)) (natCast_mem _ j)
   have hfin : Module.finrank K S = p := by
     rw [finrank_eq_natDegree_minpoly_of_adjoin_top hadj, hmin, hdeg]
   -- Construct the translation isomorphism `ψ : Gal(S / K) ≃* Multiplicative (ZMod p)`.

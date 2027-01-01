@@ -18,7 +18,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetwee
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.TransformsTapes -- shake: keep
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import Cslib.Computability.Machines.Turing.MultiTape.Combinators.AlmostConstant
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ClearWork
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InputLength
 import CslibFrontier.Tactic.Space
@@ -484,19 +484,19 @@ private theorem CatSteps.toCatRuns {k : ℕ} {State : Type*} {tm : MultiTapeTM (
   run_eq := by rw [hstart, h.run_eq, hend]
   safe r hr := hstart ▸ h.safe r hr
 
-/-- Lift any clean `k`-tape `TransformsTapes` machine onto the `k` clean tapes `Fin.castSucc`
+/-- Lift any clean `k`-tape `TransformsInSpace` machine onto the `k` clean tapes `Fin.castSucc`
 of a `(k + 1)`-tape catalytic machine via `freezeInput` + `extendTapes Fin.castSuccEmb`,
 keeping `inputPos`, `catTape`, and `catPos` invariant at every step. -/
 noncomputable abbrev liftClean {k : ℕ} {State : Type*}
     (tm : MultiTapeTM k Bool State) : MultiTapeTM (k + 1) Bool State :=
   tm.freezeInput.extendTapes Fin.castSuccEmb
 
-/-- Lifting a clean `TransformsTapes` computation produces a safe `CatRuns` preserving the
+/-- Lifting a clean `TransformsInSpace` computation produces a safe `CatRuns` preserving the
 input head and catalytic tape. -/
 theorem CatRuns.of_clean {k : ℕ} {State : Type*} {tm : MultiTapeTM k Bool State}
     {P : List Bool → (Fin k → List Bool) → Prop}
     {Q : List Bool → (Fin k → List Bool) → (Fin k → List Bool) → List Bool → Prop}
-    {t sc s cb : ℕ} (h : TransformsTapes tm P Q t sc) (hsc : sc ≤ s)
+    {t sc s cb : ℕ} (h : TransformsInSpace tm P Q t sc) (hsc : sc ≤ s)
     {w : List Bool} {inPos : Fin (w.length + 2)} {ws : Fin k → List Bool} (hP : P [] ws)
     {catTape : ℤ → Option Bool} {catPos : ℤ} (hbin : IsBinaryCatalytic cb catTape catPos)
     {out : List Bool} :
@@ -578,7 +578,7 @@ private theorem CatRuns.whileLoop {k : ℕ} {State : Type*}
 /-- Write a constant Boolean word `w₀` onto blank clean tape `t : Fin K`. -/
 theorem exists_writeConstTape {K : ℕ} (w₀ : List Bool) (t : Fin K) :
     ∃ (S : Type) (_ : Finite S) (tm : MultiTapeTM K Bool S) (tW : ℕ),
-      TransformsTapes tm (fun inp ws => inp = [] ∧ ws t = [])
+      TransformsInSpace tm (fun inp ws => inp = [] ∧ ws t = [])
         (fun _ ws ws' e => ws' = Function.update ws t w₀ ∧ e = [])
         tW (2 * w₀.length + K + 4) := by
   obtain ⟨c, hconst⟩ :=
@@ -630,7 +630,7 @@ private noncomputable def drop6Slot4TM {K : ℕ} (inT outT scratchT : Fin K)
 
 private theorem transformsTapes_drop6Slot4 {K : ℕ} (inT outT scratchT : Fin K)
     (hio : inT ≠ outT) (his : inT ≠ scratchT) (hos : outT ≠ scratchT) (v : List Bool) :
-    TransformsTapes (drop6Slot4TM inT outT scratchT hio his hos)
+    TransformsInSpace (drop6Slot4TM inT outT scratchT hio his hos)
       (fun _ ws => ws outT = v ∧ ws inT = [] ∧ ws scratchT = [])
       (fun _ ws ws' em => ws' = Function.update ws inT (drop6Slot4T.run 0 v) ∧ em = [])
       (4 * v.length + 8 + (drop6Slot4T.run 0 v).length + 6)
@@ -1010,7 +1010,7 @@ theorem exists_onWords_of_computableInSpaceWithOutput {α β : Type}
       (tmW : MultiTapeTM (k1 + 1 + 2) Bool StateW) (inT outT : Fin (k1 + 1 + 2)),
       inT ≠ outT ∧
       (∀ x, (encB (f x)).length ≤ cN * ((encA x).length + 1)) ∧
-      (∀ x, TransformsTapes tmW
+      (∀ x, TransformsInSpace tmW
         (fun _ ws => ws = Function.update (fun _ => []) inT (encA x))
         (fun _ ws ws' em => ws' = Function.update ws outT (encB (f x)) ∧ em = [])
         (((encA x).length + 2) *
@@ -1110,11 +1110,11 @@ private theorem stepMachine_init_runs {σ : Type} {encS : σ ↪ List Bool}
     {K : ℕ} {Sw1 Sw2 : Type} {writeInitTM : MultiTapeTM K Bool Sw1}
     {writeFlagTM : MultiTapeTM K Bool Sw2} {tW1 tW2 s cb : ℕ}
     {inT' flagT : Fin K} (hif : inT' ≠ flagT) (initState : σ) (w τ : List Bool)
-    (hW1 : TransformsTapes writeInitTM (fun inp ws => inp = [] ∧ ws inT' = [])
+    (hW1 : TransformsInSpace writeInitTM (fun inp ws => inp = [] ∧ ws inT' = [])
       (fun _ ws ws' e => ws' = Function.update ws inT'
         ([false, false, false, false] ++ encS initState) ∧ e = [])
       tW1 (2 * ([false, false, false, false] ++ encS initState).length + K + 4))
-    (hW2 : TransformsTapes writeFlagTM (fun inp ws => inp = [] ∧ ws flagT = [])
+    (hW2 : TransformsInSpace writeFlagTM (fun inp ws => inp = [] ∧ ws flagT = [])
       (fun _ ws ws' e => ws' = Function.update ws flagT [true] ∧ e = [])
       tW2 (2 * ([true] : List Bool).length + K + 4))
     (hs1 : 2 * ([false, false, false, false] ++ encS initState).length + K + 4 ≤ s)
@@ -1148,7 +1148,7 @@ and clear `inT'`. -/
 theorem stepMachine_round_prefix {k1 : ℕ} {StateW : Type}
     {tmW : MultiTapeTM (k1 + 1 + 2) Bool StateW} {inT outT : Fin (k1 + 1 + 2)}
     (hne : inT ≠ outT) {inW actW : List Bool} {tStep sStep s cb : ℕ}
-    (htrW : TransformsTapes tmW
+    (htrW : TransformsInSpace tmW
       (fun _ ws => ws = Function.update (fun _ => []) inT inW)
       (fun _ ws ws' em => ws' = Function.update ws outT actW ∧ em = [])
       tStep sStep)
@@ -1187,7 +1187,7 @@ theorem stepMachine_round_prefix {k1 : ℕ} {StateW : Type}
     · exact (hws1_ext i hi).trans (Function.update_of_ne (fun h => hi ⟨outT, h.symm⟩) ..).symm
   rw [hws1_eq, List.append_nil] at hr1
   obtain ⟨_, _, ⟨rfl, rfl⟩, hr2⟩ := CatRuns.of_clean
-    (transformsTapes_clearWork_tapeEmb inT' inW) (s := s) (by omega)
+    (transformsInSpace_clearWork_tapeEmb inT' inW) (s := s) (by omega)
     (ws := ws1') (by simp [ws1', stepMachineMkWs, hio]) hbin (w := w) (inPos := inPos) (out := [])
   rw [List.append_nil, show Function.update ws1' inT' [] = ws2' from funext fun i => by
     by_cases h1 : i = inT' <;>
@@ -1222,7 +1222,7 @@ private theorem stepMachine_round_cleanup {K : ℕ} (inT' outT' flagT scratchT :
     ⟨by simp [wsStart], by simp [wsStart, hio, hif], by simp [wsStart, hos.symm, hfs.symm]⟩
     hbin (w := w) (inPos := inPos) (out := out)
   obtain ⟨_, _, ⟨rfl, rfl⟩, hr5⟩ := CatRuns.of_clean
-    (transformsTapes_clearWork_tapeEmb outT' actW) (s := s) (by omega)
+    (transformsInSpace_clearWork_tapeEmb outT' actW) (s := s) (by omega)
     (ws := Function.update wsStart inT' (drop6Slot4T.run 0 actW))
     (by simp [wsStart, hio.symm]) hbin (w := w) (inPos := inPos) (out := out)
   rw [List.append_nil] at hr4
@@ -1240,7 +1240,7 @@ private theorem stepMachine_single_round {σ : Type} {encS : σ ↪ List Bool}
     (tmW : MultiTapeTM (k1 + 1 + 2) Bool StateW) (inT outT : Fin (k1 + 1 + 2))
     (hne : inT ≠ outT)
     (hlen0 : ∀ x, (encStepAction encS (stepFn x)).length ≤ cN * ((encStepInput encS x).length + 1))
-    (htrW : ∀ x, TransformsTapes tmW
+    (htrW : ∀ x, TransformsInSpace tmW
       (fun _ ws => ws = Function.update (fun _ => []) inT (encStepInput encS x))
       (fun _ ws ws' em => ws' = Function.update ws outT (encStepAction encS (stepFn x)) ∧ em = [])
       (((encStepInput encS x).length + 2) *
@@ -1332,7 +1332,7 @@ private theorem alignOnWords {α β : Type} {encA : α ↪ List Bool} {encB : β
     {f : α → β} {k0 k1 kMax cN : ℕ} {State0 StateW : Type} [Fintype State0]
     (hk : k1 ≤ kMax) (tmW : MultiTapeTM (k1 + 1 + 2) Bool StateW)
     (inT outT : Fin (k1 + 1 + 2)) (hne : inT ≠ outT)
-    (htrW : ∀ x, TransformsTapes tmW
+    (htrW : ∀ x, TransformsInSpace tmW
       (fun _ ws => ws = Function.update (fun _ => []) inT (encA x))
       (fun _ ws ws' em => ws' = Function.update ws outT (encB (f x)) ∧ em = [])
       (((encA x).length + 2) *
@@ -1340,7 +1340,7 @@ private theorem alignOnWords {α β : Type} {encA : α ↪ List Bool} {encB : β
       (cN * ((encA x).length + 1) + 2 * (encA x).length + 2 * (encB (f x)).length +
         3 * k1 + 18)) :
     ∃ (tmW' : MultiTapeTM (kMax + 1 + 2) Bool StateW),
-      ∀ x, TransformsTapes tmW'
+      ∀ x, TransformsInSpace tmW'
         (fun _ ws => ws = Function.update (fun _ => []) ⟨0, by omega⟩ (encA x))
         (fun _ ws ws' em => ws' = Function.update ws ⟨1, by omega⟩ (encB (f x)) ∧ em = [])
         (((encA x).length + 2) *

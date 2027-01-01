@@ -131,7 +131,7 @@ theorem generatedWeightScan_eq {w n : ℕ} (seed : Fin (codeLength w n) → Bool
   · dsimp only [coefficient, scaleAccumulatedWeight]
     simpa only [indexedCodewordMod_eq, MinIsolation.BaseSix.levelWeight,
       MinIsolation.BaseSix.levelBitCoeff] using
-      six_pow_mul_accumulateWeightDigits_eq_levelWeight (padicValNat 2 z.1.val)
+      six_pow_mul_accumulateWeightDigits_eq_levelWeight (trailingZeros z.1.val)
         (indexedCodeword z.2) seed
 
 namespace SeedDigits

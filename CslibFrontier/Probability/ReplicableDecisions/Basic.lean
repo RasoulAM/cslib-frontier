@@ -127,7 +127,7 @@ variable (P : Problem V)
     rw [Set.disjoint_left]
     intro v hv0 hv1
     have heq : ({false} : Set Bool) = {true} := hv0.symm.trans hv1
-    have hmem : false ∈ ({true} : Set Bool) := heq ▸ Set.mem_singleton false
+    have hmem : false ∈ ({true} : Set Bool) := heq ▸ Set.mem_singleton_self false
     simp only [Set.mem_singleton_iff, Bool.false_eq_true] at hmem
 
 /-- The paper's nonempty acceptable set, represented as a predicate on binary outputs. -/

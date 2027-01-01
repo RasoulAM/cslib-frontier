@@ -620,7 +620,7 @@ private theorem integral_le_exp_mul_add_of_measureReal_le {P Q : Measure Ω}
         (Set.disjoint_left.mpr fun _ (ht1 : _ ∈ Ioc (0 : ℝ) 1) (ht2 : _ ∈ Ioi (1 : ℝ)) =>
           not_lt_of_ge ht1.2 ht2)]
     have hzero : ∫⁻ t in Ioi (1 : ℝ), μ {ω | t ≤ φ ω} = 0 :=
-      setLIntegral_eq_zero measurableSet_Ioi fun t ht => by
+      setLIntegral_eq_zero fun ⦃t⦄ ht => by
         have hemp : {ω | t ≤ φ ω} = ∅ := eq_empty_of_forall_notMem fun ω h =>
           not_le_of_gt ((hφ1 ω).trans_lt ht) h
         simp [hemp]

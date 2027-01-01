@@ -134,9 +134,9 @@ private theorem mul_div_gcd_deriv {p : ℝ[X]} (hp : p ≠ 0) :
       IsCoprime (p / g) (derivative p / g) := by
   classical
   have hg0 := gcd_deriv_ne_zero hp
-  have hp_eq := EuclideanDomain.mul_div_cancel' hg0 (EuclideanDomain.gcd_dvd_left p (derivative p))
+  have hp_eq := EuclideanDomain.mul_div_cancel (EuclideanDomain.gcd_dvd_left p (derivative p))
   have hdp_eq :=
-    EuclideanDomain.mul_div_cancel' hg0 (EuclideanDomain.gcd_dvd_right p (derivative p))
+    EuclideanDomain.mul_div_cancel (EuclideanDomain.gcd_dvd_right p (derivative p))
   exact ⟨hp_eq, hdp_eq, EuclideanDomain.gcdA p (derivative p),
     EuclideanDomain.gcdB p (derivative p), mul_left_cancel₀ hg0 <| by
       linear_combination -EuclideanDomain.gcd_eq_gcd_ab p (derivative p) +

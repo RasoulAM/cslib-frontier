@@ -638,7 +638,7 @@ private theorem treeMemRep_of_sentCount_write {h : ValidRegime U V n R p_min q_m
     coreModifies_of_stream_bits (fr := fr) (base := 0) (tot := layoutTotalBits h) h G hmod hfr
       fun _ _ hout => by
         have hd := hout .hdr (a := 0) (b := sentCountBitsOf (canonicalSchedule h)) le_rfl
-          (Nat.le_succ _) (fun _ _ _ => Set.mem_ofPred_eq.mpr (Set.mem_singleton _))
+          (Nat.le_succ _) (fun _ _ _ => Set.mem_ofPred_eq.mpr (Set.mem_singleton_self _))
         exact readBitsAt_writeBitsAt_of_disjoint hw_pos (by omega) ms.mem sc'
   have hnot {rg : CoreRegion} (hne : rg ≠ .hdr) (i : ℕ) : i ∉ G.bits rg :=
     fun hm => hne (Set.mem_singleton_iff.mp (Set.mem_ofPred_eq.mp hm))

@@ -443,10 +443,12 @@ private theorem synthesis_affine {P : MvPolynomial σ K} (hP : IsAffine P) (y₀
       (Synthesis.arith_const (R := MvPolynomial σ K) (constant := C) a)
       (Synthesis.of_mem (I := arithInterpretationWith K C)
         (Set.mem_range_self i : (fun z => z i) ∈ inputs n))
-      (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ (Set.mem_singleton _)))
+      (Synthesis.arith_mul (Set.mem_insert_self _ _)
+        (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)))
     have hadd := Synthesis.combine (result := fun z => C a * z i + C b) hmul
       (Synthesis.arith_const (R := MvPolynomial σ K) (constant := C) b)
-      (Synthesis.arith_add (Set.mem_insert _ _) (Set.mem_insert_of_mem _ (Set.mem_singleton _)))
+      (Synthesis.arith_add (Set.mem_insert_self _ _)
+        (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)))
     exact ⟨j, _, hadd, fun z hz => by simp only [hz]⟩
 
 /-- **Affine projections cost at most a factor five.** Each input of a circuit for `Q` is replaced

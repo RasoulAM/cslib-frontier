@@ -199,7 +199,7 @@ theorem consumerNodes_nonempty (w : Signal c) : (consumerNodes c w).Nonempty := 
 
 /-- Every reachable inner gate belongs to its own support. -/
 theorem gate_mem_support (g : InnerGate c) : Node.gate g ∈ support c (.gate g) :=
-  mem_insert _ _
+  mem_insert_self _ _
 
 /-- Every active signal has nonempty support. -/
 theorem support_nonempty (w : ActiveSignal c) : (support c w).Nonempty := by
@@ -224,7 +224,7 @@ theorem two_le_ncard_support_gate (g : InnerGate c) :
   have hne : (Node.gate g : Node c) ≠ ownerNode t :=
     fun h => (rank_gate_lt_ownerNode ht).ne (congrArg Node.rank h)
   exact (ncard_pair hne).symm.trans_le <|
-    ncard_le_ncard (pair_subset_iff.mpr ⟨mem_insert _ _, mem_insert_of_mem _ ⟨t, ht, rfl⟩⟩)
+    ncard_le_ncard (pair_subset_iff.mpr ⟨mem_insert_self _ _, mem_insert_of_mem _ ⟨t, ht, rfl⟩⟩)
       (toFinite _)
 
 /-- A signal has at most `fanout c w` consumer nodes. -/
@@ -303,7 +303,7 @@ theorem ncard_gate_mem_support_ne_le {r : ℕ} (hfan : c.FanInAtMost r) (u : Nod
     exact hg.1
   | gate h =>
     have hmem : ActiveSignal.gate h ∈ {w : ActiveSignal c | Node.gate h ∈ support c w} :=
-      mem_insert _ _
+      mem_insert_self _ _
     have hdiff := ncard_sdiff_singleton_of_mem hmem
     have htot := ncard_activeSignal_mem_support_gate_le hfan h
     have hle : (ActiveSignal.gate '' {g : InnerGate c |
@@ -594,7 +594,7 @@ theorem exists_support_eq_pair_of_isUnitGateSignal {g : InnerGate c}
   have hne : (Node.gate g : Node c) ≠ ownerNode t := fun h => lt_irrefl _ (h ▸ hlt)
   refine ⟨ownerNode t, hlt, ?_⟩
   have hsub : ({Node.gate g, ownerNode t} : Set (Node c)) ⊆ support c (.gate g) :=
-    pair_subset_iff.mpr ⟨mem_insert _ _, mem_insert_of_mem _ ⟨t, ht, rfl⟩⟩
+    pair_subset_iff.mpr ⟨mem_insert_self _ _, mem_insert_of_mem _ ⟨t, ht, rfl⟩⟩
   exact (eq_of_subset_of_ncard_le hsub
     ((ncard_support_gate_eq_two hg).trans_le (ncard_pair hne).symm.le) (toFinite _)).symm
 
@@ -706,7 +706,7 @@ private theorem trace_consumer_splice_signalFrontier {U : Type*} (I : Interpreta
     by_cases ha0 : σ.Arity (c.program.lines g).op = 0
     · exact ⟨fun _ => hgate fun a => absurd a.isLt (by omega),
         fun _ => hgate fun a => absurd a.isLt (by omega)⟩
-    · exact trace_splice_of_mem_support (w := .gate ⟨g, hg, ha0⟩) hcut (mem_insert _ _)
+    · exact trace_splice_of_mem_support (w := .gate ⟨g, hg, ha0⟩) hcut (mem_insert_self _ _)
         (mem_insert_of_mem _ ⟨t, ht, rfl⟩)
         ⟨fun hin => hgate fun a => (ih a (.arg a hg) (.inl ⟨⟨g, a⟩, hg⟩) rfl).1 hin,
          fun hout => hgate fun a => (ih a (.arg a hg) (.inl ⟨⟨g, a⟩, hg⟩) rfl).2 hout⟩
@@ -736,7 +736,7 @@ theorem trace_gate_splice_signalFrontier {U : Type*} (I : Interpretation σ U) {
       c.program.trace I y (ActiveSignal.gate g).wire) := by
   obtain ⟨_, t, ht, rfl⟩ := consumerNodes_nonempty ((.gate g : ActiveSignal c).toSignal)
   exact trace_splice_of_mem_support (w := .gate g) hcut (mem_insert_of_mem _ ⟨t, ht, rfl⟩)
-    (mem_insert _ _)
+    (mem_insert_self _ _)
     (trace_consumer_splice_signalFrontier I hcut hzx hzy _ (ActiveSignal.gate g).reach t ht)
 
 end Supports

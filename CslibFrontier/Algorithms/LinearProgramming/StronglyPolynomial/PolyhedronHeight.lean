@@ -697,7 +697,7 @@ theorem exists_feasible_tight_submatrix {κ : Type*} [Fintype κ] [DecidableEq �
     IsUnit.ne_zero <| (A.submatrix sel id).isUnit_iff_isUnit_det.mp <|
       Matrix.mulVec_injective_iff_isUnit.mp fun u v huv => sub_eq_zero.mp <| hrow _ fun i => ?_,
     fun j => (pick (e j)).property⟩
-  refine Submodule.span_induction (p := fun f _ => f (u - v) = 0)
+  refine Submodule.span_induction (motive := fun f _ => f (u - v) = 0)
     (by
       rintro _ ⟨j, rfl⟩
       rw [map_sub, sub_eq_zero]

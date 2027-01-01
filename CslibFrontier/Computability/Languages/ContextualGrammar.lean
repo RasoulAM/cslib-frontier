@@ -416,7 +416,7 @@ theorem isContextFree_of_external_unrestricted {L : Language T}
           List.prod_nil, mul_one, evalSym]
         exact Set.image2_subset (Set.image2_subset le_rfl hrule) le_rfl
     have hmem : w ∈ eval [Symbol.nonterminal ()] :=
-      hsound hder (heval_term w ▸ Set.mem_singleton w)
+      hsound hder (heval_term w ▸ Set.mem_singleton_self w)
     simpa [eval, evalSym] using hmem
   · intro hw
     refine G.language_ind (m := .external)

@@ -1087,10 +1087,10 @@ private theorem pid_bezout_pair {a b : R} (ha : a ≠ 0) :
   have hI : I = Ideal.span {g} := (Submodule.IsPrincipal.span_singleton_generator I).symm
   have haI : a ∈ Ideal.span {g} := by
     rw [← hI]
-    exact Ideal.subset_span (Set.mem_insert a _)
+    exact Ideal.subset_span (Set.mem_insert_self a _)
   have hbI : b ∈ Ideal.span {g} := by
     rw [← hI]
-    exact Ideal.subset_span (Set.mem_insert_of_mem a (Set.mem_singleton b))
+    exact Ideal.subset_span (Set.mem_insert_of_mem a (Set.mem_singleton_self b))
   have hg_dvd_a : g ∣ a := Ideal.mem_span_singleton.mp haI
   have hg_dvd_b : g ∣ b := Ideal.mem_span_singleton.mp hbI
   have hg_ne : g ≠ 0 := by
@@ -1102,7 +1102,7 @@ private theorem pid_bezout_pair {a b : R} (ha : a ≠ 0) :
   have hgI : g ∈ Ideal.span ({a, b} : Set R) := by
     change g ∈ I
     rw [hI]
-    exact Ideal.subset_span (Set.mem_singleton g)
+    exact Ideal.subset_span (Set.mem_singleton_self g)
   rw [Ideal.mem_span_pair] at hgI
   rcases hgI with ⟨u, v, huv⟩
   have hdet : u * a' + v * b' = 1 := by

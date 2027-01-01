@@ -101,7 +101,7 @@ theorem witness_threshold_3_1_zmod7 :
   · rw [replicatedReconstruct_ofAdditive witness31Access x (by decide), hsumx]
   · rw [rss_local_mul_of_two_mul_lt (n := 3) (t := 1) (by decide) x y, hsumx, hsumy]
     decide
-  · exact S.viewDist_eq_of_not_authorized (Set.mem_singleton _)
+  · exact S.viewDist_eq_of_not_authorized (Set.mem_singleton_self _)
       (show ¬ witness31Access.authorized {0} by decide) s₀ s₁
 
 /-- Non-vacuity witness for ideal PRZS uniformity over `ZMod 7` with `(n = 3, t = 1)` and `B = {0}`:
@@ -177,9 +177,9 @@ theorem witness_nonThreshold_4party_zmod7 :
         (show witnessNonThreshAccess.authorized {0, 1} by decide),
       S.reconstruct_view_eq_secret r s
         (show witnessNonThreshAccess.authorized {1, 2, 3} by decide)⟩
-  · exact ⟨S.viewDist_eq_of_not_authorized (Set.mem_singleton _)
+  · exact ⟨S.viewDist_eq_of_not_authorized (Set.mem_singleton_self _)
         (show ¬ witnessNonThreshAccess.authorized {0, 3} by decide) s₀ s₁,
-      S.viewDist_eq_of_not_authorized (Set.mem_singleton _)
+      S.viewDist_eq_of_not_authorized (Set.mem_singleton_self _)
         (show ¬ witnessNonThreshAccess.authorized {1, 2} by decide) s₀ s₁⟩
 
 /-- Concrete boundary witness for word-level PRSS/PRZS on `(n = 3, t = 1)` threshold sharing with

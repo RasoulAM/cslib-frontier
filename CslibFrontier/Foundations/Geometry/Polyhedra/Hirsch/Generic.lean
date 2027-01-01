@@ -94,7 +94,7 @@ private theorem generic_affine (lin : Param →ₗ[ℝ] Space) (base : Space) (s
     ⟨0, mem_interior_iff_mem_nhds.mpr <|
       (ht.eventually (mem_interior_iff_mem_nhds.mp hp)).mono fun dir hd => by
         simpa [map_add, ← add_assoc] using sub.sub_mem hd hm⟩
-  exact hh (Submodule.eq_top_iff'.mp ((sub.comap lin).eq_top_of_nonempty_interior' hint))
+  exact hh (Submodule.eq_top_iff'.mp ((sub.comap lin).eq_top_of_nonempty_interior hint))
 
 namespace InequalitySystem
 

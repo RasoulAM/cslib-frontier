@@ -63,7 +63,7 @@ theorem union_bound [Finite I] (s : Set I) (f : I → Set J) (k : ℕ)
   | empty => simp
   | @insert i s hi _ ih =>
     rw [biUnion_insert, ncard_insert_of_notMem hi, mul_add_one, add_comm]
-    exact (ncard_union_le ..).trans (Nat.add_le_add (hh i (mem_insert ..))
+    exact (ncard_union_le ..).trans (Nat.add_le_add (hh i (mem_insert_self ..))
       (ih fun _ hj => hh _ (mem_insert_of_mem _ hj)))
 
 /-- The two common-role ports (`false` and `true` signs) at `(entry.1, entry.2)`. -/
@@ -111,7 +111,8 @@ private theorem fee_subset (b d : Fin B) : ∀ i e, e ∈ tree.path i → fee b 
   tree.induction_path _ (fun _ he _ hm => by simp [he] at hm) fun i _ _ he ih _ hm => by
     rcases List.mem_cons.mp (he ▸ hm) with rfl | hm
     · simpa [charge, he, tolls] using
-        subset_biUnion_of_mem (u := tree.charge b d) (show i ∈ tree.ancestors i from mem_insert ..)
+        subset_biUnion_of_mem (u := tree.charge b d)
+          (show i ∈ tree.ancestors i from mem_insert_self ..)
     · exact (ih _ hm).trans
         (biUnion_subset_biUnion_left (by simp [ancestors, he, past_cons, subset_insert]))
 
@@ -129,13 +130,13 @@ private theorem compile_support (b d : Fin B) (i : I) {s : Set (Port I B V)} {k 
   hf.imp fun direct ⟨hk, hr, hs⟩ => ⟨hk, fun ⟨p, role, pos⟩ hy => by
     obtain ⟨x, hx, hy⟩ := mem_iUnion₂.mp hy
     have he : x ∈ direct ∪ tree.tolls b d i ∧ x.1 ∈ tree.ancestors i ∧ x.2.1 ∈ roles b d :=
-      (hs hx).elim (fun hm => ⟨.inl hm, (hr x hm).1.symm ▸ mem_insert i _, (hr x hm).2⟩)
+      (hs hx).elim (fun hm => ⟨.inl hm, (hr x hm).1.symm ▸ mem_insert_self i _, (hr x hm).2⟩)
         fun hm => by
           obtain ⟨_, he, hx⟩ := mem_iUnion₂.mp hm
           obtain ⟨⟨j, label | _⟩, hm', hh⟩ := trace_mem he
           · obtain rfl := Option.some.inj hh
             exact ⟨.inr (tree.fee_subset b d i _ hm' hx),
-              by rcases hx with rfl | rfl <;> exact ⟨.inr ⟨.inl label, hm'⟩, mem_insert ..⟩⟩
+              by rcases hx with rfl | rfl <;> exact ⟨.inr ⟨.inl label, hm'⟩, mem_insert_self ..⟩⟩
           · cases hh
     rcases hy with rfl | ⟨a, ha⟩
     · exact he.1

@@ -1349,7 +1349,7 @@ private theorem agStashAdv_not_steady (n : ℕ) [NeZero n] :
           (WordInterface.net net).mem_support_lowerWith_query (agPollSlot1 n) (r k) _ le_rfl,
           ?_⟩, rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve _ req s₀ _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ _ []) _)
   refine Set.infinite_range_of_injective (f := st) (fun a b h => ?_)

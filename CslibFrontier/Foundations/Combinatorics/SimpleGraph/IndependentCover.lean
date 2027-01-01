@@ -43,7 +43,7 @@ theorem card_le_sum_degree_add_one {V : Type*} [Fintype V] {G : SimpleGraph V}
       · exact fun he => (hy z hz).2 he.symm
       · exact (hy x hx).2
       · exact G.isIndepSet_iff.mp hs.1 hx hz hne
-    have hys := hs.2 hind (Set.subset_insert y _) (Set.mem_insert y _)
+    have hys := hs.2 hind (Set.subset_insert y _) (Set.mem_insert_self y _)
     exact (hy y hys).1 rfl
   rw [← card_univ]
   refine (card_le_card hcover).trans ((card_biUnion_le).trans ?_)

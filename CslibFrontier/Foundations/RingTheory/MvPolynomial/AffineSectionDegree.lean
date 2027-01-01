@@ -204,7 +204,7 @@ private theorem section_growth (ls : List (MvPolynomial I k)) (hls : ∀ L ∈ l
     have hcut (N : ℕ) : G (N + 1) + F N ≤ F (N + 1) :=
       finrank_section_add_le (Ideal.Quotient.mkₐ k J) x L (hls L List.mem_cons_self) N
         (fun _ _ _ _ h => mul_left_cancel₀ hz h)
-        (Ideal.Quotient.eq_zero_iff_mem.mpr (Ideal.subset_span (Set.mem_singleton _)))
+        (Ideal.Quotient.eq_zero_iff_mem.mpr (Ideal.subset_span (Set.mem_singleton_self _)))
     exact recover_growth F G hcut hG
 
 private theorem component_weight_growth {B : Type*} [CommRing B] [Algebra k B]
@@ -257,7 +257,7 @@ private theorem component_weight_growth {B : Type*} [CommRing B] [Algebra k B]
     intro N
     exact finrank_section_add_le π x L (hls L List.mem_cons_self) N
       (fun _ _ _ _ h => mul_left_cancel₀ hz h)
-      (Ideal.Quotient.eq_zero_iff_mem.mpr (hq.le (Ideal.subset_span (Set.mem_singleton _))))
+      (Ideal.Quotient.eq_zero_iff_mem.mpr (hq.le (Ideal.subset_span (Set.mem_singleton_self _))))
 
 omit [Finite I] in
 /-- Noetherianity reduces an arbitrary family of cuts to a finite list of the same forms. -/

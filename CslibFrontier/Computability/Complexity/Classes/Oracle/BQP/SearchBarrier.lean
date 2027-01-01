@@ -284,7 +284,7 @@ private theorem exists_stage_defeat_bqp (F : UniformOracleCircuitFamily)
       refine ⟨{List.ofFn y}, by simp, fun ⟨hyes, _⟩ => ?_⟩
       rw [Set.union_singleton] at hyes
       linarith [hyes (replicate_mem_unaryLengthLanguage.mpr
-        ⟨List.ofFn y, Set.mem_insert _ _, List.length_ofFn⟩)]
+        ⟨List.ofFn y, Set.mem_insert_self _ _, List.length_ofFn⟩)]
     by_contra! hall
     have hsum := sum_sq_languageAcceptProb_plant_sub_le F A₀ n u
     rw [List.length_replicate] at hsum

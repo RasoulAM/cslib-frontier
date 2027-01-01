@@ -1188,7 +1188,7 @@ theorem not_isReplyBounded_dsWordSim (n : ℕ) [NeZero n] (sender : Fin n) (t : 
   let y : DSRealR n × DSWordSimState n := (.inr (.inr res.1), { st with syncSig := res.2 })
   have hmem : y ∈ OracleComp.support (ProbOracleComp.lowerWith (idealIface n) 0 (pure y)) := by
     rw [ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton y
+    exact Set.mem_singleton_self y
   exact Nat.not_lt_of_ge (hle p q st y hmem)
     (dsWordSim_reachable_reply_gt n sender t (bound p))
 
@@ -1223,7 +1223,7 @@ theorem not_stepPolyBounded_dsWordSim (n : ℕ) [NeZero n] (sender : Fin n) (t c
       refine WordInterface.mem_lowerWith_bind_iff.mpr ⟨rFin,
         (idealIface n).mem_support_lowerWith_query (.inr .finalize) rFin b (le_max_right _ _), ?_⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (hspb ⟨0, b, ∅⟩ q s₀ _ hmem).2
   let f : ℕ → Fin (B + 1) → Option Bool := fun k i => ((cert.codec 0 ∅).enc (nextSt k))[i.val]?
   have hinj : Function.Injective f := by

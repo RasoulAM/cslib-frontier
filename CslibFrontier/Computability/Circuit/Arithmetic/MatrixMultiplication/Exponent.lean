@@ -289,7 +289,7 @@ private theorem synthesis_const_mul {s : Set ((Fin n → R) → R)} (a : K)
     {f : (Fin n → R) → R} (hf : f ∈ s) :
     Synthesis (arithIn K R) s {fun x => algebraMap K R a * f x} 2 :=
   Synthesis.combine (Synthesis.arith_const (constant := algebraMap K R) a) (Synthesis.of_mem hf)
-    (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))
+    (Synthesis.arith_mul (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))
 
 /-- The trivial algorithm: `n × n` matrix multiplication with `2 n ^ 3 + 1` gates. -/
 private theorem exists_circuit_trivial (n : ℕ) :

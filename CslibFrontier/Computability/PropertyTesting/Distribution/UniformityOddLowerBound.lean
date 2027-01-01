@@ -174,10 +174,10 @@ private theorem two_mul_add_one_le_of_isTester_uniform_option_le_third {m : ℕ}
     refine hT.bind_pi (padOptionKernel m) ?_ ?_
     · intro q hq
       rw [Set.mem_singleton_iff.mp hq, uniformOfFintype_bind_padOptionKernel]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     · intro p hp q' hq'
       rw [Set.mem_singleton_iff.mp hq', dist_bind_padOptionKernel_uniform]
-      have hp' := hp _ (Set.mem_singleton _)
+      have hp' := hp _ (Set.mem_singleton_self _)
       have hmul : (2 * m : ℝ) / (2 * m + 1 : ℝ) * δ' = δ := by
         dsimp only [δ']
         field_simp [hden_pos.ne']
@@ -356,7 +356,8 @@ private theorem two_mul_add_one_le_of_isTester_uniform_option_gt_third {m : ℕ}
     linarith [dist_paninski_le_dist_map_some (h1 := h1) σ]
   have h3 : 1 / 3 ≤ dist (iid (uniformOfFintype (Option (Fin m × Bool))) k)
       ((uniformOfFintype (Fin m → Bool)).bind fun σ => iid ((paninski h1 σ).map Option.some) k) :=
-    one_third_le_dist_iid_bind hT (Set.mem_singleton _) (uniformOfFintype (Fin m → Bool)) _ hfar
+    one_third_le_dist_iid_bind hT (Set.mem_singleton_self _)
+      (uniformOfFintype (Fin m → Bool)) _ hfar
   rw [bind_iid_paninski_map_some_eq, iid_uniformOfFintype, dist_comm] at h3
   have hinj : Function.Injective (fun x : Fin k → Fin m × Bool => fun i => some (x i)) := by
     intro x₁ x₂ hx
@@ -393,7 +394,7 @@ private theorem two_mul_add_one_le_of_isTester_uniform_option {m : ℕ} [NeZero 
     (hT : IsTester T {uniformOfFintype (Option (Fin m × Bool))} δ) (hδ : δ ≤ 1 / 2) :
     (2 * m + 1 : ℝ) ≤ 810 * k ^ 2 * δ ^ 4 := by
   rcases le_or_gt δ 0 with hδ0 | hδ0
-  · linarith [hT.accept _ (Set.mem_singleton _),
+  · linarith [hT.accept _ (Set.mem_singleton_self _),
       hT.reject (uniformOfFintype (Option (Fin m × Bool))) fun q hq => by
         simpa [Set.mem_singleton_iff.mp hq] using hδ0]
   by_cases hδ3 : δ ≤ 1 / 3
@@ -459,7 +460,7 @@ theorem isTester_closenessToUniformTester {α : Type*} [Fintype α] [Nonempty α
     exact hT.accept _
   reject p hp := by
     rw [acceptProb_closenessToUniformTester]
-    exact hT.reject p _ (hp _ (Set.mem_singleton _))
+    exact hT.reject p _ (hp _ (Set.mem_singleton_self _))
 
 /-- **`Ω(√n / δ²)` closeness-testing lower bound** [Paninski2008, Canonne2020]: on any finite
 domain `α` of size `n ≥ 2`, every `k`-sample closeness tester with proximity `δ ≤ 1 / 2` satisfies

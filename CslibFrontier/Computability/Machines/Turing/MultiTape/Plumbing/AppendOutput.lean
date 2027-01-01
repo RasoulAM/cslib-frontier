@@ -17,6 +17,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.WordMachines
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
 import Mathlib.Tactic.FinCases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # Capturing an input-cursor computation's output on a work word

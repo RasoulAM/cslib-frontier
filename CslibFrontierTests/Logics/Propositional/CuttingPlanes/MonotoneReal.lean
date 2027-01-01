@@ -580,7 +580,7 @@ theorem test_cp2_unit_refutation :
     · simp [I₁, I₂]
     · simp [I₁, I₂]
   have hp1 : CuttingPlanesDiv2.IsProof {I₁, I₂} [I₁] :=
-    LineProof.nil.hyp (Set.mem_insert _ _)
+    LineProof.nil.hyp (Set.mem_insert_self _ _)
   have hp2 : CuttingPlanesDiv2.IsProof {I₁, I₂} [I₂, I₁] :=
     hp1.hyp (Set.mem_insert_of_mem _ rfl)
   have hp3 : CuttingPlanesDiv2.IsProof {I₁, I₂} ls := by

@@ -430,7 +430,7 @@ private theorem exists_vdmInputs {F : Type*} [Field F] [Algebra F K] {W : Type*}
       (MvPolynomial.comp_aeval (f := vdmPoint (MvPolynomial (Fin d) K) v γ ρ X)
         ((aeval (BitString.bitPoint x : Fin d → K)).restrictScalars F))
     simp only [AlgHom.comp_apply, AlgHom.restrictScalars_apply] at hcomp
-    rw [← coe_aeval_eq_eval]
+    rw [← MvPolynomial.toRingHom_aeval_eq_eval]
     refine hcomp.trans ?_
     congr 2
     funext y'

@@ -150,7 +150,7 @@ private theorem quadAlg_frob_sum {q d : ℕ} (hq : q.Prime) (ζ : QuadZMod q) (x
   have : CharP (QuadZMod q) q := quadAlg_charP q
   calc
     ζ ^ q + ζ ^ (d * q) = ζ ^ q + (ζ ^ d) ^ q := by rw [pow_mul]
-    _ = (ζ + ζ ^ d) ^ q := (add_pow_char ζ (ζ ^ d) q).symm
+    _ = (ζ + ζ ^ d) ^ q := (add_pow_char q ζ (ζ ^ d)).symm
     _ = (⟨x, 0⟩ : QuadZMod q) ^ q := by rw [hsum]
     _ = ⟨x, 0⟩ := quadAlg_pow_re hq x
 

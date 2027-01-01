@@ -39,7 +39,7 @@ private theorem initialStage [Finite A] (h : M.PowerRealizable d) :
     Nonempty (Stage M d) := by
   classical
   let := Fintype.ofFinite A
-  obtain ⟨t, ht, hleaf⟩ := (h.allowed).exists_midpointTermTable (Set.mem_singleton d)
+  obtain ⟨t, ht, hleaf⟩ := (h.allowed).exists_midpointTermTable (Set.mem_singleton_self d)
   let S := Finset.univ.image (FreeMagma.of : A → FreeMagma A)
   have leaf (z : S) : ∃ a : A, FreeMagma.of a = z.val := by
     obtain ⟨a, _, ha⟩ := Finset.mem_image.mp z.property

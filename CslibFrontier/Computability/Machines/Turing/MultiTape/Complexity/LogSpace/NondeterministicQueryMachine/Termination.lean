@@ -41,7 +41,7 @@ def HaltsFrom {input : List Bool} (c : Cfg k Bool (State SI SP SF) input) (t : �
 
 /-- A tidy deterministic finalizer gives a common native halting bound from its start. -/
 theorem finish_haltsFrom {input : List Bool} {ws : Fin k → List Bool} (out : List Bool)
-    {t s : ℕ} (hF : MultiTapeTM.TransformsTapes F
+    {t s : ℕ} (hF : MultiTapeTM.TransformsInSpace F
       (fun inp w => inp = input ∧ w = ws) (fun _ _ _ _ => True) t s) :
     HaltsFrom I P F C (wordsCfg input (some (.finish F.q₀)) ws out) t := by
   obtain ⟨ws', e, _, q₀, hqhead, hqlast, htime, _⟩ := hF input ws out ⟨rfl, rfl⟩
@@ -85,10 +85,10 @@ private theorem haltsFrom_check_dispatch {input : List Bool} {ws : Fin k → Lis
 rank. The proof takes maxima of two branch bounds; the machine stores neither rank nor clock. -/
 theorem choose_haltsFrom {input : List Bool} (Inv : (Fin k → List Bool) → Prop)
     (rank : (Fin k → List Bool) → ℕ)
-    (hP : ∀ b ws, Inv ws → ∃ t s, MultiTapeTM.TransformsTapes (P b)
+    (hP : ∀ b ws, Inv ws → ∃ t s, MultiTapeTM.TransformsInSpace (P b)
       (fun inp w => inp = input ∧ w = ws)
       (fun _ _ w' _ => Inv w' ∧ (w' C ≠ [] → rank w' < rank ws)) t s)
-    (hF : ∀ ws, Inv ws → ∃ t s, MultiTapeTM.TransformsTapes F
+    (hF : ∀ ws, Inv ws → ∃ t s, MultiTapeTM.TransformsInSpace F
       (fun inp w => inp = input ∧ w = ws) (fun _ _ _ _ => True) t s)
     {ws : Fin k → List Bool} (hInv : Inv ws) (out : List Bool) :
     ∃ t, HaltsFrom I P F C (wordsCfg input (some .choose) ws out) t := by
@@ -123,12 +123,12 @@ theorem choose_haltsFrom {input : List Bool} (Inv : (Fin k → List Bool) → Pr
 /-- A tidy initializer followed by the ranked native loop has a per-input all-branches clock. -/
 theorem exists_runsInTime_of_transforms {input : List Bool}
     (Inv : (Fin k → List Bool) → Prop) (rank : (Fin k → List Bool) → ℕ) {tI sI : ℕ}
-    (hI : MultiTapeTM.TransformsTapes I
+    (hI : MultiTapeTM.TransformsInSpace I
       (fun inp ws => inp = input ∧ ws = fun _ => []) (fun _ _ ws' _ => Inv ws') tI sI)
-    (hP : ∀ b ws, Inv ws → ∃ t s, MultiTapeTM.TransformsTapes (P b)
+    (hP : ∀ b ws, Inv ws → ∃ t s, MultiTapeTM.TransformsInSpace (P b)
       (fun inp w => inp = input ∧ w = ws)
       (fun _ _ w' _ => Inv w' ∧ (w' C ≠ [] → rank w' < rank ws)) t s)
-    (hF : ∀ ws, Inv ws → ∃ t s, MultiTapeTM.TransformsTapes F
+    (hF : ∀ ws, Inv ws → ∃ t s, MultiTapeTM.TransformsInSpace F
       (fun inp w => inp = input ∧ w = ws) (fun _ _ _ _ => True) t s) :
     ∃ t, (machine I P F C).RunsInTime input t := by
   obtain ⟨ws, e, hInv, q₀, hqhead, hqlast, _, _⟩ := hI input (fun _ => []) [] ⟨rfl, rfl⟩

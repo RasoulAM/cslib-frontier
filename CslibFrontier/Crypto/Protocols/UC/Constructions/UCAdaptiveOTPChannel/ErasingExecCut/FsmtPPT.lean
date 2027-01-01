@@ -481,7 +481,7 @@ private example (mode : CorruptionMode) {AdvQ AdvR : Type} (control : WordPort A
     (some big, { s with smt := { s.smt with receiverActive := true } })
     ((ProbOracleComp.lowerWith_pure WordInterface.empty 0
       (AdaptiveSmtState.input (fun k w => F.isElem (d k, w)) 1 .recv s)).symm ▸
-      Set.mem_singleton _)
+      Set.mem_singleton_self _)
   change (true :: big).length ≤ b ⟨0, 0, ∅⟩ at h
   simp only [big, List.length_cons, List.length_replicate] at h
   omega

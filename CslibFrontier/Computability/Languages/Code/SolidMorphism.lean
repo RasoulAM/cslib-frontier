@@ -59,10 +59,10 @@ theorem isSolid_iff_forall_pair :
   constructor
   · exact fun hK u hu v hv => hK.anti (Set.insert_subset hu (by simpa using hv))
   · intro h
-    refine ⟨fun hε => (h [] hε [] hε).1 (Set.mem_insert _ _), fun x hx y hy => ?_,
+    refine ⟨fun hε => (h [] hε [] hε).1 (Set.mem_insert_self _ _), fun x hx y hy => ?_,
       fun u₁ u₂ u₃ h₁ h₂ h₃ hx hy => ?_⟩
-    · exact (h x hx y hy).2.1 x (Set.mem_insert _ _) y (by simp)
-    · exact (h _ hx _ hy).2.2 u₁ u₂ u₃ h₁ h₂ h₃ (Set.mem_insert _ _) (by simp)
+    · exact (h x hx y hy).2.1 x (Set.mem_insert_self _ _) y (by simp)
+    · exact (h _ hx _ hy).2.2 u₁ u₂ u₃ h₁ h₂ h₃ (Set.mem_insert_self _ _) (by simp)
 
 /-- **Synchronization in solid codes.** An occurrence of a codeword `c` in a product `L` of
 codewords is one of the factors: it starts after the first `i` factors and `c = L[i]`. -/

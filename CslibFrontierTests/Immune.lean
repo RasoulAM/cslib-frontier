@@ -108,7 +108,7 @@ example :
       (fun w => by simp [List.isEmpty_iff]) (b := true)
       (fun w hw => by simp [indicator, Set.mem_singleton_iff.mp hw])
   exact ⟨Tc, Sc, k, k', State, inferInstance, tm, htm,
-    by simpa [indicator] using hBts [] (Set.mem_singleton [])⟩
+    by simpa [indicator] using hBts [] (Set.mem_singleton_self [])⟩
 
 /-- Concrete and external `module`-mode clients of `DelayedDiagonal` and `RecursiveCore`. -/
 theorem delayedDiagonal_and_recursiveCore_client

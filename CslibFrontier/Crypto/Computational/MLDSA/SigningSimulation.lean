@@ -194,7 +194,7 @@ theorem simulateFreshSigningAttempt_support_finite (d ω : ℕ) (hβ : P.β < P.
   refine (((simulatedResponseSet P).finite_toSet.image
     (finishSimulatedAttempt P d ω pk c)).insert none).subset fun t ht => ?_
   obtain ⟨_ | z, ho, rfl⟩ := (PMF.mem_support_map_iff ..).1 ht
-  · exact Set.mem_insert _ _
+  · exact Set.mem_insert_self _ _
   obtain ⟨_ | _, _, hb⟩ := (PMF.mem_support_bind_iff ..).1 ho
   · simp at hb
   obtain ⟨z', hz', he'⟩ := (PMF.mem_support_map_iff ..).1 hb

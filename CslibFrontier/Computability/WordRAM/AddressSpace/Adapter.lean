@@ -339,7 +339,7 @@ private theorem fixedSlice_view_congr {target : ι_p} {base len : Fin r_p} {x y 
       (x.addressSpaces target).slice (x.regs base) (x.regs len) ∧
       ((x.regs len = 0 ∨ x.regs base + x.regs len ≤ (x.addressSpaces target).frontier) →
         y.regs len = 0 ∨ y.regs base + y.regs len ≤ (y.addressSpaces target).frontier) := by
-  have hb := hr base (Set.mem_insert base {len})
+  have hb := hr base (Set.mem_insert_self base {len})
   have hl := hr len (Set.mem_insert_of_mem base rfl)
   refine ⟨?_, fun hinv => ?_⟩
   · rcases eq_or_ne (x.regs len) 0 with h0 | hpos
@@ -911,9 +911,9 @@ in `step` (one step earlier at `.addressSpaceLen tmp target` when
   headroom w regs _ := regs len = 0 ∨ regs base + regs len ≤ 2 ^ w
   headroom_mono _ h := h
   headroom_congr hr h :=
-    hr base (Set.mem_insert base {len}) ▸ hr len (Set.mem_insert_of_mem base rfl) ▸ h
+    hr base (Set.mem_insert_self base {len}) ▸ hr len (Set.mem_insert_of_mem base rfl) ▸ h
   owns_congr hr _ :=
-    hr base (Set.mem_insert base {len}) ▸ hr len (Set.mem_insert_of_mem base rfl) ▸ Iff.rfl
+    hr base (Set.mem_insert_self base {len}) ▸ hr len (Set.mem_insert_of_mem base rfl) ▸ Iff.rfl
   view_congr := by exact fixedSlice_view_congr
   load_spec _ _ _ := by exact fixedSlice_load_spec φ
   store_spec _ := by exact fixedSlice_store_spec φ hbt hlt _

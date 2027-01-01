@@ -212,7 +212,7 @@ theorem isDictatorial_of_isPareto_of_isIIA [Finite V] (hP : G.IsPareto) (hI : G.
     (((r₀.toTop b).toTop c).toTop_prefers_of_ne hca hab.symm).2
       ((r₀.toTop b).isTop_toTop c b hcb.symm)
   let Q : WeakProfile V A := fun j => if j = n then sn.toWeakRanking else (P j).toTopSet {a, b}
-  have haS : a ∈ ({a, b} : Set A) := Set.mem_insert a {b}
+  have haS : a ∈ ({a, b} : Set A) := Set.mem_insert_self a {b}
   have hbS : b ∈ ({a, b} : Set A) := Set.mem_insert_of_mem a rfl
   have hcS : c ∉ ({a, b} : Set A) := by simp [hca, hcb]
   -- 1. Every voter strictly prefers `a` to `c` in `Q`, so society ranks `a` strictly above `c`.
@@ -319,7 +319,7 @@ has no dictator. -/
 theorem not_isDictatorial_ultrafilter_hyperfilter [Infinite V] [Nontrivial A] :
     ¬ (ultrafilter (A := A) (Filter.hyperfilter V)).IsDictatorial :=
   fun ⟨i, hi⟩ => Filter.notMem_hyperfilter_of_finite (Set.finite_singleton i)
-    (((isDictator_ultrafilter_iff _ i).1 hi).symm ▸ Set.mem_singleton i)
+    (((isDictator_ultrafilter_iff _ i).1 hi).symm ▸ Set.mem_singleton_self i)
 
 /-- **Fishburn's possibility theorem** ([Fishburn1970]): on any infinite electorate `V` and
 nontrivial alternative set `A`, there exists a social welfare function satisfying weak Pareto and

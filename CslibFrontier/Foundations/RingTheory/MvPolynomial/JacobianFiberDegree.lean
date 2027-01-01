@@ -138,7 +138,7 @@ theorem projection_degree_le_of_jacobian (x : Option ι → A) (g : ι → MvPol
     Module.Finite E A ∧ finrank E A ≤ d ^ Fintype.card ι := by
   classical
   intro E
-  let t : E := ⟨x none, IntermediateField.subset_adjoin k _ (Set.mem_singleton _)⟩
+  let t : E := ⟨x none, IntermediateField.subset_adjoin k _ (Set.mem_singleton_self _)⟩
   let y (i : ι) := x (some i)
   refine degree_after_specialization t x rfl g hd hg hJ ?_
   let L := IntermediateField.adjoin E (Set.range y)

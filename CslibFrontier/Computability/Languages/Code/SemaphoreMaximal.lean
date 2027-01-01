@@ -72,8 +72,8 @@ theorem IsRightSemaphore.isMaximalPrefixCode (hK : IsRightSemaphore K) (hne : K.
   obtain ⟨k', hk', x, hx⟩ := hK.2.2 w k hk
   have hw' : w <+: k' ++ x := ⟨k, hx⟩
   rcases List.prefix_or_prefix_of_prefix hw' (List.prefix_append k' x) with h | h
-  · exact hw (hpf w (Set.mem_insert _ _) k' (Set.mem_insert_of_mem _ hk') h ▸ hk')
-  · exact hw (hpf k' (Set.mem_insert_of_mem _ hk') w (Set.mem_insert _ _) h ▸ hk')
+  · exact hw (hpf w (Set.mem_insert_self _ _) k' (Set.mem_insert_of_mem _ hk') h ▸ hk')
+  · exact hw (hpf k' (Set.mem_insert_of_mem _ hk') w (Set.mem_insert_self _ _) h ▸ hk')
 
 /-- Jürgensen–Konstantinidis, Theorem 10.3(h), second clause: every nonempty right semaphore
 code is `𝓛_rsema`-maximal, that is, maximal among the right semaphore codes (§10, p. 582). It is a
@@ -137,8 +137,8 @@ theorem IsLeftSemaphore.isMaximalSuffixCode (hK : IsLeftSemaphore K) (hne : K.No
   obtain ⟨k', hk', x, hx⟩ := hK.2.2 k w hk
   have hw' : w <:+ x ++ k' := ⟨k, hx⟩
   rcases List.suffix_or_suffix_of_suffix hw' (List.suffix_append x k') with h | h
-  · exact hw (hsf w (Set.mem_insert _ _) k' (Set.mem_insert_of_mem _ hk') h ▸ hk')
-  · exact hw (hsf k' (Set.mem_insert_of_mem _ hk') w (Set.mem_insert _ _) h ▸ hk')
+  · exact hw (hsf w (Set.mem_insert_self _ _) k' (Set.mem_insert_of_mem _ hk') h ▸ hk')
+  · exact hw (hsf k' (Set.mem_insert_of_mem _ hk') w (Set.mem_insert_self _ _) h ▸ hk')
 
 /-- Jürgensen–Konstantinidis, Theorem 10.3(h), second clause, left-hand version: every nonempty
 left semaphore code is `𝓛_lsema`-maximal, that is, maximal among the left semaphore codes. -/

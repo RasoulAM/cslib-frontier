@@ -481,7 +481,7 @@ private theorem countLaw_tail (ν : PMF Bool) {n : ℕ} (hn : 0 < n) {e : ℝ} (
     have hmean : (∑ _i : Fin n, ∑ a, (ν a).toReal * if a = true then (1 : ℝ) else 0) =
         n * (ν true).toReal := by simp
     simp only [Set.mem_preimage, Set.mem_ofPred_eq, hsum, hmean]
-    rw [div_sub' hn'.ne', abs_div, abs_of_pos hn', le_div_iff₀ hn', mul_comm]
+    rw [div_sub hn'.ne', abs_div, abs_of_pos hn', le_div_iff₀ hn', mul_comm]
   rwa [hsets]
 
 private theorem sampleCount_pos {e f : ℝ} (he : 0 < e) (hf0 : 0 < f) (hf : f < 2) :

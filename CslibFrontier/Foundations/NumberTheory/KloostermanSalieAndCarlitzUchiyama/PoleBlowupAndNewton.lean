@@ -360,7 +360,7 @@ theorem multiset_prod_roots_sum_and_inv_sum {K : Type*} [Field K] :
     fun m hm => ⟨(h m).2.1 hm, fun hnz => ((h m).2.2 hnz).2⟩
   intro m
   induction m using Multiset.induction_on with
-  | empty => simp [coeff_one]
+  | zero => simp [coeff_one]
   | cons a s ih =>
     rw [Multiset.map_cons, Multiset.prod_cons, Multiset.card_cons, Multiset.sum_cons,
       Multiset.map_cons, Multiset.sum_cons]

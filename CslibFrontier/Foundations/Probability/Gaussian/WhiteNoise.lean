@@ -115,11 +115,11 @@ theorem exists_isBandlimited_ne_zero (hW : 0 < W) : ∃ s, IsBandlimited s W ∧
   obtain ⟨Ω, _, P, X, -, -, -, hX⟩ := exists_hasPowerSpectralDensity (S := φ) (fun _ => φ.nonneg)
     φ.neg (φ.continuous.integrable_of_hasCompactSupport φ.hasCompactSupport)
   have hs (t : ℝ) : (cov[X t, X 0; P] : ℂ) = (𝓕⁻ g) t := by
-    rw [hX.covariance_eq, sub_zero, SchwartzMap.fourierInv_coe]
+    rw [hX.covariance_eq, sub_zero, ← SchwartzMap.fourierInv_coe]
     rfl
   have hF : 𝓕 (fun t => (cov[X t, X 0; P] : ℂ)) = g := by
     simp only [hs]
-    rw [← SchwartzMap.fourier_coe, FourierTransform.fourier_fourierInv_eq]
+    rw [SchwartzMap.fourier_coe, FourierTransform.fourier_fourierInv_eq]
   have hre : (fun t => cov[X t, X 0; P]) = fun t => ((𝓕⁻ g) t).re :=
     funext fun t => by rw [← hs, Complex.ofReal_re]
   refine ⟨fun t => cov[X t, X 0; P], ⟨?_, ?_, fun f hf => ?_⟩, fun h => ?_⟩

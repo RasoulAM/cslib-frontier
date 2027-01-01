@@ -309,7 +309,7 @@ theorem exists_edgeProj_graphPHPCluster
       (∀ u u' v hu hu', u < u' → ∀ y : nDivisionPoints (Fin n) (Fin (4 * Δ)),
         (CNF.graphHoleClause G u u' v hu hu').eval (φ y.val) = true) := by
   refine ⟨edgeProj hR, fun _ => bitVal_mem_lowDegree _,
-    fun u => ⟨pigeonPoly hR u, Set.mem_singleton _, pigeonPoly_eq_zero_iff hR u⟩,
+    fun u => ⟨pigeonPoly hR u, Set.mem_singleton_self _, pigeonPoly_eq_zero_iff hR u⟩,
     fun u u' v hu hu' hlt y => ?_⟩
   rw [CNF.eval_graphHoleClause]
   by_contra! hboth

@@ -636,7 +636,7 @@ private theorem swap_transfer_congr_other (hφ : φ.IsSDStrategyProof) {P : Prof
     have hne_pair : ({a, b} : Set A) ≠ {c, d} := by
       intro hEq
       have hcd_mem : c ∈ ({a, b} : Set A) ∧ d ∈ ({a, b} : Set A) := by
-        rw [hEq]; exact ⟨Set.mem_insert c _, Set.mem_insert_of_mem c rfl⟩
+        rw [hEq]; exact ⟨Set.mem_insert_self c _, Set.mem_insert_of_mem c rfl⟩
       have hcd : c ≠ d := r.ne_of_prefers hadj_cd.1
       rcases hcd_mem with ⟨rfl | rfl, rfl | rfl⟩
       · exact hcd rfl

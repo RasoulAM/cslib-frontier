@@ -14,7 +14,6 @@ public import Mathlib.FieldTheory.Perfect
 public import Mathlib.RingTheory.MvPolynomial.Homogeneous
 
 import CslibFrontier.Foundations.Data.MvPolynomial.LowDegreeRoot
-import CslibFrontier.Foundations.Data.MvPolynomial.LowestComponent
 import CslibFrontier.Foundations.Data.MvPolynomial.PDerivDegree
 import CslibFrontier.Foundations.Data.MvPolynomial.SchwartzZippel
 import CslibFrontier.Foundations.Data.MvPolynomial.Units
@@ -84,8 +83,7 @@ public section
 namespace Cslib.RingTheory.PowerSeries
 
 open Finset MvPolynomial
-open Cslib.ForMathlib.MvPolynomial (homogeneousComponent_totalDegree_ne_zero
-  isUnit_iff_totalDegree_eq_zero_of_ne_zero)
+open Cslib.ForMathlib.MvPolynomial (isUnit_iff_totalDegree_eq_zero_of_ne_zero)
 open Cslib.ForMathlib.Polynomial (isCoprime_map_fractionRing_of_isRelPrime)
 
 /-! ### Directional affine preprocessing and specialization at $x = 0$ -/
@@ -465,12 +463,10 @@ theorem exists_pderiv_ne_zero_of_irreducible_perfectField {F : Type*} [Field F] 
     have : PerfectRing F p := PerfectField.toPerfectRing p
     by_contra! hall
     obtain ⟨g₁, hg₁⟩ := exists_expand_of_forall_pderiv_eq_zero hall
-    let g : MvPolynomial (Fin n) F := MvPolynomial.map (frobeniusEquiv F p).symm g₁
+    let g : MvPolynomial (Fin n) F := MvPolynomial.map (frobeniusEquiv F p).symm.toRingHom g₁
     have hgp : g ^ p = h := by
-      rw [← MvPolynomial.map_frobenius_expand p, MvPolynomial.map_expand, MvPolynomial.map_map]
-      have hcomp : (frobenius F p).comp (↑(frobeniusEquiv F p).symm : F →+* F) = RingHom.id F :=
-        RingHom.ext fun c => frobenius_apply_frobeniusEquiv_symm F p c
-      rw [hcomp, MvPolynomial.map_id, hg₁]
+      rw [← MvPolynomial.map_frobenius_expand p, MvPolynomial.map_expand, MvPolynomial.map_map,
+        frobenius_comp_frobeniusEquiv_symm, MvPolynomial.map_id, hg₁]
     exact not_irreducible_pow hp.ne_one (hgp ▸ hh)
   · have : CharZero F := CharP.charP_to_charZero F
     exact exists_pderiv_ne_zero_of_natCast_ne_zero hh1 fun k _ _ =>
@@ -845,8 +841,8 @@ private theorem map_genericPreprocEquiv_eq_specZeroPoly {F L : Type*} [Field F] 
         MvPolynomial (Fin n) L →ₐ[L] _).toRingHom.comp (MvPolynomial.map ι) :=
     ringHom_ext (fun c => by simp [φ_ab, Polynomial.algebraMap_eq, MvPolynomial.algebraMap_eq])
       fun i => by
-        simp only [RingHom.coe_comp, Function.comp_apply, AlgHom.toRingHom_eq_coe,
-          RingHom.coe_coe, aeval_X, MvPolynomial.map_X]
+        simp only [RingHom.coe_comp, Function.comp_apply, AlgHom.toRingHom_eq_ofClass,
+          RingHom.coe_ofClass, aeval_X, MvPolynomial.map_X]
         change Polynomial.map φ_ab
             (Polynomial.C (X (Sum.inr i)) + Polynomial.C (X (Sum.inl i)) * Polynomial.X) =
           Polynomial.C (a i) * Polynomial.X + Polynomial.C (b i)
@@ -1226,7 +1222,7 @@ theorem existsUnique_mvPowerSeries_root {K L : Type*} [Field K] [Field L] [Algeb
       change G.eval₂ mk (π ψ) = 0
       rw [hπ_ψ, Polynomial.eval₂_hom mk, Ideal.Quotient.eq_zero_iff_mem]
       exact happrox_eval k
-    rw [AlgHom.toRingHom_eq_coe, RingHom.coe_coe, MvPowerSeries.truncTotalAlgHom_apply,
+    rw [AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, MvPowerSeries.truncTotalAlgHom_apply,
       Ideal.Quotient.eq_zero_iff_mem] at hπ0
     simpa [MvPowerSeries.coeff_truncTotal _ (Nat.lt_succ_self k)] using
       (mem_pow_idealOfVars_iff' _ _).mp hπ0 s (Nat.lt_succ_self k)
@@ -1300,7 +1296,8 @@ theorem mvHenselRoot_map_algHom {F E L : Type*} [Field F] [Field E] [Field L]
       ((specZeroPoly P_h).map (algebraMap F E)).derivative.eval α ≠ 0
   · obtain ⟨hα0, hα_root'⟩ := mvHenselRoot_spec P_h hcond.1 hcond.2
     refine mvHenselRoot_unique P_h ((hev_eq0 _).mpr hcond.1) (mt hder_eq0.mp hcond.2)
-      (by simpa only [MvPowerSeries.constantCoeff_map, AlgHom.toRingHom_eq_coe, RingHom.coe_coe]
+      (by simpa only [MvPowerSeries.constantCoeff_map,
+          AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass]
         using congrArg lift hα0) ?_
     have hmap_ev : (mvPolyToPowerSeriesPoly (L := L) P_h).eval
         ((mvHenselRoot P_h α).map lift.toRingHom) =

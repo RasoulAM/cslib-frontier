@@ -338,7 +338,8 @@ private theorem posDef_dualQuadMatrix {mbar k : ℕ} {sSq sGSq : ℝ} (hsGSq : 0
     (hgap : sGSq * (1 + trapdoorSpectralNorm Rf ^ 2) < sSq) :
     (dualQuadMatrix sSq sGSq Rf).PosDef := by
   rw [_root_.Matrix.posDef_iff_dotProduct_mulVec]
-  refine ⟨by simp [dualQuadMatrix, _root_.Matrix.IsHermitian], fun {z} hz => ?_⟩
+  refine ⟨by simp [dualQuadMatrix, _root_.Matrix.IsHermitian,
+    _root_.Matrix.conjTranspose_eq_transpose_of_trivial], fun {z} hz => ?_⟩
   rw [star_trivial]
   obtain ⟨i, hi⟩ : ∃ i, z i ≠ 0 := by
     by_contra h

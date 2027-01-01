@@ -202,7 +202,7 @@ theorem binarySidon_no_sumset {n : ℕ} {S : Set (BitString n)} (hS : IsBinarySi
   refine hS _ (hsub a₁ ha₁ b₁ hb₁) _ (hsub a₁ ha₁ b' hb') _ (hsub a₂ ha₂ b₁ hb₁)
     _ (hsub a₂ ha₂ b' hb') (fun h ↦ hb1_ne (add_left_cancel h))
     (fun h ↦ hb1_ne (add_left_cancel h)) (fun heq ↦ ?_) (by rw [hxor, hxor])
-  rcases heq ▸ Set.mem_insert (a₁ + b₁) {a₁ + b'} with h_l | h_r
+  rcases heq ▸ Set.mem_insert_self (a₁ + b₁) {a₁ + b'} with h_l | h_r
   · exact ha_ne (add_right_cancel h_l)
   · exact hdiff <| by
       have h_add := congrArg (· + (a₂ + b₁)) h_r

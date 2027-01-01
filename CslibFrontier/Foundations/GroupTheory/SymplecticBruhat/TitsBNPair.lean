@@ -215,7 +215,7 @@ private lemma exists_list_of_mem_closure_invol {W : Type u} [Group W]
     {T : Set W} (hinv : ∀ t ∈ T, t⁻¹ = t) {w : W} (hw : w ∈ Subgroup.closure T) :
     ∃ l : List W, (∀ t ∈ l, t ∈ T) ∧ l.prod = w := by
   refine Subgroup.closure_induction
-    (p := fun x _ => ∃ l : List W, (∀ t ∈ l, t ∈ T) ∧ l.prod = x) ?_ ?_ ?_ ?_ hw
+    (motive := fun x _ => ∃ l : List W, (∀ t ∈ l, t ∈ T) ∧ l.prod = x) ?_ ?_ ?_ ?_ hw
   · exact fun t ht => ⟨[t], by simp [ht], List.prod_singleton⟩
   · exact ⟨[], by simp, List.prod_nil⟩
   · rintro _ _ _ _ ⟨l₁, h1, rfl⟩ ⟨l₂, h2, rfl⟩
@@ -777,7 +777,7 @@ private lemma tits_parabolic_eq_of_le (hBN : IsTitsBNPair B N S) (P : Subgroup G
     rintro g ⟨w, hw, hgw⟩
     suffices hsub : ∀ u ∈ Subgroup.closure TJ, bruhatDoubleCoset B N u ⊆ P from hsub w hw hgw
     intro u hu
-    refine Subgroup.closure_induction (p := fun y _ => bruhatDoubleCoset B N y ⊆ P)
+    refine Subgroup.closure_induction (motive := fun y _ => bruhatDoubleCoset B N y ⊆ P)
       ?_ ?_ ?_ ?_ hu
     · rintro _ ⟨s, ⟨ns, hns, hnsP⟩, rfl⟩
       exact bruhat_subset_of_mem hBP hnsP (bruhat_mem_of_mk_eq hns)

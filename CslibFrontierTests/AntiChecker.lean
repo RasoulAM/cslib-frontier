@@ -60,7 +60,7 @@ example : ∃ S : Finset Bool, #S ≤ 32 ∧
 -- A family containing the target itself cannot have an anti-checker.
 example (S : Set Bool) : ¬ MCSP.IsAntiChecker {id} (id : Bool → Bool) S := by
   intro h
-  obtain ⟨x, _, hx⟩ := h id (Set.mem_singleton _)
+  obtain ⟨x, _, hx⟩ := h id (Set.mem_singleton_self _)
   exact hx rfl
 
 -- For two inputs and zero gates, output-wire encodings `01` and `10` both select input `1`.

@@ -252,12 +252,12 @@ theorem exists_radius_expectedMatchingCostVec_le :
         (G.outerLow_outerHigh_spec h3 (fun _ => 0) (Or.inl rfl : e ∈ G.incidenceSet (G.src e))).2.1
       have ht_eq : G.incidenceSet (G.tgt e) \ {e} = {ec, ed} :=
         (G.outerLow_outerHigh_spec h3 (fun _ => 0) (Or.inr rfl : e ∈ G.incidenceSet (G.tgt e))).2.1
-      have hea : ea ∈ G.incidenceSet (G.src e) := (hs_eq ▸ Set.mem_insert ea {eb}).1
+      have hea : ea ∈ G.incidenceSet (G.src e) := (hs_eq ▸ Set.mem_insert_self ea {eb}).1
       have heb : eb ∈ G.incidenceSet (G.src e) :=
-        (hs_eq ▸ Set.mem_insert_of_mem ea (Set.mem_singleton eb)).1
-      have hec : ec ∈ G.incidenceSet (G.tgt e) := (ht_eq ▸ Set.mem_insert ec {ed}).1
+        (hs_eq ▸ Set.mem_insert_of_mem ea (Set.mem_singleton_self eb)).1
+      have hec : ec ∈ G.incidenceSet (G.tgt e) := (ht_eq ▸ Set.mem_insert_self ec {ed}).1
       have hed : ed ∈ G.incidenceSet (G.tgt e) :=
-        (ht_eq ▸ Set.mem_insert_of_mem ec (Set.mem_singleton ed)).1
+        (ht_eq ▸ Set.mem_insert_of_mem ec (Set.mem_singleton_self ed)).1
       set u : Fin 4 → EuclideanSpace ℝ V := fun i => vec (tuple4 ea eb ec ed i)
       have hany_eq : {ω : V → ℝ | G.PairStraddlesAny (vecScore vec ω) t e} =
           {ω : V → ℝ | WithLp.toLp 2 ω ∈ anyStradSet u t} := by

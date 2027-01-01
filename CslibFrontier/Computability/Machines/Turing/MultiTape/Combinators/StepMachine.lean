@@ -84,15 +84,15 @@ moves the input head by `m`. -/
 public theorem transformsTapesAt_stepRound (hVN : V ≠ N) (hVF : V ≠ F) (hNF : N ≠ F)
     (hVC : V ≠ C) (hVM : V ≠ M) (x : List Bool) (p : Fin (x.length + 2))
     {w w' c c' e m : List Bool} {tE sE tN sN tM sM tC sC : ℕ}
-    (hE : TransformsTapes E (fun _ ws => ws = Function.update (fun _ => []) V
+    (hE : TransformsInSpace E (fun _ ws => ws = Function.update (fun _ => []) V
         (peekWord (inputSymbolAt x p) ++ w))
       (fun _ ws ws' em => ws' = ws ∧ em = e) tE sE)
-    (hN : TransformsTapes Nm (fun _ ws => ws = Function.update (fun _ => []) V
+    (hN : TransformsInSpace Nm (fun _ ws => ws = Function.update (fun _ => []) V
         (peekWord (inputSymbolAt x p) ++ w))
       (fun _ ws ws' em => ws' = Function.update ws N (slot ++ w') ∧ em = []) tN sN)
-    (hM : TransformsTapes Mm (fun _ ws => ws = Function.update (fun _ => []) V (slot ++ w'))
+    (hM : TransformsInSpace Mm (fun _ ws => ws = Function.update (fun _ => []) V (slot ++ w'))
       (fun _ ws ws' em => ws' = Function.update ws M m ∧ em = []) tM sM)
-    (hC : TransformsTapes Cm (fun _ ws => ws = Function.update (fun _ => []) V (slot ++ w'))
+    (hC : TransformsInSpace Cm (fun _ ws => ws = Function.update (fun _ => []) V (slot ++ w'))
       (fun _ ws ws' em => ws' = Function.update ws C c' ∧ em = []) tC sC) :
     TransformsTapesAt (stepRound E Nm Mm Cm V N F C M hVN hVF hNF)
       (fun input p₀ ws => input = x ∧ p₀.val = p.val ∧ ws = stepTapes V C w c)
@@ -104,7 +104,7 @@ public theorem transformsTapesAt_stepRound (hVN : V ≠ N) (hVF : V ≠ F) (hNF 
         m.length sE sN sM sC) := by
   set a := inputSymbolAt x p
   -- clear the flag
-  have h₁ := TransformsWords.freezeInput ((transformsTapes_clearWork_tapeEmb C c).words
+  have h₁ := TransformsWords.freezeInput ((transformsInSpace_clearWork_tapeEmb C c).words
     (ws := stepTapes V C w c) (ws' := Function.update (fun _ => []) V (slot ++ w)) (e := [])
     (fun _ => by simp [stepTapes])
     fun _ _ _ ⟨h, he⟩ => ⟨by rw [h, stepTapes, Function.update_idem, update_blank_nil hVC.symm],
@@ -129,7 +129,7 @@ public theorem transformsTapesAt_stepRound (hVN : V ≠ N) (hVF : V ≠ F) (hNF 
     (fun _ _ => trivial) fun q q' v e' hq ⟨v', ⟨hq', hv, he⟩, h⟩ => by
       obtain rfl : q = p := Fin.ext hq
       exact ⟨by rw [hq']; simp, by rw [h, hv]; simp, he⟩
-  have h₆ := TransformsWords.freezeInput ((transformsTapes_clearWork_tapeEmb M m).words
+  have h₆ := TransformsWords.freezeInput ((transformsInSpace_clearWork_tapeEmb M m).words
     (ws := Function.update (Function.update (fun _ => []) V (slot ++ w')) M m)
     (ws' := Function.update (fun _ => []) V (slot ++ w')) (e := []) (fun _ => by simp)
     fun _ _ _ ⟨h, he⟩ => ⟨by rw [h, Function.update_idem, update_blank_nil hVM.symm], he⟩)

@@ -472,7 +472,7 @@ private lemma fourier_compMeasurePreserving_neg {V : Type*} [NormedAddCommGroup 
       rw [h_toLp, h_cmp, SchwartzMap.toLp_fourier_eq, SchwartzMap.toLp_fourierInv_eq]
       congr 1
       ext ξ
-      rw [SchwartzMap.fourier_coe, SchwartzMap.fourierInv_coe]
+      rw [← SchwartzMap.fourier_coe, ← SchwartzMap.fourierInv_coe]
       change 𝓕 (ψ ∘ R) ξ = 𝓕⁻ (ψ : V → ℂ) ξ
       rw [Real.fourier_comp_linearIsometry R ψ ξ, Real.fourierInv_eq_fourier_neg]
       rfl)

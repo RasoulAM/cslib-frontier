@@ -65,7 +65,7 @@ theorem transformsTapes_onWords {k : ℕ} {State : Type}
     {machine : MultiTapeMachine k Bool State Empty Id}
     {input output : List Bool} {time space : ℕ} (mark : Bool)
     (h : machine.toTM.ComputesTidilyInTimeAndSpace input output time space) :
-    MultiTapeTM.TransformsTapes (onWords machine mark).toTM
+    MultiTapeTM.TransformsInSpace (onWords machine mark).toTM
       (fun _ tapes =>
         tapes = Function.update (fun _ => []) (Fin.natAdd (k + 1) 0) input)
       (fun _ tapes tapes' emitted =>
@@ -94,7 +94,7 @@ theorem transformsTapes_onWords_extendTapes {k : ℕ} {State : Type}
     {embedding : Fin (k + 1 + 2) ↪ Fin K} {value target : Fin K}
     (hvalue : embedding (Fin.natAdd (k + 1) 0) = value)
     (htarget : embedding ((Fin.last k).castAdd 2) = target) :
-    MultiTapeTM.TransformsTapes ((onWords machine mark).extendTapes embedding).toTM
+    MultiTapeTM.TransformsInSpace ((onWords machine mark).extendTapes embedding).toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) value input)
       (fun _ tapes tapes' emitted =>
         tapes' = Function.update tapes target output ∧ emitted = [])
@@ -120,7 +120,7 @@ private def copyWord (embedding : Fin (0 + 1 + 2) ↪ Fin K) (mark : Bool) :
 
 private theorem transformsTapes_copyWord
     (embedding : Fin (0 + 1 + 2) ↪ Fin K) (mark : Bool) (word : List Bool) :
-    MultiTapeTM.TransformsTapes (copyWord embedding mark).toTM
+    MultiTapeTM.TransformsInSpace (copyWord embedding mark).toTM
       (fun _ tapes =>
         tapes (embedding 1) = word ∧ tapes (embedding 0) = [] ∧ tapes (embedding 2) = [])
       (fun _ tapes tapes' emitted =>
@@ -145,16 +145,16 @@ private theorem transformsTapes_copyWord
     · rw [hextra tape htape, Function.update_of_ne fun h => htape ⟨0, h.symm⟩]
 
 /-- Clearing one selected tape while preserving all other tapes. -/
-private theorem transformsTapes_clearWork_tapeEmb
+private theorem transformsInSpace_clearWork_tapeEmb
     (tape : Fin K) (word : List Bool) (tapes₀ tapes₁ : Fin K → List Bool)
     (hword : tapes₀ tape = word) (hpost : Function.update tapes₀ tape [] = tapes₁) :
-    MultiTapeTM.TransformsTapes
+    MultiTapeTM.TransformsInSpace
       ((clearWork Bool).extendTapes (MultiTapeTM.tapeEmb tape)).toTM
       (fun _ tapes => tapes = tapes₀)
       (fun _ _ tapes' output => tapes' = tapes₁ ∧ output = [])
       (3 * (word.length + 1)) (word.length + 1 + K) := by
   rw [toTM_extendTapes]
-  exact ((transformsTapes_clearWork word).tapeEmb tape).imp
+  exact ((transformsInSpace_clearWork word).tapeEmb tape).imp
     (fun _ _ h => h ▸ hword)
     (fun _ _ _ _ htapes ⟨_, ⟨hvalue, he⟩, hextra⟩ =>
       ⟨by rw [hextra, hvalue, htapes, hpost], he⟩)
@@ -178,15 +178,15 @@ private theorem transformsTapes_frozenRound
     {value next flag : Fin K} (hValueNext : value ≠ next)
     (hValueFlag : value ≠ flag) (hNextFlag : next ≠ flag)
     {word emitted nextWord : List Bool} {emitterTime emitterSpace nextTime nextSpace : ℕ}
-    (hEmitter : MultiTapeTM.TransformsTapes emitter.toTM
+    (hEmitter : MultiTapeTM.TransformsInSpace emitter.toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) value word)
       (fun _ tapes tapes' output => tapes' = tapes ∧ output = emitted)
       emitterTime emitterSpace)
-    (hNext : MultiTapeTM.TransformsTapes nextMachine.toTM
+    (hNext : MultiTapeTM.TransformsInSpace nextMachine.toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) value word)
       (fun _ tapes tapes' output =>
         tapes' = Function.update tapes next nextWord ∧ output = []) nextTime nextSpace) :
-    MultiTapeTM.TransformsTapes
+    MultiTapeTM.TransformsInSpace
       (frozenRound emitter nextMachine value next flag
         hValueNext hValueFlag hNextFlag).toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) value word)
@@ -211,7 +211,7 @@ private theorem transformsTapes_frozenRound
   have h₁ := hNext.imp
     (Q' := fun _ _ tapes' output => tapes' = tapes₁ ∧ output = [])
     (fun _ _ h => h) (fun _ _ _ _ htapes ⟨h, he⟩ => ⟨by rw [h, htapes], he⟩) le_rfl le_rfl
-  have h₂ := transformsTapes_clearWork_tapeEmb value word tapes₁ tapes₂
+  have h₂ := transformsInSpace_clearWork_tapeEmb value word tapes₁ tapes₂
     (by simp [tapes₁, tapes₀, hValueNext]) rfl
   have h₃ := (transformsTapes_copyWord
     (MultiTapeTM.threeTapes value next flag hValueNext hValueFlag hNextFlag)
@@ -223,7 +223,7 @@ private theorem transformsTapes_frozenRound
         hValueNext.symm, hValueFlag.symm, hNextFlag.symm])
     (fun _ _ _ _ htapes ⟨h, he⟩ =>
       ⟨by rw [h, htapes]; simp [MultiTapeTM.threeTapes, tapes₃], he⟩) le_rfl le_rfl
-  have h₄ := transformsTapes_clearWork_tapeEmb next nextWord tapes₃
+  have h₄ := transformsInSpace_clearWork_tapeEmb next nextWord tapes₃
     (Function.update (fun _ => []) value nextWord)
     (by simp [tapes₃, tapes₂, tapes₁, hValueNext.symm]) htapes₄
   rw [frozenRound, toTM_seq, toTM_seq, toTM_seq, toTM_seq]
@@ -249,12 +249,12 @@ theorem transformsTapesAt_streamRound
     (input : List Bool) (position : Fin (input.length + 2))
     (hposition : position.val ≠ 0) (word : List Bool)
     {emitted nextWord : List Bool} {emitterTime emitterSpace nextTime nextSpace : ℕ}
-    (hEmitter : MultiTapeTM.TransformsTapes emitter.toTM
+    (hEmitter : MultiTapeTM.TransformsInSpace emitter.toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) value
         (word ++ (reader.read reader.q₀ (input.drop (position.val - 1))).1))
       (fun _ tapes tapes' output => tapes' = tapes ∧ output = emitted)
       emitterTime emitterSpace)
-    (hNext : MultiTapeTM.TransformsTapes nextMachine.toTM
+    (hNext : MultiTapeTM.TransformsInSpace nextMachine.toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) value
         (word ++ (reader.read reader.q₀ (input.drop (position.val - 1))).1))
       (fun _ tapes tapes' output =>
@@ -334,7 +334,7 @@ theorem computesTidily_stream_after
         position'.val = 1 + input.length ∧
         tapes' = Function.update (fun _ => []) value finalWord ∧ output = loopOutput)
       loopTime loopSpace)
-    (hFinal : MultiTapeTM.TransformsTapes finalizer.toTM
+    (hFinal : MultiTapeTM.TransformsInSpace finalizer.toTM
       (fun _ tapes => tapes = Function.update (fun _ => []) value finalWord)
       (fun _ tapes tapes' output => tapes' = tapes ∧ output = finalOutput)
       finalTime finalSpace) :
@@ -357,7 +357,7 @@ theorem computesTidily_stream_after
       tapes' = Function.update (fun _ => []) value finalWord ∧ output = finalOutput)
     (fun _ _ h => h)
     (fun _ _ _ _ htapes ⟨h, he⟩ => ⟨h.trans htapes, he⟩) le_rfl le_rfl
-  have hclear := transformsTapes_clearWork_tapeEmb value finalWord
+  have hclear := transformsInSpace_clearWork_tapeEmb value finalWord
     (Function.update (fun _ => []) value finalWord) (fun _ => [])
     (Function.update_self _ _ _) (by rw [Function.update_idem]; simp)
   have hfin := (hFinal'.seq_eq hclear).freezeInput_eq input (1 + input.length)
@@ -370,6 +370,7 @@ theorem computesTidily_stream_after
     (by rintro _ _ _ _ _ _ ⟨hinput, _, rfl⟩ ⟨rfl, htapes, he⟩
         exact ⟨hinput, rfl, htapes, he⟩) le_rfl le_rfl
   have hall := hInitializer'.seq_eq (hloop.seq_eq (hfin.seq_eq hrewind))
+  rw [Turing.MultiTapeTM.computesTidily_iff_transformsInSpace]
   simpa only [stream, toTM_seq, toTM_whileInput, toTM_freezeInput] using
     (hall.transformsTapes (fun _ _ _ _ _ _ h => Fin.ext h.2.1)).imp
     (fun _ _ ⟨hinput, htapes⟩ => ⟨hinput, rfl, htapes⟩)

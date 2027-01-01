@@ -106,7 +106,7 @@ theorem covBy_of_gate {a b : StateVertex I w S} (op : σ.Op)
     (hn : I op args ∉ a) (he : freeClosure I w (insert (I op args) a.carrier) = b.carrier) :
     a ⋖ b := by
   have hb : insert (I op args) a.carrier ⊆ b.carrier := he ▸ (freeClosure I w).le_closure _
-  have hx := hb (Set.mem_insert _ _)
+  have hx := hb (Set.mem_insert_self _ _)
   refine ⟨lt_of_le_not_ge ((Set.subset_insert _ _).trans hb) (fun h => hn (h hx)), ?_⟩
   intro c hac hcb
   have hxc : I op args ∉ c := by
@@ -192,7 +192,7 @@ theorem isUpperModularLattice : IsUpperModularLattice (StateVertex I w S) where
     · rw [StateVertex.carrier_sup]
       apply le_antisymm
       · exact (freeClosure I w).monotone (Set.insert_subset
-          (Or.inl (hm (Set.mem_insert _ _))) Set.subset_union_right)
+          (Or.inl (hm (Set.mem_insert_self _ _))) Set.subset_union_right)
       · apply ClosureOperator.le_closure_iff.mp
         refine Set.union_subset ?_ ((Set.subset_insert _ _).trans ((freeClosure I w).le_closure _))
         rw [← he]

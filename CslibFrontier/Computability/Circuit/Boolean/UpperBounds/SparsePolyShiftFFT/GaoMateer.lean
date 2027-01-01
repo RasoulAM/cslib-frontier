@@ -186,7 +186,7 @@ def monomialToCantorB2 : (k : ℕ) → Circuit (fullSignature 2 Bool) (2 ^ k) (2
 private theorem X_sq_add_X_pow_two_pow (k : ℕ) :
     (Polynomial.X ^ 2 + Polynomial.X : (ZMod 2)[X]) ^ 2 ^ k =
       Polynomial.X ^ (2 * 2 ^ k) + Polynomial.X ^ 2 ^ k := by
-  rw [add_pow_char_pow (R := (ZMod 2)[X]) (p := 2) (Polynomial.X ^ 2) Polynomial.X k, ← pow_mul]
+  rw [add_pow_char_pow (R := (ZMod 2)[X]) (p := 2) k (Polynomial.X ^ 2) Polynomial.X, ← pow_mul]
 
 private theorem eval_gaoMateerStage1B2_0 (k : ℕ) (a : BitString (2 ^ (k + 2))) (j : Fin (2 ^ k)) :
     (gaoMateerStage1B2 k).eval fullInterpretation a (stageWire0 j) = a (q0 j) := by

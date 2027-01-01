@@ -113,7 +113,7 @@ theorem apply_sum_smul_pow_mem_reedMuller (b : Fin m → A) (φ : A →ₗ[F] F)
       simpa only [map_smul, FiniteField.coe_frobeniusAlgHom] using h
     have := ih _ (Nat.div_lt_self hs hq) (fun k => b k ^ Fintype.card F) _ _
       (mul_pow_linear hf b (s % Fintype.card F)) φ
-    rw [Nat.digits_def' hq hs, List.sum_cons, ← add_assoc]
+    rw [Nat.digits_def hq hs, List.sum_cons, ← add_assoc]
     simpa only [← hfr, ← pow_mul, mul_assoc, ← pow_add, Nat.mod_add_div] using this
 
 end Power
@@ -136,7 +136,7 @@ private theorem succ_mul_pow_le_of_le_sum_digits {q : ℕ} (hq : 1 < q) (a : ℕ
     rcases Nat.eq_zero_or_pos s with rfl | hs
     · simp only [Nat.digits_zero, List.sum_nil, add_mul] at h
       omega
-    rw [Nat.digits_def' hq hs, List.sum_cons] at h
+    rw [Nat.digits_def hq hs, List.sum_cons] at h
     have hdiv := Nat.div_add_mod s (p + 1)
     have hc := Nat.mod_lt s (by omega : 0 < p + 1)
     generalize s / (p + 1) = t at *

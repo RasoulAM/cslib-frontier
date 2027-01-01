@@ -47,7 +47,7 @@ theorem card_tyingSeeds_le {V P : Type*} (code : V → Fin ℓ → Bool)
   MinIsolation.BaseSix.card_tyingSeeds_le_of_update_bounds
     (fun seed => minIntervalWeight code seed (Icc a b) column paths₁ hne₁)
     (fun seed => minIntervalWeight code seed (Icc a b) column paths₂ hne₂)
-    (m := padicValNat 2 mid)
+    (m := trailingZeros mid)
     (fun seed j => minIntervalWeight_update_bounds code seed ha hm hmax column hne₁ u hu j)
     (fun seed j => minIntervalWeight_update_bounds code seed ha hm hmax column hne₂ v hv j)
 

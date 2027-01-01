@@ -394,7 +394,7 @@ private theorem dsCert_sub_le {n : ℕ} [NeZero n] (sender : Fin n) (t κ : ℕ)
     (.inr (.inr res.1), { sD with syncSig := res.2 })
   have hm : y ∈ OracleComp.support (ProbOracleComp.lowerWith (idealIface n) 0 (pure y)) := by
     rw [ProbOracleComp.lowerWith_pure]
-    exact Set.mem_singleton y
+    exact Set.mem_singleton_self y
   obtain ⟨hr, hs⟩ := dsCert_step sender t ⟨κ, 0, C⟩ (.inr (.inr subQ)) sD y hm
   have hq : ((dsRoutedNetPort n).query (.inr (.inr subQ))).length =
       ((syncSigIdealNetPort n).query subQ).length + 2 := rfl

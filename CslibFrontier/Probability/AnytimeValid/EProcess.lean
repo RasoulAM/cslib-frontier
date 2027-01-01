@@ -434,7 +434,7 @@ theorem IsEProcess.mul_measure_exists_ge_le_one {ℱ : Filtration ℕ m} {H₀ :
       rw [mem_ofPred_eq, stoppedValue, hmin]
       exact Function.hittingAfter_mem hex
     exact (mul_le_mul_right (measure_mono hsub) c).trans
-      (hE_τN.mul_measure_ge_le_one (mem_singleton P) c)
+      (hE_τN.mul_measure_ge_le_one (mem_singleton_self P) c)
   rw [hUnion, hA_mono.measure_iUnion, ENNReal.mul_iSup]
   exact iSup_le hstep
 

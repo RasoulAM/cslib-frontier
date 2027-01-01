@@ -48,7 +48,7 @@ private theorem crossingRow_ofFn (vs : List (Vertex (Fin m))) (color : Fin m →
   have hlen : pairs.length = swapCount (routing vs color hw).diagram := length_crossingPairs _ _
   change List.ofFn (fun i => row (pairs.get (i.cast hlen.symm))) = pairs.map row
   exact (List.ofFn_congr hlen (fun i => row (pairs.get i))).symm.trans
-    ((List.ofFn_comp' pairs.get row).trans (congrArg (List.map row) (List.ofFn_get pairs)))
+    ((List.ofFn_comp pairs.get row).trans (congrArg (List.map row) (List.ofFn_get pairs)))
 
 /-- The actual incidence routing has a constant number of crossing indices at each owner row. -/
 theorem crossingRow_card_le (vs : List (Vertex (Fin m))) (color : Fin m → Color)

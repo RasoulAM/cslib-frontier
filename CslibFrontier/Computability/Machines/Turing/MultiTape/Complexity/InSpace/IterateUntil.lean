@@ -110,7 +110,7 @@ theorem iterateWhileSome {f : Option β → Option β} {Sf : Option β → ℕ}
     (w := fun n => encSilentOption encB (f^[n] (start x))) (r := r x)
     (t := tmax x) (s := c * (Q x + 1)) (l := B x)
     (fun n hn => by
-      simpa only [Function.iterate_succ_apply'] using TransformsTapes.mono
+      simpa only [Function.iterate_succ_apply'] using ComputesTidilyInTimeAndSpace.mono
         (htm (f^[n] (start x)))
         (Finset.le_sup (f := fun n => c * (T (f^[n] (start x)) + 1)) (Finset.mem_Iic.mpr hn))
         (Nat.mul_le_mul_left c (Nat.add_le_add_right (hspace x n hn) 1)))

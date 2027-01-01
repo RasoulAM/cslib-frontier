@@ -114,13 +114,13 @@ theorem mem_APSPACE_of_wins_polySpace {π : Type} {encPos : π ↪ List Bool} {A
   let R := frozenRound (nop K Bool) ((TU.onWords true).extendTapes eU) N O M hNO hNM hOM
   -- the round from a position, within some time
   let sR : α → ℕ := fun a => cU * (ℓ a + 1) ^ dU + 10 * ℓ a + 5 * K + 3 * kU + 40
-  have hround (p : π) : ∃ t, TransformsTapes R
+  have hround (p : π) : ∃ t, TransformsInSpace R
       (fun _ ws => ws = Function.update (fun _ => []) N (encPos p))
       (fun _ _ ws' em => ws' = Function.update (fun _ => []) N (F p) ∧ em = []) t
       (cU * ((encPos p).length + 1) ^ dU + 3 * (encPos p).length + 7 * (F p).length + 5 * K +
         3 * kU + 40) := by
     exact ⟨_, (transformsTapes_frozenRound hNO hNM hOM
-      (fun inp ws out _ => transformsTapes_nop _ Bool inp ws out trivial)
+      (fun inp ws out _ => transformsInSpace_nop _ Bool inp ws out trivial)
       ((hTU p).onWords_extendTapes true heUi heUo)).mono le_rfl (by omega)⟩
   choose tp htp using hround
   -- a common time bound for the rounds of an instance, over the finitely many short words

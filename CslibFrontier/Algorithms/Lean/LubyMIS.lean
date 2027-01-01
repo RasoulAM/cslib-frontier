@@ -244,7 +244,7 @@ theorem Invariant.maximal_iff {s : State V} (h : Invariant G s) :
     Maximal G.IsIndepSet (s.chosen : Set V) ↔ s.live = ∅ :=
   ⟨fun hmax => eq_empty_iff_forall_notMem.2 fun v hv => (h.disjoint v hv v (hmax.2
       (Set.pairwise_insert.2 ⟨h.isIndepSet, fun _ _ _ => by grind [h.disjoint, G.adj_comm]⟩)
-      (Set.subset_insert _ _) (Set.mem_insert v _))).2 rfl,
+      (Set.subset_insert _ _) (Set.mem_insert_self v _))).2 rfl,
     fun _ => ⟨h.isIndepSet, fun _ _ _ w _ => by grind [Set.Pairwise, h.dominated w, G.ne_of_adj]⟩⟩
 
 /-- Every possible state after any number of phases satisfies the invariant. -/

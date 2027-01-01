@@ -129,7 +129,7 @@ theorem card_le_of_setShatters_lossClass {C : ConceptClass α Bool} {d : ℕ}
     obtain ⟨f, hf, hfW⟩ := hW {(x, y), (x, y')}
       (Set.insert_subset_iff.2 ⟨hp, Set.singleton_subset_iff.2 hq⟩)
     obtain ⟨h, -, rfl⟩ := mem_lossClass.1 hf
-    have h1 : (x, y) ∈ ({(x, y), (x, y')} : Set (α × Bool)) := Set.mem_insert _ _
+    have h1 : (x, y) ∈ ({(x, y), (x, y')} : Set (α × Bool)) := Set.mem_insert_self _ _
     have h2 : (x, y') ∈ ({(x, y), (x, y')} : Set (α × Bool)) := Set.mem_insert_of_mem _ rfl
     rw [← hfW] at h1 h2
     simp only [Set.mem_inter_iff, Set.mem_preimage, Set.mem_singleton_iff,

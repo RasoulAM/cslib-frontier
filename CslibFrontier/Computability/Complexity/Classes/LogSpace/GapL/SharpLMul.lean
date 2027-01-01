@@ -997,7 +997,7 @@ private theorem mulCTM_upper_space_le
           visitedByTapeHead_card_le_one_of_eq_zero p.toRunPath (Fin.natAdd k₁ j)
             (fun m => hpos0 m j)
       _ = k₂ := by simp
-      _ ≤ s₂ := h₂.numTapes_le
+      _ ≤ s₂ := h₂.le
 
 /-- `RunsInSpace` for `mulCTM M₁ M₂`: lower `k₁` tapes visit at most `s₁` cells (only active in
 Phase 1) and upper `k₂` tapes visit at most `s₂` cells (only active in Phase 3 after rewind). -/

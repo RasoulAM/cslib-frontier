@@ -382,13 +382,13 @@ theorem bssEvalFn_sub {n : ℕ} (p q : MvPolynomial (Fin n) K) :
 theorem mem_bssTraceStateSet_one {σ : Type*} {n m : ℕ} (e : σ ≃ Fin n)
     (vals : Fin m → SymRat K σ) (B : MvPolynomial σ K) (Es : List (MvPolynomial σ K)) :
     bssEvalFn (C (1 : K)) ∈ bssTraceStateSet e vals B Es :=
-  Or.inl (Or.inl (Or.inr (Set.mem_insert _ _)))
+  Or.inl (Or.inl (Or.inr (Set.mem_insert_self _ _)))
 
 /-- `C (-1)` lies in every `bssTraceStateSet`. -/
 theorem mem_bssTraceStateSet_neg_one {σ : Type*} {n m : ℕ} (e : σ ≃ Fin n)
     (vals : Fin m → SymRat K σ) (B : MvPolynomial σ K) (Es : List (MvPolynomial σ K)) :
     bssEvalFn (C (-1 : K)) ∈ bssTraceStateSet e vals B Es :=
-  Or.inl (Or.inl (Or.inr (Set.mem_insert_of_mem _ (Set.mem_insert _ _))))
+  Or.inl (Or.inl (Or.inr (Set.mem_insert_of_mem _ (Set.mem_insert_self _ _))))
 
 /-- The guard polynomial `B` lies in `bssTraceStateSet`. -/
 theorem mem_bssTraceStateSet_B {σ : Type*} {n m : ℕ} (e : σ ≃ Fin n)

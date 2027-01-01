@@ -68,7 +68,7 @@ private theorem multiset_sum_map_eval_eq {F₀ K_alg : Type*} [Field F₀] [Fiel
     (s.map fun z => (f₀.map ι₀).eval z).sum =
       ∑ m ∈ range (d + 1), ι₀ (f₀.coeff m) * (s.map (· ^ m)).sum := by
   induction s using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons z s ih =>
     have hdeg : (f₀.map ι₀).natDegree < d + 1 := by
       rw [natDegree_map_eq_of_injective ι₀.injective, hd]
@@ -248,7 +248,7 @@ theorem norm_sum_traceAddChar_eval_dichotomy
               ((natDegree_C_mul_X_pow_le b k).trans_lt (by nlinarith [hp.one_lt])))
           have hg_not_as : ∀ (h' : F[X]) (c : F), g_red ≠ h' ^ p - h' + C c :=
             fun h' c heq => hnot_as (h' + h_step) c <| by
-              linear_combination ( heq : g - (h_step ^ p - h_step) = _ ) - add_pow_char h' h_step p
+              linear_combination ( heq : g - (h_step ^ p - h_step) = _ ) - add_pow_char p h' h_step
           rw [sum_congr rfl (g := fun x => traceAddChar p F (g_red.eval x)) fun x _ => by
             have htr : Algebra.trace (ZMod p) F (g.eval x - g_red.eval x) = 0 := by
               rw [show g.eval x - g_red.eval x = (h_step.eval x) ^ p - h_step.eval x by

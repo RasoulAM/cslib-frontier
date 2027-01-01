@@ -422,7 +422,7 @@ variable {F K}
 theorem kaehlerMapAlgHom_dlogField {L : Type*} [Field L] [Algebra F L] (φ : K →ₐ[F] L) (x : K) :
     kaehlerMapAlgHom φ (dlogField F K x) = dlogField F L (φ x) := by
   unfold dlogField
-  rw [map_smulₛₗ, kaehlerMapAlgHom_D, AlgHom.toRingHom_eq_coe, RingHom.coe_coe, map_inv₀]
+  rw [map_smulₛₗ, kaehlerMapAlgHom_D, AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass, map_inv₀]
 
 /-- Functoriality of `dlogField` along a scalar tower `F → K → L`. -/
 @[simp, scoped grind =]

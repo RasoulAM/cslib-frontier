@@ -201,7 +201,7 @@ private theorem isIntegral_rename_succ_quot_of_varChange {K : Type u} [Field K] 
     u.unit⁻¹.val • MvPolynomial.finSuccEquiv K m (NoetherNormalization.varChange f f)
   have hp_monic : p.Monic := Polynomial.monic_of_isUnit_leadingCoeff_inv_smul u
   let eF : MvPolynomial (Fin (m + 1)) K →+* Polynomial (MvPolynomial (Fin m) K) :=
-    (MvPolynomial.finSuccEquiv K m : MvPolynomial (Fin (m + 1)) K →+* _)
+    (MvPolynomial.finSuccEquiv K m).toRingHom
   let J' : Ideal (Polynomial (MvPolynomial (Fin m) K)) := J.map eF
   have hp_mem : p ∈ J' :=
     Submodule.smul_of_tower_mem _ u.unit⁻¹.val (Ideal.mem_map_of_mem eF hfJ)
@@ -222,9 +222,8 @@ private theorem isIntegral_rename_succ_quot_of_varChange {K : Type u} [Field K] 
       AlgEquiv.apply_symm_apply, hom1, Algebra.ofId_apply, Ideal.Quotient.mkₐ_eq_mk,
       MvPolynomial.rename_X, e0]
     change Ideal.Quotient.mk J' (Polynomial.C (MvPolynomial.X j)) =
-      Ideal.quotientEquivAlg J J' (MvPolynomial.finSuccEquiv K m) rfl
-        (Ideal.Quotient.mk J (MvPolynomial.X (Fin.succ j)))
-    rw [Ideal.quotientEquivAlg_mk, MvPolynomial.finSuccEquiv_X_succ]
+      Ideal.Quotient.mk J' (MvPolynomial.finSuccEquiv K m (MvPolynomial.X (Fin.succ j)))
+    rw [MvPolynomial.finSuccEquiv_X_succ]
   intro y
   obtain ⟨q, hq_monic, hq_eval⟩ := h1_int (e0 y)
   refine ⟨q, hq_monic, ?_⟩
@@ -876,7 +875,7 @@ private theorem mvPolynomial_catenary_aux {K : Type u} [Field K] :
       have hmem_prime : ∃ f ∈ factors, f ∈ P := by
         clear hu hgP hg_ne hg_not_unit g u
         induction factors using Multiset.induction_on with
-        | empty =>
+        | zero =>
           simp only [Multiset.prod_zero] at hprod_mem
           exact absurd (Ideal.eq_top_of_isUnit_mem P hprod_mem isUnit_one) hP.ne_top
         | cons a s ih =>
@@ -1368,7 +1367,7 @@ theorem embedded_primary_component_nonunique (K : Type u) [Field K] :
               rw [monomial_eq_X_mul_sub α a 1 (Nat.pos_of_ne_zero ha1)]
               exact M.mul_mem_right _ (Ideal.subset_span (Set.mem_insert_of_mem _ rfl))
             · rw [monomial_eq_X_mul_sub α a 0 (Nat.pos_of_ne_zero ha0)]
-              exact M.mul_mem_right _ (Ideal.subset_span (Set.mem_insert _ _))
+              exact M.mul_mem_right _ (Ideal.subset_span (Set.mem_insert_self _ _))
         | add p q hp hq =>
           rw [map_add, map_add, show p + q - (MvPolynomial.C (ev0 p) + MvPolynomial.C (ev0 q)) =
             (p - MvPolynomial.C (ev0 p)) + (q - MvPolynomial.C (ev0 q)) by ring]
@@ -1388,32 +1387,32 @@ theorem embedded_primary_component_nonunique (K : Type u) [Field K] :
   have hQ1_le_M : Q₁ ≤ M := by
     rw [Ideal.span_le]
     rintro f (rfl | rfl)
-    · rw [pow_two]; exact M.mul_mem_left X₀ (Ideal.subset_span (Set.mem_insert _ _))
+    · rw [pow_two]; exact M.mul_mem_left X₀ (Ideal.subset_span (Set.mem_insert_self _ _))
     · exact Ideal.subset_span (Set.mem_insert_of_mem _ rfl)
   have hQ2_le_M : Q₂ ≤ M := by
     rw [Ideal.span_le]
     rintro f (rfl | rfl)
-    · rw [pow_two]; exact M.mul_mem_left X₀ (Ideal.subset_span (Set.mem_insert _ _))
-    · exact M.add_mem (Ideal.subset_span (Set.mem_insert _ _))
+    · rw [pow_two]; exact M.mul_mem_left X₀ (Ideal.subset_span (Set.mem_insert_self _ _))
+    · exact M.add_mem (Ideal.subset_span (Set.mem_insert_self _ _))
         (Ideal.subset_span (Set.mem_insert_of_mem _ rfl))
   have hQ1_rad : Q₁.radical = M := by
     apply le_antisymm
     · exact hM_max.isPrime.radical_le_iff.mpr hQ1_le_M
     · rw [Ideal.span_le]
       rintro f (rfl | rfl)
-      · exact ⟨2, Ideal.subset_span (Set.mem_insert _ _)⟩
+      · exact ⟨2, Ideal.subset_span (Set.mem_insert_self _ _)⟩
       · exact ⟨1, by simpa using Ideal.subset_span (Set.mem_insert_of_mem _ rfl)⟩
   have hQ2_rad : Q₂.radical = M := by
     apply le_antisymm
     · exact hM_max.isPrime.radical_le_iff.mpr hQ2_le_M
     · rw [Ideal.span_le]
       rintro f (rfl | rfl)
-      · exact ⟨2, Ideal.subset_span (Set.mem_insert _ _)⟩
+      · exact ⟨2, Ideal.subset_span (Set.mem_insert_self _ _)⟩
       · refine ⟨2, ?_⟩
         have hsq : X₁ ^ 2 = (X₀ + X₁) * (X₁ - X₀) + X₀ ^ 2 := by ring
         rw [hsq]
         exact Q₂.add_mem (Q₂.mul_mem_right _ (Ideal.subset_span (Set.mem_insert_of_mem _ rfl)))
-          (Ideal.subset_span (Set.mem_insert _ _))
+          (Ideal.subset_span (Set.mem_insert_self _ _))
   have hQ1_prim : Q₁.IsPrimary :=
     Ideal.isPrimary_of_isMaximal_radical (hQ1_rad ▸ hM_max)
   have hQ2_prim : Q₂.IsPrimary :=
@@ -1427,7 +1426,7 @@ theorem embedded_primary_component_nonunique (K : Type u) [Field K] :
         · exact Q₀.mul_mem_right X₁ (Ideal.subset_span rfl)
       · rw [Ideal.span_le]
         rintro f (rfl | rfl)
-        · exact Ideal.subset_span (Set.mem_insert _ _)
+        · exact Ideal.subset_span (Set.mem_insert_self _ _)
         · exact Q₁.mul_mem_left X₀ (Ideal.subset_span (Set.mem_insert_of_mem _ rfl))
     · intro f ⟨hf0, hf1⟩
       have hf1' : f ∈ Ideal.span {X₀ ^ 2, X₁} := hf1
@@ -1450,11 +1449,11 @@ theorem embedded_primary_component_nonunique (K : Type u) [Field K] :
       · exact hI_eq_Q01.le.trans inf_le_left
       · rw [Ideal.span_le]
         rintro f (rfl | rfl)
-        · exact Ideal.subset_span (Set.mem_insert _ _)
+        · exact Ideal.subset_span (Set.mem_insert_self _ _)
         · have heq : X₀ * X₁ = X₀ * (X₀ + X₁) - X₀ ^ 2 := by ring
           rw [heq]
           exact Q₂.sub_mem (Q₂.mul_mem_left X₀ (Ideal.subset_span (Set.mem_insert_of_mem _ rfl)))
-            (Ideal.subset_span (Set.mem_insert _ _))
+            (Ideal.subset_span (Set.mem_insert_self _ _))
     · intro f ⟨hf0, hf2⟩
       have hf2' : f ∈ Ideal.span {X₀ ^ 2, X₀ + X₁} := hf2
       rw [Ideal.mem_span_pair] at hf2'

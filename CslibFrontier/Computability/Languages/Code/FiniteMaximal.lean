@@ -320,7 +320,7 @@ private theorem maximal_iff_isMaximalCode {P : Set (List α) → Prop} {S : Set 
   refine ⟨fun h => ⟨h.1, by_contra fun hm => ?_⟩, fun ⟨hS, hm⟩ => hm.maximal hS hP⟩
   obtain ⟨y, hy0, hnf, hub⟩ :=
     exists_unbordered_of_not_isMaximalCode (hP _ h.1) (hcm (hP _ h.1)) hm
-  have hyS := h.2 (hins _ y h.1 hy0 hnf hub) (Set.subset_insert y _) (Set.mem_insert y _)
+  have hyS := h.2 (hins _ y h.1 hy0 hnf hub) (Set.subset_insert y _) (Set.mem_insert_self y _)
   exact hnf [y] (by simpa using hyS) (by simp)
 
 /-- Adding a nonempty word keeps `[]` out of a language. -/

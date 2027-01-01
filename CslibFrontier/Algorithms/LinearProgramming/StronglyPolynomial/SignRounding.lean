@@ -408,7 +408,7 @@ theorem exists_comparison_directions (v : Fin p → ℝ) (M D : ℤ)
       let T := S ⊔ Submodule.span ℝ {toLp 2 (fun i => (z i : ℝ))}
       have hdim : Module.finrank ℝ S < Module.finrank ℝ T :=
         Submodule.finrank_lt_finrank_of_lt <| lt_of_le_of_ne (le_sup_left : S ≤ T) fun h =>
-          hnew (h.symm ▸ (le_sup_right : _ ≤ T) (Submodule.subset_span (Set.mem_singleton _)))
+          hnew (h.symm ▸ (le_sup_right : _ ≤ T) (Submodule.subset_span (Set.mem_singleton_self _)))
       obtain ⟨zs, hlen, hbound, hall⟩ := ih T (by omega)
       refine ⟨z :: zs, by simpa using hlen, fun z' hz' =>
         (List.mem_cons.mp hz').elim (· ▸ hz) (hbound z'), fun a ha hS => ?_⟩

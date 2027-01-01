@@ -259,12 +259,12 @@ theorem two_mul_le_of_isTester_uniform_prod [NeZero m] {k : ℕ}
     (hT : IsTester T {uniformOfFintype (Fin m × Bool)} δ) (hδ : δ ≤ 1 / 2) :
     (2 * m : ℝ) ≤ 52 * k ^ 2 * δ ^ 4 := by
   rcases le_or_gt δ 0 with hδ0 | hδ0
-  · linarith [hT.accept _ (Set.mem_singleton _),
+  · linarith [hT.accept _ (Set.mem_singleton_self _),
       hT.reject (uniformOfFintype (Fin m × Bool)) fun q hq => by
         simpa [Set.mem_singleton_iff.mp hq] using hδ0]
   have hε : |2 * δ| ≤ 1 := by grind
   have h3 : 1 / 3 ≤ dist (iid (uniformOfFintype (Fin m × Bool)) k) (paninskiMixture m hε k) :=
-    one_third_le_dist_iid_bind hT (Set.mem_singleton _) (uniformOfFintype (Fin m → Bool))
+    one_third_le_dist_iid_bind hT (Set.mem_singleton_self _) (uniformOfFintype (Fin m → Bool))
       (fun σ => paninski hε σ) fun σ q hq => by
         rw [Set.mem_singleton_iff.mp hq, dist_paninski_uniform, abs_of_pos (by linarith)]
         linarith

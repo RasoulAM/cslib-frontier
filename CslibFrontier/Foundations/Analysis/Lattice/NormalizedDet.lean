@@ -1157,7 +1157,8 @@ private theorem exists_triangular_int_basis {r : ℕ} (M : Submodule ℤ (Fin r 
             (fun hlt => hx.2 j (by omega))⟩
       exact ⟨m, u.map (LinearEquiv.ofEq _ _ hEq), ι, hmono, fun s =>
         ⟨Nat.lt_succ_of_lt (hprop s).1, (hprop s).2.1, (hprop s).2.2⟩⟩
-    · obtain ⟨w, hw⟩ : d ∈ LinearMap.range φ := hgen ▸ Submodule.subset_span (Set.mem_singleton d)
+    · obtain ⟨w, hw⟩ : d ∈ LinearMap.range φ :=
+        hgen ▸ Submodule.subset_span (Set.mem_singleton_self d)
       have hdvd (x : truncSubmodule M (k + 1)) : d ∣ x.val ⟨k, hk⟩ :=
         let ⟨q, hq⟩ := Submodule.mem_span_singleton.mp (hgen.symm ▸ ⟨x, rfl⟩)
         ⟨q, hq.symm.trans (mul_comm q d)⟩
@@ -1630,7 +1631,7 @@ theorem span_inf_span_singleton_eq {U : Submodule ℤ E} {v : E}
   have hm1 : (m : ℝ) • v ∈ (U ⊓ (Submodule.span ℝ ({v} : Set E)).restrictScalars ℤ :
       Submodule ℤ E) := by
     rw [Int.cast_smul_eq_zsmul]
-    exact ⟨hmU, Submodule.smul_mem _ m (Submodule.subset_span (Set.mem_singleton _))⟩
+    exact ⟨hmU, Submodule.smul_mem _ m (Submodule.subset_span (Set.mem_singleton_self _))⟩
   refine Submodule.span_le.mpr (Set.singleton_subset_iff.mpr ?_)
   have hv_eq : v = (m : ℝ)⁻¹ • ((m : ℝ) • v) := by
     rw [smul_smul, inv_mul_cancel₀ (Int.cast_ne_zero.mpr hm0), one_smul]

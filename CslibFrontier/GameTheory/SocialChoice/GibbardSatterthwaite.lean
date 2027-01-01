@@ -185,7 +185,7 @@ theorem IsMaskinMonotone.isStrategyProof (hf : f.IsMaskinMonotone) : f.IsStrateg
     · simpa only [P', Function.update_of_ne hj] using hy
   have h2 : f P' = f Q := hf.apply_eq fun j y hy => by
     rcases eq_or_ne j i with rfl | hj
-    · simp only [P', Function.update_self, (P j).toTopSet_prefers_of_mem (Set.mem_insert _ _),
+    · simp only [P', Function.update_self, (P j).toTopSet_prefers_of_mem (Set.mem_insert_self _ _),
         Set.mem_insert_iff, Set.mem_singleton_iff, not_or]
       rcases eq_or_ne y (f Q) with rfl | hneQ
       · exact absurd hy ((Q j).irrefl _)
@@ -225,8 +225,8 @@ theorem IsMaskinMonotone.apply_ne (hf : f.IsMaskinMonotone) {a b : A}
   -- But everyone now ranks `a` at the top.
   have h2 : f (P.toTopSet {a, b}) = a := hf.apply_eq_of_isTop ha fun i x hx => by
     rcases eq_or_ne x b with rfl | hxb
-    · exact ((P i).toTopSet_prefers_iff_of_mem (Set.mem_insert a _) hb).2 (h i)
-    · exact (P i).toTopSet_prefers_of_mem_of_notMem (Set.mem_insert a _) (by simp [hx, hxb])
+    · exact ((P i).toTopSet_prefers_iff_of_mem (Set.mem_insert_self a _) hb).2 (h i)
+    · exact (P i).toTopSet_prefers_of_mem_of_notMem (Set.mem_insert_self a _) (by simp [hx, hxb])
   exact hab (h2.symm.trans (h1.trans hPb))
 
 /-- **The claim** of [Nisan2007] (proof of Lemmas 9.10 and 9.11): if every voter moves the
@@ -276,7 +276,7 @@ include hf
 theorem IsMaskinMonotone.apply_toTopSet_pair (P : Profile V A) {a b : A}
     (ha : a ∈ Set.range f) : f (P.toTopSet {a, b}) = a ∨ f (P.toTopSet {a, b}) = b := by
   simpa only [Set.mem_insert_iff, Set.mem_singleton_iff] using
-    hf.apply_toTopSet_mem (Set.mem_insert a {b}) ha P
+    hf.apply_toTopSet_mem (Set.mem_insert_self a {b}) ha P
 
 /-- Transitivity of the induced social ranking ([Nisan2007], proof of Lemma 9.10). -/
 theorem IsMaskinMonotone.apply_toTopSet_pair_trans (P : Profile V A) {a b c : A}
@@ -288,7 +288,7 @@ theorem IsMaskinMonotone.apply_toTopSet_pair_trans (P : Profile V A) {a b c : A}
   · exact hab
   rcases eq_or_ne a c with rfl | _
   · simpa only [Set.pair_eq_singleton, Set.mem_singleton_iff] using
-      hf.apply_toTopSet_mem (Set.mem_insert a {a}) ha P
+      hf.apply_toTopSet_mem (Set.mem_insert_self a {a}) ha P
   have hsub {x y : A} (hx : x ∈ ({a, b, c} : Set A)) (hy : y ∈ ({a, b, c} : Set A)) :
       ({x, y} : Set A) ⊆ {a, b, c} := Set.insert_subset hx (Set.singleton_subset_iff.2 hy)
   have ha' : a ∈ ({a, b, c} : Set A) := by simp
@@ -330,7 +330,7 @@ private theorem isPareto_induced [Nonempty V] (r₀ : Ranking A) : (induced hf r
   refine hf.apply_ne a.property hab (P := (extendProfile r₀ P).toTopSet {(b : A), (a : A)})
     (fun j => ?_) hba
   exact ((r₀.extend (P j)).toTopSet_prefers_iff_of_mem (Set.mem_insert_of_mem _ rfl)
-    (Set.mem_insert _ _)).2 ((r₀.extend_prefers_of_mem (P j) a.property b.property).2 (h j))
+    (Set.mem_insert_self _ _)).2 ((r₀.extend_prefers_of_mem (P j) a.property b.property).2 (h j))
 
 /-- The induced social welfare function satisfies independence of irrelevant alternatives
 ([Nisan2007], proof of Lemma 9.11). -/
@@ -338,7 +338,7 @@ private theorem isIIA_induced (r₀ : Ranking A) : (induced hf r₀).IsIIA := by
   intro P Q a b h
   change f ((extendProfile r₀ P).toTopSet {(a : A), (b : A)}) = a ↔
     f ((extendProfile r₀ Q).toTopSet {(a : A), (b : A)}) = a
-  rw [hf.apply_toTopSet_congr (Set.mem_insert (a : A) _) a.property (P := extendProfile r₀ P)
+  rw [hf.apply_toTopSet_congr (Set.mem_insert_self (a : A) _) a.property (P := extendProfile r₀ P)
     (Q := extendProfile r₀ Q) fun i x y hx hy => ?_]
   have hab : (r₀.extend (P i)).Prefers a b ↔ (r₀.extend (Q i)).Prefers a b := by
     rw [r₀.extend_prefers_of_mem _ a.property b.property,
@@ -377,8 +377,8 @@ theorem isDictatorial_of_isMaskinMonotone [Finite V] (hf : f.IsMaskinMonotone)
     hn (fun i => (P i).restrict (Set.range f)) ⟨x, hx⟩ ⟨f P, ⟨P, rfl⟩⟩
       ((P n).restrict_prefers.2 hnx) ?_⟩
   change f ((extendProfile r₀ _).toTopSet {f P, x}) = f P
-  rw [hf.apply_toTopSet_congr (Set.mem_insert (f P) _) ⟨P, rfl⟩ (P := P) fun i y z hy hz => ?_]
-  · exact hf.apply_toTopSet_of_mem (Set.mem_insert _ _)
+  rw [hf.apply_toTopSet_congr (Set.mem_insert_self (f P) _) ⟨P, rfl⟩ (P := P) fun i y z hy hz => ?_]
+  · exact hf.apply_toTopSet_of_mem (Set.mem_insert_self _ _)
   · have hS : ({f P, x} : Set A) ⊆ Set.range f :=
       Set.insert_subset ⟨P, rfl⟩ (Set.singleton_subset_iff.2 hx)
     exact ((r₀.extend_prefers_of_mem _ (hS hy) (hS hz)).trans (P i).restrict_prefers).symm

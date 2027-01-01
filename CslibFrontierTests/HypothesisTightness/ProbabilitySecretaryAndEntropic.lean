@@ -77,7 +77,7 @@ private theorem matroid_free01_run_empty
   have hwx : w x ≤ 2 := by
     have hind := Matroid.freeOn_indep_iff.mp
       ((@thresholdPriceRun_indep _ _ _ _ inst w σ j).subset (Set.singleton_subset_iff.mpr hx))
-    rcases hind (Set.mem_singleton x) with rfl | rfl <;> norm_num [w]
+    rcases hind (Set.mem_singleton_self x) with rfl | rfl <;> norm_num [w]
   have hex : ∃ y ∈ sampleSet σ ((Fintype.card (Fin 5) + 1) / 2),
       y ∉ ({0, 1} : Finset (Fin 5)) := Finset.not_subset.mp fun hsub => by
     have hcard : (sampleSet σ ((Fintype.card (Fin 5) + 1) / 2)).card = 3 := by

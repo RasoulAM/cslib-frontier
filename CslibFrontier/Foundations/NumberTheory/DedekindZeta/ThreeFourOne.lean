@@ -292,7 +292,7 @@ theorem dedekindZeta_extension_ne_zero_of_re_eq_one
   let t : ℝ := s.im
   have hs_eq : s = 1 + (t : ℂ) * I := Complex.ext (by simp [hs]) (by simp [t])
   have h_pole_x : Tendsto (fun x : ℝ ↦ (x : ℂ) * Z (1 + (x : ℂ))) (𝓝[>] 0)
-      (𝓝 (dedekindZeta_residue K : ℂ)) := by
+      (𝓝 (dedekindZetaResidue K : ℂ)) := by
     have hmap : Tendsto (fun x : ℝ ↦ (1 : ℝ) + x) (𝓝[>] 0) (𝓝[>] 1) := by
       refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
       · have hc : Continuous (fun x : ℝ ↦ (1 : ℝ) + x) := by fun_prop
@@ -344,19 +344,19 @@ end TrigonometricPositivityAndNonvanishing
 section Examples
 
 private lemma absNorm_map_ringOfIntegersEquiv (I : Ideal (𝓞 ℚ)) :
-    Ideal.absNorm (I.map (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ)) = Ideal.absNorm I := by
+    Ideal.absNorm (I.map Rat.ringOfIntegersEquiv.toRingHom) = Ideal.absNorm I := by
   by_cases hI : I = ⊥
   · subst hI
     simp
-  have hmap : I.map (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ) ≠ ⊥ := by
+  have hmap : I.map Rat.ringOfIntegersEquiv.toRingHom ≠ ⊥ := by
     intro h0
     apply hI
-    have := congrArg (Ideal.map (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ)) h0
+    have := congrArg (Ideal.map Rat.ringOfIntegersEquiv.symm.toRingHom) h0
     simpa [Ideal.map_map] using this
   rw [Ideal.absNorm_of_ne_bot hmap, Ideal.absNorm_of_ne_bot hI, Submodule.cardQuot_apply,
     Submodule.cardQuot_apply]
-  let e : (𝓞 ℚ ⧸ I) ≃+* (ℤ ⧸ I.map (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ)) :=
-    Ideal.quotientEquiv I (I.map (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ)) Rat.ringOfIntegersEquiv rfl
+  let e : (𝓞 ℚ ⧸ I) ≃+* (ℤ ⧸ I.map Rat.ringOfIntegersEquiv.toRingHom) :=
+    Ideal.quotientEquiv I (I.map Rat.ringOfIntegersEquiv.toRingHom) Rat.ringOfIntegersEquiv rfl
   exact (Nat.card_congr e.toEquiv).symm
 
 private lemma dedekindZeta_rat_eq_riemannZeta {s : ℂ} (hs : 1 < s.re) :
@@ -365,11 +365,11 @@ private lemma dedekindZeta_rat_eq_riemannZeta {s : ℂ} (hs : 1 < s.re) :
   refine LSeries_congr (fun {n} _ ↦ ?_) s
   have hcard : Nat.card {I : Ideal (𝓞 ℚ) // Ideal.absNorm I = n} = 1 := by
     let e : {I : Ideal (𝓞 ℚ) // Ideal.absNorm I = n} ≃ {J : Ideal ℤ // Ideal.absNorm J = n} :=
-      { toFun := fun I ↦ ⟨I.val.map (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ),
+      { toFun := fun I ↦ ⟨I.val.map Rat.ringOfIntegersEquiv.toRingHom,
           (absNorm_map_ringOfIntegersEquiv I.val).trans I.property⟩
-        invFun := fun J ↦ ⟨J.val.map (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ), by
-          have hinv : (J.val.map (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ)).map
-              (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ) = J.val := by
+        invFun := fun J ↦ ⟨J.val.map Rat.ringOfIntegersEquiv.symm.toRingHom, by
+          have hinv : (J.val.map Rat.ringOfIntegersEquiv.symm.toRingHom).map
+              Rat.ringOfIntegersEquiv.toRingHom = J.val := by
             simpa [RingEquiv.symm_symm] using
               (Ideal.map_of_equiv (I := J.val) Rat.ringOfIntegersEquiv.symm)
           rw [← absNorm_map_ringOfIntegersEquiv, hinv]

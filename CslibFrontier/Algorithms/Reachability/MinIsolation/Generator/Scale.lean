@@ -56,7 +56,7 @@ private theorem advance_spec (s : ScaleState) :
   · have hdiv := Nat.multiplicity_div h.2
     have hpos := one_le_multiplicity_of_dvd h.1 h.2
     refine ⟨Nat.div_le_self _ _, hdiv, ?_⟩
-    simp only [scaleAccumulatedWeight, Nat.padicValNat_def, hdiv, ← mul_assoc, ← pow_succ,
+    simp only [scaleAccumulatedWeight, trailingZeros_eq_multiplicity, hdiv, ← mul_assoc, ← pow_succ,
       Nat.sub_add_cancel hpos]
   · have hzero : multiplicity 2 s.remaining = 0 :=
       Nat.multiplicity_eq_zero_iff.2 (by tauto)
@@ -92,7 +92,7 @@ private theorem length_run_le (p : ℕ × ℕ) (j : ℕ) :
   have hpow := Nat.size_pow_le 6 (multiplicity 2 p.1)
   have hmul := Nat.size_mul_le (6 ^ multiplicity 2 p.1) p.2
   have hval := multiplicity_le_size p.1
-  simp only [scaleAccumulatedWeight, Nat.padicValNat_def] at hvalueSize
+  simp only [scaleAccumulatedWeight, trailingZeros_eq_multiplicity] at hvalueSize
   change (6 ^ multiplicity 2 p.1).size ≤ multiplicity 2 p.1 * 3 + 1 at hpow
   enc_len [encScaleState_apply, encScaleStateFields, encArguments, length_encNat_eq_size]
 
@@ -115,7 +115,7 @@ theorem scaleAccumulatedWeight_inSpace :
   refine (encScaleState_value_budget hrun).of_enc_eq fun p => congrArg encNat ?_
   obtain ⟨-, hval, hweight⟩ := run_spec p p.1.size
   rw [Nat.sub_eq_zero_of_le (multiplicity_le_size p.1)] at hval
-  simpa only [scaleAccumulatedWeight, Nat.padicValNat_def, hval, pow_zero, one_mul]
+  simpa only [scaleAccumulatedWeight, trailingZeros_eq_multiplicity, hval, pow_zero, one_mul]
     using hweight.symm
 
 end Cslib.Reachability.Hoza

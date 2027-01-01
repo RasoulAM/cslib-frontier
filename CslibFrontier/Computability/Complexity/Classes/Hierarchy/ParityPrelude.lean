@@ -150,7 +150,7 @@ public theorem exists_loadParityWorkWords (timed : TimedRoundTapes layout)
       (tm : MultiTapeTM ((K + 5) + scratch) Bool Q),
       ∀ x : List Bool,
         let B := x.length + bound x.length + 1
-        TransformsTapes tm (fun input ws => input = x ∧ ws = fun _ => [])
+        TransformsInSpace tm (fun input ws => input = x ∧ ws = fun _ => [])
           (fun _ _ ws out => ws = Fin.append (parityWorkWords timed reserve bound overhead x)
             (fun _ => []) ∧ out = []) (C * B) (C * B) := by
   let B (x : List Bool) := x.length + bound x.length

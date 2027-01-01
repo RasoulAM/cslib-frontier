@@ -49,7 +49,7 @@ theorem ofFinite_finiteGraph (D : Diagram Γ a b) :
     change List.ofFn (fun i : Fin L.length => f (L.get i)) = _
     simp only [finiteVertexList, List.map_map]
     change List.ofFn (fun i : Fin L.length => f (L.get i)) = L.map f
-    rw [List.ofFn_comp', List.ofFn_get]
+    rw [List.ofFn_comp, List.ofFn_get]
   · rfl
 
 /-- Compiling the word of a closed diagram gives exactly its finite graph data. -/

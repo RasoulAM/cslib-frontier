@@ -870,7 +870,7 @@ theorem dedekind_mod_prime_cycleType (f : Polynomial ℤ) (hf : f.Monic) {p : �
       intro x _
       obtain ⟨a, rfl⟩ := Ideal.Quotient.mk_surjective x
       exact Subring.closure_induction
-        (p := fun y hy => πA ⟨y, hy⟩ ∈ Algebra.adjoin (ZMod p) (Set.range αbar))
+        (motive := fun y hy => πA ⟨y, hy⟩ ∈ Algebra.adjoin (ZMod p) (Set.range αbar))
         (fun _ ⟨k, hk⟩ => by
           subst hk
           exact Algebra.subset_adjoin ⟨k, rfl⟩)

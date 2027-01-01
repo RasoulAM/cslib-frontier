@@ -755,7 +755,7 @@ private example :
           sfeBitsIn.party.queryDecoder.decode_enc _]
         simp only [fsfe, SFEState.input, s₁, StateT.run, ProbComp.eval_pure, PMF.support_pure,
           Option.isNone_none, ↓reduceIte, hupd (fun _ => none) (some x)]
-        exact Set.mem_singleton _)).trans
+        exact Set.mem_singleton_self _)).trans
         (Nat.add_le_add_left ((hgrowth reqIn).trans
           (Nat.mul_le_mul_left cg (Nat.pow_le_pow_left (by omega) dg))) _)
     have hs₂ : (cert.stateCodec.enc s₂).length ≤
@@ -766,7 +766,7 @@ private example :
         simp only [fsfe, SFEState.backdoor, SFEState.allSubmitted, s₁, s₂, StateT.run,
           ProbComp.eval_pure, PMF.support_pure, Fin.forall_fin_one, Option.isSome_some,
           decide_true, Bool.not_false, Bool.and_self, ↓reduceIte, hupd (fun _ => false) true]
-        exact Set.mem_singleton _)
+        exact Set.mem_singleton_self _)
     have hstep := hout (reqQ, cert.stateCodec.enc s₂)
       (pPort.reply (some (.output (List.replicate (2 ^ k) false))), cert.stateCodec.enc s₂) (by
         have hdec := cert.stateCodec.decode_enc (s₂ : (fsfe fExp).State)

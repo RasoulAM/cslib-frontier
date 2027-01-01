@@ -84,7 +84,7 @@ private theorem finite_support (hx : x ∈ hull V) :
     ∃ S : Set (ι → G), S.Finite ∧ S ⊆ V ∧ x ∈ hull S := by
   apply hx {y | ∃ S : Set (ι → G), S.Finite ∧ S ⊆ V ∧ y ∈ hull S}
   · exact fun v hv => ⟨{v}, Set.finite_singleton _, Set.singleton_subset_iff.mpr hv,
-      subset_hull (Set.mem_singleton v)⟩
+      subset_hull (Set.mem_singleton_self v)⟩
   rintro y ⟨S, hs, hsv, hy⟩ z ⟨T, ht, htv, hz⟩ a b
   refine ⟨S ∪ T, hs.union ht, Set.union_subset hsv htv, ?_⟩
   exact fun U h c => c _ (hy U (Set.Subset.trans Set.subset_union_left h) c)

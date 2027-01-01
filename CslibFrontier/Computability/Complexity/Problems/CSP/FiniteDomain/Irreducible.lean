@@ -265,7 +265,7 @@ theorem fixVar_spec {d : ℕ} {I : MultiSortedCSP} (hwf : I.WellFormed d)
     split_ifs at hg ⊢ with hyx
     · have hconst : g = fun _ => a := funext fun j => Set.mem_singleton_iff.mp (hg j)
       rw [hconst, hidem]
-      exact Set.mem_singleton a
+      exact Set.mem_singleton_self a
     · exact hpoly.1 y hy g hg
 
 /-- Fixing `x` to an existing domain element `a ∈ I.domSet d x` does not increase the encoded

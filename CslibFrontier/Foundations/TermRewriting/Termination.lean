@@ -309,7 +309,7 @@ private example :
   refine ⟨⟨fun x => Empty.elim x⟩, fun f => Empty.elim f, fun _ _ ρ => Empty.elim (ρ ()),
     fun hterm => ?_⟩
   have hstep : Step R (.var () : FirstOrder.Language.empty.Term Unit) (.var ()) :=
-    step_root (Set.mem_singleton _) Term.var
+    step_root (Set.mem_singleton_self _) Term.var
   exact (Terminating.iff_isEmpty_chain.mp hterm).false ⟨fun _ => .var (), fun _ => hstep⟩
 
 private abbrev nonMonoLang : FirstOrder.Language.{0, 0} where
@@ -347,11 +347,11 @@ private example :
       simp [c, d, f, Constants.term, Functions.apply₁, Structure.funMap]
   · have hcd : Step R c d := by
       simpa only [c, d, subst_constants_term] using
-        step_root (R := R) (Set.mem_insert _ _) (Empty.elim : Empty → nonMonoLang.Term Empty)
+        step_root (R := R) (Set.mem_insert_self _ _) (Empty.elim : Empty → nonMonoLang.Term Empty)
     have h1 : Step R (f c) (f d) := hcd.apply₁ ()
     have h2 : Step R (f d) (f c) := by
       simpa only [c, d, f, subst_apply₁, subst_constants_term] using
-        step_root (R := R) (Set.mem_insert_of_mem _ (Set.mem_singleton _))
+        step_root (R := R) (Set.mem_insert_of_mem _ (Set.mem_singleton_self _))
           (Empty.elim : Empty → nonMonoLang.Term Empty)
     refine (Terminating.iff_isEmpty_chain.mp hterm).false
       ⟨fun n => if n % 2 = 0 then f c else f d, fun n => ?_⟩

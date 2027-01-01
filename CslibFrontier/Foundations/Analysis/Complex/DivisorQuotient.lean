@@ -250,7 +250,7 @@ theorem divisorCanonicalProduct_eq_fiber_mul_complement {m : ℕ} {f : ℂ → �
     exact hasProd_prod_of_ne_finset_one fun p hp =>
       ite_eq_right (mt (mem_divisorFiber f U z₀ p).mpr hp)
   have hcomp := (hasProdUniformlyOn_divisorComplementCanonicalProduct z₀ isCompact_singleton
-    h_sum).hasProd (mem_singleton z)
+    h_sum).hasProd (mem_singleton_self z)
   rw [divisorCanonicalProduct_def]
   refine HasProd.tprod_eq ?_
   convert hfib.mul hcomp using 1

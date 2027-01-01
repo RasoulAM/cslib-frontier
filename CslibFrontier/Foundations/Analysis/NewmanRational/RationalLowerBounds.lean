@@ -465,7 +465,7 @@ private theorem hurwitz_complex_factor_bound {H : ℝ[X]} (hH : H ≠ 0) {x : �
         ((s.filter fun α : ℂ => α.re < 0).map
           fun α => Real.log ((x + (-α.re)) / |x - (-α.re)|)).sum := fun s => by
     induction s using Multiset.induction_on with
-    | empty =>
+    | zero =>
       intro _
       simp
     | cons α s ih =>
@@ -526,7 +526,7 @@ private theorem hurwitz_good_sum_le {H : ℝ[X]} (hH : H ≠ 0) {δ h : ℝ} (h�
           Real.log ((hurwitzGridPt δ h j + (-α.re)) / |hurwitzGridPt δ h j - (-α.re)|)).sum ≤
         (s.card : ℝ) * (72 / 10) := fun s => by
     induction s using Multiset.induction_on with
-    | empty =>
+    | zero =>
       intro _
       simp
     | cons α s ih =>

@@ -153,7 +153,7 @@ theorem toReal_klDiv_dirac [IsProbabilityMeasure ν] {a : α} (ha : ν {a} ≠ 0
   have hac := dirac_absolutelyContinuous ha
   have hmass := congrArg (· {a}) (Measure.withDensity_rnDeriv_eq _ ν hac)
   rw [withDensity_apply _ (measurableSet_singleton a), lintegral_singleton,
-    Measure.dirac_apply_of_mem (Set.mem_singleton a)] at hmass
+    Measure.dirac_apply_of_mem (Set.mem_singleton_self a)] at hmass
   rw [toReal_klDiv_of_measure_eq hac (by simp), integral_dirac, llr,
     ENNReal.eq_inv_of_mul_eq_one_left hmass, ENNReal.toReal_inv, Real.log_inv, measureReal_def]
 

@@ -1839,7 +1839,7 @@ private theorem not_steadyCert_storeReplyAdv :
           (WordInterface.net listRepNetPort).mem_support_lowerWith_query
             listRepReadResp (r k) _ le_rfl, ?_⟩, rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve _ req s₀ _ hmem).trans (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ _ []) _)
   exact Set.infinite_range_of_injective (f := st)
     (fun _ _ h => hr_inj (listRepNetPort.reply.injective ((cert.codec 0 ∅).enc.injective h)))

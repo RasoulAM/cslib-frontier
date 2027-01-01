@@ -158,7 +158,7 @@ example :
         (booleanAxioms Empty ℚ)) 0 := by
   refine RefutableInDegree.of_sum (ι := Unit) (κ := Empty)
     (fun _ => 1) (fun _ => Algebraic.subsetSumPoly (fun _ : Empty => (1 : ℚ)) (-1))
-    (fun i => i.elim) (fun _ => Set.mem_insert _ _) ?_ (fun i => i.elim) (fun i => i.elim)
+    (fun i => i.elim) (fun _ => Set.mem_insert_self _ _) ?_ (fun i => i.elim) (fun i => i.elim)
     (fun i => i.elim) ?_
   · intro _
     simp [Algebraic.subsetSumPoly]

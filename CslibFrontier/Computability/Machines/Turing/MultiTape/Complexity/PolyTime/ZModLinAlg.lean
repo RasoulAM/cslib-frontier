@@ -508,12 +508,13 @@ theorem spanOfBasis_insertBasis {p N : ℕ} (hp : p.Prime) {B : PivotBasis} {v :
     · rw [SetLike.mem_coe, toZModVec_scaleMod]
       exact Submodule.smul_mem _ _ (by
         simpa only [sub_add_cancel] using Submodule.add_mem _ (Submodule.mem_sup_left hsub)
-          (Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton (toZModVec p N v)))))
+          (Submodule.mem_sup_right
+            (Submodule.subset_span (Set.mem_singleton_self (toZModVec p N v)))))
     · let S := spanOfBasis p N B ⊔ Submodule.span (ZMod p)
         {toZModVec p N (scaleMod p (BinaryGcd.modInv (r.getD piv 0) p) r)}
       have hnew : (BinaryGcd.modInv (r.getD piv 0) p : ZMod p) • toZModVec p N r ∈ S := by
         rw [← toZModVec_scaleMod]
-        exact Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton _))
+        exact Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton_self _))
       have hr_in : toZModVec p N r ∈ S := by
         have h := Submodule.smul_mem S (r.getD piv 0 : ZMod p) hnew
         rwa [smul_smul, hmul1, one_smul] at h

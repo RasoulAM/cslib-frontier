@@ -139,7 +139,8 @@ theorem rel_edgePartition_iff_reachable {n : ℕ} {W : Type}
     (es : List (WeightedEdge n W)) (x y : Fin n) :
     (edgePartition es).rel x y = true ↔ (toSimpleGraph es).Reachable x y := by
   rw [rel_edgePartition_iff_eqvGen]
-  refine ⟨fun h => (SimpleGraph.reachable_is_equivalence _).eqvGen_iff.mp (h.mono ?_), ?_⟩
+  refine ⟨fun h =>
+      (Equivalence.of_isEquiv (toSimpleGraph es).Reachable).eqvGen_iff.mp (h.mono ?_), ?_⟩
   · rintro _ _ ⟨e, he, rfl, rfl⟩
     rcases eq_or_ne e.u e.v with heq | hne
     · rw [heq]

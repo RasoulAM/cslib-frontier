@@ -41,7 +41,7 @@ private theorem ofFn_get_cast {α β : Type*} (xs : List α) {n : ℕ} (h : n = 
     (f : α → β) : List.ofFn (fun i : Fin n => f (xs.get (i.cast h))) = xs.map f := by
   subst n
   simpa only [Fin.cast_refl, id_eq] using
-    (List.ofFn_comp' xs.get f).trans (congrArg (List.map f) (List.ofFn_get xs))
+    (List.ofFn_comp xs.get f).trans (congrArg (List.map f) (List.ofFn_get xs))
 
 /-- The explicit boundary list is exactly the actual dependent boundary map's enumeration. -/
 private theorem ofFn_port (v : Vert U C R) :

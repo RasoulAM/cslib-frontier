@@ -1734,7 +1734,7 @@ private theorem not_echoBitsAdv_isReplyBounded (n : ℕ) {NetQ NetR : Type}
       p.replyBound (((echoBitsAdv n NetQ NetR p.secParam p.corrupted).handle q).run ())) := by
     simp only [echoBitsAdv, StateT.run, ProbOracleComp.lowerWith_pure, OracleComp.support,
       OracleComp.supportWith_pure]
-    exact Set.mem_singleton _
+    exact Set.mem_singleton_self _
   have h := hle p q () (q, ()) hmem
   change q.length ≤ bound p at h
   simp only [q, List.length_replicate] at h

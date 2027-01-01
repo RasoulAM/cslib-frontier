@@ -96,7 +96,7 @@ theorem card_le_of_independent_differences [Fintype κ] [Finite Y]
   have hcol : Submodule.span ℝ (Set.range M.col) ≤ Submodule.span ℝ {M.col z} ⊔ V := by
     apply Submodule.span_le.mpr
     rintro _ ⟨y, rfl⟩
-    exact Submodule.mem_sup.mpr ⟨M.col z, Submodule.subset_span (Set.mem_singleton _),
+    exact Submodule.mem_sup.mpr ⟨M.col z, Submodule.subset_span (Set.mem_singleton_self _),
       M.col y - M.col z, ⟨_, sub_mem_of_split hφ hF y z, rfl⟩, add_sub_cancel _ _⟩
   have h1 : Module.finrank ℝ (Submodule.span ℝ {M.col z}) ≤ 1 := by
     simpa using (finrank_span_le_card (R := ℝ) ({M.col z} : Set (↥s → ℝ)))

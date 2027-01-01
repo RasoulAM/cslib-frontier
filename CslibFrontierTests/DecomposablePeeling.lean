@@ -199,12 +199,12 @@ def sharedDAG : DecomposableDAG (Fin 2) Bool (Fin 8) where
       subst hl hr
       simp only [dValues, mem_singleton_iff, mem_univ, and_true]
       exact ⟨fun h => funext fun ⟨i, hi⟩ => mem_singleton_iff.mp hi ▸ h,
-        fun h => congrFun h ⟨0, mem_singleton 0⟩⟩
+        fun h => congrFun h ⟨0, mem_singleton_self 0⟩⟩
     · injection hg with hl hr
       subst hl hr
       simp only [dValues, mem_singleton_iff, mem_univ, and_true]
       exact ⟨fun h => funext fun ⟨i, hi⟩ => mem_singleton_iff.mp hi ▸ h,
-        fun h => congrFun h ⟨0, mem_singleton 0⟩⟩
+        fun h => congrFun h ⟨0, mem_singleton_self 0⟩⟩
 
 private theorem sharedDAG_isDeterministic : sharedDAG.IsDeterministic := by
   intro v c hg u₁ hu₁ u₂ hu₂ hne
@@ -216,11 +216,11 @@ private theorem sharedDAG_isDeterministic : sharedDAG.IsDeterministic := by
     intro x hx₁ hx₂
     rcases hu₁ with rfl | rfl <;> rcases hu₂ with rfl | rfl
     · exact hne rfl
-    · have h1 : x 1 = false := congrFun hx₁ ⟨1, mem_singleton 1⟩
-      have h2 : x 1 = true := congrFun hx₂ ⟨1, mem_singleton 1⟩
+    · have h1 : x 1 = false := congrFun hx₁ ⟨1, mem_singleton_self 1⟩
+      have h2 : x 1 = true := congrFun hx₂ ⟨1, mem_singleton_self 1⟩
       rw [h1] at h2; cases h2
-    · have h1 : x 1 = true := congrFun hx₁ ⟨1, mem_singleton 1⟩
-      have h2 : x 1 = false := congrFun hx₂ ⟨1, mem_singleton 1⟩
+    · have h1 : x 1 = true := congrFun hx₁ ⟨1, mem_singleton_self 1⟩
+      have h2 : x 1 = false := congrFun hx₂ ⟨1, mem_singleton_self 1⟩
       rw [h1] at h2; cases h2
     · exact hne rfl
   · injection hg with hc
@@ -327,7 +327,7 @@ def unsmoothedFin3DAG : DecomposableDAG (Fin 3) (Fin 3) (Fin 5) where
       · exact ⟨3, Or.inr rfl, h1, h2⟩
     · rintro ⟨u, rfl | rfl, hu⟩
       · left
-        exact congrFun hu ⟨0, mem_singleton 0⟩
+        exact congrFun hu ⟨0, mem_singleton_self 0⟩
       · right
         exact hu
   scope_product v l r hg := by
@@ -356,7 +356,7 @@ def unsmoothedFin3DAG : DecomposableDAG (Fin 3) (Fin 3) (Fin 5) where
       exact ⟨funext fun ⟨i, hi⟩ => mem_singleton_iff.mp hi ▸ h1,
         funext fun ⟨i, hi⟩ => mem_singleton_iff.mp hi ▸ h2⟩
     · rintro ⟨h1, h2⟩
-      exact ⟨congrFun h1 ⟨1, mem_singleton 1⟩, congrFun h2 ⟨2, mem_singleton 2⟩⟩
+      exact ⟨congrFun h1 ⟨1, mem_singleton_self 1⟩, congrFun h2 ⟨2, mem_singleton_self 2⟩⟩
 
 /-- `unsmoothedFin3DAG` is unsmoothed: child `0` of the root union has scope `{0} ≠ univ`. -/
 theorem not_isSmooth_unsmoothedFin3DAG : ¬ unsmoothedFin3DAG.IsSmooth := by

@@ -688,7 +688,7 @@ private theorem ev_mem_basisSpan (p : MvPolynomial (Fin m × Fin n) R) :
   have mono (s : Fin m × Fin n →₀ ℕ) : ev R (monomial s 1) ∈ basisSpan R m n s.degree := by
     rw [← Finsupp.toMultiset_toFinsupp s]
     induction Finsupp.toMultiset s using Multiset.induction_on with
-    | empty =>
+    | zero =>
       simpa [indicator_bot, size] using indicator_mem_basisSpan (R := R) (⊥ : Condition m n)
     | cons v s ih =>
       rw [← Multiset.singleton_add, Multiset.toFinsupp_add, Multiset.toFinsupp_singleton,

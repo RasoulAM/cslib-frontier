@@ -24,7 +24,7 @@ theorem ComputableTidilyInTimeAndSpace.exists_onWords {α β : Type*}
     {f : α → β} {encIn : α ↪ List Bool} {encOut : β ↪ List Bool} {t s : α → ℕ}
     (h : ComputableTidilyInTimeAndSpace f encIn encOut t s) :
     ∃ (k : ℕ) (State : Type) (_ : Finite State) (tm : MultiTapeTM (k + 1 + 2) Bool State)
-      (i o : Fin (k + 1 + 2)), i ≠ o ∧ ∀ a, TransformsTapes tm
+      (i o : Fin (k + 1 + 2)), i ≠ o ∧ ∀ a, TransformsInSpace tm
         (fun _ ws => ws = Function.update (fun _ => []) i (encIn a))
         (fun _ ws ws' emitted => ws' = Function.update ws o (encOut (f a)) ∧ emitted = [])
         (t a + (encOut (f a)).length + 6)

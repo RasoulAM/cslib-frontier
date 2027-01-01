@@ -125,7 +125,7 @@ theorem cubeDerivableModulo_le_lowDegree : cubeDerivableModulo I F k ≤ lowDegr
 theorem mem_cubeDerivableModulo_of_sub_mem_of_mem {p q : (V → Bool) → R}
     (hp : p ∈ cubeDerivableModulo I F k) (hq : q ∈ lowDegree R V k) (h : q - p ∈ I) :
     q ∈ cubeDerivableModulo I F k := by
-  simpa using add_mem (mem_cubeDerivableModulo_of_sub_mem (Set.mem_insert 0 F)
+  simpa using add_mem (mem_cubeDerivableModulo_of_sub_mem (Set.mem_insert_self 0 F)
     (sub_mem hq (cubeDerivableModulo_le_lowDegree hp)) (by rwa [sub_zero])) hp
 
 /-- A function of degree at most `a` that is derivable modulo `I` can be multiplied by any function

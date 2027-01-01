@@ -182,7 +182,7 @@ theorem exists_linear_ker_ge_and_proj_eq_one {κ P F B : Type*} [Field F]
           Submodule.span F {LinearMap.proj (R := F) (φ := fun _ : κ => F) j},
         f₀ ⟨x, hx⟩ = 0) ∧
       f₀ ⟨LinearMap.proj (R := F) (φ := fun _ : κ => F) j,
-        Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton _))⟩ = 1 := by
+        Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton_self _))⟩ = 1 := by
   have hmain (E : Type _) [AddCommGroup E] [Module F E] (W V : Submodule F E) (e : W)
       (he : e.val ∉ V) :
       ∃ f₀ : Module.Dual F ↥W, (∀ x ∈ V, ∀ hx : x ∈ W, f₀ ⟨x, hx⟩ = 0) ∧ f₀ e = 1 := by
@@ -193,7 +193,7 @@ theorem exists_linear_ker_ge_and_proj_eq_one {κ P F B : Type*} [Field F]
     refine ⟨f₀, fun x hxV hxW => ?_, hf_one⟩
     exact congrArg (fun f : p →ₗ[F] F => f ⟨⟨x, hxW⟩, Submodule.mem_inf.mpr ⟨hxV, hxW⟩⟩) hf_ker
   exact hmain (Module.Dual F (κ → F)) _ V
-    ⟨_, Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton _))⟩ hnot
+    ⟨_, Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton_self _))⟩ hnot
 
 theorem card_extensions_linear_proj_eq_one {κ P F B : Type*} [Field F] [Finite F]
     [Finite κ] [AddCommGroup B] [Module F B] [Fintype B] (φ : (κ → F) →ₗ[F] (P → B))
@@ -201,7 +201,7 @@ theorem card_extensions_linear_proj_eq_one {κ P F B : Type*} [Field F] [Finite 
     Nat.card {f₀ : Module.Dual F ↥(linearDualSubmodule φ K ⊔
         Submodule.span F {LinearMap.proj (R := F) (φ := fun _ : κ => F) j}) //
       f₀ ⟨LinearMap.proj (R := F) (φ := fun _ : κ => F) j,
-        Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton _))⟩ = 1} ≤
+        Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton_self _))⟩ = 1} ≤
       Fintype.card B ^ K.card := by
   classical
   let := Fintype.ofFinite F
@@ -209,7 +209,7 @@ theorem card_extensions_linear_proj_eq_one {κ P F B : Type*} [Field F] [Finite 
   let W := linearDualSubmodule φ K ⊔
     Submodule.span F {LinearMap.proj (R := F) (φ := fun _ : κ => F) j}
   let e : W := ⟨LinearMap.proj (R := F) (φ := fun _ : κ => F) j,
-    Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton _))⟩
+    Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton_self _))⟩
   have hmem_K : ∀ u ∈ K, ∀ ψ : Module.Dual F B, linearDualPosMap φ u ψ ∈ W := fun u hu ψ =>
     Submodule.mem_sup_left (Submodule.mem_iSup_of_mem u
       (Submodule.mem_iSup_of_mem hu ⟨ψ, rfl⟩))
@@ -683,7 +683,7 @@ theorem subspaceAvoidance_fieldLinear {κ P F B : Type} [Fintype κ] [DecidableE
     (f₀ : Module.Dual F ↥(linearDualSubmodule φ K ⊔
       Submodule.span F {LinearMap.proj (R := F) (φ := fun _ : κ => F) j}))
     (hf₀ : f₀ ⟨LinearMap.proj (R := F) (φ := fun _ : κ => F) j,
-      Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton _))⟩ = 1) :
+      Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton_self _))⟩ = 1) :
     (((μ j).bind fun T => (uniformOfFintype (κ → F)).map fun x => (T, x)).toOuterMeasure
       {p | ∀ f ∈ linearDualSubmodule φ (p.1.queries (fun u => φ p.2 u + v₀ u) \ K),
         ∀ hf : f ∈ linearDualSubmodule φ K ⊔
@@ -727,7 +727,7 @@ theorem subspaceAvoidance_fieldLinear {κ P F B : Type} [Fintype κ] [DecidableE
         ((Module.evalEquiv F (κ → F)).apply_symm_apply Λ)
   refine ⟨z, ?_, fun x u huQ => ?_⟩
   · have hej : LinearMap.proj (R := F) (φ := fun _ : κ => F) j ∈ W :=
-      Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton _))
+      Submodule.mem_sup_right (Submodule.subset_span (Set.mem_singleton_self _))
     have hzj : z j = 1 := by
       calc z j = LinearMap.proj (R := F) (φ := fun _ : κ => F) j z := rfl
         _ = Λ (LinearMap.proj (R := F) (φ := fun _ : κ => F) j) := hz_eval _

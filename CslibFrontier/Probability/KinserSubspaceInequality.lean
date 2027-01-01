@@ -506,15 +506,15 @@ private def kinserSub {n : ℕ} (hn : 5 ≤ n) (D : Submodule (ZMod 2) (Fin n �
 
 private lemma kinserConstVec_mem_kinserDiagSub {n : ℕ} (hn : 5 ≤ n) :
     kinserConstVec ∈ kinserDiagSub hn :=
-  Submodule.subset_span (Set.mem_insert _ _)
+  Submodule.subset_span (Set.mem_insert_self _ _)
 
 private lemma kinserConstVec_mem_kinserSplitDiagSub {n : ℕ} {m : Fin n} (hm : 2 ≤ m.val) :
     kinserConstVec ∈ kinserSplitDiagSub m := by
   have hadd : kinserLeftVec m + kinserRightVec m = kinserConstVec := funext fun i => by
     simp only [Pi.add_apply, kinserLeftVec, kinserRightVec, kinserConstVec]
     split_ifs <;> first | omega | simp
-  exact hadd ▸ Submodule.add_mem _ (Submodule.subset_span (Set.mem_insert _ _))
-    (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _)))
+  exact hadd ▸ Submodule.add_mem _ (Submodule.subset_span (Set.mem_insert_self _ _))
+    (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)))
 
 private lemma finrank_span_pair_of_coords {n : ℕ} {v₁ v₂ : Fin n → ZMod 2} {i₁ i₂ : Fin n}
     (h11 : v₁ i₁ = 1) (h21 : v₂ i₁ = 0) (h12 : v₁ i₂ = 0) (h22 : v₂ i₂ = 1) :
@@ -558,8 +558,9 @@ private lemma kinserSplitDiagSub_sup_cycleSub_zero_eq_top {n : ℕ} (hn : 5 ≤ 
   let w : Fin n → ZMod 2 :=
     v ⟨0, by omega⟩ • kinserLeftVec m + v ⟨n - 2, by omega⟩ • kinserRightVec m
   have hw : w ∈ kinserSplitDiagSub m := Submodule.add_mem _
-    (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert _ _)))
-    (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _))))
+    (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_self _ _)))
+    (Submodule.smul_mem _ _ (Submodule.subset_span
+      (Set.mem_insert_of_mem _ (Set.mem_singleton_self _))))
   have hvw : v - w ∈ kinserCycleSub hn (n - 2) :=
     ⟨by rw [show cycleCoord hn (n - 2) = ⟨n - 2, by omega⟩ from
           Fin.ext (Nat.mod_eq_of_lt (by omega))]

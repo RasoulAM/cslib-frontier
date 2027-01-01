@@ -186,7 +186,7 @@ private theorem false_of_setShatters_thresholds {W : Finset ℕ} (hW : SetShatte
   obtain ⟨c, ⟨t, rfl⟩, hc⟩ := hW {a} (Set.singleton_subset_iff.2 (Finset.mem_coe.2 ha))
   have ha' : a ∈ (fun x => decide (t ≤ x)) ⁻¹' {true} ∩ ↑W := by
     rw [hc]
-    exact Set.mem_singleton a
+    exact Set.mem_singleton_self a
   have hb' : b ∉ (fun x => decide (t ≤ x)) ⁻¹' {true} ∩ ↑W := by
     rw [hc]
     exact hab.ne'

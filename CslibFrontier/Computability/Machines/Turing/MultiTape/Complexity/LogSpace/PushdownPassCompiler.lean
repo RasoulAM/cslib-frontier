@@ -35,7 +35,7 @@ streaming transformation, and initializer / pass / finalizer space-and-time cert
 * `Turing.QueryMachine.PassMachineSpec`: `ι`-indexed family of pass-based pushdown query-machine
   callbacks with linear-space transition certificates and a space-`S` start state.
 * `Turing.QueryMachine.CompiledPassTMs`: compiled initializer, mode-indexed pass, and finalizer
-  multi-tape Turing machines sharing one `(m + 4)`-tape bank with `TransformsTapes` bounds.
+  multi-tape Turing machines sharing one `(m + 4)`-tape bank with `TransformsInSpace` bounds.
 
 ## Main results
 
@@ -130,7 +130,7 @@ structure CompiledPassTMs {α σ ι : Type} {enc : α ↪ List Bool} {encS : σ 
     (passTapes V C (delimit (encPass encS (⟨s, 0, none⟩ : PassState σ))) fl j).length ≤ c * S a
   /-- Initializer specification. -/
   initial_spec : ∀ a : α, (encS (start a)).length ≤ cS * S a →
-    ∃ t, TransformsTapes I
+    ∃ t, TransformsInSpace I
       (fun inp ws => inp = enc a ∧ ws = fun _ => [])
       (fun _ _ ws' e =>
         ws' = passTapes V C (delimit (encPass encS (⟨start a, 0, none⟩ : PassState σ)))
@@ -141,7 +141,7 @@ structure CompiledPassTMs {α σ ι : Type} {enc : α ↪ List Bool} {encS : σ 
     (encS s).length ≤ cS * S a →
     (encS (spec.nextState a s t)).length ≤ cS * S a →
     spec.qm₀.halted s = false → ∀ fl : List Bool, fl.length ≤ spec.flagBound →
-    ∃ time, TransformsTapes (P t)
+    ∃ time, TransformsInSpace (P t)
       (fun inp ws => inp = enc a ∧
         ws = passTapes V C (delimit (encPass encS (⟨s, 0, none⟩ : PassState σ))) fl)
       (fun _ _ ws' e =>
@@ -152,7 +152,7 @@ structure CompiledPassTMs {α σ ι : Type} {enc : α ↪ List Bool} {encS : σ 
   /-- Finalizer specification. -/
   final_spec : ∀ a : α, ∀ s : σ, (encS s).length ≤ cS * S a →
     ∀ fl : List Bool, fl.length ≤ spec.flagBound →
-    ∃ time, TransformsTapes F
+    ∃ time, TransformsInSpace F
       (fun inp ws => inp = enc a ∧
         ws = passTapes V C (delimit (encPass encS (⟨s, 0, none⟩ : PassState σ))) fl)
       (fun _ _ _ e => e = [spec.acc s]) time (c * S a)
@@ -198,27 +198,27 @@ private theorem pass_transforms {α σ ι : Type} {enc : α ↪ List Bool} {encS
     {L U G Sa : ℕ} {t : ι} {a : α} {s : σ} {fl : List Bool}
     (hL1 : 1 ≤ L) (hsmall : 100 * (L + 1) + m ≤ U) (hG : 1000 * (m + 5) * U ≤ G * Sa)
     (hE₀ : ∀ p : PassState σ × Bool,
-      ((tmE.inputFromWord true).extendTapes eE).TransformsTapes
+      ((tmE.inputFromWord true).extendTapes eE).TransformsInSpace
         (fun _ ws => ws = Function.update (fun _ => []) V (encProd (encPass encS) encBool p))
         (fun _ ws ws' e => ws' = ws ∧ e = []) (tE p) (sE p))
     (hN₀ : ∀ p : PassState σ × Bool,
-      ((tmN.onWords true).extendTapes eN).TransformsTapes
+      ((tmN.onWords true).extendTapes eN).TransformsInSpace
         (fun _ ws => ws = Function.update (fun _ => []) V (encProd (encPass encS) encBool p))
         (fun _ ws ws' e =>
           ws' = Function.update ws N (delimit (encPass encS (passNext spec.qm₀ p))) ∧ e = [])
         (tN p) (sN p))
     (hPE₀ : ∀ p : PassState σ,
-      ((tmPE.inputFromWord true).extendTapes ePE).TransformsTapes
+      ((tmPE.inputFromWord true).extendTapes ePE).TransformsInSpace
         (fun _ ws => ws = Function.update (fun _ => []) V (delimit (encPass encS p)))
         (fun _ ws ws' e => ws' = ws ∧ e = []) (tPE p) (sPE p))
     (hPN₀ : ∀ p : PassState σ,
-      ((tmPN.onWords true).extendTapes ePN).TransformsTapes
+      ((tmPN.onWords true).extendTapes ePN).TransformsInSpace
         (fun _ ws => ws = Function.update (fun _ => []) V (delimit (encPass encS p)))
         (fun _ ws ws' e =>
           ws' = Function.update ws N (delimit (encPass encS (passEnd (spec.qm t) p))) ∧ e = [])
         (tPN p) (sPN p))
     (hC₀ : ∀ p : PassState σ,
-      ((tmC.onWords true).extendTapes eC).TransformsTapes
+      ((tmC.onWords true).extendTapes eC).TransformsInSpace
         (fun _ ws => ws = Function.update (fun _ => []) V (delimit (encPass encS p)))
         (fun _ ws ws' e => ws' = Function.update ws C (spec.flagWord p.state) ∧ e = [])
         (tC p) (sC p))
@@ -238,7 +238,7 @@ private theorem pass_transforms {α σ ι : Type} {enc : α ↪ List Bool} {encS
     (hsPN_le : sPN (streamState (⟨s, 0, none⟩ : PassState σ) (passNext spec.qm₀) (enc a)
         (enc a).length) ≤ 30 * U + 4 * (m + 4) + 20)
     (hsC_le : sC (⟨spec.nextState a s t, 0, none⟩ : PassState σ) ≤ 30 * U + 4 * (m + 4) + 20) :
-    ∃ time, TransformsTapes
+    ∃ time, TransformsInSpace
       (passTM (⟨(), fun _ bit => (none, some bit)⟩ : InputReader Bool Unit)
         ((tmE.inputFromWord true).extendTapes eE) ((tmN.onWords true).extendTapes eN)
         ((tmPE.inputFromWord true).extendTapes ePE) ((tmPN.onWords true).extendTapes ePN)
@@ -634,7 +634,7 @@ private theorem EmbeddedTMs.initial_spec {α σ ι : Type} {enc : α ↪ List Bo
     {spec : PassMachineSpec ι enc encS start S} {cS : ℕ} (E : EmbeddedTMs spec cS)
     (hlog : ∀ a, Nat.log2 (enc a).length + 1 ≤ S a)
     (a : α) (hs : (encS (start a)).length ≤ cS * S a) :
-    ∃ t, TransformsTapes
+    ∃ t, TransformsInSpace
       ((E.raw.tmI.outputToWord.extendTapes E.eI).seq ((E.raw.tmC.onWords true).extendTapes E.eC))
       (fun inp ws => inp = enc a ∧ ws = fun _ => [])
       (fun _ _ ws' e =>
@@ -679,7 +679,7 @@ private theorem EmbeddedTMs.pass_spec {α σ ι : Type} {enc : α ↪ List Bool}
     (a : α) (s : σ) (t : ι) (hs : (encS s).length ≤ cS * S a)
     (hs' : (encS (spec.nextState a s t)).length ≤ cS * S a)
     (hlive : spec.qm₀.halted s = false) (fl : List Bool) (hfl : fl.length ≤ spec.flagBound) :
-    ∃ time, TransformsTapes
+    ∃ time, TransformsInSpace
       (passTM (⟨(), fun _ bit => (none, some bit)⟩ : InputReader Bool Unit)
         ((E.raw.tmE.inputFromWord true).extendTapes E.eE)
         ((E.raw.tmN.onWords true).extendTapes E.eN)
@@ -769,7 +769,7 @@ private theorem EmbeddedTMs.final_spec {α σ ι : Type} {enc : α ↪ List Bool
     (hlog : ∀ a, Nat.log2 (enc a).length + 1 ≤ S a)
     (a : α) (s : σ) (hs : (encS s).length ≤ cS * S a)
     (fl : List Bool) (hfl : fl.length ≤ spec.flagBound) :
-    ∃ time, TransformsTapes
+    ∃ time, TransformsInSpace
       (((clearWork Bool).extendTapes (tapeEmb E.C)).seq
         ((E.raw.tmF.inputFromWord true).extendTapes E.eF))
       (fun inp ws => inp = enc a ∧
@@ -778,13 +778,13 @@ private theorem EmbeddedTMs.final_spec {α σ ι : Type} {enc : α ↪ List Bool
   have hS1 : 1 ≤ S a := (Nat.le_add_left _ _).trans (hlog a)
   have hlen : (encPass encS (⟨s, 0, none⟩ : PassState σ)).length ≤ E.L a :=
     scan_length_le (qm₀ := spec.qm₀) hlog hs 0 (Nat.zero_le _)
-  have hclr : TransformsTapes ((clearWork Bool).extendTapes (tapeEmb E.C))
+  have hclr : TransformsInSpace ((clearWork Bool).extendTapes (tapeEmb E.C))
       (fun inp ws => inp = enc a ∧
         ws = passTapes E.V E.C (delimit (encPass encS (⟨s, 0, none⟩ : PassState σ))) fl)
       (fun _ _ ws' e => ws' = Function.update (fun _ => []) E.V
         (delimit (encPass encS (⟨s, 0, none⟩ : PassState σ))) ∧ e = [])
       (3 * (fl.length + 1)) (fl.length + 2 + (E.m + 3)) := by
-    have hc := (transformsTapes_clearWork (Symbol := Bool) fl).extendTapes (tapeEmb E.C)
+    have hc := (transformsInSpace_clearWork (Symbol := Bool) fl).extendTapes (tapeEmb E.C)
     refine hc.imp
       (fun _ ws ⟨_, hws⟩ => by
         rw [hws]

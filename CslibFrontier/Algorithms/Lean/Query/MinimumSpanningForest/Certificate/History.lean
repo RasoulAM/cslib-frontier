@@ -120,7 +120,8 @@ private theorem not_joins_sdiff_of_bottleneck {ends : E → Sym2 V} {F : Set E}
     (hlt : ¬Joins ends {x | x ∈ F ∧ w x < w g} u v) :
     ¬Joins ends (F \ {g}) u v := fun h => by
   have hsub : {x | x ∈ F ∧ w x ≤ w g} ⊆ insert g {x | x ∈ F ∧ w x < w g} := fun x ⟨hx, hxg⟩ =>
-    hxg.lt_or_eq.elim (fun h => Set.mem_insert_of_mem _ ⟨hx, h⟩) fun h => hw h ▸ Set.mem_insert _ _
+    hxg.lt_or_eq.elim (fun h => Set.mem_insert_of_mem _ ⟨hx, h⟩)
+      fun h => hw h ▸ Set.mem_insert_self _ _
   have hL : {x | x ∈ F ∧ w x < w g} ⊆ F \ {g} := fun x ⟨hx, hxg⟩ =>
     ⟨hx, fun hxe => lt_irrefl _ (Set.mem_singleton_iff.1 hxe ▸ hxg)⟩
   rcases joins_insert_iff.1 (hle.mono hsub) with h' | ⟨x, y, hxy, hux, hyv⟩

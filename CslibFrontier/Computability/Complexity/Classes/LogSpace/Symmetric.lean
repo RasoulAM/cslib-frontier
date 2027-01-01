@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Complexity.Classes.LogSpace.Symmetric.ConfigG
 import CslibFrontier.Computability.Complexity.Classes.Space.LangeMcKenzieTapp.Reversibility
 import CslibFrontier.Computability.Complexity.Classes.Space.LangeMcKenzieTapp.Simulation
 import CslibFrontier.Tactic.LogSpace
+import CslibFrontier.Foundations.Order.RelSeries
 
 /-!
 # Symmetric logarithmic space: Lewis–Papadimitriou reduction and deterministic simulation
@@ -114,7 +115,7 @@ private theorem symmetrizeLmt_runsInSpace {k : ℕ} {State : Type} [Fintype Stat
   intro p
   exact MultiTapeNTM.RunPath.InWindow.space_le (p := p.toRunPath.toHeadRunPath) (s := B)
     fun _ hc i => by
-      obtain ⟨_, ⟨idx, rfl⟩, rfl⟩ := RelSeries.exists_of_mem_map hc
+      obtain ⟨_, ⟨idx, rfl⟩, rfl⟩ := Cslib.ForMathlib.RelSeries.exists_of_mem_map hc
       obtain ⟨j, hj, hcfg⟩ := (hcomp (p.toRunPath idx)).mp (p.reachable_at idx)
       exact Finset.mem_Icc.mpr ((congrFun (congrArg Cfg.workTapePos hcfg) i) ▸ hT_range j hj i)
 

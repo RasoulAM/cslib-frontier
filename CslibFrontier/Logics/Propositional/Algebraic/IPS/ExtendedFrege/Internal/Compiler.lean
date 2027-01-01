@@ -155,7 +155,7 @@ private theorem compileProp_atom [DecidableEq V] {φ : CNF V} {F : List (MvPolyn
       this.elim fun st' ⟨e, hn, hpv, ⟨hlv⟩⟩ => pack (dom' := insert v dom) e hn
         (fun u hu => hu.elim (fun h => h ▸ ⟨hpv, ⟨hlv⟩⟩) (envOK_mono e henv u))
         (fun _ => Or.symm)
-        (fun u hu => hunbound u fun h => hu (Set.mem_insert_of_mem _ h)) (Set.mem_insert v dom)
+        (fun u hu => hunbound u fun h => hu (Set.mem_insert_of_mem _ h)) (Set.mem_insert_self v dom)
     by_cases hv : v ∈ φ.vars
     · have hρv : ρ v = X v := by simpa [hv] using hunbound v hmem
       obtain ⟨idx, hidx⟩ := List.mem_iff_get.1 (hboolF v hv)
@@ -491,7 +491,7 @@ private theorem compileStep_ext [DecidableEq V] {φ : CNF V} {F : List (MvPolyno
       (fun h => Or.inr (by simp [h, Frege.Formula.iff, Frege.Formula.var, Proposition.atoms]))
       fun hu₁ => (hdom₁ u hu₁).imp_right fun h => by simp [Frege.Formula.iff, Proposition.atoms, h])
     (fun u hu => by
-      have huv : u ≠ v := fun h => hu (h ▸ Set.mem_insert _ _)
+      have huv : u ≠ v := fun h => hu (h ▸ Set.mem_insert_self _ _)
       update_simp [ρ'] using hub₁ u fun h => hu (Set.mem_insert_of_mem _ h))
     hinv (fun ξ hξ => Proposition.aeval_falsityPoly_congr fun u hu => by
       update_simp [ρ', fun h : u = v => hvL ξ hξ (h ▸ hu)])

@@ -371,7 +371,7 @@ theorem posSemidef_sub_mul_transpose_of_singularValues_le [DecidableEq m] (A : M
   by_cases hk : k.val < Fintype.card n
   · rw [singularValues_conjTranspose A k.isLt hk]
     nlinarith [singularValues_nonneg A ⟨k.val, hk⟩, hsv ⟨k.val, hk⟩]
-  · simp [singularValues_eq_zero_of_card_le Aᵀ (Nat.le_of_not_lt hk), sq_nonneg]
+  · simp [singularValues_eq_zero_of_card_le Aᴴ (Nat.le_of_not_lt hk), sq_nonneg]
 
 /-- If `v ↦ A *ᵥ v` is injective on `n → 𝕜`, every eigenvalue of `Aᴴ * A` is strictly
 positive. -/

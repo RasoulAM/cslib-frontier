@@ -413,7 +413,7 @@ private theorem span_snoc_last_basis_eq {m d' : ℕ}
     apply Submodule.mem_sup_right
     dsimp only
     rw [hvec]
-    exact Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton _))
+    exact Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton_self _))
   · refine sup_le (Submodule.span_mono fun _ ⟨i', h⟩ => ⟨i'.castSucc, h⟩) (Submodule.span_le.mpr ?_)
     rintro _ rfl
     have hgQ : (g : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr hg.ne'

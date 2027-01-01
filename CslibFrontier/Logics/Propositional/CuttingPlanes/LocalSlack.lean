@@ -109,7 +109,7 @@ public theorem Fact.save (h : Fact Γ σ s u)
     (next : ∀ Δ, Γ ⊆ Δ → Fact Δ σ 1 u → Fact Δ σ t v) : Fact Γ σ (s + t) v := by
   obtain ⟨L, ⟨ls, pr, mem, len⟩, eq⟩ := h
   obtain ⟨F, proof, val⟩ := next (insert L Γ) (Set.subset_insert _ _)
-    ⟨L, .hyp (Set.mem_insert _ _), eq⟩
+    ⟨L, .hyp (Set.mem_insert_self _ _), eq⟩
   obtain ⟨tail, ht, hm, cost⟩ := proof.extend pr (by
     rintro _ (rfl | old)
     · exact .inr mem

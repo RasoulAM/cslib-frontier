@@ -146,13 +146,14 @@ private theorem evalBivar_blowPoly {E : Type*} [Field E] {n : ℕ}
   have hhom : (evalBivar E n).comp (blowPoly (E := E) (n := n)).toRingHom =
       (bivarBlowup.toRingHom.comp (scaleBivar E n)).comp MvPolynomial.coeToMvPowerSeries.ringHom :=
     MvPolynomial.ringHom_ext (fun c => by
-        simp only [RingHom.coe_comp, Function.comp_apply, AlgHom.toRingHom_eq_coe, RingHom.coe_coe,
+        simp only [RingHom.coe_comp, Function.comp_apply,
+          AlgHom.toRingHom_eq_ofClass, RingHom.coe_ofClass,
           blowPoly, aeval_C, MvPolynomial.algebraMap_eq, evalBivar, MvPolynomial.eval₂Hom_C,
           MvPolynomial.coeToMvPowerSeries.ringHom_apply, MvPolynomial.coe_C, scaleBivar_C]
         exact (bivarBlowup.commutes (algebraMap E K c)).symm)
       fun k => Fin.lastCases (by
-          simp only [RingHom.coe_comp, Function.comp_apply, AlgHom.toRingHom_eq_coe,
-            RingHom.coe_coe, blowPoly_X_last, evalBivar, MvPolynomial.eval₂Hom_X',
+          simp only [RingHom.coe_comp, Function.comp_apply, AlgHom.toRingHom_eq_ofClass,
+            RingHom.coe_ofClass, blowPoly_X_last, evalBivar, MvPolynomial.eval₂Hom_X',
             Fin.lastCases_last, MvPolynomial.coeToMvPowerSeries.ringHom_apply, MvPolynomial.coe_X,
             scaleBivar_X_last, bivarBlowup_X_one])
         (fun i => by
@@ -180,8 +181,8 @@ private theorem evalBivar_blowPoly {E : Type*} [Field E] {n : ℕ}
                 · rfl
             rw [hhc]
             split_ifs <;> simp [ι, K]
-          simp only [RingHom.coe_comp, Function.comp_apply, AlgHom.toRingHom_eq_coe,
-            RingHom.coe_coe, blowPoly_X_castSucc, MvPolynomial.coeToMvPowerSeries.ringHom_apply,
+          simp only [RingHom.coe_comp, Function.comp_apply, AlgHom.toRingHom_eq_ofClass,
+            RingHom.coe_ofClass, blowPoly_X_castSucc, MvPolynomial.coeToMvPowerSeries.ringHom_apply,
             MvPolynomial.coe_X, map_mul, evalBivar, MvPolynomial.eval₂Hom_X', Fin.lastCases_last,
             Fin.lastCases_castSucc,
             show (MvPowerSeries.X i.castSucc : MvPowerSeries (Fin (n + 1)) E) =

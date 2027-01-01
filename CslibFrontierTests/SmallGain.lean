@@ -74,7 +74,7 @@ private theorem trace_nonpos_of_isHurwitz {k : Type*} [Fintype k] [DecidableEq k
       exact (Polynomial.mem_roots (Matrix.charpoly_monic _).ne_zero).1 hμ)
   generalize (A.map (algebraMap ℝ ℂ)).charpoly.roots = r at hroots
   induction r using Multiset.induction_on with
-  | empty => simp
+  | zero => simp
   | cons a r ih =>
     rw [Multiset.sum_cons, Complex.add_re]
     have := hroots a (Multiset.mem_cons_self a r)

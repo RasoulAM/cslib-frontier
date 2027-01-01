@@ -169,7 +169,7 @@ theorem serialize_vertices : (AndOrGraph.ofFinite (graph N A order)).vertices =
   change List.ofFn (fun i =>
     ((AndOr.graph N A ((vertexList N A order).get i)).map (edgeEquiv N A order)).map Fin.val) = _
   simp only [Vertex.map_map, Function.comp_def, edgeEquiv_val]
-  rw [List.ofFn_comp', List.ofFn_comp', List.ofFn_get, List.map_map]
+  rw [List.ofFn_comp, List.ofFn_comp, List.ofFn_get, List.map_map]
   rfl
 
 /-- Explicit numbering is an exact simulation of the complete implementation. -/
@@ -180,7 +180,7 @@ def simulation : ConstraintGraph.Simulation (AndOr.graph N A) (graph N A order) 
 theorem bits_enc (s : Edge C R ⊕ Private N A → Bool) :
     List.ofFn ((simulation N A order).enc s) = (edgeList N A order).map s := by
   change List.ofFn (fun i => s ((edgeList N A order).get i)) = _
-  rw [List.ofFn_comp', List.ofFn_get]
+  rw [List.ofFn_comp, List.ofFn_get]
 
 /-- Every numbered vertex remains standard AND or OR. -/
 theorem isAndOr : (graph N A order).IsAndOr :=

@@ -108,7 +108,7 @@ private structure Block (n : ℕ) where
   eval_poly (p : ℕ) [Fact p.Prime] (k : ℕ) [NeZero k] (x : Fin n → Bool) :
     eval (bitPoint x) (poly p k) = bitVal (GaloisField p k) (decide (List.ofFn x ∈ words))
   map_poly (p : ℕ) [Fact p.Prime] (k : ℕ) [NeZero k] (g : GaloisField p k ≃+* GaloisField p k) :
-    map (g : GaloisField p k →+* GaloisField p k) (poly p k) = poly p k
+    map g.toRingHom (poly p k) = poly p k
 
 /-- The block accepting nothing. -/
 private noncomputable def Block.empty (n : ℕ) : Block n where
@@ -147,7 +147,7 @@ automorphisms of its field, making `E.language ν` independent of the naming `ν
     (E : ExtensionOracle W d) : Prop :=
   ∀ (p : ℕ) [Fact p.Prime] (k : ℕ) [NeZero k] (m : ℕ)
     (g : GaloisField p k ≃+* GaloisField p k),
-    map (g : GaloisField p k →+* GaloisField p k) (E.poly p k m) = E.poly p k m
+    map g.toRingHom (E.poly p k m) = E.poly p k m
 
 /-- An automorphism-invariant extension oracle has the same language under every naming of the
 finite fields. -/
@@ -159,7 +159,7 @@ theorem ExtensionOracle.language_eq_of_autInvariant {W : Set (List Bool)} {d : �
     apply (ν' c).injective
     set g : GaloisField c.p c.f.natDegree ≃+* GaloisField c.p c.f.natDegree :=
       (ν c).symm.trans (ν' c) with hg
-    have h := map_eval (g : GaloisField c.p c.f.natDegree →+* GaloisField c.p c.f.natDegree)
+    have h := map_eval g.toRingHom
       (fun i => ν c (y.get i)) (E.poly c.p c.f.natDegree y.length)
     rw [hinv c.p c.f.natDegree y.length g] at h
     simpa [ExtensionOracle.value, Function.comp_def, hg] using h

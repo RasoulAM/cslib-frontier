@@ -564,7 +564,7 @@ private theorem norm_uniform_multilinear_le {F : Type*} [Field F] [Fintype F]
       exact (WithBot.coe_lt_coe.mp hj).not_ge hle
   have heval_split (a : F) (v : Fin m → F) :
       MvPolynomial.eval (Fin.cons a v) P' = a * MvPolynomial.eval v Q + MvPolynomial.eval v R := by
-    rw [MvPolynomial.eval_eq_eval_mv_eval',
+    rw [MvPolynomial.eval_eq_eval_mv_eval,
       Polynomial.eq_X_add_C_of_degree_le_one (p := MvPolynomial.finSuccEquiv F m P') hf_deg]
     simp only [Polynomial.map_add, Polynomial.map_mul, Polynomial.map_C, Polynomial.map_X,
       Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_X, Q, R, f]

@@ -260,7 +260,7 @@ private def altWord : ωSequence Bool :=
 
 example : ωSequence.const true ∈ language asymNARabin := by
   refine ⟨⟨fun k => if k = 0 then false else true⟩, ⟨rfl, fun k => ?_⟩,
-    ({true}, {false}), Set.mem_singleton _, ?_, ?_⟩
+    ({true}, {false}), Set.mem_singleton_self _, ?_, ?_⟩
   · simp only [asymNARabin, ωSequence.get_fun, ωSequence.get_const,
       Nat.add_eq_zero_iff, one_ne_zero, and_false, ↓reduceIte]
   · rw [frequently_atTop]
@@ -298,7 +298,7 @@ example : altWord ∉ language asymNARabin := by
 
 example : ωSequence.const true ∈ language asymDARabin.toNARabin := by
   rw [DA.Rabin.toNARabin_language_eq]
-  refine ⟨({true}, {false}), Set.mem_singleton _, ?_, ?_⟩
+  refine ⟨({true}, {false}), Set.mem_singleton_self _, ?_, ?_⟩
   · rw [frequently_atTop]
     intro N
     exact ⟨N + 1, Nat.le_succ N, by simp only [asymDARabin, echoDA_run_succ, ωSequence.get_const,
@@ -369,7 +369,7 @@ example : altWord ∈ language asymDAStreett.toNAStreett := by
 example : ωSequence.const false ∉ language asymDAStreett.toNAStreett := by
   rw [DA.Streett.toNAStreett_language_eq]
   intro hacc
-  have htrue := hacc ({false}, {true}) (Set.mem_singleton _) (frequently_atTop.mpr fun N =>
+  have htrue := hacc ({false}, {true}) (Set.mem_singleton_self _) (frequently_atTop.mpr fun N =>
     ⟨N + 1, Nat.le_succ N, by simp only [asymDAStreett, echoDA_run_succ, ωSequence.get_const,
       Set.mem_singleton_iff]⟩)
   obtain ⟨k, hk, hmem⟩ := frequently_atTop.mp htrue 1

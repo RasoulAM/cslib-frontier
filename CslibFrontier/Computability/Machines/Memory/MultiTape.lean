@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Memory.Tape
 public import Cslib.Computability.Machines.Turing.MultiTape.Deterministic
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Nondeterministic
 import CslibFrontier.Foundations.Relation.RelatesWithinSteps
 
 /-!

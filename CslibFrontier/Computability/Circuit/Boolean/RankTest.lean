@@ -175,7 +175,7 @@ private theorem finrank_le_one {A : V →ₗ[K] U} {a : U} (h : ∀ v, A v = 0 �
     rintro _ ⟨v, rfl⟩
     rcases h v with h | h
     · rw [h]; exact Submodule.zero_mem _
-    rw [h]; exact Submodule.subset_span (Set.mem_singleton _)
+    rw [h]; exact Submodule.subset_span (Set.mem_singleton_self _)
   apply (Submodule.finrank_mono sub).trans
   simpa using finrank_span_le_card (R := K) ({a} : Set U)
 
@@ -670,7 +670,7 @@ private theorem PairLine.double {M : Pencil (Tables n) U V} {D : ℕ} (line : Pa
       (h _ ((boolAlgDeg_monomial _).le.trans (by omega))) v
     rcases hh with hz | he
     · rw [hz]; exact L.zero_mem
-    rw [he]; exact Submodule.subset_span (Set.mem_singleton _)
+    rw [he]; exact Submodule.subset_span (Set.mem_singleton_self _)
   rw [(boolAlgDeg_le_iff f _).mp hf s (lt_of_not_ge low), zero_smul]
 
 private theorem rounds [FiniteDimensional K U] (t : ℕ) (M : Pencil (Tables n) U V)

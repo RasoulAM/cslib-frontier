@@ -12,6 +12,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTape
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.ExtendTapes
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.OutputPrefix
 import CslibFrontier.Computability.Probabilistic.Oracle.Time
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Defs
 
 /-!
 # Keeping the input word across an explicit-time halting computation

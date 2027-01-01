@@ -335,7 +335,7 @@ example :
       (completeGraph (Fin 2)).isIndepSet_iff.2 (Set.pairwise_singleton _ _)
     have hsub : ({(0 : Fin 2)} : Set (Fin 2)) ⊆ ((∅ : Finset (Fin 2)) : Set (Fin 2)) :=
       hmax.2 hind (by simp)
-    exact Finset.notMem_empty 0 (hsub (Set.mem_singleton 0))
+    exact Finset.notMem_empty 0 (hsub (Set.mem_singleton_self 0))
 
 -- Quantitative non-triviality check on `C₄`: `localUidPriorityMIS` achieves a strictly sub-unit
 -- failure bound `≤ (4 ^ 1)⁻¹ < 1` after `3 * (1 + 2) * ⌈log₂ 4⌉ + 1 = 19` phases (`38` rounds).

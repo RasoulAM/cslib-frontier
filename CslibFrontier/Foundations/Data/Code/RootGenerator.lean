@@ -156,7 +156,7 @@ theorem separable_and_splits_of_dvd_X_pow_sub_one {α : E} {n : ℕ} (hn : 0 < n
   have hp := IsPrimitiveRoot.iff_orderOf.mpr hα
   have hne : (X ^ n - 1 : F[X]) ≠ 0 := by simpa using X_pow_sub_C_ne_zero hn (1 : F)
   have : NeZero n := ⟨hn.ne'⟩
-  have hnF : (n : F) ≠ 0 := fun h => hp.neZero'.out (by
+  have hnF : (n : F) ≠ 0 := fun h => hp.neZero.out (by
     simpa using congrArg (algebraMap F E) h)
   refine ⟨(X_pow_sub_one_separable_iff.mpr hnF).of_dvd hg,
     Splits.of_dvd ?_ (Polynomial.map_ne_zero hne) (Polynomial.map_dvd _ hg)⟩

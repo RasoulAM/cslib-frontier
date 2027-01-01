@@ -180,7 +180,7 @@ theorem isSolid_iff_subsingleton_of_subset_posPowAppend {a b : α} (hab : a ≠ 
     h.subsingleton_inter_posPowAppend a b ⟨hx, hK hx⟩ ⟨hy, hK hy⟩, fun h => ?_⟩
   rcases h.eq_empty_or_singleton with rfl | ⟨w, rfl⟩
   · exact ⟨id, fun x hx => hx.elim, fun _ _ _ _ _ _ hx => hx.elim⟩
-  · obtain ⟨m, n, hm, hn, rfl⟩ := hK (Set.mem_singleton _)
+  · obtain ⟨m, n, hm, hn, rfl⟩ := hK (Set.mem_singleton_self _)
     exact isSolid_singleton_replicate_append_replicate hab hm hn
 
 end Cslib.Language

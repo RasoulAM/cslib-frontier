@@ -73,7 +73,7 @@ theorem card_finMulChar (F : Type u) (L : Type v)
   classical
   have : NeZero (Fintype.card Fˣ) := ⟨Fintype.card_ne_zero⟩
   have : NeZero ((Fintype.card Fˣ : ℕ) : L) := ⟨Nat.cast_ne_zero.mpr Fintype.card_ne_zero⟩
-  rw [Nat.card_congr (MulChar.equiv_rootsOfUnity F L).toEquiv,
+  rw [Nat.card_congr (MulChar.equivRootsOfUnity F L).toEquiv,
     HasEnoughRootsOfUnity.natCard_rootsOfUnity, Fintype.card_units]
 
 /-- Existence of a cyclic generator `χ₁` of exact order `q - 1` generating `MulChar F L`. -/
@@ -85,7 +85,7 @@ theorem exists_finMulChar_generator (F : Type u) (L : Type v)
   classical
   have : NeZero (Fintype.card Fˣ) := ⟨Fintype.card_ne_zero⟩
   have : NeZero ((Fintype.card Fˣ : ℕ) : L) := ⟨Nat.cast_ne_zero.mpr Fintype.card_ne_zero⟩
-  let e := MulChar.equiv_rootsOfUnity F L
+  let e := MulChar.equivRootsOfUnity F L
   have : Finite (MulChar F L) := Finite.of_equiv _ e.symm.toEquiv
   have : IsCyclic (MulChar F L) := isCyclic_of_surjective e.symm e.symm.surjective
   obtain ⟨χ₁, hgen⟩ := IsCyclic.exists_generator (α := MulChar F L)

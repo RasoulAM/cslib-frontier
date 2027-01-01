@@ -183,15 +183,16 @@ private theorem synthesis_stage_succ (t : ℕ) :
       (fun _ => 0) h0 fun k _ => Synthesis.of_mem (Or.inr (Or.inr ⟨(k, k), rfl⟩))
     have hnegD := Synthesis.combine
       (Synthesis.of_mem (I := interp K n) (Or.inr (Or.inl (Or.inr rfl)))) hD
-      (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))
+      (Synthesis.arith_mul (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))
     have hP := Synthesis.combine hnegD
       (Synthesis.of_mem (I := interp K n) (Or.inl ⟨finProdFinEquiv (i, j), rfl⟩))
-      (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))
+      (Synthesis.arith_mul (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))
     have hT := Synthesis.arith_sum (constant := C) (Finset.Ioi i)
       (fun k x => stage t x i k * entries x k j) (fun _ => 1) h0 fun k _ =>
         Synthesis.arith_mul (Or.inr (Or.inr ⟨(i, k), rfl⟩)) (Or.inl ⟨finProdFinEquiv (k, j), rfl⟩)
     refine (Synthesis.combine hP hT
-      (Synthesis.arith_add (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))).mono Set.Subset.rfl
+      (Synthesis.arith_add (Set.mem_insert_self _ _)
+        (Set.mem_insert_of_mem _ rfl))).mono Set.Subset.rfl
       (Set.singleton_subset_iff.mpr (funext fun x => ?_)) ?_
     · simp only [Function.iterate_succ_apply', BirdDet.Spec.stepEntry_eq, Matrix.of_apply]
       ring
@@ -233,7 +234,7 @@ private theorem synthesis_det (n : ℕ) :
         (inputs ((k + 1) * (k + 1)) ∪ (constants K (k + 1) ∪ stageSet K (k + 1) k))
         {fun x => C ((-1) ^ k) * stage k x 0 0} 2 :=
       Synthesis.combine (synthesis_const _) (Synthesis.of_mem (Or.inr (Or.inr ⟨(0, 0), rfl⟩)))
-        (Synthesis.arith_mul (Set.mem_insert _ _) (Set.mem_insert_of_mem _ rfl))
+        (Synthesis.arith_mul (Set.mem_insert_self _ _) (Set.mem_insert_of_mem _ rfl))
     refine ((synthesis_stages k).trans hlast).mono Set.Subset.rfl
       (Set.singleton_subset_iff.mpr (funext fun x => ?_)) ?_
     · rw [← Bird.spec_eq_det, BirdDet.Spec.birdDetSpec_succ]

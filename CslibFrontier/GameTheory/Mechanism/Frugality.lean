@@ -959,7 +959,7 @@ theorem IsMatroidBaseFamily.exists_exchange_bijection [Finite E] [DecidableEq E]
         exact hcirc.dep.not_indep (hB'base.indep.subset hsubB')
       obtain ⟨x, hxC, hx_not⟩ := Set.not_subset.1 hnot_sub
       have hx_ins : x ∈ insert y (S : Set E) := M.fundCircuit_subset_insert y (S : Set E) hxC
-      have hxy : x ≠ y := fun hEq => hx_not (hEq ▸ Set.mem_insert _ _)
+      have hxy : x ≠ y := fun hEq => hx_not (hEq ▸ Set.mem_insert_self _ _)
       have hxS : x ∈ S := by
         rcases Set.mem_insert_iff.1 hx_ins with rfl | hxS
         · exact absurd rfl hxy

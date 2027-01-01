@@ -1096,7 +1096,7 @@ theorem IsPolyhedron.biUnion {ι : Type*} {s : Set ι} (hs : s.Finite) {P : ι �
     simpa only [Set.biUnion_empty] using (isPolyhedron_empty : IsPolyhedron (∅ : Set E))
   | @insert a s' _ _ ih =>
     rw [Set.biUnion_insert]
-    exact (hP a (Set.mem_insert a s')).union (ih fun i hi => hP i (Set.mem_insert_of_mem a hi))
+    exact (hP a (Set.mem_insert_self a s')).union (ih fun i hi => hP i (Set.mem_insert_of_mem a hi))
 
 /-- The Cartesian product of two compact polyhedra is a compact polyhedron. -/
 theorem IsPolyhedron.prod {P : Set E} {Q : Set F} (hP : IsPolyhedron P) (hQ : IsPolyhedron Q) :

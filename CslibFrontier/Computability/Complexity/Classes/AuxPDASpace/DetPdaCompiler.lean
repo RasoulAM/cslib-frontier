@@ -414,18 +414,18 @@ private structure DetPdaRoutines {α σ : Type} (M : DetPushdownQueryMachine σ)
   boundary : σ → List Bool → (Fin k → List Bool)
   boundary_flag : ∀ s fl, boundary s fl C = fl
   c : ℕ
-  initial_spec : ∀ a, ∃ t, TransformsTapes I
+  initial_spec : ∀ a, ∃ t, TransformsInSpace I
     (fun inp ws => inp = enc a ∧ ws = fun _ => [])
     (fun _ _ ws' e => ws' = boundary (start a) (detFlagWord (M.pdaOp (start a))) ∧ e = [])
     t (c * S a)
   pass_spec : ∀ a s st, M.Reachable (enc a) (start a) s st → M.halted s = false →
-    ∀ fl, fl.length ≤ 3 → ∃ t, TransformsTapes (P st.head?)
+    ∀ fl, fl.length ≤ 3 → ∃ t, TransformsInSpace (P st.head?)
       (fun inp ws => inp = enc a ∧ ws = boundary s fl)
       (fun _ _ ws' e =>
         let s' := M.next (s, (enc a)[M.query s]?, st.head?)
         ws' = boundary s' (detFlagWord (M.pdaOp s')) ∧ e = []) t (c * S a)
   final_spec : ∀ a s st, M.Reachable (enc a) (start a) s st → ∀ fl, fl.length ≤ 3 → ∃ t,
-    TransformsTapes F (fun inp ws => inp = enc a ∧ ws = boundary s fl)
+    TransformsInSpace F (fun inp ws => inp = enc a ∧ ws = boundary s fl)
       (fun _ _ _ e => e = [M.accept s]) t (c * S a)
 
 /-- Canonical `AuxPDA` configuration at a pass boundary for abstract state/stack pair `r`. -/
@@ -444,7 +444,7 @@ private theorem detPda_lift_transforms {k : ℕ} {SI SF S : Type} {SP : Option (
     (φ : Option S → Option (DetPdaState SI SP SF))
     (hφ : ∀ (q : S) inp work, ∃ q', φ (some q) = some q' ∧
       (detPdaMachine I P F C).Tr q' inp work st.head? (detPdaRelabel φ (D.tr q inp work)))
-    (htr : TransformsTapes D Pr Q t s) (hpre : Pr input ws) (hsW : s ≤ W) :
+    (htr : TransformsInSpace D Pr Q t s) (hpre : Pr input ws) (hsW : s ≤ W) :
     ∃ ws' e', Q input ws ws' e' ∧
       InWin I P F C W ⟨wordsCfg input (φ (some D.q₀)) ws [], st⟩
         ⟨wordsCfg input (φ none) ws' e', st⟩ := by

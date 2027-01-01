@@ -326,7 +326,7 @@ private theorem cantorSubspacePoly_two_pow (m : ℕ) :
   | succ m ih =>
     have h2 : 2 ^ (m + 1) = 2 ^ m + 2 ^ m := two_pow_succ_eq m
     rw [h2, cantorSubspacePoly_add, ih, Polynomial.add_comp, Polynomial.pow_comp,
-      Polynomial.X_comp, add_pow_char_pow (R := (ZMod 2)[X]) (p := 2) _ _ (2 ^ m),
+      Polynomial.X_comp, add_pow_char_pow (R := (ZMod 2)[X]) (p := 2) (2 ^ m) _ _,
       ← pow_mul, ← pow_add]
     calc (Polynomial.X ^ 2 ^ (2 ^ m + 2 ^ m) + Polynomial.X ^ 2 ^ 2 ^ m : (ZMod 2)[X]) +
           (Polynomial.X ^ 2 ^ 2 ^ m + Polynomial.X)

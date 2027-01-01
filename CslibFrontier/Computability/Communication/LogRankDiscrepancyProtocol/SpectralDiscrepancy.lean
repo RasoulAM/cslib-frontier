@@ -124,7 +124,8 @@ private theorem nonempty_realSVD {X Y : Type*} [Fintype X] [Fintype Y]
     (M : Matrix X Y ℝ) : Nonempty (RealSVD M) := by
   classical
   have hG_psd : (M * Mᵀ).PosSemidef := by
-    simpa using Matrix.posSemidef_self_mul_conjTranspose M
+    simpa only [Matrix.conjTranspose_eq_transpose_of_trivial] using
+      Matrix.posSemidef_self_mul_conjTranspose M
   let hG := hG_psd.isHermitian
   let ev := hG.eigenvalues
   have hev_nonneg : ∀ k, 0 ≤ ev k := hG_psd.eigenvalues_nonneg

@@ -40,23 +40,16 @@ namespace SimpleGraph
 
 variable {V W : Type*} {G : SimpleGraph V} {H : SimpleGraph W}
 
-private theorem isNClique_map {f : G ↪g H} {n : ℕ} {s : Finset V} (hs : G.IsNClique n s) :
-    H.IsNClique n (s.map f.toEmbedding) := by
-  refine ⟨?_, (card_map _).trans hs.card_eq⟩
-  rw [coe_map]
-  rintro _ ⟨a, ha, rfl⟩ _ ⟨b, hb, rfl⟩ hne
-  exact f.map_adj_iff.mpr (hs.isClique ha hb fun h => hne (by rw [h]))
-
 /-- The clique number is monotone under graph embeddings. -/
 theorem Embedding.cliqueNum_le [Finite W] (f : G ↪g H) : G.cliqueNum ≤ H.cliqueNum := by
   obtain ⟨s, hs⟩ := G.exists_isNClique_cliqueNum
-  simpa [hs.card_eq] using (isNClique_map (f := f) hs).isClique.card_le_cliqueNum
+  simpa [hs.card_eq] using (f.isNClique_map.mpr hs).isClique.card_le_cliqueNum
 
 /-- The clique number is invariant under graph isomorphisms. -/
 theorem Iso.cliqueNum_eq (e : G ≃g H) : G.cliqueNum = H.cliqueNum :=
   congrArg sSup <| Set.ext fun _ =>
-    ⟨fun ⟨_, hs⟩ => ⟨_, isNClique_map (f := e.toEmbedding) hs⟩,
-     fun ⟨_, ht⟩ => ⟨_, isNClique_map (f := e.symm.toEmbedding) ht⟩⟩
+    ⟨fun ⟨_, hs⟩ => ⟨_, e.toEmbedding.isNClique_map.mpr hs⟩,
+     fun ⟨_, ht⟩ => ⟨_, e.symm.toEmbedding.isNClique_map.mpr ht⟩⟩
 
 /-- The independence number is monotone under graph embeddings. -/
 theorem Embedding.indepNum_le [Finite W] (f : G ↪g H) : G.indepNum ≤ H.indepNum := by

@@ -270,9 +270,9 @@ private theorem abs_shiftRight_add_sub_le {r a b : ℕ} {x y : ℝ}
   have hP : (0 : ℝ) < 2 ^ r := by positivity
   have h4 : (2 : ℝ) ^ (r + 2) = 4 * 2 ^ r := by rw [pow_add]; ring
   have hP4 : (0 : ℝ) < 4 * 2 ^ r := by positivity
-  rw [h4, div_sub' hP4.ne', abs_div, abs_of_pos hP4, div_le_div_iff_of_pos_right hP4,
+  rw [h4, div_sub hP4.ne', abs_div, abs_of_pos hP4, div_le_div_iff_of_pos_right hP4,
     abs_le] at ha hb
-  rw [div_sub' hP.ne', abs_div, abs_of_pos hP, div_le_div_iff_of_pos_right hP, abs_le]
+  rw [div_sub hP.ne', abs_div, abs_of_pos hP, div_le_div_iff_of_pos_right hP, abs_le]
   constructor <;> nlinarith
 
 /-- **A sum of p-martingales is a p-martingale** (cf. the proof of [Lutz, Lemma 3.10][Lutz1992],
@@ -340,7 +340,7 @@ theorem hasPMeasureZero_biUnion {ι : Type*} {s : Set ι} (hs : s.Finite)
   | empty => simpa using hasPMeasureZero_empty
   | @insert a s _ _ ih =>
     rw [Set.biUnion_insert]
-    exact (hX a (Set.mem_insert a s)).union (ih fun i hi => hX i (Set.mem_insert_of_mem a hi))
+    exact (hX a (Set.mem_insert_self a s)).union (ih fun i hi => hX i (Set.mem_insert_of_mem a hi))
 
 /-- Subsets of classes of measure zero in `E` have measure zero in `E`. -/
 theorem HasMeasureZeroInE.mono {X Y : Set (Set (List Bool))} (hY : HasMeasureZeroInE Y)

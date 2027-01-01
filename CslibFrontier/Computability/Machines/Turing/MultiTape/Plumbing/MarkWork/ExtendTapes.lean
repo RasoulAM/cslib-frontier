@@ -8,7 +8,7 @@ module
 -- upstream: candidate (addition to `Plumbing/MarkWork.lean`)
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.MarkWork
-public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
 
 /-!
 # Marking immediately left of a selected work-tape head

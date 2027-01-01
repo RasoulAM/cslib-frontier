@@ -363,8 +363,8 @@ private theorem split_one_hyperbolic_plane (h2 : (2 : K) ≠ 0) {n : ℕ}
     have hvH' : v ∈ Submodule.span K ({x, z} : Set (Fin n → K)) := hvH
     rw [Submodule.mem_span_pair] at hvH'
     rcases hvH' with ⟨a, b, rfl⟩
-    have hvx := hvP x (Submodule.subset_span (Set.mem_insert _ _))
-    have hvz := hvP z (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _)))
+    have hvx := hvP x (Submodule.subset_span (Set.mem_insert_self _ _))
+    have hvz := hvP z (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)))
     rw [symmPair_add_left, symmPair_smul_left, symmPair_smul_left, symmPair_comm hA z x, hxz] at hvx
     change a * symmQuad A x + b * 1 = 0 at hvx
     rw [hx_q, mul_zero, zero_add, mul_one] at hvx
@@ -376,9 +376,9 @@ private theorem split_one_hyperbolic_plane (h2 : (2 : K) ≠ 0) {n : ℕ}
     let f : (Fin 2 → K) →ₗ[K] H :=
       { toFun := fun c => ⟨c 0 • x + c 1 • z,
           Submodule.add_mem _
-            (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert _ _)))
+            (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_self _ _)))
             (Submodule.smul_mem _ _ (Submodule.subset_span
-              (Set.mem_insert_of_mem _ (Set.mem_singleton _))))⟩
+              (Set.mem_insert_of_mem _ (Set.mem_singleton_self _))))⟩
         map_add' := fun c₁ c₂ => by
           apply Subtype.ext
           simp only [Pi.add_apply, add_smul, Submodule.coe_add]
@@ -424,8 +424,8 @@ private theorem split_one_hyperbolic_plane (h2 : (2 : K) ≠ 0) {n : ℕ}
     refine isUnit_directSum_colMatrix (by omega : 2 + (n - 2) = n) hH_rad
       uH (fun r => by
         fin_cases r
-        · exact Submodule.subset_span (Set.mem_insert _ _)
-        · exact Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _)))
+        · exact Submodule.subset_span (Set.mem_insert_self _ _)
+        · exact Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)))
       (fun c hc => by
         rw [Fin.sum_univ_two] at hc
         have ⟨h0, h1⟩ := hH_lin (c 0) (c 1) (by simpa [uH] using hc)
@@ -472,16 +472,16 @@ private theorem split_one_hyperbolic_plane (h2 : (2 : K) ≠ 0) {n : ℕ}
         | inr s =>
           fin_cases r
           · exact (symmPair_comm hA _ _).trans
-              ((bHP s).property x (Submodule.subset_span (Set.mem_insert _ _)))
+              ((bHP s).property x (Submodule.subset_span (Set.mem_insert_self _ _)))
           · exact (symmPair_comm hA _ _).trans ((bHP s).property z
-              (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _))))
+              (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton_self _))))
       | inr r =>
         cases hj : finSumFinEquiv.symm j with
         | inl s =>
           fin_cases s
-          · exact (bHP r).property x (Submodule.subset_span (Set.mem_insert _ _))
+          · exact (bHP r).property x (Submodule.subset_span (Set.mem_insert_self _ _))
           · exact (bHP r).property z
-              (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton _)))
+              (Submodule.subset_span (Set.mem_insert_of_mem _ (Set.mem_singleton_self _)))
         | inr s => simp [A']
     rw [← hraw]
     ext i j

@@ -57,8 +57,6 @@ polynomial.
   degree-`1` homogeneous polynomials `g j`.
 * `Cslib.ForMathlib.MvPolynomial.eq_sum_C_mul_X_of_isHomogeneous_one`: a degree-`1` homogeneous
   polynomial over a finite variable type is the linear combination of its variables.
-* `Cslib.ForMathlib.MvPolynomial.homogeneousComponent_totalDegree_ne_zero`: the top-degree
-  homogeneous component of a nonzero polynomial is nonzero.
 -/
 
 public section
@@ -344,19 +342,6 @@ end MvPolynomial
 namespace Cslib.ForMathlib.MvPolynomial
 
 open _root_.MvPolynomial
-
-/-- The top-degree homogeneous component of a nonzero polynomial is nonzero. -/
-theorem homogeneousComponent_totalDegree_ne_zero {σ R : Type*} [CommSemiring R]
-    {P : MvPolynomial σ R} (hP : P ≠ 0) :
-    homogeneousComponent P.totalDegree P ≠ 0 := by
-  classical
-  obtain ⟨u, hu, hu_sup⟩ := Finset.exists_mem_eq_sup P.support (support_nonempty.mpr hP)
-    fun v => v.sum fun _ e => e
-  intro h0
-  have hc : (homogeneousComponent P.totalDegree P).coeff u = 0 := by simp [h0]
-  rw [coeff_homogeneousComponent,
-    ite_eq_left (show u.degree = P.totalDegree from hu_sup.symm)] at hc
-  exact mem_support_iff.mp hu hc
 
 /-- A homogeneous polynomial of degree `1` in finitely many variables equals the linear
 combination of the variables `X i` with coefficients `p.coeff (Finsupp.single i 1)`. -/

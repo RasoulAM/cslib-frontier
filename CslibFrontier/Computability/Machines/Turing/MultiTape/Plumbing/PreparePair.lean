@@ -35,7 +35,7 @@ preparation cost includes both computations and both rewinds.
 This uses Christian Reitwiessner's `PairEncoding` interface and output-to-word compiler.
 -/
 
-@[expose] public section
+public section
 
 namespace Turing.MultiTapeTM.PairEncoding
 
@@ -66,7 +66,7 @@ theorem exists_prepare {α β : Type u} (enc₁ : α ↪ List Bool) (enc₂ : β
     (enc : α × β ↪ List Bool) [PairEncoding enc₁ enc₂ enc] :
     ∃ (r : ℕ) (State : Type) (_ : Finite State) (machine : MultiTapeTM (r + 2) Bool State)
       (c : ℕ), ∀ p : α × β,
-      TransformsTapes machine (fun input ws => input = enc p ∧ ws = fun _ => [])
+      TransformsInSpace machine (fun input ws => input = enc p ∧ ws = fun _ => [])
         (fun _ _ ws' emitted =>
           ws' = Fin.append (fun _ : Fin r => []) ![enc₁ p.1, enc₂ p.2] ∧ emitted = [])
         (c * ((enc p).length + 1)) (c * ((enc p).length + 1)) := by
@@ -83,7 +83,7 @@ theorem exists_prepare {α β : Type u} (enc₁ : α ↪ List Bool) (enc₂ : β
     (fun _ _ h => ⟨h.1, fun _ => congrFun h.2 _⟩)
     (fun _ _ _ _ _ h => h) le_rfl le_rfl
   have hsecond := (h₁ p).outputToWord_extendTapes (secondTapes k l)
-  have hseq := transformsTapes_seq hfirst hsecond (by
+  have hseq := transformsInSpace_seq hfirst hsecond (by
     rintro input ws ws' emitted ⟨hin, rfl⟩ ⟨rfl, rfl⟩
     exact ⟨hin, fun j => Function.update_of_ne (secondTapes_ne_first_last k l j) _ _⟩)
   have hlen₀ := (h₀ p).length_output_le

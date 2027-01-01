@@ -276,7 +276,7 @@ private theorem exists_request_cover (F : Type*) [DivisionRing F] {α : Type*} [
     let ⟨k, _, hk⟩ := hv i; ⟨k, hk⟩
   refine ⟨univ.image idx, Finset.card_image_le.trans (by simp), fun k hk a ha => ?_⟩
   by_contra hmiss
-  have hzero : row k a = 0 := Submodule.span_induction (p := fun w _ => w a = 0)
+  have hzero : row k a = 0 := Submodule.span_induction (motive := fun w _ => w a = 0)
     (fun _ hi => by
       obtain ⟨i, rfl⟩ := hi
       rw [← hidx i]

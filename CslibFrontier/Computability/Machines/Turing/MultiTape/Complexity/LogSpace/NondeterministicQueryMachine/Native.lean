@@ -9,8 +9,10 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Nondeterministic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RepeatUntilBlank
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Space
 import Cslib.Computability.Machines.Turing.MultiTape.TapeLemmas
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
+import CslibFrontier.Foundations.Order.RelSeries
 
 /-!
 # Native control for binary-choice query passes
@@ -296,7 +298,7 @@ theorem exists_round {input : List Bool} (b : Bool)
     {Pre : (input : List Bool) → (Fin k → List Bool) → Prop}
     {Post : (input : List Bool) → (Fin k → List Bool) → (Fin k → List Bool) →
       List Bool → Prop} {t s : ℕ}
-    (h : MultiTapeTM.TransformsTapes (P b) Pre Post t s)
+    (h : MultiTapeTM.TransformsInSpace (P b) Pre Post t s)
     {ws : Fin k → List Bool} (out : List Bool) (hPre : Pre input ws) :
     ∃ ws' e, Post input ws ws' e ∧ ∃ p : (machine I P F C).RunPath input,
       p.head = wordsCfg input (some .choose) ws out ∧
@@ -332,7 +334,8 @@ theorem exists_round {input : List Bool} (b : Bool)
       rw [RelSeries.toList_cons] at hlist
       rcases List.mem_cons.mp hlist with rfl | hc
       · simp [wordsCfg, mem_window]
-      · obtain ⟨c₀, hc₀, rfl⟩ := RelSeries.exists_of_mem_map (RelSeries.mem_toList.mp hc)
+      · obtain ⟨c₀, hc₀, rfl⟩ :=
+          Cslib.ForMathlib.RelSeries.exists_of_mem_map (RelSeries.mem_toList.mp hc)
         exact hwin c₀ (hqmem c₀ hc₀)
     · simp [wordsCfg, mem_window]
 

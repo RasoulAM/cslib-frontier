@@ -111,7 +111,7 @@ theorem exists_isolates_of_injOn [FiniteDimensional F A] (hinj : Set.InjOn wt T)
     · refine ⟨S, hST.trans (Finset.subset_insert _ _), hli, fun m hm hmS =>
         (Finset.mem_insert.1 hm).elim (fun h => h ▸ mem_span_image_mono ha
           fun x hx => ⟨hx, lt_of_le_of_ne (hmax x (hST hx)) fun heq =>
-            haT (hinj (Set.mem_insert_of_mem _ (hST hx)) (Set.mem_insert _ _) heq ▸ hST hx)⟩)
+            haT (hinj (Set.mem_insert_of_mem _ (hST hx)) (Set.mem_insert_self _ _) heq ▸ hST hx)⟩)
           fun hm => hS m hm hmS⟩
     · refine ⟨insert a S, Finset.insert_subset_insert _ hST,
         Finset.coe_insert a S ▸ hli.insert ha, fun m hm hmS => ?_⟩

@@ -372,7 +372,7 @@ private theorem SuffixHit.mono {v v' : List α} (h : SuffixHit C v) (hv : v <:+ 
 private theorem not_isSolid_insert_of_infixIn {v w : List α} (hw : w ∉ C) (h : InfixIn C v)
     (hv : v <:+: w) : ¬ IsSolid (insert w C) := fun hs => by
   obtain ⟨u, hu, huv⟩ := h
-  have := hs.2.1 u (Set.mem_insert_of_mem _ hu) w (Set.mem_insert _ _) (huv.trans hv)
+  have := hs.2.1 u (Set.mem_insert_of_mem _ hu) w (Set.mem_insert_self _ _) (huv.trans hv)
   exact hw (this ▸ hu)
 
 private theorem not_isSolid_insert_of_prefixHit {v w : List α} (h : PrefixHit C v)
@@ -383,7 +383,7 @@ private theorem not_isSolid_insert_of_prefixHit {v w : List α} (h : PrefixHit C
   · rintro h
     simp_all
   · rw [← append_assoc]
-    exact Set.mem_insert _ _
+    exact Set.mem_insert_self _ _
 
 private theorem not_isSolid_insert_of_suffixHit {v w : List α} (h : SuffixHit C v)
     (hv : v <:+ w) (hlt : v.length < w.length) : ¬ IsSolid (insert w C) := fun hs => by
@@ -393,7 +393,7 @@ private theorem not_isSolid_insert_of_suffixHit {v w : List α} (h : SuffixHit C
   · rintro h
     simp_all
   · rw [append_assoc]
-    exact Set.mem_insert _ _
+    exact Set.mem_insert_self _ _
 
 variable {Lo Hi : ℕ → ℕ → ℕ → Prop}
 
@@ -729,7 +729,7 @@ theorem ne_of_maximal_isSolid (hmax : Maximal IsSolid C) (hC : C ⊆ twoOrFourBl
     have := length_pos_of_ne_nil h₂
     simp only [length_append, length_singleton] at *
     omega
-  simpa [hC0] using hmax.2 hs (by simp [hC0]) (Set.mem_singleton [a])
+  simpa [hC0] using hmax.2 hs (by simp [hC0]) (Set.mem_singleton_self [a])
 
 /-- A word `a^F b^j a^i b^G` of `C` is the word of its shape `(j, i) ∈ N₁`. -/
 theorem UniqueWords.shape_four (hab : a ≠ b) (h₃ : UniqueWords a b C f g) {F j i G : ℕ}
@@ -751,7 +751,7 @@ private theorem notMem_insert_of_maximal (hab : a ≠ b) (hmax : Maximal IsSolid
     (hC : C ⊆ twoOrFourBlocks a b) {A p q r s B : ℕ} (hp : 0 < p) (hq : 0 < q) (hr : 0 < r)
     (hs : 0 < s) (h : IsSolid (insert (altBlockWord a b A [p, q, r, s] B) C)) : False :=
   altBlockWord_notMem_twoOrFourBlocks hab (by simp [hp, hq, hr, hs]) ⟨2, rfl⟩ (by simp)
-    (hC (hmax.2 h (Set.subset_insert _ _) (Set.mem_insert _ _)))
+    (hC (hmax.2 h (Set.subset_insert _ _) (Set.mem_insert_self _ _)))
 
 /-- **Necessity of the Galois condition.** In a maximal solid code `C ⊆ a⁺b⁺ ∪ a⁺b⁺a⁺b⁺`, for
 all shapes `x, y ∈ N₁`, `x₁ < g₁(y)` implies `f₁(x) ≤ y₂`: otherwise the word

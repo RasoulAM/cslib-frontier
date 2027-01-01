@@ -51,7 +51,7 @@ private theorem euler_mul (x y : R⸨X⸩) :
     fun j hj h => hj (by rw [euler_coeff, h, mul_zero])
   ext i
   rw [euler_coeff, coeff_mul, Finset.mul_sum, coeff_add,
-    coeff_mul_left' x.isPWO_support (hs x), coeff_mul_right' y.isPWO_support (hs y),
+    coeff_mul_left x.isPWO_support (hs x), coeff_mul_right y.isPWO_support (hs y),
     ← sum_add_distrib]
   refine sum_congr rfl fun t ht => ?_
   have ht' := (mem_antidiagonal.mp ht).2.2

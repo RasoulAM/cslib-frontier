@@ -221,7 +221,8 @@ theorem optionSet_update_self [DecidableEq ι] (P : PeakedProfile ι D) (i : ι)
 theorem IsGroupStrategyProof.isStrategyProof (hf : f.IsGroupStrategyProof) : f.IsStrategyProof :=
   fun P Q i hPQ => by_contra fun hnot =>
     hf P Q {i} (fun j hj => hPQ j hj) ⟨fun _ hj =>
-      Set.mem_singleton_iff.mp hj ▸ (P i).atLeast_of_prefers hnot, i, Set.mem_singleton i, hnot⟩
+      Set.mem_singleton_iff.mp hj ▸ (P i).atLeast_of_prefers hnot,
+        i, Set.mem_singleton_self i, hnot⟩
 
 private theorem IsStrategyProof.atLeast_update [DecidableEq ι] (hf : f.IsStrategyProof)
     (P : PeakedProfile ι D) (i : ι) (R' : PeakedPreference D) :

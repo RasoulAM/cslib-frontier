@@ -206,7 +206,7 @@ example :
   intro Q
   refine ⟨{0}, rfl, ?_, sqrt_two_pow_cutRank_le_marginComplexity_quadForm Q {0}, ?_⟩
   · rw [Matrix.cutRank_eq_rank, Matrix.rank]
-    have h0mem : (0 : Fin 2) ∈ ({0} : Set (Fin 2)) := Set.mem_singleton 0
+    have h0mem : (0 : Fin 2) ∈ ({0} : Set (Fin 2)) := Set.mem_singleton_self 0
     have h1ne : (1 : Fin 2) ∉ ({0} : Set (Fin 2)) := by
       simp only [Set.mem_singleton_iff]
       decide
@@ -223,7 +223,7 @@ example :
       ⟨⟨⟨sub.col ⟨1, h1ne⟩, Submodule.subset_span ⟨⟨1, h1ne⟩, rfl⟩⟩, 0,
         fun h => hcol_ne (Subtype.ext_iff.mp h)⟩⟩
     exact Module.finrank_pos_iff.mpr hnt
-  · have h0mem : (0 : Fin 2) ∈ ({0} : Set (Fin 2)) := Set.mem_singleton 0
+  · have h0mem : (0 : Fin 2) ∈ ({0} : Set (Fin 2)) := Set.mem_singleton_self 0
     have h1ne : (1 : Fin 2) ∉ ({0} : Set (Fin 2)) := by
       simp only [Set.mem_singleton_iff]
       decide

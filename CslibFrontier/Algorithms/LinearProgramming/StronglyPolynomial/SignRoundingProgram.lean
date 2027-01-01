@@ -761,7 +761,7 @@ theorem directionLoop_correct (next : List (Fin p → ℤ) → Option (Fin p →
           Submodule.finrank_lt_finrank_of_lt <|
             lt_of_le_of_ne (le_sup_left : integerDirectionSpan old ≤ _) fun he =>
               hnew (he.symm ▸ (le_sup_right : _ ≤ integerDirectionSpan (z :: old))
-                (Submodule.subset_span (Set.mem_singleton _)))
+                (Submodule.subset_span (Set.mem_singleton_self _)))
         obtain ⟨hlen, hb, hall⟩ := ih (z :: old) (by omega)
         refine ⟨by simpa using hlen, fun x hx => (List.mem_cons.mp hx).elim (· ▸ hz) (hb x),
           fun a ha hS => ?_⟩

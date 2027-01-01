@@ -607,7 +607,7 @@ private theorem fSyncSigWord_onInput_le {n rounds B I0 Smax : ℕ} [NeZero n]
       (by
         simp only [IdealFunctionality.toProtocol, fSyncSigWord, StateT.run,
           ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
-        exact Set.mem_singleton _)
+        exact Set.mem_singleton_self _)
       hcor hps (show ((syncSigPartyPort n).query (i, x)).length + 1 ≤ B by omega)⟩
   · exact ⟨hcor, Nat.zero_le _, Nat.le_add_right _ _⟩
 
@@ -673,7 +673,7 @@ theorem protocolCap_fMultiSyncSigWord_of_cost (n : ℕ) [NeZero n] (rounds : ℕ
         (by
           simp only [IdealFunctionality.toProtocol, fSyncSigWord, StateT.run,
             ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
-          exact Set.mem_singleton _)
+          exact Set.mem_singleton_self _)
         hcor hps (show ((syncSigBackPort n).query bq).length + 1 ≤ B (e.secParam, e.aux) by omega)
       exact ⟨hcor, Nat.succ_le_succ (hr.trans (Nat.le_add_right _ 10)), hg⟩
     · exact ⟨hcor, (Nat.succ_le_succ (length_syncSigBackReject_le bq)).trans

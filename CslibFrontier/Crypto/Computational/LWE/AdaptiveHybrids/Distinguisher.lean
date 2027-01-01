@@ -157,7 +157,7 @@ private theorem measurable_addNoise :
       let ⟨⟨a, b⟩, e⟩ := x
       (a, b + (e : AddCircle (q : ℝ))) :=
   (measurable_fst.comp measurable_fst).prodMk
-    ((measurable_snd.comp measurable_fst).add (AddCircle.measurable_mk'.comp measurable_snd))
+    ((measurable_snd.comp measurable_fst).add (AddCircle.measurable_mk.comp measurable_snd))
 
 instance isProbabilityMeasure_addGaussianNoise (w : ℝ) (R : Measure (HybridSample k n q))
     [IsProbabilityMeasure R] : IsProbabilityMeasure (addGaussianNoise w R) := by
@@ -179,7 +179,7 @@ theorem addGaussianNoise_map_actSample (w : ℝ) (R : Measure (HybridSample k n 
 omit [NeZero q] in
 private theorem measurable_addCircle_add :
     Measurable fun x : AddCircle (q : ℝ) × ℝ => x.1 + (x.2 : AddCircle (q : ℝ)) :=
-  measurable_fst.add (AddCircle.measurable_mk'.comp measurable_snd)
+  measurable_fst.add (AddCircle.measurable_mk.comp measurable_snd)
 
 private theorem addGaussianNoise_prod (w : ℝ) (ν : Measure (AddCircle (q : ℝ)))
     [IsProbabilityMeasure ν] :
@@ -200,10 +200,10 @@ theorem addGaussianNoise_uniformSample (w : ℝ) :
 theorem addGaussianNoise_topHybrid {Ω : ℝ} (hΩ : 0 ≤ Ω) (w : ℝ) :
     addGaussianNoise w (topHybrid k n q Ω) = topHybrid k n q (Ω + w ^ 2) := by
   rw [topHybrid, topHybrid, addGaussianNoise_prod,
-    Measure.map_map_prod_left _ _ AddCircle.measurable_mk' measurable_addCircle_add]
+    Measure.map_map_prod_left _ _ AddCircle.measurable_mk measurable_addCircle_add]
   congr 1
   conv_rhs => rw [← sq_sqrt hΩ, ← widthGaussian_conv, Measure.conv,
-    Measure.map_map AddCircle.measurable_mk' measurable_add]
+    Measure.map_map AddCircle.measurable_mk measurable_add]
   rfl
 
 end GaussianNoise
@@ -342,7 +342,7 @@ private theorem queryLaw_eq (c : ℕ) (l : Fin P.m → HybridSample P.k P.n P.q)
   have hshift : Measurable fun g : Fin P.m → ℝ =>
       fun j : Fin P.m => ((l j).1, (l j).2 + (g j : AddCircle (P.q : ℝ))) :=
     Measurable.of_eval fun j => measurable_const.prodMk
-      (measurable_const.add (AddCircle.measurable_mk'.comp (measurable_pi_apply j)))
+      (measurable_const.add (AddCircle.measurable_mk.comp (measurable_pi_apply j)))
   rw [queryLaw, rerand, Measure.map_map measurable_roundSample_pi measurable_actSample_pi,
     Measure.map_map_prod_left _ _ hshift
       (measurable_roundSample_pi.comp measurable_actSample_pi)]
@@ -368,7 +368,7 @@ private theorem measurable_queryLaw (c : ℕ) : Measurable (P.queryLaw c) := by
       (measurable_actSample (k := P.k) (n := P.n) (q := P.q)).comp <|
         ((measurable_fst.comp ((measurable_pi_apply j).comp measurable_fst)).prodMk
           ((measurable_snd.comp ((measurable_pi_apply j).comp measurable_fst)).add
-            (AddCircle.measurable_mk'.comp
+            (AddCircle.measurable_mk.comp
               ((measurable_pi_apply j).comp (measurable_fst.comp measurable_snd))))).prodMk
           (measurable_snd.comp measurable_snd)
   refine Measure.measurable_of_measurable_coe _ fun A hA => ?_

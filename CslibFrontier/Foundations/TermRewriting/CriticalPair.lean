@@ -655,7 +655,7 @@ private theorem assoc_step_mul (a b c : assocLang.Term β) :
     | 1 => b
     | _ => c
   simpa only [assocRule, subst_apply₂, Term.subst, σ] using
-    step_root (R := ({assocRule} : Set _)) (Set.mem_singleton _) σ
+    step_root (R := ({assocRule} : Set _)) (Set.mem_singleton_self _) σ
 
 private theorem assoc_pentagon_join (a b c d : assocLang.Term β) :
     Join (ReflTransGen (Step ({assocRule} : Set _)))
@@ -757,10 +757,10 @@ private example :
   intro R hlc
   have h1 : Step R (unaryTerm (constTerm 0) : testLang.Term ℕ) (constTerm 1) := by
     simpa only [subst_apply₁, subst_constants_term] using
-      step_root (R := R) (Set.mem_insert _ _) (fun _ => (.var 0 : testLang.Term ℕ))
+      step_root (R := R) (Set.mem_insert_self _ _) (fun _ => (.var 0 : testLang.Term ℕ))
   have h2 : Step R (unaryTerm (constTerm 0) : testLang.Term ℕ) (constTerm 2) := by
     simpa only [subst_apply₁, subst_constants_term, Term.subst] using
-      step_root (R := R) (Set.mem_insert_of_mem _ (Set.mem_singleton _))
+      step_root (R := R) (Set.mem_insert_of_mem _ (Set.mem_singleton_self _))
         (fun _ => (constTerm 0 : testLang.Term ℕ))
   obtain ⟨w, hw1, hw2⟩ := hlc h1 h2
   have hnorm : ∀ i : Fin 3, Normal (Step (β := ℕ) R) (constTerm i) := by
@@ -795,10 +795,10 @@ private example :
   · intro hlc
     have h1 : Step R (constTerm (β := ℕ) 0) (constTerm 1) := by
       simpa only [subst_constants_term, Term.subst] using
-        step_root (R := R) (Set.mem_singleton _) (fun _ => (constTerm 1 : testLang.Term ℕ))
+        step_root (R := R) (Set.mem_singleton_self _) (fun _ => (constTerm 1 : testLang.Term ℕ))
     have h2 : Step R (constTerm (β := ℕ) 0) (constTerm 2) := by
       simpa only [subst_constants_term, Term.subst] using
-        step_root (R := R) (Set.mem_singleton _) (fun _ => (constTerm 2 : testLang.Term ℕ))
+        step_root (R := R) (Set.mem_singleton_self _) (fun _ => (constTerm 2 : testLang.Term ℕ))
     obtain ⟨w, hw1, hw2⟩ := hlc h1 h2
     have hnorm : ∀ i : Fin 3, i ≠ 0 → Normal (Step (β := ℕ) R) (constTerm i) := by
       intro i hi ⟨u, r, hr, p, σ, hp, _⟩

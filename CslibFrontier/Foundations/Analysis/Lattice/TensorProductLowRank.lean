@@ -308,7 +308,8 @@ private theorem inf_span_pair_eq_of_reduced {S : Submodule ℤ E}
       ((inf_span_singleton_eq_of_minimum S hαS hα0 hαmin).le hy_mem)
     rw [show r₁ • α + r₂ • β = (m₁ + k) • α + m₂ • β by
       rw [add_zsmul, hk]; dsimp only [y]; abel]
-    exact Submodule.add_mem _ (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert _ _)))
+    exact Submodule.add_mem _
+      (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_self _ _)))
       (Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_insert_of_mem _ rfl)))
   · exfalso
     have hy_not : y ∉ (ℝ ∙ α) := fun h => by

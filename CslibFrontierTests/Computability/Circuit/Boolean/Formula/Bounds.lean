@@ -231,8 +231,8 @@ example :
     partialFormulaDepth (fun x => some (parity 2 x)) = formulaDepth (parity 2) := by
   intro X Y
   have hoverlap : ¬ Disjoint X Y := fun h =>
-    Set.disjoint_left.1 h (Set.mem_singleton (![false] : BitString 1))
-      (Set.mem_singleton (![false] : BitString 1))
+    Set.disjoint_left.1 h (Set.mem_singleton_self (![false] : BitString 1))
+      (Set.mem_singleton_self (![false] : BitString 1))
   exact ⟨sepFormulaDepth_eq_top_iff.2 hoverlap, sepFormulaSize_eq_top_iff.2 hoverlap,
     sepFormulaDepth_eq_ecomplexity X Y, natCast_formulaSize (parity 2),
     natCast_b2FormulaSize (parity 2), partialFormulaSize_some (parity 2),

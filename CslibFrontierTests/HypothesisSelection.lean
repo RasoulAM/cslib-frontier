@@ -499,7 +499,7 @@ private theorem scheffe_cover_example :
     (fun p hp => by
       rw [Set.mem_singleton_iff.mp hp]
       exact ⟨0, Finset.mem_univ 0, dist_nearOneFifth_eq.le⟩)
-    (Set.mem_singleton coinNearOneFifth) (n := 10000) (by decide)
+    (Set.mem_singleton_self coinNearOneFifth) (n := 10000) (by decide)
   rw [Finset.card_univ, Fintype.card_fin] at h
   calc _ ≤ _ := h
     _ = 12 * Real.exp (-50) := by norm_num
@@ -538,7 +538,7 @@ private theorem birge_cover_example :
     (fun p hp => by
       rw [Set.mem_singleton_iff.mp hp]
       exact ⟨0, Finset.mem_univ 0, hellingerDist_nearOneFifth_le⟩)
-    (Set.mem_singleton coinNearOneFifth) 2500
+    (Set.mem_singleton_self coinNearOneFifth) 2500
   rw [Finset.card_univ, Fintype.card_fin] at h
   calc _ ≤ _ := h
     _ = 4 * Real.exp (-4) := by norm_num

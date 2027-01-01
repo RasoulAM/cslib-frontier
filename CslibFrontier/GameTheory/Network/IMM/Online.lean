@@ -61,8 +61,8 @@ where
 
 variable {N} (ω fresh : Fin N → Finset V)
 
-omit [Fintype V] [DecidableEq V] in
 section
+omit [Fintype V] [DecidableEq V]
 
 private def complete (m : ℕ) (ω fresh : Fin N → Finset V) (i : Fin N) : Finset V :=
   if i.val < m then ω i else fresh i

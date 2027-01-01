@@ -988,7 +988,7 @@ theorem diffWronskian_artinSchreier_eq_zero (p : ℕ) [Fact p.Prime] :
     simp only [Matrix.of_apply, Fin.val_zero, Fin.val_one, ↓reduceIte, one_ne_zero, Nat.cast_zero,
       Nat.cast_one, zero_mul, one_mul, map_zero, add_zero, Polynomial.one_comp, Polynomial.comp_X]
     rw [Polynomial.sub_comp, Polynomial.pow_comp, Polynomial.X_comp, map_one,
-      add_pow_char (X : (ZMod p)[X]) 1 p, one_pow]
+      add_pow_char p (X : (ZMod p)[X]) 1, one_pow]
     ring
 
 end Cslib.Code.AlgebraicList

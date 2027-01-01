@@ -98,7 +98,7 @@ private theorem noise_eq_start_iff (n : ℕ) :
     simpa [h] using (noise_modEq n).symm
   · intro h
     have h := ((noise_modEq n).trans h).add_right_cancel'
-    have := Nat.ModEq.mul_left_cancel' (by norm_num) h
+    have := Nat.ModEq.mul_left_cancel (by norm_num) h
     exact this.eq_of_lt_of_lt (noise_lt n) (by norm_num)
 
 private theorem minimalPeriod_noiseStep : Function.minimalPeriod noiseStep 3147 = 53125 := by

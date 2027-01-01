@@ -136,7 +136,7 @@ private theorem houWeight_eq_mod_add_div {p f : ℕ} (hp : 2 ≤ p) (hf : 1 ≤ 
   have hq : 2 ≤ p ^ f := hp.trans (Nat.le_self_pow (by omega) p)
   rcases Nat.eq_zero_or_pos k with rfl | hk
   · simp [houWeight]
-  · rw [houWeight, Nat.digits_def' (by omega) hk, List.map_cons, List.sum_cons, ← houWeight]
+  · rw [houWeight, Nat.digits_def (by omega) hk, List.map_cons, List.sum_cons, ← houWeight]
 
 private theorem houWeight_eq_zero_iff {p f : ℕ} (hp : 2 ≤ p) (hf : 1 ≤ f)
     (ℓ : Fin f) (k : ℕ) : houWeight p f ℓ k = 0 ↔ k = 0 := by

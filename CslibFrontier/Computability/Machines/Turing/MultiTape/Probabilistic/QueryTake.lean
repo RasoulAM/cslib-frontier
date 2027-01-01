@@ -15,6 +15,7 @@ public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.RewindInput
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WorkRuns
 
 /-!
 # Fair-bit and bounded-prefix oracle query machines

@@ -312,7 +312,7 @@ theorem not_isUniversallyDSICOn_coinFlipMechanism :
   intro hU
   have hmem : coinFlipBranch true ∈ coinFlipMechanism.dist.support := by
     rw [coinFlipMechanism_support]
-    exact Set.mem_insert _ _
+    exact Set.mem_insert_self _ _
   let v : Bool → ℝ := fun c => if c then 2 else 0
   let w : Bool → ℝ := fun c => if c then 0 else 2
   have hv : v ∈ {u : Bool → ℝ | 0 ≤ u} := fun c => by cases c <;> norm_num [v]

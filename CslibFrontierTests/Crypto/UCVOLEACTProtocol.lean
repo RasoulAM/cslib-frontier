@@ -235,7 +235,7 @@ private theorem voleACT_corruptIssuer_badSig_through_voleACTOnNet :
       hinvSp0.spent_nodup⟩
   have hinvSp3 : sBadSp3.Inv toyCfg :=
     voleACTOnNet_preserves_inv toyCfg (.clientFinishSpend 0) hinvSp2
-      (by rw [hfin]; exact Set.mem_singleton (ACTNetR.ack, sBadSp3))
+      (by rw [hfin]; exact Set.mem_singleton_self (ACTNetR.ack, sBadSp3))
   refine ⟨?_, rfl, rfl, hwit, ?_, rfl, hfin, hinvSp3, rfl, by decide⟩
   · simp only [voleACTOnNet, StateT.run, sBadIss0, sBadIss1, List.getElem?_cons_zero,
       Finset.mem_singleton, ↓reduceIte]
@@ -2021,7 +2021,7 @@ private theorem not_steady_storeReplyAdv {m : ℕ} {NQ NR : Type}
         OracleComp.mem_supportWith_bind_iff.mpr ⟨r k,
           (WordInterface.net net).mem_support_lowerWith_query probe (r k) _ le_rfl, ?_⟩, rfl⟩
       rw [ProbOracleComp.lowerWith_pure]
-      exact Set.mem_singleton _
+      exact Set.mem_singleton_self _
     exact (cert.preserve _ req s₀ _ hmem).trans
       (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ _ []) _)
   exact Set.infinite_range_of_injective (f := st)

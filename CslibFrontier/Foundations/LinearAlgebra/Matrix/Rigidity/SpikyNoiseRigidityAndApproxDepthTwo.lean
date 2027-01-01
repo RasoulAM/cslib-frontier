@@ -540,7 +540,7 @@ private theorem cauchyAddOne_no_clean_submatrix {K : Type*} [RCLike K] {N r : �
           pow_le_pow_left₀ (norm_nonneg _) (hX a b) 2).trans_eq (by simp)
   have hcol0 : ∑ a : Fin (r + 1), ‖(M * U) a 0‖ ^ 2 ≤ ((r + 1 : ℕ) : ℝ) ^ 2 * θ ^ 2 := by
     have hBu0 : B *ᵥ (u 0).ofLp = 0 := by
-      rw [hu0 0 (Set.mem_singleton 0),
+      rw [hu0 0 (Set.mem_singleton_self 0),
         show w₀.ofLp = (((‖v₀‖ : ℝ) : K)⁻¹) • v₀_raw from rfl, mulVec_smul, hBv₀, smul_zero]
     change ∑ a : Fin (r + 1), ‖(M *ᵥ (u 0).ofLp) a‖ ^ 2 ≤ _
     simpa only [sub_mulVec, hBu0, sub_zero] using hcs_vec (M - B) (u 0) (u.orthonormal.1 0) hclean

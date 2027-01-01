@@ -1250,7 +1250,7 @@ theorem detectability_power_is_agsp_of_width {m g : ℕ}
       Function.comp_def, reindexVec_apply, Equiv.symm_symm, Equiv.symm_apply_apply] using
       congrFun (Matrix.submatrix_mulVec_equiv DL (U ψ).ofLp
         (configSplitEquiv A).symm (configSplitEquiv A).symm) p
-  have hΩ_gs : Ω ∈ L.groundSubspace := hgs ▸ Submodule.subset_span (Set.mem_singleton Ω)
+  have hΩ_gs : Ω ∈ L.groundSubspace := hgs ▸ Submodule.subset_span (Set.mem_singleton_self Ω)
   rw [pow_mul]
   exact IsAGSP.pow
     { unit_gs := by rw [U.norm_map, hΩ]

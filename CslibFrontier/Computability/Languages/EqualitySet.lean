@@ -1788,7 +1788,7 @@ private example :
       simpa using hu.symm
     · rintro rfl
       exact ⟨⟨[], by simp⟩, ⟨[], by simp⟩⟩
-  refine ⟨hL, hAct, ⟨hAct ▸ Set.mem_singleton (Overflow.zero : Overflow Bool), ?_⟩, ?_⟩
+  refine ⟨hL, hAct, ⟨hAct ▸ Set.mem_singleton_self (Overflow.zero : Overflow Bool), ?_⟩, ?_⟩
   · simp [overflowLanguage, hL]
   · rw [encard_range_leftQuotient_genEqualitySet, hAct, Set.encard_singleton]
     have hlive : ¬∃ u : List Bool, ∀ w : List Bool, u ++ w ∉ genEqualitySet h h [] [] [] [] := by

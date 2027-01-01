@@ -233,7 +233,7 @@ theorem IsKLocal.map_inl_of_le_one (hk : k ≤ 1) {r : PMF ((ι ⊕ κ) → Bool
     apply sameMarginals_of_singletons hk
     rintro (i | i) hi
     · have h := hv.map_eq (f := fun x => x i) (s := {i}) (by simpa using hi)
-        (fun _ _ h => h i (Set.mem_singleton i))
+        (fun _ _ h => h i (Set.mem_singleton_self i))
       rw [PMF.map_comp] at h
       have he := congrArg (PMF.map (fun x => x i)) (map_inl_bindBlocks v (fun _ => w))
       rw [PMF.map_comp] at he
