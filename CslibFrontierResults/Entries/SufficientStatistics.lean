@@ -35,11 +35,12 @@ register_result "sufficient-statistics-factorization" where
   ]
   review := .agentReviewed
   reviewNote := "Independent AI agent codex-pw-source2 checked commit \
-    cd7d3d297019196cab9c3c0f8891fec5d18a8311 \
-    (https://github.com/cslib-community/cslib-frontier/pull/25618#independent-source-check)."
+    7b7f1e369ea9704982af3b1b898265be3ff54f82 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25769#independent-source-check)."
   scope := "Probability laws and a Markov forward kernel. Factorization uses a deterministic \
-    statistic and s-finite domination with densities. A counterexample refutes unrestricted \
-    domination."
+    statistic and s-finite domination with densities. Under unrestricted domination a \
+    family can factor and have a sufficient Borel version for each prior, but no common \
+    reverse. The original family is not jointly Borel."
 
 register_result "sufficient-sample-statistics" where
   title := "Gaussian means, Bernoulli counts and uniform maxima are sufficient"
