@@ -719,9 +719,8 @@ private theorem selfEst_reduction_tv_le_inv_pow (E : OneBitPuzzleEnsemble) (d : 
 and hardness exponent `d`, `hashWeakOWPuzzEnsemble E d` has negligible completeness error, explicit
 security exponent `6 * d + 11`, and explicit polynomial schedules `selfEstTrials` and
 `selfEstBackoff` (independent of the unbounded `PMF` breaker `B`) such that if `selfEstInverter`
-fails to invert `E` below `(lam + 1)^{-d}` eventually, then `B` fails `hashWeakOWPuzzEnsemble E d`
-with probability `> (lam + 1)^{-(6 * d + 11)}` eventually (and hence
-`IsWeakOWPuzzAgainst (hashWeakOWPuzzEnsemble E d) B`). -/
+fails to invert `E` below `(lam + 1)^{-d}` eventually, then `B` satisfies
+`IsWeakOWPuzzAgainst (hashWeakOWPuzzEnsemble E d) (6 * d + 11) B`. -/
 theorem isWeakOWPuzz_of_selfEstInverter_fail (E : OneBitPuzzleEnsemble) (d : ℕ) :
     (Cslib.Crypto.Negligible fun lam =>
       Real.toNNReal (puzzleCompletenessError ((hashWeakOWPuzzEnsemble E d).puzzle lam))) ∧
@@ -732,29 +731,24 @@ theorem isWeakOWPuzz_of_selfEstInverter_fail (E : OneBitPuzzleEnsemble) (d : ℕ
           distInverterTVError (E.samp lam)
             (selfEstInverter (by positivity : 0 < hashWeakRepCount d lam)
               (E.samp lam) (selfEstTrials lam) (selfEstBackoff d lam) (B lam))) →
-      (∃ N' : ℕ, ∀ lam, N' ≤ lam →
-        1 / ((lam + 1 : ℝ) ^ (6 * d + 11)) <
-          puzzleFailProb ((hashWeakOWPuzzEnsemble E d).puzzle lam) (B lam)) ∧
-      IsWeakOWPuzzAgainst (hashWeakOWPuzzEnsemble E d) B := by
+      IsWeakOWPuzzAgainst (hashWeakOWPuzzEnsemble E d) (6 * d + 11) B := by
   refine ⟨hashWeakOWPuzzEnsemble_negligible_completeness E d, ?_⟩
   obtain ⟨N₀, hN₀⟩ := selfEst_reduction_tv_le_inv_pow E d
-  refine fun B ⟨N, hhard⟩ => ?_
-  have hbd : ∀ lam, max N N₀ ≤ lam →
-      1 / ((lam + 1 : ℝ) ^ (6 * d + 11)) <
-        puzzleFailProb ((hashWeakOWPuzzEnsemble E d).puzzle lam) (B lam) := fun lam hlam =>
-    lt_of_not_ge fun hle =>
-      not_le_of_gt (hhard lam ((le_max_left _ _).trans hlam))
-        (hN₀ lam (B lam) ((le_max_right _ _).trans hlam) hle)
-  exact ⟨⟨max N N₀, hbd⟩, ⟨6 * d + 11, max N N₀, hbd⟩⟩
+  refine fun B ⟨N, hhard⟩ => ⟨max N N₀, fun lam hlam => lt_of_not_ge fun hle => ?_⟩
+  exact not_le_of_gt (hhard lam ((le_max_left _ _).trans hlam))
+    (hN₀ lam (B lam) ((le_max_right _ _).trans hlam) hle)
 
 /-- Intermediate probability-level chaining step (no `BQP`/`QPT` machine-class wrapper yet,
 tracked in #12301): composes `SamplingOWPuzzCore.isPrefixDistOWPuzz_of_zeroProbApproximator_fail`
 with `isWeakOWPuzz_of_selfEstInverter_fail` to obtain
-`hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) d_dist` with negligible completeness error,
-explicit schedules `m_tel`, `selfEstTrials`, `selfEstBackoff` (independent of the unbounded `PMF`
-breaker `B`), and security exponent `6 * d_dist + 11` such that any breaker `B` whose composed
-`D_θ(0^n)` approximator fails eventually must have `puzzleFailProb > (lam + 1)^{-(6 * d_dist + 11)}`
-eventually (and `IsWeakOWPuzzAgainst`). -/
+`hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) (3 * d_n + 1)` with negligible completeness error,
+explicit schedules `selfEstTrials`, `selfEstBackoff`, caller-supplied `m_tel` dominating
+`telescopingSampleCount` (for instance `telescopingPolySchedule C d_n` via
+`telescopingSampleCount_le_polySchedule`), and explicit security exponent `6 * (3 * d_n + 1) + 11`
+(all fixed before the unbounded `PMF` breaker `B`) such that any breaker `B` whose composed
+`D_θ(0^n)` approximator fails eventually satisfies
+`IsWeakOWPuzzAgainst (hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) (3 * d_n + 1))
+(6 * (3 * d_n + 1) + 11) B`. -/
 theorem isWeakOWPuzz_of_zeroProbApproximator_fail
     (E : SamplingEnsemble)
     (Hide : ∀ lam, E.Key lam → BitString (E.outLen lam) → E.Key lam)
@@ -763,35 +757,31 @@ theorem isWeakOWPuzz_of_zeroProbApproximator_fail
     (hα : 0 < α) (hc : 0 < c) (hε0 : 0 < ε) (hε1 : ε ≤ 1)
     (hac : ∀ lam, AntiConcentrates (E.family lam) α c)
     (hhide : ∀ lam, HasHiding (E.family lam) (Hide lam) (δ_hide lam))
-    (hδ_hide : ∀ lam, N_hide ≤ lam → δ_hide lam ≤ c / 18) :
-    ∃ (d_dist : ℕ) (m_tel : ℕ → ℕ),
-      (Cslib.Crypto.Negligible fun lam =>
-        Real.toNNReal
-          (puzzleCompletenessError
-            ((hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) d_dist).puzzle lam))) ∧
-      (∀ lam, (m_tel lam : ℝ) ≤
-        1 + 64 * (((lam + 1 : ℕ) ^ d_n : ℕ) : ℝ) ^ 5 /
-          (ε ^ 2 * (min (1 / 2) (α * c / 54)) ^ 3)) ∧
-      ∀ (B : ∀ lam, (hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) d_dist).Puzz lam →
-          PMF ((hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) d_dist).Ans lam)),
-        (∃ N : ℕ, ∀ lam, N ≤ lam →
-          ¬ ApproximatesZeroProbAt (E.family lam)
-              (zeroProbApproximator (Hide lam)
-                (selfEstInverter (by positivity : 0 < hashWeakRepCount d_dist lam)
-                  (prefixPuzzleSampler (E.family lam) (E.outLen_pos lam))
-                  (selfEstTrials lam) (selfEstBackoff d_dist lam) (B lam))
-                (m_tel lam))
-              ε (1 / 3) (2 * c / 3)) →
-        (∃ N' : ℕ, ∀ lam, N' ≤ lam →
-          1 / ((lam + 1 : ℝ) ^ (6 * d_dist + 11)) <
-            puzzleFailProb
-              ((hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) d_dist).puzzle lam) (B lam)) ∧
-        IsWeakOWPuzzAgainst (hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) d_dist) B := by
-  obtain ⟨d_dist, m_tel, hm_tel_bd, hdist⟩ :=
-    isPrefixDistOWPuzz_of_zeroProbApproximator_fail E Hide δ_hide
-      hout hα hc hε0 hε1 hac hhide hδ_hide
-  obtain ⟨hcomp, hweak⟩ := isWeakOWPuzz_of_selfEstInverter_fail (prefixPuzzleEnsemble E) d_dist
-  exact ⟨d_dist, m_tel, hcomp, hm_tel_bd, fun B hhard => hweak B (hdist _ hhard).1⟩
+    (hδ_hide : ∀ lam, N_hide ≤ lam → δ_hide lam ≤ c / 18)
+    (m_tel : ℕ → ℕ)
+    (hm_tel : ∀ lam,
+      telescopingSampleCount (E.outLen lam) ε (min (1 / 2) (α * c / 54)) ≤ m_tel lam) :
+    (Cslib.Crypto.Negligible fun lam =>
+      Real.toNNReal
+        (puzzleCompletenessError
+          ((hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) (3 * d_n + 1)).puzzle lam))) ∧
+    ∀ (B : ∀ lam, (hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) (3 * d_n + 1)).Puzz lam →
+        PMF ((hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) (3 * d_n + 1)).Ans lam)),
+      (∃ N : ℕ, ∀ lam, N ≤ lam →
+        ¬ ApproximatesZeroProbAt (E.family lam)
+            (zeroProbApproximator (Hide lam)
+              (selfEstInverter (by positivity : 0 < hashWeakRepCount (3 * d_n + 1) lam)
+                (prefixPuzzleSampler (E.family lam) (E.outLen_pos lam))
+                (selfEstTrials lam) (selfEstBackoff (3 * d_n + 1) lam) (B lam))
+              (m_tel lam))
+            ε (1 / 3) (2 * c / 3)) →
+      IsWeakOWPuzzAgainst (hashWeakOWPuzzEnsemble (prefixPuzzleEnsemble E) (3 * d_n + 1))
+        (6 * (3 * d_n + 1) + 11) B := by
+  have hdist := isPrefixDistOWPuzz_of_zeroProbApproximator_fail E Hide δ_hide
+    hout hα hc hε0 hε1 hac hhide hδ_hide m_tel hm_tel
+  obtain ⟨hcomp, hweak⟩ :=
+    isWeakOWPuzz_of_selfEstInverter_fail (prefixPuzzleEnsemble E) (3 * d_n + 1)
+  exact ⟨hcomp, fun B hhard => hweak B (hdist _ hhard)⟩
 
 end
 

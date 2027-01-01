@@ -160,11 +160,14 @@ structure OneWayPuzzleEnsemble where
 
 attribute [instance] OneWayPuzzleEnsemble.fintypePuzz OneWayPuzzleEnsemble.fintypeAns
 
-/-- Weak one-way puzzle security of `W` against a breaker family `B`: failure probability exceeds
-`(lam + 1)^{-d}` for all sufficiently large `lam`. -/
-@[expose] def IsWeakOWPuzzAgainst (W : OneWayPuzzleEnsemble)
+/-- Weak one-way puzzle security of `W` at inverse-polynomial exponent `d` against a breaker
+family `B`: failure probability exceeds `(lam + 1)^{-d}` for all sufficiently large `lam`.
+Class-level weak OWPuzz security over an adversary class `C` quantifies `d` before `B`:
+`∃ d, ∀ B ∈ C, IsWeakOWPuzzAgainst W d B`. Completeness (`Negligible` completeness error) is
+stated separately via `puzzleCompletenessError`. -/
+@[expose] def IsWeakOWPuzzAgainst (W : OneWayPuzzleEnsemble) (d : ℕ)
     (B : ∀ lam, W.Puzz lam → PMF (W.Ans lam)) : Prop :=
-  ∃ d N : ℕ, ∀ lam, N ≤ lam →
+  ∃ N : ℕ, ∀ lam, N ≤ lam →
     1 / ((lam + 1 : ℝ) ^ d) < puzzleFailProb (W.puzzle lam) (B lam)
 
 /-- Exact expectation formula for `distInverterTVError` over the puzzle marginal. -/

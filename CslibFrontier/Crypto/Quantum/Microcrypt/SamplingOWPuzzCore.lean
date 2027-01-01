@@ -57,8 +57,9 @@ not formalized here and remain open under #12301.
   `Cslib.Crypto.Quantum.Microcrypt.telescopingSamplesPMF`,
   `Cslib.Crypto.Quantum.Microcrypt.telescopingEstimate`,
   `Cslib.Crypto.Quantum.Microcrypt.telescopingEstimator`,
-  `Cslib.Crypto.Quantum.Microcrypt.telescopingSampleCount`: black-box telescoping empirical
-  probability estimator using `m` queries per coordinate.
+  `Cslib.Crypto.Quantum.Microcrypt.telescopingSampleCount`,
+  `Cslib.Crypto.Quantum.Microcrypt.telescopingPolySchedule`: black-box telescoping empirical
+  probability estimator using `m` queries per coordinate and its explicit polynomial schedule.
 * `Cslib.Crypto.Quantum.Microcrypt.zeroBits`,
   `Cslib.Crypto.Quantum.Microcrypt.AntiConcentrates`,
   `Cslib.Crypto.Quantum.Microcrypt.HasHiding`,
@@ -80,8 +81,10 @@ not formalized here and remain open under #12301.
   `Pr_{x ~ D}[∃ i < n, Pr[x_i | x_{<i}] < δ / n] ≤ δ` for all `n ≥ 1` and `0 ≤ δ ≤ 1 / 2`.
 * `Cslib.Crypto.Quantum.Microcrypt.sum_coord_dist_eq_mul_prefixInverterTVError`: exact expectation
   identity relating `prefixInverterTVError` to expected coordinatewise conditional TV distance.
-* `Cslib.Crypto.Quantum.Microcrypt.telescopingSampleCount_le`: explicit polynomial upper bound
-  `1 + 64 n^5 / (ε^2 δ^3)` on the canonical per-coordinate sample count.
+* `Cslib.Crypto.Quantum.Microcrypt.telescopingSampleCount_le`,
+  `Cslib.Crypto.Quantum.Microcrypt.telescopingSampleCount_le_polySchedule`: explicit polynomial
+  upper bound `1 + 64 n^5 / (ε^2 δ^3)` and explicit natural-coefficient polynomial schedule
+  `1 + C * (lam + 1)^(5 * d_n)` dominating `telescopingSampleCount`.
 * `Cslib.Crypto.Quantum.Microcrypt.telescoping_mult_approx_of_distInverter`,
   `Cslib.Crypto.Quantum.Microcrypt.telescoping_mult_approx_of_distInverter_le`: probability-level
   black-box reduction step showing any prefix inverter with expected conditional TV error `ε_tv`
@@ -97,9 +100,10 @@ not formalized here and remain open under #12301.
 * `Cslib.Crypto.Quantum.Microcrypt.zeroProbApproximator_infOften_of_not_distOWPuzz`,
   `Cslib.Crypto.Quantum.Microcrypt.isPrefixDistOWPuzz_of_zeroProbApproximator_fail`,
   `Cslib.Crypto.Quantum.Microcrypt.isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io`:
-  probability-level asymptotic `i.o.`/`a.e.` black-box reduction steps with both the TV-error
-  exponent `d` and polynomial query schedule `m` independent of the inverter `A`
-  [KhuranaTomer2025].
+  probability-level asymptotic `i.o.`/`a.e.` black-box reduction steps with explicit TV-error
+  exponent `3 * d_n + 1` and caller-supplied query schedule `m` dominating
+  `telescopingSampleCount` (e.g. `telescopingPolySchedule C d_n`), both fixed before the inverter
+  `A` [KhuranaTomer2025].
 
 ## References
 
@@ -494,6 +498,31 @@ theorem telescopingSampleCount_le {n : ℕ} (hn : 0 < n) {ε δ : ℝ}
     rw [hcz, Nat.cast_zero]
     positivity
 
+/-- Explicit natural-coefficient polynomial per-coordinate query schedule
+`1 + C * (lam + 1) ^ (5 * d_n)` (strictly positive for every `lam`), providing a uniform
+computable schedule once the single constant `C : ℕ` is fixed. -/
+abbrev telescopingPolySchedule (C d_n lam : ℕ) : ℕ :=
+  1 + C * (lam + 1) ^ (5 * d_n)
+
+/-- For any constant `C : ℕ` with `64 / (ε ^ 2 * δ ^ 3) ≤ C` and any `0 < n ≤ (lam + 1) ^ d_n`,
+the explicit polynomial schedule `telescopingPolySchedule C d_n lam` dominates
+`telescopingSampleCount n ε δ` (and is strictly positive). -/
+theorem telescopingSampleCount_le_polySchedule {n d_n C lam : ℕ} (hn : 0 < n)
+    (hout : n ≤ (lam + 1) ^ d_n) {ε δ : ℝ} (hε0 : 0 < ε) (hδ0 : 0 < δ)
+    (hC : 64 / (ε ^ 2 * δ ^ 3) ≤ (C : ℝ)) :
+    telescopingSampleCount n ε δ ≤ telescopingPolySchedule C d_n lam := by
+  have hle := telescopingSampleCount_le hn hε0 hδ0
+  have hcast : (n : ℝ) ≤ (lam + 1 : ℝ) ^ d_n := by exact_mod_cast hout
+  have hpow : (n : ℝ) ^ 5 ≤ (lam + 1 : ℝ) ^ (5 * d_n) := by
+    rw [mul_comm 5 d_n, pow_mul]
+    exact pow_le_pow_left₀ (Nat.cast_nonneg n) hcast 5
+  have hmul : 64 * (n : ℝ) ^ 5 / (ε ^ 2 * δ ^ 3) ≤ (C : ℝ) * (lam + 1 : ℝ) ^ (5 * d_n) := by
+    rw [mul_div_right_comm]
+    exact mul_le_mul hC hpow (by positivity) (Nat.cast_nonneg C)
+  exact_mod_cast (by
+    push_cast [telescopingPolySchedule]
+    linarith : (telescopingSampleCount n ε δ : ℝ) ≤ (telescopingPolySchedule C d_n lam : ℝ))
+
 private theorem telescopingEstimate_isMultApprox_of_good {Θ : Type*} {n m : ℕ} (hn : 0 < n)
     (D : PMF (BitString n)) (A : KeyedPrefixPuzzle Θ n → PMF Bool) (θ : Θ) (x : BitString n)
     (ω : Fin n → Fin m → Bool) {ε δ : ℝ} (hε0 : 0 < ε) (hε1 : ε ≤ 1)
@@ -692,18 +721,17 @@ theorem telescoping_mult_approx_of_distInverter {Θ : Type*} [Fintype Θ] {n m :
   rw [hexp_eq] at hfail
   linarith
 
-private theorem telescoping_hoeffding_term_le {n : ℕ} (hn : 0 < n) {ε δ : ℝ}
-    (hε0 : 0 < ε) (hδ0 : 0 < δ) :
-    2 * (n : ℝ) * Real.exp (-((telescopingSampleCount n ε δ : ℝ) * ε ^ 2 * δ ^ 2) /
-      (32 * (n : ℝ) ^ 4)) ≤ δ := by
-  have hle : 32 * (n : ℝ) ^ 4 * Real.log (2 * (n : ℝ) / δ) / (ε ^ 2 * δ ^ 2) ≤
-      (telescopingSampleCount n ε δ : ℝ) := by
-    rw [telescopingSampleCount, Nat.cast_max]
-    exact (Nat.le_ceil _).trans (le_max_right _ _)
+private theorem telescoping_hoeffding_term_le {n m : ℕ} (hn : 0 < n) {ε δ : ℝ}
+    (hε0 : 0 < ε) (hδ0 : 0 < δ) (hm : telescopingSampleCount n ε δ ≤ m) :
+    2 * (n : ℝ) * Real.exp (-((m : ℝ) * ε ^ 2 * δ ^ 2) / (32 * (n : ℝ) ^ 4)) ≤ δ := by
+  have hle : 32 * (n : ℝ) ^ 4 * Real.log (2 * (n : ℝ) / δ) / (ε ^ 2 * δ ^ 2) ≤ (m : ℝ) := by
+    have hcast : (telescopingSampleCount n ε δ : ℝ) ≤ (m : ℝ) := Nat.cast_le.mpr hm
+    rw [telescopingSampleCount, Nat.cast_max] at hcast
+    exact ((Nat.le_ceil _).trans (le_max_right _ _)).trans hcast
   have hpos1 : 0 < ε ^ 2 * δ ^ 2 := by positivity
   have hpos2 : 0 < 32 * (n : ℝ) ^ 4 := by positivity
   have hexp_arg : Real.log (2 * (n : ℝ) / δ) ≤
-      (telescopingSampleCount n ε δ : ℝ) * ε ^ 2 * δ ^ 2 / (32 * (n : ℝ) ^ 4) := by
+      (m : ℝ) * ε ^ 2 * δ ^ 2 / (32 * (n : ℝ) ^ 4) := by
     have h1 := (div_le_iff₀ hpos1).mp hle
     rw [le_div_iff₀ hpos2]
     linarith
@@ -736,7 +764,7 @@ theorem telescoping_mult_approx_of_distInverter_le {Θ : Type*} [Fintype Θ] {n 
   have hmain := telescoping_mult_approx_of_distInverter (m := telescopingSampleCount n ε δ) hn
     (Nat.lt_of_lt_of_le Nat.zero_lt_one (le_max_left 1 _)) F A hε0 hε1 hδ0 hδ1
   have htv_bd := tv_term_le_of_le hn hε0 hδ0 htv
-  have hhoeff := telescoping_hoeffding_term_le hn hε0 hδ0
+  have hhoeff := telescoping_hoeffding_term_le hn hε0 hδ0 le_rfl
   linarith
 
 /-! ### Section 5: Hiding + Anti-Concentration → `D_θ(0^n)` Multiplicative Approximator -/
@@ -1010,43 +1038,42 @@ theorem zeroProbApproximator_instance_fraction_ge {Θ : Type*} [Fintype Θ] {n m
   rw [AntiConcentrates] at hac
   linarith
 
-/-- Probability-level black-box reduction step (canonical instantiated `D_θ(0^n)` approximator
-corollary, after [KhuranaTomer2025]): with `δ₀ = min (1 / 2) (α c / 54)` and
-`m = telescopingSampleCount n ε δ₀`, whenever `δ_hide ≤ c / 18` and
+/-- Probability-level black-box reduction step (instantiated `D_θ(0^n)` approximator corollary,
+after [KhuranaTomer2025]): with `δ₀ = min (1 / 2) (α c / 54)` and any per-coordinate query count
+`m ≥ telescopingSampleCount n ε δ₀`, whenever `δ_hide ≤ c / 18` and
 `prefixInverterTVError F hn A ≤ ε δ₀^2 / (8 n^3)`, `zeroProbApproximator Hide A m` achieves
 `(1 ± ε)` multiplicative approximation with per-instance success probability `≥ 2 / 3` on at least
 a `(2 / 3) c` fraction of instances `θ ~ F.prior`. -/
-theorem zeroProbApproximator_of_distInverter_le {Θ : Type*} [Fintype Θ] {n : ℕ}
+theorem zeroProbApproximator_of_distInverter_le {Θ : Type*} [Fintype Θ] {n m : ℕ}
     (hn : 0 < n) (F : SamplingFamily Θ n) (Hide : Θ → BitString n → Θ)
     (A : KeyedPrefixPuzzle Θ n → PMF Bool) {α c δ_hide ε : ℝ}
     (hα : 0 < α) (hc : 0 < c) (hε0 : 0 < ε) (hε1 : ε ≤ 1)
     (hac : AntiConcentrates F α c) (hhide : HasHiding F Hide δ_hide)
     (hδ_hide : δ_hide ≤ c / 18)
+    (hm : telescopingSampleCount n ε (min (1 / 2) (α * c / 54)) ≤ m)
     (htv : prefixInverterTVError F hn A ≤
       ε * (min (1 / 2) (α * c / 54)) ^ 2 / (8 * (n : ℝ) ^ 3)) :
-    ApproximatesZeroProbAt F
-      (zeroProbApproximator Hide A (telescopingSampleCount n ε (min (1 / 2) (α * c / 54))))
-      ε (1 / 3) (2 * c / 3) := by
+    ApproximatesZeroProbAt F (zeroProbApproximator Hide A m) ε (1 / 3) (2 * c / 3) := by
   let δ₀ : ℝ := min (1 / 2) (α * c / 54)
   have hδ0 : 0 < δ₀ := lt_min (by norm_num) (by positivity)
   have hδ1 : δ₀ ≤ 1 / 2 := min_le_left _ _
-  have hinst := zeroProbApproximator_instance_fraction_ge (m := telescopingSampleCount n ε δ₀) hn
-    (Nat.lt_of_lt_of_le Nat.zero_lt_one (le_max_left 1 _)) F Hide A hα
+  have hm_pos : 0 < m := Nat.lt_of_lt_of_le Nat.zero_lt_one ((le_max_left 1 _).trans hm)
+  have hinst := zeroProbApproximator_instance_fraction_ge (m := m) hn hm_pos F Hide A hα
     (by norm_num : (0 : ℝ) < 1 / 3) hε0 hε1 hδ0 hδ1 hac hhide
   have htv_bd := tv_term_le_of_le hn hε0 hδ0 htv
-  have hhoeff := telescoping_hoeffding_term_le hn hε0 hδ0
+  have hhoeff := telescoping_hoeffding_term_le hn hε0 hδ0 hm
   have h3δ : 3 * δ₀ / α ≤ c / 18 := by
     rw [div_le_iff₀ hα]
     have hle : δ₀ ≤ α * c / 54 := min_le_right _ _
     linarith
   have hη :
       (δ₀ + 8 * (n : ℝ) ^ 3 * prefixInverterTVError F hn A / (ε * δ₀) +
-        2 * (n : ℝ) * Real.exp (-((telescopingSampleCount n ε δ₀ : ℝ) * ε ^ 2 * δ₀ ^ 2) /
-          (32 * (n : ℝ) ^ 4))) / α ≤ c / 18 := by
+        2 * (n : ℝ) * Real.exp (-((m : ℝ) * ε ^ 2 * δ₀ ^ 2) / (32 * (n : ℝ) ^ 4))) / α ≤
+        c / 18 := by
     have hnum :
         δ₀ + 8 * (n : ℝ) ^ 3 * prefixInverterTVError F hn A / (ε * δ₀) +
-          2 * (n : ℝ) * Real.exp (-((telescopingSampleCount n ε δ₀ : ℝ) * ε ^ 2 * δ₀ ^ 2) /
-            (32 * (n : ℝ) ^ 4)) ≤ 3 * δ₀ := by linarith
+          2 * (n : ℝ) * Real.exp (-((m : ℝ) * ε ^ 2 * δ₀ ^ 2) / (32 * (n : ℝ) ^ 4)) ≤
+          3 * δ₀ := by linarith
     exact (div_le_div_of_nonneg_right hnum hα.le).trans h3δ
   rw [ApproximatesZeroProbAt] at hinst ⊢
   linarith
@@ -1069,12 +1096,14 @@ structure SamplingEnsemble where
 
 attribute [instance] SamplingEnsemble.fintypeKey
 
-/-- Probability-level distributional one-way puzzle error lower bound for `Samp_pref(E)` against an
-inverter family `A`: there exist an inverse-polynomial exponent `d` and threshold `N` such that
-`A`'s expected conditional TV error exceeds `1 / (lam + 1)^d` for all `lam ≥ N`. -/
-@[expose] def IsPrefixDistOWPuzzAgainst (E : SamplingEnsemble)
+/-- Probability-level distributional one-way puzzle error lower bound for `Samp_pref(E)` at
+inverse-polynomial exponent `d` against an inverter family `A`: `A`'s expected conditional TV error
+exceeds `1 / (lam + 1)^d` for all sufficiently large `lam`. Class-level distributional OWPuzz
+security over an adversary class `C` quantifies `d` before `A`:
+`∃ d, ∀ A ∈ C, IsPrefixDistOWPuzzAgainst E d A`. -/
+@[expose] def IsPrefixDistOWPuzzAgainst (E : SamplingEnsemble) (d : ℕ)
     (A : ∀ lam, KeyedPrefixPuzzle (E.Key lam) (E.outLen lam) → PMF Bool) : Prop :=
-  ∃ d N : ℕ, ∀ lam, N ≤ lam →
+  ∃ N : ℕ, ∀ lam, N ≤ lam →
     1 / ((lam + 1 : ℝ) ^ d) < prefixInverterTVError (E.family lam) (E.outLen_pos lam) (A lam)
 
 private theorem inv_pow_le_tv_threshold {d_n : ℕ} {ε δ₀ : ℝ} (hε0 : 0 < ε) (hδ0 : 0 < δ₀)
@@ -1100,49 +1129,36 @@ private theorem inv_pow_le_tv_threshold {d_n : ℕ} {ε δ₀ : ℝ} (hε0 : 0 <
   rw [div_le_div_iff₀ (by positivity) (by positivity), one_mul]
   exact hmul
 
-private theorem sampleCount_poly_bound {d_n : ℕ} {ε δ₀ : ℝ} (hε0 : 0 < ε) (hδ0 : 0 < δ₀)
-    {lam n : ℕ} (hn : 0 < n) (hout : n ≤ (lam + 1) ^ d_n) :
-    (telescopingSampleCount n ε δ₀ : ℝ) ≤
-      1 + 64 * (((lam + 1 : ℕ) ^ d_n : ℕ) : ℝ) ^ 5 / (ε ^ 2 * δ₀ ^ 3) := by
-  refine (telescopingSampleCount_le hn hε0 hδ0).trans ?_
-  have hcast : (n : ℝ) ≤ (((lam + 1 : ℕ) ^ d_n : ℕ) : ℝ) := Nat.cast_le.mpr hout
-  have hpow : (n : ℝ) ^ 5 ≤ (((lam + 1 : ℕ) ^ d_n : ℕ) : ℝ) ^ 5 :=
-    pow_le_pow_left₀ (Nat.cast_nonneg n) hcast 5
-  have hdiv : 64 * (n : ℝ) ^ 5 / (ε ^ 2 * δ₀ ^ 3) ≤
-      64 * (((lam + 1 : ℕ) ^ d_n : ℕ) : ℝ) ^ 5 / (ε ^ 2 * δ₀ ^ 3) :=
-    div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hpow (by norm_num)) (by positivity)
-  linarith
-
 private theorem approx_of_tv_le_inv_pow
     (E : SamplingEnsemble)
     (Hide : ∀ lam, E.Key lam → BitString (E.outLen lam) → E.Key lam)
-    (δ_hide : ℕ → ℝ) {d_n N_hide lam : ℕ} {α c ε : ℝ}
+    (δ_hide : ℕ → ℝ) {d_n N_hide lam m : ℕ} {α c ε : ℝ}
     (hout : E.outLen lam ≤ (lam + 1) ^ d_n)
     (hα : 0 < α) (hc : 0 < c) (hε0 : 0 < ε) (hε1 : ε ≤ 1)
     (hac : AntiConcentrates (E.family lam) α c)
     (hhide : HasHiding (E.family lam) (Hide lam) (δ_hide lam))
     (hδ_hide : N_hide ≤ lam → δ_hide lam ≤ c / 18)
+    (hm : telescopingSampleCount (E.outLen lam) ε (min (1 / 2) (α * c / 54)) ≤ m)
     (A : KeyedPrefixPuzzle (E.Key lam) (E.outLen lam) → PMF Bool)
     (hlam : max N_hide ⌈8 / (ε * (min (1 / 2) (α * c / 54)) ^ 2)⌉₊ ≤ lam)
     (htv : prefixInverterTVError (E.family lam) (E.outLen_pos lam) A ≤
       1 / ((lam + 1 : ℝ) ^ (3 * d_n + 1))) :
-    ApproximatesZeroProbAt (E.family lam)
-      (zeroProbApproximator (Hide lam) A
-        (telescopingSampleCount (E.outLen lam) ε (min (1 / 2) (α * c / 54))))
+    ApproximatesZeroProbAt (E.family lam) (zeroProbApproximator (Hide lam) A m)
       ε (1 / 3) (2 * c / 3) := by
   have hδ0 : 0 < min (1 / 2) (α * c / 54) := lt_min (by norm_num) (by positivity)
   have htv_le := htv.trans
     (inv_pow_le_tv_threshold hε0 hδ0 (E.outLen_pos lam) hout ((le_max_right _ _).trans hlam))
   exact zeroProbApproximator_of_distInverter_le (E.outLen_pos lam) (E.family lam)
-    (Hide lam) A hα hc hε0 hε1 hac hhide (hδ_hide ((le_max_left _ _).trans hlam)) htv_le
+    (Hide lam) A hα hc hε0 hε1 hac hhide (hδ_hide ((le_max_left _ _).trans hlam)) hm htv_le
 
 /-- Probability-level black-box reduction step (direct asymptotic direction, after
 [KhuranaTomer2025]; not the full QPT/PPT complexity-class theorem, which additionally requires
-complexity-class efficiency certificates for `Hide` and the reduction): there exists a single
-explicit polynomial query schedule `m` (independent of `A`) such that any inverter `A` violating
-`IsPrefixDistOWPuzzAgainst E A` yields an oracle-preserving `(1 ± ε)` multiplicative approximator
-to `D_θ(0^n)` succeeding with probability `≥ 2 / 3` on a `≥ (2 / 3) c` fraction of `θ` infinitely
-often (`∀ N, ∃ lam ≥ N`). -/
+complexity-class efficiency certificates for `Hide` and the reduction): for any per-coordinate
+query schedule `m` dominating `telescopingSampleCount` (for instance the explicit polynomial
+schedule `telescopingPolySchedule C d_n` via `telescopingSampleCount_le_polySchedule`), any
+inverter `A` violating `IsPrefixDistOWPuzzAgainst E (3 * d_n + 1) A` yields an oracle-preserving
+`(1 ± ε)` multiplicative approximator to `D_θ(0^n)` succeeding with probability `≥ 2 / 3` on a
+`≥ (2 / 3) c` fraction of `θ` infinitely often (`∀ N, ∃ lam ≥ N`). -/
 theorem zeroProbApproximator_infOften_of_not_distOWPuzz
     (E : SamplingEnsemble)
     (Hide : ∀ lam, E.Key lam → BitString (E.outLen lam) → E.Key lam)
@@ -1151,39 +1167,36 @@ theorem zeroProbApproximator_infOften_of_not_distOWPuzz
     (hα : 0 < α) (hc : 0 < c) (hε0 : 0 < ε) (hε1 : ε ≤ 1)
     (hac : ∀ lam, AntiConcentrates (E.family lam) α c)
     (hhide : ∀ lam, HasHiding (E.family lam) (Hide lam) (δ_hide lam))
-    (hδ_hide : ∀ lam, N_hide ≤ lam → δ_hide lam ≤ c / 18) :
-    ∃ m : ℕ → ℕ,
-      (∀ lam, (m lam : ℝ) ≤
-        1 + 64 * (((lam + 1 : ℕ) ^ d_n : ℕ) : ℝ) ^ 5 /
-          (ε ^ 2 * (min (1 / 2) (α * c / 54)) ^ 3)) ∧
-      ∀ (A : ∀ lam, KeyedPrefixPuzzle (E.Key lam) (E.outLen lam) → PMF Bool),
-        ¬ IsPrefixDistOWPuzzAgainst E A →
-        ∀ N : ℕ, ∃ lam, N ≤ lam ∧
-          ApproximatesZeroProbAt (E.family lam)
-            (zeroProbApproximator (Hide lam) (A lam) (m lam)) ε (1 / 3) (2 * c / 3) := by
+    (hδ_hide : ∀ lam, N_hide ≤ lam → δ_hide lam ≤ c / 18)
+    (m : ℕ → ℕ)
+    (hm : ∀ lam,
+      telescopingSampleCount (E.outLen lam) ε (min (1 / 2) (α * c / 54)) ≤ m lam) :
+    ∀ (A : ∀ lam, KeyedPrefixPuzzle (E.Key lam) (E.outLen lam) → PMF Bool),
+      ¬ IsPrefixDistOWPuzzAgainst E (3 * d_n + 1) A →
+      ∀ N : ℕ, ∃ lam, N ≤ lam ∧
+        ApproximatesZeroProbAt (E.family lam)
+          (zeroProbApproximator (Hide lam) (A lam) (m lam)) ε (1 / 3) (2 * c / 3) := by
   let δ₀ : ℝ := min (1 / 2) (α * c / 54)
-  have hδ0 : 0 < δ₀ := lt_min (by norm_num) (by positivity)
-  refine ⟨fun lam => telescopingSampleCount (E.outLen lam) ε δ₀,
-    fun lam => sampleCount_poly_bound hε0 hδ0 (E.outLen_pos lam) (hout lam), ?_⟩
   intro A hnot N
   let N₀ : ℕ := max N (max N_hide ⌈8 / (ε * δ₀ ^ 2)⌉₊)
   have hnot_at : ¬ ∀ lam, N₀ ≤ lam →
       1 / ((lam + 1 : ℝ) ^ (3 * d_n + 1)) <
         prefixInverterTVError (E.family lam) (E.outLen_pos lam) (A lam) :=
-    fun h => hnot ⟨3 * d_n + 1, N₀, h⟩
+    fun h => hnot ⟨N₀, h⟩
   push Not at hnot_at
   obtain ⟨lam, hlam, htv⟩ := hnot_at
   exact ⟨lam, (le_max_left _ _).trans hlam,
     approx_of_tv_le_inv_pow E Hide δ_hide (hout lam) hα hc hε0 hε1 (hac lam) (hhide lam)
-      (hδ_hide lam) (A lam) ((le_max_right _ _).trans hlam) htv⟩
+      (hδ_hide lam) (hm lam) (A lam) ((le_max_right _ _).trans hlam) htv⟩
 
 /-- Probability-level black-box reduction step (contrapositive form, after [KhuranaTomer2025]; not
 the full QPT/PPT security theorem, since the premise directly assumes failure of the constructed
 `zeroProbApproximator` rather than a complexity-class hardness assumption with runtime
-certificates): there exist a TV-error exponent `d` and polynomial query schedule `m` — both
-independent of `A` — such that whenever `zeroProbApproximator (Hide lam) (A lam) (m lam)` fails
-eventually (`a.e.`), `A`'s TV error exceeds `1 / (lam + 1)^d` eventually (`a.e.`), giving
-`IsPrefixDistOWPuzzAgainst E A`. -/
+certificates): for any per-coordinate query schedule `m` dominating `telescopingSampleCount` (for
+instance `telescopingPolySchedule C d_n` via `telescopingSampleCount_le_polySchedule`), whenever
+`zeroProbApproximator (Hide lam) (A lam) (m lam)` fails eventually (`a.e.`), `A` satisfies
+`IsPrefixDistOWPuzzAgainst E (3 * d_n + 1) A` (with both exponent `3 * d_n + 1` and schedule `m`
+fixed before `A`). -/
 theorem isPrefixDistOWPuzz_of_zeroProbApproximator_fail
     (E : SamplingEnsemble)
     (Hide : ∀ lam, E.Key lam → BitString (E.outLen lam) → E.Key lam)
@@ -1192,39 +1205,30 @@ theorem isPrefixDistOWPuzz_of_zeroProbApproximator_fail
     (hα : 0 < α) (hc : 0 < c) (hε0 : 0 < ε) (hε1 : ε ≤ 1)
     (hac : ∀ lam, AntiConcentrates (E.family lam) α c)
     (hhide : ∀ lam, HasHiding (E.family lam) (Hide lam) (δ_hide lam))
-    (hδ_hide : ∀ lam, N_hide ≤ lam → δ_hide lam ≤ c / 18) :
-    ∃ (d : ℕ) (m : ℕ → ℕ),
-      (∀ lam, (m lam : ℝ) ≤
-        1 + 64 * (((lam + 1 : ℕ) ^ d_n : ℕ) : ℝ) ^ 5 /
-          (ε ^ 2 * (min (1 / 2) (α * c / 54)) ^ 3)) ∧
-      ∀ (A : ∀ lam, KeyedPrefixPuzzle (E.Key lam) (E.outLen lam) → PMF Bool),
-        (∃ N : ℕ, ∀ lam, N ≤ lam →
-          ¬ ApproximatesZeroProbAt (E.family lam)
-              (zeroProbApproximator (Hide lam) (A lam) (m lam)) ε (1 / 3) (2 * c / 3)) →
-        (∃ N' : ℕ, ∀ lam, N' ≤ lam →
-          1 / ((lam + 1 : ℝ) ^ d) <
-            prefixInverterTVError (E.family lam) (E.outLen_pos lam) (A lam)) ∧
-        IsPrefixDistOWPuzzAgainst E A := by
+    (hδ_hide : ∀ lam, N_hide ≤ lam → δ_hide lam ≤ c / 18)
+    (m : ℕ → ℕ)
+    (hm : ∀ lam,
+      telescopingSampleCount (E.outLen lam) ε (min (1 / 2) (α * c / 54)) ≤ m lam) :
+    ∀ (A : ∀ lam, KeyedPrefixPuzzle (E.Key lam) (E.outLen lam) → PMF Bool),
+      (∃ N : ℕ, ∀ lam, N ≤ lam →
+        ¬ ApproximatesZeroProbAt (E.family lam)
+            (zeroProbApproximator (Hide lam) (A lam) (m lam)) ε (1 / 3) (2 * c / 3)) →
+      IsPrefixDistOWPuzzAgainst E (3 * d_n + 1) A := by
   let δ₀ : ℝ := min (1 / 2) (α * c / 54)
-  have hδ0 : 0 < δ₀ := lt_min (by norm_num) (by positivity)
-  refine ⟨3 * d_n + 1, fun lam => telescopingSampleCount (E.outLen lam) ε δ₀,
-    fun lam => sampleCount_poly_bound hε0 hδ0 (E.outLen_pos lam) (hout lam), ?_⟩
   intro A ⟨N, hhard⟩
   let N' : ℕ := max N (max N_hide ⌈8 / (ε * δ₀ ^ 2)⌉₊)
-  have hbound : ∀ lam, N' ≤ lam →
-      1 / ((lam + 1 : ℝ) ^ (3 * d_n + 1)) <
-        prefixInverterTVError (E.family lam) (E.outLen_pos lam) (A lam) := fun lam hlam =>
-    lt_of_not_ge fun hle =>
-      hhard lam ((le_max_left _ _).trans hlam)
-        (approx_of_tv_le_inv_pow E Hide δ_hide (hout lam) hα hc hε0 hε1 (hac lam) (hhide lam)
-          (hδ_hide lam) (A lam) ((le_max_right _ _).trans hlam) hle)
-  exact ⟨⟨N', hbound⟩, ⟨3 * d_n + 1, N', hbound⟩⟩
+  exact ⟨N', fun lam hlam => lt_of_not_ge fun hle =>
+    hhard lam ((le_max_left _ _).trans hlam)
+      (approx_of_tv_le_inv_pow E Hide δ_hide (hout lam) hα hc hε0 hε1 (hac lam) (hhide lam)
+        (hδ_hide lam) (hm lam) (A lam) ((le_max_right _ _).trans hlam) hle)⟩
 
 /-- Probability-level black-box reduction step (dual `i.o.` contrapositive, after
 [KhuranaTomer2025]; not the full QPT/PPT security theorem, since the premise directly assumes
-failure of the constructed `zeroProbApproximator`): there exist `d` and polynomial query schedule
-`m` (both independent of `A`) such that whenever `zeroProbApproximator (Hide lam) (A lam) (m lam)`
-fails infinitely often, `A`'s TV error exceeds `1 / (lam + 1)^d` infinitely often. -/
+failure of the constructed `zeroProbApproximator`): for any per-coordinate query schedule `m`
+dominating `telescopingSampleCount` (for instance `telescopingPolySchedule C d_n` via
+`telescopingSampleCount_le_polySchedule`), whenever `zeroProbApproximator (Hide lam) (A lam)
+(m lam)` fails infinitely often, `A`'s TV error exceeds `1 / (lam + 1)^(3 * d_n + 1)` infinitely
+often (with both exponent `3 * d_n + 1` and schedule `m` fixed before `A`). -/
 theorem isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io
     (E : SamplingEnsemble)
     (Hide : ∀ lam, E.Key lam → BitString (E.outLen lam) → E.Key lam)
@@ -1233,27 +1237,23 @@ theorem isPrefixDistOWPuzz_io_of_zeroProbApproximator_fail_io
     (hα : 0 < α) (hc : 0 < c) (hε0 : 0 < ε) (hε1 : ε ≤ 1)
     (hac : ∀ lam, AntiConcentrates (E.family lam) α c)
     (hhide : ∀ lam, HasHiding (E.family lam) (Hide lam) (δ_hide lam))
-    (hδ_hide : ∀ lam, N_hide ≤ lam → δ_hide lam ≤ c / 18) :
-    ∃ (d : ℕ) (m : ℕ → ℕ),
-      (∀ lam, (m lam : ℝ) ≤
-        1 + 64 * (((lam + 1 : ℕ) ^ d_n : ℕ) : ℝ) ^ 5 /
-          (ε ^ 2 * (min (1 / 2) (α * c / 54)) ^ 3)) ∧
-      ∀ (A : ∀ lam, KeyedPrefixPuzzle (E.Key lam) (E.outLen lam) → PMF Bool),
-        (∀ N : ℕ, ∃ lam, N ≤ lam ∧
-          ¬ ApproximatesZeroProbAt (E.family lam)
-              (zeroProbApproximator (Hide lam) (A lam) (m lam)) ε (1 / 3) (2 * c / 3)) →
-        ∀ N : ℕ, ∃ lam, N ≤ lam ∧
-          1 / ((lam + 1 : ℝ) ^ d) <
-            prefixInverterTVError (E.family lam) (E.outLen_pos lam) (A lam) := by
+    (hδ_hide : ∀ lam, N_hide ≤ lam → δ_hide lam ≤ c / 18)
+    (m : ℕ → ℕ)
+    (hm : ∀ lam,
+      telescopingSampleCount (E.outLen lam) ε (min (1 / 2) (α * c / 54)) ≤ m lam) :
+    ∀ (A : ∀ lam, KeyedPrefixPuzzle (E.Key lam) (E.outLen lam) → PMF Bool),
+      (∀ N : ℕ, ∃ lam, N ≤ lam ∧
+        ¬ ApproximatesZeroProbAt (E.family lam)
+            (zeroProbApproximator (Hide lam) (A lam) (m lam)) ε (1 / 3) (2 * c / 3)) →
+      ∀ N : ℕ, ∃ lam, N ≤ lam ∧
+        1 / ((lam + 1 : ℝ) ^ (3 * d_n + 1)) <
+          prefixInverterTVError (E.family lam) (E.outLen_pos lam) (A lam) := by
   let δ₀ : ℝ := min (1 / 2) (α * c / 54)
-  have hδ0 : 0 < δ₀ := lt_min (by norm_num) (by positivity)
-  refine ⟨3 * d_n + 1, fun lam => telescopingSampleCount (E.outLen lam) ε δ₀,
-    fun lam => sampleCount_poly_bound hε0 hδ0 (E.outLen_pos lam) (hout lam), ?_⟩
   intro A hhard N
   obtain ⟨lam, hlam, hfail⟩ := hhard (max N (max N_hide ⌈8 / (ε * δ₀ ^ 2)⌉₊))
   exact ⟨lam, (le_max_left _ _).trans hlam, lt_of_not_ge fun hle =>
     hfail (approx_of_tv_le_inv_pow E Hide δ_hide (hout lam) hα hc hε0 hε1 (hac lam) (hhide lam)
-      (hδ_hide lam) (A lam) ((le_max_right _ _).trans hlam) hle)⟩
+      (hδ_hide lam) (hm lam) (A lam) ((le_max_right _ _).trans hlam) hle)⟩
 
 end
 
