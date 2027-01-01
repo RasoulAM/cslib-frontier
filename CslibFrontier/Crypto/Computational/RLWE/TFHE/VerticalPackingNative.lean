@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.LargePrecisionNative
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.VerticalPacking
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.LengthSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 import CslibFrontier.Tactic.RealizePPT
 
@@ -450,9 +451,8 @@ theorem computableInPolyTime_packLUTPolyResidues {α : Type} {enc : α ↪ List 
     ComputableInPolyTime
       (fun x => packLUTPolyResidues (d x) (q x) (k_lo x) (table x) (idxHi x))
       enc (encList encNat) := by
-  have htlen : ComputableInPolyTime (fun x => (table x).length) enc encUnary := by realize_ppt
   have hs : ComputableInPolyTime (fun x => (table x).length.size) enc encUnary :=
-    ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp htlen)
+    ComputableInPolyTime.length_size_unary htable
   have hstride : ComputableInPolyTime
       (fun x => 2 ^ min (table x).length.size (k_lo x)) enc encNat :=
     ComputableInPolyTime.binary_two_pow.comp (ComputableInPolyTime.binary_min_unary' hs hk_lo)

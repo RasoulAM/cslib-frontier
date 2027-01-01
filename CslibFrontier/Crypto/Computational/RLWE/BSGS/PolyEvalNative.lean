@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Data.Polynomial.BSGS
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.LengthSize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.List.GetD
@@ -884,11 +885,9 @@ theorem computableInPolyTime_polyEvalBSGSWithResidues {α : Type} {enc : α ↪ 
   have hzero := computableInPolyTime_ctZero hd
   have hk : ComputableInPolyTime kOf enc encUnary := by realize_ppt [kOf]
   have hkB : ComputableInPolyTime kOf enc encNat := by realize_ppt [kOf]
-  have hblenN : ComputableInPolyTime (fun x => (blocks x).length) enc encNat := by realize_ppt
   have hblenU : ComputableInPolyTime (fun x => (blocks x).length) enc encUnary := by realize_ppt
   have hr : ComputableInPolyTime rOf enc encUnary :=
-    ComputableInPolyTime.unary_sub.comp
-      ((ComputableInPolyTime.binary_size.comp hblenN).prod (ComputableInPolyTime.const 1))
+    ComputableInPolyTime.length_size_sub_one_unary hblocks
   have h2r : ComputableInPolyTime (fun x => 2 ^ rOf x) enc encUnary :=
     (ComputableInPolyTime.binary_min_unary'
       (ComputableInPolyTime.unary_add.comp (hblenU.prod (ComputableInPolyTime.const 1)))
