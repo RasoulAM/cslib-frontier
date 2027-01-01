@@ -68,6 +68,10 @@ structure NondeterministicQueryMachine (σ : Type*) where
 
 namespace NondeterministicQueryMachine
 
+open Cslib.Encoding in
+/-- Encode the framed optional read bit followed by the unframed binary selector. -/
+abbrev encReadChoice := encProd (MultiTapeTM.encSilentOption encBool) encBool
+
 variable {σ : Type*} (M : NondeterministicQueryMachine σ) (input : List Bool)
 
 /-- The input answer, `none` past the end of the input. -/
@@ -420,9 +424,8 @@ open MultiTapeTM
 /-- Fixing the native choice preserves linear-space computability of the transition routine. -/
 theorem next_withChoice_inSpace {σ : Type} {encS : σ ↪ List Bool}
     {M : NondeterministicQueryMachine σ}
-    (hnext : ComputableInSpaceWithOutput M.next
-      (encProd encS (encProd (encSilentOption encBool) encBool)) encS
-      fun p => (encProd encS (encProd (encSilentOption encBool) encBool) p).length)
+    (hnext : ComputableInSpaceWithOutput M.next (encProd encS encReadChoice) encS
+      fun p => (encProd encS encReadChoice p).length)
     (choice : Bool) :
     ComputableInSpaceWithOutput (M.withChoice choice).next
       (encProd encS (encSilentOption encBool)) encS
@@ -444,9 +447,8 @@ theorem passNext_inSpace {σ : Type} {encS : σ ↪ List Bool}
 /-- Either end-of-pass routine is computable in space linear in the encoded pass state. -/
 theorem passEnd_inSpace {σ : Type} {encS : σ ↪ List Bool}
     {M : NondeterministicQueryMachine σ}
-    (hnext : ComputableInSpaceWithOutput M.next
-      (encProd encS (encProd (encSilentOption encBool) encBool)) encS
-      fun p => (encProd encS (encProd (encSilentOption encBool) encBool) p).length)
+    (hnext : ComputableInSpaceWithOutput M.next (encProd encS encReadChoice) encS
+      fun p => (encProd encS encReadChoice p).length)
     (hhalted : ComputableInSpaceWithOutput M.halted encS encBool fun s => (encS s).length)
     (choice : Bool) :
     ComputableInSpaceWithOutput (QueryMachine.Simulation.passEnd (M.withChoice choice))

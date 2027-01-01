@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Computability.Circuit.Boolean.Tableau.ValueGame
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.AlternatingQueryMachine
-import Mathlib.Data.Nat.Size
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitList
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
 import CslibFrontier.Tactic.EncLen
@@ -616,14 +615,13 @@ theorem localUniversal_inSpace {lc₀ : LocalClaim} :
   dsimp only [localMachine]
   exact budget_finite (encB := encProd encOp encBool) (fun q : Op × Bool => playerOf q) (by space)
 
-/-- The step of the local machine, from a state, a read and a move, within linear space in the
-encoded state, read and move. The read and move are encoded as in
-`Turing.NondeterministicQueryMachine.encReadChoice`. -/
+open _root_.Turing.NondeterministicQueryMachine (encReadChoice) in
+/-- The step of the local machine, within linear space in the encoded state, read and move. -/
 theorem localNext_inSpace {lc₀ : LocalClaim} :
     ComputableInSpaceWithOutput (localMachine tm lc₀).next
-      (encProd encLocalState (encProd (encSilentOption encBool) encBool)) encLocalState
-      fun p => (encProd encLocalState (encProd (encSilentOption encBool) encBool) p).length := by
-  let E := encProd encLocalState (encProd (encSilentOption encBool) encBool)
+      (encProd encLocalState encReadChoice) encLocalState
+      fun p => (encProd encLocalState encReadChoice p).length := by
+  let E := encProd encLocalState encReadChoice
   have := LocalClaim.next_inSpace (tm := tm) true
   have := LocalClaim.next_inSpace (tm := tm) false
   have hout :

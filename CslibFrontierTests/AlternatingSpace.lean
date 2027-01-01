@@ -6,6 +6,7 @@ Authors: Samuel Schlesinger
 
 import CslibFrontier.Computability.Complexity.Classes.Alternation.DeterministicTime
 import CslibFrontier.Computability.Complexity.Classes.Alternation.Space
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.AcceptingSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.DeterministicTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.Marking
 
@@ -316,6 +317,61 @@ example (s : List Bool → ℕ) (A : Set (List Bool)) :
 /-- The recognizer theorems apply to machines with infinite branches. -/
 example : (∅ : Set (List Bool)) ∈ P encBits ∧ (Set.univ : Set (List Bool)) ∈ EXP encBits :=
   ⟨recognizesInSpace_empty.mem_P, recognizesInSpace_univ.mem_EXP (PolyBounded.const 0)⟩
+
+/-! ### Accepting trees with a work window -/
+
+/-- Both moves accept; only the move `true` visits a cell to the right of the origin. -/
+private def acceptAtBoundary (u : Bool) : MultiTapeATM 1 Bool Unit where
+  toPTM :=
+    { initial := ()
+      tr := fun _ _ _ _ b =>
+        .step ⟨0, fun _ => (none, if b then 1 else 0), some true, none⟩ Empty.elim Empty.elim }
+  universal _ := u
+
+private theorem next_acceptAtBoundary (u b : Bool) (input : List Bool) :
+    let c := (acceptAtBoundary u).next b ((acceptAtBoundary u).toPTM.toNTM.initCfg input)
+    c.state = none ∧ c.output = [true] ∧ c.workTapePos 0 = (if b then 1 else 0 : ℤ) := by
+  dsimp only
+  rw [MultiTapeATM.next_of_state _ (q := ()) rfl]
+  cases b <;> exact ⟨rfl, rfl, rfl⟩
+
+/-- An existential node may omit the child that leaves the radius-zero window. -/
+example (input : List Bool) :
+    (acceptAtBoundary false).AcceptsInWindow 0
+      ((acceptAtBoundary false).toPTM.toNTM.initCfg input) := by
+  obtain ⟨hs, ho, hp⟩ := next_acceptAtBoundary false false input
+  have hw (i : Fin 1) : ((acceptAtBoundary false).next false
+      ((acceptAtBoundary false).toPTM.toNTM.initCfg input)).workTapePos i ∈ window 0 := by
+    rw [Subsingleton.elim i 0, hp]
+    simp [mem_window]
+  exact .existsChoice false (by intro i; simp [mem_window]) rfl rfl (.halt hw hs ho)
+
+/-- Both moves accept, but a universal node cannot omit the one that leaves the window. -/
+example (input : List Bool) :
+    (acceptAtBoundary true).Accepts input ∧
+      ¬(acceptAtBoundary true).AcceptsInWindow 0
+        ((acceptAtBoundary true).toPTM.toNTM.initCfg input) := by
+  constructor
+  · have h : (acceptAtBoundary true).AcceptsInWindow 1
+        ((acceptAtBoundary true).toPTM.toNTM.initCfg input) := by
+      refine .forallChoice (by intro i; simp [mem_window]) rfl rfl fun b => ?_
+      obtain ⟨hs, ho, hp⟩ := next_acceptAtBoundary true b input
+      refine .halt (fun i => ?_) hs ho
+      rw [Subsingleton.elim i 0, hp, mem_window]
+      cases b <;> decide
+    exact h.exists_acceptsWithin
+  · intro h
+    cases h with
+    | halt _ hs _ =>
+      change some () = none at hs
+      cases hs
+    | existsChoice _ _ _ hu _ =>
+      change true = false at hu
+      cases hu
+    | forallChoice _ _ _ hc =>
+      have hw := (hc true).heads_mem 0
+      rw [(next_acceptAtBoundary true true input).2.2, mem_window] at hw
+      exact (by decide : ¬(1 : ℤ).natAbs ≤ 0) hw
 
 /-! ### Marking -/
 
