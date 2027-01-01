@@ -10,10 +10,6 @@ module
 public import CslibFrontier.Foundations.Data.Code.Basic
 import CslibFrontier.Foundations.Data.Hamming
 import CslibFrontier.Foundations.Data.Nat.Choose.Sum
-import Mathlib.Algebra.BigOperators.Group.Finset.Sigma
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Data.Fintype.BigOperators
-import Mathlib.Data.Fintype.Powerset
 import Mathlib.Data.Nat.Choose.Bounds
 import Mathlib.Data.Nat.Choose.Sum
 import Mathlib.Tactic.GCongr
@@ -85,6 +81,21 @@ public section
 namespace Cslib.Code
 
 open Finset
+
+section
+
+variable {ι : Type*} [Fintype ι] {β : ι → Type*} [∀ i, DecidableEq (β i)]
+
+/-- Gilbert's greedy code [GuruswamiRudraSudan2025, Algorithm 4.2.1]. Scan the
+candidate list from right to left, keeping a word exactly when every word kept
+so far is farther than `r` away. The target minimum distance is `r + 1`. -/
+@[expose] def gilbertGreedy (r : ℕ) : List (∀ i, β i) → Finset (∀ i, β i)
+  | [] => ∅
+  | x :: xs =>
+    let C := gilbertGreedy r xs
+    if ∀ y ∈ C, r < hammingDist y x then insert x C else C
+
+end
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι] {β : ι → Type*} [∀ i, Fintype (β i)]
   [∀ i, DecidableEq (β i)]
@@ -332,26 +343,41 @@ private theorem card_filter_hammingDist_lt_eq_sum {d : ℕ} (hd : 0 < d) (x : �
   simp only [Nat.lt_iff_le_pred hd, card_filter_hammingDist_le_eq_sum, Nat.sub_add_cancel hd]
 
 omit [DecidableEq ι] [∀ i, Fintype (β i)] in
-/-- **Covering by a maximal separated subset**: every finite set `L` of words contains a subset
-`C` of words pairwise more than `r` apart such that every word of `L` lies within distance `r` of
-a word of `C`. A largest such subset works: a word of `L` farther than `r` from all of it could
-be added to it. -/
+/-- The greedy code is a separated subset whose radius-`r` balls cover the input.
+The enumeration may have duplicates and need not contain every word. -/
+theorem gilbertGreedy_spec (r : ℕ) (xs : List (∀ i, β i)) :
+    gilbertGreedy r xs ⊆ xs.toFinset ∧
+      (gilbertGreedy r xs : Set (∀ i, β i)).Pairwise (fun x y => r < hammingDist x y) ∧
+      ∀ y ∈ xs, ∃ x ∈ gilbertGreedy r xs, hammingDist x y ≤ r := by
+  induction xs with
+  | nil => simp [gilbertGreedy]
+  | cons a xs ih =>
+    obtain ⟨hs, hp, hc⟩ := ih
+    rw [gilbertGreedy, List.toFinset_cons]
+    dsimp only
+    split_ifs with h
+    · refine ⟨insert_subset_insert a hs, ?_, ?_⟩
+      · rw [coe_insert]
+        exact hp.insert fun x hx _ => ⟨hammingDist_comm x a ▸ h x hx, h x hx⟩
+      · intro y hy
+        rcases List.mem_cons.mp hy with rfl | hy
+        · exact ⟨y, mem_insert_self _ _, by simp⟩
+        obtain ⟨x, hx, hd⟩ := hc y hy
+        exact ⟨x, mem_insert_of_mem hx, hd⟩
+    · refine ⟨hs.trans (subset_insert _ _), hp, ?_⟩
+      intro y hy
+      rcases List.mem_cons.mp hy with rfl | hy
+      · push Not at h
+        exact h
+      exact hc y hy
+
+omit [DecidableEq ι] [∀ i, Fintype (β i)] in
+/-- Every finite set of words contains a maximal separated subset. -/
 theorem exists_subset_pairwise_lt_hammingDist_forall_exists_le (L : Finset (∀ i, β i)) (r : ℕ) :
     ∃ C ⊆ L, (C : Set (∀ i, β i)).Pairwise (fun x y => r < hammingDist x y) ∧
       ∀ y ∈ L, ∃ x ∈ C, hammingDist x y ≤ r := by
-  classical
-  -- a largest subset of words pairwise more than `r` apart
-  obtain ⟨C, hC, hmax⟩ := exists_max_image
-    (L.powerset.filter fun C : Finset (∀ i, β i) =>
-      (C : Set (∀ i, β i)).Pairwise fun x y => r < hammingDist x y) card
-    ⟨∅, by simp⟩
-  obtain ⟨hCL, hCr⟩ := mem_filter.1 hC
-  refine ⟨C, mem_powerset.1 hCL, hCr, fun y hy => by_contra fun hfar => ?_⟩
-  simp only [not_exists, not_and, not_le] at hfar
-  have := hmax (insert y C) (mem_filter.2 ⟨mem_powerset.2 (insert_subset hy (mem_powerset.1 hCL)),
-    coe_insert y C ▸ hCr.insert fun x hx _ => ⟨hammingDist_comm x y ▸ hfar x hx, hfar x hx⟩⟩)
-  rw [card_insert_of_notMem fun h => by simpa using hfar y h] at this
-  omega
+  obtain ⟨hs, hp, hc⟩ := gilbertGreedy_spec r L.toList
+  exact ⟨_, by simpa using hs, hp, by simpa using hc⟩
 
 /-- **The Gilbert–Varshamov bound** [Gilbert1952]: for `d ≥ 1` there is a code of minimum distance
 at least `d` which has at least `∏ i, |β i| / V` words, where `V` is the size of a ball of radius

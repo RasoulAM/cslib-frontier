@@ -261,6 +261,34 @@ theorem add_sub_one_le_sum_ceilDiv_pow {d k q : ℕ} (hd : 1 ≤ d) (hk : 1 ≤ 
       have := (ceilDiv_le_iff_le_mul (pow_pos (by omega) (i + 1))).1 h0.le
       omega)) d
 
+/-- The Griesmer sum implies the linear Plotkin bound [GuruswamiRudraSudan2025,
+Exercise 4.19]. With `q ^ k` codewords, substituting a block length `n` for the
+sum gives `q ^ k * (q * d - (q - 1) * n) ≤ q * d`. -/
+theorem plotkin_le_sum_ceilDiv_pow {q : ℕ} (k d : ℕ) :
+    q ^ k * (q * d) ≤ q ^ k * (q - 1) * (∑ i ∈ range k, d ⌈/⌉ q ^ i) + q * d := by
+  by_cases hq : 1 ≤ q
+  case neg => simp [show q = 0 by omega]
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    have hc : d ≤ q ^ k * (d ⌈/⌉ q ^ k) :=
+      (ceilDiv_le_iff_le_mul (pow_pos hq k)).mp le_rfl
+    have he := Nat.mul_le_mul_left (q * (q - 1)) hc
+    rw [sum_range_succ, pow_succ]
+    calc
+      _ = q * (q ^ k * (q * d)) := by ring
+      _ ≤ q * (q ^ k * (q - 1) * (∑ i ∈ range k, d ⌈/⌉ q ^ i) + q * d) :=
+        Nat.mul_le_mul_left q ih
+      _ = q ^ k * q * (q - 1) * (∑ i ∈ range k, d ⌈/⌉ q ^ i) +
+          q * (q - 1) * d + q * d := by
+        have h : q * (q - 1) * d + q * d = q * (q * d) := by
+          rw [← add_mul, ← mul_add_one, Nat.sub_add_cancel hq, mul_assoc]
+        rw [add_assoc, h]
+        ring
+      _ ≤ _ := by
+        rw [mul_add, add_assoc, add_assoc]
+        exact Nat.add_le_add_left (Nat.add_le_add_right (he.trans_eq (by ring)) _) _
+
 /-! ### `$q$-ary simplex codes and tightness of the Griesmer bound -/
 
 /-- Over a finite field `F` of size `q = |F|`, there are `∑_{i < k} q ^ i = (q ^ k - 1) / (q - 1)`

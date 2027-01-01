@@ -13,12 +13,12 @@ public import Mathlib.Data.Matrix.Mul
 public import Mathlib.LinearAlgebra.Matrix.Rank
 public import CslibFrontier.Foundations.Data.Code.LinearCodeEnsemble
 import CslibFrontier.Foundations.Data.Code.HammingBound
+import CslibFrontier.Foundations.Data.Nat.Choose.Entropy
 import CslibFrontier.Foundations.LinearAlgebra.FiniteCount
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Combinatorics.Enumerative.DoubleCounting
-import Mathlib.Data.Matrix.ColumnRowPartitioned
 
 /-!
 # The distance of random linear codes
@@ -96,6 +96,15 @@ theorem card_filter_vecMul_eq_mul_card_pow {F : Type*} [DivisionRing F] [Fintype
   have h := card_filter_vecMul_comp_eq_mul_card hx (AddMonoidHom.id (Fin n → F))
     Function.surjective_id y
   simpa only [AddMonoidHom.id_apply, Fintype.card_fun, Fintype.card_fin] using h
+
+/-- The column-vector version of the uniform matrix fiber count. -/
+theorem card_filter_mulVec_eq_mul_card_pow {F : Type*} [Field F] [Fintype F]
+    [DecidableEq F] {k n : ℕ} {x : Fin k → F} (hx : x ≠ 0) (y : Fin n → F) :
+    #{G : Matrix (Fin n) (Fin k) F | G *ᵥ x = y} * Fintype.card F ^ n =
+      Fintype.card F ^ (k * n) := by
+  rw [← card_filter_vecMul_eq_mul_card_pow hx y]
+  congr 1
+  exact card_equiv (Matrix.transposeAddEquiv _ _ _).toEquiv (by simp [vecMul_transpose])
 
 /-- Non-binary witness over `𝔽₃`: for `x = ![1, 2]` and `y = ![2, 0]`, exactly `9` of the `81`
 `2`-by-`2` matrices over `𝔽₃` satisfy `x ᵥ* G = y`. -/
@@ -181,88 +190,6 @@ private example :
     ¬ (#{G : Matrix (Fin 1) (Fin 1) (ZMod 2) | (0 : Fin 1 → ZMod 2) ᵥ* G = 0} * 2 ≤ 2) := by
   simpa using (Fintype.one_lt_card (α := Matrix (Fin 1) (Fin 1) (ZMod 2)))
 
-/-- **The distance of random linear codes** [Goldreich, Proposition E.1][Goldreich2008]. If
-`2 d ≤ n` and `k + t ≤ n (1 - H₂(d / n))`, where `H₂(δ) = Real.binEntropy δ / Real.log 2` is the
-binary entropy in bits, then a uniformly random `k`-by-`n` generating matrix `G` over `𝔽₂`
-yields a code of distance at least `d` (every two messages are encoded `d` positions apart)
-with probability greater than `1 - 2⁻ᵗ`.
-
-The source states the hypothesis for large `k` as `n ≥ max(2d, (k + t) / (1 - H₂(d / n)))`;
-this theorem holds at every `k` where the hypothesis does, so it implies the eventual statement.
-The quotient is multiplied out because `1 - H₂(1 / 2) = 0`, where the source's bound is infinite
-(and Lean's quotient would be `0`). -/
-theorem one_sub_inv_two_pow_lt_card_filter_le_hammingDist {k n d t : ℕ} (hd : 2 * d ≤ n)
-    (h : (k + t : ℝ) ≤ n * (1 - binEntropy (d / n) / log 2)) :
-    1 - (1 / 2 : ℝ) ^ t <
-      #{G : Matrix (Fin k) (Fin n) (ZMod 2) | ∀ x y, x ≠ y → d ≤ hammingDist (x ᵥ* G) (y ᵥ* G)} /
-        Fintype.card (Matrix (Fin k) (Fin n) (ZMod 2)) := by
-  classical
-  set good : Finset (Matrix (Fin k) (Fin n) (ZMod 2)) :=
-    {G | ∀ x y, x ≠ y → d ≤ hammingDist (x ᵥ* G) (y ᵥ* G)}
-  set B : Finset (Fin n → ZMod 2) := {y | hammingNorm y < d}
-  set X : Finset (Fin k → ZMod 2) := univ.erase 0
-  have hcard : Fintype.card (Matrix (Fin k) (Fin n) (ZMod 2)) = 2 ^ (k * n) := by
-    change Fintype.card (Fin k → Fin n → ZMod 2) = _
-    simp [ZMod.card, ← pow_mul, mul_comm]
-  -- A bad matrix sends some nonzero message to a light word.
-  have hbad : goodᶜ ⊆ X.biUnion fun x => B.biUnion fun y =>
-      {G : Matrix (Fin k) (Fin n) (ZMod 2) | x ᵥ* G = y} := by
-    intro G hG
-    simp only [good, compl_filter, mem_filter, mem_univ, true_and, not_forall, not_le] at hG
-    obtain ⟨x, y, hxy, hlt⟩ := hG
-    rw [hammingDist_eq_hammingNorm, neg_add_eq_sub, ← sub_vecMul] at hlt
-    simp only [mem_biUnion, mem_filter, mem_erase, mem_univ, true_and, and_true, X, B]
-    exact ⟨y - x, sub_ne_zero.2 hxy.symm, _, hlt, rfl⟩
-  have hbadcard : #goodᶜ * 2 ^ n ≤ #X * #B * 2 ^ (k * n) := by
-    apply (Nat.mul_le_mul_right _ (card_le_card hbad)).trans
-    simpa only [ZMod.card] using card_biUnion_vecMul_le (X := X) (fun _ h => (mem_erase.mp h).1) B
-  have hX : (#X : ℝ) + 1 = 2 ^ k := by
-    have h := card_erase_add_one (mem_univ (0 : Fin k → ZMod 2))
-    rw [card_univ, Fintype.card_fun, ZMod.card, Fintype.card_fin] at h
-    exact_mod_cast h
-  -- The ratio of bad matrices, as a real number.
-  have hsplit : (#good : ℝ) = 2 ^ (k * n) - #goodᶜ := by
-    have := card_compl_add_card good
-    rw [hcard] at this
-    cast_linarith [this]
-  have hpos : (0 : ℝ) < 2 ^ (k * n) := by positivity
-  -- The light words: none if `d = 0`, and at most `2 ^ (n H₂(d / n))` otherwise.
-  have hlight : (#X : ℝ) * #B < 2 ^ n * (1 / 2) ^ t := by
-    rcases Nat.eq_zero_or_pos d with rfl | hd₀
-    · simp [show B = ∅ by simp [B]]
-    have hn : 0 < n := by omega
-    have hnR : (0 : ℝ) < n := by exact_mod_cast hn
-    have hα₀ : (0 : ℝ) ≤ d / n := by positivity
-    have hα : (d / n : ℝ) ≤ 1 / 2 := by
-      rw [div_le_iff₀ hnR]
-      cast_linarith [hd]
-    have hsub : B ⊆ ({y | hammingDist 0 y ≤ d - 1} : Finset (Fin n → ZMod 2)) := fun y hy => by
-      simp only [B, mem_filter, mem_univ, true_and, hammingDist_zero_left] at hy ⊢
-      omega
-    have : Nonempty (Fin n) := Fin.pos_iff_nonempty.mp hn
-    have hvol := card_filter_hammingDist_le_le_exp_mul_qaryEntropy (β := fun _ : Fin n => ZMod 2)
-      (q := 2) (fun _ => ZMod.card 2) 0 (r := d - 1) (α := d / n) (by norm_num; linarith)
-      (by
-        rw [Fintype.card_fin, div_mul_cancel₀ _ hnR.ne']
-        exact_mod_cast Nat.sub_le d 1)
-    rw [Fintype.card_fin, qaryEntropy_two] at hvol
-    have hB : (#B : ℝ) ≤ exp (n * binEntropy (d / n)) :=
-      (by exact_mod_cast card_le_card hsub : (#B : ℝ) ≤ _).trans hvol
-    have hB₁ : (1 : ℝ) ≤ #B := by exact_mod_cast card_pos.2 ⟨0, by simp [B, hd₀]⟩
-    have hexp : (2 : ℝ) ^ k * exp (n * binEntropy (d / n)) ≤ 2 ^ n * (1 / 2) ^ t := by
-      real_log [h]
-    calc (#X : ℝ) * #B < (#X + 1) * #B := by nlinarith
-      _ = 2 ^ k * #B := by rw [hX]
-      _ ≤ 2 ^ k * exp (n * binEntropy (d / n)) := by gcongr
-      _ ≤ 2 ^ n * (1 / 2) ^ t := hexp
-  rw [hcard, Nat.cast_pow, Nat.cast_ofNat, lt_div_iff₀ hpos, hsplit]
-  have : (#goodᶜ : ℝ) < 2 ^ (k * n) * (1 / 2) ^ t := by
-    refine lt_of_mul_lt_mul_right (a := 2 ^ n) ?_ (by positivity)
-    calc (#goodᶜ : ℝ) * 2 ^ n ≤ #X * #B * 2 ^ (k * n) := by exact_mod_cast hbadcard
-      _ < 2 ^ n * (1 / 2) ^ t * 2 ^ (k * n) := by gcongr
-      _ = 2 ^ (k * n) * (1 / 2) ^ t * 2 ^ n := by ring
-  nlinarith
-
 /-- The generator-matrix count behind [Roth2006], Theorem 4.5: the `k`-by-`n` matrices `G` for
 which some nonzero message has image of weight below `d` number at most
 `(q ^ k - 1) / (q - 1) · V_q(n, d - 1) / q ^ n` times all matrices. Each bad matrix is counted
@@ -324,6 +251,99 @@ private theorem card_filter_exists_hammingNorm_vecMul_lt_le {F : Type*} [Field F
     _ = _ := by rw [sum_const, smul_eq_mul, hX, hB, mul_assoc]
 
 open Classical in
+/-- The generator-matrix part of [GuruswamiRudraSudan2025, Theorem 4.2.1].
+Set `t = ε n` and `d = ⌊δ n⌋ + 1`. The event compares distinct messages, so it
+guarantees injectivity even for `δ = 0`. -/
+theorem one_sub_rpow_lt_card_filter_le_hammingDist (F : Type*) [Field F] [Fintype F]
+    [DecidableEq F] {k n d : ℕ} {δ t : ℝ}
+    (hδ : δ ∈ Set.Icc 0 (1 - 1 / (Fintype.card F : ℝ)))
+    (hd : ((d - 1 : ℕ) : ℝ) ≤ δ * n)
+    (h : (k : ℝ) + t ≤ n * (1 - qaryEntropy (Fintype.card F) δ / log (Fintype.card F))) :
+    1 - (Fintype.card F : ℝ) ^ (-t) <
+      #{G : Matrix (Fin k) (Fin n) F | ∀ x y, x ≠ y → d ≤ hammingDist (x ᵥ* G) (y ᵥ* G)} /
+        Fintype.card (Matrix (Fin k) (Fin n) F) := by
+  classical
+  let q := Fintype.card F
+  have hq : 2 ≤ q := Fintype.one_lt_card
+  have hq0 : 1 < (q : ℝ) := by exact_mod_cast hq
+  let good : Finset (Matrix (Fin k) (Fin n) F) :=
+    {G | ∀ x y, x ≠ y → d ≤ hammingDist (x ᵥ* G) (y ᵥ* G)}
+  have hbad : goodᶜ ⊆ ({G : Matrix (Fin k) (Fin n) F |
+      ∃ u ≠ 0, hammingNorm (u ᵥ* G) < d} : Finset _) := by
+    intro G hG
+    simp only [good, compl_filter, mem_filter, mem_univ, true_and, not_forall, not_le] at hG
+    obtain ⟨x, y, hxy, hlt⟩ := hG
+    rw [hammingDist_eq_hammingNorm, neg_add_eq_sub, ← sub_vecMul] at hlt
+    exact mem_filter.mpr ⟨mem_univ _, y - x, sub_ne_zero.2 hxy.symm, hlt⟩
+  let v := ∑ i ∈ range d, n.choose i * (q - 1) ^ i
+  have hb : #goodᶜ * q ^ n ≤ (q ^ k - 1) * v * q ^ (k * n) := by
+    refine le_trans (Nat.mul_le_mul_right _ ?_)
+      (card_filter_exists_hammingNorm_vecMul_lt_le (F := F) (d := d) (k := k) (n := n))
+    exact (card_le_card hbad).trans (Nat.le_mul_of_pos_right _ (by omega : 0 < q - 1))
+  have hv : (v : ℝ) ≤ exp (n * qaryEntropy q δ) := by
+    rcases d with _ | d
+    · simpa [v] using (exp_pos (n * qaryEntropy q δ)).le
+    · exact sum_choose_mul_pow_le_exp_mul_qaryEntropy hq hδ.1 hδ.2 hd
+  have hexp : (q : ℝ) ^ k * exp (n * qaryEntropy q δ) ≤ q ^ n * (q : ℝ) ^ (-t) := by
+    have hlog := log_pos hq0
+    change (k : ℝ) + t ≤ n * (1 - qaryEntropy q δ / log q) at h
+    real_log [h]
+  have hlight : ((↑(q ^ k - 1 : ℕ)) : ℝ) * v < (q : ℝ) ^ n * (q : ℝ) ^ (-t) := by
+    refine lt_of_lt_of_le ?_ hexp
+    have hl : (↑(q ^ k - 1 : ℕ) : ℝ) < (q : ℝ) ^ k := by
+      exact_mod_cast Nat.sub_lt (pow_pos (by omega : 0 < q) k) (by decide : 0 < 1)
+    exact (mul_le_mul_of_nonneg_left hv (by positivity)).trans_lt
+      (mul_lt_mul_of_pos_right hl (exp_pos _))
+  have hcard : Fintype.card (Matrix (Fin k) (Fin n) F) = q ^ (k * n) := by
+    change Fintype.card (Fin k → Fin n → F) = _
+    simp [q, ← pow_mul, mul_comm]
+  have hs := card_compl_add_card good
+  rw [hcard] at hs
+  have hpos : 0 < (q : ℝ) := by linarith
+  have hlt : (#goodᶜ : ℝ) < (q : ℝ) ^ (-t) * q ^ (k * n) := by
+    refine lt_of_mul_lt_mul_right (a := (q : ℝ) ^ n) ?_ (by positivity)
+    calc
+      _ ≤ (↑(q ^ k - 1 : ℕ) : ℝ) * v * (q : ℝ) ^ (k * n) := by exact_mod_cast hb
+      _ < (q : ℝ) ^ n * (q : ℝ) ^ (-t) * q ^ (k * n) := by gcongr
+      _ = _ := by ring
+  rw [hcard, Nat.cast_pow, lt_div_iff₀ (by positivity)]
+  change (1 - (q : ℝ) ^ (-t)) * _ < (#good : ℝ)
+  linarith only [hlt, show (#goodᶜ : ℝ) + #good = (q : ℝ) ^ (k * n) by exact_mod_cast hs]
+
+/-- **The distance of random linear codes** [Goldreich, Proposition E.1][Goldreich2008]. If
+`2 d ≤ n` and `k + t ≤ n (1 - H₂(d / n))`, where `H₂(δ) = Real.binEntropy δ / Real.log 2` is the
+binary entropy in bits, then a uniformly random `k`-by-`n` generating matrix `G` over `𝔽₂`
+yields a code of distance at least `d` (every two messages are encoded `d` positions apart)
+with probability greater than `1 - 2⁻ᵗ`.
+
+The source states the hypothesis for large `k` as `n ≥ max(2d, (k + t) / (1 - H₂(d / n)))`;
+this theorem holds at every `k` where the hypothesis does, so it implies the eventual statement.
+The quotient is multiplied out because `1 - H₂(1 / 2) = 0`, where the source's bound is infinite
+(and Lean's quotient would be `0`). -/
+theorem one_sub_inv_two_pow_lt_card_filter_le_hammingDist {k n d t : ℕ} (hd : 2 * d ≤ n)
+    (h : (k + t : ℝ) ≤ n * (1 - binEntropy (d / n) / log 2)) :
+    1 - (1 / 2 : ℝ) ^ t <
+      #{G : Matrix (Fin k) (Fin n) (ZMod 2) | ∀ x y, x ≠ y → d ≤ hammingDist (x ᵥ* G) (y ᵥ* G)} /
+        Fintype.card (Matrix (Fin k) (Fin n) (ZMod 2)) := by
+  have hp : (d / n : ℝ) ∈ Set.Icc 0 (1 - 1 / (Fintype.card (ZMod 2) : ℝ)) := by
+    rw [ZMod.card]
+    refine ⟨by positivity, ?_⟩
+    by_cases hn : n = 0
+    · simp [hn]
+      norm_num
+    rw [div_le_iff₀ (by positivity)]
+    push_cast
+    cast_linarith [hd]
+  have hr : (↑(d - 1 : ℕ) : ℝ) ≤ d / (n : ℝ) * n := by
+    by_cases hn : n = 0
+    · simp [hn, show d = 0 by omega]
+    rw [div_mul_cancel₀ _ (by positivity)]
+    exact_mod_cast Nat.sub_le d 1
+  have hg := one_sub_rpow_lt_card_filter_le_hammingDist (k := k) (t := t) (ZMod 2) hp hr
+    (by simpa only [ZMod.card, qaryEntropy_two, Nat.cast_ofNat] using h)
+  simpa only [ZMod.card, Nat.cast_ofNat, rpow_neg (by norm_num : (0 : ℝ) ≤ 2),
+    rpow_natCast, one_div, inv_pow] using hg
+
 /-- **Most linear codes are near the Gilbert–Varshamov bound** [Roth2006], Theorem 4.5 (p. 98).
 Over a field of `q` elements, all but a fraction at most
 `ρ = (q ^ k - 1) / (q - 1) · V_q(n, d - 1) / q ^ n` of the linear `[n, k]` codes have minimum

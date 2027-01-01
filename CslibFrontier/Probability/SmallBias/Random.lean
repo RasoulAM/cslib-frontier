@@ -13,7 +13,7 @@ import CslibFrontier.Foundations.Combinatorics.Hoeffding
 import CslibFrontier.Foundations.Data.BitString.Parity.DotProduct
 
 /-!
-# Short `ε`-biased lists exist
+# Short `ε`-biased lists and sets
 
 A list `s₁, …, s_d` of bit strings in `ι → Bool` is `ε`-biased when the uniform distribution over
 the list is `ε`-biased (`Cslib.BitString.IsSmallBias`): for every nonempty set `S` of coordinates,
@@ -38,6 +38,9 @@ generators of small-bias Cayley graphs [Naor and Naor][NaorNaor1993].
 * `Cslib.BitString.IsSmallBiasMultiset`: `ε`-biased multisets over `(ZMod 2) ^ r`.
 
 ## Main results
+
+* `Cslib.BitString.exists_smallBias_finset`: assigning distinct binary labels gives
+  uniform sampling from a set for [GuruswamiRudraSudan2025, Exercise 4.3].
 
 * `Cslib.BitString.sum_chi_eq`: the sum of a character over a list counts the odd parities.
 * `Cslib.BitString.card_biased_le`: few lists are biased at a fixed nonempty set.
@@ -141,20 +144,21 @@ theorem card_biased_le {S : Finset ι} (hS : S.Nonempty) {ε : ℝ} (hε : 0 ≤
   simp only [t]
   field_simp
 
-/-- **Short `ε`-biased lists exist**: if `ε ≥ 0` and `2 · 2^|ι| · exp(-ε² d / 2) < 1`, some list
-of `d ≥ 1` bit strings has, at every nonempty set `S`, `|Σⱼ χ_S(sⱼ)| < ε d`; so the uniform
-distribution over it is `ε`-biased. -/
-theorem exists_isSmallBias_map_of_exp_lt [NeZero d] {ε : ℝ} (hε : 0 ≤ ε)
+private theorem exists_good_sample [NeZero d] {ε : ℝ}
+    (f : (Fin d → ι → Bool) → Fin d → ι → Bool)
+    (hb : ∀ S : Finset ι, S.Nonempty →
+      (#{s : Fin d → ι → Bool | ε * d ≤ |∑ j, chi ℝ S (f s j)|} : ℝ) ≤
+        2 * 2 ^ (d * Fintype.card ι) * exp (-(ε ^ 2 * d / 2)))
     (h : 2 * 2 ^ Fintype.card ι * exp (-(ε ^ 2 * d / 2)) < 1) :
-    ∃ s : Fin d → ι → Bool, IsSmallBias ε ((uniformOfFintype (Fin d)).map s) := by
+    ∃ s, IsSmallBias ε ((uniformOfFintype (Fin d)).map (f s)) := by
   -- a list unbiased at every nonempty set
   obtain ⟨s, hs⟩ : ∃ s : Fin d → ι → Bool, ∀ S : Finset ι, S.Nonempty →
-      |∑ j, chi ℝ S (s j)| < ε * d := by
+      |∑ j, chi ℝ S (f s j)| < ε * d := by
     by_contra hne
     simp only [not_exists, not_forall, not_lt, exists_prop] at hne
     have hcover : (univ : Finset (Fin d → ι → Bool)) ⊆
         (univ.filter fun S : Finset ι => S.Nonempty).biUnion
-          fun S => {s : Fin d → ι → Bool | ε * d ≤ |∑ j, chi ℝ S (s j)|} := by
+          fun S => {s : Fin d → ι → Bool | ε * d ≤ |∑ j, chi ℝ S (f s j)|} := by
       intro s _
       obtain ⟨S, hS, hle⟩ := hne s
       simp only [mem_biUnion, mem_filter, mem_univ, true_and]
@@ -163,7 +167,7 @@ theorem exists_isSmallBias_map_of_exp_lt [NeZero d] {ε : ℝ} (hε : 0 ≤ ε)
         2 ^ Fintype.card ι * (2 * 2 ^ (d * Fintype.card ι) * exp (-(ε ^ 2 * d / 2))) := by
       refine (Nat.cast_le.mpr ((card_le_card hcover).trans card_biUnion_le)).trans ?_
       push_cast
-      refine (sum_le_sum fun S hS => card_biased_le (mem_filter.mp hS).2 hε).trans ?_
+      refine (sum_le_sum fun S hS => hb S (mem_filter.mp hS).2).trans ?_
       rw [sum_const, nsmul_eq_mul]
       gcongr
       exact (Nat.cast_le.mpr (card_filter_le _ _)).trans_eq (by simp)
@@ -175,6 +179,95 @@ theorem exists_isSmallBias_map_of_exp_lt [NeZero d] {ε : ℝ} (hε : 0 ≤ ε)
   rw [bias_uniformOfFintype_map, Fintype.expect_eq_sum_div_card, Fintype.card_fin, abs_div,
     abs_of_pos hd, div_le_iff₀ hd]
   exact (hs S hS).le
+
+/-- **Short `ε`-biased lists exist**: if `ε ≥ 0` and `2 · 2^|ι| · exp(-ε² d / 2) < 1`, some list
+of `d ≥ 1` bit strings has, at every nonempty set `S`, `|Σⱼ χ_S(sⱼ)| < ε d`; so the uniform
+distribution over it is `ε`-biased. -/
+theorem exists_isSmallBias_map_of_exp_lt [NeZero d] {ε : ℝ} (hε : 0 ≤ ε)
+    (h : 2 * 2 ^ Fintype.card ι * exp (-(ε ^ 2 * d / 2)) < 1) :
+    ∃ s : Fin d → ι → Bool, IsSmallBias ε ((uniformOfFintype (Fin d)).map s) :=
+  exists_good_sample id (fun _ hS => card_biased_le hS hε) h
+
+section Tags
+
+variable (T : Finset ι) (e : Fin d ≃ (T → Bool))
+
+/-- Fix the coordinates in T to the binary label of the sample index. -/
+private def tagged (s : Fin d → ι → Bool) (j : Fin d) (i : ι) : Bool :=
+  if hi : i ∈ T then e j ⟨i, hi⟩ else s j i
+
+omit [Fintype ι] in
+private theorem tagged_injective (s : Fin d → ι → Bool) :
+    Function.Injective (tagged T e s) := by
+  intro j k h
+  apply e.injective
+  funext i
+  simpa [tagged, i.property] using congrFun h i.val
+
+omit [Fintype ι] in
+private theorem sum_tagged_eq_zero (s : Fin d → ι → Bool) {S : Finset ι}
+    (hS : S.Nonempty) (hs : S ⊆ T) : ∑ j, chi ℝ S (tagged T e s j) = 0 := by
+  obtain ⟨i, hi⟩ := hS
+  let a : T := ⟨i, hs hi⟩
+  let flip := fun j => e.symm (Function.update (e j) a (!(e j a)))
+  have hf (j) : e (flip j) = Function.update (e j) a (!(e j a)) := e.apply_symm_apply _
+  refine sum_involution (fun j _ => flip j) (fun j _ => ?_) (fun j _ _ => ?_)
+    (fun _ _ => mem_univ _) (fun j _ => ?_)
+  · have he : parityOn S (tagged T e s (flip j)) = !(parityOn S (tagged T e s j)) := by
+      rw [← parityOn_update_not hi]
+      apply parityOn_congr
+      intro k hk
+      by_cases h : k = i
+      · subst k
+        simp [tagged, hf, hs hi, a]
+      · have hn : (⟨k, hs hk⟩ : T) ≠ a := fun h' => h (congrArg Subtype.val h')
+        simp [tagged, hf, hs hk, Function.update_of_ne h, Function.update_of_ne hn]
+    rw [chi_eq_neg_one_pow_parityOn, chi_eq_neg_one_pow_parityOn, he]
+    cases parityOn S (tagged T e s j) <;> norm_num
+  · intro h
+    have he := congrFun (hf j) a
+    rw [h, Function.update_self] at he
+    cases h' : e j a <;> simp [h'] at he
+  · apply e.injective
+    simp [hf]
+
+private theorem card_tagged_le {S : Finset ι} (hS : S.Nonempty) [NeZero d]
+    {ε : ℝ} (hε : 0 < ε) :
+    (#{s : Fin d → ι → Bool | ε * d ≤ |∑ j, chi ℝ S (tagged T e s j)|} : ℝ) ≤
+      2 * 2 ^ (d * Fintype.card ι) * exp (-(ε ^ 2 * d / 2)) := by
+  by_cases hs : S ⊆ T
+  · have hp : 0 < ε * (d : ℝ) := mul_pos hε (by exact_mod_cast NeZero.pos d)
+    simp only [fun s => sum_tagged_eq_zero T e s hS hs, abs_zero, not_le.mpr hp,
+      filter_false, card_empty, Nat.cast_zero]
+    positivity
+  obtain ⟨i, hi, hit⟩ := not_subset.mp hs
+  let f := fun (s : Fin d → ι → Bool) j =>
+    Function.update (s j) i (parityOn S (tagged T e s j))
+  have hf : Function.Involutive f := by
+    intro s
+    funext j k
+    by_cases hk : k = i
+    · subst k
+      change Function.update _ i _ i = _
+      rw [Function.update_self, parityOn_eq_xor_erase hi]
+      have he : parityOn (S.erase i) (tagged T e (f s) j) =
+          parityOn (S.erase i) (tagged T e s j) := by
+        apply parityOn_congr
+        intro l hl
+        simp [tagged, f, Function.update_of_ne (ne_of_mem_erase hl)]
+      rw [he]
+      simp only [tagged, hit, ↓reduceDIte, f, Function.update_self]
+      rw [parityOn_eq_xor_erase hi]
+      simp [tagged, hit]
+    · simp [f, Function.update_of_ne hk]
+  refine le_trans (Nat.cast_le.mpr (card_le_card_of_injOn f ?_ hf.injective.injOn))
+    (card_biased_le (singleton_nonempty i) hε.le)
+  intro s h
+  have he (j) : chi ℝ {i} (f s j) = chi ℝ S (tagged T e s j) := by
+    simp [chi_eq_neg_one_pow_parityOn, f]
+  simpa only [mem_coe, mem_filter, mem_univ, true_and, he] using h
+
+end Tags
 
 section Threshold
 
@@ -196,6 +289,52 @@ theorem exp_neg_lt_of_ceil_le {ε : ℝ} (hε : 0 < ε)
     _ ≤ exp (ε ^ 2 * d / 2) := by
         rw [← Real.exp_natCast_mul]
         exact exp_le_exp.mpr (by push_cast; linarith)
+
+omit [DecidableEq ι] in
+/-- [GuruswamiRudraSudan2025, Exercise 4.3, p. 88]. Uniform sampling from a
+set of distinct words gives small bias on every nonempty parity. Label the
+samples with all binary prefixes of the chosen length. Parities supported on
+the prefix cancel, and all other parities still see a fresh unbiased bit. -/
+theorem exists_smallBias_finset {ε : ℝ} (hε : 0 < ε) :
+    ∃ A : Finset (ι → Bool), A.Nonempty ∧
+      #A ≤ 2 * ⌈4 * ((Fintype.card ι : ℝ) + 1) / ε ^ 2⌉₊ ∧
+      ∀ S : Finset ι, S.Nonempty → |∑ x ∈ A, chi ℝ S x| ≤ ε * #A := by
+  classical
+  let b := ⌈4 * ((Fintype.card ι : ℝ) + 1) / ε ^ 2⌉₊
+  have hb : 0 < b := Nat.ceil_pos.mpr (by positivity)
+  by_cases h : b ≤ 2 ^ Fintype.card ι
+  · let m := Nat.clog 2 b
+    have hm : m ≤ #(univ : Finset ι) := by
+      rw [card_univ]
+      exact (Nat.clog_le_iff_le_pow (by decide : 1 < 2)).mpr h
+    obtain ⟨T, _, ht⟩ := exists_subset_card_eq hm
+    let e : Fin (2 ^ m) ≃ (T → Bool) := Fintype.equivOfCardEq (by simp [ht])
+    have hd : b ≤ 2 ^ m := Nat.le_pow_clog (by decide) _
+    obtain ⟨s, hs⟩ := exists_good_sample (tagged T e)
+      (fun _ hS => card_tagged_le T e hS hε) (exp_neg_lt_of_ceil_le hε hd)
+    let f : Fin (2 ^ m) ↪ (ι → Bool) := ⟨tagged T e s, tagged_injective T e s⟩
+    refine ⟨univ.map f, univ_nonempty.map, ?_, fun S hS => ?_⟩
+    · rw [card_map, card_univ, Fintype.card_fin]
+      change 2 ^ m ≤ 2 * b
+      cases hm' : m with
+      | zero => simp only [pow_zero]; omega
+      | succ l =>
+        have hl : 2 ^ l < b :=
+          (Nat.lt_clog_iff_pow_lt (by decide : 1 < 2)).mp (show l < m by omega)
+        rw [pow_succ']
+        exact Nat.mul_le_mul_left _ hl.le
+    · have he := hs S hS
+      rw [bias_uniformOfFintype_map, Fintype.expect_eq_sum_div_card, Fintype.card_fin,
+        abs_div, abs_of_pos (by positivity : (0 : ℝ) < ↑(2 ^ m : ℕ)),
+        div_le_iff₀ (by positivity)] at he
+      rw [sum_map, card_map, card_univ, Fintype.card_fin]
+      exact he
+  · refine ⟨univ, univ_nonempty, ?_, fun S hS => ?_⟩
+    · rw [card_univ, Fintype.card_fun, Fintype.card_bool]
+      change _ ≤ 2 * b
+      omega
+    · rw [sum_chi, ite_eq_right hS.ne_empty, abs_zero]
+      positivity
 
 /-- **Short `ε`-biased lists of size `⌈4 (|ι| + 1) / ε²⌉`**: for `ε > 0` and
 `d ≥ ⌈4 (|ι| + 1) / ε²⌉`, an `ε`-biased list of `d` bit strings on `ι` exists. -/
