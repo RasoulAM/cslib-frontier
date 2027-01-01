@@ -11,6 +11,7 @@ public import CslibFrontier.Foundations.Geometry.Orthogonal
 public import Mathlib.Analysis.Normed.Module.Basic
 import CslibFrontier.Foundations.Geometry.Orthogonal.Trim
 import Mathlib.Algebra.Order.Group.Unbundled.Int
+import Mathlib.Analysis.Normed.Module.Convex
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Linarith
@@ -368,5 +369,25 @@ theorem dist_dilated_vertex_segment_ge {B : ℤ} (hB : 1 ≤ B) {a b v : Point}
   exact dist_dilated_grid_segments_ge hB hbx hby
     (by simpa only [sub_self, abs_zero] using hz) (by simpa only [sub_self, abs_zero] using hz)
     hdisj hq (left_mem_segment ℝ _ _)
+
+/-- Moving each endpoint by at most `r` keeps the perturbed segment within distance `r`
+of the original segment. -/
+theorem segment_near_of_endpoints_near {E : Type*} [SeminormedAddCommGroup E] [NormedSpace ℝ E]
+    {a b a' b' p : E} {r : ℝ}
+    (ha : dist a' a ≤ r) (hb : dist b' b ≤ r) (hp : p ∈ _root_.segment ℝ a' b') :
+    ∃ q ∈ _root_.segment ℝ a b, dist p q ≤ r := by
+  rw [segment_eq_image_lineMap] at hp
+  obtain ⟨t, ht, rfl⟩ := hp
+  refine ⟨AffineMap.lineMap a b t, lineMap_mem_segment ℝ _ _ ht, ?_⟩
+  have ha' : a' - a ∈ Metric.closedBall (0 : E) r := by
+    rwa [Metric.mem_closedBall, dist_zero_right, ← dist_eq_norm]
+  have hb' : b' - b ∈ Metric.closedBall (0 : E) r := by
+    rwa [Metric.mem_closedBall, dist_zero_right, ← dist_eq_norm]
+  have h := (convex_closedBall (0 : E) r).segment_subset ha' hb'
+    (lineMap_mem_segment ℝ _ _ ht)
+  have he : AffineMap.lineMap (a' - a) (b' - b) t =
+      AffineMap.lineMap a' b' t - AffineMap.lineMap a b t :=
+    (AffineMap.lineMap_vsub_lineMap a' b' a b t).symm
+  rwa [he, Metric.mem_closedBall, dist_zero_right, ← dist_eq_norm] at h
 
 end Cslib.Orthogonal

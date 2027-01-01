@@ -891,6 +891,22 @@ theorem bendSubdivisionRay_translate (D : PeriodicDrawing G)
     liftPoint_translate, liftPoint_translate, add_sub_add_right_eq_sub]
   rfl
 
+private theorem bendSubdivisionDrawing_segmentEnds {D : PeriodicDrawing G} (hD : D.HasEndpoints)
+    (e : D.bendSubdivisionGraph.EdgeCopy) :
+    (D.bendSegmentCopy e).start = D.bendSubdivisionDrawing.liftPoint e.source ∧
+      (D.bendSegmentCopy e).finish = D.bendSubdivisionDrawing.liftPoint e.target := by
+  have he := D.bendSubdivisionDrawing.liftRoute_endpoints D.bendSubdivisionDrawing_endpoints e
+  rw [liftRoute_bendSubdivision_eq hD] at he
+  exact ⟨Option.some.inj he.1, Option.some.inj he.2⟩
+
+/-- The two lifted endpoints of a subdivision edge occupy distinct points. -/
+theorem bendSubdivisionDrawing_liftPoint_ne {D : PeriodicDrawing G} (hD : D.IsDrawing)
+    (e : D.bendSubdivisionGraph.EdgeCopy) :
+    D.bendSubdivisionDrawing.liftPoint e.source ≠ D.bendSubdivisionDrawing.liftPoint e.target := by
+  obtain ⟨hs, ht⟩ := bendSubdivisionDrawing_segmentEnds hD.endpoints e
+  rw [← hs, ← ht]
+  exact (D.bendSegmentCopy e).start_ne_finish hD
+
 private theorem bendSubdivisionRay_injOn_of_contacts {D : PeriodicDrawing G} (hD : D.IsDrawing)
     (v : PeriodicGraph.VertexCopy (V ⊕ Bend D) d)
     (contacts : ∀ i j : PeriodicGraph.Incidence D.bendSubdivisionGraph.EdgeCopy,
@@ -903,20 +919,10 @@ private theorem bendSubdivisionRay_injOn_of_contacts {D : PeriodicDrawing G} (hD
   let a (i : PeriodicGraph.Incidence D.bendSubdivisionGraph.EdgeCopy) := N.liftPoint i.vertexCopy
   let b (i : PeriodicGraph.Incidence D.bendSubdivisionGraph.EdgeCopy) :=
     N.liftPoint (⟨i.edge, !i.atTarget⟩ : PeriodicGraph.Incidence _).vertexCopy
-  have ends (e : D.bendSubdivisionGraph.EdgeCopy) :
-      (D.bendSegmentCopy e).start = N.liftPoint e.source ∧
-        (D.bendSegmentCopy e).finish = N.liftPoint e.target := by
-    have he := N.liftRoute_endpoints D.bendSubdivisionDrawing_endpoints e
-    rw [liftRoute_bendSubdivision_eq hD.endpoints] at he
-    exact ⟨Option.some.inj he.1, Option.some.inj he.2⟩
-  have ends_ne (e : D.bendSubdivisionGraph.EdgeCopy) :
-      N.liftPoint e.source ≠ N.liftPoint e.target := by
-    rw [← (ends e).1, ← (ends e).2]
-    exact (D.bendSegmentCopy e).start_ne_finish hD
   have ray_ne (i : PeriodicGraph.Incidence D.bendSubdivisionGraph.EdgeCopy) : a i ≠ b i := by
     obtain ⟨e, _ | _⟩ := i
-    · exact ends_ne e
-    · exact (ends_ne e).symm
+    · exact bendSubdivisionDrawing_liftPoint_ne hD e
+    · exact (bendSubdivisionDrawing_liftPoint_ne hD e).symm
   intro i hi j hj hkey
   by_contra hij
   have hv : i.vertexCopy = j.vertexCopy := hi.trans hj.symm
@@ -927,15 +933,17 @@ private theorem bendSubdivisionRay_injOn_of_contacts {D : PeriodicDrawing G} (hD
       exact hij (congrArg₂ PeriodicGraph.Incidence.mk h hb)
     cases hi : i.atTarget <;> cases hj : j.atTarget
     · exact hb (hi.trans hj.symm)
-    · exact ends_ne j.edge (congrArg N.liftPoint
+    · exact bendSubdivisionDrawing_liftPoint_ne hD j.edge (congrArg N.liftPoint
         (by simpa [PeriodicGraph.Incidence.vertexCopy, hi, hj, h] using hv))
-    · exact ends_ne j.edge (congrArg N.liftPoint
+    · exact bendSubdivisionDrawing_liftPoint_ne hD j.edge (congrArg N.liftPoint
         (by simpa [PeriodicGraph.Incidence.vertexCopy, hi, hj, h] using hv.symm))
     · exact hb (hi.trans hj.symm)
   have hc : EndpointContacts (a i) (b i) (a j) (b j) := by
     have h := contacts i j hi hj he
     dsimp only at h
-    rw [(ends i.edge).1, (ends i.edge).2, (ends j.edge).1, (ends j.edge).2] at h
+    obtain ⟨hi₀, hi₁⟩ := bendSubdivisionDrawing_segmentEnds hD.endpoints i.edge
+    obtain ⟨hj₀, hj₁⟩ := bendSubdivisionDrawing_segmentEnds hD.endpoints j.edge
+    rw [hi₀, hi₁, hj₀, hj₁] at h
     rcases i with ⟨e, _ | _⟩ <;> rcases j with ⟨f, _ | _⟩
     · exact h
     · exact h.reverse_right

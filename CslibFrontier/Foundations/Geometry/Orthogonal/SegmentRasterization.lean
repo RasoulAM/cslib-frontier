@@ -24,10 +24,14 @@ consecutive samples horizontally and then vertically. Integer division computes 
 samples, including for negative coordinates. The continuous route stays within distance two
 of the original segment in the maximum metric.
 
+`rasterSegmentWithHorizontalEnds` reserves a horizontal grid step at each endpoint when the
+endpoints are in columns at least two units apart.
+
 Adapted from the sampling construction in lean-trominoes (revision
 `96661a4d0aec857da619478f5f6ac0e3b4011f9c`, files
 `LeanTrominoes.Common.Geometry.GridSegmentDigitalSamples` and
-`LeanTrominoes.Common.Geometry.GridSegmentDigitalRoute`).
+`LeanTrominoes.Common.Geometry.GridSegmentDigitalRoute`) and the endpoint steps in
+`LeanTrominoes.Common.Geometry.GridSegmentKickedDigitalRoute`.
 -/
 
 public section
@@ -376,6 +380,220 @@ theorem rasterSegment_box {a b : Point} {p : ℝ × ℝ} (hp : p ∈ support (ra
   rw [← Int.cast_min, ← Int.cast_max, ← Int.cast_min, ← Int.cast_max]
   exact ⟨⟨hx, hx'⟩, ⟨hy, hy'⟩⟩
 
+/-- With two or more columns of horizontal separation, take one horizontal step at each
+end and rasterize between the inner endpoints. Otherwise use ordinary rasterization. -/
+@[expose] def rasterSegmentWithHorizontalEnds (a b : Point) : Route :=
+  if 2 ≤ |b.1 - a.1| then
+    let step : Point := ((b.1 - a.1).sign, 0)
+    ([a, a + step] ++ (rasterSegment (a + step) (b - step)).tail) ++ [b]
+  else rasterSegment a b
+
+private theorem horizontalEnds_step {x : ℤ} (h : 2 ≤ |x|) :
+    (2 ≤ x ∧ x.sign = 1) ∨ (x ≤ -2 ∧ x.sign = -1) := by
+  rcases le_or_gt 0 x with hx | hx
+  · rw [abs_of_nonneg hx] at h
+    exact Or.inl ⟨h, Int.sign_eq_one_of_pos (by omega)⟩
+  · rw [abs_of_neg hx] at h
+    exact Or.inr ⟨by omega, Int.sign_eq_neg_one_of_neg hx⟩
+
+/-- The raster with horizontal endpoint steps starts and finishes at the given points. -/
+theorem rasterSegmentWithHorizontalEnds_endpoints (a b : Point) :
+    (rasterSegmentWithHorizontalEnds a b).head? = some a ∧
+      (rasterSegmentWithHorizontalEnds a b).getLast? = some b := by
+  unfold rasterSegmentWithHorizontalEnds
+  split
+  · exact ⟨rfl, by simp only [List.getLast?_append, List.getLast?_singleton, Option.some_or]⟩
+  · exact rasterSegment_endpoints a b
+
+/-- Every consecutive pair in the extended raster is still a unit grid step. -/
+theorem rasterSegmentWithHorizontalEnds_unit {a b : Point} {e : Point × Point}
+    (he : e ∈ (rasterSegmentWithHorizontalEnds a b).consecutivePairs) : length e.1 e.2 = 1 := by
+  by_cases h : 2 ≤ |b.1 - a.1|
+  · let step : Point := ((b.1 - a.1).sign, 0)
+    let r := rasterSegment (a + step) (b - step)
+    obtain ⟨hh, hl⟩ := rasterSegment_endpoints (a + step) (b - step)
+    have hfirst := consecutivePairs_join (q := [a, a + step]) rfl hh
+    have hlast := last_join (q := [a, a + step]) rfl hh
+    rw [rasterSegmentWithHorizontalEnds, ite_eq_left h] at he
+    change e ∈ (([a, a + step] ++ r.tail) ++ [b - step, b].tail).consecutivePairs at he
+    rw [consecutivePairs_join (hlast.trans hl) (r := [b - step, b]) rfl, hfirst] at he
+    simp only [List.mem_append, Cslib.ForMathlib.List.consecutivePairs_cons_cons,
+      List.consecutivePairs_singleton, List.mem_singleton] at he
+    have hu : length a (a + step) = 1 ∧ length (b - step) b = 1 := by
+      rcases horizontalEnds_step h with ⟨_, hs⟩ | ⟨_, hs⟩ <;> simp [length, step, hs]
+    rcases he with (rfl | he) | rfl
+    · exact hu.1
+    · exact rasterSegment_unit he
+    · exact hu.2
+  · rw [rasterSegmentWithHorizontalEnds, ite_eq_right h] at he
+    exact rasterSegment_unit he
+
+private theorem support_rasterSegmentWithHorizontalEnds {a b : Point} (h : 2 ≤ |b.1 - a.1|) :
+    let step : Point := ((b.1 - a.1).sign, 0)
+    support (rasterSegmentWithHorizontalEnds a b) =
+      (segment a (a + step) ∪ support (rasterSegment (a + step) (b - step))) ∪
+        segment (b - step) b := by
+  let step : Point := ((b.1 - a.1).sign, 0)
+  let r := rasterSegment (a + step) (b - step)
+  obtain ⟨hh, hl⟩ := rasterSegment_endpoints (a + step) (b - step)
+  change r.head? = some (a + step) at hh
+  change r.getLast? = some (b - step) at hl
+  have hs := support_join (q := [a, a + step]) rfl hh
+  have ht := last_join (q := [a, a + step]) rfl hh
+  rw [rasterSegmentWithHorizontalEnds, ite_eq_left h]
+  change support (([a, a + step] ++ r.tail) ++ [b - step, b].tail) = _
+  rw [support_join (ht.trans hl) (r := [b - step, b]) rfl, hs]
+  simp only [support_pair, r, step]
+
+private theorem horizontalEnds_inner_columns {a b : Point} (h : 2 ≤ |b.1 - a.1|) :
+    let step : Point := ((b.1 - a.1).sign, 0)
+    Set.uIcc ((a + step).1 : ℝ) ((b - step).1 : ℝ) ⊆ Set.uIoo (a.1 : ℝ) (b.1 : ℝ) := by
+  dsimp only
+  intro x hx
+  rcases horizontalEnds_step h with ⟨hd, hs⟩ | ⟨hd, hs⟩
+  · have hd : (a.1 : ℝ) + 2 ≤ b.1 := by exact_mod_cast (show a.1 + 2 ≤ b.1 by omega)
+    rw [Set.uIoo_of_le (by linarith only [hd])]
+    simp only [Prod.fst_add, Prod.fst_sub, hs, Int.cast_add, Int.cast_sub, Int.cast_one,
+      Set.mem_uIcc] at hx
+    grind
+  · have hd : (b.1 : ℝ) + 2 ≤ a.1 := by exact_mod_cast (show b.1 + 2 ≤ a.1 by omega)
+    rw [Set.uIoo_of_ge (by linarith only [hd])]
+    simp only [Prod.fst_add, Prod.fst_sub, hs, Int.cast_add, Int.cast_sub, Int.cast_neg,
+      Int.cast_one, Set.mem_uIcc] at hx
+    grind
+
+/-- If the endpoint columns are at least two units apart, all points other than the
+endpoints have horizontal coordinate strictly between the endpoint columns. -/
+theorem rasterSegmentWithHorizontalEnds_interior {a b : Point} (h : 2 ≤ |b.1 - a.1|)
+    {p : ℝ × ℝ} (hp : p ∈ support (rasterSegmentWithHorizontalEnds a b)) :
+    p.1 ∈ Set.uIoo (a.1 : ℝ) (b.1 : ℝ) ∨ p = realPoint a ∨ p = realPoint b := by
+  let step : Point := ((b.1 - a.1).sign, 0)
+  rw [support_rasterSegmentWithHorizontalEnds h] at hp
+  change (p ∈ segment a (a + step) ∨ p ∈ support (rasterSegment (a + step) (b - step))) ∨
+    p ∈ segment (b - step) b at hp
+  by_cases ha : p = realPoint a
+  · exact Or.inr (Or.inl ha)
+  by_cases hb : p = realPoint b
+  · exact Or.inr (Or.inr hb)
+  left
+  have hends (hx : (p.1 ∈ Set.uIcc (a.1 : ℝ) ((a + step).1 : ℝ) ∧ p.1 ≠ (a.1 : ℝ)) ∨
+      (p.1 ∈ Set.uIcc ((b - step).1 : ℝ) (b.1 : ℝ) ∧ p.1 ≠ (b.1 : ℝ))) :
+      p.1 ∈ Set.uIoo (a.1 : ℝ) (b.1 : ℝ) := by
+    have hd : ((a.1 : ℝ) + 2 ≤ b.1 ∧ (step.1 : ℝ) = 1) ∨
+        ((b.1 : ℝ) + 2 ≤ a.1 ∧ (step.1 : ℝ) = -1) := by
+      rcases horizontalEnds_step h with ⟨hd, hs⟩ | ⟨hd, hs⟩
+      · exact Or.inl ⟨by exact_mod_cast (show a.1 + 2 ≤ b.1 by omega), by simp [step, hs]⟩
+      · exact Or.inr ⟨by exact_mod_cast (show b.1 + 2 ≤ a.1 by omega), by simp [step, hs]⟩
+    simp only [Prod.fst_add, Prod.fst_sub, Int.cast_add, Int.cast_sub, Set.mem_uIcc] at hx
+    rcases hd with ⟨hd, hs⟩ | ⟨hd, hs⟩
+    · rw [Set.uIoo_of_le (by linarith only [hd])]
+      grind
+    · rw [Set.uIoo_of_ge (by linarith only [hd])]
+      grind
+  rcases hp with (hs | hs) | hs
+  · simp only [segment, realPoint, Prod.snd_add, show step.2 = 0 from rfl, add_zero] at hs
+    obtain ⟨hy, hx⟩ := mem_horizontal.mp hs
+    exact hends (Or.inl ⟨hx, fun he => ha (Prod.ext he hy)⟩)
+  · exact horizontalEnds_inner_columns h (rasterSegment_box hs).1
+  · simp only [segment, realPoint, Prod.snd_sub, show step.2 = 0 from rfl, sub_zero] at hs
+    obtain ⟨hy, hx⟩ := mem_horizontal.mp hs
+    exact hends (Or.inr ⟨hx, fun he => hb (Prod.ext he hy)⟩)
+
+/-- Reserving the endpoint steps preserves simplicity of the continuous route. -/
+theorem rasterSegmentWithHorizontalEnds_simple (a b : Point) :
+    IsSimple (rasterSegmentWithHorizontalEnds a b) := by
+  refine isSimple_of_unit_nodup ?_ (fun _ he => rasterSegmentWithHorizontalEnds_unit he)
+  by_cases h : 2 ≤ |b.1 - a.1|
+  · let step : Point := ((b.1 - a.1).sign, 0)
+    let r := rasterSegment (a + step) (b - step)
+    have hh : r.head? = some (a + step) := (rasterSegment_endpoints (a + step) (b - step)).1
+    have hfirst : [a, a + step] ++ r.tail = a :: r := by
+      obtain ⟨rs, hr⟩ := List.head?_eq_some_iff.mp hh
+      rw [hr]
+      rfl
+    rw [rasterSegmentWithHorizontalEnds, ite_eq_left h]
+    change (([a, a + step] ++ r.tail) ++ [b]).Nodup
+    rw [hfirst, List.cons_append, List.nodup_cons, List.nodup_append]
+    have hmid {x : Point} (hx : x ∈ r) :
+        (x.1 : ℝ) ∈ Set.uIoo (a.1 : ℝ) (b.1 : ℝ) := by
+      exact horizontalEnds_inner_columns h
+        (rasterSegment_box (a := a + step) (b := b - step) (p := realPoint x)
+          (Or.inl ⟨x, hx, rfl⟩)).1
+    refine ⟨?_, (rasterSegment_simple _ _).1, by simp, ?_⟩
+    · simp only [List.mem_append, List.mem_singleton, not_or]
+      exact ⟨fun ha => Set.left_notMem_uIoo (hmid ha), fun he => by simp [he] at h⟩
+    · intro x hx y hy
+      rw [List.mem_singleton] at hy
+      rintro rfl
+      exact Set.right_notMem_uIoo (hmid (hy ▸ hx))
+  · rw [rasterSegmentWithHorizontalEnds, ite_eq_right h]
+    exact (rasterSegment_simple _ _).1
+
+/-- The extended raster stays in the closed coordinate rectangle of its endpoints. -/
+theorem rasterSegmentWithHorizontalEnds_box {a b : Point} {p : ℝ × ℝ}
+    (hp : p ∈ support (rasterSegmentWithHorizontalEnds a b)) :
+    p.1 ∈ Set.uIcc (a.1 : ℝ) (b.1 : ℝ) ∧ p.2 ∈ Set.uIcc (a.2 : ℝ) (b.2 : ℝ) := by
+  by_cases h : 2 ≤ |b.1 - a.1|
+  · have hx : p.1 ∈ Set.uIcc (a.1 : ℝ) (b.1 : ℝ) := by
+      rcases rasterSegmentWithHorizontalEnds_interior h hp with hi | rfl | rfl
+      · exact Set.uIoo_subset_uIcc_self hi
+      · exact Set.left_mem_uIcc
+      · exact Set.right_mem_uIcc
+    refine ⟨hx, ?_⟩
+    let step : Point := ((b.1 - a.1).sign, 0)
+    have ha : (a + step).2 = a.2 := by change a.2 + 0 = a.2; rw [add_zero]
+    have hb : (b - step).2 = b.2 := by change b.2 - 0 = b.2; rw [sub_zero]
+    rw [support_rasterSegmentWithHorizontalEnds h] at hp
+    change (p ∈ segment a (a + step) ∨ p ∈ support (rasterSegment (a + step) (b - step))) ∨
+      p ∈ segment (b - step) b at hp
+    rcases hp with (hp | hp) | hp
+    · have hy := (mem_segment_bounds hp).2
+      rw [ha, Set.uIcc_self, Set.mem_singleton_iff] at hy
+      exact hy.symm ▸ Set.left_mem_uIcc
+    · have hy := (rasterSegment_box hp).2
+      rwa [ha, hb] at hy
+    · have hy := (mem_segment_bounds hp).2
+      rw [hb, Set.uIcc_self, Set.mem_singleton_iff] at hy
+      exact hy.symm ▸ Set.right_mem_uIcc
+  · rw [rasterSegmentWithHorizontalEnds, ite_eq_right h] at hp
+    exact rasterSegment_box hp
+
+/-- The endpoint steps increase the raster's distance bound from the original segment
+by at most one grid unit. -/
+theorem rasterSegmentWithHorizontalEnds_near {a b : Point} {p : ℝ × ℝ}
+    (hp : p ∈ support (rasterSegmentWithHorizontalEnds a b)) :
+    ∃ q ∈ segment a b, dist p q ≤ 3 := by
+  by_cases h : 2 ≤ |b.1 - a.1|
+  · rw [support_rasterSegmentWithHorizontalEnds h] at hp
+    let step : Point := ((b.1 - a.1).sign, 0)
+    have he : dist (realPoint step) 0 ≤ 1 := by
+      rw [Prod.dist_eq]
+      rcases lt_trichotomy (b.1 - a.1) 0 with hs | hs | hs
+      · simp [step, realPoint, Int.sign_eq_neg_one_of_neg hs]
+      · simp [step, realPoint, hs]
+      · simp [step, realPoint, Int.sign_eq_one_of_pos hs]
+    have hstep (x : Point) : dist (realPoint (x + step)) (realPoint x) ≤ 1 := by
+      rw [realPoint_add, add_comm (realPoint x)]
+      rwa [← dist_add_right (realPoint step) 0 (realPoint x), zero_add] at he
+    have ha := hstep a
+    have hb := hstep (b - step)
+    rw [sub_add_cancel, dist_comm] at hb
+    rcases hp with (hp | hp) | hp
+    · obtain ⟨q, hq, hd⟩ := segment_near_of_endpoints_near
+        (a := realPoint a) (b := realPoint a) (by simp) ha hp
+      rw [segment_same, Set.mem_singleton_iff] at hq
+      exact ⟨realPoint a, left_mem_segment ℝ _ _, hq ▸ hd.trans (by norm_num)⟩
+    · obtain ⟨q, hq, hdist⟩ := rasterSegment_near _ _ hp
+      obtain ⟨z, hz, hnear⟩ := segment_near_of_endpoints_near ha hb hq
+      exact ⟨z, hz, (dist_triangle p q z).trans (by linarith only [hdist, hnear])⟩
+    · obtain ⟨q, hq, hd⟩ := segment_near_of_endpoints_near
+        (a := realPoint b) (b := realPoint b) hb (by simp) hp
+      rw [segment_same, Set.mem_singleton_iff] at hq
+      exact ⟨realPoint b, right_mem_segment ℝ _ _, hq ▸ hd.trans (by norm_num)⟩
+  · rw [rasterSegmentWithHorizontalEnds, ite_eq_right h] at hp
+    obtain ⟨q, hq, hd⟩ := rasterSegment_near _ _ hp
+    exact ⟨q, hq, hd.trans (by norm_num)⟩
+
 private theorem sample_add (v a b : Point) (i : ℕ) :
     sample (a + v) (b + v) i = sample a b i + v := by
   simp only [sample, length_add v, Prod.fst_add, Prod.snd_add, add_sub_add_right_eq_sub]
@@ -395,6 +613,21 @@ theorem rasterSegment_translate (v a b : Point) :
       · rfl
       · split <;> rfl
   simpa only [rasterSegment, length_add v] using h 0 (length a b + 1)
+
+/-- The raster with horizontal endpoint steps commutes with integer translation. -/
+theorem rasterSegmentWithHorizontalEnds_translate (v a b : Point) :
+    rasterSegmentWithHorizontalEnds (a + v) (b + v) =
+      translate v (rasterSegmentWithHorizontalEnds a b) := by
+  simp only [rasterSegmentWithHorizontalEnds, Prod.fst_add, add_sub_add_right_eq_sub]
+  split
+  · let step : Point := ((b.1 - a.1).sign, 0)
+    change ([(a + v), (a + v) + step] ++
+        (rasterSegment ((a + v) + step) ((b + v) - step)).tail) ++ [b + v] =
+      translate v (([a, a + step] ++ (rasterSegment (a + step) (b - step)).tail) ++ [b])
+    rw [show (a + v) + step = a + step + v by abel,
+      show (b + v) - step = b - step + v by abel, rasterSegment_translate]
+    simp only [translate, List.map_cons, List.map_append, List.map_nil, List.map_tail]
+  · exact rasterSegment_translate v a b
 
 /-- Scaling by more than eight times the common coordinate span bound ensures that the
 rasterized routes of disjoint grid segments still have disjoint continuous supports. -/
