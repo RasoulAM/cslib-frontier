@@ -1030,6 +1030,40 @@ private theorem Bend.clockwise_length [DecidableEq V] {D : PeriodicDrawing G} (b
     rw [b.clockwise_length]
     cases second <;> decide))
 
+/-- The position of an actual bend incidence in its two-element clockwise list. -/
+@[expose] def Bend.clockwiseSlot [DecidableEq V] {D : PeriodicDrawing G} (b : Bend D)
+    (i : D.bendSubdivisionGraph.ProtoEnds (Sum.inr b)) : Bool :=
+  decide ((D.bendSubdivisionEndsClockwise (Sum.inr b)).idxOf i.val = 1)
+
+private theorem Bend.clockwiseSlot_toNat [DecidableEq V] {D : PeriodicDrawing G} (b : Bend D)
+    (i : D.bendSubdivisionGraph.ProtoEnds (Sum.inr b)) :
+    (b.clockwiseSlot i).toNat = (D.bendSubdivisionEndsClockwise (Sum.inr b)).idxOf i.val := by
+  have hm := mem_bendSubdivisionEndsClockwise.mpr i.property
+  have hlt := List.idxOf_lt_length_iff.mpr hm
+  rw [b.clockwise_length] at hlt
+  by_cases he : (D.bendSubdivisionEndsClockwise (Sum.inr b)).idxOf i.val = 1
+  · simp [clockwiseSlot, he]
+  · have hz : (D.bendSubdivisionEndsClockwise (Sum.inr b)).idxOf i.val = 0 := by omega
+    simp [clockwiseSlot, hz]
+
+/-- The two slots distinguish the actual protoedge ends at a bend. -/
+theorem Bend.clockwiseSlot_injective [DecidableEq V] {D : PeriodicDrawing G} (b : Bend D) :
+    Function.Injective b.clockwiseSlot := by
+  intro i j h
+  have hi := mem_bendSubdivisionEndsClockwise.mpr i.property
+  apply Subtype.ext
+  apply (List.idxOf_inj hi).mp
+  simpa only [b.clockwiseSlot_toNat] using congrArg Bool.toNat h
+
+/-- The ray selected by an incidence's clockwise slot is the ray of that incidence. -/
+theorem Bend.clockwiseRay_slot [DecidableEq V] {D : PeriodicDrawing G} (b : Bend D)
+    (i : D.bendSubdivisionGraph.ProtoEnds (Sum.inr b)) :
+    b.clockwiseRay (b.clockwiseSlot i) = D.bendSubdivisionProtoRay i.val := by
+  unfold clockwiseRay
+  have hi := mem_bendSubdivisionEndsClockwise.mpr i.property
+  have h := List.getElem_idxOf (List.idxOf_lt_length_iff.mpr hi)
+  exact congrArg D.bendSubdivisionProtoRay (by simpa only [b.clockwiseSlot_toNat] using h)
+
 /-- The sign-preserving profile assigned to the two actual rays at an inserted bend. -/
 @[expose] def Bend.fanProfile [DecidableEq V] {D : PeriodicDrawing G}
     (b : Bend D) : BendFan.Profile :=
