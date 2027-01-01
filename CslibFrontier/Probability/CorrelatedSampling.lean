@@ -13,6 +13,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindCompare
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.ToReal
+import Mathlib.Tactic.Ring
 
 /-!
 # Correlated sampling
@@ -52,6 +53,10 @@ proves the same bound.
 
 * `Cslib.Probability.CorrelatedSampling.map_firstIn_weightedOrder`: the first element of a set in a
   weighted order is a weighted draw from that set.
+* `Cslib.Probability.CorrelatedSampling.toOuterMeasure_weightedOrder_firstIn_ge`: lower bound
+  `W / (2 - W)` on the probability that the first element of `S₁ ∪ S₂` falls in `Gset ⊆ S₁ ∩ S₂`.
+* `Cslib.Probability.CorrelatedSampling.exists_threshold_decomp`: finite positive-weighted
+  threshold decomposition of a nonnegative function and its pairwise minima.
 * `Cslib.Probability.CorrelatedSampling.map_sample`: party `i` outputs a sample of `P i`.
 * `Cslib.Probability.CorrelatedSampling.agree_ge`: the two outputs agree with probability at least
   `(1 - δ) / (1 + δ)`.
@@ -164,6 +169,43 @@ theorem map_firstIn_weightedOrder (w : Ω → ℝ≥0) (R : Finset Ω)
   simpa only [weightedOrder, inter_univ] using
     map_firstIn_weightedOrderAux w _ univ R card_univ.le (by rwa [inter_univ])
 
+/-- If `S₁` and `S₂` each have total weight at most `1`, `Gset ⊆ S₁ ∩ S₂`, and the event `P` holds
+whenever the first element of `S₁ ∪ S₂` in `weightedOrder w` lies in `Gset`, then `P` holds with
+probability at least `W / (2 - W)`, where `W = ∑ j ∈ Gset, (w j : ℝ)`. -/
+theorem toOuterMeasure_weightedOrder_firstIn_ge (w : Ω → ℝ≥0) {S₁ S₂ Gset : Finset Ω}
+    (hS₁ : ∑ j ∈ S₁, (w j : ℝ) ≤ 1) (hS₂ : ∑ j ∈ S₂, (w j : ℝ) ≤ 1)
+    (hGsub : Gset ⊆ S₁ ∩ S₂) {P : List Ω → Prop}
+    (himp : ∀ l c, firstIn (S₁ ∪ S₂) l = some c → c ∈ Gset → P l) :
+    (∑ j ∈ Gset, (w j : ℝ)) / (2 - ∑ j ∈ Gset, (w j : ℝ)) ≤
+      ((weightedOrder w).toOuterMeasure {l | P l}).toReal := by
+  have hGnn : 0 ≤ ∑ j ∈ Gset, (w j : ℝ) := sum_nonneg fun j _ => (w j).coe_nonneg
+  rcases hGnn.eq_or_lt with hG0 | hGpos
+  · rw [← hG0, zero_div]
+    exact ENNReal.toReal_nonneg
+  have hUpos : 0 < ∑ j ∈ S₁ ∪ S₂, (w j : ℝ) :=
+    hGpos.trans_le (sum_le_sum_of_subset_of_nonneg (hGsub.trans inter_subset_union)
+      fun j _ _ => (w j).coe_nonneg)
+  have hU : ∑ j ∈ S₁ ∪ S₂, (w j : ℝ≥0∞) ≠ 0 := fun h => by
+    have h0 : (∑ j ∈ S₁ ∪ S₂, w j : ℝ≥0) = 0 := by
+      simpa only [← ENNReal.ofNNReal_finsetSum, ENNReal.coe_eq_zero] using h
+    linarith [show (∑ j ∈ S₁ ∪ S₂, (w j : ℝ)) = 0 by rw [← NNReal.coe_sum, h0, NNReal.coe_zero]]
+  refine le_trans ?_ (Cslib.Probability.PMF.toOuterMeasure_toReal_mono _
+    (s := firstIn (S₁ ∪ S₂) ⁻¹' (some '' (Gset : Set Ω)))
+    fun l ⟨c, hc, hl⟩ => himp l c hl.symm hc)
+  rw [← PMF.toOuterMeasure_map_apply, map_firstIn_weightedOrder w (S₁ ∪ S₂) hU,
+    PMF.toOuterMeasure_map_apply, Set.preimage_image_eq _ (Option.some_injective _),
+    PMF.toOuterMeasure_apply_finset,
+    show ∑ c ∈ Gset, weightedDraw w (S₁ ∪ S₂) hU c =
+        (∑ c ∈ Gset, (w c : ℝ≥0∞)) * (∑ c ∈ S₁ ∪ S₂, (w c : ℝ≥0∞))⁻¹ by
+      rw [sum_mul]
+      exact sum_congr rfl fun c hc => by
+        rw [weightedDraw_apply, ite_eq_left (inter_subset_union (hGsub hc))],
+    ← ENNReal.ofNNReal_finsetSum, ← ENNReal.ofNNReal_finsetSum, ← div_eq_mul_inv,
+    ENNReal.toReal_div, ENNReal.coe_toReal, ENNReal.coe_toReal, NNReal.coe_sum, NNReal.coe_sum]
+  have hunion := sum_union_inter (s₁ := S₁) (s₂ := S₂) (f := fun j => (w j : ℝ))
+  have hinter := sum_le_sum_of_subset_of_nonneg hGsub fun j _ _ => (w j).coe_nonneg
+  exact div_le_div_of_nonneg_left hGnn hUpos (by linarith)
+
 end WeightedOrder
 
 /-! ### Cells -/
@@ -196,6 +238,49 @@ theorem sum_filter_le_sub_predIn {T : Finset ℝ≥0} {p : ℝ≥0} (hp : p ∈ 
     sum_sub_predIn]
   exact le_antisymm (Finset.sup_le fun v hv => (mem_filter.mp hv).2)
     (le_sup (f := id) (mem_filter.mpr ⟨hp, le_rfl⟩))
+
+/-- Every nonnegative function `s` on a finite set `S` decomposes as a positive-weighted sum of
+threshold indicators whose pairwise products sum to `min (s i) (s j)`. -/
+theorem exists_threshold_decomp {ι : Type*} (S : Finset ι) {s : ι → ℝ} (hs : ∀ i ∈ S, 0 ≤ s i) :
+    ∃ (m : ℕ) (Δ t : Fin m → ℝ),
+      (∀ k, 0 < Δ k) ∧
+      (∀ i ∈ S, ∑ k, Δ k * (if t k ≤ s i then 1 else 0) = s i) ∧
+      (∀ i ∈ S, ∀ j ∈ S,
+        ∑ k, Δ k * ((if t k ≤ s i then 1 else 0) * (if t k ≤ s j then 1 else 0)) =
+          min (s i) (s j)) := by
+  classical
+  let sN : ι → ℝ≥0 := fun i => (s i).toNNReal
+  have hsN : ∀ i ∈ S, (sN i : ℝ) = s i := fun i hi => Real.coe_toNNReal _ (hs i hi)
+  let T : Finset ℝ≥0 := S.image sN
+  let Tpos : Finset ℝ≥0 := T.filter (0 < ·)
+  let eT : {v // v ∈ Tpos} ≃ Fin #Tpos := Fintype.equivFinOfCardEq (Fintype.card_coe Tpos)
+  let Δ : Fin #Tpos → ℝ := fun k => (((eT.symm k).val - predIn T (eT.symm k).val : ℝ≥0) : ℝ)
+  have htele : ∀ p ∈ T, ∑ k : Fin #Tpos, Δ k * (if (eT.symm k).val ≤ p then 1 else 0) = (p : ℝ) :=
+    fun p hp => by
+      let g : ℝ≥0 → ℝ := fun v => (((v - predIn T v : ℝ≥0) : ℝ)) * if v ≤ p then 1 else 0
+      rw [Fintype.sum_equiv eT.symm _ (fun v : {v // v ∈ Tpos} => g v.val) (fun _ => rfl),
+        Finset.sum_coe_sort Tpos g,
+        show ∑ v ∈ Tpos, g v =
+          ((∑ v ∈ Tpos.filter (· ≤ p), (v - predIn T v) : ℝ≥0) : ℝ) by
+          rw [NNReal.coe_sum, Finset.sum_filter (s := Tpos)]
+          exact sum_congr rfl fun _ _ => by dsimp only [g]; split_ifs <;> ring,
+        sum_subset (filter_subset_filter _ (filter_subset _ _)) fun v hv hnot => by
+          simp [le_antisymm (not_lt.mp fun hpos => hnot (mem_filter.mpr
+            ⟨mem_filter.mpr ⟨(mem_filter.mp hv).left, hpos⟩, (mem_filter.mp hv).right⟩))
+            (zero_le (a := v))], sum_filter_le_sub_predIn hp]
+  refine ⟨#Tpos, Δ, fun k => ((eT.symm k).val : ℝ), fun k => NNReal.coe_pos.mpr <| tsub_pos_of_lt <|
+    by rw [predIn, Finset.sup_lt_iff (mem_filter.mp (eT.symm k).property).right]
+       exact fun _ hu => (mem_filter.mp hu).right,
+    fun i hi => by
+      simpa only [← hsN i hi, NNReal.coe_le_coe] using htele _ (mem_image_of_mem sN hi),
+    fun i hi j hj => ?_⟩
+  simp_rw [show ∀ k, (if ((eT.symm k).val : ℝ) ≤ s i then (1 : ℝ) else 0) *
+      (if ((eT.symm k).val : ℝ) ≤ s j then (1 : ℝ) else 0) =
+      if (eT.symm k).val ≤ min (sN i) (sN j) then 1 else 0 from fun k => by
+    simp only [← hsN i hi, ← hsN j hj, NNReal.coe_le_coe, le_min_iff]
+    split_ifs <;> simp_all]
+  rw [htele _ (by rcases min_choice (sN i) (sN j) with h | h <;> rw [h] <;>
+    exact mem_image_of_mem sN ‹_›), NNReal.coe_min, hsN i hi, hsN j hj]
 
 end Telescoping
 

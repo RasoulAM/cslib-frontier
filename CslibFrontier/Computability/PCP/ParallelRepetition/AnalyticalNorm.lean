@@ -268,23 +268,6 @@ theorem value_toTwoProverGame_eq (G : BiRegularProjGame U V E A B) [Nonempty E] 
     rw [← hfg, ← G.winProb_toTwoProverGame_eq hproj]
     exact (le_ciSup (hbdd_in f) g₀).trans (le_ciSup hbdd_out f)
 
-private def powTEquivFin.{u} (α : Type u) : ∀ r : ℕ, PowT α r ≃ (Fin (r + 1) → α)
-  | 0 =>
-    { toFun := fun a _ => a
-      invFun := fun f => f 0
-      left_inv := fun _ => rfl
-      right_inv := fun f => funext fun i => by rw [Fin.eq_zero i] }
-  | r + 1 =>
-    { toFun := fun p => Fin.cons p.1 (powTEquivFin α r p.2)
-      invFun := fun f => (f 0, (powTEquivFin α r).symm (Fin.tail f))
-      left_inv := fun ⟨a, rest⟩ => by simp
-      right_inv := fun f => by
-        ext i
-        refine Fin.cases ?_ ?_ i
-        · simp
-        · intro j
-          simp [Fin.tail] }
-
 private lemma tensorPow_cons (G : BiRegularProjGame U V E A B)
     (hcons : ∀ e₁ e₂ : E, G.src e₁ = G.src e₂ → G.dst e₁ = G.dst e₂ → G.π e₁ = G.π e₂) :
     ∀ r : ℕ, ∀ e₁ e₂ : PowT E r,

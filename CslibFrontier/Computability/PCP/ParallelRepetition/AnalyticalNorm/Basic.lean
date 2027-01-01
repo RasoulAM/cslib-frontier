@@ -32,8 +32,8 @@ spectral theory or two-prover projection games.
 
 * `Cslib.PCP.ParallelRepetition.BiRegularProjGame`: `(dL, dR)`-bi-regular 2-query projection game
   allowing parallel edges.
-* `Cslib.PCP.ParallelRepetition.PowT`: iterated product type `α^{r+1}` for `(r + 1)`-fold tensor
-  powers.
+* `Cslib.PCP.ParallelRepetition.PowT`, `.powTEquivFin`: iterated product type `α^{r+1}` and its
+  canonical equivalence with `Fin (r + 1) → α` for `(r + 1)`-fold tensor powers.
 * `Cslib.PCP.ParallelRepetition.BiRegularProjGame.tensor`, `.tensorPow`, `.toConstraintGraph`:
   tensor product, `(r + 1)`-fold parallel repetition, and embedding into
   `Cslib.PCP.ConstraintGraph`.
@@ -92,6 +92,21 @@ instance instNonemptyPowT {α : Type*} [Nonempty α] : ∀ r, Nonempty (PowT α 
 instance instDecEqPowT {α : Type*} [DecidableEq α] : ∀ r, DecidableEq (PowT α r)
   | 0 => inferInstance
   | r + 1 => @instDecidableEqProd _ _ inferInstance (instDecEqPowT r)
+
+/-- Canonical equivalence between the iterated product `PowT α r` and `Fin (r + 1) → α`. -/
+@[expose] def powTEquivFin.{u} (α : Type u) : ∀ r : ℕ, PowT α r ≃ (Fin (r + 1) → α)
+  | 0 =>
+    { toFun := fun a _ => a
+      invFun := fun f => f 0
+      left_inv := fun _ => rfl
+      right_inv := fun f => funext fun i => by rw [Fin.eq_zero i] }
+  | r + 1 =>
+    { toFun := fun p => Fin.cons p.1 (powTEquivFin α r p.2)
+      invFun := fun f => (f 0, (powTEquivFin α r).symm (Fin.tail f))
+      left_inv := fun ⟨_, _⟩ => by simp
+      right_inv := fun f => by
+        ext i
+        exact Fin.cases (by simp) (fun j => by simp [Fin.tail]) i }
 
 namespace BiRegularProjGame
 
