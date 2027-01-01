@@ -390,4 +390,109 @@ theorem segment_near_of_endpoints_near {E : Type*} [SeminormedAddCommGroup E] [N
     (AffineMap.lineMap_vsub_lineMap a' b' a b t).symm
   rwa [he, Metric.mem_closedBall, dist_zero_right, ← dist_eq_norm] at h
 
+private theorem segment_height_of_horizontal_ne {a b : Point} (hne : a.1 ≠ b.1)
+    {p : ℝ × ℝ} (hp : p ∈ segment a b) :
+    p.2 = (a.2 : ℝ) + ((b.2 : ℝ) - a.2) / |(b.1 : ℝ) - a.1| * |p.1 - (a.1 : ℝ)| := by
+  rw [segment, segment_eq_image_lineMap] at hp
+  obtain ⟨t, ht, rfl⟩ := hp
+  have hx : (AffineMap.lineMap (realPoint a) (realPoint b) t).1 - (a.1 : ℝ) =
+      t * ((b.1 : ℝ) - a.1) := by
+    rw [AffineMap.lineMap_apply_module']
+    change t * ((b.1 : ℝ) - a.1) + a.1 - a.1 = _
+    ring
+  have hy : (AffineMap.lineMap (realPoint a) (realPoint b) t).2 =
+      (a.2 : ℝ) + t * ((b.2 : ℝ) - a.2) := by
+    rw [AffineMap.lineMap_apply_module']
+    change t * ((b.2 : ℝ) - a.2) + a.2 = _
+    ring
+  have hn : |(b.1 : ℝ) - a.1| ≠ 0 := abs_ne_zero.mpr (sub_ne_zero.mpr (by exact_mod_cast hne.symm))
+  rw [hx, hy, abs_mul, abs_of_nonneg ht.1, ← mul_left_comm, div_mul_cancel₀ _ hn]
+
+/-- Two nonvertical segments that start in the same column, and whose slopes per unit
+outward horizontal distance are ordered by start height, have disjoint radius-`r`
+neighborhoods when the gap between the start heights exceeds `2 * r` times one plus the
+absolute slope of the upper segment. -/
+theorem disjoint_of_ordered_segment_neighborhoods {a b c d : Point} {r : ℝ}
+    (hax : a.1 ≠ b.1) (hcx : c.1 ≠ d.1) (hcol : a.1 = c.1)
+    {S T : Set (ℝ × ℝ)} (hS : ∀ p ∈ S, ∃ q ∈ segment a b, dist p q ≤ r)
+    (hT : ∀ p ∈ T, ∃ q ∈ segment c d, dist p q ≤ r) :
+    let s := ((b.2 : ℝ) - a.2) / |(b.1 : ℝ) - a.1|
+    let t := ((d.2 : ℝ) - c.2) / |(d.1 : ℝ) - c.1|
+    s ≤ t → 2 * r * (|t| + 1) < (c.2 : ℝ) - a.2 → Disjoint S T := by
+  let s := ((b.2 : ℝ) - a.2) / |(b.1 : ℝ) - a.1|
+  let t := ((d.2 : ℝ) - c.2) / |(d.1 : ℝ) - c.1|
+  change s ≤ t → 2 * r * (|t| + 1) < (c.2 : ℝ) - a.2 → _
+  intro horder hgap
+  refine Set.disjoint_left.mpr fun p hp hq => ?_
+  obtain ⟨u, hu, hpu⟩ := hS p hp
+  obtain ⟨v, hv, hpv⟩ := hT p hq
+  have hu' : u.2 = (a.2 : ℝ) + s * |u.1 - (a.1 : ℝ)| := segment_height_of_horizontal_ne hax hu
+  have hv' : v.2 = (c.2 : ℝ) + t * |v.1 - (c.1 : ℝ)| := segment_height_of_horizontal_ne hcx hv
+  rw [← hcol] at hv'
+  have hmul := mul_le_mul_of_nonneg_right horder (abs_nonneg (u.1 - (a.1 : ℝ)))
+  have herror (q : ℝ × ℝ) (hq : dist p q ≤ r) :
+      |p.2 - q.2| ≤ r ∧ abs (t * |p.1 - (a.1 : ℝ)| - t * |q.1 - (a.1 : ℝ)|) ≤ |t| * r := by
+    rw [Prod.dist_eq, max_le_iff] at hq
+    refine ⟨hq.2, ?_⟩
+    have he := (dist_dist_dist_le_left p.1 q.1 (a.1 : ℝ)).trans hq.1
+    rw [Real.dist_eq, Real.dist_eq p.1, Real.dist_eq q.1] at he
+    rw [← mul_sub, abs_mul]
+    exact mul_le_mul_of_nonneg_left he (abs_nonneg t)
+  obtain ⟨hu₂, hu₁⟩ := herror u hpu
+  obtain ⟨hv₂, hv₁⟩ := herror v hpv
+  linarith only [hu', hv', hmul, (abs_le.mp hu₂).2, (abs_le.mp hv₂).1,
+    (abs_le.mp hu₁).1, (abs_le.mp hv₁).2, hgap]
+
+private theorem abs_det_le {u v : Point} {U V : ℤ} (hu : |u.1| ≤ U ∧ |u.2| ≤ U)
+    (hv : |v.1| ≤ V ∧ |v.2| ≤ V) : |u.1 * v.2 - u.2 * v.1| ≤ 2 * U * V := by
+  have hU := (abs_nonneg _).trans hu.1
+  calc
+    _ ≤ |u.1 * v.2| + |u.2 * v.1| := abs_sub _ _
+    _ = |u.1| * |v.2| + |u.2| * |v.1| := by rw [abs_mul, abs_mul]
+    _ ≤ U * V + U * V := add_le_add (mul_le_mul hu.1 hv.2 (abs_nonneg _) hU)
+      (mul_le_mul hu.2 hv.1 (abs_nonneg _) hU)
+    _ = _ := by ring
+
+/-- Dilation by a factor linear in the coordinate bound preserves the strict determinant
+order of integer directions under bounded coordinate perturbations. Adapted from
+`GridSegmentBoundedDirectionPerturbation` in the lean-trominoes companion at revision
+`96661a4d0aec857da619478f5f6ac0e3b4011f9c`. -/
+theorem det_pos_of_bounded_perturbation {u v e f : Point} {B R k : ℤ}
+    (hu : |u.1| ≤ B ∧ |u.2| ≤ B) (hv : |v.1| ≤ B ∧ |v.2| ≤ B)
+    (he : |e.1| ≤ R ∧ |e.2| ≤ R) (hf : |f.1| ≤ R ∧ |f.2| ≤ R)
+    (hk : 4 * B * R + 2 * R * R < k) (hdet : 0 < u.1 * v.2 - u.2 * v.1) :
+    0 < (k * u.1 + e.1) * (k * v.2 + f.2) - (k * u.2 + e.2) * (k * v.1 + f.1) := by
+  have hB := (abs_nonneg _).trans hu.1
+  have hR := (abs_nonneg _).trans he.1
+  have hk₀ : 0 < k := (show 0 ≤ 4 * B * R + 2 * R * R by positivity).trans_lt hk
+  have he₁ := mul_le_mul_of_nonneg_left (abs_le.mp (abs_det_le hu hf)).1 hk₀.le
+  have he₂ := mul_le_mul_of_nonneg_left (abs_le.mp (abs_det_le he hv)).1 hk₀.le
+  have he₃ := (abs_le.mp (abs_det_le he hf)).1
+  have hR' := mul_le_mul_of_nonneg_right (show 1 ≤ k by omega)
+    (show 0 ≤ 2 * R * R by positivity)
+  have hscale := mul_lt_mul_of_pos_left hk hk₀
+  have hlarge := mul_le_mul_of_nonneg_left (show 1 ≤ u.1 * v.2 - u.2 * v.1 by omega)
+    (show 0 ≤ k * k by positivity)
+  nlinarith only [he₁, he₂, he₃, hR', hscale, hlarge]
+
+/-- A rightward grid displacement with bounded vertical span keeps its direction and has
+bounded slope when dilated before a smaller coordinate perturbation. -/
+theorem horizontal_slope_bound_of_perturbation {u e : Point} {B R k : ℤ}
+    (hu : 0 < u.1) (hB : |u.2| ≤ B) (hex : |e.1| ≤ R) (hey : |e.2| ≤ R)
+    (hk : 2 * R < k) :
+    0 < k * u.1 + e.1 ∧ |k * u.2 + e.2| ≤ (2 * B + 1) * (k * u.1 + e.1) := by
+  have hR := (abs_nonneg _).trans hex
+  have hB₀ := (abs_nonneg _).trans hB
+  have hk₀ : 0 ≤ k := by omega
+  have hx := mul_le_mul_of_nonneg_left (show 1 ≤ u.1 by omega) hk₀
+  have hx' : k - R ≤ k * u.1 + e.1 := by linarith only [hx, (abs_le.mp hex).1]
+  have hy : |k * u.2 + e.2| ≤ k * B + R := calc
+    _ ≤ |k * u.2| + |e.2| := abs_add_le _ _
+    _ ≤ k * B + R := by
+      rw [abs_mul, abs_of_nonneg hk₀]
+      exact add_le_add (mul_le_mul_of_nonneg_left hB hk₀) hey
+  have hh := mul_le_mul_of_nonneg_left hx' (by positivity : 0 ≤ 2 * B + 1)
+  have hs := mul_nonneg (show 0 ≤ k - 2 * R by omega) hB₀
+  exact ⟨by omega, by nlinarith only [hy, hh, hs, hk]⟩
+
 end Cslib.Orthogonal

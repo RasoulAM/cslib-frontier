@@ -79,6 +79,13 @@ theorem points_side_coordinates (A : RectangleAnchors) :
   obtain ⟨right, bottom, left, top⟩ := A
   fin_cases right <;> cases bottom <;> fin_cases left <;> cases top <;> decide +kernel
 
+/-- Distinct occupied heights on either vertical side differ by at least two units.
+Clockwise order runs down the right side and up the left side. -/
+theorem points_height_order (A : RectangleAnchors) : A.points.Pairwise fun p q =>
+    (p.1 = 5 ∧ q.1 = 5 → q.2 + 2 ≤ p.2) ∧ (p.1 = -5 ∧ q.1 = -5 → p.2 + 2 ≤ q.2) := by
+  obtain ⟨right, bottom, left, top⟩ := A
+  fin_cases right <;> cases bottom <;> fin_cases left <;> cases top <;> decide +kernel
+
 /-- Every anchor is in the rectangle and on at least one of its four boundary lines. -/
 theorem points_on_boundary (A : RectangleAnchors) :
     ∀ p ∈ A.points, (-5 ≤ p.1 ∧ p.1 ≤ 5 ∧ -10 ≤ p.2 ∧ p.2 ≤ 10) ∧

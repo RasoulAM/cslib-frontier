@@ -48,6 +48,24 @@ namespace StraightRay
   else if v.1 < 0 then .left ((v.2 : ℚ) / v.1)
   else if 0 < v.2 then .up else .down
 
+/-- A displacement gives a rightward ray exactly when it has positive horizontal component
+and the given rise over run. -/
+theorem ofDisplacement_eq_right_iff {v : Point} {s : ℚ} :
+    ofDisplacement v = .right s ↔ 0 < v.1 ∧ (v.2 : ℚ) / v.1 = s := by
+  rcases lt_trichotomy v.1 0 with h | h | h
+  · simp [ofDisplacement, h, h.not_gt]
+  · by_cases hy : 0 < v.2 <;> simp [ofDisplacement, h, hy]
+  · simp [ofDisplacement, h]
+
+/-- A displacement gives a leftward ray exactly when it has negative horizontal component
+and the given rise over run. -/
+theorem ofDisplacement_eq_left_iff {v : Point} {s : ℚ} :
+    ofDisplacement v = .left s ↔ v.1 < 0 ∧ (v.2 : ℚ) / v.1 = s := by
+  rcases lt_trichotomy v.1 0 with h | h | h
+  · simp [ofDisplacement, h, h.not_gt]
+  · by_cases hy : 0 < v.2 <;> simp [ofDisplacement, h, hy]
+  · simp [ofDisplacement, h, h.not_gt]
+
 /-- The lexicographic code for clockwise order, starting just to the right of the upward ray. -/
 @[expose] def clockwiseCode : StraightRay → Fin 4 ×ₗ ℚ
   | .right slope => toLex (0, -slope)

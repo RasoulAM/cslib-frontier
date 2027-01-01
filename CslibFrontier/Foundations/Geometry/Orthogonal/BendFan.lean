@@ -107,6 +107,16 @@ def ofRays (a b : StraightRay) : Profile :=
   if outwardHeight a < outwardHeight b then ⟨RayClass.ofRay b, RayClass.ofRay a⟩
   else ⟨RayClass.ofRay a, RayClass.ofRay b⟩
 
+/-- Sorting the input rays by height does not change whether they share a vertical side. -/
+theorem ofRays_sameSide_iff (a b : StraightRay) : (ofRays a b).sameSide ↔
+    (RayClass.ofRay a).horizontalSign = (RayClass.ofRay b).horizontalSign ∧
+      (RayClass.ofRay a).horizontalSign ≠ 0 := by
+  unfold ofRays
+  split
+  · change (_ = _ ∧ _ ≠ 0) ↔ (_ = _ ∧ _ ≠ 0)
+    constructor <;> rintro ⟨h, hn⟩ <;> exact ⟨h.symm, h ▸ hn⟩
+  · rfl
+
 /-- The slot for an input ray after assigning the bend profile. The flag is true for the
 second input ray. -/
 def slot (a b : StraightRay) (second : Bool) : Bool :=
