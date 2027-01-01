@@ -8,6 +8,7 @@ module
 -- upstream: local-only (test driver)
 
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.MetricGraph.Bipartite
+import CslibFrontier.Foundations.Combinatorics.SimpleGraph.MetricGraph.FourPoint
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.MetricGraph.Realization
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -32,6 +33,33 @@ open scoped unitInterval
 private noncomputable def halfPt : unitInterval := ⟨1 / 2, by norm_num, by norm_num⟩
 private noncomputable def quarterPt : unitInterval := ⟨1 / 4, by norm_num, by norm_num⟩
 private noncomputable def threeQuarterPt : unitInterval := ⟨3 / 4, by norm_num, by norm_num⟩
+
+/-! ### Four points along a single edge of length four -/
+
+private noncomputable def segment : SimpleGraph.WeightedGraph (Fin 2) where
+  graph := SimpleGraph.pathGraph 2
+  weight _ := 4
+  weight_pos _ _ _ := by norm_num
+  connected := (SimpleGraph.isTree_pathGraph_add_one 1).connected
+
+private theorem segment_tree : segment.graph.IsTree := SimpleGraph.isTree_pathGraph_add_one 1
+
+private noncomputable def along (t : unitInterval) : MetricGraph segment :=
+  edgePoint ⟨(0, 1), by change (SimpleGraph.pathGraph 2).Adj 0 1; decide⟩ t
+
+-- Reversing the order of the two attachments exercises the absolute value.
+example :
+    dist (treeMedian segment_tree (along 0) (along 1) (along threeQuarterPt))
+      (treeMedian segment_tree (along 0) (along 1) (along quarterPt)) = 2 := by
+  rw [dist_treeMedian_eq_half_abs]
+  simp only [along, dist_edgePoint_edgePoint_same_eq segment_tree]
+  norm_num [segment, quarterPt, threeQuarterPt]
+
+-- Repeating the midpoint gives a tie between the two cross sums.
+example : dist (along 0) (along 1) + dist (along halfPt) (along halfPt) ≤ 4 := by
+  apply (fourPoint_of_isTree segment_tree (along 0) (along 1) (along halfPt) (along halfPt)).trans
+  simp only [along, dist_edgePoint_edgePoint_same_eq segment_tree]
+  norm_num [segment, halfPt]
 
 private theorem top_fin3_connected : (⊤ : SimpleGraph (Fin 3)).Connected := by
   rw [SimpleGraph.connected_iff_exists_forall_reachable]
