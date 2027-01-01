@@ -712,18 +712,11 @@ theorem decode_ckksBootstrapDecryptResidues_eq_decrypt {m b s r ℓ_out q₀ top
           (List.ofFn s_key.coeffs) (polyResidues a.coeffs) (List.ofFn msg.coeffs)
           (List.ofFn e.coeffs)).getD i.val 0) =
       decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly (q := P.q ℓ_out) s_key)
-        (ckksBootstrap P keys diags c (encrypt (castPoly s_key) a msg e)) := by
-  by_cases hm : m = 0
-  · subst hm
-    exact funext fun j => Fin.elim0 (by simpa using j)
-  · by_cases hΔ : Δ = 0
-    · subst hΔ
-      funext j
-      simp [decrypt_apply, decode_apply]
-    · exact decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) Δ (castPoly (q := P.q ℓ_out) s_key)
-        (ckksBootstrap P keys diags c (encrypt (castPoly s_key) a msg e)) _
-        (ckksBootstrapDecryptResidues_eq P keys (fun _ => hq₀ hm hΔ) (fun _ => htop hm hΔ)
-          diags c s_key a msg e)
+        (ckksBootstrap P keys diags c (encrypt (castPoly s_key) a msg e)) :=
+  decode_eq_of_centerLift (pow_ne_zero m two_ne_zero) Δ (castPoly (q := P.q ℓ_out) s_key)
+    (ckksBootstrap P keys diags c (encrypt (castPoly s_key) a msg e)) _ fun hd2 hΔ =>
+    ckksBootstrapDecryptResidues_eq P keys (fun _ => hq₀ (fun h => absurd (h ▸ hd2) (by decide)) hΔ)
+      (fun _ => htop (fun h => absurd (h ▸ hd2) (by decide)) hΔ) diags c s_key a msg e
 
 /-- End-to-end approximate decryption error bound chaining `ckksBootstrapDecryptResidues` directly
 to `CKKS.decrypt_ckksBootstrap_error_le` (existence of `j : Fin (2 ^ m / 2)` forces `1 ≤ m`). -/

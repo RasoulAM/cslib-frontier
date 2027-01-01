@@ -66,7 +66,9 @@ and four PPT headline theorems are registered in
   `Cslib.Crypto.RLWE.CKKS.leveledKeys_deltas_getD`,
   `Cslib.Crypto.RLWE.CKKS.leveledKeys_ksLens_getD`,
   `Cslib.Crypto.RLWE.CKKS.leveledKeys_rlks_getD`,
-  `Cslib.Crypto.RLWE.CKKS.keys_q1`, `Cslib.Crypto.RLWE.CKKS.ctResidues_q1`,
+  `Cslib.Crypto.RLWE.CKKS.ctAddResidues_ctZ`, `Cslib.Crypto.RLWE.CKKS.keys_q1`,
+  `Cslib.Crypto.RLWE.CKKS.ctResidues_q1`, `Cslib.Crypto.RLWE.CKKS.phase_q1_eq_zero`,
+  `Cslib.Crypto.RLWE.CKKS.centerLift_zero_of_q1`,
   `Cslib.Crypto.RLWE.CKKS.ckksScalar_len_q1`, `Cslib.Crypto.RLWE.CKKS.linComb_len_q1`,
   `Cslib.Crypto.RLWE.CKKS.mulRescale_len_q1`: shared lookup and `q ≤ 1` collapse lemmas.
 * `Cslib.Crypto.RLWE.CKKS.ckksScalarResidues_eq`,
@@ -207,6 +209,10 @@ abbrev ctLen (d : ℕ) (c : List ℕ × List ℕ) := c.1.length = d ∧ c.2.leng
 /-- All-zero residue-list ciphertext pair of length `d`. -/
 abbrev ctZ (d : ℕ) := (List.replicate d 0, List.replicate d 0)
 
+/-- Adding two length-`d` all-zero residue-list ciphertexts yields `ctZ d` for every modulus `q`. -/
+theorem ctAddResidues_ctZ (d q : ℕ) : ctAddResidues q (ctZ d) (ctZ d) = ctZ d := by
+  simp [ctAddResidues, addResidues, ctZ, List.zip_replicate, List.map_replicate]
+
 /-- When `P.q ℓ = 1`, `leveledKeysResidues` reports modulus `≤ 1` at level `ℓ`, and reports
 scale `0` whenever the looked-up modulus is `0` (out of range). -/
 theorem keys_q1 {m top ℓ : ℕ} (P : LeveledParams m)
@@ -231,6 +237,22 @@ theorem ctResidues_q1 {m ℓ : ℕ} (P : LeveledParams m) (hq : P.q ℓ = 1)
       polyResidues p.coeffs = List.replicate (2 ^ m) 0 := by
     simp [polyResidues, show ∀ i, p.coeffs i = 0 from fun i => Subsingleton.elim _ 0]
   exact Prod.ext (hz ct.mask) (hz ct.body)
+
+/-- The phase of any ciphertext modulo `P.q ℓ = 1` is `0`. -/
+theorem phase_q1_eq_zero {m ℓ : ℕ} (P : LeveledParams m) (hq : P.q ℓ = 1)
+    (ct : Ciphertext (2 ^ m) (P.q ℓ)) (s : Negacyclic (ZMod (P.q ℓ)) (2 ^ m)) :
+    ct.phase s = 0 := by
+  have : Subsingleton (ZMod (P.q ℓ)) := hq ▸ inferInstance
+  ext i
+  exact Subsingleton.elim _ 0
+
+/-- The centered integer coefficient list of any ciphertext phase modulo `P.q ℓ = 1` is all
+zeros. -/
+theorem centerLift_zero_of_q1 {m ℓ : ℕ} (P : LeveledParams m) (hq : P.q ℓ = 1)
+    (ct : Ciphertext (2 ^ m) (P.q ℓ)) (s : Negacyclic (ZMod (P.q ℓ)) (2 ^ m)) :
+    List.ofFn (centerLiftPoly (ct.phase s)).coeffs = List.replicate (2 ^ m) 0 := by
+  rw [phase_q1_eq_zero P hq]
+  simp [centerLiftPoly]
 
 /-- `ckksScalarResidues` preserves component length `d` and collapses to zero when `q ≤ 1` and
 `q = 0 → dl = 0`. -/

@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.Argmax
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.ChebyshevNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.ExpInvSqrtNative
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNormNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LogisticRegression
@@ -97,11 +98,14 @@ Exercises the CKKS API on concrete parameters:
 14. Canonical public-key CKKS word decryption witnesses (`section PublicKeyCanonicalCKKSWordTests`):
    verifies fail-closed rejection (`none`) of malformed or non-canonical ciphertexts, secret keys,
    and phase words in `ckksPhaseWord` and `ckksDecodePhaseWord` alongside canonical round-trip.
-15. Parameterized native leveled CKKS fixture and sign/comparison/ReLU witnesses
-   (`section NativeLeveledWitnesses`): instantiates a `LeveledParams 1` fixture parameterized by
-   table length `top : ℕ` (used at `top = 7` here) and exercises active evaluations, `d = 0` /
-   `q = 1` / `top < ℓ` boundaries, isolated input separations, and semantic/decode links for
-   `ckksIterSignResidues`, `ckksCompareResidues`, `ckksReluResidues`, and their decrypt pipelines.
+15. Parameterized native leveled CKKS fixture and sign/comparison/ReLU/exp/inv/div/sqrt/invSqrt
+   witnesses (`section NativeLeveledWitnesses`): instantiates a `LeveledParams 1` fixture
+   parameterized by table length `top : ℕ` (used at `top = 7` and `top = 5`, with canonical
+   `leveledWitKeys (top - 1)` separations) and exercises active evaluations, `d = 0` / `q = 1` /
+   `top < ℓ` / clamping boundaries, isolated input separations, and semantic/decode links for
+   `ckksIterSignResidues`, `ckksCompareResidues`, `ckksReluResidues`, `ckksRepeatSquareResidues`,
+   `ckksExpResidues`, `ckksInvResidues`, `ckksDivResidues`, `ckksSqrtResidues`,
+   `ckksInvSqrtResidues`, and their decrypt pipelines.
 -/
 
 namespace CslibFrontierTests.Crypto.CKKS
@@ -6414,6 +6418,356 @@ private example :
       hz witMsgA rfl, hz witErrA rfl] at e h
     have r : ckksReluDecryptResidues 2 0 (leveledWitKeys 7) [witSignStep] witCompLeaf witKeyS
         witMaskA witMsgA witErrA = [-1, 8] := by decide +kernel
+    exact ⟨e.symm.trans r, r ▸ h⟩
+
+private def eisW : WilkesStepConsts := ⟨-8, 4, 12⟩
+private def eisMsgA : List ℤ := [20, 12]
+
+-- Active evaluations for `r = 0, 2` across all six exp/inv/div/sqrt/invSqrt evaluators.
+private example :
+    let K := leveledWitKeys 5
+    ckksRepeatSquareResidues 2 0 0 K (leveledWitCtR 0 eisMsgA witErrA witMaskA) =
+      ([17, 29], [7, 31]) ∧
+    ckksRepeatSquareResidues 2 2 0 K (leveledWitCtR 2 eisMsgA witErrA witMaskA) =
+      ([10, 2], [25, 9]) ∧
+    ckksExpResidues 2 0 0 K 16 (leveledWitCtR 1 eisMsgA witErrA witMaskA) = ([17, 29], [23, 31]) ∧
+    ckksExpResidues 2 2 0 K 4 (leveledWitCtR 3 eisMsgA witErrA witMaskA) = ([19, 26], [13, 16]) ∧
+    ckksInvResidues 2 0 0 K (leveledWitCtR 0 eisMsgA witErrA witMaskA) = ([0, 0], [16, 0]) ∧
+    ckksInvResidues 2 2 0 K (leveledWitCtR 2 eisMsgA witErrA witMaskA) = ([25, 26], [15, 7]) ∧
+    ckksDivResidues 2 0 0 K (leveledWitCtR 1 eisMsgA witErrA witMaskA)
+      (leveledWitCtR 1 witMsgB witErrB witMaskB) = ([17, 29], [7, 31]) ∧
+    ckksDivResidues 2 2 0 K (leveledWitCtR 1 eisMsgA witErrA witMaskA)
+      (leveledWitCtR 3 witMsgB witErrB witMaskB) = ([15, 21], [13, 22]) ∧
+    ckksSqrtResidues 2 0 K [] (leveledWitCtR 0 eisMsgA witErrA witMaskA) = ([17, 29], [7, 31]) ∧
+    ckksSqrtResidues 2 0 K [eisW, eisW] (leveledWitCtR 4 eisMsgA witErrA witMaskA) =
+      ([25, 14], [27, 19]) ∧
+    ckksInvSqrtResidues 2 0 K [] (leveledWitCtR 0 eisMsgA witErrA witMaskA) = ([0, 0], [16, 0]) ∧
+    ckksInvSqrtResidues 2 0 K [eisW, eisW] (leveledWitCtR 4 eisMsgA witErrA witMaskA) =
+      ([17, 26], [28, 12]) := by
+  decide +kernel
+
+private example :
+    let K := leveledWitKeys 5
+    ckksExpDecryptResidues 2 0 0 K 16 witKeyS witMaskA eisMsgA witErrA = [5, 11] ∧
+    ckksExpDecryptResidues 2 2 0 K 4 witKeyS witMaskA eisMsgA witErrA = [-6, -9] ∧
+    ckksInvDecryptResidues 2 0 0 K witKeyS witMaskA eisMsgA witErrA = [16, 0] ∧
+    ckksInvDecryptResidues 2 2 0 K witKeyS witMaskA eisMsgA witErrA = [2, 8] ∧
+    ckksDivDecryptResidues 2 0 0 K witKeyS witMaskA witMaskB eisMsgA witErrA witMsgB
+      witErrB = [-11, 11] ∧
+    ckksDivDecryptResidues 2 2 0 K witKeyS witMaskA witMaskB eisMsgA witErrA witMsgB
+      witErrB = [-15, -4] ∧
+    ckksSqrtDecryptResidues 2 0 K [] witKeyS witMaskA eisMsgA witErrA = [-11, 11] ∧
+    ckksSqrtDecryptResidues 2 0 K [eisW, eisW] witKeyS witMaskA eisMsgA witErrA = [2, 8] ∧
+    ckksInvSqrtDecryptResidues 2 0 K [] witKeyS witMaskA eisMsgA witErrA = [16, 0] ∧
+    ckksInvSqrtDecryptResidues 2 0 K [eisW, eisW] witKeyS witMaskA eisMsgA witErrA =
+      [7, -11] := by
+  decide +kernel
+
+-- Boundary witnesses: `d = 0`, raw-input `q ℓ = 1` collapse (`qs` overwritten to `1` while
+-- `top = 5 ≥ 0`, including `r = 10`), and non-`q1` `r > qs.length` clamping (`qs.length = 6`).
+private example :
+    let K := leveledWitKeys 5
+    let q1 : CKKSLeveledKeysResidues := { K with qs := List.replicate 6 1 }
+    let ct := leveledWitCtR 4 eisMsgA witErrA witMaskA
+    ckksRepeatSquareResidues 0 2 0 K ([], []) = ([], []) ∧
+    ckksExpResidues 0 2 0 K 4 ([], []) = ([], []) ∧
+    ckksInvResidues 0 2 0 K ([], []) = ([], []) ∧
+    ckksDivResidues 0 2 0 K ([], []) ([], []) = ([], []) ∧
+    ckksSqrtResidues 0 0 K [eisW] ([], []) = ([], []) ∧
+    ckksInvSqrtResidues 0 0 K [eisW] ([], []) = ([], []) ∧
+    ckksRepeatSquareResidues 2 10 0 q1 ct = ([0, 0], [0, 0]) ∧
+    ckksExpResidues 2 10 0 q1 4 ct = ([0, 0], [0, 0]) ∧
+    ckksInvResidues 2 10 0 q1 ct = ([0, 0], [0, 0]) ∧
+    ckksDivResidues 2 10 0 q1 ct ct = ([0, 0], [0, 0]) ∧
+    ckksSqrtResidues 2 0 q1 [eisW, eisW] ct = ([0, 0], [0, 0]) ∧
+    ckksInvSqrtResidues 2 0 q1 [eisW, eisW] ct = ([0, 0], [0, 0]) := by
+  decide +kernel
+
+private example :
+    let K := leveledWitKeys 5
+    let ct := leveledWitCtR 5 eisMsgA witErrA witMaskA
+    ckksRepeatSquareResidues 2 10 0 K ct = ([15, 0], [7, 23]) ∧
+    ckksRepeatSquareResidues 2 6 0 K ct = ([15, 0], [7, 23]) ∧
+    ckksInvResidues 2 10 0 K ct = ckksInvResidues 2 7 0 K ct ∧
+    ckksInvResidues 2 10 0 K ct = ([0, 0], [0, 0]) ∧
+    ckksInvResidues 2 5 0 K ct = ([24, 6], [4, 18]) := by
+  decide +kernel
+
+-- Linked `top = 0 < ℓ = 1` (`P.q 1 = 1`) collapses across all six evaluators and
+-- `ckksSqrtDecryptResidues` failure at `r = 0, P.q 1 = 1, top = 0 < ℓ = 1`.
+private example :
+    let P : LeveledParams 1 :=
+      ⟨fun _ => 1, fun _ => Nat.one_pos, fun _ => 1, fun _ => by norm_num, fun _ => by norm_num,
+       2, fun _ => 1, fun _ => by decide, 1, 1, 1⟩
+    let rlk1 (k : ℕ) : KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k) := ⟨fun _ => ⟨0, 0⟩⟩
+    let K := leveledKeysResidues P rlk1 0
+    ckksRepeatSquareResidues 2 1 1 K (ctResidues (0 : Ciphertext (2 ^ 1) (P.q (1 + 1)))) =
+      ([0, 0], [0, 0]) ∧
+    ckksExpResidues 2 1 1 K 0 (ctResidues (0 : Ciphertext (2 ^ 1) (P.q (1 + 1 + 1)))) =
+      ([0, 0], [0, 0]) ∧
+    ckksInvResidues 2 1 1 K (ctResidues (0 : Ciphertext (2 ^ 1) (P.q (1 + 1)))) =
+      ([0, 0], [0, 0]) ∧
+    ckksDivResidues 2 1 1 K (ctResidues (0 : Ciphertext (2 ^ 1) (P.q (1 + 1))))
+      (ctResidues (0 : Ciphertext (2 ^ 1) (P.q (1 + 1 + 1)))) = ([0, 0], [0, 0]) ∧
+    ckksSqrtResidues 2 1 K (ckksWilkesConsts P 1 1)
+      (ctResidues (0 : Ciphertext (2 ^ 1) (P.q (1 + 2 * 1)))) = ([0, 0], [0, 0]) ∧
+    ckksInvSqrtResidues 2 1 K (ckksWilkesConsts P 1 1)
+      (ctResidues (0 : Ciphertext (2 ^ 1) (P.q (1 + 2 * 1)))) = ([0, 0], [0, 0]) := by
+  intro P rlk1 K
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact (ckksRepeatSquareResidues_eq P rlk1 (fun _ h => absurd rfl h) 0).trans
+      (ctResidues_q1 P rfl _)
+  · exact (ckksExpResidues_eq P rlk1 (fun h => absurd rfl h) 0).trans (ctResidues_q1 P rfl _)
+  · exact (ckksInvResidues_eq P rlk1 (fun h => absurd rfl h) 0).trans (ctResidues_q1 P rfl _)
+  · exact (ckksDivResidues_eq P rlk1 (fun h => absurd rfl h) 0 0).trans (ctResidues_q1 P rfl _)
+  · exact (ckksSqrtResidues_eq P rlk1 (fun _ h => absurd rfl h) 0).trans (ctResidues_q1 P rfl _)
+  · exact (ckksInvSqrtResidues_eq P rlk1 (fun h => absurd rfl h) 0).trans (ctResidues_q1 P rfl _)
+
+private example :
+    let P : LeveledParams 1 :=
+      ⟨fun _ => 1, fun _ => Nat.one_pos, fun _ => 1, fun _ => by norm_num, fun _ => by norm_num,
+       2, fun _ => 1, fun _ => by decide, 1, 1, 1⟩
+    let rlk1 (k : ℕ) : KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k) := ⟨fun _ => ⟨0, 0⟩⟩
+    let s0 : Negacyclic ℤ (2 ^ 1) := 0
+    let m5 : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => [5, 0].getD i.val 0
+    ckksSqrtDecryptResidues 2 1 (leveledKeysResidues P rlk1 0) (ckksWilkesConsts P 0 1)
+        (List.ofFn s0.coeffs) (polyResidues (0 : Negacyclic (ZMod (P.q 1)) (2 ^ 1)).coeffs)
+        (List.ofFn m5.coeffs) (List.ofFn (0 : Negacyclic ℤ (2 ^ 1)).coeffs) ≠
+      List.ofFn (centerLiftPoly ((ckksSqrt P rlk1 0 1
+        (encrypt (castPoly s0) 0 m5 0)).phase (castPoly (q := P.q 1) s0))).coeffs := by
+  intro P rlk1 s0 m5
+  have : Subsingleton (ZMod (P.q 1)) := inferInstance
+  have hp : (ckksSqrt P rlk1 0 1 (encrypt (castPoly s0) 0 m5 0)).phase
+      (castPoly (q := P.q 1) s0) = 0 := by
+    ext i
+    exact Subsingleton.elim _ 0
+  rw [hp]
+  simp only [ckksSqrtDecryptResidues, ckksWilkesConsts, List.length_nil, mul_zero, add_zero,
+    leveledKeysResidues, P, List.ofFn_succ, List.ofFn_zero, List.getD_cons_succ, List.getD_nil,
+    centerLiftPoly, Negacyclic.coeffs_ofCoeffs, ckksSqrtResidues, ckksEncryptResidues,
+    ckksDecryptIntResidues, polyResidues, subResidues, padResidues, negacyclicMulResidues, s0, m5]
+  decide +kernel
+
+-- Isolated `≠` separations for `invTwoPow`, all three `WilkesStepConsts` fields, `rlks`,
+-- canonical `top - 1` bundles (`leveledWitKeys 1/2/3`), and all `ckksDivDecryptResidues` inputs.
+private example :
+    let K := leveledWitKeys 5
+    let ct2 := leveledWitCtR 2 eisMsgA witErrA witMaskA
+    let ct3 := leveledWitCtR 3 eisMsgA witErrA witMaskA
+    let ct4 := leveledWitCtR 4 eisMsgA witErrA witMaskA
+    let ct1 := leveledWitCtR 1 eisMsgA witErrA witMaskA
+    let ct3b := leveledWitCtR 3 witMsgB witErrB witMaskB
+    let badRlk := { K with rlks := K.rlks.set 1 [([1, 2], [3, 4])] }
+    ckksExpResidues 2 2 0 K 5 ct3 ≠ ckksExpResidues 2 2 0 K 4 ct3 ∧
+    ckksSqrtResidues 2 0 K [⟨-7, 4, 12⟩, eisW] ct4 ≠ ckksSqrtResidues 2 0 K [eisW, eisW] ct4 ∧
+    ckksSqrtResidues 2 0 K [⟨-8, 5, 12⟩, eisW] ct4 ≠ ckksSqrtResidues 2 0 K [eisW, eisW] ct4 ∧
+    ckksSqrtResidues 2 0 K [⟨-8, 4, 13⟩, eisW] ct4 ≠ ckksSqrtResidues 2 0 K [eisW, eisW] ct4 ∧
+    ckksRepeatSquareResidues 2 2 0 badRlk ct2 ≠ ckksRepeatSquareResidues 2 2 0 K ct2 ∧
+    ckksExpResidues 2 2 0 badRlk 4 ct3 ≠ ckksExpResidues 2 2 0 K 4 ct3 ∧
+    ckksInvResidues 2 2 0 badRlk ct2 ≠ ckksInvResidues 2 2 0 K ct2 ∧
+    ckksDivResidues 2 2 0 badRlk ct1 ct3b ≠ ckksDivResidues 2 2 0 K ct1 ct3b ∧
+    ckksSqrtResidues 2 0 badRlk [eisW, eisW] ct4 ≠ ckksSqrtResidues 2 0 K [eisW, eisW] ct4 ∧
+    ckksInvSqrtResidues 2 0 badRlk [eisW, eisW] ct4 ≠
+      ckksInvSqrtResidues 2 0 K [eisW, eisW] ct4 := by
+  decide +kernel
+
+private example :
+    let K := leveledWitKeys 5
+    let ct1 := leveledWitCtR 1 eisMsgA witErrA witMaskA
+    let ct2 := leveledWitCtR 2 eisMsgA witErrA witMaskA
+    let ct3 := leveledWitCtR 3 eisMsgA witErrA witMaskA
+    let ct4 := leveledWitCtR 4 eisMsgA witErrA witMaskA
+    let ct3b := leveledWitCtR 3 witMsgB witErrB witMaskB
+    ckksRepeatSquareResidues 2 2 0 (leveledWitKeys 1) ct2 ≠
+      ckksRepeatSquareResidues 2 2 0 K ct2 ∧
+    ckksExpResidues 2 2 0 (leveledWitKeys 2) 4 ct3 ≠ ckksExpResidues 2 2 0 K 4 ct3 ∧
+    ckksInvResidues 2 2 0 (leveledWitKeys 1) ct2 ≠ ckksInvResidues 2 2 0 K ct2 ∧
+    ckksDivResidues 2 2 0 (leveledWitKeys 2) ct1 ct3b ≠ ckksDivResidues 2 2 0 K ct1 ct3b ∧
+    ckksSqrtResidues 2 0 (leveledWitKeys 3) [eisW, eisW] ct4 ≠
+      ckksSqrtResidues 2 0 K [eisW, eisW] ct4 ∧
+    ckksInvSqrtResidues 2 0 (leveledWitKeys 3) [eisW, eisW] ct4 ≠
+      ckksInvSqrtResidues 2 0 K [eisW, eisW] ct4 ∧
+    ckksExpDecryptResidues 2 2 0 (leveledWitKeys 2) 4 witKeyS witMaskA eisMsgA witErrA ≠
+      ckksExpDecryptResidues 2 2 0 K 4 witKeyS witMaskA eisMsgA witErrA ∧
+    ckksInvDecryptResidues 2 2 0 (leveledWitKeys 1) witKeyS witMaskA eisMsgA witErrA ≠
+      ckksInvDecryptResidues 2 2 0 K witKeyS witMaskA eisMsgA witErrA ∧
+    ckksDivDecryptResidues 2 2 0 (leveledWitKeys 2) witKeyS witMaskA witMaskB eisMsgA witErrA
+      witMsgB witErrB ≠ ckksDivDecryptResidues 2 2 0 K witKeyS witMaskA witMaskB eisMsgA witErrA
+      witMsgB witErrB ∧
+    ckksSqrtDecryptResidues 2 0 (leveledWitKeys 3) [eisW, eisW] witKeyS witMaskA eisMsgA witErrA ≠
+      ckksSqrtDecryptResidues 2 0 K [eisW, eisW] witKeyS witMaskA eisMsgA witErrA ∧
+    ckksInvSqrtDecryptResidues 2 0 (leveledWitKeys 3) [eisW, eisW] witKeyS witMaskA eisMsgA
+      witErrA ≠ ckksInvSqrtDecryptResidues 2 0 K [eisW, eisW] witKeyS witMaskA eisMsgA witErrA := by
+  decide +kernel
+
+private example :
+    let K := leveledWitKeys 5
+    let ref := ckksDivDecryptResidues 2 2 0 K witKeyS witMaskA witMaskB eisMsgA witErrA
+      witMsgB witErrB
+    ckksDivDecryptResidues 2 2 0 K [1, 1] witMaskA witMaskB eisMsgA witErrA witMsgB witErrB ≠ ref ∧
+    ckksDivDecryptResidues 2 2 0 K witKeyS [18, 29] witMaskB eisMsgA witErrA witMsgB witErrB ≠
+      ref ∧
+    ckksDivDecryptResidues 2 2 0 K witKeyS witMaskA [12, 23] eisMsgA witErrA witMsgB witErrB ≠
+      ref ∧
+    ckksDivDecryptResidues 2 2 0 K witKeyS witMaskA witMaskB [21, 12] witErrA witMsgB witErrB ≠
+      ref ∧
+    ckksDivDecryptResidues 2 2 0 K witKeyS witMaskA witMaskB eisMsgA [2, -1] witMsgB witErrB ≠
+      ref ∧
+    ckksDivDecryptResidues 2 2 0 K witKeyS witMaskA witMaskB eisMsgA witErrA [17, 4] witErrB ≠
+      ref ∧
+    ckksDivDecryptResidues 2 2 0 K witKeyS witMaskA witMaskB eisMsgA witErrA witMsgB [0, 2] ≠
+      ref := by
+  decide +kernel
+
+private theorem eisWilkesEq (P : LeveledParams 1) (hΔ : ∀ j, P.Δ j = 16) :
+    ckksWilkesConsts P 2 0 = [eisW, eisW] := by
+  simp only [ckksWilkesConsts, eisW, hΔ]
+  norm_num
+
+-- Genuine `LeveledParams 1` link witnesses tying `*_eq`, `*DecryptResidues_eq`, and
+-- `decode_*DecryptResidues_eq_decrypt` at `r = 2` to the concrete outputs above.
+private example :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      let mkCt (lvl : ℕ) (mL eL : List ℤ) (aL : List ℕ) :=
+        encrypt (castPoly (q := P.q lvl) leveledWitSKey)
+          (decodePolyResidues (2 ^ 1) (P.q lvl) aL)
+          (Negacyclic.ofCoeffs fun i => mL.getD i.val 0)
+          (Negacyclic.ofCoeffs fun i => eL.getD i.val 0)
+      ctResidues (ckksRepeatSquare P rlk 2 0 (mkCt 2 eisMsgA witErrA witMaskA)) =
+        ([10, 2], [25, 9]) ∧
+      ctResidues (ckksExp P rlk 2 0 (mkCt 3 eisMsgA witErrA witMaskA)) = ([19, 26], [13, 16]) ∧
+      ctResidues (ckksInv P rlk 2 0 (mkCt 2 eisMsgA witErrA witMaskA)) = ([25, 26], [15, 7]) ∧
+      ctResidues (ckksDiv P rlk 2 0 (mkCt 1 eisMsgA witErrA witMaskA)
+        (mkCt 3 witMsgB witErrB witMaskB)) = ([15, 21], [13, 22]) ∧
+      ctResidues (ckksSqrt P rlk 2 0 (mkCt 4 eisMsgA witErrA witMaskA)) = ([25, 14], [27, 19]) ∧
+      ctResidues (ckksInvSqrt P rlk 2 0 (mkCt 4 eisMsgA witErrA witMaskA)) =
+        ([17, 26], [28, 12]) := by
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := leveledWit_params_exists
+  have hk := leveledWitKeysEq_of 5 P hQ hΔ hb hks rlk hrlk
+  have hinv : round (P.Δ (0 + 2 + 1) * ((1 : ℝ) / 2 ^ 2)) = 4 := by
+    rw [hΔ]
+    norm_num
+  refine ⟨P, rlk, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [← ckksRepeatSquareResidues_eq (top := 5) P rlk (fun _ _ => by omega), hk,
+      leveledWitMkCtR_eq_of P hQ 2 _ _ _ rfl rfl rfl (by decide)]
+    decide +kernel
+  · rw [← ckksExpResidues_eq (top := 5) P rlk (fun _ => by omega), hk, hinv,
+      leveledWitMkCtR_eq_of P hQ 3 _ _ _ rfl rfl rfl (by decide)]
+    decide +kernel
+  · rw [← ckksInvResidues_eq (top := 5) P rlk (fun _ => by omega), hk,
+      leveledWitMkCtR_eq_of P hQ 2 _ _ _ rfl rfl rfl (by decide)]
+    decide +kernel
+  · rw [← ckksDivResidues_eq (top := 5) P rlk (fun _ => by omega), hk,
+      leveledWitMkCtR_eq_of P hQ 1 _ _ _ rfl rfl rfl (by decide),
+      leveledWitMkCtR_eq_of P hQ 3 _ _ _ rfl rfl rfl (by decide)]
+    decide +kernel
+  · rw [← ckksSqrtResidues_eq (top := 5) P rlk (fun _ _ => by omega), hk, eisWilkesEq P hΔ,
+      leveledWitMkCtR_eq_of P hQ 4 _ _ _ rfl rfl rfl (by decide)]
+    decide +kernel
+  · rw [← ckksInvSqrtResidues_eq (top := 5) P rlk (fun _ => by omega), hk, eisWilkesEq P hΔ,
+      leveledWitMkCtR_eq_of P hQ 4 _ _ _ rfl rfl rfl (by decide)]
+    decide +kernel
+
+private example :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      let mkCt (lvl : ℕ) (mL eL : List ℤ) (aL : List ℕ) :=
+        encrypt (castPoly (q := P.q lvl) leveledWitSKey)
+          (decodePolyResidues (2 ^ 1) (P.q lvl) aL)
+          (Negacyclic.ofCoeffs fun i => mL.getD i.val 0)
+          (Negacyclic.ofCoeffs fun i => eL.getD i.val 0)
+      let dec (xs : List ℤ) :=
+        decode (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (Negacyclic.ofCoeffs fun i => xs.getD i.val 0)
+      let dC (ct : Ciphertext (2 ^ 1) (P.q 0)) :=
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) leveledWitSKey) ct
+      let pC (ct : Ciphertext (2 ^ 1) (P.q 0)) :=
+        List.ofFn (centerLiftPoly (ct.phase (castPoly (q := P.q 0) leveledWitSKey))).coeffs
+      let cE := ckksExp P rlk 2 0 (mkCt 3 eisMsgA witErrA witMaskA)
+      let cI := ckksInv P rlk 2 0 (mkCt 2 eisMsgA witErrA witMaskA)
+      let cD := ckksDiv P rlk 2 0 (mkCt 1 eisMsgA witErrA witMaskA)
+        (mkCt 3 witMsgB witErrB witMaskB)
+      (pC cE = [-6, -9] ∧ dec [-6, -9] = dC cE) ∧ (pC cI = [2, 8] ∧ dec [2, 8] = dC cI) ∧
+      (pC cD = [-15, -4] ∧ dec [-15, -4] = dC cD) := by
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := leveledWit_params_exists
+  have hk := leveledWitKeysEq_of 5 P hQ hΔ hb hks rlk hrlk
+  have hs : List.ofFn leveledWitSKey.coeffs = witKeyS :=
+    List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 rfl
+  have hz (l : List ℤ) (hl : l.length = 2 ^ 1) := List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 hl
+  have hp := leveledWitPolyRes_eq P hQ
+  have hinv : round (P.Δ (0 + 2 + 1) * ((1 : ℝ) / 2 ^ 2)) = 4 := by
+    rw [hΔ]
+    norm_num
+  let mZ (l : List ℤ) : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => l.getD i.val 0
+  let aN (lvl : ℕ) (l : List ℕ) := decodePolyResidues (2 ^ 1) (P.q lvl) l
+  refine ⟨P, rlk, ?_, ?_, ?_⟩
+  · have e := ckksExpDecryptResidues_eq (r := 2) (top := 5) P rlk (fun _ => by omega)
+      leveledWitSKey (aN 3 witMaskA) (mZ eisMsgA) (mZ witErrA)
+    have h := decode_ckksExpDecryptResidues_eq_decrypt (r := 2) (top := 5) P rlk
+      (fun _ _ => by omega) leveledWitSKey (aN 3 witMaskA) (mZ eisMsgA) (mZ witErrA)
+    rw [hk, hinv, hs, hp 3 _ rfl (by decide), hz eisMsgA rfl, hz witErrA rfl] at e h
+    have r : ckksExpDecryptResidues 2 2 0 (leveledWitKeys 5) 4 witKeyS witMaskA eisMsgA witErrA =
+        [-6, -9] := by decide +kernel
+    exact ⟨e.symm.trans r, r ▸ h⟩
+  · have e := ckksInvDecryptResidues_eq (r := 2) (top := 5) P rlk (fun _ => by omega)
+      leveledWitSKey (aN 2 witMaskA) (mZ eisMsgA) (mZ witErrA)
+    have h := decode_ckksInvDecryptResidues_eq_decrypt (r := 2) (top := 5) P rlk
+      (fun _ _ => by omega) leveledWitSKey (aN 2 witMaskA) (mZ eisMsgA) (mZ witErrA)
+    rw [hk, hs, hp 2 _ rfl (by decide), hz eisMsgA rfl, hz witErrA rfl] at e h
+    have r : ckksInvDecryptResidues 2 2 0 (leveledWitKeys 5) witKeyS witMaskA eisMsgA witErrA =
+        [2, 8] := by decide +kernel
+    exact ⟨e.symm.trans r, r ▸ h⟩
+  · have e := ckksDivDecryptResidues_eq (r := 2) (top := 5) P rlk (fun _ => by omega)
+      leveledWitSKey (aN 1 witMaskA) (aN 3 witMaskB)
+      (mZ eisMsgA) (mZ witErrA) (mZ witMsgB) (mZ witErrB)
+    have h := decode_ckksDivDecryptResidues_eq_decrypt (r := 2) (top := 5) P rlk
+      (fun _ _ => by omega) leveledWitSKey (aN 1 witMaskA) (aN 3 witMaskB)
+      (mZ eisMsgA) (mZ witErrA) (mZ witMsgB) (mZ witErrB)
+    rw [hk, hs, hp 1 _ rfl (by decide), hp 3 _ rfl (by decide), hz eisMsgA rfl, hz witErrA rfl,
+      hz witMsgB rfl, hz witErrB rfl] at e h
+    have r : ckksDivDecryptResidues 2 2 0 (leveledWitKeys 5) witKeyS witMaskA witMaskB eisMsgA
+        witErrA witMsgB witErrB = [-15, -4] := by decide +kernel
+    exact ⟨e.symm.trans r, r ▸ h⟩
+
+private example :
+    ∃ (P : LeveledParams 1) (rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k)),
+      let mkCt (lvl : ℕ) (mL eL : List ℤ) (aL : List ℕ) :=
+        encrypt (castPoly (q := P.q lvl) leveledWitSKey)
+          (decodePolyResidues (2 ^ 1) (P.q lvl) aL)
+          (Negacyclic.ofCoeffs fun i => mL.getD i.val 0)
+          (Negacyclic.ofCoeffs fun i => eL.getD i.val 0)
+      let dec (xs : List ℤ) :=
+        decode (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (Negacyclic.ofCoeffs fun i => xs.getD i.val 0)
+      let dC (ct : Ciphertext (2 ^ 1) (P.q 0)) :=
+        decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) leveledWitSKey) ct
+      let pC (ct : Ciphertext (2 ^ 1) (P.q 0)) :=
+        List.ofFn (centerLiftPoly (ct.phase (castPoly (q := P.q 0) leveledWitSKey))).coeffs
+      let cS := ckksSqrt P rlk 2 0 (mkCt 4 eisMsgA witErrA witMaskA)
+      let cIS := ckksInvSqrt P rlk 2 0 (mkCt 4 eisMsgA witErrA witMaskA)
+      (pC cS = [2, 8] ∧ dec [2, 8] = dC cS) ∧ (pC cIS = [7, -11] ∧ dec [7, -11] = dC cIS) := by
+  obtain ⟨P, rlk, hQ, hΔ, hb, hks, hrlk⟩ := leveledWit_params_exists
+  have hk := leveledWitKeysEq_of 5 P hQ hΔ hb hks rlk hrlk
+  have hs : List.ofFn leveledWitSKey.coeffs = witKeyS :=
+    List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 rfl
+  have hz (l : List ℤ) (hl : l.length = 2 ^ 1) := List.ofFn_getD_eq_of_length (n := 2 ^ 1) 0 hl
+  have hp := leveledWitPolyRes_eq P hQ
+  have hws := eisWilkesEq P hΔ
+  let mZ (l : List ℤ) : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs fun i => l.getD i.val 0
+  let aN (lvl : ℕ) (l : List ℕ) := decodePolyResidues (2 ^ 1) (P.q lvl) l
+  refine ⟨P, rlk, ?_, ?_⟩
+  · have e := ckksSqrtDecryptResidues_eq (r := 2) (top := 5) P rlk (fun _ => by omega)
+      leveledWitSKey (aN 4 witMaskA) (mZ eisMsgA) (mZ witErrA)
+    have h := decode_ckksSqrtDecryptResidues_eq_decrypt (r := 2) (top := 5) P rlk
+      (fun _ _ => by omega) leveledWitSKey (aN 4 witMaskA) (mZ eisMsgA) (mZ witErrA)
+    rw [hk, hws, hs, hp 4 _ rfl (by decide), hz eisMsgA rfl, hz witErrA rfl] at e h
+    have r : ckksSqrtDecryptResidues 2 0 (leveledWitKeys 5) [eisW, eisW] witKeyS witMaskA eisMsgA
+        witErrA = [2, 8] := by decide +kernel
+    exact ⟨e.symm.trans r, r ▸ h⟩
+  · have e := ckksInvSqrtDecryptResidues_eq (r := 2) (top := 5) P rlk (fun _ => by omega)
+      leveledWitSKey (aN 4 witMaskA) (mZ eisMsgA) (mZ witErrA)
+    have h := decode_ckksInvSqrtDecryptResidues_eq_decrypt (r := 2) (top := 5) P rlk
+      (fun _ _ => by omega) leveledWitSKey (aN 4 witMaskA) (mZ eisMsgA) (mZ witErrA)
+    rw [hk, hws, hs, hp 4 _ rfl (by decide), hz eisMsgA rfl, hz witErrA rfl] at e h
+    have r : ckksInvSqrtDecryptResidues 2 0 (leveledWitKeys 5) [eisW, eisW] witKeyS witMaskA
+        eisMsgA witErrA = [7, -11] := by decide +kernel
     exact ⟨e.symm.trans r, r ▸ h⟩
 
 end NativeLeveledWitnesses

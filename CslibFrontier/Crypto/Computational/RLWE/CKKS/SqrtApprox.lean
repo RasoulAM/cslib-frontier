@@ -51,10 +51,10 @@ evaluation reusing `ckksScalar`, `ckksLinCombRescale`, and `ckksDropLevel` from
   `hM_b`, `hph`, and `hE` are all guarded by `r ≠ 0 →` (at `r = 0`, `ckksInvSqrt` returns
   `ckksScalar P ℓ 1` directly). The phase theorems require no `1 ≤ m` premise, and the decryption
   theorems derive `1 ≤ m` internally from `j : Fin (2 ^ m / 2)`.
-* `ckksSqrt` and `ckksInvSqrt` are kept unexposed (matching `ckksChebBSGS`), and their shared loop
-  helpers are `private`. The analytic functions and error recurrences `ckksWilkesLoopErr`,
-  `ckksSqrtErr`, and `ckksInvSqrtErr` are marked `@[expose]` so ordinary `module` clients can
-  unfold them to discharge concrete no-wrap-around budgets.
+* `ckksWilkesStepA`, `ckksWilkesLoop`, `ckksSqrt`, and `ckksInvSqrt` are marked `@[expose]` so
+  downstream native realizations can unfold them. The analytic functions and error recurrences
+  `ckksWilkesLoopErr`, `ckksSqrtErr`, and `ckksInvSqrtErr` are marked `@[expose]` so ordinary
+  `module` clients can unfold them to discharge concrete no-wrap-around budgets.
 * Initial range reduction to `[0, 2]` (or `(0, 2]`), probabilistic RLWE error distributions, RNS
   decomposition, and lazy rescaling are out of scope.
 
@@ -67,8 +67,10 @@ No `CslibFrontierResults/` entry is claimed.
   Wilkes--Goldschmidt residual, state pair, square-root, and inverse-square-root approximations.
 * `Cslib.Crypto.RLWE.CKKS.ckksWilkesLoopErr`, `Cslib.Crypto.RLWE.CKKS.ckksSqrtErr`,
   `Cslib.Crypto.RLWE.CKKS.ckksInvSqrtErr`: `@[expose]` canonical-embedding `ℓ_∞` error bounds.
-* `Cslib.Crypto.RLWE.CKKS.ckksSqrt`, `Cslib.Crypto.RLWE.CKKS.ckksInvSqrt`: depth-`2 * r` leveled
-  homomorphic CKKS square root and inverse square root from level `ℓ + 2 * r` to level `ℓ`.
+* `Cslib.Crypto.RLWE.CKKS.ckksWilkesStepA`, `Cslib.Crypto.RLWE.CKKS.ckksWilkesLoop`,
+  `Cslib.Crypto.RLWE.CKKS.ckksSqrt`, `Cslib.Crypto.RLWE.CKKS.ckksInvSqrt`: accumulator step,
+  synchronized loop, and depth-`2 * r` leveled homomorphic CKKS square root and inverse square
+  root from level `ℓ + 2 * r` to level `ℓ`.
 
 ## Main results
 
@@ -304,7 +306,7 @@ theorem abs_invSqrtApprox_sub_inv_sqrt_le (r : ℕ) {x : ℝ} (hx0 : 0 < x) (hx2
 
 /-- One materialized accumulator update `a ↦ a * (1 - b / 2)` dropping two levels
 (`next + 2 → next`). -/
-private noncomputable def ckksWilkesStepA {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksWilkesStepA {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (next : ℕ)
     (ct_a ct_b : Ciphertext (2 ^ m) (P.q (next + 2))) : Ciphertext (2 ^ m) (P.q next) :=
   let mid := next + 1
@@ -316,7 +318,7 @@ private noncomputable def ckksWilkesStepA {m : ℕ} (P : LeveledParams m)
 /-- Synchronized `s + 1`-step Wilkes--Goldschmidt loop from level `ℓ + 2 * (s + 1)` to level `ℓ`.
 Materializes every intermediate and output ciphertext and skips the residual update `b'` on the
 final step `s = 0`. -/
-private noncomputable def ckksWilkesLoop {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksWilkesLoop {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :
     (s ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + 2 * (s + 1))) →
     Ciphertext (2 ^ m) (P.q (ℓ + 2 * (s + 1))) → Ciphertext (2 ^ m) (P.q ℓ)
@@ -333,7 +335,7 @@ private noncomputable def ckksWilkesLoop {m : ℕ} (P : LeveledParams m)
 
 /-- Depth-`2 * r` leveled homomorphic CKKS square root (`sqrtApprox r`) from level `ℓ + 2 * r` to
 level `ℓ`. Returns `ct_x` unchanged at `r = 0`. -/
-noncomputable def ckksSqrt {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksSqrt {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (r ℓ : ℕ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 2 * r))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   match r with
@@ -344,7 +346,7 @@ noncomputable def ckksSqrt {m : ℕ} (P : LeveledParams m)
 
 /-- Depth-`2 * r` leveled homomorphic CKKS inverse square root (`invSqrtApprox r`) from level
 `ℓ + 2 * r` to level `ℓ`. Returns `ckksScalar P ℓ 1` at `r = 0`. -/
-noncomputable def ckksInvSqrt {m : ℕ} (P : LeveledParams m)
+@[expose] noncomputable def ckksInvSqrt {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (r ℓ : ℕ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 2 * r))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   match r with

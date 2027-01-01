@@ -72,7 +72,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.CKKS.ckksEncryptResidues_eq`,
+* `Cslib.Crypto.RLWE.CKKS.ckksEncryptResidues_len`,
+  `Cslib.Crypto.RLWE.CKKS.ckksEncryptResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDecryptInt_q1_eq_zero`,
   `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.decode_eq_of_centerLift`,
   `Cslib.Crypto.RLWE.CKKS.decode_ckksDecryptIntResidues_eq_decrypt`,
@@ -210,19 +212,37 @@ theorem ckksDecryptIntResidues_eq {d q : ℕ} (hq : d ≠ 0 → q ≠ 0)
       simp only [Function.comp_apply, valMinAbsResidue_val, coeffs_centerLiftPoly,
         Ciphertext.phase, Negacyclic.coeffs_sub, Pi.sub_apply]
 
+/-- Both ciphertext components returned by `ckksEncryptResidues` have length `d`. -/
+theorem ckksEncryptResidues_len (d q : ℕ) (s a : List ℕ) (m e : List ℤ) :
+    (ckksEncryptResidues d q s a m e).1.length = d ∧
+      (ckksEncryptResidues d q s a m e).2.length = d := by
+  simp [ckksEncryptResidues, padResidues]
+
+/-- At modulus `q = 1`, `ckksDecryptIntResidues` collapses to `List.replicate d 0`. -/
+theorem ckksDecryptInt_q1_eq_zero (d : ℕ) (s : List ℕ) (ct : List ℕ × List ℕ) :
+    ckksDecryptIntResidues d 1 s ct = List.replicate d 0 := by
+  simp [ckksDecryptIntResidues, subResidues, padResidues, negacyclicMulResidues,
+    valMinAbsResidue]
+
 /-- Applying `CKKS.decode` to a residue list `xs` equal to
-`List.ofFn (centerLiftPoly (ct.phase s)).coeffs` recovers `CKKS.decrypt hd Δ s ct`. -/
+`List.ofFn (centerLiftPoly (ct.phase s)).coeffs` (whenever `2 ≤ d` and `Δ ≠ 0`) recovers
+`CKKS.decrypt hd Δ s ct`. -/
 theorem decode_eq_of_centerLift {d q : ℕ} (hd : d ≠ 0) (Δ : ℝ)
     (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (xs : List ℤ)
-    (h : xs = List.ofFn (centerLiftPoly (ct.phase s)).coeffs) :
+    (h : 2 ≤ d → Δ ≠ 0 → xs = List.ofFn (centerLiftPoly (ct.phase s)).coeffs) :
     decode hd Δ (Negacyclic.ofCoeffs fun i => xs.getD i.val 0) = decrypt hd Δ s ct := by
-  have heq : (Negacyclic.ofCoeffs fun i : Fin d => xs.getD i.val 0) =
-      centerLiftPoly (ct.phase s) := by
-    rw [h]
-    ext i
-    simp [List.getD_eq_getElem?_getD, i.isLt]
-  rw [heq]
-  exact funext fun j => (decrypt_apply hd Δ s ct j).symm
+  by_cases hd2 : 2 ≤ d
+  · by_cases hΔ : Δ = 0
+    · subst hΔ
+      exact funext fun j => by simp [decrypt_apply, decode_apply]
+    · have heq : (Negacyclic.ofCoeffs fun i : Fin d => xs.getD i.val 0) =
+          centerLiftPoly (ct.phase s) := by
+        rw [h hd2 hΔ]
+        ext i
+        simp [List.getD_eq_getElem?_getD, i.isLt]
+      rw [heq]
+      exact funext fun j => (decrypt_apply hd Δ s ct j).symm
+  · exact funext fun j => Fin.elim0 ((by omega : d / 2 = 0) ▸ j)
 
 /-- Applying `CKKS.decode` to the integer polynomial read from `ckksDecryptIntResidues` recovers
 `CKKS.decrypt hd Δ s ct` exactly for all `d, q : ℕ` with `d ≠ 0` and `2 ≤ d → Δ ≠ 0 → q ≠ 0`
@@ -231,17 +251,9 @@ theorem decode_ckksDecryptIntResidues_eq_decrypt {d q : ℕ} (hd : d ≠ 0) (Δ 
     (hq : 2 ≤ d → Δ ≠ 0 → q ≠ 0) (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) :
     decode hd Δ (Negacyclic.ofCoeffs fun i =>
         (ckksDecryptIntResidues d q (polyResidues s.coeffs) (ctResidues ct)).getD i.val 0) =
-      decrypt hd Δ s ct := by
-  by_cases hd2 : 2 ≤ d
-  · by_cases hΔ : Δ = 0
-    · subst hΔ
-      funext j
-      simp [decrypt_apply, decode_apply]
-    · exact decode_eq_of_centerLift hd Δ s ct _
-        (ckksDecryptIntResidues_eq (fun _ => hq hd2 hΔ) s ct)
-  · funext j
-    have hlt : d / 2 = 0 := by omega
-    exact Fin.elim0 (hlt ▸ j)
+      decrypt hd Δ s ct :=
+  decode_eq_of_centerLift hd Δ s ct _ fun hd2 hΔ =>
+    ckksDecryptIntResidues_eq (fun _ => hq hd2 hΔ) s ct
 
 /-- `ckksMulRescaleResidues` collapses to `(List.replicate d 0, List.replicate d 0)` at `q = 0`
 for all `d, q', b, ℓ : ℕ` and arbitrary residue-list inputs. -/
