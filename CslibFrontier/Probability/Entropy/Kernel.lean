@@ -113,6 +113,41 @@ theorem kernelConditionalEntropy_eq_lintegral [SFinite μ] :
   rw [PMF.extendedEntropy_eq_tsum, lintegral_countable']
   exact tsum_congr fun x => mul_comm _ _
 
+/-- Zero conditional entropy means the discrete outcome is a measurable function of
+the observation almost surely. Select the first supported value in an enumeration. -/
+theorem kernelConditionalEntropy_eq_zero_iff [SFinite μ] :
+    kernelConditionalEntropy μ κ = 0 ↔
+      ∃ f : Y → X, Measurable f ∧ ∀ᵐ z ∂μ ⊗ₘ κ, z.2 = f z.1 := by
+  classical
+  rw [kernelConditionalEntropy, lintegral_eq_zero_iff (measurable_extendedEntropy_kernel κ)]
+  have hgraph (f : Y → X) (hf : Measurable f) :=
+    Measure.ae_compProd_iff (μ := μ) (κ := κ) (p := fun z => z.2 = f z.1)
+      (measurableSet_eq_fun measurable_snd (hf.comp measurable_fst))
+  constructor
+  · intro h
+    rcases isEmpty_or_nonempty Y with hy | hy
+    · exact ⟨isEmptyElim, measurable_of_empty _, (hgraph _ (measurable_of_empty _)).mpr
+        (Filter.Eventually.of_forall isEmptyElim)⟩
+    have : Nonempty X := nonempty_of_isProbabilityMeasure (κ hy.some)
+    obtain ⟨e, he⟩ := exists_surjective_nat X
+    have hs (y : Y) : ∃ n, κ y {e n} ≠ 0 := by
+      obtain ⟨x, hx⟩ := (κ y).toPMF.support_nonempty
+      obtain ⟨n, rfl⟩ := he x
+      exact ⟨n, hx⟩
+    have hm : Measurable fun y => Nat.find (hs y) :=
+      measurable_find hs fun n =>
+        (κ.measurable_coe (measurableSet_singleton (e n))) (measurableSet_singleton 0).compl
+    have hf := (measurable_of_countable e).comp hm
+    refine ⟨_, hf, (hgraph _ hf).mpr ?_⟩
+    filter_upwards [h] with y hy
+    exact ae_iff_of_countable.mpr fun x hx => (PMF.extendedEntropy_eq_zero_iff _).mp hy
+      hx (Nat.find_spec (hs y))
+  · rintro ⟨f, hf, h⟩
+    filter_upwards [(hgraph f hf).mp h] with y hy
+    have he := ae_iff_of_countable.mp hy
+    exact (PMF.extendedEntropy_eq_zero_iff _).mpr fun x hx x' hx' =>
+      (he x hx).trans (he x' hx').symm
+
 variable [IsProbabilityMeasure μ]
 
 /-- Marginal log loss averaged over posteriors equals the marginal entropy. -/

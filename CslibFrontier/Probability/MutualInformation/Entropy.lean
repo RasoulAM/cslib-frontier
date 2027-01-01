@@ -14,10 +14,14 @@ import CslibFrontier.Foundations.Analysis.ENNRealAdd
 import CslibFrontier.Foundations.MeasureTheory.Measure.Count
 import CslibFrontier.Probability.Divergence.Density
 import CslibFrontier.Probability.Divergence.LogRatio
+import CslibFrontier.Probability.Divergence.Product
 import CslibFrontier.Probability.Entropy.Infinite
 import CslibFrontier.Probability.MutualInformation.Projection
+import CslibFrontier.Probability.PMF.Expect
+import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.RestrictSupport
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Tactic.ENNRealToReal
 
 /-!
 # Entropy decomposed into information and remaining uncertainty
@@ -63,11 +67,8 @@ private lemma loss_difference (p q : PMF X) (x : X) :
     ENNReal.log_pos_real (by simp [hq, ha]) (ENNReal.div_ne_top hb hp)]
   simp only [EReal.real_coe_toENNReal, ENNReal.toReal_div, Real.log_div h₁.ne' h₂.ne',
     Real.log_div h₂.ne' h₁.ne']
-  apply (ENNReal.toReal_eq_toReal_iff' (by finiteness) (by finiteness)).mp
-  rw [ENNReal.toReal_add (by finiteness) (by finiteness),
-    ENNReal.toReal_add (by finiteness) (by finiteness)]
-  simp only [ENNReal.toReal_mul, ENNReal.toReal_ofReal hl.le,
-    ENNReal.toReal_ofReal (surprisal_nonneg _ _), ENNReal.toReal_ofReal']
+  ennreal_to_real
+  simp only [ENNReal.toReal_ofReal (surprisal_nonneg _ _), ENNReal.toReal_ofReal']
   simp only [surprisal, Real.logb, mul_assoc, neg_mul, div_mul_cancel₀ _ hl.ne']
   rcases le_total (Real.log (p x).toReal) (Real.log (q x).toReal) with h | h
   · rw [max_eq_right (sub_nonpos.mpr h), max_eq_left (sub_nonneg.mpr h)]
@@ -75,9 +76,7 @@ private lemma loss_difference (p q : PMF X) (x : X) :
   · rw [max_eq_left (sub_nonneg.mpr h), max_eq_right (sub_nonpos.mpr h)]
     ring
 
-/-- In nats, cross entropy is entropy plus divergence, even when the model assigns
-zero probability to an observed outcome or the entropy is infinite. -/
-theorem klDiv_add_extendedEntropy (p q : PMF X) :
+private lemma kl_add_countable (p q : PMF X) :
     klDiv p.toMeasure q.toMeasure + extendedEntropy p * ENNReal.ofReal (Real.log 2) =
       crossEntropy p q * ENNReal.ofReal (Real.log 2) := by
   have hn := ne_top_of_le_ne_top ENNReal.ofReal_ne_top
@@ -92,6 +91,28 @@ theorem klDiv_add_extendedEntropy (p q : PMF X) :
   simp only [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
     ← ENNReal.tsum_mul_right, ← tsum_add]
   exact tsum_congr (loss_difference p q)
+
+omit [Countable X] in
+/-- In nats, cross entropy is entropy plus divergence, even when the model assigns
+zero probability to an observed outcome or the entropy is infinite. Only the union of the
+two supports needs to be countable, which holds for every pair of PMFs. -/
+theorem klDiv_add_extendedEntropy (p q : PMF X) :
+    klDiv p.toMeasure q.toMeasure + extendedEntropy p * ENNReal.ofReal (Real.log 2) =
+      crossEntropy p q * ENNReal.ofReal (Real.log 2) := by
+  let S := p.support ∪ q.support
+  have hs : S.Countable := p.support_countable.union q.support_countable
+  have : Countable S := hs.to_subtype
+  have e := MeasurableEmbedding.subtypeVal hs.measurableSet
+  have lift (r : PMF X) (h : r.support ⊆ S) : ∃ t : PMF S, t.map Subtype.val = r :=
+    ⟨(restrictSupport r).map (Set.inclusion h), by
+      rw [PMF.map_comp]
+      exact restrictSupport_map_val r⟩
+  obtain ⟨p', hp⟩ := lift p Set.subset_union_left
+  obtain ⟨q', hq⟩ := lift q Set.subset_union_right
+  rw [← hp, ← hq, ← PMF.toMeasure_map _ _ e.measurable, ← PMF.toMeasure_map _ _ e.measurable,
+    klDiv_map_measurableEmbedding e, extendedEntropy_map_of_injOn _ e.injective.injOn,
+    kl_add_countable, crossEntropy, crossEntropy, tsum_map_mul]
+  simp only [surprisal, map_apply_of_injective _ e.injective]
 
 end PMF
 
@@ -163,39 +184,6 @@ theorem measureMutualInfo_add_joint_entropy [Countable Y] [MeasurableSingletonCl
   simp only [hs, Measure.disintegrate, he] at h
   rw [PMF.extendedEntropy_chain_rule, hf, add_mul, add_mul, ← h]
   ac_rfl
-
-/-- Zero conditional entropy means the discrete outcome is a measurable function of
-the observation almost surely. Select the first supported value in an enumeration. -/
-theorem kernelConditionalEntropy_eq_zero_iff (μ : Measure Y) [IsProbabilityMeasure μ]
-    (κ : Kernel Y X) [IsMarkovKernel κ] :
-    kernelConditionalEntropy μ κ = 0 ↔
-      ∃ f : Y → X, Measurable f ∧ ∀ᵐ z ∂μ ⊗ₘ κ, z.2 = f z.1 := by
-  classical
-  rw [kernelConditionalEntropy, lintegral_eq_zero_iff (measurable_extendedEntropy_kernel κ)]
-  have hgraph (f : Y → X) (hf : Measurable f) :=
-    Measure.ae_compProd_iff (μ := μ) (κ := κ) (p := fun z => z.2 = f z.1)
-      (measurableSet_eq_fun measurable_snd (hf.comp measurable_fst))
-  constructor
-  · intro h
-    have : Nonempty X := nonempty_of_isProbabilityMeasure (κ ∘ₘ μ)
-    obtain ⟨e, he⟩ := exists_surjective_nat X
-    have hs (y : Y) : ∃ n, κ y {e n} ≠ 0 := by
-      obtain ⟨x, hx⟩ := (κ y).toPMF.support_nonempty
-      obtain ⟨n, rfl⟩ := he x
-      exact ⟨n, hx⟩
-    have hm : Measurable fun y => Nat.find (hs y) :=
-      measurable_find hs fun n =>
-        (κ.measurable_coe (measurableSet_singleton (e n))) (measurableSet_singleton 0).compl
-    have hf := (measurable_of_countable e).comp hm
-    refine ⟨_, hf, (hgraph _ hf).mpr ?_⟩
-    filter_upwards [h] with y hy
-    exact ae_iff_of_countable.mpr fun x hx => (PMF.extendedEntropy_eq_zero_iff _).mp hy
-      hx (Nat.find_spec (hs y))
-  · rintro ⟨f, hf, h⟩
-    filter_upwards [(hgraph f hf).mp h] with y hy
-    have he := ae_iff_of_countable.mp hy
-    exact (PMF.extendedEntropy_eq_zero_iff _).mpr fun x hx x' hx' =>
-      (he x hx).trans (he x' hx').symm
 
 /-- Information is bounded by the discrete marginal entropy. Equality means
 exact recovery unless information is infinite, when equality is automatic. -/

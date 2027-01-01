@@ -9,7 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Probability.MutualInformation.Conditional
-public import CslibFrontier.Probability.MutualInformation.Entropy
+public import CslibFrontier.Probability.Entropy.Kernel
+import CslibFrontier.Probability.MutualInformation.Entropy
 
 /-!
 # The entropy chain rule from information

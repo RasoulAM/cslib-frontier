@@ -491,13 +491,13 @@ register_result "mutual-information-entropy" where
     Cslib.Probability.measureMutualInfo_diag,
     Cslib.Probability.PMF.measureMutualInfo_diag,
     Cslib.Probability.measureMutualInfo_add_joint_entropy,
-    Cslib.Probability.kernelConditionalEntropy_eq_zero_iff,
     Cslib.Probability.measureMutualInfo_le_entropy
   ]
+  corollaries := [Cslib.Probability.kernelConditionalEntropy_eq_zero_iff]
   review := .agentReviewed
   reviewNote := "Independent AI agent codex-pw-source2 checked commit \
-    35ec49e91b1a9b83b817a95acdca5b771af638d2 \
-    (https://github.com/cslib-community/cslib-frontier/pull/25579#independent-source-check)."
+    e3b8155268152f033df6a5227a03ecb993a1874c \
+    (https://github.com/cslib-community/cslib-frontier/pull/25605#independent-source-check)."
   scope := "Countable discrete outcomes in (b,c,e). Infinite information also gives \
     equality in (e). The differential identities in (d) are separate."
 
