@@ -10,6 +10,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Probability.BinaryEntropy
 import CslibFrontier.Probability.AdditiveChannel.Reverse
+import CslibFrontier.Probability.DifferentialEntropy.Addition
 import CslibFrontier.Probability.DifferentialEntropy.Affine
 import CslibFrontier.Probability.DifferentialEntropy.Extended
 import CslibFrontier.Probability.DifferentialEntropy.Gaussian
@@ -598,6 +599,24 @@ register_result "relative-entropy-lower-semicontinuity" where
     (https://github.com/cslib-community/cslib-frontier/pull/25615#independent-source-check)."
   scope := "Arbitrary filters. Weak convergence on normal Borel spaces when the sum of the \
     limiting laws is weakly regular. Setwise convergence on any measurable space."
+
+register_result "differential-entropy-addition" where
+  title := "Infinite and undefined entropy of sums"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025, theorem := "Warning after Example 2.4, addition",
+      locator := "CUP prepublication 2024-08-16, p. 27 (PDF p. 52)" }
+  ]
+  theorems := [
+    Cslib.Probability.exists_extendedDiffEntropy_conv_eq_top,
+    Cslib.Probability.exists_extendedDiffEntropy_sum_eq_none,
+    Cslib.Probability.extendedDiffEntropy_conv_ne_none
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent AI agent codex-pw-source2 checked commit \
+    a8f86a68246023064e7a7c56a649d831bb16acc9 \
+    (https://github.com/cslib-community/cslib-frontier/pull/25762#independent-source-check)."
+  scope := "Independent addition for infinite entropy. Dependence is necessary for undefined sums."
 
 register_result "geometric-entropy" where
   title := "Entropy of the number of failures before a success"
