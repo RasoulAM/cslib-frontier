@@ -12,3 +12,10 @@ For nondeterministic covers and weakly-unbounded error, Definition B.1 (p. 44) i
 [Nondeterministic/WeaklyUnbounded.lean](../../CslibFrontier/Computability/Communication/Nondeterministic/WeaklyUnbounded.lean) gives a direct argument on total functions: its construction uses `k + 2` shared bits and at most two communicated bits.
 Thus the construction has cost at most `k + 4` under Definition B.23, whereas Lean's `k + 3` bound charges `log₂(1 / (2γ))` for bias `γ`, not the number of shared bits.
 The equality separation is assembled from existing finite-cost equality theorems in the native measure; it does not bound the number of shared random bits in that equality protocol.
+
+[WhichEq.lean](../../CslibFrontier/Computability/Communication/WhichEq.lean) treats the finite bounds behind Observation 7.3 (pp. 35–36), using the partial-function convention (pp. 43–44) and Definitions B.8 and B.32 (pp. 46 and 52).
+With two `m`-bit blocks per party, the relation selects the matching block if exactly one matches.
+The explicit depth-six protocol and the `m`-bit parity upper bound supply the constructions implicit in the observation.
+For the lower bound, even though parity must agree with the relation only on the promise, all total Boolean completions have an identity or complement-of-identity submatrix of size at least `2^(m-1)` for positive `m`.
+Over `ZMod 2` this gives at least `m-1` witness bits for `m ≥ 3`; at `m = 2`, two required hits force a forbidden crossed hit in the single rectangle available with zero witness bits.
+At widths zero and one the lower bound is zero, so the bound is `m-1` for every `m` in natural-number arithmetic; the class non-inclusion is not separately formalized.
