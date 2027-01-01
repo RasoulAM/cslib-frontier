@@ -465,22 +465,7 @@ private theorem continuous_eigenvalues_smul_hermitianOfRows {𝕜 : Type*} [RCLi
       (fun A : {A : Matrix (Fin m) (Fin m) 𝕜 // A.IsHermitian} => A.property.eigenvalues k) := by
     refine LipschitzWith.of_dist_le_mul fun A B => ?_
     rw [NNReal.coe_one, one_mul, Real.dist_eq, Subtype.dist_eq, dist_eq_norm]
-    have hweyl := weyl_abs_sub_le B.property (A.property.sub B.property)
-      (M := ‖A.val - B.val‖) (fun x => by
-        calc |RCLike.re ⟪x, Matrix.toEuclideanLin (A.val - B.val) x⟫_𝕜|
-            ≤ ‖⟪x, Matrix.toEuclideanLin (A.val - B.val) x⟫_𝕜‖ := RCLike.abs_re_le_norm _
-          _ ≤ ‖x‖ * ‖Matrix.toEuclideanLin (A.val - B.val) x‖ := norm_inner_le_norm _ _
-          _ ≤ ‖x‖ * (‖A.val - B.val‖ * ‖x‖) := by
-              gcongr
-              exact (A.val - B.val).l2_opNorm_mulVec x.ofLp
-          _ = ‖A.val - B.val‖ * ‖x‖ ^ 2 := by ring)
-      ((Fintype.equivOfCardEq (Fintype.card_fin _)).symm k)
-    have hadd : (B.property.add (A.property.sub B.property)).eigenvalues₀
-        ((Fintype.equivOfCardEq (Fintype.card_fin _)).symm k) =
-        A.property.eigenvalues₀ ((Fintype.equivOfCardEq (Fintype.card_fin _)).symm k) := by
-      congr 1
-      exact add_sub_cancel B.val A.val
-    simpa only [Matrix.IsHermitian.eigenvalues, hadd] using hweyl
+    exact Cslib.ForMathlib.Matrix.IsHermitian.weyl_abs_sub_le_l2_opNorm A.property B.property k
   exact hlip.continuous.comp
     (Continuous.subtype_mk (by fun_prop) (isHermitian_smul_hermitianOfRows s))
 

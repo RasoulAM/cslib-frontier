@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Analysis.CStarAlgebra.Matrix
 public import Mathlib.Analysis.Matrix.PosDef
 public import Mathlib.Analysis.Matrix.Spectrum
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Spectral
@@ -63,7 +64,8 @@ Frobenius-norm matching or Lidskii–Wielandt majorization inequalities.
   `Cslib.ForMathlib.Matrix.IsHermitian.weyl_le_add`,
   `Cslib.ForMathlib.Matrix.IsHermitian.weyl_mono_of_posSemidef`,
   `Cslib.ForMathlib.Matrix.IsHermitian.weyl_abs_sub_le`,
-  `Cslib.ForMathlib.Matrix.IsHermitian.weyl_abs_sub_le_of_eigenvalues₀`: Weyl's eigenvalue
+  `Cslib.ForMathlib.Matrix.IsHermitian.weyl_abs_sub_le_of_eigenvalues₀`,
+  `Cslib.ForMathlib.Matrix.IsHermitian.weyl_abs_sub_le_l2_opNorm`: Weyl's eigenvalue
   inequalities.
 
 ## References
@@ -284,6 +286,28 @@ theorem weyl_abs_sub_le (hA : A.IsHermitian) (hB : B.IsHermitian) {M : ℝ}
   refine weyl_abs_sub_le_of_eigenvalues₀ hA hB (fun r => ?_) k
   simpa [re_inner_toEuclideanLin_eq_sum hB, (eigenBasis₀ hB).orthonormal.1 r,
     PiLp.single_apply, apply_ite, Finset.sum_ite_eq'] using hM (eigenBasis₀ hB r)
+
+open scoped Matrix.Norms.L2Operator in
+/-- **Weyl's `L²` operator-norm eigenvalue perturbation inequality** ([Weyl1912]): for any
+Hermitian matrices `A, B : Matrix n n 𝕜` over `[RCLike 𝕜]`, every eigenvalue satisfies
+`|hA.eigenvalues k - hB.eigenvalues k| ≤ ‖A - B‖`. -/
+theorem weyl_abs_sub_le_l2_opNorm (hA : A.IsHermitian) (hB : B.IsHermitian) (k : n) :
+    |hA.eigenvalues k - hB.eigenvalues k| ≤ ‖A - B‖ := by
+  have hweyl := weyl_abs_sub_le hB (hA.sub hB) (M := ‖A - B‖) (fun v => by
+    calc |RCLike.re ⟪v, toEuclideanLin (A - B) v⟫_𝕜|
+        ≤ ‖⟪v, toEuclideanLin (A - B) v⟫_𝕜‖ := RCLike.abs_re_le_norm _
+      _ ≤ ‖v‖ * ‖toEuclideanLin (A - B) v‖ := norm_inner_le_norm _ _
+      _ ≤ ‖v‖ * (‖A - B‖ * ‖v‖) :=
+          mul_le_mul_of_nonneg_left ((A - B).l2_opNorm_mulVec v.ofLp) (norm_nonneg v)
+      _ = ‖A - B‖ * ‖v‖ ^ 2 := by rw [mul_left_comm, sq])
+    ((Fintype.equivOfCardEq (Fintype.card_fin (Fintype.card n))).symm k)
+  have hadd : (hB.add (hA.sub hB)).eigenvalues₀
+      ((Fintype.equivOfCardEq (Fintype.card_fin (Fintype.card n))).symm k) =
+      hA.eigenvalues₀
+        ((Fintype.equivOfCardEq (Fintype.card_fin (Fintype.card n))).symm k) := by
+    congr 1
+    exact add_sub_cancel B A
+  simpa only [Matrix.IsHermitian.eigenvalues, hadd] using hweyl
 
 end Variational
 
