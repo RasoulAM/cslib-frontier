@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Arithmetic.DepthThreeFiniteField.RankSplitting
 import CslibFrontier.Computability.Circuit.Arithmetic.DepthThreeFiniteField.DualBasis
 import CslibFrontier.Computability.Circuit.Arithmetic.DepthThreeFiniteField.PaleyZygmund
+import CslibFrontier.Foundations.FieldTheory.Finite.SubfieldBasis
 import CslibFrontier.Tactic.TotalDegree
 import Mathlib.FieldTheory.Finite.Basic
 
@@ -76,19 +77,6 @@ universe u
 
 namespace DepthThreeFiniteField
 
-private theorem finiteField_prod_univ_erase_sub {K : Type u} [Field K] [Fintype K] [DecidableEq K]
-    (a : K) : ∏ r ∈ Finset.univ.erase a, (a - r) = -1 := by
-  have hbij : ∏ r ∈ Finset.univ.erase a, (a - r) = ∏ u : Kˣ, (u : K) :=
-    (Finset.prod_bij (fun (u : Kˣ) _ => a - (u : K))
-      (fun u _ => Finset.mem_erase.mpr ⟨by simp [u.ne_zero], Finset.mem_univ _⟩)
-      (fun u₁ _ u₂ _ h => Units.ext (by linear_combination -h))
-      (fun r hr => ⟨Units.mk0 (a - r) (sub_ne_zero.mpr (Finset.mem_erase.mp hr).1.symm),
-        Finset.mem_univ _, by simp⟩)
-      (fun u _ => by ring)).symm
-  rw [hbij]
-  simpa [Units.coeHom, map_prod] using
-    congrArg (fun u : Kˣ => (u : K)) (FiniteField.prod_univ_units_id_eq_neg_one (K := K))
-
 /-- Multivariate Lagrange indicator polynomial for `X i = a` over a finite field `K`:
 `-(∏ r ≠ a, (X i - C r))`, evaluating to `1` when `y i = a` and `0` otherwise. -/
 @[expose] noncomputable def lagrangeInd (K : Type u) [Field K] [Fintype K] [DecidableEq K]
@@ -100,7 +88,7 @@ private theorem eval_lagrangeInd (K : Type u) [Field K] [Fintype K] [DecidableEq
     eval y (lagrangeInd K i a) = if y i = a then 1 else 0 := by
   simp only [lagrangeInd, map_neg, map_prod, map_sub, eval_X, eval_C]
   split_ifs with hy
-  · rw [hy, finiteField_prod_univ_erase_sub a, neg_neg]
+  · rw [hy, Cslib.FieldTheory.Finite.prod_sub_erase_eq_neg_one a, neg_neg]
   · rw [Finset.prod_eq_zero (Finset.mem_erase.mpr ⟨hy, Finset.mem_univ _⟩) (sub_self _), neg_zero]
 
 /-- Interpolate a scalar function `α : K → K` on coordinate `i` via Lagrange indicators. -/

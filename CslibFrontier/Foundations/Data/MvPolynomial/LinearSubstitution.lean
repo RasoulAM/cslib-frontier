@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Aviv Bar Natan. All rights reserved.
+Copyright (c) 2026 Aviv Bar Natan, 2027 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Aviv Bar Natan
+Authors: Aviv Bar Natan, Samuel Schlesinger
 -/
 
 module
@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
 public import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
+import CslibFrontier.Tactic.TotalDegree
 
 /-!
 # Linear substitutions
@@ -25,6 +26,10 @@ a space of polynomials closed under partial derivatives to such a space.
 ## Main results
 
 * `MvPolynomial.linearSubst_linearSubst`: substitutions compose as matrices multiply.
+* `Cslib.ForMathlib.MvPolynomial.eval_linearSubst`: evaluating `linearSubst A p` at `v` evaluates
+  `p` at `A.mulVec v`.
+* `Cslib.ForMathlib.MvPolynomial.totalDegree_linearSubst_le`: linear substitution does not
+  increase total degree.
 * `Cslib.ForMathlib.MvPolynomial.linearSubst_injective`: the substitution of an invertible matrix
   is injective.
 * `Cslib.ForMathlib.MvPolynomial.pderiv_linearSubst`: the chain rule.
@@ -74,6 +79,20 @@ theorem linearSubst_one [DecidableEq τ] (p : MvPolynomial τ R) :
     linearSubst (1 : Matrix τ τ R) p = p := by
   rw [linearSubst]
   simpa [Matrix.one_apply] using aeval_X_left_apply p
+
+/-- Evaluating `linearSubst A p` at `v` equals evaluating `p` at `A.mulVec v`. -/
+@[simp, scoped grind =]
+theorem eval_linearSubst (A : Matrix σ τ R) (p : MvPolynomial σ R) (v : τ → R) :
+    eval v (linearSubst A p) = eval (A.mulVec v) p := by
+  rw [linearSubst, ← aeval_eq_eval, ← aeval_eq_eval, comp_aeval_apply]
+  refine congrArg (fun L => aeval L p) (funext fun i => ?_)
+  simp [Matrix.mulVec, dotProduct]
+
+/-- Linear substitution does not increase total degree. -/
+theorem totalDegree_linearSubst_le (A : Matrix σ τ R) (p : MvPolynomial σ R) :
+    (linearSubst A p).totalDegree ≤ p.totalDegree := by
+  refine totalDegree_aeval_le (fun i => ?_) p
+  total_degree
 
 /-- The chain rule for a linear substitution. -/
 theorem pderiv_linearSubst [Fintype σ] (A : Matrix σ τ R) (p : MvPolynomial σ R) (j : τ) :
