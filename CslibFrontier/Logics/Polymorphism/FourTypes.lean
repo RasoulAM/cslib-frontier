@@ -69,19 +69,33 @@ Definitions are provided by `CslibFrontier.Logics.Polymorphism.Absorption.Binary
   WNU term in every finite idempotent algebra with a WNU term.
 * `Cslib.Logic.Polymorphism.IdemAlg.exists_ternary_absorbing_of_isCentralSubalg`: every central
   subuniverse of a finite idempotent algebra is `3`-ary absorbing.
-* `Cslib.Logic.Polymorphism.IdemAlg.isCentralSubalg_leftCenter_of_isBinAbsFree`: every left center
-  of a left-total subalgebra relation from a finite Taylor algebra into a binary-absorption-free
-  algebra is a central subuniverse.
-* `Cslib.Logic.Polymorphism.IdemAlg.subdirect_linked_eq_univ_of_binAbs_centralFree`: every linked
-  subdirect subalgebra relation between finite central-free Taylor algebras with
-  binary-absorption-free left factor equals `Set.univ`.
+* `Cslib.Logic.Polymorphism.IdemAlg.isCentralSubalg_leftCenter_of_isBinAbsFree`,
+  `Cslib.Logic.Polymorphism.IdemAlg.quotPair_univ_of_center`: every left center of a left-total
+  subalgebra relation from a finite Taylor algebra into a binary-absorption-free algebra is a
+  central subuniverse, so a left-total binary subalgebra on a subalgebra `B` with a single
+  `σ`-class covering all of `B/σ` (when `B/σ` is binary-absorption-free and central-free) covers
+  all of `(B/σ)²`.
+* `Cslib.Logic.Polymorphism.IdemAlg.subdirect_linked_eq_univ_of_binAbs_centralFree`,
+  `Cslib.Logic.Polymorphism.IdemAlg.eq_univ_of_symm_dup_binAbs_centralFree`: universality of linked
+  subdirect relations and of duplication-closed power subalgebras projecting onto coordinates
+  `(0, 1)` over finite binary-absorption-free, central-free Taylor algebras.
+* `Cslib.Logic.Polymorphism.IdemAlg.exists_rightCenter_of_linked`,
+  `Cslib.Logic.Polymorphism.IdemAlg.isBinAbs_central_rightCenter_of_linked`: existence, binary
+  absorption, and centrality of right centers of linked binary subalgebras from finite nonempty
+  binary-absorption-free, central-free Taylor algebras.
 * `Cslib.Logic.Polymorphism.IdemAlg.zhuk_four_types_of_specialWNU`: four-type structure theorem
   for finite nontrivial special-WNU algebras.
+* `Cslib.Logic.Polymorphism.IdemAlg.bin_meets_central`,
+  `Cslib.Logic.Polymorphism.IdemAlg.inter_nonempty_of_binAbs_central`: nonempty intersection of
+  binary absorbing and central subuniverses (and of cross-intersecting binary absorbing and central
+  subsets of two subalgebras).
 * `Cslib.Logic.Polymorphism.IdemAlg.central_inter`,
   `Cslib.Logic.Polymorphism.IdemAlg.common_ternary`,
   `Cslib.Logic.Polymorphism.IdemAlg.central_image`,
+  `Cslib.Logic.Polymorphism.IdemAlg.isCentralSubalg_image_of_surjHom`,
   `Cslib.Logic.Polymorphism.IdemAlg.step_central_pair`: intersection, common ternary absorption,
-  forward relational image, and pair-intersection stepping for central subuniverses.
+  forward relational and surjective-homomorphism images, and pair-intersection stepping for central
+  subuniverses.
 
 ## References
 
@@ -162,6 +176,39 @@ theorem isCentralSubalg_leftCenter_of_isBinAbsFree {sig : AlgSig}
         hdiag
     exact not_centerEdge_long_path hB hR hR1 (fun _ => a) fun _ => ⟨ha, ha, hmem⟩
 
+/-- If a binary subalgebra `T` on a finite Taylor algebra `A` is left-total on a subalgebra `B`
+(where `B/σ` is binary-absorption-free and central-free) and a single `σ`-class of `B` is related
+modulo `σ` to every `σ`-class of `B`, then `T` covers all of `(B/σ)²`. -/
+theorem quotPair_univ_of_center {sig : AlgSig} {α : Type*} [Finite α]
+    {A : IdemAlg sig α} (ht : A.HasTaylorTerm) {B : Set α} (hB : A.IsSubalg B)
+    {σ T : SetRel α α} (hσ : A.IsCong σ) (hT : (A.prod A).IsSubalg T)
+    (htot : ∀ a ∈ B, ∃ x ∈ B, (a, x) ∈ T)
+    (hBAF : (hσ.restrict hB).quotAlg.IsBinAbsFree)
+    (hCF : (hσ.restrict hB).quotAlg.IsCentralFree)
+    {c : α} (hc : c ∈ B)
+    (hcov : ∀ b ∈ B, ∃ x₁ ∈ B, ∃ x₂ ∈ B, (c, x₁) ∈ σ ∧ (b, x₂) ∈ σ ∧ (x₁, x₂) ∈ T) :
+    ∀ a₁ ∈ B, ∀ a₂ ∈ B, ∃ x₁ ∈ B, ∃ x₂ ∈ B, (a₁, x₁) ∈ σ ∧ (a₂, x₂) ∈ σ ∧ (x₁, x₂) ∈ T := by
+  let hσB := hσ.restrict hB
+  let q : B → Quotient hσB.setoid := Quotient.mk hσB.setoid
+  let E : SetRel (Quotient hσB.setoid) (Quotient hσB.setoid) :=
+    {p | ∃ x₁ x₂ : B, q x₁ = p.1 ∧ q x₂ = p.2 ∧ (x₁.val, x₂.val) ∈ T}
+  have hE1 : ∀ u, ∃ v, (u, v) ∈ E := Quotient.ind fun a =>
+    let ⟨x, hx, hax⟩ := htot a.val a.property
+    ⟨q ⟨x, hx⟩, a, ⟨x, hx⟩, rfl, rfl, hax⟩
+  have hLCne : {u : Quotient hσB.setoid | ∀ v, (u, v) ∈ E}.Nonempty :=
+    ⟨q ⟨c, hc⟩, Quotient.ind fun b =>
+      let ⟨x₁, hx₁, x₂, hx₂, h1, h2, h12⟩ := hcov b.val b.property
+      ⟨⟨x₁, hx₁⟩, ⟨x₂, hx₂⟩, Quotient.sound (hσ.1.symm h1), Quotient.sound (hσ.1.symm h2), h12⟩⟩
+  have hLCeq := by_contra fun hneU => hCF _ hLCne hneU
+    (isCentralSubalg_leftCenter_of_isBinAbsFree (hasTaylorTerm_quotient (ht.subtype hB) hσB) hBAF
+      (isSubalg_quotPair hB hσB hT) hE1)
+  intro a₁ ha₁ a₂ ha₂
+  obtain ⟨x₁, x₂, hq₁, hq₂, hx₁₂⟩ :=
+    Set.eq_univ_iff_forall.mp hLCeq (q ⟨a₁, ha₁⟩) (q ⟨a₂, ha₂⟩)
+  exact ⟨x₁.val, x₁.property, x₂.val, x₂.property,
+    hσ.1.symm (Quotient.exact (s := hσB.setoid) hq₁),
+    hσ.1.symm (Quotient.exact (s := hσB.setoid) hq₂), hx₁₂⟩
+
 /-- Every linked subdirect subalgebra relation between finite central-free Taylor algebras with
 binary-absorption-free left factor equals `Set.univ`. -/
 theorem subdirect_linked_eq_univ_of_binAbs_centralFree {sig : AlgSig}
@@ -180,7 +227,258 @@ theorem subdirect_linked_eq_univ_of_binAbs_centralFree {sig : AlgSig}
       hCB _ hne hneU (isCentralSubalg_leftCenter_of_isBinAbsFree htB hA hQ hQ1))
     hR hsub hlink
 
+/-- A subalgebra of `A^n` (`2 ≤ n`) on a finite binary-absorption-free and central-free Taylor
+algebra `A` that is full on coordinates `(0, 1)` and closed under duplicating coordinate `0`
+(dropping the last) equals `Set.univ`. -/
+theorem eq_univ_of_symm_dup_binAbs_centralFree {sig : AlgSig} {α : Type*} [Finite α]
+    {A : IdemAlg sig α} (ht : A.HasTaylorTerm) (hBAF : A.IsBinAbsFree) (hCF : A.IsCentralFree)
+    {n : ℕ} (hn : 2 ≤ n) {R : Set (Fin n → α)} (hR : (A.pow n).IsSubalg R)
+    (hdup : ∀ x ∈ R, (fun i : Fin n => if i.val = 0 then x ⟨0, by omega⟩
+      else x ⟨i.val - 1, by omega⟩) ∈ R)
+    (hproj : ∀ a b : α, ∃ x ∈ R, x ⟨0, by omega⟩ = a ∧ x ⟨1, by omega⟩ = b) :
+    R = Set.univ := by
+  have hfull : ∀ k : ℕ, 2 ≤ k → ∀ _ : k ≤ n,
+      ∀ c : Fin k → α, ∃ x ∈ R, ∀ j : Fin k, x ⟨j.val, by omega⟩ = c j := by
+    intro k hk
+    induction k, hk using Nat.le_induction with
+    | base =>
+      intro _ c
+      obtain ⟨x, hxR, h0, h1⟩ := hproj (c 0) (c 1)
+      exact ⟨x, hxR, Fin.cases h0 (Fin.cases h1 fun j => j.elim0)⟩
+    | succ k hk ih =>
+      intro hkn
+      let S : Set (α × (Fin k → α)) :=
+        {p | ∃ x ∈ R, (∀ j : Fin k, x ⟨j.val, by omega⟩ = p.2 j) ∧ x ⟨k, by omega⟩ = p.1}
+      have hS : (A.prod (A.pow k)).IsSubalg S := fun _ f p hp => by
+        choose x hxR hxc hxb using hp
+        exact ⟨(A.pow n).op f x, hR.op_mem f x hxR,
+          fun j => congrArg (A.op f) (funext fun i => hxc i j),
+          congrArg (A.op f) (funext hxb)⟩
+      have hconst (a b : α) : (b, fun _ : Fin k => a) ∈ S := by
+        obtain ⟨x, hxR, hx⟩ := ih (Nat.le_of_succ_le hkn) fun j => if j.val + 1 = k then b else a
+        refine ⟨_, hdup x hxR, fun j => ?_, ?_⟩
+        · dsimp only
+          split
+          · exact (hx ⟨0, by omega⟩).trans (ite_eq_right (by dsimp only; omega))
+          · exact (hx ⟨j.val - 1, by omega⟩).trans (ite_eq_right (by dsimp only; omega))
+        · dsimp only
+          rw [ite_eq_right (by omega)]
+          exact (hx ⟨k - 1, by omega⟩).trans (ite_eq_left (by dsimp only; omega))
+      have hsub : IsSubdirect S :=
+        ⟨fun b => ⟨fun _ => b, hconst b b⟩, fun c => by
+          obtain ⟨x, hxR, hx⟩ := ih (Nat.le_of_succ_le hkn) c
+          exact ⟨x ⟨k, by omega⟩, x, hxR, hx, rfl⟩⟩
+      have hlink : IsLinked S := ⟨1, Nat.one_pos, Set.eq_univ_of_forall fun ⟨b₁, b₂⟩ =>
+        ⟨b₁, rfl, fun _ => b₁, hconst b₁ b₁, hconst b₁ b₂⟩⟩
+      have hSU := subdirect_linked_eq_univ_of_binAbs_centralFree
+        ht (ht.pow k) hBAF hCF (hCF.pow k) hS hsub hlink
+      intro c
+      obtain ⟨x, hxR, hxc, hxk⟩ := Set.eq_univ_iff_forall.mp hSU
+        (c ⟨k, by omega⟩, fun j => c ⟨j.val, by omega⟩)
+      exact ⟨x, hxR, Fin.lastCases hxk hxc⟩
+  refine Set.eq_univ_of_forall fun c => ?_
+  obtain ⟨x, hxR, hx⟩ := hfull n hn le_rfl c
+  exact (funext hx : x = c) ▸ hxR
+
+/-- A left-total linked binary subalgebra from a finite nonempty binary-absorption-free and
+central-free Taylor algebra `A` into `B` admits a universal right neighbor `c : β`. -/
+theorem exists_rightCenter_of_linked {sig : AlgSig} {α β : Type*}
+    [Finite α] [Nonempty α] {A : IdemAlg sig α} {B : IdemAlg sig β}
+    (htA : A.HasTaylorTerm) (hAbaf : A.IsBinAbsFree) (hAcf : A.IsCentralFree)
+    {R : SetRel α β} (hR : (A.prod B).IsSubalg R)
+    (hR1 : ∀ a : α, ∃ b : β, (a, b) ∈ R) (hlink : linkedRel R = Set.univ) :
+    ∃ c : β, ∀ a : α, (a, c) ∈ R := by
+  have hR2 : R.comp R.inv = Set.univ := by
+    have hrefl : ∀ a : α, (a, a) ∈ R.comp R.inv := fun a =>
+      let ⟨b, hb⟩ := hR1 a
+      ⟨b, hb, hb⟩
+    have hRR_link : IsLinked (R.comp R.inv) := by
+      obtain ⟨d, hd, hpow⟩ := isLinked_of_linkedRel_eq_univ hR1 hlink
+      refine ⟨d, hd, Set.eq_univ_of_subset ?_ hpow⟩
+      clear hd hpow
+      induction d with
+      | zero => exact Set.Subset.rfl
+      | succ k ih =>
+        rintro ⟨a, c⟩ ⟨b, hab, hbc⟩
+        exact ⟨b, ih hab, c, hbc, hrefl c⟩
+    exact subdirect_linked_eq_univ_of_binAbs_centralFree htA htA hAbaf hAcf hAcf
+      (isSubalg_comp hR (isSubalg_inv hR))
+      ⟨fun a => ⟨a, hrefl a⟩, fun a => ⟨a, hrefl a⟩⟩ hRR_link
+  have hfor_all : ∀ d : ℕ, ∀ s : Fin (2 + d) → α, ∃ b : β, ∀ i, (s i, b) ∈ R := fun d => by
+    induction d with
+    | zero =>
+      intro s
+      obtain ⟨b, hb0, hb1⟩ : (s 0, s 1) ∈ R.comp R.inv := by
+        rw [hR2]
+        trivial
+      exact ⟨b, fun
+        | ⟨0, _⟩ => hb0
+        | ⟨1, _⟩ => hb1⟩
+    | succ d ih =>
+      intro s
+      refine exists_common_neighbor_succ_of_center (Nat.le_add_right 2 d) ih s ?_
+      intro E hrefl hne
+      have hEsub : (A.prod A).IsSubalg E := fun _ f x hx => by
+        choose b hbs hb1 hb2 using hx
+        refine ⟨B.op f b, fun i => ?_,
+          hR.op_mem f (fun j => ((x j).1, b j)) hb1,
+          hR.op_mem f (fun j => ((x j).2, b j)) hb2⟩
+        have hm := hR.op_mem f (fun j => (s ⟨i.val, by omega⟩, b j)) fun j => hbs j i
+        simpa only [prod_op, Function.comp_def, A.op_idem] using hm
+      exact by_contra fun hneU => hAcf _ hne hneU
+        (isCentralSubalg_leftCenter_of_isBinAbsFree htA hAbaf hEsub fun a => ⟨a, hrefl a⟩)
+  have : Fintype α := Fintype.ofFinite α
+  by_cases hc : Fintype.card α ≤ 1
+  · obtain ⟨a₀⟩ := ‹Nonempty α›
+    obtain ⟨b₀, hb₀⟩ := hR1 a₀
+    have : Subsingleton α := Fintype.card_le_one_iff_subsingleton.mp hc
+    exact ⟨b₀, fun a => Subsingleton.elim a a₀ ▸ hb₀⟩
+  · let e : Fin (2 + (Fintype.card α - 2)) ≃ α :=
+      (finCongr (by omega)).trans (Fintype.equivFin α).symm
+    obtain ⟨b₀, hb₀⟩ := hfor_all (Fintype.card α - 2) e
+    exact ⟨b₀, fun a => e.apply_symm_apply a ▸ hb₀ (e.symm a)⟩
+
 end
+
+/-- The idempotent algebra on nonempty subalgebras of `A`, where each basic operation applies
+`A.op f` pointwise and closes under `A.Subgen`. -/
+private def nonemptySubalgAlg {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) :
+    IdemAlg sig {S : Set α // S.Nonempty ∧ A.IsSubalg S} where
+  op f X :=
+    ⟨A.Subgen {a : α | ∃ x : Fin _ → α, (∀ i, x i ∈ (X i).val) ∧ A.op f x = a},
+      let x : Fin _ → α := fun i => (X i).property.1.choose
+      ⟨A.op f x, mem_subgen ⟨x, fun i => (X i).property.1.choose_spec, rfl⟩⟩,
+      isSubalg_subgen A _⟩
+  op_idem f S := Subtype.ext <| Set.Subset.antisymm
+    (subgen_subset S.property.2 fun _ ⟨x, hx, hfx⟩ => hfx ▸ S.property.2.op_mem f x hx)
+    fun a ha => mem_subgen ⟨fun _ => a, fun _ => ha, A.op_idem f a⟩
+
+/-- Every subalgebra `E` of `(nonemptySubalgAlg A).pow k` whose `k` projections each cover a
+finite binary-absorption-free algebra `A` contains a binary-absorption-free subalgebra `F ⊆ E`
+still covering `A` in every coordinate. -/
+private theorem exists_baf_nonemptySubalgPow_cover {sig : AlgSig} {α : Type*} [Finite α]
+    {A : IdemAlg sig α} (hAbaf : A.IsBinAbsFree) {k : ℕ}
+    (E : Set (Fin k → {S : Set α // S.Nonempty ∧ A.IsSubalg S}))
+    (hE : ((nonemptySubalgAlg A).pow k).IsSubalg E)
+    (hcov : ∀ i : Fin k, ∀ a : α, ∃ p ∈ E, a ∈ (p i).val) :
+    ∃ (F : Set (Fin k → {S : Set α // S.Nonempty ∧ A.IsSubalg S}))
+      (hF : ((nonemptySubalgAlg A).pow k).IsSubalg F),
+      F ⊆ E ∧ hF.subtypeAlg.IsBinAbsFree ∧
+      ∀ i : Fin k, ∀ a : α, ∃ p ∈ F, a ∈ (p i).val := by
+  induction hn : E.ncard using Nat.strong_induction_on generalizing E with
+  | _ n ih =>
+    by_cases hEbaf : hE.subtypeAlg.IsBinAbsFree
+    · exact ⟨E, hE, Set.Subset.rfl, hEbaf, hcov⟩
+    · simp only [IsBinAbsFree, not_forall, Classical.not_not] at hEbaf
+      obtain ⟨G, hGne, hGneU, s, hs⟩ := hEbaf
+      have hE'sub : ((nonemptySubalgAlg A).pow k).IsSubalg (Subtype.val '' G) :=
+        hs.1.image Subtype.val fun _ _ => rfl
+      have hlt : (Subtype.val '' G).ncard < n := by
+        rw [← hn]
+        refine Set.ncard_lt_ncard (Set.ssubset_iff_subset_ne.mpr
+          ⟨Subtype.coe_image_subset E G, fun heq => hGneU <| Set.eq_univ_of_forall fun p => ?_⟩)
+          (Set.toFinite E)
+        obtain ⟨q, hqG, hqp⟩ : p.val ∈ Subtype.val '' G := heq.symm ▸ p.property
+        exact Subtype.ext hqp ▸ hqG
+      have hcov' : ∀ i : Fin k, ∀ a : α, ∃ p ∈ Subtype.val '' G, a ∈ (p i).val := fun i => by
+        let T : SetRel E α := {r | r.2 ∈ (r.1.val i).val}
+        have hT : (hE.subtypeAlg.prod A).IsSubalg T := fun _ f x hx =>
+          mem_subgen ⟨fun j => (x j).2, hx, rfl⟩
+        have hT2 : ∀ a : α, ∃ p : E, (p, a) ∈ T := fun a =>
+          let ⟨p, hpE, hap⟩ := hcov i a; ⟨⟨p, hpE⟩, hap⟩
+        have hUne : {a : α | ∃ p ∈ G, (p, a) ∈ T}.Nonempty :=
+          let ⟨p, hpG⟩ := hGne; let ⟨a, ha⟩ := (p.val i).property.1; ⟨a, p, hpG, ha⟩
+        have hUeq : {a : α | ∃ p ∈ G, (p, a) ∈ T} = Set.univ := by_contra fun hneU =>
+          hAbaf _ hUne hneU ⟨s, hs.image_right hT hT2⟩
+        intro a
+        obtain ⟨p, hpG, hap⟩ : a ∈ {a : α | ∃ p ∈ G, (p, a) ∈ T} := hUeq.symm ▸ trivial
+        exact ⟨p.val, ⟨p, hpG, rfl⟩, hap⟩
+      obtain ⟨F, hF, hFE', hFbaf, hFcov⟩ := ih _ hlt _ hE'sub hcov' rfl
+      exact ⟨F, hF, hFE'.trans (Subtype.coe_image_subset E G), hFbaf, hFcov⟩
+
+/-- The right center of a right-total binary subalgebra from a finite nonempty
+binary-absorption-free and central-free Taylor algebra `A` into any idempotent algebra `B` is
+binary absorbing in `B`. -/
+private theorem isBinAbsorbing_rightCenter_of_rightTotal {sig : AlgSig} {α β : Type*}
+    [Finite α] [Nonempty α] {A : IdemAlg sig α} {B : IdemAlg sig β}
+    (htA : A.HasTaylorTerm) (hAbaf : A.IsBinAbsFree) (hAcf : A.IsCentralFree)
+    {R : SetRel α β} (hR : (A.prod B).IsSubalg R)
+    (hR2 : ∀ b : β, ∃ a : α, (a, b) ∈ R) :
+    B.IsBinAbsorbing {c : β | ∀ a : α, (a, c) ∈ R} := by
+  let P := nonemptySubalgAlg A
+  let topP : {S : Set α // S.Nonempty ∧ A.IsSubalg S} :=
+    ⟨Set.univ, Set.univ_nonempty, isSubalg_univ A⟩
+  obtain ⟨t, htP⟩ : P.IsBinAbsorbing {topP} :=
+    exists_absorbing_of_no_isCEssential (isSubalg_singleton P topP) fun Q₀ hQ₀ => by
+      obtain ⟨x, hxQ₀, hx1⟩ := hQ₀.2.2 0
+      obtain ⟨y, hyQ₀, hy0⟩ := hQ₀.2.2 1
+      have hx1' : x 1 = topP := hx1 1 (by decide)
+      have hy0' : y 0 = topP := hy0 0 (by decide)
+      obtain ⟨a₀, ha₀⟩ := (x 0).property.1
+      obtain ⟨b₀, hb₀⟩ := (y 1).property.1
+      let c : Fin 2 → α := ![a₀, b₀]
+      let Q : Set (Fin 2 → {S : Set α // S.Nonempty ∧ A.IsSubalg S}) := (P.pow 2).Subgen {x, y}
+      have hQsub₀ : Q ⊆ Q₀ := subgen_subset hQ₀.1 (Set.pair_subset hxQ₀ hyQ₀)
+      have hQmem : ∀ p ∈ Q, ∀ i : Fin 2, c i ∈ (p i).val :=
+        subgen_subset (A := P.pow 2) (S := {p | ∀ i : Fin 2, c i ∈ (p i).val})
+          (fun _ f z hz i => mem_subgen ⟨fun _ => c i, fun j => hz j i, A.op_idem f (c i)⟩)
+          (Set.pair_subset
+            (fun i => by fin_cases i <;> [exact ha₀; exact hx1' ▸ trivial])
+            (fun i => by fin_cases i <;> [exact hy0' ▸ trivial; exact hb₀]))
+      have hQcov : ∀ i : Fin 2, ∀ a : α, ∃ p ∈ Q, a ∈ (p i).val := fun i a => by
+        fin_cases i
+        · exact ⟨y, mem_subgen (Set.mem_insert_of_mem x rfl), hy0' ▸ trivial⟩
+        · exact ⟨x, mem_subgen (Set.mem_insert x {y}), hx1' ▸ trivial⟩
+      obtain ⟨F, hF, hFQ, hFbaf, hFcov⟩ :=
+        exists_baf_nonemptySubalgPow_cover hAbaf Q (isSubalg_subgen _ _) hQcov
+      have hall : ∀ i : Fin 2, ∀ p : F, p.val i = topP := fun i => by
+        let Ri : SetRel α F := {r | r.1 ∈ (r.2.val i).val}
+        have hRi : (A.prod hF.subtypeAlg).IsSubalg Ri := fun _ f z hz =>
+          mem_subgen ⟨fun j => (z j).1, hz, rfl⟩
+        have hRi1 : ∀ a : α, ∃ p : F, (a, p) ∈ Ri := fun a =>
+          let ⟨p, hpF, hap⟩ := hFcov i a; ⟨⟨p, hpF⟩, hap⟩
+        have hLCne : {a : α | ∀ p : F, (a, p) ∈ Ri}.Nonempty :=
+          ⟨c i, fun p => hQmem p.val (hFQ p.property) i⟩
+        have hLCeq : {a : α | ∀ p : F, (a, p) ∈ Ri} = Set.univ := by_contra fun hneU =>
+          hAcf _ hLCne hneU (isCentralSubalg_leftCenter_of_isBinAbsFree htA hFbaf hRi hRi1)
+        exact fun p => Subtype.ext <| Set.eq_univ_of_forall fun a =>
+          (Set.eq_univ_iff_forall.mp hLCeq a) p
+      obtain ⟨p, hpF, _⟩ := hFcov 0 a₀
+      obtain ⟨i, hi⟩ := hQ₀.2.1 p (hQsub₀ (hFQ hpF))
+      exact hi (hall i ⟨p, hpF⟩)
+  let SR : SetRel {S : Set α // S.Nonempty ∧ A.IsSubalg S} β := {q | ∀ a ∈ q.1.val, (a, q.2) ∈ R}
+  have hfib : ∀ b : β, A.IsSubalg {a : α | (a, b) ∈ R} := fun b _ f x hx => by
+    have h := hR.op_mem f (fun i => (x i, b)) hx
+    simpa only [Set.mem_ofPred_eq, prod_op, Function.comp_def, B.op_idem] using h
+  have hSR : (P.prod B).IsSubalg SR := fun _ f q hq =>
+    subgen_subset (hfib _) fun _ ⟨x, hx, hfx⟩ =>
+      hfx ▸ hR.op_mem f (fun i => (x i, (q i).2)) fun i => hq i (x i) (hx i)
+  have hSR2 : ∀ b : β, ∃ S, (S, b) ∈ SR := fun b =>
+    ⟨⟨{a | (a, b) ∈ R}, hR2 b, hfib b⟩, fun _ h => h⟩
+  have heq : {c : β | ∃ S ∈ ({topP} : Set _), (S, c) ∈ SR} = {c : β | ∀ a : α, (a, c) ∈ R} :=
+    Set.ext fun c => ⟨fun ⟨S, hS, hSc⟩ a => hSc a (hS ▸ trivial),
+      fun hc => ⟨topP, rfl, fun a _ => hc a⟩⟩
+  exact ⟨t, heq ▸ htP.image_right hSR hSR2⟩
+
+/-- The right center of a subdirect linked binary subalgebra from a finite nonempty
+binary-absorption-free and central-free Taylor algebra `A` into an idempotent algebra `B` is
+nonempty and simultaneously binary absorbing and central in `B`. -/
+public theorem isBinAbs_central_rightCenter_of_linked {sig : AlgSig} {α β : Type*}
+    [Finite α] [Nonempty α] {A : IdemAlg sig α} {B : IdemAlg sig β}
+    (htA : A.HasTaylorTerm) (hAbaf : A.IsBinAbsFree) (hAcf : A.IsCentralFree)
+    {R : SetRel α β} (hR : (A.prod B).IsSubalg R)
+    (hsd : IsSubdirect R) (hlink : linkedRel R = Set.univ) :
+    let C : Set β := {c : β | ∀ a : α, (a, c) ∈ R}
+    C.Nonempty ∧ B.IsBinAbsorbing C ∧ B.IsCentralSubalg C := by
+  obtain ⟨t, ht⟩ := isBinAbsorbing_rightCenter_of_rightTotal htA hAbaf hAcf hR hsd.2
+  refine ⟨exists_rightCenter_of_linked htA hAbaf hAcf hR hsd.1 hlink, ⟨t, ht⟩,
+    ⟨2, t, ht⟩, fun b hbC hbb => ?_⟩
+  have hmem : (b, b) ∈ (B.prod B).Subgen (centerGen {c : β | ∀ a : α, (c, a) ∈ R.inv} b) :=
+    subgen_subset (isSubalg_subgen _ _)
+      (by rintro _ (h | h) <;> [exact mem_subgen (Or.inr h); exact mem_subgen (Or.inl (Or.inr h))])
+      hbb
+  exact not_centerEdge_cycle hAbaf (isSubalg_inv hR) Nat.one_pos (fun _ => b) (hsd.2 b)
+    fun _ => ⟨hbC, hbC, hmem⟩
 
 /-! ### Internal simple non-PC branch helpers -/
 
@@ -235,8 +533,7 @@ theorem exists_multiEssentialHom_of_minEssentialRefl {sig : AlgSig} {α : Type u
     have hSneU : S ≠ Set.univ := fun hU => hRneU <| Set.eq_univ_of_forall fun x =>
       Fin.cons_self_tail x ▸ (show (x 0, Fin.tail x) ∈ S from hU.symm ▸ trivial)
     have hlr_eq : linkedRel S = SetRel.id :=
-      (hsimp (linkedRel S) ⟨⟨linkedRel_refl S, linkedRel_symm, linkedRel_trans⟩,
-        isSubalg_linkedRel hS hSsub.1⟩).resolve_right fun hU => hSneU <|
+      (hsimp (linkedRel S) (isCong_linkedRel hS hSsub.1)).resolve_right fun hU => hSneU <|
         subdirect_linked_eq_univ_of_binAbs_centralFree ht (ht.pow r) hBAF hCF (hCF.pow r)
           hS hSsub (isLinked_of_linkedRel_eq_univ hSsub.1 hU)
     let g : (Fin r → α) → α := fun y => (hSsub.2 y).choose
@@ -456,7 +753,7 @@ theorem meets_of_cross {sig : AlgSig} {α : Type*} [Finite α]
 
 /-- Every nonempty binary absorbing subalgebra of a finite idempotent algebra meets every nonempty
 central subuniverse. -/
-theorem bin_meets_central {sig : AlgSig} {α : Type*} [Finite α]
+public theorem bin_meets_central {sig : AlgSig} {α : Type*} [Finite α]
     {A : IdemAlg sig α} {B C : Set α}
     (hB : A.IsBinAbsorbing B) (hBne : B.Nonempty)
     (hC : A.IsCentralSubalg C) (hCne : C.Nonempty) :
@@ -488,6 +785,22 @@ theorem bin_meets_central {sig : AlgSig} {α : Type*} [Finite α]
         · exact haB⟩, hxy⟩
 
 public section
+
+/-- A binary-absorbing subset `Y₁ ⊆ X₁` and a central subset `Y₂ ⊆ X₂` of subalgebras of a finite
+idempotent algebra `A` that each meet the other's parent subalgebra must intersect. -/
+theorem inter_nonempty_of_binAbs_central {sig : AlgSig} {α : Type*} [Finite α]
+    {A : IdemAlg sig α} {X₁ Y₁ X₂ Y₂ : Set α} (hX₁ : A.IsSubalg X₁) (hX₂ : A.IsSubalg X₂)
+    (hY₁ : Y₁ ⊆ X₁) (hY₂ : Y₂ ⊆ X₂) (h12 : (Y₁ ∩ X₂).Nonempty) (h21 : (X₁ ∩ Y₂).Nonempty)
+    (hba : hX₁.subtypeAlg.IsBinAbsorbing (Subtype.val ⁻¹' Y₁))
+    (hc : hX₂.subtypeAlg.IsCentralSubalg (Subtype.val ⁻¹' Y₂)) : (Y₁ ∩ Y₂).Nonempty := by
+  obtain ⟨u, hu1, hu2⟩ := h12
+  obtain ⟨v, hv1, hv2⟩ := h21
+  obtain ⟨x, hx1, hx2⟩ := bin_meets_central (A := (hX₁.inter hX₂).subtypeAlg)
+    (hba.preimage (fun x : ↥(X₁ ∩ X₂) => (⟨x.val, x.property.1⟩ : X₁)) fun _ _ => rfl)
+    ⟨⟨u, hY₁ hu1, hu2⟩, hu1⟩
+    (hc.preimage (fun x : ↥(X₁ ∩ X₂) => (⟨x.val, x.property.2⟩ : X₂)) fun _ _ => rfl)
+    ⟨⟨v, hv1, hY₂ hv2⟩, hv2⟩
+  exact ⟨x.val, hx1, hx2⟩
 
 /-- The forward image of a central subuniverse along a right-total subalgebra relation from a
 finite idempotent algebra is a central subuniverse of the codomain. -/
@@ -522,6 +835,18 @@ theorem central_image {sig : AlgSig} {α β : Type*} [Finite α]
     obtain ⟨x₁, x₂, hx₁U, hx₂U, hx₁R, hx₂R, hxR⟩ := hlift (b₀, b₀) hdiag
     exact ⟨a, ⟨haU, haS⟩, x₁, ⟨hx₁U, hx₁R⟩, x₂, ⟨hx₂U, hx₂R⟩, hxR⟩
   exact hb₀ ⟨a₀, ha₀C, ha₀S⟩
+
+/-- Forward image of a central subuniverse under a surjective algebra homomorphism from a finite
+algebra is central. -/
+theorem isCentralSubalg_image_of_surjHom {sig : AlgSig} {α β : Type*} [Finite α]
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    (hsurj : Function.Surjective f) {C : Set α} (hC : A.IsCentralSubalg C) :
+    B.IsCentralSubalg (f '' C) :=
+  central_image (R := {p : α × β | f p.1 = p.2})
+    (fun _ g x hx => (hf g (Prod.fst ∘ x)).trans (congrArg (B.op g) (funext hx)))
+    hsurj hC
 
 /-- Pair-step lemma for a central terminal subuniverse `C` of `A`: if `f₁, f₂ : X → A` are
 homomorphisms from a finite idempotent algebra `X`, `S ⊆ X` either binary-absorbs `X` or shares a

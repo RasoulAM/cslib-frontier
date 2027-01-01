@@ -172,18 +172,14 @@ theorem IsMeetIrredSubalg.preimage_equiv {sig : AlgSig.{w}} {α : Type u} {β : 
       e (A.op f x) = B.op f (e ∘ x))
     {R : Set β} (hR : B.IsMeetIrredSubalg R) :
     A.IsMeetIrredSubalg (e ⁻¹' R) := by
-  have he_symm {n : ℕ} (f : sig.toLanguage.Functions n) (y : Fin n → β) :
-      e.symm (B.op f y) = A.op f (e.symm ∘ y) :=
-    e.injective <| by
-      rw [e.apply_symm_apply, he,
-        show e ∘ e.symm ∘ y = y from funext fun _ => e.apply_symm_apply _]
   have hpre {X : Set α} (h : R = e.symm ⁻¹' X) : e ⁻¹' R = X :=
     Set.ext fun x => by
       simpa only [Set.mem_preimage, Equiv.symm_apply_apply] using Set.ext_iff.mp h (e x)
   exact ⟨hR.1.preimage e he,
     fun hU => hR.2.1 (e.surjective.preimage_injective (hU.trans Set.preimage_univ.symm)),
     fun S T hS hT hST => (hR.2.2 (e.symm ⁻¹' S) (e.symm ⁻¹' T)
-      (hS.preimage e.symm he_symm) (hT.preimage e.symm he_symm) <| Set.ext fun y => by
+      (hS.preimage e.symm (equiv_symm_hom e he))
+      (hT.preimage e.symm (equiv_symm_hom e he)) <| Set.ext fun y => by
         simpa only [Set.mem_preimage, Equiv.apply_symm_apply, Set.mem_inter_iff] using
           Set.ext_iff.mp hST (e.symm y)).imp hpre hpre⟩
 

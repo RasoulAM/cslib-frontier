@@ -37,16 +37,21 @@ left centers of left-total subalgebra relations into binary-absorption-free alge
 
 ## Main results
 
-* `Cslib.Logic.Polymorphism.IdemAlg.IsBinAbsorbing.preimage`: pullback of a binary absorbing
-  subalgebra along an algebra homomorphism.
+* `Cslib.Logic.Polymorphism.IdemAlg.IsBinAbsorbing.preimage`,
+  `Cslib.Logic.Polymorphism.IdemAlg.isBinAbsorbing_image_of_surjHom`: pullback and surjective
+  forward image of binary absorbing subalgebras along algebra homomorphisms.
+* `Cslib.Logic.Polymorphism.IdemAlg.IsBinAbsFree.of_surjHom`: descent of `IsBinAbsFree` along
+  surjective algebra homomorphisms.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsBinAbsFree.prod`: closure of `IsBinAbsFree` under binary
   direct products.
 * `Cslib.Logic.Polymorphism.IdemAlg.exists_diag_mem_of_isBinAbsorbing_refl`: every nonempty binary
   absorbing subalgebra of a reflexive subalgebra on a finite idempotent algebra meets the
   diagonal.
-* `Cslib.Logic.Polymorphism.IdemAlg.not_centerEdge_long_path`: for any left-total subalgebra
-  relation `R ⊆ α × β` into a binary-absorption-free algebra `B`, `centerEdge` on the complement of
-  the left center admits no walk of length `Fintype.card α`.
+* `Cslib.Logic.Polymorphism.IdemAlg.not_centerEdge_cycle`,
+  `Cslib.Logic.Polymorphism.IdemAlg.not_centerEdge_long_path`: for any subalgebra relation
+  `R ⊆ α × β` into a binary-absorption-free algebra `B`, `centerEdge` on the complement of the left
+  center admits no nonempty cycle starting at a vertex with nonempty `R`-fiber (and, when `R` is
+  left-total on a finite `α`, no walk of length `Fintype.card α`).
 
 ## References
 
@@ -80,6 +85,30 @@ theorem IsBinAbsorbing.preimage {sig : AlgSig} {α β : Type*}
     A.IsBinAbsorbing (f ⁻¹' T) :=
   let ⟨t, ht⟩ := hT
   ⟨t, ht.preimage f hf⟩
+
+/-- Forward image of a binary absorbing subalgebra under a surjective algebra homomorphism is
+binary absorbing. -/
+theorem isBinAbsorbing_image_of_surjHom {sig : AlgSig} {α β : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    (hsurj : Function.Surjective f) {C : Set α} (hC : A.IsBinAbsorbing C) :
+    B.IsBinAbsorbing (f '' C) := by
+  obtain ⟨t, ht⟩ := hC
+  exact ⟨t, ht.image_right (R := {p | f p.1 = p.2})
+    (fun _ g x hx => (hf g (Prod.fst ∘ x)).trans (congrArg (B.op g) (funext hx)))
+    hsurj⟩
+
+/-- Binary-absorption-freeness descends along every surjective `IdemAlg` homomorphism. -/
+theorem IsBinAbsFree.of_surjHom {sig : AlgSig} {α β : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    (hsurj : Function.Surjective f) (hA : A.IsBinAbsFree) :
+    B.IsBinAbsFree := fun _ hv hnu hba =>
+  hA _ (hv.preimage hsurj)
+    (fun hu => hnu (hsurj.preimage_injective (hu.trans Set.preimage_univ.symm)))
+    (hba.preimage f hf)
 
 /-- The direct product of two binary-absorption-free idempotent algebras is
 binary-absorption-free. -/
@@ -173,37 +202,17 @@ private theorem exists_binary_term_of_subgen_centerGen {sig : AlgSig} {α : Type
 
 public section
 
-/-- If `B` is binary-absorption-free and `R ⊆ α × β` is a left-total subalgebra of `A.prod B`,
-then `centerEdge A {x | ∀ b, (x, b) ∈ R}` admits no walk of length `Fintype.card α`: any
-pigeonhole cycle composes to a binary absorbing term for a proper nonempty fiber `{b | (a, b) ∈ R}`
-in `B`. -/
-theorem not_centerEdge_long_path {sig : AlgSig} {α : Type u} {β : Type v} [Fintype α]
+/-- For any subalgebra relation `R ⊆ α × β` into a binary-absorption-free algebra `B`,
+`centerEdge A {x | ∀ b, (x, b) ∈ R}` admits no nonempty cycle starting at a vertex with nonempty
+`R`-fiber. -/
+theorem not_centerEdge_cycle {sig : AlgSig} {α : Type u} {β : Type v}
     {A : IdemAlg sig α} {B : IdemAlg sig β} (hB : B.IsBinAbsFree)
-    {R : Set (α × β)} (hR : (A.prod B).IsSubalg R) (hR1 : ∀ a : α, ∃ b : β, (a, b) ∈ R)
-    (path : Fin (Fintype.card α + 1) → α) :
-    ¬ ∀ i : Fin (Fintype.card α),
-        centerEdge A {x | ∀ b, (x, b) ∈ R} (path i.castSucc) (path i.succ) := by
-  intro hpath
-  let C : Set α := {a | ∀ b, (a, b) ∈ R}
+    {R : Set (α × β)} (hR : (A.prod B).IsSubalg R)
+    {m : ℕ} (hm : 0 < m) (cyc : Fin m → α) (hR0 : ∃ b : β, (cyc ⟨0, hm⟩, b) ∈ R) :
+    ¬ ∀ t : Fin m, centerEdge A {x | ∀ b, (x, b) ∈ R} (cyc t)
+        (cyc ⟨(t.val + 1) % m, Nat.mod_lt _ hm⟩) := by
+  intro hcyc
   let D : α → Set β := fun a => {b | (a, b) ∈ R}
-  obtain ⟨i, j, hlt, hEq⟩ : ∃ i j : Fin (Fintype.card α + 1), i.val < j.val ∧ path i = path j := by
-    obtain ⟨i, j, hij, h⟩ := Fintype.exists_ne_map_eq_of_card_lt path (by simp)
-    exact hij.lt_or_gt.elim (fun hl => ⟨i, j, hl, h⟩) (fun hg => ⟨j, i, hg, h.symm⟩)
-  let m : ℕ := j.val - i.val
-  have hm : 0 < m := Nat.sub_pos_of_lt hlt
-  let cyc : Fin m → α := fun t => path ⟨i.val + t.val, by omega⟩
-  have hcyc : ∀ t : Fin m, centerEdge A C (cyc t) (cyc ⟨(t.val + 1) % m, Nat.mod_lt _ hm⟩) :=
-    fun t => by
-      have hij : j.val ≤ Fintype.card α := Nat.lt_succ_iff.mp j.isLt
-      have hnext : cyc ⟨(t.val + 1) % m, Nat.mod_lt _ hm⟩ = path ⟨i.val + t.val + 1, by omega⟩ := by
-        dsimp only [cyc]
-        by_cases h1 : t.val + 1 < m
-        · have hmod : (t.val + 1) % m = t.val + 1 := Nat.mod_eq_of_lt h1
-          exact congrArg path (Fin.ext (by dsimp only; omega))
-        · have hmod : (t.val + 1) % m = 0 := by rw [show t.val + 1 = m by omega, Nat.mod_self]
-          exact (congrArg path (Fin.ext (by dsimp only; omega))).trans
-            (hEq.trans (congrArg path (Fin.ext (by dsimp only; omega))))
-      exact hnext.symm ▸ hpath ⟨i.val + t.val, by omega⟩
   choose f hfR hfL using fun t : Fin m =>
     exists_binary_term_of_subgen_centerGen hR (hcyc t).2.2
   let F : ℕ → sig.toLanguage.Term (Fin 2) :=
@@ -232,7 +241,7 @@ theorem not_centerEdge_long_path {sig : AlgSig} {α : Type u} {β : Type v} [Fin
   have hDsub : B.IsSubalg (D (cyc ⟨0, hm⟩)) := fun _ g y hy => by
     simpa only [D, Set.mem_ofPred_eq, prod_op, Function.comp_def, A.op_idem] using
       hR.op_mem g (fun l => (cyc ⟨0, hm⟩, y l)) hy
-  refine hB (D (cyc ⟨0, hm⟩)) (hR1 _)
+  refine hB (D (cyc ⟨0, hm⟩)) hR0
     (fun hU => (hcyc ⟨0, hm⟩).1 fun b => Set.eq_univ_iff_forall.mp hU b)
     ⟨F (m - 1), hDsub, isSubalg_univ _, Set.subset_univ _, fun x l _ hx => ?_⟩
   rw [show x = ![x 0, x 1] from funext fun r => by fin_cases r <;> rfl]
@@ -240,6 +249,35 @@ theorem not_centerEdge_long_path {sig : AlgSig} {α : Type u} {β : Type v} [Fin
   fin_cases l
   · exact hFm.1 (hx 1 (by decide))
   · exact hFm.2 (hx 0 (by decide))
+
+/-- If `B` is binary-absorption-free and `R ⊆ α × β` is a left-total subalgebra of `A.prod B`,
+then `centerEdge A {x | ∀ b, (x, b) ∈ R}` admits no walk of length `Fintype.card α`: any
+pigeonhole cycle composes to a binary absorbing term for a proper nonempty fiber `{b | (a, b) ∈ R}`
+in `B`. -/
+theorem not_centerEdge_long_path {sig : AlgSig} {α : Type u} {β : Type v} [Fintype α]
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (hB : B.IsBinAbsFree)
+    {R : Set (α × β)} (hR : (A.prod B).IsSubalg R) (hR1 : ∀ a : α, ∃ b : β, (a, b) ∈ R)
+    (path : Fin (Fintype.card α + 1) → α) :
+    ¬ ∀ i : Fin (Fintype.card α),
+        centerEdge A {x | ∀ b, (x, b) ∈ R} (path i.castSucc) (path i.succ) := by
+  intro hpath
+  obtain ⟨i, j, hlt, hEq⟩ : ∃ i j : Fin (Fintype.card α + 1), i.val < j.val ∧ path i = path j := by
+    obtain ⟨i, j, hij, h⟩ := Fintype.exists_ne_map_eq_of_card_lt path (by simp)
+    exact hij.lt_or_gt.elim (fun hl => ⟨i, j, hl, h⟩) (fun hg => ⟨j, i, hg, h.symm⟩)
+  let m : ℕ := j.val - i.val
+  have hm : 0 < m := Nat.sub_pos_of_lt hlt
+  let cyc : Fin m → α := fun t => path ⟨i.val + t.val, by omega⟩
+  refine not_centerEdge_cycle hB hR hm cyc (hR1 _) fun t => ?_
+  have hij : j.val ≤ Fintype.card α := Nat.lt_succ_iff.mp j.isLt
+  have hnext : cyc ⟨(t.val + 1) % m, Nat.mod_lt _ hm⟩ = path ⟨i.val + t.val + 1, by omega⟩ := by
+    dsimp only [cyc]
+    by_cases h1 : t.val + 1 < m
+    · have hmod : (t.val + 1) % m = t.val + 1 := Nat.mod_eq_of_lt h1
+      exact congrArg path (Fin.ext (by dsimp only; omega))
+    · have hmod : (t.val + 1) % m = 0 := by rw [show t.val + 1 = m by omega, Nat.mod_self]
+      exact (congrArg path (Fin.ext (by dsimp only; omega))).trans
+        (hEq.trans (congrArg path (Fin.ext (by dsimp only; omega))))
+  exact hnext.symm ▸ hpath ⟨i.val + t.val, by omega⟩
 
 end
 

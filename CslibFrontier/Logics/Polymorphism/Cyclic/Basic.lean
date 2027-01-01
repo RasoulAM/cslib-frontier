@@ -34,8 +34,14 @@ Shared definitions and elementary shift lemmas used by both the simple absorptio
 ## Main results
 
 * `Cslib.Logic.Polymorphism.IdemAlg.IsCong.quotAlg_op_mk`,
-  `Cslib.Logic.Polymorphism.IdemAlg.IsCong.quotAlg_eval_mk`: canonical quotient homomorphism laws
-  for basic operations and formal terms.
+  `Cslib.Logic.Polymorphism.IdemAlg.IsCong.quotAlg_eval_mk`,
+  `Cslib.Logic.Polymorphism.IdemAlg.IsCong.quotAlg_lift_hom`,
+  `Cslib.Logic.Polymorphism.IdemAlg.hasTaylorTerm_quotient`: canonical quotient homomorphism laws
+  for basic operations, formal terms, and congruence-compatible homomorphisms, and descent of Taylor
+  terms to congruence quotients.
+* `Cslib.Logic.Polymorphism.IdemAlg.isSubalg_quotLeft`,
+  `Cslib.Logic.Polymorphism.IdemAlg.isSubalg_quotPair`: subalgebra closure of binary relations
+  projected from a subalgebra modulo a congruence on one or both coordinates.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsCong.eval_mem`,
   `Cslib.Logic.Polymorphism.IdemAlg.IsCong.restrict`,
   `Cslib.Logic.Polymorphism.IdemAlg.IsCong.isSubalg_class`,
@@ -85,6 +91,59 @@ theorem IsCong.quotAlg_op_mk {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {�
     fun i => @Quotient.exact α hθ.setoid _ _
       (@Quotient.out_eq α hθ.setoid (Quotient.mk hθ.setoid (x i)))
 
+/-- Lifting a congruence-compatible algebra homomorphism yields a quotient-algebra homomorphism. -/
+theorem IsCong.quotAlg_lift_hom {sig : AlgSig} {α β : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} {σ : SetRel α α} {τ : SetRel β β}
+    (hσ : A.IsCong σ) (hτ : B.IsCong τ) (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    (hcompat : ∀ a₁ a₂ : α, (a₁, a₂) ∈ σ → (f a₁, f a₂) ∈ τ)
+    {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → Quotient hσ.setoid) :
+    Quotient.lift (fun a => Quotient.mk hτ.setoid (f a))
+        (fun _ _ h => Quotient.sound (hcompat _ _ h)) (hσ.quotAlg.op g x) =
+      hτ.quotAlg.op g (Quotient.lift (fun a => Quotient.mk hτ.setoid (f a))
+        (fun _ _ h => Quotient.sound (hcompat _ _ h)) ∘ x) := by
+  choose u hu using fun i => Quotient.exists_rep (x i)
+  rw [show x = fun i => Quotient.mk hσ.setoid (u i) from funext fun i => (hu i).symm,
+    hσ.quotAlg_op_mk,
+    show (Quotient.lift (fun a => Quotient.mk hτ.setoid (f a))
+        (fun _ _ h => Quotient.sound (hcompat _ _ h)) ∘ fun i => Quotient.mk hσ.setoid (u i)) =
+      fun i => Quotient.mk hτ.setoid (f (u i)) from rfl,
+    hτ.quotAlg_op_mk]
+  exact congrArg (Quotient.mk hτ.setoid) (hf g u)
+
+/-- Projecting the left coordinate of a binary subalgebra `R` from a subalgebra `B` modulo a
+congruence `τ` on `B` yields a binary subalgebra of `(B / τ) × C`. -/
+theorem isSubalg_quotLeft {sig : AlgSig} {α β : Type*}
+    {A : IdemAlg sig α} {C : IdemAlg sig β} {B : Set α} (hB : A.IsSubalg B)
+    {τ : SetRel B B} (hτ : hB.subtypeAlg.IsCong τ)
+    {R : SetRel α β} (hR : (A.prod C).IsSubalg R) :
+    (hτ.quotAlg.prod C).IsSubalg
+      {p : Quotient hτ.setoid × β |
+        ∃ a : B, Quotient.mk hτ.setoid a = p.1 ∧ (a.val, p.2) ∈ R} := by
+  intro _ g x hx
+  choose a hqa haR using hx
+  exact ⟨hB.subtypeAlg.op g a,
+    (hτ.quotAlg_op_mk g a).symm.trans (congrArg (hτ.quotAlg.op g) (funext hqa)),
+    hR.op_mem g (fun i => ((a i).val, (x i).2)) haR⟩
+
+/-- Projecting both coordinates of a binary subalgebra `T` on `A` from `B × B` modulo a
+congruence `τ` on `B` yields a binary subalgebra of `(B / τ) × (B / τ)`. -/
+theorem isSubalg_quotPair {sig : AlgSig} {α : Type*}
+    {A : IdemAlg sig α} {B : Set α} (hB : A.IsSubalg B)
+    {τ : SetRel B B} (hτ : hB.subtypeAlg.IsCong τ)
+    {T : SetRel α α} (hT : (A.prod A).IsSubalg T) :
+    (hτ.quotAlg.prod hτ.quotAlg).IsSubalg
+      {p : Quotient hτ.setoid × Quotient hτ.setoid |
+        ∃ x₁ x₂ : B, Quotient.mk hτ.setoid x₁ = p.1 ∧ Quotient.mk hτ.setoid x₂ = p.2 ∧
+          (x₁.val, x₂.val) ∈ T} := by
+  intro _ g x hx
+  choose x₁ x₂ hq₁ hq₂ hT₁₂ using hx
+  exact ⟨hB.subtypeAlg.op g x₁, hB.subtypeAlg.op g x₂,
+    (hτ.quotAlg_op_mk g x₁).symm.trans (congrArg (hτ.quotAlg.op g) (funext hq₁)),
+    (hτ.quotAlg_op_mk g x₂).symm.trans (congrArg (hτ.quotAlg.op g) (funext hq₂)),
+    hT.op_mem g (fun i => ((x₁ i).val, (x₂ i).val)) hT₁₂⟩
+
 /-- The quotient map `Quotient.mk hθ.setoid : A → hθ.quotAlg` preserves evaluation of every
 formal term. -/
 theorem IsCong.quotAlg_eval_mk {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {θ : SetRel α α}
@@ -96,6 +155,22 @@ theorem IsCong.quotAlg_eval_mk {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} 
   | func f _ ih =>
     simp only [eval, FirstOrder.Language.Term.realize_func, funMap_toStructure, ih]
     exact hθ.quotAlg_op_mk f _
+
+/-- A Taylor term descends to every quotient algebra `A / θ`. -/
+theorem hasTaylorTerm_quotient {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    (ht : A.HasTaylorTerm) {θ : SetRel α α} (hθ : A.IsCong θ) :
+    hθ.quotAlg.HasTaylorTerm := by
+  obtain ⟨k, t, hT⟩ := ht
+  refine ⟨k, t, fun i => ?_⟩
+  obtain ⟨u, v, huv, heq⟩ := hT i
+  refine ⟨u, v, huv, fun q₁ q₂ => ?_⟩
+  obtain ⟨x, rfl⟩ := Quotient.exists_rep q₁
+  obtain ⟨y, rfl⟩ := Quotient.exists_rep q₂
+  have hite : ∀ w : Fin k → Bool,
+      (fun j => if w j then Quotient.mk hθ.setoid x else Quotient.mk hθ.setoid y) =
+        fun j => Quotient.mk hθ.setoid (if w j then x else y) := fun w =>
+    funext fun j => by cases w j <;> rfl
+  rw [hite u, hite v, hθ.quotAlg_eval_mk t, hθ.quotAlg_eval_mk t, heq x y]
 
 /-- The equality relation `SetRel.id` is a congruence on every idempotent algebra. -/
 theorem isCong_id {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : A.IsCong SetRel.id :=
@@ -208,11 +283,8 @@ theorem IsCong.equivOfEqId_op {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
 theorem IsCong.equivOfEqId_symm_op {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
     {θ : SetRel α α} (hθ : A.IsCong θ) (hid : θ = SetRel.id)
     {n : ℕ} (f : sig.toLanguage.Functions n) (x : Fin n → Quotient hθ.setoid) :
-    (hθ.equivOfEqId hid).symm (hθ.quotAlg.op f x) = A.op f ((hθ.equivOfEqId hid).symm ∘ x) := by
-  exact (hθ.equivOfEqId hid).symm_apply_eq.mpr <|
-    (congrArg (hθ.quotAlg.op f) (funext fun i =>
-      ((hθ.equivOfEqId hid).apply_symm_apply (x i)).symm)).trans
-      (hθ.quotAlg_op_mk f ((hθ.equivOfEqId hid).symm ∘ x))
+    (hθ.equivOfEqId hid).symm (hθ.quotAlg.op f x) = A.op f ((hθ.equivOfEqId hid).symm ∘ x) :=
+  equiv_symm_hom (hθ.equivOfEqId hid) (hθ.equivOfEqId_op hid) f x
 
 /-- `A` is simple if its only congruences are equality (`SetRel.id`) and `Set.univ`. -/
 @[expose] def IsSimple {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : Prop :=

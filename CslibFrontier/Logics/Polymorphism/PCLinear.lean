@@ -117,15 +117,8 @@ public theorem IsGoodPC.of_equiv {m : ℕ} [NeZero m] {α β : Type*}
     rintro _ ⟨rfl⟩ x
     exact he x
   obtain ⟨hfin, ⟨a₁, a₂, hne⟩, hPC, hbin, hcent, k, t, htay⟩ := hA
-  have hpre {P : Set α → Prop} {Q : Set β → Prop}
-      (hP : ∀ S, S.Nonempty → S ≠ Set.univ → ¬ P S) (hPQ : ∀ S, Q S → P (e ⁻¹' S)) :
-      ∀ S, S.Nonempty → S ≠ Set.univ → ¬ Q S := fun S ⟨b, hb⟩ hU hQ =>
-    hP (e ⁻¹' S) ⟨e.symm b, Set.mem_preimage.mpr ((e.apply_symm_apply b).symm ▸ hb)⟩
-      (fun hpreU => hU (Set.eq_univ_of_forall fun y =>
-        e.apply_symm_apply y ▸ Set.eq_univ_iff_forall.mp hpreU (e.symm y)))
-      (hPQ S hQ)
   refine ⟨Finite.of_equiv α e, ⟨e a₁, e a₂, e.injective.ne hne⟩, hPC.of_equiv e he_all,
-    hpre hbin fun _ h => h.preimage e he_all, hpre hcent fun _ h => h.preimage e he_all,
+    hbin.of_surjHom e he_all e.surjective, hcent.of_surjHom e he_all e.surjective,
     k, t, fun i => ?_⟩
   obtain ⟨u, v, huv, heq⟩ := htay i
   refine ⟨u, v, huv, fun x y => ?_⟩
@@ -145,28 +138,14 @@ public theorem isGoodPC_quotAlg_of_isPolynomiallyComplete {m : ℕ} [NeZero m] {
     by_contra h
     push Not at h
     exact hθne (Set.eq_univ_of_forall fun p => h p.1 p.2)
-  have hpre {P : Set (Quotient hθ.setoid)} (hp : P.Nonempty) (hpU : P ≠ Set.univ) :
-      (Quotient.mk hθ.setoid ⁻¹' P).Nonempty ∧ Quotient.mk hθ.setoid ⁻¹' P ≠ Set.univ :=
-    ⟨hp.preimage Quotient.mk_surjective, fun hU => hpU <| Set.eq_univ_of_forall fun q =>
-      let ⟨y, hy⟩ := Quotient.exists_rep q
-      hy ▸ Set.eq_univ_iff_forall.mp hU y⟩
-  obtain ⟨k, t, hT⟩ := ht
   refine ⟨inferInstance,
     ⟨Quotient.mk hθ.setoid a, Quotient.mk hθ.setoid b, fun h => hab (Quotient.exact h)⟩,
     hPC,
-    fun B h1 h2 hB => hBAF _ (hpre h1 h2).1 (hpre h1 h2).2
-      (hB.preimage (Quotient.mk hθ.setoid) fun f y => (hθ.quotAlg_op_mk f y).symm),
-    fun C h1 h2 hC => hCF _ (hpre h1 h2).1 (hpre h1 h2).2
-      (hC.preimage (Quotient.mk hθ.setoid) fun f y => (hθ.quotAlg_op_mk f y).symm),
-    k, t, fun i => let ⟨u, v, huv, heq⟩ := hT i
-      ⟨u, v, huv, fun q₁ q₂ => by
-        obtain ⟨x, rfl⟩ := Quotient.exists_rep q₁
-        obtain ⟨y, rfl⟩ := Quotient.exists_rep q₂
-        have hite (w : Fin k → Bool) :
-            (fun j => if w j then Quotient.mk hθ.setoid x else Quotient.mk hθ.setoid y) =
-              fun j => Quotient.mk hθ.setoid (if w j then x else y) :=
-          funext fun j => by cases w j <;> rfl
-        rw [hite u, hite v, hθ.quotAlg_eval_mk t, hθ.quotAlg_eval_mk t, heq x y]⟩⟩
+    hBAF.of_surjHom (Quotient.mk hθ.setoid) (fun f y => (hθ.quotAlg_op_mk f y).symm)
+      Quotient.mk_surjective,
+    hCF.of_surjHom (Quotient.mk hθ.setoid) (fun f y => (hθ.quotAlg_op_mk f y).symm)
+      Quotient.mk_surjective,
+    hasTaylorTerm_quotient ht hθ⟩
 
 /-- Inductive structural decomposition of a subalgebra `R ⊆ (∀ j : Fin n, β j) × δ` that projects
 onto every admissible polynomially complete factor `β j` and onto the entire finite
@@ -237,8 +216,7 @@ theorem subdirect_pc_sum_decomp_fin
         obtain ⟨y, _, hyS⟩ := hdecomp hxR
         exact ⟨(y, u), hx0 ▸ hyS⟩⟩
     have hcong : (P 0).IsCong (linkedRel S.inv) :=
-      ⟨⟨linkedRel_refl S.inv, linkedRel_symm, linkedRel_trans⟩,
-        isSubalg_linkedRel (isSubalg_inv hS) hSsub.2⟩
+      isCong_linkedRel (isSubalg_inv hS) hSsub.2
     have (a : Fin r) : Finite (γ a) := (hQ a).1
     have : Finite (β 0) := (hP 0).1
     have : Nontrivial (β 0) := (hP 0).2.1
@@ -696,15 +674,9 @@ private theorem central_image_eq_univ_of_surj {sig : AlgSig} {γ α : Type*} [Fi
     (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (u : Fin n → γ),
       f (X.op g u) = P.op g (f ∘ u))
     (hsurj : Set.range f = Set.univ) {S : Set γ} (hSne : S.Nonempty) (hS : X.IsCentralSubalg S) :
-    f '' S = Set.univ := by
-  refine by_contra fun hneU => hCF (f '' S) (hSne.image f) hneU ?_
-  have hR : (X.prod P).IsSubalg {p | p.2 = f p.1} := fun _ g u hu =>
-    (congrArg (P.op g) (funext hu)).trans (hf g _).symm
-  have hR2 : ∀ a : α, ∃ x : γ, a = f x := fun a =>
-    let ⟨x, hx⟩ := Set.eq_univ_iff_forall.mp hsurj a; ⟨x, hx.symm⟩
-  have himg : {a : α | ∃ x ∈ S, a = f x} = f '' S :=
-    Set.ext fun _ => ⟨fun ⟨x, hx, h⟩ => ⟨x, hx, h.symm⟩, fun ⟨x, hx, h⟩ => ⟨x, hx, h.symm⟩⟩
-  exact himg ▸ central_image hR hR2 hS
+    f '' S = Set.univ :=
+  by_contra fun hneU => hCF (f '' S) (hSne.image f) hneU
+    (isCentralSubalg_image_of_surjHom f hf (Set.range_eq_univ.mp hsurj) hS)
 
 /-- Restricting an onto-or-constant `wnuSig m` homomorphism `g : X → D` to a nonempty fiber
 `{x | π₀ x = q₀}` of an onto-or-constant homomorphism `π₀ : X → B₀` preserves the onto-or-constant
@@ -761,15 +733,8 @@ theorem pc_range_after_binary {sig : AlgSig} {γ α : Type*}
   rcases S.eq_empty_or_nonempty with rfl | hSne
   · exact Or.inr (by simp only [Set.image_empty, Set.subsingleton_empty])
   rcases hrc with hsurj | hsub
-  · obtain ⟨t, ht⟩ := hS
-    refine Or.inl (by_contra fun hneU => hBAF (f '' S) (hSne.image f) hneU ⟨t, ?_⟩)
-    have hR : (X.prod P).IsSubalg {p | p.2 = f p.1} := fun _ g u hu =>
-      (congrArg (P.op g) (funext hu)).trans (hf g _).symm
-    have hR2 : ∀ a : α, ∃ x : γ, a = f x := fun a =>
-      let ⟨x, hx⟩ := Set.eq_univ_iff_forall.mp hsurj a; ⟨x, hx.symm⟩
-    have himg : {a : α | ∃ x ∈ S, a = f x} = f '' S :=
-      Set.ext fun _ => ⟨fun ⟨x, hx, h⟩ => ⟨x, hx, h.symm⟩, fun ⟨x, hx, h⟩ => ⟨x, hx, h.symm⟩⟩
-    exact himg ▸ ht.image_right hR hR2
+  · exact Or.inl (by_contra fun hneU => hBAF (f '' S) (hSne.image f) hneU
+      (isBinAbsorbing_image_of_surjHom f hf (Set.range_eq_univ.mp hsurj) hS))
   · exact Or.inr (hsub.anti (Set.image_subset_range f S))
 
 /-- Restricting a `wnuSig m` algebra `X` to the common fiber `{x | ∀ i, π i x = q i}` of finitely
