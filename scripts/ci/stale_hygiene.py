@@ -42,10 +42,12 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -1071,6 +1073,7 @@ def apply_actions(
     *,
     runner: Any = subprocess.run,
     sleep: Any = time.sleep,
+    draft_token: str | None = None,
 ) -> int:
   """Execute selected PR and issue actions fail-closed; return count of failed items."""
   failures = 0
@@ -1083,7 +1086,17 @@ def apply_actions(
         failures += 1
       sleep(0.5)
     elif action == "pr_convert_to_draft":
-      if not _convert_pr_to_draft(str(rec["node_id"]), runner=runner):
+      # An absent variable preserves local gh auth. An empty workflow output is
+      # a missing credential, never permission to fall back to the job token.
+      if draft_token == "":
+        print("stale_hygiene: draft conversion needs STALE_DRAFT_APP_CLIENT_ID "
+              "and a working App federation policy on main", file=sys.stderr)
+        failures += 1
+        continue
+      draft_runner = runner
+      if draft_token is not None:
+        draft_runner = partial(runner, env={**os.environ, "GH_TOKEN": draft_token})
+      if not _convert_pr_to_draft(str(rec["node_id"]), runner=draft_runner):
         failures += 1
         continue
       sleep(0.5)
@@ -1283,6 +1296,8 @@ def main(argv: list[str] | None = None) -> int:
   args = p.parse_args(argv)
   _validate_args(args)
 
+  # Keep the App credential out of every inherited subprocess environment.
+  draft_token = os.environ.pop("STALE_DRAFT_TOKEN", None)
   owner, name = args.repo.split("/", 1)
   now = dt.datetime.now(dt.timezone.utc)
   doc_refs = collect_doc_referenced_issues(ROOT, repo=args.repo)
@@ -1325,7 +1340,7 @@ def main(argv: list[str] | None = None) -> int:
   if not args.apply:
     return 0
 
-  failures = apply_actions(args.repo, stale_prs, stale_issues)
+  failures = apply_actions(args.repo, stale_prs, stale_issues, draft_token=draft_token)
   return 1 if failures else 0
 
 
