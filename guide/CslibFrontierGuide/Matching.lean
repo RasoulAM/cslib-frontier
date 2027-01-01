@@ -218,9 +218,42 @@ a cover for that `Graph` value.
 
 Elsewhere, Frontier's [explicitly bipartitioned solver][hopcroft-karp] takes a Boolean
 matrix `Fin m × Fin r → Bool` and returns both a maximum matching and a minimum cover,
-with checked correctness. Frontier also has other theorems about bipartite graphs. What is
-missing here is a reader bridge between these representations and a general graph-class
-restriction index. That is a coverage and navigation gap, not an open-problem claim.
+with checked correctness. Frontier also has other theorems about bipartite graphs. Beyond
+the concrete bridge below, the missing pieces are a reusable adapter between these
+representations and a general graph-class restriction index. Those are coverage and
+navigation gaps, not open-problem claims.
+
+Here is the bridge on our four-vertex path. Put even names on the left and odd
+names on the right. Row 0 meets column 0; row 1 meets both columns. The checked
+equivalence says this three-entry Boolean matrix has exactly the path's
+left-to-right edges.
+
+```lean
+def path4Matrix (e : Fin 2 × Fin 2) : Bool :=
+  decide (e.1.val = 1 ∨ (e.1.val = 0 ∧ e.2.val = 0))
+
+def path4Left (u : Fin 2) : ℕ := 2 * u.val
+
+def path4Right (v : Fin 2) : ℕ := 2 * v.val + 1
+
+example : ∀ u v,
+    path4Matrix (u, v) = true ↔
+      path4.toSimpleGraph.Adj (path4Left u) (path4Right v) := by
+  have bridge : ∀ u v,
+      path4Matrix (u, v) =
+        path4.adjBool (path4Left u) (path4Right v) := by
+    decide +kernel
+  intro u v
+  rw [← Graph.adjBool_eq_true_iff, bridge]
+```
+
+The matrix is now ready for the explicitly bipartitioned solver linked above.
+That solver returns vertices in the two finite index types, not the original
+natural-number names: translate its left output with `path4Left` and its right
+output with `path4Right`.
+
+This is a checked example bridge, not yet a reusable adapter from an arbitrary
+`G : Graph` plus a proved bipartition. The generic adapter is still missing.
 
 *What does bipartiteness buy?* Split the path into `0, 2` on the left and `1, 3` on the
 right. Every edge crosses. On any such graph, Kőnig–Egerváry duality says the maximum
