@@ -38,6 +38,8 @@ threshold for `ρ`; and `σ = ρ / 2`. Every remaining bound is a polynomial in 
 
 `DiagonalScale.diagonalLiterals` reads off from `DiagonalScale` the bounds on the public literals
 of the run, the scalars that the verifier writes into its words.
+`DiagonalScale.index_lt_two_pow` puts the exponent and index bounds of the Cartier entry below
+the word, from the parser's share of the large clock.
 
 ## Main definitions
 
@@ -51,6 +53,8 @@ of the run, the scalars that the verifier writes into its words.
 
 * `exists_diagonalScale`: eventually some local clock, suffix and depth satisfy `DiagonalScale`.
 * `DiagonalScale.diagonalLiterals`: the diagonal scales bound the public literals of the run.
+* `DiagonalScale.index_lt_two_pow`: with `S ≤ clock`, the exponent bound and twice the index bound
+  of the entry are below `2 ^ wc`.
 
 ## References
 
@@ -381,5 +385,24 @@ theorem DiagonalScale.diagonalLiterals {K D : Type} [Fintype D] {T : BlockTables
       input := by fits
       processors := by fits
       size := by fits }
+
+/-- **The entry's index and exponents fit the word at the diagonal scales.** When `S ≤ clock`,
+the exponent bound `R * (2 * n - 1)` and twice the index bound `4 * (R * (2 * n - 1) + S + 2)` are
+below `2 ^ wc`: `clock ≤ n * R` (`clockMax`), the parser's share of the large clock `clockC`
+covers both, and `clockC` fits the word. -/
+theorem DiagonalScale.index_lt_two_pow {K D : Type} [Fintype D] {T : BlockTables K D}
+    {card : ℕ} {i t : Params}
+    {per C e rV hdrBound c_loc d_loc n R sz wc clock clockC m r k Rc pad budget : ℕ}
+    (hscale : DiagonalScale T card i t per C e rV hdrBound c_loc d_loc n R sz wc clock clockC m r
+      k Rc pad budget) {S : ℕ} (hS : S ≤ clock) :
+    R * (2 * n - 1) < 2 ^ wc ∧ 2 * (4 * (R * (2 * n - 1) + S + 2)) < 2 ^ wc := by
+  have := hscale.clockMax
+  have := Nat.mul_le_mul_left R (Nat.sub_le (2 * n) 1)
+  have : R * (2 * n) = 2 * (R * n) := by ring
+  have := Nat.mul_le_mul_left (R * n) (Nat.le_add_left 418 (84 * wc))
+  have := Nat.mul_comm n R
+  have := hscale.parser
+  have := fits_iff.mp hscale.diagonalLiterals.largeClock
+  omega
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob
