@@ -1,7 +1,8 @@
 /-
-Copyright (c) 2026 The Tau Ceti contributors, 2026 Brandon Weeks. All rights reserved.
+Copyright (c) 2026 The Tau Ceti contributors, 2026 Brandon Weeks, Samuel Schlesinger.
+All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: The Tau Ceti contributors, Brandon Weeks
+Authors: The Tau Ceti contributors, Brandon Weeks, Samuel Schlesinger
 -/
 
 module
@@ -9,6 +10,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.FieldTheory.Minpoly.IsConjRoot
+public import Mathlib.LinearAlgebra.Dimension.Finrank
 public import Mathlib.RingTheory.Trace.Defs
 import CslibFrontier.Foundations.FieldTheory.Finite.ConjugateRoots
 import Mathlib.FieldTheory.Finite.Extension
@@ -38,6 +40,8 @@ distinctness) or domain (for the root list) that is an `F`-algebra, and conjugac
   first `deg` iterates.
 * `Cslib.ncard_isConjRoot`: an element has as many conjugates as its degree.
 * `Cslib.trace_pow_card_pow`: the Frobenius iterates of an element have the same trace.
+* `Cslib.irreducible_map_of_coprime_finrank`: an irreducible polynomial over a finite field remains
+  irreducible over any finite extension of coprime degree.
 
 ## References
 
@@ -59,6 +63,8 @@ public section
 namespace Cslib
 
 open Polynomial Function
+
+section
 
 variable {F E : Type*} [Field F] [Fintype F] {p : F[X]}
 
@@ -152,5 +158,56 @@ theorem trace_pow_card_pow {K : Type*} [Field K] [Algebra F K] (x : K) (s : ℕ)
       rw [pow_succ, pow_mul, ← h, Algebra.trace_eq_of_algEquiv, ih]
   · rw [Algebra.trace_eq_zero_of_not_exists_basis F fun ⟨_, ⟨B⟩⟩ => hE (Module.Finite.of_basis B),
       LinearMap.zero_apply, LinearMap.zero_apply]
+
+end
+
+/-- Irreducibility lifting across finite-field extensions of coprime degree: if `p : K[X]` is
+irreducible over a finite field `K` and `Nat.Coprime p.natDegree (Module.finrank K F)`, then
+`p.map (algebraMap K F)` remains irreducible over `F`. -/
+theorem irreducible_map_of_coprime_finrank {K F : Type*} [Field K] [Field F]
+    [Finite F] [Algebra K F] {p : K[X]} (hp : Irreducible p)
+    (hcop : Nat.Coprime p.natDegree (Module.finrank K F)) :
+    Irreducible (p.map (algebraMap K F)) := by
+  have : Finite K := Finite.of_injective (algebraMap K F) (algebraMap K F).injective
+  let _ : Fintype K := Fintype.ofFinite K
+  let _ : Fintype F := Fintype.ofFinite F
+  set P := p.map (algebraMap K F)
+  have hP_deg : P.natDegree = p.natDegree :=
+    Polynomial.natDegree_map_eq_of_injective (algebraMap K F).injective p
+  have hP_pos : 0 < P.natDegree := hP_deg ▸ hp.natDegree_pos
+  have hP_ne : P ≠ 0 := fun h0 => by simp [h0] at hP_pos
+  have hfac_deg : ∀ g : F[X], Irreducible g → g ∣ P → P.natDegree ≤ g.natDegree := by
+    intro g hg_irr hg_dvd
+    have : Fact (Irreducible g) := ⟨hg_irr⟩
+    let L := AdjoinRoot g
+    let pb := AdjoinRoot.powerBasis hg_irr.ne_zero
+    have : Module.Finite K F := Module.Finite.of_finite
+    have : Module.Finite F L := pb.finite
+    have : Module.Finite K L := Module.Finite.trans F L
+    have : Finite L := Module.finite_of_finite K
+    let _ : Fintype L := Fintype.ofFinite L
+    have hcardL : Fintype.card L = Fintype.card K ^ (Module.finrank K F * g.natDegree) := by
+      rw [Module.card_eq_pow_finrank (K := K), ← Module.finrank_mul_finrank K F L, pb.finrank,
+        AdjoinRoot.powerBasis_dim]
+    have hroot : Polynomial.aeval (AdjoinRoot.root g) p = 0 := by
+      obtain ⟨h, hh⟩ := hg_dvd
+      rw [show Polynomial.aeval (AdjoinRoot.root g) p = Polynomial.aeval (AdjoinRoot.root g) P by
+        simp [P, Polynomial.aeval_map_algebraMap], hh, map_mul, AdjoinRoot.aeval_eq,
+        AdjoinRoot.mk_self, zero_mul]
+    have hdvd : p.natDegree ∣ Module.finrank K F * g.natDegree :=
+      (Cslib.pow_card_pow_eq_self_iff hp hroot).mp (hcardL ▸ FiniteField.pow_card _)
+    exact hP_deg ▸ Nat.le_of_dvd hg_irr.natDegree_pos (hcop.dvd_of_dvd_mul_left hdvd)
+  refine ⟨fun hu => by simp [Polynomial.natDegree_eq_zero_of_isUnit hu] at hP_pos, ?_⟩
+  intro a b hab
+  by_contra hnot
+  push Not at hnot
+  have ha0 : a ≠ 0 := fun h0 => hP_ne (by simp [hab, h0])
+  have hb0 : b ≠ 0 := fun h0 => hP_ne (by simp [hab, h0])
+  obtain ⟨g, hg_irr, hg_dvd⟩ := WfDvdMonoid.exists_irreducible_factor hnot.1 ha0
+  have hge := hfac_deg g hg_irr (hg_dvd.trans ⟨b, hab⟩)
+  have hga : g.natDegree ≤ a.natDegree := Polynomial.natDegree_le_of_dvd hg_dvd ha0
+  have hab_deg : P.natDegree = a.natDegree + b.natDegree := hab ▸ Polynomial.natDegree_mul ha0 hb0
+  exact hnot.2 (Polynomial.isUnit_iff_degree_eq_zero.mpr
+    ((Polynomial.degree_eq_natDegree hb0).trans (by simp [show b.natDegree = 0 by omega])))
 
 end Cslib
