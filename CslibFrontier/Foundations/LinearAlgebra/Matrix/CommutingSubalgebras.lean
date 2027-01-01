@@ -290,7 +290,7 @@ theorem gerstenhaber_commuting_finrank_le (F : Type u) [Field F] {n : ℕ}
   have hfin := (Subalgebra.equivMapOfInjective
     (Algebra.adjoin F ({A, B} : Set (Matrix (Fin n) (Fin n) F)))
     φ.toAlgHom φ.injective).toLinearEquiv.finrank_eq
-  rw [AlgHom.map_adjoin, AlgEquiv.coe_toAlgHom, Set.image_pair, hφA] at hfin
+  rw [Algebra.map_adjoin, AlgEquiv.coe_toAlgHom, Set.image_pair, hφA] at hfin
   exact hfin ▸ (gerstenhaber_blockDiagonal' fs hmonic hdeg hchain (φ B)
     (by rw [← hφA, ← map_mul, ← map_mul, hcomm])).trans_eq hsum
 

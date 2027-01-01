@@ -75,7 +75,7 @@ theorem Cslib.ForMathlib.Ideal.Quotient.adjoin_range_mk_comp_eq_top {k I A : Typ
     [CommRing A] [Algebra k A] (x : I → A) (hg : adjoin k (range x) = ⊤) (J : Ideal A) :
     adjoin k (range (Ideal.Quotient.mk J ∘ x)) = ⊤ := by
   change adjoin k (range (Ideal.Quotient.mkₐ k J ∘ x)) = ⊤
-  rw [Set.range_comp, ← AlgHom.map_adjoin, hg, Algebra.map_top, AlgHom.range_eq_top]
+  rw [Set.range_comp, ← Algebra.map_adjoin, hg, Algebra.map_top, AlgHom.range_eq_top]
   exact Ideal.Quotient.mk_surjective
 
 namespace Cslib.ForMathlib.MvPolynomial

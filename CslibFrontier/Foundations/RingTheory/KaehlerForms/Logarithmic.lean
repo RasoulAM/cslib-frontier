@@ -612,7 +612,7 @@ private theorem algebraicIndependent_matrix_zpow_of_gl {d : ℕ} {f : Fin d → 
   have hf' : AlgebraicIndependent F f' := AlgebraicIndependent.of_comp L.val hf
   have hmap : Subalgebra.map L.val (Algebra.adjoin F (Set.range g')) =
       Algebra.adjoin F (Set.range g) := by
-    rw [AlgHom.map_adjoin, ← Set.range_comp]
+    rw [Algebra.map_adjoin, ← Set.range_comp]
     rfl
   have halg : Algebra.IsAlgebraic (Algebra.adjoin F (Set.range g')) L := ⟨fun x => by
     obtain ⟨r, hr, s, hs, hdiv⟩ := IntermediateField.mem_adjoin_iff_div.mp x.property
