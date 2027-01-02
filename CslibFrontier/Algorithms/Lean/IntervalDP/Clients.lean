@@ -36,16 +36,19 @@ Two classical clients instantiate the recurrence:
    `matrixChainWeight dims i k j = dims i * dims k * dims j`. `isLeast_matrixChainCost` proves
    that `intervalOptCost (matrixChainWeight dims) i j` is the minimum scalar-multiplication cost
    over all full parenthesizations of `A_{i + 1} ⋯ A_j`.
-2. **Optimal polygon triangulation**: a convex `(j - i + 1)`-gon on vertices `i, …, j`, where a
-   split tree encodes its dual triangulation into `j - i - 1` triangles (`triangles`,
-   `length_triangles`) and `j - i - 2` pairwise non-crossing internal chords (`diagonals`,
-   `length_diagonals`, `diagonals_nonCrossing`). `isLeast_triangulationCost` proves optimality
-   for any triangle weight `w : Triangle → β`.
+2. **Optimal polygon triangulation**: combinatorially modeling triangulations of a
+   `(j - i + 1)`-gon on ordered vertices `i, …, j` as split trees `IsSplitTree i j`, yielding
+   `j - i - 1` distinct triangles (`triangles`, `length_triangles`, `nodup_triangles`) and
+   `j - i - 2` distinct pairwise non-crossing internal chords excluding the boundary chord
+   `(i, j)` (`diagonals`, `length_diagonals`, `nodup_diagonals`, `mem_diagonals_bounds`,
+   `diagonals_nonCrossing`). `isLeast_triangulationCost` proves combinatorial optimality over all
+   split-tree triangulations for any triangle weight `w : Triangle → β`.
 
 Unlike Knuth's weight for optimal binary search trees, general matrix-chain multiplication fails
 both the quadrangle inequality (`OptimalBST.QuadrangleIneq`) on its optimal cost table and
 monotonicity of optimal split points under every tie-breaking rule
-(`exists_matrixChain_not_quadrangleIneq_and_not_split_mono`, witnessed by `[1, 1, 2, 5, 1]`).
+(`exists_matrixChain_not_quadrangleIneq_and_not_split_mono`, witnessed by the strictly positive
+dimension chain `[1, 1, 2, 5, 1]` padded with `1`).
 
 ## Main definitions
 
@@ -72,13 +75,16 @@ monotonicity of optimal split points under every tie-breaking rule
 * `Cslib.Algorithms.Lean.IntervalDP.isLeast_matrixChainCost`: optimality for matrix-chain
   multiplication.
 * `Cslib.Algorithms.Lean.IntervalDP.length_triangles`,
+  `Cslib.Algorithms.Lean.IntervalDP.nodup_triangles`,
   `Cslib.Algorithms.Lean.IntervalDP.length_diagonals`,
+  `Cslib.Algorithms.Lean.IntervalDP.nodup_diagonals`,
+  `Cslib.Algorithms.Lean.IntervalDP.mem_diagonals_bounds`,
   `Cslib.Algorithms.Lean.IntervalDP.diagonals_nonCrossing`,
-  `Cslib.Algorithms.Lean.IntervalDP.isLeast_triangulationCost`: geometric validity and optimality
-  for convex polygon triangulation.
+  `Cslib.Algorithms.Lean.IntervalDP.isLeast_triangulationCost`: combinatorial validity and
+  optimality over split-tree triangulations.
 * `Cslib.Algorithms.Lean.IntervalDP.exists_matrixChain_not_quadrangleIneq_and_not_split_mono`:
-  checked counterexample where matrix-chain optimal cost fails `QuadrangleIneq` and every optimal
-  split violates split monotonicity.
+  checked strictly positive dimension chain whose matrix-chain optimal cost fails
+  `QuadrangleIneq` and whose optimal splits violate split monotonicity.
 
 ## References
 
@@ -586,8 +592,7 @@ theorem isLeast_matrixChainCost (dims : ℕ → ℕ) {i j : ℕ} (hij : i < j) :
 
 /-! ### Client 2: Optimal polygon triangulation -/
 
-/-- A triangle `(a, b, c)` in a triangulation of a convex polygon with ordered vertices
-`a < b < c`. -/
+/-- A combinatorial triangle `(a, b, c)` on ordered polygon vertices `a < b < c`. -/
 @[ext]
 structure Triangle where
   /-- First vertex index. -/
@@ -604,19 +609,32 @@ structure Triangle where
   | _, _, .nil => []
   | i, j, .node k l r => ⟨i, k, j⟩ :: (triangles i k l ++ triangles k j r)
 
-/-- An internal chord `(u, v)` (`u + 1 < v`) of a convex polygon triangulation. -/
+/-- A chord `(u, v)` connecting polygon vertices `u` and `v`; internal diagonals produced by
+`diagonals` satisfy `u + 1 < v`. -/
 @[ext]
 structure Chord where
-  /-- Smaller endpoint index. -/
+  /-- First endpoint index. -/
   u : ℕ
-  /-- Larger endpoint index. -/
+  /-- Second endpoint index. -/
   v : ℕ
   deriving DecidableEq
 
-/-- Two chords `(u₁, v₁)` and `(u₂, v₂)` cross if their endpoints alternate strictly in cyclic
-order. -/
+/-- Two undirected chords `{u₁, v₁}` and `{u₂, v₂}` cross if their normalized endpoints
+`(min u₁ v₁, max u₁ v₁)` and `(min u₂ v₂, max u₂ v₂)` alternate strictly in cyclic order. -/
 @[expose] def ChordsCross (e₁ e₂ : Chord) : Prop :=
-  (e₁.u < e₂.u ∧ e₂.u < e₁.v ∧ e₁.v < e₂.v) ∨ (e₂.u < e₁.u ∧ e₁.u < e₂.v ∧ e₂.v < e₁.v)
+  let a₁ := min e₁.u e₁.v
+  let b₁ := max e₁.u e₁.v
+  let a₂ := min e₂.u e₂.v
+  let b₂ := max e₂.u e₂.v
+  (a₁ < a₂ ∧ a₂ < b₁ ∧ b₁ < b₂) ∨ (a₂ < a₁ ∧ a₁ < b₂ ∧ b₂ < b₁)
+
+instance (e₁ e₂ : Chord) : Decidable (ChordsCross e₁ e₂) :=
+  inferInstanceAs <| Decidable <|
+    let a₁ := min e₁.u e₁.v
+    let b₁ := max e₁.u e₁.v
+    let a₂ := min e₂.u e₂.v
+    let b₂ := max e₂.u e₂.v
+    (a₁ < a₂ ∧ a₂ < b₁ ∧ b₁ < b₂) ∨ (a₂ < a₁ ∧ a₁ < b₂ ∧ b₂ < b₁)
 
 /-- The internal diagonals (chords strictly separating non-adjacent vertices) of the triangulation
 represented by split tree `t` on vertices `i, …, j`. -/
@@ -626,7 +644,7 @@ represented by split tree `t` on vertices `i, …, j`. -/
     (if i + 1 < k then [⟨i, k⟩] else []) ++ (if k + 1 < j then [⟨k, j⟩] else []) ++
       diagonals i k l ++ diagonals k j r
 
-/-- A convex `(j - i + 1)`-gon triangulates into exactly `j - i - 1` triangles. -/
+/-- A split-tree triangulation of a `(j - i + 1)`-gon has exactly `j - i - 1` triangles. -/
 theorem length_triangles {i j : ℕ} {t : BinaryTree ℕ} (h : IsSplitTree i j t) :
     (triangles i j t).length = j - i - 1 := by
   induction h <;>
@@ -640,7 +658,18 @@ theorem mem_triangles_bounds {i j : ℕ} {t : BinaryTree ℕ} (h : IsSplitTree i
   | leaf _ => cases hT
   | split hik hkj _ _ ihl ihr => grind [triangles]
 
-/-- A convex `(j - i + 1)`-gon triangulation has `j - i - 2` internal diagonals. -/
+/-- The triangles produced by a split tree on `[i, j]` are pairwise distinct. -/
+theorem nodup_triangles {i j : ℕ} {t : BinaryTree ℕ} (h : IsSplitTree i j t) :
+    (triangles i j t).Nodup := by
+  induction h with
+  | leaf _ => simp [triangles]
+  | split hik hkj hl hr ihl ihr =>
+    have hlb := @mem_triangles_bounds _ _ _ hl
+    have hrb := @mem_triangles_bounds _ _ _ hr
+    rw [triangles, List.nodup_cons, List.nodup_append]
+    exact ⟨fun hmem => by grind, ihl, ihr, fun _ h₁ h₂ => by grind⟩
+
+/-- A split-tree triangulation of a `(j - i + 1)`-gon has `j - i - 2` internal diagonals. -/
 theorem length_diagonals {i j : ℕ} {t : BinaryTree ℕ} (h : IsSplitTree i j t) :
     (diagonals i j t).length = j - i - 2 := by
   induction h with
@@ -648,23 +677,25 @@ theorem length_diagonals {i j : ℕ} {t : BinaryTree ℕ} (h : IsSplitTree i j t
   | split hik hkj _ _ ihl ihr => grind [diagonals]
 
 /-- Every internal diagonal of a split tree on `[i, j]` connects non-adjacent vertices inside
-`[i, j]`. -/
+`[i, j]` and is not the outer boundary chord `(i, j)`. -/
 theorem mem_diagonals_bounds {i j : ℕ} {t : BinaryTree ℕ} (h : IsSplitTree i j t)
     {e : Chord} (he : e ∈ diagonals i j t) :
-    i ≤ e.u ∧ e.u + 1 < e.v ∧ e.v ≤ j := by
+    i ≤ e.u ∧ e.u + 1 < e.v ∧ e.v ≤ j ∧ ¬ (e.u = i ∧ e.v = j) := by
   induction h with
   | leaf _ => cases he
-  | @split i j k _ _ hik hkj _ _ ihl ihr =>
-    simp only [diagonals, List.mem_append] at he
-    rcases he with ((h1 | h2) | h3) | h4
-    · by_cases hlt : i + 1 < k
-      · exact (List.mem_singleton.1 (ite_eq_left hlt ▸ h1)) ▸ ⟨le_rfl, hlt, hkj.le⟩
-      · exact (List.not_mem_nil (ite_eq_right hlt ▸ h1)).elim
-    · by_cases hlt : k + 1 < j
-      · exact (List.mem_singleton.1 (ite_eq_left hlt ▸ h2)) ▸ ⟨hik.le, hlt, le_rfl⟩
-      · exact (List.not_mem_nil (ite_eq_right hlt ▸ h2)).elim
-    · exact ⟨(ihl h3).1, (ihl h3).2.1, (ihl h3).2.2.trans hkj.le⟩
-    · exact ⟨hik.le.trans (ihr h4).1, (ihr h4).2.1, (ihr h4).2.2⟩
+  | split hik hkj _ _ ihl ihr => grind [diagonals]
+
+/-- The internal diagonals produced by a split tree on `[i, j]` are pairwise distinct. -/
+theorem nodup_diagonals {i j : ℕ} {t : BinaryTree ℕ} (h : IsSplitTree i j t) :
+    (diagonals i j t).Nodup := by
+  induction h with
+  | leaf _ => simp [diagonals]
+  | split hik hkj hl hr ihl ihr =>
+    have hlb := @mem_diagonals_bounds _ _ _ hl
+    have hrb := @mem_diagonals_bounds _ _ _ hr
+    simp only [diagonals, List.nodup_append]
+    exact ⟨⟨⟨by split_ifs <;> simp, by split_ifs <;> simp, by grind⟩, ihl, by grind⟩,
+      ihr, by grind⟩
 
 /-- **Non-crossing property**: no two internal diagonals of a split-tree triangulation cross. -/
 theorem diagonals_nonCrossing {i j : ℕ} {t : BinaryTree ℕ} (h : IsSplitTree i j t) :
@@ -689,9 +720,10 @@ theorem triangulationCost_eq_splitTreeCost (w : Triangle → β) (i j : ℕ) (t 
   induction t generalizing i j <;>
     simp_all [triangulationCost, triangles, splitTreeCost, add_assoc]
 
-/-- **Optimality of polygon triangulation**: for any triangle weight `w : Triangle → β`,
-`intervalOptCost (fun a b c => w ⟨a, b, c⟩) i j` is the least triangulation weight over all
-split-tree triangulations of the convex `(j - i + 1)`-gon on vertices `i, …, j`. -/
+/-- **Combinatorial optimality over split-tree triangulations**: for any triangle weight
+`w : Triangle → β`, `intervalOptCost (fun a b c => w ⟨a, b, c⟩) i j` is the least triangulation
+weight over all split-tree triangulations (`IsSplitTree i j`) of the `(j - i + 1)`-gon on
+vertices `i, …, j`. -/
 theorem isLeast_triangulationCost [LinearOrder β] [IsOrderedAddMonoid β] (w : Triangle → β)
     {i j : ℕ} (hij : i < j) :
     IsLeast {c | ∃ t, IsSplitTree i j t ∧ triangulationCost w i j t = c}
@@ -703,16 +735,23 @@ end TriangulationCost
 
 /-! ### Failure of quadrangle inequality and split monotonicity for matrix-chain multiplication -/
 
-/-- Four-matrix counterexample dimensions `[1, 1, 2, 5, 1]`. -/
+/-- Four-matrix counterexample dimensions `[1, 1, 2, 5, 1]`, padded with `1` out of bounds so every
+dimension is strictly positive. -/
 private def counterexampleDims (i : ℕ) : ℕ :=
-  [1, 1, 2, 5, 1].getD i 0
+  [1, 1, 2, 5, 1].getD i 1
 
 /-- **Failure of Yao's quadrangle inequality and optimal-split monotonicity for matrix-chain
-multiplication**: there exists a dimension chain whose optimal cost table violates
-`OptimalBST.QuadrangleIneq` and whose unique optimal splits satisfy `K(0, 3) = 2 > 1 = K(0, 4)`,
-so optimal split points are non-monotone under every tie-breaking rule. -/
+multiplication**: there exists a strictly positive dimension chain (`∀ i, 0 < dims i`) whose
+optimal cost table violates `OptimalBST.QuadrangleIneq` on `0 ≤ 1 ≤ 3 ≤ 4` and whose unique
+optimal splits satisfy `K(0, 3) = 2 > 1 = K(0, 4)`, so optimal split points are non-monotone under
+every tie-breaking rule. -/
 theorem exists_matrixChain_not_quadrangleIneq_and_not_split_mono :
     ∃ dims : ℕ → ℕ,
+      (∀ i, 0 < dims i) ∧
+      intervalOptCost (matrixChainWeight dims) 0 4 +
+          intervalOptCost (matrixChainWeight dims) 1 3 <
+        intervalOptCost (matrixChainWeight dims) 0 3 +
+          intervalOptCost (matrixChainWeight dims) 1 4 ∧
       ¬ QuadrangleIneq (intervalOptCost (matrixChainWeight dims)) ∧
       ∀ k₁ ∈ Ioo 0 3,
         (∀ k' ∈ Ioo 0 3,
@@ -722,9 +761,19 @@ theorem exists_matrixChain_not_quadrangleIneq_and_not_split_mono :
         (∀ k' ∈ Ioo 0 4,
           intervalSplitCost (matrixChainWeight dims) 0 4 k₂ ≤
             intervalSplitCost (matrixChainWeight dims) 0 4 k') →
-        k₂ < k₁ :=
-  ⟨counterexampleDims, fun hqi =>
-    absurd (hqi (show 0 ≤ 1 by decide) (show 1 ≤ 3 by decide) (show 3 ≤ 4 by decide)) (by decide),
+        k₂ < k₁ := by
+  have hpos : ∀ i, 0 < counterexampleDims i := by
+    intro i
+    rcases i with _ | _ | _ | _ | _ | i <;> simp [counterexampleDims]
+  have hviol :
+      intervalOptCost (matrixChainWeight counterexampleDims) 0 4 +
+          intervalOptCost (matrixChainWeight counterexampleDims) 1 3 <
+        intervalOptCost (matrixChainWeight counterexampleDims) 0 3 +
+          intervalOptCost (matrixChainWeight counterexampleDims) 1 4 := by
+    decide
+  exact ⟨counterexampleDims, hpos, hviol,
+    fun hqi => Nat.not_le_of_gt hviol
+      (hqi (show 0 ≤ 1 by decide) (show 1 ≤ 3 by decide) (show 3 ≤ 4 by decide)),
     by decide +kernel⟩
 
 end Cslib.Algorithms.Lean.IntervalDP

@@ -25,10 +25,13 @@ All checks below use kernel reduction (`decide` / `decide +kernel`) with no `nat
 4. **CLRS Section 15.2 matrix-chain multiplication**: the six-matrix instance
    `[30, 35, 15, 5, 10, 20, 25]` has optimal cost `15125` attained by `((A₁(A₂A₃))((A₄A₅)A₆))`,
    plus brute-force optimality over all split trees for `n ≤ 5`.
-5. **Optimal polygon triangulation**: a convex pentagon (`5`-gon) instance checked against all
-   five triangulations, verifying `3` triangles and `2` pairwise non-crossing internal diagonals.
-6. **Quadrangle-inequality and split-monotonicity failure** on `[1, 1, 2, 5, 1]`, and agreement of
-   `intervalDP` with `OptimalBST.plainBST` on a `k`-independent weight.
+5. **Optimal split-tree triangulation**: a pentagon (`5`-gon) instance checked against all five
+   split-tree triangulations, verifying `3` distinct triangles, `2` distinct pairwise non-crossing
+   internal diagonals excluding the outer boundary chord `(0, 4)`, and normalized `ChordsCross`
+   crossing/non-crossing witnesses.
+6. **Quadrangle-inequality and split-monotonicity failure** on strictly positive `[1, 1, 2, 5, 1]`
+   (padded with `1`), a negative zero-dimension witness, and agreement of `intervalDP` with
+   `OptimalBST.plainBST` on a `k`-independent weight.
 -/
 
 public section
@@ -189,9 +192,9 @@ example : ∀ n, 1 ≤ n → n ≤ 5 →
       (intervalDP (matrixChainWeight clrsDims) n).cost := by
   decide +kernel
 
-/-! ### 5. Optimal polygon triangulation of a convex pentagon -/
+/-! ### 5. Optimal split-tree triangulation of a pentagon -/
 
-/-- Triangle weights for a convex pentagon on vertices `0, 1, 2, 3, 4` where the optimal
+/-- Triangle weights for a pentagon on vertices `0, 1, 2, 3, 4` where the optimal split-tree
 triangulation uses triangles `(0, 2, 4)`, `(0, 1, 2)`, and `(2, 3, 4)` (cost `9`). -/
 def pentagonWeight (T : Triangle) : ℕ :=
   match T.a, T.b, T.c with
@@ -223,6 +226,26 @@ example : diagonals 0 4 pentagonOptTree = [⟨0, 2⟩, ⟨2, 4⟩] := rfl
 
 example : (diagonals 0 4 pentagonOptTree).length = 2 := by decide
 
+private theorem isSplitTree_pentagonOptTree : IsSplitTree 0 4 pentagonOptTree :=
+  .split (by decide) (by decide)
+    (.split (by decide) (by decide) (.leaf 0) (.leaf 1))
+    (.split (by decide) (by decide) (.leaf 2) (.leaf 3))
+
+example : (triangles 0 4 pentagonOptTree).Nodup :=
+  nodup_triangles isSplitTree_pentagonOptTree
+
+example : (diagonals 0 4 pentagonOptTree).Nodup :=
+  nodup_diagonals isSplitTree_pentagonOptTree
+
+example : ⟨0, 4⟩ ∉ diagonals 0 4 pentagonOptTree :=
+  fun h => (mem_diagonals_bounds isSplitTree_pentagonOptTree h).2.2.2 ⟨rfl, rfl⟩
+
+example : ChordsCross ⟨0, 2⟩ ⟨1, 3⟩ := by decide
+
+example : ChordsCross ⟨2, 0⟩ ⟨1, 3⟩ := by decide
+
+example : ¬ ChordsCross ⟨0, 2⟩ ⟨2, 4⟩ := by decide
+
 example :
     ∀ t ∈ allSplitTrees 4 0 4,
       triangulationCost pentagonWeight 0 4 pentagonOptTree ≤
@@ -231,10 +254,15 @@ example :
 
 /-! ### 6. Quadrangle-inequality failure and `OptimalBST` specialization -/
 
-/-- Counterexample dimensions `[1, 1, 2, 5, 1]` where matrix-chain optimal cost fails
-`QuadrangleIneq` and optimal split points fail monotonicity. -/
+/-- Counterexample dimensions `[1, 1, 2, 5, 1]`, padded with `1` out of bounds so every dimension
+is strictly positive, where matrix-chain optimal cost fails `QuadrangleIneq` and optimal split
+points fail monotonicity. -/
 def badChainDims (i : ℕ) : ℕ :=
-  [1, 1, 2, 5, 1].getD i 0
+  [1, 1, 2, 5, 1].getD i 1
+
+example : ∀ i, 0 < badChainDims i := by
+  intro i
+  rcases i with _ | _ | _ | _ | _ | i <;> simp [badChainDims]
 
 example : ¬ QuadrangleIneq (intervalOptCost (matrixChainWeight badChainDims)) := by
   intro hqi
@@ -250,6 +278,23 @@ example :
     intervalOptSplit (matrixChainWeight badChainDims) 0 3 = 2 ∧
     intervalOptSplit (matrixChainWeight badChainDims) 0 4 = 1 := by
   decide
+
+example : ∃ dims : ℕ → ℕ,
+    (∀ i, 0 < dims i) ∧ ¬ QuadrangleIneq (intervalOptCost (matrixChainWeight dims)) := by
+  obtain ⟨dims, hpos, _, hnq, _⟩ := exists_matrixChain_not_quadrangleIneq_and_not_split_mono
+  exact ⟨dims, hpos, hnq⟩
+
+example :
+    ¬ (∀ i, 0 < [2, 2, 1, 2, 0].getD i 0) ∧
+      ¬ QuadrangleIneq (intervalOptCost (matrixChainWeight ([2, 2, 1, 2, 0].getD · 0))) := by
+  refine ⟨fun h => absurd (h 4) (by decide), fun hqi => ?_⟩
+  have h := hqi (show 0 ≤ 1 by decide) (show 1 ≤ 3 by decide) (show 3 ≤ 4 by decide)
+  have hv :
+      intervalOptCost (matrixChainWeight ([2, 2, 1, 2, 0].getD · 0)) 0 3 = 8 ∧
+      intervalOptCost (matrixChainWeight ([2, 2, 1, 2, 0].getD · 0)) 1 4 = 0 ∧
+      intervalOptCost (matrixChainWeight ([2, 2, 1, 2, 0].getD · 0)) 0 4 = 0 ∧
+      intervalOptCost (matrixChainWeight ([2, 2, 1, 2, 0].getD · 0)) 1 3 = 4 := by decide
+  omega
 
 /-- Agreement of `intervalDP` with `OptimalBST.plainBST` on CLRS Section 15.5's five-key BST. -/
 def clrsBstP (k : ℕ) : ℕ := [0, 15, 10, 5, 10, 20].getD k 0
